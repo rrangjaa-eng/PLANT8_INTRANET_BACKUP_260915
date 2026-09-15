@@ -1,0 +1,344 @@
+<title>구 인트라넷 백업 분석</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@500;600;700&family=IBM+Plex+Sans+KR:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --ground:#F4F6F2; --surface:#FFFFFF; --ink:#1B211E; --muted:#5E6862; --rule:#D5DBD4; --rule-soft:#E6EAE4;
+  --accent:#1C5A78; --accent-soft:#E1ECF2; --accent-ink:#134259;
+  --warn:#AE4630; --warn-soft:#F7E6E0; --good:#2E7551; --good-soft:#E0EFE5; --note:#8A6A1C; --note-soft:#F6EEDA;
+  --display:'Hahmlet','Noto Serif KR',serif; --body:'IBM Plex Sans KR','Noto Sans KR',system-ui,sans-serif; --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --ground:#141816; --surface:#1C2220; --ink:#E7EAE5; --muted:#A4ADA6; --rule:#33403A; --rule-soft:#28322D;
+  --accent:#7DB6D6; --accent-soft:#1B3240; --accent-ink:#A9D0E6;
+  --warn:#E3866E; --warn-soft:#3A221B; --good:#7FC79C; --good-soft:#1D3327; --note:#DDB65C; --note-soft:#3A3016;
+}}
+:root[data-theme="dark"]{
+  --ground:#141816; --surface:#1C2220; --ink:#E7EAE5; --muted:#A4ADA6; --rule:#33403A; --rule-soft:#28322D;
+  --accent:#7DB6D6; --accent-soft:#1B3240; --accent-ink:#A9D0E6;
+  --warn:#E3866E; --warn-soft:#3A221B; --good:#7FC79C; --good-soft:#1D3327; --note:#DDB65C; --note-soft:#3A3016;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.7;padding-inline:clamp(16px,4vw,40px);padding-block:0 80px;-webkit-font-smoothing:antialiased}
+.wrap{max-width:920px;margin:0 auto}
+a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:3px}
+a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.mast{padding-block:44px 28px;border-bottom:2px solid var(--ink)}
+.eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-family:var(--display);font-weight:600;font-size:clamp(28px,4.2vw,40px);line-height:1.2;margin:10px 0 14px;text-wrap:balance;letter-spacing:-.01em}
+.lede{font-size:16.5px;max-width:66ch;margin:0;color:var(--ink)}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px 28px;margin-top:22px;padding-top:16px;border-top:1px solid var(--rule)}
+.meta div{font-size:13px;color:var(--muted)}
+.meta b{display:block;color:var(--ink);font-weight:500;font-family:var(--mono);font-size:13px;margin-top:2px;word-break:break-all}
+.notice{margin-top:22px;padding:12px 16px;border-left:3px solid var(--note);background:var(--note-soft);border-radius:0 6px 6px 0;font-size:14px}
+section{padding-block:40px 8px}
+section+section{border-top:1px solid var(--rule)}
+h2{font-family:var(--display);font-weight:600;font-size:24px;line-height:1.3;margin:0 0 6px;text-wrap:balance}
+h2 .n{font-family:var(--mono);font-weight:400;font-size:14px;color:var(--accent);margin-right:12px;letter-spacing:.04em}
+h3{font-family:var(--body);font-weight:600;font-size:16px;margin:28px 0 8px}
+p{max-width:70ch;margin:10px 0}
+ul,ol{max-width:72ch;padding-left:1.3em;margin:10px 0}
+li{margin:5px 0}
+li::marker{color:var(--muted)}
+.tw{overflow-x:auto;margin:14px 0 6px;border:1px solid var(--rule);border-radius:6px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:13.5px;line-height:1.5}
+th,td{padding:9px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--rule-soft)}
+th{font-weight:600;font-size:12.5px;color:var(--muted);letter-spacing:.02em;background:var(--ground);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+td.k{font-family:var(--mono);font-size:12.5px;white-space:nowrap}
+tfoot td{font-weight:600;background:var(--ground)}
+code{font-family:var(--mono);font-size:.92em;background:var(--rule-soft);padding:1px 5px;border-radius:4px}
+.sum{counter-reset:none;display:grid;gap:10px;margin:18px 0 0;padding:0;list-style:none;max-width:none}
+.sum li{display:grid;grid-template-columns:34px 1fr;gap:12px;padding:12px 14px;background:var(--surface);border:1px solid var(--rule);border-radius:6px;margin:0}
+.sum .i{font-family:var(--mono);color:var(--accent);font-size:13px;padding-top:3px}
+.sum b{font-weight:600}
+.chip{display:inline-block;font-family:var(--mono);font-size:11.5px;padding:2px 8px;border-radius:999px;white-space:nowrap;vertical-align:middle}
+.chip.erp{background:var(--accent-soft);color:var(--accent-ink)}
+.chip.pii{background:var(--warn-soft);color:var(--warn)}
+.chip.ok{background:var(--good-soft);color:var(--good)}
+.chip.dec{background:var(--note-soft);color:var(--note)}
+.chip.no{background:var(--rule-soft);color:var(--muted)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0}
+.tile{background:var(--surface);border:1px solid var(--rule);border-radius:6px;padding:12px 14px}
+.tile .l{font-size:12px;color:var(--muted)}
+.tile .v{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:19px;font-weight:500;margin-top:2px}
+.tile .s{font-size:12px;color:var(--muted);margin-top:2px}
+.opt{border-left:3px solid var(--rule);padding:4px 0 4px 16px;margin:18px 0}
+.opt.rec{border-left-color:var(--accent)}
+.opt h3{margin:0 0 6px}
+.opt h3 .chip{margin-left:8px}
+.opt p,.opt ul{margin:6px 0}
+.dec-table td:first-child{font-family:var(--mono);color:var(--accent);white-space:nowrap}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--rule);font-size:13px;color:var(--muted)}
+@media (max-width:640px){ h2{font-size:21px} .sum li{grid-template-columns:28px 1fr} }
+@media (prefers-reduced-motion: reduce){ *{scroll-behavior:auto} }
+</style>
+
+<div class="wrap">
+<header class="mast">
+  <div class="eyebrow">PLANT8 · 구 인트라넷 백업 · 2026-09-15</div>
+  <h1>구 인트라넷 백업 분석</h1>
+  <p class="lede">RDS 덤프 8개 DB · 46표, 인트라넷 소스, 홈페이지 소스, 1차 분석 zip을 전수 집계하고, 9월 1일 화면 긁기 자료와 건별로 대조했다. 이 문서는 분석과 선택지만 담는다. 이관은 실행하지 않았다.</p>
+  <div class="meta">
+    <div>분석 대상<b>F:\CLAUDE\260915 인트라넷백업 · 4파일 · 204MB</b></div>
+    <div>git 백업<b>github.com/rrangjaa-eng/PLANT8_INTRANET_BACKUP_260915 (private · LFS)</b></div>
+    <div>대조 기준<b>인트라넷-보관 JSONL (2026-09-01 긁기)</b></div>
+    <div>덤프 시점<b>RDS database-1 · MySQL 8.0.45 · 2026-09-15</b></div>
+  </div>
+  <div class="notice">ERP 저장소·임시판·실판은 건드리지 않았다. 이관 여부·범위·시점은 9절의 결정 목록으로 사용자가 정한다.</div>
+</header>
+
+<section id="s0">
+  <h2><span class="n">0</span>한눈에</h2>
+  <ol class="sum">
+    <li><span class="i">01</span><div><b>백업은 네 묶음이다.</b> RDS 덤프(8 DB · 46표 · 20MB), 인트라넷 소스(107MB), 회사 홈페이지 소스(86MB), 1차 분석 zip(61KB). 전부 private 저장소에 LFS로 올렸다.</div></li>
+    <li><span class="i">02</span><div><b>ERP에 가져갈 가치가 있는 것은 <code>PLANT8_INTRANET</code> 10개 표, 2,849행뿐이다.</b> 나머지 7개 DB는 고객사 행사 참가자 개인정보 3,766행과 홈페이지 자료라 ERP 대상이 아니다. 보관·파기 결정이 따로 필요하다.</div></li>
+    <li><span class="i">03</span><div><b>이 덤프에는 2026년만 있다.</b> 프로젝트 125건이 전부 <code>26xxx</code> 사내번호이고 등록일은 2026-01-21 ~ 09-14다. 2025년 자료는 옛 cafe24 사이트에만 있어 이 백업에 없다.</div></li>
+    <li><span class="i">04</span><div><b>인트라넷은 오늘도 쓰이고 있다.</b> 마지막 지급요청 9-15 14:31, 법카 등록 11:09, 프로젝트 등록 9-14. 9-01 긁기 이후 2주 동안 프로젝트 8 · 견적 줄 68 · 지급요청 35 · 법카 53건이 늘었다. 이관 원천은 절체일의 최종 덤프여야 하고, 이 파일은 리허설용이다.</div></li>
+    <li><span class="i">05</span><div><b>덤프는 긁은 자료보다 정확하고 풍부하다.</b> 초 단위 등록 시각, 등록자 ID, 분류 원번호, 법카↔견적 줄 1:1 연결(433:433 완전 일치), 결재 플래그 원값이 있다. 긁은 값과의 금액 차이는 견적가 1 · 실행가 7 · 사전견적 7건뿐이라 긁기는 잘 됐지만, 재변환 원천을 덤프로 바꾸면 차이와 누락이 사라진다.</div></li>
+    <li><span class="i">06</span><div><b>결정이 필요한 것 8가지</b>를 9절에 모았다.</div></li>
+  </ol>
+</section>
+
+<section id="s1">
+  <h2><span class="n">1</span>백업 구성</h2>
+  <div class="tw"><table>
+    <thead><tr><th>파일</th><th class="num">크기</th><th>내용</th><th>비고</th></tr></thead>
+    <tbody>
+      <tr><td class="k">db_backup_260915.sql</td><td class="num">20.1 MB</td><td>RDS <code>database-1</code> 전체 덤프 · 8 DB · 46표</td><td>세션 표 4개(12만 행)가 부피의 대부분</td></tr>
+      <tr><td class="k">intranet_backup_260915.tar</td><td class="num">107.5 MB</td><td>인트라넷 <code>/var/www/html</code> · CodeIgniter 3 · 6,357항목</td><td><code>backup/</code> 118MB는 Snowflake 행사 사이트 잔재, <code>inc/</code> 45MB는 옛 관리자. 실제 코드는 <code>application/</code> 6MB</td></tr>
+      <tr><td class="k">web_backup_260915.tar</td><td class="num">86.0 MB</td><td>회사 홈페이지 소스 · DB <code>PLANT8_DATA</code></td><td><code>uploads/</code> 포트폴리오 이미지 75장 52MB · PHP 관리자 34MB</td></tr>
+      <tr><td class="k">260915 구인트라넷분석.zip</td><td class="num">61 KB</td><td>결재 흐름 분석 md 2건 · 테이블정의서 xlsx</td><td>09-15 06:56 작성 · 6절에서 검증</td></tr>
+    </tbody>
+  </table></div>
+  <p>인트라넷 소스의 <code>sign/</code>(서명 이미지)과 <code>application/logs</code>는 비어 있다. 두 소스 모두 <code>database.php</code>에 RDS 접속 계정과 비밀번호가 평문으로 들어 있다.</p>
+</section>
+
+<section id="s2">
+  <h2><span class="n">2</span>데이터베이스 인벤토리</h2>
+  <div class="tw"><table>
+    <thead><tr><th>DB</th><th class="num">표</th><th class="num">자료 행</th><th>성격</th><th>취급</th></tr></thead>
+    <tbody>
+      <tr><td class="k">PLANT8_INTRANET</td><td class="num">14</td><td class="num">2,849 <span class="s">(+세션 40,968)</span></td><td>프로젝트 · 견적 · 지급요청 · 법카 · 거래처 · 직원 · 분류</td><td><span class="chip erp">ERP 이관 검토</span></td></tr>
+      <tr><td class="k">PLANT8_DATA</td><td class="num">2</td><td class="num">45</td><td>홈페이지 포트폴리오 글 18 · 문의 27</td><td><span class="chip no">홈페이지 백업</span></td></tr>
+      <tr><td class="k">AWS_DATA</td><td class="num">4</td><td class="num">159</td><td>AWS GAMES 2026 등록 · 9-09 ~ 9-15 진행 중</td><td><span class="chip pii">행사 · 개인정보</span></td></tr>
+      <tr><td class="k">LGCNS</td><td class="num">9</td><td class="num">1,184</td><td>AX Fair 2026 등록 1,174(체크인 643) · QR 로그 2,281</td><td><span class="chip pii">행사 · 개인정보</span></td></tr>
+      <tr><td class="k">Sivantos_DATA</td><td class="num">2</td><td class="num">325</td><td>시그니아 2025-03 행사</td><td><span class="chip pii">행사 · 개인정보</span></td></tr>
+      <tr><td class="k">Verkada_DATA</td><td class="num">5</td><td class="num">471</td><td>PhySec Forum 서울 275 · 부산 54 · 골프 142</td><td><span class="chip pii">행사 · 개인정보</span></td></tr>
+      <tr><td class="k">fortinet_DATA</td><td class="num">7</td><td class="num">990</td><td>파트너 킥오프 2026 854 · 로드쇼 2025 133 · QR 464</td><td><span class="chip pii">행사 · 개인정보</span></td></tr>
+      <tr><td class="k">snowflake_database</td><td class="num">3</td><td class="num">648 <span class="s">(+세션 77,597)</span></td><td>2025-02 행사 등록 647</td><td><span class="chip pii">행사 · 개인정보</span></td></tr>
+    </tbody>
+  </table></div>
+  <p>행사 DB 7개는 같은 등록 사이트 템플릿(<code>name · company · title · hphone · email · agree1~3 · used_gbn</code>)을 복제한 것이라 구조가 거의 같다.</p>
+</section>
+
+<section id="s3">
+  <h2><span class="n">3</span>핵심 자료 <code>PLANT8_INTRANET</code> 실측</h2>
+  <div class="tiles">
+    <div class="tile"><div class="l">프로젝트</div><div class="v">125</div><div class="s">2026-01-21 ~ 09-14 등록</div></div>
+    <div class="tile"><div class="l">계산서</div><div class="v">145장</div><div class="s">1,558,311,083원 · 88개 프로젝트</div></div>
+    <div class="tile"><div class="l">견적가 합</div><div class="v">18.30억</div><div class="s">1,379줄 · 1,829,507,164</div></div>
+    <div class="tile"><div class="l">실행가 합</div><div class="v">12.74억</div><div class="s">법카 1.56억 포함</div></div>
+    <div class="tile"><div class="l">지급요청</div><div class="v">464건</div><div class="s">10.16억 · 대표 승인 9.12억</div></div>
+    <div class="tile"><div class="l">법카 사용</div><div class="v">433건</div><div class="s">견적 줄과 433:433 일치</div></div>
+  </div>
+  <div class="tw"><table>
+    <thead><tr><th>표</th><th class="num">행</th><th>기간</th><th>핵심 수치</th><th>품질</th></tr></thead>
+    <tbody>
+      <tr><td class="k">fone_project</td><td class="num">125</td><td>등록 2026-01-21 ~ 09-14</td><td>사전견적 합 3,433,581,741 · 관리팀 승인 43 · 대표 승인 42</td><td>사내번호 겹침 9묶음 · 날짜 오타 3 · 시작일 없음 10</td></tr>
+      <tr><td class="k">QUOTATION_LINE</td><td class="num">1,379</td><td>등록시각 전부 NULL</td><td>견적가 1,829,507,164 · 실행가 1,273,916,455 · 차익 452,547,883</td><td>고아 5줄 · 차익 불일치 66 · 소분류 미선택 568(41%)</td></tr>
+      <tr><td class="k">QUOTATION_PAYMENT</td><td class="num">464</td><td>2026-03-11 ~ 09-15 14:31</td><td>요청 합 1,016,182,410 · 대표 승인 383건 912,080,727 · 그룹 13건(43줄)</td><td>플래그↔줄 상태 불일치 13 · 반려표시 잔존 9</td></tr>
+      <tr><td class="k">CARD_USED</td><td class="num">433</td><td>사용 2026-01-21 ~ 09-15</td><td>합 156,128,248 · 카드 8장 · 프로젝트 68 · 사용자 10</td><td>구분 칸 전부 빈값</td></tr>
+      <tr><td class="k">fone_partners</td><td class="num">278</td><td>—</td><td>계좌 275 · 담당자 116 · 전화 52 · 휴대폰 67</td><td>이름 중복 3그룹 · 149곳 미사용 · 은행명 표기 제각각</td></tr>
+      <tr><td class="k">fone_client</td><td class="num">22</td><td>—</td><td>쓰인 곳 14 · AWS 37 · Snowflake 27 · LG CNS 21 · Google Cloud 17</td><td>8곳은 프로젝트 0건</td></tr>
+      <tr><td class="k">fone_member</td><td class="num">10</td><td>—</td><td>기획2팀 5 · 기획1팀 3 · 대표 1 · 관리팀 1</td><td>비밀번호 평문(고유값 2) · 퇴사자 ID 2명은 자료에만</td></tr>
+      <tr><td class="k">fone_card</td><td class="num">9</td><td>—</td><td>신한 5 · 비씨 2 · 롯데 2</td><td>마스터 없는 빈 카드값 1건</td></tr>
+      <tr><td class="k">REPORT_CATEGORY1/2</td><td class="num">16 / 113</td><td>—</td><td>대분류 16 · 소분류 113</td><td>ERP 설정에 이미 심은 체계</td></tr>
+      <tr><td class="k">ci_sessions</td><td class="num">40,968</td><td>2026-01-07 ~ 09-15</td><td>로그인 세션 5,134 · 빈 세션 35,834 · IP 8,620개</td><td>봇·스캐너 흔적 · 보관 가치 없음</td></tr>
+    </tbody>
+  </table></div>
+  <p><code>fone_team</code> · <code>new_table</code> · <code>tb_admin_member</code>는 빈 표다. <code>fone_member.enter_date</code>는 전원 2026-06-29 ~ 09-15라 입사일이 아니라 계정 갱신 시각으로 봐야 한다.</p>
+
+  <h3>프로젝트 125건의 결재 상태</h3>
+  <div class="tw"><table>
+    <thead><tr><th>담당 · 팀장 · 관리팀 · 대표</th><th class="num">건수</th><th>뜻</th></tr></thead>
+    <tbody>
+      <tr><td class="k">N N N N</td><td class="num">58</td><td>미승인 (진행 중 · Reserve · 행사명 미정 포함)</td></tr>
+      <tr><td class="k">Y Y Y Y</td><td class="num">42</td><td>완료</td></tr>
+      <tr><td class="k">Y Y N N</td><td class="num">20</td><td>팀장까지</td></tr>
+      <tr><td class="k">Y N N N</td><td class="num">4</td><td>담당만</td></tr>
+      <tr><td class="k">Y Y Y N</td><td class="num">1</td><td>관리팀까지</td></tr>
+    </tbody>
+  </table></div>
+  <p>ERP 결정(09-01 ⑦)대로 4단 승인은 실무에서 안 쓰는 절차지만, 관리팀 승인 43건은 「완료」의 기준으로 유효하다. 견적 줄이 없는 프로젝트 19건은 대부분 Reserve·행사명 미정 건이다.</p>
+
+  <h3>견적 줄 1,379건의 갈래 (ERP 자동 분류 규칙)</h3>
+  <div class="tw"><table>
+    <thead><tr><th>갈래</th><th>규칙</th><th class="num">줄 수</th></tr></thead>
+    <tbody>
+      <tr><td>양쪽</td><td>견적가 &gt; 0 · 실행가 &gt; 0</td><td class="num">449</td></tr>
+      <tr><td>청구</td><td>실행가 0</td><td class="num">423</td></tr>
+      <tr><td>내부</td><td>견적가 0</td><td class="num">74</td></tr>
+      <tr><td>법카</td><td><code>pay_status = '법카사용'</code></td><td class="num">433</td></tr>
+    </tbody>
+  </table></div>
+  <p>견적가 = 단가 × 수량 × 일수는 1,379줄 전부 맞는다. 차익 = 견적가 − 실행가는 66줄이 어긋난다(브라우저 계산값을 그대로 저장한 탓). 일수가 0인 줄이 67건이다.</p>
+</section>
+
+<section id="s4">
+  <h2><span class="n">4</span>데이터 품질 점검 — 판정이 필요한 17항목</h2>
+  <div class="tw"><table>
+    <thead><tr><th class="num">#</th><th>발견</th><th class="num">건수</th><th>어디서</th><th>판정</th></tr></thead>
+    <tbody>
+      <tr><td class="num">1</td><td>사내번호 겹침</td><td class="num">9묶음 21건</td><td>26004 · 26057 · 26072 · 26090 · 26202 · 26217 · 26219 · 26220 · 26230</td><td>Reserve 자리(26202×4, 26219×3, 26090×2)는 같은 번호를 여러 줄로 등록. 26004는 1월 건(줄 3)과 6월 건(줄 74)이 같은 행사</td></tr>
+      <tr><td class="num">2</td><td>행사일 연도 오타</td><td class="num">3</td><td>26004→2025 · 26219→2020 · 26217→2060</td><td>연도 필터가 놓친다</td></tr>
+      <tr><td class="num">3</td><td>시작·종료일 없음</td><td class="num">10</td><td><code>project_edate</code> 0000-00-00</td><td>ERP 시작일은 NOT NULL</td></tr>
+      <tr><td class="num">4</td><td>종료일 없음</td><td class="num">114</td><td><code>project_date</code>에 시작일만</td><td>종료일 = 시작일로 채울지</td></tr>
+      <tr><td class="num">5</td><td>고아 견적 줄</td><td class="num">5</td><td>pro_num 217 · 218 · 250 · 284 (삭제된 프로젝트)</td><td>삭제 시 하위 미삭제 버그의 실물. 이관 제외</td></tr>
+      <tr><td class="num">6</td><td>차익 불일치</td><td class="num">66</td><td><code>quo_benefit ≠ quo_expect − quo_execute</code></td><td>서버 재계산으로 덮음</td></tr>
+      <tr><td class="num">7</td><td>플래그 ↔ 줄 상태 불일치</td><td class="num">13줄</td><td>지급요청 플래그 vs 줄 <code>pay_status</code></td><td>지급요청 표를 기준으로</td></tr>
+      <tr><td class="num">8</td><td>반려 뒤 재승인해도 R 잔존</td><td class="num">6</td><td><code>PAY_STATUS='R'</code> + 플래그 YYY</td><td>최종 승인으로 읽음</td></tr>
+      <tr><td class="num">9</td><td>소분류 미선택 · 기타</td><td class="num">568 (41%)</td><td><code>cate2_num</code> ∈ {0, 107, 1000} · 대분류명 빈값 382</td><td>ERP <code>category_text</code>로 글자 보존</td></tr>
+      <tr><td class="num">10</td><td>업체 칸에 업체 아닌 글자</td><td class="num">11줄 8종</td><td>「운송비」「행사운영비용」「행사 담당AE배정」 카드번호</td><td>비고로 옮김</td></tr>
+      <tr><td class="num">11</td><td>계산서 금액에 주석</td><td class="num">11장</td><td>「(카결 28,999,000)」 10장 · 「(BrightData usd10,716)」 1장</td><td>카결 = 카드 매출, 총액 64,892,608. ERP <code>sales.is_card</code></td></tr>
+      <tr><td class="num">12</td><td>계산서 발행일 2025년</td><td class="num">7장</td><td>2026 프로젝트에 2025-12 발행</td><td>성과 연도 판정</td></tr>
+      <tr><td class="num">13</td><td>퇴사자 ID</td><td class="num">2</td><td>jwkim · michelle — 줄·지급요청·카드에 등장, 직원 표에 없음</td><td>퇴사 처리로 세울지</td></tr>
+      <tr><td class="num">14</td><td>거래처 이름 중복</td><td class="num">3그룹</td><td>렌탈프리 · 경연전람 · 웨스틴서울파르나스 ×2</td><td>합칠지</td></tr>
+      <tr><td class="num">15</td><td>거래처 은행 표기</td><td class="num">275</td><td>「국민 / 국민은행 / KB」 「신한 / 신한은행」 섞임</td><td>은행 코드로 정규화</td></tr>
+      <tr><td class="num">16</td><td>손실 프로젝트</td><td class="num">3</td><td>26106 · 26206 · 26211 (실행가 &gt; 견적가)</td><td>옛 화면은 0%로 숨김. ERP는 음수 그대로</td></tr>
+      <tr><td class="num">17</td><td>견적 없이 실행만</td><td class="num">7</td><td>견적가 합 0 · 실행가 있음</td><td>내부 지출 행사인지 확인</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="s5">
+  <h2><span class="n">5</span>9월 1일 긁은 자료와의 대조</h2>
+  <div class="tw"><table>
+    <thead><tr><th>표</th><th class="num">긁음 9-01</th><th class="num">DB 9-15</th><th>DB에만</th><th class="num">긁음에만</th><th>값 차이</th></tr></thead>
+    <tbody>
+      <tr><td>프로젝트</td><td class="num">117</td><td class="num">125</td><td>8 (26228 ~ 26234)</td><td class="num">0</td><td>사전견적 7 · 행사일 2</td></tr>
+      <tr><td>견적 줄 (법카 제외)</td><td class="num">879</td><td class="num">946</td><td>68 (19개 프로젝트 · 26225에 18줄)</td><td class="num">5</td><td>견적가 1 · 실행가 7 · <b>일수 0</b></td></tr>
+      <tr><td>법카 사용</td><td class="num">381</td><td class="num">433</td><td>53 (13,523,375원 · 9-02 이후)</td><td class="num">1</td><td>금액 0</td></tr>
+      <tr><td>지급요청</td><td class="num">462</td><td class="num">464</td><td>35</td><td class="num">33</td><td>삭제 후 재등록 관행 · 승인 진행 293건은 그대로</td></tr>
+      <tr><td>거래처</td><td class="num">272</td><td class="num">278</td><td>6</td><td class="num">0</td><td>—</td></tr>
+      <tr><td>클라이언트</td><td class="num">20</td><td class="num">22</td><td>2 (에티버스 · Gamesight)</td><td class="num">0</td><td>—</td></tr>
+      <tr><td>직원</td><td class="num">10</td><td class="num">10</td><td>0</td><td class="num">0</td><td>—</td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li>긁기는 정확했다. 같은 건의 금액 차이는 그 뒤 화면에서 고친 것으로 보인다.</li>
+    <li>ERP 결정기록의 「일수 유실 8건」은 긁은 값과 DB 값이 100% 같다. 긁기가 아니라 <b>변환 단계</b>에서 빠진 것이다.</li>
+    <li>긁은 자료에 없고 덤프에만 있는 칸: 프로젝트 등록자·등록시각·행사일 원값, 줄의 작성자·분류 원번호·<code>card_num</code>, 지급요청의 초 단위 시각·지정 팀장 ID·승인 팀장 이름·상태 원값, 카드의 작성자·등록시각.</li>
+    <li>세부 목록은 저장소 <code>분석산출물/</code>의 대조 CSV 3개.</li>
+  </ul>
+</section>
+
+<section id="s6">
+  <h2><span class="n">6</span>소스 코드에서 얻을 것 — 1차 분석 문서 검증</h2>
+  <p>zip의 md 2건은 같은 내용을 두 번 쓴 것이고, 핵심 주장을 소스에서 전부 확인했다.</p>
+  <div class="tw"><table>
+    <thead><tr><th>주장</th><th>확인</th><th>근거</th></tr></thead>
+    <tbody>
+      <tr><td>비밀번호 평문 비교</td><td><span class="chip ok">사실</span></td><td><code>models/Login_m.php:205</code> · DB 비밀번호 고유값 2개</td></tr>
+      <tr><td>결재·반려·삭제가 GET 요청</td><td><span class="chip ok">사실</span></td><td><code>controllers/Confirm.php</code>의 success · cancel · del · CSRF 설정 없음</td></tr>
+      <tr><td>SQL 문자열 결합</td><td><span class="chip ok">사실</span></td><td>addslashes 315회 · escape 0회 · 원문 query 103회 중 바인딩 81회</td></tr>
+      <tr><td>조직·역할 하드코딩</td><td><span class="chip ok">사실</span></td><td><code>controllers/inc/common.php</code>: 팀 배열 · 관리자 이름 · 대표 이름 상수</td></tr>
+      <tr><td>서버측 권한 재검증 없음</td><td><span class="chip ok">사실</span></td><td>Confirm.php는 세션 존재만 확인</td></tr>
+      <tr><td>인트라넷이 공개망에 노출</td><td><span class="chip dec">추가 발견</span></td><td>IP 제한 코드 없음 · 세션 IP 8,620개 · 한 IP에서 3,165세션</td></tr>
+      <tr><td>서명 이미지 · 첨부 미사용</td><td><span class="chip ok">사실</span></td><td><code>sign/</code> 빈 폴더 · <code>attach_file</code> 전부 NULL</td></tr>
+    </tbody>
+  </table></div>
+  <p>ERP가 이미 반영한 것: 견적·실행 두 화면을 한 표로, 분류 16종 설정, 법카 지출을 프로젝트 비용으로, 4단 승인 무시, 세금 3종, 그룹 지급요청. 두 md 문서는 그대로 업무 규칙 명세로 쓰면 되고, 4절의 실측 건수가 그 문서의 판정 목록을 채운다.</p>
+</section>
+
+<section id="s7">
+  <h2><span class="n">7</span>나머지 자료 — 개인정보 인벤토리</h2>
+  <div class="tw"><table>
+    <thead><tr><th>표</th><th class="num">행</th><th>기간</th><th class="num">이름</th><th class="num">이메일</th><th class="num">전화</th><th class="num">동의</th><th class="num">체크인</th></tr></thead>
+    <tbody>
+      <tr><td class="k">LGCNS.LGCNS_AX_FAIR_2026</td><td class="num">1,174</td><td>시각 없음</td><td class="num">1,174</td><td class="num">0</td><td class="num">1,074</td><td class="num">0</td><td class="num">643</td></tr>
+      <tr><td class="k">snowflake_database.SNOWFLAKE_DB</td><td class="num">647</td><td>2025-02-06 ~ 13</td><td class="num">647</td><td class="num">647</td><td class="num">646</td><td class="num">33</td><td class="num">285</td></tr>
+      <tr><td class="k">fortinet.partnerkickoff2026 (+REGI)</td><td class="num">854</td><td>2026-01-15 ~ 02-24</td><td class="num">854</td><td class="num">815</td><td class="num">815</td><td class="num">410</td><td class="num">302</td></tr>
+      <tr><td class="k">Sivantos.SIGNIA_DB_2024</td><td class="num">324</td><td>2025-03-27 ~ 04-11</td><td class="num">324</td><td class="num">324</td><td class="num">324</td><td class="num">324</td><td class="num">0</td></tr>
+      <tr><td class="k">Verkada.PhysSecForumSeoul</td><td class="num">275</td><td>2025-05-26 ~ 08-04</td><td class="num">275</td><td class="num">275</td><td class="num">275</td><td class="num">275</td><td class="num">0</td></tr>
+      <tr><td class="k">AWS_DATA.AWS_GAMES_2026</td><td class="num">159</td><td>2026-09-09 ~ 09-15</td><td class="num">159</td><td class="num">159</td><td class="num">159</td><td class="num">159</td><td class="num">0</td></tr>
+      <tr><td class="k">Verkada.GOLF (+old)</td><td class="num">142</td><td>2025-12-22 ~ 2026-03-16</td><td class="num">142</td><td class="num">142</td><td class="num">142</td><td class="num">19</td><td class="num">0</td></tr>
+      <tr><td class="k">fortinet.roadshow2025</td><td class="num">133</td><td>2025-06-02 ~ 07-16</td><td class="num">133</td><td class="num">133</td><td class="num">133</td><td class="num">133</td><td class="num">0</td></tr>
+      <tr><td class="k">Verkada.PhysSecForumBusan</td><td class="num">54</td><td>2025-11-09 ~ 28</td><td class="num">54</td><td class="num">54</td><td class="num">54</td><td class="num">54</td><td class="num">0</td></tr>
+      <tr><td class="k">PLANT8_DATA.plant8_contact</td><td class="num">27</td><td>2025-11-04 ~ 2026-09-14</td><td class="num">27</td><td class="num">27</td><td class="num">27</td><td class="num">—</td><td class="num">—</td></tr>
+    </tbody>
+    <tfoot><tr><td>참가자 합계 (소표 4개 포함)</td><td class="num">3,766</td><td colspan="6">+ 홈페이지 문의 27 · 관리자 평문 비밀번호 12 · QR 로그 2,745 · 세션 81,347</td></tr></tfoot>
+  </table></div>
+  <ul>
+    <li>고객사가 위탁한 <b>행사 참가자 명단</b>이다. ERP에 들어갈 자료가 아니고, 계약상 인계·파기 의무가 걸린 개인정보다. 행사가 끝난 2025년 자료 2,000행 이상은 보유 근거를 확인해야 한다.</li>
+    <li><code>AWS_GAMES_2026</code>은 오늘까지 등록이 들어오고 있어 이 덤프는 스냅샷일 뿐이다.</li>
+    <li>홈페이지(<code>web_backup</code> + <code>PLANT8_DATA</code>): 포트폴리오 글 18건, 문의 27건. ERP와 무관하다. 홈페이지 이전·재구축 때 쓸 자료로 따로 둔다.</li>
+    <li>인트라넷 tar 안의 <code>backup/</code>(118MB Snowflake 행사 사이트)과 <code>inc/</code>(45MB 옛 관리자), 컨트롤러 Register · Event · Nmanager · Excel_write · notice는 행사 등록 사이트 코드가 섞여 들어온 것이다. 보관 가치는 낮다.</li>
+  </ul>
+</section>
+
+<section id="s8">
+  <h2><span class="n">8</span>이 자료를 어떻게 쓸지 — 선택지</h2>
+  <div class="opt rec">
+    <h3>A. 이관 원천을 「화면 긁기」에서 「DB 덤프」로 바꾼다 <span class="chip erp">권장</span></h3>
+    <p><b>이득</b> — 68줄 · 53카드 · 35지급요청 누락 방지, 등록자·시각·분류 원번호, 법카↔줄 1:1 연결 그대로, 긁기 재실행 불필요.</p>
+    <p><b>방법</b> — 덤프를 변환기가 읽는 JSONL(projects · quotes · payments · cards · partners · clients · members)과 같은 꼴로 내보내는 어댑터 하나. 변환기·적재기·관문은 그대로. 이번 분석에 쓴 파서를 기반으로 만들 수 있다.</p>
+    <p><b>조건</b> — 절체일의 최종 덤프로 다시 돌려야 한다. 이 파일로는 리허설만. 옛 사이트(2025) 몫은 덤프에 없으므로 긁은 자료 그대로 병합한다.</p>
+  </div>
+  <div class="opt">
+    <h3>B. 긁은 자료를 그대로 쓰고 덤프로 검증만 한다</h3>
+    <p>이미 도는 파이프라인을 안 건드린다. 대신 9-01 이후 변경분을 다시 긁어야 하고, 긁기가 못 본 칸은 끝내 없다.</p>
+  </div>
+  <div class="opt">
+    <h3>C. 절체 계획을 먼저 정한다 <span class="chip dec">A·B 어느 쪽이든 선행</span></h3>
+    <p>인트라넷과 ERP를 병행하는 동안 자료는 계속 갈라진다. 「어느 날 이후 인트라넷 입력 금지 → 그날 밤 최종 덤프 → 재변환 → 실판 적재」의 날짜가 있어야 한다. 최종 덤프에서는 세션 표와 행사 DB 7개를 빼고 <code>PLANT8_INTRANET</code>만 뜬다.</p>
+  </div>
+  <div class="opt">
+    <h3>D. 거래처 마스터 2차 보강</h3>
+    <p>거래처 278곳 중 275곳에 계좌가 있다. 진행 건 지급에 쓰인 129곳은 자리표로 섰다. 덤프의 계좌·예금주(지급요청 457건)와 홈택스 매입 목록의 사업자번호를 이름으로 맞추면 자리표 대부분을 실값으로 채울 수 있다.</p>
+  </div>
+  <div class="opt">
+    <h3>E. 원본 덤프는 읽기 전용 증빙으로 보관</h3>
+    <p>지급요청 464건 · 승인 이력 · 법카 433건은 기존 결정대로 ERP에 결재 기록으로 안 넣는다. 덤프 원본 + <code>분석산출물/</code> CSV가 보관소 역할을 한다. 필요하면 ERP 보관소 표(손익에 안 섞이는 별도 표)에 CSV로 넣을 수 있다.</p>
+  </div>
+  <div class="opt">
+    <h3>F. 행사 DB는 ERP 밖에서 처리 <span class="chip pii">개인정보</span></h3>
+    <p>고객사별 명단 인계 여부 → 보유 기간 → 파기. 파기 전에는 접근 통제. 관리자 평문 비밀번호는 서버 폐기 전에 무효화.</p>
+  </div>
+  <div class="opt">
+    <h3>G. 민감정보 취급</h3>
+    <p>저장소는 private이지만 덤프 안에 직원 비밀번호 평문 10, 관리자 비밀번호 12, 계좌 732건(거래처 275 + 지급요청 457), 참가자 전화·이메일 수천 건, RDS 접속 비밀번호가 있다. 저장소 접근권한을 최소로 두고, 공유가 필요하면 덤프 대신 <code>분석산출물/</code>만 준다.</p>
+  </div>
+</section>
+
+<section id="s9">
+  <h2><span class="n">9</span>사용자가 정할 것</h2>
+  <div class="tw"><table class="dec-table">
+    <thead><tr><th>#</th><th>결정</th><th>권장</th></tr></thead>
+    <tbody>
+      <tr><td>①</td><td>절체일과 병행 종료 방식 (인트라넷 입력 금지일 · 최종 덤프 시각)</td><td>실판 적재 직전 하루를 잡고 그날 밤 <code>PLANT8_INTRANET</code>만 덤프</td></tr>
+      <tr><td>②</td><td>재변환 원천을 DB 덤프로 바꿀지</td><td>바꾼다 (8-A). 어댑터 하나로 기존 파이프라인 유지</td></tr>
+      <tr><td>③</td><td>2025 자료</td><td>이 백업에 없으므로 옛 사이트 긁은 자료 그대로 읽기 전용 보관소 (기존 결정 유지)</td></tr>
+      <tr><td>④</td><td>지급요청 · 승인 이력 · 법카 433건의 보관 형태</td><td>덤프 원본 + CSV 보관. ERP 보관소 표 적재는 필요할 때</td></tr>
+      <tr><td>⑤</td><td>4절 판정 17항목 처리</td><td>Reserve 겹침은 그대로 프로젝트 · 날짜 오타 3건은 사내번호 연도로 · 종료일 없음은 시작일로 · 고아 5줄 제외</td></tr>
+      <tr><td>⑥</td><td>거래처 계좌 · 예금주 2차 이관</td><td>진행 건 129곳부터, 홈택스 매입과 이름 매칭</td></tr>
+      <tr><td>⑦</td><td>행사 DB 7개 · 홈페이지 DB</td><td>ERP 밖. 고객사 인계 · 파기 일정 확인 후 처리</td></tr>
+      <tr><td>⑧</td><td>저장소 접근권한 · 덤프 공유 범위</td><td>private 유지 · 덤프는 공유 금지 · CSV만</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="s10">
+  <h2><span class="n">10</span>산출물</h2>
+  <ul>
+    <li><code>보고서_구인트라넷백업분석_260915.md</code> — 이 보고서의 원본 (저장소)</li>
+    <li><code>분석산출물/프로젝트_손익_요약.csv</code> — 125건 사내번호 · 고객사 · 팀 · 사전견적 · 계산서합 · 견적가합 · 실행가합 · 줄수 · 결재</li>
+    <li><code>분석산출물/계산서_풀어쓴목록.csv</code> — 145장, 카결 총액 별도 칸</li>
+    <li><code>분석산출물/대조_프로젝트_DB에만.csv</code> · <code>대조_지급요청_DB에만.csv</code> · <code>대조_프로젝트_값차이.csv</code> — 9-01 이후 변경분</li>
+    <li><code>분석산출물/행사DB_개인정보_인벤토리.csv</code> · <code>비용분류_소분류.csv</code></li>
+    <li>1차 분석 zip의 md 2건 · xlsx는 그대로 유효 (업무 규칙 명세 · 컬럼 정의)</li>
+  </ul>
+  <div class="foot">분석 방법: RDS 덤프를 node로 파싱해 46표 전체를 집계 · 인트라넷·홈페이지 소스 열람 · 2026-09-01 긁기 자료와 건별 대조 · 1차 분석 문서를 소스로 재검증. 개인정보 중 전화·이메일·계좌·비밀번호는 이 문서와 CSV 어디에도 싣지 않았다. 프로젝트명에 든 고객 담당자 이름과 직원 로그인 ID는 원본 그대로다.</div>
+</section>
+</div>
