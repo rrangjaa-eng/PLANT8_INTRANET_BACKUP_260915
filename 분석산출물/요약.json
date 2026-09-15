@@ -1,0 +1,22 @@
+{
+  "projects": {
+    "count": 125,
+    "invoices": 139,
+    "invoiceSum": 4887400581393167,
+    "quotationSum": 3433581741
+  },
+  "lines": {
+    "count": 1379,
+    "card": 433,
+    "expect": 1829507164,
+    "execute": 1273916455
+  },
+  "payments": {
+    "count": 464,
+    "sum": 1016182410
+  },
+  "cards": {
+    "count": 433,
+    "sum": 156128248
+  }
+}

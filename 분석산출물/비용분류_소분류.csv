@@ -1,0 +1,114 @@
+﻿NUM,대분류번호,대분류,소분류,정렬,구분
+1,27,AGENCY PLANNING / MANAGEMENT,Planning & Management,1,other
+2,28,VENUE/ F&B,Rental Charge,1,other
+3,28,VENUE/ F&B,Rental Charge for Seting Day,2,other
+4,28,VENUE/ F&B,Cleaning,3,other
+5,28,VENUE/ F&B,Welcome coffee (morning),4,other
+6,28,VENUE/ F&B,Coffee Break (noon),5,other
+7,28,VENUE/ F&B,Coffee Break (afternoon),6,other
+8,28,VENUE/ F&B,Lunch box,7,other
+9,28,VENUE/ F&B,Parking,8,other
+10,28,VENUE/ F&B,Wired Internet,9,other
+11,29,Digital AD,Media(Banner& eDM),3,other
+12,29,Digital AD,Media(Banner& eDM),1,other
+13,29,Digital AD,Facebook,2,other
+14,30,INVITATION / REGISTRATION(Web),Program Developer,1,other
+15,30,INVITATION / REGISTRATION(Web),E-mail Contents Develop,2,other
+16,30,INVITATION / REGISTRATION(Web),E-mail production,3,other
+17,30,INVITATION / REGISTRATION(Web),E-mail Pushout,4,other
+18,30,INVITATION / REGISTRATION(Web),Web banner (GIF),5,other
+19,30,INVITATION / REGISTRATION(Web),Web Banner (JPG),6,other
+20,30,INVITATION / REGISTRATION(Web),eDM Tracking Code,7,other
+21,30,INVITATION / REGISTRATION(Web),Web Banner Tracking Code,8,other
+22,30,INVITATION / REGISTRATION(Web),Web Banner Tracking Server setting,9,other
+23,30,INVITATION / REGISTRATION(Web),Web Banner Tracking Code,10,other
+24,30,INVITATION / REGISTRATION(Web),Mobile Page Design,11,other
+25,30,INVITATION / REGISTRATION(Web),Programing & Server,12,other
+26,30,INVITATION / REGISTRATION(Web),Barcode MMS,13,other
+27,30,INVITATION / REGISTRATION(Web),Invitation LMS,14,other
+28,30,INVITATION / REGISTRATION(Web),TM (outbound),15,other
+29,30,INVITATION / REGISTRATION(Web),Office equipment Rental,16,other
+30,30,INVITATION / REGISTRATION(Web),Registration desk service,17,other
+31,30,INVITATION / REGISTRATION(Web),SNS Contents Dvelop,18,other
+32,31,PRODUCTION,Guide book,1,other
+33,31,PRODUCTION,Leaflet,2,other
+34,31,PRODUCTION,Shopping bag,3,other
+35,31,PRODUCTION,Feedback Form(Survey),4,other
+36,31,PRODUCTION,Walk-In Registration Form,5,other
+37,31,PRODUCTION,Information Bridge,6,other
+38,31,PRODUCTION,Session Bridge,7,other
+39,31,PRODUCTION,mobile page,8,other
+40,31,PRODUCTION,Sticker,9,other
+41,31,PRODUCTION,Cue card,10,other
+42,31,PRODUCTION,Post it,11,other
+43,31,PRODUCTION,Napkin,12,other
+44,31,PRODUCTION,Certificate,13,other
+45,31,PRODUCTION,Certificate (Extra),14,other
+46,31,PRODUCTION,Welcome Kit,15,other
+47,31,PRODUCTION,Table Tent Card,16,other
+48,31,PRODUCTION,Name Tag,17,other
+49,32,EQUIPMENT,Beam Projector(Main Track),1,other
+50,32,EQUIPMENT,Beam Projector(Sub Track),2,other
+51,32,EQUIPMENT,Video Console Systems(Main Track),3,other
+52,32,EQUIPMENT,Video Console Systems(Sub Track),4,other
+53,32,EQUIPMENT,Optic fiber cable etc.,5,other
+54,32,EQUIPMENT,Monitoring Device (LCD Monitor),6,other
+55,32,EQUIPMENT,Soud Mixer,7,other
+56,32,EQUIPMENT,A/V Egineer,8,other
+57,32,EQUIPMENT,Lighting System,9,other
+58,32,EQUIPMENT,Audio System (Main Track),10,other
+59,32,EQUIPMENT,Audio System (Sub Track),11,other
+60,32,EQUIPMENT,Notebook for Session,12,other
+61,32,EQUIPMENT,Notebook for Operation,13,other
+62,32,EQUIPMENT,Broadcasting System,14,other
+63,32,EQUIPMENT,Recoding & Editing,15,other
+64,32,EQUIPMENT,PDP Monitor,16,other
+65,32,EQUIPMENT,Walk -Talki,17,other
+66,32,EQUIPMENT,Laser Pointer,18,other
+67,32,EQUIPMENT,Printer,19,other
+68,32,EQUIPMENT,PDP Monitor,20,other
+69,32,EQUIPMENT,Walk -Talki,21,other
+70,32,EQUIPMENT,InterCom,22,other
+71,33,DECORATION(Graphic),Design Fee,1,other
+72,33,DECORATION(Graphic),StreetlampBanner,2,other
+73,33,DECORATION(Graphic),Entrance Banner,3,other
+74,33,DECORATION(Graphic),Screen backwall banner,4,other
+75,33,DECORATION(Graphic),Registration backwallr,5,other
+76,33,DECORATION(Graphic),Registration I banner,6,other
+77,33,DECORATION(Graphic),Direction signage,7,other
+78,33,DECORATION(Graphic),Exibition zone backwall,8,other
+79,33,DECORATION(Graphic),Registration X banner,9,other
+80,33,DECORATION(Graphic),Podium Sign,10,other
+81,33,DECORATION(Graphic),Name badge (lanyard +case),11,other
+82,34,EXHIBITION,Booth,1,other
+83,34,EXHIBITION,Electronic Infra Setting,2,other
+84,34,EXHIBITION,Tense Barrier,3,other
+85,35,MANPOWER,Operator Staff,1,other
+86,35,MANPOWER,Temp. Staff,2,other
+87,35,MANPOWER,Receptionist,3,other
+88,35,MANPOWER,Interpreter,4,other
+89,35,MANPOWER,Photograhper,5,other
+90,36,GIFT,Attendee gift,1,other
+91,36,GIFT,Early Bird gift,2,other
+92,36,GIFT,Lucky draw,3,other
+93,37,FOLLOW UP,"Attendee, Survey Data Key-in & Analysis",1,other
+94,37,FOLLOW UP,Wrap-up Report,2,other
+95,38,Miscellaneous,Misc. (Actual expenses),1,other
+96,44,공과잡비,퀵비용,1,admin
+97,44,공과잡비,퀵비용,1,admin
+98,44,공과잡비,법인 카드 내역 - 회사,3,admin
+99,44,공과잡비,법인 카드 내역 - 회사,3,admin
+100,44,공과잡비,법인 카드 내역 - 팀,5,admin
+101,44,공과잡비,법인 카드 내역 - 팀,5,admin
+102,44,공과잡비,강서문구,7,admin
+103,44,공과잡비,강서문구,7,admin
+104,44,공과잡비,진행비 정산서,9,admin
+105,44,공과잡비,진행비 정산서,9,admin
+106,45,행사대행수수료,행사 대행수수료,1,admin
+107,43,기타,기타,1000,admin
+108,44,공과잡비,전도금,6,admin
+109,44,공과잡비,전도금,6,admin
+110,62,Incentive,항공권,1,other
+111,62,Incentive,비자,2,other
+112,62,Incentive,보험,3,other
+113,62,Incentive,Golf,4,other
