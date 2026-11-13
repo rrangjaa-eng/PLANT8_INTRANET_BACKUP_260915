@@ -27,13 +27,23 @@ for ROLE in roles/storage.objectCreator roles/storage.objectViewer; do
 done
 gcloud iam service-accounts add-iam-policy-binding "$SA" --member="user:$ME" --role=roles/iam.serviceAccountTokenCreator >/dev/null
 
-sign() { # $1 객체 $2 방법 — 권한이 퍼지는 데 1분쯤 걸려 몇 번 다시 시도한다
-  for i in $(seq 1 12); do
-    if URL="$(gcloud storage sign-url "$1" --http-verb="$2" --duration=2h --impersonate-service-account="$SA" \
-              --format='value(signed_url)' 2>/dev/null)" && [ -n "$URL" ]; then echo "$URL"; return 0; fi
-    sleep 10
+# 서명 주소 만들기. --region을 꼭 준다: 안 주면 gcloud가 업로드 전용 계정으로 버킷 위치를 조회하다가
+# storage.buckets.get 권한이 없어 실패한다(11-13 첫 시도의 원인). 권한 전파가 늦을 수 있어 몇 번 다시 시도하고,
+# 끝내 실패하면 gcloud가 낸 원인을 그대로 보여 준다.
+ERRLOG="$(mktemp)"
+sign() { # $1 객체 $2 방법
+  local i out
+  for i in 1 2 3 4 5 6; do
+    if out="$(gcloud storage sign-url "$1" --http-verb="$2" --duration=2h --region="$REGION" \
+              --impersonate-service-account="$SA" --format='value(signed_url)' 2>"$ERRLOG")" && [ -n "$out" ]; then
+      echo "$out"; return 0
+    fi
+    echo "  업로드 주소 만들기 재시도 $i/6 (권한이 퍼지는 중일 수 있음)" >&2
+    sleep 15
   done
-  echo "업로드 주소를 만들지 못했습니다. 1분 뒤 다시 실행해 보세요." >&2; return 1
+  echo "업로드 주소를 만들지 못했습니다. gcloud가 알려 준 원인:" >&2
+  grep -v '^\s*$' "$ERRLOG" | grep -v 'WARNING: This command is using service account impersonation' | tail -5 | sed 's/^/  /' >&2
+  exit 1
 }
 PUT_DUMP="$(sign "$DUMP_OBJ" PUT)"
 PUT_FP="$(sign "$FP_OBJ" PUT)"
