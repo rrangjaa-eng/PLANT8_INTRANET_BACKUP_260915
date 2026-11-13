@@ -6,7 +6,7 @@ export function PartnerInput({ names, defaultValue }: { names: string[]; default
       업체
       <input name="company" list="partner-names" defaultValue={defaultValue ?? ""} maxLength={500} size={18} />
       <datalist id="partner-names">
-        {names.map((n) => <option key={n} value={n} />)}
+        {[...new Set(names)].map((n) => <option key={n} value={n} />)}
       </datalist>
     </label>
   );

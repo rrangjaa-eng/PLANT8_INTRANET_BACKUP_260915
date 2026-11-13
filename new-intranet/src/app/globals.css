@@ -59,7 +59,7 @@ h2 { font-size: 15px; margin: 0 0 8px; }
 .crumb { color: var(--muted); font-size: 12px; }
 
 .panel { background: var(--surface); border: 1px solid var(--line); padding: 8px 10px; }
-.filters { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: end; border: 0; padding: 0; }
+.filters { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; border: 0; padding: 0; }
 .filters label { display: flex; flex-direction: column; gap: 1px; font-size: 11px; color: var(--muted); }
 
 input, select, textarea { font: inherit; font-size: 12px; color: var(--fg); background: var(--surface); border: 1px solid #ccc; border-radius: 0; padding: 2px 4px; min-width: 0; height: 24px; }
@@ -186,3 +186,25 @@ table.sign th, table.sign td { min-width: 110px; text-align: center; }
   .main { padding: 8px; }
   .form { grid-template-columns: 1fr; }
 }
+
+/* 페이먼트(실행 견적) 화면: 옛 project/payment 모양 — 위 거르개 상자, 제목+경로 상자, 칸마다 흰 상자, 상태는 버튼 */
+.lines-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px; }
+.lines-filter select { min-width: 150px; }
+.lines-filter label.inline { display: flex; flex-direction: row; align-items: center; gap: 4px; font-size: 12px; color: var(--fg); }
+h1.lines-title { font-size: 16px; margin: 8px 0 0; }
+.crumbbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 4px 4px 6px; font-size: 11px; }
+.crumbbar a { color: var(--link); }
+.note { margin: 0; text-align: right; font-size: 11px; color: #333; }
+.lines-tbl td { padding: 4px 3px; }
+.lines-tbl .cell { display: block; min-height: 24px; line-height: 16px; padding: 3px 4px; background: #fff; border: 1px solid #ccc; color: #222; text-align: left; }
+.lines-tbl .cell.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lines-tbl .cell.calc { background: #eee; }
+.lines-tbl tr.done td { color: #222; }
+.lines-tbl .pay { display: block; min-width: 0; padding: 4px 4px; }
+.lines-tbl tr.done .pay.teal { color: #fff; }
+.btnbar { display: flex; flex-wrap: wrap; gap: 2px; }
+.btnbar .btn { min-width: 110px; }
+.filters h2.wide { flex-basis: 100%; margin: 0; font-size: 13px; }
+.crumbbar a.btn { color: #000; }
+.lines-tbl th { white-space: nowrap; }
+.lines-tbl .cell.l { min-width: 64px; }
