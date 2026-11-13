@@ -10,6 +10,7 @@ import {
   childCounts, deleteProject, insertProject, resetProjectFlags, setProjectFlag, updateInvoices, updateProject, type ProjectInput,
 } from "@/lib/repo/projects";
 import { one } from "@/lib/db";
+import { splitCode, validCode } from "@/lib/projectCode";
 
 function readProject(fd: FormData): ProjectInput {
   return {
@@ -28,6 +29,7 @@ function readProject(fd: FormData): ProjectInput {
     po_number: str(fd, "po_number", 45),
     description: str(fd, "description", 5000),
     common_project: str(fd, "common_project") === "common" ? "common" : "team",
+    code: str(fd, "code", 10).replace(/\D/g, ""),
   };
 }
 
@@ -44,13 +46,18 @@ export async function saveProject(fd: FormData) {
   const client = await one<{ partner_name: string }>("SELECT partner_name FROM fone_client WHERE partner_id = ? LIMIT 1", [v.client]);
   if (!client) redirect(withMsg(back, "등록된 클라이언트를 골라 주세요.", "error"));
   v.client_kor = client.partner_name;
+  // 행사명 칸에 [26001]을 같이 적었으면 번호와 이름을 나눠 받는다
+  const typed = splitCode(v.project_name);
+  if (typed.code && !v.code) v.code = typed.code;
+  v.project_name = typed.rest;
+  if (v.code && !validCode(v.code)) redirect(withMsg(back, "프로젝트 번호는 26001처럼 숫자 5자리로 적어 주세요. 비우면 자동으로 매깁니다.", "error"));
 
   let id = proNum;
   if (proNum) {
     await projectFor(me, proNum);
     await updateProject(proNum, v);
   } else {
-    id = await insertProject(v, me.neo_id);
+    id = (await insertProject(v, me.neo_id)).id;
   }
   if (isMgmt(me) && fd.has("invoice_money")) {
     const money = all(fd, "invoice_money");

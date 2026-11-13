@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { isMgmt, TEAMS, ALL_SUBTEAMS, type Member } from "@/lib/roles";
-import { parseInvoices, splitProjectDate, type Project } from "@/lib/repo/projects";
+import { parseInvoices, previewNextCode, splitProjectDate, type Project } from "@/lib/repo/projects";
+import { splitCode } from "@/lib/projectCode";
 import { listClients } from "@/lib/repo/masters";
 import { saveProject } from "./actions";
 
@@ -11,6 +12,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const invoices = p ? parseInvoices(p) : [];
   const rows = [...invoices, ...Array.from({ length: Math.max(1, 5 - invoices.length) }, () => ({ money: "", date: "" }))];
   const mgmt = isMgmt(me);
+  const { code, rest } = splitCode(p?.project_name);
+  const next = p ? "" : await previewNextCode();
   return (
     <form action={saveProject} className="panel form-grid">
       <input type="hidden" name="pro_num" value={p?.pro_num ?? ""} />
@@ -37,7 +40,11 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
           <option value="common">공통 프로젝트(모든 팀에 보임)</option>
         </select>
       </label>
-      <label className="wide">행사명<input name="projectname" defaultValue={p?.project_name ?? ""} maxLength={500} /></label>
+      <label>프로젝트 번호
+        <input name="code" defaultValue={code} placeholder={p ? "" : `자동 (예상 ${next})`} inputMode="numeric" maxLength={10} />
+        <small className="muted">{p ? "바꿀 때만 고치세요." : "비우면 저장할 때 자동으로 매깁니다. 같은 행사를 나눠 등록할 때만 기존 번호를 적으세요."}</small>
+      </label>
+      <label className="wide">행사명<input name="projectname" defaultValue={rest} maxLength={480} /></label>
       <label>행사 시작일 *<input name="start_date" defaultValue={d.start} placeholder="2026.04.06" required maxLength={20} /></label>
       <label>행사 종료일<input name="end_date" defaultValue={d.end} placeholder="2026.04.07" maxLength={20} /></label>
       <label className="wide">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>

@@ -1,5 +1,6 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { isMgmt, type Member } from "../roles";
+import { composeName, nextCode, splitCode, yearPrefix } from "../projectCode";
 
 export type Project = {
   pro_num: number;
@@ -127,7 +128,26 @@ export type ProjectInput = {
   po_number: string;
   description: string;
   common_project: string;
+  /** 비우면 자동 채번. 같은 행사를 나눠 등록할 때처럼 기존 번호를 이어 쓰려면 적는다. */
+  code?: string;
 };
+
+/** 이 연도 접두어로 쓰인 가장 큰 번호 (행사명 앞 [YYNNN]) */
+export async function maxCodeForYear(prefix: string, db: Db = pool()): Promise<number | null> {
+  const list = await rows<{ c: string }>(
+    `SELECT REGEXP_SUBSTR(project_name, '[0-9]{5,}') c FROM fone_project WHERE project_name REGEXP ?`,
+    [`^[[:space:]]*\\[${prefix}[0-9]{3,}\\]`],
+    db,
+  );
+  const nums = list.map((x) => Number(x.c)).filter((n) => Number.isFinite(n));
+  return nums.length ? Math.max(...nums) : null;
+}
+
+/** 다음 등록 때 받을 번호 미리보기 (실제 번호는 저장할 때 다시 정한다) */
+export async function previewNextCode(at: string = nowKst()) {
+  const prefix = yearPrefix(at);
+  return nextCode(prefix, await maxCodeForYear(prefix));
+}
 
 /** 옛 write_ok: project_date = "시작-종료", project_edate = 시작일 */
 export function projectDates(start: string, end: string) {
@@ -146,30 +166,57 @@ export function splitProjectDate(v: string | null) {
   return { start: t, end: "" };
 }
 
-export async function insertProject(v: ProjectInput, writer: string): Promise<number> {
+/**
+ * 프로젝트 등록 + 자동 채번. 두 사람이 동시에 등록해도 번호가 겹치지 않도록 이름 잠금(GET_LOCK) 안에서
+ * 가장 큰 번호를 읽고 저장까지 끝낸다.
+ */
+export async function insertProject(v: ProjectInput, writer: string, at: string = nowKst()): Promise<{ id: number; code: string }> {
   const d = projectDates(v.start_date, v.end_date);
-  const r = await exec(
-    `INSERT INTO fone_project (writeid, client, client_kor, client_name, team, subteam, project_quotation, project_date,
-       project_edate, project_place, project_target, project_name, po_gbn, po_number, description, common_project, project_appdate)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [
-      writer, v.client, v.client_kor, v.client_name, v.team, v.subteam, v.project_quotation, d.project_date,
-      d.project_edate, v.project_place, v.project_target, v.project_name, v.po_gbn, v.po_number, v.description,
-      v.common_project, nowKst(),
-    ],
-  );
-  return r.insertId;
+  const conn = await pool().getConnection();
+  try {
+    const lock = await one<{ ok: number }>("SELECT GET_LOCK('plant8_project_code', 10) ok", [], conn);
+    if (Number(lock?.ok) !== 1) throw new Error("프로젝트 번호를 정하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+    try {
+      await conn.beginTransaction();
+      const prefix = yearPrefix(at);
+      const code = v.code || nextCode(prefix, await maxCodeForYear(prefix, conn));
+      const r = await exec(
+        `INSERT INTO fone_project (writeid, client, client_kor, client_name, team, subteam, project_quotation, project_date,
+           project_edate, project_place, project_target, project_name, po_gbn, po_number, description, common_project, project_appdate)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [
+          writer, v.client, v.client_kor, v.client_name, v.team, v.subteam, v.project_quotation, d.project_date,
+          d.project_edate, v.project_place, v.project_target, composeName(code, splitCode(v.project_name).rest), v.po_gbn,
+          v.po_number, v.description, v.common_project, at,
+        ],
+        conn,
+      );
+      await conn.commit();
+      return { id: r.insertId, code };
+    } catch (e) {
+      await conn.rollback();
+      throw e;
+    } finally {
+      await one("SELECT RELEASE_LOCK('plant8_project_code')", [], conn);
+    }
+  } finally {
+    conn.release();
+  }
 }
 
+/** 수정 때 번호는 그대로 둔다. 직접 적은 번호가 있으면 그 번호로 바꾼다. */
 export async function updateProject(proNum: number, v: ProjectInput) {
   const d = projectDates(v.start_date, v.end_date);
+  const cur = await getProject(proNum);
+  const code = v.code || splitCode(cur?.project_name).code;
+  const name = composeName(code, splitCode(v.project_name).rest);
   await exec(
     `UPDATE fone_project SET client=?, client_kor=?, client_name=?, team=?, subteam=?, project_quotation=?, project_date=?,
        project_edate=?, project_place=?, project_target=?, project_name=?, po_gbn=?, po_number=?, description=?, common_project=?
      WHERE pro_num = ?`,
     [
       v.client, v.client_kor, v.client_name, v.team, v.subteam, v.project_quotation, d.project_date, d.project_edate,
-      v.project_place, v.project_target, v.project_name, v.po_gbn, v.po_number, v.description, v.common_project, proNum,
+      v.project_place, v.project_target, name, v.po_gbn, v.po_number, v.description, v.common_project, proNum,
     ],
   );
 }

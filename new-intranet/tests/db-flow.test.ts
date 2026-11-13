@@ -9,7 +9,7 @@ if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import { exec, one, pool, rows } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { LINE_STATUS, requestTransition } from "@/lib/rules";
-import { childCounts, deleteProject, getProject, insertProject, resetProjectFlags, setProjectFlag } from "@/lib/repo/projects";
+import { childCounts, deleteProject, getProject, insertProject, maxCodeForYear, previewNextCode, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
 import { getLines, insertLine, lineSums } from "@/lib/repo/lines";
 import { applyPaymentAction, deletePayment, getPayment, paymentForLine, requestPayment, savePayment } from "@/lib/repo/payments";
 import { deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
@@ -20,6 +20,7 @@ const admin: Member = { ...staff, neo_id: "__t_admin", neo_name: "테스트관�
 
 let up = false;
 let proNum = 0;
+const extra: number[] = [];
 beforeAll(async () => {
   try {
     await one("SELECT 1");
@@ -36,21 +37,59 @@ afterAll(async () => {
     await exec("DELETE FROM app_approval_log WHERE pro_num = ?", [proNum]);
     await deleteProject(proNum);
   }
+  if (up) for (const n of extra) await deleteProject(n);
   await pool().end();
+});
+
+const base = {
+  client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "기획1팀", project_quotation: 0,
+  start_date: "2027.01.05", end_date: "", project_place: "", project_target: "", project_name: "__채번테스트",
+  po_gbn: "N", po_number: "", description: "", common_project: "team",
+};
+
+describe("프로젝트 자동 채번 (로컬 DB)", () => {
+  it("해가 바뀌면 YY001부터, 동시에 등록해도 겹치지 않음, 수정해도 번호 유지, 기존 번호 이어 쓰기", async (ctx) => {
+    if (!up) return ctx.skip();
+    expect(await maxCodeForYear("27")).toBeNull();
+    const a = await insertProject(base, staff.neo_id, "2027-01-02 09:00:00");
+    extra.push(a.id);
+    expect(a.code).toBe("27001");
+    // 동시에 5건
+    const many = await Promise.all(Array.from({ length: 5 }, () => insertProject(base, staff.neo_id, "2027-01-02 09:01:00")));
+    many.forEach((m) => extra.push(m.id));
+    expect(many.map((m) => m.code).sort()).toEqual(["27002", "27003", "27004", "27005", "27006"]);
+    // 행사명에 번호를 같이 적어도 두 번 붙지 않음, 수정 때 번호 유지
+    await updateProject(a.id, { ...base, project_name: "[27001] 이름 바꿈" });
+    expect((await getProject(a.id))?.project_name).toBe("[27001] 이름 바꿈");
+    await updateProject(a.id, { ...base, project_name: "다시 바꿈" });
+    expect((await getProject(a.id))?.project_name).toBe("[27001] 다시 바꿈");
+    // 같은 행사 나눠 등록: 기존 번호를 적으면 그 번호, 다음 자동 번호는 그대로 이어짐
+    const split = await insertProject({ ...base, code: "27001" }, staff.neo_id, "2027-01-03 09:00:00");
+    extra.push(split.id);
+    expect(split.code).toBe("27001");
+    expect(await previewNextCode("2027-02-01 00:00:00")).toBe("27007");
+  });
 });
 
 describe("업무 흐름 (로컬 DB)", () => {
   it("프로젝트 → 견적 줄 → 묶음 지급요청 → 결재·반려 → 법카 → 정리", async (ctx) => {
     if (!up) return ctx.skip();
-    proNum = await insertProject(
+    const before = await maxCodeForYear("26");
+    const expected = await previewNextCode("2026-11-13 10:00:00");
+    const made = await insertProject(
       {
         client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "기획1팀", project_quotation: 1000000,
         start_date: "2026.11.20", end_date: "2026.11.21", project_place: "", project_target: "", project_name: "__자동테스트 프로젝트",
         po_gbn: "N", po_number: "", description: "", common_project: "team",
       },
       staff.neo_id,
+      "2026-11-13 10:00:00",
     );
+    proNum = made.id;
+    expect(made.code).toBe(expected);
+    expect(Number(made.code)).toBe((before ?? 26000) + 1);
     const p = await getProject(proNum);
+    expect(p?.project_name).toBe(`[${made.code}] __자동테스트 프로젝트`);
     expect(p?.project_date).toBe("2026.11.20-2026.11.21");
     expect(p?.project_edate).toMatch(/^2026-11-20/);
 

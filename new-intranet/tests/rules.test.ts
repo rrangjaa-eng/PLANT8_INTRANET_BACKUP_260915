@@ -4,6 +4,7 @@ import {
   paymentTransition, profitRate, projectActions, requestTransition,
 } from "@/lib/rules";
 import { canSeeProject, type Member } from "@/lib/roles";
+import { composeName, nextCode, splitCode, validCode, yearPrefix } from "@/lib/projectCode";
 
 const m = (o: Partial<Member>): Member => ({
   neo_no: 1, neo_id: "u", neo_name: "사람", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null, ...o,
@@ -116,5 +117,23 @@ describe("법인카드", () => {
     expect(canEditCardUse(admin, { writeID: "staff" }, flags("YYNN"))).toBe(true);
     expect(canEditCardUse(staff, { writeID: "staff" }, flags("YYYN"))).toBe(false);
     expect(canEditCardUse(leader, { writeID: "staff" }, flags("NNNN"))).toBe(false);
+  });
+});
+
+describe("프로젝트 번호", () => {
+  it("행사명 앞 [26001] 나누기·붙이기 (옛 자료의 띄어쓰기 없는 형식 포함)", () => {
+    expect(splitCode("[26004] LG CNS AX Fair 2026")).toEqual({ code: "26004", rest: "LG CNS AX Fair 2026" });
+    expect(splitCode("[26090]행사")).toEqual({ code: "26090", rest: "행사" });
+    expect(splitCode("번호 없는 행사")).toEqual({ code: "", rest: "번호 없는 행사" });
+    expect(composeName("26235", " 새 행사 ")).toBe("[26235] 새 행사");
+  });
+  it("다음 번호: 그해 최대 + 1, 해가 바뀌면 001, 999 다음은 자리 늘림", () => {
+    expect(yearPrefix("2026-11-13 14:00:00")).toBe("26");
+    expect(nextCode("26", 26234)).toBe("26235");
+    expect(nextCode("27", null)).toBe("27001");
+    expect(nextCode("26", 26999)).toBe("261000");
+    expect(nextCode("26", 261000)).toBe("261001");
+    expect(validCode("26001")).toBe(true);
+    expect(validCode("2600")).toBe(false);
   });
 });
