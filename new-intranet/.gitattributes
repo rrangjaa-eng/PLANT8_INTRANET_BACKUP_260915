@@ -1,0 +1,2 @@
+# 새 인트라넷의 SQL은 작은 소스 파일이라 LFS에 넣지 않는다
+*.sql !filter !diff !merge text

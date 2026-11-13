@@ -1,0 +1,203 @@
+/**
+ * 업무 규칙(순수 함수). 옛 인트라넷의 화면 버튼 노출 조건을 그대로 옮겼고,
+ * 새 시스템은 버튼을 그릴 때와 서버에서 실행할 때 같은 함수를 쓴다.
+ * 근거: Project.php list(), views/payment/index.php, Confirm_m.php, Payment_m.php, Card.php
+ */
+import { isAdminTeam, isCeo, isMgmt, requestLevel, type Member } from "./roles";
+
+const yes = (v: string | null | undefined) => (v ?? "").trim() === "Y";
+
+/* ───────── 금액 계산 (옛 regist.js sumexe/tobenefit, 서버에서 다시 계산) ───────── */
+
+export function toInt(v: unknown): number {
+  if (typeof v === "number") return Number.isFinite(v) ? Math.trunc(v) : 0;
+  const t = String(v ?? "").replace(/[^0-9-]/g, "");
+  if (!t || t === "-") return 0;
+  const n = parseInt(t, 10);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export function lineAmounts(input: { price: unknown; qty: unknown; days: unknown; execute?: unknown }) {
+  const price = toInt(input.price);
+  const qty = toInt(input.qty);
+  const days = toInt(input.days);
+  const expect = price * qty * days;
+  const execute = toInt(input.execute ?? 0);
+  return { price, qty, days, expect, execute, benefit: expect - execute };
+}
+
+/** 수익률: (견적 − 실행) / 견적 × 100. 옛 화면처럼 0 이하이면 0으로 둔다. */
+export function profitRate(expect: number, execute: number): number {
+  const b = expect - execute;
+  if (b > 0 && expect > 0) return (b / expect) * 100;
+  return 0;
+}
+
+/* ───────── 프로젝트 4단 승인 ───────── */
+
+export type ProjectFlags = {
+  writeid: string | null;
+  confirm_manager: string | null;
+  confirm_kuckjang: string | null;
+  confirm_admin: string | null;
+  confirm_ceo: string | null;
+};
+
+export type ProjectAction = "manager" | "leader" | "admin" | "ceo" | "ceoCancel";
+
+export function projectActions(m: Member, p: ProjectFlags, myTeamLeaderId: string | null): ProjectAction[] {
+  const out: ProjectAction[] = [];
+  if ((p.writeid ?? "").trim() === m.neo_id && !yes(p.confirm_manager)) out.push("manager");
+  if (myTeamLeaderId === m.neo_id && yes(p.confirm_manager) && !yes(p.confirm_kuckjang)) out.push("leader");
+  if ((m.neo_subteam ?? "").trim() === "관리팀" && yes(p.confirm_manager) && !yes(p.confirm_admin)) out.push("admin");
+  if (isCeo(m) && yes(p.confirm_admin) && !yes(p.confirm_ceo)) out.push("ceo");
+  if (isCeo(m) && yes(p.confirm_admin) && yes(p.confirm_ceo)) out.push("ceoCancel");
+  return out;
+}
+
+export function canDeleteProject(m: Member, p: ProjectFlags): boolean {
+  if (isMgmt(m)) return true;
+  return (p.writeid ?? "").trim() === m.neo_id && !yes(p.confirm_manager) && !yes(p.confirm_admin);
+}
+
+/** 관리팀·대표 승인이 나면 실행 견적이 잠긴다 */
+export const projectLocked = (p: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) => yes(p.confirm_admin) || yes(p.confirm_ceo);
+
+/* ───────── 견적 줄 ───────── */
+
+export const LINE_STATUS = {
+  registered: "페이먼트등록",
+  draft: "임시저장",
+  requested: "팀장승인요청중",
+  leader: "팀장승인",
+  admin: "관리팀승인",
+  ceo: "대표승인",
+  leaderRejected: "팀장반려",
+  adminRejected: "관리팀반려",
+  ceoRejected: "대표반려",
+  card: "법카사용",
+} as const;
+
+/** 줄 수정·삭제는 '페이먼트등록'·'관리팀반려' 상태이고 프로젝트가 잠기지 않았을 때만 */
+export function lineEditable(line: { pay_status: string | null }, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) {
+  const st = (line.pay_status ?? LINE_STATUS.registered).trim();
+  if (st === LINE_STATUS.card) return false;
+  if (projectLocked(project)) return false;
+  return st === LINE_STATUS.registered || st === "페이먼트" || st === LINE_STATUS.adminRejected;
+}
+
+/* ───────── 지급요청 3단 결재 ───────── */
+
+export type PaymentFlags = {
+  pay_wirteid: string | null;
+  REQ_MANAGER: string | null;
+  REQ_MANAGER_ID: string | null;
+  REQ_ADMIN: string | null;
+  REQ_CEO: string | null;
+  PAY_STATUS: string | null;
+};
+
+export type PaymentAction =
+  | "leaderApprove"
+  | "leaderReject"
+  | "adminApprove"
+  | "adminReject"
+  | "ceoApprove"
+  | "ceoReset"
+  | "delete";
+
+export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
+  const out: PaymentAction[] = [];
+  const mgr = yes(p.REQ_MANAGER);
+  const adm = yes(p.REQ_ADMIN);
+  const ceo = yes(p.REQ_CEO);
+  // 승인요청 전(임시저장)이거나 반려 뒤 다시 요청하지 않은 건은 결재하지 않는다. 옛 자료엔 PAY_STATUS가 비어 있어도
+  // 팀장 승인이 난 건이 있어 REQ_MANAGER도 함께 본다.
+  const requested = yes(p.PAY_STATUS) || mgr;
+
+  if (requested && (p.REQ_MANAGER_ID ?? "").trim() === m.neo_id) {
+    if (!mgr) out.push("leaderApprove");
+    else if (!adm) out.push("leaderReject");
+  }
+  if (requested && isAdminTeam(m) && !ceo) {
+    if (!adm) out.push("adminApprove");
+    // 새 기능(10-23 결정): 관리팀은 승인 전에도 사유를 적어 반려할 수 있다
+    out.push("adminReject");
+  }
+  if (requested && isCeo(m) && adm) out.push(ceo ? "ceoReset" : "ceoApprove");
+
+  const sub = (m.neo_subteam ?? "").trim();
+  if (sub === "관리팀" || sub === "대표") {
+    if (!ceo) out.push("delete");
+  } else if ((p.pay_wirteid ?? "").trim() === m.neo_id && !mgr) {
+    out.push("delete");
+  }
+  return out;
+}
+
+/** 각 결재 동작이 바꾸는 값 */
+export function paymentTransition(action: Exclude<PaymentAction, "delete">): {
+  set: Partial<Record<"REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "PAY_STATUS", string>>;
+  lineStatus: string;
+  needsReason: boolean;
+} {
+  switch (action) {
+    case "leaderApprove":
+      return { set: { REQ_MANAGER: "Y" }, lineStatus: LINE_STATUS.leader, needsReason: false };
+    case "leaderReject":
+      return { set: { REQ_MANAGER: "N", PAY_STATUS: "R" }, lineStatus: LINE_STATUS.leaderRejected, needsReason: true };
+    case "adminApprove":
+      return { set: { REQ_ADMIN: "Y" }, lineStatus: LINE_STATUS.admin, needsReason: false };
+    case "adminReject":
+      return {
+        set: { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" },
+        lineStatus: LINE_STATUS.adminRejected,
+        needsReason: true,
+      };
+    case "ceoApprove":
+      return { set: { REQ_CEO: "Y" }, lineStatus: LINE_STATUS.ceo, needsReason: false };
+    case "ceoReset":
+      return {
+        set: { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" },
+        lineStatus: LINE_STATUS.ceoRejected,
+        needsReason: true,
+      };
+  }
+}
+
+/** 승인요청: 요청자 등급에 따라 본인 단계까지 자동 통과 (옛 Preview.php payrequest) */
+export function requestTransition(m: Member, teamLeaderId: string | null) {
+  const lv = requestLevel(m);
+  if (lv === "ceo")
+    return { REQ_MANAGER: "Y", REQ_MANAGER_ID: m.neo_id, REQ_ADMIN: "Y", REQ_CEO: "Y", lineStatus: LINE_STATUS.ceo };
+  if (lv === "admin")
+    return { REQ_MANAGER: "Y", REQ_MANAGER_ID: m.neo_id, REQ_ADMIN: "Y", REQ_CEO: "N", lineStatus: LINE_STATUS.admin };
+  if (lv === "leader")
+    return { REQ_MANAGER: "Y", REQ_MANAGER_ID: m.neo_id, REQ_ADMIN: "N", REQ_CEO: "N", lineStatus: LINE_STATUS.leader };
+  return { REQ_MANAGER: "N", REQ_MANAGER_ID: teamLeaderId, REQ_ADMIN: "N", REQ_CEO: "N", lineStatus: LINE_STATUS.requested };
+}
+
+/** 지급요청서 저장·승인요청은 팀장 승인 전까지만 (옛 pop_payment.php) */
+export const paymentEditable = (p: Pick<PaymentFlags, "REQ_MANAGER"> | null) => !p || !yes(p.REQ_MANAGER);
+
+/** 그룹 지급요청: "2160,2161,2163" → [2160,2161,2163] */
+export function parseQuoNums(v: string | null | undefined): number[] {
+  return String(v ?? "")
+    .split(",")
+    .map((x) => parseInt(x.trim(), 10))
+    .filter((n) => Number.isFinite(n) && n > 0);
+}
+
+export const TAX_OPTIONS = ["없음", "부가세", "원천징수세액(당사자)", "원천징수세액(Client)", "도우미 세액징수"] as const;
+
+/* ───────── 법인카드 ───────── */
+
+export function canDeleteCardUse(m: Member, c: { writeID: string | null }, p: ProjectFlags | null) {
+  if (p && (yes(p.confirm_manager) || yes(p.confirm_kuckjang) || yes(p.confirm_admin) || yes(p.confirm_ceo))) return false;
+  return (c.writeID ?? "").trim() === m.neo_id;
+}
+
+export function canEditCardUse(m: Member, c: { writeID: string | null }, p: ProjectFlags | null) {
+  if (p && projectLocked(p)) return false;
+  return isMgmt(m) || (c.writeID ?? "").trim() === m.neo_id;
+}

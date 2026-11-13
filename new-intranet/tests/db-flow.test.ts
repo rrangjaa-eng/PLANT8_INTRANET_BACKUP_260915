@@ -1,0 +1,109 @@
+/**
+ * 로컬 DB(옛 9/15 덤프를 올린 MySQL)로 업무 흐름을 끝까지 돌려 본다. 만든 자료는 끝에 지운다.
+ * DB에 닿지 않으면 건너뛴다.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import fs from "node:fs";
+if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+
+import { exec, one, pool, rows } from "@/lib/db";
+import type { Member } from "@/lib/roles";
+import { LINE_STATUS, requestTransition } from "@/lib/rules";
+import { childCounts, deleteProject, getProject, insertProject, resetProjectFlags, setProjectFlag } from "@/lib/repo/projects";
+import { getLines, insertLine, lineSums } from "@/lib/repo/lines";
+import { applyPaymentAction, deletePayment, getPayment, paymentForLine, requestPayment, savePayment } from "@/lib/repo/payments";
+import { deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
+
+const staff: Member = { neo_no: 0, neo_id: "__t_staff", neo_name: "테스트직원", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null };
+const lead: Member = { ...staff, neo_id: "__t_lead", neo_name: "테스트팀장", neo_manager: "기획1팀" };
+const admin: Member = { ...staff, neo_id: "__t_admin", neo_name: "테스트관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin" };
+
+let up = false;
+let proNum = 0;
+beforeAll(async () => {
+  try {
+    await one("SELECT 1");
+    up = true;
+  } catch {
+    up = false;
+  }
+});
+afterAll(async () => {
+  if (up && proNum) {
+    await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [proNum]);
+    await exec("DELETE FROM CARD_USED WHERE event_num = ?", [proNum]);
+    await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum]);
+    await exec("DELETE FROM app_approval_log WHERE pro_num = ?", [proNum]);
+    await deleteProject(proNum);
+  }
+  await pool().end();
+});
+
+describe("업무 흐름 (로컬 DB)", () => {
+  it("프로젝트 → 견적 줄 → 묶음 지급요청 → 결재·반려 → 법카 → 정리", async (ctx) => {
+    if (!up) return ctx.skip();
+    proNum = await insertProject(
+      {
+        client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "기획1팀", project_quotation: 1000000,
+        start_date: "2026.11.20", end_date: "2026.11.21", project_place: "", project_target: "", project_name: "__자동테스트 프로젝트",
+        po_gbn: "N", po_number: "", description: "", common_project: "team",
+      },
+      staff.neo_id,
+    );
+    const p = await getProject(proNum);
+    expect(p?.project_date).toBe("2026.11.20-2026.11.21");
+    expect(p?.project_edate).toMatch(/^2026-11-20/);
+
+    const cat = { cate1: 43, cate2: 1000, cate1_text: "테스트대분류", cate2_text: "테스트소분류" };
+    const l1 = await insertLine(proNum, { ...cat, price: "100,000", qty: 2, days: 1, execute: "150,000", company: "__t업체" }, staff.neo_id);
+    const l2 = await insertLine(proNum, { ...cat, price: 50000, qty: 1, days: 2, execute: 80000, company: "__t업체" }, staff.neo_id);
+    expect(await lineSums(proNum)).toEqual({ expect: 300000, execute: 230000 });
+
+    // 묶음 지급요청: 저장 → 줄 '임시저장'
+    const payNum = await savePayment({
+      existing: undefined, proNum, lineNums: [l1, l2], company: "__t업체", writer: staff, leaderId: lead.neo_id,
+      input: { pay_money: "230,000", tax: "부가세", pay_name: "", pay_phone: "", pay_date: "2026-11-25", pay_account: "", remark: "무대 설치" },
+    });
+    expect((await getLines(proNum, [l1, l2])).map((l) => l.pay_status)).toEqual([LINE_STATUS.draft, LINE_STATUS.draft]);
+    expect((await paymentForLine(proNum, l2))?.num).toBe(payNum);
+
+    // 직원 승인요청 → 팀장 승인 → 관리팀 반려(사유)
+    await requestPayment((await getPayment(payNum))!, requestTransition(staff, lead.neo_id), staff);
+    expect((await getLines(proNum, [l1]))[0].pay_status).toBe(LINE_STATUS.requested);
+    await applyPaymentAction((await getPayment(payNum))!, "leaderApprove", lead, "");
+    expect((await getPayment(payNum))?.REQ_MANAGER_NAME).toBe("테스트팀장");
+    await applyPaymentAction((await getPayment(payNum))!, "adminReject", admin, "금액 확인 필요");
+    const rejected = await getPayment(payNum);
+    expect(rejected).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", PAY_STATUS: "R" });
+    expect((await getLines(proNum, [l1, l2])).map((l) => l.pay_status)).toEqual([LINE_STATUS.adminRejected, LINE_STATUS.adminRejected]);
+    const log = await rows<{ action: string; reason: string | null }>(
+      "SELECT action, reason FROM app_approval_log WHERE target='payment' AND target_num = ? ORDER BY id", [payNum]);
+    expect(log.map((x) => x.action)).toEqual(["request", "leaderApprove", "adminReject"]);
+    expect(log[2].reason).toBe("금액 확인 필요");
+
+    // 삭제하면 줄은 다시 '페이먼트등록'
+    await deletePayment(rejected!, admin);
+    expect((await getLines(proNum, [l1, l2])).map((l) => l.pay_status)).toEqual([LINE_STATUS.registered, LINE_STATUS.registered]);
+
+    // 법카 2줄 → 견적 줄 2개(견적 0, 실행 = 금액), 수정해도 작성자 유지
+    const ids = await insertCardUses(
+      { ...cat, neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "0000", event_num: proNum, event_tit: "t", event_date: "t", used_date: "2026-11-20", writer: "테스트직원", used_name: "테스트직원" },
+      [{ reason: "식대", money: 30000, remark: "" }, { reason: "택시", money: 12000, remark: "" }],
+      staff.neo_id,
+    );
+    expect(ids).toHaveLength(2);
+    expect(await lineSums(proNum)).toEqual({ expect: 300000, execute: 272000 });
+    await updateCardUse(ids[0], { ...cat, neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "0000", event_num: proNum, event_tit: "t", event_date: "t", used_date: "2026-11-20", writer: "x", used_name: "x" }, { reason: "식대", money: 35000, remark: "" });
+    expect((await getCardUse(ids[0]))?.writeID).toBe(staff.neo_id);
+    expect(await lineSums(proNum)).toEqual({ expect: 300000, execute: 277000 });
+    await deleteCardUse(ids[1]);
+    expect(await childCounts(proNum)).toEqual({ lines: 3, payments: 0, cards: 1 });
+
+    // 프로젝트 승인·취소
+    await setProjectFlag(proNum, "manager", staff);
+    await setProjectFlag(proNum, "admin", admin);
+    expect((await getProject(proNum))?.confirm_admin).toBe("Y");
+    await resetProjectFlags(proNum, admin);
+    expect((await getProject(proNum))?.confirm_manager).toBe("N");
+  });
+});

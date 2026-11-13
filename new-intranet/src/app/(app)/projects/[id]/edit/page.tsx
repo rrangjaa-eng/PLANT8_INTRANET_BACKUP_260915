@@ -1,0 +1,41 @@
+import Link from "next/link";
+import { requireUser } from "@/lib/session";
+import { projectFor } from "@/lib/guards";
+import { sp } from "@/lib/form";
+import { approvalLog } from "@/lib/repo/projects";
+import { Flash } from "@/components/Flash";
+import { ProjectForm } from "../../ProjectForm";
+
+const STEP: Record<string, string> = { manager: "담당 승인요청", leader: "팀장 승인", admin: "관리팀 승인", ceo: "대표 승인", ceoCancel: "대표 승인취소" };
+
+export default async function EditProjectPage(props: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const me = await requireUser();
+  const { id } = await props.params;
+  const q = sp(await props.searchParams);
+  const p = await projectFor(me, Number(id));
+  const log = await approvalLog("project", p.pro_num);
+  return (
+    <>
+      <div className="head">
+        <h1>프로젝트 수정 <small className="muted">#{p.pro_num}</small></h1>
+        <div className="row-actions">
+          <Link className="btn" href={`/projects/${p.pro_num}/quotation`}>견적서</Link>
+          <Link className="btn" href={`/projects/${p.pro_num}/lines`}>페이먼트</Link>
+        </div>
+      </div>
+      <Flash q={q} />
+      <ProjectForm me={me} p={p} />
+      {log.length > 0 && (
+        <div className="panel">
+          <h2>승인 기록</h2>
+          <ul className="log">
+            {log.map((l, i) => <li key={i}>{l.created_at} · {l.actor_name} · {STEP[l.action] ?? l.action}{l.reason ? ` · ${l.reason}` : ""}</li>)}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
