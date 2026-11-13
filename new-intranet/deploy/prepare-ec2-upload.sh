@@ -60,11 +60,6 @@ gcloud storage cp "$TMP" "$SCRIPT_OBJ" >/dev/null
 rm -f "$TMP"
 GET="$(sign "$SCRIPT_OBJ" GET)"
 printf 'DUMP=%s\nFP=%s\n' "$DUMP_OBJ" "$FP_OBJ" > "$HOME/.intranet-upload"
+printf '%s\n' "$GET" > "$HOME/.intranet-ec2-url"
 
-echo
-echo "■ 아래 한 줄을 통째로 복사해 옛 EC2 브라우저 터미널에 붙여 넣으세요 (2시간 안에)."
-echo "------------------------------------------------------------"
-echo "curl -fsSL '$GET' | sudo bash"
-echo "------------------------------------------------------------"
-echo "EC2에서 '완료'가 나오면 여기서 이어서:"
-echo "  bash deploy/setup-gcp.sh $PROJECT_ID"
+bash "$(dirname "$0")/show-ec2-command.sh" "$PROJECT_ID"
