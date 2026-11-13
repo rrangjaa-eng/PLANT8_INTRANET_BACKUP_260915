@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 옛 인트라넷 EC2에서 cron이 15분마다 실행: DB를 덤프해 바뀐 게 있으면 새 GCP 버킷 sync/에 올린다.
 # 설치는 deploy/setup-sync.sh가 만든 명령 한 번으로 된다. DB 비밀번호는 이 서버의 설정 파일에서만 읽는다.
-# 설정: /etc/plant8-intranet-sync/env (CONF BUCKET GCS_HMAC_ID GCS_HMAC_SECRET), 기록: /var/log/plant8-intranet-sync.log
+# 설정: /etc/plant8-intranet-sync/env (CONF UPLOAD_URL), auth-header(업로드 토큰), 기록: /var/log/plant8-intranet-sync.log
 set -euo pipefail
 umask 077
 ETC=/etc/plant8-intranet-sync
@@ -15,7 +15,6 @@ if [ -f "$LOG" ] && [ "$(stat -c %s "$LOG")" -gt 1048576 ]; then tail -n 2000 "$
 say() { echo "[$(date '+%F %T')] $*"; }
 # shellcheck disable=SC1091
 . "$ETC/env"
-export GCS_HMAC_ID GCS_HMAC_SECRET
 
 read_conf() {
   php -r 'define("BASEPATH", 1); define("ENVIRONMENT", "production"); $active_group = "default"; $query_builder = true;
@@ -52,7 +51,10 @@ if [ "$SUM" = "$(cat "$STATE/last.sha256" 2>/dev/null || true)" ]; then
 fi
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-python3 "$ETC/gcs-put.py" "$BUCKET" "sync/$STAMP.sql.gz" "$WORK/dump.sql.gz"
-python3 "$ETC/gcs-put.py" "$BUCKET" "sync/$STAMP.fp.txt" "$WORK/fp2.txt"   # 지문이 올라가면 한 회차 완료
+# 토큰은 파일로 넘겨 프로세스 목록에 드러나지 않게 한다
+put() { curl -fsS --retry 3 --max-time 600 -X POST -H @"$ETC/auth-header" -H "Content-Type: application/octet-stream" \
+          --data-binary @"$2" "$UPLOAD_URL/upload?name=$1" -o /dev/null; }
+put "$STAMP.sql.gz" "$WORK/dump.sql.gz"
+put "$STAMP.fp.txt" "$WORK/fp2.txt"   # 지문이 올라가면 한 회차 완료
 echo "$SUM" > "$STATE/last.sha256"
 say "올림 sync/$STAMP ($(du -h "$WORK/dump.sql.gz" | cut -f1))"

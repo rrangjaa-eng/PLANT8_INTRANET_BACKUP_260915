@@ -15,12 +15,9 @@ echo "■ 1/3 스케줄러·동기화 작업 삭제"
 gcloud scheduler jobs delete "$JOB" --location="$REGION" --quiet 2>/dev/null || echo "  (스케줄러 없음)"
 gcloud run jobs delete "$JOB" --region="$REGION" --quiet 2>/dev/null || echo "  (작업 없음)"
 
-echo "■ 2/3 EC2 업로드 키·계정 삭제(EC2에 남은 키는 이 순간부터 쓸모없음)"
-for ID in $(gcloud storage hmac list --service-account="$EC2_SA" --format=json 2>/dev/null \
-            | python3 -c 'import json,sys; [print(m.get("accessId") or m.get("access_id")) for m in (k.get("metadata", k) for k in json.load(sys.stdin))]' 2>/dev/null); do
-  gcloud storage hmac update "$ID" --deactivate >/dev/null 2>&1 || true
-  gcloud storage hmac delete "$ID" >/dev/null 2>&1 || true
-done
+echo "■ 2/3 받는 곳·업로드 토큰·계정 삭제(EC2에 남은 토큰은 이 순간부터 쓸모없음)"
+gcloud run services delete plant8-intranet-sync-upload --region="$REGION" --quiet 2>/dev/null || echo "  (받는 곳 없음)"
+gcloud secrets delete intranet-sync-upload-token --quiet 2>/dev/null || echo "  (토큰 없음)"
 gcloud iam service-accounts delete "$EC2_SA" --quiet 2>/dev/null || echo "  (계정 없음)"
 
 echo "■ 3/3 옛 EC2 브라우저 터미널에 아래 한 줄을 붙여 넣어 cron을 지우세요"

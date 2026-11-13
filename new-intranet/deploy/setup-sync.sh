@@ -5,7 +5,8 @@
 # 먼저 setup-gcp.sh로 DB와 서비스가 만들어져 있어야 한다. 여러 번 돌려도 된다(돌릴 때마다 EC2 키가 새로 바뀌므로
 # EC2 명령도 다시 붙여 넣어야 한다). 넘어가는 날 끄기: bash deploy/stop-sync.sh <PROJECT_ID>
 #
-# 흐름: EC2 cron(매 0·15·30·45분) 덤프 → 바뀐 경우만 버킷 sync/에 업로드
+# 흐름: EC2 cron(매 0·15·30·45분) 덤프 → 바뀐 경우만 받는 곳(Cloud Run 서비스 plant8-intranet-sync-upload)에 토큰으로 업로드
+#       → 받는 곳이 버킷 sync/에 새 파일로 저장(이 조직은 서비스 계정 키·HMAC 키 생성을 막아 두어 EC2에 키를 줄 수 없음)
 #       → Cloud Scheduler(매 5·20·35·50분) → Cloud Run 작업 plant8-intranet-sync가 가져오기·해시 갱신·지문 대조
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
@@ -14,6 +15,7 @@ DB=PLANT8_INTRANET; DB_USER=intranet
 BUCKET_NAME="${PROJECT_ID}-intranet-migrate"; BUCKET="gs://${BUCKET_NAME}"
 CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
 JOB=plant8-intranet-sync
+UPLOAD_SVC=plant8-intranet-sync-upload
 EC2_SA="intranet-ec2-sync@${PROJECT_ID}.iam.gserviceaccount.com"
 JOB_SA="intranet-sync-job@${PROJECT_ID}.iam.gserviceaccount.com"
 SIGN_SA="intranet-uploader@${PROJECT_ID}.iam.gserviceaccount.com"
@@ -34,24 +36,19 @@ cat > /tmp/lifecycle.json <<'JSON'
 JSON
 gcloud storage buckets update "$BUCKET" --lifecycle-file=/tmp/lifecycle.json >/dev/null
 
-step "2/6 EC2 업로드 전용 계정: 버킷의 sync/ 아래에 새 파일 만들기만 가능(읽기·덮어쓰기·삭제 불가)"
+step "2/6 받는 곳 계정: 버킷의 sync/ 아래에 새 파일 만들기만 가능(읽기·덮어쓰기·삭제 불가) + 업로드 토큰"
 gcloud iam service-accounts describe "$EC2_SA" >/dev/null 2>&1 \
-  || gcloud iam service-accounts create intranet-ec2-sync --display-name="옛 EC2 주기 덤프 업로드(sync/ 쓰기 전용)" >/dev/null
+  || gcloud iam service-accounts create intranet-ec2-sync --display-name="옛 EC2 주기 덤프 받는 곳(sync/ 쓰기 전용)" >/dev/null
 gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$EC2_SA" --role=roles/storage.objectCreator \
   --condition="expression=resource.name.startsWith(\"projects/_/buckets/${BUCKET_NAME}/objects/sync/\"),title=sync-only" >/dev/null
-# 키는 하나만 둔다: 예전 키는 끄고 지운 뒤 새로 만든다
-for ID in $(gcloud storage hmac list --service-account="$EC2_SA" --format=json 2>/dev/null \
-            | python3 -c 'import json,sys; [print(m.get("accessId") or m.get("access_id")) for m in (k.get("metadata", k) for k in json.load(sys.stdin))]' 2>/dev/null); do
-  gcloud storage hmac update "$ID" --deactivate >/dev/null 2>&1 || true
-  gcloud storage hmac delete "$ID" >/dev/null 2>&1 || true
-done
-KEYJSON="$(gcloud storage hmac create "$EC2_SA" --format=json)"
-read -r HMAC_ID HMAC_SECRET < <(python3 -c '
-import json, sys
-j = json.loads(sys.argv[1]); m = j.get("metadata", j)
-print(m.get("accessId") or m.get("access_id"), j.get("secret"))' "$KEYJSON")
-unset KEYJSON
-[ -n "$HMAC_ID" ] && [ "$HMAC_SECRET" != "None" ] || { echo "업로드 키를 만들지 못했습니다."; exit 1; }
+# 토큰은 돌릴 때마다 새로 만든다(예전 토큰은 받는 곳을 다시 배포하는 순간 쓸 수 없게 됨)
+UPLOAD_TOKEN="$(openssl rand -hex 32)"
+if gcloud secrets describe intranet-sync-upload-token >/dev/null 2>&1; then
+  printf '%s' "$UPLOAD_TOKEN" | gcloud secrets versions add intranet-sync-upload-token --data-file=- >/dev/null
+else
+  printf '%s' "$UPLOAD_TOKEN" | gcloud secrets create intranet-sync-upload-token --data-file=- --replication-policy=automatic >/dev/null
+fi
+gcloud secrets add-iam-policy-binding intranet-sync-upload-token --member="serviceAccount:$EC2_SA" --role=roles/secretmanager.secretAccessor >/dev/null
 
 step "3/6 동기화 작업 계정 권한"
 gcloud iam service-accounts describe "$JOB_SA" >/dev/null 2>&1 \
@@ -64,13 +61,22 @@ gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
 gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer >/dev/null
 
-step "4/6 동기화 작업 배포(빌드 5~10분)"
+step "4/6 동기화 작업·받는 곳 배포(빌드 5~10분)"
 gcloud run jobs deploy "$JOB" --source "$APP_DIR" --region="$REGION" \
   --command=node --args=dist/sync-job.cjs \
   --set-cloudsql-instances="$CONN" \
   --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${BUCKET_NAME},INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
   --set-secrets="DB_PASSWORD=intranet-db-pass:latest" \
   --service-account="$JOB_SA" --max-retries=0 --task-timeout=20m --memory=512Mi --quiet
+IMAGE="$(gcloud run jobs describe "$JOB" --region="$REGION" --format='value(spec.template.spec.template.spec.containers[0].image)')"
+# 받는 곳: 같은 이미지. EC2는 Google 계정이 없어 공개 주소로 받고, 토큰이 맞을 때만 저장한다
+gcloud run deploy "$UPLOAD_SVC" --image="$IMAGE" --region="$REGION" \
+  --command=node --args=dist/sync-upload.cjs \
+  --set-env-vars="BUCKET=${BUCKET_NAME},TOKEN_SET_AT=$(date +%s)" --set-secrets="UPLOAD_TOKEN=intranet-sync-upload-token:latest" \
+  --service-account="$EC2_SA" --allow-unauthenticated --min-instances=0 --max-instances=1 --memory=512Mi --quiet >/dev/null
+UPLOAD_URL="$(gcloud run services describe "$UPLOAD_SVC" --region="$REGION" --format='value(status.url)')"
+[ -n "$UPLOAD_URL" ] || { echo "받는 곳 주소를 얻지 못했습니다."; exit 1; }
+echo "받는 곳: $UPLOAD_URL"
 
 step "5/6 15분마다 실행(매 5·20·35·50분, EC2 업로드 5분 뒤)"
 gcloud run jobs add-iam-policy-binding "$JOB" --region="$REGION" --member="serviceAccount:$JOB_SA" --role=roles/run.invoker >/dev/null
@@ -89,17 +95,17 @@ step "6/6 EC2에 붙여 넣을 설치 명령 만들기"
 STAMP="$(TZ=Asia/Seoul date +%y%m%d_%H%M)"
 OBJ="$BUCKET/install/ec2-sync-install_${STAMP}.sh"
 TMP="$(mktemp)"
-python3 - "$HERE" "$BUCKET_NAME" "$HMAC_ID" "$HMAC_SECRET" "$TMP" <<'PY'
+python3 - "$HERE" "$UPLOAD_URL" "$UPLOAD_TOKEN" "$TMP" <<'PY'
 import sys
-here, bucket, hid, hsec, out = sys.argv[1:]
+here, url, tok, out = sys.argv[1:]
 r = lambda p: open(f"{here}/{p}", encoding="utf-8").read().strip()
 s = r("ec2-sync-install.sh")
-for k, v in {"__BUCKET__": bucket, "__HMAC_ID__": hid, "__HMAC_SECRET__": hsec, "__FP_SQL__": r("fingerprint.sql"),
-             "__GCS_PUT__": r("gcs-put.py"), "__SYNC_SH__": r("ec2-sync.sh")}.items():
+for k, v in {"__UPLOAD_URL__": url, "__UPLOAD_TOKEN__": tok, "__FP_SQL__": r("fingerprint.sql"), "__SYNC_SH__": r("ec2-sync.sh")}.items():
     s = s.replace(k, v)
+assert "__" not in s.replace("__name__", ""), "빈칸이 남았습니다"
 open(out, "w", encoding="utf-8").write(s + "\n")
 PY
-unset HMAC_SECRET
+unset UPLOAD_TOKEN
 gcloud storage cp "$TMP" "$OBJ" >/dev/null
 rm -f "$TMP"
 gcloud iam service-accounts add-iam-policy-binding "$SIGN_SA" --member="user:$ME" --role=roles/iam.serviceAccountTokenCreator >/dev/null 2>&1 || true

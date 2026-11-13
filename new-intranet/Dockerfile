@@ -11,7 +11,7 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 # 주기 동기화 작업(deploy/setup-sync.sh)이 같은 이미지에서 node dist/sync-job.cjs로 돈다
-RUN npx esbuild scripts/sync-job.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/sync-job.cjs
+RUN npx esbuild scripts/sync-job.ts scripts/sync-upload.ts --bundle --platform=node --target=node22 --format=cjs --outdir=dist --out-extension:.js=.cjs
 
 FROM node:22-slim AS run
 WORKDIR /app

@@ -14,22 +14,18 @@ for c in /var/www/html/application/config/database.php /var/www/*/application/co
   [ -r "$c" ] && grep -q "PLANT8_INTRANET" "$c" 2>/dev/null && { CONF="$c"; break; }
 done
 [ -n "$CONF" ] || { say "인트라넷 DB 설정 파일(database.php)을 찾지 못했습니다."; exit 2; }
-for t in mysqldump mysql php python3 flock ionice gzip; do need "$t" || { say "$t 이(가) 없습니다. 먼저 오늘 덤프 명령을 한 번 실행했는지 확인하세요."; exit 2; }; done
+for t in mysqldump mysql php curl flock ionice gzip; do need "$t" || { say "$t 이(가) 없습니다. 먼저 오늘 덤프 명령을 한 번 실행했는지 확인하세요."; exit 2; }; done
 
 say "1/3 파일 설치"
 mkdir -p /etc/plant8-intranet-sync /var/lib/plant8-intranet-sync
 cat > /etc/plant8-intranet-sync/env <<ENV
 CONF='$CONF'
-BUCKET='__BUCKET__'
-GCS_HMAC_ID='__HMAC_ID__'
-GCS_HMAC_SECRET='__HMAC_SECRET__'
+UPLOAD_URL='__UPLOAD_URL__'
 ENV
+printf 'Authorization: Bearer %s\n' '__UPLOAD_TOKEN__' > /etc/plant8-intranet-sync/auth-header
 cat > /etc/plant8-intranet-sync/fingerprint.sql <<'SQL'
 __FP_SQL__
 SQL
-cat > /etc/plant8-intranet-sync/gcs-put.py <<'PY'
-__GCS_PUT__
-PY
 cat > /usr/local/sbin/plant8-intranet-sync <<'RUN'
 __SYNC_SH__
 RUN
