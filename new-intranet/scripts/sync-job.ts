@@ -1,0 +1,172 @@
+/**
+ * 주기 동기화(Cloud Run 작업). 옛 EC2가 버킷 sync/에 올린 최신 덤프를 새 Cloud SQL로 가져온다.
+ *   1) sync/ 에서 가장 최근 지문(.fp.txt)을 찾고, 이미 가져온 것이면 아무것도 안 한다
+ *   2) Cloud SQL 가져오기(옛 표는 덮어쓰고 새 표 app_*는 그대로)
+ *   3) 새 표 확인 + 새 직원·바뀐 비밀번호만 해시 갱신
+ *   4) 옮긴 DB 지문을 원본 지문과 대조. 다르면 실패로 끝나서 작업 기록에 빨갛게 남는다
+ * 넘어가는 날(새 인트라넷에 입력 시작) 전에 반드시 끈다: deploy/stop-sync.sh
+ * 필요 환경 변수: PROJECT_ID BUCKET INSTANCE DB_NAME DB_USER DB_PASSWORD DB_SOCKET
+ */
+import fs from "node:fs";
+import path from "node:path";
+import mysql from "mysql2/promise";
+import { pool } from "../src/lib/db";
+import { applyAppTables, rehash } from "./dbSetup";
+
+const env = (k: string) => {
+  const v = process.env[k];
+  if (!v) throw new Error(`환경 변수 ${k}가 없습니다`);
+  return v;
+};
+const STORAGE = process.env.STORAGE_BASE || "https://storage.googleapis.com";
+const SQLADMIN = process.env.SQLADMIN_BASE || "https://sqladmin.googleapis.com";
+const METADATA = process.env.METADATA_BASE || "http://metadata.google.internal";
+const log = (m: string) => console.log(`[sync] ${m}`);
+
+let tokenCache: { v: string; exp: number } | undefined;
+async function token() {
+  if (process.env.GCP_TOKEN) return process.env.GCP_TOKEN;
+  if (tokenCache && tokenCache.exp > Date.now() + 60_000) return tokenCache.v;
+  const r = await fetch(`${METADATA}/computeMetadata/v1/instance/service-accounts/default/token`, {
+    headers: { "Metadata-Flavor": "Google" },
+  });
+  if (!r.ok) throw new Error(`토큰 실패 ${r.status}`);
+  const j = (await r.json()) as { access_token: string; expires_in: number };
+  tokenCache = { v: j.access_token, exp: Date.now() + j.expires_in * 1000 };
+  return j.access_token;
+}
+
+async function api(url: string, init: RequestInit = {}) {
+  return fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${await token()}` } });
+}
+
+async function listSync(bucket: string): Promise<string[]> {
+  const names: string[] = [];
+  let page = "";
+  do {
+    const q = new URLSearchParams({ prefix: "sync/", fields: "items(name),nextPageToken" });
+    if (page) q.set("pageToken", page);
+    const r = await api(`${STORAGE}/storage/v1/b/${bucket}/o?${q}`);
+    if (!r.ok) throw new Error(`버킷 목록 실패 ${r.status} ${await r.text()}`);
+    const j = (await r.json()) as { items?: { name: string }[]; nextPageToken?: string };
+    names.push(...(j.items || []).map((i) => i.name));
+    page = j.nextPageToken || "";
+  } while (page);
+  return names;
+}
+
+async function readObject(bucket: string, name: string): Promise<string | null> {
+  const r = await api(`${STORAGE}/storage/v1/b/${bucket}/o/${encodeURIComponent(name)}?alt=media`);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`읽기 실패 ${name} ${r.status}`);
+  return r.text();
+}
+
+async function writeObject(bucket: string, name: string, body: string) {
+  const r = await api(`${STORAGE}/upload/storage/v1/b/${bucket}/o?uploadType=media&name=${encodeURIComponent(name)}`, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+    body,
+  });
+  if (!r.ok) throw new Error(`쓰기 실패 ${name} ${r.status} ${await r.text()}`);
+}
+
+async function importDump(project: string, instance: string, uri: string, database: string) {
+  const r = await api(`${SQLADMIN}/v1/projects/${project}/instances/${instance}/import`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ importContext: { fileType: "SQL", uri, database } }),
+  });
+  const body = await r.text();
+  if (r.status === 409) return "busy" as const; // 다른 가져오기·백업이 진행 중이면 다음 회차에
+  if (!r.ok) throw new Error(`가져오기 요청 실패 ${r.status} ${body}`);
+  const op = JSON.parse(body) as { name: string };
+  for (let i = 0; i < 180; i++) {
+    await new Promise((res) => setTimeout(res, Number(process.env.POLL_MS || 5000)));
+    const s = await api(`${SQLADMIN}/v1/projects/${project}/operations/${op.name}`);
+    const j = (await s.json()) as { status: string; error?: { errors?: { message: string }[] } };
+    if (j.status === "DONE") {
+      if (j.error) throw new Error(`가져오기 실패: ${(j.error.errors || []).map((e) => e.message).join("; ")}`);
+      return "done" as const;
+    }
+  }
+  throw new Error("가져오기가 15분 안에 끝나지 않았습니다");
+}
+
+/** deploy/fingerprint.sql을 mysql --batch --skip-column-names와 같은 모양으로 낸다. */
+export async function fingerprint(): Promise<string> {
+  const file = path.join(__dirname, "..", "deploy", "fingerprint.sql");
+  const sql = fs.readFileSync(file, "utf8").replace(/^--.*$/gm, "");
+  const c = await mysql.createConnection({
+    socketPath: process.env.DB_SOCKET || undefined,
+    host: process.env.DB_SOCKET ? undefined : process.env.DB_HOST || "127.0.0.1",
+    port: process.env.DB_SOCKET ? undefined : Number(process.env.DB_PORT || 3306),
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    database: process.env.DB_NAME,
+    charset: "utf8mb4",
+    dateStrings: true,
+    supportBigNumbers: true,
+    bigNumberStrings: true,
+  });
+  try {
+    const out: string[] = [];
+    for (const stmt of sql.split(";").map((s) => s.trim()).filter(Boolean)) {
+      const [r] = await c.query({ sql: stmt, rowsAsArray: true });
+      for (const row of r as unknown[][]) out.push(row.map((v) => (v === null ? "NULL" : String(v))).join("\t"));
+    }
+    return out.join("\n");
+  } finally {
+    await c.end();
+  }
+}
+
+const norm = (s: string) => s.replace(/\r/g, "").trim();
+
+async function main() {
+  const project = env("PROJECT_ID");
+  const bucket = env("BUCKET");
+  const instance = env("INSTANCE");
+  const database = env("DB_NAME");
+
+  const names = await listSync(bucket);
+  const fps = names.filter((n) => n.endsWith(".fp.txt")).sort();
+  const latest = fps.filter((f) => names.includes(f.replace(/\.fp\.txt$/, ".sql.gz"))).pop();
+  if (!latest) return log("버킷에 아직 올라온 덤프가 없습니다");
+  const last = norm((await readObject(bucket, "state/last-imported.txt")) || "");
+  if (last === latest) return log(`변경 없음 (마지막: ${latest})`);
+
+  const dump = latest.replace(/\.fp\.txt$/, ".sql.gz");
+  log(`가져오기: gs://${bucket}/${dump}`);
+  const t0 = Date.now();
+  if ((await importDump(project, instance, `gs://${bucket}/${dump}`, database)) === "busy") {
+    return log("Cloud SQL에서 다른 작업이 진행 중이라 다음 회차로 미룹니다");
+  }
+  log(`가져오기 끝 (${Math.round((Date.now() - t0) / 1000)}초)`);
+  // 같은 파일을 다시 가져오지 않도록 지문 대조 전에 먼저 기록한다
+  await writeObject(bucket, "state/last-imported.txt", latest);
+
+  await applyAppTables(log);
+  const r = await rehash("changed");
+  log(`비밀번호 해시 갱신: ${r.made}명`);
+
+  const source = norm((await readObject(bucket, latest)) || "");
+  const target = norm(await fingerprint());
+  if (source !== target) {
+    const msg = `지문 불일치 ${latest}\n[원본]\n${source}\n[새 DB]\n${target}`;
+    await writeObject(bucket, "state/last-error.txt", msg);
+    throw new Error(msg);
+  }
+  await writeObject(bucket, "state/last-ok.txt", `${latest}\n${new Date().toISOString()}`);
+  log(`지문 일치. 새 DB가 ${latest.replace(/^sync\/|\.fp\.txt$/g, "")} 시점 옛 DB와 같습니다`);
+}
+
+if (require.main === module) {
+  main()
+    .then(() => pool().end())
+    .catch(async (e) => {
+      console.error(`[sync] 실패: ${e instanceof Error ? e.message : e}`);
+      await pool().end().catch(() => {});
+      process.exit(1);
+    });
+}

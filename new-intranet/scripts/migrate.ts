@@ -5,33 +5,14 @@
  *   npm run db:migrate -- --clear-plaintext  해시를 만든 뒤 fone_member.neo_pass 평문을 비운다
  * 비밀번호 값 자체는 바뀌지 않는다(같은 비밀번호로 로그인).
  */
-import fs from "node:fs";
-import path from "node:path";
-import { exec, pool, rows } from "../src/lib/db";
-import { setPassword } from "../src/lib/repo/members";
+import { exec, pool } from "../src/lib/db";
+import { applyAppTables, rehash } from "./dbSetup";
 
 async function main() {
-  const dir = path.join(__dirname, "..", "sql");
-  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".sql")).sort()) {
-    const sql = fs.readFileSync(path.join(dir, f), "utf8");
-    for (const stmt of sql.split(/;\s*$/m).map((s) => s.trim()).filter((s) => s && !/^(--[^\n]*\n?)+$/.test(s))) {
-      await exec(stmt);
-    }
-    console.log(`적용: ${f}`);
-  }
+  await applyAppTables();
   // 옛 DB를 새로 가져오면 그사이 바뀐 비밀번호가 평문 칸에 들어오므로 --rehash-all로 다시 만든다
-  const all = process.argv.includes("--rehash-all");
-  const todo = await rows<{ neo_id: string; neo_pass: string | null }>(
-    `SELECT m.neo_id, m.neo_pass FROM fone_member m LEFT JOIN app_member_auth a ON a.neo_id = m.neo_id
-     WHERE m.neo_id IS NOT NULL AND (${all ? "m.neo_pass <> ''" : "a.neo_id IS NULL"})`,
-  );
-  let made = 0;
-  for (const m of todo) {
-    if (!m.neo_pass) continue;
-    await setPassword(m.neo_id, m.neo_pass);
-    made++;
-  }
-  console.log(`비밀번호 해시 생성: ${made}명 (대상 ${todo.length}명 중)`);
+  const r = await rehash(process.argv.includes("--rehash-all") ? "all" : "missing");
+  console.log(`비밀번호 해시 생성: ${r.made}명 (대상 ${r.total}명 중)`);
   if (process.argv.includes("--clear-plaintext")) {
     const r = await exec(
       "UPDATE fone_member m JOIN app_member_auth a ON a.neo_id = m.neo_id SET m.neo_pass = '' WHERE m.neo_pass <> ''",

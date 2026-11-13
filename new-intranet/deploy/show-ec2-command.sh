@@ -19,5 +19,7 @@ echo "EOF"
 echo ")"
 echo "curl -fsSL \"\${U//&amp;/&}\" | sudo bash"
 echo "====="
-echo "EC2에서 '완료'가 나오면 여기(Cloud Shell)서 이어서:"
-echo "  bash deploy/setup-gcp.sh $PROJECT_ID"
+if [ -n "${NEXT_HINT:-}" ]; then echo "$NEXT_HINT"; else
+  echo "EC2에서 '완료'가 나오면 여기(Cloud Shell)서 이어서:"
+  echo "  bash deploy/setup-gcp.sh $PROJECT_ID"
+fi

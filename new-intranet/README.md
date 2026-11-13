@@ -80,3 +80,19 @@ SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`로 덤프를 받아 `set
 - 실제로 넘어가는 날에는 옛 인트라넷 입력을 멈추고 2·3을 한 번 더 돌린 뒤 도메인을 바꿉니다. 도메인·운영 DB 변경은 담당자 승인 뒤에 합니다.
 - 반려 메일을 보내려면 Cloud Run에 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `MAIL_FROM` 환경 변수와 `SMTP_PASS` 비밀 값을 더합니다.
 - 모든 직원이 새 시스템에 로그인되는 걸 확인한 뒤에만 평문 비밀번호를 비웁니다: 프록시를 켠 상태에서 `npx tsx scripts/migrate.ts --clear-plaintext`.
+
+## 넘어가기 전까지 15분마다 자동 동기화 (AWS 설정 변경 없이)
+
+옛 인트라넷에만 입력하는 동안 새 DB를 옛 DB와 같게 유지한다. RDS·보안 그룹·DB 계정은 바꾸지 않고, 옛 EC2에 cron 하나만 둔다.
+
+- EC2 cron(매 0·15·30·45분): 잠금 없이 덤프(`--single-transaction`, 낮은 우선순위)하고, 덤프 전후 지문이 같고 지난번과 내용이 다를 때만 버킷 `sync/`에 올린다. DB 비밀번호는 EC2 설정 파일에서만 읽는다.
+- 업로드 키: 전용 서비스 계정의 HMAC 키. 권한은 버킷 `sync/` 아래 새 파일 만들기뿐이다(읽기·덮어쓰기·삭제 불가).
+- Cloud Scheduler(매 5·20·35·50분) → Cloud Run 작업 `plant8-intranet-sync`: 새 덤프가 있으면 가져오고, 새 직원과 바뀐 비밀번호의 해시를 갱신하고, 지문을 대조한다. 지문이 다르면 작업이 실패로 기록된다.
+- 버킷의 동기화 덤프는 2일 뒤, 설치 스크립트는 1일 뒤 자동 삭제된다.
+- 주의: 동기화가 켜져 있는 동안 새 인트라넷에 입력한 옛 표 데이터는 다음 회차에 덮어써진다.
+
+```
+bash deploy/setup-sync.sh <PROJECT_ID>   # Cloud Shell. 끝에 나오는 여러 줄 블록을 EC2 브라우저 터미널에 한 번 붙여 넣기
+bash deploy/stop-sync.sh <PROJECT_ID>    # 넘어가는 날: 동기화 끄기 + EC2 cron 지우는 한 줄 안내
+```
+넘어가는 날 순서: 옛 인트라넷 입력 중단 → EC2 `sudo /usr/local/sbin/plant8-intranet-sync` → Cloud Shell `gcloud run jobs execute plant8-intranet-sync --region=asia-northeast3 --wait`(지문 일치 확인) → `stop-sync.sh` → EC2 cron 삭제 → 주소 전환.
