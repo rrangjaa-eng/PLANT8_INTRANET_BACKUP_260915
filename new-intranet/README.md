@@ -55,42 +55,24 @@ npm test                     # 업무 규칙 + 로컬 DB 흐름(만든 자료는
 npm run db:verify            # 분석산출물/프로젝트_손익_요약.csv와 프로젝트별 금액·결재 대조
 ```
 
-## Google Cloud에 올리기
+## Google Cloud에 올리기 (오늘 데이터로)
 
-아래는 처음 한 번 할 일입니다. `PROJECT_ID`, `INSTANCE`는 정한 이름으로 바꿉니다.
+순서는 아래와 같습니다. 스크립트는 여러 번 돌려도 되고, 덤프를 새로 받아 다시 돌리면 데이터만 그 시점으로 갱신됩니다.
 
-```bash
-gcloud config set project PROJECT_ID
-gcloud services enable run.googleapis.com sqladmin.googleapis.com secretmanager.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com
+1. **GCP 프로젝트 만들기·결제 연결** (콘솔에서 사람이 직접): 프로젝트 ID를 정합니다.
+2. **옛 DB 덤프 받기** (내 PC에서, EC2 SSH 키가 있어야 함)
+   ```bash
+   bash deploy/dump-from-ec2.sh ~/키.pem <EC2 주소>        # 설정 파일을 sudo로만 읽을 수 있으면 앞에 SUDO=1
+   ```
+   `intranet_YYMMDD_HHMM.sql.gz`(덤프)와 `.fingerprint.txt`(원본 지문)가 생깁니다. DB 비밀번호는 EC2 안에서만 읽고 PC로 오지 않습니다.
+3. **Cloud Shell에서 설치·배포**: 새 프로젝트 콘솔에서 Cloud Shell을 열고, 이 폴더 압축본과 위 두 파일을 올린 뒤
+   ```bash
+   tar xzf new-intranet-src.tar.gz && cd new-intranet
+   bash deploy/setup-gcp.sh <PROJECT_ID> ../intranet_....sql.gz ../intranet_....fingerprint.txt
+   ```
+   Cloud SQL 생성 → 덤프 가져오기 → 새 표·비밀번호 해시 → **원본과 지문 대조(다르면 멈춤)** → Cloud Run 배포 순서로 진행하고 주소를 알려 줍니다.
 
-# 1) Cloud SQL (MySQL 8.0, 서울)
-gcloud sql instances create INSTANCE --database-version=MYSQL_8_0 --region=asia-northeast3 \
-  --tier=db-g1-small --storage-size=10GB --backup-start-time=18:00
-gcloud sql databases create PLANT8_INTRANET --instance=INSTANCE --charset=utf8mb4
-gcloud sql users create intranet --instance=INSTANCE --password='(강한 비밀번호)'
-
-# 2) 옛 DB 덤프 가져오기: 덤프를 Cloud Storage에 올린 뒤
-gcloud sql import sql INSTANCE gs://버킷/덤프.sql --database=PLANT8_INTRANET
-
-# 3) 새 표·비밀번호 해시: Cloud SQL Auth Proxy로 붙어서 로컬에서 실행
-cloud-sql-proxy PROJECT_ID:asia-northeast3:INSTANCE &
-DB_HOST=127.0.0.1 DB_USER=intranet DB_PASSWORD='...' npm run db:migrate
-#    모두 해시로 로그인되는 걸 확인한 뒤에만:  npm run db:migrate -- --clear-plaintext
-
-# 4) 비밀 값
-printf '%s' "$(openssl rand -base64 48)" | gcloud secrets create intranet-session --data-file=-
-printf '%s' '(DB 비밀번호)' | gcloud secrets create intranet-db-pass --data-file=-
-
-# 5) Cloud Run 배포 (이 폴더에서)
-gcloud run deploy plant8-intranet --source . --region=asia-northeast3 \
-  --add-cloudsql-instances=PROJECT_ID:asia-northeast3:INSTANCE \
-  --set-env-vars=DB_SOCKET=/cloudsql/PROJECT_ID:asia-northeast3:INSTANCE,DB_USER=intranet,DB_NAME=PLANT8_INTRANET \
-  --set-secrets=SESSION_SECRET=intranet-session:latest,DB_PASSWORD=intranet-db-pass:latest \
-  --min-instances=0 --max-instances=2 --memory=512Mi --allow-unauthenticated
-```
-
-Cloud Run 서비스 계정에는 `Cloud SQL Client`, `Secret Manager Secret Accessor` 역할이 필요합니다.
-반려 메일을 보내려면 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `MAIL_FROM`을 환경 변수로, `SMTP_PASS`는 비밀 값으로 더합니다.
-
-옮기는 날에는 옛 시스템을 읽기 전용으로 두고 마지막 덤프를 다시 가져온 뒤 3)과 `npm run db:verify`를 돌려 금액이 같은지 확인하고
-도메인을 바꿉니다. 운영 DB·도메인 변경은 담당자 승인 뒤에 합니다.
+- 옮기는 DB는 인트라넷 DB(`PLANT8_INTRANET`) 하나입니다. 같은 RDS의 다른 DB(행사 사이트용)는 이 인트라넷이 쓰지 않아 옮기지 않습니다.
+- 실제로 넘어가는 날에는 옛 인트라넷 입력을 멈추고 2·3을 한 번 더 돌린 뒤 도메인을 바꿉니다. 도메인·운영 DB 변경은 담당자 승인 뒤에 합니다.
+- 반려 메일을 보내려면 Cloud Run에 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `MAIL_FROM` 환경 변수와 `SMTP_PASS` 비밀 값을 더합니다.
+- 모든 직원이 새 시스템에 로그인되는 걸 확인한 뒤에만 평문 비밀번호를 비웁니다: 프록시를 켠 상태에서 `npx tsx scripts/migrate.ts --clear-plaintext`.

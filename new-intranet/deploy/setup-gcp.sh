@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Google Cloud Shell에서 실행: 새 GCP 프로젝트에 DB를 만들고 옛 인트라넷 덤프를 올린 뒤 새 인트라넷을 배포한다.
+# 여러 번 돌려도 된다. 덤프를 새로 받아 다시 돌리면 데이터만 그 시점으로 갱신된다.
+#
+#   bash deploy/setup-gcp.sh <PROJECT_ID> <덤프.sql.gz> <지문.txt>
+#
+# 바꿀 수 있는 값(환경 변수): REGION(기본 asia-northeast3) INSTANCE(plant8-intranet-db) SERVICE(plant8-intranet) TIER(db-g1-small)
+set -euo pipefail
+PROJECT_ID="${1:?PROJECT_ID}"; DUMP="${2:?덤프 파일(.sql.gz)}"; FP="${3:?원본 지문 파일}"
+REGION="${REGION:-asia-northeast3}"; INSTANCE="${INSTANCE:-plant8-intranet-db}"; SERVICE="${SERVICE:-plant8-intranet}"
+TIER="${TIER:-db-g1-small}"; DB=PLANT8_INTRANET; DB_USER=intranet
+BUCKET="gs://${PROJECT_ID}-intranet-migrate"
+CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
+APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+step() { echo; echo "■ $*"; }
+
+[ -f "$DUMP" ] && gzip -t "$DUMP" || { echo "덤프 파일이 없거나 깨졌습니다: $DUMP"; exit 1; }
+[ -f "$FP" ] || { echo "지문 파일이 없습니다: $FP"; exit 1; }
+
+step "1/8 프로젝트·결제 확인"
+gcloud config set project "$PROJECT_ID" >/dev/null
+BILLING="$(gcloud billing projects describe "$PROJECT_ID" --format='value(billingEnabled)' 2>/dev/null || echo unknown)"
+if [ "$BILLING" = "False" ]; then
+  echo "이 프로젝트에 결제 계정이 연결되어 있지 않습니다. 콘솔 > 결제에서 연결한 뒤 다시 실행하세요."; exit 1
+fi
+[ "$BILLING" = "True" ] || echo "결제 연결 여부를 확인하지 못했습니다. 다음 단계에서 막히면 결제 연결부터 확인하세요." 
+
+step "2/8 API 켜기"
+gcloud services enable run.googleapis.com sqladmin.googleapis.com secretmanager.googleapis.com \
+  artifactregistry.googleapis.com cloudbuild.googleapis.com storage.googleapis.com
+
+step "3/8 Cloud SQL (MySQL 8.0, ${REGION})"
+if ! gcloud sql instances describe "$INSTANCE" >/dev/null 2>&1; then
+  gcloud sql instances create "$INSTANCE" --database-version=MYSQL_8_0 --region="$REGION" --tier="$TIER" \
+    --storage-size=10GB --storage-auto-increase --backup-start-time=18:00 --enable-bin-log \
+    --database-flags=character_set_server=utf8mb4,default_time_zone=+09:00
+fi
+gcloud sql databases describe "$DB" --instance="$INSTANCE" >/dev/null 2>&1 \
+  || gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --collation=utf8mb4_0900_ai_ci
+if ! gcloud secrets describe intranet-db-pass >/dev/null 2>&1; then
+  openssl rand -base64 24 | tr -d '\n' | gcloud secrets create intranet-db-pass --data-file=- --replication-policy=automatic
+fi
+DB_PASS="$(gcloud secrets versions access latest --secret=intranet-db-pass)"
+if gcloud sql users list --instance="$INSTANCE" --format='value(name)' | grep -qx "$DB_USER"; then
+  gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --password="$DB_PASS" >/dev/null
+else
+  gcloud sql users create "$DB_USER" --host=% --instance="$INSTANCE" --password="$DB_PASS"
+fi
+gcloud secrets describe intranet-session >/dev/null 2>&1 \
+  || openssl rand -base64 48 | tr -d '\n' | gcloud secrets create intranet-session --data-file=- --replication-policy=automatic
+
+step "4/8 덤프 가져오기 (같은 이름의 옛 표는 덮어씀, 새 표 app_*는 그대로)"
+gcloud storage buckets describe "$BUCKET" >/dev/null 2>&1 \
+  || gcloud storage buckets create "$BUCKET" --location="$REGION" --uniform-bucket-level-access
+SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
+gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer >/dev/null
+OBJ="$BUCKET/$(basename "$DUMP")"
+gcloud storage cp "$DUMP" "$OBJ"
+gcloud sql import sql "$INSTANCE" "$OBJ" --database="$DB" --quiet
+
+step "5/8 새 표·비밀번호 해시 (Cloud SQL Auth Proxy로 접속)"
+PROXY="$(command -v cloud-sql-proxy || true)"
+if [ -z "$PROXY" ]; then
+  curl -fsSL -o /tmp/cloud-sql-proxy https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.14.1/cloud-sql-proxy.linux.amd64
+  chmod +x /tmp/cloud-sql-proxy; PROXY=/tmp/cloud-sql-proxy
+fi
+"$PROXY" --gcloud-auth --port 3307 "$CONN" >/tmp/cloud-sql-proxy.log 2>&1 &
+PROXY_PID=$!
+trap 'kill $PROXY_PID 2>/dev/null || true' EXIT
+for _ in $(seq 1 30); do (echo > /dev/tcp/127.0.0.1/3307) 2>/dev/null && break; sleep 1; done
+cd "$APP_DIR"
+[ -d node_modules ] || npm ci --no-audit --no-fund
+DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/migrate.ts --rehash-all
+
+step "6/8 옮긴 데이터 지문 대조"
+MYSQL_PWD="$DB_PASS" mysql -h127.0.0.1 -P3307 -u"$DB_USER" --batch --skip-column-names "$DB" < deploy/fingerprint.sql > /tmp/target.fingerprint.txt
+if diff <(tr -d '\r' < "$FP") /tmp/target.fingerprint.txt; then
+  echo "지문 일치: 표 10개의 건수·금액 합계·결재 수가 원본과 같습니다."
+else
+  echo "지문이 다릅니다. 위 차이를 확인하세요. 배포는 하지 않고 멈춥니다."; exit 1
+fi
+
+step "7/8 Cloud Run 권한"
+PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+RUN_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+for ROLE in roles/cloudsql.client roles/secretmanager.secretAccessor; do
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:${RUN_SA}" --role="$ROLE" --condition=None >/dev/null
+done
+
+step "8/8 Cloud Run 배포"
+gcloud run deploy "$SERVICE" --source "$APP_DIR" --region="$REGION" \
+  --add-cloudsql-instances="$CONN" \
+  --set-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
+  --set-secrets="SESSION_SECRET=intranet-session:latest,DB_PASSWORD=intranet-db-pass:latest" \
+  --min-instances=0 --max-instances=2 --memory=512Mi --allow-unauthenticated --quiet
+URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
+echo; echo "완료: $URL"
+echo "옛 인트라넷과 같은 아이디·비밀번호로 로그인됩니다. 데이터 시점: $(basename "$DUMP")"
