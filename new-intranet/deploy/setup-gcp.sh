@@ -4,10 +4,13 @@
 #
 #   bash deploy/setup-gcp.sh <PROJECT_ID>                          EC2에서 바로 올린 최신 덤프 사용(prepare-ec2-upload.sh)
 #   bash deploy/setup-gcp.sh <PROJECT_ID> <덤프.sql.gz> <지문.txt>  내려받은 파일이나 gs:// 경로 사용
+#   bash deploy/setup-gcp.sh <PROJECT_ID> --deploy-only            DB는 그대로 두고 권한·배포(7~8단계)만 다시
 #
 # 바꿀 수 있는 값(환경 변수): REGION(기본 asia-northeast3) INSTANCE(plant8-intranet-db) SERVICE(plant8-intranet) TIER(db-g1-small)
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"; DUMP="${2:-}"; FP="${3:-}"
+DEPLOY_ONLY=0
+if [ "$DUMP" = "--deploy-only" ]; then DEPLOY_ONLY=1; DUMP=""; fi
 REGION="${REGION:-asia-northeast3}"; INSTANCE="${INSTANCE:-plant8-intranet-db}"; SERVICE="${SERVICE:-plant8-intranet}"
 TIER="${TIER:-db-g1-small}"; DB=PLANT8_INTRANET; DB_USER=intranet
 BUCKET="gs://${PROJECT_ID}-intranet-migrate"
@@ -15,6 +18,10 @@ CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 step() { echo; echo "■ $*"; }
 
+if [ "$DEPLOY_ONLY" = 1 ]; then
+  gcloud config set project "$PROJECT_ID" >/dev/null
+  echo "DB는 건드리지 않고 7~8단계(권한·배포)만 실행합니다."
+else
 if [ -z "$DUMP" ]; then
   [ -f "$HOME/.intranet-upload" ] || { echo "EC2에서 올린 덤프 정보가 없습니다. 먼저 deploy/prepare-ec2-upload.sh를 실행하세요."; exit 1; }
   # shellcheck disable=SC1091
@@ -90,20 +97,30 @@ if diff <(tr -d '\r' < "$FP") /tmp/target.fingerprint.txt; then
 else
   echo "지문이 다릅니다. 위 차이를 확인하세요. 배포는 하지 않고 멈춥니다."; exit 1
 fi
+fi
 
 step "7/8 Cloud Run 권한"
 PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
 RUN_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
-for ROLE in roles/cloudsql.client roles/secretmanager.secretAccessor; do
+# 새 프로젝트는 소스 빌드도 이 기본 계정으로 돌아서 빌드 권한(소스 버킷 읽기·이미지 올리기·로그)이 따로 필요하다
+for ROLE in roles/cloudsql.client roles/secretmanager.secretAccessor roles/cloudbuild.builds.builder; do
   gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:${RUN_SA}" --role="$ROLE" --condition=None >/dev/null
 done
 
 step "8/8 Cloud Run 배포"
-gcloud run deploy "$SERVICE" --source "$APP_DIR" --region="$REGION" \
-  --add-cloudsql-instances="$CONN" \
-  --set-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
-  --set-secrets="SESSION_SECRET=intranet-session:latest,DB_PASSWORD=intranet-db-pass:latest" \
-  --min-instances=0 --max-instances=2 --memory=512Mi --allow-unauthenticated --quiet
+deploy() {
+  gcloud run deploy "$SERVICE" --source "$APP_DIR" --region="$REGION" \
+    --add-cloudsql-instances="$CONN" \
+    --set-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
+    --set-secrets="SESSION_SECRET=intranet-session:latest,DB_PASSWORD=intranet-db-pass:latest" \
+    --min-instances=0 --max-instances=2 --memory=512Mi --allow-unauthenticated --quiet
+}
+if ! deploy; then
+  echo "배포가 실패했습니다. 방금 준 권한이 퍼지는 데 1~2분 걸릴 수 있어 90초 뒤 한 번 더 시도합니다."
+  sleep 90
+  deploy
+fi
 URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
 echo; echo "완료: $URL"
-echo "옛 인트라넷과 같은 아이디·비밀번호로 로그인됩니다. 데이터 시점: $(basename "$DUMP")"
+echo "옛 인트라넷과 같은 아이디·비밀번호로 로그인됩니다."
+[ -n "$DUMP" ] && echo "데이터 시점: $(basename "$DUMP")" || true
