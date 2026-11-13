@@ -87,7 +87,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <dt>업체</dt><dd>{company || <span className="error">업체명이 비어 있습니다. 페이먼트 화면에서 줄의 업체를 먼저 채워 주세요.</span>}</dd>
         <dt>작성자</dt><dd>{writer?.neo_name}</dd>
       </dl>
-      <table>
+      <table className="tbl-cyan">
         <thead><tr><th>번호</th><th>항목</th><th className="n">단가</th><th className="n">수량</th><th className="n">견적가</th><th className="n">실행가</th></tr></thead>
         <tbody>
           {lines.map((l) => (

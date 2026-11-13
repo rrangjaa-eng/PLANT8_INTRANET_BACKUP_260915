@@ -9,13 +9,12 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <div className="login">
       <form action={loginAction}>
-        <h1>PLANT8 인트라넷</h1>
         {q.error && <div className="flash error">{q.error}</div>}
-        <label className="inline" htmlFor="id">아이디</label>
-        <input id="id" name="id" autoComplete="username" required />
-        <label className="inline" htmlFor="pass">비밀번호</label>
+        <label htmlFor="id">ID</label>
+        <input id="id" name="id" autoComplete="username" required autoFocus />
+        <label htmlFor="pass">PW</label>
         <input id="pass" name="pass" type="password" autoComplete="current-password" required />
-        <button className="btn primary" type="submit">로그인</button>
+        <button type="submit">로그인 하기</button>
       </form>
     </div>
   );

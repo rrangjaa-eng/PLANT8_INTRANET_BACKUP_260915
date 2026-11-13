@@ -1,32 +1,55 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
 import { isMgmt } from "@/lib/roles";
+import { NavLinks } from "@/components/NavLinks";
 import { logoutAction } from "../login/actions";
 
+function Avatar({ size }: { size: number }) {
+  return (
+    <svg className="avatar" width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="20" cy="20" r="20" fill="#d2d6de" />
+      <circle cx="20" cy="15" r="7" fill="#fff" />
+      <path d="M7 34c2-7 7-10 13-10s11 3 13 10a20 20 0 0 1-26 0z" fill="#fff" />
+    </svg>
+  );
+}
+
+/** 옛 인트라넷(AdminLTE 파란 스킨)과 같은 틀: 위 파란 바, 왼쪽 어두운 메뉴, 회색 바탕의 흰 상자 */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const me = await requireUser();
   const mgmt = isMgmt(me);
+  const items = [
+    { href: "/projects", label: "프로젝트", icon: "folder" as const },
+    { href: "/payments", label: "페이먼트", icon: "pen" as const },
+    { href: "/cards", label: "법인카드", icon: "card" as const },
+    ...(mgmt ? [{ href: "/cards/master", label: "보유 법인카드", icon: "plus" as const }] : []),
+    { href: "/clients", label: "클라이언트 등록", icon: "user" as const },
+    { href: "/partners", label: "업체등록", icon: "building" as const },
+    ...(mgmt ? [{ href: "/members", label: "직원현황", icon: "gear" as const }] : []),
+    { href: "/profile", label: "내정보수정", icon: "gear" as const },
+  ];
   return (
     <div className="shell">
-      <nav className="nav" aria-label="메뉴">
-        <div className="brand">PLANT8 인트라넷</div>
-        <Link href="/projects">프로젝트</Link>
-        <Link href="/payments">페이먼트</Link>
-        <Link href="/cards">법인카드</Link>
-        {mgmt && <Link href="/cards/master">보유 법인카드</Link>}
-        <div className="sep" />
-        <Link href="/clients">클라이언트 등록</Link>
-        <Link href="/partners">업체 등록</Link>
-        {mgmt && <Link href="/members">직원 현황</Link>}
-        <Link href="/profile">내 정보 수정</Link>
-        <div className="me">
-          {me.neo_name} · {me.neo_subteam}
+      <header className="topbar">
+        <Link className="logo" href="/projects">PLANT8</Link>
+        <div className="bar">
+          <span className="who">{me.neo_name}님 로그인하였습니다</span>
+          <Avatar size={25} />
           <form action={logoutAction}>
             <button type="submit">로그아웃</button>
           </form>
         </div>
+      </header>
+      <nav className="nav" aria-label="메뉴">
+        <div className="user-panel">
+          <Avatar size={45} />
+          <b>{me.neo_name}</b>
+        </div>
+        <NavLinks items={items} />
       </nav>
-      <main className="main">{children}</main>
+      <main className="main">
+        <div className="box">{children}</div>
+      </main>
     </div>
   );
 }

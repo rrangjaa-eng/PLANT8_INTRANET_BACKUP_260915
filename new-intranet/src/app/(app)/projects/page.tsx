@@ -27,13 +27,13 @@ function Flag({ v }: { v: string | null }) {
 function TotalRow({ label, t }: { label: string; t: Totals }) {
   return (
     <tr className="total">
-      <td colSpan={8}>{label}</td>
+      <td colSpan={9} className="l">{label}</td>
       <td className="n">{won(t.invoice)}</td>
-      <td className="n">{won(t.quotation)}</td>
-      <td className="n">{won(t.expect)}</td>
-      <td className="n">{won(t.execute)}</td>
-      <td className="n">{profitRate(t.expect, t.execute).toFixed(2)}%</td>
-      <td colSpan={6} />
+      <td className="n g">{won(t.quotation)}</td>
+      <td className="n g">{won(t.expect)}</td>
+      <td className="n g">{won(t.execute)}</td>
+      <td className="n g">{profitRate(t.expect, t.execute).toFixed(2)}%</td>
+      <td colSpan={7} />
     </tr>
   );
 }
@@ -118,23 +118,18 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <Link className="btn" href="/projects">초기화</Link>
       </form>
 
-      <div className="stats">
-        <div className="stat"><span>프로젝트</span><b>{total.toLocaleString()}건</b></div>
-        <div className="stat"><span>계산서 합계</span><b>{won(all.invoice)}</b></div>
-        <div className="stat"><span>견적 − 실행</span><b>{won(all.expect - all.execute)}</b></div>
-        <div className="stat"><span>수익률</span><b>{profitRate(all.expect, all.execute).toFixed(2)}%</b></div>
-      </div>
-
       <div className="tbl-wrap">
         <table>
           <thead>
             <tr>
-              <th>번호</th><th>클라이언트</th><th>담당자</th><th>PO번호</th><th>행사일</th><th>행사명</th><th>국·팀</th><th>등록자</th>
-              <th className="n">계산서</th><th className="n">사전견적</th><th className="n">견적금액</th><th className="n">실행가</th><th className="n">수익률</th>
-              <th className="c">담당</th><th className="c">팀장</th><th className="c">관리팀</th><th className="c">대표</th><th>견적</th><th>삭제</th>
+              <th>번호</th><th>클라이언트</th><th>담당자</th><th>PO번호</th><th>행사일</th><th>행사명</th><th>국</th><th>팀</th><th>등록자</th>
+              <th>계산서</th><th className="gold">사전견적</th><th className="gold">견적금액</th><th className="gold">실행가</th><th className="gold">수익률</th>
+              <th></th><th>담당자</th><th>팀장</th><th>관리팀</th><th>대표이사</th><th>견적</th><th>삭제</th>
             </tr>
           </thead>
           <tbody>
+            <TotalRow label="Total" t={all} />
+            <TotalRow label="최종완료건(관리팀 승인)" t={admin} />
             {list.map((p, i) => {
               const acts = projectActions(me, p, leader);
               const btn = (a: ProjectAction) =>
@@ -150,27 +145,28 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                 ) : null;
               return (
                 <tr key={p.pro_num} className={p.confirm_ceo === "Y" ? "done" : ""}>
-                  <td>{total - (page - 1) * PER - i}</td>
+                  <td className="nowrap">{total - (page - 1) * PER - i}</td>
                   <td>{p.client_kor}</td>
                   <td>{p.client_name}</td>
                   <td>{p.po_number}</td>
-                  <td>{p.project_date}</td>
+                  <td className="nowrap">{p.project_date}</td>
                   <td className="wrap"><Link href={`/projects/${p.pro_num}/edit`}>{p.project_name || "(이름 없음)"}</Link></td>
-                  <td>{p.team} · {p.subteam}</td>
+                  <td>{p.team}</td>
+                  <td>{p.subteam}</td>
                   <td>{p.writeid}</td>
                   <td className="n">{won(p.invoice_price ?? 0)}</td>
                   <td className="n">{won(p.project_quotation ?? 0)}</td>
                   <td className="n">{won(p.expect_total)}</td>
                   <td className="n">{won(p.execute_total)}</td>
                   <td className="n">{profitRate(Number(p.expect_total), Number(p.execute_total)).toFixed(2)}%</td>
+                  <td><Link className="btn small" href={`/projects/${p.pro_num}/preview`} target="_blank">미리보기</Link></td>
                   <td className="c">{btn("manager") ?? <Flag v={p.confirm_manager} />}</td>
                   <td className="c">{btn("leader") ?? <Flag v={p.confirm_kuckjang} />}</td>
                   <td className="c">{btn("admin") ?? <Flag v={p.confirm_admin} />}</td>
                   <td className="c">{btn("ceo") ?? btn("ceoCancel") ?? <Flag v={p.confirm_ceo} />}</td>
                   <td className="row-actions">
-                    <Link className="btn small" href={`/projects/${p.pro_num}/quotation`}>견적서</Link>
-                    <Link className="btn small" href={`/projects/${p.pro_num}/lines`}>페이먼트</Link>
-                    <Link className="btn small" href={`/projects/${p.pro_num}/preview`} target="_blank">미리보기</Link>
+                    <Link className="btn small primary" href={`/projects/${p.pro_num}/quotation`}>견적등록</Link>
+                    <Link className="btn small primary" href={`/projects/${p.pro_num}/lines`}>페이먼트등록</Link>
                   </td>
                   <td>
                     {canDeleteProject(me, p) && (
@@ -184,12 +180,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                 </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={19} className="c muted">조건에 맞는 프로젝트가 없습니다.</td></tr>}
+            {!list.length && <tr><td colSpan={21} className="c muted">조건에 맞는 프로젝트가 없습니다.</td></tr>}
           </tbody>
-          <tfoot>
-            <TotalRow label="검색 조건 전체 합계" t={all} />
-            <TotalRow label="관리팀 승인 완료 합계" t={admin} />
-          </tfoot>
         </table>
       </div>
       <Pager base="/projects" page={page} total={total} per={PER} params={params} />

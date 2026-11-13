@@ -91,7 +91,7 @@ export default async function LinesPage(props: {
 
       <form method="get" action="/payments/request">
         <input type="hidden" name="pro_num" value={p.pro_num} />
-        <div className="tbl-wrap">
+        <div className="tbl-wrap tbl-cyan">
           <table>
             <thead>
               <tr>

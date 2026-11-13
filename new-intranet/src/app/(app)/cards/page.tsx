@@ -52,7 +52,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <div className="stat"><span>사용 금액 합계</span><b>{won(money)}</b></div>
         {f.event_num && <div className="stat"><span>행사</span><b>#{f.event_num}만 보는 중</b></div>}
       </div>
-      <div className="tbl-wrap">
+      <div className="tbl-wrap tbl-cyan">
         <table>
           <thead>
             <tr><th>번호</th><th>대분류</th><th>소분류</th><th>사용일</th><th>사용 내용</th><th>카드</th><th>등록자</th><th>사용자</th><th>행사일</th><th>행사명</th><th className="n">금액</th><th>비고</th><th>관리</th></tr>

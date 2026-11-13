@@ -89,7 +89,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           </thead>
           <tbody>
             {list.map((p) => (
-              <tr key={p.num}>
+              <tr key={p.num} className={p.REQ_CEO === "Y" ? "done" : undefined}>
                 <td>{p.num}</td>
                 <td className="wrap"><Link href={`/projects/${p.pro_num}/lines`}>{p.project_name}</Link></td>
                 <td><Link href={`/payments/request?num=${p.num}`}>{p.com_name}</Link></td>

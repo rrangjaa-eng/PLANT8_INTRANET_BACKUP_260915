@@ -44,7 +44,7 @@ export default async function QuotationPage(props: {
           <button className="btn primary" type="submit">등록</button>
         </form>
       )}
-      <div className="tbl-wrap">
+      <div className="tbl-wrap tbl-cyan">
         <table>
           <thead>
             <tr><th>대분류</th><th>소분류</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th>비고</th><th>상태</th></tr>
