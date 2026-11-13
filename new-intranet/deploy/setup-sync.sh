@@ -22,6 +22,8 @@ SIGN_SA="intranet-uploader@${PROJECT_ID}.iam.gserviceaccount.com"
 HERE="$(cd "$(dirname "$0")" && pwd)"; APP_DIR="$(dirname "$HERE")"
 ME="$(gcloud config get-value account 2>/dev/null)"
 step() { echo; echo "■ $*"; }
+# 방금 만든 서비스 계정은 1~2분 동안 "없다"고 나올 수 있어 권한 주기를 몇 번 다시 시도한다
+retry() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "$@" && return 0; echo "  권한이 퍼지는 중이라 10초 뒤 다시 시도 ($i/12)" >&2; sleep 10; done; return 1; }
 
 gcloud config set project "$PROJECT_ID" >/dev/null
 gcloud sql instances describe "$INSTANCE" >/dev/null 2>&1 || { echo "Cloud SQL($INSTANCE)이 없습니다. 먼저 setup-gcp.sh를 실행하세요."; exit 1; }
@@ -39,7 +41,7 @@ gcloud storage buckets update "$BUCKET" --lifecycle-file=/tmp/lifecycle.json >/d
 step "2/6 받는 곳 계정: 버킷의 sync/ 아래에 새 파일 만들기만 가능(읽기·덮어쓰기·삭제 불가) + 업로드 토큰"
 gcloud iam service-accounts describe "$EC2_SA" >/dev/null 2>&1 \
   || gcloud iam service-accounts create intranet-ec2-sync --display-name="옛 EC2 주기 덤프 받는 곳(sync/ 쓰기 전용)" >/dev/null
-gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$EC2_SA" --role=roles/storage.objectCreator \
+retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$EC2_SA" --role=roles/storage.objectCreator \
   --condition="expression=resource.name.startsWith(\"projects/_/buckets/${BUCKET_NAME}/objects/sync/\"),title=sync-only" >/dev/null
 # 토큰은 돌릴 때마다 새로 만든다(예전 토큰은 받는 곳을 다시 배포하는 순간 쓸 수 없게 됨)
 UPLOAD_TOKEN="$(openssl rand -hex 32)"
@@ -48,18 +50,18 @@ if gcloud secrets describe intranet-sync-upload-token >/dev/null 2>&1; then
 else
   printf '%s' "$UPLOAD_TOKEN" | gcloud secrets create intranet-sync-upload-token --data-file=- --replication-policy=automatic >/dev/null
 fi
-gcloud secrets add-iam-policy-binding intranet-sync-upload-token --member="serviceAccount:$EC2_SA" --role=roles/secretmanager.secretAccessor >/dev/null
+retry gcloud secrets add-iam-policy-binding intranet-sync-upload-token --member="serviceAccount:$EC2_SA" --role=roles/secretmanager.secretAccessor >/dev/null
 
 step "3/6 동기화 작업 계정 권한"
 gcloud iam service-accounts describe "$JOB_SA" >/dev/null 2>&1 \
   || gcloud iam service-accounts create intranet-sync-job --display-name="새 인트라넷 주기 동기화 작업" >/dev/null
 for ROLE in roles/cloudsql.admin roles/cloudsql.client; do
-  gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$JOB_SA" --role="$ROLE" --condition=None >/dev/null
+  retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$JOB_SA" --role="$ROLE" --condition=None >/dev/null
 done
-gcloud secrets add-iam-policy-binding intranet-db-pass --member="serviceAccount:$JOB_SA" --role=roles/secretmanager.secretAccessor >/dev/null
-gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$JOB_SA" --role=roles/storage.objectAdmin >/dev/null
+retry gcloud secrets add-iam-policy-binding intranet-db-pass --member="serviceAccount:$JOB_SA" --role=roles/secretmanager.secretAccessor >/dev/null
+retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$JOB_SA" --role=roles/storage.objectAdmin >/dev/null
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
-gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer >/dev/null
+retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer >/dev/null
 
 step "4/6 동기화 작업·받는 곳 배포(빌드 5~10분)"
 gcloud run jobs deploy "$JOB" --source "$APP_DIR" --region="$REGION" \
@@ -79,7 +81,7 @@ UPLOAD_URL="$(gcloud run services describe "$UPLOAD_SVC" --region="$REGION" --fo
 echo "받는 곳: $UPLOAD_URL"
 
 step "5/6 15분마다 실행(매 5·20·35·50분, EC2 업로드 5분 뒤)"
-gcloud run jobs add-iam-policy-binding "$JOB" --region="$REGION" --member="serviceAccount:$JOB_SA" --role=roles/run.invoker >/dev/null
+retry gcloud run jobs add-iam-policy-binding "$JOB" --region="$REGION" --member="serviceAccount:$JOB_SA" --role=roles/run.invoker >/dev/null
 gcloud iam service-accounts add-iam-policy-binding "$JOB_SA" --member="user:$ME" --role=roles/iam.serviceAccountUser >/dev/null 2>&1 || true
 SCHED_ARGS=(--location="$REGION" --schedule="5-59/15 * * * *" --time-zone=Asia/Seoul
   --uri="https://run.googleapis.com/v2/projects/${PROJECT_ID}/locations/${REGION}/jobs/${JOB}:run"
@@ -109,7 +111,7 @@ unset UPLOAD_TOKEN
 gcloud storage cp "$TMP" "$OBJ" >/dev/null
 rm -f "$TMP"
 gcloud iam service-accounts add-iam-policy-binding "$SIGN_SA" --member="user:$ME" --role=roles/iam.serviceAccountTokenCreator >/dev/null 2>&1 || true
-gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$SIGN_SA" --role=roles/storage.objectViewer >/dev/null
+retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$SIGN_SA" --role=roles/storage.objectViewer >/dev/null
 ERRLOG="$(mktemp)"; GET=""
 for i in 1 2 3 4 5 6; do
   GET="$(gcloud storage sign-url "$OBJ" --http-verb=GET --duration=2h --region="$REGION" \
