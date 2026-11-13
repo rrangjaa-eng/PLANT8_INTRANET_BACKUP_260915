@@ -8,3 +8,4 @@ next-env.d.ts
 *.sql.gz
 *.fingerprint.txt
 dist/
+__pycache__/
