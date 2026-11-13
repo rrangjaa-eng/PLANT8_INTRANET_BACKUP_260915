@@ -2,11 +2,12 @@
 # Google Cloud Shell에서 실행: 새 GCP 프로젝트에 DB를 만들고 옛 인트라넷 덤프를 올린 뒤 새 인트라넷을 배포한다.
 # 여러 번 돌려도 된다. 덤프를 새로 받아 다시 돌리면 데이터만 그 시점으로 갱신된다.
 #
-#   bash deploy/setup-gcp.sh <PROJECT_ID> <덤프.sql.gz> <지문.txt>
+#   bash deploy/setup-gcp.sh <PROJECT_ID>                          EC2에서 바로 올린 최신 덤프 사용(prepare-ec2-upload.sh)
+#   bash deploy/setup-gcp.sh <PROJECT_ID> <덤프.sql.gz> <지문.txt>  내려받은 파일이나 gs:// 경로 사용
 #
 # 바꿀 수 있는 값(환경 변수): REGION(기본 asia-northeast3) INSTANCE(plant8-intranet-db) SERVICE(plant8-intranet) TIER(db-g1-small)
 set -euo pipefail
-PROJECT_ID="${1:?PROJECT_ID}"; DUMP="${2:?덤프 파일(.sql.gz)}"; FP="${3:?원본 지문 파일}"
+PROJECT_ID="${1:?PROJECT_ID}"; DUMP="${2:-}"; FP="${3:-}"
 REGION="${REGION:-asia-northeast3}"; INSTANCE="${INSTANCE:-plant8-intranet-db}"; SERVICE="${SERVICE:-plant8-intranet}"
 TIER="${TIER:-db-g1-small}"; DB=PLANT8_INTRANET; DB_USER=intranet
 BUCKET="gs://${PROJECT_ID}-intranet-migrate"
@@ -14,8 +15,19 @@ CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 step() { echo; echo "■ $*"; }
 
-[ -f "$DUMP" ] && gzip -t "$DUMP" || { echo "덤프 파일이 없거나 깨졌습니다: $DUMP"; exit 1; }
+if [ -z "$DUMP" ]; then
+  [ -f "$HOME/.intranet-upload" ] || { echo "EC2에서 올린 덤프 정보가 없습니다. 먼저 deploy/prepare-ec2-upload.sh를 실행하세요."; exit 1; }
+  # shellcheck disable=SC1091
+  . "$HOME/.intranet-upload"
+fi
+if [[ "$DUMP" == gs://* ]]; then
+  gcloud storage ls "$DUMP" >/dev/null 2>&1 || { echo "버킷에 덤프가 아직 없습니다: $DUMP (EC2에서 '완료'가 나왔는지 확인하세요)"; exit 1; }
+  gcloud storage cp "$FP" /tmp/source.fingerprint.txt >/dev/null && FP=/tmp/source.fingerprint.txt
+else
+  [ -f "$DUMP" ] && gzip -t "$DUMP" || { echo "덤프 파일이 없거나 깨졌습니다: $DUMP"; exit 1; }
+fi
 [ -f "$FP" ] || { echo "지문 파일이 없습니다: $FP"; exit 1; }
+echo "덤프: $DUMP"
 
 step "1/8 프로젝트·결제 확인"
 gcloud config set project "$PROJECT_ID" >/dev/null
@@ -54,8 +66,7 @@ gcloud storage buckets describe "$BUCKET" >/dev/null 2>&1 \
   || gcloud storage buckets create "$BUCKET" --location="$REGION" --uniform-bucket-level-access
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
 gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer >/dev/null
-OBJ="$BUCKET/$(basename "$DUMP")"
-gcloud storage cp "$DUMP" "$OBJ"
+if [[ "$DUMP" == gs://* ]]; then OBJ="$DUMP"; else OBJ="$BUCKET/$(basename "$DUMP")"; gcloud storage cp "$DUMP" "$OBJ"; fi
 gcloud sql import sql "$INSTANCE" "$OBJ" --database="$DB" --quiet
 
 step "5/8 새 표·비밀번호 해시 (Cloud SQL Auth Proxy로 접속)"

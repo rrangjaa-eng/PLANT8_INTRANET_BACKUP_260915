@@ -58,22 +58,23 @@ npm test                     # 업무 규칙 + 로컬 DB 흐름(만든 자료는
 npm run db:verify            # 분석산출물/프로젝트_손익_요약.csv와 프로젝트별 금액·결재 대조
 ```
 
-## Google Cloud에 올리기 (오늘 데이터로)
+## Google Cloud에 올리기 (오늘 데이터로, SSH 키 없이)
 
-순서는 아래와 같습니다. 스크립트는 여러 번 돌려도 되고, 덤프를 새로 받아 다시 돌리면 데이터만 그 시점으로 갱신됩니다.
-
-1. **GCP 프로젝트 만들기·결제 연결** (콘솔에서 사람이 직접): 프로젝트 ID를 정합니다.
-2. **옛 DB 덤프 받기** (내 PC에서, EC2 SSH 키가 있어야 함)
+1. **Cloud Shell에서 코드 받기** (GitHub에서 바로, 이 폴더만·LFS 백업 파일은 받지 않음)
    ```bash
-   bash deploy/dump-from-ec2.sh ~/키.pem <EC2 주소>        # 설정 파일을 sudo로만 읽을 수 있으면 앞에 SUDO=1
+   gh auth login --web --git-protocol https     # 비공개 저장소 인증 (gh가 없으면 아래 PAT 방법)
+   GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --filter=blob:none --sparse -b claude/project-thread-8oesz7 \
+     https://github.com/rrangjaa-eng/PLANT8_INTRANET_BACKUP_260915.git intranet
+   cd intranet && git sparse-checkout set new-intranet && cd new-intranet
    ```
-   `intranet_YYMMDD_HHMM.sql.gz`(덤프)와 `.fingerprint.txt`(원본 지문)가 생깁니다. DB 비밀번호는 EC2 안에서만 읽고 PC로 오지 않습니다.
-3. **Cloud Shell에서 설치·배포**: 새 프로젝트 콘솔에서 Cloud Shell을 열고, 이 폴더 압축본과 위 두 파일을 올린 뒤
-   ```bash
-   tar xzf new-intranet-src.tar.gz && cd new-intranet
-   bash deploy/setup-gcp.sh <PROJECT_ID> ../intranet_....sql.gz ../intranet_....fingerprint.txt
-   ```
+   gh가 없으면 GitHub에서 읽기 전용 토큰(Fine-grained, 이 저장소만, Contents: Read)을 만들고 clone 때 비밀번호 자리에 붙여 넣습니다.
+2. **EC2에 붙여 넣을 명령 만들기**: `bash deploy/prepare-ec2-upload.sh <PROJECT_ID>` → 한 줄짜리 명령이 나옵니다(2시간 유효).
+3. **옛 EC2 브라우저 터미널에 붙여 넣기**: AWS 콘솔 → EC2 → 인스턴스 선택 → 연결 → "EC2 Instance Connect"(안 되면 "Session Manager") → 연결.
+   붙여 넣으면 인트라넷 DB를 덤프하고 원본 지문을 만들어 새 GCP 버킷으로 바로 올립니다. DB 비밀번호는 EC2 밖으로 나가지 않습니다.
+4. **설치·배포**: Cloud Shell로 돌아와 `bash deploy/setup-gcp.sh <PROJECT_ID>`
    Cloud SQL 생성 → 덤프 가져오기 → 새 표·비밀번호 해시 → **원본과 지문 대조(다르면 멈춤)** → Cloud Run 배포 순서로 진행하고 주소를 알려 줍니다.
+
+SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`로 덤프를 받아 `setup-gcp.sh <PROJECT_ID> 덤프.sql.gz 지문.txt`로 써도 됩니다.
 
 - 옮기는 DB는 인트라넷 DB(`PLANT8_INTRANET`) 하나입니다. 같은 RDS의 다른 DB(행사 사이트용)는 이 인트라넷이 쓰지 않아 옮기지 않습니다.
 - 실제로 넘어가는 날에는 옛 인트라넷 입력을 멈추고 2·3을 한 번 더 돌린 뒤 도메인을 바꿉니다. 도메인·운영 DB 변경은 담당자 승인 뒤에 합니다.
