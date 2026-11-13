@@ -59,9 +59,9 @@ for ROLE in roles/cloudsql.admin roles/cloudsql.client; do
   retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$JOB_SA" --role="$ROLE" --condition=None >/dev/null
 done
 retry gcloud secrets add-iam-policy-binding intranet-db-pass --member="serviceAccount:$JOB_SA" --role=roles/secretmanager.secretAccessor >/dev/null
-retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$JOB_SA" --role=roles/storage.objectAdmin >/dev/null
+retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$JOB_SA" --role=roles/storage.objectAdmin --condition=None >/dev/null
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
-retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer >/dev/null
+retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
 
 step "4/6 동기화 작업·받는 곳 배포(빌드 5~10분)"
 gcloud run jobs deploy "$JOB" --source "$APP_DIR" --region="$REGION" \
@@ -111,7 +111,7 @@ unset UPLOAD_TOKEN
 gcloud storage cp "$TMP" "$OBJ" >/dev/null
 rm -f "$TMP"
 gcloud iam service-accounts add-iam-policy-binding "$SIGN_SA" --member="user:$ME" --role=roles/iam.serviceAccountTokenCreator >/dev/null 2>&1 || true
-retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$SIGN_SA" --role=roles/storage.objectViewer >/dev/null
+retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$SIGN_SA" --role=roles/storage.objectViewer --condition=None >/dev/null
 ERRLOG="$(mktemp)"; GET=""
 for i in 1 2 3 4 5 6; do
   GET="$(gcloud storage sign-url "$OBJ" --http-verb=GET --duration=2h --region="$REGION" \

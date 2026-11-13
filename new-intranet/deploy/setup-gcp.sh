@@ -72,7 +72,7 @@ step "4/8 덤프 가져오기 (같은 이름의 옛 표는 덮어씀, 새 표 ap
 gcloud storage buckets describe "$BUCKET" >/dev/null 2>&1 \
   || gcloud storage buckets create "$BUCKET" --location="$REGION" --uniform-bucket-level-access
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
-gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer >/dev/null
+gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
 if [[ "$DUMP" == gs://* ]]; then OBJ="$DUMP"; else OBJ="$BUCKET/$(basename "$DUMP")"; gcloud storage cp "$DUMP" "$OBJ"; fi
 gcloud sql import sql "$INSTANCE" "$OBJ" --database="$DB" --quiet
 

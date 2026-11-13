@@ -23,7 +23,7 @@ gcloud storage buckets describe "$BUCKET" >/dev/null 2>&1 \
 gcloud iam service-accounts describe "$SA" >/dev/null 2>&1 \
   || gcloud iam service-accounts create "$SA_NAME" --display-name="인트라넷 덤프 업로드용" >/dev/null
 for ROLE in roles/storage.objectCreator roles/storage.objectViewer; do
-  gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$SA" --role="$ROLE" >/dev/null
+  gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$SA" --role="$ROLE" --condition=None >/dev/null
 done
 gcloud iam service-accounts add-iam-policy-binding "$SA" --member="user:$ME" --role=roles/iam.serviceAccountTokenCreator >/dev/null
 
