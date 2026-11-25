@@ -4,6 +4,7 @@
  * 바꾸려면 개발자가 필요했다. 새 시스템은 app_setting 표에 두고 경영관리가 화면에서 바꾼다.
  */
 import { MGMT_SUBTEAMS, SUBTEAMS } from "./roles";
+import { DEFAULT_PAY_DATE_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
 import { checkTaxRules, defaultRuleFor, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
 
 export type Settings = {
@@ -20,6 +21,10 @@ export type Settings = {
   taxRules: TaxRule[];
   /** taxRules 의 이름만 뽑은 목록 (읽기 전용, 따로 저장하지 않는다) */
   taxOptions: string[];
+  /** 지급요청서에서 지급희망일을 적을 때 고르는 사유 (끝에 「기타(직접 입력)」이 늘 붙는다) */
+  payDateReasons: string[];
+  /** 지급요청을 반려할 때 고르는 사유 */
+  rejectReasons: string[];
   mailOn: boolean;
   mailPrefix: string;
   smtpHost: string;
@@ -49,6 +54,8 @@ export const DEFAULTS: Settings = {
   signCeo: "",
   taxRules: DEFAULT_TAX_RULES,
   taxOptions: DEFAULT_TAX,
+  payDateReasons: DEFAULT_PAY_DATE_REASONS,
+  rejectReasons: DEFAULT_REJECT_REASONS,
   mailOn: true,
   mailPrefix: "[PLANT8 인트라넷]",
   smtpHost: "",
@@ -87,6 +94,17 @@ function listOf(v: string | undefined): string[] | null {
   }
 }
 
+/** 빈 목록도 저장된 값으로 인정한다 (사유를 모두 지우고 「기타」만 쓰는 경우) */
+function listOrEmpty(v: string | undefined): string[] | null {
+  if (v === undefined) return null;
+  try {
+    const a: unknown = JSON.parse(v);
+    return Array.isArray(a) ? [...new Set(a.map((x) => String(x ?? "").trim()).filter(Boolean))] : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 세금 구분 읽기. 계산식을 저장한 적이 없으면 예전에 저장한 이름 목록(taxOptions)에 기본 식을 붙이고,
  * 「기타소득」이 없으면 더한다 (사용자 요청 2026-11-25). 저장된 식이 틀렸으면 기본값으로 돌아간다.
@@ -120,6 +138,8 @@ export function parseSettings(raw: Record<string, string>): Settings {
     signCeo: s("signCeo") ?? d.signCeo,
     taxRules,
     taxOptions: taxRules.map((r) => r.name),
+    payDateReasons: listOrEmpty(s("payDateReasons")) ?? d.payDateReasons,
+    rejectReasons: listOrEmpty(s("rejectReasons")) ?? d.rejectReasons,
     mailOn: s("mailOn") === undefined ? d.mailOn : s("mailOn") !== "N",
     mailPrefix: s("mailPrefix") ?? d.mailPrefix,
     smtpHost: s("smtpHost") ?? d.smtpHost,

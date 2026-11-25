@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, won } from "@/lib/form";
 import { isMgmt, TEAMS } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
+import { dateReasons } from "@/lib/repo/paymentNotes";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { listPayments, type Payment, type PaymentFilter } from "@/lib/repo/payments";
 import { projectYears } from "@/lib/repo/projects";
@@ -52,6 +53,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/payments" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/payments" + qs({ ...params, page });
+  const why = await dateReasons(list.map((p) => p.num));
   const filtered = Object.entries(f).some(([k, v]) => v && !(k === "gyear" && v === "all"));
   const mgmt = isMgmt(me);
 
@@ -114,14 +116,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 <td className="nowrap">{showDate(p.app_date)}</td>
                 <td>{showDates(p.project_date)}</td>
                 <td className="n">{won(p.pay_money) || p.pay_money}</td>
-                <td>{showDates(p.pay_date)}</td>
+                <td>{showDates(p.pay_date)}{why.get(p.num) && <span className="sub" title="지급희망일 사유">{why.get(p.num)}</span>}</td>
                 <td>{p.writer_name ?? p.pay_wirteid}</td>
                 {/* 결재 단추는 옛 화면처럼 각 단계 칸 안에 작게 둔다 (누구 결재인지는 칸 머리가 말해 준다) */}
                 <td className="c step"><Step v={p.REQ_MANAGER} p={p} />{(p.REQ_MANAGER ?? "").trim() === "Y" && p.REQ_MANAGER_NAME ? <span className="sub">{p.REQ_MANAGER_NAME}</span> : null}
-                  <PaymentButtons me={me} p={p} back={back} compact only={["leaderApprove", "leaderReject"]} /></td>
-                <td className="c step"><Step v={p.REQ_ADMIN} p={p} /><PaymentButtons me={me} p={p} back={back} compact only={["adminApprove", "adminReject"]} /></td>
-                <td className="c step"><Step v={p.REQ_CEO} p={p} /><PaymentButtons me={me} p={p} back={back} compact only={["ceoApprove", "ceoReset"]} /></td>
-                <td className="c"><PaymentButtons me={me} p={p} back={back} compact only={["delete"]} /></td>
+                  <PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["leaderApprove", "leaderReject"]} /></td>
+                <td className="c step"><Step v={p.REQ_ADMIN} p={p} /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["adminApprove", "adminReject"]} /></td>
+                <td className="c step"><Step v={p.REQ_CEO} p={p} /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["ceoApprove", "ceoReset"]} /></td>
+                <td className="c"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["delete"]} /></td>
               </tr>
             ))}
             {!list.length && <tr><td colSpan={12} className="c muted">{filtered ? "조건에 맞는 지급요청이 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 지급요청이 없습니다."}</td></tr>}

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { checkTeams, DEFAULTS, encodeSetting, linesOf, parseSettings, yearList } from "@/lib/settingsRules";
 import { diffRows, valuesOf } from "@/lib/audit";
+import { checkReasons, REASON_ETC, resolveReason } from "@/lib/reasons";
 import { checkFormula, checkTaxRules, ruleCalc, rulesOf, taxCalcBy, type TaxMode } from "@/lib/taxFormula";
 import { fieldLabel, parseDetail } from "@/lib/auditLabels";
 
@@ -116,5 +117,29 @@ describe("세금 계산식", () => {
     expect(old.taxRules[1]).toEqual({ name: "부가세", mode: "add", formula: "반올림(공급가 * 10%)" });
     expect(parseSettings({ taxRules: "{깨짐" }).taxRules).toEqual(DEFAULTS.taxRules);
     expect(parseSettings({ taxRules: JSON.stringify([{ name: "a", mode: "pay", formula: "공급가 *" }]) }).taxRules).toEqual(DEFAULTS.taxRules);
+  });
+});
+
+describe("사유 고르기", () => {
+  const list = ["거래처 요청", "선금"];
+  it("목록에서 고른 값만 받는다", () => {
+    expect(resolveReason("선금", "무시", list)).toBe("선금");
+    expect(resolveReason("없는 사유", "아무 글", list)).toBe("");
+    expect(resolveReason("", "아무 글", list)).toBe("");
+  });
+  it("기타는 적은 글을 쓰고, 비면 빈 값", () => {
+    expect(resolveReason(REASON_ETC, "  직접 적음 ", list)).toBe("직접 적음");
+    expect(resolveReason(REASON_ETC, "  ", list)).toBe("");
+    expect(resolveReason(REASON_ETC, "x", [])).toBe("x");
+  });
+  it("목록 검사와 저장 → 읽기", () => {
+    expect(checkReasons(list, "사유")).toBe("");
+    expect(checkReasons([], "사유")).toBe("");
+    expect(checkReasons([REASON_ETC], "사유")).not.toBe("");
+    expect(checkReasons(["가".repeat(61)], "사유")).not.toBe("");
+    expect(checkReasons(Array.from({ length: 21 }, (_, i) => `사유${i}`), "사유")).not.toBe("");
+    expect(parseSettings({ rejectReasons: encodeSetting("rejectReasons", []) }).rejectReasons).toEqual([]);
+    expect(parseSettings({ payDateReasons: encodeSetting("payDateReasons", list) }).payDateReasons).toEqual(list);
+    expect(parseSettings({ rejectReasons: "{깨짐" }).rejectReasons).toEqual(DEFAULTS.rejectReasons);
   });
 });
