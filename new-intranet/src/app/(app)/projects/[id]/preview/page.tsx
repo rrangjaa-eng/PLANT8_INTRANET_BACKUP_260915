@@ -4,6 +4,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, won } from "@/lib/form";
 import { listLines } from "@/lib/repo/lines";
 import { PrintButton } from "@/components/PrintButton";
+import { PopClose } from "@/components/Pop";
 
 /** 완료보고서 미리보기 (옛 preview/list) */
 export default async function PreviewPage(props: { params: Promise<{ id: string }> }) {
@@ -15,7 +16,7 @@ export default async function PreviewPage(props: { params: Promise<{ id: string 
   const execute = lines.reduce((s, l) => s + Number(l.quo_execute ?? 0), 0);
   return (
     <div className="report">
-      <div className="noprint row-actions"><PrintButton /></div>
+      <div className="noprint row-actions"><PrintButton /><PopClose /></div>
       <h1 className="c">완료보고서</h1>
       <dl className="meta">
         <dt>Project</dt><dd>{p.project_name}</dd>

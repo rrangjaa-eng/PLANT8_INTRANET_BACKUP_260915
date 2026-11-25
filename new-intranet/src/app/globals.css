@@ -375,3 +375,48 @@ td.row-actions:not(.go) { width: 1%; white-space: nowrap; }
 body { letter-spacing: -0.005em; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 th, h1, h2, td.code, td b.cl, .chip.yes { font-weight: 600; }
 td, th { font-variant-numeric: tabular-nums; }
+
+/* 팝업 창(완료보고서·지급요청서, 사용자 결정 2026-11-25): 예전처럼 메뉴 없이 문서만 보인다 */
+.pop-only { display: none; }
+html[data-pop] .nav, html[data-pop] .topbar, html[data-pop] .pop-hide { display: none !important; }
+html[data-pop] .shell, html[data-pop] .shell[data-rail="mini"] { display: block; }
+html[data-pop] .pop-only { display: inline-block; }
+html[data-pop] .main { padding: 10px; }
+
+/* 지급요청 목록의 반려 사유 창이 표의 마지막 줄에서 잘리지 않게: 창이 열린 동안만 표 아래를 넓힌다 */
+.tbl-wrap:has(td.step details.reject[open]) { padding-bottom: 230px; }
+
+/* 지급요청서 인쇄 문서 (사용자 요청 2026-11-25). 화면에서는 숨기고, 인쇄할 때는 이 문서만 A4 한 장으로 찍는다 */
+.print-doc { display: none; }
+@media print {
+  @page { size: A4; margin: 14mm 14mm 12mm; }
+  html, body { background: #fff !important; }
+  .report.has-print > *:not(.print-doc) { display: none !important; }
+  .print-doc { display: block; color: #000; font-size: 10.5pt; line-height: 1.45; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .print-doc table { width: 100%; border-collapse: collapse; font-size: 10.5pt; line-height: 1.45; color: #000; table-layout: fixed; }
+  .print-doc th, .print-doc td { border: 1px solid #555; padding: 5pt 7pt; text-align: left; vertical-align: middle; word-break: keep-all; overflow-wrap: anywhere; background: none; }
+  .print-doc th { background: #eee; font-weight: 600; text-align: center; }
+  .print-doc h2 { font-size: 10.5pt; font-weight: 700; margin: 12pt 0 4pt; padding-left: 6pt; border-left: 3pt solid #000; line-height: 1.2; }
+  .print-doc .n { text-align: right; font-variant-numeric: tabular-nums; }
+  .print-doc .l { text-align: left; }
+  .print-doc .strong { font-weight: 700; }
+  .pd-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16pt; padding-bottom: 8pt; margin-bottom: 10pt; border-bottom: 2pt solid #000; }
+  .pd-title h1 { font-size: 22pt; font-weight: 700; letter-spacing: 0.35em; margin: 0 0 4pt; line-height: 1.2; }
+  .pd-title p { margin: 0; font-size: 9.5pt; color: #333; }
+  .print-doc table.pd-sign { width: auto; table-layout: auto; font-size: 9pt; }
+  .pd-sign th, .pd-sign td { width: 52pt; min-width: 52pt; text-align: center; padding: 2pt 3pt; }
+  .pd-sign tr.who td { height: 26pt; border-bottom: 0; font-weight: 600; }
+  .pd-sign tr.state td { border-top: 0; font-size: 8pt; color: #333; padding-top: 0; }
+  .pd-info col.k { width: 15%; }
+  .pd-info tr.pay td:first-of-type { font-size: 14pt; font-weight: 700; }
+  .pd-info tr.pay th:first-of-type { font-weight: 700; }
+  .pd-info small { font-size: 9pt; color: #333; }
+  .pd-lines th:nth-child(1) { width: 9%; } .pd-lines th:nth-child(2) { width: auto; } .pd-lines th:nth-child(3) { width: 13%; }
+  .pd-lines th:nth-child(4) { width: 8%; } .pd-lines th:nth-child(5) { width: 6%; } .pd-lines th:nth-child(6), .pd-lines th:nth-child(7) { width: 15%; }
+  .pd-lines td:first-child { text-align: center; }
+  .pd-lines tfoot td { font-weight: 700; background: #f4f4f4; }
+  .pd-lines tfoot td:first-child { text-align: center; }
+  .pd-lines thead { display: table-header-group; }
+  .pd-lines tr, .pd-info tr { break-inside: avoid; }
+  .pd-remark { border: 1px solid #555; padding: 7pt; min-height: 60pt; white-space: pre-wrap; overflow-wrap: anywhere; }
+}

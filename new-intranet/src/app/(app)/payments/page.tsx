@@ -1,5 +1,6 @@
 import { showDate, showDates } from "@/lib/dates";
 import Link from "next/link";
+import { PopLink } from "@/components/Pop";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, won } from "@/lib/form";
@@ -112,7 +113,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
               <tr key={p.num} className={p.REQ_CEO === "Y" ? "done" : undefined}>
                 <td>{p.num}</td>
                 <td className="wrap"><Link href={`/projects/${p.pro_num}/lines`}>{p.project_name}</Link></td>
-                <td className="wrap"><Link href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</Link></td>
+                <td className="wrap"><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</PopLink></td>
                 <td className="nowrap">{showDate(p.app_date)}</td>
                 <td>{showDates(p.project_date)}</td>
                 <td className="n">{won(p.pay_money) || p.pay_money}</td>
