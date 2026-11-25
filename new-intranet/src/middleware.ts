@@ -1,0 +1,10 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+/** 지금 주소를 서버 화면·저장 동작이 알 수 있게 넘긴다 (로그인 뒤 하던 화면으로 돌아가기, 오류 때 원래 화면으로 돌아가기) */
+export function middleware(req: NextRequest) {
+  const h = new Headers(req.headers);
+  h.set("x-p8-path", req.nextUrl.pathname + req.nextUrl.search);
+  return NextResponse.next({ request: { headers: h } });
+}
+
+export const config = { matcher: ["/((?!_next/|favicon.ico).*)"] };

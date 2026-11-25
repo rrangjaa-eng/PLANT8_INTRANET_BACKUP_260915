@@ -18,8 +18,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
           <span className="label">메일</span><span>{me.neo_mail || <span className="muted">없음 (경영관리에 등록을 요청해 주세요)</span>}</span>
           <span className="label">이름</span><input name="neo_name" defaultValue={me.neo_name} required maxLength={45} />
           <span className="label">지금 비밀번호</span><input name="current" type="password" autoComplete="current-password" placeholder="비밀번호를 바꿀 때만" />
-          <span className="label">새 비밀번호</span><input name="next" type="password" autoComplete="new-password" />
-          <span className="label">새 비밀번호 확인</span><input name="next2" type="password" autoComplete="new-password" />
+          <span className="label">새 비밀번호</span><input name="next" type="password" autoComplete="new-password" placeholder="4자 이상" minLength={4} />
+          <span className="label">새 비밀번호 확인</span><input name="next2" type="password" autoComplete="new-password" minLength={4} />
           <div className="full"><button className="btn primary" type="submit">저장</button></div>
         </form>
       </div>

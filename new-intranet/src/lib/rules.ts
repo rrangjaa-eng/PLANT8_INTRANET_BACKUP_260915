@@ -45,14 +45,26 @@ export type ProjectFlags = {
 
 export type ProjectAction = "manager" | "leader" | "admin" | "ceo" | "ceoCancel";
 
-export function projectActions(m: Member, p: ProjectFlags, myTeamLeaderId: string | null): ProjectAction[] {
+/**
+ * 프로젝트 승인 버튼. projectLeaderId = 그 프로젝트 담당 팀의 팀장(공통 프로젝트도 담당 팀 팀장만 승인).
+ * 순서: 담당 승인요청 → 팀장 → 관리팀 → 대표. 담당 팀에 팀장이 없으면 팀장 단계는 건너뛴다.
+ */
+export function projectActions(m: Member, p: ProjectFlags, projectLeaderId: string | null): ProjectAction[] {
   const out: ProjectAction[] = [];
-  if ((p.writeid ?? "").trim() === m.neo_id && !yes(p.confirm_manager)) out.push("manager");
-  if (myTeamLeaderId === m.neo_id && yes(p.confirm_manager) && !yes(p.confirm_kuckjang)) out.push("leader");
-  if ((m.neo_subteam ?? "").trim() === "관리팀" && yes(p.confirm_manager) && !yes(p.confirm_admin)) out.push("admin");
-  if (isCeo(m) && yes(p.confirm_admin) && !yes(p.confirm_ceo)) out.push("ceo");
-  if (isCeo(m) && yes(p.confirm_admin) && yes(p.confirm_ceo)) out.push("ceoCancel");
+  const mgr = yes(p.confirm_manager);
+  const kj = yes(p.confirm_kuckjang);
+  const adm = yes(p.confirm_admin);
+  if ((p.writeid ?? "").trim() === m.neo_id && !mgr) out.push("manager");
+  if (projectLeaderId === m.neo_id && mgr && !kj && !adm) out.push("leader");
+  if ((m.neo_subteam ?? "").trim() === "관리팀" && mgr && !adm && (kj || !projectLeaderId)) out.push("admin");
+  if (isCeo(m) && adm && !yes(p.confirm_ceo)) out.push("ceo");
+  if (isCeo(m) && adm && yes(p.confirm_ceo)) out.push("ceoCancel");
   return out;
+}
+
+/** 프로젝트 내용 수정: 관리팀·대표 승인이 끝나면 경영관리만 (계산서 입력 등) */
+export function canEditProject(m: Member, p: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">): boolean {
+  return isMgmt(m) || !projectLocked(p);
 }
 
 export function canDeleteProject(m: Member, p: ProjectFlags): boolean {
@@ -78,12 +90,14 @@ export const LINE_STATUS = {
   card: "법카사용",
 } as const;
 
-/** 줄 수정·삭제는 '페이먼트등록'·'관리팀반려' 상태이고 프로젝트가 잠기지 않았을 때만 */
+export const REJECTED_LINE: string[] = [LINE_STATUS.leaderRejected, LINE_STATUS.adminRejected, LINE_STATUS.ceoRejected];
+
+/** 줄 수정은 '페이먼트등록'·'임시저장'(승인요청 전)이거나 반려(팀장·관리팀·대표)된 상태이고 프로젝트가 잠기지 않았을 때만 */
 export function lineEditable(line: { pay_status: string | null }, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) {
   const st = (line.pay_status ?? LINE_STATUS.registered).trim();
   if (st === LINE_STATUS.card) return false;
   if (projectLocked(project)) return false;
-  return st === LINE_STATUS.registered || st === "페이먼트" || st === LINE_STATUS.adminRejected;
+  return st === LINE_STATUS.registered || st === "페이먼트" || st === LINE_STATUS.draft || REJECTED_LINE.includes(st);
 }
 
 /* ───────── 지급요청 3단 결재 ───────── */
@@ -116,7 +130,8 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   const requested = yes(p.PAY_STATUS) || mgr;
 
   if (requested && (p.REQ_MANAGER_ID ?? "").trim() === m.neo_id) {
-    if (!mgr) out.push("leaderApprove");
+    // 팀장은 승인 전에도 사유를 적어 반려할 수 있다 (예전엔 승인한 뒤에만 반려 가능)
+    if (!mgr) out.push("leaderApprove", "leaderReject");
     else if (!adm) out.push("leaderReject");
   }
   if (requested && isAdminTeam(m) && !ceo) {
@@ -165,7 +180,11 @@ export function paymentTransition(action: Exclude<PaymentAction, "delete">): {
   }
 }
 
-/** 승인요청: 요청자 등급에 따라 본인 단계까지 자동 통과 (옛 Preview.php payrequest) */
+/**
+ * 승인요청: "작성자" 등급에 따라 작성자 단계까지 자동 통과 (옛 Preview.php payrequest).
+ * m 에는 버튼을 누른 사람이 아니라 지급요청서 작성자를 넣는다. 관리팀·대표가 직원 건을 대신 요청해도
+ * 팀장 결재를 건너뛰지 않는다.
+ */
 export function requestTransition(m: Member, teamLeaderId: string | null) {
   const lv = requestLevel(m);
   if (lv === "ceo")
@@ -177,8 +196,13 @@ export function requestTransition(m: Member, teamLeaderId: string | null) {
   return { REQ_MANAGER: "N", REQ_MANAGER_ID: teamLeaderId, REQ_ADMIN: "N", REQ_CEO: "N", lineStatus: LINE_STATUS.requested };
 }
 
-/** 지급요청서 저장·승인요청은 팀장 승인 전까지만 (옛 pop_payment.php) */
-export const paymentEditable = (p: Pick<PaymentFlags, "REQ_MANAGER"> | null) => !p || !yes(p.REQ_MANAGER);
+/** 지급요청서 저장은 어느 단계든 승인이 하나도 나기 전까지만 (팀장 결재가 빠진 채 관리팀·대표 승인이 난 건 포함) */
+export const paymentEditable = (p: Pick<PaymentFlags, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO"> | null) =>
+  !p || (!yes(p.REQ_MANAGER) && !yes(p.REQ_ADMIN) && !yes(p.REQ_CEO));
+
+/** 승인요청은 아직 요청하지 않았거나 반려된 건만 (요청 중인 건을 다시 요청해 기록이 쌓이지 않게) */
+export const paymentRequestable = (p: Pick<PaymentFlags, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "PAY_STATUS"> | null) =>
+  !!p && paymentEditable(p) && !yes(p.PAY_STATUS);
 
 /** 그룹 지급요청: "2160,2161,2163" → [2160,2161,2163] */
 export function parseQuoNums(v: string | null | undefined): number[] {

@@ -2,79 +2,115 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { all, num, str, withMsg } from "@/lib/form";
+import { all, FormError, idOf, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
+import { checkVer, firstTime, run } from "@/lib/action";
+import { dotOf, parseYmd } from "@/lib/dates";
 import { isMgmt, type Member } from "@/lib/roles";
 import {
-  LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentTransition, projectLocked, requestTransition, TAX_OPTIONS,
+  parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, requestTransition, TAX_OPTIONS,
   type PaymentAction,
 } from "@/lib/rules";
 import { getLines } from "@/lib/repo/lines";
-import { leaderIdForSubteam } from "@/lib/repo/members";
+import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, deletePayment, getPayment, paymentForLine, requestPayment, savePayment, type Payment,
+  applyPaymentAction, deletePayment, getPayment, PAYMENT_VER, paymentForLine, requestPayment, savePayment, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
-import { sendRejectMail } from "@/lib/mail";
+import { sendRejectMail, type MailResult } from "@/lib/mail";
 
 const canWrite = (me: Member, p: Payment) => (p.pay_wirteid ?? "").trim() === me.neo_id || isMgmt(me);
 
-/** 지급요청서 저장 (옛 poppaymentsubmit). 세부사항(비고)은 꼭 적어야 한다 (10-23 결정). */
-export async function savePaymentAction(fd: FormData) {
-  const me = await requireUser();
-  const existing = num(fd, "num") ? await getPayment(num(fd, "num")) : undefined;
-  const proNum = existing?.pro_num ?? num(fd, "pro_num");
-  const p = await projectFor(me, proNum);
-  const lineNums = existing ? parseQuoNums(existing.quo_num) : [...new Set(all(fd, "line").map(Number).filter((n) => n > 0))];
-  const back = existing
-    ? `/payments/request?num=${existing.num}`
-    : `/payments/request?pro_num=${proNum}${lineNums.map((n) => `&line=${n}`).join("")}`;
-
-  if (existing && !paymentEditable(existing)) redirect(withMsg(back, "팀장 승인이 난 지급요청서는 고칠 수 없습니다.", "error"));
-  if (existing && !canWrite(me, existing)) redirect(withMsg(back, "작성자만 고칠 수 있습니다.", "error"));
-  if (!existing && projectLocked(p)) redirect(withMsg(back, "관리팀·대표 승인이 끝난 프로젝트입니다.", "error"));
-  const lines = await getLines(proNum, lineNums);
-  if (!lines.length || lines.length !== lineNums.length) redirect(withMsg(back, "지급요청할 줄을 찾을 수 없습니다.", "error"));
-  const companies = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
-  if (companies.length !== 1 || !companies[0]) redirect(withMsg(back, "묶음 지급요청은 업체명이 같은 줄끼리만 할 수 있습니다. 업체명이 빈 줄은 먼저 채워 주세요.", "error"));
-  if (!existing) {
-    for (const l of lines) {
-      if ((l.pay_status ?? LINE_STATUS.registered).trim() !== LINE_STATUS.registered)
-        redirect(withMsg(back, `${l.num}번 줄은 이미 지급요청 중입니다.`, "error"));
-      if (await paymentForLine(proNum, l.num)) redirect(withMsg(back, `${l.num}번 줄은 이미 지급요청서가 있습니다.`, "error"));
-    }
+/**
+ * 승인요청 때 어디까지 자동 통과할지는 "지급요청서 작성자"의 등급으로 정한다.
+ * 관리팀·대표가 직원이 쓴 건을 대신 요청해도 그 직원 팀의 팀장 결재부터 시작한다.
+ * 작성자 계정이 없어졌으면 프로젝트 담당 팀의 팀장에게 올린다.
+ */
+async function stepFor(writerId: string | null, projectSubteam: string | null, fallback: Member): Promise<RequestStep> {
+  const writer = writerId ? await getMemberById(writerId.trim()) : undefined;
+  if (writer) {
+    const t = requestTransition(writer, await leaderIdForSubteam(writer.neo_subteam));
+    if (t.REQ_MANAGER_ID) return { ...t, managerName: writer.neo_name };
   }
-
-  const input = {
-    pay_money: str(fd, "pay_money", 45),
-    tax: str(fd, "tax", 45),
-    pay_name: str(fd, "pay_name", 45),
-    pay_phone: str(fd, "pay_phone", 45),
-    pay_date: str(fd, "pay_date", 45),
-    pay_account: str(fd, "pay_account", 200),
-    remark: str(fd, "pay_remark", 2000),
-  };
-  if (!input.pay_money.replace(/[^0-9]/g, "")) redirect(withMsg(back, "금액을 입력해 주세요.", "error"));
-  if (!input.remark) redirect(withMsg(back, "세부사항을 적어 주세요. 무엇에 대한 지급인지 알 수 있어야 합니다.", "error"));
-  if (input.tax && !(TAX_OPTIONS as readonly string[]).includes(input.tax)) redirect(withMsg(back, "세금 구분이 올바르지 않습니다.", "error"));
-
-  const leaderId = await leaderIdForSubteam(me.neo_subteam);
-  const id = await savePayment({ existing, proNum, lineNums, company: companies[0], input, writer: me, leaderId });
-  redirect(withMsg(`/payments/request?num=${id}`, "저장했습니다. 내용을 확인한 뒤 승인요청을 눌러 주세요."));
+  const leader = (await leaderIdForSubteam(projectSubteam)) ?? (await leaderIdForSubteam(fallback.neo_subteam));
+  if (!leader) throw new FormError("결재할 팀장을 찾을 수 없습니다. 경영관리에 「직원현황」에서 팀장 지정을 요청해 주세요.");
+  return { REQ_MANAGER: "N", REQ_MANAGER_ID: leader, REQ_ADMIN: "N", REQ_CEO: "N", lineStatus: "팀장승인요청중" };
 }
 
-/** 승인요청 (옛 payrequest): 요청자 등급에 따라 본인 단계까지 자동 통과 */
+/** 지급요청서 저장 (옛 poppaymentsubmit). 세부사항(비고)은 꼭 적어야 한다 (10-23 결정). intent=request 면 저장하고 바로 승인요청. */
+export async function savePaymentAction(fd: FormData) {
+  return run(fd, async () => {
+    const me = await requireUser();
+    const payNum = num(fd, "num");
+    const existing = payNum ? await getPayment(payNum) : undefined;
+    if (payNum && !existing) redirect(withMsg("/payments", "지급요청서가 이미 삭제되었습니다.", "error"));
+    const proNum = existing?.pro_num ?? num(fd, "pro_num");
+    const p = await projectFor(me, proNum);
+    const lineNums = existing ? parseQuoNums(existing.quo_num) : [...new Set(all(fd, "line").map(idOf).filter((n) => n > 0))];
+    const linesPage = `/projects/${proNum}/lines`;
+    if (!lineNums.length) redirect(withMsg(linesPage, "지급요청할 줄을 골라 주세요.", "error"));
+
+    if (existing && !paymentEditable(existing)) throw new FormError("승인이 난 지급요청서는 고칠 수 없습니다.");
+    if (existing && !canWrite(me, existing)) throw new FormError("작성자와 경영관리만 고칠 수 있습니다.");
+    if (!existing && lineNums.join(",").length > 45)
+      throw new FormError(`한 지급요청서에 묶은 줄이 너무 많습니다(${lineNums.length}줄). 줄을 나눠 두 장으로 요청해 주세요.`);
+
+    const dateRaw = str(fd, "pay_date", 45);
+    const date = parseYmd(dateRaw);
+    if (dateRaw && !date) throw new FormError("지급희망일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
+    const input = {
+      pay_money: intOf(fd.get("pay_money"), "지급 금액", { max: 999_999_999_999_999 }).toLocaleString("ko-KR"),
+      tax: str(fd, "tax", 45),
+      pay_name: text(fd, "pay_name", 45, "예금주"),
+      pay_phone: text(fd, "pay_phone", 45, "연락처"),
+      pay_date: date ? dotOf(date) : "",
+      pay_account: text(fd, "pay_account", 45, "계좌"),
+      remark: text(fd, "pay_remark", 2000, "세부사항"),
+    };
+    if (input.pay_money === "0") throw new FormError("지급 금액을 적어 주세요.");
+    if (!input.remark) throw new FormError("세부사항을 적어 주세요. 무엇에 대한 지급인지 알 수 있어야 합니다.");
+    if (input.tax && !(TAX_OPTIONS as readonly string[]).includes(input.tax)) throw new FormError("세금 구분을 다시 골라 주세요.");
+    if (existing) checkVer(fd, existing, PAYMENT_VER);
+
+    const wantRequest = str(fd, "intent") === "request";
+    const step = wantRequest ? await stepFor(existing ? existing.pay_wirteid : me.neo_id, p.subteam, me) : undefined;
+    if (!existing && !(await firstTime(fd))) {
+      const made = await paymentForLine(proNum, lineNums[0]);
+      redirect(withMsg(made ? `/payments/request?num=${made.num}` : linesPage, "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다."));
+    }
+    const id = await savePayment({
+      existing,
+      proNum,
+      lineNums,
+      input,
+      writer: me,
+      leaderId: await leaderIdForSubteam(me.neo_subteam),
+      request: step ? () => step : undefined,
+      actor: me,
+    });
+    redirect(withMsg(`/payments/request?num=${id}`, wantRequest ? "저장하고 승인요청했습니다." : "저장했습니다. 아직 승인요청 전입니다. 「승인요청」을 눌러야 결재가 시작됩니다."));
+  }, "/payments");
+}
+
+/** 승인요청 (옛 payrequest): 작성자 등급에 따라 작성자 단계까지 자동 통과 */
 export async function requestPaymentAction(fd: FormData) {
-  const me = await requireUser();
-  const p = await getPayment(num(fd, "num"));
-  if (!p) redirect(withMsg("/payments", "지급요청서를 찾을 수 없습니다.", "error"));
-  await projectFor(me, p.pro_num);
-  const back = `/payments/request?num=${p.num}`;
-  if (!paymentEditable(p)) redirect(withMsg(back, "이미 팀장 승인이 났습니다.", "error"));
-  if (!canWrite(me, p)) redirect(withMsg(back, "작성자만 승인요청할 수 있습니다.", "error"));
-  if (!(p.remark ?? "").trim()) redirect(withMsg(back, "세부사항을 적어 저장한 뒤 요청해 주세요.", "error"));
-  const t = requestTransition(me, await leaderIdForSubteam(me.neo_subteam));
-  if (!t.REQ_MANAGER_ID) redirect(withMsg(back, "팀장을 찾을 수 없습니다. 직원 현황에서 팀장을 지정해 주세요.", "error"));
-  await requestPayment(p, t, me);
-  redirect(withMsg(back, "승인요청했습니다."));
+  return run(fd, async () => {
+    const me = await requireUser();
+    const p = await getPayment(num(fd, "num"));
+    if (!p) redirect(withMsg("/payments", "지급요청서가 이미 삭제되었습니다.", "error"));
+    const project = await projectFor(me, p.pro_num);
+    const back = `/payments/request?num=${p.num}`;
+    if (!paymentRequestable(p)) redirect(withMsg(back, "이미 승인요청된 지급요청서입니다."));
+    if (!canWrite(me, p)) throw new FormError("작성자와 경영관리만 승인요청할 수 있습니다.");
+    if (!(p.remark ?? "").trim()) throw new FormError("세부사항을 적어 저장한 뒤 요청해 주세요.");
+    const nums = parseQuoNums(p.quo_num);
+    const lines = await getLines(p.pro_num, nums);
+    if (lines.length !== nums.length) throw new FormError("이 지급요청서에 묶인 줄이 지워졌습니다. 지급요청서를 삭제하고 다시 만들어 주세요.");
+    const companies = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
+    if (companies.length !== 1 || companies[0] !== (p.com_name ?? "").trim())
+      throw new FormError("줄의 업체명이 지급요청서를 쓴 뒤에 바뀌었습니다. 지급요청서를 한 번 저장해 업체명을 맞춘 뒤 요청해 주세요.");
+    const step = await stepFor(p.pay_wirteid, project.subteam, me);
+    const ok = await requestPayment(p.num, () => step, me);
+    redirect(withMsg(back, ok ? "승인요청했습니다." : "이미 승인요청된 지급요청서입니다."));
+  }, "/payments");
 }
 
 const DONE: Record<Exclude<PaymentAction, "delete">, string> = {
@@ -85,30 +121,59 @@ const DONE: Record<Exclude<PaymentAction, "delete">, string> = {
   ceoApprove: "대표 승인했습니다.",
   ceoReset: "승인을 되돌리고 반려했습니다.",
 };
+const MAIL: Record<MailResult, string> = {
+  sent: " 작성자에게 반려 메일을 보냈습니다.",
+  noaddr: " 작성자 메일 주소가 등록되어 있지 않아 메일은 보내지 못했습니다. 작성자에게 직접 알려 주세요.",
+  nosmtp: " 메일 발송 설정이 아직 없어 메일은 보내지 않았습니다. 작성자에게 직접 알려 주세요.",
+  failed: " 메일 발송에 실패했습니다. 작성자에게 직접 알려 주세요.",
+};
+const yes = (v: string | null) => (v ?? "").trim() === "Y";
+const already = (p: Payment, a: PaymentAction) =>
+  a === "leaderApprove" ? yes(p.REQ_MANAGER) : a === "adminApprove" ? yes(p.REQ_ADMIN) : a === "ceoApprove" ? yes(p.REQ_CEO) : (p.PAY_STATUS ?? "").trim() === "R";
 
 export async function decidePayment(fd: FormData) {
-  const me = await requireUser();
-  const p = await getPayment(num(fd, "num"));
-  const back = str(fd, "back", 1000) || "/payments";
-  if (!p) redirect(withMsg(back, "지급요청서를 찾을 수 없습니다.", "error"));
-  await projectFor(me, p.pro_num);
-  const action = str(fd, "action") as PaymentAction;
-  if (action === "delete" || !paymentActions(me, p).includes(action)) redirect(withMsg(back, "지금 이 결재를 할 수 없습니다.", "error"));
-  const reason = str(fd, "reason", 1000);
-  const t = paymentTransition(action);
-  if (t.needsReason && !reason) redirect(withMsg(back, "반려 사유를 적어 주세요.", "error"));
-  await applyPaymentAction(p, action, me, reason);
-  if (t.needsReason) await sendRejectMail(p, action, me.neo_name, reason);
-  redirect(withMsg(back, DONE[action]));
+  return run(fd, async () => {
+    const me = await requireUser();
+    const back = safePath(str(fd, "back", 1000), "/payments");
+    const p = await getPayment(num(fd, "num"));
+    if (!p) redirect(withMsg(back.startsWith("/payments/request") ? "/payments" : back, "지급요청서가 이미 삭제되었습니다.", "error"));
+    await projectFor(me, p.pro_num);
+    const action = str(fd, "action") as PaymentAction;
+    if (action === "delete" || !(action in DONE)) throw new FormError("알 수 없는 결재입니다.");
+    const reason = text(fd, "reason", 1000, "반려 사유");
+    const t = paymentTransition(action);
+    if (t.needsReason && !reason) throw new FormError("반려 사유를 적어 주세요.");
+    const stale = "이미 처리된 결재입니다. 화면을 새로 불러왔습니다.";
+    if (!paymentActions(me, p).includes(action)) {
+      if (already(p, action)) redirect(withMsg(back, stale));
+      throw new FormError("지금은 이 결재를 할 수 없습니다. 앞 단계 결재가 끝났는지 확인해 주세요.");
+    }
+    const done = await applyPaymentAction(p.num, action, me, reason);
+    if (!done) redirect(withMsg(back, stale));
+    let mail = "";
+    if (t.needsReason) {
+      try {
+        mail = MAIL[await sendRejectMail(done, action, me.neo_name, reason)];
+      } catch (e) {
+        console.error("[mail]", e);
+        mail = MAIL.failed;
+      }
+    }
+    redirect(withMsg(back, DONE[action] + mail));
+  }, "/payments");
 }
 
 export async function removePayment(fd: FormData) {
-  const me = await requireUser();
-  const p = await getPayment(num(fd, "num"));
-  const back = str(fd, "back", 1000) || "/payments";
-  if (!p) redirect(withMsg(back, "지급요청서를 찾을 수 없습니다.", "error"));
-  await projectFor(me, p.pro_num);
-  if (!paymentActions(me, p).includes("delete")) redirect(withMsg(back, "삭제할 권한이 없습니다.", "error"));
-  await deletePayment(p, me);
-  redirect(withMsg(back.startsWith("/payments/request") ? `/projects/${p.pro_num}/lines` : back, "지급요청서를 삭제했습니다. 줄은 다시 '페이먼트등록' 상태가 됐습니다."));
+  return run(fd, async () => {
+    const me = await requireUser();
+    const back = safePath(str(fd, "back", 1000), "/payments");
+    const p = await getPayment(num(fd, "num"));
+    const after = (proNum?: number) => (back.startsWith("/payments/request") ? (proNum ? `/projects/${proNum}/lines` : "/payments") : back);
+    if (!p) redirect(withMsg(after(), "이미 삭제된 지급요청서입니다."));
+    await projectFor(me, p.pro_num);
+    if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 작성자는 팀장 승인 전까지, 경영관리는 대표 승인 전까지 지울 수 있습니다.");
+    const done = await deletePayment(p.num, me);
+    if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 지울 수 없습니다.", "error"));
+    redirect(withMsg(after(p.pro_num), "지급요청서를 삭제했습니다. 줄은 다시 '페이먼트등록' 상태가 됐습니다."));
+  }, "/payments");
 }

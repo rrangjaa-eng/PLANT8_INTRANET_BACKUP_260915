@@ -108,11 +108,12 @@ for ROLE in roles/cloudsql.client roles/secretmanager.secretAccessor roles/cloud
 done
 
 step "8/8 Cloud Run 배포"
+# --update-* 를 쓴다: 나중에 따로 넣은 설정(메일 SMTP_* 등)이 재배포 때 지워지지 않게
 deploy() {
   gcloud run deploy "$SERVICE" --source "$APP_DIR" --region="$REGION" \
     --add-cloudsql-instances="$CONN" \
-    --set-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
-    --set-secrets="SESSION_SECRET=intranet-session:latest,DB_PASSWORD=intranet-db-pass:latest" \
+    --update-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
+    --update-secrets="SESSION_SECRET=intranet-session:latest,DB_PASSWORD=intranet-db-pass:latest" \
     --min-instances=0 --max-instances=2 --memory=512Mi --allow-unauthenticated --quiet
 }
 if ! deploy; then

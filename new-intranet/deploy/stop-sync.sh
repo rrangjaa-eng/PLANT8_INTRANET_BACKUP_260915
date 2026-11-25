@@ -3,7 +3,7 @@
 # (켜 둔 채 입력하면 15분 뒤 옛 데이터로 덮어써진다).
 #   bash deploy/stop-sync.sh <PROJECT_ID>
 # 순서: 옛 인트라넷 입력 중단 → EC2에서 sudo /usr/local/sbin/plant8-intranet-sync (마지막 업로드)
-#       → gcloud run jobs execute plant8-intranet-sync --region=asia-northeast3 --wait (마지막 반영·지문 일치 확인)
+#       → gcloud run jobs execute plant8-intranet-sync --region=asia-northeast3 --update-env-vars=REQUIRE_NEW=1 --wait (마지막 반영·지문 일치 확인)
 #       → 이 스크립트 → 아래 EC2 명령으로 cron 제거
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
@@ -11,14 +11,46 @@ REGION="${REGION:-asia-northeast3}"; JOB=plant8-intranet-sync
 EC2_SA="intranet-ec2-sync@${PROJECT_ID}.iam.gserviceaccount.com"
 gcloud config set project "$PROJECT_ID" >/dev/null
 
+FAIL=0
+# 지우기: 있는지 먼저 확인하고, 있는데 못 지우면 "없음"으로 넘기지 않고 실패로 알린다
+remove() { # remove <이름> <있는지 확인 명령...> -- <삭제 명령...>
+  local label="$1"; shift
+  local check=() del=() seen=0
+  for a in "$@"; do
+    if [ "$a" = "--" ]; then seen=1; continue; fi
+    if [ "$seen" = 0 ]; then check+=("$a"); else del+=("$a"); fi
+  done
+  local out
+  if out="$("${check[@]}" 2>&1)"; then
+    if "${del[@]}"; then echo "  ${label}: 삭제함"; else echo "  ${label}: 삭제 실패 (아직 남아 있습니다)"; FAIL=1; fi
+  elif echo "$out" | grep -qiE "NOT_FOUND|not found|does not exist|Cannot find"; then
+    echo "  ${label}: 없음"
+  else
+    echo "  ${label}: 확인 실패 (권한·네트워크 문제일 수 있습니다)"; echo "$out" | sed 's/^/    /'; FAIL=1
+  fi
+}
+
 echo "■ 1/3 스케줄러·동기화 작업 삭제"
-gcloud scheduler jobs delete "$JOB" --location="$REGION" --quiet 2>/dev/null || echo "  (스케줄러 없음)"
-gcloud run jobs delete "$JOB" --region="$REGION" --quiet 2>/dev/null || echo "  (작업 없음)"
+remove "스케줄러" gcloud scheduler jobs describe "$JOB" --location="$REGION" -- gcloud scheduler jobs delete "$JOB" --location="$REGION" --quiet
+RUNNING="$(gcloud run jobs executions list --job="$JOB" --region="$REGION" --filter='status.completionTime=null' --format='value(name)' 2>/dev/null || true)"
+if [ -n "$RUNNING" ]; then
+  echo "  지금 실행 중인 동기화가 있습니다: $RUNNING"
+  echo "  끝난 뒤(보통 5분 안) 이 스크립트를 다시 실행하세요. 실행 중에 지우면 가져오기가 반쯤 된 채 남을 수 있습니다."
+  exit 1
+fi
+remove "동기화 작업" gcloud run jobs describe "$JOB" --region="$REGION" -- gcloud run jobs delete "$JOB" --region="$REGION" --quiet
 
 echo "■ 2/3 받는 곳·업로드 토큰·계정 삭제(EC2에 남은 토큰은 이 순간부터 쓸모없음)"
-gcloud run services delete plant8-intranet-sync-upload --region="$REGION" --quiet 2>/dev/null || echo "  (받는 곳 없음)"
-gcloud secrets delete intranet-sync-upload-token --quiet 2>/dev/null || echo "  (토큰 없음)"
-gcloud iam service-accounts delete "$EC2_SA" --quiet 2>/dev/null || echo "  (계정 없음)"
+remove "받는 곳" gcloud run services describe plant8-intranet-sync-upload --region="$REGION" -- gcloud run services delete plant8-intranet-sync-upload --region="$REGION" --quiet
+remove "업로드 토큰" gcloud secrets describe intranet-sync-upload-token -- gcloud secrets delete intranet-sync-upload-token --quiet
+remove "업로드 계정" gcloud iam service-accounts describe "$EC2_SA" -- gcloud iam service-accounts delete "$EC2_SA" --quiet
+
+if [ "$FAIL" = 1 ]; then
+  echo
+  echo "✗ 지우지 못한 것이 있습니다. 동기화가 아직 살아 있을 수 있으니 새 인트라넷에 입력을 시작하지 마세요."
+  echo "  위 내용을 확인하고 이 스크립트를 다시 실행하세요."
+  exit 1
+fi
 
 echo "■ 3/3 옛 EC2 브라우저 터미널에 아래 한 줄을 붙여 넣어 cron을 지우세요"
 echo "-----"

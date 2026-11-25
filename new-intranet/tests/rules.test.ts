@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  canDeleteCardUse, canDeleteProject, canEditCardUse, lineAmounts, lineEditable, parseQuoNums, paymentActions, paymentEditable,
-  paymentTransition, profitRate, projectActions, requestTransition,
+  canDeleteCardUse, canDeleteProject, canEditCardUse, canEditProject, lineAmounts, lineEditable, parseQuoNums, paymentActions, paymentEditable,
+  paymentRequestable, paymentTransition, profitRate, projectActions, requestTransition,
 } from "@/lib/rules";
 import { canSeeProject, type Member } from "@/lib/roles";
 import { composeName, nextCode, splitCode, validCode, yearPrefix } from "@/lib/projectCode";
@@ -39,6 +39,19 @@ describe("프로젝트 4단 승인", () => {
     expect(projectActions(ceo, flags("YYYN"), null)).toEqual(["ceo"]);
     expect(projectActions(ceo, flags("YYYY"), null)).toEqual(["ceoCancel"]);
   });
+  it("공통 프로젝트라도 담당 팀 팀장만 팀장 승인, 팀장 승인 전에는 관리팀 승인 불가", () => {
+    const other = m({ neo_id: "lead2", neo_subteam: "기획2팀", neo_manager: "기획2팀" });
+    expect(projectActions(other, flags("YNNN"), "lead")).toEqual([]);
+    expect(projectActions(admin, flags("YNNN"), "lead")).toEqual([]);
+    expect(projectActions(admin, flags("YYNN"), "lead")).toEqual(["admin"]);
+    // 관리팀 승인 뒤에는 팀장 승인 버튼이 남지 않는다
+    expect(projectActions(leader, flags("YNYN"), "lead")).toEqual([]);
+  });
+  it("관리팀·대표 승인이 끝난 프로젝트는 경영관리만 고친다", () => {
+    expect(canEditProject(staff, { confirm_admin: "N", confirm_ceo: "N" })).toBe(true);
+    expect(canEditProject(staff, { confirm_admin: "Y", confirm_ceo: "N" })).toBe(false);
+    expect(canEditProject(admin, { confirm_admin: "Y", confirm_ceo: "Y" })).toBe(true);
+  });
   it("삭제: 경영관리는 언제나, 작성자는 승인 전에만", () => {
     expect(canDeleteProject(staff, flags("NNNN"))).toBe(true);
     expect(canDeleteProject(staff, flags("YNNN"))).toBe(false);
@@ -58,6 +71,9 @@ describe("견적 줄 잠금", () => {
     const open = { confirm_admin: "N", confirm_ceo: "N" };
     expect(lineEditable({ pay_status: "페이먼트등록" }, open)).toBe(true);
     expect(lineEditable({ pay_status: "관리팀반려" }, open)).toBe(true);
+    expect(lineEditable({ pay_status: "팀장반려" }, open)).toBe(true);
+    expect(lineEditable({ pay_status: "대표반려" }, open)).toBe(true);
+    expect(lineEditable({ pay_status: "임시저장" }, open)).toBe(true);
     expect(lineEditable({ pay_status: "팀장승인요청중" }, open)).toBe(false);
     expect(lineEditable({ pay_status: "법카사용" }, open)).toBe(false);
     expect(lineEditable({ pay_status: "페이먼트등록" }, { confirm_admin: "Y", confirm_ceo: "N" })).toBe(false);
@@ -75,7 +91,7 @@ describe("지급요청", () => {
     expect(requestTransition(ceo, null)).toMatchObject({ REQ_CEO: "Y", lineStatus: "대표승인" });
   });
   it("결재 버튼", () => {
-    expect(paymentActions(leader, pay({}))).toEqual(["leaderApprove"]);
+    expect(paymentActions(leader, pay({}))).toEqual(["leaderApprove", "leaderReject"]);
     expect(paymentActions(leader, pay({ REQ_MANAGER: "Y" }))).toEqual(["leaderReject"]);
     expect(paymentActions(admin, pay({}))).toEqual(["adminApprove", "adminReject", "delete"]);
     expect(paymentActions(admin, pay({ REQ_MANAGER: "Y", REQ_ADMIN: "Y" }))).toEqual(["adminReject", "delete"]);
@@ -97,10 +113,24 @@ describe("지급요청", () => {
     }
     expect(paymentTransition("adminApprove").needsReason).toBe(false);
   });
-  it("팀장 승인 뒤엔 지급요청서 수정 불가", () => {
+  it("어느 단계든 승인이 나면 지급요청서 수정 불가 (팀장 결재가 빠진 채 관리팀·대표 승인이 난 옛 건 포함)", () => {
+    const f = (s: string) => ({ REQ_MANAGER: s[0], REQ_ADMIN: s[1], REQ_CEO: s[2] });
     expect(paymentEditable(null)).toBe(true);
-    expect(paymentEditable({ REQ_MANAGER: "N" })).toBe(true);
-    expect(paymentEditable({ REQ_MANAGER: "Y" })).toBe(false);
+    expect(paymentEditable(f("NNN"))).toBe(true);
+    expect(paymentEditable(f("YNN"))).toBe(false);
+    expect(paymentEditable(f("NYY"))).toBe(false);
+    expect(paymentEditable(f("NNY"))).toBe(false);
+  });
+  it("승인요청은 요청 전·반려 건만 (요청 중인 건을 다시 요청하지 못함)", () => {
+    const f = (s: string, st: string | null) => ({ REQ_MANAGER: s[0], REQ_ADMIN: s[1], REQ_CEO: s[2], PAY_STATUS: st });
+    expect(paymentRequestable(f("NNN", null))).toBe(true);
+    expect(paymentRequestable(f("NNN", "R"))).toBe(true);
+    expect(paymentRequestable(f("NNN", "Y"))).toBe(false);
+    expect(paymentRequestable(f("NYN", null))).toBe(false);
+  });
+  it("관리팀·대표가 직원 건을 대신 요청해도 작성자(직원) 기준으로 팀장 결재부터", () => {
+    // requestTransition 에는 누른 사람이 아니라 작성자를 넣는다
+    expect(requestTransition(staff, "lead")).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", REQ_MANAGER_ID: "lead" });
   });
   it("묶음 번호 해석", () => {
     expect(parseQuoNums("2160, 2161,,x,2163")).toEqual([2160, 2161, 2163]);
@@ -135,5 +165,7 @@ describe("프로젝트 번호", () => {
     expect(nextCode("26", 261000)).toBe("261001");
     expect(validCode("26001")).toBe(true);
     expect(validCode("2600")).toBe(false);
+    // 여섯 자리 이상을 직접 적으면 자동 번호가 튀므로 받지 않는다
+    expect(validCode("260001")).toBe(false);
   });
 });

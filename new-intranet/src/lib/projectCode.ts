@@ -24,5 +24,5 @@ export function nextCode(prefix: string, usedMax: number | null): string {
   return `${prefix}${String(n).padStart(3, "0")}`;
 }
 
-/** 직접 적은 번호: 숫자 5자리 이상 */
-export const validCode = (c: string) => /^\d{5,}$/.test(c);
+/** 직접 적는 번호: 숫자 5자리 (연도 2자리 + 일련번호 3자리) */
+export const validCode = (c: string) => /^\d{5}$/.test(c);

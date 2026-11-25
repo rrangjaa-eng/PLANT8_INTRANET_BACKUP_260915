@@ -208,3 +208,39 @@ h1.lines-title { font-size: 16px; margin: 8px 0 0; }
 .crumbbar a.btn { color: #000; }
 .lines-tbl th { white-space: nowrap; }
 .lines-tbl .cell.l { min-width: 64px; }
+
+/* ───── 11-25 오류 수정에 딸린 모양 ───── */
+/* 저장을 누른 뒤 응답이 올 때까지 버튼을 흐리게(두 번 눌러도 한 번만 전송) */
+form[data-busy] button[type=submit], form[data-busy] button:not([type]) { opacity: .55; pointer-events: none; }
+small.error, small.muted { font-weight: 400; font-size: 11px; }
+fieldset[disabled] input, fieldset[disabled] select, fieldset[disabled] textarea, input[disabled], input[readonly] { background: #eee; color: #555; }
+/* 오류·없는 주소 안내 화면 */
+.oops { max-width: 560px; margin: 60px auto; padding: 24px; background: #fff; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.oops h1 { font-size: 18px; }
+.oops p { margin: 0; }
+/* 화면에는 숨기고 인쇄할 때만 보이는 제목 */
+.printonly { display: none; }
+@media print {
+  .printonly { display: block; }
+  .flash.noprint, form .noprint { display: none !important; }
+  .report input, .report select, .report textarea { border: 0; background: none; padding: 0; height: auto; appearance: none; }
+  .report textarea { resize: none; overflow: visible; }
+}
+/* 페이먼트 표 안에서 바로 고치는 칸 */
+.lines-tbl input.cell.in { width: 100%; height: 24px; font-size: 11px; }
+.lines-tbl input.cell.n.in { min-width: 58px; }
+.lines-tbl input.cell.in:not(.n) { min-width: 70px; }
+.lines-tbl input.cell.in:focus { background: #fffbe6; }
+.lines-tbl .cell.ro { background: #f4f4f4; }
+/* 여러 줄을 한 번에 적는 표 (견적 줄·법인카드) */
+.entry-tbl td, table.entry td { padding: 3px; }
+.entry-tbl td input, table.entry td input { width: 100%; }
+.entry-tbl td.pick { min-width: 150px; }
+.entry-tbl td.pick select, .entry-tbl td.pick input { width: 100%; display: block; }
+.entry-tbl td.pick input { margin-top: 2px; }
+.entry-tbl input.num { min-width: 70px; }
+/* 숫자 칸에 소수점·글자가 섞였을 때 */
+input.bad, input[pattern]:user-invalid { border-color: #c0143c; background: #fff3f5; }
+
+/* 프로젝트 목록의 승인 단추: 낱말 단위로 줄을 바꿔 좁게 (승인 단추가 보이는 사람에게만 표가 1366px 밖으로 밀리던 것) */
+.btn.approve { white-space: normal; word-break: keep-all; padding: 1px 4px; }

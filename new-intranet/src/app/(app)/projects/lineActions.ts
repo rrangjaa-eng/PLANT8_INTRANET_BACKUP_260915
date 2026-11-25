@@ -2,67 +2,174 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { num, str, withMsg } from "@/lib/form";
+import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, withMsg } from "@/lib/form";
+import { checkVer, firstTime, run, verOf } from "@/lib/action";
+import { tx } from "@/lib/db";
 import { lineEditable, projectLocked } from "@/lib/rules";
-import { deleteLine, getLine, insertLine, updateLine, type LineInput } from "@/lib/repo/lines";
+import { deleteLine, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput } from "@/lib/repo/lines";
 import { paymentForLine } from "@/lib/repo/payments";
+import { CATE1_ETC } from "@/lib/repo/masters";
+
+const MAX_AMOUNT = 999_999_999_999_999;
+
+/** 한 줄의 숫자·글자 검사. where 는 여러 줄 입력에서 "3번째 줄: " 같은 머리말 */
+function amounts(raw: { price: unknown; qty: unknown; days: unknown; execute?: unknown }, where = "") {
+  const price = intOf(raw.price, `${where}단가`, { max: MAX_AMOUNT });
+  const qty = intOf(raw.qty, `${where}수량`, { max: INT_MAX });
+  const days = intOf(raw.days, `${where}일수`, { max: INT_MAX });
+  const execute = intOf(raw.execute ?? 0, `${where}실행가`, { max: MAX_AMOUNT });
+  const expect = price * qty * days;
+  if (!Number.isSafeInteger(expect) || expect > MAX_AMOUNT)
+    throw new FormError(`${where}단가 × 수량 × 일수가 너무 큽니다. 숫자를 확인해 주세요.`);
+  return { price, qty, days, execute };
+}
+
+function lineOf(
+  raw: { cate1: unknown; cate2: unknown; cate1_text: string; cate2_text: string; price: unknown; qty: unknown; days: unknown; execute?: unknown; company?: string; remark: string },
+  where = "",
+): LineInput {
+  const cate1 = idOf(raw.cate1);
+  if (!cate1) throw new FormError(`${where}대분류를 골라 주세요.`);
+  const cate1_text = checkLen(raw.cate1_text.trim(), 45, `${where}대분류 이름`);
+  if (cate1 === CATE1_ETC && !cate1_text) throw new FormError(`${where}대분류 '기타'는 대분류 이름을 직접 적어 주세요.`);
+  return {
+    cate1,
+    cate2: idOf(raw.cate2),
+    cate1_text,
+    cate2_text: checkLen(raw.cate2_text.trim(), 500, `${where}소분류 이름`),
+    ...amounts(raw, where),
+    company: checkLen((raw.company ?? "").trim(), 500, `${where}업체`),
+    remark: checkLen(raw.remark.trim(), 500, `${where}비고`),
+  };
+}
+
+const one = (fd: FormData, k: string) => String(fd.get(k) ?? "");
 
 function readLine(fd: FormData, withExecute: boolean): LineInput {
-  return {
-    cate1: num(fd, "cate1"),
-    cate2: num(fd, "cate2"),
-    cate1_text: str(fd, "cate1_text", 45),
-    cate2_text: str(fd, "cate2_text", 200),
+  return lineOf({
+    cate1: fd.get("cate1"),
+    cate2: fd.get("cate2"),
+    cate1_text: one(fd, "cate1_text"),
+    cate2_text: one(fd, "cate2_text"),
     price: fd.get("price"),
     qty: fd.get("qty"),
     days: fd.get("days"),
     execute: withExecute ? fd.get("execute") : 0,
-    company: withExecute ? str(fd, "company", 500) : "",
-    remark: str(fd, "remark", 1000),
-  };
+    company: withExecute ? one(fd, "company") : "",
+    remark: one(fd, "remark"),
+  });
 }
 
-/** 사전 견적 줄 등록 (옛 quotation_ok): 실행가·업체 없이 견적가만 */
-export async function addQuoteLine(fd: FormData) {
-  const me = await requireUser();
-  const p = await projectFor(me, num(fd, "pro_num"));
-  const back = `/projects/${p.pro_num}/quotation`;
-  if (projectLocked(p)) redirect(withMsg(back, "관리팀·대표 승인이 끝난 프로젝트는 견적을 바꿀 수 없습니다.", "error"));
-  const v = readLine(fd, false);
-  if (!v.cate1) redirect(withMsg(back, "대분류를 골라 주세요.", "error"));
-  await insertLine(p.pro_num, v, me.neo_id);
-  redirect(withMsg(back, "견적 줄을 등록했습니다."));
+/** 사전 견적 줄 등록 (옛 quotation_ok): 실행가·업체 없이 견적가만. 표에 적은 여러 줄을 한 번에 등록한다. */
+export async function addQuoteLines(fd: FormData) {
+  return run(fd, async () => {
+    const me = await requireUser();
+    const p = await projectFor(me, num(fd, "pro_num"));
+    const back = `/projects/${p.pro_num}/quotation`;
+    if (projectLocked(p)) throw new FormError("관리팀·대표 승인이 끝난 프로젝트는 견적을 바꿀 수 없습니다.");
+    const c1 = all(fd, "cate1"), c2 = all(fd, "cate2"), t1 = all(fd, "cate1_text"), t2 = all(fd, "cate2_text");
+    const price = all(fd, "price"), qty = all(fd, "qty"), days = all(fd, "days"), remark = all(fd, "remark");
+    const list: LineInput[] = [];
+    c1.forEach((c, i) => {
+      // 아무것도 적지 않은 줄은 건너뛴다 (수량·일수의 기본값 1은 적은 것으로 치지 않는다)
+      const touched = idOf(c) || (price[i] ?? "") || (remark[i] ?? "") || (t1[i] ?? "") || (t2[i] ?? "");
+      if (!touched) return;
+      const where = c1.length > 1 ? `${i + 1}번째 줄: ` : "";
+      if (!(price[i] ?? "")) throw new FormError(`${where}단가를 적어 주세요.`);
+      list.push(lineOf({ cate1: c, cate2: c2[i], cate1_text: t1[i] ?? "", cate2_text: t2[i] ?? "", price: price[i], qty: qty[i] || "1", days: days[i] || "1", remark: remark[i] ?? "" }, where));
+    });
+    if (!list.length) throw new FormError("등록할 줄이 없습니다. 대분류와 단가를 적어 주세요.");
+    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
+    await tx(async (c) => {
+      for (const v of list) await insertLine(p.pro_num, v, me.neo_id, c);
+    });
+    redirect(withMsg(back, `견적 줄 ${list.length}건을 등록했습니다.`));
+  }, "/projects");
+}
+
+/** 지급요청서에 묶인 줄을 고쳤을 때 붙이는 안내 */
+async function boundNote(proNum: number, nums: number[]): Promise<string> {
+  const hit = new Set<number>();
+  for (const n of nums) {
+    const pay = await paymentForLine(proNum, n);
+    if (pay) hit.add(pay.num);
+  }
+  if (!hit.size) return "";
+  return ` 이 줄이 묶인 지급요청서(P.NO ${[...hit].join(", ")})의 금액은 자동으로 바뀌지 않습니다. 지급요청서를 열어 금액을 확인하고 다시 저장해 주세요.`;
 }
 
 /** 실행 견적 줄 등록·수정 (옛 payment_ok / payment_modi) */
 export async function saveLine(fd: FormData) {
-  const me = await requireUser();
-  const p = await projectFor(me, num(fd, "pro_num"));
-  const back = str(fd, "back", 1000) || `/projects/${p.pro_num}/lines`;
-  const lineNum = num(fd, "num");
-  const v = readLine(fd, true);
-  if (!v.cate1) redirect(withMsg(back, "대분류를 골라 주세요.", "error"));
-  if (lineNum) {
-    const line = await getLine(lineNum);
-    if (!line || line.pro_num !== p.pro_num) redirect(withMsg(back, "견적 줄을 찾을 수 없습니다.", "error"));
-    if (!lineEditable(line, p)) redirect(withMsg(back, "지급요청이 진행 중이거나 승인된 줄은 고칠 수 없습니다.", "error"));
-    await updateLine(lineNum, v, me.neo_id);
-    redirect(withMsg(`/projects/${p.pro_num}/lines`, "수정했습니다."));
-  }
-  if (projectLocked(p)) redirect(withMsg(back, "관리팀·대표 승인이 끝난 프로젝트에는 줄을 더할 수 없습니다.", "error"));
-  await insertLine(p.pro_num, v, me.neo_id);
-  redirect(withMsg(back, "등록했습니다."));
+  return run(fd, async () => {
+    const me = await requireUser();
+    const p = await projectFor(me, num(fd, "pro_num"));
+    const base = `/projects/${p.pro_num}/lines`;
+    const back = safePath(str(fd, "back", 1000), base);
+    const lineNum = num(fd, "num");
+    const v = readLine(fd, true);
+    if (lineNum) {
+      const line = await getLine(lineNum);
+      if (!line || line.pro_num !== p.pro_num) redirect(withMsg(back, "그 줄은 이미 지워졌습니다.", "error"));
+      if (!lineEditable(line, p)) redirect(withMsg(back, "지급요청이 진행 중이거나 승인된 줄은 고칠 수 없습니다.", "error"));
+      checkVer(fd, line, LINE_VER);
+      await updateLine(lineNum, v, me.neo_id);
+      redirect(withMsg(back, "수정했습니다." + (await boundNote(p.pro_num, [lineNum]))));
+    }
+    if (projectLocked(p)) throw new FormError("관리팀·대표 승인이 끝난 프로젝트에는 줄을 더할 수 없습니다.");
+    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
+    await insertLine(p.pro_num, v, me.neo_id);
+    redirect(withMsg(back, "등록했습니다."));
+  }, "/projects");
+}
+
+/** 표에서 바로 고친 여러 줄을 한 번에 저장한다. 바뀐 줄만 저장한다. */
+export async function saveLinesBulk(fd: FormData) {
+  return run(fd, async () => {
+    const me = await requireUser();
+    const p = await projectFor(me, num(fd, "pro_num"));
+    const back = safePath(str(fd, "back", 1000), `/projects/${p.pro_num}/lines`);
+    const nums = all(fd, "l_num").map(idOf);
+    const ver = all(fd, "l_ver"), price = all(fd, "l_price"), qty = all(fd, "l_qty"), days = all(fd, "l_days");
+    const exe = all(fd, "l_execute"), company = all(fd, "l_company"), remark = all(fd, "l_remark");
+    const changes: { line: Line; v: { price: number; qty: number; days: number; execute: number; company: string; remark: string } }[] = [];
+    for (let i = 0; i < nums.length; i++) {
+      const line = nums[i] ? await getLine(nums[i]) : undefined;
+      if (!line || line.pro_num !== p.pro_num) throw new FormError("그사이 지워진 줄이 있습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
+      const where = `${line.cate1_name ?? ""} ${line.cate2_name ?? ""} 줄: `.replace(/^\s+/, "");
+      const v = {
+        ...amounts({ price: price[i], qty: qty[i], days: days[i], execute: exe[i] }, where),
+        company: checkLen(company[i] ?? "", 500, `${where}업체`),
+        remark: checkLen(remark[i] ?? "", 500, `${where}비고`),
+      };
+      const same =
+        v.price === Number(line.quo_price ?? 0) && v.qty === Number(line.quo_soo ?? 0) && v.days === Number(line.quo_day ?? 0) &&
+        v.execute === Number(line.quo_execute ?? 0) && v.company === (line.quo_company ?? "").trim() && v.remark === (line.quo_remark ?? "").trim();
+      if (same) continue;
+      if (!lineEditable(line, p)) throw new FormError(`${where}그사이 지급요청이 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
+      if (ver[i] && ver[i] !== verOf(line, LINE_VER))
+        throw new FormError(`${where}이 화면을 연 뒤에 다른 사람이 고쳤습니다. 내가 적던 내용은 다시 채워 두었습니다. 확인하고 한 번 더 저장하면 내 내용으로 저장됩니다.`);
+      changes.push({ line, v });
+    }
+    if (!changes.length) redirect(withMsg(back, "바뀐 내용이 없습니다."));
+    await tx(async (c) => {
+      for (const ch of changes) await updateLineCells(ch.line.num, ch.v, me.neo_id, c);
+    });
+    redirect(withMsg(back, `${changes.length}줄을 저장했습니다.` + (await boundNote(p.pro_num, changes.map((c) => c.line.num)))));
+  }, "/projects");
 }
 
 export async function removeLine(fd: FormData) {
-  const me = await requireUser();
-  const p = await projectFor(me, num(fd, "pro_num"));
-  const back = str(fd, "back", 1000) || `/projects/${p.pro_num}/lines`;
-  const line = await getLine(num(fd, "num"));
-  if (!line || line.pro_num !== p.pro_num) redirect(withMsg(back, "견적 줄을 찾을 수 없습니다.", "error"));
-  if (!lineEditable(line, p)) redirect(withMsg(back, "지급요청이 진행 중이거나 승인된 줄은 지울 수 없습니다.", "error"));
-  // 반려된 지급요청에 묶인 줄을 지우면 지급요청이 없는 줄을 가리키게 된다
-  if (await paymentForLine(p.pro_num, line.num)) redirect(withMsg(back, "지급요청서에 묶인 줄입니다. 지급요청서를 먼저 지워 주세요.", "error"));
-  await deleteLine(line.num);
-  redirect(withMsg(back, "삭제했습니다."));
+  return run(fd, async () => {
+    const me = await requireUser();
+    const p = await projectFor(me, num(fd, "pro_num"));
+    const back = safePath(str(fd, "back", 1000), `/projects/${p.pro_num}/lines`);
+    const line = await getLine(num(fd, "num"));
+    if (!line || line.pro_num !== p.pro_num) redirect(withMsg(back, "이미 삭제된 줄입니다."));
+    if (!lineEditable(line, p)) throw new FormError("지급요청이 진행 중이거나 승인된 줄은 지울 수 없습니다.");
+    // 반려된 지급요청에 묶인 줄을 지우면 지급요청이 없는 줄을 가리키게 된다
+    const pay = await paymentForLine(p.pro_num, line.num);
+    if (pay) throw new FormError(`지급요청서(P.NO ${pay.num})에 묶인 줄입니다. 지급요청서를 먼저 지워 주세요.`);
+    await deleteLine(line.num);
+    redirect(withMsg(back, "삭제했습니다."));
+  }, "/projects");
 }

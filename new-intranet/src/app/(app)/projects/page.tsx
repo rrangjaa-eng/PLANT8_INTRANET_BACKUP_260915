@@ -1,15 +1,17 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp, won } from "@/lib/form";
-import { isMgmt, SUBTEAMS, TEAMS, ALL_SUBTEAMS } from "@/lib/roles";
+import { isMgmt, TEAMS, ALL_SUBTEAMS } from "@/lib/roles";
 import { canDeleteProject, profitRate, projectActions, type ProjectAction } from "@/lib/rules";
-import { leaderIdForSubteam, writerOptions } from "@/lib/repo/members";
-import { listProjects, projectTotals, type ProjectFilter, type Totals } from "@/lib/repo/projects";
+import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
+import { listProjects, projectTotals, projectYears, type ProjectFilter, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { ConfirmButton } from "@/components/Confirm";
-import { projectApprove, removeProject } from "./actions";
+import { Once } from "@/components/Once";
+import { copyProjectAction, projectApprove, removeProject } from "./actions";
 
 const PER = 20;
 const ACTION_LABEL: Record<ProjectAction, string> = {
@@ -43,7 +45,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const q = sp(await searchParams);
   const thisYear = String(new Date(Date.now() + 9 * 3600e3).getUTCFullYear());
   const f: ProjectFilter = {
-    gyear: q.gyear ?? thisYear,
+    // 주소에 년도가 없으면 올해, "전체"는 all
+    gyear: q.gyear === undefined || q.gyear === "" ? thisYear : q.gyear,
     team: q.team,
     subteam: q.subteam,
     client: q.client,
@@ -55,19 +58,24 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     start_date: q.start_date,
     end_date: q.end_date,
   };
-  const page = Math.max(1, Number(q.page) || 1);
-  const [{ list, total }, all, admin, writers, clients, leader] = await Promise.all([
+  const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
+  const [{ list, total }, all, admin, writers, clients, leaders, years] = await Promise.all([
     listProjects(f, me, (page - 1) * PER, PER),
     projectTotals(f, me, false),
     projectTotals(f, me, true),
     writerOptions(),
     listClients(),
-    leaderIdForSubteam(me.neo_subteam),
+    leaderMap(),
+    projectYears(Number(thisYear)),
   ]);
   const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, gyear: f.gyear ?? "" }).map(([k, v]) => [k, v ?? ""]));
+  // 줄을 지우거나 검색을 바꿔 쪽 수가 줄었으면 마지막 쪽으로 보낸다 (빈 쪽이 보이지 않게)
+  const lastPage = Math.max(1, Math.ceil(total / PER));
+  if (page > lastPage) redirect("/projects" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/projects" + qs({ ...params, page });
-  const years = Array.from({ length: 6 }, (_, i) => String(Number(thisYear) - 4 + i));
   const mgmt = isMgmt(me);
+  const filtered = Object.entries(f).some(([k, v]) => v && !(k === "gyear" && v === "all"));
+  const clientNames = [...new Set(clients.map((c) => c.partner_name ?? "").filter(Boolean))];
 
   return (
     <>
@@ -79,7 +87,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       <form className="panel filters" method="get">
         <label>년도
           <select name="gyear" defaultValue={f.gyear}>
-            <option value="">전체</option>
+            <option value="all">전체</option>
             {years.map((y) => <option key={y}>{y}</option>)}
           </select>
         </label>
@@ -90,10 +98,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           </>
         )}
         <label>클라이언트
-          <select name="client" defaultValue={f.client ?? ""}>
-            <option value="">전체</option>
-            {clients.map((c) => <option key={c.num} value={c.partner_id ?? ""}>{c.partner_name}</option>)}
-          </select>
+          <input name="client" defaultValue={f.client ?? ""} list="client-names" size={14} placeholder="이름 일부" />
+          <datalist id="client-names">{clientNames.map((n) => <option key={n} value={n} />)}</datalist>
         </label>
         <label>등록자
           <select name="writer" defaultValue={f.writer ?? ""}>
@@ -128,17 +134,17 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             </tr>
           </thead>
           <tbody>
-            <TotalRow label="Total" t={all} />
-            <TotalRow label="최종완료건(관리팀 승인)" t={admin} />
+            <TotalRow label={mgmt ? "Total" : "Total (내 팀·공통 프로젝트)"} t={all} />
+            <TotalRow label={mgmt ? "최종완료건(관리팀 승인)" : "최종완료건(관리팀 승인, 내 팀·공통)"} t={admin} />
             {list.map((p, i) => {
-              const acts = projectActions(me, p, leader);
+              const acts = projectActions(me, p, leaderOf(leaders, p.subteam));
               const btn = (a: ProjectAction) =>
                 acts.includes(a) ? (
                   <form action={projectApprove}>
                     <input type="hidden" name="pro_num" value={p.pro_num} />
                     <input type="hidden" name="action" value={a} />
                     <input type="hidden" name="back" value={back} />
-                    <ConfirmButton message={`${ACTION_LABEL[a]} 하시겠습니까?`} className={a === "ceoCancel" ? "btn small danger" : "btn small ok"}>
+                    <ConfirmButton message={`${ACTION_LABEL[a]} 하시겠습니까?`} className={a === "ceoCancel" ? "btn small danger approve" : "btn small ok approve"}>
                       {ACTION_LABEL[a]}
                     </ConfirmButton>
                   </form>
@@ -167,6 +173,12 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="row-actions">
                     <Link className="btn small primary" href={`/projects/${p.pro_num}/quotation`}>견적등록</Link>
                     <Link className="btn small primary" href={`/projects/${p.pro_num}/lines`}>페이먼트등록</Link>
+                    <form action={copyProjectAction} data-nokeep>
+                      <input type="hidden" name="pro_num" value={p.pro_num} />
+                      <input type="hidden" name="back" value={back} />
+                      <Once />
+                      <ConfirmButton message={`「${p.project_name ?? ""}」를 복사하시겠습니까?\n내용과 견적 줄이 새 번호의 프로젝트로 하나 더 만들어집니다.`} className="btn small">복사</ConfirmButton>
+                    </form>
                   </td>
                   <td>
                     {canDeleteProject(me, p) && (
@@ -180,13 +192,16 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                 </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={21} className="c muted">조건에 맞는 프로젝트가 없습니다.</td></tr>}
+            {!list.length && (
+              <tr><td colSpan={21} className="c muted">
+                {filtered ? "검색 조건에 맞는 프로젝트가 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요."}
+              </td></tr>
+            )}
           </tbody>
         </table>
       </div>
       <Pager base="/projects" page={page} total={total} per={PER} params={params} />
       {!mgmt && <p className="muted">{me.neo_team} · {me.neo_subteam} 프로젝트와 공통 프로젝트만 보입니다.</p>}
-      <p className="muted" style={{ fontSize: 12 }}>팀 목록: {SUBTEAMS.join(", ")}</p>
     </>
   );
 }

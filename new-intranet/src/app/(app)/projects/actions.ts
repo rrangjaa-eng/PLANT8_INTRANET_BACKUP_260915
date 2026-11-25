@@ -2,69 +2,137 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { num, str, all, withMsg } from "@/lib/form";
-import { isMgmt, TEAMS, ALL_SUBTEAMS } from "@/lib/roles";
-import { canDeleteProject, projectActions, type ProjectAction } from "@/lib/rules";
-import { leaderIdForSubteam } from "@/lib/repo/members";
+import { all, checkLen, FormError, INT_MAX, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
+import { checkVer, firstTime, run } from "@/lib/action";
+import { cmpYmd, dotOf, parseYmd } from "@/lib/dates";
+import { ALL_SUBTEAMS, isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
+import { canDeleteProject, canEditProject, projectActions, type ProjectAction } from "@/lib/rules";
+import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  childCounts, deleteProject, insertProject, resetProjectFlags, setProjectFlag, updateInvoices, updateProject, type ProjectInput,
+  childCounts, copyProject, deleteProject, insertProject, PROJECT_VER, resetProjectFlags, setProjectFlag, splitProjectDate, updateProject,
+  type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
-import { one } from "@/lib/db";
+import { clientByCode } from "@/lib/repo/masters";
 import { splitCode, validCode } from "@/lib/projectCode";
 
-function readProject(fd: FormData): ProjectInput {
+async function readProject(fd: FormData, me: Member, cur: Project | undefined): Promise<ProjectInput> {
+  const clientCode = text(fd, "client", 45, "클라이언트");
+  if (!clientCode) throw new FormError("클라이언트를 골라 주세요.");
+  const client = await clientByCode(clientCode);
+  if (!client) throw new FormError("등록된 클라이언트를 골라 주세요. 목록에 없으면 「클라이언트 등록」에서 먼저 등록합니다.");
+
+  // 팀: 경영관리만 고를 수 있다. 다른 사람은 자기 팀으로 고정(잘못 골라 내 목록에서 사라지는 일을 막는다).
+  let team: string, subteam: string;
+  if (isMgmt(me)) {
+    subteam = str(fd, "subteam", 45);
+    const allowed = new Set<string>([...(await activeSubteams()), ...ALL_SUBTEAMS, cur?.subteam ?? ""]);
+    if (!subteam || !allowed.has(subteam)) throw new FormError("담당 팀을 골라 주세요.");
+    team = cur && (cur.subteam ?? "") === subteam && cur.team ? cur.team : teamOfSubteam(subteam);
+  } else if (cur) {
+    team = cur.team ?? "";
+    subteam = cur.subteam ?? "";
+  } else {
+    team = (me.neo_team ?? "").trim();
+    subteam = (me.neo_subteam ?? "").trim();
+    if (!team || !subteam) throw new FormError("내 계정에 소속 팀이 없어 프로젝트를 등록할 수 없습니다. 경영관리에 팀 지정을 요청해 주세요.");
+  }
+
+  // 행사명 칸에 [26001]을 같이 적었으면 번호와 이름을 나눠 받는다
+  const typed = splitCode(String(fd.get("projectname") ?? "").trim());
+  const name = checkLen(typed.rest.trim(), 480, "행사명");
+  if (!name) throw new FormError("행사명을 적어 주세요.");
+  const curCode = splitCode(cur?.project_name).code;
+  let code = str(fd, "code", 30).replace(/[\[\]\s]/g, "") || typed.code;
+  if (code === curCode) code = "";
+  if (code && !validCode(code)) throw new FormError("프로젝트 번호는 26001처럼 숫자 5자리로 적어 주세요. 비우면 자동으로 매깁니다.");
+
+  // 행사일: 달력에서 고른 날짜만. 옛 자료 중 행사일이 비어 있던 건을 고칠 때만 비워 둘 수 있다.
+  const startRaw = str(fd, "start_date", 20);
+  const endRaw = str(fd, "end_date", 20);
+  const start = parseYmd(startRaw);
+  const end = parseYmd(endRaw);
+  const hadDate = !!parseYmd(splitProjectDate(cur?.project_date ?? null).start);
+  if (startRaw && !start) throw new FormError("행사 시작일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
+  if (endRaw && !end) throw new FormError("행사 종료일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
+  if (!start && (!cur || hadDate)) throw new FormError("행사 시작일을 골라 주세요.");
+  if (!start && end) throw new FormError("행사 종료일만 있습니다. 시작일도 골라 주세요.");
+  if (start && end && cmpYmd(end, start) < 0) throw new FormError("행사 종료일이 시작일보다 앞섭니다. 날짜를 확인해 주세요.");
+
+  const poGbn = str(fd, "po_gbn", 1) === "Y" ? "Y" : "N";
   return {
-    client: str(fd, "client", 45),
-    client_kor: "",
-    client_name: str(fd, "client_name", 45),
-    team: str(fd, "team", 45),
-    subteam: str(fd, "subteam", 45),
-    project_quotation: num(fd, "quotation"),
-    start_date: str(fd, "start_date", 20),
-    end_date: str(fd, "end_date", 20),
-    project_place: str(fd, "place", 500),
-    project_target: str(fd, "targetsize", 500),
-    project_name: str(fd, "projectname", 500),
-    po_gbn: str(fd, "po_gbn", 1) === "Y" ? "Y" : "N",
-    po_number: str(fd, "po_number", 45),
-    description: str(fd, "description", 5000),
+    client: clientCode,
+    client_kor: client.partner_name ?? "",
+    client_name: text(fd, "client_name", 45, "클라이언트 담당자"),
+    team,
+    subteam,
+    project_quotation: intOf(fd.get("quotation"), "사전견적 금액", { max: 9_999_999_999 }),
+    start_date: start ? dotOf(start) : "",
+    end_date: end ? dotOf(end) : "",
+    project_place: text(fd, "place", 500, "장소"),
+    project_target: text(fd, "targetsize", 500, "규모"),
+    project_name: name,
+    po_gbn: poGbn,
+    // PO 「없음」이면 번호를 남기지 않는다 (PO번호 검색에 잘못 걸리지 않게)
+    po_number: poGbn === "Y" ? text(fd, "po_number", 45, "PO 번호") : "",
+    description: text(fd, "description", 5000, "설명"),
     common_project: str(fd, "common_project") === "common" ? "common" : "team",
-    code: str(fd, "code", 10).replace(/\D/g, ""),
+    code,
   };
 }
 
-export async function saveProject(fd: FormData) {
-  const me = await requireUser();
-  const proNum = num(fd, "pro_num");
-  const v = readProject(fd);
-  const back = proNum ? `/projects/${proNum}/edit` : "/projects/new";
-  if (!v.client || !v.team || !v.subteam) redirect(withMsg(back, "클라이언트·국·팀은 꼭 입력해야 합니다.", "error"));
-  if (!(TEAMS as readonly string[]).includes(v.team) || !(ALL_SUBTEAMS as readonly string[]).includes(v.subteam))
-    redirect(withMsg(back, "국·팀 값이 올바르지 않습니다.", "error"));
-  if (!/^\d{4}[./-]\d{1,2}[./-]\d{1,2}$/.test(v.start_date)) redirect(withMsg(back, "행사 시작일을 2026.04.06 형식으로 입력해 주세요.", "error"));
-  if (v.end_date && !/^\d{4}[./-]\d{1,2}[./-]\d{1,2}$/.test(v.end_date)) redirect(withMsg(back, "행사 종료일 형식이 올바르지 않습니다.", "error"));
-  const client = await one<{ partner_name: string }>("SELECT partner_name FROM fone_client WHERE partner_id = ? LIMIT 1", [v.client]);
-  if (!client) redirect(withMsg(back, "등록된 클라이언트를 골라 주세요.", "error"));
-  v.client_kor = client.partner_name;
-  // 행사명 칸에 [26001]을 같이 적었으면 번호와 이름을 나눠 받는다
-  const typed = splitCode(v.project_name);
-  if (typed.code && !v.code) v.code = typed.code;
-  v.project_name = typed.rest;
-  if (v.code && !validCode(v.code)) redirect(withMsg(back, "프로젝트 번호는 26001처럼 숫자 5자리로 적어 주세요. 비우면 자동으로 매깁니다.", "error"));
+/**
+ * 계산서 줄. 금액 칸에는 옛 자료처럼 "22,629,017(카결 28,999,000)" 같은 메모를 뒤에 붙일 수 있고,
+ * 합계에는 맨 앞 숫자만 더한다. 발행일은 옛 형식(2026.06.16)으로 저장한다.
+ */
+function readInvoices(fd: FormData): InvoiceItem[] {
+  const money = all(fd, "invoice_money");
+  const dates = all(fd, "invoice_date");
+  const out: InvoiceItem[] = [];
+  let total = 0;
+  money.forEach((m, i) => {
+    const d = dates[i] ?? "";
+    if (!m && !d) return;
+    const label = `계산서 ${i + 1}번째 줄`;
+    let amount = "";
+    if (m) {
+      const hit = /^(-?[\d,]+)(.*)$/.exec(m);
+      if (!hit || !/\d/.test(hit[1]) || /^[.\d]/.test(hit[2].trim()))
+        throw new FormError(`${label}: 금액은 숫자로 시작해야 합니다. 소수점은 쓸 수 없고, 메모는 22,629,017(카결 28,999,000)처럼 숫자 뒤 괄호 안에 적습니다. (입력한 값: ${m.slice(0, 30)})`);
+      const n = intOf(hit[1], `${label} 금액`, { min: -INT_MAX, max: INT_MAX });
+      total += n;
+      amount = n.toLocaleString("ko-KR") + hit[2].trim();
+    }
+    const p = parseYmd(d);
+    if (d && !p) throw new FormError(`${label}: 발행일이 달력에 없는 날짜입니다.`);
+    out.push({ money: amount, date: p ? dotOf(p) : "" });
+  });
+  if (Math.abs(total) > INT_MAX) throw new FormError(`계산서 합계가 너무 큽니다. ${INT_MAX.toLocaleString("ko-KR")}원까지 넣을 수 있습니다.`);
+  if (JSON.stringify(out.map((x) => x.money)).length > 500 || JSON.stringify(out.map((x) => x.date)).length > 1000)
+    throw new FormError("계산서 줄이 너무 많거나 메모가 깁니다. 메모를 줄여 주세요.");
+  return out;
+}
 
-  let id = proNum;
-  if (proNum) {
-    await projectFor(me, proNum);
-    await updateProject(proNum, v);
-  } else {
-    id = (await insertProject(v, me.neo_id)).id;
-  }
-  if (isMgmt(me) && fd.has("invoice_money")) {
-    const money = all(fd, "invoice_money");
-    const dates = all(fd, "invoice_date");
-    await updateInvoices(id, money.map((m, i) => ({ money: m, date: dates[i] ?? "" })));
-  }
-  redirect(withMsg("/projects", proNum ? "프로젝트를 수정했습니다." : "프로젝트를 등록했습니다."));
+export async function saveProject(fd: FormData) {
+  return run(fd, async () => {
+    const me = await requireUser();
+    const proNum = num(fd, "pro_num");
+    const cur = proNum ? await projectFor(me, proNum) : undefined;
+    if (cur && !canEditProject(me, cur))
+      throw new FormError("관리팀·대표 승인이 끝난 프로젝트는 경영관리만 고칠 수 있습니다. 고쳐야 하면 관리팀에 요청해 주세요.");
+    const v = await readProject(fd, me, cur);
+    const invoices = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd) : null;
+    const year = v.start_date ? v.start_date.slice(0, 4) : "all";
+    // 등록·수정한 프로젝트가 바로 보이도록 그 행사 연도의 목록으로 돌아간다
+    const list = "/projects" + qs({ gyear: year });
+    if (cur) {
+      checkVer(fd, cur, PROJECT_VER);
+      await updateProject(cur.pro_num, v, invoices);
+      redirect(withMsg(list, `프로젝트를 수정했습니다. (${cur.project_name ?? ""})`));
+    }
+    if (!(await firstTime(fd))) redirect(withMsg(list, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
+    const made = await insertProject(v, me.neo_id, invoices);
+    redirect(withMsg(list, `프로젝트를 등록했습니다. 번호 [${made.code}]`));
+  }, "/projects");
 }
 
 const STEP: Record<Exclude<ProjectAction, "ceoCancel">, "manager" | "leader" | "admin" | "ceo"> = {
@@ -73,29 +141,57 @@ const STEP: Record<Exclude<ProjectAction, "ceoCancel">, "manager" | "leader" | "
   admin: "admin",
   ceo: "ceo",
 };
+const yes = (v: string | null) => (v ?? "").trim() === "Y";
+/** 그 승인이 이미 되어 있는가 (다른 창·다른 사람이 먼저 누른 경우) */
+const already = (p: Project, a: ProjectAction) =>
+  a === "manager" ? yes(p.confirm_manager) : a === "leader" ? yes(p.confirm_kuckjang) : a === "admin" ? yes(p.confirm_admin) : a === "ceo" ? yes(p.confirm_ceo) : !yes(p.confirm_ceo);
 
 export async function projectApprove(fd: FormData) {
-  const me = await requireUser();
-  const proNum = num(fd, "pro_num");
-  const action = str(fd, "action") as ProjectAction;
-  const back = str(fd, "back", 1000) || "/projects";
-  const p = await projectFor(me, proNum);
-  const leader = await leaderIdForSubteam(me.neo_subteam);
-  if (!projectActions(me, p, leader).includes(action)) redirect(withMsg(back, "지금 이 승인을 할 수 없습니다.", "error"));
-  if (action === "ceoCancel") await resetProjectFlags(proNum, me);
-  else await setProjectFlag(proNum, STEP[action], me);
-  redirect(withMsg(back, action === "ceoCancel" ? "승인을 취소했습니다." : "승인했습니다."));
+  return run(fd, async () => {
+    const me = await requireUser();
+    const proNum = num(fd, "pro_num");
+    const action = str(fd, "action") as ProjectAction;
+    const back = safePath(str(fd, "back", 1000), "/projects");
+    const p = await projectFor(me, proNum);
+    const leader = await leaderIdForSubteam(p.subteam);
+    if (!projectActions(me, p, leader).includes(action)) {
+      if (action in STEP || action === "ceoCancel") {
+        if (already(p, action)) redirect(withMsg(back, "이미 처리된 승인입니다. 화면을 새로 불러왔습니다."));
+      }
+      throw new FormError("지금은 이 승인을 할 수 없습니다. 앞 단계 승인이 끝났는지 확인해 주세요.");
+    }
+    const ok =
+      action === "ceoCancel"
+        ? await resetProjectFlags(proNum, me)
+        : await setProjectFlag(proNum, STEP[action], me, action === "manager" && leader === me.neo_id);
+    if (!ok) redirect(withMsg(back, "이미 처리된 승인입니다. 화면을 새로 불러왔습니다."));
+    redirect(withMsg(back, action === "ceoCancel" ? "승인을 취소했습니다. 담당 승인요청부터 다시 진행합니다." : action === "manager" ? "승인요청했습니다." : "승인했습니다."));
+  }, "/projects");
 }
 
 export async function removeProject(fd: FormData) {
-  const me = await requireUser();
-  const proNum = num(fd, "pro_num");
-  const back = str(fd, "back", 1000) || "/projects";
-  const p = await projectFor(me, proNum);
-  if (!canDeleteProject(me, p)) redirect(withMsg(back, "삭제할 권한이 없습니다.", "error"));
-  const c = await childCounts(proNum);
-  if (c.lines || c.payments || c.cards)
-    redirect(withMsg(back, `견적 줄 ${c.lines}건, 지급요청 ${c.payments}건, 법카 ${c.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`, "error"));
-  await deleteProject(proNum);
-  redirect(withMsg(back, "삭제했습니다."));
+  return run(fd, async () => {
+    const me = await requireUser();
+    const proNum = num(fd, "pro_num");
+    const back = safePath(str(fd, "back", 1000), "/projects");
+    const p = await projectFor(me, proNum);
+    if (!canDeleteProject(me, p)) throw new FormError("삭제할 권한이 없습니다. 등록한 사람이 승인요청 전에만 지울 수 있습니다.");
+    const c = await childCounts(proNum);
+    if (c.lines || c.payments || c.cards)
+      throw new FormError(`견적 줄 ${c.lines}건, 지급요청 ${c.payments}건, 법카 ${c.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`);
+    await deleteProject(proNum);
+    redirect(withMsg(back, "삭제했습니다."));
+  }, "/projects");
+}
+
+/** 프로젝트 복사 (옛 「프로젝트 복사」): 내용과 견적 줄을 새 번호의 프로젝트로 복사한다 */
+export async function copyProjectAction(fd: FormData) {
+  return run(fd, async () => {
+    const me = await requireUser();
+    const back = safePath(str(fd, "back", 1000), "/projects");
+    const p = await projectFor(me, num(fd, "pro_num"));
+    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 복사했습니다. 목록에서 새 프로젝트를 확인해 주세요."));
+    const made = await copyProject(p, me.neo_id);
+    redirect(withMsg(`/projects/${made.id}/edit`, `복사했습니다. 새 번호 [${made.code}], 견적 줄 ${made.lines}건. 행사명·행사일을 고쳐 저장해 주세요.`));
+  }, "/projects");
 }

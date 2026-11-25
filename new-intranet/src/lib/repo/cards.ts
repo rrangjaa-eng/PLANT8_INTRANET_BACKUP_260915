@@ -1,6 +1,7 @@
 import { exec, nowKst, one, rows, tx } from "../db";
 import { LINE_STATUS } from "../rules";
 import { resolveCategory } from "./masters";
+import { dotOf, isoOf, parseYmd } from "../dates";
 
 export type CardUse = {
   num: number;
@@ -42,18 +43,32 @@ export type CardRow = CardUse & {
   confirm_ceo: string | null;
 };
 
+/**
+ * 사용일은 옛 자료가 "2026.09.01"(점), 한동안의 새 자료가 "2026-09-01"(줄표)로 섞여 있어
+ * 점 형식으로 맞춰 비교한다. 행사 번호로 들어온 경우에도 다른 검색 조건을 함께 건다.
+ */
 function where(f: CardFilter) {
-  if (f.event_num && /^\d+$/.test(f.event_num)) return { sql: "A.event_num = ?", params: [Number(f.event_num)] as unknown[] };
   const w = ["1=1"];
   const p: unknown[] = [];
-  const col = f.date_type === "app_date" ? "A.app_date" : "A.used_date";
-  if (f.start_date) (w.push(`${col} >= ?`), p.push(f.start_date));
-  if (f.start_date && f.end_date) (w.push(`${col} <= ?`), p.push(f.date_type === "app_date" ? `${f.end_date} 23:59:59` : f.end_date));
+  if (f.event_num && /^\d{1,9}$/.test(f.event_num)) (w.push("A.event_num = ?"), p.push(Number(f.event_num)));
+  const from = parseYmd(f.start_date);
+  const to = parseYmd(f.end_date);
+  if (f.date_type === "app_date") {
+    if (from) (w.push("A.app_date >= ?"), p.push(isoOf(from)));
+    if (to) (w.push("A.app_date <= ?"), p.push(`${isoOf(to)} 23:59:59`));
+  } else {
+    const col = "REPLACE(REPLACE(A.used_date, '-', '.'), '/', '.')";
+    if (from) (w.push(`${col} >= ?`), p.push(dotOf(from)));
+    if (to) (w.push(`${col} <= ?`), p.push(dotOf(to)));
+  }
   if (f.team) (w.push("A.neo_subteam = ?"), p.push(f.team));
   if (f.search) (w.push("A.event_tit LIKE ?"), p.push(`%${f.search}%`));
   if (f.card) (w.push("A.card_gbn = ?"), p.push(f.card));
   return { sql: w.join(" AND "), params: p };
 }
+
+/** 사용 내역 지문에 쓰는 칸 */
+export const CARD_VER = ["cate1_num", "cate2_num", "cate2_name", "card_gbn", "event_num", "used_name", "used_date", "used_reason", "used_remark", "used_money"];
 
 export async function listCardUses(f: CardFilter, offset: number, limit: number) {
   const w = where(f);

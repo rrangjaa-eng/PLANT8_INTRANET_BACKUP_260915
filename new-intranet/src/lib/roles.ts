@@ -29,6 +29,9 @@ export const isAdminTeam = (m: Member) => s(m.neo_subteam) === "관리팀" || s(
 /** 대표: 대표 승인·승인 리셋 */
 export const isCeo = (m: Member) => s(m.neo_subteam) === "대표";
 
+/** 팀이 속한 국: 대표·관리팀은 경영관리, 나머지는 기획실 */
+export const teamOfSubteam = (subteam: string) => ((MGMT_SUBTEAMS as readonly string[]).includes(s(subteam)) ? "경영관리" : "기획실");
+
 /** 지급요청을 올릴 때 본인 단계까지 자동 통과시키는 등급 */
 export type RequestLevel = "ceo" | "admin" | "leader" | "staff";
 export function requestLevel(m: Member): RequestLevel {

@@ -1,0 +1,120 @@
+import "server-only";
+import { createHash, randomUUID } from "node:crypto";
+import { headers } from "next/headers";
+import { redirect, unstable_rethrow } from "next/navigation";
+import { exec, nowKst } from "./db";
+import { FormError, stripMsg, withMsg } from "./form";
+
+/** 저장 동작이 실패했을 때 돌아갈 곳: 폼이 있던 화면(주소 그대로) */
+export async function comingFrom(fallback: string): Promise<string> {
+  const h = await headers();
+  const own = h.get("x-p8-path");
+  if (own && own.startsWith("/") && !own.startsWith("//")) return stripMsg(own);
+  try {
+    const u = new URL(h.get("referer") ?? "");
+    return stripMsg(u.pathname + u.search);
+  } catch {
+    return fallback;
+  }
+}
+
+type DbErr = { errno?: number; code?: string; sqlMessage?: string };
+
+/** DB가 거부한 까닭을 직원이 알아볼 수 있는 말로 */
+export function dbMessage(e: unknown): string {
+  const d = (e ?? {}) as DbErr;
+  const col = /column '([^']+)'/i.exec(d.sqlMessage ?? "")?.[1];
+  const at = col ? ` (칸: ${col})` : "";
+  switch (d.errno) {
+    case 1406:
+      return `입력한 글자가 너무 길어 저장하지 못했습니다${at}. 줄여서 다시 저장해 주세요.`;
+    case 1264:
+      return `숫자가 너무 커서 저장하지 못했습니다${at}. 금액·수량을 확인해 주세요.`;
+    case 1292:
+    case 1366:
+      return /date|time/i.test(d.sqlMessage ?? "")
+        ? `날짜를 읽을 수 없어 저장하지 못했습니다${at}. 달력에 있는 날짜로 다시 넣어 주세요.`
+        : `저장할 수 없는 글자나 값이 들어 있습니다${at}. 이모지 같은 그림 글자를 지우고 다시 저장해 주세요.`;
+    case 1205:
+    case 1213:
+      return "다른 사람이 같은 자료를 저장하는 중이었습니다. 잠시 뒤 다시 저장해 주세요.";
+    case 1062:
+      return "같은 내용이 이미 등록되어 있습니다.";
+  }
+  if (["ECONNREFUSED", "PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "ENOENT", "EPIPE"].includes(d.code ?? ""))
+    return "데이터베이스 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요. 입력한 내용은 화면에 다시 채워 두었습니다.";
+  return "저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요. 계속되면 관리자에게 알려 주세요.";
+}
+
+/** 옛 표(utf8mb3)는 이모지 같은 4바이트 글자를 저장하지 못한다 */
+const ASTRAL = /[\u{10000}-\u{10FFFF}]/u;
+const SKIP = new Set(["pass", "neo_pass", "current", "next", "next2"]);
+
+/**
+ * 저장 동작 감싸개. 입력 오류(FormError)·DB 오류가 나도 영어 오류 화면 대신
+ * 폼이 있던 화면으로 돌아가 한글 안내를 보여 준다. (입력값은 FormKeeper가 다시 채운다)
+ */
+export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects"): Promise<T> {
+  try {
+    if (fd)
+      for (const [k, v] of fd.entries())
+        if (typeof v === "string" && !SKIP.has(k) && !k.startsWith("$") && ASTRAL.test(v))
+          throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
+    return await fn();
+  } catch (e) {
+    unstable_rethrow(e);
+    const back = await comingFrom(fallback);
+    if (e instanceof FormError) redirect(withMsg(back, e.message, "error"));
+    console.error("[action]", e);
+    redirect(withMsg(back, dbMessage(e), "error"));
+  }
+}
+
+/* ───── 같은 등록이 두 번 들어오는 것 막기 (연타·두 번 전송) ───── */
+
+/** 폼에 숨겨 넣는 한 번용 표 */
+export const newOnce = () => randomUUID();
+
+let ensured = false;
+async function ensureTable() {
+  if (ensured) return;
+  await exec(
+    `CREATE TABLE IF NOT EXISTS app_submit_token (
+       token VARCHAR(64) NOT NULL PRIMARY KEY,
+       created_at DATETIME NOT NULL,
+       KEY idx_created (created_at)
+     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  );
+  ensured = true;
+}
+
+/** 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 쓰였으면 false(두 번째 전송). */
+export async function firstTime(fd: FormData): Promise<boolean> {
+  const t = String(fd.get("_once") ?? "");
+  if (!/^[0-9a-f-]{36}$/.test(t)) return true;
+  try {
+    await ensureTable();
+    await exec("INSERT INTO app_submit_token (token, created_at) VALUES (?, ?)", [t, nowKst()]);
+    if (Math.random() < 0.02) await exec("DELETE FROM app_submit_token WHERE created_at < DATE_SUB(?, INTERVAL 2 DAY)", [nowKst()]);
+    return true;
+  } catch (e) {
+    if ((e as DbErr).errno === 1062) return false;
+    throw e;
+  }
+}
+
+/* ───── 두 사람이 같은 자료를 고칠 때 나중 저장이 앞사람 것을 말없이 덮는 것 막기 ───── */
+
+/** 화면을 열었을 때의 내용 지문. 저장할 때 지금 DB 내용의 지문과 다르면 그사이 누가 고친 것이다. */
+export function verOf(row: object | null | undefined, keys: string[]): string {
+  if (!row) return "";
+  const r = row as Record<string, unknown>;
+  const s = keys.map((k) => String(r[k] ?? "")).join("\u0001");
+  return createHash("sha1").update(s).digest("hex").slice(0, 16);
+}
+
+export function checkVer(fd: FormData, row: object, keys: string[], field = "_ver") {
+  const sent = String(fd.get(field) ?? "");
+  if (sent && sent !== verOf(row, keys))
+    throw new FormError("이 화면을 연 뒤에 다른 사람이 같은 내용을 고쳤습니다. 내가 적던 내용은 다시 채워 두었습니다. 확인하고 한 번 더 저장하면 내 내용으로 저장됩니다.");
+}

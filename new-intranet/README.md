@@ -95,4 +95,4 @@ SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`로 덤프를 받아 `set
 bash deploy/setup-sync.sh <PROJECT_ID>   # Cloud Shell. 끝에 나오는 여러 줄 블록을 EC2 브라우저 터미널에 한 번 붙여 넣기
 bash deploy/stop-sync.sh <PROJECT_ID>    # 넘어가는 날: 동기화 끄기 + EC2 cron 지우는 한 줄 안내
 ```
-넘어가는 날 순서: 옛 인트라넷 입력 중단 → EC2 `sudo /usr/local/sbin/plant8-intranet-sync` → Cloud Shell `gcloud run jobs execute plant8-intranet-sync --region=asia-northeast3 --wait`(지문 일치 확인) → `stop-sync.sh` → EC2 cron 삭제 → 주소 전환.
+넘어가는 날 순서: 옛 인트라넷 입력 중단 → EC2 `sudo /usr/local/sbin/plant8-intranet-sync` → Cloud Shell `gcloud run jobs execute plant8-intranet-sync --region=asia-northeast3 --update-env-vars=REQUIRE_NEW=1 --wait`(지문 일치 확인) → `stop-sync.sh` → EC2 cron 삭제 → 주소 전환.

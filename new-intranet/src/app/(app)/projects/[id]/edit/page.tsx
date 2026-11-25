@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { sp } from "@/lib/form";
+import { idOf, sp } from "@/lib/form";
 import { approvalLog } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { ProjectForm } from "../../ProjectForm";
@@ -15,7 +15,7 @@ export default async function EditProjectPage(props: {
   const me = await requireUser();
   const { id } = await props.params;
   const q = sp(await props.searchParams);
-  const p = await projectFor(me, Number(id));
+  const p = await projectFor(me, idOf(id));
   const log = await approvalLog("project", p.pro_num);
   return (
     <>
