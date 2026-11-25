@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { checkTeams, DEFAULTS, encodeSetting, linesOf, parseSettings, yearList } from "@/lib/settingsRules";
 import { diffRows, valuesOf } from "@/lib/audit";
+import { checkFormula, checkTaxRules, ruleCalc, rulesOf, taxCalcBy, type TaxMode } from "@/lib/taxFormula";
 import { fieldLabel, parseDetail } from "@/lib/auditLabels";
 
 describe("설정 읽기", () => {
@@ -59,5 +60,61 @@ describe("변경 기록", () => {
     expect(fieldLabel("project", "project_name")).toBe("행사명");
     expect(fieldLabel("project", "모르는칸")).toBe("모르는칸");
     expect(parseDetail("{깨짐")).toEqual({});
+  });
+});
+
+describe("세금 계산식", () => {
+  const rule = (mode: TaxMode, formula: string) => ({ name: "x", mode, formula });
+  it("기본 구분: 부가세 +10%, 사업소득 ×0.967, 기타소득 ×0.78", () => {
+    const rules = DEFAULTS.taxRules;
+    expect(taxCalcBy(rules, "부가세", 1_000_000)).toEqual({ kind: "vat", amount: 100_000, pay: 1_100_000 });
+    expect(taxCalcBy(rules, "부가세", 12_345).pay).toBe(13_580);
+    expect(taxCalcBy(rules, "원천징수세액(당사자)", 1_000_000)).toEqual({ kind: "withhold", amount: 33_000, pay: 967_000 });
+    expect(taxCalcBy(rules, "원천징수세액(당사자)", 123_456).pay).toBe(119_382); // 119,381.952 → 반올림
+    expect(taxCalcBy(rules, "기타소득", 1_000_000)).toEqual({ kind: "withhold", amount: 220_000, pay: 780_000 });
+    expect(taxCalcBy(rules, "기타소득", 123_456).pay).toBe(96_296); // 96,295.68
+    for (const t of ["없음", "원천징수세액(Client)", "도우미 세액징수", "", null]) expect(taxCalcBy(rules, t, 50_000)).toEqual({ kind: "none", amount: 0, pay: 50_000 });
+  });
+  it("목록에 없는 옛 구분은 이름으로 짐작한다", () => {
+    expect(taxCalcBy([], "부가세", 1000).pay).toBe(1100);
+    expect(taxCalcBy([], "원천징수세액(사업소득)", 1000).pay).toBe(967);
+    expect(taxCalcBy([], "아무거나", 1000).pay).toBe(1000);
+  });
+  it("버림·절사·올림과 소수 오차", () => {
+    expect(ruleCalc(rule("pay", "버림(공급가 * 0.967)"), 123_456).pay).toBe(119_381);
+    expect(ruleCalc(rule("pay", "절사10(공급가 * 0.967)"), 123_456).pay).toBe(119_380);
+    expect(ruleCalc(rule("pay", "올림(공급가 * 0.967)"), 123_456).pay).toBe(119_382);
+    expect(ruleCalc(rule("sub", "절사10(공급가 * 3%) + 절사10(절사10(공급가 * 3%) * 10%)"), 123_456)).toEqual({ kind: "withhold", amount: 4_070, pay: 119_386 });
+    expect(ruleCalc(rule("sub", "버림(공급가 * 0.1 * 3)"), 100_000).amount).toBe(30_000); // 0.1*3 = 0.30000000000000004
+    expect(ruleCalc(rule("add", "(공급가 - 1000) / 2 × 10%"), 21_000).pay).toBe(22_000);
+    expect(ruleCalc(rule("add", "-(-공급가) * 10%"), 1000).pay).toBe(1100);
+  });
+  it("읽을 수 없는 식은 안내 문구를 낸다", () => {
+    for (const f of ["", "공급가 *", "공급가 * (0.9", "공급가 0.9", "alert(1)", "공급가 / 0", "반올림 공급가", "1,000", "공급가 * %", "공급가)", "0 - 공급가", "constructor", "공급가.toString()"])
+      expect(checkFormula(f), f).not.toBe("");
+    for (const f of ["공급가", "공급가*0.967", "절사100(공급가 × 22%)", "1000"]) expect(checkFormula(f), f).toBe("");
+    expect(checkFormula("(".repeat(60) + "공급가" + ")".repeat(60))).not.toBe("");
+    expect(checkFormula("1+".repeat(150) + "1")).toContain("깁니다");
+  });
+  it("구분 목록 검사", () => {
+    expect(checkTaxRules(DEFAULTS.taxRules)).toBe("");
+    expect(checkTaxRules([])).not.toBe("");
+    expect(checkTaxRules([rule("pay", "")])).toContain("계산식");
+    expect(checkTaxRules([rule("none", ""), rule("none", "")])).toContain("두 번");
+    expect(checkTaxRules([{ name: "", mode: "none", formula: "" }])).toContain("이름");
+    expect(rulesOf([{ name: " a ", mode: "none", formula: "쓰레기" }])).toEqual([{ name: "a", mode: "none", formula: "" }]);
+    expect(rulesOf([{ name: "a", mode: "eval" }])).toBeNull();
+    expect(rulesOf("x")).toBeNull();
+  });
+  it("저장 → 읽기, 예전 이름 목록 넘겨받기, 깨진 값", () => {
+    const mine = [{ name: "없음", mode: "none" as const, formula: "" }, { name: "강사료", mode: "pay" as const, formula: "절사10(공급가 * 0.912)" }];
+    const s = parseSettings({ taxRules: encodeSetting("taxRules", mine) });
+    expect(s.taxRules).toEqual(mine);
+    expect(s.taxOptions).toEqual(["없음", "강사료"]);
+    const old = parseSettings({ taxOptions: JSON.stringify(["없음", "부가세", "특별"]) });
+    expect(old.taxOptions).toEqual(["없음", "부가세", "특별", "기타소득"]);
+    expect(old.taxRules[1]).toEqual({ name: "부가세", mode: "add", formula: "반올림(공급가 * 10%)" });
+    expect(parseSettings({ taxRules: "{깨짐" }).taxRules).toEqual(DEFAULTS.taxRules);
+    expect(parseSettings({ taxRules: JSON.stringify([{ name: "a", mode: "pay", formula: "공급가 *" }]) }).taxRules).toEqual(DEFAULTS.taxRules);
   });
 });

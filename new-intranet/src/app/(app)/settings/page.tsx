@@ -10,6 +10,7 @@ import { memberCountBySubteam, roleHolderName } from "@/lib/repo/members";
 import { projectYears } from "@/lib/repo/projects";
 import { recentMailLog, type MailLog } from "@/lib/repo/payments";
 import { Flash } from "@/components/Flash";
+import { TaxRulesEditor } from "@/components/TaxRulesEditor";
 import { ScrollTo } from "@/components/ScrollTo";
 import { saveSettingsAction, testMailAction } from "./actions";
 
@@ -117,12 +118,17 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="payment">
         <form action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="payment" />
-          <span className="label">세금 구분</span>
-          <span>
-            <textarea name="taxOptions" rows={Math.max(5, st.taxOptions.length + 1)} defaultValue={st.taxOptions.join("\n")} style={{ width: 260 }} required />
-            <br />
-            <small className="muted">지급요청서의 「세금」 칸에서 고르는 목록입니다. 한 줄에 하나씩. 이미 쓴 지급요청서의 값은 바뀌지 않습니다. 금액 자동 계산은 이름이 「부가세」(+10%)이거나 「원천징수…당사자」·「사업소득」이 들어간 구분(−3.3%)에만 적용되고, 그 밖의 이름은 공급가 그대로입니다.</small>
-          </span>
+          <div className="full">
+            <b>세금 구분과 계산식</b>
+            <TaxRulesEditor rules={st.taxRules} />
+            <small className="muted taxrules-help">
+              지급요청서의 「세금」 칸에서 고르는 목록입니다. 공급가(줄의 실행가 합계)에서 지급 금액을 어떻게 낼지 구분마다 정합니다.<br />
+              · 「세액을 더하기」「세액을 빼기」는 식이 세액입니다. 예: <code>반올림(공급가 * 10%)</code><br />
+              · 「지급 금액을 식으로」는 식이 곧 지급 금액입니다. 예: <code>공급가 * 0.967</code> (사업소득 3.3% 공제), <code>공급가 * 0.78</code> (기타소득 22% 공제)<br />
+              · 쓸 수 있는 것: <code>공급가</code>, 숫자, <code>+ - * /</code>, 괄호, <code>10%</code>, <code>반올림( )</code> <code>올림( )</code> <code>버림( )</code> <code>절사10( )</code>(10원 미만 버림) <code>절사100( )</code> <code>절사1000( )</code>. 아무것도 쓰지 않으면 원 미만은 반올림합니다.<br />
+              · 식을 바꿔도 이미 저장한 지급요청서의 금액은 바뀌지 않습니다. 지급요청서에서는 계산된 금액을 손으로 고칠 수도 있습니다.
+            </small>
+          </div>
           <span className="label">결재란 이름 (관리팀)</span>
           <span>
             <input name="signAdmin" defaultValue={st.signAdmin} maxLength={45} placeholder={adminName || "관리팀 역할인 직원 없음"} />
