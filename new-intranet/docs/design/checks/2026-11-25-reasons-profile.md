@@ -13,3 +13,8 @@
 - [x] 1366px 가로 넘침 0px — 근거: 지급요청서에서 documentElement.scrollWidth - clientWidth = 0.
 - [x] 실행가 0인 줄은 금액 칸에 0을 미리 채우지 않는다 — 근거: TaxMoney 첫 값이 0이면 빈 칸(화면 개선 작업의 요청).
 - [x] 새 색·서체 없음, 실제 앱 화면으로 확인(목업 없음) — 스크린샷: /mnt/project-files/new-intranet/reason-request-screen.png, reason-reject-screen.png
+
+## 추가 (인쇄용 지급요청서)
+
+- 바뀐 화면 파일: `src/app/(app)/payments/request/page.tsx` (인쇄용 지급요청서에 지급희망일 사유를 넘김)
+- 확인: 인쇄 보기에서 지급희망일 옆에 사유가 나옴(브라우저 점검 통과). 화면 보기는 그대로.
