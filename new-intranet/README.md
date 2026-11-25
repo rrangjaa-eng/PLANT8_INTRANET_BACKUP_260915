@@ -88,21 +88,30 @@ SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`로 덤프를 받아 `set
 - 새 표 `app_setting`·`app_audit_log`는 `npm run db:migrate`가 만들고, 빠뜨려도 처음 쓸 때 스스로 만듭니다. 동기화 작업은 `app_` 표를 건드리지 않습니다.
 - 모든 직원이 새 시스템에 로그인되는 걸 확인한 뒤에만 평문 비밀번호를 비웁니다: 프록시를 켠 상태에서 `npx tsx scripts/migrate.ts --clear-plaintext`.
 
-## 넘어가기 전까지 15분마다 자동 동기화 (AWS 설정 변경 없이)
+## 넘어가기 전까지 15분마다 자동 가져오기 (바뀐 것만, AWS 설정 변경 없이)
 
-옛 인트라넷에만 입력하는 동안 새 DB를 옛 DB와 같게 유지한다. RDS·보안 그룹·DB 계정은 바꾸지 않고, 옛 EC2에 cron 하나만 둔다.
+예전 인트라넷에서 추가·수정·삭제된 것만 새 DB에 반영한다. 표를 통째로 바꾸지 않으므로 새 인트라넷에서 입력한 자료와 구버전(cafe24) 자료는 남는다. 예전 인트라넷 쪽으로 되돌려 넣지는 않는다. RDS·보안 그룹·DB 계정은 바꾸지 않고, 옛 EC2에 cron 하나만 둔다.
 
 - EC2 cron(매 0·15·30·45분): 잠금 없이 덤프(`--single-transaction`, 낮은 우선순위)하고, 덤프 전후 지문이 같고 지난번과 내용이 다를 때만 버킷 `sync/`에 올린다. DB 비밀번호는 EC2 설정 파일에서만 읽는다.
 - 업로드: 이 GCP 조직은 서비스 계정 키·HMAC 키 생성을 막아 두었다(`iam.disableServiceAccountKeyCreation`). 그래서 EC2는 무작위 토큰(Secret Manager, 돌릴 때마다 새로 만듦)으로 받는 곳(Cloud Run 서비스 `plant8-intranet-sync-upload`)에 올린다. 받는 곳의 계정은 버킷 `sync/` 아래 새 파일 만들기만 할 수 있다(읽기·덮어쓰기·삭제 불가). 이름 형식이 아니거나 30MB를 넘으면 거절한다.
-- Cloud Scheduler(매 5·20·35·50분) → Cloud Run 작업 `plant8-intranet-sync`: 새 덤프가 있으면 가져오고, 새 직원과 바뀐 비밀번호의 해시를 갱신하고, 지문을 대조한다. 지문이 다르면 작업이 실패로 기록된다.
+- Cloud Scheduler(매 5·20·35·50분) → Cloud Run 작업 `plant8-intranet-sync`(`scripts/sync-job.ts`):
+  1. 새 덤프를 따로 둔 DB `PLANT8_INTRANET_aws_new`에 올리고 지문을 원본과 대조한다. 다르면 새 DB에 손대지 않고 실패로 끝난다.
+  2. 지난번 덤프(`PLANT8_INTRANET_aws`)와 기본 키로 견주어 달라진 줄만 옮긴다(`scripts/syncMerge.ts`, 한 트랜잭션).
+  3. 이번 덤프를 다음 회차의 기준으로 올린다. 처음 한 번은 지난번에 통째로 가져온 덤프(버킷에 2일 남아 있음)를 기준으로 삼고, 없으면 빈 기준으로 시작한다(그동안 예전 쪽에서 지운 줄은 알 수 없어 남는다).
+- 번호: 새 인트라넷에서 새로 만드는 줄과 구버전 자료는 1,000,000번부터 쓴다. 예전 인트라넷이 매기는 번호는 그대로 옮기므로 서로 겹치지 않는다.
+- 같은 줄을 양쪽에서 고친 경우는 칸 단위로 본다. 예전 쪽만 바뀐 칸은 예전 값으로, 새 쪽만 바뀐 칸은 그대로, 같은 칸을 다르게 고쳤으면 새 인트라넷 값을 두고 `app_sync_log`에 남긴다. 한쪽에서 지우고 다른 쪽에서 고친 줄도 남기고 기록한다.
+- 양쪽에 따로 입력한 것으로 보이는 건(행사명·날짜가 같은 프로젝트, 업체·금액·지급일이 같은 지급요청)은 `app_sync_log`에 「중복의심」으로만 적는다. 합치거나 지우지 않는다.
+- 비밀번호 해시는 예전 인트라넷에서 새로 생겼거나 비밀번호가 바뀐 직원만 다시 만든다. 새 인트라넷에서 바꾼 비밀번호는 지킨다.
+- 못 막는 것: 프로젝트 번호(`[26xxx]`)는 양쪽이 각자 다음 번호를 매긴다. 양쪽에서 새 프로젝트를 만들면 같은 번호가 나올 수 있다.
+- 작업 기록 끝에 「예전 인트라넷의 모든 줄이 새 DB에 같은 내용으로 있습니다」 또는 다른 줄 수가 찍힌다.
 - 버킷의 동기화 덤프는 2일 뒤, 설치 스크립트는 1일 뒤 자동 삭제된다.
-- 주의: 동기화가 켜져 있는 동안 새 인트라넷에 입력한 옛 표 데이터는 다음 회차에 덮어써진다.
 
 ```
 bash deploy/setup-sync.sh <PROJECT_ID>   # Cloud Shell. 끝에 나오는 여러 줄 블록을 EC2 브라우저 터미널에 한 번 붙여 넣기
-bash deploy/stop-sync.sh <PROJECT_ID>    # 넘어가는 날: 동기화 끄기 + EC2 cron 지우는 한 줄 안내
+bash deploy/stop-sync.sh <PROJECT_ID>    # 자동 가져오기 끄기 + EC2 cron 지우는 한 줄 안내
+bash deploy/cutover.sh <PROJECT_ID>      # 넘어가는 날: 시험 자료를 버리고 예전 자료 + 구버전 자료만 남긴 뒤 끄기
 ```
-넘어가는 날 순서: 옛 인트라넷 입력 중단 → EC2 `sudo /usr/local/sbin/plant8-intranet-sync` → Cloud Shell `gcloud run jobs execute plant8-intranet-sync --region=asia-northeast3 --update-env-vars=REQUIRE_NEW=1 --wait`(지문 일치 확인) → `stop-sync.sh` → EC2 cron 삭제 → 주소 전환.
+넘어가는 날 순서: 예전 인트라넷 입력 중단 → EC2 `sudo /usr/local/sbin/plant8-intranet-sync` → Cloud Shell `bash deploy/cutover.sh <PROJECT_ID>`(백업 → 통째로 바꾸기·지문 대조 → 구버전 자료 다시 넣기 → 끄기) → EC2 cron 삭제 → 주소 전환. 남길 것은 환경 변수로 고른다: `KEEP_SETTINGS=1`(설정 유지, 기본), `KEEP_PASSWORDS=0`(비밀번호를 예전 것으로, 기본), `KEEP_LOGS=0`(결재·변경·메일 기록 지움, 기본).
 
 ## 구버전(cafe24) 2025·2026 자료
 
@@ -111,5 +120,5 @@ bash deploy/stop-sync.sh <PROJECT_ID>    # 넘어가는 날: 동기화 끄기 + 
 - 넣는 파일: `deploy/cafe24/import.sql` (프로젝트 162, 견적 줄 3,002, 지급요청 1,044, 법인카드 1,226, 없는 업체·클라이언트만 추가). 손으로 고치지 않는다.
 - 넣기(Cloud Shell): `bash deploy/import-cafe24.sh <PROJECT_ID>` — 먼저 Cloud SQL 백업을 만들고, 끝에 기대/실제 확인표가 나온다. 이미 들어 있으면 아무것도 바꾸지 않고, 지우는 일은 하지 않는다.
 - 번호: 프로젝트 번호(pro_num 3~186)는 구버전 그대로. 줄·지급요청·법인카드 번호는 구버전 번호가 지금 자료와 겹쳐서, 넣는 시점의 마지막 번호 뒤로 새로 매긴다. 그래서 지급요청·법인카드 목록은 번호가 아니라 등록일 순으로 보여 준다.
-- 주기 동기화와의 관계: 동기화는 옛 DB 덤프로 표를 통째로 바꾸므로 구버전 자료도 함께 지워진다. `scripts/sync-job.ts`와 `deploy/setup-gcp.sh`가 지문 대조 뒤에 `scripts/cafe24.ts`로 다시 넣는다(지문은 옛 DB와 비교하는 것이라 그 전에 넣으면 안 된다). 단, 동기화 작업은 자기 이미지를 따로 쓰므로 `bash deploy/setup-sync.sh <PROJECT_ID>`로 작업을 다시 올린 뒤부터 자동으로 다시 넣는다. 그 전에 동기화가 돌았다면 `import-cafe24.sh`를 한 번 더 실행하면 된다.
+- 자동 가져오기와의 관계: 자동 가져오기는 바뀐 것만 반영하므로 구버전 자료를 지우지 않는다. 빠져 있으면 `scripts/sync-job.ts`가 매 회차 끝에 `scripts/cafe24.ts`로 채운다. 넘어가는 날 통째로 바꿀 때(`deploy/cutover.sh`)와 `deploy/setup-gcp.sh`로 덤프를 다시 올릴 때는 지워지므로 지문 대조 뒤에 다시 넣는다. 번호는 1,000,000부터 쓴다.
 - 구버전과 다르게 넣은 것: 팀 이름 「기획팀」→「기획실」, 팀이 비어 있던 4건은 「현재없음」, 관리팀 승인완료는 대표 승인까지 끝난 것으로, 지금 분류표에 없는 분류는 「기타」+이름, 퇴사자(문민영·최성훈)는 로그인 못 하는 계정으로만 추가, 일반관리비·접대비 카드는 행사 없이.

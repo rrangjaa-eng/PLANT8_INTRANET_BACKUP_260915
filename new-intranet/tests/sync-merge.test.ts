@@ -1,0 +1,113 @@
+/**
+ * 바뀐 것만 가져오기(scripts/syncMerge.ts). 로컬 MySQL에 시험용 DB 세 개를 만들어 돌리고 끝에 지운다.
+ * DB에 닿지 않거나 DB를 만들 권한이 없으면 건너뛴다.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import fs from "node:fs";
+if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+
+import type { PoolConnection } from "mysql2/promise";
+import { pool } from "@/lib/db";
+import { ensureIdBands, mergeAws, NATIVE_ID_START, promoteStage, retargetDump } from "../scripts/syncMerge";
+
+const names = { live: "__t_sync_live", base: "__t_sync_base", stage: "__t_sync_new" };
+let c: PoolConnection | undefined;
+let up = false;
+const run = (sql: string, p: unknown[] = []) => c!.query(sql, p);
+const all = async <T>(sql: string) => (await c!.query(sql))[0] as unknown as T[];
+
+const DDL = `(num INT NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50), money INT, memo VARCHAR(50), d DATE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
+async function fresh() {
+  for (const d of Object.values(names)) {
+    await run(`DROP DATABASE IF EXISTS \`${d}\``);
+    await run(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
+    await run(`CREATE TABLE \`${d}\`.item ${DDL}`);
+    await run(`INSERT INTO \`${d}\`.item (num, name, money, memo) VALUES (1,'가',100,'a'),(2,'나',200,'b'),(3,'다',300,'c'),(4,'라',400,'d')`);
+  }
+}
+
+beforeAll(async () => {
+  try {
+    c = await pool().getConnection();
+    await run(`CREATE DATABASE IF NOT EXISTS \`${names.live}\``);
+    up = true;
+  } catch {
+    up = false;
+  }
+});
+afterAll(async () => {
+  if (up) for (const d of Object.values(names)) await run(`DROP DATABASE IF EXISTS \`${d}\``);
+  c?.release();
+});
+
+describe("덤프 DB 이름 바꾸기", () => {
+  it("CREATE DATABASE·USE 줄만 바꾸고 자료 줄은 그대로", () => {
+    const dump = "CREATE DATABASE /*!32312 IF NOT EXISTS*/ `A` /*!40100 DEFAULT CHARACTER SET utf8mb4 */;\n\nUSE `A`;\nINSERT INTO `t` VALUES ('USE `A`;\\nCREATE DATABASE `A`');\n";
+    const out = retargetDump(dump, "A", "A_aws_new");
+    expect(out).toContain("IF NOT EXISTS*/ `A_aws_new` ");
+    expect(out).toContain("\nUSE `A_aws_new`;\n");
+    expect(out).toContain("VALUES ('USE `A`;\\nCREATE DATABASE `A`')");
+    expect(() => retargetDump("INSERT INTO t VALUES (1);", "A", "B")).toThrow();
+  });
+});
+
+describe("바뀐 것만 반영", () => {
+  it("추가·수정·삭제를 옮기고, 새 인트라넷 자료와 양쪽 수정은 지킨다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await fresh();
+    await ensureIdBands(c!, names.live);
+    const S = `\`${names.stage}\`.item`, L = `\`${names.live}\`.item`;
+    // 예전 인트라넷: 5 추가, 1 이름·금액 수정, 2 금액 수정, 3·4 삭제
+    await run(`INSERT INTO ${S} (num, name, money, d) VALUES (5,'마',500,'0000-00-00')`).catch(() => run(`INSERT INTO ${S} (num, name, money) VALUES (5,'마',500)`));
+    await run(`UPDATE ${S} SET name='가2', money=111 WHERE num=1`);
+    await run(`UPDATE ${S} SET money=222 WHERE num=2`);
+    await run(`DELETE FROM ${S} WHERE num IN (3,4)`);
+    // 새 인트라넷: 새 줄, 1의 다른 칸 수정, 2의 같은 칸 수정, 4 수정
+    await run(`INSERT INTO ${L} (name, money) VALUES ('새',900)`);
+    await run(`UPDATE ${L} SET memo='새메모' WHERE num=1`);
+    await run(`UPDATE ${L} SET money=999 WHERE num=2`);
+    await run(`UPDATE ${L} SET memo='새에서 고침' WHERE num=4`);
+
+    const r = await mergeAws(c!, names);
+    const got = await all<{ num: number; name: string; money: number; memo: string | null }>(`SELECT num, name, money, memo FROM ${L} ORDER BY num`);
+    expect(got).toEqual([
+      { num: 1, name: "가2", money: 111, memo: "새메모" }, // 양쪽이 다른 칸을 고침: 둘 다 반영
+      { num: 2, name: "나", money: 999, memo: "b" }, // 같은 칸: 새 인트라넷 값
+      { num: 4, name: "라", money: 400, memo: "새에서 고침" }, // 예전 쪽 삭제 + 새 쪽 수정: 남김
+      { num: 5, name: "마", money: 500, memo: null },
+      { num: NATIVE_ID_START, name: "새", money: 900, memo: null }, // 새 인트라넷 줄은 1,000,000번부터, 그대로
+    ]);
+    expect({ i: r.inserted, u: r.updated, d: r.deleted, c: r.conflicts }).toEqual({ i: 1, u: 1, d: 1, c: 2 });
+    const kinds = await all<{ kind: string; pk: string }>(`SELECT kind, pk FROM \`${names.live}\`.app_sync_log ORDER BY id`);
+    expect(kinds).toEqual([{ kind: "삭제안함", pk: "4" }, { kind: "양쪽수정", pk: "2" }]);
+
+    // 기준을 올린 뒤 같은 덤프가 다시 오면 아무것도 바꾸지 않는다
+    await promoteStage(c!, names);
+    await run(`CREATE DATABASE \`${names.stage}\``);
+    await run(`CREATE TABLE ${S} LIKE \`${names.base}\`.item`);
+    await run(`INSERT INTO ${S} SELECT * FROM \`${names.base}\`.item`);
+    const again = await mergeAws(c!, names);
+    expect({ i: again.inserted, u: again.updated, d: again.deleted, c: again.conflicts }).toEqual({ i: 0, u: 0, d: 0, c: 0 });
+  });
+
+  it("새 인트라넷에서 손대지 않았으면 예전 인트라넷과 같은 내용이 된다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await fresh();
+    const S = `\`${names.stage}\`.item`, L = `\`${names.live}\`.item`;
+    await run(`UPDATE ${S} SET name='A' WHERE num=1`);
+    await run(`UPDATE ${names.live}.item SET name='a' WHERE num=1`).catch(() => {});
+    await run(`UPDATE \`${names.base}\`.item SET name='a' WHERE num=1`);
+    await run(`UPDATE ${L} SET name='a' WHERE num=1`); // 대소문자만 바뀐 것도 옮긴다
+    await run(`DELETE FROM ${S} WHERE num=2`);
+    await run(`INSERT INTO ${S} (num, name, money) VALUES (6,'바',600)`);
+    const r = await mergeAws(c!, names);
+    expect(r.differing).toBe(0);
+    expect(r.missing).toBe(0);
+    expect(r.conflicts).toBe(0);
+    const diff = await all<{ n: number }>(
+      `SELECT COUNT(*) n FROM (SELECT num, BINARY name n1, money, memo FROM ${S} UNION ALL SELECT num, BINARY name, money, memo FROM ${L}) x
+       GROUP BY num, n1, money, memo HAVING COUNT(*) <> 2`,
+    );
+    expect(diff).toEqual([]);
+  });
+});

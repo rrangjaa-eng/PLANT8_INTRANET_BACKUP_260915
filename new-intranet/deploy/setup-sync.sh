@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Cloud Shell에서 실행: 옛 인트라넷 DB를 15분마다 새 Cloud SQL로 옮기는 주기 동기화를 만든다.
+# Cloud Shell에서 실행: 예전 인트라넷 DB에서 "바뀐 것만" 15분마다 새 Cloud SQL에 반영하는 자동 가져오기를 만든다.
+# 새 인트라넷에서 입력한 자료와 구버전(cafe24) 자료는 지우지 않는다(scripts/syncMerge.ts).
 # AWS 설정(RDS·보안 그룹·DB 계정)은 바꾸지 않는다. EC2에는 cron 하나만 설치한다(붙여넣기 한 번).
 #   bash deploy/setup-sync.sh <PROJECT_ID>
 # 먼저 setup-gcp.sh로 DB와 서비스가 만들어져 있어야 한다. 여러 번 돌려도 된다(돌릴 때마다 EC2 키가 새로 바뀌므로
-# EC2 명령도 다시 붙여 넣어야 한다). 넘어가는 날 끄기: bash deploy/stop-sync.sh <PROJECT_ID>
+# EC2 명령도 다시 붙여 넣어야 한다). 끄기: bash deploy/stop-sync.sh <PROJECT_ID>, 넘어가는 날: bash deploy/cutover.sh <PROJECT_ID>
 #
 # 흐름: EC2 cron(매 0·15·30·45분) 덤프 → 바뀐 경우만 받는 곳(Cloud Run 서비스 plant8-intranet-sync-upload)에 토큰으로 업로드
 #       → 받는 곳이 버킷 sync/에 새 파일로 저장(이 조직은 서비스 계정 키·HMAC 키 생성을 막아 두어 EC2에 키를 줄 수 없음)
-#       → Cloud Scheduler(매 5·20·35·50분) → Cloud Run 작업 plant8-intranet-sync가 가져오기·해시 갱신·지문 대조
+#       → Cloud Scheduler(매 5·20·35·50분) → Cloud Run 작업 plant8-intranet-sync가 받기·지문 대조·바뀐 것만 반영
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
 REGION="${REGION:-asia-northeast3}"; INSTANCE="${INSTANCE:-plant8-intranet-db}"

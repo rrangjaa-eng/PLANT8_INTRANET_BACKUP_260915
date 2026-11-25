@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# 넘어가는 날 실행: 주기 동기화를 끈다. 새 인트라넷에 실제 입력을 시작하기 "전에" 반드시 끝내야 한다
-# (켜 둔 채 입력하면 15분 뒤 옛 데이터로 덮어써진다).
+# 자동 가져오기(15분마다 예전 인트라넷에서 바뀐 것만 반영)를 끈다.
 #   bash deploy/stop-sync.sh <PROJECT_ID>
-# 순서: 옛 인트라넷 입력 중단 → EC2에서 sudo /usr/local/sbin/plant8-intranet-sync (마지막 업로드)
-#       → gcloud run jobs execute plant8-intranet-sync --region=asia-northeast3 --update-env-vars=REQUIRE_NEW=1 --wait (마지막 반영·지문 일치 확인)
-#       → 이 스크립트 → 아래 EC2 명령으로 cron 제거
+# 넘어가는 날에는 이것 대신 deploy/cutover.sh 를 쓴다(시험 자료 정리 → 예전 자료로 통째 바꾸기 → 이 스크립트까지 한 번에).
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
 REGION="${REGION:-asia-northeast3}"; JOB=plant8-intranet-sync
