@@ -2,7 +2,8 @@
 # Cloud Shell에서 실행: 예전 인트라넷 DB에서 "바뀐 것만" 15분마다 새 Cloud SQL에 반영하는 자동 가져오기를 만든다.
 # 새 인트라넷에서 입력한 자료와 구버전(cafe24) 자료는 지우지 않는다(scripts/syncMerge.ts).
 # AWS 설정(RDS·보안 그룹·DB 계정)은 바꾸지 않는다. EC2에는 cron 하나만 설치한다(붙여넣기 한 번).
-#   bash deploy/setup-sync.sh <PROJECT_ID>
+#   bash deploy/setup-sync.sh <PROJECT_ID>              # 처음 만들기·다시 만들기
+#   bash deploy/setup-sync.sh <PROJECT_ID> --job-only   # 작업 코드만 다시 올리기(EC2는 그대로)
 # 먼저 setup-gcp.sh로 DB와 서비스가 만들어져 있어야 한다. 여러 번 돌려도 된다(돌릴 때마다 EC2 키가 새로 바뀌므로
 # EC2 명령도 다시 붙여 넣어야 한다). 끄기: bash deploy/stop-sync.sh <PROJECT_ID>, 넘어가는 날: bash deploy/cutover.sh <PROJECT_ID>
 #
@@ -28,6 +29,23 @@ retry() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "$@" && return 0; ech
 
 gcloud config set project "$PROJECT_ID" >/dev/null
 gcloud sql instances describe "$INSTANCE" >/dev/null 2>&1 || { echo "Cloud SQL($INSTANCE)이 없습니다. 먼저 setup-gcp.sh를 실행하세요."; exit 1; }
+
+deploy_job() {
+  gcloud run jobs deploy "$JOB" --source "$APP_DIR" --region="$REGION" \
+    --command=node --args=dist/sync-job.cjs \
+    --set-cloudsql-instances="$CONN" \
+    --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${BUCKET_NAME},INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
+    --set-secrets="DB_PASSWORD=intranet-db-pass:latest" \
+    --service-account="$JOB_SA" --max-retries=0 --task-timeout=20m --memory=512Mi --quiet
+}
+# 작업 코드만 다시 올리기(화면 「전환」 같은 새 기능 반영). 토큰·EC2 설치는 건드리지 않아 EC2에 다시 붙여 넣을 것이 없다
+if [ "${2:-}" = "--job-only" ]; then
+  gcloud run jobs describe "$JOB" --region="$REGION" >/dev/null 2>&1 || { echo "작업($JOB)이 아직 없습니다. --job-only 없이 먼저 실행하세요."; exit 1; }
+  step "동기화 작업 코드만 다시 올리기(빌드 5~10분)"
+  deploy_job
+  echo; echo "완료: 다음 회차(매시 5·20·35·50분)부터 새 코드로 돕니다."
+  exit 0
+fi
 
 step "1/6 API·버킷 보관 기간(동기화 덤프 2일, 설치 스크립트 1일 뒤 자동 삭제)"
 gcloud services enable cloudscheduler.googleapis.com run.googleapis.com iam.googleapis.com iamcredentials.googleapis.com >/dev/null
@@ -65,12 +83,7 @@ SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccou
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
 
 step "4/6 동기화 작업·받는 곳 배포(빌드 5~10분)"
-gcloud run jobs deploy "$JOB" --source "$APP_DIR" --region="$REGION" \
-  --command=node --args=dist/sync-job.cjs \
-  --set-cloudsql-instances="$CONN" \
-  --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${BUCKET_NAME},INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
-  --set-secrets="DB_PASSWORD=intranet-db-pass:latest" \
-  --service-account="$JOB_SA" --max-retries=0 --task-timeout=20m --memory=512Mi --quiet
+deploy_job
 IMAGE="$(gcloud run jobs describe "$JOB" --region="$REGION" --format='value(spec.template.spec.template.spec.containers[0].image)')"
 # 받는 곳: 같은 이미지. EC2는 Google 계정이 없어 공개 주소로 받고, 토큰이 맞을 때만 저장한다
 gcloud run deploy "$UPLOAD_SVC" --image="$IMAGE" --region="$REGION" \

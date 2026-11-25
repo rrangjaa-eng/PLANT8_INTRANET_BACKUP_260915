@@ -109,6 +109,7 @@ SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`로 덤프를 받아 `set
 ```
 bash deploy/setup-sync.sh <PROJECT_ID>   # Cloud Shell. 끝에 나오는 여러 줄 블록을 EC2 브라우저 터미널에 한 번 붙여 넣기
 bash deploy/stop-sync.sh <PROJECT_ID>    # 자동 가져오기 끄기 + EC2 cron 지우는 한 줄 안내
+bash deploy/setup-sync.sh <PROJECT_ID> --job-only   # 작업 코드만 다시 올리기(EC2 붙여넣기 없음)
 bash deploy/cutover.sh <PROJECT_ID>      # 넘어가는 날: 시험 자료를 버리고 예전 자료 + 구버전 자료만 남긴 뒤 끄기
 ```
 넘어가는 날 순서: 예전 인트라넷 입력 중단 → 20분 이상 기다림(마지막 입력이 버킷까지 올라오는 시간) → 관리팀 계정으로 **시스템 설정 > 자료 가져오기·전환**에서 남길 것을 고르고 「전환 예약」 → 다음 자동 가져오기 회차(매시 5·20·35·50분)가 실행: Cloud SQL 백업 → 통째로 바꾸기·지문 대조 → 구버전 자료 다시 넣기 → 상태 「끝남」. 그 뒤 회차는 "전환이 끝나 자동 가져오기를 하지 않습니다"만 남기고 끝난다(스케줄러·EC2 cron 삭제는 `deploy/stop-sync.sh`로 따로). 예약·진행 상태는 `app_cutover` 표(한 줄, `src/lib/cutover.ts`가 만든다)에 있고, 시작 전에는 화면에서 취소할 수 있다. 실패하면 상태 「실패」와 이유가 화면에 보이고 다시 예약할 수 있다. 화면을 쓸 수 없을 때는 Cloud Shell에서 `bash deploy/cutover.sh <PROJECT_ID>`(같은 일을 바로 실행). 남길 것 기본값: 설정 유지, 비밀번호는 예전 것으로, 결재·변경·메일 기록은 지움(명령줄에서는 `KEEP_SETTINGS`·`KEEP_PASSWORDS`·`KEEP_LOGS`).
