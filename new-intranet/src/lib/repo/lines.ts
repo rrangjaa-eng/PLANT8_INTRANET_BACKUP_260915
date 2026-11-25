@@ -9,12 +9,13 @@ export type Line = {
   cate1_name: string | null;
   cate2_num: number | null;
   cate2_name: string | null;
-  quo_price: number;
-  quo_soo: number;
-  quo_day: number;
-  quo_expect: number;
-  quo_execute: number;
-  quo_benefit: number;
+  // 옛 자료에는 숫자 칸이 비어(NULL) 있는 줄이 있다
+  quo_price: number | null;
+  quo_soo: number | null;
+  quo_day: number | null;
+  quo_expect: number | null;
+  quo_execute: number | null;
+  quo_benefit: number | null;
   quo_company: string | null;
   quo_remark: string | null;
   app_date: string | null;
@@ -62,10 +63,10 @@ export type LineInput = {
   cate2: number;
   cate1_text: string;
   cate2_text: string;
-  price: unknown;
-  qty: unknown;
-  days: unknown;
-  execute?: unknown;
+  price: number;
+  qty: number;
+  days: number;
+  execute?: number;
   company?: string;
   remark?: string;
 };
@@ -76,7 +77,7 @@ async function values(v: LineInput) {
   return { c, a };
 }
 
-export async function insertLine(proNum: number, v: LineInput, writer: string): Promise<number> {
+export async function insertLine(proNum: number, v: LineInput, writer: string, db: Db = pool()): Promise<number> {
   const { c, a } = await values(v);
   const r = await exec(
     `INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate2_num, cate2_name, quo_price, quo_soo, quo_day,
@@ -86,6 +87,7 @@ export async function insertLine(proNum: number, v: LineInput, writer: string): 
       proNum, v.cate1, c.cate1_name, v.cate2, c.cate2_name, a.price, a.qty, a.days, a.expect, a.execute, a.benefit,
       (v.company ?? "").trim(), (v.remark ?? "").trim(), writer, nowKst(),
     ],
+    db,
   );
   return r.insertId;
 }
@@ -101,6 +103,25 @@ export async function updateLine(num: number, v: LineInput, writer: string) {
     ],
   );
 }
+
+/** 표에서 바로 고치기: 분류는 그대로 두고 금액·업체·비고만 바꾼다 */
+export async function updateLineCells(
+  num: number,
+  v: { price: number; qty: number; days: number; execute: number; company: string; remark: string },
+  writer: string,
+  db: Db = pool(),
+) {
+  const a = lineAmounts(v);
+  await exec(
+    `UPDATE QUOTATION_LINE SET quo_price=?, quo_soo=?, quo_day=?, quo_expect=?, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark=?, writeID=?
+     WHERE num = ?`,
+    [a.price, a.qty, a.days, a.expect, a.execute, a.benefit, v.company.trim(), v.remark.trim(), writer, num],
+    db,
+  );
+}
+
+/** 줄 내용 지문에 쓰는 칸 (두 사람이 같은 줄을 고칠 때 덮어쓰기 막기) */
+export const LINE_VER = ["cate1_num", "cate1_name", "cate2_num", "cate2_name", "quo_price", "quo_soo", "quo_day", "quo_execute", "quo_company", "quo_remark", "pay_status"];
 
 export const deleteLine = (num: number) => exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [num]);
 

@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { showStamp } from "@/lib/dates";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { sp } from "@/lib/form";
+import { idOf, sp } from "@/lib/form";
 import { approvalLog } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { ProjectForm } from "../../ProjectForm";
@@ -15,7 +16,7 @@ export default async function EditProjectPage(props: {
   const me = await requireUser();
   const { id } = await props.params;
   const q = sp(await props.searchParams);
-  const p = await projectFor(me, Number(id));
+  const p = await projectFor(me, idOf(id));
   const log = await approvalLog("project", p.pro_num);
   return (
     <>
@@ -32,7 +33,7 @@ export default async function EditProjectPage(props: {
         <div className="panel">
           <h2>승인 기록</h2>
           <ul className="log">
-            {log.map((l, i) => <li key={i}>{l.created_at} · {l.actor_name} · {STEP[l.action] ?? l.action}{l.reason ? ` · ${l.reason}` : ""}</li>)}
+            {log.map((l, i) => <li key={i}>{showStamp(l.created_at)} · {l.actor_name} · {STEP[l.action] ?? l.action}{l.reason ? ` · ${l.reason}` : ""}</li>)}
           </ul>
         </div>
       )}

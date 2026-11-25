@@ -1,42 +1,60 @@
 import { countPartners, getPartner, listPartners } from "@/lib/repo/masters";
-import { sp } from "@/lib/form";
+import { redirect } from "next/navigation";
+import { idOf, qs, sp } from "@/lib/form";
+import { Once } from "@/components/Once";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
-import { ConfirmButton } from "@/components/Confirm";
 import { removePartner, savePartner } from "./actions";
+import { DelButton } from "@/components/DelButton";
+import { partnerAccounts, syncPartnerAccounts } from "@/lib/repo/accounts";
+import { BANK_NAMES } from "@/lib/bankAccount";
 
 const PER = 30;
 
 export default async function PartnersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = sp(await searchParams);
-  const page = Math.max(1, Number(q.page) || 1);
+  const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
+  await syncPartnerAccounts(); // 옛 자료·자동 가져오기로 바뀐 업체 계좌를 은행·계좌번호·예금주로 나눠 둔다
   const [list, total] = await Promise.all([listPartners(q.q ?? "", (page - 1) * PER, PER), countPartners(q.q ?? "")]);
-  const edit = q.edit ? await getPartner(Number(q.edit)) : undefined;
+  const lastPage = Math.max(1, Math.ceil(total / PER));
+  if (page > lastPage) redirect("/partners" + qs({ q: q.q, page: lastPage, msg: q.msg, error: q.error }));
+  const edit = idOf(q.edit) ? await getPartner(idOf(q.edit)) : undefined;
+  const accs = await partnerAccounts([...list.map((p) => p.num), ...(edit ? [edit.num] : [])]);
+  const ea = edit ? accs.get(edit.num) : undefined;
+  // 저장·삭제 뒤에도 보던 검색·쪽으로 돌아온다
+  const back = "/partners" + qs({ q: q.q, page: page > 1 ? page : undefined });
   return (
     <>
       <div className="head"><h1>업체 등록</h1><span className="muted">{total.toLocaleString()}곳</span></div>
       <Flash q={q} />
       <div className="panel">
         <h2>{edit ? "업체 수정" : "새 업체"}</h2>
-        <p className="muted" style={{ margin: "0 0 8px" }}>지급요청서의 예금주·연락처·계좌는 여기 등록한 값에서 자동으로 채워집니다. 견적 줄의 업체명과 똑같이 적어 주세요.</p>
+        <p className="muted" style={{ margin: "0 0 8px" }}>지급요청서의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 업체로는 지급요청을 만들 수 없습니다. 업체명은 견적 줄과 똑같이 적어 주세요.</p>
         <form action={savePartner} className="filters">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
+          <input type="hidden" name="back" value={back} />
+          {!edit && <Once />}
           <label>업체명<input name="company" defaultValue={edit?.company ?? ""} required maxLength={100} /></label>
-          <label>예금주·담당자<input name="contact_name" defaultValue={edit?.contact_name ?? ""} maxLength={100} /></label>
-          <label>전화<input name="contact_phone" defaultValue={edit?.contact_phone ?? ""} maxLength={100} /></label>
-          <label>휴대폰<input name="contact_hphone" defaultValue={edit?.contact_hphone ?? ""} maxLength={100} /></label>
-          <label>계좌번호<input name="account_number" defaultValue={edit?.account_number ?? ""} maxLength={100} size={30} /></label>
+          <label>담당자<input name="contact_name" defaultValue={edit?.contact_name ?? ""} maxLength={100} size={12} /></label>
+          <label>전화<input name="contact_phone" defaultValue={edit?.contact_phone ?? ""} maxLength={100} size={13} /></label>
+          <label>휴대폰<input name="contact_hphone" defaultValue={edit?.contact_hphone ?? ""} maxLength={100} size={13} /></label>
+          <label>은행<input name="bank" list="bank-names" defaultValue={ea?.bank ?? ""} maxLength={30} size={12} placeholder="예: 신한은행" /></label>
+          <label>계좌번호<input name="account_no" defaultValue={ea?.account ?? ""} maxLength={40} size={20} inputMode="numeric" pattern="\s*[0-9][0-9\s\-]*\s*" title="숫자와 - 만 적어 주세요." placeholder="숫자와 - 만" /></label>
+          <label>예금주<input name="holder" defaultValue={ea?.holder ?? ""} maxLength={100} size={16} /></label>
+          <datalist id="bank-names">{BANK_NAMES.map((b) => <option key={b} value={b} />)}</datalist>
+          {edit && ea && !ea.sure && ea.raw && <small className="error wide">예전 계좌 칸 「{ea.raw}」을 자동으로 나눴습니다. 맞는지 확인해 주세요. ({ea.note})</small>}
           <button className="btn primary" type="submit">저장</button>
-          {edit && <a className="btn" href="/partners">취소</a>}
+          {edit && <a className="btn" href={back}>취소</a>}
         </form>
       </div>
       <form className="filters" method="get">
-        <label>찾기<input name="q" defaultValue={q.q ?? ""} placeholder="업체명" /></label>
+        <label>찾기<input name="q" defaultValue={q.q ?? ""} placeholder="업체명" maxLength={100} /></label>
         <button className="btn" type="submit">검색</button>
+        {q.q && <a className="btn" href="/partners">전체 보기</a>}
       </form>
       <div className="tbl-wrap">
         <table>
-          <thead><tr><th>번호</th><th>업체명</th><th>예금주·담당자</th><th>전화</th><th>휴대폰</th><th>계좌번호</th><th>관리</th></tr></thead>
+          <thead><tr><th>번호</th><th>업체명</th><th>담당자</th><th>전화</th><th>휴대폰</th><th>은행</th><th>계좌번호</th><th>예금주</th><th>관리</th></tr></thead>
           <tbody>
             {list.map((p, i) => (
               <tr key={p.num}>
@@ -45,17 +63,28 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                 <td>{p.contact_name}</td>
                 <td>{p.contact_phone}</td>
                 <td>{p.contact_hphone}</td>
-                <td>{p.account_number}</td>
+                {(() => {
+                  const a = accs.get(p.num);
+                  const miss = (v?: string) => (v ? v : <span className="error">비어 있음</span>);
+                  return (
+                    <>
+                      <td className="nowrap">{miss(a?.bank)}</td>
+                      <td className="nowrap">{miss(a?.account)}</td>
+                      <td className="wrap" title={a && !a.sure && a.raw ? `예전 계좌 칸: ${a.raw} (${a.note})` : undefined}>{miss(a?.holder)}{a && !a.sure && a.raw && a.bank && a.account && a.holder ? <span className="sub error">확인 필요</span> : null}</td>
+                    </>
+                  );
+                })()}
                 <td className="row-actions">
-                  <a className="btn small" href={`/partners?edit=${p.num}`}>수정</a>
+                  <a className="btn mini" href={"/partners" + qs({ q: q.q, page: page > 1 ? page : undefined, edit: p.num })}>수정</a>
                   <form action={removePartner}>
                     <input type="hidden" name="num" value={p.num} />
-                    <ConfirmButton message="삭제하시겠습니까?" className="btn small danger">삭제</ConfirmButton>
+                    <input type="hidden" name="back" value={back} />
+                    <DelButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} />
                   </form>
                 </td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={7} className="c muted">등록된 업체가 없습니다.</td></tr>}
+            {!list.length && <tr><td colSpan={9} className="c muted">{q.q ? `「${q.q}」에 맞는 업체가 없습니다.` : "등록된 업체가 없습니다."}</td></tr>}
           </tbody>
         </table>
       </div>

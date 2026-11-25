@@ -1,13 +1,14 @@
 import "server-only";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { SignJWT, jwtVerify } from "jose";
 import { getMemberByNo } from "./repo/members";
 import type { Member } from "./roles";
 import { isMgmt } from "./roles";
+import { qs, safePath, stripMsg } from "./form";
 
 const COOKIE = "p8_session";
-const MAX_AGE = 60 * 60 * 12; // 12시간
+const MAX_AGE = 60 * 60 * 24; // 24시간 (옛 인트라넷과 같게)
 
 function secret(): Uint8Array {
   const s = process.env.SESSION_SECRET;
@@ -38,21 +39,28 @@ export async function endSession() {
 export async function currentUser(): Promise<Member | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
+  let no: number;
   try {
     const { payload } = await jwtVerify(token, secret());
-    const no = Number(payload.no);
-    if (!Number.isFinite(no)) return null;
-    const m = await getMemberByNo(no);
-    if (!m || Number(m.neo_auth) === 0) return null;
-    return m;
+    no = Number(payload.no);
   } catch {
-    return null;
+    return null; // 만료·위조
   }
+  if (!Number.isFinite(no)) return null;
+  // DB가 잠깐 끊긴 것은 로그아웃이 아니다: 오류로 올려 "잠시 뒤 다시" 안내가 보이게 한다
+  const m = await getMemberByNo(no);
+  if (!m || Number(m.neo_auth) === 0) return null;
+  return m;
 }
 
+/** 로그인이 필요하면 로그인 화면으로 보내되, 하던 화면 주소를 같이 넘겨 로그인 뒤 돌아오게 한다. */
 export async function requireUser(): Promise<Member> {
   const m = await currentUser();
-  if (!m) redirect("/login");
+  if (!m) {
+    const had = !!(await cookies()).get(COOKIE)?.value;
+    const here = safePath(stripMsg((await headers()).get("x-p8-path") ?? ""), "");
+    redirect("/login" + qs({ next: here === "/projects" ? "" : here, expired: had ? "1" : "" }));
+  }
   return m;
 }
 

@@ -1,43 +1,46 @@
 import { requireUser } from "@/lib/session";
+import { showDate, showDates } from "@/lib/dates";
 import { projectFor } from "@/lib/guards";
-import { won } from "@/lib/form";
+import { idOf, won } from "@/lib/form";
 import { listLines } from "@/lib/repo/lines";
 import { PrintButton } from "@/components/PrintButton";
+import { PopClose } from "@/components/Pop";
 
 /** 완료보고서 미리보기 (옛 preview/list) */
 export default async function PreviewPage(props: { params: Promise<{ id: string }> }) {
   const me = await requireUser();
   const { id } = await props.params;
-  const p = await projectFor(me, Number(id));
-  const lines = (await listLines(p.pro_num)).reverse();
-  const expect = lines.reduce((s, l) => s + Number(l.quo_expect), 0);
-  const execute = lines.reduce((s, l) => s + Number(l.quo_execute), 0);
+  const p = await projectFor(me, idOf(id));
+  const lines = await listLines(p.pro_num);
+  const expect = lines.reduce((s, l) => s + Number(l.quo_expect ?? 0), 0);
+  const execute = lines.reduce((s, l) => s + Number(l.quo_execute ?? 0), 0);
   return (
     <div className="report">
-      <div className="noprint row-actions"><PrintButton /></div>
+      <div className="noprint row-actions"><PrintButton /><PopClose /></div>
       <h1 className="c">완료보고서</h1>
       <dl className="meta">
         <dt>Project</dt><dd>{p.project_name}</dd>
         <dt>Size</dt><dd>{p.project_target}</dd>
-        <dt>Date</dt><dd>{p.project_date}</dd>
+        <dt>Date</dt><dd>{showDates(p.project_date)}</dd>
         <dt>Venue</dt><dd>{p.project_place}</dd>
       </dl>
       <table>
         <thead>
-          <tr><th>대분류</th><th>소분류</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">최종견적가</th><th className="n">최종실행가</th><th className="n">매출이익</th><th>업체명</th><th>비고</th></tr>
+          <tr><th>대분류</th><th>소분류</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">최종견적가</th><th className="n">최종실행가</th><th className="n">매출이익</th><th>업체명</th><th>비고</th><th>등록일</th></tr>
         </thead>
         <tbody>
           {lines.map((l) => (
             <tr key={l.num}>
               <td>{l.cate1_name}</td><td>{l.cate2_name}</td>
               <td className="n">{won(l.quo_price)}</td><td className="n">{won(l.quo_soo)}</td><td className="n">{won(l.quo_day)}</td>
-              <td className="n">{won(l.quo_expect)}</td><td className="n">{won(l.quo_execute)}</td><td className="n">{won(l.quo_benefit)}</td>
-              <td>{l.quo_company}</td><td className="wrap">{l.quo_remark}</td>
+              <td className="n">{won(l.quo_expect)}</td><td className="n">{won(l.quo_execute)}</td><td className="n">{won(Number(l.quo_expect ?? 0) - Number(l.quo_execute ?? 0))}</td>
+              <td>{l.quo_company}</td><td className="wrap">{l.quo_remark}</td><td>{showDate(l.app_date)}</td>
             </tr>
           ))}
+          {!lines.length && <tr><td colSpan={11} className="c muted">등록된 견적 줄이 없습니다.</td></tr>}
         </tbody>
         <tfoot>
-          <tr className="total"><td colSpan={5}>총합계</td><td className="n">{won(expect)}</td><td className="n">{won(execute)}</td><td className="n">{won(expect - execute)}</td><td>Vat 별도</td><td /></tr>
+          <tr className="total"><td colSpan={5}>총합계</td><td className="n">{won(expect)}</td><td className="n">{won(execute)}</td><td className="n">{won(expect - execute)}</td><td>Vat 별도</td><td colSpan={2} /></tr>
         </tfoot>
       </table>
     </div>

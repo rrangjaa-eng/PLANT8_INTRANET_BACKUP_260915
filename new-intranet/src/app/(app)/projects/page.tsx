@@ -1,17 +1,24 @@
 import Link from "next/link";
+import { PopLink } from "@/components/Pop";
+import { showDates } from "@/lib/dates";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp, won } from "@/lib/form";
-import { isMgmt, SUBTEAMS, TEAMS, ALL_SUBTEAMS } from "@/lib/roles";
+import { isMgmt, TEAMS, ALL_SUBTEAMS } from "@/lib/roles";
 import { canDeleteProject, profitRate, projectActions, type ProjectAction } from "@/lib/rules";
-import { leaderIdForSubteam, writerOptions } from "@/lib/repo/members";
-import { listProjects, projectTotals, type ProjectFilter, type Totals } from "@/lib/repo/projects";
+import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
+import { listProjects, projectTotals, projectYears, type ProjectFilter, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { ConfirmButton } from "@/components/Confirm";
-import { projectApprove, removeProject } from "./actions";
+import { Once } from "@/components/Once";
+import { copyProjectAction, projectApprove, removeProject } from "./actions";
+import { DelButton } from "@/components/DelButton";
 
 const PER = 20;
+/** 목록 칸 안의 짧은 이름: 누구 승인인지는 칸 머리가 말해 준다 */
+const ACTION_SHORT: Record<ProjectAction, string> = { manager: "요청", leader: "승인", admin: "승인", ceo: "승인", ceoCancel: "취소" };
 const ACTION_LABEL: Record<ProjectAction, string> = {
   manager: "승인요청",
   leader: "팀장 승인",
@@ -21,19 +28,19 @@ const ACTION_LABEL: Record<ProjectAction, string> = {
 };
 
 function Flag({ v }: { v: string | null }) {
-  return v === "Y" ? <span className="chip ok">승인</span> : <span className="chip">미승인</span>;
+  return v === "Y" ? <span className="chip yes">승인</span> : <span className="chip no">미승인</span>;
 }
 
 function TotalRow({ label, t }: { label: string; t: Totals }) {
   return (
     <tr className="total">
-      <td colSpan={9} className="l">{label}</td>
+      <td colSpan={6} className="l">{label}</td>
       <td className="n">{won(t.invoice)}</td>
       <td className="n g">{won(t.quotation)}</td>
       <td className="n g">{won(t.expect)}</td>
       <td className="n g">{won(t.execute)}</td>
       <td className="n g">{profitRate(t.expect, t.execute).toFixed(2)}%</td>
-      <td colSpan={7} />
+      <td colSpan={6} />
     </tr>
   );
 }
@@ -43,7 +50,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const q = sp(await searchParams);
   const thisYear = String(new Date(Date.now() + 9 * 3600e3).getUTCFullYear());
   const f: ProjectFilter = {
-    gyear: q.gyear ?? thisYear,
+    // 주소에 년도가 없으면 올해, "전체"는 all
+    gyear: q.gyear === undefined || q.gyear === "" ? thisYear : q.gyear,
     team: q.team,
     subteam: q.subteam,
     client: q.client,
@@ -55,19 +63,25 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     start_date: q.start_date,
     end_date: q.end_date,
   };
-  const page = Math.max(1, Number(q.page) || 1);
-  const [{ list, total }, all, admin, writers, clients, leader] = await Promise.all([
+  const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
+  const [{ list, total }, all, admin, writers, clients, leaders, years] = await Promise.all([
     listProjects(f, me, (page - 1) * PER, PER),
     projectTotals(f, me, false),
     projectTotals(f, me, true),
     writerOptions(),
     listClients(),
-    leaderIdForSubteam(me.neo_subteam),
+    leaderMap(),
+    projectYears(Number(thisYear)),
   ]);
+  const writerName = new Map(writers.map((w) => [w.neo_id, w.neo_name]));
   const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, gyear: f.gyear ?? "" }).map(([k, v]) => [k, v ?? ""]));
+  // 줄을 지우거나 검색을 바꿔 쪽 수가 줄었으면 마지막 쪽으로 보낸다 (빈 쪽이 보이지 않게)
+  const lastPage = Math.max(1, Math.ceil(total / PER));
+  if (page > lastPage) redirect("/projects" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/projects" + qs({ ...params, page });
-  const years = Array.from({ length: 6 }, (_, i) => String(Number(thisYear) - 4 + i));
   const mgmt = isMgmt(me);
+  const filtered = Object.entries(f).some(([k, v]) => v && !(k === "gyear" && v === "all"));
+  const clientNames = [...new Set(clients.map((c) => c.partner_name ?? "").filter(Boolean))];
 
   return (
     <>
@@ -79,7 +93,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       <form className="panel filters" method="get">
         <label>년도
           <select name="gyear" defaultValue={f.gyear}>
-            <option value="">전체</option>
+            <option value="all">전체</option>
             {years.map((y) => <option key={y}>{y}</option>)}
           </select>
         </label>
@@ -90,10 +104,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           </>
         )}
         <label>클라이언트
-          <select name="client" defaultValue={f.client ?? ""}>
-            <option value="">전체</option>
-            {clients.map((c) => <option key={c.num} value={c.partner_id ?? ""}>{c.partner_name}</option>)}
-          </select>
+          <input name="client" defaultValue={f.client ?? ""} list="client-names" size={14} placeholder="이름 일부" />
+          <datalist id="client-names">{clientNames.map((n) => <option key={n} value={n} />)}</datalist>
         </label>
         <label>등록자
           <select name="writer" defaultValue={f.writer ?? ""}>
@@ -122,71 +134,87 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <table>
           <thead>
             <tr>
-              <th>번호</th><th>클라이언트</th><th>담당자</th><th>PO번호</th><th>행사일</th><th>행사명</th><th>국</th><th>팀</th><th>등록자</th>
-              <th>계산서</th><th className="gold">사전견적</th><th className="gold">견적금액</th><th className="gold">실행가</th><th className="gold">수익률</th>
-              <th></th><th>담당자</th><th>팀장</th><th>관리팀</th><th>대표이사</th><th>견적</th><th>삭제</th>
+              <th rowSpan={2} title="프로젝트 번호">번호</th><th rowSpan={2}>클라이언트<br /><span className="sub">담당자</span></th><th rowSpan={2}>행사일</th><th rowSpan={2}>행사명</th><th rowSpan={2}>국 · 팀</th><th rowSpan={2}>등록자</th>
+              <th rowSpan={2}>계산서</th><th rowSpan={2} className="gold">사전견적</th><th rowSpan={2} className="gold">견적금액</th><th rowSpan={2} className="gold">실행가</th><th rowSpan={2} className="gold">수익률</th>
+              <th colSpan={4} className="grp">승인</th><th rowSpan={2}>바로가기</th><th rowSpan={2}>삭제</th>
+            </tr>
+            <tr>
+              <th>담당자</th><th>팀장</th><th>관리팀</th><th>대표</th>
             </tr>
           </thead>
           <tbody>
-            <TotalRow label="Total" t={all} />
-            <TotalRow label="최종완료건(관리팀 승인)" t={admin} />
-            {list.map((p, i) => {
-              const acts = projectActions(me, p, leader);
+            <TotalRow label={mgmt ? "Total" : "Total (내 팀·공통 프로젝트)"} t={all} />
+            <TotalRow label={mgmt ? "최종완료건(관리팀 승인)" : "최종완료건(관리팀 승인, 내 팀·공통)"} t={admin} />
+            {list.map((p) => {
+              /* 맨 앞 칸은 순번 대신 프로젝트 번호. 행사명 앞의 [번호]는 떼어 번호 칸에만 보인다 (옛 3자리 번호도 인식) */
+              const m = (p.project_name ?? "").match(/^\s*\[(\d{3,})\]\s*/);
+              const code = m ? m[1] : "";
+              const rest = m ? (p.project_name ?? "").slice(m[0].length) : (p.project_name ?? "");
+              const acts = projectActions(me, p, leaderOf(leaders, p.subteam));
               const btn = (a: ProjectAction) =>
                 acts.includes(a) ? (
                   <form action={projectApprove}>
                     <input type="hidden" name="pro_num" value={p.pro_num} />
                     <input type="hidden" name="action" value={a} />
                     <input type="hidden" name="back" value={back} />
-                    <ConfirmButton message={`${ACTION_LABEL[a]} 하시겠습니까?`} className={a === "ceoCancel" ? "btn small danger" : "btn small ok"}>
-                      {ACTION_LABEL[a]}
+                    <ConfirmButton message={`${ACTION_LABEL[a]} 하시겠습니까?`} className={a === "ceoCancel" ? "btn mini line-danger" : "btn mini ok"} title={ACTION_LABEL[a]}>
+                      {ACTION_SHORT[a]}
                     </ConfirmButton>
                   </form>
                 ) : null;
               return (
                 <tr key={p.pro_num} className={p.confirm_ceo === "Y" ? "done" : ""}>
-                  <td className="nowrap">{total - (page - 1) * PER - i}</td>
-                  <td>{p.client_kor}</td>
-                  <td>{p.client_name}</td>
-                  <td>{p.po_number}</td>
-                  <td className="nowrap">{p.project_date}</td>
-                  <td className="wrap"><Link href={`/projects/${p.pro_num}/edit`}>{p.project_name || "(이름 없음)"}</Link></td>
-                  <td>{p.team}</td>
-                  <td>{p.subteam}</td>
-                  <td>{p.writeid}</td>
+                  <td className="nowrap code">{code || "-"}</td>
+                  <td><b className="cl">{p.client_kor}</b>{p.client_name ? <span className="sub">{p.client_name}</span> : null}</td>
+                  <td className="nowrap">{showDates(p.project_date)}</td>
+                  <td className="wrap name">
+                    <Link href={`/projects/${p.pro_num}/edit`}>{rest || "(이름 없음)"}</Link>
+                    {p.po_number ? <span className="sub">PO {p.po_number}</span> : null}
+                  </td>
+                  <td className="nowrap">{p.subteam}{p.team ? <span className="sub">{p.team}</span> : null}</td>
+                  <td className="nowrap" title={p.writeid ?? undefined}>{writerName.get(p.writeid ?? "") ?? p.writeid}</td>
                   <td className="n">{won(p.invoice_price ?? 0)}</td>
                   <td className="n">{won(p.project_quotation ?? 0)}</td>
                   <td className="n">{won(p.expect_total)}</td>
                   <td className="n">{won(p.execute_total)}</td>
                   <td className="n">{profitRate(Number(p.expect_total), Number(p.execute_total)).toFixed(2)}%</td>
-                  <td><Link className="btn small" href={`/projects/${p.pro_num}/preview`} target="_blank">미리보기</Link></td>
                   <td className="c">{btn("manager") ?? <Flag v={p.confirm_manager} />}</td>
                   <td className="c">{btn("leader") ?? <Flag v={p.confirm_kuckjang} />}</td>
                   <td className="c">{btn("admin") ?? <Flag v={p.confirm_admin} />}</td>
                   <td className="c">{btn("ceo") ?? btn("ceoCancel") ?? <Flag v={p.confirm_ceo} />}</td>
-                  <td className="row-actions">
-                    <Link className="btn small primary" href={`/projects/${p.pro_num}/quotation`}>견적등록</Link>
-                    <Link className="btn small primary" href={`/projects/${p.pro_num}/lines`}>페이먼트등록</Link>
+                  <td className="row-actions go">
+                    <Link className="btn mini primary" href={`/projects/${p.pro_num}/quotation`} title="견적등록">견적</Link>
+                    <Link className="btn mini primary" href={`/projects/${p.pro_num}/lines`} title="페이먼트등록">페이먼트</Link>
+                    <PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
+                    <form action={copyProjectAction} data-nokeep>
+                      <input type="hidden" name="pro_num" value={p.pro_num} />
+                      <input type="hidden" name="back" value={back} />
+                      <Once />
+                      <ConfirmButton message={`「${p.project_name ?? ""}」를 복사하시겠습니까?\n내용과 견적 줄이 새 번호의 프로젝트로 하나 더 만들어집니다.`} className="btn mini">복사</ConfirmButton>
+                    </form>
                   </td>
                   <td>
                     {canDeleteProject(me, p) && (
                       <form action={removeProject}>
                         <input type="hidden" name="pro_num" value={p.pro_num} />
                         <input type="hidden" name="back" value={back} />
-                        <ConfirmButton message="프로젝트를 삭제하시겠습니까?" className="btn small danger">삭제</ConfirmButton>
+                        <DelButton message="프로젝트를 삭제하시겠습니까?" />
                       </form>
                     )}
                   </td>
                 </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={21} className="c muted">조건에 맞는 프로젝트가 없습니다.</td></tr>}
+            {!list.length && (
+              <tr><td colSpan={17} className="c muted">
+                {filtered ? "검색 조건에 맞는 프로젝트가 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요."}
+              </td></tr>
+            )}
           </tbody>
         </table>
       </div>
       <Pager base="/projects" page={page} total={total} per={PER} params={params} />
       {!mgmt && <p className="muted">{me.neo_team} · {me.neo_subteam} 프로젝트와 공통 프로젝트만 보입니다.</p>}
-      <p className="muted" style={{ fontSize: 12 }}>팀 목록: {SUBTEAMS.join(", ")}</p>
     </>
   );
 }

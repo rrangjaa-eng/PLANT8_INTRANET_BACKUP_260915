@@ -21,15 +21,43 @@ export const writerOptions = () => rows<{ neo_id: string; neo_name: string }>(
   "SELECT neo_id, neo_name FROM fone_member ORDER BY neo_name ASC",
 );
 
-/** 서브팀 팀장 ID. 옛 코드처럼 팀장이 둘이면 첫 행. */
+/** 서브팀 팀장 ID. 옛 코드처럼 팀장이 둘이면 첫 행. 로그인이 막힌 계정은 팀장으로 치지 않는다. */
 export async function leaderIdForSubteam(subteam: string | null, db: Db = pool()): Promise<string | null> {
   if (!subteam) return null;
   const r = await one<{ neo_id: string }>(
-    "SELECT neo_id FROM fone_member WHERE neo_manager = ? ORDER BY neo_no ASC LIMIT 1",
+    "SELECT neo_id FROM fone_member WHERE neo_manager = ? AND (neo_auth IS NULL OR neo_auth <> 0) ORDER BY neo_no ASC LIMIT 1",
     [leaderKeyForSubteam(subteam)],
     db,
   );
   return r?.neo_id ?? null;
+}
+
+/** 팀 이름 → 팀장 ID (프로젝트 목록에서 프로젝트마다 담당 팀 팀장을 찾을 때) */
+export async function leaderMap(): Promise<Map<string, string>> {
+  const list = await rows<{ neo_manager: string; neo_id: string }>(
+    "SELECT neo_manager, neo_id FROM fone_member WHERE neo_manager IS NOT NULL AND neo_manager <> '' AND (neo_auth IS NULL OR neo_auth <> 0) ORDER BY neo_no ASC",
+  );
+  const m = new Map<string, string>();
+  for (const r of list) if (!m.has(r.neo_manager.trim())) m.set(r.neo_manager.trim(), r.neo_id);
+  return m;
+}
+export const leaderOf = (map: Map<string, string>, subteam: string | null) => (subteam ? map.get(leaderKeyForSubteam(subteam)) ?? null : null);
+
+/** 지금 직원이 있는 팀 (팀 선택 칸에 실제로 있는 팀만 보이게) */
+export async function activeSubteams(): Promise<string[]> {
+  const list = await rows<{ t: string }>(
+    "SELECT DISTINCT neo_subteam t FROM fone_member WHERE neo_subteam IS NOT NULL AND neo_subteam <> '' AND (neo_auth IS NULL OR neo_auth <> 0)",
+  );
+  return list.map((x) => x.t.trim());
+}
+
+/** 로그인할 수 있는 경영관리 계정 수 (마지막 한 명이 스스로를 막지 않게) */
+export async function activeMgmtCount(exceptNo = 0): Promise<number> {
+  const r = await one<{ n: number }>(
+    "SELECT COUNT(*) n FROM fone_member WHERE neo_team = '경영관리' AND (neo_auth IS NULL OR neo_auth <> 0) AND neo_no <> ?",
+    [exceptNo],
+  );
+  return Number(r?.n ?? 0);
 }
 
 export async function nameOf(id: string | null): Promise<string> {
@@ -40,16 +68,26 @@ export async function nameOf(id: string | null): Promise<string> {
 
 /* ───── 로그인 ───── */
 
+/**
+ * 옛 인트라넷은 비밀번호 대소문자를 가리지 않았다. Caps Lock을 켠 채 치던 직원이 막히지 않도록
+ * 그대로 · 전부 소문자 · 전부 대문자 · 대소문자 뒤집기(Caps Lock) 네 가지를 차례로 맞춰 본다.
+ */
+export async function passwordMatches(id: string, password: string): Promise<boolean> {
+  const auth = await one<{ pass_hash: string }>("SELECT pass_hash FROM app_member_auth WHERE neo_id = ?", [id]);
+  if (!auth) return false;
+  const swap = [...password].map((c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase())).join("");
+  for (const cand of [...new Set([password, password.toLowerCase(), password.toUpperCase(), swap])])
+    if (await bcrypt.compare(cand, auth.pass_hash)) return true;
+  return false;
+}
+
 export async function verifyLogin(id: string, password: string): Promise<Member | null> {
   const m = await getMemberById(id);
   if (!m) {
     await bcrypt.compare(password, DUMMY_HASH); // 없는 ID도 응답 시간을 맞춘다
     return null;
   }
-  const auth = await one<{ pass_hash: string }>("SELECT pass_hash FROM app_member_auth WHERE neo_id = ?", [id]);
-  if (!auth) return null;
-  const ok = await bcrypt.compare(password, auth.pass_hash);
-  if (!ok) return null;
+  if (!(await passwordMatches(m.neo_id, password))) return null;
   if (Number(m.neo_auth) === 0) return null;
   // 옛 시스템처럼 마지막 로그인 시각을 enter_date에 남긴다
   await exec("UPDATE fone_member SET enter_date = ? WHERE neo_no = ?", [nowKst(), m.neo_no]);
@@ -81,8 +119,8 @@ export type MemberInput = {
 export async function insertMember(v: MemberInput, password: string) {
   const r = await exec(
     `INSERT INTO fone_member (neo_id, neo_pass, neo_name, neo_mail, neo_team, neo_subteam, neo_manager, neo_auth, enter_date)
-     VALUES (?, '', ?, ?, ?, ?, ?, ?, ?)`,
-    [v.neo_id, v.neo_name, v.neo_mail || null, v.neo_team, v.neo_subteam, v.neo_manager, v.neo_auth, nowKst()],
+     VALUES (?, '', ?, ?, ?, ?, ?, ?, NULL)`,
+    [v.neo_id, v.neo_name, v.neo_mail || null, v.neo_team, v.neo_subteam, v.neo_manager, v.neo_auth],
   );
   await setPassword(v.neo_id, password);
   return r.insertId;

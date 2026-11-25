@@ -1,6 +1,8 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { isMgmt, type Member } from "../roles";
 import { composeName, nextCode, splitCode, yearPrefix } from "../projectCode";
+import { parseYmd, dotOf, isoOf, toDot } from "../dates";
+import { FormError } from "../form";
 
 export type Project = {
   pro_num: number;
@@ -49,19 +51,25 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   const a = alias ? alias + "." : "";
   const w: string[] = ["1=1"];
   const p: unknown[] = [];
-  if (f.gyear) (w.push(`YEAR(${a}project_edate) = ?`), p.push(f.gyear));
+  // 년도 "전체"는 all (주소에 년도가 없으면 올해로 보므로 빈 값과 구분한다)
+  if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`YEAR(${a}project_edate) = ?`), p.push(f.gyear));
   if (f.team) (w.push(`${a}team = ?`), p.push(f.team));
   if (f.subteam) (w.push(`${a}subteam = ?`), p.push(f.subteam));
-  if (f.client) (w.push(`${a}client = ?`), p.push(f.client));
+  if (f.client) (w.push(`(${a}client_kor LIKE ? OR ${a}client = ?)`), p.push(`%${f.client}%`, f.client));
   if (f.writer) (w.push(`${a}writeid = ?`), p.push(f.writer));
   if (f.search) (w.push(`${a}project_name LIKE ?`), p.push(`%${f.search}%`));
   if (f.po_number) (w.push(`${a}po_number = ?`), p.push(f.po_number));
   if (f.invoice === "발행") w.push(`${a}invoice_price > 0`);
   else if (f.invoice === "미발행") w.push(`(${a}invoice_price = 0 OR ${a}invoice_price IS NULL)`);
-  if (f.confirm === "K") w.push(`(${a}confirm_manager = 'Y' AND ${a}confirm_kuckjang = 'N')`);
-  else if (f.confirm === "A") w.push(`(${a}confirm_manager = 'Y' AND ${a}confirm_admin = 'N')`);
-  else if (f.confirm === "Y") w.push(`(${a}confirm_admin = 'Y' AND ${a}confirm_ceo = 'N')`);
-  if (f.start_date && f.end_date) (w.push(`${a}project_edate >= ? AND ${a}project_edate <= ?`), p.push(f.start_date, f.end_date));
+  const no = (c: string) => `(${a}${c} IS NULL OR ${a}${c} <> 'Y')`;
+  if (f.confirm === "K") w.push(`(${a}confirm_manager = 'Y' AND ${no("confirm_kuckjang")} AND ${no("confirm_admin")})`);
+  else if (f.confirm === "A") w.push(`(${a}confirm_manager = 'Y' AND ${no("confirm_admin")})`);
+  else if (f.confirm === "Y") w.push(`(${a}confirm_admin = 'Y' AND ${no("confirm_ceo")})`);
+  // 시작일·종료일 한쪽만 넣어도 검색된다
+  const from = parseYmd(f.start_date);
+  const to = parseYmd(f.end_date);
+  if (from) (w.push(`${a}project_edate >= ?`), p.push(isoOf(from)));
+  if (to) (w.push(`${a}project_edate <= ?`), p.push(`${isoOf(to)} 23:59:59`));
   if (!isMgmt(m)) {
     w.push(`((${a}team = ? AND ${a}subteam = ?) OR ${a}common_project = 'common')`);
     p.push(m.neo_team ?? "", m.neo_subteam ?? "");
@@ -109,6 +117,12 @@ export async function projectTotals(f: ProjectFilter, m: Member, adminOnly: bool
   };
 }
 
+/** 프로젝트 내용 지문에 쓰는 칸 (두 사람이 같은 프로젝트를 고칠 때 덮어쓰기 막기) */
+export const PROJECT_VER = [
+  "client", "client_name", "team", "subteam", "project_quotation", "project_date", "project_place", "project_target", "project_name",
+  "po_gbn", "po_number", "description", "common_project", "invoice_money", "invoice_date", "confirm_admin", "confirm_ceo",
+];
+
 export const getProject = (proNum: number, db: Db = pool()) =>
   one<Project>("SELECT * FROM fone_project WHERE pro_num = ?", [proNum], db);
 
@@ -132,67 +146,114 @@ export type ProjectInput = {
   code?: string;
 };
 
-/** 이 연도 접두어로 쓰인 가장 큰 번호 (행사명 앞 [YYNNN]) */
+/**
+ * 이 연도 접두어로 쓰인 가장 큰 번호 (행사명 앞 [YYNNN]).
+ * 다섯 자리 번호만 본다. 누가 [260001]처럼 여섯 자리를 직접 적어도 다음 번호가 여섯 자리로 튀지 않게 한다.
+ * 그해 999번까지 다 쓴 뒤에만 여섯 자리로 넘어간다.
+ */
 export async function maxCodeForYear(prefix: string, db: Db = pool()): Promise<number | null> {
-  const list = await rows<{ c: string }>(
-    `SELECT REGEXP_SUBSTR(project_name, '[0-9]{5,}') c FROM fone_project WHERE project_name REGEXP ?`,
-    [`^[[:space:]]*\\[${prefix}[0-9]{3,}\\]`],
+  const list = await rows<{ project_name: string | null }>(
+    "SELECT project_name FROM fone_project WHERE project_name LIKE ?",
+    [`%[${prefix}%`],
     db,
   );
-  const nums = list.map((x) => Number(x.c)).filter((n) => Number.isFinite(n));
-  return nums.length ? Math.max(...nums) : null;
+  const codes = list.map((x) => splitCode(x.project_name).code).filter((c) => c.startsWith(prefix));
+  const five = codes.filter((c) => c.length === prefix.length + 3).map(Number);
+  const maxFive = five.length ? Math.max(...five) : null;
+  if (maxFive === null || !String(maxFive).endsWith("999")) return maxFive;
+  const longer = codes.filter((c) => c.length > prefix.length + 3).map(Number);
+  return longer.length ? Math.max(...longer) : maxFive;
 }
 
-/** 다음 등록 때 받을 번호 미리보기 (실제 번호는 저장할 때 다시 정한다) */
+let seqReady = false;
+/**
+ * 발번 기록 표가 없으면 만든다(sql/005 와 같은 정의). 배포만 다시 한 서버에서도 바로 동작하게 한다.
+ * 표 만들기는 진행 중인 트랜잭션을 끝내 버리므로, 반드시 트랜잭션을 시작하기 전에 부른다.
+ */
+export async function ensureCodeSeq() {
+  if (seqReady) return;
+  await exec(
+    `CREATE TABLE IF NOT EXISTS app_project_code_seq (
+       prefix VARCHAR(6) NOT NULL PRIMARY KEY,
+       last_no INT NOT NULL,
+       updated_at DATETIME NOT NULL
+     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  );
+  seqReady = true;
+}
+
+/**
+ * 이 해에 지금까지 내준 가장 큰 번호: 남아 있는 프로젝트의 번호와 발번 기록 중 큰 쪽.
+ * 발번 기록(app_project_code_seq)은 프로젝트를 지워도 내려가지 않아, 지운 번호가 다시 나오지 않는다.
+ */
+export async function issuedMax(prefix: string, db: Db = pool()): Promise<number | null> {
+  const live = await maxCodeForYear(prefix, db);
+  const seq = await one<{ last_no: number }>("SELECT last_no FROM app_project_code_seq WHERE prefix = ?", [prefix], db);
+  const kept = seq ? Number(seq.last_no) : null;
+  if (live === null) return kept;
+  return kept === null ? live : Math.max(live, kept);
+}
+
+/** 번호를 내줬거나(등록·복사) 번호가 있던 프로젝트를 지울 때 발번 기록을 올린다 */
+export async function markIssued(code: string, db: Db = pool()) {
+  if (!/^\d{5,9}$/.test(code)) return;
+  await exec(
+    `INSERT INTO app_project_code_seq (prefix, last_no, updated_at) VALUES (?,?,?)
+     ON DUPLICATE KEY UPDATE last_no = GREATEST(last_no, VALUES(last_no)), updated_at = VALUES(updated_at)`,
+    [code.slice(0, 2), Number(code), nowKst()],
+    db,
+  );
+}
+
+/** 번호의 해: 행사 시작일의 해(두 자리). 시작일이 없으면 등록하는 해 */
+export const codePrefixFor = (startDate: string | null | undefined, at: string) => {
+  const d = parseYmd((startDate ?? "").slice(0, 10));
+  return d ? isoOf(d).slice(2, 4) : yearPrefix(at);
+};
+
+/** 다음 등록 때 받을 번호 미리보기 (실제 번호는 저장할 때 다시 정한다). at 의 해 기준 */
 export async function previewNextCode(at: string = nowKst()) {
+  await ensureCodeSeq();
   const prefix = yearPrefix(at);
-  return nextCode(prefix, await maxCodeForYear(prefix));
+  return nextCode(prefix, await issuedMax(prefix));
 }
 
-/** 옛 write_ok: project_date = "시작-종료", project_edate = 시작일 */
-export function projectDates(start: string, end: string) {
-  const s = start.trim();
-  const e = end.trim();
-  const project_date = e ? `${s}-${e}` : s;
-  const iso = s.replace(/[./]/g, "-");
-  const project_edate = /^\d{4}-\d{1,2}-\d{1,2}$/.test(iso) ? iso : null;
-  return { project_date, project_edate };
+/**
+ * 옛 write_ok: project_date = "시작-종료"(점 형식 2026.04.06-2026.04.07), project_edate = 시작일.
+ * 시작일이 없으면 null (옛 자료 중 행사일이 빈 건을 고칠 때 날짜는 그대로 둔다).
+ */
+export function projectDates(start: string, end: string): { project_date: string; project_edate: string } | null {
+  const s = parseYmd(start);
+  if (!s) return null;
+  const e = parseYmd(end);
+  return { project_date: e ? `${dotOf(s)}-${dotOf(e)}` : dotOf(s), project_edate: isoOf(s) };
 }
 
 export function splitProjectDate(v: string | null) {
   const t = (v ?? "").trim();
-  const m = t.match(/^(\d{4}[./-]\d{1,2}[./-]\d{1,2})\s*-\s*(\d{4}[./-]\d{1,2}[./-]\d{1,2})$/);
+  const m = t.match(/^(\d{4}[./-]\d{1,2}[./-]\d{1,2})\s*[-~]\s*(\d{4}[./-]\d{1,2}[./-]\d{1,2})$/);
   if (m) return { start: m[1], end: m[2] };
   return { start: t, end: "" };
 }
 
-/**
- * 프로젝트 등록 + 자동 채번. 두 사람이 동시에 등록해도 번호가 겹치지 않도록 이름 잠금(GET_LOCK) 안에서
- * 가장 큰 번호를 읽고 저장까지 끝낸다.
- */
-export async function insertProject(v: ProjectInput, writer: string, at: string = nowKst()): Promise<{ id: number; code: string }> {
-  const d = projectDates(v.start_date, v.end_date);
+/** 법인카드 표에 복사해 두는 행사일: 시작일 10자 (옛 자료와 같은 형식, 칸이 CHAR(10)) */
+export const eventDateOf = (projectDate: string | null) => toDot(splitProjectDate(projectDate).start);
+
+const INSERT_SQL = `INSERT INTO fone_project (writeid, client, client_kor, client_name, team, subteam, project_quotation, project_date,
+           project_edate, project_place, project_target, project_name, po_gbn, po_number, description, common_project, project_appdate)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
+
+/** 번호 잠금 안에서 일을 한다. 두 사람이 동시에 등록해도 번호가 겹치지 않는다. */
+async function withCodeLock<T>(fn: (conn: import("mysql2/promise").PoolConnection) => Promise<T>): Promise<T> {
   const conn = await pool().getConnection();
   try {
     const lock = await one<{ ok: number }>("SELECT GET_LOCK('plant8_project_code', 10) ok", [], conn);
-    if (Number(lock?.ok) !== 1) throw new Error("프로젝트 번호를 정하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+    if (Number(lock?.ok) !== 1) throw new FormError("다른 사람이 프로젝트를 등록하는 중이라 번호를 정하지 못했습니다. 잠시 뒤 다시 저장해 주세요.");
     try {
       await conn.beginTransaction();
-      const prefix = yearPrefix(at);
-      const code = v.code || nextCode(prefix, await maxCodeForYear(prefix, conn));
-      const r = await exec(
-        `INSERT INTO fone_project (writeid, client, client_kor, client_name, team, subteam, project_quotation, project_date,
-           project_edate, project_place, project_target, project_name, po_gbn, po_number, description, common_project, project_appdate)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [
-          writer, v.client, v.client_kor, v.client_name, v.team, v.subteam, v.project_quotation, d.project_date,
-          d.project_edate, v.project_place, v.project_target, composeName(code, splitCode(v.project_name).rest), v.po_gbn,
-          v.po_number, v.description, v.common_project, at,
-        ],
-        conn,
-      );
+      const out = await fn(conn);
       await conn.commit();
-      return { id: r.insertId, code };
+      return out;
     } catch (e) {
       await conn.rollback();
       throw e;
@@ -204,35 +265,121 @@ export async function insertProject(v: ProjectInput, writer: string, at: string 
   }
 }
 
-/** 수정 때 번호는 그대로 둔다. 직접 적은 번호가 있으면 그 번호로 바꾼다. */
-export async function updateProject(proNum: number, v: ProjectInput) {
+export type InvoiceItem = { money: string; date: string };
+
+/** 프로젝트 등록 + 자동 채번 (+ 계산서). 한 트랜잭션이라 계산서 저장이 실패하면 프로젝트도 남지 않는다. */
+export async function insertProject(
+  v: ProjectInput,
+  writer: string,
+  invoices: InvoiceItem[] | null = null,
+  at: string = nowKst(),
+): Promise<{ id: number; code: string }> {
   const d = projectDates(v.start_date, v.end_date);
-  const cur = await getProject(proNum);
-  const code = v.code || splitCode(cur?.project_name).code;
-  const name = composeName(code, splitCode(v.project_name).rest);
-  await exec(
-    `UPDATE fone_project SET client=?, client_kor=?, client_name=?, team=?, subteam=?, project_quotation=?, project_date=?,
-       project_edate=?, project_place=?, project_target=?, project_name=?, po_gbn=?, po_number=?, description=?, common_project=?
-     WHERE pro_num = ?`,
-    [
-      v.client, v.client_kor, v.client_name, v.team, v.subteam, v.project_quotation, d.project_date, d.project_edate,
-      v.project_place, v.project_target, name, v.po_gbn, v.po_number, v.description, v.common_project, proNum,
-    ],
-  );
+  await ensureCodeSeq();
+  return withCodeLock(async (conn) => {
+    // 번호의 해는 행사 시작일 기준: 내년에 시작하는 행사는 내년 번호를 받는다
+    const prefix = codePrefixFor(d?.project_edate, at);
+    const code = nextCode(prefix, await issuedMax(prefix, conn));
+    await markIssued(code, conn);
+    const r = await exec(
+      INSERT_SQL,
+      [
+        writer, v.client, v.client_kor, v.client_name, v.team, v.subteam, v.project_quotation, d?.project_date ?? "",
+        d?.project_edate ?? null, v.project_place, v.project_target, composeName(code, splitCode(v.project_name).rest), v.po_gbn,
+        v.po_number, v.description, v.common_project, at,
+      ],
+      conn,
+    );
+    if (invoices) await updateInvoices(r.insertId, invoices, conn);
+    return { id: r.insertId, code };
+  });
 }
 
-/** 계산서는 경영관리만. 옛 형식 그대로 JSON 배열 문자열 + 합계 */
-export async function updateInvoices(proNum: number, items: { money: string; date: string }[]) {
+/**
+ * 수정. 번호는 한 번 정해지면 바꾸지 않는다(v.code 는 보지 않는다).
+ * 행사명·행사일이 바뀌면 법인카드 사용 내역에 복사해 둔 행사명·행사일도 같이 고친다.
+ */
+export async function updateProject(proNum: number, v: ProjectInput, invoices: InvoiceItem[] | null = null) {
+  const d = projectDates(v.start_date, v.end_date);
+  await tx(async (c) => {
+    const cur = await getProject(proNum, c);
+    const code = splitCode(cur?.project_name).code;
+    const name = composeName(code, splitCode(v.project_name).rest);
+    await exec(
+      `UPDATE fone_project SET client=?, client_kor=?, client_name=?, team=?, subteam=?, project_quotation=?,
+         project_place=?, project_target=?, project_name=?, po_gbn=?, po_number=?, description=?, common_project=?
+       WHERE pro_num = ?`,
+      [
+        v.client, v.client_kor, v.client_name, v.team, v.subteam, v.project_quotation,
+        v.project_place, v.project_target, name, v.po_gbn, v.po_number, v.description, v.common_project, proNum,
+      ],
+      c,
+    );
+    if (d) await exec("UPDATE fone_project SET project_date = ?, project_edate = ? WHERE pro_num = ?", [d.project_date, d.project_edate, proNum], c);
+    const after = await getProject(proNum, c);
+    await exec("UPDATE CARD_USED SET event_tit = ?, event_date = ? WHERE event_num = ?", [
+      (after?.project_name ?? "").slice(0, 200),
+      eventDateOf(after?.project_date ?? null),
+      proNum,
+    ], c);
+    if (invoices) await updateInvoices(proNum, invoices, c);
+  });
+}
+
+/**
+ * 프로젝트 복사 (옛 get_project_copy): 내용과 견적 줄을 새 프로젝트로 복사한다.
+ * 새 번호를 받고, 승인·계산서는 비우며, 줄은 모두 '페이먼트등록' 상태로 시작한다. 법인카드 줄은 복사하지 않는다.
+ */
+export async function copyProject(src: Project, writer: string, at: string = nowKst()): Promise<{ id: number; code: string; lines: number }> {
+  await ensureCodeSeq();
+  return withCodeLock(async (conn) => {
+    const edate = parseYmd((src.project_edate ?? "").slice(0, 10));
+    const prefix = codePrefixFor(edate ? isoOf(edate) : null, at);
+    const code = nextCode(prefix, await issuedMax(prefix, conn));
+    await markIssued(code, conn);
+    const r = await exec(
+      INSERT_SQL,
+      [
+        writer, src.client, src.client_kor, src.client_name, src.team, src.subteam, src.project_quotation, src.project_date ?? "",
+        edate ? isoOf(edate) : null, src.project_place, src.project_target, composeName(code, splitCode(src.project_name).rest),
+        src.po_gbn === "Y" ? "Y" : "N", src.po_number, src.description, src.common_project === "common" ? "common" : "team", at,
+      ],
+      conn,
+    );
+    const c = await exec(
+      `INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
+         quo_expect, quo_execute, quo_benefit, quo_company, quo_remark, writeID, app_date, pay_status)
+       SELECT ?, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
+         quo_expect, quo_execute, quo_benefit, quo_company, quo_remark, ?, ?, '페이먼트등록'
+       FROM QUOTATION_LINE WHERE pro_num = ? AND card_num IS NULL AND (pay_status IS NULL OR pay_status <> '법카사용') ORDER BY num ASC`,
+      [r.insertId, writer, at, src.pro_num],
+      conn,
+    );
+    return { id: r.insertId, code, lines: c.affectedRows };
+  });
+}
+
+/** 계산서 금액 칸의 맨 앞 숫자 (뒤에 붙은 메모는 뺀다) */
+export function leadingAmount(v: string): number {
+  const hit = /^\s*(-?[\d,]+)/.exec(v);
+  if (!hit) return 0;
+  const n = parseInt(hit[1].replace(/,/g, ""), 10);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** 계산서는 경영관리만. 옛 형식 그대로 JSON 배열 문자열(금액은 쉼표, 발행일은 점 형식) + 합계 */
+export async function updateInvoices(proNum: number, items: InvoiceItem[], db: Db = pool()) {
   const kept = items.filter((i) => i.money.trim() || i.date.trim());
   const money = kept.map((i) => i.money.trim());
   const dates = kept.map((i) => i.date.trim());
-  const total = money.reduce((s, x) => s + (parseInt(x.replace(/[^0-9]/g, ""), 10) || 0), 0);
+  // 합계에는 맨 앞 숫자만 넣는다. "22,629,017(카결 28,999,000)"처럼 뒤에 메모가 붙은 옛 자료가 있다.
+  const total = money.reduce((s, x) => s + leadingAmount(x), 0);
   await exec("UPDATE fone_project SET invoice_money = ?, invoice_date = ?, invoice_price = ? WHERE pro_num = ?", [
     JSON.stringify(money),
     JSON.stringify(dates),
     total,
     proNum,
-  ]);
+  ], db);
 }
 
 export function parseInvoices(p: Pick<Project, "invoice_money" | "invoice_date">) {
@@ -260,26 +407,54 @@ export async function childCounts(proNum: number) {
   return { lines: Number(r?.n_lines ?? 0), payments: Number(r?.n_payments ?? 0), cards: Number(r?.n_cards ?? 0) };
 }
 
-export const deleteProject = (proNum: number) => exec("DELETE FROM fone_project WHERE pro_num = ?", [proNum]);
+/** 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다 */
+export const deleteProject = async (proNum: number) => {
+  await ensureCodeSeq();
+  return tx(async (c) => {
+    const cur = await getProject(proNum, c);
+    await markIssued(splitCode(cur?.project_name).code, c);
+    return exec("DELETE FROM fone_project WHERE pro_num = ?", [proNum], c);
+  });
+};
 
 const FLAG = { manager: "confirm_manager", leader: "confirm_kuckjang", admin: "confirm_admin", ceo: "confirm_ceo" } as const;
 
-export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, reason = "") {
-  await tx(async (c) => {
-    await exec(`UPDATE fone_project SET ${FLAG[step]} = 'Y' WHERE pro_num = ?`, [proNum], c);
-    await logApproval("project", proNum, proNum, step, actor, reason, c);
+/**
+ * 승인 한 단계. 이미 누가 눌러 처리된 단계면 false (두 번 눌러도 기록이 두 번 남지 않는다).
+ * alsoLeader: 승인요청한 담당자가 그 팀 팀장이면 팀장 승인까지 한 번에 끝낸다.
+ */
+export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, alsoLeader = false): Promise<boolean> {
+  return tx(async (c) => {
+    const col = FLAG[step];
+    const r = await exec(`UPDATE fone_project SET ${col} = 'Y' WHERE pro_num = ? AND (${col} IS NULL OR ${col} <> 'Y')`, [proNum], c);
+    if (!r.affectedRows) return false;
+    await logApproval("project", proNum, proNum, step, actor, "", c);
+    if (alsoLeader) {
+      await exec("UPDATE fone_project SET confirm_kuckjang = 'Y' WHERE pro_num = ?", [proNum], c);
+      await logApproval("project", proNum, proNum, "leader", actor, "담당자가 팀장이라 함께 승인", c);
+    }
+    return true;
   });
 }
 
-export async function resetProjectFlags(proNum: number, actor: Member, reason = "") {
-  await tx(async (c) => {
-    await exec(
-      "UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ?",
+export async function resetProjectFlags(proNum: number, actor: Member, reason = ""): Promise<boolean> {
+  return tx(async (c) => {
+    const r = await exec(
+      "UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ? AND confirm_ceo = 'Y'",
       [proNum],
       c,
     );
+    if (!r.affectedRows) return false;
     await logApproval("project", proNum, proNum, "ceoCancel", actor, reason, c);
+    return true;
   });
+}
+
+/** 프로젝트 목록 년도 칸: 자료가 있는 가장 이른 해부터 내년까지 */
+export async function projectYears(thisYear: number): Promise<string[]> {
+  const r = await one<{ y: number | null }>("SELECT MIN(YEAR(project_edate)) y FROM fone_project WHERE YEAR(project_edate) >= 2000");
+  const from = Math.min(Number(r?.y) || thisYear, thisYear);
+  return Array.from({ length: thisYear + 1 - from + 1 }, (_, i) => String(from + i));
 }
 
 /** 법인카드 등록 때 고르는 행사: 관리팀 승인 전 프로젝트 (옛 Client_m 285행) */
@@ -308,8 +483,8 @@ export async function logApproval(
 }
 
 export const approvalLog = (target: "project" | "payment", num: number) =>
-  rows<{ action: string; actor_name: string; reason: string | null; created_at: string }>(
-    "SELECT action, actor_name, reason, created_at FROM app_approval_log WHERE target = ? AND target_num = ? ORDER BY id ASC",
+  rows<{ action: string; actor_id: string; actor_name: string; reason: string | null; created_at: string }>(
+    "SELECT action, actor_id, actor_name, reason, created_at FROM app_approval_log WHERE target = ? AND target_num = ? ORDER BY id ASC",
     [target, num],
   );
 

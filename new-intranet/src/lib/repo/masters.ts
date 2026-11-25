@@ -1,4 +1,4 @@
-import { exec, one, rows } from "../db";
+import { exec, one, rows, tx } from "../db";
 
 /* ───── 클라이언트 fone_client ───── */
 export type Client = { num: number; partner_name: string | null; partner_id: string | null };
@@ -18,8 +18,23 @@ export const searchClients = (q: string) =>
   ]);
 export const insertClient = (name: string, id: string) =>
   exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [name, id]);
-/** 옛 화면처럼 수정 때는 이름을 바꾸지 않고 코드만 바꾼다 */
-export const updateClient = (num: number, id: string) => exec("UPDATE fone_client SET partner_id = ? WHERE num = ?", [id, num]);
+export const clientByCode = (code: string) => one<Client>("SELECT * FROM fone_client WHERE partner_id = ? ORDER BY num ASC LIMIT 1", [code]);
+/** 옛 화면처럼 수정 때는 이름을 바꾸지 않고 코드만 바꾼다. 프로젝트에 적힌 코드도 같이 바꿔 연결이 끊기지 않게 한다. */
+export async function updateClient(num: number, id: string): Promise<number> {
+  return tx(async (c) => {
+    const cur = await one<Client>("SELECT * FROM fone_client WHERE num = ?", [num], c);
+    if (!cur) return 0;
+    await exec("UPDATE fone_client SET partner_id = ? WHERE num = ?", [id, num], c);
+    const old = (cur.partner_id ?? "").trim();
+    if (!old || old === id) return 0;
+    const others = await one<{ n: number }>("SELECT COUNT(*) n FROM fone_client WHERE partner_id = ? AND num <> ?", [old, num], c);
+    if (Number(others?.n ?? 0) > 0) return 0; // 같은 코드를 쓰는 다른 클라이언트가 있으면 프로젝트는 건드리지 않는다
+    const r = await exec("UPDATE fone_project SET client = ? WHERE client = ?", [id, old], c);
+    return r.affectedRows;
+  });
+}
+export const clientProjectCount = async (code: string) =>
+  Number((await one<{ n: number }>("SELECT COUNT(*) n FROM fone_project WHERE client = ?", [code]))?.n ?? 0);
 export const deleteClient = (num: number) => exec("DELETE FROM fone_client WHERE num = ?", [num]);
 
 /* ───── 업체 fone_partners ───── */
@@ -43,9 +58,9 @@ export const listPartners = (q = "", offset = 0, limit = 30) =>
 export const countPartners = async (q = "") =>
   (await one<{ n: number }>("SELECT COUNT(*) n FROM fone_partners WHERE (? = '' OR company LIKE ?)", [q, `%${q}%`]))?.n ?? 0;
 export const getPartner = (num: number) => one<Partner>("SELECT * FROM fone_partners WHERE num = ?", [num]);
-/** 지급요청서의 예금주·계좌 자동 채움 (옛 get_quotaion_partner: 업체명이 정확히 같은 첫 행) */
-export const partnerByCompany = (company: string) =>
-  one<Partner>("SELECT * FROM fone_partners WHERE company = ? ORDER BY num ASC LIMIT 1", [company]);
+/** 지급요청서의 예금주·계좌 자동 채움: 업체명이 정확히 같은 등록 업체 모두 (같은 이름이 여럿이면 화면에서 고르게 한다) */
+export const partnersByCompany = (company: string) =>
+  rows<Partner>("SELECT * FROM fone_partners WHERE company = ? ORDER BY num ASC", [company]);
 export const searchPartners = (q: string) =>
   rows<Pick<Partner, "num" | "company">>("SELECT num, company FROM fone_partners WHERE company LIKE ? ORDER BY company LIMIT 20", [
     `%${q}%`,
@@ -55,11 +70,33 @@ export const insertPartner = (v: PartnerInput) =>
     "INSERT INTO fone_partners (company, contact_name, contact_phone, contact_hphone, account_number) VALUES (?, ?, ?, ?, ?)",
     [v.company, v.contact_name, v.contact_phone, v.contact_hphone, v.account_number],
   );
-export const updatePartner = (num: number, v: PartnerInput) =>
-  exec(
-    "UPDATE fone_partners SET company = ?, contact_name = ?, contact_phone = ?, contact_hphone = ?, account_number = ? WHERE num = ?",
-    [v.company, v.contact_name, v.contact_phone, v.contact_hphone, v.account_number, num],
-  );
+/**
+ * 업체 수정. 업체명을 바꾸면, 아직 지급요청서를 쓰지 않은('페이먼트등록') 견적 줄의 업체명도 같이 바꿔
+ * 자동 채움이 끊기지 않게 한다. (같은 이름의 등록 업체가 또 있으면 줄은 건드리지 않는다)
+ */
+export async function updatePartner(num: number, v: PartnerInput): Promise<number> {
+  return tx(async (c) => {
+    const cur = await one<Partner>("SELECT * FROM fone_partners WHERE num = ?", [num], c);
+    await exec(
+      "UPDATE fone_partners SET company = ?, contact_name = ?, contact_phone = ?, contact_hphone = ?, account_number = ? WHERE num = ?",
+      [v.company, v.contact_name, v.contact_phone, v.contact_hphone, v.account_number, num],
+      c,
+    );
+    const old = (cur?.company ?? "").trim();
+    const neo = (v.company ?? "").trim();
+    if (!old || !neo || old === neo) return 0;
+    const same = await one<{ n: number }>("SELECT COUNT(*) n FROM fone_partners WHERE company = ? AND num <> ?", [old, num], c);
+    if (Number(same?.n ?? 0) > 0) return 0;
+    const r = await exec(
+      "UPDATE QUOTATION_LINE SET quo_company = ? WHERE quo_company = ? AND (pay_status IS NULL OR pay_status IN ('페이먼트등록','페이먼트'))",
+      [neo, old],
+      c,
+    );
+    return r.affectedRows;
+  });
+}
+export const partnerLineCount = async (company: string) =>
+  Number((await one<{ n: number }>("SELECT COUNT(*) n FROM QUOTATION_LINE WHERE quo_company = ?", [company]))?.n ?? 0);
 export const deletePartner = (num: number) => exec("DELETE FROM fone_partners WHERE num = ?", [num]);
 
 /* ───── 법인카드 fone_card ───── */
@@ -68,8 +105,21 @@ export const listCards = () => rows<Card>("SELECT * FROM fone_card ORDER BY num 
 export const getCard = (num: number) => one<Card>("SELECT * FROM fone_card WHERE num = ?", [num]);
 export const insertCard = (name: string, cardNum: string) =>
   exec("INSERT INTO fone_card (card_name, card_num) VALUES (?, ?)", [name, cardNum]);
-export const updateCard = (num: number, name: string, cardNum: string) =>
-  exec("UPDATE fone_card SET card_name = ?, card_num = ? WHERE num = ?", [name, cardNum, num]);
+/** 카드 수정. 카드번호를 바꾸면 사용 내역·견적 줄에 적힌 카드번호도 같이 바꾼다 (목록에서 카드 이름이 사라지지 않게). */
+export async function updateCard(num: number, name: string, cardNum: string): Promise<number> {
+  return tx(async (c) => {
+    const cur = await one<Card>("SELECT * FROM fone_card WHERE num = ?", [num], c);
+    await exec("UPDATE fone_card SET card_name = ?, card_num = ? WHERE num = ?", [name, cardNum, num], c);
+    const old = (cur?.card_num ?? "").trim();
+    if (!old || old === cardNum) return 0;
+    const r = await exec("UPDATE CARD_USED SET card_gbn = ? WHERE card_gbn = ?", [cardNum, old], c);
+    await exec("UPDATE QUOTATION_LINE SET quo_company = ? WHERE quo_company = ? AND card_num IS NOT NULL", [cardNum, old], c);
+    return r.affectedRows;
+  });
+}
+export const cardUseCount = async (cardNum: string) =>
+  Number((await one<{ n: number }>("SELECT COUNT(*) n FROM CARD_USED WHERE card_gbn = ?", [cardNum]))?.n ?? 0);
+export const cardByNumber = (cardNum: string) => one<Card>("SELECT * FROM fone_card WHERE card_num = ? LIMIT 1", [cardNum]);
 export const deleteCard = (num: number) => exec("DELETE FROM fone_card WHERE num = ?", [num]);
 
 /* ───── 비용 분류 REPORT_CATEGORY1/2 ───── */

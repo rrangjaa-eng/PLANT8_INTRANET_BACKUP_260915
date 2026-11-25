@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  canDeleteCardUse, canDeleteProject, canEditCardUse, lineAmounts, lineEditable, parseQuoNums, paymentActions, paymentEditable,
-  paymentTransition, profitRate, projectActions, requestTransition,
+  canDeleteCardUse, canDeleteProject, canEditCardUse, canEditProject, lineAmounts, lineEditable, parseQuoNums, paymentActions, paymentEditable,
+  paymentRequestable, paymentTransition, profitRate, projectActions, requestTransition,
 } from "@/lib/rules";
 import { canSeeProject, type Member } from "@/lib/roles";
 import { composeName, nextCode, splitCode, validCode, yearPrefix } from "@/lib/projectCode";
@@ -39,6 +39,19 @@ describe("프로젝트 4단 승인", () => {
     expect(projectActions(ceo, flags("YYYN"), null)).toEqual(["ceo"]);
     expect(projectActions(ceo, flags("YYYY"), null)).toEqual(["ceoCancel"]);
   });
+  it("공통 프로젝트라도 담당 팀 팀장만 팀장 승인, 팀장 승인 전에는 관리팀 승인 불가", () => {
+    const other = m({ neo_id: "lead2", neo_subteam: "기획2팀", neo_manager: "기획2팀" });
+    expect(projectActions(other, flags("YNNN"), "lead")).toEqual([]);
+    expect(projectActions(admin, flags("YNNN"), "lead")).toEqual([]);
+    expect(projectActions(admin, flags("YYNN"), "lead")).toEqual(["admin"]);
+    // 관리팀 승인 뒤에는 팀장 승인 버튼이 남지 않는다
+    expect(projectActions(leader, flags("YNYN"), "lead")).toEqual([]);
+  });
+  it("관리팀·대표 승인이 끝난 프로젝트는 경영관리만 고친다", () => {
+    expect(canEditProject(staff, { confirm_admin: "N", confirm_ceo: "N" })).toBe(true);
+    expect(canEditProject(staff, { confirm_admin: "Y", confirm_ceo: "N" })).toBe(false);
+    expect(canEditProject(admin, { confirm_admin: "Y", confirm_ceo: "Y" })).toBe(true);
+  });
   it("삭제: 경영관리는 언제나, 작성자는 승인 전에만", () => {
     expect(canDeleteProject(staff, flags("NNNN"))).toBe(true);
     expect(canDeleteProject(staff, flags("YNNN"))).toBe(false);
@@ -58,6 +71,9 @@ describe("견적 줄 잠금", () => {
     const open = { confirm_admin: "N", confirm_ceo: "N" };
     expect(lineEditable({ pay_status: "페이먼트등록" }, open)).toBe(true);
     expect(lineEditable({ pay_status: "관리팀반려" }, open)).toBe(true);
+    expect(lineEditable({ pay_status: "팀장반려" }, open)).toBe(true);
+    expect(lineEditable({ pay_status: "대표반려" }, open)).toBe(true);
+    expect(lineEditable({ pay_status: "임시저장" }, open)).toBe(true);
     expect(lineEditable({ pay_status: "팀장승인요청중" }, open)).toBe(false);
     expect(lineEditable({ pay_status: "법카사용" }, open)).toBe(false);
     expect(lineEditable({ pay_status: "페이먼트등록" }, { confirm_admin: "Y", confirm_ceo: "N" })).toBe(false);
@@ -75,7 +91,7 @@ describe("지급요청", () => {
     expect(requestTransition(ceo, null)).toMatchObject({ REQ_CEO: "Y", lineStatus: "대표승인" });
   });
   it("결재 버튼", () => {
-    expect(paymentActions(leader, pay({}))).toEqual(["leaderApprove"]);
+    expect(paymentActions(leader, pay({}))).toEqual(["leaderApprove", "leaderReject"]);
     expect(paymentActions(leader, pay({ REQ_MANAGER: "Y" }))).toEqual(["leaderReject"]);
     expect(paymentActions(admin, pay({}))).toEqual(["adminApprove", "adminReject", "delete"]);
     expect(paymentActions(admin, pay({ REQ_MANAGER: "Y", REQ_ADMIN: "Y" }))).toEqual(["adminReject", "delete"]);
@@ -97,10 +113,24 @@ describe("지급요청", () => {
     }
     expect(paymentTransition("adminApprove").needsReason).toBe(false);
   });
-  it("팀장 승인 뒤엔 지급요청서 수정 불가", () => {
+  it("어느 단계든 승인이 나면 지급요청서 수정 불가 (팀장 결재가 빠진 채 관리팀·대표 승인이 난 옛 건 포함)", () => {
+    const f = (s: string) => ({ REQ_MANAGER: s[0], REQ_ADMIN: s[1], REQ_CEO: s[2] });
     expect(paymentEditable(null)).toBe(true);
-    expect(paymentEditable({ REQ_MANAGER: "N" })).toBe(true);
-    expect(paymentEditable({ REQ_MANAGER: "Y" })).toBe(false);
+    expect(paymentEditable(f("NNN"))).toBe(true);
+    expect(paymentEditable(f("YNN"))).toBe(false);
+    expect(paymentEditable(f("NYY"))).toBe(false);
+    expect(paymentEditable(f("NNY"))).toBe(false);
+  });
+  it("승인요청은 요청 전·반려 건만 (요청 중인 건을 다시 요청하지 못함)", () => {
+    const f = (s: string, st: string | null) => ({ REQ_MANAGER: s[0], REQ_ADMIN: s[1], REQ_CEO: s[2], PAY_STATUS: st });
+    expect(paymentRequestable(f("NNN", null))).toBe(true);
+    expect(paymentRequestable(f("NNN", "R"))).toBe(true);
+    expect(paymentRequestable(f("NNN", "Y"))).toBe(false);
+    expect(paymentRequestable(f("NYN", null))).toBe(false);
+  });
+  it("관리팀·대표가 직원 건을 대신 요청해도 작성자(직원) 기준으로 팀장 결재부터", () => {
+    // requestTransition 에는 누른 사람이 아니라 작성자를 넣는다
+    expect(requestTransition(staff, "lead")).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", REQ_MANAGER_ID: "lead" });
   });
   it("묶음 번호 해석", () => {
     expect(parseQuoNums("2160, 2161,,x,2163")).toEqual([2160, 2161, 2163]);
@@ -108,10 +138,14 @@ describe("지급요청", () => {
 });
 
 describe("법인카드", () => {
-  it("삭제는 작성자만, 프로젝트 승인이 하나라도 나면 불가", () => {
+  it("삭제: 작성자는 승인요청 전까지, 경영관리는 남의 것도 관리팀 승인 전까지", () => {
     expect(canDeleteCardUse(staff, { writeID: "staff" }, flags("NNNN"))).toBe(true);
     expect(canDeleteCardUse(staff, { writeID: "staff" }, flags("YNNN"))).toBe(false);
-    expect(canDeleteCardUse(admin, { writeID: "staff" }, flags("NNNN"))).toBe(false);
+    expect(canDeleteCardUse(leader, { writeID: "staff" }, flags("NNNN"))).toBe(false);
+    expect(canDeleteCardUse(admin, { writeID: "staff" }, flags("NNNN"))).toBe(true);
+    expect(canDeleteCardUse(ceo, { writeID: "staff" }, flags("YYNN"))).toBe(true);
+    expect(canDeleteCardUse(admin, { writeID: "staff" }, flags("YYYN"))).toBe(false);
+    expect(canDeleteCardUse(admin, { writeID: "staff" }, null)).toBe(true);
   });
   it("수정은 작성자·경영관리, 관리팀 승인 전까지", () => {
     expect(canEditCardUse(admin, { writeID: "staff" }, flags("YYNN"))).toBe(true);
@@ -135,5 +169,32 @@ describe("프로젝트 번호", () => {
     expect(nextCode("26", 261000)).toBe("261001");
     expect(validCode("26001")).toBe(true);
     expect(validCode("2600")).toBe(false);
+    // 여섯 자리 이상을 직접 적으면 자동 번호가 튀므로 받지 않는다
+    expect(validCode("260001")).toBe(false);
   });
 });
+
+describe("날짜·시간 표기 (대한민국 시간, 2026.11.25 19:40)", () => {
+  it("저장된 시각을 점 표기·24시간제로", async () => {
+    const { showStamp, showDate, showDates } = await import("@/lib/dates");
+    expect(showStamp("2026-11-25 19:40:07")).toBe("2026.11.25 19:40");
+    expect(showStamp("2026-11-25T09:05:00")).toBe("2026.11.25 09:05");
+    expect(showStamp("2025-06-01 오후 10:03:47")).toBe("2025.06.01 22:03");
+    expect(showStamp("2025-06-01 오전 12:03:47")).toBe("2025.06.01 00:03");
+    expect(showStamp("2026.9.1")).toBe("2026.09.01");
+    expect(showDate("2026-09-15 13:00:00")).toBe("2026.09.15");
+    expect(showStamp("")).toBe("");
+    expect(showStamp("미정")).toBe("미정");
+    expect(showDates("2026-04-06-2026-04-07")).toBe("2026.04.06-2026.04.07");
+    expect(showDates("2026.4.6")).toBe("2026.04.06");
+    expect(showDates("N/A")).toBe("N/A");
+  });
+  it("서버 시계가 UTC여도 한국 시간으로 기록", async () => {
+    const { nowKst } = await import("@/lib/db");
+    // UTC 11-25 15:30 = 한국 11-26 00:30 (날짜가 넘어가는 경우)
+    expect(nowKst(new Date(Date.UTC(2026, 10, 25, 15, 30, 0)))).toBe("2026-11-26 00:30:00");
+    // UTC 12-31 15:00 = 한국 새해 00:00 (해가 넘어가는 경우)
+    expect(nowKst(new Date(Date.UTC(2026, 11, 31, 15, 0, 0)))).toBe("2027-01-01 00:00:00");
+  });
+});
+

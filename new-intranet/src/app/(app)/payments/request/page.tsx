@@ -2,19 +2,27 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { won, withMsg } from "@/lib/form";
+import { idOf, won, withMsg } from "@/lib/form";
+import { verOf } from "@/lib/action";
+import { showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isMgmt } from "@/lib/roles";
-import { parseQuoNums, paymentEditable, TAX_OPTIONS } from "@/lib/rules";
+import { LINE_STATUS, parseQuoNums, paymentEditable, paymentRequestable, projectLocked, TAX_OPTIONS, taxCalc, toInt } from "@/lib/rules";
+import { TaxMoney } from "@/components/TaxMoney";
+import { accountComplete, partnerAccounts, paymentAccount, syncPartnerAccounts } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
-import { getPayment } from "@/lib/repo/payments";
-import { partnerByCompany } from "@/lib/repo/masters";
+import { getPayment, PAYMENT_VER, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
+import { partnersByCompany } from "@/lib/repo/masters";
 import { approvalLog } from "@/lib/repo/projects";
 import { getMemberById } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { PaymentButtons } from "@/components/PaymentButtons";
 import { PrintButton } from "@/components/PrintButton";
+import { PaymentPrint } from "@/components/PaymentPrint";
+import { PopClose } from "@/components/Pop";
 import { ConfirmButton } from "@/components/Confirm";
-import { requestPaymentAction, savePaymentAction } from "../actions";
+import { PayeeFields } from "@/components/PayeeFields";
+import { Once } from "@/components/Once";
+import { savePaymentAction } from "../actions";
 
 const ACTION: Record<string, string> = {
   request: "승인요청",
@@ -27,7 +35,7 @@ const ACTION: Record<string, string> = {
   delete: "삭제",
 };
 
-const yn = (v: string | null) => ((v ?? "").trim() === "Y" ? "승인" : "-");
+const yes = (v: string | null) => (v ?? "").trim() === "Y";
 
 /** 지급요청서 (옛 preview/paymentwrite 팝업) */
 export default async function PaymentRequestPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -35,84 +43,179 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const raw = await searchParams;
   const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const q = { msg: first(raw.msg), error: first(raw.error) };
-  const existing = first(raw.num) ? await getPayment(Number(first(raw.num))) : undefined;
-  if (first(raw.num) && !existing) redirect(withMsg("/payments", "지급요청서를 찾을 수 없습니다.", "error"));
-  const proNum = existing?.pro_num ?? Number(first(raw.pro_num));
+  const payNum = idOf(first(raw.num));
+  const existing = payNum ? await getPayment(payNum) : undefined;
+  if (first(raw.num) && !existing) redirect(withMsg("/payments", "지급요청서를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.", "error"));
+  if (existing && !(await paymentVisible(me, existing))) redirect(withMsg("/payments", "볼 수 없는 지급요청서입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.", "error"));
+  const proNum = existing?.pro_num ?? idOf(first(raw.pro_num));
   const p = await projectFor(me, proNum);
+  const linesPage = `/projects/${proNum}/lines`;
   const lineNums = existing
     ? parseQuoNums(existing.quo_num)
-    : [...new Set((Array.isArray(raw.line) ? raw.line : [raw.line ?? ""]).map(Number).filter((n) => n > 0))];
-  if (!lineNums.length) redirect(withMsg(`/projects/${proNum}/lines`, "지급요청할 줄을 골라 주세요.", "error"));
+    : [...new Set((Array.isArray(raw.line) ? raw.line : [raw.line ?? ""]).map(idOf).filter((n) => n > 0))];
+  if (!lineNums.length) redirect(withMsg(linesPage, "지급요청할 줄을 골라 주세요. 줄 왼쪽의 선택 칸을 체크한 뒤 「그룹페이먼트」를 누르거나, 줄 오른쪽의 「페이먼트등록」을 누릅니다.", "error"));
   const lines = await getLines(proNum, lineNums);
+
+  if (!existing) {
+    // 새로 쓸 수 없는 경우는 빈 요청서를 보여 주지 않고 페이먼트 화면으로 돌려보내 까닭을 알려 준다
+    if (lines.length !== lineNums.length) redirect(withMsg(linesPage, "고른 줄을 찾을 수 없습니다. 이미 지워졌을 수 있습니다. 다시 골라 주세요.", "error"));
+    for (const l of lines) {
+      const made = await paymentForLine(proNum, l.num);
+      if (made) {
+        if (lines.length === 1 && (await paymentVisible(me, made))) redirect(withMsg(`/payments/request?num=${made.num}`, "이 줄은 이미 지급요청서가 있어 그 요청서를 열었습니다."));
+        if (lines.length === 1) redirect(withMsg(linesPage, `이 줄은 이미 다른 사람이 올린 지급요청서(P.NO ${made.num})가 있습니다.`, "error"));
+        redirect(withMsg(linesPage, `고른 줄 가운데 이미 지급요청서(P.NO ${made.num})가 있는 줄이 있습니다. 그 줄을 빼고 다시 골라 주세요.`, "error"));
+      }
+      const st = (l.pay_status ?? LINE_STATUS.registered).trim();
+      if (st !== LINE_STATUS.registered && st !== "페이먼트") redirect(withMsg(linesPage, `고른 줄 가운데 지급요청할 수 없는 줄(${st})이 있습니다.`, "error"));
+    }
+    const names = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
+    if (names.includes(""))
+      redirect(withMsg(linesPage, projectLocked(p)
+        ? "업체명이 비어 있는 줄은 지급요청할 수 없습니다. 관리팀·대표 승인이 끝난 프로젝트라 줄을 고칠 수 없습니다."
+        : "업체명이 비어 있는 줄은 지급요청할 수 없습니다. 표에서 업체명을 적고 「일괄 저장」한 뒤 다시 눌러 주세요.", "error"));
+    if (names.length > 1) redirect(withMsg(linesPage, `묶음 지급요청은 업체명이 같은 줄끼리만 할 수 있습니다. 고른 줄의 업체: ${names.join(", ")}`, "error"));
+    if (names[0].length > 45) redirect(withMsg(linesPage, `업체명이 ${names[0].length}자입니다. 지급요청서에는 45자까지 들어갑니다. 줄의 업체명을 줄여 주세요.`, "error"));
+    if (lineNums.join(",").length > 45) redirect(withMsg(linesPage, `한 지급요청서에 묶은 줄이 너무 많습니다(${lineNums.length}줄). 줄을 나눠 두 장으로 요청해 주세요.`, "error"));
+  }
+
   const company = existing?.com_name ?? lines[lines.length - 1]?.quo_company ?? "";
-  const partner = !existing && company ? await partnerByCompany(company) : undefined;
-  const writer = existing?.pay_wirteid ? await getMemberById(existing.pay_wirteid) : me;
-  const log = existing ? await approvalLog("payment", existing.num) : [];
+  const lineCompany = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
+  if (!existing) await syncPartnerAccounts();
+  const partners = !existing && company ? await partnersByCompany(company) : [];
+  const accs = await partnerAccounts(partners.map((x) => x.num));
+  // 은행·계좌번호·예금주가 모두 있는 등록 업체만 지급받을 곳이 된다 (사용자 결정 2026-11-25)
+  const payees = partners
+    .map((x) => ({ num: x.num, name: x.contact_name ?? "", phone: x.contact_phone || x.contact_hphone || "", bank: accs.get(x.num)?.bank ?? "", account: accs.get(x.num)?.account ?? "", holder: accs.get(x.num)?.holder ?? "" }))
+    .filter((x) => accountComplete(x));
+  if (!existing && !payees.length)
+    redirect(withMsg(linesPage, partners.length
+      ? `업체 「${company}」의 은행·계좌번호·예금주 가운데 비어 있는 칸이 있어 지급요청을 만들 수 없습니다. 「업체 등록」에서 세 칸을 채운 뒤 다시 눌러 주세요.`
+      : `「${company}」는 「업체 등록」에 없는 업체라 지급요청을 만들 수 없습니다. 업체 등록에서 은행·계좌번호·예금주와 함께 등록한 뒤 다시 눌러 주세요.`, "error"));
+  // 같은 이름의 등록 업체가 여럿이어도 계좌가 모두 같으면 고를 필요가 없다
+  const distinct = new Set(payees.map((x) => `${x.bank}|${x.account}|${x.holder}`)).size;
+  const auto = distinct === 1 ? payees[0] : undefined;
+  const acc = existing ? await paymentAccount(existing.num, existing.pay_account) : { bank: auto?.bank ?? "", account: auto?.account ?? "", holder: auto?.holder ?? "", split: true };
+  const writer = existing?.pay_wirteid ? await getMemberById(existing.pay_wirteid.trim()) : me;
+  const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num)]) : [[], { admin: "", ceo: "" }];
+  // 옛 자료에는 팀장 이름이 비어 있는 승인 건이 있어, 그때는 결재 팀장 계정의 이름을 보여 준다
+  const leaderId = (existing?.REQ_MANAGER_ID ?? "").trim();
+  const leaderName = existing?.REQ_MANAGER_NAME?.trim() || (leaderId ? (await getMemberById(leaderId))?.neo_name ?? leaderId : "");
   const mine = !existing || (existing.pay_wirteid ?? "").trim() === me.neo_id || isMgmt(me);
   const editable = paymentEditable(existing ?? null) && mine;
-  const sumExpect = lines.reduce((s, l) => s + Number(l.quo_expect), 0);
-  const sumExec = lines.reduce((s, l) => s + Number(l.quo_execute), 0);
+  const requestable = editable && (!existing || paymentRequestable(existing));
+  const sumExpect = lines.reduce((s, l) => s + Number(l.quo_expect ?? 0), 0);
+  const sumExec = lines.reduce((s, l) => s + Number(l.quo_execute ?? 0), 0);
   const v = {
-    pay_money: existing?.pay_money ?? (sumExec ? sumExec.toLocaleString("ko-KR") : ""),
-    tax: existing?.tax ?? "없음",
-    pay_name: existing?.pay_name ?? partner?.contact_name ?? "",
-    pay_phone: existing?.pay_phone ?? partner?.contact_phone ?? "",
-    pay_date: existing?.pay_date ?? "",
-    pay_account: existing?.pay_account ?? partner?.account_number ?? "",
+    pay_money: existing?.pay_money ?? (sumExec ? String(sumExec) : ""),
+    tax: existing?.tax || "없음",
+    pay_name: existing?.pay_name ?? auto?.name ?? "",
+    pay_phone: existing?.pay_phone ?? auto?.phone ?? "",
+    pay_date: toIso(existing?.pay_date),
+    pay_account: existing?.pay_account ?? auto?.account ?? "",
     remark: existing?.remark ?? "",
   };
+  const oddDate = !!existing?.pay_date?.trim() && !v.pay_date;
   const back = existing ? `/payments/request?num=${existing.num}` : "";
-  const rejected = (existing?.PAY_STATUS ?? "").trim() === "R";
-  const lastReject = [...log].reverse().find((l) => l.reason);
+  const status = (existing?.PAY_STATUS ?? "").trim();
+  const approved = !!existing && (yes(existing.REQ_MANAGER) || yes(existing.REQ_ADMIN) || yes(existing.REQ_CEO));
+  const rejected = status === "R" && !approved;
+  const lastReject = [...log].reverse().find((l) => l.reason && ["leaderReject", "adminReject", "ceoReset"].includes(l.action));
+  // 세금 구분대로 계산한 금액과 비교한다 (부가세 건을 실행가 합계와 바로 비교하면 늘 다르다고 나왔다)
+  const expectedPay = taxCalc(existing?.tax, sumExec).pay;
+  const moneyDiffers = !!existing && toInt(existing.pay_money) !== expectedPay;
+  // 인쇄 문서용: 세액은 지급 금액과 공급가(실행가 합계)의 차이로 보여 준다(세금 구분이 있고 두 금액이 모두 있을 때만)
+  const printPay = existing ? toInt(existing.pay_money) : 0;
+  const printTax = existing && (existing.tax || "없음") !== "없음" && sumExec > 0 && printPay > 0 && printPay !== sumExec ? won(Math.abs(printPay - sumExec)) : "";
+  const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
+  const taxes = (TAX_OPTIONS as readonly string[]).includes(v.tax) ? TAX_OPTIONS : [...TAX_OPTIONS, v.tax];
 
   return (
-    <div className="report">
+    <div className={existing ? "report has-print" : "report"}>
+      {existing && (
+        <PaymentPrint
+          no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={showDates(p.project_date)} place={p.project_place ?? ""}
+          company={company} writer={writer?.neo_name ?? existing.pay_wirteid ?? ""}
+          supply={won(sumExec)} tax={existing.tax || "없음"} taxAmount={printTax} pay={won(printPay)} payDate={showDate(existing.pay_date)}
+          bank={acc.bank} account={acc.account || (existing.pay_account ?? "")} holder={acc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
+          lines={lines.map((l) => ({ num: l.num, name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), expect: won(l.quo_expect ?? 0), execute: won(l.quo_execute ?? 0) }))}
+          sumExpect={won(sumExpect)} sumExecute={won(sumExec)} remark={existing.remark ?? ""}
+          signs={[
+            { title: "담당", name: writer?.neo_name ?? existing.pay_wirteid ?? "", state: status === "Y" || approved ? "요청" : rejected ? "반려됨" : "요청 전" },
+            { title: "팀장", name: yes(existing.REQ_MANAGER) ? leaderName : "", state: yes(existing.REQ_MANAGER) ? "승인" : "" },
+            { title: "관리팀", name: yes(existing.REQ_ADMIN) ? sign.admin : "", state: yes(existing.REQ_ADMIN) ? "승인" : "" },
+            { title: "대표", name: yes(existing.REQ_CEO) ? sign.ceo : "", state: yes(existing.REQ_CEO) ? "승인" : "" },
+          ]}
+        />
+      )}
       <div className="head noprint">
         <h1>지급요청서 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">새로 쓰기</small>}</h1>
         <div className="row-actions">
           <PrintButton />
-          <Link className="btn" href={`/projects/${p.pro_num}/lines`}>페이먼트로</Link>
-          <Link className="btn" href="/payments">지급요청 목록</Link>
+          <Link className="btn pop-hide" href={linesPage}>페이먼트로</Link>
+          <Link className="btn pop-hide" href="/payments">지급요청 목록</Link>
+          <PopClose />
         </div>
       </div>
+      <h1 className="printonly c">지급요청서{existing ? ` (P.NO ${existing.num})` : ""}</h1>
       <Flash q={q} />
       {rejected && lastReject && (
-        <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {lastReject.created_at}<br />사유: {lastReject.reason}</div>
+        <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}<br />내용을 고친 뒤 「저장하고 승인요청」을 누르면 다시 결재가 시작됩니다.</div>
+      )}
+      {existing && editable && (moneyDiffers || companyDiffers) && (
+        <div className="flash error noprint" role="alert">
+          {moneyDiffers && <>줄의 실행가 합계({won(sumExec)}){taxCalc(existing.tax, 0).kind !== "none" ? `에 ${existing.tax}를 계산한 금액(${won(expectedPay)})` : ""}과 이 요청서의 지급 금액({existing.pay_money?.trim()})이 다릅니다. 줄을 고친 뒤라면 지급 금액을 확인해 주세요.<br /></>}
+          {companyDiffers && <>줄의 업체명({lineCompany.join(", ") || "없음"})이 이 요청서의 업체({existing.com_name})와 다릅니다. 저장하면 줄의 업체명으로 맞춰집니다.</>}
+        </div>
       )}
       <dl className="meta">
         <dt>클라이언트</dt><dd>{p.client_kor}</dd>
         <dt>행사명</dt><dd>{p.project_name}</dd>
-        <dt>행사일</dt><dd>{p.project_date}</dd>
+        <dt>행사일</dt><dd>{showDates(p.project_date)}</dd>
         <dt>장소</dt><dd>{p.project_place}</dd>
-        <dt>업체</dt><dd>{company || <span className="error">업체명이 비어 있습니다. 페이먼트 화면에서 줄의 업체를 먼저 채워 주세요.</span>}</dd>
-        <dt>작성자</dt><dd>{writer?.neo_name}</dd>
+        <dt>업체</dt><dd>{company}</dd>
+        <dt>작성자</dt><dd>{writer?.neo_name ?? existing?.pay_wirteid}</dd>
+        {existing && <><dt>등록일</dt><dd>{showDate(existing.app_date)}</dd></>}
       </dl>
       <table className="tbl-cyan">
-        <thead><tr><th>번호</th><th>항목</th><th className="n">단가</th><th className="n">수량</th><th className="n">견적가</th><th className="n">실행가</th></tr></thead>
+        <thead><tr><th>번호</th><th>항목</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="n">실행가</th></tr></thead>
         <tbody>
           {lines.map((l) => (
-            <tr key={l.num}><td>{l.num}</td><td>{l.cate1_name} / {l.cate2_name}</td><td className="n">{won(l.quo_price)}</td><td className="n">{won(l.quo_soo)}</td><td className="n">{won(l.quo_expect)}</td><td className="n">{won(l.quo_execute)}</td></tr>
+            <tr key={l.num}><td>{l.num}</td><td>{l.cate1_name} / {l.cate2_name}</td><td className="n">{won(l.quo_price ?? 0)}</td><td className="n">{won(l.quo_soo ?? 0)}</td><td className="n">{won(l.quo_day ?? 0)}</td><td className="n">{won(l.quo_expect ?? 0)}</td><td className="n">{won(l.quo_execute ?? 0)}</td></tr>
           ))}
+          {existing && lines.length !== lineNums.length && <tr><td colSpan={7} className="c error">이 요청서에 묶인 줄 가운데 지워진 줄이 있습니다. 요청서를 삭제하고 다시 만들어 주세요.</td></tr>}
         </tbody>
-        <tfoot><tr className="total"><td colSpan={4}>합계</td><td className="n">{won(sumExpect)}</td><td className="n">{won(sumExec)}</td></tr></tfoot>
+        <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n">{won(sumExpect)}</td><td className="n">{won(sumExec)}</td></tr></tfoot>
       </table>
 
       <form action={savePaymentAction} className="panel form-grid">
         <input type="hidden" name="num" value={existing?.num ?? ""} />
         <input type="hidden" name="pro_num" value={p.pro_num} />
+        {existing ? <input type="hidden" name="_ver" value={verOf(existing, PAYMENT_VER)} /> : <Once />}
         {!existing && lineNums.map((n) => <input key={n} type="hidden" name="line" value={n} />)}
-        <fieldset disabled={!editable} className="wide form-grid">
-          <label>지급 금액 *<input className="num" name="pay_money" defaultValue={v.pay_money} required maxLength={45} /></label>
-          <label>세금
-            <select name="tax" defaultValue={v.tax}>{TAX_OPTIONS.map((t) => <option key={t}>{t}</option>)}</select>
+        <fieldset disabled={!editable} className="wide fields">
+          <TaxMoney supply={sumExec} tax={v.tax} pay={existing ? existing.pay_money ?? "" : null} options={taxes} />
+          {existing && editable && !accountComplete(acc) && <p className="wide error">은행·계좌번호·예금주 가운데 비어 있는 칸이 있습니다. 예전 계좌 칸 「{existing.pay_account}」을 보고 채워 주세요. 세 칸이 다 있어야 저장됩니다.</p>}
+          <PayeeFields name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} choices={distinct > 1 ? payees : []} />
+          <label>지급희망일
+            <input type="date" name="pay_date" defaultValue={v.pay_date} min="1990-01-01" max="2100-12-31" />
+            {oddDate && <small className="muted">저장된 값 「{existing?.pay_date}」을 날짜로 읽을 수 없습니다. 다시 골라 주세요.</small>}
           </label>
-          <label>예금주<input name="pay_name" defaultValue={v.pay_name} maxLength={45} /></label>
-          <label>연락처<input name="pay_phone" defaultValue={v.pay_phone} maxLength={45} /></label>
-          <label>지급희망일<input name="pay_date" defaultValue={v.pay_date} placeholder="2026-11-20" maxLength={45} /></label>
-          <label className="wide">계좌<input name="pay_account" defaultValue={v.pay_account} maxLength={200} /></label>
+          <span className="gap" />
           <label className="wide">세부사항 *<textarea name="pay_remark" defaultValue={v.remark} required rows={4} maxLength={2000} placeholder="무엇에 대한 지급인지 적어 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
         </fieldset>
-        {editable && <div className="wide actions"><button className="btn primary" type="submit" disabled={!company}>저장</button></div>}
+        {editable && (
+          <div className="wide actions noprint">
+            {requestable ? (
+              <>
+                <ConfirmButton message="저장하고 승인요청 하시겠습니까?" className="btn primary" name="intent" value="request">저장하고 승인요청</ConfirmButton>
+                <button className="btn" type="submit" name="intent" value="save">저장만 (임시저장)</button>
+              </>
+            ) : (
+              <button className="btn primary" type="submit" name="intent" value="save">저장</button>
+            )}
+          </div>
+        )}
       </form>
 
       {existing && (
@@ -121,24 +224,18 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           <table className="sign">
             <thead><tr><th>담당</th><th>팀장</th><th>관리팀</th><th>대표</th></tr></thead>
             <tbody><tr>
-              <td>{(existing.PAY_STATUS ?? "").trim() === "Y" ? "요청" : rejected ? "반려" : "요청 전"}</td>
-              <td>{yn(existing.REQ_MANAGER)}{(existing.REQ_MANAGER ?? "").trim() === "Y" && existing.REQ_MANAGER_NAME ? ` ${existing.REQ_MANAGER_NAME}` : ""}</td>
-              <td>{yn(existing.REQ_ADMIN)}</td>
-              <td>{yn(existing.REQ_CEO)}</td>
+              <td>{writer?.neo_name ?? existing.pay_wirteid}<br />{status === "Y" || approved ? "요청" : rejected ? "반려됨" : "요청 전"}</td>
+              <td>{yes(existing.REQ_MANAGER) ? <>{leaderName}<br />승인</> : "-"}</td>
+              <td>{yes(existing.REQ_ADMIN) ? <>{sign.admin}<br />승인</> : "-"}</td>
+              <td>{yes(existing.REQ_CEO) ? <>{sign.ceo}<br />승인</> : "-"}</td>
             </tr></tbody>
           </table>
           <div className="row-actions noprint">
-            {editable && (
-              <form action={requestPaymentAction}>
-                <input type="hidden" name="num" value={existing.num} />
-                <ConfirmButton message="승인요청 하시겠습니까?" className="btn primary">승인요청</ConfirmButton>
-              </form>
-            )}
             <PaymentButtons me={me} p={existing} back={back} />
           </div>
           {log.length > 0 && (
             <ul className="log">
-              {log.map((l, i) => <li key={i}>{l.created_at} · {l.actor_name} · {ACTION[l.action] ?? l.action}{l.reason ? ` · 사유: ${l.reason}` : ""}</li>)}
+              {log.map((l, i) => <li key={i}>{showStamp(l.created_at)} · {l.actor_name} · {ACTION[l.action] ?? l.action}{l.reason ? ` · 사유: ${l.reason}` : ""}</li>)}
             </ul>
           )}
         </div>

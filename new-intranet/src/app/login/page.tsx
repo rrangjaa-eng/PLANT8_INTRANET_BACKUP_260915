@@ -1,17 +1,24 @@
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/session";
-import { sp } from "@/lib/form";
+import { safePath, sp } from "@/lib/form";
 import { loginAction } from "./actions";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  if (await currentUser()) redirect("/projects");
   const q = sp(await searchParams);
+  const next = safePath(q.next, "");
+  if (await currentUser()) redirect(next || "/projects");
   return (
     <div className="login">
       <form action={loginAction}>
-        {q.error && <div className="flash error">{q.error}</div>}
+        {q.error && <div className="flash error" role="alert">{q.error}</div>}
+        {!q.error && q.expired === "1" && (
+          <div className="flash msg" role="status">
+            로그인한 지 오래되어 다시 로그인이 필요합니다.{next ? " 로그인하면 하던 화면으로 돌아갑니다." : ""}
+          </div>
+        )}
+        <input type="hidden" name="next" value={next} />
         <label htmlFor="id">ID</label>
-        <input id="id" name="id" autoComplete="username" required autoFocus />
+        <input id="id" name="id" autoComplete="username" required autoFocus maxLength={45} />
         <label htmlFor="pass">PW</label>
         <input id="pass" name="pass" type="password" autoComplete="current-password" required />
         <button type="submit">로그인 하기</button>

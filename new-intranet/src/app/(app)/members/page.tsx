@@ -1,16 +1,18 @@
 import { getMemberByNo, listMembers } from "@/lib/repo/members";
+import { showStamp } from "@/lib/dates";
 import { requireMgmt } from "@/lib/session";
-import { sp } from "@/lib/form";
-import { ALL_SUBTEAMS, SUBTEAMS, TEAMS, managerLabel } from "@/lib/roles";
+import { idOf, sp } from "@/lib/form";
+import { Once } from "@/components/Once";
+import { ALL_SUBTEAMS, SUBTEAMS, managerLabel } from "@/lib/roles";
 import { Flash } from "@/components/Flash";
-import { ConfirmButton } from "@/components/Confirm";
 import { removeMember, saveMember } from "./actions";
+import { DelButton } from "@/components/DelButton";
 
 export default async function MembersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireMgmt();
   const q = sp(await searchParams);
   const list = await listMembers(q.q ?? "");
-  const edit = q.edit ? await getMemberByNo(Number(q.edit)) : undefined;
+  const edit = idOf(q.edit) ? await getMemberByNo(idOf(q.edit)) : undefined;
   const showForm = !!edit || q.new === "1";
   const noMail = list.filter((m) => !m.neo_mail).length;
   return (
@@ -20,26 +22,25 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         {!showForm && <a className="btn primary" href="/members?new=1">직원 등록</a>}
       </div>
       <Flash q={q} />
-      {noMail > 0 && <div className="flash error">메일 주소가 비어 있는 직원이 {noMail}명 있습니다. 반려 메일은 메일 주소가 있어야 나갑니다.</div>}
+      {noMail > 0 && <p className="muted">메일 주소가 비어 있는 직원이 {noMail}명 있습니다. 반려 메일은 메일 주소가 있어야 나갑니다.</p>}
       {showForm && (
         <div className="panel">
           <h2>{edit ? `${edit.neo_name} 수정` : "새 직원"}</h2>
           <form action={saveMember} className="form">
             <input type="hidden" name="neo_no" value={edit?.neo_no ?? ""} />
+            {!edit && <Once />}
             <span className="label">이름</span><input name="neo_name" defaultValue={edit?.neo_name ?? ""} required maxLength={45} />
-            <span className="label">아이디</span><input name="neo_id" defaultValue={edit?.neo_id ?? ""} readOnly={!!edit} required={!edit} maxLength={45} />
-            <span className="label">비밀번호</span><input name="neo_pass" type="password" autoComplete="new-password" placeholder={edit ? "바꿀 때만 입력" : ""} />
+            <span className="label">아이디</span><input name="neo_id" defaultValue={edit?.neo_id ?? ""} readOnly={!!edit} required={!edit} maxLength={45} pattern="[A-Za-z0-9._\-]+" title="영문·숫자와 . _ - 만" autoComplete="off" />
+            <span className="label">비밀번호</span><input name="neo_pass" type="password" autoComplete="new-password" placeholder={edit ? "바꿀 때만 입력 (4자 이상)" : "4자 이상"} required={!edit} minLength={4} />
             <span className="label">메일</span><input name="neo_mail" type="email" defaultValue={edit?.neo_mail ?? ""} maxLength={45} placeholder="반려 메일을 받을 주소" />
-            <span className="label">국</span>
-            <select name="neo_team" defaultValue={edit?.neo_team ?? ""} required>
-              <option value="">선택</option>
-              {TEAMS.map((t) => <option key={t}>{t}</option>)}
-            </select>
             <span className="label">팀</span>
-            <select name="neo_subteam" defaultValue={edit?.neo_subteam ?? ""} required>
-              <option value="">선택</option>
-              {ALL_SUBTEAMS.map((t) => <option key={t}>{t}</option>)}
-            </select>
+            <span>
+              <select name="neo_subteam" defaultValue={edit?.neo_subteam ?? ""} required>
+                <option value="">선택</option>
+                {ALL_SUBTEAMS.map((t) => <option key={t}>{t}</option>)}
+              </select>
+              <small className="muted"> 국은 팀에 따라 정해집니다 (대표·관리팀은 경영관리, 나머지는 기획실).</small>
+            </span>
             <span className="label">팀장 여부</span>
             <select name="neo_manager" defaultValue={edit?.neo_manager ?? ""}>
               <option value="">팀장아님</option>
@@ -69,19 +70,20 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <td>{m.neo_id}</td>
                 <td>{m.neo_team}</td>
                 <td>{m.neo_subteam}</td>
-                <td>{managerLabel(m.neo_manager)}</td>
+                <td>{m.neo_manager ? managerLabel(m.neo_manager) : <span className="muted">-</span>}</td>
                 <td>{m.neo_mail || <span className="chip warn">없음</span>}</td>
                 <td>{Number(m.neo_auth) === 0 ? <span className="chip bad">차단</span> : <span className="chip ok">허용</span>}</td>
-                <td>{m.enter_date}</td>
+                <td>{m.enter_date ? showStamp(String(m.enter_date)) : <span className="muted">없음</span>}</td>
                 <td className="row-actions">
-                  <a className="btn small" href={`/members?edit=${m.neo_no}`}>수정</a>
+                  <a className="btn mini" href={`/members?edit=${m.neo_no}`}>수정</a>
                   <form action={removeMember}>
                     <input type="hidden" name="neo_no" value={m.neo_no} />
-                    <ConfirmButton message={`${m.neo_name} 직원을 삭제하시겠습니까?`} className="btn small danger">삭제</ConfirmButton>
+                    <DelButton message={`${m.neo_name} 직원을 삭제하시겠습니까?`} />
                   </form>
                 </td>
               </tr>
             ))}
+            {!list.length && <tr><td colSpan={9} className="c muted">등록된 직원이 없습니다.</td></tr>}
           </tbody>
         </table>
       </div>

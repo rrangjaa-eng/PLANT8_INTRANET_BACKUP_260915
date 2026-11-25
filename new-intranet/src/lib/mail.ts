@@ -37,9 +37,11 @@ export function rejectMail(opts: {
   return { subject, text };
 }
 
-/** 반려 메일. SMTP가 설정되지 않았거나 받는 사람 메일이 없으면 보내지 않고 기록만 남긴다. */
-export async function sendRejectMail(p: Payment, step: string, actorName: string, reason: string) {
-  const writer = p.pay_wirteid ? await getMemberById(p.pay_wirteid) : undefined;
+export type MailResult = "sent" | "noaddr" | "nosmtp" | "failed";
+
+/** 반려 메일. SMTP가 설정되지 않았거나 받는 사람 메일이 없으면 보내지 않고 기록만 남긴다. 결과를 돌려줘 화면에 알린다. */
+export async function sendRejectMail(p: Payment, step: string, actorName: string, reason: string): Promise<MailResult> {
+  const writer = p.pay_wirteid ? await getMemberById(p.pay_wirteid.trim()) : undefined;
   const project = await getProject(p.pro_num);
   const { subject, text } = rejectMail({
     payment: p,
@@ -50,18 +52,30 @@ export async function sendRejectMail(p: Payment, step: string, actorName: string
     writerName: writer?.neo_name ?? p.pay_wirteid ?? "",
   });
   const to = (writer?.neo_mail ?? "").trim();
-  if (!to) return logMail(p.num, null, subject, "skipped", "작성자 메일 주소가 비어 있음");
-  if (!process.env.SMTP_HOST) return logMail(p.num, to, subject, "skipped", "SMTP 설정 없음");
+  if (!to) {
+    await logMail(p.num, null, subject, "skipped", "작성자 메일 주소가 비어 있음");
+    return "noaddr";
+  }
+  if (!process.env.SMTP_HOST) {
+    await logMail(p.num, to, subject, "skipped", "SMTP 설정 없음");
+    return "nosmtp";
+  }
   try {
     const t = nodemailer.createTransport({
       host: process.env.SMTP_HOST,
       port: Number(process.env.SMTP_PORT || 587),
       secure: Number(process.env.SMTP_PORT) === 465,
       auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
+      // 메일 서버가 대답하지 않아도 결재 화면이 오래 멈추지 않게 한다
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 15000,
     });
     await t.sendMail({ from: process.env.MAIL_FROM || process.env.SMTP_USER, to, subject, text });
     await logMail(p.num, to, subject, "sent");
+    return "sent";
   } catch (e) {
-    await logMail(p.num, to, subject, "failed", e instanceof Error ? e.message : String(e));
+    await logMail(p.num, to, subject, "failed", (e instanceof Error ? e.message : String(e)).slice(0, 500));
+    return "failed";
   }
 }
