@@ -74,7 +74,7 @@ const sum = (items: Invoice[]) => items.reduce((s, i) => s + i.amount, 0);
  * 대조표 한 줄. year: 대조표의 해, projYear: 프로젝트가 속한 해(이월됐으면 이월된 해), eventYear: 행사한 해.
  * 매출 차이의 이유:
  *   그 해 프로젝트   — 앞선 해에 발행한 계산서 = 「작년 선발행」(이월된 프로젝트면 선수금이라 차이가 아니다), 뒤 해 발행 = 「다음 해 발행」
- *   다른 해 프로젝트 — 그 해에 발행한 계산서 = 「작년 행사, 올해 발행」 또는 「내년 행사, 올해 선발행」
+ *   다른 해 프로젝트 — 그 해에 발행한 계산서 = 「작년 행사, 올해 발행」 또는 「내년 행사, 올해 선발행」(이월해서 넘긴 것이면 「이월한 프로젝트, 올해 발행(선수금)」)
  *   그래도 남는 금액 — 「설명 안 된 차이」
  */
 export function ledgerCalc(o: {
@@ -110,7 +110,10 @@ export function ledgerCalc(o: {
     } else {
       expected = sum(now);
       if (now.length)
-        reasons.push({ label: o.projYear !== null && o.projYear > o.year ? "내년 행사, 올해 선발행" : "작년 행사, 올해 발행", detail: listOf(now) });
+        reasons.push({
+          label: o.projYear !== null && o.projYear > o.year ? (o.carried && o.eventYear !== null && o.eventYear <= o.year ? "이월한 프로젝트, 올해 발행(선수금)" : "내년 행사, 올해 선발행") : "작년 행사, 올해 발행",
+          detail: listOf(now),
+        });
     }
     const rest = (o.sales ?? 0) - expected;
     if (rest) {

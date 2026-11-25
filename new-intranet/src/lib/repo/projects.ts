@@ -489,7 +489,7 @@ export async function projectYears(thisYear: number): Promise<string[]> {
   const list = yearList(s, thisYear, Number(r?.y) || null);
   // 이월된 프로젝트가 있는 해는 설정의 마지막 해보다 뒤라도 고를 수 있어야 한다 (안 그러면 이월한 프로젝트를 찾을 수 없다)
   await ensureExtraTables();
-  const c = await one<{ y: number | null }>("SELECT MAX(to_year) y FROM app_project_carry");
+  const c = await one<{ y: number | null }>("SELECT MAX(c.to_year) y FROM app_project_carry c JOIN fone_project p ON p.pro_num = c.pro_num");
   for (let y = Number(list[list.length - 1]) + 1; y <= (Number(c?.y) || 0); y++) list.push(String(y));
   return list;
 }

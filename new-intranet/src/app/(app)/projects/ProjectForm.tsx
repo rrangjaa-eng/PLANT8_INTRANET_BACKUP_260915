@@ -13,7 +13,7 @@ import { MoneyInput } from "@/components/MoneyInput";
 import { InvoiceRows } from "@/components/InvoiceRows";
 import { Once } from "@/components/Once";
 import { saveProject } from "./actions";
-import { carryFromProject, undoCarryFromProject } from "./carryActions";
+import { carryDecide } from "./carryActions";
 import { CARRY_FROM, yearOfDate } from "@/lib/carryRules";
 import { getCarry } from "@/lib/repo/carry";
 import { lineSums } from "@/lib/repo/lines";
@@ -45,6 +45,14 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const unissued = sums.expect - invoiceTotal;
   const clientGone = !!p?.client && !clients.some((c) => c.partner_id === p.client);
   return (
+    <>
+    {/* 이월 단추는 따로 둔 폼으로 보낸다: 수정 폼 안의 제출 단추가 되면 Enter 키가 「수정」 대신 이월을 누르게 된다 */}
+    {p && isAdminTeam(me) && (
+      <form id="carry-form" action={carryDecide} hidden>
+        <input type="hidden" name="pro_num" value={p.pro_num} />
+        <input type="hidden" name="from_year" value={projYear ?? ""} />
+      </form>
+    )}
     <form action={saveProject} className="panel form-grid">
       <input type="hidden" name="pro_num" value={p?.pro_num ?? ""} />
       {p ? <input type="hidden" name="_ver" value={verOf(p, PROJECT_VER)} /> : <Once />}
@@ -108,10 +116,10 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
                 <span>{sums.expect <= 0 ? "견적 줄 없음" : unissued > 0 ? <>미발행 <b>{won(unissued)}</b></> : "발행 완료"}</span>
                 {carriedTo ? <span className="chip info">{carriedTo}년으로 이월됨</span> : null}
                 {isAdminTeam(me) && carriedTo ? (
-                  <ConfirmButton message={`이월을 되돌리시겠습니까?\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" formAction={undoCarryFromProject} formNoValidate>이월 되돌리기</ConfirmButton>
+                  <ConfirmButton message={`이월을 되돌리시겠습니까?\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="undo">이월 되돌리기</ConfirmButton>
                 ) : null}
                 {isAdminTeam(me) && !carriedTo && projYear && projYear >= CARRY_FROM ? (
-                  <ConfirmButton message={`이 프로젝트를 ${projYear + 1}년으로 이월하시겠습니까?\n${projYear + 1}년 프로젝트 목록과 합계로 옮겨지고, 그 전에 발행한 계산서는 선수금으로 표시됩니다.\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" formAction={carryFromProject} formNoValidate>내년으로 이월</ConfirmButton>
+                  <ConfirmButton message={`이 프로젝트를 ${projYear + 1}년으로 이월하시겠습니까?\n${projYear + 1}년 프로젝트 목록과 합계로 옮겨지고, 그 전에 발행한 계산서는 선수금으로 표시됩니다.\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="carry">내년으로 이월</ConfirmButton>
                 ) : null}
               </div>
             )}
@@ -123,5 +131,6 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <Link className="btn" href="/projects">목록</Link>
       </div>
     </form>
+    </>
   );
 }

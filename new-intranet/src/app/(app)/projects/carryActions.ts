@@ -17,14 +17,6 @@ export async function carryDecide(fd: FormData) {
   return decide(fd, str(fd, "carry_act", 10));
 }
 
-/** 프로젝트 수정 화면의 단추용. 단추에 formAction을 달면 name·value가 전송되지 않아 동작마다 따로 둔다 */
-export async function carryFromProject(fd: FormData) {
-  return decide(fd, "carry");
-}
-export async function undoCarryFromProject(fd: FormData) {
-  return decide(fd, "undo");
-}
-
 async function decide(fd: FormData, act: string) {
   return run(fd, async () => {
     const me = await requireUser();
@@ -50,6 +42,8 @@ async function decide(fd: FormData, act: string) {
     }
     if (act === "undo") {
       if (!cur?.to_year) redirect(withMsg(back, "이월되지 않은 프로젝트입니다. 화면을 새로 불러왔습니다."));
+      const seen = num(fd, "from_year");
+      if (seen && seen !== cur.to_year) redirect(withMsg(back, "이미 처리된 이월입니다. 화면을 새로 불러왔습니다."));
       // 두 해 이상 넘긴 프로젝트는 한 해씩 되돌린다
       const prev = eventYear && cur.to_year - 1 > eventYear ? cur.to_year - 1 : null;
       await setCarry(p.pro_num, prev, me);
