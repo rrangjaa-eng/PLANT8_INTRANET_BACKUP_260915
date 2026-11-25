@@ -13,7 +13,7 @@ import {
 import { getLines } from "@/lib/repo/lines";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, deletePayment, getPayment, PAYMENT_VER, paymentForLine, requestPayment, savePayment, type Payment, type RequestStep,
+  applyPaymentAction, deletePayment, getPayment, PAYMENT_VER, paymentForLine, paymentVisible, requestPayment, savePayment, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
@@ -44,6 +44,7 @@ export async function savePaymentAction(fd: FormData) {
     const payNum = num(fd, "num");
     const existing = payNum ? await getPayment(payNum) : undefined;
     if (payNum && !existing) redirect(withMsg("/payments", "지급요청서가 이미 삭제되었습니다.", "error"));
+    if (existing && !(await paymentVisible(me, existing))) throw new FormError("볼 수 없는 지급요청서입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
     const proNum = existing?.pro_num ?? num(fd, "pro_num");
     const p = await projectFor(me, proNum);
     const lineNums = existing ? parseQuoNums(existing.quo_num) : [...new Set(all(fd, "line").map(idOf).filter((n) => n > 0))];
@@ -104,6 +105,7 @@ export async function requestPaymentAction(fd: FormData) {
     const me = await requireUser();
     const p = await getPayment(num(fd, "num"));
     if (!p) redirect(withMsg("/payments", "지급요청서가 이미 삭제되었습니다.", "error"));
+    if (!(await paymentVisible(me, p))) throw new FormError("볼 수 없는 지급요청서입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
     const project = await projectFor(me, p.pro_num);
     const back = `/payments/request?num=${p.num}`;
     if (!paymentRequestable(p)) redirect(withMsg(back, "이미 승인요청된 지급요청서입니다."));
@@ -146,6 +148,7 @@ export async function decidePayment(fd: FormData) {
     const back = safePath(str(fd, "back", 1000), "/payments");
     const p = await getPayment(num(fd, "num"));
     if (!p) redirect(withMsg(back.startsWith("/payments/request") ? "/payments" : back, "지급요청서가 이미 삭제되었습니다.", "error"));
+    if (!(await paymentVisible(me, p))) throw new FormError("볼 수 없는 지급요청서입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
     await projectFor(me, p.pro_num);
     const action = str(fd, "action") as PaymentAction;
     if (action === "delete" || !(action in DONE)) throw new FormError("알 수 없는 결재입니다.");
@@ -179,6 +182,7 @@ export async function removePayment(fd: FormData) {
     const p = await getPayment(num(fd, "num"));
     const after = (proNum?: number) => (back.startsWith("/payments/request") ? (proNum ? `/projects/${proNum}/lines` : "/payments") : back);
     if (!p) redirect(withMsg(after(), "이미 삭제된 지급요청서입니다."));
+    if (!(await paymentVisible(me, p))) throw new FormError("볼 수 없는 지급요청서입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
     await projectFor(me, p.pro_num);
     if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 작성자는 팀장 승인 전까지, 경영관리는 대표 승인 전까지 지울 수 있습니다.");
     const done = await deletePayment(p.num, me);

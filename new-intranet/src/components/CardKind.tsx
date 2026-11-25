@@ -8,7 +8,7 @@ import { useState } from "react";
  */
 export const CARD_KINDS = [
   { value: "", label: "행사관련 사용내역" },
-  { value: "야근식대(일반관리비)", label: "야근식대(일반관리비)" },
+  { value: "일반관리비", label: "일반관리비" },
   { value: "접대비", label: "접대비" },
 ] as const;
 

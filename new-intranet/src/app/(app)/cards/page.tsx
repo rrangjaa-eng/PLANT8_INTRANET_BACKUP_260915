@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { canSeeProject } from "@/lib/roles";
 import { showDates } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
@@ -14,6 +15,7 @@ import { Pager } from "@/components/Pager";
 import { ConfirmButton } from "@/components/Confirm";
 import { getSettings } from "@/lib/settings";
 import { removeCardUse } from "./actions";
+import { DelButton } from "@/components/DelButton";
 
 /** 법인카드 사용 내역 (옛 card/index) */
 export default async function CardsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -31,12 +33,14 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
     kind: q.kind === "event" || (CARD_GENERAL as readonly string[]).includes(q.kind ?? "") ? q.kind : undefined,
   };
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
-  const [{ list, total, money }, cards, teams, event] = await Promise.all([
-    listCardUses(f, (page - 1) * PER, PER),
+  const [{ list, total, money }, cards, teams, eventRaw] = await Promise.all([
+    listCardUses(f, me, (page - 1) * PER, PER),
     listCards(),
     activeSubteams(),
     f.event_num ? getProject(Number(f.event_num)) : undefined,
   ]);
+  // 볼 수 없는 프로젝트는 이름도 보여 주지 않는다
+  const event = eventRaw && canSeeProject(me, eventRaw) ? eventRaw : undefined;
   const params: Record<string, string> = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v ?? ""]));
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/cards" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
@@ -98,7 +102,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                       <form action={removeCardUse}>
                         <input type="hidden" name="num" value={c.num} />
                         <input type="hidden" name="back" value={back} />
-                        <ConfirmButton message={c.event_num ? "삭제하시겠습니까? 프로젝트 실행가에서도 빠집니다." : "삭제하시겠습니까?"} className="btn mini line-danger">삭제</ConfirmButton>
+                        <DelButton message={c.event_num ? "삭제하시겠습니까? 프로젝트 실행가에서도 빠집니다." : "삭제하시겠습니까?"} />
                       </form>
                     )}
                   </td>

@@ -138,10 +138,14 @@ describe("지급요청", () => {
 });
 
 describe("법인카드", () => {
-  it("삭제는 작성자만, 프로젝트 승인이 하나라도 나면 불가", () => {
+  it("삭제: 작성자는 승인요청 전까지, 경영관리는 남의 것도 관리팀 승인 전까지", () => {
     expect(canDeleteCardUse(staff, { writeID: "staff" }, flags("NNNN"))).toBe(true);
     expect(canDeleteCardUse(staff, { writeID: "staff" }, flags("YNNN"))).toBe(false);
-    expect(canDeleteCardUse(admin, { writeID: "staff" }, flags("NNNN"))).toBe(false);
+    expect(canDeleteCardUse(leader, { writeID: "staff" }, flags("NNNN"))).toBe(false);
+    expect(canDeleteCardUse(admin, { writeID: "staff" }, flags("NNNN"))).toBe(true);
+    expect(canDeleteCardUse(ceo, { writeID: "staff" }, flags("YYNN"))).toBe(true);
+    expect(canDeleteCardUse(admin, { writeID: "staff" }, flags("YYYN"))).toBe(false);
+    expect(canDeleteCardUse(admin, { writeID: "staff" }, null)).toBe(true);
   });
   it("수정은 작성자·경영관리, 관리팀 승인 전까지", () => {
     expect(canEditCardUse(admin, { writeID: "staff" }, flags("YYNN"))).toBe(true);

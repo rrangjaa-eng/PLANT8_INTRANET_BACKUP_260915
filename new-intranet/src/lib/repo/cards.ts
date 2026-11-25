@@ -1,4 +1,5 @@
 import { exec, nowKst, one, rows, tx } from "../db";
+import { canSeeProject, isMgmt, type Member } from "../roles";
 import { LINE_STATUS } from "../rules";
 import { resolveCategory } from "./masters";
 import { dotOf, isoOf, parseYmd } from "../dates";
@@ -27,14 +28,19 @@ export type CardUse = {
 };
 
 /** 구분: 빈 값(옛 자료)·「행사관련 사용내역」은 행사 사용, 그 밖(야근식대(일반관리비)·접대비)은 행사 없는 일반 사용 */
-export const CARD_GENERAL = ["야근식대(일반관리비)", "접대비"] as const;
+export const CARD_GENERAL = ["일반관리비", "접대비"] as const;
+/** 예전 이름(옛 인트라넷 자료에 남아 있는 값) → 지금 이름. 사용자 결정 2026-11-25: 「야근식대(일반관리비)」를 「일반관리비」로 */
+const KIND_ALIAS: Record<string, string> = { "야근식대(일반관리비)": "일반관리비" };
+/** 지금 이름과 예전 이름을 모두 담은 저장값 목록 (검색 조건용) */
+const storedNames = (kind: string) => [kind, ...Object.keys(KIND_ALIAS).filter((k) => KIND_ALIAS[k] === kind)];
 export const kindOf = (gubun: string | null | undefined) => {
-  const g = (gubun ?? "").trim();
+  const raw = (gubun ?? "").trim();
+  const g = KIND_ALIAS[raw] ?? raw;
   return (CARD_GENERAL as readonly string[]).includes(g) ? g : "";
 };
 
 export type CardFilter = {
-  kind?: string; // event | 야근식대(일반관리비) | 접대비
+  kind?: string; // event | 일반관리비 | 접대비
   event_num?: string;
   team?: string;
   date_type?: string; // used_date | app_date
@@ -55,7 +61,7 @@ export type CardRow = CardUse & {
  * 사용일은 옛 자료가 "2026.09.01"(점), 한동안의 새 자료가 "2026-09-01"(줄표)로 섞여 있어
  * 점 형식으로 맞춰 비교한다. 행사 번호로 들어온 경우에도 다른 검색 조건을 함께 건다.
  */
-function where(f: CardFilter) {
+function where(f: CardFilter, me: Member) {
   const w = ["1=1"];
   const p: unknown[] = [];
   if (f.event_num && /^\d{1,9}$/.test(f.event_num)) (w.push("A.event_num = ?"), p.push(Number(f.event_num)));
@@ -72,16 +78,35 @@ function where(f: CardFilter) {
   if (f.team) (w.push("A.neo_subteam = ?"), p.push(f.team));
   if (f.search) (w.push("A.event_tit LIKE ?"), p.push(`%${f.search}%`));
   if (f.card) (w.push("A.card_gbn = ?"), p.push(f.card));
-  if (f.kind === "event") w.push(`COALESCE(A.gubun,'') NOT IN (${CARD_GENERAL.map(() => "?").join(",")})`), p.push(...CARD_GENERAL);
-  else if (f.kind && (CARD_GENERAL as readonly string[]).includes(f.kind)) (w.push("A.gubun = ?"), p.push(f.kind));
+  const general = CARD_GENERAL.flatMap(storedNames);
+  if (f.kind === "event") w.push(`COALESCE(TRIM(A.gubun),'') NOT IN (${general.map(() => "?").join(",")})`), p.push(...general);
+  else if (f.kind && (CARD_GENERAL as readonly string[]).includes(f.kind)) {
+    const names = storedNames(f.kind);
+    w.push(`TRIM(A.gubun) IN (${names.map(() => "?").join(",")})`);
+    p.push(...names);
+  }
+  // 열람 범위(사용자 결정 2026-11-25): 경영관리(대표·관리팀)는 전체.
+  // 그 밖에는 자기 팀 프로젝트와 공통 프로젝트에 쓴 카드만, 행사 없는 일반관리비·접대비는 자기 팀이 쓴 것만.
+  if (!isMgmt(me)) {
+    w.push(`((B.pro_num IS NOT NULL AND ((B.team = ? AND B.subteam = ?) OR B.common_project = 'common'))
+             OR (B.pro_num IS NULL AND A.neo_subteam = ?))`);
+    p.push(me.neo_team ?? "", me.neo_subteam ?? "", me.neo_subteam ?? "");
+  }
   return { sql: w.join(" AND "), params: p };
+}
+
+/** 이 사람이 이 사용 내역을 볼 수 있는가 (목록 조회와 같은 규칙) */
+export function canSeeCardUse(me: Member, c: Pick<CardUse, "neo_subteam">, p: { team: string | null; subteam: string | null; common_project: string | null } | null | undefined) {
+  if (isMgmt(me)) return true;
+  if (p) return canSeeProject(me, p);
+  return (c.neo_subteam ?? "").trim() === (me.neo_subteam ?? "").trim() && !!(me.neo_subteam ?? "").trim();
 }
 
 /** 사용 내역 지문에 쓰는 칸 */
 export const CARD_VER = ["cate1_num", "cate2_num", "cate2_name", "card_gbn", "gubun", "event_num", "used_name", "used_date", "used_reason", "used_remark", "used_money"];
 
-export async function listCardUses(f: CardFilter, offset: number, limit: number) {
-  const w = where(f);
+export async function listCardUses(f: CardFilter, me: Member, offset: number, limit: number) {
+  const w = where(f, me);
   const list = await rows<CardRow>(
     `SELECT A.*, B.confirm_manager, B.confirm_kuckjang, B.confirm_admin, B.confirm_ceo
      FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num
@@ -89,7 +114,7 @@ export async function listCardUses(f: CardFilter, offset: number, limit: number)
     [...w.params, offset, limit],
   );
   const agg = await one<{ n: number; total: number }>(
-    `SELECT COUNT(*) n, COALESCE(SUM(A.used_money),0) total FROM CARD_USED A WHERE ${w.sql}`,
+    `SELECT COUNT(*) n, COALESCE(SUM(A.used_money),0) total FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`,
     w.params,
   );
   return { list, total: Number(agg?.n ?? 0), money: Number(agg?.total ?? 0) };
@@ -184,4 +209,9 @@ export async function deleteCardUse(num: number) {
     await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [num], conn);
     await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn);
   });
+}
+
+/** 이 프로젝트에 남아 있는 법인카드 사용 번호 (견적 줄의 card_num 과 맞춰 본다) */
+export async function cardNumsForProject(proNum: number) {
+  return new Set((await rows<{ num: number }>("SELECT num FROM CARD_USED WHERE event_num = ?", [proNum])).map((r) => Number(r.num)));
 }

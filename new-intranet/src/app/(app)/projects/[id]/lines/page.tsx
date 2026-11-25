@@ -5,16 +5,19 @@ import { idOf, qs, sp, won } from "@/lib/form";
 import { verOf } from "@/lib/action";
 import { LINE_STATUS, lineEditable, parseQuoNums, profitRate, projectLocked } from "@/lib/rules";
 import { LINE_VER, listLines, usedCategories } from "@/lib/repo/lines";
-import { paymentsForProject } from "@/lib/repo/payments";
+import { paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
 import { listCate1, listCate2, listPartners } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { AmountFields } from "@/components/AmountFields";
 import { PartnerInput } from "@/components/PartnerInput";
-import { ConfirmButton } from "@/components/Confirm";
 import { LineCells } from "@/components/LineCells";
 import { Once } from "@/components/Once";
 import { removeLine, saveLine, saveLinesBulk } from "../../lineActions";
+import { DelButton } from "@/components/DelButton";
+import { isMgmt } from "@/lib/roles";
+import { cardNumsForProject } from "@/lib/repo/cards";
+import { removeCardUse } from "../../../cards/actions";
 
 /** 페이먼트(실행 견적) 화면 (옛 project/payment) */
 export default async function LinesPage(props: {
@@ -36,6 +39,10 @@ export default async function LinesPage(props: {
   ]);
   const payOf = new Map<number, number>();
   for (const pay of payments) for (const n of parseQuoNums(pay.quo_num)) if (!payOf.has(n)) payOf.set(n, pay.num);
+  const canOpenPay = await visiblePaymentNums(me, payments);
+  // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다 (사용자 결정 2026-11-25)
+  const cardNums = await cardNumsForProject(p.pro_num);
+  const cardDel = isMgmt(me) && !projectLocked(p);
   const locked = projectLocked(p);
   const editNum = idOf(q.edit);
   const editing = editNum ? lines.find((l) => l.num === editNum) : undefined;
@@ -158,17 +165,20 @@ export default async function LinesPage(props: {
                       </>
                     )}
                     <td className="row-actions">
+                      {card && cardDel && <DelButton message="이 법카사용 줄을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 지워집니다." form={`delc-${l.num}`} />}
                       {editable && (
                         <>
                           <Link className="btn small" href={base + qs({ ...f, edit: l.num })}>수정</Link>
                           {/* 지급요청서에 묶인 줄은 지급요청서를 먼저 지워야 하므로 삭제 버튼을 보이지 않는다 */}
-                          {!payNum && <ConfirmButton message="이 줄을 삭제하시겠습니까?" className="btn small danger" form={`del-${l.num}`}>삭제</ConfirmButton>}
+                          {!payNum && <DelButton message="이 줄을 삭제하시겠습니까?" form={`del-${l.num}`} />}
                         </>
                       )}
                     </td>
                     <td>
                       {card ? (
                         <Link className="btn small teal pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link>
+                      ) : payNum && !canOpenPay.has(payNum) ? (
+                        <span className="btn small teal pay" title={`지급요청 P.NO ${payNum} (다른 사람이 올린 요청서)`}>{st === LINE_STATUS.registered ? "임시저장" : st}</span>
                       ) : payNum ? (
                         <Link className="btn small teal pay" href={`/payments/request?num=${payNum}`} title={`지급요청 P.NO ${payNum}`}>{st === LINE_STATUS.registered ? "임시저장" : st}</Link>
                       ) : free ? (
@@ -225,6 +235,15 @@ export default async function LinesPage(props: {
           <input type="hidden" name="back" value={back} />
         </form>
       ))}
+      {cardDel && lines.filter((l) => (l.pay_status ?? "").trim() === LINE_STATUS.card).map((l) => {
+        const linked = !!l.card_num && cardNums.has(Number(l.card_num));
+        return (
+          <form key={`c${l.num}`} id={`delc-${l.num}`} action={linked ? removeCardUse : removeLine} hidden data-nokeep>
+            {linked ? <input type="hidden" name="num" value={l.card_num ?? ""} /> : <><input type="hidden" name="pro_num" value={p.pro_num} /><input type="hidden" name="num" value={l.num} /></>}
+            <input type="hidden" name="back" value={back} />
+          </form>
+        );
+      })}
     </>
   );
 }

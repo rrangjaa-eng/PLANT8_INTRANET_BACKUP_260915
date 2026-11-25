@@ -7,6 +7,7 @@ import { Pager } from "@/components/Pager";
 import { ConfirmButton } from "@/components/Confirm";
 import { getSettings } from "@/lib/settings";
 import { removePartner, savePartner } from "./actions";
+import { DelButton } from "@/components/DelButton";
 
 export default async function PartnersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = sp(await searchParams);
@@ -60,7 +61,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                   <form action={removePartner}>
                     <input type="hidden" name="num" value={p.num} />
                     <input type="hidden" name="back" value={back} />
-                    <ConfirmButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} className="btn mini line-danger">삭제</ConfirmButton>
+                    <DelButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} />
                   </form>
                 </td>
               </tr>

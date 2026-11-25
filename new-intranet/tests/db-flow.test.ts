@@ -176,10 +176,10 @@ describe("업무 흐름 (로컬 DB)", () => {
 
     // 일반관리비: 행사 없이 등록되고 견적 줄을 만들지 않는다. 고치고 지워도 프로젝트 합계는 그대로
     const sumsBefore = await lineSums(proNum);
-    const gen = { ...cat, gubun: "야근식대(일반관리비)", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "0000", event_num: null, event_tit: "", event_date: "", used_date: "2026.11.20", writer: "테스트직원", used_name: "테스트직원" };
+    const gen = { ...cat, gubun: "일반관리비", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "0000", event_num: null, event_tit: "", event_date: "", used_date: "2026.11.20", writer: "테스트직원", used_name: "테스트직원" };
     const [g] = await insertCardUses(gen, [{ reason: "야근 식대", money: 9000, remark: "" }], staff.neo_id);
     const saved = await getCardUse(g);
-    expect([saved?.gubun, saved?.event_num, saved?.cate1_num, saved?.used_money]).toEqual(["야근식대(일반관리비)", null, null, 9000]);
+    expect([saved?.gubun, saved?.event_num, saved?.cate1_num, saved?.used_money]).toEqual(["일반관리비", null, null, 9000]);
     await updateCardUse(g, gen, { reason: "야근 식대", money: 9500, remark: "" });
     expect((await getCardUse(g))?.used_money).toBe(9500);
     expect(await lineSums(proNum)).toEqual(sumsBefore);
@@ -197,3 +197,33 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect((await getProject(proNum))?.confirm_manager).toBe("N");
   });
 });
+
+describe("법인카드 열람 범위 (로컬 DB)", () => {
+  it("경영관리는 전체, 그 밖에는 자기 팀·공통 프로젝트의 카드와 자기 팀의 일반관리비만", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { listCardUses } = await import("@/lib/repo/cards");
+    const n = async (sql: string, p: unknown[] = []) => Number((await one<{ n: number }>(sql, p))?.n ?? 0);
+    const all = await n("SELECT COUNT(*) n FROM CARD_USED");
+    const mgmt = { neo_id: "m", neo_name: "관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin" } as never;
+    expect((await listCardUses({}, mgmt, 0, 1)).total).toBe(all);
+    for (const sub of ["기획1팀", "기획2팀"]) {
+      const me = { neo_id: "s", neo_name: "직원", neo_team: "기획실", neo_subteam: sub, neo_manager: "" } as never;
+      const expected = await n(
+        `SELECT COUNT(*) n FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num
+         WHERE (B.pro_num IS NOT NULL AND ((B.team = '기획실' AND B.subteam = ?) OR B.common_project = 'common'))
+            OR (B.pro_num IS NULL AND A.neo_subteam = ?)`, [sub, sub]);
+      const got = await listCardUses({}, me, 0, 1000);
+      expect(got.total).toBe(expected);
+      expect(got.total).toBeLessThan(all);
+      // 받은 줄 하나하나가 볼 수 있는 것인지 다시 확인
+      for (const c of got.list) {
+        if (c.event_num) {
+          const p = await getProject(c.event_num);
+          if (p) expect(p.common_project === "common" || (p.team === "기획실" && p.subteam === sub)).toBe(true);
+          else expect(c.neo_subteam).toBe(sub);
+        } else expect(c.neo_subteam).toBe(sub);
+      }
+    }
+  });
+});
+

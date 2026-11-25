@@ -1,5 +1,5 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
-import { isMgmt, type Member } from "../roles";
+import { isMgmt, requestLevel, type Member } from "../roles";
 import { LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { setLineStatus, type Line } from "./lines";
@@ -87,8 +87,48 @@ function where(f: PaymentFilter, m: Member) {
   if (!isMgmt(m)) {
     w.push("((B.team = ? AND B.subteam = ?) OR B.common_project = 'common')");
     p.push(m.neo_team ?? "", m.neo_subteam ?? "");
+    // 열람 범위(사용자 결정 2026-11-25): 본인이 올린 것, 팀장은 자기 팀원이 올린 것, 그리고 내 결재를 기다리는 것
+    const team = leaderTeam(m);
+    if (team) (w.push("(A.pay_wirteid = ? OR A.REQ_MANAGER_ID = ? OR (SELECT W.neo_subteam FROM fone_member W WHERE W.neo_id = A.pay_wirteid LIMIT 1) = ?)"), p.push(m.neo_id, m.neo_id, team));
+    else (w.push("(A.pay_wirteid = ? OR A.REQ_MANAGER_ID = ?)"), p.push(m.neo_id, m.neo_id));
   }
   return { sql: w.join(" AND "), params: p };
+}
+
+/** 팀장이면 맡은 팀 이름(결재 역할 칸), 아니면 "" */
+function leaderTeam(m: Member) {
+  if (requestLevel(m) !== "leader") return "";
+  return (m.neo_manager ?? "").trim();
+}
+
+/** 이 사람이 이 지급요청서를 볼 수 있는가 (목록과 같은 규칙. 프로젝트 열람 여부는 따로 projectFor 로 본다) */
+export function canSeePayment(m: Member, pay: Pick<Payment, "pay_wirteid" | "REQ_MANAGER_ID">, writerSubteam: string | null | undefined) {
+  if (isMgmt(m)) return true;
+  const id = m.neo_id.trim();
+  if ((pay.pay_wirteid ?? "").trim() === id || (pay.REQ_MANAGER_ID ?? "").trim() === id) return true;
+  const team = leaderTeam(m);
+  return !!team && (writerSubteam ?? "").trim() === team;
+}
+
+/** 작성자의 지금 팀 */
+export async function writerSubteam(pay: Pick<Payment, "pay_wirteid">) {
+  if (!pay.pay_wirteid) return null;
+  return (await one<{ s: string | null }>("SELECT neo_subteam s FROM fone_member WHERE neo_id = ? LIMIT 1", [pay.pay_wirteid]))?.s ?? null;
+}
+
+/** 여러 지급요청서 가운데 이 사람이 열어 볼 수 있는 번호 */
+export async function visiblePaymentNums(m: Member, list: Pick<Payment, "num" | "pay_wirteid" | "REQ_MANAGER_ID">[]) {
+  if (isMgmt(m)) return new Set(list.map((x) => x.num));
+  const ids = [...new Set(list.map((x) => x.pay_wirteid ?? "").filter(Boolean))];
+  const teams = new Map<string, string | null>();
+  if (ids.length && leaderTeam(m))
+    for (const r of await rows<{ neo_id: string; s: string | null }>(`SELECT neo_id, neo_subteam s FROM fone_member WHERE neo_id IN (${ids.map(() => "?").join(",")})`, ids))
+      if (!teams.has(r.neo_id)) teams.set(r.neo_id, r.s);
+  return new Set(list.filter((x) => canSeePayment(m, x, teams.get(x.pay_wirteid ?? "") ?? null)).map((x) => x.num));
+}
+
+export async function paymentVisible(m: Member, pay: Pick<Payment, "pay_wirteid" | "REQ_MANAGER_ID">) {
+  return canSeePayment(m, pay, isMgmt(m) ? null : await writerSubteam(pay));
 }
 
 export type PaymentRow = Payment & { project_name: string | null; project_date: string | null; writer_name: string | null };
