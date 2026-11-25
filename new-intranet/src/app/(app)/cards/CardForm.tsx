@@ -76,14 +76,14 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
         <label>사용일 *<input type="date" name="used_date" defaultValue={toIso(c?.used_date)} required min="1990-01-01" max="2100-12-31" /></label>
         <label>사용자 *<input name="used_name" defaultValue={c?.used_name ?? ""} required maxLength={45} /></label>
         <table className="wide entry">
-          <thead><tr><th>#</th><th>사용 내용</th><th className="n">금액</th><th>비고</th></tr></thead>
+          <thead><tr><th>#</th><th>업체</th><th className="n">금액</th><th>사용 내용</th></tr></thead>
           <tbody>
             {items.map((it, i) => (
               <tr key={i}>
                 <td className="c">{i + 1}</td>
-                <td><input name="used_reason" defaultValue={it.reason} maxLength={200} required={i === 0} aria-label={`${i + 1}번 사용 내용`} /></td>
+                <td><input name="used_reason" defaultValue={it.reason} maxLength={200} required={i === 0} aria-label={`${i + 1}번 업체`} /></td>
                 <td><MoneyInput name="used_money" defaultValue={it.money} allowNegative required={i === 0} aria-label={`${i + 1}번 금액`} /></td>
-                <td><input name="used_remark" defaultValue={it.remark} maxLength={1000} aria-label={`${i + 1}번 비고`} /></td>
+                <td><input name="used_remark" defaultValue={it.remark} maxLength={1000} aria-label={`${i + 1}번 사용 내용`} /></td>
               </tr>
             ))}
           </tbody>

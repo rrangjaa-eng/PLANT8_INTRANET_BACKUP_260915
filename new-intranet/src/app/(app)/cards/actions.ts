@@ -77,12 +77,12 @@ export async function saveCardUse(fd: FormData) {
       const m = moneys[i] ?? "", k = remarks[i] ?? "";
       if (!r && !m && !k) return;
       const where = reasons.length > 1 ? `${i + 1}번째 줄: ` : "";
-      if (!r) throw new FormError(`${where}사용 내용을 적어 주세요.`);
+      if (!r) throw new FormError(`${where}업체를 적어 주세요.`);
       if (!m) throw new FormError(`${where}금액을 적어 주세요.`);
       // 취소·환불은 음수(-)로 적는다
       const money = intOf(m, `${where}금액`, { min: -INT_MAX, max: INT_MAX });
       if (money === 0) throw new FormError(`${where}금액이 0입니다. 쓴 금액을 적어 주세요. 취소·환불은 -50,000처럼 앞에 - 를 붙입니다.`);
-      items.push({ reason: checkLen(r, 200, `${where}사용 내용`), money, remark: checkLen(k, 1000, `${where}비고`) });
+      items.push({ reason: checkLen(r, 200, `${where}업체`), money, remark: checkLen(k, 1000, `${where}사용 내용`) });
     });
     if (!items.length) throw new FormError("사용 내역을 한 줄 이상 적어 주세요.");
 
