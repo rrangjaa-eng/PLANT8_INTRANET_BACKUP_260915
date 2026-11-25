@@ -13,24 +13,30 @@ const LABEL: Record<PaymentAction, string> = {
   ceoReset: "대표 리셋(반려)",
   delete: "삭제",
 };
+/** 목록 칸 안에서 쓰는 짧은 이름: 누구 결재인지는 칸 머리(팀장·관리팀·대표)가 말해 준다 */
+const SHORT: Record<PaymentAction, string> = {
+  leaderApprove: "승인", leaderReject: "반려", adminApprove: "승인", adminReject: "반려", ceoApprove: "승인", ceoReset: "리셋", delete: "삭제",
+};
 const REJECT: PaymentAction[] = ["leaderReject", "adminReject", "ceoReset"];
 
 /** 지급요청 결재 버튼. 반려는 사유 입력칸을 펼쳐 적어야 보낼 수 있다. */
-export function PaymentButtons({ me, p, back, only }: { me: Member; p: Payment; back: string; only?: PaymentAction[] }) {
+export function PaymentButtons({ me, p, back, only, compact }: { me: Member; p: Payment; back: string; only?: PaymentAction[]; compact?: boolean }) {
   const acts = paymentActions(me, p).filter((a) => !only || only.includes(a));
   if (!acts.length) return null;
+  const name = (a: PaymentAction) => (compact ? SHORT[a] : LABEL[a]);
+  const size = compact ? "btn mini" : "btn small";
   return (
-    <div className="row-actions">
+    <div className={compact ? "row-actions tight" : "row-actions"}>
       {acts.map((a) =>
         a === "delete" ? (
           <form key={a} action={removePayment}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="back" value={back} />
-            <ConfirmButton message="지급요청서를 삭제하시겠습니까?" className="btn small danger">삭제</ConfirmButton>
+            <ConfirmButton message="지급요청서를 삭제하시겠습니까?" className={`${size} ${compact ? "line-danger" : "danger"}`}>삭제</ConfirmButton>
           </form>
         ) : REJECT.includes(a) ? (
           <details key={a} className="reject">
-            <summary className="btn small danger">{LABEL[a]}</summary>
+            <summary className={`${size} ${compact ? "line-danger" : "danger"}`} title={LABEL[a]}>{name(a)}</summary>
             <form action={decidePayment}>
               <input type="hidden" name="num" value={p.num} />
               <input type="hidden" name="action" value={a} />
@@ -44,7 +50,7 @@ export function PaymentButtons({ me, p, back, only }: { me: Member; p: Payment; 
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="action" value={a} />
             <input type="hidden" name="back" value={back} />
-            <ConfirmButton message={`${LABEL[a]} 하시겠습니까?`} className="btn small ok">{LABEL[a]}</ConfirmButton>
+            <ConfirmButton message={`${LABEL[a]} 하시겠습니까?`} className={`${size} ok`} title={LABEL[a]}>{name(a)}</ConfirmButton>
           </form>
         ),
       )}

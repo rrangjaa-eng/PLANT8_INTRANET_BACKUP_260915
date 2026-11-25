@@ -26,7 +26,15 @@ export type CardUse = {
   app_date: string | null;
 };
 
+/** 구분: 빈 값(옛 자료)·「행사관련 사용내역」은 행사 사용, 그 밖(야근식대(일반관리비)·접대비)은 행사 없는 일반 사용 */
+export const CARD_GENERAL = ["야근식대(일반관리비)", "접대비"] as const;
+export const kindOf = (gubun: string | null | undefined) => {
+  const g = (gubun ?? "").trim();
+  return (CARD_GENERAL as readonly string[]).includes(g) ? g : "";
+};
+
 export type CardFilter = {
+  kind?: string; // event | 야근식대(일반관리비) | 접대비
   event_num?: string;
   team?: string;
   date_type?: string; // used_date | app_date
@@ -64,11 +72,13 @@ function where(f: CardFilter) {
   if (f.team) (w.push("A.neo_subteam = ?"), p.push(f.team));
   if (f.search) (w.push("A.event_tit LIKE ?"), p.push(`%${f.search}%`));
   if (f.card) (w.push("A.card_gbn = ?"), p.push(f.card));
+  if (f.kind === "event") w.push(`COALESCE(A.gubun,'') NOT IN (${CARD_GENERAL.map(() => "?").join(",")})`), p.push(...CARD_GENERAL);
+  else if (f.kind && (CARD_GENERAL as readonly string[]).includes(f.kind)) (w.push("A.gubun = ?"), p.push(f.kind));
   return { sql: w.join(" AND "), params: p };
 }
 
 /** 사용 내역 지문에 쓰는 칸 */
-export const CARD_VER = ["cate1_num", "cate2_num", "cate2_name", "card_gbn", "event_num", "used_name", "used_date", "used_reason", "used_remark", "used_money"];
+export const CARD_VER = ["cate1_num", "cate2_num", "cate2_name", "card_gbn", "gubun", "event_num", "used_name", "used_date", "used_reason", "used_remark", "used_money"];
 
 export async function listCardUses(f: CardFilter, offset: number, limit: number) {
   const w = where(f);
@@ -88,6 +98,8 @@ export async function listCardUses(f: CardFilter, offset: number, limit: number)
 export const getCardUse = (num: number) => one<CardUse>("SELECT * FROM CARD_USED WHERE num = ?", [num]);
 
 export type CardUseInput = {
+  /** "" = 행사 사용(견적 줄이 함께 생김), 그 밖 = 일반관리비·접대비(행사·분류·견적 줄 없음) */
+  gubun: string;
   cate1: number;
   cate2: number;
   cate1_text: string;
@@ -95,7 +107,7 @@ export type CardUseInput = {
   neo_team: string;
   neo_subteam: string;
   card_gbn: string;
-  event_num: number;
+  event_num: number | null;
   event_tit: string;
   event_date: string;
   used_date: string;
@@ -109,8 +121,11 @@ export type CardItem = { reason: string; money: number; remark: string };
  * 법인카드 사용 등록 (옛 cardused_insert): CARD_USED 한 행 + 같은 프로젝트의 견적 줄 한 행
  * (견적가 0, 실행가 = 사용 금액, 상태 '법카사용', card_num 으로 연결).
  */
+const NO_CATE = { cate1_name: "", cate2_name: "", cate1_align: null, cate2_align: null };
+
 export async function insertCardUses(v: CardUseInput, items: CardItem[], writerId: string) {
-  const c = await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text);
+  const general = v.gubun !== "";
+  const c = general ? NO_CATE : await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text);
   const now = nowKst();
   return tx(async (conn) => {
     const ids: number[] = [];
@@ -119,14 +134,15 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], writerI
         `INSERT INTO CARD_USED (cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, neo_team, neo_subteam,
            card_gbn, gubun, writer, writeID, event_num, event_tit, event_date, used_name, used_date, used_reason, used_remark,
            used_money, app_date)
-         VALUES (?,?,?,?,?,?,?,?,?, '', ?,?,?,?,?,?,?,?,?,?,?)`,
+         VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?,?)`,
         [
-          v.cate1, c.cate1_name, c.cate1_align, v.cate2, c.cate2_name, c.cate2_align, v.neo_team, v.neo_subteam, v.card_gbn,
-          v.writer, writerId, v.event_num, v.event_tit, v.event_date, v.used_name, v.used_date, it.reason, it.remark, it.money, now,
+          general ? null : v.cate1, c.cate1_name, c.cate1_align, general ? null : v.cate2, c.cate2_name, c.cate2_align, v.neo_team, v.neo_subteam, v.card_gbn,
+          v.gubun, v.writer, writerId, v.event_num, v.event_tit, v.event_date, v.used_name, v.used_date, it.reason, it.remark, it.money, now,
         ],
         conn,
       );
       ids.push(r.insertId);
+      if (general) continue; // 일반관리비·접대비는 프로젝트 견적 줄을 만들지 않는다
       await exec(
         `INSERT INTO QUOTATION_LINE (writeID, pro_num, cate1_num, cate2_num, cate1_name, cate2_name, quo_price, quo_soo, quo_day,
            quo_expect, quo_execute, quo_benefit, card_num, quo_company, quo_remark, pay_status, app_date)
@@ -140,18 +156,20 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], writerI
 }
 
 export async function updateCardUse(num: number, v: CardUseInput, it: CardItem) {
-  const c = await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text);
+  const general = v.gubun !== "";
+  const c = general ? NO_CATE : await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text);
   await tx(async (conn) => {
     await exec(
       `UPDATE CARD_USED SET cate1_num=?, cate1_name=?, cate1_align=?, cate2_num=?, cate2_name=?, cate2_align=?, neo_team=?, neo_subteam=?,
          card_gbn=?, writer=?, event_num=?, event_tit=?, event_date=?, used_name=?, used_date=?, used_reason=?, used_remark=?,
          used_money=? WHERE num = ?`,
       [
-        v.cate1, c.cate1_name, c.cate1_align, v.cate2, c.cate2_name, c.cate2_align, v.neo_team, v.neo_subteam, v.card_gbn, v.writer,
+        general ? null : v.cate1, c.cate1_name, c.cate1_align, general ? null : v.cate2, c.cate2_name, c.cate2_align, v.neo_team, v.neo_subteam, v.card_gbn, v.writer,
         v.event_num, v.event_tit, v.event_date, v.used_name, v.used_date, it.reason, it.remark, it.money, num,
       ],
       conn,
     );
+    if (general) return;
     await exec(
       `UPDATE QUOTATION_LINE SET pro_num=?, cate1_num=?, cate2_num=?, cate1_name=?, cate2_name=?, quo_price=0, quo_soo=0, quo_day=0,
          quo_expect=0, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark='카드사용', pay_status=? WHERE card_num = ?`,
