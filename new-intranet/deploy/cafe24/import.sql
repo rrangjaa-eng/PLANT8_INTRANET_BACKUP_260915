@@ -1,6 +1,10 @@
 -- 구버전 인트라넷(cys801031.cafe24.com) 2025·2026 자료를 새 인트라넷 DB에 넣는다. gen.py가 만든 파일이라 손으로 고치지 않는다.
 -- 되풀이해도 안전: 이미 들어 있으면 아무것도 하지 않고, 일부만 들어 있으면 오류로 멈춘다. 지우는 문장은 없다.
+-- 구버전 자료와 새 인트라넷에서 만든 자료는 번호 1,000,000부터 쓴다. 예전 인트라넷(AWS)이 앞으로 매길 번호와 겹치지 않게 하기 위함.
 SET NAMES utf8mb4;
+ALTER TABLE fone_member AUTO_INCREMENT = 1000000;
+ALTER TABLE fone_partners AUTO_INCREMENT = 1000000;
+ALTER TABLE fone_client AUTO_INCREMENT = 1000000;
 START TRANSACTION;
 DROP TEMPORARY TABLE IF EXISTS c24_project;
 CREATE TEMPORARY TABLE c24_project (pro_num INT PRIMARY KEY, writeid VARCHAR(45), client VARCHAR(45), client_kor VARCHAR(45), team VARCHAR(45), subteam VARCHAR(45), project_edate DATETIME, project_quotation DECIMAL(10,0), project_date VARCHAR(500), project_place VARCHAR(500), project_target VARCHAR(500), project_name VARCHAR(500), invoice_money VARCHAR(500), invoice_date VARCHAR(1000), invoice_price INT, confirm_manager CHAR(1), confirm_kuckjang CHAR(1), confirm_admin CHAR(1), confirm_ceo CHAR(1), project_appdate DATETIME, po_gbn VARCHAR(45), po_number VARCHAR(45), description TEXT, client_name VARCHAR(45), common_project VARCHAR(45)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -6819,9 +6823,9 @@ SET @n_same = (SELECT COUNT(*) FROM fone_project p JOIN c24_project c ON c.pro_n
 SET @go = IF(@n_have = 0, 1, 0);
 SET @stop = IF(@n_have = 0 OR (@n_have = @n_expect AND @n_same = @n_expect), 0,
   (SELECT '구버전 프로젝트 번호 일부가 이미 쓰이고 있어 멈춥니다' FROM information_schema.tables));
-SET @base_line = (SELECT COALESCE(MAX(num),0) FROM QUOTATION_LINE);
-SET @base_pay  = (SELECT COALESCE(MAX(num),0) FROM QUOTATION_PAYMENT);
-SET @base_card = (SELECT COALESCE(MAX(num),0) FROM CARD_USED);
+SET @base_line = (SELECT GREATEST(COALESCE(MAX(num),0), 999999) FROM QUOTATION_LINE);
+SET @base_pay  = (SELECT GREATEST(COALESCE(MAX(num),0), 999999) FROM QUOTATION_PAYMENT);
+SET @base_card = (SELECT GREATEST(COALESCE(MAX(num),0), 999999) FROM CARD_USED);
 
 INSERT INTO fone_member (neo_id, neo_pass, neo_name, neo_team, neo_subteam, neo_manager, neo_auth, enter_date)
 SELECT m.neo_id, '', m.neo_name, '기획실', m.neo_subteam, '', 0, NULL FROM c24_member m
