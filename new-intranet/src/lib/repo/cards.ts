@@ -28,14 +28,19 @@ export type CardUse = {
 };
 
 /** 구분: 빈 값(옛 자료)·「행사관련 사용내역」은 행사 사용, 그 밖(야근식대(일반관리비)·접대비)은 행사 없는 일반 사용 */
-export const CARD_GENERAL = ["야근식대(일반관리비)", "접대비"] as const;
+export const CARD_GENERAL = ["일반관리비", "접대비"] as const;
+/** 예전 이름(옛 인트라넷 자료에 남아 있는 값) → 지금 이름. 사용자 결정 2026-11-25: 「야근식대(일반관리비)」를 「일반관리비」로 */
+const KIND_ALIAS: Record<string, string> = { "야근식대(일반관리비)": "일반관리비" };
+/** 지금 이름과 예전 이름을 모두 담은 저장값 목록 (검색 조건용) */
+const storedNames = (kind: string) => [kind, ...Object.keys(KIND_ALIAS).filter((k) => KIND_ALIAS[k] === kind)];
 export const kindOf = (gubun: string | null | undefined) => {
-  const g = (gubun ?? "").trim();
+  const raw = (gubun ?? "").trim();
+  const g = KIND_ALIAS[raw] ?? raw;
   return (CARD_GENERAL as readonly string[]).includes(g) ? g : "";
 };
 
 export type CardFilter = {
-  kind?: string; // event | 야근식대(일반관리비) | 접대비
+  kind?: string; // event | 일반관리비 | 접대비
   event_num?: string;
   team?: string;
   date_type?: string; // used_date | app_date
@@ -73,8 +78,13 @@ function where(f: CardFilter, me: Member) {
   if (f.team) (w.push("A.neo_subteam = ?"), p.push(f.team));
   if (f.search) (w.push("A.event_tit LIKE ?"), p.push(`%${f.search}%`));
   if (f.card) (w.push("A.card_gbn = ?"), p.push(f.card));
-  if (f.kind === "event") w.push(`COALESCE(A.gubun,'') NOT IN (${CARD_GENERAL.map(() => "?").join(",")})`), p.push(...CARD_GENERAL);
-  else if (f.kind && (CARD_GENERAL as readonly string[]).includes(f.kind)) (w.push("A.gubun = ?"), p.push(f.kind));
+  const general = CARD_GENERAL.flatMap(storedNames);
+  if (f.kind === "event") w.push(`COALESCE(TRIM(A.gubun),'') NOT IN (${general.map(() => "?").join(",")})`), p.push(...general);
+  else if (f.kind && (CARD_GENERAL as readonly string[]).includes(f.kind)) {
+    const names = storedNames(f.kind);
+    w.push(`TRIM(A.gubun) IN (${names.map(() => "?").join(",")})`);
+    p.push(...names);
+  }
   // 열람 범위(사용자 결정 2026-11-25): 경영관리(대표·관리팀)는 전체.
   // 그 밖에는 자기 팀 프로젝트와 공통 프로젝트에 쓴 카드만, 행사 없는 일반관리비·접대비는 자기 팀이 쓴 것만.
   if (!isMgmt(me)) {
