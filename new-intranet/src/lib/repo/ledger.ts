@@ -1,0 +1,72 @@
+import { exec, nowKst, one, rows } from "../db";
+import type { Member } from "../roles";
+import { ensureExtraTables, yearSql } from "./extraTables";
+
+/**
+ * 회계 원장 대조표 (사용자 결정 2026-11-26).
+ * 관리팀이 프로젝트마다 그 해의 회계 원장 매출·비용을 적고, 적은 프로젝트만 대조표에 나온다. 기록(계산서·실행가)은 고치지 않는다.
+ */
+export type LedgerRow = {
+  pro_num: number;
+  sales: number | null;
+  cost: number | null;
+  memo: string;
+  project_name: string | null;
+  project_date: string | null;
+  project_edate: string | null;
+  invoice_money: string | null;
+  invoice_date: string | null;
+  invoice_price: number | null;
+  execute_total: number;
+  /** 프로젝트가 속한 해(이월됐으면 이월된 해) */
+  proj_year: number | null;
+  carry_year: number | null;
+};
+
+const COLS = `p.pro_num, p.project_name, p.project_date, p.project_edate, p.invoice_money, p.invoice_date, p.invoice_price,
+  COALESCE((SELECT SUM(l.quo_execute) FROM QUOTATION_LINE l WHERE l.pro_num = p.pro_num), 0) AS execute_total,
+  ${yearSql("p.")} AS proj_year, (SELECT c.to_year FROM app_project_carry c WHERE c.pro_num = p.pro_num) AS carry_year`;
+
+/** 그 해 대조표에 적힌 프로젝트. search 는 행사명 일부 */
+export async function listLedger(year: number, search = ""): Promise<LedgerRow[]> {
+  await ensureExtraTables();
+  return rows<LedgerRow>(
+    `SELECT g.sales, g.cost, g.memo, ${COLS}
+     FROM app_ledger g JOIN fone_project p ON p.pro_num = g.pro_num
+     WHERE g.year = ?${search ? " AND p.project_name LIKE ?" : ""}
+     ORDER BY p.project_edate ASC, p.pro_num ASC`,
+    search ? [year, `%${search}%`] : [year],
+  );
+}
+
+/** 대조표에 넣을 프로젝트 찾기: 행사명·번호 일부. 그 해 대조표에 이미 있는 프로젝트는 빼고 20건까지 */
+export async function findForLedger(year: number, q: string): Promise<LedgerRow[]> {
+  await ensureExtraTables();
+  return rows<LedgerRow>(
+    `SELECT NULL AS sales, NULL AS cost, '' AS memo, ${COLS}
+     FROM fone_project p
+     WHERE p.project_name LIKE ? AND NOT EXISTS (SELECT 1 FROM app_ledger g WHERE g.pro_num = p.pro_num AND g.year = ?)
+     ORDER BY ABS(COALESCE(${yearSql("p.")}, 0) - ?) ASC, p.pro_num DESC LIMIT 20`,
+    [`%${q}%`, year, year],
+  );
+}
+
+export type LedgerValue = { sales: number | null; cost: number | null; memo: string };
+export async function getLedger(year: number, proNum: number): Promise<LedgerValue | undefined> {
+  await ensureExtraTables();
+  return one<LedgerValue>("SELECT sales, cost, memo FROM app_ledger WHERE year = ? AND pro_num = ?", [year, proNum]);
+}
+
+export async function saveLedger(year: number, proNum: number, v: LedgerValue, actor: Member) {
+  await ensureExtraTables();
+  await exec(
+    `INSERT INTO app_ledger (pro_num, year, sales, cost, memo, by_id, by_name, updated_at) VALUES (?,?,?,?,?,?,?,?)
+     ON DUPLICATE KEY UPDATE sales = VALUES(sales), cost = VALUES(cost), memo = VALUES(memo), by_id = VALUES(by_id), by_name = VALUES(by_name), updated_at = VALUES(updated_at)`,
+    [proNum, year, v.sales, v.cost, v.memo.slice(0, 300), actor.neo_id, actor.neo_name, nowKst()],
+  );
+}
+
+export async function deleteLedger(year: number, proNum: number) {
+  await ensureExtraTables();
+  return exec("DELETE FROM app_ledger WHERE year = ? AND pro_num = ?", [year, proNum]);
+}

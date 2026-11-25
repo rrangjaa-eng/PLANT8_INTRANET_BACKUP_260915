@@ -5,7 +5,8 @@ import { projectFor } from "@/lib/guards";
 import { idOf, won, withMsg } from "@/lib/form";
 import { verOf } from "@/lib/action";
 import { showDate, showDates, showStamp, toIso } from "@/lib/dates";
-import { isMgmt } from "@/lib/roles";
+import { isAdminTeam, isMgmt } from "@/lib/roles";
+import { dueOf } from "@/lib/repo/paymentDue";
 import { LINE_STATUS, parseQuoNums, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxCalcBy } from "@/lib/taxFormula";
@@ -26,7 +27,7 @@ import { ConfirmButton } from "@/components/Confirm";
 import { PayeeFields } from "@/components/PayeeFields";
 import { Once } from "@/components/Once";
 import { getSettings } from "@/lib/settings";
-import { savePaymentAction } from "../actions";
+import { savePayDue, savePaymentAction } from "../actions";
 
 const ACTION: Record<string, string> = {
   request: "승인요청",
@@ -128,6 +129,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 세금 구분대로 계산한 금액과 비교한다 (부가세 건을 실행가 합계와 바로 비교하면 늘 다르다고 나왔다)
   const { taxOptions, taxRules, payDateReasons, rejectReasons } = await getSettings();
   const dateReason = existing ? await dateReasonOf(existing.num) : "";
+  // 지급예정일: 관리팀이 승인하면서 적는다. 담당자는 보기만 한다
+  const due = existing ? await dueOf(existing.num) : "";
+  const adminTeam = isAdminTeam(me);
   const expectedPay = taxCalcBy(taxRules, existing?.tax, sumExec).pay;
   const moneyDiffers = !!existing && toInt(existing.pay_money) !== expectedPay;
   // 인쇄 문서용: 세액은 지급 금액과 공급가(실행가 합계)의 차이로 보여 준다(세금 구분이 있고 두 금액이 모두 있을 때만)
@@ -186,6 +190,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <dt>업체</dt><dd>{company}</dd>
         <dt>작성자</dt><dd>{writer?.neo_name ?? existing?.pay_wirteid}</dd>
         {existing && <><dt>등록일</dt><dd>{showDate(existing.app_date)}</dd></>}
+        {existing && due && <><dt>지급예정일</dt><dd>{showDate(due)}</dd></>}
       </dl>
       <table className="tbl-cyan">
         <thead><tr><th>번호</th><th>항목</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="n">실행가</th></tr></thead>
@@ -239,7 +244,15 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
             </tr></tbody>
           </table>
           <div className="row-actions noprint">
-            <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} />
+            <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueDefault={adminTeam ? toIso(existing.pay_date) : undefined} />
+            {adminTeam && yes(existing.REQ_ADMIN) && (
+              <form action={savePayDue} className="due-edit">
+                <input type="hidden" name="num" value={existing.num} />
+                <input type="hidden" name="back" value={back} />
+                <label>지급예정일 <input type="date" name="due_date" defaultValue={due} min="1990-01-01" max="2100-12-31" /></label>
+                <button className="btn small" type="submit">지급예정일 저장</button>
+              </form>
+            )}
           </div>
           {log.length > 0 && (
             <ul className="log">

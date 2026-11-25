@@ -10,6 +10,7 @@ import { parseSort, sortParams } from "@/lib/sort";
 
 import { listCate1, listCate2 } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
+import { CarryNote } from "@/components/CarryNote";
 import { QuoteRows } from "@/components/QuoteRows";
 import { Once } from "@/components/Once";
 import { addQuoteLines } from "../../lineActions";
@@ -40,6 +41,7 @@ export default async function QuotationPage(props: {
         </div>
       </div>
       <Flash q={q} />
+      <CarryNote p={p} />
       {locked ? (
         <p className="flash error">관리팀·대표 승인이 끝난 프로젝트라 견적을 더할 수 없습니다.</p>
       ) : (

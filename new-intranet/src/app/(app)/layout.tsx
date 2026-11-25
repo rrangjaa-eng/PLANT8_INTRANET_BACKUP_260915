@@ -28,6 +28,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/projects", label: "프로젝트", icon: "folder" as const },
     { href: "/payments", label: "페이먼트", icon: "pen" as const },
     { href: "/cards", label: "법인카드", icon: "card" as const },
+    // 이월 후보는 관리팀만, 회계 원장 대조표는 관리팀·대표만 (사용자 결정 2026-11-26)
+    ...(isAdminTeam(me) ? [{ href: "/projects/carry", label: "이월 후보", icon: "folder" as const }] : []),
+    ...(mgmt ? [{ href: "/ledger", label: "회계 원장 대조표", icon: "pen" as const }] : []),
     ...(mgmt ? [{ href: "/cards/master", label: "보유 법인카드", icon: "plus" as const }] : []),
     { href: "/clients", label: "클라이언트 등록", icon: "user" as const },
     { href: "/partners", label: "업체등록", icon: "building" as const },

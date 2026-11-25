@@ -1,0 +1,122 @@
+/**
+ * 프로젝트 이월과 회계 원장 대조표의 계산 규칙 (사용자 결정 2026-11-26). DB를 쓰지 않는다.
+ *
+ * - 이월은 2026년 말(2026 → 2027)부터 쓴다. 2025년까지의 기록은 고치지 않는다.
+ * - 이월된 프로젝트는 이월된 해의 목록·합계에 나온다. 번호와 행사일은 그대로다.
+ * - 이월된 프로젝트에서 이월된 해보다 앞서 발행한 계산서는 선수금이다.
+ * - 비용 쪽 날짜는 시스템이 관리하지 않는다(선급비용은 회계프로그램에서 처리).
+ * - 회계 원장 매출은 계산서 발행일 기준. 대조표의 시스템 매출은 계산서 합계, 시스템 비용은 실행가.
+ */
+
+/** 이월을 쓰기 시작하는 해: 이 해의 프로젝트부터 다음 해로 넘길 수 있다 */
+export const CARRY_FROM = 2026;
+
+/** 계산서 금액 칸의 맨 앞 숫자 (뒤에 붙은 메모는 뺀다) */
+export function leadingAmount(v: string): number {
+  const hit = /^\s*(-?[\d,]+)/.exec(v);
+  if (!hit) return 0;
+  const n = parseInt(hit[1].replace(/,/g, ""), 10);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export type RawInvoice = { money: string; date: string };
+export type Invoice = { amount: number; date: string; year: number | null };
+
+/** 발행일의 해. 날짜로 읽을 수 없으면 null */
+export function yearOfDate(v: string | null | undefined): number | null {
+  const m = String(v ?? "").trim().match(/^(\d{4})[./-]\d{1,2}[./-]\d{1,2}/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  return y >= 1990 && y <= 2100 ? y : null;
+}
+
+export const toInvoices = (raw: RawInvoice[]): Invoice[] =>
+  raw.map((r) => ({ amount: leadingAmount(r.money), date: r.date.trim(), year: yearOfDate(r.date) })).filter((i) => i.amount !== 0);
+
+/**
+ * 선수금: 이월된 프로젝트에서 이월된 해(toYear)보다 앞서 발행한 계산서의 합.
+ * 발행일이 없는 계산서는 행사한 해(eventYear)에 발행한 것으로 본다.
+ */
+export function advanceOf(raw: RawInvoice[], toYear: number, eventYear: number | null): number {
+  return toInvoices(raw).reduce((s, i) => ((i.year ?? eventYear ?? toYear) < toYear ? s + i.amount : s), 0);
+}
+
+/** 이월 후보인 까닭: 계산서 합계가 견적금액보다 적다 */
+export function carryReason(expect: number, invoiceTotal: number): "" | "계산서 미발행" | "계산서 일부 미발행" {
+  if (expect <= 0 || invoiceTotal >= expect) return "";
+  return invoiceTotal <= 0 ? "계산서 미발행" : "계산서 일부 미발행";
+}
+
+/** 차이 표기: −12,210,000 · +70,000,000 · 0 */
+export function signed(n: number): string {
+  if (!n) return "0";
+  return (n < 0 ? "−" : "+") + Math.abs(n).toLocaleString("ko-KR");
+}
+
+export type LedgerReason = { label: string; detail: string };
+export type LedgerCalc = {
+  /** 이 프로젝트가 대조표의 해에 속하는가 (아니면 시스템 금액은 0) */
+  own: boolean;
+  sysSales: number;
+  sysCost: number;
+  /** 회계 원장 − 시스템. 회계 원장 칸이 비어 있으면 null */
+  salesDiff: number | null;
+  costDiff: number | null;
+  /** 매출 차이가 나는 이유 (계산서 발행일로 자동) */
+  reasons: LedgerReason[];
+};
+
+const dot = (d: string) => d.replace(/[-/]/g, ".");
+const listOf = (items: Invoice[]) => items.map((i) => `${i.date ? dot(i.date) + " " : ""}${i.amount.toLocaleString("ko-KR")}`).join(" · ");
+const sum = (items: Invoice[]) => items.reduce((s, i) => s + i.amount, 0);
+
+/**
+ * 대조표 한 줄. year: 대조표의 해, projYear: 프로젝트가 속한 해(이월됐으면 이월된 해), eventYear: 행사한 해.
+ * 매출 차이의 이유:
+ *   그 해 프로젝트   — 앞선 해에 발행한 계산서 = 「작년 선발행」(이월된 프로젝트면 선수금이라 차이가 아니다), 뒤 해 발행 = 「다음 해 발행」
+ *   다른 해 프로젝트 — 그 해에 발행한 계산서 = 「작년 행사, 올해 발행」 또는 「내년 행사, 올해 선발행」
+ *   그래도 남는 금액 — 「설명 안 된 차이」
+ */
+export function ledgerCalc(o: {
+  year: number;
+  projYear: number | null;
+  eventYear: number | null;
+  carried: boolean;
+  invoices: RawInvoice[];
+  invoiceTotal: number;
+  execute: number;
+  sales: number | null;
+  cost: number | null;
+}): LedgerCalc {
+  const own = o.projYear === o.year;
+  const sysSales = own ? o.invoiceTotal : 0;
+  const sysCost = own ? o.execute : 0;
+  const salesDiff = o.sales === null ? null : o.sales - sysSales;
+  const costDiff = o.cost === null ? null : o.cost - sysCost;
+  const reasons: LedgerReason[] = [];
+  if (salesDiff) {
+    const inv = toInvoices(o.invoices);
+    const yr = (i: Invoice) => i.year ?? o.eventYear;
+    const before = inv.filter((i) => (yr(i) ?? o.year) < o.year);
+    const now = inv.filter((i) => (yr(i) ?? o.year) === o.year);
+    const after = inv.filter((i) => (yr(i) ?? o.year) > o.year);
+    const undated = inv.filter((i) => i.year === null);
+    let expected: number;
+    if (own) {
+      expected = sum(now) + (o.carried ? sum(before) : 0);
+      if (!o.carried && before.length)
+        reasons.push({ label: before.every((i) => yr(i) === o.year - 1) ? "작년 선발행" : "이전 해 선발행", detail: listOf(before) });
+      if (after.length) reasons.push({ label: "다음 해 발행", detail: listOf(after) });
+    } else {
+      expected = sum(now);
+      if (now.length)
+        reasons.push({ label: o.projYear !== null && o.projYear > o.year ? "내년 행사, 올해 선발행" : "작년 행사, 올해 발행", detail: listOf(now) });
+    }
+    const rest = (o.sales ?? 0) - expected;
+    if (rest) {
+      if (undated.length) reasons.push({ label: "발행일 없음", detail: listOf(undated) });
+      reasons.push({ label: "설명 안 된 차이", detail: signed(rest) });
+    }
+  }
+  return { own, sysSales, sysCost, salesDiff, costDiff, reasons };
+}

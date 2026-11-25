@@ -1,0 +1,198 @@
+import Link from "next/link";
+import { requireMgmt } from "@/lib/session";
+import { qs, sp, won } from "@/lib/form";
+import { showDates } from "@/lib/dates";
+import { isAdminTeam } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
+import { ledgerCalc, signed, yearOfDate, type LedgerCalc } from "@/lib/carryRules";
+import { listCode } from "@/lib/projectCode";
+import { findForLedger, listLedger, type LedgerRow } from "@/lib/repo/ledger";
+import { parseInvoices, projectYears } from "@/lib/repo/projects";
+import { Flash } from "@/components/Flash";
+import { MoneyInput } from "@/components/MoneyInput";
+import { PrintButton } from "@/components/PrintButton";
+import { DelButton } from "@/components/DelButton";
+import { addLedger, removeLedger, saveLedgerAll } from "./actions";
+
+type Line = { r: LedgerRow; c: LedgerCalc; code: string; rest: string };
+
+const calcOf = (r: LedgerRow, year: number): LedgerCalc =>
+  ledgerCalc({
+    year,
+    projYear: r.proj_year === null ? null : Number(r.proj_year),
+    eventYear: yearOfDate(r.project_edate),
+    carried: r.carry_year !== null,
+    invoices: parseInvoices(r),
+    invoiceTotal: Number(r.invoice_price ?? 0),
+    execute: Number(r.execute_total ?? 0),
+    sales: r.sales === null ? null : Number(r.sales),
+    cost: r.cost === null ? null : Number(r.cost),
+  });
+
+const diffCls = (n: number | null) => (n ? (n < 0 ? "n minus" : "n plus") : "n");
+const amt = (n: number | null) => (n === null ? "" : won(Number(n)));
+
+/** 다른 해 프로젝트면 시스템 금액 0 아래에 어느 해 프로젝트인지 적는다 */
+function Sys({ v, l }: { v: number; l: Line }) {
+  return <>{won(v)}{!l.c.own && l.r.proj_year ? <span className="sub">{l.r.proj_year}년 프로젝트</span> : null}</>;
+}
+
+/** 회계 원장 대조표 (관리팀·대표만): 프로젝트마다 시스템 금액과 회계 원장 금액을 나란히 놓고 매출·비용의 차이와 이유를 보여 준다 */
+export default async function LedgerPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const me = await requireMgmt();
+  const canEdit = isAdminTeam(me);
+  const q = sp(await searchParams);
+  const now = new Date(Date.now() + 9 * 3600e3);
+  const thisYear = now.getUTCFullYear();
+  const [years, st] = await Promise.all([projectYears(thisYear), getSettings()]);
+  const year = years.includes(q.year) ? Number(q.year) : thisYear;
+  const search = (q.search ?? "").trim().slice(0, 100);
+  const find = canEdit ? (q.find ?? "").trim().slice(0, 100) : "";
+  const [rows, found] = await Promise.all([listLedger(year, search), find ? findForLedger(year, find) : Promise.resolve([] as LedgerRow[])]);
+  const lines: Line[] = rows.map((r) => ({ r, c: calcOf(r, year), ...listCode(r.project_name) }));
+  const back = "/ledger" + qs({ year, search });
+  const today = `${thisYear}.${String(now.getUTCMonth() + 1).padStart(2, "0")}.${String(now.getUTCDate()).padStart(2, "0")}`;
+  const head = (
+    <thead>
+      <tr>
+        <th rowSpan={2}>번호</th><th rowSpan={2}>행사명</th><th rowSpan={2}>행사일</th>
+        <th colSpan={3} className="grp">매출</th><th colSpan={3} className="grp gold">비용</th><th rowSpan={2}>차이가 나는 이유</th>
+      </tr>
+      <tr><th>시스템</th><th>회계 원장</th><th>차이</th><th className="gold">시스템</th><th className="gold">회계 원장</th><th className="gold">차이</th></tr>
+    </thead>
+  );
+
+  return (
+    <div className="report has-print ledger">
+      {/* 출력 양식 (A4 가로): 화면에서는 보이지 않고 인쇄할 때만 나온다 */}
+      <section className="print-doc ledger-print" aria-hidden="true">
+        <header className="lp-head">
+          <div><h1>회계 원장 대조표</h1><p>{year}년 · {lines.length}건{search ? ` · 행사명 「${search}」` : ""}</p></div>
+          <p className="lp-meta">{st.siteName}<br />출력일 {today}<br />단위: 원</p>
+        </header>
+        <table>
+          <colgroup><col className="c-code" /><col className="c-name" /><col className="c-date" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col /></colgroup>
+          {head}
+          <tbody>
+            {lines.map((l) => (
+              <tr key={l.r.pro_num}>
+                <td>{l.code || "-"}</td><td className="l">{l.rest}</td><td>{showDates(l.r.project_date)}</td>
+                <td className="n">{won(l.c.sysSales)}</td><td className="n">{amt(l.r.sales)}</td><td className="n">{l.c.salesDiff === null ? "" : signed(l.c.salesDiff)}</td>
+                <td className="n">{won(l.c.sysCost)}</td><td className="n">{amt(l.r.cost)}</td><td className="n">{l.c.costDiff === null ? "" : signed(l.c.costDiff)}</td>
+                <td className="l">{[...l.c.reasons.map((x) => `${x.label} (${x.detail})`), l.r.memo ? `비용: ${l.r.memo}` : ""].filter(Boolean).join(" / ")}</td>
+              </tr>
+            ))}
+            {!lines.length && <tr><td colSpan={10}>대조표에 적은 프로젝트가 없습니다.</td></tr>}
+          </tbody>
+        </table>
+        <p className="lp-foot">시스템 금액은 인트라넷에 기록된 계산서 합계와 실행가, 회계 원장 금액은 관리팀이 입력한 값입니다.</p>
+      </section>
+
+      <div className="head">
+        <h1>회계 원장 대조표 <small className="muted">관리팀·대표만 보임</small></h1>
+        <div className="row-actions"><PrintButton label="출력" /></div>
+      </div>
+      <Flash q={q} />
+      <form className="panel filters" method="get">
+        <label>년도
+          <select name="year" defaultValue={String(year)}>{years.map((y) => <option key={y}>{y}</option>)}</select>
+        </label>
+        <label>행사명<input name="search" defaultValue={search} size={16} maxLength={100} /></label>
+        <button className="btn primary" type="submit">검색</button>
+        <Link className="btn" href="/ledger">초기화</Link>
+      </form>
+
+      {canEdit && (
+        <div className="panel">
+          <form className="filters" method="get">
+            <input type="hidden" name="year" value={year} />
+            <label>대조표에 넣을 프로젝트 찾기<input name="find" defaultValue={find} size={24} maxLength={100} placeholder="행사명이나 번호 일부" required /></label>
+            <button className="btn" type="submit">찾기</button>
+            {find && <Link className="btn" href={"/ledger" + qs({ year })}>닫기</Link>}
+          </form>
+          {find && (
+            <div className="tbl-wrap">
+              <table className="ledger-find">
+                <thead><tr><th>번호</th><th>행사명</th><th>행사일</th><th>시스템 매출</th><th>시스템 비용</th><th>회계 원장 매출</th><th>회계 원장 비용</th><th>비용 메모</th><th>넣기</th></tr></thead>
+                <tbody>
+                  {found.map((r) => {
+                    const c = calcOf(r, year);
+                    const { code, rest } = listCode(r.project_name);
+                    const id = `add-${r.pro_num}`;
+                    return (
+                      <tr key={r.pro_num}>
+                        <td className="nowrap code">{code || "-"}</td>
+                        <td className="wrap name">{rest || "(이름 없음)"}{!c.own && r.proj_year ? <span className="sub">{r.proj_year}년 프로젝트</span> : null}</td>
+                        <td className="nowrap">{showDates(r.project_date)}</td>
+                        <td className="n">{won(c.sysSales)}</td><td className="n">{won(c.sysCost)}</td>
+                        <td><MoneyInput name="sales" form={id} allowNegative size={13} aria-label={`${rest} 회계 원장 매출`} /></td>
+                        <td><MoneyInput name="cost" form={id} allowNegative size={13} aria-label={`${rest} 회계 원장 비용`} /></td>
+                        <td><input name="memo" form={id} maxLength={300} size={16} aria-label={`${rest} 비용 메모`} /></td>
+                        <td>
+                          <form id={id} action={addLedger}>
+                            <input type="hidden" name="year" value={year} />
+                            <input type="hidden" name="pro_num" value={r.pro_num} />
+                            <button className="btn mini primary" type="submit">넣기</button>
+                          </form>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {!found.length && <tr><td colSpan={9} className="c muted">「{find}」에 맞는 프로젝트가 없거나, 이미 {year}년 대조표에 들어 있습니다.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {canEdit && (
+        <form id="ledger-all" action={saveLedgerAll}>
+          <input type="hidden" name="year" value={year} />
+          <input type="hidden" name="back" value={back} />
+        </form>
+      )}
+      <p className="muted">{lines.length.toLocaleString()}건 · 관리팀이 회계 원장 금액을 적은 프로젝트만 나옵니다. 차이 = 회계 원장 − 시스템.</p>
+      <div className="tbl-wrap">
+        <table className="ledger-tbl">
+          {head}
+          <tbody>
+            {lines.map((l) => (
+              <tr key={l.r.pro_num}>
+                <td className="nowrap code">{l.code || "-"}</td>
+                <td className="wrap name"><Link href={`/projects/${l.r.pro_num}/edit`}>{l.rest || "(이름 없음)"}</Link></td>
+                <td className="nowrap">{showDates(l.r.project_date)}</td>
+                <td className="n"><Sys v={l.c.sysSales} l={l} /></td>
+                <td className="n">{canEdit ? <><input type="hidden" name="pro" value={l.r.pro_num} form="ledger-all" /><MoneyInput name={`sales_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.sales} allowNegative size={13} aria-label={`${l.rest} 회계 원장 매출`} /></> : amt(l.r.sales)}</td>
+                <td className={diffCls(l.c.salesDiff)}>{l.c.salesDiff === null ? "" : signed(l.c.salesDiff)}</td>
+                <td className="n"><Sys v={l.c.sysCost} l={l} /></td>
+                <td className="n">{canEdit ? <MoneyInput name={`cost_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.cost} allowNegative size={13} aria-label={`${l.rest} 회계 원장 비용`} /> : amt(l.r.cost)}</td>
+                <td className={diffCls(l.c.costDiff)}>{l.c.costDiff === null ? "" : signed(l.c.costDiff)}</td>
+                <td className="wrap why">
+                  {l.c.reasons.map((x, i) => <div key={i} className="reason"><span className={x.label === "설명 안 된 차이" ? "chip warn" : "chip info"}>{x.label}</span> {x.detail}</div>)}
+                  {canEdit ? (
+                    <div className="memo-row">
+                      <input name={`memo_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.memo} maxLength={300} placeholder="비용 차이 메모" aria-label={`${l.rest} 비용 메모`} />
+                      <form action={removeLedger}>
+                        <input type="hidden" name="year" value={year} />
+                        <input type="hidden" name="pro_num" value={l.r.pro_num} />
+                        <input type="hidden" name="back" value={back} />
+                        <DelButton message={`「${l.rest}」를 ${year}년 대조표에서 빼시겠습니까?\n적어 둔 회계 원장 금액만 지워지고 프로젝트 기록은 그대로입니다.`} />
+                      </form>
+                    </div>
+                  ) : l.r.memo ? <span className="sub">비용 메모: {l.r.memo}</span> : null}
+                </td>
+              </tr>
+            ))}
+            {!lines.length && (
+              <tr><td colSpan={10} className="c muted">
+                {search ? `「${search}」에 맞는 프로젝트가 ${year}년 대조표에 없습니다.` : canEdit ? `${year}년 대조표에 적은 프로젝트가 없습니다. 위의 「대조표에 넣을 프로젝트 찾기」로 프로젝트를 찾아 회계 원장 금액을 적어 주세요.` : `${year}년 대조표에 관리팀이 적은 프로젝트가 아직 없습니다.`}
+              </td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {canEdit && lines.length > 0 && <div className="actions"><button className="btn primary" type="submit" form="ledger-all">저장</button></div>}
+    </div>
+  );
+}

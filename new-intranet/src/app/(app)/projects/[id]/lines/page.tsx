@@ -12,6 +12,7 @@ import { parseSort, sortParams } from "@/lib/sort";
 import { paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
 import { listCate1, listCate2, listPartners } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
+import { CarryNote } from "@/components/CarryNote";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { AmountFields } from "@/components/AmountFields";
 import { PartnerInput } from "@/components/PartnerInput";
@@ -112,6 +113,7 @@ export default async function LinesPage(props: {
         {!locked && !editing && <a className="btn" href="#add">새 줄 등록하기</a>}
       </div>
       <Flash q={q} />
+      <CarryNote p={p} />
       <p className="note">
         {locked
           ? "*관리팀·대표 승인이 끝난 프로젝트라 줄을 더하거나 고칠 수 없습니다. 이미 등록된 줄의 페이먼트(지급요청)는 올릴 수 있습니다."

@@ -6,6 +6,7 @@ import { idOf, sp } from "@/lib/form";
 import { approvalLog } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { ProjectForm } from "../../ProjectForm";
+import { CarryNote } from "@/components/CarryNote";
 
 const STEP: Record<string, string> = { manager: "담당 승인요청", leader: "팀장 승인", admin: "관리팀 승인", ceo: "대표 승인", ceoCancel: "대표 승인취소" };
 
@@ -28,6 +29,7 @@ export default async function EditProjectPage(props: {
         </div>
       </div>
       <Flash q={q} />
+      <CarryNote p={p} />
       <ProjectForm me={me} p={p} />
       {log.length > 0 && (
         <div className="panel">
