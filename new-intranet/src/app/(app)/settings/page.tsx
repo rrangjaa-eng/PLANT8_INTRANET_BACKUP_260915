@@ -62,6 +62,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <span className="inline">
           <Link className="btn" href="/settings/categories">비용 분류 관리</Link>
           <Link className="btn" href="/settings/audit">변경 기록 보기</Link>
+          <Link className="btn" href="/settings/sync">자료 가져오기·전환</Link>
         </span>
       </div>
       {!known && <Flash q={q} />}

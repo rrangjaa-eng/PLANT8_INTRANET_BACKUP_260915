@@ -21,6 +21,7 @@ import { applyAppTables, rehash } from "./dbSetup";
 import { setPassword } from "../src/lib/repo/members";
 import { dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump } from "./syncMerge";
 import { applyCafe24 } from "./cafe24";
+import { CUTOVER_DEFAULTS, finishCutover, getCutover, noteSyncRun, recordCutoverDone, takeCutover, type CutoverOptions } from "../src/lib/cutover";
 
 const env = (k: string) => {
   const v = process.env[k];
@@ -157,18 +158,48 @@ async function stageDump(project: string, instance: string, bucket: string, dump
   return importDump(project, instance, `gs://${bucket}/${staged}`, to);
 }
 
+/** Cloud SQL 백업을 하나 만들고 끝날 때까지 기다린다 */
+async function backup(project: string, instance: string) {
+  const r = await api(`${SQLADMIN}/v1/projects/${project}/instances/${instance}/backupRuns`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ description: `전환 전 자동 백업 ${kst(new Date())}` }),
+  });
+  const body = await r.text();
+  if (!r.ok) throw new Error(`백업 요청 실패 ${r.status} ${body}`);
+  const op = JSON.parse(body) as { name: string };
+  for (let i = 0; i < 120; i++) {
+    await new Promise((res) => setTimeout(res, Number(process.env.POLL_MS || 5000)));
+    const st = await api(`${SQLADMIN}/v1/projects/${project}/operations/${op.name}`);
+    const j = (await st.json()) as { status: string; error?: { errors?: { message: string }[] } };
+    if (j.status === "DONE") {
+      if (j.error) throw new Error(`백업 실패: ${(j.error.errors || []).map((e) => e.message).join("; ")}`);
+      return;
+    }
+  }
+  throw new Error("백업이 10분 안에 끝나지 않았습니다");
+}
+
 /**
  * 넘어가는 날(deploy/cutover.sh): 시험 삼아 넣은 자료를 모두 버리고 예전 인트라넷 자료로 통째로 바꾼다.
  * 옛 표는 덤프 그대로가 되고(새 인트라넷에서 입력한 줄은 사라진다), 그 뒤 구버전(cafe24) 자료를 다시 넣는다.
- *   KEEP_SETTINGS=0   시스템 설정(app_setting)도 지운다. 기본은 둔다
- *   KEEP_PASSWORDS=1  새 인트라넷에서 바꾼 비밀번호를 둔다. 기본은 예전 인트라넷 비밀번호로 맞춘다
- *   KEEP_LOGS=1       결재·변경·메일·가져오기 기록과 프로젝트 번호 발번 기록을 둔다. 기본은 지운다(시험 흔적)
+ * 시스템 설정 화면(자료 가져오기·전환)에서 예약하면 다음 회차가 이것을 실행한다. 명령줄에서는 FULL_REPLACE=1.
+ * 남길 것(o): 시스템 설정 / 새 인트라넷에서 바꾼 비밀번호 / 결재·변경·메일·가져오기 기록과 프로젝트 번호 발번 기록
+ * 끝나면 app_cutover 에 '끝남'으로 적고, 그 뒤 회차는 아무것도 하지 않는다(자동 가져오기 멈춤).
  */
-async function fullReplace(a: { project: string; bucket: string; instance: string; database: string; latest: string; dump: string; names: { live: string; base: string; stage: string } }) {
+/** 전환이 옛 표를 이미 갈아 끼웠는지 (실패했을 때 안내를 다르게 한다) */
+let replaced = false;
+async function fullReplace(
+  a: { project: string; bucket: string; instance: string; database: string; latest: string; dump: string; names: { live: string; base: string; stage: string } },
+  o: CutoverOptions,
+): Promise<string> {
+  log("바꾸기 전 백업을 만듭니다");
+  await backup(a.project, a.instance);
   log(`통째로 바꾸기: gs://${a.bucket}/${a.dump}`);
   if ((await importDump(a.project, a.instance, `gs://${a.bucket}/${a.dump}`, a.database)) === "busy") {
     throw new Error("Cloud SQL에서 다른 작업이 진행 중입니다. 잠시 뒤 다시 실행하세요");
   }
+  replaced = true;
   await applyAppTables(log);
   const source = norm((await readObject(a.bucket, a.latest)) || "");
   const target = norm(await fingerprint());
@@ -178,11 +209,11 @@ async function fullReplace(a: { project: string; bucket: string; instance: strin
     throw new Error(msg);
   }
   log("지문 일치: 새 DB의 옛 표가 예전 인트라넷과 같습니다");
-  const r = await rehash(process.env.KEEP_PASSWORDS === "1" ? "missing" : "all");
-  log(`비밀번호: ${r.made}명 ${process.env.KEEP_PASSWORDS === "1" ? "새로 만듦(바꾼 비밀번호는 둠)" : "예전 인트라넷 것으로 맞춤"}`);
+  const r = await rehash(o.keepPasswords ? "missing" : "all");
+  log(`비밀번호: ${r.made}명 ${o.keepPasswords ? "새로 만듦(바꾼 비밀번호는 둠)" : "예전 인트라넷 것으로 맞춤"}`);
   const wipe = [
-    ...(process.env.KEEP_LOGS === "1" ? [] : ["app_approval_log", "app_audit_log", "app_mail_log", "app_submit_token", "app_sync_log", "app_project_code_seq"]),
-    ...(process.env.KEEP_SETTINGS === "0" ? ["app_setting"] : []),
+    ...(o.keepLogs ? [] : ["app_approval_log", "app_audit_log", "app_mail_log", "app_submit_token", "app_sync_log", "app_project_code_seq"]),
+    ...(o.keepSettings ? [] : ["app_setting"]),
   ];
   for (const table of wipe) {
     const [x] = await pool().query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?", [a.database, table]);
@@ -195,7 +226,10 @@ async function fullReplace(a: { project: string; bucket: string; instance: strin
   await writeObject(a.bucket, "state/last-imported.txt", a.latest);
   await writeObject(a.bucket, "state/last-ok.txt", `${a.latest}\n${new Date().toISOString()}`);
   await applyCafe24(log);
-  log("끝: 예전 인트라넷 자료 + 구버전 자료만 남았습니다");
+  const at = a.latest.replace(/^sync\/|\.fp\.txt$/g, "");
+  const msg = `예전 인트라넷 자료(${at} 덤프, 지문 일치)와 구버전 자료만 남겼습니다. 자동 가져오기는 멈췄습니다.`;
+  log(`끝: ${msg}`);
+  return msg;
 }
 
 async function main() {
@@ -204,14 +238,47 @@ async function main() {
   const instance = env("INSTANCE");
   const database = env("DB_NAME");
 
+  // 전환이 끝났으면 더는 가져오지 않는다. 예약이 있으면 이번 회차가 전환을 실행한다
+  const cut = await getCutover();
+  const forced = process.env.FULL_REPLACE === "1";
+  if (cut?.status === "done" && !forced) return log("전환이 끝나 자동 가져오기를 하지 않습니다");
+  if (cut?.status === "running") await finishCutover(false, "지난 실행이 중간에 끊겼습니다. 다시 예약해 주세요.");
+  const envOpts: CutoverOptions = {
+    keepSettings: process.env.KEEP_SETTINGS ? process.env.KEEP_SETTINGS !== "0" : CUTOVER_DEFAULTS.keepSettings,
+    keepPasswords: process.env.KEEP_PASSWORDS ? process.env.KEEP_PASSWORDS === "1" : CUTOVER_DEFAULTS.keepPasswords,
+    keepLogs: process.env.KEEP_LOGS ? process.env.KEEP_LOGS === "1" : CUTOVER_DEFAULTS.keepLogs,
+  };
+  const taken = forced ? null : await takeCutover();
+
   const allNames = await listSync(bucket);
   const fps = allNames.filter((n) => n.endsWith(".fp.txt")).sort();
   const latest = fps.filter((f) => allNames.includes(f.replace(/\.fp\.txt$/, ".sql.gz"))).pop();
-  if (!latest) return skip("버킷에 아직 올라온 덤프가 없습니다");
+  if (!latest) {
+    if (taken) await finishCutover(false, "예전 인트라넷에서 올라온 자료가 버킷에 없어 전환하지 못했습니다. 아무것도 바뀌지 않았습니다.");
+    if (taken || forced) throw new Error("버킷에 덤프가 없어 전환하지 못했습니다");
+    return skip("버킷에 아직 올라온 덤프가 없습니다");
+  }
   const last = norm((await readObject(bucket, "state/last-imported.txt")) || "");
   const names = { live: database, base: `${database}_aws`, stage: `${database}_aws_new` };
   const dump = latest.replace(/\.fp\.txt$/, ".sql.gz");
-  if (process.env.FULL_REPLACE === "1") return fullReplace({ project, bucket, instance, database, latest, dump, names });
+  if (forced || taken) {
+    const o: CutoverOptions = taken
+      ? { keepSettings: taken.keep_settings === 1, keepPasswords: taken.keep_passwords === 1, keepLogs: taken.keep_logs === 1 }
+      : envOpts;
+    try {
+      const msg = await fullReplace({ project, bucket, instance, database, latest, dump, names }, o);
+      if (taken) await finishCutover(true, msg);
+      else await recordCutoverDone(msg, o);
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e);
+      const where = replaced
+        ? "자료를 바꾸는 도중에 멈췄습니다. 시험으로 입력한 자료는 이미 지워졌고 구버전 자료가 아직 안 들어갔을 수 있습니다. 다시 예약하면 처음부터 다시 합니다(직전 백업 있음)."
+        : "아무것도 바뀌지 않았습니다. 다시 예약할 수 있습니다.";
+      if (taken) await finishCutover(false, `전환하지 못했습니다. ${where}\n${m.slice(0, 600)}`);
+      throw e;
+    }
+    return;
+  }
   if (last === latest) {
     // 구버전 자료가 빠져 있으면 여기서 채운다
     await applyCafe24(log);
@@ -262,6 +329,11 @@ async function main() {
       if (pass) await setPassword(id, pass);
     }
     await promoteStage(conn, names);
+    await noteSyncRun(
+      `예전 인트라넷에서 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}` +
+        (r.conflicts ? `, 확인 필요 ${r.conflicts}` : "") + (r.duplicates ? `, 중복 의심 ${r.duplicates}` : "") +
+        (r.differing || r.missing ? ` · 이 시스템에서 고쳐 예전과 다른 줄 ${r.differing}, 지운 줄 ${r.missing}` : " · 예전 인트라넷과 같은 내용"),
+    );
     log(
       `반영: 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}, 비밀번호 ${r.passwordChanged.length}명` +
         (r.conflicts ? `, 확인 필요 ${r.conflicts}건(app_sync_log)` : "") +

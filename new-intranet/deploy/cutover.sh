@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 넘어가는 날 실행(Cloud Shell): 시험 삼아 넣은 자료를 모두 버리고 예전 인트라넷 자료 + 구버전(cafe24) 자료만 남긴 뒤 자동 가져오기를 끈다.
+# 넘어가는 날 실행(Cloud Shell). 보통은 화면(시스템 설정 > 자료 가져오기·전환)의 「전환 예약」으로 하고, 이 스크립트는 화면을 쓸 수 없을 때 쓴다.
+# 시험 삼아 넣은 자료를 모두 버리고 예전 인트라넷 자료 + 구버전(cafe24) 자료만 남긴 뒤 자동 가져오기를 끈다.
 #   bash deploy/cutover.sh <PROJECT_ID>
 # 먼저 할 일(이 스크립트가 해 주지 않는다):
 #   1) 예전 인트라넷 입력을 멈춘다
@@ -25,15 +26,12 @@ echo "예전 인트라넷 입력을 멈추고 EC2에서 마지막 업로드를 �
 read -r -p "계속하려면 '전환'이라고 입력하세요: " ANSWER
 [ "$ANSWER" = "전환" ] || { echo "멈췄습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
 
-step "1/3 바꾸기 전 백업"
-gcloud sql backups create --instance="$INSTANCE" --description="넘어가는 날 통째 바꾸기 전 $(date +%Y-%m-%d_%H%M)"
-
-step "2/3 예전 인트라넷 자료로 통째로 바꾸고 구버전 자료 다시 넣기"
+step "1/2 백업 → 예전 인트라넷 자료로 통째로 바꾸고 구버전 자료 다시 넣기"
 gcloud run jobs execute "$JOB" --region="$REGION" --wait \
   --update-env-vars="FULL_REPLACE=1,KEEP_SETTINGS=${KEEP_SETTINGS},KEEP_PASSWORDS=${KEEP_PASSWORDS},KEEP_LOGS=${KEEP_LOGS}" \
   || { echo; echo "실패했습니다. 자동 가져오기는 끄지 않았습니다. 작업 기록(Cloud Run > 작업 > $JOB > 로그)의 글자를 그대로 알려 주세요."; exit 1; }
 
-step "3/3 자동 가져오기 끄기"
+step "2/2 자동 가져오기 끄기"
 bash "$HERE/stop-sync.sh" "$PROJECT_ID"
 echo
 echo "끝났습니다. 이제 새 인트라넷에 입력을 시작해도 됩니다."

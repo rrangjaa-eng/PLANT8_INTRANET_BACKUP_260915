@@ -1,0 +1,120 @@
+import Link from "next/link";
+import { requireAdminTeam } from "@/lib/session";
+import { sp } from "@/lib/form";
+import { showStamp } from "@/lib/dates";
+import { CUTOVER_DEFAULTS, getCutover, recentSyncLog } from "@/lib/cutover";
+import { Flash } from "@/components/Flash";
+import { ConfirmButton } from "@/components/Confirm";
+import { cancelCutoverAction, requestCutoverAction } from "./actions";
+
+export const dynamic = "force-dynamic";
+
+const TABLE: Record<string, string> = {
+  fone_project: "프로젝트", QUOTATION_LINE: "견적 줄", QUOTATION_PAYMENT: "지급요청", CARD_USED: "법인카드 사용",
+  fone_member: "직원", fone_partners: "협력업체", fone_client: "클라이언트", fone_card: "법인카드", REPORT_CATEGORY1: "비용 분류(대)", REPORT_CATEGORY2: "비용 분류(소)",
+};
+const STATUS: Record<string, string> = { requested: "예약됨 (다음 자동 가져오기 때 실행)", running: "진행 중", done: "끝남", failed: "실패", canceled: "취소됨" };
+
+export default async function SyncPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireAdminTeam();
+  const q = sp(await searchParams);
+  const [cut, log] = await Promise.all([getCutover(), recentSyncLog(200)]);
+  const runs = log.filter((r) => r.kind === "실행").slice(0, 10);
+  const notes = log.filter((r) => r.kind !== "실행").slice(0, 100);
+  const pending = cut?.status === "requested" || cut?.status === "running";
+  const done = cut?.status === "done";
+  const yn = (v: number | undefined, d: boolean) => (v === undefined ? d : v === 1);
+  return (
+    <>
+      <div className="head">
+        <h1>자료 가져오기·전환</h1>
+        <Link className="btn" href="/settings">시스템 설정으로</Link>
+      </div>
+      <Flash q={q} />
+
+      <section className="panel">
+        <h2>자동 가져오기</h2>
+        <p className="muted">
+          {done
+            ? "전환이 끝나 자동 가져오기는 멈췄습니다."
+            : "15분마다 예전 인트라넷에서 추가·수정·삭제된 것만 가져옵니다. 이 시스템에서 입력한 자료와 구버전(2025·2026) 자료는 지우지 않습니다."}
+        </p>
+        {runs.length === 0 ? (
+          <p className="muted">아직 가져온 기록이 없습니다. (예전 인트라넷에 바뀐 것이 있을 때만 기록이 남습니다.)</p>
+        ) : (
+          <table>
+            <thead><tr><th style={{ width: 130 }}>언제</th><th>결과</th></tr></thead>
+            <tbody>{runs.map((r) => <tr key={r.id}><td>{showStamp(r.run_at)}</td><td>{r.detail}</td></tr>)}</tbody>
+          </table>
+        )}
+      </section>
+
+      <section className="panel">
+        <h2>확인이 필요한 건</h2>
+        <p className="muted">
+          양쪽에서 같은 건을 고쳤거나, 양쪽에 따로 입력한 것으로 보이는 건입니다. 자동으로 합치거나 지우지 않으니 직접 확인해 주세요.
+        </p>
+        {notes.length === 0 ? (
+          <p className="muted">없습니다.</p>
+        ) : (
+          <table>
+            <thead><tr><th style={{ width: 130 }}>언제</th><th style={{ width: 80 }}>구분</th><th style={{ width: 110 }}>자료</th><th style={{ width: 90 }}>번호</th><th>내용</th></tr></thead>
+            <tbody>
+              {notes.map((r) => (
+                <tr key={r.id}>
+                  <td>{showStamp(r.run_at)}</td>
+                  <td><span className={`chip ${r.kind === "중복의심" ? "warn" : "bad"}`}>{r.kind}</span></td>
+                  <td>{TABLE[r.tbl] ?? r.tbl}</td>
+                  <td>{r.tbl === "fone_project" ? <Link href={`/projects/${r.pk}/edit`}>{r.pk}</Link> : r.pk}</td>
+                  <td>{r.detail}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section className="panel" id="cutover">
+        <h2>전환 (넘어가는 날 한 번)</h2>
+        {cut && (
+          <p>
+            상태: <b>{STATUS[cut.status] ?? cut.status}</b>
+            {cut.requested_at && <> · 예약 {showStamp(cut.requested_at)}{cut.requested_name ? ` (${cut.requested_name})` : ""}</>}
+            {cut.started_at && <> · 시작 {showStamp(cut.started_at)}</>}
+            {cut.finished_at && <> · 끝 {showStamp(cut.finished_at)}</>}
+          </p>
+        )}
+        {cut?.message && <p className={cut.status === "failed" ? "chip bad" : "muted"} style={{ whiteSpace: "pre-wrap" }}>{cut.message}</p>}
+        {done ? (
+          <p>이 시스템은 이제 예전 인트라넷 자료와 구버전 자료로 운영 중입니다. 다시 전환할 수 없습니다.</p>
+        ) : pending ? (
+          <form action={cancelCutoverAction}>
+            <p className="muted">다음 자동 가져오기(매시 5·20·35·50분) 때 실행됩니다. 시작되기 전에는 취소할 수 있습니다.</p>
+            {cut?.status === "requested" && <ConfirmButton className="btn" message="전환 예약을 취소할까요?">예약 취소</ConfirmButton>}
+          </form>
+        ) : (
+          <form action={requestCutoverAction}>
+            <p>
+              이 시스템을 예전 인트라넷 대신 쓰기 시작하는 날 누릅니다. 실행되면 <b>지금까지 이 시스템에서 시험 삼아 입력·수정한 자료가 모두 사라지고</b>,
+              예전 인트라넷의 마지막 자료와 구버전(2025·2026) 자료만 남습니다. 그 뒤 자동 가져오기는 멈춥니다. <b>되돌릴 수 없습니다</b>(실행 직전에 백업은 만들어 둡니다).
+            </p>
+            <ol>
+              <li>먼저 예전 인트라넷 입력을 멈추고 <b>20분 이상</b> 기다립니다. (마지막 입력까지 자동으로 넘어오는 시간)</li>
+              <li>아래에서 남길 것을 고르고, 확인 칸에 「전환」이라고 적은 뒤 단추를 누릅니다.</li>
+              <li>최대 15분 안에 실행됩니다. 이 화면에서 상태가 「끝남」이 되면 입력을 시작합니다.</li>
+            </ol>
+            <div className="inline" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
+              <label><input type="checkbox" name="keepSettings" value="Y" defaultChecked={yn(cut?.keep_settings, CUTOVER_DEFAULTS.keepSettings)} /> 시스템 설정(관리자 설정값)을 그대로 둔다</label>
+              <label><input type="checkbox" name="keepPasswords" value="Y" defaultChecked={yn(cut?.keep_passwords, CUTOVER_DEFAULTS.keepPasswords)} /> 이 시스템에서 바꾼 비밀번호를 그대로 둔다 (끄면 예전 인트라넷 비밀번호로 맞춤)</label>
+              <label><input type="checkbox" name="keepLogs" value="Y" defaultChecked={yn(cut?.keep_logs, CUTOVER_DEFAULTS.keepLogs)} /> 결재·변경·메일 기록을 그대로 둔다 (끄면 시험하며 쌓인 기록을 지움)</label>
+            </div>
+            <p className="inline" style={{ marginTop: 8 }}>
+              <label>확인: <input name="confirm" placeholder="전환" autoComplete="off" style={{ width: 80 }} /></label>
+              <ConfirmButton className="btn danger" message="시험으로 입력한 자료가 모두 사라지고 예전 인트라넷 자료로 바뀝니다. 되돌릴 수 없습니다. 전환을 예약할까요?">전환 예약</ConfirmButton>
+            </p>
+          </form>
+        )}
+      </section>
+    </>
+  );
+}
