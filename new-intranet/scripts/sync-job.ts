@@ -5,6 +5,7 @@
  *   3) 새 표 확인 + 새 직원·바뀐 비밀번호만 해시 갱신
  *   4) 옮긴 DB 지문을 원본 지문과 대조. 다르면 실패로 끝나서 작업 기록에 빨갛게 남는다
  *      (지문이 맞아야만 "가져옴"으로 기록한다. 실패하면 다음 회차가 같은 덤프를 다시 가져와 검증한다)
+ *   5) 구버전(cafe24) 2025·2026 자료를 다시 넣는다. 가져오기가 옛 표를 통째로 바꾸기 때문 (scripts/cafe24.ts, 이미 있으면 건너뜀)
  * 안전장치:
  *   - 새 인트라넷에서 이미 결재·등록을 한 흔적이 마지막 동기화보다 뒤에 있으면 덮어쓰지 않고 멈춘다 (FORCE_OVERWRITE=1 로만 무시)
  *   - 이미 반영한 것보다 오래된 덤프로는 되돌리지 않는다
@@ -17,6 +18,7 @@ import path from "node:path";
 import mysql from "mysql2/promise";
 import { pool } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
+import { applyCafe24 } from "./cafe24";
 
 const env = (k: string) => {
   const v = process.env[k];
@@ -160,7 +162,11 @@ async function main() {
   const latest = fps.filter((f) => names.includes(f.replace(/\.fp\.txt$/, ".sql.gz"))).pop();
   if (!latest) return skip("버킷에 아직 올라온 덤프가 없습니다");
   const last = norm((await readObject(bucket, "state/last-imported.txt")) || "");
-  if (last === latest) return skip(`변경 없음 (마지막: ${latest})`);
+  if (last === latest) {
+    // 지난 회차가 가져오기까지만 하고 끊겼을 수 있어, 구버전 자료가 빠져 있으면 여기서 채운다
+    await applyCafe24(log);
+    return skip(`변경 없음 (마지막: ${latest})`);
+  }
   // 파일 이름이 시각순이라, 이미 반영한 것보다 앞선 덤프로는 되돌리지 않는다
   if (last && latest < last) throw new Error(`버킷의 최신 덤프(${latest})가 이미 반영한 것(${last})보다 오래됐습니다. 과거로 되돌리지 않고 멈춥니다.`);
 
@@ -197,6 +203,8 @@ async function main() {
   await writeObject(bucket, "state/last-imported.txt", latest);
   await writeObject(bucket, "state/last-ok.txt", `${latest}\n${new Date().toISOString()}`);
   log(`지문 일치. 새 DB가 ${latest.replace(/^sync\/|\.fp\.txt$/g, "")} 시점 옛 DB와 같습니다`);
+  // 지문 대조가 끝난 뒤에 넣는다(구버전 자료는 옛 DB에 없어서 먼저 넣으면 지문이 달라진다)
+  await applyCafe24(log);
 }
 
 if (require.main === module) {

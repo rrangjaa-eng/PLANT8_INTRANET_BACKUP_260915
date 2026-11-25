@@ -114,7 +114,7 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
      FROM QUOTATION_PAYMENT A
      LEFT JOIN fone_project B ON A.pro_num = B.pro_num
      LEFT JOIN fone_member M ON M.neo_id = A.pay_wirteid
-     WHERE ${w.sql} ORDER BY A.num DESC LIMIT ?, ?`,
+     WHERE ${w.sql} ORDER BY A.app_date DESC, A.num DESC LIMIT ?, ?`,
     [...w.params, offset, limit],
   );
   const total =

@@ -97,6 +97,8 @@ if diff <(tr -d '\r' < "$FP") /tmp/target.fingerprint.txt; then
 else
   echo "지문이 다릅니다. 위 차이를 확인하세요. 배포는 하지 않고 멈춥니다."; exit 1
 fi
+# 덤프를 다시 올리면 구버전(cafe24) 자료도 지워지므로 지문 대조 뒤에 다시 넣는다(이미 있으면 건너뜀)
+DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/cafe24.ts
 fi
 
 step "7/8 Cloud Run 권한"

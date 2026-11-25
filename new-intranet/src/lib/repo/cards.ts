@@ -85,7 +85,7 @@ export async function listCardUses(f: CardFilter, offset: number, limit: number)
   const list = await rows<CardRow>(
     `SELECT A.*, B.confirm_manager, B.confirm_kuckjang, B.confirm_admin, B.confirm_ceo
      FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num
-     WHERE ${w.sql} ORDER BY A.num DESC LIMIT ?, ?`,
+     WHERE ${w.sql} ORDER BY A.app_date DESC, A.num DESC LIMIT ?, ?`,
     [...w.params, offset, limit],
   );
   const agg = await one<{ n: number; total: number }>(
