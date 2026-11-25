@@ -32,8 +32,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/clients", label: "클라이언트 등록", icon: "user" as const },
     { href: "/partners", label: "업체등록", icon: "building" as const },
     ...(mgmt ? [{ href: "/members", label: "직원현황", icon: "gear" as const }] : []),
-    ...(isAdminTeam(me) ? [{ href: "/settings", label: "시스템 설정", icon: "gear" as const }, { href: "/settings/audit", label: "변경 기록", icon: "pen" as const }] : []),
-    { href: "/profile", label: "내정보수정", icon: "gear" as const },
+    // 「내정보수정」도 관리팀만 (사용자 결정 2026-11-25: 다른 직원의 이름·비밀번호는 관리팀이 직원현황에서 고친다)
+    ...(isAdminTeam(me) ? [{ href: "/settings", label: "시스템 설정", icon: "gear" as const }, { href: "/settings/audit", label: "변경 기록", icon: "pen" as const }, { href: "/profile", label: "내정보수정", icon: "gear" as const }] : []),
   ];
   return (
     <div className="shell" data-rail={rail}>

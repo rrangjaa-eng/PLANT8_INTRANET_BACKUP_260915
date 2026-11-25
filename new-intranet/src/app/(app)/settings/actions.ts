@@ -6,6 +6,7 @@ import { run } from "@/lib/action";
 import { getSettings, saveSettings } from "@/lib/settings";
 import { checkTeams, linesOf, type Settings } from "@/lib/settingsRules";
 import { checkTaxRules, rulesOf } from "@/lib/taxFormula";
+import { checkReasons } from "@/lib/reasons";
 import { memberCountBySubteam } from "@/lib/repo/members";
 import { sendTestMail, smtpConfig } from "@/lib/mail";
 
@@ -60,7 +61,11 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<P
       if (!taxRules) throw new FormError("세금 구분을 읽지 못했습니다. 화면을 새로 고친 뒤 다시 적어 주세요.");
       const bad = checkTaxRules(taxRules);
       if (bad) throw new FormError(bad);
-      return { taxRules, signAdmin: text(fd, "signAdmin", 45, "관리팀 결재란 이름"), signCeo: text(fd, "signCeo", 45, "대표 결재란 이름") };
+      const payDateReasons = linesOf(str(fd, "payDateReasons", 3000));
+      const rejectReasons = linesOf(str(fd, "rejectReasons", 3000));
+      const badReason = checkReasons(payDateReasons, "지급희망일 사유") || checkReasons(rejectReasons, "반려 사유");
+      if (badReason) throw new FormError(badReason);
+      return { taxRules, payDateReasons, rejectReasons, signAdmin: text(fd, "signAdmin", 45, "관리팀 결재란 이름"), signCeo: text(fd, "signCeo", 45, "대표 결재란 이름") };
     }
     case "mail": {
       const smtpHost = text(fd, "smtpHost", 200, "메일 서버 주소");

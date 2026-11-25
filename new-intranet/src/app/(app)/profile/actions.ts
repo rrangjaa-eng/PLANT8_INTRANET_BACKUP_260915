@@ -1,8 +1,7 @@
 "use server";
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
-import { requireUser } from "@/lib/session";
-import { isAdminTeam } from "@/lib/roles";
+import { requireAdminTeam } from "@/lib/session";
 import { passwordMatches, setPassword, updateProfile } from "@/lib/repo/members";
 import { FormError, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
@@ -10,15 +9,14 @@ import { getSettings } from "@/lib/settings";
 
 export async function saveProfile(fd: FormData) {
   return run(fd, async () => {
-    const me = await requireUser();
+    // 내 정보 수정은 관리팀만 (사용자 결정 2026-11-25). 요청을 직접 보내도 여기서 막힌다.
+    const me = await requireAdminTeam();
     const name = text(fd, "neo_name", 45, "이름");
     const cur = String(fd.get("current") ?? "");
     const next = String(fd.get("next") ?? "");
     const next2 = String(fd.get("next2") ?? "");
     if (!name) throw new FormError("이름을 입력해 주세요.");
     const changing = !!(next || next2);
-    // 화면에서 칸을 뺐어도 요청을 직접 보내 바꾸지 못하게 서버에서도 막는다 (사용자 결정 2026-11-25)
-    if ((changing || cur) && !isAdminTeam(me)) throw new FormError("비밀번호는 관리팀에서만 바꿀 수 있습니다. 관리팀에 요청해 주세요.");
     if (changing) {
       if (next !== next2) throw new FormError("새 비밀번호 두 칸이 서로 다릅니다.");
       const min = (await getSettings()).passMin;

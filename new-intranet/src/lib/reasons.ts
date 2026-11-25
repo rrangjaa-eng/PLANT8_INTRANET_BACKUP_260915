@@ -1,0 +1,26 @@
+/**
+ * 사유 고르기 (사용자 결정 2026-11-25): 지급희망일 사유와 지급요청 반려 사유는
+ * 시스템 설정에 등록한 목록에서 고른다. 목록에 없는 경우를 위해 「기타(직접 입력)」을 늘 끝에 둔다.
+ * 순수 함수라 화면과 서버가 같이 쓴다.
+ */
+export const REASON_ETC = "기타(직접 입력)";
+
+export const DEFAULT_PAY_DATE_REASONS = ["거래처 요청", "계약서에 정한 지급일", "선금·착수금", "행사 전에 지급 필요", "세금계산서 발행일 기준"];
+export const DEFAULT_REJECT_REASONS = ["금액이 견적·계약과 다름", "증빙(세금계산서·견적서) 누락", "계좌 정보 확인 필요", "세부사항 보완 필요", "중복 요청"];
+
+/** 고른 값과 직접 적은 글 → 저장할 사유. 고르지 않았거나 기타인데 글이 없으면 "" */
+export function resolveReason(pick: string, typed: string, list: readonly string[]): string {
+  const p = pick.trim();
+  if (p === REASON_ETC) return typed.trim();
+  return list.includes(p) ? p : "";
+}
+
+/** 사유 목록 검사. 문제가 있으면 안내 문구, 없으면 "" */
+export function checkReasons(list: string[], label: string): string {
+  if (list.length > 20) return `${label}는 20개까지 둘 수 있습니다.`;
+  for (const r of list) {
+    if (r.length > 60) return `${label} 「${r}」이 너무 깁니다. 60자 안으로 적어 주세요.`;
+    if (r === REASON_ETC || r === "기타") return `「${r}」는 적지 않아도 됩니다. 「${REASON_ETC}」은 목록 끝에 늘 들어 있습니다.`;
+  }
+  return "";
+}

@@ -17,10 +17,12 @@ const tidy = (raw: string) => (/^-?[0-9,]*$/.test(raw.trim()) ? (raw.replace(/[^
  */
 export function TaxMoney(props: { supply: number; tax: string; pay: string | null; options: readonly string[]; rules: readonly TaxRule[] }) {
   const first = taxCalcBy(props.rules, props.tax, props.supply);
-  const [supply, setSupply] = useState(fmt(props.supply));
+  // 실행가가 0인 줄은 「0」을 미리 채우지 않는다 (0이 적힌 채로는 「지급 금액을 적어 주세요」에 막혔다)
+  const blank0 = (n: number) => (n === 0 ? "" : fmt(n));
+  const [supply, setSupply] = useState(blank0(props.supply));
   const [tax, setTax] = useState(props.tax);
-  const [amount, setAmount] = useState(fmt(first.amount));
-  const [pay, setPay] = useState(props.pay !== null && props.pay.trim() !== "" ? tidy(props.pay.split(".")[0]) : fmt(first.pay));
+  const [amount, setAmount] = useState(blank0(first.amount));
+  const [pay, setPay] = useState(props.pay !== null && props.pay.trim() !== "" ? tidy(props.pay.split(".")[0]) : blank0(first.pay));
   const rule = findRule(props.rules, tax);
   const kind = taxCalcBy(props.rules, tax, 0).kind;
 

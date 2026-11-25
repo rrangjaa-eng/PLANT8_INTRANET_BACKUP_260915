@@ -9,6 +9,8 @@ import { isMgmt } from "@/lib/roles";
 import { LINE_STATUS, parseQuoNums, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxCalcBy } from "@/lib/taxFormula";
+import { PayDateReason } from "@/components/PayDateReason";
+import { dateReasonOf } from "@/lib/repo/paymentNotes";
 import { accountComplete, partnerAccounts, paymentAccount, syncPartnerAccounts } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
 import { getPayment, PAYMENT_VER, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
@@ -122,7 +124,8 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const rejected = status === "R" && !approved;
   const lastReject = [...log].reverse().find((l) => l.reason && ["leaderReject", "adminReject", "ceoReset"].includes(l.action));
   // 세금 구분대로 계산한 금액과 비교한다 (부가세 건을 실행가 합계와 바로 비교하면 늘 다르다고 나왔다)
-  const { taxOptions, taxRules } = await getSettings();
+  const { taxOptions, taxRules, payDateReasons, rejectReasons } = await getSettings();
+  const dateReason = existing ? await dateReasonOf(existing.num) : "";
   const expectedPay = taxCalcBy(taxRules, existing?.tax, sumExec).pay;
   const moneyDiffers = !!existing && toInt(existing.pay_money) !== expectedPay;
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
@@ -179,10 +182,8 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           <TaxMoney supply={sumExec} tax={v.tax} pay={existing ? existing.pay_money ?? "" : null} options={taxes} rules={taxRules} />
           {existing && editable && !accountComplete(acc) && <p className="wide error">은행·계좌번호·예금주 가운데 비어 있는 칸이 있습니다. 예전 계좌 칸 「{existing.pay_account}」을 보고 채워 주세요. 세 칸이 다 있어야 저장됩니다.</p>}
           <PayeeFields name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} choices={distinct > 1 ? payees : []} />
-          <label>지급희망일
-            <input type="date" name="pay_date" defaultValue={v.pay_date} min="1990-01-01" max="2100-12-31" />
-            {oddDate && <small className="muted">저장된 값 「{existing?.pay_date}」을 날짜로 읽을 수 없습니다. 다시 골라 주세요.</small>}
-          </label>
+          <PayDateReason date={v.pay_date} reason={dateReason} options={payDateReasons} lenient={!!existing && !dateReason && !!v.pay_date}
+            oddNote={oddDate ? `저장된 값 「${existing?.pay_date}」을 날짜로 읽을 수 없습니다. 다시 골라 주세요.` : undefined} />
           <span className="gap" />
           <label className="wide">세부사항 *<textarea name="pay_remark" defaultValue={v.remark} required rows={4} maxLength={2000} placeholder="무엇에 대한 지급인지 적어 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
         </fieldset>
@@ -213,7 +214,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
             </tr></tbody>
           </table>
           <div className="row-actions noprint">
-            <PaymentButtons me={me} p={existing} back={back} />
+            <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} />
           </div>
           {log.length > 0 && (
             <ul className="log">

@@ -10,6 +10,7 @@ import { memberCountBySubteam, roleHolderName } from "@/lib/repo/members";
 import { projectYears } from "@/lib/repo/projects";
 import { recentMailLog, type MailLog } from "@/lib/repo/payments";
 import { Flash } from "@/components/Flash";
+import { REASON_ETC } from "@/lib/reasons";
 import { TaxRulesEditor } from "@/components/TaxRulesEditor";
 import { ScrollTo } from "@/components/ScrollTo";
 import { saveSettingsAction, testMailAction } from "./actions";
@@ -129,6 +130,18 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               · 식을 바꿔도 이미 저장한 지급요청서의 금액은 바뀌지 않습니다. 지급요청서에서는 계산된 금액을 손으로 고칠 수도 있습니다.
             </small>
           </div>
+          <span className="label">지급희망일 사유</span>
+          <span>
+            <textarea name="payDateReasons" rows={Math.max(4, st.payDateReasons.length + 1)} defaultValue={st.payDateReasons.join("\n")} style={{ width: 260 }} />
+            <br />
+            <small className="muted">지급요청서에 지급희망일을 적으면 이 목록에서 사유를 골라야 저장됩니다. 한 줄에 하나씩. 「{REASON_ETC}」은 끝에 늘 들어 있어 적지 않습니다.</small>
+          </span>
+          <span className="label">반려 사유</span>
+          <span>
+            <textarea name="rejectReasons" rows={Math.max(4, st.rejectReasons.length + 1)} defaultValue={st.rejectReasons.join("\n")} style={{ width: 260 }} />
+            <br />
+            <small className="muted">지급요청을 반려할 때 이 목록에서 고릅니다. 한 줄에 하나씩. 「{REASON_ETC}」은 끝에 늘 들어 있습니다. 목록을 바꿔도 이미 남은 사유는 그대로 보입니다.</small>
+          </span>
           <span className="label">결재란 이름 (관리팀)</span>
           <span>
             <input name="signAdmin" defaultValue={st.signAdmin} maxLength={45} placeholder={adminName || "관리팀 역할인 직원 없음"} />
