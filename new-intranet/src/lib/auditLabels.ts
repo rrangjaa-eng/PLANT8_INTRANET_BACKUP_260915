@@ -1,0 +1,80 @@
+/** 변경 기록 화면에서 쓰는 한글 이름 (종류·칸 이름). DB를 쓰지 않는다. */
+import type { AuditKind } from "./audit";
+
+export const KIND_LABEL: Record<AuditKind, string> = {
+  project: "프로젝트",
+  line: "견적 줄",
+  payment: "지급요청",
+  card: "법인카드 사용",
+  cardMaster: "보유 법인카드",
+  client: "클라이언트",
+  partner: "업체",
+  member: "직원",
+  setting: "시스템 설정",
+  category: "비용 분류",
+  login: "로그인",
+};
+
+/** 검색 칸에 보여 줄 작업 이름 */
+export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", "승인", "승인취소", "반려", "로그인", "로그인 실패"] as const;
+
+const COMMON: Record<string, string> = {
+  num: "번호", pro_num: "프로젝트 번호", writeid: "작성자 아이디", writeID: "작성자 아이디", writer: "작성자",
+  cate1_num: "대분류 번호", cate1_name: "대분류", cate1_align: "대분류 순서", cate2_num: "소분류 번호", cate2_name: "소분류", cate2_align: "소분류 순서",
+  card_num: "카드번호", card_name: "카드명", neo_team: "국", neo_subteam: "팀",
+};
+
+const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
+  project: {
+    client: "클라이언트 코드", client_kor: "클라이언트", client_name: "클라이언트 담당자", team: "국", subteam: "팀",
+    project_edate: "행사 시작일", project_quotation: "견적 금액", project_date: "행사일", project_place: "장소", project_target: "대상",
+    project_name: "행사명", invoice_money: "계산서 금액", invoice_date: "계산서 발행일", invoice_price: "계산서 내역",
+    confirm_manager: "팀장 승인", confirm_kuckjang: "국장 승인", confirm_admin: "관리팀 승인", confirm_ceo: "대표 승인",
+    project_appdate: "등록일", po_gbn: "PO 구분", po_number: "PO 번호", description: "비고", common_project: "공통 프로젝트",
+  },
+  line: {
+    quo_price: "단가", quo_soo: "수량", quo_day: "일수", quo_expect: "예상 금액", quo_execute: "실행 금액", quo_benefit: "수익",
+    quo_company: "업체", quo_remark: "비고", pay_send: "지급요청 여부", pay_status: "지급 상태",
+  },
+  payment: {
+    pay_wirteid: "작성자 아이디", paywrite_name: "작성자", quo_num: "견적 줄 번호", com_num: "업체 번호", com_name: "업체",
+    pay_money: "지급 금액", pay_name: "예금주", pay_phone: "연락처", pay_date: "지급 희망일", pay_account: "계좌", remark: "세부사항",
+    attach_file: "첨부", tax: "세금", pay_success: "지급 완료", pay_low_title: "지급 내용",
+    REQ_MANAGER: "팀장 결재", REQ_MANAGER_ID: "팀장 아이디", REQ_MANAGER_NAME: "팀장 이름", REQ_KUKJANG: "국장 결재", REQ_KUKJANG_ID: "국장 아이디",
+    REQ_BONBU: "본부 결재", REQ_ADMIN: "관리팀 결재", REQ_CEO: "대표 결재", pro_team: "국", pro_team_mem: "팀", PAY_STATUS: "진행 상태",
+    payment_gbn: "지급 구분", REQ_CEO_DATE: "대표 결재일", REQ_ADMIN_DATE: "관리팀 결재일",
+  },
+  card: {
+    card_gbn: "카드", gubun: "구분", event_num: "프로젝트 번호", event_tit: "행사명", event_date: "행사일",
+    used_name: "사용자", used_date: "사용일", used_reason: "사용 내역", used_remark: "비고", used_money: "금액", used_use: "용도", sep_date: "정산일",
+  },
+  client: { partner_name: "클라이언트 이름", partner_id: "클라이언트 코드" },
+  partner: { company: "업체명", contact_name: "담당자", contact_phone: "전화", contact_hphone: "휴대전화", account_number: "계좌" },
+  member: {
+    neo_no: "직원 번호", neo_id: "아이디", neo_name: "이름", neo_mail: "메일", neo_group: "그룹", neo_position: "직위",
+    neo_auth: "로그인 허용(1)/차단(0)", neo_manager: "결재 역할",
+  },
+  setting: {
+    yearFrom: "년도 칸 첫 해", yearTo: "년도 칸 마지막 해", codeYear: "프로젝트 번호 연도", codeYearSetIn: "번호 연도를 정한 해",
+    teams: "기획실 팀 목록", signAdmin: "결재란 이름(관리팀)", signCeo: "결재란 이름(대표)", taxOptions: "세금 구분",
+    mailOn: "반려 메일 발송", mailPrefix: "메일 제목 머리말", smtpHost: "메일 서버 주소", smtpPort: "메일 포트", smtpUser: "메일 계정",
+    smtpPass: "메일 비밀번호", mailFrom: "보내는 주소", siteUrl: "인트라넷 주소", sessionHours: "로그인 유지 시간",
+    passMin: "비밀번호 최소 글자 수", perProjects: "프로젝트 목록 줄 수", perPayments: "페이먼트 목록 줄 수", perCards: "법인카드 목록 줄 수",
+    perPartners: "업체 목록 줄 수", siteName: "화면 이름",
+  },
+  category: { cate_num: "대분류 번호", cate_title: "대분류 이름", NUM: "번호", CATE_NUM: "대분류 번호", CATE_TIT: "대분류", SUBCATE_TIT: "소분류 이름", SUBCATE_ALIGN: "순서", CATE_DIVISION: "구분" },
+};
+
+export const fieldLabel = (kind: string, key: string): string => BY_KIND[kind as AuditKind]?.[key] ?? COMMON[key] ?? key;
+
+export type AuditDetail = { changes?: Record<string, [string, string]>; values?: Record<string, string>; note?: string };
+
+export function parseDetail(v: string | null): AuditDetail {
+  if (!v) return {};
+  try {
+    const d: unknown = JSON.parse(v);
+    return d && typeof d === "object" ? (d as AuditDetail) : {};
+  } catch {
+    return {};
+  }
+}

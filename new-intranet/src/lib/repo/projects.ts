@@ -1,6 +1,9 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { isMgmt, type Member } from "../roles";
-import { composeName, nextCode, splitCode, yearPrefix } from "../projectCode";
+import { composeName, nextCode, splitCode } from "../projectCode";
+import { getSettings } from "../settings";
+import { audit } from "../audit";
+import { codePrefix, yearList } from "../settingsRules";
 import { parseYmd, dotOf, isoOf, toDot } from "../dates";
 import { FormError } from "../form";
 
@@ -167,7 +170,7 @@ export async function maxCodeForYear(prefix: string, db: Db = pool()): Promise<n
 
 /** 다음 등록 때 받을 번호 미리보기 (실제 번호는 저장할 때 다시 정한다) */
 export async function previewNextCode(at: string = nowKst()) {
-  const prefix = yearPrefix(at);
+  const prefix = codePrefix(await getSettings(), at);
   return nextCode(prefix, await maxCodeForYear(prefix));
 }
 
@@ -229,7 +232,7 @@ export async function insertProject(
 ): Promise<{ id: number; code: string }> {
   const d = projectDates(v.start_date, v.end_date);
   return withCodeLock(async (conn) => {
-    const prefix = yearPrefix(at);
+    const prefix = codePrefix(await getSettings(), at);
     const code = v.code || nextCode(prefix, await maxCodeForYear(prefix, conn));
     const r = await exec(
       INSERT_SQL,
@@ -282,7 +285,7 @@ export async function updateProject(proNum: number, v: ProjectInput, invoices: I
  */
 export async function copyProject(src: Project, writer: string, at: string = nowKst()): Promise<{ id: number; code: string; lines: number }> {
   return withCodeLock(async (conn) => {
-    const prefix = yearPrefix(at);
+    const prefix = codePrefix(await getSettings(), at);
     const code = nextCode(prefix, await maxCodeForYear(prefix, conn));
     const edate = parseYmd((src.project_edate ?? "").slice(0, 10));
     const r = await exec(
@@ -390,11 +393,11 @@ export async function resetProjectFlags(proNum: number, actor: Member, reason = 
   });
 }
 
-/** 프로젝트 목록 년도 칸: 자료가 있는 가장 이른 해부터 내년까지 */
+/** 프로젝트 목록 년도 칸: 시스템 설정의 첫 해~마지막 해. 정하지 않으면 자료가 있는 가장 이른 해부터 내년까지 */
 export async function projectYears(thisYear: number): Promise<string[]> {
-  const r = await one<{ y: number | null }>("SELECT MIN(YEAR(project_edate)) y FROM fone_project WHERE YEAR(project_edate) >= 2000");
-  const from = Math.min(Number(r?.y) || thisYear, thisYear);
-  return Array.from({ length: thisYear + 1 - from + 1 }, (_, i) => String(from + i));
+  const s = await getSettings();
+  const r = s.yearFrom ? undefined : await one<{ y: number | null }>("SELECT MIN(YEAR(project_edate)) y FROM fone_project WHERE YEAR(project_edate) >= 2000");
+  return yearList(s, thisYear, Number(r?.y) || null);
 }
 
 /** 법인카드 등록 때 고르는 행사: 관리팀 승인 전 프로젝트 (옛 Client_m 285행) */
@@ -420,7 +423,39 @@ export async function logApproval(
     [target, targetNum, proNum, action, actor.neo_id, actor.neo_name, reason || null, nowKst()],
     db,
   );
+  // 변경 기록 화면에도 남긴다. 삭제는 지운 내용과 함께 저장 동작 쪽에서 남긴다.
+  if (action === "delete") return;
+  const step = APPROVAL_STEP[action] ?? { action, label: action };
+  const name = proNum ? (await one<{ project_name: string | null }>("SELECT project_name FROM fone_project WHERE pro_num = ?", [proNum], db))?.project_name ?? "" : "";
+  await audit(
+    actor,
+    {
+      kind: target,
+      action: step.action,
+      num: targetNum,
+      pro: proNum,
+      title: target === "payment" ? `P.NO ${targetNum} · ${name}` : name,
+      note: step.label + (reason ? ` · 사유: ${reason}` : ""),
+    },
+    db,
+  );
 }
+
+/** 결재 동작 → 변경 기록의 구분과 설명 */
+const APPROVAL_STEP: Record<string, { action: string; label: string }> = {
+  manager: { action: "승인요청", label: "프로젝트 승인요청" },
+  leader: { action: "승인", label: "팀장 승인" },
+  admin: { action: "승인", label: "관리팀 승인" },
+  ceo: { action: "승인", label: "대표 승인" },
+  ceoCancel: { action: "승인취소", label: "대표가 승인을 모두 취소" },
+  request: { action: "승인요청", label: "지급 승인요청" },
+  leaderApprove: { action: "승인", label: "팀장 승인" },
+  adminApprove: { action: "승인", label: "관리팀 승인" },
+  ceoApprove: { action: "승인", label: "대표 승인" },
+  leaderReject: { action: "반려", label: "팀장 반려" },
+  adminReject: { action: "반려", label: "관리팀 반려" },
+  ceoReset: { action: "반려", label: "대표 리셋(반려)" },
+};
 
 export const approvalLog = (target: "project" | "payment", num: number) =>
   rows<{ action: string; actor_id: string; actor_name: string; reason: string | null; created_at: string }>(

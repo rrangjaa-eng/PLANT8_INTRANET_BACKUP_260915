@@ -7,7 +7,7 @@ import { checkVer, firstTime, run } from "@/lib/action";
 import { dotOf, parseYmd } from "@/lib/dates";
 import { isMgmt, type Member } from "@/lib/roles";
 import {
-  parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, requestTransition, TAX_OPTIONS,
+  parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
 import { getLines } from "@/lib/repo/lines";
@@ -16,6 +16,8 @@ import {
   applyPaymentAction, deletePayment, getPayment, PAYMENT_VER, paymentForLine, requestPayment, savePayment, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
+import { getSettings } from "@/lib/settings";
+import { audit } from "@/lib/audit";
 
 const canWrite = (me: Member, p: Payment) => (p.pay_wirteid ?? "").trim() === me.neo_id || isMgmt(me);
 
@@ -67,7 +69,7 @@ export async function savePaymentAction(fd: FormData) {
     };
     if (input.pay_money === "0") throw new FormError("지급 금액을 적어 주세요.");
     if (!input.remark) throw new FormError("세부사항을 적어 주세요. 무엇에 대한 지급인지 알 수 있어야 합니다.");
-    if (input.tax && !(TAX_OPTIONS as readonly string[]).includes(input.tax)) throw new FormError("세금 구분을 다시 골라 주세요.");
+    if (input.tax && !(await getSettings()).taxOptions.includes(input.tax) && input.tax !== (existing?.tax ?? "").trim()) throw new FormError("세금 구분을 다시 골라 주세요.");
     if (existing) checkVer(fd, existing, PAYMENT_VER);
 
     const wantRequest = str(fd, "intent") === "request";
@@ -85,6 +87,12 @@ export async function savePaymentAction(fd: FormData) {
       leaderId: await leaderIdForSubteam(me.neo_subteam),
       request: step ? () => step : undefined,
       actor: me,
+    });
+    const saved = await getPayment(id);
+    await audit(me, {
+      kind: "payment", action: existing ? "수정" : "추가", num: id, pro: proNum,
+      title: `P.NO ${id} · ${saved?.com_name ?? ""} · ${p.project_name ?? ""}`,
+      ...(existing ? { before: existing, after: saved } : { after: saved }),
     });
     redirect(withMsg(`/payments/request?num=${id}`, wantRequest ? "저장하고 승인요청했습니다." : "저장했습니다. 아직 승인요청 전입니다. 「승인요청」을 눌러야 결재가 시작됩니다."));
   }, "/payments");
@@ -125,6 +133,7 @@ const MAIL: Record<MailResult, string> = {
   sent: " 작성자에게 반려 메일을 보냈습니다.",
   noaddr: " 작성자 메일 주소가 등록되어 있지 않아 메일은 보내지 못했습니다. 작성자에게 직접 알려 주세요.",
   nosmtp: " 메일 발송 설정이 아직 없어 메일은 보내지 않았습니다. 작성자에게 직접 알려 주세요.",
+  off: " 반려 메일을 꺼 두어 메일은 보내지 않았습니다. 작성자에게 직접 알려 주세요.",
   failed: " 메일 발송에 실패했습니다. 작성자에게 직접 알려 주세요.",
 };
 const yes = (v: string | null) => (v ?? "").trim() === "Y";
@@ -174,6 +183,7 @@ export async function removePayment(fd: FormData) {
     if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 작성자는 팀장 승인 전까지, 경영관리는 대표 승인 전까지 지울 수 있습니다.");
     const done = await deletePayment(p.num, me);
     if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 지울 수 없습니다.", "error"));
+    await audit(me, { kind: "payment", action: "삭제", num: done.num, pro: done.pro_num, title: `P.NO ${done.num} · ${done.com_name ?? ""}`, before: done });
     redirect(withMsg(after(p.pro_num), "지급요청서를 삭제했습니다. 줄은 다시 '페이먼트등록' 상태가 됐습니다."));
   }, "/payments");
 }

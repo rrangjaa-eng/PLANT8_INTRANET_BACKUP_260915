@@ -12,9 +12,11 @@ export type Settings = {
   yearTo: number | null;
   /** 프로젝트 번호 앞 두 자리. "" = 등록한 해 */
   codeYear: string;
+  /** codeYear를 정한 해(4자리). 해가 바뀌면 지정이 저절로 풀려 등록한 해로 돌아간다 */
+  codeYearSetIn: string;
   /** 기획실 팀 목록 (대표·관리팀은 고정) */
   teams: string[];
-  /** 결재 기록이 없는 옛 지급요청서의 결재란 이름 */
+  /** 결재 기록이 없는 옛 지급요청서의 결재란 이름. "" = 지금 관리팀·대표 역할인 직원 이름 */
   signAdmin: string;
   signCeo: string;
   taxOptions: string[];
@@ -25,6 +27,8 @@ export type Settings = {
   smtpUser: string;
   smtpPass: string;
   mailFrom: string;
+  /** 반려 메일 본문에 넣는 인트라넷 주소. "" = 넣지 않음 */
+  siteUrl: string;
   sessionHours: number;
   passMin: number;
   perProjects: number;
@@ -40,6 +44,7 @@ export const DEFAULTS: Settings = {
   yearFrom: null,
   yearTo: null,
   codeYear: "",
+  codeYearSetIn: "",
   teams: [...SUBTEAMS],
   signAdmin: "",
   signCeo: "",
@@ -51,6 +56,7 @@ export const DEFAULTS: Settings = {
   smtpUser: "",
   smtpPass: "",
   mailFrom: "",
+  siteUrl: "",
   sessionHours: 24,
   passMin: 4,
   perProjects: 20,
@@ -88,7 +94,8 @@ export function parseSettings(raw: Record<string, string>): Settings {
   return {
     yearFrom: intIn(s("yearFrom"), 2000, 2100),
     yearTo: intIn(s("yearTo"), 2000, 2100),
-    codeYear: /^\d{2}$/.test(s("codeYear") ?? "") ? s("codeYear") : "",
+    codeYear: /^\d{2}$/.test(s("codeYear") ?? "") ? (s("codeYear") as string) : "",
+    codeYearSetIn: /^\d{4}$/.test(s("codeYearSetIn") ?? "") ? (s("codeYearSetIn") as string) : "",
     teams: listOf(s("teams")) ?? d.teams,
     signAdmin: s("signAdmin") ?? d.signAdmin,
     signCeo: s("signCeo") ?? d.signCeo,
@@ -100,6 +107,7 @@ export function parseSettings(raw: Record<string, string>): Settings {
     smtpUser: s("smtpUser") ?? d.smtpUser,
     smtpPass: s("smtpPass") ?? d.smtpPass,
     mailFrom: s("mailFrom") ?? d.mailFrom,
+    siteUrl: /^https?:\/\/[^\s]+$/.test(s("siteUrl") ?? "") ? (s("siteUrl") as string).replace(/\/+$/, "") : d.siteUrl,
     sessionHours: intIn(s("sessionHours"), 1, 720) ?? d.sessionHours,
     passMin: intIn(s("passMin"), 4, 32) ?? d.passMin,
     perProjects: intIn(s("perProjects"), 5, 200) ?? d.perProjects,
@@ -152,7 +160,12 @@ export function yearList(s: Pick<Settings, "yearFrom" | "yearTo">, thisYear: num
   return Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
 }
 
-/** 프로젝트 번호 앞 두 자리: 지정한 해가 있으면 그 해, 없으면 등록 시각(KST)의 해 */
-export const codePrefix = (s: Pick<Settings, "codeYear">, kst: string) => s.codeYear || kst.slice(2, 4);
+/** 지정한 번호 연도가 지금도 살아 있는지: 정한 해(한국 시간) 안에서만 쓴다 */
+export const codeYearActive = (s: Pick<Settings, "codeYear" | "codeYearSetIn">, kst: string) =>
+  !!s.codeYear && s.codeYearSetIn === kst.slice(0, 4);
+
+/** 프로젝트 번호 앞 두 자리: 지정한 해가 살아 있으면 그 해, 아니면 등록 시각(KST)의 해 */
+export const codePrefix = (s: Pick<Settings, "codeYear" | "codeYearSetIn">, kst: string) =>
+  codeYearActive(s, kst) ? s.codeYear : kst.slice(2, 4);
 
 export const allSubteamsOf = (s: Pick<Settings, "teams">): string[] => [...MGMT_SUBTEAMS, ...s.teams];

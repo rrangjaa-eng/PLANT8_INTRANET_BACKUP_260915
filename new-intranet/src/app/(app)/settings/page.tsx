@@ -1,0 +1,267 @@
+import Link from "next/link";
+import { requireAdminTeam } from "@/lib/session";
+import { sp } from "@/lib/form";
+import { nowKst } from "@/lib/db";
+import { getSettings } from "@/lib/settings";
+import { codeYearActive, DEFAULTS } from "@/lib/settingsRules";
+import { smtpConfig } from "@/lib/mail";
+import { memberCountBySubteam, roleHolderName } from "@/lib/repo/members";
+import { previewNextCode, projectYears } from "@/lib/repo/projects";
+import { recentMailLog, type MailLog } from "@/lib/repo/payments";
+import { Flash } from "@/components/Flash";
+import { ScrollTo } from "@/components/ScrollTo";
+import { saveSettingsAction, testMailAction } from "./actions";
+
+const SECTIONS = [
+  ["years", "년도·프로젝트 번호"],
+  ["teams", "팀 목록"],
+  ["payment", "지급요청서"],
+  ["mail", "반려 메일"],
+  ["login", "로그인·비밀번호"],
+  ["screen", "화면"],
+] as const;
+
+const MAIL_STATUS: Record<string, string> = { sent: "보냄", failed: "실패", skipped: "안 보냄" };
+
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const me = await requireAdminTeam();
+  const q = sp(await searchParams);
+  const st = await getSettings();
+  const kst = nowKst();
+  const thisYear = Number(kst.slice(0, 4));
+  const yy = (y: number) => String(y).slice(2);
+  const [years, nextCode, counts, adminName, ceoName, mailLog] = await Promise.all([
+    projectYears(thisYear),
+    previewNextCode(kst),
+    memberCountBySubteam(),
+    roleHolderName("admin"),
+    roleHolderName("ceo"),
+    recentMailLog(8).catch((): MailLog[] => []),
+  ]);
+  const smtp = smtpConfig(st);
+  const codeYear = codeYearActive(st, kst) ? st.codeYear : "";
+  const inSec = (id: string) => q.sec === id;
+  const known = SECTIONS.some(([id]) => id === q.sec);
+  // 완료·오류 문구는 저장한 묶음 바로 위에 보여 준다 (긴 화면에서 찾아 올라가지 않게)
+  const flashAt = (id: string) => (inSec(id) ? <Flash q={q} /> : null);
+  const Section = ({ id, children }: { id: string; children: React.ReactNode }) => (
+    <section className="panel" id={id} style={{ scrollMarginTop: 8 }}>
+      <h2>{SECTIONS.find(([k]) => k === id)?.[1]}</h2>
+      {flashAt(id)}
+      {children}
+    </section>
+  );
+  const Save = () => (
+    <div className="full inline">
+      <button className="btn primary" type="submit">이 묶음 저장</button>
+    </div>
+  );
+
+  return (
+    <>
+      <div className="head">
+        <h1>시스템 설정</h1>
+        <span className="inline">
+          <Link className="btn" href="/settings/categories">비용 분류 관리</Link>
+          <Link className="btn" href="/settings/audit">변경 기록 보기</Link>
+        </span>
+      </div>
+      {!known && <Flash q={q} />}
+      {known && (q.msg || q.error) && <ScrollTo id={q.sec} />}
+      <p className="muted">
+        관리팀만 볼 수 있는 화면입니다. 묶음마다 따로 저장하며, 저장하면 바로 적용됩니다. 누가 무엇을 바꿨는지는 「변경 기록」에 남습니다.
+      </p>
+      <nav className="inline" aria-label="설정 묶음" style={{ flexWrap: "wrap", marginBottom: 10 }}>
+        {SECTIONS.map(([id, label]) => <a key={id} className="btn small" href={`#${id}`}>{label}</a>)}
+      </nav>
+
+      <Section id="years">
+        <form action={saveSettingsAction} className="form">
+          <input type="hidden" name="section" value="years" />
+          <span className="label">목록 년도 칸 첫 해</span>
+          <span>
+            <input name="yearFrom" type="number" min={2000} max={2100} defaultValue={st.yearFrom ?? ""} placeholder="자동" style={{ width: 110 }} />
+            <small className="muted"> 비워 두면 자료가 있는 가장 이른 해부터 보여 줍니다.</small>
+          </span>
+          <span className="label">목록 년도 칸 마지막 해</span>
+          <span>
+            <input name="yearTo" type="number" min={2000} max={2100} defaultValue={st.yearTo ?? ""} placeholder="자동" style={{ width: 110 }} />
+            <small className="muted"> 비워 두면 해마다 저절로 내년까지 늘어납니다. (옛 화면은 2025~2029로 고정돼 있었습니다)</small>
+          </span>
+          <span className="label">지금 년도 칸</span>
+          <span>{years[0]}년 ~ {years[years.length - 1]}년 ({years.length}개) · 프로젝트·페이먼트·법인카드 목록에 쓰입니다.</span>
+          <span className="label">프로젝트 번호 연도</span>
+          <span>
+            <select name="codeYear" defaultValue={codeYear}>
+              <option value="">자동 (등록한 해: {yy(thisYear)})</option>
+              {[thisYear - 1, thisYear, thisYear + 1].map((y) => <option key={y} value={yy(y)}>{yy(y)} ({y}년 번호로 고정)</option>)}
+            </select>
+            <small className="muted"> 연말에 내년 행사를 미리 내년 번호로 받고 싶을 때만 바꿉니다. 해가 바뀌면 저절로 「자동」으로 돌아갑니다.</small>
+          </span>
+          <span className="label">다음 프로젝트 번호</span>
+          <span><b>[{nextCode}]</b> <small className="muted">지금 등록하면 받는 번호입니다.</small></span>
+          <Save />
+        </form>
+      </Section>
+
+      <Section id="teams">
+        <form action={saveSettingsAction} className="form">
+          <input type="hidden" name="section" value="teams" />
+          <span className="label">기획실 팀</span>
+          <span>
+            <textarea name="teams" rows={Math.max(5, st.teams.length + 1)} defaultValue={st.teams.join("\n")} style={{ width: 260 }} required />
+            <br />
+            <small className="muted">한 줄에 한 팀씩 적습니다. 적은 순서대로 고르는 칸에 나옵니다. 대표·관리팀은 고정이라 적지 않습니다.</small>
+          </span>
+          <span className="label">팀별 직원 수</span>
+          <span>
+            {[...st.teams, "대표", "관리팀"].map((t) => `${t} ${counts.get(t) ?? 0}명`).join(" · ")}
+            <br />
+            <small className="muted">직원이 남아 있는 팀은 뺄 수 없습니다. 팀 이름을 바꾸려면 새 이름을 더하고 「직원현황」에서 직원을 옮긴 뒤 옛 이름을 빼 주세요. 이미 등록된 프로젝트의 팀 이름은 바뀌지 않습니다. 프로젝트 등록의 「담당 팀」 칸에는 직원이 한 명 이상 있는 팀만 나옵니다.</small>
+          </span>
+          <Save />
+        </form>
+      </Section>
+
+      <Section id="payment">
+        <form action={saveSettingsAction} className="form">
+          <input type="hidden" name="section" value="payment" />
+          <span className="label">세금 구분</span>
+          <span>
+            <textarea name="taxOptions" rows={Math.max(5, st.taxOptions.length + 1)} defaultValue={st.taxOptions.join("\n")} style={{ width: 260 }} required />
+            <br />
+            <small className="muted">지급요청서의 「세금」 칸에서 고르는 목록입니다. 한 줄에 하나씩. 이미 쓴 지급요청서의 값은 바뀌지 않습니다.</small>
+          </span>
+          <span className="label">결재란 이름 (관리팀)</span>
+          <span>
+            <input name="signAdmin" defaultValue={st.signAdmin} maxLength={45} placeholder={adminName || "관리팀 역할인 직원 없음"} />
+            <small className="muted"> 비워 두면 지금 관리팀 역할인 직원 이름({adminName || "없음"})을 씁니다.</small>
+          </span>
+          <span className="label">결재란 이름 (대표)</span>
+          <span>
+            <input name="signCeo" defaultValue={st.signCeo} maxLength={45} placeholder={ceoName || "대표 역할인 직원 없음"} />
+            <small className="muted"> 비워 두면 지금 대표 역할인 직원 이름({ceoName || "없음"})을 씁니다.</small>
+          </span>
+          <p className="full muted" style={{ margin: 0 }}>
+            결재란 이름은 옛 인트라넷에서 승인돼 결재 기록이 없는 지급요청서를 인쇄할 때만 쓰입니다. 새 시스템에서 승인한 건은 실제 승인한 사람 이름이 들어갑니다.
+          </p>
+          <Save />
+        </form>
+      </Section>
+
+      <Section id="mail">
+        <p className={smtp ? "muted" : "error"} style={{ marginTop: 0 }}>
+          {smtp
+            ? `지금 상태: 메일 서버 ${smtp.host}:${smtp.port} (${smtp.source}에서 읽음), 보내는 주소 ${smtp.from || "없음"}${st.mailOn ? "" : " · 발송은 꺼져 있음"}`
+            : "지금 상태: 메일 서버가 정해지지 않아 반려 메일이 나가지 않습니다. 아래 칸을 채우고 저장한 뒤 시험 발송으로 확인해 주세요."}
+        </p>
+        <form action={saveSettingsAction} className="form">
+          <input type="hidden" name="section" value="mail" />
+          <span className="label">반려 메일 발송</span>
+          <span>
+            <select name="mailOn" defaultValue={st.mailOn ? "Y" : "N"}>
+              <option value="Y">켜기 (반려하면 작성자에게 메일)</option>
+              <option value="N">끄기</option>
+            </select>
+          </span>
+          <span className="label">메일 서버 주소</span>
+          <input name="smtpHost" defaultValue={st.smtpHost} maxLength={200} placeholder="예: smtp.gmail.com" autoComplete="off" />
+          <span className="label">포트</span>
+          <span>
+            <input name="smtpPort" type="number" min={1} max={65535} defaultValue={st.smtpPort} style={{ width: 110 }} />
+            <small className="muted"> 보통 587 (465이면 보안 연결로 자동 전환)</small>
+          </span>
+          <span className="label">메일 계정</span>
+          <input name="smtpUser" defaultValue={st.smtpUser} maxLength={200} placeholder="메일 서버에 로그인하는 계정" autoComplete="off" />
+          <span className="label">메일 비밀번호</span>
+          <span>
+            <input name="pass" type="password" maxLength={200} autoComplete="new-password" placeholder={st.smtpPass ? "저장돼 있음 · 바꿀 때만 입력" : "아직 없음"} />
+            {st.smtpPass && <label className="inline" style={{ display: "inline-flex", marginLeft: 8 }}><input type="checkbox" name="passClear" value="Y" /> 저장된 비밀번호 지우기</label>}
+            <br />
+            <small className="muted">저장한 비밀번호는 화면에 다시 보여 주지 않고 변경 기록에도 값이 남지 않습니다. Gmail·네이버웍스는 「앱 비밀번호」를 씁니다.</small>
+          </span>
+          <span className="label">보내는 주소</span>
+          <input name="mailFrom" type="email" defaultValue={st.mailFrom} maxLength={200} placeholder="비워 두면 메일 계정과 같음" />
+          <span className="label">제목 머리말</span>
+          <input name="mailPrefix" defaultValue={st.mailPrefix} maxLength={50} placeholder={DEFAULTS.mailPrefix} />
+          <span className="label">인트라넷 주소</span>
+          <span>
+            <input name="siteUrl" defaultValue={st.siteUrl} maxLength={200} placeholder="https://..." style={{ width: "min(420px, 100%)" }} />
+            <br />
+            <small className="muted">적어 두면 반려 메일 본문에 해당 지급요청서로 가는 링크가 들어갑니다.</small>
+          </span>
+          <Save />
+        </form>
+        <form action={testMailAction} className="form" style={{ marginTop: 12 }}>
+          <span className="label">시험 발송</span>
+          <span className="inline">
+            <input name="to" type="email" defaultValue={me.neo_mail ?? ""} required maxLength={200} placeholder="받을 메일 주소" />
+            <button className="btn" type="submit">시험 메일 보내기</button>
+            <small className="muted">저장된 설정으로 한 통 보냅니다. 위 칸을 바꿨다면 먼저 저장해 주세요.</small>
+          </span>
+        </form>
+        {mailLog.length > 0 && (
+          <details style={{ marginTop: 12 }} open={mailLog[0].status === "failed"}>
+            <summary>최근 메일 발송 기록 {mailLog.length}건</summary>
+            <div className="tbl-wrap">
+              <table>
+                <thead><tr><th>일시</th><th>받는 사람</th><th>제목</th><th>결과</th><th>까닭</th></tr></thead>
+                <tbody>
+                  {mailLog.map((l, i) => (
+                    <tr key={i}>
+                      <td>{String(l.created_at).slice(0, 16)}</td>
+                      <td>{l.to_addr || <span className="muted">없음</span>}</td>
+                      <td>{l.subject}</td>
+                      <td><span className={`chip ${l.status === "sent" ? "ok" : l.status === "failed" ? "bad" : "warn"}`}>{MAIL_STATUS[l.status] ?? l.status}</span></td>
+                      <td>{l.error ?? ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        )}
+      </Section>
+
+      <Section id="login">
+        <form action={saveSettingsAction} className="form">
+          <input type="hidden" name="section" value="login" />
+          <span className="label">로그인 유지 시간</span>
+          <span>
+            <input name="sessionHours" type="number" min={1} max={720} defaultValue={st.sessionHours} required style={{ width: 110 }} /> 시간
+            <small className="muted"> 로그인한 뒤 이 시간이 지나면 다시 로그인해야 합니다. (기본 24시간, 옛 인트라넷과 같음) 바꾼 값은 다음 로그인부터 적용됩니다.</small>
+          </span>
+          <span className="label">비밀번호 최소 글자 수</span>
+          <span>
+            <input name="passMin" type="number" min={4} max={32} defaultValue={st.passMin} required style={{ width: 110 }} /> 자
+            <small className="muted"> 새로 정하거나 바꾸는 비밀번호에만 적용됩니다. 지금 쓰는 비밀번호는 그대로 쓸 수 있습니다.</small>
+          </span>
+          <Save />
+        </form>
+      </Section>
+
+      <Section id="screen">
+        <form action={saveSettingsAction} className="form">
+          <input type="hidden" name="section" value="screen" />
+          <span className="label">화면 이름</span>
+          <span>
+            <input name="siteName" defaultValue={st.siteName} required maxLength={20} />
+            <small className="muted"> 왼쪽 위 파란 칸과 브라우저 탭에 나오는 이름</small>
+          </span>
+          <span className="label">한 쪽에 보이는 줄 수</span>
+          <span className="inline" style={{ flexWrap: "wrap" }}>
+            {([
+              ["perProjects", "프로젝트", st.perProjects],
+              ["perPayments", "페이먼트", st.perPayments],
+              ["perCards", "법인카드", st.perCards],
+              ["perPartners", "업체", st.perPartners],
+            ] as const).map(([k, label, v]) => (
+              <label key={k} className="inline">{label} <input name={k} type="number" min={5} max={200} defaultValue={v} required style={{ width: 80 }} /></label>
+            ))}
+          </span>
+          <Save />
+        </form>
+      </Section>
+    </>
+  );
+}

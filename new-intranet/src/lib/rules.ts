@@ -212,8 +212,6 @@ export function parseQuoNums(v: string | null | undefined): number[] {
     .filter((n) => Number.isFinite(n) && n > 0);
 }
 
-export const TAX_OPTIONS = ["없음", "부가세", "원천징수세액(당사자)", "원천징수세액(Client)", "도우미 세액징수"] as const;
-
 /* ───────── 법인카드 ───────── */
 
 export function canDeleteCardUse(m: Member, c: { writeID: string | null }, p: ProjectFlags | null) {

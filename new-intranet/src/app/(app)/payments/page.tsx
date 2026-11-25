@@ -2,7 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, won } from "@/lib/form";
-import { isMgmt, TEAMS, ALL_SUBTEAMS } from "@/lib/roles";
+import { isMgmt, TEAMS } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
+import { allSubteamsOf } from "@/lib/settingsRules";
 import { listPayments, type Payment, type PaymentFilter } from "@/lib/repo/payments";
 import { projectYears } from "@/lib/repo/projects";
 import { writerOptions } from "@/lib/repo/members";
@@ -10,7 +12,6 @@ import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { PaymentButtons } from "@/components/PaymentButtons";
 
-const PER = 20;
 
 function Step({ v, p }: { v: string | null; p: Payment }) {
   if ((v ?? "").trim() === "Y") return <span className="chip ok">승인</span>;
@@ -23,6 +24,9 @@ function Step({ v, p }: { v: string | null; p: Payment }) {
 export default async function PaymentsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const me = await requireUser();
   const q = sp(await searchParams);
+  const st = await getSettings();
+  const PER = st.perPayments;
+  const ALL_SUBTEAMS = allSubteamsOf(st);
   const thisYear = String(new Date(Date.now() + 9 * 3600e3).getUTCFullYear());
   const f: PaymentFilter = {
     // 주소에 년도가 없으면 올해(한 프로젝트만 볼 때는 전체), "전체"는 all

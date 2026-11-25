@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { isMgmt, ALL_SUBTEAMS, teamOfSubteam, type Member } from "@/lib/roles";
+import { isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
+import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject } from "@/lib/rules";
 import { parseInvoices, previewNextCode, PROJECT_VER, splitProjectDate, type Project } from "@/lib/repo/projects";
 import { activeSubteams } from "@/lib/repo/members";
@@ -26,7 +28,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const next = p ? "" : await previewNextCode();
   const can = !p || canEditProject(me, p);
   // 팀 선택 칸: 지금 직원이 있는 팀만 (없는 팀을 골라 아무도 못 보는 프로젝트가 생기지 않게)
-  const order = ALL_SUBTEAMS as readonly string[];
+  const order = allSubteamsOf(await getSettings());
   const teams = [...new Set([...active, p?.subteam ?? ""].filter(Boolean))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
   const myTeam = p ? `${p.team ?? ""} · ${p.subteam ?? ""}` : `${me.neo_team ?? ""} · ${me.neo_subteam ?? ""}`;
   const clientGone = !!p?.client && !clients.some((c) => c.partner_id === p.client);
@@ -66,7 +68,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         </label>
         <label>프로젝트 번호
           <input name="code" defaultValue={code} placeholder={p ? "" : `자동 (예상 ${next})`} inputMode="numeric" maxLength={8} />
-          <small className="muted">{p ? "바꿀 때만 고치세요." : "비우면 자동으로 매깁니다. 앞 두 자리는 행사 연도가 아니라 등록하는 해입니다. 같은 행사를 나눠 등록할 때만 기존 번호를 적으세요."}</small>
+          <small className="muted">{p ? "바꿀 때만 고치세요." : "비우면 자동으로 매깁니다. 앞 두 자리는 행사 연도가 아니라 등록하는 해입니다(관리팀이 시스템 설정에서 번호 연도를 따로 정한 동안은 그 해). 같은 행사를 나눠 등록할 때만 기존 번호를 적으세요."}</small>
         </label>
         <label className="wide">행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
         <label>행사 시작일 {oddDate ? "" : "*"}

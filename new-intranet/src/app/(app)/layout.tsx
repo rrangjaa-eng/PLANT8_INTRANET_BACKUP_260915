@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
-import { isMgmt } from "@/lib/roles";
+import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { NavLinks } from "@/components/NavLinks";
+import { getSettings } from "@/lib/settings";
 import { logoutAction } from "../login/actions";
 
 function Avatar({ size }: { size: number }) {
@@ -26,12 +27,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/clients", label: "클라이언트 등록", icon: "user" as const },
     { href: "/partners", label: "업체등록", icon: "building" as const },
     ...(mgmt ? [{ href: "/members", label: "직원현황", icon: "gear" as const }] : []),
+    ...(isAdminTeam(me) ? [{ href: "/settings", label: "시스템 설정", icon: "gear" as const }, { href: "/settings/audit", label: "변경 기록", icon: "pen" as const }] : []),
     { href: "/profile", label: "내정보수정", icon: "gear" as const },
   ];
   return (
     <div className="shell">
       <header className="topbar">
-        <Link className="logo" href="/projects">PLANT8</Link>
+        <Link className="logo" href="/projects">{(await getSettings()).siteName}</Link>
         <div className="bar">
           <span className="who">{me.neo_name}님 로그인하였습니다</span>
           <Avatar size={25} />
