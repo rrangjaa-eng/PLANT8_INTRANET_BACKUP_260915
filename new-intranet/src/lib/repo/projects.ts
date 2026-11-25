@@ -221,12 +221,6 @@ export async function previewNextCode(at: string = nowKst()) {
   return nextCode(prefix, await issuedMax(prefix));
 }
 
-/** 이 번호를 쓰는 프로젝트가 지금 있는가 (같은 행사를 나눠 등록할 때만 기존 번호를 적을 수 있다) */
-export async function codeInUse(code: string, db: Db = pool()): Promise<boolean> {
-  const list = await rows<{ project_name: string | null }>("SELECT project_name FROM fone_project WHERE project_name LIKE ?", [`%[${code}]%`], db);
-  return list.some((x) => splitCode(x.project_name).code === code);
-}
-
 /**
  * 옛 write_ok: project_date = "시작-종료"(점 형식 2026.04.06-2026.04.07), project_edate = 시작일.
  * 시작일이 없으면 null (옛 자료 중 행사일이 빈 건을 고칠 때 날짜는 그대로 둔다).
@@ -288,7 +282,7 @@ export async function insertProject(
   return withCodeLock(async (conn) => {
     // 번호의 해는 행사 시작일 기준: 내년에 시작하는 행사는 내년 번호를 받는다
     const prefix = codePrefixFor(d?.project_edate, at);
-    const code = v.code || nextCode(prefix, await issuedMax(prefix, conn));
+    const code = nextCode(prefix, await issuedMax(prefix, conn));
     await markIssued(code, conn);
     const r = await exec(
       INSERT_SQL,

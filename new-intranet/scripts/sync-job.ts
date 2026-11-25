@@ -202,7 +202,11 @@ async function main() {
   // 해시 갱신·지문 대조가 모두 끝난 뒤에만 "가져옴"으로 적는다 (중간에 실패하면 다음 회차가 다시 한다)
   await writeObject(bucket, "state/last-imported.txt", latest);
   await writeObject(bucket, "state/last-ok.txt", `${latest}\n${new Date().toISOString()}`);
-  log(`지문 일치. 새 DB가 ${latest.replace(/^sync\/|\.fp\.txt$/g, "")} 시점 옛 DB와 같습니다`);
+  // 덤프 이름의 시각(UTC, 20261125T094029Z)을 한국 시간으로 바꿔 알린다
+  const at = latest.replace(/^sync\/|\.fp\.txt$/g, "");
+  const u = at.match(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/);
+  const when = u ? kst(new Date(Date.UTC(+u[1], +u[2] - 1, +u[3], +u[4], +u[5], +u[6]))).slice(0, 16).replace(/-/g, ".") + " (한국 시간)" : at;
+  log(`지문 일치. 새 DB가 ${when} 시점 옛 DB와 같습니다 [${at}]`);
   // 지문 대조가 끝난 뒤에 넣는다(구버전 자료는 옛 DB에 없어서 먼저 넣으면 지문이 달라진다)
   await applyCafe24(log);
 }

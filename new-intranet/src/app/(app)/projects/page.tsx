@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { showDates } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp, won } from "@/lib/form";
@@ -167,7 +168,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                 <tr key={p.pro_num} className={p.confirm_ceo === "Y" ? "done" : ""}>
                   <td className="nowrap code">{code || "-"}</td>
                   <td><b className="cl">{p.client_kor}</b>{p.client_name ? <span className="sub">{p.client_name}</span> : null}</td>
-                  <td className="nowrap">{p.project_date}</td>
+                  <td className="nowrap">{showDates(p.project_date)}</td>
                   <td className="wrap name">
                     <Link href={`/projects/${p.pro_num}/edit`}>{rest || "(이름 없음)"}</Link>
                     {p.po_number ? <span className="sub">PO {p.po_number}</span> : null}

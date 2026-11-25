@@ -169,3 +169,28 @@ describe("프로젝트 번호", () => {
     expect(validCode("260001")).toBe(false);
   });
 });
+
+describe("날짜·시간 표기 (대한민국 시간, 2026.11.25 19:40)", () => {
+  it("저장된 시각을 점 표기·24시간제로", async () => {
+    const { showStamp, showDate, showDates } = await import("@/lib/dates");
+    expect(showStamp("2026-11-25 19:40:07")).toBe("2026.11.25 19:40");
+    expect(showStamp("2026-11-25T09:05:00")).toBe("2026.11.25 09:05");
+    expect(showStamp("2025-06-01 오후 10:03:47")).toBe("2025.06.01 22:03");
+    expect(showStamp("2025-06-01 오전 12:03:47")).toBe("2025.06.01 00:03");
+    expect(showStamp("2026.9.1")).toBe("2026.09.01");
+    expect(showDate("2026-09-15 13:00:00")).toBe("2026.09.15");
+    expect(showStamp("")).toBe("");
+    expect(showStamp("미정")).toBe("미정");
+    expect(showDates("2026-04-06-2026-04-07")).toBe("2026.04.06-2026.04.07");
+    expect(showDates("2026.4.6")).toBe("2026.04.06");
+    expect(showDates("N/A")).toBe("N/A");
+  });
+  it("서버 시계가 UTC여도 한국 시간으로 기록", async () => {
+    const { nowKst } = await import("@/lib/db");
+    // UTC 11-25 15:30 = 한국 11-26 00:30 (날짜가 넘어가는 경우)
+    expect(nowKst(new Date(Date.UTC(2026, 10, 25, 15, 30, 0)))).toBe("2026-11-26 00:30:00");
+    // UTC 12-31 15:00 = 한국 새해 00:00 (해가 넘어가는 경우)
+    expect(nowKst(new Date(Date.UTC(2026, 11, 31, 15, 0, 0)))).toBe("2027-01-01 00:00:00");
+  });
+});
+

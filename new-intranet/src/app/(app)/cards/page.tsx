@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { showDates } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, won } from "@/lib/form";
@@ -85,10 +86,10 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                 <tr key={c.num}>
                   <td>{total - (page - 1) * PER - i}</td>
                   <td className="nowrap">{kindOf(c.gubun) ? <span className="chip info">{kindOf(c.gubun)}</span> : "행사"}</td>
-                  <td>{c.cate1_name}{c.cate2_name ? <span className="sub">{c.cate2_name}</span> : null}</td><td className="nowrap">{c.used_date}</td>
+                  <td>{c.cate1_name}{c.cate2_name ? <span className="sub">{c.cate2_name}</span> : null}</td><td className="nowrap">{showDates(c.used_date)}</td>
                   <td className="wrap">{canEdit ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(내용 없음)"}</Link> : c.used_reason}</td>
                   <td>{cards.find((k) => k.card_num === c.card_gbn)?.card_name ?? c.card_gbn}</td>
-                  <td className="nowrap">{c.writer}</td><td className="nowrap">{c.used_name}</td><td className="nowrap">{c.event_date}</td>
+                  <td className="nowrap">{c.writer}</td><td className="nowrap">{c.used_name}</td><td className="nowrap">{showDates(c.event_date)}</td>
                   <td className="wrap">{c.event_num ? <Link href={`/projects/${c.event_num}/lines`}>{c.event_tit}</Link> : c.event_tit}</td>
                   <td className="n">{won(c.used_money)}</td>
                   <td className="wrap">{c.used_remark}</td>
