@@ -95,7 +95,9 @@ export async function savePaymentAction(fd: FormData) {
       const untouchedOld = !!existing && !prevReason && toIso(existing.pay_date) === isoOf(date);
       if (!dateReason && !untouchedOld) throw new FormError(pick ? "지급희망일 사유를 적어 주세요." : "지급희망일을 적으면 사유를 골라 주세요.");
     }
-    if (input.tax && !st.taxOptions.includes(input.tax) && input.tax !== (existing?.tax ?? "").trim()) throw new FormError("세금 구분을 다시 골라 주세요.");
+    // 세금 구분은 설정 목록에 있는 이름만 받는다. 옛 요청서는 저장돼 있던 이름(비어 있었으면 「없음」)을 그대로 둘 수 있다.
+    const keptTax = existing ? (existing.tax ?? "").trim() || "없음" : null;
+    if (!st.taxOptions.includes(input.tax) && input.tax !== keptTax) throw new FormError("세금 구분을 다시 골라 주세요.");
     if (existing) checkVer(fd, existing, PAYMENT_VER);
 
     const wantRequest = str(fd, "intent") === "request";

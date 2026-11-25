@@ -112,7 +112,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const sumExec = lines.reduce((s, l) => s + Number(l.quo_execute ?? 0), 0);
   const v = {
     pay_money: existing?.pay_money ?? (sumExec ? String(sumExec) : ""),
-    tax: existing?.tax || "없음",
+    tax: "",
     pay_name: existing?.pay_name ?? auto?.name ?? "",
     pay_phone: existing?.pay_phone ?? auto?.phone ?? "",
     pay_date: toIso(existing?.pay_date),
@@ -135,6 +135,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const printTax = existing && (existing.tax || "없음") !== "없음" && sumExec > 0 && printPay > 0 && printPay !== sumExec ? won(Math.abs(printPay - sumExec)) : "";
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
   // 목록에서 뺀 옛 구분이 적힌 요청서는 그 값을 그대로 보여 준다
+  // 새 요청서는 설정 목록의 첫 구분이 기본값이고, 설정에 없는 이름은 나오지 않는다(설정에서 「없음」을 지우면 여기서도 사라진다).
+  // 옛 요청서에 세금 구분이 비어 있으면 예전처럼 「없음」으로 본다.
+  v.tax = existing ? existing.tax?.trim() || "없음" : taxOptions[0] ?? "";
   const taxes = taxOptions.includes(v.tax) ? taxOptions : [...taxOptions, v.tax];
 
   return (
