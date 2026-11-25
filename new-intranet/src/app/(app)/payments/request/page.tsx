@@ -17,6 +17,8 @@ import { getMemberById } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { PaymentButtons } from "@/components/PaymentButtons";
 import { PrintButton } from "@/components/PrintButton";
+import { PaymentPrint } from "@/components/PaymentPrint";
+import { PopClose } from "@/components/Pop";
 import { ConfirmButton } from "@/components/Confirm";
 import { PayeeFields } from "@/components/PayeeFields";
 import { Once } from "@/components/Once";
@@ -122,17 +124,37 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 세금 구분대로 계산한 금액과 비교한다 (부가세 건을 실행가 합계와 바로 비교하면 늘 다르다고 나왔다)
   const expectedPay = taxCalc(existing?.tax, sumExec).pay;
   const moneyDiffers = !!existing && toInt(existing.pay_money) !== expectedPay;
+  // 인쇄 문서용: 세액은 지급 금액과 공급가(실행가 합계)의 차이로 보여 준다(세금 구분이 있고 두 금액이 모두 있을 때만)
+  const printPay = existing ? toInt(existing.pay_money) : 0;
+  const printTax = existing && (existing.tax || "없음") !== "없음" && sumExec > 0 && printPay > 0 && printPay !== sumExec ? won(Math.abs(printPay - sumExec)) : "";
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
   const taxes = (TAX_OPTIONS as readonly string[]).includes(v.tax) ? TAX_OPTIONS : [...TAX_OPTIONS, v.tax];
 
   return (
-    <div className="report">
+    <div className={existing ? "report has-print" : "report"}>
+      {existing && (
+        <PaymentPrint
+          no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={showDates(p.project_date)} place={p.project_place ?? ""}
+          company={company} writer={writer?.neo_name ?? existing.pay_wirteid ?? ""}
+          supply={won(sumExec)} tax={existing.tax || "없음"} taxAmount={printTax} pay={won(printPay)} payDate={showDate(existing.pay_date)}
+          bank={acc.bank} account={acc.account || (existing.pay_account ?? "")} holder={acc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
+          lines={lines.map((l) => ({ num: l.num, name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), expect: won(l.quo_expect ?? 0), execute: won(l.quo_execute ?? 0) }))}
+          sumExpect={won(sumExpect)} sumExecute={won(sumExec)} remark={existing.remark ?? ""}
+          signs={[
+            { title: "담당", name: writer?.neo_name ?? existing.pay_wirteid ?? "", state: status === "Y" || approved ? "요청" : rejected ? "반려됨" : "요청 전" },
+            { title: "팀장", name: yes(existing.REQ_MANAGER) ? leaderName : "", state: yes(existing.REQ_MANAGER) ? "승인" : "" },
+            { title: "관리팀", name: yes(existing.REQ_ADMIN) ? sign.admin : "", state: yes(existing.REQ_ADMIN) ? "승인" : "" },
+            { title: "대표", name: yes(existing.REQ_CEO) ? sign.ceo : "", state: yes(existing.REQ_CEO) ? "승인" : "" },
+          ]}
+        />
+      )}
       <div className="head noprint">
         <h1>지급요청서 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">새로 쓰기</small>}</h1>
         <div className="row-actions">
           <PrintButton />
-          <Link className="btn" href={linesPage}>페이먼트로</Link>
-          <Link className="btn" href="/payments">지급요청 목록</Link>
+          <Link className="btn pop-hide" href={linesPage}>페이먼트로</Link>
+          <Link className="btn pop-hide" href="/payments">지급요청 목록</Link>
+          <PopClose />
         </div>
       </div>
       <h1 className="printonly c">지급요청서{existing ? ` (P.NO ${existing.num})` : ""}</h1>

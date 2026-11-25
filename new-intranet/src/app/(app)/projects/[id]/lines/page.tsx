@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PopForm, PopLink } from "@/components/Pop";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp, won } from "@/lib/form";
@@ -112,6 +113,7 @@ export default async function LinesPage(props: {
 
       {editing && formArea}
 
+      <PopForm formId="group" kind="pay" />
       <form method="get" action="/payments/request" id="group">
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <div className="tbl-wrap tbl-cyan lines-tbl">
@@ -180,9 +182,9 @@ export default async function LinesPage(props: {
                       ) : payNum && !canOpenPay.has(payNum) ? (
                         <span className="btn small teal pay" title={`지급요청 P.NO ${payNum} (다른 사람이 올린 요청서)`}>{st === LINE_STATUS.registered ? "임시저장" : st}</span>
                       ) : payNum ? (
-                        <Link className="btn small teal pay" href={`/payments/request?num=${payNum}`} title={`지급요청 P.NO ${payNum}`}>{st === LINE_STATUS.registered ? "임시저장" : st}</Link>
+                        <PopLink kind="pay" className="btn small teal pay" href={`/payments/request?num=${payNum}`} title={`지급요청 P.NO ${payNum}`}>{st === LINE_STATUS.registered ? "임시저장" : st}</PopLink>
                       ) : free ? (
-                        <Link className="btn small pay" href={`/payments/request?pro_num=${p.pro_num}&line=${l.num}`}>페이먼트등록</Link>
+                        <PopLink kind="pay" className="btn small pay" href={`/payments/request?pro_num=${p.pro_num}&line=${l.num}`}>페이먼트등록</PopLink>
                       ) : open ? (
                         <span className="muted" title="업체명이 비어 있어 지급요청할 수 없습니다. 승인이 끝난 프로젝트라 줄을 고칠 수 없습니다.">-</span>
                       ) : (
@@ -219,7 +221,7 @@ export default async function LinesPage(props: {
         <Link className="btn" href="/projects">프로젝트 목록보기</Link>
         {anyEditable && !editing && <button className="btn navy" type="submit" form="bulk" title="표에서 고친 줄을 모두 저장합니다">일괄 저장</button>}
         {!locked && (editing ? <Link className="btn" href={`${back}#add`}>페이먼트 등록</Link> : <a className="btn" href="#add">페이먼트 등록</a>)}
-        <Link className="btn" href={`/projects/${p.pro_num}/preview`} target="_blank">완료보고서</Link>
+        <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
         <button className="btn navy" type="submit" form="group" title="체크한 줄을 한 지급요청서로 묶습니다">그룹페이먼트</button>
         <Link className="btn" href={`/projects/${p.pro_num}/quotation`}>견적서 작성</Link>
         <Link className="btn" href={`/payments?pro_num=${p.pro_num}`}>요청된 페이먼트</Link>
