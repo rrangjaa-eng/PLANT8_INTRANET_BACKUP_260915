@@ -1,4 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
+import fs from "node:fs";
+if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+
 import { pool, rows } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { taxCalc, taxKind } from "@/lib/rules";
@@ -49,5 +52,22 @@ describe("지급요청 열람 범위 (로컬 DB)", () => {
       expect(vis.size).toBe(list.length); // 목록에 나온 건 모두 열 수 있다
       if (me.neo_team !== "경영관리" && !(me.neo_manager ?? "").trim()) for (const p of list) expect([p.pay_wirteid?.trim(), p.REQ_MANAGER_ID?.trim()]).toContain(me.neo_id);
     }
+  });
+});
+
+describe("법인카드 열람 범위 (사용자 결정 2026-11-25)", () => {
+  it("행사 없는 내역: 같은 팀·등록한 본인·경영관리, 「대표」 팀 내역은 경영관리만", async () => {
+    const { canSeeCardUse } = await import("@/lib/repo/cards");
+    const staff = m({ neo_id: "kelly", neo_subteam: "기획2팀" });
+    const other = m({ neo_id: "x", neo_subteam: "기획1팀" });
+    const admin = m({ neo_id: "manage", neo_team: "경영관리", neo_subteam: "관리팀" });
+    const sameTeam = { neo_subteam: "기획2팀", writeID: "zz" };
+    const ownOtherTeam = { neo_subteam: "기획1팀", writeID: "kelly" };
+    const ceoRow = { neo_subteam: "대표", writeID: "kelly" };
+    expect(canSeeCardUse(staff, sameTeam, null)).toBe(true);
+    expect(canSeeCardUse(other, sameTeam, null)).toBe(false);
+    expect(canSeeCardUse(staff, ownOtherTeam, null)).toBe(true);
+    expect(canSeeCardUse(staff, ceoRow, null)).toBe(false);
+    expect(canSeeCardUse(admin, ceoRow, null)).toBe(true);
   });
 });

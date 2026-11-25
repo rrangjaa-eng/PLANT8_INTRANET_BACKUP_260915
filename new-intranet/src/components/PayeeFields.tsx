@@ -1,44 +1,42 @@
 "use client";
 import { useState } from "react";
+import { BANK_NAMES } from "@/lib/bankAccount";
 
-type Payee = { num: number; name: string; phone: string; account: string };
+type Payee = { num: number; name: string; phone: string; bank: string; account: string; holder: string };
 
 /**
- * 지급요청서의 예금주·연락처·계좌 칸. 업체명이 같은 등록 업체가 여럿이고 계좌가 서로 다르면
- * 아무 것이나 조용히 채우지 않고, 어느 업체인지 고르게 한다 (다른 계좌로 송금되는 일을 막는다).
+ * 지급요청서의 업체 담당자·연락처와 은행·계좌번호·예금주 칸 (옛 지급요청서의 「업체 담당자」「입금 구좌번호」).
+ * 은행·계좌번호·예금주는 따로 받고 셋 다 있어야 저장된다 (사용자 결정 2026-11-25).
+ * 업체명이 같은 등록 업체가 여럿이고 계좌가 서로 다르면 아무 것이나 조용히 채우지 않고 고르게 한다.
  */
-export function PayeeFields(props: { name: string; phone: string; account: string; choices: Payee[] }) {
-  const [name, setName] = useState(props.name);
-  const [phone, setPhone] = useState(props.phone);
-  const [account, setAccount] = useState(props.account);
+export function PayeeFields(props: { name: string; phone: string; bank: string; account: string; holder: string; choices: Payee[] }) {
+  const [v, setV] = useState({ name: props.name, phone: props.phone, bank: props.bank, account: props.account, holder: props.holder });
   const [picked, setPicked] = useState("");
+  const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
   return (
     <>
       {props.choices.length > 1 && (
         <label className="wide">같은 이름으로 등록된 업체가 {props.choices.length}곳입니다. 지급할 곳을 골라 주세요 *
           <select
             value={picked}
-            required={!name && !account}
+            required={!v.account}
             onChange={(e) => {
               setPicked(e.target.value);
               const c = props.choices.find((x) => String(x.num) === e.target.value);
-              if (!c) return;
-              setName(c.name);
-              setPhone(c.phone);
-              setAccount(c.account);
+              if (c) setV({ name: c.name, phone: c.phone, bank: c.bank, account: c.account, holder: c.holder });
             }}
           >
             <option value="">선택</option>
-            {props.choices.map((c) => <option key={c.num} value={c.num}>{c.name || "(예금주 없음)"} · {c.account || "(계좌 없음)"}</option>)}
+            {props.choices.map((c) => <option key={c.num} value={c.num}>{c.bank} {c.account} {c.holder}</option>)}
           </select>
         </label>
       )}
-      <label>예금주<input name="pay_name" value={name} onChange={(e) => setName(e.target.value)} maxLength={45} /></label>
-      <label>연락처<input name="pay_phone" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={45} /></label>
-      <label className="span2">계좌 (은행·계좌번호, 45자까지)
-        <input name="pay_account" value={account} onChange={(e) => setAccount(e.target.value)} />
-        {account.length > 45 && <small className="error">지금 {account.length}자입니다. 45자까지만 저장됩니다. 은행과 계좌번호만 남기고 줄여 주세요.</small>}
-      </label>
+      <label>은행 *<input name="bank" list="pay-bank-names" value={v.bank} onChange={set("bank")} maxLength={30} required /></label>
+      <label>계좌번호 *<input name="account_no" value={v.account} onChange={set("account")} maxLength={40} required inputMode="numeric" pattern="\s*[0-9][0-9\s\-]*\s*" title="숫자와 - 만 적어 주세요." /></label>
+      <label className="span2">예금주 *<input name="holder" value={v.holder} onChange={set("holder")} maxLength={100} required /></label>
+      <label>업체 담당자<input name="pay_name" value={v.name} onChange={set("name")} maxLength={45} /></label>
+      <label>연락처<input name="pay_phone" value={v.phone} onChange={set("phone")} maxLength={45} /></label>
+      <datalist id="pay-bank-names">{BANK_NAMES.map((b) => <option key={b} value={b} />)}</datalist>
     </>
   );
 }

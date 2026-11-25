@@ -1,0 +1,109 @@
+/**
+ * 업체 계좌 글자(예전 인트라넷은 한 칸에 「은행 계좌번호 예금주」를 섞어 적었다)를 은행·계좌번호·예금주로 나눈다.
+ * 사용자 결정 2026-11-25: 업체 등록에서 세 칸을 따로 받고, 셋 중 하나라도 비면 지급요청을 만들 수 없다.
+ * 옛 자료 약 520건(예전 인트라넷 278 + cafe24 245)의 실제 모양을 보고 만든 규칙이다.
+ */
+
+/** 표준 은행 이름과 그 은행을 가리키는 적힌 이름들 (긴 것부터 맞춘다) */
+const BANKS: [string, string[]][] = [
+  ["IBK기업은행", ["IBK기업은행", "IBK 기업은행", "중소기업은행", "중소기업", "기업은행", "IBK", "기업"]],
+  ["KB국민은행", ["KB국민은행", "KB 국민은행", "국민은행", "KB국민", "국민", "KB"]],
+  ["신한은행", ["신한은행", "신한"]],
+  ["우리은행", ["우리은행", "우리"]],
+  ["하나은행", ["KEB하나은행", "KEB 하나은행", "하나은행", "KEB하나", "하나"]],
+  ["NH농협은행", ["NH농협은행", "NH 농협은행", "NH농협", "NH 농협", "농협은행", "농협중앙회", "지역농협", "농협", "NH"]],
+  ["SC제일은행", ["SC제일은행", "SC 제일은행", "SC은행", "제일은행", "SC제일", "SC"]],
+  ["카카오뱅크", ["카카오뱅크", "카카오 뱅크", "카뱅", "카카오"]],
+  ["케이뱅크", ["케이뱅크", "K뱅크", "케이 뱅크"]],
+  ["토스뱅크", ["토스뱅크", "토스 뱅크", "토스"]],
+  ["새마을금고", ["MG새마을금고", "MG 새마을금고", "새마을금고", "새마을", "MG"]],
+  ["신협", ["신용협동조합", "신협"]],
+  ["우체국", ["우체국은행", "우체국"]],
+  ["수협은행", ["수협은행", "수협중앙회", "수협"]],
+  ["한국씨티은행", ["한국씨티은행", "씨티은행", "시티은행", "씨티", "시티"]],
+  ["KDB산업은행", ["KDB산업은행", "산업은행", "산업", "KDB"]],
+  ["부산은행", ["BNK부산은행", "부산은행", "부산"]],
+  ["경남은행", ["BNK경남은행", "경남은행", "경남"]],
+  ["iM뱅크(대구은행)", ["iM뱅크", "아이엠뱅크", "DGB대구은행", "대구은행", "대구"]],
+  ["광주은행", ["광주은행", "광주"]],
+  ["전북은행", ["전북은행", "전북"]],
+  ["제주은행", ["제주은행", "제주"]],
+  ["저축은행", ["저축은행"]],
+  ["산림조합", ["산림조합"]],
+  ["HSBC", ["HSBC"]],
+];
+export const BANK_NAMES = BANKS.map((b) => b[0]);
+const ALIASES = BANKS.flatMap(([std, names]) => names.map((n) => [n, std] as const)).sort((a, b) => b[0].length - a[0].length);
+
+export type Account = { bank: string; account: string; holder: string };
+export type Parsed = Account & { sure: boolean; note: string };
+
+const clean = (s: string) => s.replace(/\s+/g, " ").trim();
+/** 예금주 앞뒤의 구분 글자 정리: 「/ , : - 」, 「예금주」 같은 말머리, 짝 없는 괄호 */
+function tidyHolder(s: string) {
+  let h = clean(s)
+    .replace(/^(예금주|예금 주|명의|받는\s?분)\s*[:：]?\s*/, "")
+    .replace(/^[\s/,:：\-·|]+|[\s/,:：\-·|]+$/g, "")
+    .replace(/^(예금주|명의)\s*[:：]?\s*/, "");
+  if (/^\(.*\)$/.test(h) && !/\(.*\(/.test(h)) h = h.slice(1, -1).trim();
+  if ((h.match(/\(/g) ?? []).length !== (h.match(/\)/g) ?? []).length) h = h.replace(/^\(|\)$/g, "").trim();
+  return h;
+}
+
+/** 은행 이름만 표준 이름으로 (사용자가 칸에 「국민」처럼 적어도 맞춰 준다) */
+export function normalizeBank(raw: string) {
+  const s = clean(raw);
+  if (!s) return "";
+  for (const [alias, std] of ALIASES) if (s.toUpperCase() === alias.toUpperCase()) return std;
+  return s;
+}
+
+/** 계좌번호 칸: 숫자와 「-」만 남긴다(띄어쓰기는 「-」로) */
+export function normalizeAccountNo(raw: string) {
+  return clean(raw).replace(/\s+/g, "-").replace(/[^0-9-]/g, "").replace(/-+/g, "-").replace(/^-|-$/g, "");
+}
+export const accountDigits = (s: string) => s.replace(/\D/g, "").length;
+
+export function parseAccount(raw: string | null | undefined): Parsed {
+  const text = clean(raw ?? "");
+  const empty: Parsed = { bank: "", account: "", holder: "", sure: false, note: "" };
+  if (!text) return { ...empty, note: "계좌 정보 없음" };
+
+  // 1) 은행: 글자 안에서 가장 앞에 나오는 은행 이름(같은 자리면 긴 이름)
+  let bank = "", at = -1, len = 0;
+  for (const [alias, std] of ALIASES) {
+    const re = new RegExp(`(^|[^A-Za-z가-힣])${alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^A-Za-z]|은행|[가-힣])`, "i");
+    const m = re.exec(text);
+    if (!m) continue;
+    const pos = m.index + m[1].length;
+    if (at < 0 || pos < at || (pos === at && alias.length > len)) (bank = std), (at = pos), (len = alias.length);
+  }
+
+  // 2) 계좌번호: 숫자·「-」·띄어쓰기로 이어진 덩어리 가운데 숫자가 가장 많은 것(8자리 이상)
+  const runs = [...text.matchAll(/\d[\d\s-]*\d/g)].map((m) => ({ s: m[0], i: m.index ?? 0, n: accountDigits(m[0]) }));
+  const best = runs.filter((r) => r.n >= 8).sort((a, b) => b.n - a.n)[0];
+  if (!best) return { ...empty, bank, note: bank ? "계좌번호를 찾지 못함" : "은행·계좌번호를 찾지 못함" };
+  const account = normalizeAccountNo(best.s);
+
+  // 3) 예금주: 은행 이름과 계좌번호 자리를 지운 나머지
+  const cut: [number, number][] = [[best.i, best.i + best.s.length]];
+  if (bank && at >= 0) cut.push([at, at + len + (text.slice(at + len, at + len + 2) === "은행" ? 2 : 0)]);
+  cut.sort((x, y) => x[0] - y[0]);
+  let rest = "", from = 0;
+  for (const [x, y] of cut) if (x >= from) (rest += text.slice(from, x) + " "), (from = y);
+  rest += text.slice(from);
+  const holder = tidyHolder(rest);
+
+  const notes: string[] = [];
+  if (!bank) notes.push("은행 이름을 찾지 못함");
+  if (!holder) notes.push("예금주가 적혀 있지 않음");
+  if (runs.filter((r) => r.n >= 8).length > 1) notes.push("계좌번호로 보이는 숫자가 둘 이상");
+  if (best.n > 16) notes.push("계좌번호 자리수가 너무 김");
+  if (/\d{4,}/.test(holder)) notes.push("예금주에 숫자가 섞임");
+  if (holder.length > 40) notes.push("예금주가 너무 김(설명이 섞였을 수 있음)");
+  return { bank, account, holder, sure: notes.length === 0, note: notes.join(", ") };
+}
+
+/** 세 칸을 예전 한 칸 모양으로 (옛 칸 account_number 와 지급요청서 pay_account 에 함께 적어 둔다) */
+export const joinAccount = (a: Account) => clean(`${a.bank} ${a.account} ${a.holder}`);
+export const accountComplete = (a: Partial<Account> | null | undefined) => !!(a && a.bank?.trim() && a.account?.trim() && a.holder?.trim());
