@@ -41,10 +41,10 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                 <td>{c.partner_id}</td>
                 <td className="n">{c.projects}</td>
                 <td className="row-actions">
-                  <a className="btn small" href={`/clients?edit=${c.num}`}>수정</a>
+                  <a className="btn mini" href={`/clients?edit=${c.num}`}>수정</a>
                   <form action={removeClient}>
                     <input type="hidden" name="num" value={c.num} />
-                    <ConfirmButton message={`「${c.partner_name ?? ""}」 클라이언트를 삭제하시겠습니까?`} className="btn small danger">삭제</ConfirmButton>
+                    <ConfirmButton message={`「${c.partner_name ?? ""}」 클라이언트를 삭제하시겠습니까?`} className="btn mini line-danger">삭제</ConfirmButton>
                   </form>
                 </td>
               </tr>
