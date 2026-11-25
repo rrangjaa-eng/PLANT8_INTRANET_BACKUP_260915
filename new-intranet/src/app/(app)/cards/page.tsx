@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { canSeeProject } from "@/lib/roles";
 import { showDates } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
@@ -31,12 +32,14 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
     kind: q.kind === "event" || (CARD_GENERAL as readonly string[]).includes(q.kind ?? "") ? q.kind : undefined,
   };
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
-  const [{ list, total, money }, cards, teams, event] = await Promise.all([
-    listCardUses(f, (page - 1) * PER, PER),
+  const [{ list, total, money }, cards, teams, eventRaw] = await Promise.all([
+    listCardUses(f, me, (page - 1) * PER, PER),
     listCards(),
     activeSubteams(),
     f.event_num ? getProject(Number(f.event_num)) : undefined,
   ]);
+  // 볼 수 없는 프로젝트는 이름도 보여 주지 않는다
+  const event = eventRaw && canSeeProject(me, eventRaw) ? eventRaw : undefined;
   const params: Record<string, string> = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v ?? ""]));
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/cards" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
