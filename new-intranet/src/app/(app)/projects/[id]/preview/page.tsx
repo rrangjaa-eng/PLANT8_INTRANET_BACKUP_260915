@@ -1,4 +1,5 @@
 import { requireUser } from "@/lib/session";
+import { showDate, showDates } from "@/lib/dates";
 import { projectFor } from "@/lib/guards";
 import { idOf, won } from "@/lib/form";
 import { listLines } from "@/lib/repo/lines";
@@ -19,7 +20,7 @@ export default async function PreviewPage(props: { params: Promise<{ id: string 
       <dl className="meta">
         <dt>Project</dt><dd>{p.project_name}</dd>
         <dt>Size</dt><dd>{p.project_target}</dd>
-        <dt>Date</dt><dd>{p.project_date}</dd>
+        <dt>Date</dt><dd>{showDates(p.project_date)}</dd>
         <dt>Venue</dt><dd>{p.project_place}</dd>
       </dl>
       <table>
@@ -32,7 +33,7 @@ export default async function PreviewPage(props: { params: Promise<{ id: string 
               <td>{l.cate1_name}</td><td>{l.cate2_name}</td>
               <td className="n">{won(l.quo_price)}</td><td className="n">{won(l.quo_soo)}</td><td className="n">{won(l.quo_day)}</td>
               <td className="n">{won(l.quo_expect)}</td><td className="n">{won(l.quo_execute)}</td><td className="n">{won(Number(l.quo_expect ?? 0) - Number(l.quo_execute ?? 0))}</td>
-              <td>{l.quo_company}</td><td className="wrap">{l.quo_remark}</td><td>{String(l.app_date ?? "").slice(0, 10)}</td>
+              <td>{l.quo_company}</td><td className="wrap">{l.quo_remark}</td><td>{showDate(l.app_date)}</td>
             </tr>
           ))}
           {!lines.length && <tr><td colSpan={11} className="c muted">등록된 견적 줄이 없습니다.</td></tr>}

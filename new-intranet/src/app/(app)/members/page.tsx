@@ -1,4 +1,5 @@
 import { getMemberByNo, listMembers } from "@/lib/repo/members";
+import { showStamp } from "@/lib/dates";
 import { requireMgmt } from "@/lib/session";
 import { idOf, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
@@ -72,7 +73,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <td>{m.neo_manager ? managerLabel(m.neo_manager) : <span className="muted">-</span>}</td>
                 <td>{m.neo_mail || <span className="chip warn">없음</span>}</td>
                 <td>{Number(m.neo_auth) === 0 ? <span className="chip bad">차단</span> : <span className="chip ok">허용</span>}</td>
-                <td>{m.enter_date ? String(m.enter_date).slice(0, 16) : <span className="muted">없음</span>}</td>
+                <td>{m.enter_date ? showStamp(String(m.enter_date)) : <span className="muted">없음</span>}</td>
                 <td className="row-actions">
                   <a className="btn mini" href={`/members?edit=${m.neo_no}`}>수정</a>
                   <form action={removeMember}>

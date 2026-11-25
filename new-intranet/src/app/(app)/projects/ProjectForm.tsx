@@ -63,11 +63,9 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
             <option value="common">공통 프로젝트(모든 팀에 보임)</option>
           </select>
         </label>
-        <label>프로젝트 번호
-          {p ? <input value={code || "없음"} readOnly disabled /> : <input name="code" defaultValue="" placeholder="자동" inputMode="numeric" maxLength={8} />}
-        </label>
-        <label className="span3">행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
-        <small className="wide muted hint">{p ? "프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다." : "프로젝트 번호는 비워 두면 저장할 때 자동으로 매깁니다. 앞 두 자리는 행사 시작일의 해입니다(내년 행사는 내년 번호). 한 번 정해지면 바꿀 수 없고, 같은 행사를 나눠 등록할 때만 기존 번호를 적으세요."}</small>
+        {p && <label>프로젝트 번호<input value={code || "없음"} readOnly disabled /></label>}
+        <label className={p ? "span3" : "wide"}>행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
+        <small className="wide muted hint">{p ? "프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다." : "프로젝트 번호는 저장할 때 자동으로 매깁니다. 앞 두 자리는 행사 시작일의 해입니다(내년 행사는 내년 번호)."}</small>
         <label>행사 시작일 {oddDate ? "" : "*"}
           <input type="date" name="start_date" defaultValue={start} required={!oddDate} min="1990-01-01" max="2100-12-31" />
           {oddDate && <small className="muted">저장된 행사일: {p?.project_date ? `「${p.project_date}」` : "없음"}. 날짜를 고르면 바뀌고, 비워 두면 그대로 둡니다.</small>}
