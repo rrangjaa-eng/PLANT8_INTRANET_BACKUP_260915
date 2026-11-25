@@ -6,8 +6,9 @@ import { idOf, won, withMsg } from "@/lib/form";
 import { verOf } from "@/lib/action";
 import { showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isMgmt } from "@/lib/roles";
-import { LINE_STATUS, parseQuoNums, paymentEditable, paymentRequestable, projectLocked, taxCalc, toInt } from "@/lib/rules";
+import { LINE_STATUS, parseQuoNums, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
+import { taxCalcBy } from "@/lib/taxFormula";
 import { getLines } from "@/lib/repo/lines";
 import { getPayment, PAYMENT_VER, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
 import { partnersByCompany } from "@/lib/repo/masters";
@@ -110,10 +111,10 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const rejected = status === "R" && !approved;
   const lastReject = [...log].reverse().find((l) => l.reason && ["leaderReject", "adminReject", "ceoReset"].includes(l.action));
   // 세금 구분대로 계산한 금액과 비교한다 (부가세 건을 실행가 합계와 바로 비교하면 늘 다르다고 나왔다)
-  const expectedPay = taxCalc(existing?.tax, sumExec).pay;
+  const { taxOptions, taxRules } = await getSettings();
+  const expectedPay = taxCalcBy(taxRules, existing?.tax, sumExec).pay;
   const moneyDiffers = !!existing && toInt(existing.pay_money) !== expectedPay;
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
-  const taxOptions = (await getSettings()).taxOptions;
   // 목록에서 뺀 옛 구분이 적힌 요청서는 그 값을 그대로 보여 준다
   const taxes = taxOptions.includes(v.tax) ? taxOptions : [...taxOptions, v.tax];
 
@@ -134,7 +135,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       )}
       {existing && editable && (moneyDiffers || companyDiffers) && (
         <div className="flash error noprint" role="alert">
-          {moneyDiffers && <>줄의 실행가 합계({won(sumExec)}){taxCalc(existing.tax, 0).kind !== "none" ? `에 ${existing.tax}를 계산한 금액(${won(expectedPay)})` : ""}과 이 요청서의 지급 금액({existing.pay_money?.trim()})이 다릅니다. 줄을 고친 뒤라면 지급 금액을 확인해 주세요.<br /></>}
+          {moneyDiffers && <>줄의 실행가 합계({won(sumExec)}){taxCalcBy(taxRules, existing.tax, 0).kind !== "none" ? `에 ${existing.tax}를 계산한 금액(${won(expectedPay)})` : ""}과 이 요청서의 지급 금액({existing.pay_money?.trim()})이 다릅니다. 줄을 고친 뒤라면 지급 금액을 확인해 주세요.<br /></>}
           {companyDiffers && <>줄의 업체명({lineCompany.join(", ") || "없음"})이 이 요청서의 업체({existing.com_name})와 다릅니다. 저장하면 줄의 업체명으로 맞춰집니다.</>}
         </div>
       )}
@@ -167,7 +168,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           <p className="wide muted noprint">「{company}」는 「업체등록」에 없는 업체라 예금주·계좌를 자동으로 채우지 못했습니다. 직접 적어 주세요. 업체등록에 등록해 두면 다음부터 채워집니다.</p>
         )}
         <fieldset disabled={!editable} className="wide fields">
-          <TaxMoney supply={sumExec} tax={v.tax} pay={existing ? existing.pay_money ?? "" : null} options={taxes} />
+          <TaxMoney supply={sumExec} tax={v.tax} pay={existing ? existing.pay_money ?? "" : null} options={taxes} rules={taxRules} />
           <PayeeFields name={v.pay_name} phone={v.pay_phone} account={v.pay_account} choices={distinct > 1 ? payees : []} />
           <label>지급희망일
             <input type="date" name="pay_date" defaultValue={v.pay_date} min="1990-01-01" max="2100-12-31" />

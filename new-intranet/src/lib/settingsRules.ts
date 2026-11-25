@@ -4,6 +4,7 @@
  * 바꾸려면 개발자가 필요했다. 새 시스템은 app_setting 표에 두고 경영관리가 화면에서 바꾼다.
  */
 import { MGMT_SUBTEAMS, SUBTEAMS } from "./roles";
+import { checkTaxRules, defaultRuleFor, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
 
 export type Settings = {
   /** 목록 년도 칸의 첫 해. null = 자료가 있는 가장 이른 해 */
@@ -15,6 +16,9 @@ export type Settings = {
   /** 결재 기록이 없는 옛 지급요청서의 결재란 이름. "" = 지금 관리팀·대표 역할인 직원 이름 */
   signAdmin: string;
   signCeo: string;
+  /** 세금 구분과 구분별 계산식 (지급요청서의 「세금」 칸) */
+  taxRules: TaxRule[];
+  /** taxRules 의 이름만 뽑은 목록 (읽기 전용, 따로 저장하지 않는다) */
   taxOptions: string[];
   mailOn: boolean;
   mailPrefix: string;
@@ -34,7 +38,8 @@ export type Settings = {
   siteName: string;
 };
 
-export const DEFAULT_TAX = ["없음", "부가세", "원천징수세액(당사자)", "원천징수세액(Client)", "도우미 세액징수"];
+export const DEFAULT_TAX = ["없음", "부가세", "원천징수세액(당사자)", "원천징수세액(Client)", "도우미 세액징수", OTHER_INCOME];
+export const DEFAULT_TAX_RULES: TaxRule[] = DEFAULT_TAX.map(defaultRuleFor);
 
 export const DEFAULTS: Settings = {
   yearFrom: null,
@@ -42,6 +47,7 @@ export const DEFAULTS: Settings = {
   teams: [...SUBTEAMS],
   signAdmin: "",
   signCeo: "",
+  taxRules: DEFAULT_TAX_RULES,
   taxOptions: DEFAULT_TAX,
   mailOn: true,
   mailPrefix: "[PLANT8 인트라넷]",
@@ -81,17 +87,39 @@ function listOf(v: string | undefined): string[] | null {
   }
 }
 
+/**
+ * 세금 구분 읽기. 계산식을 저장한 적이 없으면 예전에 저장한 이름 목록(taxOptions)에 기본 식을 붙이고,
+ * 「기타소득」이 없으면 더한다 (사용자 요청 2026-11-25). 저장된 식이 틀렸으면 기본값으로 돌아간다.
+ */
+function taxRulesOf(raw: Record<string, string>): TaxRule[] {
+  if (raw.taxRules !== undefined) {
+    try {
+      const list = rulesOf(JSON.parse(raw.taxRules));
+      if (list && !checkTaxRules(list)) return list;
+    } catch {
+      /* 아래 기본값으로 */
+    }
+    return DEFAULT_TAX_RULES;
+  }
+  const names = listOf(raw.taxOptions);
+  if (!names) return DEFAULT_TAX_RULES;
+  const list = (names.includes(OTHER_INCOME) ? names : [...names, OTHER_INCOME]).map(defaultRuleFor);
+  return checkTaxRules(list) ? DEFAULT_TAX_RULES : list;
+}
+
 /** DB에 저장된 글자 값 → 설정. 없거나 읽을 수 없는 값은 기본값(화면이 깨지지 않게). */
 export function parseSettings(raw: Record<string, string>): Settings {
   const d = DEFAULTS;
   const s = (k: keyof Settings) => raw[k];
+  const taxRules = taxRulesOf(raw);
   return {
     yearFrom: intIn(s("yearFrom"), 2000, 2100),
     yearTo: intIn(s("yearTo"), 2000, 2100),
     teams: listOf(s("teams")) ?? d.teams,
     signAdmin: s("signAdmin") ?? d.signAdmin,
     signCeo: s("signCeo") ?? d.signCeo,
-    taxOptions: listOf(s("taxOptions")) ?? d.taxOptions,
+    taxRules,
+    taxOptions: taxRules.map((r) => r.name),
     mailOn: s("mailOn") === undefined ? d.mailOn : s("mailOn") !== "N",
     mailPrefix: s("mailPrefix") ?? d.mailPrefix,
     smtpHost: s("smtpHost") ?? d.smtpHost,
@@ -134,14 +162,6 @@ export function checkTeams(teams: string[]): string {
     if (RESERVED_TEAM.has(t)) return `「${t}」은 팀 이름으로 쓸 수 없습니다. (대표·관리팀은 이미 고정으로 들어 있습니다)`;
     if (/[,<>"'%]/.test(t)) return `팀 이름 「${t}」에 쓸 수 없는 기호가 있습니다. (, < > " ' % 제외)`;
   }
-  return "";
-}
-
-export function checkTaxOptions(list: string[]): string {
-  if (!list.length) return "세금 구분을 하나 이상 적어 주세요.";
-  if (list.length > 20) return "세금 구분은 20개까지 둘 수 있습니다.";
-  // QUOTATION_PAYMENT.tax 칸이 45자
-  for (const t of list) if (t.length > 45) return `세금 구분 「${t}」이 너무 깁니다. 45자 안으로 적어 주세요.`;
   return "";
 }
 

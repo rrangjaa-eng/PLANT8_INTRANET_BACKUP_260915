@@ -4,7 +4,8 @@ import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
 import { getSettings, saveSettings } from "@/lib/settings";
-import { checkTaxOptions, checkTeams, linesOf, type Settings } from "@/lib/settingsRules";
+import { checkTeams, linesOf, type Settings } from "@/lib/settingsRules";
+import { checkTaxRules, rulesOf } from "@/lib/taxFormula";
 import { memberCountBySubteam } from "@/lib/repo/members";
 import { sendTestMail, smtpConfig } from "@/lib/mail";
 
@@ -50,10 +51,16 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<P
       return { teams };
     }
     case "payment": {
-      const taxOptions = linesOf(str(fd, "taxOptions", 2000));
-      const bad = checkTaxOptions(taxOptions);
+      let taxRules = null;
+      try {
+        taxRules = rulesOf(JSON.parse(String(fd.get("taxRules") ?? "").slice(0, 20000)));
+      } catch {
+        /* 아래에서 안내 */
+      }
+      if (!taxRules) throw new FormError("세금 구분을 읽지 못했습니다. 화면을 새로 고친 뒤 다시 적어 주세요.");
+      const bad = checkTaxRules(taxRules);
       if (bad) throw new FormError(bad);
-      return { taxOptions, signAdmin: text(fd, "signAdmin", 45, "관리팀 결재란 이름"), signCeo: text(fd, "signCeo", 45, "대표 결재란 이름") };
+      return { taxRules, signAdmin: text(fd, "signAdmin", 45, "관리팀 결재란 이름"), signCeo: text(fd, "signCeo", 45, "대표 결재란 이름") };
     }
     case "mail": {
       const smtpHost = text(fd, "smtpHost", 200, "메일 서버 주소");

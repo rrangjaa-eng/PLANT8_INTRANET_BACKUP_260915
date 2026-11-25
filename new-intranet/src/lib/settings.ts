@@ -6,6 +6,7 @@ import { exec, nowKst, rows, type Db, pool } from "./db";
 import type { Member } from "./roles";
 import { audit } from "./audit";
 import { encodeSetting, parseSettings, SECRET_KEYS, type Settings } from "./settingsRules";
+import { TAX_MODE_LABEL } from "./taxFormula";
 
 const TTL_MS = 5000;
 
@@ -58,7 +59,8 @@ export async function saveSettings(patch: Partial<Settings>, actor: Pick<Member,
     const next = encodeSetting(k, val);
     const prev = raw[k];
     // 한 번도 저장한 적 없는 키는 기본값과 같으면 건드리지 않는다
-    if (prev === undefined ? next === encodeSetting(k, parseSettings({})[k]) : prev === next) continue;
+    // (저장한 적 없는 세금 구분은 예전 이름 목록에서 넘겨받은 지금 값과 견준다)
+    if (prev === undefined ? next === encodeSetting(k, parseSettings(raw)[k]) : prev === next) continue;
     await exec(
       `INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES (?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE v = VALUES(v), updated_at = VALUES(updated_at), updated_by = VALUES(updated_by)`,
@@ -71,7 +73,7 @@ export async function saveSettings(patch: Partial<Settings>, actor: Pick<Member,
     // 변경 기록: 바뀐 칸의 전후 값 (메일 비밀번호는 값 없이 바꿨다는 사실만)
     // 목록은 읽기 쉽게 쉼표로 잇는다
     const showOf = (k: keyof Settings, v: Settings[keyof Settings]) =>
-      SECRET_KEYS.has(k) ? (v ? "(있음)" : "") : Array.isArray(v) ? v.join(", ") : typeof v === "boolean" ? (v ? "켜기" : "끄기") : encodeSetting(k, v);
+      SECRET_KEYS.has(k) ? (v ? "(있음)" : "") : Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : x.mode === "none" ? `${x.name}(계산 없음)` : `${x.name}(${TAX_MODE_LABEL[x.mode]}: ${x.formula})`)).join(", ") : typeof v === "boolean" ? (v ? "켜기" : "끄기") : encodeSetting(k, v);
     const pick = (src: Settings) =>
       Object.fromEntries(changed.map((k) => [k, showOf(k as keyof Settings, src[k as keyof Settings])]));
     const beforeAll = parseSettings(raw);

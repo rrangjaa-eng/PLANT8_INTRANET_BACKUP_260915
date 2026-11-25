@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { taxCalc, type TaxRates } from "@/lib/rules";
+import { findRule, taxCalcBy, type TaxRule } from "@/lib/taxFormula";
 
 const fmt = (n: number) => (Number.isFinite(n) ? n.toLocaleString("ko-KR") : "");
 const num = (s: string) => {
@@ -12,21 +12,22 @@ const tidy = (raw: string) => (/^-?[0-9,]*$/.test(raw.trim()) ? (raw.replace(/[^
 
 /**
  * 지급요청서 금액 칸: 공급가 · 세금 구분 · 세액 · 지급 금액.
- * 공급가나 세금 구분을 바꾸면 세액과 지급 금액을 다시 계산한다(부가세 +10%, 사업소득 원천징수 -3.3%).
+ * 공급가나 세금 구분을 바꾸면 세액과 지급 금액을 다시 계산한다. 계산식은 시스템 설정의 세금 구분에서 온다(rules).
  * 세액·지급 금액은 손으로 고칠 수 있고, 저장되는 것은 지급 금액(pay_money)과 세금 구분뿐이다.
  */
-export function TaxMoney(props: { supply: number; tax: string; pay: string | null; options: readonly string[]; rates?: TaxRates }) {
-  const first = taxCalc(props.tax, props.supply, props.rates);
+export function TaxMoney(props: { supply: number; tax: string; pay: string | null; options: readonly string[]; rules: readonly TaxRule[] }) {
+  const first = taxCalcBy(props.rules, props.tax, props.supply);
   const [supply, setSupply] = useState(fmt(props.supply));
   const [tax, setTax] = useState(props.tax);
   const [amount, setAmount] = useState(fmt(first.amount));
   const [pay, setPay] = useState(props.pay !== null && props.pay.trim() !== "" ? tidy(props.pay.split(".")[0]) : fmt(first.pay));
-  const kind = taxCalc(tax, 0, props.rates).kind;
+  const rule = findRule(props.rules, tax);
+  const kind = taxCalcBy(props.rules, tax, 0).kind;
 
   const recalc = (s: string, t: string) => {
     const n = num(s);
     if (Number.isNaN(n)) return;
-    const r = taxCalc(t, n, props.rates);
+    const r = taxCalcBy(props.rules, t, n);
     setAmount(fmt(r.amount));
     setPay(fmt(r.pay));
   };
@@ -51,14 +52,14 @@ export function TaxMoney(props: { supply: number; tax: string; pay: string | nul
           {props.options.map((t) => <option key={t}>{t}</option>)}
         </select>
       </label>
-      <label>{kind === "withhold" ? "원천징수액 (뺄 금액)" : kind === "vat" ? "부가세액" : "세액"}
+      <label>{kind === "withhold" ? "원천징수액 (뺄 금액)" : kind === "vat" ? (tax === "부가세" ? "부가세액" : "세액 (더할 금액)") : "세액"}
         <input className={valid(amount) ? "num" : "num bad"} name="tax_amount" value={kind === "none" ? "" : amount} disabled={kind === "none"} inputMode="numeric" maxLength={20} pattern="\s*-?[0-9,]*\s*" title={hint}
           placeholder={kind === "none" ? "자동 계산 없음" : undefined} onChange={(e) => onAmount(e.target.value)} />
       </label>
       <label>지급 금액 *
         <input className={valid(pay) ? "num" : "num bad"} name="pay_money" value={pay} required inputMode="numeric" maxLength={20} pattern="\s*[0-9,]*\s*" title={hint}
           onChange={(e) => setPay(tidy(e.target.value))} />
-        <small className="muted">{kind === "vat" ? "공급가 + 부가세 10%" : kind === "withhold" ? "공급가 − 사업소득세 3.3%" : "공급가 그대로"} · 직접 고칠 수 있음</small>
+        <small className="muted">{kind === "none" ? "공급가 그대로" : <span title={rule.formula}>공급가 {kind === "vat" ? "+" : "−"} {tax} 세액</span>} · 직접 고칠 수 있음</small>
       </label>
     </>
   );
