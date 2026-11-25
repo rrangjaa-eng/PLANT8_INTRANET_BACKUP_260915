@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, sp } from "@/lib/form";
-import { toIso } from "@/lib/dates";
+import { showStamp, toIso } from "@/lib/dates";
 import { auditActors, listAudit, type AuditFilter } from "@/lib/audit";
 import { ACTIONS, fieldLabel, KIND_LABEL, parseDetail } from "@/lib/auditLabels";
 import { Flash } from "@/components/Flash";
@@ -78,7 +78,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
               const values = Object.entries(d.values ?? {});
               return (
                 <tr key={r.id} style={{ verticalAlign: "top" }}>
-                  <td style={{ whiteSpace: "nowrap" }}>{String(r.created_at).slice(0, 19)}</td>
+                  <td style={{ whiteSpace: "nowrap" }}>{showStamp(r.created_at)}</td>
                   <td style={{ whiteSpace: "nowrap" }}>{r.actor_name || r.actor_id}{r.actor_name ? <small className="muted"> ({r.actor_id})</small> : null}</td>
                   <td style={{ whiteSpace: "nowrap" }}>{KIND_LABEL[r.kind as keyof typeof KIND_LABEL] ?? r.kind}</td>
                   <td style={{ whiteSpace: "nowrap" }}><span className={`chip ${CHIP[r.action] ?? ""}`}>{r.action}</span></td>

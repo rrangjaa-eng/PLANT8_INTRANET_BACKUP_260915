@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { nowKst } from "@/lib/db";
+import { showStamp } from "@/lib/dates";
 import { getSettings } from "@/lib/settings";
 import { DEFAULTS } from "@/lib/settingsRules";
 import { smtpConfig } from "@/lib/mail";
@@ -198,7 +199,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 <tbody>
                   {mailLog.map((l, i) => (
                     <tr key={i}>
-                      <td>{String(l.created_at).slice(0, 16)}</td>
+                      <td>{showStamp(l.created_at)}</td>
                       <td>{l.to_addr || <span className="muted">없음</span>}</td>
                       <td>{l.subject}</td>
                       <td><span className={`chip ${l.status === "sent" ? "ok" : l.status === "failed" ? "bad" : "warn"}`}>{MAIL_STATUS[l.status] ?? l.status}</span></td>
