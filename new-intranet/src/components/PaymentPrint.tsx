@@ -1,0 +1,97 @@
+/**
+ * 지급요청서 인쇄용 문서 (사용자 요청 2026-11-25 「인쇄 화면을 균형감 있게」).
+ * 화면의 입력 양식을 그대로 찍지 않고 A4 한 장짜리 문서로 따로 짠다. 화면에서는 보이지 않고 인쇄할 때만 나온다.
+ * 순서: 제목·결재란 → 행사 → 지급 내용(지급 금액 강조) → 입금 계좌 → 줄 명세 → 세부사항.
+ */
+export type PrintLine = { num: number; name: string; price: string; qty: string; day: string; expect: string; execute: string };
+export type PrintSign = { title: string; name: string; state: string };
+
+export function PaymentPrint(props: {
+  no: number;
+  registered: string;
+  client: string;
+  project: string;
+  eventDate: string;
+  place: string;
+  company: string;
+  writer: string;
+  supply: string;
+  tax: string;
+  taxAmount: string;
+  pay: string;
+  payDate: string;
+  payDateReason?: string;
+  bank: string;
+  account: string;
+  holder: string;
+  contact: string;
+  phone: string;
+  lines: PrintLine[];
+  sumExpect: string;
+  sumExecute: string;
+  remark: string;
+  signs: PrintSign[];
+}) {
+  const p = props;
+  const dash = (v: string) => (v.trim() ? v : "-");
+  return (
+    <section className="print-doc" aria-hidden="true">
+      <header className="pd-head">
+        <div className="pd-title">
+          <h1>지급요청서</h1>
+          <p>P.NO {p.no} · 등록일 {dash(p.registered)}</p>
+        </div>
+        <table className="pd-sign">
+          <thead><tr>{p.signs.map((s) => <th key={s.title}>{s.title}</th>)}</tr></thead>
+          <tbody>
+            <tr className="who">{p.signs.map((s) => <td key={s.title}>{s.name || " "}</td>)}</tr>
+            <tr className="state">{p.signs.map((s) => <td key={s.title}>{s.state || " "}</td>)}</tr>
+          </tbody>
+        </table>
+      </header>
+
+      <table className="pd-info">
+        <colgroup><col className="k" /><col /><col className="k" /><col /></colgroup>
+        <tbody>
+          <tr><th>행사명</th><td colSpan={3}>{dash(p.project)}</td></tr>
+          <tr><th>클라이언트</th><td>{dash(p.client)}</td><th>행사일</th><td>{dash(p.eventDate)}</td></tr>
+          <tr><th>장소</th><td>{dash(p.place)}</td><th>작성자</th><td>{dash(p.writer)}</td></tr>
+        </tbody>
+      </table>
+
+      <h2>지급 내용</h2>
+      <table className="pd-info">
+        <colgroup><col className="k" /><col /><col className="k" /><col /></colgroup>
+        <tbody>
+          <tr><th>업체</th><td colSpan={3} className="strong">{dash(p.company)}</td></tr>
+          <tr><th>공급가</th><td className="n">{dash(p.supply)}</td><th>세금</th><td>{dash(p.tax)}{p.taxAmount ? ` · 세액 ${p.taxAmount}` : ""}</td></tr>
+          <tr className="pay"><th>지급 금액</th><td className="n">{dash(p.pay)} 원</td><th>지급희망일</th><td>{dash(p.payDate)}{p.payDateReason ? <small> ({p.payDateReason})</small> : null}</td></tr>
+        </tbody>
+      </table>
+
+      <h2>입금 계좌</h2>
+      <table className="pd-info">
+        <colgroup><col className="k" /><col /><col className="k" /><col /></colgroup>
+        <tbody>
+          <tr><th>은행</th><td>{dash(p.bank)}</td><th>계좌번호</th><td className="strong">{dash(p.account)}</td></tr>
+          <tr><th>예금주</th><td colSpan={3}>{dash(p.holder)}</td></tr>
+          <tr><th>업체 담당자</th><td>{dash(p.contact)}</td><th>연락처</th><td>{dash(p.phone)}</td></tr>
+        </tbody>
+      </table>
+
+      <h2>지급 대상 줄</h2>
+      <table className="pd-lines">
+        <thead><tr><th>번호</th><th>항목</th><th>단가</th><th>수량</th><th>일</th><th>견적가</th><th>실행가</th></tr></thead>
+        <tbody>
+          {p.lines.map((l) => (
+            <tr key={l.num}><td>{l.num}</td><td className="l">{l.name}</td><td className="n">{l.price}</td><td className="n">{l.qty}</td><td className="n">{l.day}</td><td className="n">{l.expect}</td><td className="n">{l.execute}</td></tr>
+          ))}
+        </tbody>
+        <tfoot><tr><td colSpan={5}>합계</td><td className="n">{p.sumExpect}</td><td className="n">{p.sumExecute}</td></tr></tfoot>
+      </table>
+
+      <h2>세부사항</h2>
+      <div className="pd-remark">{p.remark.trim() || "-"}</div>
+    </section>
+  );
+}

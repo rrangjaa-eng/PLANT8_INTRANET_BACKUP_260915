@@ -64,6 +64,7 @@ export function InputGuard() {
       if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
+      if (a.dataset.pop !== undefined && !/^p8pop_/.test(window.name)) return; // 팝업으로 여는 링크는 이 화면을 떠나지 않는다
       const url = new URL(a.href, location.href);
       if (url.origin === location.origin && url.pathname === location.pathname && url.search === location.search) return;
       if (!isDirty()) return;
