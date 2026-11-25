@@ -162,16 +162,17 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         {!existing && !partners.length && (
           <p className="wide muted noprint">「{company}」는 「업체등록」에 없는 업체라 예금주·계좌를 자동으로 채우지 못했습니다. 직접 적어 주세요. 업체등록에 등록해 두면 다음부터 채워집니다.</p>
         )}
-        <fieldset disabled={!editable} className="wide form-grid">
+        <fieldset disabled={!editable} className="wide fields">
           <label>지급 금액 *<MoneyInput name="pay_money" defaultValue={v.pay_money} required /></label>
           <label>세금
             <select name="tax" defaultValue={v.tax}>{taxes.map((t) => <option key={t}>{t}</option>)}</select>
           </label>
-          <PayeeFields name={v.pay_name} phone={v.pay_phone} account={v.pay_account} choices={distinct > 1 ? payees : []} />
           <label>지급희망일
             <input type="date" name="pay_date" defaultValue={v.pay_date} min="1990-01-01" max="2100-12-31" />
             {oddDate && <small className="muted">저장된 값 「{existing?.pay_date}」을 날짜로 읽을 수 없습니다. 다시 골라 주세요.</small>}
           </label>
+          <span className="gap" />
+          <PayeeFields name={v.pay_name} phone={v.pay_phone} account={v.pay_account} choices={distinct > 1 ? payees : []} />
           <label className="wide">세부사항 *<textarea name="pay_remark" defaultValue={v.remark} required rows={4} maxLength={2000} placeholder="무엇에 대한 지급인지 적어 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
         </fieldset>
         {editable && (

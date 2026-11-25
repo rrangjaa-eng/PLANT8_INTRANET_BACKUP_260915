@@ -56,11 +56,11 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                 <td>{p.contact_hphone}</td>
                 <td className="wrap">{p.account_number}</td>
                 <td className="row-actions">
-                  <a className="btn small" href={"/partners" + qs({ q: q.q, page: page > 1 ? page : undefined, edit: p.num })}>수정</a>
+                  <a className="btn mini" href={"/partners" + qs({ q: q.q, page: page > 1 ? page : undefined, edit: p.num })}>수정</a>
                   <form action={removePartner}>
                     <input type="hidden" name="num" value={p.num} />
                     <input type="hidden" name="back" value={back} />
-                    <ConfirmButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} className="btn small danger">삭제</ConfirmButton>
+                    <ConfirmButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} className="btn mini line-danger">삭제</ConfirmButton>
                   </form>
                 </td>
               </tr>

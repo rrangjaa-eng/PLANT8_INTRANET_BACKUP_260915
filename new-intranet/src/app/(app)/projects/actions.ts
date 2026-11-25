@@ -12,8 +12,9 @@ import { allSubteamsOf } from "@/lib/settingsRules";
 import { canDeleteProject, canEditProject, projectActions, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  childCounts, copyProject, deleteProject, insertProject, PROJECT_VER, resetProjectFlags, setProjectFlag, splitProjectDate, updateProject,
-  type InvoiceItem, type Project, type ProjectInput, getProject } from "@/lib/repo/projects";
+  childCounts, codeInUse, copyProject, deleteProject, getProject, insertProject, PROJECT_VER, resetProjectFlags, setProjectFlag, splitProjectDate, updateProject,
+  type InvoiceItem, type Project, type ProjectInput,
+} from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
 import { splitCode, validCode } from "@/lib/projectCode";
 
@@ -45,8 +46,16 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
   if (!name) throw new FormError("행사명을 적어 주세요.");
   const curCode = splitCode(cur?.project_name).code;
   let code = str(fd, "code", 30).replace(/[\[\]\s]/g, "") || typed.code;
-  if (code === curCode) code = "";
-  if (code && !validCode(code)) throw new FormError("프로젝트 번호는 26001처럼 숫자 5자리로 적어 주세요. 비우면 자동으로 매깁니다.");
+  if (cur) {
+    // 번호는 한 번 정해지면 누구도 바꿀 수 없다 (번호 없는 옛 자료에 새로 붙이는 것도 안 됨)
+    if (code && code !== curCode) throw new FormError("프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다. 행사명만 고쳐 주세요.");
+    code = "";
+  } else if (code) {
+    if (!validCode(code)) throw new FormError("프로젝트 번호는 26001처럼 숫자 5자리로 적어 주세요. 비우면 자동으로 매깁니다.");
+    // 직접 적는 번호는 「같은 행사를 나눠 등록」할 때뿐: 지금 있는 프로젝트의 번호만. 지운 번호·아직 안 나온 번호는 받지 않는다
+    if (!(await codeInUse(code)))
+      throw new FormError(`[${code}] 번호를 쓰는 프로젝트가 없습니다. 번호 칸을 비우면 자동으로 매깁니다. 직접 적는 것은 같은 행사를 나눠 등록할 때 기존 번호만 됩니다.`);
+  }
 
   // 행사일: 달력에서 고른 날짜만. 옛 자료 중 행사일이 비어 있던 건을 고칠 때만 비워 둘 수 있다.
   const startRaw = str(fd, "start_date", 20);

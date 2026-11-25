@@ -34,10 +34,10 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
               <tr key={c.num}>
                 <td>{i + 1}</td><td>{c.card_name}</td><td>{c.card_num}</td>
                 <td className="row-actions">
-                  <a className="btn small" href={`/cards/master?edit=${c.num}`}>수정</a>
+                  <a className="btn mini" href={`/cards/master?edit=${c.num}`}>수정</a>
                   <form action={removeCard}>
                     <input type="hidden" name="num" value={c.num} />
-                    <ConfirmButton message={`「${c.card_name ?? ""}」 카드를 삭제하시겠습니까?`} className="btn small danger">삭제</ConfirmButton>
+                    <ConfirmButton message={`「${c.card_name ?? ""}」 카드를 삭제하시겠습니까?`} className="btn mini line-danger">삭제</ConfirmButton>
                   </form>
                 </td>
               </tr>
