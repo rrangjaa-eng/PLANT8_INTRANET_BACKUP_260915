@@ -79,7 +79,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       <div className="tbl-wrap tbl-cyan">
         <table>
           <thead>
-            <tr><th>번호</th><th>구분</th><th>대분류<br /><span className="sub">소분류</span></th><th>사용일</th><th>사용 내용</th><th>카드</th><th>등록자</th><th>사용자</th><th>행사일</th><th>행사명</th><th className="n">금액</th><th>비고</th><th>삭제</th></tr>
+            <tr><th>번호</th><th>구분</th><th>대분류<br /><span className="sub">소분류</span></th><th>사용일</th><th>업체</th><th>카드</th><th>등록자</th><th>사용자</th><th>행사일</th><th>행사명</th><th className="n">금액</th><th>사용 내용</th><th>삭제</th></tr>
           </thead>
           <tbody>
             {list.map((c, i) => {
@@ -90,7 +90,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                   <td>{total - (page - 1) * PER - i}</td>
                   <td className="nowrap">{kindOf(c.gubun) ? <span className="chip info">{kindOf(c.gubun)}</span> : "행사"}</td>
                   <td>{c.cate1_name}{c.cate2_name ? <span className="sub">{c.cate2_name}</span> : null}</td><td className="nowrap">{showDates(c.used_date)}</td>
-                  <td className="wrap">{canEdit ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(내용 없음)"}</Link> : c.used_reason}</td>
+                  <td className="wrap">{canEdit ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>
                   <td>{cards.find((k) => k.card_num === c.card_gbn)?.card_name ?? c.card_gbn}</td>
                   <td className="nowrap">{c.writer}</td><td className="nowrap">{c.used_name}</td><td className="nowrap">{showDates(c.event_date)}</td>
                   <td className="wrap">{c.event_num ? <Link href={`/projects/${c.event_num}/lines`}>{c.event_tit}</Link> : c.event_tit}</td>

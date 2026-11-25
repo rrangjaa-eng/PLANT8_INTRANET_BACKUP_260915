@@ -26,7 +26,7 @@
   --navy: #2d2d7b;        /* 그룹페이먼트·복사 */
   --warn: #965c00;
   --warn-soft: #fbf0dc;
-  --font: "Nanum Gothic", NanumGothic, "나눔고딕", Ubuntu, Verdana, "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif;
+  --font: "Pretendard Variable", Pretendard, "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif;
   --mono: ui-monospace, Consolas, monospace;
 }
 * { box-sizing: border-box; }
@@ -347,3 +347,31 @@ td.row-actions:not(.go) { width: 1%; white-space: nowrap; }
 @media (max-width: 760px) { .taxrules { width: calc(100vw - 40px); } .taxrules table { min-width: 720px; } }
 .taxrules-help { display: block; width: min(940px, calc(100vw - 250px)); line-height: 1.7; }
 @media (max-width: 760px) { .taxrules-help { width: auto; } }
+/* 좁은 화면(1366에 125% 확대 = 1093, 1280에 125% = 1024)에서도 표가 가로로 움직이지 않게 (사용자 결정 2026-11-25) */
+.tbl-wrap { position: relative; }
+.del { position: relative; } /* 숨긴 「삭제」 글자가 표 밖으로 나가 화면 전체를 넓히지 않게 */
+@media screen and (min-width: 761px) and (max-width: 1300px) {
+  .main { padding: 8px; }
+  .main > .box { padding: 12px 6px 24px; }
+  table { font-size: 11px; line-height: 16px; }
+  th, td { padding: 3px 2px; }
+  th { padding: 5px 2px; }
+  .btn.mini { font-size: 11px; line-height: 17px; }
+  td.row-actions.go { width: 100px; min-width: 100px; }
+  td.row-actions.go .btn.mini { padding: 0 3px; }
+  td.wrap { min-width: 80px; }
+  td.wrap.name { min-width: 110px; }
+}
+@media screen and (min-width: 761px) and (max-width: 1100px) {
+  .main { padding: 4px; }
+  .main > .box { padding: 10px 4px 20px; }
+  th, td { padding-left: 1px; padding-right: 1px; }
+  td.wrap { min-width: 64px; }
+  td.wrap.name { min-width: 84px; }
+  td.row-actions.go .btn.mini { padding: 0 2px; }
+}
+/* 글꼴(사용자 결정 2026-11-25 「보기 편한 걸로」): Pretendard 를 앱에 함께 담아 쓴다(외부 연결 없음). 크기는 예전 인트라넷과 같은 12px 그대로,
+   굵은 글자를 한 단계 가볍게 하고 숫자는 자리 폭을 맞춰 표가 덜 빽빽해 보이게 한다. */
+body { letter-spacing: -0.005em; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+th, h1, h2, td.code, td b.cl, .chip.yes { font-weight: 600; }
+td, th { font-variant-numeric: tabular-nums; }
