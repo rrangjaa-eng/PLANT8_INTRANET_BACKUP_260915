@@ -5,7 +5,9 @@ import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, withMsg } from "@/lib/form";
 import { checkVer, firstTime, run, verOf } from "@/lib/action";
 import { tx } from "@/lib/db";
-import { lineEditable, projectLocked } from "@/lib/rules";
+import { LINE_STATUS, lineEditable, projectLocked } from "@/lib/rules";
+import { isMgmt } from "@/lib/roles";
+import { getCardUse } from "@/lib/repo/cards";
 import { deleteLine, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput } from "@/lib/repo/lines";
 import { paymentForLine } from "@/lib/repo/payments";
 import { CATE1_ETC } from "@/lib/repo/masters";
@@ -180,7 +182,9 @@ export async function removeLine(fd: FormData) {
     const back = safePath(str(fd, "back", 1000), `/projects/${p.pro_num}/lines`);
     const line = await getLine(num(fd, "num"));
     if (!line || line.pro_num !== p.pro_num) redirect(withMsg(back, "이미 삭제된 줄입니다."));
-    if (!lineEditable(line, p)) throw new FormError("지급요청이 진행 중이거나 승인된 줄은 지울 수 없습니다.");
+    // 법카사용 줄은 법인카드 사용 내역과 함께 지운다(removeCardUse). 여기서는 사용 내역이 없어진 옛 줄만 경영관리가 지운다.
+    const orphanCard = (line.pay_status ?? "").trim() === LINE_STATUS.card && isMgmt(me) && !projectLocked(p) && !(line.card_num && (await getCardUse(line.card_num)));
+    if (!orphanCard && !lineEditable(line, p)) throw new FormError("지급요청이 진행 중이거나 승인된 줄은 지울 수 없습니다.");
     // 반려된 지급요청에 묶인 줄을 지우면 지급요청이 없는 줄을 가리키게 된다
     const pay = await paymentForLine(p.pro_num, line.num);
     if (pay) throw new FormError(`지급요청서(P.NO ${pay.num})에 묶인 줄입니다. 지급요청서를 먼저 지워 주세요.`);

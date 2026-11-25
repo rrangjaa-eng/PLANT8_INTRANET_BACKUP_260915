@@ -3,8 +3,8 @@ import { requireMgmt } from "@/lib/session";
 import { idOf, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
 import { Flash } from "@/components/Flash";
-import { ConfirmButton } from "@/components/Confirm";
 import { removeCard, saveCard } from "./actions";
+import { DelButton } from "@/components/DelButton";
 
 export default async function CardMasterPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireMgmt();
@@ -37,7 +37,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
                   <a className="btn mini" href={`/cards/master?edit=${c.num}`}>수정</a>
                   <form action={removeCard}>
                     <input type="hidden" name="num" value={c.num} />
-                    <ConfirmButton message={`「${c.card_name ?? ""}」 카드를 삭제하시겠습니까?`} className="btn mini line-danger">삭제</ConfirmButton>
+                    <DelButton message={`「${c.card_name ?? ""}」 카드를 삭제하시겠습니까?`} />
                   </form>
                 </td>
               </tr>

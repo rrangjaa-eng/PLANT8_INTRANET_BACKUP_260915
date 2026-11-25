@@ -3,6 +3,7 @@ import type { Member } from "@/lib/roles";
 import type { Payment } from "@/lib/repo/payments";
 import { ConfirmButton } from "./Confirm";
 import { decidePayment, removePayment } from "@/app/(app)/payments/actions";
+import { DelButton } from "./DelButton";
 
 const LABEL: Record<PaymentAction, string> = {
   leaderApprove: "팀장 승인",
@@ -32,7 +33,7 @@ export function PaymentButtons({ me, p, back, only, compact }: { me: Member; p: 
           <form key={a} action={removePayment}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="back" value={back} />
-            <ConfirmButton message="지급요청서를 삭제하시겠습니까?" className={`${size} ${compact ? "line-danger" : "danger"}`}>삭제</ConfirmButton>
+            <DelButton message="지급요청서를 삭제하시겠습니까?" label={!compact} />
           </form>
         ) : REJECT.includes(a) ? (
           <details key={a} className="reject">
