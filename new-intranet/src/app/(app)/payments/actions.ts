@@ -18,6 +18,8 @@ import {
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
+import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
+import { accountComplete, paymentAccount, prepareAccounts, savePaymentAccount } from "@/lib/repo/accounts";
 
 const canWrite = (me: Member, p: Payment) => (p.pay_wirteid ?? "").trim() === me.neo_id || isMgmt(me);
 
@@ -59,13 +61,24 @@ export async function savePaymentAction(fd: FormData) {
     const dateRaw = str(fd, "pay_date", 45);
     const date = parseYmd(dateRaw);
     if (dateRaw && !date) throw new FormError("지급희망일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
+    const acc = {
+      bank: normalizeBank(text(fd, "bank", 30, "은행")),
+      account: normalizeAccountNo(text(fd, "account_no", 40, "계좌번호")),
+      holder: text(fd, "holder", 100, "예금주"),
+    };
+    const typedNo = str(fd, "account_no", 40);
+    if (typedNo && /[^0-9\s-]/.test(typedNo)) throw new FormError("계좌번호에는 숫자와 - 만 적어 주세요.");
+    if (!accountComplete(acc)) throw new FormError("은행·계좌번호·예금주를 모두 적어 주세요. 셋 중 하나라도 비면 지급요청을 저장할 수 없습니다.");
+    if (accountDigits(acc.account) < 6) throw new FormError("계좌번호가 너무 짧습니다. 다시 확인해 주세요.");
+    await prepareAccounts();
     const input = {
       pay_money: intOf(fd.get("pay_money"), "지급 금액", { max: 999_999_999_999_999 }).toLocaleString("ko-KR"),
       tax: str(fd, "tax", 45),
-      pay_name: text(fd, "pay_name", 45, "예금주"),
+      pay_name: text(fd, "pay_name", 45, "업체 담당자"),
       pay_phone: text(fd, "pay_phone", 45, "연락처"),
       pay_date: date ? dotOf(date) : "",
-      pay_account: text(fd, "pay_account", 45, "계좌"),
+      // 옛 칸(45자)에는 「은행 계좌번호 예금주」를 한 줄로, 나눈 값은 app_payment_account 에 따로 둔다
+      pay_account: joinAccount(acc).slice(0, 45),
       remark: text(fd, "pay_remark", 2000, "세부사항"),
     };
     if (input.pay_money === "0") throw new FormError("지급 금액을 적어 주세요.");
@@ -89,6 +102,7 @@ export async function savePaymentAction(fd: FormData) {
       request: step ? () => step : undefined,
       actor: me,
     });
+    await savePaymentAccount(id, acc);
     const saved = await getPayment(id);
     await audit(me, {
       kind: "payment", action: existing ? "수정" : "추가", num: id, pro: proNum,
@@ -111,6 +125,7 @@ export async function requestPaymentAction(fd: FormData) {
     if (!paymentRequestable(p)) redirect(withMsg(back, "이미 승인요청된 지급요청서입니다."));
     if (!canWrite(me, p)) throw new FormError("작성자와 경영관리만 승인요청할 수 있습니다.");
     if (!(p.remark ?? "").trim()) throw new FormError("세부사항을 적어 저장한 뒤 요청해 주세요.");
+    if (!accountComplete(await paymentAccount(p.num, p.pay_account))) throw new FormError("은행·계좌번호·예금주를 모두 적어 저장한 뒤 요청해 주세요.");
     const nums = parseQuoNums(p.quo_num);
     const lines = await getLines(p.pro_num, nums);
     if (lines.length !== nums.length) throw new FormError("이 지급요청서에 묶인 줄이 지워졌습니다. 지급요청서를 삭제하고 다시 만들어 주세요.");

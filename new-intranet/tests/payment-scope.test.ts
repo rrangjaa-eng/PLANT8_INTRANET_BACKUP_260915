@@ -55,3 +55,20 @@ describe("지급요청 열람 범위 (로컬 DB)", () => {
     }
   });
 });
+
+describe("법인카드 열람 범위 (사용자 결정 2026-11-25)", () => {
+  it("행사 없는 내역: 같은 팀·등록한 본인·경영관리, 「대표」 팀 내역은 경영관리만", async () => {
+    const { canSeeCardUse } = await import("@/lib/repo/cards");
+    const staff = m({ neo_id: "kelly", neo_subteam: "기획2팀" });
+    const other = m({ neo_id: "x", neo_subteam: "기획1팀" });
+    const admin = m({ neo_id: "manage", neo_team: "경영관리", neo_subteam: "관리팀" });
+    const sameTeam = { neo_subteam: "기획2팀", writeID: "zz" };
+    const ownOtherTeam = { neo_subteam: "기획1팀", writeID: "kelly" };
+    const ceoRow = { neo_subteam: "대표", writeID: "kelly" };
+    expect(canSeeCardUse(staff, sameTeam, null)).toBe(true);
+    expect(canSeeCardUse(other, sameTeam, null)).toBe(false);
+    expect(canSeeCardUse(staff, ownOtherTeam, null)).toBe(true);
+    expect(canSeeCardUse(staff, ceoRow, null)).toBe(false);
+    expect(canSeeCardUse(admin, ceoRow, null)).toBe(true);
+  });
+});
