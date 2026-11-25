@@ -4,7 +4,6 @@ import { idOf, qs, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
-import { ConfirmButton } from "@/components/Confirm";
 import { getSettings } from "@/lib/settings";
 import { removePartner, savePartner } from "./actions";
 import { DelButton } from "@/components/DelButton";

@@ -121,7 +121,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <span>
             <textarea name="taxOptions" rows={Math.max(5, st.taxOptions.length + 1)} defaultValue={st.taxOptions.join("\n")} style={{ width: 260 }} required />
             <br />
-            <small className="muted">지급요청서의 「세금」 칸에서 고르는 목록입니다. 한 줄에 하나씩. 이미 쓴 지급요청서의 값은 바뀌지 않습니다.</small>
+            <small className="muted">지급요청서의 「세금」 칸에서 고르는 목록입니다. 한 줄에 하나씩. 이미 쓴 지급요청서의 값은 바뀌지 않습니다. 금액 자동 계산은 이름이 「부가세」(+10%)이거나 「원천징수…당사자」·「사업소득」이 들어간 구분(−3.3%)에만 적용되고, 그 밖의 이름은 공급가 그대로입니다.</small>
           </span>
           <span className="label">결재란 이름 (관리팀)</span>
           <span>

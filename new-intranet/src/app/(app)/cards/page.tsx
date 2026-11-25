@@ -12,7 +12,6 @@ import { activeSubteams } from "@/lib/repo/members";
 import { getProject } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
-import { ConfirmButton } from "@/components/Confirm";
 import { getSettings } from "@/lib/settings";
 import { removeCardUse } from "./actions";
 import { DelButton } from "@/components/DelButton";

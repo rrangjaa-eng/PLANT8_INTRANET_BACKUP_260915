@@ -1,4 +1,8 @@
+import fs from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
+
+// 다른 DB 테스트와 같이 로컬 접속 정보를 읽는다 (없으면 접속이 거부되어 실패했다)
+if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import { pool, rows } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { taxCalc, taxKind } from "@/lib/rules";
