@@ -69,11 +69,11 @@ export async function saveSettings(patch: Partial<Settings>, actor: Pick<Member,
   forgetSettings();
   if (changed.length) {
     // 변경 기록: 바뀐 칸의 전후 값 (메일 비밀번호는 값 없이 바꿨다는 사실만)
-    // 목록은 읽기 쉽게 쉼표로 잇고, 안에서만 쓰는 값(번호 연도를 정한 해)은 뺀다
+    // 목록은 읽기 쉽게 쉼표로 잇는다
     const showOf = (k: keyof Settings, v: Settings[keyof Settings]) =>
       SECRET_KEYS.has(k) ? (v ? "(있음)" : "") : Array.isArray(v) ? v.join(", ") : typeof v === "boolean" ? (v ? "켜기" : "끄기") : encodeSetting(k, v);
     const pick = (src: Settings) =>
-      Object.fromEntries(changed.filter((k) => k !== "codeYearSetIn").map((k) => [k, showOf(k as keyof Settings, src[k as keyof Settings])]));
+      Object.fromEntries(changed.map((k) => [k, showOf(k as keyof Settings, src[k as keyof Settings])]));
     const beforeAll = parseSettings(raw);
     const afterAll = parseSettings(await readRaw());
     await audit(actor, { kind: "setting", action: "수정", title: "시스템 설정", before: pick(beforeAll), after: pick(afterAll), note: changed.includes("smtpPass") ? "메일 비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined });

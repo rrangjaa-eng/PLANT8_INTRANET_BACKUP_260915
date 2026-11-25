@@ -68,7 +68,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         </label>
         <label>프로젝트 번호
           <input name="code" defaultValue={code} placeholder={p ? "" : `자동 (예상 ${next})`} inputMode="numeric" maxLength={8} />
-          <small className="muted">{p ? "바꿀 때만 고치세요." : "비우면 자동으로 매깁니다. 앞 두 자리는 행사 연도가 아니라 등록하는 해입니다(관리팀이 시스템 설정에서 번호 연도를 따로 정한 동안은 그 해). 같은 행사를 나눠 등록할 때만 기존 번호를 적으세요."}</small>
+          <small className="muted">{p ? "바꿀 때만 고치세요." : "비우면 자동으로 매깁니다. 앞 두 자리는 행사 연도가 아니라 등록하는 해입니다. 같은 행사를 나눠 등록할 때만 기존 번호를 적으세요."}</small>
         </label>
         <label className="wide">행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
         <label>행사 시작일 {oddDate ? "" : "*"}

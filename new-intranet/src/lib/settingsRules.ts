@@ -10,10 +10,6 @@ export type Settings = {
   yearFrom: number | null;
   /** 목록 년도 칸의 마지막 해. null = 내년 */
   yearTo: number | null;
-  /** 프로젝트 번호 앞 두 자리. "" = 등록한 해 */
-  codeYear: string;
-  /** codeYear를 정한 해(4자리). 해가 바뀌면 지정이 저절로 풀려 등록한 해로 돌아간다 */
-  codeYearSetIn: string;
   /** 기획실 팀 목록 (대표·관리팀은 고정) */
   teams: string[];
   /** 결재 기록이 없는 옛 지급요청서의 결재란 이름. "" = 지금 관리팀·대표 역할인 직원 이름 */
@@ -43,8 +39,6 @@ export const DEFAULT_TAX = ["없음", "부가세", "원천징수세액(당사자
 export const DEFAULTS: Settings = {
   yearFrom: null,
   yearTo: null,
-  codeYear: "",
-  codeYearSetIn: "",
   teams: [...SUBTEAMS],
   signAdmin: "",
   signCeo: "",
@@ -94,8 +88,6 @@ export function parseSettings(raw: Record<string, string>): Settings {
   return {
     yearFrom: intIn(s("yearFrom"), 2000, 2100),
     yearTo: intIn(s("yearTo"), 2000, 2100),
-    codeYear: /^\d{2}$/.test(s("codeYear") ?? "") ? (s("codeYear") as string) : "",
-    codeYearSetIn: /^\d{4}$/.test(s("codeYearSetIn") ?? "") ? (s("codeYearSetIn") as string) : "",
     teams: listOf(s("teams")) ?? d.teams,
     signAdmin: s("signAdmin") ?? d.signAdmin,
     signCeo: s("signCeo") ?? d.signCeo,
@@ -159,13 +151,5 @@ export function yearList(s: Pick<Settings, "yearFrom" | "yearTo">, thisYear: num
   const to = Math.max(s.yearTo ?? thisYear + 1, thisYear);
   return Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
 }
-
-/** 지정한 번호 연도가 지금도 살아 있는지: 정한 해(한국 시간) 안에서만 쓴다 */
-export const codeYearActive = (s: Pick<Settings, "codeYear" | "codeYearSetIn">, kst: string) =>
-  !!s.codeYear && s.codeYearSetIn === kst.slice(0, 4);
-
-/** 프로젝트 번호 앞 두 자리: 지정한 해가 살아 있으면 그 해, 아니면 등록 시각(KST)의 해 */
-export const codePrefix = (s: Pick<Settings, "codeYear" | "codeYearSetIn">, kst: string) =>
-  codeYearActive(s, kst) ? s.codeYear : kst.slice(2, 4);
 
 export const allSubteamsOf = (s: Pick<Settings, "teams">): string[] => [...MGMT_SUBTEAMS, ...s.teams];

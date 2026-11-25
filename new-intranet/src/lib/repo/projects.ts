@@ -1,9 +1,9 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { isMgmt, type Member } from "../roles";
-import { composeName, nextCode, splitCode } from "../projectCode";
+import { composeName, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
 import { audit } from "../audit";
-import { codePrefix, yearList } from "../settingsRules";
+import { yearList } from "../settingsRules";
 import { parseYmd, dotOf, isoOf, toDot } from "../dates";
 import { FormError } from "../form";
 
@@ -170,7 +170,7 @@ export async function maxCodeForYear(prefix: string, db: Db = pool()): Promise<n
 
 /** 다음 등록 때 받을 번호 미리보기 (실제 번호는 저장할 때 다시 정한다) */
 export async function previewNextCode(at: string = nowKst()) {
-  const prefix = codePrefix(await getSettings(), at);
+  const prefix = yearPrefix(at);
   return nextCode(prefix, await maxCodeForYear(prefix));
 }
 
@@ -232,7 +232,7 @@ export async function insertProject(
 ): Promise<{ id: number; code: string }> {
   const d = projectDates(v.start_date, v.end_date);
   return withCodeLock(async (conn) => {
-    const prefix = codePrefix(await getSettings(), at);
+    const prefix = yearPrefix(at);
     const code = v.code || nextCode(prefix, await maxCodeForYear(prefix, conn));
     const r = await exec(
       INSERT_SQL,
@@ -285,7 +285,7 @@ export async function updateProject(proNum: number, v: ProjectInput, invoices: I
  */
 export async function copyProject(src: Project, writer: string, at: string = nowKst()): Promise<{ id: number; code: string; lines: number }> {
   return withCodeLock(async (conn) => {
-    const prefix = codePrefix(await getSettings(), at);
+    const prefix = yearPrefix(at);
     const code = nextCode(prefix, await maxCodeForYear(prefix, conn));
     const edate = parseYmd((src.project_edate ?? "").slice(0, 10));
     const r = await exec(

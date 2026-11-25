@@ -55,7 +55,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     neo_auth: "로그인 허용(1)/차단(0)", neo_manager: "결재 역할",
   },
   setting: {
-    yearFrom: "년도 칸 첫 해", yearTo: "년도 칸 마지막 해", codeYear: "프로젝트 번호 연도", codeYearSetIn: "번호 연도를 정한 해",
+    yearFrom: "년도 칸 첫 해", yearTo: "년도 칸 마지막 해",
     teams: "기획실 팀 목록", signAdmin: "결재란 이름(관리팀)", signCeo: "결재란 이름(대표)", taxOptions: "세금 구분",
     mailOn: "반려 메일 발송", mailPrefix: "메일 제목 머리말", smtpHost: "메일 서버 주소", smtpPort: "메일 포트", smtpUser: "메일 계정",
     smtpPass: "메일 비밀번호", mailFrom: "보내는 주소", siteUrl: "인트라넷 주소", sessionHours: "로그인 유지 시간",

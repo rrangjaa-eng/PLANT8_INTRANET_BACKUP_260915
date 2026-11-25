@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
-import { nowKst } from "@/lib/db";
 import { getSettings, saveSettings } from "@/lib/settings";
 import { checkTaxOptions, checkTeams, linesOf, type Settings } from "@/lib/settingsRules";
 import { memberCountBySubteam } from "@/lib/repo/members";
@@ -38,16 +37,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<P
       const yearFrom = yearOf(fd, "yearFrom", "첫 해");
       const yearTo = yearOf(fd, "yearTo", "마지막 해");
       if (yearFrom && yearTo && yearFrom > yearTo) throw new FormError("첫 해가 마지막 해보다 늦습니다.");
-      const kst = nowKst();
-      const thisYear = Number(kst.slice(0, 4));
-      const codeYear = str(fd, "codeYear", 10);
-      if (codeYear && !/^\d{2}$/.test(codeYear)) throw new FormError("번호 연도는 두 자리 숫자로 적어 주세요. (예: 2027년이면 27) 비워 두면 등록한 해를 씁니다.");
-      const near = [thisYear - 1, thisYear, thisYear + 1].map((y) => String(y).slice(2));
-      if (codeYear && !near.includes(codeYear))
-        throw new FormError(`번호 연도는 작년·올해·내년(${near.join(", ")}) 가운데 하나만 정할 수 있습니다. 잘못 적어 번호가 엉뚱한 해로 나가는 것을 막기 위해서입니다.`);
-      // 정한 해 안에서만 쓰이도록 정한 해를 같이 적어 둔다 (값이 그대로면 처음 정한 해를 유지)
-      const codeYearSetIn = !codeYear ? "" : codeYear === cur.codeYear && cur.codeYearSetIn === String(thisYear) ? cur.codeYearSetIn : String(thisYear);
-      return { yearFrom, yearTo, codeYear, codeYearSetIn };
+      return { yearFrom, yearTo };
     }
     case "teams": {
       const teams = linesOf(str(fd, "teams", 2000));
@@ -106,7 +96,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<P
 }
 
 const NAME: Record<Section, string> = {
-  years: "년도·프로젝트 번호",
+  years: "목록 년도",
   teams: "팀 목록",
   payment: "지급요청서",
   mail: "반려 메일",

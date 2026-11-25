@@ -3,17 +3,17 @@ import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { nowKst } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
-import { codeYearActive, DEFAULTS } from "@/lib/settingsRules";
+import { DEFAULTS } from "@/lib/settingsRules";
 import { smtpConfig } from "@/lib/mail";
 import { memberCountBySubteam, roleHolderName } from "@/lib/repo/members";
-import { previewNextCode, projectYears } from "@/lib/repo/projects";
+import { projectYears } from "@/lib/repo/projects";
 import { recentMailLog, type MailLog } from "@/lib/repo/payments";
 import { Flash } from "@/components/Flash";
 import { ScrollTo } from "@/components/ScrollTo";
 import { saveSettingsAction, testMailAction } from "./actions";
 
 const SECTIONS = [
-  ["years", "년도·프로젝트 번호"],
+  ["years", "목록 년도"],
   ["teams", "팀 목록"],
   ["payment", "지급요청서"],
   ["mail", "반려 메일"],
@@ -29,17 +29,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const st = await getSettings();
   const kst = nowKst();
   const thisYear = Number(kst.slice(0, 4));
-  const yy = (y: number) => String(y).slice(2);
-  const [years, nextCode, counts, adminName, ceoName, mailLog] = await Promise.all([
+  const [years, counts, adminName, ceoName, mailLog] = await Promise.all([
     projectYears(thisYear),
-    previewNextCode(kst),
     memberCountBySubteam(),
     roleHolderName("admin"),
     roleHolderName("ceo"),
     recentMailLog(8).catch((): MailLog[] => []),
   ]);
   const smtp = smtpConfig(st);
-  const codeYear = codeYearActive(st, kst) ? st.codeYear : "";
   const inSec = (id: string) => q.sec === id;
   const known = SECTIONS.some(([id]) => id === q.sec);
   // 완료·오류 문구는 저장한 묶음 바로 위에 보여 준다 (긴 화면에서 찾아 올라가지 않게)
@@ -90,16 +87,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </span>
           <span className="label">지금 년도 칸</span>
           <span>{years[0]}년 ~ {years[years.length - 1]}년 ({years.length}개) · 프로젝트·페이먼트·법인카드 목록에 쓰입니다.</span>
-          <span className="label">프로젝트 번호 연도</span>
-          <span>
-            <select name="codeYear" defaultValue={codeYear}>
-              <option value="">자동 (등록한 해: {yy(thisYear)})</option>
-              {[thisYear - 1, thisYear, thisYear + 1].map((y) => <option key={y} value={yy(y)}>{yy(y)} ({y}년 번호로 고정)</option>)}
-            </select>
-            <small className="muted"> 연말에 내년 행사를 미리 내년 번호로 받고 싶을 때만 바꿉니다. 해가 바뀌면 저절로 「자동」으로 돌아갑니다.</small>
-          </span>
-          <span className="label">다음 프로젝트 번호</span>
-          <span><b>[{nextCode}]</b> <small className="muted">지금 등록하면 받는 번호입니다.</small></span>
+          <span className="label">프로젝트 번호</span>
+          <span className="muted">번호 앞 두 자리는 행사 시작일의 해로 자동으로 정해지고, 한 번 받은 번호는 바꿀 수 없습니다. 여기서 따로 정할 것은 없습니다.</span>
           <Save />
         </form>
       </Section>

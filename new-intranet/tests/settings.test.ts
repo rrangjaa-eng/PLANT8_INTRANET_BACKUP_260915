@@ -1,6 +1,6 @@
 /** 시스템 설정 규칙·변경 기록 비교 (DB 없이 도는 순수 함수) */
 import { describe, expect, it } from "vitest";
-import { checkTeams, codePrefix, DEFAULTS, encodeSetting, linesOf, parseSettings, yearList } from "@/lib/settingsRules";
+import { checkTeams, DEFAULTS, encodeSetting, linesOf, parseSettings, yearList } from "@/lib/settingsRules";
 import { diffRows, valuesOf } from "@/lib/audit";
 import { fieldLabel, parseDetail } from "@/lib/auditLabels";
 
@@ -27,18 +27,11 @@ describe("설정 읽기", () => {
   });
 });
 
-describe("년도·번호 연도", () => {
+describe("목록 년도", () => {
   it("년도 칸: 정하지 않으면 자료의 첫 해 ~ 내년, 올해는 항상 포함", () => {
     expect(yearList({ yearFrom: null, yearTo: null }, 2026, 2024)).toEqual(["2024", "2025", "2026", "2027"]);
     expect(yearList({ yearFrom: 2030, yearTo: 2020 }, 2026, null)).toEqual(["2026"]);
     expect(yearList({ yearFrom: 2025, yearTo: 2029 }, 2026, 2019)).toEqual(["2025", "2026", "2027", "2028", "2029"]);
-  });
-  it("번호 연도 지정은 정한 해 안에서만 쓰이고 해가 바뀌면 풀린다", () => {
-    const s = { codeYear: "27", codeYearSetIn: "2026" };
-    expect(codePrefix(s, "2026-12-30 10:00:00")).toBe("27");
-    expect(codePrefix(s, "2027-01-02 10:00:00")).toBe("27");
-    expect(codePrefix({ codeYear: "26", codeYearSetIn: "2026" }, "2027-01-02 10:00:00")).toBe("27");
-    expect(codePrefix({ codeYear: "", codeYearSetIn: "" }, "2026-06-01 00:00:00")).toBe("26");
   });
 });
 
