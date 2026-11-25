@@ -1,3 +1,4 @@
+import { showDate, showDates } from "@/lib/dates";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
@@ -110,10 +111,10 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 <td>{p.num}</td>
                 <td className="wrap"><Link href={`/projects/${p.pro_num}/lines`}>{p.project_name}</Link></td>
                 <td className="wrap"><Link href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</Link></td>
-                <td className="nowrap">{(p.app_date ?? "").slice(0, 10).replace(/-/g, ".")}</td>
-                <td>{p.project_date}</td>
+                <td className="nowrap">{showDate(p.app_date)}</td>
+                <td>{showDates(p.project_date)}</td>
                 <td className="n">{won(p.pay_money) || p.pay_money}</td>
-                <td>{p.pay_date}</td>
+                <td>{showDates(p.pay_date)}</td>
                 <td>{p.writer_name ?? p.pay_wirteid}</td>
                 {/* 결재 단추는 옛 화면처럼 각 단계 칸 안에 작게 둔다 (누구 결재인지는 칸 머리가 말해 준다) */}
                 <td className="c step"><Step v={p.REQ_MANAGER} p={p} />{(p.REQ_MANAGER ?? "").trim() === "Y" && p.REQ_MANAGER_NAME ? <span className="sub">{p.REQ_MANAGER_NAME}</span> : null}

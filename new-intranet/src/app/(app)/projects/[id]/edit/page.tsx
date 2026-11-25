@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { showStamp } from "@/lib/dates";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { idOf, sp } from "@/lib/form";
@@ -32,7 +33,7 @@ export default async function EditProjectPage(props: {
         <div className="panel">
           <h2>승인 기록</h2>
           <ul className="log">
-            {log.map((l, i) => <li key={i}>{l.created_at} · {l.actor_name} · {STEP[l.action] ?? l.action}{l.reason ? ` · ${l.reason}` : ""}</li>)}
+            {log.map((l, i) => <li key={i}>{showStamp(l.created_at)} · {l.actor_name} · {STEP[l.action] ?? l.action}{l.reason ? ` · ${l.reason}` : ""}</li>)}
           </ul>
         </div>
       )}

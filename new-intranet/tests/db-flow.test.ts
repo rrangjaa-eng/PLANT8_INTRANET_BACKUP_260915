@@ -9,7 +9,7 @@ if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import { exec, one, pool, rows } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { LINE_STATUS, requestTransition } from "@/lib/rules";
-import { childCounts, codeInUse, codePrefixFor, deleteProject, ensureCodeSeq, getProject, insertProject, maxCodeForYear, previewNextCode, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
+import { childCounts, codePrefixFor, deleteProject, ensureCodeSeq, getProject, insertProject, maxCodeForYear, previewNextCode, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
 import { getLines, insertLine, lineSums } from "@/lib/repo/lines";
 import { applyPaymentAction, deletePayment, getPayment, paymentForLine, requestPayment, savePayment } from "@/lib/repo/payments";
 import { deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
@@ -67,10 +67,6 @@ describe("프로젝트 자동 채번 (로컬 DB)", () => {
     expect((await getProject(a.id))?.project_name).toBe("[27001] 이름 바꿈");
     await updateProject(a.id, { ...base, project_name: "다시 바꿈" });
     expect((await getProject(a.id))?.project_name).toBe("[27001] 다시 바꿈");
-    // 같은 행사 나눠 등록: 기존 번호를 적으면 그 번호, 다음 자동 번호는 그대로 이어짐
-    const split = await insertProject({ ...base, code: "27001" }, staff.neo_id, null, "2027-01-03 09:00:00");
-    extra.push(split.id);
-    expect(split.code).toBe("27001");
     expect(await previewNextCode("2027-02-01 00:00:00")).toBe("27007");
     // 수정으로는 번호가 바뀌지 않는다 (직접 적은 번호·행사명에 섞어 적은 번호 모두 무시)
     await updateProject(a.id, { ...base, code: "27999", project_name: "[27998] 번호 바꾸려 함" });
@@ -86,9 +82,10 @@ describe("프로젝트 자동 채번 (로컬 DB)", () => {
     const after = await insertProject(base, staff.neo_id, null, "2027-01-05 09:00:00");
     extra.push(after.id);
     expect(after.code).toBe("27008");
-    // 지운 번호를 직접 적어 되살릴 수 없다 (지금 쓰는 번호만 받는다)
-    expect(await codeInUse("27007")).toBe(false);
-    expect(await codeInUse("27001")).toBe(true);
+    // 번호를 직접 정해 넣을 수 없다 (code 를 넘겨도 자동 번호)
+    const forced = await insertProject({ ...base, code: "27001" }, staff.neo_id, null, "2027-01-06 09:00:00");
+    extra.push(forced.id);
+    expect(forced.code).toBe("27009");
     // 시작일이 없으면 등록하는 해
     expect(codePrefixFor(null, "2026-11-25 10:00:00")).toBe("26");
     expect(codePrefixFor("2027-01-05", "2026-11-25 10:00:00")).toBe("27");

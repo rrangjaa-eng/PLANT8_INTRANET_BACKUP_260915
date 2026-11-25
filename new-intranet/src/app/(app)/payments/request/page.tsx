@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { idOf, won, withMsg } from "@/lib/form";
 import { verOf } from "@/lib/action";
-import { toIso } from "@/lib/dates";
+import { showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isMgmt } from "@/lib/roles";
 import { LINE_STATUS, parseQuoNums, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { getLines } from "@/lib/repo/lines";
@@ -126,7 +126,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       <h1 className="printonly c">지급요청서{existing ? ` (P.NO ${existing.num})` : ""}</h1>
       <Flash q={q} />
       {rejected && lastReject && (
-        <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {lastReject.created_at}<br />사유: {lastReject.reason}<br />내용을 고친 뒤 「저장하고 승인요청」을 누르면 다시 결재가 시작됩니다.</div>
+        <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}<br />내용을 고친 뒤 「저장하고 승인요청」을 누르면 다시 결재가 시작됩니다.</div>
       )}
       {existing && editable && (moneyDiffers || companyDiffers) && (
         <div className="flash error noprint" role="alert">
@@ -137,11 +137,11 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       <dl className="meta">
         <dt>클라이언트</dt><dd>{p.client_kor}</dd>
         <dt>행사명</dt><dd>{p.project_name}</dd>
-        <dt>행사일</dt><dd>{p.project_date}</dd>
+        <dt>행사일</dt><dd>{showDates(p.project_date)}</dd>
         <dt>장소</dt><dd>{p.project_place}</dd>
         <dt>업체</dt><dd>{company}</dd>
         <dt>작성자</dt><dd>{writer?.neo_name ?? existing?.pay_wirteid}</dd>
-        {existing && <><dt>등록일</dt><dd>{(existing.app_date ?? "").slice(0, 10)}</dd></>}
+        {existing && <><dt>등록일</dt><dd>{showDate(existing.app_date)}</dd></>}
       </dl>
       <table className="tbl-cyan">
         <thead><tr><th>번호</th><th>항목</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="n">실행가</th></tr></thead>
@@ -206,7 +206,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           </div>
           {log.length > 0 && (
             <ul className="log">
-              {log.map((l, i) => <li key={i}>{l.created_at} · {l.actor_name} · {ACTION[l.action] ?? l.action}{l.reason ? ` · 사유: ${l.reason}` : ""}</li>)}
+              {log.map((l, i) => <li key={i}>{showStamp(l.created_at)} · {l.actor_name} · {ACTION[l.action] ?? l.action}{l.reason ? ` · 사유: ${l.reason}` : ""}</li>)}
             </ul>
           )}
         </div>
