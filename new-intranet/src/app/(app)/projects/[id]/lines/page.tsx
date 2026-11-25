@@ -209,7 +209,7 @@ export default async function LinesPage(props: {
         <Link className="btn" href="/projects">프로젝트 목록보기</Link>
         {anyEditable && !editing && <button className="btn navy" type="submit" form="bulk" title="표에서 고친 줄을 모두 저장합니다">일괄 저장</button>}
         {!locked && (editing ? <Link className="btn" href={`${back}#add`}>페이먼트 등록</Link> : <a className="btn" href="#add">페이먼트 등록</a>)}
-        <Link className="btn" href={`/projects/${p.pro_num}/preview`} target="_blank">완료보고 미리보기</Link>
+        <Link className="btn" href={`/projects/${p.pro_num}/preview`} target="_blank">완료보고서</Link>
         <button className="btn navy" type="submit" form="group" title="체크한 줄을 한 지급요청서로 묶습니다">그룹페이먼트</button>
         <Link className="btn" href={`/projects/${p.pro_num}/quotation`}>견적서 작성</Link>
         <Link className="btn" href={`/payments?pro_num=${p.pro_num}`}>요청된 페이먼트</Link>

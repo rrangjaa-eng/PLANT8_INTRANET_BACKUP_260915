@@ -280,6 +280,7 @@ th.grp { padding: 3px; border-bottom-color: #b5b5b5; }
 .chip.no { color: #6b6b6b; white-space: nowrap; }
 /* 바로가기 단추 묶음: 두 줄 두 칸으로 가지런히 */
 td.row-actions.go { text-align: center; white-space: normal; width: 116px; min-width: 116px; }
+td.row-actions.go .btn.mini { padding: 0 4px; }
 td.row-actions.go > * { margin: 1px; }
 /* 표 안 작은 단추: 옛 화면의 작은 글자 단추처럼 낮고 좁게. 반려·삭제는 빨간 테두리만(화면이 빨갛게 덮이지 않게) */
 .btn.mini { padding: 0 6px; font-size: 12px; line-height: 18px; min-width: 0; }

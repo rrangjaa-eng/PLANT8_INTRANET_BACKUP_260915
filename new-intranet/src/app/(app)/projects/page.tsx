@@ -182,7 +182,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="row-actions go">
                     <Link className="btn mini primary" href={`/projects/${p.pro_num}/quotation`} title="견적등록">견적</Link>
                     <Link className="btn mini primary" href={`/projects/${p.pro_num}/lines`} title="페이먼트등록">페이먼트</Link>
-                    <Link className="btn mini" href={`/projects/${p.pro_num}/preview`} target="_blank">미리보기</Link>
+                    <Link className="btn mini" href={`/projects/${p.pro_num}/preview`} target="_blank">완료보고서</Link>
                     <form action={copyProjectAction} data-nokeep>
                       <input type="hidden" name="pro_num" value={p.pro_num} />
                       <input type="hidden" name="back" value={back} />
