@@ -4,8 +4,8 @@ import { idOf, qs, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
-import { ConfirmButton } from "@/components/Confirm";
 import { removePartner, savePartner } from "./actions";
+import { DelButton } from "@/components/DelButton";
 
 const PER = 30;
 
@@ -60,7 +60,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                   <form action={removePartner}>
                     <input type="hidden" name="num" value={p.num} />
                     <input type="hidden" name="back" value={back} />
-                    <ConfirmButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} className="btn mini line-danger">삭제</ConfirmButton>
+                    <DelButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} />
                   </form>
                 </td>
               </tr>

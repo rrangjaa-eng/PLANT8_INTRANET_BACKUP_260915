@@ -12,8 +12,8 @@ import { activeSubteams } from "@/lib/repo/members";
 import { getProject } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
-import { ConfirmButton } from "@/components/Confirm";
 import { removeCardUse } from "./actions";
+import { DelButton } from "@/components/DelButton";
 
 const PER = 20;
 
@@ -101,7 +101,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                       <form action={removeCardUse}>
                         <input type="hidden" name="num" value={c.num} />
                         <input type="hidden" name="back" value={back} />
-                        <ConfirmButton message={c.event_num ? "삭제하시겠습니까? 프로젝트 실행가에서도 빠집니다." : "삭제하시겠습니까?"} className="btn mini line-danger">삭제</ConfirmButton>
+                        <DelButton message={c.event_num ? "삭제하시겠습니까? 프로젝트 실행가에서도 빠집니다." : "삭제하시겠습니까?"} />
                       </form>
                     )}
                   </td>

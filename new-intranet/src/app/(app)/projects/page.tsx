@@ -13,6 +13,7 @@ import { Pager } from "@/components/Pager";
 import { ConfirmButton } from "@/components/Confirm";
 import { Once } from "@/components/Once";
 import { copyProjectAction, projectApprove, removeProject } from "./actions";
+import { DelButton } from "@/components/DelButton";
 
 const PER = 20;
 /** 목록 칸 안의 짧은 이름: 누구 승인인지는 칸 머리가 말해 준다 */
@@ -196,7 +197,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                       <form action={removeProject}>
                         <input type="hidden" name="pro_num" value={p.pro_num} />
                         <input type="hidden" name="back" value={back} />
-                        <ConfirmButton message="프로젝트를 삭제하시겠습니까?" className="btn mini line-danger">삭제</ConfirmButton>
+                        <DelButton message="프로젝트를 삭제하시겠습니까?" />
                       </form>
                     )}
                   </td>

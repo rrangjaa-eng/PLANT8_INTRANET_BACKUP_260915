@@ -2,8 +2,8 @@ import { listClients, getClient } from "@/lib/repo/masters";
 import { idOf, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
 import { Flash } from "@/components/Flash";
-import { ConfirmButton } from "@/components/Confirm";
 import { removeClient, saveClient } from "./actions";
+import { DelButton } from "@/components/DelButton";
 
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = sp(await searchParams);
@@ -44,7 +44,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                   <a className="btn mini" href={`/clients?edit=${c.num}`}>수정</a>
                   <form action={removeClient}>
                     <input type="hidden" name="num" value={c.num} />
-                    <ConfirmButton message={`「${c.partner_name ?? ""}」 클라이언트를 삭제하시겠습니까?`} className="btn mini line-danger">삭제</ConfirmButton>
+                    <DelButton message={`「${c.partner_name ?? ""}」 클라이언트를 삭제하시겠습니까?`} />
                   </form>
                 </td>
               </tr>

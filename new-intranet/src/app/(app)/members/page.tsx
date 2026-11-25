@@ -5,8 +5,8 @@ import { idOf, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
 import { ALL_SUBTEAMS, SUBTEAMS, managerLabel } from "@/lib/roles";
 import { Flash } from "@/components/Flash";
-import { ConfirmButton } from "@/components/Confirm";
 import { removeMember, saveMember } from "./actions";
+import { DelButton } from "@/components/DelButton";
 
 export default async function MembersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireMgmt();
@@ -78,7 +78,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                   <a className="btn mini" href={`/members?edit=${m.neo_no}`}>수정</a>
                   <form action={removeMember}>
                     <input type="hidden" name="neo_no" value={m.neo_no} />
-                    <ConfirmButton message={`${m.neo_name} 직원을 삭제하시겠습니까?`} className="btn mini line-danger">삭제</ConfirmButton>
+                    <DelButton message={`${m.neo_name} 직원을 삭제하시겠습니까?`} />
                   </form>
                 </td>
               </tr>

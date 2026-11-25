@@ -200,3 +200,8 @@ export async function deleteCardUse(num: number) {
     await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn);
   });
 }
+
+/** 이 프로젝트에 남아 있는 법인카드 사용 번호 (견적 줄의 card_num 과 맞춰 본다) */
+export async function cardNumsForProject(proNum: number) {
+  return new Set((await rows<{ num: number }>("SELECT num FROM CARD_USED WHERE event_num = ?", [proNum])).map((r) => Number(r.num)));
+}

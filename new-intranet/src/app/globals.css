@@ -31,11 +31,11 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 13px; line-height: 20px; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 12px; line-height: 18px; }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
-h1 { font-size: 18px; margin: 0; font-weight: 700; }
-h2 { font-size: 15px; margin: 0 0 8px; }
+h1 { font-size: 16px; margin: 0; font-weight: 700; }
+h2 { font-size: 14px; margin: 0 0 8px; }
 
 /* 틀: 위 50px 파란 바, 왼쪽 어두운 메뉴(168px, ☰로 50px까지 접힘) */
 .shell { --rail: 168px; display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: 50px 1fr; min-height: 100vh; }
@@ -53,9 +53,9 @@ h2 { font-size: 15px; margin: 0 0 8px; }
 .topbar .bar button { background: none; border: 0; color: #fff; cursor: pointer; font: inherit; padding: 4px 6px; }
 .topbar .bar button:hover { text-decoration: underline; }
 .nav { background: var(--nav); color: var(--nav-fg); }
-.nav .user-panel { display: flex; align-items: center; gap: 15px; padding: 10px; color: #fff; font-size: 14px; }
+.nav .user-panel { display: flex; align-items: center; gap: 12px; padding: 10px; color: #fff; font-size: 13px; }
 .nav .menu { list-style: none; margin: 0; padding: 0; }
-.nav .menu a { display: flex; align-items: center; gap: 10px; color: #d3dde2; padding: 12px 5px 12px 13px; font-size: 13px; border-left: 3px solid transparent; }
+.nav .menu a { display: flex; align-items: center; gap: 10px; color: #d3dde2; padding: 10px 5px 10px 13px; font-size: 12px; border-left: 3px solid transparent; }
 .nav .menu a:hover { color: #fff; background: var(--nav-on); text-decoration: none; }
 .nav .menu li.on a { color: #fff; background: var(--nav-on); border-left-color: var(--top); }
 .nav .menu li { position: relative; }
@@ -79,7 +79,7 @@ h2 { font-size: 15px; margin: 0 0 8px; }
 .filters { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; border: 0; padding: 0; }
 .filters label { display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: #444; }
 
-input, select, textarea { font: inherit; font-size: 13px; color: #222; background: var(--surface); border: 1px solid #aaa; border-radius: 0; padding: 2px 5px; min-width: 0; height: 26px; }
+input, select, textarea { font: inherit; font-size: 12px; color: #222; background: var(--surface); border: 1px solid #aaa; border-radius: 0; padding: 2px 5px; min-width: 0; height: 26px; }
 select { background: #efefef; }
 textarea { height: auto; width: 100%; }
 input[type=checkbox], input[type=radio] { height: auto; }
@@ -134,10 +134,10 @@ tfoot td.g { background: var(--total-gold); }
 
 .form { display: grid; grid-template-columns: 140px 1fr; gap: 10px 14px; align-items: center; max-width: 820px; }
 .form > .full { grid-column: 1 / -1; }
-.form .label { color: var(--muted); font-size: 13px; }
+.form .label { color: var(--muted); font-size: 12px; }
 .inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .muted { color: var(--muted); }
-.pager { display: flex; gap: 2px; flex-wrap: wrap; justify-content: center; font-size: 13px; }
+.pager { display: flex; gap: 2px; flex-wrap: wrap; justify-content: center; font-size: 12px; }
 .pager a, .pager span { padding: 4px 10px; }
 .pager a { border: 1px solid var(--line); }
 .pager span.cur { background: var(--top); color: #fff !important; }
@@ -177,7 +177,7 @@ details.reject form { display: flex; gap: 4px; margin-top: 4px; }
 .form-grid fieldset.form-grid { border: 0; padding: 0; margin: 0; }
 .form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #333; }
 .form-grid input, .form-grid select { height: 29px; font-weight: 400; }
-.form-grid label.inline { flex-direction: row; font-size: 14px; color: var(--fg); }
+.form-grid label.inline { flex-direction: row; font-size: 12px; color: var(--fg); }
 .form-grid .wide { grid-column: 1 / -1; }
 .form-grid fieldset { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .form-grid input, .form-grid select, .form-grid textarea { font-family: inherit; font-weight: 400; color: var(--fg); }
@@ -185,7 +185,7 @@ details.reject form { display: flex; gap: 4px; margin-top: 4px; }
 .actions { display: flex; gap: 8px; }
 .chip.danger { color: #c0143c; font-weight: 700; }
 .error { color: #c0143c; }
-.log { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+.log { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
 .report { display: flex; flex-direction: column; gap: 12px; }
 .meta { display: grid; grid-template-columns: 90px 1fr; gap: 4px 12px; margin: 0; }
 .meta dt { color: var(--muted); }
@@ -330,3 +330,9 @@ fieldset[disabled] input, fieldset[disabled] select, fieldset[disabled] textarea
 .form .label { color: #333; font-weight: 700; font-size: 12px; }
 /* 목록의 「관리」 칸은 단추 폭만큼만 */
 td.row-actions:not(.go) { width: 1%; white-space: nowrap; }
+
+/* 삭제: 옛 인트라넷처럼 작은 휴지통만. 평소엔 옅게, 마우스를 올리면 빨강 (사용자 결정 2026-11-25) */
+.del { background: none; border: 0; padding: 0 2px; margin: 0; color: #9a9a9a; cursor: pointer; font: inherit; font-size: 12px; line-height: 18px; display: inline-flex; align-items: center; gap: 2px; vertical-align: middle; }
+.del svg { width: 15px; height: 15px; display: block; }
+.del:hover, .del:focus-visible { color: #c0143c; }
+.sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
