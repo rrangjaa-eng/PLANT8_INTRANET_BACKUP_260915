@@ -8,6 +8,8 @@ import { openProjectsFor, getProject, eventDateOf } from "@/lib/repo/projects";
 import { toIso } from "@/lib/dates";
 import { verOf } from "@/lib/action";
 import { CategoryPicker } from "@/components/CategoryPicker";
+import { CardKind } from "@/components/CardKind";
+import { kindOf } from "@/lib/repo/cards";
 import { MoneyInput } from "@/components/MoneyInput";
 import { Once } from "@/components/Once";
 import { saveCardUse } from "./actions";
@@ -40,6 +42,17 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
         <input type="hidden" name="num" value={c?.num ?? ""} />
         <input type="hidden" name="back" value={back ?? ""} />
         {c ? <input type="hidden" name="_ver" value={verOf(c, CARD_VER)} /> : <Once />}
+        <CardKind defaultValue={c ? kindOf(c.gubun) : ""} fixed={!!c}>
+          <label className="wide">행사(프로젝트) *
+            <select name="event_num" defaultValue={selected ?? ""} required>
+              <option value="">관리팀 승인 전 프로젝트에서 고르기</option>
+              {open.map((p) => <option key={p.pro_num} value={p.pro_num}>{p.project_name} ({eventDateOf(p.project_date) || "행사일 없음"})</option>)}
+            </select>
+          </label>
+          <div className="wide filters">
+            <CategoryPicker cate1={c1} cate2={c2} max2={100} value={c ? { cate1: c.cate1_num, cate2: c.cate2_num, cate1_name: c.cate1_name, cate2_name: c.cate2_name } : undefined} />
+          </div>
+        </CardKind>
         {mgmt ? (
           <label>사용한 팀 *
             <select name="neo_subteam" defaultValue={teamNow} required>
@@ -60,15 +73,6 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
           ))}
           {!cards.length && <span className="muted">등록된 법인카드가 없습니다. 경영관리에 「보유 법인카드」 등록을 요청해 주세요.</span>}
         </fieldset>
-        <label className="wide">행사(프로젝트) *
-          <select name="event_num" defaultValue={selected ?? ""} required>
-            <option value="">관리팀 승인 전 프로젝트에서 고르기</option>
-            {open.map((p) => <option key={p.pro_num} value={p.pro_num}>#{p.pro_num} {p.project_name} ({eventDateOf(p.project_date) || "행사일 없음"})</option>)}
-          </select>
-        </label>
-        <div className="wide filters">
-          <CategoryPicker cate1={c1} cate2={c2} max2={100} value={c ? { cate1: c.cate1_num, cate2: c.cate2_num, cate1_name: c.cate1_name, cate2_name: c.cate2_name } : undefined} />
-        </div>
         <label>사용일 *<input type="date" name="used_date" defaultValue={toIso(c?.used_date)} required min="1990-01-01" max="2100-12-31" /></label>
         <label>사용자 *<input name="used_name" defaultValue={c?.used_name ?? ""} required maxLength={45} /></label>
         <table className="wide entry">

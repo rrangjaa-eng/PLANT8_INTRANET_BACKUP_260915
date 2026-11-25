@@ -14,10 +14,10 @@ import { PaymentButtons } from "@/components/PaymentButtons";
 
 
 function Step({ v, p }: { v: string | null; p: Payment }) {
-  if ((v ?? "").trim() === "Y") return <span className="chip ok">승인</span>;
+  if ((v ?? "").trim() === "Y") return <span className="chip yes">승인</span>;
   if ((p.PAY_STATUS ?? "").trim() === "R") return <span className="chip danger">반려</span>;
-  if ((p.PAY_STATUS ?? "").trim() !== "Y" && (p.REQ_MANAGER ?? "").trim() !== "Y") return <span className="chip">요청 전</span>;
-  return <span className="chip">대기</span>;
+  if ((p.PAY_STATUS ?? "").trim() !== "Y" && (p.REQ_MANAGER ?? "").trim() !== "Y") return <span className="chip no">요청 전</span>;
+  return <span className="chip no">대기</span>;
 }
 
 /** 지급요청 목록 (옛 payment/index) */
@@ -101,7 +101,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           <thead>
             <tr>
               <th>P.NO</th><th>행사명</th><th>업체(지급요청서)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th>지급희망일</th><th>등록자</th>
-              <th className="c">팀장</th><th className="c">관리팀</th><th className="c">대표</th><th>결재</th>
+              <th className="c">팀장</th><th className="c">관리팀</th><th className="c">대표</th><th>삭제</th>
             </tr>
           </thead>
           <tbody>
@@ -110,15 +110,17 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 <td>{p.num}</td>
                 <td className="wrap"><Link href={`/projects/${p.pro_num}/lines`}>{p.project_name}</Link></td>
                 <td className="wrap"><Link href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</Link></td>
-                <td>{(p.app_date ?? "").slice(0, 10)}</td>
+                <td className="nowrap">{(p.app_date ?? "").slice(0, 10).replace(/-/g, ".")}</td>
                 <td>{p.project_date}</td>
                 <td className="n">{won(p.pay_money) || p.pay_money}</td>
                 <td>{p.pay_date}</td>
                 <td>{p.writer_name ?? p.pay_wirteid}</td>
-                <td className="c"><Step v={p.REQ_MANAGER} p={p} />{(p.REQ_MANAGER ?? "").trim() === "Y" && p.REQ_MANAGER_NAME ? <small className="muted"> {p.REQ_MANAGER_NAME}</small> : null}</td>
-                <td className="c"><Step v={p.REQ_ADMIN} p={p} /></td>
-                <td className="c"><Step v={p.REQ_CEO} p={p} /></td>
-                <td><PaymentButtons me={me} p={p} back={back} /></td>
+                {/* 결재 단추는 옛 화면처럼 각 단계 칸 안에 작게 둔다 (누구 결재인지는 칸 머리가 말해 준다) */}
+                <td className="c step"><Step v={p.REQ_MANAGER} p={p} />{(p.REQ_MANAGER ?? "").trim() === "Y" && p.REQ_MANAGER_NAME ? <span className="sub">{p.REQ_MANAGER_NAME}</span> : null}
+                  <PaymentButtons me={me} p={p} back={back} compact only={["leaderApprove", "leaderReject"]} /></td>
+                <td className="c step"><Step v={p.REQ_ADMIN} p={p} /><PaymentButtons me={me} p={p} back={back} compact only={["adminApprove", "adminReject"]} /></td>
+                <td className="c step"><Step v={p.REQ_CEO} p={p} /><PaymentButtons me={me} p={p} back={back} compact only={["ceoApprove", "ceoReset"]} /></td>
+                <td className="c"><PaymentButtons me={me} p={p} back={back} compact only={["delete"]} /></td>
               </tr>
             ))}
             {!list.length && <tr><td colSpan={12} className="c muted">{filtered ? "조건에 맞는 지급요청이 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 지급요청이 없습니다."}</td></tr>}

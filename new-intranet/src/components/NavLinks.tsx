@@ -24,7 +24,7 @@ export function NavLinks({ items }: { items: { href: string; label: string; icon
         <li key={i.href} className={i.href === cur ? "on" : undefined}>
           <Link href={i.href} aria-current={i.href === cur ? "page" : undefined}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON[i.icon]} /></svg>
-            {i.label}
+            <span className="label">{i.label}</span>
           </Link>
         </li>
       ))}

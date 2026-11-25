@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { requireUser } from "@/lib/session";
 import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { NavLinks } from "@/components/NavLinks";
 import { getSettings } from "@/lib/settings";
+import { RailToggle } from "@/components/RailToggle";
 import { logoutAction } from "../login/actions";
 
 function Avatar({ size }: { size: number }) {
@@ -19,6 +21,9 @@ function Avatar({ size }: { size: number }) {
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const me = await requireUser();
   const mgmt = isMgmt(me);
+  const siteName = (await getSettings()).siteName;
+  const railCookie = (await cookies()).get("rail")?.value;
+  const rail = railCookie === "mini" ? "mini" : "wide";
   const items = [
     { href: "/projects", label: "프로젝트", icon: "folder" as const },
     { href: "/payments", label: "페이먼트", icon: "pen" as const },
@@ -31,10 +36,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/profile", label: "내정보수정", icon: "gear" as const },
   ];
   return (
-    <div className="shell">
+    <div className="shell" data-rail={rail}>
       <header className="topbar">
-        <Link className="logo" href="/projects">{(await getSettings()).siteName}</Link>
+        <Link className="logo" href="/projects"><span className="full">{siteName}</span><span className="short">{siteName === "PLANT8" ? "P8" : siteName.slice(0, 2)}</span></Link>
         <div className="bar">
+          <RailToggle chosen={railCookie === "mini" || railCookie === "wide"} />
           <span className="who">{me.neo_name}님 로그인하였습니다</span>
           <Avatar size={25} />
           <form action={logoutAction}>

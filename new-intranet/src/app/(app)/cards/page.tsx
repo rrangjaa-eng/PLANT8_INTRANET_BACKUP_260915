@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, won } from "@/lib/form";
 import { toIso } from "@/lib/dates";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
-import { listCardUses, type CardFilter } from "@/lib/repo/cards";
+import { CARD_GENERAL, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
 import { activeSubteams } from "@/lib/repo/members";
 import { getProject } from "@/lib/repo/projects";
@@ -27,6 +27,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
     end_date: toIso(q.end_date) || undefined,
     search: q.search,
     card: q.card,
+    kind: q.kind === "event" || (CARD_GENERAL as readonly string[]).includes(q.kind ?? "") ? q.kind : undefined,
   };
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
   const [{ list, total, money }, cards, teams, event] = await Promise.all([
@@ -50,6 +51,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       </div>
       <Flash q={q} />
       <form className="panel filters" method="get">
+        <label>구분<select name="kind" defaultValue={f.kind ?? ""}><option value="">전체</option><option value="event">행사관련 사용내역</option>{CARD_GENERAL.map((k) => <option key={k}>{k}</option>)}</select></label>
         <label>팀<select name="team" defaultValue={f.team ?? ""}><option value="">전체</option>{teamOptions.map((t) => <option key={t}>{t}</option>)}</select></label>
         <label>날짜 기준<select name="date_type" defaultValue={f.date_type ?? "used_date"}><option value="used_date">사용일</option><option value="app_date">등록일</option></select></label>
         <label>from<input type="date" name="start_date" defaultValue={f.start_date ?? ""} /></label>
@@ -73,7 +75,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       <div className="tbl-wrap tbl-cyan">
         <table>
           <thead>
-            <tr><th>번호</th><th>대분류</th><th>소분류</th><th>사용일</th><th>사용 내용</th><th>카드</th><th>등록자</th><th>사용자</th><th>행사일</th><th>행사명</th><th className="n">금액</th><th>비고</th><th>관리</th></tr>
+            <tr><th>번호</th><th>구분</th><th>대분류<br /><span className="sub">소분류</span></th><th>사용일</th><th>사용 내용</th><th>카드</th><th>등록자</th><th>사용자</th><th>행사일</th><th>행사명</th><th className="n">금액</th><th>비고</th><th>삭제</th></tr>
           </thead>
           <tbody>
             {list.map((c, i) => {
@@ -82,10 +84,11 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
               return (
                 <tr key={c.num}>
                   <td>{total - (page - 1) * PER - i}</td>
-                  <td>{c.cate1_name}</td><td>{c.cate2_name}</td><td>{c.used_date}</td>
+                  <td className="nowrap">{kindOf(c.gubun) ? <span className="chip info">{kindOf(c.gubun)}</span> : "행사"}</td>
+                  <td>{c.cate1_name}{c.cate2_name ? <span className="sub">{c.cate2_name}</span> : null}</td><td className="nowrap">{c.used_date}</td>
                   <td className="wrap">{canEdit ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(내용 없음)"}</Link> : c.used_reason}</td>
                   <td>{cards.find((k) => k.card_num === c.card_gbn)?.card_name ?? c.card_gbn}</td>
-                  <td>{c.writer}</td><td>{c.used_name}</td><td>{c.event_date}</td>
+                  <td className="nowrap">{c.writer}</td><td className="nowrap">{c.used_name}</td><td className="nowrap">{c.event_date}</td>
                   <td className="wrap">{c.event_num ? <Link href={`/projects/${c.event_num}/lines`}>{c.event_tit}</Link> : c.event_tit}</td>
                   <td className="n">{won(c.used_money)}</td>
                   <td className="wrap">{c.used_remark}</td>
@@ -94,7 +97,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                       <form action={removeCardUse}>
                         <input type="hidden" name="num" value={c.num} />
                         <input type="hidden" name="back" value={back} />
-                        <ConfirmButton message="삭제하시겠습니까? 프로젝트 실행가에서도 빠집니다." className="btn small danger">삭제</ConfirmButton>
+                        <ConfirmButton message={c.event_num ? "삭제하시겠습니까? 프로젝트 실행가에서도 빠집니다." : "삭제하시겠습니까?"} className="btn mini line-danger">삭제</ConfirmButton>
                       </form>
                     )}
                   </td>

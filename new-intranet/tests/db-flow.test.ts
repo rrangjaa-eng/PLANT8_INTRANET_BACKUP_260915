@@ -142,17 +142,30 @@ describe("업무 흐름 (로컬 DB)", () => {
 
     // 법카 2줄 → 견적 줄 2개(견적 0, 실행 = 금액), 수정해도 작성자 유지
     const ids = await insertCardUses(
-      { ...cat, neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "0000", event_num: proNum, event_tit: "t", event_date: "t", used_date: "2026-11-20", writer: "테스트직원", used_name: "테스트직원" },
+      { ...cat, gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "0000", event_num: proNum, event_tit: "t", event_date: "t", used_date: "2026-11-20", writer: "테스트직원", used_name: "테스트직원" },
       [{ reason: "식대", money: 30000, remark: "" }, { reason: "택시", money: 12000, remark: "" }],
       staff.neo_id,
     );
     expect(ids).toHaveLength(2);
     expect(await lineSums(proNum)).toEqual({ expect: 300000, execute: 272000 });
-    await updateCardUse(ids[0], { ...cat, neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "0000", event_num: proNum, event_tit: "t", event_date: "t", used_date: "2026-11-20", writer: "x", used_name: "x" }, { reason: "식대", money: 35000, remark: "" });
+    await updateCardUse(ids[0], { ...cat, gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "0000", event_num: proNum, event_tit: "t", event_date: "t", used_date: "2026-11-20", writer: "x", used_name: "x" }, { reason: "식대", money: 35000, remark: "" });
     expect((await getCardUse(ids[0]))?.writeID).toBe(staff.neo_id);
     expect(await lineSums(proNum)).toEqual({ expect: 300000, execute: 277000 });
     await deleteCardUse(ids[1]);
     expect(await childCounts(proNum)).toEqual({ lines: 3, payments: 0, cards: 1 });
+
+    // 일반관리비: 행사 없이 등록되고 견적 줄을 만들지 않는다. 고치고 지워도 프로젝트 합계는 그대로
+    const sumsBefore = await lineSums(proNum);
+    const gen = { ...cat, gubun: "야근식대(일반관리비)", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "0000", event_num: null, event_tit: "", event_date: "", used_date: "2026.11.20", writer: "테스트직원", used_name: "테스트직원" };
+    const [g] = await insertCardUses(gen, [{ reason: "야근 식대", money: 9000, remark: "" }], staff.neo_id);
+    const saved = await getCardUse(g);
+    expect([saved?.gubun, saved?.event_num, saved?.cate1_num, saved?.used_money]).toEqual(["야근식대(일반관리비)", null, null, 9000]);
+    await updateCardUse(g, gen, { reason: "야근 식대", money: 9500, remark: "" });
+    expect((await getCardUse(g))?.used_money).toBe(9500);
+    expect(await lineSums(proNum)).toEqual(sumsBefore);
+    expect(await childCounts(proNum)).toEqual({ lines: 3, payments: 0, cards: 1 });
+    await deleteCardUse(g);
+    expect(await getCardUse(g)).toBeUndefined();
 
     // 프로젝트 승인·취소
     expect(await setProjectFlag(proNum, "manager", staff)).toBe(true);
