@@ -9,7 +9,7 @@ import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canDeleteProject, profitRate, projectActions, type ProjectAction } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
-import { listProjects, projectTotals, projectYears, type ProjectFilter, type Totals } from "@/lib/repo/projects";
+import { listProjects, PROJECT_SORT, projectTotals, projectYears, type ProjectFilter, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
@@ -17,6 +17,9 @@ import { ConfirmButton } from "@/components/Confirm";
 import { Once } from "@/components/Once";
 import { copyProjectAction, projectApprove, removeProject } from "./actions";
 import { DelButton } from "@/components/DelButton";
+import { SortTh, type SortCtx } from "@/components/SortTh";
+import { parseSort, sortParams } from "@/lib/sort";
+
 
 /** 목록 칸 안의 짧은 이름: 누구 승인인지는 칸 머리가 말해 준다 */
 const ACTION_SHORT: Record<ProjectAction, string> = { manager: "요청", leader: "승인", admin: "승인", ceo: "승인", ceoCancel: "취소" };
@@ -67,9 +70,10 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     start_date: q.start_date,
     end_date: q.end_date,
   };
+  const sort = parseSort(q, PROJECT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
   const [{ list, total }, all, admin, writers, clients, leaders, years] = await Promise.all([
-    listProjects(f, me, (page - 1) * PER, PER),
+    listProjects(f, me, (page - 1) * PER, PER, sort),
     projectTotals(f, me, false),
     projectTotals(f, me, true),
     writerOptions(),
@@ -78,7 +82,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     projectYears(Number(thisYear)),
   ]);
   const writerName = new Map(writers.map((w) => [w.neo_id, w.neo_name]));
-  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, gyear: f.gyear ?? "" }).map(([k, v]) => [k, v ?? ""]));
+  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, gyear: f.gyear ?? "", ...sortParams(sort) }).map(([k, v]) => [k, v ?? ""]));
+  const sc: SortCtx = { base: "/projects", params, sort };
   // 줄을 지우거나 검색을 바꿔 쪽 수가 줄었으면 마지막 쪽으로 보낸다 (빈 쪽이 보이지 않게)
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/projects" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
@@ -130,6 +135,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </label>
         <label>행사일 from<input type="date" name="start_date" defaultValue={f.start_date ?? ""} /></label>
         <label>to<input type="date" name="end_date" defaultValue={f.end_date ?? ""} /></label>
+        {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/projects">초기화</Link>
       </form>
@@ -138,12 +144,12 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <table>
           <thead>
             <tr>
-              <th rowSpan={2} title="프로젝트 번호">번호</th><th rowSpan={2}>클라이언트<br /><span className="sub">담당자</span></th><th rowSpan={2}>행사일</th><th rowSpan={2}>행사명</th><th rowSpan={2}>국 · 팀</th><th rowSpan={2}>등록자</th>
-              <th rowSpan={2}>계산서</th><th rowSpan={2} className="gold">사전견적</th><th rowSpan={2} className="gold">견적금액</th><th rowSpan={2} className="gold">실행가</th><th rowSpan={2} className="gold">수익률</th>
+              <SortTh k="code" ctx={sc} rowSpan={2} title="프로젝트 번호">번호</SortTh><SortTh k="client" ctx={sc} rowSpan={2}>클라이언트<br /><span className="sub">담당자</span></SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="name" ctx={sc} rowSpan={2}>행사명</SortTh><SortTh k="team" ctx={sc} rowSpan={2}>국 · 팀</SortTh><SortTh k="writer" ctx={sc} rowSpan={2}>등록자</SortTh>
+              <SortTh k="invoice" ctx={sc} rowSpan={2}>계산서</SortTh><SortTh k="quotation" ctx={sc} rowSpan={2} className="gold">사전견적</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="gold">견적금액</SortTh><SortTh k="execute" ctx={sc} rowSpan={2} className="gold">실행가</SortTh><SortTh k="rate" ctx={sc} rowSpan={2} className="gold">수익률</SortTh>
               <th colSpan={4} className="grp">승인</th><th rowSpan={2}>바로가기</th><th rowSpan={2}>삭제</th>
             </tr>
             <tr>
-              <th>담당자</th><th>팀장</th><th>관리팀</th><th>대표</th>
+              <SortTh k="manager" ctx={sc}>담당자</SortTh><SortTh k="leader" ctx={sc}>팀장</SortTh><SortTh k="admin" ctx={sc}>관리팀</SortTh><SortTh k="ceo" ctx={sc}>대표</SortTh>
             </tr>
           </thead>
           <tbody>
@@ -170,7 +176,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                 <tr key={p.pro_num} className={p.confirm_ceo === "Y" ? "done" : ""}>
                   <td className="nowrap code">{code || "-"}</td>
                   <td><b className="cl">{p.client_kor}</b>{p.client_name ? <span className="sub">{p.client_name}</span> : null}</td>
-                  <td className="nowrap">{showDates(p.project_date)}</td>
+                  <td className="dates">{showDates(p.project_date).split(/(?<=\d)-(?=\d{4}\.)/).map((d, i, all) => <span key={i}>{d}{i < all.length - 1 ? "-" : ""}</span>)}</td>
                   <td className="wrap name">
                     <Link href={`/projects/${p.pro_num}/edit`}>{rest || "(이름 없음)"}</Link>
                     {p.po_number ? <span className="sub">PO {p.po_number}</span> : null}

@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, won } from "@/lib/form";
 import { toIso } from "@/lib/dates";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
-import { CARD_GENERAL, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
+import { CARD_GENERAL, CARD_SORT, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
 import { activeSubteams } from "@/lib/repo/members";
 import { getProject } from "@/lib/repo/projects";
@@ -15,6 +15,9 @@ import { Pager } from "@/components/Pager";
 import { getSettings } from "@/lib/settings";
 import { removeCardUse } from "./actions";
 import { DelButton } from "@/components/DelButton";
+import { SortTh, type SortCtx } from "@/components/SortTh";
+import { parseSort, sortParams } from "@/lib/sort";
+
 
 /** 법인카드 사용 내역 (옛 card/index) */
 export default async function CardsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -31,16 +34,18 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
     card: q.card,
     kind: q.kind === "event" || (CARD_GENERAL as readonly string[]).includes(q.kind ?? "") ? q.kind : undefined,
   };
+  const sort = parseSort(q, CARD_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
   const [{ list, total, money }, cards, teams, eventRaw] = await Promise.all([
-    listCardUses(f, me, (page - 1) * PER, PER),
+    listCardUses(f, me, (page - 1) * PER, PER, sort),
     listCards(),
     activeSubteams(),
     f.event_num ? getProject(Number(f.event_num)) : undefined,
   ]);
   // 볼 수 없는 프로젝트는 이름도 보여 주지 않는다
   const event = eventRaw && canSeeProject(me, eventRaw) ? eventRaw : undefined;
-  const params: Record<string, string> = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v ?? ""]));
+  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, ...sortParams(sort) }).map(([k, v]) => [k, v ?? ""]));
+  const sc: SortCtx = { base: "/cards", params, sort };
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/cards" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/cards" + qs({ ...params, page });
@@ -63,6 +68,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <label>행사명<input name="search" defaultValue={f.search ?? ""} size={14} maxLength={100} /></label>
         <label>카드<select name="card" defaultValue={f.card ?? ""}><option value="">전체</option>{cards.map((c) => <option key={c.num} value={c.card_num ?? ""}>{c.card_name}</option>)}</select></label>
         {f.event_num && <input type="hidden" name="event_num" value={f.event_num} />}
+        {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/cards">초기화</Link>
       </form>
@@ -79,7 +85,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       <div className="tbl-wrap tbl-cyan">
         <table>
           <thead>
-            <tr><th>번호</th><th>구분</th><th>대분류<br /><span className="sub">소분류</span></th><th>사용일</th><th>업체</th><th>카드</th><th>등록자</th><th>사용자</th><th>행사일</th><th>행사명</th><th className="n">금액</th><th>사용 내용</th><th>삭제</th></tr>
+            <tr><th>번호</th><SortTh k="kind" ctx={sc}>구분</SortTh><SortTh k="cate" ctx={sc}>대분류<br /><span className="sub">소분류</span></SortTh><SortTh k="used" ctx={sc}>사용일</SortTh><SortTh k="company" ctx={sc}>업체</SortTh><SortTh k="card" ctx={sc}>카드</SortTh><SortTh k="writer" ctx={sc}>등록자</SortTh><SortTh k="user" ctx={sc}>사용자</SortTh><SortTh k="edate" ctx={sc}>행사일</SortTh><SortTh k="event" ctx={sc}>행사명</SortTh><SortTh k="money" ctx={sc} className="n">금액</SortTh><th>사용 내용</th><th>삭제</th></tr>
           </thead>
           <tbody>
             {list.map((c, i) => {

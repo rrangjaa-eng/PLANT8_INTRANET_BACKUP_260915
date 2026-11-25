@@ -4,6 +4,7 @@
  * 기록을 남기지 못해도 본래 저장은 그대로 끝나게 한다(오류는 서버 로그에만).
  */
 import { exec, nowKst, one, rows, type Db, pool } from "./db";
+import { orderSql, type Sort } from "./sort";
 
 export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "login";
 type Actor = { neo_id: string; neo_name?: string | null };
@@ -148,10 +149,20 @@ function where(f: AuditFilter) {
   return { sql: w.join(" AND "), params: p };
 }
 
-export async function listAudit(f: AuditFilter, offset: number, limit: number): Promise<{ list: AuditRow[]; total: number }> {
+export const AUDIT_SORT: Record<string, string> = {
+  at: "id",
+  actor: "COALESCE(NULLIF(TRIM(actor_name), ''), actor_id)",
+  kind: "kind",
+  action: "NULLIF(TRIM(action), '')",
+};
+
+/** kindOrder: 종류를 화면 이름(한글) 차례로 정렬하려고 넘기는 종류 코드 목록 */
+export async function listAudit(f: AuditFilter, offset: number, limit: number, sort?: Sort, kindOrder: string[] = []): Promise<{ list: AuditRow[]; total: number }> {
   await ensureTable();
   const w = where(f);
-  const list = await rows<AuditRow>(`SELECT * FROM app_audit_log WHERE ${w.sql} ORDER BY id DESC LIMIT ?, ?`, [...w.params, offset, limit]);
+  const kinds = kindOrder.filter((k) => /^[a-z0-9_]+$/i.test(k));
+  const cols = kinds.length ? { ...AUDIT_SORT, kind: `NULLIF(FIELD(kind, ${kinds.map((k) => `'${k}'`).join(", ")}), 0) ;; kind` } : AUDIT_SORT;
+  const list = await rows<AuditRow>(`SELECT * FROM app_audit_log WHERE ${w.sql} ORDER BY ${orderSql(sort, cols, "id DESC")} LIMIT ?, ?`, [...w.params, offset, limit]);
   const total = Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM app_audit_log WHERE ${w.sql}`, w.params))?.n ?? 0);
   return { list, total };
 }

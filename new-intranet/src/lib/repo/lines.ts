@@ -1,6 +1,7 @@
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
 import { lineAmounts } from "../rules";
 import { resolveCategory } from "./masters";
+import { orderSql, sqlText, type Sort } from "../sort";
 
 export type Line = {
   num: number;
@@ -26,7 +27,21 @@ export type Line = {
 
 export type LineFilter = { cate1?: string; cate2?: string; company?: string };
 
-export async function listLines(proNum: number, f: LineFilter = {}) {
+/** 페이먼트·견적 표 머리글 정렬 */
+export const LINE_SORT: Record<string, string> = {
+  cate1: sqlText("cate1_name"),
+  cate2: sqlText("cate2_name"),
+  price: "COALESCE(quo_price, 0)",
+  qty: "COALESCE(quo_soo, 0)",
+  day: "COALESCE(quo_day, 0)",
+  expect: "COALESCE(quo_expect, 0)",
+  execute: "COALESCE(quo_execute, 0)",
+  benefit: "COALESCE(quo_benefit, 0)",
+  company: sqlText("quo_company"),
+  status: sqlText("pay_status"),
+};
+
+export async function listLines(proNum: number, f: LineFilter = {}, sort?: Sort) {
   const w = ["pro_num = ?"];
   const p: unknown[] = [proNum];
   if (f.cate1) {
@@ -38,7 +53,7 @@ export async function listLines(proNum: number, f: LineFilter = {}) {
     else (w.push("cate2_name = ?"), p.push(f.cate2));
   }
   if (f.company) (w.push("quo_company LIKE ?"), p.push(`%${f.company}%`));
-  return rows<Line>(`SELECT * FROM QUOTATION_LINE WHERE ${w.join(" AND ")} ORDER BY num DESC`, p);
+  return rows<Line>(`SELECT * FROM QUOTATION_LINE WHERE ${w.join(" AND ")} ORDER BY ${orderSql(sort, LINE_SORT, "num DESC")}`, p);
 }
 
 export const getLine = (num: number, db: Db = pool()) => one<Line>("SELECT * FROM QUOTATION_LINE WHERE num = ?", [num], db);

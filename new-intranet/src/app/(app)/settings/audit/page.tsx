@@ -2,7 +2,10 @@ import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, sp } from "@/lib/form";
 import { showStamp, toIso } from "@/lib/dates";
-import { auditActors, listAudit, type AuditFilter } from "@/lib/audit";
+import { AUDIT_SORT, auditActors, listAudit, type AuditFilter } from "@/lib/audit";
+import { SortTh, type SortCtx } from "@/components/SortTh";
+import { parseSort, sortParams } from "@/lib/sort";
+
 import { ACTIONS, fieldLabel, KIND_LABEL, parseDetail } from "@/lib/auditLabels";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
@@ -26,8 +29,13 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     pro: idOf(q.pro) || undefined,
   };
   const page = Math.max(1, idOf(q.page) || 1);
-  const [{ list, total }, actors] = await Promise.all([listAudit(f, (page - 1) * PER, PER), auditActors()]);
+  const sort = parseSort(q, AUDIT_SORT);
+  // 종류는 화면에 보이는 이름의 가나다순으로
+  const kindOrder = Object.entries(KIND_LABEL).sort((a, b) => a[1].localeCompare(b[1], "ko")).map(([k]) => k);
+  const [{ list, total }, actors] = await Promise.all([listAudit(f, (page - 1) * PER, PER, sort, kindOrder), auditActors()]);
   const params = { kind: q.kind ?? "", action: f.action ?? "", actor: f.actor ?? "", q: f.q ?? "", from: f.from ?? "", to: f.to ?? "", pro: f.pro ? String(f.pro) : "" };
+  const sc: SortCtx = { base: "/settings/audit", params, sort };
+  const pagerParams = { ...params, sort: sort?.key ?? "", dir: sort?.dir ?? "" };
   const filtered = Object.values(params).some(Boolean);
   return (
     <>
@@ -63,6 +71,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         <label>기간 끝<input type="date" name="to" defaultValue={f.to} /></label>
         <label>검색어<input name="q" defaultValue={f.q} maxLength={100} placeholder="행사명·업체·바뀐 값" /></label>
         {f.pro ? <input type="hidden" name="pro" value={f.pro} /> : null}
+        {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         {filtered && <Link className="btn" href="/settings/audit">조건 지우기</Link>}
       </form>
@@ -70,7 +79,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       <p className="muted">모두 {total.toLocaleString("ko-KR")}건</p>
       <div className="tbl-wrap">
         <table>
-          <thead><tr><th>일시</th><th>누가</th><th>종류</th><th>작업</th><th>대상</th><th>내용</th></tr></thead>
+          <thead><tr><SortTh k="at" ctx={sc}>일시</SortTh><SortTh k="actor" ctx={sc}>누가</SortTh><SortTh k="kind" ctx={sc}>종류</SortTh><SortTh k="action" ctx={sc}>작업</SortTh><th>대상</th><th>내용</th></tr></thead>
           <tbody>
             {list.map((r) => {
               const d = parseDetail(r.detail);
@@ -105,7 +114,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           </tbody>
         </table>
       </div>
-      <Pager base="/settings/audit" page={page} total={total} per={PER} params={params} />
+      <Pager base="/settings/audit" page={page} total={total} per={PER} params={pagerParams} />
     </>
   );
 }

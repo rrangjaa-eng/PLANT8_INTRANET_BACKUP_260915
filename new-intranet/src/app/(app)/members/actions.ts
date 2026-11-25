@@ -3,7 +3,7 @@ import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireMgmt } from "@/lib/session";
 import { activeMgmtCount, deleteMember, getMemberById, insertMember, setPassword, updateMember, getMemberByNo } from "@/lib/repo/members";
-import { FormError, num, str, text, withMsg } from "@/lib/form";
+import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
@@ -42,6 +42,7 @@ const LAST = "로그인할 수 있는 경영관리 계정이 하나도 남지 �
 
 export async function saveMember(fd: FormData) {
   return run(fd, async () => {
+    const back = backTo(fd, "/members");
     const me = await requireMgmt();
     const no = num(fd, "neo_no");
     const st = await getSettings();
@@ -50,7 +51,7 @@ export async function saveMember(fd: FormData) {
     const pass = String(fd.get("neo_pass") ?? "");
     if (pass) checkPass(pass, st.passMin);
     if (no) {
-      if (!cur) redirect(withMsg("/members", "이미 삭제된 직원입니다.", "error"));
+      if (!cur) redirect(withMsg(back, "이미 삭제된 직원입니다.", "error"));
       const stays = v.neo_team === "경영관리" && v.neo_auth !== 0;
       // 자기 계정을 막거나 경영관리에서 빼면 저장하자마자 이 화면에서 쫓겨난다 (자기 계정 삭제를 막는 것과 같은 까닭)
       if (!stays && no === me.neo_no)
@@ -59,28 +60,29 @@ export async function saveMember(fd: FormData) {
       await updateMember(no, v);
       if (pass) await setPassword(cur.neo_id, pass);
       await audit(me, { kind: "member", action: "수정", num: no, title: `${v.neo_name} (${cur.neo_id})`, before: cur, after: await getMemberByNo(no), note: pass ? "비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined });
-      redirect(withMsg("/members", `${v.neo_name} 직원 정보를 저장했습니다.${pass ? " 비밀번호도 바꿨습니다." : ""}`));
+      redirect(withMsg(back, `${v.neo_name} 직원 정보를 저장했습니다.${pass ? " 비밀번호도 바꿨습니다." : ""}`));
     }
     if (!v.neo_id || !pass) throw new FormError("새 직원은 아이디와 비밀번호가 필요합니다.");
     if (!/^[A-Za-z0-9._-]+$/.test(v.neo_id)) throw new FormError("아이디는 영문·숫자와 . _ - 만 쓸 수 있습니다.");
-    if (!(await firstTime(fd))) redirect(withMsg("/members", "이미 등록되었습니다."));
+    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
     if (await getMemberById(v.neo_id)) throw new FormError("이미 있는 아이디입니다. 다른 아이디를 적어 주세요.");
     const madeNo = await insertMember(v, pass);
     await audit(me, { kind: "member", action: "추가", num: madeNo, title: `${v.neo_name} (${v.neo_id})`, after: v });
-    redirect(withMsg("/members", `${v.neo_name} 직원을 등록했습니다.`));
+    redirect(withMsg(back, `${v.neo_name} 직원을 등록했습니다.`));
   }, "/members");
 }
 
 export async function removeMember(fd: FormData) {
   return run(fd, async () => {
+    const back = backTo(fd, "/members");
     const me = await requireMgmt();
     const no = num(fd, "neo_no");
     if (no === me.neo_no) throw new FormError("자기 계정은 삭제할 수 없습니다.");
     const cur = await getMemberByNo(no);
-    if (!cur) redirect(withMsg("/members", "이미 삭제된 직원입니다."));
+    if (!cur) redirect(withMsg(back, "이미 삭제된 직원입니다."));
     if ((await activeMgmtCount(no)) === 0) throw new FormError(LAST);
     await deleteMember(no);
     await audit(me, { kind: "member", action: "삭제", num: no, title: `${cur.neo_name} (${cur.neo_id})`, before: cur });
-    redirect(withMsg("/members", `${cur.neo_name} 직원을 삭제했습니다. 이 직원이 등록한 프로젝트·지급요청은 그대로 남습니다.`));
+    redirect(withMsg(back, `${cur.neo_name} 직원을 삭제했습니다. 이 직원이 등록한 프로젝트·지급요청은 그대로 남습니다.`));
   }, "/members");
 }

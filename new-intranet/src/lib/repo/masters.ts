@@ -1,13 +1,16 @@
 import { exec, one, rows, tx } from "../db";
+import { orderSql, sqlText, type Sort } from "../sort";
 
 /* ───── 클라이언트 fone_client ───── */
 export type Client = { num: number; partner_name: string | null; partner_id: string | null };
 
-export const listClients = (q = "") =>
+export const CLIENT_SORT: Record<string, string> = { name: sqlText("c.partner_name"), code: sqlText("c.partner_id"), projects: "projects" };
+
+export const listClients = (q = "", sort?: Sort) =>
   rows<Client & { projects: number }>(
     `SELECT c.num, c.partner_name, c.partner_id,
             (SELECT COUNT(*) FROM fone_project p WHERE p.client = c.partner_id) AS projects
-     FROM fone_client c WHERE (? = '' OR c.partner_name LIKE ? OR c.partner_id LIKE ?) ORDER BY c.num DESC`,
+     FROM fone_client c WHERE (? = '' OR c.partner_name LIKE ? OR c.partner_id LIKE ?) ORDER BY ${orderSql(sort, CLIENT_SORT, "c.num DESC")}`,
     [q, `%${q}%`, `%${q}%`],
   );
 export const getClient = (num: number) => one<Client>("SELECT * FROM fone_client WHERE num = ?", [num]);
@@ -48,8 +51,16 @@ export type Partner = {
 };
 export type PartnerInput = Omit<Partner, "num">;
 
-export const listPartners = (q = "", offset = 0, limit = 30) =>
-  rows<Partner>("SELECT * FROM fone_partners WHERE (? = '' OR company LIKE ?) ORDER BY num DESC LIMIT ?, ?", [
+/** 은행·예금주는 나눠 둔 표(app_partner_account)의 값으로 정렬한다. 빈 칸은 맨 뒤로 간다. */
+export const PARTNER_SORT: Record<string, string> = {
+  company: sqlText("P.company"),
+  contact: sqlText("P.contact_name"),
+  bank: "(SELECT NULLIF(TRIM(X.bank), '') FROM app_partner_account X WHERE X.partner_num = P.num)",
+  holder: "(SELECT NULLIF(TRIM(X.holder), '') FROM app_partner_account X WHERE X.partner_num = P.num)",
+};
+
+export const listPartners = (q = "", offset = 0, limit = 30, sort?: Sort) =>
+  rows<Partner>(`SELECT P.* FROM fone_partners P WHERE (? = '' OR P.company LIKE ?) ORDER BY ${orderSql(sort, PARTNER_SORT, "P.num DESC")} LIMIT ?, ?`, [
     q,
     `%${q}%`,
     offset,
@@ -101,7 +112,8 @@ export const deletePartner = (num: number) => exec("DELETE FROM fone_partners WH
 
 /* ───── 법인카드 fone_card ───── */
 export type Card = { num: number; card_num: string | null; card_name: string | null };
-export const listCards = () => rows<Card>("SELECT * FROM fone_card ORDER BY num ASC");
+export const CARD_MASTER_SORT: Record<string, string> = { name: sqlText("card_name"), num: sqlText("card_num") };
+export const listCards = (sort?: Sort) => rows<Card>(`SELECT * FROM fone_card ORDER BY ${orderSql(sort, CARD_MASTER_SORT, "num ASC")}`);
 export const getCard = (num: number) => one<Card>("SELECT * FROM fone_card WHERE num = ?", [num]);
 export const insertCard = (name: string, cardNum: string) =>
   exec("INSERT INTO fone_card (card_name, card_num) VALUES (?, ?)", [name, cardNum]);

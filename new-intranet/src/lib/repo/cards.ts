@@ -3,6 +3,7 @@ import { canSeeProject, isMgmt, type Member } from "../roles";
 import { LINE_STATUS } from "../rules";
 import { resolveCategory } from "./masters";
 import { dotOf, isoOf, parseYmd } from "../dates";
+import { orderSql, sqlDate, sqlText, type Sort } from "../sort";
 
 export type CardUse = {
   num: number;
@@ -111,12 +112,26 @@ export function canSeeCardUse(me: Member, c: Pick<CardUse, "neo_subteam" | "writ
 /** 사용 내역 지문에 쓰는 칸 */
 export const CARD_VER = ["cate1_num", "cate2_num", "cate2_name", "card_gbn", "gubun", "event_num", "used_name", "used_date", "used_reason", "used_remark", "used_money"];
 
-export async function listCardUses(f: CardFilter, me: Member, offset: number, limit: number) {
+/** 목록 머리글 정렬: 칸 이름 → 정렬 식 (구분·카드는 화면에 보이는 이름으로) */
+export const CARD_SORT: Record<string, string> = {
+  kind: `CASE COALESCE(TRIM(A.gubun), '') ${Object.entries(KIND_ALIAS).map(([k, v]) => `WHEN '${k}' THEN '${v}'`).join(" ")} ${CARD_GENERAL.map((k) => `WHEN '${k}' THEN '${k}'`).join(" ")} ELSE '행사' END`,
+  cate: `${sqlText("A.cate1_name")} ;; ${sqlText("A.cate2_name")}`,
+  used: sqlDate("A.used_date"),
+  company: sqlText("A.used_reason"),
+  card: `COALESCE((SELECT MIN(K.card_name) FROM fone_card K WHERE K.card_num = A.card_gbn), ${sqlText("A.card_gbn")})`,
+  writer: sqlText("A.writer"),
+  user: sqlText("A.used_name"),
+  edate: sqlDate("A.event_date"),
+  event: sqlText("A.event_tit"),
+  money: "A.used_money",
+};
+
+export async function listCardUses(f: CardFilter, me: Member, offset: number, limit: number, sort?: Sort) {
   const w = where(f, me);
   const list = await rows<CardRow>(
     `SELECT A.*, B.confirm_manager, B.confirm_kuckjang, B.confirm_admin, B.confirm_ceo
      FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num
-     WHERE ${w.sql} ORDER BY A.app_date DESC, A.num DESC LIMIT ?, ?`,
+     WHERE ${w.sql} ORDER BY ${orderSql(sort, CARD_SORT, "A.app_date DESC, A.num DESC")} LIMIT ?, ?`,
     [...w.params, offset, limit],
   );
   const agg = await one<{ n: number; total: number }>(

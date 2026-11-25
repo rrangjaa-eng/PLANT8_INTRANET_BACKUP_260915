@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
 import { leaderKeyForSubteam, type Member } from "../roles";
+import { orderSql, sqlText, type Sort } from "../sort";
 
 const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
 const COLS ="neo_no, neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth, neo_mail";
@@ -8,11 +9,23 @@ const COLS ="neo_no, neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_a
 export const getMemberByNo = (no: number) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_no = ?`, [no]);
 export const getMemberById = (id: string) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_id = ?`, [id]);
 
-export async function listMembers(q = ""): Promise<(Member & { enter_date: string | null })[]> {
+export const MEMBER_SORT: Record<string, string> = {
+  name: sqlText("neo_name"),
+  id: sqlText("neo_id"),
+  team: sqlText("neo_team"),
+  subteam: sqlText("neo_subteam"),
+  role: sqlText("neo_manager"),
+  mail: sqlText("neo_mail"),
+  // 오름차순이면 차단된 계정이 먼저
+  auth: "CASE WHEN neo_auth = 0 THEN 0 ELSE 1 END",
+  enter: "enter_date",
+};
+
+export async function listMembers(q = "", sort?: Sort): Promise<(Member & { enter_date: string | null })[]> {
   const like = `%${q}%`;
   return rows(
     `SELECT ${COLS}, enter_date FROM fone_member
-     WHERE (? = '' OR neo_name LIKE ? OR neo_id LIKE ?) ORDER BY neo_no DESC`,
+     WHERE (? = '' OR neo_name LIKE ? OR neo_id LIKE ?) ORDER BY ${orderSql(sort, MEMBER_SORT, "neo_no DESC")}`,
     [q, like, like],
   );
 }

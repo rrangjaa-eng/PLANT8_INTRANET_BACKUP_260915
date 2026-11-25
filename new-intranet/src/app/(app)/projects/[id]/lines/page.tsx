@@ -5,7 +5,10 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp, won } from "@/lib/form";
 import { verOf } from "@/lib/action";
 import { LINE_STATUS, lineEditable, parseQuoNums, profitRate, projectLocked } from "@/lib/rules";
-import { LINE_VER, listLines, usedCategories } from "@/lib/repo/lines";
+import { LINE_SORT, LINE_VER, listLines, usedCategories } from "@/lib/repo/lines";
+import { SortTh, type SortCtx } from "@/components/SortTh";
+import { parseSort, sortParams } from "@/lib/sort";
+
 import { paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
 import { listCate1, listCate2, listPartners } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
@@ -30,8 +33,9 @@ export default async function LinesPage(props: {
   const q = sp(await props.searchParams);
   const p = await projectFor(me, idOf(id));
   const f = { cate1: q.cate1, cate2: q.cate2, company: q.company };
+  const sort = parseSort(q, LINE_SORT);
   const [lines, used, payments, c1, c2, partners] = await Promise.all([
-    listLines(p.pro_num, f),
+    listLines(p.pro_num, f, sort),
     usedCategories(p.pro_num),
     paymentsForProject(p.pro_num),
     listCate1(),
@@ -48,7 +52,9 @@ export default async function LinesPage(props: {
   const editNum = idOf(q.edit);
   const editing = editNum ? lines.find((l) => l.num === editNum) : undefined;
   const base = `/projects/${p.pro_num}/lines`;
-  const back = base + qs(f);
+  const keep = { ...f, ...sortParams(sort) };
+  const back = base + qs(keep);
+  const sc: SortCtx = { base, params: f, sort };
   const filtered = !!(f.cate1 || f.cate2 || f.company);
   const sum = lines.reduce((s, l) => ({ e: s.e + Number(l.quo_expect ?? 0), x: s.x + Number(l.quo_execute ?? 0) }), { e: 0, x: 0 });
   const cate1Names = [...new Set(used.map((u) => u.cate1_name).filter(Boolean))];
@@ -93,8 +99,9 @@ export default async function LinesPage(props: {
         <select name="cate1" defaultValue={f.cate1 ?? ""} aria-label="대분류"><option value="">:::::::::: 대분류 ::::::::::</option>{cate1Names.map((n) => <option key={n}>{n}</option>)}</select>
         <select name="cate2" defaultValue={f.cate2 ?? ""} aria-label="소분류"><option value="">:::::::::: 소분류 ::::::::::</option>{cate2Names.map((n) => <option key={n}>{n}</option>)}</select>
         <label className="inline"><b>업체명:</b><input name="company" defaultValue={f.company ?? ""} size={24} /></label>
+        {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">거르기</button>
-        {filtered && <Link className="btn" href={base}>초기화</Link>}
+        {filtered && <Link className="btn" href={base + qs(sortParams(sort))}>초기화</Link>}
       </form>
 
       <h1 className="lines-title">최종 실행가 및 페이먼트 작성</h1>
@@ -120,8 +127,8 @@ export default async function LinesPage(props: {
           <table>
             <thead>
               <tr>
-                <th className="c">선택</th><th>대분류</th><th>소분류</th><th>단가</th><th>수량</th><th>일</th>
-                <th>최종견적가</th><th>최종실행가</th><th>매출이익</th><th>업체명</th><th>비고</th><th>저장</th><th>페이먼트</th>
+                <th className="c">선택</th><SortTh k="cate1" ctx={sc}>대분류</SortTh><SortTh k="cate2" ctx={sc}>소분류</SortTh><SortTh k="price" ctx={sc}>단가</SortTh><SortTh k="qty" ctx={sc}>수량</SortTh><SortTh k="day" ctx={sc}>일</SortTh>
+                <SortTh k="expect" ctx={sc}>최종견적가</SortTh><SortTh k="execute" ctx={sc}>최종실행가</SortTh><SortTh k="benefit" ctx={sc}>매출이익</SortTh><SortTh k="company" ctx={sc}>업체명</SortTh><th>비고</th><th>저장</th><SortTh k="status" ctx={sc}>페이먼트</SortTh>
               </tr>
             </thead>
             <tbody>
@@ -170,7 +177,7 @@ export default async function LinesPage(props: {
                       {card && cardDel && <DelButton message="이 법카사용 줄을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 지워집니다." form={`delc-${l.num}`} />}
                       {editable && (
                         <>
-                          <Link className="btn small" href={base + qs({ ...f, edit: l.num })}>수정</Link>
+                          <Link className="btn small" href={base + qs({ ...keep, edit: l.num })}>수정</Link>
                           {/* 지급요청서에 묶인 줄은 지급요청서를 먼저 지워야 하므로 삭제 버튼을 보이지 않는다 */}
                           {!payNum && <DelButton message="이 줄을 삭제하시겠습니까?" form={`del-${l.num}`} />}
                         </>

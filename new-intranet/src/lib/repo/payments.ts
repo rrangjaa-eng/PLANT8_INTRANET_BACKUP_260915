@@ -1,4 +1,5 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
+import { orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { isMgmt, requestLevel, type Member } from "../roles";
 import { LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
@@ -154,14 +155,33 @@ export async function signers(num: number): Promise<{ admin: string; ceo: string
   return { admin: admin || s.signAdmin || (await holder("admin")), ceo: ceo || s.signCeo || (await holder("ceo")) };
 }
 
-export async function listPayments(f: PaymentFilter, m: Member, offset: number, limit: number) {
+/** 결재 칸 정렬: 화면 글자와 같은 차례(요청 전 → 대기 → 반려 → 승인) */
+const stepRank = (col: string) =>
+  `CASE WHEN TRIM(A.${col}) = 'Y' THEN 3 WHEN TRIM(A.PAY_STATUS) = 'R' THEN 2
+        WHEN COALESCE(TRIM(A.PAY_STATUS), '') <> 'Y' AND COALESCE(TRIM(A.REQ_MANAGER), '') <> 'Y' THEN 0 ELSE 1 END`;
+/** 목록 머리글 정렬: 칸 이름 → 정렬 식 */
+export const PAYMENT_SORT: Record<string, string> = {
+  num: "A.num",
+  project: sqlText("B.project_name"),
+  company: sqlText("A.com_name"),
+  app: "A.app_date",
+  pdate: sqlDate("B.project_date"),
+  money: sqlMoney("A.pay_money"),
+  paydate: sqlDate("A.pay_date"),
+  writer: `COALESCE(${sqlText("M.neo_name")}, ${sqlText("A.pay_wirteid")})`,
+  leader: stepRank("REQ_MANAGER"),
+  admin: stepRank("REQ_ADMIN"),
+  ceo: stepRank("REQ_CEO"),
+};
+
+export async function listPayments(f: PaymentFilter, m: Member, offset: number, limit: number, sort?: Sort) {
   const w = where(f, m);
   const list = await rows<PaymentRow>(
     `SELECT A.*, B.project_name, B.project_date, M.neo_name AS writer_name
      FROM QUOTATION_PAYMENT A
      LEFT JOIN fone_project B ON A.pro_num = B.pro_num
      LEFT JOIN fone_member M ON M.neo_id = A.pay_wirteid
-     WHERE ${w.sql} ORDER BY A.app_date DESC, A.num DESC LIMIT ?, ?`,
+     WHERE ${w.sql} ORDER BY ${orderSql(sort, PAYMENT_SORT, "A.app_date DESC, A.num DESC")} LIMIT ?, ?`,
     [...w.params, offset, limit],
   );
   const total =

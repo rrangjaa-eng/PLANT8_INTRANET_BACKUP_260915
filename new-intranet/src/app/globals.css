@@ -420,3 +420,20 @@ html[data-pop] .main { padding: 10px; }
   .pd-lines tr, .pd-info tr { break-inside: avoid; }
   .pd-remark { border: 1px solid #555; padding: 7pt; min-height: 60pt; white-space: pre-wrap; overflow-wrap: anywhere; }
 }
+
+/* ───── 머리글 정렬 (11-25): 머리글 칸 전체가 눌리고, 정렬된 칸에만 ▲▼가 붙는다(표 폭을 넓히지 않게) ───── */
+th.sortable { position: relative; cursor: pointer; }
+th.sortable > a { color: inherit; text-decoration: none; }
+th.sortable > a::after { content: ""; position: absolute; inset: 0; }
+th.sortable:hover { background-image: linear-gradient(rgba(0,0,0,.09), rgba(0,0,0,.09)); }
+th.sortable:focus-within { outline: 2px solid #3c8dbc; outline-offset: -2px; }
+th.sortable > a:focus { outline: none; }
+/* ▲▼는 칸 오른쪽 위 구석에 띄운다: 글자 옆에 두면 좁은 칸이 넓어져 1366px 화면에서 표가 밀린다 */
+th.sortable .arr { display: none; position: absolute; right: 2px; top: 2px; font-size: 10px; line-height: 1; pointer-events: none; }
+th.sortable.sorted { background-image: linear-gradient(rgba(0,0,0,.14), rgba(0,0,0,.14)); }
+th.sortable.sorted .arr { display: block; }
+th.sortable:not(.sorted):hover .arr { display: block; opacity: .4; }
+@media print { th.sortable .arr { display: none !important; } }
+/* 행사일 기간(시작-끝)은 날짜마다 한 줄씩, 긴 영문 행사명은 칸 안에서 줄을 바꾼다: 그런 줄이 있는 쪽에서만 표가 1366px 밖으로 밀렸다 */
+td.dates > span { display: inline-block; white-space: nowrap; }
+td.wrap.name { overflow-wrap: anywhere; }

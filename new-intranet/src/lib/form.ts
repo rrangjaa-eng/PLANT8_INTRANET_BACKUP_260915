@@ -81,3 +81,9 @@ export function safePath(v: string | null | undefined, fallback: string): string
   if (!s.startsWith("/") || s.startsWith("//") || s.includes("\\") || s.startsWith("/login")) return fallback;
   return s;
 }
+
+/** 저장·삭제 뒤 돌아갈 목록 주소: 폼의 back 값이 그 목록(base)의 주소일 때만 쓴다 (보던 정렬·검색을 유지) */
+export function backTo(fd: FormData, base: string): string {
+  const v = safePath(String(fd.get("back") ?? "").slice(0, 1000), base);
+  return v === base || v.startsWith(base + "?") ? v : base;
+}

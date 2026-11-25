@@ -6,6 +6,7 @@ import { audit } from "../audit";
 import { yearList } from "../settingsRules";
 import { parseYmd, dotOf, isoOf, toDot } from "../dates";
 import { FormError } from "../form";
+import { orderSql, sqlDate, sqlText, type Sort } from "../sort";
 
 export type Project = {
   pro_num: number;
@@ -82,14 +83,37 @@ function where(f: ProjectFilter, m: Member, alias = "") {
 
 export type ProjectRow = Project & { expect_total: number; execute_total: number };
 
-export async function listProjects(f: ProjectFilter, m: Member, offset: number, limit: number) {
+/** 행사명 앞의 [번호] (목록 번호 칸과 같은 규칙: 숫자 3자리 이상) */
+const CODE_RE = "'^[[:space:]]*\\\\[[0-9]{3,}\\\\][[:space:]]*'";
+/** 목록 머리글 정렬: 칸 이름 → 정렬 식. 화면에 보이는 값과 같은 것으로 정렬한다. */
+export const PROJECT_SORT: Record<string, string> = {
+  code: `CAST(NULLIF(REGEXP_REPLACE(REGEXP_SUBSTR(p.project_name, ${CODE_RE}), '[^0-9]', ''), '') AS UNSIGNED)`,
+  client: `${sqlText("p.client_kor")} ;; ${sqlText("p.client_name")}`,
+  date: sqlDate("p.project_date"),
+  name: `NULLIF(TRIM(REGEXP_REPLACE(COALESCE(p.project_name, ''), ${CODE_RE}, '')), '')`,
+  team: `${sqlText("p.subteam")} ;; ${sqlText("p.team")}`,
+  writer: `COALESCE((SELECT MIN(w.neo_name) FROM fone_member w WHERE w.neo_id = p.writeid), ${sqlText("p.writeid")})`,
+  invoice: "COALESCE(p.invoice_price, 0)",
+  quotation: "COALESCE(p.project_quotation, 0)",
+  expect: "COALESCE(s.expect_total, 0)",
+  execute: "COALESCE(s.execute_total, 0)",
+  // 화면의 수익률과 같은 식 (이익이 없으면 0)
+  rate: "CASE WHEN COALESCE(s.expect_total, 0) > 0 AND COALESCE(s.expect_total, 0) > COALESCE(s.execute_total, 0) THEN (s.expect_total - COALESCE(s.execute_total, 0)) / s.expect_total ELSE 0 END",
+  // 승인 칸: 오름차순이면 미승인이 먼저
+  manager: "CASE WHEN p.confirm_manager = 'Y' THEN 1 ELSE 0 END",
+  leader: "CASE WHEN p.confirm_kuckjang = 'Y' THEN 1 ELSE 0 END",
+  admin: "CASE WHEN p.confirm_admin = 'Y' THEN 1 ELSE 0 END",
+  ceo: "CASE WHEN p.confirm_ceo = 'Y' THEN 1 ELSE 0 END",
+};
+
+export async function listProjects(f: ProjectFilter, m: Member, offset: number, limit: number, sort?: Sort) {
   const w = where(f, m, "p");
   const list = await rows<ProjectRow>(
     `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total
      FROM fone_project p
      LEFT JOIN (SELECT pro_num, SUM(quo_expect) expect_total, SUM(quo_execute) execute_total
                 FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
-     WHERE ${w.sql} ORDER BY p.pro_num DESC LIMIT ?, ?`,
+     WHERE ${w.sql} ORDER BY ${orderSql(sort, PROJECT_SORT, "p.pro_num DESC")} LIMIT ?, ?`,
     [...w.params, offset, limit],
   );
   const total = (await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_project p WHERE ${w.sql}`, w.params))?.n ?? 0;

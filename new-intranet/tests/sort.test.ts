@@ -1,0 +1,173 @@
+/**
+ * 목록 머리글 정렬. 규칙(누를 때마다 오름차순 → 내림차순 → 원래 순서)과,
+ * 로컬 DB가 있으면 모든 목록의 모든 정렬 칸이 실제로 돌아가고 차례가 맞는지 본다. DB에 닿지 않으면 건너뛴다.
+ */
+import { beforeAll, describe, expect, it } from "vitest";
+import fs from "node:fs";
+if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+
+import { one } from "@/lib/db";
+import type { Member } from "@/lib/roles";
+import { nextSort, orderSql, parseSort, sortParams, type Sort } from "@/lib/sort";
+import { listProjects, PROJECT_SORT } from "@/lib/repo/projects";
+import { listPayments, PAYMENT_SORT } from "@/lib/repo/payments";
+import { CARD_SORT, listCardUses } from "@/lib/repo/cards";
+import { CARD_MASTER_SORT, CLIENT_SORT, listCards, listClients, listPartners, PARTNER_SORT } from "@/lib/repo/masters";
+import { listMembers, MEMBER_SORT } from "@/lib/repo/members";
+import { LINE_SORT, listLines } from "@/lib/repo/lines";
+import { AUDIT_SORT, listAudit } from "@/lib/audit";
+import { syncPartnerAccounts } from "@/lib/repo/accounts";
+import { won } from "@/lib/form";
+import { parseYmd } from "@/lib/dates";
+import { profitRate } from "@/lib/rules";
+
+const admin: Member = { neo_no: 0, neo_id: "__t_admin", neo_name: "테스트관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
+
+describe("정렬 규칙", () => {
+  it("머리글을 누를 때마다 오름차순 → 내림차순 → 원래 순서", () => {
+    const a = nextSort(undefined, "name");
+    expect(a).toEqual({ key: "name", dir: "asc" });
+    const b = nextSort(a, "name");
+    expect(b).toEqual({ key: "name", dir: "desc" });
+    expect(nextSort(b, "name")).toBeUndefined();
+  });
+  it("다른 머리글을 누르면 그 칸의 오름차순부터", () => {
+    expect(nextSort({ key: "name", dir: "desc" }, "money")).toEqual({ key: "money", dir: "asc" });
+  });
+  it("주소의 값은 그 표에 있는 칸 이름일 때만 받는다", () => {
+    const cols = { name: "x", money: "y" };
+    expect(parseSort({ sort: "name", dir: "desc" }, cols)).toEqual({ key: "name", dir: "desc" });
+    expect(parseSort({ sort: "name" }, cols)).toEqual({ key: "name", dir: "asc" });
+    expect(parseSort({ sort: "name", dir: "DROP" }, cols)).toEqual({ key: "name", dir: "asc" });
+    expect(parseSort({ sort: "num; DROP TABLE x" }, cols)).toBeUndefined();
+    expect(parseSort({ sort: "constructor" }, cols)).toBeUndefined();
+    expect(parseSort({ sort: "__proto__" }, cols)).toBeUndefined();
+    expect(parseSort({}, cols)).toBeUndefined();
+  });
+  it("정렬이 없으면 원래 순서, 있으면 빈 값은 뒤로·같은 값은 원래 순서로", () => {
+    const cols = { name: "t.name", two: "t.a ;; t.b" };
+    expect(orderSql(undefined, cols, "t.num DESC")).toBe("t.num DESC");
+    expect(orderSql({ key: "nope", dir: "asc" }, cols, "t.num DESC")).toBe("t.num DESC");
+    expect(orderSql({ key: "name", dir: "desc" }, cols, "t.num DESC")).toBe("(t.name) IS NULL, (t.name) DESC, t.num DESC");
+    expect(orderSql({ key: "two", dir: "asc" }, cols, "t.num DESC")).toBe("(t.a) IS NULL, (t.a) ASC, (t.b) IS NULL, (t.b) ASC, t.num DESC");
+  });
+  it("주소에는 정렬이 있을 때만 싣는다", () => {
+    expect(sortParams(undefined)).toEqual({});
+    expect(sortParams({ key: "name", dir: "asc" })).toEqual({ sort: "name", dir: "asc" });
+  });
+});
+
+let up = false;
+beforeAll(async () => {
+  try {
+    await one("SELECT 1");
+    up = true;
+  } catch {
+    up = false;
+  }
+});
+
+const dirs = ["asc", "desc"] as const;
+/** 빈 값은 맨 뒤, 나머지는 방향대로 */
+function expectOrdered<T>(vals: (T | null)[], dir: "asc" | "desc", cmp: (a: T, b: T) => number) {
+  const firstBlank = vals.findIndex((v) => v === null);
+  const filled = firstBlank < 0 ? vals : vals.slice(0, firstBlank);
+  if (firstBlank >= 0) expect(vals.slice(firstBlank).every((v) => v === null)).toBe(true);
+  for (let i = 1; i < filled.length; i++) {
+    const c = cmp(filled[i - 1] as T, filled[i] as T);
+    expect(dir === "asc" ? c <= 0 : c >= 0).toBe(true);
+  }
+}
+const numCmp = (a: number, b: number) => a - b;
+const strCmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/** 화면과 같은 규칙으로 읽은 날짜(기간은 시작일). 날짜로 읽을 수 없는 값은 빈 값으로 본다 */
+const ymd = (v: string | null) => {
+  const p = parseYmd(String(v ?? "").trim().replace(/[-/]/g, ".").slice(0, 10));
+  return p ? p.y * 10000 + p.m * 100 + p.d : null;
+};
+
+describe("목록 정렬 (로컬 DB)", () => {
+  it("모든 목록의 모든 정렬 칸이 오류 없이 돌고, 줄 수와 줄 구성이 원래 목록과 같다", async () => {
+    if (!up) return;
+    await syncPartnerAccounts();
+    const ids = (l: { num?: number; pro_num?: number; neo_no?: number; id?: number }[]) => l.map((x) => x.num ?? x.pro_num ?? x.neo_no ?? x.id).sort();
+    const pro = (await one<{ n: number }>("SELECT pro_num n FROM QUOTATION_LINE GROUP BY pro_num ORDER BY COUNT(*) DESC LIMIT 1"))?.n ?? 0;
+    const cases: [string, Record<string, string>, (s?: Sort) => Promise<object[]>][] = [
+      ["프로젝트", PROJECT_SORT, async (s) => (await listProjects({}, admin, 0, 100000, s)).list],
+      ["지급요청", PAYMENT_SORT, async (s) => (await listPayments({}, admin, 0, 100000, s)).list],
+      ["법인카드", CARD_SORT, async (s) => (await listCardUses({}, admin, 0, 100000, s)).list],
+      ["업체", PARTNER_SORT, (s) => listPartners("", 0, 100000, s)],
+      ["클라이언트", CLIENT_SORT, (s) => listClients("", s)],
+      ["직원", MEMBER_SORT, (s) => listMembers("", s)],
+      ["보유카드", CARD_MASTER_SORT, (s) => listCards(s)],
+      ["견적 줄", LINE_SORT, (s) => listLines(pro, {}, s)],
+      ["변경 기록", AUDIT_SORT, async (s) => (await listAudit({}, 0, 100000, s, ["project", "line"])).list],
+    ];
+    for (const [name, cols, run] of cases) {
+      const base = ids(await run());
+      for (const key of Object.keys(cols))
+        for (const dir of dirs) {
+          const got = ids(await run({ key, dir }));
+          expect(got, `${name} ${key} ${dir}`).toEqual(base);
+        }
+    }
+  });
+
+  it("프로젝트: 번호·행사일·금액·수익률·승인 칸의 차례가 화면 값과 맞다", async () => {
+    if (!up) return;
+    for (const dir of dirs) {
+      const by = async (key: string) => (await listProjects({}, admin, 0, 100000, { key, dir })).list;
+      const code = (n: string | null) => {
+        const m = (n ?? "").match(/^\s*\[(\d{3,})\]\s*/);
+        return m ? Number(m[1]) : null;
+      };
+      expectOrdered((await by("code")).map((p) => code(p.project_name)), dir, numCmp);
+      expectOrdered((await by("date")).map((p) => ymd(p.project_date)), dir, numCmp);
+      expectOrdered((await by("expect")).map((p) => Number(p.expect_total)), dir, numCmp);
+      expectOrdered((await by("execute")).map((p) => Number(p.execute_total)), dir, numCmp);
+      expectOrdered((await by("invoice")).map((p) => Number(p.invoice_price ?? 0)), dir, numCmp);
+      expectOrdered((await by("rate")).map((p) => profitRate(Number(p.expect_total), Number(p.execute_total))), dir, (a, b) => (Math.abs(a - b) < 1e-9 ? 0 : a - b));
+      expectOrdered((await by("admin")).map((p) => (p.confirm_admin === "Y" ? 1 : 0)), dir, numCmp);
+    }
+  });
+
+  it("지급요청: 글자로 저장된 금액도 숫자로, 지급희망일은 날짜로 정렬된다 (빈 값은 뒤)", async () => {
+    if (!up) return;
+    for (const dir of dirs) {
+      const by = async (key: string) => (await listPayments({}, admin, 0, 100000, { key, dir })).list;
+      const money = (v: string | null) => {
+        const s = won(v).replace(/,/g, "");
+        return s === "" ? null : Number(s);
+      };
+      expectOrdered((await by("money")).map((p) => money(p.pay_money)), dir, numCmp);
+      expectOrdered((await by("paydate")).map((p) => ymd(p.pay_date)), dir, numCmp);
+      expectOrdered((await by("num")).map((p) => p.num), dir, numCmp);
+      const blank = (v: string | null) => ((v ?? "").trim() === "" ? null : (v ?? "").trim());
+      const names = (await by("company")).map((p) => blank(p.com_name));
+      const firstBlank = names.indexOf(null);
+      if (firstBlank >= 0) expect(names.slice(firstBlank).every((v) => v === null)).toBe(true);
+    }
+  });
+
+  it("법인카드: 사용일·금액 차례, 정렬이 없으면 원래 순서(등록일 최신순)", async () => {
+    if (!up) return;
+    for (const dir of dirs) {
+      const by = async (key: string) => (await listCardUses({}, admin, 0, 100000, { key, dir })).list;
+      expectOrdered((await by("used")).map((c) => ymd(c.used_date)), dir, numCmp);
+      expectOrdered((await by("money")).map((c) => (c.used_money === null ? null : Number(c.used_money))), dir, numCmp);
+    }
+    const plain = (await listCardUses({}, admin, 0, 100000)).list;
+    const bogus = (await listCardUses({}, admin, 0, 100000, { key: "nope", dir: "asc" })).list;
+    expect(bogus.map((c) => c.num)).toEqual(plain.map((c) => c.num));
+    expectOrdered(plain.map((c) => c.app_date), "desc", strCmp);
+  });
+
+  it("쪽을 나눠도 전체 자료 기준으로 이어진다", async () => {
+    if (!up) return;
+    const sort: Sort = { key: "expect", dir: "desc" };
+    const all = (await listProjects({}, admin, 0, 100000, sort)).list.map((p) => p.pro_num);
+    const p1 = (await listProjects({}, admin, 0, 20, sort)).list.map((p) => p.pro_num);
+    const p2 = (await listProjects({}, admin, 20, 20, sort)).list.map((p) => p.pro_num);
+    expect([...p1, ...p2]).toEqual(all.slice(0, 40));
+  });
+});

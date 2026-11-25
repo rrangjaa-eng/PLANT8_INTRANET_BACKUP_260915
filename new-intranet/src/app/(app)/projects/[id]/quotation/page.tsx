@@ -4,7 +4,10 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { idOf, sp, won } from "@/lib/form";
 import { projectLocked } from "@/lib/rules";
-import { listLines } from "@/lib/repo/lines";
+import { LINE_SORT, listLines } from "@/lib/repo/lines";
+import { SortTh, type SortCtx } from "@/components/SortTh";
+import { parseSort, sortParams } from "@/lib/sort";
+
 import { listCate1, listCate2 } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { QuoteRows } from "@/components/QuoteRows";
@@ -20,7 +23,9 @@ export default async function QuotationPage(props: {
   const { id } = await props.params;
   const q = sp(await props.searchParams);
   const p = await projectFor(me, idOf(id));
-  const [lines, c1, c2] = await Promise.all([listLines(p.pro_num), listCate1(), listCate2()]);
+  const sort = parseSort(q, LINE_SORT);
+  const sc: SortCtx = { base: `/projects/${p.pro_num}/quotation`, params: {}, sort };
+  const [lines, c1, c2] = await Promise.all([listLines(p.pro_num, {}, sort), listCate1(), listCate2()]);
   const locked = projectLocked(p);
   const sum = lines.reduce((s, l) => s + Number(l.quo_expect ?? 0), 0);
   return (
@@ -47,7 +52,7 @@ export default async function QuotationPage(props: {
       <div className="tbl-wrap tbl-cyan">
         <table>
           <thead>
-            <tr><th>대분류</th><th>소분류</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th>비고</th><th>상태</th></tr>
+            <tr><SortTh k="cate1" ctx={sc}>대분류</SortTh><SortTh k="cate2" ctx={sc}>소분류</SortTh><SortTh k="price" ctx={sc} className="n">단가</SortTh><SortTh k="qty" ctx={sc} className="n">수량</SortTh><SortTh k="day" ctx={sc} className="n">일</SortTh><SortTh k="expect" ctx={sc} className="n">견적가</SortTh><th>비고</th><SortTh k="status" ctx={sc}>상태</SortTh></tr>
           </thead>
           <tbody>
             {lines.map((l) => (

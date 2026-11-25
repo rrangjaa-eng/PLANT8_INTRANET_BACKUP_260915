@@ -1,0 +1,46 @@
+/**
+ * 목록 표의 머리글 정렬 (사용자 결정 2026-11-25).
+ * 머리글을 한 번 누르면 오름차순, 두 번 누르면 내림차순, 세 번 누르면 원래 순서로 돌아간다.
+ * 정렬은 주소(sort·dir)에 담아 서버 쿼리에서 한다. 쪽이 나뉜 목록도 전체 자료를 기준으로 정렬되고,
+ * 검색·쪽 이동·저장 뒤에도 유지된다.
+ */
+export type SortDir = "asc" | "desc";
+export type Sort = { key: string; dir: SortDir };
+
+/** 주소의 sort·dir 값. 그 표에 없는 칸 이름이면 정렬하지 않는다(원래 순서). */
+export function parseSort(q: { sort?: string; dir?: string }, keys: Record<string, unknown>): Sort | undefined {
+  const key = q.sort ?? "";
+  if (!key || !Object.prototype.hasOwnProperty.call(keys, key)) return undefined;
+  return { key, dir: q.dir === "desc" ? "desc" : "asc" };
+}
+
+/** 주소에 실을 값 (정렬이 없으면 아무것도 싣지 않는다) */
+export const sortParams = (s: Sort | undefined): { sort?: string; dir?: string } => (s ? { sort: s.key, dir: s.dir } : {});
+
+/** 같은 머리글을 다시 눌렀을 때의 다음 상태: 없음 → 오름차순 → 내림차순 → 없음 */
+export function nextSort(cur: Sort | undefined, key: string): Sort | undefined {
+  if (!cur || cur.key !== key) return { key, dir: "asc" };
+  return cur.dir === "asc" ? { key, dir: "desc" } : undefined;
+}
+
+/**
+ * ORDER BY 뒤에 올 글. cols 는 칸 이름 → SQL 식(코드에 적어 둔 것만 쓰므로 주소 값이 쿼리에 섞이지 않는다).
+ * 빈 값(NULL·빈 글자)은 오름차순·내림차순 모두 맨 뒤로 보내고, 값이 같은 줄은 원래 순서를 따른다.
+ */
+export function orderSql(sort: Sort | undefined, cols: Record<string, string>, fallback: string): string {
+  const expr = sort && Object.prototype.hasOwnProperty.call(cols, sort.key) ? cols[sort.key] : "";
+  if (!sort || !expr) return fallback;
+  const dir = sort.dir === "desc" ? "DESC" : "ASC";
+  return expr
+    .split(/\s*;;\s*/)
+    .map((e) => `(${e}) IS NULL, (${e}) ${dir}`)
+    .concat(fallback)
+    .join(", ");
+}
+
+/** 글자 칸: 앞뒤 빈칸을 떼고 빈 글자는 빈 값으로 */
+export const sqlText = (col: string) => `NULLIF(TRIM(${col}), '')`;
+/** "2026.09.01" · "2026-09-01" · "2026.09.01-2026.09.03"(기간은 시작일) 글자 칸을 날짜로 */
+export const sqlDate = (col: string) => `STR_TO_DATE(LEFT(REPLACE(REPLACE(TRIM(${col}), '-', '.'), '/', '.'), 10), '%Y.%m.%d')`;
+/** "1,650,000" 같은 글자 금액을 숫자로 */
+export const sqlMoney = (col: string) => `CAST(NULLIF(REGEXP_REPLACE(COALESCE(${col}, ''), '[^0-9-]', ''), '') AS SIGNED)`;

@@ -8,12 +8,15 @@ import { isMgmt, TEAMS } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { listPayments, type Payment, type PaymentFilter } from "@/lib/repo/payments";
+import { listPayments, PAYMENT_SORT, type Payment, type PaymentFilter } from "@/lib/repo/payments";
 import { projectYears } from "@/lib/repo/projects";
 import { writerOptions } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { PaymentButtons } from "@/components/PaymentButtons";
+import { SortTh, type SortCtx } from "@/components/SortTh";
+import { parseSort, sortParams } from "@/lib/sort";
+
 
 
 function Step({ v, p }: { v: string | null; p: Payment }) {
@@ -43,13 +46,15 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     pro_num: idOf(q.pro_num) ? String(idOf(q.pro_num)) : undefined,
     confirm: q.confirm,
   };
+  const sort = parseSort(q, PAYMENT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
   const [{ list, total }, writers, years] = await Promise.all([
-    listPayments(f, me, (page - 1) * PER, PER),
+    listPayments(f, me, (page - 1) * PER, PER, sort),
     writerOptions(),
     projectYears(Number(thisYear)),
   ]);
-  const params: Record<string, string> = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v ?? ""]));
+  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, ...sortParams(sort) }).map(([k, v]) => [k, v ?? ""]));
+  const sc: SortCtx = { base: "/payments", params, sort };
   // 삭제·검색으로 쪽 수가 줄었으면 마지막 쪽으로 (빈 쪽이 보이지 않게)
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/payments" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
@@ -96,6 +101,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           </select>
         </label>
         {f.pro_num && <input type="hidden" name="pro_num" value={f.pro_num} />}
+        {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/payments">초기화</Link>
       </form>
@@ -104,8 +110,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         <table>
           <thead>
             <tr>
-              <th>P.NO</th><th>행사명</th><th>업체(지급요청서)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th>지급희망일</th><th>등록자</th>
-              <th className="c">팀장</th><th className="c">관리팀</th><th className="c">대표</th><th>삭제</th>
+              <SortTh k="num" ctx={sc}>P.NO</SortTh><SortTh k="project" ctx={sc}>행사명</SortTh><SortTh k="company" ctx={sc}>업체(지급요청서)</SortTh><SortTh k="app" ctx={sc}>등록일</SortTh><SortTh k="pdate" ctx={sc}>행사일</SortTh><SortTh k="money" ctx={sc} className="n">금액</SortTh><SortTh k="paydate" ctx={sc}>지급희망일</SortTh><SortTh k="writer" ctx={sc}>등록자</SortTh>
+              <SortTh k="leader" ctx={sc} className="c">팀장</SortTh><SortTh k="admin" ctx={sc} className="c">관리팀</SortTh><SortTh k="ceo" ctx={sc} className="c">대표</SortTh><th>삭제</th>
             </tr>
           </thead>
           <tbody>

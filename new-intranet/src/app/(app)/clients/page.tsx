@@ -1,5 +1,8 @@
-import { listClients, getClient } from "@/lib/repo/masters";
-import { idOf, sp } from "@/lib/form";
+import { CLIENT_SORT, listClients, getClient } from "@/lib/repo/masters";
+import { SortTh, type SortCtx } from "@/components/SortTh";
+import { parseSort, sortParams } from "@/lib/sort";
+
+import { idOf, qs, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
 import { Flash } from "@/components/Flash";
 import { removeClient, saveClient } from "./actions";
@@ -7,7 +10,11 @@ import { DelButton } from "@/components/DelButton";
 
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = sp(await searchParams);
-  const list = await listClients(q.q ?? "");
+  const sort = parseSort(q, CLIENT_SORT);
+  const list = await listClients(q.q ?? "", sort);
+  const keep = { q: q.q, ...sortParams(sort) };
+  const back = "/clients" + qs(keep);
+  const sc: SortCtx = { base: "/clients", params: { q: q.q }, sort };
   const edit = idOf(q.edit) ? await getClient(idOf(q.edit)) : undefined;
   return (
     <>
@@ -17,22 +24,24 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
         <h2>{edit ? "클라이언트 수정" : "새 클라이언트"}</h2>
         <form action={saveClient} className="filters">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
+          <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
           <label>클라이언트명<input name="partner_name" defaultValue={edit?.partner_name ?? ""} readOnly={!!edit} required maxLength={45} /></label>
           <label>코드(ID)<input name="partner_id" defaultValue={edit?.partner_id ?? ""} required maxLength={45} /></label>
           <button className="btn primary" type="submit">저장</button>
-          {edit && <a className="btn" href="/clients">취소</a>}
+          {edit && <a className="btn" href={back}>취소</a>}
           {edit && <small className="muted">코드를 바꾸면 이 클라이언트로 등록된 프로젝트도 새 코드로 함께 바뀝니다.</small>}
         </form>
       </div>
       <form className="filters" method="get">
         <label>찾기<input name="q" defaultValue={q.q ?? ""} placeholder="이름 또는 코드" maxLength={45} /></label>
+        {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>
-        {q.q && <a className="btn" href="/clients">전체 보기</a>}
+        {q.q && <a className="btn" href={"/clients" + qs(sortParams(sort))}>전체 보기</a>}
       </form>
       <div className="tbl-wrap">
         <table>
-          <thead><tr><th>번호</th><th>클라이언트명</th><th>코드</th><th className="n">프로젝트</th><th>관리</th></tr></thead>
+          <thead><tr><th>번호</th><SortTh k="name" ctx={sc}>클라이언트명</SortTh><SortTh k="code" ctx={sc}>코드</SortTh><SortTh k="projects" ctx={sc} className="n">프로젝트</SortTh><th>관리</th></tr></thead>
           <tbody>
             {list.map((c, i) => (
               <tr key={c.num}>
@@ -41,9 +50,10 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                 <td>{c.partner_id}</td>
                 <td className="n">{c.projects}</td>
                 <td className="row-actions">
-                  <a className="btn mini" href={`/clients?edit=${c.num}`}>수정</a>
+                  <a className="btn mini" href={"/clients" + qs({ ...keep, edit: c.num })}>수정</a>
                   <form action={removeClient}>
                     <input type="hidden" name="num" value={c.num} />
+                    <input type="hidden" name="back" value={back} />
                     <DelButton message={`「${c.partner_name ?? ""}」 클라이언트를 삭제하시겠습니까?`} />
                   </form>
                 </td>
