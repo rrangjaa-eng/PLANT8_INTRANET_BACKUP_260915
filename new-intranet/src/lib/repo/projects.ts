@@ -97,8 +97,8 @@ export const PROJECT_SORT: Record<string, string> = {
   quotation: "COALESCE(p.project_quotation, 0)",
   expect: "COALESCE(s.expect_total, 0)",
   execute: "COALESCE(s.execute_total, 0)",
-  // 화면의 수익률과 같은 식 (이익이 없으면 0)
-  rate: "CASE WHEN COALESCE(s.expect_total, 0) > 0 AND COALESCE(s.expect_total, 0) > COALESCE(s.execute_total, 0) THEN (s.expect_total - COALESCE(s.execute_total, 0)) / s.expect_total ELSE 0 END",
+  // 화면의 수익률과 같은 식 (이익이 없으면 0). 소수 넷째 자리에서 잘리지 않게 실수로 나눈다
+  rate: "CASE WHEN COALESCE(s.expect_total, 0) > 0 AND COALESCE(s.expect_total, 0) > COALESCE(s.execute_total, 0) THEN (s.expect_total - COALESCE(s.execute_total, 0)) / CAST(s.expect_total AS DOUBLE) ELSE 0 END",
   // 승인 칸: 오름차순이면 미승인이 먼저
   manager: "CASE WHEN p.confirm_manager = 'Y' THEN 1 ELSE 0 END",
   leader: "CASE WHEN p.confirm_kuckjang = 'Y' THEN 1 ELSE 0 END",
