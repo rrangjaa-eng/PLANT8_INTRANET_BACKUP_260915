@@ -86,20 +86,26 @@ function where(f: CardFilter, me: Member) {
     p.push(...names);
   }
   // 열람 범위(사용자 결정 2026-11-25): 경영관리(대표·관리팀)는 전체.
-  // 그 밖에는 자기 팀 프로젝트와 공통 프로젝트에 쓴 카드만, 행사 없는 일반관리비·접대비는 자기 팀이 쓴 것만.
+  // 그 밖에는 자기 팀 프로젝트와 공통 프로젝트에 쓴 카드만.
+  // 행사 없는 일반관리비·접대비는 사용한 팀이 같은 직원과 등록한 본인만, 사용한 팀이 「대표」인 내역은 대표·관리팀만.
   if (!isMgmt(me)) {
     w.push(`((B.pro_num IS NOT NULL AND ((B.team = ? AND B.subteam = ?) OR B.common_project = 'common'))
-             OR (B.pro_num IS NULL AND A.neo_subteam = ?))`);
-    p.push(me.neo_team ?? "", me.neo_subteam ?? "", me.neo_subteam ?? "");
+             OR (B.pro_num IS NULL AND COALESCE(TRIM(A.neo_subteam),'') <> '대표'
+                 AND ((? <> '' AND TRIM(A.neo_subteam) = ?) OR TRIM(A.writeID) = ?)))`);
+    const sub = (me.neo_subteam ?? "").trim();
+    p.push(me.neo_team ?? "", me.neo_subteam ?? "", sub, sub, me.neo_id);
   }
   return { sql: w.join(" AND "), params: p };
 }
 
 /** 이 사람이 이 사용 내역을 볼 수 있는가 (목록 조회와 같은 규칙) */
-export function canSeeCardUse(me: Member, c: Pick<CardUse, "neo_subteam">, p: { team: string | null; subteam: string | null; common_project: string | null } | null | undefined) {
+export function canSeeCardUse(me: Member, c: Pick<CardUse, "neo_subteam" | "writeID">, p: { team: string | null; subteam: string | null; common_project: string | null } | null | undefined) {
   if (isMgmt(me)) return true;
   if (p) return canSeeProject(me, p);
-  return (c.neo_subteam ?? "").trim() === (me.neo_subteam ?? "").trim() && !!(me.neo_subteam ?? "").trim();
+  const used = (c.neo_subteam ?? "").trim();
+  if (used === "대표") return false;
+  const mine = (me.neo_subteam ?? "").trim();
+  return (!!mine && used === mine) || (c.writeID ?? "").trim() === me.neo_id;
 }
 
 /** 사용 내역 지문에 쓰는 칸 */

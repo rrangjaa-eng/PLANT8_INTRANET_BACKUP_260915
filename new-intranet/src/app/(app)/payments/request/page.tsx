@@ -9,6 +9,7 @@ import { isMgmt } from "@/lib/roles";
 import { LINE_STATUS, parseQuoNums, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxCalcBy } from "@/lib/taxFormula";
+import { accountComplete, partnerAccounts, paymentAccount, syncPartnerAccounts } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
 import { getPayment, PAYMENT_VER, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
 import { partnersByCompany } from "@/lib/repo/masters";
@@ -80,11 +81,21 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
 
   const company = existing?.com_name ?? lines[lines.length - 1]?.quo_company ?? "";
   const lineCompany = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
+  if (!existing) await syncPartnerAccounts();
   const partners = !existing && company ? await partnersByCompany(company) : [];
-  const payees = partners.map((x) => ({ num: x.num, name: x.contact_name ?? "", phone: x.contact_phone || x.contact_hphone || "", account: x.account_number ?? "" }));
-  // 같은 이름의 등록 업체가 여럿이어도 예금주·계좌가 모두 같으면 고를 필요가 없다
-  const distinct = new Set(payees.map((x) => `${x.name}|${x.account}`)).size;
+  const accs = await partnerAccounts(partners.map((x) => x.num));
+  // 은행·계좌번호·예금주가 모두 있는 등록 업체만 지급받을 곳이 된다 (사용자 결정 2026-11-25)
+  const payees = partners
+    .map((x) => ({ num: x.num, name: x.contact_name ?? "", phone: x.contact_phone || x.contact_hphone || "", bank: accs.get(x.num)?.bank ?? "", account: accs.get(x.num)?.account ?? "", holder: accs.get(x.num)?.holder ?? "" }))
+    .filter((x) => accountComplete(x));
+  if (!existing && !payees.length)
+    redirect(withMsg(linesPage, partners.length
+      ? `업체 「${company}」의 은행·계좌번호·예금주 가운데 비어 있는 칸이 있어 지급요청을 만들 수 없습니다. 「업체 등록」에서 세 칸을 채운 뒤 다시 눌러 주세요.`
+      : `「${company}」는 「업체 등록」에 없는 업체라 지급요청을 만들 수 없습니다. 업체 등록에서 은행·계좌번호·예금주와 함께 등록한 뒤 다시 눌러 주세요.`, "error"));
+  // 같은 이름의 등록 업체가 여럿이어도 계좌가 모두 같으면 고를 필요가 없다
+  const distinct = new Set(payees.map((x) => `${x.bank}|${x.account}|${x.holder}`)).size;
   const auto = distinct === 1 ? payees[0] : undefined;
+  const acc = existing ? await paymentAccount(existing.num, existing.pay_account) : { bank: auto?.bank ?? "", account: auto?.account ?? "", holder: auto?.holder ?? "", split: true };
   const writer = existing?.pay_wirteid ? await getMemberById(existing.pay_wirteid.trim()) : me;
   const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num)]) : [[], { admin: "", ceo: "" }];
   // 옛 자료에는 팀장 이름이 비어 있는 승인 건이 있어, 그때는 결재 팀장 계정의 이름을 보여 준다
@@ -164,17 +175,15 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <input type="hidden" name="pro_num" value={p.pro_num} />
         {existing ? <input type="hidden" name="_ver" value={verOf(existing, PAYMENT_VER)} /> : <Once />}
         {!existing && lineNums.map((n) => <input key={n} type="hidden" name="line" value={n} />)}
-        {!existing && !partners.length && (
-          <p className="wide muted noprint">「{company}」는 「업체등록」에 없는 업체라 예금주·계좌를 자동으로 채우지 못했습니다. 직접 적어 주세요. 업체등록에 등록해 두면 다음부터 채워집니다.</p>
-        )}
         <fieldset disabled={!editable} className="wide fields">
           <TaxMoney supply={sumExec} tax={v.tax} pay={existing ? existing.pay_money ?? "" : null} options={taxes} rules={taxRules} />
-          <PayeeFields name={v.pay_name} phone={v.pay_phone} account={v.pay_account} choices={distinct > 1 ? payees : []} />
+          {existing && editable && !accountComplete(acc) && <p className="wide error">은행·계좌번호·예금주 가운데 비어 있는 칸이 있습니다. 예전 계좌 칸 「{existing.pay_account}」을 보고 채워 주세요. 세 칸이 다 있어야 저장됩니다.</p>}
+          <PayeeFields name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} choices={distinct > 1 ? payees : []} />
           <label>지급희망일
             <input type="date" name="pay_date" defaultValue={v.pay_date} min="1990-01-01" max="2100-12-31" />
             {oddDate && <small className="muted">저장된 값 「{existing?.pay_date}」을 날짜로 읽을 수 없습니다. 다시 골라 주세요.</small>}
           </label>
-          <span className="gap span3" />
+          <span className="gap" />
           <label className="wide">세부사항 *<textarea name="pay_remark" defaultValue={v.remark} required rows={4} maxLength={2000} placeholder="무엇에 대한 지급인지 적어 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
         </fieldset>
         {editable && (

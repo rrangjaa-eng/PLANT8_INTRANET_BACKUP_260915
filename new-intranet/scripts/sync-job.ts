@@ -211,7 +211,9 @@ async function fullReplace(
   log("지문 일치: 새 DB의 옛 표가 예전 인트라넷과 같습니다");
   const r = await rehash(o.keepPasswords ? "missing" : "all");
   log(`비밀번호: ${r.made}명 ${o.keepPasswords ? "새로 만듦(바꾼 비밀번호는 둠)" : "예전 인트라넷 것으로 맞춤"}`);
+  // 나눠 둔 은행·계좌·예금주는 시험 자료의 번호에 붙어 있으므로 늘 비운다(업체 쪽은 화면을 열 때 예전 칸에서 다시 나눈다)
   const wipe = [
+    "app_payment_account", "app_partner_account",
     ...(o.keepLogs ? [] : ["app_approval_log", "app_audit_log", "app_mail_log", "app_submit_token", "app_sync_log", "app_project_code_seq"]),
     ...(o.keepSettings ? [] : ["app_setting"]),
   ];
