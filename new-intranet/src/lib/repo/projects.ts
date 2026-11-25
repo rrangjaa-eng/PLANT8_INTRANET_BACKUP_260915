@@ -165,10 +165,63 @@ export async function maxCodeForYear(prefix: string, db: Db = pool()): Promise<n
   return longer.length ? Math.max(...longer) : maxFive;
 }
 
-/** 다음 등록 때 받을 번호 미리보기 (실제 번호는 저장할 때 다시 정한다) */
+let seqReady = false;
+/**
+ * 발번 기록 표가 없으면 만든다(sql/005 와 같은 정의). 배포만 다시 한 서버에서도 바로 동작하게 한다.
+ * 표 만들기는 진행 중인 트랜잭션을 끝내 버리므로, 반드시 트랜잭션을 시작하기 전에 부른다.
+ */
+export async function ensureCodeSeq() {
+  if (seqReady) return;
+  await exec(
+    `CREATE TABLE IF NOT EXISTS app_project_code_seq (
+       prefix VARCHAR(6) NOT NULL PRIMARY KEY,
+       last_no INT NOT NULL,
+       updated_at DATETIME NOT NULL
+     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  );
+  seqReady = true;
+}
+
+/**
+ * 이 해에 지금까지 내준 가장 큰 번호: 남아 있는 프로젝트의 번호와 발번 기록 중 큰 쪽.
+ * 발번 기록(app_project_code_seq)은 프로젝트를 지워도 내려가지 않아, 지운 번호가 다시 나오지 않는다.
+ */
+export async function issuedMax(prefix: string, db: Db = pool()): Promise<number | null> {
+  const live = await maxCodeForYear(prefix, db);
+  const seq = await one<{ last_no: number }>("SELECT last_no FROM app_project_code_seq WHERE prefix = ?", [prefix], db);
+  const kept = seq ? Number(seq.last_no) : null;
+  if (live === null) return kept;
+  return kept === null ? live : Math.max(live, kept);
+}
+
+/** 번호를 내줬거나(등록·복사) 번호가 있던 프로젝트를 지울 때 발번 기록을 올린다 */
+export async function markIssued(code: string, db: Db = pool()) {
+  if (!/^\d{5,9}$/.test(code)) return;
+  await exec(
+    `INSERT INTO app_project_code_seq (prefix, last_no, updated_at) VALUES (?,?,?)
+     ON DUPLICATE KEY UPDATE last_no = GREATEST(last_no, VALUES(last_no)), updated_at = VALUES(updated_at)`,
+    [code.slice(0, 2), Number(code), nowKst()],
+    db,
+  );
+}
+
+/** 번호의 해: 행사 시작일의 해(두 자리). 시작일이 없으면 등록하는 해 */
+export const codePrefixFor = (startDate: string | null | undefined, at: string) => {
+  const d = parseYmd((startDate ?? "").slice(0, 10));
+  return d ? isoOf(d).slice(2, 4) : yearPrefix(at);
+};
+
+/** 다음 등록 때 받을 번호 미리보기 (실제 번호는 저장할 때 다시 정한다). at 의 해 기준 */
 export async function previewNextCode(at: string = nowKst()) {
+  await ensureCodeSeq();
   const prefix = yearPrefix(at);
-  return nextCode(prefix, await maxCodeForYear(prefix));
+  return nextCode(prefix, await issuedMax(prefix));
+}
+
+/** 이 번호를 쓰는 프로젝트가 지금 있는가 (같은 행사를 나눠 등록할 때만 기존 번호를 적을 수 있다) */
+export async function codeInUse(code: string, db: Db = pool()): Promise<boolean> {
+  const list = await rows<{ project_name: string | null }>("SELECT project_name FROM fone_project WHERE project_name LIKE ?", [`%[${code}]%`], db);
+  return list.some((x) => splitCode(x.project_name).code === code);
 }
 
 /**
@@ -228,9 +281,12 @@ export async function insertProject(
   at: string = nowKst(),
 ): Promise<{ id: number; code: string }> {
   const d = projectDates(v.start_date, v.end_date);
+  await ensureCodeSeq();
   return withCodeLock(async (conn) => {
-    const prefix = yearPrefix(at);
-    const code = v.code || nextCode(prefix, await maxCodeForYear(prefix, conn));
+    // 번호의 해는 행사 시작일 기준: 내년에 시작하는 행사는 내년 번호를 받는다
+    const prefix = codePrefixFor(d?.project_edate, at);
+    const code = v.code || nextCode(prefix, await issuedMax(prefix, conn));
+    await markIssued(code, conn);
     const r = await exec(
       INSERT_SQL,
       [
@@ -246,14 +302,14 @@ export async function insertProject(
 }
 
 /**
- * 수정. 번호는 그대로 두고, 직접 적은 번호가 있으면 그 번호로 바꾼다.
+ * 수정. 번호는 한 번 정해지면 바꾸지 않는다(v.code 는 보지 않는다).
  * 행사명·행사일이 바뀌면 법인카드 사용 내역에 복사해 둔 행사명·행사일도 같이 고친다.
  */
 export async function updateProject(proNum: number, v: ProjectInput, invoices: InvoiceItem[] | null = null) {
   const d = projectDates(v.start_date, v.end_date);
   await tx(async (c) => {
     const cur = await getProject(proNum, c);
-    const code = v.code || splitCode(cur?.project_name).code;
+    const code = splitCode(cur?.project_name).code;
     const name = composeName(code, splitCode(v.project_name).rest);
     await exec(
       `UPDATE fone_project SET client=?, client_kor=?, client_name=?, team=?, subteam=?, project_quotation=?,
@@ -281,10 +337,12 @@ export async function updateProject(proNum: number, v: ProjectInput, invoices: I
  * 새 번호를 받고, 승인·계산서는 비우며, 줄은 모두 '페이먼트등록' 상태로 시작한다. 법인카드 줄은 복사하지 않는다.
  */
 export async function copyProject(src: Project, writer: string, at: string = nowKst()): Promise<{ id: number; code: string; lines: number }> {
+  await ensureCodeSeq();
   return withCodeLock(async (conn) => {
-    const prefix = yearPrefix(at);
-    const code = nextCode(prefix, await maxCodeForYear(prefix, conn));
     const edate = parseYmd((src.project_edate ?? "").slice(0, 10));
+    const prefix = codePrefixFor(edate ? isoOf(edate) : null, at);
+    const code = nextCode(prefix, await issuedMax(prefix, conn));
+    await markIssued(code, conn);
     const r = await exec(
       INSERT_SQL,
       [
@@ -355,7 +413,15 @@ export async function childCounts(proNum: number) {
   return { lines: Number(r?.n_lines ?? 0), payments: Number(r?.n_payments ?? 0), cards: Number(r?.n_cards ?? 0) };
 }
 
-export const deleteProject = (proNum: number) => exec("DELETE FROM fone_project WHERE pro_num = ?", [proNum]);
+/** 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다 */
+export const deleteProject = async (proNum: number) => {
+  await ensureCodeSeq();
+  return tx(async (c) => {
+    const cur = await getProject(proNum, c);
+    await markIssued(splitCode(cur?.project_name).code, c);
+    return exec("DELETE FROM fone_project WHERE pro_num = ?", [proNum], c);
+  });
+};
 
 const FLAG = { manager: "confirm_manager", leader: "confirm_kuckjang", admin: "confirm_admin", ceo: "confirm_ceo" } as const;
 
