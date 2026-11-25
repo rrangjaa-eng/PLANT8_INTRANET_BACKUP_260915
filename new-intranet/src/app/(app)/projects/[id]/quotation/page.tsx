@@ -28,7 +28,7 @@ export default async function QuotationPage(props: {
         <h1>견적서 <small className="muted">{p.project_name}</small></h1>
         <div className="row-actions">
           <Link className="btn" href={`/projects/${p.pro_num}/lines`}>페이먼트(실행)</Link>
-          <Link className="btn" href={`/projects/${p.pro_num}/preview`} target="_blank">미리보기</Link>
+          <Link className="btn" href={`/projects/${p.pro_num}/preview`} target="_blank">완료보고서</Link>
           <Link className="btn" href={`/projects/${p.pro_num}/edit`}>프로젝트 정보</Link>
           <Link className="btn" href="/projects">목록</Link>
         </div>
