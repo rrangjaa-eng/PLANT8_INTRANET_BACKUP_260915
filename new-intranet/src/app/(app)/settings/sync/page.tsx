@@ -105,6 +105,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             </ol>
             <div className="inline" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
               <label><input type="checkbox" name="keepSettings" value="Y" defaultChecked={yn(cut?.keep_settings, CUTOVER_DEFAULTS.keepSettings)} /> 시스템 설정(관리자 설정값)을 그대로 둔다</label>
+              <label><input type="checkbox" name="keepAccounts" value="Y" defaultChecked={yn(cut?.keep_accounts, CUTOVER_DEFAULTS.keepAccounts)} /> 이 시스템에서 나누고 채운 업체 은행·계좌번호·예금주를 그대로 둔다 (끄면 예전 인트라넷 계좌 칸에서 다시 나눔)</label>
               <label><input type="checkbox" name="keepPasswords" value="Y" defaultChecked={yn(cut?.keep_passwords, CUTOVER_DEFAULTS.keepPasswords)} /> 이 시스템에서 바꾼 비밀번호를 그대로 둔다 (끄면 예전 인트라넷 비밀번호로 맞춤)</label>
               <label><input type="checkbox" name="keepLogs" value="Y" defaultChecked={yn(cut?.keep_logs, CUTOVER_DEFAULTS.keepLogs)} /> 결재·변경·메일 기록을 그대로 둔다 (끄면 시험하며 쌓인 기록을 지움)</label>
             </div>

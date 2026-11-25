@@ -187,6 +187,34 @@ async function backup(project: string, instance: string) {
  * 남길 것(o): 시스템 설정 / 새 인트라넷에서 바꾼 비밀번호 / 결재·변경·메일·가져오기 기록과 프로젝트 번호 발번 기록
  * 끝나면 app_cutover 에 '끝남'으로 적고, 그 뒤 회차는 아무것도 하지 않는다(자동 가져오기 멈춤).
  */
+/**
+ * 전환 때 업체의 은행·계좌번호·예금주(app_partner_account) 다루기. 옛 표와 구버전 자료를 다시 넣은 뒤에 부른다.
+ * keep: 남아 있는 업체는 새 인트라넷에서 나누고 채운 값을 그대로 두고, 예전 한 칸(fone_partners.account_number)도 그 값으로 맞춘다
+ *       (맞춰 두지 않으면 화면이 "예전 칸이 바뀌었다"고 보고 다시 나눠 채운 값을 덮는다). 시험으로 만들었다 사라진 업체의 값은 치운다.
+ * keep 아님: 모두 비운다(화면을 열 때 예전 칸에서 다시 나눈다).
+ */
+async function tableExists(database: string, table: string) {
+  const [x] = await pool().query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?", [database, table]);
+  return (x as unknown[]).length > 0;
+}
+async function carryPartnerAccounts(database: string, keep: boolean) {
+  if (!(await tableExists(database, "app_partner_account"))) return;
+  const snap = await tableExists(database, "app_partner_account_keep");
+  if (keep && snap) await pool().query("REPLACE INTO app_partner_account SELECT * FROM app_partner_account_keep");
+  if (snap) await pool().query("DROP TABLE app_partner_account_keep");
+  if (!keep) {
+    await pool().query("DELETE FROM app_partner_account");
+    return log("업체 계좌: 나눠 둔 값을 비웠습니다(예전 칸에서 다시 나눕니다)");
+  }
+  const [gone] = await pool().query("DELETE A FROM app_partner_account A LEFT JOIN fone_partners P ON P.num = A.partner_num WHERE P.num IS NULL");
+  const [kept] = await pool().query(
+    `UPDATE fone_partners P JOIN app_partner_account A ON A.partner_num = P.num
+     SET P.account_number = A.raw
+     WHERE A.raw IS NOT NULL AND NOT (COALESCE(A.raw, '') <=> COALESCE(P.account_number, ''))`,
+  );
+  log(`업체 계좌: 나눠 둔 값을 그대로 둠 (이 시스템에서 고친 ${(kept as { affectedRows: number }).affectedRows}곳은 예전 칸도 맞춤, 사라진 업체 ${(gone as { affectedRows: number }).affectedRows}곳 치움)`);
+}
+
 /** 전환이 옛 표를 이미 갈아 끼웠는지 (실패했을 때 안내를 다르게 한다) */
 let replaced = false;
 async function fullReplace(
@@ -195,6 +223,10 @@ async function fullReplace(
 ): Promise<string> {
   log("바꾸기 전 백업을 만듭니다");
   await backup(a.project, a.instance);
+  // 업체 계좌 나눈 값은 바꾸는 동안 화면이 다시 나눠 덮을 수 있어 먼저 따로 떠 둔다(지난 실패 때 떠 둔 것이 있으면 그것이 더 온전하다)
+  if ((await tableExists(a.database, "app_partner_account")) && !(await tableExists(a.database, "app_partner_account_keep"))) {
+    await pool().query("CREATE TABLE app_partner_account_keep AS SELECT * FROM app_partner_account");
+  }
   log(`통째로 바꾸기: gs://${a.bucket}/${a.dump}`);
   if ((await importDump(a.project, a.instance, `gs://${a.bucket}/${a.dump}`, a.database)) === "busy") {
     throw new Error("Cloud SQL에서 다른 작업이 진행 중입니다. 잠시 뒤 다시 실행하세요");
@@ -211,9 +243,9 @@ async function fullReplace(
   log("지문 일치: 새 DB의 옛 표가 예전 인트라넷과 같습니다");
   const r = await rehash(o.keepPasswords ? "missing" : "all");
   log(`비밀번호: ${r.made}명 ${o.keepPasswords ? "새로 만듦(바꾼 비밀번호는 둠)" : "예전 인트라넷 것으로 맞춤"}`);
-  // 나눠 둔 은행·계좌·예금주는 시험 자료의 번호에 붙어 있으므로 늘 비운다(업체 쪽은 화면을 열 때 예전 칸에서 다시 나눈다)
+  // 지급요청서에 나눠 둔 계좌는 시험 자료의 번호에 붙어 있으므로 늘 비운다
   const wipe = [
-    "app_payment_account", "app_partner_account",
+    "app_payment_account",
     ...(o.keepLogs ? [] : ["app_approval_log", "app_audit_log", "app_mail_log", "app_submit_token", "app_sync_log", "app_project_code_seq"]),
     ...(o.keepSettings ? [] : ["app_setting"]),
   ];
@@ -228,6 +260,7 @@ async function fullReplace(
   await writeObject(a.bucket, "state/last-imported.txt", a.latest);
   await writeObject(a.bucket, "state/last-ok.txt", `${a.latest}\n${new Date().toISOString()}`);
   await applyCafe24(log);
+  await carryPartnerAccounts(a.database, o.keepAccounts);
   const at = a.latest.replace(/^sync\/|\.fp\.txt$/g, "");
   const msg = `예전 인트라넷 자료(${at} 덤프, 지문 일치)와 구버전 자료만 남겼습니다. 자동 가져오기는 멈췄습니다.`;
   log(`끝: ${msg}`);
@@ -249,6 +282,7 @@ async function main() {
     keepSettings: process.env.KEEP_SETTINGS ? process.env.KEEP_SETTINGS !== "0" : CUTOVER_DEFAULTS.keepSettings,
     keepPasswords: process.env.KEEP_PASSWORDS ? process.env.KEEP_PASSWORDS === "1" : CUTOVER_DEFAULTS.keepPasswords,
     keepLogs: process.env.KEEP_LOGS ? process.env.KEEP_LOGS === "1" : CUTOVER_DEFAULTS.keepLogs,
+    keepAccounts: process.env.KEEP_ACCOUNTS ? process.env.KEEP_ACCOUNTS !== "0" : CUTOVER_DEFAULTS.keepAccounts,
   };
   const taken = forced ? null : await takeCutover();
 
@@ -265,7 +299,7 @@ async function main() {
   const dump = latest.replace(/\.fp\.txt$/, ".sql.gz");
   if (forced || taken) {
     const o: CutoverOptions = taken
-      ? { keepSettings: taken.keep_settings === 1, keepPasswords: taken.keep_passwords === 1, keepLogs: taken.keep_logs === 1 }
+      ? { keepSettings: taken.keep_settings === 1, keepPasswords: taken.keep_passwords === 1, keepLogs: taken.keep_logs === 1, keepAccounts: taken.keep_accounts !== 0 }
       : envOpts;
     try {
       const msg = await fullReplace({ project, bucket, instance, database, latest, dump, names }, o);

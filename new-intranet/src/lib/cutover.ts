@@ -11,6 +11,7 @@ export type Cutover = {
   keep_settings: number;
   keep_passwords: number;
   keep_logs: number;
+  keep_accounts: number;
   requested_by: string | null;
   requested_name: string | null;
   requested_at: string | null;
@@ -18,9 +19,9 @@ export type Cutover = {
   finished_at: string | null;
   message: string | null;
 };
-export type CutoverOptions = { keepSettings: boolean; keepPasswords: boolean; keepLogs: boolean };
-/** 기본값: 관리자 설정은 두고, 비밀번호는 예전 인트라넷 것으로, 시험하며 쌓인 기록은 지운다 */
-export const CUTOVER_DEFAULTS: CutoverOptions = { keepSettings: true, keepPasswords: false, keepLogs: false };
+export type CutoverOptions = { keepSettings: boolean; keepPasswords: boolean; keepLogs: boolean; keepAccounts: boolean };
+/** 기본값: 관리자 설정과 업체 은행·계좌번호·예금주는 두고, 비밀번호는 예전 인트라넷 것으로, 시험하며 쌓인 기록은 지운다 */
+export const CUTOVER_DEFAULTS: CutoverOptions = { keepSettings: true, keepPasswords: false, keepLogs: false, keepAccounts: true };
 
 const now = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 19).replace("T", " ");
 
@@ -42,6 +43,8 @@ export async function ensureCutoverTable(db: Db = pool()) {
     [],
     db,
   );
+  const col = await one("SELECT 1 AS x FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_cutover' AND COLUMN_NAME = 'keep_accounts'", [], db);
+  if (!col) await exec("ALTER TABLE app_cutover ADD COLUMN keep_accounts TINYINT NOT NULL DEFAULT 1 AFTER keep_logs", [], db);
 }
 
 export async function getCutover(db: Db = pool()): Promise<Cutover | null> {
@@ -55,11 +58,11 @@ export async function requestCutover(by: { neo_id: string; neo_name?: string | n
   if (cur?.status === "done") return "이미 전환이 끝났습니다.";
   if (cur?.status === "requested" || cur?.status === "running") return "이미 전환이 예약되어 있습니다.";
   await exec(
-    `INSERT INTO app_cutover (id, status, keep_settings, keep_passwords, keep_logs, requested_by, requested_name, requested_at, started_at, finished_at, message)
-     VALUES (1, 'requested', ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)
-     ON DUPLICATE KEY UPDATE status = VALUES(status), keep_settings = VALUES(keep_settings), keep_passwords = VALUES(keep_passwords), keep_logs = VALUES(keep_logs),
+    `INSERT INTO app_cutover (id, status, keep_settings, keep_passwords, keep_logs, keep_accounts, requested_by, requested_name, requested_at, started_at, finished_at, message)
+     VALUES (1, 'requested', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)
+     ON DUPLICATE KEY UPDATE status = VALUES(status), keep_settings = VALUES(keep_settings), keep_passwords = VALUES(keep_passwords), keep_logs = VALUES(keep_logs), keep_accounts = VALUES(keep_accounts),
        requested_by = VALUES(requested_by), requested_name = VALUES(requested_name), requested_at = VALUES(requested_at), started_at = NULL, finished_at = NULL, message = NULL`,
-    [o.keepSettings ? 1 : 0, o.keepPasswords ? 1 : 0, o.keepLogs ? 1 : 0, by.neo_id, by.neo_name ?? null, now()],
+    [o.keepSettings ? 1 : 0, o.keepPasswords ? 1 : 0, o.keepLogs ? 1 : 0, o.keepAccounts ? 1 : 0, by.neo_id, by.neo_name ?? null, now()],
   );
   return null;
 }
@@ -87,10 +90,10 @@ export async function finishCutover(ok: boolean, message: string) {
 export async function recordCutoverDone(message: string, o: CutoverOptions) {
   await ensureCutoverTable();
   await exec(
-    `INSERT INTO app_cutover (id, status, keep_settings, keep_passwords, keep_logs, requested_at, started_at, finished_at, message)
-     VALUES (1, 'done', ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO app_cutover (id, status, keep_settings, keep_passwords, keep_logs, keep_accounts, requested_at, started_at, finished_at, message)
+     VALUES (1, 'done', ?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE status = 'done', finished_at = VALUES(finished_at), message = VALUES(message)`,
-    [o.keepSettings ? 1 : 0, o.keepPasswords ? 1 : 0, o.keepLogs ? 1 : 0, now(), now(), now(), message.slice(0, 1000)],
+    [o.keepSettings ? 1 : 0, o.keepPasswords ? 1 : 0, o.keepLogs ? 1 : 0, o.keepAccounts ? 1 : 0, now(), now(), now(), message.slice(0, 1000)],
   );
 }
 
