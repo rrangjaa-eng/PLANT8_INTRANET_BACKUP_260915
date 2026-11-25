@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { isMgmt, ALL_SUBTEAMS, teamOfSubteam, type Member } from "@/lib/roles";
+import { isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
+import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject } from "@/lib/rules";
 import { parseInvoices, PROJECT_VER, splitProjectDate, type Project } from "@/lib/repo/projects";
 import { activeSubteams } from "@/lib/repo/members";
@@ -25,7 +27,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const { code, rest } = splitCode(p?.project_name);
   const can = !p || canEditProject(me, p);
   // 팀 선택 칸: 지금 직원이 있는 팀만 (없는 팀을 골라 아무도 못 보는 프로젝트가 생기지 않게)
-  const order = ALL_SUBTEAMS as readonly string[];
+  const order = allSubteamsOf(await getSettings());
   const teams = [...new Set([...active, p?.subteam ?? ""].filter(Boolean))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
   const myTeam = p ? `${p.team ?? ""} · ${p.subteam ?? ""}` : `${me.neo_team ?? ""} · ${me.neo_subteam ?? ""}`;
   const clientGone = !!p?.client && !clients.some((c) => c.partner_id === p.client);

@@ -2,7 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp, won } from "@/lib/form";
-import { isMgmt, TEAMS, ALL_SUBTEAMS } from "@/lib/roles";
+import { isMgmt, TEAMS } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
+import { allSubteamsOf } from "@/lib/settingsRules";
 import { canDeleteProject, profitRate, projectActions, type ProjectAction } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
 import { listProjects, projectTotals, projectYears, type ProjectFilter, type Totals } from "@/lib/repo/projects";
@@ -13,7 +15,6 @@ import { ConfirmButton } from "@/components/Confirm";
 import { Once } from "@/components/Once";
 import { copyProjectAction, projectApprove, removeProject } from "./actions";
 
-const PER = 20;
 /** 목록 칸 안의 짧은 이름: 누구 승인인지는 칸 머리가 말해 준다 */
 const ACTION_SHORT: Record<ProjectAction, string> = { manager: "요청", leader: "승인", admin: "승인", ceo: "승인", ceoCancel: "취소" };
 const ACTION_LABEL: Record<ProjectAction, string> = {
@@ -45,6 +46,9 @@ function TotalRow({ label, t }: { label: string; t: Totals }) {
 export default async function ProjectsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const me = await requireUser();
   const q = sp(await searchParams);
+  const st = await getSettings();
+  const PER = st.perProjects;
+  const ALL_SUBTEAMS = allSubteamsOf(st);
   const thisYear = String(new Date(Date.now() + 9 * 3600e3).getUTCFullYear());
   const f: ProjectFilter = {
     // 주소에 년도가 없으면 올해, "전체"는 all

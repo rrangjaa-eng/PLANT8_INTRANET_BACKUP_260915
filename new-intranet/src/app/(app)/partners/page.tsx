@@ -5,12 +5,12 @@ import { Once } from "@/components/Once";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { ConfirmButton } from "@/components/Confirm";
+import { getSettings } from "@/lib/settings";
 import { removePartner, savePartner } from "./actions";
-
-const PER = 30;
 
 export default async function PartnersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = sp(await searchParams);
+  const PER = (await getSettings()).perPartners;
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
   const [list, total] = await Promise.all([listPartners(q.q ?? "", (page - 1) * PER, PER), countPartners(q.q ?? "")]);
   const lastPage = Math.max(1, Math.ceil(total / PER));

@@ -4,11 +4,11 @@ import { redirect } from "next/navigation";
 import { SignJWT, jwtVerify } from "jose";
 import { getMemberByNo } from "./repo/members";
 import type { Member } from "./roles";
-import { isMgmt } from "./roles";
+import { isAdminTeam, isMgmt } from "./roles";
 import { qs, safePath, stripMsg } from "./form";
+import { getSettings } from "./settings";
 
 const COOKIE = "p8_session";
-const MAX_AGE = 60 * 60 * 24; // 24시간 (옛 인트라넷과 같게)
 
 function secret(): Uint8Array {
   const s = process.env.SESSION_SECRET;
@@ -17,6 +17,8 @@ function secret(): Uint8Array {
 }
 
 export async function startSession(neoNo: number) {
+  // 로그인 유지 시간: 시스템 설정 (기본 24시간, 옛 인트라넷과 같게)
+  const MAX_AGE = (await getSettings()).sessionHours * 3600;
   const token = await new SignJWT({ no: neoNo })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -67,5 +69,12 @@ export async function requireUser(): Promise<Member> {
 export async function requireMgmt(): Promise<Member> {
   const m = await requireUser();
   if (!isMgmt(m)) redirect("/projects?error=" + encodeURIComponent("경영관리만 쓸 수 있는 메뉴입니다."));
+  return m;
+}
+
+/** 시스템 설정·변경 기록: 관리팀 계정만 (대표 포함 다른 사람은 볼 수 없다) */
+export async function requireAdminTeam(): Promise<Member> {
+  const m = await requireUser();
+  if (!isAdminTeam(m)) redirect("/projects?error=" + encodeURIComponent("관리팀만 쓸 수 있는 메뉴입니다."));
   return m;
 }

@@ -6,7 +6,7 @@ import { idOf, won, withMsg } from "@/lib/form";
 import { verOf } from "@/lib/action";
 import { toIso } from "@/lib/dates";
 import { isMgmt } from "@/lib/roles";
-import { LINE_STATUS, parseQuoNums, paymentEditable, paymentRequestable, projectLocked, TAX_OPTIONS, toInt } from "@/lib/rules";
+import { LINE_STATUS, parseQuoNums, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { getLines } from "@/lib/repo/lines";
 import { getPayment, PAYMENT_VER, paymentForLine, signers } from "@/lib/repo/payments";
 import { partnersByCompany } from "@/lib/repo/masters";
@@ -19,6 +19,7 @@ import { ConfirmButton } from "@/components/Confirm";
 import { MoneyInput } from "@/components/MoneyInput";
 import { PayeeFields } from "@/components/PayeeFields";
 import { Once } from "@/components/Once";
+import { getSettings } from "@/lib/settings";
 import { savePaymentAction } from "../actions";
 
 const ACTION: Record<string, string> = {
@@ -108,7 +109,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const lastReject = [...log].reverse().find((l) => l.reason && ["leaderReject", "adminReject", "ceoReset"].includes(l.action));
   const moneyDiffers = !!existing && toInt(existing.pay_money) !== sumExec;
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
-  const taxes = (TAX_OPTIONS as readonly string[]).includes(v.tax) ? TAX_OPTIONS : [...TAX_OPTIONS, v.tax];
+  const taxOptions = (await getSettings()).taxOptions;
+  // 목록에서 뺀 옛 구분이 적힌 요청서는 그 값을 그대로 보여 준다
+  const taxes = taxOptions.includes(v.tax) ? taxOptions : [...taxOptions, v.tax];
 
   return (
     <div className="report">

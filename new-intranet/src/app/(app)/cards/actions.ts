@@ -1,4 +1,5 @@
 "use server";
+import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
@@ -92,20 +93,28 @@ export async function saveCardUse(fd: FormData) {
       if (p && c.event_num !== p.pro_num && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 행사로는 옮길 수 없습니다.");
       checkVer(fd, c, CARD_VER);
       await updateCardUse(c.num, v, items[0]);
+      await audit(me, { kind: "card", action: "수정", num: c.num, pro: p?.pro_num, title: `${v.card_gbn} · ${items[0].reason}`, before: c, after: await getCardUse(c.num) });
       redirect(withMsg(safePath(str(fd, "back", 1000), "/cards"), p ? "수정했습니다. 프로젝트 실행가에도 반영됐습니다." : "수정했습니다."));
     }
     if (!p) {
       if (items.length > 5) throw new FormError("한 번에 다섯 줄까지 등록할 수 있습니다.");
       const glist = `/cards?kind=${encodeURIComponent(gubun)}`;
       if (!(await firstTime(fd))) redirect(withMsg(glist, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-      await insertCardUses(v, items, me.neo_id);
+      for (const id of await insertCardUses(v, items, me.neo_id)) {
+        const neo = await getCardUse(id);
+        await audit(me, { kind: "card", action: "추가", num: id, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo, note: gubun });
+      }
       redirect(withMsg(glist, `${gubun} ${items.length}건 등록했습니다. (이 구분만 보는 중)`));
     }
     if (projectLocked(p)) throw new FormError("관리팀 승인이 끝난 행사에는 법카 사용을 붙일 수 없습니다. 다른 행사를 고르거나 관리팀에 문의해 주세요.");
     if (items.length > 5) throw new FormError("한 번에 다섯 줄까지 등록할 수 있습니다.");
     const list = `/cards?event_num=${p.pro_num}`;
     if (!(await firstTime(fd))) redirect(withMsg(list, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    await insertCardUses(v, items, me.neo_id);
+    const ids = await insertCardUses(v, items, me.neo_id);
+    for (const id of ids) {
+      const neo = await getCardUse(id);
+      await audit(me, { kind: "card", action: "추가", num: id, pro: p.pro_num, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo });
+    }
     redirect(withMsg(list, `${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다. (이 행사에 등록된 내역만 보는 중)`));
   }, "/cards");
 }
@@ -119,6 +128,7 @@ export async function removeCardUse(fd: FormData) {
     const p = c.event_num ? await getProject(c.event_num) : undefined;
     if (!canDeleteCardUse(me, c, p ?? null)) throw new FormError("등록한 사람만, 프로젝트 승인요청 전에만 지울 수 있습니다.");
     await deleteCardUse(c.num);
+    await audit(me, { kind: "card", action: "삭제", num: c.num, pro: c.event_num, title: `${c.card_gbn ?? ""} · ${c.used_reason ?? ""}`, before: c });
     redirect(withMsg(back, c.event_num ? "삭제했습니다. 프로젝트 실행가에서도 뺐습니다." : "삭제했습니다."));
   }, "/cards");
 }

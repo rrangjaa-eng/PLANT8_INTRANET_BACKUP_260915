@@ -5,11 +5,14 @@ import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, INT_MAX, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
 import { checkVer, firstTime, run } from "@/lib/action";
 import { cmpYmd, dotOf, parseYmd } from "@/lib/dates";
-import { ALL_SUBTEAMS, isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
+import { isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
+import { audit } from "@/lib/audit";
+import { allSubteamsOf } from "@/lib/settingsRules";
 import { canDeleteProject, canEditProject, projectActions, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  childCounts, codeInUse, copyProject, deleteProject, insertProject, PROJECT_VER, resetProjectFlags, setProjectFlag, splitProjectDate, updateProject,
+  childCounts, codeInUse, copyProject, deleteProject, getProject, insertProject, PROJECT_VER, resetProjectFlags, setProjectFlag, splitProjectDate, updateProject,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
@@ -25,7 +28,7 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
   let team: string, subteam: string;
   if (isMgmt(me)) {
     subteam = str(fd, "subteam", 45);
-    const allowed = new Set<string>([...(await activeSubteams()), ...ALL_SUBTEAMS, cur?.subteam ?? ""]);
+    const allowed = new Set<string>([...(await activeSubteams()), ...allSubteamsOf(await getSettings()), cur?.subteam ?? ""]);
     if (!subteam || !allowed.has(subteam)) throw new FormError("담당 팀을 골라 주세요.");
     team = cur && (cur.subteam ?? "") === subteam && cur.team ? cur.team : teamOfSubteam(subteam);
   } else if (cur) {
@@ -135,10 +138,13 @@ export async function saveProject(fd: FormData) {
     if (cur) {
       checkVer(fd, cur, PROJECT_VER);
       await updateProject(cur.pro_num, v, invoices);
+      await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: cur, after: await getProject(cur.pro_num) });
       redirect(withMsg(list, `프로젝트를 수정했습니다. (${cur.project_name ?? ""})`));
     }
     if (!(await firstTime(fd))) redirect(withMsg(list, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const made = await insertProject(v, me.neo_id, invoices);
+    const neo = await getProject(made.id);
+    await audit(me, { kind: "project", action: "추가", num: made.id, pro: made.id, title: neo?.project_name ?? v.project_name, after: neo });
     redirect(withMsg(list, `프로젝트를 등록했습니다. 번호 [${made.code}]`));
   }, "/projects");
 }
@@ -188,6 +194,7 @@ export async function removeProject(fd: FormData) {
     if (c.lines || c.payments || c.cards)
       throw new FormError(`견적 줄 ${c.lines}건, 지급요청 ${c.payments}건, 법카 ${c.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`);
     await deleteProject(proNum);
+    await audit(me, { kind: "project", action: "삭제", num: proNum, pro: proNum, title: p.project_name ?? "", before: p });
     redirect(withMsg(back, "삭제했습니다."));
   }, "/projects");
 }
@@ -200,6 +207,7 @@ export async function copyProjectAction(fd: FormData) {
     const p = await projectFor(me, num(fd, "pro_num"));
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 복사했습니다. 목록에서 새 프로젝트를 확인해 주세요."));
     const made = await copyProject(p, me.neo_id);
+    await audit(me, { kind: "project", action: "복사", num: made.id, pro: made.id, title: (await getProject(made.id))?.project_name ?? "", note: `원본: ${p.project_name ?? ""} (번호 ${p.pro_num}), 견적 줄 ${made.lines}건 복사` });
     redirect(withMsg(`/projects/${made.id}/edit`, `복사했습니다. 새 번호 [${made.code}], 견적 줄 ${made.lines}건. 행사명·행사일을 고쳐 저장해 주세요.`));
   }, "/projects");
 }
