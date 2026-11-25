@@ -11,6 +11,10 @@ import { getCardUse } from "@/lib/repo/cards";
 import { deleteLine, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput } from "@/lib/repo/lines";
 import { paymentForLine } from "@/lib/repo/payments";
 import { CATE1_ETC } from "@/lib/repo/masters";
+import { audit } from "@/lib/audit";
+
+const lineTitle = (l: Pick<Line, "cate1_name" | "cate2_name" | "quo_company"> | undefined) =>
+  [l?.cate1_name, l?.cate2_name, l?.quo_company].map((x) => (x ?? "").trim()).filter(Boolean).join(" / ") || "견적 줄";
 
 const MAX_AMOUNT = 999_999_999_999_999;
 
@@ -82,9 +86,15 @@ export async function addQuoteLines(fd: FormData) {
     });
     if (!list.length) throw new FormError("등록할 줄이 없습니다. 대분류와 단가를 적어 주세요.");
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    await tx(async (c) => {
-      for (const v of list) await insertLine(p.pro_num, v, me.neo_id, c);
+    const ids = await tx(async (c) => {
+      const out: number[] = [];
+      for (const v of list) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
+      return out;
     });
+    for (const id of ids) {
+      const neo = await getLine(id);
+      await audit(me, { kind: "line", action: "추가", num: id, pro: p.pro_num, title: lineTitle(neo), after: neo, note: "사전 견적 줄" });
+    }
     redirect(withMsg(back, `견적 줄 ${list.length}건을 등록했습니다.`));
   }, "/projects");
 }
@@ -115,11 +125,14 @@ export async function saveLine(fd: FormData) {
       if (!lineEditable(line, p)) redirect(withMsg(back, "지급요청이 진행 중이거나 승인된 줄은 고칠 수 없습니다.", "error"));
       checkVer(fd, line, LINE_VER);
       await updateLine(lineNum, v, me.neo_id);
+      await audit(me, { kind: "line", action: "수정", num: lineNum, pro: p.pro_num, title: lineTitle(line), before: line, after: await getLine(lineNum) });
       redirect(withMsg(back, "수정했습니다." + (await boundNote(p.pro_num, [lineNum]))));
     }
     if (projectLocked(p)) throw new FormError("관리팀·대표 승인이 끝난 프로젝트에는 줄을 더할 수 없습니다.");
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    await insertLine(p.pro_num, v, me.neo_id);
+    const madeNum = await insertLine(p.pro_num, v, me.neo_id);
+    const made = await getLine(madeNum);
+    await audit(me, { kind: "line", action: "추가", num: madeNum, pro: p.pro_num, title: lineTitle(made), after: made });
     redirect(withMsg(back, "등록했습니다."));
   }, "/projects");
 }
@@ -156,6 +169,8 @@ export async function saveLinesBulk(fd: FormData) {
     await tx(async (c) => {
       for (const ch of changes) await updateLineCells(ch.line.num, ch.v, me.neo_id, c);
     });
+    for (const ch of changes)
+      await audit(me, { kind: "line", action: "수정", num: ch.line.num, pro: p.pro_num, title: lineTitle(ch.line), before: ch.line, after: await getLine(ch.line.num) });
     redirect(withMsg(back, `${changes.length}줄을 저장했습니다.` + (await boundNote(p.pro_num, changes.map((c) => c.line.num)))));
   }, "/projects");
 }
@@ -174,6 +189,7 @@ export async function removeLine(fd: FormData) {
     const pay = await paymentForLine(p.pro_num, line.num);
     if (pay) throw new FormError(`지급요청서(P.NO ${pay.num})에 묶인 줄입니다. 지급요청서를 먼저 지워 주세요.`);
     await deleteLine(line.num);
+    await audit(me, { kind: "line", action: "삭제", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line });
     redirect(withMsg(back, "삭제했습니다."));
   }, "/projects");
 }

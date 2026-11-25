@@ -20,6 +20,7 @@
 | 법인카드 사용 | `/cards`, `/cards/new` | card |
 | 보유 법인카드·직원 현황(경영관리) | `/cards/master`, `/members` | card/cardlist, member |
 | 클라이언트·업체·내 정보 | `/clients`, `/partners`, `/profile` | client, partner, member |
+| 시스템 설정·비용 분류 관리·변경 기록(관리팀만) | `/settings`, `/settings/categories`, `/settings/audit` | 없음 (새로 만듦) |
 
 ## 옛 시스템과 일부러 다르게 한 것
 
@@ -46,7 +47,7 @@ docker run -d --name mysql8 -e MYSQL_ROOT_PASSWORD=devroot -p 3306:3306 mysql:8.
 # 옛 덤프를 올린 뒤
 cp .env.example .env.local   # DB_PASSWORD, SESSION_SECRET(32자 이상) 채우기
 npm ci
-npm run db:migrate           # 새 표 3개 + 비밀번호 해시 생성
+npm run db:migrate           # 새 표(app_*) + 비밀번호 해시 생성
 npm run dev                  # http://localhost:3000
 ```
 
@@ -57,6 +58,11 @@ npm run typecheck
 npm test                     # 업무 규칙 + 로컬 DB 흐름(만든 자료는 지움)
 npm run db:verify            # 분석산출물/프로젝트_손익_요약.csv와 프로젝트별 금액·결재 대조
 ```
+
+7. 시스템 설정(관리팀만): 옛 코드에 박혀 있던 값(목록 년도 2025~2029, 팀 목록, 결재란 이름, 세금 구분과 구분별 계산식(예: 사업소득 「공급가 * 0.967」, 기타소득 「공급가 * 0.78」), 로그인 유지 시간 등)과
+   DB에 직접 넣던 비용 대·소분류, 반려 메일 서버를 화면에서 바꿉니다. 값은 `app_setting` 표에 있고, 없는 값은 옛 인트라넷과 같은 기본값을 씁니다.
+8. 변경 기록(관리팀만): 프로젝트·견적 줄·지급요청·법인카드·클라이언트·업체·직원·설정·비용 분류의 추가·수정·삭제와 결재(승인요청·승인·반려), 로그인을
+   `app_audit_log` 표에 누가·언제·무엇을·전→후 값으로 남깁니다. 비밀번호 값은 남기지 않고, 화면에서 고치거나 지울 수 없습니다.
 
 ## Google Cloud에 올리기 (오늘 데이터로, SSH 키 없이)
 
@@ -78,7 +84,8 @@ SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`로 덤프를 받아 `set
 
 - 옮기는 DB는 인트라넷 DB(`PLANT8_INTRANET`) 하나입니다. 같은 RDS의 다른 DB(행사 사이트용)는 이 인트라넷이 쓰지 않아 옮기지 않습니다.
 - 실제로 넘어가는 날에는 옛 인트라넷 입력을 멈추고 2·3을 한 번 더 돌린 뒤 도메인을 바꿉니다. 도메인·운영 DB 변경은 담당자 승인 뒤에 합니다.
-- 반려 메일을 보내려면 Cloud Run에 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `MAIL_FROM` 환경 변수와 `SMTP_PASS` 비밀 값을 더합니다.
+- 반려 메일을 보내려면 관리팀 계정으로 「시스템 설정 → 반려 메일」에 메일 서버를 적고 시험 발송으로 확인합니다. (Cloud Run 환경 변수 `SMTP_HOST` 등을 써도 되며, 화면에 적은 값이 먼저입니다)
+- 새 표 `app_setting`·`app_audit_log`는 `npm run db:migrate`가 만들고, 빠뜨려도 처음 쓸 때 스스로 만듭니다. 동기화 작업은 `app_` 표를 건드리지 않습니다.
 - 모든 직원이 새 시스템에 로그인되는 걸 확인한 뒤에만 평문 비밀번호를 비웁니다: 프록시를 켠 상태에서 `npx tsx scripts/migrate.ts --clear-plaintext`.
 
 ## 넘어가기 전까지 15분마다 자동 동기화 (AWS 설정 변경 없이)

@@ -1,18 +1,22 @@
 "use server";
+import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireMgmt } from "@/lib/session";
 import { activeMgmtCount, deleteMember, getMemberById, insertMember, setPassword, updateMember, getMemberByNo } from "@/lib/repo/members";
 import { FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
-import { ALL_SUBTEAMS, SUBTEAMS, teamOfSubteam } from "@/lib/roles";
+import { teamOfSubteam } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
+import { allSubteamsOf, type Settings } from "@/lib/settingsRules";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function read(fd: FormData) {
+/** cur = 고치는 직원의 지금 값: 팀 목록에서 뺀 팀·역할이어도 그대로 두는 것은 허용한다 */
+function read(fd: FormData, st: Settings, cur?: { neo_subteam: string | null; neo_manager: string | null }) {
   const neo_subteam = str(fd, "neo_subteam", 45);
-  if (!(ALL_SUBTEAMS as readonly string[]).includes(neo_subteam)) throw new FormError("팀을 골라 주세요.");
+  if (!allSubteamsOf(st).includes(neo_subteam) && !(cur && neo_subteam && neo_subteam === (cur.neo_subteam ?? "").trim())) throw new FormError("팀을 골라 주세요.");
   const neo_manager = str(fd, "neo_manager", 45);
-  if (neo_manager && neo_manager !== "admin" && neo_manager !== "ceo" && !(SUBTEAMS as readonly string[]).includes(neo_manager))
+  if (neo_manager && neo_manager !== "admin" && neo_manager !== "ceo" && !st.teams.includes(neo_manager) && !(cur && neo_manager === (cur.neo_manager ?? "").trim()))
     throw new FormError("결재 역할을 다시 골라 주세요.");
   const v = {
     neo_name: text(fd, "neo_name", 45, "이름"),
@@ -29,8 +33,8 @@ function read(fd: FormData) {
   return v;
 }
 
-function checkPass(pass: string) {
-  if (pass.length < 4) throw new FormError("비밀번호는 4자 이상으로 해 주세요.");
+function checkPass(pass: string, min: number) {
+  if (pass.length < min) throw new FormError(`비밀번호는 ${min}자 이상으로 해 주세요.`);
   if (Buffer.byteLength(pass, "utf8") > 72) throw new FormError("비밀번호가 너무 깁니다. 72자(한글은 24자) 안으로 해 주세요.");
 }
 
@@ -40,11 +44,12 @@ export async function saveMember(fd: FormData) {
   return run(fd, async () => {
     const me = await requireMgmt();
     const no = num(fd, "neo_no");
-    const v = read(fd);
+    const st = await getSettings();
+    const cur = no ? await getMemberByNo(no) : undefined;
+    const v = read(fd, st, cur);
     const pass = String(fd.get("neo_pass") ?? "");
-    if (pass) checkPass(pass);
+    if (pass) checkPass(pass, st.passMin);
     if (no) {
-      const cur = await getMemberByNo(no);
       if (!cur) redirect(withMsg("/members", "이미 삭제된 직원입니다.", "error"));
       const stays = v.neo_team === "경영관리" && v.neo_auth !== 0;
       // 자기 계정을 막거나 경영관리에서 빼면 저장하자마자 이 화면에서 쫓겨난다 (자기 계정 삭제를 막는 것과 같은 까닭)
@@ -53,13 +58,15 @@ export async function saveMember(fd: FormData) {
       if (!stays && (await activeMgmtCount(no)) === 0) throw new FormError(LAST);
       await updateMember(no, v);
       if (pass) await setPassword(cur.neo_id, pass);
+      await audit(me, { kind: "member", action: "수정", num: no, title: `${v.neo_name} (${cur.neo_id})`, before: cur, after: await getMemberByNo(no), note: pass ? "비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined });
       redirect(withMsg("/members", `${v.neo_name} 직원 정보를 저장했습니다.${pass ? " 비밀번호도 바꿨습니다." : ""}`));
     }
     if (!v.neo_id || !pass) throw new FormError("새 직원은 아이디와 비밀번호가 필요합니다.");
     if (!/^[A-Za-z0-9._-]+$/.test(v.neo_id)) throw new FormError("아이디는 영문·숫자와 . _ - 만 쓸 수 있습니다.");
     if (!(await firstTime(fd))) redirect(withMsg("/members", "이미 등록되었습니다."));
     if (await getMemberById(v.neo_id)) throw new FormError("이미 있는 아이디입니다. 다른 아이디를 적어 주세요.");
-    await insertMember(v, pass);
+    const madeNo = await insertMember(v, pass);
+    await audit(me, { kind: "member", action: "추가", num: madeNo, title: `${v.neo_name} (${v.neo_id})`, after: v });
     redirect(withMsg("/members", `${v.neo_name} 직원을 등록했습니다.`));
   }, "/members");
 }
@@ -73,6 +80,7 @@ export async function removeMember(fd: FormData) {
     if (!cur) redirect(withMsg("/members", "이미 삭제된 직원입니다."));
     if ((await activeMgmtCount(no)) === 0) throw new FormError(LAST);
     await deleteMember(no);
+    await audit(me, { kind: "member", action: "삭제", num: no, title: `${cur.neo_name} (${cur.neo_id})`, before: cur });
     redirect(withMsg("/members", `${cur.neo_name} 직원을 삭제했습니다. 이 직원이 등록한 프로젝트·지급요청은 그대로 남습니다.`));
   }, "/members");
 }

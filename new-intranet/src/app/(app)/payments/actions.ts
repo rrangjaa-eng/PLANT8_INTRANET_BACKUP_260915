@@ -4,10 +4,10 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, FormError, idOf, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
 import { checkVer, firstTime, run } from "@/lib/action";
-import { dotOf, parseYmd } from "@/lib/dates";
+import { dotOf, isoOf, parseYmd, toIso } from "@/lib/dates";
 import { isMgmt, type Member } from "@/lib/roles";
 import {
-  parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, requestTransition, TAX_OPTIONS,
+  parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
 import { getLines } from "@/lib/repo/lines";
@@ -16,6 +16,10 @@ import {
   applyPaymentAction, deletePayment, getPayment, PAYMENT_VER, paymentForLine, paymentVisible, requestPayment, savePayment, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
+import { getSettings } from "@/lib/settings";
+import { audit } from "@/lib/audit";
+import { resolveReason } from "@/lib/reasons";
+import { dateReasonOf, deleteDateReason, saveDateReason } from "@/lib/repo/paymentNotes";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
 import { accountComplete, paymentAccount, prepareAccounts, savePaymentAccount } from "@/lib/repo/accounts";
 
@@ -81,7 +85,17 @@ export async function savePaymentAction(fd: FormData) {
     };
     if (input.pay_money === "0") throw new FormError("지급 금액을 적어 주세요.");
     if (!input.remark) throw new FormError("세부사항을 적어 주세요. 무엇에 대한 지급인지 알 수 있어야 합니다.");
-    if (input.tax && !(TAX_OPTIONS as readonly string[]).includes(input.tax)) throw new FormError("세금 구분을 다시 골라 주세요.");
+    const st = await getSettings();
+    // 지급희망일을 적으면 사유를 고른다 (사용자 결정 2026-11-25). 사유 없이 저장된 옛 요청서는 날짜를 그대로 두는 동안 그냥 둔다.
+    const prevReason = existing ? await dateReasonOf(existing.num) : "";
+    let dateReason = "";
+    if (date) {
+      const pick = str(fd, "date_reason_pick", 80);
+      dateReason = resolveReason(pick, text(fd, "date_reason_text", 200, "지급희망일 사유"), st.payDateReasons);
+      const untouchedOld = !!existing && !prevReason && toIso(existing.pay_date) === isoOf(date);
+      if (!dateReason && !untouchedOld) throw new FormError(pick ? "지급희망일 사유를 적어 주세요." : "지급희망일을 적으면 사유를 골라 주세요.");
+    }
+    if (input.tax && !st.taxOptions.includes(input.tax) && input.tax !== (existing?.tax ?? "").trim()) throw new FormError("세금 구분을 다시 골라 주세요.");
     if (existing) checkVer(fd, existing, PAYMENT_VER);
 
     const wantRequest = str(fd, "intent") === "request";
@@ -101,6 +115,14 @@ export async function savePaymentAction(fd: FormData) {
       actor: me,
     });
     await savePaymentAccount(id, acc);
+    if (dateReason !== prevReason) await saveDateReason(id, dateReason);
+    const saved = await getPayment(id);
+    await audit(me, {
+      kind: "payment", action: existing ? "수정" : "추가", num: id, pro: proNum,
+      title: `P.NO ${id} · ${saved?.com_name ?? ""} · ${p.project_name ?? ""}`,
+      ...(existing ? { before: existing, after: saved } : { after: saved }),
+      note: dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : undefined,
+    });
     redirect(withMsg(`/payments/request?num=${id}`, wantRequest ? "저장하고 승인요청했습니다." : "저장했습니다. 아직 승인요청 전입니다. 「승인요청」을 눌러야 결재가 시작됩니다."));
   }, "/payments");
 }
@@ -142,6 +164,7 @@ const MAIL: Record<MailResult, string> = {
   sent: " 작성자에게 반려 메일을 보냈습니다.",
   noaddr: " 작성자 메일 주소가 등록되어 있지 않아 메일은 보내지 못했습니다. 작성자에게 직접 알려 주세요.",
   nosmtp: " 메일 발송 설정이 아직 없어 메일은 보내지 않았습니다. 작성자에게 직접 알려 주세요.",
+  off: " 반려 메일을 꺼 두어 메일은 보내지 않았습니다. 작성자에게 직접 알려 주세요.",
   failed: " 메일 발송에 실패했습니다. 작성자에게 직접 알려 주세요.",
 };
 const yes = (v: string | null) => (v ?? "").trim() === "Y";
@@ -158,9 +181,11 @@ export async function decidePayment(fd: FormData) {
     await projectFor(me, p.pro_num);
     const action = str(fd, "action") as PaymentAction;
     if (action === "delete" || !(action in DONE)) throw new FormError("알 수 없는 결재입니다.");
-    const reason = text(fd, "reason", 1000, "반려 사유");
     const t = paymentTransition(action);
-    if (t.needsReason && !reason) throw new FormError("반려 사유를 적어 주세요.");
+    // 반려 사유는 시스템 설정에 등록된 목록에서 고른다. 「기타(직접 입력)」일 때만 적은 글을 쓴다 (사용자 결정 2026-11-25)
+    const reasonPick = str(fd, "reason_pick", 80);
+    const reason = t.needsReason ? resolveReason(reasonPick, text(fd, "reason", 1000, "반려 사유"), (await getSettings()).rejectReasons) : "";
+    if (t.needsReason && !reason) throw new FormError(reasonPick ? "반려 사유를 적어 주세요." : "반려 사유를 골라 주세요.");
     const stale = "이미 처리된 결재입니다. 화면을 새로 불러왔습니다.";
     if (!paymentActions(me, p).includes(action)) {
       if (already(p, action)) redirect(withMsg(back, stale));
@@ -193,6 +218,8 @@ export async function removePayment(fd: FormData) {
     if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 작성자는 팀장 승인 전까지, 경영관리는 대표 승인 전까지 지울 수 있습니다.");
     const done = await deletePayment(p.num, me);
     if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 지울 수 없습니다.", "error"));
+    await deleteDateReason(done.num);
+    await audit(me, { kind: "payment", action: "삭제", num: done.num, pro: done.pro_num, title: `P.NO ${done.num} · ${done.com_name ?? ""}`, before: done });
     redirect(withMsg(after(p.pro_num), "지급요청서를 삭제했습니다. 줄은 다시 '페이먼트등록' 상태가 됐습니다."));
   }, "/payments");
 }
