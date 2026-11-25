@@ -35,7 +35,7 @@ export function PayeeFields(props: { name: string; phone: string; account: strin
       )}
       <label>예금주<input name="pay_name" value={name} onChange={(e) => setName(e.target.value)} maxLength={45} /></label>
       <label>연락처<input name="pay_phone" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={45} /></label>
-      <label className="wide">계좌 (은행·계좌번호, 45자까지)
+      <label className="span2">계좌 (은행·계좌번호, 45자까지)
         <input name="pay_account" value={account} onChange={(e) => setAccount(e.target.value)} />
         {account.length > 45 && <small className="error">지금 {account.length}자입니다. 45자까지만 저장됩니다. 은행과 계좌번호만 남기고 줄여 주세요.</small>}
       </label>

@@ -69,15 +69,15 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <td>{m.neo_id}</td>
                 <td>{m.neo_team}</td>
                 <td>{m.neo_subteam}</td>
-                <td>{managerLabel(m.neo_manager)}</td>
+                <td>{m.neo_manager ? managerLabel(m.neo_manager) : <span className="muted">-</span>}</td>
                 <td>{m.neo_mail || <span className="chip warn">없음</span>}</td>
                 <td>{Number(m.neo_auth) === 0 ? <span className="chip bad">차단</span> : <span className="chip ok">허용</span>}</td>
                 <td>{m.enter_date ? String(m.enter_date).slice(0, 16) : <span className="muted">없음</span>}</td>
                 <td className="row-actions">
-                  <a className="btn small" href={`/members?edit=${m.neo_no}`}>수정</a>
+                  <a className="btn mini" href={`/members?edit=${m.neo_no}`}>수정</a>
                   <form action={removeMember}>
                     <input type="hidden" name="neo_no" value={m.neo_no} />
-                    <ConfirmButton message={`${m.neo_name} 직원을 삭제하시겠습니까?`} className="btn small danger">삭제</ConfirmButton>
+                    <ConfirmButton message={`${m.neo_name} 직원을 삭제하시겠습니까?`} className="btn mini line-danger">삭제</ConfirmButton>
                   </form>
                 </td>
               </tr>

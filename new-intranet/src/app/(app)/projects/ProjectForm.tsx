@@ -35,7 +35,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
       <input type="hidden" name="pro_num" value={p?.pro_num ?? ""} />
       {p ? <input type="hidden" name="_ver" value={verOf(p, PROJECT_VER)} /> : <Once />}
       {!can && <p className="wide flash error">관리팀·대표 승인이 끝난 프로젝트입니다. 내용은 경영관리만 고칠 수 있습니다.</p>}
-      <fieldset disabled={!can} className="wide form-grid">
+      <fieldset disabled={!can} className="wide fields">
         <label>클라이언트 *
           <select name="client" defaultValue={clientGone ? "" : p?.client ?? ""} required>
             <option value="">선택</option>
@@ -66,16 +66,16 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         </label>
         <label>프로젝트 번호
           <input name="code" defaultValue={code} placeholder={p ? "" : `자동 (예상 ${next})`} inputMode="numeric" maxLength={8} />
-          <small className="muted">{p ? "바꿀 때만 고치세요." : "비우면 자동으로 매깁니다. 앞 두 자리는 행사 연도가 아니라 등록하는 해입니다. 같은 행사를 나눠 등록할 때만 기존 번호를 적으세요."}</small>
         </label>
-        <label className="wide">행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
+        <label className="span3">행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
+        <small className="wide muted hint">{p ? "프로젝트 번호는 바꿀 때만 고치세요." : "프로젝트 번호는 비우면 자동으로 매깁니다. 앞 두 자리는 행사 연도가 아니라 등록하는 해입니다. 같은 행사를 나눠 등록할 때만 기존 번호를 적으세요."}</small>
         <label>행사 시작일 {oddDate ? "" : "*"}
           <input type="date" name="start_date" defaultValue={start} required={!oddDate} min="1990-01-01" max="2100-12-31" />
           {oddDate && <small className="muted">저장된 행사일: {p?.project_date ? `「${p.project_date}」` : "없음"}. 날짜를 고르면 바뀌고, 비워 두면 그대로 둡니다.</small>}
         </label>
         <label>행사 종료일<input type="date" name="end_date" defaultValue={end} min="1990-01-01" max="2100-12-31" /></label>
-        <label className="wide">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
-        <label className="wide">규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
+        <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
+        <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적 금액<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
         <label>PO 여부
           <select name="po_gbn" defaultValue={p?.po_gbn === "Y" ? "Y" : "N"}>
@@ -83,9 +83,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
             <option value="Y">있음</option>
           </select>
         </label>
-        <label>PO 번호<input name="po_number" defaultValue={p?.po_number ?? ""} maxLength={45} />
-          <small className="muted">PO 여부가 「있음」일 때만 저장됩니다.</small>
-        </label>
+        <label>PO 번호<input name="po_number" defaultValue={p?.po_number ?? ""} maxLength={45} placeholder="PO 여부가 「있음」일 때만 저장" /></label>
         <label className="wide">설명<textarea name="description" defaultValue={p?.description ?? ""} rows={4} maxLength={5000} /></label>
         {mgmt && (
           <fieldset className="wide">

@@ -280,6 +280,7 @@ th.grp { padding: 3px; border-bottom-color: #b5b5b5; }
 .chip.no { color: #6b6b6b; white-space: nowrap; }
 /* 바로가기 단추 묶음: 두 줄 두 칸으로 가지런히 */
 td.row-actions.go { text-align: center; white-space: normal; width: 116px; min-width: 116px; }
+td.row-actions.go .btn.mini { padding: 0 4px; }
 td.row-actions.go > * { margin: 1px; }
 /* 표 안 작은 단추: 옛 화면의 작은 글자 단추처럼 낮고 좁게. 반려·삭제는 빨간 테두리만(화면이 빨갛게 덮이지 않게) */
 .btn.mini { padding: 0 6px; font-size: 12px; line-height: 18px; min-width: 0; }
@@ -307,3 +308,25 @@ table.entry th:first-child { width: 30px; }
 .lines-tbl .cell.calc:not(input) { background: transparent; }
 .lines-tbl .pay { padding: 1px 4px; font-size: 12px; line-height: 18px; }
 .lines-tbl td { padding: 3px; }
+
+/* 등록·수정 양식: 4칸 격자에 맞춰 칸을 정렬한다 (칸 폭이 제각각이라 줄이 들쭉날쭉하던 것) */
+.form-grid fieldset.fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 16px; max-width: 1000px; border: 0; padding: 0; margin: 0; align-items: start; }
+.fields > .wide { grid-column: 1 / -1; }
+.fields > .span2 { grid-column: span 2; }
+.fields > .span3 { grid-column: span 3; }
+.fields input, .fields select, .fields textarea { width: 100%; }
+.fields > small.hint { margin-top: -6px; }
+.fields > fieldset { max-width: none; }
+@media (max-width: 900px) {
+  .form-grid fieldset.fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fields > .span3 { grid-column: 1 / -1; }
+  .fields > .gap { display: none; }
+}
+@media print { .fields > .gap { display: none; } }
+/* 잠긴 양식(승인 뒤 읽기 전용): 흐린 글자 대신 읽을 수 있는 진한 글자 */
+fieldset[disabled] input, fieldset[disabled] select, fieldset[disabled] textarea { color: #222; opacity: 1; -webkit-text-fill-color: #222; background: #f1f1f1; border-color: #ccc; }
+/* 직원·내정보 양식: 입력 칸이 화면 끝까지 늘어나지 않게 */
+.form { grid-template-columns: 96px minmax(0, 340px); max-width: none; gap: 6px 12px; }
+.form .label { color: #333; font-weight: 700; font-size: 12px; }
+/* 목록의 「관리」 칸은 단추 폭만큼만 */
+td.row-actions:not(.go) { width: 1%; white-space: nowrap; }
