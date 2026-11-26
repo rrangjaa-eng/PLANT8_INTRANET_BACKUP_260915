@@ -5,6 +5,7 @@ import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { NavLinks } from "@/components/NavLinks";
 import { getSettings } from "@/lib/settings";
 import { RailToggle } from "@/components/RailToggle";
+import { TabBar } from "@/components/TabBar";
 import { logoutAction } from "../login/actions";
 
 function Avatar({ size }: { size: number }) {
@@ -39,6 +40,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // 「내정보수정」도 관리팀만 (사용자 결정 2026-11-25: 다른 직원의 이름·비밀번호는 관리팀이 직원현황에서 고친다)
     ...(isAdminTeam(me) ? [{ href: "/settings", label: "시스템 설정", icon: "gear" as const }, { href: "/settings/audit", label: "변경 기록", icon: "pen" as const }, { href: "/profile", label: "내정보수정", icon: "gear" as const }] : []),
   ];
+  // 휴대폰 폭의 아래쪽 메뉴: 결재·조회에 쓰는 네 화면은 바로, 나머지는 「전체」에 모은다. PC 왼쪽 메뉴는 그대로다
+  const tabs = [
+    { href: "/inbox", label: "결재 대기", icon: "check" as const },
+    { href: "/projects", label: "프로젝트", icon: "folder" as const },
+    { href: "/payments", label: "지급요청", icon: "pen" as const },
+    { href: "/cards", label: "법인카드", icon: "card" as const },
+  ];
+  const more = items.filter((i) => !tabs.some((t) => t.href === i.href));
   return (
     <div className="shell" data-rail={rail}>
       <header className="topbar">
@@ -62,6 +71,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <main className="main">
         <div className="box">{children}</div>
       </main>
+      <TabBar tabs={tabs} more={more} />
     </div>
   );
 }

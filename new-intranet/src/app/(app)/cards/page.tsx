@@ -16,6 +16,7 @@ import { removeCardUse } from "./actions";
 import { DelButton } from "@/components/DelButton";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
+import { FilterFold } from "@/components/FilterFold";
 
 
 /** 법인카드 사용 내역 (옛 card/index) */
@@ -57,12 +58,13 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const teamOptions = [...new Set([...teams, f.team ?? ""].filter(Boolean))];
   const eventLocked = !!event && projectLocked(event);
   return (
-    <>
+    <div className="m-page">
       <div className="head">
         <h1>법인카드 사용</h1>
         <Link className="btn primary" href={`/cards/new${f.event_num && !eventLocked ? `?event_num=${f.event_num}` : ""}`}>사용 등록</Link>
       </div>
       <Flash q={q} />
+      <FilterFold id="ff-cards" on={filtered} />
       <form className="panel filters" method="get">
         <label>구분<select name="kind" defaultValue={f.kind ?? ""}><option value="">전체</option><option value="event">행사관련 사용내역</option>{CARD_GENERAL.map((k) => <option key={k}>{k}</option>)}</select></label>
         <label>사용한 팀<select name="team" defaultValue={f.team ?? ""}><option value="">전체</option>{teamOptions.map((t) => <option key={t}>{t}</option>)}</select></label>
@@ -88,7 +90,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
           </div>
         )}
       </div>
-      <div className="tbl-wrap tbl-cyan">
+      <div className="tbl-wrap tbl-cyan m-cards m-carduses">
         <table>
           <thead>
             <tr><th>번호</th><SortTh k="kind" ctx={sc}>구분</SortTh><SortTh k="cate" ctx={sc}>대분류<br /><span className="sub">소분류</span></SortTh><SortTh k="used" ctx={sc}>사용일</SortTh><SortTh k="company" ctx={sc}>업체</SortTh><SortTh k="card" ctx={sc}>카드</SortTh><SortTh k="writer" ctx={sc}>등록자</SortTh><SortTh k="user" ctx={sc}>사용자</SortTh><SortTh k="edate" ctx={sc}>행사일</SortTh><SortTh k="event" ctx={sc}>행사명</SortTh><SortTh k="money" ctx={sc} className="n">금액</SortTh><th>사용 내용</th><th>삭제</th></tr>
@@ -99,16 +101,16 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
               const canEdit = canEditCardUse(me, c, flags);
               return (
                 <tr key={c.num}>
-                  <td>{total - (page - 1) * PER - i}</td>
-                  <td className="nowrap">{kindOf(c.gubun) ? <span className="chip info">{kindOf(c.gubun)}</span> : "행사"}</td>
-                  <td>{c.cate1_name}{c.cate2_name ? <span className="sub">{c.cate2_name}</span> : null}</td><td className="nowrap">{showDates(c.used_date)}</td>
-                  <td className="wrap">{canEdit ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>
-                  <td>{cards.find((k) => k.card_num === c.card_gbn)?.card_name ?? c.card_gbn}</td>
-                  <td className="nowrap">{c.writer}</td><td className="nowrap">{c.used_name}</td><td className="nowrap">{showDates(c.project_name != null ? eventDateOf(c.project_date) : c.event_date)}</td>
-                  <td className="wrap">{c.event_num ? <Link href={`/projects/${c.event_num}/lines`}>{c.project_name ?? c.event_tit}</Link> : c.event_tit}</td>
-                  <td className="n">{won(c.used_money)}</td>
-                  <td className="wrap">{c.used_remark}</td>
-                  <td>
+                  <td className="m-hide">{total - (page - 1) * PER - i}</td>
+                  <td className="nowrap m-no">{kindOf(c.gubun) ? <span className="chip info">{kindOf(c.gubun)}</span> : "행사"}</td>
+                  <td data-l="분류">{c.cate1_name}{c.cate2_name ? <span className="sub">{c.cate2_name}</span> : null}</td><td className="nowrap" data-l="사용일">{showDates(c.used_date)}</td>
+                  <td className="wrap m-title">{canEdit ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>
+                  <td data-l="카드">{cards.find((k) => k.card_num === c.card_gbn)?.card_name ?? c.card_gbn}</td>
+                  <td className="nowrap" data-l="등록자">{c.writer}</td><td className="nowrap" data-l="사용자">{c.used_name}</td><td className="nowrap" data-l="행사일">{showDates(c.project_name != null ? eventDateOf(c.project_date) : c.event_date)}</td>
+                  <td className="wrap m-full" data-l="행사명">{c.event_num ? <Link href={`/projects/${c.event_num}/lines`}>{c.project_name ?? c.event_tit}</Link> : c.event_tit}</td>
+                  <td className="n m-money">{won(c.used_money)}</td>
+                  <td className="wrap m-full" data-l="사용 내용">{c.used_remark}</td>
+                  <td className="m-del">
                     {canDeleteCardUse(me, c, flags) && (
                       <form action={removeCardUse}>
                         <input type="hidden" name="num" value={c.num} />
@@ -120,11 +122,11 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                 </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={13} className="c muted">{filtered ? "조건에 맞는 사용 내역이 없습니다. 「초기화」를 눌러 조건을 지워 보세요." : "등록된 사용 내역이 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={13} className="c muted m-full">{filtered ? "조건에 맞는 사용 내역이 없습니다. 「초기화」를 눌러 조건을 지워 보세요." : "등록된 사용 내역이 없습니다."}</td></tr>}
           </tbody>
         </table>
       </div>
       <Pager base="/cards" page={page} total={total} per={PER} params={params} />
-    </>
+    </div>
   );
 }

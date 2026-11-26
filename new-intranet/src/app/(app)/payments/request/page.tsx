@@ -159,7 +159,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const taxes = taxOptions.includes(v.tax) ? taxOptions : [...taxOptions, v.tax];
 
   return (
-    <div className={existing ? "report has-print" : "report"}>
+    <div className={existing ? "report has-print m-page" : "report m-page"}>
       {existing && (
         <PaymentPrint
           no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={showDates(p.project_date)} place={p.project_place ?? ""}
@@ -206,15 +206,15 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         {existing && <><dt>등록일</dt><dd>{showDate(existing.app_date)}</dd></>}
         {existing && due && <><dt>지급예정일</dt><dd>{showDate(due)}</dd></>}
       </dl>
-      <table className="tbl-cyan">
+      <table className="tbl-cyan m-lines">
         <thead><tr><th>번호</th><th>항목</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="n">실행가</th></tr></thead>
         <tbody>
           {lines.map((l) => (
-            <tr key={l.num}><td>{l.num}</td><td>{l.cate1_name} / {l.cate2_name}</td><td className="n">{won(l.quo_price ?? 0)}</td><td className="n">{won(l.quo_soo ?? 0)}</td><td className="n">{won(l.quo_day ?? 0)}</td><td className="n">{won(l.quo_expect ?? 0)}</td><td className="n">{won(l.quo_execute ?? 0)}</td></tr>
+            <tr key={l.num}><td className="m-hide">{l.num}</td><td className="m-title">{l.cate1_name} / {l.cate2_name}</td><td className="n" data-l="단가">{won(l.quo_price ?? 0)}</td><td className="n" data-l="수량">{won(l.quo_soo ?? 0)}</td><td className="n" data-l="일">{won(l.quo_day ?? 0)}</td><td className="n" data-l="견적가">{won(l.quo_expect ?? 0)}</td><td className="n" data-l="실행가">{won(l.quo_execute ?? 0)}</td></tr>
           ))}
-          {existing && lines.length !== lineNums.length && <tr><td colSpan={7} className="c error">이 요청서에 묶인 줄 가운데 지워진 줄이 있습니다. 요청서를 삭제하고 다시 만들어 주세요.</td></tr>}
+          {existing && lines.length !== lineNums.length && <tr><td colSpan={7} className="c error m-title">이 요청서에 묶인 줄 가운데 지워진 줄이 있습니다. 요청서를 삭제하고 다시 만들어 주세요.</td></tr>}
         </tbody>
-        <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n">{won(sumExpect)}</td><td className="n">{won(sumExec)}</td></tr></tfoot>
+        <tfoot><tr className="total"><td colSpan={5} className="m-title">합계</td><td className="n" data-l="견적가">{won(sumExpect)}</td><td className="n" data-l="실행가">{won(sumExec)}</td></tr></tfoot>
       </table>
 
       <form action={savePaymentAction} className="panel form-grid">

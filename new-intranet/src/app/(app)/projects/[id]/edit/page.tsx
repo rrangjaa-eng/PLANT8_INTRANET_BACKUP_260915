@@ -20,7 +20,7 @@ export default async function EditProjectPage(props: {
   const p = await projectFor(me, idOf(id));
   const log = await approvalLog("project", p.pro_num);
   return (
-    <>
+    <div className="m-page">
       <div className="head">
         <h1>프로젝트 수정 <small className="muted">#{p.pro_num}</small></h1>
         <div className="row-actions">
@@ -39,6 +39,6 @@ export default async function EditProjectPage(props: {
           </ul>
         </div>
       )}
-    </>
+    </div>
   );
 }

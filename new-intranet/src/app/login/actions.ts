@@ -5,6 +5,7 @@ import { getMemberById, verifyLogin } from "@/lib/repo/members";
 import { endSession, startSession } from "@/lib/session";
 import { qs, safePath, str } from "@/lib/form";
 import { run } from "@/lib/action";
+import { homePath } from "@/lib/device";
 
 export async function loginAction(fd: FormData) {
   return run(fd, async () => {
@@ -25,7 +26,7 @@ export async function loginAction(fd: FormData) {
     }
     await startSession(m.neo_no);
     await audit(m, { kind: "login", action: "로그인", num: m.neo_no, title: `${m.neo_name} (${m.neo_id})` });
-    redirect(next || "/projects");
+    redirect(next || (await homePath()));
   }, "/login", { duringCutover: true });
 }
 

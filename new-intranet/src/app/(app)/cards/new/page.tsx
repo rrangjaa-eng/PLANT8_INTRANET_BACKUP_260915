@@ -7,10 +7,10 @@ export default async function NewCardUsePage({ searchParams }: { searchParams: P
   const me = await requireUser();
   const q = sp(await searchParams);
   return (
-    <>
+    <div className="m-page">
       <div className="head"><h1>법인카드 사용 등록</h1></div>
       <Flash q={q} />
       <CardForm me={me} eventNum={idOf(q.event_num) || undefined} />
-    </>
+    </div>
   );
 }
