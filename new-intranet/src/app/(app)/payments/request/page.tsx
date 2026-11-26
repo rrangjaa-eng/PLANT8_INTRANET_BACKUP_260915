@@ -96,9 +96,13 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 은행·계좌번호·예금주가 모두 있는 등록 업체만 지급받을 곳이 된다 (사용자 결정 2026-11-25)
   const payees = partners
     .map((x) => ({ num: x.num, name: x.contact_name ?? "", phone: x.contact_phone || x.contact_hphone || "", bank: accs.get(x.num)?.bank ?? "", account: accs.get(x.num)?.account ?? "", holder: accs.get(x.num)?.holder ?? "" }))
-    .filter((x) => accountComplete(x));
+    // 예전 한 칸을 기계가 나눈 값 가운데 「확인 필요」(번호가 둘이거나 나누기 애매한 것)는 사람이 업체 등록에서 확인·저장하기 전까지 쓰지 않는다
+    .filter((x) => accountComplete(x) && Number(accs.get(x.num)?.sure ?? 0) === 1);
+  const unsure = partners.some((x) => { const a = accs.get(x.num); return !!a && !a.sure && accountComplete({ bank: a.bank, account: a.account, holder: a.holder }); });
   if (!existing && !payees.length)
-    redirect(withMsg(linesPage, partners.length
+    redirect(withMsg(linesPage, unsure
+      ? `업체 「${company}」의 계좌는 예전 자료를 자동으로 나눈 값이라 확인이 필요합니다. 「업체 등록」에서 은행·계좌번호·예금주를 확인하고 저장한 뒤 다시 눌러 주세요.`
+      : partners.length
       ? `업체 「${company}」의 은행·계좌번호·예금주 가운데 비어 있는 칸이 있어 지급요청을 만들 수 없습니다. 「업체 등록」에서 세 칸을 채운 뒤 다시 눌러 주세요.`
       : `「${company}」는 「업체 등록」에 없는 업체라 지급요청을 만들 수 없습니다. 업체 등록에서 은행·계좌번호·예금주와 함께 등록한 뒤 다시 눌러 주세요.`, "error"));
   // 같은 이름의 등록 업체가 여럿이어도 계좌가 모두 같으면 고를 필요가 없다

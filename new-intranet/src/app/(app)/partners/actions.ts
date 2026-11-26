@@ -35,10 +35,11 @@ export async function savePartner(fd: FormData) {
     if (id) {
       const cur = await getPartner(id);
       if (!cur) redirect(withMsg(back, "이미 삭제된 업체입니다.", "error"));
-      const moved = await updatePartner(id, v);
+      const { moved, locked } = await updatePartner(id, v);
+      const lockedNote = locked ? ` 승인이 끝난 프로젝트의 줄 ${locked}건은 예전 업체명 그대로 두었습니다. 그 줄의 지급요청을 올리려면 경영관리가 페이먼트 화면에서 업체명을 고쳐야 합니다.` : "";
       await savePartnerAccount(id, acc);
-      await audit(me, { kind: "partner", action: "수정", num: id, title: v.company, before: cur, after: await getPartner(id), note: moved ? `견적 줄 ${moved}건의 업체명도 함께 바꿈` : undefined });
-      redirect(withMsg(back, (moved ? `저장했습니다. 지급요청 전인 견적 줄 ${moved}건의 업체명도 새 이름으로 바꿨습니다.` : "저장했습니다.") + long));
+      await audit(me, { kind: "partner", action: "수정", num: id, title: v.company, before: cur, after: await getPartner(id), note: moved || locked ? `견적 줄 ${moved}건의 업체명도 함께 바꿈` + (locked ? `, 승인이 끝난 프로젝트의 줄 ${locked}건은 그대로 둠` : "") : undefined });
+      redirect(withMsg(back, (moved ? `저장했습니다. 지급요청 전인 견적 줄 ${moved}건의 업체명도 새 이름으로 바꿨습니다.` : "저장했습니다.") + lockedNote + long));
     }
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
     const made = await insertPartner(v);

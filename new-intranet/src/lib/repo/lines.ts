@@ -151,11 +151,11 @@ export async function updateLineCells(
 /** 줄 내용 지문에 쓰는 칸 (두 사람이 같은 줄을 고칠 때 덮어쓰기 막기) */
 export const LINE_VER = ["cate1_num", "cate1_name", "cate2_num", "cate2_name", "quo_price", "quo_soo", "quo_day", "quo_execute", "quo_company", "quo_remark", "pay_status"];
 
-/** 업체명만 채운다 (승인이 끝난 프로젝트의 업체 빈 줄). 그사이 누가 채웠으면 false */
-export async function fillLineCompany(num: number, company: string, writer: string): Promise<boolean> {
+/** 업체명만 고친다 (승인이 끝난 프로젝트의 줄). 화면에서 본 업체명(was)이 그사이 바뀌었으면 false */
+export async function fixLineCompany(num: number, was: string, company: string, writer: string): Promise<boolean> {
   const r = await exec(
-    "UPDATE QUOTATION_LINE SET quo_company = ?, writeID = ? WHERE num = ? AND (quo_company IS NULL OR TRIM(quo_company) = '')",
-    [company, writer, num],
+    "UPDATE QUOTATION_LINE SET quo_company = ?, writeID = ? WHERE num = ? AND TRIM(COALESCE(quo_company, '')) = ?",
+    [company, writer, num, was.trim()],
   );
   return r.affectedRows > 0;
 }

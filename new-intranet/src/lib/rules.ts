@@ -98,12 +98,12 @@ export function lineEditable(line: { pay_status: string | null }, project: Pick<
 }
 
 /**
- * 승인이 끝난 프로젝트의 업체명이 빈 줄: 지급요청을 올릴 수 없는데 줄도 고칠 수 없으므로, 경영관리가 업체명만 채울 수 있다.
- * (아직 지급요청서를 쓰지 않은 줄만. 다른 칸은 바꾸지 않는다)
+ * 승인이 끝난 프로젝트의 줄은 고칠 수 없다. 그런데 업체명이 비었거나 업체 등록의 이름과 달라지면 지급요청도 올릴 수 없으므로,
+ * 경영관리가 업체명만 고칠 수 있다. (아직 지급요청서를 쓰지 않은 줄만. 다른 칸은 바꾸지 않는다)
  */
-export function canFillCompany(m: Member, line: { pay_status: string | null; quo_company: string | null }, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) {
+export function canFixCompany(m: Member, line: { pay_status: string | null }, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) {
   const st = (line.pay_status ?? LINE_STATUS.registered).trim();
-  return isMgmt(m) && projectLocked(project) && !(line.quo_company ?? "").trim() && (st === LINE_STATUS.registered || st === "페이먼트");
+  return isMgmt(m) && projectLocked(project) && (st === LINE_STATUS.registered || st === "페이먼트");
 }
 
 /* ───────── 지급요청 3단 결재 ───────── */

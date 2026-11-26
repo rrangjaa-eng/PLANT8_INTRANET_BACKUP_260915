@@ -14,7 +14,8 @@ const at = (c1: number) => `${BASE}?c1=${c1}`;
 const FIXED = "「기타」는 직접 적는 칸을 여는 고정 분류라 바꾸거나 지울 수 없습니다.";
 
 function nameOf(fd: FormData, label: string): string {
-  const v = text(fd, "title", 100, label);
+  // 저장 칸이 45자다 (REPORT_CATEGORY1.cate_title, REPORT_CATEGORY2.SUBCATE_TIT, QUOTATION_LINE.cate1_name)
+  const v = text(fd, "title", 45, label);
   if (!v) throw new FormError(`${label}을 적어 주세요.`);
   return v;
 }
