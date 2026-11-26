@@ -4,7 +4,7 @@ import { idOf, sp } from "@/lib/form";
 import { showStamp, toIso } from "@/lib/dates";
 import { AUDIT_SORT, auditActors, listAudit, type AuditFilter } from "@/lib/audit";
 import { SortTh, type SortCtx } from "@/components/SortTh";
-import { parseSort, sortParams } from "@/lib/sort";
+import { parseSort } from "@/lib/sort";
 
 import { ACTIONS, fieldLabel, KIND_LABEL, parseDetail } from "@/lib/auditLabels";
 import { Flash } from "@/components/Flash";

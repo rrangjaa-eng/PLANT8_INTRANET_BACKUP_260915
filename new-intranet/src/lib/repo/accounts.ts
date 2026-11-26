@@ -8,37 +8,6 @@ import { accountComplete, joinAccount, parseAccount, type Account } from "../ban
  *  - 자동 가져오기는 app_ 표를 건드리지 않는다. 옛 인트라넷에서 업체 계좌가 바뀌어 들어오면(raw 가 달라지면)
  *    그 업체만 다시 나눈다(옛 인트라넷에서 고친 값이 더 새것이므로).
  */
-let ready = false;
-async function ensureTables(db: Db = pool()) {
-  if (ready) return;
-  await exec(
-    `CREATE TABLE IF NOT EXISTS app_partner_account (
-       partner_num INT NOT NULL PRIMARY KEY,
-       bank VARCHAR(30) NOT NULL DEFAULT '',
-       account_no VARCHAR(40) NOT NULL DEFAULT '',
-       holder VARCHAR(100) NOT NULL DEFAULT '',
-       raw VARCHAR(100) NULL,
-       sure TINYINT NOT NULL DEFAULT 0,
-       note VARCHAR(100) NOT NULL DEFAULT '',
-       updated_at DATETIME NOT NULL
-     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
-    [],
-    db,
-  );
-  await exec(
-    `CREATE TABLE IF NOT EXISTS app_payment_account (
-       pay_num INT NOT NULL PRIMARY KEY,
-       bank VARCHAR(30) NOT NULL DEFAULT '',
-       account_no VARCHAR(40) NOT NULL DEFAULT '',
-       holder VARCHAR(100) NOT NULL DEFAULT '',
-       updated_at DATETIME NOT NULL
-     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
-    [],
-    db,
-  );
-  ready = true;
-}
-
 export type PartnerAccount = Account & { partner_num: number; raw: string | null; sure: number; note: string };
 
 /**
@@ -46,7 +15,6 @@ export type PartnerAccount = Account & { partner_num: number; raw: string | null
  * 반환: 이번에 새로 나눈 업체 수
  */
 export async function syncPartnerAccounts(): Promise<number> {
-  await ensureTables();
   const todo = await rows<{ num: number; account_number: string | null }>(
     `SELECT P.num, P.account_number FROM fone_partners P LEFT JOIN app_partner_account A ON A.partner_num = P.num
      WHERE A.partner_num IS NULL OR NOT (COALESCE(A.raw, '') <=> COALESCE(P.account_number, ''))`,
@@ -66,7 +34,6 @@ export async function syncPartnerAccounts(): Promise<number> {
 }
 
 export async function partnerAccounts(nums: number[]): Promise<Map<number, PartnerAccount>> {
-  await ensureTables();
   if (!nums.length) return new Map();
   const list = await rows<{ partner_num: number; bank: string; account_no: string; holder: string; raw: string | null; sure: number; note: string }>(
     `SELECT * FROM app_partner_account WHERE partner_num IN (${nums.map(() => "?").join(",")})`,
@@ -77,7 +44,6 @@ export async function partnerAccounts(nums: number[]): Promise<Map<number, Partn
 
 /** 업체 저장 때: 세 칸을 따로 저장하고 옛 칸에는 한 줄로 */
 export async function savePartnerAccount(partnerNum: number, a: Account, db: Db = pool()) {
-  await ensureTables(db);
   const joined = joinAccount(a).slice(0, 100);
   await exec("UPDATE fone_partners SET account_number = ? WHERE num = ?", [joined, partnerNum], db);
   await exec(
@@ -90,7 +56,6 @@ export async function savePartnerAccount(partnerNum: number, a: Account, db: Db 
 
 /** 지급요청서의 은행·계좌번호·예금주: 나눠 둔 값이 있으면 그것, 없으면(옛 자료) 한 칸을 나눠 보여 준다 */
 export async function paymentAccount(payNum: number, payAccount: string | null): Promise<Account & { split: boolean }> {
-  await ensureTables();
   const r = await one<{ bank: string; account_no: string; holder: string }>("SELECT bank, account_no, holder FROM app_payment_account WHERE pay_num = ?", [payNum]);
   if (r) return { bank: r.bank, account: r.account_no, holder: r.holder, split: true };
   const x = parseAccount(payAccount);
@@ -98,7 +63,6 @@ export async function paymentAccount(payNum: number, payAccount: string | null):
 }
 
 export async function savePaymentAccount(payNum: number, a: Account, db: Db = pool()) {
-  await ensureTables(db);
   await exec(
     `INSERT INTO app_payment_account (pay_num, bank, account_no, holder, updated_at) VALUES (?,?,?,?,?)
      ON DUPLICATE KEY UPDATE bank=VALUES(bank), account_no=VALUES(account_no), holder=VALUES(holder), updated_at=VALUES(updated_at)`,
@@ -107,5 +71,4 @@ export async function savePaymentAccount(payNum: number, a: Account, db: Db = po
   );
 }
 
-export const prepareAccounts = () => ensureTables();
 export { accountComplete };

@@ -6,7 +6,7 @@ import { deletePartner, getPartner, insertPartner, partnerLineCount, updatePartn
 import { FormError, num, safePath, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
-import { prepareAccounts, savePartnerAccount } from "@/lib/repo/accounts";
+import { savePartnerAccount } from "@/lib/repo/accounts";
 
 export async function savePartner(fd: FormData) {
   return run(fd, async () => {
@@ -32,7 +32,6 @@ export async function savePartner(fd: FormData) {
     if (!v.company) throw new FormError("업체명을 입력해 주세요.");
     const missing = [!acc.bank && "은행", !acc.account && "계좌번호", !acc.holder && "예금주"].filter(Boolean);
     const long = missing.length ? ` ${missing.join("·")}이(가) 비어 있어 이 업체로는 지급요청을 만들 수 없습니다.` : "";
-    await prepareAccounts();
     if (id) {
       const cur = await getPartner(id);
       if (!cur) redirect(withMsg(back, "이미 삭제된 업체입니다.", "error"));

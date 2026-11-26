@@ -1,6 +1,6 @@
 import { exec, nowKst, one, rows } from "../db";
 import type { Member } from "../roles";
-import { ensureExtraTables, yearSql } from "./extraTables";
+import { yearSql } from "./extraTables";
 
 /**
  * 회계 원장 대조표 (사용자 결정 2026-11-26).
@@ -29,7 +29,6 @@ const COLS = `p.pro_num, p.project_name, p.project_date, p.project_edate, p.invo
 
 /** 그 해 대조표에 적힌 프로젝트. search 는 행사명 일부 */
 export async function listLedger(year: number, search = ""): Promise<LedgerRow[]> {
-  await ensureExtraTables();
   return rows<LedgerRow>(
     `SELECT g.sales, g.cost, g.memo, ${COLS}
      FROM app_ledger g JOIN fone_project p ON p.pro_num = g.pro_num
@@ -41,7 +40,6 @@ export async function listLedger(year: number, search = ""): Promise<LedgerRow[]
 
 /** 대조표에 넣을 프로젝트 찾기: 행사명·번호 일부. 그 해 대조표에 이미 있는 프로젝트는 빼고 20건까지 */
 export async function findForLedger(year: number, q: string): Promise<LedgerRow[]> {
-  await ensureExtraTables();
   return rows<LedgerRow>(
     `SELECT NULL AS sales, NULL AS cost, '' AS memo, ${COLS}
      FROM fone_project p
@@ -53,12 +51,10 @@ export async function findForLedger(year: number, q: string): Promise<LedgerRow[
 
 export type LedgerValue = { sales: number | null; cost: number | null; memo: string };
 export async function getLedger(year: number, proNum: number): Promise<LedgerValue | undefined> {
-  await ensureExtraTables();
   return one<LedgerValue>("SELECT sales, cost, memo FROM app_ledger WHERE year = ? AND pro_num = ?", [year, proNum]);
 }
 
 export async function saveLedger(year: number, proNum: number, v: LedgerValue, actor: Member) {
-  await ensureExtraTables();
   await exec(
     `INSERT INTO app_ledger (pro_num, year, sales, cost, memo, by_id, by_name, updated_at) VALUES (?,?,?,?,?,?,?,?)
      ON DUPLICATE KEY UPDATE sales = VALUES(sales), cost = VALUES(cost), memo = VALUES(memo), by_id = VALUES(by_id), by_name = VALUES(by_name), updated_at = VALUES(updated_at)`,
@@ -67,6 +63,5 @@ export async function saveLedger(year: number, proNum: number, v: LedgerValue, a
 }
 
 export async function deleteLedger(year: number, proNum: number) {
-  await ensureExtraTables();
   return exec("DELETE FROM app_ledger WHERE year = ? AND pro_num = ?", [year, proNum]);
 }

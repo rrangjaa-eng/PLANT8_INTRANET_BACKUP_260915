@@ -55,30 +55,7 @@ export async function cutoverWipeCounts(): Promise<{ label: string; n: number }[
 
 const now = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 19).replace("T", " ");
 
-export async function ensureCutoverTable(db: Db = pool()) {
-  await exec(
-    `CREATE TABLE IF NOT EXISTS app_cutover (
-       id TINYINT NOT NULL PRIMARY KEY,
-       status VARCHAR(12) NOT NULL,
-       keep_settings TINYINT NOT NULL DEFAULT 1,
-       keep_passwords TINYINT NOT NULL DEFAULT 0,
-       keep_logs TINYINT NOT NULL DEFAULT 0,
-       requested_by VARCHAR(45) NULL,
-       requested_name VARCHAR(45) NULL,
-       requested_at DATETIME NULL,
-       started_at DATETIME NULL,
-       finished_at DATETIME NULL,
-       message VARCHAR(1000) NULL
-     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
-    [],
-    db,
-  );
-  const col = await one("SELECT 1 AS x FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_cutover' AND COLUMN_NAME = 'keep_accounts'", [], db);
-  if (!col) await exec("ALTER TABLE app_cutover ADD COLUMN keep_accounts TINYINT NOT NULL DEFAULT 1 AFTER keep_logs", [], db);
-}
-
 export async function getCutover(db: Db = pool()): Promise<Cutover | null> {
-  await ensureCutoverTable(db);
   return (await one<Cutover>("SELECT * FROM app_cutover WHERE id = 1", [], db)) ?? null;
 }
 
@@ -99,7 +76,6 @@ export async function requestCutover(by: { neo_id: string; neo_name?: string | n
 
 /** 아직 시작하지 않은 예약만 취소할 수 있다 */
 export async function cancelCutover(): Promise<boolean> {
-  await ensureCutoverTable();
   const r = await exec("UPDATE app_cutover SET status = 'canceled', finished_at = ? WHERE id = 1 AND status = 'requested'", [now()]);
   return r.affectedRows > 0;
 }
@@ -108,17 +84,14 @@ export async function cancelCutover(): Promise<boolean> {
 
 /** 예약을 집어 '진행 중'으로 바꾼다. 집었으면 그 내용을 돌려준다 */
 export async function takeCutover(): Promise<Cutover | null> {
-  await ensureCutoverTable();
   const r = await exec("UPDATE app_cutover SET status = 'running', started_at = ? WHERE id = 1 AND status = 'requested'", [now()]);
   return r.affectedRows > 0 ? await getCutover() : null;
 }
 export async function finishCutover(ok: boolean, message: string) {
-  await ensureCutoverTable();
   await exec("UPDATE app_cutover SET status = ?, finished_at = ?, message = ? WHERE id = 1", [ok ? "done" : "failed", now(), message.slice(0, 1000)]);
 }
 /** 명령줄(deploy/cutover.sh)로 전환했을 때도 화면에 '끝남'으로 보이게 적는다 */
 export async function recordCutoverDone(message: string) {
-  await ensureCutoverTable();
   await exec(
     `INSERT INTO app_cutover (id, status, requested_at, started_at, finished_at, message)
      VALUES (1, 'done', ?, ?, ?, ?)

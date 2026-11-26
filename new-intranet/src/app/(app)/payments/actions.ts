@@ -21,7 +21,7 @@ import { audit } from "@/lib/audit";
 import { resolveReason } from "@/lib/reasons";
 import { dateReasonOf, deleteDateReason, saveDateReason } from "@/lib/repo/paymentNotes";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
-import { accountComplete, prepareAccounts, savePaymentAccount } from "@/lib/repo/accounts";
+import { accountComplete, savePaymentAccount } from "@/lib/repo/accounts";
 
 const canWrite = (me: Member, p: Payment) => (p.pay_wirteid ?? "").trim() === me.neo_id || isMgmt(me);
 
@@ -72,7 +72,6 @@ export async function savePaymentAction(fd: FormData) {
     if (typedNo && /[^0-9\s-]/.test(typedNo)) throw new FormError("계좌번호에는 숫자와 - 만 적어 주세요.");
     if (!accountComplete(acc)) throw new FormError("은행·계좌번호·예금주를 모두 적어 주세요. 셋 중 하나라도 비면 지급요청을 저장할 수 없습니다.");
     if (accountDigits(acc.account) < 6) throw new FormError("계좌번호가 너무 짧습니다. 다시 확인해 주세요.");
-    await prepareAccounts();
     const input = {
       pay_money: intOf(fd.get("pay_money"), "지급 금액", { max: 999_999_999_999_999 }).toLocaleString("ko-KR"),
       tax: str(fd, "tax", 45),

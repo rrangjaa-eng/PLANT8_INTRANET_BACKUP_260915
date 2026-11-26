@@ -6,7 +6,6 @@ import { FormError } from "../form";
 import { setLineStatus, type Line } from "./lines";
 import { logApproval } from "./projects";
 import { getSettings } from "../settings";
-import { ensureExtraTables } from "./extraTables";
 
 export type Payment = {
   num: number;
@@ -178,7 +177,6 @@ export const PAYMENT_SORT: Record<string, string> = {
 };
 
 export async function listPayments(f: PaymentFilter, m: Member, offset: number, limit: number, sort?: Sort) {
-  await ensureExtraTables();
   const w = where(f, m);
   const list = await rows<PaymentRow>(
     `SELECT A.*, B.project_name, B.project_date, M.neo_name AS writer_name, DATE_FORMAT(D.due_date, '%Y-%m-%d') AS due_date
@@ -319,7 +317,6 @@ export async function requestPayment(num: number, step: (p: Payment) => RequestS
  */
 export async function applyPaymentAction(num: number, action: Exclude<PaymentAction, "delete">, actor: Member, reason: string): Promise<Payment | null> {
   const t = paymentTransition(action);
-  await ensureExtraTables();
   return tx(async (c) => {
     const p = await one<Payment>("SELECT * FROM QUOTATION_PAYMENT WHERE num = ? FOR UPDATE", [num], c);
     if (!p || !paymentActions(actor, p).includes(action)) return null;
@@ -342,7 +339,6 @@ export async function applyPaymentAction(num: number, action: Exclude<PaymentAct
 }
 
 export async function deletePayment(num: number, actor: Member): Promise<Payment | null> {
-  await ensureExtraTables();
   return tx(async (c) => {
     const p = await one<Payment>("SELECT * FROM QUOTATION_PAYMENT WHERE num = ? FOR UPDATE", [num], c);
     if (!p || !paymentActions(actor, p).includes("delete")) return null;

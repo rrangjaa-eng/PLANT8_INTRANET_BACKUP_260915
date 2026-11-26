@@ -1,8 +1,11 @@
+import { applySchema } from "./schema";
 import mysql, { type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 
 declare global {
   // eslint-disable-next-line no-var
   var __plant8Pool: Pool | undefined;
+  // eslint-disable-next-line no-var
+  var __plant8Schema: { done: Promise<void>; failedAt: number } | undefined;
 }
 
 function createPool(): Pool {
@@ -27,10 +30,29 @@ export function pool(): Pool {
   return globalThis.__plant8Pool;
 }
 
+/**
+ * 새 표(app_*)를 서버가 DB를 처음 쓸 때 한 번 확인해 만든다 (정의는 sql/ 폴더 한 곳).
+ * 배포 명령이 표 만들기를 따로 돌리지 않아도 되고, 트랜잭션 도중에 표를 만드는 일도 없다.
+ * 실패하면 기록만 남기고 조회는 그대로 진행한다(표가 이미 있으면 문제없다). 1분 뒤 다시 시도한다.
+ */
+export function schemaReady(): Promise<void> {
+  const cur = globalThis.__plant8Schema;
+  if (cur && (!cur.failedAt || Date.now() - cur.failedAt < 60_000)) return cur.done;
+  const state = { done: Promise.resolve(), failedAt: 0 };
+  const p = pool();
+  state.done = applySchema((sql) => p.query(sql)).catch((e) => {
+    state.failedAt = Date.now();
+    console.error("[schema] 표 확인 실패", e);
+  });
+  globalThis.__plant8Schema = state;
+  return state.done;
+}
+
 export type Db = Pool | PoolConnection;
 export type Row = RowDataPacket;
 
 export async function rows<T>(sql: string, params: unknown[] = [], db: Db = pool()): Promise<T[]> {
+  if (db === globalThis.__plant8Pool) await schemaReady();
   const [r] = await db.query<RowDataPacket[]>(sql, params);
   return r as unknown as T[];
 }
@@ -41,12 +63,14 @@ export async function one<T>(sql: string, params: unknown[] = [], db: Db = pool(
 }
 
 export async function exec(sql: string, params: unknown[] = [], db: Db = pool()): Promise<ResultSetHeader> {
+  if (db === globalThis.__plant8Pool) await schemaReady();
   const [r] = await db.query<ResultSetHeader>(sql, params);
   return r;
 }
 
 /** 여러 표를 함께 바꾸는 작업은 한 트랜잭션으로 묶는다. */
 export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>): Promise<T> {
+  await schemaReady();
   const conn = await pool().getConnection();
   try {
     await conn.beginTransaction();

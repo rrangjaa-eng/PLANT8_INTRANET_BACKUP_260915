@@ -10,7 +10,7 @@ import { exec, one, pool, rows } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { LINE_STATUS, requestTransition } from "@/lib/rules";
 import { nextCode } from "@/lib/projectCode";
-import { childCounts, codePrefixFor, deleteProject, ensureCodeSeq, getProject, insertProject, issuedMax, maxCodeForYear, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
+import { childCounts, codePrefixFor, deleteProject, getProject, insertProject, issuedMax, maxCodeForYear, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
 import { getLines, insertLine, lineSums } from "@/lib/repo/lines";
 import { applyPaymentAction, deletePayment, getPayment, paymentForLine, requestPayment, savePayment } from "@/lib/repo/payments";
 import { deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
@@ -52,7 +52,6 @@ const base = {
 describe("프로젝트 자동 채번 (로컬 DB)", () => {
   it("해가 바뀌면 YY001부터, 동시에 등록해도 겹치지 않음, 수정해도 번호 유지, 기존 번호 이어 쓰기", async (ctx) => {
     if (!up) return ctx.skip();
-    await ensureCodeSeq();
     await exec("DELETE FROM app_project_code_seq WHERE prefix IN ('27','28')");
     expect(await maxCodeForYear("27")).toBeNull();
     // 번호의 해는 등록하는 해(2026)가 아니라 행사 시작일(2027)의 해

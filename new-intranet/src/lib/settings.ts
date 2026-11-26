@@ -13,26 +13,9 @@ const TTL_MS = 5000;
 declare global {
   // eslint-disable-next-line no-var
   var __plant8Settings: { at: number; value: Settings } | undefined;
-  // eslint-disable-next-line no-var
-  var __plant8SettingsReady: boolean | undefined;
-}
-
-/** 배포 때 표 만들기(db:migrate)를 빠뜨려도 화면이 죽지 않게 처음 한 번 확인한다 (sql/003_app_setting.sql과 같은 정의) */
-async function ensureTables() {
-  if (globalThis.__plant8SettingsReady) return;
-  await exec(
-    `CREATE TABLE IF NOT EXISTS app_setting (
-       k VARCHAR(64) NOT NULL PRIMARY KEY,
-       v TEXT NOT NULL,
-       updated_at DATETIME NOT NULL,
-       updated_by VARCHAR(45) NULL
-     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
-  );
-  globalThis.__plant8SettingsReady = true;
 }
 
 async function readRaw(db: Db = pool()): Promise<Record<string, string>> {
-  await ensureTables();
   const list = await rows<{ k: string; v: string }>("SELECT k, v FROM app_setting", [], db);
   return Object.fromEntries(list.map((r) => [r.k, r.v]));
 }

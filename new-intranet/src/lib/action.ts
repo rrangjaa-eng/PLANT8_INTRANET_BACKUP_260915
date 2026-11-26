@@ -77,19 +77,6 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
 /** 폼에 숨겨 넣는 한 번용 표 */
 export const newOnce = () => randomUUID();
 
-let ensured = false;
-async function ensureTable() {
-  if (ensured) return;
-  await exec(
-    `CREATE TABLE IF NOT EXISTS app_submit_token (
-       token VARCHAR(64) NOT NULL PRIMARY KEY,
-       created_at DATETIME NOT NULL,
-       KEY idx_created (created_at)
-     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
-  );
-  ensured = true;
-}
-
 /** 이번 요청이 차지한 한 번용 표. 저장이 실패하면 run 이 이 표만 지운다(앞서 성공한 전송의 표는 건드리지 않는다) */
 const claimed = new WeakMap<FormData, string>();
 async function release(fd: FormData) {
@@ -111,7 +98,6 @@ export async function firstTime(fd: FormData): Promise<boolean> {
   const t = String(fd.get("_once") ?? "");
   if (!/^[0-9a-f-]{36}$/.test(t)) return true;
   try {
-    await ensureTable();
     await exec("INSERT INTO app_submit_token (token, created_at) VALUES (?, ?)", [t, nowKst()]);
     claimed.set(fd, t);
     if (Math.random() < 0.02) await exec("DELETE FROM app_submit_token WHERE created_at < DATE_SUB(?, INTERVAL 2 DAY)", [nowKst()]);
