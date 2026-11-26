@@ -21,7 +21,7 @@ SA_NAME=intranet-github-deploy
 SA="${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 JOB_SA="intranet-sync-job@${PROJECT_ID}.iam.gserviceaccount.com"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-WORKFLOW="$HERE/../../.github/workflows/deploy-intranet.yml"
+WORKFLOW_PATH=.github/workflows/deploy-intranet.yml
 step() { echo; echo "■ $*"; }
 # 방금 만든 계정은 1~2분 동안 "없다"고 나올 수 있어 권한 주기를 몇 번 다시 시도한다
 retry() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "$@" && return 0; echo "  권한이 퍼지는 중이라 10초 뒤 다시 시도 ($i/12)" >&2; sleep 10; done; return 1; }
@@ -69,15 +69,18 @@ fi
 retry gcloud iam service-accounts add-iam-policy-binding "$SA" --role=roles/iam.workloadIdentityUser \
   --member="principalSet://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL}/attribute.repository_id/${REPO_ID}" >/dev/null
 
-step "5/5 워크플로 파일과 맞는지 확인"
+step "5/5 워크플로 파일과 맞는지 확인(프로젝트 번호 ${PROJECT_NUMBER})"
+# Cloud Shell은 new-intranet 폴더만 받아 둔 경우가 많아(sparse) 파일을 폴더가 아니라 git에서 읽는다
 OK=1
-if [ -f "$WORKFLOW" ]; then
-  grep -q "PROJECT_ID: ${PROJECT_ID}\$" "$WORKFLOW" || { OK=0; echo "  워크플로의 PROJECT_ID가 ${PROJECT_ID} 가 아닙니다."; }
-  grep -q "PROJECT_NUMBER: \"${PROJECT_NUMBER}\"" "$WORKFLOW" || { OK=0; echo "  워크플로의 PROJECT_NUMBER가 ${PROJECT_NUMBER} 가 아닙니다."; }
-  grep -q "branches: \[${BRANCH}\]" "$WORKFLOW" || { OK=0; echo "  워크플로의 배포 브랜치가 ${BRANCH} 가 아닙니다."; }
+TMP_WF="$(mktemp)"
+if git -C "$HERE" show "HEAD:${WORKFLOW_PATH}" > "$TMP_WF" 2>/dev/null && [ -s "$TMP_WF" ]; then
+  grep -q "PROJECT_ID: ${PROJECT_ID}\$" "$TMP_WF" || { OK=0; echo "  워크플로의 PROJECT_ID가 ${PROJECT_ID} 가 아닙니다."; }
+  grep -q "PROJECT_NUMBER: \"${PROJECT_NUMBER}\"" "$TMP_WF" || { OK=0; echo "  워크플로의 PROJECT_NUMBER가 ${PROJECT_NUMBER} 가 아닙니다."; }
+  grep -q "branches: \[${BRANCH}\]" "$TMP_WF" || { OK=0; echo "  워크플로의 배포 브랜치가 ${BRANCH} 가 아닙니다."; }
 else
-  OK=0; echo "  워크플로 파일이 없습니다: $WORKFLOW"
+  OK=0; echo "  워크플로 파일을 읽지 못했습니다: ${WORKFLOW_PATH}"
 fi
+rm -f "$TMP_WF"
 echo
 if [ "$OK" = 1 ]; then
   echo "완료: 이제 ${BRANCH} 에 합쳐지면 GitHub가 검사 후 운영에 배포합니다."
