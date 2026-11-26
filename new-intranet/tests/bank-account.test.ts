@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
@@ -33,8 +33,12 @@ describe("계좌 글자 나누기 (옛 자료 모양)", () => {
 });
 
 describe("업체 계좌 나눠 저장 (로컬 DB)", () => {
+  // DB에 닿지 않으면 다른 DB 시험처럼 건너뛴다(GitHub 자동 검사에는 DB가 없다)
+  let up = false;
+  beforeAll(async () => { up = await one("SELECT 1").then(() => true, () => false); });
   afterAll(async () => { await pool().end(); });
-  it("나누고, 옛 칸이 바뀌면 그 업체만 다시 나눈다", async () => {
+  it("나누고, 옛 칸이 바뀌면 그 업체만 다시 나눈다", async (ctx) => {
+    if (!up) return ctx.skip();
     // 시험 전용 업체를 만들어 쓰고 끝에 지운다(실제 업체의 계좌를 건드리지 않는다)
     await exec("DELETE FROM fone_partners WHERE company = '__t_계좌시험'");
     const made = await exec("INSERT INTO fone_partners (company, account_number) VALUES ('__t_계좌시험', 'IBK기업은행 541-036291-01-038 (주)시험')");

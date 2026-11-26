@@ -119,6 +119,21 @@ bash deploy/stop-sync.sh <PROJECT_ID>    # 자동 가져오기 끄기 + EC2 cron
 bash deploy/setup-sync.sh <PROJECT_ID> --job-only   # 작업 코드만 다시 올리기(EC2 붙여넣기 없음)
 ```
 
+## 자동 배포(GitHub에 합쳐지면 운영에 올라감)
+
+배포 브랜치 `claude/project-thread-p69rn5`에 `new-intranet/` 폴더가 바뀐 합침이 들어오면 GitHub Actions(`.github/workflows/deploy-intranet.yml`)가 아래 순서로 돈다. PR에서는 1번(검사와 빌드)만 돈다.
+
+1. 검사: 형식 검사(`npm run typecheck`), 자동 시험(`npm test`, DB가 필요한 시험은 건너뜀), 이미지 빌드. 하나라도 실패하면 배포하지 않는다.
+2. 새 버전을 Cloud Run에 올리되 접속은 넘기지 않고(`--no-traffic`), 시험 주소(candidate)로 로그인 화면이 열리는지 본다. 안 열리면 멈추고 운영은 기존 버전 그대로다.
+3. 접속을 새 버전으로 넘긴다.
+4. 같은 이미지로 15분 자동 가져오기 작업(`plant8-intranet-sync`)을 갱신한다(작업이 없으면 건너뜀).
+
+- 처음 한 번(Cloud Shell): `bash deploy/setup-github-deploy.sh <PROJECT_ID>`. 키 파일 없이(Workload Identity Federation) 이 저장소의 배포 브랜치에서 돈 작업만 배포 전용 계정 `intranet-github-deploy`를 쓸 수 있게 한다. GitHub에 넣을 값·비밀은 없다. 이 계정은 Cloud Run 올리기와 이미지 올리기만 할 수 있다.
+- 진행·실패는 GitHub 저장소의 Actions 탭에서 본다. 실패하면 GitHub가 메일로 알린다. 실패한 실행은 그 화면의 「Re-run jobs」로 다시 돌린다.
+- 손으로 하던 `setup-gcp.sh --deploy-only`와 `setup-sync.sh --job-only`는 비상용으로 그대로 쓸 수 있다. 두 스크립트의 배포 옵션을 바꾸면 워크플로 파일도 같이 바꾼다.
+- 자동 배포가 하지 않는 것: DB·권한·비밀 값 만들기, 버킷 보관 기간, EC2 설치, 받는 곳(`plant8-intranet-sync-upload`) 갱신. 이것들은 지금처럼 스크립트로 한다.
+- 끄기: GitHub 저장소 > Actions > 「새 인트라넷 검사·운영 배포」 > 오른쪽 위 … > Disable workflow.
+
 ## 넘어가는 날(전환)
 
 전환 절차는 여기 한 곳에만 적는다(화면 안내와 `deploy/cutover.sh`도 이 순서를 따른다). 방식은 한 가지이고 고르는 값이 없다.

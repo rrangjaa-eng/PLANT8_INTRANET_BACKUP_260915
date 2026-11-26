@@ -1,9 +1,9 @@
 import fs from "node:fs";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 // 다른 DB 테스트와 같이 로컬 접속 정보를 읽는다 (없으면 접속이 거부되어 실패했다)
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
-import { pool, rows } from "@/lib/db";
+import { one, pool, rows } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { canSeePayment, listPayments, visiblePaymentNums } from "@/lib/repo/payments";
 
@@ -37,8 +37,12 @@ describe("지급요청 열람 범위 (규칙)", () => {
 });
 
 describe("지급요청 열람 범위 (로컬 DB)", () => {
+  // DB에 닿지 않으면 다른 DB 시험처럼 건너뛴다(GitHub 자동 검사에는 DB가 없다)
+  let up = false;
+  beforeAll(async () => { up = await one("SELECT 1").then(() => true, () => false); });
   afterAll(async () => { await pool().end(); });
-  it("목록과 한 건 판단이 같은 결과를 낸다", async () => {
+  it("목록과 한 건 판단이 같은 결과를 낸다", async (ctx) => {
+    if (!up) return ctx.skip();
     const members = await rows<Member>("SELECT * FROM fone_member WHERE neo_id IN ('bear','helen','kelly','manage')");
     for (const me of members) {
       const { list, total } = await listPayments({}, me, 0, 100000);
