@@ -4,7 +4,7 @@ import {
   paymentRequestable, paymentTransition, profitRate, projectActions, requestTransition,
 } from "@/lib/rules";
 import { canSeeProject, type Member } from "@/lib/roles";
-import { composeName, nextCode, splitCode, yearPrefix } from "@/lib/projectCode";
+import { composeName, nextCode, shownName, splitCode, yearPrefix } from "@/lib/projectCode";
 
 const m = (o: Partial<Member>): Member => ({
   neo_no: 1, neo_id: "u", neo_name: "사람", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null, ...o,
@@ -184,6 +184,13 @@ describe("프로젝트 번호", () => {
     expect(splitCode("[26090]행사")).toEqual({ code: "26090", rest: "행사" });
     expect(splitCode("번호 없는 행사")).toEqual({ code: "", rest: "번호 없는 행사" });
     expect(composeName("26235", " 새 행사 ")).toBe("[26235] 새 행사");
+    // 목록의 행사명 칸: 번호가 한 번만 붙는다 (옛 띄어쓰기 없는 꼴·3자리 번호·번호 없는 이름)
+    expect(shownName("[26004] LG CNS AX Fair 2026")).toBe("[26004] LG CNS AX Fair 2026");
+    expect(shownName("[26090]행사")).toBe("[26090] 행사");
+    expect(shownName("[131] 옛 행사")).toBe("[131] 옛 행사");
+    expect(shownName("번호 없는 행사")).toBe("번호 없는 행사");
+    expect(shownName("[26001]")).toBe("[26001]");
+    expect(shownName(null)).toBe("(이름 없음)");
   });
   it("다음 번호: 그해 최대 + 1, 해가 바뀌면 001, 999 다음은 자리 늘림", () => {
     expect(yearPrefix("2026-11-13 14:00:00")).toBe("26");

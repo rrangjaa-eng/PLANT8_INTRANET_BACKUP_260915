@@ -5,7 +5,7 @@ import { showDates } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { ledgerCalc, signed, yearOfDate, type LedgerCalc } from "@/lib/carryRules";
-import { listCode } from "@/lib/projectCode";
+import { listCode, shownName } from "@/lib/projectCode";
 import { findForLedger, listLedger, type LedgerRow } from "@/lib/repo/ledger";
 import { parseInvoices, projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
@@ -76,7 +76,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           <tbody>
             {lines.map((l) => (
               <tr key={l.r.pro_num}>
-                <td>{l.code || "-"}</td><td className="l">{l.rest}</td><td>{showDates(l.r.project_date)}</td>
+                <td>{l.code || "-"}</td><td className="l">{shownName(l.r.project_name)}</td><td>{showDates(l.r.project_date)}</td>
                 <td className="n">{won(l.c.sysSales)}</td><td className="n">{amt(l.r.sales)}</td><td className="n">{l.c.salesDiff === null ? "" : signed(l.c.salesDiff)}</td>
                 <td className="n">{won(l.c.sysCost)}</td><td className="n">{amt(l.r.cost)}</td><td className="n">{l.c.costDiff === null ? "" : signed(l.c.costDiff)}</td>
                 <td className="l">{[...l.c.reasons.map((x) => `${x.label} (${x.detail})`), l.r.memo ? `비용: ${l.r.memo}` : ""].filter(Boolean).join(" / ")}</td>
@@ -122,7 +122,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                     return (
                       <tr key={r.pro_num}>
                         <td className="nowrap code">{code || "-"}</td>
-                        <td className="wrap name">{rest || "(이름 없음)"}{!c.own && r.proj_year ? <span className="sub">{r.proj_year}년 프로젝트</span> : null}</td>
+                        <td className="wrap name">{shownName(r.project_name)}{!c.own && r.proj_year ? <span className="sub">{r.proj_year}년 프로젝트</span> : null}</td>
                         <td className="nowrap">{showDates(r.project_date)}</td>
                         <td className="n">{won(c.sysSales)}</td><td className="n">{won(c.sysCost)}</td>
                         <td><MoneyInput name="sales" form={id} allowNegative size={13} aria-label={`${rest} 회계 원장 매출`} /></td>
@@ -160,7 +160,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
             {lines.map((l) => (
               <tr key={l.r.pro_num}>
                 <td className="nowrap code">{l.code || "-"}</td>
-                <td className="wrap name"><Link href={`/projects/${l.r.pro_num}/edit`}>{l.rest || "(이름 없음)"}</Link></td>
+                <td className="wrap name"><Link href={`/projects/${l.r.pro_num}/edit`}>{shownName(l.r.project_name)}</Link></td>
                 <td className="nowrap">{showDates(l.r.project_date)}</td>
                 <td className="n"><Sys v={l.c.sysSales} l={l} /></td>
                 <td className="n">{canEdit ? <><input type="hidden" name="pro" value={l.r.pro_num} form="ledger-all" /><input type="hidden" name={`was_${l.r.pro_num}`} value={`${l.r.sales === null ? "" : Number(l.r.sales)}|${l.r.cost === null ? "" : Number(l.r.cost)}|${l.r.memo}`} form="ledger-all" /><MoneyInput name={`sales_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.sales} allowNegative size={13} aria-label={`${l.rest} 회계 원장 매출`} /></> : amt(l.r.sales)}</td>
