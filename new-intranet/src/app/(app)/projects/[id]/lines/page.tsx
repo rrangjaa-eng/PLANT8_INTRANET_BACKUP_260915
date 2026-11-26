@@ -16,7 +16,7 @@ import { CarryNote } from "@/components/CarryNote";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { AmountFields } from "@/components/AmountFields";
 import { PartnerInput } from "@/components/PartnerInput";
-import { LineCells } from "@/components/LineCells";
+import { LineCates, LineCells } from "@/components/LineCells";
 import { Once } from "@/components/Once";
 import { fixCompany, removeLine, saveLine, saveLinesBulk } from "../../lineActions";
 import { DelButton } from "@/components/DelButton";
@@ -50,8 +50,6 @@ export default async function LinesPage(props: {
   const cardNums = await cardNumsForProject(p.pro_num);
   const cardDel = isMgmt(me) && !projectLocked(p);
   const locked = projectLocked(p);
-  const editNum = idOf(q.edit);
-  const editing = editNum ? lines.find((l) => l.num === editNum) : undefined;
   const base = `/projects/${p.pro_num}/lines`;
   const keep = { ...f, ...sortParams(sort) };
   const back = base + qs(keep);
@@ -64,21 +62,7 @@ export default async function LinesPage(props: {
   const anyEditable = lines.some((l) => lineEditable(l, p));
 
   const formArea =
-    editing && lineEditable(editing, p) ? (
-      <form action={saveLine} className="panel filters" key={`e${editing.num}`}>
-        <h2 className="wide">줄 수정 (분류까지 바꿀 때)</h2>
-        <input type="hidden" name="pro_num" value={p.pro_num} />
-        <input type="hidden" name="num" value={editing.num} />
-        <input type="hidden" name="back" value={back} />
-        <input type="hidden" name="_ver" value={verOf(editing, LINE_VER)} />
-        <CategoryPicker cate1={c1} cate2={c2} value={{ cate1: editing.cate1_num, cate2: editing.cate2_num, cate1_name: editing.cate1_name, cate2_name: editing.cate2_name }} />
-        <AmountFields withExecute value={{ price: editing.quo_price, qty: editing.quo_soo, days: editing.quo_day, execute: editing.quo_execute }} />
-        <PartnerInput defaultValue={editing.quo_company ?? ""} />
-        <label>비고<input name="remark" defaultValue={editing.quo_remark ?? ""} maxLength={500} size={20} /></label>
-        <button className="btn primary" type="submit">저장</button>
-        <Link className="btn" href={back}>취소</Link>
-      </form>
-    ) : locked ? null : (
+    locked ? null : (
       <form action={saveLine} className="panel filters" key="new" id="add">
         <h2 className="wide">페이먼트 등록 (새 줄)</h2>
         <input type="hidden" name="pro_num" value={p.pro_num} />
@@ -110,21 +94,20 @@ export default async function LinesPage(props: {
         <span>
           <Link href="/projects">홈으로</Link> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 페이먼트 등록
         </span>
-        {!locked && !editing && <a className="btn" href="#add">새 줄 등록하기</a>}
+        {!locked && <a className="btn" href="#add">새 줄 등록하기</a>}
       </div>
       <Flash q={q} />
       <CarryNote p={p} />
       <p className="note">
         {locked
           ? "*관리팀·대표 승인이 끝난 프로젝트라 줄을 더하거나 고칠 수 없습니다. 이미 등록된 줄의 페이먼트(지급요청)는 올릴 수 있습니다. 업체명은 경영관리만 고칠 수 있습니다(지급요청 전인 줄)."
-          : "*흰 칸은 표에서 바로 고친 뒤 「일괄 저장」을 누르세요. 분류를 바꾸려면 「수정」을 누릅니다."}
+          : "*흰 칸(분류·금액·업체명·비고)을 고친 뒤 그 줄의 「수정」을 누르면 그 줄만 바로 저장됩니다. 여러 줄은 아래 「일괄 저장」."}
       </p>
-
-      {editing && formArea}
 
       <PopForm formId="group" kind="pay" />
       <form method="get" action="/payments/request" id="group">
         <input type="hidden" name="pro_num" value={p.pro_num} />
+        <LineCates cate1={c1} cate2={c2}>
         <div className="tbl-wrap tbl-cyan lines-tbl">
           <table>
             <thead>
@@ -145,27 +128,45 @@ export default async function LinesPage(props: {
                 const done = st === LINE_STATUS.ceo;
                 const editable = lineEditable(l, p);
                 const fill = !payNum && canFixCompany(me, l, p);
+                // 표에서 바로 고치는 줄: 분류부터 비고까지의 흰 칸과 줄 「저장」 단추를 LineCells 가 그린다
+                const inline = editable;
+                const rowBtns = (
+                  <>
+                    {card && cardDel && <DelButton message="이 법카사용 줄을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 지워집니다." form={`delc-${l.num}`} />}
+                    {editable && (
+                      <>
+                        {/* 지급요청서에 묶인 줄은 지급요청서를 먼저 지워야 하므로 삭제 버튼을 보이지 않는다 */}
+                        {!payNum && <DelButton message="이 줄을 삭제하시겠습니까?" form={`del-${l.num}`} />}
+                      </>
+                    )}
+                  </>
+                );
                 return (
                   <tr key={l.num} className={done ? "done" : undefined}>
                     <td className="c">{free && <input type="checkbox" name="line" value={l.num} aria-label={`${l.cate2_name ?? ""} 줄 선택`} />}</td>
-                    <td><span className="cell">{l.cate1_name}</span></td>
-                    <td><span className="cell">{l.cate2_name}</span></td>
-                    {editable && !editing ? (
+                    {inline ? (
                       <LineCells
-                        key={verOf(l, LINE_VER)}
+                        key={l.num}
                         form="bulk"
+                        pro={p.pro_num}
                         num={l.num}
                         ver={verOf(l, LINE_VER)}
+                        cate1={l.cate1_num}
+                        cate1Name={l.cate1_name ?? ""}
+                        cate2Name={l.cate2_name ?? ""}
                         price={l.quo_price}
                         qty={l.quo_soo}
                         days={l.quo_day}
                         execute={l.quo_execute}
                         company={l.quo_company ?? ""}
                         remark={l.quo_remark ?? ""}
-                        label={`${l.cate1_name ?? ""} ${l.cate2_name ?? ""}`.trim()}
-                      />
+                      >
+                        {rowBtns}
+                      </LineCells>
                     ) : (
                       <>
+                        <td><span className="cell">{l.cate1_name}</span></td>
+                        <td><span className="cell">{l.cate2_name}</span></td>
                         <td><span className="cell n ro">{won(l.quo_price ?? 0)}</span></td>
                         <td><span className="cell n ro">{won(l.quo_soo ?? 0)}</span></td>
                         <td><span className="cell n ro">{won(l.quo_day ?? 0)}</span></td>
@@ -185,16 +186,7 @@ export default async function LinesPage(props: {
                         <td>{l.quo_remark ? <span className="cell l ro">{l.quo_remark}</span> : null}</td>
                       </>
                     )}
-                    <td className="row-actions">
-                      {card && cardDel && <DelButton message="이 법카사용 줄을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 지워집니다." form={`delc-${l.num}`} />}
-                      {editable && (
-                        <>
-                          <Link className="btn small" href={base + qs({ ...keep, edit: l.num })}>수정</Link>
-                          {/* 지급요청서에 묶인 줄은 지급요청서를 먼저 지워야 하므로 삭제 버튼을 보이지 않는다 */}
-                          {!payNum && <DelButton message="이 줄을 삭제하시겠습니까?" form={`del-${l.num}`} />}
-                        </>
-                      )}
-                    </td>
+                    {!inline && <td className="row-actions">{rowBtns}</td>}
                     <td>
                       {card ? (
                         <Link className="btn small teal pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link>
@@ -227,6 +219,7 @@ export default async function LinesPage(props: {
             </tfoot>
           </table>
         </div>
+        </LineCates>
       </form>
 
       {/* 표 안의 흰 칸은 이 폼에 속한다 (form 속성) */}
@@ -238,8 +231,8 @@ export default async function LinesPage(props: {
       {/* 옛 화면 아래 버튼 줄 */}
       <div className="btnbar">
         <Link className="btn" href="/projects">프로젝트 목록보기</Link>
-        {anyEditable && !editing && <button className="btn navy" type="submit" form="bulk" title="표에서 고친 줄을 모두 저장합니다">일괄 저장</button>}
-        {!locked && (editing ? <Link className="btn" href={`${back}#add`}>페이먼트 등록</Link> : <a className="btn" href="#add">페이먼트 등록</a>)}
+        {anyEditable && <button className="btn navy" type="submit" form="bulk" title="표에서 고친 줄을 모두 저장합니다">일괄 저장</button>}
+        {!locked && <a className="btn" href="#add">페이먼트 등록</a>}
         <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
         <button className="btn navy" type="submit" form="group" title="체크한 줄을 한 지급요청서로 묶습니다">그룹페이먼트</button>
         <Link className="btn" href={`/projects/${p.pro_num}/quotation`}>견적서 작성</Link>
@@ -247,7 +240,7 @@ export default async function LinesPage(props: {
         <Link className="btn" href={`/cards?event_num=${p.pro_num}`}>등록된 법인카드</Link>
       </div>
 
-      {!editing && formArea}
+      {formArea}
 
       {lines.filter((l) => lineEditable(l, p) && !payOf.has(l.num)).map((l) => (
         <form key={l.num} id={`del-${l.num}`} action={removeLine} hidden data-nokeep>
