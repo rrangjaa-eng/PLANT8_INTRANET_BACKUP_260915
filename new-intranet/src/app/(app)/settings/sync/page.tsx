@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { showStamp } from "@/lib/dates";
-import { CUTOVER_DEFAULTS, getCutover, recentSyncLog } from "@/lib/cutover";
+import { cutoverWipeCounts, getCutover, recentSyncLog } from "@/lib/cutover";
 import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
 import { cancelCutoverAction, requestCutoverAction } from "./actions";
@@ -13,7 +13,7 @@ const TABLE: Record<string, string> = {
   fone_project: "프로젝트", QUOTATION_LINE: "견적 줄", QUOTATION_PAYMENT: "지급요청", CARD_USED: "법인카드 사용",
   fone_member: "직원", fone_partners: "협력업체", fone_client: "클라이언트", fone_card: "법인카드", REPORT_CATEGORY1: "비용 분류(대)", REPORT_CATEGORY2: "비용 분류(소)",
 };
-const STATUS: Record<string, string> = { requested: "예약됨 (다음 자동 가져오기 때 실행)", running: "진행 중", done: "끝남", failed: "실패", canceled: "취소됨" };
+const STATUS: Record<string, string> = { requested: "예약됨 (다음 자동 가져오기 때 시작)", running: "진행 중 (자료를 바꾸는 중이니 입력하지 마세요)", done: "끝남", failed: "실패", canceled: "취소됨" };
 
 export default async function SyncPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdminTeam();
@@ -23,7 +23,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
   const notes = log.filter((r) => r.kind !== "실행").slice(0, 100);
   const pending = cut?.status === "requested" || cut?.status === "running";
   const done = cut?.status === "done";
-  const yn = (v: number | undefined, d: boolean) => (v === undefined ? d : v === 1);
+  const wipes = done || pending ? [] : await cutoverWipeCounts();
   return (
     <>
       <div className="head">
@@ -99,16 +99,24 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               예전 인트라넷의 마지막 자료와 구버전(2025·2026) 자료만 남습니다. 그 뒤 자동 가져오기는 멈춥니다. <b>되돌릴 수 없습니다</b>(실행 직전에 백업은 만들어 둡니다).
             </p>
             <ol>
-              <li>먼저 예전 인트라넷 입력을 멈추고 <b>20분 이상</b> 기다립니다. (마지막 입력까지 자동으로 넘어오는 시간)</li>
-              <li>아래에서 남길 것을 고르고, 확인 칸에 「전환」이라고 적은 뒤 단추를 누릅니다.</li>
-              <li>최대 15분 안에 실행됩니다. 이 화면에서 상태가 「끝남」이 되면 입력을 시작합니다.</li>
+              <li>먼저 예전 인트라넷 입력과 이 시스템 입력을 모두 멈추고 <b>20분 이상</b> 기다립니다. (마지막 입력까지 자동으로 넘어오는 시간)</li>
+              <li>아래 표를 확인하고, 확인 칸에 「전환」이라고 적은 뒤 단추를 누릅니다.</li>
+              <li>최대 15분 안에 시작됩니다. 이 화면에서 상태가 「끝남」이 되면 입력을 시작합니다. 그 전에 이 시스템에 저장한 내용은 사라집니다.</li>
             </ol>
-            <div className="inline" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
-              <label><input type="checkbox" name="keepSettings" value="Y" defaultChecked={yn(cut?.keep_settings, CUTOVER_DEFAULTS.keepSettings)} /> 시스템 설정(관리자 설정값)을 그대로 둔다</label>
-              <label><input type="checkbox" name="keepAccounts" value="Y" defaultChecked={yn(cut?.keep_accounts, CUTOVER_DEFAULTS.keepAccounts)} /> 이 시스템에서 나누고 채운 업체 은행·계좌번호·예금주를 그대로 둔다 (끄면 예전 인트라넷 계좌 칸에서 다시 나눔)</label>
-              <label><input type="checkbox" name="keepPasswords" value="Y" defaultChecked={yn(cut?.keep_passwords, CUTOVER_DEFAULTS.keepPasswords)} /> 이 시스템에서 바꾼 비밀번호를 그대로 둔다 (끄면 예전 인트라넷 비밀번호로 맞춤)</label>
-              <label><input type="checkbox" name="keepLogs" value="Y" defaultChecked={yn(cut?.keep_logs, CUTOVER_DEFAULTS.keepLogs)} /> 결재·변경·메일 기록을 그대로 둔다 (끄면 시험하며 쌓인 기록을 지움)</label>
-            </div>
+            <table>
+              <thead><tr><th style={{ width: 150 }}>전환하면</th><th>무엇이</th></tr></thead>
+              <tbody>
+                <tr><td><span className="chip yes">그대로 남음</span></td><td>시스템 설정, 이 시스템에서 바꾼 비밀번호, 변경 기록, 업체에 나눠 채운 은행·계좌번호·예금주</td></tr>
+                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td>프로젝트, 견적 줄, 지급요청, 법인카드 사용, 직원, 협력업체, 클라이언트, 법인카드, 비용 분류. 이 시스템에서 시험으로 새로 만들거나 고친 것은 사라집니다(새로 만든 비용 분류 포함).</td></tr>
+                <tr>
+                  <td><span className="chip bad">모두 지워짐</span></td>
+                  <td>
+                    {wipes.map((w) => `${w.label} ${w.n.toLocaleString("ko-KR")}건`).join(" · ")}
+                    <br /><small className="muted">시험 자료의 번호에 붙은 기록이라 남기면 다른 자료에 잘못 붙습니다. 전환 뒤에 다시 입력해야 하는 것이 있으면 전환 전에 따로 적어 두세요.</small>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
             <p className="inline" style={{ marginTop: 8 }}>
               <label>확인: <input name="confirm" placeholder="전환" autoComplete="off" style={{ width: 80 }} /></label>
               <ConfirmButton className="btn danger" message="시험으로 입력한 자료가 모두 사라지고 예전 인트라넷 자료로 바뀝니다. 되돌릴 수 없습니다. 전환을 예약할까요?">전환 예약</ConfirmButton>
