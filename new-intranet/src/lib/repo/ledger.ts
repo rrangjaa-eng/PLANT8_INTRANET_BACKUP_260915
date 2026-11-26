@@ -39,6 +39,22 @@ export async function listLedger(year: number, search = ""): Promise<LedgerRow[]
   );
 }
 
+export type BasisRow = Pick<LedgerRow, "pro_num" | "project_name" | "project_edate" | "invoice_money" | "invoice_date" | "invoice_price" | "proj_year">;
+
+/**
+ * 두 기준 매출 합계에 필요한 프로젝트: 그 해 프로젝트(이월 반영)이거나, 계산서 발행일에 그 해가 적혀 있거나, 행사가 그 해인 프로젝트.
+ * 계산서가 한 줄도 없는 프로젝트는 뺀다. 읽기만 한다.
+ */
+export async function listBasis(year: number): Promise<BasisRow[]> {
+  return rows<BasisRow>(
+    `SELECT p.pro_num, p.project_name, p.project_edate, p.invoice_money, p.invoice_date, p.invoice_price, ${yearSql("p.")} AS proj_year
+     FROM fone_project p
+     WHERE (COALESCE(p.invoice_price, 0) <> 0 OR COALESCE(p.invoice_money, '') NOT IN ('', '[]'))
+       AND (${yearSql("p.")} = ? OR p.invoice_date LIKE ? OR YEAR(p.project_edate) = ?)`,
+    [year, `%${year}%`, year],
+  );
+}
+
 /** 「대조표에 넣을 프로젝트 찾기」가 한 번에 보여 주는 건수 */
 export const LEDGER_FIND_MAX = 20;
 
