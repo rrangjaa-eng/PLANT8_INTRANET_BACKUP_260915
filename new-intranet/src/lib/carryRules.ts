@@ -135,3 +135,62 @@ export function ledgerCalc(o: {
   }
   return { own, sysSales, sysCost, salesDiff, costDiff, reasons };
 }
+
+/** 두 기준 매출 합계에서 차이를 만드는 계산서 묶음 한 줄 */
+export type BasisGap = {
+  pro_num: number;
+  name: string | null;
+  /** 프로젝트가 속한 해(이월됐으면 이월된 해) */
+  projYear: number | null;
+  /** 발행일 기준 − 행사일 기준에 미치는 금액 */
+  effect: number;
+  label: "이전 해 발행" | "다음 해 발행" | "다른 해 프로젝트, 올해 발행";
+  detail: string;
+};
+export type BasisSummary = {
+  /** 행사일 기준: 그 해 프로젝트(이월됐으면 이월된 해)의 계산서 합계 */
+  event: number;
+  eventCount: number;
+  /** 발행일 기준: 그 해에 발행한 계산서의 합 (어느 해 프로젝트든) */
+  issue: number;
+  issueCount: number;
+  gaps: BasisGap[];
+  /** 발행일이 없어 행사한 해에 발행한 것으로 계산한 계산서 수 */
+  undated: number;
+  /** 프로젝트에 저장된 계산서 합계와 줄 금액 합의 차이(있으면 화면에 따로 적는다) */
+  rounding: number;
+};
+
+/**
+ * 한 해의 매출을 두 기준으로 더한다 (사용자 결정 2026-11-27).
+ * 행사일 기준 = 프로젝트 목록·대조표 「시스템」과 같은 계산서 합계. 발행일 기준 = 회계 원장과 같은 기준.
+ * 발행일이 없는 계산서는 행사한 해(없으면 프로젝트가 속한 해)에 발행한 것으로 본다.
+ */
+export function salesByBasis(
+  year: number,
+  projects: { pro_num: number; name: string | null; projYear: number | null; eventYear: number | null; invoices: RawInvoice[]; invoiceTotal: number }[],
+): BasisSummary {
+  const s: BasisSummary = { event: 0, eventCount: 0, issue: 0, issueCount: 0, gaps: [], undated: 0, rounding: 0 };
+  for (const p of projects) {
+    const inv = toInvoices(p.invoices);
+    const yr = (i: Invoice) => i.year ?? p.eventYear ?? p.projYear;
+    const own = p.projYear === year;
+    const now = inv.filter((i) => yr(i) === year);
+    if (now.length) (s.issue += sum(now), s.issueCount++);
+    if (own) {
+      if (p.invoiceTotal || inv.length) s.eventCount++;
+      s.event += p.invoiceTotal;
+      s.rounding += sum(inv) - p.invoiceTotal;
+      const before = inv.filter((i) => (yr(i) ?? year) < year);
+      const after = inv.filter((i) => (yr(i) ?? year) > year);
+      if (before.length) s.gaps.push({ pro_num: p.pro_num, name: p.name, projYear: p.projYear, effect: -sum(before), label: "이전 해 발행", detail: listOf(before) });
+      if (after.length) s.gaps.push({ pro_num: p.pro_num, name: p.name, projYear: p.projYear, effect: -sum(after), label: "다음 해 발행", detail: listOf(after) });
+      s.undated += inv.filter((i) => i.year === null).length;
+    } else if (now.length) {
+      s.gaps.push({ pro_num: p.pro_num, name: p.name, projYear: p.projYear, effect: sum(now), label: "다른 해 프로젝트, 올해 발행", detail: listOf(now) });
+      s.undated += now.filter((i) => i.year === null).length;
+    }
+  }
+  s.gaps.sort((a, b) => Math.abs(b.effect) - Math.abs(a.effect) || a.pro_num - b.pro_num);
+  return s;
+}

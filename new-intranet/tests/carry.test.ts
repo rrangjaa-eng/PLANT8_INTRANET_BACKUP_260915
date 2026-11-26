@@ -6,13 +6,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
-import { advanceOf, carryReason, issuedThrough, ledgerCalc, leadingAmount, signed, toInvoices, yearOfDate } from "@/lib/carryRules";
+import { advanceOf, carryReason, issuedThrough, ledgerCalc, leadingAmount, salesByBasis, signed, toInvoices, yearOfDate } from "@/lib/carryRules";
 import { listCode } from "@/lib/projectCode";
 import { exec, one, pool } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { deleteProject, insertProject, listProjects, projectYears } from "@/lib/repo/projects";
 import { getCarry, listCarry, projectYearOf, setCarry, setKept } from "@/lib/repo/carry";
-import { deleteLedger, findForLedger, getLedger, listLedger, saveLedger } from "@/lib/repo/ledger";
+import { deleteLedger, findForLedger, getLedger, listBasis, listLedger, saveLedger } from "@/lib/repo/ledger";
 import { dueOf, saveDue } from "@/lib/repo/paymentDue";
 import { applyPaymentAction, deletePayment, listPayments, saveDueChecked } from "@/lib/repo/payments";
 
@@ -261,5 +261,65 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     expect(await getCarry(pro)).toBeUndefined();
     expect(await getLedger(2027, pro)).toBeUndefined();
     pro = 0;
+  });
+});
+
+describe("두 기준 매출 합계", () => {
+  const P = (pro_num: number, projYear: number | null, eventYear: number | null, inv: [string, string][], invoiceTotal?: number) => ({
+    pro_num, name: `[${pro_num}] 시험`, projYear, eventYear,
+    invoices: inv.map(([money, date]) => ({ money, date })),
+    invoiceTotal: invoiceTotal ?? inv.reduce((s, [m]) => s + leadingAmount(m), 0),
+  });
+
+  it("행사일 기준은 그 해 프로젝트의 계산서 합계, 발행일 기준은 그 해에 발행한 계산서만. 차이는 묶음의 합과 같다", () => {
+    const s = salesByBasis(2026, [
+      P(1, 2026, 2026, [["100", "2026-03-02"]]),
+      P(2, 2026, 2026, [["30", "2025-12-24"], ["70", "2026-02-10"]]), // 작년 선발행
+      P(3, 2026, 2026, [["50", "2026-11-01"], ["20", "2027-01-05"]]), // 다음 해 발행
+      P(4, 2025, 2025, [["8", "2026-01-15"], ["2", "2025-12-01"]]), // 작년 행사, 올해 발행
+      P(5, 2027, 2026, [["40", "2026-12-20"], ["60", "2027-02-10"]]), // 2027로 이월, 올해 발행분
+      P(6, 2027, 2027, [["9", "2027-03-01"]]), // 상관없는 프로젝트
+    ]);
+    expect([s.event, s.eventCount, s.issue, s.issueCount]).toEqual([270, 3, 268, 5]);
+    expect(s.gaps.map((g) => [g.pro_num, g.label, g.effect])).toEqual([
+      [5, "다른 해 프로젝트, 올해 발행", 40],
+      [2, "이전 해 발행", -30],
+      [3, "다음 해 발행", -20],
+      [4, "다른 해 프로젝트, 올해 발행", 8],
+    ]);
+    expect(s.gaps.reduce((a, g) => a + g.effect, 0)).toBe(s.issue - s.event);
+    expect([s.undated, s.rounding]).toEqual([0, 0]);
+  });
+
+  it("발행일이 없는 계산서는 행사한 해에 발행한 것으로 보고 건수를 알린다. 저장된 합계와 줄 합이 다르면 그 차이를 알린다", () => {
+    const s = salesByBasis(2026, [
+      P(1, 2026, 2026, [["100", ""], ["5", "12월 말"]], 104), // 합계가 1 다르게 저장됨
+      P(2, 2027, 2026, [["40", ""]]), // 이월된 프로젝트의 날짜 없는 계산서 = 행사한 2026년 발행
+      P(3, 2026, 2025, [["7", ""]]), // 2025 행사가 2026으로 이월된 꼴: 2025년 발행으로 본다
+    ]);
+    expect([s.event, s.issue, s.undated, s.rounding]).toEqual([111, 145, 4, 1]);
+    expect(s.gaps.reduce((a, g) => a + g.effect, 0) + s.rounding).toBe(s.issue - s.event);
+  });
+
+  it("조회: 그 해 프로젝트와 그 해에 발행한 다른 해 프로젝트만 가져오고, 계산서가 없는 프로젝트는 뺀다 (로컬 DB)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const mk = async (name: string, edate: string, money: string[], dates: string[], price: number) => {
+      const r = await exec("INSERT INTO fone_project (project_name, project_date, project_edate, invoice_money, invoice_date, invoice_price) VALUES (?,?,?,?,?,?)",
+        [name, edate, edate, JSON.stringify(money), JSON.stringify(dates), price]);
+      return Number(r.insertId);
+    };
+    const a = await mk("두기준시험 올해", "2031-05-01", ["100"], ["2031-05-10"], 100);
+    const b = await mk("두기준시험 작년행사", "2030-12-01", ["8"], ["2031-01-15"], 8);
+    const c = await mk("두기준시험 계산서없음", "2031-06-01", [], [], 0);
+    const d = await mk("두기준시험 다른해", "2030-06-01", ["5"], ["2030-06-10"], 5);
+    try {
+      const got = (await listBasis(2031)).map((r) => r.pro_num);
+      expect(got).toContain(a);
+      expect(got).toContain(b);
+      expect(got).not.toContain(c);
+      expect(got).not.toContain(d);
+    } finally {
+      await exec("DELETE FROM fone_project WHERE pro_num IN (?,?,?,?)", [a, b, c, d]);
+    }
   });
 });

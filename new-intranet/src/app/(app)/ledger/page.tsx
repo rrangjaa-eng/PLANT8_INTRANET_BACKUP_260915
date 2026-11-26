@@ -4,9 +4,9 @@ import { qs, sp, won } from "@/lib/form";
 import { showDates } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { ledgerCalc, signed, yearOfDate, type LedgerCalc } from "@/lib/carryRules";
+import { ledgerCalc, salesByBasis, signed, yearOfDate, type LedgerCalc } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
-import { findForLedger, LEDGER_FIND_MAX, listLedger, type LedgerRow } from "@/lib/repo/ledger";
+import { findForLedger, LEDGER_FIND_MAX, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
 import { parseInvoices, projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { MoneyInput } from "@/components/MoneyInput";
@@ -46,8 +46,16 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
   const thisYear = now.getUTCFullYear();
   const [years, st] = await Promise.all([projectYears(thisYear), getSettings()]);
   const year = years.includes(q.year) ? Number(q.year) : thisYear;
+  const tab = q.tab === "basis" ? "basis" : "ledger";
   const search = (q.search ?? "").trim().slice(0, 100);
   const find = canEdit ? (q.find ?? "").trim().slice(0, 100) : "";
+  const tabs = (
+    <nav className="seg-tabs" aria-label="보기">
+      <Link href={"/ledger" + qs({ year })} aria-current={tab === "ledger" ? "page" : undefined}>대조표</Link>
+      <Link href={"/ledger" + qs({ tab: "basis", year })} aria-current={tab === "basis" ? "page" : undefined}>두 기준 매출</Link>
+    </nav>
+  );
+  if (tab === "basis") return <BasisTab year={year} years={years} tabs={tabs} q={q} />;
   const [rows, found] = await Promise.all([listLedger(year, search), find ? findForLedger(year, find) : Promise.resolve([] as LedgerRow[])]);
   const lines: Line[] = rows.map((r) => ({ r, c: calcOf(r, year), ...listCode(r.project_name) }));
   const back = "/ledger" + qs({ year, search });
@@ -89,9 +97,10 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
       </section>
 
       <div className="head">
-        <h1>회계 원장 대조표 <small className="muted">관리팀·대표만 보임</small></h1>
+        <h1>회계 원장 대조표</h1>
         <div className="row-actions"><PrintButton label="출력" /></div>
       </div>
+      {tabs}
       <Flash q={q} />
       <form className="panel filters" method="get">
         <label>년도
@@ -194,6 +203,66 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
         </table>
       </div>
       {canEdit && lines.length > 0 && <div className="actions"><button className="btn primary" type="submit" form="ledger-all">저장</button></div>}
+    </div>
+  );
+}
+
+/** 두 기준 매출 탭: 그 해 매출을 행사일 기준과 계산서 발행일 기준으로 나란히 보여 준다. 읽기만 한다 */
+async function BasisTab({ year, years, tabs, q }: { year: number; years: string[]; tabs: React.ReactNode; q: Record<string, string> }) {
+  const basisRows = await listBasis(year);
+  const basis = salesByBasis(year, basisRows.map((r) => ({
+    pro_num: r.pro_num,
+    name: r.project_name,
+    projYear: r.proj_year === null ? null : Number(r.proj_year),
+    eventYear: yearOfDate(r.project_edate),
+    invoices: parseInvoices(r),
+    invoiceTotal: Number(r.invoice_price ?? 0),
+  })));
+  const basisDiff = basis.issue - basis.event;
+  return (
+    <div className="report ledger">
+      <div className="head"><h1>회계 원장 대조표</h1></div>
+      {tabs}
+      <Flash q={q} />
+      <form className="panel filters" method="get">
+        <input type="hidden" name="tab" value="basis" />
+        <label>년도
+          <select name="year" defaultValue={String(year)}>{years.map((y) => <option key={y}>{y}</option>)}</select>
+        </label>
+        <button className="btn primary" type="submit">검색</button>
+      </form>
+      <section className="panel basis" aria-label={`${year}년 매출 두 기준 합계`}>
+        <dl className="basis-sum">
+          <div><dt>행사일 기준 매출</dt><dd>{won(basis.event)}</dd><dd className="sub">{year}년 프로젝트 {basis.eventCount.toLocaleString()}건의 계산서 합계</dd></div>
+          <div><dt>계산서 발행일 기준 매출</dt><dd>{won(basis.issue)}</dd><dd className="sub">{year}년에 발행한 계산서 · 프로젝트 {basis.issueCount.toLocaleString()}건</dd></div>
+          <div><dt>차이 (발행일 − 행사일)</dt><dd className={basisDiff ? (basisDiff < 0 ? "minus" : "plus") : ""}>{signed(basisDiff)}</dd></div>
+        </dl>
+        {(basis.undated > 0 || basis.rounding !== 0) && (
+          <p className="muted">
+            {basis.undated > 0 && `발행일이 없는 계산서 ${basis.undated.toLocaleString()}건은 행사한 해에 발행한 것으로 계산했습니다. `}
+            {basis.rounding !== 0 && `계산서 줄 금액의 합이 저장된 계산서 합계와 ${signed(basis.rounding)} 다릅니다.`}
+          </p>
+        )}
+      </section>
+      <p className="muted">차이가 나는 프로젝트 {basis.gaps.length.toLocaleString()}건</p>
+      <div className="tbl-wrap">
+        <table className="basis-gaps">
+          <thead><tr><th>번호</th><th>행사명</th><th>프로젝트 해</th><th>구분</th><th>계산서 (발행일 금액)</th><th>차이에 미치는 금액</th></tr></thead>
+          <tbody>
+            {basis.gaps.map((g, i) => (
+              <tr key={i}>
+                <td className="nowrap code">{listCode(g.name).code || "-"}</td>
+                <td className="wrap name"><Link href={`/projects/${g.pro_num}/edit`}>{shownName(g.name)}</Link></td>
+                <td className="nowrap">{g.projYear ?? "-"}</td>
+                <td className="nowrap"><span className="chip info">{g.label}</span></td>
+                <td className="wrap l">{g.detail}</td>
+                <td className={g.effect < 0 ? "n minus" : "n plus"}>{signed(g.effect)}</td>
+              </tr>
+            ))}
+            {!basis.gaps.length && <tr><td colSpan={6} className="c muted">{year}년은 두 기준의 매출이 같습니다.</td></tr>}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

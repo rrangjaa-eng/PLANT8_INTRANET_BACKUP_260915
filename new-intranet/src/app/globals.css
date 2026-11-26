@@ -463,6 +463,16 @@ td.n.plus { color: #1e7a12; }
 .ledger-tbl .memo-row { display: flex; gap: 4px; align-items: center; margin-top: 2px; }
 .ledger-tbl .memo-row input { flex: 1; min-width: 90px; }
 .ledger-find td input:not(.num) { width: 100%; }
+.basis-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 24px; margin: 0; }
+.basis-sum dt { font-size: 12px; color: var(--muted); }
+.basis-sum dd { margin: 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.basis-sum dd.sub { font-size: 11px; font-weight: 400; color: var(--muted); }
+.basis-sum dd.minus { color: #c0143c; } .basis-sum dd.plus { color: #1e7a12; }
+.seg-tabs { display: flex; gap: 4px; margin: 0 0 10px; border-bottom: 1px solid var(--line); }
+.seg-tabs a { padding: 7px 14px; font-size: 13px; color: var(--muted); border: 1px solid transparent; border-bottom: 0; margin-bottom: -1px; text-decoration: none; }
+.seg-tabs a[aria-current="page"] { color: inherit; font-weight: 700; background: #fff; border-color: var(--line); }
+.basis-gaps td.l { text-align: left; }
+@media (max-width: 760px) { .basis-sum { grid-template-columns: 1fr; } }
 @media screen and (min-width: 761px) and (max-width: 1300px) {
   td.due input[type=date] { width: 104px; font-size: 11px; }
   .ledger-tbl input.num, .ledger-find input.num { width: 88px; font-size: 11px; }
