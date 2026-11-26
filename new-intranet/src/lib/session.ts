@@ -2,7 +2,7 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { SignJWT, jwtVerify } from "jose";
-import { getMemberByNo } from "./repo/members";
+import { getMemberByNo, sessionAlive } from "./repo/members";
 import type { Member } from "./roles";
 import { isAdminTeam, isMgmt } from "./roles";
 import { qs, safePath, stripMsg } from "./form";
@@ -42,9 +42,11 @@ export async function currentUser(): Promise<Member | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   let no: number;
+  let iat: number;
   try {
     const { payload } = await jwtVerify(token, secret());
     no = Number(payload.no);
+    iat = Number(payload.iat) || 0;
   } catch {
     return null; // 만료·위조
   }
@@ -52,6 +54,8 @@ export async function currentUser(): Promise<Member | null> {
   // DB가 잠깐 끊긴 것은 로그아웃이 아니다: 오류로 올려 "잠시 뒤 다시" 안내가 보이게 한다
   const m = await getMemberByNo(no);
   if (!m || Number(m.neo_auth) === 0) return null;
+  // 비밀번호를 바꿨거나 로그인이 막혔던 계정: 그보다 먼저 받은 로그인은 통하지 않는다
+  if (!(await sessionAlive(m.neo_id, iat))) return null;
   return m;
 }
 

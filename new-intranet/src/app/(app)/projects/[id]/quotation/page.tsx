@@ -6,7 +6,7 @@ import { idOf, sp, won } from "@/lib/form";
 import { projectLocked } from "@/lib/rules";
 import { LINE_SORT, listLines } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
-import { parseSort, sortParams } from "@/lib/sort";
+import { parseSort } from "@/lib/sort";
 
 import { listCate1, listCate2 } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";

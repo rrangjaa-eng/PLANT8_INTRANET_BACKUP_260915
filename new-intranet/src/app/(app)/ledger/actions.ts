@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { all, FormError, idOf, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
+import { tx, type Db } from "@/lib/db";
 import { isAdminTeam, type Member } from "@/lib/roles";
 import { audit } from "@/lib/audit";
 import { getProject } from "@/lib/repo/projects";
@@ -32,19 +33,23 @@ const shown = (v: LedgerValue | undefined) => ({
   ledger_memo: v?.memo ?? "",
 });
 
-async function saveOne(me: Member, year: number, proNum: number, v: LedgerValue, label: string): Promise<boolean> {
-  const p = await getProject(proNum);
+/** 화면이 처음 보여 준 값과 견줄 지문 (바뀐 줄만 저장하려고 쓴다) */
+const sig = (v: { sales: number | null; cost: number | null; memo: string } | undefined) =>
+  v ? `${v.sales === null ? "" : Number(v.sales)}|${v.cost === null ? "" : Number(v.cost)}|${v.memo}` : "";
+
+async function saveOne(me: Member, year: number, proNum: number, v: LedgerValue, label: string, db?: Db): Promise<boolean> {
+  const p = await getProject(proNum, db);
   if (!p) throw new FormError(`${label}: 프로젝트를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.`);
   if (v.sales === null && v.cost === null)
     throw new FormError(`${label}: 회계 원장 매출이나 비용을 적어 주세요. 대조표에서 빼려면 그 줄의 휴지통을 누릅니다.`);
-  const before = await getLedger(year, proNum);
+  const before = await getLedger(year, proNum, db);
   const eq = (x: number | null | undefined, y: number | null) => (x === null || x === undefined ? y === null : y !== null && Number(x) === y);
   if (before && eq(before.sales, v.sales) && eq(before.cost, v.cost) && before.memo === v.memo) return false;
-  await saveLedger(year, proNum, v, me);
+  await saveLedger(year, proNum, v, me, db);
   await audit(me, {
     kind: "project", action: before ? "수정" : "추가", num: proNum, pro: proNum, title: p.project_name ?? "",
     before: shown(before), after: shown(v), note: `${year}년 회계 원장 대조표`,
-  });
+  }, db);
   return true;
 }
 
@@ -59,7 +64,10 @@ export async function addLedger(fd: FormData) {
   }, "/ledger");
 }
 
-/** 대조표 표 전체 저장: 바뀐 줄만 저장하고 변경 기록에 남긴다 */
+/**
+ * 대조표 표 전체 저장. 내가 이 화면에서 고친 줄만 저장한다(손대지 않은 줄은 그사이 다른 사람이 고친 값을 덮지 않는다).
+ * 한 묶음으로 저장해 중간에 실패하면 아무 줄도 저장되지 않는다.
+ */
 export async function saveLedgerAll(fd: FormData) {
   return run(fd, async () => {
     const me = await gate();
@@ -74,8 +82,13 @@ export async function saveLedgerAll(fd: FormData) {
       label: `${i + 1}번째 줄`,
     }));
     for (const x of vals) if (x.v.sales === null && x.v.cost === null) throw new FormError(`${x.label}: 회계 원장 매출이나 비용을 적어 주세요. 대조표에서 빼려면 그 줄의 휴지통을 누릅니다.`);
-    let changed = 0;
-    for (const x of vals) if (await saveOne(me, year, x.n, x.v, x.label)) changed++;
+    const mine = vals.filter((x) => !fd.has(`was_${x.n}`) || String(fd.get(`was_${x.n}`)) !== sig(x.v));
+    if (!mine.length) redirect(withMsg(back, "바뀐 내용이 없습니다."));
+    const changed = await tx(async (c) => {
+      let n = 0;
+      for (const x of mine) if (await saveOne(me, year, x.n, x.v, x.label, c)) n++;
+      return n;
+    });
     redirect(withMsg(back, changed ? `저장했습니다. (바뀐 줄 ${changed}건)` : "바뀐 내용이 없습니다."));
   }, "/ledger");
 }

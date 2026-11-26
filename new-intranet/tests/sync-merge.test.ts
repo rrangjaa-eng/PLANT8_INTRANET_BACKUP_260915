@@ -110,4 +110,68 @@ describe("바뀐 것만 반영", () => {
     );
     expect(diff).toEqual([]);
   });
+
+  it("금액 묶음·퇴사자 삭제·대조표 있는 프로젝트·딸린 기록 정리", async (ctx) => {
+    if (!up) return ctx.skip();
+    const D = (d: string, x: string) => `\`${d}\`.${x}`;
+    for (const d of Object.values(names)) {
+      await run(`DROP DATABASE IF EXISTS \`${d}\``);
+      await run(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
+      await run(`CREATE TABLE ${D(d, "QUOTATION_LINE")} (num INT PRIMARY KEY, quo_price INT, quo_soo INT, quo_day INT, quo_expect INT, quo_execute INT, quo_benefit INT, quo_remark VARCHAR(50))`);
+      await run(`CREATE TABLE ${D(d, "fone_member")} (neo_no INT PRIMARY KEY, neo_id VARCHAR(45), neo_pass VARCHAR(45), neo_name VARCHAR(45), enter_date DATETIME)`);
+      await run(`CREATE TABLE ${D(d, "fone_project")} (pro_num INT PRIMARY KEY, project_name VARCHAR(100), project_date VARCHAR(50), project_edate DATETIME)`);
+      await run(`CREATE TABLE ${D(d, "QUOTATION_PAYMENT")} (num INT PRIMARY KEY, pro_num INT, quo_num VARCHAR(255), com_name VARCHAR(45), pay_money VARCHAR(45), pay_date VARCHAR(45), pay_account VARCHAR(45), REQ_ADMIN VARCHAR(2))`);
+      await run(`INSERT INTO ${D(d, "QUOTATION_LINE")} VALUES (1,100,1,1,100,50,50,'a'),(2,100,1,1,100,50,50,'b')`);
+      await run(`INSERT INTO ${D(d, "fone_member")} VALUES (1,'kim','','김','2026-01-01 00:00:00'),(2,'lee','','이','2026-01-01 00:00:00')`);
+      await run(`INSERT INTO ${D(d, "fone_project")} VALUES (10,'원장 있음','2026.12.01','2026-12-01'),(11,'원장 없음','2026.12.01','2026-12-01'),(12,'이월','2026.12.01','2026-12-01')`);
+      await run(`INSERT INTO ${D(d, "QUOTATION_PAYMENT")} VALUES (20,11,'1','가','100','','신한 1 홍','Y'),(21,12,'2','나','100','','신한은행 110-1 홍길동','Y'),(22,12,'2','다','100','','국민 1 김','Y')`);
+    }
+    const lv = names.live;
+    await run(`CREATE TABLE ${D(lv, "app_ledger")} (pro_num INT, year INT, PRIMARY KEY (pro_num, year))`);
+    await run(`CREATE TABLE ${D(lv, "app_project_carry")} (pro_num INT PRIMARY KEY, to_year INT NULL)`);
+    await run(`CREATE TABLE ${D(lv, "app_payment_due")} (pay_num INT PRIMARY KEY, due_date DATE)`);
+    await run(`CREATE TABLE ${D(lv, "app_payment_account")} (pay_num INT PRIMARY KEY, bank VARCHAR(30), account_no VARCHAR(40), holder VARCHAR(100))`);
+    await run(`CREATE TABLE ${D(lv, "app_member_auth")} (neo_id VARCHAR(45) PRIMARY KEY)`);
+    await run(`INSERT INTO ${D(lv, "app_ledger")} VALUES (10, 2026)`);
+    await run(`INSERT INTO ${D(lv, "app_project_carry")} VALUES (11, 2027), (12, 2027)`);
+    await run(`INSERT INTO ${D(lv, "app_payment_due")} VALUES (20, '2026-12-10'), (21, '2026-12-10'), (22, '2026-12-10')`);
+    await run(`INSERT INTO ${D(lv, "app_payment_account")} VALUES (21, '신한은행', '110-1', '홍길동'), (22, '국민은행', '1', '김')`);
+    await run(`INSERT INTO ${D(lv, "app_member_auth")} VALUES ('kim'), ('lee')`);
+    // 새 인트라넷: 줄 1의 단가를 고침, 두 직원 모두 로그인, 요청서 한 장을 같은 줄(2)에 새로 만듦
+    await run(`UPDATE ${D(lv, "QUOTATION_LINE")} SET quo_price=200, quo_expect=200, quo_benefit=150 WHERE num=1`);
+    await run(`UPDATE ${D(lv, "fone_member")} SET enter_date='2026-11-26 09:00:00'`);
+    await run(`INSERT INTO ${D(lv, "QUOTATION_PAYMENT")} VALUES (${NATIVE_ID_START},12,'2, 9','라','100','','',NULL)`);
+    // 예전 인트라넷: 줄 1·2의 수량을 고침, 직원 lee 삭제, 프로젝트 10·11 삭제(요청서 20도), 12 행사 날짜를 2027로, 21 반려, 22 계좌 정정
+    const st = names.stage;
+    await run(`UPDATE ${D(st, "QUOTATION_LINE")} SET quo_soo=2, quo_expect=200, quo_benefit=150, quo_remark=CONCAT(quo_remark,'!')`);
+    await run(`DELETE FROM ${D(st, "fone_member")} WHERE neo_no=2`);
+    await run(`DELETE FROM ${D(st, "fone_project")} WHERE pro_num IN (10,11)`);
+    await run(`DELETE FROM ${D(st, "QUOTATION_PAYMENT")} WHERE num=20`);
+    await run(`UPDATE ${D(st, "fone_project")} SET project_edate='2027-01-05' WHERE pro_num=12`);
+    await run(`UPDATE ${D(st, "QUOTATION_PAYMENT")} SET REQ_ADMIN='N' WHERE num=21`);
+    await run(`UPDATE ${D(st, "QUOTATION_PAYMENT")} SET pay_account='우리 2 김' WHERE num=22`);
+
+    const r = await mergeAws(c!, names);
+    // 줄 1: 금액 묶음은 새 인트라넷 값 그대로(수량 2가 섞이지 않음), 묶음 밖의 비고는 반영. 줄 2: 전부 반영
+    expect(await all(`SELECT num, quo_price, quo_soo, quo_expect, quo_remark FROM ${D(lv, "QUOTATION_LINE")} ORDER BY num`)).toEqual([
+      { num: 1, quo_price: 200, quo_soo: 1, quo_expect: 200, quo_remark: "a!" },
+      { num: 2, quo_price: 100, quo_soo: 2, quo_expect: 200, quo_remark: "b!" },
+    ]);
+    // 로그인만 한 퇴사자는 지워지고 비밀번호도 치움
+    expect(await all(`SELECT neo_id FROM ${D(lv, "fone_member")}`)).toEqual([{ neo_id: "kim" }]);
+    expect(await all(`SELECT neo_id FROM ${D(lv, "app_member_auth")}`)).toEqual([{ neo_id: "kim" }]);
+    // 대조표 있는 프로젝트는 남고, 없는 것은 지워지며 이월 기록도 치움. 12는 행사 해가 이월한 해가 되어 이월이 풀림
+    expect(await all(`SELECT pro_num FROM ${D(lv, "fone_project")} ORDER BY pro_num`)).toEqual([{ pro_num: 10 }, { pro_num: 12 }]);
+    expect(await all(`SELECT pro_num FROM ${D(lv, "app_project_carry")}`)).toEqual([]);
+    // 지워진 요청(20)·반려된 요청(21)의 지급예정일은 치우고, 계좌를 정정한 요청(22)의 나눠 둔 계좌도 치움
+    expect(await all(`SELECT pay_num FROM ${D(lv, "app_payment_due")}`)).toEqual([{ pay_num: 22 }]);
+    expect(await all(`SELECT pay_num FROM ${D(lv, "app_payment_account")}`)).toEqual([{ pay_num: 21 }]);
+    const kinds = await all<{ kind: string; tbl: string; pk: string }>(`SELECT kind, tbl, pk FROM ${D(lv, "app_sync_log")} ORDER BY tbl, kind, pk`);
+    expect(kinds).toEqual([
+      { kind: "삭제안함", tbl: "fone_project", pk: "10" },
+      { kind: "양쪽수정", tbl: "QUOTATION_LINE", pk: "1" },
+      { kind: "중복의심", tbl: "QUOTATION_PAYMENT", pk: String(NATIVE_ID_START) },
+    ]);
+    expect(r.tidied).toBe(6);
+  });
 });

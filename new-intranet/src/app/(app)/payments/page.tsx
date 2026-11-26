@@ -5,11 +5,11 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, won } from "@/lib/form";
 import { isAdminTeam, isMgmt, TEAMS } from "@/lib/roles";
-import { paymentActions } from "@/lib/rules";
+import { LINE_STATUS, paymentActions } from "@/lib/rules";
 import { getSettings } from "@/lib/settings";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { listPayments, PAYMENT_SORT, type Payment, type PaymentFilter } from "@/lib/repo/payments";
+import { listPayments, PAYMENT_SORT, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
 import { projectYears } from "@/lib/repo/projects";
 import { writerOptions } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
@@ -21,9 +21,15 @@ import { parseSort, sortParams } from "@/lib/sort";
 
 
 
-function Step({ v, p }: { v: string | null; p: Payment }) {
+const REJECTED_BY: Record<string, "leader" | "admin" | "ceo"> = { [LINE_STATUS.leaderRejected]: "leader", [LINE_STATUS.adminRejected]: "admin", [LINE_STATUS.ceoRejected]: "ceo" };
+
+/** 반려는 반려한 단계의 칸에만 적는다. 누가 반려했는지 알 수 없는 옛 자료만 세 칸 모두에 적는다 */
+function Step({ v, p, step }: { v: string | null; p: PaymentRow; step: "leader" | "admin" | "ceo" }) {
   if ((v ?? "").trim() === "Y") return <span className="chip yes">승인</span>;
-  if ((p.PAY_STATUS ?? "").trim() === "R") return <span className="chip danger">반려</span>;
+  if ((p.PAY_STATUS ?? "").trim() === "R") {
+    const by = REJECTED_BY[(p.line_status ?? "").trim()];
+    return !by || by === step ? <span className="chip danger">반려</span> : <span className="muted">-</span>;
+  }
   if ((p.PAY_STATUS ?? "").trim() !== "Y" && (p.REQ_MANAGER ?? "").trim() !== "Y") return <span className="chip no">요청 전</span>;
   return <span className="chip no">대기</span>;
 }
@@ -142,10 +148,10 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 </td>
                 <td>{p.writer_name ?? p.pay_wirteid}</td>
                 {/* 결재 단추는 옛 화면처럼 각 단계 칸 안에 작게 둔다 (누구 결재인지는 칸 머리가 말해 준다) */}
-                <td className="c step"><Step v={p.REQ_MANAGER} p={p} />{(p.REQ_MANAGER ?? "").trim() === "Y" && p.REQ_MANAGER_NAME ? <span className="sub">{p.REQ_MANAGER_NAME}</span> : null}
+                <td className="c step"><Step v={p.REQ_MANAGER} p={p} step="leader" />{(p.REQ_MANAGER ?? "").trim() === "Y" && p.REQ_MANAGER_NAME ? <span className="sub">{p.REQ_MANAGER_NAME}</span> : null}
                   <PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["leaderApprove", "leaderReject"]} /></td>
-                <td className="c step"><Step v={p.REQ_ADMIN} p={p} /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["adminApprove", "adminReject"]} approveFormId={`adm-${p.num}`} /></td>
-                <td className="c step"><Step v={p.REQ_CEO} p={p} /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["ceoApprove", "ceoReset"]} /></td>
+                <td className="c step"><Step v={p.REQ_ADMIN} p={p} step="admin" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["adminApprove", "adminReject"]} approveFormId={`adm-${p.num}`} /></td>
+                <td className="c step"><Step v={p.REQ_CEO} p={p} step="ceo" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["ceoApprove", "ceoReset"]} /></td>
                 <td className="c"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["delete"]} /></td>
               </tr>
             ))}

@@ -5,18 +5,19 @@ import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, INT_MAX, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
 import { checkVer, firstTime, run } from "@/lib/action";
 import { cmpYmd, dotOf, parseYmd } from "@/lib/dates";
-import { isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
+import { splitInvoiceAmount } from "@/lib/money";
+import { isAdminTeam, isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canDeleteProject, canEditProject, projectActions, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  childCounts, copyProject, deleteProject, getProject, insertProject, PROJECT_VER, resetProjectFlags, setProjectFlag, splitProjectDate, updateProject,
+  childCounts, copyProject, deleteProject, getProject, insertProject, ledgerCount, PROJECT_VER, resetProjectFlags, setProjectFlag, splitProjectDate, updateProject,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
-import { splitCode } from "@/lib/projectCode";
+import { listCode, splitCode } from "@/lib/projectCode";
 import { getCarry, setCarry } from "@/lib/repo/carry";
 
 async function readProject(fd: FormData, me: Member, cur: Project | undefined): Promise<ProjectInput> {
@@ -42,10 +43,11 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
   }
 
   // 행사명 칸에 [26001]을 같이 적었으면 번호와 이름을 나눠 받는다
-  const typed = splitCode(String(fd.get("projectname") ?? "").trim());
+  // 고칠 때는 옛 3자리 번호([131])도 번호로 본다
+  const typed = (cur ? listCode : splitCode)(String(fd.get("projectname") ?? "").trim());
   const name = checkLen(typed.rest.trim(), 480, "행사명");
   if (!name) throw new FormError("행사명을 적어 주세요.");
-  const curCode = splitCode(cur?.project_name).code;
+  const curCode = listCode(cur?.project_name).code;
   // 번호는 시스템만 정한다: 등록 때는 자동으로 매기고, 한 번 정해지면 누구도 바꿀 수 없다 (사용자 결정 2026-11-25)
   const sent = str(fd, "code", 30).replace(/[\[\]\s]/g, "") || typed.code;
   if (cur && sent && sent !== curCode) throw new FormError("프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다. 행사명만 고쳐 주세요.");
@@ -101,12 +103,12 @@ function readInvoices(fd: FormData): InvoiceItem[] {
     const label = `계산서 ${i + 1}번째 줄`;
     let amount = "";
     if (m) {
-      const hit = /^(-?[\d,]+)(.*)$/.exec(m);
-      if (!hit || !/\d/.test(hit[1]) || /^[.\d]/.test(hit[2].trim()))
-        throw new FormError(`${label}: 금액은 숫자로 시작해야 합니다. 소수점은 쓸 수 없고, 메모는 22,629,017(카결 28,999,000)처럼 숫자 뒤 괄호 안에 적습니다. (입력한 값: ${m.slice(0, 30)})`);
-      const n = intOf(hit[1], `${label} 금액`, { min: -INT_MAX, max: INT_MAX });
+      const hit = splitInvoiceAmount(m);
+      if (!hit)
+        throw new FormError(`${label}: 금액은 숫자로만 적어 주세요. 소수점이나 「만원」 같은 글자는 쓸 수 없고, 메모는 22,629,017(카결 28,999,000)처럼 숫자 뒤 괄호 안에 적습니다. (입력한 값: ${m.slice(0, 30)})`);
+      const n = intOf(hit.amount, `${label} 금액`, { min: -INT_MAX, max: INT_MAX });
       total += n;
-      amount = n.toLocaleString("ko-KR") + hit[2].trim();
+      amount = n.toLocaleString("ko-KR") + hit.memo;
     }
     const p = parseYmd(d);
     if (d && !p) throw new FormError(`${label}: 발행일이 달력에 없는 날짜입니다.`);
@@ -132,6 +134,10 @@ export async function saveProject(fd: FormData) {
     const list = "/projects" + qs({ gyear: year });
     if (cur) {
       checkVer(fd, cur, PROJECT_VER);
+      // 이월은 관리팀이 정한 것이라, 이월이 풀리는 행사일 변경도 관리팀만 한다
+      const carried = await getCarry(cur.pro_num);
+      if (carried?.to_year && Number(year) >= carried.to_year && !isAdminTeam(me))
+        throw new FormError(`${carried.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carried.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
       await updateProject(cur.pro_num, v, invoices);
       await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: cur, after: await getProject(cur.pro_num) });
       // 이월된 프로젝트: 이월된 해의 목록으로 돌아간다. 행사일을 이월된 해나 그 뒤로 옮겼으면 이월은 뜻이 없어지므로 지운다
@@ -194,6 +200,9 @@ export async function removeProject(fd: FormData) {
     const back = safePath(str(fd, "back", 1000), "/projects");
     const p = await projectFor(me, proNum);
     if (!canDeleteProject(me, p)) throw new FormError("삭제할 권한이 없습니다. 등록한 사람이 승인요청 전에만 지울 수 있습니다.");
+    // 관리팀이 적은 회계 원장 대조표가 함께 지워지므로, 적힌 프로젝트는 관리팀만 지운다
+    if ((await ledgerCount(proNum)) > 0 && !isAdminTeam(me))
+      throw new FormError("회계 원장 대조표에 적힌 프로젝트입니다. 지우면 대조표 값도 함께 지워지므로 관리팀만 삭제할 수 있습니다.");
     const c = await childCounts(proNum);
     if (c.lines || c.payments || c.cards)
       throw new FormError(`견적 줄 ${c.lines}건, 지급요청 ${c.payments}건, 법카 ${c.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`);

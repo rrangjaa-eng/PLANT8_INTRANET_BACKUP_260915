@@ -1,4 +1,4 @@
-import { exec, one, rows, tx } from "../db";
+import { exec, one, pool, rows, tx, type Db } from "../db";
 import { orderSql, sqlText, type Sort } from "../sort";
 
 /* ───── 클라이언트 fone_client ───── */
@@ -14,11 +14,6 @@ export const listClients = (q = "", sort?: Sort) =>
     [q, `%${q}%`, `%${q}%`],
   );
 export const getClient = (num: number) => one<Client>("SELECT * FROM fone_client WHERE num = ?", [num]);
-export const searchClients = (q: string) =>
-  rows<Client>("SELECT * FROM fone_client WHERE partner_name LIKE ? OR partner_id LIKE ? ORDER BY partner_name LIMIT 20", [
-    `%${q}%`,
-    `%${q}%`,
-  ]);
 export const insertClient = (name: string, id: string) =>
   exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [name, id]);
 export const clientByCode = (code: string) => one<Client>("SELECT * FROM fone_client WHERE partner_id = ? ORDER BY num ASC LIMIT 1", [code]);
@@ -72,10 +67,6 @@ export const getPartner = (num: number) => one<Partner>("SELECT * FROM fone_part
 /** 지급요청서의 예금주·계좌 자동 채움: 업체명이 정확히 같은 등록 업체 모두 (같은 이름이 여럿이면 화면에서 고르게 한다) */
 export const partnersByCompany = (company: string) =>
   rows<Partner>("SELECT * FROM fone_partners WHERE company = ? ORDER BY num ASC", [company]);
-export const searchPartners = (q: string) =>
-  rows<Pick<Partner, "num" | "company">>("SELECT num, company FROM fone_partners WHERE company LIKE ? ORDER BY company LIMIT 20", [
-    `%${q}%`,
-  ]);
 export const insertPartner = (v: PartnerInput) =>
   exec(
     "INSERT INTO fone_partners (company, contact_name, contact_phone, contact_hphone, account_number) VALUES (?, ?, ?, ?, ?)",
@@ -84,8 +75,10 @@ export const insertPartner = (v: PartnerInput) =>
 /**
  * 업체 수정. 업체명을 바꾸면, 아직 지급요청서를 쓰지 않은('페이먼트등록') 견적 줄의 업체명도 같이 바꿔
  * 자동 채움이 끊기지 않게 한다. (같은 이름의 등록 업체가 또 있으면 줄은 건드리지 않는다)
+ * 반환: moved = 함께 바꾼 줄 수, locked = 승인이 끝난 프로젝트라 바꾸지 않고 둔 줄 수
  */
-export async function updatePartner(num: number, v: PartnerInput): Promise<number> {
+export async function updatePartner(num: number, v: PartnerInput): Promise<{ moved: number; locked: number }> {
+  const none = { moved: 0, locked: 0 };
   return tx(async (c) => {
     const cur = await one<Partner>("SELECT * FROM fone_partners WHERE num = ?", [num], c);
     await exec(
@@ -95,15 +88,15 @@ export async function updatePartner(num: number, v: PartnerInput): Promise<numbe
     );
     const old = (cur?.company ?? "").trim();
     const neo = (v.company ?? "").trim();
-    if (!old || !neo || old === neo) return 0;
+    if (!old || !neo || old === neo) return none;
     const same = await one<{ n: number }>("SELECT COUNT(*) n FROM fone_partners WHERE company = ? AND num <> ?", [old, num], c);
-    if (Number(same?.n ?? 0) > 0) return 0;
-    const r = await exec(
-      "UPDATE QUOTATION_LINE SET quo_company = ? WHERE quo_company = ? AND (pay_status IS NULL OR pay_status IN ('페이먼트등록','페이먼트'))",
-      [neo, old],
-      c,
-    );
-    return r.affectedRows;
+    if (Number(same?.n ?? 0) > 0) return none;
+    // 관리팀·대표 승인이 끝난 프로젝트의 줄은 건드리지 않는다 (승인된 내용이 말없이 바뀌지 않게). 그 줄은 경영관리가 페이먼트 화면에서 업체명을 고친다
+    const OPEN = "(l.pay_status IS NULL OR l.pay_status IN ('페이먼트등록','페이먼트'))";
+    const LOCKED = "EXISTS (SELECT 1 FROM fone_project p WHERE p.pro_num = l.pro_num AND (p.confirm_admin = 'Y' OR p.confirm_ceo = 'Y'))";
+    const r = await exec(`UPDATE QUOTATION_LINE l SET l.quo_company = ? WHERE l.quo_company = ? AND ${OPEN} AND NOT ${LOCKED}`, [neo, old], c);
+    const left = await one<{ n: number }>(`SELECT COUNT(*) n FROM QUOTATION_LINE l WHERE l.quo_company = ? AND ${OPEN} AND ${LOCKED}`, [old], c);
+    return { moved: r.affectedRows, locked: Number(left?.n ?? 0) };
   });
 }
 export const partnerLineCount = async (company: string) =>
@@ -194,11 +187,13 @@ export async function usageOfCate(level: 1 | 2, num: number): Promise<number> {
 }
 
 /** 줄에 복사해 둘 분류 이름 (옛 insert_quotation_line 규칙) */
-export async function resolveCategory(cate1: number, cate2: number, cate1Text: string, cate2Text: string) {
-  const c1 = await one<{ cate_title: string }>("SELECT cate_title FROM REPORT_CATEGORY1 WHERE cate_num = ?", [cate1]);
+/** db: 트랜잭션 안에서 부를 때는 그 연결을 넘긴다 (연결을 하나 더 잡지 않게) */
+export async function resolveCategory(cate1: number, cate2: number, cate1Text: string, cate2Text: string, db: Db = pool()) {
+  const c1 = await one<{ cate_title: string }>("SELECT cate_title FROM REPORT_CATEGORY1 WHERE cate_num = ?", [cate1], db);
   const c2 = await one<{ SUBCATE_TIT: string; SUBCATE_ALIGN: number }>(
     "SELECT SUBCATE_TIT, SUBCATE_ALIGN FROM REPORT_CATEGORY2 WHERE NUM = ?",
     [cate2],
+    db,
   );
   let cate1_name = c1?.cate_title ?? "";
   let cate2_name = c2?.SUBCATE_TIT ?? "";

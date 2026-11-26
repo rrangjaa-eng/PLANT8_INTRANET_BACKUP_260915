@@ -1,7 +1,7 @@
 "use server";
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
-import { requireMgmt } from "@/lib/session";
+import { requireMgmt, startSession } from "@/lib/session";
 import { activeMgmtCount, deleteMember, getMemberById, insertMember, setPassword, updateMember, getMemberByNo } from "@/lib/repo/members";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
@@ -59,6 +59,8 @@ export async function saveMember(fd: FormData) {
       if (!stays && (await activeMgmtCount(no)) === 0) throw new FormError(LAST);
       await updateMember(no, v);
       if (pass) await setPassword(cur.neo_id, pass);
+      // 내 비밀번호를 바꿨으면 다른 기기의 로그인은 끊기고, 지금 이 기기는 이어 준다
+      if (pass && no === me.neo_no) await startSession(me.neo_no);
       await audit(me, { kind: "member", action: "수정", num: no, title: `${v.neo_name} (${cur.neo_id})`, before: cur, after: await getMemberByNo(no), note: pass ? "비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined });
       redirect(withMsg(back, `${v.neo_name} 직원 정보를 저장했습니다.${pass ? " 비밀번호도 바꿨습니다." : ""}`));
     }

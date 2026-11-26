@@ -4,14 +4,14 @@ import { idOf, sp } from "@/lib/form";
 import { showStamp, toIso } from "@/lib/dates";
 import { AUDIT_SORT, auditActors, listAudit, type AuditFilter } from "@/lib/audit";
 import { SortTh, type SortCtx } from "@/components/SortTh";
-import { parseSort, sortParams } from "@/lib/sort";
+import { parseSort } from "@/lib/sort";
 
 import { ACTIONS, fieldLabel, KIND_LABEL, parseDetail } from "@/lib/auditLabels";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 
 const PER = 50;
-const CHIP: Record<string, string> = { 삭제: "bad", 반려: "bad", "로그인 실패": "bad", 추가: "ok", 승인: "ok" };
+const CHIP: Record<string, string> = { 삭제: "bad", 반려: "bad", "로그인 실패": "bad", "기록 실패": "bad", 추가: "ok", 승인: "ok" };
 const blank = (v: string) => (v === "" ? <span className="muted">(빈칸)</span> : v);
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -20,7 +20,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const kind = q.kind && q.kind in KIND_LABEL ? q.kind : "";
   const f: AuditFilter = {
     kind,
-    noLogin: !kind && q.kind !== "all",
+    // 작업을 「로그인」「로그인 실패」로 골랐으면 종류가 전체여도 로그인 기록을 빼지 않는다
+    noLogin: !kind && q.kind !== "all" && !(q.action ?? "").startsWith("로그인"),
     action: (q.action ?? "").slice(0, 20),
     actor: (q.actor ?? "").slice(0, 45),
     q: (q.q ?? "").trim().slice(0, 100),

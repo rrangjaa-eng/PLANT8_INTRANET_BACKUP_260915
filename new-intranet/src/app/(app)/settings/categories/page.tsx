@@ -32,7 +32,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
       <div className="panel">
         <form action={addCate1} className="filters">
           <Once />
-          <label>새 대분류 이름<input name="title" required maxLength={100} /></label>
+          <label>새 대분류 이름<input name="title" required maxLength={45} /></label>
           <button className="btn primary" type="submit">대분류 추가</button>
         </form>
       </div>
@@ -71,13 +71,13 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
             <>
               <form action={renameCate1Action} className="filters">
                 <input type="hidden" name="num" value={sel.cate_num} />
-                <label>대분류 이름<input name="title" defaultValue={sel.cate_title} required maxLength={100} style={{ minWidth: 260 }} /></label>
+                <label>대분류 이름<input name="title" defaultValue={sel.cate_title} required maxLength={45} style={{ minWidth: 260 }} /></label>
                 <button className="btn" type="submit">이름 바꾸기</button>
               </form>
               <form action={addCate2} className="filters" style={{ marginTop: 8 }}>
                 <Once />
                 <input type="hidden" name="c1" value={sel.cate_num} />
-                <label>새 소분류 이름<input name="title" required maxLength={100} style={{ minWidth: 260 }} /></label>
+                <label>새 소분류 이름<input name="title" required maxLength={45} style={{ minWidth: 260 }} /></label>
                 <label>순서<input name="align" type="number" min={0} max={9999} defaultValue={nextAlign} style={{ width: 80 }} /></label>
                 <button className="btn primary" type="submit">소분류 추가</button>
               </form>
@@ -98,7 +98,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                   return (
                     <tr key={x.NUM}>
                       <td className="c">{x.NUM}</td>
-                      <td>{lock ? x.SUBCATE_TIT : <input form={fid} name="title" defaultValue={x.SUBCATE_TIT} required maxLength={100} aria-label="소분류 이름" style={{ width: "100%", minWidth: 200 }} />}</td>
+                      <td>{lock ? x.SUBCATE_TIT : <input form={fid} name="title" defaultValue={x.SUBCATE_TIT} required maxLength={45} aria-label="소분류 이름" style={{ width: "100%", minWidth: 200 }} />}</td>
                       <td className="c">{lock ? x.SUBCATE_ALIGN : <input form={fid} name="align" type="number" min={0} max={9999} defaultValue={x.SUBCATE_ALIGN ?? 0} aria-label="순서" style={{ width: 80 }} />}</td>
                       <td className="c">{usage.c2.get(x.NUM) ?? 0}건</td>
                       <td className="row-actions">

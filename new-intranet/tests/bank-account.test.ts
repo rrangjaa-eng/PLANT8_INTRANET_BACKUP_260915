@@ -35,20 +35,24 @@ describe("계좌 글자 나누기 (옛 자료 모양)", () => {
 describe("업체 계좌 나눠 저장 (로컬 DB)", () => {
   afterAll(async () => { await pool().end(); });
   it("나누고, 옛 칸이 바뀌면 그 업체만 다시 나눈다", async () => {
-    await syncPartnerAccounts();
-    const p = await one<{ num: number; account_number: string }>("SELECT num, account_number FROM fone_partners WHERE account_number LIKE '%기업은행%' LIMIT 1");
-    expect(p).toBeTruthy();
-    const before = (await partnerAccounts([p!.num])).get(p!.num);
-    expect(before?.bank).toBe("IBK기업은행");
-    // 자동 가져오기가 옛 칸을 바꾼 경우
-    await exec("UPDATE fone_partners SET account_number = '신한 110-123-456789 홍길동' WHERE num = ?", [p!.num]);
-    expect(await syncPartnerAccounts()).toBe(1);
-    expect((await partnerAccounts([p!.num])).get(p!.num)).toMatchObject({ bank: "신한은행", account: "110-123-456789", holder: "홍길동" });
-    // 새 화면에서 저장하면 세 칸 그대로, 옛 칸은 한 줄로
-    await savePartnerAccount(p!.num, { bank: "우리은행", account: "1002-1", holder: "가나다" });
-    expect((await one<{ a: string }>("SELECT account_number a FROM fone_partners WHERE num = ?", [p!.num]))?.a).toBe("우리은행 1002-1 가나다");
-    expect(await syncPartnerAccounts()).toBe(0);
-    await exec("UPDATE fone_partners SET account_number = ? WHERE num = ?", [p!.account_number, p!.num]);
-    await syncPartnerAccounts();
+    // 시험 전용 업체를 만들어 쓰고 끝에 지운다(실제 업체의 계좌를 건드리지 않는다)
+    await exec("DELETE FROM fone_partners WHERE company = '__t_계좌시험'");
+    const made = await exec("INSERT INTO fone_partners (company, account_number) VALUES ('__t_계좌시험', 'IBK기업은행 541-036291-01-038 (주)시험')");
+    const num = made.insertId;
+    try {
+      await syncPartnerAccounts();
+      expect((await partnerAccounts([num])).get(num)?.bank).toBe("IBK기업은행");
+      // 자동 가져오기가 옛 칸을 바꾼 경우
+      await exec("UPDATE fone_partners SET account_number = '신한 110-123-456789 홍길동' WHERE num = ?", [num]);
+      expect(await syncPartnerAccounts()).toBe(1);
+      expect((await partnerAccounts([num])).get(num)).toMatchObject({ bank: "신한은행", account: "110-123-456789", holder: "홍길동" });
+      // 새 화면에서 저장하면 세 칸 그대로, 옛 칸은 한 줄로
+      await savePartnerAccount(num, { bank: "우리은행", account: "1002-1", holder: "가나다" });
+      expect((await one<{ a: string }>("SELECT account_number a FROM fone_partners WHERE num = ?", [num]))?.a).toBe("우리은행 1002-1 가나다");
+      expect(await syncPartnerAccounts()).toBe(0);
+    } finally {
+      await exec("DELETE FROM fone_partners WHERE num = ?", [num]);
+      await exec("DELETE FROM app_partner_account WHERE partner_num = ?", [num]);
+    }
   });
 });

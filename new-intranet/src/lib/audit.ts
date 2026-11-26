@@ -16,9 +16,9 @@ const SECRET = new Set(["neo_pass", "pass_hash", "smtpPass", "pass"]);
 const NOISE = new Set(["app_date", "modi_date", "enter_date", "updated_at", "write_date", "wdate"]);
 const MAX_VALUE = 500;
 
+const full = (v: unknown): string => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v)).trim();
 const show = (v: unknown): string => {
-  if (v === null || v === undefined) return "";
-  const s = typeof v === "object" ? JSON.stringify(v) : String(v);
+  const s = full(v);
   return s.length > MAX_VALUE ? s.slice(0, MAX_VALUE) + "…" : s;
 };
 
@@ -29,9 +29,10 @@ export function diffRows(before: RowLike, after: RowLike): Record<string, [strin
   const out: Record<string, [string, string]> = {};
   for (const k of new Set([...Object.keys(b), ...Object.keys(a)])) {
     if (NOISE.has(k)) continue;
+    // 비교는 전체 글자로 한다 (보여 줄 때만 줄인다). 줄인 앞부분이 같으면 뒤쪽이 바뀐 것이다
+    if (full(b[k]) === full(a[k])) continue;
     const x = show(b[k]).trim(), y = show(a[k]).trim();
-    if (x === y) continue;
-    out[k] = SECRET.has(k) ? ["(가림)", "(바꿈)"] : [x, y];
+    out[k] = SECRET.has(k) ? ["(가림)", "(바꿈)"] : [x, x === y ? `${y} (${MAX_VALUE}자 뒤쪽이 바뀜)` : y];
   }
   return out;
 }
@@ -59,35 +60,6 @@ export type AuditEntry = {
   note?: string;
 };
 
-declare global {
-  // eslint-disable-next-line no-var
-  var __plant8AuditReady: boolean | undefined;
-}
-
-/** 배포 때 표 만들기를 빠뜨려도 기록이 되도록 처음 한 번 확인한다 (sql/004_app_audit_log.sql과 같은 정의) */
-async function ensureTable() {
-  if (globalThis.__plant8AuditReady) return;
-  await exec(
-    `CREATE TABLE IF NOT EXISTS app_audit_log (
-       id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-       created_at DATETIME NOT NULL,
-       actor_id VARCHAR(45) NOT NULL,
-       actor_name VARCHAR(45) NULL,
-       kind VARCHAR(20) NOT NULL,
-       action VARCHAR(20) NOT NULL,
-       target_num INT NULL,
-       pro_num INT NULL,
-       title VARCHAR(255) NOT NULL,
-       detail MEDIUMTEXT NULL,
-       KEY idx_created (created_at),
-       KEY idx_kind (kind, target_num),
-       KEY idx_actor (actor_id),
-       KEY idx_pro (pro_num)
-     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
-  );
-  globalThis.__plant8AuditReady = true;
-}
-
 /**
  * 기록 한 건. 수정인데 바뀐 칸이 없으면 남기지 않는다(false).
  * db 를 넘기면 그 트랜잭션 안에서 쓴다(본 작업이 취소되면 기록도 함께 취소).
@@ -102,7 +74,6 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
     } else if (e.after) detail = { values: valuesOf(e.after) };
     else if (e.before) detail = { values: valuesOf(e.before) };
     if (e.note) detail = { ...(detail ?? {}), note: e.note.slice(0, 1000) };
-    await ensureTable();
     await exec(
       `INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail)
        VALUES (?,?,?,?,?,?,?,?,?)`,
@@ -115,6 +86,19 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
     return true;
   } catch (err) {
     console.error("[audit]", err);
+    // 기록을 남기지 못한 사실만이라도 남긴다 (관리팀이 변경 기록 화면에서 「기록 실패」로 본다)
+    try {
+      await exec(
+        "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?,?,?,?,?,?,?,?,?)",
+        [
+          nowKst(), (actor.neo_id || "-").slice(0, 45), (actor.neo_name ?? "").slice(0, 45) || null, e.kind, "기록 실패", e.num || null, e.pro || null,
+          (e.title || "").slice(0, 255), JSON.stringify({ note: `「${e.action}」 작업은 처리됐지만 그 내용을 기록하지 못했습니다. (${String((err as Error)?.message ?? err).slice(0, 300)})` }),
+        ],
+        db,
+      );
+    } catch {
+      /* DB가 아예 닿지 않는 경우: 서버 로그에만 남는다 */
+    }
     return false;
   }
 }
@@ -158,7 +142,6 @@ export const AUDIT_SORT: Record<string, string> = {
 
 /** kindOrder: 종류를 화면 이름(한글) 차례로 정렬하려고 넘기는 종류 코드 목록 */
 export async function listAudit(f: AuditFilter, offset: number, limit: number, sort?: Sort, kindOrder: string[] = []): Promise<{ list: AuditRow[]; total: number }> {
-  await ensureTable();
   const w = where(f);
   const kinds = kindOrder.filter((k) => /^[a-z0-9_]+$/i.test(k));
   const cols = kinds.length ? { ...AUDIT_SORT, kind: `NULLIF(FIELD(kind, ${kinds.map((k) => `'${k}'`).join(", ")}), 0) ;; kind` } : AUDIT_SORT;
@@ -169,6 +152,5 @@ export async function listAudit(f: AuditFilter, offset: number, limit: number, s
 
 /** 기록에 나온 사람 (검색 칸) */
 export async function auditActors(): Promise<{ actor_id: string; actor_name: string | null }[]> {
-  await ensureTable();
   return rows("SELECT actor_id, MAX(actor_name) actor_name FROM app_audit_log GROUP BY actor_id ORDER BY actor_name");
 }

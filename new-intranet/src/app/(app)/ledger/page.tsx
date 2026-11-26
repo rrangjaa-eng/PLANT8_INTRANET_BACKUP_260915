@@ -163,13 +163,13 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                 <td className="wrap name"><Link href={`/projects/${l.r.pro_num}/edit`}>{l.rest || "(이름 없음)"}</Link></td>
                 <td className="nowrap">{showDates(l.r.project_date)}</td>
                 <td className="n"><Sys v={l.c.sysSales} l={l} /></td>
-                <td className="n">{canEdit ? <><input type="hidden" name="pro" value={l.r.pro_num} form="ledger-all" /><MoneyInput name={`sales_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.sales} allowNegative size={13} aria-label={`${l.rest} 회계 원장 매출`} /></> : amt(l.r.sales)}</td>
+                <td className="n">{canEdit ? <><input type="hidden" name="pro" value={l.r.pro_num} form="ledger-all" /><input type="hidden" name={`was_${l.r.pro_num}`} value={`${l.r.sales === null ? "" : Number(l.r.sales)}|${l.r.cost === null ? "" : Number(l.r.cost)}|${l.r.memo}`} form="ledger-all" /><MoneyInput name={`sales_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.sales} allowNegative size={13} aria-label={`${l.rest} 회계 원장 매출`} /></> : amt(l.r.sales)}</td>
                 <td className={diffCls(l.c.salesDiff)}>{l.c.salesDiff === null ? "" : signed(l.c.salesDiff)}</td>
                 <td className="n"><Sys v={l.c.sysCost} l={l} /></td>
                 <td className="n">{canEdit ? <MoneyInput name={`cost_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.cost} allowNegative size={13} aria-label={`${l.rest} 회계 원장 비용`} /> : amt(l.r.cost)}</td>
                 <td className={diffCls(l.c.costDiff)}>{l.c.costDiff === null ? "" : signed(l.c.costDiff)}</td>
                 <td className="wrap why">
-                  {l.c.reasons.map((x, i) => <div key={i} className="reason"><span className={x.label === "설명 안 된 차이" ? "chip warn" : "chip info"}>{x.label}</span> {x.detail}</div>)}
+                  {l.c.reasons.map((x, i) => <div key={i} className="reason"><span className={x.label === "설명 안 된 차이" || x.label === "이월 전 발행(선수금) 미반영" ? "chip warn" : "chip info"}>{x.label}</span> {x.detail}</div>)}
                   {canEdit ? (
                     <div className="memo-row">
                       <input name={`memo_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.memo} maxLength={300} placeholder="비용 차이 메모" aria-label={`${l.rest} 비용 메모`} />

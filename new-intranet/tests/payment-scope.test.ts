@@ -5,27 +5,10 @@ import { afterAll, describe, expect, it } from "vitest";
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import { pool, rows } from "@/lib/db";
 import type { Member } from "@/lib/roles";
-import { taxCalc, taxKind } from "@/lib/rules";
 import { canSeePayment, listPayments, visiblePaymentNums } from "@/lib/repo/payments";
 
 const m = (o: Partial<Member>): Member => ({
   neo_no: 1, neo_id: "u", neo_name: "사람", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null, ...o,
-});
-
-describe("세금 자동 계산", () => {
-  it("부가세는 10%를 더하고 원 단위 반올림", () => {
-    expect(taxCalc("부가세", 1_000_000)).toEqual({ kind: "vat", amount: 100_000, pay: 1_100_000 });
-    expect(taxCalc("부가세", 12_345).pay).toBe(13_580); // 1,234.5 → 1,235
-  });
-  it("사업소득 원천징수는 소득세 3%·지방세 0.3%를 10원 미만 절사해 뺀다", () => {
-    expect(taxCalc("원천징수세액(당사자)", 1_000_000)).toEqual({ kind: "withhold", amount: 33_000, pay: 967_000 });
-    // 123,456 → 소득세 3,703.68 → 3,700, 지방세 370 → 공제 4,070
-    expect(taxCalc("원천징수세액(당사자)", 123_456).pay).toBe(119_386);
-    expect(taxKind("원천징수세액(사업소득)")).toBe("withhold");
-  });
-  it("그 밖의 구분은 계산하지 않는다", () => {
-    for (const t of ["없음", "원천징수세액(Client)", "도우미 세액징수", "", null]) expect(taxCalc(t, 50_000)).toMatchObject({ kind: "none", amount: 0, pay: 50_000 });
-  });
 });
 
 describe("지급요청 열람 범위 (규칙)", () => {

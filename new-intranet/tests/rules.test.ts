@@ -4,7 +4,7 @@ import {
   paymentRequestable, paymentTransition, profitRate, projectActions, requestTransition,
 } from "@/lib/rules";
 import { canSeeProject, type Member } from "@/lib/roles";
-import { composeName, nextCode, splitCode, validCode, yearPrefix } from "@/lib/projectCode";
+import { composeName, nextCode, splitCode, yearPrefix } from "@/lib/projectCode";
 
 const m = (o: Partial<Member>): Member => ({
   neo_no: 1, neo_id: "u", neo_name: "사람", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null, ...o,
@@ -31,10 +31,10 @@ describe("금액 계산", () => {
 describe("프로젝트 4단 승인", () => {
   it("담당 → 팀장 → 관리팀 → 대표 순서", () => {
     expect(projectActions(staff, flags("NNNN"), "lead")).toEqual(["manager"]);
-    expect(projectActions(leader, flags("NNNN"), "lead")).toEqual([]);
+    expect(projectActions(leader, flags("NNNN"), "lead")).toEqual(["manager"]);
     expect(projectActions(leader, flags("YNNN"), "lead")).toEqual(["leader"]);
     expect(projectActions(admin, flags("YNNN"), null)).toEqual(["admin"]);
-    expect(projectActions(admin, flags("NNNN"), null)).toEqual([]);
+    expect(projectActions(admin, flags("NNNN"), null)).toEqual(["manager"]);
     expect(projectActions(ceo, flags("YYNN"), null)).toEqual([]);
     expect(projectActions(ceo, flags("YYYN"), null)).toEqual(["ceo"]);
     expect(projectActions(ceo, flags("YYYY"), null)).toEqual(["ceoCancel"]);
@@ -95,10 +95,34 @@ describe("지급요청", () => {
     expect(paymentActions(leader, pay({ REQ_MANAGER: "Y" }))).toEqual(["leaderReject"]);
     expect(paymentActions(admin, pay({}))).toEqual(["adminApprove", "adminReject", "delete"]);
     expect(paymentActions(admin, pay({ REQ_MANAGER: "Y", REQ_ADMIN: "Y" }))).toEqual(["adminReject", "delete"]);
-    expect(paymentActions(ceo, pay({ REQ_ADMIN: "Y" }))).toEqual(["ceoApprove", "delete"]);
+    // 대표는 승인하지 않고 바로 반려할 수도 있다
+    expect(paymentActions(ceo, pay({ REQ_ADMIN: "Y" }))).toEqual(["ceoApprove", "ceoReset", "delete"]);
     expect(paymentActions(ceo, pay({ REQ_ADMIN: "Y", REQ_CEO: "Y" }))).toEqual(["ceoReset"]);
     expect(paymentActions(staff, pay({}))).toEqual(["delete"]);
     expect(paymentActions(staff, pay({ REQ_MANAGER: "Y" }))).toEqual([]);
+  });
+  it("관리팀·대표가 먼저 승인한 건: 작성자는 지울 수 없고 팀장은 뒤집을 수 없다", () => {
+    expect(paymentActions(staff, pay({ REQ_ADMIN: "Y" }))).toEqual([]);
+    expect(paymentActions(staff, pay({ REQ_ADMIN: "Y", REQ_CEO: "Y" }))).toEqual([]);
+    expect(paymentActions(leader, pay({ REQ_ADMIN: "Y" }))).toEqual([]);
+    expect(paymentActions(leader, pay({ REQ_MANAGER: "Y", REQ_ADMIN: "Y" }))).toEqual([]);
+  });
+  it("반려는 어느 단계든 모든 승인을 함께 푼다", () => {
+    for (const a of ["leaderReject", "adminReject", "ceoReset"] as const)
+      expect(paymentTransition(a).set).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" });
+  });
+  it("팀장이 바뀌면 대기 중인 요청은 새 팀장이 결재한다. 승인한 뒤에는 승인한 팀장의 것", () => {
+    const other = { ...leader, neo_id: "newlead" };
+    expect(paymentActions(other, pay({ leader_now: "newlead" }))).toEqual(["leaderApprove", "leaderReject"]);
+    expect(paymentActions(leader, pay({ leader_now: "newlead" }))).toEqual([]);
+    expect(paymentActions(leader, pay({ REQ_MANAGER: "Y", leader_now: "newlead" }))).toEqual(["leaderReject"]);
+    expect(paymentActions(leader, pay({ leader_now: null }))).toEqual(["leaderApprove", "leaderReject"]);
+  });
+  it("대신 승인요청하면 작성자와 누른 사람 중 낮은 등급까지만 자동 통과", () => {
+    expect(requestTransition(ceo, null, admin)).toMatchObject({ REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" });
+    expect(requestTransition(staff, "lead", ceo)).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" });
+    expect(requestTransition(admin, null, ceo)).toMatchObject({ REQ_ADMIN: "Y", REQ_CEO: "N" });
+    expect(requestTransition(ceo, null, ceo)).toMatchObject({ REQ_CEO: "Y" });
   });
   it("승인요청 전·반려 뒤 재요청 전에는 결재 버튼 없이 삭제만", () => {
     expect(paymentActions(leader, pay({ PAY_STATUS: null }))).toEqual([]);
@@ -167,10 +191,6 @@ describe("프로젝트 번호", () => {
     expect(nextCode("27", null)).toBe("27001");
     expect(nextCode("26", 26999)).toBe("261000");
     expect(nextCode("26", 261000)).toBe("261001");
-    expect(validCode("26001")).toBe(true);
-    expect(validCode("2600")).toBe(false);
-    // 여섯 자리 이상을 직접 적으면 자동 번호가 튀므로 받지 않는다
-    expect(validCode("260001")).toBe(false);
   });
 });
 

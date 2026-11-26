@@ -41,6 +41,10 @@ export function orderSql(sort: Sort | undefined, cols: Record<string, string>, f
 /** 글자 칸: 앞뒤 빈칸을 떼고 빈 글자는 빈 값으로 */
 export const sqlText = (col: string) => `NULLIF(TRIM(${col}), '')`;
 /** "2026.09.01" · "2026-09-01" · "2026.09.01-2026.09.03"(기간은 시작일) 글자 칸을 날짜로 */
-export const sqlDate = (col: string) => `STR_TO_DATE(LEFT(REPLACE(REPLACE(TRIM(${col}), '-', '.'), '/', '.'), 10), '%Y.%m.%d')`;
+export const sqlDate = (col: string) => {
+  const d = `LEFT(REPLACE(REPLACE(TRIM(${col}), '-', '.'), '/', '.'), 10)`;
+  // 날짜 꼴일 때만 읽는다. 빈 칸·잘못 적힌 날짜를 DB 종류·설정에 따라 0000-00-00 으로 읽어 맨 앞에 오는 일이 없게 한다
+  return `CASE WHEN ${d} REGEXP '^[0-9]{4}\\\\.[0-9]{1,2}\\\\.[0-9]{1,2}$' THEN STR_TO_DATE(${d}, '%Y.%m.%d') END`;
+};
 /** "1,650,000" 같은 글자 금액을 숫자로 */
 export const sqlMoney = (col: string) => `CAST(NULLIF(REGEXP_REPLACE(COALESCE(${col}, ''), '[^0-9-]', ''), '') AS SIGNED)`;

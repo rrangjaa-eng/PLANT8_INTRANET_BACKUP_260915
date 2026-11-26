@@ -4,12 +4,12 @@ import { showDates } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp, won } from "@/lib/form";
-import { isMgmt, TEAMS } from "@/lib/roles";
+import { isAdminTeam, isMgmt, TEAMS } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canDeleteProject, profitRate, projectActions, type ProjectAction } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
-import { listProjects, PROJECT_SORT, projectTotals, projectYears, type ProjectFilter, type Totals } from "@/lib/repo/projects";
+import { listProjects, PROJECT_SORT, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
@@ -33,6 +33,16 @@ const ACTION_LABEL: Record<ProjectAction, string> = {
 
 function Flag({ v }: { v: string | null }) {
   return v === "Y" ? <span className="chip yes">승인</span> : <span className="chip no">미승인</span>;
+}
+
+/** 삭제 확인 창: 프로젝트와 함께 지워지는 것을 알려 준다 */
+function deleteMessage(p: ProjectRow) {
+  const gone = [
+    Number(p.invoice_price ?? 0) ? `계산서 발행 내역 (합계 ${won(p.invoice_price ?? 0)})` : "",
+    Number(p.ledger_n) > 0 ? `회계 원장 대조표에 적은 값 ${p.ledger_n}건` : "",
+    p.carry_year ? `이월 표시 (${p.carry_year}년)` : "",
+  ].filter(Boolean);
+  return `「${p.project_name ?? ""}」를 삭제하시겠습니까?` + (gone.length ? `\n\n함께 지워집니다:\n· ${gone.join("\n· ")}\n\n지운 뒤에는 되돌릴 수 없습니다.` : "");
 }
 
 function TotalRow({ label, t }: { label: string; t: Totals }) {
@@ -161,13 +171,14 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               const code = m ? m[1] : "";
               const rest = m ? (p.project_name ?? "").slice(m[0].length) : (p.project_name ?? "");
               const acts = projectActions(me, p, leaderOf(leaders, p.subteam));
+              const proxy = (p.writeid ?? "").trim() !== me.neo_id;
               const btn = (a: ProjectAction) =>
                 acts.includes(a) ? (
                   <form action={projectApprove}>
                     <input type="hidden" name="pro_num" value={p.pro_num} />
                     <input type="hidden" name="action" value={a} />
                     <input type="hidden" name="back" value={back} />
-                    <ConfirmButton message={`${ACTION_LABEL[a]} 하시겠습니까?`} className={a === "ceoCancel" ? "btn mini line-danger" : "btn mini ok"} title={ACTION_LABEL[a]}>
+                    <ConfirmButton message={a === "manager" && proxy ? "다른 사람이 등록한 프로젝트입니다. 등록한 사람 대신 승인요청하시겠습니까?" : `${ACTION_LABEL[a]} 하시겠습니까?`} className={a === "ceoCancel" ? "btn mini line-danger" : "btn mini ok"} title={ACTION_LABEL[a]}>
                       {ACTION_SHORT[a]}
                     </ConfirmButton>
                   </form>
@@ -205,11 +216,11 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     </form>
                   </td>
                   <td>
-                    {canDeleteProject(me, p) && (
+                    {canDeleteProject(me, p) && !(Number(p.ledger_n) > 0 && !isAdminTeam(me)) && (
                       <form action={removeProject}>
                         <input type="hidden" name="pro_num" value={p.pro_num} />
                         <input type="hidden" name="back" value={back} />
-                        <DelButton message="프로젝트를 삭제하시겠습니까?" />
+                        <DelButton message={deleteMessage(p)} />
                       </form>
                     )}
                   </td>

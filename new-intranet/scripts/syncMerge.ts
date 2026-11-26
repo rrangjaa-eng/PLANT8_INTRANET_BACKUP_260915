@@ -10,7 +10,10 @@
  *         (새 인트라넷·구버전 자료는 번호 1,000,000부터 써서 평소에는 겹치지 않는다).
  *   수정: 칸 단위. AWS에서 바뀐 칸만, live가 base와 같을 때(새 인트라넷에서 손대지 않았을 때) 바꾼다.
  *         같은 칸을 양쪽에서 다르게 고쳤으면 live 값을 두고 기록한다.
+ *         금액 칸·결재 칸은 한 묶음(UNITS)으로 본다: 묶음 안의 한 칸이라도 새 인트라넷에서 고쳤으면 묶음 전체를 두고 기록한다
+ *         (단가는 새 쪽, 수량은 옛 쪽 값이 섞여 계산이 안 맞는 줄이 생기지 않게).
  *   삭제: live 줄이 base와 같으면 지운다. 새 인트라넷에서 고친 줄이면 두고 기록한다.
+ *         회계 원장 대조표를 적어 둔 프로젝트는 지우지 않고 기록한다. 지운 건에 딸린 새 기록은 함께 치운다(tidyAfterMerge).
  * live에만 있는 줄(새 인트라넷에서 입력, 구버전 cafe24 자료)은 건드리지 않는다.
  * 한 트랜잭션으로 반영하고, 끝난 뒤 stage를 base로 올린다. 중간에 끊겨 다시 돌아도 결과가 같다.
  */
@@ -20,6 +23,24 @@ import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 export const NATIVE_ID_START = 1_000_000;
 /** 가져오지 않는 표: 옛 로그인 세션 */
 const SKIP_TABLES = new Set(["ci_sessions"]);
+
+/**
+ * 함께 움직여야 하는 칸 묶음. 묶음의 한 칸이라도 새 인트라넷에서 고쳤으면, 예전 인트라넷에서 고친 그 묶음은 통째로 받지 않는다.
+ */
+const UNITS: Record<string, string[][]> = {
+  QUOTATION_LINE: [["quo_price", "quo_soo", "quo_day", "quo_expect", "quo_execute", "quo_benefit"]],
+  QUOTATION_PAYMENT: [[
+    "pay_money", "tax", "com_num", "com_name", "pay_account",
+    "REQ_MANAGER", "REQ_MANAGER_ID", "REQ_MANAGER_NAME", "REQ_KUKJANG", "REQ_KUKJANG_ID", "REQ_BONBU", "REQ_ADMIN", "REQ_CEO",
+    "PAY_STATUS", "pay_success", "REQ_CEO_DATE", "REQ_ADMIN_DATE",
+  ]],
+};
+const UNIT_NAME: Record<string, string> = { QUOTATION_LINE: "금액 칸", QUOTATION_PAYMENT: "금액·계좌·결재 칸" };
+/**
+ * 견줄 때 보지 않는 칸. 마지막 로그인 시각은 로그인만 해도 바뀌므로, 이것이 다르다고 "새 인트라넷에서 고친 줄"로 보면
+ * 예전 인트라넷에서 지운 퇴사자가 지워지지 않는다. 값은 언제나 새 인트라넷 것을 둔다.
+ */
+const LOCAL_ONLY: Record<string, string[]> = { fone_member: ["enter_date"] };
 
 export type MergeNames = { live: string; base: string; stage: string };
 export type TableResult = { table: string; inserted: number; updated: number; deleted: number; conflicts: number };
@@ -37,6 +58,8 @@ export type MergeResult = {
   missing: number;
   /** 양쪽에 따로 입력한 것으로 보이는 건 */
   duplicates: number;
+  /** 지워진 건에 딸려 있어 함께 치운 새 기록 수 */
+  tidied: number;
 };
 
 const q = (s: string) => "`" + s.replace(/`/g, "``") + "`";
@@ -121,7 +144,7 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: st
   const baseTables = new Set(await tablesOf(c, base));
   const liveTables = new Set(await tablesOf(c, live));
   const runAt = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 19).replace("T", " ");
-  const out: MergeResult = { tables: [], inserted: 0, updated: 0, deleted: 0, conflicts: 0, passwordChanged: [], differing: 0, missing: 0, duplicates: 0 };
+  const out: MergeResult = { tables: [], inserted: 0, updated: 0, deleted: 0, conflicts: 0, passwordChanged: [], differing: 0, missing: 0, duplicates: 0, tidied: 0 };
 
   // 표·칸 구성이 다르면 손대지 않고 멈춘다 (DDL은 트랜잭션 밖에서 먼저)
   const plan: { table: string; cols: string[]; pk: string[]; hasBase: boolean }[] = [];
@@ -166,9 +189,13 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: st
       const on = (a: string, b: string) => p.pk.map((k) => `${a}.${q(k)} = ${b}.${q(k)}`).join(" AND ");
       const pkText = (a: string) => `CONCAT_WS(',', ${p.pk.map((k) => `${a}.${q(k)}`).join(", ")})`;
       const data = p.cols.filter((k) => !p.pk.includes(k));
+      /** 견주는 칸 (마지막 로그인 시각처럼 새 인트라넷만 쓰는 칸은 뺀다) */
+      const cmp = data.filter((k) => !(LOCAL_ONLY[p.table] ?? []).includes(k));
+      const units = (UNITS[p.table] ?? []).map((u) => u.filter((k) => cmp.includes(k))).filter((u) => u.length > 1);
+      const unitOf = (k: string) => units.find((u) => u.includes(k)) ?? [k];
+      const hasLedger = p.table === "fone_project" && liveTables.has("app_ledger");
       const colList = p.cols.map(q).join(", ");
-      const rowSame = (a: string, b: string) => (data.length ? data.map((k) => same(`${a}.${q(k)}`, `${b}.${q(k)}`)).join(" AND ") : "1");
-      const firstPk = q(p.pk[0]);
+      const rowSame = (a: string, b: string) => (cmp.length ? cmp.map((k) => same(`${a}.${q(k)}`, `${b}.${q(k)}`)).join(" AND ") : "1");
       const res: TableResult = { table: p.table, inserted: 0, updated: 0, deleted: 0, conflicts: 0 };
       const note = (kind: string, where: string, detail: string, from: string) =>
         affected(
@@ -179,11 +206,11 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: st
       // AWS에서 새로 생긴 줄
       const isNew = p.hasBase ? `NOT EXISTS (SELECT 1 FROM ${B} b WHERE ${on("b", "x")})` : "1";
       // 같은 번호가 live에 이미 있고 내용이 다르면 AWS 것으로 바꾼다
-      if (data.length) {
+      if (cmp.length) {
         const clash = `${isNew} AND NOT (${rowSame("l", "x")})`;
         const n = await note("번호겹침", clash, "같은 번호의 새 인트라넷 자료를 예전 인트라넷 자료로 바꿈", `${N} x JOIN ${L} l ON ${on("l", "x")}`);
         if (n) {
-          await c.query(`UPDATE ${L} l JOIN ${N} x ON ${on("l", "x")} SET ${data.map((k) => `l.${q(k)} = x.${q(k)}`).join(", ")} WHERE ${isNew}`);
+          await c.query(`UPDATE ${L} l JOIN ${N} x ON ${on("l", "x")} SET ${cmp.map((k) => `l.${q(k)} = x.${q(k)}`).join(", ")} WHERE ${isNew}`);
           res.conflicts += n;
           res.updated += n;
         }
@@ -196,27 +223,35 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: st
       if (p.hasBase) {
         // AWS에서 지워진 줄
         const gone = `NOT EXISTS (SELECT 1 FROM ${N} n WHERE ${on("n", "x")})`;
-        if (data.length) {
-          res.conflicts += await note("삭제안함", `${gone} AND NOT (${rowSame("l", "x")})`, "예전 인트라넷에서는 지워졌지만 새 인트라넷에서 고친 줄이라 남김", `${B} x JOIN ${L} l ON ${on("l", "x")}`);
+        // 회계 원장 대조표를 적어 둔 프로젝트는 지우지 않는다
+        const ledger = hasLedger ? `EXISTS (SELECT 1 FROM ${t(live, "app_ledger")} g WHERE g.pro_num = x.pro_num)` : "0";
+        if (hasLedger) {
+          res.conflicts += await note("삭제안함", `${gone} AND ${ledger}`, "예전 인트라넷에서는 지워졌지만 회계 원장 대조표를 적어 둔 프로젝트라 남김", `${B} x JOIN ${L} l ON ${on("l", "x")}`);
         }
-        res.deleted += await affected(c, `DELETE l FROM ${L} l JOIN ${B} x ON ${on("l", "x")} WHERE ${gone} AND ${rowSame("l", "x")}`);
-        // AWS에서 고쳐진 줄: 칸 단위로
-        if (data.length) {
+        if (cmp.length) {
+          res.conflicts += await note("삭제안함", `${gone} AND NOT (${ledger}) AND NOT (${rowSame("l", "x")})`, "예전 인트라넷에서는 지워졌지만 새 인트라넷에서 고친 줄이라 남김", `${B} x JOIN ${L} l ON ${on("l", "x")}`);
+        }
+        res.deleted += await affected(c, `DELETE l FROM ${L} l JOIN ${B} x ON ${on("l", "x")} WHERE ${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")}`);
+        // AWS에서 고쳐진 줄: 칸 단위로 (묶음에 든 칸은 묶음 단위로)
+        if (cmp.length) {
           const changed = (k: string) => `NOT ${same(`b.${q(k)}`, `n.${q(k)}`)}`;
-          const anyChanged = data.map(changed).join(" OR ");
-          const take = (k: string) => `(${changed(k)} AND ${same(`l.${q(k)}`, `b.${q(k)}`)})`;
-          const both = (k: string) => `(${changed(k)} AND NOT ${same(`l.${q(k)}`, `b.${q(k)}`)} AND NOT ${same(`l.${q(k)}`, `n.${q(k)}`)})`;
+          const anyChanged = cmp.map(changed).join(" OR ");
+          const untouched = (u: string[]) => u.map((k) => same(`l.${q(k)}`, `b.${q(k)}`)).join(" AND ");
+          const alreadyNew = (u: string[]) => u.map((k) => same(`l.${q(k)}`, `n.${q(k)}`)).join(" AND ");
+          const take = (k: string) => `(${changed(k)} AND ${untouched(unitOf(k))})`;
+          const both = (u: string[]) => `((${u.map(changed).join(" OR ")}) AND NOT (${untouched(u)}) AND NOT (${alreadyNew(u)}))`;
           const join = `${B} b JOIN ${N} n ON ${on("n", "b")} JOIN ${L} l ON ${on("l", "b")}`;
-          for (const k of data) {
-            const [r] = await c.query<RowDataPacket[]>(
-              `SELECT ${pkText("b")} pk FROM ${join} WHERE ${both(k)} LIMIT 200`,
+          const seen = new Set<string[]>();
+          for (const k of cmp) {
+            const u = unitOf(k);
+            if (seen.has(u)) continue;
+            seen.add(u);
+            // 건수 제한 없이 모두 적는다
+            res.conflicts += await affected(
+              c,
+              `INSERT INTO ${t(live, "app_sync_log")} (run_at, kind, tbl, pk, detail) SELECT ?, '양쪽수정', ?, LEFT(${pkText("b")}, 100), ? FROM ${join} WHERE ${both(u)}`,
+              [runAt, p.table, u.length > 1 ? `${UNIT_NAME[p.table] ?? u.join("·")}: 양쪽에서 다르게 고쳐 새 인트라넷 값을 둠 (예전 인트라넷에서 고친 금액·결재는 반영하지 않음)` : `${k}: 양쪽에서 다르게 고쳐 새 인트라넷 값을 둠`],
             );
-            for (const row of r as unknown as { pk: string }[]) {
-              await c.query(`INSERT INTO ${t(live, "app_sync_log")} (run_at, kind, tbl, pk, detail) VALUES (?, '양쪽수정', ?, ?, ?)`, [
-                runAt, p.table, String(row.pk).slice(0, 100), `${k}: 양쪽에서 다르게 고쳐 새 인트라넷 값을 둠`,
-              ]);
-              res.conflicts++;
-            }
           }
           res.conflicts += await affected(
             c,
@@ -228,22 +263,22 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: st
           res.updated += await affected(
             c,
             `UPDATE ${L} l JOIN ${B} b ON ${on("l", "b")} JOIN ${N} n ON ${on("n", "b")}
-             SET ${data.map((k) => `l.${q(k)} = IF(${take(k)}, n.${q(k)}, l.${q(k)})`).join(", ")}
-             WHERE ${data.map(take).join(" OR ")}`,
+             SET ${cmp.map((k) => `l.${q(k)} = IF(${take(k)}, n.${q(k)}, l.${q(k)})`).join(", ")}
+             WHERE ${cmp.map(take).join(" OR ")}`,
           );
         }
       }
       // 반영 뒤 견주기: AWS 줄이 live에 그대로 있는가
       out.missing += await count(c, `SELECT COUNT(*) n FROM ${N} x WHERE NOT EXISTS (SELECT 1 FROM ${L} l WHERE ${on("l", "x")})`);
-      if (data.length) out.differing += await count(c, `SELECT COUNT(*) n FROM ${N} x JOIN ${L} l ON ${on("l", "x")} WHERE NOT (${rowSame("l", "x")})`);
-      void firstPk;
+      if (cmp.length) out.differing += await count(c, `SELECT COUNT(*) n FROM ${N} x JOIN ${L} l ON ${on("l", "x")} WHERE NOT (${rowSame("l", "x")})`);
       if (res.inserted || res.updated || res.deleted || res.conflicts) {
         log(`${p.table}: 추가 ${res.inserted}, 수정 ${res.updated}, 삭제 ${res.deleted}${res.conflicts ? `, 확인 필요 ${res.conflicts}` : ""}`);
       }
       out.tables.push(res);
       out.inserted += res.inserted; out.updated += res.updated; out.deleted += res.deleted; out.conflicts += res.conflicts;
     }
-    out.duplicates = await markDuplicates(c, live, stage, runAt);
+    out.duplicates = (await markDuplicates(c, live, stage, runAt)) + (await markSameLine(c, live, runAt));
+    out.tidied = await tidyAfterMerge(c, live, log);
     await c.commit();
   } catch (e) {
     await c.rollback();
@@ -289,6 +324,86 @@ async function markDuplicates(c: PoolConnection, live: string, stage: string, ru
        GROUP BY l.num, l.com_name`,
       [runAt],
     );
+  }
+  return n;
+}
+
+/**
+ * 같은 견적 줄을 가리키는 지급요청서가 양쪽에 한 장씩 있으면 기록한다(지우지 않는다. 관리팀 확인용).
+ * 화면은 같은 줄에 요청서가 이미 있으면 막지만, 양쪽에서 따로 만든 것은 가져온 뒤에야 알 수 있다.
+ */
+async function markSameLine(c: PoolConnection, live: string, runAt: string): Promise<number> {
+  const P = t(live, "QUOTATION_PAYMENT");
+  if (!(await rowsOf(c, "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'QUOTATION_PAYMENT' AND COLUMN_NAME = 'quo_num'", [live])).length) return 0;
+  type Row = { num: number; pro_num: number; quo_num: string | null; com_name: string | null };
+  const mine = await rowsOf<Row>(c, `SELECT num, pro_num, quo_num, com_name FROM ${P} WHERE num >= ${NATIVE_ID_START} AND COALESCE(quo_num, '') <> ''`);
+  if (!mine.length) return 0;
+  const pros = [...new Set(mine.map((m) => m.pro_num))];
+  const theirs = await rowsOf<Row>(
+    c,
+    `SELECT num, pro_num, quo_num, com_name FROM ${P} WHERE num < ${NATIVE_ID_START} AND COALESCE(quo_num, '') <> '' AND pro_num IN (${pros.map(() => "?").join(",")})`,
+    pros,
+  );
+  const lines = (s: string | null) => String(s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  const byLine = new Map<string, number>();
+  for (const a of theirs) for (const k of lines(a.quo_num)) if (!byLine.has(`${a.pro_num}:${k}`)) byLine.set(`${a.pro_num}:${k}`, a.num);
+  let n = 0;
+  for (const m of mine) {
+    const hit = lines(m.quo_num).map((k) => byLine.get(`${m.pro_num}:${k}`)).find((x) => x !== undefined);
+    if (hit === undefined) continue;
+    n += await affected(
+      c,
+      `INSERT INTO ${t(live, "app_sync_log")} (run_at, kind, tbl, pk, detail)
+       SELECT ?, '중복의심', 'QUOTATION_PAYMENT', ?, ? FROM DUAL
+       WHERE NOT EXISTS (SELECT 1 FROM ${t(live, "app_sync_log")} g WHERE g.kind = '중복의심' AND g.tbl = 'QUOTATION_PAYMENT' AND g.pk = ?)`,
+      [runAt, String(m.num), `예전 인트라넷 지급요청 ${hit}번과 같은 견적 줄을 가리킴: ${m.com_name ?? ""}`.slice(0, 500), String(m.num)],
+    );
+  }
+  return n;
+}
+
+/**
+ * 가져온 뒤 정리: 새 인트라넷이 따로 적어 둔 기록(app_*)을 옛 표의 지금 모습에 맞춘다. 화면에서 같은 일을 할 때 적용하는 규칙과 같다.
+ *   - 프로젝트·지급요청이 없어졌으면 거기에 붙은 이월·지급예정일·나눠 둔 계좌·사유·확정 금액을 치운다(번호가 다시 쓰여 다른 건에 붙지 않게)
+ *   - 관리팀 승인이 풀린(반려된) 요청의 지급예정일을 치운다
+ *   - 행사 종료일이 이월한 해 이후로 바뀐 프로젝트의 이월을 푼다
+ *   - 예전 인트라넷에서 계좌를 정정한 요청서는 나눠 둔 계좌를 치운다(인쇄본에 이전 계좌가 찍히지 않게).
+ *     옛 칸은 45자에서 잘리므로 빈칸을 빼고 앞부분이 같은지로 본다
+ * 회계 원장 대조표는 지우지 않는다.
+ */
+export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: string) => void = () => {}): Promise<number> {
+  const have = new Set(await tablesOf(c, live));
+  if (!have.has("fone_project") || !have.has("QUOTATION_PAYMENT")) return 0;
+  const P = t(live, "fone_project"), Q = t(live, "QUOTATION_PAYMENT");
+  let n = 0;
+  const run = async (table: string, what: string, sql: string) => {
+    if (!have.has(table)) return;
+    const k = await affected(c, sql);
+    if (k) log(`정리: ${what} ${k}건`);
+    n += k;
+  };
+  await run("app_project_carry", "없어진 프로젝트의 이월 기록", `DELETE x FROM ${t(live, "app_project_carry")} x LEFT JOIN ${P} p ON p.pro_num = x.pro_num WHERE p.pro_num IS NULL`);
+  await run(
+    "app_project_carry", "행사 날짜가 바뀌어 풀린 이월",
+    `DELETE x FROM ${t(live, "app_project_carry")} x JOIN ${P} p ON p.pro_num = x.pro_num
+     WHERE x.to_year IS NOT NULL AND YEAR(p.project_edate) >= x.to_year`,
+  );
+  for (const [table, what] of [
+    ["app_payment_due", "없어진 지급요청의 지급예정일"], ["app_payment_account", "없어진 지급요청의 나눠 둔 계좌"],
+    ["app_payment_note", "없어진 지급요청의 지급희망일 사유"], ["app_payment_amount", "없어진 지급요청의 확정 금액"],
+  ]) {
+    await run(table, what, `DELETE x FROM ${t(live, table)} x LEFT JOIN ${Q} q ON q.num = x.pay_num WHERE q.num IS NULL`);
+  }
+  await run("app_payment_due", "관리팀 승인이 풀린 요청의 지급예정일", `DELETE x FROM ${t(live, "app_payment_due")} x JOIN ${Q} q ON q.num = x.pay_num WHERE COALESCE(q.REQ_ADMIN, '') <> 'Y'`);
+  await run(
+    "app_payment_account", "예전 인트라넷에서 계좌를 정정한 요청의 나눠 둔 계좌",
+    `DELETE x FROM ${t(live, "app_payment_account")} x JOIN ${Q} q ON q.num = x.pay_num
+     WHERE NOT (BINARY REPLACE(COALESCE(q.pay_account, ''), ' ', '')
+       <=> BINARY LEFT(REPLACE(CONCAT(x.bank, x.account_no, x.holder), ' ', ''), CHAR_LENGTH(REPLACE(COALESCE(q.pay_account, ''), ' ', ''))))
+       OR COALESCE(q.pay_account, '') = ''`,
+  );
+  if (have.has("app_member_auth") && have.has("fone_member")) {
+    await run("app_member_auth", "없어진 직원의 비밀번호", `DELETE x FROM ${t(live, "app_member_auth")} x LEFT JOIN ${t(live, "fone_member")} m ON m.neo_id = x.neo_id WHERE m.neo_id IS NULL`);
   }
   return n;
 }

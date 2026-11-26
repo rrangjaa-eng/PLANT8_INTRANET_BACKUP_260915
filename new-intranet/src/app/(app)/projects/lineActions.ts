@@ -5,10 +5,10 @@ import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, withMsg } from "@/lib/form";
 import { checkVer, firstTime, run, verOf } from "@/lib/action";
 import { tx } from "@/lib/db";
-import { LINE_STATUS, lineEditable, projectLocked } from "@/lib/rules";
+import { canFixCompany, LINE_STATUS, lineEditable, projectLocked } from "@/lib/rules";
 import { isMgmt } from "@/lib/roles";
 import { getCardUse } from "@/lib/repo/cards";
-import { deleteLine, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput } from "@/lib/repo/lines";
+import { deleteLine, fixLineCompany, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput } from "@/lib/repo/lines";
 import { paymentForLine } from "@/lib/repo/payments";
 import { CATE1_ETC } from "@/lib/repo/masters";
 import { audit } from "@/lib/audit";
@@ -20,12 +20,13 @@ const MAX_AMOUNT = 999_999_999_999_999;
 
 /** 한 줄의 숫자·글자 검사. where 는 여러 줄 입력에서 "3번째 줄: " 같은 머리말 */
 function amounts(raw: { price: unknown; qty: unknown; days: unknown; execute?: unknown }, where = "") {
-  const price = intOf(raw.price, `${where}단가`, { max: MAX_AMOUNT });
+  // 단가·실행가는 할인·환불 줄을 위해 마이너스를 받는다 (옛 자료에도 있다). 수량·일수는 0 이상
+  const price = intOf(raw.price, `${where}단가`, { min: -MAX_AMOUNT, max: MAX_AMOUNT });
   const qty = intOf(raw.qty, `${where}수량`, { max: INT_MAX });
   const days = intOf(raw.days, `${where}일수`, { max: INT_MAX });
-  const execute = intOf(raw.execute ?? 0, `${where}실행가`, { max: MAX_AMOUNT });
+  const execute = intOf(raw.execute ?? 0, `${where}실행가`, { min: -MAX_AMOUNT, max: MAX_AMOUNT });
   const expect = price * qty * days;
-  if (!Number.isSafeInteger(expect) || expect > MAX_AMOUNT)
+  if (!Number.isSafeInteger(expect) || Math.abs(expect) > MAX_AMOUNT)
     throw new FormError(`${where}단가 × 수량 × 일수가 너무 큽니다. 숫자를 확인해 주세요.`);
   return { price, qty, days, execute };
 }
@@ -172,6 +173,25 @@ export async function saveLinesBulk(fd: FormData) {
     for (const ch of changes)
       await audit(me, { kind: "line", action: "수정", num: ch.line.num, pro: p.pro_num, title: lineTitle(ch.line), before: ch.line, after: await getLine(ch.line.num) });
     redirect(withMsg(back, `${changes.length}줄을 저장했습니다.` + (await boundNote(p.pro_num, changes.map((c) => c.line.num)))));
+  }, "/projects");
+}
+
+/** 승인이 끝난 프로젝트의 줄에서 경영관리가 업체명만 고친다 (비어 있거나 업체 등록의 이름과 달라 지급요청을 올릴 수 없을 때) */
+export async function fixCompany(fd: FormData) {
+  return run(fd, async () => {
+    const me = await requireUser();
+    const p = await projectFor(me, num(fd, "pro_num"));
+    const back = safePath(str(fd, "back", 1000), `/projects/${p.pro_num}/lines`);
+    const line = await getLine(num(fd, "num"));
+    if (!line || line.pro_num !== p.pro_num) redirect(withMsg(back, "그 줄은 이미 지워졌습니다.", "error"));
+    const company = checkLen(String(fd.get("company") ?? "").trim(), 45, "업체명");
+    if (!company) throw new FormError("업체명을 적어 주세요.");
+    if (company === (line.quo_company ?? "").trim()) redirect(withMsg(back, "바뀐 내용이 없습니다."));
+    if (!canFixCompany(me, line, p) || (await paymentForLine(p.pro_num, line.num)))
+      throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 지급요청하지 않은 줄에서만 경영관리가 고칠 수 있습니다.");
+    if (!(await fixLineCompany(line.num, String(fd.get("was") ?? ""), company, me.neo_id))) redirect(withMsg(back, "그사이 다른 사람이 업체명을 고쳤습니다. 화면을 새로 불러왔습니다."));
+    await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line, after: await getLine(line.num), note: "승인이 끝난 프로젝트의 업체명만 고침" });
+    redirect(withMsg(back, "업체명을 저장했습니다."));
   }, "/projects");
 }
 

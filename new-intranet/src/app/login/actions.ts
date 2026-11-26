@@ -13,10 +13,10 @@ export async function loginAction(fd: FormData) {
     const next = safePath(str(fd, "next", 1000), "");
     const back = (error: string) => "/login" + qs({ next, error });
     if (!id || !pass) redirect(back("아이디와 비밀번호를 입력해 주세요."));
+    const known = await getMemberById(id);
     const m = await verifyLogin(id, pass);
     if (!m) {
       // 아이디 칸에 비밀번호를 잘못 적는 일이 있어, 등록된 아이디일 때만 아이디를 남긴다
-      const known = await getMemberById(id);
       await audit(
         known ? known : { neo_id: "-" },
         { kind: "login", action: "로그인 실패", num: known?.neo_no, title: known ? `${known.neo_name} (${known.neo_id})` : "등록되지 않은 아이디", note: known ? "비밀번호가 맞지 않거나 로그인이 막힌 계정" : "없는 아이디로 로그인 시도" },
@@ -26,7 +26,7 @@ export async function loginAction(fd: FormData) {
     await startSession(m.neo_no);
     await audit(m, { kind: "login", action: "로그인", num: m.neo_no, title: `${m.neo_name} (${m.neo_id})` });
     redirect(next || "/projects");
-  }, "/login");
+  }, "/login", { duringCutover: true });
 }
 
 export async function logoutAction() {

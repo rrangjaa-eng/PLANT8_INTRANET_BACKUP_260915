@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { qs, sp, won } from "@/lib/form";
 import { showDate, showDates } from "@/lib/dates";
-import { advanceOf, CARRY_FROM, carryReason, yearOfDate } from "@/lib/carryRules";
+import { advanceOf, CARRY_FROM, carryReason, issuedThrough, yearOfDate } from "@/lib/carryRules";
 import { listCode } from "@/lib/projectCode";
 import { listCarry, type CarryRow } from "@/lib/repo/carry";
 import { parseInvoices } from "@/lib/repo/projects";
@@ -26,13 +26,15 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
   const years = Array.from({ length: Math.max(1, thisYear - CARRY_FROM + 2) }, (_, i) => CARRY_FROM + i);
   const year = years.includes(Number(q.year)) ? Number(q.year) : Math.max(CARRY_FROM, thisYear);
   const view = STATES.some((s) => s.v === q.state) ? q.state : "wait";
-  const stateOf = (r: CarryRow): State => (r.to_year === year + 1 ? "carried" : r.kept_year === year ? "kept" : "wait");
+  const stateOf = (r: CarryRow): State => (r.to_year !== null && r.to_year > year ? "carried" : r.kept_year === year ? "kept" : "wait");
   const all = (await listCarry(year)).map((r) => {
     const inv = parseInvoices(r);
-    const total = Number(r.invoice_price ?? 0);
+    const eventYear = yearOfDate(r.project_edate);
+    // 그 해 말까지 발행한 금액만 센다 (다음 해 발행분을 미리 적어 두어도 후보에서 빠지지 않게)
+    const total = issuedThrough(inv, year, eventYear);
     const expect = Number(r.expect_total ?? 0);
-    return { r, state: stateOf(r), total, expect, left: expect - total, advance: advanceOf(inv, year + 1, yearOfDate(r.project_edate)), ...listCode(r.project_name) };
-  });
+    return { r, state: stateOf(r), total, expect, left: expect - total, advance: advanceOf(inv, year + 1, eventYear), ...listCode(r.project_name) };
+  }).filter((x) => x.state === "carried" || x.total < x.expect);
   const list = all.filter((x) => view === "all" || x.state === view);
   const sumOf = (s: State) => all.filter((x) => x.state === s).reduce((a, x) => a + x.advance, 0);
   const back = "/projects/carry" + qs({ year, state: view });
@@ -59,7 +61,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
         </label>
         <button className="btn primary" type="submit">검색</button>
       </form>
-      <p className="muted">{year}년 프로젝트 가운데 계산서 합계가 견적금액보다 적은 프로젝트입니다. 「이월 확정」하면 {year + 1}년 프로젝트 목록과 합계로 옮겨집니다. 프로젝트 번호와 행사일은 바뀌지 않습니다.</p>
+      <p className="muted">{year}년 프로젝트 가운데 그해 말까지 발행한 계산서가 견적금액보다 적은 프로젝트입니다. 「이월 확정」하면 {year + 1}년 프로젝트 목록과 합계로 옮겨집니다. 프로젝트 번호와 행사일은 바뀌지 않습니다.</p>
       <div className="tbl-wrap">
         <table>
           <thead>
@@ -89,9 +91,8 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                   )}
                   {x.state === "carried" && (
                     <>
-                      <span className="chip yes">이월 확정</span>
+                      <span className="chip yes">이월 확정{x.r.to_year && x.r.to_year > year + 1 ? ` (${x.r.to_year}년까지)` : ""}</span>
                       {x.r.updated_at ? <span className="sub">{showDate(x.r.updated_at)} {x.r.by_name}</span> : null}
-                      {act(x, "undo", "이월 되돌리기", `「${x.rest}」의 이월을 되돌리시겠습니까?\n다시 ${year}년 프로젝트 목록에 나옵니다.`, "btn mini line-danger")}
                     </>
                   )}
                   {x.state === "kept" && (
@@ -109,6 +110,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
       </div>
       <p className="muted">{year}년 말 선수금 합계: 이월 확정 {won(sumOf("carried"))}원 · 확인 전 후보를 모두 이월하면 {won(sumOf("carried") + sumOf("wait"))}원</p>
       <p className="muted">계산서는 모두 발행했고 비용만 내년에 나오는 프로젝트는 여기에 자동으로 나오지 않습니다. 그 프로젝트의 수정 화면 「계산서 발행」 칸에서 「내년으로 이월」을 눌러 주세요.</p>
+      <p className="muted">이월 확정을 되돌리려면 행사명을 눌러 수정 화면의 「계산서 발행」 칸에서 「이월 되돌리기」를 눌러 주세요.</p>
     </>
   );
 }
