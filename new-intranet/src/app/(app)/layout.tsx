@@ -44,7 +44,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const tabs = [
     { href: "/inbox", label: "결재 대기", icon: "check" as const },
     { href: "/projects", label: "프로젝트", icon: "folder" as const },
-    { href: "/payments", label: "지급요청", icon: "pen" as const },
+    { href: "/payments", label: "페이먼트", icon: "pen" as const },
     { href: "/cards", label: "법인카드", icon: "card" as const },
   ];
   const more = items.filter((i) => !tabs.some((t) => t.href === i.href));

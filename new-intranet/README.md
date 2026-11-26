@@ -15,7 +15,7 @@
 | 견적서(사전 견적 줄) | `/projects/{번호}/quotation` | project/quotation |
 | 페이먼트(실행 견적 줄, 묶음 지급요청) | `/projects/{번호}/lines` | project/payment |
 | 완료보고서 미리보기·인쇄 | `/projects/{번호}/preview` | preview/list |
-| 지급요청 목록·결재·반려 | `/payments` | payment/index |
+| 페이먼트(지급요청) 목록·결재·반려 | `/payments` | payment/index |
 | 지급요청서 작성·승인요청·인쇄 | `/payments/request` | preview/paymentwrite 팝업 |
 | 법인카드 사용 | `/cards`, `/cards/new` | card |
 | 보유 법인카드·직원 현황(경영관리) | `/cards/master`, `/members` | card/cardlist, member |

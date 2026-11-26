@@ -718,3 +718,20 @@ td.row-actions > .row-toast { display: block; margin: 0; }
 .lines-tbl td.few input.cell.n.in { min-width: 40px; }
 .lines-tbl td.pick select.cell.in + input.cell.in { margin-top: 2px; }
 .lines-tbl select.cell.in:focus { background: #fffbe6; }
+
+/* ───────── 프로젝트·페이먼트·법인카드 목록: 검색 조건과 건수를 한 줄에 (사용자 결정 2026-11-27) ─────────
+   PC 폭에서만. 칸은 창 폭에 맞춰 줄어들고 다음 줄로 넘어가지 않는다. 휴대폰 폭(760px 이하)은 예전처럼 접는 검색 조건 + 아래 줄 건수. */
+@media (min-width: 761px) {
+  form.filters.one { flex-wrap: nowrap; gap: 6px; }
+  /* 좁아지면 글자 칸부터 줄이고(60px까지), 고르는 칸·날짜 칸은 글자가 잘리지 않게 마지막에 줄인다 */
+  form.filters.one > label { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
+  form.filters.one > label:has(> input:not([type=date])) { flex-shrink: 1000; min-width: 60px; }
+  form.filters.one > label > input, form.filters.one > label > select { width: 100%; }
+  form.filters.one > label > select { padding-left: 3px; padding-right: 0; }
+  form.filters.one > label > input[type=date] { width: 108px; padding: 2px 3px; }
+  form.filters.one > .btn { flex: none; min-width: 0; padding-left: 10px; padding-right: 10px; }
+  form.filters.one > .f-count { flex: none; margin-left: auto; padding-left: 4px; display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; font-size: 12px; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  form.filters.one > .f-count > span { color: var(--muted); }
+  .f-count-m { display: none; }
+}
+@media (max-width: 760px) { .f-count { display: none; } }
