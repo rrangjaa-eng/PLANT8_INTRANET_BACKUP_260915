@@ -6,7 +6,7 @@ import { FormError } from "../form";
 import { setLineStatus, type Line } from "./lines";
 import { logApproval } from "./projects";
 import { getSettings } from "../settings";
-import { ensureExtraTables } from "./extraTables";
+import { ensureExtraTables, yearSql } from "./extraTables";
 
 export type Payment = {
   num: number;
@@ -64,7 +64,7 @@ export type PaymentFilter = {
 function where(f: PaymentFilter, m: Member) {
   const w = ["1=1"];
   const p: unknown[] = [];
-  if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push("YEAR(B.project_edate) = ?"), p.push(f.gyear));
+  if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`${yearSql("B.")} = ?`), p.push(f.gyear)); // 이월된 프로젝트의 지급요청은 이월된 해에 나온다 (사용자 결정 2026-11-26)
   if (f.team) (w.push("B.team = ?"), p.push(f.team));
   if (f.subteam) (w.push("B.subteam = ?"), p.push(f.subteam));
   if (f.partner) (w.push("A.com_name LIKE ?"), p.push(`%${f.partner}%`));
