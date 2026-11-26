@@ -46,10 +46,10 @@ export const won = (v: number | string | null | undefined) => {
   return Number.isFinite(n) ? n.toLocaleString("ko-KR") : "";
 };
 
-/** searchParams → 문자열 객체 */
+/** searchParams → 문자열 객체. 검색어 앞뒤의 빈칸은 뗀다 ("Reserve " 처럼 끝에 빈칸이 붙으면 한 건도 안 나왔다) */
 export function sp(params: Record<string, string | string[] | undefined>) {
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(params)) out[k] = Array.isArray(v) ? v[0] ?? "" : v ?? "";
+  for (const [k, v] of Object.entries(params)) out[k] = (Array.isArray(v) ? v[0] ?? "" : v ?? "").trim();
   return out;
 }
 

@@ -1,5 +1,5 @@
 import { exec, one, pool, rows, tx, type Db } from "../db";
-import { orderSql, sqlText, type Sort } from "../sort";
+import { likeOf, orderSql, sqlText, type Sort } from "../sort";
 
 /* ───── 클라이언트 fone_client ───── */
 export type Client = { num: number; partner_name: string | null; partner_id: string | null };
@@ -11,7 +11,7 @@ export const listClients = (q = "", sort?: Sort) =>
     `SELECT c.num, c.partner_name, c.partner_id,
             (SELECT COUNT(*) FROM fone_project p WHERE p.client = c.partner_id) AS projects
      FROM fone_client c WHERE (? = '' OR c.partner_name LIKE ? OR c.partner_id LIKE ?) ORDER BY ${orderSql(sort, CLIENT_SORT, "c.num DESC")}`,
-    [q, `%${q}%`, `%${q}%`],
+    [q, likeOf(q), likeOf(q)],
   );
 export const getClient = (num: number) => one<Client>("SELECT * FROM fone_client WHERE num = ?", [num]);
 export const insertClient = (name: string, id: string) =>
@@ -57,12 +57,12 @@ export const PARTNER_SORT: Record<string, string> = {
 export const listPartners = (q = "", offset = 0, limit = 30, sort?: Sort) =>
   rows<Partner>(`SELECT P.* FROM fone_partners P WHERE (? = '' OR P.company LIKE ?) ORDER BY ${orderSql(sort, PARTNER_SORT, "P.num DESC")} LIMIT ?, ?`, [
     q,
-    `%${q}%`,
+    likeOf(q),
     offset,
     limit,
   ]);
 export const countPartners = async (q = "") =>
-  (await one<{ n: number }>("SELECT COUNT(*) n FROM fone_partners WHERE (? = '' OR company LIKE ?)", [q, `%${q}%`]))?.n ?? 0;
+  (await one<{ n: number }>("SELECT COUNT(*) n FROM fone_partners WHERE (? = '' OR company LIKE ?)", [q, likeOf(q)]))?.n ?? 0;
 export const getPartner = (num: number) => one<Partner>("SELECT * FROM fone_partners WHERE num = ?", [num]);
 /** 지급요청서의 예금주·계좌 자동 채움: 업체명이 정확히 같은 등록 업체 모두 (같은 이름이 여럿이면 화면에서 고르게 한다) */
 export const partnersByCompany = (company: string) =>

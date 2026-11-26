@@ -2,8 +2,8 @@ import { exec, nowKst, one, rows, tx } from "../db";
 import { canSeeProject, isMgmt, type Member } from "../roles";
 import { LINE_STATUS } from "../rules";
 import { resolveCategory } from "./masters";
-import { dotOf, isoOf, parseYmd } from "../dates";
-import { orderSql, sqlDate, sqlText, type Sort } from "../sort";
+import { cmpYmd, dotOf, isoOf, parseYmd } from "../dates";
+import { likeOf, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 
 export type CardUse = {
   num: number;
@@ -56,6 +56,9 @@ export type CardRow = CardUse & {
   confirm_kuckjang: string | null;
   confirm_admin: string | null;
   confirm_ceo: string | null;
+  /** 연결된 프로젝트의 지금 이름·행사일 (행사 없는 사용이면 null) */
+  project_name: string | null;
+  project_date: string | null;
 };
 
 /**
@@ -66,8 +69,7 @@ function where(f: CardFilter, me: Member) {
   const w = ["1=1"];
   const p: unknown[] = [];
   if (f.event_num && /^\d{1,9}$/.test(f.event_num)) (w.push("A.event_num = ?"), p.push(Number(f.event_num)));
-  const from = parseYmd(f.start_date);
-  const to = parseYmd(f.end_date);
+  const [from, to] = orderRange(parseYmd(f.start_date), parseYmd(f.end_date), cmpYmd);
   if (f.date_type === "app_date") {
     if (from) (w.push("A.app_date >= ?"), p.push(isoOf(from)));
     if (to) (w.push("A.app_date <= ?"), p.push(`${isoOf(to)} 23:59:59`));
@@ -77,7 +79,8 @@ function where(f: CardFilter, me: Member) {
     if (to) (w.push(`${col} <= ?`), p.push(dotOf(to)));
   }
   if (f.team) (w.push("A.neo_subteam = ?"), p.push(f.team));
-  if (f.search) (w.push("A.event_tit LIKE ?"), p.push(`%${f.search}%`));
+  // 행사명: 사용 내역에 복사해 둔 이름과 프로젝트의 지금 이름을 모두 본다 (등록 뒤 프로젝트 이름·번호가 바뀐 옛 자료가 있다)
+  if (f.search) (w.push("(A.event_tit LIKE ? OR B.project_name LIKE ?)"), p.push(likeOf(f.search), likeOf(f.search)));
   if (f.card) (w.push("A.card_gbn = ?"), p.push(f.card));
   const general = CARD_GENERAL.flatMap(storedNames);
   if (f.kind === "event") w.push(`COALESCE(TRIM(A.gubun),'') NOT IN (${general.map(() => "?").join(",")})`), p.push(...general);
@@ -121,15 +124,16 @@ export const CARD_SORT: Record<string, string> = {
   card: `COALESCE((SELECT MIN(K.card_name) FROM fone_card K WHERE K.card_num = A.card_gbn), ${sqlText("A.card_gbn")})`,
   writer: sqlText("A.writer"),
   user: sqlText("A.used_name"),
-  edate: sqlDate("A.event_date"),
-  event: sqlText("A.event_tit"),
+  // 화면에 보이는 값(프로젝트의 지금 행사일·이름, 없으면 복사해 둔 값)으로 정렬한다
+  edate: `COALESCE(${sqlDate("B.project_date")}, ${sqlDate("A.event_date")})`,
+  event: `COALESCE(${sqlText("B.project_name")}, ${sqlText("A.event_tit")})`,
   money: "A.used_money",
 };
 
 export async function listCardUses(f: CardFilter, me: Member, offset: number, limit: number, sort?: Sort) {
   const w = where(f, me);
   const list = await rows<CardRow>(
-    `SELECT A.*, B.confirm_manager, B.confirm_kuckjang, B.confirm_admin, B.confirm_ceo
+    `SELECT A.*, B.confirm_manager, B.confirm_kuckjang, B.confirm_admin, B.confirm_ceo, B.project_name, B.project_date
      FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num
      WHERE ${w.sql} ORDER BY ${orderSql(sort, CARD_SORT, "A.app_date DESC, A.num DESC")} LIMIT ?, ?`,
     [...w.params, offset, limit],

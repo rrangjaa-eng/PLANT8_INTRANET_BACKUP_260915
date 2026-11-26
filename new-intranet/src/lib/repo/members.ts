@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
 import { leaderKeyForSubteam, type Member } from "../roles";
-import { orderSql, sqlText, type Sort } from "../sort";
+import { likeOf, orderSql, sqlText, type Sort } from "../sort";
 
 const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
 const COLS ="neo_no, neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth, neo_mail";
@@ -22,7 +22,7 @@ export const MEMBER_SORT: Record<string, string> = {
 };
 
 export async function listMembers(q = "", sort?: Sort): Promise<(Member & { enter_date: string | null })[]> {
-  const like = `%${q}%`;
+  const like = likeOf(q);
   return rows(
     `SELECT ${COLS}, enter_date FROM fone_member
      WHERE (? = '' OR neo_name LIKE ? OR neo_id LIKE ?) ORDER BY ${orderSql(sort, MEMBER_SORT, "neo_no DESC")}`,

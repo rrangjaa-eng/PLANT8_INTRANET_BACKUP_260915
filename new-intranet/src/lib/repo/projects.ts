@@ -4,9 +4,9 @@ import { composeName, listCode, nextCode, splitCode, yearPrefix } from "../proje
 import { getSettings } from "../settings";
 import { audit } from "../audit";
 import { yearList } from "../settingsRules";
-import { parseYmd, dotOf, isoOf, toDot } from "../dates";
+import { cmpYmd, parseYmd, dotOf, isoOf, toDot } from "../dates";
 import { FormError } from "../form";
-import { orderSql, sqlDate, sqlText, type Sort } from "../sort";
+import { likeOf, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 import { leadingAmount } from "../carryRules";
 import { yearSql } from "./extraTables";
 
@@ -64,9 +64,15 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`${yearSql(a)} = ?`), p.push(f.gyear));
   if (f.team) (w.push(`${a}team = ?`), p.push(f.team));
   if (f.subteam) (w.push(`${a}subteam = ?`), p.push(f.subteam));
-  if (f.client) (w.push(`(${a}client_kor LIKE ? OR ${a}client = ?)`), p.push(`%${f.client}%`, f.client));
+  // 클라이언트: 프로젝트에 적힌 이름·코드, 그리고 「클라이언트 등록」의 지금 이름으로도 찾는다.
+  // 프로젝트에는 등록 당시 이름이 남아 있어(snowflake / 스노우플레이크) 이름만 보면 같은 클라이언트의 절반이 빠졌다.
+  if (f.client) {
+    const c = likeOf(f.client);
+    w.push(`(${a}client_kor LIKE ? OR ${a}client LIKE ? OR ${a}client IN (SELECT fc.partner_id FROM fone_client fc WHERE fc.partner_name LIKE ?))`);
+    p.push(c, c, c);
+  }
   if (f.writer) (w.push(`${a}writeid = ?`), p.push(f.writer));
-  if (f.search) (w.push(`${a}project_name LIKE ?`), p.push(`%${f.search}%`));
+  if (f.search) (w.push(`${a}project_name LIKE ?`), p.push(likeOf(f.search)));
   if (f.po_number) (w.push(`${a}po_number = ?`), p.push(f.po_number));
   if (f.invoice === "발행") w.push(`${a}invoice_price > 0`);
   else if (f.invoice === "미발행") w.push(`(${a}invoice_price = 0 OR ${a}invoice_price IS NULL)`);
@@ -75,8 +81,7 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   else if (f.confirm === "A") w.push(`(${a}confirm_manager = 'Y' AND ${no("confirm_admin")})`);
   else if (f.confirm === "Y") w.push(`(${a}confirm_admin = 'Y' AND ${no("confirm_ceo")})`);
   // 시작일·종료일 한쪽만 넣어도 검색된다
-  const from = parseYmd(f.start_date);
-  const to = parseYmd(f.end_date);
+  const [from, to] = orderRange(parseYmd(f.start_date), parseYmd(f.end_date), cmpYmd);
   if (from) (w.push(`${a}project_edate >= ?`), p.push(isoOf(from)));
   if (to) (w.push(`${a}project_edate <= ?`), p.push(`${isoOf(to)} 23:59:59`));
   if (!isMgmt(m)) {

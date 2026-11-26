@@ -1,0 +1,112 @@
+/**
+ * 검색 조건 (2026-11-26 검색·필터 전수조사에서 고친 것).
+ * 규칙은 그대로 시험하고, 로컬 DB가 있으면 실제 목록 건수로도 확인한다. DB에 닿지 않으면 건너뛴다.
+ */
+import { beforeAll, describe, expect, it } from "vitest";
+import fs from "node:fs";
+if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+
+import { one } from "@/lib/db";
+import type { Member } from "@/lib/roles";
+import { sp } from "@/lib/form";
+import { cmpYmd, parseYmd } from "@/lib/dates";
+import { likeOf, orderRange } from "@/lib/sort";
+import { listProjects } from "@/lib/repo/projects";
+import { listCardUses } from "@/lib/repo/cards";
+import { listPartners } from "@/lib/repo/masters";
+import { findForLedger, LEDGER_FIND_MAX } from "@/lib/repo/ledger";
+
+const admin: Member = { neo_no: 0, neo_id: "__t_admin", neo_name: "테스트관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
+
+describe("검색어 다듬기", () => {
+  it("주소로 온 검색어는 앞뒤 빈칸을 뗀다", () => {
+    expect(sp({ search: " Reserve  ", team: ["기획1팀 ", "x"], none: undefined })).toEqual({ search: "Reserve", team: "기획1팀", none: "" });
+  });
+  it("검색어 안의 % · _ · \\ 는 글자 그대로 찾는다", () => {
+    expect(likeOf("AWS")).toBe("%AWS%");
+    expect(likeOf(" AWS ")).toBe("%AWS%");
+    expect(likeOf("50%")).toBe("%50\\%%");
+    expect(likeOf("a_b")).toBe("%a\\_b%");
+    expect(likeOf("a\\b")).toBe("%a\\\\b%");
+  });
+  it("시작일·종료일을 거꾸로 넣으면 바꿔서 찾는다", () => {
+    const a = parseYmd("2026-01-01");
+    const b = parseYmd("2026-03-31");
+    expect(orderRange(b, a, cmpYmd)).toEqual([a, b]);
+    expect(orderRange(a, b, cmpYmd)).toEqual([a, b]);
+    expect(orderRange(a, null, cmpYmd)).toEqual([a, null]);
+    expect(orderRange(null, b, cmpYmd)).toEqual([null, b]);
+  });
+});
+
+let up = false;
+beforeAll(async () => {
+  try {
+    await one("SELECT 1");
+    up = true;
+  } catch {
+    up = false;
+  }
+});
+const n = async (sql: string, params: unknown[] = []) => Number((await one<{ n: number }>(sql, params))?.n ?? 0);
+
+describe("실제 목록에서", () => {
+  it("프로젝트: _ 나 % 만 적으면 그 글자가 든 이름만 나온다 (전부 나오지 않는다)", async () => {
+    if (!up) return;
+    for (const ch of ["_", "%"]) {
+      const want = await n("SELECT COUNT(*) n FROM fone_project WHERE INSTR(project_name, ?) > 0", [ch]);
+      expect((await listProjects({ gyear: "all", search: ch }, admin, 0, 1)).total).toBe(want);
+    }
+  });
+  it("프로젝트: 클라이언트는 등록 당시 이름이 달라도 같은 클라이언트면 모두 나온다", async () => {
+    if (!up) return;
+    const c = await one<{ partner_id: string; partner_name: string; n: number }>(
+      `SELECT c.partner_id, c.partner_name, COUNT(*) n FROM fone_client c JOIN fone_project p ON p.client = c.partner_id
+       WHERE TRIM(c.partner_name) <> '' GROUP BY c.partner_id, c.partner_name ORDER BY n DESC LIMIT 1`,
+    );
+    if (!c) return;
+    const got = (await listProjects({ gyear: "all", client: c.partner_name }, admin, 0, 1)).total;
+    expect(got).toBeGreaterThanOrEqual(Number(c.n));
+  });
+  it("프로젝트·법인카드: 기간을 거꾸로 넣어도 바로 넣은 것과 건수가 같다", async () => {
+    if (!up) return;
+    const a = "2025-12-01";
+    const b = "2026-02-28";
+    const p1 = (await listProjects({ gyear: "all", start_date: a, end_date: b }, admin, 0, 1)).total;
+    const p2 = (await listProjects({ gyear: "all", start_date: b, end_date: a }, admin, 0, 1)).total;
+    expect(p2).toBe(p1);
+    for (const date_type of ["used_date", "app_date"]) {
+      const c1 = (await listCardUses({ date_type, start_date: a, end_date: b }, admin, 0, 1)).total;
+      const c2 = (await listCardUses({ date_type, start_date: b, end_date: a }, admin, 0, 1)).total;
+      expect(c2).toBe(c1);
+    }
+  });
+  it("법인카드: 행사명은 프로젝트의 지금 이름으로도 찾는다", async () => {
+    if (!up) return;
+    const r = await one<{ name: string; pro_num: number }>(
+      `SELECT B.project_name name, B.pro_num FROM CARD_USED A JOIN fone_project B ON B.pro_num = A.event_num
+       WHERE TRIM(B.project_name) <> '' AND TRIM(COALESCE(A.event_tit,'')) <> TRIM(B.project_name) LIMIT 1`,
+    );
+    if (!r) return;
+    const all = await n("SELECT COUNT(*) n FROM CARD_USED WHERE event_num = ?", [r.pro_num]);
+    const { list, total } = await listCardUses({ search: r.name, event_num: String(r.pro_num) }, admin, 0, 1);
+    expect(total).toBe(all);
+    expect(list[0]?.project_name).toBe(r.name);
+  });
+  it("업체: 검색어 끝의 빈칸이 결과를 바꾸지 않는다", async () => {
+    if (!up) return;
+    const r = await one<{ company: string }>("SELECT company FROM fone_partners WHERE CHAR_LENGTH(TRIM(company)) >= 2 LIMIT 1");
+    if (!r) return;
+    const word = r.company.trim().slice(0, 2);
+    const a = await listPartners(word, 0, 1000);
+    const b = await listPartners(`${word} `, 0, 1000);
+    expect(b.length).toBe(a.length);
+    expect(a.length).toBeGreaterThan(0);
+  });
+  it("회계 원장: 넣을 프로젝트 찾기는 더 있는지 알 수 있게 한 건 더 돌려준다", async () => {
+    if (!up) return;
+    const all = await n("SELECT COUNT(*) n FROM fone_project");
+    const found = await findForLedger(1999, "");
+    expect(found.length).toBe(Math.min(all, LEDGER_FIND_MAX + 1));
+  });
+});

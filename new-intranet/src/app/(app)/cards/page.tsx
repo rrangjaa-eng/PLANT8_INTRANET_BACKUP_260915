@@ -8,7 +8,7 @@ import { toIso } from "@/lib/dates";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
 import { CARD_GENERAL, CARD_SORT, cardTeamOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
-import { getProject } from "@/lib/repo/projects";
+import { eventDateOf, getProject } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { getSettings } from "@/lib/settings";
@@ -99,8 +99,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                   <td>{c.cate1_name}{c.cate2_name ? <span className="sub">{c.cate2_name}</span> : null}</td><td className="nowrap">{showDates(c.used_date)}</td>
                   <td className="wrap">{canEdit ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>
                   <td>{cards.find((k) => k.card_num === c.card_gbn)?.card_name ?? c.card_gbn}</td>
-                  <td className="nowrap">{c.writer}</td><td className="nowrap">{c.used_name}</td><td className="nowrap">{showDates(c.event_date)}</td>
-                  <td className="wrap">{c.event_num ? <Link href={`/projects/${c.event_num}/lines`}>{c.event_tit}</Link> : c.event_tit}</td>
+                  <td className="nowrap">{c.writer}</td><td className="nowrap">{c.used_name}</td><td className="nowrap">{showDates(c.project_name != null ? eventDateOf(c.project_date) : c.event_date)}</td>
+                  <td className="wrap">{c.event_num ? <Link href={`/projects/${c.event_num}/lines`}>{c.project_name ?? c.event_tit}</Link> : c.event_tit}</td>
                   <td className="n">{won(c.used_money)}</td>
                   <td className="wrap">{c.used_remark}</td>
                   <td>

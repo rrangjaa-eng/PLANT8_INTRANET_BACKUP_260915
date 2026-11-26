@@ -4,12 +4,12 @@ import { PopLink } from "@/components/Pop";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, won } from "@/lib/form";
-import { isAdminTeam, isMgmt } from "@/lib/roles";
+import { canSeeProject, isAdminTeam, isMgmt } from "@/lib/roles";
 import { LINE_STATUS, paymentActions } from "@/lib/rules";
 import { getSettings } from "@/lib/settings";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
-import { projectYears } from "@/lib/repo/projects";
+import { getProject, projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { PaymentButtons } from "@/components/PaymentButtons";
@@ -53,11 +53,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   };
   const sort = parseSort(q, PAYMENT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
-  const [{ list, total }, opt, years] = await Promise.all([
+  const [{ list, total }, opt, years, onlyRaw] = await Promise.all([
     listPayments(f, me, (page - 1) * PER, PER, sort),
     paymentFilterOptions(me),
     projectYears(Number(thisYear)),
+    f.pro_num ? getProject(Number(f.pro_num)) : undefined,
   ]);
+  // 「프로젝트 #362만 보는 중」의 362는 안에서 쓰는 번호라 프로젝트 번호([26234])와 헷갈린다. 볼 수 있는 프로젝트면 행사명을 보여 준다
+  const onlyName = onlyRaw && canSeeProject(me, onlyRaw) ? (onlyRaw.project_name ?? "").trim() : "";
   // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 지급요청에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다)
   const withPicked = (xs: string[], v?: string) => (v && !xs.includes(v) ? [...xs, v] : xs);
   const writerOpts = f.writer && !opt.writers.some((w) => w.neo_id === f.writer) ? [...opt.writers, { neo_id: f.writer, neo_name: f.writer }] : opt.writers;
@@ -114,7 +117,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/payments">초기화</Link>
       </form>
-      <p className="muted">{total.toLocaleString()}건{f.pro_num ? <> · 프로젝트 #{f.pro_num}만 보는 중 <Link href="/payments">전체 보기</Link></> : null}</p>
+      <p className="muted">{total.toLocaleString()}건{f.pro_num ? <> · {onlyName ? <>「{onlyName}」 프로젝트</> : "한 프로젝트"}만 보는 중 <Link href="/payments">전체 보기</Link></> : null}</p>
       <div className="tbl-wrap">
         <table>
           <thead>

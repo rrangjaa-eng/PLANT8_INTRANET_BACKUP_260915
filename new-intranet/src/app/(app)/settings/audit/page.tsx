@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
-import { idOf, sp } from "@/lib/form";
+import { idOf, qs, sp } from "@/lib/form";
 import { showStamp, toIso } from "@/lib/dates";
 import { AUDIT_SORT, auditActors, listAudit, type AuditFilter } from "@/lib/audit";
 import { SortTh, type SortCtx } from "@/components/SortTh";
@@ -9,6 +9,7 @@ import { parseSort } from "@/lib/sort";
 import { ACTIONS, fieldLabel, KIND_LABEL, parseDetail } from "@/lib/auditLabels";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
+import { getProject } from "@/lib/repo/projects";
 
 const PER = 50;
 const CHIP: Record<string, string> = { 삭제: "bad", 반려: "bad", "로그인 실패": "bad", "기록 실패": "bad", 추가: "ok", 승인: "ok" };
@@ -33,7 +34,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const sort = parseSort(q, AUDIT_SORT);
   // 종류는 화면에 보이는 이름의 가나다순으로
   const kindOrder = Object.entries(KIND_LABEL).sort((a, b) => a[1].localeCompare(b[1], "ko")).map(([k]) => k);
-  const [{ list, total }, actors] = await Promise.all([listAudit(f, (page - 1) * PER, PER, sort, kindOrder), auditActors()]);
+  const [{ list, total }, actors, onlyPro] = await Promise.all([listAudit(f, (page - 1) * PER, PER, sort, kindOrder), auditActors(), f.pro ? getProject(f.pro) : undefined]);
   const params = { kind: q.kind ?? "", action: f.action ?? "", actor: f.actor ?? "", q: f.q ?? "", from: f.from ?? "", to: f.to ?? "", pro: f.pro ? String(f.pro) : "" };
   const sc: SortCtx = { base: "/settings/audit", params, sort };
   const pagerParams = { ...params, sort: sort?.key ?? "", dir: sort?.dir ?? "" };
@@ -76,7 +77,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         <button className="btn primary" type="submit">검색</button>
         {filtered && <Link className="btn" href="/settings/audit">조건 지우기</Link>}
       </form>
-      {f.pro ? <p className="muted">프로젝트 번호 {f.pro}에 딸린 기록만 보는 중입니다.</p> : null}
+      {f.pro ? <p className="muted">{onlyPro?.project_name ? `「${onlyPro.project_name.trim()}」 프로젝트` : "지금은 없는(삭제된) 프로젝트 하나"}에 딸린 기록만 보는 중입니다. <Link href={"/settings/audit" + qs({ ...params, pro: "" })}>이 조건 풀기</Link></p> : null}
       <p className="muted">모두 {total.toLocaleString("ko-KR")}건</p>
       <div className="tbl-wrap">
         <table>
@@ -94,7 +95,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                   <td style={{ whiteSpace: "nowrap" }}><span className={`chip ${CHIP[r.action] ?? ""}`}>{r.action}</span></td>
                   <td>
                     {r.title}
-                    {r.pro_num ? <> <Link href={`/settings/audit?pro=${r.pro_num}`} title="이 프로젝트에 딸린 기록만 보기"><small>프로젝트 {r.pro_num}</small></Link></> : null}
+                    {r.pro_num ? <> <Link href={`/settings/audit?pro=${r.pro_num}`} title="이 프로젝트에 딸린 기록만 보기"><small>이 프로젝트 기록만</small></Link></> : null}
                   </td>
                   <td style={{ minWidth: 260, textAlign: "left" }}>
                     {changes.map(([k, [a, b]]) => (
