@@ -5,6 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, INT_MAX, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
 import { checkVer, firstTime, run } from "@/lib/action";
 import { cmpYmd, dotOf, parseYmd } from "@/lib/dates";
+import { splitInvoiceAmount } from "@/lib/money";
 import { isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
@@ -101,12 +102,12 @@ function readInvoices(fd: FormData): InvoiceItem[] {
     const label = `계산서 ${i + 1}번째 줄`;
     let amount = "";
     if (m) {
-      const hit = /^(-?[\d,]+)(.*)$/.exec(m);
-      if (!hit || !/\d/.test(hit[1]) || /^[.\d]/.test(hit[2].trim()))
-        throw new FormError(`${label}: 금액은 숫자로 시작해야 합니다. 소수점은 쓸 수 없고, 메모는 22,629,017(카결 28,999,000)처럼 숫자 뒤 괄호 안에 적습니다. (입력한 값: ${m.slice(0, 30)})`);
-      const n = intOf(hit[1], `${label} 금액`, { min: -INT_MAX, max: INT_MAX });
+      const hit = splitInvoiceAmount(m);
+      if (!hit)
+        throw new FormError(`${label}: 금액은 숫자로만 적어 주세요. 소수점이나 「만원」 같은 글자는 쓸 수 없고, 메모는 22,629,017(카결 28,999,000)처럼 숫자 뒤 괄호 안에 적습니다. (입력한 값: ${m.slice(0, 30)})`);
+      const n = intOf(hit.amount, `${label} 금액`, { min: -INT_MAX, max: INT_MAX });
       total += n;
-      amount = n.toLocaleString("ko-KR") + hit[2].trim();
+      amount = n.toLocaleString("ko-KR") + hit.memo;
     }
     const p = parseYmd(d);
     if (d && !p) throw new FormError(`${label}: 발행일이 달력에 없는 날짜입니다.`);

@@ -3,19 +3,14 @@
  * 새 시스템은 버튼을 그릴 때와 서버에서 실행할 때 같은 함수를 쓴다.
  * 근거: Project.php list(), views/payment/index.php, Confirm_m.php, Payment_m.php, Card.php
  */
+import { toInt } from "./money";
 import { isAdminTeam, isCeo, isMgmt, requestLevel, type Member } from "./roles";
 
 const yes = (v: string | null | undefined) => (v ?? "").trim() === "Y";
 
 /* ───────── 금액 계산 (옛 regist.js sumexe/tobenefit, 서버에서 다시 계산) ───────── */
 
-export function toInt(v: unknown): number {
-  if (typeof v === "number") return Number.isFinite(v) ? Math.trunc(v) : 0;
-  const t = String(v ?? "").replace(/[^0-9-]/g, "");
-  if (!t || t === "-") return 0;
-  const n = parseInt(t, 10);
-  return Number.isFinite(n) ? n : 0;
-}
+export { toInt };
 
 export function lineAmounts(input: { price: unknown; qty: unknown; days: unknown; execute?: unknown }) {
   const price = toInt(input.price);

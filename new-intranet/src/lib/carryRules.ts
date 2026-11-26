@@ -11,13 +11,8 @@
 /** 이월을 쓰기 시작하는 해: 이 해의 프로젝트부터 다음 해로 넘길 수 있다 */
 export const CARRY_FROM = 2026;
 
-/** 계산서 금액 칸의 맨 앞 숫자 (뒤에 붙은 메모는 뺀다) */
-export function leadingAmount(v: string): number {
-  const hit = /^\s*(-?[\d,]+)/.exec(v);
-  if (!hit) return 0;
-  const n = parseInt(hit[1].replace(/,/g, ""), 10);
-  return Number.isFinite(n) ? n : 0;
-}
+import { leadingAmount } from "./money";
+export { leadingAmount };
 
 export type RawInvoice = { money: string; date: string };
 export type Invoice = { amount: number; date: string; year: number | null };

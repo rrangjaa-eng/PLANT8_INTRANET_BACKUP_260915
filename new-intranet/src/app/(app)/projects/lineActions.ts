@@ -20,12 +20,13 @@ const MAX_AMOUNT = 999_999_999_999_999;
 
 /** 한 줄의 숫자·글자 검사. where 는 여러 줄 입력에서 "3번째 줄: " 같은 머리말 */
 function amounts(raw: { price: unknown; qty: unknown; days: unknown; execute?: unknown }, where = "") {
-  const price = intOf(raw.price, `${where}단가`, { max: MAX_AMOUNT });
+  // 단가·실행가는 할인·환불 줄을 위해 마이너스를 받는다 (옛 자료에도 있다). 수량·일수는 0 이상
+  const price = intOf(raw.price, `${where}단가`, { min: -MAX_AMOUNT, max: MAX_AMOUNT });
   const qty = intOf(raw.qty, `${where}수량`, { max: INT_MAX });
   const days = intOf(raw.days, `${where}일수`, { max: INT_MAX });
-  const execute = intOf(raw.execute ?? 0, `${where}실행가`, { max: MAX_AMOUNT });
+  const execute = intOf(raw.execute ?? 0, `${where}실행가`, { min: -MAX_AMOUNT, max: MAX_AMOUNT });
   const expect = price * qty * days;
-  if (!Number.isSafeInteger(expect) || expect > MAX_AMOUNT)
+  if (!Number.isSafeInteger(expect) || Math.abs(expect) > MAX_AMOUNT)
     throw new FormError(`${where}단가 × 수량 × 일수가 너무 큽니다. 숫자를 확인해 주세요.`);
   return { price, qty, days, execute };
 }
