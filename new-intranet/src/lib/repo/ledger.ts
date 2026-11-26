@@ -1,7 +1,7 @@
 import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import type { Member } from "../roles";
 import { yearSql } from "./extraTables";
-import { likeOf } from "../sort";
+import { looseOf, looseSql } from "../sort";
 
 /**
  * 회계 원장 대조표 (사용자 결정 2026-11-26).
@@ -33,9 +33,9 @@ export async function listLedger(year: number, search = ""): Promise<LedgerRow[]
   return rows<LedgerRow>(
     `SELECT g.sales, g.cost, g.memo, ${COLS}
      FROM app_ledger g JOIN fone_project p ON p.pro_num = g.pro_num
-     WHERE g.year = ?${search ? " AND p.project_name LIKE ?" : ""}
+     WHERE g.year = ?${search ? ` AND ${looseSql("p.project_name")}` : ""}
      ORDER BY p.project_edate ASC, p.pro_num ASC`,
-    search ? [year, likeOf(search)] : [year],
+    search ? [year, looseOf(search)] : [year],
   );
 }
 
@@ -50,9 +50,9 @@ export async function findForLedger(year: number, q: string): Promise<LedgerRow[
   return rows<LedgerRow>(
     `SELECT NULL AS sales, NULL AS cost, '' AS memo, ${COLS}
      FROM fone_project p
-     WHERE p.project_name LIKE ? AND NOT EXISTS (SELECT 1 FROM app_ledger g WHERE g.pro_num = p.pro_num AND g.year = ?)
+     WHERE ${looseSql("p.project_name")} AND NOT EXISTS (SELECT 1 FROM app_ledger g WHERE g.pro_num = p.pro_num AND g.year = ?)
      ORDER BY ABS(COALESCE(${yearSql("p.")}, 0) - ?) ASC, p.pro_num DESC LIMIT ${LEDGER_FIND_MAX + 1}`,
-    [likeOf(q), year, year],
+    [looseOf(q), year, year],
   );
 }
 

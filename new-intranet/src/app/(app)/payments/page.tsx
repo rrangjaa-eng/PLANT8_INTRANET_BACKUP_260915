@@ -40,9 +40,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const PER = st.perPayments;
   const thisYear = String(new Date(Date.now() + 9 * 3600e3).getUTCFullYear());
   const f: PaymentFilter = {
-    // 주소에 년도가 없으면 올해(한 프로젝트만 볼 때는 전체), "전체"는 all
-    gyear: q.gyear === undefined || q.gyear === "" ? (idOf(q.pro_num) ? "all" : thisYear) : q.gyear,
-    team: q.team,
+    // 주소에 년도가 없으면 올해(한 프로젝트만 볼 때는 전체), "전체"는 all.
+    // P.NO로 찾을 때는 년도 칸과 상관없이 모든 해에서 찾는다 (사용자 결정 2026-11-26). 년도 칸도 「전체」로 보여 준다
+    gyear: q.search ? "all" : q.gyear === undefined || q.gyear === "" ? (idOf(q.pro_num) ? "all" : thisYear) : q.gyear,
     subteam: q.subteam,
     partner: q.partner,
     writer: q.writer,
@@ -88,7 +88,6 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         </label>
         {mgmt && (
           <>
-            <label>국<select name="team" defaultValue={f.team ?? ""}><option value="">전체</option>{withPicked(opt.teams, f.team).map((t) => <option key={t}>{t}</option>)}</select></label>
             <label>팀<select name="subteam" defaultValue={f.subteam ?? ""}><option value="">전체</option>{withPicked(opt.subteams, f.subteam).map((t) => <option key={t}>{t}</option>)}</select></label>
           </>
         )}
@@ -162,7 +161,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 <td className="c"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["delete"]} /></td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={13} className="c muted">{filtered ? "조건에 맞는 지급요청이 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 지급요청이 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={13} className="c muted">{filtered ? f.gyear === "all" ? "조건에 맞는 지급요청이 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 지급요청이 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 지급요청이 없습니다."}</td></tr>}
           </tbody>
         </table>
       </div>

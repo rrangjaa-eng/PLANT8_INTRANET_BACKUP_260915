@@ -66,9 +66,9 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const PER = st.perProjects;
   const thisYear = String(new Date(Date.now() + 9 * 3600e3).getUTCFullYear());
   const f: ProjectFilter = {
-    // 주소에 년도가 없으면 올해, "전체"는 all
-    gyear: q.gyear === undefined || q.gyear === "" ? thisYear : q.gyear,
-    team: q.team,
+    // 주소에 년도가 없으면 올해, "전체"는 all.
+    // 행사일 기간을 넣었으면 년도 칸과 상관없이 모든 해에서 찾는다 (사용자 결정 2026-11-26). 년도 칸도 「전체」로 보여 준다
+    gyear: q.start_date || q.end_date ? "all" : q.gyear === undefined || q.gyear === "" ? thisYear : q.gyear,
     subteam: q.subteam,
     client: q.client,
     writer: q.writer,
@@ -121,7 +121,6 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </label>
         {mgmt && (
           <>
-            <label>국<select name="team" defaultValue={f.team ?? ""}><option value="">전체</option>{withPicked(opt.teams, f.team).map((t) => <option key={t}>{t}</option>)}</select></label>
             <label>팀<select name="subteam" defaultValue={f.subteam ?? ""}><option value="">전체</option>{withPicked(opt.subteams, f.subteam).map((t) => <option key={t}>{t}</option>)}</select></label>
           </>
         )}
@@ -152,6 +151,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/projects">초기화</Link>
       </form>
+      <p className="muted">{total.toLocaleString()}건</p>
 
       <div className="tbl-wrap">
         <table>
@@ -232,7 +232,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             })}
             {!list.length && (
               <tr><td colSpan={17} className="c muted">
-                {filtered ? "검색 조건에 맞는 프로젝트가 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요."}
+                {filtered ? f.gyear === "all" ? "검색 조건에 맞는 프로젝트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "검색 조건에 맞는 프로젝트가 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요."}
               </td></tr>
             )}
           </tbody>

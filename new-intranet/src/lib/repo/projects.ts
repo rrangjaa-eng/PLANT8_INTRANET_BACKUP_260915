@@ -6,7 +6,7 @@ import { audit } from "../audit";
 import { yearList } from "../settingsRules";
 import { cmpYmd, parseYmd, dotOf, isoOf, toDot } from "../dates";
 import { FormError } from "../form";
-import { likeOf, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
+import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 import { leadingAmount } from "../carryRules";
 import { yearSql } from "./extraTables";
 
@@ -67,13 +67,14 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   // 클라이언트: 프로젝트에 적힌 이름·코드, 그리고 「클라이언트 등록」의 지금 이름으로도 찾는다.
   // 프로젝트에는 등록 당시 이름이 남아 있어(snowflake / 스노우플레이크) 이름만 보면 같은 클라이언트의 절반이 빠졌다.
   if (f.client) {
-    const c = likeOf(f.client);
-    w.push(`(${a}client_kor LIKE ? OR ${a}client LIKE ? OR ${a}client IN (SELECT fc.partner_id FROM fone_client fc WHERE fc.partner_name LIKE ?))`);
+    const c = looseOf(f.client);
+    w.push(`(${looseSql(`${a}client_kor`)} OR ${looseSql(`${a}client`)} OR ${a}client IN (SELECT fc.partner_id FROM fone_client fc WHERE ${looseSql("fc.partner_name")}))`);
     p.push(c, c, c);
   }
   if (f.writer) (w.push(`${a}writeid = ?`), p.push(f.writer));
-  if (f.search) (w.push(`${a}project_name LIKE ?`), p.push(likeOf(f.search)));
-  if (f.po_number) (w.push(`${a}po_number = ?`), p.push(f.po_number));
+  if (f.search) (w.push(looseSql(`${a}project_name`)), p.push(looseOf(f.search)));
+  // PO번호도 일부만 적어도 찾는다 ("22481695" 로 "KA-22481695" 를 찾는다. 사용자 결정 2026-11-26)
+  if (f.po_number) (w.push(`${a}po_number LIKE ?`), p.push(likeOf(f.po_number)));
   if (f.invoice === "발행") w.push(`${a}invoice_price > 0`);
   else if (f.invoice === "미발행") w.push(`(${a}invoice_price = 0 OR ${a}invoice_price IS NULL)`);
   const no = (c: string) => `(${a}${c} IS NULL OR ${a}${c} <> 'Y')`;

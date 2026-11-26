@@ -3,7 +3,7 @@ import { canSeeProject, isMgmt, type Member } from "../roles";
 import { LINE_STATUS } from "../rules";
 import { resolveCategory } from "./masters";
 import { cmpYmd, dotOf, isoOf, parseYmd } from "../dates";
-import { likeOf, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
+import { looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 
 export type CardUse = {
   num: number;
@@ -48,6 +48,10 @@ export type CardFilter = {
   start_date?: string;
   end_date?: string;
   search?: string;
+  /** 업체·사용 내용 일부 */
+  text?: string;
+  /** 사용자 이름 */
+  user?: string;
   card?: string;
 };
 
@@ -80,7 +84,10 @@ function where(f: CardFilter, me: Member) {
   }
   if (f.team) (w.push("A.neo_subteam = ?"), p.push(f.team));
   // 행사명: 사용 내역에 복사해 둔 이름과 프로젝트의 지금 이름을 모두 본다 (등록 뒤 프로젝트 이름·번호가 바뀐 옛 자료가 있다)
-  if (f.search) (w.push("(A.event_tit LIKE ? OR B.project_name LIKE ?)"), p.push(likeOf(f.search), likeOf(f.search)));
+  if (f.search) (w.push(`(${looseSql("A.event_tit")} OR ${looseSql("B.project_name")})`), p.push(looseOf(f.search), looseOf(f.search)));
+  // 업체·사용 내용: 행사 없는 사용(일반관리비·접대비)도 글자로 찾을 수 있게 (사용자 결정 2026-11-26)
+  if (f.text) (w.push(`(${looseSql("A.used_reason")} OR ${looseSql("A.used_remark")})`), p.push(looseOf(f.text), looseOf(f.text)));
+  if (f.user) (w.push("TRIM(A.used_name) = ?"), p.push(f.user));
   if (f.card) (w.push("A.card_gbn = ?"), p.push(f.card));
   const general = CARD_GENERAL.flatMap(storedNames);
   if (f.kind === "event") w.push(`COALESCE(TRIM(A.gubun),'') NOT IN (${general.map(() => "?").join(",")})`), p.push(...general);
@@ -246,5 +253,13 @@ export async function cardTeamOptions(me: Member): Promise<string[]> {
   const w = where({}, me);
   const list = await rows<{ t: string | null }>(
     `SELECT DISTINCT TRIM(A.neo_subteam) t FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`, w.params);
+  return list.map((r) => r.t ?? "").filter(Boolean).sort((a, b) => a.localeCompare(b, "ko"));
+}
+
+/** 검색 칸의 「사용자」 목록: 내가 볼 수 있는 사용 내역에 적힌 이름만 */
+export async function cardUserOptions(me: Member): Promise<string[]> {
+  const w = where({}, me);
+  const list = await rows<{ t: string | null }>(
+    `SELECT DISTINCT TRIM(A.used_name) t FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`, w.params);
   return list.map((r) => r.t ?? "").filter(Boolean).sort((a, b) => a.localeCompare(b, "ko"));
 }

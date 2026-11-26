@@ -10,10 +10,10 @@ import { one } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { sp } from "@/lib/form";
 import { cmpYmd, parseYmd } from "@/lib/dates";
-import { likeOf, orderRange } from "@/lib/sort";
+import { likeOf, looseOf, orderRange } from "@/lib/sort";
 import { listProjects } from "@/lib/repo/projects";
 import { listCardUses } from "@/lib/repo/cards";
-import { listPartners } from "@/lib/repo/masters";
+import { countPartners, listPartners } from "@/lib/repo/masters";
 import { findForLedger, LEDGER_FIND_MAX } from "@/lib/repo/ledger";
 
 const admin: Member = { neo_no: 0, neo_id: "__t_admin", neo_name: "테스트관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
@@ -28,6 +28,10 @@ describe("검색어 다듬기", () => {
     expect(likeOf("50%")).toBe("%50\\%%");
     expect(likeOf("a_b")).toBe("%a\\_b%");
     expect(likeOf("a\\b")).toBe("%a\\\\b%");
+  });
+  it("띄어쓰기를 무시하고 찾을 때의 값: 빈칸을 모두 뗀다", () => {
+    expect(looseOf(" LG  CNS ")).toBe("%LGCNS%");
+    expect(looseOf("a_b %")).toBe("%a\\_b\\%%");
   });
   it("시작일·종료일을 거꾸로 넣으면 바꿔서 찾는다", () => {
     const a = parseYmd("2026-01-01");
@@ -92,6 +96,65 @@ describe("실제 목록에서", () => {
     const { list, total } = await listCardUses({ search: r.name, event_num: String(r.pro_num) }, admin, 0, 1);
     expect(total).toBe(all);
     expect(list[0]?.project_name).toBe(r.name);
+  });
+  it("프로젝트: 행사일이 없으면 프로젝트 번호 앞 두 자리의 해 목록에 나온다", async () => {
+    if (!up) return;
+    const r = await one<{ pro_num: number; yy: string }>(
+      `SELECT p.pro_num, SUBSTRING(TRIM(p.project_name), 2, 2) yy FROM fone_project p
+       WHERE (p.project_edate IS NULL OR YEAR(p.project_edate) = 0) AND TRIM(p.project_name) REGEXP '^\\\\[[0-9]{5,}\\\\]'
+         AND NOT EXISTS (SELECT 1 FROM app_project_carry c WHERE c.pro_num = p.pro_num AND c.to_year IS NOT NULL) LIMIT 1`,
+    );
+    if (!r) return;
+    const name = (await one<{ n: string }>("SELECT project_name n FROM fone_project WHERE pro_num = ?", [r.pro_num]))!.n;
+    const inYear = await listProjects({ gyear: `20${r.yy}`, search: name }, admin, 0, 100);
+    expect(inYear.list.some((p) => p.pro_num === r.pro_num)).toBe(true);
+    const other = await listProjects({ gyear: `20${Number(r.yy) - 1}`, search: name }, admin, 0, 100);
+    expect(other.list.some((p) => p.pro_num === r.pro_num)).toBe(false);
+  });
+  it("프로젝트: PO번호는 일부만 적어도 찾는다", async () => {
+    if (!up) return;
+    const r = await one<{ po: string }>("SELECT TRIM(po_number) po FROM fone_project WHERE CHAR_LENGTH(TRIM(po_number)) >= 4 LIMIT 1");
+    if (!r) return;
+    const whole = (await listProjects({ gyear: "all", po_number: r.po }, admin, 0, 1)).total;
+    const part = (await listProjects({ gyear: "all", po_number: r.po.slice(1) }, admin, 0, 1)).total;
+    expect(whole).toBeGreaterThan(0);
+    expect(part).toBeGreaterThanOrEqual(whole);
+  });
+  it("프로젝트: 띄어쓰기가 달라도 같은 결과가 나온다", async () => {
+    if (!up) return;
+    const r = await one<{ name: string }>("SELECT project_name name FROM fone_project WHERE TRIM(project_name) LIKE '%_ _%' ORDER BY pro_num DESC LIMIT 1");
+    if (!r) return;
+    const word = r.name.replace(/^\s*\[\d+\]\s*/, "").trim().slice(0, 12);
+    const a = (await listProjects({ gyear: "all", search: word }, admin, 0, 1)).total;
+    const b = (await listProjects({ gyear: "all", search: word.replace(/\s+/g, "") }, admin, 0, 1)).total;
+    const c = (await listProjects({ gyear: "all", search: word.split("").join(" ") }, admin, 0, 1)).total;
+    expect(a).toBeGreaterThan(0);
+    expect(b).toBe(a);
+    expect(c).toBe(a);
+  });
+  it("법인카드: 업체·사용 내용과 사용자로 찾는다", async () => {
+    if (!up) return;
+    const r = await one<{ reason: string; user: string }>(
+      "SELECT TRIM(used_reason) reason, TRIM(used_name) user FROM CARD_USED WHERE CHAR_LENGTH(TRIM(used_reason)) >= 2 AND TRIM(used_name) <> '' ORDER BY num DESC LIMIT 1",
+    );
+    if (!r) return;
+    const all = (await listCardUses({}, admin, 0, 1)).total;
+    const byText = (await listCardUses({ text: r.reason }, admin, 0, 1)).total;
+    const byUser = await n("SELECT COUNT(*) n FROM CARD_USED WHERE TRIM(used_name) = ?", [r.user]);
+    expect(byText).toBeGreaterThan(0);
+    expect(byText).toBeLessThanOrEqual(all);
+    expect((await listCardUses({ user: r.user }, admin, 0, 1)).total).toBe(byUser);
+    expect((await listCardUses({ text: r.reason, user: r.user }, admin, 0, 1)).total).toBeGreaterThan(0);
+  });
+  it("업체: 담당자 이름으로도 찾고, 목록과 건수가 맞는다", async () => {
+    if (!up) return;
+    const r = await one<{ c: string }>("SELECT TRIM(contact_name) c FROM fone_partners WHERE CHAR_LENGTH(TRIM(contact_name)) >= 2 ORDER BY num DESC LIMIT 1");
+    if (!r) return;
+    const list = await listPartners(r.c, 0, 5000);
+    expect(list.length).toBeGreaterThan(0);
+    expect(list.some((p) => (p.contact_name ?? "").includes(r.c))).toBe(true);
+    expect(await countPartners(r.c)).toBe(list.length);
+    expect(await countPartners("")).toBe(await n("SELECT COUNT(*) n FROM fone_partners"));
   });
   it("업체: 검색어 끝의 빈칸이 결과를 바꾸지 않는다", async () => {
     if (!up) return;

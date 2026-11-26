@@ -4,6 +4,7 @@ import { projectLocked } from "@/lib/rules";
 import { CARD_VER, type CardUse } from "@/lib/repo/cards";
 import { listCards, listCate1, listCate2 } from "@/lib/repo/masters";
 import { activeSubteams } from "@/lib/repo/members";
+import { ProjectPick } from "@/components/ProjectPick";
 import { openProjectsFor, getProject, eventDateOf } from "@/lib/repo/projects";
 import { toIso } from "@/lib/dates";
 import { verOf } from "@/lib/action";
@@ -45,10 +46,13 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
         {c ? <input type="hidden" name="_ver" value={verOf(c, CARD_VER)} /> : <Once />}
         <CardKind defaultValue={c ? kindOf(c.gubun) : ""} fixed={!!c}>
           <label className="wide">행사(프로젝트) *
-            <select name="event_num" defaultValue={selected ?? ""} required>
-              <option value="">관리팀 승인 전 프로젝트에서 고르기</option>
-              {open.map((p) => <option key={p.pro_num} value={p.pro_num}>{p.project_name} ({eventDateOf(p.project_date) || "행사일 없음"})</option>)}
-            </select>
+            <ProjectPick
+              name="event_num"
+              defaultValue={String(selected ?? "")}
+              required
+              empty="관리팀 승인 전 프로젝트에서 고르기"
+              options={open.map((p) => ({ value: String(p.pro_num), label: `${p.project_name} (${eventDateOf(p.project_date) || "행사일 없음"})` }))}
+            />
           </label>
           <div className="wide filters">
             <CategoryPicker cate1={c1} cate2={c2} max2={100} value={c ? { cate1: c.cate1_num, cate2: c.cate2_num, cate1_name: c.cate1_name, cate2_name: c.cate2_name } : undefined} />

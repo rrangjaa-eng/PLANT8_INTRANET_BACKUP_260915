@@ -1,5 +1,5 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
-import { likeOf, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
+import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { isAdminTeam, isMgmt, requestLevel, type Member } from "../roles";
 import { LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
@@ -83,14 +83,14 @@ function where(f: PaymentFilter, m: Member) {
   if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`${yearSql("B.")} = ?`), p.push(f.gyear)); // 이월된 프로젝트의 지급요청은 이월된 해에 나온다 (사용자 결정 2026-11-26)
   if (f.team) (w.push("B.team = ?"), p.push(f.team));
   if (f.subteam) (w.push("B.subteam = ?"), p.push(f.subteam));
-  if (f.partner) (w.push("A.com_name LIKE ?"), p.push(likeOf(f.partner)));
+  if (f.partner) (w.push(looseSql("A.com_name")), p.push(looseOf(f.partner)));
   // 등록자: 지급요청서를 쓴 사람(목록의 「등록자」 칸과 같은 사람). 프로젝트를 등록한 사람은 보지 않는다
   if (f.writer) (w.push("A.pay_wirteid = ?"), p.push(f.writer));
   // P.NO 칸에 "P.NO 2160"·"#2160"처럼 적어도 숫자만 뽑아 찾는다
   const no = (f.search ?? "").replace(/\D/g, "");
   if (f.search && no) (w.push("A.num = ?"), p.push(Number(no.slice(0, 9))));
   else if (f.search) w.push("1=0");
-  if (f.project) (w.push("B.project_name LIKE ?"), p.push(likeOf(f.project)));
+  if (f.project) (w.push(looseSql("B.project_name")), p.push(looseOf(f.project)));
   if (f.pro_num && /^\d{1,9}$/.test(f.pro_num)) (w.push("A.pro_num = ?"), p.push(Number(f.pro_num)));
   // 결재 구분: 지금 그 단계에서 기다리는 건만 (요청 전·반려 건이 섞이지 않게)
   const y = (c: string) => `A.${c} = 'Y'`;

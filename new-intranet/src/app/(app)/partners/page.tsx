@@ -57,7 +57,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
         </form>
       </div>
       <form className="filters" method="get">
-        <label>찾기<input name="q" defaultValue={q.q ?? ""} placeholder="업체명" maxLength={100} /></label>
+        <label>찾기<input name="q" defaultValue={q.q ?? ""} placeholder="업체명·담당자·예금주" size={20} maxLength={100} /></label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>
         {q.q && <a className="btn" href={"/partners" + qs(sp2)}>전체 보기</a>}
