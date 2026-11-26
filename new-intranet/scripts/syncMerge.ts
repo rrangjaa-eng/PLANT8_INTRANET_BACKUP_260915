@@ -236,7 +236,10 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: st
         if (cmp.length) {
           const changed = (k: string) => `NOT ${same(`b.${q(k)}`, `n.${q(k)}`)}`;
           const anyChanged = cmp.map(changed).join(" OR ");
-          const untouched = (u: string[]) => u.map((k) => same(`l.${q(k)}`, `b.${q(k)}`)).join(" AND ");
+          // 묶음을 새 인트라넷에서 손대지 않았는가. 칸마다 「예전 값 그대로이거나 이미 AWS 값」으로 본다.
+          // MySQL 8.0은 아래 UPDATE 의 SET 을 왼쪽부터 차례로 적용해, 묶음의 첫 칸을 바꾼 뒤에는 그 줄이 「손댄 줄」로 보인다.
+          // 예전 값과만 견주면 첫 칸만 반영되고 나머지 칸이 빠진다(MariaDB 는 바꾸기 전 값으로 계산해 드러나지 않았다).
+          const untouched = (u: string[]) => u.map((k) => `(${same(`l.${q(k)}`, `b.${q(k)}`)} OR ${same(`l.${q(k)}`, `n.${q(k)}`)})`).join(" AND ");
           const alreadyNew = (u: string[]) => u.map((k) => same(`l.${q(k)}`, `n.${q(k)}`)).join(" AND ");
           const take = (k: string) => `(${changed(k)} AND ${untouched(unitOf(k))})`;
           const both = (u: string[]) => `((${u.map(changed).join(" OR ")}) AND NOT (${untouched(u)}) AND NOT (${alreadyNew(u)}))`;
