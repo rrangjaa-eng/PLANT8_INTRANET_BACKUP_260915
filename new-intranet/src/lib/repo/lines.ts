@@ -119,9 +119,9 @@ function keepStored(cur: Line | undefined, a: ReturnType<typeof lineAmounts>) {
   return { ...a, expect, benefit };
 }
 
-export async function updateLine(num: number, v: LineInput, writer: string) {
-  const { c, a: calc } = await values(v);
-  const a = keepStored(await getLine(num), calc);
+export async function updateLine(num: number, v: LineInput, writer: string, db: Db = pool()) {
+  const { c, a: calc } = await values(v, db);
+  const a = keepStored(await getLine(num, db), calc);
   await exec(
     `UPDATE QUOTATION_LINE SET cate1_num=?, cate1_name=?, cate2_num=?, cate2_name=?, quo_price=?, quo_soo=?, quo_day=?,
        quo_expect=?, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark=?, writeID=? WHERE num = ?`,
@@ -129,6 +129,7 @@ export async function updateLine(num: number, v: LineInput, writer: string) {
       v.cate1, c.cate1_name, v.cate2, c.cate2_name, a.price, a.qty, a.days, a.expect, a.execute, a.benefit,
       (v.company ?? "").trim(), (v.remark ?? "").trim(), writer, num,
     ],
+    db,
   );
 }
 

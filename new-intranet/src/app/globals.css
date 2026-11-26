@@ -701,3 +701,20 @@ td.n.plus { color: #1e7a12; }
 :where(tr.total, tfoot) td { border-color: var(--cell-total); } /* :where 로 무게를 낮춰 인쇄 문서의 선 규칙을 덮지 않게 */
 :where(tr.done) td { border-color: var(--cell-done); }
 @media print { :root { --cell: #d0d0d0; --cell-th: #d0d0d0; --cell-grp: #b5b5b5; --cell-total: #d0d0d0; --cell-done: #d0d0d0; } }
+
+/* ───── 페이먼트 표: 줄마다 바로 저장하는 단추 (11-27) ───── */
+.lines-tbl td.row-actions { white-space: nowrap; }
+.lines-tbl .row-save[disabled] { opacity: .55; cursor: default; }
+/* 줄 저장 결과 안내: 표를 밀지 않게 화면 아래 가운데에 잠깐 띄운다 */
+.row-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; max-width: min(640px, calc(100vw - 32px)); white-space: normal; border: 1px solid currentColor; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-size: 13px; line-height: 19px; }
+td.row-actions > .row-toast { display: block; margin: 0; }
+.row-toast-x { margin-left: 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; padding: 0 2px; }
+@media print { .row-toast { display: none; } }
+/* 표에서 고르는 분류 칸: 대분류는 고르기, 소분류는 고르거나 직접 적기. '기타' 대분류는 이름 칸이 아래에 붙는다 */
+.lines-tbl td.pick select.cell.in { width: 100%; height: 25px; min-width: 150px; padding: 2px 2px; font-size: 12px; }
+.lines-tbl td.pick input.cell.in { min-width: 150px; }
+/* 수량·일 칸은 좁게 해 분류 이름이 덜 잘리게 한다 */
+.lines-tbl td.few { width: 52px; }
+.lines-tbl td.few input.cell.n.in { min-width: 40px; }
+.lines-tbl td.pick select.cell.in + input.cell.in { margin-top: 2px; }
+.lines-tbl select.cell.in:focus { background: #fffbe6; }
