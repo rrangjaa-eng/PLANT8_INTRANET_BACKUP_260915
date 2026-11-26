@@ -133,10 +133,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 <td>{showDates(p.project_date)}</td>
                 <td className="n">{won(p.pay_money) || p.pay_money}</td>
                 <td>{showDates(p.pay_date)}{why.get(p.num) && <span className="sub" title="지급희망일 사유">{why.get(p.num)}</span>}</td>
-                {/* 지급예정일: 관리팀은 승인하면서 적고(희망일이 미리 들어가 있다) 승인 뒤에도 고친다. 다른 사람은 보기만 한다 */}
+                {/* 지급예정일: 관리팀은 승인요청이 올라오면 날짜만 따로 저장할 수 있고(희망일이 미리 들어가 있다), 승인하면 칸의 날짜가 함께 저장된다.
+                    승인 뒤에도 고친다. 다른 사람은 보기만 한다. 칸 하나를 승인 폼(adm-번호)에 묶어 「저장」과 「승인」이 같은 날짜를 보낸다 */}
                 <td className="due">
                   {adminTeam && paymentActions(me, p).includes("adminApprove") ? (
-                    <input type="date" name="due_date" form={`adm-${p.num}`} defaultValue={toIso(p.pay_date)} min="1990-01-01" max="2100-12-31" aria-label={`P.NO ${p.num} 지급예정일`} title="관리팀 승인을 누르면 이 날짜가 지급예정일로 저장됩니다" />
+                    <span className="due-edit">
+                      <input type="date" name="due_date" form={`adm-${p.num}`} defaultValue={p.due_date ?? toIso(p.pay_date)} min="1990-01-01" max="2100-12-31" aria-label={`P.NO ${p.num} 지급예정일`} />
+                      <button className="btn mini" type="submit" form={`adm-${p.num}`} formAction={savePayDue}>저장</button>
+                    </span>
                   ) : adminTeam && (p.REQ_ADMIN ?? "").trim() === "Y" ? (
                     <form action={savePayDue} className="due-edit">
                       <input type="hidden" name="num" value={p.num} />

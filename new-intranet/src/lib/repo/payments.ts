@@ -1,12 +1,13 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
-import { isMgmt, requestLevel, type Member } from "../roles";
+import { isAdminTeam, isMgmt, requestLevel, type Member } from "../roles";
 import { LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { setLineStatus, type Line } from "./lines";
 import { logApproval } from "./projects";
 import { getSettings } from "../settings";
 import { yearSql } from "./extraTables";
+import { saveDue } from "./paymentDue";
 
 export type Payment = {
   num: number;
@@ -333,6 +334,25 @@ export async function requestPayment(num: number, step: (p: Payment) => RequestS
     if (!p || !paymentRequestable(p)) return false;
     await applyRequest(p, step(p), actor, c);
     return true;
+  });
+}
+
+/** 관리팀이 지급예정일을 따로 저장할 수 있는 상태: 승인요청이 올라와 관리팀이 승인할 수 있을 때부터, 그리고 승인한 뒤 (사용자 요청 2026-11-26) */
+export const dueEditable = (actor: Member, p: Payment) =>
+  isAdminTeam(actor) && ((p.REQ_ADMIN ?? "").trim() === "Y" || paymentActions(actor, p).includes("adminApprove"));
+
+/**
+ * 지급예정일만 따로 저장. 지급요청서를 잠근 뒤 지금도 저장할 수 있는 상태인지 다시 본다
+ * (그사이 반려·삭제됐으면 저장하지 않는다. 반려는 날짜를 지우므로 뒤늦은 저장이 날짜를 되살리면 안 된다).
+ * 돌려주는 값: 바꾸기 전 날짜. 저장할 수 없으면 null.
+ */
+export async function saveDueChecked(num: number, iso: string, actor: Member): Promise<{ before: string } | null> {
+  return tx(async (c) => {
+    const p = await lockPayment(num, c);
+    if (!p || !dueEditable(actor, p)) return null;
+    const before = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [num], c))?.d ?? "";
+    if (before !== iso) await saveDue(num, iso, actor, c);
+    return { before };
   });
 }
 
