@@ -123,6 +123,8 @@ if ! deploy; then
   sleep 90
   deploy
 fi
+# 자동 배포(.github/workflows/deploy-intranet.yml)가 시험 접속에서 멈추면 접속이 이전 버전에 묶여 있다. 손으로 배포할 때는 바로 새 버전으로 넘긴다
+gcloud run services update-traffic "$SERVICE" --region="$REGION" --to-latest --quiet >/dev/null
 URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
 echo; echo "완료: $URL"
 echo "옛 인트라넷과 같은 아이디·비밀번호로 로그인됩니다."
