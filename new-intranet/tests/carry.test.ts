@@ -196,6 +196,13 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     expect([top.num, top.due_date]).toEqual([pay, "2099-12-31"]);
     await saveDue(pay, "", admin);
     expect(await dueOf(pay)).toBe("");
+    // 이월하면 지급요청도 이월된 해의 목록으로 옮겨지고, 되돌리면 돌아온다 (사용자 결정 2026-11-26)
+    const has = async (y: number) => (await listPayments({ gyear: String(y), pro_num: String(pro) }, admin, 0, 50)).list.some((x) => x.num === pay);
+    expect([await has(2026), await has(2027)]).toEqual([true, false]);
+    await setCarry(pro, 2027, admin);
+    expect([await has(2026), await has(2027)]).toEqual([false, true]);
+    await setCarry(pro, null, admin);
+    expect([await has(2026), await has(2027)]).toEqual([true, false]);
     await saveDue(pay, "2099-12-31", admin);
     await deletePayment(pay, admin);
     expect(await one("SELECT pay_num FROM app_payment_due WHERE pay_num = ?", [pay])).toBeUndefined();
