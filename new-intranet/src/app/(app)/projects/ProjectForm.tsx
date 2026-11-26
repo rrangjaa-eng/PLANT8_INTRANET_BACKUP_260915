@@ -5,7 +5,7 @@ import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject } from "@/lib/rules";
 import { parseInvoices, PROJECT_VER, splitProjectDate, type Project } from "@/lib/repo/projects";
 import { activeSubteams } from "@/lib/repo/members";
-import { splitCode } from "@/lib/projectCode";
+import { listCode } from "@/lib/projectCode";
 import { toIso } from "@/lib/dates";
 import { verOf } from "@/lib/action";
 import { listClients } from "@/lib/repo/masters";
@@ -30,7 +30,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   // 옛 자료 중 행사일이 비었거나 날짜로 읽을 수 없는 건: 날짜를 고르지 않으면 원래 값을 그대로 둔다
   const oddDate = !!p && !start;
   const invoices = p ? parseInvoices(p).map((r) => ({ money: r.money, date: toIso(r.date), raw: toIso(r.date) ? "" : r.date })) : [];
-  const { code, rest } = splitCode(p?.project_name);
+  const { code, rest } = listCode(p?.project_name);
   const can = !p || canEditProject(me, p);
   // 팀 선택 칸: 지금 직원이 있는 팀만 (없는 팀을 골라 아무도 못 보는 프로젝트가 생기지 않게)
   const order = allSubteamsOf(await getSettings());

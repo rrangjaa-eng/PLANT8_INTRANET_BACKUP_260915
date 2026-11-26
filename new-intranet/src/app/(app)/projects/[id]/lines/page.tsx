@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp, won } from "@/lib/form";
 import { verOf } from "@/lib/action";
-import { LINE_STATUS, lineEditable, parseQuoNums, profitRate, projectLocked } from "@/lib/rules";
+import { canFillCompany, LINE_STATUS, lineEditable, parseQuoNums, profitRate, projectLocked } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -18,7 +18,7 @@ import { AmountFields } from "@/components/AmountFields";
 import { PartnerInput } from "@/components/PartnerInput";
 import { LineCells } from "@/components/LineCells";
 import { Once } from "@/components/Once";
-import { removeLine, saveLine, saveLinesBulk } from "../../lineActions";
+import { fillCompany, removeLine, saveLine, saveLinesBulk } from "../../lineActions";
 import { DelButton } from "@/components/DelButton";
 import { isMgmt } from "@/lib/roles";
 import { cardNumsForProject } from "@/lib/repo/cards";
@@ -116,7 +116,7 @@ export default async function LinesPage(props: {
       <CarryNote p={p} />
       <p className="note">
         {locked
-          ? "*관리팀·대표 승인이 끝난 프로젝트라 줄을 더하거나 고칠 수 없습니다. 이미 등록된 줄의 페이먼트(지급요청)는 올릴 수 있습니다."
+          ? "*관리팀·대표 승인이 끝난 프로젝트라 줄을 더하거나 고칠 수 없습니다. 이미 등록된 줄의 페이먼트(지급요청)는 올릴 수 있습니다. 업체명이 빈 줄은 경영관리가 업체명을 채운 뒤 올립니다."
           : "*흰 칸은 표에서 바로 고친 뒤 「일괄 저장」을 누르세요. 분류를 바꾸려면 「수정」을 누릅니다."}
       </p>
 
@@ -144,6 +144,7 @@ export default async function LinesPage(props: {
                 const free = open && (!locked || !!(l.quo_company ?? "").trim());
                 const done = st === LINE_STATUS.ceo;
                 const editable = lineEditable(l, p);
+                const fill = !payNum && canFillCompany(me, l, p);
                 return (
                   <tr key={l.num} className={done ? "done" : undefined}>
                     <td className="c">{free && <input type="checkbox" name="line" value={l.num} aria-label={`${l.cate2_name ?? ""} 줄 선택`} />}</td>
@@ -171,7 +172,16 @@ export default async function LinesPage(props: {
                         <td><span className="cell n calc">{won(l.quo_expect ?? 0)}</span></td>
                         <td><span className="cell n ro">{won(l.quo_execute ?? 0)}</span></td>
                         <td><span className="cell n calc">{won(l.quo_benefit ?? 0)}</span></td>
-                        <td><span className="cell ro">{l.quo_company}</span></td>
+                        <td>
+                          {fill ? (
+                            <span className="inline">
+                              <input className="cell in" form={`co-${l.num}`} name="company" list="partner-names" maxLength={45} required placeholder="업체명 채우기" aria-label={`${l.cate2_name ?? ""} 줄 업체명`} />
+                              <button className="btn small" type="submit" form={`co-${l.num}`}>저장</button>
+                            </span>
+                          ) : (
+                            <span className="cell ro">{l.quo_company}</span>
+                          )}
+                        </td>
                         <td>{l.quo_remark ? <span className="cell l ro">{l.quo_remark}</span> : null}</td>
                       </>
                     )}
@@ -195,7 +205,7 @@ export default async function LinesPage(props: {
                       ) : free ? (
                         <PopLink kind="pay" className="btn small pay" href={`/payments/request?pro_num=${p.pro_num}&line=${l.num}`}>페이먼트등록</PopLink>
                       ) : open ? (
-                        <span className="muted" title="업체명이 비어 있어 지급요청할 수 없습니다. 승인이 끝난 프로젝트라 줄을 고칠 수 없습니다.">-</span>
+                        <span className="muted" title={fill ? "업체명을 채우면 지급요청을 올릴 수 있습니다." : "업체명이 비어 있어 지급요청할 수 없습니다. 승인이 끝난 프로젝트라 경영관리만 업체명을 채울 수 있습니다."}>업체명 없음</span>
                       ) : (
                         <span className="btn small teal pay" title="이 줄의 지급요청서를 찾을 수 없습니다. 관리팀에 문의해 주세요.">{st}</span>
                       )}
@@ -241,6 +251,13 @@ export default async function LinesPage(props: {
 
       {lines.filter((l) => lineEditable(l, p) && !payOf.has(l.num)).map((l) => (
         <form key={l.num} id={`del-${l.num}`} action={removeLine} hidden data-nokeep>
+          <input type="hidden" name="pro_num" value={p.pro_num} />
+          <input type="hidden" name="num" value={l.num} />
+          <input type="hidden" name="back" value={back} />
+        </form>
+      ))}
+      {lines.filter((l) => !payOf.has(l.num) && canFillCompany(me, l, p)).map((l) => (
+        <form key={`co${l.num}`} id={`co-${l.num}`} action={fillCompany} hidden data-nokeep>
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="num" value={l.num} />
           <input type="hidden" name="back" value={back} />

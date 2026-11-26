@@ -1,6 +1,6 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { isMgmt, type Member } from "../roles";
-import { composeName, nextCode, splitCode, yearPrefix } from "../projectCode";
+import { composeName, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
 import { audit } from "../audit";
 import { yearList } from "../settingsRules";
@@ -87,7 +87,18 @@ function where(f: ProjectFilter, m: Member, alias = "") {
 }
 
 /** carry_year: 이월된 해(이월되지 않았으면 null) */
-export type ProjectRow = Project & { expect_total: number; execute_total: number; carry_year: number | null };
+export type ProjectRow = Project & { expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number };
+
+/** 등록자가 차단됐거나 이 프로젝트를 볼 수 없게 됐는가 (roles.canSeeProject 와 같은 조건) */
+const WRITER_GONE = `NOT EXISTS (SELECT 1 FROM fone_member w WHERE w.neo_id = p.writeid AND (w.neo_auth IS NULL OR w.neo_auth <> 0)
+  AND (TRIM(COALESCE(w.neo_team, '')) = '경영관리' OR TRIM(COALESCE(p.common_project, '')) = 'common'
+    OR (TRIM(COALESCE(w.neo_team, '')) = TRIM(COALESCE(p.team, '')) AND TRIM(COALESCE(w.neo_subteam, '')) = TRIM(COALESCE(p.subteam, '')))))`;
+
+export const writerGone = async (proNum: number) =>
+  Number((await one<{ g: number }>(`SELECT ${WRITER_GONE} AS g FROM fone_project p WHERE p.pro_num = ?`, [proNum]))?.g ?? 0) === 1;
+
+export const ledgerCount = async (proNum: number) =>
+  Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_ledger WHERE pro_num = ?", [proNum]))?.n ?? 0);
 
 /** 행사명 앞의 [번호] (목록 번호 칸과 같은 규칙: 숫자 3자리 이상) */
 const CODE_RE = "'^[[:space:]]*\\\\[[0-9]{3,}\\\\][[:space:]]*'";
@@ -115,7 +126,8 @@ export const PROJECT_SORT: Record<string, string> = {
 export async function listProjects(f: ProjectFilter, m: Member, offset: number, limit: number, sort?: Sort) {
   const w = where(f, m, "p");
   const list = await rows<ProjectRow>(
-    `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year
+    `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year,
+       ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n
      FROM fone_project p
      LEFT JOIN (SELECT pro_num, SUM(quo_expect) expect_total, SUM(quo_execute) execute_total
                 FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
@@ -312,8 +324,9 @@ export async function updateProject(proNum: number, v: ProjectInput, invoices: I
   const d = projectDates(v.start_date, v.end_date);
   await tx(async (c) => {
     const cur = await getProject(proNum, c);
-    const code = splitCode(cur?.project_name).code;
-    const name = composeName(code, splitCode(v.project_name).rest);
+    // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
+    const code = listCode(cur?.project_name).code;
+    const name = composeName(code, listCode(v.project_name).rest);
     await exec(
       `UPDATE fone_project SET client=?, client_kor=?, client_name=?, team=?, subteam=?, project_quotation=?,
          project_place=?, project_target=?, project_name=?, po_gbn=?, po_number=?, description=?, common_project=?
@@ -349,7 +362,7 @@ export async function copyProject(src: Project, writer: string, at: string = now
       INSERT_SQL,
       [
         writer, src.client, src.client_kor, src.client_name, src.team, src.subteam, src.project_quotation, src.project_date ?? "",
-        edate ? isoOf(edate) : null, src.project_place, src.project_target, composeName(code, splitCode(src.project_name).rest),
+        edate ? isoOf(edate) : null, src.project_place, src.project_target, composeName(code, listCode(src.project_name).rest),
         src.po_gbn === "Y" ? "Y" : "N", src.po_number, src.description, src.common_project === "common" ? "common" : "team", at,
       ],
       conn,

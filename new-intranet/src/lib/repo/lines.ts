@@ -86,14 +86,14 @@ export type LineInput = {
   remark?: string;
 };
 
-async function values(v: LineInput) {
-  const c = await resolveCategory(v.cate1, v.cate2, v.cate1_text.trim(), v.cate2_text.trim());
+async function values(v: LineInput, db: Db = pool()) {
+  const c = await resolveCategory(v.cate1, v.cate2, v.cate1_text.trim(), v.cate2_text.trim(), db);
   const a = lineAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.execute });
   return { c, a };
 }
 
 export async function insertLine(proNum: number, v: LineInput, writer: string, db: Db = pool()): Promise<number> {
-  const { c, a } = await values(v);
+  const { c, a } = await values(v, db);
   const r = await exec(
     `INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate2_num, cate2_name, quo_price, quo_soo, quo_day,
        quo_expect, quo_execute, quo_benefit, quo_company, quo_remark, writeID, app_date, pay_status)
@@ -107,8 +107,21 @@ export async function insertLine(proNum: number, v: LineInput, writer: string, d
   return r.insertId;
 }
 
+/**
+ * 옛 줄 가운데는 저장된 견적가·매출이익이 계산식과 다른 것이 있다(승인이 끝난 값이라 그대로 둔다).
+ * 단가·수량·일수를 건드리지 않았으면 저장된 견적가를, 실행가도 그대로면 저장된 매출이익을 그대로 둔다.
+ */
+function keepStored(cur: Line | undefined, a: ReturnType<typeof lineAmounts>) {
+  if (!cur) return a;
+  if (a.price !== Number(cur.quo_price ?? 0) || a.qty !== Number(cur.quo_soo ?? 0) || a.days !== Number(cur.quo_day ?? 0)) return a;
+  const expect = cur.quo_expect === null ? a.expect : Number(cur.quo_expect);
+  const benefit = a.execute === Number(cur.quo_execute ?? 0) && cur.quo_benefit !== null ? Number(cur.quo_benefit) : expect - a.execute;
+  return { ...a, expect, benefit };
+}
+
 export async function updateLine(num: number, v: LineInput, writer: string) {
-  const { c, a } = await values(v);
+  const { c, a: calc } = await values(v);
+  const a = keepStored(await getLine(num), calc);
   await exec(
     `UPDATE QUOTATION_LINE SET cate1_num=?, cate1_name=?, cate2_num=?, cate2_name=?, quo_price=?, quo_soo=?, quo_day=?,
        quo_expect=?, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark=?, writeID=? WHERE num = ?`,
@@ -126,7 +139,7 @@ export async function updateLineCells(
   writer: string,
   db: Db = pool(),
 ) {
-  const a = lineAmounts(v);
+  const a = keepStored(await getLine(num, db), lineAmounts(v));
   await exec(
     `UPDATE QUOTATION_LINE SET quo_price=?, quo_soo=?, quo_day=?, quo_expect=?, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark=?, writeID=?
      WHERE num = ?`,
@@ -137,6 +150,15 @@ export async function updateLineCells(
 
 /** 줄 내용 지문에 쓰는 칸 (두 사람이 같은 줄을 고칠 때 덮어쓰기 막기) */
 export const LINE_VER = ["cate1_num", "cate1_name", "cate2_num", "cate2_name", "quo_price", "quo_soo", "quo_day", "quo_execute", "quo_company", "quo_remark", "pay_status"];
+
+/** 업체명만 채운다 (승인이 끝난 프로젝트의 업체 빈 줄). 그사이 누가 채웠으면 false */
+export async function fillLineCompany(num: number, company: string, writer: string): Promise<boolean> {
+  const r = await exec(
+    "UPDATE QUOTATION_LINE SET quo_company = ?, writeID = ? WHERE num = ? AND (quo_company IS NULL OR TRIM(quo_company) = '')",
+    [company, writer, num],
+  );
+  return r.affectedRows > 0;
+}
 
 export const deleteLine = (num: number) => exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [num]);
 

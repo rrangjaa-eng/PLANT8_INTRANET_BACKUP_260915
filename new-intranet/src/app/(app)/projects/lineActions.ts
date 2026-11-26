@@ -5,10 +5,10 @@ import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, withMsg } from "@/lib/form";
 import { checkVer, firstTime, run, verOf } from "@/lib/action";
 import { tx } from "@/lib/db";
-import { LINE_STATUS, lineEditable, projectLocked } from "@/lib/rules";
+import { canFillCompany, LINE_STATUS, lineEditable, projectLocked } from "@/lib/rules";
 import { isMgmt } from "@/lib/roles";
 import { getCardUse } from "@/lib/repo/cards";
-import { deleteLine, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput } from "@/lib/repo/lines";
+import { deleteLine, fillLineCompany, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput } from "@/lib/repo/lines";
 import { paymentForLine } from "@/lib/repo/payments";
 import { CATE1_ETC } from "@/lib/repo/masters";
 import { audit } from "@/lib/audit";
@@ -173,6 +173,24 @@ export async function saveLinesBulk(fd: FormData) {
     for (const ch of changes)
       await audit(me, { kind: "line", action: "수정", num: ch.line.num, pro: p.pro_num, title: lineTitle(ch.line), before: ch.line, after: await getLine(ch.line.num) });
     redirect(withMsg(back, `${changes.length}줄을 저장했습니다.` + (await boundNote(p.pro_num, changes.map((c) => c.line.num)))));
+  }, "/projects");
+}
+
+/** 승인이 끝난 프로젝트의 업체명이 빈 줄에 경영관리가 업체명만 채운다 */
+export async function fillCompany(fd: FormData) {
+  return run(fd, async () => {
+    const me = await requireUser();
+    const p = await projectFor(me, num(fd, "pro_num"));
+    const back = safePath(str(fd, "back", 1000), `/projects/${p.pro_num}/lines`);
+    const line = await getLine(num(fd, "num"));
+    if (!line || line.pro_num !== p.pro_num) redirect(withMsg(back, "그 줄은 이미 지워졌습니다.", "error"));
+    const company = checkLen(String(fd.get("company") ?? "").trim(), 45, "업체명");
+    if (!company) throw new FormError("업체명을 적어 주세요.");
+    if (!canFillCompany(me, line, p) || (await paymentForLine(p.pro_num, line.num)))
+      throw new FormError("업체명은 승인이 끝난 프로젝트의, 업체명이 비어 있고 아직 지급요청하지 않은 줄에만 경영관리가 채울 수 있습니다.");
+    if (!(await fillLineCompany(line.num, company, me.neo_id))) redirect(withMsg(back, "그사이 다른 사람이 업체명을 채웠습니다. 화면을 새로 불러왔습니다."));
+    await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line, after: await getLine(line.num), note: "승인이 끝난 프로젝트의 빈 업체명 채움" });
+    redirect(withMsg(back, "업체명을 채웠습니다. 이제 이 줄의 지급요청을 올릴 수 있습니다."));
   }, "/projects");
 }
 

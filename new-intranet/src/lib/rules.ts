@@ -43,15 +43,17 @@ export type ProjectAction = "manager" | "leader" | "admin" | "ceo" | "ceoCancel"
 /**
  * 프로젝트 승인 버튼. projectLeaderId = 그 프로젝트 담당 팀의 팀장(공통 프로젝트도 담당 팀 팀장만 승인).
  * 순서: 담당 승인요청 → 팀장 → 관리팀 → 대표. 담당 팀에 팀장이 없으면 팀장 단계는 건너뛴다.
+ * writerGone: 등록자가 차단됐거나 이 프로젝트를 볼 수 없게 된 경우. 이때만 담당 팀 팀장·관리팀이 대신 승인요청한다.
  */
-export function projectActions(m: Member, p: ProjectFlags, projectLeaderId: string | null): ProjectAction[] {
+export function projectActions(m: Member, p: ProjectFlags, projectLeaderId: string | null, writerGone = false): ProjectAction[] {
   const out: ProjectAction[] = [];
   const mgr = yes(p.confirm_manager);
   const kj = yes(p.confirm_kuckjang);
   const adm = yes(p.confirm_admin);
-  if ((p.writeid ?? "").trim() === m.neo_id && !mgr) out.push("manager");
+  const adminTeam = (m.neo_subteam ?? "").trim() === "관리팀";
+  if (!mgr && ((p.writeid ?? "").trim() === m.neo_id || (writerGone && (projectLeaderId === m.neo_id || adminTeam)))) out.push("manager");
   if (projectLeaderId === m.neo_id && mgr && !kj && !adm) out.push("leader");
-  if ((m.neo_subteam ?? "").trim() === "관리팀" && mgr && !adm && (kj || !projectLeaderId)) out.push("admin");
+  if (adminTeam && mgr && !adm && (kj || !projectLeaderId)) out.push("admin");
   if (isCeo(m) && adm && !yes(p.confirm_ceo)) out.push("ceo");
   if (isCeo(m) && adm && yes(p.confirm_ceo)) out.push("ceoCancel");
   return out;
@@ -93,6 +95,15 @@ export function lineEditable(line: { pay_status: string | null }, project: Pick<
   if (st === LINE_STATUS.card) return false;
   if (projectLocked(project)) return false;
   return st === LINE_STATUS.registered || st === "페이먼트" || st === LINE_STATUS.draft || REJECTED_LINE.includes(st);
+}
+
+/**
+ * 승인이 끝난 프로젝트의 업체명이 빈 줄: 지급요청을 올릴 수 없는데 줄도 고칠 수 없으므로, 경영관리가 업체명만 채울 수 있다.
+ * (아직 지급요청서를 쓰지 않은 줄만. 다른 칸은 바꾸지 않는다)
+ */
+export function canFillCompany(m: Member, line: { pay_status: string | null; quo_company: string | null }, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) {
+  const st = (line.pay_status ?? LINE_STATUS.registered).trim();
+  return isMgmt(m) && projectLocked(project) && !(line.quo_company ?? "").trim() && (st === LINE_STATUS.registered || st === "페이먼트");
 }
 
 /* ───────── 지급요청 3단 결재 ───────── */

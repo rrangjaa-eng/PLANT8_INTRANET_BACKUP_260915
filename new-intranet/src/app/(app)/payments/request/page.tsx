@@ -1,3 +1,4 @@
+import { QUO_NUM_LEN } from "@/lib/schema";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
@@ -81,7 +82,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         : "업체명이 비어 있는 줄은 지급요청할 수 없습니다. 표에서 업체명을 적고 「일괄 저장」한 뒤 다시 눌러 주세요.", "error"));
     if (names.length > 1) redirect(withMsg(linesPage, `묶음 지급요청은 업체명이 같은 줄끼리만 할 수 있습니다. 고른 줄의 업체: ${names.join(", ")}`, "error"));
     if (names[0].length > 45) redirect(withMsg(linesPage, `업체명이 ${names[0].length}자입니다. 지급요청서에는 45자까지 들어갑니다. 줄의 업체명을 줄여 주세요.`, "error"));
-    if (lineNums.join(",").length > 45) redirect(withMsg(linesPage, `한 지급요청서에 묶은 줄이 너무 많습니다(${lineNums.length}줄). 줄을 나눠 두 장으로 요청해 주세요.`, "error"));
+    if (lineNums.join(",").length > QUO_NUM_LEN) redirect(withMsg(linesPage, `한 지급요청서에 묶은 줄이 너무 많습니다(${lineNums.length}줄). 줄을 나눠 두 장으로 요청해 주세요.`, "error"));
   }
 
   const company = existing?.com_name ?? lines[lines.length - 1]?.quo_company ?? "";

@@ -6,18 +6,18 @@ import { all, checkLen, FormError, INT_MAX, intOf, num, qs, safePath, str, text,
 import { checkVer, firstTime, run } from "@/lib/action";
 import { cmpYmd, dotOf, parseYmd } from "@/lib/dates";
 import { splitInvoiceAmount } from "@/lib/money";
-import { isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
+import { isAdminTeam, isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canDeleteProject, canEditProject, projectActions, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  childCounts, copyProject, deleteProject, getProject, insertProject, PROJECT_VER, resetProjectFlags, setProjectFlag, splitProjectDate, updateProject,
+  childCounts, copyProject, deleteProject, getProject, insertProject, ledgerCount, PROJECT_VER, resetProjectFlags, setProjectFlag, splitProjectDate, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
-import { splitCode } from "@/lib/projectCode";
+import { listCode, splitCode } from "@/lib/projectCode";
 import { getCarry, setCarry } from "@/lib/repo/carry";
 
 async function readProject(fd: FormData, me: Member, cur: Project | undefined): Promise<ProjectInput> {
@@ -43,10 +43,11 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
   }
 
   // 행사명 칸에 [26001]을 같이 적었으면 번호와 이름을 나눠 받는다
-  const typed = splitCode(String(fd.get("projectname") ?? "").trim());
+  // 고칠 때는 옛 3자리 번호([131])도 번호로 본다
+  const typed = (cur ? listCode : splitCode)(String(fd.get("projectname") ?? "").trim());
   const name = checkLen(typed.rest.trim(), 480, "행사명");
   if (!name) throw new FormError("행사명을 적어 주세요.");
-  const curCode = splitCode(cur?.project_name).code;
+  const curCode = listCode(cur?.project_name).code;
   // 번호는 시스템만 정한다: 등록 때는 자동으로 매기고, 한 번 정해지면 누구도 바꿀 수 없다 (사용자 결정 2026-11-25)
   const sent = str(fd, "code", 30).replace(/[\[\]\s]/g, "") || typed.code;
   if (cur && sent && sent !== curCode) throw new FormError("프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다. 행사명만 고쳐 주세요.");
@@ -173,7 +174,7 @@ export async function projectApprove(fd: FormData) {
     const back = safePath(str(fd, "back", 1000), "/projects");
     const p = await projectFor(me, proNum);
     const leader = await leaderIdForSubteam(p.subteam);
-    if (!projectActions(me, p, leader).includes(action)) {
+    if (!projectActions(me, p, leader, await writerGone(proNum)).includes(action)) {
       if (action in STEP || action === "ceoCancel") {
         if (already(p, action)) redirect(withMsg(back, "이미 처리된 승인입니다. 화면을 새로 불러왔습니다."));
       }
@@ -195,6 +196,9 @@ export async function removeProject(fd: FormData) {
     const back = safePath(str(fd, "back", 1000), "/projects");
     const p = await projectFor(me, proNum);
     if (!canDeleteProject(me, p)) throw new FormError("삭제할 권한이 없습니다. 등록한 사람이 승인요청 전에만 지울 수 있습니다.");
+    // 관리팀이 적은 회계 원장 대조표가 함께 지워지므로, 적힌 프로젝트는 관리팀만 지운다
+    if ((await ledgerCount(proNum)) > 0 && !isAdminTeam(me))
+      throw new FormError("회계 원장 대조표에 적힌 프로젝트입니다. 지우면 대조표 값도 함께 지워지므로 관리팀만 삭제할 수 있습니다.");
     const c = await childCounts(proNum);
     if (c.lines || c.payments || c.cards)
       throw new FormError(`견적 줄 ${c.lines}건, 지급요청 ${c.payments}건, 법카 ${c.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`);

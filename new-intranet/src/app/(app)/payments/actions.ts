@@ -17,6 +17,7 @@ import {
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
+import { QUO_NUM_LEN } from "@/lib/schema";
 import { audit } from "@/lib/audit";
 import { resolveReason } from "@/lib/reasons";
 import { dateReasonOf, deleteDateReason, saveDateReason } from "@/lib/repo/paymentNotes";
@@ -59,7 +60,7 @@ export async function savePaymentAction(fd: FormData) {
 
     if (existing && !paymentEditable(existing)) throw new FormError("승인이 난 지급요청서는 고칠 수 없습니다.");
     if (existing && !canWrite(me, existing)) throw new FormError("작성자와 경영관리만 고칠 수 있습니다.");
-    if (!existing && lineNums.join(",").length > 45)
+    if (!existing && lineNums.join(",").length > QUO_NUM_LEN)
       throw new FormError(`한 지급요청서에 묶은 줄이 너무 많습니다(${lineNums.length}줄). 줄을 나눠 두 장으로 요청해 주세요.`);
 
     const dateRaw = str(fd, "pay_date", 45);

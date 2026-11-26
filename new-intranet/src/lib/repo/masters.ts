@@ -1,4 +1,4 @@
-import { exec, one, rows, tx } from "../db";
+import { exec, one, pool, rows, tx, type Db } from "../db";
 import { orderSql, sqlText, type Sort } from "../sort";
 
 /* ───── 클라이언트 fone_client ───── */
@@ -185,11 +185,13 @@ export async function usageOfCate(level: 1 | 2, num: number): Promise<number> {
 }
 
 /** 줄에 복사해 둘 분류 이름 (옛 insert_quotation_line 규칙) */
-export async function resolveCategory(cate1: number, cate2: number, cate1Text: string, cate2Text: string) {
-  const c1 = await one<{ cate_title: string }>("SELECT cate_title FROM REPORT_CATEGORY1 WHERE cate_num = ?", [cate1]);
+/** db: 트랜잭션 안에서 부를 때는 그 연결을 넘긴다 (연결을 하나 더 잡지 않게) */
+export async function resolveCategory(cate1: number, cate2: number, cate1Text: string, cate2Text: string, db: Db = pool()) {
+  const c1 = await one<{ cate_title: string }>("SELECT cate_title FROM REPORT_CATEGORY1 WHERE cate_num = ?", [cate1], db);
   const c2 = await one<{ SUBCATE_TIT: string; SUBCATE_ALIGN: number }>(
     "SELECT SUBCATE_TIT, SUBCATE_ALIGN FROM REPORT_CATEGORY2 WHERE NUM = ?",
     [cate2],
+    db,
   );
   let cate1_name = c1?.cate_title ?? "";
   let cate2_name = c2?.SUBCATE_TIT ?? "";
