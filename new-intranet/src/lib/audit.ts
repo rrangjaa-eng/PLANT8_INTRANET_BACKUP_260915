@@ -16,9 +16,9 @@ const SECRET = new Set(["neo_pass", "pass_hash", "smtpPass", "pass"]);
 const NOISE = new Set(["app_date", "modi_date", "enter_date", "updated_at", "write_date", "wdate"]);
 const MAX_VALUE = 500;
 
+const full = (v: unknown): string => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v)).trim();
 const show = (v: unknown): string => {
-  if (v === null || v === undefined) return "";
-  const s = typeof v === "object" ? JSON.stringify(v) : String(v);
+  const s = full(v);
   return s.length > MAX_VALUE ? s.slice(0, MAX_VALUE) + "…" : s;
 };
 
@@ -29,9 +29,10 @@ export function diffRows(before: RowLike, after: RowLike): Record<string, [strin
   const out: Record<string, [string, string]> = {};
   for (const k of new Set([...Object.keys(b), ...Object.keys(a)])) {
     if (NOISE.has(k)) continue;
+    // 비교는 전체 글자로 한다 (보여 줄 때만 줄인다). 줄인 앞부분이 같으면 뒤쪽이 바뀐 것이다
+    if (full(b[k]) === full(a[k])) continue;
     const x = show(b[k]).trim(), y = show(a[k]).trim();
-    if (x === y) continue;
-    out[k] = SECRET.has(k) ? ["(가림)", "(바꿈)"] : [x, y];
+    out[k] = SECRET.has(k) ? ["(가림)", "(바꿈)"] : [x, x === y ? `${y} (${MAX_VALUE}자 뒤쪽이 바뀜)` : y];
   }
   return out;
 }
@@ -85,6 +86,19 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
     return true;
   } catch (err) {
     console.error("[audit]", err);
+    // 기록을 남기지 못한 사실만이라도 남긴다 (관리팀이 변경 기록 화면에서 「기록 실패」로 본다)
+    try {
+      await exec(
+        "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?,?,?,?,?,?,?,?,?)",
+        [
+          nowKst(), (actor.neo_id || "-").slice(0, 45), (actor.neo_name ?? "").slice(0, 45) || null, e.kind, "기록 실패", e.num || null, e.pro || null,
+          (e.title || "").slice(0, 255), JSON.stringify({ note: `「${e.action}」 작업은 처리됐지만 그 내용을 기록하지 못했습니다. (${String((err as Error)?.message ?? err).slice(0, 300)})` }),
+        ],
+        db,
+      );
+    } catch {
+      /* DB가 아예 닿지 않는 경우: 서버 로그에만 남는다 */
+    }
     return false;
   }
 }

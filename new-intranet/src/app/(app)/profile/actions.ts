@@ -1,7 +1,7 @@
 "use server";
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
-import { requireAdminTeam } from "@/lib/session";
+import { requireAdminTeam, startSession } from "@/lib/session";
 import { passwordMatches, setPassword, updateProfile } from "@/lib/repo/members";
 import { FormError, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
@@ -25,6 +25,8 @@ export async function saveProfile(fd: FormData) {
       if (!cur) throw new FormError("비밀번호를 바꾸려면 지금 비밀번호도 적어 주세요.");
       if (!(await passwordMatches(me.neo_id, cur))) throw new FormError("지금 비밀번호가 맞지 않습니다.");
       await setPassword(me.neo_id, next);
+      // 다른 기기의 로그인은 끊기고, 지금 이 기기는 새로 로그인한 것으로 이어 준다
+      await startSession(me.neo_no);
     } else if (cur) {
       throw new FormError("새 비밀번호 칸이 비어 있습니다. 비밀번호를 바꾸지 않으려면 지금 비밀번호 칸도 비워 주세요.");
     }

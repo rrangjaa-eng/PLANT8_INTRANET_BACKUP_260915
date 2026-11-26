@@ -65,7 +65,7 @@ export const DEFAULTS: Settings = {
   mailFrom: "",
   siteUrl: "",
   sessionHours: 24,
-  passMin: 4,
+  passMin: 8,
   perProjects: 20,
   perPayments: 20,
   perCards: 20,

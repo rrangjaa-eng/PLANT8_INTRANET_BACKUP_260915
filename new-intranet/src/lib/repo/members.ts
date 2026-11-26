@@ -116,6 +116,35 @@ export async function verifyLogin(id: string, password: string): Promise<Member 
   return m;
 }
 
+/** 이 직원이 지금까지 받은 로그인을 모두 끊는다 (비밀번호 변경·로그인 차단 때). 그 뒤 새로 로그인한 것만 통한다 */
+export async function cutSessions(neoId: string, db: Db = pool()) {
+  await exec(
+    "INSERT INTO app_session_cut (neo_id, cut_at) VALUES (?, ?) ON DUPLICATE KEY UPDATE cut_at = VALUES(cut_at)",
+    [neoId, Math.floor(Date.now() / 1000)],
+    db,
+  );
+}
+/** 그 로그인(받은 시각 iat, 초)이 아직 통하는가 */
+export async function sessionAlive(neoId: string, iat: number): Promise<boolean> {
+  const r = await one<{ cut_at: number }>("SELECT cut_at FROM app_session_cut WHERE neo_id = ?", [neoId]);
+  return !r || iat >= Number(r.cut_at);
+}
+
+const LOGIN_WINDOW_MIN = 10;
+/** 연속으로 틀릴 수 있는 횟수: 등록된 아이디는 5번, 없는 아이디로 찔러 보는 것은 모두 합쳐 20번 */
+export const LOGIN_TRIES = { known: 5, unknown: 20, minutes: LOGIN_WINDOW_MIN };
+/** 최근 10분 사이, 마지막으로 로그인에 성공한 뒤의 로그인 실패 횟수 (변경 기록의 「로그인 실패」를 센다) */
+export async function recentLoginFailures(actorId: string): Promise<number> {
+  const since = nowKst(new Date(Date.now() - LOGIN_WINDOW_MIN * 60_000));
+  const r = await one<{ n: number }>(
+    `SELECT COUNT(*) n FROM app_audit_log WHERE kind = 'login' AND action = '로그인 실패' AND actor_id = ? AND created_at >= ?
+       AND id > COALESCE((SELECT MAX(id) FROM app_audit_log WHERE kind = 'login' AND action = '로그인' AND actor_id = ?), 0)`,
+    [actorId, since, actorId],
+  );
+  return Number(r?.n ?? 0);
+}
+
+/** 비밀번호를 정한다. 그 직원이 이미 로그인해 둔 기기는 모두 다시 로그인해야 한다 */
 export async function setPassword(neoId: string, password: string, db: Db = pool()) {
   const hash = await bcrypt.hash(password, 10);
   await exec(
@@ -124,6 +153,7 @@ export async function setPassword(neoId: string, password: string, db: Db = pool
     [neoId, hash, nowKst()],
     db,
   );
+  await cutSessions(neoId, db);
 }
 
 /* ───── 직원 관리 (경영관리) ───── */
@@ -154,6 +184,11 @@ export async function updateMember(no: number, v: Omit<MemberInput, "neo_id">) {
      WHERE neo_no = ?`,
     [v.neo_name, v.neo_mail || null, v.neo_team, v.neo_subteam, v.neo_manager, v.neo_auth, no],
   );
+  // 로그인을 막으면 받아 둔 로그인도 끊는다 (나중에 풀어도 예전 기기가 되살아나지 않게)
+  if (v.neo_auth === 0) {
+    const m = await getMemberByNo(no);
+    if (m) await cutSessions(m.neo_id);
+  }
 }
 
 export async function deleteMember(no: number) {
@@ -161,6 +196,8 @@ export async function deleteMember(no: number) {
   if (!m) return;
   await exec("DELETE FROM fone_member WHERE neo_no = ?", [no]);
   await exec("DELETE FROM app_member_auth WHERE neo_id = ?", [m.neo_id]);
+  // 같은 아이디로 다시 등록해도 예전 로그인이 통하지 않게 끊어 둔다
+  await cutSessions(m.neo_id);
 }
 
 export async function updateProfile(no: number, name: string) {
