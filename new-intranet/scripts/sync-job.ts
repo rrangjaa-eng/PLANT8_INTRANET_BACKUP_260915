@@ -243,9 +243,9 @@ async function fullReplace(
   log("지문 일치: 새 DB의 옛 표가 예전 인트라넷과 같습니다");
   const r = await rehash(o.keepPasswords ? "missing" : "all");
   log(`비밀번호: ${r.made}명 ${o.keepPasswords ? "새로 만듦(바꾼 비밀번호는 둠)" : "예전 인트라넷 것으로 맞춤"}`);
-  // 지급요청서에 나눠 둔 계좌와 지급희망일 사유는 시험 자료의 번호에 붙어 있으므로 늘 비운다
+  // 지급요청서에 나눠 둔 계좌와 지급희망일 사유, 지급예정일·이월·회계 원장 대조표는 시험 자료의 번호에 붙어 있으므로 늘 비운다
   const wipe = [
-    "app_payment_account", "app_payment_note",
+    "app_payment_account", "app_payment_note", "app_payment_due", "app_project_carry", "app_ledger",
     ...(o.keepLogs ? [] : ["app_approval_log", "app_audit_log", "app_mail_log", "app_submit_token", "app_sync_log", "app_project_code_seq"]),
     ...(o.keepSettings ? [] : ["app_setting"]),
   ];

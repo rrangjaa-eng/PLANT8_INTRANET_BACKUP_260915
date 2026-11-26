@@ -17,6 +17,7 @@ import {
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
 import { splitCode } from "@/lib/projectCode";
+import { getCarry, setCarry } from "@/lib/repo/carry";
 
 async function readProject(fd: FormData, me: Member, cur: Project | undefined): Promise<ProjectInput> {
   const clientCode = text(fd, "client", 45, "클라이언트");
@@ -133,7 +134,16 @@ export async function saveProject(fd: FormData) {
       checkVer(fd, cur, PROJECT_VER);
       await updateProject(cur.pro_num, v, invoices);
       await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: cur, after: await getProject(cur.pro_num) });
-      redirect(withMsg(list, `프로젝트를 수정했습니다. (${cur.project_name ?? ""})`));
+      // 이월된 프로젝트: 이월된 해의 목록으로 돌아간다. 행사일을 이월된 해나 그 뒤로 옮겼으면 이월은 뜻이 없어지므로 지운다
+      const carry = await getCarry(cur.pro_num);
+      const eventYear = Number(year) || 0;
+      if (carry?.to_year && eventYear && carry.to_year <= eventYear) {
+        await setCarry(cur.pro_num, null, me);
+        await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: { carry_year: carry.to_year }, after: { carry_year: "" }, note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry.to_year}년)을 지움` });
+        redirect(withMsg(list, `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 이월 표시는 지웠습니다. (${cur.project_name ?? ""})`));
+      }
+      const shown = carry?.to_year ? "/projects" + qs({ gyear: String(carry.to_year) }) : list;
+      redirect(withMsg(shown, `프로젝트를 수정했습니다. (${cur.project_name ?? ""})`));
     }
     if (!(await firstTime(fd))) redirect(withMsg(list, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const made = await insertProject(v, me.neo_id, invoices);

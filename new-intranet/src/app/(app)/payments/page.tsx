@@ -1,10 +1,11 @@
-import { showDate, showDates } from "@/lib/dates";
+import { showDate, showDates, toIso } from "@/lib/dates";
 import Link from "next/link";
 import { PopLink } from "@/components/Pop";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, won } from "@/lib/form";
-import { isMgmt, TEAMS } from "@/lib/roles";
+import { isAdminTeam, isMgmt, TEAMS } from "@/lib/roles";
+import { paymentActions } from "@/lib/rules";
 import { getSettings } from "@/lib/settings";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { allSubteamsOf } from "@/lib/settingsRules";
@@ -14,6 +15,7 @@ import { writerOptions } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { PaymentButtons } from "@/components/PaymentButtons";
+import { savePayDue } from "./actions";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
@@ -62,6 +64,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const why = await dateReasons(list.map((p) => p.num));
   const filtered = Object.entries(f).some(([k, v]) => v && !(k === "gyear" && v === "all"));
   const mgmt = isMgmt(me);
+  const adminTeam = isAdminTeam(me);
 
   return (
     <>
@@ -110,7 +113,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         <table>
           <thead>
             <tr>
-              <SortTh k="num" ctx={sc}>P.NO</SortTh><SortTh k="project" ctx={sc}>행사명</SortTh><SortTh k="company" ctx={sc}>업체(지급요청서)</SortTh><SortTh k="app" ctx={sc}>등록일</SortTh><SortTh k="pdate" ctx={sc}>행사일</SortTh><SortTh k="money" ctx={sc} className="n">금액</SortTh><SortTh k="paydate" ctx={sc}>지급희망일</SortTh><SortTh k="writer" ctx={sc}>등록자</SortTh>
+              <SortTh k="num" ctx={sc}>P.NO</SortTh><SortTh k="project" ctx={sc}>행사명</SortTh><SortTh k="company" ctx={sc}>업체(지급요청서)</SortTh><SortTh k="app" ctx={sc}>등록일</SortTh><SortTh k="pdate" ctx={sc}>행사일</SortTh><SortTh k="money" ctx={sc} className="n">금액</SortTh><SortTh k="paydate" ctx={sc}>지급희망일</SortTh><SortTh k="due" ctx={sc}>지급예정일</SortTh><SortTh k="writer" ctx={sc}>등록자</SortTh>
               <SortTh k="leader" ctx={sc} className="c">팀장</SortTh><SortTh k="admin" ctx={sc} className="c">관리팀</SortTh><SortTh k="ceo" ctx={sc} className="c">대표</SortTh><th>삭제</th>
             </tr>
           </thead>
@@ -124,16 +127,29 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 <td>{showDates(p.project_date)}</td>
                 <td className="n">{won(p.pay_money) || p.pay_money}</td>
                 <td>{showDates(p.pay_date)}{why.get(p.num) && <span className="sub" title="지급희망일 사유">{why.get(p.num)}</span>}</td>
+                {/* 지급예정일: 관리팀은 승인하면서 적고(희망일이 미리 들어가 있다) 승인 뒤에도 고친다. 다른 사람은 보기만 한다 */}
+                <td className="due">
+                  {adminTeam && paymentActions(me, p).includes("adminApprove") ? (
+                    <input type="date" name="due_date" form={`adm-${p.num}`} defaultValue={toIso(p.pay_date)} min="1990-01-01" max="2100-12-31" aria-label={`P.NO ${p.num} 지급예정일`} title="관리팀 승인을 누르면 이 날짜가 지급예정일로 저장됩니다" />
+                  ) : adminTeam && (p.REQ_ADMIN ?? "").trim() === "Y" ? (
+                    <form action={savePayDue} className="due-edit">
+                      <input type="hidden" name="num" value={p.num} />
+                      <input type="hidden" name="back" value={back} />
+                      <input type="date" name="due_date" defaultValue={p.due_date ?? ""} min="1990-01-01" max="2100-12-31" aria-label={`P.NO ${p.num} 지급예정일`} />
+                      <button className="btn mini" type="submit">저장</button>
+                    </form>
+                  ) : showDate(p.due_date)}
+                </td>
                 <td>{p.writer_name ?? p.pay_wirteid}</td>
                 {/* 결재 단추는 옛 화면처럼 각 단계 칸 안에 작게 둔다 (누구 결재인지는 칸 머리가 말해 준다) */}
                 <td className="c step"><Step v={p.REQ_MANAGER} p={p} />{(p.REQ_MANAGER ?? "").trim() === "Y" && p.REQ_MANAGER_NAME ? <span className="sub">{p.REQ_MANAGER_NAME}</span> : null}
                   <PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["leaderApprove", "leaderReject"]} /></td>
-                <td className="c step"><Step v={p.REQ_ADMIN} p={p} /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["adminApprove", "adminReject"]} /></td>
+                <td className="c step"><Step v={p.REQ_ADMIN} p={p} /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["adminApprove", "adminReject"]} approveFormId={`adm-${p.num}`} /></td>
                 <td className="c step"><Step v={p.REQ_CEO} p={p} /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["ceoApprove", "ceoReset"]} /></td>
                 <td className="c"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["delete"]} /></td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={12} className="c muted">{filtered ? "조건에 맞는 지급요청이 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 지급요청이 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={13} className="c muted">{filtered ? "조건에 맞는 지급요청이 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 지급요청이 없습니다."}</td></tr>}
           </tbody>
         </table>
       </div>

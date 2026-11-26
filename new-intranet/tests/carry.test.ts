@@ -1,0 +1,222 @@
+/**
+ * 프로젝트 이월·지급예정일·회계 원장 대조표 (사용자 결정 2026-11-26).
+ * 앞쪽은 계산 규칙(DB 없음), 뒤쪽은 로컬 DB로 저장·목록·정리를 끝까지 돌려 본다. DB에 닿지 않으면 건너뛴다.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import fs from "node:fs";
+if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+
+import { advanceOf, carryReason, ledgerCalc, leadingAmount, signed, toInvoices, yearOfDate } from "@/lib/carryRules";
+import { listCode } from "@/lib/projectCode";
+import { exec, one, pool } from "@/lib/db";
+import type { Member } from "@/lib/roles";
+import { deleteProject, insertProject, listProjects, projectYears } from "@/lib/repo/projects";
+import { getCarry, listCarry, projectYearOf, setCarry, setKept } from "@/lib/repo/carry";
+import { deleteLedger, findForLedger, getLedger, listLedger, saveLedger } from "@/lib/repo/ledger";
+import { dueOf, saveDue } from "@/lib/repo/paymentDue";
+import { deletePayment, listPayments } from "@/lib/repo/payments";
+
+describe("이월 규칙", () => {
+  it("계산서 금액은 맨 앞 숫자만, 발행일의 해는 날짜 꼴일 때만 읽는다", () => {
+    expect(leadingAmount("28,999,000 (카걸)")).toBe(28999000);
+    expect(leadingAmount("-12,210,000")).toBe(-12210000);
+    expect(leadingAmount("메모만")).toBe(0);
+    expect(yearOfDate("2025-12-24")).toBe(2025);
+    expect(yearOfDate("2026.1.5")).toBe(2026);
+    expect(yearOfDate("")).toBeNull();
+    expect(yearOfDate("12월 말")).toBeNull();
+    expect(toInvoices([{ money: "", date: "2026-01-01" }, { money: "1,000", date: " 2026-01-02 " }])).toEqual([{ amount: 1000, date: "2026-01-02", year: 2026 }]);
+  });
+
+  it("선수금 = 이월된 해보다 앞서 발행한 계산서. 발행일이 없으면 행사한 해에 발행한 것으로 본다", () => {
+    const inv = [{ money: "70,000,000", date: "2026-12-20" }, { money: "30,000,000", date: "2027-02-10" }, { money: "5,000,000", date: "" }];
+    expect(advanceOf(inv, 2027, 2026)).toBe(75000000);
+    expect(advanceOf(inv, 2027, 2027)).toBe(70000000);
+    expect(advanceOf([], 2027, 2026)).toBe(0);
+  });
+
+  it("이월 후보인 까닭", () => {
+    expect(carryReason(100, 0)).toBe("계산서 미발행");
+    expect(carryReason(100, 40)).toBe("계산서 일부 미발행");
+    expect(carryReason(100, 100)).toBe("");
+    expect(carryReason(100, 120)).toBe("");
+    expect(carryReason(0, 0)).toBe("");
+  });
+
+  it("차이 표기", () => {
+    expect(signed(0)).toBe("0");
+    expect(signed(-12210000)).toBe("−12,210,000");
+    expect(signed(70000000)).toBe("+70,000,000");
+  });
+
+  it("목록 번호: 행사명 앞 [번호]", () => {
+    expect(listCode("[26003] 행사")).toEqual({ code: "26003", rest: "행사" });
+    expect(listCode("[089]행사").code).toBe("089");
+    expect(listCode("행사").code).toBe("");
+  });
+});
+
+describe("회계 원장 대조표 한 줄", () => {
+  const base = { year: 2026, projYear: 2026, eventYear: 2026, carried: false, execute: 60000000 };
+
+  it("회계 원장 칸이 비면 차이도 비고, 같으면 이유가 없다", () => {
+    const inv = [{ money: "100,000,000", date: "2026-03-02" }];
+    const a = ledgerCalc({ ...base, invoices: inv, invoiceTotal: 100000000, sales: null, cost: null });
+    expect([a.sysSales, a.sysCost, a.salesDiff, a.costDiff, a.reasons.length]).toEqual([100000000, 60000000, null, null, 0]);
+    const b = ledgerCalc({ ...base, invoices: inv, invoiceTotal: 100000000, sales: 100000000, cost: 58000000 });
+    expect([b.salesDiff, b.costDiff, b.reasons.length]).toEqual([0, -2000000, 0]);
+  });
+
+  it("[26003] 꼴: 올해 프로젝트인데 일부를 작년에 먼저 발행 → 「작년 선발행」으로 다 설명된다", () => {
+    const inv = [{ money: "12,210,000", date: "2025-12-24" }, { money: "20,000,000", date: "2026-02-10" }];
+    const c = ledgerCalc({ ...base, invoices: inv, invoiceTotal: 32210000, sales: 20000000, cost: null });
+    expect(c.salesDiff).toBe(-12210000);
+    expect(c.reasons).toEqual([{ label: "작년 선발행", detail: "2025.12.24 12,210,000" }]);
+  });
+
+  it("[089] 꼴: 작년 프로젝트의 계산서를 올해 발행 → 시스템 0, 「작년 행사, 올해 발행」", () => {
+    const inv = [{ money: "8,800,000", date: "2026-01-15" }];
+    const c = ledgerCalc({ ...base, projYear: 2025, eventYear: 2025, invoices: inv, invoiceTotal: 8800000, sales: 8800000, cost: null });
+    expect([c.own, c.sysSales, c.sysCost, c.salesDiff]).toEqual([false, 0, 0, 8800000]);
+    expect(c.reasons).toEqual([{ label: "작년 행사, 올해 발행", detail: "2026.01.15 8,800,000" }]);
+  });
+
+  it("이월된 프로젝트(2026 행사 → 2027): 2026 대조표에서는 「이월한 프로젝트, 올해 발행(선수금)」, 2027 대조표에서는 선수금만큼 차이", () => {
+    const inv = [{ money: "70,000,000", date: "2026-12-20" }, { money: "30,000,000", date: "2027-02-10" }];
+    const y26 = ledgerCalc({ ...base, projYear: 2027, carried: true, invoices: inv, invoiceTotal: 100000000, sales: 70000000, cost: null });
+    expect([y26.sysSales, y26.salesDiff]).toEqual([0, 70000000]);
+    expect(y26.reasons).toEqual([{ label: "이월한 프로젝트, 올해 발행(선수금)", detail: "2026.12.20 70,000,000" }]);
+    // 이월이 아니라 행사 자체가 내년인 프로젝트의 선발행
+    const pre = ledgerCalc({ ...base, projYear: 2027, eventYear: 2027, invoices: inv, invoiceTotal: 100000000, sales: 70000000, cost: null });
+    expect(pre.reasons[0].label).toBe("내년 행사, 올해 선발행");
+    // 2027: 회계 원장이 선수금을 매출로 돌려 1억을 잡으면 차이 0
+    const same = ledgerCalc({ ...base, year: 2027, projYear: 2027, carried: true, invoices: inv, invoiceTotal: 100000000, sales: 100000000, cost: null });
+    expect([same.sysSales, same.salesDiff, same.reasons.length]).toEqual([100000000, 0, 0]);
+    // 2027: 회계 원장에 올해 발행분 3천만만 있으면 선수금 7천만이 설명 안 된 차이로 남는다
+    const part = ledgerCalc({ ...base, year: 2027, projYear: 2027, carried: true, invoices: inv, invoiceTotal: 100000000, sales: 30000000, cost: null });
+    expect(part.salesDiff).toBe(-70000000);
+    expect(part.reasons).toEqual([{ label: "설명 안 된 차이", detail: "−70,000,000" }]);
+  });
+
+  it("다음 해 발행, 발행일 없음, 설명 안 된 차이", () => {
+    const next = ledgerCalc({ ...base, invoices: [{ money: "10,000,000", date: "2026-11-01" }, { money: "5,000,000", date: "2027-01-05" }], invoiceTotal: 15000000, sales: 10000000, cost: null });
+    expect(next.reasons).toEqual([{ label: "다음 해 발행", detail: "2027.01.05 5,000,000" }]);
+    const odd = ledgerCalc({ ...base, invoices: [{ money: "10,000,000", date: "" }], invoiceTotal: 10000000, sales: 7000000, cost: null });
+    expect(odd.reasons.map((r) => r.label)).toEqual(["발행일 없음", "설명 안 된 차이"]);
+    expect(odd.reasons[1].detail).toBe("−3,000,000");
+  });
+});
+
+const admin: Member = { neo_no: 0, neo_id: "__t_admin", neo_name: "테스트관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
+const TAG = "__이월테스트";
+let up = false;
+let pro = 0;
+let pay = 0;
+beforeAll(async () => {
+  try {
+    await one("SELECT 1");
+    up = true;
+  } catch {
+    up = false;
+  }
+});
+afterAll(async () => {
+  if (up) {
+    if (pay) await deletePayment(pay, admin).catch(() => {});
+    if (pro) {
+      await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [pro]);
+      await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);
+      await deleteProject(pro);
+    }
+  }
+  await pool().end();
+});
+
+describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
+  it("이월하면 다음 해 목록으로 옮겨지고, 되돌리면 돌아온다. 번호와 행사일은 그대로", async (ctx) => {
+    if (!up) return ctx.skip();
+    const made = await insertProject(
+      { client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "기획1팀", project_quotation: 0, start_date: "2026.11.10", end_date: "", project_place: "", project_target: "", project_name: TAG, po_gbn: "N", po_number: "", description: "", common_project: "team" },
+      admin.neo_id, null, "2026-11-01 09:00:00",
+    );
+    pro = made.id;
+    await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_expect, quo_execute) VALUES (?, 1000000, 600000)", [pro]).catch(async () => {
+      // 줄 넣기가 덤프 구조와 안 맞으면 견적 없이 진행 (후보 판정만 빠진다)
+    });
+    const inList = async (y: number) => (await listProjects({ gyear: String(y), search: TAG }, admin, 0, 50)).list.find((r) => r.pro_num === pro);
+
+    expect(await projectYearOf(pro)).toBe(2026);
+    expect((await inList(2026))?.carry_year ?? null).toBeNull();
+    expect(await inList(2027)).toBeUndefined();
+
+    await setKept(pro, 2026, admin);
+    expect((await getCarry(pro))?.kept_year).toBe(2026);
+
+    await setCarry(pro, 2027, admin);
+    const c = await getCarry(pro);
+    expect([c?.to_year, c?.kept_year]).toEqual([2027, null]);
+    expect(await projectYearOf(pro)).toBe(2027);
+    expect(await inList(2026)).toBeUndefined();
+    const moved = await inList(2027);
+    expect(moved?.carry_year).toBe(2027);
+    expect(moved?.project_name).toContain(made.code); // 번호 그대로
+    expect(String(moved?.project_edate)).toContain("2026"); // 행사일 그대로
+    expect((await listCarry(2026)).find((r) => r.pro_num === pro)?.to_year).toBe(2027);
+    expect(await projectYears(2026)).toContain("2027");
+
+    await setCarry(pro, null, admin);
+    expect(await projectYearOf(pro)).toBe(2026);
+    expect((await inList(2026))?.pro_num).toBe(pro);
+  });
+
+  it("대조표는 적은 프로젝트만 나오고, 찾기에서는 이미 적은 것이 빠진다", async (ctx) => {
+    if (!up || !pro) return ctx.skip();
+    expect((await listLedger(2026, TAG)).length).toBe(0);
+    expect((await findForLedger(2026, TAG)).some((r) => r.pro_num === pro)).toBe(true);
+    await saveLedger(2026, pro, { sales: 1500000, cost: null, memo: "" }, admin);
+    const row = (await listLedger(2026, TAG)).find((r) => r.pro_num === pro);
+    expect([Number(row?.sales), row?.cost]).toEqual([1500000, null]);
+    expect((await findForLedger(2026, TAG)).some((r) => r.pro_num === pro)).toBe(false);
+    expect((await listLedger(2027, TAG)).length).toBe(0); // 해마다 따로
+    await saveLedger(2026, pro, { sales: -200000, cost: 0, memo: "메모" }, admin);
+    const v = await getLedger(2026, pro);
+    expect([Number(v?.sales), Number(v?.cost), v?.memo]).toEqual([-200000, 0, "메모"]);
+    await deleteLedger(2026, pro);
+    expect(await getLedger(2026, pro)).toBeUndefined();
+  });
+
+  it("지급예정일 저장·비우기·정렬, 지급요청서를 지우면 함께 지워진다", async (ctx) => {
+    if (!up || !pro) return ctx.skip();
+    const r = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid, REQ_ADMIN) VALUES (?, '0', ?, '1000', ?, 'Y')", [pro, TAG, admin.neo_id]);
+    pay = Number((r as { insertId: number }).insertId);
+    expect(await dueOf(pay)).toBe("");
+    await saveDue(pay, "2099-12-31", admin);
+    expect(await dueOf(pay)).toBe("2099-12-31");
+    const top = (await listPayments({}, admin, 0, 5, { key: "due", dir: "desc" })).list[0];
+    expect([top.num, top.due_date]).toEqual([pay, "2099-12-31"]);
+    await saveDue(pay, "", admin);
+    expect(await dueOf(pay)).toBe("");
+    // 이월하면 지급요청도 이월된 해의 목록으로 옮겨지고, 되돌리면 돌아온다 (사용자 결정 2026-11-26)
+    const has = async (y: number) => (await listPayments({ gyear: String(y), pro_num: String(pro) }, admin, 0, 50)).list.some((x) => x.num === pay);
+    expect([await has(2026), await has(2027)]).toEqual([true, false]);
+    await setCarry(pro, 2027, admin);
+    expect([await has(2026), await has(2027)]).toEqual([false, true]);
+    await setCarry(pro, null, admin);
+    expect([await has(2026), await has(2027)]).toEqual([true, false]);
+    await saveDue(pay, "2099-12-31", admin);
+    await deletePayment(pay, admin);
+    expect(await one("SELECT pay_num FROM app_payment_due WHERE pay_num = ?", [pay])).toBeUndefined();
+    pay = 0;
+  });
+
+  it("프로젝트를 지우면 이월·대조표 기록도 함께 지워진다", async (ctx) => {
+    if (!up || !pro) return ctx.skip();
+    await setCarry(pro, 2027, admin);
+    await saveLedger(2027, pro, { sales: 1, cost: 1, memo: "" }, admin);
+    await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);
+    await deleteProject(pro);
+    expect(await getCarry(pro)).toBeUndefined();
+    expect(await getLedger(2027, pro)).toBeUndefined();
+    pro = 0;
+  });
+});

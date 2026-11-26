@@ -30,7 +30,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     project_edate: "행사 시작일", project_quotation: "견적 금액", project_date: "행사일", project_place: "장소", project_target: "대상",
     project_name: "행사명", invoice_money: "계산서 금액", invoice_date: "계산서 발행일", invoice_price: "계산서 내역",
     confirm_manager: "팀장 승인", confirm_kuckjang: "국장 승인", confirm_admin: "관리팀 승인", confirm_ceo: "대표 승인",
-    project_appdate: "등록일", po_gbn: "PO 구분", po_number: "PO 번호", description: "비고", common_project: "공통 프로젝트",
+    carry_year: "이월된 해", ledger_sales: "회계 원장 매출", ledger_cost: "회계 원장 비용", ledger_memo: "대조표 비용 메모", project_appdate: "등록일", po_gbn: "PO 구분", po_number: "PO 번호", description: "비고", common_project: "공통 프로젝트",
   },
   line: {
     quo_price: "단가", quo_soo: "수량", quo_day: "일수", quo_expect: "예상 금액", quo_execute: "실행 금액", quo_benefit: "수익",
@@ -42,7 +42,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     attach_file: "첨부", tax: "세금", pay_success: "지급 완료", pay_low_title: "지급 내용",
     REQ_MANAGER: "팀장 결재", REQ_MANAGER_ID: "팀장 아이디", REQ_MANAGER_NAME: "팀장 이름", REQ_KUKJANG: "국장 결재", REQ_KUKJANG_ID: "국장 아이디",
     REQ_BONBU: "본부 결재", REQ_ADMIN: "관리팀 결재", REQ_CEO: "대표 결재", pro_team: "국", pro_team_mem: "팀", PAY_STATUS: "진행 상태",
-    payment_gbn: "지급 구분", REQ_CEO_DATE: "대표 결재일", REQ_ADMIN_DATE: "관리팀 결재일",
+    pay_due: "지급 예정일", payment_gbn: "지급 구분", REQ_CEO_DATE: "대표 결재일", REQ_ADMIN_DATE: "관리팀 결재일",
   },
   card: {
     card_gbn: "카드", gubun: "구분", event_num: "프로젝트 번호", event_tit: "행사명", event_date: "행사일",

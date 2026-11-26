@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
+import { isAdminTeam, isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject } from "@/lib/rules";
@@ -13,6 +13,12 @@ import { MoneyInput } from "@/components/MoneyInput";
 import { InvoiceRows } from "@/components/InvoiceRows";
 import { Once } from "@/components/Once";
 import { saveProject } from "./actions";
+import { carryDecide } from "./carryActions";
+import { CARRY_FROM, yearOfDate } from "@/lib/carryRules";
+import { getCarry } from "@/lib/repo/carry";
+import { lineSums } from "@/lib/repo/lines";
+import { won } from "@/lib/form";
+import { ConfirmButton } from "@/components/Confirm";
 
 /** 프로젝트 등록·수정 공통 양식 (옛 project/write) */
 export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
@@ -30,8 +36,23 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const order = allSubteamsOf(await getSettings());
   const teams = [...new Set([...active, p?.subteam ?? ""].filter(Boolean))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
   const myTeam = p ? `${p.team ?? ""} · ${p.subteam ?? ""}` : `${me.neo_team ?? ""} · ${me.neo_subteam ?? ""}`;
+  // 계산서 발행 칸의 합계·미발행과 이월 (경영관리만 본다. 이월 단추는 관리팀만)
+  const [carry, sums] = p && mgmt ? await Promise.all([getCarry(p.pro_num), lineSums(p.pro_num)]) : [undefined, { expect: 0, execute: 0 }];
+  const eventYear = yearOfDate(p?.project_edate);
+  const carriedTo = carry?.to_year ?? null;
+  const projYear = carriedTo ?? eventYear;
+  const invoiceTotal = Number(p?.invoice_price ?? 0);
+  const unissued = sums.expect - invoiceTotal;
   const clientGone = !!p?.client && !clients.some((c) => c.partner_id === p.client);
   return (
+    <>
+    {/* 이월 단추는 따로 둔 폼으로 보낸다: 수정 폼 안의 제출 단추가 되면 Enter 키가 「수정」 대신 이월을 누르게 된다 */}
+    {p && isAdminTeam(me) && (
+      <form id="carry-form" action={carryDecide} hidden>
+        <input type="hidden" name="pro_num" value={p.pro_num} />
+        <input type="hidden" name="from_year" value={projYear ?? ""} />
+      </form>
+    )}
     <form action={saveProject} className="panel form-grid">
       <input type="hidden" name="pro_num" value={p?.pro_num ?? ""} />
       {p ? <input type="hidden" name="_ver" value={verOf(p, PROJECT_VER)} /> : <Once />}
@@ -87,7 +108,21 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         {mgmt && (
           <fieldset className="wide">
             <legend>계산서 발행 (경영관리만)</legend>
-            <InvoiceRows rows={invoices} />
+            <InvoiceRows rows={invoices} advanceBefore={carriedTo ?? undefined} />
+            {p && (
+              <div className="inline carry-line">
+                <span>계산서 합계 <b>{won(invoiceTotal)}</b></span>
+                <span>견적금액 <b>{won(sums.expect)}</b></span>
+                <span>{sums.expect <= 0 ? "견적 줄 없음" : unissued > 0 ? <>미발행 <b>{won(unissued)}</b></> : "발행 완료"}</span>
+                {carriedTo ? <span className="chip info">{carriedTo}년으로 이월됨</span> : null}
+                {isAdminTeam(me) && carriedTo ? (
+                  <ConfirmButton message={`이월을 되돌리시겠습니까?\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="undo">이월 되돌리기</ConfirmButton>
+                ) : null}
+                {isAdminTeam(me) && !carriedTo && projYear && projYear >= CARRY_FROM ? (
+                  <ConfirmButton message={`이 프로젝트를 ${projYear + 1}년으로 이월하시겠습니까?\n${projYear + 1}년 프로젝트 목록과 합계로 옮겨지고, 그 전에 발행한 계산서는 선수금으로 표시됩니다.\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="carry">내년으로 이월</ConfirmButton>
+                ) : null}
+              </div>
+            )}
           </fieldset>
         )}
       </fieldset>
@@ -96,5 +131,6 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <Link className="btn" href="/projects">목록</Link>
       </div>
     </form>
+    </>
   );
 }

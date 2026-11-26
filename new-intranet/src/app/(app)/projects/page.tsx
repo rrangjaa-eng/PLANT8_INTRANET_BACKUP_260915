@@ -179,6 +179,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="dates">{showDates(p.project_date).split(/(?<=\d)-(?=\d{4}\.)/).map((d, i, all) => <span key={i}>{d}{i < all.length - 1 ? "-" : ""}</span>)}</td>
                   <td className="wrap name">
                     <Link href={`/projects/${p.pro_num}/edit`}>{rest || "(이름 없음)"}</Link>
+                    {p.carry_year ? <> <span className="chip info" title={`${p.carry_year}년으로 이월된 프로젝트`}>이월</span></> : null}
                     {p.po_number ? <span className="sub">PO {p.po_number}</span> : null}
                   </td>
                   <td className="nowrap">{p.subteam}{p.team ? <span className="sub">{p.team}</span> : null}</td>

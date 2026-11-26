@@ -6,6 +6,7 @@ import { FormError } from "../form";
 import { setLineStatus, type Line } from "./lines";
 import { logApproval } from "./projects";
 import { getSettings } from "../settings";
+import { ensureExtraTables, yearSql } from "./extraTables";
 
 export type Payment = {
   num: number;
@@ -63,7 +64,7 @@ export type PaymentFilter = {
 function where(f: PaymentFilter, m: Member) {
   const w = ["1=1"];
   const p: unknown[] = [];
-  if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push("YEAR(B.project_edate) = ?"), p.push(f.gyear));
+  if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`${yearSql("B.")} = ?`), p.push(f.gyear)); // 이월된 프로젝트의 지급요청은 이월된 해에 나온다 (사용자 결정 2026-11-26)
   if (f.team) (w.push("B.team = ?"), p.push(f.team));
   if (f.subteam) (w.push("B.subteam = ?"), p.push(f.subteam));
   if (f.partner) (w.push("A.com_name LIKE ?"), p.push(`%${f.partner}%`));
@@ -132,7 +133,8 @@ export async function paymentVisible(m: Member, pay: Pick<Payment, "pay_wirteid"
   return canSeePayment(m, pay, isMgmt(m) ? null : await writerSubteam(pay));
 }
 
-export type PaymentRow = Payment & { project_name: string | null; project_date: string | null; writer_name: string | null };
+/** due_date: 관리팀이 정한 지급예정일("2026-12-10"), 없으면 null */
+export type PaymentRow = Payment & { project_name: string | null; project_date: string | null; writer_name: string | null; due_date: string | null };
 
 /** 결재 기록에서 관리팀·대표 결재자 이름 (인쇄본 결재란) */
 export async function signers(num: number): Promise<{ admin: string; ceo: string }> {
@@ -168,6 +170,7 @@ export const PAYMENT_SORT: Record<string, string> = {
   pdate: sqlDate("B.project_date"),
   money: sqlMoney("A.pay_money"),
   paydate: sqlDate("A.pay_date"),
+  due: "D.due_date",
   writer: `COALESCE(${sqlText("M.neo_name")}, ${sqlText("A.pay_wirteid")})`,
   leader: stepRank("REQ_MANAGER"),
   admin: stepRank("REQ_ADMIN"),
@@ -175,12 +178,14 @@ export const PAYMENT_SORT: Record<string, string> = {
 };
 
 export async function listPayments(f: PaymentFilter, m: Member, offset: number, limit: number, sort?: Sort) {
+  await ensureExtraTables();
   const w = where(f, m);
   const list = await rows<PaymentRow>(
-    `SELECT A.*, B.project_name, B.project_date, M.neo_name AS writer_name
+    `SELECT A.*, B.project_name, B.project_date, M.neo_name AS writer_name, DATE_FORMAT(D.due_date, '%Y-%m-%d') AS due_date
      FROM QUOTATION_PAYMENT A
      LEFT JOIN fone_project B ON A.pro_num = B.pro_num
      LEFT JOIN fone_member M ON M.neo_id = A.pay_wirteid
+     LEFT JOIN app_payment_due D ON D.pay_num = A.num
      WHERE ${w.sql} ORDER BY ${orderSql(sort, PAYMENT_SORT, "A.app_date DESC, A.num DESC")} LIMIT ?, ?`,
     [...w.params, offset, limit],
   );
@@ -314,6 +319,7 @@ export async function requestPayment(num: number, step: (p: Payment) => RequestS
  */
 export async function applyPaymentAction(num: number, action: Exclude<PaymentAction, "delete">, actor: Member, reason: string): Promise<Payment | null> {
   const t = paymentTransition(action);
+  await ensureExtraTables();
   return tx(async (c) => {
     const p = await one<Payment>("SELECT * FROM QUOTATION_PAYMENT WHERE num = ? FOR UPDATE", [num], c);
     if (!p || !paymentActions(actor, p).includes(action)) return null;
@@ -328,16 +334,20 @@ export async function applyPaymentAction(num: number, action: Exclude<PaymentAct
     if (action === "leaderApprove")
       await exec("UPDATE QUOTATION_PAYMENT SET REQ_MANAGER_NAME = ? WHERE num = ?", [actor.neo_name, p.num], c);
     await setLineStatus(p.pro_num, parseQuoNums(p.quo_num), t.lineStatus, c);
+    // 반려되면 결재가 처음부터 다시 시작되므로 관리팀이 적어 둔 지급예정일도 지운다
+    if (t.needsReason) await exec("DELETE FROM app_payment_due WHERE pay_num = ?", [p.num], c);
     await logApproval("payment", p.num, p.pro_num, action, actor, reason, c);
     return p;
   });
 }
 
 export async function deletePayment(num: number, actor: Member): Promise<Payment | null> {
+  await ensureExtraTables();
   return tx(async (c) => {
     const p = await one<Payment>("SELECT * FROM QUOTATION_PAYMENT WHERE num = ? FOR UPDATE", [num], c);
     if (!p || !paymentActions(actor, p).includes("delete")) return null;
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [p.num], c);
+    await exec("DELETE FROM app_payment_due WHERE pay_num = ?", [p.num], c);
     // 법인카드 줄은 건드리지 않는다
     const nums = parseQuoNums(p.quo_num);
     if (nums.length)

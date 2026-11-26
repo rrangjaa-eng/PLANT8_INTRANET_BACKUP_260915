@@ -437,3 +437,46 @@ th.sortable:not(.sorted):hover .arr { display: block; opacity: .4; }
 /* 행사일 기간(시작-끝)은 날짜마다 한 줄씩, 긴 영문 행사명은 칸 안에서 줄을 바꾼다: 그런 줄이 있는 쪽에서만 표가 1366px 밖으로 밀렸다 */
 td.dates > span { display: inline-block; white-space: nowrap; }
 td.wrap.name { overflow-wrap: anywhere; }
+
+/* ───── 이월·지급예정일·회계 원장 대조표 (사용자 결정 2026-11-26). 새 색은 쓰지 않고 위의 색 값만 쓴다 ───── */
+/* 이월된 프로젝트를 열었을 때의 안내 한 줄 */
+.flash.carry-note { background: var(--warn-soft); color: var(--fg); }
+/* 프로젝트 수정 > 계산서 발행 칸 아래: 합계·미발행·이월 단추 */
+.carry-line { gap: 6px 16px; padding-top: 6px; border-top: 1px solid var(--line); flex-basis: 100%; }
+.form-grid fieldset .inline .chip.info { font-weight: 700; }
+/* 지급요청 목록의 지급예정일 칸: 날짜 칸을 좁게 두어 표가 가로로 넘치지 않게 */
+td.due { white-space: nowrap; }
+td.due input[type=date] { width: 112px; height: 22px; padding: 0 2px; font-size: 12px; }
+.due-edit { display: flex; gap: 2px; align-items: center; }
+.due-edit label, form.due-approve label { display: flex; gap: 4px; align-items: center; font-size: 12px; }
+form.due-approve { display: flex; gap: 6px; align-items: center; }
+/* 대조표: 차이는 모자라면 빨강, 남으면 초록(승인·반려 글자와 같은 색) */
+td.n.minus { color: #c0143c; }
+td.n.plus { color: #1e7a12; }
+.ledger-tbl input.num, .ledger-find input.num { width: 104px; }
+.ledger-tbl td.why { min-width: 200px; text-align: left; }
+.ledger-tbl .reason { display: block; }
+.ledger-tbl .memo-row { display: flex; gap: 4px; align-items: center; margin-top: 2px; }
+.ledger-tbl .memo-row input { flex: 1; min-width: 90px; }
+.ledger-find td input:not(.num) { width: 100%; }
+@media screen and (min-width: 761px) and (max-width: 1300px) {
+  td.due input[type=date] { width: 104px; font-size: 11px; }
+  .ledger-tbl input.num, .ledger-find input.num { width: 88px; font-size: 11px; }
+}
+/* 대조표 출력 양식: A4 가로 */
+@media print {
+  @page ledger { size: A4 landscape; margin: 12mm; }
+  .ledger-print { page: ledger; font-size: 9pt; }
+  .print-doc.ledger-print table { font-size: 9pt; }
+  .ledger-print th, .ledger-print td { padding: 4pt 5pt; text-align: center; }
+  .print-doc.ledger-print table { width: calc(100% - 1pt); }
+  .ledger-print th.gold { background: #eee; color: #000; }
+  .ledger-print thead { display: table-header-group; }
+  .ledger-print tr { break-inside: avoid; }
+  .lp-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16pt; padding-bottom: 6pt; margin-bottom: 8pt; border-bottom: 2pt solid #000; }
+  .lp-head h1 { font-size: 18pt; font-weight: 700; letter-spacing: 0.2em; margin: 0 0 3pt; line-height: 1.2; }
+  .lp-head p { margin: 0; font-size: 9.5pt; }
+  .lp-head .lp-meta { text-align: right; font-size: 8.5pt; line-height: 1.5; }
+  .ledger-print col.c-code { width: 6%; } .ledger-print col.c-name { width: 17%; } .ledger-print col.c-date { width: 9%; } .ledger-print col.c-n { width: 8.5%; }
+  .lp-foot { margin: 6pt 0 0; font-size: 8.5pt; color: #333; }
+}
