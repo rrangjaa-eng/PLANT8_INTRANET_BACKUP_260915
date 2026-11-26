@@ -1,6 +1,7 @@
 import { paymentActions, type PaymentAction } from "@/lib/rules";
 import type { Member } from "@/lib/roles";
-import type { Payment } from "@/lib/repo/payments";
+import { PAYMENT_BODY, type Payment } from "@/lib/repo/payments";
+import { verOf } from "@/lib/action";
 import { ConfirmButton } from "./Confirm";
 import { decidePayment, removePayment } from "@/app/(app)/payments/actions";
 import { DelButton } from "./DelButton";
@@ -31,7 +32,10 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
 }) {
   const acts = paymentActions(me, p).filter((a) => !only || only.includes(a));
   if (!acts.length) return null;
-  const name = (a: PaymentAction) => (compact ? SHORT[a] : LABEL[a]);
+  // 대표: 승인 전에는 「반려」, 승인한 뒤에는 「리셋(반려)」. 둘 다 모든 단계의 승인을 푼다
+  const ceoDone = (p.REQ_CEO ?? "").trim() === "Y";
+  const full = (a: PaymentAction) => (a === "ceoReset" && !ceoDone ? "대표 반려" : LABEL[a]);
+  const name = (a: PaymentAction) => (compact ? (a === "ceoReset" && !ceoDone ? "반려" : SHORT[a]) : full(a));
   const size = compact ? "btn mini" : "btn small";
   return (
     <div className={compact ? "row-actions tight" : "row-actions"}>
@@ -44,13 +48,13 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
           </form>
         ) : REJECT.includes(a) ? (
           <details key={a} className="reject">
-            <summary className={`${size} ${compact ? "line-danger" : "danger"}`} title={LABEL[a]}>{name(a)}</summary>
+            <summary className={`${size} ${compact ? "line-danger" : "danger"}`} title={full(a)}>{name(a)}</summary>
             <form action={decidePayment}>
               <input type="hidden" name="num" value={p.num} />
               <input type="hidden" name="action" value={a} />
               <input type="hidden" name="back" value={back} />
               <ReasonPick name="reason_pick" textName="reason" options={reasons} required label="반려 사유" textLabel="사유 직접 입력" maxLength={1000} />
-              <button className="btn small danger" type="submit">{LABEL[a]} 보내기</button>
+              <button className="btn small danger" type="submit">{full(a)} 보내기</button>
             </form>
           </details>
         ) : (
@@ -58,6 +62,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="action" value={a} />
             <input type="hidden" name="back" value={back} />
+            <input type="hidden" name="_seen" value={verOf(p, PAYMENT_BODY)} />
             {a === "adminApprove" && dueDefault !== undefined ? (
               <label>지급예정일 <input type="date" name="due_date" defaultValue={dueDefault} min="1990-01-01" max="2100-12-31" /></label>
             ) : null}

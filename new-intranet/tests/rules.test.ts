@@ -95,10 +95,34 @@ describe("지급요청", () => {
     expect(paymentActions(leader, pay({ REQ_MANAGER: "Y" }))).toEqual(["leaderReject"]);
     expect(paymentActions(admin, pay({}))).toEqual(["adminApprove", "adminReject", "delete"]);
     expect(paymentActions(admin, pay({ REQ_MANAGER: "Y", REQ_ADMIN: "Y" }))).toEqual(["adminReject", "delete"]);
-    expect(paymentActions(ceo, pay({ REQ_ADMIN: "Y" }))).toEqual(["ceoApprove", "delete"]);
+    // 대표는 승인하지 않고 바로 반려할 수도 있다
+    expect(paymentActions(ceo, pay({ REQ_ADMIN: "Y" }))).toEqual(["ceoApprove", "ceoReset", "delete"]);
     expect(paymentActions(ceo, pay({ REQ_ADMIN: "Y", REQ_CEO: "Y" }))).toEqual(["ceoReset"]);
     expect(paymentActions(staff, pay({}))).toEqual(["delete"]);
     expect(paymentActions(staff, pay({ REQ_MANAGER: "Y" }))).toEqual([]);
+  });
+  it("관리팀·대표가 먼저 승인한 건: 작성자는 지울 수 없고 팀장은 뒤집을 수 없다", () => {
+    expect(paymentActions(staff, pay({ REQ_ADMIN: "Y" }))).toEqual([]);
+    expect(paymentActions(staff, pay({ REQ_ADMIN: "Y", REQ_CEO: "Y" }))).toEqual([]);
+    expect(paymentActions(leader, pay({ REQ_ADMIN: "Y" }))).toEqual([]);
+    expect(paymentActions(leader, pay({ REQ_MANAGER: "Y", REQ_ADMIN: "Y" }))).toEqual([]);
+  });
+  it("반려는 어느 단계든 모든 승인을 함께 푼다", () => {
+    for (const a of ["leaderReject", "adminReject", "ceoReset"] as const)
+      expect(paymentTransition(a).set).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" });
+  });
+  it("팀장이 바뀌면 대기 중인 요청은 새 팀장이 결재한다. 승인한 뒤에는 승인한 팀장의 것", () => {
+    const other = { ...leader, neo_id: "newlead" };
+    expect(paymentActions(other, pay({ leader_now: "newlead" }))).toEqual(["leaderApprove", "leaderReject"]);
+    expect(paymentActions(leader, pay({ leader_now: "newlead" }))).toEqual([]);
+    expect(paymentActions(leader, pay({ REQ_MANAGER: "Y", leader_now: "newlead" }))).toEqual(["leaderReject"]);
+    expect(paymentActions(leader, pay({ leader_now: null }))).toEqual(["leaderApprove", "leaderReject"]);
+  });
+  it("대신 승인요청하면 작성자와 누른 사람 중 낮은 등급까지만 자동 통과", () => {
+    expect(requestTransition(ceo, null, admin)).toMatchObject({ REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" });
+    expect(requestTransition(staff, "lead", ceo)).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" });
+    expect(requestTransition(admin, null, ceo)).toMatchObject({ REQ_ADMIN: "Y", REQ_CEO: "N" });
+    expect(requestTransition(ceo, null, ceo)).toMatchObject({ REQ_CEO: "Y" });
   });
   it("승인요청 전·반려 뒤 재요청 전에는 결재 버튼 없이 삭제만", () => {
     expect(paymentActions(leader, pay({ PAY_STATUS: null }))).toEqual([]);

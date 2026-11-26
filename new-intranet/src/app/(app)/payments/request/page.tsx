@@ -14,7 +14,7 @@ import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
 import { accountComplete, partnerAccounts, paymentAccount, syncPartnerAccounts } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
-import { getPayment, PAYMENT_VER, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
+import { getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
 import { partnersByCompany } from "@/lib/repo/masters";
 import { approvalLog } from "@/lib/repo/projects";
 import { getMemberById } from "@/lib/repo/members";
@@ -36,7 +36,7 @@ const ACTION: Record<string, string> = {
   adminApprove: "관리팀 승인",
   adminReject: "관리팀 반려",
   ceoApprove: "대표 승인",
-  ceoReset: "대표 리셋(반려)",
+  ceoReset: "대표 반려",
   delete: "삭제",
 };
 
@@ -86,8 +86,11 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
 
   const company = existing?.com_name ?? lines[lines.length - 1]?.quo_company ?? "";
   const lineCompany = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
-  if (!existing) await syncPartnerAccounts();
-  const partners = !existing && company ? await partnersByCompany(company) : [];
+  // 저장해 둔 요청서인데 줄의 업체가 그사이 바뀌었으면, 받을 곳도 새 업체 것으로 다시 고르게 한다
+  const companyChanged = !!existing && paymentEditable(existing) && lineCompany.length === 1 && !!lineCompany[0] && lineCompany[0] !== (existing.com_name ?? "").trim();
+  const payeeOf = companyChanged ? lineCompany[0] : company;
+  if (!existing || companyChanged) await syncPartnerAccounts();
+  const partners = (!existing || companyChanged) && payeeOf ? await partnersByCompany(payeeOf) : [];
   const accs = await partnerAccounts(partners.map((x) => x.num));
   // 은행·계좌번호·예금주가 모두 있는 등록 업체만 지급받을 곳이 된다 (사용자 결정 2026-11-25)
   const payees = partners
@@ -100,7 +103,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 같은 이름의 등록 업체가 여럿이어도 계좌가 모두 같으면 고를 필요가 없다
   const distinct = new Set(payees.map((x) => `${x.bank}|${x.account}|${x.holder}`)).size;
   const auto = distinct === 1 ? payees[0] : undefined;
-  const acc = existing ? await paymentAccount(existing.num, existing.pay_account) : { bank: auto?.bank ?? "", account: auto?.account ?? "", holder: auto?.holder ?? "", split: true };
+  const acc = existing && !companyChanged ? await paymentAccount(existing.num, existing.pay_account) : { bank: auto?.bank ?? "", account: auto?.account ?? "", holder: auto?.holder ?? "", split: true };
   const writer = existing?.pay_wirteid ? await getMemberById(existing.pay_wirteid.trim()) : me;
   const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num)]) : [[], { admin: "", ceo: "" }];
   // 옛 자료에는 팀장 이름이 비어 있는 승인 건이 있어, 그때는 결재 팀장 계정의 이름을 보여 준다
@@ -114,8 +117,8 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const v = {
     pay_money: existing?.pay_money ?? (sumExec ? String(sumExec) : ""),
     tax: "",
-    pay_name: existing?.pay_name ?? auto?.name ?? "",
-    pay_phone: existing?.pay_phone ?? auto?.phone ?? "",
+    pay_name: (companyChanged ? undefined : existing?.pay_name) ?? auto?.name ?? "",
+    pay_phone: (companyChanged ? undefined : existing?.pay_phone) ?? auto?.phone ?? "",
     pay_date: toIso(existing?.pay_date),
     pay_account: existing?.pay_account ?? auto?.account ?? "",
     remark: existing?.remark ?? "",
@@ -133,10 +136,16 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const due = existing ? await dueOf(existing.num) : "";
   const adminTeam = isAdminTeam(me);
   const expectedPay = taxCalcBy(taxRules, existing?.tax, sumExec).pay;
-  const moneyDiffers = !!existing && toInt(existing.pay_money) !== expectedPay;
-  // 인쇄 문서용: 세액은 지급 금액과 공급가(실행가 합계)의 차이로 보여 준다(세금 구분이 있고 두 금액이 모두 있을 때만)
+  // 저장할 때 확정한 공급가·세액이 있으면 화면과 인쇄본이 그 값을 쓴다
+  const fixed = existing ? await paymentAmount(existing.num) : undefined;
+  const supply = fixed ? Number(fixed.supply) : sumExec;
+  // 확정 값이 있으면 그 뒤로 줄의 실행가가 바뀌었을 때만, 없으면(옛 요청서) 계산한 금액과 1원 넘게 다를 때만 알린다
+  const moneyDiffers = !!existing && (fixed ? supply !== sumExec : Math.abs(toInt(existing.pay_money) - expectedPay) > 1);
+  // 옛 요청서(확정 값 없음)의 인쇄 세액은 지급 금액과 공급가(실행가 합계)의 차이로 보여 준다(세금 구분이 있고 두 금액이 모두 있을 때만)
   const printPay = existing ? toInt(existing.pay_money) : 0;
-  const printTax = existing && (existing.tax || "없음") !== "없음" && sumExec > 0 && printPay > 0 && printPay !== sumExec ? won(Math.abs(printPay - sumExec)) : "";
+  const printTax = fixed
+    ? (Number(fixed.tax_amount) ? won(Number(fixed.tax_amount)) : "")
+    : existing && (existing.tax || "없음") !== "없음" && sumExec > 0 && printPay > 0 && printPay !== sumExec ? won(Math.abs(printPay - sumExec)) : "";
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
   // 목록에서 뺀 옛 구분이 적힌 요청서는 그 값을 그대로 보여 준다
   // 새 요청서는 설정 목록의 첫 구분이 기본값이고, 설정에 없는 이름은 나오지 않는다(설정에서 「없음」을 지우면 여기서도 사라진다).
@@ -150,7 +159,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <PaymentPrint
           no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={showDates(p.project_date)} place={p.project_place ?? ""}
           company={company} writer={writer?.neo_name ?? existing.pay_wirteid ?? ""}
-          supply={won(sumExec)} tax={existing.tax || "없음"} taxAmount={printTax} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason}
+          supply={won(supply)} tax={existing.tax || "없음"} taxAmount={printTax} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason}
           bank={acc.bank} account={acc.account || (existing.pay_account ?? "")} holder={acc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
           lines={lines.map((l) => ({ num: l.num, name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), expect: won(l.quo_expect ?? 0), execute: won(l.quo_execute ?? 0) }))}
           sumExpect={won(sumExpect)} sumExecute={won(sumExec)} remark={existing.remark ?? ""}
@@ -179,7 +188,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {existing && editable && (moneyDiffers || companyDiffers) && (
         <div className="flash error noprint" role="alert">
           {moneyDiffers && <>줄의 실행가 합계({won(sumExec)}){taxCalcBy(taxRules, existing.tax, 0).kind !== "none" ? `에 ${existing.tax}를 계산한 금액(${won(expectedPay)})` : ""}과 이 요청서의 지급 금액({existing.pay_money?.trim()})이 다릅니다. 줄을 고친 뒤라면 지급 금액을 확인해 주세요.<br /></>}
-          {companyDiffers && <>줄의 업체명({lineCompany.join(", ") || "없음"})이 이 요청서의 업체({existing.com_name})와 다릅니다. 저장하면 줄의 업체명으로 맞춰집니다.</>}
+          {companyDiffers && <>줄의 업체명({lineCompany.join(", ") || "없음"})이 이 요청서의 업체({existing.com_name})와 다릅니다. 저장하면 줄의 업체명으로 맞춰집니다.{companyChanged ? (payees.length ? " 받을 곳(담당자·은행·계좌번호·예금주)을 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : " 새 업체가 「업체 등록」에 없거나 계좌가 비어 있어 받을 곳을 비워 두었습니다. 업체 등록을 먼저 채워 주세요.") : ""}</>}
         </div>
       )}
       <dl className="meta">
@@ -209,7 +218,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         {existing ? <input type="hidden" name="_ver" value={verOf(existing, PAYMENT_VER)} /> : <Once />}
         {!existing && lineNums.map((n) => <input key={n} type="hidden" name="line" value={n} />)}
         <fieldset disabled={!editable} className="wide fields">
-          <TaxMoney supply={sumExec} tax={v.tax} pay={existing ? existing.pay_money ?? "" : null} options={taxes} rules={taxRules} />
+          <TaxMoney supply={supply} amount={fixed ? Number(fixed.tax_amount) : undefined} tax={v.tax} pay={existing ? existing.pay_money ?? "" : null} options={taxes} rules={taxRules} />
           {existing && editable && !accountComplete(acc) && <p className="wide error">은행·계좌번호·예금주 가운데 비어 있는 칸이 있습니다. 예전 계좌 칸 「{existing.pay_account}」을 보고 채워 주세요. 세 칸이 다 있어야 저장됩니다.</p>}
           <PayeeFields name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} choices={distinct > 1 ? payees : []} />
           <PayDateReason date={v.pay_date} reason={dateReason} options={payDateReasons} lenient={!!existing && !dateReason && !!v.pay_date}

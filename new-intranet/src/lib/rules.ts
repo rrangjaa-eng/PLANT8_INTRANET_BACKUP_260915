@@ -104,6 +104,8 @@ export type PaymentFlags = {
   REQ_ADMIN: string | null;
   REQ_CEO: string | null;
   PAY_STATUS: string | null;
+  /** 작성자가 지금 속한 팀의 팀장 (조회할 때 채운다). 팀장이 바뀌어도 대기 중인 요청을 새 팀장이 결재할 수 있게 한다 */
+  leader_now?: string | null;
 };
 
 export type PaymentAction =
@@ -124,22 +126,29 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   // 팀장 승인이 난 건이 있어 REQ_MANAGER도 함께 본다.
   const requested = yes(p.PAY_STATUS) || mgr;
 
-  if (requested && (p.REQ_MANAGER_ID ?? "").trim() === m.neo_id) {
+  // 팀장 결재 전이면 작성자의 지금 팀장이, 팀장 승인 뒤에는 승인한 팀장이 이 건의 팀장이다
+  const leaderId = ((!mgr && p.leader_now) || p.REQ_MANAGER_ID || "").trim();
+  // 관리팀·대표가 먼저 승인한 건은 팀장 단계가 지난 것으로 본다 (끝난 결재를 팀장이 뒤늦게 뒤집지 못하게)
+  if (requested && leaderId === m.neo_id && !adm && !ceo) {
     // 팀장은 승인 전에도 사유를 적어 반려할 수 있다 (예전엔 승인한 뒤에만 반려 가능)
     if (!mgr) out.push("leaderApprove", "leaderReject");
-    else if (!adm) out.push("leaderReject");
+    else out.push("leaderReject");
   }
   if (requested && isAdminTeam(m) && !ceo) {
     if (!adm) out.push("adminApprove");
     // 새 기능(10-23 결정): 관리팀은 승인 전에도 사유를 적어 반려할 수 있다
     out.push("adminReject");
   }
-  if (requested && isCeo(m) && adm) out.push(ceo ? "ceoReset" : "ceoApprove");
+  // 대표는 승인하지 않고 바로 반려할 수도 있다 (ceoReset: 승인 전이면 반려, 승인 뒤면 승인 취소)
+  if (requested && isCeo(m) && adm) {
+    if (!ceo) out.push("ceoApprove");
+    out.push("ceoReset");
+  }
 
   const sub = (m.neo_subteam ?? "").trim();
   if (sub === "관리팀" || sub === "대표") {
     if (!ceo) out.push("delete");
-  } else if ((p.pay_wirteid ?? "").trim() === m.neo_id && !mgr) {
+  } else if ((p.pay_wirteid ?? "").trim() === m.neo_id && !mgr && !adm && !ceo) {
     out.push("delete");
   }
   return out;
@@ -155,7 +164,8 @@ export function paymentTransition(action: Exclude<PaymentAction, "delete">): {
     case "leaderApprove":
       return { set: { REQ_MANAGER: "Y" }, lineStatus: LINE_STATUS.leader, needsReason: false };
     case "leaderReject":
-      return { set: { REQ_MANAGER: "N", PAY_STATUS: "R" }, lineStatus: LINE_STATUS.leaderRejected, needsReason: true };
+      // 반려는 어느 단계든 모든 승인을 함께 푼다. 작성자가 고쳐서 처음부터 다시 올린다
+      return { set: { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" }, lineStatus: LINE_STATUS.leaderRejected, needsReason: true };
     case "adminApprove":
       return { set: { REQ_ADMIN: "Y" }, lineStatus: LINE_STATUS.admin, needsReason: false };
     case "adminReject":
@@ -175,13 +185,15 @@ export function paymentTransition(action: Exclude<PaymentAction, "delete">): {
   }
 }
 
+const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
 /**
- * 승인요청: "작성자" 등급에 따라 작성자 단계까지 자동 통과 (옛 Preview.php payrequest).
- * m 에는 버튼을 누른 사람이 아니라 지급요청서 작성자를 넣는다. 관리팀·대표가 직원 건을 대신 요청해도
- * 팀장 결재를 건너뛰지 않는다.
+ * 승인요청: 작성자 단계까지 자동 통과 (옛 Preview.php payrequest).
+ * m 은 지급요청서 작성자, actor 는 버튼을 누른 사람. 둘 중 낮은 등급까지만 자동 통과한다.
+ *  - 관리팀·대표가 직원 건을 대신 요청해도 팀장 결재를 건너뛰지 않는다(작성자가 낮다).
+ *  - 관리팀이 대표가 쓴 초안을 대신 요청해도 대표 승인까지 끝나지 않는다(누른 사람이 낮다).
  */
-export function requestTransition(m: Member, teamLeaderId: string | null) {
-  const lv = requestLevel(m);
+export function requestTransition(m: Member, teamLeaderId: string | null, actor: Member = m) {
+  const lv = LEVELS[Math.min(LEVELS.indexOf(requestLevel(m)), actor.neo_id === m.neo_id ? 3 : LEVELS.indexOf(requestLevel(actor)))];
   if (lv === "ceo")
     return { REQ_MANAGER: "Y", REQ_MANAGER_ID: m.neo_id, REQ_ADMIN: "Y", REQ_CEO: "Y", lineStatus: LINE_STATUS.ceo };
   if (lv === "admin")

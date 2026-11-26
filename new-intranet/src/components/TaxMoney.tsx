@@ -12,15 +12,15 @@ const PLAIN = amountInput(false);
 /**
  * 지급요청서 금액 칸: 공급가 · 세금 구분 · 세액 · 지급 금액.
  * 공급가나 세금 구분을 바꾸면 세액과 지급 금액을 다시 계산한다. 계산식은 시스템 설정의 세금 구분에서 온다(rules).
- * 세액·지급 금액은 손으로 고칠 수 있고, 저장되는 것은 지급 금액(pay_money)과 세금 구분뿐이다.
+ * 공급가·세액·지급 금액은 손으로 고칠 수 있고, 고친 값 그대로 저장된다(공급가·세액은 app_payment_amount).
  */
-export function TaxMoney(props: { supply: number; tax: string; pay: string | null; options: readonly string[]; rules: readonly TaxRule[] }) {
+export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있으면 계산값 대신 보여 준다) */ amount?: number; tax: string; pay: string | null; options: readonly string[]; rules: readonly TaxRule[] }) {
   const first = taxCalcBy(props.rules, props.tax, props.supply);
   // 실행가가 0인 줄은 「0」을 미리 채우지 않는다 (0이 적힌 채로는 「지급 금액을 적어 주세요」에 막혔다)
   const blank0 = (n: number) => (n === 0 ? "" : fmt(n));
   const [supply, setSupply] = useState(blank0(props.supply));
   const [tax, setTax] = useState(props.tax);
-  const [amount, setAmount] = useState(blank0(first.amount));
+  const [amount, setAmount] = useState(blank0(props.amount ?? first.amount));
   const [pay, setPay] = useState(props.pay !== null && props.pay.trim() !== "" ? tidy(props.pay.split(".")[0]) : blank0(first.pay));
   const rule = findRule(props.rules, tax);
   const kind = taxCalcBy(props.rules, tax, 0).kind;
