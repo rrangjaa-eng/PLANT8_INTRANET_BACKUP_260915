@@ -91,7 +91,6 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                     <>
                       <span className="chip yes">이월 확정</span>
                       {x.r.updated_at ? <span className="sub">{showDate(x.r.updated_at)} {x.r.by_name}</span> : null}
-                      {act(x, "undo", "이월 되돌리기", `「${x.rest}」의 이월을 되돌리시겠습니까?\n다시 ${year}년 프로젝트 목록에 나옵니다.`, "btn mini line-danger")}
                     </>
                   )}
                   {x.state === "kept" && (
@@ -109,6 +108,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
       </div>
       <p className="muted">{year}년 말 선수금 합계: 이월 확정 {won(sumOf("carried"))}원 · 확인 전 후보를 모두 이월하면 {won(sumOf("carried") + sumOf("wait"))}원</p>
       <p className="muted">계산서는 모두 발행했고 비용만 내년에 나오는 프로젝트는 여기에 자동으로 나오지 않습니다. 그 프로젝트의 수정 화면 「계산서 발행」 칸에서 「내년으로 이월」을 눌러 주세요.</p>
+      <p className="muted">이월 확정을 되돌리려면 행사명을 눌러 수정 화면의 「계산서 발행」 칸에서 「이월 되돌리기」를 눌러 주세요.</p>
     </>
   );
 }
