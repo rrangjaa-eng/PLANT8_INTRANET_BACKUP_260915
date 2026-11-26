@@ -43,15 +43,15 @@ export type ProjectAction = "manager" | "leader" | "admin" | "ceo" | "ceoCancel"
 /**
  * 프로젝트 승인 버튼. projectLeaderId = 그 프로젝트 담당 팀의 팀장(공통 프로젝트도 담당 팀 팀장만 승인).
  * 순서: 담당 승인요청 → 팀장 → 관리팀 → 대표. 담당 팀에 팀장이 없으면 팀장 단계는 건너뛴다.
- * 승인요청은 등록자가 올리고, 담당 팀 팀장과 관리팀은 언제나 대신 올릴 수 있다(사용자 결정 2026-11-26).
+ * writerGone: 등록자가 차단됐거나 이 프로젝트를 볼 수 없게 된 경우. 이때만 담당 팀 팀장·관리팀이 대신 승인요청한다.
  */
-export function projectActions(m: Member, p: ProjectFlags, projectLeaderId: string | null): ProjectAction[] {
+export function projectActions(m: Member, p: ProjectFlags, projectLeaderId: string | null, writerGone = false): ProjectAction[] {
   const out: ProjectAction[] = [];
   const mgr = yes(p.confirm_manager);
   const kj = yes(p.confirm_kuckjang);
   const adm = yes(p.confirm_admin);
   const adminTeam = (m.neo_subteam ?? "").trim() === "관리팀";
-  if (!mgr && ((p.writeid ?? "").trim() === m.neo_id || projectLeaderId === m.neo_id || adminTeam)) out.push("manager");
+  if (!mgr && ((p.writeid ?? "").trim() === m.neo_id || (writerGone && (projectLeaderId === m.neo_id || adminTeam)))) out.push("manager");
   if (projectLeaderId === m.neo_id && mgr && !kj && !adm) out.push("leader");
   if (adminTeam && mgr && !adm && (kj || !projectLeaderId)) out.push("admin");
   if (isCeo(m) && adm && !yes(p.confirm_ceo)) out.push("ceo");

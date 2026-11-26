@@ -13,7 +13,7 @@ import { allSubteamsOf } from "@/lib/settingsRules";
 import { canDeleteProject, canEditProject, projectActions, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  childCounts, copyProject, deleteProject, getProject, insertProject, ledgerCount, PROJECT_VER, resetProjectFlags, setProjectFlag, splitProjectDate, updateProject,
+  childCounts, copyProject, deleteProject, getProject, insertProject, ledgerCount, PROJECT_VER, resetProjectFlags, setProjectFlag, splitProjectDate, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
@@ -178,7 +178,7 @@ export async function projectApprove(fd: FormData) {
     const back = safePath(str(fd, "back", 1000), "/projects");
     const p = await projectFor(me, proNum);
     const leader = await leaderIdForSubteam(p.subteam);
-    if (!projectActions(me, p, leader).includes(action)) {
+    if (!projectActions(me, p, leader, await writerGone(proNum)).includes(action)) {
       if (action in STEP || action === "ceoCancel") {
         if (already(p, action)) redirect(withMsg(back, "이미 처리된 승인입니다. 화면을 새로 불러왔습니다."));
       }
