@@ -1,4 +1,4 @@
-import { exec, nowKst, one, rows } from "../db";
+import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import type { Member } from "../roles";
 import { yearSql } from "./extraTables";
 
@@ -50,15 +50,16 @@ export async function findForLedger(year: number, q: string): Promise<LedgerRow[
 }
 
 export type LedgerValue = { sales: number | null; cost: number | null; memo: string };
-export async function getLedger(year: number, proNum: number): Promise<LedgerValue | undefined> {
-  return one<LedgerValue>("SELECT sales, cost, memo FROM app_ledger WHERE year = ? AND pro_num = ?", [year, proNum]);
+export async function getLedger(year: number, proNum: number, db: Db = pool()): Promise<LedgerValue | undefined> {
+  return one<LedgerValue>("SELECT sales, cost, memo FROM app_ledger WHERE year = ? AND pro_num = ?", [year, proNum], db);
 }
 
-export async function saveLedger(year: number, proNum: number, v: LedgerValue, actor: Member) {
+export async function saveLedger(year: number, proNum: number, v: LedgerValue, actor: Member, db: Db = pool()) {
   await exec(
     `INSERT INTO app_ledger (pro_num, year, sales, cost, memo, by_id, by_name, updated_at) VALUES (?,?,?,?,?,?,?,?)
      ON DUPLICATE KEY UPDATE sales = VALUES(sales), cost = VALUES(cost), memo = VALUES(memo), by_id = VALUES(by_id), by_name = VALUES(by_name), updated_at = VALUES(updated_at)`,
     [proNum, year, v.sales, v.cost, v.memo.slice(0, 300), actor.neo_id, actor.neo_name, nowKst()],
+    db,
   );
 }
 

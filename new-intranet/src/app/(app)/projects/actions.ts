@@ -134,6 +134,10 @@ export async function saveProject(fd: FormData) {
     const list = "/projects" + qs({ gyear: year });
     if (cur) {
       checkVer(fd, cur, PROJECT_VER);
+      // 이월은 관리팀이 정한 것이라, 이월이 풀리는 행사일 변경도 관리팀만 한다
+      const carried = await getCarry(cur.pro_num);
+      if (carried?.to_year && Number(year) >= carried.to_year && !isAdminTeam(me))
+        throw new FormError(`${carried.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carried.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
       await updateProject(cur.pro_num, v, invoices);
       await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: cur, after: await getProject(cur.pro_num) });
       // 이월된 프로젝트: 이월된 해의 목록으로 돌아간다. 행사일을 이월된 해나 그 뒤로 옮겼으면 이월은 뜻이 없어지므로 지운다

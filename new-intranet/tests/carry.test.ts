@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
-import { advanceOf, carryReason, ledgerCalc, leadingAmount, signed, toInvoices, yearOfDate } from "@/lib/carryRules";
+import { advanceOf, carryReason, issuedThrough, ledgerCalc, leadingAmount, signed, toInvoices, yearOfDate } from "@/lib/carryRules";
 import { listCode } from "@/lib/projectCode";
 import { exec, one, pool } from "@/lib/db";
 import type { Member } from "@/lib/roles";
@@ -95,7 +95,20 @@ describe("회계 원장 대조표 한 줄", () => {
     // 2027: 회계 원장에 올해 발행분 3천만만 있으면 선수금 7천만이 설명 안 된 차이로 남는다
     const part = ledgerCalc({ ...base, year: 2027, projYear: 2027, carried: true, invoices: inv, invoiceTotal: 100000000, sales: 30000000, cost: null });
     expect(part.salesDiff).toBe(-70000000);
-    expect(part.reasons).toEqual([{ label: "설명 안 된 차이", detail: "−70,000,000" }]);
+    expect(part.reasons).toEqual([{ label: "이월 전 발행(선수금) 미반영", detail: "2026.12.20 70,000,000" }]);
+  });
+
+  it("합계 차이가 0이어도 발행 연도별로 맞지 않으면 이유를 보여 준다", () => {
+    const inv = [{ money: "12,210,000", date: "2025-12-24" }, { money: "20,000,000", date: "2026-02-10" }];
+    const c = ledgerCalc({ ...base, invoices: inv, invoiceTotal: 32210000, sales: 32210000, cost: null });
+    expect(c.salesDiff).toBe(0);
+    expect(c.reasons).toEqual([{ label: "작년 선발행", detail: "2025.12.24 12,210,000" }, { label: "설명 안 된 차이", detail: "+12,210,000" }]);
+  });
+
+  it("그 해 말까지 발행한 계산서만 센다", () => {
+    const inv = [{ money: "70,000,000", date: "2026-12-20" }, { money: "30,000,000", date: "2027-01-10" }, { money: "1,000,000", date: "" }];
+    expect(issuedThrough(inv, 2026, 2026)).toBe(71000000);
+    expect(issuedThrough(inv, 2027, 2026)).toBe(101000000);
   });
 
   it("다음 해 발행, 발행일 없음, 설명 안 된 차이", () => {

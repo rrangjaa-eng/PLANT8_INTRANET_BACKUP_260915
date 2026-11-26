@@ -50,13 +50,17 @@ async function decide(fd: FormData, act: string) {
       await log(`이월 되돌림 (${cur.to_year}년 → ${prev ?? eventYear ?? "행사한 해"}년)`, prev);
       redirect(withMsg(back, `이월을 되돌렸습니다. 다시 ${prev ?? eventYear ?? "행사한 해"}년 프로젝트 목록에 나옵니다. (${name})`));
     }
+    // 이월 후보 화면에서 보던 해와 지금 해가 다르면(그사이 다른 사람이 이월) 엉뚱한 해에 적용하지 않는다
+    const seenYear = num(fd, "from_year");
     if (act === "keep") {
       if (!nowYear) throw new FormError("행사 시작일이 없는 프로젝트입니다.");
+      if (seenYear && seenYear !== nowYear) redirect(withMsg(back, "그사이 다른 사람이 이 프로젝트를 이월했습니다. 화면을 새로 불러왔습니다."));
       await setKept(p.pro_num, nowYear, me);
       await audit(me, { kind: "project", action: "수정", num: p.pro_num, pro: p.pro_num, title: name, note: `이월 후보 확인: ${nowYear}년에 둠` });
       redirect(withMsg(back, `${nowYear}년에 두기로 했습니다. (${name})`));
     }
     if (act === "unkeep") {
+      if (seenYear && cur?.kept_year !== seenYear) redirect(withMsg(back, "이미 처리되었습니다. 화면을 새로 불러왔습니다."));
       await setKept(p.pro_num, null, me);
       await audit(me, { kind: "project", action: "수정", num: p.pro_num, pro: p.pro_num, title: name, note: "이월 후보 확인을 취소(다시 확인 전)" });
       redirect(withMsg(back, `다시 확인 전으로 돌렸습니다. (${name})`));

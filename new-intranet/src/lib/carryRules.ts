@@ -36,6 +36,14 @@ export function advanceOf(raw: RawInvoice[], toYear: number, eventYear: number |
   return toInvoices(raw).reduce((s, i) => ((i.year ?? eventYear ?? toYear) < toYear ? s + i.amount : s), 0);
 }
 
+/**
+ * 그 해(year) 말까지 발행한 계산서의 합. 다음 해에 발행한 계산서를 미리 적어 두어도 그 해 마감 계산에는 넣지 않는다.
+ * 발행일이 없는 계산서는 행사한 해(eventYear)에 발행한 것으로 본다.
+ */
+export function issuedThrough(raw: RawInvoice[], year: number, eventYear: number | null): number {
+  return toInvoices(raw).reduce((s, i) => ((i.year ?? eventYear ?? year) <= year ? s + i.amount : s), 0);
+}
+
 /** 이월 후보인 까닭: 계산서 합계가 견적금액보다 적다 */
 export function carryReason(expect: number, invoiceTotal: number): "" | "계산서 미발행" | "계산서 일부 미발행" {
   if (expect <= 0 || invoiceTotal >= expect) return "";
@@ -70,7 +78,9 @@ const sum = (items: Invoice[]) => items.reduce((s, i) => s + i.amount, 0);
  * 매출 차이의 이유:
  *   그 해 프로젝트   — 앞선 해에 발행한 계산서 = 「작년 선발행」(이월된 프로젝트면 선수금이라 차이가 아니다), 뒤 해 발행 = 「다음 해 발행」
  *   다른 해 프로젝트 — 그 해에 발행한 계산서 = 「작년 행사, 올해 발행」 또는 「내년 행사, 올해 선발행」(이월해서 넘긴 것이면 「이월한 프로젝트, 올해 발행(선수금)」)
+ *   이월된 프로젝트 — 회계 원장에 선수금(이월 전 발행분)이 빠져 있으면 「이월 전 발행(선수금) 미반영」
  *   그래도 남는 금액 — 「설명 안 된 차이」
+ * 합계 차이가 0이어도 발행 연도별로 따져 맞지 않으면(우연히 상쇄된 경우) 이유를 보여 준다.
  */
 export function ledgerCalc(o: {
   year: number;
@@ -89,7 +99,7 @@ export function ledgerCalc(o: {
   const salesDiff = o.sales === null ? null : o.sales - sysSales;
   const costDiff = o.cost === null ? null : o.cost - sysCost;
   const reasons: LedgerReason[] = [];
-  if (salesDiff) {
+  if (o.sales !== null) {
     const inv = toInvoices(o.invoices);
     const yr = (i: Invoice) => i.year ?? o.eventYear;
     const before = inv.filter((i) => (yr(i) ?? o.year) < o.year);
@@ -110,7 +120,14 @@ export function ledgerCalc(o: {
           detail: listOf(now),
         });
     }
-    const rest = (o.sales ?? 0) - expected;
+    let rest = o.sales - expected;
+    // 이월된 프로젝트: 회계 원장에 올해 발행분만 있고 선수금이 빠진 경우
+    if (own && o.carried && before.length && rest === -sum(before)) {
+      reasons.push({ label: "이월 전 발행(선수금) 미반영", detail: listOf(before) });
+      rest = 0;
+    }
+    // 합계도 같고 발행 연도별로도 맞으면 적을 이유가 없다
+    if (!salesDiff && !rest) reasons.length = 0;
     if (rest) {
       if (undated.length) reasons.push({ label: "발행일 없음", detail: listOf(undated) });
       reasons.push({ label: "설명 안 된 차이", detail: signed(rest) });

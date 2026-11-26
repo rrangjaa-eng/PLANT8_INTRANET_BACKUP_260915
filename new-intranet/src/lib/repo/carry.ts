@@ -49,8 +49,8 @@ export type CarryRow = {
 };
 
 /**
- * 이월 후보 화면의 줄: 그 해(year)에 속한 프로젝트 가운데 계산서 합계가 견적금액보다 적은 것(확인 전·올해에 둠),
- * 그리고 그 해에서 다음 해로 이월을 확정한 것.
+ * 이월 후보 화면에 쓸 줄: 그 해(year)에 속한 견적 있는 프로젝트(후보인지는 화면이 그 해 말까지 발행한 계산서로 가린다),
+ * 그리고 그 해를 지나 뒤 해로 이월된 것(두 해 연속 넘겨도 첫 해 화면에 「이월 확정」으로 남는다).
  */
 export async function listCarry(year: number): Promise<CarryRow[]> {
   return rows<CarryRow>(
@@ -59,9 +59,9 @@ export async function listCarry(year: number): Promise<CarryRow[]> {
      FROM fone_project p
      LEFT JOIN (SELECT pro_num, SUM(quo_expect) expect_total FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
      LEFT JOIN app_project_carry c ON c.pro_num = p.pro_num
-     WHERE (COALESCE(c.to_year, YEAR(p.project_edate)) = ? AND COALESCE(p.invoice_price, 0) < COALESCE(s.expect_total, 0))
-        OR (c.to_year = ? AND YEAR(p.project_edate) <= ?)
+     WHERE (COALESCE(c.to_year, YEAR(p.project_edate)) = ? AND COALESCE(s.expect_total, 0) > 0)
+        OR (c.to_year > ? AND YEAR(p.project_edate) <= ?)
      ORDER BY p.project_edate ASC, p.pro_num ASC`,
-    [year, year + 1, year],
+    [year, year, year],
   );
 }
