@@ -1,3 +1,4 @@
+import { requireUser } from "@/lib/session";
 import { countPartners, getPartner, listPartners, PARTNER_SORT } from "@/lib/repo/masters";
 import { redirect } from "next/navigation";
 import { idOf, qs, sp } from "@/lib/form";
@@ -14,6 +15,8 @@ import { partnerAccounts, syncPartnerAccounts } from "@/lib/repo/accounts";
 import { BANK_NAMES } from "@/lib/bankAccount";
 
 export default async function PartnersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // 화면 틀(layout)의 로그인 확인만 믿으면 안 된다: 틀과 화면이 따로 그려져, 로그인하지 않은 요청에도 목록(계좌번호 포함)이 응답에 실려 나간다
+  await requireUser();
   const q = sp(await searchParams);
   const PER = (await getSettings()).perPartners;
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
