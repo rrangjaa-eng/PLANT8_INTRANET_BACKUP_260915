@@ -172,15 +172,16 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               const m = (p.project_name ?? "").match(/^\s*\[(\d{3,})\]\s*/);
               const code = m ? m[1] : "";
               const rest = m ? (p.project_name ?? "").slice(m[0].length) : (p.project_name ?? "");
-              const acts = projectActions(me, p, leaderOf(leaders, p.subteam));
-              const proxy = (p.writeid ?? "").trim() !== me.neo_id;
+              const gone = Number(p.writer_gone) === 1;
+              const acts = projectActions(me, p, leaderOf(leaders, p.subteam), gone);
+              const proxy = gone && (p.writeid ?? "").trim() !== me.neo_id;
               const btn = (a: ProjectAction) =>
                 acts.includes(a) ? (
                   <form action={projectApprove}>
                     <input type="hidden" name="pro_num" value={p.pro_num} />
                     <input type="hidden" name="action" value={a} />
                     <input type="hidden" name="back" value={back} />
-                    <ConfirmButton message={a === "manager" && proxy ? "다른 사람이 등록한 프로젝트입니다. 등록한 사람 대신 승인요청하시겠습니까?" : `${ACTION_LABEL[a]} 하시겠습니까?`} className={a === "ceoCancel" ? "btn mini line-danger" : "btn mini ok"} title={ACTION_LABEL[a]}>
+                    <ConfirmButton message={a === "manager" && proxy ? "등록한 사람이 승인요청할 수 없는 프로젝트입니다. 대신 승인요청하시겠습니까?" : `${ACTION_LABEL[a]} 하시겠습니까?`} className={a === "ceoCancel" ? "btn mini line-danger" : "btn mini ok"} title={ACTION_LABEL[a]}>
                       {ACTION_SHORT[a]}
                     </ConfirmButton>
                   </form>

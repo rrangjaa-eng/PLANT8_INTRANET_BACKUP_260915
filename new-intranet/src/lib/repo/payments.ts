@@ -84,8 +84,8 @@ function where(f: PaymentFilter, m: Member) {
   if (f.team) (w.push("B.team = ?"), p.push(f.team));
   if (f.subteam) (w.push("B.subteam = ?"), p.push(f.subteam));
   if (f.partner) (w.push("A.com_name LIKE ?"), p.push(`%${f.partner}%`));
-  // 등록자: 지급요청서를 쓴 사람이거나 그 프로젝트를 등록한 사람
-  if (f.writer) (w.push("(A.pay_wirteid = ? OR B.writeid = ?)"), p.push(f.writer, f.writer));
+  // 등록자: 지급요청서를 쓴 사람(목록의 「등록자」 칸과 같은 사람). 프로젝트를 등록한 사람은 보지 않는다
+  if (f.writer) (w.push("A.pay_wirteid = ?"), p.push(f.writer));
   // P.NO 칸에 "P.NO 2160"·"#2160"처럼 적어도 숫자만 뽑아 찾는다
   const no = (f.search ?? "").replace(/\D/g, "");
   if (f.search && no) (w.push("A.num = ?"), p.push(Number(no.slice(0, 9))));
