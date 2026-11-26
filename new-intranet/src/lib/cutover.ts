@@ -60,18 +60,33 @@ export async function getCutover(db: Db = pool()): Promise<Cutover | null> {
   return (await one<Cutover>("SELECT * FROM app_cutover WHERE id = 1", [], db)) ?? null;
 }
 
-/** 예약. 이미 예약·진행 중이거나 끝났으면 거절한다 */
+/** 예약. 이미 예약·진행 중이거나 끝났으면 거절한다. 두 사람이 동시에 눌러도 한 사람만 예약된다 */
 export async function requestCutover(by: { neo_id: string; neo_name?: string | null }): Promise<string | null> {
-  const cur = await getCutover();
-  if (cur?.status === "done") return "이미 전환이 끝났습니다.";
-  if (cur?.status === "requested" || cur?.status === "running") return "이미 전환이 예약되어 있습니다.";
-  await exec(
-    `INSERT INTO app_cutover (id, status, requested_by, requested_name, requested_at, started_at, finished_at, message)
-     VALUES (1, 'requested', ?, ?, ?, NULL, NULL, NULL)
-     ON DUPLICATE KEY UPDATE status = VALUES(status),
-       requested_by = VALUES(requested_by), requested_name = VALUES(requested_name), requested_at = VALUES(requested_at), started_at = NULL, finished_at = NULL, message = NULL`,
+  await exec("INSERT IGNORE INTO app_cutover (id, status) VALUES (1, 'canceled')");
+  const r = await exec(
+    `UPDATE app_cutover SET status = 'requested', requested_by = ?, requested_name = ?, requested_at = ?, started_at = NULL, finished_at = NULL, message = NULL
+     WHERE id = 1 AND status NOT IN ('requested', 'running', 'done')`,
     [by.neo_id, by.neo_name ?? null, now()],
   );
+  if (r.affectedRows > 0) return null;
+  const cur = await getCutover();
+  if (cur?.status === "done") return "이미 전환이 끝났습니다.";
+  return `이미 전환이 예약되어 있습니다${cur?.requested_name ? ` (${cur.requested_name})` : ""}.`;
+}
+
+/**
+ * 전환이 예약됐거나 진행 중이면 저장을 받지 않는다: 그때 저장한 내용은 전환이 끝나면 사라진다.
+ * 막을 까닭이 없으면 null. 표가 아직 없으면 막지 않는다.
+ */
+export async function savesBlocked(): Promise<string | null> {
+  let st: string | undefined;
+  try {
+    st = (await one<{ status: string }>("SELECT status FROM app_cutover WHERE id = 1"))?.status;
+  } catch {
+    return null;
+  }
+  if (st === "running") return "지금 예전 인트라넷 자료로 바꾸는 전환이 진행 중이라 저장할 수 없습니다. 전환이 끝난 뒤 다시 저장해 주세요.";
+  if (st === "requested") return "전환이 예약되어 있어 저장할 수 없습니다. 지금 저장하면 전환 때 사라집니다. 전환이 끝난 뒤 다시 저장해 주세요.";
   return null;
 }
 
@@ -91,6 +106,14 @@ export async function takeCutover(): Promise<Cutover | null> {
 export async function finishCutover(ok: boolean, message: string) {
   await exec("UPDATE app_cutover SET status = ?, finished_at = ?, message = ? WHERE id = 1", [ok ? "done" : "failed", now(), message.slice(0, 1000)]);
 }
+/** 명령줄(deploy/cutover.sh)로 전환을 시작할 때도 '진행 중'으로 적어, 그동안 화면이 저장을 받지 않게 한다 */
+export async function markCutoverRunning() {
+  await exec(
+    `INSERT INTO app_cutover (id, status, requested_at, started_at) VALUES (1, 'running', ?, ?)
+     ON DUPLICATE KEY UPDATE status = 'running', started_at = VALUES(started_at), finished_at = NULL, message = NULL`,
+    [now(), now()],
+  );
+}
 /** 명령줄(deploy/cutover.sh)로 전환했을 때도 화면에 '끝남'으로 보이게 적는다 */
 export async function recordCutoverDone(message: string) {
   await exec(
@@ -106,7 +129,7 @@ export async function recordCutoverDone(message: string) {
 export type SyncLogRow = { id: number; run_at: string; kind: string; tbl: string; pk: string; detail: string };
 export async function recentSyncLog(limit = 100): Promise<SyncLogRow[]> {
   try {
-    return await rows<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log ORDER BY id DESC LIMIT ?", [limit]);
+    return await rows<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log WHERE kind NOT IN ('확인', '실패') ORDER BY id DESC LIMIT ?", [limit]);
   } catch {
     return []; // 가져오기가 아직 한 번도 돌지 않아 표가 없음
   }
@@ -117,5 +140,32 @@ export async function noteSyncRun(detail: string) {
     await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '실행', '', '', ?)", [now(), detail.slice(0, 500)]);
   } catch {
     /* 기록 표가 없으면 넘어간다 */
+  }
+}
+/** 가져오기 작업이 실패하면 까닭을 한 줄 남긴다(화면에서 '바뀐 것 없음'과 '실패'를 가려 볼 수 있게) */
+export async function noteSyncFail(detail: string) {
+  try {
+    await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '실패', '', '', ?)", [now(), detail.slice(0, 500)]);
+  } catch {
+    /* 기록 표가 없으면 넘어간다 */
+  }
+}
+/** 가져오기 작업이 마지막으로 무사히 돈 시각. 바뀐 것이 없어도 적는다(한 줄만 두고 고쳐 쓴다) */
+export async function noteSyncCheck(detail: string) {
+  try {
+    await exec("DELETE FROM app_sync_log WHERE kind = '확인'");
+    await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '확인', '', '', ?)", [now(), detail.slice(0, 500)]);
+  } catch {
+    /* 기록 표가 없으면 넘어간다 */
+  }
+}
+export type SyncHealth = { checked: SyncLogRow | null; failed: SyncLogRow | null };
+/** 마지막으로 무사히 돈 때와 마지막 실패 */
+export async function syncHealth(): Promise<SyncHealth> {
+  try {
+    const last = (kind: string) => one<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log WHERE kind = ? ORDER BY id DESC LIMIT 1", [kind]);
+    return { checked: (await last("확인")) ?? null, failed: (await last("실패")) ?? null };
+  } catch {
+    return { checked: null, failed: null };
   }
 }

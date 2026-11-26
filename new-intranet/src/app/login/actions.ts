@@ -29,7 +29,7 @@ export async function loginAction(fd: FormData) {
     await startSession(m.neo_no);
     await audit(m, { kind: "login", action: "로그인", num: m.neo_no, title: `${m.neo_name} (${m.neo_id})` });
     redirect(next || "/projects");
-  }, "/login");
+  }, "/login", { duringCutover: true });
 }
 
 export async function logoutAction() {

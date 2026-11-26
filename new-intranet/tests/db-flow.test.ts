@@ -39,56 +39,56 @@ afterAll(async () => {
     await deleteProject(proNum);
   }
   if (up) for (const n of extra) await deleteProject(n);
-  if (up) await exec("DELETE FROM app_project_code_seq WHERE prefix IN ('27','28')").catch(() => {});
+  if (up) await exec("DELETE FROM app_project_code_seq WHERE prefix IN ('98','99')").catch(() => {});
   await pool().end();
 });
 
 const base = {
   client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "기획1팀", project_quotation: 0,
-  start_date: "2027.01.05", end_date: "", project_place: "", project_target: "", project_name: "__채번테스트",
+  start_date: "2098.01.05", end_date: "", project_place: "", project_target: "", project_name: "__채번테스트",
   po_gbn: "N", po_number: "", description: "", common_project: "team",
 };
 
 describe("프로젝트 자동 채번 (로컬 DB)", () => {
   it("해가 바뀌면 YY001부터, 동시에 등록해도 겹치지 않음, 수정해도 번호 유지, 기존 번호 이어 쓰기", async (ctx) => {
     if (!up) return ctx.skip();
-    await exec("DELETE FROM app_project_code_seq WHERE prefix IN ('27','28')");
-    expect(await maxCodeForYear("27")).toBeNull();
-    // 번호의 해는 등록하는 해(2026)가 아니라 행사 시작일(2027)의 해
+    await exec("DELETE FROM app_project_code_seq WHERE prefix IN ('98','99')");
+    expect(await maxCodeForYear("98")).toBeNull();
+    // 번호의 해는 등록하는 해(2026)가 아니라 행사 시작일(2098)의 해
     const a = await insertProject(base, staff.neo_id, null, "2026-12-20 09:00:00");
     extra.push(a.id);
-    expect(a.code).toBe("27001");
+    expect(a.code).toBe("98001");
     // 동시에 5건
-    const many = await Promise.all(Array.from({ length: 5 }, () => insertProject(base, staff.neo_id, null, "2027-01-02 09:01:00")));
+    const many = await Promise.all(Array.from({ length: 5 }, () => insertProject(base, staff.neo_id, null, "2098-01-02 09:01:00")));
     many.forEach((m) => extra.push(m.id));
-    expect(many.map((m) => m.code).sort()).toEqual(["27002", "27003", "27004", "27005", "27006"]);
+    expect(many.map((m) => m.code).sort()).toEqual(["98002", "98003", "98004", "98005", "98006"]);
     // 행사명에 번호를 같이 적어도 두 번 붙지 않음, 수정 때 번호 유지
-    await updateProject(a.id, { ...base, project_name: "[27001] 이름 바꿈" });
-    expect((await getProject(a.id))?.project_name).toBe("[27001] 이름 바꿈");
+    await updateProject(a.id, { ...base, project_name: "[98001] 이름 바꿈" });
+    expect((await getProject(a.id))?.project_name).toBe("[98001] 이름 바꿈");
     await updateProject(a.id, { ...base, project_name: "다시 바꿈" });
-    expect((await getProject(a.id))?.project_name).toBe("[27001] 다시 바꿈");
-    expect(nextCode("27", await issuedMax("27"))).toBe("27007");
+    expect((await getProject(a.id))?.project_name).toBe("[98001] 다시 바꿈");
+    expect(nextCode("98", await issuedMax("98"))).toBe("98007");
     // 수정으로는 번호가 바뀌지 않는다 (직접 적은 번호·행사명에 섞어 적은 번호 모두 무시)
-    await updateProject(a.id, { ...base, code: "27999", project_name: "[27998] 번호 바꾸려 함" });
-    expect((await getProject(a.id))?.project_name).toBe("[27001] 번호 바꾸려 함");
+    await updateProject(a.id, { ...base, code: "98999", project_name: "[98998] 번호 바꾸려 함" });
+    expect((await getProject(a.id))?.project_name).toBe("[98001] 번호 바꾸려 함");
     // 행사일을 다른 해로 고쳐도 번호는 그대로
-    await updateProject(a.id, { ...base, start_date: "2028.03.01" });
-    expect((await getProject(a.id))?.project_name).toMatch(/^\[27001\]/);
+    await updateProject(a.id, { ...base, start_date: "2099.03.01" });
+    expect((await getProject(a.id))?.project_name).toMatch(/^\[98001\]/);
     // 가장 큰 번호의 프로젝트를 지워도 그 번호는 다시 나오지 않는다
-    const last = await insertProject(base, staff.neo_id, null, "2027-01-04 09:00:00");
-    expect(last.code).toBe("27007");
+    const last = await insertProject(base, staff.neo_id, null, "2098-01-04 09:00:00");
+    expect(last.code).toBe("98007");
     await deleteProject(last.id);
-    expect(await maxCodeForYear("27")).toBe(27006);
-    const after = await insertProject(base, staff.neo_id, null, "2027-01-05 09:00:00");
+    expect(await maxCodeForYear("98")).toBe(98006);
+    const after = await insertProject(base, staff.neo_id, null, "2098-01-05 09:00:00");
     extra.push(after.id);
-    expect(after.code).toBe("27008");
+    expect(after.code).toBe("98008");
     // 번호를 직접 정해 넣을 수 없다 (code 를 넘겨도 자동 번호)
-    const forced = await insertProject({ ...base, code: "27001" }, staff.neo_id, null, "2027-01-06 09:00:00");
+    const forced = await insertProject({ ...base, code: "98001" }, staff.neo_id, null, "2098-01-06 09:00:00");
     extra.push(forced.id);
-    expect(forced.code).toBe("27009");
+    expect(forced.code).toBe("98009");
     // 시작일이 없으면 등록하는 해
     expect(codePrefixFor(null, "2026-11-25 10:00:00")).toBe("26");
-    expect(codePrefixFor("2027-01-05", "2026-11-25 10:00:00")).toBe("27");
+    expect(codePrefixFor("2098-01-05", "2026-11-25 10:00:00")).toBe("98");
   });
 });
 

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { showStamp } from "@/lib/dates";
-import { cutoverWipeCounts, getCutover, recentSyncLog } from "@/lib/cutover";
+import { cutoverWipeCounts, getCutover, recentSyncLog, syncHealth } from "@/lib/cutover";
 import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
 import { cancelCutoverAction, requestCutoverAction } from "./actions";
@@ -18,7 +18,8 @@ const STATUS: Record<string, string> = { requested: "예약됨 (다음 자동 �
 export default async function SyncPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdminTeam();
   const q = sp(await searchParams);
-  const [cut, log] = await Promise.all([getCutover(), recentSyncLog(200)]);
+  const [cut, log, health] = await Promise.all([getCutover(), recentSyncLog(200), syncHealth()]);
+  const failing = health.failed && (!health.checked || health.failed.run_at > health.checked.run_at);
   const runs = log.filter((r) => r.kind === "실행").slice(0, 10);
   const notes = log.filter((r) => r.kind !== "실행").slice(0, 100);
   const pending = cut?.status === "requested" || cut?.status === "running";
@@ -39,6 +40,18 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             ? "전환이 끝나 자동 가져오기는 멈췄습니다."
             : "15분마다 예전 인트라넷에서 추가·수정·삭제된 것만 가져옵니다. 이 시스템에서 입력한 자료와 구버전(2025·2026) 자료는 지우지 않습니다."}
         </p>
+        {!done && (health.checked || health.failed) && (
+          <p>
+            {health.checked && <>마지막으로 무사히 돈 때: <b>{showStamp(health.checked.run_at)}</b> <span className="muted">({health.checked.detail})</span></>}
+            {failing && health.failed && (
+              <>
+                {health.checked && <br />}
+                <span className="chip bad">실패</span> {showStamp(health.failed.run_at)} <span style={{ whiteSpace: "pre-wrap" }}>{health.failed.detail}</span>
+                <br /><small className="muted">실패한 뒤로는 예전 인트라넷 자료가 넘어오지 않고 있습니다. 다음 회차에 저절로 다시 시도합니다. 계속되면 개발 담당에게 이 글자를 그대로 알려 주세요.</small>
+              </>
+            )}
+          </p>
+        )}
         {runs.length === 0 ? (
           <p className="muted">아직 가져온 기록이 없습니다. (예전 인트라넷에 바뀐 것이 있을 때만 기록이 남습니다.)</p>
         ) : (
@@ -89,7 +102,11 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
           <p>이 시스템은 이제 예전 인트라넷 자료와 구버전 자료로 운영 중입니다. 다시 전환할 수 없습니다.</p>
         ) : pending ? (
           <form action={cancelCutoverAction}>
-            <p className="muted">다음 자동 가져오기(매시 5·20·35·50분) 때 실행됩니다. 시작되기 전에는 취소할 수 있습니다.</p>
+            <p className="muted">
+              {cut?.status === "running"
+                ? "자료를 바꾸는 중입니다. 보통 10분 안에 끝납니다. 이 화면을 새로 고쳐 「끝남」이 되면 입력을 시작하세요. 그동안은 저장이 막혀 있습니다."
+                : "다음 자동 가져오기(매시 5·20·35·50분) 때 시작됩니다. 시작되기 전에는 취소할 수 있습니다. 예약한 뒤로는 저장이 막혀 있습니다."}
+            </p>
             {cut?.status === "requested" && <ConfirmButton className="btn" message="전환 예약을 취소할까요?">예약 취소</ConfirmButton>}
           </form>
         ) : (
@@ -101,7 +118,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             <ol>
               <li>먼저 예전 인트라넷 입력과 이 시스템 입력을 모두 멈추고 <b>20분 이상</b> 기다립니다. (마지막 입력까지 자동으로 넘어오는 시간)</li>
               <li>아래 표를 확인하고, 확인 칸에 「전환」이라고 적은 뒤 단추를 누릅니다.</li>
-              <li>최대 15분 안에 시작됩니다. 이 화면에서 상태가 「끝남」이 되면 입력을 시작합니다. 그 전에 이 시스템에 저장한 내용은 사라집니다.</li>
+              <li>최대 15분 안에 시작됩니다. 이 화면에서 상태가 「끝남」이 되면 입력을 시작합니다. 예약한 때부터 끝날 때까지 이 시스템은 저장을 받지 않습니다(로그인과 조회는 됩니다).</li>
             </ol>
             <table>
               <thead><tr><th style={{ width: 150 }}>전환하면</th><th>무엇이</th></tr></thead>

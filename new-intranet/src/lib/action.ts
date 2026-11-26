@@ -1,4 +1,5 @@
 import "server-only";
+import { savesBlocked } from "./cutover";
 import { createHash, randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
@@ -54,8 +55,13 @@ const SKIP = new Set(["pass", "neo_pass", "current", "next", "next2"]);
  * 저장 동작 감싸개. 입력 오류(FormError)·DB 오류가 나도 영어 오류 화면 대신
  * 폼이 있던 화면으로 돌아가 한글 안내를 보여 준다. (입력값은 FormKeeper가 다시 채운다)
  */
-export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects"): Promise<T> {
+export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects", opts: { duringCutover?: boolean } = {}): Promise<T> {
   try {
+    // 전환이 예약됐거나 진행 중이면 저장을 받지 않는다(저장해도 전환 때 사라진다). 로그인·예약 취소만 예외
+    if (!opts.duringCutover) {
+      const blocked = await savesBlocked();
+      if (blocked) throw new FormError(blocked);
+    }
     if (fd)
       for (const [k, v] of fd.entries())
         if (typeof v === "string" && !SKIP.has(k) && !k.startsWith("$") && ASTRAL.test(v))

@@ -30,6 +30,17 @@ retry() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "$@" && return 0; ech
 gcloud config set project "$PROJECT_ID" >/dev/null
 gcloud sql instances describe "$INSTANCE" >/dev/null 2>&1 || { echo "Cloud SQL($INSTANCE)이 없습니다. 먼저 setup-gcp.sh를 실행하세요."; exit 1; }
 
+# 버킷 보관 기간. 옛 비밀번호·계좌가 든 덤프가 기한 없이 남지 않게 한다
+set_lifecycle() {
+cat > /tmp/lifecycle.json <<'JSON'
+{"rule": [
+  {"action": {"type": "Delete"}, "condition": {"age": 2, "matchesPrefix": ["sync/"]}},
+  {"action": {"type": "Delete"}, "condition": {"age": 1, "matchesPrefix": ["install/", "ec2-dump-upload_"]}},
+  {"action": {"type": "Delete"}, "condition": {"age": 30, "matchesSuffix": [".sql.gz", ".sql", ".fingerprint.txt"]}}
+]}
+JSON
+gcloud storage buckets update "$BUCKET" --lifecycle-file=/tmp/lifecycle.json >/dev/null
+}
 deploy_job() {
   gcloud run jobs deploy "$JOB" --source "$APP_DIR" --region="$REGION" \
     --command=node --args=dist/sync-job.cjs \
@@ -42,20 +53,15 @@ deploy_job() {
 if [ "${2:-}" = "--job-only" ]; then
   gcloud run jobs describe "$JOB" --region="$REGION" >/dev/null 2>&1 || { echo "작업($JOB)이 아직 없습니다. --job-only 없이 먼저 실행하세요."; exit 1; }
   step "동기화 작업 코드만 다시 올리기(빌드 5~10분)"
+  set_lifecycle || echo "  (버킷 보관 기간은 바꾸지 못했습니다. 작업 배포는 계속합니다)"
   deploy_job
   echo; echo "완료: 다음 회차(매시 5·20·35·50분)부터 새 코드로 돕니다."
   exit 0
 fi
 
-step "1/6 API·버킷 보관 기간(동기화 덤프 2일, 설치 스크립트 1일 뒤 자동 삭제)"
+step "1/6 API·버킷 보관 기간(동기화 덤프 2일, 설치 스크립트 1일, 처음 옮길 때 쓴 덤프는 30일 뒤 자동 삭제)"
 gcloud services enable cloudscheduler.googleapis.com run.googleapis.com iam.googleapis.com iamcredentials.googleapis.com >/dev/null
-cat > /tmp/lifecycle.json <<'JSON'
-{"rule": [
-  {"action": {"type": "Delete"}, "condition": {"age": 2, "matchesPrefix": ["sync/"]}},
-  {"action": {"type": "Delete"}, "condition": {"age": 1, "matchesPrefix": ["install/", "ec2-dump-upload_"]}}
-]}
-JSON
-gcloud storage buckets update "$BUCKET" --lifecycle-file=/tmp/lifecycle.json >/dev/null
+set_lifecycle
 
 step "2/6 받는 곳 계정: 버킷의 sync/ 아래에 새 파일 만들기만 가능(읽기·덮어쓰기·삭제 불가) + 업로드 토큰"
 gcloud iam service-accounts describe "$EC2_SA" >/dev/null 2>&1 \

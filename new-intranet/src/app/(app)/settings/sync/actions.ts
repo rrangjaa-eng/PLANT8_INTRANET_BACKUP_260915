@@ -25,5 +25,5 @@ export async function cancelCutoverAction(fd: FormData) {
     const ok = await cancelCutover();
     if (ok) await audit(me, { kind: "setting", action: "수정", title: "전환 예약 취소" });
     redirect(withMsg(PAGE, ok ? "전환 예약을 취소했습니다." : "이미 시작되어 취소할 수 없습니다.", ok ? "msg" : "error"));
-  }, PAGE);
+  }, PAGE, { duringCutover: true });
 }
