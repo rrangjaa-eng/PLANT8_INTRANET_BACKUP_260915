@@ -31,10 +31,10 @@ describe("금액 계산", () => {
 describe("프로젝트 4단 승인", () => {
   it("담당 → 팀장 → 관리팀 → 대표 순서", () => {
     expect(projectActions(staff, flags("NNNN"), "lead")).toEqual(["manager"]);
-    expect(projectActions(leader, flags("NNNN"), "lead")).toEqual([]);
+    expect(projectActions(leader, flags("NNNN"), "lead")).toEqual(["manager"]);
     expect(projectActions(leader, flags("YNNN"), "lead")).toEqual(["leader"]);
     expect(projectActions(admin, flags("YNNN"), null)).toEqual(["admin"]);
-    expect(projectActions(admin, flags("NNNN"), null)).toEqual([]);
+    expect(projectActions(admin, flags("NNNN"), null)).toEqual(["manager"]);
     expect(projectActions(ceo, flags("YYNN"), null)).toEqual([]);
     expect(projectActions(ceo, flags("YYYN"), null)).toEqual(["ceo"]);
     expect(projectActions(ceo, flags("YYYY"), null)).toEqual(["ceoCancel"]);

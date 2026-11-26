@@ -130,20 +130,6 @@ export async function sessionAlive(neoId: string, iat: number): Promise<boolean>
   return !r || iat >= Number(r.cut_at);
 }
 
-const LOGIN_WINDOW_MIN = 10;
-/** 연속으로 틀릴 수 있는 횟수: 등록된 아이디는 5번, 없는 아이디로 찔러 보는 것은 모두 합쳐 20번 */
-export const LOGIN_TRIES = { known: 5, unknown: 20, minutes: LOGIN_WINDOW_MIN };
-/** 최근 10분 사이, 마지막으로 로그인에 성공한 뒤의 로그인 실패 횟수 (변경 기록의 「로그인 실패」를 센다) */
-export async function recentLoginFailures(actorId: string): Promise<number> {
-  const since = nowKst(new Date(Date.now() - LOGIN_WINDOW_MIN * 60_000));
-  const r = await one<{ n: number }>(
-    `SELECT COUNT(*) n FROM app_audit_log WHERE kind = 'login' AND action = '로그인 실패' AND actor_id = ? AND created_at >= ?
-       AND id > COALESCE((SELECT MAX(id) FROM app_audit_log WHERE kind = 'login' AND action = '로그인' AND actor_id = ?), 0)`,
-    [actorId, since, actorId],
-  );
-  return Number(r?.n ?? 0);
-}
-
 /** 비밀번호를 정한다. 그 직원이 이미 로그인해 둔 기기는 모두 다시 로그인해야 한다 */
 export async function setPassword(neoId: string, password: string, db: Db = pool()) {
   const hash = await bcrypt.hash(password, 10);
