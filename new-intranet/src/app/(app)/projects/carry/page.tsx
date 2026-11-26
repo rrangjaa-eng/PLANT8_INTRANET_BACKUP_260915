@@ -3,7 +3,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { qs, sp, won } from "@/lib/form";
 import { showDate, showDates } from "@/lib/dates";
 import { advanceOf, CARRY_FROM, carryReason, issuedThrough, yearOfDate } from "@/lib/carryRules";
-import { listCode } from "@/lib/projectCode";
+import { listCode, shownName } from "@/lib/projectCode";
 import { listCarry, type CarryRow } from "@/lib/repo/carry";
 import { parseInvoices } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
@@ -75,7 +75,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
             {list.map((x) => (
               <tr key={x.r.pro_num} className={x.state === "wait" ? undefined : "done"}>
                 <td className="nowrap code">{x.code || "-"}</td>
-                <td className="wrap name"><Link href={`/projects/${x.r.pro_num}/edit`}>{x.rest || "(이름 없음)"}</Link></td>
+                <td className="wrap name"><Link href={`/projects/${x.r.pro_num}/edit`}>{shownName(x.r.project_name)}</Link></td>
                 <td className="nowrap">{showDates(x.r.project_date)}</td>
                 <td className="n">{won(x.expect)}</td>
                 <td className="n">{won(x.total)}</td>

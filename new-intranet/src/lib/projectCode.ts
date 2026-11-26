@@ -31,3 +31,9 @@ export function listCode(name: string | null | undefined): { code: string; rest:
   const m = s.match(/^\s*\[(\d{3,})\]\s*/);
   return m ? { code: m[1], rest: s.slice(m[0].length) } : { code: "", rest: s };
 }
+
+/** 목록의 행사명 칸에 보이는 꼴: "[26001] 행사명" (번호가 없으면 이름만). 옛 자료의 띄어쓰기 없는 "[26090]행사"도 같은 꼴로 맞춘다. */
+export function shownName(name: string | null | undefined): string {
+  const { code, rest } = listCode(name);
+  return composeName(code, rest) || "(이름 없음)";
+}

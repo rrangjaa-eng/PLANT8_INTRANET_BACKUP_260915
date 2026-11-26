@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { shownName } from "@/lib/projectCode";
 import { PopLink } from "@/components/Pop";
 import { showDates } from "@/lib/dates";
 import { redirect } from "next/navigation";
@@ -168,11 +169,10 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             <TotalRow label={mgmt ? "Total" : "Total (내 팀·공통 프로젝트)"} t={all} />
             <TotalRow label={mgmt ? "최종완료건(관리팀 승인)" : "최종완료건(관리팀 승인, 내 팀·공통)"} t={admin} />
             {list.map((p) => {
-              /* 맨 앞 칸은 순번 대신 프로젝트 번호. 행사명 앞의 [번호]는 떼어 번호 칸에만 보인다 (옛 3자리 번호도 인식) */
+              /* 맨 앞 칸은 순번 대신 프로젝트 번호. 번호는 번호 칸과 행사명 앞 [번호] 두 곳에 보인다 (옛 3자리 번호도 인식, 사용자 결정 2026-11-26) */
               const m = (p.project_name ?? "").match(/^\s*\[(\d{3,})\]\s*/);
               const code = m ? m[1] : "";
-              const rest = m ? (p.project_name ?? "").slice(m[0].length) : (p.project_name ?? "");
-              const gone = Number(p.writer_gone) === 1;
+                            const gone = Number(p.writer_gone) === 1;
               const acts = projectActions(me, p, leaderOf(leaders, p.subteam), gone);
               const proxy = gone && (p.writeid ?? "").trim() !== me.neo_id;
               const btn = (a: ProjectAction) =>
@@ -192,7 +192,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td><b className="cl">{p.client_kor}</b>{p.client_name ? <span className="sub">{p.client_name}</span> : null}</td>
                   <td className="dates">{showDates(p.project_date).split(/(?<=\d)-(?=\d{4}\.)/).map((d, i, all) => <span key={i}>{d}{i < all.length - 1 ? "-" : ""}</span>)}</td>
                   <td className="wrap name">
-                    <Link href={`/projects/${p.pro_num}/edit`}>{rest || "(이름 없음)"}</Link>
+                    <Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link>
                     {p.carry_year ? <> <span className="chip info" title={`${p.carry_year}년으로 이월된 프로젝트`}>이월</span></> : null}
                     {p.po_number ? <span className="sub">PO {p.po_number}</span> : null}
                   </td>
