@@ -114,6 +114,8 @@ export type AuditRow = {
   pro_num: number | null;
   title: string;
   detail: string | null;
+  /** 딸린 프로젝트의 지금 이름 ("[26001] 행사명"). 프로젝트가 지워졌으면 null */
+  project_name?: string | null;
 };
 
 export type AuditFilter = { kind?: string; action?: string; actor?: string; q?: string; from?: string; to?: string; pro?: number; num?: number; noLogin?: boolean };
@@ -145,7 +147,7 @@ export async function listAudit(f: AuditFilter, offset: number, limit: number, s
   const w = where(f);
   const kinds = kindOrder.filter((k) => /^[a-z0-9_]+$/i.test(k));
   const cols = kinds.length ? { ...AUDIT_SORT, kind: `NULLIF(FIELD(kind, ${kinds.map((k) => `'${k}'`).join(", ")}), 0) ;; kind` } : AUDIT_SORT;
-  const list = await rows<AuditRow>(`SELECT * FROM app_audit_log WHERE ${w.sql} ORDER BY ${orderSql(sort, cols, "id DESC")} LIMIT ?, ?`, [...w.params, offset, limit]);
+  const list = await rows<AuditRow>(`SELECT a.*, (SELECT p.project_name FROM fone_project p WHERE p.pro_num = a.pro_num) project_name FROM app_audit_log a WHERE ${w.sql} ORDER BY ${orderSql(sort, cols, "id DESC")} LIMIT ?, ?`, [...w.params, offset, limit]);
   const total = Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM app_audit_log WHERE ${w.sql}`, w.params))?.n ?? 0);
   return { list, total };
 }
@@ -153,4 +155,9 @@ export async function listAudit(f: AuditFilter, offset: number, limit: number, s
 /** 기록에 나온 사람 (검색 칸) */
 export async function auditActors(): Promise<{ actor_id: string; actor_name: string | null }[]> {
   return rows("SELECT actor_id, MAX(actor_name) actor_name FROM app_audit_log GROUP BY actor_id ORDER BY actor_name");
+}
+
+/** 「이 프로젝트 기록만」 안내에 쓸 프로젝트 이름. 지워진 프로젝트면 null */
+export async function auditProjectName(proNum: number): Promise<string | null> {
+  return (await one<{ project_name: string | null }>("SELECT project_name FROM fone_project WHERE pro_num = ?", [proNum]))?.project_name ?? null;
 }

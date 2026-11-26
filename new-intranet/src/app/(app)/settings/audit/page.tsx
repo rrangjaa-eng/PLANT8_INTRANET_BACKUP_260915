@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, sp } from "@/lib/form";
 import { showStamp, toIso } from "@/lib/dates";
-import { AUDIT_SORT, auditActors, listAudit, type AuditFilter } from "@/lib/audit";
+import { AUDIT_SORT, auditActors, auditProjectName, listAudit, type AuditFilter } from "@/lib/audit";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort } from "@/lib/sort";
 
@@ -33,7 +33,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const sort = parseSort(q, AUDIT_SORT);
   // 종류는 화면에 보이는 이름의 가나다순으로
   const kindOrder = Object.entries(KIND_LABEL).sort((a, b) => a[1].localeCompare(b[1], "ko")).map(([k]) => k);
-  const [{ list, total }, actors] = await Promise.all([listAudit(f, (page - 1) * PER, PER, sort, kindOrder), auditActors()]);
+  const [{ list, total }, actors, proName] = await Promise.all([listAudit(f, (page - 1) * PER, PER, sort, kindOrder), auditActors(), f.pro ? auditProjectName(f.pro) : null]);
   const params = { kind: q.kind ?? "", action: f.action ?? "", actor: f.actor ?? "", q: f.q ?? "", from: f.from ?? "", to: f.to ?? "", pro: f.pro ? String(f.pro) : "" };
   const sc: SortCtx = { base: "/settings/audit", params, sort };
   const pagerParams = { ...params, sort: sort?.key ?? "", dir: sort?.dir ?? "" };
@@ -76,7 +76,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         <button className="btn primary" type="submit">검색</button>
         {filtered && <Link className="btn" href="/settings/audit">조건 지우기</Link>}
       </form>
-      {f.pro ? <p className="muted">프로젝트 번호 {f.pro}에 딸린 기록만 보는 중입니다.</p> : null}
+      {f.pro ? <p className="muted">{proName?.trim() ? `「${proName.trim()}」` : "삭제된 프로젝트"}에 딸린 기록만 보는 중입니다.</p> : null}
       <p className="muted">모두 {total.toLocaleString("ko-KR")}건</p>
       <div className="tbl-wrap">
         <table>
@@ -86,6 +86,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
               const d = parseDetail(r.detail);
               const changes = Object.entries(d.changes ?? {});
               const values = Object.entries(d.values ?? {});
+              const pn = (r.project_name ?? "").trim();
               return (
                 <tr key={r.id} style={{ verticalAlign: "top" }}>
                   <td style={{ whiteSpace: "nowrap" }}>{showStamp(r.created_at)}</td>
@@ -93,8 +94,13 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                   <td style={{ whiteSpace: "nowrap" }}>{KIND_LABEL[r.kind as keyof typeof KIND_LABEL] ?? r.kind}</td>
                   <td style={{ whiteSpace: "nowrap" }}><span className={`chip ${CHIP[r.action] ?? ""}`}>{r.action}</span></td>
                   <td>
-                    {r.title}
-                    {r.pro_num ? <> <Link href={`/settings/audit?pro=${r.pro_num}`} title="이 프로젝트에 딸린 기록만 보기"><small>프로젝트 {r.pro_num}</small></Link></> : null}
+                    {/* 프로젝트 기록은 제목이 곧 프로젝트 이름이라 제목을 눌러 모아 보게 하고, 나머지는 딸린 프로젝트 이름을 옆에 보인다 */}
+                    {r.pro_num && r.kind === "project" && pn && pn === r.title.trim()
+                      ? <Link href={`/settings/audit?pro=${r.pro_num}`} title="이 프로젝트에 딸린 기록만 보기">{r.title}</Link>
+                      : <>
+                          {r.title}
+                          {r.pro_num ? <> <Link href={`/settings/audit?pro=${r.pro_num}`} title="이 프로젝트에 딸린 기록만 보기"><small>{pn || "삭제된 프로젝트"}</small></Link></> : null}
+                        </>}
                   </td>
                   <td style={{ minWidth: 260, textAlign: "left" }}>
                     {changes.map(([k, [a, b]]) => (
