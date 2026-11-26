@@ -78,6 +78,26 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
   }
 }
 
+/**
+ * 화면을 옮기지 않고 그 자리에서 답을 돌려주는 저장 동작 감싸개 (표의 줄 「저장」 단추).
+ * run 과 같은 검사를 하되, 실패해도 다른 줄에 적던 내용이 남도록 화면을 다시 불러오지 않는다.
+ */
+export type Reply = { ok: boolean; msg: string; ver?: string };
+export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
+  try {
+    const blocked = await savesBlocked();
+    if (blocked) throw new FormError(blocked);
+    if (values.some((v) => typeof v === "string" && ASTRAL.test(v)))
+      throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
+    return await fn();
+  } catch (e) {
+    unstable_rethrow(e);
+    if (e instanceof FormError) return { ok: false, msg: e.message };
+    console.error("[action]", e);
+    return { ok: false, msg: dbMessage(e).replace(" 입력한 내용은 화면에 다시 채워 두었습니다.", "") };
+  }
+}
+
 /* ───── 같은 등록이 두 번 들어오는 것 막기 (연타·두 번 전송) ───── */
 
 /** 폼에 숨겨 넣는 한 번용 표 */

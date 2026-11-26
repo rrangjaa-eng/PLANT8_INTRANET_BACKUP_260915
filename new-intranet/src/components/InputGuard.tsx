@@ -96,6 +96,12 @@ export function InputGuard() {
       data.forEach((v, k) => typeof v === "string" && q.append(k, v));
       location.replace(location.pathname + "?" + q.toString());
     };
+    // 표의 줄 「저장」은 폼을 보내지 않고 저장한다: 저장하지 않은 줄이 하나도 남지 않으면 그 폼은 떠나도 된다
+    const onRowClean = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      const form = id ? document.getElementById(id) : null;
+      if (form instanceof HTMLFormElement && !document.querySelector(`[data-unsaved="${id}"]`)) dirty.delete(form);
+    };
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
@@ -140,6 +146,7 @@ export function InputGuard() {
     window.addEventListener("input", onInput, true);
     window.addEventListener("change", onInput, true);
     window.addEventListener("submit", onSubmit as EventListener, true);
+    window.addEventListener("p8:rowclean", onRowClean);
     document.addEventListener("click", onClick, true);
     window.addEventListener("beforeunload", onUnload);
     nv?.addEventListener("navigate", onTraverse as EventListener);
@@ -151,6 +158,7 @@ export function InputGuard() {
       window.removeEventListener("input", onInput, true);
       window.removeEventListener("change", onInput, true);
       window.removeEventListener("submit", onSubmit as EventListener, true);
+      window.removeEventListener("p8:rowclean", onRowClean);
       document.removeEventListener("click", onClick, true);
       window.removeEventListener("beforeunload", onUnload);
     };
