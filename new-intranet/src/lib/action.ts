@@ -63,6 +63,8 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
     return await fn();
   } catch (e) {
     unstable_rethrow(e);
+    // 저장이 실패했으면 한 번용 표를 돌려놓는다. 같은 화면에서 고쳐 다시 누를 수 있어야 한다(「이미 등록」이라고 답하지 않게)
+    if (fd) await release(fd);
     const back = await comingFrom(fallback);
     if (e instanceof FormError) redirect(withMsg(back, e.message, "error"));
     console.error("[action]", e);
@@ -88,13 +90,30 @@ async function ensureTable() {
   ensured = true;
 }
 
-/** 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 쓰였으면 false(두 번째 전송). */
+/** 이번 요청이 차지한 한 번용 표. 저장이 실패하면 run 이 이 표만 지운다(앞서 성공한 전송의 표는 건드리지 않는다) */
+const claimed = new WeakMap<FormData, string>();
+async function release(fd: FormData) {
+  const t = claimed.get(fd);
+  if (!t) return;
+  claimed.delete(fd);
+  try {
+    await exec("DELETE FROM app_submit_token WHERE token = ?", [t]);
+  } catch (e) {
+    console.error("[once]", e);
+  }
+}
+
+/**
+ * 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 쓰였으면 false(두 번째 전송).
+ * 화면에는 <Once />를 넣고, 저장 동작은 run 안에서 이 함수를 부른다. 뒤이은 저장이 실패하면 run 이 표를 돌려놓는다.
+ */
 export async function firstTime(fd: FormData): Promise<boolean> {
   const t = String(fd.get("_once") ?? "");
   if (!/^[0-9a-f-]{36}$/.test(t)) return true;
   try {
     await ensureTable();
     await exec("INSERT INTO app_submit_token (token, created_at) VALUES (?, ?)", [t, nowKst()]);
+    claimed.set(fd, t);
     if (Math.random() < 0.02) await exec("DELETE FROM app_submit_token WHERE created_at < DATE_SUB(?, INTERVAL 2 DAY)", [nowKst()]);
     return true;
   } catch (e) {
