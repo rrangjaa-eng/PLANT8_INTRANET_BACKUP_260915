@@ -38,6 +38,24 @@ export function orderSql(sort: Sort | undefined, cols: Record<string, string>, f
     .join(", ");
 }
 
+/**
+ * 「일부만 적어도 찾기」(LIKE)에 넣을 값. 검색어 안의 % 와 _ 는 글자 그대로 찾는다
+ * (예전에는 "_" 나 "%" 만 적으면 조건이 없는 것처럼 전부 나왔다).
+ */
+export const likeOf = (v: string) => `%${v.trim().replace(/[\\%_]/g, "\\$&")}%`;
+
+/**
+ * 띄어쓰기를 무시하고 찾기 (사용자 결정 2026-11-26): "LGCNS" 로 "LG CNS" 를, "LG CNS" 로 "LGCNS" 를 찾는다.
+ * 조건은 looseSql(칸), 값은 looseOf(검색어)로 짝지어 쓴다.
+ */
+export const looseSql = (col: string) => `REPLACE(COALESCE(${col}, ''), ' ', '') LIKE ?`;
+export const looseOf = (v: string) => `%${v.replace(/\s+/g, "").replace(/[\\%_]/g, "\\$&")}%`;
+
+/** 시작일·종료일을 거꾸로 넣었으면 바꿔서 돌려준다 (한 건도 안 나오는 대신 그 기간을 찾는다) */
+export function orderRange<T>(from: T | null, to: T | null, cmp: (a: T, b: T) => number): [T | null, T | null] {
+  return from && to && cmp(from, to) > 0 ? [to, from] : [from, to];
+}
+
 /** 글자 칸: 앞뒤 빈칸을 떼고 빈 글자는 빈 값으로 */
 export const sqlText = (col: string) => `NULLIF(TRIM(${col}), '')`;
 /** "2026.09.01" · "2026-09-01" · "2026.09.01-2026.09.03"(기간은 시작일) 글자 칸을 날짜로 */

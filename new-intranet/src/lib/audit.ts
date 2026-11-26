@@ -4,7 +4,7 @@
  * 기록을 남기지 못해도 본래 저장은 그대로 끝나게 한다(오류는 서버 로그에만).
  */
 import { exec, nowKst, one, rows, type Db, pool } from "./db";
-import { orderSql, type Sort } from "./sort";
+import { likeOf, orderSql, type Sort } from "./sort";
 
 export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "login";
 type Actor = { neo_id: string; neo_name?: string | null };
@@ -129,9 +129,11 @@ function where(f: AuditFilter) {
   if (f.actor) (w.push("actor_id = ?"), p.push(f.actor));
   if (f.pro) (w.push("pro_num = ?"), p.push(f.pro));
   if (f.num) (w.push("target_num = ?"), p.push(f.num));
-  if (f.q) (w.push("(title LIKE ? OR detail LIKE ?)"), p.push(`%${f.q}%`, `%${f.q}%`));
-  if (f.from) (w.push("created_at >= ?"), p.push(`${f.from} 00:00:00`));
-  if (f.to) (w.push("created_at <= ?"), p.push(`${f.to} 23:59:59`));
+  if (f.q) (w.push("(title LIKE ? OR detail LIKE ?)"), p.push(likeOf(f.q), likeOf(f.q)));
+  // 기간을 거꾸로 넣었으면 바꿔서 찾는다
+  const [from, to] = f.from && f.to && f.from > f.to ? [f.to, f.from] : [f.from, f.to];
+  if (from) (w.push("created_at >= ?"), p.push(`${from} 00:00:00`));
+  if (to) (w.push("created_at <= ?"), p.push(`${to} 23:59:59`));
   return { sql: w.join(" AND "), params: p };
 }
 

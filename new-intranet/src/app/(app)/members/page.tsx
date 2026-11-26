@@ -17,7 +17,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   await requireAdminTeam(); // 관리팀 계정만 (사용자 결정 2026-11-26: 대표 계정이 팀·비밀번호를 바꿔 관리팀 전용 화면에 들어갈 수 있었다)
   const q = sp(await searchParams);
   const sort = parseSort(q, MEMBER_SORT);
-  const list = await listMembers(q.q ?? "", sort);
+  const list = await listMembers(sort);
   const keep = sortParams(sort);
   const back = "/members" + qs(keep);
   const sc: SortCtx = { base: "/members", params: {}, sort };

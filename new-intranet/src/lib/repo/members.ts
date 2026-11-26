@@ -21,13 +21,8 @@ export const MEMBER_SORT: Record<string, string> = {
   enter: "enter_date",
 };
 
-export async function listMembers(q = "", sort?: Sort): Promise<(Member & { enter_date: string | null })[]> {
-  const like = `%${q}%`;
-  return rows(
-    `SELECT ${COLS}, enter_date FROM fone_member
-     WHERE (? = '' OR neo_name LIKE ? OR neo_id LIKE ?) ORDER BY ${orderSql(sort, MEMBER_SORT, "neo_no DESC")}`,
-    [q, like, like],
-  );
+export async function listMembers(sort?: Sort): Promise<(Member & { enter_date: string | null })[]> {
+  return rows(`SELECT ${COLS}, enter_date FROM fone_member ORDER BY ${orderSql(sort, MEMBER_SORT, "neo_no DESC")}`);
 }
 
 export const writerOptions = () => rows<{ neo_id: string; neo_name: string }>(

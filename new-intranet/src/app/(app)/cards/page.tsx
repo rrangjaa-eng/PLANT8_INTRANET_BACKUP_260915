@@ -6,9 +6,9 @@ import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, withMsg, won } from "@/lib/form";
 import { toIso } from "@/lib/dates";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
-import { CARD_GENERAL, CARD_SORT, cardTeamOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
+import { CARD_GENERAL, CARD_SORT, cardTeamOptions, cardUserOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
-import { getProject } from "@/lib/repo/projects";
+import { eventDateOf, getProject } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { getSettings } from "@/lib/settings";
@@ -30,15 +30,18 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
     start_date: toIso(q.start_date) || undefined,
     end_date: toIso(q.end_date) || undefined,
     search: q.search,
+    text: q.text,
+    user: q.user,
     card: q.card,
     kind: q.kind === "event" || (CARD_GENERAL as readonly string[]).includes(q.kind ?? "") ? q.kind : undefined,
   };
   const sort = parseSort(q, CARD_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
-  const [{ list, total, money }, cards, teams, eventRaw] = await Promise.all([
+  const [{ list, total, money }, cards, teams, users, eventRaw] = await Promise.all([
     listCardUses(f, me, (page - 1) * PER, PER, sort),
     listCards(),
     cardTeamOptions(me),
+    cardUserOptions(me),
     f.event_num ? getProject(Number(f.event_num)) : undefined,
   ]);
   // 볼 수 없는 프로젝트 번호로 들어오면 「#번호만 보는 중」처럼 그 번호가 있는 듯 보이지 않게, 권한 안내와 함께 전체 목록으로 보낸다
@@ -67,6 +70,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <label>from<input type="date" name="start_date" defaultValue={f.start_date ?? ""} /></label>
         <label>to<input type="date" name="end_date" defaultValue={f.end_date ?? ""} /></label>
         <label>행사명<input name="search" defaultValue={f.search ?? ""} size={14} maxLength={100} /></label>
+        <label>업체·사용 내용<input name="text" defaultValue={f.text ?? ""} size={14} maxLength={100} /></label>
+        <label>사용자<select name="user" defaultValue={f.user ?? ""}><option value="">전체</option>{[...new Set([...users, f.user ?? ""].filter(Boolean))].map((u) => <option key={u}>{u}</option>)}</select></label>
         <label>카드<select name="card" defaultValue={f.card ?? ""}><option value="">전체</option>{cards.map((c) => <option key={c.num} value={c.card_num ?? ""}>{c.card_name}</option>)}</select></label>
         {f.event_num && <input type="hidden" name="event_num" value={f.event_num} />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
@@ -99,8 +104,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                   <td>{c.cate1_name}{c.cate2_name ? <span className="sub">{c.cate2_name}</span> : null}</td><td className="nowrap">{showDates(c.used_date)}</td>
                   <td className="wrap">{canEdit ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>
                   <td>{cards.find((k) => k.card_num === c.card_gbn)?.card_name ?? c.card_gbn}</td>
-                  <td className="nowrap">{c.writer}</td><td className="nowrap">{c.used_name}</td><td className="nowrap">{showDates(c.event_date)}</td>
-                  <td className="wrap">{c.event_num ? <Link href={`/projects/${c.event_num}/lines`}>{c.event_tit}</Link> : c.event_tit}</td>
+                  <td className="nowrap">{c.writer}</td><td className="nowrap">{c.used_name}</td><td className="nowrap">{showDates(c.project_name != null ? eventDateOf(c.project_date) : c.event_date)}</td>
+                  <td className="wrap">{c.event_num ? <Link href={`/projects/${c.event_num}/lines`}>{c.project_name ?? c.event_tit}</Link> : c.event_tit}</td>
                   <td className="n">{won(c.used_money)}</td>
                   <td className="wrap">{c.used_remark}</td>
                   <td>

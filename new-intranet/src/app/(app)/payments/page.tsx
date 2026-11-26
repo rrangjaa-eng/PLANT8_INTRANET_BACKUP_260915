@@ -4,12 +4,12 @@ import { PopLink } from "@/components/Pop";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, won } from "@/lib/form";
-import { isAdminTeam, isMgmt } from "@/lib/roles";
+import { canSeeProject, isAdminTeam, isMgmt } from "@/lib/roles";
 import { LINE_STATUS, paymentActions } from "@/lib/rules";
 import { getSettings } from "@/lib/settings";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
-import { projectYears } from "@/lib/repo/projects";
+import { getProject, projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { PaymentButtons } from "@/components/PaymentButtons";
@@ -40,9 +40,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const PER = st.perPayments;
   const thisYear = String(new Date(Date.now() + 9 * 3600e3).getUTCFullYear());
   const f: PaymentFilter = {
-    // 주소에 년도가 없으면 올해(한 프로젝트만 볼 때는 전체), "전체"는 all
-    gyear: q.gyear === undefined || q.gyear === "" ? (idOf(q.pro_num) ? "all" : thisYear) : q.gyear,
-    team: q.team,
+    // 주소에 년도가 없으면 올해(한 프로젝트만 볼 때는 전체), "전체"는 all.
+    // P.NO로 찾을 때는 년도 칸과 상관없이 모든 해에서 찾는다 (사용자 결정 2026-11-26). 년도 칸도 「전체」로 보여 준다
+    gyear: q.search ? "all" : q.gyear === undefined || q.gyear === "" ? (idOf(q.pro_num) ? "all" : thisYear) : q.gyear,
     subteam: q.subteam,
     partner: q.partner,
     writer: q.writer,
@@ -53,11 +53,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   };
   const sort = parseSort(q, PAYMENT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
-  const [{ list, total }, opt, years] = await Promise.all([
+  const [{ list, total }, opt, years, onlyRaw] = await Promise.all([
     listPayments(f, me, (page - 1) * PER, PER, sort),
     paymentFilterOptions(me),
     projectYears(Number(thisYear)),
+    f.pro_num ? getProject(Number(f.pro_num)) : undefined,
   ]);
+  // 「프로젝트 #362만 보는 중」의 362는 안에서 쓰는 번호라 프로젝트 번호([26234])와 헷갈린다. 볼 수 있는 프로젝트면 행사명을 보여 준다
+  const onlyName = onlyRaw && canSeeProject(me, onlyRaw) ? (onlyRaw.project_name ?? "").trim() : "";
   // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 지급요청에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다)
   const withPicked = (xs: string[], v?: string) => (v && !xs.includes(v) ? [...xs, v] : xs);
   const writerOpts = f.writer && !opt.writers.some((w) => w.neo_id === f.writer) ? [...opt.writers, { neo_id: f.writer, neo_name: f.writer }] : opt.writers;
@@ -85,7 +88,6 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         </label>
         {mgmt && (
           <>
-            <label>국<select name="team" defaultValue={f.team ?? ""}><option value="">전체</option>{withPicked(opt.teams, f.team).map((t) => <option key={t}>{t}</option>)}</select></label>
             <label>팀<select name="subteam" defaultValue={f.subteam ?? ""}><option value="">전체</option>{withPicked(opt.subteams, f.subteam).map((t) => <option key={t}>{t}</option>)}</select></label>
           </>
         )}
@@ -114,7 +116,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/payments">초기화</Link>
       </form>
-      <p className="muted">{total.toLocaleString()}건{f.pro_num ? <> · 프로젝트 #{f.pro_num}만 보는 중 <Link href="/payments">전체 보기</Link></> : null}</p>
+      <p className="muted">{total.toLocaleString()}건{f.pro_num ? <> · {onlyName ? <>「{onlyName}」 프로젝트</> : "한 프로젝트"}만 보는 중 <Link href="/payments">전체 보기</Link></> : null}</p>
       <div className="tbl-wrap">
         <table>
           <thead>
@@ -159,7 +161,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 <td className="c"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["delete"]} /></td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={13} className="c muted">{filtered ? "조건에 맞는 지급요청이 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 지급요청이 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={13} className="c muted">{filtered ? f.gyear === "all" ? "조건에 맞는 지급요청이 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 지급요청이 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 지급요청이 없습니다."}</td></tr>}
           </tbody>
         </table>
       </div>

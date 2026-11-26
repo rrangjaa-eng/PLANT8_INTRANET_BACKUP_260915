@@ -6,7 +6,7 @@ import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { ledgerCalc, signed, yearOfDate, type LedgerCalc } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
-import { findForLedger, listLedger, type LedgerRow } from "@/lib/repo/ledger";
+import { findForLedger, LEDGER_FIND_MAX, listLedger, type LedgerRow } from "@/lib/repo/ledger";
 import { parseInvoices, projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { MoneyInput } from "@/components/MoneyInput";
@@ -115,7 +115,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
               <table className="ledger-find">
                 <thead><tr><th>번호</th><th>행사명</th><th>행사일</th><th>시스템 매출</th><th>시스템 비용</th><th>회계 원장 매출</th><th>회계 원장 비용</th><th>비용 메모</th><th>넣기</th></tr></thead>
                 <tbody>
-                  {found.map((r) => {
+                  {found.slice(0, LEDGER_FIND_MAX).map((r) => {
                     const c = calcOf(r, year);
                     const { code, rest } = listCode(r.project_name);
                     const id = `add-${r.pro_num}`;
@@ -138,6 +138,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                       </tr>
                     );
                   })}
+                  {found.length > LEDGER_FIND_MAX && <tr><td colSpan={9} className="c muted">맞는 프로젝트가 더 있습니다. {year}년에 가까운 {LEDGER_FIND_MAX}건만 보여 드립니다. 행사명이나 번호를 더 자세히 적어 다시 찾아 주세요.</td></tr>}
                   {!found.length && <tr><td colSpan={9} className="c muted">「{find}」에 맞는 프로젝트가 없거나, 이미 {year}년 대조표에 들어 있습니다.</td></tr>}
                 </tbody>
               </table>

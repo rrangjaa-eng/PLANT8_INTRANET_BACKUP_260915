@@ -1,7 +1,7 @@
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
 import { lineAmounts } from "../rules";
 import { resolveCategory } from "./masters";
-import { orderSql, sqlText, type Sort } from "../sort";
+import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
 export type Line = {
   num: number;
@@ -52,7 +52,7 @@ export async function listLines(proNum: number, f: LineFilter = {}, sort?: Sort)
     if (/^\d+$/.test(f.cate2)) (w.push("cate2_num = ?"), p.push(Number(f.cate2)));
     else (w.push("cate2_name = ?"), p.push(f.cate2));
   }
-  if (f.company) (w.push("quo_company LIKE ?"), p.push(`%${f.company}%`));
+  if (f.company) (w.push(looseSql("quo_company")), p.push(looseOf(f.company)));
   return rows<Line>(`SELECT * FROM QUOTATION_LINE WHERE ${w.join(" AND ")} ORDER BY ${orderSql(sort, LINE_SORT, "num DESC")}`, p);
 }
 

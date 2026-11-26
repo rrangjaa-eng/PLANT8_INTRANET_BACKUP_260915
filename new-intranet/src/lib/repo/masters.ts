@@ -1,5 +1,5 @@
 import { exec, one, pool, rows, tx, type Db } from "../db";
-import { orderSql, sqlText, type Sort } from "../sort";
+import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
 /* ───── 클라이언트 fone_client ───── */
 export type Client = { num: number; partner_name: string | null; partner_id: string | null };
@@ -10,8 +10,8 @@ export const listClients = (q = "", sort?: Sort) =>
   rows<Client & { projects: number }>(
     `SELECT c.num, c.partner_name, c.partner_id,
             (SELECT COUNT(*) FROM fone_project p WHERE p.client = c.partner_id) AS projects
-     FROM fone_client c WHERE (? = '' OR c.partner_name LIKE ? OR c.partner_id LIKE ?) ORDER BY ${orderSql(sort, CLIENT_SORT, "c.num DESC")}`,
-    [q, `%${q}%`, `%${q}%`],
+     FROM fone_client c WHERE (? = '' OR ${looseSql("c.partner_name")} OR ${looseSql("c.partner_id")}) ORDER BY ${orderSql(sort, CLIENT_SORT, "c.num DESC")}`,
+    [q, looseOf(q), looseOf(q)],
   );
 export const getClient = (num: number) => one<Client>("SELECT * FROM fone_client WHERE num = ?", [num]);
 export const insertClient = (name: string, id: string) =>
@@ -54,15 +54,20 @@ export const PARTNER_SORT: Record<string, string> = {
   holder: "(SELECT NULLIF(TRIM(X.holder), '') FROM app_partner_account X WHERE X.partner_num = P.num)",
 };
 
+/** 업체 찾기: 업체명·담당자·예금주 일부 (예금주는 나눠 둔 표의 값, 아직 못 나눈 옛 자료는 계좌 한 줄에서 찾는다. 사용자 결정 2026-11-26) */
+const PARTNER_FIND = `(? = '' OR ${looseSql("P.company")} OR ${looseSql("P.contact_name")}
+  OR EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${looseSql("X.holder")})
+  OR (NOT EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num) AND ${looseSql("P.account_number")}))`;
+const partnerFind = (q: string) => [q, looseOf(q), looseOf(q), looseOf(q), looseOf(q)];
+
 export const listPartners = (q = "", offset = 0, limit = 30, sort?: Sort) =>
-  rows<Partner>(`SELECT P.* FROM fone_partners P WHERE (? = '' OR P.company LIKE ?) ORDER BY ${orderSql(sort, PARTNER_SORT, "P.num DESC")} LIMIT ?, ?`, [
-    q,
-    `%${q}%`,
+  rows<Partner>(`SELECT P.* FROM fone_partners P WHERE ${PARTNER_FIND} ORDER BY ${orderSql(sort, PARTNER_SORT, "P.num DESC")} LIMIT ?, ?`, [
+    ...partnerFind(q),
     offset,
     limit,
   ]);
 export const countPartners = async (q = "") =>
-  (await one<{ n: number }>("SELECT COUNT(*) n FROM fone_partners WHERE (? = '' OR company LIKE ?)", [q, `%${q}%`]))?.n ?? 0;
+  (await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_partners P WHERE ${PARTNER_FIND}`, partnerFind(q)))?.n ?? 0;
 export const getPartner = (num: number) => one<Partner>("SELECT * FROM fone_partners WHERE num = ?", [num]);
 /** 지급요청서의 예금주·계좌 자동 채움: 업체명이 정확히 같은 등록 업체 모두 (같은 이름이 여럿이면 화면에서 고르게 한다) */
 export const partnersByCompany = (company: string) =>
