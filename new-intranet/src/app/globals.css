@@ -104,9 +104,9 @@ td.row-actions > * { display: inline-block; margin: 1px 2px 1px 0; vertical-alig
 /* 표: 12px, 가운데 정렬. 이름·날짜·상태가 글자 중간에서 잘리지 않게 낱말 단위로만 줄바꿈하고, 넘칠 때만 낱말을 쪼갠다 */
 .tbl-wrap { overflow-x: auto; background: var(--surface); }
 table { border-collapse: collapse; width: 100%; font-size: 12px; line-height: 17px; color: #222; }
-th, td { padding: 4px 3px; border: 1px solid #d0d0d0; text-align: center; vertical-align: middle; word-break: keep-all; overflow-wrap: break-word; }
+th, td { padding: 4px 3px; border: 1px solid var(--cell); text-align: center; vertical-align: middle; word-break: keep-all; overflow-wrap: break-word; }
 tbody tr:hover > td { background-image: linear-gradient(rgba(60,141,188,.09), rgba(60,141,188,.09)); }
-th { background: var(--th); color: #222; font-weight: 700; padding: 7px 3px; }
+th { background: var(--th); color: #222; font-weight: 700; padding: 7px 3px; border-color: var(--cell-th); }
 .tbl-cyan th, table.tbl-cyan th { background: var(--th-cyan); color: #06303f; padding: 5px 3px; }
 th.gold { background: var(--th-gold); color: #fff; }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -278,7 +278,7 @@ input.bad, input[pattern]:user-invalid { border-color: #c0143c; background: #fff
 td .sub, th .sub { display: block; font-size: 11px; font-weight: 400; color: #555; }
 tr.done td .sub { color: #444; }
 td b.cl { font-weight: 700; }
-th.grp { padding: 3px; border-bottom-color: #b5b5b5; }
+th.grp { padding: 3px; border-bottom-color: var(--cell-grp); }
 /* 승인 상태: 글자만으로도 구분되게 승인은 초록 굵게, 미승인은 회색 */
 .chip.yes { color: #1e7a12; font-weight: 700; white-space: nowrap; }
 .chip.no { color: #6b6b6b; white-space: nowrap; }
@@ -692,3 +692,12 @@ td.n.plus { color: #1e7a12; }
   .m-page table.entry td:last-child { grid-column: 1 / -1; }
   .m-page table.entry tbody tr:hover > td { background-image: none; }
 }
+
+/* ───── 표 선을 옅게 (사용자 결정 2026-11-27: 「옅은 격자」, 줄 높이 그대로, 모든 목록 표) ─────
+   칸마다 두른 선(#d0d0d0)이 글자만큼 눈에 들어와 화면이 답답해 보였다. 격자 모양·칸 여백은 그대로 두고 선 색만 옅게 한다.
+   직접 적는 표(페이먼트 줄·견적 줄·법인카드 여러 줄·세금 구분·대조표·결재란)와 인쇄는 예전 선 그대로다. */
+:root { --cell: #ececec; --cell-th: #dedede; --cell-grp: #dedede; --cell-total: rgba(255,255,255,.55); --cell-done: #cdcdcd; }
+.lines-tbl, .entry-tbl, table.entry, .taxrules, table.ledger-tbl, table.ledger-find, table.sign { --cell: #d0d0d0; --cell-th: #d0d0d0; --cell-grp: #b5b5b5; --cell-total: #d0d0d0; --cell-done: #d0d0d0; }
+:where(tr.total, tfoot) td { border-color: var(--cell-total); } /* :where 로 무게를 낮춰 인쇄 문서의 선 규칙을 덮지 않게 */
+:where(tr.done) td { border-color: var(--cell-done); }
+@media print { :root { --cell: #d0d0d0; --cell-th: #d0d0d0; --cell-grp: #b5b5b5; --cell-total: #d0d0d0; --cell-done: #d0d0d0; } }
