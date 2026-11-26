@@ -3,7 +3,7 @@ import type { Member } from "@/lib/roles";
 import { PAYMENT_BODY, type Payment } from "@/lib/repo/payments";
 import { verOf } from "@/lib/action";
 import { ConfirmButton } from "./Confirm";
-import { decidePayment, removePayment } from "@/app/(app)/payments/actions";
+import { decidePayment, removePayment, savePayDue } from "@/app/(app)/payments/actions";
 import { DelButton } from "./DelButton";
 import { ReasonPick } from "./ReasonPick";
 
@@ -27,7 +27,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
   me: Member; p: Payment; back: string; only?: PaymentAction[]; compact?: boolean; reasons: readonly string[];
   /** 관리팀 승인 폼의 id: 표의 다른 칸에 둔 지급예정일 칸(form 속성)을 이 승인과 함께 보낸다 */
   approveFormId?: string;
-  /** 관리팀 승인 단추 옆에 지급예정일 칸을 함께 그린다(지급요청서 화면). 값은 미리 넣어 둘 날짜 */
+  /** 관리팀 승인 단추 옆에 지급예정일 칸과 「지급예정일 저장」(승인 없이 날짜만)을 함께 그린다(지급요청서 화면). 값은 미리 넣어 둘 날짜 */
   dueDefault?: string;
 }) {
   const acts = paymentActions(me, p).filter((a) => !only || only.includes(a));
@@ -64,7 +64,10 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             <input type="hidden" name="back" value={back} />
             <input type="hidden" name="_seen" value={verOf(p, PAYMENT_BODY)} />
             {a === "adminApprove" && dueDefault !== undefined ? (
-              <label>지급예정일 <input type="date" name="due_date" defaultValue={dueDefault} min="1990-01-01" max="2100-12-31" /></label>
+              <>
+                <label>지급예정일 <input type="date" name="due_date" defaultValue={dueDefault} min="1990-01-01" max="2100-12-31" /></label>
+                <button className={size} type="submit" formAction={savePayDue}>지급예정일 저장</button>
+              </>
             ) : null}
             <ConfirmButton message={`${LABEL[a]} 하시겠습니까?`} className={`${size} ok`} title={LABEL[a]}>{name(a)}</ConfirmButton>
           </form>
