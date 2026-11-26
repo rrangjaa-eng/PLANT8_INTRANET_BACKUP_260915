@@ -181,7 +181,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <div className="row-actions">
           <PrintButton />
           <Link className="btn pop-hide" href={linesPage}>페이먼트로</Link>
-          <Link className="btn pop-hide" href="/payments">지급요청 목록</Link>
+          <Link className="btn pop-hide" href="/payments">페이먼트 목록</Link>
           <PopClose />
         </div>
       </div>

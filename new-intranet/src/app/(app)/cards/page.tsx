@@ -65,7 +65,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       </div>
       <Flash q={q} />
       <FilterFold id="ff-cards" on={filtered} />
-      <form className="panel filters" method="get">
+      <form className="panel filters one" method="get">
         <label>구분<select name="kind" defaultValue={f.kind ?? ""}><option value="">전체</option><option value="event">행사관련 사용내역</option>{CARD_GENERAL.map((k) => <option key={k}>{k}</option>)}</select></label>
         <label>사용한 팀<select name="team" defaultValue={f.team ?? ""}><option value="">전체</option>{teamOptions.map((t) => <option key={t}>{t}</option>)}</select></label>
         <label>날짜 기준<select name="date_type" defaultValue={f.date_type ?? "used_date"}><option value="used_date">사용일</option><option value="app_date">등록일</option></select></label>
@@ -79,10 +79,12 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/cards">초기화</Link>
+        <span className="f-count"><b>{total.toLocaleString()}건</b><span>합계 <b>{won(money)}</b></span></span>
       </form>
-      <div className="stats">
-        <div className="stat"><span>건수</span><b>{total.toLocaleString()}건</b></div>
-        <div className="stat"><span>사용 금액 합계</span><b>{won(money)}</b></div>
+      {/* 건수·합계는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 칸에 보인다 (사용자 결정 2026-11-27) */}
+      <div className={f.event_num ? "stats" : "stats f-count-m"}>
+        <div className="stat f-count-m"><span>건수</span><b>{total.toLocaleString()}건</b></div>
+        <div className="stat f-count-m"><span>사용 금액 합계</span><b>{won(money)}</b></div>
         {f.event_num && (
           <div className="stat">
             <span>행사</span>

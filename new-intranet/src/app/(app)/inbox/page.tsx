@@ -80,7 +80,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       {nothing && (
         <div className="panel inbox-empty">
           <p>지금 결재할 것이 없습니다.</p>
-          <div className="row-actions"><Link className="btn" href="/projects">프로젝트 보기</Link><Link className="btn" href="/payments">지급요청 보기</Link></div>
+          <div className="row-actions"><Link className="btn" href="/projects">프로젝트 보기</Link><Link className="btn" href="/payments">페이먼트 보기</Link></div>
         </div>
       )}
 
@@ -103,7 +103,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
               </li>
             ))}
           </ul>
-          {payMore && <p className="muted">한 번에 {MAX}건까지만 보입니다. 나머지는 <Link href="/payments">지급요청 목록</Link>의 「결재 구분」으로 찾아 주세요.</p>}
+          {payMore && <p className="muted">한 번에 {MAX}건까지만 보입니다. 나머지는 <Link href="/payments">페이먼트 목록</Link>의 「결재 구분」으로 찾아 주세요.</p>}
         </section>
       )}
 

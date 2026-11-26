@@ -114,7 +114,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       </div>
       <Flash q={q} />
       <FilterFold id="ff-projects" on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== thisYear : !!v))} />
-      <form className="panel filters" method="get">
+      <form className="panel filters one" method="get">
         <label>년도
           <select name="gyear" defaultValue={f.gyear}>
             <option value="all">전체</option>
@@ -152,8 +152,10 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/projects">초기화</Link>
+        <span className="f-count"><b>{total.toLocaleString()}건</b></span>
       </form>
-      <p className="muted">{total.toLocaleString()}건</p>
+      {/* 건수는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 줄에 보인다 (사용자 결정 2026-11-27) */}
+      <p className="muted f-count-m">{total.toLocaleString()}건</p>
 
       <div className="tbl-wrap m-cards m-projects">
         <table>
