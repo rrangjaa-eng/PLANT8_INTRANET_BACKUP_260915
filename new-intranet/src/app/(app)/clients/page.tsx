@@ -1,3 +1,4 @@
+import { requireUser } from "@/lib/session";
 import { CLIENT_SORT, listClients, getClient } from "@/lib/repo/masters";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -9,6 +10,8 @@ import { removeClient, saveClient } from "./actions";
 import { DelButton } from "@/components/DelButton";
 
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // 화면 틀(layout)의 로그인 확인만 믿으면 안 된다: 틀과 화면이 따로 그려져, 로그인하지 않은 요청에도 목록(계좌번호 포함)이 응답에 실려 나간다
+  await requireUser();
   const q = sp(await searchParams);
   const sort = parseSort(q, CLIENT_SORT);
   const list = await listClients(q.q ?? "", sort);

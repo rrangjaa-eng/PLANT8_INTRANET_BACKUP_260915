@@ -1,11 +1,11 @@
 "use server";
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
-import { requireMgmt, startSession } from "@/lib/session";
-import { activeMgmtCount, deleteMember, getMemberById, insertMember, setPassword, updateMember, getMemberByNo } from "@/lib/repo/members";
+import { requireAdminTeam, startSession } from "@/lib/session";
+import { activeAdminCount, deleteMember, getMemberById, insertMember, setPassword, updateMember, getMemberByNo } from "@/lib/repo/members";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
-import { teamOfSubteam } from "@/lib/roles";
+import { isAdminTeam, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf, type Settings } from "@/lib/settingsRules";
 
@@ -38,12 +38,12 @@ function checkPass(pass: string, min: number) {
   if (Buffer.byteLength(pass, "utf8") > 72) throw new FormError("비밀번호가 너무 깁니다. 72자(한글은 24자) 안으로 해 주세요.");
 }
 
-const LAST = "로그인할 수 있는 경영관리 계정이 하나도 남지 않게 됩니다. 직원 관리를 할 사람이 없어지므로 막았습니다. 다른 경영관리 계정을 먼저 만들어 주세요.";
+const LAST = "로그인할 수 있는 관리팀 계정이 하나도 남지 않게 됩니다. 직원 관리를 할 사람이 없어지므로 막았습니다. 다른 관리팀 계정을 먼저 만들어 주세요.";
 
 export async function saveMember(fd: FormData) {
   return run(fd, async () => {
     const back = backTo(fd, "/members");
-    const me = await requireMgmt();
+    const me = await requireAdminTeam();
     const no = num(fd, "neo_no");
     const st = await getSettings();
     const cur = no ? await getMemberByNo(no) : undefined;
@@ -52,11 +52,12 @@ export async function saveMember(fd: FormData) {
     if (pass) checkPass(pass, st.passMin);
     if (no) {
       if (!cur) redirect(withMsg(back, "이미 삭제된 직원입니다.", "error"));
-      const stays = v.neo_team === "경영관리" && v.neo_auth !== 0;
-      // 자기 계정을 막거나 경영관리에서 빼면 저장하자마자 이 화면에서 쫓겨난다 (자기 계정 삭제를 막는 것과 같은 까닭)
+      // 직원현황은 관리팀 계정만 쓴다 (사용자 결정 2026-11-26: 대표 계정도 쓰지 않는다)
+      const stays = isAdminTeam({ ...cur, neo_subteam: v.neo_subteam }) && v.neo_auth !== 0;
+      // 자기 계정을 막거나 관리팀에서 빼면 저장하자마자 이 화면에서 쫓겨난다 (자기 계정 삭제를 막는 것과 같은 까닭)
       if (!stays && no === me.neo_no)
-        throw new FormError("자기 계정은 로그인을 막거나 경영관리 밖의 팀으로 옮길 수 없습니다. 다른 경영관리 직원에게 부탁해 주세요.");
-      if (!stays && (await activeMgmtCount(no)) === 0) throw new FormError(LAST);
+        throw new FormError("자기 계정은 로그인을 막거나 관리팀 밖의 팀으로 옮길 수 없습니다. 다른 관리팀 직원에게 부탁해 주세요.");
+      if (!stays && (await activeAdminCount(no)) === 0) throw new FormError(LAST);
       await updateMember(no, v);
       if (pass) await setPassword(cur.neo_id, pass);
       // 내 비밀번호를 바꿨으면 다른 기기의 로그인은 끊기고, 지금 이 기기는 이어 준다
@@ -77,12 +78,12 @@ export async function saveMember(fd: FormData) {
 export async function removeMember(fd: FormData) {
   return run(fd, async () => {
     const back = backTo(fd, "/members");
-    const me = await requireMgmt();
+    const me = await requireAdminTeam();
     const no = num(fd, "neo_no");
     if (no === me.neo_no) throw new FormError("자기 계정은 삭제할 수 없습니다.");
     const cur = await getMemberByNo(no);
     if (!cur) redirect(withMsg(back, "이미 삭제된 직원입니다."));
-    if ((await activeMgmtCount(no)) === 0) throw new FormError(LAST);
+    if ((await activeAdminCount(no)) === 0) throw new FormError(LAST);
     await deleteMember(no);
     await audit(me, { kind: "member", action: "삭제", num: no, title: `${cur.neo_name} (${cur.neo_id})`, before: cur });
     redirect(withMsg(back, `${cur.neo_name} 직원을 삭제했습니다. 이 직원이 등록한 프로젝트·지급요청은 그대로 남습니다.`));

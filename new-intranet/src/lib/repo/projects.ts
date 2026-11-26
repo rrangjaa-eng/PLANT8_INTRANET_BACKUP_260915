@@ -540,3 +540,31 @@ export async function openProjectsFor(m: Member) {
     w.params,
   );
 }
+
+export type FilterOptions = { writers: { neo_id: string; neo_name: string }[]; teams: string[]; subteams: string[] };
+
+/** 고르는 목록을 만든다: 값이 빈 것은 빼고 가나다순. 등록자는 직원 이름으로(없어진 계정은 아이디 그대로) */
+export function toFilterOptions(list: { writer: string | null; name: string | null; team: string | null; subteam: string | null }[]): FilterOptions {
+  const names = new Map<string, string>();
+  for (const r of list) {
+    const id = (r.writer ?? "").trim();
+    if (id && !names.has(id)) names.set(id, (r.name ?? "").trim() || id);
+  }
+  const uniq = (xs: (string | null)[]) => [...new Set(xs.map((x) => (x ?? "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
+  return {
+    writers: [...names].map(([neo_id, neo_name]) => ({ neo_id, neo_name })).sort((a, b) => a.neo_name.localeCompare(b.neo_name, "ko")),
+    teams: uniq(list.map((r) => r.team)),
+    subteams: uniq(list.map((r) => r.subteam)),
+  };
+}
+
+/**
+ * 프로젝트 검색 칸(국·팀·등록자)에 넣을 목록: 이 사람이 볼 수 있는 프로젝트에 실제로 있는 값만 (사용자 결정 2026-11-26).
+ * 전 직원·전 팀을 늘어놓으면, 다른 팀 사람을 골랐을 때 공통 프로젝트가 나와 「다른 팀 것이 보인다」는 오해가 생긴다.
+ */
+export async function projectFilterOptions(m: Member): Promise<FilterOptions> {
+  const w = where({ gyear: "all" }, m, "p");
+  return toFilterOptions(await rows(
+    `SELECT DISTINCT TRIM(p.writeid) writer, W.neo_name name, p.team team, p.subteam subteam
+     FROM fone_project p LEFT JOIN fone_member W ON W.neo_id = TRIM(p.writeid) WHERE ${w.sql}`, w.params));
+}

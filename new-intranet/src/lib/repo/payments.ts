@@ -4,7 +4,7 @@ import { isAdminTeam, isMgmt, requestLevel, type Member } from "../roles";
 import { LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { setLineStatus, type Line } from "./lines";
-import { logApproval } from "./projects";
+import { logApproval, toFilterOptions, type FilterOptions } from "./projects";
 import { getSettings } from "../settings";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
@@ -34,10 +34,11 @@ export type Payment = {
 };
 
 /** 작성자가 지금 속한 팀의 팀장 아이디. 로그인이 막힌 계정은 팀장으로 치지 않는다 (members.leaderIdForSubteam 과 같은 규칙) */
-const LEADER_NOW = `(SELECT L.neo_id FROM fone_member W JOIN fone_member L
+const LEADER_NOW_SQL = `(SELECT L.neo_id FROM fone_member W JOIN fone_member L
     ON L.neo_manager = CASE WHEN TRIM(W.neo_subteam) IN ('관리팀', '경영관리') THEN 'admin' WHEN TRIM(W.neo_subteam) = '대표' THEN 'ceo' ELSE TRIM(W.neo_subteam) END
    AND (L.neo_auth IS NULL OR L.neo_auth <> 0)
-  WHERE W.neo_id = A.pay_wirteid ORDER BY L.neo_no ASC LIMIT 1) AS leader_now`;
+  WHERE W.neo_id = A.pay_wirteid ORDER BY L.neo_no ASC LIMIT 1)`;
+const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now`;
 const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW} FROM QUOTATION_PAYMENT A`;
 
 export const getPayment = (num: number, db: Db = pool()) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ?`, [num], db);
@@ -105,12 +106,22 @@ function where(f: PaymentFilter, m: Member) {
     w.push("((B.team = ? AND B.subteam = ?) OR B.common_project = 'common')");
     p.push(m.neo_team ?? "", m.neo_subteam ?? "");
     // 열람 범위(사용자 결정 2026-11-25): 본인이 올린 것, 팀장은 자기 팀원이 올린 것, 그리고 내 결재를 기다리는 것
+    // 「내 결재를 기다리는 것」은 지금 내가 팀장 결재(승인·반려)를 할 수 있는 건만이다 (사용자 결정 2026-11-26).
+    // 결재가 끝난 건은 팀장 결재 칸에 내 이름이 남아 있어도 보이지 않는다 (예전에 팀장이었던 직원에게 남의 요청서가 계속 보였다).
     const team = leaderTeam(m);
-    if (team) (w.push("(A.pay_wirteid = ? OR A.REQ_MANAGER_ID = ? OR (SELECT W.neo_subteam FROM fone_member W WHERE W.neo_id = A.pay_wirteid LIMIT 1) = ?)"), p.push(m.neo_id, m.neo_id, team));
-    else (w.push("(A.pay_wirteid = ? OR A.REQ_MANAGER_ID = ?)"), p.push(m.neo_id, m.neo_id));
+    if (team) (w.push(`(A.pay_wirteid = ? OR ${AWAITS_ME} OR (SELECT W.neo_subteam FROM fone_member W WHERE W.neo_id = A.pay_wirteid LIMIT 1) = ?)`), p.push(m.neo_id, m.neo_id, team));
+    else (w.push(`(A.pay_wirteid = ? OR ${AWAITS_ME})`), p.push(m.neo_id, m.neo_id));
   }
   return { sql: w.join(" AND "), params: p };
 }
+
+/**
+ * 팀장 결재 칸에 적힌 사람(?)이 지금 이 건을 결재할 수 있는가 (rules.ts paymentActions 의 팀장 조건과 같다):
+ * 승인요청이 올라와 있고 관리팀·대표 승인 전이며, 팀장 승인 전이면 작성자의 지금 팀장이 따로 없을 때만.
+ */
+const AWAITS_ME = `(A.REQ_MANAGER_ID = ? AND (A.PAY_STATUS = 'Y' OR A.REQ_MANAGER = 'Y')
+  AND (A.REQ_ADMIN IS NULL OR A.REQ_ADMIN <> 'Y') AND (A.REQ_CEO IS NULL OR A.REQ_CEO <> 'Y')
+  AND (A.REQ_MANAGER = 'Y' OR COALESCE(${LEADER_NOW_SQL}, A.REQ_MANAGER_ID) = A.REQ_MANAGER_ID))`;
 
 /** 팀장이면 맡은 팀 이름(결재 역할 칸), 아니면 "" */
 function leaderTeam(m: Member) {
@@ -118,11 +129,15 @@ function leaderTeam(m: Member) {
   return (m.neo_manager ?? "").trim();
 }
 
+type Seen = Pick<Payment, "pay_wirteid" | "REQ_MANAGER_ID" | "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "leader_now">;
+
 /** 이 사람이 이 지급요청서를 볼 수 있는가 (목록과 같은 규칙. 프로젝트 열람 여부는 따로 projectFor 로 본다) */
-export function canSeePayment(m: Member, pay: Pick<Payment, "pay_wirteid" | "REQ_MANAGER_ID">, writerSubteam: string | null | undefined) {
+export function canSeePayment(m: Member, pay: Seen, writerSubteam: string | null | undefined) {
   if (isMgmt(m)) return true;
   const id = m.neo_id.trim();
-  if ((pay.pay_wirteid ?? "").trim() === id || (pay.REQ_MANAGER_ID ?? "").trim() === id) return true;
+  if ((pay.pay_wirteid ?? "").trim() === id) return true;
+  // 내 결재를 기다리는 것: 지금 내가 팀장 결재(승인·반려)를 할 수 있는 건만 (사용자 결정 2026-11-26)
+  if (paymentActions(m, pay).some((a) => a === "leaderApprove" || a === "leaderReject")) return true;
   const team = leaderTeam(m);
   return !!team && (writerSubteam ?? "").trim() === team;
 }
@@ -134,7 +149,7 @@ export async function writerSubteam(pay: Pick<Payment, "pay_wirteid">) {
 }
 
 /** 여러 지급요청서 가운데 이 사람이 열어 볼 수 있는 번호 */
-export async function visiblePaymentNums(m: Member, list: Pick<Payment, "num" | "pay_wirteid" | "REQ_MANAGER_ID">[]) {
+export async function visiblePaymentNums(m: Member, list: (Seen & Pick<Payment, "num">)[]) {
   if (isMgmt(m)) return new Set(list.map((x) => x.num));
   const ids = [...new Set(list.map((x) => x.pay_wirteid ?? "").filter(Boolean))];
   const teams = new Map<string, string | null>();
@@ -144,7 +159,7 @@ export async function visiblePaymentNums(m: Member, list: Pick<Payment, "num" | 
   return new Set(list.filter((x) => canSeePayment(m, x, teams.get(x.pay_wirteid ?? "") ?? null)).map((x) => x.num));
 }
 
-export async function paymentVisible(m: Member, pay: Pick<Payment, "pay_wirteid" | "REQ_MANAGER_ID">) {
+export async function paymentVisible(m: Member, pay: Seen) {
   return canSeePayment(m, pay, isMgmt(m) ? null : await writerSubteam(pay));
 }
 
@@ -430,3 +445,12 @@ export type MailLog = { payment_num: number; to_addr: string | null; subject: st
 /** 최근 메일 발송 기록 (시스템 설정 화면) */
 export const recentMailLog = (limit = 10) =>
   rows<MailLog>("SELECT payment_num, to_addr, subject, status, error, created_at FROM app_mail_log ORDER BY id DESC LIMIT ?", [limit]);
+
+/** 지급요청 검색 칸(국·팀·등록자)에 넣을 목록: 이 사람이 볼 수 있는 지급요청에 실제로 있는 값만 (사용자 결정 2026-11-26). 팀은 프로젝트 담당 팀, 등록자는 요청서를 쓴 사람 */
+export async function paymentFilterOptions(m: Member): Promise<FilterOptions> {
+  const w = where({}, m);
+  return toFilterOptions(await rows(
+    `SELECT DISTINCT TRIM(A.pay_wirteid) writer, M.neo_name name, B.team team, B.subteam subteam
+     FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num LEFT JOIN fone_member M ON M.neo_id = TRIM(A.pay_wirteid)
+     WHERE ${w.sql}`, w.params));
+}
