@@ -4,14 +4,12 @@ import { PopLink } from "@/components/Pop";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, won } from "@/lib/form";
-import { isAdminTeam, isMgmt, TEAMS } from "@/lib/roles";
+import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { LINE_STATUS, paymentActions } from "@/lib/rules";
 import { getSettings } from "@/lib/settings";
 import { dateReasons } from "@/lib/repo/paymentNotes";
-import { allSubteamsOf } from "@/lib/settingsRules";
-import { listPayments, PAYMENT_SORT, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
+import { listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
 import { projectYears } from "@/lib/repo/projects";
-import { writerOptions } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { PaymentButtons } from "@/components/PaymentButtons";
@@ -40,7 +38,6 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const q = sp(await searchParams);
   const st = await getSettings();
   const PER = st.perPayments;
-  const ALL_SUBTEAMS = allSubteamsOf(st);
   const thisYear = String(new Date(Date.now() + 9 * 3600e3).getUTCFullYear());
   const f: PaymentFilter = {
     // 주소에 년도가 없으면 올해(한 프로젝트만 볼 때는 전체), "전체"는 all
@@ -56,11 +53,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   };
   const sort = parseSort(q, PAYMENT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
-  const [{ list, total }, writers, years] = await Promise.all([
+  const [{ list, total }, opt, years] = await Promise.all([
     listPayments(f, me, (page - 1) * PER, PER, sort),
-    writerOptions(),
+    paymentFilterOptions(me),
     projectYears(Number(thisYear)),
   ]);
+  // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 지급요청에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다)
+  const withPicked = (xs: string[], v?: string) => (v && !xs.includes(v) ? [...xs, v] : xs);
+  const writerOpts = f.writer && !opt.writers.some((w) => w.neo_id === f.writer) ? [...opt.writers, { neo_id: f.writer, neo_name: f.writer }] : opt.writers;
   const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, ...sortParams(sort) }).map(([k, v]) => [k, v ?? ""]));
   const sc: SortCtx = { base: "/payments", params, sort };
   // 삭제·검색으로 쪽 수가 줄었으면 마지막 쪽으로 (빈 쪽이 보이지 않게)
@@ -85,15 +85,15 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         </label>
         {mgmt && (
           <>
-            <label>국<select name="team" defaultValue={f.team ?? ""}><option value="">전체</option>{TEAMS.map((t) => <option key={t}>{t}</option>)}</select></label>
-            <label>팀<select name="subteam" defaultValue={f.subteam ?? ""}><option value="">전체</option>{ALL_SUBTEAMS.map((t) => <option key={t}>{t}</option>)}</select></label>
+            <label>국<select name="team" defaultValue={f.team ?? ""}><option value="">전체</option>{withPicked(opt.teams, f.team).map((t) => <option key={t}>{t}</option>)}</select></label>
+            <label>팀<select name="subteam" defaultValue={f.subteam ?? ""}><option value="">전체</option>{withPicked(opt.subteams, f.subteam).map((t) => <option key={t}>{t}</option>)}</select></label>
           </>
         )}
         <label>업체<input name="partner" defaultValue={f.partner ?? ""} size={12} maxLength={100} /></label>
         <label>등록자
           <select name="writer" defaultValue={f.writer ?? ""}>
             <option value="">전체</option>
-            {writers.map((w) => <option key={w.neo_id} value={w.neo_id}>{w.neo_name}</option>)}
+            {writerOpts.map((w) => <option key={w.neo_id} value={w.neo_id}>{w.neo_name}</option>)}
           </select>
         </label>
         <label>P.NO<input name="search" defaultValue={f.search ?? ""} size={6} inputMode="numeric" maxLength={12} /></label>

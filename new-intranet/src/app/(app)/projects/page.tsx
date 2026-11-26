@@ -4,12 +4,11 @@ import { showDates } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp, won } from "@/lib/form";
-import { isAdminTeam, isMgmt, TEAMS } from "@/lib/roles";
+import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { allSubteamsOf } from "@/lib/settingsRules";
 import { canDeleteProject, profitRate, projectActions, type ProjectAction } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
-import { listProjects, PROJECT_SORT, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
+import { listProjects, PROJECT_SORT, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
@@ -64,7 +63,6 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const q = sp(await searchParams);
   const st = await getSettings();
   const PER = st.perProjects;
-  const ALL_SUBTEAMS = allSubteamsOf(st);
   const thisYear = String(new Date(Date.now() + 9 * 3600e3).getUTCFullYear());
   const f: ProjectFilter = {
     // 주소에 년도가 없으면 올해, "전체"는 all
@@ -82,7 +80,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   };
   const sort = parseSort(q, PROJECT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
-  const [{ list, total }, all, admin, writers, clients, leaders, years] = await Promise.all([
+  const [{ list, total }, all, admin, writers, clients, leaders, years, opt] = await Promise.all([
     listProjects(f, me, (page - 1) * PER, PER, sort),
     projectTotals(f, me, false),
     projectTotals(f, me, true),
@@ -90,7 +88,11 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     listClients(),
     leaderMap(),
     projectYears(Number(thisYear)),
+    projectFilterOptions(me),
   ]);
+  // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 프로젝트에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다)
+  const withPicked = (xs: string[], v?: string) => (v && !xs.includes(v) ? [...xs, v] : xs);
+  const writerOpts = f.writer && !opt.writers.some((w) => w.neo_id === f.writer) ? [...opt.writers, { neo_id: f.writer, neo_name: writers.find((w) => w.neo_id === f.writer)?.neo_name ?? f.writer }] : opt.writers;
   const writerName = new Map(writers.map((w) => [w.neo_id, w.neo_name]));
   const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, gyear: f.gyear ?? "", ...sortParams(sort) }).map(([k, v]) => [k, v ?? ""]));
   const sc: SortCtx = { base: "/projects", params, sort };
@@ -118,8 +120,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </label>
         {mgmt && (
           <>
-            <label>국<select name="team" defaultValue={f.team ?? ""}><option value="">전체</option>{TEAMS.map((t) => <option key={t}>{t}</option>)}</select></label>
-            <label>팀<select name="subteam" defaultValue={f.subteam ?? ""}><option value="">전체</option>{ALL_SUBTEAMS.map((t) => <option key={t}>{t}</option>)}</select></label>
+            <label>국<select name="team" defaultValue={f.team ?? ""}><option value="">전체</option>{withPicked(opt.teams, f.team).map((t) => <option key={t}>{t}</option>)}</select></label>
+            <label>팀<select name="subteam" defaultValue={f.subteam ?? ""}><option value="">전체</option>{withPicked(opt.subteams, f.subteam).map((t) => <option key={t}>{t}</option>)}</select></label>
           </>
         )}
         <label>클라이언트
@@ -129,7 +131,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <label>등록자
           <select name="writer" defaultValue={f.writer ?? ""}>
             <option value="">전체</option>
-            {writers.map((w) => <option key={w.neo_id} value={w.neo_id}>{w.neo_name}</option>)}
+            {writerOpts.map((w) => <option key={w.neo_id} value={w.neo_id}>{w.neo_name}</option>)}
           </select>
         </label>
         <label>프로젝트명<input name="search" defaultValue={f.search ?? ""} size={16} /></label>

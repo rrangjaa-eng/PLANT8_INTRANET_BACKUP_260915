@@ -12,16 +12,27 @@ const m = (o: Partial<Member>): Member => ({
 });
 
 describe("지급요청 열람 범위 (규칙)", () => {
-  const pay = { pay_wirteid: "kim", REQ_MANAGER_ID: "bear" };
+  // 승인요청이 올라와 팀장 결재를 기다리는 건. 작성자 kim 의 지금 팀장은 bear
+  const pay = { pay_wirteid: "kim", REQ_MANAGER_ID: "bear", PAY_STATUS: "Y", REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", leader_now: "bear" };
   it("경영관리는 전부", () => expect(canSeePayment(m({ neo_team: "경영관리", neo_subteam: "관리팀", neo_id: "x" }), pay, "기획2팀")).toBe(true));
   it("일반 직원은 자기가 올린 것만", () => {
     expect(canSeePayment(m({ neo_id: "kim" }), pay, "기획1팀")).toBe(true);
     expect(canSeePayment(m({ neo_id: "lee" }), pay, "기획1팀")).toBe(false);
   });
-  it("팀장은 자기 팀원이 올린 것과 자기 결재 대상", () => {
+  it("팀장은 자기 팀원이 올린 것과 자기 결재를 기다리는 것", () => {
     expect(canSeePayment(m({ neo_id: "boss", neo_manager: "기획1팀" }), pay, "기획1팀")).toBe(true);
     expect(canSeePayment(m({ neo_id: "boss2", neo_manager: "기획2팀", neo_subteam: "기획2팀" }), pay, "기획1팀")).toBe(false);
     expect(canSeePayment(m({ neo_id: "bear", neo_manager: "기획2팀", neo_subteam: "기획2팀" }), pay, "기획1팀")).toBe(true);
+  });
+  // 사용자 결정 2026-11-26: 결재 칸에 내 이름이 남아 있어도, 지금 내가 결재할 수 있는 건만 본다
+  it("예전에 결재한 사람: 결재가 끝난 건은 보이지 않는다", () => {
+    const old = m({ neo_id: "bear", neo_manager: "", neo_subteam: "기획2팀" }); // 지금은 직원
+    expect(canSeePayment(old, { ...pay, REQ_MANAGER: "Y", REQ_ADMIN: "Y" }, "기획1팀")).toBe(false); // 관리팀 승인까지 끝남
+    expect(canSeePayment(old, { ...pay, REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "Y" }, "기획1팀")).toBe(false);
+    expect(canSeePayment(old, { ...pay, REQ_MANAGER: "Y" }, "기획1팀")).toBe(true); // 내가 승인했고 관리팀 승인 전: 아직 반려할 수 있다
+    expect(canSeePayment(old, { ...pay, PAY_STATUS: "R" }, "기획1팀")).toBe(false); // 반려되어 다시 요청 전
+    expect(canSeePayment(old, { ...pay, leader_now: "helen" }, "기획1팀")).toBe(false); // 팀장 결재 전이고 지금 팀장이 따로 있다
+    expect(canSeePayment(old, { ...pay, leader_now: null }, "기획1팀")).toBe(true); // 지금 팀장이 없으면 결재 칸에 적힌 사람이 결재한다
   });
 });
 
@@ -34,7 +45,12 @@ describe("지급요청 열람 범위 (로컬 DB)", () => {
       expect(list.length).toBe(total);
       const vis = await visiblePaymentNums(me, list);
       expect(vis.size).toBe(list.length); // 목록에 나온 건 모두 열 수 있다
-      if (me.neo_team !== "경영관리" && !(me.neo_manager ?? "").trim()) for (const p of list) expect([p.pay_wirteid?.trim(), p.REQ_MANAGER_ID?.trim()]).toContain(me.neo_id);
+      if (me.neo_team !== "경영관리" && !(me.neo_manager ?? "").trim())
+        for (const p of list) {
+          expect([p.pay_wirteid?.trim(), p.REQ_MANAGER_ID?.trim()]).toContain(me.neo_id);
+          // 남이 쓴 건은 관리팀 승인 전(내가 아직 결재할 수 있는 건)만
+          if (p.pay_wirteid?.trim() !== me.neo_id) expect((p.REQ_ADMIN ?? "").trim()).not.toBe("Y");
+        }
     }
   });
 });

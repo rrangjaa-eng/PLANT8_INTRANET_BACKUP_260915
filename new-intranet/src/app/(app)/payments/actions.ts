@@ -40,7 +40,7 @@ async function stepFor(writerId: string | null, projectSubteam: string | null, f
     if (t.REQ_MANAGER_ID) return { ...t, managerName: writer.neo_name };
   }
   const leader = (await leaderIdForSubteam(projectSubteam)) ?? (await leaderIdForSubteam(fallback.neo_subteam));
-  if (!leader) throw new FormError("결재할 팀장을 찾을 수 없습니다. 경영관리에 「직원현황」에서 팀장 지정을 요청해 주세요.");
+  if (!leader) throw new FormError("결재할 팀장을 찾을 수 없습니다. 관리팀에 「직원현황」에서 팀장 지정을 요청해 주세요.");
   return { REQ_MANAGER: "N", REQ_MANAGER_ID: leader, REQ_ADMIN: "N", REQ_CEO: "N", lineStatus: "팀장승인요청중" };
 }
 

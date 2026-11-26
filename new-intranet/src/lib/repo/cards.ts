@@ -236,3 +236,11 @@ export async function deleteCardUse(num: number) {
 export async function cardNumsForProject(proNum: number) {
   return new Set((await rows<{ num: number }>("SELECT num FROM CARD_USED WHERE event_num = ?", [proNum])).map((r) => Number(r.num)));
 }
+
+/** 법인카드 검색의 「사용한 팀」 목록: 이 사람이 볼 수 있는 사용 내역에 실제로 있는 팀만 (사용자 결정 2026-11-26) */
+export async function cardTeamOptions(me: Member): Promise<string[]> {
+  const w = where({}, me);
+  const list = await rows<{ t: string | null }>(
+    `SELECT DISTINCT TRIM(A.neo_subteam) t FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`, w.params);
+  return list.map((r) => r.t ?? "").filter(Boolean).sort((a, b) => a.localeCompare(b, "ko"));
+}

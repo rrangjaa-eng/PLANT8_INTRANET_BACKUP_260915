@@ -3,12 +3,11 @@ import { canSeeProject } from "@/lib/roles";
 import { showDates } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { idOf, qs, sp, won } from "@/lib/form";
+import { idOf, qs, sp, withMsg, won } from "@/lib/form";
 import { toIso } from "@/lib/dates";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
-import { CARD_GENERAL, CARD_SORT, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
+import { CARD_GENERAL, CARD_SORT, cardTeamOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
-import { activeSubteams } from "@/lib/repo/members";
 import { getProject } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
@@ -39,9 +38,11 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const [{ list, total, money }, cards, teams, eventRaw] = await Promise.all([
     listCardUses(f, me, (page - 1) * PER, PER, sort),
     listCards(),
-    activeSubteams(),
+    cardTeamOptions(me),
     f.event_num ? getProject(Number(f.event_num)) : undefined,
   ]);
+  // 볼 수 없는 프로젝트 번호로 들어오면 「#번호만 보는 중」처럼 그 번호가 있는 듯 보이지 않게, 권한 안내와 함께 전체 목록으로 보낸다
+  if (eventRaw && !canSeeProject(me, eventRaw)) redirect(withMsg("/cards", "이 프로젝트를 볼 권한이 없습니다.", "error"));
   // 볼 수 없는 프로젝트는 이름도 보여 주지 않는다
   const event = eventRaw && canSeeProject(me, eventRaw) ? eventRaw : undefined;
   const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, ...sortParams(sort) }).map(([k, v]) => [k, v ?? ""]));
@@ -61,7 +62,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       <Flash q={q} />
       <form className="panel filters" method="get">
         <label>구분<select name="kind" defaultValue={f.kind ?? ""}><option value="">전체</option><option value="event">행사관련 사용내역</option>{CARD_GENERAL.map((k) => <option key={k}>{k}</option>)}</select></label>
-        <label>팀<select name="team" defaultValue={f.team ?? ""}><option value="">전체</option>{teamOptions.map((t) => <option key={t}>{t}</option>)}</select></label>
+        <label>사용한 팀<select name="team" defaultValue={f.team ?? ""}><option value="">전체</option>{teamOptions.map((t) => <option key={t}>{t}</option>)}</select></label>
         <label>날짜 기준<select name="date_type" defaultValue={f.date_type ?? "used_date"}><option value="used_date">사용일</option><option value="app_date">등록일</option></select></label>
         <label>from<input type="date" name="start_date" defaultValue={f.start_date ?? ""} /></label>
         <label>to<input type="date" name="end_date" defaultValue={f.end_date ?? ""} /></label>

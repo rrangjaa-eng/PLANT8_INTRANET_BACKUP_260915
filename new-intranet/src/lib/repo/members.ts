@@ -73,10 +73,10 @@ export async function memberCountBySubteam(): Promise<Map<string, number>> {
   return m;
 }
 
-/** 로그인할 수 있는 경영관리 계정 수 (마지막 한 명이 스스로를 막지 않게) */
-export async function activeMgmtCount(exceptNo = 0): Promise<number> {
+/** 로그인할 수 있는 관리팀 계정 수 (직원현황은 관리팀 계정만 쓴다. 마지막 한 명이 스스로를 막지 않게) */
+export async function activeAdminCount(exceptNo = 0): Promise<number> {
   const r = await one<{ n: number }>(
-    "SELECT COUNT(*) n FROM fone_member WHERE neo_team = '경영관리' AND (neo_auth IS NULL OR neo_auth <> 0) AND neo_no <> ?",
+    "SELECT COUNT(*) n FROM fone_member WHERE TRIM(neo_subteam) IN ('관리팀', '경영관리') AND (neo_auth IS NULL OR neo_auth <> 0) AND neo_no <> ?",
     [exceptNo],
   );
   return Number(r?.n ?? 0);
