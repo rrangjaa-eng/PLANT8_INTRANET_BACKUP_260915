@@ -301,7 +301,8 @@ describe("두 기준 매출 합계", () => {
     expect(s.gaps.reduce((a, g) => a + g.effect, 0) + s.rounding).toBe(s.issue - s.event);
   });
 
-  it("조회: 그 해 프로젝트와 그 해에 발행한 다른 해 프로젝트만 가져오고, 계산서가 없는 프로젝트는 뺀다", async () => {
+  it("조회: 그 해 프로젝트와 그 해에 발행한 다른 해 프로젝트만 가져오고, 계산서가 없는 프로젝트는 뺀다 (로컬 DB)", async (ctx) => {
+    if (!up) return ctx.skip();
     const mk = async (name: string, edate: string, money: string[], dates: string[], price: number) => {
       const r = await exec("INSERT INTO fone_project (project_name, project_date, project_edate, invoice_money, invoice_date, invoice_price) VALUES (?,?,?,?,?,?)",
         [name, edate, edate, JSON.stringify(money), JSON.stringify(dates), price]);
