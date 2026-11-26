@@ -19,6 +19,7 @@ import { copyProjectAction, projectApprove, removeProject } from "./actions";
 import { DelButton } from "@/components/DelButton";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
+import { FilterFold } from "@/components/FilterFold";
 
 
 /** 목록 칸 안의 짧은 이름: 누구 승인인지는 칸 머리가 말해 준다 */
@@ -48,12 +49,12 @@ function deleteMessage(p: ProjectRow) {
 function TotalRow({ label, t }: { label: string; t: Totals }) {
   return (
     <tr className="total">
-      <td colSpan={6} className="l">{label}</td>
-      <td className="n">{won(t.invoice)}</td>
-      <td className="n g">{won(t.quotation)}</td>
-      <td className="n g">{won(t.expect)}</td>
-      <td className="n g">{won(t.execute)}</td>
-      <td className="n g">{profitRate(t.expect, t.execute).toFixed(2)}%</td>
+      <td colSpan={6} className="l m-title">{label}</td>
+      <td className="n" data-l="계산서">{won(t.invoice)}</td>
+      <td className="n g" data-l="사전견적">{won(t.quotation)}</td>
+      <td className="n g" data-l="견적금액">{won(t.expect)}</td>
+      <td className="n g" data-l="실행가">{won(t.execute)}</td>
+      <td className="n g" data-l="수익률">{profitRate(t.expect, t.execute).toFixed(2)}%</td>
       <td colSpan={6} />
     </tr>
   );
@@ -106,12 +107,13 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const clientNames = [...new Set(clients.map((c) => c.partner_name ?? "").filter(Boolean))];
 
   return (
-    <>
+    <div className="m-page">
       <div className="head">
         <h1>프로젝트</h1>
         <Link className="btn primary" href="/projects/new">프로젝트 등록</Link>
       </div>
       <Flash q={q} />
+      <FilterFold id="ff-projects" on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== thisYear : !!v))} />
       <form className="panel filters" method="get">
         <label>년도
           <select name="gyear" defaultValue={f.gyear}>
@@ -153,7 +155,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       </form>
       <p className="muted">{total.toLocaleString()}건</p>
 
-      <div className="tbl-wrap">
+      <div className="tbl-wrap m-cards m-projects">
         <table>
           <thead>
             <tr>
@@ -188,26 +190,26 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                 ) : null;
               return (
                 <tr key={p.pro_num} className={p.confirm_ceo === "Y" ? "done" : ""}>
-                  <td className="nowrap code">{code || "-"}</td>
-                  <td><b className="cl">{p.client_kor}</b>{p.client_name ? <span className="sub">{p.client_name}</span> : null}</td>
-                  <td className="dates">{showDates(p.project_date).split(/(?<=\d)-(?=\d{4}\.)/).map((d, i, all) => <span key={i}>{d}{i < all.length - 1 ? "-" : ""}</span>)}</td>
-                  <td className="wrap name">
+                  <td className="nowrap code m-no">{code || "-"}</td>
+                  <td className="m-client"><b className="cl">{p.client_kor}</b>{p.client_name ? <span className="sub">{p.client_name}</span> : null}</td>
+                  <td className="dates m-date">{showDates(p.project_date).split(/(?<=\d)-(?=\d{4}\.)/).map((d, i, all) => <span key={i}>{d}{i < all.length - 1 ? "-" : ""}</span>)}</td>
+                  <td className="wrap name m-title">
                     <Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link>
                     {p.carry_year ? <> <span className="chip info" title={`${p.carry_year}년으로 이월된 프로젝트`}>이월</span></> : null}
                     {p.po_number ? <span className="sub">PO {p.po_number}</span> : null}
                   </td>
-                  <td className="nowrap">{p.subteam}{p.team ? <span className="sub">{p.team}</span> : null}</td>
-                  <td className="nowrap" title={p.writeid ?? undefined}>{writerName.get(p.writeid ?? "") ?? p.writeid}</td>
-                  <td className="n">{won(p.invoice_price ?? 0)}</td>
-                  <td className="n">{won(p.project_quotation ?? 0)}</td>
-                  <td className="n">{won(p.expect_total)}</td>
-                  <td className="n">{won(p.execute_total)}</td>
-                  <td className="n">{profitRate(Number(p.expect_total), Number(p.execute_total)).toFixed(2)}%</td>
-                  <td className="c">{btn("manager") ?? <Flag v={p.confirm_manager} />}</td>
-                  <td className="c">{btn("leader") ?? <Flag v={p.confirm_kuckjang} />}</td>
-                  <td className="c">{btn("admin") ?? <Flag v={p.confirm_admin} />}</td>
-                  <td className="c">{btn("ceo") ?? btn("ceoCancel") ?? <Flag v={p.confirm_ceo} />}</td>
-                  <td className="row-actions go">
+                  <td className="nowrap" data-l="국 · 팀">{p.subteam}{p.team ? <span className="sub">{p.team}</span> : null}</td>
+                  <td className="nowrap" data-l="등록자" title={p.writeid ?? undefined}>{writerName.get(p.writeid ?? "") ?? p.writeid}</td>
+                  <td className="n" data-l="계산서">{won(p.invoice_price ?? 0)}</td>
+                  <td className="n" data-l="사전견적">{won(p.project_quotation ?? 0)}</td>
+                  <td className="n" data-l="견적금액">{won(p.expect_total)}</td>
+                  <td className="n" data-l="실행가">{won(p.execute_total)}</td>
+                  <td className="n" data-l="수익률">{profitRate(Number(p.expect_total), Number(p.execute_total)).toFixed(2)}%</td>
+                  <td className="c m-step m-first" data-l="담당자">{btn("manager") ?? <Flag v={p.confirm_manager} />}</td>
+                  <td className="c m-step" data-l="팀장">{btn("leader") ?? <Flag v={p.confirm_kuckjang} />}</td>
+                  <td className="c m-step" data-l="관리팀">{btn("admin") ?? <Flag v={p.confirm_admin} />}</td>
+                  <td className="c m-step" data-l="대표">{btn("ceo") ?? btn("ceoCancel") ?? <Flag v={p.confirm_ceo} />}</td>
+                  <td className="row-actions go m-full">
                     <Link className="btn mini primary" href={`/projects/${p.pro_num}/quotation`} title="견적등록">견적</Link>
                     <Link className="btn mini primary" href={`/projects/${p.pro_num}/lines`} title="페이먼트등록">페이먼트</Link>
                     <PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
@@ -218,7 +220,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                       <ConfirmButton message={`「${p.project_name ?? ""}」를 복사하시겠습니까?\n내용과 견적 줄이 새 번호의 프로젝트로 하나 더 만들어집니다.`} className="btn mini">복사</ConfirmButton>
                     </form>
                   </td>
-                  <td>
+                  <td className="m-del">
                     {canDeleteProject(me, p) && !(Number(p.ledger_n) > 0 && !isAdminTeam(me)) && (
                       <form action={removeProject}>
                         <input type="hidden" name="pro_num" value={p.pro_num} />
@@ -231,7 +233,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               );
             })}
             {!list.length && (
-              <tr><td colSpan={17} className="c muted">
+              <tr><td colSpan={17} className="c muted m-full">
                 {filtered ? f.gyear === "all" ? "검색 조건에 맞는 프로젝트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "검색 조건에 맞는 프로젝트가 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요."}
               </td></tr>
             )}
@@ -240,6 +242,6 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       </div>
       <Pager base="/projects" page={page} total={total} per={PER} params={params} />
       {!mgmt && <p className="muted">{me.neo_team} · {me.neo_subteam} 프로젝트와 공통 프로젝트만 보입니다.</p>}
-    </>
+    </div>
   );
 }

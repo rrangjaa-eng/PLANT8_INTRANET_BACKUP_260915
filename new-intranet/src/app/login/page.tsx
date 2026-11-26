@@ -2,11 +2,12 @@ import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/session";
 import { safePath, sp } from "@/lib/form";
 import { loginAction } from "./actions";
+import { homePath } from "@/lib/device";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = sp(await searchParams);
   const next = safePath(q.next, "");
-  if (await currentUser()) redirect(next || "/projects");
+  if (await currentUser()) redirect(next || (await homePath()));
   return (
     <div className="login">
       <form action={loginAction}>

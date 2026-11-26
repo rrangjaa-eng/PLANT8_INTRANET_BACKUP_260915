@@ -2,7 +2,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const ICON: Record<string, string> = {
+export const ICON: Record<string, string> = {
+  check: "M3 10.5l4.5 4.5L17 5.5",
+  menu: "M3 5h14M3 10h14M3 15h14",
   folder: "M2 4h5l2 2h9v10H2z",
   pen: "M3 15l1-4 8-8 3 3-8 8zM11 4l3 3",
   card: "M2 5h16v10H2zM2 8h16",

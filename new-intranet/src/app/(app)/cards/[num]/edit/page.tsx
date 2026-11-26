@@ -20,10 +20,10 @@ export default async function EditCardUsePage(props: {
   const p = c.event_num ? await getProject(c.event_num) : undefined;
   if (!canEditCardUse(me, c, p ?? null)) redirect(withMsg("/cards", p && projectLocked(p) && (isMgmt(me) || (c.writeID ?? "").trim() === me.neo_id) ? "관리팀 승인이 끝난 행사의 내역이라 고칠 수 없습니다." : "등록한 사람과 경영관리만 고칠 수 있습니다.", "error"));
   return (
-    <>
+    <div className="m-page">
       <div className="head"><h1>법인카드 사용 수정 <small className="muted">#{c.num}</small></h1></div>
       <Flash q={q} />
       <CardForm me={me} c={c} back={q.back ? safePath(q.back, "/cards") : undefined} />
-    </>
+    </div>
   );
 }

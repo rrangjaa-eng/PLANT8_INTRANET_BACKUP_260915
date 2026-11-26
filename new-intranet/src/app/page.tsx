@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
-export default function Home() {
-  redirect("/projects");
+import { homePath } from "@/lib/device";
+export default async function Home() {
+  redirect(await homePath());
 }

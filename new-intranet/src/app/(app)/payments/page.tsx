@@ -16,6 +16,7 @@ import { PaymentButtons } from "@/components/PaymentButtons";
 import { savePayDue } from "./actions";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
+import { FilterFold } from "@/components/FilterFold";
 
 
 
@@ -76,9 +77,10 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const adminTeam = isAdminTeam(me);
 
   return (
-    <>
+    <div className="m-page">
       <div className="head"><h1>지급요청</h1></div>
       <Flash q={q} />
+      <FilterFold id="ff-payments" on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== thisYear : k !== "pro_num" && !!v))} />
       <form className="panel filters" method="get">
         <label>년도
           <select name="gyear" defaultValue={f.gyear}>
@@ -117,7 +119,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         <Link className="btn" href="/payments">초기화</Link>
       </form>
       <p className="muted">{total.toLocaleString()}건{f.pro_num ? <> · {onlyName ? <>「{onlyName}」 프로젝트</> : "한 프로젝트"}만 보는 중 <Link href="/payments">전체 보기</Link></> : null}</p>
-      <div className="tbl-wrap">
+      <div className="tbl-wrap m-cards m-payments">
         <table>
           <thead>
             <tr>
@@ -128,16 +130,16 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           <tbody>
             {list.map((p) => (
               <tr key={p.num} className={p.REQ_CEO === "Y" ? "done" : undefined}>
-                <td>{p.num}</td>
-                <td className="wrap"><Link href={`/projects/${p.pro_num}/lines`}>{p.project_name}</Link></td>
-                <td className="wrap"><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</PopLink></td>
-                <td className="nowrap">{showDate(p.app_date)}</td>
-                <td>{showDates(p.project_date)}</td>
-                <td className="n">{won(p.pay_money) || p.pay_money}</td>
-                <td>{showDates(p.pay_date)}{why.get(p.num) && <span className="sub" title="지급희망일 사유">{why.get(p.num)}</span>}</td>
+                <td className="m-no" data-l="P.NO">{p.num}</td>
+                <td className="wrap m-sub"><Link href={`/projects/${p.pro_num}/lines`}>{p.project_name}</Link></td>
+                <td className="wrap m-title"><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</PopLink></td>
+                <td className="nowrap" data-l="등록일">{showDate(p.app_date)}</td>
+                <td data-l="행사일">{showDates(p.project_date)}</td>
+                <td className="n m-money">{won(p.pay_money) || p.pay_money}</td>
+                <td data-l="지급희망일">{showDates(p.pay_date)}{why.get(p.num) && <span className="sub" title="지급희망일 사유">{why.get(p.num)}</span>}</td>
                 {/* 지급예정일: 관리팀은 승인요청이 올라오면 날짜만 따로 저장할 수 있고(희망일이 미리 들어가 있다), 승인하면 칸의 날짜가 함께 저장된다.
                     승인 뒤에도 고친다. 다른 사람은 보기만 한다. 칸 하나를 승인 폼(adm-번호)에 묶어 「저장」과 「승인」이 같은 날짜를 보낸다 */}
-                <td className="due">
+                <td className="due" data-l="지급예정일">
                   {adminTeam && paymentActions(me, p).includes("adminApprove") ? (
                     <span className="due-edit">
                       <input type="date" name="due_date" form={`adm-${p.num}`} defaultValue={p.due_date ?? toIso(p.pay_date)} min="1990-01-01" max="2100-12-31" aria-label={`P.NO ${p.num} 지급예정일`} />
@@ -152,20 +154,20 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                     </form>
                   ) : showDate(p.due_date)}
                 </td>
-                <td>{p.writer_name ?? p.pay_wirteid}</td>
+                <td data-l="등록자">{p.writer_name ?? p.pay_wirteid}</td>
                 {/* 결재 단추는 옛 화면처럼 각 단계 칸 안에 작게 둔다 (누구 결재인지는 칸 머리가 말해 준다) */}
-                <td className="c step"><Step v={p.REQ_MANAGER} p={p} step="leader" />{(p.REQ_MANAGER ?? "").trim() === "Y" && p.REQ_MANAGER_NAME ? <span className="sub">{p.REQ_MANAGER_NAME}</span> : null}
+                <td className="c step m-step m-first" data-l="팀장"><Step v={p.REQ_MANAGER} p={p} step="leader" />{(p.REQ_MANAGER ?? "").trim() === "Y" && p.REQ_MANAGER_NAME ? <span className="sub">{p.REQ_MANAGER_NAME}</span> : null}
                   <PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["leaderApprove", "leaderReject"]} /></td>
-                <td className="c step"><Step v={p.REQ_ADMIN} p={p} step="admin" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["adminApprove", "adminReject"]} approveFormId={`adm-${p.num}`} /></td>
-                <td className="c step"><Step v={p.REQ_CEO} p={p} step="ceo" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["ceoApprove", "ceoReset"]} /></td>
-                <td className="c"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["delete"]} /></td>
+                <td className="c step m-step" data-l="관리팀"><Step v={p.REQ_ADMIN} p={p} step="admin" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["adminApprove", "adminReject"]} approveFormId={`adm-${p.num}`} /></td>
+                <td className="c step m-step" data-l="대표"><Step v={p.REQ_CEO} p={p} step="ceo" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["ceoApprove", "ceoReset"]} /></td>
+                <td className="c m-del"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["delete"]} /></td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={13} className="c muted">{filtered ? f.gyear === "all" ? "조건에 맞는 지급요청이 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 지급요청이 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 지급요청이 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={13} className="c muted m-full">{filtered ? f.gyear === "all" ? "조건에 맞는 지급요청이 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 지급요청이 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 지급요청이 없습니다."}</td></tr>}
           </tbody>
         </table>
       </div>
       <Pager base="/payments" page={page} total={total} per={PER} params={params} />
-    </>
+    </div>
   );
 }

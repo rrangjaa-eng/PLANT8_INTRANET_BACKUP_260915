@@ -86,9 +86,9 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
             {items.map((it, i) => (
               <tr key={i}>
                 <td className="c">{i + 1}</td>
-                <td><input name="used_reason" defaultValue={it.reason} maxLength={200} required={i === 0} aria-label={`${i + 1}번 업체`} /></td>
-                <td><MoneyInput name="used_money" defaultValue={it.money} allowNegative required={i === 0} aria-label={`${i + 1}번 금액`} /></td>
-                <td><input name="used_remark" defaultValue={it.remark} maxLength={1000} aria-label={`${i + 1}번 사용 내용`} /></td>
+                <td data-l="업체"><input name="used_reason" defaultValue={it.reason} maxLength={200} required={i === 0} aria-label={`${i + 1}번 업체`} /></td>
+                <td data-l="금액"><MoneyInput name="used_money" defaultValue={it.money} allowNegative required={i === 0} aria-label={`${i + 1}번 금액`} /></td>
+                <td data-l="사용 내용"><input name="used_remark" defaultValue={it.remark} maxLength={1000} aria-label={`${i + 1}번 사용 내용`} /></td>
               </tr>
             ))}
           </tbody>
