@@ -8,13 +8,12 @@ import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt, type Member } from "@/lib/roles";
 import { dueOf, saveDue } from "@/lib/repo/paymentDue";
 import {
-  parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, requestTransition,
+  parseQuoNums, paymentActions, paymentEditable, paymentTransition, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
-import { getLines } from "@/lib/repo/lines";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, deletePayment, getPayment, PAYMENT_VER, paymentForLine, paymentVisible, requestPayment, savePayment, type Payment, type RequestStep,
+  applyPaymentAction, deletePayment, getPayment, PAYMENT_VER, paymentForLine, paymentVisible, savePayment, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
@@ -22,7 +21,7 @@ import { audit } from "@/lib/audit";
 import { resolveReason } from "@/lib/reasons";
 import { dateReasonOf, deleteDateReason, saveDateReason } from "@/lib/repo/paymentNotes";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
-import { accountComplete, paymentAccount, prepareAccounts, savePaymentAccount } from "@/lib/repo/accounts";
+import { accountComplete, prepareAccounts, savePaymentAccount } from "@/lib/repo/accounts";
 
 const canWrite = (me: Member, p: Payment) => (p.pay_wirteid ?? "").trim() === me.neo_id || isMgmt(me);
 
@@ -127,31 +126,6 @@ export async function savePaymentAction(fd: FormData) {
       note: dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : undefined,
     });
     redirect(withMsg(`/payments/request?num=${id}`, wantRequest ? "저장하고 승인요청했습니다." : "저장했습니다. 아직 승인요청 전입니다. 「승인요청」을 눌러야 결재가 시작됩니다."));
-  }, "/payments");
-}
-
-/** 승인요청 (옛 payrequest): 작성자 등급에 따라 작성자 단계까지 자동 통과 */
-export async function requestPaymentAction(fd: FormData) {
-  return run(fd, async () => {
-    const me = await requireUser();
-    const p = await getPayment(num(fd, "num"));
-    if (!p) redirect(withMsg("/payments", "지급요청서가 이미 삭제되었습니다.", "error"));
-    if (!(await paymentVisible(me, p))) throw new FormError("볼 수 없는 지급요청서입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
-    const project = await projectFor(me, p.pro_num);
-    const back = `/payments/request?num=${p.num}`;
-    if (!paymentRequestable(p)) redirect(withMsg(back, "이미 승인요청된 지급요청서입니다."));
-    if (!canWrite(me, p)) throw new FormError("작성자와 경영관리만 승인요청할 수 있습니다.");
-    if (!(p.remark ?? "").trim()) throw new FormError("세부사항을 적어 저장한 뒤 요청해 주세요.");
-    if (!accountComplete(await paymentAccount(p.num, p.pay_account))) throw new FormError("은행·계좌번호·예금주를 모두 적어 저장한 뒤 요청해 주세요.");
-    const nums = parseQuoNums(p.quo_num);
-    const lines = await getLines(p.pro_num, nums);
-    if (lines.length !== nums.length) throw new FormError("이 지급요청서에 묶인 줄이 지워졌습니다. 지급요청서를 삭제하고 다시 만들어 주세요.");
-    const companies = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
-    if (companies.length !== 1 || companies[0] !== (p.com_name ?? "").trim())
-      throw new FormError("줄의 업체명이 지급요청서를 쓴 뒤에 바뀌었습니다. 지급요청서를 한 번 저장해 업체명을 맞춘 뒤 요청해 주세요.");
-    const step = await stepFor(p.pay_wirteid, project.subteam, me);
-    const ok = await requestPayment(p.num, () => step, me);
-    redirect(withMsg(back, ok ? "승인요청했습니다." : "이미 승인요청된 지급요청서입니다."));
   }, "/payments");
 }
 

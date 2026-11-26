@@ -14,11 +14,6 @@ export const listClients = (q = "", sort?: Sort) =>
     [q, `%${q}%`, `%${q}%`],
   );
 export const getClient = (num: number) => one<Client>("SELECT * FROM fone_client WHERE num = ?", [num]);
-export const searchClients = (q: string) =>
-  rows<Client>("SELECT * FROM fone_client WHERE partner_name LIKE ? OR partner_id LIKE ? ORDER BY partner_name LIMIT 20", [
-    `%${q}%`,
-    `%${q}%`,
-  ]);
 export const insertClient = (name: string, id: string) =>
   exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [name, id]);
 export const clientByCode = (code: string) => one<Client>("SELECT * FROM fone_client WHERE partner_id = ? ORDER BY num ASC LIMIT 1", [code]);
@@ -72,10 +67,6 @@ export const getPartner = (num: number) => one<Partner>("SELECT * FROM fone_part
 /** 지급요청서의 예금주·계좌 자동 채움: 업체명이 정확히 같은 등록 업체 모두 (같은 이름이 여럿이면 화면에서 고르게 한다) */
 export const partnersByCompany = (company: string) =>
   rows<Partner>("SELECT * FROM fone_partners WHERE company = ? ORDER BY num ASC", [company]);
-export const searchPartners = (q: string) =>
-  rows<Pick<Partner, "num" | "company">>("SELECT num, company FROM fone_partners WHERE company LIKE ? ORDER BY company LIMIT 20", [
-    `%${q}%`,
-  ]);
 export const insertPartner = (v: PartnerInput) =>
   exec(
     "INSERT INTO fone_partners (company, contact_name, contact_phone, contact_hphone, account_number) VALUES (?, ?, ?, ?, ?)",

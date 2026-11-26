@@ -247,13 +247,6 @@ export const codePrefixFor = (startDate: string | null | undefined, at: string) 
   return d ? isoOf(d).slice(2, 4) : yearPrefix(at);
 };
 
-/** 다음 등록 때 받을 번호 미리보기 (실제 번호는 저장할 때 다시 정한다). at 의 해 기준 */
-export async function previewNextCode(at: string = nowKst()) {
-  await ensureCodeSeq();
-  const prefix = yearPrefix(at);
-  return nextCode(prefix, await issuedMax(prefix));
-}
-
 /**
  * 옛 write_ok: project_date = "시작-종료"(점 형식 2026.04.06-2026.04.07), project_edate = 시작일.
  * 시작일이 없으면 null (옛 자료 중 행사일이 빈 건을 고칠 때 날짜는 그대로 둔다).
@@ -493,14 +486,6 @@ export async function projectYears(thisYear: number): Promise<string[]> {
   for (let y = Number(list[list.length - 1]) + 1; y <= (Number(c?.y) || 0); y++) list.push(String(y));
   return list;
 }
-
-/** 법인카드 등록 때 고르는 행사: 관리팀 승인 전 프로젝트 (옛 Client_m 285행) */
-export const searchOpenProjects = (q: string) =>
-  rows<Pick<Project, "pro_num" | "project_name" | "project_date">>(
-    `SELECT pro_num, project_name, project_date FROM fone_project
-     WHERE project_name LIKE ? AND (confirm_admin = 'N' OR confirm_admin IS NULL) ORDER BY pro_num DESC LIMIT 20`,
-    [`%${q}%`],
-  );
 
 export async function logApproval(
   target: "project" | "payment",

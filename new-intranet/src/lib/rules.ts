@@ -212,18 +212,10 @@ export function parseQuoNums(v: string | null | undefined): number[] {
     .filter((n) => Number.isFinite(n) && n > 0);
 }
 
-export const TAX_OPTIONS = ["없음", "부가세", "원천징수세액(당사자)", "원천징수세액(Client)", "도우미 세액징수"] as const;
-
 /**
- * 세금 구분별 자동 계산 (사용자 요청 2026-11-25). 옛 자료 465건에서 확인한 계산과 같다.
- *  - 부가세: 공급가의 10%를 더한다(원 단위 반올림). 옛 부가세 건 401건 중 341건이 이 값.
- *  - 원천징수세액(당사자) = 사업소득 원천징수: 소득세 3%(10원 미만 절사) + 지방소득세 = 소득세의 10%(10원 미만 절사)를 뺀다.
- *    옛 43건 중 35건이 이 값. 이름에 「사업소득」이 들어간 구분도 같게 본다.
- *  - 그 밖(없음·원천징수세액(Client)·도우미 세액징수 등): 자동 계산 없음, 공급가 그대로.
- * 세율은 rates 로 바꿀 수 있게 열어 둔다(관리자 설정에서 넘겨줄 자리).
+ * 세금 구분의 종류. 계산식은 시스템 설정의 세금 구분(taxFormula.ts)에서 오고, 여기서는 이름으로 더할지 뺄지만 가린다.
+ * 이름에 「사업소득」이 들어간 구분도 원천징수로 본다.
  */
-export type TaxRates = { vat: number; income: number; local: number };
-export const DEFAULT_TAX_RATES: TaxRates = { vat: 10, income: 3, local: 10 };
 export type TaxKind = "vat" | "withhold" | "none";
 export function taxKind(tax: string | null | undefined): TaxKind {
   const t = (tax ?? "").replace(/\s/g, "");
@@ -231,23 +223,6 @@ export function taxKind(tax: string | null | undefined): TaxKind {
   if (t.includes("원천징수") && (t.includes("당사자") || t.includes("사업소득"))) return "withhold";
   if (t.includes("사업소득")) return "withhold";
   return "none";
-}
-const cut10 = (n: number) => Math.floor(n / 10) * 10;
-/** 공급가와 세금 구분으로 세액(부가세는 +, 원천징수는 -로 뺄 금액)과 지급액을 낸다 */
-export function taxCalc(tax: string | null | undefined, supply: number, rates: TaxRates = DEFAULT_TAX_RATES) {
-  const kind = taxKind(tax);
-  const base = Math.max(0, Math.trunc(supply) || 0);
-  if (kind === "vat") {
-    const amount = Math.round((base * rates.vat) / 100);
-    return { kind, amount, pay: Math.trunc(supply) + amount };
-  }
-  if (kind === "withhold") {
-    const income = cut10((base * rates.income) / 100);
-    const local = cut10((income * rates.local) / 100);
-    const amount = income + local;
-    return { kind, amount, pay: Math.trunc(supply) - amount };
-  }
-  return { kind, amount: 0, pay: Math.trunc(supply) || 0 };
 }
 
 /* ───────── 법인카드 ───────── */

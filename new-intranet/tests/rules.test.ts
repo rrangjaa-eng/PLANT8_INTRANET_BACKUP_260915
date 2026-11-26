@@ -4,7 +4,7 @@ import {
   paymentRequestable, paymentTransition, profitRate, projectActions, requestTransition,
 } from "@/lib/rules";
 import { canSeeProject, type Member } from "@/lib/roles";
-import { composeName, nextCode, splitCode, validCode, yearPrefix } from "@/lib/projectCode";
+import { composeName, nextCode, splitCode, yearPrefix } from "@/lib/projectCode";
 
 const m = (o: Partial<Member>): Member => ({
   neo_no: 1, neo_id: "u", neo_name: "사람", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null, ...o,
@@ -167,10 +167,6 @@ describe("프로젝트 번호", () => {
     expect(nextCode("27", null)).toBe("27001");
     expect(nextCode("26", 26999)).toBe("261000");
     expect(nextCode("26", 261000)).toBe("261001");
-    expect(validCode("26001")).toBe(true);
-    expect(validCode("2600")).toBe(false);
-    // 여섯 자리 이상을 직접 적으면 자동 번호가 튀므로 받지 않는다
-    expect(validCode("260001")).toBe(false);
   });
 });
 

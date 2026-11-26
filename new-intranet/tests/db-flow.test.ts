@@ -9,7 +9,8 @@ if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import { exec, one, pool, rows } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { LINE_STATUS, requestTransition } from "@/lib/rules";
-import { childCounts, codePrefixFor, deleteProject, ensureCodeSeq, getProject, insertProject, maxCodeForYear, previewNextCode, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
+import { nextCode } from "@/lib/projectCode";
+import { childCounts, codePrefixFor, deleteProject, ensureCodeSeq, getProject, insertProject, issuedMax, maxCodeForYear, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
 import { getLines, insertLine, lineSums } from "@/lib/repo/lines";
 import { applyPaymentAction, deletePayment, getPayment, paymentForLine, requestPayment, savePayment } from "@/lib/repo/payments";
 import { deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
@@ -67,7 +68,7 @@ describe("프로젝트 자동 채번 (로컬 DB)", () => {
     expect((await getProject(a.id))?.project_name).toBe("[27001] 이름 바꿈");
     await updateProject(a.id, { ...base, project_name: "다시 바꿈" });
     expect((await getProject(a.id))?.project_name).toBe("[27001] 다시 바꿈");
-    expect(await previewNextCode("2027-02-01 00:00:00")).toBe("27007");
+    expect(nextCode("27", await issuedMax("27"))).toBe("27007");
     // 수정으로는 번호가 바뀌지 않는다 (직접 적은 번호·행사명에 섞어 적은 번호 모두 무시)
     await updateProject(a.id, { ...base, code: "27999", project_name: "[27998] 번호 바꾸려 함" });
     expect((await getProject(a.id))?.project_name).toBe("[27001] 번호 바꾸려 함");
@@ -95,7 +96,7 @@ describe("프로젝트 자동 채번 (로컬 DB)", () => {
 describe("업무 흐름 (로컬 DB)", () => {
   it("프로젝트 → 견적 줄 → 묶음 지급요청 → 결재·반려 → 법카 → 정리", async (ctx) => {
     if (!up) return ctx.skip();
-    const expected = await previewNextCode("2026-11-13 10:00:00");
+    const expected = nextCode("26", await issuedMax("26"));
     const made = await insertProject(
       {
         client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "기획1팀", project_quotation: 1000000,

@@ -25,9 +25,6 @@ export function nextCode(prefix: string, usedMax: number | null): string {
   return `${prefix}${String(n).padStart(3, "0")}`;
 }
 
-/** 직접 적는 번호: 숫자 5자리 (연도 2자리 + 일련번호 3자리) */
-export const validCode = (c: string) => /^\d{5}$/.test(c);
-
 /** 목록의 번호 칸과 같은 규칙으로 행사명에서 번호를 뗀다 (옛 3자리 번호도 인식) */
 export function listCode(name: string | null | undefined): { code: string; rest: string } {
   const s = name ?? "";
