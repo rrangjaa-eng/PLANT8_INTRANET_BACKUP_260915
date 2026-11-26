@@ -258,7 +258,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
             </tr></tbody>
           </table>
           <div className="row-actions noprint">
-            <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueDefault={adminTeam ? toIso(existing.pay_date) : undefined} />
+            <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueDefault={adminTeam ? due || toIso(existing.pay_date) : undefined} />
             {adminTeam && yes(existing.REQ_ADMIN) && (
               <form action={savePayDue} className="due-edit">
                 <input type="hidden" name="num" value={existing.num} />

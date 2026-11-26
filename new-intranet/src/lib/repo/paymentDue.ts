@@ -2,7 +2,7 @@ import { exec, nowKst, one, pool, type Db } from "../db";
 import type { Member } from "../roles";
 
 /**
- * 지급예정일 (사용자 결정 2026-11-26): 관리팀이 지급요청을 승인하면서 적고, 승인 뒤에도 고친다.
+ * 지급예정일 (사용자 결정 2026-11-26): 관리팀이 승인요청이 올라온 지급요청에 날짜만 따로 저장하거나 승인하면서 적고, 승인 뒤에도 고친다.
  * 담당자는 지급요청 목록과 지급요청서에서 보기만 한다. 옛 표에는 칸이 없어 app_payment_due 에 둔다.
  */
 export async function dueOf(payNum: number): Promise<string> {

@@ -394,7 +394,13 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
   ]) {
     await run(table, what, `DELETE x FROM ${t(live, table)} x LEFT JOIN ${Q} q ON q.num = x.pay_num WHERE q.num IS NULL`);
   }
-  await run("app_payment_due", "관리팀 승인이 풀린 요청의 지급예정일", `DELETE x FROM ${t(live, "app_payment_due")} x JOIN ${Q} q ON q.num = x.pay_num WHERE COALESCE(q.REQ_ADMIN, '') <> 'Y'`);
+  // 지급예정일은 승인요청이 올라온 뒤부터(관리팀 승인 전에도) 저장할 수 있다 (사용자 요청 2026-11-26).
+  // 그래서 승인 전이라는 것만으로는 지우지 않고, 반려·임시저장처럼 결재가 진행 중이 아닌 요청의 것만 치운다 (rules.ts 의 requested 와 같은 기준).
+  await run(
+    "app_payment_due", "반려되었거나 승인요청 전인 요청의 지급예정일",
+    `DELETE x FROM ${t(live, "app_payment_due")} x JOIN ${Q} q ON q.num = x.pay_num
+     WHERE TRIM(COALESCE(q.REQ_ADMIN, '')) <> 'Y' AND TRIM(COALESCE(q.PAY_STATUS, '')) <> 'Y' AND TRIM(COALESCE(q.REQ_MANAGER, '')) <> 'Y'`,
+  );
   await run(
     "app_payment_account", "예전 인트라넷에서 계좌를 정정한 요청의 나눠 둔 계좌",
     `DELETE x FROM ${t(live, "app_payment_account")} x JOIN ${Q} q ON q.num = x.pay_num

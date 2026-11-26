@@ -14,7 +14,7 @@ import { deleteProject, insertProject, listProjects, projectYears } from "@/lib/
 import { getCarry, listCarry, projectYearOf, setCarry, setKept } from "@/lib/repo/carry";
 import { deleteLedger, findForLedger, getLedger, listLedger, saveLedger } from "@/lib/repo/ledger";
 import { dueOf, saveDue } from "@/lib/repo/paymentDue";
-import { deletePayment, listPayments } from "@/lib/repo/payments";
+import { applyPaymentAction, deletePayment, listPayments, saveDueChecked } from "@/lib/repo/payments";
 
 describe("이월 규칙", () => {
   it("계산서 금액은 맨 앞 숫자만, 발행일의 해는 날짜 꼴일 때만 읽는다", () => {
@@ -219,6 +219,36 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     await saveDue(pay, "2099-12-31", admin);
     await deletePayment(pay, admin);
     expect(await one("SELECT pay_num FROM app_payment_due WHERE pay_num = ?", [pay])).toBeUndefined();
+    pay = 0;
+  });
+
+  it("지급예정일만 따로 저장: 승인요청 뒤부터, 반려되면 지워지고 그 뒤로는 저장되지 않는다 (사용자 요청 2026-11-26)", async (ctx) => {
+    if (!up || !pro) return ctx.skip();
+    // 임시저장(승인요청 전): 저장할 수 없다
+    const r = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid, PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '0', ?, '1000', ?, 'N', 'N', 'N', 'N')", [pro, TAG, admin.neo_id]);
+    pay = Number((r as { insertId: number }).insertId);
+    expect(await saveDueChecked(pay, "2099-12-01", admin)).toBeNull();
+    expect(await dueOf(pay)).toBe("");
+    // 승인요청이 올라오면 관리팀 승인 전에도 저장·고치기·비우기
+    await exec("UPDATE QUOTATION_PAYMENT SET PAY_STATUS = 'Y' WHERE num = ?", [pay]);
+    expect(await saveDueChecked(pay, "2099-12-01", admin)).toEqual({ before: "" });
+    expect(await saveDueChecked(pay, "2099-12-05", admin)).toEqual({ before: "2099-12-01" });
+    expect(await dueOf(pay)).toBe("2099-12-05");
+    // 관리팀이 아니면 저장되지 않는다
+    expect(await saveDueChecked(pay, "2099-12-09", { ...admin, neo_team: "기획", neo_subteam: "기획1팀" })).toBeNull();
+    expect(await dueOf(pay)).toBe("2099-12-05");
+    // 반려되면 미리 저장한 날짜도 지워지고, 반려 상태에서는 다시 저장되지 않는다
+    expect(await applyPaymentAction(pay, "adminReject", admin, "테스트")).not.toBeNull();
+    expect(await dueOf(pay)).toBe("");
+    expect(await saveDueChecked(pay, "2099-12-05", admin)).toBeNull();
+    // 다시 올라와 관리팀이 승인한 뒤에도 고칠 수 있다
+    await exec("UPDATE QUOTATION_PAYMENT SET PAY_STATUS = 'Y' WHERE num = ?", [pay]);
+    expect(await saveDueChecked(pay, "2099-12-07", admin)).toEqual({ before: "" });
+    expect(await applyPaymentAction(pay, "adminApprove", admin, "")).not.toBeNull();
+    expect(await dueOf(pay)).toBe("2099-12-07");
+    expect(await saveDueChecked(pay, "", admin)).toEqual({ before: "2099-12-07" });
+    expect(await dueOf(pay)).toBe("");
+    await deletePayment(pay, admin);
     pay = 0;
   });
 
