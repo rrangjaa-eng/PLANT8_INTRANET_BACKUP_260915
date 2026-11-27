@@ -8,11 +8,12 @@ if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 import { exec, one, pool, rows } from "@/lib/db";
 import type { Member } from "@/lib/roles";
-import { LINE_STATUS, requestTransition } from "@/lib/rules";
+import { LINE_STATUS, lineEditable, requestTransition } from "@/lib/rules";
+import { requestAmounts } from "@/lib/payAmount";
 import { nextCode } from "@/lib/projectCode";
 import { childCounts, codePrefixFor, deleteProject, getProject, insertProject, issuedMax, maxCodeForYear, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
-import { getLines, insertLine, lineSums } from "@/lib/repo/lines";
-import { applyPaymentAction, deletePayment, getPayment, paymentForLine, requestPayment, savePayment } from "@/lib/repo/payments";
+import { getLines, insertLine, lineSums, updateLineCells } from "@/lib/repo/lines";
+import { applyPaymentAction, deletePayment, execSum, getPayment, LinesChanged, paymentAmount, paymentForLine, requestPayment, savePayment, savePaymentAmount } from "@/lib/repo/payments";
 import { deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 
 const staff: Member = { neo_no: 0, neo_id: "__t_staff", neo_name: "테스트직원", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null };
@@ -154,6 +155,32 @@ describe("업무 흐름 (로컬 DB)", () => {
       "SELECT action, reason FROM app_approval_log WHERE target='payment' AND target_num = ? ORDER BY id", [payNum]);
     expect(log.map((x) => x.action)).toEqual(["request", "leaderApprove", "adminReject"]);
     expect(log[2].reason).toBe("금액 확인 필요");
+
+    // 반려 뒤 줄의 실행가를 고치고 다시 승인요청 (2026-11-27 사용자 보고: 옛 금액으로 올라갔다)
+    await savePaymentAmount(payNum, 230000, 23000, 230000);
+    expect(lineEditable((await getLines(proNum, [l1]))[0], (await getProject(proNum))!)).toBe(true);
+    await updateLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 120000, company: "__t업체", remark: "" }, staff.neo_id);
+    const changed = await getLines(proNum, [l1, l2]);
+    expect(execSum(changed)).toBe(200000);
+    // 요청서 화면: 저장해 둔 230,000 이 아니라 새 실행가 200,000 으로 다시 채운다
+    const form = requestAmounts({ exists: true, editable: true, payMoney: rejected!.pay_money, fixed: await paymentAmount(payNum), sumExec: execSum(changed), expectedPay: 220000 });
+    expect(form).toMatchObject({ refill: true, supply: 200000, pay: null });
+    // 줄을 고치기 전에 열어 둔 화면(옛 합계 230,000)에서 저장하면 받지 않는다
+    const resend = { existing: rejected!, proNum, lineNums: [l1, l2], writer: staff, leaderId: lead.neo_id, actor: staff,
+      input: { pay_money: "230,000", tax: "부가세", pay_name: "", pay_phone: "", pay_date: "2026.11.25", pay_account: "", remark: "무대 설치" } };
+    await expect(savePayment({ ...resend, lineSum: 230000, request: () => requestTransition(staff, lead.neo_id) })).rejects.toBeInstanceOf(LinesChanged);
+    expect((await getPayment(payNum))?.PAY_STATUS).toBe("R");
+    // 새 금액으로 저장하고 승인요청 → 요청 금액이 바뀐다
+    await savePayment({ ...resend, input: { ...resend.input, pay_money: "220,000" }, lineSum: 200000, request: () => requestTransition(staff, lead.neo_id) });
+    await savePaymentAmount(payNum, 200000, 20000, 200000);
+    expect(await getPayment(payNum)).toMatchObject({ pay_money: "220,000", PAY_STATUS: "Y", REQ_MANAGER: "N" });
+    expect((await getLines(proNum, [l1, l2])).map((l) => l.pay_status)).toEqual([LINE_STATUS.requested, LINE_STATUS.requested]);
+    expect(requestAmounts({ exists: true, editable: true, payMoney: "220,000", fixed: await paymentAmount(payNum), sumExec: 200000, expectedPay: 220000 }).refill).toBe(false);
+    // 팀장·대표 반려 뒤에도 줄을 고칠 수 있다
+    await applyPaymentAction(payNum, "leaderReject", lead, "다시");
+    expect((await getLines(proNum, [l1]))[0].pay_status).toBe(LINE_STATUS.leaderRejected);
+    expect(lineEditable((await getLines(proNum, [l1]))[0], (await getProject(proNum))!)).toBe(true);
+    await updateLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 150000, company: "__t업체", remark: "" }, staff.neo_id);
 
     // 삭제하면 줄은 다시 '페이먼트등록'
     expect(await deletePayment(payNum, admin)).not.toBeNull();

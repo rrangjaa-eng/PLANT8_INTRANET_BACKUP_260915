@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, FormError, idOf, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
-import { checkVer, firstTime, run, verOf } from "@/lib/action";
+import { checkVer, comingFrom, firstTime, run, verOf } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt, type Member } from "@/lib/roles";
 import { dueOf, saveDue } from "@/lib/repo/paymentDue";
@@ -13,7 +13,7 @@ import {
 } from "@/lib/rules";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, deletePayment, dueEditable, getPayment, PAYMENT_BODY, PAYMENT_VER, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
+  applyPaymentAction, deletePayment, dueEditable, execSum, getPayment, LINES_CHANGED, LinesChanged, PAYMENT_BODY, PAYMENT_VER, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
@@ -105,6 +105,12 @@ export async function savePaymentAction(fd: FormData) {
     const keptTax = existing ? (existing.tax ?? "").trim() || "없음" : null;
     if (!st.taxOptions.includes(input.tax) && input.tax !== keptTax) throw new FormError("세금 구분을 다시 골라 주세요.");
     if (existing) checkVer(fd, existing, PAYMENT_VER);
+    // 화면을 연 뒤에 줄의 실행가가 바뀌었으면 옛 금액으로 저장하지 않는다. 화면을 다시 열어 새 실행가로 채운 금액을 보여 준다.
+    // (오류가 아닌 안내로 돌려보낸다: 오류로 돌아가면 적던 옛 금액이 칸에 다시 채워진다)
+    const lineSum = execSum(await getLines(proNum, lineNums));
+    const seenSum = str(fd, "_line_sum", 20);
+    const reopen = async () => redirect(withMsg(existing ? `/payments/request?num=${existing.num}` : await comingFrom(linesPage), LINES_CHANGED));
+    if (seenSum !== "" && seenSum !== String(lineSum)) await reopen();
     // 줄의 업체가 그사이 바뀌었는데 받을 계좌를 이전 업체 것 그대로 보내면 받지 않는다
     if (existing) {
       const names = [...new Set((await getLines(proNum, lineNums)).map((l) => (l.quo_company ?? "").trim()))];
@@ -133,9 +139,13 @@ export async function savePaymentAction(fd: FormData) {
       leaderId: await leaderIdForSubteam(me.neo_subteam),
       request: step ? () => step : undefined,
       actor: me,
+      lineSum,
+    }).catch(async (e) => {
+      if (e instanceof LinesChanged) await reopen();
+      throw e;
     });
     await savePaymentAccount(id, acc);
-    if (supply !== null) await savePaymentAmount(id, supply, taxAmount);
+    if (supply !== null) await savePaymentAmount(id, supply, taxAmount, lineSum);
     if (dateReason !== prevReason) await saveDateReason(id, dateReason);
     const saved = await getPayment(id);
     await audit(me, {
