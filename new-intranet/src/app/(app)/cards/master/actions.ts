@@ -2,7 +2,7 @@
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireMgmt } from "@/lib/session";
-import { cardByNumber, cardUseCount, deleteCard, getCard, insertCard, updateCard } from "@/lib/repo/masters";
+import { cardByNumber, cardUseCount, deleteCard, getCard, insertCard, setCardOff, updateCard } from "@/lib/repo/masters";
 import { backTo, FormError, num, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 
@@ -37,9 +37,24 @@ export async function removeCard(fd: FormData) {
     const c = await getCard(num(fd, "num"));
     if (!c) redirect(withMsg(back, "이미 삭제된 카드입니다."));
     const used = c.card_num ? await cardUseCount(c.card_num) : 0;
-    if (used) throw new FormError(`「${c.card_name ?? ""}」는 사용 내역 ${used}건에 쓰이고 있어 삭제할 수 없습니다. 더 쓰지 않는 카드면 카드명 뒤에 (해지)라고 적어 두세요.`);
+    if (used) throw new FormError(`「${c.card_name ?? ""}」는 사용 내역 ${used}건에 쓰이고 있어 삭제할 수 없습니다.${c.stopped ? " 이미 사용 중지한 카드라 사용 등록 화면의 카드 선택에는 나오지 않습니다." : " 더 쓰지 않는 카드면 「사용 중지」를 눌러 주세요. 사용 내역은 그대로 남고 사용 등록 화면의 카드 선택에서만 빠집니다."}`);
     await deleteCard(c.num);
-    await audit(me, { kind: "cardMaster", action: "삭제", num: c.num, title: c.card_name ?? "", before: c });
+    await audit(me, { kind: "cardMaster", action: "삭제", num: c.num, title: c.card_name ?? "", before: { card_name: c.card_name, card_num: c.card_num } });
     redirect(withMsg(back, "삭제했습니다."));
+  }, "/cards/master");
+}
+
+/** 사용 중지·다시 사용. 사용 내역은 건드리지 않고, 사용 등록 화면의 카드 선택에서만 빼거나 다시 넣는다. */
+export async function toggleCard(fd: FormData) {
+  return run(fd, async () => {
+    const back = backTo(fd, "/cards/master");
+    const me = await requireMgmt();
+    const c = await getCard(num(fd, "num"));
+    if (!c) redirect(withMsg(back, "이미 삭제된 카드입니다.", "error"));
+    const on = fd.get("stop") === "1";
+    const name = c.card_name ?? "";
+    if (!(await setCardOff(c.num, on, me.neo_id))) redirect(withMsg(back, on ? `「${name}」는 이미 사용 중지되어 있습니다.` : `「${name}」는 이미 사용 중입니다.`));
+    await audit(me, { kind: "cardMaster", action: on ? "사용 중지" : "다시 사용", num: c.num, title: name, note: on ? "사용 등록 화면의 카드 선택에서 뺌(사용 내역은 그대로)" : "사용 등록 화면의 카드 선택에 다시 넣음" });
+    redirect(withMsg(back, on ? `「${name}」를 사용 중지했습니다. 사용 내역은 그대로 남고, 사용 등록 화면의 카드 선택에서만 빠집니다.` : `「${name}」를 다시 사용할 수 있게 했습니다.`));
   }, "/cards/master");
 }

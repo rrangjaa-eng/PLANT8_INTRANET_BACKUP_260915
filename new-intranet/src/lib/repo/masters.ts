@@ -1,4 +1,4 @@
-import { exec, one, pool, rows, tx, type Db } from "../db";
+import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
 /* ───── 클라이언트 fone_client ───── */
@@ -109,16 +109,25 @@ export const partnerLineCount = async (company: string) =>
 export const deletePartner = (num: number) => exec("DELETE FROM fone_partners WHERE num = ?", [num]);
 
 /* ───── 법인카드 fone_card ───── */
-export type Card = { num: number; card_num: string | null; card_name: string | null };
-export const CARD_MASTER_SORT: Record<string, string> = { name: sqlText("card_name"), num: sqlText("card_num") };
-export const listCards = (sort?: Sort) => rows<Card>(`SELECT * FROM fone_card ORDER BY ${orderSql(sort, CARD_MASTER_SORT, "num ASC")}`);
-export const getCard = (num: number) => one<Card>("SELECT * FROM fone_card WHERE num = ?", [num]);
+/** stopped: 사용 중지한 카드면 1 (app_card_off 에 줄이 있다). 중지한 카드는 사용 등록 화면의 카드 선택에서 빠지고, 사용 내역은 그대로 남는다. */
+export type Card = { num: number; card_num: string | null; card_name: string | null; stopped: number };
+export const CARD_MASTER_SORT: Record<string, string> = { name: sqlText("K.card_name"), num: sqlText("K.card_num"), stopped: "stopped" };
+const CARD_SELECT = "SELECT K.num, K.card_num, K.card_name, (O.card_id IS NOT NULL) AS stopped FROM fone_card K LEFT JOIN app_card_off O ON O.card_id = K.num";
+export const listCards = (sort?: Sort) => rows<Card>(`${CARD_SELECT} ORDER BY ${orderSql(sort, CARD_MASTER_SORT, "K.num ASC")}`);
+export const getCard = (num: number) => one<Card>(`${CARD_SELECT} WHERE K.num = ?`, [num]);
+/** 사용 중지(on=true)·다시 사용(on=false). 이미 그 상태면 false. */
+export async function setCardOff(num: number, on: boolean, by: string): Promise<boolean> {
+  const r = on
+    ? await exec("INSERT IGNORE INTO app_card_off (card_id, off_at, off_by) VALUES (?, ?, ?)", [num, nowKst(), by])
+    : await exec("DELETE FROM app_card_off WHERE card_id = ?", [num]);
+  return r.affectedRows > 0;
+}
 export const insertCard = (name: string, cardNum: string) =>
   exec("INSERT INTO fone_card (card_name, card_num) VALUES (?, ?)", [name, cardNum]);
 /** 카드 수정. 카드번호를 바꾸면 사용 내역·견적 줄에 적힌 카드번호도 같이 바꾼다 (목록에서 카드 이름이 사라지지 않게). */
 export async function updateCard(num: number, name: string, cardNum: string): Promise<number> {
   return tx(async (c) => {
-    const cur = await one<Card>("SELECT * FROM fone_card WHERE num = ?", [num], c);
+    const cur = await one<Pick<Card, "card_num">>("SELECT card_num FROM fone_card WHERE num = ?", [num], c);
     await exec("UPDATE fone_card SET card_name = ?, card_num = ? WHERE num = ?", [name, cardNum, num], c);
     const old = (cur?.card_num ?? "").trim();
     if (!old || old === cardNum) return 0;
@@ -129,8 +138,12 @@ export async function updateCard(num: number, name: string, cardNum: string): Pr
 }
 export const cardUseCount = async (cardNum: string) =>
   Number((await one<{ n: number }>("SELECT COUNT(*) n FROM CARD_USED WHERE card_gbn = ?", [cardNum]))?.n ?? 0);
-export const cardByNumber = (cardNum: string) => one<Card>("SELECT * FROM fone_card WHERE card_num = ? LIMIT 1", [cardNum]);
-export const deleteCard = (num: number) => exec("DELETE FROM fone_card WHERE num = ?", [num]);
+export const cardByNumber = (cardNum: string) => one<Card>(`${CARD_SELECT} WHERE K.card_num = ? ORDER BY K.num ASC LIMIT 1`, [cardNum]);
+export const deleteCard = (num: number) =>
+  tx(async (c) => {
+    await exec("DELETE FROM app_card_off WHERE card_id = ?", [num], c);
+    return exec("DELETE FROM fone_card WHERE num = ?", [num], c);
+  });
 
 /* ───── 비용 분류 REPORT_CATEGORY1/2 ───── */
 export type Cate1 = { cate_num: number; cate_title: string };

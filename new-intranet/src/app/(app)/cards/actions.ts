@@ -42,7 +42,10 @@ export async function saveCardUse(fd: FormData) {
     }
 
     const cardGbn = str(fd, "card_gbn", 45);
-    if (!cardGbn || !(await listCards()).some((k) => (k.card_num ?? "") === cardGbn)) throw new FormError("사용한 카드를 골라 주세요.");
+    const picked = cardGbn ? (await listCards()).filter((k) => (k.card_num ?? "") === cardGbn) : [];
+    if (!picked.length) throw new FormError("사용한 카드를 골라 주세요.");
+    // 사용 중지한 카드는 새로 고를 수 없다. 이미 그 카드로 등록된 내역을 고칠 때만 그대로 둘 수 있다.
+    if (picked.every((k) => k.stopped) && (c?.card_gbn ?? "") !== cardGbn) throw new FormError(`「${picked[0].card_name ?? cardGbn}」는 사용 중지한 카드입니다. 다른 카드를 골라 주세요.`);
     const cate1 = general ? 0 : idOf(fd.get("cate1"));
     if (!general && !cate1) throw new FormError("대분류를 골라 주세요.");
     const cate1Text = general ? "" : text(fd, "cate1_text", 45, "대분류 이름");
