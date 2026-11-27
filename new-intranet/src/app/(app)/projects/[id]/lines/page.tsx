@@ -13,10 +13,10 @@ import { paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
 import { listCate1, listCate2, listPartners } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { CarryNote } from "@/components/CarryNote";
-import { PayRows } from "@/components/PayRows";
+import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
 import { LineCates, LineCells } from "@/components/LineCells";
 import { Once } from "@/components/Once";
-import { fixCompany, removeLine, saveLines, saveLinesBulk } from "../../lineActions";
+import { fixCompany, removeLine, saveLinesBulk } from "../../lineActions";
 import { DelButton } from "@/components/DelButton";
 import { isMgmt } from "@/lib/roles";
 import { cardNumsForProject } from "@/lib/repo/cards";
@@ -59,17 +59,6 @@ export default async function LinesPage(props: {
   const partnerNames = [...new Set(partners.map((x) => x.company ?? "").filter(Boolean))];
   const anyEditable = lines.some((l) => lineEditable(l, p));
 
-  const formArea =
-    locked ? null : (
-      <form action={saveLines} className="panel" key="new" id="add">
-        <h2 className="pay-entry-title">페이먼트 등록 (새 줄)</h2>
-        <input type="hidden" name="pro_num" value={p.pro_num} />
-        <input type="hidden" name="back" value={back} />
-        <Once />
-        <PayRows cate1={c1} cate2={c2} />
-      </form>
-    );
-
   return (
     <>
       <datalist id="partner-names">{partnerNames.map((n) => <option key={n} value={n} />)}</datalist>
@@ -88,14 +77,14 @@ export default async function LinesPage(props: {
         <span>
           <Link href="/projects">홈으로</Link> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 페이먼트 등록
         </span>
-        {!locked && <a className="btn" href="#add">새 줄 등록하기</a>}
+        {!locked && <AddRowButton />}
       </div>
       <Flash q={q} />
       <CarryNote p={p} />
       <p className="note">
         {locked
           ? "*관리팀·대표 승인이 끝난 프로젝트라 줄을 더하거나 고칠 수 없습니다. 이미 등록된 줄의 페이먼트(지급요청)는 올릴 수 있습니다. 업체명은 경영관리만 고칠 수 있습니다(지급요청 전인 줄)."
-          : "*흰 칸(분류·금액·업체명·비고)을 고친 뒤 그 줄의 「수정」을 누르면 그 줄만 바로 저장됩니다. 여러 줄은 아래 「일괄 저장」."}
+          : "*흰 칸(분류·금액·업체명·비고)을 고친 뒤 그 줄의 「수정」을 누르면 그 줄만 바로 저장됩니다. 여러 줄은 아래 「일괄 저장」. 새 줄은 「줄 추가」."}
       </p>
 
       <PopForm formId="group" kind="pay" />
@@ -201,9 +190,10 @@ export default async function LinesPage(props: {
               })}
               {!lines.length && (
                 <tr><td colSpan={13} className="c muted">
-                  {filtered ? "거르기 조건에 맞는 줄이 없습니다. 「초기화」를 눌러 보세요." : "등록된 줄이 없습니다. 아래 「페이먼트 등록 (새 줄)」에서 등록하세요."}
+                  {filtered ? "거르기 조건에 맞는 줄이 없습니다. 「초기화」를 눌러 보세요." : locked ? "등록된 줄이 없습니다." : "등록된 줄이 없습니다. 「줄 추가」를 눌러 등록하세요."}
                 </td></tr>
               )}
+              {!locked && <NewLineRows form="bulk" pro={p.pro_num} />}
             </tbody>
             <tfoot>
               <tr className="total">
@@ -220,13 +210,14 @@ export default async function LinesPage(props: {
       <form id="bulk" action={saveLinesBulk}>
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <input type="hidden" name="back" value={back} />
+        <Once />
       </form>
 
       {/* 옛 화면 아래 버튼 줄 */}
       <div className="btnbar">
         <Link className="btn" href="/projects">프로젝트 목록보기</Link>
-        {anyEditable && <button className="btn navy" type="submit" form="bulk" title="표에서 고친 줄을 모두 저장합니다">일괄 저장</button>}
-        {!locked && <a className="btn" href="#add">페이먼트 등록</a>}
+        {(anyEditable || !locked) && <button className="btn navy" type="submit" form="bulk" title="표에서 고친 줄과 새로 적은 줄을 모두 저장합니다">일괄 저장</button>}
+        {!locked && <AddRowButton />}
         <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
         <button className="btn navy" type="submit" form="group" title="체크한 줄을 한 지급요청서로 묶습니다">그룹페이먼트</button>
         <Link className="btn" href={`/projects/${p.pro_num}/quotation`}>견적서 작성</Link>
@@ -234,7 +225,6 @@ export default async function LinesPage(props: {
         <Link className="btn" href={`/cards?event_num=${p.pro_num}`}>등록된 법인카드</Link>
       </div>
 
-      {formArea}
 
       {lines.filter((l) => lineEditable(l, p) && !payOf.has(l.num)).map((l) => (
         <form key={l.num} id={`del-${l.num}`} action={removeLine} hidden data-nokeep>

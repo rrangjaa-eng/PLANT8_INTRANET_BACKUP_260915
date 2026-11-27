@@ -1,0 +1,176 @@
+"use client";
+import { useContext, useEffect, useRef, useState, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { addLineRow } from "@/app/(app)/projects/lineActions";
+import { DIGITS, MINUS, onDigits, typed as n } from "./AmountFields";
+import { Cates } from "./LineCells";
+
+const fmt = (v: number) => (Number(v) || 0).toLocaleString("ko-KR");
+const ETC1 = 43;
+const MAX = 30;
+const KEEP = "p8newrows";
+const ADD = "p8:addrow";
+const uuid = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+
+/** 「줄 추가」 단추: 페이먼트 표 맨 아래에 빈 줄을 하나 더한다 (표 밖 어디에 두어도 된다) */
+export function AddRowButton({ children = "줄 추가" }: { children?: React.ReactNode }) {
+  return <button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(ADD))}>{children}</button>;
+}
+
+type Vals = { c1: number; t1: string; t2: string; price: string; qty: string; days: string; exe: string; company: string; remark: string };
+const BLANK: Vals = { c1: 0, t1: "", t2: "", price: "", qty: "1", days: "1", exe: "", company: "", remark: "" };
+const touchedOf = (v: Vals) => !!(v.c1 || v.t1.trim() || v.t2.trim() || v.price.trim() || v.exe.trim() || v.company.trim() || v.remark.trim());
+
+/**
+ * 페이먼트 표 안에서 새 줄을 적는다 (사용자 요청 2026-11-27: 아래 따로 둔 등록 칸이 아니라 등록된 줄들이 있는 표에 줄을 더한다).
+ * 줄의 「등록」은 그 줄만 바로 등록하고, 표 바깥의 「일괄 저장」은 고친 줄 저장과 함께 새 줄을 모두 등록한다(칸은 form 속성으로 그 폼에 속한다).
+ * 아무것도 적지 않은 새 줄은 등록하지 않는다.
+ */
+export function NewLineRows({ form, pro }: { form: string; pro: number }) {
+  const [rows, setRows] = useState<number[]>([]);
+  const next = useRef(0);
+  const focus = useRef(false);
+  const last = useRef<HTMLTableRowElement>(null);
+  const query = useSearchParams().toString();
+
+  useEffect(() => {
+    const add = () => {
+      focus.current = true;
+      const id = next.current++;
+      setRows((r) => (r.length >= MAX ? r : [...r, id]));
+    };
+    window.addEventListener(ADD, add);
+    return () => window.removeEventListener(ADD, add);
+  }, []);
+
+  // 「일괄 저장」 뒤: 저장됐으면 새 줄을 비우고, 오류로 되돌아왔으면 적던 줄 수만큼 다시 만든다 (칸 내용은 FormKeeper 가 채운다)
+  useEffect(() => {
+    const q = new URLSearchParams(query);
+    let kept = 0;
+    try {
+      kept = Number(sessionStorage.getItem(KEEP) ?? 0);
+      if (q.has("msg") || q.has("error")) sessionStorage.removeItem(KEEP);
+    } catch {
+      /* 저장 공간을 못 쓰는 브라우저에서는 줄 수를 되살리지 못한다 */
+    }
+    if (q.has("msg")) setRows([]);
+    else if (q.has("error") && kept > 0 && kept <= MAX) {
+      const base = next.current;
+      next.current += MAX;
+      setRows((r) => (r.length >= kept ? r : [...r, ...Array.from({ length: kept - r.length }, (_, k) => base + k)]));
+    }
+  }, [query]);
+
+  // 「일괄 저장」을 누를 때 새 줄 수를 적어 둔다
+  useEffect(() => {
+    const onSubmit = (e: Event) => {
+      if (!(e.target instanceof HTMLFormElement) || e.target.id !== form) return;
+      try {
+        if (rows.length) sessionStorage.setItem(KEEP, String(rows.length));
+        else sessionStorage.removeItem(KEEP);
+      } catch {
+        /* 위와 같다 */
+      }
+    };
+    window.addEventListener("submit", onSubmit, true);
+    return () => window.removeEventListener("submit", onSubmit, true);
+  }, [form, rows.length]);
+
+  useEffect(() => {
+    if (focus.current) {
+      focus.current = false;
+      last.current?.scrollIntoView({ block: "nearest" });
+      last.current?.querySelector<HTMLSelectElement>("select")?.focus();
+    }
+    // 새 줄이 등록되거나 빠져 저장하지 않은 줄이 남지 않으면 「떠날까요?」 물음(InputGuard)을 푼다
+    window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: form }));
+  }, [rows, form]);
+
+  return (
+    <>
+      {rows.map((id, i) => (
+        <NewRow key={id} form={form} pro={pro} trRef={i === rows.length - 1 ? last : undefined} onGone={() => setRows((r) => r.filter((x) => x !== id))} />
+      ))}
+    </>
+  );
+}
+
+function NewRow({ form: f, pro, trRef, onGone }: { form: string; pro: number; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void }) {
+  const router = useRouter();
+  const cates = useContext(Cates);
+  const [v, setV] = useState<Vals>(BLANK);
+  const [once, setOnce] = useState(uuid);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  const touched = touchedOf(v);
+
+  const set = (k: Exclude<keyof Vals, "c1">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
+  const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
+
+  const save = () => {
+    if (busy) return;
+    start(async () => {
+      let r;
+      try {
+        r = await addLineRow({
+          pro_num: pro, once,
+          cate1: String(v.c1), cate1_text: v.t1, cate2_text: v.t2,
+          price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
+        });
+      } catch {
+        r = { ok: false, msg: "등록하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
+      }
+      if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
+      if (r.ok) {
+        onGone(); // 등록된 줄은 화면을 다시 불러오면 위 줄들 사이에 나타난다. 다른 줄에 적던 내용은 남는다
+        router.refresh();
+      } else {
+        setNote(r.msg);
+        setOnce(uuid());
+      }
+    });
+  };
+
+  const expect = n(v.price, true) * n(v.qty) * n(v.days);
+  const etc1 = v.c1 === ETC1;
+  return (
+    <tr ref={trRef} className="new-row">
+      <td className="c" />
+      <td className="pick">
+        <select className="cell in" form={f} name="n_cate1" value={v.c1} aria-label="새 줄 대분류" onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), t1: "", t2: "" }))}>
+          <option value={0}>대분류 선택</option>
+          {cates.c1.map((c) => <option key={c.cate_num} value={c.cate_num}>{c.cate_title}</option>)}
+        </select>
+        {etc1 ? (
+          <input key="t" className="cell in" form={f} name="n_cate1_text" value={v.t1} onChange={text("t1")} maxLength={45} placeholder="대분류 이름" aria-label="새 줄 대분류 이름" />
+        ) : (
+          <input key="h" type="hidden" form={f} name="n_cate1_text" value="" />
+        )}
+      </td>
+      <td className="pick">
+        <input className="cell in" form={f} name="n_cate2_text" value={v.t2} onChange={text("t2")} list={etc1 || !v.c1 ? undefined : `sub-${v.c1}`} maxLength={200} placeholder="소분류" title={v.t2 || "목록에서 고르거나 이름을 직접 적습니다"} aria-label="새 줄 소분류" />
+      </td>
+      <td><input className="cell n in" form={f} name="n_price" value={v.price} onChange={onDigits(set("price"), true)} {...MINUS} aria-label="새 줄 단가" /></td>
+      <td className="few"><input className="cell n in" form={f} name="n_qty" value={v.qty} onChange={onDigits(set("qty"))} {...DIGITS} aria-label="새 줄 수량" /></td>
+      <td className="few"><input className="cell n in" form={f} name="n_days" value={v.days} onChange={onDigits(set("days"))} {...DIGITS} aria-label="새 줄 일수" /></td>
+      <td><span className="cell n calc">{fmt(expect)}</span></td>
+      <td><input className="cell n in" form={f} name="n_execute" value={v.exe} onChange={onDigits(set("exe"), true)} {...MINUS} aria-label="새 줄 실행가" /></td>
+      <td><span className="cell n calc">{fmt(expect - n(v.exe, true))}</span></td>
+      <td><input className="cell in" form={f} name="n_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label="새 줄 업체명" /></td>
+      <td><input className="cell in" form={f} name="n_remark" value={v.remark} onChange={text("remark")} maxLength={500} aria-label="새 줄 비고" /></td>
+      <td className="row-actions">
+        <button type="button" className={`btn small row-save${touched ? " navy" : ""}`} onClick={save} disabled={busy} data-unsaved={touched ? f : undefined} title="이 줄만 바로 등록합니다" aria-label="새 줄 등록">
+          {busy ? "등록 중" : "등록"}
+        </button>
+        <button type="button" className="btn small" onClick={onGone} disabled={busy} aria-label="새 줄 빼기">빼기</button>
+        {note && (
+          <span className="row-toast flash error" role="alert">
+            {note}
+            <button type="button" className="row-toast-x" onClick={() => setNote(null)} aria-label="안내 닫기">×</button>
+          </span>
+        )}
+      </td>
+      <td />
+    </tr>
+  );
+}
