@@ -735,3 +735,11 @@ td.row-actions > .row-toast { display: block; margin: 0; }
   .f-count-m { display: none; }
 }
 @media (max-width: 760px) { .f-count { display: none; } }
+
+/* ───── 페이먼트 등록: 「줄 추가」로 여러 줄을 한 번에 (사용자 요청 2026-11-27) ───── */
+h2.pay-entry-title { margin: 0 0 6px; font-size: 13px; }
+.pay-entry td input:not(.num) { min-width: 90px; }
+.pay-entry td:has(> input[name=qty]), .pay-entry td:has(> input[name=days]) { width: 56px; }
+.pay-entry input[name=qty], .pay-entry input[name=days] { min-width: 40px; }
+.pay-entry input.calc { background: #eee; }
+.pay-entry-btns { margin-top: 6px; }

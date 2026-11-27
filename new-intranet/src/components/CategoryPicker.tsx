@@ -49,12 +49,12 @@ export function CategoryPicker(props: {
     </select>
   );
   const text1 = etc1 ? (
-    <input id={`${p}-1t`} name="cate1_text" defaultValue={v?.cate1 === ETC1 ? v?.cate1_name ?? "" : ""} maxLength={45} required placeholder="대분류 이름" aria-label={props.bare ? "대분류 이름" : undefined} />
+    <input key="t" id={`${p}-1t`} name="cate1_text" defaultValue={v?.cate1 === ETC1 ? v?.cate1_name ?? "" : ""} maxLength={45} required placeholder="대분류 이름" aria-label={props.bare ? "대분류 이름" : undefined} />
   ) : (
-    <input type="hidden" name="cate1_text" value="" />
+    <input key="h" type="hidden" name="cate1_text" value="" />
   );
   const sel2 = etc1 ? (
-    <input type="hidden" name="cate2" value={NONE2} />
+    <input key="h" type="hidden" name="cate2" value={NONE2} />
   ) : (
     <select id={`${p}-2`} name="cate2" value={c2} onChange={(e) => setC2(Number(e.target.value))} aria-label={props.bare ? "소분류" : undefined}>
       <option value={NONE2}>소분류 선택(직접 입력)</option>
@@ -64,9 +64,9 @@ export function CategoryPicker(props: {
     </select>
   );
   const text2 = free2 ? (
-    <input id={`${p}-2t`} name="cate2_text" defaultValue={v ? v.cate2_name ?? "" : ""} maxLength={props.max2 ?? 200} placeholder={props.bare ? "소분류 이름" : undefined} aria-label={props.bare ? "소분류 이름" : undefined} />
+    <input key="t" id={`${p}-2t`} name="cate2_text" defaultValue={v ? v.cate2_name ?? "" : ""} maxLength={props.max2 ?? 200} placeholder={props.bare ? "소분류 이름" : undefined} aria-label={props.bare ? "소분류 이름" : undefined} />
   ) : (
-    <input type="hidden" name="cate2_text" value="" />
+    <input key="h" type="hidden" name="cate2_text" value="" />
   );
   if (props.bare)
     return (

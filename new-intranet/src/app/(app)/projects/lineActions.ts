@@ -50,23 +50,6 @@ function lineOf(
   };
 }
 
-const one = (fd: FormData, k: string) => String(fd.get(k) ?? "");
-
-function readLine(fd: FormData, withExecute: boolean): LineInput {
-  return lineOf({
-    cate1: fd.get("cate1"),
-    cate2: fd.get("cate2"),
-    cate1_text: one(fd, "cate1_text"),
-    cate2_text: one(fd, "cate2_text"),
-    price: fd.get("price"),
-    qty: fd.get("qty"),
-    days: fd.get("days"),
-    execute: withExecute ? fd.get("execute") : 0,
-    company: withExecute ? one(fd, "company") : "",
-    remark: one(fd, "remark"),
-  });
-}
-
 /** 사전 견적 줄 등록 (옛 quotation_ok): 실행가·업체 없이 견적가만. 표에 적은 여러 줄을 한 번에 등록한다. */
 export async function addQuoteLines(fd: FormData) {
   return run(fd, async () => {
@@ -111,20 +94,46 @@ async function boundNote(proNum: number, nums: number[]): Promise<string> {
   return ` 이 줄이 묶인 지급요청서(P.NO ${[...hit].join(", ")})를 열면 금액 칸이 새 실행가로 다시 채워집니다. 확인하고 저장(승인요청)해야 요청 금액이 바뀝니다.`;
 }
 
-/** 실행 견적 줄 등록 (옛 payment_ok). 줄 수정은 표에서 한다: saveLineRow·saveLinesBulk (옛 payment_modi) */
-export async function saveLine(fd: FormData) {
+/**
+ * 실행 견적 줄 등록 (옛 payment_ok). 페이먼트 화면 아래 표에 적은 여러 줄을 한 번에 등록한다 (사용자 요청 2026-11-27).
+ * 아무것도 적지 않은 줄은 건너뛰고, 한 줄이라도 잘못되면 하나도 등록하지 않는다.
+ * 줄 수정은 표에서 한다: saveLineRow·saveLinesBulk (옛 payment_modi)
+ */
+export async function saveLines(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const p = await projectFor(me, num(fd, "pro_num"));
     const base = `/projects/${p.pro_num}/lines`;
     const back = safePath(str(fd, "back", 1000), base);
-    const v = readLine(fd, true);
+    const c1 = all(fd, "cate1"), c2 = all(fd, "cate2"), t1 = all(fd, "cate1_text"), t2 = all(fd, "cate2_text");
+    const price = all(fd, "price"), qty = all(fd, "qty"), days = all(fd, "days");
+    const exe = all(fd, "execute"), company = all(fd, "company"), remark = all(fd, "remark");
+    // 줄마다 칸이 정확히 하나씩 와야 한다 (어긋나면 다른 줄의 값이 섞인다)
+    if ([c2, t1, t2, price, qty, days, exe, company, remark].some((a) => a.length !== c1.length))
+      throw new FormError("입력 칸이 어긋났습니다. 화면을 새로 불러온 뒤 다시 등록해 주세요.");
+    if (c1.length > 30) throw new FormError("한 번에 30줄까지 등록할 수 있습니다.");
+    const list: LineInput[] = [];
+    c1.forEach((c, i) => {
+      // 아무것도 적지 않은 줄은 건너뛴다 (수량·일수의 기본값 1은 적은 것으로 치지 않는다)
+      const touched = idOf(c) || price[i].trim() || exe[i].trim() || company[i].trim() || remark[i].trim() || t1[i].trim() || t2[i].trim();
+      if (!touched) return;
+      const where = c1.length > 1 ? `${i + 1}번째 줄: ` : "";
+      if (!price[i].trim()) throw new FormError(`${where}단가를 적어 주세요.`);
+      list.push(lineOf({ cate1: c, cate2: c2[i], cate1_text: t1[i], cate2_text: t2[i], price: price[i], qty: qty[i].trim() || "1", days: days[i].trim() || "1", execute: exe[i].trim() || "0", company: company[i], remark: remark[i] }, where));
+    });
+    if (!list.length) throw new FormError("등록할 줄이 없습니다. 대분류와 단가를 적어 주세요.");
     if (projectLocked(p)) throw new FormError("관리팀·대표 승인이 끝난 프로젝트에는 줄을 더할 수 없습니다.");
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    const madeNum = await insertLine(p.pro_num, v, me.neo_id);
-    const made = await getLine(madeNum);
-    await audit(me, { kind: "line", action: "추가", num: madeNum, pro: p.pro_num, title: lineTitle(made), after: made });
-    redirect(withMsg(back, "등록했습니다."));
+    const ids = await tx(async (c) => {
+      const out: number[] = [];
+      for (const v of list) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
+      return out;
+    });
+    for (const id of ids) {
+      const made = await getLine(id);
+      await audit(me, { kind: "line", action: "추가", num: id, pro: p.pro_num, title: lineTitle(made), after: made });
+    }
+    redirect(withMsg(back, list.length > 1 ? `${list.length}줄을 등록했습니다.` : "등록했습니다."));
   }, "/projects");
 }
 

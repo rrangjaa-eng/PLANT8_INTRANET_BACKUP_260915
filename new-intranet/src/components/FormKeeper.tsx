@@ -70,23 +70,40 @@ function setValue(el: El, v: string) {
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-function restoreOnce(rec: Rec) {
+/** 한 번 채운다. 무엇이든 바꿨으면 true */
+function restoreOnce(rec: Rec): boolean {
   const forms = posts();
   const form = forms[rec.idx] && sigOf(forms[rec.idx]) === rec.sig ? forms[rec.idx] : forms.find((f) => sigOf(f) === rec.sig);
-  if (!form) return;
+  if (!form) return false;
+  let changed = false;
   const saved = new Map(rec.fields.map((f) => [`${f[0]}#${f[1]}`, f]));
   each(form, (el, i, type) => {
     const f = saved.get(`${el.name}#${i}`);
     if (!f || SKIP.has(type) || el.disabled) return;
     if (type === "checkbox" || type === "radio") {
       const box = el as HTMLInputElement;
-      if (box.value === f[2] && box.checked !== f[3]) box.checked = !!f[3];
-    } else if (el.value !== f[2]) setValue(el, f[2]);
+      if (box.value === f[2] && box.checked !== f[3]) {
+        box.checked = !!f[3];
+        changed = true;
+      }
+    } else if (el.value !== f[2]) {
+      setValue(el, f[2]);
+      changed = true;
+    }
   });
+  return changed;
 }
-/** 대분류를 고르면 소분류·직접 입력 칸이 뒤따라 생기므로 몇 번에 걸쳐 채운다 */
+/**
+ * 대분류를 고르면 소분류·직접 입력 칸이 뒤따라 생기므로 몇 번에 걸쳐 채운다.
+ * 마지막 차례에 채운 것이 있으면(줄 수를 되살리는 표처럼 칸이 늦게 생긴 경우) 더 채울 것이 없을 때까지 몇 번 더 본다.
+ */
 function restore(rec: Rec) {
-  for (const ms of [0, 60, 200, 500]) setTimeout(() => restoreOnce(rec), ms);
+  for (const ms of [0, 60, 200]) setTimeout(() => restoreOnce(rec), ms);
+  let extra = 4;
+  const last = () => {
+    if (restoreOnce(rec) && extra-- > 0) setTimeout(last, 150);
+  };
+  setTimeout(last, 500);
 }
 
 export function FormKeeper() {

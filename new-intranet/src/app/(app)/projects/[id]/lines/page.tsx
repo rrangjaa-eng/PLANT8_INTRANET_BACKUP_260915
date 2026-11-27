@@ -13,12 +13,10 @@ import { paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
 import { listCate1, listCate2, listPartners } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { CarryNote } from "@/components/CarryNote";
-import { CategoryPicker } from "@/components/CategoryPicker";
-import { AmountFields } from "@/components/AmountFields";
-import { PartnerInput } from "@/components/PartnerInput";
+import { PayRows } from "@/components/PayRows";
 import { LineCates, LineCells } from "@/components/LineCells";
 import { Once } from "@/components/Once";
-import { fixCompany, removeLine, saveLine, saveLinesBulk } from "../../lineActions";
+import { fixCompany, removeLine, saveLines, saveLinesBulk } from "../../lineActions";
 import { DelButton } from "@/components/DelButton";
 import { isMgmt } from "@/lib/roles";
 import { cardNumsForProject } from "@/lib/repo/cards";
@@ -63,16 +61,12 @@ export default async function LinesPage(props: {
 
   const formArea =
     locked ? null : (
-      <form action={saveLine} className="panel filters" key="new" id="add">
-        <h2 className="wide">페이먼트 등록 (새 줄)</h2>
+      <form action={saveLines} className="panel" key="new" id="add">
+        <h2 className="pay-entry-title">페이먼트 등록 (새 줄)</h2>
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <input type="hidden" name="back" value={back} />
         <Once />
-        <CategoryPicker cate1={c1} cate2={c2} />
-        <AmountFields withExecute />
-        <PartnerInput />
-        <label>비고<input name="remark" maxLength={500} size={20} /></label>
-        <button className="btn primary" type="submit">등록</button>
+        <PayRows cate1={c1} cate2={c2} />
       </form>
     );
 
