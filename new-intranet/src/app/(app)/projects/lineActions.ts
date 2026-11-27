@@ -108,7 +108,7 @@ async function boundNote(proNum: number, nums: number[]): Promise<string> {
     if (pay) hit.add(pay.num);
   }
   if (!hit.size) return "";
-  return ` 이 줄이 묶인 지급요청서(P.NO ${[...hit].join(", ")})의 금액은 자동으로 바뀌지 않습니다. 지급요청서를 열어 금액을 확인하고 다시 저장해 주세요.`;
+  return ` 이 줄이 묶인 지급요청서(P.NO ${[...hit].join(", ")})를 열면 금액 칸이 새 실행가로 다시 채워집니다. 확인하고 저장(승인요청)해야 요청 금액이 바뀝니다.`;
 }
 
 /** 실행 견적 줄 등록 (옛 payment_ok). 줄 수정은 표에서 한다: saveLineRow·saveLinesBulk (옛 payment_modi) */

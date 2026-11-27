@@ -30,10 +30,24 @@ export function schemaFiles(dir = sqlDir()): { file: string; statements: string[
 export const QUO_NUM_LEN = 255;
 const WIDEN = [{ table: "QUOTATION_PAYMENT", column: "quo_num", len: QUO_NUM_LEN }];
 
+/**
+ * 이미 만들어진 새 표에 나중에 더한 칸 (CREATE TABLE IF NOT EXISTS 는 있는 표를 바꾸지 않는다).
+ *   app_payment_amount.line_sum: 지급요청서를 저장할 때 묶인 줄의 실행가 합계
+ */
+const ADD = [{ table: "app_payment_amount", column: "line_sum", def: "BIGINT NULL" }];
+
 export async function applySchema(run: (sql: string) => Promise<unknown>, log: (m: string) => void = () => {}, dir = sqlDir()) {
   for (const f of schemaFiles(dir)) {
     for (const stmt of f.statements) await run(stmt);
     log(`적용: ${f.file}`);
+  }
+  for (const a of ADD) {
+    const out = (await run(
+      `SELECT COUNT(*) n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${a.table}' AND COLUMN_NAME = '${a.column}'`,
+    )) as [{ n: number }[]];
+    if (Number(out?.[0]?.[0]?.n ?? 0)) continue;
+    await run(`ALTER TABLE ${a.table} ADD COLUMN ${a.column} ${a.def}`);
+    log(`칸 더함: ${a.table}.${a.column}`);
   }
   for (const w of WIDEN) {
     const out = (await run(

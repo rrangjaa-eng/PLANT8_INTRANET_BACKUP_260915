@@ -232,6 +232,10 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
   return { list, total };
 }
 
+/** 화면을 연 뒤(또는 저장 직전 확인한 뒤)에 묶인 줄의 실행가가 바뀌었다. 금액을 새 실행가로 다시 채워 보여 줘야 한다 */
+export class LinesChanged extends FormError {}
+export const LINES_CHANGED = "이 화면을 연 뒤에 줄의 실행가가 바뀌었습니다. 새 실행가로 금액을 다시 채웠으니 확인하고 다시 저장해 주세요.";
+
 export type PaymentInput = {
   pay_money: string;
   tax: string;
@@ -241,6 +245,9 @@ export type PaymentInput = {
   pay_account: string;
   remark: string;
 };
+
+/** 줄의 실행가 합계 */
+export const execSum = (lines: Pick<Line, "quo_execute">[]) => lines.reduce((s, l) => s + Number(l.quo_execute ?? 0), 0);
 
 const inList = (nums: number[]) => nums.map(() => "?").join(",");
 
@@ -262,12 +269,15 @@ export async function savePayment(opts: {
   leaderId: string | null;
   request?: (p: Payment) => RequestStep;
   actor: Member;
+  /** 금액을 정할 때 본 줄 실행가 합계. 주면 줄을 잠근 뒤 지금 합계와 같을 때만 저장한다 (옛 금액으로 올라가는 것을 막는다) */
+  lineSum?: number;
 }): Promise<number> {
   const { existing, proNum, lineNums, input, writer, leaderId, actor } = opts;
   return tx(async (c) => {
     const lines = await lockLines(proNum, lineNums, c);
     if (!lines.length || lines.length !== lineNums.length)
       throw new FormError("지급요청할 줄을 찾을 수 없습니다. 그사이 줄이 지워졌을 수 있습니다. 페이먼트 화면에서 다시 골라 주세요.");
+    if (opts.lineSum !== undefined && execSum(lines) !== opts.lineSum) throw new LinesChanged(LINES_CHANGED);
     const companies = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
     if (companies.length !== 1 || !companies[0])
       throw new FormError("묶음 지급요청은 업체명이 같은 줄끼리만 할 수 있습니다. 업체명이 빈 줄은 페이먼트 화면에서 먼저 채워 주세요.");
@@ -422,15 +432,18 @@ export async function deletePayment(num: number, actor: Member): Promise<Payment
   });
 }
 
-/** 지급요청서에서 확정한 공급가·세액. 저장해 둔 것이 없으면(옛 요청서) undefined */
+/**
+ * 지급요청서에서 확정한 공급가·세액. 저장해 둔 것이 없으면(옛 요청서) undefined.
+ * line_sum 은 그때 묶인 줄의 실행가 합계 (이 칸이 생기기 전에 저장한 요청서는 null)
+ */
 export const paymentAmount = (num: number) =>
-  one<{ supply: number; tax_amount: number }>("SELECT supply, tax_amount FROM app_payment_amount WHERE pay_num = ?", [num]);
+  one<{ supply: number; tax_amount: number; line_sum: number | null }>("SELECT supply, tax_amount, line_sum FROM app_payment_amount WHERE pay_num = ?", [num]);
 
-export async function savePaymentAmount(num: number, supply: number, taxAmount: number) {
+export async function savePaymentAmount(num: number, supply: number, taxAmount: number, lineSum: number | null = null) {
   await exec(
-    `INSERT INTO app_payment_amount (pay_num, supply, tax_amount, updated_at) VALUES (?,?,?,?)
-     ON DUPLICATE KEY UPDATE supply = VALUES(supply), tax_amount = VALUES(tax_amount), updated_at = VALUES(updated_at)`,
-    [num, supply, taxAmount, nowKst()],
+    `INSERT INTO app_payment_amount (pay_num, supply, tax_amount, line_sum, updated_at) VALUES (?,?,?,?,?)
+     ON DUPLICATE KEY UPDATE supply = VALUES(supply), tax_amount = VALUES(tax_amount), line_sum = VALUES(line_sum), updated_at = VALUES(updated_at)`,
+    [num, supply, taxAmount, lineSum, nowKst()],
   );
 }
 

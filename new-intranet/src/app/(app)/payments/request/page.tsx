@@ -11,11 +11,12 @@ import { dueOf } from "@/lib/repo/paymentDue";
 import { LINE_STATUS, parseQuoNums, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxCalcBy } from "@/lib/taxFormula";
+import { requestAmounts } from "@/lib/payAmount";
 import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
 import { accountComplete, partnerAccounts, paymentAccount, syncPartnerAccounts } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
-import { getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
+import { execSum, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
 import { partnersByCompany } from "@/lib/repo/masters";
 import { approvalLog } from "@/lib/repo/projects";
 import { getMemberById } from "@/lib/repo/members";
@@ -118,7 +119,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const editable = paymentEditable(existing ?? null) && mine;
   const requestable = editable && (!existing || paymentRequestable(existing));
   const sumExpect = lines.reduce((s, l) => s + Number(l.quo_expect ?? 0), 0);
-  const sumExec = lines.reduce((s, l) => s + Number(l.quo_execute ?? 0), 0);
+  const sumExec = execSum(lines);
   const v = {
     pay_money: existing?.pay_money ?? (sumExec ? String(sumExec) : ""),
     tax: "",
@@ -144,8 +145,8 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 저장할 때 확정한 공급가·세액이 있으면 화면과 인쇄본이 그 값을 쓴다
   const fixed = existing ? await paymentAmount(existing.num) : undefined;
   const supply = fixed ? Number(fixed.supply) : sumExec;
-  // 확정 값이 있으면 그 뒤로 줄의 실행가가 바뀌었을 때만, 없으면(옛 요청서) 계산한 금액과 1원 넘게 다를 때만 알린다
-  const moneyDiffers = !!existing && (fixed ? supply !== sumExec : Math.abs(toInt(existing.pay_money) - expectedPay) > 1);
+  // 저장한 뒤에 줄의 실행가가 바뀌었으면, 고칠 수 있는 사람에게는 금액 칸을 새 실행가로 다시 계산해 채운다 (인쇄본은 저장된 금액 그대로)
+  const form = requestAmounts({ exists: !!existing, editable, payMoney: existing?.pay_money ?? null, fixed, sumExec, expectedPay });
   // 옛 요청서(확정 값 없음)의 인쇄 세액은 지급 금액과 공급가(실행가 합계)의 차이로 보여 준다(세금 구분이 있고 두 금액이 모두 있을 때만)
   const printPay = existing ? toInt(existing.pay_money) : 0;
   const printTax = fixed
@@ -190,9 +191,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {rejected && lastReject && (
         <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}<br />내용을 고친 뒤 「저장하고 승인요청」을 누르면 다시 결재가 시작됩니다.</div>
       )}
-      {existing && editable && (moneyDiffers || companyDiffers) && (
+      {existing && editable && (form.refill || companyDiffers) && (
         <div className="flash error noprint" role="alert">
-          {moneyDiffers && <>줄의 실행가 합계({won(sumExec)}){taxCalcBy(taxRules, existing.tax, 0).kind !== "none" ? `에 ${existing.tax}를 계산한 금액(${won(expectedPay)})` : ""}과 이 요청서의 지급 금액({existing.pay_money?.trim()})이 다릅니다. 줄을 고친 뒤라면 지급 금액을 확인해 주세요.<br /></>}
+          {form.refill && <>줄의 실행가가 바뀌어 금액 칸을 새 실행가 합계({won(sumExec)})로 다시 계산해 채웠습니다. 지급 금액 {won(toInt(existing.pay_money))} → {won(expectedPay)}. 아직 저장 전입니다. 금액을 확인하고 {requestable ? "「저장하고 승인요청」(또는 「저장만」)" : "「저장」"}을 눌러야 바뀐 금액으로 올라갑니다.<br /></>}
           {companyDiffers && <>줄의 업체명({lineCompany.join(", ") || "없음"})이 이 요청서의 업체({existing.com_name})와 다릅니다. 저장하면 줄의 업체명으로 맞춰집니다.{companyChanged ? (payees.length ? " 받을 곳(담당자·은행·계좌번호·예금주)을 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : " 새 업체가 「업체 등록」에 없거나 계좌가 비어 있어 받을 곳을 비워 두었습니다. 업체 등록을 먼저 채워 주세요.") : ""}</>}
         </div>
       )}
@@ -222,8 +223,10 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <input type="hidden" name="pro_num" value={p.pro_num} />
         {existing ? <input type="hidden" name="_ver" value={verOf(existing, PAYMENT_VER)} /> : <Once />}
         {!existing && lineNums.map((n) => <input key={n} type="hidden" name="line" value={n} />)}
+        {/* 금액 칸을 채울 때 본 줄 실행가 합계. 저장할 때 그사이 줄이 바뀌었는지 가린다 */}
+        <input type="hidden" name="_line_sum" value={sumExec} />
         <fieldset disabled={!editable} className="wide fields">
-          <TaxMoney supply={supply} amount={fixed ? Number(fixed.tax_amount) : undefined} tax={v.tax} pay={existing ? existing.pay_money ?? "" : null} options={taxes} rules={taxRules} />
+          <TaxMoney supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} />
           {existing && editable && !accountComplete(acc) && <p className="wide error">은행·계좌번호·예금주 가운데 비어 있는 칸이 있습니다. 예전 계좌 칸 「{existing.pay_account}」을 보고 채워 주세요. 세 칸이 다 있어야 저장됩니다.</p>}
           <PayeeFields name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} choices={distinct > 1 ? payees : []} />
           <PayDateReason date={v.pay_date} reason={dateReason} options={payDateReasons} lenient={!!existing && !dateReason && !!v.pay_date}
