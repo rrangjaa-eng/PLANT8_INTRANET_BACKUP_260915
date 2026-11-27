@@ -11,7 +11,7 @@ const FREE2 = [0, 107, 1000];
 
 type C1 = { cate_num: number; cate_title: string };
 type C2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string };
-const Cates = createContext<{ c1: C1[]; c2: C2[] }>({ c1: [], c2: [] });
+export const Cates = createContext<{ c1: C1[]; c2: C2[] }>({ c1: [], c2: [] });
 
 /** 표의 줄들이 함께 쓰는 분류 목록. 소분류 고르기 목록(datalist)은 대분류마다 하나씩만 그린다 */
 export function LineCates({ cate1, cate2, children }: { cate1: C1[]; cate2: C2[]; children: React.ReactNode }) {
