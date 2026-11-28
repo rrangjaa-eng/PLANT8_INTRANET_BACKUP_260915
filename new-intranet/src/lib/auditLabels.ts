@@ -16,7 +16,7 @@ export const KIND_LABEL: Record<AuditKind, string> = {
 };
 
 /** 검색 칸에 보여 줄 작업 이름 */
-export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", "승인", "승인취소", "반려", "로그인", "로그인 실패", "기록 실패"] as const;
+export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", "승인", "승인취소", "반려", "사용 중지", "다시 사용", "로그인", "로그인 실패", "기록 실패"] as const;
 
 const COMMON: Record<string, string> = {
   num: "번호", pro_num: "프로젝트 번호", writeid: "작성자 아이디", writeID: "작성자 아이디", writer: "작성자",

@@ -17,7 +17,9 @@ import { saveCardUse } from "./actions";
 
 /** 법인카드 사용 등록·수정 양식 (옛 CardUsedwrite). 새로 쓸 때는 다섯 줄까지 한 번에. */
 export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: CardUse; eventNum?: number; back?: string }) {
-  const [cards, c1, c2, open, teams] = await Promise.all([listCards(), listCate1(), listCate2(), openProjectsFor(me), activeSubteams()]);
+  const [allCards, c1, c2, open, teams] = await Promise.all([listCards(), listCate1(), listCate2(), openProjectsFor(me), activeSubteams()]);
+  // 사용 중지한 카드는 고를 수 없다. 수정 중인 내역이 이미 그 카드로 등록돼 있으면 그 카드만 그대로 둘 수 있게 보여 준다.
+  const cards = allCards.filter((k) => !k.stopped || (!!c && (c.card_gbn ?? "") === (k.card_num ?? "")));
   let selected = c?.event_num ?? eventNum ?? undefined;
   let lockedNotice = "";
   if (selected && !open.some((p) => p.pro_num === selected)) {
@@ -73,10 +75,10 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
           <legend>사용 카드 *</legend>
           {cards.map((k) => (
             <label key={k.num} className="inline">
-              <input type="radio" name="card_gbn" value={k.card_num ?? ""} defaultChecked={(c?.card_gbn ?? "") === k.card_num} required /> {k.card_name}
+              <input type="radio" name="card_gbn" value={k.card_num ?? ""} defaultChecked={(c?.card_gbn ?? "") === k.card_num} required /> {k.card_name}{k.stopped ? " (사용 중지)" : ""}
             </label>
           ))}
-          {!cards.length && <span className="muted">등록된 법인카드가 없습니다. 경영관리에 「보유 법인카드」 등록을 요청해 주세요.</span>}
+          {!cards.length && <span className="muted">고를 수 있는 법인카드가 없습니다. 경영관리에 「보유 법인카드」 등록을 요청해 주세요.</span>}
         </fieldset>
         <label>사용일 *<input type="date" name="used_date" defaultValue={toIso(c?.used_date)} required min="1990-01-01" max="2100-12-31" /></label>
         <label>사용자 *<input name="used_name" defaultValue={c?.used_name ?? ""} required maxLength={45} /></label>
