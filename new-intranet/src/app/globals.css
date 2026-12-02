@@ -281,8 +281,6 @@ td b.cl { font-weight: 700; }
 th.grp { padding: 3px; border-bottom-color: var(--cell-grp); }
 /* 승인 상태: 글자만으로도 구분되게 승인은 초록 굵게, 미승인은 회색 */
 .chip.yes { color: #17600d; font-weight: 700; white-space: nowrap; } /* 끝난 줄의 회색 바탕에서도 5.5:1 */
-/* 이미 승인된 표시는 ✓ 를 붙여 지금 누르는 「승인」 단추와 구분한다 (U-10) */
-.chip.yes::before { content: "✓ "; }
 .chip.no { color: #6b6b6b; white-space: nowrap; }
 /* 바로가기 단추 묶음: 두 줄 두 칸으로 가지런히 */
 td.row-actions.go { text-align: center; white-space: normal; width: 116px; min-width: 116px; }
