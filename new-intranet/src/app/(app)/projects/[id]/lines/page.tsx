@@ -126,7 +126,7 @@ export default async function LinesPage(props: {
                 );
                 return (
                   <tr key={l.num} className={done ? "done" : undefined}>
-                    <td className="c">{free && <input type="checkbox" name="line" value={l.num} aria-label={`${l.cate2_name ?? ""} 줄 선택`} />}</td>
+                    <td className="c">{free && <input type="checkbox" name="line" value={l.num} data-co={(l.quo_company ?? "").trim()} aria-label={`${l.cate2_name ?? ""} 줄 선택`} />}</td>
                     {inline ? (
                       <LineCells
                         key={l.num}
