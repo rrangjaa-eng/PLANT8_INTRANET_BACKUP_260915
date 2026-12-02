@@ -1,4 +1,18 @@
 import { toInt } from "./money";
+import { taxCalcBy, type TaxRule } from "./taxFormula";
+
+/**
+ * 지급 금액이 실행가와 다른가 (사용자 결정 2026-12-03: 다르면 표시만 하고 승인은 그대로).
+ * 묶인 줄의 실행가 합계에 세금 구분을 계산한 금액과 견준다. 1원 차이는 반올림으로 본다.
+ * 돌려주는 값: 차액(지급 금액 − 실행가 기준 금액). 같거나 견줄 수 없으면(줄이 없음·금액을 읽을 수 없음) 0.
+ */
+export function payGap(rules: readonly TaxRule[], tax: string | null | undefined, sumExec: number | null | undefined, payMoney: string | null | undefined): number {
+  if (sumExec === null || sumExec === undefined || !/\d/.test(String(payMoney ?? ""))) return 0;
+  const gap = toInt(payMoney) - taxCalcBy(rules, tax, Number(sumExec)).pay;
+  return Math.abs(gap) > 1 ? gap : 0;
+}
+/** 차액 글자: +3,590,000 · -120,000 */
+export const gapText = (gap: number) => (gap > 0 ? "+" : "-") + Math.abs(gap).toLocaleString("ko-KR");
 
 /** 지급요청서에 저장해 둔 공급가·세액과 그때의 줄 실행가 합계 (app_payment_amount) */
 export type SavedAmount = { supply: number | string; tax_amount: number | string; line_sum: number | string | null };

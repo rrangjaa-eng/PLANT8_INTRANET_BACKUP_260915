@@ -12,6 +12,7 @@ import { CARD_VER, kindOf, deleteCardUse, getCardUse, insertCardUses, updateCard
 import { CATE1_ETC, listCards } from "@/lib/repo/masters";
 import { activeSubteams } from "@/lib/repo/members";
 import { eventDateOf, getProject } from "@/lib/repo/projects";
+import { josa } from "@/lib/josa";
 
 /** 법인카드 사용 등록·수정 (옛 cardusedsubmit) */
 export async function saveCardUse(fd: FormData) {
@@ -45,7 +46,7 @@ export async function saveCardUse(fd: FormData) {
     const picked = cardGbn ? (await listCards()).filter((k) => (k.card_num ?? "") === cardGbn) : [];
     if (!picked.length) throw new FormError("사용한 카드를 골라 주세요.");
     // 사용 중지한 카드는 새로 고를 수 없다. 이미 그 카드로 등록된 내역을 고칠 때만 그대로 둘 수 있다.
-    if (picked.every((k) => k.stopped) && (c?.card_gbn ?? "") !== cardGbn) throw new FormError(`「${picked[0].card_name ?? cardGbn}」는 사용 중지한 카드입니다. 다른 카드를 골라 주세요.`);
+    if (picked.every((k) => k.stopped) && (c?.card_gbn ?? "") !== cardGbn) throw new FormError(`「${picked[0].card_name ?? cardGbn}」${josa(String(picked[0].card_name ?? cardGbn), "은는")} 사용 중지한 카드입니다. 다른 카드를 골라 주세요.`);
     const cate1 = general ? 0 : idOf(fd.get("cate1"));
     if (!general && !cate1) throw new FormError("대분류를 골라 주세요.");
     const cate1Text = general ? "" : text(fd, "cate1_text", 45, "대분류 이름");

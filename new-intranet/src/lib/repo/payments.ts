@@ -168,6 +168,8 @@ export type PaymentRow = Payment & {
   project_name: string | null; project_date: string | null; writer_name: string | null; due_date: string | null;
   /** 묶인 첫 줄의 상태: 반려된 건에서 누가 반려했는지(팀장반려·관리팀반려·대표반려) 알려 준다 */
   line_status: string | null;
+  /** 묶인 줄의 지금 실행가 합계 (줄이 모두 지워졌으면 null). 지급 금액이 실행가와 다른지 가릴 때 쓴다 */
+  exec_sum: number | null;
 };
 
 /** 결재 기록에서 관리팀·대표 결재자 이름 (인쇄본 결재란) */
@@ -224,6 +226,19 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
      WHERE ${w.sql} ORDER BY ${orderSql(sort, PAYMENT_SORT, "A.app_date DESC, A.num DESC")} LIMIT ?, ?`,
     [...w.params, offset, limit],
   );
+  // 묶인 줄의 지금 실행가 합계. 보이는 요청서의 줄만 번호로 한 번에 읽는다 (요청서마다 줄 표를 훑지 않게)
+  const picked = list.map((p) => parseQuoNums(p.quo_num));
+  const all = [...new Set(picked.flat())];
+  const byNum = new Map<number, { pro_num: number; quo_execute: number | null }>();
+  for (let i = 0; i < all.length; i += 1000) {
+    const part = all.slice(i, i + 1000);
+    for (const l of await rows<{ num: number; pro_num: number; quo_execute: number | null }>(`SELECT num, pro_num, quo_execute FROM QUOTATION_LINE WHERE num IN (${inList(part)})`, part))
+      byNum.set(Number(l.num), l);
+  }
+  list.forEach((p, i) => {
+    const mine = picked[i].map((n) => byNum.get(n)).filter((l) => l && Number(l.pro_num) === Number(p.pro_num));
+    p.exec_sum = mine.length ? mine.reduce((s, l) => s + Number(l!.quo_execute ?? 0), 0) : null;
+  });
   const total =
     (await one<{ n: number }>(
       `SELECT COUNT(*) n FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num WHERE ${w.sql}`,

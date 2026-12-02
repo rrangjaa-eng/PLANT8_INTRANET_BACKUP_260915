@@ -9,9 +9,15 @@ import { parseSort } from "@/lib/sort";
 import { ACTIONS, fieldLabel, KIND_LABEL, parseDetail } from "@/lib/auditLabels";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
+import { managerLabel } from "@/lib/roles";
+
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "변경 기록" };
 
 const PER = 50;
 const CHIP: Record<string, string> = { 삭제: "bad", 반려: "bad", "로그인 실패": "bad", "기록 실패": "bad", 추가: "ok", 승인: "ok" };
+/** 저장된 값을 화면의 말로: 직원의 결재 역할은 「기획2팀」이 아니라 「기획2팀 팀장」 (U-21) */
+const shown = (kind: string, key: string, v: string) => (kind === "member" && key === "neo_manager" && v ? managerLabel(v) : v);
 const blank = (v: string) => (v === "" ? <span className="muted">(빈칸)</span> : v);
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -29,6 +35,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     to: toIso(q.to),
     pro: idOf(q.pro) || undefined,
   };
+  // 기간을 거꾸로 넣어도 찾는다 (다른 목록과 같게, U-22)
+  if (f.from && f.to && f.from > f.to) [f.from, f.to] = [f.to, f.from];
   const page = Math.max(1, idOf(q.page) || 1);
   const sort = parseSort(q, AUDIT_SORT);
   // 종류는 화면에 보이는 이름의 가나다순으로
@@ -104,13 +112,13 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                   </td>
                   <td style={{ minWidth: 260, textAlign: "left" }}>
                     {changes.map(([k, [a, b]]) => (
-                      <div key={k}><b>{fieldLabel(r.kind, k)}</b>: {blank(a)} → {blank(b)}</div>
+                      <div key={k}><b>{fieldLabel(r.kind, k)}</b>: {blank(shown(r.kind, k, a))} → {blank(shown(r.kind, k, b))}</div>
                     ))}
                     {d.note && <div>{d.note}</div>}
                     {values.length > 0 && (
                       <details>
                         <summary>{r.action === "삭제" ? "지운 내용" : "내용"} {values.length}칸 보기</summary>
-                        {values.map(([k, v]) => <div key={k}><b>{fieldLabel(r.kind, k)}</b>: {v}</div>)}
+                        {values.map(([k, v]) => <div key={k}><b>{fieldLabel(r.kind, k)}</b>: {shown(r.kind, k, v)}</div>)}
                       </details>
                     )}
                   </td>

@@ -114,6 +114,8 @@ export function LineCells(props: Props) {
       if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
       setNote({ ok: r.ok, msg: r.msg });
       if (r.ok) {
+        // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다 (U-16)
+        window.dispatchEvent(new Event("p8:saved"));
         setBase({ ver: r.ver ?? base.ver, vals: sent });
         router.refresh(); // 합계·수익률을 다시 계산해 보여 준다. 다른 줄에 적던 내용은 남는다
       } else if (r.ver) {

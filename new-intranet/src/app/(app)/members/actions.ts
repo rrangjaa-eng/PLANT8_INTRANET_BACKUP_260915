@@ -5,7 +5,7 @@ import { requireAdminTeam, startSession } from "@/lib/session";
 import { activeAdminCount, deleteMember, getMemberById, insertMember, setPassword, updateMember, getMemberByNo } from "@/lib/repo/members";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
-import { isAdminTeam, teamOfSubteam } from "@/lib/roles";
+import { isAdminTeam, leaderKeyForSubteam, managerLabel, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf, type Settings } from "@/lib/settingsRules";
 
@@ -18,6 +18,10 @@ function read(fd: FormData, st: Settings, cur?: { neo_subteam: string | null; ne
   const neo_manager = str(fd, "neo_manager", 45);
   if (neo_manager && neo_manager !== "admin" && neo_manager !== "ceo" && !st.teams.includes(neo_manager) && !(cur && neo_manager === (cur.neo_manager ?? "").trim()))
     throw new FormError("결재 역할을 다시 골라 주세요.");
+  // 팀장 역할은 자기 팀의 것만 (U-15: 기획3팀 직원에게 「기획2팀 팀장」을 주면 다른 팀 결재가 넘어간다). 예전부터 그렇게 저장된 직원은 고치지 않으면 그대로 둔다
+  const unchanged = !!cur && neo_manager === (cur.neo_manager ?? "").trim() && neo_subteam === (cur.neo_subteam ?? "").trim();
+  if (neo_manager && neo_manager !== leaderKeyForSubteam(neo_subteam) && !unchanged)
+    throw new FormError(`팀이 ${neo_subteam}인 직원에게는 「${managerLabel(leaderKeyForSubteam(neo_subteam))}」 역할만 줄 수 있습니다. 팀장 여부를 그것이나 「팀장아님」으로 골라 주세요.`);
   const v = {
     neo_name: text(fd, "neo_name", 45, "이름"),
     neo_id: text(fd, "neo_id", 45, "아이디"),

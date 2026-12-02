@@ -16,6 +16,9 @@ export const listClients = (q = "", sort?: Sort) =>
 export const getClient = (num: number) => one<Client>("SELECT * FROM fone_client WHERE num = ?", [num]);
 export const insertClient = (name: string, id: string) =>
   exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [name, id]);
+/** 빈칸을 뺀 이름이 같은 클라이언트 (같은 이름을 두 번 등록하지 않게, U-07) */
+export const clientByName = (name: string) =>
+  one<Client>("SELECT * FROM fone_client WHERE REPLACE(partner_name, ' ', '') = ? ORDER BY num ASC LIMIT 1", [name.replace(/\s+/g, "")]);
 export const clientByCode = (code: string) => one<Client>("SELECT * FROM fone_client WHERE partner_id = ? ORDER BY num ASC LIMIT 1", [code]);
 /** 옛 화면처럼 수정 때는 이름을 바꾸지 않고 코드만 바꾼다. 프로젝트에 적힌 코드도 같이 바꿔 연결이 끊기지 않게 한다. */
 export async function updateClient(num: number, id: string): Promise<number> {

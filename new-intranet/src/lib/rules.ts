@@ -21,12 +21,26 @@ export function lineAmounts(input: { price: unknown; qty: unknown; days: unknown
   return { price, qty, days, expect, execute, benefit: expect - execute };
 }
 
-/** 수익률: (견적 − 실행) / 견적 × 100. 옛 화면처럼 0 이하이면 0으로 둔다. */
-export function profitRate(expect: number, execute: number): number {
-  const b = expect - execute;
-  if (b > 0 && expect > 0) return (b / expect) * 100;
-  return 0;
+/**
+ * 수익률: (견적 − 실행) / 견적 × 100. 실행가가 견적보다 크면 음수(손해)다.
+ * 견적 금액이 0 이하이면 셈할 수 없으므로 null (화면에는 「—」).
+ * (옛 화면은 손해와 견적 0을 모두 0.00%로 보여 손해 난 프로젝트를 가릴 수 없었다. 2026-12-03 고침)
+ */
+export function profitRate(expect: number, execute: number): number | null {
+  if (!(expect > 0)) return null;
+  return ((expect - execute) / expect) * 100;
 }
+
+/** 화면에 보이는 수익률 글자: 12.34% · -57.58% · — */
+export function rateText(expect: number, execute: number): string {
+  const r = profitRate(expect, execute);
+  if (r === null) return "—";
+  const t = r.toFixed(2);
+  return (t === "-0.00" ? "0.00" : t) + "%";
+}
+
+/** 손해(실행가가 견적보다 큼)인가. 화면에서 수익률을 붉게 보일 때 쓴다 */
+export const isLoss = (expect: number, execute: number) => expect > 0 && execute > expect;
 
 /* ───────── 프로젝트 4단 승인 ───────── */
 

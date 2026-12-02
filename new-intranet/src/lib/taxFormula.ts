@@ -9,6 +9,7 @@
  * 순수 함수라 화면(브라우저)과 서버가 같은 계산을 한다.
  */
 import { taxKind, type TaxKind } from "./rules";
+import { josa } from "./josa";
 
 export type TaxMode = "add" | "sub" | "pay" | "none";
 export type TaxRule = { name: string; mode: TaxMode; formula: string };
@@ -194,8 +195,8 @@ export function checkTaxRules(list: TaxRule[]): string {
   for (const r of list) {
     if (!r.name) return "이름이 비어 있는 세금 구분이 있습니다.";
     // QUOTATION_PAYMENT.tax 칸이 45자
-    if (r.name.length > 45) return `세금 구분 「${r.name}」이 너무 깁니다. 45자 안으로 적어 주세요.`;
-    if (seen.has(r.name)) return `세금 구분 「${r.name}」이 두 번 들어 있습니다.`;
+    if (r.name.length > 45) return `세금 구분 「${r.name}」${josa(String(r.name), "이가")} 너무 깁니다. 45자 안으로 적어 주세요.`;
+    if (seen.has(r.name)) return `세금 구분 「${r.name}」${josa(String(r.name), "이가")} 두 번 들어 있습니다.`;
     seen.add(r.name);
     if (!(r.mode in TAX_MODE_LABEL)) return `세금 구분 「${r.name}」의 계산 방식을 다시 골라 주세요.`;
     if (r.mode !== "none") {

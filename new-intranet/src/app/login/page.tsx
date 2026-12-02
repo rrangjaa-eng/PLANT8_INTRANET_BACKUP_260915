@@ -18,9 +18,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </div>
         )}
         <input type="hidden" name="next" value={next} />
-        <label htmlFor="id">ID</label>
+        <label htmlFor="id">아이디</label>
         <input id="id" name="id" autoComplete="username" required autoFocus maxLength={45} />
-        <label htmlFor="pass">PW</label>
+        <label htmlFor="pass">비밀번호</label>
         <input id="pass" name="pass" type="password" autoComplete="current-password" required />
         <button type="submit">로그인 하기</button>
       </form>

@@ -204,11 +204,15 @@ export async function removeProject(fd: FormData) {
     if ((await ledgerCount(proNum)) > 0 && !isAdminTeam(me))
       throw new FormError("회계 원장 대조표에 적힌 프로젝트입니다. 지우면 대조표 값도 함께 지워지므로 관리팀만 삭제할 수 있습니다.");
     const c = await childCounts(proNum);
-    if (c.lines || c.payments || c.cards)
-      throw new FormError(`견적 줄 ${c.lines}건, 지급요청 ${c.payments}건, 법카 ${c.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`);
+    // 지급요청·법인카드가 있으면 막는다. 견적 줄만 있는 프로젝트(잘못 만든 복사본 등)는 줄까지 함께 지운다 (확인 창에 줄 수를 알린다)
+    if (c.payments || c.cards)
+      throw new FormError(`지급요청 ${c.payments}건, 법카 ${c.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`);
+    // 승인요청이 올라갔거나 승인된 프로젝트는 예전처럼 줄을 먼저 정리해야 한다 (승인된 견적이 한 번에 사라지지 않게)
+    if (c.lines && [p.confirm_manager, p.confirm_admin, p.confirm_ceo].some((v) => (v ?? "").trim() === "Y"))
+      throw new FormError(`승인요청했거나 승인된 프로젝트입니다. 견적 줄 ${c.lines}건을 먼저 지운 뒤 삭제해 주세요.`);
     await deleteProject(proNum);
-    await audit(me, { kind: "project", action: "삭제", num: proNum, pro: proNum, title: p.project_name ?? "", before: p });
-    redirect(withMsg(back, "삭제했습니다."));
+    await audit(me, { kind: "project", action: "삭제", num: proNum, pro: proNum, title: p.project_name ?? "", before: p, note: c.lines ? `견적 줄 ${c.lines}건도 함께 지움` : undefined });
+    redirect(withMsg(back, c.lines ? `삭제했습니다. 견적 줄 ${c.lines}건도 함께 지웠습니다.` : "삭제했습니다."));
   }, "/projects");
 }
 
@@ -221,6 +225,6 @@ export async function copyProjectAction(fd: FormData) {
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 복사했습니다. 목록에서 새 프로젝트를 확인해 주세요."));
     const made = await copyProject(p, me.neo_id);
     await audit(me, { kind: "project", action: "복사", num: made.id, pro: made.id, title: (await getProject(made.id))?.project_name ?? "", note: `원본: ${p.project_name ?? ""} (번호 ${p.pro_num}), 견적 줄 ${made.lines}건 복사` });
-    redirect(withMsg(`/projects/${made.id}/edit`, `복사했습니다. 새 번호 [${made.code}], 견적 줄 ${made.lines}건. 행사명·행사일을 고쳐 저장해 주세요.`));
+    redirect(withMsg(`/projects/${made.id}/edit`, `복사했습니다. 새 번호 [${made.code}], 견적 줄 ${made.lines}건(금액·실행가·업체명 포함). 행사명·행사일을 고쳐 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`));
   }, "/projects");
 }

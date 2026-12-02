@@ -11,7 +11,7 @@ import { dueOf } from "@/lib/repo/paymentDue";
 import { LINE_STATUS, parseQuoNums, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxCalcBy } from "@/lib/taxFormula";
-import { requestAmounts } from "@/lib/payAmount";
+import { gapText, payGap, requestAmounts } from "@/lib/payAmount";
 import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
 import { accountComplete, partnerAccounts, paymentAccount, syncPartnerAccounts } from "@/lib/repo/accounts";
@@ -30,6 +30,11 @@ import { PayeeFields } from "@/components/PayeeFields";
 import { Once } from "@/components/Once";
 import { getSettings } from "@/lib/settings";
 import { savePayDue, savePaymentAction } from "../actions";
+import { josa } from "@/lib/josa";
+import { ListLink } from "@/components/ListLink";
+
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "지급요청서" };
 
 const ACTION: Record<string, string> = {
   request: "승인요청",
@@ -105,7 +110,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       ? `업체 「${company}」의 계좌는 예전 자료를 자동으로 나눈 값이라 확인이 필요합니다. 「업체 등록」에서 은행·계좌번호·예금주를 확인하고 저장한 뒤 다시 눌러 주세요.`
       : partners.length
       ? `업체 「${company}」의 은행·계좌번호·예금주 가운데 비어 있는 칸이 있어 지급요청을 만들 수 없습니다. 「업체 등록」에서 세 칸을 채운 뒤 다시 눌러 주세요.`
-      : `「${company}」는 「업체 등록」에 없는 업체라 지급요청을 만들 수 없습니다. 업체 등록에서 은행·계좌번호·예금주와 함께 등록한 뒤 다시 눌러 주세요.`, "error"));
+      : `「${company}」${josa(String(company), "은는")} 「업체 등록」에 없는 업체라 지급요청을 만들 수 없습니다. 업체 등록에서 은행·계좌번호·예금주와 함께 등록한 뒤 다시 눌러 주세요.`, "error"));
   // 같은 이름의 등록 업체가 여럿이어도 계좌가 모두 같으면 고를 필요가 없다
   const distinct = new Set(payees.map((x) => `${x.bank}|${x.account}|${x.holder}`)).size;
   const auto = distinct === 1 ? payees[0] : undefined;
@@ -152,6 +157,8 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const printTax = fixed
     ? (Number(fixed.tax_amount) ? won(Number(fixed.tax_amount)) : "")
     : existing && (existing.tax || "없음") !== "없음" && sumExec > 0 && printPay > 0 && printPay !== sumExec ? won(Math.abs(printPay - sumExec)) : "";
+  // 저장된 지급 금액이 실행가(세금 포함)와 다르면 결재자가 알 수 있게 보여 준다 (사용자 결정 2026-12-03: 표시만, 승인은 그대로)
+  const gap = existing && !form.refill && lines.length === lineNums.length ? payGap(taxRules, existing.tax, sumExec, existing.pay_money) : 0;
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
   // 목록에서 뺀 옛 구분이 적힌 요청서는 그 값을 그대로 보여 준다
   // 새 요청서는 설정 목록의 첫 구분이 기본값이고, 설정에 없는 이름은 나오지 않는다(설정에서 「없음」을 지우면 여기서도 사라진다).
@@ -180,9 +187,10 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       <div className="head noprint">
         <h1>지급요청서 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">새로 쓰기</small>}</h1>
         <div className="row-actions">
-          <PrintButton />
+          {/* 인쇄 문서는 저장된 요청서로 만든다. 저장 전에는 입력 칸이 그대로 찍히므로 단추를 보이지 않는다 (U-14) */}
+          {existing && <PrintButton />}
           <Link className="btn pop-hide" href={linesPage}>페이먼트로</Link>
-          <Link className="btn pop-hide" href="/payments">페이먼트 목록</Link>
+          <ListLink className="btn pop-hide" base="/payments">페이먼트 목록</ListLink>
           <PopClose />
         </div>
       </div>
@@ -218,6 +226,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <tfoot><tr className="total"><td colSpan={5} className="m-title">합계</td><td className="n" data-l="견적가">{won(sumExpect)}</td><td className="n" data-l="실행가">{won(sumExec)}</td></tr></tfoot>
       </table>
 
+      {gap !== 0 && (
+        <p className="pay-gap noprint" role="note"><span className="chip danger">실행가와 다름</span> 지급 금액 {won(printPay)} · 실행가 기준 {won(expectedPay)} · 차액 {gapText(gap)}</p>
+      )}
       <form action={savePaymentAction} className="panel form-grid">
         <input type="hidden" name="num" value={existing?.num ?? ""} />
         <input type="hidden" name="pro_num" value={p.pro_num} />
@@ -230,7 +241,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           {existing && editable && !accountComplete(acc) && <p className="wide error">은행·계좌번호·예금주 가운데 비어 있는 칸이 있습니다. 예전 계좌 칸 「{existing.pay_account}」을 보고 채워 주세요. 세 칸이 다 있어야 저장됩니다.</p>}
           <PayeeFields name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} choices={distinct > 1 ? payees : []} />
           <PayDateReason date={v.pay_date} reason={dateReason} options={payDateReasons} lenient={!!existing && !dateReason && !!v.pay_date}
-            oddNote={oddDate ? `저장된 값 「${existing?.pay_date}」을 날짜로 읽을 수 없습니다. 다시 골라 주세요.` : undefined} />
+            oddNote={oddDate ? `저장된 값 「${existing?.pay_date}」${josa(String(existing?.pay_date), "을를")} 날짜로 읽을 수 없습니다. 다시 골라 주세요.` : undefined} />
           <span className="gap" />
           <label className="wide">세부사항 *<textarea name="pay_remark" defaultValue={v.remark} required rows={4} maxLength={2000} placeholder="무엇에 대한 지급인지 적어 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
         </fieldset>
@@ -261,7 +272,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
             </tr></tbody>
           </table>
           <div className="row-actions noprint">
-            <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueDefault={adminTeam ? due || toIso(existing.pay_date) : undefined} />
+            <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueDefault={adminTeam ? due || toIso(existing.pay_date) : undefined} dueSaved={!!due} />
             {adminTeam && yes(existing.REQ_ADMIN) && (
               <form action={savePayDue} className="due-edit">
                 <input type="hidden" name="num" value={existing.num} />

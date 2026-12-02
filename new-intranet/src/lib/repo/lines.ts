@@ -53,7 +53,7 @@ export async function listLines(proNum: number, f: LineFilter = {}, sort?: Sort)
     else (w.push("cate2_name = ?"), p.push(f.cate2));
   }
   if (f.company) (w.push(looseSql("quo_company")), p.push(looseOf(f.company)));
-  return rows<Line>(`SELECT * FROM QUOTATION_LINE WHERE ${w.join(" AND ")} ORDER BY ${orderSql(sort, LINE_SORT, "num DESC")}`, p);
+  return rows<Line>(`SELECT * FROM QUOTATION_LINE WHERE ${w.join(" AND ")} ORDER BY ${orderSql(sort, LINE_SORT, "num ASC")}`, p);
 }
 
 export const getLine = (num: number, db: Db = pool()) => one<Line>("SELECT * FROM QUOTATION_LINE WHERE num = ?", [num], db);

@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/session";
 import { qs, sp, won } from "@/lib/form";
 import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { canDeleteProject, profitRate, projectActions, type ProjectAction } from "@/lib/rules";
+import { canDeleteProject, isLoss, rateText, projectActions, type ProjectAction } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
 import { listProjects, PROJECT_SORT, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
@@ -20,6 +20,10 @@ import { DelButton } from "@/components/DelButton";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
+import { josa } from "@/lib/josa";
+
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "프로젝트" };
 
 
 /** 목록 칸 안의 짧은 이름: 누구 승인인지는 칸 머리가 말해 준다 */
@@ -39,11 +43,12 @@ function Flag({ v }: { v: string | null }) {
 /** 삭제 확인 창: 프로젝트와 함께 지워지는 것을 알려 준다 */
 function deleteMessage(p: ProjectRow) {
   const gone = [
+    Number(p.line_n) > 0 && ![p.confirm_manager, p.confirm_admin, p.confirm_ceo].some((v) => (v ?? "").trim() === "Y") ? `견적 줄 ${p.line_n}건` : "",
     Number(p.invoice_price ?? 0) ? `계산서 발행 내역 (합계 ${won(p.invoice_price ?? 0)})` : "",
     Number(p.ledger_n) > 0 ? `회계 원장 대조표에 적은 값 ${p.ledger_n}건` : "",
     p.carry_year ? `이월 표시 (${p.carry_year}년)` : "",
   ].filter(Boolean);
-  return `「${p.project_name ?? ""}」를 삭제하시겠습니까?` + (gone.length ? `\n\n함께 지워집니다:\n· ${gone.join("\n· ")}\n\n지운 뒤에는 되돌릴 수 없습니다.` : "");
+  return `「${p.project_name ?? ""}」${josa(String(p.project_name ?? ""), "을를")} 삭제하시겠습니까?` + (gone.length ? `\n\n함께 지워집니다:\n· ${gone.join("\n· ")}\n\n지운 뒤에는 되돌릴 수 없습니다.` : "");
 }
 
 function TotalRow({ label, t }: { label: string; t: Totals }) {
@@ -54,7 +59,7 @@ function TotalRow({ label, t }: { label: string; t: Totals }) {
       <td className="n g" data-l="사전견적">{won(t.quotation)}</td>
       <td className="n g" data-l="견적금액">{won(t.expect)}</td>
       <td className="n g" data-l="실행가">{won(t.execute)}</td>
-      <td className="n g" data-l="수익률">{profitRate(t.expect, t.execute).toFixed(2)}%</td>
+      <td className={isLoss(t.expect, t.execute) ? "n g loss" : "n g"} data-l="수익률">{rateText(t.expect, t.execute)}</td>
       <td colSpan={6} />
     </tr>
   );
@@ -69,7 +74,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const f: ProjectFilter = {
     // 주소에 년도가 없으면 올해, "전체"는 all.
     // 행사일 기간을 넣었으면 년도 칸과 상관없이 모든 해에서 찾는다 (사용자 결정 2026-11-26). 년도 칸도 「전체」로 보여 준다
-    gyear: q.start_date || q.end_date ? "all" : q.gyear === undefined || q.gyear === "" ? thisYear : q.gyear,
+    gyear: q.start_date || q.end_date ? "all" : q.gyear === undefined ? thisYear : q.gyear === "" ? "all" : q.gyear,
     subteam: q.subteam,
     client: q.client,
     writer: q.writer,
@@ -136,8 +141,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             {writerOpts.map((w) => <option key={w.neo_id} value={w.neo_id}>{w.neo_name}</option>)}
           </select>
         </label>
-        <label>프로젝트명<input name="search" defaultValue={f.search ?? ""} size={16} /></label>
-        <label>PO번호<input name="po_number" defaultValue={f.po_number ?? ""} size={10} /></label>
+        <label>프로젝트명<input name="search" defaultValue={f.search ?? ""} size={16} maxLength={100} /></label>
+        <label>PO번호<input name="po_number" defaultValue={f.po_number ?? ""} size={10} maxLength={100} /></label>
         <label>계산서<select name="invoice" defaultValue={f.invoice ?? ""}><option value="">전체</option><option>발행</option><option>미발행</option></select></label>
         <label>승인 구분
           <select name="confirm" defaultValue={f.confirm ?? ""}>
@@ -147,8 +152,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             <option value="Y">대표 미승인</option>
           </select>
         </label>
-        <label>행사일 from<input type="date" name="start_date" defaultValue={f.start_date ?? ""} /></label>
-        <label>to<input type="date" name="end_date" defaultValue={f.end_date ?? ""} /></label>
+        <label>행사일 시작<input type="date" name="start_date" defaultValue={f.start_date ?? ""} /></label>
+        <label>행사일 끝<input type="date" name="end_date" defaultValue={f.end_date ?? ""} /></label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/projects">초기화</Link>
@@ -206,7 +211,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="n" data-l="사전견적">{won(p.project_quotation ?? 0)}</td>
                   <td className="n" data-l="견적금액">{won(p.expect_total)}</td>
                   <td className="n" data-l="실행가">{won(p.execute_total)}</td>
-                  <td className="n" data-l="수익률">{profitRate(Number(p.expect_total), Number(p.execute_total)).toFixed(2)}%</td>
+                  <td className={isLoss(Number(p.expect_total), Number(p.execute_total)) ? "n loss" : "n"} data-l="수익률">{rateText(Number(p.expect_total), Number(p.execute_total))}</td>
                   <td className="c m-step m-first" data-l="담당자">{btn("manager") ?? <Flag v={p.confirm_manager} />}</td>
                   <td className="c m-step" data-l="팀장">{btn("leader") ?? <Flag v={p.confirm_kuckjang} />}</td>
                   <td className="c m-step" data-l="관리팀">{btn("admin") ?? <Flag v={p.confirm_admin} />}</td>
@@ -219,7 +224,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                       <input type="hidden" name="pro_num" value={p.pro_num} />
                       <input type="hidden" name="back" value={back} />
                       <Once />
-                      <ConfirmButton message={`「${p.project_name ?? ""}」를 복사하시겠습니까?\n내용과 견적 줄이 새 번호의 프로젝트로 하나 더 만들어집니다.`} className="btn mini">복사</ConfirmButton>
+                      <ConfirmButton message={`「${p.project_name ?? ""}」${josa(String(p.project_name ?? ""), "을를")} 복사하시겠습니까?\n내용과 견적 줄(금액·실행가·업체명 포함)이 새 번호의 프로젝트로 하나 더 만들어집니다.\n승인·계산서·지급요청·법인카드는 복사하지 않습니다.`} className="btn mini">복사</ConfirmButton>
                     </form>
                   </td>
                   <td className="m-del">
@@ -227,7 +232,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                       <form action={removeProject}>
                         <input type="hidden" name="pro_num" value={p.pro_num} />
                         <input type="hidden" name="back" value={back} />
-                        <DelButton message={deleteMessage(p)} />
+                        <DelButton message={deleteMessage(p)} what={p.project_name ?? "프로젝트"} />
                       </form>
                     )}
                   </td>

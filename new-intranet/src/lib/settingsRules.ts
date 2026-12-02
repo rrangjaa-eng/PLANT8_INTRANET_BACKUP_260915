@@ -6,6 +6,7 @@
 import { MGMT_SUBTEAMS, SUBTEAMS } from "./roles";
 import { DEFAULT_PAY_DATE_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
 import { checkTaxRules, defaultRuleFor, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
+import { josa } from "./josa";
 
 export type Settings = {
   /** 목록 년도 칸의 첫 해. null = 자료가 있는 가장 이른 해 */
@@ -178,8 +179,8 @@ export function checkTeams(teams: string[]): string {
   if (!teams.length) return "팀을 하나 이상 적어 주세요.";
   if (teams.length > 30) return "팀은 30개까지 둘 수 있습니다.";
   for (const t of teams) {
-    if (t.length > 20) return `팀 이름 「${t}」이 너무 깁니다. 20자 안으로 적어 주세요.`;
-    if (RESERVED_TEAM.has(t)) return `「${t}」은 팀 이름으로 쓸 수 없습니다. (대표·관리팀은 이미 고정으로 들어 있습니다)`;
+    if (t.length > 20) return `팀 이름 「${t}」${josa(String(t), "이가")} 너무 깁니다. 20자 안으로 적어 주세요.`;
+    if (RESERVED_TEAM.has(t)) return `「${t}」${josa(String(t), "은는")} 팀 이름으로 쓸 수 없습니다. (대표·관리팀은 이미 고정으로 들어 있습니다)`;
     if (/[,<>"'%]/.test(t)) return `팀 이름 「${t}」에 쓸 수 없는 기호가 있습니다. (, < > " ' % 제외)`;
   }
   return "";

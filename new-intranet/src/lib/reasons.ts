@@ -3,6 +3,7 @@
  * 시스템 설정에 등록한 목록에서 고른다. 목록에 없는 경우를 위해 「기타(직접 입력)」을 늘 끝에 둔다.
  * 순수 함수라 화면과 서버가 같이 쓴다.
  */
+import { josa } from "./josa";
 export const REASON_ETC = "기타(직접 입력)";
 
 export const DEFAULT_PAY_DATE_REASONS = ["거래처 요청", "계약서에 정한 지급일", "선금·착수금", "행사 전에 지급 필요", "세금계산서 발행일 기준"];
@@ -19,8 +20,8 @@ export function resolveReason(pick: string, typed: string, list: readonly string
 export function checkReasons(list: string[], label: string): string {
   if (list.length > 20) return `${label}는 20개까지 둘 수 있습니다.`;
   for (const r of list) {
-    if (r.length > 60) return `${label} 「${r}」이 너무 깁니다. 60자 안으로 적어 주세요.`;
-    if (r === REASON_ETC || r === "기타") return `「${r}」는 적지 않아도 됩니다. 「${REASON_ETC}」은 목록 끝에 늘 들어 있습니다.`;
+    if (r.length > 60) return `${label} 「${r}」${josa(String(r), "이가")} 너무 깁니다. 60자 안으로 적어 주세요.`;
+    if (r === REASON_ETC || r === "기타") return `「${r}」${josa(String(r), "은는")} 적지 않아도 됩니다. 「${REASON_ETC}」${josa(String(REASON_ETC), "은는")} 목록 끝에 늘 들어 있습니다.`;
   }
   return "";
 }

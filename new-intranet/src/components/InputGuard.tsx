@@ -58,6 +58,15 @@ export function InputGuard() {
     };
 
     const onKey = (e: KeyboardEvent) => {
+      // Esc: 열려 있는 반려 사유 창을 닫고 「반려」 단추로 돌아간다 (U-19)
+      if (e.key === "Escape") {
+        const open = document.querySelector<HTMLDetailsElement>("details.reject[open]");
+        if (open) {
+          open.open = false;
+          open.querySelector("summary")?.focus();
+        }
+        return;
+      }
       if (e.key !== "Enter" || e.isComposing || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
       const el = e.target;
       if (!(el instanceof HTMLInputElement) || TEXT_SKIP.has(el.type)) return;
@@ -71,6 +80,7 @@ export function InputGuard() {
     };
     const onInput = (e: Event) => {
       if (!e.isTrusted) return; // 되살리기로 채운 값은 사람이 적은 것이 아니다
+      clearFlash('[data-flash="msg"]');
       const el = e.target;
       if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) return;
       if (el instanceof HTMLInputElement && (el.type === "hidden" || el.type === "submit")) return;
@@ -97,6 +107,9 @@ export function InputGuard() {
       location.replace(location.pathname + "?" + q.toString());
     };
     // 표의 줄 「저장」은 폼을 보내지 않고 저장한다: 저장하지 않은 줄이 하나도 남지 않으면 그 폼은 떠나도 된다
+    // 이전 작업의 안내를 치운다 (U-16)
+    const clearFlash = (sel: string) => document.querySelectorAll<HTMLElement>(sel).forEach((el) => (el.hidden = true));
+    const onSaved = () => clearFlash("[data-flash]");
     const onRowClean = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
       const form = id ? document.getElementById(id) : null;
@@ -147,6 +160,7 @@ export function InputGuard() {
     window.addEventListener("change", onInput, true);
     window.addEventListener("submit", onSubmit as EventListener, true);
     window.addEventListener("p8:rowclean", onRowClean);
+    window.addEventListener("p8:saved", onSaved);
     document.addEventListener("click", onClick, true);
     window.addEventListener("beforeunload", onUnload);
     nv?.addEventListener("navigate", onTraverse as EventListener);
@@ -159,6 +173,7 @@ export function InputGuard() {
       window.removeEventListener("change", onInput, true);
       window.removeEventListener("submit", onSubmit as EventListener, true);
       window.removeEventListener("p8:rowclean", onRowClean);
+      window.removeEventListener("p8:saved", onSaved);
       document.removeEventListener("click", onClick, true);
       window.removeEventListener("beforeunload", onUnload);
     };

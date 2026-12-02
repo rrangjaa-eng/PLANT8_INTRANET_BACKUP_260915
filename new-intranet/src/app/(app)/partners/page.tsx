@@ -14,6 +14,9 @@ import { parseSort, sortParams } from "@/lib/sort";
 import { partnerAccounts, syncPartnerAccounts } from "@/lib/repo/accounts";
 import { BANK_NAMES } from "@/lib/bankAccount";
 
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "업체 등록" };
+
 export default async function PartnersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   // 화면 틀(layout)의 로그인 확인만 믿으면 안 된다: 틀과 화면이 따로 그려져, 로그인하지 않은 요청에도 목록(계좌번호 포함)이 응답에 실려 나간다
   await requireUser();
@@ -85,11 +88,11 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                   );
                 })()}
                 <td className="row-actions">
-                  <a className="btn mini" href={"/partners" + qs({ q: q.q, ...sp2, page: page > 1 ? page : undefined, edit: p.num })}>수정</a>
+                  <a className="btn mini" href={"/partners" + qs({ q: q.q, ...sp2, page: page > 1 ? page : undefined, edit: p.num })} aria-label={`${p.company ?? ""} 수정`}>수정</a>
                   <form action={removePartner}>
                     <input type="hidden" name="num" value={p.num} />
                     <input type="hidden" name="back" value={back} />
-                    <DelButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} />
+                    <DelButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} what={p.company ?? "업체"} />
                   </form>
                 </td>
               </tr>

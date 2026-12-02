@@ -122,6 +122,8 @@ function NewRow({ form: f, pro, trRef, onGone }: { form: string; pro: number; tr
       }
       if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
       if (r.ok) {
+        // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다 (U-16)
+        window.dispatchEvent(new Event("p8:saved"));
         onGone(); // 등록된 줄은 화면을 다시 불러오면 위 줄들 사이에 나타난다. 다른 줄에 적던 내용은 남는다
         router.refresh();
       } else {

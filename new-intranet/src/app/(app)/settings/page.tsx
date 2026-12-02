@@ -15,6 +15,9 @@ import { TaxRulesEditor } from "@/components/TaxRulesEditor";
 import { ScrollTo } from "@/components/ScrollTo";
 import { saveSettingsAction, testMailAction } from "./actions";
 
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "시스템 설정" };
+
 const SECTIONS = [
   ["years", "목록 년도"],
   ["teams", "팀 목록"],
@@ -79,14 +82,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="years">
         <form action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="years" />
-          <span className="label">목록 년도 칸 첫 해</span>
+          <label className="label" htmlFor="st-yearFrom">목록 년도 칸 첫 해</label>
           <span>
-            <input name="yearFrom" type="number" min={2000} max={2100} defaultValue={st.yearFrom ?? ""} placeholder="자동" style={{ width: 110 }} />
+            <input id="st-yearFrom" name="yearFrom" type="number" min={2000} max={2100} defaultValue={st.yearFrom ?? ""} placeholder="자동" style={{ width: 110 }} />
             <small className="muted"> 비워 두면 자료가 있는 가장 이른 해부터 보여 줍니다.</small>
           </span>
-          <span className="label">목록 년도 칸 마지막 해</span>
+          <label className="label" htmlFor="st-yearTo">목록 년도 칸 마지막 해</label>
           <span>
-            <input name="yearTo" type="number" min={2000} max={2100} defaultValue={st.yearTo ?? ""} placeholder="자동" style={{ width: 110 }} />
+            <input id="st-yearTo" name="yearTo" type="number" min={2000} max={2100} defaultValue={st.yearTo ?? ""} placeholder="자동" style={{ width: 110 }} />
             <small className="muted"> 비워 두면 해마다 저절로 내년까지 늘어납니다. (옛 화면은 2025~2029로 고정돼 있었습니다)</small>
           </span>
           <span className="label">지금 년도 칸</span>
@@ -100,9 +103,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="teams">
         <form action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="teams" />
-          <span className="label">기획실 팀</span>
+          <label className="label" htmlFor="st-teams">기획실 팀</label>
           <span>
-            <textarea name="teams" rows={Math.max(5, st.teams.length + 1)} defaultValue={st.teams.join("\n")} style={{ width: 260 }} required />
+            <textarea id="st-teams" name="teams" rows={Math.max(5, st.teams.length + 1)} defaultValue={st.teams.join("\n")} style={{ width: 260 }} required />
             <br />
             <small className="muted">한 줄에 한 팀씩 적습니다. 적은 순서대로 고르는 칸에 나옵니다. 대표·관리팀은 고정이라 적지 않습니다.</small>
           </span>
@@ -130,26 +133,26 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               · 식을 바꿔도 이미 저장한 지급요청서의 금액은 바뀌지 않습니다. 지급요청서에서는 계산된 금액을 손으로 고칠 수도 있습니다.
             </small>
           </div>
-          <span className="label">지급희망일 사유</span>
+          <label className="label" htmlFor="st-payDateReasons">지급희망일 사유</label>
           <span>
-            <textarea name="payDateReasons" rows={Math.max(4, st.payDateReasons.length + 1)} defaultValue={st.payDateReasons.join("\n")} style={{ width: 260 }} />
+            <textarea id="st-payDateReasons" name="payDateReasons" rows={Math.max(4, st.payDateReasons.length + 1)} defaultValue={st.payDateReasons.join("\n")} style={{ width: 260 }} />
             <br />
             <small className="muted">지급요청서에 지급희망일을 적으면 이 목록에서 사유를 골라야 저장됩니다. 한 줄에 하나씩. 「{REASON_ETC}」은 끝에 늘 들어 있어 적지 않습니다.</small>
           </span>
-          <span className="label">반려 사유</span>
+          <label className="label" htmlFor="st-rejectReasons">반려 사유</label>
           <span>
-            <textarea name="rejectReasons" rows={Math.max(4, st.rejectReasons.length + 1)} defaultValue={st.rejectReasons.join("\n")} style={{ width: 260 }} />
+            <textarea id="st-rejectReasons" name="rejectReasons" rows={Math.max(4, st.rejectReasons.length + 1)} defaultValue={st.rejectReasons.join("\n")} style={{ width: 260 }} />
             <br />
             <small className="muted">지급요청을 반려할 때 이 목록에서 고릅니다. 한 줄에 하나씩. 「{REASON_ETC}」은 끝에 늘 들어 있습니다. 목록을 바꿔도 이미 남은 사유는 그대로 보입니다.</small>
           </span>
-          <span className="label">결재란 이름 (관리팀)</span>
+          <label className="label" htmlFor="st-signAdmin">결재란 이름 (관리팀)</label>
           <span>
-            <input name="signAdmin" defaultValue={st.signAdmin} maxLength={45} placeholder={adminName || "관리팀 역할인 직원 없음"} />
+            <input id="st-signAdmin" name="signAdmin" defaultValue={st.signAdmin} maxLength={45} placeholder={adminName || "관리팀 역할인 직원 없음"} />
             <small className="muted"> 비워 두면 지금 관리팀 역할인 직원 이름({adminName || "없음"})을 씁니다.</small>
           </span>
-          <span className="label">결재란 이름 (대표)</span>
+          <label className="label" htmlFor="st-signCeo">결재란 이름 (대표)</label>
           <span>
-            <input name="signCeo" defaultValue={st.signCeo} maxLength={45} placeholder={ceoName || "대표 역할인 직원 없음"} />
+            <input id="st-signCeo" name="signCeo" defaultValue={st.signCeo} maxLength={45} placeholder={ceoName || "대표 역할인 직원 없음"} />
             <small className="muted"> 비워 두면 지금 대표 역할인 직원 이름({ceoName || "없음"})을 씁니다.</small>
           </span>
           <p className="full muted" style={{ margin: 0 }}>
@@ -167,45 +170,45 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </p>
         <form action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="mail" />
-          <span className="label">반려 메일 발송</span>
+          <label className="label" htmlFor="st-mailOn">반려 메일 발송</label>
           <span>
-            <select name="mailOn" defaultValue={st.mailOn ? "Y" : "N"}>
+            <select id="st-mailOn" name="mailOn" defaultValue={st.mailOn ? "Y" : "N"}>
               <option value="Y">켜기 (반려하면 작성자에게 메일)</option>
               <option value="N">끄기</option>
             </select>
           </span>
-          <span className="label">메일 서버 주소</span>
-          <input name="smtpHost" defaultValue={st.smtpHost} maxLength={200} placeholder="예: smtp.gmail.com" autoComplete="off" />
-          <span className="label">포트</span>
+          <label className="label" htmlFor="st-smtpHost">메일 서버 주소</label>
+          <input id="st-smtpHost" name="smtpHost" defaultValue={st.smtpHost} maxLength={200} placeholder="예: smtp.gmail.com" autoComplete="off" />
+          <label className="label" htmlFor="st-smtpPort">포트</label>
           <span>
-            <input name="smtpPort" type="number" min={1} max={65535} defaultValue={st.smtpPort} style={{ width: 110 }} />
+            <input id="st-smtpPort" name="smtpPort" type="number" min={1} max={65535} defaultValue={st.smtpPort} style={{ width: 110 }} />
             <small className="muted"> 보통 587 (465이면 보안 연결로 자동 전환)</small>
           </span>
-          <span className="label">메일 계정</span>
-          <input name="smtpUser" defaultValue={st.smtpUser} maxLength={200} placeholder="메일 서버에 로그인하는 계정" autoComplete="off" />
-          <span className="label">메일 비밀번호</span>
+          <label className="label" htmlFor="st-smtpUser">메일 계정</label>
+          <input id="st-smtpUser" name="smtpUser" defaultValue={st.smtpUser} maxLength={200} placeholder="메일 서버에 로그인하는 계정" autoComplete="off" />
+          <label className="label" htmlFor="st-pass">메일 비밀번호</label>
           <span>
-            <input name="pass" type="password" maxLength={200} autoComplete="new-password" placeholder={st.smtpPass ? "저장돼 있음 · 바꿀 때만 입력" : "아직 없음"} />
+            <input id="st-pass" name="pass" type="password" maxLength={200} autoComplete="new-password" placeholder={st.smtpPass ? "저장돼 있음 · 바꿀 때만 입력" : "아직 없음"} />
             {st.smtpPass && <label className="inline" style={{ display: "inline-flex", marginLeft: 8 }}><input type="checkbox" name="passClear" value="Y" /> 저장된 비밀번호 지우기</label>}
             <br />
             <small className="muted">저장한 비밀번호는 화면에 다시 보여 주지 않고 변경 기록에도 값이 남지 않습니다. Gmail·네이버웍스는 「앱 비밀번호」를 씁니다.</small>
           </span>
-          <span className="label">보내는 주소</span>
-          <input name="mailFrom" type="email" defaultValue={st.mailFrom} maxLength={200} placeholder="비워 두면 메일 계정과 같음" />
-          <span className="label">제목 머리말</span>
-          <input name="mailPrefix" defaultValue={st.mailPrefix} maxLength={50} placeholder={DEFAULTS.mailPrefix} />
-          <span className="label">인트라넷 주소</span>
+          <label className="label" htmlFor="st-mailFrom">보내는 주소</label>
+          <input id="st-mailFrom" name="mailFrom" type="email" defaultValue={st.mailFrom} maxLength={200} placeholder="비워 두면 메일 계정과 같음" />
+          <label className="label" htmlFor="st-mailPrefix">제목 머리말</label>
+          <input id="st-mailPrefix" name="mailPrefix" defaultValue={st.mailPrefix} maxLength={50} placeholder={DEFAULTS.mailPrefix} />
+          <label className="label" htmlFor="st-siteUrl">인트라넷 주소</label>
           <span>
-            <input name="siteUrl" defaultValue={st.siteUrl} maxLength={200} placeholder="https://..." style={{ width: "min(420px, 100%)" }} />
+            <input id="st-siteUrl" name="siteUrl" defaultValue={st.siteUrl} maxLength={200} placeholder="https://..." style={{ width: "min(420px, 100%)" }} />
             <br />
             <small className="muted">적어 두면 반려 메일 본문에 해당 지급요청서로 가는 링크가 들어갑니다.</small>
           </span>
           <Save />
         </form>
         <form action={testMailAction} className="form" style={{ marginTop: 12 }}>
-          <span className="label">시험 발송</span>
+          <label className="label" htmlFor="st-to">시험 발송</label>
           <span className="inline">
-            <input name="to" type="email" defaultValue={me.neo_mail ?? ""} required maxLength={200} placeholder="받을 메일 주소" />
+            <input id="st-to" name="to" type="email" defaultValue={me.neo_mail ?? ""} required maxLength={200} placeholder="받을 메일 주소" />
             <button className="btn" type="submit">시험 메일 보내기</button>
             <small className="muted">저장된 설정으로 한 통 보냅니다. 위 칸을 바꿨다면 먼저 저장해 주세요.</small>
           </span>
@@ -236,14 +239,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="login">
         <form action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="login" />
-          <span className="label">로그인 유지 시간</span>
+          <label className="label" htmlFor="st-sessionHours">로그인 유지 시간</label>
           <span>
-            <input name="sessionHours" type="number" min={1} max={720} defaultValue={st.sessionHours} required style={{ width: 110 }} /> 시간
+            <input id="st-sessionHours" name="sessionHours" type="number" min={1} max={720} defaultValue={st.sessionHours} required style={{ width: 110 }} /> 시간
             <small className="muted"> 로그인한 뒤 이 시간이 지나면 다시 로그인해야 합니다. (기본 24시간, 옛 인트라넷과 같음) 바꾼 값은 다음 로그인부터 적용됩니다.</small>
           </span>
-          <span className="label">비밀번호 최소 글자 수</span>
+          <label className="label" htmlFor="st-passMin">비밀번호 최소 글자 수</label>
           <span>
-            <input name="passMin" type="number" min={4} max={32} defaultValue={st.passMin} required style={{ width: 110 }} /> 자
+            <input id="st-passMin" name="passMin" type="number" min={4} max={32} defaultValue={st.passMin} required style={{ width: 110 }} /> 자
             <small className="muted"> 새로 정하거나 바꾸는 비밀번호에만 적용됩니다. 지금 쓰는 비밀번호는 그대로 쓸 수 있습니다.</small>
           </span>
           <Save />
@@ -253,9 +256,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="screen">
         <form action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="screen" />
-          <span className="label">화면 이름</span>
+          <label className="label" htmlFor="st-siteName">화면 이름</label>
           <span>
-            <input name="siteName" defaultValue={st.siteName} required maxLength={20} />
+            <input id="st-siteName" name="siteName" defaultValue={st.siteName} required maxLength={20} />
             <small className="muted"> 왼쪽 위 파란 칸과 브라우저 탭에 나오는 이름</small>
           </span>
           <span className="label">한 쪽에 보이는 줄 수</span>

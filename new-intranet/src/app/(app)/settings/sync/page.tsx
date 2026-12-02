@@ -7,6 +7,9 @@ import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
 import { cancelCutoverAction, requestCutoverAction } from "./actions";
 
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "자료 가져오기·전환" };
+
 export const dynamic = "force-dynamic";
 
 const TABLE: Record<string, string> = {
@@ -42,7 +45,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
         </p>
         {!done && (health.checked || health.failed) && (
           <p>
-            {health.checked && <>마지막으로 무사히 돈 때: <b>{showStamp(health.checked.run_at)}</b> <span className="muted">({health.checked.detail})</span></>}
+            {health.checked && <>마지막으로 성공한 때: <b>{showStamp(health.checked.run_at)}</b> <span className="muted">({health.checked.detail})</span></>}
             {failing && health.failed && (
               <>
                 {health.checked && <br />}

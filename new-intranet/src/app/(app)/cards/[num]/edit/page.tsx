@@ -8,6 +8,9 @@ import { getProject } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { CardForm } from "../../CardForm";
 
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "법인카드 사용 수정" };
+
 export default async function EditCardUsePage(props: {
   params: Promise<{ num: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;

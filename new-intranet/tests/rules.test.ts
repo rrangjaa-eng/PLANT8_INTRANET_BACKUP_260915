@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canDeleteCardUse, canDeleteProject, canEditCardUse, canEditProject, lineAmounts, lineEditable, parseQuoNums, paymentActions, paymentEditable,
-  paymentRequestable, paymentTransition, profitRate, projectActions, requestTransition,
+  paymentRequestable, paymentTransition, profitRate, rateText, isLoss, projectActions, requestTransition,
 } from "@/lib/rules";
 import { canSeeProject, type Member } from "@/lib/roles";
 import { composeName, nextCode, shownName, splitCode, yearPrefix } from "@/lib/projectCode";
@@ -21,10 +21,17 @@ describe("금액 계산", () => {
   it("견적가 = 단가×수량×일수, 차익 = 견적가−실행가 (쉼표 무시)", () => {
     expect(lineAmounts({ price: "1,000", qty: "3", days: "2", execute: "4,500" })).toEqual({ price: 1000, qty: 3, days: 2, expect: 6000, execute: 4500, benefit: 1500 });
   });
-  it("수익률은 이익이 없으면 0", () => {
+  it("수익률: 손해는 음수, 견적이 0이면 셈하지 않는다", () => {
     expect(profitRate(1000, 800)).toBeCloseTo(20);
-    expect(profitRate(1000, 1200)).toBe(0);
-    expect(profitRate(0, 0)).toBe(0);
+    expect(profitRate(1000, 1200)).toBeCloseTo(-20);
+    expect(profitRate(0, 0)).toBeNull();
+    expect(profitRate(0, 500)).toBeNull();
+    expect(rateText(1000, 800)).toBe("20.00%");
+    expect(rateText(78_240_000, 123_290_546)).toBe("-57.58%");
+    expect(rateText(0, 500)).toBe("—");
+    expect(rateText(1000, 1000)).toBe("0.00%");
+    expect(isLoss(1000, 1200)).toBe(true);
+    expect(isLoss(0, 1200)).toBe(false);
   });
 });
 
