@@ -34,8 +34,21 @@ const UNITS: Record<string, string[][]> = {
     "REQ_MANAGER", "REQ_MANAGER_ID", "REQ_MANAGER_NAME", "REQ_KUKJANG", "REQ_KUKJANG_ID", "REQ_BONBU", "REQ_ADMIN", "REQ_CEO",
     "PAY_STATUS", "pay_success", "REQ_CEO_DATE", "REQ_ADMIN_DATE",
   ]],
+  // 계산서 줄(금액·발행일)과 합계는 함께 움직인다. 따로 받으면 합계만 넘어오고 줄은 비는 프로젝트가 생긴다(운영 26272, 2026-12-03)
+  fone_project: [["invoice_money", "invoice_date", "invoice_price"]],
 };
-const UNIT_NAME: Record<string, string> = { QUOTATION_LINE: "금액 칸", QUOTATION_PAYMENT: "금액·계좌·결재 칸" };
+const UNIT_NAME: Record<string, string> = { QUOTATION_LINE: "금액 칸", QUOTATION_PAYMENT: "금액·계좌·결재 칸", fone_project: "계산서 칸" };
+/**
+ * "비어 있음"을 여러 모양으로 적는 칸. 예전 인트라넷은 빈 계산서를 NULL·[""]·["",""] 로, 새 인트라넷은 [] 로 적는다.
+ * 모양만 다른 빈 값은 "새 인트라넷에서 고친 것"으로 보지 않는다(그렇게 보면 예전 인트라넷에서 넣은 계산서를 받지 못한다).
+ */
+const EMPTYISH: Record<string, Record<string, (x: string) => string>> = {
+  fone_project: {
+    invoice_money: (x) => `(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(${x}, ''), '"', ''), ',', ''), ' ', ''), '[]', '') = '')`,
+    invoice_date: (x) => `(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(${x}, ''), '"', ''), ',', ''), ' ', ''), '[]', '') = '')`,
+    invoice_price: (x) => `(COALESCE(${x}, 0) = 0)`,
+  },
+};
 /**
  * 견줄 때 보지 않는 칸. 마지막 로그인 시각은 로그인만 해도 바뀌므로, 이것이 다르다고 "새 인트라넷에서 고친 줄"로 보면
  * 예전 인트라넷에서 지운 퇴사자가 지워지지 않는다. 값은 언제나 새 인트라넷 것을 둔다.
@@ -239,7 +252,11 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: st
           // 묶음을 새 인트라넷에서 손대지 않았는가. 칸마다 「예전 값 그대로이거나 이미 AWS 값」으로 본다.
           // MySQL 8.0은 아래 UPDATE 의 SET 을 왼쪽부터 차례로 적용해, 묶음의 첫 칸을 바꾼 뒤에는 그 줄이 「손댄 줄」로 보인다.
           // 예전 값과만 견주면 첫 칸만 반영되고 나머지 칸이 빠진다(MariaDB 는 바꾸기 전 값으로 계산해 드러나지 않았다).
-          const untouched = (u: string[]) => u.map((k) => `(${same(`l.${q(k)}`, `b.${q(k)}`)} OR ${same(`l.${q(k)}`, `n.${q(k)}`)})`).join(" AND ");
+          const emptyBoth = (k: string) => {
+            const e = EMPTYISH[p.table]?.[k];
+            return e ? ` OR (${e(`l.${q(k)}`)} AND ${e(`b.${q(k)}`)})` : "";
+          };
+          const untouched = (u: string[]) => u.map((k) => `(${same(`l.${q(k)}`, `b.${q(k)}`)} OR ${same(`l.${q(k)}`, `n.${q(k)}`)}${emptyBoth(k)})`).join(" AND ");
           const alreadyNew = (u: string[]) => u.map((k) => same(`l.${q(k)}`, `n.${q(k)}`)).join(" AND ");
           const take = (k: string) => `(${changed(k)} AND ${untouched(unitOf(k))})`;
           const both = (u: string[]) => `((${u.map(changed).join(" OR ")}) AND NOT (${untouched(u)}) AND NOT (${alreadyNew(u)}))`;
@@ -269,6 +286,20 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: st
              SET ${cmp.map((k) => `l.${q(k)} = IF(${take(k)}, n.${q(k)}, l.${q(k)})`).join(", ")}
              WHERE ${cmp.map(take).join(" OR ")}`,
           );
+        }
+      }
+      // 계산서 합계만 넘어오고 줄은 빈 프로젝트를 되채운다: 합계가 예전 인트라넷과 같고 새 인트라넷 줄만 비어 있을 때만
+      if (p.table === "fone_project" && ["invoice_money", "invoice_date", "invoice_price"].every((k) => p.cols.includes(k))) {
+        const E = EMPTYISH.fone_project;
+        const healed = await affected(
+          c,
+          `UPDATE ${L} l JOIN ${N} n ON ${on("n", "l")} SET l.invoice_money = n.invoice_money, l.invoice_date = n.invoice_date
+           WHERE ${E.invoice_money("l.invoice_money")} AND NOT ${E.invoice_price("l.invoice_price")} AND l.invoice_price = n.invoice_price
+             AND NOT ${E.invoice_money("n.invoice_money")}`,
+        );
+        if (healed) {
+          res.updated += healed;
+          log(`fone_project: 계산서 줄이 비어 있던 ${healed}건을 예전 인트라넷 줄로 채움`);
         }
       }
       // 반영 뒤 견주기: AWS 줄이 live에 그대로 있는가
