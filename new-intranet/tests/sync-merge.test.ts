@@ -175,4 +175,44 @@ describe("바뀐 것만 반영", () => {
     ]);
     expect(r.tidied).toBe(6);
   });
+  // 운영 26272(2026-12-03): 새 인트라넷에서 빈 계산서로 저장한 뒤 예전 인트라넷에서 계산서를 넣으면 합계만 넘어오고 줄은 비었다
+  it("계산서 줄·발행일·합계는 함께 받고, 줄만 빈 프로젝트는 되채운다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const T = (d: string) => `\`${d}\`.fone_project`;
+    const row = (n: number, m: string | null, d: string | null, p: number) => [n, m, d, p];
+    const put = async (d: string, rows: unknown[][]) => {
+      for (const r of rows) await run(`INSERT INTO ${T(d)} (pro_num, project_name, invoice_money, invoice_date, invoice_price) VALUES (?, 'p', ?, ?, ?)`, r);
+    };
+    for (const d of Object.values(names)) {
+      await run(`DROP DATABASE IF EXISTS \`${d}\``);
+      await run(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
+      await run(`CREATE TABLE ${T(d)} (pro_num INT PRIMARY KEY, project_name VARCHAR(100), invoice_money VARCHAR(500), invoice_date VARCHAR(1000), invoice_price INT DEFAULT 0)`);
+    }
+    const full = ['["1,703,790"]', '["2026.11.25"]', 1703790] as const;
+    // 1: 새 인트라넷이 빈 계산서를 [] 로 다시 적음(예전 값은 NULL) → 예전 인트라넷에서 넣은 계산서를 통째로 받는다
+    // 2: 예전 값이 [""] 인 경우도 같다
+    // 3: 이미 합계만 넘어와 줄이 빈 프로젝트(지금 운영 26272 모양) → 줄을 되채운다
+    // 4: 새 인트라넷에서 실제로 계산서를 넣었고 예전 인트라넷도 다른 값으로 고침 → 새 인트라넷 값을 지키고 기록한다
+    // 5: 줄이 비고 합계가 예전 인트라넷과 다르면 건드리지 않는다
+    await put(names.base, [row(1, null, null, 0), row(2, '[""]', '[""]', 0), row(3, ...full), row(4, null, null, 0), row(5, ...full)]);
+    await put(names.live, [row(1, "[]", "[]", 0), row(2, "[]", "[]", 0), row(3, "[]", "[]", 1703790), row(4, '["500"]', '["2026.12.01"]', 500), row(5, "[]", "[]", 999)]);
+    await put(names.stage, [row(1, ...full), row(2, ...full), row(3, ...full), row(4, '["700"]', '["2026.12.02"]', 700), row(5, ...full)]);
+    const r = await mergeAws(c!, names);
+    const got = await all<{ pro_num: number; invoice_money: string; invoice_date: string; invoice_price: number }>(
+      `SELECT pro_num, invoice_money, invoice_date, invoice_price FROM ${T(names.live)} ORDER BY pro_num`,
+    );
+    const f = { invoice_money: full[0], invoice_date: full[1], invoice_price: full[2] };
+    expect(got).toEqual([
+      { pro_num: 1, ...f },
+      { pro_num: 2, ...f },
+      { pro_num: 3, ...f },
+      { pro_num: 4, invoice_money: '["500"]', invoice_date: '["2026.12.01"]', invoice_price: 500 },
+      { pro_num: 5, invoice_money: "[]", invoice_date: "[]", invoice_price: 999 },
+    ]);
+    expect(r.conflicts).toBe(1);
+    expect(await all(`SELECT kind, pk FROM \`${names.live}\`.app_sync_log ORDER BY pk`)).toEqual([{ kind: "양쪽수정", pk: "4" }]);
+    // 한 번 더 돌려도 그대로
+    await mergeAws(c!, names);
+    expect((await all<{ n: number }>(`SELECT COUNT(*) n FROM ${T(names.live)} l JOIN ${T(names.stage)} n USING (pro_num) WHERE l.pro_num IN (1,2,3) AND NOT (l.invoice_money <=> n.invoice_money AND l.invoice_price <=> n.invoice_price)`))[0].n).toBe(0);
+  });
 });
