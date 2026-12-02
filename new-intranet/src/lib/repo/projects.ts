@@ -93,7 +93,7 @@ function where(f: ProjectFilter, m: Member, alias = "") {
 }
 
 /** carry_year: 이월된 해(이월되지 않았으면 null) */
-export type ProjectRow = Project & { expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number };
+export type ProjectRow = Project & { expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number };
 
 /** 등록자가 차단됐거나 이 프로젝트를 볼 수 없게 됐는가 (roles.canSeeProject 와 같은 조건) */
 const WRITER_GONE = `NOT EXISTS (SELECT 1 FROM fone_member w WHERE w.neo_id = p.writeid AND (w.neo_auth IS NULL OR w.neo_auth <> 0)
@@ -120,8 +120,8 @@ export const PROJECT_SORT: Record<string, string> = {
   quotation: "COALESCE(p.project_quotation, 0)",
   expect: "COALESCE(s.expect_total, 0)",
   execute: "COALESCE(s.execute_total, 0)",
-  // 화면의 수익률과 같은 식 (이익이 없으면 0). 소수 넷째 자리에서 잘리지 않게 실수로 나눈다
-  rate: "CASE WHEN COALESCE(s.expect_total, 0) > 0 AND COALESCE(s.expect_total, 0) > COALESCE(s.execute_total, 0) THEN (s.expect_total - COALESCE(s.execute_total, 0)) / CAST(s.expect_total AS DOUBLE) ELSE 0 END",
+  // 화면의 수익률과 같은 식 (손해는 음수, 견적 0은 빈 값이라 맨 뒤). 소수 넷째 자리에서 잘리지 않게 실수로 나눈다
+  rate: "CASE WHEN COALESCE(s.expect_total, 0) > 0 THEN (s.expect_total - COALESCE(s.execute_total, 0)) / CAST(s.expect_total AS DOUBLE) END",
   // 승인 칸: 오름차순이면 미승인이 먼저
   manager: "CASE WHEN p.confirm_manager = 'Y' THEN 1 ELSE 0 END",
   leader: "CASE WHEN p.confirm_kuckjang = 'Y' THEN 1 ELSE 0 END",
@@ -133,9 +133,9 @@ export async function listProjects(f: ProjectFilter, m: Member, offset: number, 
   const w = where(f, m, "p");
   const list = await rows<ProjectRow>(
     `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year,
-       ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n
+       ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n, COALESCE(s.line_n, 0) AS line_n
      FROM fone_project p
-     LEFT JOIN (SELECT pro_num, SUM(quo_expect) expect_total, SUM(quo_execute) execute_total
+     LEFT JOIN (SELECT pro_num, SUM(quo_expect) expect_total, SUM(quo_execute) execute_total, COUNT(*) line_n
                 FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
      LEFT JOIN app_project_carry c ON c.pro_num = p.pro_num
      WHERE ${w.sql} ORDER BY ${orderSql(sort, PROJECT_SORT, "p.pro_num DESC")} LIMIT ?, ?`,
@@ -426,10 +426,14 @@ export async function childCounts(proNum: number) {
   return { lines: Number(r?.n_lines ?? 0), payments: Number(r?.n_payments ?? 0), cards: Number(r?.n_cards ?? 0) };
 }
 
-/** 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다 */
+/**
+ * 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다.
+ * 지급요청·법인카드가 하나도 없는 프로젝트의 견적 줄은 함께 지운다 (U-17: 잘못 만든 복사본을 줄 하나씩 지우지 않게).
+ */
 export const deleteProject = async (proNum: number) => {
   return tx(async (c) => {
     const cur = await getProject(proNum, c);
+    await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum], c);
     await markIssued(splitCode(cur?.project_name).code, c);
     // 이월 표시와 대조표에 적은 값도 함께 지운다(번호는 다시 쓰이지 않는다)
     await exec("DELETE FROM app_project_carry WHERE pro_num = ?", [proNum], c);

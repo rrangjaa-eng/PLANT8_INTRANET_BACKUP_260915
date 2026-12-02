@@ -6,6 +6,10 @@ import { listLines } from "@/lib/repo/lines";
 import { PrintButton } from "@/components/PrintButton";
 import { PopClose } from "@/components/Pop";
 import Link from "next/link";
+import { ListLink } from "@/components/ListLink";
+
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "완료보고서" };
 
 /** 완료보고서 미리보기 (옛 preview/list) */
 export default async function PreviewPage(props: { params: Promise<{ id: string }> }) {
@@ -17,7 +21,7 @@ export default async function PreviewPage(props: { params: Promise<{ id: string 
   const execute = lines.reduce((s, l) => s + Number(l.quo_execute ?? 0), 0);
   return (
     <div className="report m-page">
-      <div className="noprint row-actions"><PrintButton /><Link className="btn pop-hide" href="/projects">프로젝트 목록</Link><PopClose /></div>
+      <div className="noprint row-actions"><PrintButton /><ListLink className="btn pop-hide" base="/projects">프로젝트 목록</ListLink><PopClose /></div>
       <h1 className="c">완료보고서</h1>
       <dl className="meta">
         <dt>Project</dt><dd>{p.project_name}</dd>

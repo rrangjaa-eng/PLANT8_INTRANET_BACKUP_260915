@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp, won } from "@/lib/form";
 import { verOf } from "@/lib/action";
-import { canFixCompany, LINE_STATUS, lineEditable, parseQuoNums, profitRate, projectLocked } from "@/lib/rules";
+import { canFixCompany, LINE_STATUS, lineEditable, parseQuoNums, isLoss, rateText, projectLocked } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -21,6 +21,10 @@ import { DelButton } from "@/components/DelButton";
 import { isMgmt } from "@/lib/roles";
 import { cardNumsForProject } from "@/lib/repo/cards";
 import { removeCardUse } from "../../../cards/actions";
+import { ListLink } from "@/components/ListLink";
+
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "페이먼트 등록" };
 
 /** 페이먼트(실행 견적) 화면 (옛 project/payment) */
 export default async function LinesPage(props: {
@@ -75,7 +79,7 @@ export default async function LinesPage(props: {
       <h1 className="lines-title">최종 실행가 및 페이먼트 작성</h1>
       <div className="panel crumbbar">
         <span>
-          <Link href="/projects">홈으로</Link> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 페이먼트 등록
+          <ListLink base="/projects">홈으로</ListLink> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 페이먼트 등록
         </span>
         {!locked && <AddRowButton />}
       </div>
@@ -115,11 +119,11 @@ export default async function LinesPage(props: {
                 const inline = editable;
                 const rowBtns = (
                   <>
-                    {card && cardDel && <DelButton message="이 법카사용 줄을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 지워집니다." form={`delc-${l.num}`} />}
+                    {card && cardDel && <DelButton message="이 법카사용 줄을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 지워집니다." form={`delc-${l.num}`} what={`${l.cate2_name ?? l.cate1_name ?? ""} 줄`} />}
                     {editable && (
                       <>
                         {/* 지급요청서에 묶인 줄은 지급요청서를 먼저 지워야 하므로 삭제 버튼을 보이지 않는다 */}
-                        {!payNum && <DelButton message="이 줄을 삭제하시겠습니까?" form={`del-${l.num}`} />}
+                        {!payNum && <DelButton message="이 줄을 삭제하시겠습니까?" form={`del-${l.num}`} what={`${l.cate2_name ?? l.cate1_name ?? ""} 줄`} />}
                       </>
                     )}
                   </>
@@ -160,7 +164,7 @@ export default async function LinesPage(props: {
                           {fill ? (
                             <span className="inline">
                               <input className="cell in" form={`co-${l.num}`} name="company" defaultValue={l.quo_company ?? ""} list="partner-names" maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 경영관리만 업체명을 고칠 수 있습니다" aria-label={`${l.cate2_name ?? ""} 줄 업체명`} />
-                              <button className="btn small" type="submit" form={`co-${l.num}`}>저장</button>
+                              <button className="btn small" type="submit" form={`co-${l.num}`} aria-label={`${l.cate2_name ?? ""} 줄 업체명 저장`}>저장</button>
                             </span>
                           ) : (
                             <span className="cell ro">{l.quo_company}</span>
@@ -198,7 +202,7 @@ export default async function LinesPage(props: {
             <tfoot>
               <tr className="total">
                 <td colSpan={6}>합계{filtered ? " (거른 줄만)" : ""}</td><td className="n">{won(sum.e)}</td><td className="n">{won(sum.x)}</td><td className="n">{won(sum.e - sum.x)}</td>
-                <td colSpan={4}>수익률 {profitRate(sum.e, sum.x).toFixed(2)}%</td>
+                <td colSpan={4} className={isLoss(sum.e, sum.x) ? "loss" : undefined}>수익률 {rateText(sum.e, sum.x)}</td>
               </tr>
             </tfoot>
           </table>
@@ -215,7 +219,7 @@ export default async function LinesPage(props: {
 
       {/* 옛 화면 아래 버튼 줄 */}
       <div className="btnbar">
-        <Link className="btn" href="/projects">프로젝트 목록보기</Link>
+        <ListLink className="btn" base="/projects">프로젝트 목록보기</ListLink>
         {(anyEditable || !locked) && <button className="btn navy" type="submit" form="bulk" title="표에서 고친 줄과 새로 적은 줄을 모두 저장합니다">일괄 저장</button>}
         {!locked && <AddRowButton />}
         <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>

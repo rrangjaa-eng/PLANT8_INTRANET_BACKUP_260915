@@ -7,6 +7,7 @@ import { idOf, qs, sp, won } from "@/lib/form";
 import { canSeeProject, isAdminTeam, isMgmt } from "@/lib/roles";
 import { LINE_STATUS, paymentActions } from "@/lib/rules";
 import { getSettings } from "@/lib/settings";
+import { gapText, payGap } from "@/lib/payAmount";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
 import { getProject, projectYears } from "@/lib/repo/projects";
@@ -17,6 +18,9 @@ import { savePayDue } from "./actions";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
+
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "페이먼트" };
 
 
 
@@ -43,7 +47,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const f: PaymentFilter = {
     // 주소에 년도가 없으면 올해(한 프로젝트만 볼 때는 전체), "전체"는 all.
     // P.NO로 찾을 때는 년도 칸과 상관없이 모든 해에서 찾는다 (사용자 결정 2026-11-26). 년도 칸도 「전체」로 보여 준다
-    gyear: q.search ? "all" : q.gyear === undefined || q.gyear === "" ? (idOf(q.pro_num) ? "all" : thisYear) : q.gyear,
+    gyear: q.search ? "all" : q.gyear === undefined ? (idOf(q.pro_num) ? "all" : thisYear) : q.gyear === "" ? "all" : q.gyear,
     subteam: q.subteam,
     partner: q.partner,
     writer: q.writer,
@@ -130,14 +134,16 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
             </tr>
           </thead>
           <tbody>
-            {list.map((p) => (
+            {list.map((p) => {
+              const gap = payGap(st.taxRules, p.tax, p.exec_sum, p.pay_money);
+              return (
               <tr key={p.num} className={p.REQ_CEO === "Y" ? "done" : undefined}>
                 <td className="m-no" data-l="P.NO">{p.num}</td>
                 <td className="wrap m-sub"><Link href={`/projects/${p.pro_num}/lines`}>{p.project_name}</Link></td>
                 <td className="wrap m-title"><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</PopLink></td>
                 <td className="nowrap" data-l="등록일">{showDate(p.app_date)}</td>
                 <td data-l="행사일">{showDates(p.project_date)}</td>
-                <td className="n m-money">{won(p.pay_money) || p.pay_money}</td>
+                <td className="n m-money">{gap ? <span className="amt">{won(p.pay_money) || p.pay_money}</span> : won(p.pay_money) || p.pay_money}{gap ? <span className="sub gap" title="지급 금액이 묶인 줄의 실행가(세금 포함)와 다릅니다">실행가와 다름 {gapText(gap)}</span> : null}</td>
                 <td data-l="지급희망일">{showDates(p.pay_date)}{why.get(p.num) && <span className="sub" title="지급희망일 사유">{why.get(p.num)}</span>}</td>
                 {/* 지급예정일: 관리팀은 승인요청이 올라오면 날짜만 따로 저장할 수 있고(희망일이 미리 들어가 있다), 승인하면 칸의 날짜가 함께 저장된다.
                     승인 뒤에도 고친다. 다른 사람은 보기만 한다. 칸 하나를 승인 폼(adm-번호)에 묶어 「저장」과 「승인」이 같은 날짜를 보낸다 */}
@@ -145,14 +151,16 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                   {adminTeam && paymentActions(me, p).includes("adminApprove") ? (
                     <span className="due-edit">
                       <input type="date" name="due_date" form={`adm-${p.num}`} defaultValue={p.due_date ?? toIso(p.pay_date)} min="1990-01-01" max="2100-12-31" aria-label={`P.NO ${p.num} 지급예정일`} />
-                      <button className="btn mini" type="submit" form={`adm-${p.num}`} formAction={savePayDue}>저장</button>
+                      <button className="btn mini" type="submit" form={`adm-${p.num}`} formAction={savePayDue} aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
+                      {/* 아직 저장하지 않은 날짜(희망일을 미리 넣어 둔 것)는 저장된 날짜와 구분한다 (U-12) */}
+                      {!p.due_date && <span className="sub due-unsaved">저장 전</span>}
                     </span>
                   ) : adminTeam && (p.REQ_ADMIN ?? "").trim() === "Y" ? (
                     <form action={savePayDue} className="due-edit">
                       <input type="hidden" name="num" value={p.num} />
                       <input type="hidden" name="back" value={back} />
                       <input type="date" name="due_date" defaultValue={p.due_date ?? ""} min="1990-01-01" max="2100-12-31" aria-label={`P.NO ${p.num} 지급예정일`} />
-                      <button className="btn mini" type="submit">저장</button>
+                      <button className="btn mini" type="submit" aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
                     </form>
                   ) : showDate(p.due_date)}
                 </td>
@@ -164,7 +172,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 <td className="c step m-step" data-l="대표"><Step v={p.REQ_CEO} p={p} step="ceo" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["ceoApprove", "ceoReset"]} /></td>
                 <td className="c m-del"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["delete"]} /></td>
               </tr>
-            ))}
+              );
+            })}
             {!list.length && <tr><td colSpan={13} className="c muted m-full">{filtered ? f.gyear === "all" ? "조건에 맞는 지급요청이 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 지급요청이 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 지급요청이 없습니다."}</td></tr>}
           </tbody>
         </table>

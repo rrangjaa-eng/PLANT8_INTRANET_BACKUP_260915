@@ -1,6 +1,7 @@
 "use client";
 import { useEffect } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { rememberList } from "./ListLink";
 
 /**
  * 모든 화면에 깔리는 보이지 않는 도우미.
@@ -10,7 +11,7 @@ import { usePathname, useSearchParams } from "next/navigation";
  *  4) 검색 상자의 선택 칸을 바꾸면 바로 검색한다.
  */
 type Field = [name: string, index: number, value: string, checked: boolean | null];
-type Rec = { path: string; idx: number; sig: string; fields: Field[]; at: number; viaLogin?: boolean };
+type Rec = { path: string; idx: number; sig: string; fields: Field[]; at: number; viaLogin?: boolean; /** 저장 중 연결이 끊겨 오류 화면이 떴다: 「다시 시도」로 화면이 돌아오면 채운다 */ retry?: boolean };
 
 const KEY = "p8keep";
 const KEY_LOGIN = "p8keep-login";
@@ -144,6 +145,7 @@ export function FormKeeper() {
 
   useEffect(() => {
     document.querySelectorAll<HTMLFormElement>("form[data-busy]").forEach((f) => delete f.dataset.busy);
+    rememberList(pathname, query);
     const q = new URLSearchParams(query);
     const hasErr = q.has("error");
     const hasMsg = q.has("msg");
@@ -157,8 +159,12 @@ export function FormKeeper() {
     } else {
       const rec = load(KEY);
       if (rec) {
-        if (pathname === rec.path && !hasMsg && (hasErr || rec.viaLogin)) restore(rec);
-        store(KEY, null);
+        // 저장하는 순간 연결이 끊기면 폼 대신 오류 화면이 뜬다(오류 화면이 retry 표시를 남긴다). 그때는 적던 내용을 버리지 않고 두었다가 「다시 시도」로 폼이 돌아오면 채운다 (U-18)
+        const waiting = !!rec.retry && pathname === rec.path && !posts().some((f) => sigOf(f) === rec.sig);
+        if (!waiting) {
+          if (pathname === rec.path && !hasMsg && (hasErr || rec.viaLogin || rec.retry)) restore(rec);
+          store(KEY, null);
+        }
       }
     }
 

@@ -159,6 +159,8 @@ export type BasisSummary = {
   undated: number;
   /** 프로젝트에 저장된 계산서 합계와 줄 금액 합의 차이(있으면 화면에 따로 적는다) */
   rounding: number;
+  /** 그 차이가 나는 프로젝트 (줄 금액 합 − 저장된 합계). 차이가 큰 것부터 */
+  mismatches: { pro_num: number; name: string | null; lines: number; total: number; diff: number }[];
 };
 
 /**
@@ -170,7 +172,7 @@ export function salesByBasis(
   year: number,
   projects: { pro_num: number; name: string | null; projYear: number | null; eventYear: number | null; invoices: RawInvoice[]; invoiceTotal: number }[],
 ): BasisSummary {
-  const s: BasisSummary = { event: 0, eventCount: 0, issue: 0, issueCount: 0, gaps: [], undated: 0, rounding: 0 };
+  const s: BasisSummary = { event: 0, eventCount: 0, issue: 0, issueCount: 0, gaps: [], undated: 0, rounding: 0, mismatches: [] };
   for (const p of projects) {
     const inv = toInvoices(p.invoices);
     const yr = (i: Invoice) => i.year ?? p.eventYear ?? p.projYear;
@@ -181,6 +183,7 @@ export function salesByBasis(
       if (p.invoiceTotal || inv.length) s.eventCount++;
       s.event += p.invoiceTotal;
       s.rounding += sum(inv) - p.invoiceTotal;
+      if (sum(inv) !== p.invoiceTotal) s.mismatches.push({ pro_num: p.pro_num, name: p.name, lines: sum(inv), total: p.invoiceTotal, diff: sum(inv) - p.invoiceTotal });
       const before = inv.filter((i) => (yr(i) ?? year) < year);
       const after = inv.filter((i) => (yr(i) ?? year) > year);
       if (before.length) s.gaps.push({ pro_num: p.pro_num, name: p.name, projYear: p.projYear, effect: -sum(before), label: "이전 해 발행", detail: listOf(before) });
@@ -192,5 +195,6 @@ export function salesByBasis(
     }
   }
   s.gaps.sort((a, b) => Math.abs(b.effect) - Math.abs(a.effect) || a.pro_num - b.pro_num);
+  s.mismatches.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff) || a.pro_num - b.pro_num);
   return s;
 }

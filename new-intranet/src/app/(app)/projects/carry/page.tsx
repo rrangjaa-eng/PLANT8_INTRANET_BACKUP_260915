@@ -9,6 +9,10 @@ import { parseInvoices } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
 import { carryDecide } from "../carryActions";
+import { josa } from "@/lib/josa";
+
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "이월 후보" };
 
 type State = "wait" | "carried" | "kept";
 const STATES: { v: string; label: string }[] = [
@@ -85,8 +89,8 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                 <td className="row-actions">
                   {x.state === "wait" && (
                     <>
-                      {act(x, "carry", "이월 확정", `「${x.rest}」를 ${year + 1}년으로 이월하시겠습니까?\n${year + 1}년 프로젝트 목록과 합계로 옮겨집니다.`, "btn mini ok")}
-                      {act(x, "keep", "올해에 둠", `「${x.rest}」를 ${year}년에 두시겠습니까?`)}
+                      {act(x, "carry", "이월 확정", `「${x.rest}」${josa(String(x.rest), "을를")} ${year + 1}년으로 이월하시겠습니까?\n${year + 1}년 프로젝트 목록과 합계로 옮겨집니다.`, "btn mini ok")}
+                      {act(x, "keep", "올해에 둠", `「${x.rest}」${josa(String(x.rest), "을를")} ${year}년에 두시겠습니까?`)}
                     </>
                   )}
                   {x.state === "carried" && (
@@ -98,7 +102,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                   {x.state === "kept" && (
                     <>
                       <span className="chip no">올해에 둠</span>
-                      {act(x, "unkeep", "다시 확인 전으로", `「${x.rest}」를 다시 확인 전으로 돌리시겠습니까?`)}
+                      {act(x, "unkeep", "다시 확인 전으로", `「${x.rest}」${josa(String(x.rest), "을를")} 다시 확인 전으로 돌리시겠습니까?`)}
                     </>
                   )}
                 </td>

@@ -5,8 +5,8 @@
   --fg: #333333;
   --muted: #5c5c5c;
   --line: #dddddd;
-  --top: #3c8dbc;         /* 위 바 */
-  --top-logo: #367fa9;
+  --top: #3079a8;         /* 위 바: 옛 #3c8dbc 는 흰 글씨 대비가 3.7:1 이라 한 단계 어둡게(4.7:1) */
+  --top-logo: #2a6f9c;
   --nav: #222d32;         /* 왼쪽 메뉴 */
   --nav-fg: #b8c7ce;
   --nav-on: #1e282c;
@@ -280,7 +280,9 @@ tr.done td .sub { color: #444; }
 td b.cl { font-weight: 700; }
 th.grp { padding: 3px; border-bottom-color: var(--cell-grp); }
 /* 승인 상태: 글자만으로도 구분되게 승인은 초록 굵게, 미승인은 회색 */
-.chip.yes { color: #1e7a12; font-weight: 700; white-space: nowrap; }
+.chip.yes { color: #17600d; font-weight: 700; white-space: nowrap; } /* 끝난 줄의 회색 바탕에서도 5.5:1 */
+/* 이미 승인된 표시는 ✓ 를 붙여 지금 누르는 「승인」 단추와 구분한다 (U-10) */
+.chip.yes::before { content: "✓ "; }
 .chip.no { color: #6b6b6b; white-space: nowrap; }
 /* 바로가기 단추 묶음: 두 줄 두 칸으로 가지런히 */
 td.row-actions.go { text-align: center; white-space: normal; width: 116px; min-width: 116px; }
@@ -357,10 +359,10 @@ td.row-actions:not(.go) { width: 1%; white-space: nowrap; }
 @media screen and (min-width: 761px) and (max-width: 1300px) {
   .main { padding: 8px; }
   .main > .box { padding: 12px 6px 24px; }
-  table { font-size: 11px; line-height: 16px; }
+  table { font-size: 12px; line-height: 16px; } /* 11px 는 읽기 어려워 12px 로 (U-20). 폭은 칸 여백으로 맞춘다 */
   th, td { padding: 3px 2px; }
   th { padding: 5px 2px; }
-  .btn.mini { font-size: 11px; line-height: 17px; }
+  .btn.mini { font-size: 12px; line-height: 17px; }
   td.row-actions.go { width: 100px; min-width: 100px; }
   td.row-actions.go .btn.mini { padding: 0 3px; }
   td.wrap { min-width: 80px; }
@@ -474,8 +476,8 @@ td.n.plus { color: #1e7a12; }
 .basis-gaps td.l { text-align: left; }
 @media (max-width: 760px) { .basis-sum { grid-template-columns: 1fr; } }
 @media screen and (min-width: 761px) and (max-width: 1300px) {
-  td.due input[type=date] { width: 104px; font-size: 11px; }
-  .ledger-tbl input.num, .ledger-find input.num { width: 88px; font-size: 11px; }
+  td.due input[type=date] { width: 108px; font-size: 12px; }
+  .ledger-tbl input.num, .ledger-find input.num { width: 92px; font-size: 12px; }
 }
 /* 대조표 출력 양식: A4 가로 */
 @media print {
@@ -738,3 +740,68 @@ td.row-actions > .row-toast { display: block; margin: 0; }
 
 /* ───── 페이먼트 표 안의 새 줄 (「줄 추가」, 사용자 요청 2026-11-27) ───── */
 .lines-tbl tr.new-row td { background: #f3fbff; }
+
+
+/* ───── 2026-12-03 실사용 점검(U-01~22) 고침 ───── */
+/* U-01 손해(실행가가 견적금액보다 큼)인 수익률 */
+td.loss, dd.loss, .loss { color: #c0143c; font-weight: 600; }
+/* U-02 지급 금액이 실행가(세금 포함)와 다를 때 */
+td .sub.gap { color: #c0143c; white-space: nowrap; }
+.mc-gap { margin: 0; font-size: 13px; }
+.pay-gap { margin: 0; padding: 6px 10px; background: var(--bad-soft); color: var(--fg); }
+@media (max-width: 760px) {
+  :is(.m-cards, .m-lines) td.m-money:has(.gap)::after { content: none; }
+  :is(.m-cards, .m-lines) td.m-money .amt::after { content: "원"; margin-left: 1px; font-size: 13px; font-weight: 400; }
+  :is(.m-cards, .m-lines) td.m-money .gap { display: block; font-size: 12px; line-height: 16px; font-weight: 600; white-space: normal; }
+}
+/* U-03 계산서 합계가 어긋난 프로젝트 표 */
+.basis-mismatch { margin: 6px 0 0; }
+.basis-mismatch summary { cursor: pointer; color: var(--link); }
+.basis-mismatch table { width: auto; min-width: min(560px, 100%); margin-top: 6px; }
+/* U-12 아직 저장하지 않은 지급예정일 */
+.due-unsaved { color: var(--warn); font-size: 11px; font-weight: 600; white-space: nowrap; margin: 0 0 0 2px; }
+td.due .due-edit { flex-wrap: wrap; }
+/* U-13 결재 대기: 종류 바로가기, 많은 지급요청은 접어 둠 */
+.inbox-jump { display: flex; flex-wrap: wrap; gap: 6px; }
+.inbox-jump .btn { display: inline-flex; gap: 4px; }
+.inbox-jump .btn b { font-weight: 700; }
+.flash[hidden] { display: none; }
+.inbox h2 { scroll-margin-top: 60px; }
+.inbox-more > summary { cursor: pointer; padding: 8px 0; color: var(--link); font-weight: 600; }
+.inbox-more[open] > summary { margin-bottom: 8px; }
+/* U-19 본문 바로가기: Tab 을 처음 누르면 나온다 */
+.skip { position: absolute; left: 8px; top: -60px; z-index: 100; background: #000; color: #fff; padding: 8px 14px; }
+.skip:focus { top: 8px; text-decoration: none; }
+#main:focus { outline: none; }
+/* U-20 표 안 작은 글씨는 11px 아래로 내려가지 않게 */
+td small, th small { font-size: 11px; }
+/* U-05 휴대폰: 옆으로 밀어야 보이는 표라는 표시 (ScrollCue 가 넘치는 표에만 붙인다) */
+.scroll-cue { display: none; }
+@media (max-width: 760px) {
+  .scroll-cue { display: block; margin: 0 0 4px; font-size: 12px; color: var(--muted); text-align: right; }
+  .scroll-cue[hidden] { display: none; }
+}
+/* U-04 아이폰은 16px 보다 작은 입력칸을 누르면 화면을 확대한다: 휴대폰 폭에서는 모든 입력칸을 16px 로 */
+@media (max-width: 760px) {
+  input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea { font-size: 16px !important; }
+  .main input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.cell), .main select:not(.cell) { min-height: 34px; }
+  .lines-tbl input.cell.in, .entry-tbl td input, table.entry td input { height: 32px; }
+  .lines-tbl input.cell.n.in, .entry-tbl input.num { min-width: 96px; }
+  .lines-tbl input.cell.in:not(.n) { min-width: 110px; }
+  td.due input[type=date] { width: 150px; height: 32px; }
+}
+/* U-14 목록 화면을 그대로 인쇄할 때: 검색 칸·단추·메뉴를 빼고 표가 종이 폭에 들어오게 */
+@media print {
+  .btn, button, .del, .pager, form.filters, .filter-fold, .tabbar, .skip, .inbox-jump, .scroll-cue, .flash { display: none !important; }
+  .tbl-wrap { overflow: visible; }
+  .box:not(:has(.report)) .tbl-wrap table { font-size: 8pt; line-height: 1.3; width: calc(100% - 2pt); }
+  .box:not(:has(.report)) .tbl-wrap th, .box:not(:has(.report)) .tbl-wrap td { padding: 2pt 3pt; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+  .box:not(:has(.report)) .tbl-wrap td input, .box:not(:has(.report)) .tbl-wrap td select { border: 0; background: none; padding: 0; height: auto; appearance: none; font-size: 8pt !important; width: auto; }
+  .report table:not(.sign) { width: calc(100% - 2pt); max-width: calc(100% - 2pt); }
+  .report > table.m-lines { font-size: 8pt; line-height: 1.3; }
+  .report > table.m-lines th, .report > table.m-lines td { padding: 2pt 3pt; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+  .report > table.m-lines td.n { white-space: nowrap; overflow-wrap: normal; }
+  input[type=date][value=""], input[type=date]:not([value]) { visibility: hidden; }
+  details.reject:not([open]) { display: none; }
+  a { color: #000; }
+}

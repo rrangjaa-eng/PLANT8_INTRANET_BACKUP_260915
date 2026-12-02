@@ -6,6 +6,10 @@ import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ConfirmButton } from "@/components/Confirm";
 import { addCate1, addCate2, removeCate1, removeCate2, renameCate1Action, saveCate2 } from "./actions";
+import { josa } from "@/lib/josa";
+
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "비용 분류 관리" };
 
 export default async function CategoriesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdminTeam();
@@ -26,7 +30,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
       </div>
       <Flash q={q} />
       <p className="muted">
-        견적 줄과 법인카드 내역에서 고르는 대분류·소분류입니다. 옛 인트라넷은 개발자가 DB에 직접 넣어야 했습니다.
+        견적 줄과 법인카드 내역에서 고르는 대분류·소분류입니다.
         이름을 바꿔도 이미 적은 줄의 이름은 그대로 두고, 쓰이고 있는 분류는 지울 수 없습니다.
       </p>
       <div className="panel">
@@ -51,7 +55,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                   {c.cate_num !== CATE1_ETC && (
                     <form action={removeCate1}>
                       <input type="hidden" name="num" value={c.cate_num} />
-                      <ConfirmButton message={`대분류 「${c.cate_title}」을 지우시겠습니까?`} className="btn small danger">삭제</ConfirmButton>
+                      <ConfirmButton message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 지우시겠습니까?`} className="btn small danger">삭제</ConfirmButton>
                     </form>
                   )}
                 </td>
@@ -106,11 +110,11 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                           <>
                             <form id={fid} action={saveCate2}>
                               <input type="hidden" name="num" value={x.NUM} />
-                              <button className="btn small" type="submit">저장</button>
+                              <button className="btn small" type="submit" aria-label={`소분류 ${x.SUBCATE_TIT} 저장`}>저장</button>
                             </form>
                             <form action={removeCate2}>
                               <input type="hidden" name="num" value={x.NUM} />
-                              <ConfirmButton message={`소분류 「${x.SUBCATE_TIT}」을 지우시겠습니까?`} className="btn small danger">삭제</ConfirmButton>
+                              <ConfirmButton message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 지우시겠습니까?`} className="btn small danger">삭제</ConfirmButton>
                             </form>
                           </>
                         )}

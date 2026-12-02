@@ -172,6 +172,26 @@ export async function updateMember(no: number, v: Omit<MemberInput, "neo_id">) {
   }
 }
 
+/**
+ * 직원마다 아직 끝나지 않은 일의 건수 (삭제 확인 창에 보여 준다, U-06).
+ * pays = 대표 승인 전인 지급요청(임시저장·반려 포함), projects = 대표 승인 전인 프로젝트
+ */
+export async function openWorkByMember(): Promise<Map<string, { pays: number; projects: number }>> {
+  const m = new Map<string, { pays: number; projects: number }>();
+  const at = (id: string | null) => {
+    const k = (id ?? "").trim();
+    if (!m.has(k)) m.set(k, { pays: 0, projects: 0 });
+    return m.get(k)!;
+  };
+  for (const r of await rows<{ id: string | null; n: number }>(
+    "SELECT pay_wirteid id, COUNT(*) n FROM QUOTATION_PAYMENT WHERE (REQ_CEO IS NULL OR REQ_CEO <> 'Y') GROUP BY pay_wirteid",
+  )) at(r.id).pays += Number(r.n);
+  for (const r of await rows<{ id: string | null; n: number }>(
+    "SELECT writeid id, COUNT(*) n FROM fone_project WHERE (confirm_ceo IS NULL OR confirm_ceo <> 'Y') GROUP BY writeid",
+  )) at(r.id).projects += Number(r.n);
+  return m;
+}
+
 export async function deleteMember(no: number) {
   const m = await getMemberByNo(no);
   if (!m) return;

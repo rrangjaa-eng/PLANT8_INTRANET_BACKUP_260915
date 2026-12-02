@@ -9,6 +9,9 @@ import { Flash } from "@/components/Flash";
 import { removeClient, saveClient } from "./actions";
 import { DelButton } from "@/components/DelButton";
 
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "클라이언트 등록" };
+
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   // 화면 틀(layout)의 로그인 확인만 믿으면 안 된다: 틀과 화면이 따로 그려져, 로그인하지 않은 요청에도 목록(계좌번호 포함)이 응답에 실려 나간다
   await requireUser();
@@ -30,7 +33,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
           <label>클라이언트명<input name="partner_name" defaultValue={edit?.partner_name ?? ""} readOnly={!!edit} required maxLength={45} /></label>
-          <label>코드(ID)<input name="partner_id" defaultValue={edit?.partner_id ?? ""} required maxLength={45} /></label>
+          <label>코드<input name="partner_id" defaultValue={edit?.partner_id ?? ""} required maxLength={45} /></label>
           <button className="btn primary" type="submit">저장</button>
           {edit && <a className="btn" href={back}>취소</a>}
           {edit && <small className="muted">코드를 바꾸면 이 클라이언트로 등록된 프로젝트도 새 코드로 함께 바뀝니다.</small>}
@@ -53,11 +56,11 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                 <td>{c.partner_id}</td>
                 <td className="n">{c.projects}</td>
                 <td className="row-actions">
-                  <a className="btn mini" href={"/clients" + qs({ ...keep, edit: c.num })}>수정</a>
+                  <a className="btn mini" href={"/clients" + qs({ ...keep, edit: c.num })} aria-label={`${c.partner_name ?? ""} 수정`}>수정</a>
                   <form action={removeClient}>
                     <input type="hidden" name="num" value={c.num} />
                     <input type="hidden" name="back" value={back} />
-                    <DelButton message={`「${c.partner_name ?? ""}」 클라이언트를 삭제하시겠습니까?`} />
+                    <DelButton message={`「${c.partner_name ?? ""}」 클라이언트를 삭제하시겠습니까?`} what={c.partner_name ?? "클라이언트"} />
                   </form>
                 </td>
               </tr>

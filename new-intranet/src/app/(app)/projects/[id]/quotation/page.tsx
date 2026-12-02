@@ -14,6 +14,10 @@ import { CarryNote } from "@/components/CarryNote";
 import { QuoteRows } from "@/components/QuoteRows";
 import { Once } from "@/components/Once";
 import { addQuoteLines } from "../../lineActions";
+import { ListLink } from "@/components/ListLink";
+
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "견적서" };
 
 /** 견적 세부 내용 등록 (옛 project/quotation) */
 export default async function QuotationPage(props: {
@@ -37,7 +41,7 @@ export default async function QuotationPage(props: {
           <Link className="btn" href={`/projects/${p.pro_num}/lines`}>페이먼트(실행)</Link>
           <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
           <Link className="btn" href={`/projects/${p.pro_num}/edit`}>프로젝트 정보</Link>
-          <Link className="btn" href="/projects">목록</Link>
+          <ListLink className="btn" base="/projects">목록</ListLink>
         </div>
       </div>
       <Flash q={q} />

@@ -19,6 +19,7 @@ import { getCarry } from "@/lib/repo/carry";
 import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/form";
 import { ConfirmButton } from "@/components/Confirm";
+import { ListLink } from "@/components/ListLink";
 
 /** 프로젝트 등록·수정 공통 양식 (옛 project/write) */
 export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
@@ -128,7 +129,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
       </fieldset>
       <div className="wide actions">
         {can && <button className="btn primary" type="submit">{p ? "수정" : "등록"}</button>}
-        <Link className="btn" href="/projects">목록</Link>
+        <ListLink className="btn" base="/projects">목록</ListLink>
       </div>
     </form>
     </>

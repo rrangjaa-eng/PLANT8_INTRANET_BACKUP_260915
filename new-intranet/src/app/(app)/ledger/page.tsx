@@ -13,6 +13,10 @@ import { MoneyInput } from "@/components/MoneyInput";
 import { PrintButton } from "@/components/PrintButton";
 import { DelButton } from "@/components/DelButton";
 import { addLedger, removeLedger, saveLedgerAll } from "./actions";
+import { josa } from "@/lib/josa";
+
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "회계 원장 대조표" };
 
 type Line = { r: LedgerRow; c: LedgerCalc; code: string; rest: string };
 
@@ -187,7 +191,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                         <input type="hidden" name="year" value={year} />
                         <input type="hidden" name="pro_num" value={l.r.pro_num} />
                         <input type="hidden" name="back" value={back} />
-                        <DelButton message={`「${l.rest}」를 ${year}년 대조표에서 빼시겠습니까?\n적어 둔 회계 원장 금액만 지워지고 프로젝트 기록은 그대로입니다.`} />
+                        <DelButton message={`「${l.rest}」${josa(String(l.rest), "을를")} ${year}년 대조표에서 빼시겠습니까?\n적어 둔 회계 원장 금액만 지워지고 프로젝트 기록은 그대로입니다.`} />
                       </form>
                     </div>
                   ) : l.r.memo ? <span className="sub">비용 메모: {l.r.memo}</span> : null}
@@ -237,11 +241,32 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
           <div><dt>계산서 발행일 기준 매출</dt><dd>{won(basis.issue)}</dd><dd className="sub">{year}년에 발행한 계산서 · 프로젝트 {basis.issueCount.toLocaleString()}건</dd></div>
           <div><dt>차이 (발행일 − 행사일)</dt><dd className={basisDiff ? (basisDiff < 0 ? "minus" : "plus") : ""}>{signed(basisDiff)}</dd></div>
         </dl>
-        {(basis.undated > 0 || basis.rounding !== 0) && (
+        {(basis.undated > 0 || basis.mismatches.length > 0) && (
           <p className="muted">
             {basis.undated > 0 && `발행일이 없는 계산서 ${basis.undated.toLocaleString()}건은 행사한 해에 발행한 것으로 계산했습니다. `}
-            {basis.rounding !== 0 && `계산서 줄 금액의 합이 저장된 계산서 합계와 ${signed(basis.rounding)} 다릅니다.`}
+            {basis.mismatches.length > 0 && `계산서 줄 금액의 합이 저장된 계산서 합계와 다른 프로젝트가 ${basis.mismatches.length.toLocaleString()}건 있습니다${basis.rounding !== 0 ? ` (모두 더해 ${signed(basis.rounding)})` : " (서로 상쇄되어 합은 같음)"}.`}
           </p>
+        )}
+        {basis.mismatches.length > 0 && (
+          <details className="basis-mismatch">
+            <summary>계산서 합계가 맞지 않는 프로젝트 {basis.mismatches.length.toLocaleString()}건 보기</summary>
+            <div className="tbl-wrap">
+              <table>
+                <thead><tr><th>번호</th><th>행사명</th><th>계산서 줄 금액의 합</th><th>저장된 계산서 합계</th><th>차이</th></tr></thead>
+                <tbody>
+                  {basis.mismatches.map((m) => (
+                    <tr key={m.pro_num}>
+                      <td className="nowrap code">{listCode(m.name).code || "-"}</td>
+                      <td className="wrap name"><Link href={`/projects/${m.pro_num}/edit`}>{shownName(m.name)}</Link></td>
+                      <td className="n">{won(m.lines)}</td><td className="n">{won(m.total)}</td>
+                      <td className={m.diff < 0 ? "n minus" : "n plus"}>{signed(m.diff)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="muted">프로젝트 수정 화면에서 계산서 줄을 확인하고 저장하면 합계가 다시 맞춰집니다.</p>
+          </details>
         )}
       </section>
       <p className="muted">차이가 나는 프로젝트 {basis.gaps.length.toLocaleString()}건</p>
