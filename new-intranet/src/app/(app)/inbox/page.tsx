@@ -100,7 +100,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   };
   /** 종류가 둘 이상이면 맨 위에 바로가기를 둔다 (U-13: 지급요청이 많으면 프로젝트 결재가 맨 아래에 묻혔다) */
   const jumps = [
-    pays.length ? { id: "inbox-pay", label: "지급요청", n: pays.length } : null,
+    pays.length ? { id: "inbox-pay", label: "페이먼트", n: pays.length } : null,
     pros.length ? { id: "inbox-pro", label: "프로젝트", n: pros.length } : null,
     returned.list.length ? { id: "inbox-back", label: "반려되어 돌아온 것", n: returned.total } : null,
   ].filter((x): x is { id: string; label: string; n: number } => !!x);
@@ -123,13 +123,13 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
 
       {pays.length > 0 && (
         <section aria-labelledby="inbox-pay">
-          <h2 id="inbox-pay">지급요청 <span className="count">{pays.length}건</span></h2>
+          <h2 id="inbox-pay">페이먼트 <span className="count">{pays.length}건</span></h2>
           <ul className="m-list">
             {pays.slice(0, FIRST).map(payCard)}
           </ul>
           {pays.length > FIRST && (
             <details className="inbox-more">
-              <summary>나머지 지급요청 {pays.length - FIRST}건 더 보기</summary>
+              <summary>나머지 페이먼트 {pays.length - FIRST}건 더 보기</summary>
               <ul className="m-list">{pays.slice(FIRST).map(payCard)}</ul>
             </details>
           )}
@@ -175,14 +175,14 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
 
       {returned.list.length > 0 && (
         <section aria-labelledby="inbox-back">
-          <h2 id="inbox-back">반려되어 돌아온 내 지급요청 <span className="count">{returned.total}건</span></h2>
+          <h2 id="inbox-back">반려되어 돌아온 내 페이먼트 <span className="count">{returned.total}건</span></h2>
           <ul className="m-list">
             {returned.list.map((p) => (
               <li key={p.num} className="m-card">
                 <div className="mc-top"><span className="mc-no">P.NO {p.num}</span><b className="mc-money">{won(p.pay_money) || p.pay_money}원</b></div>
                 <PopLink kind="pay" className="mc-title" href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</PopLink>
                 <p className="mc-sub">{shownName(p.project_name)}</p>
-                <p className="mc-state"><span className="chip danger">{REJECTED_BY[(p.line_status ?? "").trim()] ?? "반려"}</span> 요청서를 열어 사유를 보고 고친 뒤 다시 승인요청해 주세요.</p>
+                <p className="mc-state"><span className="chip danger">{REJECTED_BY[(p.line_status ?? "").trim()] ?? "반려"}</span> 페이먼트를 열어 사유를 보고 고친 뒤 다시 승인요청해 주세요.</p>
               </li>
             ))}
           </ul>

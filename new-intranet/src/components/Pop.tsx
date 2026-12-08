@@ -69,13 +69,13 @@ export function PopForm({ formId, kind }: { formId: string; kind: PopKind }) {
       const picked = all.filter((x) => x.checked);
       const names = [...new Set(picked.map((x) => (x.dataset.co ?? "").trim()))];
       const why = !all.length
-        ? "묶어서 지급요청할 수 있는 줄이 없습니다. 표 맨 왼쪽 「선택」 칸에 체크 상자가 있는 줄만 묶을 수 있습니다."
+        ? "묶어서 페이먼트로 올릴 수 있는 줄이 없습니다. 표 맨 왼쪽 「선택」 칸에 체크 상자가 있는 줄만 묶을 수 있습니다."
         : !picked.length
         ? "묶을 줄을 먼저 골라 주세요. 표 맨 왼쪽 「선택」 칸을 체크한 뒤 「그룹페이먼트」를 누릅니다. 한 줄만 올릴 때는 그 줄 오른쪽의 「페이먼트등록」을 누릅니다."
         : names.includes("")
         ? "고른 줄 가운데 업체명이 비어 있는 줄이 있습니다. 업체명을 적고 저장한 뒤 다시 눌러 주세요."
         : names.length > 1
-        ? `묶음 지급요청은 업체명이 같은 줄끼리만 할 수 있습니다. 고른 줄의 업체: ${names.join(", ")}`
+        ? `「그룹페이먼트」는 업체명이 같은 줄끼리만 할 수 있습니다. 고른 줄의 업체: ${names.join(", ")}`
         : "";
       if (why) {
         e.preventDefault();

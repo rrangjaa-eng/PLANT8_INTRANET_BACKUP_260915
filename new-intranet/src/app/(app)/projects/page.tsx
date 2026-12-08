@@ -224,7 +224,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                       <input type="hidden" name="pro_num" value={p.pro_num} />
                       <input type="hidden" name="back" value={back} />
                       <Once />
-                      <ConfirmButton message={`「${p.project_name ?? ""}」${josa(String(p.project_name ?? ""), "을를")} 복사하시겠습니까?\n내용과 견적 줄(금액·실행가·업체명 포함)이 새 번호의 프로젝트로 하나 더 만들어집니다.\n승인·계산서·지급요청·법인카드는 복사하지 않습니다.`} className="btn mini">복사</ConfirmButton>
+                      <ConfirmButton message={`「${p.project_name ?? ""}」${josa(String(p.project_name ?? ""), "을를")} 복사하시겠습니까?\n내용과 견적 줄(금액·실행가·업체명 포함)이 새 번호의 프로젝트로 하나 더 만들어집니다.\n승인·계산서·페이먼트·법인카드는 복사하지 않습니다.`} className="btn mini">복사</ConfirmButton>
                     </form>
                   </td>
                   <td className="m-del">

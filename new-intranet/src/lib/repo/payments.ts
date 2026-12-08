@@ -80,7 +80,7 @@ export type PaymentFilter = {
 function where(f: PaymentFilter, m: Member) {
   const w = ["1=1"];
   const p: unknown[] = [];
-  if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`${yearSql("B.")} = ?`), p.push(f.gyear)); // 이월된 프로젝트의 지급요청은 이월된 해에 나온다 (사용자 결정 2026-11-26)
+  if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`${yearSql("B.")} = ?`), p.push(f.gyear)); // 이월된 프로젝트의 페이먼트는 이월된 해에 나온다 (사용자 결정 2026-11-26)
   if (f.team) (w.push("B.team = ?"), p.push(f.team));
   if (f.subteam) (w.push("B.subteam = ?"), p.push(f.subteam));
   if (f.partner) (w.push(looseSql("A.com_name")), p.push(looseOf(f.partner)));
@@ -291,19 +291,19 @@ export async function savePayment(opts: {
   return tx(async (c) => {
     const lines = await lockLines(proNum, lineNums, c);
     if (!lines.length || lines.length !== lineNums.length)
-      throw new FormError("지급요청할 줄을 찾을 수 없습니다. 그사이 줄이 지워졌을 수 있습니다. 페이먼트 화면에서 다시 골라 주세요.");
+      throw new FormError("페이먼트로 올릴 줄을 찾을 수 없습니다. 그사이 줄이 지워졌을 수 있습니다. 페이먼트 등록 화면에서 다시 골라 주세요.");
     if (opts.lineSum !== undefined && execSum(lines) !== opts.lineSum) throw new LinesChanged(LINES_CHANGED);
     const companies = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
     if (companies.length !== 1 || !companies[0])
-      throw new FormError("묶음 지급요청은 업체명이 같은 줄끼리만 할 수 있습니다. 업체명이 빈 줄은 페이먼트 화면에서 먼저 채워 주세요.");
+      throw new FormError("「그룹페이먼트」는 업체명이 같은 줄끼리만 할 수 있습니다. 업체명이 빈 줄은 페이먼트 등록 화면에서 먼저 채워 주세요.");
     const company = companies[0];
     if (company.length > 45)
-      throw new FormError(`업체명이 ${company.length}자입니다. 지급요청서에는 45자까지 들어갑니다. 페이먼트 화면에서 줄의 업체명을 줄여 주세요.`);
+      throw new FormError(`업체명이 ${company.length}자입니다. 페이먼트에는 45자까지 들어갑니다. 페이먼트 등록 화면에서 줄의 업체명을 줄여 주세요.`);
     let id: number;
     if (existing) {
       const cur = await lockPayment(existing.num, c);
-      if (!cur) throw new FormError("지급요청서가 그사이 삭제되었습니다.");
-      if (!paymentEditable(cur)) throw new FormError("그사이 승인이 나서 지급요청서를 고칠 수 없습니다.");
+      if (!cur) throw new FormError("페이먼트가 그사이 삭제되었습니다.");
+      if (!paymentEditable(cur)) throw new FormError("그사이 승인이 나서 페이먼트를 고칠 수 없습니다.");
       // 등록일(app_date)은 처음 만든 날 그대로 둔다
       await exec(
         `UPDATE QUOTATION_PAYMENT SET pay_money=?, tax=?, pay_name=?, pay_phone=?, pay_date=?, pay_account=?, remark=?, com_name=?
@@ -315,9 +315,9 @@ export async function savePayment(opts: {
     } else {
       for (const l of lines) {
         const st = (l.pay_status ?? LINE_STATUS.registered).trim();
-        if (st !== LINE_STATUS.registered && st !== "페이먼트") throw new FormError(`${l.num}번 줄은 이미 지급요청 중입니다(${st}). 페이먼트 화면에서 다시 확인해 주세요.`);
+        if (st !== LINE_STATUS.registered && st !== "페이먼트") throw new FormError(`${l.num}번 줄은 이미 페이먼트 결재 중입니다(${st}). 페이먼트 등록 화면에서 다시 확인해 주세요.`);
         const dup = await paymentForLine(proNum, l.num, c);
-        if (dup) throw new FormError(`${l.num}번 줄은 이미 지급요청서(P.NO ${dup.num})가 있습니다.`);
+        if (dup) throw new FormError(`${l.num}번 줄은 이미 페이먼트(P.NO ${dup.num})가 있습니다.`);
       }
       const r = await exec(
         `INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_wirteid, paywrite_name, pay_money, pay_name, pay_phone, pay_date, pay_account,
@@ -334,7 +334,7 @@ export async function savePayment(opts: {
     }
     if (opts.request) {
       const fresh = (await getPayment(id, c))!;
-      if (!paymentRequestable(fresh)) throw new FormError("이미 승인요청한 지급요청서입니다.");
+      if (!paymentRequestable(fresh)) throw new FormError("이미 승인요청한 페이먼트입니다.");
       await applyRequest(fresh, opts.request(fresh), actor, c);
     }
     return id;
@@ -407,7 +407,7 @@ export async function applyPaymentAction(num: number, action: Exclude<PaymentAct
     if (!p || !paymentActions(actor, p).includes(action)) return null;
     // 승인: 결재자가 화면에서 본 내용 그대로일 때만 받는다
     if (!t.needsReason && seen && !seen(p))
-      throw new FormError("이 화면을 연 뒤에 작성자가 지급요청서 내용을 고쳤습니다. 화면을 새로 불러왔으니 내용을 다시 확인하고 승인해 주세요.");
+      throw new FormError("이 화면을 연 뒤에 작성자가 페이먼트 내용을 고쳤습니다. 화면을 새로 불러왔으니 내용을 다시 확인하고 승인해 주세요.");
     const keys = Object.keys(t.set) as (keyof typeof t.set)[];
     if (keys.length) {
       await exec(

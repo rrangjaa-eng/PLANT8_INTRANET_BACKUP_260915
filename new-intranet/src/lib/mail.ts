@@ -24,13 +24,13 @@ export function rejectMail(opts: {
   siteUrl?: string;
 }) {
   const stepName = STEP_NAME[opts.step] ?? "";
-  const subject = `${(opts.prefix ?? "[PLANT8 인트라넷]").trim()} 지급요청 P.NO ${opts.payment.num} ${stepName} 반려`;
+  const subject = `${(opts.prefix ?? "[PLANT8 인트라넷]").trim()} 페이먼트 P.NO ${opts.payment.num} ${stepName} 반려`;
   const text = [
     `${opts.writerName}님,`,
     "",
-    `올리신 지급요청이 ${stepName} 단계에서 반려되었습니다.`,
+    `올리신 페이먼트가 ${stepName} 단계에서 반려되었습니다.`,
     "",
-    `- 지급요청 번호: ${opts.payment.num}`,
+    `- 페이먼트 번호: ${opts.payment.num}`,
     `- 프로젝트: ${opts.projectName}`,
     `- 업체: ${opts.payment.com_name ?? ""}`,
     `- 금액: ${opts.payment.pay_money ?? ""}원`,

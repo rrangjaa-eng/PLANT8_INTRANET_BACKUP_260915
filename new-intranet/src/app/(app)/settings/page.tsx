@@ -21,7 +21,7 @@ export const metadata = { title: "시스템 설정" };
 const SECTIONS = [
   ["years", "목록 년도"],
   ["teams", "팀 목록"],
-  ["payment", "지급요청서"],
+  ["payment", "페이먼트"],
   ["mail", "반려 메일"],
   ["login", "로그인·비밀번호"],
   ["screen", "화면"],
@@ -126,24 +126,24 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <b>세금 구분과 계산식</b>
             <TaxRulesEditor rules={st.taxRules} />
             <small className="muted taxrules-help">
-              지급요청서의 「세금」 칸에서 고르는 목록입니다. 공급가(줄의 실행가 합계)에서 지급 금액을 어떻게 낼지 구분마다 정합니다.<br />
+              페이먼트의 「세금」 칸에서 고르는 목록입니다. 공급가(줄의 실행가 합계)에서 지급 금액을 어떻게 낼지 구분마다 정합니다.<br />
               · 「세액을 더하기」「세액을 빼기」는 식이 세액입니다. 예: <code>반올림(공급가 * 10%)</code><br />
               · 「지급 금액을 식으로」는 식이 곧 지급 금액입니다. 예: <code>공급가 * 0.967</code> (사업소득 3.3% 공제), <code>공급가 * 0.78</code> (기타소득 22% 공제)<br />
               · 쓸 수 있는 것: <code>공급가</code>, 숫자, <code>+ - * /</code>, 괄호, <code>10%</code>, <code>반올림( )</code> <code>올림( )</code> <code>버림( )</code> <code>절사10( )</code>(10원 미만 버림) <code>절사100( )</code> <code>절사1000( )</code>. 아무것도 쓰지 않으면 원 미만은 반올림합니다.<br />
-              · 식을 바꿔도 이미 저장한 지급요청서의 금액은 바뀌지 않습니다. 지급요청서에서는 계산된 금액을 손으로 고칠 수도 있습니다.
+              · 식을 바꿔도 이미 저장한 페이먼트의 금액은 바뀌지 않습니다. 페이먼트에서는 계산된 금액을 손으로 고칠 수도 있습니다.
             </small>
           </div>
           <label className="label" htmlFor="st-payDateReasons">지급희망일 사유</label>
           <span>
             <textarea id="st-payDateReasons" name="payDateReasons" rows={Math.max(4, st.payDateReasons.length + 1)} defaultValue={st.payDateReasons.join("\n")} style={{ width: 260 }} />
             <br />
-            <small className="muted">지급요청서에 지급희망일을 적으면 이 목록에서 사유를 골라야 저장됩니다. 한 줄에 하나씩. 「{REASON_ETC}」은 끝에 늘 들어 있어 적지 않습니다.</small>
+            <small className="muted">페이먼트에 지급희망일을 적으면 이 목록에서 사유를 골라야 저장됩니다. 한 줄에 하나씩. 「{REASON_ETC}」은 끝에 늘 들어 있어 적지 않습니다.</small>
           </span>
           <label className="label" htmlFor="st-rejectReasons">반려 사유</label>
           <span>
             <textarea id="st-rejectReasons" name="rejectReasons" rows={Math.max(4, st.rejectReasons.length + 1)} defaultValue={st.rejectReasons.join("\n")} style={{ width: 260 }} />
             <br />
-            <small className="muted">지급요청을 반려할 때 이 목록에서 고릅니다. 한 줄에 하나씩. 「{REASON_ETC}」은 끝에 늘 들어 있습니다. 목록을 바꿔도 이미 남은 사유는 그대로 보입니다.</small>
+            <small className="muted">페이먼트를 반려할 때 이 목록에서 고릅니다. 한 줄에 하나씩. 「{REASON_ETC}」은 끝에 늘 들어 있습니다. 목록을 바꿔도 이미 남은 사유는 그대로 보입니다.</small>
           </span>
           <label className="label" htmlFor="st-signAdmin">결재란 이름 (관리팀)</label>
           <span>
@@ -156,7 +156,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <small className="muted"> 비워 두면 지금 대표 역할인 직원 이름({ceoName || "없음"})을 씁니다.</small>
           </span>
           <p className="full muted" style={{ margin: 0 }}>
-            결재란 이름은 옛 인트라넷에서 승인돼 결재 기록이 없는 지급요청서를 인쇄할 때만 쓰입니다. 새 시스템에서 승인한 건은 실제 승인한 사람 이름이 들어갑니다.
+            결재란 이름은 옛 인트라넷에서 승인돼 결재 기록이 없는 페이먼트를 인쇄할 때만 쓰입니다. 새 시스템에서 승인한 건은 실제 승인한 사람 이름이 들어갑니다.
           </p>
           <Save />
         </form>
@@ -201,7 +201,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <span>
             <input id="st-siteUrl" name="siteUrl" defaultValue={st.siteUrl} maxLength={200} placeholder="https://..." style={{ width: "min(420px, 100%)" }} />
             <br />
-            <small className="muted">적어 두면 반려 메일 본문에 해당 지급요청서로 가는 링크가 들어갑니다.</small>
+            <small className="muted">적어 두면 반려 메일 본문에 해당 페이먼트로 가는 링크가 들어갑니다.</small>
           </span>
           <Save />
         </form>
