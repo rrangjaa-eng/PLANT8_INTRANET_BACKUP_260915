@@ -10,6 +10,7 @@ const ETC1 = 43;
 const MAX = 30;
 const KEEP = "p8newrows";
 const ADD = "p8:addrow";
+const FULL = `새 줄은 한 번에 ${MAX}줄까지 추가할 수 있습니다. 「일괄 저장」으로 등록한 뒤 다시 추가해 주세요.`;
 const uuid = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 /** 「줄 추가」 단추: 페이먼트 표 맨 아래에 빈 줄을 하나 더한다 (표 밖 어디에 두어도 된다) */
@@ -28,6 +29,10 @@ const touchedOf = (v: Vals) => !!(v.c1 || v.t1.trim() || v.t2.trim() || v.price.
  */
 export function NewLineRows({ form, pro }: { form: string; pro: number }) {
   const [rows, setRows] = useState<number[]>([]);
+  // 30줄이 찬 뒤 「줄 추가」를 누른 횟수: 0 이면 안내가 없다. 다시 누르면 숫자가 바뀌어 안내 시간이 새로 시작된다 (사용자 요청 2026-12-08)
+  const [full, setFull] = useState(0);
+  const count = useRef(0);
+  count.current = rows.length;
   const next = useRef(0);
   const focus = useRef(false);
   const last = useRef<HTMLTableRowElement>(null);
@@ -35,6 +40,7 @@ export function NewLineRows({ form, pro }: { form: string; pro: number }) {
 
   useEffect(() => {
     const add = () => {
+      if (count.current >= MAX) return setFull((k) => k + 1);
       focus.current = true;
       const id = next.current++;
       setRows((r) => (r.length >= MAX ? r : [...r, id]));
@@ -76,6 +82,15 @@ export function NewLineRows({ form, pro }: { form: string; pro: number }) {
     return () => window.removeEventListener("submit", onSubmit, true);
   }, [form, rows.length]);
 
+  // 한도 안내는 12초 뒤, 또는 줄이 빠지거나 등록되어 30줄 아래로 내려가면 치운다
+  const room = rows.length < MAX;
+  useEffect(() => {
+    if (!full) return;
+    if (room) return setFull(0);
+    const t = setTimeout(() => setFull(0), 12000);
+    return () => clearTimeout(t);
+  }, [full, room]);
+
   useEffect(() => {
     if (focus.current) {
       focus.current = false;
@@ -89,13 +104,21 @@ export function NewLineRows({ form, pro }: { form: string; pro: number }) {
   return (
     <>
       {rows.map((id, i) => (
-        <NewRow key={id} form={form} pro={pro} trRef={i === rows.length - 1 ? last : undefined} onGone={() => setRows((r) => r.filter((x) => x !== id))} />
+        <NewRow key={id} form={form} pro={pro} trRef={i === rows.length - 1 ? last : undefined} onGone={() => setRows((r) => r.filter((x) => x !== id))}>
+          {/* 줄 저장 안내와 같은 자리(화면 아래 가운데)에 띄운다. 30줄이 찼을 때만 나오므로 마지막 새 줄은 언제나 있다 */}
+          {full > 0 && i === rows.length - 1 && (
+            <span className="row-toast flash error" role="alert">
+              {FULL}
+              <button type="button" className="row-toast-x" onClick={() => setFull(0)} aria-label="안내 닫기">×</button>
+            </span>
+          )}
+        </NewRow>
       ))}
     </>
   );
 }
 
-function NewRow({ form: f, pro, trRef, onGone }: { form: string; pro: number; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void }) {
+function NewRow({ form: f, pro, trRef, onGone, children }: { form: string; pro: number; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void; children?: React.ReactNode }) {
   const router = useRouter();
   const cates = useContext(Cates);
   const [v, setV] = useState<Vals>(BLANK);
@@ -171,6 +194,7 @@ function NewRow({ form: f, pro, trRef, onGone }: { form: string; pro: number; tr
             <button type="button" className="row-toast-x" onClick={() => setNote(null)} aria-label="안내 닫기">×</button>
           </span>
         )}
+        {children}
       </td>
       <td />
     </tr>

@@ -710,6 +710,13 @@ td.n.plus { color: #1e7a12; }
 td.row-actions > .row-toast { display: block; margin: 0; }
 .row-toast-x { margin-left: 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; padding: 0 2px; }
 @media print { .row-toast { display: none; } }
+/* 휴대폰 폭: 아래쪽 메뉴에 가리지 않게 그 위에, 화면 폭에 맞춰 띄운다 (2026-12-08: 「줄 추가」 한도 안내를 넣으며 고침) */
+@media (max-width: 760px) {
+  .row-toast { left: 16px; right: 16px; transform: none; max-width: none; bottom: calc(68px + env(safe-area-inset-bottom)); }
+  /* 페이먼트 화면 위 거르기의 업체명 칸이 화면보다 5px 넓어 쪽이 가로로 밀리던 것 */
+  .lines-filter label.inline { max-width: 100%; flex-wrap: nowrap; }
+  .lines-filter label.inline input { min-width: 0; flex: 1 1 auto; }
+}
 /* 표에서 고르는 분류 칸: 대분류는 고르기, 소분류는 고르거나 직접 적기. '기타' 대분류는 이름 칸이 아래에 붙는다 */
 .lines-tbl td.pick select.cell.in { width: 100%; height: 25px; min-width: 150px; padding: 2px 2px; font-size: 12px; }
 .lines-tbl td.pick input.cell.in { min-width: 150px; }
