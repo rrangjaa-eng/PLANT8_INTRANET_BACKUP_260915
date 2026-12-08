@@ -20,7 +20,7 @@ import mysql from "mysql2/promise";
 import { pool } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
 import { setPassword } from "../src/lib/repo/members";
-import { dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump } from "./syncMerge";
+import { cateOffOrphanSql, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump } from "./syncMerge";
 import { applyCafe24, CAFE24_SQL } from "./cafe24";
 import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, recordCutoverDone, takeCutover } from "../src/lib/cutover";
 
@@ -278,6 +278,11 @@ async function fullReplace(
   await writeObject(a.bucket, "state/last-ok.txt", `${a.latest}\n${new Date().toISOString()}`);
   if ((await applyCafe24(log)) !== "ok") throw new Error("구버전(2025·2026) 자료를 넣지 못했습니다");
   await carryPartnerAccounts(a.database);
+  // 사용 중지한 비용 분류 표시는 남기되, 전환으로 없어진 분류(새 인트라넷에서 시험으로 만든 것)의 표시는 치운다
+  if (await tableExists(a.database, "app_cate_off")) {
+    const [gone] = await pool().query(cateOffOrphanSql(a.database));
+    log(`없어진 비용 분류의 사용 중지 표시 치움: ${(gone as { affectedRows: number }).affectedRows}건`);
+  }
   const msg = `${dumpWhen(a.latest)} 시점의 예전 인트라넷 자료(지문 일치)와 구버전 자료만 남겼습니다. 시스템 설정·비밀번호·변경 기록·업체 계좌는 그대로 두었습니다. 자동 가져오기는 멈췄습니다.`;
   // 변경 기록은 남기므로, 어디까지가 시험 기간의 기록인지 한 줄 적어 둔다
   if (await tableExists(a.database, "app_audit_log"))

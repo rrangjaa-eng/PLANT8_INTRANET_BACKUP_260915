@@ -403,6 +403,7 @@ async function markSameLine(c: PoolConnection, live: string, runAt: string): Pro
  *   - 행사 종료일이 이월한 해 이후로 바뀐 프로젝트의 이월을 푼다
  *   - 예전 인트라넷에서 계좌를 정정한 요청서는 나눠 둔 계좌를 치운다(인쇄본에 이전 계좌가 찍히지 않게).
  *     옛 칸은 45자에서 잘리므로 빈칸을 빼고 앞부분이 같은지로 본다
+ *   - 없어진 비용 분류의 「사용 중지」 표시를 치운다(같은 번호로 새로 만든 분류가 처음부터 중지된 채 나오지 않게)
  * 회계 원장 대조표는 지우지 않는다.
  */
 export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: string) => void = () => {}): Promise<number> {
@@ -442,11 +443,21 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
        <=> BINARY LEFT(REPLACE(CONCAT(x.bank, x.account_no, x.holder), ' ', ''), CHAR_LENGTH(REPLACE(COALESCE(q.pay_account, ''), ' ', ''))))
        OR COALESCE(q.pay_account, '') = ''`,
   );
+  if (have.has("REPORT_CATEGORY1") && have.has("REPORT_CATEGORY2")) {
+    await run("app_cate_off", "없어진 비용 분류의 사용 중지 표시", cateOffOrphanSql(live));
+  }
   if (have.has("app_member_auth") && have.has("fone_member")) {
     await run("app_member_auth", "없어진 직원의 비밀번호", `DELETE x FROM ${t(live, "app_member_auth")} x LEFT JOIN ${t(live, "fone_member")} m ON m.neo_id = x.neo_id WHERE m.neo_id IS NULL`);
   }
   return n;
 }
+
+/** 없어진 비용 분류(대분류·소분류)에 남은 「사용 중지」 표시를 지우는 SQL. 가져온 뒤 정리와 전환 때 함께 쓴다 */
+export const cateOffOrphanSql = (db: string) =>
+  `DELETE x FROM ${t(db, "app_cate_off")} x
+   LEFT JOIN ${t(db, "REPORT_CATEGORY1")} a ON x.level = 1 AND a.cate_num = x.cate_id
+   LEFT JOIN ${t(db, "REPORT_CATEGORY2")} b ON x.level = 2 AND b.NUM = x.cate_id
+   WHERE a.cate_num IS NULL AND b.NUM IS NULL`;
 
 /** 반영이 끝난 stage를 base로 올린다(다음 회차의 견줄 기준) */
 export async function promoteStage(c: PoolConnection, names: MergeNames) {

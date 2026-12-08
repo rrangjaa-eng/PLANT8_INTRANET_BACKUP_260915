@@ -5,7 +5,7 @@ import { CATE1_ETC, CATE2_ETC, categoryUsage, listCate1, listCate2 } from "@/lib
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ConfirmButton } from "@/components/Confirm";
-import { addCate1, addCate2, removeCate1, removeCate2, renameCate1Action, saveCate2 } from "./actions";
+import { addCate1, addCate2, removeCate1, removeCate2, renameCate1Action, saveCate2, toggleCate } from "./actions";
 import { josa } from "@/lib/josa";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
@@ -32,6 +32,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
       <p className="muted">
         견적 줄과 법인카드 내역에서 고르는 대분류·소분류입니다.
         이름을 바꿔도 이미 적은 줄의 이름은 그대로 두고, 쓰이고 있는 분류는 지울 수 없습니다.
+        더 쓰지 않는 분류는 「사용 중지」를 누르면 새로 고르는 칸에서 빠집니다. 이미 적은 줄은 그대로 남고, 「다시 사용」으로 되돌릴 수 있습니다.
       </p>
       <div className="panel">
         <form action={addCate1} className="filters">
@@ -42,7 +43,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
       </div>
       <div className="tbl-wrap">
         <table>
-          <thead><tr><th>번호</th><th>대분류</th><th>소분류</th><th>쓰인 줄</th><th>관리</th></tr></thead>
+          <thead><tr><th>번호</th><th>대분류</th><th>소분류</th><th>쓰인 줄</th><th>상태</th><th>관리</th></tr></thead>
           <tbody>
             {c1s.map((c) => (
               <tr key={c.cate_num} style={sel?.cate_num === c.cate_num ? { background: "#fffbe6" } : undefined}>
@@ -50,8 +51,19 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                 <td>{c.cate_title}{c.cate_num === CATE1_ETC && <small className="muted"> (고정: 직접 적는 칸)</small>}</td>
                 <td className="c">{subsOf(c.cate_num).length}개</td>
                 <td className="c">{usage.c1.get(c.cate_num) ?? 0}건</td>
+                <td className="c nowrap">{c.stopped ? <span className="muted">사용 중지</span> : "사용 중"}</td>
                 <td className="row-actions">
                   <Link className="btn small" href={`/settings/categories?c1=${c.cate_num}#detail`}>소분류 보기·수정</Link>
+                  {c.cate_num !== CATE1_ETC && (
+                    <form action={toggleCate}>
+                      <input type="hidden" name="level" value="1" />
+                      <input type="hidden" name="num" value={c.cate_num} />
+                      <input type="hidden" name="stop" value={c.stopped ? "0" : "1"} />
+                      {c.stopped
+                        ? <button className="btn small" type="submit" aria-label={`대분류 ${c.cate_title} 다시 사용`}>다시 사용</button>
+                        : <ConfirmButton className="btn small" message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 사용 중지하시겠습니까?\n이미 적은 줄은 그대로 남고, 이 대분류와 그 아래 소분류가 새로 고르는 칸에서 빠집니다.`}>사용 중지</ConfirmButton>}
+                    </form>
+                  )}
                   {c.cate_num !== CATE1_ETC && (
                     <form action={removeCate1}>
                       <input type="hidden" name="num" value={c.cate_num} />
@@ -61,7 +73,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                 </td>
               </tr>
             ))}
-            {!c1s.length && <tr><td colSpan={5} className="c muted">등록된 대분류가 없습니다.</td></tr>}
+            {!c1s.length && <tr><td colSpan={6} className="c muted">등록된 대분류가 없습니다.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -69,6 +81,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
       {sel && (
         <div className="panel" id="detail" style={{ marginTop: 12, scrollMarginTop: 8 }}>
           <h2>「{sel.cate_title}」 소분류</h2>
+          {!!sel.stopped && <p className="muted">이 대분류는 사용 중지되어 있어, 아래 소분류도 모두 새로 고르는 칸에 나오지 않습니다.</p>}
           {fixed ? (
             <p className="muted">「기타」는 견적 줄에서 분류 이름을 직접 적게 하는 고정 분류라 바꿀 수 없습니다.</p>
           ) : (
@@ -94,7 +107,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
           )}
           <div className="tbl-wrap" style={{ marginTop: 8 }}>
             <table>
-              <thead><tr><th>번호</th><th>소분류 이름</th><th>순서</th><th>쓰인 줄</th><th>관리</th></tr></thead>
+              <thead><tr><th>번호</th><th>소분류 이름</th><th>순서</th><th>쓰인 줄</th><th>상태</th><th>관리</th></tr></thead>
               <tbody>
                 {subs.map((x) => {
                   const lock = fixed || x.NUM === CATE2_ETC;
@@ -105,12 +118,21 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                       <td>{lock ? x.SUBCATE_TIT : <input form={fid} name="title" defaultValue={x.SUBCATE_TIT} required maxLength={45} aria-label="소분류 이름" style={{ width: "100%", minWidth: 200 }} />}</td>
                       <td className="c">{lock ? x.SUBCATE_ALIGN : <input form={fid} name="align" type="number" min={0} max={9999} defaultValue={x.SUBCATE_ALIGN ?? 0} aria-label="순서" style={{ width: 80 }} />}</td>
                       <td className="c">{usage.c2.get(x.NUM) ?? 0}건</td>
+                      <td className="c nowrap">{x.stopped ? <span className="muted">사용 중지</span> : sel.stopped ? <span className="muted">사용 중지(대분류)</span> : "사용 중"}</td>
                       <td className="row-actions">
                         {lock ? <span className="muted">고정</span> : (
                           <>
                             <form id={fid} action={saveCate2}>
                               <input type="hidden" name="num" value={x.NUM} />
                               <button className="btn small" type="submit" aria-label={`소분류 ${x.SUBCATE_TIT} 저장`}>저장</button>
+                            </form>
+                            <form action={toggleCate}>
+                              <input type="hidden" name="level" value="2" />
+                              <input type="hidden" name="num" value={x.NUM} />
+                              <input type="hidden" name="stop" value={x.stopped ? "0" : "1"} />
+                              {x.stopped
+                                ? <button className="btn small" type="submit" aria-label={`소분류 ${x.SUBCATE_TIT} 다시 사용`}>다시 사용</button>
+                                : <ConfirmButton className="btn small" message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 사용 중지하시겠습니까?\n이미 적은 줄은 그대로 남고, 새로 고르는 칸에서만 빠집니다.`}>사용 중지</ConfirmButton>}
                             </form>
                             <form action={removeCate2}>
                               <input type="hidden" name="num" value={x.NUM} />
@@ -122,7 +144,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                     </tr>
                   );
                 })}
-                {!subs.length && <tr><td colSpan={5} className="c muted">소분류가 없습니다. 위에서 추가해 주세요.</td></tr>}
+                {!subs.length && <tr><td colSpan={6} className="c muted">소분류가 없습니다. 위에서 추가해 주세요.</td></tr>}
               </tbody>
             </table>
           </div>
