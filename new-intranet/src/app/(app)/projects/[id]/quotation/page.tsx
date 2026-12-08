@@ -8,7 +8,7 @@ import { LINE_SORT, listLines } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort } from "@/lib/sort";
 
-import { listCate1, listCate2 } from "@/lib/repo/masters";
+import { listCate1, listCate2, pickable } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { CarryNote } from "@/components/CarryNote";
 import { QuoteRows } from "@/components/QuoteRows";
@@ -30,7 +30,8 @@ export default async function QuotationPage(props: {
   const p = await projectFor(me, idOf(id));
   const sort = parseSort(q, LINE_SORT);
   const sc: SortCtx = { base: `/projects/${p.pro_num}/quotation`, params: {}, sort };
-  const [lines, c1, c2] = await Promise.all([listLines(p.pro_num, {}, sort), listCate1(), listCate2()]);
+  const [lines, all1, all2] = await Promise.all([listLines(p.pro_num, {}, sort), listCate1(), listCate2()]);
+  const { c1, c2 } = pickable(all1, all2); // 사용 중지한 분류는 새 줄에 고를 수 없다
   const locked = projectLocked(p);
   const sum = lines.reduce((s, l) => s + Number(l.quo_expect ?? 0), 0);
   return (

@@ -9,7 +9,7 @@ import { dotOf, parseYmd } from "@/lib/dates";
 import { ALL_SUBTEAMS, isMgmt, teamOfSubteam } from "@/lib/roles";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
 import { CARD_VER, kindOf, deleteCardUse, getCardUse, insertCardUses, updateCardUse, type CardItem, type CardUseInput } from "@/lib/repo/cards";
-import { CATE1_ETC, listCards } from "@/lib/repo/masters";
+import { CATE1_ETC, listCards, stoppedCateNote } from "@/lib/repo/masters";
 import { activeSubteams } from "@/lib/repo/members";
 import { eventDateOf, getProject } from "@/lib/repo/projects";
 import { josa } from "@/lib/josa";
@@ -51,6 +51,9 @@ export async function saveCardUse(fd: FormData) {
     if (!general && !cate1) throw new FormError("대분류를 골라 주세요.");
     const cate1Text = general ? "" : text(fd, "cate1_text", 45, "대분류 이름");
     if (cate1 === CATE1_ETC && !cate1Text) throw new FormError("대분류 '기타'는 대분류 이름을 직접 적어 주세요.");
+    // 사용 중지한 분류는 새로 고를 수 없다. 이미 그 분류로 등록된 내역을 고칠 때만 그대로 둘 수 있다.
+    const stopNote = general ? "" : await stoppedCateNote(cate1, idOf(fd.get("cate2")), { cate1: c?.cate1_num, cate2: c?.cate2_num });
+    if (stopNote) throw new FormError(stopNote);
     const used = parseYmd(str(fd, "used_date", 20));
     if (!used) throw new FormError("사용일을 달력에서 골라 주세요.");
     const usedName = text(fd, "used_name", 45, "사용자");

@@ -10,7 +10,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
-import { listCate1, listCate2, listPartners } from "@/lib/repo/masters";
+import { listCate1, listCate2, listPartners, pickable } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { CarryNote } from "@/components/CarryNote";
 import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
@@ -37,7 +37,7 @@ export default async function LinesPage(props: {
   const p = await projectFor(me, idOf(id));
   const f = { cate1: q.cate1, cate2: q.cate2, company: q.company };
   const sort = parseSort(q, LINE_SORT);
-  const [lines, used, payments, c1, c2, partners] = await Promise.all([
+  const [lines, used, payments, all1, all2, partners] = await Promise.all([
     listLines(p.pro_num, f, sort),
     usedCategories(p.pro_num),
     paymentsForProject(p.pro_num),
@@ -45,6 +45,8 @@ export default async function LinesPage(props: {
     listCate2(),
     listPartners("", 0, 5000),
   ]);
+  // 사용 중지한 분류는 고르는 칸에서 뺀다. 이미 그 분류가 적힌 줄은 저장된 이름 그대로 보인다(LineCells)
+  const { c1, c2 } = pickable(all1, all2);
   const payOf = new Map<number, number>();
   for (const pay of payments) for (const n of parseQuoNums(pay.quo_num)) if (!payOf.has(n)) payOf.set(n, pay.num);
   const canOpenPay = await visiblePaymentNums(me, payments);

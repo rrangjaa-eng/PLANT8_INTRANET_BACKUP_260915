@@ -1,4 +1,5 @@
 import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
+import { josa } from "../josa";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
 /* ───── 클라이언트 fone_client ───── */
@@ -149,8 +150,9 @@ export const deleteCard = (num: number) =>
   });
 
 /* ───── 비용 분류 REPORT_CATEGORY1/2 ───── */
-export type Cate1 = { cate_num: number; cate_title: string };
-export type Cate2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string; SUBCATE_ALIGN: number | null };
+/** stopped: 사용 중지한 분류면 1 (app_cate_off 에 줄이 있다). 소분류의 stopped 는 그 소분류만 따로 중지한 것이고, 대분류를 중지하면 그 아래 소분류는 모두 함께 고를 수 없다. */
+export type Cate1 = { cate_num: number; cate_title: string; stopped: number };
+export type Cate2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string; SUBCATE_ALIGN: number | null; stopped: number };
 
 /** 대분류 '기타' — 대·소분류 이름을 직접 적는다 */
 export const CATE1_ETC = 43;
@@ -159,10 +161,62 @@ export const CATE2_ETC = 107;
 /** 소분류 미선택 */
 export const CATE2_NONE = 1000;
 
-export const listCate1 = () => rows<Cate1>("SELECT cate_num, cate_title FROM REPORT_CATEGORY1 ORDER BY cate_num ASC");
+const CATE1_SELECT = "SELECT C.cate_num, C.cate_title, (O.cate_id IS NOT NULL) AS stopped FROM REPORT_CATEGORY1 C LEFT JOIN app_cate_off O ON O.level = 1 AND O.cate_id = C.cate_num";
+const CATE2_SELECT = "SELECT C.NUM, C.CATE_NUM, C.SUBCATE_TIT, C.SUBCATE_ALIGN, (O.cate_id IS NOT NULL) AS stopped FROM REPORT_CATEGORY2 C LEFT JOIN app_cate_off O ON O.level = 2 AND O.cate_id = C.NUM";
+/** 중지한 것까지 모두. 새로 고르는 칸에는 pickable() 로 걸러서 넘긴다 */
+export const listCate1 = () => rows<Cate1>(`${CATE1_SELECT} ORDER BY C.cate_num ASC`);
 export const listCate2 = () =>
   // 옛 화면처럼 소분류는 순서 값(SUBCATE_ALIGN) 차례로 보인다
-  rows<Cate2>("SELECT NUM, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN FROM REPORT_CATEGORY2 ORDER BY CAST(CATE_NUM AS UNSIGNED), SUBCATE_ALIGN, NUM");
+  rows<Cate2>(`${CATE2_SELECT} ORDER BY CAST(C.CATE_NUM AS UNSIGNED), C.SUBCATE_ALIGN, C.NUM`);
+
+/**
+ * 새로 고를 수 있는 분류만 남긴다: 사용 중지한 대분류, 사용 중지한 소분류, 중지한 대분류 아래의 소분류를 뺀다.
+ * keep: 고치는 중인 내역에 이미 적혀 있는 분류. 중지했더라도 그 내역에서는 그대로 둘 수 있게 남긴다.
+ */
+export function pickable<A extends Pick<Cate1, "cate_num" | "stopped">, B extends Pick<Cate2, "NUM" | "CATE_NUM" | "stopped">>(
+  c1: A[], c2: B[], keep?: { cate1?: number | null; cate2?: number | null },
+): { c1: A[]; c2: B[] } {
+  const k1 = Number(keep?.cate1 ?? 0), k2 = Number(keep?.cate2 ?? 0);
+  const off1 = new Set(c1.filter((c) => Number(c.stopped)).map((c) => c.cate_num));
+  return {
+    c1: c1.filter((c) => !Number(c.stopped) || c.cate_num === k1),
+    c2: c2.filter((x) => (!Number(x.stopped) && !off1.has(Number(x.CATE_NUM))) || x.NUM === k2),
+  };
+}
+const FREE2 = [0, CATE2_ETC, CATE2_NONE];
+const STOP1 = (name: string) => `대분류 「${name}」${josa(name, "은는")} 사용 중지한 분류입니다. 다른 대분류를 골라 주세요.`;
+const STOP2 = (name: string) => `소분류 「${name}」${josa(name, "은는")} 사용 중지한 분류입니다. 다른 소분류를 골라 주세요.`;
+/**
+ * 저장하려는 분류가 사용 중지되어 고를 수 없는 것이면 그 안내 문구, 괜찮으면 "".
+ * keep: 고치는 중인 내역에 이미 적혀 있는 분류(그대로 두는 것은 된다). 없어진 분류 번호는 여기서 따지지 않는다.
+ */
+export async function stoppedCateNote(cate1: number, cate2: number, keep?: { cate1?: number | null; cate2?: number | null }): Promise<string> {
+  const [all1, all2] = await Promise.all([listCate1(), listCate2()]);
+  const ok = pickable(all1, all2, keep);
+  const c1 = all1.find((c) => c.cate_num === cate1);
+  if (c1 && !ok.c1.includes(c1)) return STOP1(c1.cate_title);
+  const c2 = FREE2.includes(cate2) ? undefined : all2.find((x) => x.NUM === cate2);
+  if (c2 && !ok.c2.includes(c2)) return STOP2(c2.SUBCATE_TIT);
+  return "";
+}
+/**
+ * 소분류를 이름으로 적는 칸(페이먼트 표)에서, 그 대분류 아래 같은 이름의 고를 수 있는 소분류를 찾는다.
+ * 같은 이름이 사용 중지한 것뿐이면 note 에 안내 문구를 담는다. 어디에도 없으면 직접 적은 이름이다(hit·note 모두 없음).
+ */
+export async function findCate2ByName(cate1: number, name: string, keep?: { cate1?: number | null; cate2?: number | null }): Promise<{ hit?: Cate2; note: string }> {
+  const [all1, all2] = await Promise.all([listCate1(), listCate2()]);
+  const same = (x: Cate2) => Number(x.CATE_NUM) === cate1 && !FREE2.includes(x.NUM) && (x.SUBCATE_TIT ?? "").trim() === name;
+  const hit = pickable(all1, all2, keep).c2.find(same);
+  if (hit) return { hit, note: "" };
+  return { note: all2.some(same) ? STOP2(name) : "" };
+}
+/** 사용 중지(on=true)·다시 사용(on=false). level 1 = 대분류, 2 = 소분류. 이미 그 상태면 false. */
+export async function setCateOff(level: 1 | 2, num: number, on: boolean, by: string): Promise<boolean> {
+  const r = on
+    ? await exec("INSERT IGNORE INTO app_cate_off (level, cate_id, off_at, off_by) VALUES (?, ?, ?, ?)", [level, num, nowKst(), by])
+    : await exec("DELETE FROM app_cate_off WHERE level = ? AND cate_id = ?", [level, num]);
+  return r.affectedRows > 0;
+}
 
 /* ───── 비용 분류 관리 (시스템 설정 → 비용 분류) ─────
  * 옛 인트라넷에는 관리 화면이 없어 DB에 직접 넣었다. 견적 줄·법인카드 내역에는 분류 이름이 복사되어 있어
@@ -180,9 +234,9 @@ export async function categoryUsage(): Promise<{ c1: Map<number, number>; c2: Ma
   }
   return { c1, c2 };
 }
-export const getCate1 = (num: number) => one<Cate1>("SELECT cate_num, cate_title FROM REPORT_CATEGORY1 WHERE cate_num = ?", [num]);
-export const getCate2 = (num: number) => one<Cate2>("SELECT NUM, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN FROM REPORT_CATEGORY2 WHERE NUM = ?", [num]);
-export const cate1ByTitle = (title: string) => one<Cate1>("SELECT cate_num, cate_title FROM REPORT_CATEGORY1 WHERE cate_title = ? LIMIT 1", [title]);
+export const getCate1 = (num: number) => one<Cate1>(`${CATE1_SELECT} WHERE C.cate_num = ?`, [num]);
+export const getCate2 = (num: number) => one<Cate2>(`${CATE2_SELECT} WHERE C.NUM = ?`, [num]);
+export const cate1ByTitle = (title: string) => one<Cate1>(`${CATE1_SELECT} WHERE C.cate_title = ? LIMIT 1`, [title]);
 export const insertCate1 = (title: string) => exec("INSERT INTO REPORT_CATEGORY1 (cate_title) VALUES (?)", [title]);
 /** 대분류 이름을 바꾸면 소분류 표에 복사돼 있는 대분류 이름도 같이 바꾼다 */
 export const renameCate1 = (num: number, title: string) =>
@@ -192,14 +246,19 @@ export const renameCate1 = (num: number, title: string) =>
   });
 export const cate2CountOf = async (cate1: number) =>
   Number((await one<{ n: number }>("SELECT COUNT(*) n FROM REPORT_CATEGORY2 WHERE CATE_NUM = ?", [String(cate1)]))?.n ?? 0);
-export const deleteCate1 = (num: number) => exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_num = ?", [num]);
+const deleteCate = (level: 1 | 2, sql: string, num: number) =>
+  tx(async (c) => {
+    await exec("DELETE FROM app_cate_off WHERE level = ? AND cate_id = ?", [level, num], c);
+    return exec(sql, [num], c);
+  });
+export const deleteCate1 = (num: number) => deleteCate(1, "DELETE FROM REPORT_CATEGORY1 WHERE cate_num = ?", num);
 export const insertCate2 = (c1: Cate1, title: string, align: number) =>
   exec("INSERT INTO REPORT_CATEGORY2 (CATE_TIT, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN, CATE_DIVISION) VALUES (?, ?, ?, ?, 'other')", [
     c1.cate_title, String(c1.cate_num), title, align,
   ]);
 export const updateCate2 = (num: number, title: string, align: number) =>
   exec("UPDATE REPORT_CATEGORY2 SET SUBCATE_TIT = ?, SUBCATE_ALIGN = ? WHERE NUM = ?", [title, align, num]);
-export const deleteCate2 = (num: number) => exec("DELETE FROM REPORT_CATEGORY2 WHERE NUM = ?", [num]);
+export const deleteCate2 = (num: number) => deleteCate(2, "DELETE FROM REPORT_CATEGORY2 WHERE NUM = ?", num);
 export async function usageOfCate(level: 1 | 2, num: number): Promise<number> {
   const col = level === 1 ? "cate1_num" : "cate2_num";
   let n = 0;
