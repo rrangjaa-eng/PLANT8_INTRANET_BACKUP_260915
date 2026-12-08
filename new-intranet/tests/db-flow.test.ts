@@ -136,7 +136,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     await expect(savePayment({
       existing: undefined, proNum, lineNums: [l1], writer: staff, leaderId: lead.neo_id, actor: staff,
       input: { pay_money: "1", tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: "x" },
-    })).rejects.toThrow(/이미 지급요청/);
+    })).rejects.toThrow(/이미 페이먼트/);
 
     // 직원 승인요청 → 팀장 승인 → 관리팀 반려(사유)
     expect(await requestPayment(payNum, () => requestTransition(staff, lead.neo_id), staff)).toBe(true);

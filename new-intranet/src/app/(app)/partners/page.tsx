@@ -41,7 +41,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
       <Flash q={q} />
       <div className="panel">
         <h2>{edit ? "업체 수정" : "새 업체"}</h2>
-        <p className="muted" style={{ margin: "0 0 8px" }}>지급요청서의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 업체로는 지급요청을 만들 수 없습니다. 업체명은 견적 줄과 똑같이 적어 주세요.</p>
+        <p className="muted" style={{ margin: "0 0 8px" }}>페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 업체로는 페이먼트를 만들 수 없습니다. 업체명은 견적 줄과 똑같이 적어 주세요.</p>
         <form action={savePartner} className="filters">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />

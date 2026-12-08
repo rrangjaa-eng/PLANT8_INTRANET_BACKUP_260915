@@ -92,7 +92,7 @@ async function boundNote(proNum: number, nums: number[]): Promise<string> {
     if (pay) hit.add(pay.num);
   }
   if (!hit.size) return "";
-  return ` 이 줄이 묶인 지급요청서(P.NO ${[...hit].join(", ")})를 열면 금액 칸이 새 실행가로 다시 채워집니다. 확인하고 저장(승인요청)해야 요청 금액이 바뀝니다.`;
+  return ` 이 줄이 묶인 페이먼트(P.NO ${[...hit].join(", ")})를 열면 금액 칸이 새 실행가로 다시 채워집니다. 확인하고 저장(승인요청)해야 요청 금액이 바뀝니다.`;
 }
 
 const FREE2 = [0, CATE2_ETC, CATE2_NONE];
@@ -221,7 +221,7 @@ export async function saveLinesBulk(fd: FormData) {
         price: price[i], qty: qty[i], days: days[i], execute: exe[i], company: company[i] ?? "", remark: remark[i] ?? "",
       });
       if (!ch) continue;
-      if (!lineEditable(line, p)) throw new FormError(`${where}그사이 지급요청이 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
+      if (!lineEditable(line, p)) throw new FormError(`${where}그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
       if (ver[i] && ver[i] !== verOf(line, LINE_VER))
         throw new FormError(`${where}이 화면을 연 뒤에 다른 사람이 고쳤습니다. 내가 적던 내용은 다시 채워 두었습니다. 확인하고 한 번 더 저장하면 내 내용으로 저장됩니다.`);
       changes.push(ch);
@@ -270,7 +270,7 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
     const now = verOf(line, LINE_VER);
     const ch = await readRow(line, raw);
     if (!ch) return { ok: true, msg: "바뀐 내용이 없습니다.", ver: now };
-    if (!lineEditable(line, p)) throw new FormError("그사이 지급요청이 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+    if (!lineEditable(line, p)) throw new FormError("그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
     const sent = String(input?.ver ?? "");
     if (sent && sent !== now)
       return { ok: false, msg: "이 화면을 연 뒤에 다른 사람이 이 줄을 고쳤습니다. 확인하고 「수정」을 한 번 더 누르면 내 내용으로 저장됩니다.", ver: now };
@@ -293,7 +293,7 @@ export async function fixCompany(fd: FormData) {
     if (!company) throw new FormError("업체명을 적어 주세요.");
     if (company === (line.quo_company ?? "").trim()) redirect(withMsg(back, "바뀐 내용이 없습니다."));
     if (!canFixCompany(me, line, p) || (await paymentForLine(p.pro_num, line.num)))
-      throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 지급요청하지 않은 줄에서만 경영관리가 고칠 수 있습니다.");
+      throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 페이먼트를 올리지 않은 줄에서만 경영관리가 고칠 수 있습니다.");
     if (!(await fixLineCompany(line.num, String(fd.get("was") ?? ""), company, me.neo_id))) redirect(withMsg(back, "그사이 다른 사람이 업체명을 고쳤습니다. 화면을 새로 불러왔습니다."));
     await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line, after: await getLine(line.num), note: "승인이 끝난 프로젝트의 업체명만 고침" });
     redirect(withMsg(back, "업체명을 저장했습니다."));
@@ -309,10 +309,10 @@ export async function removeLine(fd: FormData) {
     if (!line || line.pro_num !== p.pro_num) redirect(withMsg(back, "이미 삭제된 줄입니다."));
     // 법카사용 줄은 법인카드 사용 내역과 함께 지운다(removeCardUse). 여기서는 사용 내역이 없어진 옛 줄만 경영관리가 지운다.
     const orphanCard = (line.pay_status ?? "").trim() === LINE_STATUS.card && isMgmt(me) && !projectLocked(p) && !(line.card_num && (await getCardUse(line.card_num)));
-    if (!orphanCard && !lineEditable(line, p)) throw new FormError("지급요청이 진행 중이거나 승인된 줄은 지울 수 없습니다.");
+    if (!orphanCard && !lineEditable(line, p)) throw new FormError("페이먼트 결재가 진행 중이거나 승인된 줄은 지울 수 없습니다.");
     // 반려된 지급요청에 묶인 줄을 지우면 지급요청이 없는 줄을 가리키게 된다
     const pay = await paymentForLine(p.pro_num, line.num);
-    if (pay) throw new FormError(`지급요청서(P.NO ${pay.num})에 묶인 줄입니다. 지급요청서를 먼저 지워 주세요.`);
+    if (pay) throw new FormError(`페이먼트(P.NO ${pay.num})에 묶인 줄입니다. 페이먼트를 먼저 지워 주세요.`);
     await deleteLine(line.num);
     await audit(me, { kind: "line", action: "삭제", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line });
     redirect(withMsg(back, "삭제했습니다."));

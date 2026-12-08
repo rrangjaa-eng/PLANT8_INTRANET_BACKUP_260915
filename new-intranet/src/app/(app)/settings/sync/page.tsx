@@ -13,7 +13,7 @@ export const metadata = { title: "자료 가져오기·전환" };
 export const dynamic = "force-dynamic";
 
 const TABLE: Record<string, string> = {
-  fone_project: "프로젝트", QUOTATION_LINE: "견적 줄", QUOTATION_PAYMENT: "지급요청", CARD_USED: "법인카드 사용",
+  fone_project: "프로젝트", QUOTATION_LINE: "견적 줄", QUOTATION_PAYMENT: "페이먼트", CARD_USED: "법인카드 사용",
   fone_member: "직원", fone_partners: "협력업체", fone_client: "클라이언트", fone_card: "법인카드", REPORT_CATEGORY1: "비용 분류(대)", REPORT_CATEGORY2: "비용 분류(소)",
 };
 const STATUS: Record<string, string> = { requested: "예약됨 (다음 자동 가져오기 때 시작)", running: "진행 중 (자료를 바꾸는 중이니 입력하지 마세요)", done: "끝남", failed: "실패", canceled: "취소됨" };
@@ -127,7 +127,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               <thead><tr><th style={{ width: 150 }}>전환하면</th><th>무엇이</th></tr></thead>
               <tbody>
                 <tr><td><span className="chip yes">그대로 남음</span></td><td>시스템 설정, 이 시스템에서 바꾼 비밀번호, 변경 기록, 업체에 나눠 채운 은행·계좌번호·예금주</td></tr>
-                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td>프로젝트, 견적 줄, 지급요청, 법인카드 사용, 직원, 협력업체, 클라이언트, 법인카드, 비용 분류. 이 시스템에서 시험으로 새로 만들거나 고친 것은 사라집니다(새로 만든 비용 분류 포함).</td></tr>
+                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td>프로젝트, 견적 줄, 페이먼트, 법인카드 사용, 직원, 협력업체, 클라이언트, 법인카드, 비용 분류. 이 시스템에서 시험으로 새로 만들거나 고친 것은 사라집니다(새로 만든 비용 분류 포함).</td></tr>
                 <tr>
                   <td><span className="chip bad">모두 지워짐</span></td>
                   <td>

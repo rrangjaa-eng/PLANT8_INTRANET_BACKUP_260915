@@ -46,7 +46,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
           <form key={a} action={removePayment}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="back" value={back} />
-            <DelButton message="지급요청서를 삭제하시겠습니까?" label={!compact} what={compact ? `P.NO ${p.num} 지급요청서` : undefined} />
+            <DelButton message="페이먼트를 삭제하시겠습니까?" label={!compact} what={compact ? `P.NO ${p.num} 페이먼트` : undefined} />
           </form>
         ) : REJECT.includes(a) ? (
           <details key={a} className="reject">

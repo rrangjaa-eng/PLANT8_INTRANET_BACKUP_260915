@@ -34,7 +34,7 @@ import { josa } from "@/lib/josa";
 import { ListLink } from "@/components/ListLink";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
-export const metadata = { title: "지급요청서" };
+export const metadata = { title: "페이먼트" };
 
 const ACTION: Record<string, string> = {
   request: "승인요청",
@@ -57,15 +57,15 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const q = { msg: first(raw.msg), error: first(raw.error) };
   const payNum = idOf(first(raw.num));
   const existing = payNum ? await getPayment(payNum) : undefined;
-  if (first(raw.num) && !existing) redirect(withMsg("/payments", "지급요청서를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.", "error"));
-  if (existing && !(await paymentVisible(me, existing))) redirect(withMsg("/payments", "볼 수 없는 지급요청서입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.", "error"));
+  if (first(raw.num) && !existing) redirect(withMsg("/payments", "페이먼트를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.", "error"));
+  if (existing && !(await paymentVisible(me, existing))) redirect(withMsg("/payments", "볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.", "error"));
   const proNum = existing?.pro_num ?? idOf(first(raw.pro_num));
   const p = await projectFor(me, proNum);
   const linesPage = `/projects/${proNum}/lines`;
   const lineNums = existing
     ? parseQuoNums(existing.quo_num)
     : [...new Set((Array.isArray(raw.line) ? raw.line : [raw.line ?? ""]).map(idOf).filter((n) => n > 0))];
-  if (!lineNums.length) redirect(withMsg(linesPage, "지급요청할 줄을 골라 주세요. 줄 왼쪽의 선택 칸을 체크한 뒤 「그룹페이먼트」를 누르거나, 줄 오른쪽의 「페이먼트등록」을 누릅니다.", "error"));
+  if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 줄을 골라 주세요. 줄 왼쪽의 선택 칸을 체크한 뒤 「그룹페이먼트」를 누르거나, 줄 오른쪽의 「페이먼트등록」을 누릅니다.", "error"));
   const lines = await getLines(proNum, lineNums);
 
   if (!existing) {
@@ -74,21 +74,21 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
     for (const l of lines) {
       const made = await paymentForLine(proNum, l.num);
       if (made) {
-        if (lines.length === 1 && (await paymentVisible(me, made))) redirect(withMsg(`/payments/request?num=${made.num}`, "이 줄은 이미 지급요청서가 있어 그 요청서를 열었습니다."));
-        if (lines.length === 1) redirect(withMsg(linesPage, `이 줄은 이미 다른 사람이 올린 지급요청서(P.NO ${made.num})가 있습니다.`, "error"));
-        redirect(withMsg(linesPage, `고른 줄 가운데 이미 지급요청서(P.NO ${made.num})가 있는 줄이 있습니다. 그 줄을 빼고 다시 골라 주세요.`, "error"));
+        if (lines.length === 1 && (await paymentVisible(me, made))) redirect(withMsg(`/payments/request?num=${made.num}`, "이 줄은 이미 페이먼트가 있어 그 페이먼트를 열었습니다."));
+        if (lines.length === 1) redirect(withMsg(linesPage, `이 줄은 이미 다른 사람이 올린 페이먼트(P.NO ${made.num})가 있습니다.`, "error"));
+        redirect(withMsg(linesPage, `고른 줄 가운데 이미 페이먼트(P.NO ${made.num})가 있는 줄이 있습니다. 그 줄을 빼고 다시 골라 주세요.`, "error"));
       }
       const st = (l.pay_status ?? LINE_STATUS.registered).trim();
-      if (st !== LINE_STATUS.registered && st !== "페이먼트") redirect(withMsg(linesPage, `고른 줄 가운데 지급요청할 수 없는 줄(${st})이 있습니다.`, "error"));
+      if (st !== LINE_STATUS.registered && st !== "페이먼트") redirect(withMsg(linesPage, `고른 줄 가운데 페이먼트로 올릴 수 없는 줄(${st})이 있습니다.`, "error"));
     }
     const names = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
     if (names.includes(""))
       redirect(withMsg(linesPage, projectLocked(p)
-        ? "업체명이 비어 있는 줄은 지급요청할 수 없습니다. 관리팀·대표 승인이 끝난 프로젝트라 줄을 고칠 수 없습니다."
-        : "업체명이 비어 있는 줄은 지급요청할 수 없습니다. 표에서 업체명을 적고 「일괄 저장」한 뒤 다시 눌러 주세요.", "error"));
-    if (names.length > 1) redirect(withMsg(linesPage, `묶음 지급요청은 업체명이 같은 줄끼리만 할 수 있습니다. 고른 줄의 업체: ${names.join(", ")}`, "error"));
-    if (names[0].length > 45) redirect(withMsg(linesPage, `업체명이 ${names[0].length}자입니다. 지급요청서에는 45자까지 들어갑니다. 줄의 업체명을 줄여 주세요.`, "error"));
-    if (lineNums.join(",").length > QUO_NUM_LEN) redirect(withMsg(linesPage, `한 지급요청서에 묶은 줄이 너무 많습니다(${lineNums.length}줄). 줄을 나눠 두 장으로 요청해 주세요.`, "error"));
+        ? "업체명이 비어 있는 줄은 페이먼트를 올릴 수 없습니다. 관리팀·대표 승인이 끝난 프로젝트라 줄을 고칠 수 없습니다."
+        : "업체명이 비어 있는 줄은 페이먼트를 올릴 수 없습니다. 표에서 업체명을 적고 「일괄 저장」한 뒤 다시 눌러 주세요.", "error"));
+    if (names.length > 1) redirect(withMsg(linesPage, `「그룹페이먼트」는 업체명이 같은 줄끼리만 할 수 있습니다. 고른 줄의 업체: ${names.join(", ")}`, "error"));
+    if (names[0].length > 45) redirect(withMsg(linesPage, `업체명이 ${names[0].length}자입니다. 페이먼트에는 45자까지 들어갑니다. 줄의 업체명을 줄여 주세요.`, "error"));
+    if (lineNums.join(",").length > QUO_NUM_LEN) redirect(withMsg(linesPage, `한 페이먼트에 묶은 줄이 너무 많습니다(${lineNums.length}줄). 줄을 나눠 두 장으로 요청해 주세요.`, "error"));
   }
 
   const company = existing?.com_name ?? lines[lines.length - 1]?.quo_company ?? "";
@@ -109,8 +109,8 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
     redirect(withMsg(linesPage, unsure
       ? `업체 「${company}」의 계좌는 예전 자료를 자동으로 나눈 값이라 확인이 필요합니다. 「업체 등록」에서 은행·계좌번호·예금주를 확인하고 저장한 뒤 다시 눌러 주세요.`
       : partners.length
-      ? `업체 「${company}」의 은행·계좌번호·예금주 가운데 비어 있는 칸이 있어 지급요청을 만들 수 없습니다. 「업체 등록」에서 세 칸을 채운 뒤 다시 눌러 주세요.`
-      : `「${company}」${josa(String(company), "은는")} 「업체 등록」에 없는 업체라 지급요청을 만들 수 없습니다. 업체 등록에서 은행·계좌번호·예금주와 함께 등록한 뒤 다시 눌러 주세요.`, "error"));
+      ? `업체 「${company}」의 은행·계좌번호·예금주 가운데 비어 있는 칸이 있어 페이먼트를 만들 수 없습니다. 「업체 등록」에서 세 칸을 채운 뒤 다시 눌러 주세요.`
+      : `「${company}」${josa(String(company), "은는")} 「업체 등록」에 없는 업체라 페이먼트를 만들 수 없습니다. 업체 등록에서 은행·계좌번호·예금주와 함께 등록한 뒤 다시 눌러 주세요.`, "error"));
   // 같은 이름의 등록 업체가 여럿이어도 계좌가 모두 같으면 고를 필요가 없다
   const distinct = new Set(payees.map((x) => `${x.bank}|${x.account}|${x.holder}`)).size;
   const auto = distinct === 1 ? payees[0] : undefined;
@@ -185,7 +185,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         />
       )}
       <div className="head noprint">
-        <h1>지급요청서 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">새로 쓰기</small>}</h1>
+        <h1>페이먼트 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">새로 쓰기</small>}</h1>
         <div className="row-actions">
           {/* 인쇄 문서는 저장된 요청서로 만든다. 저장 전에는 입력 칸이 그대로 찍히므로 단추를 보이지 않는다 (U-14) */}
           {existing && <PrintButton />}
@@ -194,7 +194,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           <PopClose />
         </div>
       </div>
-      <h1 className="printonly c">지급요청서{existing ? ` (P.NO ${existing.num})` : ""}</h1>
+      <h1 className="printonly c">페이먼트{existing ? ` (P.NO ${existing.num})` : ""}</h1>
       <Flash q={q} />
       {rejected && lastReject && (
         <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}<br />내용을 고친 뒤 「저장하고 승인요청」을 누르면 다시 결재가 시작됩니다.</div>
@@ -202,7 +202,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {existing && editable && (form.refill || companyDiffers) && (
         <div className="flash error noprint" role="alert">
           {form.refill && <>줄의 실행가가 바뀌어 금액 칸을 새 실행가 합계({won(sumExec)})로 다시 계산해 채웠습니다. 지급 금액 {won(toInt(existing.pay_money))} → {won(expectedPay)}. 아직 저장 전입니다. 금액을 확인하고 {requestable ? "「저장하고 승인요청」(또는 「저장만」)" : "「저장」"}을 눌러야 바뀐 금액으로 올라갑니다.<br /></>}
-          {companyDiffers && <>줄의 업체명({lineCompany.join(", ") || "없음"})이 이 요청서의 업체({existing.com_name})와 다릅니다. 저장하면 줄의 업체명으로 맞춰집니다.{companyChanged ? (payees.length ? " 받을 곳(담당자·은행·계좌번호·예금주)을 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : " 새 업체가 「업체 등록」에 없거나 계좌가 비어 있어 받을 곳을 비워 두었습니다. 업체 등록을 먼저 채워 주세요.") : ""}</>}
+          {companyDiffers && <>줄의 업체명({lineCompany.join(", ") || "없음"})이 이 페이먼트의 업체({existing.com_name})와 다릅니다. 저장하면 줄의 업체명으로 맞춰집니다.{companyChanged ? (payees.length ? " 받을 곳(담당자·은행·계좌번호·예금주)을 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : " 새 업체가 「업체 등록」에 없거나 계좌가 비어 있어 받을 곳을 비워 두었습니다. 업체 등록을 먼저 채워 주세요.") : ""}</>}
         </div>
       )}
       <dl className="meta">
@@ -221,7 +221,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           {lines.map((l) => (
             <tr key={l.num}><td className="m-hide">{l.num}</td><td className="m-title">{l.cate1_name} / {l.cate2_name}</td><td className="n" data-l="단가">{won(l.quo_price ?? 0)}</td><td className="n" data-l="수량">{won(l.quo_soo ?? 0)}</td><td className="n" data-l="일">{won(l.quo_day ?? 0)}</td><td className="n" data-l="견적가">{won(l.quo_expect ?? 0)}</td><td className="n" data-l="실행가">{won(l.quo_execute ?? 0)}</td></tr>
           ))}
-          {existing && lines.length !== lineNums.length && <tr><td colSpan={7} className="c error m-title">이 요청서에 묶인 줄 가운데 지워진 줄이 있습니다. 요청서를 삭제하고 다시 만들어 주세요.</td></tr>}
+          {existing && lines.length !== lineNums.length && <tr><td colSpan={7} className="c error m-title">이 페이먼트에 묶인 줄 가운데 지워진 줄이 있습니다. 페이먼트를 삭제하고 다시 만들어 주세요.</td></tr>}
         </tbody>
         <tfoot><tr className="total"><td colSpan={5} className="m-title">합계</td><td className="n" data-l="견적가">{won(sumExpect)}</td><td className="n" data-l="실행가">{won(sumExec)}</td></tr></tfoot>
       </table>

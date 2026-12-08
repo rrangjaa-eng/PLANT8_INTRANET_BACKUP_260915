@@ -206,7 +206,7 @@ export async function removeProject(fd: FormData) {
     const c = await childCounts(proNum);
     // 지급요청·법인카드가 있으면 막는다. 견적 줄만 있는 프로젝트(잘못 만든 복사본 등)는 줄까지 함께 지운다 (확인 창에 줄 수를 알린다)
     if (c.payments || c.cards)
-      throw new FormError(`지급요청 ${c.payments}건, 법카 ${c.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`);
+      throw new FormError(`페이먼트 ${c.payments}건, 법카 ${c.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`);
     // 승인요청이 올라갔거나 승인된 프로젝트는 예전처럼 줄을 먼저 정리해야 한다 (승인된 견적이 한 번에 사라지지 않게)
     if (c.lines && [p.confirm_manager, p.confirm_admin, p.confirm_ceo].some((v) => (v ?? "").trim() === "Y"))
       throw new FormError(`승인요청했거나 승인된 프로젝트입니다. 견적 줄 ${c.lines}건을 먼저 지운 뒤 삭제해 주세요.`);

@@ -90,6 +90,6 @@ export async function removeMember(fd: FormData) {
     if ((await activeAdminCount(no)) === 0) throw new FormError(LAST);
     await deleteMember(no);
     await audit(me, { kind: "member", action: "삭제", num: no, title: `${cur.neo_name} (${cur.neo_id})`, before: cur });
-    redirect(withMsg(back, `${cur.neo_name} 직원을 삭제했습니다. 이 직원이 등록한 프로젝트·지급요청은 그대로 남습니다.`));
+    redirect(withMsg(back, `${cur.neo_name} 직원을 삭제했습니다. 이 직원이 등록한 프로젝트·페이먼트는 그대로 남습니다.`));
   }, "/members");
 }

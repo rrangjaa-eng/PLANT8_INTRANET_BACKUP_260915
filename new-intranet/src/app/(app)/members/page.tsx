@@ -36,7 +36,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   /** 삭제 확인 글: 끝나지 않은 일이 몇 건인지, 되살릴 수 없다는 것, 퇴사자는 로그인 차단이 안전하다는 것 (U-06) */
   const delMessage = (m: { neo_name: string | null; neo_id: string }) => {
     const w = open.get((m.neo_id ?? "").trim());
-    const left = [w?.pays ? `대표 승인 전인 지급요청 ${w.pays}건` : "", w?.projects ? `대표 승인 전인 프로젝트 ${w.projects}건` : ""].filter(Boolean);
+    const left = [w?.pays ? `대표 승인 전인 페이먼트 ${w.pays}건` : "", w?.projects ? `대표 승인 전인 프로젝트 ${w.projects}건` : ""].filter(Boolean);
     return (
       `${m.neo_name} 직원을 삭제하시겠습니까?\n\n` +
       (left.length ? `이 직원이 등록한 ${left.join(", ")}이 남아 있습니다. 삭제하면 본인이 고치거나 다시 요청할 수 없습니다.\n` : "") +

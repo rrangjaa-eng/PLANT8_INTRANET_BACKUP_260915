@@ -87,7 +87,7 @@ export default async function LinesPage(props: {
       <CarryNote p={p} />
       <p className="note">
         {locked
-          ? "*관리팀·대표 승인이 끝난 프로젝트라 줄을 더하거나 고칠 수 없습니다. 이미 등록된 줄의 페이먼트(지급요청)는 올릴 수 있습니다. 업체명은 경영관리만 고칠 수 있습니다(지급요청 전인 줄)."
+          ? "*관리팀·대표 승인이 끝난 프로젝트라 줄을 더하거나 고칠 수 없습니다. 이미 등록된 줄의 페이먼트는 올릴 수 있습니다. 업체명은 경영관리만 고칠 수 있습니다(페이먼트를 올리기 전인 줄)."
           : "*흰 칸(분류·금액·업체명·비고)을 고친 뒤 그 줄의 「수정」을 누르면 그 줄만 바로 저장됩니다. 여러 줄은 아래 「일괄 저장」. 새 줄은 「줄 추가」."}
       </p>
 
@@ -178,15 +178,15 @@ export default async function LinesPage(props: {
                       {card ? (
                         <Link className="btn small teal pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link>
                       ) : payNum && !canOpenPay.has(payNum) ? (
-                        <span className="btn small teal pay" title={`지급요청 P.NO ${payNum} (다른 사람이 올린 요청서)`}>{st === LINE_STATUS.registered ? "임시저장" : st}</span>
+                        <span className="btn small teal pay" title={`페이먼트 P.NO ${payNum} (다른 사람이 올린 것)`}>{st === LINE_STATUS.registered ? "임시저장" : st}</span>
                       ) : payNum ? (
-                        <PopLink kind="pay" className="btn small teal pay" href={`/payments/request?num=${payNum}`} title={`지급요청 P.NO ${payNum}`}>{st === LINE_STATUS.registered ? "임시저장" : st}</PopLink>
+                        <PopLink kind="pay" className="btn small teal pay" href={`/payments/request?num=${payNum}`} title={`페이먼트 P.NO ${payNum}`}>{st === LINE_STATUS.registered ? "임시저장" : st}</PopLink>
                       ) : free ? (
                         <PopLink kind="pay" className="btn small pay" href={`/payments/request?pro_num=${p.pro_num}&line=${l.num}`}>페이먼트등록</PopLink>
                       ) : open ? (
-                        <span className="muted" title={fill ? "업체명을 적고 저장하면 지급요청을 올릴 수 있습니다." : "업체명이 비어 있어 지급요청할 수 없습니다. 승인이 끝난 프로젝트라 경영관리만 업체명을 고칠 수 있습니다."}>업체명 없음</span>
+                        <span className="muted" title={fill ? "업체명을 적고 저장하면 페이먼트를 올릴 수 있습니다." : "업체명이 비어 있어 페이먼트를 올릴 수 없습니다. 승인이 끝난 프로젝트라 경영관리만 업체명을 고칠 수 있습니다."}>업체명 없음</span>
                       ) : (
-                        <span className="btn small teal pay" title="이 줄의 지급요청서를 찾을 수 없습니다. 관리팀에 문의해 주세요.">{st}</span>
+                        <span className="btn small teal pay" title="이 줄의 페이먼트를 찾을 수 없습니다. 관리팀에 문의해 주세요.">{st}</span>
                       )}
                     </td>
                   </tr>
@@ -223,7 +223,7 @@ export default async function LinesPage(props: {
         {(anyEditable || !locked) && <button className="btn navy" type="submit" form="bulk" title="표에서 고친 줄과 새로 적은 줄을 모두 저장합니다">일괄 저장</button>}
         {!locked && <AddRowButton />}
         <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
-        <button className="btn navy" type="submit" form="group" title="체크한 줄을 한 지급요청서로 묶습니다">그룹페이먼트</button>
+        <button className="btn navy" type="submit" form="group" title="체크한 줄을 한 페이먼트로 묶습니다">그룹페이먼트</button>
         <Link className="btn" href={`/projects/${p.pro_num}/quotation`}>견적서 작성</Link>
         <Link className="btn" href={`/payments?pro_num=${p.pro_num}`}>요청된 페이먼트</Link>
         <Link className="btn" href={`/cards?event_num=${p.pro_num}`}>등록된 법인카드</Link>

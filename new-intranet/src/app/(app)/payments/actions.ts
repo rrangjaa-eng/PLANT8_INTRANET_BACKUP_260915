@@ -50,18 +50,18 @@ export async function savePaymentAction(fd: FormData) {
     const me = await requireUser();
     const payNum = num(fd, "num");
     const existing = payNum ? await getPayment(payNum) : undefined;
-    if (payNum && !existing) redirect(withMsg("/payments", "지급요청서가 이미 삭제되었습니다.", "error"));
-    if (existing && !(await paymentVisible(me, existing))) throw new FormError("볼 수 없는 지급요청서입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
+    if (payNum && !existing) redirect(withMsg("/payments", "페이먼트가 이미 삭제되었습니다.", "error"));
+    if (existing && !(await paymentVisible(me, existing))) throw new FormError("볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
     const proNum = existing?.pro_num ?? num(fd, "pro_num");
     const p = await projectFor(me, proNum);
     const lineNums = existing ? parseQuoNums(existing.quo_num) : [...new Set(all(fd, "line").map(idOf).filter((n) => n > 0))];
     const linesPage = `/projects/${proNum}/lines`;
-    if (!lineNums.length) redirect(withMsg(linesPage, "지급요청할 줄을 골라 주세요.", "error"));
+    if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 줄을 골라 주세요.", "error"));
 
-    if (existing && !paymentEditable(existing)) throw new FormError("승인이 난 지급요청서는 고칠 수 없습니다.");
+    if (existing && !paymentEditable(existing)) throw new FormError("승인이 난 페이먼트는 고칠 수 없습니다.");
     if (existing && !canWrite(me, existing)) throw new FormError("작성자와 경영관리만 고칠 수 있습니다.");
     if (!existing && lineNums.join(",").length > QUO_NUM_LEN)
-      throw new FormError(`한 지급요청서에 묶은 줄이 너무 많습니다(${lineNums.length}줄). 줄을 나눠 두 장으로 요청해 주세요.`);
+      throw new FormError(`한 페이먼트에 묶은 줄이 너무 많습니다(${lineNums.length}줄). 줄을 나눠 두 장으로 요청해 주세요.`);
 
     const dateRaw = str(fd, "pay_date", 45);
     const date = parseYmd(dateRaw);
@@ -73,7 +73,7 @@ export async function savePaymentAction(fd: FormData) {
     };
     const typedNo = str(fd, "account_no", 40);
     if (typedNo && /[^0-9\s-]/.test(typedNo)) throw new FormError("계좌번호에는 숫자와 - 만 적어 주세요.");
-    if (!accountComplete(acc)) throw new FormError("은행·계좌번호·예금주를 모두 적어 주세요. 셋 중 하나라도 비면 지급요청을 저장할 수 없습니다.");
+    if (!accountComplete(acc)) throw new FormError("은행·계좌번호·예금주를 모두 적어 주세요. 셋 중 하나라도 비면 페이먼트를 저장할 수 없습니다.");
     if (accountDigits(acc.account) < 6) throw new FormError("계좌번호가 너무 짧습니다. 다시 확인해 주세요.");
     const input = {
       pay_money: intOf(fd.get("pay_money"), "지급 금액", { max: 999_999_999_999_999 }).toLocaleString("ko-KR"),
@@ -155,7 +155,7 @@ export async function savePaymentAction(fd: FormData) {
       note: dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : undefined,
     });
     const waiting = !!existing && (existing.PAY_STATUS ?? "").trim() === "Y";
-    redirect(withMsg(`/payments/request?num=${id}`, wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 요청서라 결재자는 고친 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다."));
+    redirect(withMsg(`/payments/request?num=${id}`, wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 페이먼트라 결재자는 고친 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다."));
   }, "/payments");
 }
 
@@ -183,8 +183,8 @@ export async function decidePayment(fd: FormData) {
     const me = await requireUser();
     const back = safePath(str(fd, "back", 1000), "/payments");
     const p = await getPayment(num(fd, "num"));
-    if (!p) redirect(withMsg(back.startsWith("/payments/request") ? "/payments" : back, "지급요청서가 이미 삭제되었습니다.", "error"));
-    if (!(await paymentVisible(me, p))) throw new FormError("볼 수 없는 지급요청서입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
+    if (!p) redirect(withMsg(back.startsWith("/payments/request") ? "/payments" : back, "페이먼트가 이미 삭제되었습니다.", "error"));
+    if (!(await paymentVisible(me, p))) throw new FormError("볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
     await projectFor(me, p.pro_num);
     const action = str(fd, "action") as PaymentAction;
     if (action === "delete" || !(action in DONE)) throw new FormError("알 수 없는 결재입니다.");
@@ -236,15 +236,15 @@ export async function removePayment(fd: FormData) {
     const back = safePath(str(fd, "back", 1000), "/payments");
     const p = await getPayment(num(fd, "num"));
     const after = (proNum?: number) => (back.startsWith("/payments/request") ? (proNum ? `/projects/${proNum}/lines` : "/payments") : back);
-    if (!p) redirect(withMsg(after(), "이미 삭제된 지급요청서입니다."));
-    if (!(await paymentVisible(me, p))) throw new FormError("볼 수 없는 지급요청서입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
+    if (!p) redirect(withMsg(after(), "이미 삭제된 페이먼트입니다."));
+    if (!(await paymentVisible(me, p))) throw new FormError("볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
     await projectFor(me, p.pro_num);
     if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 작성자는 어느 단계든 승인이 나기 전까지, 경영관리는 대표 승인 전까지 지울 수 있습니다.");
     const done = await deletePayment(p.num, me);
     if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 지울 수 없습니다.", "error"));
     await deleteDateReason(done.num);
     await audit(me, { kind: "payment", action: "삭제", num: done.num, pro: done.pro_num, title: `P.NO ${done.num} · ${done.com_name ?? ""}`, before: done });
-    redirect(withMsg(after(p.pro_num), "지급요청서를 삭제했습니다. 줄은 다시 '페이먼트등록' 상태가 됐습니다."));
+    redirect(withMsg(after(p.pro_num), "페이먼트를 삭제했습니다. 줄은 다시 '페이먼트등록' 상태가 됐습니다."));
   }, "/payments");
 }
 
@@ -258,7 +258,7 @@ export async function savePayDue(fd: FormData) {
     const back = safePath(str(fd, "back", 1000), "/payments");
     if (!isAdminTeam(me)) throw new FormError("지급예정일은 관리팀만 정할 수 있습니다.");
     const p = await getPayment(num(fd, "num"));
-    if (!p) redirect(withMsg(back.startsWith("/payments/request") ? "/payments" : back, "지급요청서가 이미 삭제되었습니다.", "error"));
+    if (!p) redirect(withMsg(back.startsWith("/payments/request") ? "/payments" : back, "페이먼트가 이미 삭제되었습니다.", "error"));
     const raw = str(fd, "due_date", 20);
     const due = parseYmd(raw);
     if (raw && !due) throw new FormError("지급예정일이 달력에 없는 날짜입니다. 다시 골라 주세요.");

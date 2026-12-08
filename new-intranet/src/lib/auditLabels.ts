@@ -4,7 +4,7 @@ import type { AuditKind } from "./audit";
 export const KIND_LABEL: Record<AuditKind, string> = {
   project: "프로젝트",
   line: "견적 줄",
-  payment: "지급요청",
+  payment: "페이먼트",
   card: "법인카드 사용",
   cardMaster: "보유 법인카드",
   client: "클라이언트",
@@ -34,7 +34,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
   },
   line: {
     quo_price: "단가", quo_soo: "수량", quo_day: "일수", quo_expect: "예상 금액", quo_execute: "실행 금액", quo_benefit: "수익",
-    quo_company: "업체", quo_remark: "비고", pay_send: "지급요청 여부", pay_status: "지급 상태",
+    quo_company: "업체", quo_remark: "비고", pay_send: "페이먼트 여부", pay_status: "지급 상태",
   },
   payment: {
     pay_wirteid: "작성자 아이디", paywrite_name: "작성자", quo_num: "견적 줄 번호", com_num: "업체 번호", com_name: "업체",

@@ -38,7 +38,7 @@ export function PaymentPrint(props: {
     <section className="print-doc" aria-hidden="true">
       <header className="pd-head">
         <div className="pd-title">
-          <h1>지급요청서</h1>
+          <h1>페이먼트</h1>
           <p>P.NO {p.no} · 등록일 {dash(p.registered)}</p>
         </div>
         <table className="pd-sign">
