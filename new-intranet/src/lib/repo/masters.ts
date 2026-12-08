@@ -186,6 +186,12 @@ export function pickable<A extends Pick<Cate1, "cate_num" | "stopped">, B extend
 const FREE2 = [0, CATE2_ETC, CATE2_NONE];
 const STOP1 = (name: string) => `대분류 「${name}」${josa(name, "은는")} 사용 중지한 분류입니다. 다른 대분류를 골라 주세요.`;
 const STOP2 = (name: string) => `소분류 「${name}」${josa(name, "은는")} 사용 중지한 분류입니다. 다른 소분류를 골라 주세요.`;
+/** 소분류 자체는 쓰는 중인데 그 위 대분류를 중지한 경우 (적혀 있던 소분류만 그대로 둘 수 있다) */
+const STOP_UNDER = (name1: string) => `대분류 「${name1}」${josa(name1, "을를")} 사용 중지해서 그 아래 소분류는 새로 고를 수 없습니다. 적혀 있던 소분류를 그대로 두거나 다른 대분류를 골라 주세요.`;
+const stop2Note = (all1: Cate1[], x: Pick<Cate2, "CATE_NUM" | "SUBCATE_TIT" | "stopped">) => {
+  const up = all1.find((c) => c.cate_num === Number(x.CATE_NUM));
+  return !Number(x.stopped) && up && Number(up.stopped) ? STOP_UNDER(up.cate_title) : STOP2((x.SUBCATE_TIT ?? "").trim());
+};
 /**
  * 저장하려는 분류가 사용 중지되어 고를 수 없는 것이면 그 안내 문구, 괜찮으면 "".
  * keep: 고치는 중인 내역에 이미 적혀 있는 분류(그대로 두는 것은 된다). 없어진 분류 번호는 여기서 따지지 않는다.
@@ -196,7 +202,7 @@ export async function stoppedCateNote(cate1: number, cate2: number, keep?: { cat
   const c1 = all1.find((c) => c.cate_num === cate1);
   if (c1 && !ok.c1.includes(c1)) return STOP1(c1.cate_title);
   const c2 = FREE2.includes(cate2) ? undefined : all2.find((x) => x.NUM === cate2);
-  if (c2 && !ok.c2.includes(c2)) return STOP2(c2.SUBCATE_TIT);
+  if (c2 && !ok.c2.includes(c2)) return stop2Note(all1, c2);
   return "";
 }
 /**
@@ -208,7 +214,10 @@ export async function findCate2ByName(cate1: number, name: string, keep?: { cate
   const same = (x: Cate2) => Number(x.CATE_NUM) === cate1 && !FREE2.includes(x.NUM) && (x.SUBCATE_TIT ?? "").trim() === name;
   const hit = pickable(all1, all2, keep).c2.find(same);
   if (hit) return { hit, note: "" };
-  return { note: all2.some(same) ? STOP2(name) : "" };
+  const off = all2.filter(same);
+  // 같은 이름이 여럿이면, 소분류 자체를 중지한 것이 있을 때 그 안내를 먼저 보인다
+  const shown = off.find((x) => Number(x.stopped)) ?? off[0];
+  return { note: shown ? stop2Note(all1, shown) : "" };
 }
 /** 사용 중지(on=true)·다시 사용(on=false). level 1 = 대분류, 2 = 소분류. 이미 그 상태면 false. */
 export async function setCateOff(level: 1 | 2, num: number, on: boolean, by: string): Promise<boolean> {

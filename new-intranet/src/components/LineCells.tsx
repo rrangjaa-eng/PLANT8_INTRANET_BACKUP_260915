@@ -129,6 +129,8 @@ export function LineCells(props: Props) {
   const f = props.form;
   const etc1 = v.c1 === ETC1;
   const known = cates.c1.some((c) => c.cate_num === v.c1);
+  const kept1 = Number(props.cate1 ?? 0);
+  const keptGone = kept1 > 0 && !cates.c1.some((c) => c.cate_num === kept1);
   const name1 = etc1 ? v.t1 : cates.c1.find((c) => c.cate_num === v.c1)?.cate_title ?? props.cate1Name;
   const L = `${name1} ${v.t2}`.trim() || "이";
   return (
@@ -146,7 +148,9 @@ export function LineCells(props: Props) {
           // 대분류를 바꾸면 소분류는 그 대분류의 목록에서 다시 고른다
           onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), t1: "", t2: "" }))}
         >
-          {!known && <option value={v.c1}>{v.c1 ? props.cate1Name : "대분류 선택"}</option>}
+          {!known && v.c1 !== kept1 && <option value={v.c1}>{v.c1 ? props.cate1Name : "대분류 선택"}</option>}
+          {/* 이 줄에 적혀 있던 대분류가 목록에 없으면(사용 중지·삭제) 다른 것으로 바꿨다가도 되돌릴 수 있게 남긴다 */}
+          {keptGone && <option value={kept1}>{props.cate1Name}</option>}
           {cates.c1.map((c) => <option key={c.cate_num} value={c.cate_num}>{c.cate_title}</option>)}
         </select>
         {etc1 ? (

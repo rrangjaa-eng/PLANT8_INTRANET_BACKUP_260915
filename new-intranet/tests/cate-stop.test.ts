@@ -110,7 +110,10 @@ describe("비용 분류 사용 중지 (로컬 DB)", () => {
     expect(await stoppedCateNote(a, CATE2_NONE)).toContain("대분류");
     expect(await stoppedCateNote(a, a1, { cate1: a, cate2: a1 })).toBe("");
     // 그 대분류가 적힌 줄에서 소분류만 다른 것으로 바꾸는 것은 안 된다(함께 중지)
-    expect(await stoppedCateNote(a, a2, { cate1: a, cate2: a1 })).toContain("소분류");
+    const under = await stoppedCateNote(a, a2, { cate1: a, cate2: a1 });
+    expect(under).toContain("그 아래 소분류는 새로 고를 수 없습니다");
+    expect(under).not.toContain("「__t_소2」");
+    expect((await findCate2ByName(a, "__t_소2", { cate1: a, cate2: a1 })).note).toBe(under);
     expect(await usageOfCate(1, a)).toBe(1);
 
     expect(await setCateOff(1, a, false, "__t_admin")).toBe(true);
