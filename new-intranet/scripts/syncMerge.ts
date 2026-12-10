@@ -355,7 +355,8 @@ async function noteGone(c: PoolConnection, live: string, stage: string, runAt: s
      SELECT x.pro_num, LEFT(x.project_name, 500), ? FROM ${N} x WHERE NOT EXISTS (SELECT 1 FROM ${L} l WHERE l.pro_num = x.pro_num)`,
     [runAt],
   );
-  await c.query(`DELETE g FROM ${G} g WHERE NOT EXISTS (SELECT 1 FROM ${N} x WHERE x.pro_num = g.pro_num) OR EXISTS (SELECT 1 FROM ${L} l WHERE l.pro_num = g.pro_num)`);
+  // 예전 인트라넷에서도 없어진 것만 잊는다. live 에 다시 있다고 잊으면, 전환이 중간에 실패해 통째로 들어온 뒤 다음 회차에 기억이 전부 사라진다.
+  await c.query(`DELETE g FROM ${G} g WHERE NOT EXISTS (SELECT 1 FROM ${N} x WHERE x.pro_num = g.pro_num)`);
 }
 
 async function importedRows(c: PoolConnection, from: string, where = "1"): Promise<ImportedRow[]> {
@@ -373,7 +374,10 @@ async function importedRows(c: PoolConnection, from: string, where = "1"): Promi
  * 새 인트라넷에서 지운 프로젝트는 세지 않는다.
  */
 async function noteCodeDup(c: PoolConnection, live: string, stage: string, runAt: string): Promise<number> {
-  const rows = await importedRows(c, t(stage, "fone_project"), `EXISTS (SELECT 1 FROM ${t(live, "fone_project")} l WHERE l.pro_num = x.pro_num)`);
+  const rows = await importedRows(
+    c, t(stage, "fone_project"),
+    `EXISTS (SELECT 1 FROM ${t(live, "fone_project")} l WHERE l.pro_num = x.pro_num) AND NOT EXISTS (SELECT 1 FROM ${t(live, "app_project_gone")} g WHERE g.pro_num = x.pro_num)`,
+  );
   let n = 0;
   for (const p of planImportedCodes(rows)) {
     const rest = p.name.replace(/^\[\d+\]\s*/, "");
@@ -416,6 +420,15 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
       `SELECT p.pro_num, p.project_name, ${flags.length ? `(${flags.map((k) => `TRIM(COALESCE(p.${q(k)}, '')) = 'Y'`).join(" OR ")})` : "0"} asked
        FROM ${P} p JOIN ${t(db, "app_project_gone")} g ON g.pro_num = p.pro_num ORDER BY p.pro_num`,
     );
+    const droppedNames: string[] = [];
+    const seq = async (code: string) => {
+      if (!have.has("app_project_code_seq")) return;
+      await c.query(
+        `INSERT INTO ${t(db, "app_project_code_seq")} (prefix, last_no, updated_at) VALUES (?,?,?)
+         ON DUPLICATE KEY UPDATE last_no = GREATEST(last_no, VALUES(last_no)), updated_at = VALUES(updated_at)`,
+        [code.slice(0, 2), Number(code), runAt],
+      );
+    };
     for (const g of gone) {
       const id = Number(g.pro_num);
       const pays = await cnt("QUOTATION_PAYMENT", "pro_num", id), cards = await cnt("CARD_USED", "event_num", id), lines = await cnt("QUOTATION_LINE", "pro_num", id);
@@ -426,18 +439,15 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
       }
       if (lines) await c.query(`DELETE FROM ${t(db, "QUOTATION_LINE")} WHERE pro_num = ?`, [id]);
       await c.query(`DELETE FROM ${P} WHERE pro_num = ?`, [id]);
+      // 화면에서 지울 때처럼 그 번호는 다시 쓰지 않는다.
+      const code = /^\s*\[(\d{5})\]/.exec(g.project_name ?? "")?.[1];
+      if (code) { droppedNames.push(g.project_name ?? ""); await seq(code); }
       out.dropped++;
     }
-    for (const p of planImportedCodes(await importedRows(c, P))) {
+    for (const p of planImportedCodes(await importedRows(c, P), droppedNames)) {
       await c.query(`UPDATE ${P} SET project_name = ? WHERE pro_num = ?`, [p.name, p.pro_num]);
       if (have.has("CARD_USED")) await c.query(`UPDATE ${t(db, "CARD_USED")} SET event_tit = ? WHERE event_num = ?`, [p.name.slice(0, 200), p.pro_num]);
-      if (have.has("app_project_code_seq")) {
-        await c.query(
-          `INSERT INTO ${t(db, "app_project_code_seq")} (prefix, last_no, updated_at) VALUES (?,?,?)
-           ON DUPLICATE KEY UPDATE last_no = GREATEST(last_no, VALUES(last_no)), updated_at = VALUES(updated_at)`,
-          [p.newCode.slice(0, 2), Number(p.newCode), runAt],
-        );
-      }
+      await seq(p.newCode);
       const rest = p.name.replace(/^\[\d+\]\s*/, "");
       await note(
         "번호부여", p.pro_num,

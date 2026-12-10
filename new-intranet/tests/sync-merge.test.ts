@@ -258,6 +258,10 @@ describe("새 인트라넷에서 지운 프로젝트와 번호 겹침 (사용자
     await run(`DELETE FROM ${T(names.stage)} WHERE pro_num = 35`);
     await mergeAws(c!, names);
     expect(await all(`SELECT pro_num FROM ${T(names.live, "app_project_gone")}`)).toEqual([{ pro_num: 36 }]);
+    // 전환이 중간에 실패해 지운 프로젝트가 통째로 다시 들어와 있어도, 적어 둔 것은 잊지 않는다(다음 전환 때 다시 지움)
+    await run(`INSERT INTO ${T(names.live)} SELECT * FROM ${T(names.stage)} WHERE pro_num = 36`);
+    await mergeAws(c!, names);
+    expect(await all(`SELECT pro_num FROM ${T(names.live, "app_project_gone")}`)).toEqual([{ pro_num: 36 }]);
   });
 
   it("전환 때: 지웠던 프로젝트를 다시 지우고(딸린 페이먼트가 있으면 남김) 번호를 등록 순서대로 붙인다", async (ctx) => {
@@ -265,25 +269,27 @@ describe("새 인트라넷에서 지운 프로젝트와 번호 겹침 (사용자
     await setup();
     const lv = names.live;
     await run(`CREATE TABLE ${T(lv, "app_project_gone")} (pro_num INT NOT NULL PRIMARY KEY, project_name VARCHAR(500) NULL, noted_at DATETIME NOT NULL)`);
-    await run(`INSERT INTO ${T(lv, "app_project_gone")} VALUES (35,'',NOW()),(36,'',NOW()),(999,'',NOW())`);
+    await run(`INSERT INTO ${T(lv, "app_project_gone")} VALUES (35,'',NOW()),(36,'',NOW()),(37,'',NOW()),(999,'',NOW())`);
+    // 지운 프로젝트가 가장 큰 번호였어도 그 번호는 다시 쓰지 않는다(화면 삭제와 같은 규칙)
+    await run(`INSERT INTO ${T(lv)} VALUES (37,'[27009] 지울 것(가장 큰 번호)','2027-04-01','2026-12-04','N')`);
     await run(`CREATE TABLE ${T(lv, "CARD_USED")} (num INT PRIMARY KEY, event_num INT, event_tit VARCHAR(200))`);
     await run(`CREATE TABLE ${T(lv, "app_project_code_seq")} (prefix VARCHAR(6) NOT NULL PRIMARY KEY, last_no INT NOT NULL, updated_at DATETIME NOT NULL)`);
     await run(`INSERT INTO ${T(lv, "QUOTATION_PAYMENT")} VALUES (1, 36)`);
     await run(`INSERT INTO ${T(lv, "QUOTATION_LINE")} VALUES (1, 35), (2, 31)`);
     await run(`INSERT INTO ${T(lv, "CARD_USED")} VALUES (1, 32, '번호 없이 등록')`);
     const out = await settleImportedProjects(c!, lv);
-    expect(out).toEqual({ dropped: 1, kept: 1, renumbered: 2 });
+    expect(out).toEqual({ dropped: 2, kept: 1, renumbered: 2 });
     expect(await all(`SELECT pro_num, project_name FROM ${T(lv)} ORDER BY pro_num`)).toEqual([
-      { pro_num: 30, project_name: "[27003] 날짜 없이 저장" },
+      { pro_num: 30, project_name: "[27010] 날짜 없이 저장" },
       { pro_num: 31, project_name: "[27001] 다시 등록" },
-      { pro_num: 32, project_name: "[27004] 번호 없이 등록" },
+      { pro_num: 32, project_name: "[27011] 번호 없이 등록" },
       { pro_num: 33, project_name: "[26230] 올해 겹침" },
       { pro_num: 34, project_name: "[26230] 올해 겹침 둘" },
       { pro_num: 36, project_name: "[27002] 지울 것(페이먼트 있음)" },
     ]);
     expect(await all(`SELECT num FROM ${T(lv, "QUOTATION_LINE")}`)).toEqual([{ num: 2 }]);
-    expect(await all(`SELECT event_tit FROM ${T(lv, "CARD_USED")}`)).toEqual([{ event_tit: "[27004] 번호 없이 등록" }]);
-    expect(await all(`SELECT prefix, last_no FROM ${T(lv, "app_project_code_seq")}`)).toEqual([{ prefix: "27", last_no: 27004 }]);
+    expect(await all(`SELECT event_tit FROM ${T(lv, "CARD_USED")}`)).toEqual([{ event_tit: "[27011] 번호 없이 등록" }]);
+    expect(await all(`SELECT prefix, last_no FROM ${T(lv, "app_project_code_seq")}`)).toEqual([{ prefix: "27", last_no: 27011 }]);
     expect(await all(`SELECT kind, pk FROM ${T(lv, "app_sync_log")} ORDER BY id`)).toEqual([
       { kind: "삭제안함", pk: "36" }, { kind: "번호부여", pk: "30" }, { kind: "번호부여", pk: "32" },
     ]);
