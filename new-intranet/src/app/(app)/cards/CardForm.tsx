@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { ALL_SUBTEAMS, canSeeProject, isMgmt, type Member } from "@/lib/roles";
+import { canSeeProject, isMgmt, type Member } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
+import { allSubteamsOf } from "@/lib/settingsRules";
 import { projectLocked } from "@/lib/rules";
 import { CARD_VER, type CardUse } from "@/lib/repo/cards";
 import { listCards, listCate1, listCate2, pickable } from "@/lib/repo/masters";
@@ -36,7 +38,8 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
   }
   const mgmt = isMgmt(me);
   const teamNow = c?.neo_subteam ?? me.neo_subteam ?? "";
-  const teamOptions = [...new Set([...teams, ...(ALL_SUBTEAMS as readonly string[]).filter((t) => t === teamNow), teamNow].filter(Boolean))];
+  // 사용한 팀 칸: 시스템 설정의 팀 목록 차례대로, 그 밖에 직원이 있는 팀과 이 내역의 지금 팀
+  const teamOptions = [...new Set([...allSubteamsOf(await getSettings()), ...teams, teamNow].filter(Boolean))];
   const items = c
     ? [{ reason: c.used_reason ?? "", money: String(c.used_money ?? ""), remark: c.used_remark ?? "" }]
     : Array.from({ length: 5 }, () => ({ reason: "", money: "", remark: "" }));

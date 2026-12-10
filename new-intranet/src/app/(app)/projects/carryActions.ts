@@ -6,12 +6,12 @@ import { FormError, num, safePath, str, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
 import { isAdminTeam } from "@/lib/roles";
 import { audit } from "@/lib/audit";
-import { CARRY_FROM, yearOfDate } from "@/lib/carryRules";
+import { baseYearOf, CARRY_FROM } from "@/lib/carryRules";
 import { getCarry, projectYearOf, setCarry, setKept } from "@/lib/repo/carry";
 
 /**
- * 이월 확정·되돌리기, 올해에 둠·다시 후보로 (관리팀만).
- * 이월 후보 화면의 단추와, 프로젝트 수정 화면 「계산서 발행」 칸의 「내년으로 이월」「이월 되돌리기」 단추가 함께 쓴다.
+ * 이월 확정·되돌리기, 그 해에 둠·다시 후보로 (관리팀만).
+ * 이월 후보 화면의 단추와, 프로젝트 수정 화면 「계산서 발행」 칸의 「○○년으로 이월」「이월 되돌리기」 단추가 함께 쓴다.
  */
 export async function carryDecide(fd: FormData) {
   return decide(fd, str(fd, "carry_act", 10));
@@ -25,13 +25,13 @@ async function decide(fd: FormData, act: string) {
     const back = safePath(str(fd, "back", 1000), `/projects/${p.pro_num}/edit`);
     const name = p.project_name ?? "";
     const cur = await getCarry(p.pro_num);
-    const eventYear = yearOfDate(p.project_edate);
+    const eventYear = baseYearOf(p.project_edate, p.project_name);
     const nowYear = (await projectYearOf(p.pro_num)) ?? eventYear;
     const log = (note: string, after: number | null) =>
       audit(me, { kind: "project", action: "수정", num: p.pro_num, pro: p.pro_num, title: name, before: { carry_year: cur?.to_year ?? "" }, after: { carry_year: after ?? "" }, note });
 
     if (act === "carry") {
-      if (!nowYear) throw new FormError("행사 시작일이 없는 프로젝트는 이월할 수 없습니다. 행사일을 먼저 적어 주세요.");
+      if (!nowYear) throw new FormError("행사 시작일도 프로젝트 번호도 없어 어느 해 프로젝트인지 알 수 없습니다. 행사일을 먼저 적어 주세요.");
       if (nowYear < CARRY_FROM) throw new FormError(`이월은 ${CARRY_FROM}년 프로젝트부터 씁니다. ${nowYear}년 프로젝트의 기록은 그대로 둡니다.`);
       // 이월 후보 화면에서 보던 해와 지금 해가 다르면(다른 창에서 이미 확정) 한 번 더 넘기지 않는다
       const from = num(fd, "from_year");
@@ -53,7 +53,7 @@ async function decide(fd: FormData, act: string) {
     // 이월 후보 화면에서 보던 해와 지금 해가 다르면(그사이 다른 사람이 이월) 엉뚱한 해에 적용하지 않는다
     const seenYear = num(fd, "from_year");
     if (act === "keep") {
-      if (!nowYear) throw new FormError("행사 시작일이 없는 프로젝트입니다.");
+      if (!nowYear) throw new FormError("행사 시작일도 프로젝트 번호도 없어 어느 해 프로젝트인지 알 수 없습니다.");
       if (seenYear && seenYear !== nowYear) redirect(withMsg(back, "그사이 다른 사람이 이 프로젝트를 이월했습니다. 화면을 새로 불러왔습니다."));
       await setKept(p.pro_num, nowYear, me);
       await audit(me, { kind: "project", action: "수정", num: p.pro_num, pro: p.pro_num, title: name, note: `이월 후보 확인: ${nowYear}년에 둠` });

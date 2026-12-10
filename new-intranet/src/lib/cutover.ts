@@ -27,7 +27,7 @@ export type Cutover = {
  * (결재 기록은 지급요청서 인쇄본의 결재란 이름에 쓰인다. 번호 발급 기록을 비우면 다음 번호는 남은 프로젝트의 가장 큰 번호 뒤로 이어진다.)
  */
 export const CUTOVER_WIPE: { table: string; label: string }[] = [
-  { table: "app_project_carry", label: "이월 확정·올해에 둠" },
+  { table: "app_project_carry", label: "이월 확정·그 해에 둠" },
   { table: "app_ledger", label: "회계 원장 대조표" },
   { table: "app_payment_due", label: "지급예정일" },
   { table: "app_payment_account", label: "페이먼트에 나눠 둔 계좌" },

@@ -4,7 +4,6 @@ import { sp } from "@/lib/form";
 import { nowKst } from "@/lib/db";
 import { showStamp } from "@/lib/dates";
 import { getSettings } from "@/lib/settings";
-import { DEFAULTS } from "@/lib/settingsRules";
 import { smtpConfig } from "@/lib/mail";
 import { memberCountBySubteam, roleHolderName } from "@/lib/repo/members";
 import { projectYears } from "@/lib/repo/projects";
@@ -13,7 +12,8 @@ import { Flash } from "@/components/Flash";
 import { REASON_ETC } from "@/lib/reasons";
 import { TaxRulesEditor } from "@/components/TaxRulesEditor";
 import { ScrollTo } from "@/components/ScrollTo";
-import { saveSettingsAction, testMailAction } from "./actions";
+import { ConfirmButton } from "@/components/Confirm";
+import { renameTeamAction, saveSettingsAction, testMailAction } from "./actions";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
 export const metadata = { title: "시스템 설정" };
@@ -85,15 +85,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <label className="label" htmlFor="st-yearFrom">목록 년도 칸 첫 해</label>
           <span>
             <input id="st-yearFrom" name="yearFrom" type="number" min={2000} max={2100} defaultValue={st.yearFrom ?? ""} placeholder="자동" style={{ width: 110 }} />
-            <small className="muted"> 비워 두면 자료가 있는 가장 이른 해부터 보여 줍니다.</small>
+            <small className="muted"> 비워 두면 프로젝트가 있는 해부터 보여 줍니다. (프로젝트가 없는 해는 건너뜁니다)</small>
           </span>
           <label className="label" htmlFor="st-yearTo">목록 년도 칸 마지막 해</label>
           <span>
             <input id="st-yearTo" name="yearTo" type="number" min={2000} max={2100} defaultValue={st.yearTo ?? ""} placeholder="자동" style={{ width: 110 }} />
-            <small className="muted"> 비워 두면 해마다 저절로 내년까지 늘어납니다. (옛 화면은 2025~2029로 고정돼 있었습니다)</small>
+            <small className="muted"> 비워 두면 해마다 저절로 내년까지 늘어납니다. 그 뒤 해라도 프로젝트가 있으면 늘 나옵니다.</small>
           </span>
           <span className="label">지금 년도 칸</span>
-          <span>{years[0]}년 ~ {years[years.length - 1]}년 ({years.length}개) · 프로젝트·페이먼트·법인카드 목록에 쓰입니다.</span>
+          <span>{years.join(" · ")} ({years.length}개) · 프로젝트·페이먼트 목록, 회계 원장 대조표, 이월 후보에 쓰입니다. 법인카드 목록의 년도 칸은 사용일 기준이고, 사용 내역이 있는 해가 나옵니다.</span>
           <span className="label">프로젝트 번호</span>
           <span className="muted">번호 앞 두 자리는 행사 시작일의 해로 자동으로 정해지고, 한 번 받은 번호는 바꿀 수 없습니다. 여기서 따로 정할 것은 없습니다.</span>
           <Save />
@@ -113,9 +113,21 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <span>
             {[...st.teams, "대표", "관리팀"].map((t) => `${t} ${counts.get(t) ?? 0}명`).join(" · ")}
             <br />
-            <small className="muted">직원이 남아 있는 팀은 뺄 수 없습니다. 팀 이름을 바꾸려면 새 이름을 더하고 「직원현황」에서 직원을 옮긴 뒤 옛 이름을 빼 주세요. 이미 등록된 프로젝트의 팀 이름은 바뀌지 않습니다. 프로젝트 등록의 「담당 팀」 칸에는 직원이 한 명 이상 있는 팀만 나옵니다.</small>
+            <small className="muted">직원이 남아 있는 팀은 뺄 수 없습니다. 팀 이름을 바꿀 때는 위 칸에서 고치지 말고 아래 「팀 이름 바꾸기」를 써 주세요. 프로젝트 등록의 「담당 팀」 칸에는 직원이 한 명 이상 있는 팀만 나옵니다.</small>
           </span>
           <Save />
+        </form>
+        <form action={renameTeamAction} className="form" style={{ marginTop: 12 }}>
+          <label className="label" htmlFor="st-team-from">팀 이름 바꾸기</label>
+          <span className="inline">
+            <select id="st-team-from" name="from" required defaultValue="" aria-label="이름을 바꿀 팀">
+              <option value="" disabled>팀 고르기</option>
+              {st.teams.map((t) => <option key={t}>{t}</option>)}
+            </select>
+            <input name="to" maxLength={20} required placeholder="새 팀 이름" aria-label="새 팀 이름" />
+            <ConfirmButton className="btn" message="이 팀의 직원·프로젝트·법인카드에 적힌 팀 이름이 모두 새 이름으로 바뀝니다. 바꾸시겠습니까?">이름 바꾸기</ConfirmButton>
+            <small className="muted">그 팀 직원·팀장과 이미 등록된 프로젝트·법인카드의 팀 이름이 함께 바뀌어, 보이는 범위와 팀장 결재가 그대로 이어집니다. 예전 인트라넷에서 자동으로 가져오는 동안에는 그쪽에서 새로 들어오는 자료가 옛 이름으로 들어오니, 팀 이름은 전환을 마친 뒤에 바꾸는 편이 안전합니다.</small>
+          </span>
         </form>
       </Section>
 
@@ -130,7 +142,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               · 「세액을 더하기」「세액을 빼기」는 식이 세액입니다. 예: <code>반올림(공급가 * 10%)</code><br />
               · 「지급 금액을 식으로」는 식이 곧 지급 금액입니다. 예: <code>공급가 * 0.967</code> (사업소득 3.3% 공제), <code>공급가 * 0.78</code> (기타소득 22% 공제)<br />
               · 쓸 수 있는 것: <code>공급가</code>, 숫자, <code>+ - * /</code>, 괄호, <code>10%</code>, <code>반올림( )</code> <code>올림( )</code> <code>버림( )</code> <code>절사10( )</code>(10원 미만 버림) <code>절사100( )</code> <code>절사1000( )</code>. 아무것도 쓰지 않으면 원 미만은 반올림합니다.<br />
-              · 식을 바꿔도 이미 저장한 페이먼트의 금액은 바뀌지 않습니다. 페이먼트에서는 계산된 금액을 손으로 고칠 수도 있습니다.
+              · 식을 바꿔도 이미 저장한 페이먼트의 금액은 바뀌지 않고, 「실행가와 다름」 표시도 바꾸기 전 식으로 봅니다. 바꾼 식은 그 뒤에 저장하는 페이먼트부터 쓰입니다. 페이먼트에서는 계산된 금액을 손으로 고칠 수도 있습니다.<br />
+              · 이름을 바꾸면 예전 이름으로 저장된 페이먼트도 같은 구분으로 이어집니다(이름 칸 아래 「예전 이름」). 구분을 지우면 그 이름으로 저장된 페이먼트는 이름 생김새로 짐작해 계산하므로, 쓰인 구분은 지우지 말고 이름만 바꿔 주세요.
             </small>
           </div>
           <label className="label" htmlFor="st-payDateReasons">지급희망일 사유</label>
@@ -156,7 +169,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <small className="muted"> 비워 두면 지금 대표 역할인 직원 이름({ceoName || "없음"})을 씁니다.</small>
           </span>
           <p className="full muted" style={{ margin: 0 }}>
-            결재란 이름은 옛 인트라넷에서 승인돼 결재 기록이 없는 페이먼트를 인쇄할 때만 쓰입니다. 새 시스템에서 승인한 건은 실제 승인한 사람 이름이 들어갑니다.
+            결재란 이름은 옛 인트라넷에서 승인돼 결재 기록이 없는 페이먼트를 인쇄할 때만 쓰입니다. 한 번 열어 본 페이먼트는 그때의 이름으로 굳어, 뒤에 담당자나 이 이름을 바꿔도 지난 문서는 그대로입니다. 새 시스템에서 승인한 건은 실제 승인한 사람 이름이 들어갑니다.
           </p>
           <Save />
         </form>
@@ -196,7 +209,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <label className="label" htmlFor="st-mailFrom">보내는 주소</label>
           <input id="st-mailFrom" name="mailFrom" type="email" defaultValue={st.mailFrom} maxLength={200} placeholder="비워 두면 메일 계정과 같음" />
           <label className="label" htmlFor="st-mailPrefix">제목 머리말</label>
-          <input id="st-mailPrefix" name="mailPrefix" defaultValue={st.mailPrefix} maxLength={50} placeholder={DEFAULTS.mailPrefix} />
+          <span>
+            <input id="st-mailPrefix" name="mailPrefix" defaultValue={st.mailPrefix} maxLength={50} placeholder={`[${st.siteName} 인트라넷]`} />
+            <small className="muted"> 따로 고쳐 저장하기 전에는 「화면」 묶음의 화면 이름을 따라갑니다.</small>
+          </span>
           <label className="label" htmlFor="st-siteUrl">인트라넷 주소</label>
           <span>
             <input id="st-siteUrl" name="siteUrl" defaultValue={st.siteUrl} maxLength={200} placeholder="https://..." style={{ width: "min(420px, 100%)" }} />
@@ -268,6 +284,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               ["perPayments", "페이먼트", st.perPayments],
               ["perCards", "법인카드", st.perCards],
               ["perPartners", "업체", st.perPartners],
+              ["perAudit", "변경 기록", st.perAudit],
             ] as const).map(([k, label, v]) => (
               <label key={k} className="inline">{label} <input name={k} type="number" min={5} max={200} defaultValue={v} required style={{ width: 80 }} /></label>
             ))}

@@ -26,6 +26,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const railCookie = (await cookies()).get("rail")?.value;
   const rail = railCookie === "mini" ? "mini" : "wide";
   const items = [
+    // 결재 대기는 PC 메뉴에도 둔다: 목록은 처음에 올해만 보여 주므로, 해가 바뀌면 지난 해에 올라온 결재 건을 여기서 찾는다 (사용자 결정 2026-12-10)
+    { href: "/inbox", label: "결재 대기", icon: "check" as const },
     { href: "/projects", label: "프로젝트", icon: "folder" as const },
     { href: "/payments", label: "페이먼트", icon: "pen" as const },
     { href: "/cards", label: "법인카드", icon: "card" as const },

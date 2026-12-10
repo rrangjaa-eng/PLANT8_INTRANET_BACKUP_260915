@@ -4,10 +4,12 @@ import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
 import { getSettings, saveSettings } from "@/lib/settings";
-import { checkTeams, linesOf, type Settings } from "@/lib/settingsRules";
+import { allSubteamsOf, checkTeams, linesOf, type Settings } from "@/lib/settingsRules";
 import { checkTaxRules, rulesOf } from "@/lib/taxFormula";
 import { checkReasons } from "@/lib/reasons";
-import { memberCountBySubteam } from "@/lib/repo/members";
+import { memberCountBySubteam, renameSubteam } from "@/lib/repo/members";
+import { audit } from "@/lib/audit";
+import { freezePayCalcs } from "@/lib/repo/payments";
 import { sendTestMail, smtpConfig } from "@/lib/mail";
 
 const SECTIONS = ["years", "teams", "payment", "mail", "login", "screen"] as const;
@@ -102,6 +104,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<P
         perPayments: per("perPayments", "페이먼트 목록 한 쪽 개수"),
         perCards: per("perCards", "법인카드 목록 한 쪽 개수"),
         perPartners: per("perPartners", "업체 목록 한 쪽 개수"),
+        perAudit: per("perAudit", "변경 기록 한 쪽 개수"),
       };
     }
   }
@@ -122,7 +125,11 @@ export async function saveSettingsAction(fd: FormData) {
     const sec = str(fd, "section") as Section;
     if (!SECTIONS.includes(sec)) redirect(withMsg("/settings", "저장할 묶음을 알 수 없습니다. 화면을 새로 열어 다시 해 주세요.", "error"));
     await inSection(sec, async () => {
-      const changed = await saveSettings(await readSection(sec, fd, await getSettings()), me);
+      const cur = await getSettings();
+      const patch = await readSection(sec, fd, cur);
+      // 세금 구분의 식·이름이 바뀌면, 바꾸기 전 식으로 계산한 금액을 먼저 적어 둔다 (이미 올린 페이먼트의 표시·금액이 달라지지 않게)
+      if (patch.taxRules && JSON.stringify(patch.taxRules) !== JSON.stringify(cur.taxRules)) await freezePayCalcs(cur.taxRules);
+      const changed = await saveSettings(patch, me);
       redirect(to(sec, changed.length ? `「${NAME[sec]}」 설정을 저장했습니다. 지금부터 적용됩니다.` : "바뀐 내용이 없습니다."));
     });
   }, "/settings");
@@ -142,6 +149,28 @@ export async function testMailAction(fd: FormData) {
           ? to("mail", `${addr} 로 시험 메일을 보냈습니다. 받은편지함(스팸함 포함)을 확인해 주세요.`)
           : to("mail", `시험 메일을 보내지 못했습니다. 메일 서버가 알려 준 까닭: ${r.error}`, "error"),
       );
+    });
+  }, "/settings");
+}
+
+/** 팀 이름 바꾸기: 설정의 팀 목록과 직원·프로젝트·법인카드에 적힌 팀 이름을 함께 바꾼다 */
+export async function renameTeamAction(fd: FormData) {
+  return run(fd, async () => {
+    const me = await requireAdminTeam();
+    await inSection("teams", async () => {
+      const cur = await getSettings();
+      const from = str(fd, "from", 45);
+      const next = text(fd, "to", 20, "새 팀 이름");
+      if (!cur.teams.includes(from)) throw new FormError("이름을 바꿀 팀을 골라 주세요.");
+      if (!next) throw new FormError("새 팀 이름을 적어 주세요.");
+      if (next === from) throw new FormError("지금 이름과 같습니다.");
+      if (allSubteamsOf(cur).includes(next)) throw new FormError(`「${next}」 팀이 이미 있습니다. 두 팀을 합치려면 「직원현황」에서 직원을 옮겨 주세요.`);
+      const bad = checkTeams([next]);
+      if (bad) throw new FormError(bad);
+      const n = await renameSubteam(from, next);
+      await saveSettings({ teams: cur.teams.map((t) => (t === from ? next : t)) }, me);
+      await audit(me, { kind: "setting", action: "수정", title: `팀 이름 바꾸기: ${from} → ${next}`, note: `직원 ${n.members}명, 팀장 ${n.leaders}명, 프로젝트 ${n.projects}건, 법인카드 ${n.cards}건에 적힌 팀 이름을 함께 바꿨습니다.` });
+      redirect(to("teams", `「${from}」 팀 이름을 「${next}」(으)로 바꿨습니다. 직원 ${n.members}명, 프로젝트 ${n.projects}건, 법인카드 ${n.cards}건에 적힌 이름도 함께 바꿨습니다.`));
     });
   }, "/settings");
 }

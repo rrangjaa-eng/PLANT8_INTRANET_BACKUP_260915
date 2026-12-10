@@ -13,6 +13,7 @@ import {
 const BASE = "/settings/categories";
 const at = (c1: number) => `${BASE}?c1=${c1}`;
 const FIXED = "「기타」는 직접 적는 칸을 여는 고정 분류라 바꾸거나 지우거나 사용 중지할 수 없습니다.";
+const RENAMED = (n: number) => `이 이름이 적혀 있던 견적 줄·법인카드 내역 ${n.toLocaleString("ko-KR")}건도 새 이름으로 바꿨습니다. 대표 최종 승인이 끝난 프로젝트와 이름을 직접 적은 줄은 그대로 둡니다.`;
 const KEPT = "이미 적은 견적 줄·법인카드 내역은 그대로 남고, 새로 고르는 칸에서만 빠집니다.";
 
 function nameOf(fd: FormData, label: string): string {
@@ -46,9 +47,9 @@ export async function renameCate1Action(fd: FormData) {
     if (title === cur.cate_title) redirect(withMsg(at(cur.cate_num), "바뀐 내용이 없습니다."));
     const dup = await cate1ByTitle(title);
     if (dup && dup.cate_num !== cur.cate_num) throw new FormError(`대분류 「${title}」${josa(String(title), "은는")} 이미 있습니다.`);
-    await renameCate1(cur.cate_num, title);
-    await audit(me, { kind: "category", action: "수정", num: cur.cate_num, title: `대분류 ${title}`, before: cur, after: { ...cur, cate_title: title } });
-    redirect(withMsg(at(cur.cate_num), "대분류 이름을 바꿨습니다. 이미 적은 견적 줄·법인카드 내역의 이름은 그대로 둡니다."));
+    const moved = await renameCate1(cur.cate_num, cur.cate_title, title);
+    await audit(me, { kind: "category", action: "수정", num: cur.cate_num, title: `대분류 ${title}`, before: cur, after: { ...cur, cate_title: title }, note: moved ? `견적 줄·법인카드 내역 ${moved}건의 이름도 함께 바꿈` : undefined });
+    redirect(withMsg(at(cur.cate_num), `대분류 이름을 바꿨습니다. ${RENAMED(moved)}`));
   }, BASE);
 }
 
@@ -100,9 +101,9 @@ export async function saveCate2(fd: FormData) {
     const align = orderOf(fd);
     if (title !== cur.SUBCATE_TIT && (await dupCate2(c1, title, cur.NUM))) throw new FormError(`같은 대분류에 소분류 「${title}」${josa(String(title), "이가")} 이미 있습니다.`);
     if (title === cur.SUBCATE_TIT && align === Number(cur.SUBCATE_ALIGN ?? 0)) redirect(withMsg(at(c1), "바뀐 내용이 없습니다."));
-    await updateCate2(cur.NUM, title, align);
-    await audit(me, { kind: "category", action: "수정", num: cur.NUM, title: `소분류 ${title}`, before: { SUBCATE_TIT: cur.SUBCATE_TIT, SUBCATE_ALIGN: cur.SUBCATE_ALIGN }, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align } });
-    redirect(withMsg(at(c1), `소분류 「${title}」${josa(String(title), "을를")} 저장했습니다.`));
+    const moved = await updateCate2(cur.NUM, cur.SUBCATE_TIT, title, align);
+    await audit(me, { kind: "category", action: "수정", num: cur.NUM, title: `소분류 ${title}`, before: { SUBCATE_TIT: cur.SUBCATE_TIT, SUBCATE_ALIGN: cur.SUBCATE_ALIGN }, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align }, note: moved ? `견적 줄·법인카드 내역 ${moved}건의 이름도 함께 바꿈` : undefined });
+    redirect(withMsg(at(c1), `소분류 「${title}」${josa(String(title), "을를")} 저장했습니다.${title === cur.SUBCATE_TIT ? "" : ` ${RENAMED(moved)}`}`));
   }, BASE);
 }
 

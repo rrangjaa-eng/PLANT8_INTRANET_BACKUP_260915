@@ -1,6 +1,6 @@
 import { showDate } from "@/lib/dates";
 import { won } from "@/lib/form";
-import { advanceOf, yearOfDate } from "@/lib/carryRules";
+import { advanceOf, baseYearOf } from "@/lib/carryRules";
 import { getCarry } from "@/lib/repo/carry";
 import { parseInvoices, type Project } from "@/lib/repo/projects";
 
@@ -8,7 +8,7 @@ import { parseInvoices, type Project } from "@/lib/repo/projects";
 export async function CarryNote({ p }: { p: Project }) {
   const c = await getCarry(p.pro_num);
   if (!c?.to_year) return null;
-  const advance = advanceOf(parseInvoices(p), c.to_year, yearOfDate(p.project_edate));
+  const advance = advanceOf(parseInvoices(p), c.to_year, baseYearOf(p.project_edate, p.project_name));
   return (
     <div className="flash carry-note" role="note">
       <b>이월</b> · 이 프로젝트는 {c.to_year}년 프로젝트 목록에 나옵니다.

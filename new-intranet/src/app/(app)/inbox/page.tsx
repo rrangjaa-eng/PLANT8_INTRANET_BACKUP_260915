@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/session";
 import { sp, won } from "@/lib/form";
 import { showDate, showDates, toIso } from "@/lib/dates";
 import { isAdminTeam, isCeo, requestLevel } from "@/lib/roles";
-import { LINE_STATUS, paymentActions, isLoss, rateText, projectActions, type PaymentAction, type ProjectAction } from "@/lib/rules";
+import { LINE_STATUS, paymentActions, isLoss, rateText, projectActions, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
 import { getSettings } from "@/lib/settings";
 import { gapText, payGap } from "@/lib/payAmount";
 import { shownName } from "@/lib/projectCode";
@@ -75,13 +75,18 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     for (const p of proLists[i].list)
       if (projectActions(me, p, leaderOf(leaders, p.subteam), Number(p.writer_gone) === 1).includes(s.action) && !pros.some((x) => x.p.pro_num === p.pro_num)) pros.push({ p, action: s.action, label: s.label });
   });
+  // 관리팀에게만: 담당 팀에 팀장이 없어 팀장 승인에서 멈춘 프로젝트. 직원현황에서 팀장을 지정해야 이어진다 (사용자 결정 2026-12-10)
+  const stuck: ProjectRow[] = [];
+  if (adminTeam) proSteps.forEach((s, i) => {
+    if (s.confirm === "A") for (const p of proLists[i].list) if (stuckNoLeader(p, leaderOf(leaders, p.subteam))) stuck.push(p);
+  });
   const why = await dateReasons(pays.map((x) => x.p.num));
   const writerName = new Map(writers.map((w) => [w.neo_id, w.neo_name]));
-  const nothing = !pays.length && !pros.length && !returned.list.length;
+  const nothing = !pays.length && !pros.length && !returned.list.length && !stuck.length;
 
   /** 지급요청 카드 한 장 */
   const payCard = ({ p, show }: (typeof pays)[number]) => {
-              const gap = payGap(st.taxRules, p.tax, p.exec_sum, p.pay_money);
+              const gap = payGap(st.taxRules, p.tax, p.exec_sum, p.pay_money, p.frozen_pay);
               return (
               <li key={p.num} className="m-card">
                 <div className="mc-top"><span className="mc-no">P.NO {p.num}</span><b className="mc-money">{won(p.pay_money) || p.pay_money}원</b></div>
@@ -170,6 +175,22 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
             })}
           </ul>
           {proMore && <p className="muted">한 번에 {MAX}건까지만 보입니다. 나머지는 <Link href="/projects">프로젝트 목록</Link>의 「승인 구분」으로 찾아 주세요.</p>}
+        </section>
+      )}
+
+      {stuck.length > 0 && (
+        <section aria-labelledby="inbox-stuck">
+          <h2 id="inbox-stuck">팀장이 없어 멈춘 프로젝트 <span className="count">{stuck.length}건</span></h2>
+          <p className="muted">담당 팀에 팀장이 없어 팀장 승인에서 멈춰 있습니다. <Link href="/members">직원현황</Link>에서 그 팀의 팀장을 지정하면 팀장 승인부터 이어집니다.</p>
+          <ul className="m-list">
+            {stuck.map((p) => (
+              <li key={p.pro_num} className="m-card">
+                <div className="mc-top"><span className="mc-no">{p.subteam || "팀 없음"}</span><span className="mc-no">{showDates(p.project_date)}</span></div>
+                <Link className="mc-title" href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link>
+                <p className="mc-state"><span className="chip danger">팀장 없음</span> 등록자 {writerName.get(p.writeid ?? "") ?? p.writeid}</p>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

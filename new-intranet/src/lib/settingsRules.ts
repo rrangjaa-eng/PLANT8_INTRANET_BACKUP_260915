@@ -9,7 +9,7 @@ import { checkTaxRules, defaultRuleFor, OTHER_INCOME, rulesOf, type TaxRule } fr
 import { josa } from "./josa";
 
 export type Settings = {
-  /** 목록 년도 칸의 첫 해. null = 자료가 있는 가장 이른 해 */
+  /** 목록 년도 칸의 첫 해. null = 자료가 있는 해부터 */
   yearFrom: number | null;
   /** 목록 년도 칸의 마지막 해. null = 내년 */
   yearTo: number | null;
@@ -41,6 +41,8 @@ export type Settings = {
   perPayments: number;
   perCards: number;
   perPartners: number;
+  /** 변경 기록 한 쪽 줄 수 */
+  perAudit: number;
   siteName: string;
 };
 
@@ -71,6 +73,7 @@ export const DEFAULTS: Settings = {
   perPayments: 20,
   perCards: 20,
   perPartners: 30,
+  perAudit: 50,
   siteName: "PLANT8",
 };
 
@@ -131,6 +134,7 @@ export function parseSettings(raw: Record<string, string>): Settings {
   const d = DEFAULTS;
   const s = (k: keyof Settings) => raw[k];
   const taxRules = taxRulesOf(raw);
+  const siteName = (s("siteName") ?? "").trim() || d.siteName;
   return {
     yearFrom: intIn(s("yearFrom"), 2000, 2100),
     yearTo: intIn(s("yearTo"), 2000, 2100),
@@ -142,7 +146,8 @@ export function parseSettings(raw: Record<string, string>): Settings {
     payDateReasons: listOrEmpty(s("payDateReasons")) ?? d.payDateReasons,
     rejectReasons: listOrEmpty(s("rejectReasons")) ?? d.rejectReasons,
     mailOn: s("mailOn") === undefined ? d.mailOn : s("mailOn") !== "N",
-    mailPrefix: s("mailPrefix") ?? d.mailPrefix,
+    // 머리말을 따로 저장한 적이 없으면 화면 이름을 따라간다 (화면 이름만 바꾸고 메일 제목은 옛 이름으로 나가지 않게)
+    mailPrefix: s("mailPrefix") ?? `[${siteName} 인트라넷]`,
     smtpHost: s("smtpHost") ?? d.smtpHost,
     smtpPort: intIn(s("smtpPort"), 1, 65535) ?? d.smtpPort,
     smtpUser: s("smtpUser") ?? d.smtpUser,
@@ -155,7 +160,8 @@ export function parseSettings(raw: Record<string, string>): Settings {
     perPayments: intIn(s("perPayments"), 5, 200) ?? d.perPayments,
     perCards: intIn(s("perCards"), 5, 200) ?? d.perCards,
     perPartners: intIn(s("perPartners"), 5, 200) ?? d.perPartners,
-    siteName: (s("siteName") ?? "").trim() || d.siteName,
+    perAudit: intIn(s("perAudit"), 5, 200) ?? d.perAudit,
+    siteName,
   };
 }
 
@@ -186,11 +192,21 @@ export function checkTeams(teams: string[]): string {
   return "";
 }
 
-/** 목록 년도 칸: 첫 해~마지막 해. 정하지 않은 쪽은 자료의 가장 이른 해 / 내년. 올해는 항상 들어간다. */
-export function yearList(s: Pick<Settings, "yearFrom" | "yearTo">, thisYear: number, dataMin: number | null): string[] {
-  const from = Math.min(s.yearFrom ?? dataMin ?? thisYear, thisYear);
+/**
+ * 목록 년도 칸.
+ *   - 설정의 첫 해~마지막 해는 이어서 나온다. 정하지 않은 쪽은 올해 / 내년. 올해는 항상 들어간다.
+ *   - 자료(프로젝트)가 있는 해는 마지막 해보다 뒤라도 나온다 (내후년 행사·이월한 프로젝트를 고를 수 있어야 한다).
+ *   - 첫 해를 정하지 않았으면 그보다 앞선 해는 자료가 있는 해만 나온다 (자료 없는 빈 해가 끼지 않게).
+ *   - 지금 보고 있는 해(picked)는 칸에 없어도 넣는다 (칸이 「전체」로 잘못 보이지 않게).
+ */
+export function yearList(s: Pick<Settings, "yearFrom" | "yearTo">, thisYear: number, dataYears: number[], picked?: string | number | null): string[] {
+  const from = Math.min(s.yearFrom ?? thisYear, thisYear);
   const to = Math.max(s.yearTo ?? thisYear + 1, thisYear);
-  return Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
+  const set = new Set<number>(Array.from({ length: to - from + 1 }, (_, i) => from + i));
+  for (const y of dataYears) if (Number.isInteger(y) && y >= 2000 && y <= 2100 && (y > to || (y < from && s.yearFrom === null))) set.add(y);
+  const p = Number(picked);
+  if (picked !== null && picked !== undefined && /^\d{4}$/.test(String(picked)) && p >= 2000 && p <= 2100) set.add(p);
+  return [...set].sort((a, b) => a - b).map(String);
 }
 
 export const allSubteamsOf = (s: Pick<Settings, "teams">): string[] => [...MGMT_SUBTEAMS, ...s.teams];

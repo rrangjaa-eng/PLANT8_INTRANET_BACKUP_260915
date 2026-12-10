@@ -247,11 +247,24 @@ export const getCate1 = (num: number) => one<Cate1>(`${CATE1_SELECT} WHERE C.cat
 export const getCate2 = (num: number) => one<Cate2>(`${CATE2_SELECT} WHERE C.NUM = ?`, [num]);
 export const cate1ByTitle = (title: string) => one<Cate1>(`${CATE1_SELECT} WHERE C.cate_title = ? LIMIT 1`, [title]);
 export const insertCate1 = (title: string) => exec("INSERT INTO REPORT_CATEGORY1 (cate_title) VALUES (?)", [title]);
-/** 대분류 이름을 바꾸면 소분류 표에 복사돼 있는 대분류 이름도 같이 바꾼다 */
-export const renameCate1 = (num: number, title: string) =>
+/**
+ * 견적 줄·법인카드 내역에 복사해 둔 분류 이름을 새 이름으로 바꾼다 (바꾸기 전 이름이 그대로 적혀 있는 것만. 직접 적은 이름은 건드리지 않는다).
+ * 대표 최종 승인이 끝난 프로젝트의 줄·법인카드 내역은 그대로 둔다: 끝난 문서는 다시 뽑아도 그때와 같아야 한다.
+ * 이렇게 하지 않으면 줄의 고르는 칸은 새 이름, 거르개·완료보고서는 옛 이름으로 갈린다. 돌려주는 값: 바꾼 건수
+ */
+async function renameCopied(level: 1 | 2, num: number, from: string, to: string, c: Db): Promise<number> {
+  const col = level === 1 ? "cate1" : "cate2";
+  const open = (key: string) => `NOT EXISTS (SELECT 1 FROM fone_project P WHERE P.pro_num = ${key} AND P.confirm_ceo = 'Y')`;
+  const a = await exec(`UPDATE QUOTATION_LINE SET ${col}_name = ? WHERE ${col}_num = ? AND TRIM(${col}_name) = ? AND ${open("QUOTATION_LINE.pro_num")}`, [to, num, from.trim()], c);
+  const b = await exec(`UPDATE CARD_USED SET ${col}_name = ? WHERE ${col}_num = ? AND TRIM(${col}_name) = ? AND ${open("CARD_USED.event_num")}`, [to, num, from.trim()], c);
+  return a.affectedRows + b.affectedRows;
+}
+/** 대분류 이름을 바꾸면 소분류 표에 복사돼 있는 대분류 이름과, 줄·법인카드 내역에 적힌 이름도 같이 바꾼다. 돌려주는 값: 함께 바꾼 줄·내역 건수 */
+export const renameCate1 = (num: number, from: string, title: string) =>
   tx(async (c) => {
     await exec("UPDATE REPORT_CATEGORY1 SET cate_title = ? WHERE cate_num = ?", [title, num], c);
     await exec("UPDATE REPORT_CATEGORY2 SET CATE_TIT = ? WHERE CATE_NUM = ?", [title, String(num)], c);
+    return renameCopied(1, num, from, title, c);
   });
 export const cate2CountOf = async (cate1: number) =>
   Number((await one<{ n: number }>("SELECT COUNT(*) n FROM REPORT_CATEGORY2 WHERE CATE_NUM = ?", [String(cate1)]))?.n ?? 0);
@@ -265,8 +278,12 @@ export const insertCate2 = (c1: Cate1, title: string, align: number) =>
   exec("INSERT INTO REPORT_CATEGORY2 (CATE_TIT, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN, CATE_DIVISION) VALUES (?, ?, ?, ?, 'other')", [
     c1.cate_title, String(c1.cate_num), title, align,
   ]);
-export const updateCate2 = (num: number, title: string, align: number) =>
-  exec("UPDATE REPORT_CATEGORY2 SET SUBCATE_TIT = ?, SUBCATE_ALIGN = ? WHERE NUM = ?", [title, align, num]);
+/** 돌려주는 값: 이름이 바뀌어 함께 바꾼 줄·법인카드 내역 건수 */
+export const updateCate2 = (num: number, from: string, title: string, align: number) =>
+  tx(async (c) => {
+    await exec("UPDATE REPORT_CATEGORY2 SET SUBCATE_TIT = ?, SUBCATE_ALIGN = ? WHERE NUM = ?", [title, align, num], c);
+    return title === from ? 0 : renameCopied(2, num, from, title, c);
+  });
 export const deleteCate2 = (num: number) => deleteCate(2, "DELETE FROM REPORT_CATEGORY2 WHERE NUM = ?", num);
 export async function usageOfCate(level: 1 | 2, num: number): Promise<number> {
   const col = level === 1 ? "cate1_num" : "cate2_num";

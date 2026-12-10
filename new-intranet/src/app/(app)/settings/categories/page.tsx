@@ -31,7 +31,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
       <Flash q={q} />
       <p className="muted">
         견적 줄과 법인카드 내역에서 고르는 대분류·소분류입니다.
-        이름을 바꿔도 이미 적은 줄의 이름은 그대로 두고, 쓰이고 있는 분류는 지울 수 없습니다.
+        이름을 바꾸면 그 이름이 적혀 있던 줄·법인카드 내역도 새 이름으로 바뀝니다(대표 최종 승인이 끝난 프로젝트는 그대로). 쓰이고 있는 분류는 지울 수 없습니다.
         더 쓰지 않는 분류는 「사용 중지」를 누르면 새로 고르는 칸에서 빠집니다. 이미 적은 줄은 그대로 남고, 「다시 사용」으로 되돌릴 수 있습니다.
       </p>
       <div className="panel">

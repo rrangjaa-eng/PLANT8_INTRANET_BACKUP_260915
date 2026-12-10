@@ -25,6 +25,17 @@ export function yearOfDate(v: string | null | undefined): number | null {
   return y >= 1990 && y <= 2100 ? y : null;
 }
 
+/**
+ * 이월을 빼고 본 프로젝트의 해: 행사 시작일의 해, 없으면 번호 앞 두 자리의 해([26057] → 2026).
+ * 목록이 프로젝트의 해를 정하는 규칙(repo/extraTables.baseYearSql)과 같다. 이월 후보·이월 단추도 이 해를 쓴다.
+ */
+export function baseYearOf(edate: string | null | undefined, name: string | null | undefined): number | null {
+  const y = yearOfDate(edate);
+  if (y) return y;
+  const m = String(name ?? "").trim().match(/^\[(\d{5,})\]/);
+  return m ? 2000 + Number(m[1].slice(0, 2)) : null;
+}
+
 export const toInvoices = (raw: RawInvoice[]): Invoice[] =>
   raw.map((r) => ({ amount: leadingAmount(r.money), date: r.date.trim(), year: yearOfDate(r.date) })).filter((i) => i.amount !== 0);
 

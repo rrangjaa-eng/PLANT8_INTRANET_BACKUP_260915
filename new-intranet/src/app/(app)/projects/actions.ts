@@ -10,7 +10,7 @@ import { isAdminTeam, isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { canDeleteProject, canEditProject, projectActions, type ProjectAction } from "@/lib/rules";
+import { canDeleteProject, canEditProject, projectActions, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
   childCounts, copyProject, deleteProject, getProject, insertProject, ledgerCount, PROJECT_VER, resetProjectFlags, setProjectFlag, splitProjectDate, updateProject, writerGone,
@@ -19,6 +19,7 @@ import {
 import { clientByCode } from "@/lib/repo/masters";
 import { listCode, splitCode } from "@/lib/projectCode";
 import { getCarry, setCarry } from "@/lib/repo/carry";
+import { baseYearOf } from "@/lib/carryRules";
 
 async function readProject(fd: FormData, me: Member, cur: Project | undefined): Promise<ProjectInput> {
   const clientCode = text(fd, "client", 45, "클라이언트");
@@ -149,7 +150,13 @@ export async function saveProject(fd: FormData) {
         redirect(withMsg(list, `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 이월 표시는 지웠습니다. (${cur.project_name ?? ""})`));
       }
       const shown = carry?.to_year ? "/projects" + qs({ gyear: String(carry.to_year) }) : list;
-      redirect(withMsg(shown, `프로젝트를 수정했습니다. (${cur.project_name ?? ""})`));
+      // 행사일을 다른 해로 옮겼으면 번호는 그대로이고 목록의 해만 바뀐다는 것을 알려 준다 (번호는 한 번 받으면 못 바꾼다)
+      const beforeYear = baseYearOf(cur.project_edate, cur.project_name);
+      const moved = !carry?.to_year && eventYear && beforeYear && eventYear !== beforeYear;
+      const { code } = splitCode(cur.project_name);
+      redirect(withMsg(shown, moved
+        ? `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 ${eventYear}년 목록에 나옵니다.${code ? ` 프로젝트 번호 [${code}]는 그대로입니다.` : ""} (${cur.project_name ?? ""})`
+        : `프로젝트를 수정했습니다. (${cur.project_name ?? ""})`));
     }
     if (!(await firstTime(fd))) redirect(withMsg(list, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const made = await insertProject(v, me.neo_id, invoices);
@@ -182,8 +189,13 @@ export async function projectApprove(fd: FormData) {
       if (action in STEP || action === "ceoCancel") {
         if (already(p, action)) redirect(withMsg(back, "이미 처리된 승인입니다. 화면을 새로 불러왔습니다."));
       }
+      if (action === "admin" && stuckNoLeader(p, leader))
+        throw new FormError(`담당 팀(${(p.subteam ?? "").trim() || "팀 없음"})에 팀장이 없어 팀장 승인에서 멈춰 있습니다. 「직원현황」에서 그 팀의 팀장을 지정하면 팀장 승인부터 이어집니다.`);
       throw new FormError("지금은 이 승인을 할 수 없습니다. 앞 단계 승인이 끝났는지 확인해 주세요.");
     }
+    // 팀장이 없는 팀은 승인요청부터 막는다 (페이먼트와 같게. 사용자 결정 2026-12-10)
+    if (action === "manager" && !leader)
+      throw new FormError(`담당 팀(${(p.subteam ?? "").trim() || "팀 없음"})에 결재할 팀장이 없어 승인요청할 수 없습니다. 관리팀에 「직원현황」에서 팀장 지정을 요청해 주세요.`);
     const ok =
       action === "ceoCancel"
         ? await resetProjectFlags(proNum, me)

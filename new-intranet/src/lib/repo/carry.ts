@@ -1,6 +1,6 @@
 import { exec, nowKst, one, rows } from "../db";
 import type { Member } from "../roles";
-import { yearSql } from "./extraTables";
+import { baseYearSql, yearSql } from "./extraTables";
 
 /** 프로젝트 이월 (사용자 결정 2026-11-26). 규칙은 lib/carryRules.ts */
 export type Carry = { pro_num: number; to_year: number | null; kept_year: number | null; by_name: string; updated_at: string };
@@ -15,7 +15,7 @@ export async function projectYearOf(proNum: number): Promise<number | null> {
   return r?.y ? Number(r.y) : null;
 }
 
-/** 이월 확정(toYear) 또는 되돌리기(null). 「올해에 둠」 표시는 함께 지운다 */
+/** 이월 확정(toYear) 또는 되돌리기(null). 「그 해에 둠」 표시는 함께 지운다 */
 export async function setCarry(proNum: number, toYear: number | null, actor: Member) {
   await exec(
     `INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?,?,NULL,?,?,?)
@@ -24,7 +24,7 @@ export async function setCarry(proNum: number, toYear: number | null, actor: Mem
   );
 }
 
-/** 이월 후보에서 「올해에 둠」(year) 또는 다시 후보로(null) */
+/** 이월 후보에서 「그 해에 둠」(year) 또는 다시 후보로(null) */
 export async function setKept(proNum: number, year: number | null, actor: Member) {
   await exec(
     `INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?,NULL,?,?,?,?)
@@ -51,6 +51,7 @@ export type CarryRow = {
 /**
  * 이월 후보 화면에 쓸 줄: 그 해(year)에 속한 견적 있는 프로젝트(후보인지는 화면이 그 해 말까지 발행한 계산서로 가린다),
  * 그리고 그 해를 지나 뒤 해로 이월된 것(두 해 연속 넘겨도 첫 해 화면에 「이월 확정」으로 남는다).
+ * 프로젝트의 해는 목록과 같은 기준이다: 행사일이 없으면 번호 앞 두 자리의 해.
  */
 export async function listCarry(year: number): Promise<CarryRow[]> {
   return rows<CarryRow>(
@@ -59,8 +60,8 @@ export async function listCarry(year: number): Promise<CarryRow[]> {
      FROM fone_project p
      LEFT JOIN (SELECT pro_num, SUM(quo_expect) expect_total FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
      LEFT JOIN app_project_carry c ON c.pro_num = p.pro_num
-     WHERE (COALESCE(c.to_year, YEAR(p.project_edate)) = ? AND COALESCE(s.expect_total, 0) > 0)
-        OR (c.to_year > ? AND YEAR(p.project_edate) <= ?)
+     WHERE (COALESCE(c.to_year, ${baseYearSql("p.")}) = ? AND COALESCE(s.expect_total, 0) > 0)
+        OR (c.to_year > ? AND ${baseYearSql("p.")} <= ?)
      ORDER BY p.project_edate ASC, p.pro_num ASC`,
     [year, year, year],
   );

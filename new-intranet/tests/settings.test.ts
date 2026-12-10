@@ -30,10 +30,20 @@ describe("설정 읽기", () => {
 });
 
 describe("목록 년도", () => {
-  it("년도 칸: 정하지 않으면 자료의 첫 해 ~ 내년, 올해는 항상 포함", () => {
-    expect(yearList({ yearFrom: null, yearTo: null }, 2026, 2024)).toEqual(["2024", "2025", "2026", "2027"]);
-    expect(yearList({ yearFrom: 2030, yearTo: 2020 }, 2026, null)).toEqual(["2026"]);
-    expect(yearList({ yearFrom: 2025, yearTo: 2029 }, 2026, 2019)).toEqual(["2025", "2026", "2027", "2028", "2029"]);
+  it("년도 칸: 정하지 않으면 올해·내년 + 프로젝트가 있는 해만 (빈 해는 건너뜀)", () => {
+    expect(yearList({ yearFrom: null, yearTo: null }, 2026, [2019, 2025, 2026])).toEqual(["2019", "2025", "2026", "2027"]);
+    expect(yearList({ yearFrom: null, yearTo: null }, 2026, [])).toEqual(["2026", "2027"]);
+  });
+  it("년도 칸: 첫 해·마지막 해를 정하면 그 사이는 이어서, 마지막 해 뒤라도 프로젝트가 있는 해는 늘 나온다", () => {
+    expect(yearList({ yearFrom: 2025, yearTo: 2027 }, 2026, [2019, 2029])).toEqual(["2025", "2026", "2027", "2029"]);
+    expect(yearList({ yearFrom: 2030, yearTo: 2020 }, 2026, [])).toEqual(["2026"]);
+    // 해가 바뀌어도 올해는 항상 들어 있다
+    expect(yearList({ yearFrom: 2025, yearTo: 2027 }, 2028, [])).toEqual(["2025", "2026", "2027", "2028"]);
+  });
+  it("년도 칸: 주소로 고른 해는 목록에 없어도 보여 준다 (엉뚱한 값은 무시)", () => {
+    expect(yearList({ yearFrom: null, yearTo: null }, 2026, [], "2021")).toEqual(["2021", "2026", "2027"]);
+    expect(yearList({ yearFrom: null, yearTo: null }, 2026, [], "all")).toEqual(["2026", "2027"]);
+    expect(yearList({ yearFrom: null, yearTo: null }, 2026, [1999, 20260], "99999")).toEqual(["2026", "2027"]);
   });
 });
 
