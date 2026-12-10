@@ -121,7 +121,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       <tr key={p.num}>
         <td className="nowrap">{p.num}</td>
         <td className="wrap ev"><Link href={`/projects/${p.pro_num}/lines`}>{shownName(p.project_name)}</Link></td>
-        <td className="wrap"><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</PopLink></td>
+        <td className="co" title={(p.com_name ?? "").trim() || undefined}><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</PopLink></td>
         <td className="nowrap">{showDate(p.app_date)}</td>
         <td className="dates">{dateLines(p.project_date)}</td>
         <td className="n">{won(p.pay_money) || p.pay_money}{gap ? <span className="sub gap" title="지급 금액이 묶인 줄의 실행가(세금 포함)와 다릅니다">실행가와 다름 {gapText(gap)}</span> : null}</td>
@@ -172,7 +172,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
           <div className="tbl-wrap inbox-pc">
             <table>
               <thead>
-                <tr><th>P.NO</th><th>행사명</th><th>업체(페이먼트)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th>지급희망일</th><th>지급예정일</th><th>등록자</th><th className="c">결재</th></tr>
+                <tr><th>P.NO</th><th>행사명</th><th className="co">업체(페이먼트)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th>지급희망일</th><th>지급예정일</th><th>등록자</th><th className="c">결재</th></tr>
               </thead>
               <tbody>{pays.map(payRow)}</tbody>
             </table>
@@ -299,13 +299,13 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
           <p className="muted inbox-pc">페이먼트를 열어 사유를 보고 고친 뒤 다시 승인요청해 주세요.</p>
           <div className="tbl-wrap inbox-pc">
             <table>
-              <thead><tr><th>P.NO</th><th>행사명</th><th>업체(페이먼트)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th className="c">반려</th></tr></thead>
+              <thead><tr><th>P.NO</th><th>행사명</th><th className="co">업체(페이먼트)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th className="c">반려</th></tr></thead>
               <tbody>
                 {returned.list.map((p) => (
                   <tr key={p.num}>
                     <td className="nowrap">{p.num}</td>
                     <td className="wrap ev"><Link href={`/projects/${p.pro_num}/lines`}>{shownName(p.project_name)}</Link></td>
-                    <td className="wrap"><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</PopLink></td>
+                    <td className="co" title={(p.com_name ?? "").trim() || undefined}><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</PopLink></td>
                     <td className="nowrap">{showDate(p.app_date)}</td>
                     <td className="dates">{dateLines(p.project_date)}</td>
                     <td className="n">{won(p.pay_money) || p.pay_money}</td>
