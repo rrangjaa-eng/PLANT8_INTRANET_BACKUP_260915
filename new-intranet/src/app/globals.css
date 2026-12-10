@@ -510,6 +510,9 @@ td.n.plus { color: #1e7a12; }
 .inbox .inbox-m { display: none; }
 /* 긴 행사명(밑줄로 이어진 영문)이 칸을 밀어 표가 옆으로 넘치지 않게 */
 .inbox-pc td.wrap.ev { overflow-wrap: anywhere; }
+/* 업체 칸은 좁게 두고 넘치는 이름은 말줄임표로(전체 이름은 마우스를 올리면 보인다, 사용자 요청 2026-12-10) */
+.inbox-pc th.co { width: 150px; }
+.inbox-pc td.co { width: 150px; max-width: 150px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .inbox section { display: flex; flex-direction: column; gap: 8px; }
 .inbox h2 { margin: 0; }
 .inbox h2 .count { font-weight: 400; color: var(--muted); font-size: 12px; margin-left: 4px; }
