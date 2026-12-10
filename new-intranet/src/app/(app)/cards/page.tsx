@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, withMsg, won } from "@/lib/form";
 import { toIso } from "@/lib/dates";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
-import { CARD_GENERAL, CARD_SORT, cardTeamOptions, cardUserOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
+import { CARD_GENERAL, CARD_SORT, cardTeamOptions, cardUserOptions, cardYearOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
 import { eventDateOf, getProject } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
@@ -27,7 +27,11 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const me = await requireUser();
   const q = sp(await searchParams);
   const PER = (await getSettings()).perCards;
+  const thisYear = new Date(Date.now() + 9 * 3600e3).getUTCFullYear();
   const f: CardFilter = {
+    // 년도(사용일 기준): 처음 열면 올해, 「전체」는 all (사용자 결정 2026-12-10).
+    // 한 행사의 내역만 보거나 기간을 넣었으면 년도 칸과 상관없이 모든 해에서 찾는다 (프로젝트·페이먼트 목록과 같게)
+    year: idOf(q.event_num) || toIso(q.start_date) || toIso(q.end_date) ? "all" : q.year === undefined ? String(thisYear) : /^\d{4}$/.test(q.year) ? q.year : "all",
     event_num: idOf(q.event_num) ? String(idOf(q.event_num)) : undefined,
     team: q.team,
     date_type: q.date_type,
@@ -41,11 +45,12 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   };
   const sort = parseSort(q, CARD_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
-  const [{ list, total, money }, cards, teams, users, eventRaw] = await Promise.all([
+  const [{ list, total, money }, cards, teams, users, years, eventRaw] = await Promise.all([
     listCardUses(f, me, (page - 1) * PER, PER, sort),
     listCards(),
     cardTeamOptions(me),
     cardUserOptions(me),
+    cardYearOptions(me, thisYear, f.year === "all" ? undefined : f.year),
     f.event_num ? getProject(Number(f.event_num)) : undefined,
   ]);
   // 볼 수 없는 프로젝트 번호로 들어오면 「#번호만 보는 중」처럼 그 번호가 있는 듯 보이지 않게, 권한 안내와 함께 전체 목록으로 보낸다
@@ -57,7 +62,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/cards" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/cards" + qs({ ...params, page });
-  const filtered = Object.values(f).some((v) => v && v !== "used_date");
+  const filtered = Object.entries(f).some(([k, v]) => (k === "year" ? v !== String(thisYear) : v && v !== "used_date"));
   const teamOptions = [...new Set([...teams, f.team ?? ""].filter(Boolean))];
   const eventLocked = !!event && projectLocked(event);
   return (
@@ -69,6 +74,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       <Flash q={q} />
       <FilterFold id="ff-cards" on={filtered} />
       <form className="panel filters one" method="get">
+        <label>년도<select name="year" defaultValue={f.year}><option value="all">전체</option>{years.map((y) => <option key={y}>{y}</option>)}</select></label>
         <label>구분<select name="kind" defaultValue={f.kind ?? ""}><option value="">전체</option><option value="event">행사관련 사용내역</option>{CARD_GENERAL.map((k) => <option key={k}>{k}</option>)}</select></label>
         <label>사용한 팀<select name="team" defaultValue={f.team ?? ""}><option value="">전체</option>{teamOptions.map((t) => <option key={t}>{t}</option>)}</select></label>
         <label>날짜 기준<select name="date_type" defaultValue={f.date_type ?? "used_date"}><option value="used_date">사용일</option><option value="app_date">등록일</option></select></label>

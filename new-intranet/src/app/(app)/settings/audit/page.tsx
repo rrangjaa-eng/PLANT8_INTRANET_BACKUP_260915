@@ -10,11 +10,11 @@ import { ACTIONS, fieldLabel, KIND_LABEL, parseDetail } from "@/lib/auditLabels"
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { managerLabel } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
 export const metadata = { title: "변경 기록" };
 
-const PER = 50;
 const CHIP: Record<string, string> = { 삭제: "bad", 반려: "bad", "로그인 실패": "bad", "기록 실패": "bad", 추가: "ok", 승인: "ok" };
 /** 저장된 값을 화면의 말로: 직원의 결재 역할은 「기획2팀」이 아니라 「기획2팀 팀장」 (U-21) */
 const shown = (kind: string, key: string, v: string) => (kind === "member" && key === "neo_manager" && v ? managerLabel(v) : v);
@@ -23,6 +23,7 @@ const blank = (v: string) => (v === "" ? <span className="muted">(빈칸)</span>
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdminTeam();
   const q = sp(await searchParams);
+  const PER = (await getSettings()).perAudit;
   const kind = q.kind && q.kind in KIND_LABEL ? q.kind : "";
   const f: AuditFilter = {
     kind,

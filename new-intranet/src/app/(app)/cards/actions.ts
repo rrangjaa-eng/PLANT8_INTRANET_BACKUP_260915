@@ -6,7 +6,9 @@ import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
 import { checkVer, firstTime, run } from "@/lib/action";
 import { dotOf, parseYmd } from "@/lib/dates";
-import { ALL_SUBTEAMS, isMgmt, teamOfSubteam } from "@/lib/roles";
+import { isMgmt, teamOfSubteam } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
+import { allSubteamsOf } from "@/lib/settingsRules";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
 import { CARD_VER, kindOf, deleteCardUse, getCardUse, insertCardUses, updateCardUse, type CardItem, type CardUseInput } from "@/lib/repo/cards";
 import { CATE1_ETC, listCards, stoppedCateNote } from "@/lib/repo/masters";
@@ -34,7 +36,8 @@ export async function saveCardUse(fd: FormData) {
     let team: string, subteam: string;
     if (isMgmt(me)) {
       subteam = str(fd, "neo_subteam", 45);
-      const allowed = new Set<string>([...(await activeSubteams()), ...ALL_SUBTEAMS, c?.neo_subteam ?? ""]);
+      // 고를 수 있는 팀: 시스템 설정의 팀 목록과 지금 직원이 있는 팀 (고치는 내역의 지금 팀은 목록에서 빠졌어도 그대로 둘 수 있다)
+      const allowed = new Set<string>([...(await activeSubteams()), ...allSubteamsOf(await getSettings()), c?.neo_subteam ?? ""]);
       if (!subteam || !allowed.has(subteam)) throw new FormError("사용한 팀을 골라 주세요.");
       team = c && (c.neo_subteam ?? "") === subteam && c.neo_team ? c.neo_team : teamOfSubteam(subteam);
     } else {

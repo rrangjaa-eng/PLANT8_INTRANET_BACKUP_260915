@@ -12,7 +12,8 @@ import { taxKind, type TaxKind } from "./rules";
 import { josa } from "./josa";
 
 export type TaxMode = "add" | "sub" | "pay" | "none";
-export type TaxRule = { name: string; mode: TaxMode; formula: string };
+/** was: 이 구분이 예전에 쓰던 이름들. 그 이름으로 저장된 페이먼트도 이 구분의 식으로 계산한다 */
+export type TaxRule = { name: string; mode: TaxMode; formula: string; was?: string[] };
 
 export const TAX_MODE_LABEL: Record<TaxMode, string> = { add: "세액을 더하기", sub: "세액을 빼기", pay: "지급 금액을 식으로", none: "계산 없음" };
 export const FORMULA_MAX = 200;
@@ -164,7 +165,7 @@ export function defaultRuleFor(name: string | null | undefined): TaxRule {
 }
 
 export const findRule = (rules: readonly TaxRule[], tax: string | null | undefined): TaxRule =>
-  rules.find((r) => r.name === (tax ?? "").trim()) ?? defaultRuleFor(tax);
+  rules.find((r) => r.name === (tax ?? "").trim()) ?? rules.find((r) => r.was?.includes((tax ?? "").trim())) ?? defaultRuleFor(tax);
 
 /**
  * 규칙대로 세액과 지급액을 낸다. kind 는 화면 문구용(vat = 더하기, withhold = 빼기).
@@ -218,7 +219,17 @@ export function rulesOf(v: unknown): TaxRule[] | null {
     const name = String(o.name ?? "").trim();
     const mode = String(o.mode ?? "") as TaxMode;
     if (!(mode in TAX_MODE_LABEL)) return null;
-    out.push({ name, mode, formula: mode === "none" ? "" : String(o.formula ?? "").trim() });
+    const was = Array.isArray(o.was) ? o.was.map((w) => String(w ?? "").trim().slice(0, 45)).filter(Boolean) : [];
+    out.push({ name, mode, formula: mode === "none" ? "" : String(o.formula ?? "").trim(), ...(was.length ? { was } : {}) });
+  }
+  // 예전 이름은 지금 쓰는 이름과 겹치지 않고, 한 구분에만 붙는다 (구분마다 10개까지)
+  const taken = new Set(out.map((r) => r.name));
+  for (const r of out) {
+    if (!r.was) continue;
+    const keep = [...new Set(r.was)].filter((w) => !taken.has(w)).slice(-10);
+    keep.forEach((w) => taken.add(w));
+    if (keep.length) r.was = keep;
+    else delete r.was;
   }
   return out;
 }

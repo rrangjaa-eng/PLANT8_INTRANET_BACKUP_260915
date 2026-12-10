@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/session";
 import { qs, sp, won } from "@/lib/form";
 import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { canDeleteProject, isLoss, rateText, projectActions, type ProjectAction } from "@/lib/rules";
+import { canDeleteProject, isLoss, rateText, projectActions, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
 import { listProjects, PROJECT_SORT, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
@@ -94,7 +94,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     writerOptions(),
     listClients(),
     leaderMap(),
-    projectYears(Number(thisYear)),
+    projectYears(Number(thisYear), f.gyear),
     projectFilterOptions(me),
   ]);
   // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 프로젝트에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다)
@@ -213,7 +213,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="n" data-l="실행가">{won(p.execute_total)}</td>
                   <td className={isLoss(Number(p.expect_total), Number(p.execute_total)) ? "n loss" : "n"} data-l="수익률">{rateText(Number(p.expect_total), Number(p.execute_total))}</td>
                   <td className="c m-step m-first" data-l="담당자">{btn("manager") ?? <Flag v={p.confirm_manager} />}</td>
-                  <td className="c m-step" data-l="팀장">{btn("leader") ?? <Flag v={p.confirm_kuckjang} />}</td>
+                  <td className="c m-step" data-l="팀장">{btn("leader") ?? (stuckNoLeader(p, leaderOf(leaders, p.subteam)) ? <span className="chip danger" title="담당 팀에 팀장이 없어 결재가 멈춰 있습니다. 직원현황에서 팀장을 지정해 주세요.">팀장 없음</span> : <Flag v={p.confirm_kuckjang} />)}</td>
                   <td className="c m-step" data-l="관리팀">{btn("admin") ?? <Flag v={p.confirm_admin} />}</td>
                   <td className="c m-step" data-l="대표">{btn("ceo") ?? btn("ceoCancel") ?? <Flag v={p.confirm_ceo} />}</td>
                   <td className="row-actions go m-full">

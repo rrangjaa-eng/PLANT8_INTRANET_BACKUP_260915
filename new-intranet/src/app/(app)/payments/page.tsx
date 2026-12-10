@@ -61,7 +61,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const [{ list, total }, opt, years, onlyRaw] = await Promise.all([
     listPayments(f, me, (page - 1) * PER, PER, sort),
     paymentFilterOptions(me),
-    projectYears(Number(thisYear)),
+    projectYears(Number(thisYear), f.gyear),
     f.pro_num ? getProject(Number(f.pro_num)) : undefined,
   ]);
   // 「프로젝트 #362만 보는 중」의 362는 안에서 쓰는 번호라 프로젝트 번호([26234])와 헷갈린다. 볼 수 있는 프로젝트면 행사명을 보여 준다
@@ -135,7 +135,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           </thead>
           <tbody>
             {list.map((p) => {
-              const gap = payGap(st.taxRules, p.tax, p.exec_sum, p.pay_money);
+              const gap = payGap(st.taxRules, p.tax, p.exec_sum, p.pay_money, p.frozen_pay);
               return (
               <tr key={p.num} className={p.REQ_CEO === "Y" ? "done" : undefined}>
                 <td className="m-no" data-l="P.NO">{p.num}</td>

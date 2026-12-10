@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 
 /**
  * 휴대폰에서 온 요청인가. 화면 모양은 CSS가 화면 폭(760px 이하)으로 정하고,
- * 이 값은 로그인 뒤 처음 보여 줄 화면을 고를 때만 쓴다(태블릿·PC는 false).
+ * 이 값은 로그인 뒤 처음 보여 줄 화면을 고를 때, 로그인 폼이 화면 폭을 알려 주지 못한 경우에만 쓴다(태블릿·PC는 false).
  */
 export async function isPhone(): Promise<boolean> {
   const ua = (await headers()).get("user-agent") ?? "";

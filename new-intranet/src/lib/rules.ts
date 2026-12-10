@@ -56,7 +56,9 @@ export type ProjectAction = "manager" | "leader" | "admin" | "ceo" | "ceoCancel"
 
 /**
  * 프로젝트 승인 버튼. projectLeaderId = 그 프로젝트 담당 팀의 팀장(공통 프로젝트도 담당 팀 팀장만 승인).
- * 순서: 담당 승인요청 → 팀장 → 관리팀 → 대표. 담당 팀에 팀장이 없으면 팀장 단계는 건너뛴다.
+ * 순서: 담당 승인요청 → 팀장 → 관리팀 → 대표.
+ * 담당 팀에 팀장이 없으면 팀장 단계에서 멈춘다: 관리팀이 건너뛰어 승인할 수 없고, 직원현황에서 팀장을 지정해야 이어진다
+ * (페이먼트가 팀장 없이는 올라가지 않는 것과 같게 맞춤. 사용자 결정 2026-12-10). 승인요청을 막는 것은 projectApprove 가 한다.
  * writerGone: 등록자가 차단됐거나 이 프로젝트를 볼 수 없게 된 경우. 이때만 담당 팀 팀장·관리팀이 대신 승인요청한다.
  */
 export function projectActions(m: Member, p: ProjectFlags, projectLeaderId: string | null, writerGone = false): ProjectAction[] {
@@ -64,14 +66,19 @@ export function projectActions(m: Member, p: ProjectFlags, projectLeaderId: stri
   const mgr = yes(p.confirm_manager);
   const kj = yes(p.confirm_kuckjang);
   const adm = yes(p.confirm_admin);
-  const adminTeam = (m.neo_subteam ?? "").trim() === "관리팀";
+  // 관리팀인지는 다른 화면과 같은 기준(roles.isAdminTeam: 팀 칸이 「관리팀」 또는 「경영관리」)으로 본다
+  const adminTeam = isAdminTeam(m);
   if (!mgr && ((p.writeid ?? "").trim() === m.neo_id || (writerGone && (projectLeaderId === m.neo_id || adminTeam)))) out.push("manager");
   if (projectLeaderId === m.neo_id && mgr && !kj && !adm) out.push("leader");
-  if (adminTeam && mgr && !adm && (kj || !projectLeaderId)) out.push("admin");
+  if (adminTeam && mgr && !adm && kj) out.push("admin");
   if (isCeo(m) && adm && !yes(p.confirm_ceo)) out.push("ceo");
   if (isCeo(m) && adm && yes(p.confirm_ceo)) out.push("ceoCancel");
   return out;
 }
+
+/** 팀장 단계에서 멈춰 있는 프로젝트인가: 승인요청은 됐는데 담당 팀에 팀장이 없다. 화면이 「팀장 없음」을 알릴 때 쓴다 */
+export const stuckNoLeader = (p: ProjectFlags, projectLeaderId: string | null) =>
+  !projectLeaderId && yes(p.confirm_manager) && !yes(p.confirm_kuckjang) && !yes(p.confirm_admin);
 
 /** 프로젝트 내용 수정: 관리팀·대표 승인이 끝나면 경영관리만 (계산서 입력 등) */
 export function canEditProject(m: Member, p: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">): boolean {

@@ -475,15 +475,15 @@ export async function resetProjectFlags(proNum: number, actor: Member, reason = 
   });
 }
 
-/** 프로젝트 목록 년도 칸: 시스템 설정의 첫 해~마지막 해. 정하지 않으면 자료가 있는 가장 이른 해부터 내년까지 */
-export async function projectYears(thisYear: number): Promise<string[]> {
+/**
+ * 목록 년도 칸 (프로젝트·페이먼트·회계 원장 대조표·이월 후보가 함께 쓴다). 규칙은 settingsRules.yearList.
+ * 자료가 있는 해 = 프로젝트가 목록에 나오는 해(이월된 해, 행사 시작일의 해, 번호 앞 두 자리 순).
+ * picked: 지금 보고 있는 해. 칸에 없어도 넣어 준다.
+ */
+export async function projectYears(thisYear: number, picked?: string | number | null): Promise<string[]> {
   const s = await getSettings();
-  const r = s.yearFrom ? undefined : await one<{ y: number | null }>("SELECT MIN(YEAR(project_edate)) y FROM fone_project WHERE YEAR(project_edate) >= 2000");
-  const list = yearList(s, thisYear, Number(r?.y) || null);
-  // 이월된 프로젝트가 있는 해는 설정의 마지막 해보다 뒤라도 고를 수 있어야 한다 (안 그러면 이월한 프로젝트를 찾을 수 없다)
-  const c = await one<{ y: number | null }>("SELECT MAX(c.to_year) y FROM app_project_carry c JOIN fone_project p ON p.pro_num = c.pro_num");
-  for (let y = Number(list[list.length - 1]) + 1; y <= (Number(c?.y) || 0); y++) list.push(String(y));
-  return list;
+  const data = await rows<{ y: number | null }>(`SELECT DISTINCT ${yearSql("p.")} y FROM fone_project p`);
+  return yearList(s, thisYear, data.map((r) => Number(r.y)).filter(Boolean), picked);
 }
 
 export async function logApproval(

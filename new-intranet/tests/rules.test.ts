@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canDeleteCardUse, canDeleteProject, canEditCardUse, canEditProject, lineAmounts, lineEditable, parseQuoNums, paymentActions, paymentEditable,
-  paymentRequestable, paymentTransition, profitRate, rateText, isLoss, projectActions, requestTransition,
+  paymentRequestable, paymentTransition, profitRate, rateText, isLoss, projectActions, requestTransition, stuckNoLeader,
 } from "@/lib/rules";
 import { canSeeProject, type Member } from "@/lib/roles";
 import { composeName, nextCode, shownName, splitCode, yearPrefix } from "@/lib/projectCode";
@@ -40,7 +40,15 @@ describe("프로젝트 4단 승인", () => {
     expect(projectActions(staff, flags("NNNN"), "lead")).toEqual(["manager"]);
     expect(projectActions(leader, flags("NNNN"), "lead")).toEqual([]);
     expect(projectActions(leader, flags("YNNN"), "lead")).toEqual(["leader"]);
-    expect(projectActions(admin, flags("YNNN"), null)).toEqual(["admin"]);
+    // 담당 팀에 팀장이 없으면 관리팀이 건너뛰어 승인하지 못하고 팀장 단계에서 멈춘다
+    expect(projectActions(admin, flags("YNNN"), null)).toEqual([]);
+    expect(stuckNoLeader(flags("YNNN"), null)).toBe(true);
+    expect(stuckNoLeader(flags("YNNN"), "lead")).toBe(false);
+    expect(stuckNoLeader(flags("NNNN"), null)).toBe(false);
+    expect(stuckNoLeader(flags("YYNN"), null)).toBe(false);
+    expect(projectActions(admin, flags("YYNN"), null)).toEqual(["admin"]);
+    // 팀 칸이 「경영관리」인 관리팀 계정도 다른 화면과 같이 관리팀 승인을 한다
+    expect(projectActions(m({ neo_id: "adm2", neo_team: "경영관리", neo_subteam: "경영관리", neo_manager: "admin" }), flags("YYNN"), "lead")).toEqual(["admin"]);
     expect(projectActions(admin, flags("NNNN"), null)).toEqual([]);
     expect(projectActions(ceo, flags("YYNN"), null)).toEqual([]);
     expect(projectActions(ceo, flags("YYYN"), null)).toEqual(["ceo"]);

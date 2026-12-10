@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { exec, nowKst, one, rows, type Db, pool } from "../db";
+import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { leaderKeyForSubteam, type Member } from "../roles";
 import { orderSql, sqlText, type Sort } from "../sort";
 
@@ -50,6 +50,31 @@ export async function leaderMap(): Promise<Map<string, string>> {
   return m;
 }
 export const leaderOf = (map: Map<string, string>, subteam: string | null) => (subteam ? map.get(leaderKeyForSubteam(subteam)) ?? null : null);
+
+/** 팀 이름 → 그 팀의 팀장들(로그인이 허용된 사람). 직원현황이 팀장을 바꿀 때 먼저 있던 팀장을 알려 주는 데 쓴다 */
+export async function teamLeaders(): Promise<Record<string, { no: number; name: string }[]>> {
+  const list = await rows<{ neo_manager: string; neo_no: number; neo_name: string }>(
+    "SELECT neo_manager, neo_no, neo_name FROM fone_member WHERE neo_manager IS NOT NULL AND TRIM(neo_manager) NOT IN ('', 'admin', 'ceo') AND (neo_auth IS NULL OR neo_auth <> 0) ORDER BY neo_no ASC",
+  );
+  const out: Record<string, { no: number; name: string }[]> = {};
+  for (const r of list) (out[r.neo_manager.trim()] ??= []).push({ no: Number(r.neo_no), name: r.neo_name });
+  return out;
+}
+
+/**
+ * 한 팀에 팀장은 한 명: 그 팀의 팀장 역할을 가진 다른 직원을 「팀장아님」으로 바꾸고 그 직원들을 돌려준다.
+ * (팀장이 둘이면 결재는 직원 번호가 빠른 한 명에게만 간다.) 관리팀·대표 역할은 여러 명일 수 있어 건드리지 않는다.
+ */
+export async function demoteOtherLeaders(team: string, exceptNo: number): Promise<{ neo_no: number; neo_id: string; neo_name: string }[]> {
+  const key = team.trim();
+  if (!key || key === "admin" || key === "ceo") return [];
+  return tx(async (c) => {
+    const others = await rows<{ neo_no: number; neo_id: string; neo_name: string }>(
+      "SELECT neo_no, neo_id, neo_name FROM fone_member WHERE TRIM(neo_manager) = ? AND neo_no <> ? FOR UPDATE", [key, exceptNo], c);
+    if (others.length) await exec("UPDATE fone_member SET neo_manager = '' WHERE TRIM(neo_manager) = ? AND neo_no <> ?", [key, exceptNo], c);
+    return others;
+  });
+}
 
 /** 지금 직원이 있는 팀 (팀 선택 칸에 실제로 있는 팀만 보이게) */
 export async function activeSubteams(): Promise<string[]> {
@@ -212,4 +237,21 @@ export async function roleHolderName(role: "admin" | "ceo"): Promise<string> {
     [role],
   );
   return (r?.neo_name ?? "").trim();
+}
+
+/**
+ * 팀 이름 바꾸기: 팀 이름은 직원·프로젝트·법인카드에 글자로 적혀 있어, 설정의 이름만 바꾸면 옛 이름으로 적힌 자료가
+ * "다른 팀 것"이 된다(그 팀 직원·팀장에게 안 보이고 팀장 결재가 건너뛰어진다). 적힌 곳을 한 번에 새 이름으로 바꾼다.
+ * 돌려주는 값: 바꾼 건수 (직원 · 팀장 역할 · 프로젝트 · 법인카드)
+ */
+export async function renameSubteam(from: string, to: string): Promise<{ members: number; leaders: number; projects: number; cards: number }> {
+  return tx(async (c) => {
+    const n = async (sql: string) => (await exec(sql, [to, from], c)).affectedRows;
+    return {
+      members: await n("UPDATE fone_member SET neo_subteam = ? WHERE TRIM(neo_subteam) = ?"),
+      leaders: await n("UPDATE fone_member SET neo_manager = ? WHERE TRIM(neo_manager) = ?"),
+      projects: await n("UPDATE fone_project SET subteam = ? WHERE TRIM(subteam) = ?"),
+      cards: await n("UPDATE CARD_USED SET neo_subteam = ? WHERE TRIM(neo_subteam) = ?"),
+    };
+  });
 }

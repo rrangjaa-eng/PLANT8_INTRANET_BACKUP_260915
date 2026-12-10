@@ -42,6 +42,8 @@ export const kindOf = (gubun: string | null | undefined) => {
 
 export type CardFilter = {
   kind?: string; // event | 일반관리비 | 접대비
+  /** 사용일의 해 (2026). 없거나 all 이면 모든 해 */
+  year?: string;
   event_num?: string;
   team?: string;
   date_type?: string; // used_date | app_date
@@ -82,6 +84,8 @@ function where(f: CardFilter, me: Member) {
     if (from) (w.push(`${col} >= ?`), p.push(dotOf(from)));
     if (to) (w.push(`${col} <= ?`), p.push(dotOf(to)));
   }
+  // 년도 칸: 사용일의 해. 날짜 기준을 「등록일」로 두어도 년도는 사용일로 본다 (사용자 결정 2026-12-10)
+  if (f.year && /^\d{4}$/.test(f.year)) (w.push("LEFT(TRIM(A.used_date), 4) = ?"), p.push(f.year));
   if (f.team) (w.push("A.neo_subteam = ?"), p.push(f.team));
   // 행사명: 사용 내역에 복사해 둔 이름과 프로젝트의 지금 이름을 모두 본다 (등록 뒤 프로젝트 이름·번호가 바뀐 옛 자료가 있다)
   if (f.search) (w.push(`(${looseSql("A.event_tit")} OR ${looseSql("B.project_name")})`), p.push(looseOf(f.search), looseOf(f.search)));
@@ -254,6 +258,15 @@ export async function cardTeamOptions(me: Member): Promise<string[]> {
   const list = await rows<{ t: string | null }>(
     `SELECT DISTINCT TRIM(A.neo_subteam) t FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`, w.params);
   return list.map((r) => r.t ?? "").filter(Boolean).sort((a, b) => a.localeCompare(b, "ko"));
+}
+
+/** 검색의 「년도」 목록: 내가 볼 수 있는 사용 내역에 사용일이 있는 해와 올해. 지금 고른 해(picked)는 없어도 넣는다 */
+export async function cardYearOptions(me: Member, thisYear: number, picked?: string): Promise<string[]> {
+  const w = where({}, me);
+  const list = await rows<{ y: string | null }>(
+    `SELECT DISTINCT LEFT(TRIM(A.used_date), 4) y FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`, w.params);
+  const ok = (y: string) => /^\d{4}$/.test(y) && Number(y) >= 2000 && Number(y) <= 2100;
+  return [...new Set([...list.map((r) => r.y ?? ""), String(thisYear), picked ?? ""].filter(ok))].sort();
 }
 
 /** 검색 칸의 「사용자」 목록: 내가 볼 수 있는 사용 내역에 적힌 이름만 */

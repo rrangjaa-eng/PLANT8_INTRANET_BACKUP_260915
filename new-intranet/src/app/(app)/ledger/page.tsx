@@ -48,7 +48,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
   const q = sp(await searchParams);
   const now = new Date(Date.now() + 9 * 3600e3);
   const thisYear = now.getUTCFullYear();
-  const [years, st] = await Promise.all([projectYears(thisYear), getSettings()]);
+  // 주소로 들어온 해는 년도 칸에 없어도 그 해를 보여 준다 (말없이 올해로 돌아가지 않게)
+  const [years, st] = await Promise.all([projectYears(thisYear, q.year), getSettings()]);
   const year = years.includes(q.year) ? Number(q.year) : thisYear;
   const tab = q.tab === "basis" ? "basis" : "ledger";
   const search = (q.search ?? "").trim().slice(0, 100);

@@ -1,4 +1,5 @@
-import { getMemberByNo, listMembers, MEMBER_SORT, openWorkByMember } from "@/lib/repo/members";
+import { getMemberByNo, listMembers, MEMBER_SORT, openWorkByMember, teamLeaders } from "@/lib/repo/members";
+import { LeaderSave } from "@/components/LeaderSave";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
@@ -33,6 +34,8 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const ALL_SUBTEAMS = [...new Set([...allSubteamsOf(st), curTeam].filter(Boolean))];
   const SUBTEAMS = [...new Set([...st.teams, ...(curRole && curRole !== "admin" && curRole !== "ceo" ? [curRole] : [])])];
   const open = await openWorkByMember();
+  // 팀장을 지정할 때 그 팀에 이미 팀장이 있으면 바꿀지 묻는다 (한 팀에 팀장은 한 명)
+  const leaders = showForm ? await teamLeaders() : {};
   /** 삭제 확인 글: 끝나지 않은 일이 몇 건인지, 되살릴 수 없다는 것, 퇴사자는 로그인 차단이 안전하다는 것 (U-06) */
   const delMessage = (m: { neo_name: string | null; neo_id: string }) => {
     const w = open.get((m.neo_id ?? "").trim());
@@ -84,7 +87,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               <option value="0">차단</option>
             </select>
             <div className="full inline">
-              <button className="btn primary" type="submit">저장</button>
+              <LeaderSave leaders={leaders} selfNo={edit?.neo_no ?? 0} />
               <a className="btn" href={back}>취소</a>
             </div>
           </form>

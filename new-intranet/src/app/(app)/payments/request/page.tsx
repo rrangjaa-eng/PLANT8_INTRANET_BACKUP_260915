@@ -16,7 +16,7 @@ import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
 import { accountComplete, partnerAccounts, paymentAccount, syncPartnerAccounts } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
-import { execSum, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
+import { execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
 import { partnersByCompany } from "@/lib/repo/masters";
 import { approvalLog } from "@/lib/repo/projects";
 import { getMemberById } from "@/lib/repo/members";
@@ -116,7 +116,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const auto = distinct === 1 ? payees[0] : undefined;
   const acc = existing && !companyChanged ? await paymentAccount(existing.num, existing.pay_account) : { bank: auto?.bank ?? "", account: auto?.account ?? "", holder: auto?.holder ?? "", split: true };
   const writer = existing?.pay_wirteid ? await getMemberById(existing.pay_wirteid.trim()) : me;
-  const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num)]) : [[], { admin: "", ceo: "" }];
+  const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num, { admin: yes(existing.REQ_ADMIN), ceo: yes(existing.REQ_CEO) })]) : [[], { admin: "", ceo: "" }];
   // 옛 자료에는 팀장 이름이 비어 있는 승인 건이 있어, 그때는 결재 팀장 계정의 이름을 보여 준다
   const leaderId = (existing?.REQ_MANAGER_ID ?? "").trim();
   const leaderName = existing?.REQ_MANAGER_NAME?.trim() || (leaderId ? (await getMemberById(leaderId))?.neo_name ?? leaderId : "");
@@ -146,7 +146,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 지급예정일: 관리팀이 승인하면서 적는다. 담당자는 보기만 한다
   const due = existing ? await dueOf(existing.num) : "";
   const adminTeam = isAdminTeam(me);
-  const expectedPay = taxCalcBy(taxRules, existing?.tax, sumExec).pay;
+  // 세금 식을 바꾸기 전에 올린 페이먼트는 그때 식으로 적어 둔 금액과 견준다 (줄의 실행가가 그대로일 때만)
+  const frozenPay = existing ? frozenPayOf((await frozenCalcs([existing.num])).get(existing.num), sumExec) : null;
+  const expectedPay = frozenPay ?? taxCalcBy(taxRules, existing?.tax, sumExec).pay;
   // 저장할 때 확정한 공급가·세액이 있으면 화면과 인쇄본이 그 값을 쓴다
   const fixed = existing ? await paymentAmount(existing.num) : undefined;
   const supply = fixed ? Number(fixed.supply) : sumExec;
@@ -158,7 +160,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
     ? (Number(fixed.tax_amount) ? won(Number(fixed.tax_amount)) : "")
     : existing && (existing.tax || "없음") !== "없음" && sumExec > 0 && printPay > 0 && printPay !== sumExec ? won(Math.abs(printPay - sumExec)) : "";
   // 저장된 지급 금액이 실행가(세금 포함)와 다르면 결재자가 알 수 있게 보여 준다 (사용자 결정 2026-12-03: 표시만, 승인은 그대로)
-  const gap = existing && !form.refill && lines.length === lineNums.length ? payGap(taxRules, existing.tax, sumExec, existing.pay_money) : 0;
+  const gap = existing && !form.refill && lines.length === lineNums.length ? payGap(taxRules, existing.tax, sumExec, existing.pay_money, frozenPay) : 0;
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
   // 목록에서 뺀 옛 구분이 적힌 요청서는 그 값을 그대로 보여 준다
   // 새 요청서는 설정 목록의 첫 구분이 기본값이고, 설정에 없는 이름은 나오지 않는다(설정에서 「없음」을 지우면 여기서도 사라진다).

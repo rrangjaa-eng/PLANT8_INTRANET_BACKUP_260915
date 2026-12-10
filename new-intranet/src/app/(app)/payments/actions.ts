@@ -13,7 +13,7 @@ import {
 } from "@/lib/rules";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, deletePayment, dueEditable, execSum, getPayment, LINES_CHANGED, LinesChanged, PAYMENT_BODY, PAYMENT_VER, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
+  applyPaymentAction, deletePayment, dropFixedSign, dropFrozenCalc, dueEditable, execSum, getPayment, LINES_CHANGED, LinesChanged, PAYMENT_BODY, PAYMENT_VER, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
@@ -146,6 +146,9 @@ export async function savePaymentAction(fd: FormData) {
     });
     await savePaymentAccount(id, acc);
     if (supply !== null) await savePaymentAmount(id, supply, taxAmount, lineSum);
+    // 다시 저장한 페이먼트는 지금 세금 식으로 본다 (식을 바꾸기 전에 적어 둔 금액은 버린다)
+    await dropFrozenCalc(id);
+    await dropFixedSign(id);
     if (dateReason !== prevReason) await saveDateReason(id, dateReason);
     const saved = await getPayment(id);
     await audit(me, {

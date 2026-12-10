@@ -14,7 +14,7 @@ import { InvoiceRows } from "@/components/InvoiceRows";
 import { Once } from "@/components/Once";
 import { saveProject } from "./actions";
 import { carryDecide } from "./carryActions";
-import { CARRY_FROM, yearOfDate } from "@/lib/carryRules";
+import { baseYearOf, CARRY_FROM } from "@/lib/carryRules";
 import { getCarry } from "@/lib/repo/carry";
 import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/form";
@@ -39,7 +39,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const myTeam = p ? `${p.team ?? ""} · ${p.subteam ?? ""}` : `${me.neo_team ?? ""} · ${me.neo_subteam ?? ""}`;
   // 계산서 발행 칸의 합계·미발행과 이월 (경영관리만 본다. 이월 단추는 관리팀만)
   const [carry, sums] = p && mgmt ? await Promise.all([getCarry(p.pro_num), lineSums(p.pro_num)]) : [undefined, { expect: 0, execute: 0 }];
-  const eventYear = yearOfDate(p?.project_edate);
+  // 프로젝트의 해는 목록과 같은 기준: 행사일이 없으면 번호 앞 두 자리의 해
+  const eventYear = baseYearOf(p?.project_edate, p?.project_name);
   const carriedTo = carry?.to_year ?? null;
   const projYear = carriedTo ?? eventYear;
   const invoiceTotal = Number(p?.invoice_price ?? 0);
@@ -120,7 +121,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
                   <ConfirmButton message={`이월을 되돌리시겠습니까?\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="undo">이월 되돌리기</ConfirmButton>
                 ) : null}
                 {isAdminTeam(me) && !carriedTo && projYear && projYear >= CARRY_FROM ? (
-                  <ConfirmButton message={`이 프로젝트를 ${projYear + 1}년으로 이월하시겠습니까?\n${projYear + 1}년 프로젝트 목록과 합계로 옮겨지고, 그 전에 발행한 계산서는 선수금으로 표시됩니다.\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="carry">내년으로 이월</ConfirmButton>
+                  <ConfirmButton message={`이 프로젝트를 ${projYear + 1}년으로 이월하시겠습니까?\n${projYear + 1}년 프로젝트 목록과 합계로 옮겨지고, 그 전에 발행한 계산서는 선수금으로 표시됩니다.\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="carry">{projYear + 1}년으로 이월</ConfirmButton>
                 ) : null}
               </div>
             )}

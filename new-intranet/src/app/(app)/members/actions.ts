@@ -2,10 +2,10 @@
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireAdminTeam, startSession } from "@/lib/session";
-import { activeAdminCount, deleteMember, getMemberById, insertMember, setPassword, updateMember, getMemberByNo } from "@/lib/repo/members";
+import { activeAdminCount, deleteMember, demoteOtherLeaders, getMemberById, insertMember, setPassword, updateMember, getMemberByNo } from "@/lib/repo/members";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
-import { isAdminTeam, leaderKeyForSubteam, managerLabel, teamOfSubteam } from "@/lib/roles";
+import { isAdminTeam, leaderKeyForSubteam, managerLabel, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf, type Settings } from "@/lib/settingsRules";
 
@@ -44,6 +44,19 @@ function checkPass(pass: string, min: number) {
 
 const LAST = "로그인할 수 있는 관리팀 계정이 하나도 남지 않게 됩니다. 직원 관리를 할 사람이 없어지므로 막았습니다. 다른 관리팀 계정을 먼저 만들어 주세요.";
 
+/**
+ * 한 팀에 팀장은 한 명만 둔다: 방금 저장한 직원이 (로그인이 허용된) 팀장이면 그 팀의 먼저 있던 팀장을 「팀장아님」으로 바꾼다.
+ * 팀장이 둘이면 결재가 직원 번호가 빠른 한 명에게만 가서, 새로 지정한 팀장에게 승인 단추가 나오지 않는다.
+ * 돌려주는 값은 완료 문구 뒤에 붙일 안내.
+ */
+async function oneLeader(me: Member, v: { neo_name: string; neo_manager: string; neo_auth: number }, no: number): Promise<string> {
+  if (!v.neo_manager || v.neo_manager === "admin" || v.neo_manager === "ceo" || v.neo_auth === 0) return "";
+  const others = await demoteOtherLeaders(v.neo_manager, no);
+  for (const o of others)
+    await audit(me, { kind: "member", action: "수정", num: o.neo_no, title: `${o.neo_name} (${o.neo_id})`, before: { neo_manager: v.neo_manager }, after: { neo_manager: "" }, note: `${v.neo_manager} 팀장을 ${v.neo_name} 님으로 바꾸면서 팀장아님으로 바꿈` });
+  return others.length ? ` ${v.neo_manager} 팀장이 ${v.neo_name} 님으로 바뀌어, ${others.map((o) => o.neo_name).join(", ")} 님은 「팀장아님」이 됐습니다.` : "";
+}
+
 export async function saveMember(fd: FormData) {
   return run(fd, async () => {
     const back = backTo(fd, "/members");
@@ -67,7 +80,8 @@ export async function saveMember(fd: FormData) {
       // 내 비밀번호를 바꿨으면 다른 기기의 로그인은 끊기고, 지금 이 기기는 이어 준다
       if (pass && no === me.neo_no) await startSession(me.neo_no);
       await audit(me, { kind: "member", action: "수정", num: no, title: `${v.neo_name} (${cur.neo_id})`, before: cur, after: await getMemberByNo(no), note: pass ? "비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined });
-      redirect(withMsg(back, `${v.neo_name} 직원 정보를 저장했습니다.${pass ? " 비밀번호도 바꿨습니다." : ""}`));
+      const was = await oneLeader(me, v, no);
+      redirect(withMsg(back, `${v.neo_name} 직원 정보를 저장했습니다.${pass ? " 비밀번호도 바꿨습니다." : ""}${was}`));
     }
     if (!v.neo_id || !pass) throw new FormError("새 직원은 아이디와 비밀번호가 필요합니다.");
     if (!/^[A-Za-z0-9._-]+$/.test(v.neo_id)) throw new FormError("아이디는 영문·숫자와 . _ - 만 쓸 수 있습니다.");
@@ -75,7 +89,8 @@ export async function saveMember(fd: FormData) {
     if (await getMemberById(v.neo_id)) throw new FormError("이미 있는 아이디입니다. 다른 아이디를 적어 주세요.");
     const madeNo = await insertMember(v, pass);
     await audit(me, { kind: "member", action: "추가", num: madeNo, title: `${v.neo_name} (${v.neo_id})`, after: v });
-    redirect(withMsg(back, `${v.neo_name} 직원을 등록했습니다.`));
+    const was = await oneLeader(me, v, madeNo);
+    redirect(withMsg(back, `${v.neo_name} 직원을 등록했습니다.${was}`));
   }, "/members");
 }
 
