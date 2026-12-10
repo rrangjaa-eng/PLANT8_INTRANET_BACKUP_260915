@@ -506,7 +506,10 @@ td.n.plus { color: #1e7a12; }
 .tabbar, .tab-sheet, .ff, .ff-btn { display: none; }
 .m-page { display: contents; }
 .report.m-page { display: flex; }
-/* 결재 대기 화면의 카드(PC에서는 여러 칸으로 나란히) */
+/* 결재 대기 화면: PC에서는 목록과 같은 표(.inbox-pc), 휴대폰에서는 카드(.inbox-m). 둘 다 그려 두고 폭으로 한쪽만 보인다 (사용자 결정 2026-12-10) */
+.inbox .inbox-m { display: none; }
+/* 긴 행사명(밑줄로 이어진 영문)이 칸을 밀어 표가 옆으로 넘치지 않게 */
+.inbox-pc td.wrap.ev { overflow-wrap: anywhere; }
 .inbox section { display: flex; flex-direction: column; gap: 8px; }
 .inbox h2 { margin: 0; }
 .inbox h2 .count { font-weight: 400; color: var(--muted); font-size: 12px; margin-left: 4px; }
@@ -658,6 +661,9 @@ td.n.plus { color: #1e7a12; }
 
   /* 결재 대기 화면 */
   .m-list { grid-template-columns: minmax(0, 1fr); }
+  .inbox .inbox-pc { display: none; }
+  .inbox div.inbox-m { display: block; }
+  .inbox ul.inbox-m { display: grid; }
   .m-card { border-radius: 10px; padding: 12px; gap: 8px; }
   .mc-no { font-size: 13px; }
   .mc-money { font-size: 17px; line-height: 22px; }
