@@ -37,3 +37,51 @@ export function shownName(name: string | null | undefined): string {
   const { code, rest } = listCode(name);
   return composeName(code, rest) || "(이름 없음)";
 }
+
+/* ───── 예전 인트라넷에서 가져온 프로젝트의 번호 정리 (사용자 결정 2026-12-10) ─────
+ * 예전 인트라넷은 번호를 손으로 적어 같은 번호가 여러 프로젝트에 붙거나 번호가 빠진다.
+ *   - 손으로 적은 다섯 자리 번호가 다른 프로젝트와 겹치지 않으면 그대로 둔다.
+ *   - 겹치면 먼저 등록된(pro_num이 작은) 쪽이 번호를 지킨다. 다만 행사일이 있는 프로젝트가 행사일이 빈 프로젝트보다 먼저다
+ *     (예전 목록은 행사일이 없으면 보이지 않아, 날짜 없이 저장했다가 다시 등록한 흔적이 같은 번호로 남는다).
+ *   - 번호를 못 지킨 프로젝트와 번호가 없는 프로젝트는 그해 가장 큰 번호 뒤로 등록 순서대로 새 번호를 받는다.
+ *   - 2027년 번호부터만 손댄다. 해는 손으로 적은 번호의 앞 두 자리, 번호가 없으면 행사 시작일의 해, 그것도 없으면 등록한 해.
+ */
+export type ImportedRow = { pro_num: number; name: string | null; /** 행사 시작일의 해. 없으면 0 */ year: number; /** 등록한 해. 없으면 0 */ regYear: number };
+export type CodePlan = { pro_num: number; oldCode: string; newCode: string; name: string; /** 같은 번호를 지킨 프로젝트. 번호가 없던 경우 null */ holder: number | null };
+
+const FIVE_RE = /^\s*\[(\d{5})\]/;
+const ANY_CODE_RE = /^\s*\[(\d+)\]\s*/;
+/** 새 번호를 붙이기 시작하는 해(두 자리) */
+export const RENUMBER_FROM_YY = 27;
+
+export function planImportedCodes(rows: ImportedRow[], otherNames: (string | null)[] = [], fromYY = RENUMBER_FROM_YY): CodePlan[] {
+  const five = (name: string | null) => (name ?? "").match(FIVE_RE)?.[1] ?? "";
+  const ordered = [...rows].sort((a, b) => Number(a.year <= 0) - Number(b.year <= 0) || a.pro_num - b.pro_num);
+  const holderOf = new Map<string, number>();
+  const need: { row: ImportedRow; yy: string; holder: number | null }[] = [];
+  for (const row of ordered) {
+    const code = five(row.name);
+    if (code && !holderOf.has(code)) {
+      holderOf.set(code, row.pro_num);
+      continue;
+    }
+    const y = row.year >= 2000 ? row.year : row.regYear;
+    const yy = code ? code.slice(0, 2) : y >= 2000 ? String(y).slice(2, 4) : "";
+    if (yy && Number(yy) >= fromYY) need.push({ row, yy, holder: code ? holderOf.get(code)! : null });
+  }
+  // 그해 지금까지 쓰인 가장 큰 번호(세 자리 일련번호)
+  const last = new Map<string, number>();
+  for (const code of [...holderOf.keys(), ...otherNames.map(five).filter(Boolean)]) {
+    const yy = code.slice(0, 2);
+    last.set(yy, Math.max(last.get(yy) ?? 0, Number(code.slice(2))));
+  }
+  return need
+    .sort((a, b) => a.row.pro_num - b.row.pro_num)
+    .map(({ row, yy, holder }) => {
+      const n = (last.get(yy) ?? 0) + 1;
+      last.set(yy, n);
+      const newCode = `${yy}${String(n).padStart(3, "0")}`;
+      const name = row.name ?? "";
+      return { pro_num: row.pro_num, oldCode: name.match(ANY_CODE_RE)?.[1] ?? "", newCode, name: composeName(newCode, name.replace(ANY_CODE_RE, "")), holder };
+    });
+}
