@@ -67,7 +67,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             <input type="hidden" name="_seen" value={verOf(p, PAYMENT_BODY)} />
             {a === "adminApprove" && dueDefault !== undefined ? (
               <>
-                <label>지급예정일{dueSaved ? null : <span className="due-unsaved">저장 전</span>} <input type="date" name="due_date" defaultValue={dueDefault} min="1990-01-01" max="2100-12-31" /></label>
+                <label>지급예정일{dueSaved ? null : <span className="due-unsaved">저장 전</span>} <input type="date" name="due_date" defaultValue={dueDefault} min="1990-01-01" max="2100-12-31" data-twin={`due-${p.num}`} /></label>
                 <button className={size} type="submit" formAction={savePayDue}>지급예정일 저장</button>
               </>
             ) : null}
