@@ -8,7 +8,7 @@ if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 import type { PoolConnection } from "mysql2/promise";
 import { pool } from "@/lib/db";
-import { ensureIdBands, mergeAws, NATIVE_ID_START, promoteStage, retargetDump } from "../scripts/syncMerge";
+import { ensureIdBands, mergeAws, NATIVE_ID_START, promoteStage, retargetDump, settleImportedProjects } from "../scripts/syncMerge";
 
 const names = { live: "__t_sync_live", base: "__t_sync_base", stage: "__t_sync_new" };
 let c: PoolConnection | undefined;
@@ -169,6 +169,8 @@ describe("바뀐 것만 반영", () => {
     expect(await all(`SELECT pay_num FROM ${D(lv, "app_payment_account")}`)).toEqual([{ pay_num: 21 }]);
     const kinds = await all<{ kind: string; tbl: string; pk: string }>(`SELECT kind, tbl, pk FROM ${D(lv, "app_sync_log")} ORDER BY tbl, kind, pk`);
     expect(kinds).toEqual([
+      // 12는 행사일이 2027년으로 바뀌었는데 행사명 앞에 번호가 없어 「번호중복」(번호 없음)으로 적힌다
+      { kind: "번호중복", tbl: "fone_project", pk: "12" },
       { kind: "삭제안함", tbl: "fone_project", pk: "10" },
       { kind: "양쪽수정", tbl: "QUOTATION_LINE", pk: "1" },
       { kind: "중복의심", tbl: "QUOTATION_PAYMENT", pk: String(NATIVE_ID_START) },
@@ -214,5 +216,84 @@ describe("바뀐 것만 반영", () => {
     // 한 번 더 돌려도 그대로
     await mergeAws(c!, names);
     expect((await all<{ n: number }>(`SELECT COUNT(*) n FROM ${T(names.live)} l JOIN ${T(names.stage)} n USING (pro_num) WHERE l.pro_num IN (1,2,3) AND NOT (l.invoice_money <=> n.invoice_money AND l.invoice_price <=> n.invoice_price)`))[0].n).toBe(0);
+  });
+});
+
+describe("새 인트라넷에서 지운 프로젝트와 번호 겹침 (사용자 결정 2026-12-10)", () => {
+  const T = (d: string, x = "fone_project") => `\`${d}\`.${x}`;
+  const PROJ = `(pro_num INT PRIMARY KEY, project_name VARCHAR(100), project_edate DATETIME, project_appdate DATETIME, confirm_manager CHAR(1) DEFAULT 'N')`;
+  // 30·31: 같은 번호(행사일 빈 30이 먼저 등록됨), 32: 번호 없음, 33: 올해 번호 겹침(손대지 않음), 34: 멀쩡, 35·36: 새 인트라넷에서 지울 것
+  const ROWS = `(30,'[27001] 날짜 없이 저장','0000-00-00','2026-12-01','N'),(31,'[27001] 다시 등록','2027-01-10','2026-12-01','N'),
+    (32,'번호 없이 등록','2027-02-01','2026-12-02','N'),(33,'[26230] 올해 겹침','2026-11-01','2026-10-01','N'),(34,'[26230] 올해 겹침 둘','2026-11-02','2026-10-02','N'),
+    (35,'[27002] 지울 것','2027-03-01','2026-12-03','N'),(36,'[27002] 지울 것(페이먼트 있음)','2027-03-01','2026-12-03','N')`;
+  async function setup() {
+    await run("SET SESSION sql_mode = ''");
+    for (const d of Object.values(names)) {
+      await run(`DROP DATABASE IF EXISTS \`${d}\``);
+      await run(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
+      await run(`CREATE TABLE ${T(d)} ${PROJ}`);
+      await run(`INSERT INTO ${T(d)} VALUES ${ROWS}`);
+      await run(`CREATE TABLE ${T(d, "QUOTATION_PAYMENT")} (num INT PRIMARY KEY, pro_num INT)`);
+      await run(`CREATE TABLE ${T(d, "QUOTATION_LINE")} (num INT PRIMARY KEY, pro_num INT)`);
+    }
+  }
+
+  it("지운 프로젝트는 적어 두고 다시 넣지 않으며, 겹치거나 없는 번호는 기록만 한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    await run(`DELETE FROM ${T(names.live)} WHERE pro_num IN (35,36)`);
+    const r = await mergeAws(c!, names);
+    expect(await all(`SELECT pro_num FROM ${T(names.live, "app_project_gone")} ORDER BY pro_num`)).toEqual([{ pro_num: 35 }, { pro_num: 36 }]);
+    // 번호는 바꾸지 않는다
+    expect((await all<{ n: number }>(`SELECT COUNT(*) n FROM ${T(names.live)} l JOIN ${T(names.stage)} s USING (pro_num) WHERE BINARY l.project_name = BINARY s.project_name`))[0].n).toBe(5);
+    expect(r.codeDup).toBe(2);
+    expect(await all(`SELECT kind, pk FROM ${T(names.live, "app_sync_log")} WHERE kind = '번호중복' ORDER BY pk`)).toEqual([{ kind: "번호중복", pk: "30" }, { kind: "번호중복", pk: "32" }]);
+    // 한 번 더 돌려도 같은 줄을 또 적지 않는다
+    expect((await mergeAws(c!, names)).codeDup).toBe(0);
+    // 견줄 기준이 없어 모두 "추가"로 볼 때도 지운 프로젝트는 되살아나지 않는다
+    await run(`DROP TABLE ${T(names.base)}`);
+    await mergeAws(c!, names);
+    expect((await all<{ n: number }>(`SELECT COUNT(*) n FROM ${T(names.live)} WHERE pro_num IN (35,36)`))[0].n).toBe(0);
+    // 예전 인트라넷에서도 지워지면 적어 둔 것을 치운다
+    await run(`DELETE FROM ${T(names.stage)} WHERE pro_num = 35`);
+    await mergeAws(c!, names);
+    expect(await all(`SELECT pro_num FROM ${T(names.live, "app_project_gone")}`)).toEqual([{ pro_num: 36 }]);
+    // 전환이 중간에 실패해 지운 프로젝트가 통째로 다시 들어와 있어도, 적어 둔 것은 잊지 않는다(다음 전환 때 다시 지움)
+    await run(`INSERT INTO ${T(names.live)} SELECT * FROM ${T(names.stage)} WHERE pro_num = 36`);
+    await mergeAws(c!, names);
+    expect(await all(`SELECT pro_num FROM ${T(names.live, "app_project_gone")}`)).toEqual([{ pro_num: 36 }]);
+  });
+
+  it("전환 때: 지웠던 프로젝트를 다시 지우고(딸린 페이먼트가 있으면 남김) 번호를 등록 순서대로 붙인다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const lv = names.live;
+    await run(`CREATE TABLE ${T(lv, "app_project_gone")} (pro_num INT NOT NULL PRIMARY KEY, project_name VARCHAR(500) NULL, noted_at DATETIME NOT NULL)`);
+    await run(`INSERT INTO ${T(lv, "app_project_gone")} VALUES (35,'',NOW()),(36,'',NOW()),(37,'',NOW()),(999,'',NOW())`);
+    // 지운 프로젝트가 가장 큰 번호였어도 그 번호는 다시 쓰지 않는다(화면 삭제와 같은 규칙)
+    await run(`INSERT INTO ${T(lv)} VALUES (37,'[27009] 지울 것(가장 큰 번호)','2027-04-01','2026-12-04','N')`);
+    await run(`CREATE TABLE ${T(lv, "CARD_USED")} (num INT PRIMARY KEY, event_num INT, event_tit VARCHAR(200))`);
+    await run(`CREATE TABLE ${T(lv, "app_project_code_seq")} (prefix VARCHAR(6) NOT NULL PRIMARY KEY, last_no INT NOT NULL, updated_at DATETIME NOT NULL)`);
+    await run(`INSERT INTO ${T(lv, "QUOTATION_PAYMENT")} VALUES (1, 36)`);
+    await run(`INSERT INTO ${T(lv, "QUOTATION_LINE")} VALUES (1, 35), (2, 31)`);
+    await run(`INSERT INTO ${T(lv, "CARD_USED")} VALUES (1, 32, '번호 없이 등록')`);
+    const out = await settleImportedProjects(c!, lv);
+    expect(out).toEqual({ dropped: 2, kept: 1, renumbered: 2 });
+    expect(await all(`SELECT pro_num, project_name FROM ${T(lv)} ORDER BY pro_num`)).toEqual([
+      { pro_num: 30, project_name: "[27010] 날짜 없이 저장" },
+      { pro_num: 31, project_name: "[27001] 다시 등록" },
+      { pro_num: 32, project_name: "[27011] 번호 없이 등록" },
+      { pro_num: 33, project_name: "[26230] 올해 겹침" },
+      { pro_num: 34, project_name: "[26230] 올해 겹침 둘" },
+      { pro_num: 36, project_name: "[27002] 지울 것(페이먼트 있음)" },
+    ]);
+    expect(await all(`SELECT num FROM ${T(lv, "QUOTATION_LINE")}`)).toEqual([{ num: 2 }]);
+    expect(await all(`SELECT event_tit FROM ${T(lv, "CARD_USED")}`)).toEqual([{ event_tit: "[27011] 번호 없이 등록" }]);
+    expect(await all(`SELECT prefix, last_no FROM ${T(lv, "app_project_code_seq")}`)).toEqual([{ prefix: "27", last_no: 27011 }]);
+    expect(await all(`SELECT kind, pk FROM ${T(lv, "app_sync_log")} ORDER BY id`)).toEqual([
+      { kind: "삭제안함", pk: "36" }, { kind: "번호부여", pk: "30" }, { kind: "번호부여", pk: "32" },
+    ]);
+    // 다시 돌려도 더 바뀌지 않는다
+    expect((await settleImportedProjects(c!, lv)).renumbered).toBe(0);
   });
 });

@@ -79,7 +79,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               {notes.map((r) => (
                 <tr key={r.id}>
                   <td>{showStamp(r.run_at)}</td>
-                  <td><span className={`chip ${r.kind === "중복의심" ? "warn" : "bad"}`}>{r.kind}</span></td>
+                  <td><span className={`chip ${["중복의심", "번호중복", "번호부여"].includes(r.kind) ? "warn" : "bad"}`}>{r.kind}</span></td>
                   <td>{TABLE[r.tbl] ?? r.tbl}</td>
                   <td>{r.tbl === "fone_project" ? <Link href={`/projects/${r.pk}/edit`}>{r.pk}</Link> : r.pk}</td>
                   <td>{r.detail}</td>
@@ -127,7 +127,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               <thead><tr><th style={{ width: 150 }}>전환하면</th><th>무엇이</th></tr></thead>
               <tbody>
                 <tr><td><span className="chip yes">그대로 남음</span></td><td>시스템 설정, 이 시스템에서 바꾼 비밀번호, 변경 기록, 업체에 나눠 채운 은행·계좌번호·예금주</td></tr>
-                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td>프로젝트, 견적 줄, 페이먼트, 법인카드 사용, 직원, 협력업체, 클라이언트, 법인카드, 비용 분류. 이 시스템에서 시험으로 새로 만들거나 고친 것은 사라집니다(새로 만든 비용 분류 포함).</td></tr>
+                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td>프로젝트, 견적 줄, 페이먼트, 법인카드 사용, 직원, 협력업체, 클라이언트, 법인카드, 비용 분류. 이 시스템에서 시험으로 새로 만들거나 고친 것은 사라집니다(새로 만든 비용 분류 포함). 이 시스템에서 지운 예전 프로젝트는 다시 지워지고, 2027년 번호부터 겹치거나 빠진 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
                 <tr>
                   <td><span className="chip bad">모두 지워짐</span></td>
                   <td>

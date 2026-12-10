@@ -20,7 +20,7 @@ import mysql from "mysql2/promise";
 import { pool } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
 import { setPassword } from "../src/lib/repo/members";
-import { cateOffOrphanSql, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump } from "./syncMerge";
+import { cateOffOrphanSql, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects } from "./syncMerge";
 import { applyCafe24, CAFE24_SQL } from "./cafe24";
 import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, recordCutoverDone, takeCutover } from "../src/lib/cutover";
 
@@ -274,6 +274,15 @@ async function fullReplace(
   }
   await pool().query(`DROP DATABASE IF EXISTS \`${a.names.base}\``);
   await pool().query(`DROP DATABASE IF EXISTS \`${a.names.stage}\``);
+  // 새 인트라넷에서 지웠던 예전 프로젝트를 다시 지우고, 번호가 겹치거나 없는 프로젝트(2027년 번호부터)에 새 번호를 붙인다.
+  // 가져오기 기록을 비운 뒤에 해야 「예전 번호 → 새 번호」 기록이 남는다
+  const settle = await pool().getConnection();
+  let settled;
+  try {
+    settled = await settleImportedProjects(settle, a.database, log);
+  } finally {
+    settle.release();
+  }
   await writeObject(a.bucket, "state/last-imported.txt", a.latest);
   await writeObject(a.bucket, "state/last-ok.txt", `${a.latest}\n${new Date().toISOString()}`);
   if ((await applyCafe24(log)) !== "ok") throw new Error("구버전(2025·2026) 자료를 넣지 못했습니다");
@@ -283,7 +292,9 @@ async function fullReplace(
     const [gone] = await pool().query(cateOffOrphanSql(a.database));
     log(`없어진 비용 분류의 사용 중지 표시 치움: ${(gone as { affectedRows: number }).affectedRows}건`);
   }
-  const msg = `${dumpWhen(a.latest)} 시점의 예전 인트라넷 자료(지문 일치)와 구버전 자료만 남겼습니다. 시스템 설정·비밀번호·변경 기록·업체 계좌는 그대로 두었습니다. 자동 가져오기는 멈췄습니다.`;
+  const msg = `${dumpWhen(a.latest)} 시점의 예전 인트라넷 자료(지문 일치)와 구버전 자료만 남겼습니다. 시스템 설정·비밀번호·변경 기록·업체 계좌는 그대로 두었습니다.${
+    settled.dropped || settled.kept ? ` 새 인트라넷에서 지웠던 프로젝트 ${settled.dropped}건은 다시 지웠습니다${settled.kept ? `(딸린 자료가 있어 남긴 것 ${settled.kept}건)` : ""}.` : ""
+  }${settled.renumbered ? ` 번호가 겹치거나 없던 프로젝트 ${settled.renumbered}건에 새 번호를 붙였습니다(가져오기 기록의 「번호부여」).` : ""} 자동 가져오기는 멈췄습니다.`;
   // 변경 기록은 남기므로, 어디까지가 시험 기간의 기록인지 한 줄 적어 둔다
   if (await tableExists(a.database, "app_audit_log"))
     await pool().query(
@@ -420,7 +431,7 @@ async function work(project: string, bucket: string, instance: string, database:
     await noteSyncRun(
       `예전 인트라넷에서 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}` +
         (r.conflicts ? `, 확인 필요 ${r.conflicts}` : "") + (r.duplicates ? `, 중복 의심 ${r.duplicates}` : "") +
-        (r.tidied ? `, 딸린 기록 정리 ${r.tidied}` : "") +
+        (r.tidied ? `, 딸린 기록 정리 ${r.tidied}` : "") + (r.codeDup ? `, 번호 겹침·없음 ${r.codeDup}` : "") +
         (r.differing || r.missing ? ` · 이 시스템에서 고쳐 예전과 다른 줄 ${r.differing}, 지운 줄 ${r.missing}` : " · 예전 인트라넷과 같은 내용"),
     );
     log(
