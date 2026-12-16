@@ -1,6 +1,6 @@
 import { exec, nowKst, one, rows, tx, type Db } from "../db";
 import { FormError } from "../form";
-import { canSeeProject, isMgmt, type Member } from "../roles";
+import { isMgmt, type Member } from "../roles";
 import { LINE_STATUS } from "../rules";
 import { resolveCategory } from "./masters";
 import { cmpYmd, dotOf, isoOf, parseYmd } from "../dates";
@@ -112,16 +112,6 @@ function where(f: CardFilter, me: Member) {
     p.push(me.neo_team ?? "", me.neo_subteam ?? "", sub, sub, me.neo_id);
   }
   return { sql: w.join(" AND "), params: p };
-}
-
-/** 이 사람이 이 사용 내역을 볼 수 있는가 (목록 조회와 같은 규칙) */
-export function canSeeCardUse(me: Member, c: Pick<CardUse, "neo_subteam" | "writeID">, p: { team: string | null; subteam: string | null; common_project: string | null } | null | undefined) {
-  if (isMgmt(me)) return true;
-  if (p) return canSeeProject(me, p);
-  const used = (c.neo_subteam ?? "").trim();
-  if (used === "대표") return false;
-  const mine = (me.neo_subteam ?? "").trim();
-  return (!!mine && used === mine) || (c.writeID ?? "").trim() === me.neo_id;
 }
 
 /** 사용 내역 지문에 쓰는 칸 */

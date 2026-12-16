@@ -6,7 +6,7 @@
  *      새 인트라넷에서 입력한 자료와 구버전(cafe24) 자료는 지우지 않는다
  *   4) 예전 인트라넷에서 새로 생겼거나 비밀번호가 바뀐 직원만 해시를 다시 만든다
  *   5) 이번 덤프를 다음 회차의 기준(<DB>_aws)으로 올리고 "반영함"으로 적는다
- *   6) 구버전(cafe24) 2025·2026 자료가 없으면 넣는다 (scripts/cafe24.ts, 이미 있으면 건너뜀)
+ *   6) 구버전(cafe24) 2025·2026 자료가 없으면 넣는다 (버킷 cafe24/import.sql.keep을 scripts/cafe24.ts로, 이미 있으면 건너뜀)
  * 안전장치:
  *   - 이미 반영한 것보다 오래된 덤프로는 되돌리지 않는다
  *   - 한 번에 한 회차만 돈다(DB 이름표 잠금). 전환이 20분 넘게 걸려 다음 회차가 겹쳐도 뒤 회차는 그냥 끝난다
@@ -22,7 +22,7 @@ import { applyAppTables, rehash } from "./dbSetup";
 import { setPassword } from "../src/lib/repo/members";
 import { fixImportedSigns } from "../src/lib/repo/payments";
 import { cateOffOrphanSql, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects } from "./syncMerge";
-import { applyCafe24, CAFE24_SQL } from "./cafe24";
+import { applyCafe24, CAFE24_OBJECT } from "./cafe24";
 import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, recordCutoverDone, takeCutover } from "../src/lib/cutover";
 
 const env = (k: string) => {
@@ -34,6 +34,8 @@ const STORAGE = process.env.STORAGE_BASE || "https://storage.googleapis.com";
 const SQLADMIN = process.env.SQLADMIN_BASE || "https://sqladmin.googleapis.com";
 const METADATA = process.env.METADATA_BASE || "http://metadata.google.internal";
 const log = (m: string) => console.log(`[sync] ${m}`);
+// 구버전(cafe24) 자료 파일이 버킷에 없으면 화면 기록에도 드러낸다(작업 기록에만 남으면 빠진 줄 모름)
+const cafe24Note = (r: "none" | "ok") => (r === "none" ? " · 구버전 자료 파일이 버킷에 없어 확인 못 함(deploy/upload-cafe24.sh)" : "");
 
 let tokenCache: { v: string; exp: number } | undefined;
 async function token() {
@@ -275,7 +277,8 @@ async function fullReplace(
   a: { project: string; bucket: string; instance: string; database: string; latest: string; dump: string; names: { live: string; base: string; stage: string } },
 ): Promise<string> {
   // 구버전(2025·2026) 자료 파일이 없으면 그 자료가 빠진 채 '끝남'이 되므로, 아무것도 바꾸기 전에 멈춘다
-  if (!fs.existsSync(CAFE24_SQL)) throw new Error("구버전(2025·2026) 자료 파일(deploy/cafe24/import.sql)이 없어 전환을 시작하지 않았습니다");
+  const cafe24 = await readObject(a.bucket, CAFE24_OBJECT);
+  if (cafe24 === null) throw new Error(`구버전(2025·2026) 자료 파일(gs://${a.bucket}/${CAFE24_OBJECT})이 없어 전환을 시작하지 않았습니다`);
   // 덤프를 먼저 따로 받아 원본 지문과 견준다. 다르면 운영 DB에는 손대지 않고 멈춘다(점검 C-06)
   log(`먼저 따로 받아 확인: gs://${a.bucket}/${a.dump}`);
   if ((await stageDump(a.project, a.instance, a.bucket, a.dump, a.database, a.names.stage)) === "busy")
@@ -343,7 +346,7 @@ async function fullReplace(
   }
   await writeObject(a.bucket, "state/last-imported.txt", a.latest);
   await writeObject(a.bucket, "state/last-ok.txt", `${a.latest}\n${new Date().toISOString()}`);
-  if ((await applyCafe24(log)) !== "ok") throw new Error("구버전(2025·2026) 자료를 넣지 못했습니다");
+  if ((await applyCafe24(cafe24, log)) !== "ok") throw new Error("구버전(2025·2026) 자료를 넣지 못했습니다");
   await carryPartnerAccounts(a.database);
   log(`결재란 이름 굳힘: ${await fixImportedSigns()}건`);
   // 사용 중지한 비용 분류 표시는 남기되, 전환으로 없어진 분류(새 인트라넷에서 시험으로 만든 것)의 표시는 치운다
@@ -451,8 +454,8 @@ async function work(project: string, bucket: string, instance: string, database:
   }
   if (last === latest) {
     // 구버전 자료가 빠져 있으면 여기서 채운다
-    await applyCafe24(log);
-    await noteSyncCheck(`바뀐 것 없음 (${dumpWhen(latest)} 자료까지 반영됨)`);
+    const c24 = await applyCafe24(await readObject(bucket, CAFE24_OBJECT), log);
+    await noteSyncCheck(`바뀐 것 없음 (${dumpWhen(latest)} 자료까지 반영됨)${cafe24Note(c24)}`);
     return skip(`변경 없음 (마지막: ${latest})`);
   }
   // 파일 이름이 시각순이라, 이미 반영한 것보다 앞선 덤프로는 되돌리지 않는다
@@ -529,8 +532,8 @@ async function work(project: string, bucket: string, instance: string, database:
   await writeObject(bucket, "state/last-ok.txt", `${latest}\n${new Date().toISOString()}`);
   // 덤프 이름의 시각(UTC, 20261125T094029Z)을 한국 시간으로 바꿔 알린다
   log(`${dumpWhen(latest)} 시점 예전 인트라넷까지 반영했습니다 [${latest.replace(/^sync\/|\.fp\.txt$/g, "")}]`);
-  await applyCafe24(log);
-  await noteSyncCheck(`${dumpWhen(latest)} 자료까지 반영함`);
+  const c24 = await applyCafe24(await readObject(bucket, CAFE24_OBJECT), log);
+  await noteSyncCheck(`${dumpWhen(latest)} 자료까지 반영함${cafe24Note(c24)}`);
 }
 
 if (require.main === module) {

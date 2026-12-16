@@ -443,16 +443,6 @@ async function applyRequest(p: Payment, t: RequestStep, actor: Member, c: Db) {
   if (t.REQ_CEO === "Y") await logApproval("payment", p.num, p.pro_num, "ceoApprove", auto, "자동 통과(작성자 단계)", c);
 }
 
-/** 승인요청. 이미 요청된 건이면 false (두 번 눌러도 기록이 두 번 남지 않는다). */
-export async function requestPayment(num: number, step: (p: Payment) => RequestStep, actor: Member): Promise<boolean> {
-  return tx(async (c) => {
-    const p = await lockPayment(num, c);
-    if (!p || !paymentRequestable(p)) return false;
-    await applyRequest(p, step(p), actor, c);
-    return true;
-  });
-}
-
 /** 관리팀이 지급예정일을 따로 저장할 수 있는 상태: 승인요청이 올라와 관리팀이 승인할 수 있을 때부터, 그리고 승인한 뒤 (사용자 요청 2026-11-26) */
 // 관리팀 결재 차례(승인요청 뒤)부터. 자기 건 승인 금지(점검 B-01)와 별개로 지급 일정은 자기 건도 적을 수 있다 → adminReject 로 본다
 export const dueEditable = (actor: Member, p: Payment) =>

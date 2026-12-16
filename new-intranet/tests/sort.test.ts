@@ -87,8 +87,8 @@ const ymd = (v: string | null) => {
 };
 
 describe("목록 정렬 (로컬 DB)", () => {
-  it("모든 목록의 모든 정렬 칸이 오류 없이 돌고, 줄 수와 줄 구성이 원래 목록과 같다", async () => {
-    if (!up) return;
+  it("모든 목록의 모든 정렬 칸이 오류 없이 돌고, 줄 수와 줄 구성이 원래 목록과 같다", async (ctx) => {
+    if (!up) return ctx.skip();
     await syncPartnerAccounts();
     const ids = (l: { num?: number; pro_num?: number; neo_no?: number; id?: number }[]) => l.map((x) => x.num ?? x.pro_num ?? x.neo_no ?? x.id).sort();
     const pro = (await one<{ n: number }>("SELECT pro_num n FROM QUOTATION_LINE GROUP BY pro_num ORDER BY COUNT(*) DESC LIMIT 1"))?.n ?? 0;
@@ -113,8 +113,8 @@ describe("목록 정렬 (로컬 DB)", () => {
     }
   });
 
-  it("프로젝트: 번호·행사일·금액·수익률·승인 칸의 차례가 화면 값과 맞다", async () => {
-    if (!up) return;
+  it("프로젝트: 번호·행사일·금액·수익률·승인 칸의 차례가 화면 값과 맞다", async (ctx) => {
+    if (!up) return ctx.skip();
     for (const dir of dirs) {
       const by = async (key: string) => (await listProjects({}, admin, 0, 100000, { key, dir })).list;
       const code = (n: string | null) => {
@@ -131,8 +131,8 @@ describe("목록 정렬 (로컬 DB)", () => {
     }
   });
 
-  it("지급요청: 글자로 저장된 금액도 숫자로, 지급희망일은 날짜로 정렬된다 (빈 값은 뒤)", async () => {
-    if (!up) return;
+  it("지급요청: 글자로 저장된 금액도 숫자로, 지급희망일은 날짜로 정렬된다 (빈 값은 뒤)", async (ctx) => {
+    if (!up) return ctx.skip();
     for (const dir of dirs) {
       const by = async (key: string) => (await listPayments({}, admin, 0, 100000, { key, dir })).list;
       const money = (v: string | null) => {
@@ -149,8 +149,8 @@ describe("목록 정렬 (로컬 DB)", () => {
     }
   });
 
-  it("법인카드: 사용일·금액 차례, 정렬이 없으면 원래 순서(등록일 최신순)", async () => {
-    if (!up) return;
+  it("법인카드: 사용일·금액 차례, 정렬이 없으면 원래 순서(등록일 최신순)", async (ctx) => {
+    if (!up) return ctx.skip();
     for (const dir of dirs) {
       const by = async (key: string) => (await listCardUses({}, admin, 0, 100000, { key, dir })).list;
       expectOrdered((await by("used")).map((c) => ymd(c.used_date)), dir, numCmp);
@@ -162,8 +162,8 @@ describe("목록 정렬 (로컬 DB)", () => {
     expectOrdered(plain.map((c) => c.app_date), "desc", strCmp);
   });
 
-  it("쪽을 나눠도 전체 자료 기준으로 이어진다", async () => {
-    if (!up) return;
+  it("쪽을 나눠도 전체 자료 기준으로 이어진다", async (ctx) => {
+    if (!up) return ctx.skip();
     const sort: Sort = { key: "expect", dir: "desc" };
     const all = (await listProjects({}, admin, 0, 100000, sort)).list.map((p) => p.pro_num);
     const p1 = (await listProjects({}, admin, 0, 20, sort)).list.map((p) => p.pro_num);

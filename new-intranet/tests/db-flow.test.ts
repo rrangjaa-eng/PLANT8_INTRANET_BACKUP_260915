@@ -13,7 +13,7 @@ import { requestAmounts } from "@/lib/payAmount";
 import { nextCode } from "@/lib/projectCode";
 import { childCounts, codePrefixFor, deleteProject, getProject, insertProject, issuedMax, lockOpenProject, maxCodeForYear, reopenLeaderReview, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
 import { getLines, insertLine, lineSums, updateLineCells } from "@/lib/repo/lines";
-import { applyPaymentAction, deletePayment, execSum, getPayment, LinesChanged, paymentAmount, paymentForLine, requestPayment, savePayment, savePaymentAmount } from "@/lib/repo/payments";
+import { applyPaymentAction, deletePayment, execSum, getPayment, LinesChanged, paymentAmount, paymentForLine, savePayment, savePaymentAmount } from "@/lib/repo/payments";
 import { savePaymentAccount } from "@/lib/repo/accounts";
 import { deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 
@@ -156,9 +156,14 @@ describe("업무 흐름 (로컬 DB)", () => {
     })).rejects.toThrow(/이미 페이먼트/);
 
     // 직원 승인요청 → 팀장 승인 → 관리팀 반려(사유)
-    expect(await requestPayment(payNum, () => requestTransition(staff, lead.neo_id), staff)).toBe(true);
-    // 두 번 눌러도 요청은 한 번만 기록된다
-    expect(await requestPayment(payNum, () => requestTransition(staff, lead.neo_id), staff)).toBe(false);
+    // 화면과 같은 길: 저장하면서 승인요청(savePaymentAction의 intent=request)
+    const asked = {
+      proNum, lineNums: [l1, l2], writer: staff, leaderId: lead.neo_id, actor: staff, request: () => requestTransition(staff, lead.neo_id),
+      input: { pay_money: "230,000", tax: "부가세", pay_name: "", pay_phone: "", pay_date: "2026.11.25", pay_account: "", remark: "무대 설치" },
+    };
+    expect(await savePayment({ ...asked, existing: await getPayment(payNum) })).toBe(payNum);
+    // 두 번 눌러도 요청은 한 번만 기록된다(두 번째는 거절)
+    await expect(savePayment({ ...asked, existing: await getPayment(payNum) })).rejects.toThrow();
     expect((await getLines(proNum, [l1]))[0].pay_status).toBe(LINE_STATUS.requested);
     expect(await applyPaymentAction(payNum, "leaderApprove", lead, "")).not.toBeNull();
     // 이미 승인한 것을 다시 눌러도 아무 일도 일어나지 않는다

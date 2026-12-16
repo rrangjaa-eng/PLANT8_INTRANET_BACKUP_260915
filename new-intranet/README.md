@@ -56,6 +56,7 @@ npm run dev                  # http://localhost:3000
 ```bash
 npm run typecheck
 npm test                     # 업무 규칙 + 로컬 DB 흐름(시험 전용 자료만 만들고 지움. Cloud SQL에 연결돼 있으면 시작하지 않음)
+                             # 로컬 DB는 저장소의 db_backup_260915.sql(LFS)을 올린 MySQL 8.0. DB가 없으면 DB 시험은 「건너뜀」으로 나온다
 npm run db:verify            # 분석산출물/프로젝트_손익_요약.csv와 프로젝트별 금액·결재 대조
 ```
 
@@ -88,7 +89,7 @@ npm run db:verify            # 분석산출물/프로젝트_손익_요약.csv와
 1. **Cloud Shell에서 코드 받기** (GitHub에서 바로, 이 폴더만·LFS 백업 파일은 받지 않음)
    ```bash
    gh auth login --web --git-protocol https     # 비공개 저장소 인증 (gh가 없으면 아래 PAT 방법)
-   GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --filter=blob:none --sparse -b claude/project-thread-8oesz7 \
+   GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --filter=blob:none --sparse -b main \
      https://github.com/rrangjaa-eng/PLANT8_INTRANET_BACKUP_260915.git intranet
    cd intranet && git sparse-checkout set new-intranet && cd new-intranet
    ```
@@ -103,7 +104,7 @@ npm run db:verify            # 분석산출물/프로젝트_손익_요약.csv와
 SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`로 덤프를 받아 `setup-gcp.sh <PROJECT_ID> 덤프.sql.gz 지문.txt`로 써도 됩니다.
 
 - 옮기는 DB는 인트라넷 DB(`PLANT8_INTRANET`) 하나입니다. 같은 RDS의 다른 DB(행사 사이트용)는 이 인트라넷이 쓰지 않아 옮기지 않습니다.
-- 실제로 넘어가는 날에는 옛 인트라넷 입력을 멈추고 2·3을 한 번 더 돌린 뒤 도메인을 바꿉니다. 도메인·운영 DB 변경은 담당자 승인 뒤에 합니다.
+- 위 1~4는 처음 옮길 때(또는 DB를 처음부터 다시 만들 때)만 씁니다. 실제로 넘어가는 날은 아래 「넘어가는 날(전환)」 절차를 따릅니다(다시 돌리면 전환 정리가 빠집니다). 도메인·운영 DB 변경은 담당자 승인 뒤에 합니다.
 - 반려 메일을 보내려면 관리팀 계정으로 「시스템 설정 → 반려 메일」에 메일 서버를 적고 시험 발송으로 확인합니다. (Cloud Run 환경 변수 `SMTP_HOST` 등을 써도 되며, 화면에 적은 값이 먼저입니다)
 - 새 표(`app_*`)의 정의는 `sql/` 폴더 한 곳에만 있습니다. 서버가 DB를 처음 쓸 때 한 번 확인해 없는 표를 만들므로 배포 때 따로 할 일이 없습니다. 표를 더할 때는 `sql/`에 파일만 더합니다. 동기화 작업은 `app_` 표를 건드리지 않습니다.
 - 모든 직원이 새 시스템에 로그인되는 걸 확인한 뒤에만 평문 비밀번호를 비웁니다: 프록시를 켠 상태에서 `npx tsx scripts/migrate.ts --clear-plaintext`.
@@ -135,19 +136,29 @@ SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`로 덤프를 받아 `set
 bash deploy/setup-sync.sh <PROJECT_ID>   # Cloud Shell. 끝에 나오는 여러 줄 블록을 EC2 브라우저 터미널에 한 번 붙여 넣기
 bash deploy/stop-sync.sh <PROJECT_ID>    # 자동 가져오기 끄기 + EC2 cron 지우는 한 줄 안내
 bash deploy/setup-sync.sh <PROJECT_ID> --job-only   # 작업 코드만 다시 올리기(EC2 붙여넣기 없음)
+bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 좁히기(EC2 붙여넣기 없음)
 ```
+
+- 작업 계정(`intranet-sync-job`)은 Cloud SQL 관리자 역할 대신 전용 역할 `intranetSyncJob`(덤프 가져오기·백업·그 진행 확인 4개 권한)과 `cloudsql.client`만 가진다(2026-12-16 점검 C-13). `cloudsql.editor`에는 가져오기 권한이 없어 쓰지 않는다.
 
 ## 자동 배포(GitHub에 합쳐지면 운영에 올라감)
 
-배포 브랜치 `claude/project-thread-p69rn5`에 `new-intranet/` 폴더가 바뀐 합침이 들어오면 GitHub Actions(`.github/workflows/deploy-intranet.yml`)가 아래 순서로 돈다. PR에서는 1번(검사와 빌드)만 돈다.
+배포 브랜치 `main`(저장소 기본 브랜치, 2026-12-16 사용자 결정)에 `new-intranet/` 폴더가 바뀐 합침이 들어오면 GitHub Actions(`.github/workflows/deploy-intranet.yml`)가 아래 순서로 돈다. PR에서는 1번(검사와 빌드)만 돈다.
 
-1. 검사: 형식 검사(`npm run typecheck`), 자동 시험(`npm test`, DB가 필요한 시험은 건너뜀), 이미지 빌드. 하나라도 실패하면 배포하지 않는다.
+1. 검사: 형식 검사(`npm run typecheck`), 자동 시험, 이미지 빌드. 하나라도 실패하면 배포하지 않는다. 자동 시험은 MySQL 8.0(운영과 같은 판)에 저장소의 옛 인트라넷 백업(`db_backup_260915.sql`, LFS, 캐시해 두고 바뀔 때만 다시 받음)을 올리고 `npm run db:migrate` 뒤 모든 시험을 돌린다. 건너뛴 시험이 하나라도 있으면 실패로 본다.
 2. 새 버전을 Cloud Run에 올리되 접속은 넘기지 않고(`--no-traffic`), 시험 주소(candidate)로 로그인 화면이 열리는지 본다. 안 열리면 멈추고 운영은 기존 버전 그대로다.
 3. 접속을 새 버전으로 넘긴다.
 4. 같은 이미지로 15분 자동 가져오기 작업(`plant8-intranet-sync`)을 갱신한다(작업이 없으면 건너뜀).
 
-- 처음 한 번(Cloud Shell): `bash deploy/setup-github-deploy.sh <PROJECT_ID>`. 키 파일 없이(Workload Identity Federation) 이 저장소의 배포 브랜치에서 돈 작업만 배포 전용 계정 `intranet-github-deploy`를 쓸 수 있게 한다. GitHub에 넣을 값·비밀은 없다. 이 계정은 Cloud Run 올리기와 이미지 올리기만 할 수 있다.
+- 처음 한 번(Cloud Shell): `bash deploy/setup-github-deploy.sh <PROJECT_ID>`. 배포 브랜치를 바꾸면 다시 돌린다(`BRANCH=<브랜치>`를 앞에 붙임, 기본 main). 키 파일 없이(Workload Identity Federation) 이 저장소의 배포 브랜치에서 돈 작업만 배포 전용 계정 `intranet-github-deploy`를 쓸 수 있게 한다. GitHub에 넣을 값·비밀은 없다. 이 계정은 Cloud Run 올리기와 이미지 올리기만 할 수 있다.
 - 진행·실패는 GitHub 저장소의 Actions 탭에서 본다. 실패하면 GitHub가 메일로 알린다. 실패한 실행은 그 화면의 「Re-run jobs」로 다시 돌린다.
+- 합쳤는데 배포가 시작되지 않으면(GitHub 처리 지연): Actions > 「새 인트라넷 검사·운영 배포」 > 오른쪽 「Run workflow」 > 브랜치 `main` > Run workflow. main의 지금 코드로 검사부터 다시 한다.
+- 이전 버전으로 되돌리기(새 버전에 문제가 있을 때, Cloud Shell). Cloud Run은 이전 버전(리비전)을 지우지 않고 두므로 접속만 옮긴다:
+  ```bash
+  gcloud run revisions list --service=plant8-intranet --region=asia-northeast3 --limit=5   # 맨 위가 지금 버전, 그 아래가 이전 버전
+  gcloud run services update-traffic plant8-intranet --region=asia-northeast3 --to-revisions=<이전 리비전 이름>=100
+  ```
+  되돌린 뒤에는 고친 코드를 main에 합치면 자동 배포가 다시 최신으로 넘긴다. 가져오기 작업도 되돌리려면 `gcloud run jobs update plant8-intranet-sync --region=asia-northeast3 --image=<이전 리비전의 이미지>`(이미지는 `gcloud run revisions describe <이전 리비전 이름> --region=asia-northeast3 --format='value(spec.containers[0].image)'`). DB 자료는 되돌리지 않는다.
 - 손으로 하던 `setup-gcp.sh --deploy-only`와 `setup-sync.sh --job-only`는 비상용으로 그대로 쓸 수 있다. 두 스크립트의 배포 옵션을 바꾸면 워크플로 파일도 같이 바꾼다.
 - 자동 배포가 하지 않는 것: DB·권한·비밀 값 만들기, 버킷 보관 기간, EC2 설치, 받는 곳(`plant8-intranet-sync-upload`) 갱신. 이것들은 지금처럼 스크립트로 한다.
 - 끄기: GitHub 저장소 > Actions > 「새 인트라넷 검사·운영 배포」 > 오른쪽 위 … > Disable workflow.
@@ -168,7 +179,7 @@ bash deploy/setup-sync.sh <PROJECT_ID> --job-only   # 작업 코드만 다시 �
 2. **20분 이상** 기다린다(마지막 입력이 버킷까지 올라오고 한 번 반영되는 시간). 급하면 옛 EC2 브라우저 터미널에서 `sudo /usr/local/sbin/plant8-intranet-sync`를 실행해 「완료」 또는 「변경 없음」을 확인한다.
 3. 관리팀 계정으로 **시스템 설정 > 자료 가져오기·전환**에서 지워질 건수를 확인하고, 확인 칸에 「전환」을 적어 「전환 예약」을 누른다. 시작 전에는 같은 화면에서 취소할 수 있다.
 4. 자동 가져오기 회차(매시 5·20·35·50분)가 실행한다. 예약 뒤에 올라온 예전 인트라넷 덤프가 없으면 예약 뒤 30분까지 기다린다(마지막 입력이 늦게 올라오는 경우). 덤프를 따로 받아 지문 대조(다르면 아무것도 바꾸지 않고 실패) → Cloud SQL 백업 → 통째로 바꾸기·지문 대조 → 비밀번호 맞추기 → 위 표의 기록 비우기 → 구버전 자료 다시 넣기 → 상태 「끝남」.
-5. 화면의 상태가 「끝남」이 되면 새 인트라넷 입력을 시작한다. 「실패」면 아무것도 바뀌지 않은 것이고 이유가 화면에 보이며 다시 예약할 수 있다. 「멈춤」이면 자료를 바꾸던 중에 멈춘 것이라(작업 한도 60분 초과 등) 저장을 계속 막아 두므로 다시 예약해 끝낸다(직전 백업 있음). 멈춘 동안 자동 가져오기도 하지 않는다. 구버전 자료 파일(`deploy/cafe24/import.sql`)이 없으면 아무것도 바꾸지 않고 실패로 끝난다.
+5. 화면의 상태가 「끝남」이 되면 새 인트라넷 입력을 시작한다. 「실패」면 아무것도 바뀌지 않은 것이고 이유가 화면에 보이며 다시 예약할 수 있다. 「멈춤」이면 자료를 바꾸던 중에 멈춘 것이라(작업 한도 60분 초과 등) 저장을 계속 막아 두므로 다시 예약해 끝낸다(직전 백업 있음). 멈춘 동안 자동 가져오기도 하지 않는다. 구버전 자료 파일(버킷 `cafe24/import.sql.keep`)이 없으면 아무것도 바꾸지 않고 실패로 끝난다.
 6. `bash deploy/stop-sync.sh <PROJECT_ID>`로 스케줄러와 EC2 cron을 지운다. 지우지 않아도 그 뒤 회차는 "전환이 끝나 자동 가져오기를 하지 않습니다"만 남기고 끝난다.
 
 화면을 쓸 수 없을 때만 Cloud Shell에서 `bash deploy/cutover.sh <PROJECT_ID>`를 쓴다(1·2번을 한 뒤 실행. 4번과 6번을 바로 한다). 이미 「끝남」인 뒤에 다시 실행하면 멈춘다(전환 뒤 입력한 자료를 덮지 않게).
@@ -179,8 +190,9 @@ bash deploy/setup-sync.sh <PROJECT_ID> --job-only   # 작업 코드만 다시 �
 
 옛 인트라넷의 구버전(cys801031.cafe24.com)에만 있던 2025·2026년 자료를 같은 표에 넣는다. 구버전 사이트는 읽기만 했다.
 
-- 넣는 파일: `deploy/cafe24/import.sql` (프로젝트 162, 견적 줄 3,002, 페이먼트 1,044, 법인카드 1,226, 없는 업체·클라이언트만 추가). 손으로 고치지 않는다.
-- 넣기(Cloud Shell): `bash deploy/import-cafe24.sh <PROJECT_ID>` — 먼저 Cloud SQL 백업을 만들고, 끝에 기대/실제 확인표가 나온다. 이미 들어 있으면 아무것도 바꾸지 않고, 지우는 일은 하지 않는다.
+- 넣는 파일: 버킷 `gs://<PROJECT_ID>-intranet-migrate/cafe24/import.sql.keep` (프로젝트 162, 견적 줄 3,002, 페이먼트 1,044, 법인카드 1,226, 없는 업체·클라이언트만 추가). 업체 계좌가 들어 있어 저장소 최신본과 운영 이미지에는 두지 않는다(2026-12-16 점검 A-04, 사용자 결정. 예전 커밋 기록에는 남아 있다). 처음 한 번 Cloud Shell에서 `bash deploy/upload-cafe24.sh <PROJECT_ID>`로 올린다(저장소 기록에서 꺼내 내용 지문을 맞춰 본 뒤 올림). 손으로 고치지 않는다(만든 도구 gen.py는 저장소 밖에 있다).
+- 이미 들어 있으면 아무것도 바꾸지 않고, 일부만 들어 있으면 넣지 않고 결과에 「멈춤」과 건수를 적는다(가져오기 작업·`import-cafe24.sh`가 오류로 알림). 번호 시작값(1,000,000)은 이미 맞으면 다시 바꾸지 않는다.
+- 넣기(Cloud Shell): `bash deploy/import-cafe24.sh <PROJECT_ID>` — 버킷에서 파일을 받아 먼저 Cloud SQL 백업을 만들고, 끝에 기대/실제 확인표가 나온다. 이미 들어 있으면 아무것도 바꾸지 않고, 지우는 일은 하지 않는다.
 - 번호: 프로젝트 번호(pro_num 3~186)는 구버전 그대로. 줄·페이먼트·법인카드 번호는 구버전 번호가 지금 자료와 겹쳐서, 넣는 시점의 마지막 번호 뒤로 새로 매긴다. 그래서 페이먼트·법인카드 목록은 번호가 아니라 등록일 순으로 보여 준다.
-- 자동 가져오기와의 관계: 자동 가져오기는 바뀐 것만 반영하므로 구버전 자료를 지우지 않는다. 빠져 있으면 `scripts/sync-job.ts`가 매 회차 끝에 `scripts/cafe24.ts`로 채운다. 넘어가는 날 통째로 바꿀 때(`deploy/cutover.sh`)와 `deploy/setup-gcp.sh`로 덤프를 다시 올릴 때는 지워지므로 지문 대조 뒤에 다시 넣는다. 번호는 1,000,000부터 쓴다.
+- 자동 가져오기와의 관계: 자동 가져오기는 바뀐 것만 반영하므로 구버전 자료를 지우지 않는다. 빠져 있으면 `scripts/sync-job.ts`가 매 회차 끝에 버킷의 파일을 읽어 `scripts/cafe24.ts`로 채운다(파일이 버킷에 없으면 이 단계만 건너뛴다). 넘어가는 날 통째로 바꿀 때(`deploy/cutover.sh`)와 `deploy/setup-gcp.sh`로 덤프를 다시 올릴 때는 지워지므로 지문 대조 뒤에 다시 넣는다. 번호는 1,000,000부터 쓴다.
 - 구버전과 다르게 넣은 것: 팀 이름 「기획팀」→「기획실」, 팀이 비어 있던 4건은 「현재없음」, 관리팀 승인완료는 대표 승인까지 끝난 것으로, 지금 분류표에 없는 분류는 「기타」+이름, 퇴사자(문민영·최성훈)는 로그인 못 하는 계정으로만 추가, 일반관리비·접대비 카드는 행사 없이.
