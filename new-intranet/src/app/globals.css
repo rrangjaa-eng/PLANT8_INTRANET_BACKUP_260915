@@ -271,10 +271,9 @@ input.bad, input[pattern]:user-invalid { border-color: var(--bad-text); backgrou
 /* 칸 안의 둘째 줄(담당자·PO·국): 한 칸에 묶어 표 폭을 줄이고 첫 줄을 또렷하게 */
 td .sub, th .sub { display: block; font-size: 11px; font-weight: 400; color: #555; }
 tr.done td .sub { color: #444; }
-td b.cl { font-weight: 700; }
 th.grp { padding: 3px; border-bottom-color: var(--cell-grp); }
 /* 승인 상태: 글자만으로도 구분되게 승인은 초록 굵게, 미승인은 회색 */
-.chip.yes { color: #17600d; font-weight: 700; white-space: nowrap; } /* 끝난 줄의 회색 바탕에서도 5.5:1 */
+.chip.yes { color: #17600d; white-space: nowrap; } /* 끝난 줄의 회색 바탕에서도 5.5:1 */
 .chip.no { color: #6b6b6b; white-space: nowrap; }
 /* 바로가기 단추 묶음: 두 줄 두 칸으로 가지런히 */
 td.row-actions.go { text-align: center; white-space: normal; width: 116px; min-width: 116px; }

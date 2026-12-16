@@ -2,7 +2,7 @@ import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { isAdminTeam, isMgmt, requestLevel, type Member } from "../roles";
-import { activeSql, leaderKeySql } from "../roleSql";
+import { activeSql, leaderKeySql, seeProjectWhere } from "../roleSql";
 import { LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { setLineStatus, type Line } from "./lines";
@@ -107,8 +107,9 @@ function where(f: PaymentFilter, m: Member) {
   else if (f.confirm === "R") w.push(`(A.PAY_STATUS = 'R' AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")})`);
   else if (f.confirm === "N") w.push(`((A.PAY_STATUS IS NULL OR A.PAY_STATUS NOT IN ('Y','R')) AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")} AND ${n("REQ_CEO")})`);
   if (!isMgmt(m)) {
-    w.push("((B.team = ? AND B.subteam = ?) OR B.common_project = 'common')");
-    p.push(m.neo_team ?? "", m.neo_subteam ?? "");
+    const see = seeProjectWhere("B.", m)!;
+    w.push(see.sql);
+    p.push(...see.params);
     // 열람 범위(사용자 결정 2026-11-25): 본인이 올린 것, 팀장은 자기 팀원이 올린 것, 그리고 내 결재를 기다리는 것
     // 「내 결재를 기다리는 것」은 지금 내가 팀장 결재(승인·반려)를 할 수 있는 건만이다 (사용자 결정 2026-11-26).
     // 결재가 끝난 건은 팀장 결재 칸에 내 이름이 남아 있어도 보이지 않는다 (예전에 팀장이었던 직원에게 남의 요청서가 계속 보였다).

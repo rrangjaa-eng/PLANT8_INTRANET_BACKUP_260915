@@ -103,7 +103,7 @@ export async function saveCardUse(fd: FormData) {
       if (!canEditCardUse(me, c, old ?? null)) throw new FormError("등록한 사람은 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 고칠 수 있습니다.");
       if (p && c.event_num !== p.pro_num && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 행사로는 옮길 수 없습니다.");
       checkVer(fd, c, CARD_VER);
-      await updateCardUse(c.num, v, items[0]);
+      await updateCardUse(c.num, v, items[0], me);
       await audit(me, { kind: "card", action: "수정", num: c.num, pro: p?.pro_num, title: `${v.card_gbn} · ${items[0].reason}`, before: c, after: await getCardUse(c.num) });
       redirect(withMsg(safePath(str(fd, "back", 1000), "/cards"), p ? "수정했습니다. 프로젝트 실행가에도 반영됐습니다." : "수정했습니다."));
     }
@@ -138,7 +138,7 @@ export async function removeCardUse(fd: FormData) {
     if (!c) redirect(withMsg(back, "이미 삭제된 내역입니다."));
     const p = c.event_num ? await getProject(c.event_num) : undefined;
     if (!canDeleteCardUse(me, c, p ?? null)) throw new FormError("등록한 사람은 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 지울 수 있습니다.");
-    await deleteCardUse(c.num);
+    await deleteCardUse(c.num, me);
     await audit(me, { kind: "card", action: "삭제", num: c.num, pro: c.event_num, title: `${c.card_gbn ?? ""} · ${c.used_reason ?? ""}`, before: c });
     redirect(withMsg(back, c.event_num ? "삭제했습니다. 프로젝트 실행가에서도 뺐습니다." : "삭제했습니다."));
   }, "/cards");

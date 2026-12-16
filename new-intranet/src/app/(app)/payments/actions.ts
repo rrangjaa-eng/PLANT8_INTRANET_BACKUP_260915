@@ -19,7 +19,7 @@ import { getSettings } from "@/lib/settings";
 import { QUO_NUM_LEN } from "@/lib/schema";
 import { audit } from "@/lib/audit";
 import { resolveReason } from "@/lib/reasons";
-import { dateReasonOf, deleteDateReason, saveDateReason } from "@/lib/repo/paymentNotes";
+import { dateReasonOf, saveDateReason } from "@/lib/repo/paymentNotes";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
 import { accountComplete, partnerAccounts, paymentAccount, savePaymentAccount } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
@@ -247,7 +247,6 @@ export async function removePayment(fd: FormData) {
     if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 작성자는 어느 단계든 승인이 나기 전까지, 경영관리는 대표 승인 전까지 지울 수 있습니다.");
     const done = await deletePayment(p.num, me);
     if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 지울 수 없습니다.", "error"));
-    await deleteDateReason(done.num);
     await audit(me, { kind: "payment", action: "삭제", num: done.num, pro: done.pro_num, title: `P.NO ${done.num} · ${done.com_name ?? ""}`, before: done });
     redirect(withMsg(after(p.pro_num), "페이먼트를 삭제했습니다. 줄은 다시 '페이먼트등록' 상태가 됐습니다."));
   }, "/payments");

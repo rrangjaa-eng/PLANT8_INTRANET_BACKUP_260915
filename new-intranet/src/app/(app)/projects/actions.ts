@@ -223,7 +223,16 @@ export async function removeProject(fd: FormData) {
     // 승인요청이 올라갔거나 승인된 프로젝트는 예전처럼 줄을 먼저 정리해야 한다 (승인된 견적이 한 번에 사라지지 않게)
     if (c.lines && [p.confirm_manager, p.confirm_admin, p.confirm_ceo].some((v) => (v ?? "").trim() === "Y"))
       throw new FormError(`승인요청했거나 승인된 프로젝트입니다. 견적 줄 ${c.lines}건을 먼저 지운 뒤 삭제해 주세요.`);
-    await deleteProject(proNum, { ledgerOk: isAdminTeam(me) });
+    await deleteProject(proNum, {
+      ledgerOk: isAdminTeam(me),
+      // 잠근 최신 행에 같은 규칙을 다시 적용한다: 그사이 승인요청이 올라가면 견적 줄까지 지우지 않게 (검토 12-16)
+      recheck: (now, lines) =>
+        !canDeleteProject(me, now)
+          ? "승인요청이 올라갔거나 권한이 바뀌었습니다."
+          : lines && [now.confirm_manager, now.confirm_admin, now.confirm_ceo].some((v) => (v ?? "").trim() === "Y")
+            ? `승인요청된 프로젝트입니다. 견적 줄 ${lines}건을 먼저 지운 뒤 삭제해 주세요.`
+            : null,
+    });
     await audit(me, { kind: "project", action: "삭제", num: proNum, pro: proNum, title: p.project_name ?? "", before: p, note: c.lines ? `견적 줄 ${c.lines}건도 함께 지움` : undefined });
     redirect(withMsg(back, c.lines ? `삭제했습니다. 견적 줄 ${c.lines}건도 함께 지웠습니다.` : "삭제했습니다."));
   }, "/projects");

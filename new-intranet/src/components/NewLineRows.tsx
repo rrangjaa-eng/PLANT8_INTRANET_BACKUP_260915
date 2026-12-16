@@ -141,7 +141,9 @@ function NewRow({ form: f, pro, trRef, onGone, children }: { form: string; pro: 
           price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
         });
       } catch {
-        r = { ok: false, msg: "등록하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
+        // 응답만 끊겼을 수 있다(서버는 이미 등록). 같은 표를 그대로 두어 다시 눌러도 두 번 등록되지 않게 한다 (검토 12-16)
+        setNote("응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 등록됐으면 한 번만 들어갑니다.");
+        return;
       }
       if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
       if (r.ok) {

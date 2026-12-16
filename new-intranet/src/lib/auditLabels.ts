@@ -28,7 +28,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
   project: {
     client: "클라이언트 코드", client_kor: "클라이언트", client_name: "클라이언트 담당자", team: "국", subteam: "팀",
     project_edate: "행사 시작일", project_quotation: "견적 금액", project_date: "행사일", project_place: "장소", project_target: "대상",
-    project_name: "행사명", invoice_money: "계산서 금액", invoice_date: "계산서 발행일", invoice_price: "계산서 내역",
+    project_name: "행사명", invoice_money: "계산서 금액", invoice_date: "계산서 발행일", invoice_price: "계산서 합계",
     confirm_manager: "승인요청", confirm_kuckjang: "팀장 승인", confirm_admin: "관리팀 승인", confirm_ceo: "대표 승인",
     carry_year: "이월된 해", ledger_sales: "회계 원장 매출", ledger_cost: "회계 원장 비용", ledger_memo: "대조표 비용 메모", project_appdate: "등록일", po_gbn: "PO 구분", po_number: "PO 번호", description: "비고", common_project: "공통 프로젝트",
   },

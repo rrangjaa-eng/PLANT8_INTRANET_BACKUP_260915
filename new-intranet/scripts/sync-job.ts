@@ -23,7 +23,7 @@ import { setPassword } from "../src/lib/repo/members";
 import { fixImportedSigns } from "../src/lib/repo/payments";
 import { cateOffOrphanSql, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects } from "./syncMerge";
 import { applyCafe24, CAFE24_OBJECT, checkCafe24 } from "./cafe24";
-import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, recordCutoverDone, takeCutover } from "../src/lib/cutover";
+import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, recordCutoverDone, releaseCutover, takeCutover } from "../src/lib/cutover";
 
 const env = (k: string) => {
   const v = process.env[k];
@@ -445,6 +445,15 @@ async function work(project: string, bucket: string, instance: string, database:
     }
   }
   const taken = forced ? null : await takeCutover();
+  // 상태를 읽은 뒤에 들어온 예약도 여기서 집힌다. 그 예약 뒤에 올라온 덤프가 없으면 되돌려 두고 다음 회차에 다시 본다 (검토 12-16)
+  if (taken && latest) {
+    const wait = cutoverWait(taken.requested_at, latest, Date.now());
+    if (wait) {
+      await releaseCutover();
+      await noteSyncCheck(wait);
+      return log(wait);
+    }
+  }
   if (!latest) {
     if (taken) await finishCutover(false, `예전 인트라넷에서 올라온 자료가 버킷에 없어 전환하지 못했습니다. 아무것도 바뀌지 않았습니다. 버킷은 이틀 지난 자료를 지우고 예전 인트라넷은 바뀐 것이 없으면 올리지 않으므로, 예전 인트라넷 서버 터미널에서 \`${EC2_FORCE_UPLOAD}\`로 새로 올린 뒤 다시 예약해 주세요.`);
     if (taken || forced) throw new Error("버킷에 덤프가 없어 전환하지 못했습니다");
@@ -566,7 +575,8 @@ if (require.main === module) {
     .then(() => pool().end())
     .catch(async (e) => {
       console.error(`[sync] 실패: ${e instanceof Error ? e.message : e}`);
-      await noteSyncFail(e instanceof Error ? e.message : String(e)).catch(() => {});
+      // 실패 기록마저 못 남기면 화면에는 지난 성공만 보이므로, 그 사실도 작업 기록(Cloud Logging)에 따로 남긴다
+      await noteSyncFail(e instanceof Error ? e.message : String(e)).catch((x) => console.error(`[sync] 실패 기록을 남기지 못함: ${x instanceof Error ? x.message : x}`));
       await pool().end().catch(() => {});
       process.exit(1);
     });

@@ -115,6 +115,67 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
     }
   });
 
+  it("멈춘 전환을 다시 하다 바꾸기 전에 실패해도 멈춤이 풀리지 않는다(화면 예약·명령줄 모두)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { requestCutover, takeCutover, finishCutover, markCutoverRunning, getCutover } = await import("@/lib/cutover");
+    const saved = await one<Record<string, unknown>>("SELECT * FROM app_cutover WHERE id = 1");
+    try {
+      await exec("INSERT INTO app_cutover (id, status, message) VALUES (1, 'broken', '시험 멈춤') AS n ON DUPLICATE KEY UPDATE status = n.status, message = n.message");
+      expect(await requestCutover({ neo_id: "__t", neo_name: "시험" })).toBeNull();
+      expect(await takeCutover()).not.toBeNull();
+      await finishCutover(false, "덤프 없음");
+      expect((await getCutover())?.status).toBe("broken");
+      // 명령줄로 다시 해도 같다
+      await markCutoverRunning();
+      await finishCutover(false, "백업 실패");
+      expect((await getCutover())?.status).toBe("broken");
+      // 멈춘 적 없는 예약의 실패는 「실패」
+      await exec("UPDATE app_cutover SET status = 'canceled', message = NULL WHERE id = 1");
+      expect(await requestCutover({ neo_id: "__t", neo_name: "시험" })).toBeNull();
+      await takeCutover();
+      await finishCutover(false, "덤프 없음");
+      expect((await getCutover())?.status).toBe("failed");
+    } finally {
+      await exec("DELETE FROM app_cutover WHERE id = 1");
+      if (saved) {
+        const keys = Object.keys(saved);
+        await exec(`INSERT INTO app_cutover (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`, keys.map((k) => saved[k] as never));
+      }
+    }
+  });
+
+  it("프로젝트 삭제는 잠근 뒤 규칙을 다시 보고, 예전 번호면 지운 기록을 바로 남긴다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const id = 999_001;
+    await exec("DELETE FROM fone_project WHERE pro_num = ?", [id]);
+    await exec("INSERT INTO fone_project (pro_num, project_name, confirm_manager) VALUES (?, '[시험] 삭제 재확인', 'Y')", [id]);
+    try {
+      await expect(deleteProject(id, { ledgerOk: true, recheck: (p) => (p.confirm_manager === "Y" ? "승인요청됨" : null) })).rejects.toThrow("승인요청됨");
+      expect(await one("SELECT pro_num FROM fone_project WHERE pro_num = ?", [id])).toBeTruthy();
+      await deleteProject(id, { ledgerOk: true, recheck: () => null });
+      expect(await one("SELECT pro_num FROM app_project_gone WHERE pro_num = ?", [id])).toBeTruthy();
+    } finally {
+      await exec("DELETE FROM fone_project WHERE pro_num = ?", [id]);
+      await exec("DELETE FROM app_project_gone WHERE pro_num = ?", [id]);
+    }
+  });
+
+  it("그사이 지워진 행사에는 법인카드 사용을 붙이지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { insertCardUses } = await import("@/lib/repo/cards");
+    const gone = 999_002;
+    await exec("DELETE FROM fone_project WHERE pro_num = ?", [gone]);
+    const before = await one<{ n: number }>("SELECT COUNT(*) n FROM CARD_USED WHERE event_num = ?", [gone]);
+    await expect(
+      insertCardUses(
+        { gubun: "", cate1: 0, cate2: 0, cate1_text: "", cate2_text: "", neo_team: "", neo_subteam: "", card_gbn: "시험", event_num: gone, event_tit: "", event_date: "", writer: "시험", used_name: "시험", used_date: "2026-12-16" } as never,
+        [{ reason: "시험", money: 1000, remark: "" }],
+        "__t",
+      ),
+    ).rejects.toThrow("삭제되었습니다");
+    expect((await one<{ n: number }>("SELECT COUNT(*) n FROM CARD_USED WHERE event_num = ?", [gone]))?.n).toBe(before?.n);
+  });
+
   it("가져오기 뒤 굳힌 건에 나중에 대표 승인이 나면 대표 이름도 채운다", async (ctx) => {
     if (!up) return ctx.skip();
     const r = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money, REQ_MANAGER, REQ_ADMIN, REQ_CEO, PAY_STATUS) VALUES (0, '', '1000', 'Y', 'Y', 'N', 'Y')");

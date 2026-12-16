@@ -14,7 +14,11 @@ const t = (col: string) => `TRIM(COALESCE(${col}, ''))`;
  */
 export function seeProjectWhere(a: string, me: Member): { sql: string; params: string[] } | null {
   if (isMgmt(me)) return null;
-  return { sql: `((${a}team = ? AND ${a}subteam = ?) OR ${a}common_project = 'common')`, params: [me.neo_team ?? "", me.neo_subteam ?? ""] };
+  // canSeeProject 처럼 앞뒤 공백·NULL을 빈 값으로 맞춰 견준다(옛 자료에 앞 공백이 있으면 목록과 상세가 어긋났다. 검토 12-16)
+  return {
+    sql: `((${t(`${a}team`)} = ? AND ${t(`${a}subteam`)} = ?) OR ${t(`${a}common_project`)} = 'common')`,
+    params: [(me.neo_team ?? "").trim(), (me.neo_subteam ?? "").trim()],
+  };
 }
 
 /** 직원 표(별칭 w)의 사람이 프로젝트(별칭 a)를 볼 수 있는가 (roles.canSeeProject 를 SQL끼리 비교) */

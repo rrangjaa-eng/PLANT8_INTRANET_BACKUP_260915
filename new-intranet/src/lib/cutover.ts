@@ -120,14 +120,27 @@ export async function takeCutover(): Promise<Cutover | null> {
 }
 /** broken: 자료를 바꾸기 시작한 뒤 멈춤(저장을 계속 막는다) */
 export async function finishCutover(ok: boolean, message: string, broken = false) {
-  await exec("UPDATE app_cutover SET status = ?, finished_at = ?, message = ? WHERE id = 1", [ok ? "done" : broken ? "broken" : "failed", now(), message.slice(0, 1000)]);
+  // 멈춘(broken) 전환을 다시 예약해 돌다가 표를 바꾸기 전에 실패해도, 앞 회차가 바꾸다 만 자료는 그대로다.
+  // 이때 '실패'로 적으면 저장과 가져오기가 다시 열리므로 계속 '멈춤'으로 둔다 (검토 12-16)
+  const wasBroken = !ok && !broken && (await getCutover())?.message?.startsWith(AFTER_BROKEN);
+  const msg = wasBroken ? `앞서 멈춘 전환의 자료가 그대로라 저장을 계속 막아 둡니다. ${message}` : message;
+  await exec("UPDATE app_cutover SET status = ?, finished_at = ?, message = ? WHERE id = 1", [
+    ok ? "done" : broken || wasBroken ? "broken" : "failed",
+    now(),
+    msg.slice(0, 1000),
+  ]);
+}
+/** 전환 작업이 예약을 집은 뒤 아직 시작할 때가 아니면 예약 상태로 되돌린다 */
+export async function releaseCutover() {
+  await exec("UPDATE app_cutover SET status = 'requested', started_at = NULL WHERE id = 1 AND status = 'running'");
 }
 /** 명령줄(deploy/cutover.sh)로 전환을 시작할 때도 '진행 중'으로 적어, 그동안 화면이 저장을 받지 않게 한다 */
 export async function markCutoverRunning() {
   await exec(
     `INSERT INTO app_cutover (id, status, requested_at, started_at) VALUES (1, 'running', ?, ?) AS new_row
-     ON DUPLICATE KEY UPDATE status = 'running', started_at = new_row.started_at, finished_at = NULL, message = NULL`,
-    [now(), now()],
+     ON DUPLICATE KEY UPDATE message = IF(app_cutover.status = 'broken', ?, NULL), status = 'running', started_at = new_row.started_at, finished_at = NULL`,
+    // 멈춘 상태에서 명령줄로 다시 하다 실패해도 '멈춤'이 풀리지 않게 표시를 남긴다(message 를 status 보다 먼저 적는다)
+    [now(), now(), AFTER_BROKEN],
   );
 }
 /** 명령줄(deploy/cutover.sh)로 전환했을 때도 화면에 '끝남'으로 보이게 적는다 */

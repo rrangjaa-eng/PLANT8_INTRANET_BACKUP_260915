@@ -11,6 +11,7 @@ import { FormError } from "../form";
 import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 import { leadingAmount } from "../carryRules";
 import { yearSql } from "./extraTables";
+import { NATIVE_ID_START } from "../paymentTables";
 
 export { leadingAmount };
 
@@ -444,13 +445,16 @@ export async function childCounts(proNum: number) {
  * 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다.
  * 지급요청·법인카드가 하나도 없는 프로젝트의 견적 줄은 함께 지운다 (U-17: 잘못 만든 복사본을 줄 하나씩 지우지 않게).
  */
-export const deleteProject = async (proNum: number, guard?: { ledgerOk: boolean }) => {
+export const deleteProject = async (proNum: number, guard?: { ledgerOk: boolean; recheck: (p: Project, lines: number) => string | null }) => {
   return tx(async (c) => {
+    if (guard) await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     const cur = await getProject(proNum, c);
     if (guard) {
-      // 화면에서 확인한 뒤 지우기 전 사이에 페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 셈. 검토 12-16)
-      await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
+      // 화면에서 확인한 뒤 지우기 전 사이에 승인요청·페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 셈. 검토 12-16)
+      if (!cur) throw new FormError("이미 삭제된 프로젝트입니다.");
       const n = async (sql: string) => Number((await one<{ n: number }>(`${sql} FOR SHARE`, [proNum], c))?.n ?? 0);
+      const why = guard.recheck(cur, await n("SELECT COUNT(*) n FROM QUOTATION_LINE WHERE pro_num = ?"));
+      if (why) throw new FormError(`그사이 바뀌어 삭제하지 않았습니다. ${why}`);
       const pays = await n("SELECT COUNT(*) n FROM QUOTATION_PAYMENT WHERE pro_num = ?");
       const cards = await n("SELECT COUNT(*) n FROM CARD_USED WHERE event_num = ?");
       if (pays || cards) throw new FormError(`그사이 페이먼트 ${pays}건, 법카 ${cards}건이 생겨 삭제하지 않았습니다. 먼저 정리해 주세요.`);
@@ -465,6 +469,9 @@ export const deleteProject = async (proNum: number, guard?: { ledgerOk: boolean 
     // 이월 표시와 대조표에 적은 값도 함께 지운다(번호는 다시 쓰이지 않는다)
     await exec("DELETE FROM app_project_carry WHERE pro_num = ?", [proNum], c);
     await exec("DELETE FROM app_ledger WHERE pro_num = ?", [proNum], c);
+    // 예전 인트라넷 번호의 프로젝트는 지웠다고 바로 적는다. 다음 가져오기 전에 전환하면 되살아나지 않게 (검토 12-16)
+    if (cur && proNum < NATIVE_ID_START)
+      await exec("INSERT IGNORE INTO app_project_gone (pro_num, project_name, noted_at) VALUES (?, LEFT(?, 500), ?)", [proNum, cur.project_name ?? "", nowKst()], c);
     return exec("DELETE FROM fone_project WHERE pro_num = ?", [proNum], c);
   });
 };

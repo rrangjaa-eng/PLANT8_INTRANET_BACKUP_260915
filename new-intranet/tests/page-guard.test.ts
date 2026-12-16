@@ -18,18 +18,20 @@ describe("화면마다 로그인·권한 확인", () => {
 });
 
 /**
- * 서버 동작(actions.ts의 export async function)도 화면과 같다: 화면이 단추를 숨겨도 요청은 직접 보낼 수 있으므로
+ * 서버 동작("use server" 파일의 export async function)도 화면과 같다: 화면이 단추를 숨겨도 요청은 직접 보낼 수 있으므로
  * 동작마다 스스로 로그인·권한을 확인해야 한다(2026-12-16 점검 D-16). 다음 함수 전까지를 그 동작의 본문으로 본다.
  */
 describe("서버 동작마다 로그인·권한 확인", () => {
-  const files = walk("src/app/(app)").filter((f) => path.basename(f) === "actions.ts");
+  // 이름이 actions.ts 가 아니어도(lineActions·carryActions 등) "use server" 파일이면 모두 본다 (검토 12-16)
+  // 로그인 화면의 동작(로그인·로그아웃)은 로그인 전에 부르는 것이라 뺀다
+  const files = walk("src/app").filter((f) => !f.startsWith(path.join("src/app", "login")) && /\.tsx?$/.test(f) && /^\s*["']use server["']/.test(fs.readFileSync(f, "utf8")));
   const acts = files.flatMap((f) => {
     const parts = fs.readFileSync(f, "utf8").split(/^(?=(?:export )?async function )/m);
     // 같은 파일 안에서 먼저 확인하는 도우미(예: ledger의 gate)를 부르는 것도 확인으로 친다
     const helpers = parts
       .filter((x) => x.startsWith("async function ") && /await require(User|Mgmt|AdminTeam)\(\)/.test(x))
       .map((x) => x.match(/^async function (\w+)/)![1]);
-    const ok = new RegExp(`await (require(User|Mgmt|AdminTeam)${helpers.map((h) => `|${h}`).join("")})\\(`);
+    const ok = new RegExp(`(await|return) (require(User|Mgmt|AdminTeam)${helpers.map((h) => `|${h}`).join("")})\\(`);
     return parts
       .filter((x) => x.startsWith("export async function "))
       .map((body) => ({ name: `${f} ${body.match(/^export async function (\w+)/)![1]}`, body, ok }));

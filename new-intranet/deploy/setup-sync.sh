@@ -51,6 +51,10 @@ job_role() {
     echo "  새 권한이 퍼지도록 2분 기다린 뒤 예전 관리자 권한을 뗍니다"; sleep 120
   fi
   gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$JOB_SA" --role=roles/cloudsql.admin --all >/dev/null 2>&1 || true
+  # 떼지 못했으면(권한 부족 등) 완료라고 하지 않는다
+  if gcloud projects get-iam-policy "$PROJECT_ID" --flatten="bindings[].members" --filter="bindings.role=roles/cloudsql.admin AND bindings.members=serviceAccount:$JOB_SA" --format="value(bindings.role)" | grep -q .; then
+    echo "예전 관리자 권한(roles/cloudsql.admin)을 떼지 못했습니다. 프로젝트 소유자 계정으로 다시 실행해 주세요."; exit 1
+  fi
 }
 if [ "${2:-}" = "--role-only" ]; then
   gcloud iam service-accounts describe "$JOB_SA" >/dev/null 2>&1 || { echo "작업 계정이 아직 없습니다. --role-only 없이 먼저 실행하세요."; exit 1; }
