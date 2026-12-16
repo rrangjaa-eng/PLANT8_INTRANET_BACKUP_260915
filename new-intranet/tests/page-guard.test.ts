@@ -24,7 +24,7 @@ describe("화면마다 로그인·권한 확인", () => {
 describe("서버 동작마다 로그인·권한 확인", () => {
   // 이름이 actions.ts 가 아니어도(lineActions·carryActions 등) "use server" 파일이면 모두 본다 (검토 12-16)
   // 로그인 화면의 동작(로그인·로그아웃)은 로그인 전에 부르는 것이라 뺀다
-  const files = walk("src/app").filter((f) => !f.startsWith(path.join("src/app", "login")) && /\.tsx?$/.test(f) && /^\s*["']use server["']/.test(fs.readFileSync(f, "utf8")));
+  const files = walk("src/app").filter((f) => !f.startsWith(path.join("src/app", "login")) && /\.tsx?$/.test(f) && /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use server["']/.test(fs.readFileSync(f, "utf8")));
   const acts = files.flatMap((f) => {
     const parts = fs.readFileSync(f, "utf8").split(/^(?=(?:export )?async function )/m);
     // 같은 파일 안에서 먼저 확인하는 도우미(예: ledger의 gate)를 부르는 것도 확인으로 친다

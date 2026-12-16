@@ -198,6 +198,9 @@ async function lockCardProjects(nums: (number | null | undefined)[], conn: Db, o
     if (opt.owner && n === Number(opt.owner.old) && !canEditCardUse(opt.owner.me, opt.owner.card, p ?? null))
       throw new FormError("그사이 프로젝트 승인요청이 올라가 이 내역을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
   }
+  // 행사 없는 내역(일반관리비·접대비)도 잠근 카드 행으로 한 번 더 본다(그사이 사용 팀이 「대표」로 바뀐 경우)
+  if (opt.owner && !(Number(opt.owner.old) > 0) && !canEditCardUse(opt.owner.me, opt.owner.card, null))
+    throw new FormError("그사이 내역이 바뀌어 고치거나 지울 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
 }
 
 export async function insertCardUses(v: CardUseInput, items: CardItem[], writerId: string) {

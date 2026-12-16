@@ -129,6 +129,12 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
       await markCutoverRunning();
       await finishCutover(false, "백업 실패");
       expect((await getCutover())?.status).toBe("broken");
+      // 멈춘 뒤 화면에서 다시 예약해 둔 상태에서 명령줄로 해도 같다
+      await exec("UPDATE app_cutover SET status = 'broken', message = '시험 멈춤' WHERE id = 1");
+      expect(await requestCutover({ neo_id: "__t", neo_name: "시험" })).toBeNull();
+      await markCutoverRunning();
+      await finishCutover(false, "백업 실패");
+      expect((await getCutover())?.status).toBe("broken");
       // 멈춘 적 없는 예약의 실패는 「실패」
       await exec("UPDATE app_cutover SET status = 'canceled', message = NULL WHERE id = 1");
       expect(await requestCutover({ neo_id: "__t", neo_name: "시험" })).toBeNull();
@@ -147,7 +153,8 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
   it("프로젝트 삭제는 잠근 뒤 규칙을 다시 보고, 예전 번호면 지운 기록을 바로 남긴다", async (ctx) => {
     if (!up) return ctx.skip();
     const id = 999_001;
-    await exec("DELETE FROM fone_project WHERE pro_num = ?", [id]);
+    // 있는 자료는 건드리지 않는다: 이 번호가 이미 쓰였으면 건너뛴다
+    if ((await one("SELECT pro_num FROM fone_project WHERE pro_num = ?", [id])) || (await one("SELECT pro_num FROM app_project_gone WHERE pro_num = ?", [id]))) return ctx.skip();
     await exec("INSERT INTO fone_project (pro_num, project_name, confirm_manager) VALUES (?, '[시험] 삭제 재확인', 'Y')", [id]);
     try {
       await expect(deleteProject(id, { ledgerOk: true, recheck: (p) => (p.confirm_manager === "Y" ? "승인요청됨" : null) })).rejects.toThrow("승인요청됨");
@@ -164,7 +171,7 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
     if (!up) return ctx.skip();
     const { insertCardUses } = await import("@/lib/repo/cards");
     const gone = 999_002;
-    await exec("DELETE FROM fone_project WHERE pro_num = ?", [gone]);
+    if (await one("SELECT pro_num FROM fone_project WHERE pro_num = ?", [gone])) return ctx.skip();
     const before = await one<{ n: number }>("SELECT COUNT(*) n FROM CARD_USED WHERE event_num = ?", [gone]);
     await expect(
       insertCardUses(

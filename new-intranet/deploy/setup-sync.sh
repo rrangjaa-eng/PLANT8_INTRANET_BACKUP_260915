@@ -52,7 +52,11 @@ job_role() {
   fi
   gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$JOB_SA" --role=roles/cloudsql.admin --all >/dev/null 2>&1 || true
   # 떼지 못했으면(권한 부족 등) 완료라고 하지 않는다
-  if gcloud projects get-iam-policy "$PROJECT_ID" --flatten="bindings[].members" --filter="bindings.role=roles/cloudsql.admin AND bindings.members=serviceAccount:$JOB_SA" --format="value(bindings.role)" | grep -q .; then
+  local LEFT_ADMIN
+  if ! LEFT_ADMIN="$(gcloud projects get-iam-policy "$PROJECT_ID" --flatten="bindings[].members" --filter="bindings.role=roles/cloudsql.admin AND bindings.members=serviceAccount:$JOB_SA" --format="value(bindings.role)")"; then
+    echo "권한 목록을 읽지 못해 예전 관리자 권한을 뗐는지 확인하지 못했습니다. 프로젝트 소유자 계정으로 다시 실행해 주세요."; exit 1
+  fi
+  if [ -n "$LEFT_ADMIN" ]; then
     echo "예전 관리자 권한(roles/cloudsql.admin)을 떼지 못했습니다. 프로젝트 소유자 계정으로 다시 실행해 주세요."; exit 1
   fi
 }

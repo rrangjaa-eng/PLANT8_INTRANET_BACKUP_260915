@@ -108,7 +108,8 @@ function where(f: PaymentFilter, m: Member) {
   else if (f.confirm === "N") w.push(`((A.PAY_STATUS IS NULL OR A.PAY_STATUS NOT IN ('Y','R')) AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")} AND ${n("REQ_CEO")})`);
   if (!isMgmt(m)) {
     const see = seeProjectWhere("B.", m)!;
-    w.push(see.sql);
+    // 프로젝트가 없는 건은 상세가 열리지 않으므로 목록에도 넣지 않는다(빈 팀 직원은 NULL 이 빈 값으로 맞아 보였다)
+    w.push(`(B.pro_num IS NOT NULL AND ${see.sql})`);
     p.push(...see.params);
     // 열람 범위(사용자 결정 2026-11-25): 본인이 올린 것, 팀장은 자기 팀원이 올린 것, 그리고 내 결재를 기다리는 것
     // 「내 결재를 기다리는 것」은 지금 내가 팀장 결재(승인·반려)를 할 수 있는 건만이다 (사용자 결정 2026-11-26).

@@ -123,6 +123,8 @@ function NewRow({ form: f, pro, trRef, onGone, children }: { form: string; pro: 
   const cates = useContext(Cates);
   const [v, setV] = useState<Vals>(BLANK);
   const [once, setOnce] = useState(uuid);
+  /** 이 표(once)로 마지막에 보낸 값. 응답이 끊긴 뒤 값을 고쳐 다시 보내면 새 표를 쓴다(같은 표면 고친 값이 「이미 등록」으로 버려진다) */
+  const [sent, setSent] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const touched = touchedOf(v);
@@ -132,11 +134,15 @@ function NewRow({ form: f, pro, trRef, onGone, children }: { form: string; pro: 
 
   const save = () => {
     if (busy) return;
+    const key = JSON.stringify(v);
+    const tok = sent !== null && sent !== key ? uuid() : once;
+    if (tok !== once) setOnce(tok);
+    setSent(key);
     start(async () => {
       let r;
       try {
         r = await addLineRow({
-          pro_num: pro, once,
+          pro_num: pro, once: tok,
           cate1: String(v.c1), cate1_text: v.t1, cate2_text: v.t2,
           price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
         });
@@ -154,6 +160,7 @@ function NewRow({ form: f, pro, trRef, onGone, children }: { form: string; pro: 
       } else {
         setNote(r.msg);
         setOnce(uuid());
+        setSent(null);
       }
     });
   };

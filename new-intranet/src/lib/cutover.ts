@@ -138,9 +138,9 @@ export async function releaseCutover() {
 export async function markCutoverRunning() {
   await exec(
     `INSERT INTO app_cutover (id, status, requested_at, started_at) VALUES (1, 'running', ?, ?) AS new_row
-     ON DUPLICATE KEY UPDATE message = IF(app_cutover.status = 'broken', ?, NULL), status = 'running', started_at = new_row.started_at, finished_at = NULL`,
-    // 멈춘 상태에서 명령줄로 다시 하다 실패해도 '멈춤'이 풀리지 않게 표시를 남긴다(message 를 status 보다 먼저 적는다)
-    [now(), now(), AFTER_BROKEN],
+     ON DUPLICATE KEY UPDATE message = IF(app_cutover.status = 'broken' OR LEFT(COALESCE(app_cutover.message, ''), CHAR_LENGTH(?)) = ?, ?, NULL), status = 'running', started_at = new_row.started_at, finished_at = NULL`,
+    // 멈춘 상태(또는 멈춘 뒤 화면에서 다시 예약한 상태)에서 명령줄로 다시 하다 실패해도 '멈춤'이 풀리지 않게 표시를 남긴다(message 를 status 보다 먼저 적는다)
+    [now(), now(), AFTER_BROKEN, AFTER_BROKEN, AFTER_BROKEN],
   );
 }
 /** 명령줄(deploy/cutover.sh)로 전환했을 때도 화면에 '끝남'으로 보이게 적는다 */
