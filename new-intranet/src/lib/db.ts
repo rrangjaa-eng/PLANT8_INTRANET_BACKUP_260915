@@ -8,7 +8,21 @@ declare global {
   var __plant8Schema: { done: Promise<void>; failedAt: number } | undefined;
 }
 
+/**
+ * 운영(NODE_ENV=production: Cloud Run 서비스·가져오기 작업)에서는 접속 설정이 빠지면 기본값(root·빈 비밀번호)으로
+ * 접속해 보지 않고 바로 멈춘다. 설정 누락이 「DB 접속 거부」가 아니라 무엇이 빠졌는지로 드러나게 한다(2026-12-16 점검 A-15).
+ * 로컬 개발·자동 시험은 지금처럼 기본값을 쓴다.
+ */
+export function missingDbEnv(env: NodeJS.ProcessEnv = process.env): string[] {
+  if (env.NODE_ENV !== "production") return [];
+  const miss = ["DB_USER", "DB_PASSWORD", "DB_NAME"].filter((k) => !env[k]);
+  if (!env.DB_SOCKET && !env.DB_HOST) miss.push("DB_SOCKET(또는 DB_HOST)");
+  return miss;
+}
+
 function createPool(): Pool {
+  const miss = missingDbEnv();
+  if (miss.length) throw new Error(`DB 접속 설정이 빠졌습니다: ${miss.join(", ")}. 운영에서는 기본값으로 접속하지 않습니다.`);
   const socketPath = process.env.DB_SOCKET || undefined;
   return mysql.createPool({
     host: socketPath ? undefined : process.env.DB_HOST || "127.0.0.1",

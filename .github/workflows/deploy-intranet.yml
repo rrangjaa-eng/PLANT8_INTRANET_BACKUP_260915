@@ -2,15 +2,18 @@
 # 손으로 하던 `deploy/setup-gcp.sh --deploy-only` + `deploy/setup-sync.sh --job-only` 와 같은 일을 한다.
 # 그 두 스크립트의 배포 옵션을 바꾸면 여기 "배포" 단계도 같이 바꾼다.
 # 처음 한 번 Cloud Shell에서 `bash deploy/setup-github-deploy.sh <PROJECT_ID>` 로 GitHub가 배포할 권한을 만들어 둬야 한다(키 파일 없음).
+# 배포 브랜치는 저장소 기본 브랜치 main이다(2026-12-16 사용자 결정). 그래야 Actions 화면의 「Run workflow」(손으로 다시 배포)가 보인다.
 name: 새 인트라넷 검사·운영 배포
 
 on:
   push:
-    branches: [claude/project-thread-p69rn5]
+    branches: [main]
     paths: ["new-intranet/**", ".github/workflows/deploy-intranet.yml"]
   pull_request:
-    branches: [claude/project-thread-p69rn5]
+    branches: [main]
     paths: ["new-intranet/**", ".github/workflows/deploy-intranet.yml"]
+  # 합쳤는데 GitHub가 배포를 시작하지 않았을 때(PR 32 때처럼) 손으로 돌린다: Actions > 이 워크플로 > Run workflow > main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -34,8 +37,26 @@ jobs:
     defaults:
       run:
         working-directory: new-intranet
+    # 자동 시험용 DB: 운영(Cloud SQL)과 같은 MySQL 8.0. 이 작업이 끝나면 함께 사라진다(2026-12-16 점검 C-08)
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root
+          MYSQL_USER: intranet
+          MYSQL_PASSWORD: ci-test
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h127.0.0.1 -uroot -pci-root"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: "3306"
+      DB_USER: intranet
+      DB_PASSWORD: ci-test
+      DB_NAME: PLANT8_INTRANET
     steps:
-      # 저장소의 큰 백업 파일(LFS)은 받지 않는다(기본값). 배포에 쓰지 않는다
+      # 저장소의 큰 백업 파일(LFS)은 받지 않는다(기본값). 아래에서 시험용 백업 하나만 받는다
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -45,8 +66,35 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: 형식 검사
         run: npm run typecheck
+      # 시험 자료: 저장소의 옛 인트라넷 백업(2026-09-15 덤프, LFS 20MB). 내용이 같으면 캐시에서 꺼내 LFS를 다시 받지 않는다
+      - name: 시험 자료 위치 확인
+        id: lfs
+        working-directory: .
+        run: echo "oid=$(git lfs ls-files -l -I db_backup_260915.sql | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: backup
+        with:
+          path: db_backup_260915.sql
+          key: lfs-backup-${{ steps.lfs.outputs.oid }}
+      - name: 시험 자료 받기(캐시에 없을 때만)
+        if: steps.backup.outputs.cache-hit != 'true'
+        working-directory: .
+        run: git lfs pull --include=db_backup_260915.sql
+      - name: 시험 DB 채우기
+        run: |
+          set -o pipefail
+          head -c 100 ../db_backup_260915.sql | grep -q "MySQL dump" || { echo "백업 파일이 LFS 안내 파일입니다(내용을 못 받음)."; exit 1; }
+          mysql -h127.0.0.1 -uroot -pci-root < ../db_backup_260915.sql
+          mysql -h127.0.0.1 -uroot -pci-root -e "GRANT ALL ON *.* TO 'intranet'@'%'; FLUSH PRIVILEGES;"
+          npm run db:migrate
+      # DB가 있으므로 DB 시험도 모두 돈다. 하나라도 건너뛰면 실패로 본다(관문이 조용히 비지 않게)
       - name: 자동 시험
-        run: npm test
+        run: |
+          set -o pipefail
+          npx vitest run --reporter=default --reporter=json --outputFile=/tmp/vitest.json
+          SKIPPED="$(jq '[.testResults[].assertionResults[] | select(.status == "skipped" or .status == "pending")] | length' /tmp/vitest.json)"
+          echo "건너뛴 시험: $SKIPPED"
+          [ "$SKIPPED" = 0 ] || { echo "DB가 있는데 건너뛴 시험이 있습니다."; exit 1; }
       # 배포 때와 똑같이 이미지로 빌드해 본다(올리지는 않는다). 합쳐진 뒤에는 아래 배포 작업이 같은 빌드를 하므로 PR에서만 돌린다
       - name: 빌드
         if: github.event_name == 'pull_request'
@@ -55,7 +103,8 @@ jobs:
   deploy:
     name: 운영 배포
     needs: check
-    if: github.event_name == 'push'
+    # 합쳐졌을 때(push)와 손으로 돌렸을 때(Run workflow). 배포 권한은 main에서 돈 작업에만 있다
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # 배포는 한 번에 하나만. 도는 중에 또 합쳐지면 끝난 뒤 가장 마지막 것만 이어서 배포한다

@@ -4,6 +4,7 @@
 # AWS 설정(RDS·보안 그룹·DB 계정)은 바꾸지 않는다. EC2에는 cron 하나만 설치한다(붙여넣기 한 번).
 #   bash deploy/setup-sync.sh <PROJECT_ID>              # 처음 만들기·다시 만들기
 #   bash deploy/setup-sync.sh <PROJECT_ID> --job-only   # 작업 코드만 다시 올리기(EC2는 그대로)
+#   bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 좁히기(예전 Cloud SQL 관리자 권한을 뗌, EC2는 그대로)
 # 먼저 setup-gcp.sh로 DB와 서비스가 만들어져 있어야 한다. 여러 번 돌려도 된다(돌릴 때마다 EC2 키가 새로 바뀌므로
 # EC2 명령도 다시 붙여 넣어야 한다). 끄기: bash deploy/stop-sync.sh <PROJECT_ID>, 넘어가는 날: bash deploy/cutover.sh <PROJECT_ID>
 #
@@ -30,7 +31,36 @@ retry() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "$@" && return 0; ech
 gcloud config set project "$PROJECT_ID" >/dev/null
 gcloud sql instances describe "$INSTANCE" >/dev/null 2>&1 || { echo "Cloud SQL($INSTANCE)이 없습니다. 먼저 setup-gcp.sh를 실행하세요."; exit 1; }
 
-# 버킷 보관 기간. 옛 비밀번호·계좌가 든 덤프가 기한 없이 남지 않게 한다
+# 가져오기 작업 계정 권한: 작업 계정이 Cloud SQL API로 하는 일은 덤프 가져오기·전환 전 백업·그 진행 확인뿐이다. 관리자 역할(인스턴스 삭제까지 가능) 대신
+# 이 네 권한만 담은 전용 역할을 준다(2026-12-16 점검 C-13). cloudsql.editor에는 가져오기 권한이 없어 쓸 수 없다.
+# 접속(소켓)은 cloudsql.client로 한다. 되돌리기: 아래 remove 대신 add-iam-policy-binding ... --role=roles/cloudsql.admin
+JOB_ROLE=intranetSyncJob
+JOB_PERMS=cloudsql.instances.get,cloudsql.instances.import,cloudsql.backupRuns.create,cloudsql.backupRuns.get
+job_role() {
+  if gcloud iam roles describe "$JOB_ROLE" --project="$PROJECT_ID" >/dev/null 2>&1; then
+    gcloud iam roles update "$JOB_ROLE" --project="$PROJECT_ID" --permissions="$JOB_PERMS" --stage=GA --quiet >/dev/null
+  else
+    gcloud iam roles create "$JOB_ROLE" --project="$PROJECT_ID" --title="새 인트라넷 가져오기 작업(Cloud SQL 가져오기·백업만)" \
+      --permissions="$JOB_PERMS" --stage=GA >/dev/null
+  fi
+  for ROLE in "projects/${PROJECT_ID}/roles/${JOB_ROLE}" roles/cloudsql.client; do
+    retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$JOB_SA" --role="$ROLE" --condition=None >/dev/null
+  done
+  # 예전에 준 관리자 역할은 새 역할이 퍼진 뒤에 뗀다(없으면 넘어감). 바로 떼면 그 사이 도는 회차가 권한 없음으로 실패할 수 있다
+  if gcloud projects get-iam-policy "$PROJECT_ID" --flatten="bindings[].members" --filter="bindings.role=roles/cloudsql.admin AND bindings.members=serviceAccount:$JOB_SA" --format="value(bindings.role)" 2>/dev/null | grep -q .; then
+    echo "  새 권한이 퍼지도록 2분 기다린 뒤 예전 관리자 권한을 뗍니다"; sleep 120
+  fi
+  gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$JOB_SA" --role=roles/cloudsql.admin --all >/dev/null 2>&1 || true
+}
+if [ "${2:-}" = "--role-only" ]; then
+  gcloud iam service-accounts describe "$JOB_SA" >/dev/null 2>&1 || { echo "작업 계정이 아직 없습니다. --role-only 없이 먼저 실행하세요."; exit 1; }
+  step "가져오기 작업 계정 권한 좁히기"
+  job_role
+  echo; echo "완료: 다음 회차(매시 5·20·35·50분) 기록이 「확인」으로 남는지 화면(시스템 설정 > 자료 가져오기·전환)에서 확인하세요."
+  exit 0
+fi
+
+# 버킷 보관 기간. 옛 비밀번호·계좌가 든 덤프가 기한 없이 남지 않게 한다(구버전 자료 cafe24/import.sql.keep은 이름 끝이 달라 지우지 않는다)
 set_lifecycle() {
 cat > /tmp/lifecycle.json <<'JSON'
 {"rule": [
@@ -80,9 +110,7 @@ retry gcloud secrets add-iam-policy-binding intranet-sync-upload-token --member=
 step "3/6 동기화 작업 계정 권한"
 gcloud iam service-accounts describe "$JOB_SA" >/dev/null 2>&1 \
   || gcloud iam service-accounts create intranet-sync-job --display-name="새 인트라넷 주기 동기화 작업" >/dev/null
-for ROLE in roles/cloudsql.admin roles/cloudsql.client; do
-  retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$JOB_SA" --role="$ROLE" --condition=None >/dev/null
-done
+job_role
 retry gcloud secrets add-iam-policy-binding intranet-db-pass --member="serviceAccount:$JOB_SA" --role=roles/secretmanager.secretAccessor >/dev/null
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$JOB_SA" --role=roles/storage.objectAdmin --condition=None >/dev/null
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
