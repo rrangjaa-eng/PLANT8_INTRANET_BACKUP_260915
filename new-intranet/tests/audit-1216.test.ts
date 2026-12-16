@@ -78,3 +78,14 @@ describe("반려 메일 꺼 둠 (⑨)", () => {
     }
   });
 });
+
+describe("지급예정일과 자기 건 (B-01 뒤)", () => {
+  it("관리팀은 자기 건을 승인하지 못해도 지급예정일은 적을 수 있다", async () => {
+    const { dueEditable } = await import("@/lib/repo/payments");
+    const { paymentActions } = await import("@/lib/rules");
+    const me = { neo_no: 0, neo_id: "__t_adm", neo_name: "관리", neo_team: "관리팀", neo_subteam: "관리팀", neo_manager: "", neo_auth: 1, neo_mail: null } as never;
+    const p = { num: 1, pay_wirteid: "__t_adm", PAY_STATUS: "Y", REQ_MANAGER: "Y", REQ_ADMIN: "N", REQ_CEO: "N" } as never;
+    expect(paymentActions(me, p)).not.toContain("adminApprove");
+    expect(dueEditable(me, p)).toBe(true);
+  });
+});

@@ -441,8 +441,9 @@ export async function requestPayment(num: number, step: (p: Payment) => RequestS
 }
 
 /** 관리팀이 지급예정일을 따로 저장할 수 있는 상태: 승인요청이 올라와 관리팀이 승인할 수 있을 때부터, 그리고 승인한 뒤 (사용자 요청 2026-11-26) */
+// 관리팀 결재 차례(승인요청 뒤)부터. 자기 건 승인 금지(점검 B-01)와 별개로 지급 일정은 자기 건도 적을 수 있다 → adminReject 로 본다
 export const dueEditable = (actor: Member, p: Payment) =>
-  isAdminTeam(actor) && ((p.REQ_ADMIN ?? "").trim() === "Y" || paymentActions(actor, p).includes("adminApprove"));
+  isAdminTeam(actor) && ((p.REQ_ADMIN ?? "").trim() === "Y" || paymentActions(actor, p).includes("adminReject"));
 
 /**
  * 지급예정일만 따로 저장. 지급요청서를 잠근 뒤 지금도 저장할 수 있는 상태인지 다시 본다

@@ -225,7 +225,8 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
   it("지급예정일만 따로 저장: 승인요청 뒤부터, 반려되면 지워지고 그 뒤로는 저장되지 않는다 (사용자 요청 2026-11-26)", async (ctx) => {
     if (!up || !pro) return ctx.skip();
     // 임시저장(승인요청 전): 저장할 수 없다
-    const r = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid, PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '0', ?, '1000', ?, 'N', 'N', 'N', 'N')", [pro, TAG, admin.neo_id]);
+    // 등록자는 다른 사람 (관리팀은 자기 건을 승인하지 못함, 점검 B-01)
+    const r = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid, PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '0', ?, '1000', ?, 'N', 'N', 'N', 'N')", [pro, TAG, "__t_other"]);
     pay = Number((r as { insertId: number }).insertId);
     expect(await saveDueChecked(pay, "2099-12-01", admin)).toBeNull();
     expect(await dueOf(pay)).toBe("");
