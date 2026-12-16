@@ -161,7 +161,7 @@ export async function fixLineCompany(num: number, was: string, company: string, 
   return r.affectedRows > 0;
 }
 
-export const deleteLine = (num: number) => exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [num]);
+export const deleteLine = (num: number, db: Db = pool()) => exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [num], db);
 
 export async function setLineStatus(proNum: number, nums: number[], status: string, db: Db = pool()) {
   if (!nums.length) return;

@@ -326,10 +326,10 @@ export async function insertProject(
  * 수정. 번호는 한 번 정해지면 바꾸지 않는다(v.code 는 보지 않는다).
  * 행사명·행사일이 바뀌면 법인카드 사용 내역에 복사해 둔 행사명·행사일도 같이 고친다.
  */
-export async function updateProject(proNum: number, v: ProjectInput, invoices: InvoiceItem[] | null = null) {
+export async function updateProject(proNum: number, v: ProjectInput, invoices: InvoiceItem[] | null = null, actor?: Member): Promise<{ reopened: boolean }> {
   const d = projectDates(v.start_date, v.end_date);
-  await tx(async (c) => {
-    const cur = await getProject(proNum, c);
+  return tx(async (c) => {
+    const cur = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
     const code = listCode(cur?.project_name).code;
     const name = composeName(code, listCode(v.project_name).rest);
@@ -351,8 +351,17 @@ export async function updateProject(proNum: number, v: ProjectInput, invoices: I
       proNum,
     ], c);
     if (invoices) await updateInvoices(proNum, invoices, c);
+    // 팀장이 본 내용(계산서 말고)이 바뀌었으면 팀장 승인을 푼다 (A-06)
+    const changed = !!cur && !!after && CONTENT_COLS.some((k) => String(cur[k] ?? "").trim() !== String(after[k] ?? "").trim());
+    return { reopened: changed && !!actor && (await reopenLeaderReview(proNum, actor, "프로젝트 내용 수정", c)) };
   });
 }
+
+/** 팀장이 승인할 때 보는 프로젝트 내용 칸 (계산서·승인 칸 빼고) */
+const CONTENT_COLS = [
+  "client", "client_kor", "client_name", "team", "subteam", "project_quotation", "project_place", "project_target", "project_name",
+  "po_gbn", "po_number", "description", "common_project", "project_date", "project_edate",
+] as const satisfies readonly (keyof Project)[];
 
 /**
  * 프로젝트 복사 (옛 get_project_copy): 내용과 견적 줄을 새 프로젝트로 복사한다.
@@ -443,6 +452,13 @@ export const deleteProject = async (proNum: number) => {
 };
 
 const FLAG = { manager: "confirm_manager", leader: "confirm_kuckjang", admin: "confirm_admin", ceo: "confirm_ceo" } as const;
+/** 각 승인이 서려면 앞 단계가 어떠해야 하는가 (rules.projectActions 와 같은 조건) */
+const BEFORE: Record<keyof typeof FLAG, string> = {
+  manager: "",
+  leader: "AND confirm_manager = 'Y' AND COALESCE(confirm_admin, '') <> 'Y'",
+  admin: "AND confirm_manager = 'Y' AND confirm_kuckjang = 'Y'",
+  ceo: "AND confirm_admin = 'Y'",
+};
 
 /**
  * 승인 한 단계. 이미 누가 눌러 처리된 단계면 false (두 번 눌러도 기록이 두 번 남지 않는다).
@@ -451,7 +467,8 @@ const FLAG = { manager: "confirm_manager", leader: "confirm_kuckjang", admin: "c
 export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, alsoLeader = false): Promise<boolean> {
   return tx(async (c) => {
     const col = FLAG[step];
-    const r = await exec(`UPDATE fone_project SET ${col} = 'Y' WHERE pro_num = ? AND (${col} IS NULL OR ${col} <> 'Y')`, [proNum], c);
+    // 앞 단계가 그대로일 때만 (점검 B-11: 대표 승인 취소·내용 수정으로 앞 단계가 풀린 순간에 들어온 승인은 받지 않는다)
+    const r = await exec(`UPDATE fone_project SET ${col} = 'Y' WHERE pro_num = ? AND (${col} IS NULL OR ${col} <> 'Y') ${BEFORE[step]}`, [proNum], c);
     if (!r.affectedRows) return false;
     await logApproval("project", proNum, proNum, step, actor, "", c);
     if (alsoLeader) {
@@ -461,6 +478,43 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
     return true;
   });
 }
+
+/**
+ * 견적 줄을 고치기 전에 프로젝트 행을 잠그고 승인 상태를 다시 본다 (점검 B-11). 화면에서 본 뒤 그사이 관리팀·대표 승인이 났으면 고치지 않는다.
+ * 같은 트랜잭션 안에서 부른다. 관리팀 승인(setProjectFlag)은 이 잠금이 풀린 뒤에 돌아, 고친 내용을 보지 못한 채 승인되지 않는다.
+ */
+export async function lockOpenProject(proNum: number, db: Db): Promise<void> {
+  const p = await one<{ confirm_admin: string | null; confirm_ceo: string | null }>(
+    "SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE",
+    [proNum],
+    db,
+  );
+  if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
+  if ((p.confirm_admin ?? "").trim() === "Y" || (p.confirm_ceo ?? "").trim() === "Y")
+    throw new FormError("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+}
+
+/**
+ * 점검 A-06 (사용자 결정 2026-12-16 「고치면 승인 풀림」): 팀장 승인 뒤, 관리팀 승인 전에 프로젝트 내용이나 견적 줄을 고치면
+ * 팀장 승인을 풀어 팀장이 고친 내용으로 다시 보게 한다. 승인요청은 그대로라 팀장 결재 대기로 돌아간다.
+ * 관리팀·대표 승인이 난 뒤에는 줄이 잠겨 있고, 경영관리가 고치는 계산서 등은 이 단계를 되돌리지 않는다.
+ * 같은 트랜잭션 안에서 부른다. 승인을 풀었으면 true.
+ */
+export async function reopenLeaderReview(proNum: number, actor: Member, what: string, db: Db): Promise<boolean> {
+  const r = await exec(
+    `UPDATE fone_project SET confirm_kuckjang = 'N'
+      WHERE pro_num = ? AND confirm_manager = 'Y' AND confirm_kuckjang = 'Y'
+        AND COALESCE(confirm_admin, '') <> 'Y' AND COALESCE(confirm_ceo, '') <> 'Y'`,
+    [proNum],
+    db,
+  );
+  if (!r.affectedRows) return false;
+  await logApproval("project", proNum, proNum, "reopen", actor, what, db);
+  return true;
+}
+
+/** 팀장 승인을 풀었을 때 저장 완료 문구 뒤에 붙이는 안내 */
+export const REOPEN_NOTE = " 팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풀었습니다. 팀장이 다시 승인해야 관리팀으로 넘어갑니다.";
 
 export async function resetProjectFlags(proNum: number, actor: Member, reason = ""): Promise<boolean> {
   return tx(async (c) => {
@@ -526,6 +580,7 @@ const APPROVAL_STEP: Record<string, { action: string; label: string }> = {
   admin: { action: "승인", label: "관리팀 승인" },
   ceo: { action: "승인", label: "대표 승인" },
   ceoCancel: { action: "승인취소", label: "대표가 승인을 모두 취소" },
+  reopen: { action: "승인취소", label: "팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풂" },
   request: { action: "승인요청", label: "지급 승인요청" },
   leaderApprove: { action: "승인", label: "팀장 승인" },
   adminApprove: { action: "승인", label: "관리팀 승인" },

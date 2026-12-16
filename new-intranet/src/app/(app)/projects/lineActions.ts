@@ -10,6 +10,7 @@ import { isMgmt } from "@/lib/roles";
 import { getCardUse } from "@/lib/repo/cards";
 import { deleteLine, fixLineCompany, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput } from "@/lib/repo/lines";
 import { paymentForLine } from "@/lib/repo/payments";
+import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/projects";
 import { CATE1_ETC, CATE2_ETC, CATE2_NONE, findCate2ByName, listCate1, stoppedCateNote } from "@/lib/repo/masters";
 import { audit } from "@/lib/audit";
 
@@ -76,16 +77,17 @@ export async function addQuoteLines(fd: FormData) {
       if (note) throw new FormError(`${list.length > 1 ? `${i + 1}번째 줄: ` : ""}${note}`);
     }
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    const ids = await tx(async (c) => {
+    const { ids, reopened } = await tx(async (c) => {
+      await lockOpenProject(p.pro_num, c);
       const out: number[] = [];
       for (const v of list) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
-      return out;
+      return { ids: out, reopened: await reopenLeaderReview(p.pro_num, me, "견적 줄 추가", c) };
     });
     for (const id of ids) {
       const neo = await getLine(id);
       await audit(me, { kind: "line", action: "추가", num: id, pro: p.pro_num, title: lineTitle(neo), after: neo, note: "사전 견적 줄" });
     }
-    redirect(withMsg(back, `견적 줄 ${list.length}건을 등록했습니다.`));
+    redirect(withMsg(back, `견적 줄 ${list.length}건을 등록했습니다.${reopened ? REOPEN_NOTE : ""}`));
   }, "/projects");
 }
 
@@ -147,9 +149,13 @@ export async function addLineRow(input: { pro_num: number; once: string } & Reco
     const fd = new FormData();
     fd.set("_once", String(input?.once ?? ""));
     if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
-    const id = await insertLine(p.pro_num, v, me.neo_id);
+    const { id, reopened } = await tx(async (c) => {
+      await lockOpenProject(p.pro_num, c);
+      const id = await insertLine(p.pro_num, v, me.neo_id, c);
+      return { id, reopened: await reopenLeaderReview(p.pro_num, me, "견적 줄 추가", c) };
+    });
     await auditNew(me, p.pro_num, [id]);
-    return { ok: true, msg: "등록했습니다." };
+    return { ok: true, msg: "등록했습니다." + (reopened ? REOPEN_NOTE : "") };
   });
 }
 
@@ -254,17 +260,18 @@ export async function saveLinesBulk(fd: FormData) {
     if (fresh.length && projectLocked(p)) throw new FormError("관리팀·대표 승인이 끝난 프로젝트에는 줄을 더할 수 없습니다.");
     if (!changes.length && !fresh.length) redirect(withMsg(back, "바뀐 내용이 없습니다."));
     if (fresh.length && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    const ids = await tx(async (c) => {
+    const { ids, reopened } = await tx(async (c) => {
+      await lockOpenProject(p.pro_num, c);
       for (const ch of changes) await writeRow(ch, me.neo_id, c);
       const out: number[] = [];
       for (const v of fresh) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
-      return out;
+      return { ids: out, reopened: await reopenLeaderReview(p.pro_num, me, "견적 줄 수정", c) };
     });
     for (const ch of changes)
       await audit(me, { kind: "line", action: "수정", num: ch.line.num, pro: p.pro_num, title: lineTitle(ch.line), before: ch.line, after: await getLine(ch.line.num) });
     await auditNew(me, p.pro_num, ids);
     const done = [changes.length ? `${changes.length}줄을 저장했습니다.` : "", fresh.length ? `새 줄 ${fresh.length}줄을 등록했습니다.` : ""].filter(Boolean).join(" ");
-    redirect(withMsg(back, done + (await boundNote(p.pro_num, changes.map((c) => c.line.num)))));
+    redirect(withMsg(back, done + (reopened ? REOPEN_NOTE : "") + (await boundNote(p.pro_num, changes.map((c) => c.line.num)))));
   }, "/projects");
 }
 
@@ -288,10 +295,14 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
     const sent = String(input?.ver ?? "");
     if (sent && sent !== now)
       return { ok: false, msg: "이 화면을 연 뒤에 다른 사람이 이 줄을 고쳤습니다. 확인하고 「수정」을 한 번 더 누르면 내 내용으로 저장됩니다.", ver: now };
-    await writeRow(ch, me.neo_id);
+    const reopened = await tx(async (c) => {
+      await lockOpenProject(p.pro_num, c);
+      await writeRow(ch, me.neo_id, c);
+      return reopenLeaderReview(p.pro_num, me, "견적 줄 수정", c);
+    });
     const after = await getLine(line.num);
     await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line, after });
-    return { ok: true, msg: "저장했습니다." + (await boundNote(p.pro_num, [line.num])), ver: verOf(after, LINE_VER) };
+    return { ok: true, msg: "저장했습니다." + (reopened ? REOPEN_NOTE : "") + (await boundNote(p.pro_num, [line.num])), ver: verOf(after, LINE_VER) };
   });
 }
 
@@ -327,8 +338,12 @@ export async function removeLine(fd: FormData) {
     // 반려된 지급요청에 묶인 줄을 지우면 지급요청이 없는 줄을 가리키게 된다
     const pay = await paymentForLine(p.pro_num, line.num);
     if (pay) throw new FormError(`페이먼트(P.NO ${pay.num})에 묶인 줄입니다. 페이먼트를 먼저 지워 주세요.`);
-    await deleteLine(line.num);
+    const reopened = await tx(async (c) => {
+      await lockOpenProject(p.pro_num, c);
+      await deleteLine(line.num, c);
+      return reopenLeaderReview(p.pro_num, me, "견적 줄 삭제", c);
+    });
     await audit(me, { kind: "line", action: "삭제", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line });
-    redirect(withMsg(back, "삭제했습니다."));
+    redirect(withMsg(back, "삭제했습니다." + (reopened ? REOPEN_NOTE : "")));
   }, "/projects");
 }
