@@ -1,4 +1,4 @@
-import { readAmount } from "./money";
+import { MAX_BIG, readAmount } from "./money";
 
 export const str = (fd: FormData, k: string, max = 1000) => String(fd.get(k) ?? "").trim().slice(0, max);
 /** 번호(ID)용: 숫자가 아니면 0 */
@@ -34,17 +34,12 @@ export function intOf(raw: unknown, label: string, opt: { min?: number; max?: nu
   if (n === null) return opt.empty ?? 0;
   if (Number.isNaN(n)) throw new FormError(`「${label}」 칸에는 숫자만 적어 주세요. 소수점이나 글자는 넣을 수 없습니다. (입력한 값: ${String(raw ?? "").trim().slice(0, 30)})`);
   const min = opt.min ?? 0;
-  const max = opt.max ?? 999_999_999_999_999;
+  const max = opt.max ?? MAX_BIG;
   if (!Number.isSafeInteger(n) || n > max) throw new FormError(`「${label}」 값이 너무 큽니다. ${max.toLocaleString("ko-KR")}까지 넣을 수 있습니다.`);
   if (n < min) throw new FormError(min === 0 ? `「${label}」 칸에는 0 이상의 숫자를 적어 주세요.` : `「${label}」 값은 ${min.toLocaleString("ko-KR")} 이상이어야 합니다.`);
   return n;
 }
 export const INT_MAX = 2_147_483_647;
-
-export const won = (v: number | string | null | undefined) => {
-  const n = typeof v === "number" ? v : parseInt(String(v ?? "").replace(/[^0-9-]/g, ""), 10);
-  return Number.isFinite(n) ? n.toLocaleString("ko-KR") : "";
-};
 
 /** searchParams → 문자열 객체. 검색어 앞뒤의 빈칸은 뗀다 ("Reserve " 처럼 끝에 빈칸이 붙으면 한 건도 안 나왔다) */
 export function sp(params: Record<string, string | string[] | undefined>) {

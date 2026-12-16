@@ -12,12 +12,13 @@ import { deleteLine, fixLineCompany, getLine, insertLine, LINE_VER, updateLine, 
 import { paymentForLine } from "@/lib/repo/payments";
 import { CATE1_ETC, CATE2_ETC, CATE2_NONE, findCate2ByName, listCate1, stoppedCateNote } from "@/lib/repo/masters";
 import { audit } from "@/lib/audit";
+import { MAX_LINE } from "@/lib/money";
 
 const lineTitle = (l: Pick<Line, "cate1_name" | "cate2_name" | "quo_company"> | undefined) =>
   [l?.cate1_name, l?.cate2_name, l?.quo_company].map((x) => (x ?? "").trim()).filter(Boolean).join(" / ") || "견적 줄";
 
 /** 한 줄 금액의 위 끝: 100억 원 미만 (U-15: 자릿수를 잘못 적은 값이 그대로 저장되지 않게. 지금까지 가장 큰 줄은 1억 원 안쪽) */
-const MAX_AMOUNT = 9_999_999_999;
+const MAX_AMOUNT = MAX_LINE;
 
 /** 한 줄의 숫자·글자 검사. where 는 여러 줄 입력에서 "3번째 줄: " 같은 머리말 */
 function amounts(raw: { price: unknown; qty: unknown; days: unknown; execute?: unknown }, where = "") {

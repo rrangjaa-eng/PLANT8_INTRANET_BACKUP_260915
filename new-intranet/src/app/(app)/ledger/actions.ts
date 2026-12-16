@@ -8,8 +8,9 @@ import { isAdminTeam, type Member } from "@/lib/roles";
 import { audit } from "@/lib/audit";
 import { getProject } from "@/lib/repo/projects";
 import { deleteLedger, getLedger, saveLedger, type LedgerValue } from "@/lib/repo/ledger";
+import { MAX_LEDGER } from "@/lib/money";
 
-const MAX = 999_999_999_999;
+const MAX = MAX_LEDGER;
 
 async function gate(): Promise<Member> {
   const me = await requireUser();

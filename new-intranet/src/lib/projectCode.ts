@@ -6,7 +6,15 @@
  *   다음 번호 = 그해에 지금까지 내준 가장 큰 번호 + 1 (남아 있는 프로젝트와 발번 기록 app_project_code_seq 중 큰 쪽).
  *   한 번 받은 번호는 바꿀 수 없고, 프로젝트를 지워도 그 번호는 다시 나오지 않는다. (사용자 결정 2026-11-25)
  */
-const CODE_RE = /^\s*\[(\d{5,})\]\s*/;
+/** 해를 읽을 수 있는 번호의 자릿수(앞 두 자리 = 해, 그 뒤 일련번호). 등록·채번·해 판정은 이 자릿수 이상만 번호로 본다 */
+export const CODE_DIGITS = 5;
+/** 목록에서 번호로 보여 주는 최소 자릿수 — 옛 세 자리 번호([131])도 번호 칸에 보인다 */
+export const LIST_CODE_DIGITS = 3;
+const CODE_RE = new RegExp(`^\\s*\\[(\\d{${CODE_DIGITS},})\\]\\s*`);
+const LIST_RE = new RegExp(`^\\s*\\[(\\d{${LIST_CODE_DIGITS},})\\]\\s*`);
+/** 같은 규칙의 MySQL REGEXP 문자열(따옴표 포함). SQL 쪽은 이 두 값만 쓴다 */
+export const LIST_CODE_SQL = `'^[[:space:]]*\\\\[[0-9]{${LIST_CODE_DIGITS},}\\\\][[:space:]]*'`;
+export const CODE_SQL = `'^\\\\[[0-9]{${CODE_DIGITS},}\\\\]'`;
 
 export function splitCode(name: string | null | undefined): { code: string; rest: string } {
   const s = name ?? "";
@@ -28,7 +36,7 @@ export function nextCode(prefix: string, usedMax: number | null): string {
 /** 목록의 번호 칸과 같은 규칙으로 행사명에서 번호를 뗀다 (옛 3자리 번호도 인식) */
 export function listCode(name: string | null | undefined): { code: string; rest: string } {
   const s = name ?? "";
-  const m = s.match(/^\s*\[(\d{3,})\]\s*/);
+  const m = s.match(LIST_RE);
   return m ? { code: m[1], rest: s.slice(m[0].length) } : { code: "", rest: s };
 }
 

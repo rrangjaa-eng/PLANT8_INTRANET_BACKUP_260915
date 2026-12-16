@@ -23,8 +23,8 @@ export async function syncPartnerAccounts(): Promise<number> {
   for (const p of todo) {
     const x = parseAccount(p.account_number);
     await exec(
-      `INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at) VALUES (?,?,?,?,?,?,?,?)
-       ON DUPLICATE KEY UPDATE bank=VALUES(bank), account_no=VALUES(account_no), holder=VALUES(holder), raw=VALUES(raw), sure=VALUES(sure), note=VALUES(note), updated_at=VALUES(updated_at)`,
+      `INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at) VALUES (?,?,?,?,?,?,?,?) AS new_row
+       ON DUPLICATE KEY UPDATE bank=new_row.bank, account_no=new_row.account_no, holder=new_row.holder, raw=new_row.raw, sure=new_row.sure, note=new_row.note, updated_at=new_row.updated_at`,
       [p.num, x.bank, x.account.slice(0, 40), x.holder.slice(0, 100), p.account_number ?? "", x.sure ? 1 : 0, x.note.slice(0, 100), now],
     );
   }
@@ -47,8 +47,8 @@ export async function savePartnerAccount(partnerNum: number, a: Account, db: Db 
   const joined = joinAccount(a).slice(0, 100);
   await exec("UPDATE fone_partners SET account_number = ? WHERE num = ?", [joined, partnerNum], db);
   await exec(
-    `INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at) VALUES (?,?,?,?,?,1,'',?)
-     ON DUPLICATE KEY UPDATE bank=VALUES(bank), account_no=VALUES(account_no), holder=VALUES(holder), raw=VALUES(raw), sure=1, note='', updated_at=VALUES(updated_at)`,
+    `INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at) VALUES (?,?,?,?,?,1,'',?) AS new_row
+     ON DUPLICATE KEY UPDATE bank=new_row.bank, account_no=new_row.account_no, holder=new_row.holder, raw=new_row.raw, sure=1, note='', updated_at=new_row.updated_at`,
     [partnerNum, a.bank, a.account, a.holder, joined, nowKst()],
     db,
   );
@@ -64,8 +64,8 @@ export async function paymentAccount(payNum: number, payAccount: string | null):
 
 export async function savePaymentAccount(payNum: number, a: Account, db: Db = pool()) {
   await exec(
-    `INSERT INTO app_payment_account (pay_num, bank, account_no, holder, updated_at) VALUES (?,?,?,?,?)
-     ON DUPLICATE KEY UPDATE bank=VALUES(bank), account_no=VALUES(account_no), holder=VALUES(holder), updated_at=VALUES(updated_at)`,
+    `INSERT INTO app_payment_account (pay_num, bank, account_no, holder, updated_at) VALUES (?,?,?,?,?) AS new_row
+     ON DUPLICATE KEY UPDATE bank=new_row.bank, account_no=new_row.account_no, holder=new_row.holder, updated_at=new_row.updated_at`,
     [payNum, a.bank, a.account, a.holder, nowKst()],
     db,
   );

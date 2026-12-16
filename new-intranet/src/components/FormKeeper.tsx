@@ -2,11 +2,14 @@
 import { useEffect } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
+import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 
 /**
  * 모든 화면에 깔리는 보이지 않는 도우미.
  *  1) 저장을 눌렀는데 검증 오류·로그인 만료로 되돌아오면, 적던 내용을 다시 채운다.
  *  2) 저장 버튼을 빠르게 두 번 눌러도 한 번만 보낸다.
+ *     (두 번 전송을 막는 곳은 셋이고 맡은 길이 다르다: 폼 전송은 여기, 표의 줄 「수정」「등록」은 그 단추가 저장 중에 잠기고,
+ *      그래도 두 번 도착한 등록은 서버가 한 번용 표(Once)로 한 번만 받는다.)
  *  3) 완료·오류 문구를 주소창에서 지워, 새로고침·뒤로가기 때 같은 문구가 다시 뜨지 않게 한다.
  *  4) 검색 상자의 선택 칸을 바꾸면 바로 검색한다.
  */
@@ -35,8 +38,6 @@ const store = (k: string, r: Rec | null) => {
   }
 };
 
-type El = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-const isEl = (e: Element): e is El => e instanceof HTMLInputElement || e instanceof HTMLSelectElement || e instanceof HTMLTextAreaElement;
 const SKIP = new Set(["hidden", "password", "file", "submit", "button", "reset"]);
 
 function each(form: HTMLFormElement, fn: (el: El, index: number, type: string) => void) {
@@ -47,7 +48,7 @@ function each(form: HTMLFormElement, fn: (el: El, index: number, type: string) =
     fn(el, i, el instanceof HTMLInputElement ? el.type : "");
   }
 }
-const posts = () => Array.from(document.forms).filter((f) => (f.getAttribute("method") ?? "").toLowerCase() !== "get");
+const posts = () => Array.from(document.forms).filter((f) => !isGet(f));
 const sigOf = (form: HTMLFormElement) => {
   const names = new Set<string>();
   each(form, (el) => names.add(el.name));
@@ -107,6 +108,12 @@ function restore(rec: Rec) {
   setTimeout(last, 500);
 }
 
+/** 오류 화면(app/error.tsx)이 부른다: 저장하던 중 연결이 끊겼으면 「다시 시도」로 폼이 돌아올 때 채우도록 표시한다 */
+export function markRetry() {
+  const rec = load(KEY);
+  if (rec && rec.path === location.pathname && !rec.retry) store(KEY, { ...rec, retry: true });
+}
+
 export function FormKeeper() {
   const pathname = usePathname();
   const search = useSearchParams();
@@ -116,7 +123,7 @@ export function FormKeeper() {
     const onSubmit = (e: Event) => {
       const form = e.target;
       if (!(form instanceof HTMLFormElement)) return;
-      if ((form.getAttribute("method") ?? "").toLowerCase() === "get") return;
+      if (isGet(form)) return;
       if (form.dataset.busy === "1") {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -132,15 +139,12 @@ export function FormKeeper() {
     const onChange = (e: Event) => {
       const el = e.target;
       if (!(el instanceof HTMLSelectElement) || !e.isTrusted) return;
-      const form = el.form;
-      if (form && form.classList.contains("filters") && (form.getAttribute("method") ?? "").toLowerCase() === "get") form.requestSubmit();
+      if (isFilter(el.form)) el.form.requestSubmit();
     };
-    window.addEventListener("submit", onSubmit, true);
-    window.addEventListener("change", onChange);
-    return () => {
-      window.removeEventListener("submit", onSubmit, true);
-      window.removeEventListener("change", onChange);
-    };
+    return listen([
+      [window, "submit", onSubmit, true],
+      [window, "change", onChange],
+    ]);
   }, []);
 
   useEffect(() => {

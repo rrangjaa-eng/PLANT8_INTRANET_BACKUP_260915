@@ -13,8 +13,6 @@ export function payGap(rules: readonly TaxRule[], tax: string | null | undefined
   const gap = toInt(payMoney) - (frozenPay ?? taxCalcBy(rules, tax, Number(sumExec)).pay);
   return Math.abs(gap) > 1 ? gap : 0;
 }
-/** 차액 글자: +3,590,000 · -120,000 */
-export const gapText = (gap: number) => (gap > 0 ? "+" : "-") + Math.abs(gap).toLocaleString("ko-KR");
 
 /** 지급요청서에 저장해 둔 공급가·세액과 그때의 줄 실행가 합계 (app_payment_amount) */
 export type SavedAmount = { supply: number | string; tax_amount: number | string; line_sum: number | string | null };

@@ -8,9 +8,8 @@
  *   비움   = 시험으로 입력한 업무 자료와 거기에 붙은 기록 (CUTOVER_WIPE)
  *   바뀜   = 프로젝트·견적 줄·지급요청·법인카드·직원·업체·클라이언트·비용 분류는 예전 인트라넷의 마지막 자료로
  *            (그 뒤 새 인트라넷에서 지웠던 예전 프로젝트를 다시 지우고, 2027년 번호부터 겹치거나 없는 번호에 새 번호를 붙인다. 사용자 결정 2026-12-10)
- * app_cutover 표의 keep_* 칸은 예전에 고르던 흔적이라 읽지 않는다.
  */
-import { exec, one, rows, type Db, pool } from "./db";
+import { exec, one, rows, type Db, pool, nowKst } from "./db";
 
 export type CutoverStatus = "requested" | "running" | "done" | "failed" | "canceled";
 export type Cutover = {
@@ -55,7 +54,7 @@ export async function cutoverWipeCounts(): Promise<{ label: string; n: number }[
   return out;
 }
 
-const now = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 19).replace("T", " ");
+const now = () => nowKst();
 
 export async function getCutover(db: Db = pool()): Promise<Cutover | null> {
   return (await one<Cutover>("SELECT * FROM app_cutover WHERE id = 1", [], db)) ?? null;
@@ -110,8 +109,8 @@ export async function finishCutover(ok: boolean, message: string) {
 /** 명령줄(deploy/cutover.sh)로 전환을 시작할 때도 '진행 중'으로 적어, 그동안 화면이 저장을 받지 않게 한다 */
 export async function markCutoverRunning() {
   await exec(
-    `INSERT INTO app_cutover (id, status, requested_at, started_at) VALUES (1, 'running', ?, ?)
-     ON DUPLICATE KEY UPDATE status = 'running', started_at = VALUES(started_at), finished_at = NULL, message = NULL`,
+    `INSERT INTO app_cutover (id, status, requested_at, started_at) VALUES (1, 'running', ?, ?) AS new_row
+     ON DUPLICATE KEY UPDATE status = 'running', started_at = new_row.started_at, finished_at = NULL, message = NULL`,
     [now(), now()],
   );
 }
@@ -119,8 +118,8 @@ export async function markCutoverRunning() {
 export async function recordCutoverDone(message: string) {
   await exec(
     `INSERT INTO app_cutover (id, status, requested_at, started_at, finished_at, message)
-     VALUES (1, 'done', ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE status = 'done', finished_at = VALUES(finished_at), message = VALUES(message)`,
+     VALUES (1, 'done', ?, ?, ?, ?) AS new_row
+     ON DUPLICATE KEY UPDATE status = 'done', finished_at = new_row.finished_at, message = new_row.message`,
     [now(), now(), now(), message.slice(0, 1000)],
   );
 }
@@ -131,8 +130,10 @@ export type SyncLogRow = { id: number; run_at: string; kind: string; tbl: string
 export async function recentSyncLog(limit = 100): Promise<SyncLogRow[]> {
   try {
     return await rows<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log WHERE kind NOT IN ('확인', '실패') ORDER BY id DESC LIMIT ?", [limit]);
-  } catch {
-    return []; // 가져오기가 아직 한 번도 돌지 않아 표가 없음
+  } catch (e) {
+    // 가져오기가 아직 한 번도 돌지 않아 표가 없을 때도 여기로 온다. 그 밖의 DB 오류와 가리도록 기록은 남긴다
+    console.warn("[sync] 가져오기 기록을 읽지 못해 빈 목록으로 보입니다", e);
+    return [];
   }
 }
 /** 가져오기 작업이 한 회차의 결과를 한 줄로 남긴다 */
@@ -166,7 +167,8 @@ export async function syncHealth(): Promise<SyncHealth> {
   try {
     const last = (kind: string) => one<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log WHERE kind = ? ORDER BY id DESC LIMIT 1", [kind]);
     return { checked: (await last("확인")) ?? null, failed: (await last("실패")) ?? null };
-  } catch {
+  } catch (e) {
+    console.warn("[sync] 가져오기 상태를 읽지 못해 「기록 없음」으로 보입니다", e);
     return { checked: null, failed: null };
   }
 }

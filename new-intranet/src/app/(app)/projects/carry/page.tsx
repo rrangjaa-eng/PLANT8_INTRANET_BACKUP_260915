@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
-import { qs, sp, won } from "@/lib/form";
-import { showDate, showDates } from "@/lib/dates";
+import { qs, sp } from "@/lib/form";
+import { won } from "@/lib/money";
+import { kstYear, showDate, showDates } from "@/lib/dates";
 import { advanceOf, baseYearOf, CARRY_FROM, carryReason, issuedThrough } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { listCarry, type CarryRow } from "@/lib/repo/carry";
@@ -26,7 +27,7 @@ const STATES: { v: string; label: string }[] = [
 export default async function CarryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdminTeam();
   const q = sp(await searchParams);
-  const thisYear = new Date(Date.now() + 9 * 3600e3).getUTCFullYear();
+  const thisYear = kstYear();
   // 년도 칸은 프로젝트 목록과 같은 목록을 쓴다(이월을 쓰기 시작한 해부터). 설정의 마지막 해도 같이 따른다
   const picked = Number(q.year) >= CARRY_FROM ? q.year : undefined;
   const years = (await projectYears(thisYear, picked ?? Math.max(CARRY_FROM, thisYear))).map(Number).filter((y) => y >= CARRY_FROM);

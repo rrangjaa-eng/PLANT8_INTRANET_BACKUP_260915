@@ -1,13 +1,14 @@
-import { showDate, showDates, toIso } from "@/lib/dates";
+import { kstYear, showDate, showDates, toIso } from "@/lib/dates";
 import Link from "next/link";
 import { PopLink } from "@/components/Pop";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { idOf, qs, sp, won } from "@/lib/form";
+import { idOf, qs, sp } from "@/lib/form";
+import { signedAmount, won } from "@/lib/money";
 import { canSeeProject, isAdminTeam, isMgmt } from "@/lib/roles";
 import { LINE_STATUS, paymentActions } from "@/lib/rules";
 import { getSettings } from "@/lib/settings";
-import { gapText, payGap } from "@/lib/payAmount";
+import { payGap } from "@/lib/payAmount";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
 import { getProject, projectYears } from "@/lib/repo/projects";
@@ -43,7 +44,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const q = sp(await searchParams);
   const st = await getSettings();
   const PER = st.perPayments;
-  const thisYear = String(new Date(Date.now() + 9 * 3600e3).getUTCFullYear());
+  const thisYear = String(kstYear());
   const f: PaymentFilter = {
     // 주소에 년도가 없으면 올해(한 프로젝트만 볼 때는 전체), "전체"는 all.
     // P.NO로 찾을 때는 년도 칸과 상관없이 모든 해에서 찾는다 (사용자 결정 2026-11-26). 년도 칸도 「전체」로 보여 준다
@@ -143,7 +144,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 <td className="wrap m-title"><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</PopLink></td>
                 <td className="nowrap" data-l="등록일">{showDate(p.app_date)}</td>
                 <td data-l="행사일">{showDates(p.project_date)}</td>
-                <td className="n m-money">{gap ? <span className="amt">{won(p.pay_money) || p.pay_money}</span> : won(p.pay_money) || p.pay_money}{gap ? <span className="sub gap" title="지급 금액이 묶인 줄의 실행가(세금 포함)와 다릅니다">실행가와 다름 {gapText(gap)}</span> : null}</td>
+                <td className="n m-money">{gap ? <span className="amt">{won(p.pay_money) || p.pay_money}</span> : won(p.pay_money) || p.pay_money}{gap ? <span className="sub gap" title="지급 금액이 묶인 줄의 실행가(세금 포함)와 다릅니다">실행가와 다름 {signedAmount(gap)}</span> : null}</td>
                 <td data-l="지급희망일">{showDates(p.pay_date)}{why.get(p.num) && <span className="sub" title="지급희망일 사유">{why.get(p.num)}</span>}</td>
                 {/* 지급예정일: 관리팀은 승인요청이 올라오면 날짜만 따로 저장할 수 있고(희망일이 미리 들어가 있다), 승인하면 칸의 날짜가 함께 저장된다.
                     승인 뒤에도 고친다. 다른 사람은 보기만 한다. 칸 하나를 승인 폼(adm-번호)에 묶어 「저장」과 「승인」이 같은 날짜를 보낸다 */}

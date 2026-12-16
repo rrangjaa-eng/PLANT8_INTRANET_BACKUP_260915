@@ -19,8 +19,8 @@ export async function dateReasons(nums: number[]): Promise<Map<number, string>> 
 
 export async function saveDateReason(payNum: number, reason: string, db: Db = pool()) {
   await exec(
-    `INSERT INTO app_payment_note (pay_num, date_reason, updated_at) VALUES (?,?,?)
-     ON DUPLICATE KEY UPDATE date_reason = VALUES(date_reason), updated_at = VALUES(updated_at)`,
+    `INSERT INTO app_payment_note (pay_num, date_reason, updated_at) VALUES (?,?,?) AS new_row
+     ON DUPLICATE KEY UPDATE date_reason = new_row.date_reason, updated_at = new_row.updated_at`,
     [payNum, reason.slice(0, 200), nowKst()],
     db,
   );

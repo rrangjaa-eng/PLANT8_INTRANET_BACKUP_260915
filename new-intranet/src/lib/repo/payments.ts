@@ -1,6 +1,7 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { isAdminTeam, isMgmt, requestLevel, type Member } from "../roles";
+import { activeSql, leaderKeySql } from "../roleSql";
 import { LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { setLineStatus, type Line } from "./lines";
@@ -36,8 +37,8 @@ export type Payment = {
 
 /** 작성자가 지금 속한 팀의 팀장 아이디. 로그인이 막힌 계정은 팀장으로 치지 않는다 (members.leaderIdForSubteam 과 같은 규칙) */
 const LEADER_NOW_SQL = `(SELECT L.neo_id FROM fone_member W JOIN fone_member L
-    ON L.neo_manager = CASE WHEN TRIM(W.neo_subteam) IN ('관리팀', '경영관리') THEN 'admin' WHEN TRIM(W.neo_subteam) = '대표' THEN 'ceo' ELSE TRIM(W.neo_subteam) END
-   AND (L.neo_auth IS NULL OR L.neo_auth <> 0)
+    ON L.neo_manager = ${leaderKeySql("W.neo_subteam")}
+   AND ${activeSql("L.")}
   WHERE W.neo_id = A.pay_wirteid ORDER BY L.neo_no ASC LIMIT 1)`;
 const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now`;
 const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW} FROM QUOTATION_PAYMENT A`;
@@ -207,8 +208,8 @@ export async function signers(num: number, approved: { admin: boolean; ceo: bool
   const keepCeo = approved.ceo && !ceo ? out.ceo : fixed?.ceo_name ?? "";
   if ((keepAdmin || keepCeo) && (keepAdmin !== (fixed?.admin_name ?? "") || keepCeo !== (fixed?.ceo_name ?? "")))
     await exec(
-      `INSERT INTO app_payment_sign (pay_num, admin_name, ceo_name, fixed_at) VALUES (?,?,?,?)
-       ON DUPLICATE KEY UPDATE admin_name = VALUES(admin_name), ceo_name = VALUES(ceo_name), fixed_at = VALUES(fixed_at)`,
+      `INSERT INTO app_payment_sign (pay_num, admin_name, ceo_name, fixed_at) VALUES (?,?,?,?) AS new_row
+       ON DUPLICATE KEY UPDATE admin_name = new_row.admin_name, ceo_name = new_row.ceo_name, fixed_at = new_row.fixed_at`,
       [num, keepAdmin.slice(0, 45), keepCeo.slice(0, 45), nowKst()],
     );
   return out;
@@ -317,14 +318,14 @@ export async function savePayment(opts: {
   return tx(async (c) => {
     const lines = await lockLines(proNum, lineNums, c);
     if (!lines.length || lines.length !== lineNums.length)
-      throw new FormError("페이먼트로 올릴 줄을 찾을 수 없습니다. 그사이 줄이 지워졌을 수 있습니다. 페이먼트 등록 화면에서 다시 골라 주세요.");
+      throw new FormError("페이먼트로 올릴 줄을 찾을 수 없습니다. 그사이 줄이 지워졌을 수 있습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.");
     if (opts.lineSum !== undefined && execSum(lines) !== opts.lineSum) throw new LinesChanged(LINES_CHANGED);
     const companies = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
     if (companies.length !== 1 || !companies[0])
-      throw new FormError("「그룹페이먼트」는 업체명이 같은 줄끼리만 할 수 있습니다. 업체명이 빈 줄은 페이먼트 등록 화면에서 먼저 채워 주세요.");
+      throw new FormError("「그룹페이먼트」는 업체명이 같은 줄끼리만 할 수 있습니다. 업체명이 빈 줄은 실행가·페이먼트 등록 화면에서 먼저 채워 주세요.");
     const company = companies[0];
     if (company.length > 45)
-      throw new FormError(`업체명이 ${company.length}자입니다. 페이먼트에는 45자까지 들어갑니다. 페이먼트 등록 화면에서 줄의 업체명을 줄여 주세요.`);
+      throw new FormError(`업체명이 ${company.length}자입니다. 페이먼트에는 45자까지 들어갑니다. 실행가·페이먼트 등록 화면에서 줄의 업체명을 줄여 주세요.`);
     let id: number;
     if (existing) {
       const cur = await lockPayment(existing.num, c);
@@ -341,7 +342,7 @@ export async function savePayment(opts: {
     } else {
       for (const l of lines) {
         const st = (l.pay_status ?? LINE_STATUS.registered).trim();
-        if (st !== LINE_STATUS.registered && st !== "페이먼트") throw new FormError(`${l.num}번 줄은 이미 페이먼트 결재 중입니다(${st}). 페이먼트 등록 화면에서 다시 확인해 주세요.`);
+        if (st !== LINE_STATUS.registered && st !== "페이먼트") throw new FormError(`${l.num}번 줄은 이미 페이먼트 결재 중입니다(${st}). 실행가·페이먼트 등록 화면에서 다시 확인해 주세요.`);
         const dup = await paymentForLine(proNum, l.num, c);
         if (dup) throw new FormError(`${l.num}번 줄은 이미 페이먼트(P.NO ${dup.num})가 있습니다.`);
       }
@@ -484,8 +485,8 @@ export const paymentAmount = (num: number) =>
 
 export async function savePaymentAmount(num: number, supply: number, taxAmount: number, lineSum: number | null = null) {
   await exec(
-    `INSERT INTO app_payment_amount (pay_num, supply, tax_amount, line_sum, updated_at) VALUES (?,?,?,?,?)
-     ON DUPLICATE KEY UPDATE supply = VALUES(supply), tax_amount = VALUES(tax_amount), line_sum = VALUES(line_sum), updated_at = VALUES(updated_at)`,
+    `INSERT INTO app_payment_amount (pay_num, supply, tax_amount, line_sum, updated_at) VALUES (?,?,?,?,?) AS new_row
+     ON DUPLICATE KEY UPDATE supply = new_row.supply, tax_amount = new_row.tax_amount, line_sum = new_row.line_sum, updated_at = new_row.updated_at`,
     [num, supply, taxAmount, lineSum, nowKst()],
   );
 }
@@ -532,8 +533,8 @@ export async function freezePayCalcs(rules: readonly TaxRule[]): Promise<number>
   for (let i = 0; i < add.length; i += 500) {
     const part = add.slice(i, i + 500);
     await exec(
-      `INSERT INTO app_payment_calc (pay_num, line_sum, calc_pay, frozen_at) VALUES ${part.map(() => "(?,?,?,?)").join(",")}
-       ON DUPLICATE KEY UPDATE line_sum = VALUES(line_sum), calc_pay = VALUES(calc_pay), frozen_at = VALUES(frozen_at)`,
+      `INSERT INTO app_payment_calc (pay_num, line_sum, calc_pay, frozen_at) VALUES ${part.map(() => "(?,?,?,?)").join(",")} AS new_row
+       ON DUPLICATE KEY UPDATE line_sum = new_row.line_sum, calc_pay = new_row.calc_pay, frozen_at = new_row.frozen_at`,
       part.flat(),
     );
   }

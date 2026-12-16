@@ -1,7 +1,8 @@
 import { requireUser } from "@/lib/session";
 import { showDate, showDates } from "@/lib/dates";
 import { projectFor } from "@/lib/guards";
-import { idOf, won } from "@/lib/form";
+import { idOf } from "@/lib/form";
+import { won } from "@/lib/money";
 import { listLines } from "@/lib/repo/lines";
 import { PrintButton } from "@/components/PrintButton";
 import { PopClose } from "@/components/Pop";

@@ -25,6 +25,7 @@ import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@
 import { accountComplete, partnerAccounts, paymentAccount, savePaymentAccount } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
 import { partnersByCompany } from "@/lib/repo/masters";
+import { MAX_BIG } from "@/lib/money";
 
 const canWrite = (me: Member, p: Payment) => (p.pay_wirteid ?? "").trim() === me.neo_id || isMgmt(me);
 
@@ -76,7 +77,7 @@ export async function savePaymentAction(fd: FormData) {
     if (!accountComplete(acc)) throw new FormError("은행·계좌번호·예금주를 모두 적어 주세요. 셋 중 하나라도 비면 페이먼트를 저장할 수 없습니다.");
     if (accountDigits(acc.account) < 6) throw new FormError("계좌번호가 너무 짧습니다. 다시 확인해 주세요.");
     const input = {
-      pay_money: intOf(fd.get("pay_money"), "지급 금액", { max: 999_999_999_999_999 }).toLocaleString("ko-KR"),
+      pay_money: intOf(fd.get("pay_money"), "지급 금액", { max: MAX_BIG }).toLocaleString("ko-KR"),
       tax: str(fd, "tax", 45),
       pay_name: text(fd, "pay_name", 45, "업체 담당자"),
       pay_phone: text(fd, "pay_phone", 45, "연락처"),
@@ -87,7 +88,7 @@ export async function savePaymentAction(fd: FormData) {
     };
     if (input.pay_money === "0") throw new FormError("지급 금액을 적어 주세요.");
     // 화면에서 확정한 공급가·세액도 함께 저장한다. 다시 열었을 때와 인쇄본이 같은 숫자를 쓴다
-    const BIG = 999_999_999_999_999;
+    const BIG = MAX_BIG;
     const supply = fd.has("supply") ? intOf(fd.get("supply"), "공급가", { min: -BIG, max: BIG }) : null;
     const taxAmount = intOf(fd.get("tax_amount"), "세액", { min: -BIG, max: BIG });
     if (!input.remark) throw new FormError("세부사항을 적어 주세요. 무엇에 대한 지급인지 알 수 있어야 합니다.");

@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
+import { fmtAmount } from "@/lib/money";
 import { checkFormula, FORMULA_MAX, ruleCalc, TAX_MODE_LABEL, type TaxMode, type TaxRule } from "@/lib/taxFormula";
 
-const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
+const won = (n: number) => `${fmtAmount(n)}원`;
 const SAMPLES = [1_000_000, 123_456];
 const MODES = Object.keys(TAX_MODE_LABEL) as TaxMode[];
 
@@ -31,7 +32,7 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
       <input type="hidden" name="taxRules" value={JSON.stringify(clean)} />
       <table className="tbl-cyan">
         <thead>
-          <tr><th style={{ width: "19%" }}>구분 이름</th><th style={{ width: "16%" }}>계산 방식</th><th style={{ width: "28%" }}>계산식</th><th>미리 보기 (공급가 → 지급 금액)</th><th>순서·삭제</th></tr>
+          <tr><th className="w19p">구분 이름</th><th className="w16p">계산 방식</th><th className="w28p">계산식</th><th>미리 보기 (공급가 → 지급 금액)</th><th>순서·삭제</th></tr>
         </thead>
         <tbody>
           {rows.map((r, i) => {
@@ -56,7 +57,7 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
                     return <div key={n}>{won(n)} → <b>{won(c.pay)}</b>{r.mode !== "none" && <span className="muted"> ({c.pay >= n ? "+" : "−"}{won(Math.abs(c.pay - n))})</span>}</div>;
                   })}
                 </td>
-                <td className="c" style={{ whiteSpace: "nowrap" }}>
+                <td className="c nowrap">
                   <button type="button" className="btn small" disabled={i === 0} onClick={() => move(i, -1)} aria-label="위로">▲</button>{" "}
                   <button type="button" className="btn small" disabled={i === rows.length - 1} onClick={() => move(i, 1)} aria-label="아래로">▼</button>{" "}
                   <button type="button" className="btn small" disabled={rows.length <= 1} onClick={() => setRows((list) => list.filter((x) => x.key !== r.key))}>삭제</button>

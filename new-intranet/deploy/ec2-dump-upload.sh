@@ -46,9 +46,13 @@ chmod 700 "$WORK"
 chmod 600 "$WORK/my.cnf"
 
 say "1/3 덤프 중 ($DB_NAME)"
+# MariaDB 클라이언트(mariadb105)의 mysqldump에는 --set-gtid-purged가 없다. 있을 때만 넣는다.
+GTID=""; case "$(mysqldump --help 2>/dev/null || true)" in *--set-gtid-purged*) GTID="--set-gtid-purged=OFF" ;; esac
+# DEFINER는 표·트리거·루틴 정의 줄에서만 지운다(자료 줄 INSERT 안의 같은 글자는 그대로 둔다).
+NO_DEFINER='/^(\/\*!|CREATE)/ s/DEFINER=`[^`]+`@`[^`]+`//g'
 mysqldump --defaults-extra-file="$WORK/my.cnf" --single-transaction --quick --routines --triggers --events \
-  --set-gtid-purged=OFF --no-tablespaces --hex-blob --databases "$DB_NAME" 2>"$WORK/err" \
-  | sed -E 's/DEFINER=`[^`]+`@`[^`]+`//g' | gzip -c > "$WORK/dump.sql.gz" \
+  $GTID --no-tablespaces --hex-blob --databases "$DB_NAME" 2>"$WORK/err" \
+  | sed -E "$NO_DEFINER" | gzip -c > "$WORK/dump.sql.gz" \
   || { grep -v -i password "$WORK/err" >&2; say "덤프 실패"; exit 3; }
 grep -v -i "password\|Warning" "$WORK/err" >&2 || true
 gzip -t "$WORK/dump.sql.gz"

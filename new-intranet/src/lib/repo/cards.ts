@@ -1,5 +1,6 @@
 import { exec, nowKst, one, rows, tx } from "../db";
 import { canSeeProject, isMgmt, type Member } from "../roles";
+import { ceoTeamSql, seeProjectWhere } from "../roleSql";
 import { LINE_STATUS } from "../rules";
 import { resolveCategory } from "./masters";
 import { cmpYmd, dotOf, isoOf, parseYmd } from "../dates";
@@ -103,12 +104,13 @@ function where(f: CardFilter, me: Member) {
   // 열람 범위(사용자 결정 2026-11-25): 경영관리(대표·관리팀)는 전체.
   // 그 밖에는 자기 팀 프로젝트와 공통 프로젝트에 쓴 카드만.
   // 행사 없는 일반관리비·접대비는 사용한 팀이 같은 직원과 등록한 본인만, 사용한 팀이 「대표」인 내역은 대표·관리팀만.
-  if (!isMgmt(me)) {
-    w.push(`((B.pro_num IS NOT NULL AND ((B.team = ? AND B.subteam = ?) OR B.common_project = 'common'))
-             OR (B.pro_num IS NULL AND COALESCE(TRIM(A.neo_subteam),'') <> '대표'
+  const see = seeProjectWhere("B.", me);
+  if (see) {
+    w.push(`((B.pro_num IS NOT NULL AND ${see.sql})
+             OR (B.pro_num IS NULL AND NOT ${ceoTeamSql("A.neo_subteam")}
                  AND ((? <> '' AND TRIM(A.neo_subteam) = ?) OR TRIM(A.writeID) = ?)))`);
     const sub = (me.neo_subteam ?? "").trim();
-    p.push(me.neo_team ?? "", me.neo_subteam ?? "", sub, sub, me.neo_id);
+    p.push(...see.params, sub, sub, me.neo_id);
   }
   return { sql: w.join(" AND "), params: p };
 }

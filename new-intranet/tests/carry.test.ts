@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
-import { advanceOf, carryReason, issuedThrough, ledgerCalc, leadingAmount, salesByBasis, signed, toInvoices, yearOfDate } from "@/lib/carryRules";
+import { advanceOf, carryReason, issuedThrough, ledgerCalc, leadingAmount, salesByBasis, toInvoices, yearOfDate } from "@/lib/carryRules";
+import { signedAmount } from "@/lib/money";
 import { listCode } from "@/lib/projectCode";
 import { exec, one, pool } from "@/lib/db";
 import type { Member } from "@/lib/roles";
@@ -44,9 +45,9 @@ describe("이월 규칙", () => {
   });
 
   it("차이 표기", () => {
-    expect(signed(0)).toBe("0");
-    expect(signed(-12210000)).toBe("−12,210,000");
-    expect(signed(70000000)).toBe("+70,000,000");
+    expect(signedAmount(0)).toBe("0");
+    expect(signedAmount(-12210000)).toBe("−12,210,000");
+    expect(signedAmount(70000000)).toBe("+70,000,000");
   });
 
   it("목록 번호: 행사명 앞 [번호]", () => {
