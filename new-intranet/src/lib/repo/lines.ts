@@ -36,7 +36,8 @@ export const LINE_SORT: Record<string, string> = {
   day: "COALESCE(quo_day, 0)",
   expect: "COALESCE(quo_expect, 0)",
   execute: "COALESCE(quo_execute, 0)",
-  benefit: "COALESCE(quo_benefit, 0)",
+  // 매출이익은 화면 어디서나 견적가 − 실행가로 보인다 (lineBenefit). 정렬도 같은 값으로
+  benefit: "(COALESCE(quo_expect, 0) - COALESCE(quo_execute, 0))",
   company: sqlText("quo_company"),
   status: sqlText("pay_status"),
 };

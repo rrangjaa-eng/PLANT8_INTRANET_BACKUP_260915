@@ -136,6 +136,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="section" value="payment" />
           <div className="full">
             <b>세금 구분과 계산식</b>
+            {st.taxRulesBroken && <p className="flash error" role="alert">저장된 세금 구분을 읽지 못해 지금은 기본 세율로 계산하고 있습니다({st.taxRulesBroken}). 아래 목록을 확인해 다시 저장해 주세요.</p>}
             <TaxRulesEditor rules={st.taxRules} />
             <small className="muted taxrules-help">
               페이먼트의 「세금」 칸에서 고르는 목록입니다. 공급가(줄의 실행가 합계)에서 지급 금액을 어떻게 낼지 구분마다 정합니다.<br />

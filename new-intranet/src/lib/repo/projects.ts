@@ -229,6 +229,14 @@ export async function issuedMax(prefix: string, db: Db = pool()): Promise<number
   return kept === null ? live : Math.max(live, kept);
 }
 
+/** 자동 채번이 낼 수 있는 번호인가: YY+3자리이거나, 그 해 번호가 YY999까지 찬 뒤의 긴 번호 (maxCodeForYear 와 같은 규칙) */
+async function autoNumbered(code: string, db: Db): Promise<boolean> {
+  if (!/^\d{5,9}$/.test(code)) return false;
+  if (code.length === 5) return true;
+  const prefix = code.slice(0, 2);
+  return Number((await issuedMax(prefix, db)) ?? 0) >= Number(`${prefix}999`);
+}
+
 /** 번호를 내줬거나(등록·복사) 번호가 있던 프로젝트를 지울 때 발번 기록을 올린다 */
 export async function markIssued(code: string, db: Db = pool()) {
   if (!/^\d{5,9}$/.test(code)) return;
@@ -326,7 +334,14 @@ export async function insertProject(
  * 수정. 번호는 한 번 정해지면 바꾸지 않는다(v.code 는 보지 않는다).
  * 행사명·행사일이 바뀌면 법인카드 사용 내역에 복사해 둔 행사명·행사일도 같이 고친다.
  */
-export async function updateProject(proNum: number, v: ProjectInput, invoices: InvoiceItem[] | null = null, actor?: Member): Promise<{ reopened: boolean }> {
+export async function updateProject(
+  proNum: number,
+  v: ProjectInput,
+  invoices: InvoiceItem[] | null = null,
+  actor?: Member,
+  /** 같은 트랜잭션 안에서 함께 할 일 (이월 표시 지우기 등. 점검 B-15) */
+  alsoDo?: (c: Db) => Promise<void>,
+): Promise<{ reopened: boolean }> {
   const d = projectDates(v.start_date, v.end_date);
   return tx(async (c) => {
     const cur = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
@@ -351,6 +366,7 @@ export async function updateProject(proNum: number, v: ProjectInput, invoices: I
       proNum,
     ], c);
     if (invoices) await updateInvoices(proNum, invoices, c);
+    if (alsoDo) await alsoDo(c);
     // 팀장이 본 내용(계산서 말고)이 바뀌었으면 팀장 승인을 푼다 (A-06)
     const changed = !!cur && !!after && CONTENT_COLS.some((k) => String(cur[k] ?? "").trim() !== String(after[k] ?? "").trim());
     return { reopened: changed && !!actor && (await reopenLeaderReview(proNum, actor, "프로젝트 내용 수정", c)) };
@@ -443,7 +459,10 @@ export const deleteProject = async (proNum: number) => {
   return tx(async (c) => {
     const cur = await getProject(proNum, c);
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum], c);
-    await markIssued(splitCode(cur?.project_name).code, c);
+    // 자동 번호 꼴(YY+3자리, 999를 넘긴 해의 그 뒤 번호)만 발번 기록에 남긴다. 손으로 적은 6자리 번호를 남기면
+    // 다음 자동 번호가 그 번호 뒤로 뛴다 (점검 B-14)
+    const { code } = splitCode(cur?.project_name);
+    if (await autoNumbered(code, c)) await markIssued(code, c);
     // 이월 표시와 대조표에 적은 값도 함께 지운다(번호는 다시 쓰이지 않는다)
     await exec("DELETE FROM app_project_carry WHERE pro_num = ?", [proNum], c);
     await exec("DELETE FROM app_ledger WHERE pro_num = ?", [proNum], c);

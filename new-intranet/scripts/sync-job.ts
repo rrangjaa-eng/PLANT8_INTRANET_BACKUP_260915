@@ -20,6 +20,7 @@ import mysql from "mysql2/promise";
 import { pool } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
 import { setPassword } from "../src/lib/repo/members";
+import { fixImportedSigns } from "../src/lib/repo/payments";
 import { cateOffOrphanSql, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects } from "./syncMerge";
 import { applyCafe24, CAFE24_SQL } from "./cafe24";
 import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, recordCutoverDone, takeCutover } from "../src/lib/cutover";
@@ -344,6 +345,7 @@ async function fullReplace(
   await writeObject(a.bucket, "state/last-ok.txt", `${a.latest}\n${new Date().toISOString()}`);
   if ((await applyCafe24(log)) !== "ok") throw new Error("구버전(2025·2026) 자료를 넣지 못했습니다");
   await carryPartnerAccounts(a.database);
+  log(`결재란 이름 굳힘: ${await fixImportedSigns()}건`);
   // 사용 중지한 비용 분류 표시는 남기되, 전환으로 없어진 분류(새 인트라넷에서 시험으로 만든 것)의 표시는 치운다
   if (await tableExists(a.database, "app_cate_off")) {
     const [gone] = await pool().query(cateOffOrphanSql(a.database));
@@ -500,6 +502,9 @@ async function work(project: string, bucket: string, instance: string, database:
       if (pass) await setPassword(id, pass);
     }
     await promoteStage(conn, names);
+    // 옛 인트라넷에서 승인돼 들어온 페이먼트의 결재란 이름을 굳힌다 (화면을 열 때 적지 않도록. 점검 B-10)
+    const signed = await fixImportedSigns();
+    if (signed) log(`결재란 이름 굳힘: ${signed}건`);
     await noteSyncRun(
       `예전 인트라넷에서 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}` +
         (r.conflicts ? `, 확인 필요 ${r.conflicts}` : "") + (r.duplicates ? `, 중복 의심 ${r.duplicates}` : "") +

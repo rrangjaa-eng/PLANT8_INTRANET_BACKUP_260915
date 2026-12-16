@@ -207,8 +207,10 @@ describe("법인카드", () => {
     expect(canDeleteCardUse(admin, { writeID: "staff" }, flags("YYYN"))).toBe(false);
     expect(canDeleteCardUse(admin, { writeID: "staff" }, null)).toBe(true);
   });
-  it("수정은 작성자·경영관리, 관리팀 승인 전까지", () => {
+  it("수정은 지우기와 같은 잠금: 작성자는 승인요청 전까지, 경영관리는 관리팀 승인 전까지 (B-09)", () => {
     expect(canEditCardUse(admin, { writeID: "staff" }, flags("YYNN"))).toBe(true);
+    expect(canEditCardUse(staff, { writeID: "staff" }, flags("NNNN"))).toBe(true);
+    expect(canEditCardUse(staff, { writeID: "staff" }, flags("YNNN"))).toBe(false);
     expect(canEditCardUse(staff, { writeID: "staff" }, flags("YYYN"))).toBe(false);
     expect(canEditCardUse(leader, { writeID: "staff" }, flags("NNNN"))).toBe(false);
   });

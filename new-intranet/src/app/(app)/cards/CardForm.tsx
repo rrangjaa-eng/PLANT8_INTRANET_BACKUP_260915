@@ -75,7 +75,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
         ) : (
           <label>사용한 팀<input value={teamNow} readOnly disabled /></label>
         )}
-        <label>등록자<input name="writer" defaultValue={c?.writer ?? me.neo_name} maxLength={45} /></label>
+        <label>등록자<input value={(c?.writer ?? "").trim() || me.neo_name} readOnly disabled /></label>
         <fieldset className="wide">
           <legend>사용 카드 *</legend>
           {cards.map((k) => (

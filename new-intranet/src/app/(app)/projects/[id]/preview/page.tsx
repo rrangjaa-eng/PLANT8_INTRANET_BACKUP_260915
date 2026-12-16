@@ -3,6 +3,7 @@ import { showDate, showDates } from "@/lib/dates";
 import { projectFor } from "@/lib/guards";
 import { idOf, won } from "@/lib/form";
 import { listLines } from "@/lib/repo/lines";
+import { lineBenefit } from "@/lib/rules";
 import { PrintButton } from "@/components/PrintButton";
 import { PopClose } from "@/components/Pop";
 import Link from "next/link";
@@ -38,7 +39,7 @@ export default async function PreviewPage(props: { params: Promise<{ id: string 
             <tr key={l.num}>
               <td className="m-no">{l.cate1_name}</td><td className="m-title">{l.cate2_name}</td>
               <td className="n" data-l="단가">{won(l.quo_price)}</td><td className="n" data-l="수량">{won(l.quo_soo)}</td><td className="n" data-l="일">{won(l.quo_day)}</td>
-              <td className="n" data-l="최종견적가">{won(l.quo_expect)}</td><td className="n" data-l="최종실행가">{won(l.quo_execute)}</td><td className="n" data-l="매출이익">{won(Number(l.quo_expect ?? 0) - Number(l.quo_execute ?? 0))}</td>
+              <td className="n" data-l="최종견적가">{won(l.quo_expect)}</td><td className="n" data-l="최종실행가">{won(l.quo_execute)}</td><td className="n" data-l="매출이익">{won(lineBenefit(l))}</td>
               <td data-l="업체명">{l.quo_company}</td><td className="wrap" data-l="비고">{l.quo_remark}</td><td data-l="등록일">{showDate(l.app_date)}</td>
             </tr>
           ))}

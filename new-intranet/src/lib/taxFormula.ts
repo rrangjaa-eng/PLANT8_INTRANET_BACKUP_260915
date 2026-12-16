@@ -136,14 +136,19 @@ function evaluate(src: string, supply: number): number {
   return v;
 }
 
-/** 식 검사. 문제가 있으면 안내 문구, 없으면 "" */
-export function checkFormula(src: string): string {
+/**
+ * 식 검사. 문제가 있으면 안내 문구, 없으면 "".
+ * mode 가 「세액을 빼기」면 빼는 세액이 공급가보다 커서 지급 금액이 0보다 작아지는 식도 거른다 (점검 B-07: 「공급가*2」).
+ */
+export function checkFormula(src: string, mode?: TaxMode): string {
   if (src.length > FORMULA_MAX) return `계산식이 너무 깁니다. ${FORMULA_MAX}자 안으로 적어 주세요.`;
   try {
     for (const n of [0, 1, 9, 12_345, 1_000_000, 987_654_321]) {
       const v = evaluate(src, n);
       if (v < 0) return `공급가 ${n.toLocaleString("ko-KR")}원일 때 계산 결과가 0보다 작게 나옵니다. 식을 확인해 주세요.`;
       if (Math.abs(v) > 1e15) return "계산 결과가 너무 큽니다. 식을 확인해 주세요.";
+      if (mode === "sub" && Math.round(tidy(v)) > n)
+        return `공급가 ${n.toLocaleString("ko-KR")}원일 때 빼는 세액이 공급가보다 커서 지급 금액이 0보다 작게 나옵니다. 식을 확인해 주세요.`;
     }
     return "";
   } catch (e) {
@@ -170,26 +175,33 @@ export const findRule = (rules: readonly TaxRule[], tax: string | null | undefin
 /**
  * 규칙대로 세액과 지급액을 낸다. kind 는 화면 문구용(vat = 더하기, withhold = 빼기).
  * 「지급 금액을 식으로」는 식이 지급액이고 세액 = 공급가 - 지급액. 원 미만은 반올림한다(식에 버림·절사를 쓰면 그대로).
- * 저장된 식을 읽을 수 없으면(있을 수 없지만) 계산 없음으로 돌아간다: 금액 칸은 손으로 고칠 수 있다.
+ * 공급가가 음수(환불·차감)면 절댓값으로 계산한 뒤 부호를 붙인다 (점검 B-07: 예전엔 세금이 0이 됐다).
+ * 저장된 식을 읽을 수 없으면(저장 때 검사하므로 드물다) 계산 없음으로 계산하되 broken 을 붙이고 서버 기록에 남긴다 (점검 D-11).
  */
-export function ruleCalc(rule: TaxRule, supply: number): { kind: TaxKind; amount: number; pay: number } {
+export function ruleCalc(rule: TaxRule, supply: number): { kind: TaxKind; amount: number; pay: number; broken?: true } {
   const whole = Math.trunc(supply) || 0;
   if (rule.mode === "none") return { kind: "none", amount: 0, pay: whole };
-  let amount: number;
+  const sign = whole < 0 ? -1 : 1;
+  let raw: number;
   try {
-    amount = Math.round(tidy(evaluate(rule.formula, Math.max(0, whole))));
-  } catch {
-    return { kind: "none", amount: 0, pay: whole };
+    raw = Math.round(tidy(evaluate(rule.formula, Math.abs(whole))));
+  } catch (e) {
+    raw = NaN;
+    console.error(`[세금 계산] 「${rule.name}」 식을 읽지 못해 세금 없이 계산함: ${rule.formula} (${e instanceof Error ? e.message : String(e)})`);
   }
-  if (!Number.isFinite(amount)) return { kind: "none", amount: 0, pay: whole };
+  if (!Number.isFinite(raw)) return { kind: "none", amount: 0, pay: whole, broken: true };
+  const amount = sign * raw;
   if (rule.mode === "pay") return { kind: "withhold", amount: whole - amount, pay: amount };
   return { kind: KIND[rule.mode], amount, pay: rule.mode === "add" ? whole + amount : whole - amount };
 }
 
 export const taxCalcBy = (rules: readonly TaxRule[], tax: string | null | undefined, supply: number) => ruleCalc(findRule(rules, tax), supply);
 
-/** 세금 구분 목록 검사. 문제가 있으면 안내 문구, 없으면 "" */
-export function checkTaxRules(list: TaxRule[]): string {
+/**
+ * 세금 구분 목록 검사. 문제가 있으면 안내 문구, 없으면 "".
+ * strict=false 는 저장된 값을 읽을 때: 예전에 저장한 식이 새로 더한 검사(빼기 식 상한)에 걸려도 기본 식으로 바꿔치지 않는다.
+ */
+export function checkTaxRules(list: TaxRule[], strict = true): string {
   if (!list.length) return "세금 구분을 하나 이상 두어 주세요.";
   if (list.length > 20) return "세금 구분은 20개까지 둘 수 있습니다.";
   const seen = new Set<string>();
@@ -202,7 +214,7 @@ export function checkTaxRules(list: TaxRule[]): string {
     if (!(r.mode in TAX_MODE_LABEL)) return `세금 구분 「${r.name}」의 계산 방식을 다시 골라 주세요.`;
     if (r.mode !== "none") {
       if (!r.formula.trim()) return `세금 구분 「${r.name}」의 계산식을 적어 주세요. 계산하지 않으려면 방식을 「계산 없음」으로 골라 주세요.`;
-      const bad = checkFormula(r.formula);
+      const bad = checkFormula(r.formula, strict ? r.mode : undefined);
       if (bad) return `세금 구분 「${r.name}」의 계산식: ${bad}`;
     }
   }

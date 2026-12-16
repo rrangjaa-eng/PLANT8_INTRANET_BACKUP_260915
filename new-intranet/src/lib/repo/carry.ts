@@ -1,4 +1,4 @@
-import { exec, nowKst, one, rows } from "../db";
+import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import type { Member } from "../roles";
 import { baseYearSql, yearSql } from "./extraTables";
 
@@ -16,11 +16,12 @@ export async function projectYearOf(proNum: number): Promise<number | null> {
 }
 
 /** 이월 확정(toYear) 또는 되돌리기(null). 「그 해에 둠」 표시는 함께 지운다 */
-export async function setCarry(proNum: number, toYear: number | null, actor: Member) {
+export async function setCarry(proNum: number, toYear: number | null, actor: Member, db: Db = pool()) {
   await exec(
     `INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?,?,NULL,?,?,?)
      ON DUPLICATE KEY UPDATE to_year = VALUES(to_year), kept_year = NULL, by_id = VALUES(by_id), by_name = VALUES(by_name), updated_at = VALUES(updated_at)`,
     [proNum, toYear, actor.neo_id, actor.neo_name, nowKst()],
+    db,
   );
 }
 

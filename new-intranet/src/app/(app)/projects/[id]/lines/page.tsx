@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp, won } from "@/lib/form";
 import { verOf } from "@/lib/action";
-import { canFixCompany, LINE_STATUS, lineEditable, parseQuoNums, isLoss, rateText, projectLocked } from "@/lib/rules";
+import { canFixCompany, LINE_STATUS, lineEditable, parseQuoNums, isLoss, lineBenefit, rateText, projectLocked } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -161,7 +161,7 @@ export default async function LinesPage(props: {
                         <td><span className="cell n ro">{won(l.quo_day ?? 0)}</span></td>
                         <td><span className="cell n calc">{won(l.quo_expect ?? 0)}</span></td>
                         <td><span className="cell n ro">{won(l.quo_execute ?? 0)}</span></td>
-                        <td><span className="cell n calc">{won(l.quo_benefit ?? 0)}</span></td>
+                        <td><span className="cell n calc">{won(lineBenefit(l))}</span></td>
                         <td>
                           {fill ? (
                             <span className="inline">

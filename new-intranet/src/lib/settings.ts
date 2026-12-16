@@ -2,7 +2,7 @@
  * 시스템 설정 읽기·저장. 값은 app_setting 표에 글자로 두고, 없는 키는 기본값을 쓴다.
  * 화면마다 읽으므로 몇 초 동안은 기억해 둔 값을 쓴다(저장하면 바로 지운다).
  */
-import { exec, nowKst, rows, type Db, pool } from "./db";
+import { exec, nowKst, rows, tx, type Db, pool } from "./db";
 import type { Member } from "./roles";
 import { audit } from "./audit";
 import { encodeSetting, parseSettings, SECRET_KEYS, type Settings } from "./settingsRules";
@@ -37,20 +37,24 @@ export async function saveSettings(patch: Partial<Settings>, actor: Pick<Member,
   const raw = await readRaw();
   const now = nowKst();
   const changed: string[] = [];
-  for (const [k, val] of Object.entries(patch) as [keyof Settings, Settings[keyof Settings]][]) {
-    if (val === undefined) continue;
-    const next = encodeSetting(k, val);
-    const prev = raw[k];
-    // 한 번도 저장한 적 없는 키는 기본값과 같으면 건드리지 않는다
-    // (저장한 적 없는 세금 구분은 예전 이름 목록에서 넘겨받은 지금 값과 견준다)
-    if (prev === undefined ? next === encodeSetting(k, parseSettings(raw)[k]) : prev === next) continue;
-    await exec(
-      `INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE v = VALUES(v), updated_at = VALUES(updated_at), updated_by = VALUES(updated_by)`,
-      [k, next, now, actor.neo_id],
-    );
-    changed.push(k);
-  }
+  // 여러 칸을 한 번에 저장한다: 중간에 실패하면 하나도 바뀌지 않는다 (점검 B-15)
+  await tx(async (c) => {
+    for (const [k, val] of Object.entries(patch) as [keyof Settings, Settings[keyof Settings]][]) {
+      if (val === undefined) continue;
+      const next = encodeSetting(k, val);
+      const prev = raw[k];
+      // 한 번도 저장한 적 없는 키는 기본값과 같으면 건드리지 않는다
+      // (저장한 적 없는 세금 구분은 예전 이름 목록에서 넘겨받은 지금 값과 견준다)
+      if (prev === undefined ? next === encodeSetting(k, parseSettings(raw)[k]) : prev === next) continue;
+      await exec(
+        `INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE v = VALUES(v), updated_at = VALUES(updated_at), updated_by = VALUES(updated_by)`,
+        [k, next, now, actor.neo_id],
+        c,
+      );
+      changed.push(k);
+    }
+  });
   forgetSettings();
   if (changed.length) {
     // 변경 기록: 바뀐 칸의 전후 값 (메일 비밀번호는 값 없이 바꿨다는 사실만)

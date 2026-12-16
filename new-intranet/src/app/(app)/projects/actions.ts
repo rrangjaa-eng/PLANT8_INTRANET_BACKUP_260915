@@ -136,17 +136,17 @@ export async function saveProject(fd: FormData) {
     if (cur) {
       checkVer(fd, cur, PROJECT_VER);
       // 이월은 관리팀이 정한 것이라, 이월이 풀리는 행사일 변경도 관리팀만 한다
-      const carried = await getCarry(cur.pro_num);
-      if (carried?.to_year && Number(year) >= carried.to_year && !isAdminTeam(me))
-        throw new FormError(`${carried.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carried.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
-      const { reopened } = await updateProject(cur.pro_num, v, invoices, me);
+      const carry = await getCarry(cur.pro_num);
+      if (carry?.to_year && Number(year) >= carry.to_year && !isAdminTeam(me))
+        throw new FormError(`${carry.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
+      // 이월된 프로젝트: 이월된 해의 목록으로 돌아간다. 행사일을 이월된 해나 그 뒤로 옮겼으면 이월은 뜻이 없어지므로
+      // 프로젝트 저장과 같은 트랜잭션에서 지운다 (점검 B-15: 중간에 실패해 이월 표시만 남지 않게)
+      const eventYear = Number(year) || 0;
+      const uncarry = !!(carry?.to_year && eventYear && carry.to_year <= eventYear);
+      const { reopened } = await updateProject(cur.pro_num, v, invoices, me, uncarry ? (c) => setCarry(cur.pro_num, null, me, c) : undefined);
       const note = reopened ? REOPEN_NOTE : "";
       await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: cur, after: await getProject(cur.pro_num) });
-      // 이월된 프로젝트: 이월된 해의 목록으로 돌아간다. 행사일을 이월된 해나 그 뒤로 옮겼으면 이월은 뜻이 없어지므로 지운다
-      const carry = await getCarry(cur.pro_num);
-      const eventYear = Number(year) || 0;
-      if (carry?.to_year && eventYear && carry.to_year <= eventYear) {
-        await setCarry(cur.pro_num, null, me);
+      if (carry?.to_year && uncarry) {
         await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: { carry_year: carry.to_year }, after: { carry_year: "" }, note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry.to_year}년)을 지움` });
         redirect(withMsg(list, `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 이월 표시는 지웠습니다. (${cur.project_name ?? ""})${note}`));
       }

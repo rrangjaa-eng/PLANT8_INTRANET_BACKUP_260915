@@ -141,7 +141,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const rejected = status === "R" && !approved;
   const lastReject = [...log].reverse().find((l) => l.reason && ["leaderReject", "adminReject", "ceoReset"].includes(l.action));
   // 세금 구분대로 계산한 금액과 비교한다 (부가세 건을 실행가 합계와 바로 비교하면 늘 다르다고 나왔다)
-  const { taxOptions, taxRules, payDateReasons, rejectReasons } = await getSettings();
+  const { taxOptions, taxRules, taxRulesBroken, payDateReasons, rejectReasons } = await getSettings();
   const dateReason = existing ? await dateReasonOf(existing.num) : "";
   // 지급예정일: 관리팀이 승인하면서 적는다. 담당자는 보기만 한다
   const due = existing ? await dueOf(existing.num) : "";
@@ -249,6 +249,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         {/* 금액 칸을 채울 때 본 줄 실행가 합계. 저장할 때 그사이 줄이 바뀌었는지 가린다 */}
         <input type="hidden" name="_line_sum" value={sumExec} />
         <fieldset disabled={!editable} className="wide fields">
+          {taxRulesBroken && <p className="wide error" role="alert">시스템 설정의 세금 구분을 읽지 못해 기본 세율로 계산하고 있습니다({taxRulesBroken}). 금액을 확인하고, 관리팀에 「시스템 설정 → 페이먼트」를 다시 저장해 달라고 알려 주세요.</p>}
           <TaxMoney supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} />
           {existing && editable && !accountComplete(acc) && <p className="wide error">은행·계좌번호·예금주 가운데 비어 있는 칸이 있습니다. 예전 계좌 칸 「{existing.pay_account}」을 보고 채워 주세요. 세 칸이 다 있어야 저장됩니다.</p>}
           <PayeeFields name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} choices={distinct > 1 ? payees : []} />

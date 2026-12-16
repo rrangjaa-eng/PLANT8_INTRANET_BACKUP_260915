@@ -22,6 +22,8 @@ export type Settings = {
   taxRules: TaxRule[];
   /** taxRules 의 이름만 뽑은 목록 (읽기 전용, 따로 저장하지 않는다) */
   taxOptions: string[];
+  /** 저장된 세금 구분을 읽지 못해 기본값으로 계산 중이면 그 까닭 (읽기 전용. 점검 D-11: 화면에 경고) */
+  taxRulesBroken: string;
   /** 지급요청서에서 지급희망일을 적을 때 고르는 사유 (끝에 「기타(직접 입력)」이 늘 붙는다) */
   payDateReasons: string[];
   /** 지급요청을 반려할 때 고르는 사유 */
@@ -57,6 +59,7 @@ export const DEFAULTS: Settings = {
   signCeo: "",
   taxRules: DEFAULT_TAX_RULES,
   taxOptions: DEFAULT_TAX,
+  taxRulesBroken: "",
   payDateReasons: DEFAULT_PAY_DATE_REASONS,
   rejectReasons: DEFAULT_REJECT_REASONS,
   mailOn: true,
@@ -113,27 +116,31 @@ function listOrEmpty(v: string | undefined): string[] | null {
  * 세금 구분 읽기. 계산식을 저장한 적이 없으면 예전에 저장한 이름 목록(taxOptions)에 기본 식을 붙이고,
  * 「기타소득」이 없으면 더한다 (사용자 요청 2026-11-25). 저장된 식이 틀렸으면 기본값으로 돌아간다.
  */
-function taxRulesOf(raw: Record<string, string>): TaxRule[] {
+function taxRulesOf(raw: Record<string, string>): { rules: TaxRule[]; broken: string } {
   if (raw.taxRules !== undefined) {
+    let why = "";
     try {
       const list = rulesOf(JSON.parse(raw.taxRules));
-      if (list && !checkTaxRules(list)) return list;
+      why = list ? checkTaxRules(list, false) : "저장된 값의 모양이 맞지 않습니다.";
+      if (list && !why) return { rules: list, broken: "" };
     } catch {
-      /* 아래 기본값으로 */
+      why = "저장된 값을 읽을 수 없습니다.";
     }
-    return DEFAULT_TAX_RULES;
+    // 관리팀이 바꾼 세율 대신 기본 세율로 금액이 나가지 않게 알린다 (점검 D-11)
+    console.error(`[설정] 세금 구분을 읽지 못해 기본값으로 계산함: ${why}`);
+    return { rules: DEFAULT_TAX_RULES, broken: why };
   }
   const names = listOf(raw.taxOptions);
-  if (!names) return DEFAULT_TAX_RULES;
+  if (!names) return { rules: DEFAULT_TAX_RULES, broken: "" };
   const list = (names.includes(OTHER_INCOME) ? names : [...names, OTHER_INCOME]).map(defaultRuleFor);
-  return checkTaxRules(list) ? DEFAULT_TAX_RULES : list;
+  return checkTaxRules(list, false) ? { rules: DEFAULT_TAX_RULES, broken: "" } : { rules: list, broken: "" };
 }
 
 /** DB에 저장된 글자 값 → 설정. 없거나 읽을 수 없는 값은 기본값(화면이 깨지지 않게). */
 export function parseSettings(raw: Record<string, string>): Settings {
   const d = DEFAULTS;
   const s = (k: keyof Settings) => raw[k];
-  const taxRules = taxRulesOf(raw);
+  const { rules: taxRules, broken: taxRulesBroken } = taxRulesOf(raw);
   const siteName = (s("siteName") ?? "").trim() || d.siteName;
   return {
     yearFrom: intIn(s("yearFrom"), 2000, 2100),
@@ -143,6 +150,7 @@ export function parseSettings(raw: Record<string, string>): Settings {
     signCeo: s("signCeo") ?? d.signCeo,
     taxRules,
     taxOptions: taxRules.map((r) => r.name),
+    taxRulesBroken,
     payDateReasons: listOrEmpty(s("payDateReasons")) ?? d.payDateReasons,
     rejectReasons: listOrEmpty(s("rejectReasons")) ?? d.rejectReasons,
     mailOn: s("mailOn") === undefined ? d.mailOn : s("mailOn") !== "N",

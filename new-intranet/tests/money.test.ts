@@ -37,6 +37,12 @@ describe("금액 읽기 (화면·서버 공용 규칙)", () => {
   });
   it("저장된 값 읽기는 옛 자료를 그대로 읽는다", () => {
     expect(toInt("1,234,000")).toBe(1234000);
+    // B-13: 뒤에 붙은 메모의 숫자를 이어 붙이지 않는다
+    expect(toInt("22,629,017(카결 28,999,000)")).toBe(22629017);
+    expect(toInt("1,000원")).toBe(1000);
+    expect(toInt("₩ 1,000")).toBe(1000);
+    expect(toInt("-120,000")).toBe(-120000);
+    expect(toInt("없음")).toBe(0);
     expect(toInt(null)).toBe(0);
     expect(leadingAmount("28,999,000 (카걸)")).toBe(28999000);
   });

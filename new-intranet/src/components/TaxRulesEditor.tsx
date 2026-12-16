@@ -35,7 +35,7 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
         </thead>
         <tbody>
           {rows.map((r, i) => {
-            const bad = r.mode === "none" ? "" : !r.formula.trim() ? "계산식을 적어 주세요." : checkFormula(r.formula);
+            const bad = r.mode === "none" ? "" : !r.formula.trim() ? "계산식을 적어 주세요." : checkFormula(r.formula, r.mode);
             return (
               <tr key={r.key}>
                 <td><input value={r.name} maxLength={45} required aria-label="구분 이름" onChange={(e) => set(r.key, { name: e.target.value })} />{wasOf(r).length > 0 && <small className="muted">예전 이름: {wasOf(r).join(", ")}</small>}</td>

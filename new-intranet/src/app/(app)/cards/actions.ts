@@ -76,7 +76,8 @@ export async function saveCardUse(fd: FormData) {
       // 행사일 칸은 10자라 시작일만 넣는다 (옛 자료와 같은 형식). 기간 전체를 넣으면 저장이 거부된다.
       event_date: p ? eventDateOf(p.project_date) : "",
       used_date: dotOf(used),
-      writer: text(fd, "writer", 45, "등록자") || me.neo_name,
+      // 등록자는 실제로 등록한 사람 이름이다 (점검 A-13: 예전엔 아무 이름이나 적을 수 있었다). 고칠 때는 처음 등록한 사람 이름을 그대로 둔다
+      writer: (c?.writer ?? "").trim() || me.neo_name,
       used_name: usedName,
     };
 
@@ -99,7 +100,7 @@ export async function saveCardUse(fd: FormData) {
 
     if (c) {
       const old = c.event_num ? await getProject(c.event_num) : undefined;
-      if (!canEditCardUse(me, c, old ?? null)) throw new FormError("고칠 권한이 없거나 관리팀 승인이 끝난 행사입니다.");
+      if (!canEditCardUse(me, c, old ?? null)) throw new FormError("등록한 사람은 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 고칠 수 있습니다.");
       if (p && c.event_num !== p.pro_num && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 행사로는 옮길 수 없습니다.");
       checkVer(fd, c, CARD_VER);
       await updateCardUse(c.num, v, items[0]);

@@ -46,12 +46,16 @@ export function readAmount(raw: unknown): number | null {
   return /^-?\d+$/.test(s) ? Number(s) : NaN;
 }
 
-/** DB에 저장된 값(옛 자료는 글자 칸에 쉼표와 함께 들어 있다)을 숫자로. 읽을 수 없으면 0 */
+/**
+ * DB에 저장된 값(옛 자료는 글자 칸에 쉼표와 함께 들어 있다)을 숫자로. 읽을 수 없으면 0.
+ * 쉼표·띄어쓰기를 뗀 뒤 처음 나오는 숫자 덩어리만 읽는다 (점검 B-13: 예전엔 숫자를 모두 이어 붙여
+ * 「22,629,017(카결 28,999,000)」이 2262901728999000이 됐다). 「1,000원」「₩1,000」도 1000.
+ */
 export function toInt(v: unknown): number {
   if (typeof v === "number") return Number.isFinite(v) ? Math.trunc(v) : 0;
-  const t = String(v ?? "").replace(/[^0-9-]/g, "");
-  if (!t || t === "-") return 0;
-  const n = parseInt(t, 10);
+  const hit = /-?\d+/.exec(String(v ?? "").replace(/[,\s]/g, ""));
+  if (!hit) return 0;
+  const n = parseInt(hit[0], 10);
   return Number.isFinite(n) ? n : 0;
 }
 

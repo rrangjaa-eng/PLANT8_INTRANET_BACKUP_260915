@@ -176,16 +176,19 @@ export type PaymentRow = Payment & {
   frozen_pay: number | null;
 };
 
-/**
- * 관리팀·대표 결재자 이름 (인쇄본 결재란). approved: 그 단계 승인이 나 있는가.
- * 새 시스템에서 승인한 건은 결재 기록의 실제 승인자 이름이다.
- * 결재 기록이 없는 예전 건은 설정의 「결재란 이름」(비어 있으면 지금 그 역할인 직원)을 쓰되, 처음 보여 줄 때 그 이름을
- * app_payment_sign 에 적어 굳힌다. 그 뒤 담당자가 바뀌어도 지난 문서의 이름은 바뀌지 않는다.
- */
-export async function signers(num: number, approved: { admin: boolean; ceo: boolean } = { admin: false, ceo: false }): Promise<{ admin: string; ceo: string }> {
+/** 결재 기록이 없는 단계에 쓰는 이름: 설정의 「결재란 이름」, 비어 있으면 지금 그 역할인 직원 */
+async function defaultSignNames(db: Db = pool()): Promise<{ admin: string; ceo: string }> {
+  const s = await getSettings();
+  const holder = async (role: string) =>
+    (await one<{ neo_name: string }>("SELECT neo_name FROM fone_member WHERE neo_manager = ? AND (neo_auth IS NULL OR neo_auth <> 0) ORDER BY neo_no ASC LIMIT 1", [role], db))?.neo_name ?? "";
+  return { admin: s.signAdmin || (await holder("admin")), ceo: s.signCeo || (await holder("ceo")) };
+}
+
+async function signState(num: number, approved: { admin: boolean; ceo: boolean }, db: Db) {
   const list = await rows<{ action: string; actor_name: string }>(
     "SELECT action, actor_name FROM app_approval_log WHERE target = 'payment' AND target_num = ? ORDER BY id ASC",
     [num],
+    db,
   );
   let admin = "", ceo = "";
   for (const l of list) {
@@ -193,26 +196,55 @@ export async function signers(num: number, approved: { admin: boolean; ceo: bool
     else if (l.action === "ceoApprove") ceo = l.actor_name;
     else if (["adminReject", "ceoReset", "leaderReject"].includes(l.action)) (admin = ""), (ceo = "");
   }
-  if (admin && ceo) return { admin, ceo };
-  // 옛 인트라넷에서 승인된 건은 결재 기록이 없다. 옛 화면은 관리팀·대표 이름을 코드에 적어 두고 보여 줬다(common.php).
-  const fixed = await one<{ admin_name: string; ceo_name: string }>("SELECT admin_name, ceo_name FROM app_payment_sign WHERE pay_num = ?", [num]);
-  const s = await getSettings();
-  const holder = async (role: string) =>
-    (await one<{ neo_name: string }>("SELECT neo_name FROM fone_member WHERE neo_manager = ? AND (neo_auth IS NULL OR neo_auth <> 0) ORDER BY neo_no ASC LIMIT 1", [role]))?.neo_name ?? "";
-  const out = {
-    admin: admin || fixed?.admin_name || s.signAdmin || (await holder("admin")),
-    ceo: ceo || fixed?.ceo_name || s.signCeo || (await holder("ceo")),
-  };
-  // 승인이 난 단계의 이름만 굳힌다 (아직 승인 전인 단계는 나중에 실제 승인자 이름이 결재 기록에 남는다)
+  const fixed = await one<{ admin_name: string; ceo_name: string }>("SELECT admin_name, ceo_name FROM app_payment_sign WHERE pay_num = ?", [num], db);
+  const dflt = admin && ceo ? { admin: "", ceo: "" } : await defaultSignNames(db);
+  const out = { admin: admin || fixed?.admin_name || dflt.admin, ceo: ceo || fixed?.ceo_name || dflt.ceo };
+  // 굳힐 값: 승인이 난 단계인데 결재 기록에 이름이 없는 것만 (아직 승인 전인 단계는 나중에 실제 승인자 이름이 결재 기록에 남는다)
   const keepAdmin = approved.admin && !admin ? out.admin : fixed?.admin_name ?? "";
   const keepCeo = approved.ceo && !ceo ? out.ceo : fixed?.ceo_name ?? "";
-  if ((keepAdmin || keepCeo) && (keepAdmin !== (fixed?.admin_name ?? "") || keepCeo !== (fixed?.ceo_name ?? "")))
+  const changed = (keepAdmin || keepCeo) && (keepAdmin !== (fixed?.admin_name ?? "") || keepCeo !== (fixed?.ceo_name ?? ""));
+  return { out, keepAdmin, keepCeo, changed };
+}
+
+/**
+ * 관리팀·대표 결재자 이름 (인쇄본 결재란). approved: 그 단계 승인이 나 있는가. 읽기만 한다 (점검 B-10: 예전엔 화면을 열 때 DB에 적었다).
+ * 새 시스템에서 승인한 건은 결재 기록의 실제 승인자 이름이다.
+ * 결재 기록이 없는 예전 건은 굳혀 둔 이름(app_payment_sign), 없으면 설정의 「결재란 이름」(비어 있으면 지금 그 역할인 직원)을 쓴다.
+ * 굳히는 일은 승인 동작(applyPaymentAction)과 자동 가져오기(fixImportedSigns)가 한다. 그 뒤 담당자가 바뀌어도 지난 문서의 이름은 바뀌지 않는다.
+ */
+export async function signers(num: number, approved: { admin: boolean; ceo: boolean } = { admin: false, ceo: false }): Promise<{ admin: string; ceo: string }> {
+  return (await signState(num, approved, pool())).out;
+}
+
+/** 승인 동작 안에서: 결재 기록에 이름이 없는 승인 단계(옛 인트라넷에서 승인된 단계)의 결재란 이름을 굳힌다 */
+async function fixSigns(num: number, approved: { admin: boolean; ceo: boolean }, db: Db) {
+  const st = await signState(num, approved, db);
+  if (st.changed)
     await exec(
       `INSERT INTO app_payment_sign (pay_num, admin_name, ceo_name, fixed_at) VALUES (?,?,?,?)
        ON DUPLICATE KEY UPDATE admin_name = VALUES(admin_name), ceo_name = VALUES(ceo_name), fixed_at = VALUES(fixed_at)`,
-      [num, keepAdmin.slice(0, 45), keepCeo.slice(0, 45), nowKst()],
+      [num, st.keepAdmin.slice(0, 45), st.keepCeo.slice(0, 45), nowKst()],
+      db,
     );
-  return out;
+}
+
+/**
+ * 자동 가져오기 뒤에: 옛 인트라넷에서 승인돼 들어온(결재 기록이 하나도 없는) 페이먼트의 결재란 이름을 지금 이름으로 굳힌다.
+ * 화면을 열 때 굳히던 일을 여기로 옮겼다 (점검 B-10). 돌려주는 값: 굳힌 건수
+ */
+export async function fixImportedSigns(db: Db = pool()): Promise<number> {
+  const d = await defaultSignNames(db);
+  const r = await exec(
+    `INSERT INTO app_payment_sign (pay_num, admin_name, ceo_name, fixed_at)
+     SELECT A.num, IF(A.REQ_ADMIN = 'Y', ?, ''), IF(A.REQ_CEO = 'Y', ?, ''), ?
+       FROM QUOTATION_PAYMENT A
+       LEFT JOIN app_payment_sign S ON S.pay_num = A.num
+      WHERE S.pay_num IS NULL AND (A.REQ_ADMIN = 'Y' OR A.REQ_CEO = 'Y')
+        AND NOT EXISTS (SELECT 1 FROM app_approval_log L WHERE L.target = 'payment' AND L.target_num = A.num)`,
+    [d.admin.slice(0, 45), d.ceo.slice(0, 45), nowKst()],
+    db,
+  );
+  return r.affectedRows;
 }
 
 /** 굳혀 둔 결재란 이름을 지운다: 승인이 풀렸거나(반려·승인 취소) 그 번호의 페이먼트가 새로 저장·삭제됐을 때 */
@@ -262,7 +294,8 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
   }
   list.forEach((p, i) => {
     const mine = picked[i].map((n) => byNum.get(n)).filter((l) => l && Number(l.pro_num) === Number(p.pro_num));
-    p.exec_sum = mine.length ? mine.reduce((s, l) => s + Number(l!.quo_execute ?? 0), 0) : null;
+    // 묶인 줄이 하나라도 지워졌으면 합계를 내지 않는다: 상세 화면처럼 「실행가와 다름」을 보이지 않는다 (점검 B-08)
+    p.exec_sum = mine.length && mine.length === picked[i].length ? mine.reduce((s, l) => s + Number(l!.quo_execute ?? 0), 0) : null;
   });
   const frozen = await frozenCalcs(list.map((p) => p.num));
   for (const p of list) p.frozen_pay = frozenPayOf(frozen.get(Number(p.num)), p.exec_sum);
@@ -454,6 +487,11 @@ export async function applyPaymentAction(num: number, action: Exclude<PaymentAct
     // 반려·승인 취소로 승인이 풀리면 굳혀 둔 결재란 이름도 지운다 (다시 승인하는 사람의 이름이 결재 기록에 남는다)
     if (t.needsReason) await dropFixedSign(p.num, c);
     await logApproval("payment", p.num, p.pro_num, action, actor, reason, c);
+    // 승인이면: 옛 인트라넷에서 승인된 앞 단계의 결재란 이름을 이때 굳힌다 (화면을 열 때 적지 않도록. 점검 B-10)
+    if (!t.needsReason) {
+      const now = { ...p, ...t.set };
+      await fixSigns(p.num, { admin: (now.REQ_ADMIN ?? "").trim() === "Y", ceo: (now.REQ_CEO ?? "").trim() === "Y" }, c);
+    }
     return p;
   });
 }

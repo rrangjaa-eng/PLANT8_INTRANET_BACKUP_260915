@@ -153,3 +153,26 @@ describe("사유 고르기", () => {
     expect(parseSettings({ rejectReasons: "{깨짐" }).rejectReasons).toEqual(DEFAULTS.rejectReasons);
   });
 });
+
+describe("세금 식 (점검 B-07·D-11)", () => {
+  const vat = { name: "부가세", mode: "add" as TaxMode, formula: "반올림(공급가 * 10%)" };
+  const pay = { name: "사업소득", mode: "pay" as TaxMode, formula: "공급가 * 0.967" };
+  it("공급가가 음수면 절댓값으로 계산한 뒤 부호를 붙인다", () => {
+    expect(ruleCalc(vat, -100_000)).toEqual({ kind: "vat", amount: -10_000, pay: -110_000 });
+    expect(ruleCalc(pay, -100_000)).toEqual({ kind: "withhold", amount: -3_300, pay: -96_700 });
+    expect(ruleCalc(vat, 100_000)).toEqual({ kind: "vat", amount: 10_000, pay: 110_000 });
+  });
+  it("빼기 식이 공급가보다 크면 저장 검사에서 거른다 (읽을 때는 그대로 둔다)", () => {
+    expect(checkFormula("공급가*2", "sub")).toMatch(/지급 금액이 0보다 작게/);
+    expect(checkFormula("공급가*2")).toBe("");
+    expect(checkFormula("반올림(공급가 * 3.3%)", "sub")).toBe("");
+    const list = [{ name: "이상한 빼기", mode: "sub" as TaxMode, formula: "공급가*2" }];
+    expect(checkTaxRules(list)).toMatch(/지급 금액/);
+    expect(checkTaxRules(list, false)).toBe("");
+  });
+  it("저장된 세금 구분을 읽지 못하면 기본값으로 계산하되 까닭을 남긴다", () => {
+    const st = parseSettings({ taxRules: "{깨진 값" });
+    expect(st.taxRulesBroken).not.toBe("");
+    expect(parseSettings({}).taxRulesBroken).toBe("");
+  });
+});

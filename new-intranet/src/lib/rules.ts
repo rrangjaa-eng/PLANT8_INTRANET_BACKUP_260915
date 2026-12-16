@@ -22,6 +22,12 @@ export function lineAmounts(input: { price: unknown; qty: unknown; days: unknown
 }
 
 /**
+ * 줄의 매출이익: 견적가 − 실행가. 줄 칸·합계·완료보고서가 모두 이 값을 쓴다 (점검 B-03).
+ * 옛 줄 가운데는 저장된 매출이익(quo_benefit)이 이와 다른 것이 있는데, 그 값은 DB에 그대로 두고 화면에는 쓰지 않는다.
+ */
+export const lineBenefit = (l: { quo_expect: unknown; quo_execute: unknown }) => toInt(l.quo_expect ?? 0) - toInt(l.quo_execute ?? 0);
+
+/**
  * 수익률: (견적 − 실행) / 견적 × 100. 실행가가 견적보다 크면 음수(손해)다.
  * 견적 금액이 0 이하이면 셈할 수 없으므로 null (화면에는 「—」).
  * (옛 화면은 손해와 견적 0을 모두 0.00%로 보여 손해 난 프로젝트를 가릴 수 없었다. 2026-12-03 고침)
@@ -273,12 +279,16 @@ export function taxKind(tax: string | null | undefined): TaxKind {
  * 경영관리(관리팀·대표)는 남이 등록한 것도 관리팀 승인 전까지(고치기와 같은 잠금) 지울 수 있다 (사용자 결정 2026-11-25).
  */
 export function canDeleteCardUse(m: Member, c: { writeID: string | null }, p: ProjectFlags | null) {
+  return cardUseOpen(m, c, p);
+}
+
+/** 법인카드 사용 수정: 지우기와 같은 잠금 (점검 B-09: 예전엔 등록자가 승인요청 뒤에도 금액·프로젝트를 고칠 수 있었다) */
+export function canEditCardUse(m: Member, c: { writeID: string | null }, p: ProjectFlags | null) {
+  return cardUseOpen(m, c, p);
+}
+
+function cardUseOpen(m: Member, c: { writeID: string | null }, p: ProjectFlags | null) {
   if (isMgmt(m)) return !(p && projectLocked(p));
   if (p && (yes(p.confirm_manager) || yes(p.confirm_kuckjang) || yes(p.confirm_admin) || yes(p.confirm_ceo))) return false;
   return (c.writeID ?? "").trim() === m.neo_id;
-}
-
-export function canEditCardUse(m: Member, c: { writeID: string | null }, p: ProjectFlags | null) {
-  if (p && projectLocked(p)) return false;
-  return isMgmt(m) || (c.writeID ?? "").trim() === m.neo_id;
 }

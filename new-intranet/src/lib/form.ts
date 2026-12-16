@@ -41,8 +41,9 @@ export function intOf(raw: unknown, label: string, opt: { min?: number; max?: nu
 }
 export const INT_MAX = 2_147_483_647;
 
+/** 금액 표시. 글자 칸은 처음 나오는 숫자 덩어리만 읽는다 (money.toInt 와 같은 규칙. 점검 B-13). 숫자가 없으면 "" */
 export const won = (v: number | string | null | undefined) => {
-  const n = typeof v === "number" ? v : parseInt(String(v ?? "").replace(/[^0-9-]/g, ""), 10);
+  const n = typeof v === "number" ? v : parseInt(/-?\d+/.exec(String(v ?? "").replace(/[,\s]/g, ""))?.[0] ?? "", 10);
   return Number.isFinite(n) ? n.toLocaleString("ko-KR") : "";
 };
 

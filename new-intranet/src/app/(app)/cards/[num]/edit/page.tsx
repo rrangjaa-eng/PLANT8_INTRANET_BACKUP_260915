@@ -21,7 +21,7 @@ export default async function EditCardUsePage(props: {
   const c = await getCardUse(idOf(num));
   if (!c) redirect(withMsg("/cards", "사용 내역을 찾을 수 없습니다.", "error"));
   const p = c.event_num ? await getProject(c.event_num) : undefined;
-  if (!canEditCardUse(me, c, p ?? null)) redirect(withMsg("/cards", p && projectLocked(p) && (isMgmt(me) || (c.writeID ?? "").trim() === me.neo_id) ? "관리팀 승인이 끝난 행사의 내역이라 고칠 수 없습니다." : "등록한 사람과 경영관리만 고칠 수 있습니다.", "error"));
+  if (!canEditCardUse(me, c, p ?? null)) redirect(withMsg("/cards", p && projectLocked(p) && (isMgmt(me) || (c.writeID ?? "").trim() === me.neo_id) ? "관리팀 승인이 끝난 행사의 내역이라 고칠 수 없습니다." : (c.writeID ?? "").trim() === me.neo_id ? "프로젝트를 승인요청한 뒤라 고칠 수 없습니다. 고쳐야 하면 관리팀에 요청해 주세요." : "등록한 사람과 경영관리만 고칠 수 있습니다.", "error"));
   return (
     <div className="m-page">
       <div className="head"><h1>법인카드 사용 수정 <small className="muted">#{c.num}</small></h1></div>
