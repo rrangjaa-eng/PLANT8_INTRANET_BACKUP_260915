@@ -1,5 +1,6 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { isMgmt, type Member } from "../roles";
+import { projectLocked } from "../rules";
 import { composeName, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
 import { audit } from "../audit";
@@ -345,6 +346,10 @@ export async function updateProject(
   const d = projectDates(v.start_date, v.end_date);
   return tx(async (c) => {
     const cur = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
+    if (!cur) throw new FormError("그사이 지워진 프로젝트입니다.");
+    // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다 (검토 12-16)
+    if (actor && !isMgmt(actor) && projectLocked(cur))
+      throw new FormError("그사이 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
     const code = listCode(cur?.project_name).code;
     const name = composeName(code, listCode(v.project_name).rest);
@@ -375,7 +380,8 @@ export async function updateProject(
 
 /** 팀장이 승인할 때 보는 프로젝트 내용 칸 (계산서·승인 칸 빼고) */
 const CONTENT_COLS = [
-  "client", "client_kor", "client_name", "team", "subteam", "project_quotation", "project_place", "project_target", "project_name",
+  // client_kor 는 저장할 때마다 업체 목록의 지금 이름으로 다시 적혀 내용 변경으로 보지 않는다 (client 코드로 본다)
+  "client", "client_name", "team", "subteam", "project_quotation", "project_place", "project_target", "project_name",
   "po_gbn", "po_number", "description", "common_project", "project_date", "project_edate",
 ] as const satisfies readonly (keyof Project)[];
 

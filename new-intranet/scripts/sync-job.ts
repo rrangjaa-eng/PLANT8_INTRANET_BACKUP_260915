@@ -324,10 +324,10 @@ async function fullReplace(
   const [wiped] = await pool().query("UPDATE fone_member m JOIN app_member_auth a ON a.neo_id = m.neo_id SET m.neo_pass = '' WHERE m.neo_pass <> ''");
   log(`옛 비밀번호 칸 비움: ${(wiped as { affectedRows: number }).affectedRows}명`);
   // 시험 자료의 번호에 붙은 기록은 비운다. 시스템 설정(app_setting)·변경 기록(app_audit_log)·비밀번호(app_member_auth)는 남긴다
-  for (const { table } of CUTOVER_WIPE) {
+  for (const { table, where } of CUTOVER_WIPE) {
     const [x] = await pool().query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?", [a.database, table]);
     if (!(x as unknown[]).length) continue;
-    await pool().query(`DELETE FROM \`${table}\``);
+    await pool().query(`DELETE FROM \`${table}\`${where ? ` WHERE ${where}` : ""}`);
     log(`비움: ${table}`);
   }
   await pool().query(`DROP DATABASE IF EXISTS \`${a.names.base}\``);

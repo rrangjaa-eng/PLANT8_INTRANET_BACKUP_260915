@@ -37,12 +37,19 @@ export type RequestLevel = "ceo" | "admin" | "leader" | "staff";
 export function requestLevel(m: Member): RequestLevel {
   const lv = s(m.neo_manager);
   if (!lv) return "staff";
-  // 결재 권한(관리팀·대표 승인)은 「팀」 칸으로 정해진다. 「결재 역할」이 자기 팀의 것이 아니면(예전에 어긋나게 저장된 직원)
-  // 자기 건을 자동 통과시키지 않는다. 남의 건은 못 올리는 단계를 자기 건에서만 건너뛰지 않게 한다.
-  if (lv !== leaderKeyForSubteam(m.neo_subteam ?? "")) return "staff";
   if (lv === "ceo") return "ceo";
   if (lv === "admin") return "admin";
   return "leader";
+}
+
+/**
+ * 자기 건을 올릴 때 자동 통과시키는 등급 (점검 B-06). 「결재 역할」이 자기 팀의 것이 아니면(예전에 어긋나게 저장된 직원)
+ * 자기 건은 자동 통과시키지 않는다. 결재 대기·열람 범위는 그대로 requestLevel(결재 역할 기준)을 쓴다 (검토 12-16:
+ * 다른 팀 팀장으로 지정된 사람은 그 팀 건을 계속 결재해야 한다).
+ */
+export function autoPassLevel(m: Member): RequestLevel {
+  const lv = requestLevel(m);
+  return lv !== "staff" && s(m.neo_manager) !== leaderKeyForSubteam(m.neo_subteam ?? "") ? "staff" : lv;
 }
 
 /** 서브팀 이름 → 그 팀 팀장의 neo_manager 값 (옛 get_mayteamjang) */

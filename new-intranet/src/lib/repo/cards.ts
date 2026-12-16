@@ -1,4 +1,5 @@
-import { exec, nowKst, one, rows, tx } from "../db";
+import { exec, nowKst, one, rows, tx, type Db } from "../db";
+import { FormError } from "../form";
 import { canSeeProject, isMgmt, type Member } from "../roles";
 import { LINE_STATUS } from "../rules";
 import { resolveCategory } from "./masters";
@@ -184,11 +185,25 @@ export type CardItem = { reason: string; money: number; remark: string };
  */
 const NO_CATE = { cate1_name: "", cate2_name: "", cate1_align: null, cate2_align: null };
 
+/**
+ * 카드 사용이 붙는(붙어 있던) 프로젝트 행을 잠그고, 그사이 관리팀·대표 승인이 났으면 멈춘다 (검토 12-16:
+ * 화면에서 확인한 뒤 저장 전에 승인이 나면 승인 끝난 프로젝트의 실행가가 바뀌었다). 번호 순서로 잠가 교착을 피한다.
+ */
+async function lockCardProjects(nums: (number | null | undefined)[], conn: Db) {
+  for (const n of [...new Set(nums.map(Number).filter((x) => x > 0))].sort((a, b) => a - b)) {
+    const p = await one<{ a: string | null; c: string | null }>("SELECT confirm_admin a, confirm_ceo c FROM fone_project WHERE pro_num = ? FOR UPDATE", [n], conn);
+    // 지워진 프로젝트에 남은 옛 카드 사용은 그대로 고치고 지울 수 있게 둔다
+    if (p && ((p.a ?? "").trim() === "Y" || (p.c ?? "").trim() === "Y"))
+      throw new FormError("그사이 관리팀·대표 승인이 난 행사라 법인카드 사용을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+  }
+}
+
 export async function insertCardUses(v: CardUseInput, items: CardItem[], writerId: string) {
   const general = v.gubun !== "";
   const c = general ? NO_CATE : await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text);
   const now = nowKst();
   return tx(async (conn) => {
+    if (!general) await lockCardProjects([v.event_num], conn);
     const ids: number[] = [];
     for (const it of items) {
       const r = await exec(
@@ -220,6 +235,8 @@ export async function updateCardUse(num: number, v: CardUseInput, it: CardItem) 
   const general = v.gubun !== "";
   const c = general ? NO_CATE : await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text);
   await tx(async (conn) => {
+    const old = await one<{ event_num: number | null }>("SELECT event_num FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
+    await lockCardProjects([old?.event_num, general ? null : v.event_num], conn);
     await exec(
       `UPDATE CARD_USED SET cate1_num=?, cate1_name=?, cate1_align=?, cate2_num=?, cate2_name=?, cate2_align=?, neo_team=?, neo_subteam=?,
          card_gbn=?, writer=?, event_num=?, event_tit=?, event_date=?, used_name=?, used_date=?, used_reason=?, used_remark=?,
@@ -242,6 +259,8 @@ export async function updateCardUse(num: number, v: CardUseInput, it: CardItem) 
 
 export async function deleteCardUse(num: number) {
   await tx(async (conn) => {
+    const old = await one<{ event_num: number | null }>("SELECT event_num FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
+    await lockCardProjects([old?.event_num], conn);
     await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [num], conn);
     await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn);
   });

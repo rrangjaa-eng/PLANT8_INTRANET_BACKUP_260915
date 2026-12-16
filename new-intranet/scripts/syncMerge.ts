@@ -19,10 +19,10 @@
  */
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { planImportedCodes, type ImportedRow } from "../src/lib/projectCode";
-import { PAYMENT_TABLES } from "../src/lib/paymentTables";
+import { NATIVE_ID_START, PAYMENT_TABLES } from "../src/lib/paymentTables";
 
-/** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. */
-export const NATIVE_ID_START = 1_000_000;
+/** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
+export { NATIVE_ID_START };
 /** 가져오지 않는 표: 옛 로그인 세션 */
 const SKIP_TABLES = new Set(["ci_sessions"]);
 

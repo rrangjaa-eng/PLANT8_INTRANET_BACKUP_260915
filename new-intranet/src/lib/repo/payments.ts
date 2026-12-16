@@ -244,7 +244,20 @@ export async function fixImportedSigns(db: Db = pool()): Promise<number> {
     [d.admin.slice(0, 45), d.ceo.slice(0, 45), nowKst()],
     db,
   );
-  return r.affectedRows;
+  // 굳힌 뒤에 예전 인트라넷에서 다음 단계 승인이 난 건: 비어 있던 그 단계 이름도 채운다 (검토 12-16)
+  let n = r.affectedRows;
+  for (const [col, flag, name] of [["admin_name", "REQ_ADMIN", d.admin], ["ceo_name", "REQ_CEO", d.ceo]] as const) {
+    const u = await exec(
+      `UPDATE app_payment_sign S JOIN QUOTATION_PAYMENT A ON A.num = S.pay_num
+          SET S.${col} = ?, S.fixed_at = ?
+        WHERE S.${col} = '' AND A.${flag} = 'Y'
+          AND NOT EXISTS (SELECT 1 FROM app_approval_log L WHERE L.target = 'payment' AND L.target_num = A.num)`,
+      [name.slice(0, 45), nowKst()],
+      db,
+    );
+    n += u.affectedRows;
+  }
+  return n;
 }
 
 /** 굳혀 둔 결재란 이름을 지운다: 승인이 풀렸거나(반려·승인 취소) 그 번호의 페이먼트가 새로 저장·삭제됐을 때 */

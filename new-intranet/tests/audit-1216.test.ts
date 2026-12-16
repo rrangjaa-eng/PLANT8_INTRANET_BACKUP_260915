@@ -89,3 +89,56 @@ describe("지급예정일과 자기 건 (B-01 뒤)", () => {
     expect(dueEditable(me, p)).toBe(true);
   });
 });
+
+describe("검토 12-16 반영 (로컬 DB)", () => {
+  it("멈춘 전환을 다시 예약했다가 취소하면 다시 멈춤으로 돌아가 저장을 계속 막는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { requestCutover, cancelCutover, getCutover } = await import("@/lib/cutover");
+    const saved = await one<Record<string, unknown>>("SELECT * FROM app_cutover WHERE id = 1");
+    try {
+      await exec("INSERT INTO app_cutover (id, status, message) VALUES (1, 'broken', '시험 멈춤') AS n ON DUPLICATE KEY UPDATE status = n.status, message = n.message");
+      expect(await requestCutover({ neo_id: "__t", neo_name: "시험" })).toBeNull();
+      expect((await getCutover())?.status).toBe("requested");
+      expect(await cancelCutover()).toBe(true);
+      expect((await getCutover())?.status).toBe("broken");
+      // 멈춤이 아니던 예약은 취소하면 「취소」
+      await exec("UPDATE app_cutover SET status = 'failed', message = NULL WHERE id = 1");
+      expect(await requestCutover({ neo_id: "__t", neo_name: "시험" })).toBeNull();
+      expect(await cancelCutover()).toBe(true);
+      expect((await getCutover())?.status).toBe("canceled");
+    } finally {
+      await exec("DELETE FROM app_cutover WHERE id = 1");
+      if (saved) {
+        const keys = Object.keys(saved);
+        await exec(`INSERT INTO app_cutover (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`, keys.map((k) => saved[k] as never));
+      }
+    }
+  });
+
+  it("가져오기 뒤 굳힌 건에 나중에 대표 승인이 나면 대표 이름도 채운다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const r = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money, REQ_MANAGER, REQ_ADMIN, REQ_CEO, PAY_STATUS) VALUES (0, '', '1000', 'Y', 'Y', 'N', 'Y')");
+    const n = r.insertId;
+    try {
+      await fixImportedSigns();
+      const first = await one<{ admin_name: string; ceo_name: string }>("SELECT admin_name, ceo_name FROM app_payment_sign WHERE pay_num = ?", [n]);
+      expect(first?.ceo_name).toBe("");
+      await exec("UPDATE QUOTATION_PAYMENT SET REQ_CEO = 'Y' WHERE num = ?", [n]);
+      await fixImportedSigns();
+      const now = await signers(n, { admin: true, ceo: true });
+      const after = await one<{ admin_name: string; ceo_name: string }>("SELECT admin_name, ceo_name FROM app_payment_sign WHERE pay_num = ?", [n]);
+      expect(after).toEqual({ admin_name: first?.admin_name, ceo_name: now.ceo });
+    } finally {
+      await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [n]);
+      await exec("DELETE FROM app_payment_sign WHERE pay_num = ?", [n]);
+    }
+  });
+
+  it("전환 때 예전 번호의 결재란 이름·세금 식 이전 금액은 남긴다", async () => {
+    const { CUTOVER_WIPE } = await import("@/lib/cutover");
+    const w = Object.fromEntries(CUTOVER_WIPE.map((x) => [x.table, x.where ?? ""]));
+    expect(w.app_payment_sign).toBe("pay_num >= 1000000");
+    expect(w.app_payment_calc).toBe("pay_num >= 1000000");
+    expect(w.app_payment_due).toBe("");
+  });
+});

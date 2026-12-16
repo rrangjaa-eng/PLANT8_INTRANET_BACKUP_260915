@@ -11,7 +11,7 @@
  * app_cutover 표의 keep_* 칸은 예전에 고르던 흔적이라 읽지 않는다.
  */
 import { exec, one, rows, type Db, pool } from "./db";
-import { PAYMENT_TABLES } from "./paymentTables";
+import { KEEP_OLD_ON_CUTOVER, NATIVE_ID_START, PAYMENT_TABLES } from "./paymentTables";
 
 /** broken = 자료를 바꾸기 시작한 뒤 멈춤. 자료가 일부만 바뀌었을 수 있어 다시 예약해 끝낼 때까지 저장을 막는다 */
 export type CutoverStatus = "requested" | "running" | "done" | "failed" | "broken" | "canceled";
@@ -28,10 +28,12 @@ export type Cutover = {
  * 전환 때 비우는 표와 화면에 보여 줄 이름. 모두 시험 자료의 번호에 붙어 있어, 남기면 같은 번호의 다른 자료에 잘못 붙는다.
  * (결재 기록은 지급요청서 인쇄본의 결재란 이름에 쓰인다. 번호 발급 기록을 비우면 다음 번호는 남은 프로젝트의 가장 큰 번호 뒤로 이어진다.)
  */
-export const CUTOVER_WIPE: { table: string; label: string }[] = [
+export const CUTOVER_WIPE: { table: string; label: string; where?: string }[] = [
   { table: "app_project_carry", label: "이월 확정·그 해에 둠" },
   { table: "app_ledger", label: "회계 원장 대조표" },
-  ...PAYMENT_TABLES,
+  ...PAYMENT_TABLES.map((t) =>
+    KEEP_OLD_ON_CUTOVER.has(t.table) ? { ...t, label: `${t.label}(이 시스템 번호 것만)`, where: `pay_num >= ${NATIVE_ID_START}` } : t,
+  ),
   { table: "app_approval_log", label: "결재 기록" },
   { table: "app_mail_log", label: "반려 메일 기록" },
   { table: "app_sync_log", label: "자료 가져오기 기록" },
@@ -48,7 +50,7 @@ export async function cutoverWipeCounts(): Promise<{ label: string; n: number }[
     if (w.table === "app_submit_token") continue;
     let n = 0;
     try {
-      n = Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM \`${w.table}\``))?.n ?? 0);
+      n = Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM \`${w.table}\`${w.where ? ` WHERE ${w.where}` : ""}`))?.n ?? 0);
     } catch (e) {
       if (!noTable(e)) throw e;
     }
@@ -63,13 +65,19 @@ export async function getCutover(db: Db = pool()): Promise<Cutover | null> {
   return (await one<Cutover>("SELECT * FROM app_cutover WHERE id = 1", [], db)) ?? null;
 }
 
+/** 멈춘 전환을 다시 예약했을 때 message 앞에 붙는 말 */
+export const AFTER_BROKEN = "[멈춘 전환을 다시 예약함] ";
+
 /** 예약. 이미 예약·진행 중이거나 끝났으면 거절한다. 두 사람이 동시에 눌러도 한 사람만 예약된다 */
 export async function requestCutover(by: { neo_id: string; neo_name?: string | null }): Promise<string | null> {
   await exec("INSERT IGNORE INTO app_cutover (id, status) VALUES (1, 'canceled')");
+  // 멈춤(broken)에서 다시 예약하면 그 사실을 message 에 남긴다: 취소하면 다시 멈춤으로 돌아가 저장을 계속 막는다 (검토 12-16)
   const r = await exec(
-    `UPDATE app_cutover SET status = 'requested', requested_by = ?, requested_name = ?, requested_at = ?, started_at = NULL, finished_at = NULL, message = NULL
+    // message 를 status 보다 먼저 적는다 (MySQL은 SET을 왼쪽부터 적용해, 뒤에서 보는 status 는 이미 바뀐 값이다)
+    `UPDATE app_cutover SET message = IF(status = 'broken', LEFT(CONCAT(?, COALESCE(message, '')), 1000), NULL),
+            status = 'requested', requested_by = ?, requested_name = ?, requested_at = ?, started_at = NULL, finished_at = NULL
      WHERE id = 1 AND status NOT IN ('requested', 'running', 'done')`,
-    [by.neo_id, by.neo_name ?? null, now()],
+    [AFTER_BROKEN, by.neo_id, by.neo_name ?? null, now()],
   );
   if (r.affectedRows > 0) return null;
   const cur = await getCutover();
@@ -97,7 +105,10 @@ export async function savesBlocked(): Promise<string | null> {
 
 /** 아직 시작하지 않은 예약만 취소할 수 있다 */
 export async function cancelCutover(): Promise<boolean> {
-  const r = await exec("UPDATE app_cutover SET status = 'canceled', finished_at = ? WHERE id = 1 AND status = 'requested'", [now()]);
+  const r = await exec(
+    "UPDATE app_cutover SET status = IF(LEFT(COALESCE(message, ''), ?) = ?, 'broken', 'canceled'), finished_at = ? WHERE id = 1 AND status = 'requested'",
+    [AFTER_BROKEN.length, AFTER_BROKEN, now()],
+  );
   return r.affectedRows > 0;
 }
 

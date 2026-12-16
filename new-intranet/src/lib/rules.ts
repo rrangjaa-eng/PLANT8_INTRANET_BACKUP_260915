@@ -4,7 +4,7 @@
  * 근거: Project.php list(), views/payment/index.php, Confirm_m.php, Payment_m.php, Card.php
  */
 import { toInt } from "./money";
-import { isAdminTeam, isCeo, isMgmt, requestLevel, type Member } from "./roles";
+import { autoPassLevel, isAdminTeam, isCeo, isMgmt, type Member } from "./roles";
 
 const yes = (v: string | null | undefined) => (v ?? "").trim() === "Y";
 
@@ -233,7 +233,7 @@ const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
  *  - 관리팀이 대표가 쓴 초안을 대신 요청해도 대표 승인까지 끝나지 않는다(누른 사람이 낮다).
  */
 export function requestTransition(m: Member, teamLeaderId: string | null, actor: Member = m) {
-  const lv = LEVELS[Math.min(LEVELS.indexOf(requestLevel(m)), actor.neo_id === m.neo_id ? 3 : LEVELS.indexOf(requestLevel(actor)))];
+  const lv = LEVELS[Math.min(LEVELS.indexOf(autoPassLevel(m)), actor.neo_id === m.neo_id ? 3 : LEVELS.indexOf(autoPassLevel(actor)))];
   if (lv === "ceo")
     return { REQ_MANAGER: "Y", REQ_MANAGER_ID: m.neo_id, REQ_ADMIN: "Y", REQ_CEO: "Y", lineStatus: LINE_STATUS.ceo };
   if (lv === "admin")

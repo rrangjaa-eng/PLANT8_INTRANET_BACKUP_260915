@@ -3,7 +3,7 @@ import {
   canDeleteCardUse, canDeleteProject, canEditCardUse, canEditProject, lineAmounts, lineEditable, parseQuoNums, paymentActions, paymentEditable,
   paymentRequestable, paymentTransition, profitRate, rateText, isLoss, projectActions, requestTransition, stuckNoLeader,
 } from "@/lib/rules";
-import { canSeeProject, type Member } from "@/lib/roles";
+import { canSeeProject, requestLevel, type Member } from "@/lib/roles";
 import { composeName, nextCode, shownName, splitCode, yearPrefix } from "@/lib/projectCode";
 
 const m = (o: Partial<Member>): Member => ({
@@ -189,6 +189,8 @@ describe("지급요청", () => {
     expect(requestTransition(odd, "lead")).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_MANAGER_ID: "lead" });
     const oddLead = m({ neo_id: "odd2", neo_subteam: "기획2팀", neo_manager: "기획1팀" });
     expect(requestTransition(oddLead, "lead2")).toMatchObject({ REQ_MANAGER: "N", REQ_MANAGER_ID: "lead2" });
+    // 결재 대기·열람은 결재 역할 기준 그대로 (기획1팀 결재자로 지정돼 있으면 그 팀 건을 계속 결재한다)
+    expect(requestLevel(oddLead)).toBe("leader");
     // 맞게 저장된 계정은 그대로
     expect(requestTransition(m({ neo_subteam: "경영관리", neo_team: "경영관리", neo_manager: "admin" }), null)).toMatchObject({ REQ_ADMIN: "Y", REQ_CEO: "N" });
   });

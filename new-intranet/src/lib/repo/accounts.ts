@@ -108,14 +108,15 @@ export async function accountMismatch(pays: { num: number; com_name: string | nu
   for (const x of partners) {
     const d = digitsOf(x.account_no ?? parseAccount(x.account_number).account);
     if (!d) continue;
-    const k = (x.company ?? "").trim();
+    // 업체는 SQL 이 대소문자를 가리지 않고 찾으므로 여기서도 가리지 않는다
+    const k = (x.company ?? "").trim().toLowerCase();
     if (!reg.has(k)) reg.set(k, new Set());
     reg.get(k)!.add(d);
   }
   const out = new Set<number>();
   for (const p of list) {
     const d = payDigits.get(Number(p.num)) ?? digitsOf(parseAccount(p.pay_account).account);
-    if (d && !reg.get((p.com_name ?? "").trim())?.has(d)) out.add(Number(p.num));
+    if (d && !reg.get((p.com_name ?? "").trim().toLowerCase())?.has(d)) out.add(Number(p.num));
   }
   return out;
 }
