@@ -1,0 +1,24 @@
+/** 페이먼트 번호(pay_num)에 붙는 새 표는 모두 PAYMENT_TABLES 에 있어야 한다 (점검 C-05: 지우기·가져오기·전환이 같은 목록을 쓴다) */
+import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+import { PAYMENT_TABLES } from "@/lib/paymentTables";
+import { CUTOVER_WIPE } from "@/lib/cutover";
+
+describe("페이먼트에 붙는 표 목록", () => {
+  it("sql/ 에서 pay_num 을 기본 키로 쓰는 표가 빠짐없이 들어 있다", () => {
+    const dir = path.join(__dirname, "..", "sql");
+    const found: string[] = [];
+    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".sql"))) {
+      const sql = fs.readFileSync(path.join(dir, f), "utf8");
+      for (const m of sql.matchAll(/CREATE TABLE IF NOT EXISTS (app_\w+)\s*\(([\s\S]*?)\)\s*ENGINE/g))
+        if (/\bpay_num\b[^,\n]*PRIMARY KEY/.test(m[2])) found.push(m[1]);
+    }
+    expect(found.length).toBeGreaterThan(0);
+    expect(PAYMENT_TABLES.map((x) => x.table).sort()).toEqual([...new Set(found)].sort());
+  });
+  it("전환 때 비우는 목록에 모두 들어 있다", () => {
+    const wipe = CUTOVER_WIPE.map((x) => x.table);
+    for (const { table } of PAYMENT_TABLES) expect(wipe).toContain(table);
+  });
+});

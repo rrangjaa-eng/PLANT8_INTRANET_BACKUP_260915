@@ -9,3 +9,5 @@ next-env.d.ts
 *.fingerprint.txt
 dist/
 __pycache__/
+# 구버전(cafe24) 자료 파일은 업체 계좌가 들어 있어 저장소에 두지 않는다(버킷 cafe24/import.sql.keep, deploy/upload-cafe24.sh)
+deploy/cafe24/

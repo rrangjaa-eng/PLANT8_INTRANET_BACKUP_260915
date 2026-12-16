@@ -1,0 +1,157 @@
+import Link from "next/link";
+import { requireAdminTeam } from "@/lib/session";
+import { idOf, sp } from "@/lib/form";
+import { CATE1_ETC, CATE2_ETC, categoryUsage, listCate1, listCate2 } from "@/lib/repo/masters";
+import { Flash } from "@/components/Flash";
+import { Once } from "@/components/Once";
+import { ConfirmButton } from "@/components/Confirm";
+import { DelButton } from "@/components/DelButton";
+import { addCate1, addCate2, removeCate1, removeCate2, renameCate1Action, saveCate2, toggleCate } from "./actions";
+import { josa } from "@/lib/josa";
+
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "비용 분류 관리" };
+
+export default async function CategoriesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireAdminTeam();
+  const q = sp(await searchParams);
+  const [c1s, c2s, usage] = await Promise.all([listCate1(), listCate2(), categoryUsage()]);
+  const sel = c1s.find((c) => c.cate_num === idOf(q.c1));
+  const subsOf = (n: number) => c2s.filter((x) => Number(x.CATE_NUM) === n);
+  const subs = sel ? subsOf(sel.cate_num) : [];
+  const fixed = sel?.cate_num === CATE1_ETC;
+  const nextAlign = subs.reduce((m, x) => Math.max(m, x.NUM === CATE2_ETC ? 0 : Number(x.SUBCATE_ALIGN ?? 0)), 0) + 1;
+  // 같은 이름이 두 번 들어 있는 소분류 (옛 자료에 그대로 들어 있던 것)
+  const twice = new Set(subs.filter((x, i) => subs.findIndex((y) => y.SUBCATE_TIT === x.SUBCATE_TIT) !== i).map((x) => x.SUBCATE_TIT));
+  return (
+    <>
+      <div className="head">
+        <h1>비용 분류 관리</h1>
+        <Link className="btn" href="/settings">시스템 설정으로</Link>
+      </div>
+      <Flash q={q} />
+      <p className="muted">
+        견적 줄과 법인카드 내역에서 고르는 대분류·소분류입니다.
+        이름을 바꾸면 그 이름이 적혀 있던 줄·법인카드 내역도 새 이름으로 바뀝니다(관리팀·대표 승인이 끝난 프로젝트는 그대로). 쓰이고 있는 분류는 지울 수 없습니다.
+        더 쓰지 않는 분류는 「사용 중지」를 누르면 새로 고르는 칸에서 빠집니다. 이미 적은 줄은 그대로 남고, 「다시 사용」으로 되돌릴 수 있습니다.
+      </p>
+      <div className="panel">
+        <form action={addCate1} className="filters">
+          <Once />
+          <label>새 대분류 이름<input name="title" required maxLength={45} /></label>
+          <button className="btn primary" type="submit">대분류 추가</button>
+        </form>
+      </div>
+      <div className="tbl-wrap">
+        <table>
+          <thead><tr><th>번호</th><th>대분류</th><th>소분류</th><th>쓰인 줄</th><th>상태</th><th>관리</th></tr></thead>
+          <tbody>
+            {c1s.map((c) => (
+              <tr key={c.cate_num} className={sel?.cate_num === c.cate_num ? "picked" : undefined}>
+                <td className="c">{c.cate_num}</td>
+                <td>{c.cate_title}{c.cate_num === CATE1_ETC && <small className="muted"> (고정: 직접 적는 칸)</small>}</td>
+                <td className="c">{subsOf(c.cate_num).length}개</td>
+                <td className="c">{usage.c1.get(c.cate_num) ?? 0}건</td>
+                <td className="c nowrap">{c.stopped ? <span className="muted">사용 중지</span> : "사용 중"}</td>
+                <td className="row-actions">
+                  <Link className="btn small" href={`/settings/categories?c1=${c.cate_num}#detail`}>소분류 보기·수정</Link>
+                  {c.cate_num !== CATE1_ETC && (
+                    <form action={toggleCate}>
+                      <input type="hidden" name="level" value="1" />
+                      <input type="hidden" name="num" value={c.cate_num} />
+                      <input type="hidden" name="stop" value={c.stopped ? "0" : "1"} />
+                      {c.stopped
+                        ? <button className="btn small" type="submit" aria-label={`대분류 ${c.cate_title} 다시 사용`}>다시 사용</button>
+                        : <ConfirmButton className="btn small" message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 사용 중지하시겠습니까?\n이미 적은 줄은 그대로 남고, 이 대분류와 그 아래 소분류가 새로 고르는 칸에서 빠집니다.`}>사용 중지</ConfirmButton>}
+                    </form>
+                  )}
+                  {c.cate_num !== CATE1_ETC && (
+                    <form action={removeCate1}>
+                      <input type="hidden" name="num" value={c.cate_num} />
+                      <DelButton message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 지우시겠습니까?`} what={`대분류 ${c.cate_title}`} />
+                    </form>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {!c1s.length && <tr><td colSpan={6} className="c muted">등록된 대분류가 없습니다.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      {sel && (
+        <div className="panel mt12 anchor" id="detail">
+          <h2>「{sel.cate_title}」 소분류</h2>
+          {!!sel.stopped && <p className="muted">이 대분류는 사용 중지되어 있어, 아래 소분류도 모두 새로 고르는 칸에 나오지 않습니다.</p>}
+          {fixed ? (
+            <p className="muted">「기타」는 견적 줄에서 분류 이름을 직접 적게 하는 고정 분류라 바꿀 수 없습니다.</p>
+          ) : (
+            <>
+              <form action={renameCate1Action} className="filters">
+                <input type="hidden" name="num" value={sel.cate_num} />
+                <label>대분류 이름<input name="title" defaultValue={sel.cate_title} required maxLength={45} className="minw260" /></label>
+                <button className="btn" type="submit">이름 바꾸기</button>
+              </form>
+              <form action={addCate2} className="filters mt8">
+                <Once />
+                <input type="hidden" name="c1" value={sel.cate_num} />
+                <label>새 소분류 이름<input name="title" required maxLength={45} className="minw260" /></label>
+                <label>순서<input name="align" type="number" min={0} max={9999} defaultValue={nextAlign} className="w80" /></label>
+                <button className="btn primary" type="submit">소분류 추가</button>
+              </form>
+              {twice.size > 0 && (
+                <p className="muted">
+                  같은 이름이 두 번 들어 있는 소분류가 있습니다({[...twice].join(", ")}). 옛 자료에 그대로 있던 것으로, 쓰인 줄이 0건인 쪽은 지워도 됩니다.
+                </p>
+              )}
+            </>
+          )}
+          <div className="tbl-wrap mt8">
+            <table>
+              <thead><tr><th>번호</th><th>소분류 이름</th><th>순서</th><th>쓰인 줄</th><th>상태</th><th>관리</th></tr></thead>
+              <tbody>
+                {subs.map((x) => {
+                  const lock = fixed || x.NUM === CATE2_ETC;
+                  const fid = `c2-${x.NUM}`;
+                  return (
+                    <tr key={x.NUM}>
+                      <td className="c">{x.NUM}</td>
+                      <td>{lock ? x.SUBCATE_TIT : <input form={fid} name="title" defaultValue={x.SUBCATE_TIT} required maxLength={45} aria-label="소분류 이름" className="cate2-name" />}</td>
+                      <td className="c">{lock ? x.SUBCATE_ALIGN : <input form={fid} name="align" type="number" min={0} max={9999} defaultValue={x.SUBCATE_ALIGN ?? 0} aria-label="순서" className="w80" />}</td>
+                      <td className="c">{usage.c2.get(x.NUM) ?? 0}건</td>
+                      <td className="c nowrap">{x.stopped ? <span className="muted">사용 중지</span> : sel.stopped ? <span className="muted">사용 중지(대분류)</span> : "사용 중"}</td>
+                      <td className="row-actions">
+                        {lock ? <span className="muted">고정</span> : (
+                          <>
+                            <form id={fid} action={saveCate2}>
+                              <input type="hidden" name="num" value={x.NUM} />
+                              <button className="btn small" type="submit" aria-label={`소분류 ${x.SUBCATE_TIT} 저장`}>저장</button>
+                            </form>
+                            <form action={toggleCate}>
+                              <input type="hidden" name="level" value="2" />
+                              <input type="hidden" name="num" value={x.NUM} />
+                              <input type="hidden" name="stop" value={x.stopped ? "0" : "1"} />
+                              {x.stopped
+                                ? <button className="btn small" type="submit" aria-label={`소분류 ${x.SUBCATE_TIT} 다시 사용`}>다시 사용</button>
+                                : <ConfirmButton className="btn small" message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 사용 중지하시겠습니까?\n이미 적은 줄은 그대로 남고, 새로 고르는 칸에서만 빠집니다.`}>사용 중지</ConfirmButton>}
+                            </form>
+                            <form action={removeCate2}>
+                              <input type="hidden" name="num" value={x.NUM} />
+                              <DelButton message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 지우시겠습니까?`} what={`소분류 ${x.SUBCATE_TIT}`} />
+                            </form>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!subs.length && <tr><td colSpan={6} className="c muted">소분류가 없습니다. 위에서 추가해 주세요.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted mb0">순서는 고르는 칸에 나오는 차례입니다(작은 수가 먼저).</p>
+        </div>
+      )}
+    </>
+  );
+}

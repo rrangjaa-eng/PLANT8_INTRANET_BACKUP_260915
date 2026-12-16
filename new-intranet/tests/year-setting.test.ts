@@ -1,0 +1,272 @@
+/**
+ * 해·설정·역할이 바뀔 때의 동작 (2026-12-10 전수 점검 22건):
+ * 세금 구분 이름·식 바꾸기, 팀 이름 바꾸기, 분류 이름 바꾸기, 행사일 없는 프로젝트의 해, 년도 칸, 팀장 한 명, 결재란 이름 굳히기.
+ * 로컬 DB(옛 덤프를 올린 MySQL)에 닿지 않으면 DB 시험은 건너뛴다. 만든 자료는 끝에 지운다.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import fs from "node:fs";
+if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+
+import { exec, one, pool, rows } from "@/lib/db";
+import { applySchema } from "@/lib/schema";
+import { baseYearOf } from "@/lib/carryRules";
+import { payGap } from "@/lib/payAmount";
+import { DEFAULTS, parseSettings, encodeSetting } from "@/lib/settingsRules";
+import { findRule, rulesOf, taxCalcBy, type TaxRule } from "@/lib/taxFormula";
+import type { Member } from "@/lib/roles";
+import { cardYearOptions, listCardUses } from "@/lib/repo/cards";
+import { listCarry } from "@/lib/repo/carry";
+import { getCate1, insertCate1, insertCate2, renameCate1, updateCate2 } from "@/lib/repo/masters";
+import { demoteOtherLeaders, renameSubteam, teamLeaders } from "@/lib/repo/members";
+import { dropFixedSign, dropFrozenCalc, fixImportedSigns, freezePayCalcs, frozenCalcs, frozenPayOf, signers } from "@/lib/repo/payments";
+import { listProjects, projectYears } from "@/lib/repo/projects";
+
+const admin: Member = { neo_no: 0, neo_id: "__t_adm", neo_name: "시험관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
+
+describe("세금 구분: 이름을 바꿔도 예전 이름으로 적힌 페이먼트가 같은 식을 쓴다 (S-01)", () => {
+  const rules: TaxRule[] = [
+    { name: "사업소득(3.3%)", mode: "pay", formula: "공급가 * 0.967", was: ["3.3%(사업소득)"] },
+    { name: "계산서", mode: "add", formula: "공급가 * 0.1" },
+  ];
+  it("지금 이름·예전 이름 모두 같은 규칙을 찾는다", () => {
+    expect(findRule(rules, "사업소득(3.3%)").formula).toBe("공급가 * 0.967");
+    expect(findRule(rules, " 3.3%(사업소득) ").name).toBe("사업소득(3.3%)");
+    expect(taxCalcBy(rules, "3.3%(사업소득)", 1_000_000).pay).toBe(967_000);
+  });
+  it("어디에도 없는 이름은 예전처럼 이름에서 짐작한다", () => {
+    expect(findRule(rules, "없는구분").mode).toBe("none");
+  });
+  it("설정에 저장했다 읽어도 예전 이름이 남는다", () => {
+    expect(rulesOf(JSON.parse(JSON.stringify(rules)))).toEqual(rules);
+    expect(rulesOf([{ name: "가", mode: "none", was: [" ", "나 "] }])).toEqual([{ name: "가", mode: "none", formula: "", was: ["나"] }]);
+  });
+});
+
+describe("실행가와 다름: 세금 식을 바꾸기 전에 적어 둔 금액과 견준다 (S-02)", () => {
+  const before: TaxRule[] = [{ name: "사업", mode: "pay", formula: "공급가 * 0.967" }];
+  const after: TaxRule[] = [{ name: "사업", mode: "pay", formula: "공급가 * 0.912" }];
+  it("식을 바꾸면 예전 건이 다르다고 나오지만, 적어 둔 금액이 있으면 그대로다", () => {
+    expect(payGap(before, "사업", 1_000_000, "967,000")).toBe(0);
+    expect(payGap(after, "사업", 1_000_000, "967,000")).toBe(55_000);
+    expect(payGap(after, "사업", 1_000_000, "967,000", 967_000)).toBe(0);
+  });
+  it("적어 둔 금액은 줄의 실행가 합계가 그때와 같을 때만 쓴다", () => {
+    expect(frozenPayOf({ line_sum: 1_000_000, calc_pay: 967_000 }, 1_000_000)).toBe(967_000);
+    expect(frozenPayOf({ line_sum: 1_000_000, calc_pay: 967_000 }, 1_200_000)).toBeNull();
+    expect(frozenPayOf(undefined, 1_000_000)).toBeNull();
+    expect(frozenPayOf({ line_sum: 1_000_000, calc_pay: 967_000 }, null)).toBeNull();
+  });
+});
+
+describe("프로젝트의 해: 행사 시작일이 없으면 번호 앞 두 자리 (Y-03)", () => {
+  it("baseYearOf", () => {
+    expect(baseYearOf("2027.03.02", "[26001] 가")).toBe(2027);
+    expect(baseYearOf("", "[26001] 가")).toBe(2026);
+    expect(baseYearOf(null, "[27012] 나")).toBe(2027);
+    expect(baseYearOf(null, "번호 없음")).toBeNull();
+    expect(baseYearOf(null, "[123] 짧은 번호")).toBeNull();
+  });
+});
+
+describe("설정 기본값 (S-05, V-02)", () => {
+  it("메일 제목 머리말을 따로 정하지 않으면 회사 이름을 따라간다", () => {
+    expect(parseSettings({}).mailPrefix).toBe(`[${DEFAULTS.siteName} 인트라넷]`);
+    expect(parseSettings({ siteName: encodeSetting("siteName", "새회사") }).mailPrefix).toBe("[새회사 인트라넷]");
+    expect(parseSettings({ siteName: encodeSetting("siteName", "새회사"), mailPrefix: encodeSetting("mailPrefix", "[직접]") }).mailPrefix).toBe("[직접]");
+  });
+  it("변경 기록 줄 수: 기본 50, 5~200 밖은 기본값", () => {
+    expect(parseSettings({}).perAudit).toBe(50);
+    expect(parseSettings({ perAudit: encodeSetting("perAudit", 20) }).perAudit).toBe(20);
+    expect(parseSettings({ perAudit: "9999" }).perAudit).toBe(50);
+  });
+});
+
+/* ───────── 로컬 DB ───────── */
+
+const TAG = "__t_해설정";
+const TEAM_A = "__t_팀가";
+const TEAM_B = "__t_팀나";
+let up = false;
+const made = { pros: [] as number[], lines: [] as number[], pays: [] as number[], cards: [] as number[], members: [] as number[], cate1: 0 };
+let frozenBefore = new Set<number>();
+
+beforeAll(async () => {
+  try {
+    await one("SELECT 1");
+    await applySchema((sql) => pool().query(sql));
+    frozenBefore = new Set((await rows<{ pay_num: number }>("SELECT pay_num FROM app_payment_calc")).map((r) => Number(r.pay_num)));
+    up = true;
+  } catch {
+    up = false;
+  }
+});
+afterAll(async () => {
+  if (up) {
+    const del = async (sql: string, ids: number[]) => { if (ids.length) await exec(`${sql} (${ids.map(() => "?").join(",")})`, ids); };
+    await del("DELETE FROM app_payment_sign WHERE pay_num IN", made.pays);
+    await del("DELETE FROM QUOTATION_PAYMENT WHERE num IN", made.pays);
+    await del("DELETE FROM QUOTATION_LINE WHERE num IN", made.lines);
+    await del("DELETE FROM CARD_USED WHERE num IN", made.cards);
+    await del("DELETE FROM app_project_carry WHERE pro_num IN", made.pros);
+    await del("DELETE FROM fone_project WHERE pro_num IN", made.pros);
+    await del("DELETE FROM fone_member WHERE neo_no IN", made.members);
+    await exec("DELETE FROM app_approval_log WHERE actor_id = ?", [admin.neo_id]);
+    if (made.cate1) {
+      await exec("DELETE FROM REPORT_CATEGORY2 WHERE CATE_NUM = ?", [String(made.cate1)]);
+      await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_num = ?", [made.cate1]);
+    }
+    // freezePayCalcs 가 이 시험에서 새로 적은 것만 지운다
+    const now = (await rows<{ pay_num: number }>("SELECT pay_num FROM app_payment_calc")).map((r) => Number(r.pay_num)).filter((n) => !frozenBefore.has(n));
+    for (let i = 0; i < now.length; i += 1000) await del("DELETE FROM app_payment_calc WHERE pay_num IN", now.slice(i, i + 1000));
+  }
+  await pool().end();
+});
+
+const newProject = async (name: string, edate: string | null, extra: Record<string, string> = {}) => {
+  const cols = { project_name: name, project_edate: edate, ...extra };
+  const keys = Object.keys(cols);
+  const id = (await exec(`INSERT INTO fone_project (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`, Object.values(cols))).insertId;
+  made.pros.push(id);
+  return id;
+};
+const newLine = async (pro: number, execute: number, more = "", vals: (string | number)[] = []) => {
+  const id = (await exec(`INSERT INTO QUOTATION_LINE (pro_num, quo_expect, quo_execute${more ? ", " + more : ""}) VALUES (?, ?, ?${vals.map(() => ", ?").join("")})`, [pro, execute * 2, execute, ...vals])).insertId;
+  made.lines.push(id);
+  return id;
+};
+
+describe("세금 식을 바꾸기 전 금액 적어 두기 (로컬 DB, S-02)", () => {
+  it("freezePayCalcs 가 그때 식으로 적고, 줄이 바뀌거나 다시 저장하면 쓰지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = await newProject(`${TAG} 세금`, "2026.05.01");
+    const line = await newLine(pro, 1_000_000);
+    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, tax, pay_wirteid) VALUES (?, ?, ?, '967000', '사업', ?)", [pro, String(line), TAG, admin.neo_id])).insertId;
+    made.pays.push(pay);
+    const before: TaxRule[] = [{ name: "사업", mode: "pay", formula: "공급가 * 0.967" }];
+    expect(await freezePayCalcs(before)).toBeGreaterThan(0);
+    const f = (await frozenCalcs([pay])).get(pay);
+    expect(Number(f?.line_sum)).toBe(1_000_000);
+    expect(Number(f?.calc_pay)).toBe(967_000);
+    // 한 번 더 불러도(식을 또 바꿔도) 줄이 그대로면 처음 적은 값을 지킨다
+    await freezePayCalcs([{ name: "사업", mode: "pay", formula: "공급가 * 0.5" }]);
+    expect(Number((await frozenCalcs([pay])).get(pay)?.calc_pay)).toBe(967_000);
+    // 줄의 실행가가 바뀌면 적어 둔 값은 쓰지 않는다
+    expect(frozenPayOf((await frozenCalcs([pay])).get(pay), 1_200_000)).toBeNull();
+    await dropFrozenCalc(pay);
+    expect((await frozenCalcs([pay])).get(pay)).toBeUndefined();
+  });
+});
+
+describe("팀 이름 바꾸기 (로컬 DB, S-03)", () => {
+  it("직원 팀·팀장 역할·프로젝트·법인카드의 팀 이름을 함께 바꾼다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const base = Number((await one<{ n: number }>("SELECT COALESCE(MAX(neo_no), 0) n FROM fone_member"))?.n) + 1000;
+    for (const [i, mgr] of [[0, TEAM_A], [1, ""]] as const) {
+      await exec("INSERT INTO fone_member (neo_no, neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, ?, ?, '기획실', ?, ?, 1)", [base + i, `__t_m${i}`, `시험${i}`, TEAM_A, mgr]);
+      made.members.push(base + i);
+    }
+    const pro = await newProject(`${TAG} 팀`, "2026.05.01", { subteam: TEAM_A });
+    const card = (await exec("INSERT INTO CARD_USED (neo_subteam, used_reason, used_money, used_date) VALUES (?, ?, 1000, '2026.05.01')", [TEAM_A, TAG])).insertId;
+    made.cards.push(card);
+
+    expect(await renameSubteam(TEAM_A, TEAM_B)).toEqual({ members: 2, leaders: 1, projects: 1, cards: 1 });
+    expect((await one<{ t: string }>("SELECT subteam t FROM fone_project WHERE pro_num = ?", [pro]))?.t).toBe(TEAM_B);
+    expect((await one<{ t: string }>("SELECT neo_subteam t FROM CARD_USED WHERE num = ?", [card]))?.t).toBe(TEAM_B);
+    expect((await teamLeaders())[TEAM_B]?.map((l) => l.no)).toEqual([base]);
+    expect((await teamLeaders())[TEAM_A]).toBeUndefined();
+  });
+
+  it("팀장은 팀에 한 명: 새 팀장을 정하면 먼저 있던 팀장은 팀장이 아니게 된다 (R-01)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [first, second] = made.members;
+    await exec("UPDATE fone_member SET neo_manager = ? WHERE neo_no = ?", [TEAM_B, second]);
+    expect((await teamLeaders())[TEAM_B]?.length).toBe(2);
+    const out = await demoteOtherLeaders(TEAM_B, second);
+    expect(out.map((o) => o.neo_no)).toEqual([first]);
+    expect((await teamLeaders())[TEAM_B]?.map((l) => l.no)).toEqual([second]);
+    // 관리팀·대표 역할은 건드리지 않는다
+    expect(await demoteOtherLeaders("admin", second)).toEqual([]);
+    expect(await demoteOtherLeaders("", second)).toEqual([]);
+  });
+});
+
+describe("분류 이름 바꾸기 (로컬 DB, S-04)", () => {
+  it("줄에 적힌 이름도 함께 바꾸되, 최종 승인된 프로젝트와 직접 적은 이름은 그대로 둔다", async (ctx) => {
+    if (!up) return ctx.skip();
+    made.cate1 = (await insertCate1(`${TAG}대`)).insertId;
+    const c2 = (await insertCate2((await getCate1(made.cate1))!, `${TAG}소`, 1)).insertId;
+    const open = await newProject(`${TAG} 열림`, "2026.05.01", { confirm_ceo: "N" });
+    const done = await newProject(`${TAG} 끝남`, "2026.05.01", { confirm_ceo: "Y" });
+    const cols = "cate1_num, cate2_num, cate1_name, cate2_name";
+    const l1 = await newLine(open, 100, cols, [made.cate1, c2, `${TAG}대`, `${TAG}소`]);
+    const l2 = await newLine(done, 100, cols, [made.cate1, c2, `${TAG}대`, `${TAG}소`]);
+    const l3 = await newLine(open, 100, cols, [made.cate1, c2, "손으로 적음", "손으로 적음"]);
+    const name = async (id: number) => one<{ a: string; b: string }>("SELECT cate1_name a, cate2_name b FROM QUOTATION_LINE WHERE num = ?", [id]);
+
+    expect(await renameCate1(made.cate1, `${TAG}대`, `${TAG}대2`)).toBe(1);
+    expect(await updateCate2(c2, `${TAG}소`, `${TAG}소2`, 1)).toBe(1);
+    expect(await updateCate2(c2, `${TAG}소2`, `${TAG}소2`, 2)).toBe(0); // 순서만 바꾸면 줄은 건드리지 않는다
+    expect(await name(l1)).toEqual({ a: `${TAG}대2`, b: `${TAG}소2` });
+    expect(await name(l2)).toEqual({ a: `${TAG}대`, b: `${TAG}소` });
+    expect(await name(l3)).toEqual({ a: "손으로 적음", b: "손으로 적음" });
+    expect((await one<{ t: string }>("SELECT CATE_TIT t FROM REPORT_CATEGORY2 WHERE NUM = ?", [c2]))?.t).toBe(`${TAG}대2`);
+  });
+});
+
+describe("년도 칸과 프로젝트의 해 (로컬 DB, Y-02·03·04·06)", () => {
+  it("행사 시작일이 없는 프로젝트는 번호 앞 두 자리의 해에 들어간다 (목록·이월 후보)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = await newProject(`[41901] ${TAG} 행사일 없음`, null);
+    await newLine(pro, 500_000);
+    expect((await listCarry(2041)).some((r) => r.pro_num === pro)).toBe(true);
+    expect((await listCarry(2040)).some((r) => r.pro_num === pro)).toBe(false);
+    const hit = await listProjects({ gyear: "2041", search: TAG }, admin, 0, 50);
+    expect(hit.list.some((p) => p.pro_num === pro)).toBe(true);
+    // 프로젝트가 있는 해는 설정의 마지막 해보다 뒤라도 년도 칸에 나온다
+    const years = await projectYears(2026);
+    expect(years).toContain("2041");
+    expect(years).toContain("2026");
+    expect(years).not.toContain("2040");
+    expect(await projectYears(2026, "2039")).toContain("2039");
+  });
+
+  it("법인카드 년도 칸: 사용일의 해로 거르고, 목록에는 내역이 있는 해와 올해만", async (ctx) => {
+    if (!up) return ctx.skip();
+    const id = (await exec("INSERT INTO CARD_USED (neo_subteam, used_name, used_reason, used_money, used_date) VALUES ('관리팀', ?, ?, 1000, '2043.02.03')", [TAG, TAG])).insertId;
+    made.cards.push(id);
+    const years = await cardYearOptions(admin, 2026);
+    expect(years).toContain("2043");
+    expect(years).toContain("2026");
+    expect(years).not.toContain("2042");
+    expect(await cardYearOptions(admin, 2026, "2042")).toContain("2042");
+    const has = async (year?: string) => (await listCardUses({ year, user: TAG }, admin, 0, 50)).list.some((c) => c.num === id);
+    expect(await has("2043")).toBe(true);
+    expect(await has("2042")).toBe(false);
+    expect(await has(undefined)).toBe(true);
+    expect(await has("all")).toBe(true);
+  });
+});
+
+describe("결재란 이름 굳히기 (로컬 DB, R-03)", () => {
+  it("결재 기록 없이 승인된 건은 가져오기 뒤(fixImportedSigns)에 그때 이름으로 굳고, 지우면 다시 지금 이름을 쓴다 (점검 B-10: 화면은 읽기만)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = await newProject(`${TAG} 결재란`, "2026.05.01");
+    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '0', ?, '1000', ?, 'Y', 'Y', 'Y')", [pro, TAG, admin.neo_id])).insertId;
+    made.pays.push(pay);
+    const fixed = () => one<{ admin_name: string; ceo_name: string }>("SELECT admin_name, ceo_name FROM app_payment_sign WHERE pay_num = ?", [pay]);
+
+    // 화면에서 보여 주기만 해서는 굳히지 않는다
+    const now = await signers(pay);
+    expect(await signers(pay, { admin: true, ceo: true })).toEqual(now);
+    expect(await fixed()).toBeUndefined();
+    // 가져오기 뒤에 승인된 건은 그때 이름으로 굳는다
+    await fixImportedSigns();
+    expect(await fixed()).toEqual({ admin_name: now.admin, ceo_name: now.ceo });
+    // 그 뒤에 담당자가 바뀐 것처럼 굳힌 이름을 고쳐 두면, 화면은 굳힌 이름을 보여 준다
+    await exec("UPDATE app_payment_sign SET admin_name = '예전관리', ceo_name = '예전대표' WHERE pay_num = ?", [pay]);
+    expect(await signers(pay, { admin: true, ceo: true })).toEqual({ admin: "예전관리", ceo: "예전대표" });
+    await dropFixedSign(pay);
+    expect(await fixed()).toBeUndefined();
+    expect(await signers(pay)).toEqual(now);
+  });
+});

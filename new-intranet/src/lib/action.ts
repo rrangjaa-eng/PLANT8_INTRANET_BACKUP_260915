@@ -1,4 +1,5 @@
 import "server-only";
+import { savesBlocked } from "./cutover";
 import { createHash, randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
@@ -54,8 +55,13 @@ const SKIP = new Set(["pass", "neo_pass", "current", "next", "next2"]);
  * 저장 동작 감싸개. 입력 오류(FormError)·DB 오류가 나도 영어 오류 화면 대신
  * 폼이 있던 화면으로 돌아가 한글 안내를 보여 준다. (입력값은 FormKeeper가 다시 채운다)
  */
-export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects"): Promise<T> {
+export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects", opts: { duringCutover?: boolean } = {}): Promise<T> {
   try {
+    // 전환이 예약됐거나 진행 중이면 저장을 받지 않는다(저장해도 전환 때 사라진다). 로그인·예약 취소만 예외
+    if (!opts.duringCutover) {
+      const blocked = await savesBlocked();
+      if (blocked) throw new FormError(blocked);
+    }
     if (fd)
       for (const [k, v] of fd.entries())
         if (typeof v === "string" && !SKIP.has(k) && !k.startsWith("$") && ASTRAL.test(v))
@@ -63,10 +69,32 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
     return await fn();
   } catch (e) {
     unstable_rethrow(e);
+    // 저장이 실패했으면 한 번용 표를 돌려놓는다. 같은 화면에서 고쳐 다시 누를 수 있어야 한다(「이미 등록」이라고 답하지 않게)
+    if (fd) await release(fd);
     const back = await comingFrom(fallback);
     if (e instanceof FormError) redirect(withMsg(back, e.message, "error"));
     console.error("[action]", e);
     redirect(withMsg(back, dbMessage(e), "error"));
+  }
+}
+
+/**
+ * 화면을 옮기지 않고 그 자리에서 답을 돌려주는 저장 동작 감싸개 (표의 줄 「저장」 단추).
+ * run 과 같은 검사를 하되, 실패해도 다른 줄에 적던 내용이 남도록 화면을 다시 불러오지 않는다.
+ */
+export type Reply = { ok: boolean; msg: string; ver?: string };
+export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
+  try {
+    const blocked = await savesBlocked();
+    if (blocked) throw new FormError(blocked);
+    if (values.some((v) => typeof v === "string" && ASTRAL.test(v)))
+      throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
+    return await fn();
+  } catch (e) {
+    unstable_rethrow(e);
+    if (e instanceof FormError) return { ok: false, msg: e.message };
+    console.error("[action]", e);
+    return { ok: false, msg: dbMessage(e).replace(" 입력한 내용은 화면에 다시 채워 두었습니다.", "") };
   }
 }
 
@@ -75,26 +103,29 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
 /** 폼에 숨겨 넣는 한 번용 표 */
 export const newOnce = () => randomUUID();
 
-let ensured = false;
-async function ensureTable() {
-  if (ensured) return;
-  await exec(
-    `CREATE TABLE IF NOT EXISTS app_submit_token (
-       token VARCHAR(64) NOT NULL PRIMARY KEY,
-       created_at DATETIME NOT NULL,
-       KEY idx_created (created_at)
-     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
-  );
-  ensured = true;
+/** 이번 요청이 차지한 한 번용 표. 저장이 실패하면 run 이 이 표만 지운다(앞서 성공한 전송의 표는 건드리지 않는다) */
+const claimed = new WeakMap<FormData, string>();
+async function release(fd: FormData) {
+  const t = claimed.get(fd);
+  if (!t) return;
+  claimed.delete(fd);
+  try {
+    await exec("DELETE FROM app_submit_token WHERE token = ?", [t]);
+  } catch (e) {
+    console.error("[once]", e);
+  }
 }
 
-/** 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 쓰였으면 false(두 번째 전송). */
+/**
+ * 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 쓰였으면 false(두 번째 전송).
+ * 화면에는 <Once />를 넣고, 저장 동작은 run 안에서 이 함수를 부른다. 뒤이은 저장이 실패하면 run 이 표를 돌려놓는다.
+ */
 export async function firstTime(fd: FormData): Promise<boolean> {
   const t = String(fd.get("_once") ?? "");
   if (!/^[0-9a-f-]{36}$/.test(t)) return true;
   try {
-    await ensureTable();
     await exec("INSERT INTO app_submit_token (token, created_at) VALUES (?, ?)", [t, nowKst()]);
+    claimed.set(fd, t);
     if (Math.random() < 0.02) await exec("DELETE FROM app_submit_token WHERE created_at < DATE_SUB(?, INTERVAL 2 DAY)", [nowKst()]);
     return true;
   } catch (e) {

@@ -1,16 +1,20 @@
 "use server";
+import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
 import { checkVer, firstTime, run } from "@/lib/action";
 import { dotOf, parseYmd } from "@/lib/dates";
-import { ALL_SUBTEAMS, isMgmt, teamOfSubteam } from "@/lib/roles";
+import { isMgmt, teamOfSubteam } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
+import { allSubteamsOf } from "@/lib/settingsRules";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
 import { CARD_VER, kindOf, deleteCardUse, getCardUse, insertCardUses, updateCardUse, type CardItem, type CardUseInput } from "@/lib/repo/cards";
-import { CATE1_ETC, listCards } from "@/lib/repo/masters";
+import { CATE1_ETC, listCards, stoppedCateNote } from "@/lib/repo/masters";
 import { activeSubteams } from "@/lib/repo/members";
 import { eventDateOf, getProject } from "@/lib/repo/projects";
+import { josa } from "@/lib/josa";
 
 /** 법인카드 사용 등록·수정 (옛 cardusedsubmit) */
 export async function saveCardUse(fd: FormData) {
@@ -32,7 +36,8 @@ export async function saveCardUse(fd: FormData) {
     let team: string, subteam: string;
     if (isMgmt(me)) {
       subteam = str(fd, "neo_subteam", 45);
-      const allowed = new Set<string>([...(await activeSubteams()), ...ALL_SUBTEAMS, c?.neo_subteam ?? ""]);
+      // 고를 수 있는 팀: 시스템 설정의 팀 목록과 지금 직원이 있는 팀 (고치는 내역의 지금 팀은 목록에서 빠졌어도 그대로 둘 수 있다)
+      const allowed = new Set<string>([...(await activeSubteams()), ...allSubteamsOf(await getSettings()), c?.neo_subteam ?? ""]);
       if (!subteam || !allowed.has(subteam)) throw new FormError("사용한 팀을 골라 주세요.");
       team = c && (c.neo_subteam ?? "") === subteam && c.neo_team ? c.neo_team : teamOfSubteam(subteam);
     } else {
@@ -41,11 +46,17 @@ export async function saveCardUse(fd: FormData) {
     }
 
     const cardGbn = str(fd, "card_gbn", 45);
-    if (!cardGbn || !(await listCards()).some((k) => (k.card_num ?? "") === cardGbn)) throw new FormError("사용한 카드를 골라 주세요.");
+    const picked = cardGbn ? (await listCards()).filter((k) => (k.card_num ?? "") === cardGbn) : [];
+    if (!picked.length) throw new FormError("사용한 카드를 골라 주세요.");
+    // 사용 중지한 카드는 새로 고를 수 없다. 이미 그 카드로 등록된 내역을 고칠 때만 그대로 둘 수 있다.
+    if (picked.every((k) => k.stopped) && (c?.card_gbn ?? "") !== cardGbn) throw new FormError(`「${picked[0].card_name ?? cardGbn}」${josa(String(picked[0].card_name ?? cardGbn), "은는")} 사용 중지한 카드입니다. 다른 카드를 골라 주세요.`);
     const cate1 = general ? 0 : idOf(fd.get("cate1"));
     if (!general && !cate1) throw new FormError("대분류를 골라 주세요.");
     const cate1Text = general ? "" : text(fd, "cate1_text", 45, "대분류 이름");
     if (cate1 === CATE1_ETC && !cate1Text) throw new FormError("대분류 '기타'는 대분류 이름을 직접 적어 주세요.");
+    // 사용 중지한 분류는 새로 고를 수 없다. 이미 그 분류로 등록된 내역을 고칠 때만 그대로 둘 수 있다.
+    const stopNote = general ? "" : await stoppedCateNote(cate1, idOf(fd.get("cate2")), { cate1: c?.cate1_num, cate2: c?.cate2_num });
+    if (stopNote) throw new FormError(stopNote);
     const used = parseYmd(str(fd, "used_date", 20));
     if (!used) throw new FormError("사용일을 달력에서 골라 주세요.");
     const usedName = text(fd, "used_name", 45, "사용자");
@@ -65,7 +76,8 @@ export async function saveCardUse(fd: FormData) {
       // 행사일 칸은 10자라 시작일만 넣는다 (옛 자료와 같은 형식). 기간 전체를 넣으면 저장이 거부된다.
       event_date: p ? eventDateOf(p.project_date) : "",
       used_date: dotOf(used),
-      writer: text(fd, "writer", 45, "등록자") || me.neo_name,
+      // 등록자는 실제로 등록한 사람 이름이다 (점검 A-13: 예전엔 아무 이름이나 적을 수 있었다). 고칠 때는 처음 등록한 사람 이름을 그대로 둔다
+      writer: (c?.writer ?? "").trim() || me.neo_name,
       used_name: usedName,
     };
 
@@ -88,24 +100,32 @@ export async function saveCardUse(fd: FormData) {
 
     if (c) {
       const old = c.event_num ? await getProject(c.event_num) : undefined;
-      if (!canEditCardUse(me, c, old ?? null)) throw new FormError("고칠 권한이 없거나 관리팀 승인이 끝난 행사입니다.");
+      if (!canEditCardUse(me, c, old ?? null)) throw new FormError("등록한 사람은 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 고칠 수 있습니다.");
       if (p && c.event_num !== p.pro_num && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 행사로는 옮길 수 없습니다.");
       checkVer(fd, c, CARD_VER);
-      await updateCardUse(c.num, v, items[0]);
+      await updateCardUse(c.num, v, items[0], me);
+      await audit(me, { kind: "card", action: "수정", num: c.num, pro: p?.pro_num, title: `${v.card_gbn} · ${items[0].reason}`, before: c, after: await getCardUse(c.num) });
       redirect(withMsg(safePath(str(fd, "back", 1000), "/cards"), p ? "수정했습니다. 프로젝트 실행가에도 반영됐습니다." : "수정했습니다."));
     }
     if (!p) {
       if (items.length > 5) throw new FormError("한 번에 다섯 줄까지 등록할 수 있습니다.");
       const glist = `/cards?kind=${encodeURIComponent(gubun)}`;
       if (!(await firstTime(fd))) redirect(withMsg(glist, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-      await insertCardUses(v, items, me.neo_id);
+      for (const id of await insertCardUses(v, items, me.neo_id)) {
+        const neo = await getCardUse(id);
+        await audit(me, { kind: "card", action: "추가", num: id, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo, note: gubun });
+      }
       redirect(withMsg(glist, `${gubun} ${items.length}건 등록했습니다. (이 구분만 보는 중)`));
     }
     if (projectLocked(p)) throw new FormError("관리팀 승인이 끝난 행사에는 법카 사용을 붙일 수 없습니다. 다른 행사를 고르거나 관리팀에 문의해 주세요.");
     if (items.length > 5) throw new FormError("한 번에 다섯 줄까지 등록할 수 있습니다.");
     const list = `/cards?event_num=${p.pro_num}`;
     if (!(await firstTime(fd))) redirect(withMsg(list, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    await insertCardUses(v, items, me.neo_id);
+    const ids = await insertCardUses(v, items, me.neo_id);
+    for (const id of ids) {
+      const neo = await getCardUse(id);
+      await audit(me, { kind: "card", action: "추가", num: id, pro: p.pro_num, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo });
+    }
     redirect(withMsg(list, `${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다. (이 행사에 등록된 내역만 보는 중)`));
   }, "/cards");
 }
@@ -118,7 +138,8 @@ export async function removeCardUse(fd: FormData) {
     if (!c) redirect(withMsg(back, "이미 삭제된 내역입니다."));
     const p = c.event_num ? await getProject(c.event_num) : undefined;
     if (!canDeleteCardUse(me, c, p ?? null)) throw new FormError("등록한 사람은 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 지울 수 있습니다.");
-    await deleteCardUse(c.num);
+    await deleteCardUse(c.num, me);
+    await audit(me, { kind: "card", action: "삭제", num: c.num, pro: c.event_num, title: `${c.card_gbn ?? ""} · ${c.used_reason ?? ""}`, before: c });
     redirect(withMsg(back, c.event_num ? "삭제했습니다. 프로젝트 실행가에서도 뺐습니다." : "삭제했습니다."));
   }, "/cards");
 }

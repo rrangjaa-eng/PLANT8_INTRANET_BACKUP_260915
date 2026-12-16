@@ -1,9 +1,12 @@
 import Link from "next/link";
-import { ALL_SUBTEAMS, isMgmt, type Member } from "@/lib/roles";
+import { canSeeProject, isMgmt, type Member } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
+import { allSubteamsOf } from "@/lib/settingsRules";
 import { projectLocked } from "@/lib/rules";
 import { CARD_VER, type CardUse } from "@/lib/repo/cards";
-import { listCards, listCate1, listCate2 } from "@/lib/repo/masters";
+import { listCards, listCate1, listCate2, pickable } from "@/lib/repo/masters";
 import { activeSubteams } from "@/lib/repo/members";
+import { ProjectPick } from "@/components/ProjectPick";
 import { openProjectsFor, getProject, eventDateOf } from "@/lib/repo/projects";
 import { toIso } from "@/lib/dates";
 import { verOf } from "@/lib/action";
@@ -16,7 +19,11 @@ import { saveCardUse } from "./actions";
 
 /** 법인카드 사용 등록·수정 양식 (옛 CardUsedwrite). 새로 쓸 때는 다섯 줄까지 한 번에. */
 export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: CardUse; eventNum?: number; back?: string }) {
-  const [cards, c1, c2, open, teams] = await Promise.all([listCards(), listCate1(), listCate2(), openProjectsFor(me), activeSubteams()]);
+  const [allCards, all1, all2, open, teams] = await Promise.all([listCards(), listCate1(), listCate2(), openProjectsFor(me), activeSubteams()]);
+  // 사용 중지한 분류는 고를 수 없다. 수정 중인 내역이 이미 그 분류로 등록돼 있으면 그 분류만 그대로 둘 수 있게 보여 준다.
+  const { c1, c2 } = pickable(all1, all2, { cate1: c?.cate1_num, cate2: c?.cate2_num });
+  // 사용 중지한 카드는 고를 수 없다. 수정 중인 내역이 이미 그 카드로 등록돼 있으면 그 카드만 그대로 둘 수 있게 보여 준다.
+  const cards = allCards.filter((k) => !k.stopped || (!!c && (c.card_gbn ?? "") === (k.card_num ?? "")));
   let selected = c?.event_num ?? eventNum ?? undefined;
   let lockedNotice = "";
   if (selected && !open.some((p) => p.pro_num === selected)) {
@@ -24,13 +31,15 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
     if (p && c) open.unshift(p); // 수정 중인 내역의 행사는 목록에 없어도 보여 준다
     else {
       // 새로 등록하는데 고른 행사가 관리팀 승인이 끝났으면 미리 알려 준다 (다 적고 저장할 때 거절되지 않게)
-      if (p && projectLocked(p)) lockedNotice = `「${p.project_name ?? ""}」는 관리팀 승인이 끝나 법인카드 사용을 더 붙일 수 없습니다. 다른 행사를 고르거나 관리팀에 문의해 주세요.`;
+      // 내가 볼 수 없는 프로젝트면 이름을 드러내지 않는다
+      if (p && projectLocked(p)) lockedNotice = `${canSeeProject(me, p) ? `「${p.project_name ?? ""}」는` : "고른 행사는"} 관리팀 승인이 끝나 법인카드 사용을 더 붙일 수 없습니다. 다른 행사를 고르거나 관리팀에 문의해 주세요.`;
       selected = undefined;
     }
   }
   const mgmt = isMgmt(me);
   const teamNow = c?.neo_subteam ?? me.neo_subteam ?? "";
-  const teamOptions = [...new Set([...teams, ...(ALL_SUBTEAMS as readonly string[]).filter((t) => t === teamNow), teamNow].filter(Boolean))];
+  // 사용한 팀 칸: 시스템 설정의 팀 목록 차례대로, 그 밖에 직원이 있는 팀과 이 내역의 지금 팀
+  const teamOptions = [...new Set([...allSubteamsOf(await getSettings()), ...teams, teamNow].filter(Boolean))];
   const items = c
     ? [{ reason: c.used_reason ?? "", money: String(c.used_money ?? ""), remark: c.used_remark ?? "" }]
     : Array.from({ length: 5 }, () => ({ reason: "", money: "", remark: "" }));
@@ -44,10 +53,13 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
         {c ? <input type="hidden" name="_ver" value={verOf(c, CARD_VER)} /> : <Once />}
         <CardKind defaultValue={c ? kindOf(c.gubun) : ""} fixed={!!c}>
           <label className="wide">행사(프로젝트) *
-            <select name="event_num" defaultValue={selected ?? ""} required>
-              <option value="">관리팀 승인 전 프로젝트에서 고르기</option>
-              {open.map((p) => <option key={p.pro_num} value={p.pro_num}>{p.project_name} ({eventDateOf(p.project_date) || "행사일 없음"})</option>)}
-            </select>
+            <ProjectPick
+              name="event_num"
+              defaultValue={String(selected ?? "")}
+              required
+              empty="관리팀 승인 전 프로젝트에서 고르기"
+              options={open.map((p) => ({ value: String(p.pro_num), label: `${p.project_name} (${eventDateOf(p.project_date) || "행사일 없음"})` }))}
+            />
           </label>
           <div className="wide filters">
             <CategoryPicker cate1={c1} cate2={c2} max2={100} value={c ? { cate1: c.cate1_num, cate2: c.cate2_num, cate1_name: c.cate1_name, cate2_name: c.cate2_name } : undefined} />
@@ -63,15 +75,15 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
         ) : (
           <label>사용한 팀<input value={teamNow} readOnly disabled /></label>
         )}
-        <label>등록자<input name="writer" defaultValue={c?.writer ?? me.neo_name} maxLength={45} /></label>
+        <label>등록자<input value={(c?.writer ?? "").trim() || me.neo_name} readOnly disabled /></label>
         <fieldset className="wide">
           <legend>사용 카드 *</legend>
           {cards.map((k) => (
             <label key={k.num} className="inline">
-              <input type="radio" name="card_gbn" value={k.card_num ?? ""} defaultChecked={(c?.card_gbn ?? "") === k.card_num} required /> {k.card_name}
+              <input type="radio" name="card_gbn" value={k.card_num ?? ""} defaultChecked={(c?.card_gbn ?? "") === k.card_num} required /> {k.card_name}{k.stopped ? " (사용 중지)" : ""}
             </label>
           ))}
-          {!cards.length && <span className="muted">등록된 법인카드가 없습니다. 경영관리에 「보유 법인카드」 등록을 요청해 주세요.</span>}
+          {!cards.length && <span className="muted">고를 수 있는 법인카드가 없습니다. 경영관리에 「보유 법인카드」 등록을 요청해 주세요.</span>}
         </fieldset>
         <label>사용일 *<input type="date" name="used_date" defaultValue={toIso(c?.used_date)} required min="1990-01-01" max="2100-12-31" /></label>
         <label>사용자 *<input name="used_name" defaultValue={c?.used_name ?? ""} required maxLength={45} /></label>
@@ -81,9 +93,9 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
             {items.map((it, i) => (
               <tr key={i}>
                 <td className="c">{i + 1}</td>
-                <td><input name="used_reason" defaultValue={it.reason} maxLength={200} required={i === 0} aria-label={`${i + 1}번 업체`} /></td>
-                <td><MoneyInput name="used_money" defaultValue={it.money} allowNegative required={i === 0} aria-label={`${i + 1}번 금액`} /></td>
-                <td><input name="used_remark" defaultValue={it.remark} maxLength={1000} aria-label={`${i + 1}번 사용 내용`} /></td>
+                <td data-l="업체"><input name="used_reason" defaultValue={it.reason} maxLength={200} required={i === 0} aria-label={`${i + 1}번 업체`} /></td>
+                <td data-l="금액"><MoneyInput name="used_money" defaultValue={it.money} allowNegative required={i === 0} aria-label={`${i + 1}번 금액`} /></td>
+                <td data-l="사용 내용"><input name="used_remark" defaultValue={it.remark} maxLength={1000} aria-label={`${i + 1}번 사용 내용`} /></td>
               </tr>
             ))}
           </tbody>

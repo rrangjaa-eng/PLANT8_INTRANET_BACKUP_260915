@@ -34,10 +34,14 @@ trap 'rm -rf "$WORK"' EXIT
 fp() { mysql --defaults-extra-file="$WORK/my.cnf" --batch --skip-column-names "$DB_NAME" < "$ETC/fingerprint.sql"; }
 
 fp > "$WORK/fp1.txt"
+# MariaDB 클라이언트(mariadb105)의 mysqldump에는 --set-gtid-purged가 없다. 있을 때만 넣는다.
+GTID=""; case "$(mysqldump --help 2>/dev/null || true)" in *--set-gtid-purged*) GTID="--set-gtid-purged=OFF" ;; esac
+# DEFINER는 표·트리거·루틴 정의 줄에서만 지운다(자료 줄 INSERT 안의 같은 글자는 그대로 둔다).
+NO_DEFINER='/^(\/\*!|CREATE)/ s/DEFINER=`[^`]+`@`[^`]+`//g'
 # InnoDB 표라 --single-transaction이면 잠금 없이 한 시점으로 뜬다. 낮은 우선순위로 돌린다.
 nice -n 19 ionice -c3 mysqldump --defaults-extra-file="$WORK/my.cnf" --single-transaction --quick --routines --triggers --events \
-  --set-gtid-purged=OFF --no-tablespaces --hex-blob --skip-dump-date --databases "$DB_NAME" 2>"$WORK/err" \
-  | sed -E 's/DEFINER=`[^`]+`@`[^`]+`//g' | gzip -n -c > "$WORK/dump.sql.gz" \
+  $GTID --no-tablespaces --hex-blob --skip-dump-date --databases "$DB_NAME" 2>"$WORK/err" \
+  | sed -E "$NO_DEFINER" | gzip -n -c > "$WORK/dump.sql.gz" \
   || { grep -v -i password "$WORK/err" | sed 's/^/  /'; say "덤프 실패"; exit 3; }
 gzip -t "$WORK/dump.sql.gz"
 fp > "$WORK/fp2.txt"

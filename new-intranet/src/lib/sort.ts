@@ -1,0 +1,68 @@
+/**
+ * 목록 표의 머리글 정렬 (사용자 결정 2026-11-25).
+ * 머리글을 한 번 누르면 오름차순, 두 번 누르면 내림차순, 세 번 누르면 원래 순서로 돌아간다.
+ * 정렬은 주소(sort·dir)에 담아 서버 쿼리에서 한다. 쪽이 나뉜 목록도 전체 자료를 기준으로 정렬되고,
+ * 검색·쪽 이동·저장 뒤에도 유지된다.
+ */
+export type SortDir = "asc" | "desc";
+export type Sort = { key: string; dir: SortDir };
+
+/** 주소의 sort·dir 값. 그 표에 없는 칸 이름이면 정렬하지 않는다(원래 순서). */
+export function parseSort(q: { sort?: string; dir?: string }, keys: Record<string, unknown>): Sort | undefined {
+  const key = q.sort ?? "";
+  if (!key || !Object.prototype.hasOwnProperty.call(keys, key)) return undefined;
+  return { key, dir: q.dir === "desc" ? "desc" : "asc" };
+}
+
+/** 주소에 실을 값 (정렬이 없으면 아무것도 싣지 않는다) */
+export const sortParams = (s: Sort | undefined): { sort?: string; dir?: string } => (s ? { sort: s.key, dir: s.dir } : {});
+
+/** 같은 머리글을 다시 눌렀을 때의 다음 상태: 없음 → 오름차순 → 내림차순 → 없음 */
+export function nextSort(cur: Sort | undefined, key: string): Sort | undefined {
+  if (!cur || cur.key !== key) return { key, dir: "asc" };
+  return cur.dir === "asc" ? { key, dir: "desc" } : undefined;
+}
+
+/**
+ * ORDER BY 뒤에 올 글. cols 는 칸 이름 → SQL 식(코드에 적어 둔 것만 쓰므로 주소 값이 쿼리에 섞이지 않는다).
+ * 빈 값(NULL·빈 글자)은 오름차순·내림차순 모두 맨 뒤로 보내고, 값이 같은 줄은 원래 순서를 따른다.
+ */
+export function orderSql(sort: Sort | undefined, cols: Record<string, string>, fallback: string): string {
+  const expr = sort && Object.prototype.hasOwnProperty.call(cols, sort.key) ? cols[sort.key] : "";
+  if (!sort || !expr) return fallback;
+  const dir = sort.dir === "desc" ? "DESC" : "ASC";
+  return expr
+    .split(/\s*;;\s*/)
+    .map((e) => `(${e}) IS NULL, (${e}) ${dir}`)
+    .concat(fallback)
+    .join(", ");
+}
+
+/**
+ * 「일부만 적어도 찾기」(LIKE)에 넣을 값. 검색어 안의 % 와 _ 는 글자 그대로 찾는다
+ * (예전에는 "_" 나 "%" 만 적으면 조건이 없는 것처럼 전부 나왔다).
+ */
+export const likeOf = (v: string) => `%${v.trim().replace(/[\\%_]/g, "\\$&")}%`;
+
+/**
+ * 띄어쓰기를 무시하고 찾기 (사용자 결정 2026-11-26): "LGCNS" 로 "LG CNS" 를, "LG CNS" 로 "LGCNS" 를 찾는다.
+ * 조건은 looseSql(칸), 값은 looseOf(검색어)로 짝지어 쓴다.
+ */
+export const looseSql = (col: string) => `REPLACE(COALESCE(${col}, ''), ' ', '') LIKE ?`;
+export const looseOf = (v: string) => `%${v.replace(/\s+/g, "").replace(/[\\%_]/g, "\\$&")}%`;
+
+/** 시작일·종료일을 거꾸로 넣었으면 바꿔서 돌려준다 (한 건도 안 나오는 대신 그 기간을 찾는다) */
+export function orderRange<T>(from: T | null, to: T | null, cmp: (a: T, b: T) => number): [T | null, T | null] {
+  return from && to && cmp(from, to) > 0 ? [to, from] : [from, to];
+}
+
+/** 글자 칸: 앞뒤 빈칸을 떼고 빈 글자는 빈 값으로 */
+export const sqlText = (col: string) => `NULLIF(TRIM(${col}), '')`;
+/** "2026.09.01" · "2026-09-01" · "2026.09.01-2026.09.03"(기간은 시작일) 글자 칸을 날짜로 */
+export const sqlDate = (col: string) => {
+  const d = `LEFT(REPLACE(REPLACE(TRIM(${col}), '-', '.'), '/', '.'), 10)`;
+  // 날짜 꼴일 때만 읽는다. 빈 칸·잘못 적힌 날짜를 DB 종류·설정에 따라 0000-00-00 으로 읽어 맨 앞에 오는 일이 없게 한다
+  return `CASE WHEN ${d} REGEXP '^[0-9]{4}\\\\.[0-9]{1,2}\\\\.[0-9]{1,2}$' THEN STR_TO_DATE(${d}, '%Y.%m.%d') END`;
+};
+/** "1,650,000" 같은 글자 금액을 숫자로. 처음 나오는 숫자 덩어리만 읽는다 (money.toInt 와 같은 규칙. 점검 B-13) */
+export const sqlMoney = (col: string) => `CAST(REGEXP_SUBSTR(REPLACE(REPLACE(COALESCE(${col}, ''), ',', ''), ' ', ''), '-?[0-9]+') AS SIGNED)`;

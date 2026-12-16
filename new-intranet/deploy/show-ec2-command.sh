@@ -2,7 +2,7 @@
 # EC2 브라우저 터미널에 붙여 넣을 명령을 짧은 줄로 나눠 보여 준다.
 # 화면에서 복사할 때 줄바꿈·공백이 끼어도 EC2에서 모두 지우고 실행하므로 깨지지 않는다.
 set -euo pipefail
-PROJECT_ID="${1:-focused-evening-514605-t7}"
+PROJECT_ID="${1:?PROJECT_ID}"
 F="$HOME/.intranet-ec2-url"
 if [ ! -s "$F" ]; then
   echo "저장된 주소가 없습니다. 먼저: bash deploy/prepare-ec2-upload.sh $PROJECT_ID" >&2

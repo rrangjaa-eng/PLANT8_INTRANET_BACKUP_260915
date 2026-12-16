@@ -5,8 +5,8 @@
   --fg: #333333;
   --muted: #5c5c5c;
   --line: #dddddd;
-  --top: #3c8dbc;         /* 위 바 */
-  --top-logo: #367fa9;
+  --top: #3079a8;         /* 위 바: 옛 #3c8dbc 는 흰 글씨 대비가 3.7:1 이라 한 단계 어둡게(4.7:1) */
+  --top-logo: #2a6f9c;
   --nav: #222d32;         /* 왼쪽 메뉴 */
   --nav-fg: #b8c7ce;
   --nav-on: #1e282c;
@@ -22,6 +22,7 @@
   --ok-soft: #e6f4df;
   --bad: #e73f67;         /* 반려·승인리셋 */
   --bad-soft: #fbe3e9;
+  --bad-text: #c0143c;    /* 오류·손해 글자(흰 바탕 대비 5.9:1) */
   --teal: #1a7482;        /* 줄 상태 버튼 */
   --navy: #2d2d7b;        /* 그룹페이먼트·복사 */
   --warn: #965c00;
@@ -73,7 +74,6 @@ h2 { font-size: 14px; margin: 0 0 8px; }
 .main { padding: 15px; min-width: 0; }
 .main > .box { background: var(--surface); border-radius: 3px; box-shadow: 0 1px 1px rgba(0,0,0,.1); padding: 15px 10px 30px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.crumb { color: var(--muted); font-size: 12px; }
 
 .panel { background: var(--surface); border: 1px solid var(--line); padding: 8px 10px; }
 .filters { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; border: 0; padding: 0; }
@@ -104,9 +104,9 @@ td.row-actions > * { display: inline-block; margin: 1px 2px 1px 0; vertical-alig
 /* 표: 12px, 가운데 정렬. 이름·날짜·상태가 글자 중간에서 잘리지 않게 낱말 단위로만 줄바꿈하고, 넘칠 때만 낱말을 쪼갠다 */
 .tbl-wrap { overflow-x: auto; background: var(--surface); }
 table { border-collapse: collapse; width: 100%; font-size: 12px; line-height: 17px; color: #222; }
-th, td { padding: 4px 3px; border: 1px solid #d0d0d0; text-align: center; vertical-align: middle; word-break: keep-all; overflow-wrap: break-word; }
+th, td { padding: 4px 3px; border: 1px solid var(--cell); text-align: center; vertical-align: middle; word-break: keep-all; overflow-wrap: break-word; }
 tbody tr:hover > td { background-image: linear-gradient(rgba(60,141,188,.09), rgba(60,141,188,.09)); }
-th { background: var(--th); color: #222; font-weight: 700; padding: 7px 3px; }
+th { background: var(--th); color: #222; font-weight: 700; padding: 7px 3px; border-color: var(--cell-th); }
 .tbl-cyan th, table.tbl-cyan th { background: var(--th-cyan); color: #06303f; padding: 5px 3px; }
 th.gold { background: var(--th-gold); color: #fff; }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -125,12 +125,12 @@ tfoot td.g { background: var(--total-gold); }
 .chip { display: inline; font-size: inherit; padding: 0; background: none; color: inherit; }
 .chip.ok { color: inherit; }
 .chip.warn { color: var(--warn); }
-.chip.bad { color: #c0143c; font-weight: 700; }
+.chip.bad, .chip.danger { color: var(--bad-text); font-weight: 700; }
 .chip.info { color: #1f6f8b; }
 
 .flash { padding: 8px 12px; }
 .flash.msg { background: var(--ok-soft); color: #2e6b1a; }
-.flash.error { background: var(--bad-soft); color: #c0143c; }
+.flash.error { background: var(--bad-soft); color: var(--bad-text); }
 
 .form { display: grid; grid-template-columns: 140px 1fr; gap: 10px 14px; align-items: center; max-width: 820px; }
 .form > .full { grid-column: 1 / -1; }
@@ -161,15 +161,11 @@ details.reject[open] { display: block; }
 details.reject summary { list-style: none; cursor: pointer; }
 details.reject form { display: flex; gap: 4px; margin-top: 4px; }
 
-/* 인쇄용 문서(견적서·지급요청서) */
-.doc { background: #fff; color: #000; max-width: 820px; margin: 0 auto; padding: 24px; border: 1px solid var(--line); }
-.doc table th, .doc table td { border: 1px solid #999; white-space: normal; }
 @media print {
   .nav, .topbar, .noprint { display: none !important; }
   .shell { display: block; }
   .main { padding: 0; }
   .main > .box { box-shadow: none; padding: 0; }
-  .doc { border: 0; }
 }
 
 /* 라벨이 입력칸을 감싸는 양식 (프로젝트·지급요청서·법카) */
@@ -183,8 +179,7 @@ details.reject form { display: flex; gap: 4px; margin-top: 4px; }
 .form-grid input, .form-grid select, .form-grid textarea { font-family: inherit; font-weight: 400; color: var(--fg); }
 .form-grid textarea { width: 100%; }
 .actions { display: flex; gap: 8px; }
-.chip.danger { color: #c0143c; font-weight: 700; }
-.error { color: #c0143c; }
+.error { color: var(--bad-text); }
 .log { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
 .report { display: flex; flex-direction: column; gap: 12px; }
 .meta { display: grid; grid-template-columns: 90px 1fr; gap: 4px 12px; margin: 0; }
@@ -197,18 +192,21 @@ table.sign th, table.sign td { min-width: 110px; text-align: center; }
   .report .panel { border: 0; padding: 0; }
 }
 @media (max-width: 760px) {
+  /* 검색 칸이 화면 폭을 넘지 않게 (회계 원장 대조표의 「프로젝트 찾기」 칸이 12px 넘쳤다) */
+  .filters label { min-width: 0; max-width: 100%; }
+  .filters label input:not([type=checkbox]):not([type=radio]) { max-width: 100%; }
   .shell, .shell[data-rail="mini"] { grid-template-columns: 1fr; grid-template-rows: auto; }
   .topbar { grid-template-columns: 1fr; height: auto; }
   .topbar .bar .rail-toggle { display: none; }
-  .shell[data-rail="mini"] .nav .menu .label { display: inline; }
   .shell[data-rail="mini"] .topbar .logo .full { display: inline; }
   .shell[data-rail="mini"] .topbar .logo .short { display: none; }
   .topbar .bar .who { display: none; }
-  .nav .user-panel { display: none; }
-  .nav .menu { display: flex; flex-wrap: wrap; }
-  .nav .menu a { padding: 8px 10px; }
   .main { padding: 8px; }
   .form { grid-template-columns: 1fr; }
+  /* 휴대폰 폭: 입력 칸이 화면 밖으로 밀려 나가지 않게 한 줄에 하나씩, 긴 고르기 칸은 화면 폭까지만 */
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .form-grid fieldset, .form-grid label, .form-grid .filters, .form-grid .filters label { min-width: 0; max-width: 100%; }
+  .form-grid select, .form-grid input:not([type="checkbox"]):not([type="radio"]), .main textarea { max-width: 100%; box-sizing: border-box; }
 }
 
 /* 페이먼트(실행 견적) 화면: 옛 project/payment 모양 — 위 거르개 상자, 제목+경로 상자, 칸마다 흰 상자, 상태는 버튼 */
@@ -264,7 +262,7 @@ fieldset[disabled] input, fieldset[disabled] select, fieldset[disabled] textarea
 .entry-tbl td.pick input { margin-top: 2px; }
 .entry-tbl input.num { min-width: 70px; }
 /* 숫자 칸에 소수점·글자가 섞였을 때 */
-input.bad, input[pattern]:user-invalid { border-color: #c0143c; background: #fff3f5; }
+input.bad, input[pattern]:user-invalid { border-color: var(--bad-text); background: #fff3f5; }
 
 /* 프로젝트 목록의 승인 단추: 낱말 단위로 줄을 바꿔 좁게 (승인 단추가 보이는 사람에게만 표가 1366px 밖으로 밀리던 것) */
 .btn.approve { white-space: normal; word-break: keep-all; padding: 1px 4px; }
@@ -273,10 +271,9 @@ input.bad, input[pattern]:user-invalid { border-color: #c0143c; background: #fff
 /* 칸 안의 둘째 줄(담당자·PO·국): 한 칸에 묶어 표 폭을 줄이고 첫 줄을 또렷하게 */
 td .sub, th .sub { display: block; font-size: 11px; font-weight: 400; color: #555; }
 tr.done td .sub { color: #444; }
-td b.cl { font-weight: 700; }
-th.grp { padding: 3px; border-bottom-color: #b5b5b5; }
+th.grp { padding: 3px; border-bottom-color: var(--cell-grp); }
 /* 승인 상태: 글자만으로도 구분되게 승인은 초록 굵게, 미승인은 회색 */
-.chip.yes { color: #1e7a12; font-weight: 700; white-space: nowrap; }
+.chip.yes { color: #17600d; white-space: nowrap; } /* 끝난 줄의 회색 바탕에서도 5.5:1 */
 .chip.no { color: #6b6b6b; white-space: nowrap; }
 /* 바로가기 단추 묶음: 두 줄 두 칸으로 가지런히 */
 td.row-actions.go { text-align: center; white-space: normal; width: 116px; min-width: 116px; }
@@ -284,7 +281,7 @@ td.row-actions.go .btn.mini { padding: 0 4px; }
 td.row-actions.go > * { margin: 1px; }
 /* 표 안 작은 단추: 옛 화면의 작은 글자 단추처럼 낮고 좁게. 반려·삭제는 빨간 테두리만(화면이 빨갛게 덮이지 않게) */
 .btn.mini { padding: 0 6px; font-size: 12px; line-height: 18px; min-width: 0; }
-.btn.line-danger { background: #fff; border-color: #c0143c; color: #c0143c; }
+.btn.line-danger { background: #fff; border-color: var(--bad-text); color: var(--bad-text); }
 .btn.line-danger:hover { background: var(--bad-soft); }
 .row-actions.tight { display: flex; gap: 2px; justify-content: center; flex-wrap: nowrap; margin-top: 1px; }
 td.step { position: relative; white-space: nowrap; }
@@ -334,18 +331,29 @@ td.row-actions:not(.go) { width: 1%; white-space: nowrap; }
 /* 삭제: 옛 인트라넷처럼 작은 휴지통만. 평소엔 옅게, 마우스를 올리면 빨강 (사용자 결정 2026-11-25) */
 .del { background: none; border: 0; padding: 0 2px; margin: 0; color: #9a9a9a; cursor: pointer; font: inherit; font-size: 12px; line-height: 18px; display: inline-flex; align-items: center; gap: 2px; vertical-align: middle; }
 .del svg { width: 15px; height: 15px; display: block; }
-.del:hover, .del:focus-visible { color: #c0143c; }
+.del:hover, .del:focus-visible { color: var(--bad-text); }
 .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* 시스템 설정 > 세금 구분과 계산식: 표가 설정 칸(340px)보다 넓어 따로 폭을 준다 */
+.taxrules { width: min(940px, calc(100vw - 250px)); overflow-x: auto; margin: 6px 0; }
+.taxrules table { width: 100%; }
+.taxrules td { padding: 4px 6px; vertical-align: middle; text-align: left; }
+.taxrules td input, .taxrules td select { width: 100%; min-width: 0; }
+.taxrules .error { color: var(--bad-text); }
+.taxrules > .btn { margin-top: 6px; }
+@media (max-width: 760px) { .taxrules { width: calc(100vw - 40px); } .taxrules table { min-width: 720px; } }
+.taxrules-help { display: block; width: min(940px, calc(100vw - 250px)); line-height: 1.7; }
+@media (max-width: 760px) { .taxrules-help { width: auto; } }
 /* 좁은 화면(1366에 125% 확대 = 1093, 1280에 125% = 1024)에서도 표가 가로로 움직이지 않게 (사용자 결정 2026-11-25) */
 .tbl-wrap { position: relative; }
 .del { position: relative; } /* 숨긴 「삭제」 글자가 표 밖으로 나가 화면 전체를 넓히지 않게 */
 @media screen and (min-width: 761px) and (max-width: 1300px) {
   .main { padding: 8px; }
   .main > .box { padding: 12px 6px 24px; }
-  table { font-size: 11px; line-height: 16px; }
+  table { font-size: 12px; line-height: 16px; } /* 11px 는 읽기 어려워 12px 로 (U-20). 폭은 칸 여백으로 맞춘다 */
   th, td { padding: 3px 2px; }
   th { padding: 5px 2px; }
-  .btn.mini { font-size: 11px; line-height: 17px; }
+  .btn.mini { font-size: 12px; line-height: 17px; }
   td.row-actions.go { width: 100px; min-width: 100px; }
   td.row-actions.go .btn.mini { padding: 0 3px; }
   td.wrap { min-width: 80px; }
@@ -409,3 +417,426 @@ html[data-pop] .main { padding: 10px; }
   .pd-lines tr, .pd-info tr { break-inside: avoid; }
   .pd-remark { border: 1px solid #555; padding: 7pt; min-height: 60pt; white-space: pre-wrap; overflow-wrap: anywhere; }
 }
+
+/* ───── 머리글 정렬 (11-25): 머리글 칸 전체가 눌리고, 정렬된 칸에만 ▲▼가 붙는다(표 폭을 넓히지 않게) ───── */
+th.sortable { position: relative; cursor: pointer; }
+th.sortable > a { color: inherit; text-decoration: none; }
+th.sortable > a::after { content: ""; position: absolute; inset: 0; }
+th.sortable:hover { background-image: linear-gradient(rgba(0,0,0,.09), rgba(0,0,0,.09)); }
+th.sortable:focus-within { outline: 2px solid #3c8dbc; outline-offset: -2px; }
+th.sortable > a:focus { outline: none; }
+/* ▲▼는 칸 오른쪽 위 구석에 띄운다: 글자 옆에 두면 좁은 칸이 넓어져 1366px 화면에서 표가 밀린다 */
+th.sortable .arr { display: none; position: absolute; right: 2px; top: 2px; font-size: 10px; line-height: 1; pointer-events: none; }
+th.sortable.sorted { background-image: linear-gradient(rgba(0,0,0,.14), rgba(0,0,0,.14)); }
+th.sortable.sorted .arr { display: block; }
+th.sortable:not(.sorted):hover .arr { display: block; opacity: .4; }
+@media print { th.sortable .arr { display: none !important; } }
+/* 행사일 기간(시작-끝)은 날짜마다 한 줄씩, 긴 영문 행사명은 칸 안에서 줄을 바꾼다: 그런 줄이 있는 쪽에서만 표가 1366px 밖으로 밀렸다.
+   칸에 자리가 남아도 늘 두 줄이다: 자리가 남으면 한 줄로 붙어, 프로젝트가 적은 해(2027년)만 한 줄로 보였다 (12-10) */
+td.dates > span { display: block; white-space: nowrap; }
+td.wrap.name { overflow-wrap: anywhere; }
+
+/* ───── 이월·지급예정일·회계 원장 대조표 (사용자 결정 2026-11-26). 새 색은 쓰지 않고 위의 색 값만 쓴다 ───── */
+/* 이월된 프로젝트를 열었을 때의 안내 한 줄 */
+.flash.carry-note { background: var(--warn-soft); color: var(--fg); }
+/* 프로젝트 수정 > 계산서 발행 칸 아래: 합계·미발행·이월 단추 */
+.carry-line { gap: 6px 16px; padding-top: 6px; border-top: 1px solid var(--line); flex-basis: 100%; }
+.form-grid fieldset .inline .chip.info { font-weight: 700; }
+/* 지급요청 목록의 지급예정일 칸: 날짜 칸을 좁게 두어 표가 가로로 넘치지 않게 */
+td.due { white-space: nowrap; }
+td.due input[type=date] { width: 112px; height: 22px; padding: 0 2px; font-size: 12px; }
+.due-edit { display: flex; gap: 2px; align-items: center; }
+.due-edit label, form.due-approve label { display: flex; gap: 4px; align-items: center; font-size: 12px; }
+form.due-approve { display: flex; gap: 6px; align-items: center; }
+/* 대조표: 차이는 모자라면 빨강, 남으면 초록(승인·반려 글자와 같은 색) */
+td.n.minus { color: var(--bad-text); }
+td.n.plus { color: #1e7a12; }
+.ledger-tbl input.num, .ledger-find input.num { width: 104px; }
+.ledger-tbl td.why { min-width: 200px; text-align: left; }
+.ledger-tbl .reason { display: block; }
+.ledger-tbl .memo-row { display: flex; gap: 4px; align-items: center; margin-top: 2px; }
+.ledger-tbl .memo-row input { flex: 1; min-width: 90px; }
+.ledger-find td input:not(.num) { width: 100%; }
+.basis-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 24px; margin: 0; }
+.basis-sum dt { font-size: 12px; color: var(--muted); }
+.basis-sum dd { margin: 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.basis-sum dd.sub { font-size: 11px; font-weight: 400; color: var(--muted); }
+.basis-sum dd.minus { color: var(--bad-text); } .basis-sum dd.plus { color: #1e7a12; }
+.seg-tabs { display: flex; gap: 4px; margin: 0 0 10px; border-bottom: 1px solid var(--line); }
+.seg-tabs a { padding: 7px 14px; font-size: 13px; color: var(--muted); border: 1px solid transparent; border-bottom: 0; margin-bottom: -1px; text-decoration: none; }
+.seg-tabs a[aria-current="page"] { color: inherit; font-weight: 700; background: #fff; border-color: var(--line); }
+.basis-gaps td.l { text-align: left; }
+@media (max-width: 760px) { .basis-sum { grid-template-columns: 1fr; } }
+@media screen and (min-width: 761px) and (max-width: 1300px) {
+  td.due input[type=date] { width: 108px; font-size: 12px; }
+  .ledger-tbl input.num, .ledger-find input.num { width: 92px; font-size: 12px; }
+}
+/* 대조표 출력 양식: A4 가로 */
+@media print {
+  @page ledger { size: A4 landscape; margin: 12mm; }
+  .ledger-print { page: ledger; font-size: 9pt; }
+  .print-doc.ledger-print table { font-size: 9pt; }
+  .ledger-print th, .ledger-print td { padding: 4pt 5pt; text-align: center; }
+  .print-doc.ledger-print table { width: calc(100% - 1pt); }
+  .ledger-print th.gold { background: #eee; color: #000; }
+  .ledger-print thead { display: table-header-group; }
+  .ledger-print tr { break-inside: avoid; }
+  .lp-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16pt; padding-bottom: 6pt; margin-bottom: 8pt; border-bottom: 2pt solid #000; }
+  .lp-head h1 { font-size: 18pt; font-weight: 700; letter-spacing: 0.2em; margin: 0 0 3pt; line-height: 1.2; }
+  .lp-head p { margin: 0; font-size: 9.5pt; }
+  .lp-head .lp-meta { text-align: right; font-size: 8.5pt; line-height: 1.5; }
+  .ledger-print col.c-code { width: 6%; } .ledger-print col.c-name { width: 17%; } .ledger-print col.c-date { width: 9%; } .ledger-print col.c-n { width: 8.5%; }
+  .lp-foot { margin: 6pt 0 0; font-size: 8.5pt; color: #333; }
+}
+
+/* ───── 휴대폰 화면 (사용자 결정 2026-11-26: 결재·조회 중심) ─────
+   같은 주소·같은 화면 코드를 화면 폭 760px 이하에서만 다르게 그린다: 표 → 카드 목록, 작은 단추 → 큰 단추, 왼쪽 메뉴 → 아래쪽 메뉴.
+   범위: 결재 대기, 프로젝트·지급요청 목록과 보기, 법인카드 목록·등록. 이 화면들은 맨 바깥에 .m-page 가 있다.
+   그 밖의 화면(견적 입력·대조표·설정 등)은 틀(위 띠·아래쪽 메뉴)만 바뀌고 내용은 PC 표 그대로다.
+   PC 폭에서는 아래 「PC에서도 쓰는 것」 말고는 아무것도 적용되지 않는다. 인쇄에 섞이지 않게 screen 으로만 건다. */
+
+/* PC에서도 쓰는 것: 휴대폰 전용 부품은 숨기고, .m-page 는 없는 것처럼(자식이 그대로 .box 의 칸이 된다) */
+.tabbar, .tab-sheet, .ff, .ff-btn { display: none; }
+.m-page { display: contents; }
+.report.m-page { display: flex; }
+/* 결재 대기 화면: PC에서는 목록과 같은 표(.inbox-pc), 휴대폰에서는 카드(.inbox-m). 둘 다 그려 두고 폭으로 한쪽만 보인다 (사용자 결정 2026-12-10) */
+.inbox .inbox-m { display: none; }
+/* 긴 행사명(밑줄로 이어진 영문)이 칸을 밀어 표가 옆으로 넘치지 않게 */
+.inbox-pc td.wrap.ev { overflow-wrap: anywhere; }
+/* 업체 칸은 좁게 두고 넘치는 이름은 말줄임표로(전체 이름은 마우스를 올리면 보인다, 사용자 요청 2026-12-10) */
+.inbox-pc th.co { width: 150px; }
+.inbox-pc td.co { width: 150px; max-width: 150px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inbox section { display: flex; flex-direction: column; gap: 8px; }
+.inbox h2 { margin: 0; }
+.inbox h2 .count { font-weight: 400; color: var(--muted); font-size: 12px; margin-left: 4px; }
+.inbox-empty { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.inbox-empty p { margin: 0; }
+.m-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.m-card { border: 1px solid var(--line); background: var(--surface); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mc-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.mc-no { color: var(--muted); font-variant-numeric: tabular-nums; }
+.mc-money { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mc-title { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.mc-sub, .mc-state { margin: 0; color: #444; overflow-wrap: anywhere; }
+.mc-meta { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.mc-meta dt { color: var(--muted); font-size: 11px; line-height: 15px; }
+.mc-meta dd { margin: 0; overflow-wrap: anywhere; }
+.mc-meta dd.num { font-variant-numeric: tabular-nums; }
+.mc-meta dd .sub { display: block; font-size: 11px; color: #555; }
+.m-card > .row-actions { margin-top: auto; padding-top: 4px; align-items: flex-end; }
+
+@media screen and (max-width: 760px) {
+  /* ── 틀: 위 띠 한 줄, 왼쪽 메뉴 대신 아래쪽 메뉴 ── */
+  .shell, .shell[data-rail="mini"] { display: block; }
+  .topbar { display: flex; height: 48px; position: sticky; top: 0; z-index: 40; }
+  .topbar .logo { padding: 0 14px; font-size: 17px; line-height: 48px; }
+  .topbar .bar { flex: 1; padding-right: 6px; }
+  .topbar .bar button { min-height: 44px; padding: 0 10px; font-size: 14px; }
+  .nav { display: none; }
+  .main { padding: 10px 10px calc(76px + env(safe-area-inset-bottom)); }
+  .tabbar { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: #fff; border-top: 1px solid #cfd4d8; padding-bottom: env(safe-area-inset-bottom); }
+  .tabbar a, .tabbar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 56px; margin: 0; padding: 6px 2px; border: 0; background: none; font: inherit; font-size: 11px; line-height: 14px; color: #5c5c5c; cursor: pointer; white-space: nowrap; }
+  .tabbar a:hover { text-decoration: none; }
+  .tabbar svg, .tab-sheet svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .tabbar .on { color: var(--top-logo); font-weight: 700; }
+  .tab-sheet { display: block; position: fixed; inset: 0; z-index: 45; }
+  .tab-dim { position: absolute; inset: 0; width: 100%; background: rgba(0,0,0,.4); border: 0; padding: 0; }
+  .tab-sheet ul { position: absolute; left: 0; right: 0; bottom: calc(56px + env(safe-area-inset-bottom)); max-height: 70vh; overflow-y: auto; list-style: none; margin: 0; padding: 8px 0; background: #fff; border-radius: 14px 14px 0 0; box-shadow: 0 -4px 20px rgba(0,0,0,.2); }
+  .tab-sheet a { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 18px; font-size: 15px; color: var(--fg); }
+  .tab-sheet a:hover { text-decoration: none; }
+  .tab-sheet li.on a { color: var(--top-logo); font-weight: 700; }
+  html[data-pop] .tabbar, html[data-pop] .tab-sheet { display: none; }
+  .login { padding-top: 24px; }
+  .login input { font-size: 16px; height: 46px; }
+  .login button { height: 48px; }
+
+  /* ── 휴대폰용 화면(.m-page): 글자·입력 칸·단추를 손가락 크기로 ── */
+  .box:has(.m-page) { background: none; box-shadow: none; padding: 0 0 8px; }
+  .m-page { font-size: 14px; line-height: 20px; }
+  .m-page h1 { font-size: 18px; line-height: 26px; }
+  .m-page h2 { font-size: 15px; line-height: 22px; }
+  .m-page .muted, .m-page p { margin: 0; }
+  .m-page .flash { border-radius: 8px; font-size: 14px; padding: 10px 12px; }
+  .m-page .panel { border-radius: 10px; padding: 12px; }
+  .m-page input:not([type=checkbox]):not([type=radio]):not([type=hidden]), .m-page select { font-size: 16px; height: 44px; padding: 6px 10px; border-radius: 6px; max-width: 100%; }
+  .m-page textarea { font-size: 16px; padding: 8px 10px; border-radius: 6px; }
+  .m-page input[type=checkbox], .m-page input[type=radio] { width: 20px; height: 20px; flex: none; }
+  .m-page .btn, .m-page .btn.small, .m-page .btn.mini { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 0; padding: 8px 14px; font-size: 15px; line-height: 20px; border-radius: 6px; }
+  html:not([data-pop]) .m-page .btn.pop-only { display: none; }
+  .m-page .head { gap: 8px; }
+  .m-page .pager { gap: 4px; }
+  .m-page .pager a, .m-page .pager span { min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; font-size: 14px; border-radius: 6px; background: #fff; }
+  .m-page .stats { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 14px; gap: 6px 16px; }
+  /* 단추 묶음: 화면 폭을 나눠 쓰고, 한 줄에 다 못 들어가면 아래로 */
+  .m-page div.row-actions:not(.tight) { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+  .m-page div.row-actions:not(.tight) > * { flex: 1 1 110px; display: flex; }
+  .m-page div.row-actions:not(.tight) > div.row-actions { flex: 1 1 100%; }
+  .m-page div.row-actions:not(.tight) > * > .btn, .m-page div.row-actions:not(.tight) > .btn { flex: 1; }
+  .m-page div.row-actions:not(.tight) > details.reject { display: flex; }
+  .m-page div.row-actions:not(.tight) > form.due-approve, .m-page div.row-actions:not(.tight) > form.due-edit { flex: 1 1 100%; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .m-page form.due-approve label, .m-page form.due-edit label { flex: 1 1 100%; font-size: 13px; gap: 8px; }
+  .m-page form.due-approve label input, .m-page form.due-edit label input { flex: 1; }
+  .m-page form.due-approve > .btn, .m-page form.due-edit > .btn { flex: 1 1 110px; }
+
+  /* 검색 조건: 접어 두고 「검색 조건」을 누르면 편다 */
+  .m-page .ff-btn { display: inline-flex; align-self: flex-start; gap: 4px; background: #fff; border-color: #aaa; }
+  .m-page .ff-btn::after { content: "▾"; margin-left: 6px; font-size: 12px; }
+  .m-page .ff:checked + .ff-btn::after { content: "▴"; }
+  .m-page .ff-btn b { color: var(--top-logo); font-weight: 700; }
+  .m-page .ff:not(:checked) + .ff-btn + form.filters { display: none; }
+  .m-page form.filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .m-page form.filters label { font-size: 12px; gap: 3px; min-width: 0; }
+  .m-page form.filters label input, .m-page form.filters label select { width: 100%; }
+
+  /* 반려 사유: 화면 아래에서 올라오는 창. 어두운 바깥을 누르면 닫힌다 */
+  .m-page details.reject[open] > summary::before { content: ""; position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.4); cursor: default; }
+  .m-page details.reject[open] > form, .m-page td.step details.reject[open] > form { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 61; width: auto; margin: 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; background: #fff; border: 0; border-radius: 14px 14px 0 0; box-shadow: 0 -4px 20px rgba(0,0,0,.25); text-align: left; white-space: normal; }
+  .m-page details.reject[open] > form label, .m-page td.step details.reject[open] > form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+  .m-page details.reject > form select, .m-page details.reject > form input { width: 100%; }
+  .m-page .tbl-wrap:has(td.step details.reject[open]) { padding-bottom: 0; }
+
+  /* ── 표를 카드 목록으로: .tbl-wrap.m-cards(목록)와 table.m-lines(문서 안의 줄 표) ── */
+  .m-cards { overflow: visible; background: none; }
+  .m-cards table, .m-cards tbody, table.m-lines, table.m-lines tbody, table.m-lines tfoot { display: block; }
+  .m-cards table, table.m-lines { font-size: 14px; line-height: 20px; }
+  table.m-lines thead { display: none; }
+  /* 표 머리는 정렬 단추 줄로 쓴다(옆으로 밀어 본다) */
+  .m-cards thead { display: block; }
+  .m-cards thead tr { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 0 0 8px; scrollbar-width: none; }
+  .m-cards thead tr::before { content: "정렬"; flex: none; font-size: 12px; color: var(--muted); }
+  .m-cards thead tr + tr, .m-cards thead th { display: none; }
+  .m-cards thead th.sortable { display: block; flex: none; padding: 7px 12px; border: 1px solid #bbb; border-radius: 999px; background: #fff; color: #333; font-size: 13px; line-height: 18px; font-weight: 400; white-space: nowrap; }
+  .m-cards thead th.sortable br, .m-cards thead th.sortable .sub { display: none; }
+  .m-cards thead th.sortable .arr { position: static; display: none; margin-left: 4px; font-size: 10px; }
+  .m-cards thead th.sortable.sorted { background: var(--top); border-color: var(--top); color: #fff; font-weight: 600; }
+  .m-cards thead th.sortable.sorted .arr { display: inline; }
+  :is(.m-cards, .m-lines) tbody tr, .m-lines tfoot tr { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 10px; align-items: start; margin: 0 0 10px; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+  :is(.m-cards, .m-lines) tbody tr.done { background: #ececec; }
+  :is(.m-cards, .m-lines) tr.total { background: #e3f3f7; }
+  :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td { display: block; grid-column: span 6; width: auto; min-width: 0; padding: 0; border: 0; background: none; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  :is(.m-cards, .m-lines) tbody tr:hover > td { background-image: none; }
+  :is(.m-cards, .m-lines) tr.total > td.g { background: none; }
+  :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td:empty, :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-hide { display: none; }
+  :is(.m-cards, .m-lines) td[data-l]::before { content: attr(data-l); display: block; font-size: 11px; line-height: 15px; font-weight: 400; color: var(--muted); }
+  :is(.m-cards, .m-lines) td .sub { display: inline; margin-left: 6px; font-size: 12px; }
+  :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-no { order: -4; color: var(--muted); font-size: 13px; font-weight: 400; }
+  :is(.m-cards, .m-lines) td.m-no[data-l]::before { display: inline; content: attr(data-l) " "; font-size: 13px; }
+  :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-money { order: -3; text-align: right; font-size: 17px; line-height: 22px; font-weight: 700; white-space: nowrap; }
+  :is(.m-cards, .m-lines) td.m-money::after { content: "원"; margin-left: 1px; font-size: 13px; font-weight: 400; }
+  :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-date { order: -3; text-align: right; color: var(--muted); font-size: 13px; }
+  /* 휴대폰 카드에서는 행사일 기간을 예전처럼 한 줄에 둔다 */
+  :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-date.dates > span { display: inline-block; }
+  :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-title { order: -2; grid-column: 1 / -1; font-size: 16px; line-height: 22px; font-weight: 600; }
+  :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-title .sub { display: block; margin: 2px 0 0; font-weight: 400; }
+  :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td:is(.m-sub, .m-client) { order: -1; grid-column: 1 / -1; }
+  :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-full { grid-column: 1 / -1; }
+  :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-note { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+  .m-lines :is(tbody, tfoot) tr > td[data-l], .m-cards tr.total > td[data-l] { grid-column: span 4; }
+  .m-lines :is(tbody, tfoot) tr > td.n, .m-cards tr.total > td.n { font-variant-numeric: tabular-nums; }
+  /* 결재 단계 칸: 한 줄에 나란히(지급요청 3칸, 프로젝트 4칸), 단추는 칸 폭에 맞춰 크게 */
+  .m-cards tbody tr > td.m-step { order: 1; grid-column: span 4; padding-top: 8px; border-top: 1px solid #e6e6e6; white-space: normal; }
+  .m-projects tbody tr > td.m-step { grid-column: span 3; }
+  /* 첫 단계 칸은 늘 새 줄에서 시작한다(위 칸이 홀수 개여도 결재 줄이 갈라지지 않게) */
+  .m-cards tbody tr > td.m-step.m-first { grid-column: 1 / span 4; }
+  .m-projects tbody tr > td.m-step.m-first { grid-column: 1 / span 3; }
+  .m-cards td.m-step .row-actions.tight { flex-direction: column; flex-wrap: nowrap; gap: 6px; margin-top: 4px; align-items: stretch; }
+  .m-cards td.m-step form, .m-cards td.m-step details.reject, .m-cards td.m-step details.reject[open] { display: block; }
+  .m-cards td.m-step .btn { width: 100%; padding: 8px 4px; }
+  .m-cards td.m-step .sub { display: block; margin: 0; }
+  .m-cards tbody tr > td.due:has(input) { grid-column: 1 / -1; }
+  .m-cards td.due .due-edit { gap: 8px; }
+  .m-cards td.due input[type=date] { flex: 1; width: auto; height: 44px; font-size: 16px; padding: 6px 10px; }
+  /* 바로가기 단추 4개를 한 줄에 */
+  .m-cards tbody tr > td.row-actions.go { order: 2; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: auto; min-width: 0; }
+  .m-cards td.row-actions.go > * { display: flex; margin: 0; }
+  .m-cards td.row-actions.go .btn, .m-cards td.row-actions.go .btn.mini { flex: 1; padding: 8px 2px; font-size: 13px; }
+  .m-cards tbody tr > td.m-del { order: 3; grid-column: 1 / -1; text-align: right; }
+  .m-cards td.m-del .row-actions.tight { justify-content: flex-end; }
+  .m-cards td.m-del .del { min-height: 36px; padding: 0 6px; gap: 4px; font-size: 13px; color: #777; }
+  .m-cards td.m-del .del .sr { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
+
+  /* 결재 대기 화면 */
+  .m-list { grid-template-columns: minmax(0, 1fr); }
+  .inbox .inbox-pc { display: none; }
+  .inbox div.inbox-m { display: block; }
+  .inbox ul.inbox-m { display: grid; }
+  .m-card { border-radius: 10px; padding: 12px; gap: 8px; }
+  .mc-no { font-size: 13px; }
+  .mc-money { font-size: 17px; line-height: 22px; }
+  .mc-title { font-size: 16px; line-height: 22px; }
+  .mc-meta { gap: 8px 12px; }
+  .mc-meta dd .sub { font-size: 12px; }
+  .inbox h2 .count { font-size: 13px; }
+
+  /* 지급요청서·완료보고서(보기) */
+  .m-page.report { gap: 10px; }
+  .m-page .meta { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px; grid-template-columns: 76px minmax(0, 1fr); gap: 6px 10px; }
+  .m-page .meta dd { overflow-wrap: anywhere; }
+  .m-page table.sign { width: 100%; font-size: 13px; }
+  .m-page table.sign th, .m-page table.sign td { min-width: 0; padding: 6px 2px; }
+  .m-page .log { font-size: 13px; }
+  .m-page .form-grid fieldset.fields { grid-template-columns: minmax(0, 1fr); }
+  .m-page .fields > .span2, .m-page .fields > .span3 { grid-column: 1 / -1; }
+  .m-page .form-grid label { font-size: 13px; }
+  .m-page .actions { flex-wrap: wrap; }
+  .m-page .actions > .btn { flex: 1 1 130px; }
+
+  /* 법인카드 등록: 사용 카드는 누르기 쉽게 한 줄에 하나, 여러 줄 입력 표는 줄마다 상자로 */
+  .m-page .form-grid fieldset { border-radius: 8px; padding: 10px 12px; }
+  .m-page .form-grid label.inline { align-items: center; gap: 8px; min-height: 40px; font-size: 15px; font-weight: 400; flex-basis: 100%; }
+  .m-page table.entry, .m-page table.entry tbody { display: block; }
+  .m-page table.entry thead { display: none; }
+  .m-page table.entry tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin: 0 0 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fafafa; }
+  .m-page table.entry td { display: block; width: auto; padding: 0; border: 0; text-align: left; }
+  .m-page table.entry td:has(input.num) { width: auto; }
+  .m-page .form-grid div.filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .m-page .form-grid div.filters select, .m-page .form-grid div.filters input { width: 100%; }
+  .m-page table.entry td.c { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+  .m-page table.entry td.c::before { content: "사용 내역 "; }
+  .m-page table.entry td[data-l]::before { content: attr(data-l); display: block; font-size: 12px; color: #333; font-weight: 700; }
+  .m-page table.entry td:last-child { grid-column: 1 / -1; }
+  .m-page table.entry tbody tr:hover > td { background-image: none; }
+}
+
+/* ───── 표 선을 옅게 (사용자 결정 2026-11-27: 「옅은 격자」, 줄 높이 그대로, 모든 목록 표) ─────
+   칸마다 두른 선(#d0d0d0)이 글자만큼 눈에 들어와 화면이 답답해 보였다. 격자 모양·칸 여백은 그대로 두고 선 색만 옅게 한다.
+   직접 적는 표(페이먼트 줄·견적 줄·법인카드 여러 줄·세금 구분·대조표·결재란)와 인쇄는 예전 선 그대로다. */
+:root { --cell: #ececec; --cell-th: #dedede; --cell-grp: #dedede; --cell-total: rgba(255,255,255,.55); --cell-done: #cdcdcd; }
+.lines-tbl, .entry-tbl, table.entry, .taxrules, table.ledger-tbl, table.ledger-find, table.sign { --cell: #d0d0d0; --cell-th: #d0d0d0; --cell-grp: #b5b5b5; --cell-total: #d0d0d0; --cell-done: #d0d0d0; }
+:where(tr.total, tfoot) td { border-color: var(--cell-total); } /* :where 로 무게를 낮춰 인쇄 문서의 선 규칙을 덮지 않게 */
+:where(tr.done) td { border-color: var(--cell-done); }
+@media print { :root { --cell: #d0d0d0; --cell-th: #d0d0d0; --cell-grp: #b5b5b5; --cell-total: #d0d0d0; --cell-done: #d0d0d0; } }
+
+/* ───── 페이먼트 표: 줄마다 바로 저장하는 단추 (11-27) ───── */
+.lines-tbl td.row-actions { white-space: nowrap; }
+.lines-tbl .row-save[disabled] { opacity: .55; cursor: default; }
+/* 줄 저장 결과 안내: 표를 밀지 않게 화면 아래 가운데에 잠깐 띄운다 */
+.row-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; max-width: min(640px, calc(100vw - 32px)); white-space: normal; border: 1px solid currentColor; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-size: 13px; line-height: 19px; }
+td.row-actions > .row-toast { display: block; margin: 0; }
+.row-toast-x { margin-left: 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; padding: 0 2px; }
+@media print { .row-toast { display: none; } }
+/* 휴대폰 폭: 아래쪽 메뉴에 가리지 않게 그 위에, 화면 폭에 맞춰 띄운다 (2026-12-08: 「줄 추가」 한도 안내를 넣으며 고침) */
+@media (max-width: 760px) {
+  .row-toast { left: 16px; right: 16px; transform: none; max-width: none; bottom: calc(68px + env(safe-area-inset-bottom)); }
+  /* 페이먼트 화면 위 거르기의 업체명 칸이 화면보다 5px 넓어 쪽이 가로로 밀리던 것 */
+  .lines-filter label.inline { max-width: 100%; flex-wrap: nowrap; }
+  .lines-filter label.inline input { min-width: 0; flex: 1 1 auto; }
+}
+/* 표에서 고르는 분류 칸: 대분류는 고르기, 소분류는 고르거나 직접 적기. '기타' 대분류는 이름 칸이 아래에 붙는다 */
+.lines-tbl td.pick select.cell.in { width: 100%; height: 25px; min-width: 150px; padding: 2px 2px; font-size: 12px; }
+.lines-tbl td.pick input.cell.in { min-width: 150px; }
+/* 수량·일 칸은 좁게 해 분류 이름이 덜 잘리게 한다 */
+.lines-tbl td.few { width: 52px; }
+.lines-tbl td.few input.cell.n.in { min-width: 40px; }
+.lines-tbl td.pick select.cell.in + input.cell.in { margin-top: 2px; }
+.lines-tbl select.cell.in:focus { background: #fffbe6; }
+
+/* ───────── 프로젝트·페이먼트·법인카드 목록: 검색 조건과 건수를 한 줄에 (사용자 결정 2026-11-27) ─────────
+   PC 폭에서만. 칸은 창 폭에 맞춰 줄어들고 다음 줄로 넘어가지 않는다. 휴대폰 폭(760px 이하)은 예전처럼 접는 검색 조건 + 아래 줄 건수. */
+@media (min-width: 761px) {
+  form.filters.one { flex-wrap: nowrap; gap: 6px; }
+  /* 좁아지면 글자 칸부터 줄이고(60px까지), 고르는 칸·날짜 칸은 글자가 잘리지 않게 마지막에 줄인다 */
+  form.filters.one > label { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
+  form.filters.one > label:has(> input:not([type=date])) { flex-shrink: 1000; min-width: 60px; }
+  form.filters.one > label > input, form.filters.one > label > select { width: 100%; }
+  form.filters.one > label > select { padding-left: 3px; padding-right: 0; }
+  form.filters.one > label > input[type=date] { width: 108px; padding: 2px 3px; }
+  form.filters.one > .btn { flex: none; min-width: 0; padding-left: 10px; padding-right: 10px; }
+  form.filters.one > .f-count { flex: none; margin-left: auto; padding-left: 4px; display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; font-size: 12px; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  form.filters.one > .f-count > span { color: var(--muted); }
+  .f-count-m { display: none; }
+}
+@media (max-width: 760px) { .f-count { display: none; } }
+
+/* ───── 페이먼트 표 안의 새 줄 (「줄 추가」, 사용자 요청 2026-11-27) ───── */
+.lines-tbl tr.new-row td { background: #f3fbff; }
+
+
+/* ───── 2026-12-03 실사용 점검(U-01~22) 고침 ───── */
+/* U-01 손해(실행가가 견적금액보다 큼)인 수익률 */
+td.loss, dd.loss, .loss { color: var(--bad-text); font-weight: 600; }
+/* U-02 지급 금액이 실행가(세금 포함)와 다를 때 */
+td .sub.gap { color: var(--bad-text); white-space: nowrap; }
+.mc-gap { margin: 0; font-size: 13px; }
+.pay-gap { margin: 0; padding: 6px 10px; background: var(--bad-soft); color: var(--fg); }
+@media (max-width: 760px) {
+  :is(.m-cards, .m-lines) td.m-money:has(.gap)::after { content: none; }
+  :is(.m-cards, .m-lines) td.m-money .amt::after { content: "원"; margin-left: 1px; font-size: 13px; font-weight: 400; }
+  :is(.m-cards, .m-lines) td.m-money .gap { display: block; font-size: 12px; line-height: 16px; font-weight: 600; white-space: normal; }
+}
+/* U-03 계산서 합계가 어긋난 프로젝트 표 */
+.basis-mismatch { margin: 6px 0 0; }
+.basis-mismatch summary { cursor: pointer; color: var(--link); }
+.basis-mismatch table { width: auto; min-width: min(560px, 100%); margin-top: 6px; }
+/* U-12 아직 저장하지 않은 지급예정일 */
+.due-unsaved { color: var(--warn); font-size: 11px; font-weight: 600; white-space: nowrap; margin: 0 0 0 2px; }
+td.due .due-edit { flex-wrap: wrap; }
+/* U-13 결재 대기: 종류 바로가기, 많은 지급요청은 접어 둠 */
+.inbox-jump { display: flex; flex-wrap: wrap; gap: 6px; }
+.inbox-jump .btn { display: inline-flex; gap: 4px; }
+.inbox-jump .btn b { font-weight: 700; }
+.flash[hidden] { display: none; }
+.inbox h2 { scroll-margin-top: 60px; }
+.inbox-more > summary { cursor: pointer; padding: 8px 0; color: var(--link); font-weight: 600; }
+.inbox-more[open] > summary { margin-bottom: 8px; }
+/* U-19 본문 바로가기: Tab 을 처음 누르면 나온다 */
+.skip { position: absolute; left: 8px; top: -60px; z-index: 100; background: #000; color: #fff; padding: 8px 14px; }
+.skip:focus { top: 8px; text-decoration: none; }
+#main:focus { outline: none; }
+/* U-20 표 안 작은 글씨는 11px 아래로 내려가지 않게 */
+td small, th small { font-size: 11px; }
+/* U-05 휴대폰: 옆으로 밀어야 보이는 표라는 표시 (ScrollCue 가 넘치는 표에만 붙인다) */
+.scroll-cue { display: none; }
+@media (max-width: 760px) {
+  .scroll-cue { display: block; margin: 0 0 4px; font-size: 12px; color: var(--muted); text-align: right; }
+  .scroll-cue[hidden] { display: none; }
+}
+/* U-04 아이폰은 16px 보다 작은 입력칸을 누르면 화면을 확대한다: 휴대폰 폭에서는 모든 입력칸을 16px 로 */
+@media (max-width: 760px) {
+  input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea { font-size: 16px !important; }
+  .main input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.cell), .main select:not(.cell) { min-height: 34px; }
+  .lines-tbl input.cell.in, .entry-tbl td input, table.entry td input { height: 32px; }
+  .lines-tbl input.cell.n.in, .entry-tbl input.num { min-width: 96px; }
+  .lines-tbl input.cell.in:not(.n) { min-width: 110px; }
+  td.due input[type=date] { width: 150px; height: 32px; }
+}
+/* U-14 목록 화면을 그대로 인쇄할 때: 검색 칸·단추·메뉴를 빼고 표가 종이 폭에 들어오게 */
+@media print {
+  .btn, button, .del, .pager, form.filters, .tabbar, .skip, .inbox-jump, .scroll-cue, .flash { display: none !important; }
+  .tbl-wrap { overflow: visible; }
+  .box:not(:has(.report)) .tbl-wrap table { font-size: 8pt; line-height: 1.3; width: calc(100% - 2pt); }
+  .box:not(:has(.report)) .tbl-wrap th, .box:not(:has(.report)) .tbl-wrap td { padding: 2pt 3pt; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+  .box:not(:has(.report)) .tbl-wrap td input, .box:not(:has(.report)) .tbl-wrap td select { border: 0; background: none; padding: 0; height: auto; appearance: none; font-size: 8pt !important; width: auto; }
+  .report table:not(.sign) { width: calc(100% - 2pt); max-width: calc(100% - 2pt); }
+  .report > table.m-lines { font-size: 8pt; line-height: 1.3; }
+  .report > table.m-lines th, .report > table.m-lines td { padding: 2pt 3pt; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+  .report > table.m-lines td.n { white-space: nowrap; overflow-wrap: normal; }
+  input[type=date][value=""], input[type=date]:not([value]) { visibility: hidden; }
+  details.reject:not([open]) { display: none; }
+  a { color: #000; }
+}
+
+/* 자주 쓰는 폭·여백 (설정 화면의 인라인 style 을 옮김, E-14) */
+.w80 { width: 80px; }
+.w110 { width: 110px; }
+.w260 { width: 260px; }
+.minw260 { min-width: 260px; }
+.w90 { width: 90px; }
+.w130 { width: 130px; }
+.w150 { width: 150px; }
+.w16p { width: 16%; } .w19p { width: 19%; } .w28p { width: 28%; }
+.cate2-name { width: 100%; min-width: 200px; }
+.m0 { margin: 0; }
+.mt0 { margin-top: 0; }
+.mt8 { margin-top: 8px; }
+.mt12 { margin-top: 12px; }
+.mb0 { margin-bottom: 0; }
+.mb8 { margin-bottom: 8px; }
+.mb10 { margin-bottom: 10px; }
+.wrap-row { flex-wrap: wrap; }
+.vtop { vertical-align: top; }
+td.l, th.l { text-align: left; }
+.prewrap { white-space: pre-wrap; }
+.nowrap { white-space: nowrap; }
+.anchor { scroll-margin-top: 8px; }
+tr.picked { background: #fffbe6; }

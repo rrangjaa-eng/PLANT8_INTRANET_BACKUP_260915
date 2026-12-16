@@ -2,14 +2,23 @@ import Link from "next/link";
 import { PopLink } from "@/components/Pop";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { idOf, sp, won } from "@/lib/form";
+import { idOf, sp } from "@/lib/form";
+import { won } from "@/lib/money";
 import { projectLocked } from "@/lib/rules";
-import { listLines } from "@/lib/repo/lines";
-import { listCate1, listCate2 } from "@/lib/repo/masters";
+import { LINE_SORT, listLines } from "@/lib/repo/lines";
+import { SortTh, type SortCtx } from "@/components/SortTh";
+import { parseSort } from "@/lib/sort";
+
+import { listCate1, listCate2, pickable } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
+import { CarryNote } from "@/components/CarryNote";
 import { QuoteRows } from "@/components/QuoteRows";
 import { Once } from "@/components/Once";
 import { addQuoteLines } from "../../lineActions";
+import { ListLink } from "@/components/ListLink";
+
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "견적서" };
 
 /** 견적 세부 내용 등록 (옛 project/quotation) */
 export default async function QuotationPage(props: {
@@ -20,7 +29,10 @@ export default async function QuotationPage(props: {
   const { id } = await props.params;
   const q = sp(await props.searchParams);
   const p = await projectFor(me, idOf(id));
-  const [lines, c1, c2] = await Promise.all([listLines(p.pro_num), listCate1(), listCate2()]);
+  const sort = parseSort(q, LINE_SORT);
+  const sc: SortCtx = { base: `/projects/${p.pro_num}/quotation`, params: {}, sort };
+  const [lines, all1, all2] = await Promise.all([listLines(p.pro_num, {}, sort), listCate1(), listCate2()]);
+  const { c1, c2 } = pickable(all1, all2); // 사용 중지한 분류는 새 줄에 고를 수 없다
   const locked = projectLocked(p);
   const sum = lines.reduce((s, l) => s + Number(l.quo_expect ?? 0), 0);
   return (
@@ -28,13 +40,14 @@ export default async function QuotationPage(props: {
       <div className="head">
         <h1>견적서 <small className="muted">{p.project_name}</small></h1>
         <div className="row-actions">
-          <Link className="btn" href={`/projects/${p.pro_num}/lines`}>페이먼트(실행)</Link>
+          <Link className="btn" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link>
           <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
           <Link className="btn" href={`/projects/${p.pro_num}/edit`}>프로젝트 정보</Link>
-          <Link className="btn" href="/projects">목록</Link>
+          <ListLink className="btn" base="/projects">목록</ListLink>
         </div>
       </div>
       <Flash q={q} />
+      <CarryNote p={p} />
       {locked ? (
         <p className="flash error">관리팀·대표 승인이 끝난 프로젝트라 견적을 더할 수 없습니다.</p>
       ) : (
@@ -47,7 +60,7 @@ export default async function QuotationPage(props: {
       <div className="tbl-wrap tbl-cyan">
         <table>
           <thead>
-            <tr><th>대분류</th><th>소분류</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th>비고</th><th>상태</th></tr>
+            <tr><SortTh k="cate1" ctx={sc}>대분류</SortTh><SortTh k="cate2" ctx={sc}>소분류</SortTh><SortTh k="price" ctx={sc} className="n">단가</SortTh><SortTh k="qty" ctx={sc} className="n">수량</SortTh><SortTh k="day" ctx={sc} className="n">일</SortTh><SortTh k="expect" ctx={sc} className="n">견적가</SortTh><th>비고</th><SortTh k="status" ctx={sc}>상태</SortTh></tr>
           </thead>
           <tbody>
             {lines.map((l) => (
@@ -62,7 +75,7 @@ export default async function QuotationPage(props: {
           <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n">{won(sum)}</td><td colSpan={2} /></tr></tfoot>
         </table>
       </div>
-      <p className="muted">줄 수정·삭제와 실행가 입력은 페이먼트 화면에서 합니다.</p>
+      <p className="muted">줄 수정·삭제와 실행가 입력은 실행가·페이먼트 등록 화면에서 합니다.</p>
     </>
   );
 }

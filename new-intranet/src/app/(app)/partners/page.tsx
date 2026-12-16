@@ -1,35 +1,47 @@
-import { countPartners, getPartner, listPartners } from "@/lib/repo/masters";
+import { requireUser } from "@/lib/session";
+import { countPartners, getPartner, listPartners, PARTNER_SORT } from "@/lib/repo/masters";
 import { redirect } from "next/navigation";
 import { idOf, qs, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
+import { getSettings } from "@/lib/settings";
 import { removePartner, savePartner } from "./actions";
 import { DelButton } from "@/components/DelButton";
+import { SortTh, type SortCtx } from "@/components/SortTh";
+import { parseSort, sortParams } from "@/lib/sort";
+
 import { partnerAccounts, syncPartnerAccounts } from "@/lib/repo/accounts";
 import { BANK_NAMES } from "@/lib/bankAccount";
 
-const PER = 30;
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "업체등록" };
 
 export default async function PartnersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // 화면 틀(layout)의 로그인 확인만 믿으면 안 된다: 틀과 화면이 따로 그려져, 로그인하지 않은 요청에도 목록(계좌번호 포함)이 응답에 실려 나간다
+  await requireUser();
   const q = sp(await searchParams);
+  const PER = (await getSettings()).perPartners;
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
+  const sort = parseSort(q, PARTNER_SORT);
+  const sp2 = sortParams(sort);
+  const sc: SortCtx = { base: "/partners", params: { q: q.q }, sort };
   await syncPartnerAccounts(); // 옛 자료·자동 가져오기로 바뀐 업체 계좌를 은행·계좌번호·예금주로 나눠 둔다
-  const [list, total] = await Promise.all([listPartners(q.q ?? "", (page - 1) * PER, PER), countPartners(q.q ?? "")]);
+  const [list, total] = await Promise.all([listPartners(q.q ?? "", (page - 1) * PER, PER, sort), countPartners(q.q ?? "")]);
   const lastPage = Math.max(1, Math.ceil(total / PER));
-  if (page > lastPage) redirect("/partners" + qs({ q: q.q, page: lastPage, msg: q.msg, error: q.error }));
+  if (page > lastPage) redirect("/partners" + qs({ q: q.q, ...sp2, page: lastPage, msg: q.msg, error: q.error }));
   const edit = idOf(q.edit) ? await getPartner(idOf(q.edit)) : undefined;
   const accs = await partnerAccounts([...list.map((p) => p.num), ...(edit ? [edit.num] : [])]);
   const ea = edit ? accs.get(edit.num) : undefined;
   // 저장·삭제 뒤에도 보던 검색·쪽으로 돌아온다
-  const back = "/partners" + qs({ q: q.q, page: page > 1 ? page : undefined });
+  const back = "/partners" + qs({ q: q.q, ...sp2, page: page > 1 ? page : undefined });
   return (
     <>
-      <div className="head"><h1>업체 등록</h1><span className="muted">{total.toLocaleString()}곳</span></div>
+      <div className="head"><h1>업체등록</h1><span className="muted">{total.toLocaleString()}곳</span></div>
       <Flash q={q} />
       <div className="panel">
         <h2>{edit ? "업체 수정" : "새 업체"}</h2>
-        <p className="muted" style={{ margin: "0 0 8px" }}>지급요청서의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 업체로는 지급요청을 만들 수 없습니다. 업체명은 견적 줄과 똑같이 적어 주세요.</p>
+        <p className="muted mt0 mb8">페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 업체로는 페이먼트를 만들 수 없습니다. 업체명은 견적 줄과 똑같이 적어 주세요.</p>
         <form action={savePartner} className="filters">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
@@ -48,13 +60,14 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
         </form>
       </div>
       <form className="filters" method="get">
-        <label>찾기<input name="q" defaultValue={q.q ?? ""} placeholder="업체명" maxLength={100} /></label>
+        <label>찾기<input name="q" defaultValue={q.q ?? ""} placeholder="업체명·담당자·예금주" size={20} maxLength={100} /></label>
+        {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>
-        {q.q && <a className="btn" href="/partners">전체 보기</a>}
+        {q.q && <a className="btn" href={"/partners" + qs(sp2)}>전체 보기</a>}
       </form>
       <div className="tbl-wrap">
         <table>
-          <thead><tr><th>번호</th><th>업체명</th><th>담당자</th><th>전화</th><th>휴대폰</th><th>은행</th><th>계좌번호</th><th>예금주</th><th>관리</th></tr></thead>
+          <thead><tr><th>번호</th><SortTh k="company" ctx={sc}>업체명</SortTh><SortTh k="contact" ctx={sc}>담당자</SortTh><th>전화</th><th>휴대폰</th><SortTh k="bank" ctx={sc}>은행</SortTh><th>계좌번호</th><SortTh k="holder" ctx={sc}>예금주</SortTh><th>관리</th></tr></thead>
           <tbody>
             {list.map((p, i) => (
               <tr key={p.num}>
@@ -75,11 +88,11 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                   );
                 })()}
                 <td className="row-actions">
-                  <a className="btn mini" href={"/partners" + qs({ q: q.q, page: page > 1 ? page : undefined, edit: p.num })}>수정</a>
+                  <a className="btn mini" href={"/partners" + qs({ q: q.q, ...sp2, page: page > 1 ? page : undefined, edit: p.num })} aria-label={`${p.company ?? ""} 수정`}>수정</a>
                   <form action={removePartner}>
                     <input type="hidden" name="num" value={p.num} />
                     <input type="hidden" name="back" value={back} />
-                    <DelButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} />
+                    <DelButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} what={p.company ?? "업체"} />
                   </form>
                 </td>
               </tr>
@@ -88,7 +101,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
           </tbody>
         </table>
       </div>
-      <Pager base="/partners" page={page} total={total} per={PER} params={{ q: q.q ?? "" }} />
+      <Pager base="/partners" page={page} total={total} per={PER} params={{ q: q.q ?? "", ...sp2 }} />
     </>
   );
 }

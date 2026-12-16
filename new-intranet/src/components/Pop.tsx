@@ -1,5 +1,5 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 /**
@@ -39,6 +39,7 @@ export function PopLink({ href, kind, className, title, children }: { href: stri
       onClick={(e) => {
         if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
         if (POP.test(window.name)) return; // 팝업 안에서는 그 창에서 그대로 연다
+        if (window.matchMedia("(max-width: 760px)").matches) return; // 휴대폰 폭에서는 새 창 없이 이 화면에서 연다(뒤로 가기로 돌아온다)
         const w = openPop(href, kind);
         if (!w) return; // 팝업이 막히면 같은 창에서 연다
         e.preventDefault();
@@ -51,27 +52,51 @@ export function PopLink({ href, kind, className, title, children }: { href: stri
   );
 }
 
-/** GET 양식(묶음 지급요청)을 팝업으로 보낸다 */
+/**
+ * GET 양식(묶음 지급요청)을 팝업으로 보낸다.
+ * 창을 띄워 봐야 바로 닫힐 경우(고른 줄 없음·업체명 빈 줄·업체가 서로 다른 줄)는 창을 띄우지 않고 이 자리에서 까닭을 알려 준다.
+ * 선택 칸에는 name="line" 과 저장된 업체명 data-co 가 있어야 한다.
+ */
 export function PopForm({ formId, kind }: { formId: string; kind: PopKind }) {
   const router = useRouter();
+  const [warn, setWarn] = useState("");
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const form = document.getElementById(formId) as HTMLFormElement | null;
     if (!form) return;
-    const onSubmit = () => {
-      if (POP.test(window.name)) return;
-      if (![...new FormData(form).keys()].length) return; // 아무것도 안 골랐으면 창을 띄우지 않고 이 화면에서 안내한다
-      const w = openPop("about:blank", kind);
-      if (!w) {
-        form.removeAttribute("target");
+    const onSubmit = (e: SubmitEvent) => {
+      const all = [...form.querySelectorAll<HTMLInputElement>('input[type="checkbox"][name="line"]')];
+      const picked = all.filter((x) => x.checked);
+      const names = [...new Set(picked.map((x) => (x.dataset.co ?? "").trim()))];
+      const why = !all.length
+        ? "묶어서 페이먼트로 올릴 수 있는 줄이 없습니다. 표 맨 왼쪽 「선택」 칸에 체크 상자가 있는 줄만 묶을 수 있습니다."
+        : !picked.length
+        ? "묶을 줄을 먼저 골라 주세요. 표 맨 왼쪽 「선택」 칸을 체크한 뒤 「그룹페이먼트」를 누릅니다. 한 줄만 올릴 때는 그 줄 오른쪽의 「페이먼트등록」을 누릅니다."
+        : names.includes("")
+        ? "고른 줄 가운데 업체명이 비어 있는 줄이 있습니다. 업체명을 적고 저장한 뒤 다시 눌러 주세요."
+        : names.length > 1
+        ? `「그룹페이먼트」는 업체명이 같은 줄끼리만 할 수 있습니다. 고른 줄의 업체: ${names.join(", ")}`
+        : "";
+      if (why) {
+        e.preventDefault();
+        setWarn(why);
+        // 단추는 표 아래, 안내는 표 위에 있으므로 안내가 보이게 올려 준다
+        window.requestAnimationFrame(() => box.current?.scrollIntoView({ block: "center", behavior: "smooth" }));
         return;
       }
+      setWarn("");
+      form.removeAttribute("target");
+      if (POP.test(window.name)) return;
+      if (window.matchMedia("(max-width: 760px)").matches) return; // 휴대폰 폭에서는 새 창 없이 이 화면에서 연다
+      const w = openPop("about:blank", kind);
+      if (!w) return; // 팝업이 막히면 같은 창에서 연다
       form.target = `p8pop_${kind}`;
       watch(w, () => router.refresh());
     };
     form.addEventListener("submit", onSubmit);
     return () => form.removeEventListener("submit", onSubmit);
   }, [formId, kind, router]);
-  return null;
+  return <div ref={box}>{warn && <div className="flash error" role="alert">{warn}</div>}</div>;
 }
 
 /** 팝업에서만 보이는 닫기 단추 */

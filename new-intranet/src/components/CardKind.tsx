@@ -24,7 +24,6 @@ export function CardKind({ defaultValue, fixed, children }: { defaultValue: stri
         </select>
         {fixed && <input type="hidden" name="gubun" value={kind} />}
         {general && <small className="muted">행사 없이 등록됩니다. 프로젝트 실행가에는 들어가지 않습니다.</small>}
-        {fixed && <small className="muted">구분은 수정에서 바꿀 수 없습니다. 바꾸려면 삭제하고 다시 등록해 주세요.</small>}
       </label>
       <fieldset className="wide form-grid event-only" disabled={general} hidden={general}>{children}</fieldset>
     </>

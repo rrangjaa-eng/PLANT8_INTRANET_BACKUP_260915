@@ -1,0 +1,180 @@
+# 새 인트라넷(new-intranet 폴더): PR에서는 검사만, 배포 브랜치에 합쳐지면 검사 → 운영(Cloud Run) 배포.
+# 손으로 하던 `deploy/setup-gcp.sh --deploy-only` + `deploy/setup-sync.sh --job-only` 와 같은 일을 한다.
+# 그 두 스크립트의 배포 옵션을 바꾸면 여기 "배포" 단계도 같이 바꾼다.
+# 처음 한 번 Cloud Shell에서 `bash deploy/setup-github-deploy.sh <PROJECT_ID>` 로 GitHub가 배포할 권한을 만들어 둬야 한다(키 파일 없음).
+# 배포 브랜치는 저장소 기본 브랜치 main이다(2026-12-16 사용자 결정). 그래야 Actions 화면의 「Run workflow」(손으로 다시 배포)가 보인다.
+name: 새 인트라넷 검사·운영 배포
+
+on:
+  push:
+    branches: [main]
+    paths: ["new-intranet/**", ".github/workflows/deploy-intranet.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["new-intranet/**", ".github/workflows/deploy-intranet.yml"]
+  # 합쳤는데 GitHub가 배포를 시작하지 않았을 때(PR 32 때처럼) 손으로 돌린다: Actions > 이 워크플로 > Run workflow > main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PROJECT_ID: focused-evening-514605-t7
+  PROJECT_NUMBER: "51497007590"
+  REGION: asia-northeast3
+  SERVICE: plant8-intranet
+  JOB: plant8-intranet-sync
+  INSTANCE: plant8-intranet-db
+  AR_REPO: cloud-run-source-deploy
+  DB_NAME: PLANT8_INTRANET
+  DB_USER: intranet
+
+jobs:
+  check:
+    name: 검사(형식·자동 시험·빌드)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: new-intranet
+    # 자동 시험용 DB: 운영(Cloud SQL)과 같은 MySQL 8.0. 이 작업이 끝나면 함께 사라진다(2026-12-16 점검 C-08)
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root
+          MYSQL_USER: intranet
+          MYSQL_PASSWORD: ci-test
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h127.0.0.1 -uroot -pci-root"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: "3306"
+      DB_USER: intranet
+      DB_PASSWORD: ci-test
+      DB_NAME: PLANT8_INTRANET
+    steps:
+      # 저장소의 큰 백업 파일(LFS)은 받지 않는다(기본값). 아래에서 시험용 백업 하나만 받는다
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: new-intranet/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: 형식 검사
+        run: npm run typecheck
+      # 시험 자료: 저장소의 옛 인트라넷 백업(2026-09-15 덤프, LFS 20MB). 내용이 같으면 캐시에서 꺼내 LFS를 다시 받지 않는다
+      - name: 시험 자료 위치 확인
+        id: lfs
+        working-directory: .
+        run: echo "oid=$(git lfs ls-files -l -I db_backup_260915.sql | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: backup
+        with:
+          path: db_backup_260915.sql
+          key: lfs-backup-${{ steps.lfs.outputs.oid }}
+      - name: 시험 자료 받기(캐시에 없을 때만)
+        if: steps.backup.outputs.cache-hit != 'true'
+        working-directory: .
+        run: git lfs pull --include=db_backup_260915.sql
+      - name: 시험 DB 채우기
+        run: |
+          set -o pipefail
+          head -c 100 ../db_backup_260915.sql | grep -q "MySQL dump" || { echo "백업 파일이 LFS 안내 파일입니다(내용을 못 받음)."; exit 1; }
+          mysql -h127.0.0.1 -uroot -pci-root < ../db_backup_260915.sql
+          mysql -h127.0.0.1 -uroot -pci-root -e "GRANT ALL ON *.* TO 'intranet'@'%'; FLUSH PRIVILEGES;"
+          npm run db:migrate
+      # DB가 있으므로 DB 시험도 모두 돈다. 하나라도 건너뛰면 실패로 본다(관문이 조용히 비지 않게)
+      - name: 자동 시험
+        run: |
+          set -o pipefail
+          npx vitest run --reporter=default --reporter=json --outputFile=/tmp/vitest.json
+          SKIPPED="$(jq '[.testResults[].assertionResults[] | select(.status == "skipped" or .status == "pending")] | length' /tmp/vitest.json)"
+          echo "건너뛴 시험: $SKIPPED"
+          [ "$SKIPPED" = 0 ] || { echo "DB가 있는데 건너뛴 시험이 있습니다."; exit 1; }
+      # 배포 때와 똑같이 이미지로 빌드해 본다(올리지는 않는다). 합쳐진 뒤에는 아래 배포 작업이 같은 빌드를 하므로 PR에서만 돌린다
+      - name: 빌드
+        if: github.event_name == 'pull_request'
+        run: docker build -t check .
+
+  deploy:
+    name: 운영 배포
+    needs: check
+    # 합쳐졌을 때(push)와 손으로 돌렸을 때(Run workflow). 배포 권한은 main에서 돈 작업에만 있다
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # 배포는 한 번에 하나만. 도는 중에 또 합쳐지면 끝난 뒤 가장 마지막 것만 이어서 배포한다
+    concurrency:
+      group: deploy-intranet
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Google Cloud 로그인(키 파일 없이)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/${{ env.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github/providers/intranet-repo
+          service_account: intranet-github-deploy@${{ env.PROJECT_ID }}.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: 이미지 빌드·올리기
+        run: |
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/${SERVICE}:${GITHUB_SHA}"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" new-intranet
+          docker push "$IMAGE"
+
+      # 새 버전을 올리되 직원 접속은 아직 넘기지 않는다(candidate 라는 시험 주소만 붙인다)
+      - name: 새 버전 올리기(접속은 아직 기존 버전)
+        run: |
+          CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
+          gcloud run deploy "$SERVICE" --image="$IMAGE" --project="$PROJECT_ID" --region="$REGION" \
+            --add-cloudsql-instances="$CONN" \
+            --update-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB_NAME}" \
+            --update-secrets="SESSION_SECRET=intranet-session:latest,DB_PASSWORD=intranet-db-pass:latest" \
+            --min-instances=0 --max-instances=2 --memory=512Mi \
+            --no-traffic --tag=candidate --quiet
+
+      - name: 시험 접속(로그인 화면이 열리는지)
+        run: |
+          URL="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json \
+            | jq -r '.status.traffic[] | select(.tag == "candidate") | .url')"
+          [ -n "$URL" ] && [ "$URL" != "null" ] || { echo "시험 주소를 찾지 못했습니다."; exit 1; }
+          echo "시험 주소: $URL/login"
+          curl -fsS --retry 5 --retry-delay 5 --retry-all-errors --max-time 30 -o /tmp/login.html "$URL/login"
+          grep -q "로그인 하기" /tmp/login.html || { echo "로그인 화면이 아닙니다. 접속을 넘기지 않고 멈춥니다(운영은 기존 버전 그대로)."; exit 1; }
+
+      - name: 직원 접속을 새 버전으로 넘기기
+        run: gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --to-latest --quiet
+
+      # 같은 이미지로 15분 자동 가져오기 작업도 갱신한다. 전환이 끝나 작업을 지운 뒤에는 건너뛴다
+      - name: 자동 가져오기 작업 갱신
+        run: |
+          # 작업이 정말 없을 때만 건너뛴다. 권한·일시 오류는 배포 실패로 드러낸다(웹만 새 버전이 되지 않게)
+          if ! OUT="$(gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION" --format='value(name)' 2>&1)"; then
+            if echo "$OUT" | grep -qiE "NOT_FOUND|could not be found|cannot find"; then
+              echo "자동 가져오기 작업($JOB)이 없어 건너뜁니다."; exit 0
+            fi
+            echo "$OUT"; echo "자동 가져오기 작업을 확인하지 못했습니다."; exit 1
+          fi
+          CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
+          gcloud run jobs deploy "$JOB" --image="$IMAGE" --project="$PROJECT_ID" --region="$REGION" \
+            --command=node --args=dist/sync-job.cjs \
+            --set-cloudsql-instances="$CONN" \
+            --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${PROJECT_ID}-intranet-migrate,INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB_NAME}" \
+            --set-secrets="DB_PASSWORD=intranet-db-pass:latest" \
+            --service-account="intranet-sync-job@${PROJECT_ID}.iam.gserviceaccount.com" \
+            --max-retries=0 --task-timeout=60m --memory=512Mi --quiet
+
+      - name: 결과
+        run: |
+          URL="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format='value(status.url)')"
+          echo "운영 배포 완료: $URL (커밋 ${GITHUB_SHA::7})" >> "$GITHUB_STEP_SUMMARY"

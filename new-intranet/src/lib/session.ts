@@ -2,13 +2,13 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { SignJWT, jwtVerify } from "jose";
-import { getMemberByNo } from "./repo/members";
+import { getMemberByNo, sessionAlive } from "./repo/members";
 import type { Member } from "./roles";
-import { isMgmt } from "./roles";
+import { isAdminTeam, isMgmt } from "./roles";
 import { qs, safePath, stripMsg } from "./form";
+import { getSettings } from "./settings";
 
 const COOKIE = "p8_session";
-const MAX_AGE = 60 * 60 * 24; // 24시간 (옛 인트라넷과 같게)
 
 function secret(): Uint8Array {
   const s = process.env.SESSION_SECRET;
@@ -17,6 +17,8 @@ function secret(): Uint8Array {
 }
 
 export async function startSession(neoNo: number) {
+  // 로그인 유지 시간: 시스템 설정 (기본 24시간, 옛 인트라넷과 같게)
+  const MAX_AGE = (await getSettings()).sessionHours * 3600;
   const token = await new SignJWT({ no: neoNo })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -40,9 +42,11 @@ export async function currentUser(): Promise<Member | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   let no: number;
+  let iat: number;
   try {
     const { payload } = await jwtVerify(token, secret());
     no = Number(payload.no);
+    iat = Number(payload.iat) || 0;
   } catch {
     return null; // 만료·위조
   }
@@ -50,6 +54,8 @@ export async function currentUser(): Promise<Member | null> {
   // DB가 잠깐 끊긴 것은 로그아웃이 아니다: 오류로 올려 "잠시 뒤 다시" 안내가 보이게 한다
   const m = await getMemberByNo(no);
   if (!m || Number(m.neo_auth) === 0) return null;
+  // 비밀번호를 바꿨거나 로그인이 막혔던 계정: 그보다 먼저 받은 로그인은 통하지 않는다
+  if (!(await sessionAlive(m.neo_id, iat))) return null;
   return m;
 }
 
@@ -67,5 +73,12 @@ export async function requireUser(): Promise<Member> {
 export async function requireMgmt(): Promise<Member> {
   const m = await requireUser();
   if (!isMgmt(m)) redirect("/projects?error=" + encodeURIComponent("경영관리만 쓸 수 있는 메뉴입니다."));
+  return m;
+}
+
+/** 시스템 설정·변경 기록: 관리팀 계정만 (대표 포함 다른 사람은 볼 수 없다) */
+export async function requireAdminTeam(): Promise<Member> {
+  const m = await requireUser();
+  if (!isAdminTeam(m)) redirect("/projects?error=" + encodeURIComponent("관리팀만 쓸 수 있는 메뉴입니다."));
   return m;
 }

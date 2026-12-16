@@ -1,22 +1,19 @@
 "use client";
 import { useState } from "react";
+import { amountInput, tidyAmount, typedAmount, fmtAmount } from "@/lib/money";
 
-const fmt = (v: number | null | undefined) => (Number(v) || 0).toLocaleString("ko-KR");
-const init = (v: number | null | undefined, blank = "") => (v === null || v === undefined ? blank : fmt(v));
+const init = (v: number | null | undefined, blank = "") => (v === null || v === undefined ? blank : fmtAmount(v));
 
 /**
- * 숫자·쉼표만 있으면 쉼표를 다시 넣는다. 소수점이나 글자가 섞이면 적은 그대로 두고(저장은 pattern 이 막는다)
- * 조용히 지우지 않는다. 예전엔 "0.5"가 "5"로, "1.5"가 "15"로 바뀌었다.
+ * 견적 줄의 숫자 칸. 읽는 규칙은 lib/money 한 곳에 있다.
+ * 단가·실행가는 할인·환불 줄을 위해 마이너스를 받고(MINUS), 수량·일수는 0 이상만 받는다(DIGITS).
  */
-export const onDigits = (set: (s: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
-  const raw = e.target.value;
-  if (!/^[0-9,]*$/.test(raw.trim())) return set(raw);
-  const d = raw.trim().replace(/,/g, "").slice(0, 15);
-  set(d ? Number(d).toLocaleString("ko-KR") : "");
-};
-/** 숫자 칸 공통 속성: 숫자·쉼표가 아니면 브라우저가 저장을 막고 안내한다 */
-export const DIGITS = { pattern: "\\s*[0-9,]*\\s*", title: "숫자만 적어 주세요. 소수점이나 글자는 쓸 수 없습니다.", inputMode: "numeric" as const };
-const n = (s: string) => (/^[0-9,\s]*$/.test(s) ? parseInt(s.replace(/[^0-9]/g, ""), 10) || 0 : 0);
+export const onDigits = (set: (s: string) => void, neg = false) => (e: React.ChangeEvent<HTMLInputElement>) => set(tidyAmount(e.target.value, neg));
+export const DIGITS = amountInput(false);
+export const MINUS = amountInput(true);
+/** 미리보기 계산용: 읽을 수 없는 글자가 있으면 0으로 본다(저장은 막힌다) */
+export const typed = (s: string, neg = false) => typedAmount(s, neg) || 0;
+const n = typed;
 
 /**
  * 단가·수량·일수·실행가 입력과 견적가·차익 미리보기. 저장 때는 서버가 다시 계산한다.
@@ -33,18 +30,18 @@ export function AmountFields(props: {
   const [qty, setQty] = useState(v ? init(v.qty) : "1");
   const [days, setDays] = useState(v ? init(v.days) : "1");
   const [exe, setExe] = useState(v ? init(v.execute) : "");
-  const expect = n(price) * n(qty) * n(days);
-  const benefit = expect - n(exe);
+  const expect = n(price, true) * n(qty) * n(days);
+  const benefit = expect - n(exe, true);
   const req = !props.optional;
   const cells = [
-    { label: "단가", el: <input className="num" name="price" value={price} onChange={onDigits(setPrice)} size={11} required={req} {...DIGITS} aria-label={props.bare ? "단가" : undefined} /> },
+    { label: "단가", el: <input className="num" name="price" value={price} onChange={onDigits(setPrice, true)} size={11} required={req} {...MINUS} aria-label={props.bare ? "단가" : undefined} /> },
     { label: "수량", el: <input className="num" name="qty" value={qty} onChange={onDigits(setQty)} size={5} required={req} {...DIGITS} aria-label={props.bare ? "수량" : undefined} /> },
     { label: "일수", el: <input className="num" name="days" value={days} onChange={onDigits(setDays)} size={4} required={req} {...DIGITS} aria-label={props.bare ? "일수" : undefined} /> },
-    { label: "견적가", el: <input className="num calc" value={fmt(expect)} readOnly tabIndex={-1} size={12} aria-label={props.bare ? "견적가" : undefined} /> },
+    { label: "견적가", el: <input className="num calc" value={fmtAmount(expect)} readOnly tabIndex={-1} size={12} aria-label={props.bare ? "견적가" : undefined} /> },
     ...(props.withExecute
       ? [
-          { label: "실행가", el: <input className="num" name="execute" value={exe} onChange={onDigits(setExe)} size={12} {...DIGITS} aria-label={props.bare ? "실행가" : undefined} /> },
-          { label: "차익", el: <input className="num calc" value={fmt(benefit)} readOnly tabIndex={-1} size={12} aria-label={props.bare ? "차익" : undefined} /> },
+          { label: "실행가", el: <input className="num" name="execute" value={exe} onChange={onDigits(setExe, true)} size={12} {...MINUS} aria-label={props.bare ? "실행가" : undefined} /> },
+          { label: "차익", el: <input className="num calc" value={fmtAmount(benefit)} readOnly tabIndex={-1} size={12} aria-label={props.bare ? "차익" : undefined} /> },
         ]
       : []),
   ];

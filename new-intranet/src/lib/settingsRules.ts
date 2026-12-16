@@ -1,0 +1,231 @@
+/**
+ * 시스템 설정의 기본값·읽기·검사 (순수 함수, DB를 쓰지 않는다).
+ * 옛 인트라넷은 이 값들을 코드에 적어 두어(common.php의 TEAMARR·fone_admin_name, 목록 화면의 2025~2029 등)
+ * 바꾸려면 개발자가 필요했다. 새 시스템은 app_setting 표에 두고 경영관리가 화면에서 바꾼다.
+ */
+import { MGMT_SUBTEAMS, SUBTEAMS } from "./roles";
+import { DEFAULT_PAY_DATE_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
+import { checkTaxRules, defaultRuleFor, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
+import { josa } from "./josa";
+
+/** 메일 서버 포트로 쓸 수 있는 값 (점검 ⑨: 아무 포트로나 접속해 보는 데 쓰이지 않게) */
+export const MAIL_PORTS = [587, 465, 25] as const;
+export const isMailPort = (n: number) => (MAIL_PORTS as readonly number[]).includes(n);
+
+export type Settings = {
+  /** 목록 년도 칸의 첫 해. null = 자료가 있는 해부터 */
+  yearFrom: number | null;
+  /** 목록 년도 칸의 마지막 해. null = 내년 */
+  yearTo: number | null;
+  /** 기획실 팀 목록 (대표·관리팀은 고정) */
+  teams: string[];
+  /** 결재 기록이 없는 옛 지급요청서의 결재란 이름. "" = 지금 관리팀·대표 역할인 직원 이름 */
+  signAdmin: string;
+  signCeo: string;
+  /** 세금 구분과 구분별 계산식 (지급요청서의 「세금」 칸) */
+  taxRules: TaxRule[];
+  /** taxRules 의 이름만 뽑은 목록 (읽기 전용, 따로 저장하지 않는다) */
+  taxOptions: string[];
+  /** 저장된 세금 구분을 읽지 못해 기본값으로 계산 중이면 그 까닭 (읽기 전용. 점검 D-11: 화면에 경고) */
+  taxRulesBroken: string;
+  /** 지급요청서에서 지급희망일을 적을 때 고르는 사유 (끝에 「기타(직접 입력)」이 늘 붙는다) */
+  payDateReasons: string[];
+  /** 지급요청을 반려할 때 고르는 사유 */
+  rejectReasons: string[];
+  mailOn: boolean;
+  mailPrefix: string;
+  smtpHost: string;
+  smtpPort: number;
+  smtpUser: string;
+  smtpPass: string;
+  mailFrom: string;
+  /** 반려 메일 본문에 넣는 인트라넷 주소. "" = 넣지 않음 */
+  siteUrl: string;
+  sessionHours: number;
+  passMin: number;
+  perProjects: number;
+  perPayments: number;
+  perCards: number;
+  perPartners: number;
+  /** 변경 기록 한 쪽 줄 수 */
+  perAudit: number;
+  siteName: string;
+};
+
+export const DEFAULT_TAX = ["없음", "부가세", "원천징수세액(당사자)", "원천징수세액(Client)", "도우미 세액징수", OTHER_INCOME];
+export const DEFAULT_TAX_RULES: TaxRule[] = DEFAULT_TAX.map(defaultRuleFor);
+
+export const DEFAULTS: Settings = {
+  yearFrom: null,
+  yearTo: null,
+  teams: [...SUBTEAMS],
+  signAdmin: "",
+  signCeo: "",
+  taxRules: DEFAULT_TAX_RULES,
+  taxOptions: DEFAULT_TAX,
+  taxRulesBroken: "",
+  payDateReasons: DEFAULT_PAY_DATE_REASONS,
+  rejectReasons: DEFAULT_REJECT_REASONS,
+  mailOn: true,
+  mailPrefix: "[PLANT8 인트라넷]",
+  smtpHost: "",
+  smtpPort: 587,
+  smtpUser: "",
+  smtpPass: "",
+  mailFrom: "",
+  siteUrl: "",
+  sessionHours: 24,
+  passMin: 4,
+  perProjects: 20,
+  perPayments: 20,
+  perCards: 20,
+  perPartners: 30,
+  perAudit: 50,
+  siteName: "PLANT8",
+};
+
+/** 화면에 값을 되돌려 보여 주지 않고, 변경 기록에도 남기지 않는 키 */
+export const SECRET_KEYS = new Set(["smtpPass"]);
+
+const intIn = (v: string | undefined, min: number, max: number): number | null => {
+  if (v === undefined || !/^\d{1,6}$/.test(v.trim())) return null;
+  const n = Number(v.trim());
+  return n >= min && n <= max ? n : null;
+};
+
+function listOf(v: string | undefined): string[] | null {
+  if (v === undefined) return null;
+  try {
+    const a: unknown = JSON.parse(v);
+    if (!Array.isArray(a)) return null;
+    const out = a.map((x) => String(x ?? "").trim()).filter(Boolean);
+    return out.length ? [...new Set(out)] : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 빈 목록도 저장된 값으로 인정한다 (사유를 모두 지우고 「기타」만 쓰는 경우) */
+function listOrEmpty(v: string | undefined): string[] | null {
+  if (v === undefined) return null;
+  try {
+    const a: unknown = JSON.parse(v);
+    return Array.isArray(a) ? [...new Set(a.map((x) => String(x ?? "").trim()).filter(Boolean))] : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 세금 구분 읽기. 계산식을 저장한 적이 없으면 예전에 저장한 이름 목록(taxOptions)에 기본 식을 붙이고,
+ * 「기타소득」이 없으면 더한다 (사용자 요청 2026-11-25). 저장된 식이 틀렸으면 기본값으로 돌아간다.
+ */
+function taxRulesOf(raw: Record<string, string>): { rules: TaxRule[]; broken: string } {
+  if (raw.taxRules !== undefined) {
+    let why = "";
+    try {
+      const list = rulesOf(JSON.parse(raw.taxRules));
+      why = list ? checkTaxRules(list, false) : "저장된 값의 모양이 맞지 않습니다.";
+      if (list && !why) return { rules: list, broken: "" };
+    } catch {
+      why = "저장된 값을 읽을 수 없습니다.";
+    }
+    // 관리팀이 바꾼 세율 대신 기본 세율로 금액이 나가지 않게 알린다 (점검 D-11)
+    console.error(`[설정] 세금 구분을 읽지 못해 기본값으로 계산함: ${why}`);
+    return { rules: DEFAULT_TAX_RULES, broken: why };
+  }
+  const names = listOf(raw.taxOptions);
+  if (!names) return { rules: DEFAULT_TAX_RULES, broken: "" };
+  const list = (names.includes(OTHER_INCOME) ? names : [...names, OTHER_INCOME]).map(defaultRuleFor);
+  return checkTaxRules(list, false) ? { rules: DEFAULT_TAX_RULES, broken: "" } : { rules: list, broken: "" };
+}
+
+/** DB에 저장된 글자 값 → 설정. 없거나 읽을 수 없는 값은 기본값(화면이 깨지지 않게). */
+export function parseSettings(raw: Record<string, string>): Settings {
+  const d = DEFAULTS;
+  const s = (k: keyof Settings) => raw[k];
+  const { rules: taxRules, broken: taxRulesBroken } = taxRulesOf(raw);
+  const siteName = (s("siteName") ?? "").trim() || d.siteName;
+  return {
+    yearFrom: intIn(s("yearFrom"), 2000, 2100),
+    yearTo: intIn(s("yearTo"), 2000, 2100),
+    teams: listOf(s("teams")) ?? d.teams,
+    signAdmin: s("signAdmin") ?? d.signAdmin,
+    signCeo: s("signCeo") ?? d.signCeo,
+    taxRules,
+    taxOptions: taxRules.map((r) => r.name),
+    taxRulesBroken,
+    payDateReasons: listOrEmpty(s("payDateReasons")) ?? d.payDateReasons,
+    rejectReasons: listOrEmpty(s("rejectReasons")) ?? d.rejectReasons,
+    mailOn: s("mailOn") === undefined ? d.mailOn : s("mailOn") !== "N",
+    // 머리말을 따로 저장한 적이 없으면 화면 이름을 따라간다 (화면 이름만 바꾸고 메일 제목은 옛 이름으로 나가지 않게)
+    mailPrefix: s("mailPrefix") ?? `[${siteName} 인트라넷]`,
+    smtpHost: s("smtpHost") ?? d.smtpHost,
+    smtpPort: intIn(s("smtpPort"), 1, 65535) ?? d.smtpPort,
+    smtpUser: s("smtpUser") ?? d.smtpUser,
+    smtpPass: s("smtpPass") ?? d.smtpPass,
+    mailFrom: s("mailFrom") ?? d.mailFrom,
+    siteUrl: /^https?:\/\/[^\s]+$/.test(s("siteUrl") ?? "") ? (s("siteUrl") as string).replace(/\/+$/, "") : d.siteUrl,
+    sessionHours: intIn(s("sessionHours"), 1, 720) ?? d.sessionHours,
+    passMin: intIn(s("passMin"), 4, 32) ?? d.passMin,
+    perProjects: intIn(s("perProjects"), 5, 200) ?? d.perProjects,
+    perPayments: intIn(s("perPayments"), 5, 200) ?? d.perPayments,
+    perCards: intIn(s("perCards"), 5, 200) ?? d.perCards,
+    perPartners: intIn(s("perPartners"), 5, 200) ?? d.perPartners,
+    perAudit: intIn(s("perAudit"), 5, 200) ?? d.perAudit,
+    siteName,
+  };
+}
+
+/** 설정 → DB에 저장할 글자 값 */
+export function encodeSetting(k: keyof Settings, v: Settings[keyof Settings]): string {
+  if (Array.isArray(v)) return JSON.stringify(v);
+  if (typeof v === "boolean") return v ? "Y" : "N";
+  return v === null ? "" : String(v);
+}
+
+/** 한 줄에 하나씩 적은 목록 → 배열 (빈 줄·앞뒤 공백·중복 제거) */
+export function linesOf(v: string): string[] {
+  return [...new Set(v.split(/\r?\n/).map((x) => x.trim()).filter(Boolean))];
+}
+
+/** 팀 이름으로 쓸 수 없는 말: 대표·관리팀은 고정 팀이고 admin·ceo는 결재 역할 값이다 */
+const RESERVED_TEAM = new Set<string>([...MGMT_SUBTEAMS, "경영관리", "기획실", "admin", "ceo", "common"]);
+
+/** 팀 목록 검사. 문제가 있으면 안내 문구, 없으면 "" */
+export function checkTeams(teams: string[]): string {
+  if (!teams.length) return "팀을 하나 이상 적어 주세요.";
+  if (teams.length > 30) return "팀은 30개까지 둘 수 있습니다.";
+  // DB는 대소문자를 가리지 않고 비교하므로 Brand·BRAND는 같은 팀이 된다(목록과 상세 권한이 어긋남. 검토 12-16)
+  const low = new Map<string, string>();
+  for (const t of teams) {
+    const k = t.toLowerCase();
+    if (low.has(k)) return `「${low.get(k)}」${josa(String(low.get(k)), "과와")} 「${t}」${josa(String(t), "은는")} 대소문자만 달라 같은 팀으로 봅니다. 하나만 적어 주세요.`;
+    low.set(k, t);
+  }
+  for (const t of teams) {
+    if (t.length > 20) return `팀 이름 「${t}」${josa(String(t), "이가")} 너무 깁니다. 20자 안으로 적어 주세요.`;
+    if (RESERVED_TEAM.has(t)) return `「${t}」${josa(String(t), "은는")} 팀 이름으로 쓸 수 없습니다. (대표·관리팀은 이미 고정으로 들어 있습니다)`;
+    if (/[,<>"'%]/.test(t)) return `팀 이름 「${t}」에 쓸 수 없는 기호가 있습니다. (, < > " ' % 제외)`;
+  }
+  return "";
+}
+
+/**
+ * 목록 년도 칸.
+ *   - 설정의 첫 해~마지막 해는 이어서 나온다. 정하지 않은 쪽은 올해 / 내년. 올해는 항상 들어간다.
+ *   - 자료(프로젝트)가 있는 해는 마지막 해보다 뒤라도 나온다 (내후년 행사·이월한 프로젝트를 고를 수 있어야 한다).
+ *   - 첫 해를 정하지 않았으면 그보다 앞선 해는 자료가 있는 해만 나온다 (자료 없는 빈 해가 끼지 않게).
+ *   - 지금 보고 있는 해(picked)는 칸에 없어도 넣는다 (칸이 「전체」로 잘못 보이지 않게).
+ */
+export function yearList(s: Pick<Settings, "yearFrom" | "yearTo">, thisYear: number, dataYears: number[], picked?: string | number | null): string[] {
+  const from = Math.min(s.yearFrom ?? thisYear, thisYear);
+  const to = Math.max(s.yearTo ?? thisYear + 1, thisYear);
+  const set = new Set<number>(Array.from({ length: to - from + 1 }, (_, i) => from + i));
+  for (const y of dataYears) if (Number.isInteger(y) && y >= 2000 && y <= 2100 && (y > to || (y < from && s.yearFrom === null))) set.add(y);
+  const p = Number(picked);
+  if (picked !== null && picked !== undefined && /^\d{4}$/.test(String(picked)) && p >= 2000 && p <= 2100) set.add(p);
+  return [...set].sort((a, b) => a - b).map(String);
+}
+
+export const allSubteamsOf = (s: Pick<Settings, "teams">): string[] => [...MGMT_SUBTEAMS, ...s.teams];

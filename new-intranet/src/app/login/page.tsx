@@ -2,11 +2,13 @@ import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/session";
 import { safePath, sp } from "@/lib/form";
 import { loginAction } from "./actions";
+import { homePath } from "@/lib/device";
+import { WidthHint } from "@/components/WidthHint";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = sp(await searchParams);
   const next = safePath(q.next, "");
-  if (await currentUser()) redirect(next || "/projects");
+  if (await currentUser()) redirect(next || (await homePath()));
   return (
     <div className="login">
       <form action={loginAction}>
@@ -17,9 +19,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </div>
         )}
         <input type="hidden" name="next" value={next} />
-        <label htmlFor="id">ID</label>
+        <WidthHint />
+        <label htmlFor="id">아이디</label>
         <input id="id" name="id" autoComplete="username" required autoFocus maxLength={45} />
-        <label htmlFor="pass">PW</label>
+        <label htmlFor="pass">비밀번호</label>
         <input id="pass" name="pass" type="password" autoComplete="current-password" required />
         <button type="submit">로그인 하기</button>
       </form>

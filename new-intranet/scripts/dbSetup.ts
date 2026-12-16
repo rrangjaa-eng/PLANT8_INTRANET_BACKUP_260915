@@ -1,20 +1,13 @@
 /** migrate.ts와 sync-job.ts가 함께 쓰는 DB 준비 단계. */
-import fs from "node:fs";
 import path from "node:path";
 import bcrypt from "bcryptjs";
-import { exec, rows } from "../src/lib/db";
+import { pool, rows } from "../src/lib/db";
+import { applySchema } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
 
-/** sql/ 폴더의 새 표 정의를 적용한다(CREATE TABLE IF NOT EXISTS라 여러 번 돌려도 된다). */
+/** sql/ 폴더의 새 표 정의를 적용한다. 서버가 처음 DB를 쓸 때 하는 것과 같은 함수다(src/lib/schema). */
 export async function applyAppTables(log = console.log) {
-  const dir = path.join(__dirname, "..", "sql");
-  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".sql")).sort()) {
-    const sql = fs.readFileSync(path.join(dir, f), "utf8");
-    for (const stmt of sql.split(/;\s*$/m).map((s) => s.trim()).filter((s) => s && !/^(--[^\n]*\n?)+$/.test(s))) {
-      await exec(stmt);
-    }
-    log(`적용: ${f}`);
-  }
+  await applySchema((sql) => pool().query(sql), log, path.join(__dirname, "..", "sql"));
 }
 
 /**

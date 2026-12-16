@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Cloud Shell에서 실행: 옛 인트라넷 DB를 15분마다 새 Cloud SQL로 옮기는 주기 동기화를 만든다.
+# Cloud Shell에서 실행: 예전 인트라넷 DB에서 "바뀐 것만" 15분마다 새 Cloud SQL에 반영하는 자동 가져오기를 만든다.
+# 새 인트라넷에서 입력한 자료와 구버전(cafe24) 자료는 지우지 않는다(scripts/syncMerge.ts).
 # AWS 설정(RDS·보안 그룹·DB 계정)은 바꾸지 않는다. EC2에는 cron 하나만 설치한다(붙여넣기 한 번).
-#   bash deploy/setup-sync.sh <PROJECT_ID>
+#   bash deploy/setup-sync.sh <PROJECT_ID>              # 처음 만들기·다시 만들기
+#   bash deploy/setup-sync.sh <PROJECT_ID> --job-only   # 작업 코드만 다시 올리기(EC2는 그대로)
+#   bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 좁히기(예전 Cloud SQL 관리자 권한을 뗌, EC2는 그대로)
 # 먼저 setup-gcp.sh로 DB와 서비스가 만들어져 있어야 한다. 여러 번 돌려도 된다(돌릴 때마다 EC2 키가 새로 바뀌므로
-# EC2 명령도 다시 붙여 넣어야 한다). 넘어가는 날 끄기: bash deploy/stop-sync.sh <PROJECT_ID>
+# EC2 명령도 다시 붙여 넣어야 한다). 끄기: bash deploy/stop-sync.sh <PROJECT_ID>, 넘어가는 날: bash deploy/cutover.sh <PROJECT_ID>
 #
 # 흐름: EC2 cron(매 0·15·30·45분) 덤프 → 바뀐 경우만 받는 곳(Cloud Run 서비스 plant8-intranet-sync-upload)에 토큰으로 업로드
 #       → 받는 곳이 버킷 sync/에 새 파일로 저장(이 조직은 서비스 계정 키·HMAC 키 생성을 막아 두어 EC2에 키를 줄 수 없음)
-#       → Cloud Scheduler(매 5·20·35·50분) → Cloud Run 작업 plant8-intranet-sync가 가져오기·해시 갱신·지문 대조
+#       → Cloud Scheduler(매 5·20·35·50분) → Cloud Run 작업 plant8-intranet-sync가 받기·지문 대조·바뀐 것만 반영
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
 REGION="${REGION:-asia-northeast3}"; INSTANCE="${INSTANCE:-plant8-intranet-db}"
@@ -28,15 +31,75 @@ retry() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "$@" && return 0; ech
 gcloud config set project "$PROJECT_ID" >/dev/null
 gcloud sql instances describe "$INSTANCE" >/dev/null 2>&1 || { echo "Cloud SQL($INSTANCE)이 없습니다. 먼저 setup-gcp.sh를 실행하세요."; exit 1; }
 
-step "1/6 API·버킷 보관 기간(동기화 덤프 2일, 설치 스크립트 1일 뒤 자동 삭제)"
-gcloud services enable cloudscheduler.googleapis.com run.googleapis.com iam.googleapis.com iamcredentials.googleapis.com >/dev/null
+# 가져오기 작업 계정 권한: 작업 계정이 Cloud SQL API로 하는 일은 덤프 가져오기·전환 전 백업·그 진행 확인뿐이다. 관리자 역할(인스턴스 삭제까지 가능) 대신
+# 이 네 권한만 담은 전용 역할을 준다(2026-12-16 점검 C-13). cloudsql.editor에는 가져오기 권한이 없어 쓸 수 없다.
+# 접속(소켓)은 cloudsql.client로 한다. 되돌리기: 아래 remove 대신 add-iam-policy-binding ... --role=roles/cloudsql.admin
+JOB_ROLE=intranetSyncJob
+JOB_PERMS=cloudsql.instances.get,cloudsql.instances.import,cloudsql.backupRuns.create,cloudsql.backupRuns.get
+job_role() {
+  if gcloud iam roles describe "$JOB_ROLE" --project="$PROJECT_ID" >/dev/null 2>&1; then
+    gcloud iam roles update "$JOB_ROLE" --project="$PROJECT_ID" --permissions="$JOB_PERMS" --stage=GA --quiet >/dev/null
+  else
+    gcloud iam roles create "$JOB_ROLE" --project="$PROJECT_ID" --title="새 인트라넷 가져오기 작업(Cloud SQL 가져오기·백업만)" \
+      --permissions="$JOB_PERMS" --stage=GA >/dev/null
+  fi
+  for ROLE in "projects/${PROJECT_ID}/roles/${JOB_ROLE}" roles/cloudsql.client; do
+    retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$JOB_SA" --role="$ROLE" --condition=None >/dev/null
+  done
+  # 예전에 준 관리자 역할은 새 역할이 퍼진 뒤에 뗀다(없으면 넘어감). 바로 떼면 그 사이 도는 회차가 권한 없음으로 실패할 수 있다
+  if gcloud projects get-iam-policy "$PROJECT_ID" --flatten="bindings[].members" --filter="bindings.role=roles/cloudsql.admin AND bindings.members=serviceAccount:$JOB_SA" --format="value(bindings.role)" 2>/dev/null | grep -q .; then
+    echo "  새 권한이 퍼지도록 2분 기다린 뒤 예전 관리자 권한을 뗍니다"; sleep 120
+  fi
+  gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$JOB_SA" --role=roles/cloudsql.admin --all >/dev/null 2>&1 || true
+  # 떼지 못했으면(권한 부족 등) 완료라고 하지 않는다
+  local LEFT_ADMIN
+  if ! LEFT_ADMIN="$(gcloud projects get-iam-policy "$PROJECT_ID" --flatten="bindings[].members" --filter="bindings.role=roles/cloudsql.admin AND bindings.members=serviceAccount:$JOB_SA" --format="value(bindings.role)")"; then
+    echo "권한 목록을 읽지 못해 예전 관리자 권한을 뗐는지 확인하지 못했습니다. 프로젝트 소유자 계정으로 다시 실행해 주세요."; exit 1
+  fi
+  if [ -n "$LEFT_ADMIN" ]; then
+    echo "예전 관리자 권한(roles/cloudsql.admin)을 떼지 못했습니다. 프로젝트 소유자 계정으로 다시 실행해 주세요."; exit 1
+  fi
+}
+if [ "${2:-}" = "--role-only" ]; then
+  gcloud iam service-accounts describe "$JOB_SA" >/dev/null 2>&1 || { echo "작업 계정이 아직 없습니다. --role-only 없이 먼저 실행하세요."; exit 1; }
+  step "가져오기 작업 계정 권한 좁히기"
+  job_role
+  echo; echo "완료: 다음 회차(매시 5·20·35·50분) 기록이 「확인」으로 남는지 화면(시스템 설정 > 자료 가져오기·전환)에서 확인하세요."
+  exit 0
+fi
+
+# 버킷 보관 기간. 옛 비밀번호·계좌가 든 덤프가 기한 없이 남지 않게 한다(구버전 자료 cafe24/import.sql.keep은 이름 끝이 달라 지우지 않는다)
+set_lifecycle() {
 cat > /tmp/lifecycle.json <<'JSON'
 {"rule": [
   {"action": {"type": "Delete"}, "condition": {"age": 2, "matchesPrefix": ["sync/"]}},
-  {"action": {"type": "Delete"}, "condition": {"age": 1, "matchesPrefix": ["install/", "ec2-dump-upload_"]}}
+  {"action": {"type": "Delete"}, "condition": {"age": 1, "matchesPrefix": ["install/", "ec2-dump-upload_"]}},
+  {"action": {"type": "Delete"}, "condition": {"age": 30, "matchesSuffix": [".sql.gz", ".sql", ".fingerprint.txt"]}}
 ]}
 JSON
 gcloud storage buckets update "$BUCKET" --lifecycle-file=/tmp/lifecycle.json >/dev/null
+}
+deploy_job() {
+  gcloud run jobs deploy "$JOB" --source "$APP_DIR" --region="$REGION" \
+    --command=node --args=dist/sync-job.cjs \
+    --set-cloudsql-instances="$CONN" \
+    --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${BUCKET_NAME},INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
+    --set-secrets="DB_PASSWORD=intranet-db-pass:latest" \
+    --service-account="$JOB_SA" --max-retries=0 --task-timeout=60m --memory=512Mi --quiet
+}
+# 작업 코드만 다시 올리기(화면 「전환」 같은 새 기능 반영). 토큰·EC2 설치는 건드리지 않아 EC2에 다시 붙여 넣을 것이 없다
+if [ "${2:-}" = "--job-only" ]; then
+  gcloud run jobs describe "$JOB" --region="$REGION" >/dev/null 2>&1 || { echo "작업($JOB)이 아직 없습니다. --job-only 없이 먼저 실행하세요."; exit 1; }
+  step "동기화 작업 코드만 다시 올리기(빌드 5~10분)"
+  set_lifecycle || echo "  (버킷 보관 기간은 바꾸지 못했습니다. 작업 배포는 계속합니다)"
+  deploy_job
+  echo; echo "완료: 다음 회차(매시 5·20·35·50분)부터 새 코드로 돕니다."
+  exit 0
+fi
+
+step "1/6 API·버킷 보관 기간(동기화 덤프 2일, 설치 스크립트 1일, 처음 옮길 때 쓴 덤프는 30일 뒤 자동 삭제)"
+gcloud services enable cloudscheduler.googleapis.com run.googleapis.com iam.googleapis.com iamcredentials.googleapis.com >/dev/null
+set_lifecycle
 
 step "2/6 받는 곳 계정: 버킷의 sync/ 아래에 새 파일 만들기만 가능(읽기·덮어쓰기·삭제 불가) + 업로드 토큰"
 gcloud iam service-accounts describe "$EC2_SA" >/dev/null 2>&1 \
@@ -55,21 +118,14 @@ retry gcloud secrets add-iam-policy-binding intranet-sync-upload-token --member=
 step "3/6 동기화 작업 계정 권한"
 gcloud iam service-accounts describe "$JOB_SA" >/dev/null 2>&1 \
   || gcloud iam service-accounts create intranet-sync-job --display-name="새 인트라넷 주기 동기화 작업" >/dev/null
-for ROLE in roles/cloudsql.admin roles/cloudsql.client; do
-  retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$JOB_SA" --role="$ROLE" --condition=None >/dev/null
-done
+job_role
 retry gcloud secrets add-iam-policy-binding intranet-db-pass --member="serviceAccount:$JOB_SA" --role=roles/secretmanager.secretAccessor >/dev/null
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$JOB_SA" --role=roles/storage.objectAdmin --condition=None >/dev/null
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
 
 step "4/6 동기화 작업·받는 곳 배포(빌드 5~10분)"
-gcloud run jobs deploy "$JOB" --source "$APP_DIR" --region="$REGION" \
-  --command=node --args=dist/sync-job.cjs \
-  --set-cloudsql-instances="$CONN" \
-  --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${BUCKET_NAME},INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
-  --set-secrets="DB_PASSWORD=intranet-db-pass:latest" \
-  --service-account="$JOB_SA" --max-retries=0 --task-timeout=20m --memory=512Mi --quiet
+deploy_job
 IMAGE="$(gcloud run jobs describe "$JOB" --region="$REGION" --format='value(spec.template.spec.template.spec.containers[0].image)')"
 # 받는 곳: 같은 이미지. EC2는 Google 계정이 없어 공개 주소로 받고, 토큰이 맞을 때만 저장한다
 gcloud run deploy "$UPLOAD_SVC" --image="$IMAGE" --region="$REGION" \

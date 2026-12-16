@@ -3,19 +3,14 @@
  * 새 시스템은 버튼을 그릴 때와 서버에서 실행할 때 같은 함수를 쓴다.
  * 근거: Project.php list(), views/payment/index.php, Confirm_m.php, Payment_m.php, Card.php
  */
-import { isAdminTeam, isCeo, isMgmt, requestLevel, type Member } from "./roles";
+import { toInt } from "./money";
+import { autoPassLevel, CEO_SUBTEAM, isAdminTeam, isCeo, isMgmt, type Member } from "./roles";
 
 const yes = (v: string | null | undefined) => (v ?? "").trim() === "Y";
 
 /* ───────── 금액 계산 (옛 regist.js sumexe/tobenefit, 서버에서 다시 계산) ───────── */
 
-export function toInt(v: unknown): number {
-  if (typeof v === "number") return Number.isFinite(v) ? Math.trunc(v) : 0;
-  const t = String(v ?? "").replace(/[^0-9-]/g, "");
-  if (!t || t === "-") return 0;
-  const n = parseInt(t, 10);
-  return Number.isFinite(n) ? n : 0;
-}
+export { toInt };
 
 export function lineAmounts(input: { price: unknown; qty: unknown; days: unknown; execute?: unknown }) {
   const price = toInt(input.price);
@@ -26,12 +21,32 @@ export function lineAmounts(input: { price: unknown; qty: unknown; days: unknown
   return { price, qty, days, expect, execute, benefit: expect - execute };
 }
 
-/** 수익률: (견적 − 실행) / 견적 × 100. 옛 화면처럼 0 이하이면 0으로 둔다. */
-export function profitRate(expect: number, execute: number): number {
-  const b = expect - execute;
-  if (b > 0 && expect > 0) return (b / expect) * 100;
-  return 0;
+/**
+ * 줄의 매출이익: 견적가 − 실행가. 줄 칸·합계·완료보고서가 모두 이 값을 쓴다 (점검 B-03).
+ * 옛 줄 가운데는 저장된 매출이익(quo_benefit)이 이와 다른 것이 있는데, 그 값은 DB에 그대로 두고 화면에는 쓰지 않는다.
+ */
+export const lineBenefit = (l: { quo_expect: unknown; quo_execute: unknown }) => toInt(l.quo_expect ?? 0) - toInt(l.quo_execute ?? 0);
+
+/**
+ * 수익률: (견적 − 실행) / 견적 × 100. 실행가가 견적보다 크면 음수(손해)다.
+ * 견적 금액이 0 이하이면 셈할 수 없으므로 null (화면에는 「—」).
+ * (옛 화면은 손해와 견적 0을 모두 0.00%로 보여 손해 난 프로젝트를 가릴 수 없었다. 2026-12-03 고침)
+ */
+export function profitRate(expect: number, execute: number): number | null {
+  if (!(expect > 0)) return null;
+  return ((expect - execute) / expect) * 100;
 }
+
+/** 화면에 보이는 수익률 글자: 12.34% · -57.58% · — */
+export function rateText(expect: number, execute: number): string {
+  const r = profitRate(expect, execute);
+  if (r === null) return "—";
+  const t = r.toFixed(2);
+  return (t === "-0.00" ? "0.00" : t) + "%";
+}
+
+/** 손해(실행가가 견적보다 큼)인가. 화면에서 수익률을 붉게 보일 때 쓴다 */
+export const isLoss = (expect: number, execute: number) => expect > 0 && execute > expect;
 
 /* ───────── 프로젝트 4단 승인 ───────── */
 
@@ -47,20 +62,29 @@ export type ProjectAction = "manager" | "leader" | "admin" | "ceo" | "ceoCancel"
 
 /**
  * 프로젝트 승인 버튼. projectLeaderId = 그 프로젝트 담당 팀의 팀장(공통 프로젝트도 담당 팀 팀장만 승인).
- * 순서: 담당 승인요청 → 팀장 → 관리팀 → 대표. 담당 팀에 팀장이 없으면 팀장 단계는 건너뛴다.
+ * 순서: 담당 승인요청 → 팀장 → 관리팀 → 대표.
+ * 담당 팀에 팀장이 없으면 팀장 단계에서 멈춘다: 관리팀이 건너뛰어 승인할 수 없고, 직원현황에서 팀장을 지정해야 이어진다
+ * (페이먼트가 팀장 없이는 올라가지 않는 것과 같게 맞춤. 사용자 결정 2026-12-10). 승인요청을 막는 것은 projectApprove 가 한다.
+ * writerGone: 등록자가 차단됐거나 이 프로젝트를 볼 수 없게 된 경우. 이때만 담당 팀 팀장·관리팀이 대신 승인요청한다.
  */
-export function projectActions(m: Member, p: ProjectFlags, projectLeaderId: string | null): ProjectAction[] {
+export function projectActions(m: Member, p: ProjectFlags, projectLeaderId: string | null, writerGone = false): ProjectAction[] {
   const out: ProjectAction[] = [];
   const mgr = yes(p.confirm_manager);
   const kj = yes(p.confirm_kuckjang);
   const adm = yes(p.confirm_admin);
-  if ((p.writeid ?? "").trim() === m.neo_id && !mgr) out.push("manager");
+  // 관리팀인지는 다른 화면과 같은 기준(roles.isAdminTeam: 팀 칸이 「관리팀」 또는 「경영관리」)으로 본다
+  const adminTeam = isAdminTeam(m);
+  if (!mgr && ((p.writeid ?? "").trim() === m.neo_id || (writerGone && (projectLeaderId === m.neo_id || adminTeam)))) out.push("manager");
   if (projectLeaderId === m.neo_id && mgr && !kj && !adm) out.push("leader");
-  if ((m.neo_subteam ?? "").trim() === "관리팀" && mgr && !adm && (kj || !projectLeaderId)) out.push("admin");
+  if (adminTeam && mgr && !adm && kj) out.push("admin");
   if (isCeo(m) && adm && !yes(p.confirm_ceo)) out.push("ceo");
   if (isCeo(m) && adm && yes(p.confirm_ceo)) out.push("ceoCancel");
   return out;
 }
+
+/** 팀장 단계에서 멈춰 있는 프로젝트인가: 승인요청은 됐는데 담당 팀에 팀장이 없다. 화면이 「팀장 없음」을 알릴 때 쓴다 */
+export const stuckNoLeader = (p: ProjectFlags, projectLeaderId: string | null) =>
+  !projectLeaderId && yes(p.confirm_manager) && !yes(p.confirm_kuckjang) && !yes(p.confirm_admin);
 
 /** 프로젝트 내용 수정: 관리팀·대표 승인이 끝나면 경영관리만 (계산서 입력 등) */
 export function canEditProject(m: Member, p: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">): boolean {
@@ -100,6 +124,15 @@ export function lineEditable(line: { pay_status: string | null }, project: Pick<
   return st === LINE_STATUS.registered || st === "페이먼트" || st === LINE_STATUS.draft || REJECTED_LINE.includes(st);
 }
 
+/**
+ * 승인이 끝난 프로젝트의 줄은 고칠 수 없다. 그런데 업체명이 비었거나 업체 등록의 이름과 달라지면 지급요청도 올릴 수 없으므로,
+ * 경영관리가 업체명만 고칠 수 있다. (아직 지급요청서를 쓰지 않은 줄만. 다른 칸은 바꾸지 않는다)
+ */
+export function canFixCompany(m: Member, line: { pay_status: string | null }, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) {
+  const st = (line.pay_status ?? LINE_STATUS.registered).trim();
+  return isMgmt(m) && projectLocked(project) && (st === LINE_STATUS.registered || st === "페이먼트");
+}
+
 /* ───────── 지급요청 3단 결재 ───────── */
 
 export type PaymentFlags = {
@@ -109,6 +142,8 @@ export type PaymentFlags = {
   REQ_ADMIN: string | null;
   REQ_CEO: string | null;
   PAY_STATUS: string | null;
+  /** 작성자가 지금 속한 팀의 팀장 (조회할 때 채운다). 팀장이 바뀌어도 대기 중인 요청을 새 팀장이 결재할 수 있게 한다 */
+  leader_now?: string | null;
 };
 
 export type PaymentAction =
@@ -129,22 +164,31 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   // 팀장 승인이 난 건이 있어 REQ_MANAGER도 함께 본다.
   const requested = yes(p.PAY_STATUS) || mgr;
 
-  if (requested && (p.REQ_MANAGER_ID ?? "").trim() === m.neo_id) {
+  // 팀장 결재 전이면 작성자의 지금 팀장이, 팀장 승인 뒤에는 승인한 팀장이 이 건의 팀장이다
+  const leaderId = ((!mgr && p.leader_now) || p.REQ_MANAGER_ID || "").trim();
+  // 관리팀·대표가 먼저 승인한 건은 팀장 단계가 지난 것으로 본다 (끝난 결재를 팀장이 뒤늦게 뒤집지 못하게)
+  if (requested && leaderId === m.neo_id && !adm && !ceo) {
     // 팀장은 승인 전에도 사유를 적어 반려할 수 있다 (예전엔 승인한 뒤에만 반려 가능)
     if (!mgr) out.push("leaderApprove", "leaderReject");
-    else if (!adm) out.push("leaderReject");
+    else out.push("leaderReject");
   }
+  const writer = (p.pay_wirteid ?? "").trim() === m.neo_id;
   if (requested && isAdminTeam(m) && !ceo) {
-    if (!adm) out.push("adminApprove");
+    // 자기 건은 관리팀 승인을 하지 않는다 (팀장 결재를 건너뛰고 스스로 대표 단계로 보내지 못하게). 반려(되돌리기)는 그대로 둔다
+    if (!adm && !writer) out.push("adminApprove");
     // 새 기능(10-23 결정): 관리팀은 승인 전에도 사유를 적어 반려할 수 있다
     out.push("adminReject");
   }
-  if (requested && isCeo(m) && adm) out.push(ceo ? "ceoReset" : "ceoApprove");
+  // 대표는 승인하지 않고 바로 반려할 수도 있다 (ceoReset: 승인 전이면 반려, 승인 뒤면 승인 취소)
+  if (requested && isCeo(m) && adm) {
+    if (!ceo) out.push("ceoApprove");
+    out.push("ceoReset");
+  }
 
-  const sub = (m.neo_subteam ?? "").trim();
-  if (sub === "관리팀" || sub === "대표") {
+  // 삭제 권한도 승인 권한과 같은 함수로 가린다 (팀 칸이 「경영관리」인 계정 포함)
+  if (isAdminTeam(m) || isCeo(m)) {
     if (!ceo) out.push("delete");
-  } else if ((p.pay_wirteid ?? "").trim() === m.neo_id && !mgr) {
+  } else if (writer && !mgr && !adm && !ceo) {
     out.push("delete");
   }
   return out;
@@ -160,7 +204,8 @@ export function paymentTransition(action: Exclude<PaymentAction, "delete">): {
     case "leaderApprove":
       return { set: { REQ_MANAGER: "Y" }, lineStatus: LINE_STATUS.leader, needsReason: false };
     case "leaderReject":
-      return { set: { REQ_MANAGER: "N", PAY_STATUS: "R" }, lineStatus: LINE_STATUS.leaderRejected, needsReason: true };
+      // 반려는 어느 단계든 모든 승인을 함께 푼다. 작성자가 고쳐서 처음부터 다시 올린다
+      return { set: { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" }, lineStatus: LINE_STATUS.leaderRejected, needsReason: true };
     case "adminApprove":
       return { set: { REQ_ADMIN: "Y" }, lineStatus: LINE_STATUS.admin, needsReason: false };
     case "adminReject":
@@ -180,13 +225,15 @@ export function paymentTransition(action: Exclude<PaymentAction, "delete">): {
   }
 }
 
+const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
 /**
- * 승인요청: "작성자" 등급에 따라 작성자 단계까지 자동 통과 (옛 Preview.php payrequest).
- * m 에는 버튼을 누른 사람이 아니라 지급요청서 작성자를 넣는다. 관리팀·대표가 직원 건을 대신 요청해도
- * 팀장 결재를 건너뛰지 않는다.
+ * 승인요청: 작성자 단계까지 자동 통과 (옛 Preview.php payrequest).
+ * m 은 지급요청서 작성자, actor 는 버튼을 누른 사람. 둘 중 낮은 등급까지만 자동 통과한다.
+ *  - 관리팀·대표가 직원 건을 대신 요청해도 팀장 결재를 건너뛰지 않는다(작성자가 낮다).
+ *  - 관리팀이 대표가 쓴 초안을 대신 요청해도 대표 승인까지 끝나지 않는다(누른 사람이 낮다).
  */
-export function requestTransition(m: Member, teamLeaderId: string | null) {
-  const lv = requestLevel(m);
+export function requestTransition(m: Member, teamLeaderId: string | null, actor: Member = m) {
+  const lv = LEVELS[Math.min(LEVELS.indexOf(autoPassLevel(m)), actor.neo_id === m.neo_id ? 3 : LEVELS.indexOf(autoPassLevel(actor)))];
   if (lv === "ceo")
     return { REQ_MANAGER: "Y", REQ_MANAGER_ID: m.neo_id, REQ_ADMIN: "Y", REQ_CEO: "Y", lineStatus: LINE_STATUS.ceo };
   if (lv === "admin")
@@ -212,18 +259,10 @@ export function parseQuoNums(v: string | null | undefined): number[] {
     .filter((n) => Number.isFinite(n) && n > 0);
 }
 
-export const TAX_OPTIONS = ["없음", "부가세", "원천징수세액(당사자)", "원천징수세액(Client)", "도우미 세액징수"] as const;
-
 /**
- * 세금 구분별 자동 계산 (사용자 요청 2026-11-25). 옛 자료 465건에서 확인한 계산과 같다.
- *  - 부가세: 공급가의 10%를 더한다(원 단위 반올림). 옛 부가세 건 401건 중 341건이 이 값.
- *  - 원천징수세액(당사자) = 사업소득 원천징수: 소득세 3%(10원 미만 절사) + 지방소득세 = 소득세의 10%(10원 미만 절사)를 뺀다.
- *    옛 43건 중 35건이 이 값. 이름에 「사업소득」이 들어간 구분도 같게 본다.
- *  - 그 밖(없음·원천징수세액(Client)·도우미 세액징수 등): 자동 계산 없음, 공급가 그대로.
- * 세율은 rates 로 바꿀 수 있게 열어 둔다(관리자 설정에서 넘겨줄 자리).
+ * 세금 구분의 종류. 계산식은 시스템 설정의 세금 구분(taxFormula.ts)에서 오고, 여기서는 이름으로 더할지 뺄지만 가린다.
+ * 이름에 「사업소득」이 들어간 구분도 원천징수로 본다.
  */
-export type TaxRates = { vat: number; income: number; local: number };
-export const DEFAULT_TAX_RATES: TaxRates = { vat: 10, income: 3, local: 10 };
 export type TaxKind = "vat" | "withhold" | "none";
 export function taxKind(tax: string | null | undefined): TaxKind {
   const t = (tax ?? "").replace(/\s/g, "");
@@ -232,23 +271,6 @@ export function taxKind(tax: string | null | undefined): TaxKind {
   if (t.includes("사업소득")) return "withhold";
   return "none";
 }
-const cut10 = (n: number) => Math.floor(n / 10) * 10;
-/** 공급가와 세금 구분으로 세액(부가세는 +, 원천징수는 -로 뺄 금액)과 지급액을 낸다 */
-export function taxCalc(tax: string | null | undefined, supply: number, rates: TaxRates = DEFAULT_TAX_RATES) {
-  const kind = taxKind(tax);
-  const base = Math.max(0, Math.trunc(supply) || 0);
-  if (kind === "vat") {
-    const amount = Math.round((base * rates.vat) / 100);
-    return { kind, amount, pay: Math.trunc(supply) + amount };
-  }
-  if (kind === "withhold") {
-    const income = cut10((base * rates.income) / 100);
-    const local = cut10((income * rates.local) / 100);
-    const amount = income + local;
-    return { kind, amount, pay: Math.trunc(supply) - amount };
-  }
-  return { kind, amount: 0, pay: Math.trunc(supply) || 0 };
-}
 
 /* ───────── 법인카드 ───────── */
 
@@ -256,13 +278,21 @@ export function taxCalc(tax: string | null | undefined, supply: number, rates: T
  * 법인카드 사용 삭제: 등록한 사람은 프로젝트 승인요청 전까지,
  * 경영관리(관리팀·대표)는 남이 등록한 것도 관리팀 승인 전까지(고치기와 같은 잠금) 지울 수 있다 (사용자 결정 2026-11-25).
  */
-export function canDeleteCardUse(m: Member, c: { writeID: string | null }, p: ProjectFlags | null) {
-  if (isMgmt(m)) return !(p && projectLocked(p));
-  if (p && (yes(p.confirm_manager) || yes(p.confirm_kuckjang) || yes(p.confirm_admin) || yes(p.confirm_ceo))) return false;
-  return (c.writeID ?? "").trim() === m.neo_id;
+type CardOwner = { writeID: string | null; neo_subteam?: string | null };
+
+export function canDeleteCardUse(m: Member, c: CardOwner, p: ProjectFlags | null) {
+  return cardUseOpen(m, c, p);
 }
 
-export function canEditCardUse(m: Member, c: { writeID: string | null }, p: ProjectFlags | null) {
-  if (p && projectLocked(p)) return false;
-  return isMgmt(m) || (c.writeID ?? "").trim() === m.neo_id;
+/** 법인카드 사용 수정: 지우기와 같은 잠금 (점검 B-09: 예전엔 등록자가 승인요청 뒤에도 금액·프로젝트를 고칠 수 있었다) */
+export function canEditCardUse(m: Member, c: CardOwner, p: ProjectFlags | null) {
+  return cardUseOpen(m, c, p);
+}
+
+function cardUseOpen(m: Member, c: CardOwner, p: ProjectFlags | null) {
+  if (isMgmt(m)) return !(p && projectLocked(p));
+  // 행사 없는 내역의 사용 팀이 「대표」면 목록처럼 대표·관리팀만 다룬다 (등록한 본인도 목록에서 안 보임. 검토 12-16)
+  if (!p && (c.neo_subteam ?? "").trim() === CEO_SUBTEAM) return false;
+  if (p && (yes(p.confirm_manager) || yes(p.confirm_kuckjang) || yes(p.confirm_admin) || yes(p.confirm_ceo))) return false;
+  return (c.writeID ?? "").trim() === m.neo_id;
 }

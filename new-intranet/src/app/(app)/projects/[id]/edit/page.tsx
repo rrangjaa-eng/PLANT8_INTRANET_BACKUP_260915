@@ -6,8 +6,13 @@ import { idOf, sp } from "@/lib/form";
 import { approvalLog } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { ProjectForm } from "../../ProjectForm";
+import { CarryNote } from "@/components/CarryNote";
+import { listCode } from "@/lib/projectCode";
 
-const STEP: Record<string, string> = { manager: "담당 승인요청", leader: "팀장 승인", admin: "관리팀 승인", ceo: "대표 승인", ceoCancel: "대표 승인취소" };
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+export const metadata = { title: "프로젝트 수정" };
+
+const STEP: Record<string, string> = { manager: "담당 승인요청", leader: "팀장 승인", admin: "관리팀 승인", ceo: "대표 승인", ceoCancel: "대표 승인취소", reopen: "내용이 바뀌어 팀장 승인 풀림" };
 
 export default async function EditProjectPage(props: {
   params: Promise<{ id: string }>;
@@ -19,15 +24,16 @@ export default async function EditProjectPage(props: {
   const p = await projectFor(me, idOf(id));
   const log = await approvalLog("project", p.pro_num);
   return (
-    <>
+    <div className="m-page">
       <div className="head">
-        <h1>프로젝트 수정 <small className="muted">#{p.pro_num}</small></h1>
+        <h1>프로젝트 수정{listCode(p.project_name).code ? <small className="muted"> 번호 {listCode(p.project_name).code}</small> : null}</h1>
         <div className="row-actions">
           <Link className="btn" href={`/projects/${p.pro_num}/quotation`}>견적서</Link>
-          <Link className="btn" href={`/projects/${p.pro_num}/lines`}>페이먼트</Link>
+          <Link className="btn" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link>
         </div>
       </div>
       <Flash q={q} />
+      <CarryNote p={p} />
       <ProjectForm me={me} p={p} />
       {log.length > 0 && (
         <div className="panel">
@@ -37,6 +43,6 @@ export default async function EditProjectPage(props: {
           </ul>
         </div>
       )}
-    </>
+    </div>
   );
 }

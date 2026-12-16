@@ -1,46 +1,205 @@
 "use client";
-import { useState } from "react";
-import { DIGITS, onDigits } from "./AmountFields";
+import { createContext, useContext, useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { saveLineRow } from "@/app/(app)/projects/lineActions";
+import { typedAmount, fmtAmount } from "@/lib/money";
+import { DIGITS, MINUS, onDigits, typed as n } from "./AmountFields";
 
-const n = (s: string) => (/^[0-9,\s]*$/.test(s) ? parseInt(s.replace(/[^0-9]/g, ""), 10) || 0 : 0);
-const fmt = (v: number | null | undefined) => (Number(v) || 0).toLocaleString("ko-KR");
+const ETC1 = 43;
+const FREE2 = [0, 107, 1000];
 
-/**
- * 페이먼트 표에서 줄을 바로 고치는 칸들 (옛 화면처럼 표 안에서 고치고 한 번에 저장).
- * 칸들은 표 바깥의 「일괄 저장」 폼(form 속성)에 속한다. 견적가·매출이익은 적는 대로 다시 계산해 보여 준다.
- */
-export function LineCells(props: {
+type C1 = { cate_num: number; cate_title: string };
+type C2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string };
+export const Cates = createContext<{ c1: C1[]; c2: C2[] }>({ c1: [], c2: [] });
+
+/** 표의 줄들이 함께 쓰는 분류 목록. 소분류 고르기 목록(datalist)은 대분류마다 하나씩만 그린다 */
+export function LineCates({ cate1, cate2, children }: { cate1: C1[]; cate2: C2[]; children: React.ReactNode }) {
+  return (
+    <Cates.Provider value={{ c1: cate1, c2: cate2 }}>
+      {cate1.map((c) => (
+        <datalist key={c.cate_num} id={`sub-${c.cate_num}`}>
+          {cate2.filter((x) => Number(x.CATE_NUM) === c.cate_num && !FREE2.includes(x.NUM)).map((x) => <option key={x.NUM} value={x.SUBCATE_TIT} />)}
+        </datalist>
+      ))}
+      {children}
+    </Cates.Provider>
+  );
+}
+
+type Vals = { c1: number; t1: string; t2: string; price: string; qty: string; days: string; exe: string; company: string; remark: string };
+type Props = {
   form: string;
+  pro: number;
   num: number;
   ver: string;
+  cate1: number | null;
+  cate1Name: string;
+  cate2Name: string;
   price: number | null;
   qty: number | null;
   days: number | null;
   execute: number | null;
   company: string;
   remark: string;
-  label: string;
-}) {
-  const [price, setPrice] = useState(fmt(props.price));
-  const [qty, setQty] = useState(fmt(props.qty));
-  const [days, setDays] = useState(fmt(props.days));
-  const [exe, setExe] = useState(fmt(props.execute));
-  const expect = n(price) * n(qty) * n(days);
+  /** 줄 왼쪽 칸(선택 체크) 뒤, 분류 칸 앞에는 아무것도 없다. 저장 칸에 함께 놓을 단추(삭제) */
+  children?: React.ReactNode;
+};
+
+const valsOf = (p: Props): Vals => ({
+  c1: Number(p.cate1 ?? 0), t1: p.cate1 === ETC1 ? p.cate1Name : "", t2: p.cate2Name,
+  price: fmtAmount(p.price), qty: fmtAmount(p.qty), days: fmtAmount(p.days), exe: fmtAmount(p.execute), company: p.company, remark: p.remark,
+});
+const numEq = (a: string, b: string, neg = false) => typedAmount(a, neg) === typedAmount(b, neg); // 읽을 수 없는 글자(NaN)는 늘 다르다
+const sameVals = (a: Vals, b: Vals) =>
+  a.c1 === b.c1 && (a.c1 !== ETC1 || a.t1.trim() === b.t1.trim()) && a.t2.trim() === b.t2.trim() &&
+  numEq(a.price, b.price, true) && numEq(a.qty, b.qty) && numEq(a.days, b.days) && numEq(a.exe, b.exe, true) &&
+  a.company.trim() === b.company.trim() && a.remark.trim() === b.remark.trim();
+
+/**
+ * 페이먼트 표에서 줄을 바로 고치는 칸들 (옛 화면처럼 표 안에서 분류·금액·업체명·비고를 고친다).
+ * 줄의 「수정」은 그 줄만 바로 저장하고(옛 화면의 줄 「수정」 단추. 이름도 옛 그대로 — 사용자 결정 2026-11-27), 화면을 옮기지 않아 다른 줄에 적던 내용이 남는다.
+ * 칸들은 표 바깥의 「일괄 저장」 폼(form 속성)에도 속한다. 견적가·매출이익은 적는 대로 다시 계산해 보여 준다.
+ * 소분류는 한 칸: 목록에서 고르거나 이름을 직접 적는다(서버가 목록의 이름과 같으면 그 소분류로 읽는다).
+ */
+export function LineCells(props: Props) {
+  const router = useRouter();
+  const cates = useContext(Cates);
+  // base: 마지막으로 저장된(화면이 알고 있는) 내용과 그 지문. 적은 값이 base 와 다르면 아직 저장하지 않은 줄이다.
+  const [base, setBase] = useState(() => ({ ver: props.ver, vals: valsOf(props) }));
+  const [seen, setSeen] = useState(props.ver);
+  const [v, setV] = useState<Vals>(base.vals);
+  const [note, setNote] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [busy, start] = useTransition();
+  const dirty = !sameVals(v, base.vals);
+
+  // 화면을 다시 불러와 줄 내용이 바뀌어 왔을 때: 적던 것이 없으면 새 내용을 받고, 적던 것이 있으면 그대로 둔다(저장할 때 겹침을 알려 준다)
+  if (props.ver !== seen) {
+    setSeen(props.ver);
+    if (!dirty) {
+      const next = { ver: props.ver, vals: valsOf(props) };
+      setBase(next);
+      setV(next.vals);
+    }
+  }
+
+  useEffect(() => {
+    if (!note?.ok) return;
+    const t = setTimeout(() => setNote(null), note.msg.length > 20 ? 12000 : 2500);
+    return () => clearTimeout(t);
+  }, [note]);
+
+  // 저장하지 않은 줄이 없어지면 「떠날까요?」 물음(InputGuard)을 푼다
+  useEffect(() => {
+    if (!dirty) window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: props.form }));
+  }, [dirty, props.form]);
+
+  const set = (k: Exclude<keyof Vals, "c1">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
+  const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
+
+  const save = () => {
+    if (busy) return;
+    const sent = v;
+    start(async () => {
+      let r;
+      try {
+        r = await saveLineRow({
+          pro_num: props.pro, num: props.num, ver: base.ver,
+          cate1: String(sent.c1), cate1_text: sent.t1, cate2_text: sent.t2,
+          price: sent.price, qty: sent.qty, days: sent.days, execute: sent.exe, company: sent.company, remark: sent.remark,
+        });
+      } catch {
+        r = { ok: false, msg: "저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
+      }
+      if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
+      setNote({ ok: r.ok, msg: r.msg });
+      if (r.ok) {
+        // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다 (U-16)
+        window.dispatchEvent(new Event("p8:saved"));
+        setBase({ ver: r.ver ?? base.ver, vals: sent });
+        router.refresh(); // 합계·수익률을 다시 계산해 보여 준다. 다른 줄에 적던 내용은 남는다
+      } else if (r.ver) {
+        const ver = r.ver;
+        setBase((b) => ({ ...b, ver })); // 다른 사람이 고친 줄: 한 번 더 누르면 내 내용으로 저장
+      }
+    });
+  };
+
+  const expect = n(v.price, true) * n(v.qty) * n(v.days);
   const f = props.form;
+  const etc1 = v.c1 === ETC1;
+  const known = cates.c1.some((c) => c.cate_num === v.c1);
+  const kept1 = Number(props.cate1 ?? 0);
+  const keptGone = kept1 > 0 && !cates.c1.some((c) => c.cate_num === kept1);
+  const name1 = etc1 ? v.t1 : cates.c1.find((c) => c.cate_num === v.c1)?.cate_title ?? props.cate1Name;
+  const L = `${name1} ${v.t2}`.trim() || "이";
   return (
     <>
-      <td>
+      <td className="pick">
         <input type="hidden" form={f} name="l_num" value={props.num} />
-        <input type="hidden" form={f} name="l_ver" value={props.ver} />
-        <input className="cell n in" form={f} name="l_price" value={price} onChange={onDigits(setPrice)} {...DIGITS} aria-label={`${props.label} 단가`} />
+        <input type="hidden" form={f} name="l_ver" value={base.ver} />
+        <select
+          className="cell in"
+          form={f}
+          name="l_cate1"
+          value={v.c1}
+          title={name1}
+          aria-label={`${L} 줄 대분류`}
+          // 대분류를 바꾸면 소분류는 그 대분류의 목록에서 다시 고른다
+          onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), t1: "", t2: "" }))}
+        >
+          {!known && v.c1 !== kept1 && <option value={v.c1}>{v.c1 ? props.cate1Name : "대분류 선택"}</option>}
+          {/* 이 줄에 적혀 있던 대분류가 목록에 없으면(사용 중지·삭제) 다른 것으로 바꿨다가도 되돌릴 수 있게 남긴다 */}
+          {keptGone && <option value={kept1}>{props.cate1Name}</option>}
+          {cates.c1.map((c) => <option key={c.cate_num} value={c.cate_num}>{c.cate_title}</option>)}
+        </select>
+        {etc1 ? (
+          <input className="cell in" form={f} name="l_cate1_text" value={v.t1} onChange={text("t1")} maxLength={45} placeholder="대분류 이름" aria-label={`${L} 줄 대분류 이름`} />
+        ) : (
+          <input type="hidden" form={f} name="l_cate1_text" value="" />
+        )}
       </td>
-      <td><input className="cell n in" form={f} name="l_qty" value={qty} onChange={onDigits(setQty)} {...DIGITS} aria-label={`${props.label} 수량`} /></td>
-      <td><input className="cell n in" form={f} name="l_days" value={days} onChange={onDigits(setDays)} {...DIGITS} aria-label={`${props.label} 일수`} /></td>
-      <td><span className="cell n calc">{fmt(expect)}</span></td>
-      <td><input className="cell n in" form={f} name="l_execute" value={exe} onChange={onDigits(setExe)} {...DIGITS} aria-label={`${props.label} 실행가`} /></td>
-      <td><span className="cell n calc">{fmt(expect - n(exe))}</span></td>
-      <td><input className="cell in" form={f} name="l_company" defaultValue={props.company} list="partner-names" maxLength={500} aria-label={`${props.label} 업체명`} /></td>
-      <td><input className="cell in" form={f} name="l_remark" defaultValue={props.remark} maxLength={500} aria-label={`${props.label} 비고`} /></td>
+      <td className="pick">
+        <input
+          className="cell in"
+          form={f}
+          name="l_cate2_text"
+          value={v.t2}
+          onChange={text("t2")}
+          list={etc1 ? undefined : `sub-${v.c1}`}
+          maxLength={200}
+          title={v.t2 || "목록에서 고르거나 이름을 직접 적습니다"}
+          placeholder="소분류"
+          aria-label={`${L} 줄 소분류`}
+        />
+      </td>
+      <td><input className="cell n in" form={f} name="l_price" value={v.price} onChange={onDigits(set("price"), true)} {...MINUS} aria-label={`${L} 줄 단가`} /></td>
+      <td className="few"><input className="cell n in" form={f} name="l_qty" value={v.qty} onChange={onDigits(set("qty"))} {...DIGITS} aria-label={`${L} 줄 수량`} /></td>
+      <td className="few"><input className="cell n in" form={f} name="l_days" value={v.days} onChange={onDigits(set("days"))} {...DIGITS} aria-label={`${L} 줄 일수`} /></td>
+      <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
+      <td><input className="cell n in" form={f} name="l_execute" value={v.exe} onChange={onDigits(set("exe"), true)} {...MINUS} aria-label={`${L} 줄 실행가`} /></td>
+      <td><span className="cell n calc">{fmtAmount(expect - n(v.exe, true))}</span></td>
+      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label={`${L} 줄 업체명`} /></td>
+      <td><input className="cell in" form={f} name="l_remark" value={v.remark} onChange={text("remark")} maxLength={500} aria-label={`${L} 줄 비고`} /></td>
+      <td className="row-actions">
+        <button
+          type="button"
+          className={`btn small row-save${dirty ? " navy" : ""}`}
+          onClick={save}
+          disabled={busy}
+          data-unsaved={dirty ? f : undefined}
+          title={dirty ? "이 줄에 고친 내용을 바로 저장합니다" : "이 줄만 바로 저장합니다 (고친 내용이 있으면 단추가 남색으로 바뀝니다)"}
+          aria-label={`${L} 줄 수정 저장`}
+        >
+          {busy ? "저장 중" : "수정"}
+        </button>
+        {props.children}
+        {note && (
+          <span className={`row-toast flash ${note.ok ? "msg" : "error"}`} role={note.ok ? "status" : "alert"}>
+            {note.msg}
+            {!note.ok && <button type="button" className="row-toast-x" onClick={() => setNote(null)} aria-label="안내 닫기">×</button>}
+          </span>
+        )}
+      </td>
     </>
   );
 }

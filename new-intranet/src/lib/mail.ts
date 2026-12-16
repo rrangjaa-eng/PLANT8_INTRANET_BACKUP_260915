@@ -2,6 +2,8 @@ import nodemailer from "nodemailer";
 import { getMemberById } from "./repo/members";
 import { logMail, type Payment } from "./repo/payments";
 import { getProject } from "./repo/projects";
+import { getSettings } from "./settings";
+import { isMailPort, MAIL_PORTS, type Settings } from "./settingsRules";
 
 const STEP_NAME: Record<string, string> = {
   leaderReject: "팀장",
@@ -16,15 +18,19 @@ export function rejectMail(opts: {
   actorName: string;
   reason: string;
   writerName: string;
+  /** 제목 머리말 (시스템 설정) */
+  prefix?: string;
+  /** 본문에 넣을 인트라넷 주소 (시스템 설정, 없으면 넣지 않는다) */
+  siteUrl?: string;
 }) {
   const stepName = STEP_NAME[opts.step] ?? "";
-  const subject = `[PLANT8 인트라넷] 지급요청 P.NO ${opts.payment.num} ${stepName} 반려`;
+  const subject = `${(opts.prefix ?? "[PLANT8 인트라넷]").trim()} 페이먼트 P.NO ${opts.payment.num} ${stepName} 반려`;
   const text = [
     `${opts.writerName}님,`,
     "",
-    `올리신 지급요청이 ${stepName} 단계에서 반려되었습니다.`,
+    `올리신 페이먼트가 ${stepName} 단계에서 반려되었습니다.`,
     "",
-    `- 지급요청 번호: ${opts.payment.num}`,
+    `- 페이먼트 번호: ${opts.payment.num}`,
     `- 프로젝트: ${opts.projectName}`,
     `- 업체: ${opts.payment.com_name ?? ""}`,
     `- 금액: ${opts.payment.pay_money ?? ""}원`,
@@ -33,14 +39,50 @@ export function rejectMail(opts: {
     `- 반려 사유: ${opts.reason}`,
     "",
     "인트라넷의 페이먼트 화면에서 내용을 고친 뒤 다시 승인요청해 주세요.",
+    ...(opts.siteUrl ? ["", `${opts.siteUrl}/payments/request?num=${opts.payment.num}`] : []),
   ].join("\n");
   return { subject, text };
 }
 
-export type MailResult = "sent" | "noaddr" | "nosmtp" | "failed";
+export type MailResult = "sent" | "noaddr" | "nosmtp" | "off" | "failed";
 
-/** 반려 메일. SMTP가 설정되지 않았거나 받는 사람 메일이 없으면 보내지 않고 기록만 남긴다. 결과를 돌려줘 화면에 알린다. */
+/**
+ * 메일 서버 설정: 시스템 설정 화면에 적은 값이 먼저, 비어 있으면 배포 환경 변수(SMTP_*)를 쓴다.
+ * 서버 주소가 어디에도 없으면 null.
+ */
+export function smtpConfig(s: Settings) {
+  const fromDb = !!s.smtpHost;
+  const host = s.smtpHost || process.env.SMTP_HOST || "";
+  if (!host) return null;
+  const port = fromDb ? s.smtpPort : Number(process.env.SMTP_PORT || 587);
+  const user = fromDb ? s.smtpUser : process.env.SMTP_USER || "";
+  const pass = fromDb ? s.smtpPass : process.env.SMTP_PASS || "";
+  const from = s.mailFrom || (fromDb ? "" : process.env.MAIL_FROM || "") || user;
+  return { host, port, user, pass, from, source: fromDb ? ("설정 화면" as const) : ("배포 환경 변수" as const) };
+}
+
+async function deliver(s: Settings, to: string, subject: string, text: string) {
+  const c = smtpConfig(s);
+  if (!c) throw new Error("SMTP 설정 없음");
+  if (!isMailPort(c.port)) throw new Error(`메일 포트는 ${MAIL_PORTS.join("·")} 가운데 하나만 쓸 수 있습니다. (지금 ${c.port})`);
+  const t = nodemailer.createTransport({
+    host: c.host,
+    port: c.port,
+    secure: c.port === 465,
+    auth: c.user ? { user: c.user, pass: c.pass } : undefined,
+    // 메일 서버가 대답하지 않아도 결재 화면이 오래 멈추지 않게 한다
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 15000,
+  });
+  await t.sendMail({ from: c.from, to, subject, text });
+}
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
+
+/** 반려 메일. 꺼 두었으면 아무것도 하지 않는다. SMTP가 설정되지 않았거나 받는 사람 메일이 없으면 보내지 않고 기록만 남긴다. 결과를 돌려줘 화면에 알린다. */
 export async function sendRejectMail(p: Payment, step: string, actorName: string, reason: string): Promise<MailResult> {
+  const s = await getSettings();
   const writer = p.pay_wirteid ? await getMemberById(p.pay_wirteid.trim()) : undefined;
   const project = await getProject(p.pro_num);
   const { subject, text } = rejectMail({
@@ -50,32 +92,41 @@ export async function sendRejectMail(p: Payment, step: string, actorName: string
     actorName,
     reason,
     writerName: writer?.neo_name ?? p.pay_wirteid ?? "",
+    prefix: s.mailPrefix,
+    siteUrl: s.siteUrl,
   });
   const to = (writer?.neo_mail ?? "").trim();
+  // 꺼 두었으면 기록도 남기지 않는다 (사용자 결정 12-16: 꺼 둔 동안 「안 보냄」 줄이 쌓이지 않게)
+  if (!s.mailOn) return "off";
   if (!to) {
     await logMail(p.num, null, subject, "skipped", "작성자 메일 주소가 비어 있음");
     return "noaddr";
   }
-  if (!process.env.SMTP_HOST) {
+  if (!smtpConfig(s)) {
     await logMail(p.num, to, subject, "skipped", "SMTP 설정 없음");
     return "nosmtp";
   }
   try {
-    const t = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT || 587),
-      secure: Number(process.env.SMTP_PORT) === 465,
-      auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
-      // 메일 서버가 대답하지 않아도 결재 화면이 오래 멈추지 않게 한다
-      connectionTimeout: 8000,
-      greetingTimeout: 8000,
-      socketTimeout: 15000,
-    });
-    await t.sendMail({ from: process.env.MAIL_FROM || process.env.SMTP_USER, to, subject, text });
+    await deliver(s, to, subject, text);
     await logMail(p.num, to, subject, "sent");
     return "sent";
   } catch (e) {
-    await logMail(p.num, to, subject, "failed", (e instanceof Error ? e.message : String(e)).slice(0, 500));
+    await logMail(p.num, to, subject, "failed", errText(e));
     return "failed";
+  }
+}
+
+/** 시스템 설정 화면의 시험 발송. 실패하면 메일 서버가 돌려준 까닭을 그대로 돌려준다. (기록의 지급요청 번호는 0) */
+export async function sendTestMail(to: string, actorName: string): Promise<{ ok: boolean; error: string }> {
+  const s = await getSettings();
+  const subject = `${s.mailPrefix.trim()} 메일 발송 시험`.trim();
+  const text = [`${actorName}님이 시스템 설정 화면에서 보낸 시험 메일입니다.`, "", "이 메일이 보이면 반려 메일도 같은 설정으로 나갑니다."].join("\n");
+  try {
+    await deliver(s, to, subject, text);
+    await logMail(0, to, subject, "sent");
+    return { ok: true, error: "" };
+  } catch (e) {
+    await logMail(0, to, subject, "failed", errText(e));
+    return { ok: false, error: errText(e) };
   }
 }
