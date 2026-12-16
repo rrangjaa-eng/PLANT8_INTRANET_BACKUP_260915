@@ -66,7 +66,7 @@ export async function savePartner(fd: FormData) {
       // 이름을 바꿔 다른 등록 업체와 같아질 때만 본다 (예전부터 이름이 같던 업체는 그대로 고칠 수 있게)
       if (v.company !== (cur.company ?? "").trim()) await checkSameName(v.company, acc, id);
       const { moved, locked } = await updatePartner(id, v);
-      const lockedNote = locked ? ` 승인이 끝난 프로젝트의 줄 ${locked}건은 예전 업체명 그대로 두었습니다. 그 줄의 페이먼트를 올리려면 경영관리가 페이먼트 등록 화면에서 업체명을 고쳐야 합니다.` : "";
+      const lockedNote = locked ? ` 승인이 끝난 프로젝트의 줄 ${locked}건은 예전 업체명 그대로 두었습니다. 그 줄의 페이먼트를 올리려면 경영관리가 실행가·페이먼트 등록 화면에서 업체명을 고쳐야 합니다.` : "";
       await savePartnerAccount(id, acc);
       await audit(me, { kind: "partner", action: "수정", num: id, title: v.company, before: cur, after: await getPartner(id), note: moved || locked ? `견적 줄 ${moved}건의 업체명도 함께 바꿈` + (locked ? `, 승인이 끝난 프로젝트의 줄 ${locked}건은 그대로 둠` : "") : undefined });
       redirect(withMsg(back, (moved ? `저장했습니다. 페이먼트를 올리기 전인 견적 줄 ${moved}건의 업체명도 새 이름으로 바꿨습니다.` : "저장했습니다.") + lockedNote + long));
@@ -91,6 +91,6 @@ export async function removePartner(fd: FormData) {
     const used = p.company ? await partnerLineCount(p.company) : 0;
     await deletePartner(p.num);
     await audit(me, { kind: "partner", action: "삭제", num: p.num, title: p.company ?? "", before: p });
-    redirect(withMsg(back, used ? `삭제했습니다. 이 업체명을 쓰는 견적 줄 ${used}건은 그대로 남지만, 이 업체명으로는 새 페이먼트를 만들 수 없습니다(은행·계좌번호·예금주가 있는 업체 등록이 필요합니다).` : "삭제했습니다."));
+    redirect(withMsg(back, used ? `삭제했습니다. 이 업체명을 쓰는 견적 줄 ${used}건은 그대로 남지만, 이 업체명으로는 새 페이먼트를 만들 수 없습니다(은행·계좌번호·예금주가 있는 업체등록이 필요합니다).` : "삭제했습니다."));
   }, "/partners");
 }

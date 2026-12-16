@@ -5,6 +5,7 @@
 
 - 언어·틀: TypeScript, Next.js 15 (서버 화면 + 서버 동작), mysql2
 - 실행 환경(목표): Google Cloud Run + Cloud SQL for MySQL 8.0, 서울 리전(asia-northeast3)
+- DB는 MySQL 8.0.19 이상이어야 합니다. 저장 SQL이 MySQL 8.0에서 폐지 예정인 `VALUES(칸)` 대신 `INSERT … AS new_row … UPDATE 칸 = new_row.칸` 꼴을 씁니다(MariaDB에서는 돌지 않음).
 
 ## 화면
 
@@ -13,12 +14,12 @@
 | 프로젝트 목록·검색·합계·4단 승인·삭제 | `/projects` | project/list |
 | 프로젝트 등록·수정(계산서는 경영관리만) | `/projects/new`, `/projects/{번호}/edit` | project/write |
 | 견적서(사전 견적 줄) | `/projects/{번호}/quotation` | project/quotation |
-| 페이먼트(실행 견적 줄, 그룹페이먼트) | `/projects/{번호}/lines` | project/payment |
+| 실행가·페이먼트 등록(실행 견적 줄, 그룹페이먼트) | `/projects/{번호}/lines` | project/payment |
 | 완료보고서 미리보기·인쇄 | `/projects/{번호}/preview` | preview/list |
 | 페이먼트 목록·결재·반려 | `/payments` | payment/index |
 | 페이먼트 작성·승인요청·인쇄 | `/payments/request` | preview/paymentwrite 팝업 |
 | 법인카드 사용 | `/cards`, `/cards/new` | card |
-| 보유 법인카드·직원 현황(경영관리) | `/cards/master`, `/members` | card/cardlist, member |
+| 보유 법인카드·직원현황(경영관리) | `/cards/master`, `/members` | card/cardlist, member |
 | 클라이언트·업체·내 정보 | `/clients`, `/partners`, `/profile` | client, partner, member |
 | 시스템 설정·비용 분류 관리·변경 기록(관리팀만) | `/settings`, `/settings/categories`, `/settings/audit` | 없음 (새로 만듦) |
 
@@ -57,7 +58,7 @@ npm run dev                  # http://localhost:3000
 npm run typecheck
 npm test                     # 업무 규칙 + 로컬 DB 흐름(시험 전용 자료만 만들고 지움. Cloud SQL에 연결돼 있으면 시작하지 않음)
                              # 로컬 DB는 저장소의 db_backup_260915.sql(LFS)을 올린 MySQL 8.0. DB가 없으면 DB 시험은 「건너뜀」으로 나온다
-npm run db:verify            # 분석산출물/프로젝트_손익_요약.csv와 프로젝트별 금액·결재 대조
+npm run db:verify            # (1회 이관 검증용) 분석산출물/프로젝트_손익_요약.csv와 프로젝트별 금액·결재 대조
 ```
 
 7. 시스템 설정(관리팀만): 옛 코드에 박혀 있던 값(목록 년도 2025~2029, 팀 목록, 결재란 이름, 세금 구분과 구분별 계산식(예: 사업소득 「공급가 * 0.967」, 기타소득 「공급가 * 0.78」), 로그인 유지 시간 등)과

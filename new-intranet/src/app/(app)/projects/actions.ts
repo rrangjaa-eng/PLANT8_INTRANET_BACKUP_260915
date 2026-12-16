@@ -5,7 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, INT_MAX, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
 import { checkVer, firstTime, run } from "@/lib/action";
 import { cmpYmd, dotOf, parseYmd } from "@/lib/dates";
-import { splitInvoiceAmount } from "@/lib/money";
+import { MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
 import { isAdminTeam, isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
@@ -74,7 +74,7 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     client_name: text(fd, "client_name", 45, "클라이언트 담당자"),
     team,
     subteam,
-    project_quotation: intOf(fd.get("quotation"), "사전견적 금액", { max: 9_999_999_999 }),
+    project_quotation: intOf(fd.get("quotation"), "사전견적 금액", { max: MAX_QUOTATION }),
     start_date: start ? dotOf(start) : "",
     end_date: end ? dotOf(end) : "",
     project_place: text(fd, "place", 500, "장소"),

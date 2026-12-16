@@ -11,7 +11,8 @@
 /** 이월을 쓰기 시작하는 해: 이 해의 프로젝트부터 다음 해로 넘길 수 있다 */
 export const CARRY_FROM = 2026;
 
-import { leadingAmount } from "./money";
+import { leadingAmount, signedAmount } from "./money";
+import { splitCode } from "./projectCode";
 export { leadingAmount };
 
 export type RawInvoice = { money: string; date: string };
@@ -32,8 +33,8 @@ export function yearOfDate(v: string | null | undefined): number | null {
 export function baseYearOf(edate: string | null | undefined, name: string | null | undefined): number | null {
   const y = yearOfDate(edate);
   if (y) return y;
-  const m = String(name ?? "").trim().match(/^\[(\d{5,})\]/);
-  return m ? 2000 + Number(m[1].slice(0, 2)) : null;
+  const { code } = splitCode(name);
+  return code ? 2000 + Number(code.slice(0, 2)) : null;
 }
 
 export const toInvoices = (raw: RawInvoice[]): Invoice[] =>
@@ -61,11 +62,6 @@ export function carryReason(expect: number, invoiceTotal: number): "" | "계산�
   return invoiceTotal <= 0 ? "계산서 미발행" : "계산서 일부 미발행";
 }
 
-/** 차이 표기: −12,210,000 · +70,000,000 · 0 */
-export function signed(n: number): string {
-  if (!n) return "0";
-  return (n < 0 ? "−" : "+") + Math.abs(n).toLocaleString("ko-KR");
-}
 
 export type LedgerReason = { label: string; detail: string };
 export type LedgerCalc = {
@@ -141,7 +137,7 @@ export function ledgerCalc(o: {
     if (!salesDiff && !rest) reasons.length = 0;
     if (rest) {
       if (undated.length) reasons.push({ label: "발행일 없음", detail: listOf(undated) });
-      reasons.push({ label: "설명 안 된 차이", detail: signed(rest) });
+      reasons.push({ label: "설명 안 된 차이", detail: signedAmount(rest) });
     }
   }
   return { own, sysSales, sysCost, salesDiff, costDiff, reasons };

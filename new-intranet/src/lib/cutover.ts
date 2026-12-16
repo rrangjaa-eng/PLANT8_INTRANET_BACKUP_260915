@@ -8,9 +8,8 @@
  *   비움   = 시험으로 입력한 업무 자료와 거기에 붙은 기록 (CUTOVER_WIPE)
  *   바뀜   = 프로젝트·견적 줄·지급요청·법인카드·직원·업체·클라이언트·비용 분류는 예전 인트라넷의 마지막 자료로
  *            (그 뒤 새 인트라넷에서 지웠던 예전 프로젝트를 다시 지우고, 2027년 번호부터 겹치거나 없는 번호에 새 번호를 붙인다. 사용자 결정 2026-12-10)
- * app_cutover 표의 keep_* 칸은 예전에 고르던 흔적이라 읽지 않는다.
  */
-import { exec, one, rows, type Db, pool } from "./db";
+import { exec, one, rows, type Db, pool, nowKst } from "./db";
 import { KEEP_OLD_ON_CUTOVER, NATIVE_ID_START, PAYMENT_TABLES } from "./paymentTables";
 
 /** broken = 자료를 바꾸기 시작한 뒤 멈춤. 자료가 일부만 바뀌었을 수 있어 다시 예약해 끝낼 때까지 저장을 막는다 */
@@ -59,7 +58,7 @@ export async function cutoverWipeCounts(): Promise<{ label: string; n: number }[
   return out;
 }
 
-const now = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 19).replace("T", " ");
+const now = () => nowKst();
 
 export async function getCutover(db: Db = pool()): Promise<Cutover | null> {
   return (await one<Cutover>("SELECT * FROM app_cutover WHERE id = 1", [], db)) ?? null;
@@ -126,8 +125,8 @@ export async function finishCutover(ok: boolean, message: string, broken = false
 /** 명령줄(deploy/cutover.sh)로 전환을 시작할 때도 '진행 중'으로 적어, 그동안 화면이 저장을 받지 않게 한다 */
 export async function markCutoverRunning() {
   await exec(
-    `INSERT INTO app_cutover (id, status, requested_at, started_at) VALUES (1, 'running', ?, ?)
-     ON DUPLICATE KEY UPDATE status = 'running', started_at = VALUES(started_at), finished_at = NULL, message = NULL`,
+    `INSERT INTO app_cutover (id, status, requested_at, started_at) VALUES (1, 'running', ?, ?) AS new_row
+     ON DUPLICATE KEY UPDATE status = 'running', started_at = new_row.started_at, finished_at = NULL, message = NULL`,
     [now(), now()],
   );
 }
@@ -135,8 +134,8 @@ export async function markCutoverRunning() {
 export async function recordCutoverDone(message: string) {
   await exec(
     `INSERT INTO app_cutover (id, status, requested_at, started_at, finished_at, message)
-     VALUES (1, 'done', ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE status = 'done', finished_at = VALUES(finished_at), message = VALUES(message)`,
+     VALUES (1, 'done', ?, ?, ?, ?) AS new_row
+     ON DUPLICATE KEY UPDATE status = 'done', finished_at = new_row.finished_at, message = new_row.message`,
     [now(), now(), now(), message.slice(0, 1000)],
   );
 }

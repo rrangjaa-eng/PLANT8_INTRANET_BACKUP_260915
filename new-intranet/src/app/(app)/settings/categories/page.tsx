@@ -5,6 +5,7 @@ import { CATE1_ETC, CATE2_ETC, categoryUsage, listCate1, listCate2 } from "@/lib
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ConfirmButton } from "@/components/Confirm";
+import { DelButton } from "@/components/DelButton";
 import { addCate1, addCate2, removeCate1, removeCate2, renameCate1Action, saveCate2, toggleCate } from "./actions";
 import { josa } from "@/lib/josa";
 
@@ -46,7 +47,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
           <thead><tr><th>번호</th><th>대분류</th><th>소분류</th><th>쓰인 줄</th><th>상태</th><th>관리</th></tr></thead>
           <tbody>
             {c1s.map((c) => (
-              <tr key={c.cate_num} style={sel?.cate_num === c.cate_num ? { background: "#fffbe6" } : undefined}>
+              <tr key={c.cate_num} className={sel?.cate_num === c.cate_num ? "picked" : undefined}>
                 <td className="c">{c.cate_num}</td>
                 <td>{c.cate_title}{c.cate_num === CATE1_ETC && <small className="muted"> (고정: 직접 적는 칸)</small>}</td>
                 <td className="c">{subsOf(c.cate_num).length}개</td>
@@ -67,7 +68,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                   {c.cate_num !== CATE1_ETC && (
                     <form action={removeCate1}>
                       <input type="hidden" name="num" value={c.cate_num} />
-                      <ConfirmButton message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 지우시겠습니까?`} className="btn small danger">삭제</ConfirmButton>
+                      <DelButton message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 지우시겠습니까?`} what={`대분류 ${c.cate_title}`} />
                     </form>
                   )}
                 </td>
@@ -79,7 +80,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
       </div>
 
       {sel && (
-        <div className="panel" id="detail" style={{ marginTop: 12, scrollMarginTop: 8 }}>
+        <div className="panel mt12 anchor" id="detail">
           <h2>「{sel.cate_title}」 소분류</h2>
           {!!sel.stopped && <p className="muted">이 대분류는 사용 중지되어 있어, 아래 소분류도 모두 새로 고르는 칸에 나오지 않습니다.</p>}
           {fixed ? (
@@ -88,14 +89,14 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
             <>
               <form action={renameCate1Action} className="filters">
                 <input type="hidden" name="num" value={sel.cate_num} />
-                <label>대분류 이름<input name="title" defaultValue={sel.cate_title} required maxLength={45} style={{ minWidth: 260 }} /></label>
+                <label>대분류 이름<input name="title" defaultValue={sel.cate_title} required maxLength={45} className="minw260" /></label>
                 <button className="btn" type="submit">이름 바꾸기</button>
               </form>
-              <form action={addCate2} className="filters" style={{ marginTop: 8 }}>
+              <form action={addCate2} className="filters mt8">
                 <Once />
                 <input type="hidden" name="c1" value={sel.cate_num} />
-                <label>새 소분류 이름<input name="title" required maxLength={45} style={{ minWidth: 260 }} /></label>
-                <label>순서<input name="align" type="number" min={0} max={9999} defaultValue={nextAlign} style={{ width: 80 }} /></label>
+                <label>새 소분류 이름<input name="title" required maxLength={45} className="minw260" /></label>
+                <label>순서<input name="align" type="number" min={0} max={9999} defaultValue={nextAlign} className="w80" /></label>
                 <button className="btn primary" type="submit">소분류 추가</button>
               </form>
               {twice.size > 0 && (
@@ -105,7 +106,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
               )}
             </>
           )}
-          <div className="tbl-wrap" style={{ marginTop: 8 }}>
+          <div className="tbl-wrap mt8">
             <table>
               <thead><tr><th>번호</th><th>소분류 이름</th><th>순서</th><th>쓰인 줄</th><th>상태</th><th>관리</th></tr></thead>
               <tbody>
@@ -115,8 +116,8 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                   return (
                     <tr key={x.NUM}>
                       <td className="c">{x.NUM}</td>
-                      <td>{lock ? x.SUBCATE_TIT : <input form={fid} name="title" defaultValue={x.SUBCATE_TIT} required maxLength={45} aria-label="소분류 이름" style={{ width: "100%", minWidth: 200 }} />}</td>
-                      <td className="c">{lock ? x.SUBCATE_ALIGN : <input form={fid} name="align" type="number" min={0} max={9999} defaultValue={x.SUBCATE_ALIGN ?? 0} aria-label="순서" style={{ width: 80 }} />}</td>
+                      <td>{lock ? x.SUBCATE_TIT : <input form={fid} name="title" defaultValue={x.SUBCATE_TIT} required maxLength={45} aria-label="소분류 이름" className="cate2-name" />}</td>
+                      <td className="c">{lock ? x.SUBCATE_ALIGN : <input form={fid} name="align" type="number" min={0} max={9999} defaultValue={x.SUBCATE_ALIGN ?? 0} aria-label="순서" className="w80" />}</td>
                       <td className="c">{usage.c2.get(x.NUM) ?? 0}건</td>
                       <td className="c nowrap">{x.stopped ? <span className="muted">사용 중지</span> : sel.stopped ? <span className="muted">사용 중지(대분류)</span> : "사용 중"}</td>
                       <td className="row-actions">
@@ -136,7 +137,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                             </form>
                             <form action={removeCate2}>
                               <input type="hidden" name="num" value={x.NUM} />
-                              <ConfirmButton message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 지우시겠습니까?`} className="btn small danger">삭제</ConfirmButton>
+                              <DelButton message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 지우시겠습니까?`} what={`소분류 ${x.SUBCATE_TIT}`} />
                             </form>
                           </>
                         )}
@@ -148,7 +149,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
               </tbody>
             </table>
           </div>
-          <p className="muted" style={{ marginBottom: 0 }}>순서는 고르는 칸에 나오는 차례입니다(작은 수가 먼저).</p>
+          <p className="muted mb0">순서는 고르는 칸에 나오는 차례입니다(작은 수가 먼저).</p>
         </div>
       )}
     </>

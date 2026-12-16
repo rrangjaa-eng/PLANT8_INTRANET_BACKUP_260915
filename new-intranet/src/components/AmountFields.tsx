@@ -1,9 +1,8 @@
 "use client";
 import { useState } from "react";
-import { amountInput, tidyAmount, typedAmount } from "@/lib/money";
+import { amountInput, tidyAmount, typedAmount, fmtAmount } from "@/lib/money";
 
-const fmt = (v: number | null | undefined) => (Number(v) || 0).toLocaleString("ko-KR");
-const init = (v: number | null | undefined, blank = "") => (v === null || v === undefined ? blank : fmt(v));
+const init = (v: number | null | undefined, blank = "") => (v === null || v === undefined ? blank : fmtAmount(v));
 
 /**
  * 견적 줄의 숫자 칸. 읽는 규칙은 lib/money 한 곳에 있다.
@@ -38,11 +37,11 @@ export function AmountFields(props: {
     { label: "단가", el: <input className="num" name="price" value={price} onChange={onDigits(setPrice, true)} size={11} required={req} {...MINUS} aria-label={props.bare ? "단가" : undefined} /> },
     { label: "수량", el: <input className="num" name="qty" value={qty} onChange={onDigits(setQty)} size={5} required={req} {...DIGITS} aria-label={props.bare ? "수량" : undefined} /> },
     { label: "일수", el: <input className="num" name="days" value={days} onChange={onDigits(setDays)} size={4} required={req} {...DIGITS} aria-label={props.bare ? "일수" : undefined} /> },
-    { label: "견적가", el: <input className="num calc" value={fmt(expect)} readOnly tabIndex={-1} size={12} aria-label={props.bare ? "견적가" : undefined} /> },
+    { label: "견적가", el: <input className="num calc" value={fmtAmount(expect)} readOnly tabIndex={-1} size={12} aria-label={props.bare ? "견적가" : undefined} /> },
     ...(props.withExecute
       ? [
           { label: "실행가", el: <input className="num" name="execute" value={exe} onChange={onDigits(setExe, true)} size={12} {...MINUS} aria-label={props.bare ? "실행가" : undefined} /> },
-          { label: "차익", el: <input className="num calc" value={fmt(benefit)} readOnly tabIndex={-1} size={12} aria-label={props.bare ? "차익" : undefined} /> },
+          { label: "차익", el: <input className="num calc" value={fmtAmount(benefit)} readOnly tabIndex={-1} size={12} aria-label={props.bare ? "차익" : undefined} /> },
         ]
       : []),
   ];

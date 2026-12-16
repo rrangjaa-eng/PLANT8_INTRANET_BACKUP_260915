@@ -17,7 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import mysql from "mysql2/promise";
-import { pool } from "../src/lib/db";
+import { pool, nowKst } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
 import { setPassword } from "../src/lib/repo/members";
 import { fixImportedSigns } from "../src/lib/repo/payments";
@@ -137,7 +137,7 @@ export async function fingerprint(database = process.env.DB_NAME): Promise<strin
 
 const norm = (s: string) => s.replace(/\r/g, "").trim();
 
-const kst = (d: Date) => new Date(d.getTime() + 9 * 3600e3).toISOString().slice(0, 19).replace("T", " ");
+const kst = (d: Date) => nowKst(d);
 /** 넘어가는 날 마지막 실행에서는 "할 일 없음"도 실패로 본다 */
 function skip(msg: string) {
   if (process.env.REQUIRE_NEW === "1") throw new Error(`${msg} (REQUIRE_NEW=1: 최신 자료가 반영되지 않았습니다)`);

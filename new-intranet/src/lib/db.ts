@@ -82,25 +82,34 @@ export async function exec(sql: string, params: unknown[] = [], db: Db = pool())
   return r;
 }
 
-/** 여러 표를 함께 바꾸는 작업은 한 트랜잭션으로 묶는다. */
-export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>): Promise<T> {
+/**
+ * 여러 표를 함께 바꾸는 작업은 한 트랜잭션으로 묶는다.
+ * lock 을 주면 그 이름의 잠금(GET_LOCK, 10초 기다림)을 잡은 채로 한다 — 두 사람이 동시에 해도 차례로 돈다.
+ * 잠금을 못 잡으면 busy()가 만든 오류를 던진다.
+ */
+export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { name: string; busy: () => Error }): Promise<T> {
   await schemaReady();
   const conn = await pool().getConnection();
   try {
-    await conn.beginTransaction();
-    const out = await fn(conn);
-    await conn.commit();
-    return out;
-  } catch (e) {
-    await conn.rollback();
-    throw e;
+    if (lock) {
+      const [r] = await conn.query<RowDataPacket[]>("SELECT GET_LOCK(?, 10) ok", [lock.name]);
+      if (Number(r[0]?.ok) !== 1) throw lock.busy();
+    }
+    try {
+      await conn.beginTransaction();
+      const out = await fn(conn);
+      await conn.commit();
+      return out;
+    } catch (e) {
+      await conn.rollback();
+      throw e;
+    } finally {
+      if (lock) await conn.query("SELECT RELEASE_LOCK(?)", [lock.name]);
+    }
   } finally {
     conn.release();
   }
 }
 
-/** 한국 시간 "YYYY-MM-DD HH:MM:SS" (옛 시스템이 쓰던 형식) */
-export function nowKst(d: Date = new Date()): string {
-  const k = new Date(d.getTime() + 9 * 3600 * 1000);
-  return k.toISOString().slice(0, 19).replace("T", " ");
-}
+/** 한국 시간 "YYYY-MM-DD HH:MM:SS" — 계산은 dates.ts 한 곳 */
+export { nowKst } from "./dates";

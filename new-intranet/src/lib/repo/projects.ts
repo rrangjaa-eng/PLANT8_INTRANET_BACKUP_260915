@@ -1,7 +1,8 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { isMgmt, type Member } from "../roles";
 import { projectLocked } from "../rules";
-import { composeName, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
+import { activeSql, memberSeesProjectSql, seeProjectWhere } from "../roleSql";
+import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
 import { audit } from "../audit";
 import { yearList } from "../settingsRules";
@@ -86,10 +87,8 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   const [from, to] = orderRange(parseYmd(f.start_date), parseYmd(f.end_date), cmpYmd);
   if (from) (w.push(`${a}project_edate >= ?`), p.push(isoOf(from)));
   if (to) (w.push(`${a}project_edate <= ?`), p.push(`${isoOf(to)} 23:59:59`));
-  if (!isMgmt(m)) {
-    w.push(`((${a}team = ? AND ${a}subteam = ?) OR ${a}common_project = 'common')`);
-    p.push(m.neo_team ?? "", m.neo_subteam ?? "");
-  }
+  const see = seeProjectWhere(a, m);
+  if (see) (w.push(see.sql), p.push(...see.params));
   return { sql: w.join(" AND "), params: p };
 }
 
@@ -97,9 +96,8 @@ function where(f: ProjectFilter, m: Member, alias = "") {
 export type ProjectRow = Project & { expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number };
 
 /** 등록자가 차단됐거나 이 프로젝트를 볼 수 없게 됐는가 (roles.canSeeProject 와 같은 조건) */
-const WRITER_GONE = `NOT EXISTS (SELECT 1 FROM fone_member w WHERE w.neo_id = p.writeid AND (w.neo_auth IS NULL OR w.neo_auth <> 0)
-  AND (TRIM(COALESCE(w.neo_team, '')) = '경영관리' OR TRIM(COALESCE(p.common_project, '')) = 'common'
-    OR (TRIM(COALESCE(w.neo_team, '')) = TRIM(COALESCE(p.team, '')) AND TRIM(COALESCE(w.neo_subteam, '')) = TRIM(COALESCE(p.subteam, '')))))`;
+const WRITER_GONE = `NOT EXISTS (SELECT 1 FROM fone_member w WHERE w.neo_id = p.writeid AND ${activeSql("w.")}
+  AND ${memberSeesProjectSql("w.", "p.")})`;
 
 export const writerGone = async (proNum: number) =>
   Number((await one<{ g: number }>(`SELECT ${WRITER_GONE} AS g FROM fone_project p WHERE p.pro_num = ?`, [proNum]))?.g ?? 0) === 1;
@@ -108,7 +106,7 @@ export const ledgerCount = async (proNum: number) =>
   Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_ledger WHERE pro_num = ?", [proNum]))?.n ?? 0);
 
 /** 행사명 앞의 [번호] (목록 번호 칸과 같은 규칙: 숫자 3자리 이상) */
-const CODE_RE = "'^[[:space:]]*\\\\[[0-9]{3,}\\\\][[:space:]]*'";
+const CODE_RE = LIST_CODE_SQL;
 /** 목록 머리글 정렬: 칸 이름 → 정렬 식. 화면에 보이는 값과 같은 것으로 정렬한다. */
 export const PROJECT_SORT: Record<string, string> = {
   code: `CAST(NULLIF(REGEXP_REPLACE(REGEXP_SUBSTR(p.project_name, ${CODE_RE}), '[^0-9]', ''), '') AS UNSIGNED)`,
@@ -242,8 +240,8 @@ async function autoNumbered(code: string, db: Db): Promise<boolean> {
 export async function markIssued(code: string, db: Db = pool()) {
   if (!/^\d{5,9}$/.test(code)) return;
   await exec(
-    `INSERT INTO app_project_code_seq (prefix, last_no, updated_at) VALUES (?,?,?)
-     ON DUPLICATE KEY UPDATE last_no = GREATEST(last_no, VALUES(last_no)), updated_at = VALUES(updated_at)`,
+    `INSERT INTO app_project_code_seq (prefix, last_no, updated_at) VALUES (?,?,?) AS new_row
+     ON DUPLICATE KEY UPDATE last_no = GREATEST(app_project_code_seq.last_no, new_row.last_no), updated_at = new_row.updated_at`,
     [code.slice(0, 2), Number(code), nowKst()],
     db,
   );
@@ -281,26 +279,11 @@ const INSERT_SQL = `INSERT INTO fone_project (writeid, client, client_kor, clien
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
 
 /** 번호 잠금 안에서 일을 한다. 두 사람이 동시에 등록해도 번호가 겹치지 않는다. */
-async function withCodeLock<T>(fn: (conn: import("mysql2/promise").PoolConnection) => Promise<T>): Promise<T> {
-  const conn = await pool().getConnection();
-  try {
-    const lock = await one<{ ok: number }>("SELECT GET_LOCK('plant8_project_code', 10) ok", [], conn);
-    if (Number(lock?.ok) !== 1) throw new FormError("다른 사람이 프로젝트를 등록하는 중이라 번호를 정하지 못했습니다. 잠시 뒤 다시 저장해 주세요.");
-    try {
-      await conn.beginTransaction();
-      const out = await fn(conn);
-      await conn.commit();
-      return out;
-    } catch (e) {
-      await conn.rollback();
-      throw e;
-    } finally {
-      await one("SELECT RELEASE_LOCK('plant8_project_code')", [], conn);
-    }
-  } finally {
-    conn.release();
-  }
-}
+const CODE_LOCK = {
+  name: "plant8_project_code",
+  busy: () => new FormError("다른 사람이 프로젝트를 등록하는 중이라 번호를 정하지 못했습니다. 잠시 뒤 다시 저장해 주세요."),
+};
+const withCodeLock = <T>(fn: (conn: import("mysql2/promise").PoolConnection) => Promise<T>) => tx(fn, CODE_LOCK);
 
 export type InvoiceItem = { money: string; date: string };
 
@@ -612,7 +595,7 @@ const APPROVAL_STEP: Record<string, { action: string; label: string }> = {
   ceoApprove: { action: "승인", label: "대표 승인" },
   leaderReject: { action: "반려", label: "팀장 반려" },
   adminReject: { action: "반려", label: "관리팀 반려" },
-  ceoReset: { action: "반려", label: "대표 리셋(반려)" },
+  ceoReset: { action: "반려", label: "대표 반려" },
 };
 
 export const approvalLog = (target: "project" | "payment", num: number) =>

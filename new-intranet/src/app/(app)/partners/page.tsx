@@ -15,7 +15,7 @@ import { partnerAccounts, syncPartnerAccounts } from "@/lib/repo/accounts";
 import { BANK_NAMES } from "@/lib/bankAccount";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
-export const metadata = { title: "업체 등록" };
+export const metadata = { title: "업체등록" };
 
 export default async function PartnersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   // 화면 틀(layout)의 로그인 확인만 믿으면 안 된다: 틀과 화면이 따로 그려져, 로그인하지 않은 요청에도 목록(계좌번호 포함)이 응답에 실려 나간다
@@ -37,11 +37,11 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   const back = "/partners" + qs({ q: q.q, ...sp2, page: page > 1 ? page : undefined });
   return (
     <>
-      <div className="head"><h1>업체 등록</h1><span className="muted">{total.toLocaleString()}곳</span></div>
+      <div className="head"><h1>업체등록</h1><span className="muted">{total.toLocaleString()}곳</span></div>
       <Flash q={q} />
       <div className="panel">
         <h2>{edit ? "업체 수정" : "새 업체"}</h2>
-        <p className="muted" style={{ margin: "0 0 8px" }}>페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 업체로는 페이먼트를 만들 수 없습니다. 업체명은 견적 줄과 똑같이 적어 주세요.</p>
+        <p className="muted mt0 mb8">페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 업체로는 페이먼트를 만들 수 없습니다. 업체명은 견적 줄과 똑같이 적어 주세요.</p>
         <form action={savePartner} className="filters">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />

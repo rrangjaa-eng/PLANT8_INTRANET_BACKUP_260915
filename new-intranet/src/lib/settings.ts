@@ -47,8 +47,8 @@ export async function saveSettings(patch: Partial<Settings>, actor: Pick<Member,
       // (저장한 적 없는 세금 구분은 예전 이름 목록에서 넘겨받은 지금 값과 견준다)
       if (prev === undefined ? next === encodeSetting(k, parseSettings(raw)[k]) : prev === next) continue;
       await exec(
-        `INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES (?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE v = VALUES(v), updated_at = VALUES(updated_at), updated_by = VALUES(updated_by)`,
+        `INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES (?, ?, ?, ?) AS new_row
+         ON DUPLICATE KEY UPDATE v = new_row.v, updated_at = new_row.updated_at, updated_by = new_row.updated_by`,
         [k, next, now, actor.neo_id],
         c,
       );

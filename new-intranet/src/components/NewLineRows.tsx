@@ -1,11 +1,11 @@
 "use client";
 import { useContext, useEffect, useRef, useState, useTransition } from "react";
+import { fmtAmount } from "@/lib/money";
 import { useRouter, useSearchParams } from "next/navigation";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
 import { DIGITS, MINUS, onDigits, typed as n } from "./AmountFields";
 import { Cates } from "./LineCells";
 
-const fmt = (v: number) => (Number(v) || 0).toLocaleString("ko-KR");
 const ETC1 = 43;
 const MAX = 30;
 const KEEP = "p8newrows";
@@ -178,9 +178,9 @@ function NewRow({ form: f, pro, trRef, onGone, children }: { form: string; pro: 
       <td><input className="cell n in" form={f} name="n_price" value={v.price} onChange={onDigits(set("price"), true)} {...MINUS} aria-label="새 줄 단가" /></td>
       <td className="few"><input className="cell n in" form={f} name="n_qty" value={v.qty} onChange={onDigits(set("qty"))} {...DIGITS} aria-label="새 줄 수량" /></td>
       <td className="few"><input className="cell n in" form={f} name="n_days" value={v.days} onChange={onDigits(set("days"))} {...DIGITS} aria-label="새 줄 일수" /></td>
-      <td><span className="cell n calc">{fmt(expect)}</span></td>
+      <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
       <td><input className="cell n in" form={f} name="n_execute" value={v.exe} onChange={onDigits(set("exe"), true)} {...MINUS} aria-label="새 줄 실행가" /></td>
-      <td><span className="cell n calc">{fmt(expect - n(v.exe, true))}</span></td>
+      <td><span className="cell n calc">{fmtAmount(expect - n(v.exe, true))}</span></td>
       <td><input className="cell in" form={f} name="n_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label="새 줄 업체명" /></td>
       <td><input className="cell in" form={f} name="n_remark" value={v.remark} onChange={text("remark")} maxLength={500} aria-label="새 줄 비고" /></td>
       <td className="row-actions">

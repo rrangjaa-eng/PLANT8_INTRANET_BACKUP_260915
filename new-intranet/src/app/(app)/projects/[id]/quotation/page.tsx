@@ -2,7 +2,8 @@ import Link from "next/link";
 import { PopLink } from "@/components/Pop";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { idOf, sp, won } from "@/lib/form";
+import { idOf, sp } from "@/lib/form";
+import { won } from "@/lib/money";
 import { projectLocked } from "@/lib/rules";
 import { LINE_SORT, listLines } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
@@ -39,7 +40,7 @@ export default async function QuotationPage(props: {
       <div className="head">
         <h1>견적서 <small className="muted">{p.project_name}</small></h1>
         <div className="row-actions">
-          <Link className="btn" href={`/projects/${p.pro_num}/lines`}>페이먼트(실행)</Link>
+          <Link className="btn" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link>
           <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
           <Link className="btn" href={`/projects/${p.pro_num}/edit`}>프로젝트 정보</Link>
           <ListLink className="btn" base="/projects">목록</ListLink>
@@ -74,7 +75,7 @@ export default async function QuotationPage(props: {
           <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n">{won(sum)}</td><td colSpan={2} /></tr></tfoot>
         </table>
       </div>
-      <p className="muted">줄 수정·삭제와 실행가 입력은 페이먼트 등록 화면에서 합니다.</p>
+      <p className="muted">줄 수정·삭제와 실행가 입력은 실행가·페이먼트 등록 화면에서 합니다.</p>
     </>
   );
 }

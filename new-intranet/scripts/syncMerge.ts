@@ -22,6 +22,7 @@ import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { planImportedCodes, type ImportedRow } from "../src/lib/projectCode";
 import { NATIVE_ID_START, PAYMENT_TABLES } from "../src/lib/paymentTables";
 import { createTableSql } from "../src/lib/schema";
+import { nowKst } from "../src/lib/dates";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
 export { NATIVE_ID_START };
@@ -154,7 +155,7 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: st
   const stageTables = (await tablesOf(c, stage)).filter((x) => !SKIP_TABLES.has(x) && !x.startsWith("app_"));
   const baseTables = new Set(await tablesOf(c, base));
   const liveTables = new Set(await tablesOf(c, live));
-  const runAt = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 19).replace("T", " ");
+  const runAt = nowKst();
   const out: MergeResult = { tables: [], inserted: 0, updated: 0, deleted: 0, conflicts: 0, passwordChanged: [], differing: 0, missing: 0, duplicates: 0, tidied: 0, codeDup: 0 };
 
   // 표·칸 구성이 다르면 손대지 않고 멈춘다 (DDL은 트랜잭션 밖에서 먼저)
@@ -400,7 +401,7 @@ async function noteCodeDup(c: PoolConnection, live: string, stage: string, runAt
  *      「예전 번호 → 새 번호」를 기록한다. 법인카드 내역에 복사해 둔 행사명도 맞춘다.
  */
 export async function settleImportedProjects(c: PoolConnection, db: string, log: (m: string) => void = () => {}): Promise<{ dropped: number; kept: number; renumbered: number }> {
-  const runAt = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 19).replace("T", " ");
+  const runAt = nowKst();
   await ensureLog(c, db);
   await ensureGone(c, db);
   const have = new Set(await tablesOf(c, db));
@@ -422,8 +423,8 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
     const seq = async (code: string) => {
       if (!have.has("app_project_code_seq")) return;
       await c.query(
-        `INSERT INTO ${t(db, "app_project_code_seq")} (prefix, last_no, updated_at) VALUES (?,?,?)
-         ON DUPLICATE KEY UPDATE last_no = GREATEST(last_no, VALUES(last_no)), updated_at = VALUES(updated_at)`,
+        `INSERT INTO ${t(db, "app_project_code_seq")} (prefix, last_no, updated_at) VALUES (?,?,?) AS new_row
+         ON DUPLICATE KEY UPDATE last_no = GREATEST(${t(db, "app_project_code_seq")}.last_no, new_row.last_no), updated_at = new_row.updated_at`,
         [code.slice(0, 2), Number(code), runAt],
       );
     };

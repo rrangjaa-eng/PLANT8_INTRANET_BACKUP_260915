@@ -83,7 +83,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         {f.pro ? <input type="hidden" name="pro" value={f.pro} /> : null}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
-        {filtered && <Link className="btn" href="/settings/audit">조건 지우기</Link>}
+        {filtered && <Link className="btn" href="/settings/audit">초기화</Link>}
       </form>
       {f.pro ? <p className="muted">{proName?.trim() ? `「${proName.trim()}」` : "삭제된 프로젝트"}에 딸린 기록만 보는 중입니다.</p> : null}
       <p className="muted">모두 {total.toLocaleString("ko-KR")}건</p>
@@ -97,11 +97,11 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
               const values = Object.entries(d.values ?? {});
               const pn = (r.project_name ?? "").trim();
               return (
-                <tr key={r.id} style={{ verticalAlign: "top" }}>
-                  <td style={{ whiteSpace: "nowrap" }}>{showStamp(r.created_at)}</td>
-                  <td style={{ whiteSpace: "nowrap" }}>{r.actor_name || r.actor_id}{r.actor_name ? <small className="muted"> ({r.actor_id})</small> : null}</td>
-                  <td style={{ whiteSpace: "nowrap" }}>{KIND_LABEL[r.kind as keyof typeof KIND_LABEL] ?? r.kind}</td>
-                  <td style={{ whiteSpace: "nowrap" }}><span className={`chip ${CHIP[r.action] ?? ""}`}>{r.action}</span></td>
+                <tr key={r.id} className="vtop">
+                  <td className="nowrap">{showStamp(r.created_at)}</td>
+                  <td className="nowrap">{r.actor_name || r.actor_id}{r.actor_name ? <small className="muted"> ({r.actor_id})</small> : null}</td>
+                  <td className="nowrap">{KIND_LABEL[r.kind as keyof typeof KIND_LABEL] ?? r.kind}</td>
+                  <td className="nowrap"><span className={`chip ${CHIP[r.action] ?? ""}`}>{r.action}</span></td>
                   <td>
                     {/* 프로젝트 기록은 제목이 곧 프로젝트 이름이라 제목을 눌러 모아 보게 하고, 나머지는 딸린 프로젝트 이름을 옆에 보인다 */}
                     {r.pro_num && r.kind === "project" && pn && pn === r.title.trim()
@@ -111,7 +111,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                           {r.pro_num ? <> <Link href={`/settings/audit?pro=${r.pro_num}`} title="이 프로젝트에 딸린 기록만 보기"><small>{pn || "삭제된 프로젝트"}</small></Link></> : null}
                         </>}
                   </td>
-                  <td style={{ minWidth: 260, textAlign: "left" }}>
+                  <td className="minw260 l">
                     {changes.map(([k, [a, b]]) => (
                       <div key={k}><b>{fieldLabel(r.kind, k)}</b>: {blank(shown(r.kind, k, a))} → {blank(shown(r.kind, k, b))}</div>
                     ))}

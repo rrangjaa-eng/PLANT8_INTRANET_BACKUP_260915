@@ -10,6 +10,7 @@
  */
 import { taxKind, type TaxKind } from "./rules";
 import { josa } from "./josa";
+import { MAX_BIG } from "./money";
 
 export type TaxMode = "add" | "sub" | "pay" | "none";
 /** was: 이 구분이 예전에 쓰던 이름들. 그 이름으로 저장된 페이먼트도 이 구분의 식으로 계산한다 */
@@ -146,7 +147,7 @@ export function checkFormula(src: string, mode?: TaxMode): string {
     for (const n of [0, 1, 9, 12_345, 1_000_000, 987_654_321]) {
       const v = evaluate(src, n);
       if (v < 0) return `공급가 ${n.toLocaleString("ko-KR")}원일 때 계산 결과가 0보다 작게 나옵니다. 식을 확인해 주세요.`;
-      if (Math.abs(v) > 1e15) return "계산 결과가 너무 큽니다. 식을 확인해 주세요.";
+      if (Math.abs(v) > MAX_BIG) return "계산 결과가 너무 큽니다. 식을 확인해 주세요.";
       if (mode === "sub" && Math.round(tidy(v)) > n)
         return `공급가 ${n.toLocaleString("ko-KR")}원일 때 빼는 세액이 공급가보다 커서 지급 금액이 0보다 작게 나옵니다. 식을 확인해 주세요.`;
     }

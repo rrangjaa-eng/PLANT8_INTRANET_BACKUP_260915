@@ -29,7 +29,7 @@ export default async function EditProjectPage(props: {
         <h1>프로젝트 수정{listCode(p.project_name).code ? <small className="muted"> 번호 {listCode(p.project_name).code}</small> : null}</h1>
         <div className="row-actions">
           <Link className="btn" href={`/projects/${p.pro_num}/quotation`}>견적서</Link>
-          <Link className="btn" href={`/projects/${p.pro_num}/lines`}>페이먼트</Link>
+          <Link className="btn" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link>
         </div>
       </div>
       <Flash q={q} />

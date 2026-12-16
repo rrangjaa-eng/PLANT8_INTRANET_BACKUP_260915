@@ -18,8 +18,8 @@ export async function projectYearOf(proNum: number): Promise<number | null> {
 /** 이월 확정(toYear) 또는 되돌리기(null). 「그 해에 둠」 표시는 함께 지운다 */
 export async function setCarry(proNum: number, toYear: number | null, actor: Member, db: Db = pool()) {
   await exec(
-    `INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?,?,NULL,?,?,?)
-     ON DUPLICATE KEY UPDATE to_year = VALUES(to_year), kept_year = NULL, by_id = VALUES(by_id), by_name = VALUES(by_name), updated_at = VALUES(updated_at)`,
+    `INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?,?,NULL,?,?,?) AS new_row
+     ON DUPLICATE KEY UPDATE to_year = new_row.to_year, kept_year = NULL, by_id = new_row.by_id, by_name = new_row.by_name, updated_at = new_row.updated_at`,
     [proNum, toYear, actor.neo_id, actor.neo_name, nowKst()],
     db,
   );
@@ -28,8 +28,8 @@ export async function setCarry(proNum: number, toYear: number | null, actor: Mem
 /** 이월 후보에서 「그 해에 둠」(year) 또는 다시 후보로(null) */
 export async function setKept(proNum: number, year: number | null, actor: Member) {
   await exec(
-    `INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?,NULL,?,?,?,?)
-     ON DUPLICATE KEY UPDATE kept_year = VALUES(kept_year), by_id = VALUES(by_id), by_name = VALUES(by_name), updated_at = VALUES(updated_at)`,
+    `INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?,NULL,?,?,?,?) AS new_row
+     ON DUPLICATE KEY UPDATE kept_year = new_row.kept_year, by_id = new_row.by_id, by_name = new_row.by_name, updated_at = new_row.updated_at`,
     [proNum, year, actor.neo_id, actor.neo_name, nowKst()],
   );
 }

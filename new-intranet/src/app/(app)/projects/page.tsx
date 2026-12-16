@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { shownName } from "@/lib/projectCode";
+import { listCode, shownName } from "@/lib/projectCode";
 import { PopLink } from "@/components/Pop";
-import { showDates } from "@/lib/dates";
+import { kstYear, showDates } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { qs, sp, won } from "@/lib/form";
+import { qs, sp } from "@/lib/form";
+import { won } from "@/lib/money";
 import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { canDeleteProject, isLoss, rateText, projectActions, stuckNoLeader, type ProjectAction } from "@/lib/rules";
@@ -70,7 +71,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const q = sp(await searchParams);
   const st = await getSettings();
   const PER = st.perProjects;
-  const thisYear = String(new Date(Date.now() + 9 * 3600e3).getUTCFullYear());
+  const thisYear = String(kstYear());
   const f: ProjectFilter = {
     // 주소에 년도가 없으면 올해, "전체"는 all.
     // 행사일 기간을 넣었으면 년도 칸과 상관없이 모든 해에서 찾는다 (사용자 결정 2026-11-26). 년도 칸도 「전체」로 보여 준다
@@ -141,7 +142,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             {writerOpts.map((w) => <option key={w.neo_id} value={w.neo_id}>{w.neo_name}</option>)}
           </select>
         </label>
-        <label>프로젝트명<input name="search" defaultValue={f.search ?? ""} size={16} maxLength={100} /></label>
+        <label>행사명<input name="search" defaultValue={f.search ?? ""} size={16} maxLength={100} /></label>
         <label>PO번호<input name="po_number" defaultValue={f.po_number ?? ""} size={10} maxLength={100} /></label>
         <label>계산서<select name="invoice" defaultValue={f.invoice ?? ""}><option value="">전체</option><option>발행</option><option>미발행</option></select></label>
         <label>승인 구분
@@ -179,8 +180,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             <TotalRow label={mgmt ? "최종완료건(관리팀 승인)" : "최종완료건(관리팀 승인, 내 팀·공통)"} t={admin} />
             {list.map((p) => {
               /* 맨 앞 칸은 순번 대신 프로젝트 번호. 번호는 번호 칸과 행사명 앞 [번호] 두 곳에 보인다 (옛 3자리 번호도 인식, 사용자 결정 2026-11-26) */
-              const m = (p.project_name ?? "").match(/^\s*\[(\d{3,})\]\s*/);
-              const code = m ? m[1] : "";
+              const { code } = listCode(p.project_name);
                             const gone = Number(p.writer_gone) === 1;
               const acts = projectActions(me, p, leaderOf(leaders, p.subteam), gone);
               const proxy = gone && (p.writeid ?? "").trim() !== me.neo_id;
@@ -218,7 +218,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="c m-step" data-l="대표">{btn("ceo") ?? btn("ceoCancel") ?? <Flag v={p.confirm_ceo} />}</td>
                   <td className="row-actions go m-full">
                     <Link className="btn mini primary" href={`/projects/${p.pro_num}/quotation`} title="견적등록">견적</Link>
-                    <Link className="btn mini primary" href={`/projects/${p.pro_num}/lines`} title="페이먼트등록">페이먼트</Link>
+                    <Link className="btn mini primary" href={`/projects/${p.pro_num}/lines`} >실행가·페이먼트 등록</Link>
                     <PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
                     <form action={copyProjectAction} data-nokeep>
                       <input type="hidden" name="pro_num" value={p.pro_num} />
