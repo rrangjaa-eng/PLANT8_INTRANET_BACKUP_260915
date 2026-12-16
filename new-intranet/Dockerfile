@@ -21,7 +21,6 @@ COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/sql ./sql
 COPY --from=build /app/deploy/fingerprint.sql ./deploy/fingerprint.sql
-COPY --from=build /app/deploy/cafe24 ./deploy/cafe24
 USER node
 EXPOSE 8080
 CMD ["node", "server.js"]
