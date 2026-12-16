@@ -9,7 +9,7 @@ import { DelButton } from "@/components/DelButton";
 import { addCate1, addCate2, removeCate1, removeCate2, renameCate1Action, saveCate2, toggleCate } from "./actions";
 import { josa } from "@/lib/josa";
 
-/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "비용 분류 관리" };
 
 export default async function CategoriesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {

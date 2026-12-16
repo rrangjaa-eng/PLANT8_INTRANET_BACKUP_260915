@@ -9,7 +9,7 @@ import { Flash } from "@/components/Flash";
 import { removeClient, saveClient } from "./actions";
 import { DelButton } from "@/components/DelButton";
 
-/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "클라이언트 등록" };
 
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {

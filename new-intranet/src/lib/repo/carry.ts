@@ -2,7 +2,7 @@ import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import type { Member } from "../roles";
 import { baseYearSql, yearSql } from "./extraTables";
 
-/** 프로젝트 이월 (사용자 결정 2026-11-26). 규칙은 lib/carryRules.ts */
+/** 프로젝트 이월. 규칙은 lib/carryRules.ts */
 export type Carry = { pro_num: number; to_year: number | null; kept_year: number | null; by_name: string; updated_at: string };
 
 export async function getCarry(proNum: number): Promise<Carry | undefined> {

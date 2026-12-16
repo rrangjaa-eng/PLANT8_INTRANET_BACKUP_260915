@@ -25,7 +25,7 @@ export function schemaFiles(dir = sqlDir()): { file: string; statements: string[
 
 /**
  * sql/ 의 표 정의 한 개를 다른 DB 이름을 붙여 돌려준다. 가져오기(scripts/syncMerge.ts)가 기록 표를 대상 DB에 만들 때 쓴다.
- * 정의를 코드에 다시 적지 않기 위함(2026-12-16 점검 C-12).
+ * 정의를 코드에 다시 적지 않기 위함.
  */
 export function createTableSql(table: string, db: string, dir = sqlDir()): string {
   const head = `CREATE TABLE IF NOT EXISTS ${table} (`;

@@ -22,7 +22,7 @@ export function lineAmounts(input: { price: unknown; qty: unknown; days: unknown
 }
 
 /**
- * 줄의 매출이익: 견적가 − 실행가. 줄 칸·합계·완료보고서가 모두 이 값을 쓴다 (점검 B-03).
+ * 줄의 매출이익: 견적가 − 실행가. 줄 칸·합계·완료보고서가 모두 이 값을 쓴다.
  * 옛 줄 가운데는 저장된 매출이익(quo_benefit)이 이와 다른 것이 있는데, 그 값은 DB에 그대로 두고 화면에는 쓰지 않는다.
  */
 export const lineBenefit = (l: { quo_expect: unknown; quo_execute: unknown }) => toInt(l.quo_expect ?? 0) - toInt(l.quo_execute ?? 0);
@@ -30,7 +30,7 @@ export const lineBenefit = (l: { quo_expect: unknown; quo_execute: unknown }) =>
 /**
  * 수익률: (견적 − 실행) / 견적 × 100. 실행가가 견적보다 크면 음수(손해)다.
  * 견적 금액이 0 이하이면 셈할 수 없으므로 null (화면에는 「—」).
- * (옛 화면은 손해와 견적 0을 모두 0.00%로 보여 손해 난 프로젝트를 가릴 수 없었다. 2026-12-03 고침)
+ * (옛 화면은 손해와 견적 0을 모두 0.00%로 보여 손해 난 프로젝트를 가릴 수 없었다)
  */
 export function profitRate(expect: number, execute: number): number | null {
   if (!(expect > 0)) return null;
@@ -64,7 +64,7 @@ export type ProjectAction = "manager" | "leader" | "admin" | "ceo" | "ceoCancel"
  * 프로젝트 승인 버튼. projectLeaderId = 그 프로젝트 담당 팀의 팀장(공통 프로젝트도 담당 팀 팀장만 승인).
  * 순서: 담당 승인요청 → 팀장 → 관리팀 → 대표.
  * 담당 팀에 팀장이 없으면 팀장 단계에서 멈춘다: 관리팀이 건너뛰어 승인할 수 없고, 직원현황에서 팀장을 지정해야 이어진다
- * (페이먼트가 팀장 없이는 올라가지 않는 것과 같게 맞춤. 사용자 결정 2026-12-10). 승인요청을 막는 것은 projectApprove 가 한다.
+ * (페이먼트가 팀장 없이는 올라가지 않는 것과 같게 맞춤). 승인요청을 막는 것은 projectApprove 가 한다.
  * writerGone: 등록자가 차단됐거나 이 프로젝트를 볼 수 없게 된 경우. 이때만 담당 팀 팀장·관리팀이 대신 승인요청한다.
  */
 export function projectActions(m: Member, p: ProjectFlags, projectLeaderId: string | null, writerGone = false): ProjectAction[] {
@@ -276,7 +276,7 @@ export function taxKind(tax: string | null | undefined): TaxKind {
 
 /**
  * 법인카드 사용 삭제: 등록한 사람은 프로젝트 승인요청 전까지,
- * 경영관리(관리팀·대표)는 남이 등록한 것도 관리팀 승인 전까지(고치기와 같은 잠금) 지울 수 있다 (사용자 결정 2026-11-25).
+ * 경영관리(관리팀·대표)는 남이 등록한 것도 관리팀 승인 전까지(고치기와 같은 잠금) 지울 수 있다.
  */
 type CardOwner = { writeID: string | null; neo_subteam?: string | null };
 
@@ -284,14 +284,14 @@ export function canDeleteCardUse(m: Member, c: CardOwner, p: ProjectFlags | null
   return cardUseOpen(m, c, p);
 }
 
-/** 법인카드 사용 수정: 지우기와 같은 잠금 (점검 B-09: 예전엔 등록자가 승인요청 뒤에도 금액·프로젝트를 고칠 수 있었다) */
+/** 법인카드 사용 수정: 지우기와 같은 잠금 (예전엔 등록자가 승인요청 뒤에도 금액·프로젝트를 고칠 수 있었다) */
 export function canEditCardUse(m: Member, c: CardOwner, p: ProjectFlags | null) {
   return cardUseOpen(m, c, p);
 }
 
 function cardUseOpen(m: Member, c: CardOwner, p: ProjectFlags | null) {
   if (isMgmt(m)) return !(p && projectLocked(p));
-  // 행사 없는 내역의 사용 팀이 「대표」면 목록처럼 대표·관리팀만 다룬다 (등록한 본인도 목록에서 안 보임. 검토 12-16)
+  // 행사 없는 내역의 사용 팀이 「대표」면 목록처럼 대표·관리팀만 다룬다 (등록한 본인도 목록에서 안 보임)
   if (!p && (c.neo_subteam ?? "").trim() === CEO_SUBTEAM) return false;
   if (p && (yes(p.confirm_manager) || yes(p.confirm_kuckjang) || yes(p.confirm_admin) || yes(p.confirm_ceo))) return false;
   return (c.writeID ?? "").trim() === m.neo_id;

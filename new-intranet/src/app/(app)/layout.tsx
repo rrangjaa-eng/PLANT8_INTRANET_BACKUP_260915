@@ -26,20 +26,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const railCookie = (await cookies()).get("rail")?.value;
   const rail = railCookie === "mini" ? "mini" : "wide";
   const items = [
-    // 결재 대기는 PC 메뉴에도 둔다: 목록은 처음에 올해만 보여 주므로, 해가 바뀌면 지난 해에 올라온 결재 건을 여기서 찾는다 (사용자 결정 2026-12-10)
+    // 결재 대기는 PC 메뉴에도 둔다: 목록은 처음에 올해만 보여 주므로, 해가 바뀌면 지난 해에 올라온 결재 건을 여기서 찾는다
     { href: "/inbox", label: "결재 대기", icon: "check" as const },
     { href: "/projects", label: "프로젝트", icon: "folder" as const },
     { href: "/payments", label: "페이먼트", icon: "pen" as const },
     { href: "/cards", label: "법인카드", icon: "card" as const },
-    // 이월 후보는 관리팀만, 회계 원장 대조표는 관리팀·대표만 (사용자 결정 2026-11-26)
+    // 이월 후보는 관리팀만, 회계 원장 대조표는 관리팀·대표만
     ...(isAdminTeam(me) ? [{ href: "/projects/carry", label: "이월 후보", icon: "forward" as const }] : []),
     ...(mgmt ? [{ href: "/ledger", label: "회계 원장 대조표", icon: "table" as const }] : []),
     ...(mgmt ? [{ href: "/cards/master", label: "보유 법인카드", icon: "plus" as const }] : []),
     { href: "/clients", label: "클라이언트 등록", icon: "user" as const },
     { href: "/partners", label: "업체등록", icon: "building" as const },
-    // 「직원현황」은 관리팀 계정만 (사용자 결정 2026-11-26)
+    // 「직원현황」은 관리팀 계정만
     ...(isAdminTeam(me) ? [{ href: "/members", label: "직원현황", icon: "users" as const }] : []),
-    // 「내정보수정」도 관리팀만 (사용자 결정 2026-11-25: 다른 직원의 이름·비밀번호는 관리팀이 직원현황에서 고친다)
+    // 「내정보수정」도 관리팀만 (다른 직원의 이름·비밀번호는 관리팀이 직원현황에서 고친다)
     ...(isAdminTeam(me) ? [{ href: "/settings", label: "시스템 설정", icon: "gear" as const }, { href: "/settings/audit", label: "변경 기록", icon: "clock" as const }, { href: "/profile", label: "내정보수정", icon: "idcard" as const }] : []),
   ];
   // 휴대폰 폭의 아래쪽 메뉴: 결재·조회에 쓰는 네 화면은 바로, 나머지는 「전체」에 모은다. PC 왼쪽 메뉴는 그대로다
@@ -52,7 +52,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const more = items.filter((i) => !tabs.some((t) => t.href === i.href));
   return (
     <div className="shell" data-rail={rail}>
-      {/* 키보드로 쓸 때 메뉴를 건너뛰고 본문으로 바로 간다 (U-19) */}
+      {/* 키보드로 쓸 때 메뉴를 건너뛰고 본문으로 바로 간다 */}
       <a className="skip" href="#main">본문 바로가기</a>
       <header className="topbar">
         <Link className="logo" href="/projects"><span className="full">{siteName}</span><span className="short">{siteName === "PLANT8" ? "P8" : siteName.slice(0, 2)}</span></Link>

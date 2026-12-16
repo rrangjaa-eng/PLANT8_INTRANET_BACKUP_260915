@@ -18,7 +18,7 @@ import { MAX_LINE } from "@/lib/money";
 const lineTitle = (l: Pick<Line, "cate1_name" | "cate2_name" | "quo_company"> | undefined) =>
   [l?.cate1_name, l?.cate2_name, l?.quo_company].map((x) => (x ?? "").trim()).filter(Boolean).join(" / ") || "견적 줄";
 
-/** 한 줄 금액의 위 끝: 100억 원 미만 (U-15: 자릿수를 잘못 적은 값이 그대로 저장되지 않게. 지금까지 가장 큰 줄은 1억 원 안쪽) */
+/** 한 줄 금액의 위 끝: 100억 원 미만 (자릿수를 잘못 적은 값이 그대로 저장되지 않게. 지금까지 가장 큰 줄은 1억 원 안쪽) */
 const MAX_AMOUNT = MAX_LINE;
 
 /** 한 줄의 숫자·글자 검사. where 는 여러 줄 입력에서 "3번째 줄: " 같은 머리말 */
@@ -136,7 +136,7 @@ async function auditNew(me: Awaited<ReturnType<typeof requireUser>>, proNum: num
 }
 
 /**
- * 페이먼트 표 안의 새 줄 하나를 바로 등록한다 (옛 payment_ok. 사용자 요청 2026-11-27: 등록된 줄들이 있는 표에서 「줄 추가」).
+ * 페이먼트 표 안의 새 줄 하나를 바로 등록한다 (옛 payment_ok. 등록된 줄들이 있는 표에서 「줄 추가」).
  * 화면을 옮기지 않고 답만 돌려주므로 다른 줄에 적던 내용이 남는다. 줄 수정은 saveLineRow·saveLinesBulk (옛 payment_modi)
  */
 export async function addLineRow(input: { pro_num: number; once: string } & Record<keyof RawNew, string>): Promise<Reply> {
@@ -216,7 +216,7 @@ async function readRow(line: Line, raw: RawCells): Promise<Change | null> {
 
 /** 바뀐 줄을 저장한다. 분류를 건드리지 않은 줄은 분류 칸을 그대로 둔다 */
 /**
- * 쓰기 직전에 줄을 잠그고 다시 본다: 화면에서 확인한 뒤 잠그기 전 사이에 페이먼트가 올라가거나 다른 사람이 고쳤으면 멈춘다 (검토 12-16).
+ * 쓰기 직전에 줄을 잠그고 다시 본다: 화면에서 확인한 뒤 잠그기 전 사이에 페이먼트가 올라가거나 다른 사람이 고쳤으면 멈춘다.
  * 페이먼트 등록도 같은 줄을 FOR UPDATE로 잠그므로 둘 중 하나만 먼저 끝난다.
  */
 async function relockLine(line: Line, p: Parameters<typeof lineEditable>[1], c: Db, opts: { forDelete?: boolean; orphanCard?: boolean } = {}) {

@@ -3,11 +3,11 @@
  * 화면(시스템 설정 > 자료 가져오기·전환)은 예약만 남기고, 실제 작업은 15분마다 도는 가져오기 작업(scripts/sync-job.ts)이
  * 다음 회차에 한다: 백업 → 시험 자료를 버리고 예전 인트라넷 자료로 통째로 바꾸기 → 구버전 자료 다시 넣기 → 자동 가져오기 멈춤.
  *
- * 전환 방식은 한 가지로 정해져 있다 (사용자 결정 2026-11-26, 고르는 칸 없음):
+ * 전환 방식은 한 가지로 정해져 있다 (고르는 칸 없음):
  *   남김   = 시스템 설정, 이 시스템에서 바꾼 비밀번호, 변경 기록, 업체에 나눠 채운 은행·계좌번호·예금주
  *   비움   = 시험으로 입력한 업무 자료와 거기에 붙은 기록 (CUTOVER_WIPE)
  *   바뀜   = 프로젝트·견적 줄·지급요청·법인카드·직원·업체·클라이언트·비용 분류는 예전 인트라넷의 마지막 자료로
- *            (그 뒤 새 인트라넷에서 지웠던 예전 프로젝트를 다시 지우고, 2027년 번호부터 겹치거나 없는 번호에 새 번호를 붙인다. 사용자 결정 2026-12-10)
+ *            (그 뒤 새 인트라넷에서 지웠던 예전 프로젝트를 다시 지우고, 2027년 번호부터 겹치거나 없는 번호에 새 번호를 붙인다)
  */
 import { exec, one, rows, type Db, pool, nowKst } from "./db";
 import { KEEP_OLD_ON_CUTOVER, NATIVE_ID_START, PAYMENT_TABLES } from "./paymentTables";
@@ -39,7 +39,7 @@ export const CUTOVER_WIPE: { table: string; label: string; where?: string }[] = 
   { table: "app_project_code_seq", label: "프로젝트 번호 발급 기록" },
   { table: "app_submit_token", label: "두 번 눌림 방지 표" },
 ];
-/** 표가 아직 없다는 오류인가(그때만 「없음」으로 넘기고 다른 오류는 그대로 올린다. 점검 D-12) */
+/** 표가 아직 없다는 오류인가(그때만 「없음」으로 넘기고 다른 오류는 그대로 올린다) */
 export const noTable = (e: unknown) => (e as { errno?: number })?.errno === 1146;
 
 /** 전환하면 비워질 건수 (예약 화면에 보여 준다). 표가 아직 없으면 0 */
@@ -70,7 +70,7 @@ export const AFTER_BROKEN = "[멈춘 전환을 다시 예약함] ";
 /** 예약. 이미 예약·진행 중이거나 끝났으면 거절한다. 두 사람이 동시에 눌러도 한 사람만 예약된다 */
 export async function requestCutover(by: { neo_id: string; neo_name?: string | null }): Promise<string | null> {
   await exec("INSERT IGNORE INTO app_cutover (id, status) VALUES (1, 'canceled')");
-  // 멈춤(broken)에서 다시 예약하면 그 사실을 message 에 남긴다: 취소하면 다시 멈춤으로 돌아가 저장을 계속 막는다 (검토 12-16)
+  // 멈춤(broken)에서 다시 예약하면 그 사실을 message 에 남긴다: 취소하면 다시 멈춤으로 돌아가 저장을 계속 막는다
   const r = await exec(
     // message 를 status 보다 먼저 적는다 (MySQL은 SET을 왼쪽부터 적용해, 뒤에서 보는 status 는 이미 바뀐 값이다)
     `UPDATE app_cutover SET message = IF(status = 'broken', LEFT(CONCAT(?, COALESCE(message, '')), 1000), NULL),
@@ -121,7 +121,7 @@ export async function takeCutover(): Promise<Cutover | null> {
 /** broken: 자료를 바꾸기 시작한 뒤 멈춤(저장을 계속 막는다) */
 export async function finishCutover(ok: boolean, message: string, broken = false) {
   // 멈춘(broken) 전환을 다시 예약해 돌다가 표를 바꾸기 전에 실패해도, 앞 회차가 바꾸다 만 자료는 그대로다.
-  // 이때 '실패'로 적으면 저장과 가져오기가 다시 열리므로 계속 '멈춤'으로 둔다 (검토 12-16)
+  // 이때 '실패'로 적으면 저장과 가져오기가 다시 열리므로 계속 '멈춤'으로 둔다
   const wasBroken = !ok && !broken && (await getCutover())?.message?.startsWith(AFTER_BROKEN);
   const msg = wasBroken ? `앞서 멈춘 전환의 자료가 그대로라 저장을 계속 막아 둡니다. ${message}` : message;
   await exec("UPDATE app_cutover SET status = ?, finished_at = ?, message = ? WHERE id = 1", [

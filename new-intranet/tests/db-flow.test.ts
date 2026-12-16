@@ -125,7 +125,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     const l2 = await insertLine(proNum, { ...cat, price: 50000, qty: 1, days: 2, execute: 80000, company: "__t업체" }, staff.neo_id);
     expect(await lineSums(proNum)).toEqual({ expect: 300000, execute: 230000 });
 
-    // B-02: 함께 저장할 것(계좌 등) 중 하나가 실패하면 페이먼트도 저장되지 않는다
+    // 함께 저장할 것(계좌 등) 중 하나가 실패하면 페이먼트도 저장되지 않는다
     let halfId = 0;
     await expect(savePayment({
       existing: undefined, proNum, lineNums: [l1, l2], writer: staff, leaderId: lead.neo_id, actor: staff,
@@ -178,7 +178,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect(log.map((x) => x.action)).toEqual(["request", "leaderApprove", "adminReject"]);
     expect(log[2].reason).toBe("금액 확인 필요");
 
-    // 반려 뒤 줄의 실행가를 고치고 다시 승인요청 (2026-11-27 사용자 보고: 옛 금액으로 올라갔다)
+    // 반려 뒤 줄의 실행가를 고치고 다시 승인요청 (예전엔 옛 금액으로 올라갔다)
     await savePaymentAmount(payNum, 230000, 23000, 230000);
     expect(lineEditable((await getLines(proNum, [l1]))[0], (await getProject(proNum))!)).toBe(true);
     await updateLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 120000, company: "__t업체", remark: "" }, staff.neo_id);
@@ -239,10 +239,10 @@ describe("업무 흐름 (로컬 DB)", () => {
     // 프로젝트 승인·취소
     expect(await setProjectFlag(proNum, "manager", staff)).toBe(true);
     expect(await setProjectFlag(proNum, "manager", staff)).toBe(false);
-    // B-11: 앞 단계(팀장 승인)가 없으면 관리팀 승인은 들어가지 않는다
+    // 앞 단계(팀장 승인)가 없으면 관리팀 승인은 들어가지 않는다
     expect(await setProjectFlag(proNum, "admin", admin)).toBe(false);
     expect(await setProjectFlag(proNum, "leader", lead)).toBe(true);
-    // A-06: 팀장 승인 뒤 내용을 고치면 팀장 승인이 풀린다(승인요청은 그대로). 계산서만 바꾸면 그대로
+    // 팀장 승인 뒤 내용을 고치면 팀장 승인이 풀린다(승인요청은 그대로). 계산서만 바꾸면 그대로
     const cur = (await getProject(proNum))!;
     const input = {
       client: cur.client ?? "", client_kor: cur.client_kor ?? "", client_name: cur.client_name ?? "", team: "기획실", subteam: "기획1팀",

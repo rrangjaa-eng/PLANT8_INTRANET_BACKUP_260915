@@ -1,6 +1,6 @@
 /**
  * 지급요청서 금액 칸에 무엇을 채울지 (requestAmounts).
- * 반려 뒤 줄의 실행가를 고치고 다시 승인요청하면 옛 금액으로 올라가던 문제(2026-11-27 사용자 보고)의 재현 테스트.
+ * 반려 뒤 줄의 실행가를 고치고 다시 승인요청하면 옛 금액으로 올라가던 문제의 재현 테스트.
  */
 import { describe, expect, it } from "vitest";
 import { requestAmounts } from "@/lib/payAmount";

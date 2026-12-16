@@ -1,4 +1,4 @@
-/** 예전 인트라넷에서 가져온 프로젝트의 번호 정리 규칙 (src/lib/projectCode.ts planImportedCodes, 사용자 결정 2026-12-10) */
+/** 예전 인트라넷에서 가져온 프로젝트의 번호 정리 규칙 (src/lib/projectCode.ts planImportedCodes) */
 import { describe, expect, it } from "vitest";
 import { planImportedCodes } from "@/lib/projectCode";
 

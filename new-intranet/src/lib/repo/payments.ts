@@ -37,7 +37,7 @@ export type Payment = {
 };
 
 /** 작성자가 지금 속한 팀의 팀장 아이디. 로그인이 막힌 계정은 팀장으로 치지 않는다 (members.leaderIdForSubteam 과 같은 규칙).
- * 작성자 팀이 비어 있으면 없음: 비교하면 결재 역할이 빈 일반 직원이 팀장으로 잡힌다 (검토 12-16) */
+ * 작성자 팀이 비어 있으면 없음: 비교하면 결재 역할이 빈 일반 직원이 팀장으로 잡힌다 */
 const LEADER_NOW_SQL = `(SELECT L.neo_id FROM fone_member W JOIN fone_member L
     ON L.neo_manager = ${leaderKeySql("W.neo_subteam")}
    AND ${activeSql("L.")}
@@ -84,7 +84,7 @@ export type PaymentFilter = {
 function where(f: PaymentFilter, m: Member) {
   const w = ["1=1"];
   const p: unknown[] = [];
-  if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`${yearSql("B.")} = ?`), p.push(f.gyear)); // 이월된 프로젝트의 페이먼트는 이월된 해에 나온다 (사용자 결정 2026-11-26)
+  if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`${yearSql("B.")} = ?`), p.push(f.gyear)); // 이월된 프로젝트의 페이먼트는 이월된 해에 나온다
   if (f.team) (w.push("B.team = ?"), p.push(f.team));
   if (f.subteam) (w.push("B.subteam = ?"), p.push(f.subteam));
   if (f.partner) (w.push(looseSql("A.com_name")), p.push(looseOf(f.partner)));
@@ -111,8 +111,8 @@ function where(f: PaymentFilter, m: Member) {
     // 프로젝트가 없는 건은 상세가 열리지 않으므로 목록에도 넣지 않는다(빈 팀 직원은 NULL 이 빈 값으로 맞아 보였다)
     w.push(`(B.pro_num IS NOT NULL AND ${see.sql})`);
     p.push(...see.params);
-    // 열람 범위(사용자 결정 2026-11-25): 본인이 올린 것, 팀장은 자기 팀원이 올린 것, 그리고 내 결재를 기다리는 것
-    // 「내 결재를 기다리는 것」은 지금 내가 팀장 결재(승인·반려)를 할 수 있는 건만이다 (사용자 결정 2026-11-26).
+    // 열람 범위: 본인이 올린 것, 팀장은 자기 팀원이 올린 것, 그리고 내 결재를 기다리는 것
+    // 「내 결재를 기다리는 것」은 지금 내가 팀장 결재(승인·반려)를 할 수 있는 건만이다.
     // 결재가 끝난 건은 팀장 결재 칸에 내 이름이 남아 있어도 보이지 않는다 (예전에 팀장이었던 직원에게 남의 요청서가 계속 보였다).
     const team = leaderTeam(m);
     if (team) (w.push(`(A.pay_wirteid = ? OR ${AWAITS_ME} OR (SELECT W.neo_subteam FROM fone_member W WHERE W.neo_id = A.pay_wirteid LIMIT 1) = ?)`), p.push(m.neo_id, m.neo_id, team));
@@ -142,7 +142,7 @@ export function canSeePayment(m: Member, pay: Seen, writerSubteam: string | null
   if (isMgmt(m)) return true;
   const id = m.neo_id.trim();
   if ((pay.pay_wirteid ?? "").trim() === id) return true;
-  // 내 결재를 기다리는 것: 지금 내가 팀장 결재(승인·반려)를 할 수 있는 건만 (사용자 결정 2026-11-26)
+  // 내 결재를 기다리는 것: 지금 내가 팀장 결재(승인·반려)를 할 수 있는 건만
   if (paymentActions(m, pay).some((a) => a === "leaderApprove" || a === "leaderReject")) return true;
   const team = leaderTeam(m);
   return !!team && (writerSubteam ?? "").trim() === team;
@@ -211,7 +211,7 @@ async function signState(num: number, approved: { admin: boolean; ceo: boolean }
 }
 
 /**
- * 관리팀·대표 결재자 이름 (인쇄본 결재란). approved: 그 단계 승인이 나 있는가. 읽기만 한다 (점검 B-10: 예전엔 화면을 열 때 DB에 적었다).
+ * 관리팀·대표 결재자 이름 (인쇄본 결재란). approved: 그 단계 승인이 나 있는가. 읽기만 한다 (예전엔 화면을 열 때 DB에 적었다).
  * 새 시스템에서 승인한 건은 결재 기록의 실제 승인자 이름이다.
  * 결재 기록이 없는 예전 건은 굳혀 둔 이름(app_payment_sign), 없으면 설정의 「결재란 이름」(비어 있으면 지금 그 역할인 직원)을 쓴다.
  * 굳히는 일은 승인 동작(applyPaymentAction)과 자동 가져오기(fixImportedSigns)가 한다. 그 뒤 담당자가 바뀌어도 지난 문서의 이름은 바뀌지 않는다.
@@ -234,7 +234,7 @@ async function fixSigns(num: number, approved: { admin: boolean; ceo: boolean },
 
 /**
  * 자동 가져오기 뒤에: 옛 인트라넷에서 승인돼 들어온(결재 기록이 하나도 없는) 페이먼트의 결재란 이름을 지금 이름으로 굳힌다.
- * 화면을 열 때 굳히던 일을 여기로 옮겼다 (점검 B-10). 돌려주는 값: 굳힌 건수
+ * 화면을 열 때 굳히던 일을 여기로 옮겼다. 돌려주는 값: 굳힌 건수
  */
 export async function fixImportedSigns(db: Db = pool()): Promise<number> {
   const d = await defaultSignNames(db);
@@ -248,7 +248,7 @@ export async function fixImportedSigns(db: Db = pool()): Promise<number> {
     [d.admin.slice(0, 45), d.ceo.slice(0, 45), nowKst()],
     db,
   );
-  // 굳힌 뒤에 예전 인트라넷에서 다음 단계 승인이 난 건: 비어 있던 그 단계 이름도 채운다 (검토 12-16)
+  // 굳힌 뒤에 예전 인트라넷에서 다음 단계 승인이 난 건: 비어 있던 그 단계 이름도 채운다
   let n = r.affectedRows;
   for (const [col, flag, name] of [["admin_name", "REQ_ADMIN", d.admin], ["ceo_name", "REQ_CEO", d.ceo]] as const) {
     const u = await exec(
@@ -311,7 +311,7 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
   }
   list.forEach((p, i) => {
     const mine = picked[i].map((n) => byNum.get(n)).filter((l) => l && Number(l.pro_num) === Number(p.pro_num));
-    // 묶인 줄이 하나라도 지워졌으면 합계를 내지 않는다: 상세 화면처럼 「실행가와 다름」을 보이지 않는다 (점검 B-08)
+    // 묶인 줄이 하나라도 지워졌으면 합계를 내지 않는다: 상세 화면처럼 「실행가와 다름」을 보이지 않는다
     p.exec_sum = mine.length && mine.length === picked[i].length ? mine.reduce((s, l) => s + Number(l!.quo_execute ?? 0), 0) : null;
   });
   const frozen = await frozenCalcs(list.map((p) => p.num));
@@ -363,7 +363,7 @@ export async function savePayment(opts: {
   actor: Member;
   /** 금액을 정할 때 본 줄 실행가 합계. 주면 줄을 잠근 뒤 지금 합계와 같을 때만 저장한다 (옛 금액으로 올라가는 것을 막는다) */
   lineSum?: number;
-  /** 같은 트랜잭션 안에서 함께 저장할 것(계좌·확정 금액·사유 등). 승인요청 전에 부른다 (점검 B-02) */
+  /** 같은 트랜잭션 안에서 함께 저장할 것(계좌·확정 금액·사유 등). 승인요청 전에 부른다 */
   alsoSave?: (id: number, c: Db) => Promise<void>;
 }): Promise<number> {
   const { existing, proNum, lineNums, input, writer, leaderId, actor } = opts;
@@ -447,8 +447,8 @@ async function applyRequest(p: Payment, t: RequestStep, actor: Member, c: Db) {
   if (t.REQ_CEO === "Y") await logApproval("payment", p.num, p.pro_num, "ceoApprove", auto, "자동 통과(작성자 단계)", c);
 }
 
-/** 관리팀이 지급예정일을 따로 저장할 수 있는 상태: 승인요청이 올라와 관리팀이 승인할 수 있을 때부터, 그리고 승인한 뒤 (사용자 요청 2026-11-26) */
-// 관리팀 결재 차례(승인요청 뒤)부터. 자기 건 승인 금지(점검 B-01)와 별개로 지급 일정은 자기 건도 적을 수 있다 → adminReject 로 본다
+/** 관리팀이 지급예정일을 따로 저장할 수 있는 상태: 승인요청이 올라와 관리팀이 승인할 수 있을 때부터, 그리고 승인한 뒤 */
+// 관리팀 결재 차례(승인요청 뒤)부터. 자기 건 승인 금지와 별개로 지급 일정은 자기 건도 적을 수 있다 → adminReject 로 본다
 export const dueEditable = (actor: Member, p: Payment) =>
   isAdminTeam(actor) && ((p.REQ_ADMIN ?? "").trim() === "Y" || paymentActions(actor, p).includes("adminReject"));
 
@@ -477,7 +477,7 @@ export async function applyPaymentAction(
   actor: Member,
   reason: string,
   seen?: (p: Payment) => boolean,
-  /** 관리팀 승인과 함께 적는 지급예정일("2026-12-10", 빈 값이면 지움). undefined면 건드리지 않는다. 승인과 같은 트랜잭션에서 저장한다 (검토 12-16) */
+  /** 관리팀 승인과 함께 적는 지급예정일("2026-12-10", 빈 값이면 지움). undefined면 건드리지 않는다. 승인과 같은 트랜잭션에서 저장한다 */
   due?: string,
 ): Promise<(Payment & { dueBefore?: string }) | null> {
   const t = paymentTransition(action);
@@ -503,7 +503,7 @@ export async function applyPaymentAction(
     // 반려·승인 취소로 승인이 풀리면 굳혀 둔 결재란 이름도 지운다 (다시 승인하는 사람의 이름이 결재 기록에 남는다)
     if (t.needsReason) await dropFixedSign(p.num, c);
     await logApproval("payment", p.num, p.pro_num, action, actor, reason, c);
-    // 승인이면: 옛 인트라넷에서 승인된 앞 단계의 결재란 이름을 이때 굳힌다 (화면을 열 때 적지 않도록. 점검 B-10)
+    // 승인이면: 옛 인트라넷에서 승인된 앞 단계의 결재란 이름을 이때 굳힌다 (화면을 열 때 적지 않도록)
     if (!t.needsReason) {
       const now = { ...p, ...t.set };
       await fixSigns(p.num, { admin: (now.REQ_ADMIN ?? "").trim() === "Y", ceo: (now.REQ_CEO ?? "").trim() === "Y" }, c);
@@ -615,7 +615,7 @@ export type MailLog = { payment_num: number; to_addr: string | null; subject: st
 export const recentMailLog = (limit = 10) =>
   rows<MailLog>("SELECT payment_num, to_addr, subject, status, error, created_at FROM app_mail_log ORDER BY id DESC LIMIT ?", [limit]);
 
-/** 지급요청 검색 칸(국·팀·등록자)에 넣을 목록: 이 사람이 볼 수 있는 지급요청에 실제로 있는 값만 (사용자 결정 2026-11-26). 팀은 프로젝트 담당 팀, 등록자는 요청서를 쓴 사람 */
+/** 지급요청 검색 칸(국·팀·등록자)에 넣을 목록: 이 사람이 볼 수 있는 지급요청에 실제로 있는 값만. 팀은 프로젝트 담당 팀, 등록자는 요청서를 쓴 사람 */
 export async function paymentFilterOptions(m: Member): Promise<FilterOptions> {
   const w = where({}, m);
   return toFilterOptions(await rows(

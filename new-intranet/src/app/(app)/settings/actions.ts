@@ -167,7 +167,7 @@ export async function renameTeamAction(fd: FormData) {
       if (!cur.teams.includes(from)) throw new FormError("이름을 바꿀 팀을 골라 주세요.");
       if (!next) throw new FormError("새 팀 이름을 적어 주세요.");
       if (next === from) throw new FormError("지금 이름과 같습니다.");
-      // 대소문자만 다른 이름도 같은 팀으로 본다(DB가 가리지 않음). 바꾼 뒤의 전체 목록으로 확인한다 (검토 12-16)
+      // 대소문자만 다른 이름도 같은 팀으로 본다(DB가 가리지 않음). 바꾼 뒤의 전체 목록으로 확인한다
       if (allSubteamsOf(cur).some((t) => t !== from && t.toLowerCase() === next.toLowerCase()))
         throw new FormError(`「${next}」 팀이 이미 있습니다. 두 팀을 합치려면 「직원현황」에서 직원을 옮겨 주세요.`);
       const bad = checkTeams(cur.teams.map((t) => (t === from ? next : t)));

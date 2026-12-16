@@ -1,5 +1,5 @@
 /**
- * 점검 A-03: 받을 계좌를 업체 등록 계좌와 견준다 (로컬 DB). 만든 업체는 끝에 지운다. DB에 닿지 않으면 건너뛴다.
+ * 받을 계좌를 업체 등록 계좌와 견준다 (로컬 DB). 만든 업체는 끝에 지운다. DB에 닿지 않으면 건너뛴다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";

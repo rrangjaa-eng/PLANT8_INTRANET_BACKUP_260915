@@ -4,7 +4,7 @@ import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
 /**
  * 잠긴 프로젝트(rules.projectLocked: 관리팀 또는 대표 승인)인지 보는 SQL 조각. key 는 프로젝트 번호 칸.
- * 업체 이름·카드 번호·분류 이름을 바꿀 때 승인된 줄을 건드리지 않는 조건을 셋 다 이것으로 맞춘다 (점검 B-04).
+ * 업체 이름·카드 번호·분류 이름을 바꿀 때 승인된 줄을 건드리지 않는 조건을 셋 다 이것으로 맞춘다.
  */
 const lockedProject = (key: string) =>
   `EXISTS (SELECT 1 FROM fone_project LP WHERE LP.pro_num = ${key} AND (LP.confirm_admin = 'Y' OR LP.confirm_ceo = 'Y'))`;
@@ -24,7 +24,7 @@ export const listClients = (q = "", sort?: Sort) =>
 export const getClient = (num: number) => one<Client>("SELECT * FROM fone_client WHERE num = ?", [num]);
 export const insertClient = (name: string, id: string) =>
   exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [name, id]);
-/** 빈칸을 뺀 이름이 같은 클라이언트 (같은 이름을 두 번 등록하지 않게, U-07) */
+/** 빈칸을 뺀 이름이 같은 클라이언트 (같은 이름을 두 번 등록하지 않게) */
 export const clientByName = (name: string) =>
   one<Client>("SELECT * FROM fone_client WHERE REPLACE(partner_name, ' ', '') = ? ORDER BY num ASC LIMIT 1", [name.replace(/\s+/g, "")]);
 export const clientByCode = (code: string) => one<Client>("SELECT * FROM fone_client WHERE partner_id = ? ORDER BY num ASC LIMIT 1", [code]);
@@ -65,7 +65,7 @@ export const PARTNER_SORT: Record<string, string> = {
   holder: "(SELECT NULLIF(TRIM(X.holder), '') FROM app_partner_account X WHERE X.partner_num = P.num)",
 };
 
-/** 업체 찾기: 업체명·담당자·예금주 일부 (예금주는 나눠 둔 표의 값, 아직 못 나눈 옛 자료는 계좌 한 줄에서 찾는다. 사용자 결정 2026-11-26) */
+/** 업체 찾기: 업체명·담당자·예금주 일부 (예금주는 나눠 둔 표의 값, 아직 못 나눈 옛 자료는 계좌 한 줄에서 찾는다) */
 const PARTNER_FIND = `(? = '' OR ${looseSql("P.company")} OR ${looseSql("P.contact_name")}
   OR EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${looseSql("X.holder")})
   OR (NOT EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num) AND ${looseSql("P.account_number")}))`;
@@ -143,7 +143,7 @@ export async function updateCard(num: number, name: string, cardNum: string): Pr
     const old = (cur?.card_num ?? "").trim();
     if (!old || old === cardNum) return 0;
     const r = await exec("UPDATE CARD_USED SET card_gbn = ? WHERE card_gbn = ?", [cardNum, old], c);
-    // 승인이 끝난 프로젝트의 줄은 그대로 둔다 (업체 이름 변경과 같은 규칙. 점검 B-04)
+    // 승인이 끝난 프로젝트의 줄은 그대로 둔다 (업체 이름 변경과 같은 규칙)
     await exec(`UPDATE QUOTATION_LINE SET quo_company = ? WHERE quo_company = ? AND card_num IS NOT NULL AND NOT ${lockedProject("QUOTATION_LINE.pro_num")}`, [cardNum, old], c);
     return r.affectedRows;
   });

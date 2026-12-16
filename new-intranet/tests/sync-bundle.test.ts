@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 // 운영 가져오기 작업은 번들(dist/sync-job.cjs)로 돈다. 번들 안에 섞인 다른 스크립트의 「손으로 실행할 때」 코드가
-// 작업 시작을 가로채지 않는지 본다 (검토 12-16: cafe24.ts의 require.main 검사가 번들에서 참이 되어 바로 끝나던 문제)
+// 작업 시작을 가로채지 않는지 본다 (cafe24.ts의 require.main 검사가 번들에서 참이 되어 바로 끝나던 문제)
 describe("가져오기 작업 번들", () => {
   it("환경 값 없이 실행하면 자기 확인(PROJECT_ID)에서 멈추고 cafe24 단계로 새지 않는다", () => {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), "syncjob-"));

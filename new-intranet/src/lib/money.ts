@@ -1,5 +1,6 @@
 /**
- * 금액 글자를 읽는 규칙은 여기 한 곳에만 둔다. 화면(입력 칸)과 서버(저장)가 같은 함수를 쓴다.
+ * 금액 글자를 읽는 규칙. 화면(입력 칸)과 서버(저장)가 이 파일의 같은 함수를 쓴다.
+ * DB에서 정렬·합계할 때 쓰는 SQL 판(sqlMoney)만 lib/sort.ts 에 따로 있다(toInt 와 같은 규칙이어야 한다).
  *
  *   적을 수 있는 것: 숫자와 쉼표. 마이너스를 받는 칸만 맨 앞에 - 하나.
  *   받지 않는 것: 소수점, 글자. 조용히 지우지 않고 적은 그대로 두어 저장 때 알려 준다.
@@ -36,7 +37,7 @@ export const fmtAmount = (n: number | null | undefined) => (Number(n) || 0).toLo
  * 읽을 수 없으면 빈 글자.
  */
 export const won = (v: number | string | null | undefined) => {
-  // 글자 칸은 처음 나오는 숫자 덩어리만 읽는다 (toInt 와 같은 규칙. 점검 B-13)
+  // 글자 칸은 처음 나오는 숫자 덩어리만 읽는다 (toInt 와 같은 규칙)
   const n = typeof v === "number" ? Math.trunc(v) : parseInt(/-?\d+/.exec(String(v ?? "").replace(/[,\s]/g, ""))?.[0] ?? "", 10);
   return Number.isFinite(n) ? n.toLocaleString("ko-KR") : "";
 };
@@ -65,7 +66,7 @@ export function readAmount(raw: unknown): number | null {
 
 /**
  * DB에 저장된 값(옛 자료는 글자 칸에 쉼표와 함께 들어 있다)을 숫자로. 읽을 수 없으면 0.
- * 쉼표·띄어쓰기를 뗀 뒤 처음 나오는 숫자 덩어리만 읽는다 (점검 B-13: 예전엔 숫자를 모두 이어 붙여
+ * 쉼표·띄어쓰기를 뗀 뒤 처음 나오는 숫자 덩어리만 읽는다 (예전엔 숫자를 모두 이어 붙여
  * 「22,629,017(카결 28,999,000)」이 2262901728999000이 됐다). 「1,000원」「₩1,000」도 1000.
  */
 export function toInt(v: unknown): number {

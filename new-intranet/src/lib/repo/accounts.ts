@@ -2,11 +2,12 @@ import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import { accountComplete, joinAccount, parseAccount, type Account } from "../bankAccount";
 
 /**
- * 업체·지급요청서의 은행·계좌번호·예금주 (사용자 결정 2026-11-25).
+ * 업체·지급요청서의 은행·계좌번호·예금주.
  * 옛 표(fone_partners.account_number, QUOTATION_PAYMENT.pay_account)는 한 칸이라 그대로 두고 나눈 값을 따로 둔다.
  *  - 옛 칸은 계속 「은행 계좌번호 예금주」 한 줄로 함께 적어, 옛 인트라넷·자동 가져오기와 모양이 같다.
- *  - 자동 가져오기는 app_ 표를 건드리지 않는다. 옛 인트라넷에서 업체 계좌가 바뀌어 들어오면(raw 가 달라지면)
- *    그 업체만 다시 나눈다(옛 인트라넷에서 고친 값이 더 새것이므로).
+ *  - 자동 가져오기는 app_ 표에 값을 넣지 않고, 가져온 뒤 scripts/syncMerge.ts tidyAfterMerge 규칙대로 정리된다
+ *    (없어진 요청서의 계좌, 예전 인트라넷에서 계좌를 정정한 요청서의 나눠 둔 계좌를 치운다).
+ *  - 옛 인트라넷에서 업체 계좌가 바뀌어 들어오면(raw 가 달라지면) 그 업체만 다시 나눈다(옛 인트라넷에서 고친 값이 더 새것이므로).
  */
 export type PartnerAccount = Account & { partner_num: number; raw: string | null; sure: number; note: string };
 
@@ -36,7 +37,7 @@ export async function syncPartnerAccounts(): Promise<number> {
 export async function partnerAccounts(nums: number[]): Promise<Map<number, PartnerAccount>> {
   if (!nums.length) return new Map();
   const list = await rows<{ partner_num: number; bank: string; account_no: string; holder: string; raw: string | null; sure: number; note: string }>(
-    // 나눈 뒤에 예전 인트라넷이 계좌 칸을 바꿨으면(raw 가 지금 칸과 다름) 나눈 값은 낡았다: 쓰지 않고 지금 칸을 나눠 본다 (검토 12-16)
+    // 나눈 뒤에 예전 인트라넷이 계좌 칸을 바꿨으면(raw 가 지금 칸과 다름) 나눈 값은 낡았다: 쓰지 않고 지금 칸을 나눠 본다
     `SELECT A.* FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num
      WHERE A.partner_num IN (${nums.map(() => "?").join(",")}) AND COALESCE(A.raw, '') <=> COALESCE(P.account_number, '')`,
     nums,
@@ -74,7 +75,7 @@ export async function savePaymentAccount(payNum: number, a: Account, db: Db = po
 }
 
 /**
- * 페이먼트의 받을 계좌가 그 업체로 등록된 계좌 가운데 하나와 같은가 (점검 A-03: 결재 화면에 「등록 계좌와 다름」 표시).
+ * 페이먼트의 받을 계좌가 그 업체로 등록된 계좌 가운데 하나와 같은가 (결재 화면에 「등록 계좌와 다름」 표시).
  * 계좌번호의 숫자만 견준다. 나눠 둔 값이 없는 업체는 예전 한 칸을 나눠 본다. 등록 업체가 없으면 registered 가 비어 있다.
  */
 export async function registeredAccountCheck(company: string, acc: Account): Promise<{ registered: Account[]; same: boolean }> {
@@ -91,7 +92,7 @@ export async function registeredAccountCheck(company: string, acc: Account): Pro
 const digitsOf = (v: string | null | undefined) => String(v ?? "").replace(/\D/g, "");
 
 /**
- * 목록용: 받을 계좌가 업체 등록 계좌 어느 것과도 다른 페이먼트 번호 (점검 A-03). 결재 단추가 목록에도 있어 상세를 열지 않고 승인할 수 있으므로
+ * 목록용: 받을 계좌가 업체 등록 계좌 어느 것과도 다른 페이먼트 번호. 결재 단추가 목록에도 있어 상세를 열지 않고 승인할 수 있으므로
  * 목록에도 같은 표시를 붙인다. 계좌번호가 비었거나 업체 이름이 빈 건은 견주지 않는다(따로 「계좌 미입력」으로 막힌다).
  */
 export async function accountMismatch(pays: { num: number; com_name: string | null; pay_account: string | null }[]): Promise<Set<number>> {

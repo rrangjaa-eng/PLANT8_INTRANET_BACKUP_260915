@@ -49,7 +49,7 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
   const name = checkLen(typed.rest.trim(), 480, "행사명");
   if (!name) throw new FormError("행사명을 적어 주세요.");
   const curCode = listCode(cur?.project_name).code;
-  // 번호는 시스템만 정한다: 등록 때는 자동으로 매기고, 한 번 정해지면 누구도 바꿀 수 없다 (사용자 결정 2026-11-25)
+  // 번호는 시스템만 정한다: 등록 때는 자동으로 매기고, 한 번 정해지면 누구도 바꿀 수 없다
   const sent = str(fd, "code", 30).replace(/[\[\]\s]/g, "") || typed.code;
   if (cur && sent && sent !== curCode) throw new FormError("프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다. 행사명만 고쳐 주세요.");
   if (!cur && sent) throw new FormError("프로젝트 번호는 저장할 때 자동으로 매깁니다. 행사명 앞의 [번호]는 빼고 적어 주세요.");
@@ -140,7 +140,7 @@ export async function saveProject(fd: FormData) {
       if (carry?.to_year && Number(year) >= carry.to_year && !isAdminTeam(me))
         throw new FormError(`${carry.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
       // 이월된 프로젝트: 이월된 해의 목록으로 돌아간다. 행사일을 이월된 해나 그 뒤로 옮겼으면 이월은 뜻이 없어지므로
-      // 프로젝트 저장과 같은 트랜잭션에서 지운다 (점검 B-15: 중간에 실패해 이월 표시만 남지 않게)
+      // 프로젝트 저장과 같은 트랜잭션에서 지운다 (중간에 실패해 이월 표시만 남지 않게)
       const eventYear = Number(year) || 0;
       const uncarry = !!(carry?.to_year && eventYear && carry.to_year <= eventYear);
       const { reopened } = await updateProject(cur.pro_num, v, invoices, me, uncarry ? (c) => setCarry(cur.pro_num, null, me, c) : undefined);
@@ -194,7 +194,7 @@ export async function projectApprove(fd: FormData) {
         throw new FormError(`담당 팀(${(p.subteam ?? "").trim() || "팀 없음"})에 팀장이 없어 팀장 승인에서 멈춰 있습니다. 「직원현황」에서 그 팀의 팀장을 지정하면 팀장 승인부터 이어집니다.`);
       throw new FormError("지금은 이 승인을 할 수 없습니다. 앞 단계 승인이 끝났는지 확인해 주세요.");
     }
-    // 팀장이 없는 팀은 승인요청부터 막는다 (페이먼트와 같게. 사용자 결정 2026-12-10)
+    // 팀장이 없는 팀은 승인요청부터 막는다 (페이먼트와 같게)
     if (action === "manager" && !leader)
       throw new FormError(`담당 팀(${(p.subteam ?? "").trim() || "팀 없음"})에 결재할 팀장이 없어 승인요청할 수 없습니다. 관리팀에 「직원현황」에서 팀장 지정을 요청해 주세요.`);
     const ok =
@@ -225,7 +225,7 @@ export async function removeProject(fd: FormData) {
       throw new FormError(`승인요청했거나 승인된 프로젝트입니다. 견적 줄 ${c.lines}건을 먼저 지운 뒤 삭제해 주세요.`);
     await deleteProject(proNum, {
       ledgerOk: isAdminTeam(me),
-      // 잠근 최신 행에 같은 규칙을 다시 적용한다: 그사이 승인요청이 올라가면 견적 줄까지 지우지 않게 (검토 12-16)
+      // 잠근 최신 행에 같은 규칙을 다시 적용한다: 그사이 승인요청이 올라가면 견적 줄까지 지우지 않게
       recheck: (now, lines) =>
         !canDeleteProject(me, now)
           ? "승인요청이 올라갔거나 권한이 바뀌었습니다."

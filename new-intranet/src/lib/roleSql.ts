@@ -14,7 +14,7 @@ const t = (col: string) => `TRIM(COALESCE(${col}, ''))`;
  */
 export function seeProjectWhere(a: string, me: Member): { sql: string; params: string[] } | null {
   if (isMgmt(me)) return null;
-  // canSeeProject 처럼 앞뒤 공백·NULL을 빈 값으로 맞춰 견준다(옛 자료에 앞 공백이 있으면 목록과 상세가 어긋났다. 검토 12-16)
+  // canSeeProject 처럼 앞뒤 공백·NULL을 빈 값으로 맞춰 견준다(옛 자료에 앞 공백이 있으면 목록과 상세가 어긋났다)
   return {
     sql: `((${t(`${a}team`)} = ? AND ${t(`${a}subteam`)} = ?) OR ${t(`${a}common_project`)} = 'common')`,
     params: [(me.neo_team ?? "").trim(), (me.neo_subteam ?? "").trim()],

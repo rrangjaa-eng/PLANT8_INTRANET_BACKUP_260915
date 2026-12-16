@@ -23,7 +23,7 @@ import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
 import { josa } from "@/lib/josa";
 
-/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "프로젝트" };
 
 
@@ -74,7 +74,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const thisYear = String(kstYear());
   const f: ProjectFilter = {
     // 주소에 년도가 없으면 올해, "전체"는 all.
-    // 행사일 기간을 넣었으면 년도 칸과 상관없이 모든 해에서 찾는다 (사용자 결정 2026-11-26). 년도 칸도 「전체」로 보여 준다
+    // 행사일 기간을 넣었으면 년도 칸과 상관없이 모든 해에서 찾는다. 년도 칸도 「전체」로 보여 준다
     gyear: q.start_date || q.end_date ? "all" : q.gyear === undefined ? thisYear : q.gyear === "" ? "all" : q.gyear,
     subteam: q.subteam,
     client: q.client,
@@ -160,7 +160,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <Link className="btn" href="/projects">초기화</Link>
         <span className="f-count"><b>{total.toLocaleString()}건</b></span>
       </form>
-      {/* 건수는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 줄에 보인다 (사용자 결정 2026-11-27) */}
+      {/* 건수는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 줄에 보인다 */}
       <p className="muted f-count-m">{total.toLocaleString()}건</p>
 
       <div className="tbl-wrap m-cards m-projects">
@@ -179,7 +179,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             <TotalRow label={mgmt ? "Total" : "Total (내 팀·공통 프로젝트)"} t={all} />
             <TotalRow label={mgmt ? "최종완료건(관리팀 승인)" : "최종완료건(관리팀 승인, 내 팀·공통)"} t={admin} />
             {list.map((p) => {
-              /* 맨 앞 칸은 순번 대신 프로젝트 번호. 번호는 번호 칸과 행사명 앞 [번호] 두 곳에 보인다 (옛 3자리 번호도 인식, 사용자 결정 2026-11-26) */
+              /* 맨 앞 칸은 순번 대신 프로젝트 번호. 번호는 번호 칸과 행사명 앞 [번호] 두 곳에 보인다 (옛 3자리 번호도 인식) */
               const { code } = listCode(p.project_name);
                             const gone = Number(p.writer_gone) === 1;
               const acts = projectActions(me, p, leaderOf(leaders, p.subteam), gone);

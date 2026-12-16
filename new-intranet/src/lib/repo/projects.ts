@@ -63,7 +63,7 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   const w: string[] = ["1=1"];
   const p: unknown[] = [];
   // 년도 "전체"는 all (주소에 년도가 없으면 올해로 보므로 빈 값과 구분한다)
-  // 이월된 프로젝트는 이월된 해의 목록·합계에 나온다 (사용자 결정 2026-11-26)
+  // 이월된 프로젝트는 이월된 해의 목록·합계에 나온다
   if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`${yearSql(a)} = ?`), p.push(f.gyear));
   if (f.team) (w.push(`${a}team = ?`), p.push(f.team));
   if (f.subteam) (w.push(`${a}subteam = ?`), p.push(f.subteam));
@@ -76,7 +76,7 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   }
   if (f.writer) (w.push(`${a}writeid = ?`), p.push(f.writer));
   if (f.search) (w.push(looseSql(`${a}project_name`)), p.push(looseOf(f.search)));
-  // PO번호도 일부만 적어도 찾는다 ("22481695" 로 "KA-22481695" 를 찾는다. 사용자 결정 2026-11-26)
+  // PO번호도 일부만 적어도 찾는다 ("22481695" 로 "KA-22481695" 를 찾는다)
   if (f.po_number) (w.push(`${a}po_number LIKE ?`), p.push(likeOf(f.po_number)));
   if (f.invoice === "발행") w.push(`${a}invoice_price > 0`);
   else if (f.invoice === "미발행") w.push(`(${a}invoice_price = 0 OR ${a}invoice_price IS NULL)`);
@@ -324,14 +324,14 @@ export async function updateProject(
   v: ProjectInput,
   invoices: InvoiceItem[] | null = null,
   actor?: Member,
-  /** 같은 트랜잭션 안에서 함께 할 일 (이월 표시 지우기 등. 점검 B-15) */
+  /** 같은 트랜잭션 안에서 함께 할 일 (이월 표시 지우기 등) */
   alsoDo?: (c: Db) => Promise<void>,
 ): Promise<{ reopened: boolean }> {
   const d = projectDates(v.start_date, v.end_date);
   return tx(async (c) => {
     const cur = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     if (!cur) throw new FormError("그사이 지워진 프로젝트입니다.");
-    // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다 (검토 12-16)
+    // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다
     if (actor && !isMgmt(actor) && projectLocked(cur))
       throw new FormError("그사이 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
@@ -356,7 +356,7 @@ export async function updateProject(
     ], c);
     if (invoices) await updateInvoices(proNum, invoices, c);
     if (alsoDo) await alsoDo(c);
-    // 팀장이 본 내용(계산서 말고)이 바뀌었으면 팀장 승인을 푼다 (A-06)
+    // 팀장이 본 내용(계산서 말고)이 바뀌었으면 팀장 승인을 푼다
     const changed = !!cur && !!after && CONTENT_COLS.some((k) => String(cur[k] ?? "").trim() !== String(after[k] ?? "").trim());
     return { reopened: changed && !!actor && (await reopenLeaderReview(proNum, actor, "프로젝트 내용 수정", c)) };
   });
@@ -443,14 +443,14 @@ export async function childCounts(proNum: number) {
 
 /**
  * 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다.
- * 지급요청·법인카드가 하나도 없는 프로젝트의 견적 줄은 함께 지운다 (U-17: 잘못 만든 복사본을 줄 하나씩 지우지 않게).
+ * 지급요청·법인카드가 하나도 없는 프로젝트의 견적 줄은 함께 지운다 (잘못 만든 복사본을 줄 하나씩 지우지 않게).
  */
 export const deleteProject = async (proNum: number, guard?: { ledgerOk: boolean; recheck: (p: Project, lines: number) => string | null }) => {
   return tx(async (c) => {
     if (guard) await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     const cur = await getProject(proNum, c);
     if (guard) {
-      // 화면에서 확인한 뒤 지우기 전 사이에 승인요청·페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 셈. 검토 12-16)
+      // 화면에서 확인한 뒤 지우기 전 사이에 승인요청·페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 셈)
       if (!cur) throw new FormError("이미 삭제된 프로젝트입니다.");
       const n = async (sql: string) => Number((await one<{ n: number }>(`${sql} FOR SHARE`, [proNum], c))?.n ?? 0);
       const why = guard.recheck(cur, await n("SELECT COUNT(*) n FROM QUOTATION_LINE WHERE pro_num = ?"));
@@ -463,13 +463,13 @@ export const deleteProject = async (proNum: number, guard?: { ledgerOk: boolean;
     }
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum], c);
     // 자동 번호 꼴(YY+3자리, 999를 넘긴 해의 그 뒤 번호)만 발번 기록에 남긴다. 손으로 적은 6자리 번호를 남기면
-    // 다음 자동 번호가 그 번호 뒤로 뛴다 (점검 B-14)
+    // 다음 자동 번호가 그 번호 뒤로 뛴다
     const { code } = splitCode(cur?.project_name);
     if (await autoNumbered(code, c)) await markIssued(code, c);
     // 이월 표시와 대조표에 적은 값도 함께 지운다(번호는 다시 쓰이지 않는다)
     await exec("DELETE FROM app_project_carry WHERE pro_num = ?", [proNum], c);
     await exec("DELETE FROM app_ledger WHERE pro_num = ?", [proNum], c);
-    // 예전 인트라넷 번호의 프로젝트는 지웠다고 바로 적는다. 다음 가져오기 전에 전환하면 되살아나지 않게 (검토 12-16)
+    // 예전 인트라넷 번호의 프로젝트는 지웠다고 바로 적는다. 다음 가져오기 전에 전환하면 되살아나지 않게
     if (cur && proNum < NATIVE_ID_START)
       await exec("INSERT IGNORE INTO app_project_gone (pro_num, project_name, noted_at) VALUES (?, LEFT(?, 500), ?)", [proNum, cur.project_name ?? "", nowKst()], c);
     return exec("DELETE FROM fone_project WHERE pro_num = ?", [proNum], c);
@@ -492,7 +492,7 @@ const BEFORE: Record<keyof typeof FLAG, string> = {
 export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, alsoLeader = false): Promise<boolean> {
   return tx(async (c) => {
     const col = FLAG[step];
-    // 앞 단계가 그대로일 때만 (점검 B-11: 대표 승인 취소·내용 수정으로 앞 단계가 풀린 순간에 들어온 승인은 받지 않는다)
+    // 앞 단계가 그대로일 때만 (대표 승인 취소·내용 수정으로 앞 단계가 풀린 순간에 들어온 승인은 받지 않는다)
     const r = await exec(`UPDATE fone_project SET ${col} = 'Y' WHERE pro_num = ? AND (${col} IS NULL OR ${col} <> 'Y') ${BEFORE[step]}`, [proNum], c);
     if (!r.affectedRows) return false;
     await logApproval("project", proNum, proNum, step, actor, "", c);
@@ -505,7 +505,7 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
 }
 
 /**
- * 견적 줄을 고치기 전에 프로젝트 행을 잠그고 승인 상태를 다시 본다 (점검 B-11). 화면에서 본 뒤 그사이 관리팀·대표 승인이 났으면 고치지 않는다.
+ * 견적 줄을 고치기 전에 프로젝트 행을 잠그고 승인 상태를 다시 본다. 화면에서 본 뒤 그사이 관리팀·대표 승인이 났으면 고치지 않는다.
  * 같은 트랜잭션 안에서 부른다. 관리팀 승인(setProjectFlag)은 이 잠금이 풀린 뒤에 돌아, 고친 내용을 보지 못한 채 승인되지 않는다.
  */
 export async function lockOpenProject(proNum: number, db: Db): Promise<void> {
@@ -520,7 +520,7 @@ export async function lockOpenProject(proNum: number, db: Db): Promise<void> {
 }
 
 /**
- * 점검 A-06 (사용자 결정 2026-12-16 「고치면 승인 풀림」): 팀장 승인 뒤, 관리팀 승인 전에 프로젝트 내용이나 견적 줄을 고치면
+ * 고치면 승인이 풀린다: 팀장 승인 뒤, 관리팀 승인 전에 프로젝트 내용이나 견적 줄을 고치면
  * 팀장 승인을 풀어 팀장이 고친 내용으로 다시 보게 한다. 승인요청은 그대로라 팀장 결재 대기로 돌아간다.
  * 관리팀·대표 승인이 난 뒤에는 줄이 잠겨 있고, 경영관리가 고치는 계산서 등은 이 단계를 되돌리지 않는다.
  * 같은 트랜잭션 안에서 부른다. 승인을 풀었으면 true.
@@ -649,7 +649,7 @@ export function toFilterOptions(list: { writer: string | null; name: string | nu
 }
 
 /**
- * 프로젝트 검색 칸(국·팀·등록자)에 넣을 목록: 이 사람이 볼 수 있는 프로젝트에 실제로 있는 값만 (사용자 결정 2026-11-26).
+ * 프로젝트 검색 칸(국·팀·등록자)에 넣을 목록: 이 사람이 볼 수 있는 프로젝트에 실제로 있는 값만.
  * 전 직원·전 팀을 늘어놓으면, 다른 팀 사람을 골랐을 때 공통 프로젝트가 나와 「다른 팀 것이 보인다」는 오해가 생긴다.
  */
 export async function projectFilterOptions(m: Member): Promise<FilterOptions> {

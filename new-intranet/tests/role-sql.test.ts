@@ -9,7 +9,7 @@ import { activeSql, adminTeamSql, ceoTeamSql, leaderKeySql, memberSeesProjectSql
 
 type P = { pro_num: number; team: string | null; subteam: string | null; common_project: string | null };
 
-// 목록(SQL)과 한 건 판단(roles.ts)이 같은 답을 내는지 실제 자료 전부로 맞춰 본다 (D-01)
+// 목록(SQL)과 한 건 판단(roles.ts)이 같은 답을 내는지 실제 자료 전부로 맞춰 본다
 describe("권한 규칙: roles.ts 와 roleSql.ts 가 같은 답", () => {
   let up = false;
   beforeAll(async () => { up = await one("SELECT 1").then(() => true, () => false); });

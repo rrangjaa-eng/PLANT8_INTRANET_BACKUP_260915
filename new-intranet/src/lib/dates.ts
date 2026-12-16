@@ -31,7 +31,7 @@ export function toDot(v: string | null | undefined): string {
 }
 export const cmpYmd = (a: Ymd, b: Ymd) => a.y - b.y || a.m - b.m || a.d - b.d;
 
-/* ───── 화면 표기 (사용자 결정 2026-11-25: 날짜·시간은 모두 대한민국 시간, 표기는 2026.11.25 19:40) ───── */
+/* ───── 화면 표기 (날짜·시간은 모두 대한민국 시간, 표기는 2026.11.25 19:40) ───── */
 
 const stamp = (y: string, m: string, d: string) => `${y}.${m.padStart(2, "0")}.${d.padStart(2, "0")}`;
 

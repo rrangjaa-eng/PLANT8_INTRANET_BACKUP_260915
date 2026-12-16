@@ -231,7 +231,7 @@ h1.lines-title { font-size: 16px; margin: 8px 0 0; }
 .lines-tbl th { white-space: nowrap; }
 .lines-tbl .cell.l { min-width: 64px; }
 
-/* ───── 11-25 오류 수정에 딸린 모양 ───── */
+/* ───── 오류 수정에 딸린 모양 ───── */
 /* 저장을 누른 뒤 응답이 올 때까지 버튼을 흐리게(두 번 눌러도 한 번만 전송) */
 form[data-busy] button[type=submit], form[data-busy] button:not([type]) { opacity: .55; pointer-events: none; }
 small.error, small.muted { font-weight: 400; font-size: 12px; }
@@ -267,7 +267,7 @@ input.bad, input[pattern]:user-invalid { border-color: var(--bad-text); backgrou
 /* 프로젝트 목록의 승인 단추: 낱말 단위로 줄을 바꿔 좁게 (승인 단추가 보이는 사람에게만 표가 1366px 밖으로 밀리던 것) */
 .btn.approve { white-space: normal; word-break: keep-all; padding: 1px 4px; }
 
-/* ───── 11-25 가시성 개선 ───── */
+/* ───── 가시성 개선 ───── */
 /* 칸 안의 둘째 줄(담당자·PO·국): 한 칸에 묶어 표 폭을 줄이고 첫 줄을 또렷하게 */
 td .sub, th .sub { display: block; font-size: 11px; font-weight: 400; color: #555; }
 tr.done td .sub { color: #444; }
@@ -328,7 +328,7 @@ fieldset[disabled] input, fieldset[disabled] select, fieldset[disabled] textarea
 /* 목록의 「관리」 칸은 단추 폭만큼만 */
 td.row-actions:not(.go) { width: 1%; white-space: nowrap; }
 
-/* 삭제: 옛 인트라넷처럼 작은 휴지통만. 평소엔 옅게, 마우스를 올리면 빨강 (사용자 결정 2026-11-25) */
+/* 삭제: 옛 인트라넷처럼 작은 휴지통만. 평소엔 옅게, 마우스를 올리면 빨강 */
 .del { background: none; border: 0; padding: 0 2px; margin: 0; color: #9a9a9a; cursor: pointer; font: inherit; font-size: 12px; line-height: 18px; display: inline-flex; align-items: center; gap: 2px; vertical-align: middle; }
 .del svg { width: 15px; height: 15px; display: block; }
 .del:hover, .del:focus-visible { color: var(--bad-text); }
@@ -344,13 +344,13 @@ td.row-actions:not(.go) { width: 1%; white-space: nowrap; }
 @media (max-width: 760px) { .taxrules { width: calc(100vw - 40px); } .taxrules table { min-width: 720px; } }
 .taxrules-help { display: block; width: min(940px, calc(100vw - 250px)); line-height: 1.7; }
 @media (max-width: 760px) { .taxrules-help { width: auto; } }
-/* 좁은 화면(1366에 125% 확대 = 1093, 1280에 125% = 1024)에서도 표가 가로로 움직이지 않게 (사용자 결정 2026-11-25) */
+/* 좁은 화면(1366에 125% 확대 = 1093, 1280에 125% = 1024)에서도 표가 가로로 움직이지 않게 */
 .tbl-wrap { position: relative; }
 .del { position: relative; } /* 숨긴 「삭제」 글자가 표 밖으로 나가 화면 전체를 넓히지 않게 */
 @media screen and (min-width: 761px) and (max-width: 1300px) {
   .main { padding: 8px; }
   .main > .box { padding: 12px 6px 24px; }
-  table { font-size: 12px; line-height: 16px; } /* 11px 는 읽기 어려워 12px 로 (U-20). 폭은 칸 여백으로 맞춘다 */
+  table { font-size: 12px; line-height: 16px; } /* 11px 는 읽기 어려워 12px 로. 폭은 칸 여백으로 맞춘다 */
   th, td { padding: 3px 2px; }
   th { padding: 5px 2px; }
   .btn.mini { font-size: 12px; line-height: 17px; }
@@ -367,13 +367,13 @@ td.row-actions:not(.go) { width: 1%; white-space: nowrap; }
   td.wrap.name { min-width: 84px; }
   td.row-actions.go .btn.mini { padding: 0 2px; }
 }
-/* 글꼴(사용자 결정 2026-11-25 「보기 편한 걸로」): Pretendard 를 앱에 함께 담아 쓴다(외부 연결 없음). 크기는 예전 인트라넷과 같은 12px 그대로,
+/* 글꼴(보기 편한 것으로): Pretendard 를 앱에 함께 담아 쓴다(외부 연결 없음). 크기는 예전 인트라넷과 같은 12px 그대로,
    굵은 글자를 한 단계 가볍게 하고 숫자는 자리 폭을 맞춰 표가 덜 빽빽해 보이게 한다. */
 body { letter-spacing: -0.005em; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 th, h1, h2, td.code, td b.cl, .chip.yes { font-weight: 600; }
 td, th { font-variant-numeric: tabular-nums; }
 
-/* 팝업 창(완료보고서·지급요청서, 사용자 결정 2026-11-25): 예전처럼 메뉴 없이 문서만 보인다 */
+/* 팝업 창(완료보고서·지급요청서): 예전처럼 메뉴 없이 문서만 보인다 */
 .pop-only { display: none; }
 html[data-pop] .nav, html[data-pop] .topbar, html[data-pop] .pop-hide { display: none !important; }
 html[data-pop] .shell, html[data-pop] .shell[data-rail="mini"] { display: block; }
@@ -383,7 +383,7 @@ html[data-pop] .main { padding: 10px; }
 /* 지급요청 목록의 반려 사유 창이 표의 마지막 줄에서 잘리지 않게: 창이 열린 동안만 표 아래를 넓힌다 */
 .tbl-wrap:has(td.step details.reject[open]) { padding-bottom: 230px; }
 
-/* 지급요청서 인쇄 문서 (사용자 요청 2026-11-25). 화면에서는 숨기고, 인쇄할 때는 이 문서만 A4 한 장으로 찍는다 */
+/* 지급요청서 인쇄 문서. 화면에서는 숨기고, 인쇄할 때는 이 문서만 A4 한 장으로 찍는다 */
 .print-doc { display: none; }
 @media print {
   @page { size: A4; margin: 14mm 14mm 12mm; }
@@ -418,7 +418,7 @@ html[data-pop] .main { padding: 10px; }
   .pd-remark { border: 1px solid #555; padding: 7pt; min-height: 60pt; white-space: pre-wrap; overflow-wrap: anywhere; }
 }
 
-/* ───── 머리글 정렬 (11-25): 머리글 칸 전체가 눌리고, 정렬된 칸에만 ▲▼가 붙는다(표 폭을 넓히지 않게) ───── */
+/* ───── 머리글 정렬: 머리글 칸 전체가 눌리고, 정렬된 칸에만 ▲▼가 붙는다(표 폭을 넓히지 않게) ───── */
 th.sortable { position: relative; cursor: pointer; }
 th.sortable > a { color: inherit; text-decoration: none; }
 th.sortable > a::after { content: ""; position: absolute; inset: 0; }
@@ -432,11 +432,11 @@ th.sortable.sorted .arr { display: block; }
 th.sortable:not(.sorted):hover .arr { display: block; opacity: .4; }
 @media print { th.sortable .arr { display: none !important; } }
 /* 행사일 기간(시작-끝)은 날짜마다 한 줄씩, 긴 영문 행사명은 칸 안에서 줄을 바꾼다: 그런 줄이 있는 쪽에서만 표가 1366px 밖으로 밀렸다.
-   칸에 자리가 남아도 늘 두 줄이다: 자리가 남으면 한 줄로 붙어, 프로젝트가 적은 해(2027년)만 한 줄로 보였다 (12-10) */
+   칸에 자리가 남아도 늘 두 줄이다: 자리가 남으면 한 줄로 붙어, 프로젝트가 적은 해(2027년)만 한 줄로 보였다 */
 td.dates > span { display: block; white-space: nowrap; }
 td.wrap.name { overflow-wrap: anywhere; }
 
-/* ───── 이월·지급예정일·회계 원장 대조표 (사용자 결정 2026-11-26). 새 색은 쓰지 않고 위의 색 값만 쓴다 ───── */
+/* ───── 이월·지급예정일·회계 원장 대조표. 새 색은 쓰지 않고 위의 색 값만 쓴다 ───── */
 /* 이월된 프로젝트를 열었을 때의 안내 한 줄 */
 .flash.carry-note { background: var(--warn-soft); color: var(--fg); }
 /* 프로젝트 수정 > 계산서 발행 칸 아래: 합계·미발행·이월 단추 */
@@ -489,7 +489,7 @@ td.n.plus { color: #1e7a12; }
   .lp-foot { margin: 6pt 0 0; font-size: 8.5pt; color: #333; }
 }
 
-/* ───── 휴대폰 화면 (사용자 결정 2026-11-26: 결재·조회 중심) ─────
+/* ───── 휴대폰 화면 (결재·조회 중심) ─────
    같은 주소·같은 화면 코드를 화면 폭 760px 이하에서만 다르게 그린다: 표 → 카드 목록, 작은 단추 → 큰 단추, 왼쪽 메뉴 → 아래쪽 메뉴.
    범위: 결재 대기, 프로젝트·지급요청 목록과 보기, 법인카드 목록·등록. 이 화면들은 맨 바깥에 .m-page 가 있다.
    그 밖의 화면(견적 입력·대조표·설정 등)은 틀(위 띠·아래쪽 메뉴)만 바뀌고 내용은 PC 표 그대로다.
@@ -499,11 +499,11 @@ td.n.plus { color: #1e7a12; }
 .tabbar, .tab-sheet, .ff, .ff-btn { display: none; }
 .m-page { display: contents; }
 .report.m-page { display: flex; }
-/* 결재 대기 화면: PC에서는 목록과 같은 표(.inbox-pc), 휴대폰에서는 카드(.inbox-m). 둘 다 그려 두고 폭으로 한쪽만 보인다 (사용자 결정 2026-12-10) */
+/* 결재 대기 화면: PC에서는 목록과 같은 표(.inbox-pc), 휴대폰에서는 카드(.inbox-m). 둘 다 그려 두고 폭으로 한쪽만 보인다 */
 .inbox .inbox-m { display: none; }
 /* 긴 행사명(밑줄로 이어진 영문)이 칸을 밀어 표가 옆으로 넘치지 않게 */
 .inbox-pc td.wrap.ev { overflow-wrap: anywhere; }
-/* 업체 칸은 좁게 두고 넘치는 이름은 말줄임표로(전체 이름은 마우스를 올리면 보인다, 사용자 요청 2026-12-10) */
+/* 업체 칸은 좁게 두고 넘치는 이름은 말줄임표로(전체 이름은 마우스를 올리면 보인다) */
 .inbox-pc th.co { width: 150px; }
 .inbox-pc td.co { width: 150px; max-width: 150px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .inbox section { display: flex; flex-direction: column; gap: 8px; }
@@ -698,7 +698,7 @@ td.n.plus { color: #1e7a12; }
   .m-page table.entry tbody tr:hover > td { background-image: none; }
 }
 
-/* ───── 표 선을 옅게 (사용자 결정 2026-11-27: 「옅은 격자」, 줄 높이 그대로, 모든 목록 표) ─────
+/* ───── 표 선을 옅게 (「옅은 격자」, 줄 높이 그대로, 모든 목록 표) ─────
    칸마다 두른 선(#d0d0d0)이 글자만큼 눈에 들어와 화면이 답답해 보였다. 격자 모양·칸 여백은 그대로 두고 선 색만 옅게 한다.
    직접 적는 표(페이먼트 줄·견적 줄·법인카드 여러 줄·세금 구분·대조표·결재란)와 인쇄는 예전 선 그대로다. */
 :root { --cell: #ececec; --cell-th: #dedede; --cell-grp: #dedede; --cell-total: rgba(255,255,255,.55); --cell-done: #cdcdcd; }
@@ -707,7 +707,7 @@ td.n.plus { color: #1e7a12; }
 :where(tr.done) td { border-color: var(--cell-done); }
 @media print { :root { --cell: #d0d0d0; --cell-th: #d0d0d0; --cell-grp: #b5b5b5; --cell-total: #d0d0d0; --cell-done: #d0d0d0; } }
 
-/* ───── 페이먼트 표: 줄마다 바로 저장하는 단추 (11-27) ───── */
+/* ───── 페이먼트 표: 줄마다 바로 저장하는 단추 ───── */
 .lines-tbl td.row-actions { white-space: nowrap; }
 .lines-tbl .row-save[disabled] { opacity: .55; cursor: default; }
 /* 줄 저장 결과 안내: 표를 밀지 않게 화면 아래 가운데에 잠깐 띄운다 */
@@ -715,7 +715,7 @@ td.n.plus { color: #1e7a12; }
 td.row-actions > .row-toast { display: block; margin: 0; }
 .row-toast-x { margin-left: 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; padding: 0 2px; }
 @media print { .row-toast { display: none; } }
-/* 휴대폰 폭: 아래쪽 메뉴에 가리지 않게 그 위에, 화면 폭에 맞춰 띄운다 (2026-12-08: 「줄 추가」 한도 안내를 넣으며 고침) */
+/* 휴대폰 폭: 아래쪽 메뉴에 가리지 않게 그 위에, 화면 폭에 맞춰 띄운다 */
 @media (max-width: 760px) {
   .row-toast { left: 16px; right: 16px; transform: none; max-width: none; bottom: calc(68px + env(safe-area-inset-bottom)); }
   /* 페이먼트 화면 위 거르기의 업체명 칸이 화면보다 5px 넓어 쪽이 가로로 밀리던 것 */
@@ -731,7 +731,7 @@ td.row-actions > .row-toast { display: block; margin: 0; }
 .lines-tbl td.pick select.cell.in + input.cell.in { margin-top: 2px; }
 .lines-tbl select.cell.in:focus { background: #fffbe6; }
 
-/* ───────── 프로젝트·페이먼트·법인카드 목록: 검색 조건과 건수를 한 줄에 (사용자 결정 2026-11-27) ─────────
+/* ───────── 프로젝트·페이먼트·법인카드 목록: 검색 조건과 건수를 한 줄에 ─────────
    PC 폭에서만. 칸은 창 폭에 맞춰 줄어들고 다음 줄로 넘어가지 않는다. 휴대폰 폭(760px 이하)은 예전처럼 접는 검색 조건 + 아래 줄 건수. */
 @media (min-width: 761px) {
   form.filters.one { flex-wrap: nowrap; gap: 6px; }
@@ -748,14 +748,14 @@ td.row-actions > .row-toast { display: block; margin: 0; }
 }
 @media (max-width: 760px) { .f-count { display: none; } }
 
-/* ───── 페이먼트 표 안의 새 줄 (「줄 추가」, 사용자 요청 2026-11-27) ───── */
+/* ───── 페이먼트 표 안의 새 줄 (「줄 추가」) ───── */
 .lines-tbl tr.new-row td { background: #f3fbff; }
 
 
-/* ───── 2026-12-03 실사용 점검(U-01~22) 고침 ───── */
-/* U-01 손해(실행가가 견적금액보다 큼)인 수익률 */
+/* ───── 실사용에서 나온 불편 고침 ───── */
+/* 손해(실행가가 견적금액보다 큼)인 수익률 */
 td.loss, dd.loss, .loss { color: var(--bad-text); font-weight: 600; }
-/* U-02 지급 금액이 실행가(세금 포함)와 다를 때 */
+/* 지급 금액이 실행가(세금 포함)와 다를 때 */
 td .sub.gap { color: var(--bad-text); white-space: nowrap; }
 .mc-gap { margin: 0; font-size: 13px; }
 .pay-gap { margin: 0; padding: 6px 10px; background: var(--bad-soft); color: var(--fg); }
@@ -764,14 +764,14 @@ td .sub.gap { color: var(--bad-text); white-space: nowrap; }
   :is(.m-cards, .m-lines) td.m-money .amt::after { content: "원"; margin-left: 1px; font-size: 13px; font-weight: 400; }
   :is(.m-cards, .m-lines) td.m-money .gap { display: block; font-size: 12px; line-height: 16px; font-weight: 600; white-space: normal; }
 }
-/* U-03 계산서 합계가 어긋난 프로젝트 표 */
+/* 계산서 합계가 어긋난 프로젝트 표 */
 .basis-mismatch { margin: 6px 0 0; }
 .basis-mismatch summary { cursor: pointer; color: var(--link); }
 .basis-mismatch table { width: auto; min-width: min(560px, 100%); margin-top: 6px; }
-/* U-12 아직 저장하지 않은 지급예정일 */
+/* 아직 저장하지 않은 지급예정일 */
 .due-unsaved { color: var(--warn); font-size: 11px; font-weight: 600; white-space: nowrap; margin: 0 0 0 2px; }
 td.due .due-edit { flex-wrap: wrap; }
-/* U-13 결재 대기: 종류 바로가기, 많은 지급요청은 접어 둠 */
+/* 결재 대기: 종류 바로가기, 많은 지급요청은 접어 둠 */
 .inbox-jump { display: flex; flex-wrap: wrap; gap: 6px; }
 .inbox-jump .btn { display: inline-flex; gap: 4px; }
 .inbox-jump .btn b { font-weight: 700; }
@@ -779,19 +779,19 @@ td.due .due-edit { flex-wrap: wrap; }
 .inbox h2 { scroll-margin-top: 60px; }
 .inbox-more > summary { cursor: pointer; padding: 8px 0; color: var(--link); font-weight: 600; }
 .inbox-more[open] > summary { margin-bottom: 8px; }
-/* U-19 본문 바로가기: Tab 을 처음 누르면 나온다 */
+/* 본문 바로가기: Tab 을 처음 누르면 나온다 */
 .skip { position: absolute; left: 8px; top: -60px; z-index: 100; background: #000; color: #fff; padding: 8px 14px; }
 .skip:focus { top: 8px; text-decoration: none; }
 #main:focus { outline: none; }
-/* U-20 표 안 작은 글씨는 11px 아래로 내려가지 않게 */
+/* 표 안 작은 글씨는 11px 아래로 내려가지 않게 */
 td small, th small { font-size: 11px; }
-/* U-05 휴대폰: 옆으로 밀어야 보이는 표라는 표시 (ScrollCue 가 넘치는 표에만 붙인다) */
+/* 휴대폰: 옆으로 밀어야 보이는 표라는 표시 (ScrollCue 가 넘치는 표에만 붙인다) */
 .scroll-cue { display: none; }
 @media (max-width: 760px) {
   .scroll-cue { display: block; margin: 0 0 4px; font-size: 12px; color: var(--muted); text-align: right; }
   .scroll-cue[hidden] { display: none; }
 }
-/* U-04 아이폰은 16px 보다 작은 입력칸을 누르면 화면을 확대한다: 휴대폰 폭에서는 모든 입력칸을 16px 로 */
+/* 아이폰은 16px 보다 작은 입력칸을 누르면 화면을 확대한다: 휴대폰 폭에서는 모든 입력칸을 16px 로 */
 @media (max-width: 760px) {
   input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea { font-size: 16px !important; }
   .main input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.cell), .main select:not(.cell) { min-height: 34px; }
@@ -800,7 +800,7 @@ td small, th small { font-size: 11px; }
   .lines-tbl input.cell.in:not(.n) { min-width: 110px; }
   td.due input[type=date] { width: 150px; height: 32px; }
 }
-/* U-14 목록 화면을 그대로 인쇄할 때: 검색 칸·단추·메뉴를 빼고 표가 종이 폭에 들어오게 */
+/* 목록 화면을 그대로 인쇄할 때: 검색 칸·단추·메뉴를 빼고 표가 종이 폭에 들어오게 */
 @media print {
   .btn, button, .del, .pager, form.filters, .tabbar, .skip, .inbox-jump, .scroll-cue, .flash { display: none !important; }
   .tbl-wrap { overflow: visible; }
@@ -816,7 +816,7 @@ td small, th small { font-size: 11px; }
   a { color: #000; }
 }
 
-/* 자주 쓰는 폭·여백 (설정 화면의 인라인 style 을 옮김, E-14) */
+/* 자주 쓰는 폭·여백 (설정 화면의 인라인 style 을 옮김) */
 .w80 { width: 80px; }
 .w110 { width: 110px; }
 .w260 { width: 260px; }

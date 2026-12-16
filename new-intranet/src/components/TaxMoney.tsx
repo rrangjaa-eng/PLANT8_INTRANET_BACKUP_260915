@@ -52,7 +52,7 @@ export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있�
           {props.options.map((t) => <option key={t}>{t}</option>)}
         </select>
       </label>
-      <label>{/* 이름은 늘 「세액」으로 두고 더하는지 빼는지만 괄호로 알린다 (U-21: 세금 구분마다 이름이 바뀌어 다른 칸처럼 보였다) */}
+      <label>{/* 이름은 늘 「세액」으로 두고 더하는지 빼는지만 괄호로 알린다 (세금 구분마다 이름이 바뀌어 다른 칸처럼 보였다) */}
       {kind === "withhold" ? "세액 (뺄 금액)" : kind === "vat" ? "세액 (더할 금액)" : "세액"}
         <input className={valid(amount) ? "num" : "num bad"} name="tax_amount" value={kind === "none" ? "" : amount} disabled={kind === "none"} maxLength={20} {...SIGNED} title={PLAIN.title}
           placeholder={kind === "none" ? "자동 계산 없음" : undefined} onChange={(e) => onAmount(e.target.value)} />

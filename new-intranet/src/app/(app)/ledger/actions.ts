@@ -38,7 +38,7 @@ const shown = (v: LedgerValue | undefined) => ({
 const sig = (v: { sales: number | null; cost: number | null; memo: string } | undefined) =>
   v ? `${v.sales === null ? "" : Number(v.sales)}|${v.cost === null ? "" : Number(v.cost)}|${v.memo}` : "";
 
-/** was: 화면이 처음 보여 준 값의 지문. 주면 저장 직전 DB 값(잠가서 읽음)과 견주어, 그사이 다른 사람이 고쳤으면 덮지 않고 멈춘다 (검토 12-16) */
+/** was: 화면이 처음 보여 준 값의 지문. 주면 저장 직전 DB 값(잠가서 읽음)과 견주어, 그사이 다른 사람이 고쳤으면 덮지 않고 멈춘다 */
 async function saveOne(me: Member, year: number, proNum: number, v: LedgerValue, label: string, db?: Db, was?: string): Promise<boolean> {
   const p = await getProject(proNum, db);
   if (!p) throw new FormError(`${label}: 프로젝트를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.`);

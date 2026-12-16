@@ -12,7 +12,7 @@ import { ConfirmButton } from "@/components/Confirm";
 import { carryDecide } from "../carryActions";
 import { josa } from "@/lib/josa";
 
-/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "이월 후보" };
 
 type State = "wait" | "carried" | "kept";
