@@ -33,6 +33,8 @@ const STORAGE = process.env.STORAGE_BASE || "https://storage.googleapis.com";
 const SQLADMIN = process.env.SQLADMIN_BASE || "https://sqladmin.googleapis.com";
 const METADATA = process.env.METADATA_BASE || "http://metadata.google.internal";
 const log = (m: string) => console.log(`[sync] ${m}`);
+// 구버전(cafe24) 자료 파일이 버킷에 없으면 화면 기록에도 드러낸다(작업 기록에만 남으면 빠진 줄 모름)
+const cafe24Note = (r: "none" | "ok") => (r === "none" ? " · 구버전 자료 파일이 버킷에 없어 확인 못 함(deploy/upload-cafe24.sh)" : "");
 
 let tokenCache: { v: string; exp: number } | undefined;
 async function token() {
@@ -380,8 +382,8 @@ async function work(project: string, bucket: string, instance: string, database:
   }
   if (last === latest) {
     // 구버전 자료가 빠져 있으면 여기서 채운다
-    await applyCafe24(await readObject(bucket, CAFE24_OBJECT), log);
-    await noteSyncCheck(`바뀐 것 없음 (${dumpWhen(latest)} 자료까지 반영됨)`);
+    const c24 = await applyCafe24(await readObject(bucket, CAFE24_OBJECT), log);
+    await noteSyncCheck(`바뀐 것 없음 (${dumpWhen(latest)} 자료까지 반영됨)${cafe24Note(c24)}`);
     return skip(`변경 없음 (마지막: ${latest})`);
   }
   // 파일 이름이 시각순이라, 이미 반영한 것보다 앞선 덤프로는 되돌리지 않는다
@@ -453,8 +455,8 @@ async function work(project: string, bucket: string, instance: string, database:
   await writeObject(bucket, "state/last-ok.txt", `${latest}\n${new Date().toISOString()}`);
   // 덤프 이름의 시각(UTC, 20261125T094029Z)을 한국 시간으로 바꿔 알린다
   log(`${dumpWhen(latest)} 시점 예전 인트라넷까지 반영했습니다 [${latest.replace(/^sync\/|\.fp\.txt$/g, "")}]`);
-  await applyCafe24(await readObject(bucket, CAFE24_OBJECT), log);
-  await noteSyncCheck(`${dumpWhen(latest)} 자료까지 반영함`);
+  const c24 = await applyCafe24(await readObject(bucket, CAFE24_OBJECT), log);
+  await noteSyncCheck(`${dumpWhen(latest)} 자료까지 반영함${cafe24Note(c24)}`);
 }
 
 if (require.main === module) {

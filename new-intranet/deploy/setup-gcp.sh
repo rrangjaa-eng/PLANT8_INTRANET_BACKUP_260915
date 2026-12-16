@@ -99,6 +99,8 @@ else
 fi
 # 덤프를 다시 올리면 구버전(cafe24) 자료도 지워지므로 지문 대조 뒤에 다시 넣는다(이미 있으면 건너뜀)
 # 자료 파일은 저장소에 없고 버킷에만 있다(deploy/upload-cafe24.sh). 없으면 넣지 않고 알리기만 한다
+# 업체 계좌가 든 파일이라 실패해 멈춰도 지워지게 한다
+trap 'rm -f /tmp/cafe24-import.sql; kill $PROXY_PID 2>/dev/null || true' EXIT
 if gcloud storage cp "$BUCKET/cafe24/import.sql.keep" /tmp/cafe24-import.sql >/dev/null 2>&1; then
   CAFE24_SQL=/tmp/cafe24-import.sql DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/cafe24.ts
   rm -f /tmp/cafe24-import.sql
