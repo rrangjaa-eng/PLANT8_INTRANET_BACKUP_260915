@@ -36,11 +36,12 @@ export type Payment = {
   leader_now?: string | null;
 };
 
-/** 작성자가 지금 속한 팀의 팀장 아이디. 로그인이 막힌 계정은 팀장으로 치지 않는다 (members.leaderIdForSubteam 과 같은 규칙) */
+/** 작성자가 지금 속한 팀의 팀장 아이디. 로그인이 막힌 계정은 팀장으로 치지 않는다 (members.leaderIdForSubteam 과 같은 규칙).
+ * 작성자 팀이 비어 있으면 없음: 비교하면 결재 역할이 빈 일반 직원이 팀장으로 잡힌다 (검토 12-16) */
 const LEADER_NOW_SQL = `(SELECT L.neo_id FROM fone_member W JOIN fone_member L
     ON L.neo_manager = ${leaderKeySql("W.neo_subteam")}
    AND ${activeSql("L.")}
-  WHERE W.neo_id = A.pay_wirteid ORDER BY L.neo_no ASC LIMIT 1)`;
+  WHERE W.neo_id = A.pay_wirteid AND COALESCE(TRIM(W.neo_subteam), '') <> '' ORDER BY L.neo_no ASC LIMIT 1)`;
 const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now`;
 const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW} FROM QUOTATION_PAYMENT A`;
 
@@ -179,7 +180,7 @@ export type PaymentRow = Payment & {
 
 /** 결재 기록이 없는 단계에 쓰는 이름: 설정의 「결재란 이름」, 비어 있으면 지금 그 역할인 직원 */
 async function defaultSignNames(db: Db = pool()): Promise<{ admin: string; ceo: string }> {
-  const s = await getSettings();
+  const s = await getSettings(db);
   const holder = async (role: string) =>
     (await one<{ neo_name: string }>("SELECT neo_name FROM fone_member WHERE neo_manager = ? AND (neo_auth IS NULL OR neo_auth <> 0) ORDER BY neo_no ASC LIMIT 1", [role], db))?.neo_name ?? "";
   return { admin: s.signAdmin || (await holder("admin")), ceo: s.signCeo || (await holder("ceo")) };
@@ -468,7 +469,15 @@ export async function saveDueChecked(num: number, iso: string, actor: Member): P
  * 결재 한 단계. 잠근 뒤 지금 상태에서 그 결재가 가능한지 다시 확인한다.
  * 그사이 다른 사람이(또는 내가 다른 창에서) 이미 처리했으면 아무것도 바꾸지 않고 null 을 돌려준다.
  */
-export async function applyPaymentAction(num: number, action: Exclude<PaymentAction, "delete">, actor: Member, reason: string, seen?: (p: Payment) => boolean): Promise<Payment | null> {
+export async function applyPaymentAction(
+  num: number,
+  action: Exclude<PaymentAction, "delete">,
+  actor: Member,
+  reason: string,
+  seen?: (p: Payment) => boolean,
+  /** 관리팀 승인과 함께 적는 지급예정일("2026-12-10", 빈 값이면 지움). undefined면 건드리지 않는다. 승인과 같은 트랜잭션에서 저장한다 (검토 12-16) */
+  due?: string,
+): Promise<(Payment & { dueBefore?: string }) | null> {
   const t = paymentTransition(action);
   return tx(async (c) => {
     const p = await lockPayment(num, c);
@@ -496,6 +505,11 @@ export async function applyPaymentAction(num: number, action: Exclude<PaymentAct
     if (!t.needsReason) {
       const now = { ...p, ...t.set };
       await fixSigns(p.num, { admin: (now.REQ_ADMIN ?? "").trim() === "Y", ceo: (now.REQ_CEO ?? "").trim() === "Y" }, c);
+    }
+    if (action === "adminApprove" && due !== undefined) {
+      const dueBefore = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [p.num], c))?.d ?? "";
+      if (dueBefore !== due) await saveDue(p.num, due, actor, c);
+      return { ...p, dueBefore };
     }
     return p;
   });

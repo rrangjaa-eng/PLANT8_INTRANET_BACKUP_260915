@@ -32,7 +32,8 @@ export const writerOptions = () => rows<{ neo_id: string; neo_name: string }>(
 
 /** 서브팀 팀장 ID. 옛 코드처럼 팀장이 둘이면 첫 행. 로그인이 막힌 계정은 팀장으로 치지 않는다. */
 export async function leaderIdForSubteam(subteam: string | null, db: Db = pool()): Promise<string | null> {
-  if (!subteam) return null;
+  // 팀이 비어 있으면(공백뿐이어도) 팀장이 없다. 빈 값으로 찾으면 결재 역할이 빈 일반 직원이 잡힌다 (검토 12-16)
+  if (!subteam || !leaderKeyForSubteam(subteam)) return null;
   const r = await one<{ neo_id: string }>(
     "SELECT neo_id FROM fone_member WHERE neo_manager = ? AND (neo_auth IS NULL OR neo_auth <> 0) ORDER BY neo_no ASC LIMIT 1",
     [leaderKeyForSubteam(subteam)],

@@ -250,6 +250,11 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     expect(await dueOf(pay)).toBe("2099-12-07");
     expect(await saveDueChecked(pay, "", admin)).toEqual({ before: "2099-12-07" });
     expect(await dueOf(pay)).toBe("");
+    // 승인과 함께 보낸 지급예정일은 승인과 같은 트랜잭션에서 저장된다 (검토 12-16)
+    await exec("UPDATE QUOTATION_PAYMENT SET REQ_ADMIN = 'N' WHERE num = ?", [pay]);
+    const withDue = await applyPaymentAction(pay, "adminApprove", admin, "", undefined, "2099-12-11");
+    expect(withDue?.dueBefore).toBe("");
+    expect(await dueOf(pay)).toBe("2099-12-11");
     await deletePayment(pay, admin);
     pay = 0;
   });

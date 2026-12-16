@@ -36,7 +36,9 @@ export async function syncPartnerAccounts(): Promise<number> {
 export async function partnerAccounts(nums: number[]): Promise<Map<number, PartnerAccount>> {
   if (!nums.length) return new Map();
   const list = await rows<{ partner_num: number; bank: string; account_no: string; holder: string; raw: string | null; sure: number; note: string }>(
-    `SELECT * FROM app_partner_account WHERE partner_num IN (${nums.map(() => "?").join(",")})`,
+    // 나눈 뒤에 예전 인트라넷이 계좌 칸을 바꿨으면(raw 가 지금 칸과 다름) 나눈 값은 낡았다: 쓰지 않고 지금 칸을 나눠 본다 (검토 12-16)
+    `SELECT A.* FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num
+     WHERE A.partner_num IN (${nums.map(() => "?").join(",")}) AND COALESCE(A.raw, '') <=> COALESCE(P.account_number, '')`,
     nums,
   );
   return new Map(list.map((r) => [Number(r.partner_num), { partner_num: Number(r.partner_num), bank: r.bank, account: r.account_no, holder: r.holder, raw: r.raw, sure: r.sure, note: r.note }]));
@@ -100,7 +102,8 @@ export async function accountMismatch(pays: { num: number; com_name: string | nu
   const payDigits = new Map(split.map((r) => [Number(r.pay_num), digitsOf(r.account_no)]));
   const companies = [...new Set(list.map((p) => (p.com_name ?? "").trim()))];
   const partners = await rows<{ company: string; account_number: string | null; account_no: string | null }>(
-    `SELECT P.company, P.account_number, A.account_no FROM fone_partners P LEFT JOIN app_partner_account A ON A.partner_num = P.num
+    `SELECT P.company, P.account_number, A.account_no FROM fone_partners P
+       LEFT JOIN app_partner_account A ON A.partner_num = P.num AND COALESCE(A.raw, '') <=> COALESCE(P.account_number, '')
      WHERE P.company IN (${companies.map(() => "?").join(",")})`,
     companies,
   );

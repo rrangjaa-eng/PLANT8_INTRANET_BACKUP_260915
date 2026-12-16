@@ -216,6 +216,12 @@ describe("법인카드", () => {
     expect(canEditCardUse(staff, { writeID: "staff" }, flags("YYYN"))).toBe(false);
     expect(canEditCardUse(leader, { writeID: "staff" }, flags("NNNN"))).toBe(false);
   });
+  it("행사 없는 내역의 사용 팀이 「대표」면 등록한 본인도 못 고치고 경영관리만 (목록 열람과 같게, 검토 12-16)", () => {
+    expect(canEditCardUse(staff, { writeID: "staff", neo_subteam: "대표" }, null)).toBe(false);
+    expect(canDeleteCardUse(staff, { writeID: "staff", neo_subteam: "대표" }, null)).toBe(false);
+    expect(canEditCardUse(admin, { writeID: "staff", neo_subteam: "대표" }, null)).toBe(true);
+    expect(canEditCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, null)).toBe(true);
+  });
 });
 
 describe("프로젝트 번호", () => {

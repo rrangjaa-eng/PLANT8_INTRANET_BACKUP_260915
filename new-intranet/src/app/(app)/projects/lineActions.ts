@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, withMsg } from "@/lib/form";
 import { firstTime, reply, run, verOf, type Reply } from "@/lib/action";
-import { tx, type Db } from "@/lib/db";
+import { one, tx, type Db } from "@/lib/db";
 import { canFixCompany, LINE_STATUS, lineEditable, projectLocked } from "@/lib/rules";
 import { isMgmt } from "@/lib/roles";
 import { getCardUse } from "@/lib/repo/cards";
@@ -215,6 +215,21 @@ async function readRow(line: Line, raw: RawCells): Promise<Change | null> {
 }
 
 /** 바뀐 줄을 저장한다. 분류를 건드리지 않은 줄은 분류 칸을 그대로 둔다 */
+/**
+ * 쓰기 직전에 줄을 잠그고 다시 본다: 화면에서 확인한 뒤 잠그기 전 사이에 페이먼트가 올라가거나 다른 사람이 고쳤으면 멈춘다 (검토 12-16).
+ * 페이먼트 등록도 같은 줄을 FOR UPDATE로 잠그므로 둘 중 하나만 먼저 끝난다.
+ */
+async function relockLine(line: Line, p: Parameters<typeof lineEditable>[1], c: Db, opts: { forDelete?: boolean; orphanCard?: boolean } = {}) {
+  const now = await one<Line>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
+  if (!now || now.pro_num !== line.pro_num) throw new FormError("그사이 지워진 줄입니다. 화면을 새로 불러와 확인해 주세요.");
+  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) throw new FormError("그사이 다른 사람이 줄을 고쳤습니다. 화면을 새로 불러와 확인해 주세요.");
+  if (!opts.orphanCard && !lineEditable(now, p)) throw new FormError("그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+  if (opts.forDelete) {
+    const pay = await paymentForLine(line.pro_num, line.num, c);
+    if (pay) throw new FormError(`그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.`);
+  }
+}
+
 async function writeRow(ch: Change, writer: string, db?: Db) {
   if (ch.cat) await updateLine(ch.line.num, { ...ch.cat, ...ch.v }, writer, db);
   else await updateLineCells(ch.line.num, ch.v, writer, db);
@@ -263,6 +278,7 @@ export async function saveLinesBulk(fd: FormData) {
     if (fresh.length && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const { ids, reopened } = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
+      for (const ch of changes) await relockLine(ch.line, p, c);
       for (const ch of changes) await writeRow(ch, me.neo_id, c);
       const out: number[] = [];
       for (const v of fresh) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
@@ -298,6 +314,7 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
       return { ok: false, msg: "이 화면을 연 뒤에 다른 사람이 이 줄을 고쳤습니다. 확인하고 「수정」을 한 번 더 누르면 내 내용으로 저장됩니다.", ver: now };
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
+      await relockLine(line, p, c);
       await writeRow(ch, me.neo_id, c);
       return reopenLeaderReview(p.pro_num, me, "견적 줄 수정", c);
     });
@@ -341,6 +358,7 @@ export async function removeLine(fd: FormData) {
     if (pay) throw new FormError(`페이먼트(P.NO ${pay.num})에 묶인 줄입니다. 페이먼트를 먼저 지워 주세요.`);
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
+      await relockLine(line, p, c, { forDelete: true, orphanCard });
       await deleteLine(line.num, c);
       return reopenLeaderReview(p.pro_num, me, "견적 줄 삭제", c);
     });

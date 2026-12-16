@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { all, FormError, idOf, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
-import { tx, type Db } from "@/lib/db";
+import { one, tx, type Db } from "@/lib/db";
 import { isAdminTeam, type Member } from "@/lib/roles";
 import { audit } from "@/lib/audit";
 import { getProject } from "@/lib/repo/projects";
@@ -38,12 +38,17 @@ const shown = (v: LedgerValue | undefined) => ({
 const sig = (v: { sales: number | null; cost: number | null; memo: string } | undefined) =>
   v ? `${v.sales === null ? "" : Number(v.sales)}|${v.cost === null ? "" : Number(v.cost)}|${v.memo}` : "";
 
-async function saveOne(me: Member, year: number, proNum: number, v: LedgerValue, label: string, db?: Db): Promise<boolean> {
+/** was: 화면이 처음 보여 준 값의 지문. 주면 저장 직전 DB 값(잠가서 읽음)과 견주어, 그사이 다른 사람이 고쳤으면 덮지 않고 멈춘다 (검토 12-16) */
+async function saveOne(me: Member, year: number, proNum: number, v: LedgerValue, label: string, db?: Db, was?: string): Promise<boolean> {
   const p = await getProject(proNum, db);
   if (!p) throw new FormError(`${label}: 프로젝트를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.`);
   if (v.sales === null && v.cost === null)
     throw new FormError(`${label}: 회계 원장 매출이나 비용을 적어 주세요. 대조표에서 빼려면 그 줄의 휴지통을 누릅니다.`);
-  const before = await getLedger(year, proNum, db);
+  const before = was !== undefined && db
+    ? await one<LedgerValue>("SELECT sales, cost, memo FROM app_ledger WHERE year = ? AND pro_num = ? FOR UPDATE", [year, proNum], db)
+    : await getLedger(year, proNum, db);
+  if (was !== undefined && sig(before) !== was)
+    throw new FormError(`${label}: 이 화면을 연 뒤에 다른 사람이 고쳤습니다. 아무 줄도 저장하지 않았습니다. 화면을 새로 불러와 다시 적어 주세요.`);
   const eq = (x: number | null | undefined, y: number | null) => (x === null || x === undefined ? y === null : y !== null && Number(x) === y);
   if (before && eq(before.sales, v.sales) && eq(before.cost, v.cost) && before.memo === v.memo) return false;
   await saveLedger(year, proNum, v, me, db);
@@ -87,7 +92,7 @@ export async function saveLedgerAll(fd: FormData) {
     if (!mine.length) redirect(withMsg(back, "바뀐 내용이 없습니다."));
     const changed = await tx(async (c) => {
       let n = 0;
-      for (const x of mine) if (await saveOne(me, year, x.n, x.v, x.label, c)) n++;
+      for (const x of mine) if (await saveOne(me, year, x.n, x.v, x.label, c, fd.has(`was_${x.n}`) ? String(fd.get(`was_${x.n}`)) : undefined)) n++;
       return n;
     });
     redirect(withMsg(back, changed ? `저장했습니다. (바뀐 줄 ${changed}건)` : "바뀐 내용이 없습니다."));

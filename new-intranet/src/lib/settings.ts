@@ -20,10 +20,11 @@ async function readRaw(db: Db = pool()): Promise<Record<string, string>> {
   return Object.fromEntries(list.map((r) => [r.k, r.v]));
 }
 
-export async function getSettings(): Promise<Settings> {
+/** db: 트랜잭션 안에서 부를 때 그 연결을 넘긴다(연결을 하나 더 기다리다 연결 묶음이 바닥나지 않게. 검토 12-16) */
+export async function getSettings(db?: Db): Promise<Settings> {
   const c = globalThis.__plant8Settings;
   if (c && Date.now() - c.at < TTL_MS) return c.value;
-  const value = parseSettings(await readRaw());
+  const value = parseSettings(await readRaw(db));
   globalThis.__plant8Settings = { at: Date.now(), value };
   return value;
 }

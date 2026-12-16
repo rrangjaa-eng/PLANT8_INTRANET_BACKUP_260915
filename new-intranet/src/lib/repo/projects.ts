@@ -444,9 +444,19 @@ export async function childCounts(proNum: number) {
  * 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다.
  * 지급요청·법인카드가 하나도 없는 프로젝트의 견적 줄은 함께 지운다 (U-17: 잘못 만든 복사본을 줄 하나씩 지우지 않게).
  */
-export const deleteProject = async (proNum: number) => {
+export const deleteProject = async (proNum: number, guard?: { ledgerOk: boolean }) => {
   return tx(async (c) => {
     const cur = await getProject(proNum, c);
+    if (guard) {
+      // 화면에서 확인한 뒤 지우기 전 사이에 페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 셈. 검토 12-16)
+      await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
+      const n = async (sql: string) => Number((await one<{ n: number }>(`${sql} FOR SHARE`, [proNum], c))?.n ?? 0);
+      const pays = await n("SELECT COUNT(*) n FROM QUOTATION_PAYMENT WHERE pro_num = ?");
+      const cards = await n("SELECT COUNT(*) n FROM CARD_USED WHERE event_num = ?");
+      if (pays || cards) throw new FormError(`그사이 페이먼트 ${pays}건, 법카 ${cards}건이 생겨 삭제하지 않았습니다. 먼저 정리해 주세요.`);
+      if (!guard.ledgerOk && (await n("SELECT COUNT(*) n FROM app_ledger WHERE pro_num = ?")))
+        throw new FormError("그사이 회계 원장 대조표에 적혀 삭제하지 않았습니다. 관리팀만 삭제할 수 있습니다.");
+    }
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum], c);
     // 자동 번호 꼴(YY+3자리, 999를 넘긴 해의 그 뒤 번호)만 발번 기록에 남긴다. 손으로 적은 6자리 번호를 남기면
     // 다음 자동 번호가 그 번호 뒤로 뛴다 (점검 B-14)

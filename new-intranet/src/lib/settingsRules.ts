@@ -196,6 +196,13 @@ const RESERVED_TEAM = new Set<string>([...MGMT_SUBTEAMS, "경영관리", "기획
 export function checkTeams(teams: string[]): string {
   if (!teams.length) return "팀을 하나 이상 적어 주세요.";
   if (teams.length > 30) return "팀은 30개까지 둘 수 있습니다.";
+  // DB는 대소문자를 가리지 않고 비교하므로 Brand·BRAND는 같은 팀이 된다(목록과 상세 권한이 어긋남. 검토 12-16)
+  const low = new Map<string, string>();
+  for (const t of teams) {
+    const k = t.toLowerCase();
+    if (low.has(k)) return `「${low.get(k)}」${josa(String(low.get(k)), "과와")} 「${t}」${josa(String(t), "은는")} 대소문자만 달라 같은 팀으로 봅니다. 하나만 적어 주세요.`;
+    low.set(k, t);
+  }
   for (const t of teams) {
     if (t.length > 20) return `팀 이름 「${t}」${josa(String(t), "이가")} 너무 깁니다. 20자 안으로 적어 주세요.`;
     if (RESERVED_TEAM.has(t)) return `「${t}」${josa(String(t), "은는")} 팀 이름으로 쓸 수 없습니다. (대표·관리팀은 이미 고정으로 들어 있습니다)`;

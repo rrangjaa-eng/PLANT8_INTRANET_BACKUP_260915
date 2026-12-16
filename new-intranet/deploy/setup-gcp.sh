@@ -65,8 +65,12 @@ if ! gcloud sql instances describe "$INSTANCE" >/dev/null 2>&1; then
     --storage-size=10GB --storage-auto-increase --backup-start-time=18:00 --enable-bin-log \
     --database-flags=character_set_server=utf8mb4,default_time_zone=+09:00
 fi
-gcloud sql databases describe "$DB" --instance="$INSTANCE" >/dev/null 2>&1 \
-  || gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --collation=utf8mb4_0900_ai_ci
+# DB가 이미 있으면 처음 설치가 아니다(앱 서비스만 지워졌거나 조회가 실패한 경우 등). 덮기 전에 멈춘다(검토 12-16)
+if gcloud sql databases describe "$DB" --instance="$INSTANCE" >/dev/null 2>&1; then
+  [ "${REIMPORT:-}" = 1 ] || { echo "DB($DB)가 이미 있어 처음 설치로 덮지 않고 멈춥니다. 앱만 올리려면 --deploy-only, 정말 다시 올리려면 REIMPORT=1 을 앞에 붙이세요(먼저 백업을 만듭니다)."; exit 1; }
+else
+  gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --collation=utf8mb4_0900_ai_ci
+fi
 if ! gcloud secrets describe intranet-db-pass >/dev/null 2>&1; then
   openssl rand -base64 24 | tr -d '\n' | gcloud secrets create intranet-db-pass --data-file=- --replication-policy=automatic
 fi
@@ -85,6 +89,18 @@ gcloud storage buckets describe "$BUCKET" >/dev/null 2>&1 \
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
 gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
 if [[ "$DUMP" == gs://* ]]; then OBJ="$DUMP"; else OBJ="$BUCKET/$(basename "$DUMP")"; gcloud storage cp "$DUMP" "$OBJ"; fi
+# 구버전(cafe24) 자료 파일은 표를 덮기 전에 받아 지문까지 확인한다. 다시 올리기(REIMPORT)인데 없거나 다르면
+# 덮은 뒤 2025·2026 자료가 빠진 채 끝나므로 아무것도 바꾸지 않고 멈춘다(처음 설치는 파일이 아직 없을 수 있어 알리기만)
+CAFE24_SHA="$(sed -n 's/^SHA=//p' "$APP_DIR/deploy/upload-cafe24.sh")"
+trap 'rm -f /tmp/cafe24-import.sql' EXIT
+HAVE_CAFE24=0
+if gcloud storage cp "$BUCKET/cafe24/import.sql.keep" /tmp/cafe24-import.sql >/dev/null 2>&1; then
+  [ "$(sha256sum /tmp/cafe24-import.sql | cut -d' ' -f1)" = "$CAFE24_SHA" ] \
+    || { echo "버킷의 구버전 자료 파일 지문이 다릅니다. bash deploy/upload-cafe24.sh $PROJECT_ID 로 다시 올린 뒤 실행하세요. 아무것도 바꾸지 않았습니다."; exit 1; }
+  HAVE_CAFE24=1
+elif [ "${REIMPORT:-}" = 1 ]; then
+  echo "버킷에 구버전 자료 파일이 없습니다. bash deploy/upload-cafe24.sh $PROJECT_ID 뒤 다시 실행하세요. 아무것도 바꾸지 않았습니다."; exit 1
+fi
 if [ "${REIMPORT:-}" = 1 ]; then
   echo "다시 올리기 전에 Cloud SQL 백업을 만듭니다(되돌릴 때: 콘솔 > SQL > 백업)."
   gcloud sql backups create --instance="$INSTANCE" --description="setup-gcp REIMPORT 전 $(date +%Y%m%d-%H%M)"
@@ -116,7 +132,7 @@ fi
 # 자료 파일은 저장소에 없고 버킷에만 있다(deploy/upload-cafe24.sh). 없으면 넣지 않고 알리기만 한다
 # 업체 계좌가 든 파일이라 실패해 멈춰도 지워지게 한다
 trap 'rm -f /tmp/cafe24-import.sql; kill $PROXY_PID 2>/dev/null || true' EXIT
-if gcloud storage cp "$BUCKET/cafe24/import.sql.keep" /tmp/cafe24-import.sql >/dev/null 2>&1; then
+if [ "$HAVE_CAFE24" = 1 ]; then
   CAFE24_SQL=/tmp/cafe24-import.sql DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/cafe24.ts
   rm -f /tmp/cafe24-import.sql
 else

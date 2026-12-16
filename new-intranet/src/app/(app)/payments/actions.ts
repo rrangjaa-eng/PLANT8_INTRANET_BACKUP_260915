@@ -6,7 +6,6 @@ import { all, FormError, idOf, intOf, num, safePath, str, text, withMsg } from "
 import { checkVer, comingFrom, firstTime, run, verOf } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt, type Member } from "@/lib/roles";
-import { dueOf, saveDue } from "@/lib/repo/paymentDue";
 import {
   parseQuoNums, paymentActions, paymentEditable, paymentTransition, requestTransition,
   type PaymentAction,
@@ -212,14 +211,13 @@ export async function decidePayment(fd: FormData) {
       throw new FormError("지금은 이 결재를 할 수 없습니다. 앞 단계 결재가 끝났는지 확인해 주세요.");
     }
     const sent = str(fd, "_seen", 40);
-    const done = await applyPaymentAction(p.num, action, me, reason, sent ? (cur) => verOf(cur, PAYMENT_BODY) === sent : undefined);
+    const after = withDue ? (due ? isoOf(due) : "") : undefined;
+    const done = await applyPaymentAction(p.num, action, me, reason, sent ? (cur) => verOf(cur, PAYMENT_BODY) === sent : undefined, after);
     if (!done) redirect(withMsg(back, stale));
     let dueMsg = "";
     if (withDue) {
-      const after = due ? isoOf(due) : "";
-      const before = await dueOf(done.num);
+      const before = done.dueBefore ?? "";
       if (before !== after) {
-        await saveDue(done.num, after, me);
         await audit(me, { kind: "payment", action: "수정", num: done.num, pro: done.pro_num, title: `P.NO ${done.num} · ${done.com_name ?? ""}`, before: { pay_due: showDate(before) }, after: { pay_due: showDate(after) } });
       }
       if (due) dueMsg = ` 지급예정일 ${dotOf(due)}.`;

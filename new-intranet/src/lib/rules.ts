@@ -4,7 +4,7 @@
  * 근거: Project.php list(), views/payment/index.php, Confirm_m.php, Payment_m.php, Card.php
  */
 import { toInt } from "./money";
-import { autoPassLevel, isAdminTeam, isCeo, isMgmt, type Member } from "./roles";
+import { autoPassLevel, CEO_SUBTEAM, isAdminTeam, isCeo, isMgmt, type Member } from "./roles";
 
 const yes = (v: string | null | undefined) => (v ?? "").trim() === "Y";
 
@@ -278,17 +278,21 @@ export function taxKind(tax: string | null | undefined): TaxKind {
  * 법인카드 사용 삭제: 등록한 사람은 프로젝트 승인요청 전까지,
  * 경영관리(관리팀·대표)는 남이 등록한 것도 관리팀 승인 전까지(고치기와 같은 잠금) 지울 수 있다 (사용자 결정 2026-11-25).
  */
-export function canDeleteCardUse(m: Member, c: { writeID: string | null }, p: ProjectFlags | null) {
+type CardOwner = { writeID: string | null; neo_subteam?: string | null };
+
+export function canDeleteCardUse(m: Member, c: CardOwner, p: ProjectFlags | null) {
   return cardUseOpen(m, c, p);
 }
 
 /** 법인카드 사용 수정: 지우기와 같은 잠금 (점검 B-09: 예전엔 등록자가 승인요청 뒤에도 금액·프로젝트를 고칠 수 있었다) */
-export function canEditCardUse(m: Member, c: { writeID: string | null }, p: ProjectFlags | null) {
+export function canEditCardUse(m: Member, c: CardOwner, p: ProjectFlags | null) {
   return cardUseOpen(m, c, p);
 }
 
-function cardUseOpen(m: Member, c: { writeID: string | null }, p: ProjectFlags | null) {
+function cardUseOpen(m: Member, c: CardOwner, p: ProjectFlags | null) {
   if (isMgmt(m)) return !(p && projectLocked(p));
+  // 행사 없는 내역의 사용 팀이 「대표」면 목록처럼 대표·관리팀만 다룬다 (등록한 본인도 목록에서 안 보임. 검토 12-16)
+  if (!p && (c.neo_subteam ?? "").trim() === CEO_SUBTEAM) return false;
   if (p && (yes(p.confirm_manager) || yes(p.confirm_kuckjang) || yes(p.confirm_admin) || yes(p.confirm_ceo))) return false;
   return (c.writeID ?? "").trim() === m.neo_id;
 }

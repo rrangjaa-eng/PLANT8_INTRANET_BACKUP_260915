@@ -34,8 +34,10 @@ if [ "$MODE" = "fingerprint" ]; then
 fi
 
 # 일관된 시점으로 덤프(--single-transaction), Cloud SQL이 거부하는 DEFINER·GTID·테이블스페이스 구문은 뺀다
+# MariaDB 클라이언트(mariadb105)의 mysqldump에는 --set-gtid-purged가 없다. 있을 때만 넣는다(ec2-sync.sh와 같게)
+GTID=""; case "$(mysqldump --help 2>/dev/null || true)" in *--set-gtid-purged*) GTID="--set-gtid-purged=OFF" ;; esac
 mysqldump --defaults-extra-file="$TMP" --single-transaction --quick --routines --triggers --events \
-  --set-gtid-purged=OFF --no-tablespaces --hex-blob --databases "$DB_NAME" \
+  $GTID --no-tablespaces --hex-blob --databases "$DB_NAME" \
   | sed -E 's/DEFINER=`[^`]+`@`[^`]+`//g' \
   | gzip -c
 exit 0

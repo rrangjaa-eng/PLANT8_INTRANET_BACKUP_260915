@@ -22,7 +22,7 @@ import { applyAppTables, rehash } from "./dbSetup";
 import { setPassword } from "../src/lib/repo/members";
 import { fixImportedSigns } from "../src/lib/repo/payments";
 import { cateOffOrphanSql, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects } from "./syncMerge";
-import { applyCafe24, CAFE24_OBJECT } from "./cafe24";
+import { applyCafe24, CAFE24_OBJECT, checkCafe24 } from "./cafe24";
 import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, recordCutoverDone, takeCutover } from "../src/lib/cutover";
 
 const env = (k: string) => {
@@ -220,16 +220,28 @@ export async function keepPartnerAccounts(database: string, base: string) {
     await pool().query(
       `UPDATE app_partner_account_keep K JOIN \`${base}\`.fone_partners B ON B.num = K.partner_num
        SET K.base_raw = B.account_number, K.has_base = 1 WHERE K.has_base = 0`,
-    );
+    );  // 바꾸기 전 지금 DB의 계좌 칸도 적어 둔다. 나눈 값(raw)이 이것과 다르면 예전 인트라넷이 그 뒤 바꾼 것이라 나눈 값이 낡았다(검토 12-16)
+  const [live] = await pool().query(
+    "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'app_partner_account_keep' AND COLUMN_NAME = 'has_live'",
+    [database],
+  );
+  if (!(live as unknown[]).length)
+    await pool().query("ALTER TABLE app_partner_account_keep ADD COLUMN live_raw VARCHAR(255) NULL, ADD COLUMN has_live TINYINT NOT NULL DEFAULT 0");
+  await pool().query(
+    `UPDATE app_partner_account_keep K JOIN fone_partners P ON P.num = K.partner_num
+     SET K.live_raw = P.account_number, K.has_live = 1 WHERE K.has_live = 0`,
+  );
 }
 export async function carryPartnerAccounts(database: string) {
   if (!(await tableExists(database, "app_partner_account"))) return;
   let kept = 0;
   let fresh = 0;
   if (await tableExists(database, "app_partner_account_keep")) {
-    // 이 시스템에서 고치지 않은 계좌는 덤프 값을 따른다
+    // 이 시스템에서 고치지 않은 계좌는 덤프 값을 따른다.
+    // 고친 것 = 나눈 값이 바꾸기 전 계좌 칸과 같고(낡지 않음) 그 값이 지난 가져오기 기준과 다름
     const [drop] = await pool().query(
-      "DELETE FROM app_partner_account_keep WHERE has_base = 1 AND COALESCE(raw, '') = COALESCE(base_raw, '')",
+      `DELETE FROM app_partner_account_keep WHERE has_base = 1
+         AND (COALESCE(raw, '') = COALESCE(base_raw, '') OR (has_live = 1 AND NOT (COALESCE(raw, '') <=> COALESCE(live_raw, ''))))`,
     );
     fresh = (drop as { affectedRows: number }).affectedRows;
     await pool().query(
@@ -273,12 +285,16 @@ function dumpWhen(latest: string): string {
 
 /** 전환이 옛 표를 이미 갈아 끼웠는지 (실패했을 때 안내를 다르게 한다) */
 let replaced = false;
+/** 예전 인트라넷 서버에서 바뀐 것이 없어도 덤프를 새로 올리게 하는 명령(마지막 지문 기록을 지우고 한 번 실행) */
+const EC2_FORCE_UPLOAD = "sudo rm -f /var/lib/plant8-intranet-sync/last.sha256 && sudo /usr/local/sbin/plant8-intranet-sync";
+
 async function fullReplace(
   a: { project: string; bucket: string; instance: string; database: string; latest: string; dump: string; names: { live: string; base: string; stage: string } },
 ): Promise<string> {
   // 구버전(2025·2026) 자료 파일이 없으면 그 자료가 빠진 채 '끝남'이 되므로, 아무것도 바꾸기 전에 멈춘다
   const cafe24 = await readObject(a.bucket, CAFE24_OBJECT);
   if (cafe24 === null) throw new Error(`구버전(2025·2026) 자료 파일(gs://${a.bucket}/${CAFE24_OBJECT})이 없어 전환을 시작하지 않았습니다`);
+  checkCafe24(cafe24); // 다른 파일이면 운영 표를 바꾸기 전에 멈춘다
   // 덤프를 먼저 따로 받아 원본 지문과 견준다. 다르면 운영 DB에는 손대지 않고 멈춘다(점검 C-06)
   log(`먼저 따로 받아 확인: gs://${a.bucket}/${a.dump}`);
   if ((await stageDump(a.project, a.instance, a.bucket, a.dump, a.database, a.names.stage)) === "busy")
@@ -318,7 +334,8 @@ async function fullReplace(
   const [after] = await pool().query("SELECT neo_id, neo_pass FROM fone_member WHERE neo_id IS NOT NULL AND neo_pass <> ''");
   let changed = 0;
   for (const m of after as { neo_id: string; neo_pass: string }[]) {
-    if (!passBefore.has(m.neo_id) || passBefore.get(m.neo_id) === m.neo_pass) continue;
+    // 바꾸기 전 칸이 비어 있으면 견줄 값이 없다(멈춘 전환을 다시 할 때 앞 회차가 이미 비움). 이때 맞추면 이 시스템에서 바꾼 비밀번호가 옛 것으로 돌아간다
+    if (!passBefore.get(m.neo_id) || passBefore.get(m.neo_id) === m.neo_pass) continue;
     await setPassword(m.neo_id, m.neo_pass);
     changed++;
   }
@@ -429,13 +446,19 @@ async function work(project: string, bucket: string, instance: string, database:
   }
   const taken = forced ? null : await takeCutover();
   if (!latest) {
-    if (taken) await finishCutover(false, "예전 인트라넷에서 올라온 자료가 버킷에 없어 전환하지 못했습니다. 아무것도 바뀌지 않았습니다.");
+    if (taken) await finishCutover(false, `예전 인트라넷에서 올라온 자료가 버킷에 없어 전환하지 못했습니다. 아무것도 바뀌지 않았습니다. 버킷은 이틀 지난 자료를 지우고 예전 인트라넷은 바뀐 것이 없으면 올리지 않으므로, 예전 인트라넷 서버 터미널에서 \`${EC2_FORCE_UPLOAD}\`로 새로 올린 뒤 다시 예약해 주세요.`);
     if (taken || forced) throw new Error("버킷에 덤프가 없어 전환하지 못했습니다");
     return skip("버킷에 아직 올라온 덤프가 없습니다");
   }
   const last = norm((await readObject(bucket, "state/last-imported.txt")) || "");
   const names = { live: database, base: `${database}_aws`, stage: `${database}_aws_new` };
   const dump = latest.replace(/\.fp\.txt$/, ".sql.gz");
+  // 파일 이름이 시각순이라, 이미 반영한 것보다 앞선 덤프로는 되돌리지 않는다(전환도 같다: 과거 자료로 통째로 바꾸지 않는다)
+  if (last && latest < last) {
+    const m = `버킷의 최신 덤프(${latest})가 이미 반영한 것(${last})보다 오래됐습니다. 과거로 되돌리지 않고 멈춥니다.`;
+    if (taken) await finishCutover(false, `전환하지 못했습니다. 아무것도 바뀌지 않았습니다. 예전 인트라넷 서버 터미널에서 \`${EC2_FORCE_UPLOAD}\`로 새로 올린 뒤 다시 예약해 주세요.\n${m}`);
+    throw new Error(m);
+  }
   if (forced || taken) {
     try {
       if (forced) await markCutoverRunning(); // 그동안 화면이 저장을 받지 않게
@@ -459,13 +482,15 @@ async function work(project: string, bucket: string, instance: string, database:
     return skip(`변경 없음 (마지막: ${latest})`);
   }
   // 파일 이름이 시각순이라, 이미 반영한 것보다 앞선 덤프로는 되돌리지 않는다
-  if (last && latest < last) throw new Error(`버킷의 최신 덤프(${latest})가 이미 반영한 것(${last})보다 오래됐습니다. 과거로 되돌리지 않고 멈춥니다.`);
 
   const conn = await pool().getConnection();
   try {
     // 처음 한 번: 견줄 기준이 없으면 지난번에 통째로 가져온 덤프를 기준으로 삼는다(버킷에 남아 있을 때).
     // 없으면 빈 기준으로 시작한다: 예전 인트라넷 줄을 모두 견주어 다른 줄은 예전 것으로 맞추고, 그동안 예전 쪽에서 지운 줄은 알 수 없어 남는다.
-    if (!(await dbExists(conn, names.base))) {
+    // 기준 DB가 있어도 표가 하나도 없으면(기준으로 옮기다 끊긴 경우) 다시 만든다. 빈 기준으로 견주면 이 시스템에서 고친 값을 덮는다 (검토 12-16)
+    const [baseTables] = await conn.query("SELECT COUNT(*) n FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?", [names.base]);
+    const baseEmpty = Number((baseTables as { n: number }[])[0]?.n ?? 0) === 0;
+    if (!(await dbExists(conn, names.base)) || baseEmpty) {
       const lastDump = last.replace(/\.fp\.txt$/, ".sql.gz");
       if (last && allNames.includes(lastDump)) {
         log(`첫 실행: 지난번 덤프(${last})를 견줄 기준으로 올립니다`);
@@ -477,7 +502,7 @@ async function work(project: string, bucket: string, instance: string, database:
         await promoteStage(conn, names);
       } else {
         log("첫 실행: 지난번 덤프가 버킷에 없어 빈 기준으로 시작합니다");
-        await conn.query(`CREATE DATABASE \`${names.base}\` DEFAULT CHARACTER SET utf8mb4`);
+        await conn.query(`CREATE DATABASE IF NOT EXISTS \`${names.base}\` DEFAULT CHARACTER SET utf8mb4`);
       }
     }
     log(`받기: gs://${bucket}/${dump}`);
