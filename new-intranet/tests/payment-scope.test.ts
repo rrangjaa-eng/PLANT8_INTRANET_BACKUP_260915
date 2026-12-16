@@ -3,13 +3,17 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 // 다른 DB 테스트와 같이 로컬 접속 정보를 읽는다 (없으면 접속이 거부되어 실패했다)
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
-import { one, pool, rows } from "@/lib/db";
+import { exec, one, pool, rows } from "@/lib/db";
+import { listCardUses } from "@/lib/repo/cards";
 import type { Member } from "@/lib/roles";
 import { canSeePayment, listPayments, visiblePaymentNums } from "@/lib/repo/payments";
 
 const m = (o: Partial<Member>): Member => ({
   neo_no: 1, neo_id: "u", neo_name: "사람", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null, ...o,
 });
+
+// DB 연결은 파일의 모든 시험이 끝난 뒤에 닫는다(먼저 닫으면 뒤 시험이 DB 없음으로 건너뛴다)
+afterAll(async () => { await pool().end(); });
 
 describe("지급요청 열람 범위 (규칙)", () => {
   // 승인요청이 올라와 팀장 결재를 기다리는 건. 작성자 kim 의 지금 팀장은 bear
@@ -40,7 +44,6 @@ describe("지급요청 열람 범위 (로컬 DB)", () => {
   // DB에 닿지 않으면 다른 DB 시험처럼 건너뛴다(GitHub 자동 검사에는 DB가 없다)
   let up = false;
   beforeAll(async () => { up = await one("SELECT 1").then(() => true, () => false); });
-  afterAll(async () => { await pool().end(); });
   it("목록과 한 건 판단이 같은 결과를 낸다", async (ctx) => {
     if (!up) return ctx.skip();
     const members = await rows<Member>("SELECT * FROM fone_member WHERE neo_id IN ('bear','helen','kelly','manage')");
@@ -59,19 +62,27 @@ describe("지급요청 열람 범위 (로컬 DB)", () => {
   });
 });
 
-describe("법인카드 열람 범위 (사용자 결정 2026-11-25)", () => {
-  it("행사 없는 내역: 같은 팀·등록한 본인·경영관리, 「대표」 팀 내역은 경영관리만", async () => {
-    const { canSeeCardUse } = await import("@/lib/repo/cards");
+describe("법인카드 열람 범위 (사용자 결정 2026-11-25, 로컬 DB)", () => {
+  // 화면 목록(listCardUses)이 실제로 거르는 결과로 본다. 시험용 행사 없는 내역 3건을 넣고 끝에 지운다
+  const MARK = "__t_scope_card";
+  let up = false;
+  beforeAll(async () => { up = await one("SELECT 1").then(() => true, () => false); });
+  afterAll(async () => { if (up) await exec("DELETE FROM CARD_USED WHERE used_reason LIKE ?", [`${MARK}%`]); });
+  it("행사 없는 내역: 같은 팀·등록한 본인·경영관리, 「대표」 팀 내역은 경영관리만", async (ctx) => {
+    if (!up) return ctx.skip();
+    const add = (tag: string, subteam: string, writer: string) =>
+      exec("INSERT INTO CARD_USED (neo_subteam, writeID, gubun, used_reason, used_money, used_date) VALUES (?, ?, '일반관리비', ?, 1000, '2026.11.01')",
+        [subteam, writer, `${MARK}_${tag}`]);
+    await add("same", "기획2팀", "zz");
+    await add("own", "기획1팀", "kelly");
+    await add("ceo", "대표", "kelly");
+    const seen = async (me: Member) =>
+      (await listCardUses({ text: MARK }, me, 0, 100)).list.map((r) => (r.used_reason ?? "").slice(MARK.length + 1)).sort();
     const staff = m({ neo_id: "kelly", neo_subteam: "기획2팀" });
     const other = m({ neo_id: "x", neo_subteam: "기획1팀" });
     const admin = m({ neo_id: "manage", neo_team: "경영관리", neo_subteam: "관리팀" });
-    const sameTeam = { neo_subteam: "기획2팀", writeID: "zz" };
-    const ownOtherTeam = { neo_subteam: "기획1팀", writeID: "kelly" };
-    const ceoRow = { neo_subteam: "대표", writeID: "kelly" };
-    expect(canSeeCardUse(staff, sameTeam, null)).toBe(true);
-    expect(canSeeCardUse(other, sameTeam, null)).toBe(false);
-    expect(canSeeCardUse(staff, ownOtherTeam, null)).toBe(true);
-    expect(canSeeCardUse(staff, ceoRow, null)).toBe(false);
-    expect(canSeeCardUse(admin, ceoRow, null)).toBe(true);
+    expect(await seen(staff)).toEqual(["own", "same"]);
+    expect(await seen(other)).toEqual(["own"]); // 기획1팀이 쓴 내역(등록은 kelly)은 기획1팀 직원도 본다
+    expect(await seen(admin)).toEqual(["ceo", "own", "same"]);
   });
 });
