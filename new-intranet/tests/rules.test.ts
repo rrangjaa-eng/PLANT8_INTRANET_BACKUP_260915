@@ -171,6 +171,27 @@ describe("지급요청", () => {
     // requestTransition 에는 누른 사람이 아니라 작성자를 넣는다
     expect(requestTransition(staff, "lead")).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", REQ_MANAGER_ID: "lead" });
   });
+  it("B-01: 관리팀 직원은 자기 건을 관리팀 승인하지 못한다 (반려·삭제는 그대로)", () => {
+    const admStaff = m({ neo_id: "admstaff", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "" });
+    expect(paymentActions(admStaff, pay({ pay_wirteid: "admstaff", REQ_MANAGER_ID: "adm" }))).toEqual(["adminReject", "delete"]);
+    expect(paymentActions(admStaff, pay({ pay_wirteid: "admstaff", REQ_MANAGER: "Y", REQ_MANAGER_ID: "adm" }))).toEqual(["adminReject", "delete"]);
+    // 남의 건은 그대로 승인한다
+    expect(paymentActions(admStaff, pay({}))).toEqual(["adminApprove", "adminReject", "delete"]);
+  });
+  it("B-05: 팀 칸이 「경영관리」인 계정도 승인처럼 삭제할 수 있다", () => {
+    const mgmt = m({ neo_id: "mg", neo_team: "경영관리", neo_subteam: "경영관리", neo_manager: "" });
+    expect(paymentActions(mgmt, pay({}))).toEqual(["adminApprove", "adminReject", "delete"]);
+    expect(paymentActions(mgmt, pay({ PAY_STATUS: null }))).toEqual(["delete"]);
+  });
+  it("B-06: 결재 역할이 자기 팀 것이 아니면 자동 통과 없이 직원처럼 올라간다", () => {
+    // 팀은 기획1팀인데 결재 역할이 「관리팀」(admin): 예전처럼 관리팀 단계까지 건너뛰지 않는다
+    const odd = m({ neo_id: "odd", neo_manager: "admin" });
+    expect(requestTransition(odd, "lead")).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_MANAGER_ID: "lead" });
+    const oddLead = m({ neo_id: "odd2", neo_subteam: "기획2팀", neo_manager: "기획1팀" });
+    expect(requestTransition(oddLead, "lead2")).toMatchObject({ REQ_MANAGER: "N", REQ_MANAGER_ID: "lead2" });
+    // 맞게 저장된 계정은 그대로
+    expect(requestTransition(m({ neo_subteam: "경영관리", neo_team: "경영관리", neo_manager: "admin" }), null)).toMatchObject({ REQ_ADMIN: "Y", REQ_CEO: "N" });
+  });
   it("묶음 번호 해석", () => {
     expect(parseQuoNums("2160, 2161,,x,2163")).toEqual([2160, 2161, 2163]);
   });

@@ -9,6 +9,7 @@ import { gapText, payGap } from "@/lib/payAmount";
 import { shownName } from "@/lib/projectCode";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
 import { dateReasons } from "@/lib/repo/paymentNotes";
+import { accountMismatch } from "@/lib/repo/accounts";
 import { listPayments, type PaymentRow } from "@/lib/repo/payments";
 import { listProjects, type ProjectRow } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
@@ -87,7 +88,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   if (adminTeam) proSteps.forEach((s, i) => {
     if (s.confirm === "A") for (const p of proLists[i].list) if (stuckNoLeader(p, leaderOf(leaders, p.subteam))) stuck.push(p);
   });
-  const why = await dateReasons(pays.map((x) => x.p.num));
+  const [why, accDiff] = await Promise.all([dateReasons(pays.map((x) => x.p.num)), accountMismatch(pays.map((x) => x.p))]);
   const writerName = new Map(writers.map((w) => [w.neo_id, w.neo_name]));
   const nothing = !pays.length && !pros.length && !returned.list.length && !stuck.length;
 
@@ -98,6 +99,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
               <li key={p.num} className="m-card">
                 <div className="mc-top"><span className="mc-no">P.NO {p.num}</span><b className="mc-money">{won(p.pay_money) || p.pay_money}원</b></div>
                 {gap ? <p className="mc-gap"><span className="chip danger">실행가와 다름</span> {gapText(gap)}원</p> : null}
+                {accDiff.has(p.num) ? <p className="mc-gap"><span className="chip danger">등록 계좌와 다름</span></p> : null}
                 <PopLink kind="pay" className="mc-title" href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</PopLink>
                 <p className="mc-sub">{shownName(p.project_name)}</p>
                 <dl className="mc-meta">
@@ -124,7 +126,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         <td className="co" title={(p.com_name ?? "").trim() || undefined}><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</PopLink></td>
         <td className="nowrap">{showDate(p.app_date)}</td>
         <td className="dates">{dateLines(p.project_date)}</td>
-        <td className="n">{won(p.pay_money) || p.pay_money}{gap ? <span className="sub gap" title="지급 금액이 묶인 줄의 실행가(세금 포함)와 다릅니다">실행가와 다름 {gapText(gap)}</span> : null}</td>
+        <td className="n">{won(p.pay_money) || p.pay_money}{gap ? <span className="sub gap" title="지급 금액이 묶인 줄의 실행가(세금 포함)와 다릅니다">실행가와 다름 {gapText(gap)}</span> : null}{accDiff.has(p.num) ? <span className="sub gap" title="받을 계좌가 업체 등록 계좌와 다릅니다. 페이먼트를 열어 확인해 주세요">등록 계좌와 다름</span> : null}</td>
         <td>{showDates(p.pay_date)}{why.get(p.num) ? <span className="sub" title="지급희망일 사유">{why.get(p.num)}</span> : null}</td>
         <td className="due">
           {due ? (

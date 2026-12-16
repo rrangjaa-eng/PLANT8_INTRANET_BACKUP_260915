@@ -140,16 +140,19 @@ export async function savePaymentAction(fd: FormData) {
       request: step ? () => step : undefined,
       actor: me,
       lineSum,
+      // 계좌·확정 금액·사유는 페이먼트 저장·승인요청과 한 번에 저장한다(하나라도 실패하면 모두 저장하지 않음)
+      alsoSave: async (id, c) => {
+        await savePaymentAccount(id, acc, c);
+        if (supply !== null) await savePaymentAmount(id, supply, taxAmount, lineSum, c);
+        // 다시 저장한 페이먼트는 지금 세금 식으로 본다 (식을 바꾸기 전에 적어 둔 금액은 버린다)
+        await dropFrozenCalc(id, c);
+        await dropFixedSign(id, c);
+        if (dateReason !== prevReason) await saveDateReason(id, dateReason, c);
+      },
     }).catch(async (e) => {
       if (e instanceof LinesChanged) await reopen();
       throw e;
     });
-    await savePaymentAccount(id, acc);
-    if (supply !== null) await savePaymentAmount(id, supply, taxAmount, lineSum);
-    // 다시 저장한 페이먼트는 지금 세금 식으로 본다 (식을 바꾸기 전에 적어 둔 금액은 버린다)
-    await dropFrozenCalc(id);
-    await dropFixedSign(id);
-    if (dateReason !== prevReason) await saveDateReason(id, dateReason);
     const saved = await getPayment(id);
     await audit(me, {
       kind: "payment", action: existing ? "수정" : "추가", num: id, pro: proNum,

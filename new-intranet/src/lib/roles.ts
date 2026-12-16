@@ -37,6 +37,9 @@ export type RequestLevel = "ceo" | "admin" | "leader" | "staff";
 export function requestLevel(m: Member): RequestLevel {
   const lv = s(m.neo_manager);
   if (!lv) return "staff";
+  // 결재 권한(관리팀·대표 승인)은 「팀」 칸으로 정해진다. 「결재 역할」이 자기 팀의 것이 아니면(예전에 어긋나게 저장된 직원)
+  // 자기 건을 자동 통과시키지 않는다. 남의 건은 못 올리는 단계를 자기 건에서만 건너뛰지 않게 한다.
+  if (lv !== leaderKeyForSubteam(m.neo_subteam ?? "")) return "staff";
   if (lv === "ceo") return "ceo";
   if (lv === "admin") return "admin";
   return "leader";

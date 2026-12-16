@@ -14,7 +14,7 @@ import { taxCalcBy } from "@/lib/taxFormula";
 import { gapText, payGap, requestAmounts } from "@/lib/payAmount";
 import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
-import { accountComplete, partnerAccounts, paymentAccount, syncPartnerAccounts } from "@/lib/repo/accounts";
+import { accountComplete, partnerAccounts, paymentAccount, registeredAccountCheck, syncPartnerAccounts } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
 import { execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
 import { partnersByCompany } from "@/lib/repo/masters";
@@ -161,6 +161,8 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
     : existing && (existing.tax || "없음") !== "없음" && sumExec > 0 && printPay > 0 && printPay !== sumExec ? won(Math.abs(printPay - sumExec)) : "";
   // 저장된 지급 금액이 실행가(세금 포함)와 다르면 결재자가 알 수 있게 보여 준다 (사용자 결정 2026-12-03: 표시만, 승인은 그대로)
   const gap = existing && !form.refill && lines.length === lineNums.length ? payGap(taxRules, existing.tax, sumExec, existing.pay_money, frozenPay) : 0;
+  // 받을 계좌가 업체 등록 계좌와 다르면 결재자가 알 수 있게 크게 보여 준다 (점검 A-03, 사용자 결정 2026-12-16: 표시)
+  const regCheck = existing && accountComplete(acc) ? await registeredAccountCheck(company, acc) : undefined;
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
   // 목록에서 뺀 옛 구분이 적힌 요청서는 그 값을 그대로 보여 준다
   // 새 요청서는 설정 목록의 첫 구분이 기본값이고, 설정에 없는 이름은 나오지 않는다(설정에서 「없음」을 지우면 여기서도 사라진다).
@@ -228,6 +230,14 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <tfoot><tr className="total"><td colSpan={5} className="m-title">합계</td><td className="n" data-l="견적가">{won(sumExpect)}</td><td className="n" data-l="실행가">{won(sumExec)}</td></tr></tfoot>
       </table>
 
+      {regCheck && !regCheck.same && (
+        <p className="pay-gap noprint" role="alert">
+          <span className="chip danger">등록 계좌와 다름</span> 받을 계좌 {acc.bank} {acc.account} {acc.holder}
+          {regCheck.registered.length
+            ? <> · 업체 등록 계좌: {regCheck.registered.map((a) => `${a.bank} ${a.account} ${a.holder}`.trim()).join(" / ")}</>
+            : <> · 「{company}」{josa(String(company), "은는")} 업체 등록에 계좌가 없습니다</>}
+        </p>
+      )}
       {gap !== 0 && (
         <p className="pay-gap noprint" role="note"><span className="chip danger">실행가와 다름</span> 지급 금액 {won(printPay)} · 실행가 기준 {won(expectedPay)} · 차액 {gapText(gap)}</p>
       )}

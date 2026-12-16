@@ -166,8 +166,10 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
     if (!mgr) out.push("leaderApprove", "leaderReject");
     else out.push("leaderReject");
   }
+  const writer = (p.pay_wirteid ?? "").trim() === m.neo_id;
   if (requested && isAdminTeam(m) && !ceo) {
-    if (!adm) out.push("adminApprove");
+    // 자기 건은 관리팀 승인을 하지 않는다 (팀장 결재를 건너뛰고 스스로 대표 단계로 보내지 못하게). 반려(되돌리기)는 그대로 둔다
+    if (!adm && !writer) out.push("adminApprove");
     // 새 기능(10-23 결정): 관리팀은 승인 전에도 사유를 적어 반려할 수 있다
     out.push("adminReject");
   }
@@ -177,10 +179,10 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
     out.push("ceoReset");
   }
 
-  const sub = (m.neo_subteam ?? "").trim();
-  if (sub === "관리팀" || sub === "대표") {
+  // 삭제 권한도 승인 권한과 같은 함수로 가린다 (팀 칸이 「경영관리」인 계정 포함)
+  if (isAdminTeam(m) || isCeo(m)) {
     if (!ceo) out.push("delete");
-  } else if ((p.pay_wirteid ?? "").trim() === m.neo_id && !mgr && !adm && !ceo) {
+  } else if (writer && !mgr && !adm && !ceo) {
     out.push("delete");
   }
   return out;

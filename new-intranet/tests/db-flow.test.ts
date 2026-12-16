@@ -14,6 +14,7 @@ import { nextCode } from "@/lib/projectCode";
 import { childCounts, codePrefixFor, deleteProject, getProject, insertProject, issuedMax, maxCodeForYear, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
 import { getLines, insertLine, lineSums, updateLineCells } from "@/lib/repo/lines";
 import { applyPaymentAction, deletePayment, execSum, getPayment, LinesChanged, paymentAmount, paymentForLine, requestPayment, savePayment, savePaymentAmount } from "@/lib/repo/payments";
+import { savePaymentAccount } from "@/lib/repo/accounts";
 import { deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 
 const staff: Member = { neo_no: 0, neo_id: "__t_staff", neo_name: "테스트직원", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null };
@@ -123,6 +124,22 @@ describe("업무 흐름 (로컬 DB)", () => {
     const l1 = await insertLine(proNum, { ...cat, price: 100000, qty: 2, days: 1, execute: 150000, company: "__t업체" }, staff.neo_id);
     const l2 = await insertLine(proNum, { ...cat, price: 50000, qty: 1, days: 2, execute: 80000, company: "__t업체" }, staff.neo_id);
     expect(await lineSums(proNum)).toEqual({ expect: 300000, execute: 230000 });
+
+    // B-02: 함께 저장할 것(계좌 등) 중 하나가 실패하면 페이먼트도 저장되지 않는다
+    let halfId = 0;
+    await expect(savePayment({
+      existing: undefined, proNum, lineNums: [l1, l2], writer: staff, leaderId: lead.neo_id, actor: staff,
+      input: { pay_money: "230,000", tax: "부가세", pay_name: "", pay_phone: "", pay_date: "2026.11.25", pay_account: "", remark: "반쪽" },
+      alsoSave: async (id, c) => {
+        halfId = id;
+        await savePaymentAccount(id, { bank: "국민", account: "123-45", holder: "x" }, c);
+        throw new Error("일부러 실패");
+      },
+    })).rejects.toThrow(/일부러 실패/);
+    expect(halfId).toBeGreaterThan(0);
+    expect(await getPayment(halfId)).toBeUndefined();
+    expect(await one("SELECT pay_num FROM app_payment_account WHERE pay_num = ?", [halfId])).toBeUndefined();
+    expect((await getLines(proNum, [l1, l2])).map((l) => l.pay_status)).not.toContain(LINE_STATUS.draft);
 
     // 묶음 지급요청: 저장 → 줄 '임시저장'
     const payNum = await savePayment({

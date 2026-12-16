@@ -313,6 +313,8 @@ export async function savePayment(opts: {
   actor: Member;
   /** 금액을 정할 때 본 줄 실행가 합계. 주면 줄을 잠근 뒤 지금 합계와 같을 때만 저장한다 (옛 금액으로 올라가는 것을 막는다) */
   lineSum?: number;
+  /** 같은 트랜잭션 안에서 함께 저장할 것(계좌·확정 금액·사유 등). 승인요청 전에 부른다 (점검 B-02) */
+  alsoSave?: (id: number, c: Db) => Promise<void>;
 }): Promise<number> {
   const { existing, proNum, lineNums, input, writer, leaderId, actor } = opts;
   return tx(async (c) => {
@@ -359,6 +361,7 @@ export async function savePayment(opts: {
       await setLineStatus(proNum, lineNums, LINE_STATUS.draft, c);
       id = r.insertId;
     }
+    if (opts.alsoSave) await opts.alsoSave(id, c);
     if (opts.request) {
       const fresh = (await getPayment(id, c))!;
       if (!paymentRequestable(fresh)) throw new FormError("이미 승인요청한 페이먼트입니다.");
@@ -482,11 +485,12 @@ export async function deletePayment(num: number, actor: Member): Promise<Payment
 export const paymentAmount = (num: number) =>
   one<{ supply: number; tax_amount: number; line_sum: number | null }>("SELECT supply, tax_amount, line_sum FROM app_payment_amount WHERE pay_num = ?", [num]);
 
-export async function savePaymentAmount(num: number, supply: number, taxAmount: number, lineSum: number | null = null) {
+export async function savePaymentAmount(num: number, supply: number, taxAmount: number, lineSum: number | null = null, db: Db = pool()) {
   await exec(
     `INSERT INTO app_payment_amount (pay_num, supply, tax_amount, line_sum, updated_at) VALUES (?,?,?,?,?)
      ON DUPLICATE KEY UPDATE supply = VALUES(supply), tax_amount = VALUES(tax_amount), line_sum = VALUES(line_sum), updated_at = VALUES(updated_at)`,
     [num, supply, taxAmount, lineSum, nowKst()],
+    db,
   );
 }
 
@@ -508,7 +512,7 @@ export const frozenPayOf = (f: FrozenCalc | undefined, execSum: number | null | 
   f && execSum !== null && execSum !== undefined && Number(f.line_sum) === Number(execSum) ? Number(f.calc_pay) : null;
 
 /** 페이먼트를 다시 저장하면 그때부터는 지금 식으로 계산한다 */
-export const dropFrozenCalc = (num: number) => exec("DELETE FROM app_payment_calc WHERE pay_num = ?", [num]);
+export const dropFrozenCalc = (num: number, db: Db = pool()) => exec("DELETE FROM app_payment_calc WHERE pay_num = ?", [num], db);
 
 /**
  * 세금 구분의 식·이름을 바꾸기 직전에 부른다: 모든 페이먼트의 「실행가 기준 지급 금액」을 바꾸기 전 식으로 적어 둔다.
