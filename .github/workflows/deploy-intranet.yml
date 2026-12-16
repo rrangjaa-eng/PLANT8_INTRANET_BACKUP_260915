@@ -119,7 +119,7 @@ jobs:
             --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${PROJECT_ID}-intranet-migrate,INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB_NAME}" \
             --set-secrets="DB_PASSWORD=intranet-db-pass:latest" \
             --service-account="intranet-sync-job@${PROJECT_ID}.iam.gserviceaccount.com" \
-            --max-retries=0 --task-timeout=20m --memory=512Mi --quiet
+            --max-retries=0 --task-timeout=60m --memory=512Mi --quiet
 
       - name: 결과
         run: |

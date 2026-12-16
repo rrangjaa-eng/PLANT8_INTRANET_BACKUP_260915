@@ -47,7 +47,7 @@ deploy_job() {
     --set-cloudsql-instances="$CONN" \
     --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${BUCKET_NAME},INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
     --set-secrets="DB_PASSWORD=intranet-db-pass:latest" \
-    --service-account="$JOB_SA" --max-retries=0 --task-timeout=20m --memory=512Mi --quiet
+    --service-account="$JOB_SA" --max-retries=0 --task-timeout=60m --memory=512Mi --quiet
 }
 # 작업 코드만 다시 올리기(화면 「전환」 같은 새 기능 반영). 토큰·EC2 설치는 건드리지 않아 EC2에 다시 붙여 넣을 것이 없다
 if [ "${2:-}" = "--job-only" ]; then

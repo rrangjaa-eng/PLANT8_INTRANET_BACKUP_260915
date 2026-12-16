@@ -1,4 +1,5 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
+import { PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { isAdminTeam, isMgmt, requestLevel, type Member } from "../roles";
 import { LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
@@ -460,8 +461,7 @@ export async function deletePayment(num: number, actor: Member): Promise<Payment
     if (!p || !paymentActions(actor, p).includes("delete")) return null;
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [p.num], c);
     // 이 번호에 붙여 둔 기록도 함께 지운다 (남으면 나중에 같은 번호의 다른 건에 붙는다)
-    for (const t of ["app_payment_due", "app_payment_account", "app_payment_note", "app_payment_amount", "app_payment_calc", "app_payment_sign"])
-      await exec(`DELETE FROM ${t} WHERE pay_num = ?`, [p.num], c);
+    for (const { table } of PAYMENT_TABLES) await exec(`DELETE FROM ${table} WHERE pay_num = ?`, [p.num], c);
     // 법인카드 줄은 건드리지 않는다
     const nums = parseQuoNums(p.quo_num);
     if (nums.length)

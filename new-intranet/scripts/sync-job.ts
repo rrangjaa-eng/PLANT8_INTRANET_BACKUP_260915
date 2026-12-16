@@ -190,34 +190,82 @@ async function backup(project: string, instance: string) {
  * 끝나면 app_cutover 에 '끝남'으로 적고, 그 뒤 회차는 아무것도 하지 않는다(자동 가져오기 멈춤).
  */
 /**
- * 전환 때 업체의 은행·계좌번호·예금주(app_partner_account) 다루기. 옛 표와 구버전 자료를 다시 넣은 뒤에 부른다.
- * 남아 있는 업체는 새 인트라넷에서 나누고 채운 값을 그대로 두고, 예전 한 칸(fone_partners.account_number)도 그 값으로 맞춘다
- * (맞춰 두지 않으면 화면이 "예전 칸이 바뀌었다"고 보고 다시 나눠 채운 값을 덮는다). 시험으로 만들었다 사라진 업체의 값은 치운다.
+ * 전환 때 업체의 은행·계좌번호·예금주(app_partner_account) 다루기 (사용자 결정 2026-11-25: 이 시스템에서 고친 계좌는 가져간다).
+ * keepPartnerAccounts: 옛 표를 바꾸기 전에 나눈 값을 떠 두고, 마지막 가져오기 기준(<DB>_aws)의 옛 칸 값(base_raw)을 함께 적는다.
+ * carryPartnerAccounts: 옛 표와 구버전 자료를 다시 넣은 뒤에 부른다.
+ *  - 이 시스템에서 고친 계좌(떠 둔 raw 가 기준과 다름, 또는 기준에 없는 업체)만 되살리고 예전 한 칸도 그 값으로 맞춘다.
+ *  - 고치지 않은 계좌는 되살리지 않는다. 예전 인트라넷에서 그 뒤에 바뀌었으면 덤프 값이 더 새것이고,
+ *    나눈 값은 화면이 열릴 때 덤프 값으로 다시 나눈다(accounts.ts syncPartnerAccounts).
+ *  - 시험으로 만들었다 사라진 업체의 값은 치운다.
  */
 async function tableExists(database: string, table: string) {
   const [x] = await pool().query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?", [database, table]);
   return (x as unknown[]).length > 0;
 }
-async function carryPartnerAccounts(database: string) {
+export async function keepPartnerAccounts(database: string, base: string) {
   if (!(await tableExists(database, "app_partner_account"))) return;
+  // 지난 실패 때 떠 둔 것이 있으면 그것이 더 온전하다(그 뒤 화면이 다시 나눠 덮었을 수 있다)
+  if (!(await tableExists(database, "app_partner_account_keep")))
+    await pool().query("CREATE TABLE app_partner_account_keep AS SELECT * FROM app_partner_account");
+  const [cols] = await pool().query(
+    "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'app_partner_account_keep' AND COLUMN_NAME = 'has_base'",
+    [database],
+  );
+  if (!(cols as unknown[]).length)
+    await pool().query("ALTER TABLE app_partner_account_keep ADD COLUMN base_raw VARCHAR(255) NULL, ADD COLUMN has_base TINYINT NOT NULL DEFAULT 0");
+  if (await tableExists(base, "fone_partners"))
+    await pool().query(
+      `UPDATE app_partner_account_keep K JOIN \`${base}\`.fone_partners B ON B.num = K.partner_num
+       SET K.base_raw = B.account_number, K.has_base = 1 WHERE K.has_base = 0`,
+    );
+}
+export async function carryPartnerAccounts(database: string) {
+  if (!(await tableExists(database, "app_partner_account"))) return;
+  let kept = 0;
+  let fresh = 0;
   if (await tableExists(database, "app_partner_account_keep")) {
-    await pool().query("REPLACE INTO app_partner_account SELECT * FROM app_partner_account_keep");
+    // 이 시스템에서 고치지 않은 계좌는 덤프 값을 따른다
+    const [drop] = await pool().query(
+      "DELETE FROM app_partner_account_keep WHERE has_base = 1 AND COALESCE(raw, '') = COALESCE(base_raw, '')",
+    );
+    fresh = (drop as { affectedRows: number }).affectedRows;
+    await pool().query(
+      `REPLACE INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at)
+       SELECT K.partner_num, K.bank, K.account_no, K.holder, K.raw, K.sure, K.note, K.updated_at
+       FROM app_partner_account_keep K JOIN fone_partners P ON P.num = K.partner_num`,
+    );
+    const [set] = await pool().query(
+      `UPDATE fone_partners P JOIN app_partner_account_keep K ON K.partner_num = P.num
+       SET P.account_number = K.raw
+       WHERE K.raw IS NOT NULL AND NOT (COALESCE(K.raw, '') <=> COALESCE(P.account_number, ''))`,
+    );
+    kept = (set as { affectedRows: number }).affectedRows;
     await pool().query("DROP TABLE app_partner_account_keep");
   }
   const [gone] = await pool().query("DELETE A FROM app_partner_account A LEFT JOIN fone_partners P ON P.num = A.partner_num WHERE P.num IS NULL");
-  const [kept] = await pool().query(
-    `UPDATE fone_partners P JOIN app_partner_account A ON A.partner_num = P.num
-     SET P.account_number = A.raw
-     WHERE A.raw IS NOT NULL AND NOT (COALESCE(A.raw, '') <=> COALESCE(P.account_number, ''))`,
+  log(
+    `업체 계좌: 이 시스템에서 고친 값은 그대로 둠(예전 칸도 맞춘 곳 ${kept}), 고치지 않은 ${fresh}곳은 예전 인트라넷 값을 따름, 사라진 업체 ${(gone as { affectedRows: number }).affectedRows}곳 치움`,
   );
-  log(`업체 계좌: 나눠 둔 값을 그대로 둠 (이 시스템에서 고친 ${(kept as { affectedRows: number }).affectedRows}곳은 예전 칸도 맞춤, 사라진 업체 ${(gone as { affectedRows: number }).affectedRows}곳 치움)`);
+}
+
+/** 덤프 이름의 시각(UTC, sync/20261125T094029Z.fp.txt). 꼴이 다르면 null */
+function dumpAt(latest: string): Date | null {
+  const u = latest.replace(/^sync\/|\.fp\.txt$/g, "").match(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/);
+  return u ? new Date(Date.UTC(+u[1], +u[2] - 1, +u[3], +u[4], +u[5], +u[6])) : null;
+}
+/** 전환 예약(한국 시간 requested_at) 뒤에 올라온 덤프가 없고 예약한 지 30분이 안 됐으면 기다리라는 안내, 아니면 null */
+export function cutoverWait(requestedAt: string | null, latest: string, now: number): string | null {
+  const at = dumpAt(latest);
+  if (!requestedAt || !at) return null;
+  const req = new Date(requestedAt.replace(" ", "T") + "+09:00").getTime();
+  if (at.getTime() >= req || now - req >= 30 * 60_000) return null;
+  return "전환 예약: 예전 인트라넷의 마지막 자료를 한 번 더 확인한 뒤 시작합니다(예약 뒤 최대 30분)";
 }
 
 /** 덤프 이름의 시각(UTC, sync/20261125T094029Z.fp.txt)을 한국 시간으로 */
 function dumpWhen(latest: string): string {
-  const at = latest.replace(/^sync\/|\.fp\.txt$/g, "");
-  const u = at.match(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/);
-  return u ? kst(new Date(Date.UTC(+u[1], +u[2] - 1, +u[3], +u[4], +u[5], +u[6]))).slice(0, 16).replace(/-/g, ".") + " (한국 시간)" : at;
+  const d = dumpAt(latest);
+  return d ? kst(d).slice(0, 16).replace(/-/g, ".") + " (한국 시간)" : latest.replace(/^sync\/|\.fp\.txt$/g, "");
 }
 
 /** 전환이 옛 표를 이미 갈아 끼웠는지 (실패했을 때 안내를 다르게 한다) */
@@ -227,12 +275,21 @@ async function fullReplace(
 ): Promise<string> {
   // 구버전(2025·2026) 자료 파일이 없으면 그 자료가 빠진 채 '끝남'이 되므로, 아무것도 바꾸기 전에 멈춘다
   if (!fs.existsSync(CAFE24_SQL)) throw new Error("구버전(2025·2026) 자료 파일(deploy/cafe24/import.sql)이 없어 전환을 시작하지 않았습니다");
+  // 덤프를 먼저 따로 받아 원본 지문과 견준다. 다르면 운영 DB에는 손대지 않고 멈춘다(점검 C-06)
+  log(`먼저 따로 받아 확인: gs://${a.bucket}/${a.dump}`);
+  if ((await stageDump(a.project, a.instance, a.bucket, a.dump, a.database, a.names.stage)) === "busy")
+    throw new Error("Cloud SQL에서 다른 작업이 진행 중입니다. 잠시 뒤 다시 실행하세요");
+  const staged = norm(await fingerprint(a.names.stage));
+  const expected = norm((await readObject(a.bucket, a.latest)) || "");
+  if (staged !== expected) {
+    const msg = `지문 불일치 ${a.latest}\n[원본]\n${expected}\n[받은 덤프]\n${staged}`;
+    await writeObject(a.bucket, "state/last-error.txt", msg);
+    throw new Error(msg);
+  }
   log("바꾸기 전 백업을 만듭니다");
   await backup(a.project, a.instance);
-  // 업체 계좌 나눈 값은 바꾸는 동안 화면이 다시 나눠 덮을 수 있어 먼저 따로 떠 둔다(지난 실패 때 떠 둔 것이 있으면 그것이 더 온전하다)
-  if ((await tableExists(a.database, "app_partner_account")) && !(await tableExists(a.database, "app_partner_account_keep"))) {
-    await pool().query("CREATE TABLE app_partner_account_keep AS SELECT * FROM app_partner_account");
-  }
+  // 업체 계좌 나눈 값은 바꾸는 동안 화면이 다시 나눠 덮을 수 있어 먼저 따로 떠 둔다
+  await keepPartnerAccounts(a.database, a.names.base);
   // 바꾸기 전 비밀번호 칸을 기억해 둔다: 바꾼 뒤 달라진 직원은 예전 인트라넷에서 마지막으로 비밀번호를 바꾼 사람이다
   const [before] = await pool().query("SELECT neo_id, neo_pass FROM fone_member WHERE neo_id IS NOT NULL");
   const passBefore = new Map((before as { neo_id: string; neo_pass: string | null }[]).map((m) => [m.neo_id, m.neo_pass ?? ""]));
@@ -347,12 +404,25 @@ async function work(project: string, bucket: string, instance: string, database:
   if (cut?.status === "done" && forced && process.env.REDO_CUTOVER !== "1")
     throw new Error("이미 전환이 끝났습니다. 다시 실행하면 전환 뒤에 입력한 자료가 모두 사라지므로 멈춥니다. (정말 다시 하려면 REDO_CUTOVER=1)");
   // 잠금을 쥐었는데 '진행 중'으로 남아 있으면 지난 전환이 중간에 끊긴 것이다
-  if (cut?.status === "running") await finishCutover(false, "지난 전환이 중간에 끊겼습니다. 자료가 일부만 바뀌었을 수 있습니다. 다시 예약하면 처음부터 다시 합니다.");
-  const taken = forced ? null : await takeCutover();
+  // 자료가 일부만 바뀌었을 수 있으므로 「멈춤」으로 적어 저장을 계속 막는다(다시 예약해 끝낼 때까지)
+  if (cut?.status === "running")
+    await finishCutover(false, "지난 전환이 중간에 끊겼습니다. 자료가 일부만 바뀌었을 수 있어 저장을 막아 두었습니다. 다시 예약하면 처음부터 다시 합니다(직전 백업 있음).", true);
+  // 반쯤 바뀐 DB에는 바뀐 것만 가져오기를 하지 않는다(다시 예약하면 처음부터 통째로 바꾼다)
+  if ((cut?.status === "running" || cut?.status === "broken") && !forced) return log("전환이 중간에 멈춘 상태라 가져오지 않습니다. 화면에서 다시 예약하세요");
 
   const allNames = await listSync(bucket);
   const fps = allNames.filter((n) => n.endsWith(".fp.txt")).sort();
   const latest = fps.filter((f) => allNames.includes(f.replace(/\.fp\.txt$/, ".sql.gz"))).pop();
+  // 예약 뒤에 올라온 덤프가 없으면, 예전 인트라넷 쪽 마지막 회차가 늦게 올라올 수 있어 30분까지 기다린다(점검 C-06).
+  // 예전 인트라넷은 바뀐 것이 없으면 올리지 않으므로, 30분이 지나도 없으면 그 사이 바뀐 것이 없다고 보고 진행한다.
+  if (!forced && cut?.status === "requested" && latest) {
+    const wait = cutoverWait(cut.requested_at, latest, Date.now());
+    if (wait) {
+      await noteSyncCheck(wait);
+      return log(wait);
+    }
+  }
+  const taken = forced ? null : await takeCutover();
   if (!latest) {
     if (taken) await finishCutover(false, "예전 인트라넷에서 올라온 자료가 버킷에 없어 전환하지 못했습니다. 아무것도 바뀌지 않았습니다.");
     if (taken || forced) throw new Error("버킷에 덤프가 없어 전환하지 못했습니다");
@@ -372,7 +442,7 @@ async function work(project: string, bucket: string, instance: string, database:
       const where = replaced
         ? "자료를 바꾸기 시작한 뒤에 멈췄습니다. 시험으로 입력한 자료가 일부 또는 전부 지워졌고 구버전 자료가 아직 안 들어갔을 수 있습니다. 입력하지 말고 다시 예약해 주세요. 처음부터 다시 합니다(직전 백업 있음)."
         : "아무것도 바뀌지 않았습니다. 다시 예약할 수 있습니다.";
-      await finishCutover(false, `전환하지 못했습니다. ${where}\n${m.slice(0, 600)}`);
+      await finishCutover(false, `전환하지 못했습니다. ${where}\n${m.slice(0, 600)}`, replaced);
       throw e;
     }
     return;
@@ -394,10 +464,12 @@ async function work(project: string, bucket: string, instance: string, database:
       const lastDump = last.replace(/\.fp\.txt$/, ".sql.gz");
       if (last && allNames.includes(lastDump)) {
         log(`첫 실행: 지난번 덤프(${last})를 견줄 기준으로 올립니다`);
-        if ((await stageDump(project, instance, bucket, lastDump, database, names.base)) === "busy") {
-          await conn.query(`DROP DATABASE IF EXISTS \`${names.base}\``);
+        // 다른 이름으로 다 받은 뒤 한꺼번에 기준으로 옮긴다(받다가 끊기면 기준이 반쯤 빈 채 남지 않게)
+        if ((await stageDump(project, instance, bucket, lastDump, database, names.stage)) === "busy") {
+          await conn.query(`DROP DATABASE IF EXISTS \`${names.stage}\``);
           return skip("Cloud SQL에서 다른 작업이 진행 중이라 다음 회차로 미룹니다");
         }
+        await promoteStage(conn, names);
       } else {
         log("첫 실행: 지난번 덤프가 버킷에 없어 빈 기준으로 시작합니다");
         await conn.query(`CREATE DATABASE \`${names.base}\` DEFAULT CHARACTER SET utf8mb4`);
@@ -461,7 +533,7 @@ if (require.main === module) {
     .then(() => pool().end())
     .catch(async (e) => {
       console.error(`[sync] 실패: ${e instanceof Error ? e.message : e}`);
-      await noteSyncFail(e instanceof Error ? e.message : String(e));
+      await noteSyncFail(e instanceof Error ? e.message : String(e)).catch(() => {});
       await pool().end().catch(() => {});
       process.exit(1);
     });

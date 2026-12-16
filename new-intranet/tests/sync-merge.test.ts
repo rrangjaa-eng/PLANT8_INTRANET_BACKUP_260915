@@ -111,6 +111,42 @@ describe("바뀐 것만 반영", () => {
     expect(diff).toEqual([]);
   });
 
+  it("예전 인트라넷에 칸이 새로 생겨도 새 인트라넷에서 고친 칸은 덮지 않는다 (점검 C-03)", async (ctx) => {
+    if (!up) return ctx.skip();
+    await fresh();
+    const S = `\`${names.stage}\`.item`, L = `\`${names.live}\`.item`;
+    // 예전 인트라넷에 칸 extra가 생김(새 DB에는 먼저 만들어 둔다), 1의 이름은 새 인트라넷에서 고침
+    await run(`ALTER TABLE ${S} ADD COLUMN extra VARCHAR(20) NULL`);
+    await run(`ALTER TABLE ${L} ADD COLUMN extra VARCHAR(20) NULL`);
+    await run(`UPDATE ${S} SET extra='x'`);
+    await run(`UPDATE ${S} SET money=333 WHERE num=3`);
+    await run(`UPDATE ${L} SET name='가-새' WHERE num=1`);
+    const r = await mergeAws(c!, names);
+    const got = await all<{ num: number; name: string; money: number; extra: string | null }>(`SELECT num, name, money, extra FROM ${L} ORDER BY num`);
+    expect(got).toEqual([
+      { num: 1, name: "가-새", money: 100, extra: "x" }, // 고친 이름은 그대로, 새 칸은 예전 값
+      { num: 2, name: "나", money: 200, extra: "x" },
+      { num: 3, name: "다", money: 333, extra: "x" }, // 예전 쪽 수정은 반영
+      { num: 4, name: "라", money: 400, extra: "x" },
+    ]);
+    const kinds = await all<{ kind: string }>(`SELECT kind FROM \`${names.live}\`.app_sync_log WHERE kind = '번호겹침'`);
+    expect(kinds).toEqual([]);
+    expect(r.differing).toBe(1);
+  });
+
+  it("기준 올리기는 한꺼번에 바뀐다: 옛 기준 표는 남지 않고 새 덤프 표만 있다 (점검 C-04)", async (ctx) => {
+    if (!up) return ctx.skip();
+    await fresh();
+    await run(`CREATE TABLE \`${names.base}\`.only_old (num INT PRIMARY KEY)`);
+    await run(`CREATE TABLE \`${names.stage}\`.only_new (num INT PRIMARY KEY)`);
+    await promoteStage(c!, names);
+    const tbls = await all<{ n: string }>(`SELECT TABLE_NAME n FROM information_schema.TABLES WHERE TABLE_SCHEMA = '${names.base}' ORDER BY n`);
+    expect(tbls.map((x) => x.n)).toEqual(["item", "only_new"]);
+    const dbs = await all<{ n: string }>(`SELECT SCHEMA_NAME n FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN ('${names.stage}', '${names.base}_old')`);
+    expect(dbs).toEqual([]);
+    await run(`CREATE DATABASE \`${names.stage}\``); // 다른 시험이 쓰도록 되돌림
+  });
+
   it("금액 묶음·퇴사자 삭제·대조표 있는 프로젝트·딸린 기록 정리", async (ctx) => {
     if (!up) return ctx.skip();
     const D = (d: string, x: string) => `\`${d}\`.${x}`;

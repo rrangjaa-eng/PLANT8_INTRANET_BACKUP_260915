@@ -1,0 +1,13 @@
+/**
+ * 페이먼트(QUOTATION_PAYMENT) 번호에 붙여 두는 새 표. 페이먼트를 지울 때, 가져오기가 예전 인트라넷에서 지워진 페이먼트를 치울 때,
+ * 전환 때 모두 이 목록을 쓴다(점검 C-05: 표를 더할 때 한 곳만 고쳐 목록이 어긋났었다).
+ * 남기면 나중에 같은 번호를 받은 다른 페이먼트에 붙는다. 표를 새로 만들면 여기에 더한다.
+ */
+export const PAYMENT_TABLES: { table: string; label: string }[] = [
+  { table: "app_payment_due", label: "지급예정일" },
+  { table: "app_payment_account", label: "페이먼트에 나눠 둔 계좌" },
+  { table: "app_payment_note", label: "지급희망일 사유" },
+  { table: "app_payment_amount", label: "페이먼트에서 확정한 공급가·세액" },
+  { table: "app_payment_calc", label: "세금 식을 바꾸기 전 금액" },
+  { table: "app_payment_sign", label: "결재란 이름" },
+];

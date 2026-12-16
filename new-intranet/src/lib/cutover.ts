@@ -11,8 +11,10 @@
  * app_cutover 표의 keep_* 칸은 예전에 고르던 흔적이라 읽지 않는다.
  */
 import { exec, one, rows, type Db, pool } from "./db";
+import { PAYMENT_TABLES } from "./paymentTables";
 
-export type CutoverStatus = "requested" | "running" | "done" | "failed" | "canceled";
+/** broken = 자료를 바꾸기 시작한 뒤 멈춤. 자료가 일부만 바뀌었을 수 있어 다시 예약해 끝낼 때까지 저장을 막는다 */
+export type CutoverStatus = "requested" | "running" | "done" | "failed" | "broken" | "canceled";
 export type Cutover = {
   status: CutoverStatus;
   requested_by: string | null;
@@ -29,16 +31,16 @@ export type Cutover = {
 export const CUTOVER_WIPE: { table: string; label: string }[] = [
   { table: "app_project_carry", label: "이월 확정·그 해에 둠" },
   { table: "app_ledger", label: "회계 원장 대조표" },
-  { table: "app_payment_due", label: "지급예정일" },
-  { table: "app_payment_account", label: "페이먼트에 나눠 둔 계좌" },
-  { table: "app_payment_note", label: "지급희망일 사유" },
-  { table: "app_payment_amount", label: "페이먼트에서 확정한 공급가·세액" },
+  ...PAYMENT_TABLES,
   { table: "app_approval_log", label: "결재 기록" },
   { table: "app_mail_log", label: "반려 메일 기록" },
   { table: "app_sync_log", label: "자료 가져오기 기록" },
   { table: "app_project_code_seq", label: "프로젝트 번호 발급 기록" },
   { table: "app_submit_token", label: "두 번 눌림 방지 표" },
 ];
+/** 표가 아직 없다는 오류인가(그때만 「없음」으로 넘기고 다른 오류는 그대로 올린다. 점검 D-12) */
+export const noTable = (e: unknown) => (e as { errno?: number })?.errno === 1146;
+
 /** 전환하면 비워질 건수 (예약 화면에 보여 준다). 표가 아직 없으면 0 */
 export async function cutoverWipeCounts(): Promise<{ label: string; n: number }[]> {
   const out: { label: string; n: number }[] = [];
@@ -47,8 +49,8 @@ export async function cutoverWipeCounts(): Promise<{ label: string; n: number }[
     let n = 0;
     try {
       n = Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM \`${w.table}\``))?.n ?? 0);
-    } catch {
-      n = 0;
+    } catch (e) {
+      if (!noTable(e)) throw e;
     }
     out.push({ label: w.label, n });
   }
@@ -83,10 +85,12 @@ export async function savesBlocked(): Promise<string | null> {
   let st: string | undefined;
   try {
     st = (await one<{ status: string }>("SELECT status FROM app_cutover WHERE id = 1"))?.status;
-  } catch {
-    return null;
+  } catch (e) {
+    if (noTable(e)) return null;
+    throw e; // DB가 흔들려 상태를 모르면 저장을 받지 않는다
   }
   if (st === "running") return "지금 예전 인트라넷 자료로 바꾸는 전환이 진행 중이라 저장할 수 없습니다. 전환이 끝난 뒤 다시 저장해 주세요.";
+  if (st === "broken") return "전환이 중간에 멈춰 자료가 일부만 바뀌었을 수 있어 저장할 수 없습니다. 관리팀이 시스템 설정 > 자료 가져오기·전환에서 다시 예약해 끝내야 합니다.";
   if (st === "requested") return "전환이 예약되어 있어 저장할 수 없습니다. 지금 저장하면 전환 때 사라집니다. 전환이 끝난 뒤 다시 저장해 주세요.";
   return null;
 }
@@ -104,8 +108,9 @@ export async function takeCutover(): Promise<Cutover | null> {
   const r = await exec("UPDATE app_cutover SET status = 'running', started_at = ? WHERE id = 1 AND status = 'requested'", [now()]);
   return r.affectedRows > 0 ? await getCutover() : null;
 }
-export async function finishCutover(ok: boolean, message: string) {
-  await exec("UPDATE app_cutover SET status = ?, finished_at = ?, message = ? WHERE id = 1", [ok ? "done" : "failed", now(), message.slice(0, 1000)]);
+/** broken: 자료를 바꾸기 시작한 뒤 멈춤(저장을 계속 막는다) */
+export async function finishCutover(ok: boolean, message: string, broken = false) {
+  await exec("UPDATE app_cutover SET status = ?, finished_at = ?, message = ? WHERE id = 1", [ok ? "done" : broken ? "broken" : "failed", now(), message.slice(0, 1000)]);
 }
 /** 명령줄(deploy/cutover.sh)로 전환을 시작할 때도 '진행 중'으로 적어, 그동안 화면이 저장을 받지 않게 한다 */
 export async function markCutoverRunning() {
@@ -131,24 +136,25 @@ export type SyncLogRow = { id: number; run_at: string; kind: string; tbl: string
 export async function recentSyncLog(limit = 100): Promise<SyncLogRow[]> {
   try {
     return await rows<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log WHERE kind NOT IN ('확인', '실패') ORDER BY id DESC LIMIT ?", [limit]);
-  } catch {
-    return []; // 가져오기가 아직 한 번도 돌지 않아 표가 없음
+  } catch (e) {
+    if (noTable(e)) return []; // 가져오기가 아직 한 번도 돌지 않아 표가 없음
+    throw e;
   }
 }
 /** 가져오기 작업이 한 회차의 결과를 한 줄로 남긴다 */
 export async function noteSyncRun(detail: string) {
   try {
     await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '실행', '', '', ?)", [now(), detail.slice(0, 500)]);
-  } catch {
-    /* 기록 표가 없으면 넘어간다 */
+  } catch (e) {
+    if (!noTable(e)) throw e; // 기록 표가 없으면 넘어간다
   }
 }
 /** 가져오기 작업이 실패하면 까닭을 한 줄 남긴다(화면에서 '바뀐 것 없음'과 '실패'를 가려 볼 수 있게) */
 export async function noteSyncFail(detail: string) {
   try {
     await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '실패', '', '', ?)", [now(), detail.slice(0, 500)]);
-  } catch {
-    /* 기록 표가 없으면 넘어간다 */
+  } catch (e) {
+    if (!noTable(e)) throw e; // 기록 표가 없으면 넘어간다
   }
 }
 /** 가져오기 작업이 마지막으로 무사히 돈 시각. 바뀐 것이 없어도 적는다(한 줄만 두고 고쳐 쓴다) */
@@ -156,8 +162,8 @@ export async function noteSyncCheck(detail: string) {
   try {
     await exec("DELETE FROM app_sync_log WHERE kind = '확인'");
     await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '확인', '', '', ?)", [now(), detail.slice(0, 500)]);
-  } catch {
-    /* 기록 표가 없으면 넘어간다 */
+  } catch (e) {
+    if (!noTable(e)) throw e; // 기록 표가 없으면 넘어간다
   }
 }
 export type SyncHealth = { checked: SyncLogRow | null; failed: SyncLogRow | null };
@@ -166,7 +172,8 @@ export async function syncHealth(): Promise<SyncHealth> {
   try {
     const last = (kind: string) => one<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log WHERE kind = ? ORDER BY id DESC LIMIT 1", [kind]);
     return { checked: (await last("확인")) ?? null, failed: (await last("실패")) ?? null };
-  } catch {
-    return { checked: null, failed: null };
+  } catch (e) {
+    if (noTable(e)) return { checked: null, failed: null };
+    throw e;
   }
 }

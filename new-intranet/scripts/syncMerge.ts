@@ -15,10 +15,11 @@
  *   삭제: live 줄이 base와 같으면 지운다. 새 인트라넷에서 고친 줄이면 두고 기록한다.
  *         회계 원장 대조표를 적어 둔 프로젝트는 지우지 않고 기록한다. 지운 건에 딸린 새 기록은 함께 치운다(tidyAfterMerge).
  * live에만 있는 줄(새 인트라넷에서 입력, 구버전 cafe24 자료)은 건드리지 않는다.
- * 한 트랜잭션으로 반영하고, 끝난 뒤 stage를 base로 올린다. 중간에 끊겨 다시 돌아도 결과가 같다.
+ * 한 트랜잭션으로 반영하고, 끝난 뒤 stage를 base로 한꺼번에(RENAME TABLE 한 문장) 올린다. 중간에 끊기면 기준은 옛 것 그대로라 다음 회차가 같은 반영을 다시 한다.
  */
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { planImportedCodes, type ImportedRow } from "../src/lib/projectCode";
+import { PAYMENT_TABLES } from "../src/lib/paymentTables";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. */
 export const NATIVE_ID_START = 1_000_000;
@@ -188,10 +189,25 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: st
     const names_ = sc.map((x) => x.name);
     const miss = names_.filter((n) => !lc.includes(n));
     if (miss.length) throw new Error(`${table}: 예전 인트라넷에 새 칸(${miss.join(", ")})이 생겼습니다. 새 DB에 칸을 먼저 만들어야 합니다`);
-    let hasBase = baseTables.has(table);
+    const hasBase = baseTables.has(table);
     if (hasBase) {
+      // 예전 인트라넷에 칸이 새로 생겼으면 기준에도 그 칸을 만들고 새 DB 값으로 채운다.
+      // 나머지 칸은 그대로 견주므로 새 인트라넷에서 고친 값은 지키고, 새 칸만 예전 인트라넷 값을 받는다.
+      // (예전에는 이때 표 전체를 「추가」로 견주어 새 인트라넷에서 고친 줄을 예전 값으로 덮었다)
       const bc = (await columnsOf(c, base, table)).map((x) => x.name);
-      if (names_.some((n) => !bc.includes(n))) hasBase = false; // 칸이 달라졌으면 이번 회차는 전부 "추가"로 견준다
+      const added = names_.filter((n) => !bc.includes(n));
+      if (added.length) {
+        const types = await rowsOf<{ n: string; ty: string }>(
+          c,
+          "SELECT COLUMN_NAME n, COLUMN_TYPE ty FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?",
+          [stage, table],
+        );
+        const ty = new Map(types.map((x) => [x.n, x.ty]));
+        await c.query(`ALTER TABLE ${t(base, table)} ${added.map((n) => `ADD COLUMN ${q(n)} ${ty.get(n)} NULL`).join(", ")}`);
+        const on = pk.map((k) => `b.${q(k)} = l.${q(k)}`).join(" AND ");
+        await c.query(`UPDATE ${t(base, table)} b JOIN ${t(live, table)} l ON ${on} SET ${added.map((n) => `b.${q(n)} = l.${q(n)}`).join(", ")}`);
+        log(`${table}: 예전 인트라넷에 새 칸(${added.join(", ")})이 생겨 기준에도 만듦`);
+      }
     }
     plan.push({ table, cols: names_, pk, hasBase });
   }
@@ -566,11 +582,8 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
     `DELETE x FROM ${t(live, "app_project_carry")} x JOIN ${P} p ON p.pro_num = x.pro_num
      WHERE x.to_year IS NOT NULL AND YEAR(p.project_edate) >= x.to_year`,
   );
-  for (const [table, what] of [
-    ["app_payment_due", "없어진 지급요청의 지급예정일"], ["app_payment_account", "없어진 지급요청의 나눠 둔 계좌"],
-    ["app_payment_note", "없어진 지급요청의 지급희망일 사유"], ["app_payment_amount", "없어진 지급요청의 확정 금액"],
-  ]) {
-    await run(table, what, `DELETE x FROM ${t(live, table)} x LEFT JOIN ${Q} q ON q.num = x.pay_num WHERE q.num IS NULL`);
+  for (const { table, label } of PAYMENT_TABLES) {
+    await run(table, `없어진 페이먼트의 ${label}`, `DELETE x FROM ${t(live, table)} x LEFT JOIN ${Q} q ON q.num = x.pay_num WHERE q.num IS NULL`);
   }
   // 지급예정일은 승인요청이 올라온 뒤부터(관리팀 승인 전에도) 저장할 수 있다 (사용자 요청 2026-11-26).
   // 그래서 승인 전이라는 것만으로는 지우지 않고, 반려·임시저장처럼 결재가 진행 중이 아닌 요청의 것만 치운다 (rules.ts 의 requested 와 같은 기준).
@@ -602,13 +615,22 @@ export const cateOffOrphanSql = (db: string) =>
    LEFT JOIN ${t(db, "REPORT_CATEGORY2")} b ON x.level = 2 AND b.NUM = x.cate_id
    WHERE a.cate_num IS NULL AND b.NUM IS NULL`;
 
-/** 반영이 끝난 stage를 base로 올린다(다음 회차의 견줄 기준) */
+/**
+ * 반영이 끝난 stage를 base로 올린다(다음 회차의 견줄 기준).
+ * 표 옮기기를 RENAME TABLE 한 문장으로 해서 한꺼번에 바뀐다: 도중에 끊겨도 기준은 옛 것 그대로이거나 새 것 전부다
+ * (기준이 반쯤 빈 채 남으면 다음 회차가 빠진 줄을 「추가」로 보고 새 인트라넷에서 고친 줄을 덮는다).
+ */
 export async function promoteStage(c: PoolConnection, names: MergeNames) {
-  await c.query(`DROP DATABASE IF EXISTS ${q(names.base)}`);
-  await c.query(`CREATE DATABASE ${q(names.base)} DEFAULT CHARACTER SET utf8mb4`);
-  for (const table of await tablesOf(c, names.stage)) {
-    await c.query(`RENAME TABLE ${t(names.stage, table)} TO ${t(names.base, table)}`);
-  }
+  const old = `${names.base}_old`;
+  await c.query(`CREATE DATABASE IF NOT EXISTS ${q(names.base)} DEFAULT CHARACTER SET utf8mb4`);
+  await c.query(`DROP DATABASE IF EXISTS ${q(old)}`);
+  await c.query(`CREATE DATABASE ${q(old)} DEFAULT CHARACTER SET utf8mb4`);
+  const moves = [
+    ...(await tablesOf(c, names.base)).map((x) => `${t(names.base, x)} TO ${t(old, x)}`),
+    ...(await tablesOf(c, names.stage)).map((x) => `${t(names.stage, x)} TO ${t(names.base, x)}`),
+  ];
+  if (moves.length) await c.query(`RENAME TABLE ${moves.join(", ")}`);
+  await c.query(`DROP DATABASE IF EXISTS ${q(old)}`);
   await c.query(`DROP DATABASE IF EXISTS ${q(names.stage)}`);
 }
 

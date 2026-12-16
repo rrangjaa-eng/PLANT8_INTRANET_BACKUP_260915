@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Google Cloud Shell에서 실행: 새 GCP 프로젝트에 DB를 만들고 옛 인트라넷 덤프를 올린 뒤 새 인트라넷을 배포한다.
-# 여러 번 돌려도 된다. 덤프를 새로 받아 다시 돌리면 데이터만 그 시점으로 갱신된다.
+# 덤프 올리기(1~6단계)는 처음 설치할 때 한 번만 한다. 새 인트라넷이 이미 돌고 있으면 멈춘다
+# (다시 올리면 새 인트라넷에서 입력한 자료가 사라지고 바꾼 비밀번호가 옛 것으로 돌아간다).
+# 앱만 다시 올릴 때는 --deploy-only, 예전 인트라넷 자료로 넘어가는 날은 시스템 설정 > 자료 가져오기·전환에서 전환 예약.
+# 정말 처음부터 다시 올려야 하면 REIMPORT=1 을 앞에 붙인다. 이때는 먼저 Cloud SQL 백업을 만든다.
 #
 #   bash deploy/setup-gcp.sh <PROJECT_ID>                          EC2에서 바로 올린 최신 덤프 사용(prepare-ec2-upload.sh)
 #   bash deploy/setup-gcp.sh <PROJECT_ID> <덤프.sql.gz> <지문.txt>  내려받은 파일이나 gs:// 경로 사용
@@ -38,6 +41,14 @@ echo "덤프: $DUMP"
 
 step "1/8 프로젝트·결제 확인"
 gcloud config set project "$PROJECT_ID" >/dev/null
+if gcloud run services describe "$SERVICE" --region="$REGION" >/dev/null 2>&1 && [ "${REIMPORT:-}" != 1 ]; then
+  echo "새 인트라넷($SERVICE)이 이미 돌고 있어 멈춥니다. 덤프를 다시 올리면 새 인트라넷에서 입력한 자료가 사라지고"
+  echo "바꾼 비밀번호가 옛 것으로 돌아갑니다. 아무것도 바꾸지 않았습니다."
+  echo "  앱만 다시 올리기:            bash deploy/setup-gcp.sh $PROJECT_ID --deploy-only"
+  echo "  예전 인트라넷 자료로 넘어가기: 시스템 설정 > 자료 가져오기·전환 > 전환 예약"
+  echo "  정말 처음부터 다시 올리기:     REIMPORT=1 bash deploy/setup-gcp.sh $PROJECT_ID ...  (먼저 백업을 만듭니다)"
+  exit 1
+fi
 BILLING="$(gcloud billing projects describe "$PROJECT_ID" --format='value(billingEnabled)' 2>/dev/null || echo unknown)"
 if [ "$BILLING" = "False" ]; then
   echo "이 프로젝트에 결제 계정이 연결되어 있지 않습니다. 콘솔 > 결제에서 연결한 뒤 다시 실행하세요."; exit 1
@@ -74,6 +85,10 @@ gcloud storage buckets describe "$BUCKET" >/dev/null 2>&1 \
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
 gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
 if [[ "$DUMP" == gs://* ]]; then OBJ="$DUMP"; else OBJ="$BUCKET/$(basename "$DUMP")"; gcloud storage cp "$DUMP" "$OBJ"; fi
+if [ "${REIMPORT:-}" = 1 ]; then
+  echo "다시 올리기 전에 Cloud SQL 백업을 만듭니다(되돌릴 때: 콘솔 > SQL > 백업)."
+  gcloud sql backups create --instance="$INSTANCE" --description="setup-gcp REIMPORT 전 $(date +%Y%m%d-%H%M)"
+fi
 gcloud sql import sql "$INSTANCE" "$OBJ" --database="$DB" --quiet
 
 step "5/8 새 표·비밀번호 해시 (Cloud SQL Auth Proxy로 접속)"
