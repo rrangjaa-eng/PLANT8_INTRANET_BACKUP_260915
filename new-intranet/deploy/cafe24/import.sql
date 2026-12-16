@@ -1,10 +1,14 @@
 -- 구버전 인트라넷(cys801031.cafe24.com) 2025·2026 자료를 새 인트라넷 DB에 넣는다. gen.py가 만든 파일이라 손으로 고치지 않는다.
--- 되풀이해도 안전: 이미 들어 있으면 아무것도 하지 않고, 일부만 들어 있으면 오류로 멈춘다. 지우는 문장은 없다.
+-- 되풀이해도 안전: 이미 들어 있으면 아무것도 하지 않고, 일부만 들어 있으면 넣지 않고 결과에 「멈춤」을 적는다(scripts/cafe24.ts가 오류로 알린다). 지우는 문장은 없다.
 -- 구버전 자료와 새 인트라넷에서 만든 자료는 번호 1,000,000부터 쓴다. 예전 인트라넷(AWS)이 앞으로 매길 번호와 겹치지 않게 하기 위함.
 SET NAMES utf8mb4;
-ALTER TABLE fone_member AUTO_INCREMENT = 1000000;
-ALTER TABLE fone_partners AUTO_INCREMENT = 1000000;
-ALTER TABLE fone_client AUTO_INCREMENT = 1000000;
+/*!80003 SET SESSION information_schema_stats_expiry = 0 */;
+SET @s = IF((SELECT COALESCE(MAX(AUTO_INCREMENT), 0) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fone_member') >= 1000000, 'DO 0', 'ALTER TABLE fone_member AUTO_INCREMENT = 1000000');
+PREPARE s FROM @s; EXECUTE s; DEALLOCATE PREPARE s;
+SET @s = IF((SELECT COALESCE(MAX(AUTO_INCREMENT), 0) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fone_partners') >= 1000000, 'DO 0', 'ALTER TABLE fone_partners AUTO_INCREMENT = 1000000');
+PREPARE s FROM @s; EXECUTE s; DEALLOCATE PREPARE s;
+SET @s = IF((SELECT COALESCE(MAX(AUTO_INCREMENT), 0) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fone_client') >= 1000000, 'DO 0', 'ALTER TABLE fone_client AUTO_INCREMENT = 1000000');
+PREPARE s FROM @s; EXECUTE s; DEALLOCATE PREPARE s;
 START TRANSACTION;
 DROP TEMPORARY TABLE IF EXISTS c24_project;
 CREATE TEMPORARY TABLE c24_project (pro_num INT PRIMARY KEY, writeid VARCHAR(45), client VARCHAR(45), client_kor VARCHAR(45), team VARCHAR(45), subteam VARCHAR(45), project_edate DATETIME, project_quotation DECIMAL(10,0), project_date VARCHAR(500), project_place VARCHAR(500), project_target VARCHAR(500), project_name VARCHAR(500), invoice_money VARCHAR(500), invoice_date VARCHAR(1000), invoice_price INT, confirm_manager CHAR(1), confirm_kuckjang CHAR(1), confirm_admin CHAR(1), confirm_ceo CHAR(1), project_appdate DATETIME, po_gbn VARCHAR(45), po_number VARCHAR(45), description TEXT, client_name VARCHAR(45), common_project VARCHAR(45)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -6816,13 +6820,12 @@ INSERT INTO c24_member VALUES
 ('michelle','문민영','기획1팀'),
 ('choi','최성훈','기획2팀');
 
--- 이미 들어 있는지 확인. 0건이면 넣고, 전부 있으면 건너뛰고, 일부만 있으면 멈춘다(다른 자료와 섞였을 수 있음).
+-- 이미 들어 있는지 확인. 0건이면 넣고, 전부 있으면 건너뛰고, 일부만 있으면 아무것도 넣지 않고 「멈춤」으로 알린다(다른 자료와 섞였을 수 있음).
 SET @n_expect = (SELECT COUNT(*) FROM c24_project);
 SET @n_have = (SELECT COUNT(*) FROM fone_project p JOIN c24_project c ON c.pro_num = p.pro_num);
 SET @n_same = (SELECT COUNT(*) FROM fone_project p JOIN c24_project c ON c.pro_num = p.pro_num AND c.project_name = p.project_name);
 SET @go = IF(@n_have = 0, 1, 0);
-SET @stop = IF(@n_have = 0 OR (@n_have = @n_expect AND @n_same = @n_expect), 0,
-  (SELECT '구버전 프로젝트 번호 일부가 이미 쓰이고 있어 멈춥니다' FROM information_schema.tables));
+SET @stop = IF(@n_have = 0 OR (@n_have = @n_expect AND @n_same = @n_expect), 0, 1);
 SET @base_line = (SELECT GREATEST(COALESCE(MAX(num),0), 999999) FROM QUOTATION_LINE);
 SET @base_pay  = (SELECT GREATEST(COALESCE(MAX(num),0), 999999) FROM QUOTATION_PAYMENT);
 SET @base_card = (SELECT GREATEST(COALESCE(MAX(num),0), 999999) FROM CARD_USED);
@@ -6867,7 +6870,7 @@ WHERE @go = 1 AND NOT EXISTS (SELECT 1 FROM (SELECT TRIM(partner_name) n, TRIM(p
 
 COMMIT;
 
-SELECT IF(@go = 1, '넣었습니다', '이미 들어 있어 아무것도 바꾸지 않았습니다') AS 결과;
+SELECT IF(@go = 1, '넣었습니다', IF(@stop = 1, CONCAT('멈춤: 구버전 프로젝트 번호 ', @n_expect, '개 중 ', @n_have, '개가 이미 쓰이고(이름 같음 ', @n_same, '개) 있어 넣지 않았습니다'), '이미 들어 있어 아무것도 바꾸지 않았습니다')) AS 결과;
 SET @chk0 = (SELECT COUNT(*) FROM fone_project p JOIN c24_project c USING (pro_num) WHERE YEAR(p.project_edate) = 2025);
 SET @chk1 = (SELECT COALESCE(SUM(l.quo_expect),0) FROM QUOTATION_LINE l JOIN c24_project c USING (pro_num) JOIN fone_project p USING (pro_num) WHERE YEAR(p.project_edate) = 2025);
 SET @chk2 = (SELECT COALESCE(SUM(l.quo_execute),0) FROM QUOTATION_LINE l JOIN c24_project c USING (pro_num) JOIN fone_project p USING (pro_num) WHERE YEAR(p.project_edate) = 2025);
