@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { canSeeProject } from "@/lib/roles";
-import { showDates } from "@/lib/dates";
+import { kstYear, showDates, toIso } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { idOf, qs, sp, withMsg, won } from "@/lib/form";
-import { toIso } from "@/lib/dates";
+import { idOf, qs, sp, withMsg } from "@/lib/form";
+import { won } from "@/lib/money";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
 import { CARD_GENERAL, CARD_SORT, cardTeamOptions, cardUserOptions, cardYearOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
@@ -27,7 +27,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const me = await requireUser();
   const q = sp(await searchParams);
   const PER = (await getSettings()).perCards;
-  const thisYear = new Date(Date.now() + 9 * 3600e3).getUTCFullYear();
+  const thisYear = kstYear();
   const f: CardFilter = {
     // 년도(사용일 기준): 처음 열면 올해, 「전체」는 all (사용자 결정 2026-12-10).
     // 한 행사의 내역만 보거나 기간을 넣었으면 년도 칸과 상관없이 모든 해에서 찾는다 (프로젝트·페이먼트 목록과 같게)
@@ -104,7 +104,21 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       <div className="tbl-wrap tbl-cyan m-cards m-carduses">
         <table>
           <thead>
-            <tr><th>번호</th><SortTh k="kind" ctx={sc}>구분</SortTh><SortTh k="cate" ctx={sc}>대분류<br /><span className="sub">소분류</span></SortTh><SortTh k="used" ctx={sc}>사용일</SortTh><SortTh k="company" ctx={sc}>업체</SortTh><SortTh k="card" ctx={sc}>카드</SortTh><SortTh k="writer" ctx={sc}>등록자</SortTh><SortTh k="user" ctx={sc}>사용자</SortTh><SortTh k="edate" ctx={sc}>행사일</SortTh><SortTh k="event" ctx={sc}>행사명</SortTh><SortTh k="money" ctx={sc} className="n">금액</SortTh><th>사용 내용</th><th>삭제</th></tr>
+            <tr>
+              <th>번호</th>
+              <SortTh k="kind" ctx={sc}>구분</SortTh>
+              <SortTh k="cate" ctx={sc}>대분류<br /><span className="sub">소분류</span></SortTh>
+              <SortTh k="used" ctx={sc}>사용일</SortTh>
+              <SortTh k="company" ctx={sc}>업체</SortTh>
+              <SortTh k="card" ctx={sc}>카드</SortTh>
+              <SortTh k="writer" ctx={sc}>등록자</SortTh>
+              <SortTh k="user" ctx={sc}>사용자</SortTh>
+              <SortTh k="edate" ctx={sc}>행사일</SortTh>
+              <SortTh k="event" ctx={sc}>행사명</SortTh>
+              <SortTh k="money" ctx={sc} className="n">금액</SortTh>
+              <th>사용 내용</th>
+              <th>삭제</th>
+            </tr>
           </thead>
           <tbody>
             {list.map((c, i) => {

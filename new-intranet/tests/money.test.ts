@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAmountText, leadingAmount, readAmount, splitInvoiceAmount, tidyAmount, toInt, typedAmount } from "@/lib/money";
+import { fmtAmount, isAmountText, leadingAmount, readAmount, signedAmount, splitInvoiceAmount, tidyAmount, toInt, typedAmount, won } from "@/lib/money";
 
 describe("금액 읽기 (화면·서버 공용 규칙)", () => {
   it("숫자와 쉼표만 금액이다. 마이너스는 허용한 칸에서만", () => {
@@ -37,7 +37,33 @@ describe("금액 읽기 (화면·서버 공용 규칙)", () => {
   });
   it("저장된 값 읽기는 옛 자료를 그대로 읽는다", () => {
     expect(toInt("1,234,000")).toBe(1234000);
+    // B-13: 뒤에 붙은 메모의 숫자를 이어 붙이지 않는다
+    expect(toInt("22,629,017(카결 28,999,000)")).toBe(22629017);
+    expect(toInt("1,000원")).toBe(1000);
+    expect(toInt("₩ 1,000")).toBe(1000);
+    expect(toInt("-120,000")).toBe(-120000);
+    expect(toInt("없음")).toBe(0);
     expect(toInt(null)).toBe(0);
     expect(leadingAmount("28,999,000 (카걸)")).toBe(28999000);
+  });
+});
+
+describe("금액 보이기 (E-17·D-05: 한 벌로 모음)", () => {
+  it("소수점 뒤는 버린다 — 「1000.50」이 100,050으로 읽히지 않는다", () => {
+    expect(won("1000.50")).toBe("1,000");
+    expect(won(1000.5)).toBe("1,000");
+    expect(toInt("1000.50")).toBe(1000);
+    expect(toInt("1,234.9")).toBe(1234);
+  });
+  it("읽을 수 없으면 won 은 빈 글자, fmtAmount 는 0", () => {
+    expect(won("")).toBe("");
+    expect(won(null)).toBe("");
+    expect(fmtAmount(null)).toBe("0");
+    expect(fmtAmount(1234567)).toBe("1,234,567");
+  });
+  it("부호 붙은 금액은 마이너스 글자(−)와 + 를 붙이고, 0 은 그냥 0", () => {
+    expect(signedAmount(0)).toBe("0");
+    expect(signedAmount(1500)).toBe("+1,500");
+    expect(signedAmount(-1500)).toBe("−1,500");
   });
 });

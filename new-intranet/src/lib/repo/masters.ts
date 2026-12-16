@@ -2,6 +2,13 @@ import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
 import { josa } from "../josa";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
+/**
+ * 잠긴 프로젝트(rules.projectLocked: 관리팀 또는 대표 승인)인지 보는 SQL 조각. key 는 프로젝트 번호 칸.
+ * 업체 이름·카드 번호·분류 이름을 바꿀 때 승인된 줄을 건드리지 않는 조건을 셋 다 이것으로 맞춘다 (점검 B-04).
+ */
+const lockedProject = (key: string) =>
+  `EXISTS (SELECT 1 FROM fone_project LP WHERE LP.pro_num = ${key} AND (LP.confirm_admin = 'Y' OR LP.confirm_ceo = 'Y'))`;
+
 /* ───── 클라이언트 fone_client ───── */
 export type Client = { num: number; partner_name: string | null; partner_id: string | null };
 
@@ -102,7 +109,7 @@ export async function updatePartner(num: number, v: PartnerInput): Promise<{ mov
     if (Number(same?.n ?? 0) > 0) return none;
     // 관리팀·대표 승인이 끝난 프로젝트의 줄은 건드리지 않는다 (승인된 내용이 말없이 바뀌지 않게). 그 줄은 경영관리가 페이먼트 화면에서 업체명을 고친다
     const OPEN = "(l.pay_status IS NULL OR l.pay_status IN ('페이먼트등록','페이먼트'))";
-    const LOCKED = "EXISTS (SELECT 1 FROM fone_project p WHERE p.pro_num = l.pro_num AND (p.confirm_admin = 'Y' OR p.confirm_ceo = 'Y'))";
+    const LOCKED = lockedProject("l.pro_num");
     const r = await exec(`UPDATE QUOTATION_LINE l SET l.quo_company = ? WHERE l.quo_company = ? AND ${OPEN} AND NOT ${LOCKED}`, [neo, old], c);
     const left = await one<{ n: number }>(`SELECT COUNT(*) n FROM QUOTATION_LINE l WHERE l.quo_company = ? AND ${OPEN} AND ${LOCKED}`, [old], c);
     return { moved: r.affectedRows, locked: Number(left?.n ?? 0) };
@@ -136,7 +143,8 @@ export async function updateCard(num: number, name: string, cardNum: string): Pr
     const old = (cur?.card_num ?? "").trim();
     if (!old || old === cardNum) return 0;
     const r = await exec("UPDATE CARD_USED SET card_gbn = ? WHERE card_gbn = ?", [cardNum, old], c);
-    await exec("UPDATE QUOTATION_LINE SET quo_company = ? WHERE quo_company = ? AND card_num IS NOT NULL", [cardNum, old], c);
+    // 승인이 끝난 프로젝트의 줄은 그대로 둔다 (업체 이름 변경과 같은 규칙. 점검 B-04)
+    await exec(`UPDATE QUOTATION_LINE SET quo_company = ? WHERE quo_company = ? AND card_num IS NOT NULL AND NOT ${lockedProject("QUOTATION_LINE.pro_num")}`, [cardNum, old], c);
     return r.affectedRows;
   });
 }
@@ -249,12 +257,12 @@ export const cate1ByTitle = (title: string) => one<Cate1>(`${CATE1_SELECT} WHERE
 export const insertCate1 = (title: string) => exec("INSERT INTO REPORT_CATEGORY1 (cate_title) VALUES (?)", [title]);
 /**
  * 견적 줄·법인카드 내역에 복사해 둔 분류 이름을 새 이름으로 바꾼다 (바꾸기 전 이름이 그대로 적혀 있는 것만. 직접 적은 이름은 건드리지 않는다).
- * 대표 최종 승인이 끝난 프로젝트의 줄·법인카드 내역은 그대로 둔다: 끝난 문서는 다시 뽑아도 그때와 같아야 한다.
+ * 관리팀·대표 승인이 끝난(잠긴) 프로젝트의 줄·법인카드 내역은 그대로 둔다: 승인된 문서는 다시 뽑아도 그때와 같아야 한다.
  * 이렇게 하지 않으면 줄의 고르는 칸은 새 이름, 거르개·완료보고서는 옛 이름으로 갈린다. 돌려주는 값: 바꾼 건수
  */
 async function renameCopied(level: 1 | 2, num: number, from: string, to: string, c: Db): Promise<number> {
   const col = level === 1 ? "cate1" : "cate2";
-  const open = (key: string) => `NOT EXISTS (SELECT 1 FROM fone_project P WHERE P.pro_num = ${key} AND P.confirm_ceo = 'Y')`;
+  const open = (key: string) => `NOT ${lockedProject(key)}`;
   const a = await exec(`UPDATE QUOTATION_LINE SET ${col}_name = ? WHERE ${col}_num = ? AND TRIM(${col}_name) = ? AND ${open("QUOTATION_LINE.pro_num")}`, [to, num, from.trim()], c);
   const b = await exec(`UPDATE CARD_USED SET ${col}_name = ? WHERE ${col}_num = ? AND TRIM(${col}_name) = ? AND ${open("CARD_USED.event_num")}`, [to, num, from.trim()], c);
   return a.affectedRows + b.affectedRows;

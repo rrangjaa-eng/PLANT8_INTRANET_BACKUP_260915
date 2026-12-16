@@ -6,7 +6,6 @@ import { all, FormError, idOf, intOf, num, safePath, str, text, withMsg } from "
 import { checkVer, comingFrom, firstTime, run, verOf } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt, type Member } from "@/lib/roles";
-import { dueOf, saveDue } from "@/lib/repo/paymentDue";
 import {
   parseQuoNums, paymentActions, paymentEditable, paymentTransition, requestTransition,
   type PaymentAction,
@@ -20,11 +19,12 @@ import { getSettings } from "@/lib/settings";
 import { QUO_NUM_LEN } from "@/lib/schema";
 import { audit } from "@/lib/audit";
 import { resolveReason } from "@/lib/reasons";
-import { dateReasonOf, deleteDateReason, saveDateReason } from "@/lib/repo/paymentNotes";
+import { dateReasonOf, saveDateReason } from "@/lib/repo/paymentNotes";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
 import { accountComplete, partnerAccounts, paymentAccount, savePaymentAccount } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
 import { partnersByCompany } from "@/lib/repo/masters";
+import { MAX_BIG } from "@/lib/money";
 
 const canWrite = (me: Member, p: Payment) => (p.pay_wirteid ?? "").trim() === me.neo_id || isMgmt(me);
 
@@ -76,7 +76,7 @@ export async function savePaymentAction(fd: FormData) {
     if (!accountComplete(acc)) throw new FormError("은행·계좌번호·예금주를 모두 적어 주세요. 셋 중 하나라도 비면 페이먼트를 저장할 수 없습니다.");
     if (accountDigits(acc.account) < 6) throw new FormError("계좌번호가 너무 짧습니다. 다시 확인해 주세요.");
     const input = {
-      pay_money: intOf(fd.get("pay_money"), "지급 금액", { max: 999_999_999_999_999 }).toLocaleString("ko-KR"),
+      pay_money: intOf(fd.get("pay_money"), "지급 금액", { max: MAX_BIG }).toLocaleString("ko-KR"),
       tax: str(fd, "tax", 45),
       pay_name: text(fd, "pay_name", 45, "업체 담당자"),
       pay_phone: text(fd, "pay_phone", 45, "연락처"),
@@ -87,7 +87,7 @@ export async function savePaymentAction(fd: FormData) {
     };
     if (input.pay_money === "0") throw new FormError("지급 금액을 적어 주세요.");
     // 화면에서 확정한 공급가·세액도 함께 저장한다. 다시 열었을 때와 인쇄본이 같은 숫자를 쓴다
-    const BIG = 999_999_999_999_999;
+    const BIG = MAX_BIG;
     const supply = fd.has("supply") ? intOf(fd.get("supply"), "공급가", { min: -BIG, max: BIG }) : null;
     const taxAmount = intOf(fd.get("tax_amount"), "세액", { min: -BIG, max: BIG });
     if (!input.remark) throw new FormError("세부사항을 적어 주세요. 무엇에 대한 지급인지 알 수 있어야 합니다.");
@@ -140,16 +140,19 @@ export async function savePaymentAction(fd: FormData) {
       request: step ? () => step : undefined,
       actor: me,
       lineSum,
+      // 계좌·확정 금액·사유는 페이먼트 저장·승인요청과 한 번에 저장한다(하나라도 실패하면 모두 저장하지 않음)
+      alsoSave: async (id, c) => {
+        await savePaymentAccount(id, acc, c);
+        if (supply !== null) await savePaymentAmount(id, supply, taxAmount, lineSum, c);
+        // 다시 저장한 페이먼트는 지금 세금 식으로 본다 (식을 바꾸기 전에 적어 둔 금액은 버린다)
+        await dropFrozenCalc(id, c);
+        await dropFixedSign(id, c);
+        if (dateReason !== prevReason) await saveDateReason(id, dateReason, c);
+      },
     }).catch(async (e) => {
       if (e instanceof LinesChanged) await reopen();
       throw e;
     });
-    await savePaymentAccount(id, acc);
-    if (supply !== null) await savePaymentAmount(id, supply, taxAmount, lineSum);
-    // 다시 저장한 페이먼트는 지금 세금 식으로 본다 (식을 바꾸기 전에 적어 둔 금액은 버린다)
-    await dropFrozenCalc(id);
-    await dropFixedSign(id);
-    if (dateReason !== prevReason) await saveDateReason(id, dateReason);
     const saved = await getPayment(id);
     await audit(me, {
       kind: "payment", action: existing ? "수정" : "추가", num: id, pro: proNum,
@@ -208,14 +211,13 @@ export async function decidePayment(fd: FormData) {
       throw new FormError("지금은 이 결재를 할 수 없습니다. 앞 단계 결재가 끝났는지 확인해 주세요.");
     }
     const sent = str(fd, "_seen", 40);
-    const done = await applyPaymentAction(p.num, action, me, reason, sent ? (cur) => verOf(cur, PAYMENT_BODY) === sent : undefined);
+    const after = withDue ? (due ? isoOf(due) : "") : undefined;
+    const done = await applyPaymentAction(p.num, action, me, reason, sent ? (cur) => verOf(cur, PAYMENT_BODY) === sent : undefined, after);
     if (!done) redirect(withMsg(back, stale));
     let dueMsg = "";
     if (withDue) {
-      const after = due ? isoOf(due) : "";
-      const before = await dueOf(done.num);
+      const before = done.dueBefore ?? "";
       if (before !== after) {
-        await saveDue(done.num, after, me);
         await audit(me, { kind: "payment", action: "수정", num: done.num, pro: done.pro_num, title: `P.NO ${done.num} · ${done.com_name ?? ""}`, before: { pay_due: showDate(before) }, after: { pay_due: showDate(after) } });
       }
       if (due) dueMsg = ` 지급예정일 ${dotOf(due)}.`;
@@ -245,7 +247,6 @@ export async function removePayment(fd: FormData) {
     if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 작성자는 어느 단계든 승인이 나기 전까지, 경영관리는 대표 승인 전까지 지울 수 있습니다.");
     const done = await deletePayment(p.num, me);
     if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 지울 수 없습니다.", "error"));
-    await deleteDateReason(done.num);
     await audit(me, { kind: "payment", action: "삭제", num: done.num, pro: done.pro_num, title: `P.NO ${done.num} · ${done.com_name ?? ""}`, before: done });
     redirect(withMsg(after(p.pro_num), "페이먼트를 삭제했습니다. 줄은 다시 '페이먼트등록' 상태가 됐습니다."));
   }, "/payments");

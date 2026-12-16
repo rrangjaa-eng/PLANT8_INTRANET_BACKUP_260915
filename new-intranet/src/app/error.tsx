@@ -1,16 +1,10 @@
 "use client";
 import { useEffect } from "react";
+import { markRetry } from "@/components/FormKeeper";
 /** 서버 오류가 났을 때 영어 "Application error" 대신 보이는 화면 */
 export default function ErrorPage(_: { error: Error & { digest?: string }; reset: () => void }) {
   // 저장하던 중이었다면 적던 내용에 "다시 시도 뒤 채우기" 표시를 남긴다 (FormKeeper 가 읽는다)
-  useEffect(() => {
-    try {
-      const rec = JSON.parse(sessionStorage.getItem("p8keep") ?? "null");
-      if (rec && rec.path === location.pathname && !rec.retry) sessionStorage.setItem("p8keep", JSON.stringify({ ...rec, retry: true }));
-    } catch {
-      /* 저장 공간을 못 쓰면 넘어간다 */
-    }
-  }, []);
+  useEffect(markRetry, []);
   return (
     <div className="oops">
       <h1>화면을 불러오지 못했습니다</h1>

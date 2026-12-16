@@ -5,6 +5,7 @@
 
 - 언어·틀: TypeScript, Next.js 15 (서버 화면 + 서버 동작), mysql2
 - 실행 환경(목표): Google Cloud Run + Cloud SQL for MySQL 8.0, 서울 리전(asia-northeast3)
+- DB는 MySQL 8.0.19 이상이어야 합니다. 저장 SQL이 MySQL 8.0에서 폐지 예정인 `VALUES(칸)` 대신 `INSERT … AS new_row … UPDATE 칸 = new_row.칸` 꼴을 씁니다(MariaDB에서는 돌지 않음).
 
 ## 화면
 
@@ -13,12 +14,12 @@
 | 프로젝트 목록·검색·합계·4단 승인·삭제 | `/projects` | project/list |
 | 프로젝트 등록·수정(계산서는 경영관리만) | `/projects/new`, `/projects/{번호}/edit` | project/write |
 | 견적서(사전 견적 줄) | `/projects/{번호}/quotation` | project/quotation |
-| 페이먼트(실행 견적 줄, 그룹페이먼트) | `/projects/{번호}/lines` | project/payment |
+| 실행가·페이먼트 등록(실행 견적 줄, 그룹페이먼트) | `/projects/{번호}/lines` | project/payment |
 | 완료보고서 미리보기·인쇄 | `/projects/{번호}/preview` | preview/list |
 | 페이먼트 목록·결재·반려 | `/payments` | payment/index |
 | 페이먼트 작성·승인요청·인쇄 | `/payments/request` | preview/paymentwrite 팝업 |
 | 법인카드 사용 | `/cards`, `/cards/new` | card |
-| 보유 법인카드·직원 현황(경영관리) | `/cards/master`, `/members` | card/cardlist, member |
+| 보유 법인카드·직원현황(경영관리) | `/cards/master`, `/members` | card/cardlist, member |
 | 클라이언트·업체·내 정보 | `/clients`, `/partners`, `/profile` | client, partner, member |
 | 시스템 설정·비용 분류 관리·변경 기록(관리팀만) | `/settings`, `/settings/categories`, `/settings/audit` | 없음 (새로 만듦) |
 
@@ -57,7 +58,7 @@ npm run dev                  # http://localhost:3000
 npm run typecheck
 npm test                     # 업무 규칙 + 로컬 DB 흐름(시험 전용 자료만 만들고 지움. Cloud SQL에 연결돼 있으면 시작하지 않음)
                              # 로컬 DB는 저장소의 db_backup_260915.sql(LFS)을 올린 MySQL 8.0. DB가 없으면 DB 시험은 「건너뜀」으로 나온다
-npm run db:verify            # 분석산출물/프로젝트_손익_요약.csv와 프로젝트별 금액·결재 대조
+npm run db:verify            # (1회 이관 검증용) 분석산출물/프로젝트_손익_요약.csv와 프로젝트별 금액·결재 대조
 ```
 
 7. 시스템 설정(관리팀만): 옛 코드에 박혀 있던 값(목록 년도 2025~2029, 팀 목록, 결재란 이름, 세금 구분과 구분별 계산식(예: 사업소득 「공급가 * 0.967」, 기타소득 「공급가 * 0.78」), 로그인 유지 시간 등)과
@@ -99,6 +100,7 @@ npm run db:verify            # 분석산출물/프로젝트_손익_요약.csv와
    붙여 넣으면 인트라넷 DB를 덤프하고 원본 지문을 만들어 새 GCP 버킷으로 바로 올립니다. DB 비밀번호는 EC2 밖으로 나가지 않습니다.
 4. **설치·배포**: Cloud Shell로 돌아와 `bash deploy/setup-gcp.sh <PROJECT_ID>`
    Cloud SQL 생성 → 덤프 가져오기 → 새 표·비밀번호 해시 → **원본과 지문 대조(다르면 멈춤)** → Cloud Run 배포 순서로 진행하고 주소를 알려 줍니다.
+   처음 설치할 때 한 번만 씁니다. 새 인트라넷이 이미 돌고 있으면 자료를 덮지 않고 멈춥니다(앱만 다시 올릴 때는 `--deploy-only`, 넘어가는 날은 화면의 「전환 예약」).
 
 SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`로 덤프를 받아 `setup-gcp.sh <PROJECT_ID> 덤프.sql.gz 지문.txt`로 써도 됩니다.
 
@@ -168,22 +170,22 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
 
 | 전환하면 | 무엇이 |
 | --- | --- |
-| 그대로 남음 | 시스템 설정(`app_setting`), 새 인트라넷에서 바꾼 비밀번호(`app_member_auth`), 변경 기록(`app_audit_log`), 업체에 나눠 채운 은행·계좌번호·예금주(`app_partner_account`), 비용 분류 사용 중지 표시(`app_cate_off`, 전환으로 없어진 분류의 것은 치움) |
+| 그대로 남음 | 시스템 설정(`app_setting`), 새 인트라넷에서 바꾼 비밀번호(`app_member_auth`), 변경 기록(`app_audit_log`), 새 인트라넷에서 고친 업체 은행·계좌번호·예금주(`app_partner_account`), 비용 분류 사용 중지 표시(`app_cate_off`, 전환으로 없어진 분류의 것은 치움) |
 | 예전 인트라넷 것으로 바뀜 | 옛 표 전부: 프로젝트·견적 줄·페이먼트·법인카드 사용·직원·협력업체·클라이언트·법인카드·비용 분류. 새 인트라넷에서 시험으로 만들거나 고친 것은 사라진다(새로 만든 비용 분류 포함). 그 뒤 구버전(cafe24) 자료를 다시 넣는다 |
-| 모두 지워짐 | 이월(`app_project_carry`), 회계 원장 대조표(`app_ledger`), 지급예정일(`app_payment_due`), 페이먼트에 나눠 둔 계좌(`app_payment_account`), 지급희망일 사유(`app_payment_note`), 결재·메일·가져오기 기록, 번호 발급 기록. 시험 자료의 번호에 붙은 값이라 남기면 다른 자료에 잘못 붙는다(목록은 `src/lib/cutover.ts`의 `CUTOVER_WIPE`) |
+| 모두 지워짐 | 이월(`app_project_carry`), 회계 원장 대조표(`app_ledger`), 지급예정일(`app_payment_due`), 페이먼트에 나눠 둔 계좌(`app_payment_account`), 지급희망일 사유(`app_payment_note`), 확정 금액·세금 식 바꾸기 전 금액·결재란 이름(`app_payment_amount`·`app_payment_calc`·`app_payment_sign`), 결재·메일·가져오기 기록, 번호 발급 기록. 시험 자료의 번호에 붙은 값이라 남기면 다른 자료에 잘못 붙는다(목록은 `src/lib/cutover.ts`의 `CUTOVER_WIPE`, 페이먼트에 붙는 표는 `src/lib/paymentTables.ts`) |
 
 순서:
 
 1. 예전 인트라넷과 새 인트라넷 입력을 모두 멈춘다. 예약한 때부터 「끝남」까지 새 인트라넷은 저장을 받지 않는다(로그인·조회·예약 취소만 됨).
-2. **20분 이상** 기다린다(마지막 입력이 버킷까지 올라오고 한 번 반영되는 시간). 급하면 옛 EC2 브라우저 터미널에서 `sudo /usr/local/sbin/plant8-intranet-sync`를 실행해 「완료」 또는 「변경 없음」을 확인한다.
+2. **20분 이상** 기다린다(마지막 입력이 버킷까지 올라오고 한 번 반영되는 시간). 옛 EC2 브라우저 터미널에서 `sudo rm -f /var/lib/plant8-intranet-sync/last.sha256 && sudo /usr/local/sbin/plant8-intranet-sync`를 실행해 「올림」을 확인한다(바뀐 것이 없어도 새로 올린다. 버킷은 이틀 지난 덤프를 지우므로 휴일 뒤에는 꼭 한다).
 3. 관리팀 계정으로 **시스템 설정 > 자료 가져오기·전환**에서 지워질 건수를 확인하고, 확인 칸에 「전환」을 적어 「전환 예약」을 누른다. 시작 전에는 같은 화면에서 취소할 수 있다.
-4. 다음 자동 가져오기 회차(매시 5·20·35·50분)가 실행한다: Cloud SQL 백업 → 통째로 바꾸기·지문 대조 → 비밀번호 맞추기 → 위 표의 기록 비우기 → 구버전 자료 다시 넣기 → 상태 「끝남」.
-5. 화면의 상태가 「끝남」이 되면 새 인트라넷 입력을 시작한다. 「실패」면 이유가 화면에 보이고 다시 예약할 수 있다(직전 백업 있음). 구버전 자료 파일(버킷 `cafe24/import.sql.keep`)이 없으면 아무것도 바꾸지 않고 실패로 끝난다.
+4. 자동 가져오기 회차(매시 5·20·35·50분)가 실행한다. 예약 뒤에 올라온 예전 인트라넷 덤프가 없으면 예약 뒤 30분까지 기다린다(마지막 입력이 늦게 올라오는 경우). 덤프를 따로 받아 지문 대조(다르면 아무것도 바꾸지 않고 실패) → Cloud SQL 백업 → 통째로 바꾸기·지문 대조 → 비밀번호 맞추기 → 위 표의 기록 비우기 → 구버전 자료 다시 넣기 → 상태 「끝남」.
+5. 화면의 상태가 「끝남」이 되면 새 인트라넷 입력을 시작한다. 「실패」면 아무것도 바뀌지 않은 것이고 이유가 화면에 보이며 다시 예약할 수 있다. 「멈춤」이면 자료를 바꾸던 중에 멈춘 것이라(작업 한도 60분 초과 등) 저장을 계속 막아 두므로 다시 예약해 끝낸다(직전 백업 있음). 멈춘 동안 자동 가져오기도 하지 않는다. 구버전 자료 파일(버킷 `cafe24/import.sql.keep`)이 없으면 아무것도 바꾸지 않고 실패로 끝난다.
 6. `bash deploy/stop-sync.sh <PROJECT_ID>`로 스케줄러와 EC2 cron을 지운다. 지우지 않아도 그 뒤 회차는 "전환이 끝나 자동 가져오기를 하지 않습니다"만 남기고 끝난다.
 
 화면을 쓸 수 없을 때만 Cloud Shell에서 `bash deploy/cutover.sh <PROJECT_ID>`를 쓴다(1·2번을 한 뒤 실행. 4번과 6번을 바로 한다). 이미 「끝남」인 뒤에 다시 실행하면 멈춘다(전환 뒤 입력한 자료를 덮지 않게).
 
-비밀번호: 새 인트라넷에서 바꾼 비밀번호는 그대로 둔다. 새로 생긴 직원과, 마지막 가져오기 뒤 예전 인트라넷에서 비밀번호를 바꾼 직원만 예전 것으로 맞춘다. 업체 계좌는 `app_partner_account`를 그대로 두고 예전 한 칸(`fone_partners.account_number`)을 그 값으로 맞춘다(시험으로 만든 업체의 값은 치움). 예약·진행 상태는 `app_cutover` 표(한 줄)에 있다.
+비밀번호: 새 인트라넷에서 바꾼 비밀번호는 그대로 둔다. 새로 생긴 직원과, 마지막 가져오기 뒤 예전 인트라넷에서 비밀번호를 바꾼 직원만 예전 것으로 맞춘다. 업체 계좌는 새 인트라넷에서 고친 것(마지막 가져오기 기준과 다른 것, 새 인트라넷에서 만든 업체)만 `app_partner_account` 값을 두고 예전 한 칸(`fone_partners.account_number`)도 그 값으로 맞춘다. 고치지 않은 업체는 예전 인트라넷의 마지막 값을 따른다(그 사이 예전 쪽에서 바뀐 계좌를 옛 값으로 되돌리지 않게). 시험으로 만든 업체의 값은 치운다. 예약·진행 상태는 `app_cutover` 표(한 줄)에 있다.
 
 ## 구버전(cafe24) 2025·2026 자료
 

@@ -57,3 +57,22 @@ export const showDate = (v: string | null | undefined) => showStamp(v, false);
 /** 글 안의 날짜를 모두 점 표기로: "2026-04-06-2026-04-07" · "2026.4.6" → "2026.04.06-2026.04.07" (행사일처럼 기간이 섞인 칸) */
 export const showDates = (v: string | null | undefined) =>
   String(v ?? "").replace(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/g, (_, y, m, d) => stamp(y, m, d));
+
+/* ───── 지금 시각(대한민국 시간) — 한 곳에서만 계산한다 ───── */
+
+/** 대한민국 시간으로 옮긴 Date. 연·월·일은 getUTC…로 읽는다 */
+const kstShift = (d: Date) => new Date(d.getTime() + 9 * 3600 * 1000);
+
+/** 한국 시간 "YYYY-MM-DD HH:MM:SS" (옛 시스템이 쓰던 형식) */
+export function nowKst(d: Date = new Date()): string {
+  return kstShift(d).toISOString().slice(0, 19).replace("T", " ");
+}
+/** 한국 시간 기준 올해 */
+export function kstYear(d: Date = new Date()): number {
+  return kstShift(d).getUTCFullYear();
+}
+/** 한국 시간 기준 오늘, 옛 형식 "2026.12.16" */
+export function kstTodayDot(d: Date = new Date()): string {
+  const k = kstShift(d);
+  return dotOf({ y: k.getUTCFullYear(), m: k.getUTCMonth() + 1, d: k.getUTCDate() });
+}

@@ -28,7 +28,24 @@ export function typedAmount(s: string, neg = false): number {
   return (t.startsWith("-") ? -1 : 1) * Number(d);
 }
 
-export const fmtAmount = (n: number | null | undefined) => (Number.isFinite(Number(n)) ? Number(n).toLocaleString("ko-KR") : "");
+/** 계산된 금액을 쉼표 넣어 보인다. 빈 값·읽을 수 없는 값은 0 */
+export const fmtAmount = (n: number | null | undefined) => (Number(n) || 0).toLocaleString("ko-KR");
+
+/**
+ * 저장된 금액(숫자 칸이나 옛 글자 칸)을 화면에 보인다. 소수점 뒤는 버린다: 옛 자료 "1000.50"이 100,050으로 보이지 않게.
+ * 읽을 수 없으면 빈 글자.
+ */
+export const won = (v: number | string | null | undefined) => {
+  // 글자 칸은 처음 나오는 숫자 덩어리만 읽는다 (toInt 와 같은 규칙. 점검 B-13)
+  const n = typeof v === "number" ? Math.trunc(v) : parseInt(/-?\d+/.exec(String(v ?? "").replace(/[,\s]/g, ""))?.[0] ?? "", 10);
+  return Number.isFinite(n) ? n.toLocaleString("ko-KR") : "";
+};
+
+/** 차이 금액: −12,210,000 · +70,000,000 · 0 (마이너스는 모든 화면에서 같은 글자 −) */
+export function signedAmount(n: number): string {
+  if (!n) return "0";
+  return (n < 0 ? "−" : "+") + Math.abs(n).toLocaleString("ko-KR");
+}
 
 /** 적는 대로 쉼표를 다시 넣는다. 금액으로 읽을 수 없는 글자는 적은 그대로 둔다(저장은 막힌다) */
 export function tidyAmount(raw: string, neg = false): string {
@@ -46,12 +63,16 @@ export function readAmount(raw: unknown): number | null {
   return /^-?\d+$/.test(s) ? Number(s) : NaN;
 }
 
-/** DB에 저장된 값(옛 자료는 글자 칸에 쉼표와 함께 들어 있다)을 숫자로. 읽을 수 없으면 0 */
+/**
+ * DB에 저장된 값(옛 자료는 글자 칸에 쉼표와 함께 들어 있다)을 숫자로. 읽을 수 없으면 0.
+ * 쉼표·띄어쓰기를 뗀 뒤 처음 나오는 숫자 덩어리만 읽는다 (점검 B-13: 예전엔 숫자를 모두 이어 붙여
+ * 「22,629,017(카결 28,999,000)」이 2262901728999000이 됐다). 「1,000원」「₩1,000」도 1000.
+ */
 export function toInt(v: unknown): number {
   if (typeof v === "number") return Number.isFinite(v) ? Math.trunc(v) : 0;
-  const t = String(v ?? "").replace(/[^0-9-]/g, "");
-  if (!t || t === "-") return 0;
-  const n = parseInt(t, 10);
+  const hit = /-?\d+/.exec(String(v ?? "").replace(/[,\s]/g, ""));
+  if (!hit) return 0;
+  const n = parseInt(hit[0], 10);
   return Number.isFinite(n) ? n : 0;
 }
 
@@ -74,3 +95,13 @@ export function leadingAmount(v: string): number {
   const n = parseInt(hit[1].replace(/,/g, ""), 10);
   return Number.isFinite(n) ? n : 0;
 }
+
+/* ───── 금액 상한 — 저장 칸의 크기에서 정한다(한 곳에서만 바꾼다) ───── */
+/** 사전견적 금액: fone_project.project_quotation decimal(10,0) */
+export const MAX_QUOTATION = 9_999_999_999;
+/** 실행가 한 줄(단가·실행가·단가×수량×일수): QUOTATION_LINE decimal(15,0) 안에서 한 줄 100억 미만으로 받는다 */
+export const MAX_LINE = 9_999_999_999;
+/** 회계 원장 한 칸: app_ledger bigint 안에서 1조 미만으로 받는다 */
+export const MAX_LEDGER = 999_999_999_999;
+/** 그 밖의 금액(지급 금액·공급가·세액·계산식 결과): bigint 이고, 화면 숫자 계산이 정확한 범위(약 9천조) 안 */
+export const MAX_BIG = 999_999_999_999_999;

@@ -1,6 +1,8 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { isMgmt, type Member } from "../roles";
-import { composeName, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
+import { projectLocked } from "../rules";
+import { activeSql, memberSeesProjectSql, seeProjectWhere } from "../roleSql";
+import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
 import { audit } from "../audit";
 import { yearList } from "../settingsRules";
@@ -9,6 +11,7 @@ import { FormError } from "../form";
 import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 import { leadingAmount } from "../carryRules";
 import { yearSql } from "./extraTables";
+import { NATIVE_ID_START } from "../paymentTables";
 
 export { leadingAmount };
 
@@ -85,10 +88,8 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   const [from, to] = orderRange(parseYmd(f.start_date), parseYmd(f.end_date), cmpYmd);
   if (from) (w.push(`${a}project_edate >= ?`), p.push(isoOf(from)));
   if (to) (w.push(`${a}project_edate <= ?`), p.push(`${isoOf(to)} 23:59:59`));
-  if (!isMgmt(m)) {
-    w.push(`((${a}team = ? AND ${a}subteam = ?) OR ${a}common_project = 'common')`);
-    p.push(m.neo_team ?? "", m.neo_subteam ?? "");
-  }
+  const see = seeProjectWhere(a, m);
+  if (see) (w.push(see.sql), p.push(...see.params));
   return { sql: w.join(" AND "), params: p };
 }
 
@@ -96,9 +97,8 @@ function where(f: ProjectFilter, m: Member, alias = "") {
 export type ProjectRow = Project & { expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number };
 
 /** 등록자가 차단됐거나 이 프로젝트를 볼 수 없게 됐는가 (roles.canSeeProject 와 같은 조건) */
-const WRITER_GONE = `NOT EXISTS (SELECT 1 FROM fone_member w WHERE w.neo_id = p.writeid AND (w.neo_auth IS NULL OR w.neo_auth <> 0)
-  AND (TRIM(COALESCE(w.neo_team, '')) = '경영관리' OR TRIM(COALESCE(p.common_project, '')) = 'common'
-    OR (TRIM(COALESCE(w.neo_team, '')) = TRIM(COALESCE(p.team, '')) AND TRIM(COALESCE(w.neo_subteam, '')) = TRIM(COALESCE(p.subteam, '')))))`;
+const WRITER_GONE = `NOT EXISTS (SELECT 1 FROM fone_member w WHERE w.neo_id = p.writeid AND ${activeSql("w.")}
+  AND ${memberSeesProjectSql("w.", "p.")})`;
 
 export const writerGone = async (proNum: number) =>
   Number((await one<{ g: number }>(`SELECT ${WRITER_GONE} AS g FROM fone_project p WHERE p.pro_num = ?`, [proNum]))?.g ?? 0) === 1;
@@ -107,7 +107,7 @@ export const ledgerCount = async (proNum: number) =>
   Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_ledger WHERE pro_num = ?", [proNum]))?.n ?? 0);
 
 /** 행사명 앞의 [번호] (목록 번호 칸과 같은 규칙: 숫자 3자리 이상) */
-const CODE_RE = "'^[[:space:]]*\\\\[[0-9]{3,}\\\\][[:space:]]*'";
+const CODE_RE = LIST_CODE_SQL;
 /** 목록 머리글 정렬: 칸 이름 → 정렬 식. 화면에 보이는 값과 같은 것으로 정렬한다. */
 export const PROJECT_SORT: Record<string, string> = {
   code: `CAST(NULLIF(REGEXP_REPLACE(REGEXP_SUBSTR(p.project_name, ${CODE_RE}), '[^0-9]', ''), '') AS UNSIGNED)`,
@@ -229,12 +229,20 @@ export async function issuedMax(prefix: string, db: Db = pool()): Promise<number
   return kept === null ? live : Math.max(live, kept);
 }
 
+/** 자동 채번이 낼 수 있는 번호인가: YY+3자리이거나, 그 해 번호가 YY999까지 찬 뒤의 긴 번호 (maxCodeForYear 와 같은 규칙) */
+async function autoNumbered(code: string, db: Db): Promise<boolean> {
+  if (!/^\d{5,9}$/.test(code)) return false;
+  if (code.length === 5) return true;
+  const prefix = code.slice(0, 2);
+  return Number((await issuedMax(prefix, db)) ?? 0) >= Number(`${prefix}999`);
+}
+
 /** 번호를 내줬거나(등록·복사) 번호가 있던 프로젝트를 지울 때 발번 기록을 올린다 */
 export async function markIssued(code: string, db: Db = pool()) {
   if (!/^\d{5,9}$/.test(code)) return;
   await exec(
-    `INSERT INTO app_project_code_seq (prefix, last_no, updated_at) VALUES (?,?,?)
-     ON DUPLICATE KEY UPDATE last_no = GREATEST(last_no, VALUES(last_no)), updated_at = VALUES(updated_at)`,
+    `INSERT INTO app_project_code_seq (prefix, last_no, updated_at) VALUES (?,?,?) AS new_row
+     ON DUPLICATE KEY UPDATE last_no = GREATEST(app_project_code_seq.last_no, new_row.last_no), updated_at = new_row.updated_at`,
     [code.slice(0, 2), Number(code), nowKst()],
     db,
   );
@@ -272,26 +280,11 @@ const INSERT_SQL = `INSERT INTO fone_project (writeid, client, client_kor, clien
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
 
 /** 번호 잠금 안에서 일을 한다. 두 사람이 동시에 등록해도 번호가 겹치지 않는다. */
-async function withCodeLock<T>(fn: (conn: import("mysql2/promise").PoolConnection) => Promise<T>): Promise<T> {
-  const conn = await pool().getConnection();
-  try {
-    const lock = await one<{ ok: number }>("SELECT GET_LOCK('plant8_project_code', 10) ok", [], conn);
-    if (Number(lock?.ok) !== 1) throw new FormError("다른 사람이 프로젝트를 등록하는 중이라 번호를 정하지 못했습니다. 잠시 뒤 다시 저장해 주세요.");
-    try {
-      await conn.beginTransaction();
-      const out = await fn(conn);
-      await conn.commit();
-      return out;
-    } catch (e) {
-      await conn.rollback();
-      throw e;
-    } finally {
-      await one("SELECT RELEASE_LOCK('plant8_project_code')", [], conn);
-    }
-  } finally {
-    conn.release();
-  }
-}
+const CODE_LOCK = {
+  name: "plant8_project_code",
+  busy: () => new FormError("다른 사람이 프로젝트를 등록하는 중이라 번호를 정하지 못했습니다. 잠시 뒤 다시 저장해 주세요."),
+};
+const withCodeLock = <T>(fn: (conn: import("mysql2/promise").PoolConnection) => Promise<T>) => tx(fn, CODE_LOCK);
 
 export type InvoiceItem = { money: string; date: string };
 
@@ -326,10 +319,21 @@ export async function insertProject(
  * 수정. 번호는 한 번 정해지면 바꾸지 않는다(v.code 는 보지 않는다).
  * 행사명·행사일이 바뀌면 법인카드 사용 내역에 복사해 둔 행사명·행사일도 같이 고친다.
  */
-export async function updateProject(proNum: number, v: ProjectInput, invoices: InvoiceItem[] | null = null) {
+export async function updateProject(
+  proNum: number,
+  v: ProjectInput,
+  invoices: InvoiceItem[] | null = null,
+  actor?: Member,
+  /** 같은 트랜잭션 안에서 함께 할 일 (이월 표시 지우기 등. 점검 B-15) */
+  alsoDo?: (c: Db) => Promise<void>,
+): Promise<{ reopened: boolean }> {
   const d = projectDates(v.start_date, v.end_date);
-  await tx(async (c) => {
-    const cur = await getProject(proNum, c);
+  return tx(async (c) => {
+    const cur = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
+    if (!cur) throw new FormError("그사이 지워진 프로젝트입니다.");
+    // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다 (검토 12-16)
+    if (actor && !isMgmt(actor) && projectLocked(cur))
+      throw new FormError("그사이 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
     const code = listCode(cur?.project_name).code;
     const name = composeName(code, listCode(v.project_name).rest);
@@ -351,8 +355,19 @@ export async function updateProject(proNum: number, v: ProjectInput, invoices: I
       proNum,
     ], c);
     if (invoices) await updateInvoices(proNum, invoices, c);
+    if (alsoDo) await alsoDo(c);
+    // 팀장이 본 내용(계산서 말고)이 바뀌었으면 팀장 승인을 푼다 (A-06)
+    const changed = !!cur && !!after && CONTENT_COLS.some((k) => String(cur[k] ?? "").trim() !== String(after[k] ?? "").trim());
+    return { reopened: changed && !!actor && (await reopenLeaderReview(proNum, actor, "프로젝트 내용 수정", c)) };
   });
 }
+
+/** 팀장이 승인할 때 보는 프로젝트 내용 칸 (계산서·승인 칸 빼고) */
+const CONTENT_COLS = [
+  // client_kor 는 저장할 때마다 업체 목록의 지금 이름으로 다시 적혀 내용 변경으로 보지 않는다 (client 코드로 본다)
+  "client", "client_name", "team", "subteam", "project_quotation", "project_place", "project_target", "project_name",
+  "po_gbn", "po_number", "description", "common_project", "project_date", "project_edate",
+] as const satisfies readonly (keyof Project)[];
 
 /**
  * 프로젝트 복사 (옛 get_project_copy): 내용과 견적 줄을 새 프로젝트로 복사한다.
@@ -430,19 +445,45 @@ export async function childCounts(proNum: number) {
  * 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다.
  * 지급요청·법인카드가 하나도 없는 프로젝트의 견적 줄은 함께 지운다 (U-17: 잘못 만든 복사본을 줄 하나씩 지우지 않게).
  */
-export const deleteProject = async (proNum: number) => {
+export const deleteProject = async (proNum: number, guard?: { ledgerOk: boolean; recheck: (p: Project, lines: number) => string | null }) => {
   return tx(async (c) => {
+    if (guard) await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     const cur = await getProject(proNum, c);
+    if (guard) {
+      // 화면에서 확인한 뒤 지우기 전 사이에 승인요청·페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 셈. 검토 12-16)
+      if (!cur) throw new FormError("이미 삭제된 프로젝트입니다.");
+      const n = async (sql: string) => Number((await one<{ n: number }>(`${sql} FOR SHARE`, [proNum], c))?.n ?? 0);
+      const why = guard.recheck(cur, await n("SELECT COUNT(*) n FROM QUOTATION_LINE WHERE pro_num = ?"));
+      if (why) throw new FormError(`그사이 바뀌어 삭제하지 않았습니다. ${why}`);
+      const pays = await n("SELECT COUNT(*) n FROM QUOTATION_PAYMENT WHERE pro_num = ?");
+      const cards = await n("SELECT COUNT(*) n FROM CARD_USED WHERE event_num = ?");
+      if (pays || cards) throw new FormError(`그사이 페이먼트 ${pays}건, 법카 ${cards}건이 생겨 삭제하지 않았습니다. 먼저 정리해 주세요.`);
+      if (!guard.ledgerOk && (await n("SELECT COUNT(*) n FROM app_ledger WHERE pro_num = ?")))
+        throw new FormError("그사이 회계 원장 대조표에 적혀 삭제하지 않았습니다. 관리팀만 삭제할 수 있습니다.");
+    }
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum], c);
-    await markIssued(splitCode(cur?.project_name).code, c);
+    // 자동 번호 꼴(YY+3자리, 999를 넘긴 해의 그 뒤 번호)만 발번 기록에 남긴다. 손으로 적은 6자리 번호를 남기면
+    // 다음 자동 번호가 그 번호 뒤로 뛴다 (점검 B-14)
+    const { code } = splitCode(cur?.project_name);
+    if (await autoNumbered(code, c)) await markIssued(code, c);
     // 이월 표시와 대조표에 적은 값도 함께 지운다(번호는 다시 쓰이지 않는다)
     await exec("DELETE FROM app_project_carry WHERE pro_num = ?", [proNum], c);
     await exec("DELETE FROM app_ledger WHERE pro_num = ?", [proNum], c);
+    // 예전 인트라넷 번호의 프로젝트는 지웠다고 바로 적는다. 다음 가져오기 전에 전환하면 되살아나지 않게 (검토 12-16)
+    if (cur && proNum < NATIVE_ID_START)
+      await exec("INSERT IGNORE INTO app_project_gone (pro_num, project_name, noted_at) VALUES (?, LEFT(?, 500), ?)", [proNum, cur.project_name ?? "", nowKst()], c);
     return exec("DELETE FROM fone_project WHERE pro_num = ?", [proNum], c);
   });
 };
 
 const FLAG = { manager: "confirm_manager", leader: "confirm_kuckjang", admin: "confirm_admin", ceo: "confirm_ceo" } as const;
+/** 각 승인이 서려면 앞 단계가 어떠해야 하는가 (rules.projectActions 와 같은 조건) */
+const BEFORE: Record<keyof typeof FLAG, string> = {
+  manager: "",
+  leader: "AND confirm_manager = 'Y' AND COALESCE(confirm_admin, '') <> 'Y'",
+  admin: "AND confirm_manager = 'Y' AND confirm_kuckjang = 'Y'",
+  ceo: "AND confirm_admin = 'Y'",
+};
 
 /**
  * 승인 한 단계. 이미 누가 눌러 처리된 단계면 false (두 번 눌러도 기록이 두 번 남지 않는다).
@@ -451,7 +492,8 @@ const FLAG = { manager: "confirm_manager", leader: "confirm_kuckjang", admin: "c
 export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, alsoLeader = false): Promise<boolean> {
   return tx(async (c) => {
     const col = FLAG[step];
-    const r = await exec(`UPDATE fone_project SET ${col} = 'Y' WHERE pro_num = ? AND (${col} IS NULL OR ${col} <> 'Y')`, [proNum], c);
+    // 앞 단계가 그대로일 때만 (점검 B-11: 대표 승인 취소·내용 수정으로 앞 단계가 풀린 순간에 들어온 승인은 받지 않는다)
+    const r = await exec(`UPDATE fone_project SET ${col} = 'Y' WHERE pro_num = ? AND (${col} IS NULL OR ${col} <> 'Y') ${BEFORE[step]}`, [proNum], c);
     if (!r.affectedRows) return false;
     await logApproval("project", proNum, proNum, step, actor, "", c);
     if (alsoLeader) {
@@ -461,6 +503,43 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
     return true;
   });
 }
+
+/**
+ * 견적 줄을 고치기 전에 프로젝트 행을 잠그고 승인 상태를 다시 본다 (점검 B-11). 화면에서 본 뒤 그사이 관리팀·대표 승인이 났으면 고치지 않는다.
+ * 같은 트랜잭션 안에서 부른다. 관리팀 승인(setProjectFlag)은 이 잠금이 풀린 뒤에 돌아, 고친 내용을 보지 못한 채 승인되지 않는다.
+ */
+export async function lockOpenProject(proNum: number, db: Db): Promise<void> {
+  const p = await one<{ confirm_admin: string | null; confirm_ceo: string | null }>(
+    "SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE",
+    [proNum],
+    db,
+  );
+  if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
+  if ((p.confirm_admin ?? "").trim() === "Y" || (p.confirm_ceo ?? "").trim() === "Y")
+    throw new FormError("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+}
+
+/**
+ * 점검 A-06 (사용자 결정 2026-12-16 「고치면 승인 풀림」): 팀장 승인 뒤, 관리팀 승인 전에 프로젝트 내용이나 견적 줄을 고치면
+ * 팀장 승인을 풀어 팀장이 고친 내용으로 다시 보게 한다. 승인요청은 그대로라 팀장 결재 대기로 돌아간다.
+ * 관리팀·대표 승인이 난 뒤에는 줄이 잠겨 있고, 경영관리가 고치는 계산서 등은 이 단계를 되돌리지 않는다.
+ * 같은 트랜잭션 안에서 부른다. 승인을 풀었으면 true.
+ */
+export async function reopenLeaderReview(proNum: number, actor: Member, what: string, db: Db): Promise<boolean> {
+  const r = await exec(
+    `UPDATE fone_project SET confirm_kuckjang = 'N'
+      WHERE pro_num = ? AND confirm_manager = 'Y' AND confirm_kuckjang = 'Y'
+        AND COALESCE(confirm_admin, '') <> 'Y' AND COALESCE(confirm_ceo, '') <> 'Y'`,
+    [proNum],
+    db,
+  );
+  if (!r.affectedRows) return false;
+  await logApproval("project", proNum, proNum, "reopen", actor, what, db);
+  return true;
+}
+
+/** 팀장 승인을 풀었을 때 저장 완료 문구 뒤에 붙이는 안내 */
+export const REOPEN_NOTE = " 팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풀었습니다. 팀장이 다시 승인해야 관리팀으로 넘어갑니다.";
 
 export async function resetProjectFlags(proNum: number, actor: Member, reason = ""): Promise<boolean> {
   return tx(async (c) => {
@@ -526,13 +605,14 @@ const APPROVAL_STEP: Record<string, { action: string; label: string }> = {
   admin: { action: "승인", label: "관리팀 승인" },
   ceo: { action: "승인", label: "대표 승인" },
   ceoCancel: { action: "승인취소", label: "대표가 승인을 모두 취소" },
+  reopen: { action: "승인취소", label: "팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풂" },
   request: { action: "승인요청", label: "지급 승인요청" },
   leaderApprove: { action: "승인", label: "팀장 승인" },
   adminApprove: { action: "승인", label: "관리팀 승인" },
   ceoApprove: { action: "승인", label: "대표 승인" },
   leaderReject: { action: "반려", label: "팀장 반려" },
   adminReject: { action: "반려", label: "관리팀 반려" },
-  ceoReset: { action: "반려", label: "대표 리셋(반려)" },
+  ceoReset: { action: "반려", label: "대표 반려" },
 };
 
 export const approvalLog = (target: "project" | "payment", num: number) =>

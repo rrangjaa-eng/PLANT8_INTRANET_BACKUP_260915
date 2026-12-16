@@ -79,8 +79,8 @@ export async function getLedger(year: number, proNum: number, db: Db = pool()): 
 
 export async function saveLedger(year: number, proNum: number, v: LedgerValue, actor: Member, db: Db = pool()) {
   await exec(
-    `INSERT INTO app_ledger (pro_num, year, sales, cost, memo, by_id, by_name, updated_at) VALUES (?,?,?,?,?,?,?,?)
-     ON DUPLICATE KEY UPDATE sales = VALUES(sales), cost = VALUES(cost), memo = VALUES(memo), by_id = VALUES(by_id), by_name = VALUES(by_name), updated_at = VALUES(updated_at)`,
+    `INSERT INTO app_ledger (pro_num, year, sales, cost, memo, by_id, by_name, updated_at) VALUES (?,?,?,?,?,?,?,?) AS new_row
+     ON DUPLICATE KEY UPDATE sales = new_row.sales, cost = new_row.cost, memo = new_row.memo, by_id = new_row.by_id, by_name = new_row.by_name, updated_at = new_row.updated_at`,
     [proNum, year, v.sales, v.cost, v.memo.slice(0, 300), actor.neo_id, actor.neo_name, nowKst()],
     db,
   );

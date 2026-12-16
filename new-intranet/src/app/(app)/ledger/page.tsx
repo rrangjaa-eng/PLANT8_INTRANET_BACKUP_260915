@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { requireMgmt } from "@/lib/session";
-import { qs, sp, won } from "@/lib/form";
-import { showDates } from "@/lib/dates";
+import { qs, sp } from "@/lib/form";
+import { signedAmount, won } from "@/lib/money";
+import { kstTodayDot, kstYear, showDates } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { ledgerCalc, salesByBasis, signed, yearOfDate, type LedgerCalc } from "@/lib/carryRules";
+import { ledgerCalc, salesByBasis, yearOfDate, type LedgerCalc } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { findForLedger, LEDGER_FIND_MAX, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
 import { parseInvoices, projectYears } from "@/lib/repo/projects";
@@ -46,8 +47,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
   const me = await requireMgmt();
   const canEdit = isAdminTeam(me);
   const q = sp(await searchParams);
-  const now = new Date(Date.now() + 9 * 3600e3);
-  const thisYear = now.getUTCFullYear();
+  const thisYear = kstYear();
   // 주소로 들어온 해는 년도 칸에 없어도 그 해를 보여 준다 (말없이 올해로 돌아가지 않게)
   const [years, st] = await Promise.all([projectYears(thisYear, q.year), getSettings()]);
   const year = years.includes(q.year) ? Number(q.year) : thisYear;
@@ -64,7 +64,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
   const [rows, found] = await Promise.all([listLedger(year, search), find ? findForLedger(year, find) : Promise.resolve([] as LedgerRow[])]);
   const lines: Line[] = rows.map((r) => ({ r, c: calcOf(r, year), ...listCode(r.project_name) }));
   const back = "/ledger" + qs({ year, search });
-  const today = `${thisYear}.${String(now.getUTCMonth() + 1).padStart(2, "0")}.${String(now.getUTCDate()).padStart(2, "0")}`;
+  const today = kstTodayDot();
   const head = (
     <thead>
       <tr>
@@ -90,8 +90,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
             {lines.map((l) => (
               <tr key={l.r.pro_num}>
                 <td>{l.code || "-"}</td><td className="l">{shownName(l.r.project_name)}</td><td>{showDates(l.r.project_date)}</td>
-                <td className="n">{won(l.c.sysSales)}</td><td className="n">{amt(l.r.sales)}</td><td className="n">{l.c.salesDiff === null ? "" : signed(l.c.salesDiff)}</td>
-                <td className="n">{won(l.c.sysCost)}</td><td className="n">{amt(l.r.cost)}</td><td className="n">{l.c.costDiff === null ? "" : signed(l.c.costDiff)}</td>
+                <td className="n">{won(l.c.sysSales)}</td><td className="n">{amt(l.r.sales)}</td><td className="n">{l.c.salesDiff === null ? "" : signedAmount(l.c.salesDiff)}</td>
+                <td className="n">{won(l.c.sysCost)}</td><td className="n">{amt(l.r.cost)}</td><td className="n">{l.c.costDiff === null ? "" : signedAmount(l.c.costDiff)}</td>
                 <td className="l">{[...l.c.reasons.map((x) => `${x.label} (${x.detail})`), l.r.memo ? `비용: ${l.r.memo}` : ""].filter(Boolean).join(" / ")}</td>
               </tr>
             ))}
@@ -179,10 +179,10 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                 <td className="nowrap">{showDates(l.r.project_date)}</td>
                 <td className="n"><Sys v={l.c.sysSales} l={l} /></td>
                 <td className="n">{canEdit ? <><input type="hidden" name="pro" value={l.r.pro_num} form="ledger-all" /><input type="hidden" name={`was_${l.r.pro_num}`} value={`${l.r.sales === null ? "" : Number(l.r.sales)}|${l.r.cost === null ? "" : Number(l.r.cost)}|${l.r.memo}`} form="ledger-all" /><MoneyInput name={`sales_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.sales} allowNegative size={13} aria-label={`${l.rest} 회계 원장 매출`} /></> : amt(l.r.sales)}</td>
-                <td className={diffCls(l.c.salesDiff)}>{l.c.salesDiff === null ? "" : signed(l.c.salesDiff)}</td>
+                <td className={diffCls(l.c.salesDiff)}>{l.c.salesDiff === null ? "" : signedAmount(l.c.salesDiff)}</td>
                 <td className="n"><Sys v={l.c.sysCost} l={l} /></td>
                 <td className="n">{canEdit ? <MoneyInput name={`cost_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.cost} allowNegative size={13} aria-label={`${l.rest} 회계 원장 비용`} /> : amt(l.r.cost)}</td>
-                <td className={diffCls(l.c.costDiff)}>{l.c.costDiff === null ? "" : signed(l.c.costDiff)}</td>
+                <td className={diffCls(l.c.costDiff)}>{l.c.costDiff === null ? "" : signedAmount(l.c.costDiff)}</td>
                 <td className="wrap why">
                   {l.c.reasons.map((x, i) => <div key={i} className="reason"><span className={x.label === "설명 안 된 차이" || x.label === "이월 전 발행(선수금) 미반영" ? "chip warn" : "chip info"}>{x.label}</span> {x.detail}</div>)}
                   {canEdit ? (
@@ -240,12 +240,12 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
         <dl className="basis-sum">
           <div><dt>행사일 기준 매출</dt><dd>{won(basis.event)}</dd><dd className="sub">{year}년 프로젝트 {basis.eventCount.toLocaleString()}건의 계산서 합계</dd></div>
           <div><dt>계산서 발행일 기준 매출</dt><dd>{won(basis.issue)}</dd><dd className="sub">{year}년에 발행한 계산서 · 프로젝트 {basis.issueCount.toLocaleString()}건</dd></div>
-          <div><dt>차이 (발행일 − 행사일)</dt><dd className={basisDiff ? (basisDiff < 0 ? "minus" : "plus") : ""}>{signed(basisDiff)}</dd></div>
+          <div><dt>차이 (발행일 − 행사일)</dt><dd className={basisDiff ? (basisDiff < 0 ? "minus" : "plus") : ""}>{signedAmount(basisDiff)}</dd></div>
         </dl>
         {(basis.undated > 0 || basis.mismatches.length > 0) && (
           <p className="muted">
             {basis.undated > 0 && `발행일이 없는 계산서 ${basis.undated.toLocaleString()}건은 행사한 해에 발행한 것으로 계산했습니다. `}
-            {basis.mismatches.length > 0 && `계산서 줄 금액의 합이 저장된 계산서 합계와 다른 프로젝트가 ${basis.mismatches.length.toLocaleString()}건 있습니다${basis.rounding !== 0 ? ` (모두 더해 ${signed(basis.rounding)})` : " (서로 상쇄되어 합은 같음)"}.`}
+            {basis.mismatches.length > 0 && `계산서 줄 금액의 합이 저장된 계산서 합계와 다른 프로젝트가 ${basis.mismatches.length.toLocaleString()}건 있습니다${basis.rounding !== 0 ? ` (모두 더해 ${signedAmount(basis.rounding)})` : " (서로 상쇄되어 합은 같음)"}.`}
           </p>
         )}
         {basis.mismatches.length > 0 && (
@@ -260,7 +260,7 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
                       <td className="nowrap code">{listCode(m.name).code || "-"}</td>
                       <td className="wrap name"><Link href={`/projects/${m.pro_num}/edit`}>{shownName(m.name)}</Link></td>
                       <td className="n">{won(m.lines)}</td><td className="n">{won(m.total)}</td>
-                      <td className={m.diff < 0 ? "n minus" : "n plus"}>{signed(m.diff)}</td>
+                      <td className={m.diff < 0 ? "n minus" : "n plus"}>{signedAmount(m.diff)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -282,7 +282,7 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
                 <td className="nowrap">{g.projYear ?? "-"}</td>
                 <td className="nowrap"><span className="chip info">{g.label}</span></td>
                 <td className="wrap l">{g.detail}</td>
-                <td className={g.effect < 0 ? "n minus" : "n plus"}>{signed(g.effect)}</td>
+                <td className={g.effect < 0 ? "n minus" : "n plus"}>{signedAmount(g.effect)}</td>
               </tr>
             ))}
             {!basis.gaps.length && <tr><td colSpan={6} className="c muted">{year}년은 두 기준의 매출이 같습니다.</td></tr>}

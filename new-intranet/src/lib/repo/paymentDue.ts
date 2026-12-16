@@ -16,8 +16,8 @@ export async function saveDue(payNum: number, iso: string, actor: Pick<Member, "
     return;
   }
   await exec(
-    `INSERT INTO app_payment_due (pay_num, due_date, updated_by, updated_at) VALUES (?,?,?,?)
-     ON DUPLICATE KEY UPDATE due_date = VALUES(due_date), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)`,
+    `INSERT INTO app_payment_due (pay_num, due_date, updated_by, updated_at) VALUES (?,?,?,?) AS new_row
+     ON DUPLICATE KEY UPDATE due_date = new_row.due_date, updated_by = new_row.updated_by, updated_at = new_row.updated_at`,
     [payNum, iso, actor.neo_id, nowKst()],
     db,
   );

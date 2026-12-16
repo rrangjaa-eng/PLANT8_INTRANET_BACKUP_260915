@@ -5,6 +5,7 @@ import { nowKst } from "@/lib/db";
 import { showStamp } from "@/lib/dates";
 import { getSettings } from "@/lib/settings";
 import { smtpConfig } from "@/lib/mail";
+import { isMailPort, MAIL_PORTS } from "@/lib/settingsRules";
 import { memberCountBySubteam, roleHolderName } from "@/lib/repo/members";
 import { projectYears } from "@/lib/repo/projects";
 import { recentMailLog, type MailLog } from "@/lib/repo/payments";
@@ -40,7 +41,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     memberCountBySubteam(),
     roleHolderName("admin"),
     roleHolderName("ceo"),
-    recentMailLog(8).catch((): MailLog[] => []),
+    recentMailLog(8).catch((e): MailLog[] => {
+      console.warn("[settings] 메일 기록을 읽지 못해 빈 목록으로 보입니다", e);
+      return [];
+    }),
   ]);
   const smtp = smtpConfig(st);
   const inSec = (id: string) => q.sec === id;
@@ -48,7 +52,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   // 완료·오류 문구는 저장한 묶음 바로 위에 보여 준다 (긴 화면에서 찾아 올라가지 않게)
   const flashAt = (id: string) => (inSec(id) ? <Flash q={q} /> : null);
   const Section = ({ id, children }: { id: string; children: React.ReactNode }) => (
-    <section className="panel" id={id} style={{ scrollMarginTop: 8 }}>
+    <section className="panel anchor" id={id}>
       <h2>{SECTIONS.find(([k]) => k === id)?.[1]}</h2>
       {flashAt(id)}
       {children}
@@ -75,7 +79,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <p className="muted">
         관리팀만 볼 수 있는 화면입니다. 묶음마다 따로 저장하며, 저장하면 바로 적용됩니다. 누가 무엇을 바꿨는지는 「변경 기록」에 남습니다.
       </p>
-      <nav className="inline" aria-label="설정 묶음" style={{ flexWrap: "wrap", marginBottom: 10 }}>
+      <nav className="inline wrap-row mb10" aria-label="설정 묶음">
         {SECTIONS.map(([id, label]) => <a key={id} className="btn small" href={`#${id}`}>{label}</a>)}
       </nav>
 
@@ -84,12 +88,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="section" value="years" />
           <label className="label" htmlFor="st-yearFrom">목록 년도 칸 첫 해</label>
           <span>
-            <input id="st-yearFrom" name="yearFrom" type="number" min={2000} max={2100} defaultValue={st.yearFrom ?? ""} placeholder="자동" style={{ width: 110 }} />
+            <input id="st-yearFrom" name="yearFrom" type="number" min={2000} max={2100} defaultValue={st.yearFrom ?? ""} placeholder="자동" className="w110" />
             <small className="muted"> 비워 두면 프로젝트가 있는 해부터 보여 줍니다. (프로젝트가 없는 해는 건너뜁니다)</small>
           </span>
           <label className="label" htmlFor="st-yearTo">목록 년도 칸 마지막 해</label>
           <span>
-            <input id="st-yearTo" name="yearTo" type="number" min={2000} max={2100} defaultValue={st.yearTo ?? ""} placeholder="자동" style={{ width: 110 }} />
+            <input id="st-yearTo" name="yearTo" type="number" min={2000} max={2100} defaultValue={st.yearTo ?? ""} placeholder="자동" className="w110" />
             <small className="muted"> 비워 두면 해마다 저절로 내년까지 늘어납니다. 그 뒤 해라도 프로젝트가 있으면 늘 나옵니다.</small>
           </span>
           <span className="label">지금 년도 칸</span>
@@ -105,7 +109,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="section" value="teams" />
           <label className="label" htmlFor="st-teams">기획실 팀</label>
           <span>
-            <textarea id="st-teams" name="teams" rows={Math.max(5, st.teams.length + 1)} defaultValue={st.teams.join("\n")} style={{ width: 260 }} required />
+            <textarea id="st-teams" name="teams" rows={Math.max(5, st.teams.length + 1)} defaultValue={st.teams.join("\n")} className="w260" required />
             <br />
             <small className="muted">한 줄에 한 팀씩 적습니다. 적은 순서대로 고르는 칸에 나옵니다. 대표·관리팀은 고정이라 적지 않습니다.</small>
           </span>
@@ -117,7 +121,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </span>
           <Save />
         </form>
-        <form action={renameTeamAction} className="form" style={{ marginTop: 12 }}>
+        <form action={renameTeamAction} className="form mt12">
           <label className="label" htmlFor="st-team-from">팀 이름 바꾸기</label>
           <span className="inline">
             <select id="st-team-from" name="from" required defaultValue="" aria-label="이름을 바꿀 팀">
@@ -136,6 +140,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="section" value="payment" />
           <div className="full">
             <b>세금 구분과 계산식</b>
+            {st.taxRulesBroken && <p className="flash error" role="alert">저장된 세금 구분을 읽지 못해 지금은 기본 세율로 계산하고 있습니다({st.taxRulesBroken}). 아래 목록을 확인해 다시 저장해 주세요.</p>}
             <TaxRulesEditor rules={st.taxRules} />
             <small className="muted taxrules-help">
               페이먼트의 「세금」 칸에서 고르는 목록입니다. 공급가(줄의 실행가 합계)에서 지급 금액을 어떻게 낼지 구분마다 정합니다.<br />
@@ -148,13 +153,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </div>
           <label className="label" htmlFor="st-payDateReasons">지급희망일 사유</label>
           <span>
-            <textarea id="st-payDateReasons" name="payDateReasons" rows={Math.max(4, st.payDateReasons.length + 1)} defaultValue={st.payDateReasons.join("\n")} style={{ width: 260 }} />
+            <textarea id="st-payDateReasons" name="payDateReasons" rows={Math.max(4, st.payDateReasons.length + 1)} defaultValue={st.payDateReasons.join("\n")} className="w260" />
             <br />
             <small className="muted">페이먼트에 지급희망일을 적으면 이 목록에서 사유를 골라야 저장됩니다. 한 줄에 하나씩. 「{REASON_ETC}」은 끝에 늘 들어 있어 적지 않습니다.</small>
           </span>
           <label className="label" htmlFor="st-rejectReasons">반려 사유</label>
           <span>
-            <textarea id="st-rejectReasons" name="rejectReasons" rows={Math.max(4, st.rejectReasons.length + 1)} defaultValue={st.rejectReasons.join("\n")} style={{ width: 260 }} />
+            <textarea id="st-rejectReasons" name="rejectReasons" rows={Math.max(4, st.rejectReasons.length + 1)} defaultValue={st.rejectReasons.join("\n")} className="w260" />
             <br />
             <small className="muted">페이먼트를 반려할 때 이 목록에서 고릅니다. 한 줄에 하나씩. 「{REASON_ETC}」은 끝에 늘 들어 있습니다. 목록을 바꿔도 이미 남은 사유는 그대로 보입니다.</small>
           </span>
@@ -168,7 +173,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <input id="st-signCeo" name="signCeo" defaultValue={st.signCeo} maxLength={45} placeholder={ceoName || "대표 역할인 직원 없음"} />
             <small className="muted"> 비워 두면 지금 대표 역할인 직원 이름({ceoName || "없음"})을 씁니다.</small>
           </span>
-          <p className="full muted" style={{ margin: 0 }}>
+          <p className="full muted m0">
             결재란 이름은 옛 인트라넷에서 승인돼 결재 기록이 없는 페이먼트를 인쇄할 때만 쓰입니다. 한 번 열어 본 페이먼트는 그때의 이름으로 굳어, 뒤에 담당자나 이 이름을 바꿔도 지난 문서는 그대로입니다. 새 시스템에서 승인한 건은 실제 승인한 사람 이름이 들어갑니다.
           </p>
           <Save />
@@ -194,8 +199,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <input id="st-smtpHost" name="smtpHost" defaultValue={st.smtpHost} maxLength={200} placeholder="예: smtp.gmail.com" autoComplete="off" />
           <label className="label" htmlFor="st-smtpPort">포트</label>
           <span>
-            <input id="st-smtpPort" name="smtpPort" type="number" min={1} max={65535} defaultValue={st.smtpPort} style={{ width: 110 }} />
-            <small className="muted"> 보통 587 (465이면 보안 연결로 자동 전환)</small>
+            <select id="st-smtpPort" name="smtpPort" defaultValue={isMailPort(st.smtpPort) ? String(st.smtpPort) : "587"} style={{ width: 110 }}>
+              {MAIL_PORTS.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <small className="muted"> 보통 587 (465이면 보안 연결로 자동 전환){isMailPort(st.smtpPort) ? "" : ` · 저장된 포트 ${st.smtpPort}은 쓸 수 없어 587로 보여 줍니다. 저장해야 바뀝니다.`}</small>
           </span>
           <label className="label" htmlFor="st-smtpUser">메일 계정</label>
           <input id="st-smtpUser" name="smtpUser" defaultValue={st.smtpUser} maxLength={200} placeholder="메일 서버에 로그인하는 계정" autoComplete="off" />
@@ -257,12 +264,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="section" value="login" />
           <label className="label" htmlFor="st-sessionHours">로그인 유지 시간</label>
           <span>
-            <input id="st-sessionHours" name="sessionHours" type="number" min={1} max={720} defaultValue={st.sessionHours} required style={{ width: 110 }} /> 시간
+            <input id="st-sessionHours" name="sessionHours" type="number" min={1} max={720} defaultValue={st.sessionHours} required className="w110" /> 시간
             <small className="muted"> 로그인한 뒤 이 시간이 지나면 다시 로그인해야 합니다. (기본 24시간, 옛 인트라넷과 같음) 바꾼 값은 다음 로그인부터 적용됩니다.</small>
           </span>
           <label className="label" htmlFor="st-passMin">비밀번호 최소 글자 수</label>
           <span>
-            <input id="st-passMin" name="passMin" type="number" min={4} max={32} defaultValue={st.passMin} required style={{ width: 110 }} /> 자
+            <input id="st-passMin" name="passMin" type="number" min={4} max={32} defaultValue={st.passMin} required className="w110" /> 자
             <small className="muted"> 새로 정하거나 바꾸는 비밀번호에만 적용됩니다. 지금 쓰는 비밀번호는 그대로 쓸 수 있습니다.</small>
           </span>
           <Save />
@@ -278,7 +285,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <small className="muted"> 왼쪽 위 파란 칸과 브라우저 탭에 나오는 이름</small>
           </span>
           <span className="label">한 쪽에 보이는 줄 수</span>
-          <span className="inline" style={{ flexWrap: "wrap" }}>
+          <span className="inline wrap-row">
             {([
               ["perProjects", "프로젝트", st.perProjects],
               ["perPayments", "페이먼트", st.perPayments],
@@ -286,7 +293,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               ["perPartners", "업체", st.perPartners],
               ["perAudit", "변경 기록", st.perAudit],
             ] as const).map(([k, label, v]) => (
-              <label key={k} className="inline">{label} <input name={k} type="number" min={5} max={200} defaultValue={v} required style={{ width: 80 }} /></label>
+              <label key={k} className="inline">{label} <input name={k} type="number" min={5} max={200} defaultValue={v} required className="w80" /></label>
             ))}
           </span>
           <Save />

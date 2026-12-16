@@ -4,7 +4,7 @@
  * 근거: Project.php list(), views/payment/index.php, Confirm_m.php, Payment_m.php, Card.php
  */
 import { toInt } from "./money";
-import { isAdminTeam, isCeo, isMgmt, requestLevel, type Member } from "./roles";
+import { autoPassLevel, CEO_SUBTEAM, isAdminTeam, isCeo, isMgmt, type Member } from "./roles";
 
 const yes = (v: string | null | undefined) => (v ?? "").trim() === "Y";
 
@@ -20,6 +20,12 @@ export function lineAmounts(input: { price: unknown; qty: unknown; days: unknown
   const execute = toInt(input.execute ?? 0);
   return { price, qty, days, expect, execute, benefit: expect - execute };
 }
+
+/**
+ * 줄의 매출이익: 견적가 − 실행가. 줄 칸·합계·완료보고서가 모두 이 값을 쓴다 (점검 B-03).
+ * 옛 줄 가운데는 저장된 매출이익(quo_benefit)이 이와 다른 것이 있는데, 그 값은 DB에 그대로 두고 화면에는 쓰지 않는다.
+ */
+export const lineBenefit = (l: { quo_expect: unknown; quo_execute: unknown }) => toInt(l.quo_expect ?? 0) - toInt(l.quo_execute ?? 0);
 
 /**
  * 수익률: (견적 − 실행) / 견적 × 100. 실행가가 견적보다 크면 음수(손해)다.
@@ -166,8 +172,10 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
     if (!mgr) out.push("leaderApprove", "leaderReject");
     else out.push("leaderReject");
   }
+  const writer = (p.pay_wirteid ?? "").trim() === m.neo_id;
   if (requested && isAdminTeam(m) && !ceo) {
-    if (!adm) out.push("adminApprove");
+    // 자기 건은 관리팀 승인을 하지 않는다 (팀장 결재를 건너뛰고 스스로 대표 단계로 보내지 못하게). 반려(되돌리기)는 그대로 둔다
+    if (!adm && !writer) out.push("adminApprove");
     // 새 기능(10-23 결정): 관리팀은 승인 전에도 사유를 적어 반려할 수 있다
     out.push("adminReject");
   }
@@ -177,10 +185,10 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
     out.push("ceoReset");
   }
 
-  const sub = (m.neo_subteam ?? "").trim();
-  if (sub === "관리팀" || sub === "대표") {
+  // 삭제 권한도 승인 권한과 같은 함수로 가린다 (팀 칸이 「경영관리」인 계정 포함)
+  if (isAdminTeam(m) || isCeo(m)) {
     if (!ceo) out.push("delete");
-  } else if ((p.pay_wirteid ?? "").trim() === m.neo_id && !mgr && !adm && !ceo) {
+  } else if (writer && !mgr && !adm && !ceo) {
     out.push("delete");
   }
   return out;
@@ -225,7 +233,7 @@ const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
  *  - 관리팀이 대표가 쓴 초안을 대신 요청해도 대표 승인까지 끝나지 않는다(누른 사람이 낮다).
  */
 export function requestTransition(m: Member, teamLeaderId: string | null, actor: Member = m) {
-  const lv = LEVELS[Math.min(LEVELS.indexOf(requestLevel(m)), actor.neo_id === m.neo_id ? 3 : LEVELS.indexOf(requestLevel(actor)))];
+  const lv = LEVELS[Math.min(LEVELS.indexOf(autoPassLevel(m)), actor.neo_id === m.neo_id ? 3 : LEVELS.indexOf(autoPassLevel(actor)))];
   if (lv === "ceo")
     return { REQ_MANAGER: "Y", REQ_MANAGER_ID: m.neo_id, REQ_ADMIN: "Y", REQ_CEO: "Y", lineStatus: LINE_STATUS.ceo };
   if (lv === "admin")
@@ -270,13 +278,21 @@ export function taxKind(tax: string | null | undefined): TaxKind {
  * 법인카드 사용 삭제: 등록한 사람은 프로젝트 승인요청 전까지,
  * 경영관리(관리팀·대표)는 남이 등록한 것도 관리팀 승인 전까지(고치기와 같은 잠금) 지울 수 있다 (사용자 결정 2026-11-25).
  */
-export function canDeleteCardUse(m: Member, c: { writeID: string | null }, p: ProjectFlags | null) {
-  if (isMgmt(m)) return !(p && projectLocked(p));
-  if (p && (yes(p.confirm_manager) || yes(p.confirm_kuckjang) || yes(p.confirm_admin) || yes(p.confirm_ceo))) return false;
-  return (c.writeID ?? "").trim() === m.neo_id;
+type CardOwner = { writeID: string | null; neo_subteam?: string | null };
+
+export function canDeleteCardUse(m: Member, c: CardOwner, p: ProjectFlags | null) {
+  return cardUseOpen(m, c, p);
 }
 
-export function canEditCardUse(m: Member, c: { writeID: string | null }, p: ProjectFlags | null) {
-  if (p && projectLocked(p)) return false;
-  return isMgmt(m) || (c.writeID ?? "").trim() === m.neo_id;
+/** 법인카드 사용 수정: 지우기와 같은 잠금 (점검 B-09: 예전엔 등록자가 승인요청 뒤에도 금액·프로젝트를 고칠 수 있었다) */
+export function canEditCardUse(m: Member, c: CardOwner, p: ProjectFlags | null) {
+  return cardUseOpen(m, c, p);
+}
+
+function cardUseOpen(m: Member, c: CardOwner, p: ProjectFlags | null) {
+  if (isMgmt(m)) return !(p && projectLocked(p));
+  // 행사 없는 내역의 사용 팀이 「대표」면 목록처럼 대표·관리팀만 다룬다 (등록한 본인도 목록에서 안 보임. 검토 12-16)
+  if (!p && (c.neo_subteam ?? "").trim() === CEO_SUBTEAM) return false;
+  if (p && (yes(p.confirm_manager) || yes(p.confirm_kuckjang) || yes(p.confirm_admin) || yes(p.confirm_ceo))) return false;
+  return (c.writeID ?? "").trim() === m.neo_id;
 }

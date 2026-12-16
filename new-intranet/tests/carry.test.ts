@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
-import { advanceOf, carryReason, issuedThrough, ledgerCalc, leadingAmount, salesByBasis, signed, toInvoices, yearOfDate } from "@/lib/carryRules";
+import { advanceOf, carryReason, issuedThrough, ledgerCalc, leadingAmount, salesByBasis, toInvoices, yearOfDate } from "@/lib/carryRules";
+import { signedAmount } from "@/lib/money";
 import { listCode } from "@/lib/projectCode";
 import { exec, one, pool } from "@/lib/db";
 import type { Member } from "@/lib/roles";
@@ -44,9 +45,9 @@ describe("이월 규칙", () => {
   });
 
   it("차이 표기", () => {
-    expect(signed(0)).toBe("0");
-    expect(signed(-12210000)).toBe("−12,210,000");
-    expect(signed(70000000)).toBe("+70,000,000");
+    expect(signedAmount(0)).toBe("0");
+    expect(signedAmount(-12210000)).toBe("−12,210,000");
+    expect(signedAmount(70000000)).toBe("+70,000,000");
   });
 
   it("목록 번호: 행사명 앞 [번호]", () => {
@@ -225,7 +226,8 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
   it("지급예정일만 따로 저장: 승인요청 뒤부터, 반려되면 지워지고 그 뒤로는 저장되지 않는다 (사용자 요청 2026-11-26)", async (ctx) => {
     if (!up || !pro) return ctx.skip();
     // 임시저장(승인요청 전): 저장할 수 없다
-    const r = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid, PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '0', ?, '1000', ?, 'N', 'N', 'N', 'N')", [pro, TAG, admin.neo_id]);
+    // 등록자는 다른 사람 (관리팀은 자기 건을 승인하지 못함, 점검 B-01)
+    const r = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid, PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '0', ?, '1000', ?, 'N', 'N', 'N', 'N')", [pro, TAG, "__t_other"]);
     pay = Number((r as { insertId: number }).insertId);
     expect(await saveDueChecked(pay, "2099-12-01", admin)).toBeNull();
     expect(await dueOf(pay)).toBe("");
@@ -248,6 +250,11 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     expect(await dueOf(pay)).toBe("2099-12-07");
     expect(await saveDueChecked(pay, "", admin)).toEqual({ before: "2099-12-07" });
     expect(await dueOf(pay)).toBe("");
+    // 승인과 함께 보낸 지급예정일은 승인과 같은 트랜잭션에서 저장된다 (검토 12-16)
+    await exec("UPDATE QUOTATION_PAYMENT SET REQ_ADMIN = 'N' WHERE num = ?", [pay]);
+    const withDue = await applyPaymentAction(pay, "adminApprove", admin, "", undefined, "2099-12-11");
+    expect(withDue?.dueBefore).toBe("");
+    expect(await dueOf(pay)).toBe("2099-12-11");
     await deletePayment(pay, admin);
     pay = 0;
   });

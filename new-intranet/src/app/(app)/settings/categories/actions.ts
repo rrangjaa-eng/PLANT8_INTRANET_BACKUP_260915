@@ -13,7 +13,7 @@ import {
 const BASE = "/settings/categories";
 const at = (c1: number) => `${BASE}?c1=${c1}`;
 const FIXED = "「기타」는 직접 적는 칸을 여는 고정 분류라 바꾸거나 지우거나 사용 중지할 수 없습니다.";
-const RENAMED = (n: number) => `이 이름이 적혀 있던 견적 줄·법인카드 내역 ${n.toLocaleString("ko-KR")}건도 새 이름으로 바꿨습니다. 대표 최종 승인이 끝난 프로젝트와 이름을 직접 적은 줄은 그대로 둡니다.`;
+const RENAMED = (n: number) => `이 이름이 적혀 있던 견적 줄·법인카드 내역 ${n.toLocaleString("ko-KR")}건도 새 이름으로 바꿨습니다. 관리팀·대표 승인이 끝난 프로젝트와 이름을 직접 적은 줄은 그대로 둡니다.`;
 const KEPT = "이미 적은 견적 줄·법인카드 내역은 그대로 남고, 새로 고르는 칸에서만 빠집니다.";
 
 function nameOf(fd: FormData, label: string): string {

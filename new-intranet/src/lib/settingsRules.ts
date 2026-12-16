@@ -8,6 +8,10 @@ import { DEFAULT_PAY_DATE_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
 import { checkTaxRules, defaultRuleFor, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
 import { josa } from "./josa";
 
+/** 메일 서버 포트로 쓸 수 있는 값 (점검 ⑨: 아무 포트로나 접속해 보는 데 쓰이지 않게) */
+export const MAIL_PORTS = [587, 465, 25] as const;
+export const isMailPort = (n: number) => (MAIL_PORTS as readonly number[]).includes(n);
+
 export type Settings = {
   /** 목록 년도 칸의 첫 해. null = 자료가 있는 해부터 */
   yearFrom: number | null;
@@ -22,6 +26,8 @@ export type Settings = {
   taxRules: TaxRule[];
   /** taxRules 의 이름만 뽑은 목록 (읽기 전용, 따로 저장하지 않는다) */
   taxOptions: string[];
+  /** 저장된 세금 구분을 읽지 못해 기본값으로 계산 중이면 그 까닭 (읽기 전용. 점검 D-11: 화면에 경고) */
+  taxRulesBroken: string;
   /** 지급요청서에서 지급희망일을 적을 때 고르는 사유 (끝에 「기타(직접 입력)」이 늘 붙는다) */
   payDateReasons: string[];
   /** 지급요청을 반려할 때 고르는 사유 */
@@ -57,6 +63,7 @@ export const DEFAULTS: Settings = {
   signCeo: "",
   taxRules: DEFAULT_TAX_RULES,
   taxOptions: DEFAULT_TAX,
+  taxRulesBroken: "",
   payDateReasons: DEFAULT_PAY_DATE_REASONS,
   rejectReasons: DEFAULT_REJECT_REASONS,
   mailOn: true,
@@ -113,27 +120,31 @@ function listOrEmpty(v: string | undefined): string[] | null {
  * 세금 구분 읽기. 계산식을 저장한 적이 없으면 예전에 저장한 이름 목록(taxOptions)에 기본 식을 붙이고,
  * 「기타소득」이 없으면 더한다 (사용자 요청 2026-11-25). 저장된 식이 틀렸으면 기본값으로 돌아간다.
  */
-function taxRulesOf(raw: Record<string, string>): TaxRule[] {
+function taxRulesOf(raw: Record<string, string>): { rules: TaxRule[]; broken: string } {
   if (raw.taxRules !== undefined) {
+    let why = "";
     try {
       const list = rulesOf(JSON.parse(raw.taxRules));
-      if (list && !checkTaxRules(list)) return list;
+      why = list ? checkTaxRules(list, false) : "저장된 값의 모양이 맞지 않습니다.";
+      if (list && !why) return { rules: list, broken: "" };
     } catch {
-      /* 아래 기본값으로 */
+      why = "저장된 값을 읽을 수 없습니다.";
     }
-    return DEFAULT_TAX_RULES;
+    // 관리팀이 바꾼 세율 대신 기본 세율로 금액이 나가지 않게 알린다 (점검 D-11)
+    console.error(`[설정] 세금 구분을 읽지 못해 기본값으로 계산함: ${why}`);
+    return { rules: DEFAULT_TAX_RULES, broken: why };
   }
   const names = listOf(raw.taxOptions);
-  if (!names) return DEFAULT_TAX_RULES;
+  if (!names) return { rules: DEFAULT_TAX_RULES, broken: "" };
   const list = (names.includes(OTHER_INCOME) ? names : [...names, OTHER_INCOME]).map(defaultRuleFor);
-  return checkTaxRules(list) ? DEFAULT_TAX_RULES : list;
+  return checkTaxRules(list, false) ? { rules: DEFAULT_TAX_RULES, broken: "" } : { rules: list, broken: "" };
 }
 
 /** DB에 저장된 글자 값 → 설정. 없거나 읽을 수 없는 값은 기본값(화면이 깨지지 않게). */
 export function parseSettings(raw: Record<string, string>): Settings {
   const d = DEFAULTS;
   const s = (k: keyof Settings) => raw[k];
-  const taxRules = taxRulesOf(raw);
+  const { rules: taxRules, broken: taxRulesBroken } = taxRulesOf(raw);
   const siteName = (s("siteName") ?? "").trim() || d.siteName;
   return {
     yearFrom: intIn(s("yearFrom"), 2000, 2100),
@@ -143,6 +154,7 @@ export function parseSettings(raw: Record<string, string>): Settings {
     signCeo: s("signCeo") ?? d.signCeo,
     taxRules,
     taxOptions: taxRules.map((r) => r.name),
+    taxRulesBroken,
     payDateReasons: listOrEmpty(s("payDateReasons")) ?? d.payDateReasons,
     rejectReasons: listOrEmpty(s("rejectReasons")) ?? d.rejectReasons,
     mailOn: s("mailOn") === undefined ? d.mailOn : s("mailOn") !== "N",
@@ -184,6 +196,13 @@ const RESERVED_TEAM = new Set<string>([...MGMT_SUBTEAMS, "경영관리", "기획
 export function checkTeams(teams: string[]): string {
   if (!teams.length) return "팀을 하나 이상 적어 주세요.";
   if (teams.length > 30) return "팀은 30개까지 둘 수 있습니다.";
+  // DB는 대소문자를 가리지 않고 비교하므로 Brand·BRAND는 같은 팀이 된다(목록과 상세 권한이 어긋남. 검토 12-16)
+  const low = new Map<string, string>();
+  for (const t of teams) {
+    const k = t.toLowerCase();
+    if (low.has(k)) return `「${low.get(k)}」${josa(String(low.get(k)), "과와")} 「${t}」${josa(String(t), "은는")} 대소문자만 달라 같은 팀으로 봅니다. 하나만 적어 주세요.`;
+    low.set(k, t);
+  }
   for (const t of teams) {
     if (t.length > 20) return `팀 이름 「${t}」${josa(String(t), "이가")} 너무 깁니다. 20자 안으로 적어 주세요.`;
     if (RESERVED_TEAM.has(t)) return `「${t}」${josa(String(t), "은는")} 팀 이름으로 쓸 수 없습니다. (대표·관리팀은 이미 고정으로 들어 있습니다)`;

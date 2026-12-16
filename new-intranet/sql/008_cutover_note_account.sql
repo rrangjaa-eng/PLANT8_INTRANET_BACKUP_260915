@@ -2,7 +2,7 @@
 -- 예전에는 코드가 처음 쓸 때 따로 만들던 표다. 표 정의는 이 폴더에만 둔다.
 CREATE TABLE IF NOT EXISTS app_cutover (
   id             TINYINT       NOT NULL PRIMARY KEY,
-  status         VARCHAR(12)   NOT NULL,          -- requested | running | done | failed | canceled
+  status         VARCHAR(12)   NOT NULL,          -- requested | running | done | failed | broken | canceled
   requested_by   VARCHAR(45)   NULL,
   requested_name VARCHAR(45)   NULL,
   requested_at   DATETIME      NULL,

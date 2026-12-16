@@ -13,12 +13,12 @@ const LABEL: Record<PaymentAction, string> = {
   adminApprove: "관리팀 승인",
   adminReject: "관리팀 반려",
   ceoApprove: "대표 승인",
-  ceoReset: "대표 리셋(반려)",
+  ceoReset: "대표 반려",
   delete: "삭제",
 };
 /** 목록 칸 안에서 쓰는 짧은 이름: 누구 결재인지는 칸 머리(팀장·관리팀·대표)가 말해 준다 */
 const SHORT: Record<PaymentAction, string> = {
-  leaderApprove: "승인", leaderReject: "반려", adminApprove: "승인", adminReject: "반려", ceoApprove: "승인", ceoReset: "리셋", delete: "삭제",
+  leaderApprove: "승인", leaderReject: "반려", adminApprove: "승인", adminReject: "반려", ceoApprove: "승인", ceoReset: "반려", delete: "삭제",
 };
 const REJECT: PaymentAction[] = ["leaderReject", "adminReject", "ceoReset"];
 
@@ -34,10 +34,9 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
 }) {
   const acts = paymentActions(me, p).filter((a) => !only || only.includes(a));
   if (!acts.length) return null;
-  // 대표: 승인 전에는 「반려」, 승인한 뒤에는 「리셋(반려)」. 둘 다 모든 단계의 승인을 푼다
-  const ceoDone = (p.REQ_CEO ?? "").trim() === "Y";
-  const full = (a: PaymentAction) => (a === "ceoReset" && !ceoDone ? "대표 반려" : LABEL[a]);
-  const name = (a: PaymentAction) => (compact ? (a === "ceoReset" && !ceoDone ? "반려" : SHORT[a]) : full(a));
+  // 대표 반려(ceoReset)는 승인 전후 모두 같은 이름: 어느 때든 모든 단계의 승인을 푼다
+  const full = (a: PaymentAction) => LABEL[a];
+  const name = (a: PaymentAction) => (compact ? SHORT[a] : full(a));
   const size = compact ? "btn mini" : "btn small";
   return (
     <div className={compact ? "row-actions tight" : "row-actions"}>

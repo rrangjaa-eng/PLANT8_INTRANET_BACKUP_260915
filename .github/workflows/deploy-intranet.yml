@@ -158,8 +158,12 @@ jobs:
       # 같은 이미지로 15분 자동 가져오기 작업도 갱신한다. 전환이 끝나 작업을 지운 뒤에는 건너뛴다
       - name: 자동 가져오기 작업 갱신
         run: |
-          if ! gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION" >/dev/null 2>&1; then
-            echo "자동 가져오기 작업($JOB)이 없어 건너뜁니다."; exit 0
+          # 작업이 정말 없을 때만 건너뛴다. 권한·일시 오류는 배포 실패로 드러낸다(웹만 새 버전이 되지 않게)
+          if ! OUT="$(gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION" --format='value(name)' 2>&1)"; then
+            if echo "$OUT" | grep -qiE "NOT_FOUND|could not be found|cannot find"; then
+              echo "자동 가져오기 작업($JOB)이 없어 건너뜁니다."; exit 0
+            fi
+            echo "$OUT"; echo "자동 가져오기 작업을 확인하지 못했습니다."; exit 1
           fi
           CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
           gcloud run jobs deploy "$JOB" --image="$IMAGE" --project="$PROJECT_ID" --region="$REGION" \
@@ -168,7 +172,7 @@ jobs:
             --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${PROJECT_ID}-intranet-migrate,INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB_NAME}" \
             --set-secrets="DB_PASSWORD=intranet-db-pass:latest" \
             --service-account="intranet-sync-job@${PROJECT_ID}.iam.gserviceaccount.com" \
-            --max-retries=0 --task-timeout=20m --memory=512Mi --quiet
+            --max-retries=0 --task-timeout=60m --memory=512Mi --quiet
 
       - name: 결과
         run: |

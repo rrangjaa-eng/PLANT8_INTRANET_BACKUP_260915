@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { showStamp } from "@/lib/dates";
+import { RENUMBER_FROM_YY } from "@/lib/projectCode";
 import { cutoverWipeCounts, getCutover, recentSyncLog, syncHealth } from "@/lib/cutover";
 import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
@@ -16,7 +17,7 @@ const TABLE: Record<string, string> = {
   fone_project: "프로젝트", QUOTATION_LINE: "견적 줄", QUOTATION_PAYMENT: "페이먼트", CARD_USED: "법인카드 사용",
   fone_member: "직원", fone_partners: "협력업체", fone_client: "클라이언트", fone_card: "법인카드", REPORT_CATEGORY1: "비용 분류(대)", REPORT_CATEGORY2: "비용 분류(소)",
 };
-const STATUS: Record<string, string> = { requested: "예약됨 (다음 자동 가져오기 때 시작)", running: "진행 중 (자료를 바꾸는 중이니 입력하지 마세요)", done: "끝남", failed: "실패", canceled: "취소됨" };
+const STATUS: Record<string, string> = { requested: "예약됨 (다음 자동 가져오기 때 시작)", running: "진행 중 (자료를 바꾸는 중이니 입력하지 마세요)", done: "끝남", failed: "실패 (아무것도 바뀌지 않음)", broken: "멈춤 (자료가 일부만 바뀌었을 수 있어 저장을 막아 둠. 다시 예약하세요)", canceled: "취소됨" };
 
 export default async function SyncPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdminTeam();
@@ -49,7 +50,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             {failing && health.failed && (
               <>
                 {health.checked && <br />}
-                <span className="chip bad">실패</span> {showStamp(health.failed.run_at)} <span style={{ whiteSpace: "pre-wrap" }}>{health.failed.detail}</span>
+                <span className="chip bad">실패</span> {showStamp(health.failed.run_at)} <span className="prewrap">{health.failed.detail}</span>
                 <br /><small className="muted">실패한 뒤로는 예전 인트라넷 자료가 넘어오지 않고 있습니다. 다음 회차에 저절로 다시 시도합니다. 계속되면 개발 담당에게 이 글자를 그대로 알려 주세요.</small>
               </>
             )}
@@ -59,7 +60,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
           <p className="muted">아직 가져온 기록이 없습니다. (예전 인트라넷에 바뀐 것이 있을 때만 기록이 남습니다.)</p>
         ) : (
           <table>
-            <thead><tr><th style={{ width: 130 }}>언제</th><th>결과</th></tr></thead>
+            <thead><tr><th className="w130">언제</th><th>결과</th></tr></thead>
             <tbody>{runs.map((r) => <tr key={r.id}><td>{showStamp(r.run_at)}</td><td>{r.detail}</td></tr>)}</tbody>
           </table>
         )}
@@ -74,7 +75,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
           <p className="muted">없습니다.</p>
         ) : (
           <table>
-            <thead><tr><th style={{ width: 130 }}>언제</th><th style={{ width: 80 }}>구분</th><th style={{ width: 110 }}>자료</th><th style={{ width: 90 }}>번호</th><th>내용</th></tr></thead>
+            <thead><tr><th className="w130">언제</th><th className="w80">구분</th><th className="w110">자료</th><th className="w90">번호</th><th>내용</th></tr></thead>
             <tbody>
               {notes.map((r) => (
                 <tr key={r.id}>
@@ -100,15 +101,15 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             {cut.finished_at && <> · 끝 {showStamp(cut.finished_at)}</>}
           </p>
         )}
-        {cut?.message && <p className={cut.status === "failed" ? "chip bad" : "muted"} style={{ whiteSpace: "pre-wrap" }}>{cut.message}</p>}
+        {cut?.message && <p className={`${cut.status === "failed" || cut.status === "broken" ? "chip bad" : "muted"} prewrap`}>{cut.message}</p>}
         {done ? (
           <p>이 시스템은 이제 예전 인트라넷 자료와 구버전 자료로 운영 중입니다. 다시 전환할 수 없습니다.</p>
         ) : pending ? (
           <form action={cancelCutoverAction}>
             <p className="muted">
               {cut?.status === "running"
-                ? "자료를 바꾸는 중입니다. 보통 10분 안에 끝납니다. 이 화면을 새로 고쳐 「끝남」이 되면 입력을 시작하세요. 그동안은 저장이 막혀 있습니다."
-                : "다음 자동 가져오기(매시 5·20·35·50분) 때 시작됩니다. 시작되기 전에는 취소할 수 있습니다. 예약한 뒤로는 저장이 막혀 있습니다."}
+                ? "자료를 바꾸는 중입니다. 보통 20분 안에 끝납니다. 이 화면을 새로 고쳐 「끝남」이 되면 입력을 시작하세요. 그동안은 저장이 막혀 있습니다."
+                : "예전 인트라넷의 마지막 자료를 한 번 더 확인한 뒤 자동 가져오기(매시 5·20·35·50분) 때 시작됩니다(예약 뒤 최대 45분). 시작되기 전에는 취소할 수 있습니다. 예약한 뒤로는 저장이 막혀 있습니다."}
             </p>
             {cut?.status === "requested" && <ConfirmButton className="btn" message="전환 예약을 취소할까요?">예약 취소</ConfirmButton>}
           </form>
@@ -121,13 +122,13 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             <ol>
               <li>먼저 예전 인트라넷 입력과 이 시스템 입력을 모두 멈추고 <b>20분 이상</b> 기다립니다. (마지막 입력까지 자동으로 넘어오는 시간)</li>
               <li>아래 표를 확인하고, 확인 칸에 「전환」이라고 적은 뒤 단추를 누릅니다.</li>
-              <li>최대 15분 안에 시작됩니다. 이 화면에서 상태가 「끝남」이 되면 입력을 시작합니다. 예약한 때부터 끝날 때까지 이 시스템은 저장을 받지 않습니다(로그인과 조회는 됩니다).</li>
+              <li>예약 뒤 최대 45분 안에 시작됩니다(예전 인트라넷 자료를 한 번 더 확인하고 시작). 이 화면에서 상태가 「끝남」이 되면 입력을 시작합니다. 예약한 때부터 끝날 때까지 이 시스템은 저장을 받지 않습니다(로그인과 조회는 됩니다).</li>
             </ol>
             <table>
-              <thead><tr><th style={{ width: 150 }}>전환하면</th><th>무엇이</th></tr></thead>
+              <thead><tr><th className="w150">전환하면</th><th>무엇이</th></tr></thead>
               <tbody>
                 <tr><td><span className="chip yes">그대로 남음</span></td><td>시스템 설정, 이 시스템에서 바꾼 비밀번호, 변경 기록, 업체에 나눠 채운 은행·계좌번호·예금주</td></tr>
-                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td>프로젝트, 견적 줄, 페이먼트, 법인카드 사용, 직원, 협력업체, 클라이언트, 법인카드, 비용 분류. 이 시스템에서 시험으로 새로 만들거나 고친 것은 사라집니다(새로 만든 비용 분류 포함). 이 시스템에서 지운 예전 프로젝트는 다시 지워지고, 2027년 번호부터 겹치거나 빠진 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
+                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td>프로젝트, 견적 줄, 페이먼트, 법인카드 사용, 직원, 협력업체, 클라이언트, 법인카드, 비용 분류. 이 시스템에서 시험으로 새로 만들거나 고친 것은 사라집니다(새로 만든 비용 분류 포함). 이 시스템에서 지운 예전 프로젝트는 다시 지워지고, {2000 + RENUMBER_FROM_YY}년 번호부터 겹치거나 빠진 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
                 <tr>
                   <td><span className="chip bad">모두 지워짐</span></td>
                   <td>
@@ -137,8 +138,8 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                 </tr>
               </tbody>
             </table>
-            <p className="inline" style={{ marginTop: 8 }}>
-              <label>확인: <input name="confirm" placeholder="전환" autoComplete="off" style={{ width: 80 }} /></label>
+            <p className="inline mt8">
+              <label>확인: <input name="confirm" placeholder="전환" autoComplete="off" className="w80" /></label>
               <ConfirmButton className="btn danger" message="시험으로 입력한 자료가 모두 사라지고 예전 인트라넷 자료로 바뀝니다. 되돌릴 수 없습니다. 전환을 예약할까요?">전환 예약</ConfirmButton>
             </p>
           </form>

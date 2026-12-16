@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { leaderKeyForSubteam, type Member } from "../roles";
+import { activeSql, adminTeamSql } from "../roleSql";
 import { orderSql, sqlText, type Sort } from "../sort";
 
 const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
@@ -31,7 +32,8 @@ export const writerOptions = () => rows<{ neo_id: string; neo_name: string }>(
 
 /** 서브팀 팀장 ID. 옛 코드처럼 팀장이 둘이면 첫 행. 로그인이 막힌 계정은 팀장으로 치지 않는다. */
 export async function leaderIdForSubteam(subteam: string | null, db: Db = pool()): Promise<string | null> {
-  if (!subteam) return null;
+  // 팀이 비어 있으면(공백뿐이어도) 팀장이 없다. 빈 값으로 찾으면 결재 역할이 빈 일반 직원이 잡힌다 (검토 12-16)
+  if (!subteam || !leaderKeyForSubteam(subteam)) return null;
   const r = await one<{ neo_id: string }>(
     "SELECT neo_id FROM fone_member WHERE neo_manager = ? AND (neo_auth IS NULL OR neo_auth <> 0) ORDER BY neo_no ASC LIMIT 1",
     [leaderKeyForSubteam(subteam)],
@@ -96,16 +98,10 @@ export async function memberCountBySubteam(): Promise<Map<string, number>> {
 /** 로그인할 수 있는 관리팀 계정 수 (직원현황은 관리팀 계정만 쓴다. 마지막 한 명이 스스로를 막지 않게) */
 export async function activeAdminCount(exceptNo = 0): Promise<number> {
   const r = await one<{ n: number }>(
-    "SELECT COUNT(*) n FROM fone_member WHERE TRIM(neo_subteam) IN ('관리팀', '경영관리') AND (neo_auth IS NULL OR neo_auth <> 0) AND neo_no <> ?",
+    `SELECT COUNT(*) n FROM fone_member WHERE ${adminTeamSql("neo_subteam")} AND ${activeSql("")} AND neo_no <> ?`,
     [exceptNo],
   );
   return Number(r?.n ?? 0);
-}
-
-export async function nameOf(id: string | null): Promise<string> {
-  if (!id) return "";
-  const r = await one<{ neo_name: string }>("SELECT neo_name FROM fone_member WHERE neo_id = ?", [id]);
-  return r?.neo_name ?? id;
 }
 
 /* ───── 로그인 ───── */

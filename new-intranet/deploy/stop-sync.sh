@@ -29,7 +29,14 @@ remove() { # remove <이름> <있는지 확인 명령...> -- <삭제 명령...>
 
 echo "■ 1/3 스케줄러·동기화 작업 삭제"
 remove "스케줄러" gcloud scheduler jobs describe "$JOB" --location="$REGION" -- gcloud scheduler jobs delete "$JOB" --location="$REGION" --quiet
-RUNNING="$(gcloud run jobs executions list --job="$JOB" --region="$REGION" --filter='status.completionTime=null' --format='value(name)' 2>/dev/null || true)"
+# 실행 중인지 알 수 없으면(권한·네트워크 오류) 지우지 않는다. 작업이 이미 없으면 「없음」으로 넘어간다
+ERR_FILE="$(mktemp)"; trap 'rm -f "$ERR_FILE"' EXIT
+if ! RUNNING="$(gcloud run jobs executions list --job="$JOB" --region="$REGION" --filter='status.completionTime=null' --format='value(name)' 2>"$ERR_FILE")"; then
+  if grep -qiE "NOT_FOUND|not found|does not exist|Cannot find" "$ERR_FILE"; then RUNNING=""
+  else
+    echo "  동기화 작업이 지금 실행 중인지 확인하지 못했습니다(권한·네트워크 문제일 수 있습니다). 지우지 않고 멈춥니다."; sed 's/^/    /' "$ERR_FILE"; exit 1
+  fi
+fi
 if [ -n "$RUNNING" ]; then
   echo "  지금 실행 중인 동기화가 있습니다: $RUNNING"
   echo "  끝난 뒤(보통 5분 안) 이 스크립트를 다시 실행하세요. 실행 중에 지우면 가져오기가 반쯤 된 채 남을 수 있습니다."

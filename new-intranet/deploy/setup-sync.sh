@@ -51,6 +51,14 @@ job_role() {
     echo "  새 권한이 퍼지도록 2분 기다린 뒤 예전 관리자 권한을 뗍니다"; sleep 120
   fi
   gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$JOB_SA" --role=roles/cloudsql.admin --all >/dev/null 2>&1 || true
+  # 떼지 못했으면(권한 부족 등) 완료라고 하지 않는다
+  local LEFT_ADMIN
+  if ! LEFT_ADMIN="$(gcloud projects get-iam-policy "$PROJECT_ID" --flatten="bindings[].members" --filter="bindings.role=roles/cloudsql.admin AND bindings.members=serviceAccount:$JOB_SA" --format="value(bindings.role)")"; then
+    echo "권한 목록을 읽지 못해 예전 관리자 권한을 뗐는지 확인하지 못했습니다. 프로젝트 소유자 계정으로 다시 실행해 주세요."; exit 1
+  fi
+  if [ -n "$LEFT_ADMIN" ]; then
+    echo "예전 관리자 권한(roles/cloudsql.admin)을 떼지 못했습니다. 프로젝트 소유자 계정으로 다시 실행해 주세요."; exit 1
+  fi
 }
 if [ "${2:-}" = "--role-only" ]; then
   gcloud iam service-accounts describe "$JOB_SA" >/dev/null 2>&1 || { echo "작업 계정이 아직 없습니다. --role-only 없이 먼저 실행하세요."; exit 1; }
@@ -77,7 +85,7 @@ deploy_job() {
     --set-cloudsql-instances="$CONN" \
     --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${BUCKET_NAME},INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
     --set-secrets="DB_PASSWORD=intranet-db-pass:latest" \
-    --service-account="$JOB_SA" --max-retries=0 --task-timeout=20m --memory=512Mi --quiet
+    --service-account="$JOB_SA" --max-retries=0 --task-timeout=60m --memory=512Mi --quiet
 }
 # 작업 코드만 다시 올리기(화면 「전환」 같은 새 기능 반영). 토큰·EC2 설치는 건드리지 않아 EC2에 다시 붙여 넣을 것이 없다
 if [ "${2:-}" = "--job-only" ]; then

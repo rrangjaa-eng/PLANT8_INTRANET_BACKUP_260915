@@ -8,11 +8,20 @@
  *   - 가져오기 작업(sync-job): 버킷에서 읽어 applyCafe24에 넘긴다
  *   - 손으로(Cloud Shell·로컬): CAFE24_SQL=<파일 경로> npx tsx --env-file-if-exists=.env.local scripts/cafe24.ts
  */
+import crypto from "node:crypto";
 import fs from "node:fs";
 import mysql from "mysql2/promise";
 
 /** 버킷 안 이름. 끝을 .sql로 두지 않는다: 버킷 보관 기간 규칙(setup-sync.sh)이 30일 지난 *.sql을 지운다 */
 export const CAFE24_OBJECT = "cafe24/import.sql.keep";
+
+/** 버킷에 올린 파일의 내용 지문. deploy/upload-cafe24.sh의 SHA와 같아야 한다(시험이 대조). 다른 파일이면 아무것도 바꾸기 전에 멈춘다 */
+export const CAFE24_SHA256 = "047ba549693100333554fccbf6eaa45a1488ac5e386f854d54f463dbc221d7ee";
+
+export function checkCafe24(sql: string) {
+  const got = crypto.createHash("sha256").update(sql, "utf8").digest("hex");
+  if (got !== CAFE24_SHA256) throw new Error(`구버전 자료 파일(${CAFE24_OBJECT})의 내용 지문이 다릅니다(${got.slice(0, 12)}…). deploy/upload-cafe24.sh로 다시 올려 주세요`);
+}
 
 type Check = { 항목: string; 기대: string | number; 실제: string | number; 판정: string };
 
@@ -22,6 +31,7 @@ export async function applyCafe24(sql: string | null, log: (m: string) => void =
     log(`구버전 자료 파일(${CAFE24_OBJECT})이 없어 건너뜁니다`);
     return "none";
   }
+  checkCafe24(sql);
   const c = await mysql.createConnection({
     socketPath: process.env.DB_SOCKET || undefined,
     host: process.env.DB_SOCKET ? undefined : process.env.DB_HOST || "127.0.0.1",
@@ -52,7 +62,8 @@ export async function applyCafe24(sql: string | null, log: (m: string) => void =
   }
 }
 
-if (require.main === module) {
+// 손으로 실행할 때만(tsx scripts/cafe24.ts). sync-job.cjs 번들 안에서는 require.main === module이 늘 참이라 쓰면 안 된다
+if (/[\\/]cafe24\.(ts|js|cjs)$/.test(process.argv[1] ?? "")) {
   const file = process.env.CAFE24_SQL;
   if (!file || !fs.existsSync(file)) {
     console.error(`[cafe24] 자료 파일 경로를 CAFE24_SQL로 주세요(버킷 ${CAFE24_OBJECT}에서 받은 파일). 지금 값: ${file ?? "없음"}`);

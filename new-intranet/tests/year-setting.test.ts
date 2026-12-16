@@ -18,7 +18,7 @@ import { cardYearOptions, listCardUses } from "@/lib/repo/cards";
 import { listCarry } from "@/lib/repo/carry";
 import { getCate1, insertCate1, insertCate2, renameCate1, updateCate2 } from "@/lib/repo/masters";
 import { demoteOtherLeaders, renameSubteam, teamLeaders } from "@/lib/repo/members";
-import { dropFixedSign, dropFrozenCalc, freezePayCalcs, frozenCalcs, frozenPayOf, signers } from "@/lib/repo/payments";
+import { dropFixedSign, dropFrozenCalc, fixImportedSigns, freezePayCalcs, frozenCalcs, frozenPayOf, signers } from "@/lib/repo/payments";
 import { listProjects, projectYears } from "@/lib/repo/projects";
 
 const admin: Member = { neo_no: 0, neo_id: "__t_adm", neo_name: "시험관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
@@ -248,18 +248,19 @@ describe("년도 칸과 프로젝트의 해 (로컬 DB, Y-02·03·04·06)", () =
 });
 
 describe("결재란 이름 굳히기 (로컬 DB, R-03)", () => {
-  it("결재 기록 없이 승인된 건은 처음 보여 줄 때의 이름으로 굳고, 지우면 다시 지금 이름을 쓴다", async (ctx) => {
+  it("결재 기록 없이 승인된 건은 가져오기 뒤(fixImportedSigns)에 그때 이름으로 굳고, 지우면 다시 지금 이름을 쓴다 (점검 B-10: 화면은 읽기만)", async (ctx) => {
     if (!up) return ctx.skip();
     const pro = await newProject(`${TAG} 결재란`, "2026.05.01");
     const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '0', ?, '1000', ?, 'Y', 'Y', 'Y')", [pro, TAG, admin.neo_id])).insertId;
     made.pays.push(pay);
     const fixed = () => one<{ admin_name: string; ceo_name: string }>("SELECT admin_name, ceo_name FROM app_payment_sign WHERE pay_num = ?", [pay]);
 
-    // 승인 전 단계는 굳히지 않는다
+    // 화면에서 보여 주기만 해서는 굳히지 않는다
     const now = await signers(pay);
-    expect(await fixed()).toBeUndefined();
-    // 승인된 단계는 처음 보여 준 이름으로 굳는다
     expect(await signers(pay, { admin: true, ceo: true })).toEqual(now);
+    expect(await fixed()).toBeUndefined();
+    // 가져오기 뒤에 승인된 건은 그때 이름으로 굳는다
+    await fixImportedSigns();
     expect(await fixed()).toEqual({ admin_name: now.admin, ceo_name: now.ceo });
     // 그 뒤에 담당자가 바뀐 것처럼 굳힌 이름을 고쳐 두면, 화면은 굳힌 이름을 보여 준다
     await exec("UPDATE app_payment_sign SET admin_name = '예전관리', ceo_name = '예전대표' WHERE pay_num = ?", [pay]);

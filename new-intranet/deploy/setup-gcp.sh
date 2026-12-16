@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Google Cloud Shell에서 실행: 새 GCP 프로젝트에 DB를 만들고 옛 인트라넷 덤프를 올린 뒤 새 인트라넷을 배포한다.
-# 여러 번 돌려도 된다. 덤프를 새로 받아 다시 돌리면 데이터만 그 시점으로 갱신된다.
+# 덤프 올리기(1~6단계)는 처음 설치할 때 한 번만 한다. 새 인트라넷이 이미 돌고 있으면 멈춘다
+# (다시 올리면 새 인트라넷에서 입력한 자료가 사라지고 바꾼 비밀번호가 옛 것으로 돌아간다).
+# 앱만 다시 올릴 때는 --deploy-only, 예전 인트라넷 자료로 넘어가는 날은 시스템 설정 > 자료 가져오기·전환에서 전환 예약.
+# 정말 처음부터 다시 올려야 하면 REIMPORT=1 을 앞에 붙인다. 이때는 먼저 Cloud SQL 백업을 만든다.
 #
 #   bash deploy/setup-gcp.sh <PROJECT_ID>                          EC2에서 바로 올린 최신 덤프 사용(prepare-ec2-upload.sh)
 #   bash deploy/setup-gcp.sh <PROJECT_ID> <덤프.sql.gz> <지문.txt>  내려받은 파일이나 gs:// 경로 사용
@@ -38,6 +41,14 @@ echo "덤프: $DUMP"
 
 step "1/8 프로젝트·결제 확인"
 gcloud config set project "$PROJECT_ID" >/dev/null
+if gcloud run services describe "$SERVICE" --region="$REGION" >/dev/null 2>&1 && [ "${REIMPORT:-}" != 1 ]; then
+  echo "새 인트라넷($SERVICE)이 이미 돌고 있어 멈춥니다. 덤프를 다시 올리면 새 인트라넷에서 입력한 자료가 사라지고"
+  echo "바꾼 비밀번호가 옛 것으로 돌아갑니다. 아무것도 바꾸지 않았습니다."
+  echo "  앱만 다시 올리기:            bash deploy/setup-gcp.sh $PROJECT_ID --deploy-only"
+  echo "  예전 인트라넷 자료로 넘어가기: 시스템 설정 > 자료 가져오기·전환 > 전환 예약"
+  echo "  정말 처음부터 다시 올리기:     REIMPORT=1 bash deploy/setup-gcp.sh $PROJECT_ID ...  (먼저 백업을 만듭니다)"
+  exit 1
+fi
 BILLING="$(gcloud billing projects describe "$PROJECT_ID" --format='value(billingEnabled)' 2>/dev/null || echo unknown)"
 if [ "$BILLING" = "False" ]; then
   echo "이 프로젝트에 결제 계정이 연결되어 있지 않습니다. 콘솔 > 결제에서 연결한 뒤 다시 실행하세요."; exit 1
@@ -54,8 +65,12 @@ if ! gcloud sql instances describe "$INSTANCE" >/dev/null 2>&1; then
     --storage-size=10GB --storage-auto-increase --backup-start-time=18:00 --enable-bin-log \
     --database-flags=character_set_server=utf8mb4,default_time_zone=+09:00
 fi
-gcloud sql databases describe "$DB" --instance="$INSTANCE" >/dev/null 2>&1 \
-  || gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --collation=utf8mb4_0900_ai_ci
+# DB가 이미 있으면 처음 설치가 아니다(앱 서비스만 지워졌거나 조회가 실패한 경우 등). 덮기 전에 멈춘다(검토 12-16)
+if gcloud sql databases describe "$DB" --instance="$INSTANCE" >/dev/null 2>&1; then
+  [ "${REIMPORT:-}" = 1 ] || { echo "DB($DB)가 이미 있어 처음 설치로 덮지 않고 멈춥니다. 앱만 올리려면 --deploy-only, 정말 다시 올리려면 REIMPORT=1 을 앞에 붙이세요(먼저 백업을 만듭니다)."; exit 1; }
+else
+  gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --collation=utf8mb4_0900_ai_ci
+fi
 if ! gcloud secrets describe intranet-db-pass >/dev/null 2>&1; then
   openssl rand -base64 24 | tr -d '\n' | gcloud secrets create intranet-db-pass --data-file=- --replication-policy=automatic
 fi
@@ -74,6 +89,24 @@ gcloud storage buckets describe "$BUCKET" >/dev/null 2>&1 \
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
 gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
 if [[ "$DUMP" == gs://* ]]; then OBJ="$DUMP"; else OBJ="$BUCKET/$(basename "$DUMP")"; gcloud storage cp "$DUMP" "$OBJ"; fi
+# 구버전(cafe24) 자료 파일은 표를 덮기 전에 받아 지문까지 확인한다. 다시 올리기(REIMPORT)인데 없거나 다르면
+# 덮은 뒤 2025·2026 자료가 빠진 채 끝나므로 아무것도 바꾸지 않고 멈춘다(처음 설치는 파일이 아직 없을 수 있어 알리기만)
+CAFE24_SHA="$(sed -n 's/^SHA=//p' "$APP_DIR/deploy/upload-cafe24.sh")"
+PROXY_PID=
+# 어떤 길로 끝나든 업체 계좌가 든 임시 파일을 지우고 연결 도구를 끈다(뒤에서 trap 을 다시 걸면 앞 것이 덮이므로 한 번만 건다)
+trap 'rm -f /tmp/cafe24-import.sql; [ -n "$PROXY_PID" ] && kill $PROXY_PID 2>/dev/null || true' EXIT
+HAVE_CAFE24=0
+if gcloud storage cp "$BUCKET/cafe24/import.sql.keep" /tmp/cafe24-import.sql >/dev/null 2>&1; then
+  [ "$(sha256sum /tmp/cafe24-import.sql | cut -d' ' -f1)" = "$CAFE24_SHA" ] \
+    || { echo "버킷의 구버전 자료 파일 지문이 다릅니다. bash deploy/upload-cafe24.sh $PROJECT_ID 로 다시 올린 뒤 실행하세요. 아무것도 바꾸지 않았습니다."; exit 1; }
+  HAVE_CAFE24=1
+elif [ "${REIMPORT:-}" = 1 ]; then
+  echo "버킷에 구버전 자료 파일이 없습니다. bash deploy/upload-cafe24.sh $PROJECT_ID 뒤 다시 실행하세요. 아무것도 바꾸지 않았습니다."; exit 1
+fi
+if [ "${REIMPORT:-}" = 1 ]; then
+  echo "다시 올리기 전에 Cloud SQL 백업을 만듭니다(되돌릴 때: 콘솔 > SQL > 백업)."
+  gcloud sql backups create --instance="$INSTANCE" --description="setup-gcp REIMPORT 전 $(date +%Y%m%d-%H%M)"
+fi
 gcloud sql import sql "$INSTANCE" "$OBJ" --database="$DB" --quiet
 
 step "5/8 새 표·비밀번호 해시 (Cloud SQL Auth Proxy로 접속)"
@@ -84,7 +117,6 @@ if [ -z "$PROXY" ]; then
 fi
 "$PROXY" --gcloud-auth --port 3307 "$CONN" >/tmp/cloud-sql-proxy.log 2>&1 &
 PROXY_PID=$!
-trap 'kill $PROXY_PID 2>/dev/null || true' EXIT
 for _ in $(seq 1 30); do (echo > /dev/tcp/127.0.0.1/3307) 2>/dev/null && break; sleep 1; done
 cd "$APP_DIR"
 [ -d node_modules ] || npm ci --no-audit --no-fund
@@ -100,8 +132,7 @@ fi
 # 덤프를 다시 올리면 구버전(cafe24) 자료도 지워지므로 지문 대조 뒤에 다시 넣는다(이미 있으면 건너뜀)
 # 자료 파일은 저장소에 없고 버킷에만 있다(deploy/upload-cafe24.sh). 없으면 넣지 않고 알리기만 한다
 # 업체 계좌가 든 파일이라 실패해 멈춰도 지워지게 한다
-trap 'rm -f /tmp/cafe24-import.sql; kill $PROXY_PID 2>/dev/null || true' EXIT
-if gcloud storage cp "$BUCKET/cafe24/import.sql.keep" /tmp/cafe24-import.sql >/dev/null 2>&1; then
+if [ "$HAVE_CAFE24" = 1 ]; then
   CAFE24_SQL=/tmp/cafe24-import.sql DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/cafe24.ts
   rm -f /tmp/cafe24-import.sql
 else

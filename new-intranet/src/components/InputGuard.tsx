@@ -1,6 +1,7 @@
 "use client";
 import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 
 /**
  * 입력 화면 보호 (사용자 결정 2026-11-25).
@@ -15,9 +16,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 const LEAVE = "저장하지 않은 입력이 있습니다. 이 화면을 떠나면 적은 내용이 사라집니다. 떠날까요?";
 const TEXT_SKIP = new Set(["hidden", "submit", "button", "reset", "checkbox", "radio", "file", "image"]);
 
-type El = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 const guarded = (form: HTMLFormElement | null): form is HTMLFormElement =>
-  !!form && (form.getAttribute("method") ?? "").toLowerCase() !== "get" && location.pathname !== "/login" && form.dataset.enterSubmit === undefined;
+  !!form && !isGet(form) && location.pathname !== "/login" && form.dataset.enterSubmit === undefined;
 
 function nextField(form: HTMLFormElement, from: Element): El | null {
   const list = Array.from(form.elements).filter((e): e is El => {
@@ -31,8 +31,6 @@ function nextField(form: HTMLFormElement, from: Element): El | null {
 }
 
 /** 검색 칸을 지금 주소의 조건(서버가 그린 값)으로 되돌린다. */
-const isFilter = (f: HTMLFormElement | null): f is HTMLFormElement =>
-  !!f && f.classList.contains("filters") && (f.getAttribute("method") ?? "").toLowerCase() === "get";
 function resetFilters() {
   document.querySelectorAll<HTMLFormElement>("form.filters").forEach((f) => isFilter(f) && f.reset());
 }
@@ -52,6 +50,8 @@ export function InputGuard() {
     const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
     if (first && nav?.type === "back_forward") resetFilters();
     first = false;
+    // 이전 작업의 안내를 치운다 (U-16)
+    const clearFlash = (sel: string) => document.querySelectorAll<HTMLElement>(sel).forEach((el) => (el.hidden = true));
     const isDirty = () => {
       for (const f of dirty) if (!f.isConnected) dirty.delete(f);
       return dirty.size > 0;
@@ -85,7 +85,7 @@ export function InputGuard() {
       if (!e.isTrusted) return; // 되살리기로 채운 값은 사람이 적은 것이 아니다
       clearFlash('[data-flash="msg"]');
       const el = e.target;
-      if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) return;
+      if (!isEl(el)) return;
       if (el instanceof HTMLInputElement && (el.type === "hidden" || el.type === "submit")) return;
       // 같은 값을 두 곳에 그린 칸(결재 대기의 표와 카드 지급예정일)은 한쪽에 적은 값을 다른 쪽에도 넣어, 화면 폭이 바뀌어도 적던 날짜가 이어진다
       if (el instanceof HTMLInputElement && el.dataset.twin)
@@ -112,10 +112,8 @@ export function InputGuard() {
       data.forEach((v, k) => typeof v === "string" && q.append(k, v));
       location.replace(location.pathname + "?" + q.toString());
     };
-    // 표의 줄 「저장」은 폼을 보내지 않고 저장한다: 저장하지 않은 줄이 하나도 남지 않으면 그 폼은 떠나도 된다
-    // 이전 작업의 안내를 치운다 (U-16)
-    const clearFlash = (sel: string) => document.querySelectorAll<HTMLElement>(sel).forEach((el) => (el.hidden = true));
     const onSaved = () => clearFlash("[data-flash]");
+    // 표의 줄 「수정」은 폼을 보내지 않고 저장한다: 저장하지 않은 줄이 하나도 남지 않으면 그 폼은 떠나도 된다
     const onRowClean = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
       const form = id ? document.getElementById(id) : null;
@@ -161,28 +159,18 @@ export function InputGuard() {
       e.returnValue = "";
     };
 
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("input", onInput, true);
-    window.addEventListener("change", onInput, true);
-    window.addEventListener("submit", onSubmit as EventListener, true);
-    window.addEventListener("p8:rowclean", onRowClean);
-    window.addEventListener("p8:saved", onSaved);
-    document.addEventListener("click", onClick, true);
-    window.addEventListener("beforeunload", onUnload);
-    nv?.addEventListener("navigate", onTraverse as EventListener);
-    window.addEventListener("pageshow", onShow);
-    return () => {
-      nv?.removeEventListener("navigate", onTraverse as EventListener);
-      window.removeEventListener("pageshow", onShow);
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("input", onInput, true);
-      window.removeEventListener("change", onInput, true);
-      window.removeEventListener("submit", onSubmit as EventListener, true);
-      window.removeEventListener("p8:rowclean", onRowClean);
-      window.removeEventListener("p8:saved", onSaved);
-      document.removeEventListener("click", onClick, true);
-      window.removeEventListener("beforeunload", onUnload);
-    };
+    return listen([
+      [window, "keydown", onKey, true],
+      [window, "input", onInput, true],
+      [window, "change", onInput, true],
+      [window, "submit", onSubmit, true],
+      [window, "p8:rowclean", onRowClean],
+      [window, "p8:saved", onSaved],
+      [document, "click", onClick, true],
+      [window, "beforeunload", onUnload],
+      [nv, "navigate", onTraverse],
+      [window, "pageshow", onShow],
+    ]);
     // 화면(주소)이 바뀌면 새로 센다: 저장 뒤 같은 화면으로 돌아온 경우도 포함
   }, [pathname, query, router]);
 

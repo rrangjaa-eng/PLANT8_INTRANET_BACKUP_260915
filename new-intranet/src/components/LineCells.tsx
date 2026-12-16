@@ -2,10 +2,9 @@
 import { createContext, useContext, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
-import { typedAmount } from "@/lib/money";
+import { typedAmount, fmtAmount } from "@/lib/money";
 import { DIGITS, MINUS, onDigits, typed as n } from "./AmountFields";
 
-const fmt = (v: number | null | undefined) => (Number(v) || 0).toLocaleString("ko-KR");
 const ETC1 = 43;
 const FREE2 = [0, 107, 1000];
 
@@ -48,7 +47,7 @@ type Props = {
 
 const valsOf = (p: Props): Vals => ({
   c1: Number(p.cate1 ?? 0), t1: p.cate1 === ETC1 ? p.cate1Name : "", t2: p.cate2Name,
-  price: fmt(p.price), qty: fmt(p.qty), days: fmt(p.days), exe: fmt(p.execute), company: p.company, remark: p.remark,
+  price: fmtAmount(p.price), qty: fmtAmount(p.qty), days: fmtAmount(p.days), exe: fmtAmount(p.execute), company: p.company, remark: p.remark,
 });
 const numEq = (a: string, b: string, neg = false) => typedAmount(a, neg) === typedAmount(b, neg); // 읽을 수 없는 글자(NaN)는 늘 다르다
 const sameVals = (a: Vals, b: Vals) =>
@@ -176,9 +175,9 @@ export function LineCells(props: Props) {
       <td><input className="cell n in" form={f} name="l_price" value={v.price} onChange={onDigits(set("price"), true)} {...MINUS} aria-label={`${L} 줄 단가`} /></td>
       <td className="few"><input className="cell n in" form={f} name="l_qty" value={v.qty} onChange={onDigits(set("qty"))} {...DIGITS} aria-label={`${L} 줄 수량`} /></td>
       <td className="few"><input className="cell n in" form={f} name="l_days" value={v.days} onChange={onDigits(set("days"))} {...DIGITS} aria-label={`${L} 줄 일수`} /></td>
-      <td><span className="cell n calc">{fmt(expect)}</span></td>
+      <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
       <td><input className="cell n in" form={f} name="l_execute" value={v.exe} onChange={onDigits(set("exe"), true)} {...MINUS} aria-label={`${L} 줄 실행가`} /></td>
-      <td><span className="cell n calc">{fmt(expect - n(v.exe, true))}</span></td>
+      <td><span className="cell n calc">{fmtAmount(expect - n(v.exe, true))}</span></td>
       <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label={`${L} 줄 업체명`} /></td>
       <td><input className="cell in" form={f} name="l_remark" value={v.remark} onChange={text("remark")} maxLength={500} aria-label={`${L} 줄 비고`} /></td>
       <td className="row-actions">

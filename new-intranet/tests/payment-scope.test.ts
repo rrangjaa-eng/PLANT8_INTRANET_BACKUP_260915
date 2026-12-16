@@ -67,7 +67,7 @@ describe("법인카드 열람 범위 (사용자 결정 2026-11-25, 로컬 DB)", 
   const MARK = "__t_scope_card";
   let up = false;
   beforeAll(async () => { up = await one("SELECT 1").then(() => true, () => false); });
-  afterAll(async () => { if (up) await exec("DELETE FROM CARD_USED WHERE used_reason LIKE ?", [`${MARK}%`]); });
+  afterAll(async () => { if (up) await exec("DELETE FROM CARD_USED WHERE used_reason LIKE ?", [`${MARK.replace(/_/g, "\\_")}%`]); });
   it("행사 없는 내역: 같은 팀·등록한 본인·경영관리, 「대표」 팀 내역은 경영관리만", async (ctx) => {
     if (!up) return ctx.skip();
     const add = (tag: string, subteam: string, writer: string) =>

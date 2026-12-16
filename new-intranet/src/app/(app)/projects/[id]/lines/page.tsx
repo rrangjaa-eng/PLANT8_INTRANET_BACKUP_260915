@@ -2,9 +2,10 @@ import Link from "next/link";
 import { PopForm, PopLink } from "@/components/Pop";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { idOf, qs, sp, won } from "@/lib/form";
+import { idOf, qs, sp } from "@/lib/form";
+import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { canFixCompany, LINE_STATUS, lineEditable, parseQuoNums, isLoss, rateText, projectLocked } from "@/lib/rules";
+import { canFixCompany, LINE_STATUS, lineEditable, parseQuoNums, isLoss, lineBenefit, rateText, projectLocked } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -24,7 +25,7 @@ import { removeCardUse } from "../../../cards/actions";
 import { ListLink } from "@/components/ListLink";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
-export const metadata = { title: "페이먼트 등록" };
+export const metadata = { title: "실행가·페이먼트 등록" };
 
 /** 페이먼트(실행 견적) 화면 (옛 project/payment) */
 export default async function LinesPage(props: {
@@ -74,14 +75,14 @@ export default async function LinesPage(props: {
         <select name="cate2" defaultValue={f.cate2 ?? ""} aria-label="소분류"><option value="">:::::::::: 소분류 ::::::::::</option>{cate2Names.map((n) => <option key={n}>{n}</option>)}</select>
         <label className="inline"><b>업체명:</b><input name="company" defaultValue={f.company ?? ""} size={24} /></label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
-        <button className="btn" type="submit">거르기</button>
+        <button className="btn" type="submit">검색</button>
         {filtered && <Link className="btn" href={base + qs(sortParams(sort))}>초기화</Link>}
       </form>
 
-      <h1 className="lines-title">최종 실행가 및 페이먼트 작성</h1>
+      <h1 className="lines-title">실행가·페이먼트 등록</h1>
       <div className="panel crumbbar">
         <span>
-          <ListLink base="/projects">홈으로</ListLink> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 페이먼트 등록
+          <ListLink base="/projects">홈으로</ListLink> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 실행가·페이먼트 등록
         </span>
         {!locked && <AddRowButton />}
       </div>
@@ -102,7 +103,7 @@ export default async function LinesPage(props: {
             <thead>
               <tr>
                 <th className="c">선택</th><SortTh k="cate1" ctx={sc}>대분류</SortTh><SortTh k="cate2" ctx={sc}>소분류</SortTh><SortTh k="price" ctx={sc}>단가</SortTh><SortTh k="qty" ctx={sc}>수량</SortTh><SortTh k="day" ctx={sc}>일</SortTh>
-                <SortTh k="expect" ctx={sc}>최종견적가</SortTh><SortTh k="execute" ctx={sc}>최종실행가</SortTh><SortTh k="benefit" ctx={sc}>매출이익</SortTh><SortTh k="company" ctx={sc}>업체명</SortTh><th>비고</th><th>저장</th><SortTh k="status" ctx={sc}>페이먼트</SortTh>
+                <SortTh k="expect" ctx={sc}>최종견적가</SortTh><SortTh k="execute" ctx={sc}>최종실행가</SortTh><SortTh k="benefit" ctx={sc}>매출이익</SortTh><SortTh k="company" ctx={sc}>업체명</SortTh><th>비고</th><th>수정</th><SortTh k="status" ctx={sc}>페이먼트</SortTh>
               </tr>
             </thead>
             <tbody>
@@ -161,7 +162,7 @@ export default async function LinesPage(props: {
                         <td><span className="cell n ro">{won(l.quo_day ?? 0)}</span></td>
                         <td><span className="cell n calc">{won(l.quo_expect ?? 0)}</span></td>
                         <td><span className="cell n ro">{won(l.quo_execute ?? 0)}</span></td>
-                        <td><span className="cell n calc">{won(l.quo_benefit ?? 0)}</span></td>
+                        <td><span className="cell n calc">{won(lineBenefit(l))}</span></td>
                         <td>
                           {fill ? (
                             <span className="inline">
@@ -196,7 +197,7 @@ export default async function LinesPage(props: {
               })}
               {!lines.length && (
                 <tr><td colSpan={13} className="c muted">
-                  {filtered ? "거르기 조건에 맞는 줄이 없습니다. 「초기화」를 눌러 보세요." : locked ? "등록된 줄이 없습니다." : "등록된 줄이 없습니다. 「줄 추가」를 눌러 등록하세요."}
+                  {filtered ? "검색 조건에 맞는 줄이 없습니다. 「초기화」를 눌러 보세요." : locked ? "등록된 줄이 없습니다." : "등록된 줄이 없습니다. 「줄 추가」를 눌러 등록하세요."}
                 </td></tr>
               )}
               {!locked && <NewLineRows form="bulk" pro={p.pro_num} />}

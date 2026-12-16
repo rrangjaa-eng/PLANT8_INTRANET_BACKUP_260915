@@ -1,11 +1,11 @@
 "use client";
 import { useContext, useEffect, useRef, useState, useTransition } from "react";
+import { fmtAmount } from "@/lib/money";
 import { useRouter, useSearchParams } from "next/navigation";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
 import { DIGITS, MINUS, onDigits, typed as n } from "./AmountFields";
 import { Cates } from "./LineCells";
 
-const fmt = (v: number) => (Number(v) || 0).toLocaleString("ko-KR");
 const ETC1 = 43;
 const MAX = 30;
 const KEEP = "p8newrows";
@@ -123,6 +123,8 @@ function NewRow({ form: f, pro, trRef, onGone, children }: { form: string; pro: 
   const cates = useContext(Cates);
   const [v, setV] = useState<Vals>(BLANK);
   const [once, setOnce] = useState(uuid);
+  /** 이 표(once)로 마지막에 보낸 값. 응답이 끊긴 뒤 값을 고쳐 다시 보내면 새 표를 쓴다(같은 표면 고친 값이 「이미 등록」으로 버려진다) */
+  const [sent, setSent] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const touched = touchedOf(v);
@@ -132,16 +134,22 @@ function NewRow({ form: f, pro, trRef, onGone, children }: { form: string; pro: 
 
   const save = () => {
     if (busy) return;
+    const key = JSON.stringify(v);
+    const tok = sent !== null && sent !== key ? uuid() : once;
+    if (tok !== once) setOnce(tok);
+    setSent(key);
     start(async () => {
       let r;
       try {
         r = await addLineRow({
-          pro_num: pro, once,
+          pro_num: pro, once: tok,
           cate1: String(v.c1), cate1_text: v.t1, cate2_text: v.t2,
           price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
         });
       } catch {
-        r = { ok: false, msg: "등록하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
+        // 응답만 끊겼을 수 있다(서버는 이미 등록). 같은 표를 그대로 두어 다시 눌러도 두 번 등록되지 않게 한다 (검토 12-16)
+        setNote("응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 등록됐으면 한 번만 들어갑니다.");
+        return;
       }
       if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
       if (r.ok) {
@@ -152,6 +160,7 @@ function NewRow({ form: f, pro, trRef, onGone, children }: { form: string; pro: 
       } else {
         setNote(r.msg);
         setOnce(uuid());
+        setSent(null);
       }
     });
   };
@@ -178,9 +187,9 @@ function NewRow({ form: f, pro, trRef, onGone, children }: { form: string; pro: 
       <td><input className="cell n in" form={f} name="n_price" value={v.price} onChange={onDigits(set("price"), true)} {...MINUS} aria-label="새 줄 단가" /></td>
       <td className="few"><input className="cell n in" form={f} name="n_qty" value={v.qty} onChange={onDigits(set("qty"))} {...DIGITS} aria-label="새 줄 수량" /></td>
       <td className="few"><input className="cell n in" form={f} name="n_days" value={v.days} onChange={onDigits(set("days"))} {...DIGITS} aria-label="새 줄 일수" /></td>
-      <td><span className="cell n calc">{fmt(expect)}</span></td>
+      <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
       <td><input className="cell n in" form={f} name="n_execute" value={v.exe} onChange={onDigits(set("exe"), true)} {...MINUS} aria-label="새 줄 실행가" /></td>
-      <td><span className="cell n calc">{fmt(expect - n(v.exe, true))}</span></td>
+      <td><span className="cell n calc">{fmtAmount(expect - n(v.exe, true))}</span></td>
       <td><input className="cell in" form={f} name="n_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label="새 줄 업체명" /></td>
       <td><input className="cell in" form={f} name="n_remark" value={v.remark} onChange={text("remark")} maxLength={500} aria-label="새 줄 비고" /></td>
       <td className="row-actions">
