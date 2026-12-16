@@ -1,6 +1,6 @@
 /** 시스템 설정 규칙·변경 기록 비교 (DB 없이 도는 순수 함수) */
 import { describe, expect, it } from "vitest";
-import { checkTeams, DEFAULTS, encodeSetting, linesOf, parseSettings, yearList } from "@/lib/settingsRules";
+import { checkTeams, DEFAULTS, encodeSetting, isMailPort, linesOf, parseSettings, yearList } from "@/lib/settingsRules";
 import { diffRows, valuesOf } from "@/lib/audit";
 import { checkReasons, REASON_ETC, resolveReason } from "@/lib/reasons";
 import { checkFormula, checkTaxRules, ruleCalc, rulesOf, taxCalcBy, type TaxMode } from "@/lib/taxFormula";
@@ -174,5 +174,12 @@ describe("세금 식 (점검 B-07·D-11)", () => {
     const st = parseSettings({ taxRules: "{깨진 값" });
     expect(st.taxRulesBroken).not.toBe("");
     expect(parseSettings({}).taxRulesBroken).toBe("");
+  });
+});
+
+describe("메일 포트 (⑨)", () => {
+  it("25·465·587만 쓸 수 있다", () => {
+    expect([25, 465, 587].every(isMailPort)).toBe(true);
+    expect([0, 22, 80, 443, 2525, 3306, 65535].some(isMailPort)).toBe(false);
   });
 });

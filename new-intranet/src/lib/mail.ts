@@ -3,7 +3,7 @@ import { getMemberById } from "./repo/members";
 import { logMail, type Payment } from "./repo/payments";
 import { getProject } from "./repo/projects";
 import { getSettings } from "./settings";
-import type { Settings } from "./settingsRules";
+import { isMailPort, MAIL_PORTS, type Settings } from "./settingsRules";
 
 const STEP_NAME: Record<string, string> = {
   leaderReject: "팀장",
@@ -64,6 +64,7 @@ export function smtpConfig(s: Settings) {
 async function deliver(s: Settings, to: string, subject: string, text: string) {
   const c = smtpConfig(s);
   if (!c) throw new Error("SMTP 설정 없음");
+  if (!isMailPort(c.port)) throw new Error(`메일 포트는 ${MAIL_PORTS.join("·")} 가운데 하나만 쓸 수 있습니다. (지금 ${c.port})`);
   const t = nodemailer.createTransport({
     host: c.host,
     port: c.port,
@@ -79,7 +80,7 @@ async function deliver(s: Settings, to: string, subject: string, text: string) {
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
 
-/** 반려 메일. 꺼 두었거나 SMTP가 설정되지 않았거나 받는 사람 메일이 없으면 보내지 않고 기록만 남긴다. 결과를 돌려줘 화면에 알린다. */
+/** 반려 메일. 꺼 두었으면 아무것도 하지 않는다. SMTP가 설정되지 않았거나 받는 사람 메일이 없으면 보내지 않고 기록만 남긴다. 결과를 돌려줘 화면에 알린다. */
 export async function sendRejectMail(p: Payment, step: string, actorName: string, reason: string): Promise<MailResult> {
   const s = await getSettings();
   const writer = p.pay_wirteid ? await getMemberById(p.pay_wirteid.trim()) : undefined;
@@ -95,10 +96,8 @@ export async function sendRejectMail(p: Payment, step: string, actorName: string
     siteUrl: s.siteUrl,
   });
   const to = (writer?.neo_mail ?? "").trim();
-  if (!s.mailOn) {
-    await logMail(p.num, to || null, subject, "skipped", "시스템 설정에서 반려 메일을 꺼 둠");
-    return "off";
-  }
+  // 꺼 두었으면 기록도 남기지 않는다 (사용자 결정 12-16: 꺼 둔 동안 「안 보냄」 줄이 쌓이지 않게)
+  if (!s.mailOn) return "off";
   if (!to) {
     await logMail(p.num, null, subject, "skipped", "작성자 메일 주소가 비어 있음");
     return "noaddr";

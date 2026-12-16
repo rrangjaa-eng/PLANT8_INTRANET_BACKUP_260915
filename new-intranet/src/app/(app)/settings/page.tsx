@@ -5,6 +5,7 @@ import { nowKst } from "@/lib/db";
 import { showStamp } from "@/lib/dates";
 import { getSettings } from "@/lib/settings";
 import { smtpConfig } from "@/lib/mail";
+import { isMailPort, MAIL_PORTS } from "@/lib/settingsRules";
 import { memberCountBySubteam, roleHolderName } from "@/lib/repo/members";
 import { projectYears } from "@/lib/repo/projects";
 import { recentMailLog, type MailLog } from "@/lib/repo/payments";
@@ -195,8 +196,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <input id="st-smtpHost" name="smtpHost" defaultValue={st.smtpHost} maxLength={200} placeholder="예: smtp.gmail.com" autoComplete="off" />
           <label className="label" htmlFor="st-smtpPort">포트</label>
           <span>
-            <input id="st-smtpPort" name="smtpPort" type="number" min={1} max={65535} defaultValue={st.smtpPort} style={{ width: 110 }} />
-            <small className="muted"> 보통 587 (465이면 보안 연결로 자동 전환)</small>
+            <select id="st-smtpPort" name="smtpPort" defaultValue={isMailPort(st.smtpPort) ? String(st.smtpPort) : "587"} style={{ width: 110 }}>
+              {MAIL_PORTS.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <small className="muted"> 보통 587 (465이면 보안 연결로 자동 전환){isMailPort(st.smtpPort) ? "" : ` · 저장된 포트 ${st.smtpPort}은 쓸 수 없어 587로 보여 줍니다. 저장해야 바뀝니다.`}</small>
           </span>
           <label className="label" htmlFor="st-smtpUser">메일 계정</label>
           <input id="st-smtpUser" name="smtpUser" defaultValue={st.smtpUser} maxLength={200} placeholder="메일 서버에 로그인하는 계정" autoComplete="off" />

@@ -2,6 +2,7 @@
  * 12-16 점검 항목의 DB 동작 (로컬 DB). 만든 자료는 끝에 지운다. DB에 닿지 않으면 건너뛴다.
  *  - B-10: 페이먼트 화면(결재란 이름 읽기)은 DB에 쓰지 않고, 굳히는 일은 가져오기 뒤(fixImportedSigns)에 한다
  *  - B-14: 손으로 적은 6자리 번호 프로젝트를 지워도 다음 자동 번호가 뛰지 않는다
+ *  - ⑨: 반려 메일을 꺼 두면 메일 기록(「안 보냄」)도 남기지 않는다
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
@@ -10,6 +11,8 @@ if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import { exec, one } from "@/lib/db";
 import { fixImportedSigns, signers } from "@/lib/repo/payments";
 import { deleteProject, issuedMax } from "@/lib/repo/projects";
+import { sendRejectMail } from "@/lib/mail";
+import { DEFAULTS } from "@/lib/settingsRules";
 
 let up = false;
 let payNum = 0;
@@ -57,5 +60,21 @@ describe("손으로 적은 번호 (B-14)", () => {
     await deleteProject(proNum);
     proNum = 0;
     expect(await issuedMax("97")).toBe(before);
+  });
+});
+
+describe("반려 메일 꺼 둠 (⑨)", () => {
+  it("꺼 두면 off를 돌려주고 메일 기록을 남기지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    // 설정 표는 건드리지 않고 읽어 둔 설정(캐시)만 꺼 둔 값으로 바꾼다
+    globalThis.__plant8Settings = { at: Date.now(), value: { ...DEFAULTS, mailOn: false } };
+    try {
+      const before = await one<{ n: number }>("SELECT COUNT(*) n FROM app_mail_log");
+      const p = { num: 0, pro_num: 0, pay_wirteid: "" } as unknown as Parameters<typeof sendRejectMail>[0];
+      expect(await sendRejectMail(p, "leaderReject", "시험", "사유")).toBe("off");
+      expect(await one("SELECT COUNT(*) n FROM app_mail_log")).toEqual(before);
+    } finally {
+      globalThis.__plant8Settings = undefined;
+    }
   });
 });

@@ -8,6 +8,10 @@ import { DEFAULT_PAY_DATE_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
 import { checkTaxRules, defaultRuleFor, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
 import { josa } from "./josa";
 
+/** 메일 서버 포트로 쓸 수 있는 값 (점검 ⑨: 아무 포트로나 접속해 보는 데 쓰이지 않게) */
+export const MAIL_PORTS = [587, 465, 25] as const;
+export const isMailPort = (n: number) => (MAIL_PORTS as readonly number[]).includes(n);
+
 export type Settings = {
   /** 목록 년도 칸의 첫 해. null = 자료가 있는 해부터 */
   yearFrom: number | null;

@@ -4,7 +4,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
 import { getSettings, saveSettings } from "@/lib/settings";
-import { allSubteamsOf, checkTeams, linesOf, type Settings } from "@/lib/settingsRules";
+import { allSubteamsOf, checkTeams, isMailPort, linesOf, MAIL_PORTS, type Settings } from "@/lib/settingsRules";
 import { checkTaxRules, rulesOf } from "@/lib/taxFormula";
 import { checkReasons } from "@/lib/reasons";
 import { memberCountBySubteam, renameSubteam } from "@/lib/repo/members";
@@ -73,6 +73,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<P
       const smtpHost = text(fd, "smtpHost", 200, "메일 서버 주소");
       if (smtpHost && !/^[A-Za-z0-9.-]+$/.test(smtpHost)) throw new FormError("메일 서버 주소는 smtp.gmail.com 처럼 영문·숫자·점만 적어 주세요. (https:// 나 포트 번호는 빼고)");
       const smtpPort = intOf(str(fd, "smtpPort", 10) || "587", "포트", { min: 1, max: 65535 });
+      if (!isMailPort(smtpPort)) throw new FormError(`포트는 ${MAIL_PORTS.join("·")} 가운데 하나를 골라 주세요.`);
       const smtpUser = text(fd, "smtpUser", 200, "메일 계정");
       const mailFrom = text(fd, "mailFrom", 200, "보내는 주소");
       if (mailFrom && !EMAIL.test(mailFrom)) throw new FormError("보내는 주소는 메일 주소 하나로 적어 주세요. (예: intranet@plant8.co.kr)");
@@ -142,7 +143,9 @@ export async function testMailAction(fd: FormData) {
     await inSection("mail", async () => {
       const addr = text(fd, "to", 200, "받을 주소");
       if (!EMAIL.test(addr)) throw new FormError("시험 메일을 받을 주소를 메일 주소 형식으로 적어 주세요.");
-      if (!smtpConfig(await getSettings())) throw new FormError("메일 서버 주소가 아직 없습니다. 위 칸을 채우고 저장한 뒤 시험해 주세요.");
+      const cfg = smtpConfig(await getSettings());
+      if (!cfg) throw new FormError("메일 서버 주소가 아직 없습니다. 위 칸을 채우고 저장한 뒤 시험해 주세요.");
+      if (!isMailPort(cfg.port)) throw new FormError(`메일 포트가 ${cfg.port}입니다. ${MAIL_PORTS.join("·")} 가운데 하나로 저장한 뒤 시험해 주세요.`);
       const r = await sendTestMail(addr, me.neo_name);
       redirect(
         r.ok
