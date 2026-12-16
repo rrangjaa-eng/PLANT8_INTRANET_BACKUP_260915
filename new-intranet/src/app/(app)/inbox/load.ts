@@ -60,6 +60,21 @@ export async function loadInbox(me: Member) {
   if (adminTeam) proSteps.forEach((s, i) => {
     if (s.confirm === "A") for (const p of proLists[i].list) if (stuckNoLeader(p, leaderOf(leaders, p.subteam))) stuck.push(p);
   });
+  // 100건(MAX)이 넘으면 화면엔 100건까지만 그리고, 건수는 실제 건수를 보인다 (E-20, 사용자 결정 2026-12-16).
+  // 목록 합계는 내가 결재할 수 없는 건도 섞일 수 있으므로, 넘칠 때만 전부 읽어 같은 규칙으로 다시 센다.
+  const payCount = payMore
+    ? (await Promise.all(paySteps.map((s, i) => listPayments({ confirm: s.confirm }, me, 0, payLists[i].total)))).reduce(
+        (n, l, i) => n + l.list.filter((p) => paymentActions(me, p).includes(paySteps[i].approve)).length,
+        0,
+      )
+    : pays.length;
+  const proCount = proMore
+    ? (await Promise.all(proSteps.map((s, i) => listProjects({ confirm: s.confirm, gyear: "all" }, me, 0, proLists[i].total)))).reduce(
+        (n, l, i) =>
+          n + l.list.filter((p) => projectActions(me, p, leaderOf(leaders, p.subteam), Number(p.writer_gone) === 1).includes(proSteps[i].action)).length,
+        0,
+      )
+    : pros.length;
   return {
     adminTeam,
     pays,
@@ -68,9 +83,8 @@ export async function loadInbox(me: Member) {
     returned,
     payMore,
     proMore,
-    // 100건(MAX)이 넘으면 화면엔 100건까지만 그리고, 건수는 실제 건수를 보인다 (E-20, 사용자 결정 2026-12-16)
-    payCount: payMore ? payLists.reduce((n, l) => n + l.total, 0) : pays.length,
-    proCount: proMore ? proLists.reduce((n, l) => n + l.total, 0) : pros.length,
+    payCount,
+    proCount,
     why: await dateReasons(pays.map((x) => x.p.num)),
     writerName: new Map(writers.map((w) => [w.neo_id, w.neo_name])),
   };
