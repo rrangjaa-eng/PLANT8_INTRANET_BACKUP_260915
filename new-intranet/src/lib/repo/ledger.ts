@@ -4,7 +4,7 @@ import { yearSql } from "./extraTables";
 import { looseOf, looseSql } from "../sort";
 
 /**
- * 회계 원장 대조표 (사용자 결정 2026-11-26).
+ * 회계 원장 대조표.
  * 관리팀이 프로젝트마다 그 해의 회계 원장 매출·비용을 적고, 적은 프로젝트만 대조표에 나온다. 기록(계산서·실행가)은 고치지 않는다.
  */
 export type LedgerRow = {

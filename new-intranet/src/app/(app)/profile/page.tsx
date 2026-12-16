@@ -5,11 +5,11 @@ import { Flash } from "@/components/Flash";
 import { getSettings } from "@/lib/settings";
 import { saveProfile } from "./actions";
 
-/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "내정보수정" };
 
 export default async function ProfilePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  // 관리팀 전용 화면 (사용자 결정 2026-11-25). 다른 계정은 메뉴에도 없고 주소로 와도 돌려보낸다.
+  // 관리팀 전용 화면. 다른 계정은 메뉴에도 없고 주소로 와도 돌려보낸다.
   const me = await requireAdminTeam();
   const q = sp(await searchParams);
   const min = (await getSettings()).passMin;

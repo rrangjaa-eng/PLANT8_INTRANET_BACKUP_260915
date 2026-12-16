@@ -76,7 +76,7 @@ export async function saveCardUse(fd: FormData) {
       // 행사일 칸은 10자라 시작일만 넣는다 (옛 자료와 같은 형식). 기간 전체를 넣으면 저장이 거부된다.
       event_date: p ? eventDateOf(p.project_date) : "",
       used_date: dotOf(used),
-      // 등록자는 실제로 등록한 사람 이름이다 (점검 A-13: 예전엔 아무 이름이나 적을 수 있었다). 고칠 때는 처음 등록한 사람 이름을 그대로 둔다
+      // 등록자는 실제로 등록한 사람 이름이다 (예전엔 아무 이름이나 적을 수 있었다). 고칠 때는 처음 등록한 사람 이름을 그대로 둔다
       writer: (c?.writer ?? "").trim() || me.neo_name,
       used_name: usedName,
     };

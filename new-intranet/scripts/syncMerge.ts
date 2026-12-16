@@ -39,7 +39,7 @@ const UNITS: Record<string, string[][]> = {
     "REQ_MANAGER", "REQ_MANAGER_ID", "REQ_MANAGER_NAME", "REQ_KUKJANG", "REQ_KUKJANG_ID", "REQ_BONBU", "REQ_ADMIN", "REQ_CEO",
     "PAY_STATUS", "pay_success", "REQ_CEO_DATE", "REQ_ADMIN_DATE",
   ]],
-  // 계산서 줄(금액·발행일)과 합계는 함께 움직인다. 따로 받으면 합계만 넘어오고 줄은 비는 프로젝트가 생긴다(운영 26272, 2026-12-03)
+  // 계산서 줄(금액·발행일)과 합계는 함께 움직인다. 따로 받으면 합계만 넘어오고 줄은 비는 프로젝트가 생긴다(운영에서 실제로 생겼다)
   fone_project: [["invoice_money", "invoice_date", "invoice_price"]],
 };
 const UNIT_NAME: Record<string, string> = { QUOTATION_LINE: "금액 칸", QUOTATION_PAYMENT: "금액·계좌·결재 칸", fone_project: "계산서 칸" };
@@ -343,7 +343,7 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: st
 }
 
 /**
- * 새 인트라넷에서 지운 예전 인트라넷 프로젝트를 적어 둔다 (사용자 결정 2026-12-10).
+ * 새 인트라넷에서 지운 예전 인트라넷 프로젝트를 적어 둔다.
  * 반영이 끝난 뒤에도 live에 없는 AWS 프로젝트는 새 인트라넷에서 지운 것이다. 전환 때 통째로 바꾼 뒤 이 표를 보고 다시 지운다(dropGone).
  * 예전 인트라넷에서도 지워진 프로젝트는 표에서 뺀다.
  */
@@ -568,7 +568,7 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
   for (const { table, label } of PAYMENT_TABLES) {
     await run(table, `없어진 페이먼트의 ${label}`, `DELETE x FROM ${t(live, table)} x LEFT JOIN ${Q} q ON q.num = x.pay_num WHERE q.num IS NULL`);
   }
-  // 지급예정일은 승인요청이 올라온 뒤부터(관리팀 승인 전에도) 저장할 수 있다 (사용자 요청 2026-11-26).
+  // 지급예정일은 승인요청이 올라온 뒤부터(관리팀 승인 전에도) 저장할 수 있다.
   // 그래서 승인 전이라는 것만으로는 지우지 않고, 반려·임시저장처럼 결재가 진행 중이 아닌 요청의 것만 치운다 (rules.ts 의 requested 와 같은 기준).
   await run(
     "app_payment_due", "반려되었거나 승인요청 전인 요청의 지급예정일",

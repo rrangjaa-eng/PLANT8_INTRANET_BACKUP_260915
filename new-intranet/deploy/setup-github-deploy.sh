@@ -12,7 +12,7 @@
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
 REGION="${REGION:-asia-northeast3}"
-BRANCH="${BRANCH:-main}"   # 저장소 기본 브랜치(2026-12-16 사용자 결정). 그래야 Actions의 「Run workflow」가 보인다
+BRANCH="${BRANCH:-main}"   # 저장소 기본 브랜치. 그래야 Actions의 「Run workflow」가 보인다
 # 저장소는 이름이 아니라 번호로 묶는다(이름을 바꾸거나 같은 이름으로 다시 만들어도 다른 저장소가 권한을 얻지 못한다)
 REPO_ID=1371057106   # rrangjaa-eng/PLANT8_INTRANET_BACKUP_260915
 POOL=github; PROVIDER=intranet-repo

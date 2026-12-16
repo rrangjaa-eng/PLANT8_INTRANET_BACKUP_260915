@@ -10,7 +10,7 @@ declare global {
 
 /**
  * 운영(NODE_ENV=production: Cloud Run 서비스·가져오기 작업)에서는 접속 설정이 빠지면 기본값(root·빈 비밀번호)으로
- * 접속해 보지 않고 바로 멈춘다. 설정 누락이 「DB 접속 거부」가 아니라 무엇이 빠졌는지로 드러나게 한다(2026-12-16 점검 A-15).
+ * 접속해 보지 않고 바로 멈춘다. 설정 누락이 「DB 접속 거부」가 아니라 무엇이 빠졌는지로 드러나게 한다.
  * 로컬 개발·자동 시험은 지금처럼 기본값을 쓴다.
  */
 export function missingDbEnv(env: NodeJS.ProcessEnv = process.env): string[] {

@@ -24,7 +24,7 @@ import { cardNumsForProject } from "@/lib/repo/cards";
 import { removeCardUse } from "../../../cards/actions";
 import { ListLink } from "@/components/ListLink";
 
-/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "실행가·페이먼트 등록" };
 
 /** 페이먼트(실행 견적) 화면 (옛 project/payment) */
@@ -51,7 +51,7 @@ export default async function LinesPage(props: {
   const payOf = new Map<number, number>();
   for (const pay of payments) for (const n of parseQuoNums(pay.quo_num)) if (!payOf.has(n)) payOf.set(n, pay.num);
   const canOpenPay = await visiblePaymentNums(me, payments);
-  // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다 (사용자 결정 2026-11-25)
+  // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
   const cardNums = await cardNumsForProject(p.pro_num);
   const cardDel = isMgmt(me) && !projectLocked(p);
   const locked = projectLocked(p);

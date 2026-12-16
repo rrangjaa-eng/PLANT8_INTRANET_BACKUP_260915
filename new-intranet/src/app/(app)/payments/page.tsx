@@ -11,7 +11,7 @@ import { getSettings } from "@/lib/settings";
 import { payGap } from "@/lib/payAmount";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
-import { listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
+import { dueEditable, listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
 import { getProject, projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
@@ -21,7 +21,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
 
-/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "페이먼트" };
 
 
@@ -48,7 +48,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const thisYear = String(kstYear());
   const f: PaymentFilter = {
     // 주소에 년도가 없으면 올해(한 프로젝트만 볼 때는 전체), "전체"는 all.
-    // P.NO로 찾을 때는 년도 칸과 상관없이 모든 해에서 찾는다 (사용자 결정 2026-11-26). 년도 칸도 「전체」로 보여 준다
+    // P.NO로 찾을 때는 년도 칸과 상관없이 모든 해에서 찾는다. 년도 칸도 「전체」로 보여 준다
     gyear: q.search ? "all" : q.gyear === undefined ? (idOf(q.pro_num) ? "all" : thisYear) : q.gyear === "" ? "all" : q.gyear,
     subteam: q.subteam,
     partner: q.partner,
@@ -77,7 +77,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/payments" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/payments" + qs({ ...params, page });
-  // 등록 계좌와 다름(점검 A-03): 이 목록에서 바로 결재할 수 있는 건만 견준다 (끝난 옛 건까지 표시하면 경고가 묻힌다)
+  // 등록 계좌와 다름: 이 목록에서 바로 결재할 수 있는 건만 견준다 (끝난 옛 건까지 표시하면 경고가 묻힌다)
   const [why, accDiff] = await Promise.all([
     dateReasons(list.map((p) => p.num)),
     accountMismatch(list.filter((p) => paymentActions(me, p).some((a) => a.endsWith("Approve")))),
@@ -129,7 +129,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         <Link className="btn" href="/payments">초기화</Link>
         <span className="f-count"><b>{total.toLocaleString()}건</b></span>
       </form>
-      {/* 건수는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 줄에 보인다 (사용자 결정 2026-11-27) */}
+      {/* 건수는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 줄에 보인다 */}
       <p className={f.pro_num ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건{f.pro_num ? " · " : null}</span>{f.pro_num ? <>{onlyName ? <>「{onlyName}」 프로젝트</> : "한 프로젝트"}만 보는 중 <Link href="/payments">전체 보기</Link></> : null}</p>
       <div className="tbl-wrap m-cards m-payments">
         <table>
@@ -158,10 +158,10 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                     <span className="due-edit">
                       <input type="date" name="due_date" form={`adm-${p.num}`} defaultValue={p.due_date ?? toIso(p.pay_date)} min="1990-01-01" max="2100-12-31" aria-label={`P.NO ${p.num} 지급예정일`} />
                       <button className="btn mini" type="submit" form={`adm-${p.num}`} formAction={savePayDue} aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
-                      {/* 아직 저장하지 않은 날짜(희망일을 미리 넣어 둔 것)는 저장된 날짜와 구분한다 (U-12) */}
+                      {/* 아직 저장하지 않은 날짜(희망일을 미리 넣어 둔 것)는 저장된 날짜와 구분한다 */}
                       {!p.due_date && <span className="sub due-unsaved">저장 전</span>}
                     </span>
-                  ) : adminTeam && (p.REQ_ADMIN ?? "").trim() === "Y" ? (
+                  ) : dueEditable(me, p) ? (
                     <form action={savePayDue} className="due-edit">
                       <input type="hidden" name="num" value={p.num} />
                       <input type="hidden" name="back" value={back} />

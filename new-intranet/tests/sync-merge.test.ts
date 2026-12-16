@@ -200,7 +200,7 @@ describe("바뀐 것만 반영", () => {
     expect(await all(`SELECT pro_num FROM ${D(lv, "fone_project")} ORDER BY pro_num`)).toEqual([{ pro_num: 10 }, { pro_num: 12 }]);
     expect(await all(`SELECT pro_num FROM ${D(lv, "app_project_carry")}`)).toEqual([]);
     // 지워진 요청(20)·반려된 요청(21)의 지급예정일은 치우고, 계좌를 정정한 요청(22)의 나눠 둔 계좌도 치움
-    // 승인요청이 올라와 관리팀 승인 전인 요청(23)에 미리 저장한 지급예정일은 남는다 (사용자 요청 2026-11-26)
+    // 승인요청이 올라와 관리팀 승인 전인 요청(23)에 미리 저장한 지급예정일은 남는다
     expect(await all(`SELECT pay_num FROM ${D(lv, "app_payment_due")} ORDER BY pay_num`)).toEqual([{ pay_num: 22 }, { pay_num: 23 }]);
     expect(await all(`SELECT pay_num FROM ${D(lv, "app_payment_account")}`)).toEqual([{ pay_num: 21 }]);
     const kinds = await all<{ kind: string; tbl: string; pk: string }>(`SELECT kind, tbl, pk FROM ${D(lv, "app_sync_log")} ORDER BY tbl, kind, pk`);
@@ -213,7 +213,7 @@ describe("바뀐 것만 반영", () => {
     ]);
     expect(r.tidied).toBe(6);
   });
-  // 운영 26272(2026-12-03): 새 인트라넷에서 빈 계산서로 저장한 뒤 예전 인트라넷에서 계산서를 넣으면 합계만 넘어오고 줄은 비었다
+  // 운영에서 실제로 생긴 일: 새 인트라넷에서 빈 계산서로 저장한 뒤 예전 인트라넷에서 계산서를 넣으면 합계만 넘어오고 줄은 비었다
   it("계산서 줄·발행일·합계는 함께 받고, 줄만 빈 프로젝트는 되채운다", async (ctx) => {
     if (!up) return ctx.skip();
     const T = (d: string) => `\`${d}\`.fone_project`;

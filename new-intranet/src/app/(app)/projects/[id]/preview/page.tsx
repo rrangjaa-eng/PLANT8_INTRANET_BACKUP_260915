@@ -10,7 +10,7 @@ import { PopClose } from "@/components/Pop";
 import Link from "next/link";
 import { ListLink } from "@/components/ListLink";
 
-/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "완료보고서" };
 
 /** 완료보고서 미리보기 (옛 preview/list) */

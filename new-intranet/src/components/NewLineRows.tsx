@@ -23,13 +23,13 @@ const BLANK: Vals = { c1: 0, t1: "", t2: "", price: "", qty: "1", days: "1", exe
 const touchedOf = (v: Vals) => !!(v.c1 || v.t1.trim() || v.t2.trim() || v.price.trim() || v.exe.trim() || v.company.trim() || v.remark.trim());
 
 /**
- * 페이먼트 표 안에서 새 줄을 적는다 (사용자 요청 2026-11-27: 아래 따로 둔 등록 칸이 아니라 등록된 줄들이 있는 표에 줄을 더한다).
+ * 페이먼트 표 안에서 새 줄을 적는다 (아래 따로 둔 등록 칸이 아니라 등록된 줄들이 있는 표에 줄을 더한다).
  * 줄의 「등록」은 그 줄만 바로 등록하고, 표 바깥의 「일괄 저장」은 고친 줄 저장과 함께 새 줄을 모두 등록한다(칸은 form 속성으로 그 폼에 속한다).
  * 아무것도 적지 않은 새 줄은 등록하지 않는다.
  */
 export function NewLineRows({ form, pro }: { form: string; pro: number }) {
   const [rows, setRows] = useState<number[]>([]);
-  // 30줄이 찬 뒤 「줄 추가」를 누른 횟수: 0 이면 안내가 없다. 다시 누르면 숫자가 바뀌어 안내 시간이 새로 시작된다 (사용자 요청 2026-12-08)
+  // 30줄이 찬 뒤 「줄 추가」를 누른 횟수: 0 이면 안내가 없다. 다시 누르면 숫자가 바뀌어 안내 시간이 새로 시작된다
   const [full, setFull] = useState(0);
   const count = useRef(0);
   count.current = rows.length;
@@ -147,13 +147,13 @@ function NewRow({ form: f, pro, trRef, onGone, children }: { form: string; pro: 
           price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
         });
       } catch {
-        // 응답만 끊겼을 수 있다(서버는 이미 등록). 같은 표를 그대로 두어 다시 눌러도 두 번 등록되지 않게 한다 (검토 12-16)
+        // 응답만 끊겼을 수 있다(서버는 이미 등록). 같은 표를 그대로 두어 다시 눌러도 두 번 등록되지 않게 한다
         setNote("응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 등록됐으면 한 번만 들어갑니다.");
         return;
       }
       if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
       if (r.ok) {
-        // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다 (U-16)
+        // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
         window.dispatchEvent(new Event("p8:saved"));
         onGone(); // 등록된 줄은 화면을 다시 불러오면 위 줄들 사이에 나타난다. 다른 줄에 적던 내용은 남는다
         router.refresh();

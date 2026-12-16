@@ -32,7 +32,7 @@ gcloud config set project "$PROJECT_ID" >/dev/null
 gcloud sql instances describe "$INSTANCE" >/dev/null 2>&1 || { echo "Cloud SQL($INSTANCE)이 없습니다. 먼저 setup-gcp.sh를 실행하세요."; exit 1; }
 
 # 가져오기 작업 계정 권한: 작업 계정이 Cloud SQL API로 하는 일은 덤프 가져오기·전환 전 백업·그 진행 확인뿐이다. 관리자 역할(인스턴스 삭제까지 가능) 대신
-# 이 네 권한만 담은 전용 역할을 준다(2026-12-16 점검 C-13). cloudsql.editor에는 가져오기 권한이 없어 쓸 수 없다.
+# 이 네 권한만 담은 전용 역할을 준다. cloudsql.editor에는 가져오기 권한이 없어 쓸 수 없다.
 # 접속(소켓)은 cloudsql.client로 한다. 되돌리기: 아래 remove 대신 add-iam-policy-binding ... --role=roles/cloudsql.admin
 JOB_ROLE=intranetSyncJob
 JOB_PERMS=cloudsql.instances.get,cloudsql.instances.import,cloudsql.backupRuns.create,cloudsql.backupRuns.get

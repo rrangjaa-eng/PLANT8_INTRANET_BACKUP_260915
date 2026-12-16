@@ -65,7 +65,7 @@ if ! gcloud sql instances describe "$INSTANCE" >/dev/null 2>&1; then
     --storage-size=10GB --storage-auto-increase --backup-start-time=18:00 --enable-bin-log \
     --database-flags=character_set_server=utf8mb4,default_time_zone=+09:00
 fi
-# DB가 이미 있으면 처음 설치가 아니다(앱 서비스만 지워졌거나 조회가 실패한 경우 등). 덮기 전에 멈춘다(검토 12-16)
+# DB가 이미 있으면 처음 설치가 아니다(앱 서비스만 지워졌거나 조회가 실패한 경우 등). 덮기 전에 멈춘다
 if gcloud sql databases describe "$DB" --instance="$INSTANCE" >/dev/null 2>&1; then
   [ "${REIMPORT:-}" = 1 ] || { echo "DB($DB)가 이미 있어 처음 설치로 덮지 않고 멈춥니다. 앱만 올리려면 --deploy-only, 정말 다시 올리려면 REIMPORT=1 을 앞에 붙이세요(먼저 백업을 만듭니다)."; exit 1; }
 else

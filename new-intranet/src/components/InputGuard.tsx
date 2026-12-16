@@ -4,12 +4,12 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 
 /**
- * 입력 화면 보호 (사용자 결정 2026-11-25).
+ * 입력 화면 보호.
  *  1) 저장하는 입력 칸에서 엔터는 저장이 아니라 다음 칸으로 옮긴다. 저장은 단추로만 한다.
  *  2) 적고 저장하지 않은 채 다른 화면으로 가거나 창을 닫으면 한 번 묻는다.
  * 검색 상자(GET)와 로그인 화면은 그대로 엔터로 보낸다.
  *  3) 브라우저 뒤로·앞으로 가기도 2)와 같이 묻는다. 「취소」하면 있던 화면에 그대로 둔다.
- *  4) 검색·정렬·초기화는 뒤로가기 기록에 남기지 않는다(사용자 결정 2026-11-27). 뒤로가기는
+ *  4) 검색·정렬·초기화는 뒤로가기 기록에 남기지 않는다. 뒤로가기는
  *     목록에 오기 전 화면으로 가고, 다른 화면에 갔다가 뒤로 오면 검색한 목록이 그대로 나온다.
  *  5) 뒤로·앞으로 가서 나온 화면의 검색 칸은 그 화면 주소의 조건으로 되돌린다.
  */
@@ -50,7 +50,7 @@ export function InputGuard() {
     const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
     if (first && nav?.type === "back_forward") resetFilters();
     first = false;
-    // 이전 작업의 안내를 치운다 (U-16)
+    // 이전 작업의 안내를 치운다
     const clearFlash = (sel: string) => document.querySelectorAll<HTMLElement>(sel).forEach((el) => (el.hidden = true));
     const isDirty = () => {
       for (const f of dirty) if (!f.isConnected) dirty.delete(f);
@@ -58,7 +58,7 @@ export function InputGuard() {
     };
 
     const onKey = (e: KeyboardEvent) => {
-      // Esc: 열려 있는 반려 사유 창을 닫고 「반려」 단추로 돌아간다 (U-19)
+      // Esc: 열려 있는 반려 사유 창을 닫고 「반려」 단추로 돌아간다
       if (e.key === "Escape") {
         // 결재 대기처럼 표와 카드를 둘 다 그려 둔 화면에서는 지금 보이는 창만 닫고, 숨은 쪽에 열린 채 남은 창은 조용히 닫는다
         const all = Array.from(document.querySelectorAll<HTMLDetailsElement>("details.reject[open]"));

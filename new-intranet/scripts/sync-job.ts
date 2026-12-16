@@ -193,7 +193,7 @@ async function backup(project: string, instance: string) {
  * 끝나면 app_cutover 에 '끝남'으로 적고, 그 뒤 회차는 아무것도 하지 않는다(자동 가져오기 멈춤).
  */
 /**
- * 전환 때 업체의 은행·계좌번호·예금주(app_partner_account) 다루기 (사용자 결정 2026-11-25: 이 시스템에서 고친 계좌는 가져간다).
+ * 전환 때 업체의 은행·계좌번호·예금주(app_partner_account) 다루기 (이 시스템에서 고친 계좌는 가져간다).
  * keepPartnerAccounts: 옛 표를 바꾸기 전에 나눈 값을 떠 두고, 마지막 가져오기 기준(<DB>_aws)의 옛 칸 값(base_raw)을 함께 적는다.
  * carryPartnerAccounts: 옛 표와 구버전 자료를 다시 넣은 뒤에 부른다.
  *  - 이 시스템에서 고친 계좌(떠 둔 raw 가 기준과 다름, 또는 기준에 없는 업체)만 되살리고 예전 한 칸도 그 값으로 맞춘다.
@@ -220,7 +220,7 @@ export async function keepPartnerAccounts(database: string, base: string) {
     await pool().query(
       `UPDATE app_partner_account_keep K JOIN \`${base}\`.fone_partners B ON B.num = K.partner_num
        SET K.base_raw = B.account_number, K.has_base = 1 WHERE K.has_base = 0`,
-    );  // 바꾸기 전 지금 DB의 계좌 칸도 적어 둔다. 나눈 값(raw)이 이것과 다르면 예전 인트라넷이 그 뒤 바꾼 것이라 나눈 값이 낡았다(검토 12-16)
+    );  // 바꾸기 전 지금 DB의 계좌 칸도 적어 둔다. 나눈 값(raw)이 이것과 다르면 예전 인트라넷이 그 뒤 바꾼 것이라 나눈 값이 낡았다
   const [live] = await pool().query(
     "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'app_partner_account_keep' AND COLUMN_NAME = 'has_live'",
     [database],
@@ -295,7 +295,7 @@ async function fullReplace(
   const cafe24 = await readObject(a.bucket, CAFE24_OBJECT);
   if (cafe24 === null) throw new Error(`구버전(2025·2026) 자료 파일(gs://${a.bucket}/${CAFE24_OBJECT})이 없어 전환을 시작하지 않았습니다`);
   checkCafe24(cafe24); // 다른 파일이면 운영 표를 바꾸기 전에 멈춘다
-  // 덤프를 먼저 따로 받아 원본 지문과 견준다. 다르면 운영 DB에는 손대지 않고 멈춘다(점검 C-06)
+  // 덤프를 먼저 따로 받아 원본 지문과 견준다. 다르면 운영 DB에는 손대지 않고 멈춘다
   log(`먼저 따로 받아 확인: gs://${a.bucket}/${a.dump}`);
   if ((await stageDump(a.project, a.instance, a.bucket, a.dump, a.database, a.names.stage)) === "busy")
     throw new Error("Cloud SQL에서 다른 작업이 진행 중입니다. 잠시 뒤 다시 실행하세요");
@@ -435,7 +435,7 @@ async function work(project: string, bucket: string, instance: string, database:
   const allNames = await listSync(bucket);
   const fps = allNames.filter((n) => n.endsWith(".fp.txt")).sort();
   const latest = fps.filter((f) => allNames.includes(f.replace(/\.fp\.txt$/, ".sql.gz"))).pop();
-  // 예약 뒤에 올라온 덤프가 없으면, 예전 인트라넷 쪽 마지막 회차가 늦게 올라올 수 있어 30분까지 기다린다(점검 C-06).
+  // 예약 뒤에 올라온 덤프가 없으면, 예전 인트라넷 쪽 마지막 회차가 늦게 올라올 수 있어 30분까지 기다린다.
   // 예전 인트라넷은 바뀐 것이 없으면 올리지 않으므로, 30분이 지나도 없으면 그 사이 바뀐 것이 없다고 보고 진행한다.
   if (!forced && cut?.status === "requested" && latest) {
     const wait = cutoverWait(cut.requested_at, latest, Date.now());
@@ -445,7 +445,7 @@ async function work(project: string, bucket: string, instance: string, database:
     }
   }
   const taken = forced ? null : await takeCutover();
-  // 상태를 읽은 뒤에 들어온 예약도 여기서 집힌다. 그 예약 뒤에 올라온 덤프가 없으면 되돌려 두고 다음 회차에 다시 본다 (검토 12-16)
+  // 상태를 읽은 뒤에 들어온 예약도 여기서 집힌다. 그 예약 뒤에 올라온 덤프가 없으면 되돌려 두고 다음 회차에 다시 본다
   if (taken && latest) {
     const wait = cutoverWait(taken.requested_at, latest, Date.now());
     if (wait) {
@@ -496,7 +496,7 @@ async function work(project: string, bucket: string, instance: string, database:
   try {
     // 처음 한 번: 견줄 기준이 없으면 지난번에 통째로 가져온 덤프를 기준으로 삼는다(버킷에 남아 있을 때).
     // 없으면 빈 기준으로 시작한다: 예전 인트라넷 줄을 모두 견주어 다른 줄은 예전 것으로 맞추고, 그동안 예전 쪽에서 지운 줄은 알 수 없어 남는다.
-    // 기준 DB가 있어도 표가 하나도 없으면(기준으로 옮기다 끊긴 경우) 다시 만든다. 빈 기준으로 견주면 이 시스템에서 고친 값을 덮는다 (검토 12-16)
+    // 기준 DB가 있어도 표가 하나도 없으면(기준으로 옮기다 끊긴 경우) 다시 만든다. 빈 기준으로 견주면 이 시스템에서 고친 값을 덮는다
     const [baseTables] = await conn.query("SELECT COUNT(*) n FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?", [names.base]);
     const baseEmpty = Number((baseTables as { n: number }[])[0]?.n ?? 0) === 0;
     if (!(await dbExists(conn, names.base)) || baseEmpty) {
@@ -539,7 +539,7 @@ async function work(project: string, bucket: string, instance: string, database:
       if (pass) await setPassword(id, pass);
     }
     await promoteStage(conn, names);
-    // 옛 인트라넷에서 승인돼 들어온 페이먼트의 결재란 이름을 굳힌다 (화면을 열 때 적지 않도록. 점검 B-10)
+    // 옛 인트라넷에서 승인돼 들어온 페이먼트의 결재란 이름을 굳힌다 (화면을 열 때 적지 않도록)
     const signed = await fixImportedSigns();
     if (signed) log(`결재란 이름 굳힘: ${signed}건`);
     await noteSyncRun(

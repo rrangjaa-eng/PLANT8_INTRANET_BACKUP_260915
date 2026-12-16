@@ -28,7 +28,7 @@ describe("지급요청 열람 범위 (규칙)", () => {
     expect(canSeePayment(m({ neo_id: "boss2", neo_manager: "기획2팀", neo_subteam: "기획2팀" }), pay, "기획1팀")).toBe(false);
     expect(canSeePayment(m({ neo_id: "bear", neo_manager: "기획2팀", neo_subteam: "기획2팀" }), pay, "기획1팀")).toBe(true);
   });
-  // 사용자 결정 2026-11-26: 결재 칸에 내 이름이 남아 있어도, 지금 내가 결재할 수 있는 건만 본다
+  // 결재 칸에 내 이름이 남아 있어도, 지금 내가 결재할 수 있는 건만 본다
   it("예전에 결재한 사람: 결재가 끝난 건은 보이지 않는다", () => {
     const old = m({ neo_id: "bear", neo_manager: "", neo_subteam: "기획2팀" }); // 지금은 직원
     expect(canSeePayment(old, { ...pay, REQ_MANAGER: "Y", REQ_ADMIN: "Y" }, "기획1팀")).toBe(false); // 관리팀 승인까지 끝남

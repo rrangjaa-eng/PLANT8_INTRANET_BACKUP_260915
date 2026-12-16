@@ -10,7 +10,7 @@ import { removeCard, saveCard, toggleCard } from "./actions";
 import { ConfirmButton } from "@/components/Confirm";
 import { DelButton } from "@/components/DelButton";
 
-/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "보유 법인카드" };
 
 export default async function CardMasterPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {

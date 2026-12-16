@@ -1,5 +1,5 @@
 /**
- * 프로젝트 이월·지급예정일·회계 원장 대조표 (사용자 결정 2026-11-26).
+ * 프로젝트 이월·지급예정일·회계 원장 대조표.
  * 앞쪽은 계산 규칙(DB 없음), 뒤쪽은 로컬 DB로 저장·목록·정리를 끝까지 돌려 본다. DB에 닿지 않으면 건너뛴다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -210,7 +210,7 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     expect([top.num, top.due_date]).toEqual([pay, "2099-12-31"]);
     await saveDue(pay, "", admin);
     expect(await dueOf(pay)).toBe("");
-    // 이월하면 지급요청도 이월된 해의 목록으로 옮겨지고, 되돌리면 돌아온다 (사용자 결정 2026-11-26)
+    // 이월하면 지급요청도 이월된 해의 목록으로 옮겨지고, 되돌리면 돌아온다
     const has = async (y: number) => (await listPayments({ gyear: String(y), pro_num: String(pro) }, admin, 0, 50)).list.some((x) => x.num === pay);
     expect([await has(2026), await has(2027)]).toEqual([true, false]);
     await setCarry(pro, 2027, admin);
@@ -226,7 +226,7 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
   it("지급예정일만 따로 저장: 승인요청 뒤부터, 반려되면 지워지고 그 뒤로는 저장되지 않는다 (사용자 요청 2026-11-26)", async (ctx) => {
     if (!up || !pro) return ctx.skip();
     // 임시저장(승인요청 전): 저장할 수 없다
-    // 등록자는 다른 사람 (관리팀은 자기 건을 승인하지 못함, 점검 B-01)
+    // 등록자는 다른 사람 (관리팀은 자기 건을 승인하지 못함)
     const r = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid, PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '0', ?, '1000', ?, 'N', 'N', 'N', 'N')", [pro, TAG, "__t_other"]);
     pay = Number((r as { insertId: number }).insertId);
     expect(await saveDueChecked(pay, "2099-12-01", admin)).toBeNull();
@@ -250,7 +250,7 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     expect(await dueOf(pay)).toBe("2099-12-07");
     expect(await saveDueChecked(pay, "", admin)).toEqual({ before: "2099-12-07" });
     expect(await dueOf(pay)).toBe("");
-    // 승인과 함께 보낸 지급예정일은 승인과 같은 트랜잭션에서 저장된다 (검토 12-16)
+    // 승인과 함께 보낸 지급예정일은 승인과 같은 트랜잭션에서 저장된다
     await exec("UPDATE QUOTATION_PAYMENT SET REQ_ADMIN = 'N' WHERE num = ?", [pay]);
     const withDue = await applyPaymentAction(pay, "adminApprove", admin, "", undefined, "2099-12-11");
     expect(withDue?.dueBefore).toBe("");

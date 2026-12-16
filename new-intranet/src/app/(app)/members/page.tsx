@@ -14,11 +14,11 @@ import { Flash } from "@/components/Flash";
 import { removeMember, saveMember } from "./actions";
 import { DelButton } from "@/components/DelButton";
 
-/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "직원현황" };
 
 export default async function MembersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireAdminTeam(); // 관리팀 계정만 (사용자 결정 2026-11-26: 대표 계정이 팀·비밀번호를 바꿔 관리팀 전용 화면에 들어갈 수 있었다)
+  await requireAdminTeam(); // 관리팀 계정만 (대표 계정이 팀·비밀번호를 바꿔 관리팀 전용 화면에 들어갈 수 있었다)
   const q = sp(await searchParams);
   const sort = parseSort(q, MEMBER_SORT);
   const list = await listMembers(sort);
@@ -36,7 +36,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const open = await openWorkByMember();
   // 팀장을 지정할 때 그 팀에 이미 팀장이 있으면 바꿀지 묻는다 (한 팀에 팀장은 한 명)
   const leaders = showForm ? await teamLeaders() : {};
-  /** 삭제 확인 글: 끝나지 않은 일이 몇 건인지, 되살릴 수 없다는 것, 퇴사자는 로그인 차단이 안전하다는 것 (U-06) */
+  /** 삭제 확인 글: 끝나지 않은 일이 몇 건인지, 되살릴 수 없다는 것, 퇴사자는 로그인 차단이 안전하다는 것 */
   const delMessage = (m: { neo_name: string | null; neo_id: string }) => {
     const w = open.get((m.neo_id ?? "").trim());
     const left = [w?.pays ? `대표 승인 전인 페이먼트 ${w.pays}건` : "", w?.projects ? `대표 승인 전인 프로젝트 ${w.projects}건` : ""].filter(Boolean);

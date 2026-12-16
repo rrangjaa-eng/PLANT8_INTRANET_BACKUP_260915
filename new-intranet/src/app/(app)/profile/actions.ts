@@ -9,7 +9,7 @@ import { getSettings } from "@/lib/settings";
 
 export async function saveProfile(fd: FormData) {
   return run(fd, async () => {
-    // 내 정보 수정은 관리팀만 (사용자 결정 2026-11-25). 요청을 직접 보내도 여기서 막힌다.
+    // 내 정보 수정은 관리팀만. 요청을 직접 보내도 여기서 막힌다.
     const me = await requireAdminTeam();
     const name = text(fd, "neo_name", 45, "이름");
     const cur = String(fd.get("current") ?? "");

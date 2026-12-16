@@ -6,7 +6,7 @@ type Payee = { num: number; name: string; phone: string; bank: string; account: 
 
 /**
  * 지급요청서의 업체 담당자·연락처와 은행·계좌번호·예금주 칸 (옛 지급요청서의 「업체 담당자」「입금 구좌번호」).
- * 은행·계좌번호·예금주는 따로 받고 셋 다 있어야 저장된다 (사용자 결정 2026-11-25).
+ * 은행·계좌번호·예금주는 따로 받고 셋 다 있어야 저장된다.
  * 업체명이 같은 등록 업체가 여럿이고 계좌가 서로 다르면 아무 것이나 조용히 채우지 않고 고르게 한다.
  */
 export function PayeeFields(props: { name: string; phone: string; bank: string; account: string; holder: string; choices: Payee[] }) {

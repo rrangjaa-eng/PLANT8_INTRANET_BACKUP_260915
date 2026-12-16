@@ -32,7 +32,7 @@ export type CardUse = {
 
 /** 구분: 빈 값(옛 자료)·「행사관련 사용내역」은 행사 사용, 그 밖(야근식대(일반관리비)·접대비)은 행사 없는 일반 사용 */
 export const CARD_GENERAL = ["일반관리비", "접대비"] as const;
-/** 예전 이름(옛 인트라넷 자료에 남아 있는 값) → 지금 이름. 사용자 결정 2026-11-25: 「야근식대(일반관리비)」를 「일반관리비」로 */
+/** 예전 이름(옛 인트라넷 자료에 남아 있는 값) → 지금 이름. 「야근식대(일반관리비)」는 「일반관리비」로 부른다 */
 const KIND_ALIAS: Record<string, string> = { "야근식대(일반관리비)": "일반관리비" };
 /** 지금 이름과 예전 이름을 모두 담은 저장값 목록 (검색 조건용) */
 const storedNames = (kind: string) => [kind, ...Object.keys(KIND_ALIAS).filter((k) => KIND_ALIAS[k] === kind)];
@@ -86,12 +86,12 @@ function where(f: CardFilter, me: Member) {
     if (from) (w.push(`${col} >= ?`), p.push(dotOf(from)));
     if (to) (w.push(`${col} <= ?`), p.push(dotOf(to)));
   }
-  // 년도 칸: 사용일의 해. 날짜 기준을 「등록일」로 두어도 년도는 사용일로 본다 (사용자 결정 2026-12-10)
+  // 년도 칸: 사용일의 해. 날짜 기준을 「등록일」로 두어도 년도는 사용일로 본다
   if (f.year && /^\d{4}$/.test(f.year)) (w.push("LEFT(TRIM(A.used_date), 4) = ?"), p.push(f.year));
   if (f.team) (w.push("A.neo_subteam = ?"), p.push(f.team));
   // 행사명: 사용 내역에 복사해 둔 이름과 프로젝트의 지금 이름을 모두 본다 (등록 뒤 프로젝트 이름·번호가 바뀐 옛 자료가 있다)
   if (f.search) (w.push(`(${looseSql("A.event_tit")} OR ${looseSql("B.project_name")})`), p.push(looseOf(f.search), looseOf(f.search)));
-  // 업체·사용 내용: 행사 없는 사용(일반관리비·접대비)도 글자로 찾을 수 있게 (사용자 결정 2026-11-26)
+  // 업체·사용 내용: 행사 없는 사용(일반관리비·접대비)도 글자로 찾을 수 있게
   if (f.text) (w.push(`(${looseSql("A.used_reason")} OR ${looseSql("A.used_remark")})`), p.push(looseOf(f.text), looseOf(f.text)));
   if (f.user) (w.push("TRIM(A.used_name) = ?"), p.push(f.user));
   if (f.card) (w.push("A.card_gbn = ?"), p.push(f.card));
@@ -102,7 +102,7 @@ function where(f: CardFilter, me: Member) {
     w.push(`TRIM(A.gubun) IN (${names.map(() => "?").join(",")})`);
     p.push(...names);
   }
-  // 열람 범위(사용자 결정 2026-11-25): 경영관리(대표·관리팀)는 전체.
+  // 열람 범위: 경영관리(대표·관리팀)는 전체.
   // 그 밖에는 자기 팀 프로젝트와 공통 프로젝트에 쓴 카드만.
   // 행사 없는 일반관리비·접대비는 사용한 팀이 같은 직원과 등록한 본인만, 사용한 팀이 「대표」인 내역은 대표·관리팀만.
   const see = seeProjectWhere("B.", me);
@@ -179,7 +179,7 @@ type CardOwnerRow = { writeID: string | null; neo_subteam: string | null };
 const NO_CATE = { cate1_name: "", cate2_name: "", cate1_align: null, cate2_align: null };
 
 /**
- * 카드 사용이 붙는(붙어 있던) 프로젝트 행을 잠그고, 그사이 관리팀·대표 승인이 났으면 멈춘다 (검토 12-16:
+ * 카드 사용이 붙는(붙어 있던) 프로젝트 행을 잠그고, 그사이 관리팀·대표 승인이 났으면 멈춘다 (
  * 화면에서 확인한 뒤 저장 전에 승인이 나면 승인 끝난 프로젝트의 실행가가 바뀌었다). 번호 순서로 잠가 교착을 피한다.
  */
 async function lockCardProjects(nums: (number | null | undefined)[], conn: Db, opt: { target?: number | null; owner?: { me: Member; card: CardOwnerRow; old: number | null } } = {}) {
@@ -189,7 +189,7 @@ async function lockCardProjects(nums: (number | null | undefined)[], conn: Db, o
       [n],
       conn,
     );
-    // 새로 붙이거나 옮겨 갈 행사가 그사이 지워졌으면 없는 행사에 카드·견적 줄이 생기지 않게 멈춘다 (검토 12-16)
+    // 새로 붙이거나 옮겨 갈 행사가 그사이 지워졌으면 없는 행사에 카드·견적 줄이 생기지 않게 멈춘다
     if (!p && n === Number(opt.target)) throw new FormError("그사이 행사가 삭제되었습니다. 화면을 새로 불러와 다른 행사를 골라 주세요.");
     // 지워진 프로젝트에 남은 옛 카드 사용은 그대로 고치고 지울 수 있게 둔다
     if (p && projectLocked(p))
@@ -279,7 +279,7 @@ export async function cardNumsForProject(proNum: number) {
   return new Set((await rows<{ num: number }>("SELECT num FROM CARD_USED WHERE event_num = ?", [proNum])).map((r) => Number(r.num)));
 }
 
-/** 법인카드 검색의 「사용한 팀」 목록: 이 사람이 볼 수 있는 사용 내역에 실제로 있는 팀만 (사용자 결정 2026-11-26) */
+/** 법인카드 검색의 「사용한 팀」 목록: 이 사람이 볼 수 있는 사용 내역에 실제로 있는 팀만 */
 export async function cardTeamOptions(me: Member): Promise<string[]> {
   const w = where({}, me);
   const list = await rows<{ t: string | null }>(

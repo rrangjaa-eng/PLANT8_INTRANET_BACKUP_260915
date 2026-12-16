@@ -92,7 +92,7 @@ export async function savePaymentAction(fd: FormData) {
     const taxAmount = intOf(fd.get("tax_amount"), "세액", { min: -BIG, max: BIG });
     if (!input.remark) throw new FormError("세부사항을 적어 주세요. 무엇에 대한 지급인지 알 수 있어야 합니다.");
     const st = await getSettings();
-    // 지급희망일을 적으면 사유를 고른다 (사용자 결정 2026-11-25). 사유 없이 저장된 옛 요청서는 날짜를 그대로 두는 동안 그냥 둔다.
+    // 지급희망일을 적으면 사유를 고른다. 사유 없이 저장된 옛 요청서는 날짜를 그대로 두는 동안 그냥 둔다.
     const prevReason = existing ? await dateReasonOf(existing.num) : "";
     let dateReason = "";
     if (date) {
@@ -195,7 +195,7 @@ export async function decidePayment(fd: FormData) {
     const action = str(fd, "action") as PaymentAction;
     if (action === "delete" || !(action in DONE)) throw new FormError("알 수 없는 결재입니다.");
     const t = paymentTransition(action);
-    // 반려 사유는 시스템 설정에 등록된 목록에서 고른다. 「기타(직접 입력)」일 때만 적은 글을 쓴다 (사용자 결정 2026-11-25)
+    // 반려 사유는 시스템 설정에 등록된 목록에서 고른다. 「기타(직접 입력)」일 때만 적은 글을 쓴다
     const reasonPick = str(fd, "reason_pick", 80);
     const reason = t.needsReason ? resolveReason(reasonPick, text(fd, "reason", 1000, "반려 사유"), (await getSettings()).rejectReasons) : "";
     if (t.needsReason && !reason) throw new FormError(reasonPick ? "반려 사유를 적어 주세요." : "반려 사유를 골라 주세요.");
@@ -253,7 +253,7 @@ export async function removePayment(fd: FormData) {
 }
 
 /**
- * 지급예정일만 저장 (관리팀만). 승인요청이 올라와 관리팀이 승인할 수 있을 때부터, 승인한 뒤에도 고친다 (사용자 요청 2026-11-26).
+ * 지급예정일만 저장 (관리팀만). 승인요청이 올라와 관리팀이 승인할 수 있을 때부터, 승인한 뒤에도 고친다.
  * 비워서 저장하면 지운다. 바꾼 내용은 변경 기록에 남는다.
  */
 export async function savePayDue(fd: FormData) {

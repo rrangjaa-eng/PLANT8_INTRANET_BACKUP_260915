@@ -3,7 +3,7 @@
  * 이미 들어 있으면 아무것도 바꾸지 않으므로 여러 번 돌려도 된다.
  * 주기 동기화(sync-job)는 옛 DB 덤프로 표를 통째로 바꾸므로, 가져온 뒤마다 이 단계를 다시 거쳐야 구버전 자료가 남는다.
  *
- * 파일에 업체 계좌가 들어 있어 저장소와 운영 이미지에 두지 않는다(2026-12-16 점검 A-04, 사용자 결정).
+ * 파일에 업체 계좌가 들어 있어 저장소와 운영 이미지에 두지 않는다.
  * 원본은 버킷 gs://<PROJECT_ID>-intranet-migrate/cafe24/import.sql.keep 하나다(deploy/upload-cafe24.sh로 올림).
  *   - 가져오기 작업(sync-job): 버킷에서 읽어 applyCafe24에 넘긴다
  *   - 손으로(Cloud Shell·로컬): CAFE24_SQL=<파일 경로> npx tsx --env-file-if-exists=.env.local scripts/cafe24.ts

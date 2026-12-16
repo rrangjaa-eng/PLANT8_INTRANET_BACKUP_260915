@@ -16,7 +16,7 @@ import { savePayDue } from "../payments/actions";
 import { MAX, type Inbox, type PayItem, type ProItem } from "./load";
 
 /*
- * 결재 대기의 묶음들. PC에서는 페이먼트·프로젝트 목록과 같은 표(.inbox-pc)로, 휴대폰(760px 이하)에서는 카드(.inbox-m)로 보인다 (사용자 결정 2026-12-10).
+ * 결재 대기의 묶음들. PC에서는 페이먼트·프로젝트 목록과 같은 표(.inbox-pc)로, 휴대폰(760px 이하)에서는 카드(.inbox-m)로 보인다.
  * 둘 다 그려 두고 화면 폭으로 한쪽만 보이게 한다. 보이지 않는 쪽의 폼은 누를 수 없으니 보내지지 않는다.
  */
 
@@ -54,7 +54,7 @@ function PayCard({ me, st, box, item: { p, show } }: Ctx & { item: PayItem }) {
         <div><dt>등록일</dt><dd>{showDate(p.app_date)}</dd></div>
         <div><dt>지급희망일</dt><dd>{showDates(p.pay_date) || "-"}{box.why.get(p.num) ? <span className="sub">{box.why.get(p.num)}</span> : null}</dd></div>
         <div><dt>행사일</dt><dd>{showDates(p.project_date) || "-"}</dd></div>
-        {/* 관리팀이 정한 지급예정일: PC 표처럼 휴대폰에서도 보인다 (검토 12-16) */}
+        {/* 관리팀이 정한 지급예정일: PC 표처럼 휴대폰에서도 보인다 */}
         {p.due_date ? <div><dt>지급예정일</dt><dd>{showDate(p.due_date)}</dd></div> : null}
       </dl>
       <PaymentButtons me={me} p={p} back={BACK} reasons={st.rejectReasons} only={[...show]} dueDefault={box.adminTeam ? p.due_date ?? toIso(p.pay_date) : undefined} dueSaved={!!p.due_date} />

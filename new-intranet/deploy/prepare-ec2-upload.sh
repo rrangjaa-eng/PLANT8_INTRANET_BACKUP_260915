@@ -28,7 +28,7 @@ done
 gcloud iam service-accounts add-iam-policy-binding "$SA" --member="user:$ME" --role=roles/iam.serviceAccountTokenCreator >/dev/null
 
 # 서명 주소 만들기. --region을 꼭 준다: 안 주면 gcloud가 업로드 전용 계정으로 버킷 위치를 조회하다가
-# storage.buckets.get 권한이 없어 실패한다(11-13 첫 시도의 원인). 권한 전파가 늦을 수 있어 몇 번 다시 시도하고,
+# storage.buckets.get 권한이 없어 실패한다(첫 시도가 이것으로 실패했다). 권한 전파가 늦을 수 있어 몇 번 다시 시도하고,
 # 끝내 실패하면 gcloud가 낸 원인을 그대로 보여 준다.
 ERRLOG="$(mktemp)"
 sign() { # $1 객체 $2 방법

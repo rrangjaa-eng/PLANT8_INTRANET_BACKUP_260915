@@ -1,5 +1,5 @@
 /**
- * 목록 표의 머리글 정렬 (사용자 결정 2026-11-25).
+ * 목록 표의 머리글 정렬.
  * 머리글을 한 번 누르면 오름차순, 두 번 누르면 내림차순, 세 번 누르면 원래 순서로 돌아간다.
  * 정렬은 주소(sort·dir)에 담아 서버 쿼리에서 한다. 쪽이 나뉜 목록도 전체 자료를 기준으로 정렬되고,
  * 검색·쪽 이동·저장 뒤에도 유지된다.
@@ -45,7 +45,7 @@ export function orderSql(sort: Sort | undefined, cols: Record<string, string>, f
 export const likeOf = (v: string) => `%${v.trim().replace(/[\\%_]/g, "\\$&")}%`;
 
 /**
- * 띄어쓰기를 무시하고 찾기 (사용자 결정 2026-11-26): "LGCNS" 로 "LG CNS" 를, "LG CNS" 로 "LGCNS" 를 찾는다.
+ * 띄어쓰기를 무시하고 찾기: "LGCNS" 로 "LG CNS" 를, "LG CNS" 로 "LGCNS" 를 찾는다.
  * 조건은 looseSql(칸), 값은 looseOf(검색어)로 짝지어 쓴다.
  */
 export const looseSql = (col: string) => `REPLACE(COALESCE(${col}, ''), ' ', '') LIKE ?`;
@@ -64,5 +64,5 @@ export const sqlDate = (col: string) => {
   // 날짜 꼴일 때만 읽는다. 빈 칸·잘못 적힌 날짜를 DB 종류·설정에 따라 0000-00-00 으로 읽어 맨 앞에 오는 일이 없게 한다
   return `CASE WHEN ${d} REGEXP '^[0-9]{4}\\\\.[0-9]{1,2}\\\\.[0-9]{1,2}$' THEN STR_TO_DATE(${d}, '%Y.%m.%d') END`;
 };
-/** "1,650,000" 같은 글자 금액을 숫자로. 처음 나오는 숫자 덩어리만 읽는다 (money.toInt 와 같은 규칙. 점검 B-13) */
+/** "1,650,000" 같은 글자 금액을 숫자로. 처음 나오는 숫자 덩어리만 읽는다 (money.toInt 와 같은 규칙) */
 export const sqlMoney = (col: string) => `CAST(REGEXP_SUBSTR(REPLACE(REPLACE(COALESCE(${col}, ''), ',', ''), ' ', ''), '-?[0-9]+') AS SIGNED)`;

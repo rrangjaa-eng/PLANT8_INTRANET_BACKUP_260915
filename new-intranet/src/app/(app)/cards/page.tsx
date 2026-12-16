@@ -18,7 +18,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
 
-/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "법인카드 사용" };
 
 
@@ -29,7 +29,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const PER = (await getSettings()).perCards;
   const thisYear = kstYear();
   const f: CardFilter = {
-    // 년도(사용일 기준): 처음 열면 올해, 「전체」는 all (사용자 결정 2026-12-10).
+    // 년도(사용일 기준): 처음 열면 올해, 「전체」는 all.
     // 한 행사의 내역만 보거나 기간을 넣었으면 년도 칸과 상관없이 모든 해에서 찾는다 (프로젝트·페이먼트 목록과 같게)
     year: idOf(q.event_num) || toIso(q.start_date) || toIso(q.end_date) ? "all" : q.year === undefined ? String(thisYear) : /^\d{4}$/.test(q.year) ? q.year : "all",
     event_num: idOf(q.event_num) ? String(idOf(q.event_num)) : undefined,
@@ -90,7 +90,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <Link className="btn" href="/cards">초기화</Link>
         <span className="f-count"><b>{total.toLocaleString()}건</b><span>합계 <b>{won(money)}</b></span></span>
       </form>
-      {/* 건수·합계는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 칸에 보인다 (사용자 결정 2026-11-27) */}
+      {/* 건수·합계는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 칸에 보인다 */}
       <div className={f.event_num ? "stats" : "stats f-count-m"}>
         <div className="stat f-count-m"><span>건수</span><b>{total.toLocaleString()}건</b></div>
         <div className="stat f-count-m"><span>사용 금액 합계</span><b>{won(money)}</b></div>

@@ -9,7 +9,7 @@ import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@
 import { partnerAccounts, savePartnerAccount } from "@/lib/repo/accounts";
 import { josa } from "@/lib/josa";
 
-/** 전화 칸: 숫자와 - ( ) + , / ~ 빈칸만, 숫자 7자리 이상. 예전부터 들어 있던 값은 고치지 않으면 그대로 둔다 (U-15) */
+/** 전화 칸: 숫자와 - ( ) + , / ~ 빈칸만, 숫자 7자리 이상. 예전부터 들어 있던 값은 고치지 않으면 그대로 둔다 */
 function checkPhone(v: string, label: string, was?: string | null) {
   if (!v || v === (was ?? "").trim()) return;
   if (/[^0-9\s()+,/~-]/.test(v) || v.replace(/\D/g, "").length < 7)
@@ -17,7 +17,7 @@ function checkPhone(v: string, label: string, was?: string | null) {
 }
 
 /**
- * 같은 이름의 업체가 이미 있으면 막는다 (U-07). 업체명은 지급요청서가 계좌를 찾는 기준이라,
+ * 같은 이름의 업체가 이미 있으면 막는다. 업체명은 지급요청서가 계좌를 찾는 기준이라,
  * 계좌 없이 같은 이름을 또 등록하면 어느 쪽을 써야 할지 알 수 없다.
  * 한 업체가 계좌를 여러 개 쓰는 경우만 허용한다: 은행·계좌번호·예금주를 모두 적었고, 같은 이름의 다른 등록과 계좌번호가 다를 때.
  */
@@ -39,7 +39,7 @@ export async function savePartner(fd: FormData) {
     const me = await requireUser();
     const id = num(fd, "num");
     const back = safePath(str(fd, "back", 1000), "/partners");
-    // 은행·계좌번호·예금주는 따로 받는다 (사용자 결정 2026-11-25). 셋 중 하나라도 비면 이 업체로 지급요청을 만들 수 없다.
+    // 은행·계좌번호·예금주는 따로 받는다. 셋 중 하나라도 비면 이 업체로 지급요청을 만들 수 없다.
     const acc = {
       bank: normalizeBank(text(fd, "bank", 30, "은행")),
       account: normalizeAccountNo(text(fd, "account_no", 40, "계좌번호")),

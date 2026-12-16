@@ -96,7 +96,7 @@ export async function sendRejectMail(p: Payment, step: string, actorName: string
     siteUrl: s.siteUrl,
   });
   const to = (writer?.neo_mail ?? "").trim();
-  // 꺼 두었으면 기록도 남기지 않는다 (사용자 결정 12-16: 꺼 둔 동안 「안 보냄」 줄이 쌓이지 않게)
+  // 꺼 두었으면 기록도 남기지 않는다 (꺼 둔 동안 「안 보냄」 줄이 쌓이지 않게)
   if (!s.mailOn) return "off";
   if (!to) {
     await logMail(p.num, null, subject, "skipped", "작성자 메일 주소가 비어 있음");

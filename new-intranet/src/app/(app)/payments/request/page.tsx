@@ -9,7 +9,7 @@ import { verOf } from "@/lib/action";
 import { showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { LINE_STATUS, parseQuoNums, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
+import { LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxCalcBy } from "@/lib/taxFormula";
 import { payGap, requestAmounts } from "@/lib/payAmount";
@@ -17,7 +17,7 @@ import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
 import { accountComplete, partnerAccounts, paymentAccount, registeredAccountCheck, syncPartnerAccounts } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
-import { execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
+import { dueEditable, execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
 import { partnersByCompany } from "@/lib/repo/masters";
 import { approvalLog } from "@/lib/repo/projects";
 import { getMemberById } from "@/lib/repo/members";
@@ -34,7 +34,7 @@ import { savePayDue, savePaymentAction } from "../actions";
 import { josa } from "@/lib/josa";
 import { ListLink } from "@/components/ListLink";
 
-/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게, U-19) */
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "페이먼트" };
 
 const ACTION: Record<string, string> = {
@@ -100,7 +100,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   if (!existing || companyChanged) await syncPartnerAccounts();
   const partners = (!existing || companyChanged) && payeeOf ? await partnersByCompany(payeeOf) : [];
   const accs = await partnerAccounts(partners.map((x) => x.num));
-  // 은행·계좌번호·예금주가 모두 있는 등록 업체만 지급받을 곳이 된다 (사용자 결정 2026-11-25)
+  // 은행·계좌번호·예금주가 모두 있는 등록 업체만 지급받을 곳이 된다
   const payees = partners
     .map((x) => ({ num: x.num, name: x.contact_name ?? "", phone: x.contact_phone || x.contact_hphone || "", bank: accs.get(x.num)?.bank ?? "", account: accs.get(x.num)?.account ?? "", holder: accs.get(x.num)?.holder ?? "" }))
     // 예전 한 칸을 기계가 나눈 값 가운데 「확인 필요」(번호가 둘이거나 나누기 애매한 것)는 사람이 업체 등록에서 확인·저장하기 전까지 쓰지 않는다
@@ -160,9 +160,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const printTax = fixed
     ? (Number(fixed.tax_amount) ? won(Number(fixed.tax_amount)) : "")
     : existing && (existing.tax || "없음") !== "없음" && sumExec > 0 && printPay > 0 && printPay !== sumExec ? won(Math.abs(printPay - sumExec)) : "";
-  // 저장된 지급 금액이 실행가(세금 포함)와 다르면 결재자가 알 수 있게 보여 준다 (사용자 결정 2026-12-03: 표시만, 승인은 그대로)
+  // 저장된 지급 금액이 실행가(세금 포함)와 다르면 결재자가 알 수 있게 보여 준다 (표시만 하고 승인은 그대로 받는다)
   const gap = existing && !form.refill && lines.length === lineNums.length ? payGap(taxRules, existing.tax, sumExec, existing.pay_money, frozenPay) : 0;
-  // 받을 계좌가 업체 등록 계좌와 다르면 결재자가 알 수 있게 크게 보여 준다 (점검 A-03, 사용자 결정 2026-12-16: 표시)
+  // 받을 계좌가 업체 등록 계좌와 다르면 결재자가 알 수 있게 크게 보여 준다 (표시만 하고 승인은 막지 않는다)
   const regCheck = existing && accountComplete(acc) ? await registeredAccountCheck(company, acc) : undefined;
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
   // 목록에서 뺀 옛 구분이 적힌 요청서는 그 값을 그대로 보여 준다
@@ -192,7 +192,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       <div className="head noprint">
         <h1>페이먼트 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">새로 쓰기</small>}</h1>
         <div className="row-actions">
-          {/* 인쇄 문서는 저장된 요청서로 만든다. 저장 전에는 입력 칸이 그대로 찍히므로 단추를 보이지 않는다 (U-14) */}
+          {/* 인쇄 문서는 저장된 요청서로 만든다. 저장 전에는 입력 칸이 그대로 찍히므로 단추를 보이지 않는다 */}
           {existing && <PrintButton />}
           <Link className="btn pop-hide" href={linesPage}>실행가·페이먼트 등록</Link>
           <ListLink className="btn pop-hide" base="/payments">페이먼트 목록</ListLink>
@@ -287,7 +287,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           </table>
           <div className="row-actions noprint">
             <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueDefault={adminTeam ? due || toIso(existing.pay_date) : undefined} dueSaved={!!due} />
-            {adminTeam && yes(existing.REQ_ADMIN) && (
+            {dueEditable(me, existing) && !paymentActions(me, existing).includes("adminApprove") && (
               <form action={savePayDue} className="due-edit">
                 <input type="hidden" name="num" value={existing.num} />
                 <input type="hidden" name="back" value={back} />

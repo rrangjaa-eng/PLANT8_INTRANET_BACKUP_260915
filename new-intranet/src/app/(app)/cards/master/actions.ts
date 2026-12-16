@@ -15,7 +15,7 @@ export async function saveCard(fd: FormData) {
     const name = text(fd, "card_name", 45, "카드명");
     const cardNum = text(fd, "card_num", 45, "카드번호");
     if (!name || !cardNum) throw new FormError("카드명과 카드번호를 입력해 주세요.");
-    // 카드번호는 뒤 4자리 숫자 (U-15). 예전부터 다른 모양으로 등록된 카드는 번호를 고치지 않으면 그대로 저장된다
+    // 카드번호는 뒤 4자리 숫자. 예전부터 다른 모양으로 등록된 카드는 번호를 고치지 않으면 그대로 저장된다
     const was = id ? ((await getCard(id))?.card_num ?? "").trim() : "";
     if (cardNum !== was && !/^\d{4}$/.test(cardNum)) throw new FormError("카드번호는 뒤 4자리 숫자만 적어 주세요. (예: 5860)");
     const dup = await cardByNumber(cardNum);

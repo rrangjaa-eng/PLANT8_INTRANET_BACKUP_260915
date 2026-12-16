@@ -18,7 +18,7 @@ function read(fd: FormData, st: Settings, cur?: { neo_subteam: string | null; ne
   const neo_manager = str(fd, "neo_manager", 45);
   if (neo_manager && neo_manager !== ROLE_ADMIN && neo_manager !== ROLE_CEO && !st.teams.includes(neo_manager) && !(cur && neo_manager === (cur.neo_manager ?? "").trim()))
     throw new FormError("결재 역할을 다시 골라 주세요.");
-  // 팀장 역할은 자기 팀의 것만 (U-15: 기획3팀 직원에게 「기획2팀 팀장」을 주면 다른 팀 결재가 넘어간다). 예전부터 그렇게 저장된 직원은 고치지 않으면 그대로 둔다
+  // 팀장 역할은 자기 팀의 것만 (기획3팀 직원에게 「기획2팀 팀장」을 주면 다른 팀 결재가 넘어간다). 예전부터 그렇게 저장된 직원은 고치지 않으면 그대로 둔다
   const unchanged = !!cur && neo_manager === (cur.neo_manager ?? "").trim() && neo_subteam === (cur.neo_subteam ?? "").trim();
   if (neo_manager && neo_manager !== leaderKeyForSubteam(neo_subteam) && !unchanged)
     throw new FormError(`팀이 ${neo_subteam}인 직원에게는 「${managerLabel(leaderKeyForSubteam(neo_subteam))}」 역할만 줄 수 있습니다. 팀장 여부를 그것이나 「팀장아님」으로 골라 주세요.`);
@@ -69,7 +69,7 @@ export async function saveMember(fd: FormData) {
     if (pass) checkPass(pass, st.passMin);
     if (no) {
       if (!cur) redirect(withMsg(back, "이미 삭제된 직원입니다.", "error"));
-      // 직원현황은 관리팀 계정만 쓴다 (사용자 결정 2026-11-26: 대표 계정도 쓰지 않는다)
+      // 직원현황은 관리팀 계정만 쓴다 (대표 계정도 쓰지 않는다)
       const stays = isAdminTeam({ ...cur, neo_subteam: v.neo_subteam }) && v.neo_auth !== 0;
       // 자기 계정을 막거나 관리팀에서 빼면 저장하자마자 이 화면에서 쫓겨난다 (자기 계정 삭제를 막는 것과 같은 까닭)
       if (!stays && no === me.neo_no)

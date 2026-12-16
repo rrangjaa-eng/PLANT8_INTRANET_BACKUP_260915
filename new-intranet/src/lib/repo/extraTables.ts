@@ -1,8 +1,13 @@
 import { CODE_SQL } from "../projectCode";
 
+/*
+ * 파일 이름과 달리 새 표(app_*)의 정의는 여기 없다(정의는 sql/ 폴더, 적용은 lib/schema.ts).
+ * 이 파일에는 프로젝트가 속하는 해를 고르는 SQL 조각 두 개(yearSql·baseYearSql)만 있다.
+ */
+
 /**
  * 프로젝트가 목록·합계에 나오는 해: 이월됐으면 이월된 해, 아니면 행사 시작일의 해. a 는 fone_project 별칭("p." 또는 "").
- * 행사일이 아직 없으면 프로젝트 번호 앞 두 자리의 해([26057] → 2026)로 본다 (사용자 결정 2026-11-26).
+ * 행사일이 아직 없으면 프로젝트 번호 앞 두 자리의 해([26057] → 2026)로 본다.
  * 예전에는 어느 해에도 속하지 않아 년도를 「전체」로 해야만 보였다. 옛 세 자리 번호([131])는 해를 알 수 없어 그대로 둔다.
  */
 export const yearSql = (a: string) => `COALESCE((SELECT cy.to_year FROM app_project_carry cy WHERE cy.pro_num = ${a}pro_num), ${baseYearSql(a)})`;

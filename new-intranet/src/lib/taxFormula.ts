@@ -1,5 +1,5 @@
 /**
- * 세금 구분별 계산식 (사용자 결정 2026-11-25: 시스템 설정에서 식을 직접 적는다).
+ * 세금 구분별 계산식 (시스템 설정에서 식을 직접 적는다).
  * 방식은 셋: 식이 낸 세액을 공급가에 더하기(부가세) · 빼기 · 식이 곧 지급 금액(예: 공급가 * 0.967).
  * 아무 코드나 실행하지 않도록 아래 문법만 읽는 계산기를 따로 둔다 (eval 을 쓰지 않는다).
  *
@@ -20,7 +20,7 @@ export const TAX_MODE_LABEL: Record<TaxMode, string> = { add: "세액을 더하�
 export const FORMULA_MAX = 200;
 
 export const FORMULA_VAT = "반올림(공급가 * 10%)";
-/** 사업소득 3.3% 공제 · 기타소득 22% 공제: 사용자가 쓰는 계산 그대로 지급 금액을 낸다 (2026-11-25) */
+/** 사업소득 3.3% 공제 · 기타소득 22% 공제: 사용자가 쓰는 계산 그대로 지급 금액을 낸다 */
 export const FORMULA_BUSINESS = "공급가 * 0.967";
 export const FORMULA_OTHER = "공급가 * 0.78";
 export const OTHER_INCOME = "기타소득";
@@ -139,7 +139,7 @@ function evaluate(src: string, supply: number): number {
 
 /**
  * 식 검사. 문제가 있으면 안내 문구, 없으면 "".
- * mode 가 「세액을 빼기」면 빼는 세액이 공급가보다 커서 지급 금액이 0보다 작아지는 식도 거른다 (점검 B-07: 「공급가*2」).
+ * mode 가 「세액을 빼기」면 빼는 세액이 공급가보다 커서 지급 금액이 0보다 작아지는 식도 거른다 (예: 「공급가*2」).
  */
 export function checkFormula(src: string, mode?: TaxMode): string {
   if (src.length > FORMULA_MAX) return `계산식이 너무 깁니다. ${FORMULA_MAX}자 안으로 적어 주세요.`;
@@ -176,8 +176,8 @@ export const findRule = (rules: readonly TaxRule[], tax: string | null | undefin
 /**
  * 규칙대로 세액과 지급액을 낸다. kind 는 화면 문구용(vat = 더하기, withhold = 빼기).
  * 「지급 금액을 식으로」는 식이 지급액이고 세액 = 공급가 - 지급액. 원 미만은 반올림한다(식에 버림·절사를 쓰면 그대로).
- * 공급가가 음수(환불·차감)면 절댓값으로 계산한 뒤 부호를 붙인다 (점검 B-07: 예전엔 세금이 0이 됐다).
- * 저장된 식을 읽을 수 없으면(저장 때 검사하므로 드물다) 계산 없음으로 계산하되 broken 을 붙이고 서버 기록에 남긴다 (점검 D-11).
+ * 공급가가 음수(환불·차감)면 절댓값으로 계산한 뒤 부호를 붙인다 (예전엔 세금이 0이 됐다).
+ * 저장된 식을 읽을 수 없으면(저장 때 검사하므로 드물다) 계산 없음으로 계산하되 broken 을 붙이고 서버 기록에 남긴다.
  */
 export function ruleCalc(rule: TaxRule, supply: number): { kind: TaxKind; amount: number; pay: number; broken?: true } {
   const whole = Math.trunc(supply) || 0;

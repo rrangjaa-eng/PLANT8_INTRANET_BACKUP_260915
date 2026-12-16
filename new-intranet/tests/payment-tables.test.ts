@@ -1,4 +1,4 @@
-/** 페이먼트 번호(pay_num)에 붙는 새 표는 모두 PAYMENT_TABLES 에 있어야 한다 (점검 C-05: 지우기·가져오기·전환이 같은 목록을 쓴다) */
+/** 페이먼트 번호(pay_num)에 붙는 새 표는 모두 PAYMENT_TABLES 에 있어야 한다 (지우기·가져오기·전환이 같은 목록을 쓴다) */
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";

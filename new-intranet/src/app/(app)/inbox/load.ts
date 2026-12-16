@@ -56,12 +56,12 @@ export async function loadInbox(me: Member) {
     for (const p of proLists[i].list)
       if (projectActions(me, p, leaderOf(leaders, p.subteam), Number(p.writer_gone) === 1).includes(s.action) && !pros.some((x) => x.p.pro_num === p.pro_num)) pros.push({ p, action: s.action, label: s.label });
   });
-  // 관리팀에게만: 담당 팀에 팀장이 없어 팀장 승인에서 멈춘 프로젝트. 직원현황에서 팀장을 지정해야 이어진다 (사용자 결정 2026-12-10)
+  // 관리팀에게만: 담당 팀에 팀장이 없어 팀장 승인에서 멈춘 프로젝트. 직원현황에서 팀장을 지정해야 이어진다
   const stuck: ProjectRow[] = [];
   if (adminTeam) proSteps.forEach((s, i) => {
     if (s.confirm === "A") for (const p of proLists[i].list) if (stuckNoLeader(p, leaderOf(leaders, p.subteam))) stuck.push(p);
   });
-  // 100건(MAX)이 넘으면 화면엔 100건까지만 그리고, 건수는 실제 건수를 보인다 (E-20, 사용자 결정 2026-12-16).
+  // 100건(MAX)이 넘으면 화면엔 100건까지만 그리고, 건수는 실제 건수를 보인다.
   // 목록 합계는 내가 결재할 수 없는 건도 섞일 수 있으므로, 넘칠 때만 전부 읽어 같은 규칙으로 다시 센다.
   const payCount = payMore
     ? (await Promise.all(paySteps.map((s, i) => listPayments({ confirm: s.confirm }, me, 0, payLists[i].total)))).reduce(
@@ -87,7 +87,7 @@ export async function loadInbox(me: Member) {
     payCount,
     proCount,
     why: await dateReasons(pays.map((x) => x.p.num)),
-    // 받을 계좌가 업체 등록 계좌와 다른 건 (점검 A-03)
+    // 받을 계좌가 업체 등록 계좌와 다른 건
     accDiff: await accountMismatch(pays.map((x) => x.p)),
     writerName: new Map(writers.map((w) => [w.neo_id, w.neo_name])),
   };
