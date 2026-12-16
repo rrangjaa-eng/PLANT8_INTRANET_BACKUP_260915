@@ -24,6 +24,20 @@ export function schemaFiles(dir = sqlDir()): { file: string; statements: string[
 }
 
 /**
+ * sql/ 의 표 정의 한 개를 다른 DB 이름을 붙여 돌려준다. 가져오기(scripts/syncMerge.ts)가 기록 표를 대상 DB에 만들 때 쓴다.
+ * 정의를 코드에 다시 적지 않기 위함(2026-12-16 점검 C-12).
+ */
+export function createTableSql(table: string, db: string, dir = sqlDir()): string {
+  const head = `CREATE TABLE IF NOT EXISTS ${table} (`;
+  for (const f of schemaFiles(dir))
+    for (const s of f.statements) {
+      const i = s.indexOf(head);
+      if (i >= 0) return `CREATE TABLE IF NOT EXISTS \`${db}\`.\`${table}\` (${s.slice(i + head.length)}`;
+    }
+  throw new Error(`sql/ 에 ${table} 표 정의가 없습니다`);
+}
+
+/**
  * 옛 표에서 넓혀 쓰는 칸. 옛 자료를 통째로 다시 가져오면 원래 폭으로 돌아오므로 표를 확인할 때마다 본다.
  *   QUOTATION_PAYMENT.quo_num: 한 요청서에 묶은 줄 번호를 쉼표로 잇는 칸. 원래 45자라 새 번호(7자리)는 5줄까지만 들어갔다.
  */

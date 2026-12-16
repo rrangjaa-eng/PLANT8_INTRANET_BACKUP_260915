@@ -17,8 +17,10 @@
  * live에만 있는 줄(새 인트라넷에서 입력, 구버전 cafe24 자료)은 건드리지 않는다.
  * 한 트랜잭션으로 반영하고, 끝난 뒤 stage를 base로 올린다. 중간에 끊겨 다시 돌아도 결과가 같다.
  */
+import path from "node:path";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { planImportedCodes, type ImportedRow } from "../src/lib/projectCode";
+import { createTableSql } from "../src/lib/schema";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. */
 export const NATIVE_ID_START = 1_000_000;
@@ -136,30 +138,10 @@ export async function ensureIdBands(c: PoolConnection, live: string, log: (m: st
   }
 }
 
-async function ensureLog(c: PoolConnection, live: string) {
-  await c.query(
-    `CREATE TABLE IF NOT EXISTS ${t(live, "app_sync_log")} (
-       id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-       run_at DATETIME NOT NULL,
-       kind VARCHAR(20) NOT NULL,
-       tbl VARCHAR(64) NOT NULL,
-       pk VARCHAR(100) NOT NULL,
-       detail VARCHAR(500) NOT NULL,
-       KEY idx_run (run_at), KEY idx_kind (kind, tbl, pk)
-     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
-  );
-}
-
-/** 새 인트라넷에서 지운 예전 인트라넷 프로젝트를 적어 두는 표 (sql/013_project_gone.sql 과 같다) */
-async function ensureGone(c: PoolConnection, live: string) {
-  await c.query(
-    `CREATE TABLE IF NOT EXISTS ${t(live, "app_project_gone")} (
-       pro_num INT NOT NULL PRIMARY KEY,
-       project_name VARCHAR(500) NULL,
-       noted_at DATETIME NOT NULL
-     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
-  );
-}
+/** 가져오기 기록 표와 지운 예전 프로젝트 표. 정의는 sql/006·013 한 곳에만 있고 여기서는 그것을 대상 DB에 적용한다 */
+const SQL_DIR = path.join(__dirname, "..", "sql");
+const ensureLog = (c: PoolConnection, live: string) => c.query(createTableSql("app_sync_log", live, SQL_DIR));
+const ensureGone = (c: PoolConnection, live: string) => c.query(createTableSql("app_project_gone", live, SQL_DIR));
 
 /** AWS에서 달라진 것을 live에 반영한다. base가 비어 있어도(첫 실행) 돈다: 그때는 stage의 모든 줄을 "추가"로 본다. */
 export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: string) => void = () => {}): Promise<MergeResult> {
