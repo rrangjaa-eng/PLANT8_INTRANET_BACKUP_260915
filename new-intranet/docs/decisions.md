@@ -149,3 +149,4 @@
 | 2026-12-17 | G5-06 | 가져오기 줄 고치기는 '누가 고칠지'를 먼저 작업 표(`app_sync_take`)에 정한 뒤 고친다. UPDATE의 SET 순서에 기대지 않는다 | scripts/syncMerge.ts, sql/021_sync_take.sql |
 | 2026-12-17 | G2-07 | 예전 서버의 빈 날짜(0000-00-00)는 자료를 받을 때마다(가져오기·전환·첫 이관) NULL로 바꾼다. 화면·계산은 NULL만 빈 날짜로 본다 | scripts/syncMerge.ts(zeroDatesToNull), scripts/sync-job.ts, scripts/migrate.ts |
 | 2026-12-17 | G4-14 | '이월이 풀리는 해'와 '페이먼트 요청함·지급예정일 유지' 판단은 `carryRules.ts`·`rules.ts` 한 곳에서 JS판과 SQL판을 같이 둔다. 가져오기 뒤 정리도 그 SQL판을 쓴다 | src/lib/carryRules.ts, src/lib/rules.ts, scripts/syncMerge.ts |
+| 2026-12-17 | G5-02 | 전환은 예약 뒤 시간이 지났다고 시작하지 않는다. 예전 서버가 매 회차 남기는 「확인함」 표시(`sync/<확인 시각>_<덤프 시각>.ok.txt`)가 예약 뒤에 있고 그 덤프가 버킷에 있을 때만 시작한다. 60분 안에 표시가 없으면 아무것도 바꾸지 않고 실패(사용자 선택). 예전 서버는 하루 한 번은 덤프를 다시 올려 버킷에 늘 남긴다. 12-16 C-06의 「30분 기다림」을 대신한다 | scripts/sync-job.ts(cutoverGate), deploy/ec2-sync.sh, scripts/sync-upload.ts |

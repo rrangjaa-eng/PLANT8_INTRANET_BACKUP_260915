@@ -50,15 +50,22 @@ if ! cmp -s "$WORK/fp1.txt" "$WORK/fp2.txt"; then
 fi
 
 SUM="$(sha256sum "$WORK/dump.sql.gz" | cut -d' ' -f1)"
-if [ "$SUM" = "$(cat "$STATE/last.sha256" 2>/dev/null || true)" ]; then
-  say "변경 없음"; exit 0
-fi
-
-STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 # 토큰은 파일로 넘겨 프로세스 목록에 드러나지 않게 한다
 put() { curl -fsS --retry 3 --max-time 600 -X POST -H @"$ETC/auth-header" -H "Content-Type: application/octet-stream" \
           --data-binary @"$2" "$UPLOAD_URL/upload?name=$1" -o /dev/null; }
-put "$STAMP.sql.gz" "$WORK/dump.sql.gz"
-put "$STAMP.fp.txt" "$WORK/fp2.txt"   # 지문이 올라가면 한 회차 완료
-echo "$SUM" > "$STATE/last.sha256"
-say "올림 sync/$STAMP ($(du -h "$WORK/dump.sql.gz" | cut -f1))"
+# 지난번과 같고, 그 덤프가 아직 버킷에 남아 있을 때(올린 지 하루 안. 버킷은 sync/를 이틀 뒤 지운다)만 다시 올리지 않는다
+REF="$(cat "$STATE/last.name" 2>/dev/null || true)"
+if [ "$SUM" = "$(cat "$STATE/last.sha256" 2>/dev/null || true)" ] && [ -n "$REF" ] && [ -z "$(find "$STATE/last.name" -mmin +1380 2>/dev/null)" ]; then
+  say "변경 없음"
+else
+  REF="$(date -u +%Y%m%dT%H%M%SZ)"
+  put "$REF.sql.gz" "$WORK/dump.sql.gz"
+  put "$REF.fp.txt" "$WORK/fp2.txt"   # 지문이 올라가면 한 회차 완료
+  echo "$SUM" > "$STATE/last.sha256"
+  echo "$REF" > "$STATE/last.name"
+  say "올림 sync/$REF ($(du -h "$WORK/dump.sql.gz" | cut -f1))"
+fi
+# 「확인함」 표시: 이 시각에 예전 인트라넷 자료를 확인했고, 그때 자료는 sync/$REF 덤프와 같다.
+# 전환은 예약 뒤에 생긴 이 표시를 보고 시작한다(시간이 지났다고 시작하지 않는다)
+: > "$WORK/ok.txt"
+put "$(date -u +%Y%m%dT%H%M%SZ)_$REF.ok.txt" "$WORK/ok.txt" || { say "확인 표시를 올리지 못함(전환은 다음 회차 표시를 기다림)"; exit 4; }

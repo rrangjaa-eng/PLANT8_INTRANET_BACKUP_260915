@@ -271,17 +271,59 @@ export async function carryPartnerAccounts() {
 }
 
 /** 덤프 이름의 시각(UTC, sync/20261125T094029Z.fp.txt). 꼴이 다르면 null */
+const stampAt = (s: string) => {
+  const u = s.match(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/);
+  return u ? Date.UTC(+u[1], +u[2] - 1, +u[3], +u[4], +u[5], +u[6]) : null;
+};
 function dumpAt(latest: string): Date | null {
-  const u = latest.replace(/^sync\/|\.fp\.txt$/g, "").match(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/);
-  return u ? new Date(Date.UTC(+u[1], +u[2] - 1, +u[3], +u[4], +u[5], +u[6])) : null;
+  const t = stampAt(latest.replace(/^sync\/|\.fp\.txt$/g, ""));
+  return t === null ? null : new Date(t);
 }
-/** 전환 예약(한국 시간 requested_at) 뒤에 올라온 덤프가 없고 예약한 지 30분이 안 됐으면 기다리라는 안내, 아니면 null */
-export function cutoverWait(requestedAt: string | null, latest: string, now: number): string | null {
-  const at = dumpAt(latest);
-  if (!requestedAt || !at) return null;
-  const req = new Date(requestedAt.replace(" ", "T") + "+09:00").getTime();
-  if (at.getTime() >= req || now - req >= 30 * 60_000) return null;
-  return "전환 예약: 예전 인트라넷의 마지막 자료를 한 번 더 확인한 뒤 시작합니다(예약 뒤 최대 30분)";
+/** 예전 서버가 남기는 「확인함」 표시(sync/<확인 시각>_<그때 자료와 같은 덤프 시각>.ok.txt) */
+export function okMarks(names: string[]): { at: number; ref: string }[] {
+  const out: { at: number; ref: string }[] = [];
+  for (const n of names) {
+    const m = n.match(/^sync\/(\d{8}T\d{6}Z)_(\d{8}T\d{6}Z)\.ok\.txt$/);
+    const at = m && stampAt(m[1]);
+    if (m && at !== null) out.push({ at: at!, ref: `sync/${m[2]}.fp.txt` });
+  }
+  return out.sort((x, y) => x.at - y.at);
+}
+/** 확인 표시가 예약 뒤 이만큼 오지 않으면 아무것도 바꾸지 않고 실패로 끝내 저장 막음을 푼다(예전 서버 프로그램이 멈춘 경우) */
+export const CUTOVER_MARK_LIMIT_MIN = 60;
+/** 화면 기록에 붙이는 예전 서버 마지막 확인 시각(전환 준비가 됐는지 미리 보이게) */
+export function markNote(names: string[]): string {
+  const k = okMarks(names).pop();
+  return k
+    ? ` · 예전 서버 마지막 확인 ${kst(new Date(k.at)).slice(5, 16).replace(/-/g, ".")}`
+    : " · 예전 서버 「확인함」 표시 없음(전환 전에 deploy/setup-sync.sh로 예전 서버 프로그램을 다시 설치해야 함)";
+}
+export type CutoverGate = { go: true; latest: string } | { go: false; fail: boolean; msg: string };
+/**
+ * 전환을 시작해도 되는지(G5-02). 시간이 지났다고 시작하지 않고, 예약(한국 시간 requested_at) 뒤에
+ * 예전 서버가 남긴 「확인함」 표시가 있고 그 표시가 가리키는 덤프가 버킷에 있을 때만 시작한다.
+ * 그 덤프보다 새로 올라온 덤프가 있으면 그것을 쓴다(예약 뒤 자료라 더 새로움).
+ */
+export function cutoverGate(requestedAt: string | null, names: string[], latest: string | undefined, now: number): CutoverGate {
+  const req = requestedAt ? new Date(requestedAt.replace(" ", "T") + "+09:00").getTime() : NaN;
+  if (!Number.isFinite(req)) return { go: false, fail: true, msg: "전환 예약 시각을 읽지 못했습니다. 아무것도 바뀌지 않았습니다. 다시 예약해 주세요." };
+  const mark = okMarks(names).filter((k) => k.at >= req).pop();
+  if (!mark) {
+    if (now - req >= CUTOVER_MARK_LIMIT_MIN * 60_000)
+      return {
+        go: false,
+        fail: true,
+        msg: `예약 뒤 ${CUTOVER_MARK_LIMIT_MIN}분 동안 예전 인트라넷 서버의 「확인함」 표시가 오지 않아 전환하지 않았습니다. 아무것도 바뀌지 않았습니다. 예전 서버의 자동 올리기 프로그램이 멈췄거나 예전 판입니다(deploy/setup-sync.sh로 다시 설치). 예전 서버 터미널에서 \`sudo /usr/local/sbin/plant8-intranet-sync\`가 「완료」 또는 「변경 없음」으로 끝나는지 본 뒤 다시 예약해 주세요.`,
+      };
+    return { go: false, fail: false, msg: "전환 예약: 예전 인트라넷 서버가 마지막 자료를 확인했다는 표시를 기다립니다(15분마다 확인)" };
+  }
+  if (!names.includes(mark.ref) || !names.includes(mark.ref.replace(/\.fp\.txt$/, ".sql.gz")) || !latest || latest < mark.ref)
+    return {
+      go: false,
+      fail: true,
+      msg: `예전 인트라넷 서버가 확인한 자료(${mark.ref})가 버킷에 없어 전환하지 않았습니다. 아무것도 바뀌지 않았습니다. 예전 서버 터미널에서 \`${EC2_FORCE_UPLOAD}\`로 새로 올린 뒤 다시 예약해 주세요.`,
+    };
+  return { go: true, latest };
 }
 
 /** 덤프 이름의 시각(UTC, sync/20261125T094029Z.fp.txt)을 한국 시간으로 */
@@ -449,27 +491,30 @@ async function work(project: string, bucket: string, instance: string, database:
   const allNames = await listSync(bucket);
   const fps = allNames.filter((n) => n.endsWith(".fp.txt")).sort();
   const latest = fps.filter((f) => allNames.includes(f.replace(/\.fp\.txt$/, ".sql.gz"))).pop();
-  // 예약 뒤에 올라온 덤프가 없으면, 예전 인트라넷 쪽 마지막 회차가 늦게 올라올 수 있어 30분까지 기다린다.
-  // 예전 인트라넷은 바뀐 것이 없으면 올리지 않으므로, 30분이 지나도 없으면 그 사이 바뀐 것이 없다고 보고 진행한다.
-  if (!forced && cut?.status === "requested" && latest) {
-    const wait = cutoverWait(cut.requested_at, latest, Date.now());
-    if (wait) {
-      await noteSyncCheck(wait);
-      return log(wait);
+  // 전환은 예약 뒤에 예전 서버가 남긴 「확인함」 표시를 보고 시작한다(G5-02). 표시가 아직 없으면 예약을 집지 않고 기다린다
+  if (!forced && cut?.status === "requested") {
+    const g = cutoverGate(cut.requested_at, allNames, latest, Date.now());
+    if (!g.go && !g.fail) {
+      await noteSyncCheck(g.msg);
+      return log(g.msg);
     }
   }
   const taken = forced ? null : await takeCutover();
-  // 상태를 읽은 뒤에 들어온 예약도 여기서 집힌다. 그 예약 뒤에 올라온 덤프가 없으면 되돌려 두고 다음 회차에 다시 본다
-  if (taken && latest) {
-    const wait = cutoverWait(taken.requested_at, latest, Date.now());
-    if (wait) {
+  // 상태를 읽은 뒤에 들어온 예약도 여기서 집힌다. 기다릴 때면 되돌려 두고 다음 회차에 다시 보고, 시작할 수 없으면 실패로 끝낸다
+  if (taken) {
+    const g = cutoverGate(taken.requested_at, allNames, latest, Date.now());
+    if (!g.go && !g.fail) {
       await releaseCutover();
-      await noteSyncCheck(wait);
-      return log(wait);
+      await noteSyncCheck(g.msg);
+      return log(g.msg);
+    }
+    if (!g.go) {
+      await finishCutover(false, g.msg);
+      throw new Error(g.msg);
     }
   }
   if (!latest) {
-    if (taken) await finishCutover(false, `예전 인트라넷에서 올라온 자료가 버킷에 없어 전환하지 못했습니다. 아무것도 바뀌지 않았습니다. 버킷은 이틀 지난 자료를 지우고 예전 인트라넷은 바뀐 것이 없으면 올리지 않으므로, 예전 인트라넷 서버 터미널에서 \`${EC2_FORCE_UPLOAD}\`로 새로 올린 뒤 다시 예약해 주세요.`);
+    if (taken) await finishCutover(false, `예전 인트라넷에서 올라온 자료가 버킷에 없어 전환하지 못했습니다. 아무것도 바뀌지 않았습니다. 예전 서버 프로그램은 하루 한 번 이상 올리므로 오래 멈춰 있었을 수 있습니다. 예전 인트라넷 서버 터미널에서 \`${EC2_FORCE_UPLOAD}\`로 새로 올린 뒤 다시 예약해 주세요.`);
     if (taken || forced) throw new Error("버킷에 덤프가 없어 전환하지 못했습니다");
     return skip("버킷에 아직 올라온 덤프가 없습니다");
   }
@@ -501,7 +546,7 @@ async function work(project: string, bucket: string, instance: string, database:
   if (last === latest) {
     // 구버전 자료가 빠져 있으면 여기서 채운다
     const c24 = await applyCafe24(() => readObject(bucket, CAFE24_OBJECT), log);
-    await noteSyncCheck(`바뀐 것 없음 (${dumpWhen(latest)} 자료까지 반영됨)${cafe24Note(c24)}`);
+    await noteSyncCheck(`바뀐 것 없음 (${dumpWhen(latest)} 자료까지 반영됨)${cafe24Note(c24)}${markNote(allNames)}`);
     return skip(`변경 없음 (마지막: ${latest})`);
   }
   // 파일 이름이 시각순이라, 이미 반영한 것보다 앞선 덤프로는 되돌리지 않는다
@@ -565,7 +610,8 @@ async function work(project: string, bucket: string, instance: string, database:
       `예전 인트라넷에서 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}` +
         (r.conflicts ? `, 확인 필요 ${r.conflicts}` : "") + (r.duplicates ? `, 중복 의심 ${r.duplicates}` : "") +
         (r.tidied ? `, 딸린 기록 정리 ${r.tidied}` : "") + (r.codeDup ? `, 번호 겹침·없음 ${r.codeDup}` : "") +
-        (r.differing || r.missing ? ` · 이 시스템에서 고쳐 예전과 다른 줄 ${r.differing}, 지운 줄 ${r.missing}` : " · 예전 인트라넷과 같은 내용"),
+        (r.differing || r.missing ? ` · 이 시스템에서 고쳐 예전과 다른 줄 ${r.differing}, 지운 줄 ${r.missing}` : " · 예전 인트라넷과 같은 내용") +
+        markNote(allNames),
     );
     log(
       `반영: 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}, 비밀번호 ${r.passwordChanged.length}명` +

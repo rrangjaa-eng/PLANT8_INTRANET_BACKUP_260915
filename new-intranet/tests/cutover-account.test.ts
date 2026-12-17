@@ -87,13 +87,33 @@ describe("전환 때 업체 계좌", () => {
   });
 });
 
-describe("전환 예약 뒤 기다리기 (점검 C-06)", () => {
-  it("예약 뒤에 올라온 덤프가 없으면 30분까지 기다리고, 있거나 30분이 지나면 시작한다", async () => {
-    const { cutoverWait } = await import("../scripts/sync-job");
-    const req = "2026-12-16 13:00:00"; // 한국 시간 = 04:00Z
-    const at = (kst: string) => new Date(kst.replace(" ", "T") + "+09:00").getTime();
-    expect(cutoverWait(req, "sync/20261216T035000Z.fp.txt", at("2026-12-16 13:05:00"))).toBeTruthy();
-    expect(cutoverWait(req, "sync/20261216T040500Z.fp.txt", at("2026-12-16 13:05:00"))).toBeNull();
-    expect(cutoverWait(req, "sync/20261216T035000Z.fp.txt", at("2026-12-16 13:31:00"))).toBeNull();
+describe("전환은 예전 서버의 「확인함」 표시를 보고 시작한다 (G5-02)", () => {
+  const req = "2026-12-16 13:00:00"; // 한국 시간 = 04:00Z
+  const at = (kst: string) => new Date(kst.replace(" ", "T") + "+09:00").getTime();
+  const dump = (s: string) => [`sync/${s}.sql.gz`, `sync/${s}.fp.txt`];
+  it("예약 뒤 표시가 없으면 기다리고(시간이 지나도 시작하지 않음), 60분이 지나면 아무것도 바꾸지 않고 실패", async () => {
+    const { cutoverGate } = await import("../scripts/sync-job");
+    const names = [...dump("20261216T034500Z"), "sync/20261216T034500Z_20261216T034500Z.ok.txt"]; // 예약 전 표시
+    const latest = "sync/20261216T034500Z.fp.txt";
+    expect(cutoverGate(req, names, latest, at("2026-12-16 13:31:00"))).toMatchObject({ go: false, fail: false });
+    expect(cutoverGate(req, names, latest, at("2026-12-16 14:00:00"))).toMatchObject({ go: false, fail: true });
+  });
+  it("예약 뒤 표시가 있고 그 덤프가 버킷에 있으면 시작한다(바뀐 것이 없어 예약 전 덤프를 가리켜도)", async () => {
+    const { cutoverGate } = await import("../scripts/sync-job");
+    const names = [...dump("20261216T034500Z"), "sync/20261216T040100Z_20261216T034500Z.ok.txt"];
+    expect(cutoverGate(req, names, "sync/20261216T034500Z.fp.txt", at("2026-12-16 13:05:00"))).toEqual({ go: true, latest: "sync/20261216T034500Z.fp.txt" });
+    // 표시 뒤에 더 새 덤프가 올라와 있으면 그것을 쓴다
+    const more = [...names, ...dump("20261216T041500Z")];
+    expect(cutoverGate(req, more, "sync/20261216T041500Z.fp.txt", at("2026-12-16 13:20:00"))).toEqual({ go: true, latest: "sync/20261216T041500Z.fp.txt" });
+  });
+  it("표시가 가리키는 덤프가 버킷에 없으면(지워짐) 시작하지 않고 실패", async () => {
+    const { cutoverGate } = await import("../scripts/sync-job");
+    const names = [...dump("20261210T000000Z"), "sync/20261216T040100Z_20261216T034500Z.ok.txt"];
+    expect(cutoverGate(req, names, "sync/20261210T000000Z.fp.txt", at("2026-12-16 13:05:00"))).toMatchObject({ go: false, fail: true });
+  });
+  it("화면 기록에 예전 서버 마지막 확인 시각을 붙인다", async () => {
+    const { markNote } = await import("../scripts/sync-job");
+    expect(markNote(["sync/20261216T040100Z_20261216T034500Z.ok.txt"])).toContain("12.16 13:01");
+    expect(markNote([])).toContain("표시 없음");
   });
 });
