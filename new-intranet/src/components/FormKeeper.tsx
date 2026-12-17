@@ -72,16 +72,24 @@ function setValue(el: El, v: string) {
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-/** 한 번 채운다. 무엇이든 바꿨으면 true */
-function restoreOnce(rec: Rec): boolean {
+/**
+ * 한 번 채운다. changed: 무엇이든 바꿨나.
+ * missing: 아직 못 채운 칸 수. 칸이 아직 안 생겼거나, 고르는 칸에 그 값의 선택지가 아직 없어 값이 들어가지 않은 것(폼이 없으면 전부).
+ */
+function restoreOnce(rec: Rec): { changed: boolean; missing: number } {
   const forms = posts();
   const form = forms[rec.idx] && sigOf(forms[rec.idx]) === rec.sig ? forms[rec.idx] : forms.find((f) => sigOf(f) === rec.sig);
-  if (!form) return false;
+  if (!form) return { changed: false, missing: rec.fields.length };
   let changed = false;
   const saved = new Map(rec.fields.map((f) => [`${f[0]}#${f[1]}`, f]));
+  const seen = new Set<string>();
+  let unset = 0;
   each(form, (el, i, type) => {
-    const f = saved.get(`${el.name}#${i}`);
-    if (!f || SKIP.has(type) || el.disabled) return;
+    const key = `${el.name}#${i}`;
+    const f = saved.get(key);
+    if (!f) return;
+    seen.add(key);
+    if (SKIP.has(type) || el.disabled) return;
     if (type === "checkbox" || type === "radio") {
       const box = el as HTMLInputElement;
       if (box.value === f[2] && box.checked !== f[3]) {
@@ -91,23 +99,42 @@ function restoreOnce(rec: Rec): boolean {
     } else if (el.value !== f[2]) {
       setValue(el, f[2]);
       changed = true;
+      if (el.value !== f[2]) unset++;
     }
   });
   // 되살린 값은 아직 저장되지 않은 내용이다: 떠날까요 보호가 이 폼을 적던 중으로 센다
   if (changed) window.dispatchEvent(new CustomEvent<HTMLFormElement>(REFILLED, { detail: form }));
-  return changed;
+  return { changed, missing: saved.size - seen.size + unset };
 }
+
+let stopRestore: (() => void) | null = null;
 /**
- * 대분류를 고르면 소분류·직접 입력 칸이 뒤따라 생기므로 몇 번에 걸쳐 채운다.
- * 마지막 차례에 채운 것이 있으면(줄 수를 되살리는 표처럼 칸이 늦게 생긴 경우) 더 채울 것이 없을 때까지 몇 번 더 본다.
+ * 적던 내용을 다시 채운다. 대분류를 고르면 소분류·직접 입력 칸이 뒤따라 생기고, 줄 수를 되살리는 표는 칸이 늦게 생기므로
+ * 화면이 바뀔 때마다(MutationObserver) 다시 채운다. 시간 간격으로 짐작하지 않는다(K8-07: 느린 기기에서 늦게 생긴 줄이 빠졌다).
+ * 멈추는 때: 저장해 둔 칸이 모두 생겼다 · 사용자가 직접 누르거나 쓰기 시작했다 · 다른 화면으로 옮겼다.
  */
 function restore(rec: Rec) {
-  for (const ms of [0, 60, 200]) setTimeout(() => restoreOnce(rec), ms);
-  let extra = 4;
-  const last = () => {
-    if (restoreOnce(rec) && extra-- > 0) setTimeout(last, 150);
+  stopRestore?.();
+  let off = () => {};
+  const observer = new MutationObserver(() => run());
+  const stop = () => {
+    observer.disconnect();
+    off();
+    if (stopRestore === stop) stopRestore = null;
   };
-  setTimeout(last, 500);
+  function run() {
+    if (location.pathname !== rec.path || restoreOnce(rec).missing === 0) stop();
+  }
+  const byUser = (e: Event) => {
+    if (e.isTrusted) stop();
+  };
+  off = listen([
+    [window, "pointerdown", byUser, true],
+    [window, "keydown", byUser, true],
+  ]);
+  stopRestore = stop;
+  observer.observe(document.body, { childList: true, subtree: true });
+  run();
 }
 
 /** 오류 화면(app/error.tsx)이 부른다: 저장하던 중 연결이 끊겼으면 「다시 시도」로 폼이 돌아올 때 채우도록 표시한다 */

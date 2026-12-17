@@ -4,8 +4,7 @@
  * 로컬 DB(옛 덤프를 올린 MySQL)에 닿지 않으면 DB 시험은 건너뛴다. 만든 자료는 끝에 지운다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
@@ -135,14 +134,10 @@ const made = { pros: [] as number[], lines: [] as number[], pays: [] as number[]
 let frozenBefore = new Set<number>();
 
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    await applySchema(pool());
-    frozenBefore = new Set((await rows<{ pay_num: number }>("SELECT pay_num FROM app_payment_calc")).map((r) => Number(r.pay_num)));
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
+  await applySchema(pool());
+  frozenBefore = new Set((await rows<{ pay_num: number }>("SELECT pay_num FROM app_payment_calc")).map((r) => Number(r.pay_num)));
 });
 afterAll(async () => {
   if (up) {
@@ -264,6 +259,30 @@ describe("팀 이름 바꾸기 (로컬 DB, S-03)", () => {
     // 관리팀·대표 역할은 여러 명일 수 있어 건드리지 않고, 팀장 아님으로 저장하면 아무도 바뀌지 않는다
     expect(await updateMember(second, { ...v, neo_manager: "" })).toEqual([]);
     expect((await teamLeaders())[TEAM_B]).toBeUndefined();
+  });
+
+  it("K3-20: 확인 창 목록(teamLeaders)과 저장 때 「팀장아님」으로 바뀌는 사람이 같다 (로그인 막힌 직원·빈칸 붙은 값 포함)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [first, second] = made.members;
+    // first: 로그인이 막혔고 팀장 값이 「\t팀나 」처럼 적힌 옛 자료
+    await exec("UPDATE fone_member SET neo_manager = ?, neo_auth = 0 WHERE neo_no = ?", [`\t${TEAM_B} `, first]);
+    const shown = (await teamLeaders())[TEAM_B]?.map((l) => l.no) ?? [];
+    expect(shown).toEqual([first]);
+    const v = { neo_name: "시험1", neo_team: "", neo_subteam: TEAM_B, neo_manager: TEAM_B, neo_auth: 1, neo_mail: "" };
+    const out = await updateMember(second, v);
+    expect(out.map((o) => o.neo_no)).toEqual(shown);
+    expect((await teamLeaders())[TEAM_B]?.map((l) => l.no)).toEqual([second]);
+    await exec("UPDATE fone_member SET neo_auth = 1 WHERE neo_no = ?", [first]);
+  });
+
+  it("K3-17: 팀 이름 바꾸기는 탭·대소문자만 다르게 적힌 옛 값도 함께 바꾼다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [first] = made.members;
+    await exec("UPDATE fone_member SET neo_subteam = ? WHERE neo_no = ?", [`\t${TEAM_B}`, first]);
+    const n = await tx((c) => renameSubteam(TEAM_B, TEAM_A, c));
+    expect(n.members).toBe(2);
+    expect((await one<{ t: string }>("SELECT neo_subteam t FROM fone_member WHERE neo_no = ?", [first]))?.t).toBe(TEAM_A);
+    await tx((c) => renameSubteam(TEAM_A, TEAM_B, c));
   });
 });
 

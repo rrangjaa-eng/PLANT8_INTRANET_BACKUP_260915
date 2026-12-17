@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Connection, Pool, PoolConnection } from "mysql2/promise";
@@ -6,6 +7,9 @@ import type { Connection, Pool, PoolConnection } from "mysql2/promise";
  * 새 표(app_*) 만들기·바꾸기(마이그레이션). 정의는 sql/ 폴더 한 곳에만 둔다.
  *   - sql/ 의 파일을 이름 순서대로 한 번씩만 실행하고, 실행한 파일 이름을 app_migration 에 적는다.
  *     그래서 파일 안에서 ALTER TABLE 처럼 한 번만 해야 하는 바꾸기도 쓸 수 있다. 이미 실행한 파일은 고치지 말고 새 파일을 더한다.
+ *   - 실행한 파일의 내용 지문(sqlFingerprint: 주석 뺀 문장)도 적고, 켤 때마다 지금 파일과 견주어 다르면 멈춘다(K4-03).
+ *     이미 돈 파일을 고치면 운영엔 반영되지 않고 새 시험 DB에만 반영돼, 시험은 통과하는데 운영은 「Unknown column」으로 깨졌다.
+ *     tests/schema-lock.test.ts 가 main 의 sql 파일 문장이 바뀌지 않았는지 git 으로도 미리 본다.
  *   - 실행하는 곳: 서버가 켜질 때(src/instrumentation.ts), 가져오기 작업이 시작할 때, npm run db:migrate.
  *     화면 요청을 처리하는 도중에는 표를 만들거나 바꾸지 않는다.
  *   - 실패하면 오류를 그대로 올린다. 서버는 켜지지 않고(배포가 멈추고 운영은 기존 버전 그대로), 가져오기 작업은 실패로 끝난다.
@@ -27,6 +31,15 @@ export function schemaFiles(dir = sqlDir()): { file: string; statements: string[
         .map((s) => s.trim())
         .filter((s) => s && !/^(--[^\n]*\n?)+$/.test(s)),
     }));
+}
+
+/** sql 파일 내용 지문: 주석 줄을 빼고 빈칸을 하나로 모은 문장들의 sha256. 설명(주석)만 고친 것은 바뀐 것으로 보지 않는다 */
+export function sqlFingerprint(statements: string[]): string {
+  const body = statements
+    .map((s) => s.replace(/^\s*--.*$/gm, "").replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join(";\n");
+  return crypto.createHash("sha256").update(body).digest("hex");
 }
 
 /**
@@ -63,7 +76,16 @@ export async function applySchema(db: Queryable, log: (m: string) => void = () =
       const ledger = files.find((f) => f.file === LEDGER_FILE);
       if (!ledger) throw new Error(`sql/${LEDGER_FILE} 이 없습니다`);
       for (const s of ledger.statements) await run(s);
-      const done = new Set(rowsOf(await run("SELECT file FROM app_migration")).map((r) => String(r.file)));
+      const hasSha = async () =>
+        rowsOf(await run("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_migration' AND COLUMN_NAME = 'sha'")).length > 0;
+      const shaOf = new Map(files.map((f) => [f.file, sqlFingerprint(f.statements)]));
+      // 이미 돈 파일이 바뀌었으면 아무것도 돌리지 않고 멈춘다(지문이 아직 없는 것은 아래에서 지금 지문으로 채운다)
+      const done = new Map<string, string | null>();
+      for (const r of rowsOf(await run((await hasSha()) ? "SELECT file, sha FROM app_migration" : "SELECT file, NULL sha FROM app_migration")))
+        done.set(String(r.file), r.sha == null ? null : String(r.sha));
+      const changed = [...done].filter(([file, sha]) => sha && shaOf.has(file) && shaOf.get(file) !== sha).map(([file]) => file);
+      if (changed.length)
+        throw new Error(`이미 실행한 sql 파일의 문장이 바뀌었습니다: ${changed.join(", ")}. 운영에는 반영되지 않으므로 되돌리고, 바꿀 내용은 새 파일로 더하세요`);
       const ran: string[] = [];
       for (const f of files) {
         if (f.file === LEDGER_FILE || done.has(f.file)) continue;
@@ -72,6 +94,8 @@ export async function applySchema(db: Queryable, log: (m: string) => void = () =
         ran.push(f.file);
         log(`적용: ${f.file}`);
       }
+      if (await hasSha())
+        for (const [file, sha] of shaOf) if (file !== LEDGER_FILE) await run("UPDATE app_migration SET sha = ? WHERE file = ? AND sha IS NULL", [sha, file]);
       // 옛 표는 덤프를 다시 들이면(전환) 원래 폭으로 돌아오고 app_migration 기록은 남아 파일이 다시 돌지 않는다.
       // 그래서 넓혀 쓰는 옛 칸은 기록과 상관없이 매번 맞춘다(이미 넓으면 아무것도 안 함)
       await widenOldColumns(conn, log);

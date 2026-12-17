@@ -60,7 +60,7 @@ describe("계산서 (G1-07 · G2-01 · G6-04)", () => {
   });
 });
 
-describe("이월 규칙 (G4-12)", () => {
+describe("이월 규칙 (G4-09)", () => {
   it("이월은 CARRY_FROM 해부터", () => {
     expect(carryAllowed(CARRY_FROM)).toBe(true);
     expect(carryAllowed(CARRY_FROM - 1)).toBe(false);
@@ -80,7 +80,7 @@ describe("이월 규칙 (G4-12)", () => {
   });
 });
 
-describe("견적 줄 상태 (G4-19)", () => {
+describe("견적 줄 상태 (G1-12·G2-04)", () => {
   it("빈 값·옛 '페이먼트'는 페이먼트등록", () => {
     for (const s of [null, "", " ", "페이먼트", "페이먼트등록"]) expect(lineStatusOf({ quo_execute: 0, pay_status: s })).toBe(LINE_STATUS.registered);
     expect(lineStatusOf({ quo_execute: 0, pay_status: " 대표승인 " })).toBe("대표승인");

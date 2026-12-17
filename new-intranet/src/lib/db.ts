@@ -1,4 +1,4 @@
-import mysql, { type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
+import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -17,11 +17,16 @@ export function missingDbEnv(env: NodeJS.ProcessEnv = process.env): string[] {
   return miss;
 }
 
-function createPool(): Pool {
+/**
+ * DB 접속 설정 한 곳(K4-04). 웹(pool)·가져오기 작업의 지문·잠금 연결·구버전 자료 넣기가 모두 이것으로 접속한다.
+ * 어디로·누구로 접속하는지, 빠진 설정 검사, 글자 모음·시간대가 같다. 읽는 모양(dateStrings 등)만 부르는 곳이 more 로 더한다.
+ * (예전에는 세 곳이 따로 만들어, DB_USER 가 빠지면 웹은 「DB_USER가 빠졌습니다」, 지문 단계는 「Access denied for user ''」로 달랐다)
+ */
+export function connectionOptions(more: ConnectionOptions = {}): ConnectionOptions {
   const miss = missingDbEnv();
   if (miss.length) throw new Error(`DB 접속 설정이 빠졌습니다: ${miss.join(", ")}. 운영에서는 기본값으로 접속하지 않습니다.`);
   const socketPath = process.env.DB_SOCKET || undefined;
-  return mysql.createPool({
+  return {
     host: socketPath ? undefined : process.env.DB_HOST || "127.0.0.1",
     port: socketPath ? undefined : Number(process.env.DB_PORT || 3306),
     socketPath,
@@ -30,10 +35,12 @@ function createPool(): Pool {
     database: process.env.DB_NAME || "PLANT8_INTRANET",
     charset: "utf8mb4",
     timezone: "+09:00",
-    dateStrings: true,
-    connectionLimit: 5,
-    decimalNumbers: true,
-  });
+    ...more,
+  };
+}
+
+function createPool(): Pool {
+  return mysql.createPool({ ...connectionOptions({ dateStrings: true, decimalNumbers: true }), connectionLimit: 5 });
 }
 
 export function pool(): Pool {

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { won } from "@/lib/money";
 import { invoiceTotalOf } from "@/lib/invoices";
 import { DATE_RANGE, projectDateLines, showDate, toIso } from "@/lib/dates";
-import type { Member } from "@/lib/roles";
+import { deptLabel, teamName, type Member } from "@/lib/roles";
 import { isLoss, noLeaderText, paymentDueEditable, rateText, type PaymentAction } from "@/lib/rules";
 import { PayLeadCells, PayMoneyCell, PayWishCell, PayWriterCell, RejectedChip } from "@/components/PayCells";
 import type { getSettings } from "@/lib/settings";
@@ -126,7 +126,7 @@ export function ProSection({ box }: { box: Inbox }) {
                   <td className="m-client"><b className="cl">{p.client_kor}</b>{p.client_name ? <span className="sub">{p.client_name}</span> : null}</td>
                   <td className="dates m-date">{dateLines(p.project_date)}</td>
                   <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link></td>
-                  <td className="nowrap" data-l="국 · 팀">{p.subteam}{p.team ? <span className="sub">{p.team}</span> : null}</td>
+                  <td className="nowrap" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                   <td className="nowrap" data-l="등록자">{writerOf(box, p)}</td>
                   <td className="n" data-l="계산서">{won(invoiceTotalOf(p))}</td>
                   <td className="n" data-l="견적금액">{won(p.expect_total)}</td>
@@ -162,7 +162,7 @@ export function StuckSection({ box }: { box: Inbox }) {
                 <td className="nowrap code m-no" data-l="번호">{codeOf(p.project_name) || "-"}</td>
                 <td className="dates m-date">{dateLines(p.project_date)}</td>
                 <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link></td>
-                <td className="nowrap" data-l="국 · 팀">{p.subteam || "팀 없음"}{p.team ? <span className="sub">{p.team}</span> : null}</td>
+                <td className="nowrap" data-l="국 · 팀">{teamName(p.subteam) || "팀 없음"}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                 <td className="nowrap" data-l="등록자">{writerOf(box, p)}</td>
                 <td className="c" data-l="팀장"><span className="chip danger" title={noLeaderText(p.subteam, "stuck")}>팀장 없음</span></td>
               </tr>

@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { canSeeProject } from "@/lib/roles";
+import { canSeeProject, choiceOf, teamChoices } from "@/lib/roles";
 import { eventDateOf, kstYear, showDates, toIso } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
+import { CARD_EVENT_LABEL } from "@/lib/cardKinds";
 import { CARD_GENERAL, CARD_SORT, cardTeamOptions, cardUserOptions, cardYearOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
 import { getProject } from "@/lib/repo/projects";
@@ -64,7 +65,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   if (page > lastPage) redirect("/cards" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/cards" + qs({ ...params, page });
   const filtered = Object.entries(f).some(([k, v]) => (k === "year" ? v !== String(thisYear) : v && v !== "used_date"));
-  const teamOptions = [...new Set([...teams, f.team ?? ""].filter(Boolean))];
+  const teamOptions = teamChoices([], [...teams, f.team]); // 같은 팀(대소문자·빈칸만 다름)은 한 번만
   const eventLocked = !!event && projectLocked(event);
   return (
     <div className="m-page">
@@ -76,8 +77,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       <FilterFold id="ff-cards" on={filtered} />
       <form className="panel filters one" method="get">
         <label>년도<select name="year" defaultValue={f.year}><option value="all">전체</option>{years.map((y) => <option key={y}>{y}</option>)}</select></label>
-        <label>구분<select name="kind" defaultValue={f.kind ?? ""}><option value="">전체</option><option value="event">행사관련 사용내역</option>{CARD_GENERAL.map((k) => <option key={k}>{k}</option>)}</select></label>
-        <label>사용한 팀<select name="team" defaultValue={f.team ?? ""}><option value="">전체</option>{teamOptions.map((t) => <option key={t}>{t}</option>)}</select></label>
+        <label>구분<select name="kind" defaultValue={f.kind ?? ""}><option value="">전체</option><option value="event">{CARD_EVENT_LABEL}</option>{CARD_GENERAL.map((k) => <option key={k}>{k}</option>)}</select></label>
+        <label>사용한 팀<select name="team" defaultValue={choiceOf(teamOptions, f.team)}><option value="">전체</option>{teamOptions.map((t) => <option key={t}>{t}</option>)}</select></label>
         <label>날짜 기준<select name="date_type" defaultValue={f.date_type ?? "used_date"}><option value="used_date">사용일</option><option value="app_date">등록일</option></select></label>
         <label>기간 시작<input type="date" name="start_date" defaultValue={f.start_date ?? ""} /></label>
         <label>기간 끝<input type="date" name="end_date" defaultValue={f.end_date ?? ""} /></label>

@@ -72,17 +72,17 @@ if gexists gcloud sql databases describe "$DB" --instance="$INSTANCE"; then
   already "DB($DB)가 이미 있어 처음 설치로 덮지 않고 멈춥니다."
 fi
 gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --collation=utf8mb4_0900_ai_ci
-if ! gexists gcloud secrets describe intranet-db-pass; then
-  openssl rand -base64 24 | tr -d '\n' | gcloud secrets create intranet-db-pass --data-file=- --replication-policy=automatic
+if ! gexists gcloud secrets describe "$SECRET_DB_PASS"; then
+  openssl rand -base64 24 | tr -d '\n' | gcloud secrets create "$SECRET_DB_PASS" --data-file=- --replication-policy=automatic
 fi
-DB_PASS="$(gcloud secrets versions access latest --secret=intranet-db-pass)"
+DB_PASS="$(gcloud secrets versions access latest --secret="$SECRET_DB_PASS")"
 if gcloud sql users list --instance="$INSTANCE" --format='value(name)' | grep -qx "$DB_USER"; then
   gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --password="$DB_PASS" >/dev/null
 else
   gcloud sql users create "$DB_USER" --host=% --instance="$INSTANCE" --password="$DB_PASS"
 fi
-gexists gcloud secrets describe intranet-session \
-  || openssl rand -base64 48 | tr -d '\n' | gcloud secrets create intranet-session --data-file=- --replication-policy=automatic
+gexists gcloud secrets describe "$SECRET_SESSION" \
+  || openssl rand -base64 48 | tr -d '\n' | gcloud secrets create "$SECRET_SESSION" --data-file=- --replication-policy=automatic
 
 step "4/8 덤프 가져오기 (같은 이름의 옛 표는 덮어씀, 새 표 app_*는 그대로)"
 gexists gcloud storage buckets describe "$BUCKET" \

@@ -3,7 +3,9 @@ import { josa } from "../josa";
 import { FormError } from "../form";
 import { yesSql } from "../flags";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
-import { lineUnpaidSql } from "../rules";
+import { cardLineSql, lineUnpaidSql } from "../rules";
+import { teamName } from "../roles";
+import { teamNameSql } from "../roleSql";
 import { CATE1_ETC, isFreeCate2 } from "../cateRules";
 
 /**
@@ -25,12 +27,15 @@ type CopyAt = { table: string; col: string; pro: string; where?: string; params?
  * 관리팀·대표 승인이 끝난(잠긴) 프로젝트의 것은 그대로 둔다: 승인된 문서는 다시 뽑아도 그때와 같아야 한다.
  * 돌려주는 값: moved = 바꾼 건수, locked = 잠긴 프로젝트라 그대로 둔 건수
  */
+/** 복사된 이름 칸(col)이 이 이름인가: renameCopies 와 건수 세기(cardUseCount)가 같은 비교를 쓴다(K3-21). 앞뒤 빈칸·탭은 무시 */
+const copyIsSql = (col: string) => `${teamNameSql(col)} = ?`;
+
 async function renameCopies(from: string, to: string, at: CopyAt[], c: Db): Promise<{ moved: number; locked: number }> {
-  const old = from.trim();
+  const old = teamName(from);
   const out = { moved: 0, locked: 0 };
   if (!old || old === to.trim()) return out;
   for (const x of at) {
-    const cond = `TRIM(${x.table}.${x.col}) = ?${x.where ? ` AND ${x.where}` : ""}`;
+    const cond = `${copyIsSql(`${x.table}.${x.col}`)}${x.where ? ` AND ${x.where}` : ""}`;
     const args = [old, ...(x.params ?? [])];
     out.moved += (await exec(`UPDATE ${x.table} SET ${x.col} = ? WHERE ${cond} AND NOT ${lockedProject(`${x.table}.${x.pro}`)}`, [to, ...args], c)).affectedRows;
     out.locked += Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM ${x.table} WHERE ${cond} AND ${lockedProject(`${x.table}.${x.pro}`)}`, args, c))?.n ?? 0);
@@ -196,7 +201,7 @@ export const insertCard = (name: string, cardNum: string) =>
 /**
  * 카드 수정. 카드번호를 바꾸면 사용 내역·견적 줄(법카사용 줄의 업체 칸)에 적힌 카드번호도 같이 바꾼다 (목록에서 카드 이름이 사라지지 않게).
  * 업체·분류 이름과 같은 renameCopies 규칙: 승인이 끝난 행사의 내역·줄은 둘 다 그대로 둔다(예전엔 내역은 전부, 줄은 일부만 바꿔 어긋났다).
- * 돌려주는 값: 함께 바꾼 사용 내역 건수(moved)와 승인이 끝난 행사라 예전 번호로 둔 사용 내역 건수(locked)
+ * 돌려주는 값: 함께 바꾼 사용 내역·법카 줄 건수(moved)와 승인이 끝난 행사라 예전 번호로 둔 건수(locked)
  */
 export async function updateCard(num: number, name: string, cardNum: string): Promise<{ moved: number; locked: number }> {
   return tx(async (c) => {
@@ -205,13 +210,16 @@ export async function updateCard(num: number, name: string, cardNum: string): Pr
     await exec("UPDATE fone_card SET card_name = ?, card_num = ? WHERE num = ?", [name, cardNum, num], c);
     const old = (cur?.card_num ?? "").trim();
     if (!old || old === cardNum.trim()) return { moved: 0, locked: 0 };
-    const uses = await renameCopies(old, cardNum, [{ table: "CARD_USED", col: "card_gbn", pro: "event_num" }], c);
-    await renameCopies(old, cardNum, [{ table: "QUOTATION_LINE", col: "quo_company", pro: "pro_num", where: "QUOTATION_LINE.card_num IS NOT NULL" }], c);
-    return uses;
+    // 법카 줄은 줄 상태 규칙 하나(rules.cardLineSql)로 고른다: 예전엔 card_num 칸만 보아 「법카사용」 상태로만 적힌 옛 줄은 예전 번호로 남았다(K3-21).
+    // 돌려주는 건수는 사용 내역과 견적 줄을 합친 것이다(줄에서 잠겨 남은 것도 안내에 들어가게)
+    return renameCopies(old, cardNum, [
+      { table: "CARD_USED", col: "card_gbn", pro: "event_num" },
+      { table: "QUOTATION_LINE", col: "quo_company", pro: "pro_num", where: cardLineSql("QUOTATION_LINE.") },
+    ], c);
   }, CARD_LOCK);
 }
 export const cardUseCount = async (cardNum: string) =>
-  Number((await one<{ n: number }>("SELECT COUNT(*) n FROM CARD_USED WHERE card_gbn = ?", [cardNum]))?.n ?? 0);
+  Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM CARD_USED WHERE ${copyIsSql("card_gbn")}`, [teamName(cardNum)]))?.n ?? 0);
 export const deleteCard = (num: number) =>
   tx(async (c) => {
     await exec("DELETE FROM app_card_off WHERE card_id = ?", [num], c);

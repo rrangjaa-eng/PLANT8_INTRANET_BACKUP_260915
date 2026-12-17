@@ -9,7 +9,7 @@ import path from "node:path";
 import { pool, rows } from "../src/lib/db";
 import { yes } from "../src/lib/flags";
 import { listProjects, projectTotals } from "../src/lib/repo/projects";
-import type { Member } from "../src/lib/roles";
+import { ADMIN_SUBTEAM, leaderKeyForSubteam, teamOfSubteam, type Member } from "../src/lib/roles";
 
 function parseCsv(text: string): Record<string, string>[] {
   const lines = text.replace(/^﻿/, "").split(/\r?\n/).filter(Boolean);
@@ -38,7 +38,7 @@ async function main() {
   const csvPath = process.argv[2] ?? path.join(__dirname, "..", "..", "분석산출물", "프로젝트_손익_요약.csv");
   const expected = parseCsv(fs.readFileSync(csvPath, "utf8"));
   // 경영관리 권한으로 전체를 본다 (조회 범위 제한 없음)
-  const admin: Member = { neo_no: 0, neo_id: "__verify__", neo_name: "검증", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
+  const admin: Member = { neo_no: 0, neo_id: "__verify__", neo_name: "검증", neo_team: teamOfSubteam(ADMIN_SUBTEAM), neo_subteam: ADMIN_SUBTEAM, neo_manager: leaderKeyForSubteam(ADMIN_SUBTEAM), neo_auth: 1, neo_mail: null };
   const { list, total } = await listProjects({}, admin, 0, 100000);
   const counts = new Map(
     (await rows<{ pro_num: number; n: number }>("SELECT pro_num, COUNT(*) n FROM QUOTATION_LINE GROUP BY pro_num")).map((r) => [r.pro_num, Number(r.n)]),

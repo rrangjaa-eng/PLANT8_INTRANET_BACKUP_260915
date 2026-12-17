@@ -3,8 +3,7 @@
  * 로컬 DB(옛 덤프를 올린 MySQL 8)에 닿지 않으면 DB 시험은 건너뛴다. 만든 자료는 끝에 지운다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 
 import { exec, one, pool, rows } from "@/lib/db";
 import { invoiceTotalOf, invoiceTotalSql, readInvoices, type InvoiceSource } from "@/lib/invoices";
@@ -39,12 +38,8 @@ describe("계산서 합계 (invoiceTotalOf)", () => {
 let up = false;
 const made: number[] = [];
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
 });
 afterAll(async () => {
   if (up && made.length) await exec(`DELETE FROM fone_project WHERE pro_num IN (${made.map(() => "?").join(",")})`, made);

@@ -1,10 +1,10 @@
 # PLANT8 인트라넷 (새 버전)
 
-옛 인트라넷(CodeIgniter 3 PHP)을 같은 기능으로 다시 만든 것입니다. **옛 표 구조는 그대로** 쓰고 새 표(`app_*`, 지금 22개, 정의는 `sql/`)만 더하므로,
+옛 인트라넷(CodeIgniter 3 PHP)을 같은 기능으로 다시 만든 것입니다. **옛 표 구조는 그대로** 쓰고 새 표(`app_*`, 정의는 `sql/`)만 더하므로,
 옮길 때는 옛 DB 덤프를 그대로 올리면 됩니다.
 
 - 언어·틀: TypeScript, Next.js 15 (서버 화면 + 서버 동작), mysql2
-- 실행 환경(목표): Google Cloud Run + Cloud SQL for MySQL 8.0, 서울 리전(asia-northeast3)
+- 실행 환경: Google Cloud Run + Cloud SQL for MySQL 8.0. 프로젝트·지역·서비스·계정·비밀 이름은 `deploy/config.env` 한 곳에 있다(G4-15·K4-02)
 - DB는 MySQL 8.0.19 이상이어야 합니다. 저장 SQL이 MySQL 8.0에서 폐지 예정인 `VALUES(칸)` 대신 `INSERT … AS new_row … UPDATE 칸 = new_row.칸` 꼴을 씁니다(MariaDB에서는 돌지 않음).
 
 ## 화면
@@ -36,13 +36,15 @@
 6. 「그룹페이먼트」는 업체명이 같은 줄끼리만 됩니다. 줄 번호 찾기도 정확히 맞춥니다(옛 LIKE 검색은 21이 2160에도 걸림).
 7. 목록 합계가 검색 조건과 조회 범위를 따릅니다. 등록자 거르기는 실제 등록자 칸으로 합니다.
 8. 프로젝트 수정·법카 수정이 원래 작성자를 덮어쓰지 않습니다.
-9. 프로젝트 삭제: 등록한 사람이 승인요청 전에만 지우고, 경영관리(관리팀·대표)는 언제나 지울 수 있습니다. 페이먼트·법카가 남은 프로젝트는 지울 수 없습니다(옛 시스템은 고아 자료가 남았음).
-   견적 줄만 있으면 줄까지 함께 지우되, 승인요청했거나 승인된 프로젝트는 줄을 먼저 지워야 합니다. 회계 원장 대조표에 적힌 프로젝트는 관리팀만 지웁니다(`rules.canDeleteProject`, `projects/actions.removeProject`).
+9. 프로젝트 삭제: 등록한 사람은 승인요청 전에만, 경영관리(관리팀·대표)는 승인 뒤에도 지웁니다. 회계 원장 대조표에 적힌 프로젝트는 관리팀만, 페이먼트·법카가 남은 프로젝트는 아무도 지울 수 없습니다(옛 시스템은 고아 자료가 남았음).
+   견적 줄만 있으면 줄까지 함께 지우되, 승인요청했거나 승인된 프로젝트는 줄을 먼저 지워야 합니다. 규칙은 `rules.projectDeleteBlock` 하나이고, 15분 가져오기가 예전 인트라넷에서 지운 프로젝트를 지울 때도 같은 규칙(SQL 판 `projectChildBlockSql`)을 씁니다(결정 기록 K5-01).
 10. 결재·반려 기록을 `app_approval_log`에, 메일 기록을 `app_mail_log`에 남깁니다.
 11. 프로젝트 번호 자동 채번: 옛 시스템은 직원이 행사명 앞에 `[26001]`을 직접 적었습니다. 새 시스템은 같은 형식으로 행사명 앞에 붙여 저장하되,
     행사 시작일의 연도 두 자리(시작일이 없으면 등록하는 해) + 그해 일련번호로 자동으로 매깁니다. 등록 화면에 번호 칸은 없고, 한 번 받은 번호는
     행사명이나 행사일을 고쳐도 바뀌지 않으며, 지운 프로젝트의 번호는 다시 쓰지 않습니다(`app_project_code_seq`).
 12. 옮기지 않은 것: 저장되지 않던 첨부 체크박스, `ci_sessions` 표. 프로젝트 복사는 목록의 「복사」로 됩니다(내용과 견적 줄을 새 번호의 프로젝트로 하나 더 만듦).
+13. 페이먼트 결재 규칙(2026-12-17): 받을 곳은 확인된 등록 계좌만(X-01), 결재자가 본 내용과 지금 내용이 같아야 승인(X-02), 팀장 결재는 지금 팀장만(X-04), 팀장 없는 팀은 승인요청을 막음(G4-06), 「등록 계좌와 다름」·「예금주 다름」은 확인된 계좌와만 견줌(X-05·K1-03), 세액 없는 세금 구분은 세액 0(X-06), 지급 금액은 「공급가 ± 세액」으로 계산(PR 51).
+    규칙을 여기 다시 적지 않습니다. 바뀌면 `docs/decisions.md`의 번호 줄을 고칩니다.
 
 ## 로컬에서 돌리기
 
@@ -78,7 +80,7 @@ npm run db:verify            # (1회 이관 검증용) 분석산출물/프로젝
    더 쓰지 않는 비용 분류는 「사용 중지」로 새로 고르는 칸에서만 뺍니다(대분류를 중지하면 그 아래 소분류도 함께). 이미 적은 줄은 그대로 남고 「다시 사용」으로 되돌립니다(`app_cate_off`).
 8. 변경 기록(관리팀만): 프로젝트·견적 줄·페이먼트·법인카드·클라이언트·업체·직원·설정·비용 분류의 추가·수정·삭제와 결재(승인요청·승인·반려), 로그인을
    `app_audit_log` 표에 누가·언제·무엇을·전→후 값으로 남깁니다. 비밀번호 값은 남기지 않고, 화면에서 고치거나 지울 수 없습니다.
-9. 지급예정일: 관리팀이 승인요청이 올라온 페이먼트에 날짜만 따로 저장하거나(지급희망일이 미리 들어가 있음) 승인하면서 함께 저장하고, 승인 뒤에도 고칩니다. 반려되면 지워집니다. 다른 사람은 목록과 페이먼트에서 보기만 합니다. 표 `app_payment_due`.
+9. 지급예정일: 관리팀이 승인요청이 올라온 페이먼트에 날짜만 따로 저장하거나(지급희망일이 미리 들어가 있음) 승인하면서 함께 저장하고, 승인 뒤에도 고칩니다. 반려되면 지워집니다. 다른 사람은 목록과 페이먼트에서 보기만 합니다. 표 `app_payment_due`, 규칙 `src/lib/rules.ts`의 `paymentDueEditable`.
 10. 프로젝트 이월(관리팀만, 2026년 프로젝트부터): 계산서 발행이 끝나지 않은 프로젝트를 다음 해로 넘깁니다. 이월된 프로젝트는 이월된 해의 목록·합계에만 나오고 번호·행사일은 그대로이며, 그 전에 발행한 계산서는 선수금으로 표시됩니다. 「이월 후보」 화면과 프로젝트 수정 화면의 계산서 발행 칸에서 정합니다. 표 `app_project_carry`, 규칙 `src/lib/carryRules.ts`.
 11. 회계 원장 대조표(관리팀 입력, 대표 보기): 관리팀이 회계 원장 금액을 적은 프로젝트만 나오고, 시스템 금액(계산서 합계·실행가)과의 차이와 매출 차이의 이유(계산서 발행일 기준)를 보여 줍니다. A4 가로 출력 양식. 표 `app_ledger`.
     세 표의 정의는 sql/007에 있습니다. 전환(통째로 바꾸기) 때는 시험 자료 번호에 붙은 값이라 함께 비웁니다.
@@ -158,16 +160,17 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
 3. 같은 이미지로 15분 자동 가져오기 작업(`plant8-intranet-sync`)을 갱신한다(작업이 정말 없으면 건너뜀. 묻지 못하면 실패). 실패하면 접속을 넘기지 않아 웹과 가져오기가 같은 버전으로 남는다(코덱스 X-14).
 4. 접속을 새 버전으로 넘긴다.
 
-- 처음 한 번(Cloud Shell): `bash deploy/setup-github-deploy.sh <PROJECT_ID>`. 배포 브랜치를 바꾸면 다시 돌린다(`BRANCH=<브랜치>`를 앞에 붙임, 기본 main). 키 파일 없이(Workload Identity Federation) 이 저장소의 배포 브랜치에서 돈 작업만 배포 전용 계정 `intranet-github-deploy`를 쓸 수 있게 한다. GitHub에 넣을 값·비밀은 없다. 이 계정은 Cloud Run 올리기와 이미지 올리기만 할 수 있다.
+- 처음 한 번(Cloud Shell): `bash deploy/setup-github-deploy.sh <PROJECT_ID>`. 배포 브랜치를 바꾸면 다시 돌린다(`BRANCH=<브랜치>`를 앞에 붙임, 기본 main). 키 파일 없이(Workload Identity Federation) 이 저장소의 배포 브랜치에서 돈 작업만 배포 전용 계정(`deploy/config.env`의 `DEPLOY_SA_NAME`)을 쓸 수 있게 한다. GitHub에 넣을 값·비밀은 없다. 이 계정은 Cloud Run 올리기와 이미지 올리기만 할 수 있다.
 - 진행·실패는 GitHub 저장소의 Actions 탭에서 본다. 실패하면 GitHub가 메일로 알린다. 실패한 실행은 그 화면의 「Re-run jobs」로 다시 돌린다.
 - 합쳤는데 배포가 시작되지 않으면(GitHub 처리 지연): Actions > 「새 인트라넷 검사·운영 배포」 > 오른쪽 「Run workflow」 > 브랜치 `main` > Run workflow. main의 지금 코드로 검사부터 다시 한다.
 - 이전 버전으로 되돌리기(새 버전에 문제가 있을 때, Cloud Shell). Cloud Run은 이전 버전(리비전)을 지우지 않고 두므로 접속만 옮긴다:
+  이름·지역은 배포 설정(`deploy/config.env`)에서 읽으므로 먼저 `cd ~/intranet/new-intranet && . deploy/common.sh` 를 한 번 붙여 넣는다(K4-05).
   ```bash
-  gcloud run revisions list --service=plant8-intranet --region=asia-northeast3 --limit=5   # 맨 위가 지금 버전, 그 아래가 이전 버전
-  gcloud run services update-traffic plant8-intranet --region=asia-northeast3 --to-revisions=<이전 리비전 이름>=100
+  gcloud run revisions list --service="$SERVICE" --project="$PROJECT_ID" --region="$REGION" --limit=5   # 맨 위가 지금 버전, 그 아래가 이전 버전
+  gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --to-revisions=<이전 리비전 이름>=100
   ```
-  되돌린 뒤에는 고친 코드를 main에 합치면 자동 배포가 다시 최신으로 넘긴다. 가져오기 작업도 되돌리려면 `gcloud run jobs update plant8-intranet-sync --region=asia-northeast3 --image=<이전 리비전의 이미지>`(이미지는 `gcloud run revisions describe <이전 리비전 이름> --region=asia-northeast3 --format='value(spec.containers[0].image)'`). DB 자료는 되돌리지 않는다.
-- 손으로 하던 `setup-gcp.sh --deploy-only`와 `setup-sync.sh --job-only`는 비상용으로 그대로 쓸 수 있다. 프로젝트·지역·이름은 `deploy/config.env`, 웹·작업 배포 옵션은 `deploy/common.sh`(`deploy_service`·`deploy_job`) 한 곳에 있고 스크립트와 워크플로가 함께 읽는다(G4-15). 바꿀 때는 그 두 파일만 고친다.
+  되돌린 뒤에는 고친 코드를 main에 합치면 자동 배포가 다시 최신으로 넘긴다. 가져오기 작업도 되돌리려면 같은 창에서 `gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --image=<이전 리비전의 이미지>`(이미지는 `gcloud run revisions describe <이전 리비전 이름> --project="$PROJECT_ID" --region="$REGION" --format='value(spec.containers[0].image)'`). DB 자료는 되돌리지 않는다.
+- 손으로 하던 `setup-gcp.sh --deploy-only`와 `setup-sync.sh --job-only`는 비상용으로 그대로 쓸 수 있다. 프로젝트·지역·이름·계정·비밀 이름은 `deploy/config.env`, 웹·작업 배포 옵션은 `deploy/common.sh`(`deploy_service`·`deploy_job`) 한 곳에 있고 Cloud Shell 스크립트(`upload-cafe24.sh` 포함)와 워크플로가 함께 읽는다(G4-15·K4-01·K4-02). 바꿀 때는 그 두 파일만 고친다. `tests/deploy-config.test.ts`가 다른 곳에 값을 글자로 적었는지 본다.
 - 자동 배포가 하지 않는 것: DB·권한·비밀 값 만들기, 버킷 보관 기간, EC2 설치, 받는 곳(`plant8-intranet-sync-upload`) 갱신. 이것들은 지금처럼 스크립트로 한다.
 - 끄기: GitHub 저장소 > Actions > 「새 인트라넷 검사·운영 배포」 > 오른쪽 위 … > Disable workflow.
 

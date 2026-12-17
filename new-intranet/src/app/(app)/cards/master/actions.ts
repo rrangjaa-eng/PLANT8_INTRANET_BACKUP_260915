@@ -25,9 +25,9 @@ export async function saveCard(fd: FormData) {
       const cur = await getCard(id);
       if (!cur) redirect(withMsg(back, "이미 삭제된 카드입니다.", "error"));
       const { moved, locked } = await updateCard(id, name, cardNum);
-      const kept = locked ? ` 관리팀·대표 승인이 끝난 프로젝트의 사용 내역 ${locked}건은 예전 번호 그대로 두었습니다.` : "";
-      await audit(me, { kind: "cardMaster", action: "수정", num: id, title: name, before: cur, after: await getCard(id), note: moved || locked ? `사용 내역 ${moved}건의 카드번호도 함께 바꿈` + (locked ? `, 승인이 끝난 프로젝트의 사용 내역 ${locked}건은 그대로 둠` : "") : undefined });
-      redirect(withMsg(back, (moved ? `저장했습니다. 이 카드의 사용 내역 ${moved}건도 새 번호로 바꿨습니다.` : "저장했습니다.") + kept));
+      const kept = locked ? ` 관리팀·대표 승인이 끝난 프로젝트의 사용 내역·견적 법카 줄 ${locked}건은 예전 번호 그대로 두었습니다.` : "";
+      await audit(me, { kind: "cardMaster", action: "수정", num: id, title: name, before: cur, after: await getCard(id), note: moved || locked ? `사용 내역·견적 법카 줄 ${moved}건의 카드번호도 함께 바꿈` + (locked ? `, 승인이 끝난 프로젝트의 ${locked}건은 그대로 둠` : "") : undefined });
+      redirect(withMsg(back, (moved ? `저장했습니다. 이 카드의 사용 내역·견적 법카 줄 ${moved}건도 새 번호로 바꿨습니다.` : "저장했습니다.") + kept));
     }
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
     const made = await insertCard(name, cardNum);

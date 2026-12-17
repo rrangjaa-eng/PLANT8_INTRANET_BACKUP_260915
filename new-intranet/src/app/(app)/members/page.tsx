@@ -7,7 +7,7 @@ import { showStamp } from "@/lib/dates";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, qs, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
-import { managerLabel, MGMT_SUBTEAMS, roleOf, teamName, teamOfSubteam } from "@/lib/roles";
+import { choiceOf, deptLabel, managerLabel, MGMT_SUBTEAMS, roleOf, teamChoices } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { Flash } from "@/components/Flash";
@@ -30,8 +30,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const showForm = !!edit || q.new === "1";
   const st = await getSettings();
   // 팀 목록에서 뺀 팀인 직원을 고칠 때는 지금 값도 고를 수 있게 둔다
-  const curTeam = teamName(edit?.neo_subteam);
-  const ALL_SUBTEAMS = [...new Set([...allSubteamsOf(st), curTeam].filter(Boolean))];
+  const ALL_SUBTEAMS = teamChoices(allSubteamsOf(st), [...allSubteamsOf(st), edit?.neo_subteam]);
   const open = await openWorkByMember();
   // 팀장을 지정할 때 그 팀에 이미 팀장이 있으면 바꿀지 묻는다 (한 팀에 팀장은 한 명)
   const leaders = showForm ? await teamLeaders() : {};
@@ -67,7 +66,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             <label className="label" htmlFor="mb-mail">메일</label><input id="mb-mail" name="neo_mail" type="email" defaultValue={edit?.neo_mail ?? ""} maxLength={45} placeholder="반려 메일을 받을 주소" />
             <label className="label" htmlFor="mb-team">팀</label>
             <span>
-              <select id="mb-team" name="neo_subteam" defaultValue={edit?.neo_subteam ?? ""} required>
+              <select id="mb-team" name="neo_subteam" defaultValue={choiceOf(ALL_SUBTEAMS, edit?.neo_subteam)} required>
                 <option value="">선택</option>
                 {ALL_SUBTEAMS.map((t) => <option key={t}>{t}</option>)}
               </select>
@@ -101,7 +100,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               <tr key={m.neo_no}>
                 <td>{m.neo_name}</td>
                 <td>{m.neo_id}</td>
-                <td>{teamOfSubteam(m.neo_subteam)}</td>
+                <td>{deptLabel(m.neo_subteam)}</td>
                 <td>{m.neo_subteam}</td>
                 <td>{roleOf(m).leader ? managerLabel(m.neo_manager) : <span className="muted">-</span>}</td>
                 <td>{m.neo_mail || <span className="chip warn">없음</span>}</td>

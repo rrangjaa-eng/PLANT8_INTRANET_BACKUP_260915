@@ -4,8 +4,6 @@
  * 로그인은 시험 직원으로 바꿔 끼우고(session), 화면 이동(redirect)은 주소를 담은 오류로 받는다. 로컬 DB에 닿지 않으면 건너뛴다.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 class Moved extends Error {
   constructor(public url: string) {
@@ -38,6 +36,7 @@ vi.mock("@/lib/settings", async (orig) => {
 });
 
 import { exec, one, pool } from "@/lib/db";
+import { dbUp } from "./dbUp";
 import type { Member } from "@/lib/roles";
 import { deleteProject, insertProject } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
@@ -52,12 +51,7 @@ const cat = { cate1: 43, cate2: 1000, cate1_text: "검사대분류", cate2_text:
 let up = false;
 let proNum = 0;
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
   if (!up) return;
   // 팀장이 없는 시험 팀(__a검사팀). 받을 업체는 확인된 계좌를 등록해 둔다
   await exec("DELETE FROM fone_member WHERE neo_id = '__a_staff'");

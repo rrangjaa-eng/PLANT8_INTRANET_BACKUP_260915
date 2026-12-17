@@ -5,7 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { all, FormError, idOf, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
 import { comingFrom, firstTime, run } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
-import { approverSubteam, isAdminTeam, isMgmt, type Member } from "@/lib/roles";
+import { approverSubteam, isAdminTeam, isMgmt, sameId, type Member } from "@/lib/roles";
 import {
   noLeaderText, parseQuoNums, isRejectAction, paymentActions, paymentDueEditable, paymentEditable, payStatusKind, requestTransition,
   type PaymentAction,
@@ -29,7 +29,7 @@ import { MAX_BIG, toInt } from "@/lib/money";
 import { yes } from "@/lib/flags";
 import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
 
-const canWrite = (me: Member, p: Payment) => (p.pay_wirteid ?? "").trim() === me.neo_id || isMgmt(me);
+const canWrite = (me: Member, p: Payment) => sameId(p.pay_wirteid, me.neo_id) || isMgmt(me);
 
 /**
  * 승인요청 때 어디까지 자동 통과할지는 "지급요청서 작성자"의 등급으로 정한다.

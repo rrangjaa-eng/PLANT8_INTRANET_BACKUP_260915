@@ -25,7 +25,7 @@ import { awsSql, cafe24Sql, nativeSql } from "../src/lib/origin";
 import { nowKst } from "../src/lib/dates";
 import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
-import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql, projectRequestedSql, quoNumHasSql } from "../src/lib/rules";
+import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql, projectChildBlockSql, quoNumHasSql } from "../src/lib/rules";
 import { yesSql } from "../src/lib/flags";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
@@ -53,6 +53,9 @@ const UNITS: Record<string, Unit[]> = {
     // 승인 네 단계(담당·팀장·관리팀·대표)는 순서가 있다. 칸마다 따로 받으면 한쪽의 「팀장 승인 풀림」과 다른 쪽의 「관리팀 승인」이 섞여
     // 「팀장 미승인·관리팀 승인」 같은 있을 수 없는 상태가 생긴다(재점검 R-28·코덱스 X-03)
     { name: "승인 칸", cols: ["confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"] },
+    // 행사일 글자(project_date "시작-종료")와 시작일(project_edate)은 저장 때 함께 만든다(repo/projects.projectDates). 칸마다 따로 받으면
+    // 화면(글자)은 2026년 행사인데 검색·이월·번호의 해(시작일)는 2027년으로 갈라질 수 있다(K2-05)
+    { name: "행사일 칸", cols: ["project_date", "project_edate"] },
   ],
 };
 /**
@@ -333,8 +336,10 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, opts: Merge
     plan.push({ table, cols: names_, pk, hasBase });
   }
 
-  // 페이먼트 결재와 줄 상태 짝: 줄 표를 먼저 반영한다(pairing 이 줄 표를 반영한 뒤의 값으로도 맞게 판단하도록)
-  plan.sort((a, b) => (PAIRED_ORDER.indexOf(a.table) + 1 || 0) - (PAIRED_ORDER.indexOf(b.table) + 1 || 0) || (a.table < b.table ? -1 : a.table > b.table ? 1 : 0));
+  // 페이먼트 결재와 줄 상태 짝: 줄 표를 먼저 반영한다(pairing 이 줄 표를 반영한 뒤의 값으로도 맞게 판단하도록).
+  // 프로젝트 표는 맨 끝: 예전 인트라넷에서 지운 프로젝트를 지울지는 이번 회차에 줄·페이먼트를 반영한 뒤 남은 것으로 판단한다(K5-01)
+  const rank = (x: string) => (x === "fone_project" ? PAIRED_ORDER.length + 1 : PAIRED_ORDER.indexOf(x) + 1);
+  plan.sort((a, b) => rank(a.table) - rank(b.table) || (a.table < b.table ? -1 : a.table > b.table ? 1 : 0));
   const { hold, gone: holdGone } = pairing(plan, names);
 
   // 직원 비밀번호: AWS에서 새로 생겼거나 바뀐 사람만 해시를 다시 만든다(새 인트라넷에서 바꾼 비밀번호는 지킨다)
@@ -402,6 +407,16 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, opts: Merge
         if (cmp.length) {
           res.conflicts += await note("삭제안함", `${gone} AND NOT (${ledger}) AND NOT (${rowSame("l", "x")})`, "예전 인트라넷에서는 지워졌지만 새 인트라넷에서 고친 줄이라 남김", `${B} x JOIN ${L} l ON ${on("l", "x")}`);
         }
+        // 프로젝트: 화면 삭제와 같은 규칙(rules.projectChildBlockSql). 새 인트라넷에 페이먼트·법카, 승인요청 뒤 견적 줄이 남아 있으면 지우지 않는다(K5-01)
+        const kids = p.table === "fone_project" && p.pk.join() === "pro_num" ? await childTables(c, live, liveTables) : {};
+        const children = projectChildBlockSql("l", kids, p.cols);
+        if (children !== "0")
+          res.conflicts += await note(
+            "삭제안함",
+            `${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND ${children}`,
+            "예전 인트라넷에서는 지워졌지만 새 인트라넷에 페이먼트·법인카드나 승인요청 뒤 견적 줄이 남아 있어 남김",
+            `${B} x JOIN ${L} l ON ${on("l", "x")}`,
+          );
         // 페이먼트 덩어리(PAIRED_ORDER 머리말): 덩어리의 남는 쪽을 가리키는 페이먼트·줄은 지우지 않는다(pairing 의 gone)
         const paired = holdGone(p.table);
         if (paired !== "0")
@@ -417,6 +432,18 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, opts: Merge
         const KEEP = t(live, "app_sync_take");
         await c.query(`DELETE FROM ${KEEP}`);
         if (paired !== "0") await c.query(`INSERT INTO ${KEEP} (pk, u) SELECT ${pkText("x")}, -1 FROM ${B} x JOIN ${L} l ON ${on("l", "x")} WHERE ${gone} AND ${paired}`);
+        if (children !== "0") {
+          await c.query(`INSERT INTO ${KEEP} (pk, u) SELECT ${pkText("x")}, -1 FROM ${B} x JOIN ${L} l ON ${on("l", "x")} WHERE ${gone} AND ${children}`);
+          // 지울 프로젝트에 남은 견적 줄(승인요청 전)은 화면 삭제처럼 함께 지운다(rules.projectDeleteBlock)
+          if (kids.line) {
+            const dropped = await affected(
+              c,
+              `DELETE z FROM ${kids.line} z JOIN ${B} x ON x.pro_num = z.pro_num JOIN ${L} l ON ${on("l", "x")}
+               WHERE ${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND NOT EXISTS (SELECT 1 FROM ${KEEP} k WHERE k.u = -1 AND k.pk = ${pkText("x")})`,
+            );
+            if (dropped) log(`fone_project: 예전 인트라넷에서 지운 프로젝트의 견적 줄 ${dropped}건을 함께 지움(승인요청 전)`);
+          }
+        }
         res.deleted += await affected(
           c,
           `DELETE l FROM ${L} l JOIN ${B} x ON ${on("l", "x")} WHERE ${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND NOT EXISTS (SELECT 1 FROM ${KEEP} k WHERE k.u = -1 AND k.pk = ${pkText("x")})`,
@@ -595,6 +622,12 @@ async function noteCodeDup(c: PoolConnection, live: string, stage: string, runAt
   return n;
 }
 
+/** 프로젝트에 딸린 표(페이먼트·법카·견적 줄) 가운데 db 에 있고 프로젝트 번호 칸이 있는 것 (rules.projectChildBlockSql 에 넘긴다) */
+async function childTables(c: PoolConnection, db: string, have: Set<string>): Promise<{ payment?: string; card?: string; line?: string }> {
+  const pick = async (table: string, col: string) => (have.has(table) && (await columnsOf(c, db, table)).some((x) => x.name === col) ? t(db, table) : undefined);
+  return { payment: await pick("QUOTATION_PAYMENT", "pro_num"), card: await pick("CARD_USED", "event_num"), line: await pick("QUOTATION_LINE", "pro_num") };
+}
+
 /**
  * 전환 때, 예전 자료로 통째로 바꾼 바로 뒤에 부른다(구버전 자료를 다시 넣기 전).
  *   1) 새 인트라넷에서 지웠던 프로젝트를 다시 지운다. 화면의 삭제 규칙과 같게, 페이먼트·법인카드가 붙었거나
@@ -612,10 +645,12 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
   await c.beginTransaction();
   try {
     const cnt = (table: string, col: string, id: number) => (have.has(table) ? count(c, `SELECT COUNT(*) n FROM ${t(db, table)} WHERE ${q(col)} = ${id}`) : Promise.resolve(0));
-    // 「승인요청됐나」는 화면과 같은 규칙(rules.projectRequested 의 SQL 짝, K3-07)
-    const gone = await rowsOf<{ pro_num: number; project_name: string | null; asked: number }>(
+    const cols = new Set((await columnsOf(c, db, "fone_project")).map((x) => x.name));
+    // 지울 수 있는지는 화면 삭제·15분 가져오기와 같은 규칙 하나(rules.projectChildBlockSql, K5-01)
+    const blocked = projectChildBlockSql("p", await childTables(c, db, have), [...cols]);
+    const gone = await rowsOf<{ pro_num: number; project_name: string | null; blocked: number }>(
       c,
-      `SELECT p.pro_num, p.project_name, ${projectRequestedSql("p.")} asked
+      `SELECT p.pro_num, p.project_name, ${blocked} blocked
        FROM ${P} p JOIN ${t(db, "app_project_gone")} g ON g.pro_num = p.pro_num ORDER BY p.pro_num`,
     );
     const droppedNames: string[] = [];
@@ -630,7 +665,7 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
     for (const g of gone) {
       const id = Number(g.pro_num);
       const pays = await cnt("QUOTATION_PAYMENT", "pro_num", id), cards = await cnt("CARD_USED", "event_num", id), lines = await cnt("QUOTATION_LINE", "pro_num", id);
-      if (pays || cards || (lines && Number(g.asked))) {
+      if (Number(g.blocked)) {
         await note("삭제안함", id, `새 인트라넷에서 지웠던 프로젝트지만 예전 인트라넷에 페이먼트 ${pays}건·법인카드 ${cards}건·견적 줄 ${lines}건이 있어 남김: ${g.project_name ?? ""}`);
         out.kept++;
         continue;

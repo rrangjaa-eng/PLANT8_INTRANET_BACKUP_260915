@@ -7,7 +7,7 @@ import { idOf, withMsg } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
 import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso } from "@/lib/dates";
-import { isAdminTeam, isMgmt } from "@/lib/roles";
+import { isAdminTeam, isMgmt, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
 import { groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
@@ -97,7 +97,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const writer = !existing ? me : writerId ? await getMemberById(writerId) : undefined;
   const writerName = writer?.neo_name ?? (writerId || "(작성자 기록 없음)");
   const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num, { leader: yes(existing.REQ_MANAGER), admin: yes(existing.REQ_ADMIN), ceo: yes(existing.REQ_CEO), leaderName: existing.REQ_MANAGER_NAME })]) : [[], { leader: "", admin: "", ceo: "" }];
-  const mine = !existing || (existing.pay_wirteid ?? "").trim() === me.neo_id || isMgmt(me);
+  const mine = !existing || sameId(existing.pay_wirteid, me.neo_id) || isMgmt(me);
   const editable = paymentEditable(existing ?? null) && mine;
   const requestable = editable && (!existing || paymentRequestable(existing));
   const sumExpect = lines.reduce((s, l) => s + Number(l.quo_expect ?? 0), 0);
@@ -221,7 +221,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           <span className="chip danger">{ACCOUNT_DIFF[regCheck.match].label}</span> 받을 계좌 {acc.bank} {acc.account} {acc.holder}
           {regCheck.registered.length
             ? <> · 업체 등록 계좌: {regCheck.registered.map((a) => `${a.bank} ${a.account} ${a.holder}`.trim()).join(" / ")}</>
-            : <> · 「{company}」{josa(String(company), "은는")} 업체 등록에 계좌가 없습니다</>}
+            : <> · 「{company}」{josa(String(company), "은는")} 업체 등록에 확인된 계좌가 없습니다</>}
         </p>
       )}
       {gap !== 0 && (

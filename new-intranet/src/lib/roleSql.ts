@@ -3,11 +3,31 @@
  * SQL 조건은 이 파일에서만 만든다. 같은 답을 내는지는 tests/role-sql.test.ts가 로컬 DB로 확인한다.
  * 팀·역할 이름은 roles.ts의 상수만 쓴다(사람이 넣은 값은 모두 ? 자리로 넘긴다).
  */
-import { ADMIN_SUBTEAM, CEO_SUBTEAM, isMgmt, MGMT_TEAM, PLAN_TEAM, roleOf, ROLE_ADMIN, ROLE_CEO, type Member } from "./roles";
+import { ADMIN_SUBTEAM, CEO_SUBTEAM, COMMON, EDGE_SPACE, isMgmt, MGMT_TEAM, PLAN_TEAM, roleOf, roleTeam, ROLE_ADMIN, ROLE_CEO, teamName, type Member } from "./roles";
 
-const lit = (s: string) => `'${s.replace(/'/g, "''")}'`;
-/** roles.teamName: 앞뒤 공백·NULL을 빈 값으로 */
-export const teamNameSql = (col: string) => `TRIM(COALESCE(${col}, ''))`;
+/** SQL 글자 값(따옴표 포함). 따옴표와 역슬래시를 SQL 글자 규칙대로 막는다 */
+const lit = (s: string) => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+const EDGE_RE = lit(`^[${EDGE_SPACE}]+|[${EDGE_SPACE}]+$`);
+/**
+ * roles.teamName: 앞뒤 빈칸(JS trim() 과 같은 글자 모음: 탭·줄바꿈·전각 빈칸 포함)·NULL을 빈 값으로.
+ * 이 식끼리 = 로 견주면 옛 표의 정렬 규칙(utf8mb3_general_ci)대로 대소문자를 가리지 않아 roles.sameName 과 같은 답이다.
+ */
+export const teamNameSql = (col: string) => `REGEXP_REPLACE(COALESCE(${col}, ''), ${EDGE_RE}, '')`;
+
+/** roles.isCommon: 공통 프로젝트 칸이 「공통」인가 */
+export const commonSql = (col: string) => `(${teamNameSql(col)} = ${lit(COMMON)})`;
+
+/**
+ * 검색 칸 조건(K3-18): 고른 값을 권한과 같은 식으로 견준다. 저장 글자를 그대로 견주면(subteam = ?) 앞 빈칸 붙은 옛 값·
+ * 옛 「경영관리」 팀이 빠져 목록 칸에 보인 값으로 걸러도 일부가 안 나왔다. 고르는 목록도 같은 식(roleTeamSql·deptSql)으로 만든다.
+ */
+export const subteamIsSql = (col: string, v: string) => ({ sql: `${roleTeamSql(col)} = ?`, params: [roleTeam(v)] });
+/** 국 검색: 국은 팀에서 계산한다(결정 161, roles.teamOfSubteam). 저장된 국 칸은 보지 않는다. subteamCol 은 팀 칸 */
+export const deptIsSql = (subteamCol: string, v: string) => ({ sql: `${deptSql(subteamCol)} = ?`, params: [teamName(v)] });
+/** 아이디 칸이 이 아이디인가(roles.sameName: 앞뒤 빈칸·대소문자 무시). 옛 자료에 「 kim」처럼 빈칸 붙은 작성자 아이디가 있다(K3-19) */
+export const idIsSql = (col: string, id: string) => ({ sql: `${teamNameSql(col)} = ?`, params: [teamName(id)] });
+/** 두 아이디 칸이 같은 사람인가 (idIsSql 의 칸끼리 판) */
+export const sameIdSql = (a: string, b: string) => `(${teamNameSql(a)} = ${teamNameSql(b)})`;
 
 /** roles.roleTeam: 옛 팀 「경영관리」는 관리팀으로 */
 export const roleTeamSql = (subteam: string) =>
@@ -50,7 +70,7 @@ export function seeProjectWhere(a: string, me: Member): { sql: string; params: s
   if (isMgmt(me)) return null;
   const team = roleOf(me).team;
   return {
-    sql: `((? <> '' AND ${roleTeamSql(`${a}subteam`)} = ?) OR ${teamNameSql(`${a}common_project`)} = 'common')`,
+    sql: `((? <> '' AND ${roleTeamSql(`${a}subteam`)} = ?) OR ${commonSql(`${a}common_project`)})`,
     params: [team, team],
   };
 }
@@ -68,11 +88,11 @@ export function seeCardWhere(a: string, b: string, me: Member): { sql: string; p
     sql: `((${b}pro_num IS NOT NULL AND ${see.sql})
           OR (${b}pro_num IS NULL AND NOT ${ceoTeamSql(`${a}neo_subteam`)}
               AND ((? <> '' AND ${roleTeamSql(`${a}neo_subteam`)} = ?) OR ${teamNameSql(`${a}writeID`)} = ?)))`,
-    params: [...see.params, team, team, me.neo_id.trim()],
+    params: [...see.params, team, team, teamName(me.neo_id)],
   };
 }
 
 /** 직원 표(별칭 w)의 사람이 프로젝트(별칭 a)를 볼 수 있는가 (roles.canSeeProject 를 SQL끼리 비교) */
 export const memberSeesProjectSql = (w: string, a: string) =>
-  `(${deptSql(`${w}neo_subteam`)} = ${lit(MGMT_TEAM)} OR ${teamNameSql(`${a}common_project`)} = 'common'
+  `(${deptSql(`${w}neo_subteam`)} = ${lit(MGMT_TEAM)} OR ${commonSql(`${a}common_project`)}
     OR (${roleTeamSql(`${w}neo_subteam`)} <> '' AND ${roleTeamSql(`${w}neo_subteam`)} = ${roleTeamSql(`${a}subteam`)}))`;
