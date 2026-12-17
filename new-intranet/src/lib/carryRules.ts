@@ -37,6 +37,23 @@ export function baseYearOf(edate: string | null | undefined, name: string | null
   return code ? 2000 + Number(code.slice(0, 2)) : null;
 }
 
+/** 이월할 수 있는 해인가: 이월은 CARRY_FROM 해의 프로젝트부터 쓴다 (이월 단추·이월 확정·이월 후보 화면이 함께 쓴다) */
+export const carryAllowed = (year: number | null | undefined): year is number => !!year && year >= CARRY_FROM;
+
+/**
+ * 이월이 풀리는가: 행사한 해(eventYear)를 이월된 해(toYear)나 그 뒤로 옮기면 이월은 뜻이 없어진다.
+ * 프로젝트 저장(그 자리에서 이월을 지움)·관리팀만 그렇게 옮길 수 있다는 검사·15분 가져오기 정리(carryLapsesSql)가 같은 규칙이다.
+ */
+export const carryLapses = (toYear: number | null | undefined, eventYear: number | null | undefined): boolean =>
+  !!(toYear && eventYear && eventYear >= toYear);
+/** carryLapses 의 SQL 짝. 이월 표(x)의 to_year 와 프로젝트(p)의 행사 시작일로 본다 */
+export const carryLapsesSql = (carry: string, project: string) =>
+  `${carry}to_year IS NOT NULL AND YEAR(${project}project_edate) >= ${carry}to_year`;
+
+/** 이월 되돌리기: 두 해 이상 넘긴 프로젝트는 한 해씩 되돌린다. null 이면 이월을 지운다(행사한 해로 돌아감) */
+export const carryUndoTo = (toYear: number, eventYear: number | null): number | null =>
+  eventYear && toYear - 1 > eventYear ? toYear - 1 : null;
+
 export const toInvoices = (raw: RawInvoice[]): Invoice[] =>
   raw.map((r) => ({ amount: leadingAmount(r.money), date: r.date.trim(), year: yearOfDate(r.date) })).filter((i) => i.amount !== 0);
 

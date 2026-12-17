@@ -9,7 +9,7 @@ import { verOf } from "@/lib/action";
 import { showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
+import { isOpenLine, lineStatusOf, parseQuoNums, paymentActions, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxCalcBy } from "@/lib/taxFormula";
 import { payGap, requestAmounts } from "@/lib/payAmount";
@@ -79,8 +79,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         if (lines.length === 1) redirect(withMsg(linesPage, `이 줄은 이미 다른 사람이 올린 페이먼트(P.NO ${made.num})가 있습니다.`, "error"));
         redirect(withMsg(linesPage, `고른 줄 가운데 이미 페이먼트(P.NO ${made.num})가 있는 줄이 있습니다. 그 줄을 빼고 다시 골라 주세요.`, "error"));
       }
-      const st = (l.pay_status ?? LINE_STATUS.registered).trim();
-      if (st !== LINE_STATUS.registered && st !== "페이먼트") redirect(withMsg(linesPage, `고른 줄 가운데 페이먼트로 올릴 수 없는 줄(${st})이 있습니다.`, "error"));
+      if (!isOpenLine(l)) redirect(withMsg(linesPage, `고른 줄 가운데 페이먼트로 올릴 수 없는 줄(${lineStatusOf(l)})이 있습니다.`, "error"));
     }
     const names = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
     if (names.includes(""))

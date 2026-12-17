@@ -24,6 +24,7 @@ import { NATIVE_ID_START, PAYMENT_TABLES } from "../src/lib/paymentTables";
 import { createTableSql } from "../src/lib/schema";
 import { nowKst } from "../src/lib/dates";
 import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
+import { carryLapsesSql } from "../src/lib/carryRules";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
 export { NATIVE_ID_START };
@@ -565,7 +566,7 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
   await run(
     "app_project_carry", "행사 날짜가 바뀌어 풀린 이월",
     `DELETE x FROM ${t(live, "app_project_carry")} x JOIN ${P} p ON p.pro_num = x.pro_num
-     WHERE x.to_year IS NOT NULL AND YEAR(p.project_edate) >= x.to_year`,
+     WHERE ${carryLapsesSql("x.", "p.")}`,
   );
   for (const { table, label } of PAYMENT_TABLES) {
     await run(table, `없어진 페이먼트의 ${label}`, `DELETE x FROM ${t(live, table)} x LEFT JOIN ${Q} q ON q.num = x.pay_num WHERE q.num IS NULL`);

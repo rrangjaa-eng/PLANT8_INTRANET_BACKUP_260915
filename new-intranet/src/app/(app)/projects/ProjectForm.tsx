@@ -13,7 +13,7 @@ import { InvoiceRows } from "@/components/InvoiceRows";
 import { Once } from "@/components/Once";
 import { saveProject } from "./actions";
 import { carryDecide } from "./carryActions";
-import { baseYearOf, CARRY_FROM } from "@/lib/carryRules";
+import { baseYearOf, carryAllowed } from "@/lib/carryRules";
 import { getCarry } from "@/lib/repo/carry";
 import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/money";
@@ -123,7 +123,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
                 {isAdminTeam(me) && carriedTo ? (
                   <ConfirmButton message={`이월을 되돌리시겠습니까?\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="undo">이월 되돌리기</ConfirmButton>
                 ) : null}
-                {isAdminTeam(me) && !carriedTo && projYear && projYear >= CARRY_FROM ? (
+                {isAdminTeam(me) && !carriedTo && carryAllowed(projYear) ? (
                   <ConfirmButton message={`이 프로젝트를 ${projYear + 1}년으로 이월하시겠습니까?\n${projYear + 1}년 프로젝트 목록과 합계로 옮겨지고, 그 전에 발행한 계산서는 선수금으로 표시됩니다.\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="carry">{projYear + 1}년으로 이월</ConfirmButton>
                 ) : null}
               </div>

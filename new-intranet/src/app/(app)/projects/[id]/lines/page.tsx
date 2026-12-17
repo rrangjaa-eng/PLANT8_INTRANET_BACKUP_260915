@@ -5,7 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { canFixCompany, LINE_STATUS, lineEditable, parseQuoNums, isLoss, lineBenefit, rateText, projectLocked } from "@/lib/rules";
+import { canFixCompany, isCardLine, isOpenLine, LINE_STATUS, lineEditable, lineStatusOf, parseQuoNums, isLoss, lineBenefit, rateText, projectLocked } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -108,11 +108,11 @@ export default async function LinesPage(props: {
             </thead>
             <tbody>
               {lines.map((l) => {
-                const st = (l.pay_status ?? LINE_STATUS.registered).trim();
+                const st = lineStatusOf(l);
                 const payNum = payOf.get(l.num);
-                const card = st === LINE_STATUS.card;
+                const card = isCardLine(l);
                 // 프로젝트가 승인으로 잠겨도, 이미 등록된 줄의 지급요청은 올릴 수 있다
-                const open = !card && !payNum && (st === LINE_STATUS.registered || st === "페이먼트");
+                const open = !payNum && isOpenLine(l);
                 // 잠긴 프로젝트에서는 줄을 고칠 수 없으므로, 업체명이 빈 줄은 지급요청 단추를 보이지 않는다(눌러도 요청할 수 없다)
                 const free = open && (!locked || !!(l.quo_company ?? "").trim());
                 const done = st === LINE_STATUS.ceo;
@@ -248,7 +248,7 @@ export default async function LinesPage(props: {
           <input type="hidden" name="back" value={back} />
         </form>
       ))}
-      {cardDel && lines.filter((l) => (l.pay_status ?? "").trim() === LINE_STATUS.card).map((l) => {
+      {cardDel && lines.filter(isCardLine).map((l) => {
         const linked = !!l.card_num && cardNums.has(Number(l.card_num));
         return (
           <form key={`c${l.num}`} id={`delc-${l.num}`} action={linked ? removeCardUse : removeLine} hidden data-nokeep>

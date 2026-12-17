@@ -23,7 +23,8 @@ export function lineAmounts(input: { price: unknown; qty: unknown; days: unknown
 
 /**
  * 줄의 매출이익: 견적가 − 실행가. 줄 칸·합계·완료보고서가 모두 이 값을 쓴다.
- * 옛 줄 가운데는 저장된 매출이익(quo_benefit)이 이와 다른 것이 있는데, 그 값은 DB에 그대로 두고 화면에는 쓰지 않는다.
+ * 옛 줄 가운데는 저장된 매출이익(quo_benefit)이 이와 다른 것이 있는데(9월 백업 47줄, 모두 실행가 0), 그 값은 DB에 그대로 두고 화면에는 쓰지 않는다.
+ * 줄을 고쳐 저장하면 늘 계산값(lineAmounts)으로 바뀐다.
  */
 export const lineBenefit = (l: { quo_expect: unknown; quo_execute: unknown }) => toInt(l.quo_expect ?? 0) - toInt(l.quo_execute ?? 0);
 
@@ -114,23 +115,44 @@ export const LINE_STATUS = {
   card: "법카사용",
 } as const;
 
+/** 한 번에 새로 등록할 수 있는 줄 수 (견적 줄 표·실행가 표 「줄 추가」 화면과 서버가 함께 쓴다) */
+export const NEW_LINE_MAX = 30;
+
 export const REJECTED_LINE: string[] = [LINE_STATUS.leaderRejected, LINE_STATUS.adminRejected, LINE_STATUS.ceoRejected];
 
+type LineState = { pay_status: string | null; card_num?: number | null };
+
+/**
+ * 줄 상태를 한 모양으로 읽는다. 빈 값(NULL·빈칸)과 예전 인트라넷이 적던 '페이먼트'는 '페이먼트등록'(아직 페이먼트로 올리지 않은 줄)이다.
+ * 줄 상태를 보는 화면·서버는 모두 이 함수(SQL은 lineOpenSql·cardLineSql)로 본다.
+ */
+export function lineStatusOf(l: LineState): string {
+  const st = (l.pay_status ?? "").trim();
+  return st === "" || st === "페이먼트" ? LINE_STATUS.registered : st;
+}
+/** 법인카드 사용 줄: 상태가 '법카사용'이거나 카드 사용 내역과 이어진 줄 (사용 내역이 지워진 옛 줄도 상태로 안다) */
+export const isCardLine = (l: LineState) => !!l.card_num || lineStatusOf(l) === LINE_STATUS.card;
+/** 아직 페이먼트로 올리지 않은 줄 ('페이먼트등록') */
+export const isOpenLine = (l: LineState) => !isCardLine(l) && lineStatusOf(l) === LINE_STATUS.registered;
+/** isOpenLine 의 SQL 짝 (a: 표 별칭, 예 "l.") */
+export const lineOpenSql = (a = "") =>
+  `(${a}card_num IS NULL AND (${a}pay_status IS NULL OR TRIM(${a}pay_status) IN ('', '${LINE_STATUS.registered}', '페이먼트')))`;
+/** isCardLine 의 SQL 짝 */
+export const cardLineSql = (a = "") => `(${a}card_num IS NOT NULL OR TRIM(COALESCE(${a}pay_status, '')) = '${LINE_STATUS.card}')`;
+
 /** 줄 수정은 '페이먼트등록'·'임시저장'(승인요청 전)이거나 반려(팀장·관리팀·대표)된 상태이고 프로젝트가 잠기지 않았을 때만 */
-export function lineEditable(line: { pay_status: string | null }, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) {
-  const st = (line.pay_status ?? LINE_STATUS.registered).trim();
-  if (st === LINE_STATUS.card) return false;
-  if (projectLocked(project)) return false;
-  return st === LINE_STATUS.registered || st === "페이먼트" || st === LINE_STATUS.draft || REJECTED_LINE.includes(st);
+export function lineEditable(line: LineState, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) {
+  if (isCardLine(line) || projectLocked(project)) return false;
+  const st = lineStatusOf(line);
+  return st === LINE_STATUS.registered || st === LINE_STATUS.draft || REJECTED_LINE.includes(st);
 }
 
 /**
  * 승인이 끝난 프로젝트의 줄은 고칠 수 없다. 그런데 업체명이 비었거나 업체 등록의 이름과 달라지면 지급요청도 올릴 수 없으므로,
  * 경영관리가 업체명만 고칠 수 있다. (아직 지급요청서를 쓰지 않은 줄만. 다른 칸은 바꾸지 않는다)
  */
-export function canFixCompany(m: Member, line: { pay_status: string | null }, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) {
-  const st = (line.pay_status ?? LINE_STATUS.registered).trim();
-  return isMgmt(m) && projectLocked(project) && (st === LINE_STATUS.registered || st === "페이먼트");
+export function canFixCompany(m: Member, line: LineState, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) {
+  return isMgmt(m) && projectLocked(project) && isOpenLine(line);
 }
 
 /* ───────── 지급요청 3단 결재 ───────── */

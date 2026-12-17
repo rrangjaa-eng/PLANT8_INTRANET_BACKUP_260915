@@ -1,6 +1,7 @@
 import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
 import { josa } from "../josa";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
+import { lineOpenSql } from "../rules";
 
 /**
  * 잠긴 프로젝트(rules.projectLocked: 관리팀 또는 대표 승인)인지 보는 SQL 조각. key 는 프로젝트 번호 칸.
@@ -108,7 +109,7 @@ export async function updatePartner(num: number, v: PartnerInput): Promise<{ mov
     const same = await one<{ n: number }>("SELECT COUNT(*) n FROM fone_partners WHERE company = ? AND num <> ?", [old, num], c);
     if (Number(same?.n ?? 0) > 0) return none;
     // 관리팀·대표 승인이 끝난 프로젝트의 줄은 건드리지 않는다 (승인된 내용이 말없이 바뀌지 않게). 그 줄은 경영관리가 페이먼트 화면에서 업체명을 고친다
-    const OPEN = "(l.pay_status IS NULL OR l.pay_status IN ('페이먼트등록','페이먼트'))";
+    const OPEN = lineOpenSql("l.");
     const LOCKED = lockedProject("l.pro_num");
     const r = await exec(`UPDATE QUOTATION_LINE l SET l.quo_company = ? WHERE l.quo_company = ? AND ${OPEN} AND NOT ${LOCKED}`, [neo, old], c);
     const left = await one<{ n: number }>(`SELECT COUNT(*) n FROM QUOTATION_LINE l WHERE l.quo_company = ? AND ${OPEN} AND ${LOCKED}`, [old], c);

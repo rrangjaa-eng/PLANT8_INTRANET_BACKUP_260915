@@ -1,6 +1,6 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { isMgmt, type Member } from "../roles";
-import { projectLocked } from "../rules";
+import { cardLineSql, LINE_STATUS, projectLocked } from "../rules";
 import { activeSql, memberSeesProjectSql, seeProjectWhere } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -391,9 +391,9 @@ export async function copyProject(src: Project, writer: string, at: string = now
       `INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
          quo_expect, quo_execute, quo_benefit, quo_company, quo_remark, writeID, app_date, pay_status)
        SELECT ?, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
-         quo_expect, quo_execute, quo_benefit, quo_company, quo_remark, ?, ?, '페이먼트등록'
-       FROM QUOTATION_LINE WHERE pro_num = ? AND card_num IS NULL AND (pay_status IS NULL OR pay_status <> '법카사용') ORDER BY num ASC`,
-      [r.insertId, writer, at, src.pro_num],
+         quo_expect, quo_execute, COALESCE(quo_expect, 0) - COALESCE(quo_execute, 0), quo_company, quo_remark, ?, ?, ?
+       FROM QUOTATION_LINE WHERE pro_num = ? AND NOT ${cardLineSql()} ORDER BY num ASC`,
+      [r.insertId, writer, at, LINE_STATUS.registered, src.pro_num],
       conn,
     );
     return { id: r.insertId, code, lines: c.affectedRows };
