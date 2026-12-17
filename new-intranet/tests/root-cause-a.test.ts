@@ -102,3 +102,86 @@ describe("G5-01 전환 상태", () => {
     expect(c?.message).toBe("앞서 멈춤");
   });
 });
+
+describe("G3-01·G5-04 구버전 자료 출처 기록 (따로 만든 시험 DB)", () => {
+  const T = "plant8_t_c24";
+  let c: import("mysql2/promise").Connection | undefined;
+  beforeAll(async () => {
+    if (!up) return;
+    const mysql = (await import("mysql2/promise")).default;
+    await exec(`DROP DATABASE IF EXISTS ${T}`);
+    await exec(`CREATE DATABASE ${T} DEFAULT CHARACTER SET utf8mb4`);
+    c = await mysql.createConnection({
+      host: process.env.DB_HOST || "127.0.0.1",
+      port: Number(process.env.DB_PORT || 3306),
+      user: process.env.DB_USER,
+      password: process.env.DB_PASSWORD,
+      database: T,
+      multipleStatements: true,
+    });
+    const { createTableSql } = await import("@/lib/schema");
+    for (const t of ["app_cafe24_row", "app_payment_calc", "app_payment_sign"]) await c.query(createTableSql(t, T));
+    await c.query(`
+      CREATE TABLE fone_project (pro_num INT PRIMARY KEY, project_name VARCHAR(50));
+      CREATE TABLE QUOTATION_PAYMENT (num INT PRIMARY KEY, pro_num INT, app_date DATETIME);
+      CREATE TABLE QUOTATION_LINE (num INT PRIMARY KEY, pro_num INT, app_date DATETIME);
+      CREATE TABLE CARD_USED (num INT PRIMARY KEY, app_date DATETIME, used_date CHAR(10));
+      CREATE TEMPORARY TABLE c24_project (pro_num INT PRIMARY KEY);
+      CREATE TEMPORARY TABLE c24_payment (k INT PRIMARY KEY, pro_num INT, app_date DATETIME);
+      CREATE TEMPORARY TABLE c24_line (k INT PRIMARY KEY, pro_num INT, app_date DATETIME);
+      CREATE TEMPORARY TABLE c24_card (k INT PRIMARY KEY, app_date DATETIME, used_date CHAR(10));
+      INSERT INTO c24_project VALUES (5);
+      INSERT INTO c24_payment VALUES (1, 5, '2025-01-01 10:00:00'), (2, 5, '2025-01-02 10:00:00'), (3, 5, '2025-01-03 10:00:00');
+      INSERT INTO fone_project VALUES (5, '구버전'), (220, '예전');
+    `);
+  });
+  afterAll(async () => {
+    if (!up) return;
+    await c?.end().catch(() => {});
+    await exec(`DROP DATABASE IF EXISTS ${T}`);
+  });
+  const nums = async (sql: string) => ((await c!.query(sql))[0] as { n: number }[]).map((r) => Number(r.n));
+  /** 자료 파일이 넣는 것처럼: 구버전 페이먼트를 base + k 에 넣는다 */
+  const insertAt = async (base: number) => {
+    await c!.query(`DELETE FROM QUOTATION_PAYMENT WHERE pro_num = 5; SET @base_pay = ${base}, @base_line = 0, @base_card = 0;
+      INSERT INTO QUOTATION_PAYMENT SELECT @base_pay + k, pro_num, app_date FROM c24_payment`);
+  };
+
+  it("넣을 때 파일이 쓴 번호를 그대로 적고, 새 인트라넷 자료와 가른다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { recordCafe24 } = await import("../scripts/cafe24");
+    const { nativeSql, cafe24Sql } = await import("@/lib/origin");
+    await insertAt(1_000_010);
+    await c!.query("INSERT INTO QUOTATION_PAYMENT VALUES (1000020, 220, NOW()), (300, 220, NOW())"); // 새 인트라넷·예전 인트라넷 것
+    await recordCafe24(c!, true);
+    expect(await nums("SELECT num n FROM app_cafe24_row WHERE tbl = 'QUOTATION_PAYMENT' ORDER BY num")).toEqual([1000011, 1000012, 1000013]);
+    expect(await nums("SELECT num n FROM app_cafe24_row WHERE tbl = 'fone_project'")).toEqual([5]);
+    expect(await nums(`SELECT num n FROM QUOTATION_PAYMENT WHERE ${nativeSql("QUOTATION_PAYMENT", "num")}`)).toEqual([1000020]);
+    expect(await nums(`SELECT num n FROM QUOTATION_PAYMENT WHERE ${cafe24Sql("QUOTATION_PAYMENT", "num")} ORDER BY num`)).toEqual([1000011, 1000012, 1000013]);
+  });
+
+  it("옛 표를 바꿔 구버전 자료가 다른 번호로 다시 들어와도, 구버전 페이먼트에 붙은 기록은 새 번호로 옮겨진다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { recordCafe24, parkCafe24Keep, restoreCafe24Keep } = await import("../scripts/cafe24");
+    await c!.query("INSERT INTO app_payment_calc VALUES (1000012, 1, 2, NOW()), (1000020, 3, 4, NOW()), (300, 5, 6, NOW()); INSERT INTO app_payment_sign VALUES (1000012, '관', '대', NOW())");
+    await parkCafe24Keep(c!);
+    expect(await nums("SELECT COUNT(*) n FROM app_cafe24_row")).toEqual([0]);
+    expect(await nums("SELECT pay_num n FROM app_payment_calc ORDER BY pay_num")).toEqual([-2, 300, 1000020]);
+    await insertAt(1_000_100); // 그사이 번호가 밀림
+    await recordCafe24(c!, true);
+    await restoreCafe24Keep(c!);
+    expect(await nums("SELECT pay_num n FROM app_payment_calc ORDER BY pay_num")).toEqual([300, 1000020, 1000102]);
+    expect(await nums("SELECT pay_num n FROM app_payment_sign")).toEqual([1000102]);
+  });
+
+  it("기록 없이 이미 들어 있으면 자료와 견주어 번호를 찾고, 그 자리에 다른 자료가 있으면 기록하지 않고 멈춘다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { recordCafe24 } = await import("../scripts/cafe24");
+    await c!.query("DELETE FROM app_cafe24_row");
+    await recordCafe24(c!, false);
+    expect(await nums("SELECT num n FROM app_cafe24_row WHERE tbl = 'QUOTATION_PAYMENT' ORDER BY num")).toEqual([1000101, 1000102, 1000103]);
+    await c!.query("DELETE FROM app_cafe24_row; UPDATE QUOTATION_PAYMENT SET app_date = '2026-05-05' WHERE num = 1000102");
+    await expect(recordCafe24(c!, false)).rejects.toThrow(/다른 자료/);
+    expect(await nums("SELECT COUNT(*) n FROM app_cafe24_row WHERE tbl = 'QUOTATION_PAYMENT'")).toEqual([0]);
+  });
+});

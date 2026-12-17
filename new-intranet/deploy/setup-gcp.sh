@@ -91,7 +91,8 @@ gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount
 if [[ "$DUMP" == gs://* ]]; then OBJ="$DUMP"; else OBJ="$BUCKET/$(basename "$DUMP")"; gcloud storage cp "$DUMP" "$OBJ"; fi
 # 구버전(cafe24) 자료 파일은 표를 덮기 전에 받아 지문까지 확인한다. 다시 올리기(REIMPORT)인데 없거나 다르면
 # 덮은 뒤 2025·2026 자료가 빠진 채 끝나므로 아무것도 바꾸지 않고 멈춘다(처음 설치는 파일이 아직 없을 수 있어 알리기만)
-CAFE24_SHA="$(sed -n 's/^SHA=//p' "$APP_DIR/deploy/upload-cafe24.sh")"
+CAFE24_SHA="$(sed -n 's/^export const CAFE24_SHA256 = "\([0-9a-f]\{64\}\)";$/\1/p' "$APP_DIR/scripts/cafe24.ts")"
+[ -n "$CAFE24_SHA" ] || { echo "scripts/cafe24.ts에서 구버전 자료 내용 지문을 읽지 못했습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
 PROXY_PID=
 # 어떤 길로 끝나든 업체 계좌가 든 임시 파일을 지우고 연결 도구를 끈다(뒤에서 trap 을 다시 걸면 앞 것이 덮이므로 한 번만 건다)
 trap 'rm -f /tmp/cafe24-import.sql; [ -n "$PROXY_PID" ] && kill $PROXY_PID 2>/dev/null || true' EXIT
@@ -129,14 +130,14 @@ if diff <(tr -d '\r' < "$FP") /tmp/target.fingerprint.txt; then
 else
   echo "지문이 다릅니다. 위 차이를 확인하세요. 배포는 하지 않고 멈춥니다."; exit 1
 fi
-# 덤프를 다시 올리면 구버전(cafe24) 자료도 지워지므로 지문 대조 뒤에 다시 넣는다(이미 있으면 건너뜀)
+# 덤프를 다시 올리면 구버전(cafe24) 자료도 지워지므로 지문 대조 뒤에 다시 넣는다(--replaced: 번호 기록을 새로 하고 붙은 기록을 옮김)
 # 자료 파일은 저장소에 없고 버킷에만 있다(deploy/upload-cafe24.sh). 없으면 넣지 않고 알리기만 한다
 # 업체 계좌가 든 파일이라 실패해 멈춰도 지워지게 한다
 if [ "$HAVE_CAFE24" = 1 ]; then
-  CAFE24_SQL=/tmp/cafe24-import.sql DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/cafe24.ts
+  CAFE24_SQL=/tmp/cafe24-import.sql DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/cafe24.ts --manual --replaced
   rm -f /tmp/cafe24-import.sql
 else
-  echo "버킷에 구버전 자료 파일이 없어 넣지 않았습니다. bash deploy/upload-cafe24.sh $PROJECT_ID 뒤 bash deploy/import-cafe24.sh $PROJECT_ID"
+  echo "버킷에 구버전 자료 파일이 없어 넣지 않았습니다. bash deploy/upload-cafe24.sh $PROJECT_ID 로 올리면 자동 가져오기 다음 회차(15분 안)가 넣습니다."
 fi
 fi
 

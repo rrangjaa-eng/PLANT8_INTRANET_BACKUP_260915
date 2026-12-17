@@ -140,3 +140,7 @@
 | 2026-12-16 | 검토 12-16 | 가져오기 작업: 예약 집기, 빈 기준 DB 다시 만들기, 번들에서 바로 끝나던 문제 | scripts/sync-job.ts, tests/sync-bundle.test.ts |
 | 2026-12-16 | 검토 12-16 | "use server" 파일은 이름과 상관없이 모두 권한 시험에 넣는다 | tests/page-guard.test.ts |
 | 2026-12-16 | 검토 12-16 | DB가 이미 있으면 처음 설치로 보지 않고 멈춘다 | deploy/setup-gcp.sh |
+| 2026-12-17 | G5-05 | 표 만들기·바꾸기는 시작 단계(instrumentation·db:migrate·가져오기 작업 시작) 한 곳에서만 한다. sql 파일은 한 번씩만 돌고 `app_migration`에 적는다. 이미 돈 파일은 고치지 않고 새 파일을 더한다 | src/lib/schema.ts, src/instrumentation.ts, sql/000_app_migration.sql |
+| 2026-12-17 | G5-01 | 멈춘 전환을 다시 예약한 것은 안내 글 머리말이 아니라 `from_broken` 칸으로 기억한다. 상태는 읽은 상태일 때만 옮긴다 | src/lib/cutover.ts, sql/018_cutover_from_broken.sql |
+| 2026-12-17 | G3-01·G5-04·G4-17·G4-11 | cafe24 이관분은 번호 크기(1,000,000)로 가리지 않고 넣을 때 적는 `app_cafe24_row`로 가린다. 전환 때 cafe24 페이먼트 기록은 순번으로 옮겨 두었다가 새 번호에 붙이고, 지운 cafe24 프로젝트는 다시 넣은 뒤 다시 지운다. 지운 프로젝트 기록은 화면 삭제 한 곳에서만 적는다 | src/lib/origin.ts, scripts/cafe24.ts, scripts/syncMerge.ts, scripts/sync-job.ts, src/lib/repo/projects.ts, sql/019_cafe24_row.sql |
+| 2026-12-17 | G5-09 | cafe24 파일 지문은 `scripts/cafe24.ts` 한 곳. 손으로 돌리는 것은 `--manual` 표시가 있을 때만, 따로 넣던 `deploy/import-cafe24.sh`는 없앤다 | scripts/cafe24.ts, deploy/upload-cafe24.sh, deploy/setup-gcp.sh |

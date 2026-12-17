@@ -10,7 +10,8 @@
  *            (그 뒤 새 인트라넷에서 지웠던 예전 프로젝트를 다시 지우고, 2027년 번호부터 겹치거나 없는 번호에 새 번호를 붙인다)
  */
 import { exec, one, rows, type Db, pool, nowKst } from "./db";
-import { KEEP_OLD_ON_CUTOVER, NATIVE_ID_START, PAYMENT_TABLES } from "./paymentTables";
+import { nativeSql } from "./origin";
+import { KEEP_OLD_ON_CUTOVER, PAYMENT_TABLES } from "./paymentTables";
 
 /** broken = 자료를 바꾸기 시작한 뒤 멈춤. 자료가 일부만 바뀌었을 수 있어 다시 예약해 끝낼 때까지 저장을 막는다 */
 export type CutoverStatus = "requested" | "running" | "done" | "failed" | "broken" | "canceled";
@@ -33,7 +34,7 @@ export const CUTOVER_WIPE: { table: string; label: string; where?: string }[] = 
   { table: "app_project_carry", label: "이월 확정·그 해에 둠" },
   { table: "app_ledger", label: "회계 원장 대조표" },
   ...PAYMENT_TABLES.map((t) =>
-    KEEP_OLD_ON_CUTOVER.has(t.table) ? { ...t, label: `${t.label}(이 시스템 번호 것만)`, where: `pay_num >= ${NATIVE_ID_START}` } : t,
+    KEEP_OLD_ON_CUTOVER.has(t.table) ? { ...t, label: `${t.label}(새 인트라넷에서 만든 페이먼트 것만)`, where: nativeSql("QUOTATION_PAYMENT", "pay_num") } : t,
   ),
   { table: "app_approval_log", label: "결재 기록" },
   { table: "app_mail_log", label: "반려 메일 기록" },

@@ -6,7 +6,8 @@
  *      새 인트라넷에서 입력한 자료와 구버전(cafe24) 자료는 지우지 않는다
  *   4) 예전 인트라넷에서 새로 생겼거나 비밀번호가 바뀐 직원만 해시를 다시 만든다
  *   5) 이번 덤프를 다음 회차의 기준(<DB>_aws)으로 올리고 "반영함"으로 적는다
- *   6) 구버전(cafe24) 2025·2026 자료가 없으면 넣는다 (버킷 cafe24/import.sql.keep을 scripts/cafe24.ts로, 이미 있으면 건너뜀)
+ *   6) 구버전(cafe24) 2025·2026 자료의 번호 기록(app_cafe24_row)이 없으면 넣거나 기록한다 (버킷 cafe24/import.sql.keep을 scripts/cafe24.ts로.
+ *      기록이 있으면 파일을 읽지 않는다)
  * 안전장치:
  *   - 이미 반영한 것보다 오래된 덤프로는 되돌리지 않는다
  *   - 한 번에 한 회차만 돈다(DB 이름표 잠금). 전환이 20분 넘게 걸려 다음 회차가 겹쳐도 뒤 회차는 그냥 끝난다
@@ -296,6 +297,8 @@ async function fullReplace(
   const cafe24 = await readObject(a.bucket, CAFE24_OBJECT);
   if (cafe24 === null) throw new Error(`구버전(2025·2026) 자료 파일(gs://${a.bucket}/${CAFE24_OBJECT})이 없어 전환을 시작하지 않았습니다`);
   checkCafe24(cafe24); // 다른 파일이면 운영 표를 바꾸기 전에 멈춘다
+  // 구버전 자료의 번호 기록이 아직 없으면 바꾸기 전에 먼저 적는다. 기록이 있어야 아래에서 새 인트라넷 자료와 가려 지운다
+  await applyCafe24(async () => cafe24, log);
   // 덤프를 먼저 따로 받아 원본 지문과 견준다. 다르면 운영 DB에는 손대지 않고 멈춘다
   log(`먼저 따로 받아 확인: gs://${a.bucket}/${a.dump}`);
   if ((await stageDump(a.project, a.instance, a.bucket, a.dump, a.database, a.names.stage)) === "busy")
@@ -352,8 +355,10 @@ async function fullReplace(
   }
   await pool().query(`DROP DATABASE IF EXISTS \`${a.names.base}\``);
   await pool().query(`DROP DATABASE IF EXISTS \`${a.names.stage}\``);
-  // 새 인트라넷에서 지웠던 예전 프로젝트를 다시 지우고, 번호가 겹치거나 없는 프로젝트(2027년 번호부터)에 새 번호를 붙인다.
-  // 가져오기 기록을 비운 뒤에 해야 「예전 번호 → 새 번호」 기록이 남는다
+  // 구버전 자료를 다시 넣는다(번호 기록을 새로 하고, 구버전 페이먼트에 붙은 기록을 새 번호로 옮긴다)
+  if ((await applyCafe24(async () => cafe24, log, { replaced: true })) !== "ok") throw new Error("구버전(2025·2026) 자료를 넣지 못했습니다");
+  // 새 인트라넷에서 지웠던 예전·구버전 프로젝트를 다시 지우고, 번호가 겹치거나 없는 프로젝트(2027년 번호부터)에 새 번호를 붙인다.
+  // 가져오기 기록을 비운 뒤에 해야 「예전 번호 → 새 번호」 기록이 남는다. 구버전 자료를 넣은 뒤에 해야 지웠던 구버전 프로젝트도 다시 지운다
   const settle = await pool().getConnection();
   let settled;
   try {
@@ -363,7 +368,6 @@ async function fullReplace(
   }
   await writeObject(a.bucket, "state/last-imported.txt", a.latest);
   await writeObject(a.bucket, "state/last-ok.txt", `${a.latest}\n${new Date().toISOString()}`);
-  if ((await applyCafe24(cafe24, log)) !== "ok") throw new Error("구버전(2025·2026) 자료를 넣지 못했습니다");
   await carryPartnerAccounts(a.database);
   log(`결재란 이름 굳힘: ${await fixImportedSigns()}건`);
   // 사용 중지한 비용 분류 표시는 남기되, 전환으로 없어진 분류(새 인트라넷에서 시험으로 만든 것)의 표시는 치운다
@@ -485,7 +489,7 @@ async function work(project: string, bucket: string, instance: string, database:
   }
   if (last === latest) {
     // 구버전 자료가 빠져 있으면 여기서 채운다
-    const c24 = await applyCafe24(await readObject(bucket, CAFE24_OBJECT), log);
+    const c24 = await applyCafe24(() => readObject(bucket, CAFE24_OBJECT), log);
     await noteSyncCheck(`바뀐 것 없음 (${dumpWhen(latest)} 자료까지 반영됨)${cafe24Note(c24)}`);
     return skip(`변경 없음 (마지막: ${latest})`);
   }
@@ -564,7 +568,7 @@ async function work(project: string, bucket: string, instance: string, database:
   await writeObject(bucket, "state/last-ok.txt", `${latest}\n${new Date().toISOString()}`);
   // 덤프 이름의 시각(UTC, 20261125T094029Z)을 한국 시간으로 바꿔 알린다
   log(`${dumpWhen(latest)} 시점 예전 인트라넷까지 반영했습니다 [${latest.replace(/^sync\/|\.fp\.txt$/g, "")}]`);
-  const c24 = await applyCafe24(await readObject(bucket, CAFE24_OBJECT), log);
+  const c24 = await applyCafe24(() => readObject(bucket, CAFE24_OBJECT), log);
   await noteSyncCheck(`${dumpWhen(latest)} 자료까지 반영함${cafe24Note(c24)}`);
 }
 

@@ -15,13 +15,13 @@
  *   삭제: live 줄이 base와 같으면 지운다. 새 인트라넷에서 고친 줄이면 두고 기록한다.
  *         회계 원장 대조표를 적어 둔 프로젝트는 지우지 않고 기록한다. 지운 건에 딸린 새 기록은 함께 치운다(tidyAfterMerge).
  * live에만 있는 줄(새 인트라넷에서 입력, 구버전 cafe24 자료)은 건드리지 않는다.
+ * live의 app_ 표(app_sync_log·app_project_gone·app_cafe24_row)는 만들지 않는다: 가져오기 작업이 시작할 때 sql/ 마이그레이션으로 이미 만들어 둔다.
  * 한 트랜잭션으로 반영하고, 끝난 뒤 stage를 base로 한꺼번에(RENAME TABLE 한 문장) 올린다. 중간에 끊기면 기준은 옛 것 그대로라 다음 회차가 같은 반영을 다시 한다.
  */
-import path from "node:path";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { planImportedCodes, type ImportedRow } from "../src/lib/projectCode";
 import { NATIVE_ID_START, PAYMENT_TABLES } from "../src/lib/paymentTables";
-import { createTableSql } from "../src/lib/schema";
+import { awsSql, cafe24Sql, nativeSql } from "../src/lib/origin";
 import { nowKst } from "../src/lib/dates";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
@@ -140,18 +140,11 @@ export async function ensureIdBands(c: PoolConnection, live: string, log: (m: st
   }
 }
 
-/** 가져오기 기록 표와 지운 예전 프로젝트 표. 정의는 sql/006·013 한 곳에만 있고 여기서는 그것을 대상 DB에 적용한다 */
-const SQL_DIR = path.join(__dirname, "..", "sql");
-const ensureLog = (c: PoolConnection, live: string) => c.query(createTableSql("app_sync_log", live, SQL_DIR));
-const ensureGone = (c: PoolConnection, live: string) => c.query(createTableSql("app_project_gone", live, SQL_DIR));
-
 /** AWS에서 달라진 것을 live에 반영한다. base가 비어 있어도(첫 실행) 돈다: 그때는 stage의 모든 줄을 "추가"로 본다. */
 export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: string) => void = () => {}): Promise<MergeResult> {
   const { live, base, stage } = names;
   await c.query("SET SESSION sql_mode = ''"); // 옛 자료의 0000-00-00 날짜를 그대로 옮기기 위함
   await c.query("SET SESSION group_concat_max_len = 1000000");
-  await ensureLog(c, live);
-  await ensureGone(c, live);
   const stageTables = (await tablesOf(c, stage)).filter((x) => !SKIP_TABLES.has(x) && !x.startsWith("app_"));
   const baseTables = new Set(await tablesOf(c, base));
   const liveTables = new Set(await tablesOf(c, live));
@@ -329,7 +322,7 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: st
       out.inserted += res.inserted; out.updated += res.updated; out.deleted += res.deleted; out.conflicts += res.conflicts;
     }
     if (plan.some((p) => p.table === "fone_project" && p.pk.join() === "pro_num" && p.cols.includes("project_name"))) {
-      await noteGone(c, live, stage, runAt);
+      await noteGone(c, live, stage);
       out.codeDup = await noteCodeDup(c, live, stage, runAt);
     }
     out.duplicates = (await markDuplicates(c, live, stage, runAt)) + (await markSameLine(c, live, runAt));
@@ -343,19 +336,14 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: st
 }
 
 /**
- * 새 인트라넷에서 지운 예전 인트라넷 프로젝트를 적어 둔다.
- * 반영이 끝난 뒤에도 live에 없는 AWS 프로젝트는 새 인트라넷에서 지운 것이다. 전환 때 통째로 바꾼 뒤 이 표를 보고 다시 지운다(dropGone).
- * 예전 인트라넷에서도 지워진 프로젝트는 표에서 뺀다.
+ * 지운 예전 프로젝트 기록(app_project_gone)에서, 예전 인트라넷에서도 지워진 프로젝트를 뺀다.
+ * 기록을 적는 곳은 화면의 프로젝트 삭제 한 곳이다(src/lib/repo/projects.ts deleteProject). 전환 때 이 표를 보고 다시 지운다(settleImportedProjects).
+ * 구버전(cafe24) 프로젝트는 예전 인트라넷 덤프에 원래 없으므로 빼지 않는다.
  */
-async function noteGone(c: PoolConnection, live: string, stage: string, runAt: string) {
-  const G = t(live, "app_project_gone"), L = t(live, "fone_project"), N = t(stage, "fone_project");
-  await c.query(
-    `INSERT IGNORE INTO ${G} (pro_num, project_name, noted_at)
-     SELECT x.pro_num, LEFT(x.project_name, 500), ? FROM ${N} x WHERE NOT EXISTS (SELECT 1 FROM ${L} l WHERE l.pro_num = x.pro_num)`,
-    [runAt],
-  );
-  // 예전 인트라넷에서도 없어진 것만 잊는다. live 에 다시 있다고 잊으면, 전환이 중간에 실패해 통째로 들어온 뒤 다음 회차에 기억이 전부 사라진다.
-  await c.query(`DELETE g FROM ${G} g WHERE NOT EXISTS (SELECT 1 FROM ${N} x WHERE x.pro_num = g.pro_num)`);
+async function noteGone(c: PoolConnection, live: string, stage: string) {
+  const G = t(live, "app_project_gone"), N = t(stage, "fone_project");
+  // live 에 다시 있다고 잊으면, 전환이 중간에 실패해 통째로 들어온 뒤 다음 회차에 기억이 전부 사라진다.
+  await c.query(`DELETE g FROM ${G} g WHERE NOT EXISTS (SELECT 1 FROM ${N} x WHERE x.pro_num = g.pro_num) AND NOT ${cafe24Sql("fone_project", "g.pro_num", live)}`);
 }
 
 async function importedRows(c: PoolConnection, from: string, where = "1"): Promise<ImportedRow[]> {
@@ -402,8 +390,6 @@ async function noteCodeDup(c: PoolConnection, live: string, stage: string, runAt
  */
 export async function settleImportedProjects(c: PoolConnection, db: string, log: (m: string) => void = () => {}): Promise<{ dropped: number; kept: number; renumbered: number }> {
   const runAt = nowKst();
-  await ensureLog(c, db);
-  await ensureGone(c, db);
   const have = new Set(await tablesOf(c, db));
   const P = t(db, "fone_project");
   const note = (kind: string, pk: number, detail: string) =>
@@ -465,10 +451,9 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
 
 /**
  * 양쪽에 따로 입력한 것으로 보이는 건을 기록한다(합치거나 지우지 않는다. 관리자 확인용).
- * 새 인트라넷에서 만든 줄(번호 1,000,000 이상)과 예전 인트라넷 줄 가운데
+ * 새 인트라넷에서 만든 줄(출처는 src/lib/origin.ts)과 예전 인트라넷 줄 가운데
  *   프로젝트: 행사명(앞의 [번호] 제외)과 행사 시작일이 같음
  *   지급요청: 업체명·금액·지급일이 같음
- * 구버전(cafe24) 자료는 견적 줄이 1,000,000번대여도 프로젝트 번호가 1,000,000 미만이라 여기서 빠진다.
  */
 async function markDuplicates(c: PoolConnection, live: string, stage: string, runAt: string): Promise<number> {
   const log = t(live, "app_sync_log");
@@ -483,7 +468,7 @@ async function markDuplicates(c: PoolConnection, live: string, stage: string, ru
        SELECT ?, '중복의심', 'fone_project', l.pro_num, LEFT(CONCAT('예전 인트라넷 ', a.pro_num, '번과 행사명·날짜가 같음: ', COALESCE(l.project_name, '')), 500)
        FROM ${t(live, "fone_project")} l JOIN ${t(stage, "fone_project")} a
          ON ${strip("a.project_name")} = ${strip("l.project_name")} AND a.project_date <=> l.project_date
-       WHERE l.pro_num >= ${NATIVE_ID_START} AND ${strip("l.project_name")} <> ''
+       WHERE ${nativeSql("fone_project", "l.pro_num", live)} AND ${strip("l.project_name")} <> ''
          AND NOT EXISTS (SELECT 1 FROM ${log} g WHERE g.kind = '중복의심' AND g.tbl = 'fone_project' AND g.pk = l.pro_num)`,
       [runAt],
     );
@@ -495,7 +480,7 @@ async function markDuplicates(c: PoolConnection, live: string, stage: string, ru
        SELECT ?, '중복의심', 'QUOTATION_PAYMENT', l.num, LEFT(CONCAT('예전 인트라넷 지급요청 ', MIN(a.num), '번과 업체·금액·지급일이 같음: ', COALESCE(l.com_name, '')), 500)
        FROM ${t(live, "QUOTATION_PAYMENT")} l JOIN ${t(stage, "QUOTATION_PAYMENT")} a
          ON a.com_name = l.com_name AND a.pay_money = l.pay_money AND a.pay_date <=> l.pay_date
-       WHERE l.num >= ${NATIVE_ID_START} AND l.pro_num >= ${NATIVE_ID_START} AND COALESCE(l.com_name, '') <> ''
+       WHERE ${nativeSql("QUOTATION_PAYMENT", "l.num", live)} AND COALESCE(l.com_name, '') <> ''
          AND NOT EXISTS (SELECT 1 FROM ${log} g WHERE g.kind = '중복의심' AND g.tbl = 'QUOTATION_PAYMENT' AND g.pk = l.num)
        GROUP BY l.num, l.com_name`,
       [runAt],
@@ -512,12 +497,12 @@ async function markSameLine(c: PoolConnection, live: string, runAt: string): Pro
   const P = t(live, "QUOTATION_PAYMENT");
   if (!(await rowsOf(c, "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'QUOTATION_PAYMENT' AND COLUMN_NAME = 'quo_num'", [live])).length) return 0;
   type Row = { num: number; pro_num: number; quo_num: string | null; com_name: string | null };
-  const mine = await rowsOf<Row>(c, `SELECT num, pro_num, quo_num, com_name FROM ${P} WHERE num >= ${NATIVE_ID_START} AND COALESCE(quo_num, '') <> ''`);
+  const mine = await rowsOf<Row>(c, `SELECT num, pro_num, quo_num, com_name FROM ${P} WHERE ${nativeSql("QUOTATION_PAYMENT", "num", live)} AND COALESCE(quo_num, '') <> ''`);
   if (!mine.length) return 0;
   const pros = [...new Set(mine.map((m) => m.pro_num))];
   const theirs = await rowsOf<Row>(
     c,
-    `SELECT num, pro_num, quo_num, com_name FROM ${P} WHERE num < ${NATIVE_ID_START} AND COALESCE(quo_num, '') <> '' AND pro_num IN (${pros.map(() => "?").join(",")})`,
+    `SELECT num, pro_num, quo_num, com_name FROM ${P} WHERE ${awsSql("QUOTATION_PAYMENT", "num", live)} AND COALESCE(quo_num, '') <> '' AND pro_num IN (${pros.map(() => "?").join(",")})`,
     pros,
   );
   const lines = (s: string | null) => String(s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
