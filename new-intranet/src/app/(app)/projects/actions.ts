@@ -6,7 +6,7 @@ import { all, checkLen, FormError, INT_MAX, intOf, num, qs, safePath, str, text,
 import { checkVer, firstTime, run } from "@/lib/action";
 import { cmpYmd, dotOf, parseYmd } from "@/lib/dates";
 import { MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
-import { isAdminTeam, isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
+import { isAdminTeam, isMgmt, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
@@ -20,6 +20,7 @@ import { clientByCode } from "@/lib/repo/masters";
 import { listCode, splitCode } from "@/lib/projectCode";
 import { getCarry, setCarry } from "@/lib/repo/carry";
 import { baseYearOf, carryReleased } from "@/lib/carryRules";
+import { yes } from "@/lib/flags";
 
 async function readProject(fd: FormData, me: Member, cur: Project | undefined): Promise<ProjectInput> {
   const clientCode = text(fd, "client", 45, "클라이언트");
@@ -38,9 +39,10 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     team = cur.team ?? "";
     subteam = cur.subteam ?? "";
   } else {
-    team = (me.neo_team ?? "").trim();
-    subteam = (me.neo_subteam ?? "").trim();
-    if (!team || !subteam) throw new FormError("내 계정에 소속 팀이 없어 프로젝트를 등록할 수 없습니다. 경영관리에 팀 지정을 요청해 주세요.");
+    // 국은 팀에서 계산한다 (권한은 팀 칸 하나: roles.roleOf). 계정의 국 칸은 보지 않는다
+    subteam = teamName(me.neo_subteam);
+    team = teamOfSubteam(subteam);
+    if (!subteam) throw new FormError("내 계정에 소속 팀이 없어 프로젝트를 등록할 수 없습니다. 경영관리에 팀 지정을 요청해 주세요.");
   }
 
   // 행사명 칸에 [26001]을 같이 적었으면 번호와 이름을 나눠 받는다
@@ -173,7 +175,6 @@ const STEP: Record<Exclude<ProjectAction, "ceoCancel">, "manager" | "leader" | "
   admin: "admin",
   ceo: "ceo",
 };
-const yes = (v: string | null) => (v ?? "").trim() === "Y";
 /** 그 승인이 이미 되어 있는가 (다른 창·다른 사람이 먼저 누른 경우) */
 const already = (p: Project, a: ProjectAction) =>
   a === "manager" ? yes(p.confirm_manager) : a === "leader" ? yes(p.confirm_kuckjang) : a === "admin" ? yes(p.confirm_admin) : a === "ceo" ? yes(p.confirm_ceo) : !yes(p.confirm_ceo);
@@ -221,7 +222,7 @@ export async function removeProject(fd: FormData) {
     if (c.payments || c.cards)
       throw new FormError(`페이먼트 ${c.payments}건, 법카 ${c.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`);
     // 승인요청이 올라갔거나 승인된 프로젝트는 예전처럼 줄을 먼저 정리해야 한다 (승인된 견적이 한 번에 사라지지 않게)
-    if (c.lines && [p.confirm_manager, p.confirm_admin, p.confirm_ceo].some((v) => (v ?? "").trim() === "Y"))
+    if (c.lines && [p.confirm_manager, p.confirm_admin, p.confirm_ceo].some(yes))
       throw new FormError(`승인요청했거나 승인된 프로젝트입니다. 견적 줄 ${c.lines}건을 먼저 지운 뒤 삭제해 주세요.`);
     await deleteProject(proNum, {
       ledgerOk: isAdminTeam(me),
@@ -229,7 +230,7 @@ export async function removeProject(fd: FormData) {
       recheck: (now, lines) =>
         !canDeleteProject(me, now)
           ? "승인요청이 올라갔거나 권한이 바뀌었습니다."
-          : lines && [now.confirm_manager, now.confirm_admin, now.confirm_ceo].some((v) => (v ?? "").trim() === "Y")
+          : lines && [now.confirm_manager, now.confirm_admin, now.confirm_ceo].some(yes)
             ? `승인요청된 프로젝트입니다. 견적 줄 ${lines}건을 먼저 지운 뒤 삭제해 주세요.`
             : null,
     });

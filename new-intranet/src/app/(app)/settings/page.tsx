@@ -6,6 +6,7 @@ import { showStamp } from "@/lib/dates";
 import { getSettings } from "@/lib/settings";
 import { smtpConfig } from "@/lib/mail";
 import { isMailPort, MAIL_PORTS } from "@/lib/settingsRules";
+import { MGMT_SUBTEAMS, PLAN_TEAM } from "@/lib/roles";
 import { memberCountBySubteam, roleHolderName } from "@/lib/repo/members";
 import { projectYears } from "@/lib/repo/projects";
 import { recentMailLog, type MailLog } from "@/lib/repo/payments";
@@ -107,15 +108,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="teams">
         <form action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="teams" />
-          <label className="label" htmlFor="st-teams">기획실 팀</label>
+          <label className="label" htmlFor="st-teams">{PLAN_TEAM} 팀</label>
           <span>
             <textarea id="st-teams" name="teams" rows={Math.max(5, st.teams.length + 1)} defaultValue={st.teams.join("\n")} className="w260" required />
             <br />
-            <small className="muted">한 줄에 한 팀씩 적습니다. 적은 순서대로 고르는 칸에 나옵니다. 대표·관리팀은 고정이라 적지 않습니다.</small>
+            <small className="muted">한 줄에 한 팀씩 적습니다. 적은 순서대로 고르는 칸에 나옵니다. {MGMT_SUBTEAMS.join("·")}은 고정이라 적지 않습니다.</small>
           </span>
           <span className="label">팀별 직원 수</span>
           <span>
-            {[...st.teams, "대표", "관리팀"].map((t) => `${t} ${counts.get(t) ?? 0}명`).join(" · ")}
+            {[...st.teams, ...MGMT_SUBTEAMS].map((t) => `${t} ${counts.get(t) ?? 0}명`).join(" · ")}
             <br />
             <small className="muted">직원이 남아 있는 팀은 뺄 수 없습니다. 팀 이름을 바꿀 때는 위 칸에서 고치지 말고 아래 「팀 이름 바꾸기」를 써 주세요. 프로젝트 등록의 「담당 팀」 칸에는 직원이 한 명 이상 있는 팀만 나옵니다.</small>
           </span>

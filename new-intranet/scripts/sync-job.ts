@@ -146,7 +146,8 @@ const norm = (s: string) => s.replace(/\r/g, "").trim();
 const IMPORTED_FP = "state/last-imported-fp.txt";
 async function recordImported(bucket: string, latest: string, fp: string) {
   await writeObject(bucket, IMPORTED_FP, `${latest}\n${fp}`);
-  await recordImported(bucket, latest, applied);
+  await writeObject(bucket, "state/last-imported.txt", latest);
+  await writeObject(bucket, "state/last-ok.txt", `${latest}\n${new Date().toISOString()}`);
 }
 async function importedFingerprint(bucket: string, last: string): Promise<string> {
   if (!last) return "";

@@ -8,7 +8,7 @@ import fs from "node:fs";
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 import { exec, one, pool, rows } from "@/lib/db";
-import { applySchema, pendingSchema, schemaFiles } from "@/lib/schema";
+import { applySchema, pendingSchema, QUO_NUM_LEN, schemaFiles } from "@/lib/schema";
 
 let up = false;
 let savedCut: Record<string, unknown> | undefined;
@@ -37,6 +37,16 @@ describe("G5-05 표 만들기(마이그레이션)", () => {
     expect(await pendingSchema(pool())).toEqual([]);
     const done = (await rows<{ file: string }>("SELECT file FROM app_migration")).map((r) => r.file);
     for (const f of schemaFiles()) if (f.file !== "000_app_migration.sql") expect(done).toContain(f.file);
+  });
+
+  it("옛 표를 다시 들여 넓힌 칸이 원래 폭으로 돌아와도(기록은 남음) 다시 돌리면 넓힌다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const width = async () =>
+      Number((await rows<{ n: number }>("SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'QUOTATION_PAYMENT' AND COLUMN_NAME = 'quo_num'"))[0]?.n);
+    if (!(await width())) return ctx.skip();
+    await exec("ALTER TABLE QUOTATION_PAYMENT MODIFY quo_num VARCHAR(45) DEFAULT NULL");
+    expect(await applySchema(pool())).toEqual([]);
+    expect(await width()).toBe(QUO_NUM_LEN);
   });
 
   it("화면 요청 길(db.ts)에는 표를 만드는 코드가 없다", () => {
