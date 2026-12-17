@@ -43,7 +43,9 @@ describe("목록 년도", () => {
   it("년도 칸: 주소로 고른 해는 목록에 없어도 보여 준다 (엉뚱한 값은 무시)", () => {
     expect(yearList({ yearFrom: null, yearTo: null }, 2026, [], "2021")).toEqual(["2021", "2026", "2027"]);
     expect(yearList({ yearFrom: null, yearTo: null }, 2026, [], "all")).toEqual(["2026", "2027"]);
-    expect(yearList({ yearFrom: null, yearTo: null }, 2026, [1999, 20260], "99999")).toEqual(["2026", "2027"]);
+    // 받는 해의 범위는 dates.ts 한 곳(1990~2100): 1999년 행사는 날짜로 받으므로 목록에도 나오고, 1985·2101은 빠진다 (K3-15)
+    expect(yearList({ yearFrom: null, yearTo: null }, 2026, [1999, 1985, 2101, 20260], "99999")).toEqual(["1999", "2026", "2027"]);
+    expect(yearList({ yearFrom: null, yearTo: null }, 2026, [], "1985")).toEqual(["2026", "2027"]);
   });
 });
 

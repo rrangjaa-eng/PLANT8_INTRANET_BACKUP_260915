@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
-import { advanceOf, carryReason, issuedThrough, ledgerCalc, salesByBasis, toInvoices, yearOfDate } from "@/lib/carryRules";
+import { advanceFlags, advanceOf, carryGap, issuedThrough, ledgerCalc, salesByBasis, toInvoices, yearOfDate } from "@/lib/carryRules";
 import { leadingAmount } from "@/lib/money";
 import { signedAmount } from "@/lib/money";
 import { listCode } from "@/lib/projectCode";
@@ -40,12 +40,35 @@ describe("이월 규칙", () => {
     expect(advanceOf([], 2027, 2026)).toBe(0);
   });
 
-  it("이월 후보인 까닭", () => {
-    expect(carryReason(100, 0)).toBe("계산서 미발행");
-    expect(carryReason(100, 40)).toBe("계산서 일부 미발행");
-    expect(carryReason(100, 100)).toBe("");
-    expect(carryReason(100, 120)).toBe("");
-    expect(carryReason(0, 0)).toBe("");
+  it("줄마다 선수금 표시와 선수금 합이 같은 판단이다 (K3-12)", () => {
+    // 2027년으로 이월된 2026년 행사: 발행일 없는 줄도 행사한 해 발행이라 선수금. 금액 0 줄은 아니다
+    const inv = [{ money: "5,000,000", date: "2026-11-02" }, { money: "3,000,000", date: "" }, { money: "0", date: "2026-10-01" }, { money: "2,000,000", date: "2027-01-05" }, { money: "메모만", date: "" }];
+    expect(advanceFlags(inv, 2027, 2026)).toEqual([true, true, false, false, false]);
+    expect(advanceOf(inv, 2027, 2026)).toBe(8_000_000);
+    // 여러 모양에서 합 = 표시된 줄 금액 합
+    const shapes = [inv, [], [{ money: "-1,000", date: "2025.12.31" }, { money: "1,000(메모)", date: "2026-1-2" }], [{ money: "7", date: "12월 말" }]];
+    for (const raw of shapes)
+      for (const [to, ev] of [[2027, 2026], [2027, 2027], [2028, 2026], [2027, null]] as [number, number | null][]) {
+        const f = advanceFlags(raw, to, ev);
+        expect(f.length).toBe(raw.length);
+        expect(advanceOf(raw, to, ev)).toBe(raw.reduce((s, r, i) => (f[i] ? s + leadingAmount(r.money) : s), 0));
+      }
+  });
+
+  it("덜 발행된 금액과 까닭은 그 해 말까지 발행 기준 하나 (K1-04)", () => {
+    const one = (expect: number, money: string, year: number | null) => carryGap(expect, money ? [{ money, date: "2026-05-01" }] : [], year, 2026);
+    expect(one(100, "", 2026)).toEqual({ issued: 0, left: 100, reason: "계산서 미발행" });
+    expect(one(100, "40", 2026)).toEqual({ issued: 40, left: 60, reason: "계산서 일부 미발행" });
+    expect(one(100, "100", 2026).reason).toBe("");
+    expect(one(100, "120", 2026)).toEqual({ issued: 120, left: -20, reason: "" });
+    expect(one(0, "", 2026).reason).toBe("");
+    // 보고서 예: 견적 10,000,000, 2026.12 6,000,000 · 2027.01 4,000,000 인 2026년 행사 → 수정 화면도 이월 후보도 「남음 4,000,000」
+    const inv = [{ money: "6,000,000", date: "2026-12-10" }, { money: "4,000,000", date: "2027-01-10" }];
+    expect(carryGap(10_000_000, inv, 2026, 2026)).toEqual({ issued: 6_000_000, left: 4_000_000, reason: "계산서 일부 미발행" });
+    // 2027년으로 이월했으면 2027년 말까지 센다
+    expect(carryGap(10_000_000, inv, 2027, 2026)).toEqual({ issued: 10_000_000, left: 0, reason: "" });
+    // 해를 모르는 프로젝트는 전체
+    expect(carryGap(10_000_000, inv, null, null).issued).toBe(10_000_000);
   });
 
   it("차이 표기", () => {

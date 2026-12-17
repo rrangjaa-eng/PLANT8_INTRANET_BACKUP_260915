@@ -13,7 +13,7 @@ import { InvoiceRows } from "@/components/InvoiceRows";
 import { Once } from "@/components/Once";
 import { saveProject } from "./actions";
 import { carryDecide } from "./carryActions";
-import { baseYearOf, carryAllowed } from "@/lib/carryRules";
+import { advanceFlags, baseYearOf, carryAllowed, carryGap } from "@/lib/carryRules";
 import { getCarry } from "@/lib/repo/carry";
 import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/money";
@@ -46,7 +46,10 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const carriedTo = carry?.to_year ?? null;
   const projYear = carriedTo ?? eventYear;
   const invoiceTotal = p ? invoiceTotalOf(p) : 0;
-  const unissued = sums.expect - invoiceTotal;
+  // 미발행은 이월 후보 화면과 같은 기준: 프로젝트의 해(이월됐으면 이월된 해) 말까지 발행한 계산서 (K1-04, 사용자 결정 2026-12-17)
+  const gap = carryGap(sums.expect, inv?.items ?? [], projYear, eventYear);
+  // 줄마다 선수금 표시: 선수금 합(advanceOf, 위 이월 안내)과 같은 판단 (K3-12)
+  const advance = carriedTo && inv ? advanceFlags(inv.items, carriedTo, eventYear) : [];
   const clientGone = !!p?.client && !clients.some((c) => c.partner_id === p.client);
   return (
     <>
@@ -114,12 +117,13 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
             <legend>계산서 발행 (경영관리만)</legend>
             {inv?.broken ? <p className="flash error">저장된 계산서 값을 읽을 수 없습니다: 「{inv.raw.slice(0, 200)}」. 아래 칸에 다시 적어 저장해 주세요(저장하면 이 값은 아래 칸 내용으로 바뀝니다).</p> : null}
             {inv?.fromTotal ? <p className="muted">예전 인트라넷에 줄 없이 합계만 저장된 계산서라 발행일 없는 한 줄로 보였습니다. 발행일을 골라 저장하면 그 줄로 바뀝니다.</p> : null}
-            <InvoiceRows rows={invoices} advanceBefore={carriedTo ?? undefined} />
+            <InvoiceRows rows={invoices} advance={advance} />
             {p && (
               <div className="inline carry-line">
                 <span>계산서 합계 <b>{won(invoiceTotal)}</b></span>
                 <span>견적금액 <b>{won(sums.expect)}</b></span>
-                <span>{sums.expect <= 0 ? "견적 줄 없음" : unissued > 0 ? <>미발행 <b>{won(unissued)}</b></> : "발행 완료"}</span>
+                <span>{sums.expect <= 0 ? "견적 줄 없음" : gap.left > 0 ? <>미발행 <b>{won(gap.left)}</b></> : "발행 완료"}</span>
+                {sums.expect > 0 ? <small className="muted">{projYear ? `${projYear}년 말까지 발행한 계산서 기준(이월 후보와 같음)` : "발행한 계산서 전체 기준"}</small> : null}
                 {carriedTo ? <span className="chip info">{carriedTo}년으로 이월됨</span> : null}
                 {isAdminTeam(me) && carriedTo ? (
                   <ConfirmButton message={`이월을 되돌리시겠습니까?\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="undo">이월 되돌리기</ConfirmButton>

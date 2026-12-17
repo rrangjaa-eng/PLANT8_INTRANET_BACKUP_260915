@@ -59,8 +59,10 @@ describe("세금 구분은 이름이 아니라 번호로 이어진다 (G1-04)", 
     expect(next[1]).toEqual({ id: "n:부가세", name: "계산서", mode: "add", formula: "반올림(공급가 * 10%)", was: ["부가세"] });
     expect(findRule(next, "부가세").name).toBe("계산서");
     expect(findRule(next, "가짜").mode).toBe("none");
-    // 이름만 바뀌면 바꾸기 전 금액을 적어 둘 필요가 없다
-    expect(taxCalcChanged(cur, next)).toBe(false);
+    // 이름만 바뀌면 바꾸기 전 금액을 적어 둘 필요가 없다 (페이먼트에 적힌 이름 기준)
+    expect(taxCalcChanged(cur, next, ["부가세", "사업소득", "없음", ""])).toBe(false);
+    // 어떤 이름이 쓰였는지 모르면 새 이름 「계산서」로 적힌 옛 페이먼트도 있을 수 있다고 본다(계산이 없음 → 부가세로 바뀜)
+    expect(taxCalcChanged(cur, next)).toBe(true);
   });
   it("지운 구분은 고를 수 없게 남기고, 그 이름으로 저장된 페이먼트는 지우기 전 식을 쓴다", () => {
     const next = mergeTaxRules(cur, taxInputsOf([{ id: "n:없음", name: "없음", mode: "none" }, { id: "n:부가세", name: "부가세", mode: "add", formula: "반올림(공급가 * 10%)" }])!);
@@ -79,6 +81,43 @@ describe("세금 구분은 이름이 아니라 번호로 이어진다 (G1-04)", 
   it("식을 바꾸면 계산이 바뀐 것으로 본다", () => {
     const next = mergeTaxRules(cur, taxInputsOf(cur.map((r) => (r.name === "사업소득" ? { ...r, formula: "공급가 * 0.912" } : r)))!);
     expect(taxCalcChanged(cur, next)).toBe(true);
+  });
+  it("이름을 바꾸고 같은 저장에서 옛 이름으로 새 구분을 만들면 계산이 바뀐 것으로 본다 (K3-08)", () => {
+    const vat: TaxRule[] = [{ id: "t1", name: "부가세", mode: "add", formula: "반올림(공급가 * 10%)" }];
+    const next = mergeTaxRules(vat, taxInputsOf([{ id: "t1", name: "부가세(10%)", mode: "add", formula: "반올림(공급가 * 10%)" }, { id: "", name: "부가세", mode: "add", formula: "반올림(공급가 * 5%)" }])!);
+    // 옛 「부가세」 페이먼트(공급가 1,000,000)는 이제 5% 식으로 계산된다
+    expect(taxCalcBy(vat, "부가세", 1_000_000).pay).toBe(1_100_000);
+    expect(taxCalcBy(next, "부가세", 1_000_000).pay).toBe(1_050_000);
+    expect(taxCalcChanged(vat, next)).toBe(true);
+  });
+  it("처음 설치 때 표에만 있던 이름으로 새 구분을 만들면 계산이 바뀐 것으로 본다 (K3-08)", () => {
+    const cur: TaxRule[] = [{ id: "t1", name: "없음", mode: "none", formula: "" }];
+    // 설정엔 없지만 「기타소득」으로 적힌 옛 페이먼트는 처음 표의 식(0.78)으로 계산되고 있었다
+    const next = mergeTaxRules(cur, taxInputsOf([{ id: "t1", name: "없음", mode: "none" }, { id: "", name: "기타소득", mode: "pay", formula: "공급가 * 0.9" }])!);
+    expect(taxCalcChanged(cur, next)).toBe(true);
+    // 같은 식으로 만들면 계산은 그대로다
+    const same = mergeTaxRules(cur, taxInputsOf([{ id: "t1", name: "없음", mode: "none" }, { id: "", name: "기타소득", mode: "pay", formula: "공급가 * 0.78" }])!);
+    expect(taxCalcChanged(cur, same)).toBe(false);
+  });
+  it("어떤 이름이든 계산 결과가 달라지면 바뀐 것으로 본다 (성질 시험, K3-08)", () => {
+    const pool: TaxRule[] = [
+      { id: "a", name: "가", mode: "add", formula: "공급가 * 0.1" },
+      { id: "b", name: "나", mode: "pay", formula: "공급가 * 0.967", was: ["다"] },
+      { id: "c", name: "라", mode: "none", formula: "" },
+    ];
+    const edits: { id: string; name: string; mode: "add" | "pay" | "none"; formula: string }[][] = [
+      [{ id: "a", name: "다", mode: "add", formula: "공급가 * 0.1" }, { id: "b", name: "나", mode: "pay", formula: "공급가 * 0.967" }, { id: "c", name: "라", mode: "none", formula: "" }],
+      [{ id: "a", name: "가", mode: "add", formula: "공급가 * 0.1" }, { id: "", name: "다", mode: "add", formula: "공급가 * 0.2" }],
+      [{ id: "b", name: "가", mode: "pay", formula: "공급가 * 0.967" }, { id: "", name: "나", mode: "pay", formula: "공급가 * 0.967" }],
+      [{ id: "a", name: "가2", mode: "add", formula: "공급가 * 0.1" }, { id: "b", name: "나", mode: "pay", formula: "공급가 * 0.967" }, { id: "c", name: "라", mode: "none", formula: "" }],
+      [{ id: "c", name: "원천징수세액(당사자)", mode: "none", formula: "" }],
+    ];
+    const names = ["가", "나", "다", "라", "가2", "없음", "부가세", "기타소득", "원천징수세액(당사자)", "없는이름"];
+    for (const e of edits) {
+      const next = mergeTaxRules(pool, taxInputsOf(e)!);
+      const differs = names.some((n) => taxCalcBy(pool, n, 1_234_567).pay !== taxCalcBy(next, n, 1_234_567).pay);
+      expect(taxCalcChanged(pool, next), JSON.stringify(e)).toBe(differs);
+    }
   });
   it("세금 구분 빈 값은 한 곳에서 「없음」으로 읽는다 (G2-05)", () => {
     for (const v of ["", "  ", null, undefined]) expect(taxNameOf(v)).toBe("없음");

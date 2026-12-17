@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState, useTransition } from "r
 import { useRouter } from "next/navigation";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { typedAmount, fmtAmount } from "@/lib/money";
-import { DIGITS, MINUS, onDigits, typed as n } from "./AmountFields";
+import { DIGITS, MINUS, onDigits, previewAmounts } from "./AmountFields";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
 
 
@@ -123,7 +123,7 @@ export function LineCells(props: Props) {
     });
   };
 
-  const expect = n(v.price, true) * n(v.qty) * n(v.days);
+  const { expect, benefit } = previewAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.exe });
   const f = props.form;
   const etc1 = v.c1 === ETC1;
   const known = cates.c1.some((c) => c.cate_num === v.c1);
@@ -176,7 +176,7 @@ export function LineCells(props: Props) {
       <td className="few"><input className="cell n in" form={f} name="l_days" value={v.days} onChange={onDigits(set("days"))} {...DIGITS} aria-label={`${L} 줄 일수`} /></td>
       <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
       <td><input className="cell n in" form={f} name="l_execute" value={v.exe} onChange={onDigits(set("exe"), true)} {...MINUS} aria-label={`${L} 줄 실행가`} /></td>
-      <td><span className="cell n calc">{fmtAmount(expect - n(v.exe, true))}</span></td>
+      <td><span className="cell n calc">{fmtAmount(benefit)}</span></td>
       <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label={`${L} 줄 업체명`} /></td>
       <td><input className="cell in" form={f} name="l_remark" value={v.remark} onChange={text("remark")} maxLength={500} aria-label={`${L} 줄 비고`} /></td>
       <td className="row-actions">

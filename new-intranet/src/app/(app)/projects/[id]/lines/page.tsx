@@ -5,7 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { canFixCompany, isCardLine, isOpenLine, LINE_STATUS, lineEditable, lineStatusOf, parseQuoNums, isLoss, lineBenefit, rateText, projectLocked } from "@/lib/rules";
+import { canFixCompany, isCardLine, isOpenLine, LINE_STATUS, lineEditable, lineStatusOf, parseQuoNums, isLoss, lineBenefit, lineTotals, rateText, projectLocked } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -59,7 +59,8 @@ export default async function LinesPage(props: {
   const back = base + qs(keep);
   const sc: SortCtx = { base, params: f, sort };
   const filtered = !!(f.cate1 || f.cate2 || f.company);
-  const sum = lines.reduce((s, l) => ({ e: s.e + Number(l.quo_expect ?? 0), x: s.x + Number(l.quo_execute ?? 0) }), { e: 0, x: 0 });
+  const t = lineTotals(lines);
+  const sum = { e: t.expect, x: t.execute };
   const cate1Names = [...new Set(used.map((u) => u.cate1_name).filter(Boolean))];
   const cate2Names = [...new Set(used.map((u) => u.cate2_name).filter(Boolean))];
   const partnerNames = [...new Set(partners.map((x) => x.company ?? "").filter(Boolean))];

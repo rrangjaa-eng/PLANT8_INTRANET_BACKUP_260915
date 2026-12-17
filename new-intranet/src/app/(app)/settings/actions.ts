@@ -10,7 +10,7 @@ import { checkTaxRules, mergeTaxRules, taxCalcChanged, taxInputsOf } from "@/lib
 import { checkReasons } from "@/lib/reasons";
 import { memberCountBySubteam, renameSubteam } from "@/lib/repo/members";
 import { audit } from "@/lib/audit";
-import { freezePayCalcs } from "@/lib/repo/payments";
+import { freezePayCalcs, paymentTaxNames } from "@/lib/repo/payments";
 import type { Db } from "@/lib/db";
 import { sendTestMail, smtpConfig } from "@/lib/mail";
 
@@ -143,8 +143,13 @@ export async function saveSettingsAction(fd: FormData) {
       const patch = await readSection(sec, fd, cur);
       // 세금 구분의 계산이 바뀌면, 바꾸기 전 식으로 계산한 금액을 먼저 적어 둔다 (이미 올린 페이먼트의 표시·금액이 달라지지 않게).
       // 설정 저장과 한 트랜잭션: 적어 두기만 되고 설정이 안 바뀌거나, 설정만 바뀌고 적어 두기가 빠지는 반쪽 저장이 없다.
-      // 이름만 바뀌면 적어 두지 않는다 (예전 이름으로 같은 식을 찾는다)
-      const freeze = patch.taxRules && taxCalcChanged(cur.taxRules, patch.taxRules) ? (c: Db) => freezePayCalcs(cur.taxRules, c).then(() => undefined) : undefined;
+      // 바뀌었는지는 페이먼트에 실제로 적힌 세금 구분 이름마다 바꾸기 전·후 계산을 견줘 정한다(이름만 바뀌면 예전 이름으로 같은 식을 찾으므로 적어 두지 않는다. K3-08)
+      const next = patch.taxRules;
+      const freeze = next
+        ? async (c: Db) => {
+            if (taxCalcChanged(cur.taxRules, next, await paymentTaxNames(c))) await freezePayCalcs(cur.taxRules, c);
+          }
+        : undefined;
       const changed = await saveSettings(patch, me, freeze);
       redirect(to(sec, changed.length ? `「${NAME[sec]}」 설정을 저장했습니다. 지금부터 적용됩니다.` : "바뀐 내용이 없습니다."));
     });

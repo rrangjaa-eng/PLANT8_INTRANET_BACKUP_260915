@@ -1,4 +1,4 @@
-import { toInt } from "./money";
+import { storedAmount, toInt } from "./money";
 import { taxCalcBy, type TaxRule } from "./taxFormula";
 
 /**
@@ -40,12 +40,13 @@ export function requestAmounts(o: {
   sumExec: number;
   /** 지금 실행가 합계에 저장된 세금 구분을 계산한 지급 금액 */
   expectedPay: number;
-}): { stale: boolean; refill: boolean; supply: number; amount: number | undefined; pay: string | null } {
+}): { stale: boolean; refill: boolean; supply: number; amount: number | undefined; /** 저장된 지급 금액(숫자로 읽은 것). 새 요청서·다시 채울 때·읽을 수 없는 값은 null */ pay: number | null } {
   const { exists, fixed, sumExec } = o;
   if (!exists) return { stale: false, refill: false, supply: sumExec, amount: undefined, pay: null };
   const stale = fixed
     ? Number(fixed.line_sum ?? fixed.supply) !== sumExec
     : Math.abs(toInt(o.payMoney) - o.expectedPay) > 1;
   if (stale && o.editable) return { stale, refill: true, supply: sumExec, amount: undefined, pay: null };
-  return { stale, refill: false, supply: fixed ? Number(fixed.supply) : sumExec, amount: fixed ? Number(fixed.tax_amount) : undefined, pay: o.payMoney ?? "" };
+  // 저장된 글자는 여기서(서버 규칙 storedAmount) 숫자로 읽어 넘긴다. 화면 부품은 저장 글자를 다시 읽지 않는다(「1,095,000원」을 못 읽던 K3-09)
+  return { stale, refill: false, supply: fixed ? Number(fixed.supply) : sumExec, amount: fixed ? Number(fixed.tax_amount) : undefined, pay: storedAmount(o.payMoney) };
 }

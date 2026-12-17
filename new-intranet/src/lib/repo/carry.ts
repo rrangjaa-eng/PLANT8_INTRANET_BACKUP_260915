@@ -1,6 +1,7 @@
 import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import type { Member } from "../roles";
 import { baseYearSql, yearSql } from "./extraTables";
+import { lineSumSql } from "../rules";
 
 /** 프로젝트 이월. 규칙은 lib/carryRules.ts */
 export type Carry = { pro_num: number; to_year: number | null; kept_year: number | null; by_name: string; updated_at: string };
@@ -59,7 +60,7 @@ export async function listCarry(year: number): Promise<CarryRow[]> {
     `SELECT p.pro_num, p.project_name, p.project_date, p.project_edate, p.invoice_money, p.invoice_date, p.invoice_price,
             COALESCE(s.expect_total, 0) AS expect_total, c.to_year, c.kept_year, c.by_name, c.updated_at
      FROM fone_project p
-     LEFT JOIN (SELECT pro_num, SUM(quo_expect) expect_total FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
+     LEFT JOIN (SELECT pro_num, ${lineSumSql("quo_expect")} expect_total FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
      LEFT JOIN app_project_carry c ON c.pro_num = p.pro_num
      WHERE (COALESCE(c.to_year, ${baseYearSql("p.")}) = ? AND COALESCE(s.expect_total, 0) > 0)
         OR (c.to_year > ? AND ${baseYearSql("p.")} <= ?)

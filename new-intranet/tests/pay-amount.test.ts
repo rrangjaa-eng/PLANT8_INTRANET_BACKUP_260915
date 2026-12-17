@@ -16,13 +16,21 @@ describe("requestAmounts", () => {
 
   it("저장한 뒤 줄이 그대로면 저장한 금액을 그대로 보여 준다", () => {
     expect(requestAmounts({ ...saved, fixed: { supply: 1000000, tax_amount: 100000, line_sum: 1000000 }, sumExec: 1000000, expectedPay: 1100000 }))
-      .toEqual({ stale: false, refill: false, supply: 1000000, amount: 100000, pay: "1,100,000" });
+      .toEqual({ stale: false, refill: false, supply: 1000000, amount: 100000, pay: 1_100_000 });
   });
 
   it("반려 뒤 줄의 실행가를 고쳤으면 새 실행가로 다시 채운다 (옛 금액을 채우지 않는다)", () => {
     const r = requestAmounts({ ...saved, fixed: { supply: 1000000, tax_amount: 100000, line_sum: 1000000 }, sumExec: 800000, expectedPay: 880000 });
     // pay 가 null·amount 가 undefined 면 화면(TaxMoney)이 공급가와 세금 구분으로 세액·지급 금액을 계산해 채운다
     expect(r).toEqual({ stale: true, refill: true, supply: 800000, amount: undefined, pay: null });
+  });
+
+  it("저장 글자는 서버 규칙으로 숫자로 읽어 넘긴다: 「원」「₩」·뒤 메모가 붙은 옛 글자도 읽는다 (K3-09)", () => {
+    const old = { ...saved, sumExec: 1_000_000, expectedPay: 1_095_000 };
+    expect(requestAmounts({ ...old, payMoney: "1,095,000원" }).pay).toBe(1_095_000);
+    expect(requestAmounts({ ...old, payMoney: "₩1,095,000" }).pay).toBe(1_095_000);
+    expect(requestAmounts({ ...old, payMoney: "1,095,000 (선금)" }).pay).toBe(1_095_000);
+    expect(requestAmounts({ ...old, payMoney: "" }).pay).toBe(null);
   });
 
   it("DB가 숫자를 글자로 돌려줘도 같게 본다", () => {
@@ -32,7 +40,7 @@ describe("requestAmounts", () => {
 
   it("공급가를 일부러 다르게 적어 둔 요청서는 줄이 그대로면 다시 채우지 않는다", () => {
     const r = requestAmounts({ ...saved, payMoney: "990,000", fixed: { supply: 900000, tax_amount: 90000, line_sum: 1000000 }, sumExec: 1000000, expectedPay: 1100000 });
-    expect(r).toEqual({ stale: false, refill: false, supply: 900000, amount: 90000, pay: "990,000" });
+    expect(r).toEqual({ stale: false, refill: false, supply: 900000, amount: 90000, pay: 990_000 });
   });
 
   it("줄 합계를 적어 두기 전에 저장한 요청서는 공급가와 견준다", () => {
@@ -42,13 +50,13 @@ describe("requestAmounts", () => {
   });
 
   it("확정 값이 없는 옛 요청서는 계산한 지급 금액과 견준다 (1원 차이는 같게 본다)", () => {
-    expect(requestAmounts({ ...saved, sumExec: 1000000, expectedPay: 1100001 })).toMatchObject({ refill: false, supply: 1000000, pay: "1,100,000" });
+    expect(requestAmounts({ ...saved, sumExec: 1000000, expectedPay: 1100001 })).toMatchObject({ refill: false, supply: 1000000, pay: 1_100_000 });
     expect(requestAmounts({ ...saved, sumExec: 800000, expectedPay: 880000 })).toMatchObject({ refill: true, supply: 800000, pay: null });
   });
 
   it("고칠 수 없는 사람(결재자·승인된 뒤)에게는 저장된 금액을 그대로 보여 준다", () => {
     const r = requestAmounts({ ...saved, editable: false, fixed: { supply: 1000000, tax_amount: 100000, line_sum: 1000000 }, sumExec: 800000, expectedPay: 880000 });
-    expect(r).toEqual({ stale: true, refill: false, supply: 1000000, amount: 100000, pay: "1,100,000" });
+    expect(r).toEqual({ stale: true, refill: false, supply: 1000000, amount: 100000, pay: 1_100_000 });
   });
 });
 
@@ -85,5 +93,16 @@ describe("세 금액의 관계는 한 곳에서 (G1-05)", () => {
     expect(taxAmountOf("vat", 1_000_000, 1_100_000)).toBe(100_000);
     expect(taxAmountOf("withhold", 1_000_000, 967_000)).toBe(33_000);
     expect(taxAmountOf("none", 1_000_000, 967_000)).toBe(0);
+  });
+});
+
+describe("반려 메일의 금액·날짜 표기 (K3-16)", () => {
+  it("저장 글자 모양과 상관없이 화면과 같은 표기", async () => {
+    const { rejectMail } = await import("@/lib/mail");
+    const mail = (pay_money: string | null, pay_date: string | null) =>
+      rejectMail({ payment: { num: 7, com_name: "가", pay_money, pay_date }, projectName: "행사", step: "adminReject", actorName: "관리", reason: "확인", writerName: "작성" }).text;
+    expect(mail("1,100,000원", "2026-12-24")).toContain("- 금액: 1,100,000원\n- 지급희망일: 2026.12.24");
+    expect(mail("1100000", "2026.1.5")).toContain("- 금액: 1,100,000원\n- 지급희망일: 2026.01.05");
+    expect(mail("미정", "")).toContain("- 금액: 미정\n- 지급희망일: \n");
   });
 });

@@ -3,6 +3,7 @@ import type { Member } from "../roles";
 import { yearSql } from "./extraTables";
 import { looseOf, looseSql } from "../sort";
 import { hasInvoiceSql } from "../invoices";
+import { lineSumSql } from "../rules";
 
 /**
  * 회계 원장 대조표.
@@ -26,7 +27,7 @@ export type LedgerRow = {
 };
 
 const COLS = `p.pro_num, p.project_name, p.project_date, p.project_edate, p.invoice_money, p.invoice_date, p.invoice_price,
-  COALESCE((SELECT SUM(l.quo_execute) FROM QUOTATION_LINE l WHERE l.pro_num = p.pro_num), 0) AS execute_total,
+  (SELECT ${lineSumSql("quo_execute", "l.")} FROM QUOTATION_LINE l WHERE l.pro_num = p.pro_num) AS execute_total,
   ${yearSql("p.")} AS proj_year, (SELECT c.to_year FROM app_project_carry c WHERE c.pro_num = p.pro_num) AS carry_year`;
 
 /** 그 해 대조표에 적힌 프로젝트. search 는 행사명 일부 */

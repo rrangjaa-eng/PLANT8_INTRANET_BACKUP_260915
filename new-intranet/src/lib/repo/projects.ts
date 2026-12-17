@@ -1,6 +1,6 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { isMgmt, type Member } from "../roles";
-import { cardLineSql, LINE_STATUS, projectLocked, type ProjectChildren } from "../rules";
+import { cardLineSql, LINE_STATUS, lineExpectSql, lineSumSql, projectLocked, type ProjectChildren } from "../rules";
 import { activeSql, memberSeesProjectSql, seeProjectWhere } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -143,7 +143,7 @@ export async function listProjects(f: ProjectFilter, m: Member, offset: number, 
        ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n, COALESCE(s.line_n, 0) AS line_n,
        COALESCE(pq.n, 0) AS pay_n, COALESCE(cu.n, 0) AS card_n
      FROM fone_project p
-     LEFT JOIN (SELECT pro_num, SUM(quo_expect) expect_total, SUM(quo_execute) execute_total, COUNT(*) line_n
+     LEFT JOIN (SELECT pro_num, ${lineSumSql("quo_expect")} expect_total, ${lineSumSql("quo_execute")} execute_total, COUNT(*) line_n
                 FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
      LEFT JOIN (SELECT pro_num, COUNT(*) n FROM QUOTATION_PAYMENT GROUP BY pro_num) pq ON pq.pro_num = p.pro_num
      LEFT JOIN (SELECT event_num, COUNT(*) n FROM CARD_USED GROUP BY event_num) cu ON cu.event_num = p.pro_num
@@ -167,7 +167,7 @@ export async function projectTotals(f: ProjectFilter, m: Member, adminOnly: bool
     w.params,
   );
   const b = await one<{ expect: number; execute: number }>(
-    `SELECT COALESCE(SUM(l.quo_expect),0) expect, COALESCE(SUM(l.quo_execute),0) execute
+    `SELECT ${lineSumSql("quo_expect", "l.")} expect, ${lineSumSql("quo_execute", "l.")} execute
      FROM fone_project p JOIN QUOTATION_LINE l ON l.pro_num = p.pro_num WHERE ${w.sql}${extra}`,
     w.params,
   );
@@ -420,7 +420,7 @@ export async function copyProject(src: Project, writer: string, at: string = now
       `INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
          quo_expect, quo_execute, quo_benefit, quo_company, quo_remark, writeID, app_date, pay_status)
        SELECT ?, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
-         quo_expect, quo_execute, COALESCE(quo_expect, 0) - COALESCE(quo_execute, 0), quo_company, quo_remark, ?, ?, ?
+         ${lineExpectSql()}, quo_execute, ${lineExpectSql()} - COALESCE(quo_execute, 0), quo_company, quo_remark, ?, ?, ?
        FROM QUOTATION_LINE WHERE pro_num = ? AND NOT ${cardLineSql()} ORDER BY num ASC`,
       [r.insertId, writer, at, LINE_STATUS.registered, src.pro_num],
       conn,

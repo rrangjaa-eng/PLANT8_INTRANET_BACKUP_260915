@@ -220,3 +220,14 @@
 | 2026-12-17 | X-06 | 세액이 없는 세금 구분은 세액도 0이어야 저장된다 | src/lib/taxFormula.ts, tests/pay-amount.test.ts |
 | 2026-12-17 | X-07 | 프로젝트 팀장·관리팀·대표 승인은 결재자가 본 내용(프로젝트 칸 + 견적 줄, 승인 상태·줄 페이먼트 상태는 뺌)의 지문이 지금과 같을 때만 받는다 | src/lib/repo/projects.ts, (app)/projects/actions.ts, (app)/projects/page.tsx, (app)/inbox/parts.tsx, tests/db-flow.test.ts |
 | 2026-12-17 | X-16 | DB 흐름 시험은 화면과 같은 확인을 거친다: 시험 직원·팀장을 직원 표에 넣고, 받을 업체를 등록하고, 승인은 본 내용 지문을 보낸다 | tests/db-flow.test.ts, tests/carry.test.ts |
+| 2026-12-17 | K3-08 | 세금 식 바뀜 판단은 이름으로: 페이먼트에 적힌 이름마다 바꾸기 전·뒤 식(이름·옛 이름·기본표 순서로 찾은 것)을 견준다. 이름을 바꾸며 옛 이름으로 새 구분을 만들어도 「바뀜」으로 잡는다 | src/lib/taxFormula.ts(taxCalcChanged), (app)/settings/actions.ts, tests/year-setting.test.ts |
+| 2026-12-17 | K3-09 | 저장된 지급 금액은 서버가 `money.storedAmount`로 읽어 숫자로 넘긴다(화면 부품은 글자를 다시 읽지 않음). 「1,095,000원」「₩1,095,000」도 같은 숫자 | src/lib/payAmount.ts, src/components/TaxMoney.tsx |
+| 2026-12-17 | K3-11 | 계산서 줄 칸의 「비었음」은 JS(readInvoices)와 SQL(invoiceEmptySql)이 같은 규칙: 공백 아닌 글자가 든 원소가 하나도 없음([null]·탭도 빈 것). 발행일만 남은 옛 자료를 읽고 저장해도 발행일이 남는다 | src/lib/invoices.ts, tests/invoice-total.test.ts |
+| 2026-12-17 | K3-12 | 계산서 줄의 「선수금」 표시는 서버가 `advanceFlags`로 정해 넘긴다(부품은 연도를 읽지 않음). 선수금 합(advanceOf)은 표시된 줄 금액 합 | src/lib/carryRules.ts, src/components/InvoiceRows.tsx |
+| 2026-12-17 | K1-04 결정 | 수정 화면 「미발행」은 이월 후보와 같은 기준(그 해 말까지 발행분, 이월됐으면 이월된 해)이고 화면에 기준을 적는다. 해를 모르는 프로젝트는 전체 | src/lib/carryRules.ts(carryGap), (app)/projects/ProjectForm.tsx, (app)/projects/carry/page.tsx |
+| 2026-12-17 | K3-13·14 | 수량·일수 빈칸은 1(countInput). 줄 견적가·차익은 lineAmounts 하나(미리보기 previewAmounts·저장·카드·복사), 합계는 lineTotals와 SQL 짝 lineSumSql. 프로젝트 복사는 견적가를 단가×수량×일수로 다시 계산(옛 줄의 어긋난 견적가를 옮기지 않음). 표에서 고친 줄의 수량·일수를 비우면 이제 0이 아니라 1로 저장(가정) | src/lib/rules.ts, (app)/projects/lineActions.ts, src/lib/repo/{projects,lines,ledger,carry,cards}.ts |
+| 2026-12-17 | K3-15 | 해 범위(1990~2100)는 dates.ts 한 곳: 날짜 읽기·년도 칸·이월 상한(2100년 다음 해로는 이월 안 됨)·카드 사용일 해·가져오기 번호 판단이 같이 쓴다. 프로젝트의 해 SQL은 번호 앞 탭도 지운다 | src/lib/dates.ts(yearOfDate·yearOfDateSql), src/lib/repo/extraTables.ts, src/lib/settingsRules.ts, src/lib/repo/cards.ts, scripts/syncMerge.ts |
+| 2026-12-17 | K3-16 | 반려 메일 금액·날짜는 화면 표기(won·showDate), 설정 화면 해는 kstYear, 계산서·카드 금액 상한은 money.ts 상수(MAX_INVOICE·MAX_CARD) | src/lib/mail.ts, (app)/settings/page.tsx, (app)/projects/actions.ts, (app)/cards/actions.ts |
+| 2026-12-17 | K2-06 | 확정 공급가·세액(app_payment_amount)에 저장할 때의 지급 금액·세금 구분을 같이 적는다(sql/024, 이미 있는 줄은 지금 값으로 채움 — 가정). 지금 페이먼트와 다르면 읽지 않고(paymentAmount) 가져온 뒤 정리에서 지운다. 판단은 paymentTables.amountMatchSql 하나 | sql/024_payment_amount_match.sql, src/lib/repo/payments.ts, scripts/syncMerge.ts, tests/sync-merge.test.ts |
+| 2026-12-17 | K8-02 | 인쇄본은 저장된 업체 이름·계좌 한 묶음만 쓴다. 업체가 바뀐 저장 전 화면에서는 인쇄 단추를 숨기고 「저장한 뒤 인쇄」를 안내 | (app)/payments/request/page.tsx |
+| 2026-12-17 | K6-01·02(돈) | 돈·해 계산의 비켜 가기 금지 표(tests/no-bypass-money.test.ts)와 JS·SQL 짝 시험(tests/money-pairs.test.ts: 줄 합계·줄 견적가·날짜의 해·프로젝트의 해, 계산서 빈 값은 invoice-total) | tests/ |

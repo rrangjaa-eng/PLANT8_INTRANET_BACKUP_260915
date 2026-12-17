@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { idOf, sp } from "@/lib/form";
 import { won } from "@/lib/money";
-import { projectLocked } from "@/lib/rules";
+import { lineTotals, projectLocked } from "@/lib/rules";
 import { LINE_SORT, listLines } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort } from "@/lib/sort";
@@ -35,7 +35,7 @@ export default async function QuotationPage(props: {
   // 사용 중지한 분류는 새 줄에 고를 수 없다
   const [lines, { c1, c2 }] = await Promise.all([listLines(p.pro_num, {}, sort), pickableCates()]);
   const locked = projectLocked(p);
-  const sum = lines.reduce((s, l) => s + Number(l.quo_expect ?? 0), 0);
+  const sum = lineTotals(lines).expect;
   return (
     <>
       <div className="head">

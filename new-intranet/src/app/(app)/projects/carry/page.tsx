@@ -4,7 +4,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { kstYear, showDate, showDates } from "@/lib/dates";
-import { advanceOf, baseYearOf, CARRY_FROM, carryReason, issuedThrough } from "@/lib/carryRules";
+import { advanceOf, baseYearOf, CARRY_FROM, carryGap } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { listCarry, type CarryRow } from "@/lib/repo/carry";
 import { projectYears } from "@/lib/repo/projects";
@@ -39,11 +39,11 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
   const all = (await listCarry(year)).map((r) => {
     const inv = invoiceItems(r);
     const eventYear = baseYearOf(r.project_edate, r.project_name);
-    // 그 해 말까지 발행한 금액만 센다 (다음 해 발행분을 미리 적어 두어도 후보에서 빠지지 않게)
-    const total = issuedThrough(inv, year, eventYear);
+    // 그 해 말까지 발행한 금액만 센다 (다음 해 발행분을 미리 적어 두어도 후보에서 빠지지 않게). 수정 화면의 「미발행」과 같은 함수
     const expect = Number(r.expect_total ?? 0);
-    return { r, state: stateOf(r), total, expect, left: expect - total, advance: advanceOf(inv, year + 1, eventYear), ...listCode(r.project_name) };
-  }).filter((x) => x.state === "carried" || x.total < x.expect);
+    const gap = carryGap(expect, inv, year, eventYear);
+    return { r, state: stateOf(r), total: gap.issued, expect, left: gap.left, reason: gap.reason, advance: advanceOf(inv, year + 1, eventYear), ...listCode(r.project_name) };
+  }).filter((x) => x.state === "carried" || x.left > 0);
   const list = all.filter((x) => view === "all" || x.state === view);
   const sumOf = (s: State) => all.filter((x) => x.state === s).reduce((a, x) => a + x.advance, 0);
   const back = "/projects/carry" + qs({ year, state: view });
@@ -89,7 +89,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                 <td className="n">{won(x.expect)}</td>
                 <td className="n">{won(x.total)}</td>
                 <td className="n">{won(Math.max(0, x.left))}</td>
-                <td>{carryReason(x.expect, x.total) || "관리팀이 직접 이월"}</td>
+                <td>{x.reason || "관리팀이 직접 이월"}</td>
                 <td className="n">{won(x.advance)}</td>
                 <td className="row-actions">
                   {x.state === "wait" && (
