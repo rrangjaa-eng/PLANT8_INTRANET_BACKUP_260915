@@ -3,8 +3,7 @@
  * 앞쪽은 계산 규칙(DB 없음), 뒤쪽은 로컬 DB로 저장·목록·정리를 끝까지 돌려 본다. DB에 닿지 않으면 건너뛴다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 
 import { advanceFlags, advanceOf, carryGap, issuedThrough, ledgerCalc, salesByBasis, toInvoices, yearOfDate } from "@/lib/carryRules";
 import { leadingAmount } from "@/lib/money";
@@ -154,12 +153,8 @@ let up = false;
 let pro = 0;
 let pay = 0;
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
 });
 afterAll(async () => {
   if (up) {

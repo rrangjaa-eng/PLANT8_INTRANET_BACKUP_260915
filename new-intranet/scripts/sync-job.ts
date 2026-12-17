@@ -19,12 +19,14 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import mysql from "mysql2/promise";
-import { pool, nowKst, tx, type Db } from "../src/lib/db";
+import { connectionOptions, pool, nowKst, tx, type Db } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
 import { widenOldColumns } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
 import { syncPartnerAccounts } from "../src/lib/repo/accounts";
 import { normalizeLegacyValues } from "../src/lib/legacyNormalize";
+import { getSettings } from "../src/lib/settings";
+import { allSubteamsOf } from "../src/lib/settingsRules";
 import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects, zeroDatesToNull } from "./syncMerge";
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, recordCutoverDone, takeCutover } from "../src/lib/cutover";
@@ -135,18 +137,8 @@ async function importDump(project: string, instance: string, uri: string, databa
 export async function fingerprint(database = process.env.DB_NAME): Promise<string> {
   const file = path.join(__dirname, "..", "deploy", "fingerprint.sql");
   const sql = fs.readFileSync(file, "utf8").replace(/^--.*$/gm, "");
-  const c = await mysql.createConnection({
-    socketPath: process.env.DB_SOCKET || undefined,
-    host: process.env.DB_SOCKET ? undefined : process.env.DB_HOST || "127.0.0.1",
-    port: process.env.DB_SOCKET ? undefined : Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database,
-    charset: "utf8mb4",
-    dateStrings: true,
-    supportBigNumbers: true,
-    bigNumberStrings: true,
-  });
+  // 접속 설정은 db.ts 한 곳(K4-04). 숫자·날짜는 mysql 명령 출력과 같게 글자 그대로 받는다
+  const c = await mysql.createConnection(connectionOptions({ database, dateStrings: true, supportBigNumbers: true, bigNumberStrings: true }));
   try {
     const out: string[] = [];
     for (const stmt of sql.split(";").map((s) => s.trim()).filter(Boolean)) {
@@ -485,9 +477,11 @@ async function fullReplace(
   }
   await recordImported(a.bucket, a.dumps, a.ref);
   await carryPartnerAccounts();
-  // 옛 표에 섞인 값(승인 칸 빈칸·카드 구분 옛 이름)을 한 모양으로. 전환 때만 한다(가져오기 중엔 옛 승인을 막게 된다)
-  const nv = await normalizeLegacyValues();
-  log(`옛 값 정리: 승인 칸 ${nv.yn}칸, 페이먼트 상태 ${nv.payStatus}건, 법카 구분 ${nv.cardKind}건`);
+  // 옛 표에 섞인 값(승인·PO 칸 빈칸, 카드 구분 옛 이름, 줄 상태, 공통 칸, 팀·국·아이디 빈칸, 줄 번호 모양)을 한 모양으로.
+  // 전환 때만 한다(가져오기 중엔 옛 승인을 막게 된다). 팀 이름은 설정의 팀 목록 글자로 맞춘다
+  const nv = await normalizeLegacyValues(pool(), allSubteamsOf(await getSettings()));
+  log(`옛 값 정리: 승인·PO 칸 ${nv.yn}칸, 페이먼트 상태 ${nv.payStatus}건, 법카 구분 ${nv.cardKind}건, 줄 상태 ${nv.lineStatus}줄, 공통 칸 ${nv.common}건, ` +
+    `팀 ${nv.team}칸, 결재 역할 ${nv.leader}명, 국 ${nv.dept}칸, 아이디 ${nv.id}칸, 줄 번호 ${nv.quoNum}건`);
   // 사용 중지한 비용 분류 표시는 남기되, 전환으로 없어진 분류(새 인트라넷에서 시험으로 만든 것)의 표시는 치운다
   const [gone] = await pool().query(cateOffOrphanSql(a.database));
   log(`없어진 비용 분류의 사용 중지 표시 치움: ${(gone as { affectedRows: number }).affectedRows}건`);
@@ -509,13 +503,7 @@ async function fullReplace(
 
 /** 한 번에 한 회차만: DB에 이름표 잠금을 걸고 끝날 때까지 쥔다. 못 걸면 앞 회차가 아직 도는 중이다 */
 async function takeLock(): Promise<mysql.Connection | null> {
-  const c = await mysql.createConnection({
-    socketPath: process.env.DB_SOCKET || undefined,
-    host: process.env.DB_SOCKET ? undefined : process.env.DB_HOST || "127.0.0.1",
-    port: process.env.DB_SOCKET ? undefined : Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-  });
+  const c = await mysql.createConnection(connectionOptions({ database: undefined }));
   const [r] = await c.query("SELECT GET_LOCK('plant8_intranet_sync', 0) ok");
   if (Number((r as { ok: number | null }[])[0]?.ok) === 1) return c;
   await c.end().catch(() => {});

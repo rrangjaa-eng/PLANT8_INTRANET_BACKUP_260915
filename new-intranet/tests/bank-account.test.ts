@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 
 import { accountComplete, joinAccount, normalizeBank, parseAccount } from "@/lib/bankAccount";
 import { exec, one, pool } from "@/lib/db";
@@ -33,9 +32,9 @@ describe("계좌 글자 나누기 (옛 자료 모양)", () => {
 });
 
 describe("업체 계좌 나눠 저장 (로컬 DB)", () => {
-  // DB에 닿지 않으면 다른 DB 시험처럼 건너뛴다(GitHub 자동 검사에는 DB가 없다)
+  // DB에 닿지 않으면 다른 DB 시험처럼 건너뛴다(공통 도우미 tests/dbUp.ts)
   let up = false;
-  beforeAll(async () => { up = await one("SELECT 1").then(() => true, () => false); });
+  beforeAll(async () => { up = await dbUp(); });
   afterAll(async () => { await pool().end(); });
   it("나누고, 옛 칸이 바뀌면 그 업체만 다시 나눈다", async (ctx) => {
     if (!up) return ctx.skip();

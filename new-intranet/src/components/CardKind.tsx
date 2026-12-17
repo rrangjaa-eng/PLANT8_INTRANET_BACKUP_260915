@@ -1,16 +1,12 @@
 "use client";
 import { useState } from "react";
+import { CARD_KINDS } from "@/lib/cardKinds";
 
 /**
- * 법인카드 사용 구분 (구버전 인트라넷과 같은 세 가지).
+ * 법인카드 사용 구분 (구버전 인트라넷과 같은 세 가지, 목록은 lib/cardKinds.ts 하나).
  * 「행사관련 사용내역」일 때만 행사·분류 칸(children)이 보이고 필수가 된다.
  * 일반관리비·접대비는 행사 없이 등록하므로 그 칸을 통째로 끈다(꺼진 칸은 전송·검사에서 빠진다).
  */
-export const CARD_KINDS = [
-  { value: "", label: "행사관련 사용내역" },
-  { value: "일반관리비", label: "일반관리비" },
-  { value: "접대비", label: "접대비" },
-] as const;
 
 export function CardKind({ defaultValue, fixed, children }: { defaultValue: string; fixed?: boolean; children: React.ReactNode }) {
   const [kind, setKind] = useState(defaultValue);

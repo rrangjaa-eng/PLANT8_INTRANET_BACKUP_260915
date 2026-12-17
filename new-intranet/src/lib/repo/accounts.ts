@@ -117,26 +117,60 @@ export async function savePaymentAccount(payNum: number, a: Account, db: Db = po
 export type Payee = Account & { num: number; name: string; phone: string };
 
 /**
+ * 「업체 등록 계좌」의 뜻은 이 함수 하나로 정한다(2026-12-17 K1-03 사용자 결정): 은행·계좌번호·예금주가 모두 있고
+ * 사람이 확인한 계좌(sure=1)만 등록 계좌다. 예전 한 칸을 기계가 나눈 값 가운데 「확인 필요」는 업체 등록에서 확인·저장하기 전까지
+ * 받을 곳(payeesOf)으로도, 결재 화면의 「등록 계좌와 다름」「예금주 다름」 비교(registeredAccountCheck·accountMismatch)로도 쓰지 않는다.
+ * (예전엔 비교만 확인 안 된 계좌까지 넣어, 「한빛(세금계산서 필요)」처럼 잘못 나뉜 예금주와 견줘 「예금주 다름」이 떴다.)
+ */
+export const usableAccount = (a: Pick<PartnerAccount, "bank" | "account" | "holder" | "sure"> | undefined): boolean =>
+  !!a && Number(a.sure) === 1 && accountComplete(a);
+
+/** 업체 이름은 SQL 처럼 대소문자·앞뒤 빈칸을 가리지 않는 열쇠로 묶는다 */
+const companyKey = (c: string | null | undefined) => (c ?? "").trim().toLowerCase();
+
+type RegisteredPartner = { num: number; company: string; name: string; phone: string; acc: PartnerAccount | undefined };
+
+/** 업체들(이름)의 등록 업체와 그 계좌(나눈 값), 업체 번호 순. 받을 곳·계좌 비교가 같이 쓰는 하나뿐인 읽기 */
+async function partnersByCompany(companies: string[], db: Db = pool()): Promise<Map<string, RegisteredPartner[]>> {
+  const names = [...new Set(companies.map((c) => c.trim()).filter(Boolean))];
+  const out = new Map<string, RegisteredPartner[]>();
+  if (!names.length) return out;
+  const partners = await rows<{ num: number; company: string; contact_name: string | null; contact_phone: string | null; contact_hphone: string | null }>(
+    `SELECT num, company, contact_name, contact_phone, contact_hphone FROM fone_partners WHERE company IN (${names.map(() => "?").join(",")}) ORDER BY num ASC`,
+    names,
+    db,
+  );
+  const accs = await partnerAccounts(partners.map((x) => Number(x.num)), db);
+  for (const x of partners) {
+    const k = companyKey(x.company);
+    if (!out.has(k)) out.set(k, []);
+    out.get(k)!.push({ num: Number(x.num), company: x.company, name: x.contact_name ?? "", phone: x.contact_phone || x.contact_hphone || "", acc: accs.get(Number(x.num)) });
+  }
+  return out;
+}
+
+/** 업체들(이름)의 등록 계좌(usableAccount 인 것만) */
+async function registeredAccounts(companies: string[]): Promise<Map<string, Account[]>> {
+  const out = new Map<string, Account[]>();
+  for (const [k, list] of await partnersByCompany(companies))
+    out.set(k, list.filter((x) => usableAccount(x.acc)).map((x) => ({ bank: x.acc!.bank, account: x.acc!.account, holder: x.acc!.holder })));
+  return out;
+}
+
+/**
  * 업체 이름으로 등록된 업체와, 페이먼트 받을 곳으로 쓸 수 있는 계좌.
  * 받을 곳 규칙의 하나뿐인 원본이다: 요청서 화면(고를 목록)과 저장(서버 확인)이 같이 쓴다 (2026-12-17 X-01: 예전엔 화면만 확인해 서버는 등록 계좌 없는 업체도 받았다).
- *  - 은행·계좌번호·예금주가 모두 있고, 사람이 확인한 계좌(sure=1)만 받을 곳이 된다.
- *    예전 한 칸을 기계가 나눈 값 가운데 「확인 필요」는 업체 등록에서 확인·저장하기 전까지 쓰지 않는다.
+ *  - 받을 곳은 등록 계좌(usableAccount)만이다.
  *  - problem: 받을 곳이 하나도 없을 때 사용자에게 보일 까닭(있으면 null)
  */
 export async function payeesOf(company: string, db: Db = pool()): Promise<{ payees: Payee[]; problem: string | null }> {
   const co = company.trim();
-  const partners = co ? await rows<{ num: number; contact_name: string | null; contact_phone: string | null; contact_hphone: string | null }>(
-    "SELECT num, contact_name, contact_phone, contact_hphone FROM fone_partners WHERE company = ? ORDER BY num ASC", [co], db) : [];
-  const accs = await partnerAccounts(partners.map((x) => Number(x.num)), db);
+  const partners = (await partnersByCompany([co], db)).get(companyKey(co)) ?? [];
   const payees = partners
-    .map((x) => {
-      const a = accs.get(Number(x.num));
-      return { num: Number(x.num), name: x.contact_name ?? "", phone: x.contact_phone || x.contact_hphone || "", bank: a?.bank ?? "", account: a?.account ?? "", holder: a?.holder ?? "", sure: Number(a?.sure ?? 0) };
-    })
-    .filter((x) => accountComplete(x) && x.sure === 1)
-    .map(({ sure: _sure, ...x }) => x);
+    .filter((x) => usableAccount(x.acc))
+    .map((x) => ({ num: x.num, name: x.name, phone: x.phone, bank: x.acc!.bank, account: x.acc!.account, holder: x.acc!.holder }));
   if (payees.length) return { payees, problem: null };
-  const unsure = [...accs.values()].some((a) => !a.sure && accountComplete(a));
+  const unsure = partners.some((x) => x.acc && !x.acc.sure && accountComplete(x.acc));
   const problem = !co
     ? "줄에 업체명이 없어 받을 곳을 정할 수 없습니다. 줄의 업체명을 먼저 적어 주세요."
     : unsure
@@ -147,27 +181,9 @@ export async function payeesOf(company: string, db: Db = pool()): Promise<{ paye
   return { payees, problem };
 }
 
-/** 업체들(이름)의 등록 계좌. 업체 이름은 SQL 처럼 대소문자·앞뒤 빈칸을 가리지 않는 열쇠로 묶는다. 계좌번호가 빈 등록은 뺀다 */
-const companyKey = (c: string | null | undefined) => (c ?? "").trim().toLowerCase();
-async function registeredAccounts(companies: string[]): Promise<Map<string, Account[]>> {
-  const names = [...new Set(companies.map((c) => c.trim()).filter(Boolean))];
-  const out = new Map<string, Account[]>();
-  if (!names.length) return out;
-  const partners = await rows<{ num: number; company: string }>(`SELECT num, company FROM fone_partners WHERE company IN (${names.map(() => "?").join(",")})`, names);
-  const split = await partnerAccounts(partners.map((x) => Number(x.num)));
-  for (const x of partners) {
-    const a = split.get(Number(x.num));
-    if (!a || !a.account.replace(/\D/g, "")) continue;
-    const k = companyKey(x.company);
-    if (!out.has(k)) out.set(k, []);
-    out.get(k)!.push({ bank: a.bank, account: a.account, holder: a.holder });
-  }
-  return out;
-}
-
 /**
- * 페이먼트의 받을 계좌를 그 업체 등록 계좌와 견준다 (결재 화면의 「등록 계좌와 다름」「예금주 다름」, 판단은 bankAccount.matchAccount).
- * 등록 업체가 없거나 계좌가 없으면 registered 가 비어 있고 match 는 "differs"다.
+ * 페이먼트의 받을 계좌를 그 업체 등록 계좌(usableAccount)와 견준다 (결재 화면의 「등록 계좌와 다름」「예금주 다름」, 판단은 bankAccount.matchAccount).
+ * 등록 업체가 없거나 확인된 계좌가 없으면 registered 가 비어 있고 match 는 "differs"다.
  */
 export async function registeredAccountCheck(company: string, acc: Account): Promise<{ registered: Account[]; match: AccountMatch | null }> {
   const registered = (await registeredAccounts([company])).get(companyKey(company)) ?? [];

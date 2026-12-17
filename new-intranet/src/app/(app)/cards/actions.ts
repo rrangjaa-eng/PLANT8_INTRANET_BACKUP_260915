@@ -7,7 +7,7 @@ import { all, checkLen, FormError, idOf, intOf, num, safePath, str, text, withMs
 import { checkVer, firstTime, run } from "@/lib/action";
 import { dotOf, eventDateOf, parseYmd } from "@/lib/dates";
 import { MAX_CARD } from "@/lib/money";
-import { isMgmt, teamName, teamOfSubteam } from "@/lib/roles";
+import { isMgmt, sameName, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
@@ -35,18 +35,19 @@ export async function saveCardUse(fd: FormData) {
     const p = general ? null : await projectFor(me, eventNum);
 
     // 팀: 경영관리만 고를 수 있고, 다른 사람은 자기 팀으로 고정
-    let team: string, subteam: string;
+    let subteam: string;
     if (isMgmt(me)) {
-      subteam = str(fd, "neo_subteam", 45);
-      // 고를 수 있는 팀: 시스템 설정의 팀 목록과 지금 직원이 있는 팀 (고치는 내역의 지금 팀은 목록에서 빠졌어도 그대로 둘 수 있다)
-      const allowed = new Set<string>([...(await activeSubteams()), ...allSubteamsOf(await getSettings()), c?.neo_subteam ?? ""]);
-      if (!subteam || !allowed.has(subteam)) throw new FormError("사용한 팀을 골라 주세요.");
-      team = c && (c.neo_subteam ?? "") === subteam && c.neo_team ? c.neo_team : teamOfSubteam(subteam);
+      subteam = teamName(str(fd, "neo_subteam", 45));
+      // 고를 수 있는 팀: 시스템 설정의 팀 목록과 지금 직원이 있는 팀 (고치는 내역의 지금 팀은 목록에서 빠졌어도 그대로 둘 수 있다).
+      // 고르는 칸(CardForm teamChoices)과 같은 규칙: 같은 팀(sameName)이면 받는다
+      const allowed = [...(await activeSubteams()), ...allSubteamsOf(await getSettings()), c?.neo_subteam];
+      if (!subteam || !allowed.some((t) => sameName(t, subteam))) throw new FormError("사용한 팀을 골라 주세요.");
     } else {
-      // 고칠 때는 처음 적힌 팀 그대로, 새로 쓸 때는 내 팀 (국은 팀에서 계산: roles.roleOf)
-      subteam = c ? c.neo_subteam ?? "" : teamName(me.neo_subteam);
-      team = c ? c.neo_team ?? "" : teamOfSubteam(subteam);
+      // 고칠 때는 처음 적힌 팀 그대로, 새로 쓸 때는 내 팀
+      subteam = teamName(c ? c.neo_subteam : me.neo_subteam);
     }
+    // 국은 늘 팀에서 계산해 적는다(결정 161, K2-02). 옛 국 칸 값은 이어 쓰지 않는다
+    const team = teamOfSubteam(subteam);
 
     const cardGbn = str(fd, "card_gbn", 45);
     // 사용 중지한 카드는 새로 고를 수 없다. 이미 그 카드로 등록된 내역을 고칠 때만 그대로 둘 수 있다(고르는 칸과 같은 pickableCards 규칙)

@@ -3,8 +3,7 @@
  * DB에 닿지 않거나 DB를 만들 권한이 없으면 건너뛴다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 
 import type { PoolConnection } from "mysql2/promise";
 import { pool } from "@/lib/db";
@@ -34,13 +33,10 @@ async function fresh() {
 }
 
 beforeAll(async () => {
-  try {
-    c = await pool().getConnection();
-    await run(`CREATE DATABASE IF NOT EXISTS \`${names.live}\``);
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
+  c = await pool().getConnection();
+  await run(`CREATE DATABASE IF NOT EXISTS \`${names.live}\``);
 });
 afterAll(async () => {
   if (up) for (const d of Object.values(names)) await run(`DROP DATABASE IF EXISTS \`${d}\``);
@@ -227,6 +223,38 @@ describe("바뀐 것만 반영", () => {
       { kind: "중복의심", tbl: "QUOTATION_PAYMENT", pk: String(NATIVE_ID_START) },
     ]);
     expect(r.tidied).toBe(7);
+  });
+  it("예전 인트라넷에서 지운 프로젝트도 화면 삭제와 같은 규칙으로 지운다: 새 인트라넷에 페이먼트·법카·승인요청 뒤 줄이 있으면 남긴다 (점검 K5-01)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const D = (d: string, x: string) => `\`${d}\`.${x}`;
+    for (const d of Object.values(names)) {
+      await run(`DROP DATABASE IF EXISTS \`${d}\``);
+      await run(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
+      await run(`CREATE TABLE ${D(d, "fone_project")} (pro_num INT PRIMARY KEY, project_name VARCHAR(100), confirm_manager VARCHAR(2), confirm_admin VARCHAR(2), confirm_ceo VARCHAR(2))`);
+      await run(`CREATE TABLE ${D(d, "QUOTATION_LINE")} (num INT PRIMARY KEY, pro_num INT)`);
+      await run(`CREATE TABLE ${D(d, "QUOTATION_PAYMENT")} (num INT PRIMARY KEY, pro_num INT)`);
+      await run(`CREATE TABLE ${D(d, "CARD_USED")} (num INT PRIMARY KEY, event_num INT)`);
+      // 30: 새 인트라넷 페이먼트, 31: 새 인트라넷 법카, 32: 승인요청 전 새 줄, 33: 예전 페이먼트도 함께 지움, 34: 승인요청(옛 값 「Y\t」) 뒤 새 줄
+      await run(`INSERT INTO ${D(d, "fone_project")} VALUES (30,'a','N','N','N'),(31,'b','N','N','N'),(32,'c',NULL,'',NULL),(33,'d','N','N','N'),(34,'e',_utf8mb4'Y\t','N','N')`);
+      await run(`INSERT INTO ${D(d, "QUOTATION_PAYMENT")} VALUES (40, 33)`);
+    }
+    const lv = names.live, st = names.stage;
+    await appTables(lv);
+    await run(`INSERT INTO ${D(lv, "QUOTATION_PAYMENT")} VALUES (${NATIVE_ID_START}, 30)`);
+    await run(`INSERT INTO ${D(lv, "CARD_USED")} VALUES (${NATIVE_ID_START}, 31)`);
+    await run(`INSERT INTO ${D(lv, "QUOTATION_LINE")} VALUES (${NATIVE_ID_START}, 32), (${NATIVE_ID_START + 1}, 34)`);
+    await run(`DELETE FROM ${D(st, "fone_project")}`);
+    await run(`DELETE FROM ${D(st, "QUOTATION_PAYMENT")}`);
+    await mergeAws(c!, names, { originKnown: true });
+    // 33은 같은 회차에 페이먼트 40이 먼저 지워져 딸린 것이 없으므로 지운다(프로젝트 표를 맨 끝에 반영). 32는 줄과 함께 지운다
+    expect(await all(`SELECT pro_num FROM ${D(lv, "fone_project")} ORDER BY pro_num`)).toEqual([{ pro_num: 30 }, { pro_num: 31 }, { pro_num: 34 }]);
+    expect(await all(`SELECT num FROM ${D(lv, "QUOTATION_PAYMENT")} ORDER BY num`)).toEqual([{ num: NATIVE_ID_START }]);
+    expect(await all(`SELECT pro_num FROM ${D(lv, "QUOTATION_LINE")} ORDER BY num`)).toEqual([{ pro_num: 34 }]);
+    expect(await all(`SELECT kind, pk FROM ${D(lv, "app_sync_log")} WHERE tbl = 'fone_project' ORDER BY pk`)).toEqual([
+      { kind: "삭제안함", pk: "30" },
+      { kind: "삭제안함", pk: "31" },
+      { kind: "삭제안함", pk: "34" },
+    ]);
   });
   it("묶음은 바꾸기 전 값으로 판단한다: 여러 칸을 함께 받고, 새 인트라넷이 이미 같은 값으로 고친 칸이 있어도 받는다 (점검 G5-06)", async (ctx) => {
     if (!up) return ctx.skip();
@@ -482,6 +510,20 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
       { pro_num: 11, m: "Y", k: "Y", a: "Y", c: "Y" },
     ]);
     expect(await logs("양쪽수정")).toEqual([{ tbl: "fone_project", pk: "10" }]);
+  });
+
+  it("행사일 글자·시작일은 묶음으로 받는다: 한쪽은 시작일, 다른 쪽은 글자를 고쳐도 섞이지 않는다 (K2-05)", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    // 예전 인트라넷: 12번 행사일을 2027년으로(글자·시작일 둘 다). 새 인트라넷: 같은 12번의 시작일만 다른 날로 고침
+    await run(`UPDATE ${T(names.stage, "fone_project")} SET project_date = '2027.04.06-2027.04.07', project_edate = '2027-04-06' WHERE pro_num = 12`);
+    await run(`UPDATE ${T(names.live, "fone_project")} SET project_edate = '2026-04-08' WHERE pro_num = 12`);
+    await mergeAws(c!, names, { originKnown: true });
+    // 새 인트라넷 값(두 칸 모두)을 지킨다: 글자만 2027년이 되지 않는다
+    expect(await all(`SELECT project_date d, DATE_FORMAT(project_edate, '%Y-%m-%d') e FROM ${T(names.live, "fone_project")} WHERE pro_num = 12`)).toEqual([
+      { d: "2026.04.06-2026.04.07", e: "2026-04-08" },
+    ]);
+    expect(await logs("양쪽수정")).toEqual([{ tbl: "fone_project", pk: "12" }]);
   });
 
   it("페이먼트 결재를 새 인트라넷 값으로 두면 그 견적 줄 상태도 받지 않는다 (X-08)", async (ctx) => {

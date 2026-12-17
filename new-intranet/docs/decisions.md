@@ -12,6 +12,9 @@
 - **검토 12-16**: 2026-12-16 코덱스 검토 반영.
 - **G1~G7-xx**: 2026-12-17 증상만 덮은 코드 전수조사(땜빵 점검).
 - **재점검 R-xx**: 2026-12-17 AI 슬롭 재점검(12-10 점검의 R-xx와 다른 번호).
+- **X-xx**: 2026-12-17 재점검 코덱스 검토(X-01~16).
+- **K1~K8-xx**: 2026-12-17 공통 코드로 모은 뒤 빠진 곳 전수조사(K1 업무 규칙·K2 자료 구조·K3 공통 코드·K4 설정·배포·K5 가져오기·전환·K6 시험·K7 문서·K8 화면).
+- 시험 이름과 코드 주석에 적는 번호는 이 표에 있는 번호만 쓴다(tests/decision-numbers.test.ts가 본다). 바뀐 결정은 옛 줄을 지우지 않고 ~~취소선~~과 새 번호를 단다.
 - 2026-11-26에 있었던 권한 전수조사와 검색 전수조사는 시험 머리 주석에만 이름이 남아 있었다. 번호는 없었다.
 
 경로는 `new-intranet/` 기준이다. `(app)/`는 `src/app/(app)/`를 줄인 것이다.
@@ -87,7 +90,7 @@
 | 2026-12-08 | 요청 | 30줄이 찬 뒤 「줄 추가」를 누르면 한도 안내를 띄운다. 휴대폰에서는 아래 메뉴 위에 띄운다 | src/components/NewLineRows.tsx, src/app/globals.css |
 | 2026-12-10 | 결정 | 결재 대기는 PC에서는 목록과 같은 표로, 휴대폰에서는 카드로 보인다 | (app)/inbox/parts.tsx, src/app/globals.css |
 | 2026-12-10 | 결정 | 결재 대기를 PC 메뉴에도 둔다. 해가 바뀌어도 지난 해 결재 건을 찾을 수 있다 | (app)/layout.tsx |
-| 2026-12-10 | 결정 | 팀장이 없는 팀은 프로젝트 승인요청을 막는다(페이먼트와 같게). 팀장 단계에서 멈춘 건은 관리팀 결재 대기에 보인다 | (app)/projects/actions.ts, src/lib/rules.ts, (app)/inbox/load.ts |
+| 2026-12-10 | 결정 | 팀장이 없는 팀은 프로젝트 승인요청을 막는다. 팀장 단계에서 멈춘 건은 관리팀 결재 대기에 보인다. ~~(페이먼트와 같게)~~ → 그때 페이먼트는 다른 팀 팀장에게 넘어갔다. 12-17 G4-06에서 페이먼트도 같은 규칙(막음)으로 맞췄다 | (app)/projects/actions.ts, src/lib/rules.ts, (app)/inbox/load.ts |
 | 2026-12-10 | 결정 | 법카 년도 칸은 처음 열면 올해를 보인다. 날짜 기준을 바꿔도 년도는 사용일로 정한다 | (app)/cards/page.tsx, src/lib/repo/cards.ts |
 | 2026-12-10 | 결정 | 새 인트라넷에서 지운 예전 프로젝트를 기록해 두고 전환 뒤 다시 지운다. 2027년 번호부터는 겹치거나 빈 번호에 새 번호를 붙인다 | src/lib/cutover.ts, src/lib/projectCode.ts, scripts/syncMerge.ts, sql/013_project_gone.sql, tests/imported-codes.test.ts, tests/sync-merge.test.ts |
 | 2026-12-10 | 요청 | 업체 칸은 좁게 두고 넘치는 이름은 말줄임표로 줄인다 | src/app/globals.css |
@@ -113,7 +116,7 @@
 | 2026-12-16 | B-15 | 프로젝트·설정 저장은 한 트랜잭션으로 한다(이월 표시만 남거나 일부만 저장되지 않게) | (app)/projects/actions.ts, src/lib/settings.ts, src/lib/repo/projects.ts |
 | 2026-12-16 | C-01 | 전환 때 업체 계좌를 다루는 방식을 고쳤다 | tests/cutover-account.test.ts |
 | 2026-12-16 | C-05 | 페이먼트 번호에 붙는 표 목록을 한 곳(PAYMENT_TABLES)에 둔다 | src/lib/paymentTables.ts, tests/payment-tables.test.ts |
-| 2026-12-16 | C-06 | 덤프 지문이 다르면 멈춘다. 전환 예약 뒤에는 덤프를 30분까지 기다린다 | scripts/sync-job.ts |
+| 2026-12-16 | C-06 | 덤프 지문이 다르면 멈춘다. ~~전환 예약 뒤에는 덤프를 30분까지 기다린다~~ → 12-17 G5-02로 바뀜(예약 화면에 보인 마지막 자료로 전환) | scripts/sync-job.ts |
 | 2026-12-16 | C-12 | 표 정의는 sql/ 한 곳에만 둔다 | src/lib/schema.ts |
 | 2026-12-16 | C-13 | 가져오기 작업에는 네 권한만 담은 전용 역할을 준다 | deploy/setup-sync.sh |
 | 2026-12-16 | C-17 | cafe24 자료 SQL의 번호 시작값 처리를 고쳤다(저장소에 마지막으로 있던 판) | deploy/upload-cafe24.sh |
@@ -220,14 +223,59 @@
 | 2026-12-17 | X-06 | 세액이 없는 세금 구분은 세액도 0이어야 저장된다 | src/lib/taxFormula.ts, tests/pay-amount.test.ts |
 | 2026-12-17 | X-07 | 프로젝트 팀장·관리팀·대표 승인은 결재자가 본 내용(프로젝트 칸 + 견적 줄, 승인 상태·줄 페이먼트 상태는 뺌)의 지문이 지금과 같을 때만 받는다 | src/lib/repo/projects.ts, (app)/projects/actions.ts, (app)/projects/page.tsx, (app)/inbox/parts.tsx, tests/db-flow.test.ts |
 | 2026-12-17 | X-16 | DB 흐름 시험은 화면과 같은 확인을 거친다: 시험 직원·팀장을 직원 표에 넣고, 받을 업체를 등록하고, 승인은 본 내용 지문을 보낸다 | tests/db-flow.test.ts, tests/carry.test.ts |
+| 2026-12-16 | B-05 | 팀 칸이 「경영관리」인 계정도 승인처럼 삭제할 수 있다(권한은 팀 칸 기준) | src/lib/rules.ts, tests/rules.test.ts |
+| 2026-12-16 | C-03 | 예전 인트라넷에 칸이 새로 생겨도 새 인트라넷에서 고친 칸은 덮지 않는다 | scripts/syncMerge.ts, tests/sync-merge.test.ts |
+| 2026-12-16 | C-04 | 기준 올리기는 한꺼번에 바뀐다: 옛 기준 표는 남지 않고 새 덤프 표만 있다 | scripts/syncMerge.ts, tests/sync-merge.test.ts |
+| 2026-12-16 | D-05, E-17 | 금액 보이기(쉼표·원·빈 값)는 한 벌로 모은다 | src/lib/money.ts, tests/money.test.ts |
+| 2026-12-10 | S-01 | 세금 구분 이름을 바꿔도 예전 이름으로 적힌 페이먼트가 같은 식을 쓴다 | src/lib/taxFormula.ts, tests/year-setting.test.ts |
+| 2026-12-10 | S-02 | 「실행가와 다름」은 세금 식을 바꾸기 전에 적어 둔 금액과 견준다 | tests/year-setting.test.ts |
+| 2026-12-10 | S-03 | 팀 이름을 바꾸면 그 이름을 적어 둔 칸도 함께 바뀐다 | (app)/settings/actions.ts, tests/year-setting.test.ts |
+| 2026-12-10 | S-04 | 분류 이름을 바꾸면 그 이름을 적어 둔 칸도 함께 바뀐다 | tests/year-setting.test.ts |
+| 2026-12-10 | S-05, V-02 | 설정 기본값은 한 곳에서 채운다 | src/lib/settingsRules.ts, tests/year-setting.test.ts |
+| 2026-12-10 | Y-02, Y-03 | 프로젝트의 해는 행사 시작일, 시작일이 없으면 번호 앞 두 자리 | src/lib/dates.ts, tests/year-setting.test.ts |
+| 2026-12-17 | G2-01, G6-04 | 계산서를 읽고 쓰는 곳은 invoices.ts 하나(빈 값·옛 모양 맞춤 포함) | src/lib/invoices.ts, tests/root-cause-d.test.ts |
+| 2026-12-17 | G2-06 | 저장된 금액 읽기는 toInt·won·sqlMoney가 같은 규칙 | src/lib/money.ts, tests/root-cause-d.test.ts |
+| 2026-12-17 | G3-02 | 프로젝트 번호 떼기는 가져오기 SQL과 같은 규칙 | src/lib/projectCode.ts, tests/root-cause-d.test.ts |
+| 2026-12-17 | G3-04 | 비용 분류는 고정 번호로 가리킨다 | tests/root-cause-d.test.ts |
+| 2026-12-17 | G6-03 | 세금 식을 읽을 수 없으면 계산하지 않고 막는다 | src/lib/taxFormula.ts, tests/pay-amount.test.ts |
+| 2026-12-17 | G6-05 | 보낸 메일 기록을 읽지 못하면 「보낸 메일 없음」과 구분해 화면에 알린다 | (app)/settings/page.tsx |
+| 2026-12-17 | G6-07 | 시험 준비가 실패하면 시험도 실패한다(실패를 삼키지 않음) | tests/carry.test.ts |
+| 2026-12-17 | PR 51 | 페이먼트 지급 금액 칸은 「공급가 ± 세액」으로 계산되는 읽기 전용. 보유 법인카드 번호를 바꾸면 승인 끝난 프로젝트의 사용 내역은 예전 번호로 남고, 남긴 건수를 알린다 | (app)/payments/, (app)/cards/, tests/manual-1217.test.ts |
+| 2026-12-17 | X-09 | 업체 계좌 자동 나누기는 읽어 둔 옛 칸이 아직 그 값일 때만 쓴다(그 사이 직원이 고친 계좌를 덮지 않음) | src/lib/repo/accounts.ts, tests/bank-account.test.ts |
+| 2026-12-17 | X-10 | 전환이 옛 표를 바꾸기 전에 멈추면 떠 둔 업체 계좌 사본도 버린다 | scripts/sync-job.ts |
+| 2026-12-17 | X-12 | 전환 전 검사는 읽기만 한다. 운영 표에 처음 쓰는 일은 백업 뒤 | scripts/sync-job.ts |
+| 2026-12-17 | X-15 | 전환 예약과 이미 들어온 저장 요청 사이의 틈은 고치지 않는다(PR 54 스레드 판단: 전환은 예약 화면에 보인 자료 그대로 하고 뒤에 들어온 자료는 실패로 멈춤) | src/lib/cutover.ts |
+| 2026-12-17 | K1-03, 결정 | 「예금주 다름」은 확인된 계좌(usableAccount)와만 견준다 | src/lib/repo/accounts.ts, tests/account-check.test.ts |
+| 2026-12-17 | K2-01, 결정 | 병행 기간(전환 전)에는 팀 이름 바꾸기를 막는다. 예전 인트라넷이 옛 이름으로 다시 들여오기 때문 | src/lib/settingsRules.ts, (app)/settings/actions.ts |
+| 2026-12-17 | K2-02 | 프로젝트·페이먼트·카드의 팀 칸은 직원의 세부 팀에서 teamOfSubteam으로 정한다(화면마다 따로 읽지 않음) | src/lib/roles.ts, src/lib/repo/projects.ts, src/lib/repo/payments.ts |
+| 2026-12-17 | K2-05 | 행사일 두 칸(project_date·project_edate)은 가져오기에서 한 묶음 | scripts/syncMerge.ts, tests/sync-merge.test.ts |
+| 2026-12-17 | K3-17 | 팀 이름 비교는 nameKey·sameName(JS)과 teamNameSql(SQL) 짝으로만 | src/lib/roles.ts, src/lib/flags.ts, tests/role-sql.test.ts |
+| 2026-12-17 | K3-18 | 목록 열람 범위 SQL은 roleSql 도우미만 쓴다 | src/lib/roleSql.ts |
+| 2026-12-17 | K3-19 | 팀장 찾기·결재 팀은 roles.ts 한 곳 | src/lib/roles.ts, src/lib/roleSql.ts, tests/payment-scope.test.ts |
+| 2026-12-17 | K3-20 | 팀장 지정 검사(claimSql)·팀장 목록은 members.ts 한 곳 | src/lib/repo/members.ts, tests/year-setting.test.ts |
+| 2026-12-17 | K3-21 | 이름 복사 판정(copyIsSql)과 카드 번호 바꾸기는 masters.ts 한 곳 | src/lib/repo/masters.ts, tests/manual-1217.test.ts |
+| 2026-12-17 | K3-23 | 카드 종류·「팀 없음」 값은 cardKinds·roles 상수 하나(관리자 복구 스크립트 포함) | src/lib/cardKinds.ts, src/lib/roles.ts, scripts/recover-admin.ts |
+| 2026-12-17 | K5-01 | 예전 인트라넷에서 지운 프로젝트도 화면 삭제 규칙(projectChildBlockSql) 하나로: 페이먼트·법인카드가 있거나 승인요청 뒤 견적 줄이 있으면 남기고 「삭제안함」 기록. 프로젝트 표는 가져오기 맨 끝 | src/lib/rules.ts, scripts/syncMerge.ts, tests/sync-merge.test.ts |
+| 2026-12-17 | K5-02, 결정 | 전환 때 한 번 정리하는 칸을 옛 값이 여러 벌인 칸 전부로 넓힌다(줄 상태·공통·PO·팀·국·결재 역할·아이디·줄 번호) | src/lib/legacyNormalize.ts, scripts/sync-job.ts, tests/legacy-normalize.test.ts |
+| 2026-12-17 | K4-01, K4-02, K4-05 | 배포 이름·계정·비밀·풀 이름은 deploy/config.env 한 곳. 스크립트·자동 배포·README는 변수로만 쓴다 | deploy/config.env, deploy/common.sh, .github/workflows/deploy-intranet.yml, tests/deploy-config.test.ts |
+| 2026-12-17 | K4-03 | 이미 실행한 sql 파일은 문장 지문(app_migration.sha)으로 잠근다. 바뀌면 아무것도 실행하지 않고 멈춘다 | src/lib/schema.ts, sql/051_migration_sha.sql, tests/schema-lock.test.ts |
+| 2026-12-17 | K4-04 | DB 접속 설정은 connectionOptions 하나(앱·가져오기·cafe24·시험) | src/lib/db.ts, tests/db-helper.test.ts |
+| 2026-12-17 | K6-04 | DB 시험은 tests/dbUp.ts로 DB가 있는지 보고, 단언 없는 시험은 실패(requireAssertions) | tests/dbUp.ts, vitest.config.ts, tests/db-helper.test.ts |
+| 2026-12-17 | K6-05 | 정렬·열람 시험은 시험 전용 자료로 기대값 표를 두고 견준다 | tests/sort.test.ts, tests/payment-scope.test.ts |
+| 2026-12-17 | K6-06 | 페이지·서버 동작마다 권한 수준을 표로 두고 전수 비교 | tests/page-guard.test.ts |
+| 2026-12-17 | K6-07, K7-02 | 시험 이름·코드 주석의 번호는 이 표에 있어야 한다 | tests/decision-numbers.test.ts |
+| 2026-12-17 | K7-03 | README는 규칙을 다시 적지 않고 이 표의 번호와 코드 함수를 가리킨다. 표·파일 개수 같은 숫자는 적지 않는다 | README.md, tests/decision-numbers.test.ts |
+| 2026-12-17 | K7-04 | 결재 지문에 넣는 따로 둔 페이먼트 내용(body_*)도 verOf처럼 칸마다 JSON 배열로 읽는다(구분 글자 잇기 없음) | src/lib/repo/payments.ts, tests/fingerprint-join.test.ts |
+| 2026-12-17 | K8-06, G7-04 | CSS에 뒤에서 덮이는 앞 선언을 두지 않는다(묶음 공통 값 뒤 한 선택자만 좁혀 바꾸기만 허용). 화면 계산 값은 고치기 전과 같다 | src/app/globals.css, tests/css-dup.test.ts |
+| 2026-12-17 | K8-07 | 저장 실패 뒤 적던 내용 되살리기는 시간 간격 대신 화면이 바뀔 때마다(MutationObserver) 채우고, 칸이 모두 채워지거나 사용자가 누르면 멈춘다. 화면 코드의 시간 짐작은 허용 목록만 | src/components/FormKeeper.tsx, tests/timer-allowlist.test.ts |
 | 2026-12-17 | K3-08 | 세금 식 바뀜 판단은 이름으로: 페이먼트에 적힌 이름마다 바꾸기 전·뒤 식(이름·옛 이름·기본표 순서로 찾은 것)을 견준다. 이름을 바꾸며 옛 이름으로 새 구분을 만들어도 「바뀜」으로 잡는다 | src/lib/taxFormula.ts(taxCalcChanged), (app)/settings/actions.ts, tests/year-setting.test.ts |
 | 2026-12-17 | K3-09 | 저장된 지급 금액은 서버가 `money.storedAmount`로 읽어 숫자로 넘긴다(화면 부품은 글자를 다시 읽지 않음). 「1,095,000원」「₩1,095,000」도 같은 숫자 | src/lib/payAmount.ts, src/components/TaxMoney.tsx |
 | 2026-12-17 | K3-11 | 계산서 줄 칸의 「비었음」은 JS(readInvoices)와 SQL(invoiceEmptySql)이 같은 규칙: 공백 아닌 글자가 든 원소가 하나도 없음([null]·탭도 빈 것). 발행일만 남은 옛 자료를 읽고 저장해도 발행일이 남는다 | src/lib/invoices.ts, tests/invoice-total.test.ts |
 | 2026-12-17 | K3-12 | 계산서 줄의 「선수금」 표시는 서버가 `advanceFlags`로 정해 넘긴다(부품은 연도를 읽지 않음). 선수금 합(advanceOf)은 표시된 줄 금액 합 | src/lib/carryRules.ts, src/components/InvoiceRows.tsx |
 | 2026-12-17 | K1-04 결정 | 수정 화면 「미발행」은 이월 후보와 같은 기준(그 해 말까지 발행분, 이월됐으면 이월된 해)이고 화면에 기준을 적는다. 해를 모르는 프로젝트는 전체 | src/lib/carryRules.ts(carryGap), (app)/projects/ProjectForm.tsx, (app)/projects/carry/page.tsx |
-| 2026-12-17 | K3-13·14 | 수량·일수 빈칸은 1(countInput). 줄 견적가·차익은 lineAmounts 하나(미리보기 previewAmounts·저장·카드·복사), 합계는 lineTotals와 SQL 짝 lineSumSql. 프로젝트 복사는 견적가를 단가×수량×일수로 다시 계산(옛 줄의 어긋난 견적가를 옮기지 않음). 표에서 고친 줄의 수량·일수를 비우면 이제 0이 아니라 1로 저장(가정) | src/lib/rules.ts, (app)/projects/lineActions.ts, src/lib/repo/{projects,lines,ledger,carry,cards}.ts |
+| 2026-12-17 | K3-13, K3-14 | 수량·일수 빈칸은 1(countInput). 줄 견적가·차익은 lineAmounts 하나(미리보기 previewAmounts·저장·카드·복사), 합계는 lineTotals와 SQL 짝 lineSumSql. 프로젝트 복사는 견적가를 단가×수량×일수로 다시 계산(옛 줄의 어긋난 견적가를 옮기지 않음). 표에서 고친 줄의 수량·일수를 비우면 이제 0이 아니라 1로 저장(가정) | src/lib/rules.ts, (app)/projects/lineActions.ts, src/lib/repo/projects.ts, src/lib/repo/lines.ts, src/lib/repo/ledger.ts, src/lib/repo/carry.ts, src/lib/repo/cards.ts |
 | 2026-12-17 | K3-15 | 해 범위(1990~2100)는 dates.ts 한 곳: 날짜 읽기·년도 칸·이월 상한(2100년 다음 해로는 이월 안 됨)·카드 사용일 해·가져오기 번호 판단이 같이 쓴다. 프로젝트의 해 SQL은 번호 앞 탭도 지운다 | src/lib/dates.ts(yearOfDate·yearOfDateSql), src/lib/repo/extraTables.ts, src/lib/settingsRules.ts, src/lib/repo/cards.ts, scripts/syncMerge.ts |
 | 2026-12-17 | K3-16 | 반려 메일 금액·날짜는 화면 표기(won·showDate), 설정 화면 해는 kstYear, 계산서·카드 금액 상한은 money.ts 상수(MAX_INVOICE·MAX_CARD) | src/lib/mail.ts, (app)/settings/page.tsx, (app)/projects/actions.ts, (app)/cards/actions.ts |
 | 2026-12-17 | K2-06 | 확정 공급가·세액(app_payment_amount)에 저장할 때의 지급 금액·세금 구분을 같이 적는다(sql/024, 이미 있는 줄은 지금 값으로 채움 — 가정). 지금 페이먼트와 다르면 읽지 않고(paymentAmount) 가져온 뒤 정리에서 지운다. 판단은 paymentTables.amountMatchSql 하나 | sql/024_payment_amount_match.sql, src/lib/repo/payments.ts, scripts/syncMerge.ts, tests/sync-merge.test.ts |
 | 2026-12-17 | K8-02 | 인쇄본은 저장된 업체 이름·계좌 한 묶음만 쓴다. 업체가 바뀐 저장 전 화면에서는 인쇄 단추를 숨기고 「저장한 뒤 인쇄」를 안내 | (app)/payments/request/page.tsx |
-| 2026-12-17 | K6-01·02(돈) | 돈·해 계산의 비켜 가기 금지 표(tests/no-bypass-money.test.ts)와 JS·SQL 짝 시험(tests/money-pairs.test.ts: 줄 합계·줄 견적가·날짜의 해·프로젝트의 해, 계산서 빈 값은 invoice-total) | tests/ |
+| 2026-12-17 | K6-01, K6-02(돈) | 돈·해 계산의 비켜 가기 금지 표(tests/no-bypass-money.test.ts)와 JS·SQL 짝 시험(tests/money-pairs.test.ts: 줄 합계·줄 견적가·날짜의 해·프로젝트의 해, 계산서 빈 값은 invoice-total) | tests/ |

@@ -21,7 +21,7 @@ const RULES: Rule[] = [
     what: "견적가·실행가 합계를 직접 더하기 (rules.lineTotals / lineSumSql 을 쓴다, K3-14)",
     re: /\.reduce\([^\n]*quo_(expect|execute)|SUM\(\s*(COALESCE\()?[\w.]*quo_(expect|execute)/,
     allow: ["src/lib/rules.ts", "src/lib/repo/payments.ts"],
-    why: "repo/payments.ts execSum 은 페이먼트 금액 합계 정리(K3-10, 다른 작업 몫)에서 다룬다",
+    why: "repo/payments.ts execSum 은 페이먼트 금액 합계 정리(결재·상태 갈래 작업 몫)에서 다룬다",
   },
   {
     what: "줄 견적가 식 단가×수량×일수를 다시 적기 (rules.lineAmounts / lineExpectSql, K3-13·14)",

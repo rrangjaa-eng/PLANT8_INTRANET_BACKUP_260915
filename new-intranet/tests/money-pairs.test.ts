@@ -1,12 +1,10 @@
 /**
- * 돈·해 계산의 JS 판과 SQL 판이 같은 답을 내는지 (2026-12-17 공통 코드 빈틈 K3-13·14·15, K6-02).
+ * 돈·해 계산의 JS 판과 SQL 판이 같은 답을 내는지 (2026-12-17 공통 코드 빈틈 K3-13, K3-14, K3-15, K6-02).
  * 앞쪽은 DB 없이 미리보기·서버 계산이 같은지, 뒤쪽은 로컬 DB(옛 덤프를 올린 MySQL 8)의 모든 자료와 끝값으로 두 판을 견준다.
  * DB에 닿지 않으면 DB 시험은 건너뛴다. 만든 자료는 끝에 지운다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
-
+import { dbUp } from "./dbUp";
 import { exec, one, pool, rows } from "@/lib/db";
 import { cardLineSql, countInput, lineAmounts, lineExpectSql, lineSumSql, lineTotals, previewAmounts } from "@/lib/rules";
 import { baseYearOf } from "@/lib/carryRules";
@@ -38,12 +36,7 @@ describe("줄 금액: 미리보기와 서버가 같은 계산 (K3-13)", () => {
 let up = false;
 const made: number[] = [];
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
 });
 afterAll(async () => {
   if (up && made.length) {

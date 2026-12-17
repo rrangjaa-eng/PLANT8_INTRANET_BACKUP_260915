@@ -3,39 +3,131 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * 로그인해야 보는 화면((app) 아래 모든 page.tsx)은 화면마다 스스로 로그인·권한을 확인해야 한다.
- * 화면 틀(layout)의 확인만 믿으면, 틀과 화면이 따로 그려져 로그인하지 않은 요청의 응답에도 화면 자료가 실려 나간다
+ * 로그인해야 보는 화면((app) 아래 모든 page.tsx)과 서버 동작("use server" 파일의 export async function)은
+ * 저마다 스스로 로그인·권한을 확인해야 한다. 화면 틀(layout)의 확인이나 숨긴 단추만 믿으면 자료가 나가거나 요청이 통한다
  * (실제로 업체 등록·클라이언트 등록 화면에서 계좌번호가 나간 적이 있다).
+ *
+ * K6-06: 확인 함수 글자가 「있는지」만 보면 주석 속 글자로도 통과하고, 관리팀 전용 동작에 requireUser 만 남겨도 통과했다.
+ * 그래서 주석을 뺀 코드에서 읽고, 화면·동작마다 「필요한 권한」 표와 견준다. 새 화면·동작을 만들거나 권한을 바꾸면 이 표도 고친다.
+ *   User: 로그인한 직원 누구나(권한은 업무 규칙이 따로 본다) · Mgmt: 경영관리(관리팀·대표) · AdminTeam: 관리팀 계정만
+ *   AdminTeam(안에서): 로그인 확인 뒤 같은 동작 안에서 관리팀이 아니면 오류 문구로 막는다(입력 칸 아래 안내를 보이려고)
  */
+type Level = "User" | "Mgmt" | "AdminTeam" | "AdminTeam(안에서)";
+
+const PAGES: Record<string, Level> = {
+  "cards/[num]/edit": "User",
+  "cards/master": "Mgmt",
+  "cards/new": "User",
+  cards: "User",
+  clients: "User",
+  inbox: "User",
+  ledger: "Mgmt",
+  members: "AdminTeam",
+  partners: "User",
+  payments: "User",
+  "payments/request": "User",
+  profile: "AdminTeam",
+  "projects/[id]/edit": "User",
+  "projects/[id]/lines": "User",
+  "projects/[id]/preview": "User",
+  "projects/[id]/quotation": "User",
+  "projects/carry": "AdminTeam",
+  "projects/new": "User",
+  projects: "User",
+  "settings/audit": "AdminTeam",
+  "settings/categories": "AdminTeam",
+  settings: "AdminTeam",
+  "settings/sync": "AdminTeam",
+};
+
+const ACTIONS: Record<string, Level> = {
+  "cards/actions saveCardUse": "User",
+  "cards/actions removeCardUse": "User",
+  "cards/master/actions saveCard": "Mgmt",
+  "cards/master/actions removeCard": "Mgmt",
+  "cards/master/actions toggleCard": "Mgmt",
+  "clients/actions saveClient": "User",
+  "clients/actions removeClient": "User",
+  "ledger/actions addLedger": "AdminTeam(안에서)",
+  "ledger/actions saveLedgerAll": "AdminTeam(안에서)",
+  "ledger/actions removeLedger": "AdminTeam(안에서)",
+  "members/actions saveMember": "AdminTeam",
+  "members/actions removeMember": "AdminTeam",
+  "partners/actions savePartner": "User",
+  "partners/actions removePartner": "User",
+  "payments/actions savePaymentAction": "User",
+  "payments/actions decidePayment": "User",
+  "payments/actions removePayment": "User",
+  "payments/actions savePayDue": "AdminTeam(안에서)", // 지급예정일은 관리팀만
+  "profile/actions saveProfile": "AdminTeam",
+  "projects/actions saveProject": "User",
+  "projects/actions projectApprove": "User",
+  "projects/actions removeProject": "User",
+  "projects/actions copyProjectAction": "User",
+  "projects/carryActions carryDecide": "AdminTeam(안에서)",
+  "projects/lineActions addQuoteLines": "User",
+  "projects/lineActions addLineRow": "User",
+  "projects/lineActions saveLinesBulk": "User",
+  "projects/lineActions saveLineRow": "User",
+  "projects/lineActions fixCompany": "User",
+  "projects/lineActions removeLine": "User",
+  "settings/actions saveSettingsAction": "AdminTeam",
+  "settings/actions testMailAction": "AdminTeam",
+  "settings/actions renameTeamAction": "AdminTeam",
+  "settings/categories/actions addCate1": "AdminTeam",
+  "settings/categories/actions renameCate1Action": "AdminTeam",
+  "settings/categories/actions removeCate1": "AdminTeam",
+  "settings/categories/actions addCate2": "AdminTeam",
+  "settings/categories/actions saveCate2": "AdminTeam",
+  "settings/categories/actions removeCate2": "AdminTeam",
+  "settings/categories/actions toggleCate": "AdminTeam",
+  "settings/sync/actions requestCutoverAction": "AdminTeam",
+  "settings/sync/actions cancelCutoverAction": "AdminTeam",
+};
+
 const walk = (dir: string): string[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+/** 주석을 뺀 코드 (글자 안의 // 는 남긴다: 앞이 : " ' ` 이면 주석으로 보지 않음) */
+const code = (f: string) => fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+/** 본문이 어떤 권한으로 막는가. helpers: 같은 파일의 확인 도우미(이름 → 본문) */
+function levelOf(body: string, helpers: Record<string, string> = {}): Level | null {
+  const bodies = [body, ...Object.entries(helpers).filter(([h]) => new RegExp(`(await|return) ${h}\\(`).test(body)).map(([, b]) => b)];
+  const all = bodies.join("\n");
+  const req = [...all.matchAll(/(?:await|return) require(User|Mgmt|AdminTeam)\(\)/g)].map((m) => m[1] as "User" | "Mgmt" | "AdminTeam");
+  if (!req.length) return null;
+  if (req.includes("AdminTeam")) return "AdminTeam";
+  if (req.includes("Mgmt")) return "Mgmt";
+  return /if \(!isAdminTeam\(me\)\) throw /.test(all) ? "AdminTeam(안에서)" : "User";
+}
 
 describe("화면마다 로그인·권한 확인", () => {
-  const pages = walk("src/app/(app)").filter((f) => path.basename(f) === "page.tsx");
-  it("화면을 찾았다", () => expect(pages.length).toBeGreaterThan(10));
-  for (const f of pages)
-    it(f, () => expect(fs.readFileSync(f, "utf8")).toMatch(/await require(User|Mgmt|AdminTeam)\(\)/));
+  const base = path.join("src", "app", "(app)");
+  const pages = walk(base).filter((f) => path.basename(f) === "page.tsx");
+  const got = Object.fromEntries(pages.map((f) => [path.relative(base, path.dirname(f)).split(path.sep).join("/") || ".", levelOf(code(f))]));
+  it("모든 화면이 표에 있고 표의 권한으로 막는다", () => {
+    expect(pages.length).toBeGreaterThan(10);
+    expect(got).toEqual(PAGES);
+  });
 });
 
-/**
- * 서버 동작("use server" 파일의 export async function)도 화면과 같다: 화면이 단추를 숨겨도 요청은 직접 보낼 수 있으므로
- * 동작마다 스스로 로그인·권한을 확인해야 한다. 다음 함수 전까지를 그 동작의 본문으로 본다.
- */
 describe("서버 동작마다 로그인·권한 확인", () => {
   // 이름이 actions.ts 가 아니어도(lineActions·carryActions 등) "use server" 파일이면 모두 본다
   // 로그인 화면의 동작(로그인·로그아웃)은 로그인 전에 부르는 것이라 뺀다
-  const files = walk("src/app").filter((f) => !f.startsWith(path.join("src/app", "login")) && /\.tsx?$/.test(f) && /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use server["']/.test(fs.readFileSync(f, "utf8")));
-  const acts = files.flatMap((f) => {
-    const parts = fs.readFileSync(f, "utf8").split(/^(?=(?:export )?async function )/m);
-    // 같은 파일 안에서 먼저 확인하는 도우미(예: ledger의 gate)를 부르는 것도 확인으로 친다
-    const helpers = parts
-      .filter((x) => x.startsWith("async function ") && /await require(User|Mgmt|AdminTeam)\(\)/.test(x))
-      .map((x) => x.match(/^async function (\w+)/)![1]);
-    const ok = new RegExp(`(await|return) (require(User|Mgmt|AdminTeam)${helpers.map((h) => `|${h}`).join("")})\\(`);
-    return parts
-      .filter((x) => x.startsWith("export async function "))
-      .map((body) => ({ name: `${f} ${body.match(/^export async function (\w+)/)![1]}`, body, ok }));
+  const base = path.join("src", "app", "(app)");
+  const files = walk("src/app").filter((f) => !f.startsWith(path.join("src/app", "login")) && /\.tsx?$/.test(f) && /^\s*["']use server["']/.test(code(f)));
+  const got: Record<string, Level | null> = {};
+  for (const f of files) {
+    const parts = code(f).split(/^(?=(?:export )?async function )/m);
+    const helpers = Object.fromEntries(parts.filter((x) => x.startsWith("async function ")).map((x) => [x.match(/^async function (\w+)/)![1], x]));
+    const name = path.relative(base, f).replace(/\.tsx?$/, "").split(path.sep).join("/");
+    for (const body of parts.filter((x) => x.startsWith("export async function "))) got[`${name} ${body.match(/^export async function (\w+)/)![1]}`] = levelOf(body, helpers);
+  }
+  it("모든 동작이 표에 있고 표의 권한으로 막는다", () => {
+    expect(Object.keys(got).length).toBeGreaterThan(30);
+    expect(got).toEqual(ACTIONS);
   });
-  it("서버 동작을 찾았다", () => expect(acts.length).toBeGreaterThan(30));
-  for (const a of acts) it(a.name, () => expect(a.body).toMatch(a.ok));
+  it("주석 속 확인 글자는 확인으로 치지 않는다", () => {
+    expect(levelOf("export async function x() {\n  // await requireUser()\n}".replace(/(^|[^:"'`])\/\/.*$/gm, "$1"))).toBeNull();
+    expect(levelOf("export async function x() {\n  const me = await requireUser();\n  if (!isAdminTeam(me)) throw new FormError('x');\n}")).toBe("AdminTeam(안에서)");
+  });
 });

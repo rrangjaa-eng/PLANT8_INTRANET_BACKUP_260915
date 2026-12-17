@@ -20,6 +20,7 @@ import fs from "node:fs";
 import mysql from "mysql2/promise";
 import { KEEP_OLD_ON_CUTOVER } from "../src/lib/paymentTables";
 import type { OriginTable } from "../src/lib/origin";
+import { connectionOptions } from "../src/lib/db";
 
 /** 버킷 안 이름(이 한 곳. 셸 스크립트가 이 줄을 그대로 읽으므로 꼴을 바꾸지 않는다). 버킷 보관 기간은 폴더로 정하고 cafe24/는 지우지 않는다(G5-10).
  * 끝의 .keep은 예전에 이름 끝으로 지우던 규칙을 피하던 흔적으로 지금은 뜻이 없다. 운영 버킷에 이 이름으로 올라가 있어 그대로 둔다 */
@@ -50,18 +51,8 @@ const UNITS: { tbl: OriginTable; temp: string; k: string; base: string | null; m
 const PAY = "QUOTATION_PAYMENT";
 
 function connect() {
-  return mysql.createConnection({
-    socketPath: process.env.DB_SOCKET || undefined,
-    host: process.env.DB_SOCKET ? undefined : process.env.DB_HOST || "127.0.0.1",
-    port: process.env.DB_SOCKET ? undefined : Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME,
-    charset: "utf8mb4",
-    multipleStatements: true,
-    supportBigNumbers: true,
-    bigNumberStrings: true,
-  });
+  // 접속 설정은 db.ts 한 곳(K4-04)
+  return mysql.createConnection(connectionOptions({ multipleStatements: true, supportBigNumbers: true, bigNumberStrings: true }));
 }
 const num = async (c: mysql.Connection, sql: string, params: unknown[] = []) =>
   Number(((await c.query(sql, params))[0] as { n: unknown }[])[0]?.n ?? 0);

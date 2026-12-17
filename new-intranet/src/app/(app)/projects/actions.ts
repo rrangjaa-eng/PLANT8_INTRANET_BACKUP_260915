@@ -6,7 +6,7 @@ import { all, checkLen, FormError, intOf, num, qs, safePath, str, text, withMsg 
 import { checkVer, firstTime, run } from "@/lib/action";
 import { cmpYmd, dotOf, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
 import { MAX_INVOICE, MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
-import { isAdminTeam, isMgmt, teamName, teamOfSubteam, type Member } from "@/lib/roles";
+import { commonValue, isAdminTeam, isMgmt, sameId, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
@@ -29,21 +29,20 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
   if (!client) throw new FormError("등록된 클라이언트를 골라 주세요. 목록에 없으면 「클라이언트 등록」에서 먼저 등록합니다.");
 
   // 팀: 경영관리만 고를 수 있다. 다른 사람은 자기 팀으로 고정(잘못 골라 내 목록에서 사라지는 일을 막는다).
-  let team: string, subteam: string;
+  let subteam: string;
   if (isMgmt(me)) {
-    subteam = str(fd, "subteam", 45);
-    const allowed = new Set<string>([...(await activeSubteams()), ...allSubteamsOf(await getSettings()), cur?.subteam ?? ""]);
-    if (!subteam || !allowed.has(subteam)) throw new FormError("담당 팀을 골라 주세요.");
-    team = cur && (cur.subteam ?? "") === subteam && cur.team ? cur.team : teamOfSubteam(subteam);
+    subteam = teamName(str(fd, "subteam", 45));
+    // 고를 수 있는 팀은 고르는 칸(ProjectForm teamChoices)과 같은 규칙: 같은 팀(sameName)이면 글자 모양이 달라도 받는다
+    const allowed = [...(await activeSubteams()), ...allSubteamsOf(await getSettings()), cur?.subteam];
+    if (!subteam || !allowed.some((t) => sameName(t, subteam))) throw new FormError("담당 팀을 골라 주세요.");
   } else if (cur) {
-    team = cur.team ?? "";
-    subteam = cur.subteam ?? "";
+    subteam = teamName(cur.subteam);
   } else {
-    // 국은 팀에서 계산한다 (권한은 팀 칸 하나: roles.roleOf). 계정의 국 칸은 보지 않는다
     subteam = teamName(me.neo_subteam);
-    team = teamOfSubteam(subteam);
     if (!subteam) throw new FormError("내 계정에 소속 팀이 없어 프로젝트를 등록할 수 없습니다. 경영관리에 팀 지정을 요청해 주세요.");
   }
+  // 국은 늘 팀에서 계산해 적는다(결정 161, K2-02). 옛 국 칸 값은 이어 쓰지 않는다(권한은 팀 칸 하나: roles.roleOf)
+  const team = teamOfSubteam(subteam);
 
   // 행사명 칸에 [26001]을 같이 적었으면 번호와 이름을 나눠 받는다
   // 고칠 때는 옛 3자리 번호([131])도 번호로 본다
@@ -86,7 +85,7 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     // PO 「없음」이면 번호를 남기지 않는다 (PO번호 검색에 잘못 걸리지 않게)
     po_number: poGbn === "Y" ? text(fd, "po_number", 45, "PO 번호") : "",
     description: text(fd, "description", 5000, "설명"),
-    common_project: str(fd, "common_project") === "common" ? "common" : "team",
+    common_project: commonValue(str(fd, "common_project")),
     code,
   };
 }
@@ -201,7 +200,7 @@ export async function projectApprove(fd: FormData) {
     const ok =
       action === "ceoCancel"
         ? await resetProjectFlags(proNum, me)
-        : await setProjectFlag(proNum, STEP[action], me, action === "manager" && leader === me.neo_id, str(fd, "_seen", 40));
+        : await setProjectFlag(proNum, STEP[action], me, action === "manager" && sameId(leader, me.neo_id), str(fd, "_seen", 40));
     if (!ok) redirect(withMsg(back, "이미 처리됐거나 그사이 앞 단계 승인이 바뀌었습니다. 화면을 새로 불러왔습니다."));
     redirect(withMsg(back, action === "ceoCancel" ? "승인을 취소했습니다. 담당 승인요청부터 다시 진행합니다." : action === "manager" ? "승인요청했습니다." : "승인했습니다."));
   }, "/projects");

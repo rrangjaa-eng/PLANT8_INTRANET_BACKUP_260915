@@ -3,8 +3,7 @@
  * DB에 닿지 않으면 건너뛴다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import type { Member } from "@/lib/roles";
@@ -30,12 +29,8 @@ let up = false;
 let proNum = 0;
 const extra: number[] = [];
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
   // 결재는 「지금 팀장」만 한다(작성자 팀의 팀장을 직원 표에서 찾는다). 시험용 직원·팀장을 직원 표에 넣어 둔다.
   // 팀은 시험 전용 이름이라 실제 팀장(기획1팀 등)과 섞이지 않는다.
   if (up) {

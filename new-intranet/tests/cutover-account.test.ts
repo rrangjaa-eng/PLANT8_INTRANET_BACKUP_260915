@@ -3,14 +3,14 @@
  * 시험용 DB 두 개(지금 DB·지난 가져오기 기준)를 만들어 돌리고 끝에 지운다. DB에 닿지 않으면 건너뛴다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import mysql from "mysql2/promise";
+import { dbUp } from "./dbUp";
 const LIVE = "__t_cut_live";
 const BASE = "__t_cut_base";
 process.env.DB_NAME = LIVE;
 
 import type { PoolConnection } from "mysql2/promise";
-import { pool } from "@/lib/db";
+import { connectionOptions, pool } from "@/lib/db";
 import { createTableSql } from "@/lib/schema";
 import { carryPartnerAccounts, keepPartnerAccounts, clearPasswordNotes, notePasswordApplied, notePasswordsBefore, notePasswordsMissing, passwordsChangedSince } from "../scripts/sync-job";
 
@@ -19,23 +19,15 @@ let up = false;
 const run = (sql: string, p: unknown[] = []) => c!.query(sql, p);
 
 beforeAll(async () => {
-  try {
-    const admin = await (await import("mysql2/promise")).createConnection({
-      host: process.env.DB_HOST || "127.0.0.1",
-      port: Number(process.env.DB_PORT || 3306),
-      user: process.env.DB_USER,
-      password: process.env.DB_PASSWORD,
-    });
-    for (const d of [LIVE, BASE]) {
-      await admin.query(`DROP DATABASE IF EXISTS \`${d}\``);
-      await admin.query(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
-    }
-    await admin.end();
-    c = await pool().getConnection();
-    up = true;
-  } catch {
-    up = false;
+  up = await dbUp();
+  if (!up) return;
+  const admin = await mysql.createConnection(connectionOptions({ database: undefined }));
+  for (const d of [LIVE, BASE]) {
+    await admin.query(`DROP DATABASE IF EXISTS \`${d}\``);
+    await admin.query(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
   }
+  await admin.end();
+  c = await pool().getConnection();
 });
 afterAll(async () => {
   if (up) for (const d of [LIVE, BASE]) await run(`DROP DATABASE IF EXISTS \`${d}\``);

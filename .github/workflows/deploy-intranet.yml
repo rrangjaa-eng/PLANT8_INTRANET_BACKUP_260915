@@ -32,21 +32,23 @@ jobs:
         image: mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: ci-root
-          MYSQL_USER: intranet
-          MYSQL_PASSWORD: ci-test
         ports: ["3306:3306"]
         options: >-
           --health-cmd="mysqladmin ping -h127.0.0.1 -uroot -pci-root"
           --health-interval=5s --health-timeout=5s --health-retries=30
+    # DB 이름·접속 계정 이름은 배포 설정 한 곳(deploy/config.env)에서 읽는다(K4-05). 비밀번호는 이 시험 DB 전용
     env:
       DB_HOST: 127.0.0.1
       DB_PORT: "3306"
-      DB_USER: intranet
       DB_PASSWORD: ci-test
-      DB_NAME: PLANT8_INTRANET
     steps:
-      # 저장소의 큰 백업 파일(LFS)은 받지 않는다(기본값). 아래에서 시험용 백업 하나만 받는다
+      # 저장소의 큰 백업 파일(LFS)은 받지 않는다(기본값). 아래에서 시험용 백업 하나만 받는다.
+      # 커밋 기록은 모두 받는다: 이미 돈 sql 파일을 고치지 않았는지 main 과 견준다(tests/schema-lock.test.ts, K4-03)
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 배포 설정 읽기(DB 이름·계정)
+        run: sed -n -e 's/^DB=\([^[:space:]]*\)$/DB_NAME=\1/p' -e 's/^DB_USER=\([^[:space:]]*\)$/DB_USER=\1/p' deploy/config.env >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -74,7 +76,7 @@ jobs:
           set -o pipefail
           head -c 100 ../db_backup_260915.sql | grep -q "MySQL dump" || { echo "백업 파일이 LFS 안내 파일입니다(내용을 못 받음)."; exit 1; }
           mysql -h127.0.0.1 -uroot -pci-root < ../db_backup_260915.sql
-          mysql -h127.0.0.1 -uroot -pci-root -e "GRANT ALL ON *.* TO 'intranet'@'%'; FLUSH PRIVILEGES;"
+          mysql -h127.0.0.1 -uroot -pci-root -e "CREATE USER IF NOT EXISTS '${DB_USER}'@'%' IDENTIFIED BY '${DB_PASSWORD}'; GRANT ALL ON *.* TO '${DB_USER}'@'%'; FLUSH PRIVILEGES;"
           npm run db:migrate
       # DB가 있으므로 DB 시험도 모두 돈다. 하나라도 건너뛰면 실패로 본다(관문이 조용히 비지 않게)
       - name: 자동 시험
@@ -108,13 +110,13 @@ jobs:
 
       # 배포 설정 한 곳(deploy/config.env)을 다음 단계들의 환경 변수로 읽는다
       - name: 배포 설정 읽기
-        run: grep -E '^[A-Z_]+=[^[:space:]]+$' new-intranet/deploy/config.env >> "$GITHUB_ENV"
+        run: grep -E '^[A-Z0-9_]+=[^[:space:]]+$' new-intranet/deploy/config.env >> "$GITHUB_ENV"
 
       - name: Google Cloud 로그인(키 파일 없이)
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: projects/${{ env.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github/providers/intranet-repo
-          service_account: intranet-github-deploy@${{ env.PROJECT_ID }}.iam.gserviceaccount.com
+          workload_identity_provider: projects/${{ env.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/${{ env.WIF_POOL }}/providers/${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_SA_NAME }}@${{ env.PROJECT_ID }}.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v2
 
       - name: 이미지 빌드·올리기
