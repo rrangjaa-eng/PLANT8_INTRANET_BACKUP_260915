@@ -23,6 +23,7 @@ import { getMemberById } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { PaymentButtons } from "@/components/PaymentButtons";
 import { PrintButton, PrintUnsaved, UnsavedPage } from "@/components/PrintButton";
+import { PrintSeen } from "@/components/PrintSeen";
 import { PaymentPrint } from "@/components/PaymentPrint";
 import { PopClose } from "@/components/Pop";
 import { ConfirmButton } from "@/components/Confirm";
@@ -30,7 +31,7 @@ import { PayeeFields } from "@/components/PayeeFields";
 import { Once } from "@/components/Once";
 import { getSettings } from "@/lib/settings";
 import { taxSaveBlock } from "@/lib/settingsRules";
-import { savePayDue, savePaymentAction } from "../actions";
+import { notePaymentPrint, savePayDue, savePaymentAction } from "../actions";
 import { josa } from "@/lib/josa";
 import { ACCOUNT_DIFF } from "@/components/AccountDiff";
 import { ListLink } from "@/components/ListLink";
@@ -187,6 +188,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           {/* 인쇄 문서는 저장된 요청서로 만든다. 새로 쓰는 중에는 저장된 것이 없어 단추를 두지 않는다.
               칸을 고쳤거나 줄 실행가·업체가 바뀌어 다시 채운 화면은 「저장 뒤 인쇄」로 막힌다(K8-02 → 다른 분야 X-01 lib/unsaved) */}
           {existing && <PrintButton />}
+          {existing && <PrintSeen note={notePaymentPrint.bind(null, existing.num)} />}
           <Link className="btn pop-hide" href={linesPage}>실행가·페이먼트 등록</Link>
           <ListLink className="btn pop-hide" base="/payments">페이먼트 목록</ListLink>
           <PopClose />

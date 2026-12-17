@@ -5,6 +5,7 @@ import type { Connection, Pool, PoolConnection } from "mysql2/promise";
 import { rebuildPaymentLines } from "./repo/paymentLines";
 import { ensureCutoverConstraints } from "./constraints";
 import { nowKst } from "./dates";
+import { maskStoredAccounts } from "./audit";
 
 /**
  * 새 표(app_*) 만들기·바꾸기(마이그레이션). 정의는 sql/ 폴더 한 곳에만 둔다.
@@ -20,6 +21,18 @@ import { nowKst } from "./dates";
  */
 export const sqlDir = () => process.env.SQL_DIR || path.join(process.cwd(), "sql");
 const LEDGER_FILE = "000_app_migration.sql";
+
+/**
+ * 자료 고치기 한 번(sql 로 쓰기 어려운 것). sql 파일 다음에 차례로 한 번씩만 돌고, app_migration 에 이름(data/…)으로 적는다.
+ * 이미 돈 것은 고치지 말고 새 이름으로 더한다. sha 칸은 이름의 지문(sql 파일 지문 검사와는 상관없다).
+ */
+export const DATA_STEPS: { name: string; run: (c: Queryable, log: (m: string) => void) => Promise<void> }[] = [
+  {
+    // 2026-12-17 사용자 결정(다른 분야 V-04): 이미 적힌 변경 기록의 계좌번호도 끝 4자리만 남긴다
+    name: "data/2026-12-17-audit-mask-accounts",
+    run: async (c, log) => log(`변경 기록 계좌 가림: ${await maskStoredAccounts(c)}건`),
+  },
+];
 
 export function schemaFiles(dir = sqlDir()): { file: string; statements: string[] }[] {
   return fs
@@ -96,6 +109,12 @@ export async function applySchema(db: Queryable, log: (m: string) => void = () =
         await run("INSERT INTO app_migration (file, applied_at) VALUES (?, ?)", [f.file, nowKst()]);
         ran.push(f.file);
         log(`적용: ${f.file}`);
+      }
+      for (const step of DATA_STEPS) {
+        if (done.has(step.name)) continue;
+        await step.run(conn, log);
+        await run("INSERT INTO app_migration (file, applied_at, sha) VALUES (?, ?, ?)", [step.name, nowKst(), crypto.createHash("sha256").update(step.name).digest("hex")]);
+        ran.push(step.name);
       }
       if (await hasSha())
         for (const [file, sha] of shaOf) if (file !== LEDGER_FILE) await run("UPDATE app_migration SET sha = ? WHERE file = ? AND sha IS NULL", [sha, file]);

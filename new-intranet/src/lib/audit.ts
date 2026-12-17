@@ -2,9 +2,16 @@
  * 변경 기록. 저장 처리(서버)에서 누가·언제·무엇을·어떻게 바꿨는지 app_audit_log 에 남긴다.
  * 옛 인트라넷에는 이런 기록이 없어 누가 지웠는지·고쳤는지 알 길이 없었다.
  * 기록을 남기지 못해도 본래 저장은 그대로 끝나게 한다(오류는 서버 로그에만).
+ *
+ * 남기는 규칙 (2026-12-17 사용자 결정, 다른 분야 B-04·V-03·V-04):
+ *   - 비밀번호 칸은 값을 남기지 않는다(SECRET). 계좌 칸(이름에 account 가 들어간 칸)은 숫자 끝 4자리만 남긴다(maskAccountNo).
+ *   - 지운 자료는 잘리지 않게 통째로 남긴다(기록만으로 되살릴 수 있게). 추가·수정은 화면에 보일 만큼(MAX_VALUE)만.
+ *   - 계좌가 보이는 화면(업체 목록·업체 수정)을 열거나 페이먼트를 인쇄하면 「열람」으로 남긴다(auditView).
+ *   - 보관: 열람은 1년, 그 밖의 기록은 5년. 지난 것은 로그인할 때 지운다(pruneAudit, KEEP).
  */
 import { exec, nowKst, one, rows, type Db, pool } from "./db";
 import { likeOf, orderSql, type Sort } from "./sort";
+import { maskAccountNo } from "./bankAccount";
 
 export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "login";
 type Actor = { neo_id: string; neo_name?: string | null };
@@ -15,12 +22,17 @@ const SECRET = new Set(["neo_pass", "pass_hash", "smtpPass", "pass"]);
 /** 전후 비교에서 빼는 칸: 저장할 때마다 바뀌는 시각 등 */
 const NOISE = new Set(["app_date", "modi_date", "enter_date", "updated_at", "write_date", "wdate"]);
 const MAX_VALUE = 500;
+/** 계좌 칸: 업체 account_number, 페이먼트 pay_account·body_account, 나눈 계좌 account_no 등. 새 칸도 이름에 account 가 있으면 저절로 가린다 */
+export const isAccountKey = (k: string) => /account/i.test(k);
+/** 열람 기록 이름 */
+export const VIEW_ACTION = "열람";
+/** 보관 기간(년). 열람만 1년, 나머지 기록은 5년 */
+export const KEEP = { viewYears: 1, otherYears: 5 } as const;
 
 const full = (v: unknown): string => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v)).trim();
-const show = (v: unknown): string => {
-  const s = full(v);
-  return s.length > MAX_VALUE ? s.slice(0, MAX_VALUE) + "…" : s;
-};
+const cut = (s: string) => (s.length > MAX_VALUE ? s.slice(0, MAX_VALUE) + "…" : s);
+/** 기록에 적을 값: 계좌 칸은 끝 4자리만 */
+const safe = (k: string, s: string) => (isAccountKey(k) ? maskAccountNo(s) : s);
 
 /** 바뀐 칸만: { 칸: [전, 후] } */
 export function diffRows(before: RowLike, after: RowLike): Record<string, [string, string]> {
@@ -31,21 +43,67 @@ export function diffRows(before: RowLike, after: RowLike): Record<string, [strin
     if (NOISE.has(k)) continue;
     // 비교는 전체 글자로 한다 (보여 줄 때만 줄인다). 줄인 앞부분이 같으면 뒤쪽이 바뀐 것이다
     if (full(b[k]) === full(a[k])) continue;
-    const x = show(b[k]).trim(), y = show(a[k]).trim();
-    out[k] = SECRET.has(k) ? ["(가림)", "(바꿈)"] : [x, x === y ? `${y} (${MAX_VALUE}자 뒤쪽이 바뀜)` : y];
+    if (SECRET.has(k)) {
+      out[k] = ["(가림)", "(바꿈)"];
+      continue;
+    }
+    const x = cut(safe(k, full(b[k]))), y = cut(safe(k, full(a[k])));
+    out[k] = [x, x !== y ? y : isAccountKey(k) ? `${y} (가린 자리가 바뀜)` : `${y} (${MAX_VALUE}자 뒤쪽이 바뀜)`];
   }
   return out;
 }
 
-/** 값이 있는 칸만: { 칸: 값 } (추가·삭제 때 그 자료의 내용) */
-export function valuesOf(row: RowLike): Record<string, string> {
+/** 값이 있는 칸만: { 칸: 값 } (추가·삭제 때 그 자료의 내용). whole: 자르지 않는다(지운 자료) */
+export function valuesOf(row: RowLike, whole = false): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries((row ?? {}) as Record<string, unknown>)) {
     if (SECRET.has(k) || NOISE.has(k)) continue;
-    const s = show(v).trim();
-    if (s) out[k] = s;
+    const s = safe(k, full(v));
+    if (s) out[k] = whole ? s : cut(s);
   }
   return out;
+}
+
+/**
+ * 이미 적힌 기록 한 건의 계좌 칸을 가린다(규칙이 생기기 전 기록, 2026-12-17 사용자 결정: 기존 기록도 가림).
+ * 바뀐 것이 없으면 null. maskStoredAccounts 가 한 번 돌린다.
+ */
+export function maskDetail(detail: string | null): string | null {
+  if (!detail) return null;
+  let d: { changes?: Record<string, [string, string]>; values?: Record<string, string> };
+  try {
+    d = JSON.parse(detail);
+  } catch {
+    return null;
+  }
+  if (!d || typeof d !== "object") return null;
+  let hit = false;
+  for (const [k, pair] of Object.entries(d.changes ?? {}))
+    if (isAccountKey(k) && Array.isArray(pair)) {
+      const next = pair.map((x) => maskAccountNo(String(x ?? ""))) as [string, string];
+      if (next[0] !== pair[0] || next[1] !== pair[1]) (d.changes![k] = next, hit = true);
+    }
+  for (const [k, v] of Object.entries(d.values ?? {}))
+    if (isAccountKey(k) && typeof v === "string" && maskAccountNo(v) !== v) (d.values![k] = maskAccountNo(v), hit = true);
+  return hit ? JSON.stringify(d) : null;
+}
+
+type Raw = { query: (sql: string, params?: unknown[]) => Promise<unknown> };
+/** 이미 적힌 기록 전부의 계좌 칸을 가린다. 돌려주는 값 = 고친 건수. 표 맞추기(schema DATA_STEPS)가 한 번만 부른다 */
+export async function maskStoredAccounts(c: Raw): Promise<number> {
+  let last = 0, fixed = 0;
+  for (;;) {
+    const [list] = (await c.query(
+      "SELECT id, detail FROM app_audit_log WHERE id > ? AND detail LIKE '%account%' ORDER BY id LIMIT 500",
+      [last],
+    )) as [{ id: number; detail: string | null }[]];
+    if (!list.length) return fixed;
+    for (const r of list) {
+      last = Number(r.id);
+      const next = maskDetail(r.detail);
+      if (next) (await c.query("UPDATE app_audit_log SET detail = ? WHERE id = ?", [next, r.id]), fixed++);
+    }
+  }
 }
 
 export type AuditEntry = {
@@ -72,7 +130,7 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
       if (!Object.keys(changes).length && !e.note) return false;
       detail = { changes };
     } else if (e.after) detail = { values: valuesOf(e.after) };
-    else if (e.before) detail = { values: valuesOf(e.before) };
+    else if (e.before) detail = { values: valuesOf(e.before, true) };
     if (e.note) detail = { ...(detail ?? {}), note: e.note.slice(0, 1000) };
     await exec(
       `INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail)
@@ -103,6 +161,42 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
   }
 }
 
+/** 같은 사람이 같은 것을 이 시간 안에 다시 열면 한 줄로 본다(쪽 넘기기·새로 고침마다 쌓이지 않게) */
+const VIEW_SAME_MIN = 10;
+
+/**
+ * 계좌가 보이는 화면을 열거나 인쇄한 기록(「열람」, 다른 분야 V-03). 1년 보관.
+ * 남기지 못해도 화면은 그대로 보인다(audit 와 같음). 같은 사람·종류·번호·메모가 10분 안에 또 오면 남기지 않는다.
+ */
+export async function auditView(actor: Actor, e: { kind: AuditKind; num?: number | null; pro?: number | null; title: string; note?: string }, db: Db = pool()): Promise<boolean> {
+  try {
+    const now = nowKst();
+    const note = (e.note ?? "").slice(0, 1000);
+    const dup = await one(
+      `SELECT 1 FROM app_audit_log WHERE actor_id = ? AND action = ? AND kind = ? AND target_num <=> ? AND created_at >= DATE_SUB(?, INTERVAL ${VIEW_SAME_MIN} MINUTE)
+         AND detail <=> ? LIMIT 1`,
+      [actor.neo_id || "-", VIEW_ACTION, e.kind, e.num || null, now, note ? JSON.stringify({ note }) : null],
+      db,
+    );
+    if (dup) return false;
+    return await audit(actor, { kind: e.kind, action: VIEW_ACTION, num: e.num, pro: e.pro, title: e.title, note: note || undefined }, db);
+  } catch (err) {
+    console.error("[auditView]", err);
+    return false;
+  }
+}
+
+/**
+ * 보관 기간이 지난 기록을 지운다(KEEP). 돌려주는 값 = 지운 건수. 로그인할 때마다 부른다(지난 것이 없으면 색인만 보고 끝난다).
+ * 한 번에 많이 지우다 로그인이 늦어지지 않게 회마다 2,000건까지만.
+ */
+export async function pruneAudit(db: Db = pool()): Promise<number> {
+  const now = nowKst();
+  const a = await exec(`DELETE FROM app_audit_log WHERE action = ? AND created_at < DATE_SUB(?, INTERVAL ${KEEP.viewYears} YEAR) LIMIT 2000`, [VIEW_ACTION, now], db);
+  const b = await exec(`DELETE FROM app_audit_log WHERE created_at < DATE_SUB(?, INTERVAL ${KEEP.otherYears} YEAR) LIMIT 2000`, [now], db);
+  return a.affectedRows + b.affectedRows;
+}
+
 export type AuditRow = {
   id: number;
   created_at: string;
@@ -118,13 +212,13 @@ export type AuditRow = {
   project_name?: string | null;
 };
 
-export type AuditFilter = { kind?: string; action?: string; actor?: string; q?: string; from?: string; to?: string; pro?: number; num?: number; noLogin?: boolean };
+export type AuditFilter = { kind?: string; action?: string; actor?: string; q?: string; from?: string; to?: string; pro?: number; num?: number; /** 로그인 기록과 열람 기록을 뺀다(변경 기록 화면의 「전체」) */ routineOff?: boolean };
 
 function where(f: AuditFilter) {
   const w: string[] = ["1=1"];
   const p: unknown[] = [];
   if (f.kind) (w.push("kind = ?"), p.push(f.kind));
-  else if (f.noLogin) w.push("kind <> 'login'");
+  else if (f.routineOff) (w.push("kind <> 'login' AND action <> ?"), p.push(VIEW_ACTION));
   if (f.action) (w.push("action = ?"), p.push(f.action));
   if (f.actor) (w.push("actor_id = ?"), p.push(f.actor));
   if (f.pro) (w.push("pro_num = ?"), p.push(f.pro));
