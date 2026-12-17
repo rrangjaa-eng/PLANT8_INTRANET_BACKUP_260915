@@ -8,7 +8,7 @@ import { smtpConfig } from "@/lib/mail";
 import { isMailPort, MAIL_PORTS } from "@/lib/settingsRules";
 import { memberCountBySubteam, roleHolderName } from "@/lib/repo/members";
 import { projectYears } from "@/lib/repo/projects";
-import { recentMailLog, type MailLog } from "@/lib/repo/payments";
+import { recentMailLog } from "@/lib/repo/payments";
 import { Flash } from "@/components/Flash";
 import { REASON_ETC } from "@/lib/reasons";
 import { TaxRulesEditor } from "@/components/TaxRulesEditor";
@@ -41,9 +41,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     memberCountBySubteam(),
     roleHolderName("admin"),
     roleHolderName("ceo"),
-    recentMailLog(8).catch((e): MailLog[] => {
-      console.warn("[settings] 메일 기록을 읽지 못해 빈 목록으로 보입니다", e);
-      return [];
+    // 읽지 못하면 「보낸 메일 없음」과 구분해 화면에 알린다(빈 목록으로 보이지 않게, 2026-12-17 G6-05)
+    recentMailLog(8).catch((e): null => {
+      console.error("[settings] 메일 기록을 읽지 못함", e);
+      return null;
     }),
   ]);
   const smtp = smtpConfig(st);
@@ -236,7 +237,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <small className="muted">저장된 설정으로 한 통 보냅니다. 위 칸을 바꿨다면 먼저 저장해 주세요.</small>
           </span>
         </form>
-        {mailLog.length > 0 && (
+        {mailLog === null && <p className="flash error" style={{ marginTop: 12 }}>메일 발송 기록을 읽지 못했습니다. 잠시 뒤 다시 열어 보고, 계속되면 관리자에게 알려 주세요.</p>}
+        {mailLog && mailLog.length > 0 && (
           <details style={{ marginTop: 12 }} open={mailLog[0].status === "failed"}>
             <summary>최근 메일 발송 기록 {mailLog.length}건</summary>
             <div className="tbl-wrap">

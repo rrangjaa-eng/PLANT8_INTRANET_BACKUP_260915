@@ -23,6 +23,7 @@ import { planImportedCodes, type ImportedRow } from "../src/lib/projectCode";
 import { NATIVE_ID_START, PAYMENT_TABLES } from "../src/lib/paymentTables";
 import { createTableSql } from "../src/lib/schema";
 import { nowKst } from "../src/lib/dates";
+import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
 export { NATIVE_ID_START };
@@ -44,14 +45,15 @@ const UNITS: Record<string, string[][]> = {
 };
 const UNIT_NAME: Record<string, string> = { QUOTATION_LINE: "금액 칸", QUOTATION_PAYMENT: "금액·계좌·결재 칸", fone_project: "계산서 칸" };
 /**
- * "비어 있음"을 여러 모양으로 적는 칸. 예전 인트라넷은 빈 계산서를 NULL·[""]·["",""] 로, 새 인트라넷은 [] 로 적는다.
+ * "비어 있음"을 여러 모양으로 적는 칸. 예전 인트라넷은 빈 계산서를 NULL·[""]·["",""] 로 적는다(새 인트라넷은 NULL, 12-17 전에는 []).
  * 모양만 다른 빈 값은 "새 인트라넷에서 고친 것"으로 보지 않는다(그렇게 보면 예전 인트라넷에서 넣은 계산서를 받지 못한다).
  */
 const EMPTYISH: Record<string, Record<string, (x: string) => string>> = {
   fone_project: {
-    invoice_money: (x) => `(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(${x}, ''), '"', ''), ',', ''), ' ', ''), '[]', '') = '')`,
-    invoice_date: (x) => `(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(${x}, ''), '"', ''), ',', ''), ' ', ''), '[]', '') = '')`,
-    invoice_price: (x) => `(COALESCE(${x}, 0) = 0)`,
+    // 빈 계산서의 모양 규칙은 화면·원장과 같은 한 곳(src/lib/invoices.ts)
+    invoice_money: invoiceEmptySql,
+    invoice_date: invoiceEmptySql,
+    invoice_price: invoiceTotalEmptySql,
   },
 };
 /**

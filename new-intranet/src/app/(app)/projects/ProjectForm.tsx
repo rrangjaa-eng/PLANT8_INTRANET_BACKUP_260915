@@ -2,7 +2,7 @@ import { isAdminTeam, isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject } from "@/lib/rules";
-import { parseInvoices, PROJECT_VER, splitProjectDate, type Project } from "@/lib/repo/projects";
+import { PROJECT_VER, splitProjectDate, type Project } from "@/lib/repo/projects";
 import { activeSubteams } from "@/lib/repo/members";
 import { listCode } from "@/lib/projectCode";
 import { toIso } from "@/lib/dates";
@@ -18,6 +18,7 @@ import { getCarry } from "@/lib/repo/carry";
 import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/money";
 import { ConfirmButton } from "@/components/Confirm";
+import { readInvoices } from "@/lib/invoices";
 import { ListLink } from "@/components/ListLink";
 
 /** 프로젝트 등록·수정 공통 양식 (옛 project/write) */
@@ -29,7 +30,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const end = toIso(d.end);
   // 옛 자료 중 행사일이 비었거나 날짜로 읽을 수 없는 건: 날짜를 고르지 않으면 원래 값을 그대로 둔다
   const oddDate = !!p && !start;
-  const invoices = p ? parseInvoices(p).map((r) => ({ money: r.money, date: toIso(r.date), raw: toIso(r.date) ? "" : r.date })) : [];
+  const inv = p ? readInvoices(p) : null;
+  const invoices = inv ? inv.items.map((r) => ({ money: r.money, date: toIso(r.date), raw: toIso(r.date) ? "" : r.date })) : [];
   const { code, rest } = listCode(p?.project_name);
   const can = !p || canEditProject(me, p);
   // 팀 선택 칸: 지금 직원이 있는 팀만 (없는 팀을 골라 아무도 못 보는 프로젝트가 생기지 않게)
@@ -109,6 +111,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         {mgmt && (
           <fieldset className="wide">
             <legend>계산서 발행 (경영관리만)</legend>
+            {inv?.broken ? <p className="flash error">저장된 계산서 값을 읽을 수 없습니다: 「{inv.raw.slice(0, 200)}」. 아래 칸에 다시 적어 저장해 주세요(저장하면 이 값은 아래 칸 내용으로 바뀝니다).</p> : null}
+            {inv?.fromTotal ? <p className="muted">예전 인트라넷에 줄 없이 합계만 저장된 계산서라 발행일 없는 한 줄로 보였습니다. 발행일을 골라 저장하면 그 줄로 바뀝니다.</p> : null}
             <InvoiceRows rows={invoices} advanceBefore={carriedTo ?? undefined} />
             {p && (
               <div className="inline carry-line">

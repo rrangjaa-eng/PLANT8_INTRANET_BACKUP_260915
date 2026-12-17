@@ -13,7 +13,7 @@ export const CARRY_FROM = 2026;
 
 import { leadingAmount, signedAmount } from "./money";
 import { splitCode } from "./projectCode";
-export { leadingAmount };
+
 
 export type RawInvoice = { money: string; date: string };
 export type Invoice = { amount: number; date: string; year: number | null };

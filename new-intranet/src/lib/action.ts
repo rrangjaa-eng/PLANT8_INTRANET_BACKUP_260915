@@ -21,8 +21,11 @@ export async function comingFrom(fallback: string): Promise<string> {
 
 type DbErr = { errno?: number; code?: string; sqlMessage?: string };
 
-/** DB가 거부한 까닭을 직원이 알아볼 수 있는 말로 */
-export function dbMessage(e: unknown): string {
+/**
+ * DB가 거부한 까닭을 직원이 알아볼 수 있는 말로. 오류 번호(errno)·연결 오류 코드(code)로만 가르고, DB 원문은 보여 주지 않는다
+ * (칸 이름만 원문에서 읽어 붙인다). refilled: 화면을 다시 불러 입력값을 채워 주는 저장인가(run). 표의 줄 저장(reply)은 화면을 그대로 둔다.
+ */
+export function dbMessage(e: unknown, refilled = true): string {
   const d = (e ?? {}) as DbErr;
   const col = /column '([^']+)'/i.exec(d.sqlMessage ?? "")?.[1];
   const at = col ? ` (칸: ${col})` : "";
@@ -43,7 +46,7 @@ export function dbMessage(e: unknown): string {
       return "같은 내용이 이미 등록되어 있습니다.";
   }
   if (["ECONNREFUSED", "PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "ENOENT", "EPIPE"].includes(d.code ?? ""))
-    return "데이터베이스 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요. 입력한 내용은 화면에 다시 채워 두었습니다.";
+    return `데이터베이스 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
   return "저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요. 계속되면 관리자에게 알려 주세요.";
 }
 
@@ -94,7 +97,7 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
     unstable_rethrow(e);
     if (e instanceof FormError) return { ok: false, msg: e.message };
     console.error("[action]", e);
-    return { ok: false, msg: dbMessage(e).replace(" 입력한 내용은 화면에 다시 채워 두었습니다.", "") };
+    return { ok: false, msg: dbMessage(e, false) };
   }
 }
 
@@ -126,7 +129,7 @@ export async function firstTime(fd: FormData): Promise<boolean> {
   try {
     await exec("INSERT INTO app_submit_token (token, created_at) VALUES (?, ?)", [t, nowKst()]);
     claimed.set(fd, t);
-    if (Math.random() < 0.02) await exec("DELETE FROM app_submit_token WHERE created_at < DATE_SUB(?, INTERVAL 2 DAY)", [nowKst()]);
+    // 지난 표 정리는 정해진 주기 작업이 한다(lib/onceTokens.ts)
     return true;
   } catch (e) {
     if ((e as DbErr).errno === 1062) return false;

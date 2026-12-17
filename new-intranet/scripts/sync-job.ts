@@ -21,6 +21,8 @@ import { pool, nowKst } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
 import { setPassword } from "../src/lib/repo/members";
 import { fixImportedSigns } from "../src/lib/repo/payments";
+import { syncPartnerAccounts } from "../src/lib/repo/accounts";
+import { pruneOnceTokens } from "../src/lib/onceTokens";
 import { cateOffOrphanSql, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects } from "./syncMerge";
 import { applyCafe24, CAFE24_OBJECT, checkCafe24 } from "./cafe24";
 import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, recordCutoverDone, releaseCutover, takeCutover } from "../src/lib/cutover";
@@ -198,7 +200,7 @@ async function backup(project: string, instance: string) {
  * carryPartnerAccounts: 옛 표와 구버전 자료를 다시 넣은 뒤에 부른다.
  *  - 이 시스템에서 고친 계좌(떠 둔 raw 가 기준과 다름, 또는 기준에 없는 업체)만 되살리고 예전 한 칸도 그 값으로 맞춘다.
  *  - 고치지 않은 계좌는 되살리지 않는다. 예전 인트라넷에서 그 뒤에 바뀌었으면 덤프 값이 더 새것이고,
- *    나눈 값은 화면이 열릴 때 덤프 값으로 다시 나눈다(accounts.ts syncPartnerAccounts).
+ *    나눈 값은 이 작업 회차 끝(main)에서 덤프 값으로 다시 나눈다(accounts.ts syncPartnerAccounts).
  *  - 시험으로 만들었다 사라진 업체의 값은 치운다.
  */
 async function tableExists(database: string, table: string) {
@@ -412,6 +414,13 @@ async function main() {
   }
   try {
     await work(project, bucket, instance, database);
+    // 가져온 업체 계좌(예전 한 칸)를 은행·계좌번호·예금주로 나눠 적는 곳은 여기 한 곳이다(화면은 읽기만 한다, accounts.ts 머리말).
+    // 바꾼 것만 다루므로 가져올 것이 없던 회차에도 돌려 둔다(전환 뒤 첫 회차 포함)
+    const split = await syncPartnerAccounts();
+    if (split) log(`업체 계좌 나눔: ${split}곳`);
+    // 두 번 눌림 방지 표(app_submit_token)의 지난 줄 정리도 정해진 주기의 이 작업에서 한다(저장 요청 중에 지우지 않는다)
+    const pruned = await pruneOnceTokens();
+    if (pruned) log(`두 번 눌림 방지 표 정리: ${pruned}줄`);
   } finally {
     await lock.end().catch(() => {});
   }

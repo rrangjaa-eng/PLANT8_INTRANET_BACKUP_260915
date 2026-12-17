@@ -9,11 +9,10 @@ import { yearList } from "../settingsRules";
 import { cmpYmd, parseYmd, dotOf, isoOf, toDot } from "../dates";
 import { FormError } from "../form";
 import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
-import { leadingAmount } from "../carryRules";
+import { invoiceRecord, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { NATIVE_ID_START } from "../paymentTables";
 
-export { leadingAmount };
 
 export type Project = {
   pro_num: number;
@@ -286,7 +285,7 @@ const CODE_LOCK = {
 };
 const withCodeLock = <T>(fn: (conn: import("mysql2/promise").PoolConnection) => Promise<T>) => tx(fn, CODE_LOCK);
 
-export type InvoiceItem = { money: string; date: string };
+export type { InvoiceItem };
 
 /** 프로젝트 등록 + 자동 채번 (+ 계산서). 한 트랜잭션이라 계산서 저장이 실패하면 프로젝트도 남지 않는다. */
 export async function insertProject(
@@ -401,33 +400,10 @@ export async function copyProject(src: Project, writer: string, at: string = now
   });
 }
 
-/** 계산서는 경영관리만. 옛 형식 그대로 JSON 배열 문자열(금액은 쉼표, 발행일은 점 형식) + 합계 */
+/** 계산서는 경영관리만. 세 칸을 계산서 규칙(lib/invoices.ts invoiceRecord) 그대로 적는다 */
 export async function updateInvoices(proNum: number, items: InvoiceItem[], db: Db = pool()) {
-  const kept = items.filter((i) => i.money.trim() || i.date.trim());
-  const money = kept.map((i) => i.money.trim());
-  const dates = kept.map((i) => i.date.trim());
-  // 합계에는 맨 앞 숫자만 넣는다. "22,629,017(카결 28,999,000)"처럼 뒤에 메모가 붙은 옛 자료가 있다.
-  const total = money.reduce((s, x) => s + leadingAmount(x), 0);
-  await exec("UPDATE fone_project SET invoice_money = ?, invoice_date = ?, invoice_price = ? WHERE pro_num = ?", [
-    JSON.stringify(money),
-    JSON.stringify(dates),
-    total,
-    proNum,
-  ], db);
-}
-
-export function parseInvoices(p: Pick<Project, "invoice_money" | "invoice_date">) {
-  const arr = (v: string | null) => {
-    try {
-      const x = JSON.parse(v ?? "[]");
-      return Array.isArray(x) ? x.map(String) : [];
-    } catch {
-      return [];
-    }
-  };
-  const money = arr(p.invoice_money);
-  const dates = arr(p.invoice_date);
-  return money.map((mny, i) => ({ money: mny, date: dates[i] ?? "" }));
+  const r = invoiceRecord(items);
+  await exec("UPDATE fone_project SET invoice_money = ?, invoice_date = ?, invoice_price = ? WHERE pro_num = ?", [r.invoice_money, r.invoice_date, r.invoice_price, proNum], db);
 }
 
 export async function childCounts(proNum: number) {

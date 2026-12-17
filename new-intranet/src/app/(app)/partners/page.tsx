@@ -11,7 +11,7 @@ import { DelButton } from "@/components/DelButton";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
-import { partnerAccounts, syncPartnerAccounts } from "@/lib/repo/accounts";
+import { partnerAccounts } from "@/lib/repo/accounts";
 import { BANK_NAMES } from "@/lib/bankAccount";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
@@ -26,7 +26,6 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   const sort = parseSort(q, PARTNER_SORT);
   const sp2 = sortParams(sort);
   const sc: SortCtx = { base: "/partners", params: { q: q.q }, sort };
-  await syncPartnerAccounts(); // 옛 자료·자동 가져오기로 바뀐 업체 계좌를 은행·계좌번호·예금주로 나눠 둔다
   const [list, total] = await Promise.all([listPartners(q.q ?? "", (page - 1) * PER, PER, sort), countPartners(q.q ?? "")]);
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/partners" + qs({ q: q.q, ...sp2, page: lastPage, msg: q.msg, error: q.error }));

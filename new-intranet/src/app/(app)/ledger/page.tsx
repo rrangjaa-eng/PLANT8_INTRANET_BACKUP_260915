@@ -1,3 +1,4 @@
+import { invoiceItems } from "@/lib/invoices";
 import Link from "next/link";
 import { requireMgmt } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
@@ -5,10 +6,10 @@ import { signedAmount, won } from "@/lib/money";
 import { kstTodayDot, kstYear, showDates } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { ledgerCalc, salesByBasis, yearOfDate, type LedgerCalc } from "@/lib/carryRules";
+import { baseYearOf, ledgerCalc, salesByBasis, type LedgerCalc } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { findForLedger, LEDGER_FIND_MAX, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
-import { parseInvoices, projectYears } from "@/lib/repo/projects";
+import { projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { MoneyInput } from "@/components/MoneyInput";
 import { PrintButton } from "@/components/PrintButton";
@@ -25,9 +26,9 @@ const calcOf = (r: LedgerRow, year: number): LedgerCalc =>
   ledgerCalc({
     year,
     projYear: r.proj_year === null ? null : Number(r.proj_year),
-    eventYear: yearOfDate(r.project_edate),
+    eventYear: baseYearOf(r.project_edate, r.project_name),
     carried: r.carry_year !== null,
-    invoices: parseInvoices(r),
+    invoices: invoiceItems(r),
     invoiceTotal: Number(r.invoice_price ?? 0),
     execute: Number(r.execute_total ?? 0),
     sales: r.sales === null ? null : Number(r.sales),
@@ -214,13 +215,13 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
 
 /** 두 기준 매출 탭: 그 해 매출을 행사일 기준과 계산서 발행일 기준으로 나란히 보여 준다. 읽기만 한다 */
 async function BasisTab({ year, years, tabs, q }: { year: number; years: string[]; tabs: React.ReactNode; q: Record<string, string> }) {
-  const basisRows = await listBasis(year);
+  const basisRows = await listBasis();
   const basis = salesByBasis(year, basisRows.map((r) => ({
     pro_num: r.pro_num,
     name: r.project_name,
     projYear: r.proj_year === null ? null : Number(r.proj_year),
-    eventYear: yearOfDate(r.project_edate),
-    invoices: parseInvoices(r),
+    eventYear: baseYearOf(r.project_edate, r.project_name),
+    invoices: invoiceItems(r),
     invoiceTotal: Number(r.invoice_price ?? 0),
   })));
   const basisDiff = basis.issue - basis.event;

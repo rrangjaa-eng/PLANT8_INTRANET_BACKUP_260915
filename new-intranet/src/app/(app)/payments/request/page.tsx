@@ -15,7 +15,7 @@ import { taxCalcBy } from "@/lib/taxFormula";
 import { payGap, requestAmounts } from "@/lib/payAmount";
 import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
-import { accountComplete, partnerAccounts, paymentAccount, registeredAccountCheck, syncPartnerAccounts } from "@/lib/repo/accounts";
+import { accountComplete, partnerAccounts, paymentAccount, registeredAccountCheck } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
 import { dueEditable, execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
 import { partnersByCompany } from "@/lib/repo/masters";
@@ -97,7 +97,6 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 저장해 둔 요청서인데 줄의 업체가 그사이 바뀌었으면, 받을 곳도 새 업체 것으로 다시 고르게 한다
   const companyChanged = !!existing && paymentEditable(existing) && lineCompany.length === 1 && !!lineCompany[0] && lineCompany[0] !== (existing.com_name ?? "").trim();
   const payeeOf = companyChanged ? lineCompany[0] : company;
-  if (!existing || companyChanged) await syncPartnerAccounts();
   const partners = (!existing || companyChanged) && payeeOf ? await partnersByCompany(payeeOf) : [];
   const accs = await partnerAccounts(partners.map((x) => x.num));
   // 은행·계좌번호·예금주가 모두 있는 등록 업체만 지급받을 곳이 된다
