@@ -168,3 +168,4 @@
 | 2026-12-17 | G4-18 | 카드 구분 옛 이름은 KIND_ALIAS 한 표로 읽고 SQL도 kindSql로 같게 본다 | src/lib/repo/cards.ts |
 | 2026-12-17 | G6-02 | 팀 이름(기획실·경영관리 등)은 roles.ts 상수만 쓴다 | src/lib/roles.ts, src/lib/settingsRules.ts, (app)/settings/page.tsx |
 | 2026-12-17 | A 검토 보완 | 넓혀 쓰는 옛 칸(quo_num)은 `applySchema`가 매번 끝에 맞춘다(옛 표를 다시 들이면 기록과 상관없이 원래 폭으로 돌아옴). 기준 덤프 지문은 `state/last-imported-fp.txt`에도 둔다. 「확인함」 시각은 첫 지문 전 시각. 전환 업체 계좌는 지난 기준 이름(base_name)과 같아도 같은 업체로 본다. 예전 판 떠 두기 표가 남아 있으면 020이 새 표로 옮긴다. GitHub 배포 권한 점검은 `deploy/config.env`를 본다 | src/lib/schema.ts, scripts/sync-job.ts, deploy/ec2-sync.sh, sql/020_partner_account_keep.sql, deploy/setup-github-deploy.sh |
+| 2026-12-17 | 결정 | 전환 실행 끝에 옛 값을 한 번 정리한다(승인 칸 Y/N, 페이먼트 상태 대문자, 법카 구분 지금 이름). 가져오기 중엔 하지 않는다 | src/lib/legacyNormalize.ts, scripts/sync-job.ts, tests/legacy-normalize.test.ts |
