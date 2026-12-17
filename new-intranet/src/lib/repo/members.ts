@@ -251,11 +251,6 @@ export async function updateProfile(no: number, name: string) {
   await exec("UPDATE fone_member SET neo_name = ? WHERE neo_no = ?", [name, no]);
 }
 
-/** 지금 그 결재 역할(admin·ceo)인 직원 이름. 없으면 "" (팀장 찾기와 같은 leadersByKey) */
-export async function roleHolderName(role: "admin" | "ceo", db: Db = pool()): Promise<string> {
-  return (await leadersByKey(db)).get(role)?.[0]?.name ?? "";
-}
-
 /**
  * 팀 이름 바꾸기: 팀 이름은 직원·프로젝트·법인카드에 글자로 적혀 있어, 설정의 이름만 바꾸면 옛 이름으로 적힌 자료가
  * "다른 팀 것"이 된다(그 팀 직원·팀장에게 안 보이고 팀장 결재가 건너뛰어진다). 적힌 곳을 한 번에 새 이름으로 바꾼다.

@@ -105,7 +105,7 @@
 | 2026-12-16 | B-07 | 세금 식이 지급 금액을 음수로 만들면 거른다. 공급가가 음수여도 세금을 셈한다 | src/lib/taxFormula.ts |
 | 2026-12-16 | B-08 | 묶인 줄이 지워졌으면 합계를 내지 않는다 | src/lib/repo/payments.ts |
 | 2026-12-16 | B-09 | 법카 사용을 고칠 때도 지울 때와 같은 잠금을 건다 | src/lib/rules.ts |
-| 2026-12-16 | B-10 | 결재란 이름은 화면에서 DB에 쓰지 않고 가져오기 뒤에 굳힌다 | src/lib/repo/payments.ts, scripts/sync-job.ts, tests/audit-1216.test.ts |
+| 2026-12-16 | B-10 | 결재란 이름은 화면에서 DB에 쓰지 않고 가져오기 뒤에 굳힌다(2026-12-17 G5-07로 굳히기 자체를 없앰) | src/lib/repo/payments.ts, scripts/sync-job.ts, tests/audit-1216.test.ts |
 | 2026-12-16 | B-11 | 앞 단계가 그대로일 때만 승인한다. 줄을 고치기 전에 프로젝트를 잠그고 다시 본다 | src/lib/repo/projects.ts, tests/db-flow.test.ts |
 | 2026-12-16 | B-13 | 금액 글자는 처음 나오는 숫자 덩어리만 읽는다 | src/lib/money.ts, src/lib/sort.ts, tests/money.test.ts |
 | 2026-12-16 | B-14 | 손으로 적은 번호의 프로젝트를 지워도 다음 자동 번호가 뛰지 않는다 | src/lib/repo/projects.ts, tests/audit-1216.test.ts |
@@ -134,7 +134,7 @@
 | 2026-12-16 | 검토 12-16 | 멈춘 전환을 다시 예약했다가 취소하거나 실패해도 「멈춤」을 유지한다 | src/lib/cutover.ts |
 | 2026-12-16 | 검토 12-16 | 예전 인트라넷이 업체 계좌를 바꿨으면 나눠 둔 값이 낡은 것으로 보고 다시 나눈다 | src/lib/repo/accounts.ts, scripts/sync-job.ts, tests/cutover-account.test.ts |
 | 2026-12-16 | 검토 12-16 | 팀이 비었으면 팀장이 없는 것으로 본다 | src/lib/repo/payments.ts, src/lib/repo/members.ts |
-| 2026-12-16 | 검토 12-16 | 늦게 난 승인 단계의 이름도 굳힌다. 지급예정일은 승인과 같은 트랜잭션에 저장한다 | src/lib/repo/payments.ts, tests/carry.test.ts |
+| 2026-12-16 | 검토 12-16 | 늦게 난 승인 단계의 이름도 굳힌다(2026-12-17 G5-07로 없앰). 지급예정일은 승인과 같은 트랜잭션에 저장한다 | src/lib/repo/payments.ts, tests/carry.test.ts |
 | 2026-12-16 | 검토 12-16 | 예전 번호의 프로젝트를 지우면 바로 기록한다 | src/lib/repo/projects.ts |
 | 2026-12-16 | 검토 12-16 | 「대표」 팀의 행사 없는 법카 내역은 경영관리만 다룬다 | src/lib/rules.ts |
 | 2026-12-16 | 검토 12-16 | 전환 때 예전 번호에도 맞는 기록(세금 식 전 금액·결재란 이름)은 새 번호 것만 지운다 | src/lib/paymentTables.ts |
@@ -169,3 +169,15 @@
 | 2026-12-17 | G6-02 | 팀 이름(기획실·경영관리 등)은 roles.ts 상수만 쓴다 | src/lib/roles.ts, src/lib/settingsRules.ts, (app)/settings/page.tsx |
 | 2026-12-17 | A 검토 보완 | 넓혀 쓰는 옛 칸(quo_num)은 `applySchema`가 매번 끝에 맞춘다(옛 표를 다시 들이면 기록과 상관없이 원래 폭으로 돌아옴). 기준 덤프 지문은 `state/last-imported-fp.txt`에도 둔다. 「확인함」 시각은 첫 지문 전 시각. 전환 업체 계좌는 지난 기준 이름(base_name)과 같아도 같은 업체로 본다. 예전 판 떠 두기 표가 남아 있으면 020이 새 표로 옮긴다. GitHub 배포 권한 점검은 `deploy/config.env`를 본다 | src/lib/schema.ts, scripts/sync-job.ts, deploy/ec2-sync.sh, sql/020_partner_account_keep.sql, deploy/setup-github-deploy.sh |
 | 2026-12-17 | 결정 | 전환 실행 끝에 옛 값을 한 번 정리한다(승인 칸 Y/N, 페이먼트 상태 대문자, 법카 구분 지금 이름). 가져오기 중엔 하지 않는다 | src/lib/legacyNormalize.ts, scripts/sync-job.ts, tests/legacy-normalize.test.ts |
+| 2026-12-17 | 결정 G4-01 | 관리팀은 지금처럼 팀장보다 먼저 페이먼트를 승인할 수 있다. 관리팀이 먼저 승인해도 대표 승인 전까지 팀장 승인·반려 단추는 남는다. 대표 승인은 팀장·관리팀 승인이 둘 다 난 뒤에만 | src/lib/rules.ts, src/lib/repo/payments.ts, tests/rules.test.ts |
+| 2026-12-17 | 결정 G4-06 | 팀장이 없는 팀의 페이먼트 승인요청은 막는다(다른 팀 팀장에게 넘기지 않음). 프로젝트와 같다 | (app)/payments/actions.ts |
+| 2026-12-17 | 결정 G5-07 | 결재 기록 없이 승인된 단계의 결재란은 「예전 인트라넷 승인」. 지금 역할자 이름이나 설정의 「결재란 이름」으로 짐작하지 않는다(설정 칸 없앰, `app_payment_sign`은 쓰지 않음) | src/lib/repo/payments.ts, (app)/settings/page.tsx, scripts/sync-job.ts |
+| 2026-12-17 | 결정 G1-06 | 공급가와 세액으로 계산한 지급금액이 적힌 지급금액과 다르면 서버가 저장을 막고 안내한다. 세금 식이 깨져 있으면 저장하지 않는다 | src/lib/taxFormula.ts, (app)/payments/actions.ts |
+| 2026-12-17 | 점검 G4-02·04 | 「지금 어느 결재를 기다리는가」를 rules.ts `paymentWaits`(SQL은 `paymentWaitsSql`) 하나로. 단추·결재 대기·목록 결재 구분·지급예정일 권한(`paymentDueEditable`)이 모두 쓴다 | src/lib/rules.ts, src/lib/repo/payments.ts |
+| 2026-12-17 | 점검 G4-03 | 결재 대기 페이먼트는 SQL에서 「내가 지금 승인할 수 있는 건」만 고른다(`mine`). 100건이 넘을 때 전부 다시 읽어 세던 일 없앰 | src/lib/repo/payments.ts, (app)/inbox/load.ts, tests/payment-scope.test.ts |
+| 2026-12-17 | 점검 G4-13 | 그룹페이먼트로 묶을 줄 검사는 rules.ts `groupPickProblem` 하나를 줄 화면(브라우저)·페이먼트 화면·저장이 함께 쓴다 | src/lib/rules.ts, src/components/Pop.tsx, (app)/payments/request/page.tsx, src/lib/repo/payments.ts |
+| 2026-12-17 | 점검 G1-04 | 세금 구분은 바뀌지 않는 번호(`id`)로 이어진다. 이름을 바꾸거나 지운 것은 서버가 번호로 알아내 「예전 이름」(`was`)·지운 구분(`off`, 고를 수 없지만 그 이름으로 저장된 페이먼트는 지우기 전 식)으로 남긴다. 화면이 보낸 예전 이름은 받지 않는다. 설정에 없는 이름은 처음 설치 때 표(`DEFAULT_TAX_RULES`)의 같은 이름만 쓰고, 이름 글자(「사업」「원천」 등)로 계산 방식을 짐작하지 않는다(어디에도 없으면 계산 없음). 페이먼트 옛 표에는 예전 인트라넷과 같이 이름 글자를 그대로 적는다(번호 칸을 따로 두면 같은 사실이 두 곳이 된다) | src/lib/taxFormula.ts, src/lib/settingsRules.ts, (app)/settings/actions.ts, src/components/TaxRulesEditor.tsx |
+| 2026-12-17 | 점검 G6-01 | 세금 식이 바뀔 때 「바꾸기 전 금액 적어 두기」와 설정 저장을 한 트랜잭션으로. 이름만 바뀌거나 구분을 지운 것은 계산이 그대로라 적어 두지 않는다(`taxCalcChanged`) | (app)/settings/actions.ts, src/lib/repo/payments.ts |
+| 2026-12-17 | 점검 G2-05 | 세금 구분 빈 값은 `taxNameOf` 한 곳에서 「없음」으로 읽는다 | src/lib/taxFormula.ts, (app)/payments/* |
+| 2026-12-17 | 점검 G1-05 | 공급가·세액·지급금액의 관계는 `payOf`·`taxAmountOf` 한 곳. 입력 부품·서버 저장 확인·인쇄(세액 없는 옛 요청서)가 같이 쓴다. 옛 요청서 인쇄 세액은 세금 구분의 더하기·빼기 방향대로 낸다(계산 없음 구분은 세액 없음) | src/lib/taxFormula.ts, src/components/TaxMoney.tsx, (app)/payments/request/page.tsx |
+| 2026-12-17 | 점검 G1-03 | 전환 뒤로 미룸: 예전 인트라넷에서도 줄 실행가를 고쳐 가져오므로, 요청서를 열 때 줄이 바뀌었는지 보는 확인(`requestAmounts` 한 함수)과 저장 직전 서버 확인(줄 합계 비교)은 전환까지 필요하다. 전환 뒤 금액은 승인요청 때만 굳히는 방식으로 바꾼다 | src/lib/payAmount.ts |

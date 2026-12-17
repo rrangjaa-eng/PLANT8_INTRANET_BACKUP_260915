@@ -7,12 +7,12 @@ import { checkVer, comingFrom, firstTime, run, verOf } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt, type Member } from "@/lib/roles";
 import {
-  parseQuoNums, paymentActions, paymentEditable, paymentTransition, requestTransition,
+  parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentTransition, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, deletePayment, dropFixedSign, dropFrozenCalc, dueEditable, execSum, getPayment, LINES_CHANGED, LinesChanged, PAYMENT_BODY, PAYMENT_VER, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
+  applyPaymentAction, deletePayment, dropFrozenCalc, execSum, getPayment, LINES_CHANGED, LinesChanged, PAYMENT_BODY, PAYMENT_VER, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
@@ -24,8 +24,9 @@ import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@
 import { accountComplete, partnerAccounts, paymentAccount, savePaymentAccount } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
 import { partnersByCompany } from "@/lib/repo/masters";
-import { MAX_BIG } from "@/lib/money";
+import { MAX_BIG, toInt } from "@/lib/money";
 import { yes } from "@/lib/flags";
+import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
 
 const canWrite = (me: Member, p: Payment) => (p.pay_wirteid ?? "").trim() === me.neo_id || isMgmt(me);
 
@@ -33,16 +34,18 @@ const canWrite = (me: Member, p: Payment) => (p.pay_wirteid ?? "").trim() === me
  * 승인요청 때 어디까지 자동 통과할지는 "지급요청서 작성자"의 등급으로 정한다.
  * 관리팀·대표가 직원이 쓴 건을 대신 요청해도 그 직원 팀의 팀장 결재부터 시작한다.
  * 작성자 계정이 없어졌으면 프로젝트 담당 팀의 팀장에게 올린다.
+ * 결재할 팀장이 없으면 승인요청을 막는다. 다른 팀 팀장에게 보내지 않는다(프로젝트 승인요청과 같은 규칙, 2026-12-17 결정).
  */
-async function stepFor(writerId: string | null, projectSubteam: string | null, fallback: Member): Promise<RequestStep> {
+async function stepFor(writerId: string | null, projectSubteam: string | null, actor: Member): Promise<RequestStep> {
   const writer = writerId ? await getMemberById(writerId.trim()) : undefined;
-  if (writer) {
-    const t = requestTransition(writer, await leaderIdForSubteam(writer.neo_subteam), fallback);
-    if (t.REQ_MANAGER_ID) return { ...t, managerName: writer.neo_name };
+  const t = writer
+    ? { ...requestTransition(writer, await leaderIdForSubteam(writer.neo_subteam), actor), managerName: writer.neo_name }
+    : { REQ_MANAGER: "N", REQ_MANAGER_ID: await leaderIdForSubteam(projectSubteam), REQ_ADMIN: "N", REQ_CEO: "N", lineStatus: "팀장승인요청중" };
+  if (!t.REQ_MANAGER_ID) {
+    const team = (writer ? writer.neo_subteam : projectSubteam)?.trim();
+    throw new FormError(`${team ? `「${team}」에` : "작성자 팀에"} 팀장이 없어 승인요청할 수 없습니다. 관리팀에 「직원현황」에서 팀장 지정을 요청해 주세요.`);
   }
-  const leader = (await leaderIdForSubteam(projectSubteam)) ?? (await leaderIdForSubteam(fallback.neo_subteam));
-  if (!leader) throw new FormError("결재할 팀장을 찾을 수 없습니다. 관리팀에 「직원현황」에서 팀장 지정을 요청해 주세요.");
-  return { REQ_MANAGER: "N", REQ_MANAGER_ID: leader, REQ_ADMIN: "N", REQ_CEO: "N", lineStatus: "팀장승인요청중" };
+  return t;
 }
 
 /** 지급요청서 저장 (옛 poppaymentsubmit). 세부사항(비고)은 꼭 적어야 한다 (10-23 결정). intent=request 면 저장하고 바로 승인요청. */
@@ -89,7 +92,7 @@ export async function savePaymentAction(fd: FormData) {
     if (input.pay_money === "0") throw new FormError("지급 금액을 적어 주세요.");
     // 화면에서 확정한 공급가·세액도 함께 저장한다. 다시 열었을 때와 인쇄본이 같은 숫자를 쓴다
     const BIG = MAX_BIG;
-    const supply = fd.has("supply") ? intOf(fd.get("supply"), "공급가", { min: -BIG, max: BIG }) : null;
+    const supply = intOf(fd.get("supply"), "공급가", { min: -BIG, max: BIG });
     const taxAmount = intOf(fd.get("tax_amount"), "세액", { min: -BIG, max: BIG });
     if (!input.remark) throw new FormError("세부사항을 적어 주세요. 무엇에 대한 지급인지 알 수 있어야 합니다.");
     const st = await getSettings();
@@ -103,8 +106,10 @@ export async function savePaymentAction(fd: FormData) {
       if (!dateReason && !untouchedOld) throw new FormError(pick ? "지급희망일 사유를 적어 주세요." : "지급희망일을 적으면 사유를 골라 주세요.");
     }
     // 세금 구분은 설정 목록에 있는 이름만 받는다. 옛 요청서는 저장돼 있던 이름(비어 있었으면 「없음」)을 그대로 둘 수 있다.
-    const keptTax = existing ? (existing.tax ?? "").trim() || "없음" : null;
+    const keptTax = existing ? taxNameOf(existing.tax) : null;
     if (!st.taxOptions.includes(input.tax) && input.tax !== keptTax) throw new FormError("세금 구분을 다시 골라 주세요.");
+    const amountProblem = payAmountProblem(findRule(st.taxRules, input.tax), supply, taxAmount, toInt(input.pay_money));
+    if (amountProblem) throw new FormError(amountProblem);
     if (existing) checkVer(fd, existing, PAYMENT_VER);
     // 화면을 연 뒤에 줄의 실행가가 바뀌었으면 옛 금액으로 저장하지 않는다. 화면을 다시 열어 새 실행가로 채운 금액을 보여 준다.
     // (오류가 아닌 안내로 돌려보낸다: 오류로 돌아가면 적던 옛 금액이 칸에 다시 채워진다)
@@ -144,10 +149,9 @@ export async function savePaymentAction(fd: FormData) {
       // 계좌·확정 금액·사유는 페이먼트 저장·승인요청과 한 번에 저장한다(하나라도 실패하면 모두 저장하지 않음)
       alsoSave: async (id, c) => {
         await savePaymentAccount(id, acc, c);
-        if (supply !== null) await savePaymentAmount(id, supply, taxAmount, lineSum, c);
+        await savePaymentAmount(id, supply, taxAmount, lineSum, c);
         // 다시 저장한 페이먼트는 지금 세금 식으로 본다 (식을 바꾸기 전에 적어 둔 금액은 버린다)
         await dropFrozenCalc(id, c);
-        await dropFixedSign(id, c);
         if (dateReason !== prevReason) await saveDateReason(id, dateReason, c);
       },
     }).catch(async (e) => {
@@ -267,7 +271,7 @@ export async function savePayDue(fd: FormData) {
     const due = parseYmd(raw);
     if (raw && !due) throw new FormError("지급예정일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
     const no = "지급예정일은 승인요청이 올라온 뒤부터 저장할 수 있습니다. 화면을 새로 불러왔습니다.";
-    if (!dueEditable(me, p)) throw new FormError(no);
+    if (!paymentDueEditable(me, p)) throw new FormError(no);
     const after = due ? isoOf(due) : "";
     const saved = await saveDueChecked(p.num, after, me);
     if (!saved) throw new FormError(no);

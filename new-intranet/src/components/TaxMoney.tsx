@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { findRule, taxCalcBy, type TaxRule } from "@/lib/taxFormula";
+import { findRule, payOf, taxCalcBy, type TaxRule } from "@/lib/taxFormula";
 
 import { amountInput, fmtAmount as fmt, isAmountText, tidyAmount, typedAmount } from "@/lib/money";
 
@@ -37,7 +37,7 @@ export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있�
     setAmount(v);
     const s = num(supply), a = num(v);
     if (Number.isNaN(s) || Number.isNaN(a)) return;
-    setPay(fmt(kind === "withhold" ? s - a : s + a));
+    setPay(fmt(payOf(kind, s, a)));
   };
   const valid = (v: string, neg = true) => isAmountText(v, neg);
 

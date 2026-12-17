@@ -8,13 +8,24 @@
  *
  * 순수 함수라 화면(브라우저)과 서버가 같은 계산을 한다.
  */
-import { taxKind, type TaxKind } from "./rules";
 import { josa } from "./josa";
 import { MAX_BIG } from "./money";
 
 export type TaxMode = "add" | "sub" | "pay" | "none";
-/** was: 이 구분이 예전에 쓰던 이름들. 그 이름으로 저장된 페이먼트도 이 구분의 식으로 계산한다 */
-export type TaxRule = { name: string; mode: TaxMode; formula: string; was?: string[] };
+/** 화면 문구용 종류: vat = 세액을 더함, withhold = 세액을 뺌 */
+export type TaxKind = "vat" | "withhold" | "none";
+/**
+ * 세금 구분 하나.
+ *  - id: 바뀌지 않는 번호. 이름을 바꿔도 같은 구분임을 서버가 이 번호로 안다(화면이 보낸 「예전 이름」을 믿지 않는다).
+ *  - was: 이 구분이 예전에 쓰던 이름들. 페이먼트(옛 표)에는 이름 글자가 적혀 있어, 그 이름으로 저장된 페이먼트도 이 구분의 식으로 계산한다.
+ *    서버가 id 로 이름이 바뀐 것을 보고 채운다(mergeTaxRules).
+ *  - off: 목록에서 지운 구분. 고를 수 없지만, 그 이름으로 저장된 페이먼트는 지우기 전 식으로 계산한다.
+ */
+export type TaxRule = { id?: string; name: string; mode: TaxMode; formula: string; was?: string[]; off?: true };
+
+/** 세금 구분 빈 값은 「없음」으로 읽는다 (옛 자료에 빈칸으로 저장된 건). 빈 값을 읽는 곳은 모두 이 함수를 쓴다 */
+export const TAX_NONE = "없음";
+export const taxNameOf = (v: string | null | undefined) => (v ?? "").trim() || TAX_NONE;
 
 export const TAX_MODE_LABEL: Record<TaxMode, string> = { add: "세액을 더하기", sub: "세액을 빼기", pay: "지급 금액을 식으로", none: "계산 없음" };
 export const FORMULA_MAX = 200;
@@ -160,25 +171,43 @@ export function checkFormula(src: string, mode?: TaxMode): string {
 
 const KIND: Record<TaxMode, TaxKind> = { add: "vat", sub: "withhold", pay: "withhold", none: "none" };
 
-/** 구분 이름만 있을 때의 기본 규칙 (옛 요청서에 적힌, 목록에서 빠진 구분도 이 규칙으로 계산한다) */
-export function defaultRuleFor(name: string | null | undefined): TaxRule {
-  const n = (name ?? "").trim();
-  const kind = taxKind(n);
-  if (kind === "vat") return { name: n, mode: "add", formula: FORMULA_VAT };
-  if (kind === "withhold") return { name: n, mode: "pay", formula: FORMULA_BUSINESS };
-  if (n.replace(/\s/g, "").startsWith(OTHER_INCOME)) return { name: n, mode: "pay", formula: FORMULA_OTHER };
-  return { name: n, mode: "none", formula: "" };
-}
+/**
+ * 처음 설치했을 때의 세금 구분 (옛 인트라넷에 박혀 있던 이름과 계산).
+ * 설정에 없는 이름으로 저장된 옛 페이먼트도 이 표에 같은 이름이 있으면 이 식으로 계산한다. 이름 글자로 종류를 짐작하지 않는다.
+ */
+export const DEFAULT_TAX_RULES: TaxRule[] = [
+  { id: "none", name: TAX_NONE, mode: "none", formula: "" },
+  { id: "vat", name: "부가세", mode: "add", formula: FORMULA_VAT },
+  { id: "withhold", name: "원천징수세액(당사자)", mode: "pay", formula: FORMULA_BUSINESS },
+  { id: "client", name: "원천징수세액(Client)", mode: "none", formula: "" },
+  { id: "helper", name: "도우미 세액징수", mode: "none", formula: "" },
+  { id: "other", name: OTHER_INCOME, mode: "pay", formula: FORMULA_OTHER },
+];
 
-export const findRule = (rules: readonly TaxRule[], tax: string | null | undefined): TaxRule =>
-  rules.find((r) => r.name === (tax ?? "").trim()) ?? rules.find((r) => r.was?.includes((tax ?? "").trim())) ?? defaultRuleFor(tax);
+/**
+ * 페이먼트에 적힌 세금 구분 이름 → 계산 규칙. 지금 이름(지운 구분 포함) → 예전 이름 → 처음 설치 때 이름 순으로 찾고,
+ * 어디에도 없으면 계산 없음으로 본다.
+ */
+export function findRule(rules: readonly TaxRule[], tax: string | null | undefined): TaxRule {
+  const name = taxNameOf(tax);
+  return rules.find((r) => r.name === name) ?? rules.find((r) => r.was?.includes(name)) ?? DEFAULT_TAX_RULES.find((r) => r.name === name) ?? { name, mode: "none", formula: "" };
+}
 
 /**
  * 규칙대로 세액과 지급액을 낸다. kind 는 화면 문구용(vat = 더하기, withhold = 빼기).
  * 「지급 금액을 식으로」는 식이 지급액이고 세액 = 공급가 - 지급액. 원 미만은 반올림한다(식에 버림·절사를 쓰면 그대로).
  * 공급가가 음수(환불·차감)면 절댓값으로 계산한 뒤 부호를 붙인다 (예전엔 세금이 0이 됐다).
  * 저장된 식을 읽을 수 없으면(저장 때 검사하므로 드물다) 계산 없음으로 계산하되 broken 을 붙이고 서버 기록에 남긴다.
+ * broken 이면 페이먼트 저장은 payAmountProblem 이 막는다(조용히 세금 0원으로 저장되지 않게).
  */
+/**
+ * 세 금액의 관계는 이 두 함수 한 곳에서만 정한다 (화면 입력 부품·서버 저장 확인·인쇄가 모두 쓴다).
+ * vat = 공급가 + 세액, withhold = 공급가 − 세액, none = 공급가 그대로.
+ */
+export const payOf = (kind: TaxKind, supply: number, amount: number) => (kind === "vat" ? supply + amount : kind === "withhold" ? supply - amount : supply);
+/** 세액을 따로 저장하지 않은 옛 요청서: 공급가와 지급 금액에서 세액을 거꾸로 낸다 */
+export const taxAmountOf = (kind: TaxKind, supply: number, pay: number) => (kind === "vat" ? pay - supply : kind === "withhold" ? supply - pay : 0);
+
 export function ruleCalc(rule: TaxRule, supply: number): { kind: TaxKind; amount: number; pay: number; broken?: true } {
   const whole = Math.trunc(supply) || 0;
   if (rule.mode === "none") return { kind: "none", amount: 0, pay: whole };
@@ -193,7 +222,21 @@ export function ruleCalc(rule: TaxRule, supply: number): { kind: TaxKind; amount
   if (!Number.isFinite(raw)) return { kind: "none", amount: 0, pay: whole, broken: true };
   const amount = sign * raw;
   if (rule.mode === "pay") return { kind: "withhold", amount: whole - amount, pay: amount };
-  return { kind: KIND[rule.mode], amount, pay: rule.mode === "add" ? whole + amount : whole - amount };
+  return { kind: KIND[rule.mode], amount, pay: payOf(KIND[rule.mode], whole, amount) };
+}
+
+/**
+ * 저장 전 서버 확인: 공급가와 세액으로 지급 금액이 맞게 나오는가 (화면 계산과 같은 규칙. 2026-12-17 결정: 어긋나면 저장하지 않는다).
+ * 세액은 손으로 고칠 수 있지만, 고쳐도 「공급가 ± 세액 = 지급 금액」은 맞아야 한다. 세금 식을 읽을 수 없으면 계산하지 않고 막는다.
+ * 문제가 있으면 안내 문구, 없으면 "".
+ */
+export function payAmountProblem(rule: TaxRule, supply: number, amount: number, pay: number): string {
+  const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
+  const r = ruleCalc(rule, supply);
+  if (r.broken) return `세금 구분 「${rule.name}」의 계산식을 읽을 수 없어 저장하지 않았습니다. 관리팀에 시스템 설정의 계산식 확인을 요청해 주세요.`;
+  if (r.kind === "none") return pay === supply ? "" : `세금 구분 「${rule.name}」은 세액이 없어 지급 금액이 공급가(${won(supply)})와 같아야 합니다. 지금 지급 금액은 ${won(pay)}입니다.`;
+  const want = payOf(r.kind, supply, amount);
+  return pay === want ? "" : `공급가 ${won(supply)} ${r.kind === "vat" ? "+" : "−"} 세액 ${won(amount)} = ${won(want)}인데 지급 금액이 ${won(pay)}입니다. 금액을 맞춰 주세요.`;
 }
 
 export const taxCalcBy = (rules: readonly TaxRule[], tax: string | null | undefined, supply: number) => ruleCalc(findRule(rules, tax), supply);
@@ -203,8 +246,10 @@ export const taxCalcBy = (rules: readonly TaxRule[], tax: string | null | undefi
  * strict=false 는 저장된 값을 읽을 때: 예전에 저장한 식이 새로 더한 검사(빼기 식 상한)에 걸려도 기본 식으로 바꿔치지 않는다.
  */
 export function checkTaxRules(list: TaxRule[], strict = true): string {
-  if (!list.length) return "세금 구분을 하나 이상 두어 주세요.";
-  if (list.length > 20) return "세금 구분은 20개까지 둘 수 있습니다.";
+  const active = list.filter((r) => !r.off);
+  if (!active.length) return "세금 구분을 하나 이상 두어 주세요.";
+  if (active.length > 20) return "세금 구분은 20개까지 둘 수 있습니다.";
+  if (list.length > 60) return "지운 세금 구분이 너무 많이 쌓였습니다. 관리자에게 정리를 요청해 주세요.";
   const seen = new Set<string>();
   for (const r of list) {
     if (!r.name) return "이름이 비어 있는 세금 구분이 있습니다.";
@@ -233,7 +278,9 @@ export function rulesOf(v: unknown): TaxRule[] | null {
     const mode = String(o.mode ?? "") as TaxMode;
     if (!(mode in TAX_MODE_LABEL)) return null;
     const was = Array.isArray(o.was) ? o.was.map((w) => String(w ?? "").trim().slice(0, 45)).filter(Boolean) : [];
-    out.push({ name, mode, formula: mode === "none" ? "" : String(o.formula ?? "").trim(), ...(was.length ? { was } : {}) });
+    // 번호가 없는 예전 저장 값은 그때 이름으로 번호를 정한다 (한 번 저장하면 그 번호가 굳는다)
+    const id = String(o.id ?? "").trim().slice(0, 40) || `n:${name}`;
+    out.push({ id, name, mode, formula: mode === "none" ? "" : String(o.formula ?? "").trim(), ...(was.length ? { was } : {}), ...(o.off === true ? { off: true as const } : {}) });
   }
   // 예전 이름은 지금 쓰는 이름과 겹치지 않고, 한 구분에만 붙는다 (구분마다 10개까지)
   const taken = new Set(out.map((r) => r.name));
@@ -245,4 +292,57 @@ export function rulesOf(v: unknown): TaxRule[] | null {
     else delete r.was;
   }
   return out;
+}
+
+/** 화면에서 받은 세금 구분 한 줄: id 는 고친 구분이면 원래 번호, 새로 더한 구분이면 빈 값 */
+export type TaxRuleInput = { id: string; name: string; mode: TaxMode; formula: string };
+
+/** 화면이 보낸 목록 읽기 (모양이 틀리면 null). 「예전 이름」·지운 표시는 받지 않는다: 서버가 mergeTaxRules 에서 정한다 */
+export function taxInputsOf(v: unknown): TaxRuleInput[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: TaxRuleInput[] = [];
+  for (const x of v) {
+    if (!x || typeof x !== "object") return null;
+    const o = x as Record<string, unknown>;
+    const mode = String(o.mode ?? "") as TaxMode;
+    if (!(mode in TAX_MODE_LABEL)) return null;
+    out.push({ id: String(o.id ?? "").trim().slice(0, 40), name: String(o.name ?? "").trim(), mode, formula: mode === "none" ? "" : String(o.formula ?? "").trim() });
+  }
+  return out;
+}
+
+/**
+ * 지금 목록(cur)과 화면에서 고친 목록(next)을 합친다.
+ *  - 같은 번호의 구분은 이어진다. 이름이 바뀌었으면 옛 이름을 was 에 더한다 (그 이름으로 저장된 페이먼트가 계속 이 식을 쓴다).
+ *  - 화면에서 지운 구분은 off 로 남긴다 (그 이름으로 저장된 페이먼트를 지우기 전 식으로 계산한다). 같은 이름을 새로 만들면 새 것이 이긴다.
+ *  - 새 구분에는 새 번호를 준다.
+ */
+export function mergeTaxRules(cur: readonly TaxRule[], next: readonly TaxRuleInput[]): TaxRule[] {
+  const byId = new Map(cur.filter((r) => r.id).map((r) => [r.id as string, r]));
+  const used = new Set(cur.map((r) => r.id ?? ""));
+  let n = 1;
+  const freshId = () => {
+    while (used.has(`t${n}`)) n++;
+    used.add(`t${n}`);
+    return `t${n}`;
+  };
+  const out: TaxRule[] = next.map((x) => {
+    const old = x.id ? byId.get(x.id) : undefined;
+    if (!old) return { id: freshId(), name: x.name, mode: x.mode, formula: x.formula };
+    const was = [...new Set([...(old.was ?? []), ...(old.name !== x.name ? [old.name] : [])])].filter((w) => w !== x.name);
+    return { id: old.id, name: x.name, mode: x.mode, formula: x.formula, ...(was.length ? { was } : {}) };
+  });
+  const kept = new Set(out.map((r) => r.id));
+  const names = new Set(out.map((r) => r.name));
+  for (const r of cur) if (!kept.has(r.id) && !names.has(r.name)) out.push({ ...r, off: true });
+  // 예전 이름 정리(겹침 빼기)는 rulesOf 와 같은 규칙으로
+  return rulesOf(out) ?? out;
+}
+
+/** 이미 있던 구분의 계산(방식·식)이 바뀌었는가: 그때만 바꾸기 전 금액을 적어 둔다(이름만 바뀌면 예전 이름으로 같은 식을 찾는다) */
+export function taxCalcChanged(cur: readonly TaxRule[], next: readonly TaxRule[]): boolean {
+  return cur.some((c) => {
+    const n = next.find((x) => x.id === c.id);
+    return !n || n.mode !== c.mode || n.formula !== c.formula;
+  });
 }

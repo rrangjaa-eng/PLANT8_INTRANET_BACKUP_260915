@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { requestAmounts } from "@/lib/payAmount";
+import { payAmountProblem, payOf, taxAmountOf } from "@/lib/taxFormula";
 
 const saved = { exists: true, editable: true, payMoney: "1,100,000", expectedPay: 0 };
 
@@ -48,5 +49,37 @@ describe("requestAmounts", () => {
   it("고칠 수 없는 사람(결재자·승인된 뒤)에게는 저장된 금액을 그대로 보여 준다", () => {
     const r = requestAmounts({ ...saved, editable: false, fixed: { supply: 1000000, tax_amount: 100000, line_sum: 1000000 }, sumExec: 800000, expectedPay: 880000 });
     expect(r).toEqual({ stale: true, refill: false, supply: 1000000, amount: 100000, pay: "1,100,000" });
+  });
+});
+
+describe("payAmountProblem: 공급가 ± 세액 = 지급 금액 서버 확인 (2026-12-17 G1-06)", () => {
+  const vat = { name: "부가세", mode: "add", formula: "반올림(공급가 * 10%)" } as const;
+  const sub = { name: "원천징수세액(당사자)", mode: "pay", formula: "공급가 * 0.967" } as const;
+  const none = { name: "없음", mode: "none", formula: "" } as const;
+  it("맞으면 빈 문구", () => {
+    expect(payAmountProblem(vat, 1000000, 100000, 1100000)).toBe("");
+    // 세액을 손으로 고쳐도 더하기가 맞으면 저장한다
+    expect(payAmountProblem(vat, 1000000, 99990, 1099990)).toBe("");
+    expect(payAmountProblem(sub, 1000000, 33000, 967000)).toBe("");
+    expect(payAmountProblem(none, 500000, 0, 500000)).toBe("");
+  });
+  it("어긋나면 막는다", () => {
+    expect(payAmountProblem(vat, 1000000, 100000, 1000000)).toContain("1,100,000원");
+    expect(payAmountProblem(sub, 1000000, 33000, 1000000)).toContain("967,000원");
+    expect(payAmountProblem(none, 500000, 0, 550000)).toContain("공급가(500,000원)");
+  });
+  it("세금 식을 읽을 수 없으면 계산하지 않고 막는다 (G6-03)", () => {
+    expect(payAmountProblem({ name: "깨짐", mode: "add", formula: "공급가 *" }, 1000, 100, 1100)).toContain("읽을 수 없어");
+  });
+});
+
+describe("세 금액의 관계는 한 곳에서 (G1-05)", () => {
+  it("지급 금액 = 공급가 ± 세액, 거꾸로 세액도 같은 방향으로 낸다", () => {
+    expect(payOf("vat", 1_000_000, 100_000)).toBe(1_100_000);
+    expect(payOf("withhold", 1_000_000, 33_000)).toBe(967_000);
+    expect(payOf("none", 1_000_000, 5)).toBe(1_000_000);
+    expect(taxAmountOf("vat", 1_000_000, 1_100_000)).toBe(100_000);
+    expect(taxAmountOf("withhold", 1_000_000, 967_000)).toBe(33_000);
+    expect(taxAmountOf("none", 1_000_000, 967_000)).toBe(0);
   });
 });

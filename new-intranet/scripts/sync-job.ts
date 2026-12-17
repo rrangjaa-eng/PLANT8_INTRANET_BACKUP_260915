@@ -22,7 +22,6 @@ import { pool, nowKst } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
 import { widenOldColumns } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
-import { fixImportedSigns } from "../src/lib/repo/payments";
 import { normalizeLegacyValues } from "../src/lib/legacyNormalize";
 import { cateOffOrphanSql, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects, zeroDatesToNull } from "./syncMerge";
 import { applyCafe24, CAFE24_OBJECT, checkCafe24 } from "./cafe24";
@@ -444,7 +443,6 @@ async function fullReplace(
   }
   await recordImported(a.bucket, a.latest, source);
   await carryPartnerAccounts();
-  log(`결재란 이름 굳힘: ${await fixImportedSigns()}건`);
   // 옛 표에 섞인 값(승인 칸 빈칸·카드 구분 옛 이름)을 한 모양으로. 전환 때만 한다(가져오기 중엔 옛 승인을 막게 된다)
   const nv = await normalizeLegacyValues();
   log(`옛 값 정리: 승인 칸 ${nv.yn}칸, 페이먼트 상태 ${nv.payStatus}건, 법카 구분 ${nv.cardKind}건`);
@@ -630,9 +628,6 @@ async function work(project: string, bucket: string, instance: string, database:
       if (pass) await setPassword(id, pass);
     }
     await promoteStage(conn, names);
-    // 옛 인트라넷에서 승인돼 들어온 페이먼트의 결재란 이름을 굳힌다 (화면을 열 때 적지 않도록)
-    const signed = await fixImportedSigns();
-    if (signed) log(`결재란 이름 굳힘: ${signed}건`);
     await noteSyncRun(
       `예전 인트라넷에서 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}` +
         (r.conflicts ? `, 확인 필요 ${r.conflicts}` : "") + (r.duplicates ? `, 중복 의심 ${r.duplicates}` : "") +

@@ -110,16 +110,19 @@ describe("지급요청", () => {
     expect(paymentActions(leader, pay({ REQ_MANAGER: "Y" }))).toEqual(["leaderReject"]);
     expect(paymentActions(admin, pay({}))).toEqual(["adminApprove", "adminReject", "delete"]);
     expect(paymentActions(admin, pay({ REQ_MANAGER: "Y", REQ_ADMIN: "Y" }))).toEqual(["adminReject", "delete"]);
-    // 대표는 승인하지 않고 바로 반려할 수도 있다
-    expect(paymentActions(ceo, pay({ REQ_ADMIN: "Y" }))).toEqual(["ceoApprove", "ceoReset", "delete"]);
+    // 대표는 승인하지 않고 바로 반려할 수도 있다. 대표 승인은 팀장·관리팀 승인이 둘 다 난 뒤에만 (2026-12-17 G4-01)
+    expect(paymentActions(ceo, pay({ REQ_MANAGER: "Y", REQ_ADMIN: "Y" }))).toEqual(["ceoApprove", "ceoReset", "delete"]);
+    expect(paymentActions(ceo, pay({ REQ_ADMIN: "Y" }))).toEqual(["ceoReset", "delete"]);
     expect(paymentActions(ceo, pay({ REQ_ADMIN: "Y", REQ_CEO: "Y" }))).toEqual(["ceoReset"]);
     expect(paymentActions(staff, pay({}))).toEqual(["delete"]);
     expect(paymentActions(staff, pay({ REQ_MANAGER: "Y" }))).toEqual([]);
   });
-  it("관리팀·대표가 먼저 승인한 건: 작성자는 지울 수 없고 팀장은 뒤집을 수 없다", () => {
+  it("관리팀이 팀장보다 먼저 승인한 건: 작성자는 지울 수 없고, 팀장 단추는 대표 승인 전까지 남는다 (2026-12-17 G4-01)", () => {
     expect(paymentActions(staff, pay({ REQ_ADMIN: "Y" }))).toEqual([]);
     expect(paymentActions(staff, pay({ REQ_ADMIN: "Y", REQ_CEO: "Y" }))).toEqual([]);
-    expect(paymentActions(leader, pay({ REQ_ADMIN: "Y" }))).toEqual([]);
+    expect(paymentActions(leader, pay({ REQ_ADMIN: "Y" }))).toEqual(["leaderApprove", "leaderReject"]);
+    expect(paymentActions(leader, pay({ REQ_ADMIN: "Y", REQ_CEO: "Y" }))).toEqual([]);
+    // 팀장이 승인한 뒤 관리팀까지 승인했으면 팀장은 뒤집을 수 없다
     expect(paymentActions(leader, pay({ REQ_MANAGER: "Y", REQ_ADMIN: "Y" }))).toEqual([]);
   });
   it("반려는 어느 단계든 모든 승인을 함께 푼다", () => {
@@ -285,3 +288,15 @@ describe("날짜·시간 표기 (대한민국 시간, 2026.11.25 19:40)", () => 
   });
 });
 
+
+describe("그룹페이먼트 묶음 검사 (2026-12-17 G4-13: 줄 화면·페이먼트 화면·저장이 같은 함수)", () => {
+  it("업체가 하나이고 비어 있지 않고 45자 안이면 통과", async () => {
+    const { groupPickProblem } = await import("@/lib/rules");
+    expect(groupPickProblem(["가나상사", " 가나상사 "])).toBe("");
+    expect(groupPickProblem([])).toContain("먼저 골라");
+    expect(groupPickProblem(["가나상사", ""])).toContain("비어 있는");
+    expect(groupPickProblem(["가나상사", undefined])).toContain("비어 있는");
+    expect(groupPickProblem(["가나상사", "다라"])).toContain("가나상사, 다라");
+    expect(groupPickProblem(["가".repeat(46)])).toContain("46자");
+  });
+});

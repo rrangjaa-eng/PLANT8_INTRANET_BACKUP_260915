@@ -1,5 +1,5 @@
 import { isAdminTeam, isCeo, requestLevel, type Member } from "@/lib/roles";
-import { paymentActions, projectActions, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
+import { projectActions, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
@@ -36,19 +36,19 @@ export async function loadInbox(me: Member) {
   const proSteps = PRO_STEP.filter((s) => mine(s.confirm));
 
   const [payLists, proLists, returned, leaders, writers] = await Promise.all([
-    Promise.all(paySteps.map((s) => listPayments({ confirm: s.confirm }, me, 0, MAX))),
+    Promise.all(paySteps.map((s) => listPayments({ confirm: s.confirm, mine: true }, me, 0, MAX))),
     Promise.all(proSteps.map((s) => listProjects({ confirm: s.confirm, gyear: "all" }, me, 0, MAX))),
     // 반려되어 돌아온 내 지급요청: 고쳐서 다시 올려야 하는 것
     listPayments({ confirm: "R", writer: me.neo_id }, me, 0, MAX),
     leaderMap(),
     writerOptions(),
   ]);
+  // 목록은 SQL에서 이미 「내가 지금 승인할 수 있는 건」만 골랐다(mine, paymentActions 와 같은 규칙. tests/payment-scope.test.ts 가 맞춰 본다)
   const pays: PayItem[] = [];
-  let payMore = false;
   paySteps.forEach((s, i) => {
-    if (payLists[i].total > payLists[i].list.length) payMore = true;
-    for (const p of payLists[i].list) if (paymentActions(me, p).includes(s.approve) && !pays.some((x) => x.p.num === p.num)) pays.push({ p, show: s.show });
+    for (const p of payLists[i].list) if (!pays.some((x) => x.p.num === p.num)) pays.push({ p, show: s.show });
   });
+  const payMore = payLists.some((l) => l.total > l.list.length);
   const pros: ProItem[] = [];
   let proMore = false;
   proSteps.forEach((s, i) => {
@@ -63,12 +63,8 @@ export async function loadInbox(me: Member) {
   });
   // 100건(MAX)이 넘으면 화면엔 100건까지만 그리고, 건수는 실제 건수를 보인다.
   // 목록 합계는 내가 결재할 수 없는 건도 섞일 수 있으므로, 넘칠 때만 전부 읽어 같은 규칙으로 다시 센다.
-  const payCount = payMore
-    ? (await Promise.all(paySteps.map((s, i) => listPayments({ confirm: s.confirm }, me, 0, payLists[i].total)))).reduce(
-        (n, l, i) => n + l.list.filter((p) => paymentActions(me, p).includes(paySteps[i].approve)).length,
-        0,
-      )
-    : pays.length;
+  // 건수는 SQL 건수 그대로 (예전엔 100건이 넘으면 전부 다시 읽어 셌다). 두 단계에 함께 걸린 건은 한 번만 센다
+  const payCount = payMore ? payLists.reduce((n, l) => n + l.total, 0) - (payLists.flatMap((l) => l.list).length - pays.length) : pays.length;
   const proCount = proMore
     ? (await Promise.all(proSteps.map((s, i) => listProjects({ confirm: s.confirm, gyear: "all" }, me, 0, proLists[i].total)))).reduce(
         (n, l, i) =>
