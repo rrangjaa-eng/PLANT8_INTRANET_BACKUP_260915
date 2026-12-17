@@ -165,6 +165,13 @@ export const LINE_STATUS = {
   adminRejected: "관리팀반려",
   ceoRejected: "대표반려",
   card: "법카사용",
+  /**
+   * 조정 줄(지급 없음): 이미 끝난 페이먼트·비용을 바로잡는 줄 (2026-12-17 사용자 결정 K1-05).
+   * 예) 실행가를 적게 넣었는데 출금은 맞게 나갔다 → +조정 / 환불·할인 → −조정. 합계·이익에는 들어가고 페이먼트로는 올리지 않는다.
+   * 줄 등록·수정 때 「조정」을 고르면 이 상태로 저장한다. 실행가가 마이너스인 줄은 고르지 않아도(옛 자료 포함) 조정 줄이다(lineStatusOf).
+   * 사유는 「비고」에 꼭 적는다(adjustReasonProblem).
+   */
+  adjust: "조정",
 } as const;
 
 /** 한 번에 새로 등록할 수 있는 줄 수 (견적 줄 표·실행가 표 「줄 추가」 화면과 서버가 함께 쓴다) */
@@ -172,32 +179,67 @@ export const NEW_LINE_MAX = 30;
 
 export const REJECTED_LINE: string[] = [LINE_STATUS.leaderRejected, LINE_STATUS.adminRejected, LINE_STATUS.ceoRejected];
 
-type LineState = { pay_status: string | null; card_num?: number | null };
+type LineState = { pay_status: string | null; card_num?: number | null; quo_execute: number | string | null };
 
 /**
  * 줄 상태를 한 모양으로 읽는다. 빈 값(NULL·빈칸)과 예전 인트라넷이 적던 '페이먼트'는 '페이먼트등록'(아직 페이먼트로 올리지 않은 줄)이다.
- * 줄 상태를 보는 화면·서버는 모두 이 함수(SQL은 lineOpenSql·cardLineSql)로 본다.
+ * 아직 페이먼트로 올리지 않은 줄 가운데 실행가가 마이너스인 줄은 '조정'이다 (K1-05: 옛 자료·예전 인트라넷에서 온 줄도 같게).
+ * 이미 페이먼트에 묶인 줄(임시저장·결재 중·승인)은 실행가와 상관없이 그 상태 그대로다.
+ * 줄 상태를 보는 화면·서버는 모두 이 함수(SQL 짝 lineStatusSql, 그 위의 lineOpenSql·cardLineSql)로 본다.
  */
 export function lineStatusOf(l: LineState): string {
   const st = (l.pay_status ?? "").trim();
-  return st === "" || st === "페이먼트" ? LINE_STATUS.registered : st;
+  const base = st === "" || st === "페이먼트" ? LINE_STATUS.registered : st;
+  return base === LINE_STATUS.registered && l.card_num == null && Number(l.quo_execute ?? 0) < 0 ? LINE_STATUS.adjust : base;
 }
+/** lineStatusOf 의 SQL 짝 (a: 표 별칭, 예 "l."). 목록 정렬·페이먼트 목록의 줄 상태가 쓴다 */
+export const lineStatusSql = (a = "") => {
+  const st = `TRIM(COALESCE(${a}pay_status, ''))`;
+  return `(CASE WHEN ${st} IN ('', '페이먼트', '${LINE_STATUS.registered}') THEN ` +
+    `(CASE WHEN ${a}card_num IS NULL AND COALESCE(${a}quo_execute, 0) < 0 THEN '${LINE_STATUS.adjust}' ELSE '${LINE_STATUS.registered}' END) ELSE ${st} END)`;
+};
 /** 법인카드 사용 줄: 상태가 '법카사용'이거나 카드 사용 내역과 이어진 줄 (사용 내역이 지워진 옛 줄도 상태로 안다) */
 export const isCardLine = (l: LineState) => l.card_num != null || lineStatusOf(l) === LINE_STATUS.card;
-/** 아직 페이먼트로 올리지 않은 줄 ('페이먼트등록') */
+/** 조정 줄(지급 없음, K1-05): 합계에는 들어가고 페이먼트로는 올리지 않는다 */
+export const isAdjustLine = (l: LineState) => !isCardLine(l) && lineStatusOf(l) === LINE_STATUS.adjust;
+/** 아직 페이먼트로 올리지 않은 줄 ('페이먼트등록'). 조정 줄은 들지 않는다 */
 export const isOpenLine = (l: LineState) => !isCardLine(l) && lineStatusOf(l) === LINE_STATUS.registered;
 /** isOpenLine 의 SQL 짝 (a: 표 별칭, 예 "l.") */
-export const lineOpenSql = (a = "") =>
-  `(${a}card_num IS NULL AND (${a}pay_status IS NULL OR TRIM(${a}pay_status) IN ('', '${LINE_STATUS.registered}', '페이먼트')))`;
+export const lineOpenSql = (a = "") => `(${a}card_num IS NULL AND ${lineStatusSql(a)} = '${LINE_STATUS.registered}')`;
+/** 「조정」을 골라 저장한 줄인가 (마이너스라서 조정 줄인 것과 다르다: 화면의 「조정」 칸이 켜져 있는 줄). SQL 짝 adjustPickedSql */
+export const adjustPicked = (l: Pick<LineState, "pay_status">) => (l.pay_status ?? "").trim() === LINE_STATUS.adjust;
+export const adjustPickedSql = (a = "") => `(TRIM(COALESCE(${a}pay_status, '')) = '${LINE_STATUS.adjust}')`;
+/** 아직 페이먼트에 묶이지 않은 줄(페이먼트등록·조정). 업체 이름 바꾸기가 따라 고칠 줄 */
+export const isUnpaidLine = (l: LineState) => isOpenLine(l) || isAdjustLine(l);
+/** isUnpaidLine 의 SQL 짝 */
+export const lineUnpaidSql = (a = "") => `(${a}card_num IS NULL AND ${lineStatusSql(a)} IN ('${LINE_STATUS.registered}', '${LINE_STATUS.adjust}'))`;
+/**
+ * 줄을 저장할 때 적을 상태: 「조정」을 골랐거나 실행가가 마이너스면 '조정', 아니면 '페이먼트등록'.
+ * 아직 페이먼트로 올리지 않은 줄(페이먼트등록·조정)만 이 값으로 바꾼다. 페이먼트에 묶인 줄의 상태는 결재가 정한다.
+ */
+export const adjustStatusOf = (picked: boolean, execute: number) => (picked || execute < 0 ? LINE_STATUS.adjust : LINE_STATUS.registered);
+/** 조정 줄의 사유(비고) 검사 (K1-05 사용자 지시: 조정 줄은 사유를 꼭 적는다). "" = 문제없음 */
+export const adjustReasonProblem = (adjust: boolean, remark: string, where = "") =>
+  adjust && !remark.trim() ? `${where}조정 줄은 비고에 사유를 적어 주세요 (예: 환불 받음, 실행가를 적게 넣었는데 출금은 맞게 나감).` : "";
 /** isCardLine 의 SQL 짝 */
 export const cardLineSql = (a = "") => `(${a}card_num IS NOT NULL OR TRIM(COALESCE(${a}pay_status, '')) = '${LINE_STATUS.card}')`;
 
-/** 줄 수정은 '페이먼트등록'·'임시저장'(승인요청 전)이거나 반려(팀장·관리팀·대표)된 상태이고 프로젝트가 잠기지 않았을 때만 */
+/** 줄 수정은 '페이먼트등록'·'조정'·'임시저장'(승인요청 전)이거나 반려(팀장·관리팀·대표)된 상태이고 프로젝트가 잠기지 않았을 때만 */
 export function lineEditable(line: LineState, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) {
   if (isCardLine(line) || projectLocked(project)) return false;
   const st = lineStatusOf(line);
-  return st === LINE_STATUS.registered || st === LINE_STATUS.draft || REJECTED_LINE.includes(st);
+  return st === LINE_STATUS.registered || st === LINE_STATUS.adjust || st === LINE_STATUS.draft || REJECTED_LINE.includes(st);
 }
+
+/**
+ * 새 줄을 더할 수 있는가. 잠기지 않은 프로젝트는 볼 수 있는 사람 누구나, 관리팀·대표 승인으로 잠긴 프로젝트는 관리팀이 조정 줄만
+ * (2026-12-17 사용자 결정 K1-05: 잠긴 뒤에도 관리팀은 조정 줄을 넣는다, 다른 줄은 잠금 유지). 화면(「줄 추가」)과 서버가 함께 쓴다.
+ */
+export const canAddLine = (m: Pick<Member, "neo_subteam" | "neo_manager">, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">, adjust: boolean) =>
+  !projectLocked(project) || (adjust && isAdminTeam(m));
+/** 잠긴 프로젝트에 관리팀이 조정 줄만 더할 수 있는 경우 (화면이 「조정」을 골라 둔 채 고정한다) */
+export const adjustOnlyAdd = (m: Pick<Member, "neo_subteam" | "neo_manager">, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) =>
+  projectLocked(project) && isAdminTeam(m);
 
 /**
  * 승인이 끝난 프로젝트의 줄은 고칠 수 없다. 그런데 업체명이 비었거나 업체 등록의 이름과 달라지면 지급요청도 올릴 수 없으므로,

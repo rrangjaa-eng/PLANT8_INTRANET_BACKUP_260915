@@ -3,7 +3,7 @@ import { josa } from "../josa";
 import { FormError } from "../form";
 import { yesSql } from "../flags";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
-import { lineOpenSql } from "../rules";
+import { lineUnpaidSql } from "../rules";
 import { CATE1_ETC, isFreeCate2 } from "../cateRules";
 
 /**
@@ -136,8 +136,8 @@ export async function updatePartner(num: number, v: PartnerInput): Promise<{ mov
     if (!old || !neo || old === neo) return none;
     const same = await one<{ n: number }>("SELECT COUNT(*) n FROM fone_partners WHERE TRIM(company) = ? AND num <> ?", [old, num], c);
     if (Number(same?.n ?? 0) > 0) return none;
-    // 페이먼트를 아직 쓰지 않은 줄만(줄 상태 규칙 lineOpenSql). 잠긴 프로젝트의 줄은 renameCopies 가 그대로 둔다. 그 줄은 경영관리가 페이먼트 화면에서 업체명을 고친다
-    return renameCopies(old, neo, [{ table: "QUOTATION_LINE", col: "quo_company", pro: "pro_num", where: lineOpenSql("QUOTATION_LINE.") }], c);
+    // 페이먼트를 아직 쓰지 않은 줄만(줄 상태 규칙 lineUnpaidSql: 페이먼트등록·조정 줄). 잠긴 프로젝트의 줄은 renameCopies 가 그대로 둔다. 그 줄은 경영관리가 페이먼트 화면에서 업체명을 고친다
+    return renameCopies(old, neo, [{ table: "QUOTATION_LINE", col: "quo_company", pro: "pro_num", where: lineUnpaidSql("QUOTATION_LINE.") }], c);
   });
 }
 export const partnerLineCount = async (company: string) =>

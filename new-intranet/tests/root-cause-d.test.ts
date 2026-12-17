@@ -82,23 +82,31 @@ describe("이월 규칙 (G4-12)", () => {
 
 describe("견적 줄 상태 (G4-19)", () => {
   it("빈 값·옛 '페이먼트'는 페이먼트등록", () => {
-    for (const s of [null, "", " ", "페이먼트", "페이먼트등록"]) expect(lineStatusOf({ pay_status: s })).toBe(LINE_STATUS.registered);
-    expect(lineStatusOf({ pay_status: " 대표승인 " })).toBe("대표승인");
+    for (const s of [null, "", " ", "페이먼트", "페이먼트등록"]) expect(lineStatusOf({ quo_execute: 0, pay_status: s })).toBe(LINE_STATUS.registered);
+    expect(lineStatusOf({ quo_execute: 0, pay_status: " 대표승인 " })).toBe("대표승인");
   });
   it("법카 줄: 상태가 법카사용이거나 카드 내역과 이어진 줄 (SQL 짝과 같은 기준: card_num 이 있으면)", () => {
-    expect(isCardLine({ pay_status: "법카사용" })).toBe(true);
-    expect(isCardLine({ pay_status: "", card_num: 12 })).toBe(true);
-    expect(isCardLine({ pay_status: "", card_num: 0 })).toBe(true);
-    expect(isCardLine({ pay_status: "", card_num: null })).toBe(false);
-    expect(isCardLine({ pay_status: "" })).toBe(false);
+    expect(isCardLine({ quo_execute: 0, pay_status: "법카사용" })).toBe(true);
+    expect(isCardLine({ quo_execute: 0, pay_status: "", card_num: 12 })).toBe(true);
+    expect(isCardLine({ quo_execute: 0, pay_status: "", card_num: 0 })).toBe(true);
+    expect(isCardLine({ quo_execute: 0, pay_status: "", card_num: null })).toBe(false);
+    expect(isCardLine({ quo_execute: 0, pay_status: "" })).toBe(false);
+  });
+  it("조정 줄 (K1-05): 「조정」으로 저장했거나 아직 안 올린 줄의 실행가가 마이너스. 묶인 줄·법카 줄은 실행가와 상관없이 그 상태", () => {
+    expect(lineStatusOf({ quo_execute: -1000, pay_status: "" })).toBe(LINE_STATUS.adjust);
+    expect(lineStatusOf({ quo_execute: 1000, pay_status: "조정" })).toBe(LINE_STATUS.adjust);
+    expect(lineStatusOf({ quo_execute: -1000, pay_status: "임시저장" })).toBe("임시저장");
+    expect(lineStatusOf({ quo_execute: -1000, pay_status: "", card_num: 3 })).toBe(LINE_STATUS.registered);
+    expect(isOpenLine({ quo_execute: -1000, pay_status: "페이먼트등록" })).toBe(false);
   });
   it("열린 줄 = 법카가 아니고 페이먼트등록", () => {
-    expect(isOpenLine({ pay_status: null })).toBe(true);
-    expect(isOpenLine({ pay_status: "페이먼트", card_num: 3 })).toBe(false);
-    expect(isOpenLine({ pay_status: "임시저장" })).toBe(false);
+    expect(isOpenLine({ quo_execute: 0, pay_status: null })).toBe(true);
+    expect(isOpenLine({ quo_execute: 0, pay_status: "페이먼트", card_num: 3 })).toBe(false);
+    expect(isOpenLine({ quo_execute: 0, pay_status: "임시저장" })).toBe(false);
   });
   it("SQL 짝은 같은 값을 본다", () => {
-    expect(lineOpenSql("l.")).toBe("(l.card_num IS NULL AND (l.pay_status IS NULL OR TRIM(l.pay_status) IN ('', '페이먼트등록', '페이먼트')))");
+    // lineOpenSql 은 lineStatusSql 위에 선다. 값 비교는 root-cause-a 의 DB 짝 시험(K1-05)
+    expect(lineOpenSql("l.")).toContain("l.card_num IS NULL");
     expect(cardLineSql()).toBe("(card_num IS NOT NULL OR TRIM(COALESCE(pay_status, '')) = '법카사용')");
   });
 });

@@ -184,6 +184,25 @@ describe("업무 흐름 (로컬 DB)", () => {
     await expect(savePayment({ existing: undefined, proNum, lineNums: [l3], writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: "__t미등록업체",
       input: { pay_money: "1,000", tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: "x" } })).rejects.toThrow(/업체등록/);
     await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [l3]);
+    // 조정 줄(K1-05): 마이너스 실행가는 고르지 않아도, 플러스는 「조정」을 고르면 조정 줄로 저장된다. 페이먼트로 올리지 못하고 합계에는 들어간다
+    const lineSt = async (n: number) => (await one<{ s: string }>("SELECT pay_status s FROM QUOTATION_LINE WHERE num = ?", [n]))?.s;
+    const la = await insertLine(proNum, { ...cat, price: 0, qty: 1, days: 1, execute: -30000, company: "__t업체", remark: "환불 받음" }, staff.neo_id);
+    const lb = await insertLine(proNum, { ...cat, price: 0, qty: 1, days: 1, execute: 20000, company: "__t업체", remark: "실행가 덜 적음", adjust: true }, staff.neo_id);
+    expect([await lineSt(la), await lineSt(lb)]).toEqual(["조정", "조정"]);
+    expect((await lineSums(proNum)).execute).toBe(230000 - 30000 + 20000);
+    for (const n of [la, lb])
+      await expect(savePayment({ existing: undefined, proNum, lineNums: [n], writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: "__t업체",
+        input: { pay_money: "1", tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: "x" } })).rejects.toThrow(/조정 줄/);
+    // 「조정」을 풀면 다시 올릴 수 있는 줄, 마이너스로 고치면 다시 조정 줄
+    await updateLineCells(lb, { price: 0, qty: 1, days: 1, execute: 20000, company: "__t업체", remark: "x", adjust: false }, staff.neo_id);
+    expect(await lineSt(lb)).toBe("페이먼트등록");
+    await updateLineCells(lb, { price: 0, qty: 1, days: 1, execute: -1, company: "__t업체", remark: "x", adjust: false }, staff.neo_id);
+    expect(await lineSt(lb)).toBe("조정");
+    // 페이먼트에 묶인 줄(임시저장)의 상태는 결재가 정한다: 줄 저장이 조정으로 바꾸지 않는다
+    const l1Row = (await getLines(proNum, [l1]))[0];
+    await updateLineCells(l1, { price: Number(l1Row.quo_price), qty: Number(l1Row.quo_soo), days: Number(l1Row.quo_day), execute: Number(l1Row.quo_execute), company: "__t업체", remark: l1Row.quo_remark ?? "", adjust: true }, staff.neo_id);
+    expect(await lineSt(l1)).toBe(l1Row.pay_status);
+    await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?, ?)", [la, lb]);
     // 같은 줄로 한 번 더 저장하면(연타·동시 저장) 두 번째는 거절되어 한 장만 남는다
     await expect(savePayment({
       existing: undefined, proNum, lineNums: [l1], writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: "__t업체",
@@ -229,7 +248,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     // 반려 뒤 줄의 실행가를 고치고 다시 승인요청 (예전엔 옛 금액으로 올라갔다)
     await savePaymentAmount(payNum, 230000, 23000, 230000);
     expect(lineEditable((await getLines(proNum, [l1]))[0], (await getProject(proNum))!)).toBe(true);
-    await updateLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 120000, company: "__t업체", remark: "" }, staff.neo_id);
+    await updateLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 120000, company: "__t업체", remark: "", adjust: false }, staff.neo_id);
     const changed = await getLines(proNum, [l1, l2]);
     expect(execSum(changed)).toBe(200000);
     // 요청서 화면: 저장해 둔 230,000 이 아니라 새 실행가 200,000 으로 다시 채운다
@@ -251,7 +270,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     await applyPaymentAction(payNum, "leaderReject", lead, "다시", "");
     expect((await getLines(proNum, [l1]))[0].pay_status).toBe(LINE_STATUS.leaderRejected);
     expect(lineEditable((await getLines(proNum, [l1]))[0], (await getProject(proNum))!)).toBe(true);
-    await updateLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 150000, company: "__t업체", remark: "" }, staff.neo_id);
+    await updateLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 150000, company: "__t업체", remark: "", adjust: false }, staff.neo_id);
 
     // 삭제하면 줄은 다시 '페이먼트등록'
     expect(await deletePayment(payNum, admin)).not.toBeNull();
@@ -300,7 +319,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect(await setProjectFlag(proNum, "admin", admin, false, await proSeen())).toBe(false);
     // X-07: 팀장이 화면을 연 뒤(아직 팀장 승인 전) 직원이 견적 줄을 고치면, 그 화면에서 누른 승인은 받지 않는다. 지문이 비어도 받지 않는다
     const leaderSaw = await proSeen();
-    await updateLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 160000, company: "__t업체", remark: "" }, staff.neo_id);
+    await updateLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 160000, company: "__t업체", remark: "", adjust: false }, staff.neo_id);
     expect(await proSeen()).not.toBe(leaderSaw);
     await expect(setProjectFlag(proNum, "leader", lead, false, leaderSaw)).rejects.toThrow(/견적이 바뀌었습니다/);
     await expect(setProjectFlag(proNum, "leader", lead, false, "")).rejects.toThrow(/견적이 바뀌었습니다/);

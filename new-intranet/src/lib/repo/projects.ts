@@ -1,6 +1,6 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { isAdminTeam, isCeo, isMgmt, type Member } from "../roles";
-import { cardLineSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
+import { adjustPickedSql, cardLineSql, lineStatusSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
 import { activeSql, leaderIdSql, memberSeesProjectSql, seeProjectWhere } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -215,12 +215,14 @@ export const PROJECT_VER = [...PROJECT_SAVE_COLS.filter((k) => !DERIVED_COLS.inc
  * 예전엔 팀장이 화면을 연 뒤 직원이 견적을 고쳐도, 아직 팀장 승인이 없던 때라 풀릴 승인이 없어 고친 견적이 그대로 승인됐다).
  */
 const PROJECT_BODY = PROJECT_VER.filter((k) => !k.startsWith("confirm_"));
+/** 프로젝트 결재자가 보는 줄 내용: 줄 칸(LINE_BODY) + 조정 줄인가(K1-05: 페이먼트로 올릴 줄인지가 바뀌면 다시 보게) */
+const SEEN_LINE = [...LINE_BODY, "line_adjust"];
 export async function projectSeen(projects: ({ pro_num: number; expect_total?: number | string; execute_total?: number | string } & object)[], db: Db = pool()): Promise<Map<number, string>> {
   const out = new Map<number, string>();
   if (!projects.length) return out;
   const nums = projects.map((p) => Number(p.pro_num));
   const lines = await rows<Record<string, unknown> & { pro_num: number }>(
-    `SELECT pro_num, ${LINE_BODY.join(", ")} FROM QUOTATION_LINE WHERE pro_num IN (${nums.map(() => "?").join(",")}) ORDER BY pro_num, num`, nums, db);
+    `SELECT pro_num, ${LINE_BODY.join(", ")}, (${lineStatusSql()} = '${LINE_STATUS.adjust}') AS line_adjust FROM QUOTATION_LINE WHERE pro_num IN (${nums.map(() => "?").join(",")}) ORDER BY pro_num, num`, nums, db);
   for (const p of projects) {
     const own = lines.filter((l) => Number(l.pro_num) === Number(p.pro_num));
     // 목록 행이 보여 준 견적·실행 합계(listProjects 가 따로 읽음)가 지문을 만든 줄과 다르면, 그사이 줄이 바뀐 것이다.
@@ -231,7 +233,7 @@ export async function projectSeen(projects: ({ pro_num: number; expect_total?: n
       out.set(Number(p.pro_num), "");
       continue;
     }
-    out.set(Number(p.pro_num), verJoin([verOf(p, PROJECT_BODY), ...own.map((l) => verOf(l, LINE_BODY))]));
+    out.set(Number(p.pro_num), verJoin([verOf(p, PROJECT_BODY), ...own.map((l) => verOf(l, SEEN_LINE))]));
   }
   return out;
 }
@@ -435,7 +437,8 @@ export async function copyProject(src: Project, writer: string, at: string = now
       `INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
          quo_expect, quo_execute, quo_benefit, quo_company, quo_remark, writeID, app_date, pay_status)
        SELECT ?, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
-         quo_expect, quo_execute, COALESCE(quo_expect, 0) - COALESCE(quo_execute, 0), quo_company, quo_remark, ?, ?, ?
+         quo_expect, quo_execute, COALESCE(quo_expect, 0) - COALESCE(quo_execute, 0), quo_company, quo_remark, ?, ?,
+         CASE WHEN ${adjustPickedSql()} THEN '${LINE_STATUS.adjust}' ELSE ? END
        FROM QUOTATION_LINE WHERE pro_num = ? AND NOT ${cardLineSql()} ORDER BY num ASC`,
       [r.insertId, writer, at, LINE_STATUS.registered, src.pro_num],
       conn,
@@ -534,15 +537,16 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
 /**
  * 견적 줄을 고치기 전에 프로젝트 행을 잠그고 승인 상태를 다시 본다. 화면에서 본 뒤 그사이 관리팀·대표 승인이 났으면 고치지 않는다.
  * 같은 트랜잭션 안에서 부른다. 관리팀 승인(setProjectFlag)은 이 잠금이 풀린 뒤에 돌아, 고친 내용을 보지 못한 채 승인되지 않는다.
+ * allowLocked: 잠긴 프로젝트에 관리팀이 조정 줄을 더할 때(rules.canAddLine 으로 이미 가린 경우). 행은 잠그되 승인 상태로 막지 않는다.
  */
-export async function lockOpenProject(proNum: number, db: Db): Promise<void> {
+export async function lockOpenProject(proNum: number, db: Db, allowLocked = false): Promise<void> {
   const p = await one<{ confirm_admin: string | null; confirm_ceo: string | null }>(
     "SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE",
     [proNum],
     db,
   );
   if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
-  if (yes(p.confirm_admin) || yes(p.confirm_ceo))
+  if (!allowLocked && (yes(p.confirm_admin) || yes(p.confirm_ceo)))
     throw new FormError("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
 }
 

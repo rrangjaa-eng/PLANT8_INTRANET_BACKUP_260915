@@ -4,7 +4,7 @@ import { fmtAmount } from "@/lib/money";
 import { useRouter, useSearchParams } from "next/navigation";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
 import { DIGITS, MINUS, onDigits, typed as n } from "./AmountFields";
-import { Cates } from "./LineCells";
+import { AdjustRemark, Cates } from "./LineCells";
 import { NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 
@@ -18,8 +18,8 @@ export function AddRowButton({ children = "줄 추가" }: { children?: React.Rea
   return <button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(ADD))}>{children}</button>;
 }
 
-type Vals = { c1: number; t1: string; t2: string; price: string; qty: string; days: string; exe: string; company: string; remark: string };
-const BLANK: Vals = { c1: 0, t1: "", t2: "", price: "", qty: "1", days: "1", exe: "", company: "", remark: "" };
+type Vals = { c1: number; t1: string; t2: string; price: string; qty: string; days: string; exe: string; company: string; remark: string; adj: boolean };
+const BLANK: Vals = { c1: 0, t1: "", t2: "", price: "", qty: "1", days: "1", exe: "", company: "", remark: "", adj: false };
 const touchedOf = (v: Vals) => !!(v.c1 || v.t1.trim() || v.t2.trim() || v.price.trim() || v.exe.trim() || v.company.trim() || v.remark.trim());
 
 /**
@@ -27,7 +27,8 @@ const touchedOf = (v: Vals) => !!(v.c1 || v.t1.trim() || v.t2.trim() || v.price.
  * 줄의 「등록」은 그 줄만 바로 등록하고, 표 바깥의 「일괄 저장」은 고친 줄 저장과 함께 새 줄을 모두 등록한다(칸은 form 속성으로 그 폼에 속한다).
  * 아무것도 적지 않은 새 줄은 등록하지 않는다.
  */
-export function NewLineRows({ form, pro }: { form: string; pro: number }) {
+/** adjustOnly: 관리팀·대표 승인으로 잠긴 프로젝트에 관리팀이 더하는 줄. 조정 줄만 더할 수 있어 「조정」이 켜진 채 고정된다 (K1-05) */
+export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; pro: number; adjustOnly?: boolean }) {
   const [rows, setRows] = useState<number[]>([]);
   // 30줄이 찬 뒤 「줄 추가」를 누른 횟수: 0 이면 안내가 없다. 다시 누르면 숫자가 바뀌어 안내 시간이 새로 시작된다
   const [full, setFull] = useState(0);
@@ -104,7 +105,7 @@ export function NewLineRows({ form, pro }: { form: string; pro: number }) {
   return (
     <>
       {rows.map((id, i) => (
-        <NewRow key={id} form={form} pro={pro} trRef={i === rows.length - 1 ? last : undefined} onGone={() => setRows((r) => r.filter((x) => x !== id))}>
+        <NewRow key={id} form={form} pro={pro} adjustOnly={adjustOnly} trRef={i === rows.length - 1 ? last : undefined} onGone={() => setRows((r) => r.filter((x) => x !== id))}>
           {/* 줄 저장 안내와 같은 자리(화면 아래 가운데)에 띄운다. 30줄이 찼을 때만 나오므로 마지막 새 줄은 언제나 있다 */}
           {full > 0 && i === rows.length - 1 && (
             <span className="row-toast flash error" role="alert">
@@ -118,7 +119,7 @@ export function NewLineRows({ form, pro }: { form: string; pro: number }) {
   );
 }
 
-function NewRow({ form: f, pro, trRef, onGone, children }: { form: string; pro: number; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void; children?: React.ReactNode }) {
+function NewRow({ form: f, pro, adjustOnly, trRef, onGone, children }: { form: string; pro: number; adjustOnly: boolean; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void; children?: React.ReactNode }) {
   const router = useRouter();
   const cates = useContext(Cates);
   const [v, setV] = useState<Vals>(BLANK);
@@ -145,6 +146,7 @@ function NewRow({ form: f, pro, trRef, onGone, children }: { form: string; pro: 
           pro_num: pro, once: tok,
           cate1: String(v.c1), cate1_text: v.t1, cate2_text: v.t2,
           price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
+          adjust: adjustOnly || v.adj || n(v.exe, true) < 0 ? "Y" : "",
         });
       } catch {
         // 응답만 끊겼을 수 있다(서버는 이미 등록). 같은 표를 그대로 두어 다시 눌러도 두 번 등록되지 않게 한다
@@ -191,7 +193,10 @@ function NewRow({ form: f, pro, trRef, onGone, children }: { form: string; pro: 
       <td><input className="cell n in" form={f} name="n_execute" value={v.exe} onChange={onDigits(set("exe"), true)} {...MINUS} aria-label="새 줄 실행가" /></td>
       <td><span className="cell n calc">{fmtAmount(expect - n(v.exe, true))}</span></td>
       <td><input className="cell in" form={f} name="n_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label="새 줄 업체명" /></td>
-      <td><input className="cell in" form={f} name="n_remark" value={v.remark} onChange={text("remark")} maxLength={500} aria-label="새 줄 비고" /></td>
+      <td>
+        <AdjustRemark form={f} prefix="n" label="새" remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
+          negative={n(v.exe, true) < 0} fixed={adjustOnly} />
+      </td>
       <td className="row-actions">
         <button type="button" className={`btn small row-save${touched ? " navy" : ""}`} onClick={save} disabled={busy} data-unsaved={touched ? f : undefined} title="이 줄만 바로 등록합니다" aria-label="새 줄 등록">
           {busy ? "등록 중" : "등록"}

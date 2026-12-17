@@ -1,5 +1,5 @@
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
-import { cardLineSql, LINE_STATUS, lineAmounts } from "../rules";
+import { adjustStatusOf, cardLineSql, LINE_STATUS, lineAmounts, lineStatusSql, lineUnpaidSql } from "../rules";
 import { resolveCategory } from "./masters";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
@@ -39,7 +39,8 @@ export const LINE_SORT: Record<string, string> = {
   // 매출이익은 화면 어디서나 견적가 − 실행가로 보인다 (lineBenefit). 정렬도 같은 값으로
   benefit: "(COALESCE(quo_expect, 0) - COALESCE(quo_execute, 0))",
   company: sqlText("quo_company"),
-  status: sqlText("pay_status"),
+  // 화면에 보이는 상태(조정 줄 포함)와 같은 값으로 정렬한다 (K8-04)
+  status: lineStatusSql(),
 };
 
 export async function listLines(proNum: number, f: LineFilter = {}, sort?: Sort) {
@@ -85,7 +86,15 @@ export type LineInput = {
   execute?: number;
   company?: string;
   remark?: string;
+  /** 「조정」을 골랐는가 (K1-05). 실행가가 마이너스면 고르지 않아도 조정 줄로 저장한다 */
+  adjust?: boolean;
 };
+
+/**
+ * 아직 페이먼트로 올리지 않은 줄(페이먼트등록·조정)만 상태를 새 값으로 바꾸는 SET 조각. 페이먼트에 묶인 줄·법카 줄의 상태는 그대로 둔다.
+ * SET 맨 앞에 둔다(MySQL은 SET을 왼쪽부터 적용하므로 금액 칸을 바꾸기 전 상태로 가린다).
+ */
+const OPEN_STATUS_SET = `pay_status = CASE WHEN ${lineUnpaidSql()} THEN ? ELSE pay_status END`;
 
 async function values(v: LineInput, db: Db = pool()) {
   const c = await resolveCategory(v.cate1, v.cate2, v.cate1_text.trim(), v.cate2_text.trim(), db);
@@ -101,7 +110,7 @@ export async function insertLine(proNum: number, v: LineInput, writer: string, d
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       proNum, v.cate1, c.cate1_name, v.cate2, c.cate2_name, a.price, a.qty, a.days, a.expect, a.execute, a.benefit,
-      (v.company ?? "").trim(), (v.remark ?? "").trim(), writer, nowKst(), LINE_STATUS.registered,
+      (v.company ?? "").trim(), (v.remark ?? "").trim(), writer, nowKst(), adjustStatusOf(!!v.adjust, a.execute),
     ],
     db,
   );
@@ -112,10 +121,10 @@ export async function updateLine(num: number, v: LineInput, writer: string, db: 
   // 저장할 때는 늘 계산값(견적가 = 단가×수량×일수, 매출이익 = 견적가 − 실행가). 옛 저장값을 되살리지 않는다
   const { c, a } = await values(v, db);
   await exec(
-    `UPDATE QUOTATION_LINE SET cate1_num=?, cate1_name=?, cate2_num=?, cate2_name=?, quo_price=?, quo_soo=?, quo_day=?,
+    `UPDATE QUOTATION_LINE SET ${OPEN_STATUS_SET}, cate1_num=?, cate1_name=?, cate2_num=?, cate2_name=?, quo_price=?, quo_soo=?, quo_day=?,
        quo_expect=?, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark=?, writeID=? WHERE num = ?`,
     [
-      v.cate1, c.cate1_name, v.cate2, c.cate2_name, a.price, a.qty, a.days, a.expect, a.execute, a.benefit,
+      adjustStatusOf(!!v.adjust, a.execute), v.cate1, c.cate1_name, v.cate2, c.cate2_name, a.price, a.qty, a.days, a.expect, a.execute, a.benefit,
       (v.company ?? "").trim(), (v.remark ?? "").trim(), writer, num,
     ],
     db,
@@ -125,15 +134,15 @@ export async function updateLine(num: number, v: LineInput, writer: string, db: 
 /** 표에서 바로 고치기: 분류는 그대로 두고 금액·업체·비고만 바꾼다 */
 export async function updateLineCells(
   num: number,
-  v: { price: number; qty: number; days: number; execute: number; company: string; remark: string },
+  v: { price: number; qty: number; days: number; execute: number; company: string; remark: string; adjust: boolean },
   writer: string,
   db: Db = pool(),
 ) {
   const a = lineAmounts(v);
   await exec(
-    `UPDATE QUOTATION_LINE SET quo_price=?, quo_soo=?, quo_day=?, quo_expect=?, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark=?, writeID=?
+    `UPDATE QUOTATION_LINE SET ${OPEN_STATUS_SET}, quo_price=?, quo_soo=?, quo_day=?, quo_expect=?, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark=?, writeID=?
      WHERE num = ?`,
-    [a.price, a.qty, a.days, a.expect, a.execute, a.benefit, v.company.trim(), v.remark.trim(), writer, num],
+    [adjustStatusOf(v.adjust, a.execute), a.price, a.qty, a.days, a.expect, a.execute, a.benefit, v.company.trim(), v.remark.trim(), writer, num],
     db,
   );
 }

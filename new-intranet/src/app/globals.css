@@ -805,3 +805,8 @@ td small, th small { font-size: 11px; }
 .nowrap { white-space: nowrap; }
 .anchor { scroll-margin-top: 8px; }
 tr.picked { background: #fffbe6; }
+/* 조정 줄 (K1-05): 비고 칸 앞의 「조정」 고르기, 페이먼트 칸의 「조정」 표시 */
+.lines-tbl .adjust-remark { display: flex; align-items: center; gap: 3px; }
+.lines-tbl .adjust-pick { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; font-size: 12px; }
+.lines-tbl input.cell.in.need { border-color: #c0392b; background: #fff5f5; }
+.adjust-tag { display: inline-block; padding: 1px 8px; border: 1px solid #b08900; background: #fff8e1; color: #6b5200; font-size: 12px; white-space: nowrap; }

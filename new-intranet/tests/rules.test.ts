@@ -84,14 +84,14 @@ describe("프로젝트 4단 승인", () => {
 describe("견적 줄 잠금", () => {
   it("페이먼트등록·관리팀반려만 수정 가능, 관리팀 승인 뒤엔 잠김, 법카 줄은 항상 잠김", () => {
     const open = { confirm_admin: "N", confirm_ceo: "N" };
-    expect(lineEditable({ pay_status: "페이먼트등록" }, open)).toBe(true);
-    expect(lineEditable({ pay_status: "관리팀반려" }, open)).toBe(true);
-    expect(lineEditable({ pay_status: "팀장반려" }, open)).toBe(true);
-    expect(lineEditable({ pay_status: "대표반려" }, open)).toBe(true);
-    expect(lineEditable({ pay_status: "임시저장" }, open)).toBe(true);
-    expect(lineEditable({ pay_status: "팀장승인요청중" }, open)).toBe(false);
-    expect(lineEditable({ pay_status: "법카사용" }, open)).toBe(false);
-    expect(lineEditable({ pay_status: "페이먼트등록" }, { confirm_admin: "Y", confirm_ceo: "N" })).toBe(false);
+    expect(lineEditable({ quo_execute: 0, pay_status: "페이먼트등록" }, open)).toBe(true);
+    expect(lineEditable({ quo_execute: 0, pay_status: "관리팀반려" }, open)).toBe(true);
+    expect(lineEditable({ quo_execute: 0, pay_status: "팀장반려" }, open)).toBe(true);
+    expect(lineEditable({ quo_execute: 0, pay_status: "대표반려" }, open)).toBe(true);
+    expect(lineEditable({ quo_execute: 0, pay_status: "임시저장" }, open)).toBe(true);
+    expect(lineEditable({ quo_execute: 0, pay_status: "팀장승인요청중" }, open)).toBe(false);
+    expect(lineEditable({ quo_execute: 0, pay_status: "법카사용" }, open)).toBe(false);
+    expect(lineEditable({ quo_execute: 0, pay_status: "페이먼트등록" }, { confirm_admin: "Y", confirm_ceo: "N" })).toBe(false);
   });
 });
 

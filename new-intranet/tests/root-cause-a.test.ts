@@ -271,6 +271,20 @@ describe("G4-14 가져온 뒤 정리는 화면과 같은 규칙 함수", () => {
       for (const n of nums) expect(!!Number(got![`h${n}`]), `${JSON.stringify(l)} ${n}`).toBe(js.includes(n));
     }
   });
+  it("견적 줄 상태(조정 줄 포함): lineStatusOf·isOpenLine·isUnpaidLine·isCardLine 과 SQL 짝이 같은 답 (K1-05·K8-04)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { lineStatusOf, lineStatusSql, isOpenLine, lineOpenSql, isUnpaidLine, lineUnpaidSql, isCardLine, cardLineSql } = await import("@/lib/rules");
+    const sts = [null, "", " ", "페이먼트", "페이먼트등록", " 페이먼트등록 ", "조정", "임시저장", "팀장반려", "대표승인", "법카사용"];
+    for (const st of sts) for (const card of [null, 0, 7]) for (const ex of [null, 0, 5000, -5000]) {
+      const l = { pay_status: st, card_num: card, quo_execute: ex };
+      const r = await one<Record<string, string | number>>(
+        `SELECT ${lineStatusSql("x.")} s, ${lineOpenSql("x.")} o, ${lineUnpaidSql("x.")} u, ${cardLineSql("x.")} c
+           FROM (SELECT CAST(? AS CHAR) pay_status, CAST(? AS SIGNED) card_num, CAST(? AS SIGNED) quo_execute) x`, [st, card, ex]);
+      const k = JSON.stringify(l);
+      expect(String(r!.s), k).toBe(lineStatusOf(l));
+      expect([!!Number(r!.o), !!Number(r!.u), !!Number(r!.c)], k).toEqual([isOpenLine(l), isUnpaidLine(l), isCardLine(l)]);
+    }
+  });
   it("이월이 풀리는 규칙: JS 판과 SQL 판이 같은 답", async (ctx) => {
     if (!up) return ctx.skip();
     const { carryReleased, carryReleasedSql } = await import("@/lib/carryRules");

@@ -3,7 +3,7 @@ import { PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { isAdminTeam, isCeo, isMgmt, roleOf, roleTeam, type Member } from "../roles";
 import { leaderIdSql, memberSeesProjectSql, roleTeamSql, seeProjectWhere } from "../roleSql";
-import { firstQuoNumSql, OLD_INTRANET_ACTION, groupPickProblem, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, parseQuoNums, quoNumHasSql, paymentActions, paymentDueEditable, paymentEditable, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
+import { lineStatusSql, firstQuoNumSql, OLD_INTRANET_ACTION, groupPickProblem, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, parseQuoNums, quoNumHasSql, paymentActions, paymentDueEditable, paymentEditable, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { yes } from "../flags";
 import { LINE_BODY, setLineStatus, type Line } from "./lines";
@@ -291,7 +291,7 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
   const w = where(f, m);
   const list = await rows<PaymentRow>(
     `SELECT A.*, ${LEADER_NOW}, ${BODY_EXTRA},
-       (SELECT QL.pay_status FROM QUOTATION_LINE QL WHERE QL.pro_num = A.pro_num AND QL.num = ${firstQuoNumSql("A.quo_num")} LIMIT 1) AS line_status,
+       (SELECT ${lineStatusSql("QL.")} FROM QUOTATION_LINE QL WHERE QL.pro_num = A.pro_num AND QL.num = ${firstQuoNumSql("A.quo_num")} LIMIT 1) AS line_status,
        B.project_name, B.project_date, M.neo_name AS writer_name, DATE_FORMAT(D.due_date, '%Y-%m-%d') AS due_date
      FROM QUOTATION_PAYMENT A
      LEFT JOIN fone_project B ON A.pro_num = B.pro_num
@@ -405,6 +405,7 @@ export async function savePayment(opts: {
       id = existing.num;
     } else {
       for (const l of lines) {
+        if (lineStatusOf(l) === LINE_STATUS.adjust) throw new FormError(`${l.num}번 줄은 조정 줄(지급 없음)이라 페이먼트로 올리지 않습니다.`);
         if (!isOpenLine(l)) throw new FormError(`${l.num}번 줄은 이미 페이먼트 결재 중입니다(${lineStatusOf(l)}). 실행가·페이먼트 등록 화면에서 다시 확인해 주세요.`);
         const dup = await paymentForLine(proNum, l.num, c);
         if (dup) throw new FormError(`${l.num}번 줄은 이미 페이먼트(P.NO ${dup.num})가 있습니다.`);

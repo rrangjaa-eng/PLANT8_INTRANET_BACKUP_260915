@@ -94,8 +94,9 @@ export async function savePaymentAction(fd: FormData) {
     if (input.pay_money === "0") throw new FormError("지급 금액을 적어 주세요.");
     // 화면에서 확정한 공급가·세액도 함께 저장한다. 다시 열었을 때와 인쇄본이 같은 숫자를 쓴다
     const BIG = MAX_BIG;
-    const supply = intOf(fd.get("supply"), "공급가", { min: -BIG, max: BIG });
-    const taxAmount = intOf(fd.get("tax_amount"), "세액", { min: -BIG, max: BIG });
+    // 공급가·세액도 지급 금액처럼 0 이상 (돌려받는 돈은 견적 줄의 조정 줄로 적는다, K1-05)
+    const supply = intOf(fd.get("supply"), "공급가", { max: BIG });
+    const taxAmount = intOf(fd.get("tax_amount"), "세액", { max: BIG });
     if (!input.remark) throw new FormError("세부사항을 적어 주세요. 무엇에 대한 지급인지 알 수 있어야 합니다.");
     const st = await getSettings();
     const taxBlocked = taxSaveBlock(st);
