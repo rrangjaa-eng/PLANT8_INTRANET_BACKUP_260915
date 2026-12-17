@@ -96,9 +96,10 @@ export function canDeleteProject(m: Member, p: ProjectFlags): boolean {
   return sameId(p.writeid, m.neo_id) && !yes(p.confirm_manager) && !yes(p.confirm_admin);
 }
 
+/** 승인요청·승인을 적는 프로젝트 칸 (JS·SQL 판이 같은 목록을 쓴다) */
+export const PROJECT_REQUEST_FLAGS = ["confirm_manager", "confirm_admin", "confirm_ceo"] as const;
 /** 승인요청이 올라갔거나 승인된 프로젝트 (담당·관리팀·대표 승인 칸 가운데 하나라도 Y) */
-export const projectRequested = (p: Pick<ProjectFlags, "confirm_manager" | "confirm_admin" | "confirm_ceo">) =>
-  yes(p.confirm_manager) || yes(p.confirm_admin) || yes(p.confirm_ceo);
+export const projectRequested = (p: Pick<ProjectFlags, (typeof PROJECT_REQUEST_FLAGS)[number]>) => PROJECT_REQUEST_FLAGS.some((k) => yes(p[k]));
 
 /** 프로젝트에 딸린 것의 수 (삭제 판단에 쓴다) */
 export type ProjectChildren = { lines: number; payments: number; cards: number; ledger: number };
@@ -116,6 +117,24 @@ export function projectDeleteBlock(m: Member, p: ProjectFlags, n: ProjectChildre
   // 승인요청이 올라갔거나 승인된 프로젝트는 줄을 먼저 정리해야 한다 (승인된 견적이 한 번에 사라지지 않게)
   if (n.lines && projectRequested(p)) return `승인요청했거나 승인된 프로젝트입니다. 견적 줄 ${n.lines}건을 먼저 지운 뒤 삭제해 주세요.`;
   return null;
+}
+
+/**
+ * SQL 판: 딸린 것 때문에 프로젝트를 지울 수 없는가 (projectDeleteBlock 의 페이먼트·법카·견적 줄 막기와 같은 답. 권한·회계 원장은 부르는 곳이 따로 본다).
+ * 화면 삭제·15분 가져오기(예전 인트라넷에서 지운 프로젝트)·전환 정리(새 인트라넷에서 지운 프로젝트)가 같은 규칙으로 지운다(K5-01).
+ * p: 프로젝트 줄 별칭. tables: 쓸 표 이름(없는 표는 빼면 그 막기를 보지 않는다). flags: 프로젝트 표에 있는 승인 칸.
+ */
+export function projectChildBlockSql(
+  p: string,
+  tables: { payment?: string; card?: string; line?: string },
+  flags: readonly string[] = PROJECT_REQUEST_FLAGS,
+): string {
+  const parts: string[] = [];
+  if (tables.payment) parts.push(`EXISTS (SELECT 1 FROM ${tables.payment} z WHERE z.pro_num = ${p}.pro_num)`);
+  if (tables.card) parts.push(`EXISTS (SELECT 1 FROM ${tables.card} z WHERE z.event_num = ${p}.pro_num)`);
+  const asked = PROJECT_REQUEST_FLAGS.filter((k) => flags.includes(k)).map((k) => yesSql(`${p}.${k}`));
+  if (tables.line && asked.length) parts.push(`(EXISTS (SELECT 1 FROM ${tables.line} z WHERE z.pro_num = ${p}.pro_num) AND (${asked.join(" OR ")}))`);
+  return parts.length ? `(${parts.join(" OR ")})` : "0";
 }
 
 /** 관리팀·대표 승인이 나면 실행 견적이 잠긴다 */
