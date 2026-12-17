@@ -359,21 +359,28 @@ export function cutoverPick(dumpRef: string | null, d: Pick<Dumps, "all" | "late
   return { go: true, ref: dumpRef };
 }
 
-/** 전환 직전 비밀번호 칸의 지문을 적는다(sql/023). 멈춘 전환을 다시 할 때(resuming)는 처음 적은 것을 그대로 둔다 */
-export async function notePasswordsBefore(resuming: boolean) {
-  if (resuming) return;
-  await pool().query("DELETE FROM app_cutover_pass");
-  await pool().query("INSERT INTO app_cutover_pass (neo_id, pass_sha) SELECT neo_id, SHA2(neo_pass, 256) FROM fone_member WHERE neo_id IS NOT NULL AND COALESCE(neo_pass, '') <> ''");
-}
-
 /**
- * 방금 바꾼 덤프의 비밀번호 칸을 「반영함」으로 적는다(비밀번호를 맞춘 뒤). 멈춘 전환을 새 덤프로 다시 할 때는 이 값과 견준다:
- * 그 사이 새로 생긴 직원이 바꾼 것, 앞 회차가 맞춘 뒤 원래 값으로 되돌린 것도 놓치지 않는다(코덱스 검토 12-17)
+ * 전환의 비밀번호 비교 기준(sql/023 app_cutover_pass, SHA-256 지문만). 직원마다 「지금 비밀번호 해시가 반영한 예전 인트라넷 값」을 적는다.
+ * - 처음 시도: 비우고 지금 칸(마지막으로 가져온 값)으로 적는다.
+ * - 멈춘 전환을 다시 할 때: 적힌 것은 그대로 두고, 없는 직원만 지금 칸으로 채운다(처음 시도가 적기 전에 끊긴 경우 포함).
+ * 덤프로 바꾼 뒤에도 비밀번호를 맞추기 전에 없는 직원을 채우고(새 직원은 이 값으로 해시를 만든다), 맞춘 직원은 맞춘 값으로 바로 고친다.
+ * 그래서 어디서 끊겨도 다시 할 때 「예전 인트라넷에서 바꾼 비밀번호」를 놓치지 않는다(코덱스 검토 12-17).
+ * 전환이 끝나거나, 아무것도 바꾸기 전에 실패하면 비운다.
  */
-export async function notePasswordsApplied() {
-  await pool().query(
-    "INSERT INTO app_cutover_pass (neo_id, pass_sha) SELECT neo_id, SHA2(neo_pass, 256) FROM fone_member WHERE neo_id IS NOT NULL AND COALESCE(neo_pass, '') <> '' ON DUPLICATE KEY UPDATE pass_sha = VALUES(pass_sha)",
-  );
+export async function notePasswordsBefore(resuming: boolean) {
+  if (!resuming) await clearPasswordNotes();
+  await notePasswordsMissing();
+}
+/** 지문이 없는 직원만 지금 칸으로 채운다 */
+export async function notePasswordsMissing() {
+  await pool().query("INSERT IGNORE INTO app_cutover_pass (neo_id, pass_sha) SELECT neo_id, SHA2(neo_pass, 256) FROM fone_member WHERE neo_id IS NOT NULL AND COALESCE(neo_pass, '') <> ''");
+}
+/** 한 직원의 비밀번호를 맞춘 뒤 그 값을 기준으로 적는다 */
+export async function notePasswordApplied(neoId: string, pass: string) {
+  await pool().query("INSERT INTO app_cutover_pass (neo_id, pass_sha) VALUES (?, SHA2(?, 256)) ON DUPLICATE KEY UPDATE pass_sha = VALUES(pass_sha)", [neoId, pass]);
+}
+export async function clearPasswordNotes() {
+  await pool().query("DELETE FROM app_cutover_pass");
 }
 
 /** 적어 둔 지문과 지금(덤프로 바꾼 뒤) 비밀번호 칸이 다른 직원 = 마지막 가져오기 뒤 예전 인트라넷에서 비밀번호를 바꾼 직원 */
@@ -414,8 +421,7 @@ async function fullReplace(
   await backup(a.project, a.instance);
   // 업체 계좌 나눈 값은 바꾸는 동안 화면이 다시 나눠 덮을 수 있어 먼저 따로 떠 둔다
   await keepPartnerAccounts(a.names.base);
-  // 바꾸기 전 비밀번호 칸의 지문을 적어 둔다: 바꾼 뒤 달라진 직원은 예전 인트라넷에서 마지막으로 비밀번호를 바꾼 사람이다.
-  // 처음 시도 때만 적는다. 멈춘 전환을 다시 할 때는 앞 회차가 이미 옛 표를 바꾸고 칸을 비웠을 수 있어, 처음 적은 것을 그대로 쓴다(sql/023)
+  // 바꾸기 전 비밀번호 칸의 지문을 적어 둔다: 바꾼 뒤 달라진 직원은 예전 인트라넷에서 마지막으로 비밀번호를 바꾼 사람이다(notePasswordsBefore 머리말)
   await notePasswordsBefore(a.resuming);
   log(`통째로 바꾸기: gs://${a.bucket}/${a.files.dump}`);
   // 가져오기를 요청한 뒤로는 도중에 실패해도 옛 표가 일부 바뀌었을 수 있다
@@ -441,15 +447,17 @@ async function fullReplace(
     zc.release();
   }
   // 비밀번호: 이 시스템에서 바꾼 것은 둔다. 새로 생긴 직원과, 마지막 가져오기 뒤 예전 인트라넷에서 비밀번호를 바꾼 직원만 맞춘다
+  // 지문이 없는 직원(새 직원·바꾸기 전 칸이 빈 직원)은 이 덤프 값을 기준으로 먼저 적는다. 새 직원은 아래 rehash 가 같은 값으로 만든다
+  await notePasswordsMissing();
   const r = await rehash("missing");
-  // 적어 둔 지문과 다른 직원만 맞춘다. 지문이 없는 직원(바꾸기 전 칸이 빈 직원)은 견줄 값이 없어 두고, 새 직원은 위 rehash 가 만든다
+  // 적어 둔 지문과 다른 직원만 맞추고, 맞출 때마다 그 값으로 기준을 고친다(중간에 끊겨도 다시 할 때 남은 직원만 맞춘다)
   let changed = 0;
   for (const m of await passwordsChangedSince()) {
     await setPassword(m.neo_id, m.neo_pass);
+    await notePasswordApplied(m.neo_id, m.neo_pass);
     changed++;
   }
   log(`비밀번호: 새 직원 ${r.made}명 만듦, 예전 인트라넷에서 방금 바뀐 ${changed}명 맞춤, 나머지는 그대로`);
-  await notePasswordsApplied();
   // 시험 자료의 번호에 붙은 기록은 비운다. 시스템 설정(app_setting)·변경 기록(app_audit_log)·비밀번호(app_member_auth)는 남긴다
   for (const { table, where } of CUTOVER_WIPE) {
     await pool().query(`DELETE FROM \`${table}\`${where ? ` WHERE ${where}` : ""}`);
@@ -483,6 +491,7 @@ async function fullReplace(
   // 비교 기준은 처음 시도 때 적은 지문(app_cutover_pass)이라, 여기서 비운 뒤 멈춰도 다시 할 때 바뀐 비밀번호를 놓치지 않는다(코덱스 검토 12-17)
   const [wiped] = await pool().query("UPDATE fone_member m JOIN app_member_auth a ON a.neo_id = m.neo_id SET m.neo_pass = '' WHERE m.neo_pass <> ''");
   log(`옛 비밀번호 칸 비움: ${(wiped as { affectedRows: number }).affectedRows}명`);
+  await clearPasswordNotes(); // 끝난 전환은 다시 하지 않는다(다음 전환은 처음부터 다시 적는다)
   const msg = `${dumpWhen(a.ref)} 시점의 예전 인트라넷 자료(지문 일치)와 구버전 자료만 남겼습니다. 시스템 설정·비밀번호·변경 기록·업체 계좌는 그대로 두었습니다.${
     settled.dropped || settled.kept ? ` 새 인트라넷에서 지웠던 프로젝트 ${settled.dropped}건은 다시 지웠습니다${settled.kept ? `(딸린 자료가 있어 남긴 것 ${settled.kept}건)` : ""}.` : ""
   }${settled.renumbered ? ` 번호가 겹치거나 없던 프로젝트 ${settled.renumbered}건에 새 번호를 붙였습니다(가져오기 기록의 「번호부여」).` : ""} 자동 가져오기는 멈췄습니다.`;
@@ -596,7 +605,10 @@ async function work(project: string, bucket: string, instance: string, database:
       const m = e instanceof Error ? e.message : String(e);
       // 옛 표를 바꾸기 전에 멈췄으면 떠 둔 업체 계좌도 버린다. 남기면 다음 전환이 그 사이 직원이 고친 계좌 대신 이 옛 사본을 되돌린다(X-10).
       // 멈춘 전환을 다시 하는 중이면 버리지 않는다: 그 사본은 처음 바꾸기 전에 뜬 것이고, 지금 DB는 반쯤 바뀌어 다시 뜰 수 없다
-      if (!replaced && !halfway) await pool().query("DELETE FROM app_partner_account_keep").catch((x) => log(`떠 둔 업체 계좌를 비우지 못함: ${x instanceof Error ? x.message : x}`));
+      if (!replaced && !halfway) {
+        await pool().query("DELETE FROM app_partner_account_keep").catch((x) => log(`떠 둔 업체 계좌를 비우지 못함: ${x instanceof Error ? x.message : x}`));
+        await clearPasswordNotes().catch((x) => log(`비밀번호 기준을 비우지 못함: ${x instanceof Error ? x.message : x}`)); // 같은 까닭(sql/023)
+      }
       const where = replaced
         ? "자료를 바꾸기 시작한 뒤에 멈췄습니다. 시험으로 입력한 자료가 일부 또는 전부 지워졌고 구버전 자료가 아직 안 들어갔을 수 있습니다. 입력하지 말고 다시 예약해 주세요. 처음부터 다시 합니다(직전 백업 있음)."
         : "아무것도 바뀌지 않았습니다. 다시 예약할 수 있습니다.";

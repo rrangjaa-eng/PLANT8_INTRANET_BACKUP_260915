@@ -208,7 +208,7 @@
 | 2026-12-17 | R-28·X-03·X-08 | 프로젝트 승인 네 칸은 묶음, 페이먼트 한 장과 그 견적 줄들의 상태는 한 덩어리로 가져온다(지운 페이먼트 포함, 검토 12-17) | scripts/syncMerge.ts |
 | 2026-12-17 | X-11 | 멈춘 전환을 다시 예약할 때는 그때 버킷의 가장 새 자료로 한다(가정, 보고서에 밝힘) | src/lib/cutover.ts cutoverRef |
 | 2026-12-17 | X-13·X-14 | 배포 스크립트의 「있는가」는 없음·조회 실패를 가린다(`gexists`). 자동 배포는 가져오기 작업을 갱신한 뒤에 접속을 넘긴다 | deploy/common.sh, .github/workflows/deploy-intranet.yml |
-| 2026-12-17 | 검토 12-17 | 전환의 비밀번호 비교 기준은 지문 표(`app_cutover_pass`, SHA-256만): 처음 시도 때 적고, 비밀번호를 맞춘 뒤 그 덤프 값으로 고쳐 적는다. 멈춘 전환을 새 자료로 다시 해도 그 사이 예전 인트라넷에서 바꾼 비밀번호를 맞춘다 | scripts/sync-job.ts, sql/023_cutover_pass.sql |
+| 2026-12-17 | 검토 12-17 | 전환의 비밀번호 비교 기준은 지문 표(`app_cutover_pass`, SHA-256만): 직원마다 지금 해시가 반영한 값을 적는다(처음 시도 때 적고, 다시 할 때 없는 직원만 채우고, 맞출 때마다 고치고, 끝나면 비운다). 멈춘 전환을 새 자료로 다시 해도 그 사이 예전 인트라넷에서 바꾼 비밀번호를 맞춘다 | scripts/sync-job.ts, sql/023_cutover_pass.sql |
 | 2026-12-17 | 검토 12-17 | 가져오기가 지울 때도 페이먼트·견적 줄 덩어리의 남는 쪽을 따른다(남는 쪽이 가리키는 짝은 지우지 않고 「삭제안함」) | scripts/syncMerge.ts pairing |
 | 2026-12-17 | 재점검 R-05 | 위 12-17 항목 번호를 점검 보고서(증상만 덮은 코드 전수조사) 번호에 맞춰 고침(8곳). 내용은 그대로 | docs/decisions.md |
 | 2026-12-17 | 재점검 R-01 | 새로 저장하는 비용 분류 검사는 `cateChoiceNote`(순수 판 `cateChoiceProblem`) 하나. 대분류가 분류표에 있는가, 고른 소분류가 그 대분류 아래 것인가, 사용 중지인가를 사전 견적·페이먼트 표 새 줄·줄 수정·법인카드가 같이 본다. 고치는 내역에 이미 적힌 짝은 그대로 둘 수 있다 | src/lib/repo/masters.ts, (app)/projects/lineActions.ts, (app)/cards/actions.ts, tests/cate-stop.test.ts |
