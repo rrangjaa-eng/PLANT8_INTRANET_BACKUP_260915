@@ -2,8 +2,7 @@
  * 받을 계좌를 업체 등록 계좌와 견준다 (로컬 DB). 만든 업체는 끝에 지운다. DB에 닿지 않으면 건너뛴다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 
 import { exec, one } from "@/lib/db";
 import { accountMismatch, partnerAccounts, payeesOf, registeredAccountCheck, savePartnerAccount } from "@/lib/repo/accounts";
@@ -12,12 +11,8 @@ import { matchAccount } from "@/lib/bankAccount";
 const CO = "__t계좌업체";
 let up = false;
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
   if (up) {
     await exec("DELETE FROM fone_partners WHERE company = ?", [CO]);
     await exec("INSERT INTO fone_partners (company, account_number) VALUES (?, ?)", [CO, "국민은행 111-22-333 홍길동"]);

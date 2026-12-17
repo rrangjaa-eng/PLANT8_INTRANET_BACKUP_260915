@@ -6,7 +6,6 @@ set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
 # shellcheck source=common.sh
 . "$(dirname "$0")/common.sh"
-EC2_SA="intranet-ec2-sync@${PROJECT_ID}.iam.gserviceaccount.com"
 gcloud config set project "$PROJECT_ID" >/dev/null
 
 FAIL=0
@@ -47,7 +46,7 @@ remove "동기화 작업" gcloud run jobs describe "$JOB" --region="$REGION" -- 
 
 echo "■ 2/3 받는 곳·업로드 토큰·계정 삭제(EC2에 남은 토큰은 이 순간부터 쓸모없음)"
 remove "받는 곳" gcloud run services describe "$UPLOAD_SVC" --region="$REGION" -- gcloud run services delete "$UPLOAD_SVC" --region="$REGION" --quiet
-remove "업로드 토큰" gcloud secrets describe intranet-sync-upload-token -- gcloud secrets delete intranet-sync-upload-token --quiet
+remove "업로드 토큰" gcloud secrets describe "$SECRET_UPLOAD_TOKEN" -- gcloud secrets delete "$SECRET_UPLOAD_TOKEN" --quiet
 remove "업로드 계정" gcloud iam service-accounts describe "$EC2_SA" -- gcloud iam service-accounts delete "$EC2_SA" --quiet
 
 if [ "$FAIL" = 1 ]; then

@@ -3,8 +3,7 @@
  * DB에 닿지 않거나 DB를 만들 권한이 없으면 건너뛴다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 
 import type { PoolConnection } from "mysql2/promise";
 import { pool } from "@/lib/db";
@@ -34,13 +33,10 @@ async function fresh() {
 }
 
 beforeAll(async () => {
-  try {
-    c = await pool().getConnection();
-    await run(`CREATE DATABASE IF NOT EXISTS \`${names.live}\``);
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
+  c = await pool().getConnection();
+  await run(`CREATE DATABASE IF NOT EXISTS \`${names.live}\``);
 });
 afterAll(async () => {
   if (up) for (const d of Object.values(names)) await run(`DROP DATABASE IF EXISTS \`${d}\``);

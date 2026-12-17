@@ -1,8 +1,7 @@
-import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dbUp } from "./dbUp";
 
 // 다른 DB 테스트와 같이 로컬 접속 정보를 읽는다 (없으면 접속이 거부되어 실패했다)
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import { exec, one, pool, rows } from "@/lib/db";
 import { listCardUses } from "@/lib/repo/cards";
 import { isMgmt, roleOf, sameId, type Member } from "@/lib/roles";
@@ -60,7 +59,7 @@ describe("팀장 결재를 할 팀 (roles.approverSubteam, 2026-12-17 결정)", 
 describe("지급요청 열람 범위 (로컬 DB)", () => {
   // DB에 닿지 않으면 다른 DB 시험처럼 건너뛴다(GitHub 자동 검사에는 DB가 없다)
   let up = false;
-  beforeAll(async () => { up = await one("SELECT 1").then(() => true, () => false); });
+  beforeAll(async () => { up = await dbUp(); });
   it("목록과 한 건 판단이 같은 결과를 낸다", async (ctx) => {
     if (!up) return ctx.skip();
     const members = await rows<Member>("SELECT * FROM fone_member WHERE neo_id IN ('bear','helen','kelly','manage')");
@@ -106,7 +105,7 @@ describe("법인카드 열람 범위 (사용자 결정 2026-11-25, 로컬 DB)", 
   // 화면 목록(listCardUses)이 실제로 거르는 결과로 본다. 시험용 행사 없는 내역 3건을 넣고 끝에 지운다
   const MARK = "__t_scope_card";
   let up = false;
-  beforeAll(async () => { up = await one("SELECT 1").then(() => true, () => false); });
+  beforeAll(async () => { up = await dbUp(); });
   afterAll(async () => { if (up) await exec("DELETE FROM CARD_USED WHERE used_reason LIKE ?", [`${MARK.replace(/_/g, "\\_")}%`]); });
   it("행사 없는 내역: 같은 팀·등록한 본인·경영관리, 「대표」 팀 내역은 경영관리만", async (ctx) => {
     if (!up) return ctx.skip();
@@ -131,7 +130,7 @@ describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 D
   let up = false;
   const made: number[] = [];
   let ownPro = 0;
-  beforeAll(async () => { up = await one("SELECT 1").then(() => true, () => false); });
+  beforeAll(async () => { up = await dbUp(); });
   afterAll(async () => {
     if (!up) return;
     if (made.length) await exec(`DELETE FROM QUOTATION_PAYMENT WHERE num IN (${made.join(",")})`);

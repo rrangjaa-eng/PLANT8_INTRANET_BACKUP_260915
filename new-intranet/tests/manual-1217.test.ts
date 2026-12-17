@@ -4,20 +4,16 @@
  * 2) 페이먼트의 지급 금액은 「공급가 ± 세액」에서 나오는 값이라 화면에서 따로 고치는 칸이 아니다(서버 payAmountProblem 과 같은 셈).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dbUp } from "./dbUp";
 import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 import { exec, one, pool } from "@/lib/db";
 import { cardUseCount, updateCard } from "@/lib/repo/masters";
 
 let up = false;
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
 });
 const made = { pros: [] as number[], cards: [] as number[] };
 afterAll(async () => {

@@ -19,7 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import mysql from "mysql2/promise";
-import { pool, nowKst, tx, type Db } from "../src/lib/db";
+import { connectionOptions, pool, nowKst, tx, type Db } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
 import { widenOldColumns } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
@@ -137,18 +137,8 @@ async function importDump(project: string, instance: string, uri: string, databa
 export async function fingerprint(database = process.env.DB_NAME): Promise<string> {
   const file = path.join(__dirname, "..", "deploy", "fingerprint.sql");
   const sql = fs.readFileSync(file, "utf8").replace(/^--.*$/gm, "");
-  const c = await mysql.createConnection({
-    socketPath: process.env.DB_SOCKET || undefined,
-    host: process.env.DB_SOCKET ? undefined : process.env.DB_HOST || "127.0.0.1",
-    port: process.env.DB_SOCKET ? undefined : Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database,
-    charset: "utf8mb4",
-    dateStrings: true,
-    supportBigNumbers: true,
-    bigNumberStrings: true,
-  });
+  // 접속 설정은 db.ts 한 곳(K4-04). 숫자·날짜는 mysql 명령 출력과 같게 글자 그대로 받는다
+  const c = await mysql.createConnection(connectionOptions({ database, dateStrings: true, supportBigNumbers: true, bigNumberStrings: true }));
   try {
     const out: string[] = [];
     for (const stmt of sql.split(";").map((s) => s.trim()).filter(Boolean)) {
@@ -513,13 +503,7 @@ async function fullReplace(
 
 /** 한 번에 한 회차만: DB에 이름표 잠금을 걸고 끝날 때까지 쥔다. 못 걸면 앞 회차가 아직 도는 중이다 */
 async function takeLock(): Promise<mysql.Connection | null> {
-  const c = await mysql.createConnection({
-    socketPath: process.env.DB_SOCKET || undefined,
-    host: process.env.DB_SOCKET ? undefined : process.env.DB_HOST || "127.0.0.1",
-    port: process.env.DB_SOCKET ? undefined : Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-  });
+  const c = await mysql.createConnection(connectionOptions({ database: undefined }));
   const [r] = await c.query("SELECT GET_LOCK('plant8_intranet_sync', 0) ok");
   if (Number((r as { ok: number | null }[])[0]?.ok) === 1) return c;
   await c.end().catch(() => {});

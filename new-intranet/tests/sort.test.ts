@@ -3,8 +3,7 @@
  * 로컬 DB가 있으면 모든 목록의 모든 정렬 칸이 실제로 돌아가고 차례가 맞는지 본다. DB에 닿지 않으면 건너뛴다.
  */
 import { beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 
 import { one } from "@/lib/db";
 import type { Member } from "@/lib/roles";
@@ -59,12 +58,8 @@ describe("정렬 규칙", () => {
 
 let up = false;
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
 });
 
 const dirs = ["asc", "desc"] as const;

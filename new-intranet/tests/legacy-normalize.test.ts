@@ -2,9 +2,8 @@
  * 전환 때 옛 값 정리(src/lib/legacyNormalize.ts): 섞인 모양(승인 칸은 CHAR(1)이라 소문자·빈 글자·NULL)이 한 모양이 되고, 읽는 규칙(yes·kindOf)의 답은 그대로이며,
  * 두 번째로 돌리면 바뀌는 것이 없는지. 로컬 DB의 한 트랜잭션 안에서 하고 되돌린다. DB에 닿지 않으면 건너뛴다.
  */
-import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 import { one, pool } from "@/lib/db";
 import { yes } from "@/lib/flags";
 import { normalizeLegacyValues } from "@/lib/legacyNormalize";
@@ -14,7 +13,7 @@ import { lineStatusOf, parseQuoNums } from "@/lib/rules";
 
 describe("전환 때 옛 값 정리 (로컬 DB)", () => {
   let up = false;
-  beforeAll(async () => { up = await one("SELECT 1").then(() => true, () => false); });
+  beforeAll(async () => { up = await dbUp(); });
   afterAll(async () => { await pool().end(); });
 
   it("승인 칸은 Y/N, 상태는 대문자, 카드 구분은 지금 이름 — 읽는 답은 같고 두 번째엔 0건", async (ctx) => {

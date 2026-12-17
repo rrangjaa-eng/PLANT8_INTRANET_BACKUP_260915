@@ -1,8 +1,7 @@
-import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dbUp } from "./dbUp";
 
 // 다른 DB 시험과 같이 로컬 접속 정보를 읽는다
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import { one, pool, rows } from "@/lib/db";
 import { canSeeCardUse } from "@/lib/rules";
 import { kindOf, kindSql } from "@/lib/repo/cards";
@@ -15,7 +14,7 @@ type P = { pro_num: number; team: string | null; subteam: string | null; common_
 // 목록(SQL)과 한 건 판단(roles.ts)이 같은 답을 내는지 실제 자료 전부로 맞춰 본다
 describe("권한 규칙: roles.ts 와 roleSql.ts 가 같은 답", () => {
   let up = false;
-  beforeAll(async () => { up = await one("SELECT 1").then(() => true, () => false); });
+  beforeAll(async () => { up = await dbUp(); });
   afterAll(async () => { await pool().end(); });
 
   it("프로젝트 열람: 직원마다 SQL로 거른 목록 = canSeeProject 로 거른 목록", async (ctx) => {

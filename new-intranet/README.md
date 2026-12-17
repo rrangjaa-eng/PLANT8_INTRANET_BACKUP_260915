@@ -4,7 +4,7 @@
 옮길 때는 옛 DB 덤프를 그대로 올리면 됩니다.
 
 - 언어·틀: TypeScript, Next.js 15 (서버 화면 + 서버 동작), mysql2
-- 실행 환경(목표): Google Cloud Run + Cloud SQL for MySQL 8.0, 서울 리전(asia-northeast3)
+- 실행 환경: Google Cloud Run + Cloud SQL for MySQL 8.0. 프로젝트·지역·서비스·계정·비밀 이름은 `deploy/config.env` 한 곳에 있다(G4-15·K4-02)
 - DB는 MySQL 8.0.19 이상이어야 합니다. 저장 SQL이 MySQL 8.0에서 폐지 예정인 `VALUES(칸)` 대신 `INSERT … AS new_row … UPDATE 칸 = new_row.칸` 꼴을 씁니다(MariaDB에서는 돌지 않음).
 
 ## 화면
@@ -158,16 +158,17 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
 3. 같은 이미지로 15분 자동 가져오기 작업(`plant8-intranet-sync`)을 갱신한다(작업이 정말 없으면 건너뜀. 묻지 못하면 실패). 실패하면 접속을 넘기지 않아 웹과 가져오기가 같은 버전으로 남는다(코덱스 X-14).
 4. 접속을 새 버전으로 넘긴다.
 
-- 처음 한 번(Cloud Shell): `bash deploy/setup-github-deploy.sh <PROJECT_ID>`. 배포 브랜치를 바꾸면 다시 돌린다(`BRANCH=<브랜치>`를 앞에 붙임, 기본 main). 키 파일 없이(Workload Identity Federation) 이 저장소의 배포 브랜치에서 돈 작업만 배포 전용 계정 `intranet-github-deploy`를 쓸 수 있게 한다. GitHub에 넣을 값·비밀은 없다. 이 계정은 Cloud Run 올리기와 이미지 올리기만 할 수 있다.
+- 처음 한 번(Cloud Shell): `bash deploy/setup-github-deploy.sh <PROJECT_ID>`. 배포 브랜치를 바꾸면 다시 돌린다(`BRANCH=<브랜치>`를 앞에 붙임, 기본 main). 키 파일 없이(Workload Identity Federation) 이 저장소의 배포 브랜치에서 돈 작업만 배포 전용 계정(`deploy/config.env`의 `DEPLOY_SA_NAME`)을 쓸 수 있게 한다. GitHub에 넣을 값·비밀은 없다. 이 계정은 Cloud Run 올리기와 이미지 올리기만 할 수 있다.
 - 진행·실패는 GitHub 저장소의 Actions 탭에서 본다. 실패하면 GitHub가 메일로 알린다. 실패한 실행은 그 화면의 「Re-run jobs」로 다시 돌린다.
 - 합쳤는데 배포가 시작되지 않으면(GitHub 처리 지연): Actions > 「새 인트라넷 검사·운영 배포」 > 오른쪽 「Run workflow」 > 브랜치 `main` > Run workflow. main의 지금 코드로 검사부터 다시 한다.
 - 이전 버전으로 되돌리기(새 버전에 문제가 있을 때, Cloud Shell). Cloud Run은 이전 버전(리비전)을 지우지 않고 두므로 접속만 옮긴다:
+  이름·지역은 배포 설정(`deploy/config.env`)에서 읽으므로 먼저 `cd ~/intranet/new-intranet && . deploy/common.sh` 를 한 번 붙여 넣는다(K4-05).
   ```bash
-  gcloud run revisions list --service=plant8-intranet --region=asia-northeast3 --limit=5   # 맨 위가 지금 버전, 그 아래가 이전 버전
-  gcloud run services update-traffic plant8-intranet --region=asia-northeast3 --to-revisions=<이전 리비전 이름>=100
+  gcloud run revisions list --service="$SERVICE" --project="$PROJECT_ID" --region="$REGION" --limit=5   # 맨 위가 지금 버전, 그 아래가 이전 버전
+  gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --to-revisions=<이전 리비전 이름>=100
   ```
-  되돌린 뒤에는 고친 코드를 main에 합치면 자동 배포가 다시 최신으로 넘긴다. 가져오기 작업도 되돌리려면 `gcloud run jobs update plant8-intranet-sync --region=asia-northeast3 --image=<이전 리비전의 이미지>`(이미지는 `gcloud run revisions describe <이전 리비전 이름> --region=asia-northeast3 --format='value(spec.containers[0].image)'`). DB 자료는 되돌리지 않는다.
-- 손으로 하던 `setup-gcp.sh --deploy-only`와 `setup-sync.sh --job-only`는 비상용으로 그대로 쓸 수 있다. 프로젝트·지역·이름은 `deploy/config.env`, 웹·작업 배포 옵션은 `deploy/common.sh`(`deploy_service`·`deploy_job`) 한 곳에 있고 스크립트와 워크플로가 함께 읽는다(G4-15). 바꿀 때는 그 두 파일만 고친다.
+  되돌린 뒤에는 고친 코드를 main에 합치면 자동 배포가 다시 최신으로 넘긴다. 가져오기 작업도 되돌리려면 같은 창에서 `gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --image=<이전 리비전의 이미지>`(이미지는 `gcloud run revisions describe <이전 리비전 이름> --project="$PROJECT_ID" --region="$REGION" --format='value(spec.containers[0].image)'`). DB 자료는 되돌리지 않는다.
+- 손으로 하던 `setup-gcp.sh --deploy-only`와 `setup-sync.sh --job-only`는 비상용으로 그대로 쓸 수 있다. 프로젝트·지역·이름·계정·비밀 이름은 `deploy/config.env`, 웹·작업 배포 옵션은 `deploy/common.sh`(`deploy_service`·`deploy_job`) 한 곳에 있고 Cloud Shell 스크립트(`upload-cafe24.sh` 포함)와 워크플로가 함께 읽는다(G4-15·K4-01·K4-02). 바꿀 때는 그 두 파일만 고친다. `tests/deploy-config.test.ts`가 다른 곳에 값을 글자로 적었는지 본다.
 - 자동 배포가 하지 않는 것: DB·권한·비밀 값 만들기, 버킷 보관 기간, EC2 설치, 받는 곳(`plant8-intranet-sync-upload`) 갱신. 이것들은 지금처럼 스크립트로 한다.
 - 끄기: GitHub 저장소 > Actions > 「새 인트라넷 검사·운영 배포」 > 오른쪽 위 … > Disable workflow.
 

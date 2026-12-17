@@ -3,8 +3,7 @@
  * 로컬 DB(옛 덤프를 올린 MySQL)에 닿지 않으면 DB 시험은 건너뛴다. 만든 자료는 끝에 지운다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 
 import { exec, one, pool } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
@@ -62,13 +61,9 @@ const T1 = "__t_중지대분류";
 let up = false;
 let a = 0, a1 = 0, a2 = 0, lineId = 0;
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    await applySchema(pool());
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
+  await applySchema(pool());
 });
 afterAll(async () => {
   if (up) {

@@ -4,8 +4,7 @@
  * 로컬 DB(옛 덤프를 올린 MySQL)에 닿지 않으면 DB 시험은 건너뛴다. 만든 자료는 끝에 지운다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
@@ -135,14 +134,10 @@ const made = { pros: [] as number[], lines: [] as number[], pays: [] as number[]
 let frozenBefore = new Set<number>();
 
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    await applySchema(pool());
-    frozenBefore = new Set((await rows<{ pay_num: number }>("SELECT pay_num FROM app_payment_calc")).map((r) => Number(r.pay_num)));
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
+  await applySchema(pool());
+  frozenBefore = new Set((await rows<{ pay_num: number }>("SELECT pay_num FROM app_payment_calc")).map((r) => Number(r.pay_num)));
 });
 afterAll(async () => {
   if (up) {
