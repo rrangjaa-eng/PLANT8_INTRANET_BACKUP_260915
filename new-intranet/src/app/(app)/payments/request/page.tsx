@@ -11,7 +11,7 @@ import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
 import { groupPickProblem, LINE_STATUS, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
-import { taxCalcBy } from "@/lib/taxFormula";
+import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, requestAmounts } from "@/lib/payAmount";
 import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
@@ -150,11 +150,10 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const supply = fixed ? Number(fixed.supply) : sumExec;
   // 저장한 뒤에 줄의 실행가가 바뀌었으면, 고칠 수 있는 사람에게는 금액 칸을 새 실행가로 다시 계산해 채운다 (인쇄본은 저장된 금액 그대로)
   const form = requestAmounts({ exists: !!existing, editable, payMoney: existing?.pay_money ?? null, fixed, sumExec, expectedPay });
-  // 옛 요청서(확정 값 없음)의 인쇄 세액은 지급 금액과 공급가(실행가 합계)의 차이로 보여 준다(세금 구분이 있고 두 금액이 모두 있을 때만)
+  // 옛 요청서(확정 값 없음)의 인쇄 세액은 세금 구분의 더하기·빼기 방향대로 공급가(실행가 합계)와 지급 금액에서 거꾸로 낸다 (두 금액이 모두 있을 때만)
   const printPay = existing ? toInt(existing.pay_money) : 0;
-  const printTax = fixed
-    ? (Number(fixed.tax_amount) ? won(Number(fixed.tax_amount)) : "")
-    : existing && (existing.tax || "없음") !== "없음" && sumExec > 0 && printPay > 0 && printPay !== sumExec ? won(Math.abs(printPay - sumExec)) : "";
+  const oldTax = existing && !fixed && sumExec > 0 && printPay > 0 ? taxAmountOf(taxCalcBy(taxRules, existing.tax, 0).kind, sumExec, printPay) : 0;
+  const printTax = fixed ? (Number(fixed.tax_amount) ? won(Number(fixed.tax_amount)) : "") : oldTax ? won(oldTax) : "";
   // 저장된 지급 금액이 실행가(세금 포함)와 다르면 결재자가 알 수 있게 보여 준다 (표시만 하고 승인은 그대로 받는다)
   const gap = existing && !form.refill && lines.length === lineNums.length ? payGap(taxRules, existing.tax, sumExec, existing.pay_money, frozenPay) : 0;
   // 받을 계좌가 업체 등록 계좌와 다르면 결재자가 알 수 있게 크게 보여 준다 (표시만 하고 승인은 막지 않는다)
@@ -163,7 +162,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 목록에서 뺀 옛 구분이 적힌 요청서는 그 값을 그대로 보여 준다
   // 새 요청서는 설정 목록의 첫 구분이 기본값이고, 설정에 없는 이름은 나오지 않는다(설정에서 「없음」을 지우면 여기서도 사라진다).
   // 옛 요청서에 세금 구분이 비어 있으면 예전처럼 「없음」으로 본다.
-  v.tax = existing ? existing.tax?.trim() || "없음" : taxOptions[0] ?? "";
+  v.tax = existing ? taxNameOf(existing.tax) : taxOptions[0] ?? "";
   const taxes = taxOptions.includes(v.tax) ? taxOptions : [...taxOptions, v.tax];
 
   return (
@@ -172,7 +171,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <PaymentPrint
           no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={showDates(p.project_date)} place={p.project_place ?? ""}
           company={company} writer={writer?.neo_name ?? existing.pay_wirteid ?? ""}
-          supply={won(supply)} tax={existing.tax || "없음"} taxAmount={printTax} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason}
+          supply={won(supply)} tax={taxNameOf(existing.tax)} taxAmount={printTax} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason}
           bank={acc.bank} account={acc.account || (existing.pay_account ?? "")} holder={acc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
           lines={lines.map((l) => ({ num: l.num, name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), expect: won(l.quo_expect ?? 0), execute: won(l.quo_execute ?? 0) }))}
           sumExpect={won(sumExpect)} sumExecute={won(sumExec)} remark={existing.remark ?? ""}

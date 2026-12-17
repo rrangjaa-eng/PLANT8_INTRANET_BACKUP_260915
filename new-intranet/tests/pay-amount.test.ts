@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { requestAmounts } from "@/lib/payAmount";
-import { payAmountProblem } from "@/lib/taxFormula";
+import { payAmountProblem, payOf, taxAmountOf } from "@/lib/taxFormula";
 
 const saved = { exists: true, editable: true, payMoney: "1,100,000", expectedPay: 0 };
 
@@ -70,5 +70,16 @@ describe("payAmountProblem: 공급가 ± 세액 = 지급 금액 서버 확인 (2
   });
   it("세금 식을 읽을 수 없으면 계산하지 않고 막는다 (G6-03)", () => {
     expect(payAmountProblem({ name: "깨짐", mode: "add", formula: "공급가 *" }, 1000, 100, 1100)).toContain("읽을 수 없어");
+  });
+});
+
+describe("세 금액의 관계는 한 곳에서 (G1-05)", () => {
+  it("지급 금액 = 공급가 ± 세액, 거꾸로 세액도 같은 방향으로 낸다", () => {
+    expect(payOf("vat", 1_000_000, 100_000)).toBe(1_100_000);
+    expect(payOf("withhold", 1_000_000, 33_000)).toBe(967_000);
+    expect(payOf("none", 1_000_000, 5)).toBe(1_000_000);
+    expect(taxAmountOf("vat", 1_000_000, 1_100_000)).toBe(100_000);
+    expect(taxAmountOf("withhold", 1_000_000, 967_000)).toBe(33_000);
+    expect(taxAmountOf("none", 1_000_000, 967_000)).toBe(0);
   });
 });

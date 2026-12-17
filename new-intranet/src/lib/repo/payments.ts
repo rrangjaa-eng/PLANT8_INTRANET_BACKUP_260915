@@ -486,11 +486,11 @@ export async function savePaymentAmount(num: number, supply: number, taxAmount: 
 export type FrozenCalc = { line_sum: number; calc_pay: number };
 
 /** 세금 식을 바꾸기 전에 적어 둔 금액 (페이먼트 번호 → 그때의 줄 실행가 합계·실행가 기준 지급 금액) */
-export async function frozenCalcs(nums: number[]): Promise<Map<number, FrozenCalc>> {
+export async function frozenCalcs(nums: number[], db: Db = pool()): Promise<Map<number, FrozenCalc>> {
   const out = new Map<number, FrozenCalc>();
   for (let i = 0; i < nums.length; i += 1000) {
     const part = nums.slice(i, i + 1000);
-    for (const r of await rows<FrozenCalc & { pay_num: number }>(`SELECT pay_num, line_sum, calc_pay FROM app_payment_calc WHERE pay_num IN (${inList(part)})`, part))
+    for (const r of await rows<FrozenCalc & { pay_num: number }>(`SELECT pay_num, line_sum, calc_pay FROM app_payment_calc WHERE pay_num IN (${inList(part)})`, part, db))
       out.set(Number(r.pay_num), r);
   }
   return out;
@@ -504,15 +504,16 @@ export const frozenPayOf = (f: FrozenCalc | undefined, execSum: number | null | 
 export const dropFrozenCalc = (num: number, db: Db = pool()) => exec("DELETE FROM app_payment_calc WHERE pay_num = ?", [num], db);
 
 /**
- * 세금 구분의 식·이름을 바꾸기 직전에 부른다: 모든 페이먼트의 「실행가 기준 지급 금액」을 바꾸기 전 식으로 적어 둔다.
+ * 세금 구분의 계산(방식·식)을 바꾸기 직전에 부른다: 모든 페이먼트의 「실행가 기준 지급 금액」을 바꾸기 전 식으로 적어 둔다.
  * 이미 적어 둔 건은 줄의 실행가 합계가 그대로이면 건드리지 않는다(더 예전 식으로 적은 값이 맞다).
+ * 설정 저장과 같은 트랜잭션(db)으로 부른다: 하나가 실패하면 둘 다 바뀌지 않는다(반쪽 저장 없음).
  * 돌려주는 값: 새로 적은 건수
  */
-export async function freezePayCalcs(rules: readonly TaxRule[]): Promise<number> {
-  const pays = await rows<{ num: number; pro_num: number; quo_num: string | null; tax: string | null }>("SELECT num, pro_num, quo_num, tax FROM QUOTATION_PAYMENT");
+export async function freezePayCalcs(rules: readonly TaxRule[], db: Db = pool()): Promise<number> {
+  const pays = await rows<{ num: number; pro_num: number; quo_num: string | null; tax: string | null }>("SELECT num, pro_num, quo_num, tax FROM QUOTATION_PAYMENT", [], db);
   const lines = new Map<number, { pro_num: number; quo_execute: number | null }>();
-  for (const l of await rows<{ num: number; pro_num: number; quo_execute: number | null }>("SELECT num, pro_num, quo_execute FROM QUOTATION_LINE")) lines.set(Number(l.num), l);
-  const had = await frozenCalcs(pays.map((p) => p.num));
+  for (const l of await rows<{ num: number; pro_num: number; quo_execute: number | null }>("SELECT num, pro_num, quo_execute FROM QUOTATION_LINE", [], db)) lines.set(Number(l.num), l);
+  const had = await frozenCalcs(pays.map((p) => p.num), db);
   const now = nowKst();
   const add: (number | string)[][] = [];
   for (const p of pays) {
@@ -528,6 +529,7 @@ export async function freezePayCalcs(rules: readonly TaxRule[]): Promise<number>
       `INSERT INTO app_payment_calc (pay_num, line_sum, calc_pay, frozen_at) VALUES ${part.map(() => "(?,?,?,?)").join(",")} AS new_row
        ON DUPLICATE KEY UPDATE line_sum = new_row.line_sum, calc_pay = new_row.calc_pay, frozen_at = new_row.frozen_at`,
       part.flat(),
+      db,
     );
   }
   return add.length;

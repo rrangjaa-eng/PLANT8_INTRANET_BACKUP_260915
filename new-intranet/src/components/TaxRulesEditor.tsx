@@ -10,9 +10,11 @@ const MODES = Object.keys(TAX_MODE_LABEL) as TaxMode[];
 /**
  * 시스템 설정의 세금 구분 표: 구분 이름 · 계산 방식 · 계산식 · 미리 보기.
  * 식을 적는 대로 예시 금액의 결과를 보여 주어 저장 전에 확인한다. 저장 값은 숨은 칸 taxRules(JSON) 하나.
+ * 줄마다 구분 번호(id)를 함께 보낸다: 이름을 바꾸거나 지운 것은 서버가 번호로 알아내 「예전 이름」·지운 구분으로 남긴다.
+ * props.rules 에는 지운 구분(off)을 넣지 않는다.
  */
 export function TaxRulesEditor(props: { rules: TaxRule[] }) {
-  const [rows, setRows] = useState(() => props.rules.map((r, i) => ({ ...r, key: i, orig: r.name })));
+  const [rows, setRows] = useState(() => props.rules.map((r, i) => ({ ...r, key: i })));
   const [nextKey, setNextKey] = useState(props.rules.length);
   const set = (key: number, patch: Partial<TaxRule>) => setRows((list) => list.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const move = (i: number, d: number) =>
@@ -23,9 +25,7 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
       [out[i], out[j]] = [out[j], out[i]];
       return out;
     });
-  // 이름을 바꾸면 바꾸기 전 이름을 「예전 이름」으로 함께 저장한다: 그 이름으로 저장된 페이먼트도 같은 식으로 계산된다
-  const wasOf = (r: (typeof rows)[number]) => [...new Set([...(r.was ?? []), r.orig])].filter((w) => w && w !== r.name.trim());
-  const clean = rows.map((r) => ({ name: r.name.trim(), mode: r.mode, formula: r.mode === "none" ? "" : r.formula.trim(), ...(wasOf(r).length ? { was: wasOf(r) } : {}) }));
+  const clean = rows.map((r) => ({ id: r.id ?? "", name: r.name.trim(), mode: r.mode, formula: r.mode === "none" ? "" : r.formula.trim() }));
 
   return (
     <div className="taxrules">
@@ -39,7 +39,7 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
             const bad = r.mode === "none" ? "" : !r.formula.trim() ? "계산식을 적어 주세요." : checkFormula(r.formula, r.mode);
             return (
               <tr key={r.key}>
-                <td><input value={r.name} maxLength={45} required aria-label="구분 이름" onChange={(e) => set(r.key, { name: e.target.value })} />{wasOf(r).length > 0 && <small className="muted">예전 이름: {wasOf(r).join(", ")}</small>}</td>
+                <td><input value={r.name} maxLength={45} required aria-label="구분 이름" onChange={(e) => set(r.key, { name: e.target.value })} />{!!r.was?.length && <small className="muted">예전 이름: {r.was.join(", ")}</small>}</td>
                 <td>
                   <select value={r.mode} aria-label="계산 방식" onChange={(e) => set(r.key, { mode: e.target.value as TaxMode })}>
                     {MODES.map((m) => <option key={m} value={m}>{TAX_MODE_LABEL[m]}</option>)}
@@ -68,7 +68,7 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
         </tbody>
       </table>
       <button type="button" className="btn small" disabled={rows.length >= 20}
-        onClick={() => { setRows((list) => [...list, { name: "", mode: "none", formula: "", key: nextKey, orig: "" }]); setNextKey(nextKey + 1); }}>
+        onClick={() => { setRows((list) => [...list, { name: "", mode: "none", formula: "", key: nextKey }]); setNextKey(nextKey + 1); }}>
         구분 더하기
       </button>
     </div>

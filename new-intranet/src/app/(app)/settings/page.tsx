@@ -140,14 +140,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <div className="full">
             <b>세금 구분과 계산식</b>
             {st.taxRulesBroken && <p className="flash error" role="alert">저장된 세금 구분을 읽지 못해 지금은 기본 세율로 계산하고 있습니다({st.taxRulesBroken}). 아래 목록을 확인해 다시 저장해 주세요.</p>}
-            <TaxRulesEditor rules={st.taxRules} />
+            <TaxRulesEditor rules={st.taxRules.filter((r) => !r.off)} />
             <small className="muted taxrules-help">
               페이먼트의 「세금」 칸에서 고르는 목록입니다. 공급가(줄의 실행가 합계)에서 지급 금액을 어떻게 낼지 구분마다 정합니다.<br />
               · 「세액을 더하기」「세액을 빼기」는 식이 세액입니다. 예: <code>반올림(공급가 * 10%)</code><br />
               · 「지급 금액을 식으로」는 식이 곧 지급 금액입니다. 예: <code>공급가 * 0.967</code> (사업소득 3.3% 공제), <code>공급가 * 0.78</code> (기타소득 22% 공제)<br />
               · 쓸 수 있는 것: <code>공급가</code>, 숫자, <code>+ - * /</code>, 괄호, <code>10%</code>, <code>반올림( )</code> <code>올림( )</code> <code>버림( )</code> <code>절사10( )</code>(10원 미만 버림) <code>절사100( )</code> <code>절사1000( )</code>. 아무것도 쓰지 않으면 원 미만은 반올림합니다.<br />
               · 식을 바꿔도 이미 저장한 페이먼트의 금액은 바뀌지 않고, 「실행가와 다름」 표시도 바꾸기 전 식으로 봅니다. 바꾼 식은 그 뒤에 저장하는 페이먼트부터 쓰입니다. 페이먼트에서는 계산된 금액을 손으로 고칠 수도 있습니다.<br />
-              · 이름을 바꾸면 예전 이름으로 저장된 페이먼트도 같은 구분으로 이어집니다(이름 칸 아래 「예전 이름」). 구분을 지우면 그 이름으로 저장된 페이먼트는 이름 생김새로 짐작해 계산하므로, 쓰인 구분은 지우지 말고 이름만 바꿔 주세요.
+              · 이름을 바꾸면 예전 이름으로 저장된 페이먼트도 같은 구분으로 이어집니다(이름 칸 아래 「예전 이름」). 구분을 지우면 새 페이먼트에서는 고를 수 없지만, 그 이름으로 이미 저장된 페이먼트는 지우기 전 식 그대로 계산합니다.
             </small>
           </div>
           <label className="label" htmlFor="st-payDateReasons">지급희망일 사유</label>

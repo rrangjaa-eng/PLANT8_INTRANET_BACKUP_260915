@@ -316,19 +316,6 @@ export function parseQuoNums(v: string | null | undefined): number[] {
     .filter((n) => Number.isFinite(n) && n > 0);
 }
 
-/**
- * 세금 구분의 종류. 계산식은 시스템 설정의 세금 구분(taxFormula.ts)에서 오고, 여기서는 이름으로 더할지 뺄지만 가린다.
- * 이름에 「사업소득」이 들어간 구분도 원천징수로 본다.
- */
-export type TaxKind = "vat" | "withhold" | "none";
-export function taxKind(tax: string | null | undefined): TaxKind {
-  const t = (tax ?? "").replace(/\s/g, "");
-  if (t === "부가세") return "vat";
-  if (t.includes("원천징수") && (t.includes("당사자") || t.includes("사업소득"))) return "withhold";
-  if (t.includes("사업소득")) return "withhold";
-  return "none";
-}
-
 /* ───────── 법인카드 ───────── */
 
 /**

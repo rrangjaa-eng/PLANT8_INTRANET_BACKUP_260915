@@ -26,7 +26,7 @@ import { getLines } from "@/lib/repo/lines";
 import { partnersByCompany } from "@/lib/repo/masters";
 import { MAX_BIG, toInt } from "@/lib/money";
 import { yes } from "@/lib/flags";
-import { findRule, payAmountProblem } from "@/lib/taxFormula";
+import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
 
 const canWrite = (me: Member, p: Payment) => (p.pay_wirteid ?? "").trim() === me.neo_id || isMgmt(me);
 
@@ -106,7 +106,7 @@ export async function savePaymentAction(fd: FormData) {
       if (!dateReason && !untouchedOld) throw new FormError(pick ? "지급희망일 사유를 적어 주세요." : "지급희망일을 적으면 사유를 골라 주세요.");
     }
     // 세금 구분은 설정 목록에 있는 이름만 받는다. 옛 요청서는 저장돼 있던 이름(비어 있었으면 「없음」)을 그대로 둘 수 있다.
-    const keptTax = existing ? (existing.tax ?? "").trim() || "없음" : null;
+    const keptTax = existing ? taxNameOf(existing.tax) : null;
     if (!st.taxOptions.includes(input.tax) && input.tax !== keptTax) throw new FormError("세금 구분을 다시 골라 주세요.");
     const amountProblem = payAmountProblem(findRule(st.taxRules, input.tax), supply, taxAmount, toInt(input.pay_money));
     if (amountProblem) throw new FormError(amountProblem);

@@ -12,7 +12,7 @@ import { applySchema } from "@/lib/schema";
 import { baseYearOf } from "@/lib/carryRules";
 import { payGap } from "@/lib/payAmount";
 import { DEFAULTS, parseSettings, encodeSetting } from "@/lib/settingsRules";
-import { findRule, rulesOf, taxCalcBy, type TaxRule } from "@/lib/taxFormula";
+import { findRule, mergeTaxRules, rulesOf, taxCalcBy, taxCalcChanged, taxInputsOf, taxNameOf, type TaxRule } from "@/lib/taxFormula";
 import type { Member } from "@/lib/roles";
 import { cardYearOptions, listCardUses } from "@/lib/repo/cards";
 import { listCarry } from "@/lib/repo/carry";
@@ -33,12 +33,56 @@ describe("세금 구분: 이름을 바꿔도 예전 이름으로 적힌 페이�
     expect(findRule(rules, " 3.3%(사업소득) ").name).toBe("사업소득(3.3%)");
     expect(taxCalcBy(rules, "3.3%(사업소득)", 1_000_000).pay).toBe(967_000);
   });
-  it("어디에도 없는 이름은 예전처럼 이름에서 짐작한다", () => {
+  it("어디에도 없는 이름은 계산 없음 (이름에서 짐작하지 않는다)", () => {
     expect(findRule(rules, "없는구분").mode).toBe("none");
   });
   it("설정에 저장했다 읽어도 예전 이름이 남는다", () => {
-    expect(rulesOf(JSON.parse(JSON.stringify(rules)))).toEqual(rules);
-    expect(rulesOf([{ name: "가", mode: "none", was: [" ", "나 "] }])).toEqual([{ name: "가", mode: "none", formula: "", was: ["나"] }]);
+    expect(rulesOf(JSON.parse(JSON.stringify(rules)))).toEqual(rules.map((r) => ({ id: `n:${r.name}`, ...r })));
+    expect(rulesOf([{ name: "가", mode: "none", was: [" ", "나 "] }])).toEqual([{ id: "n:가", name: "가", mode: "none", formula: "", was: ["나"] }]);
+  });
+});
+
+describe("세금 구분은 이름이 아니라 번호로 이어진다 (G1-04)", () => {
+  const cur = rulesOf([
+    { name: "없음", mode: "none" },
+    { name: "부가세", mode: "add", formula: "반올림(공급가 * 10%)" },
+    { name: "사업소득", mode: "pay", formula: "공급가 * 0.967" },
+  ])!;
+  it("이름을 바꾸면 서버가 번호로 알아내 예전 이름을 남긴다 (화면이 보낸 예전 이름은 받지 않는다)", () => {
+    const inputs = taxInputsOf([
+      { id: "n:없음", name: "없음", mode: "none", was: ["가짜"] },
+      { id: "n:부가세", name: "계산서", mode: "add", formula: "반올림(공급가 * 10%)" },
+      { id: "n:사업소득", name: "사업소득", mode: "pay", formula: "공급가 * 0.967" },
+    ])!;
+    expect(inputs[0]).toEqual({ id: "n:없음", name: "없음", mode: "none", formula: "" });
+    const next = mergeTaxRules(cur, inputs);
+    expect(next[1]).toEqual({ id: "n:부가세", name: "계산서", mode: "add", formula: "반올림(공급가 * 10%)", was: ["부가세"] });
+    expect(findRule(next, "부가세").name).toBe("계산서");
+    expect(findRule(next, "가짜").mode).toBe("none");
+    // 이름만 바뀌면 바꾸기 전 금액을 적어 둘 필요가 없다
+    expect(taxCalcChanged(cur, next)).toBe(false);
+  });
+  it("지운 구분은 고를 수 없게 남기고, 그 이름으로 저장된 페이먼트는 지우기 전 식을 쓴다", () => {
+    const next = mergeTaxRules(cur, taxInputsOf([{ id: "n:없음", name: "없음", mode: "none" }, { id: "n:부가세", name: "부가세", mode: "add", formula: "반올림(공급가 * 10%)" }])!);
+    expect(next.find((r) => r.name === "사업소득")).toMatchObject({ off: true, formula: "공급가 * 0.967" });
+    expect(parseSettings({ taxRules: encodeSetting("taxRules", next) }).taxOptions).toEqual(["없음", "부가세"]);
+    expect(taxCalcBy(next, "사업소득", 1_000_000).pay).toBe(967_000);
+    // 지운 구분도 식은 그대로 남으므로 계산은 바뀌지 않는다
+    expect(taxCalcChanged(cur, next)).toBe(false);
+  });
+  it("지운 이름으로 새 구분을 만들면 새 것이 이기고, 새 구분은 새 번호를 받는다", () => {
+    const gone = mergeTaxRules(cur, taxInputsOf([{ id: "n:없음", name: "없음", mode: "none" }])!);
+    const back = mergeTaxRules(gone, taxInputsOf([{ id: "n:없음", name: "없음", mode: "none" }, { id: "", name: "사업소득", mode: "pay", formula: "공급가 * 0.912" }])!);
+    expect(back.filter((r) => r.name === "사업소득")).toEqual([{ id: "t1", name: "사업소득", mode: "pay", formula: "공급가 * 0.912" }]);
+    expect(taxCalcBy(back, "사업소득", 1_000_000).pay).toBe(912_000);
+  });
+  it("식을 바꾸면 계산이 바뀐 것으로 본다", () => {
+    const next = mergeTaxRules(cur, taxInputsOf(cur.map((r) => (r.name === "사업소득" ? { ...r, formula: "공급가 * 0.912" } : r)))!);
+    expect(taxCalcChanged(cur, next)).toBe(true);
+  });
+  it("세금 구분 빈 값은 한 곳에서 「없음」으로 읽는다 (G2-05)", () => {
+    for (const v of ["", "  ", null, undefined]) expect(taxNameOf(v)).toBe("없음");
+    expect(taxNameOf(" 부가세 ")).toBe("부가세");
   });
 });
 
@@ -153,6 +197,18 @@ describe("세금 식을 바꾸기 전 금액 적어 두기 (로컬 DB, S-02)", (
     // 줄의 실행가가 바뀌면 적어 둔 값은 쓰지 않는다
     expect(frozenPayOf((await frozenCalcs([pay])).get(pay), 1_200_000)).toBeNull();
     await dropFrozenCalc(pay);
+    expect((await frozenCalcs([pay])).get(pay)).toBeUndefined();
+  });
+  it("설정 저장과 한 트랜잭션: 설정 저장이 실패하면 적어 둔 금액도 남지 않는다 (G6-01)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = await newProject(`${TAG} 세금2`, "2026.05.01");
+    const line = await newLine(pro, 2_000_000);
+    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, tax, pay_wirteid) VALUES (?, ?, ?, '1934000', '사업', ?)", [pro, String(line), TAG, admin.neo_id])).insertId;
+    made.pays.push(pay);
+    await expect(tx(async (c) => {
+      await freezePayCalcs([{ name: "사업", mode: "pay", formula: "공급가 * 0.967" }], c);
+      throw new Error("설정 저장 실패");
+    })).rejects.toThrow("설정 저장 실패");
     expect((await frozenCalcs([pay])).get(pay)).toBeUndefined();
   });
 });

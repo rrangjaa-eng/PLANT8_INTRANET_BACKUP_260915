@@ -5,7 +5,7 @@
  */
 import { MGMT_SUBTEAMS, MGMT_TEAM, PLAN_TEAM, ROLE_ADMIN, ROLE_CEO, SUBTEAMS } from "./roles";
 import { DEFAULT_PAY_DATE_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
-import { checkTaxRules, defaultRuleFor, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
+import { checkTaxRules, DEFAULT_TAX_RULES, findRule, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
 import { josa } from "./josa";
 
 /** 메일 서버 포트로 쓸 수 있는 값 (아무 포트로나 접속해 보는 데 쓰이지 않게) */
@@ -49,15 +49,16 @@ export type Settings = {
   siteName: string;
 };
 
-export const DEFAULT_TAX = ["없음", "부가세", "원천징수세액(당사자)", "원천징수세액(Client)", "도우미 세액징수", OTHER_INCOME];
-export const DEFAULT_TAX_RULES: TaxRule[] = DEFAULT_TAX.map(defaultRuleFor);
+export { DEFAULT_TAX_RULES };
+/** 고를 수 있는 세금 구분 이름 (지운 구분은 빼고) */
+export const taxOptionsOf = (rules: readonly TaxRule[]) => rules.filter((r) => !r.off).map((r) => r.name);
 
 export const DEFAULTS: Settings = {
   yearFrom: null,
   yearTo: null,
   teams: [...SUBTEAMS],
   taxRules: DEFAULT_TAX_RULES,
-  taxOptions: DEFAULT_TAX,
+  taxOptions: taxOptionsOf(DEFAULT_TAX_RULES),
   taxRulesBroken: "",
   payDateReasons: DEFAULT_PAY_DATE_REASONS,
   rejectReasons: DEFAULT_REJECT_REASONS,
@@ -137,7 +138,11 @@ function taxRulesOf(raw: Record<string, string>): { rules: TaxRule[]; broken: st
   }
   const names = listOf(raw.taxOptions);
   if (!names) return { rules: DEFAULT_TAX_RULES, broken: "" };
-  const list = (names.includes(OTHER_INCOME) ? names : [...names, OTHER_INCOME]).map(defaultRuleFor);
+  // 처음 설치 때 이름이면 그 식, 아니면 계산 없음 (이름 글자로 종류를 짐작하지 않는다)
+  const list = (names.includes(OTHER_INCOME) ? names : [...names, OTHER_INCOME]).map((n) => {
+    const r = findRule([], n);
+    return { ...r, id: r.id ?? `n:${r.name}` };
+  });
   return checkTaxRules(list, false) ? { rules: DEFAULT_TAX_RULES, broken: "" } : { rules: list, broken: "" };
 }
 
@@ -152,7 +157,7 @@ export function parseSettings(raw: Record<string, string>): Settings {
     yearTo: intIn(s("yearTo"), 2000, 2100),
     teams: listOf(s("teams")) ?? d.teams,
     taxRules,
-    taxOptions: taxRules.map((r) => r.name),
+    taxOptions: taxOptionsOf(taxRules),
     taxRulesBroken,
     payDateReasons: listOrEmpty(s("payDateReasons")) ?? d.payDateReasons,
     rejectReasons: listOrEmpty(s("rejectReasons")) ?? d.rejectReasons,
