@@ -15,6 +15,8 @@
  * 돌려주는 글은 문장만 다시 이어 붙인 것이다(주석은 뺀다). 자료 줄의 바이트는 그대로다(latin1 로 읽고 쓰므로).
  */
 
+import { isAppTable } from "../src/lib/legacyTables";
+
 export class DumpRejected extends Error {}
 
 type Piece = { raw: string; skel: string };
@@ -91,7 +93,7 @@ const IDENT = "`(?:[^`]|``)+`";
 const tableOf = (quoted: string) => quoted.slice(1, -1).replace(/``/g, "`");
 function checkTable(quoted: string) {
   const name = tableOf(quoted);
-  if (/^app_/i.test(name)) throw new DumpRejected(`새 인트라넷 표(${name})를 건드리는 문장이 있습니다`);
+  if (isAppTable(name)) throw new DumpRejected(`새 인트라넷 표(${name})를 건드리는 문장이 있습니다`);
 }
 
 /**

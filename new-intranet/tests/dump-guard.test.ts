@@ -32,7 +32,7 @@ const dump = (rows: string) => HEAD + rows + "\n" + TAIL;
 const OK_ROW = "INSERT INTO `fone_member` VALUES (1,'kim'),(2,'USE `B`;\\nGRANT ALL ON *.* TO x; -- \\'),'),(3,NULL),(4,0x00ff),(-5,1.5e3);";
 const reject = (sql: string) => expect(() => safeDump(sql, "A", "A_aws_new")).toThrow(DumpRejected);
 
-describe("예전 서버 덤프 거르기 (S-01)", () => {
+describe("예전 서버 덤프 거르기 (다른 분야 S-01)", () => {
   it("mysqldump 모양은 받고, DB 이름 줄만 바꾸며 자료 줄은 바이트 그대로 둔다", () => {
     const out = safeDump(dump(OK_ROW), "A", "A_aws_new");
     expect(out).toContain("IF NOT EXISTS*/ `A_aws_new` ");

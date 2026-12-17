@@ -1,5 +1,5 @@
 /**
- * 처음 설치(deploy/setup-gcp.sh 4단계)가 덤프를 가져오기 전에 거른다. 가져오기 작업과 같은 규칙(scripts/dumpGuard.ts, S-01).
+ * 처음 설치(deploy/setup-gcp.sh 4단계)가 덤프를 가져오기 전에 거른다. 가져오기 작업과 같은 규칙(scripts/dumpGuard.ts, 다른 분야 S-01).
  *   npx tsx scripts/guard-dump.ts <덤프.sql.gz> <걸러 쓸 .sql.gz> <DB 이름>
  * 받지 않는 문장이 있으면 아무것도 쓰지 않고 실패한다.
  */

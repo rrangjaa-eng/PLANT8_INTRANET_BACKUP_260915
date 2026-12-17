@@ -89,7 +89,7 @@ gexists gcloud storage buckets describe "$BUCKET" \
   || gcloud storage buckets create "$BUCKET" --location="$REGION" --uniform-bucket-level-access
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
 gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
-# 덤프는 그대로 실행하지 않고 걸러서(scripts/dumpGuard.ts, 가져오기 작업과 같은 규칙) 올린 것만 가져온다(S-01)
+# 덤프는 그대로 실행하지 않고 걸러서(scripts/dumpGuard.ts, 가져오기 작업과 같은 규칙) 올린 것만 가져온다(다른 분야 S-01)
 (cd "$APP_DIR" && { [ -d node_modules ] || npm ci --no-audit --no-fund; })
 LOCAL_DUMP=/tmp/source-dump.sql.gz
 if [[ "$DUMP" == gs://* ]]; then gcloud storage cp "$DUMP" "$LOCAL_DUMP" >/dev/null; else cp "$DUMP" "$LOCAL_DUMP"; fi

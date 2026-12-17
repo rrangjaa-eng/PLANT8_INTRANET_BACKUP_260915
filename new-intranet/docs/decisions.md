@@ -14,6 +14,7 @@
 - **재점검 R-xx**: 2026-12-17 AI 슬롭 재점검(12-10 점검의 R-xx와 다른 번호).
 - **X-xx**: 2026-12-17 재점검 코덱스 검토(X-01~16).
 - **K1~K8-xx**: 2026-12-17 공통 코드로 모은 뒤 빠진 곳 전수조사(K1 업무 규칙·K2 자료 구조·K3 공통 코드·K4 설정·배포·K5 가져오기·전환·K6 시험·K7 문서·K8 화면).
+- **다른 분야 S·O·C·V-xx**: 2026-12-17 다른 분야 빈틈 전수조사(S 보안·O 운영·C 전환·인수인계·V 개인정보 등). 앞 점검과 글자가 같으므로 코드·시험에는 늘 「다른 분야」를 붙여 적는다.
 - 시험 이름과 코드 주석에 적는 번호는 이 표에 있는 번호만 쓴다(tests/decision-numbers.test.ts가 본다). 바뀐 결정은 옛 줄을 지우지 않고 ~~취소선~~과 새 번호를 단다.
 - 2026-11-26에 있었던 권한 전수조사와 검색 전수조사는 시험 머리 주석에만 이름이 남아 있었다. 번호는 없었다.
 
@@ -268,3 +269,11 @@
 | 2026-12-17 | K7-04 | 결재 지문에 넣는 따로 둔 페이먼트 내용(body_*)도 verOf처럼 칸마다 JSON 배열로 읽는다(구분 글자 잇기 없음) | src/lib/repo/payments.ts, tests/fingerprint-join.test.ts |
 | 2026-12-17 | K8-06, G7-04 | CSS에 뒤에서 덮이는 앞 선언을 두지 않는다(묶음 공통 값 뒤 한 선택자만 좁혀 바꾸기만 허용). 화면 계산 값은 고치기 전과 같다 | src/app/globals.css, tests/css-dup.test.ts |
 | 2026-12-17 | K8-07 | 저장 실패 뒤 적던 내용 되살리기는 시간 간격 대신 화면이 바뀔 때마다(MutationObserver) 채우고, 칸이 모두 채워지거나 사용자가 누르면 멈춘다. 화면 코드의 시간 짐작은 허용 목록만 | src/components/FormKeeper.tsx, tests/timer-allowlist.test.ts |
+| 2026-12-17 | 다른 분야 S-01, 결정 | 예전 서버가 올린 덤프는 그대로 실행하지 않고 허용 목록으로 거른 것만 가져온다(예전 표 만들기·값 넣기·정해진 SET만, DB 이름은 받는 쪽으로). 받지 않는 문장이 있으면 그 회차를 통째로 멈춘다. 처음 설치도 같은 규칙 | scripts/dumpGuard.ts, scripts/sync-job.ts, scripts/guard-dump.ts, deploy/setup-gcp.sh, tests/dump-guard.test.ts |
+| 2026-12-17 | 다른 분야 O-02, 결정 | 예전 서버 자료가 평일(한국 날짜 월~금) 24시간 넘게 안 오면 「멈춘 것 같음」(공휴일 헛경고 감수). 작업 기록 `[sync] 경고:`, 실패는 `[sync] 실패:` | src/lib/syncDump.ts, scripts/sync-job.ts, (app)/settings/sync/page.tsx, tests/after-cutover.test.ts |
+| 2026-12-17 | 다른 분야 C-01, 결정 | 전환 직후 옛 표 사진을 30일 남기고, 설정 화면 「전환 뒤 바뀐 것」이 표별 줄 전체(추가·수정·삭제, 수정은 칸마다 전후 값)를 보이고 엑셀(CSV)로 준다. 비밀번호 칸은 가린다 | src/lib/afterCutover.ts, src/lib/legacyTables.ts, (app)/settings/sync/after-cutover/, tests/after-cutover.test.ts, tests/page-guard.test.ts |
+| 2026-12-17 | 다른 분야 C-02, 결정 | 전환 뒤 30일은 예전 서버 보내기·자동 가져오기 작업을 그대로 두고, 예전 쪽에 입력이 들어오면(전환에 쓴 자료와 줄 단위로 다르면) 화면·작업 기록에 경고. 운영 DB는 바꾸지 않는다. 전환은 더 이상 작업을 끄지 않는다. 마지막 로그인 시각(enter_date)처럼 로그인만 해도 바뀌는 칸은 견주지 않는다(legacyTables.LOCAL_ONLY_COLS 한 곳, 바뀐 것만 가져오기와 같이) | scripts/sync-job.ts, src/lib/legacyTables.ts, src/lib/cutover.ts, sql/060_cutover_after.sql, deploy/cutover.sh |
+| 2026-12-17 | 다른 분야 C-03 | 전환 당일 사람이 할 일 점검표(7일 전·1일 전·당일·30일) | docs/cutover-day.md |
+| 2026-12-17 | 다른 분야 C-04 | 전환 대조표: 전환에 쓴 예전 인트라넷 자료와 전환 뒤(예전 자료·구버전 자료 따로) 표별 건수·금액 합계를 적어 화면에 보인다 | src/lib/afterCutover.ts, scripts/sync-job.ts, (app)/settings/sync/page.tsx |
+| 2026-12-17 | 다른 분야 V-02, 결정 | 전환 30일 뒤 정리(stop-sync.sh → 작업 CLOSE_ROLLBACK=1): 사진·예전 자료 사본 DB와 버킷의 예전 덤프(평문 비밀번호)를 지우고 변경 기록에 한 줄. 30일 전이거나 예전 쪽 입력 경고가 남으면 「정리」를 적어야 한다 | scripts/sync-job.ts, deploy/stop-sync.sh |
+| 2026-12-17 | 다른 분야 C-01 | 「예전 인트라넷 표」 규칙(app_ 아닌 표, 로그인 세션 제외)·표 이름·돈 칸·가릴 칸은 legacyTables 한 곳(가져오기·덤프 거르기·전환 뒤 화면이 함께) | src/lib/legacyTables.ts, scripts/syncMerge.ts, scripts/dumpGuard.ts |

@@ -26,11 +26,10 @@ import { nowKst } from "../src/lib/dates";
 import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
 import { dueKeptSql, projectChildBlockSql } from "../src/lib/rules";
+import { isLegacyTable, isLocalOnlyCol } from "../src/lib/legacyTables";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
 export { NATIVE_ID_START };
-/** 가져오지 않는 표: 옛 로그인 세션 */
-const SKIP_TABLES = new Set(["ci_sessions"]);
 
 /**
  * 함께 움직여야 하는 칸 묶음. 묶음의 한 칸이라도 새 인트라넷에서 고쳤으면, 예전 인트라넷에서 고친 그 묶음은 통째로 받지 않는다.
@@ -82,7 +81,7 @@ const EMPTYISH: Record<string, Record<string, (x: string) => string>> = {
  * 견줄 때 보지 않는 칸. 마지막 로그인 시각은 로그인만 해도 바뀌므로, 이것이 다르다고 "새 인트라넷에서 고친 줄"로 보면
  * 예전 인트라넷에서 지운 퇴사자가 지워지지 않는다. 값은 언제나 새 인트라넷 것을 둔다.
  */
-const LOCAL_ONLY: Record<string, string[]> = { fone_member: ["enter_date"] };
+// 칸 목록은 src/lib/legacyTables.ts LOCAL_ONLY_COLS 한 곳(전환 뒤 감시도 같은 것을 쓴다)
 
 export type MergeNames = { live: string; base: string; stage: string };
 export type TableResult = { table: string; inserted: number; updated: number; deleted: number; conflicts: number };
@@ -152,7 +151,7 @@ export async function ensureIdBands(c: PoolConnection, live: string, log: (m: st
     [live],
   );
   for (const x of r) {
-    if (SKIP_TABLES.has(x.n)) continue;
+    if (!isLegacyTable(x.n)) continue;
     // information_schema 값은 늦게 바뀔 수 있어 실제 최댓값도 함께 본다
     const cols = await columnsOf(c, live, x.n);
     const pk = cols.filter((k) => k.pk);
@@ -182,7 +181,7 @@ export async function zeroDatesToNull(c: PoolConnection, db: string): Promise<nu
   await c.query("SET SESSION sql_mode = ''"); // 0000-00-00 을 읽고 견주려면 엄격 모드를 끈다(끝나면 되돌림)
   try {
     let n = 0;
-    for (const x of cols) n += await affected(c, `UPDATE ${t(db, x.tb)} SET ${q(x.col)} = NULL WHERE ${q(x.col)} = '0000-00-00'`);
+    for (const x of cols.filter((x) => isLegacyTable(x.tb))) n += await affected(c, `UPDATE ${t(db, x.tb)} SET ${q(x.col)} = NULL WHERE ${q(x.col)} = '0000-00-00'`);
     return n;
   } finally {
     await c.query("SET SESSION sql_mode = ?", [mode]);
@@ -191,7 +190,7 @@ export async function zeroDatesToNull(c: PoolConnection, db: string): Promise<nu
 
 type PlanRow = { table: string; cols: string[]; pk: string[]; hasBase: boolean };
 /** 견주는 칸 (마지막 로그인 시각처럼 새 인트라넷만 쓰는 칸은 뺀다) */
-const cmpOf = (p: PlanRow) => p.cols.filter((k) => !p.pk.includes(k) && !(LOCAL_ONLY[p.table] ?? []).includes(k));
+const cmpOf = (p: PlanRow) => p.cols.filter((k) => !p.pk.includes(k) && !isLocalOnlyCol(p.table, k));
 /** 이 표에 실제로 있는 칸만 남긴 묶음(두 칸 이상인 것만 묶음으로 본다) */
 const unitsOf = (p: PlanRow): Unit[] => {
   const cmp = cmpOf(p);
@@ -292,7 +291,7 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, opts: Merge
   const { live, base, stage } = names;
   await c.query("SET SESSION sql_mode = ''"); // 옛 자료의 0000-00-00 날짜를 그대로 옮기기 위함
   await c.query("SET SESSION group_concat_max_len = 1000000");
-  const stageTables = (await tablesOf(c, stage)).filter((x) => !SKIP_TABLES.has(x) && !x.startsWith("app_"));
+  const stageTables = (await tablesOf(c, stage)).filter(isLegacyTable);
   const baseTables = new Set(await tablesOf(c, base));
   const liveTables = new Set(await tablesOf(c, live));
   const runAt = nowKst();

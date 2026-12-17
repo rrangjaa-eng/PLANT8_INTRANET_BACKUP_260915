@@ -28,6 +28,10 @@ export type Cutover = {
   from_broken: number;
   /** 예약할 때 화면에 보인(마지막으로 반영된) 덤프 sync/<시각>.fp.txt. 전환은 이 덤프로만 한다 (sql/050) */
   dump_ref: string | null;
+  /** 전환 직후 옛 표 사진을 뜬 때 / 한 달 뒤 정리로 사진을 지운 때 / 전환 대조표(JSON) (sql/060, afterCutover.ts) */
+  snapshot_at: string | null;
+  closed_at: string | null;
+  report: string | null;
 };
 /**
  * 전환 때 비우는 표와 화면에 보여 줄 이름. 모두 시험 자료의 번호에 붙어 있어, 남기면 같은 번호의 다른 자료에 잘못 붙는다.
@@ -236,9 +240,17 @@ export async function syncHealth(): Promise<SyncHealth> {
  * imported_ref: 마지막으로 반영한 덤프(sync/<시각>.fp.txt). pending_ref: 버킷에 올라왔지만 아직 반영 전인 더 새 덤프(없으면 null).
  * checked_at: 가져오기 작업이 버킷을 마지막으로 본 때(한국 시간).
  */
-export type SyncState = { imported_ref: string | null; pending_ref: string | null; checked_at: string };
+export type SyncState = {
+  imported_ref: string | null;
+  pending_ref: string | null;
+  checked_at: string;
+  /** 전환 뒤: 예전 인트라넷에 입력이 있다고 본 가장 새 덤프와 그 요약(없으면 NULL), 마지막으로 견준 덤프 (sql/060) */
+  old_input_ref: string | null;
+  old_input_note: string | null;
+  old_watched_ref: string | null;
+};
 export async function getSyncState(db: Db = pool()): Promise<SyncState | null> {
-  return (await one<SyncState>("SELECT imported_ref, pending_ref, checked_at FROM app_sync_state WHERE id = 1", [], db)) ?? null;
+  return (await one<SyncState>("SELECT imported_ref, pending_ref, checked_at, old_input_ref, old_input_note, old_watched_ref FROM app_sync_state WHERE id = 1", [], db)) ?? null;
 }
 /** 가져오기 작업이 회차마다 적는다(바뀐 것이 없어도, 실패해도: 실패하면 새 덤프가 반영 전으로 남는다) */
 export async function noteSyncState(importedRef: string | null, pendingRef: string | null) {
@@ -248,3 +260,28 @@ export async function noteSyncState(importedRef: string | null, pendingRef: stri
     [importedRef, pendingRef, now()],
   );
 }
+
+/* ───── 전환 뒤 한 달 (sql/060, afterCutover.ts) ───── */
+
+/** 전환을 끝낼 때 쓴 덤프·사진 뜬 때·대조표를 적는다. 화면 예약과 명령줄 전환이 같은 이 함수를 지난다 */
+export async function noteCutoverResult(ref: string, snapshotAt: string, report: string) {
+  await exec("UPDATE app_cutover SET dump_ref = ?, snapshot_at = ?, closed_at = NULL, report = ? WHERE id = 1", [ref, snapshotAt, report]);
+  // 감시 결과는 이 전환에 쓴 자료를 기준으로 처음부터 다시 본다(다시 한 전환 앞의 경고가 남지 않게)
+  await exec("UPDATE app_sync_state SET old_watched_ref = NULL, old_input_ref = NULL, old_input_note = NULL WHERE id = 1");
+}
+/** 전환 뒤 예전 서버가 보낸 덤프를 견준 결과. inputRef = 입력이 있으면 그 덤프, 없으면 null */
+export async function noteOldInput(watchedRef: string, inputRef: string | null, note: string | null) {
+  await exec("UPDATE app_sync_state SET old_watched_ref = ?, old_input_ref = ?, old_input_note = ? WHERE id = 1", [watchedRef, inputRef, note?.slice(0, 500) ?? null]);
+}
+/** 한 달 뒤 정리를 마친 때 */
+export async function noteCutoverClosed() {
+  await exec("UPDATE app_cutover SET closed_at = ? WHERE id = 1", [now()]);
+}
+/** 전환한 지 며칠(끝난 때부터, 한국 날짜 기준이 아니라 경과 시간). 전환 전이면 null */
+export function daysSinceCutover(cut: Pick<Cutover, "status" | "finished_at"> | null, at: Date = new Date()): number | null {
+  if (cut?.status !== "done" || !cut.finished_at) return null;
+  const done = new Date(`${cut.finished_at.replace(" ", "T")}+09:00`);
+  return Math.floor((at.getTime() - done.getTime()) / 86_400_000);
+}
+/** 전환 뒤 감시·되돌리기 자료를 두는 기간(12-17 결정) */
+export const AFTER_CUTOVER_DAYS = 30;
