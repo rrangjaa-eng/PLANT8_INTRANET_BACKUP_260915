@@ -19,7 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import mysql from "mysql2/promise";
-import { pool, nowKst } from "../src/lib/db";
+import { pool, nowKst, tx, type Db } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
 import { widenOldColumns } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
@@ -365,7 +365,8 @@ export function cutoverPick(dumpRef: string | null, d: Pick<Dumps, "all" | "late
  * - 멈춘 전환을 다시 할 때: 적힌 것은 그대로 두고, 없는 직원만 지금 칸으로 채운다(처음 시도가 적기 전에 끊긴 경우 포함).
  * 덤프로 바꾼 뒤에도 비밀번호를 맞추기 전에 없는 직원을 채우고(새 직원은 이 값으로 해시를 만든다), 맞춘 직원은 맞춘 값으로 바로 고친다.
  * 그래서 어디서 끊겨도 다시 할 때 「예전 인트라넷에서 바꾼 비밀번호」를 놓치지 않는다(코덱스 검토 12-17).
- * 전환이 끝나거나, 아무것도 바꾸기 전에 실패하면 비운다.
+ * 아무것도 바꾸기 전에 실패하면 비운다. 끝난 전환에서는 비우지 않는다: 끝맺는 마지막 단계에서 끊기면 다시 하게 되는데 그때 기준이 없으면
+ * 칸을 이미 비운 뒤라 채울 값도 없다(지문만 남으므로 그대로 둬도 된다. 다음 전환은 처음 시도 때 비우고 다시 적는다).
  */
 export async function notePasswordsBefore(resuming: boolean) {
   if (!resuming) await clearPasswordNotes();
@@ -376,8 +377,8 @@ export async function notePasswordsMissing() {
   await pool().query("INSERT IGNORE INTO app_cutover_pass (neo_id, pass_sha) SELECT neo_id, SHA2(neo_pass, 256) FROM fone_member WHERE neo_id IS NOT NULL AND COALESCE(neo_pass, '') <> ''");
 }
 /** 한 직원의 비밀번호를 맞춘 뒤 그 값을 기준으로 적는다 */
-export async function notePasswordApplied(neoId: string, pass: string) {
-  await pool().query("INSERT INTO app_cutover_pass (neo_id, pass_sha) VALUES (?, SHA2(?, 256)) ON DUPLICATE KEY UPDATE pass_sha = VALUES(pass_sha)", [neoId, pass]);
+export async function notePasswordApplied(neoId: string, pass: string, db: Db = pool()) {
+  await db.query("INSERT INTO app_cutover_pass (neo_id, pass_sha) VALUES (?, SHA2(?, 256)) ON DUPLICATE KEY UPDATE pass_sha = VALUES(pass_sha)", [neoId, pass]);
 }
 export async function clearPasswordNotes() {
   await pool().query("DELETE FROM app_cutover_pass");
@@ -453,8 +454,11 @@ async function fullReplace(
   // 적어 둔 지문과 다른 직원만 맞추고, 맞출 때마다 그 값으로 기준을 고친다(중간에 끊겨도 다시 할 때 남은 직원만 맞춘다)
   let changed = 0;
   for (const m of await passwordsChangedSince()) {
-    await setPassword(m.neo_id, m.neo_pass);
-    await notePasswordApplied(m.neo_id, m.neo_pass);
+    // 해시와 기준을 한 번에 바꾼다(둘 사이에서 끊기면 다시 할 때 어긋난 기준과 견주게 된다)
+    await tx(async (conn) => {
+      await setPassword(m.neo_id, m.neo_pass, conn);
+      await notePasswordApplied(m.neo_id, m.neo_pass, conn);
+    });
     changed++;
   }
   log(`비밀번호: 새 직원 ${r.made}명 만듦, 예전 인트라넷에서 방금 바뀐 ${changed}명 맞춤, 나머지는 그대로`);
@@ -491,7 +495,6 @@ async function fullReplace(
   // 비교 기준은 처음 시도 때 적은 지문(app_cutover_pass)이라, 여기서 비운 뒤 멈춰도 다시 할 때 바뀐 비밀번호를 놓치지 않는다(코덱스 검토 12-17)
   const [wiped] = await pool().query("UPDATE fone_member m JOIN app_member_auth a ON a.neo_id = m.neo_id SET m.neo_pass = '' WHERE m.neo_pass <> ''");
   log(`옛 비밀번호 칸 비움: ${(wiped as { affectedRows: number }).affectedRows}명`);
-  await clearPasswordNotes(); // 끝난 전환은 다시 하지 않는다(다음 전환은 처음부터 다시 적는다)
   const msg = `${dumpWhen(a.ref)} 시점의 예전 인트라넷 자료(지문 일치)와 구버전 자료만 남겼습니다. 시스템 설정·비밀번호·변경 기록·업체 계좌는 그대로 두었습니다.${
     settled.dropped || settled.kept ? ` 새 인트라넷에서 지웠던 프로젝트 ${settled.dropped}건은 다시 지웠습니다${settled.kept ? `(딸린 자료가 있어 남긴 것 ${settled.kept}건)` : ""}.` : ""
   }${settled.renumbered ? ` 번호가 겹치거나 없던 프로젝트 ${settled.renumbered}건에 새 번호를 붙였습니다(가져오기 기록의 「번호부여」).` : ""} 자동 가져오기는 멈췄습니다.`;
