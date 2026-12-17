@@ -474,6 +474,8 @@ td.n.plus { color: #1e7a12; }
   .print-doc.ledger-print table { font-size: 9pt; width: calc(100% - 1pt); }
   .ledger-print th.gold { background: #eee; color: #000; }
   .ledger-print thead { display: table-header-group; }
+  .ledger-print tfoot { display: table-row-group; } /* 합계 줄은 마지막 쪽에 한 번만 */
+  .ledger-print tfoot td { font-weight: 700; background: #eee; }
   .ledger-print tr { break-inside: avoid; }
   .lp-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16pt; padding-bottom: 6pt; margin-bottom: 8pt; border-bottom: 2pt solid #000; }
   .lp-head h1 { font-size: 18pt; font-weight: 700; letter-spacing: 0.2em; margin: 0 0 3pt; line-height: 1.2; }

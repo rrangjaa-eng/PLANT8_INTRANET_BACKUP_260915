@@ -6,7 +6,7 @@ import { signedAmount, won } from "@/lib/money";
 import { kstTodayDot, kstYear, showDates } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { baseYearOf, ledgerCalc, salesByBasis, type LedgerCalc } from "@/lib/carryRules";
+import { baseYearOf, ledgerCalc, ledgerTotals, salesByBasis, type LedgerCalc, type LedgerTotals } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { findForLedger, LEDGER_FIND_MAX, ledgerSig, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
 import { projectYears } from "@/lib/repo/projects";
@@ -38,6 +38,23 @@ const calcOf = (r: LedgerRow, year: number): LedgerCalc =>
 const diffCls = (n: number | null) => (n ? (n < 0 ? "n minus" : "n plus") : "n");
 const amt = (n: number | null) => (n === null ? "" : won(Number(n)));
 
+/** 합계 줄 (화면·A4 출력이 같이 쓴다, 다른 분야 X-02). 회계 원장 칸이 빈 줄은 그 칸 합계에서 빠지므로 몇 건인지 적는다 */
+function TotalRow({ t, print }: { t: LedgerTotals; print: boolean }) {
+  // 출력 양식은 줄과 같이 색 없이 (화면만 +·− 색)
+  const diff = (n: number) => (print ? "n" : diffCls(n));
+  const blank = [t.salesBlank ? `매출 빈 칸 ${t.salesBlank}건` : "", t.costBlank ? `비용 빈 칸 ${t.costBlank}건` : ""].filter(Boolean).join(" · ");
+  return (
+    <tfoot>
+      <tr className="total">
+        <td colSpan={3}>합계 ({t.count.toLocaleString()}건)</td>
+        <td className="n">{won(t.sysSales)}</td><td className="n">{won(t.sales)}</td><td className={diff(t.salesDiff)}>{signedAmount(t.salesDiff)}</td>
+        <td className="n">{won(t.sysCost)}</td><td className="n">{won(t.cost)}</td><td className={diff(t.costDiff)}>{signedAmount(t.costDiff)}</td>
+        <td className={print ? "l" : "wrap why"}>{blank ? `${blank}은 합계에서 뺌` : ""}</td>
+      </tr>
+    </tfoot>
+  );
+}
+
 /** 다른 해 프로젝트면 시스템 금액 0 아래에 어느 해 프로젝트인지 적는다 */
 function Sys({ v, l }: { v: number; l: Line }) {
   return <>{won(v)}{!l.c.own && l.r.proj_year ? <span className="sub">{l.r.proj_year}년 프로젝트</span> : null}</>;
@@ -64,6 +81,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
   if (tab === "basis") return <BasisTab year={year} years={years} tabs={tabs} q={q} />;
   const [rows, found] = await Promise.all([listLedger(year, search), find ? findForLedger(year, find) : Promise.resolve([] as LedgerRow[])]);
   const lines: Line[] = rows.map((r) => ({ r, c: calcOf(r, year), ...listCode(r.project_name) }));
+  const total = ledgerTotals(lines.map((l) => ({ c: l.c, sales: l.r.sales, cost: l.r.cost })));
   const back = "/ledger" + qs({ year, search });
   const today = kstTodayDot();
   const head = (
@@ -98,6 +116,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
             ))}
             {!lines.length && <tr><td colSpan={10}>대조표에 적은 프로젝트가 없습니다.</td></tr>}
           </tbody>
+          {lines.length > 0 && <TotalRow t={total} print />}
         </table>
         <p className="lp-foot">시스템 금액은 인트라넷에 기록된 계산서 합계와 실행가, 회계 원장 금액은 관리팀이 입력한 값입니다.</p>
       </section>
@@ -208,6 +227,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
               </td></tr>
             )}
           </tbody>
+          {lines.length > 0 && <TotalRow t={total} print={false} />}
         </table>
       </div>
       {canEdit && lines.length > 0 && <div className="actions"><button className="btn primary" type="submit" form="ledger-all">저장</button></div>}
