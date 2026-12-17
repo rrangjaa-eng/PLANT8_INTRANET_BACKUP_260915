@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
+import { REFILLED } from "./ActionForm";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 
 /**
@@ -92,6 +93,8 @@ function restoreOnce(rec: Rec): boolean {
       changed = true;
     }
   });
+  // 되살린 값은 아직 저장되지 않은 내용이다: 떠날까요 보호가 이 폼을 적던 중으로 센다
+  if (changed) window.dispatchEvent(new CustomEvent<HTMLFormElement>(REFILLED, { detail: form }));
   return changed;
 }
 /**

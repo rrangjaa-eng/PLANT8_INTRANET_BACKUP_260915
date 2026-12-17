@@ -157,3 +157,4 @@
 | 2026-12-17 | G7-03 | 반려 사유 창은 단추 옆에 띄우고(자리 없으면 위로) 표 아래 여백을 덧대지 않는다 | src/components/RejectBox.tsx, src/app/globals.css |
 | 2026-12-17 | G7-05 | 표 스크롤 안내는 표 크기를 지켜보다(ResizeObserver) 다시 잰다. 시간으로 재지 않는다 | src/components/ScrollCue.tsx |
 | 2026-12-17 | G7-04 | 화면 CSS에 같은 칸 규칙을 두 번 적지 않는다(덮어쓰기 대신 원래 규칙을 고침) | src/app/globals.css |
+| 2026-12-17 | 검토 12-17 | 「떠날까요?」 보호는 저장을 눌렀을 때가 아니라 저장이 오류 없이 끝났을 때 적던 내용 표시를 지운다. 오류로 돌아오거나 되살려 채운 폼은 계속 묻는다 | src/components/InputGuard.tsx, src/components/ActionForm.tsx, src/components/FormKeeper.tsx |

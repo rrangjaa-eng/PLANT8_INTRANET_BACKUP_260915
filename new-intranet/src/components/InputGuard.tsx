@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { withoutFlash } from "@/lib/flashParams";
+import { REFILLED, SENT } from "./ActionForm";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 
 /**
@@ -13,6 +14,8 @@ import { isEl, isFilter, isGet, listen, type El } from "./formDom";
  *  4) 검색·정렬·초기화는 뒤로가기 기록에 남기지 않는다. 뒤로가기는
  *     목록에 오기 전 화면으로 가고, 다른 화면에 갔다가 뒤로 오면 검색한 목록이 그대로 나온다.
  *  5) 뒤로·앞으로 가서 나온 화면의 검색 칸은 그 화면 주소의 조건으로 되돌린다.
+ * 저장을 눌렀다고 적던 내용 표시를 바로 지우지 않는다. 저장이 끝나 오류 안내 없이 돌아왔을 때(SENT) 지운다.
+ * 오류로 돌아오면 적은 내용은 아직 저장되지 않았으므로 계속 묻고, FormKeeper 가 되살려 채운 폼(REFILLED)도 적던 중으로 센다.
  */
 const LEAVE = "저장하지 않은 입력이 있습니다. 이 화면을 떠나면 적은 내용이 사라집니다. 떠날까요?";
 const TEXT_SKIP = new Set(["hidden", "submit", "button", "reset", "checkbox", "radio", "file", "image"]);
@@ -98,7 +101,6 @@ export function InputGuard() {
     const onSubmit = (e: SubmitEvent) => {
       const form = e.target;
       if (!(form instanceof HTMLFormElement)) return;
-      dirty.delete(form);
       // 검색(목록 위 조건 칸)은 지금 기록을 바꿔치기해 뒤로가기에 남기지 않는다
       if (e.defaultPrevented || !isFilter(form) || form.hasAttribute("action")) return;
       e.preventDefault();
@@ -109,6 +111,15 @@ export function InputGuard() {
       location.replace(location.pathname + "?" + q.toString());
     };
     const onSaved = () => clearFlash("[data-flash]");
+    // 저장 폼의 전송이 끝남: 오류 안내가 떠 있으면 저장되지 않은 것이니 그대로 두고, 아니면 저장된 것이니 지운다
+    const onSent = (e: Event) => {
+      const form = (e as CustomEvent<HTMLFormElement>).detail;
+      if (!document.querySelector('[data-flash="error"]:not([hidden])')) dirty.delete(form);
+    };
+    const onRefilled = (e: Event) => {
+      const form = (e as CustomEvent<HTMLFormElement>).detail;
+      if (guarded(form) && form.dataset.nodirty === undefined) dirty.add(form);
+    };
     // 표의 줄 「수정」은 폼을 보내지 않고 저장한다: 저장하지 않은 줄이 하나도 남지 않으면 그 폼은 떠나도 된다
     const onRowClean = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
@@ -162,12 +173,14 @@ export function InputGuard() {
       [window, "submit", onSubmit, true],
       [window, "p8:rowclean", onRowClean],
       [window, "p8:saved", onSaved],
+      [window, SENT, onSent],
+      [window, REFILLED, onRefilled],
       [document, "click", onClick, true],
       [window, "beforeunload", onUnload],
       [nv, "navigate", onTraverse],
       [window, "pageshow", onShow],
     ]);
-    // 화면(주소에서 안내 칸을 뺀 것)이 바뀌면 새로 센다. 저장 뒤 같은 화면으로 돌아오면 보낸 폼만 빠지고(onSubmit) 다른 폼의 적던 내용은 그대로 센다
+    // 화면(주소에서 안내 칸을 뺀 것)이 바뀌면 새로 센다. 저장 뒤 같은 화면으로 돌아오면 저장된 폼만 빠지고(onSent) 다른 폼의 적던 내용은 그대로 센다
   }, [pathname, page, router]);
 
   return null;
