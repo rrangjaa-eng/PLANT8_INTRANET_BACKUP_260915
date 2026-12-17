@@ -89,3 +89,39 @@ describe("법인카드 열람 범위 (사용자 결정 2026-11-25, 로컬 DB)", 
     expect(await seen(admin)).toEqual(["ceo", "own", "same"]);
   });
 });
+
+describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 DB, 2026-12-17 G4-02·G4-03)", () => {
+  let up = false;
+  const made: number[] = [];
+  beforeAll(async () => { up = await one("SELECT 1").then(() => true, () => false); });
+  afterAll(async () => { if (up && made.length) await exec(`DELETE FROM QUOTATION_PAYMENT WHERE num IN (${made.join(",")})`); });
+  it("단계마다 SQL로 고른 건 = 단추 규칙(paymentActions)으로 고른 건", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { paymentActions } = await import("@/lib/rules");
+    const pro = await one<{ pro_num: number }>("SELECT pro_num FROM fone_project ORDER BY pro_num DESC LIMIT 1");
+    // 단계 조합: 요청 전·팀장 대기·관리팀 선승인·팀장 승인·둘 다 승인·대표 승인·반려
+    const states = [["N", "N", "N", "N"], ["Y", "N", "N", "N"], ["Y", "N", "Y", "N"], ["Y", "Y", "N", "N"], ["Y", "Y", "Y", "N"], ["Y", "Y", "Y", "Y"], ["R", "N", "N", "N"]];
+    for (const writer of ["kelly", "dlsrb388", "helen", "manage", "bear"])
+      for (const leaderCol of ["helen", "bear", null])
+        for (const [st, mg, ad, ce] of states) {
+          const r = await exec(
+            "INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money, pay_wirteid, REQ_MANAGER_ID, PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '', '1000', ?, ?, ?, ?, ?, ?)",
+            [pro?.pro_num ?? 0, writer, leaderCol, st, mg, ad, ce],
+          );
+          made.push(r.insertId);
+        }
+    const steps = [["K", "leaderApprove"], ["A", "adminApprove"], ["Y", "ceoApprove"]] as const;
+    const members = await rows<Member>("SELECT * FROM fone_member WHERE neo_id IN ('bear','helen','kelly','manage','buster')");
+    let compared = 0;
+    for (const me of members)
+      for (const [confirm, approve] of steps) {
+        const all = (await listPayments({ confirm }, me, 0, 100000)).list;
+        const byRule = all.filter((p) => paymentActions(me, p).includes(approve)).map((p) => p.num).sort((a, b) => a - b);
+        const { list, total } = await listPayments({ confirm, mine: true }, me, 0, 100000);
+        expect(total).toBe(list.length);
+        expect(list.map((p) => p.num).sort((a, b) => a - b), `${me.neo_id} ${confirm}`).toEqual(byRule);
+        compared += byRule.length;
+      }
+    expect(compared).toBeGreaterThan(0);
+  });
+});

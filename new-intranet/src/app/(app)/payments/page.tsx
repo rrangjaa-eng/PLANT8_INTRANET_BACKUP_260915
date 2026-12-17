@@ -6,12 +6,12 @@ import { requireUser } from "@/lib/session";
 import { idOf, qs, sp } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
 import { canSeeProject, isAdminTeam, isMgmt } from "@/lib/roles";
-import { LINE_STATUS, paymentActions } from "@/lib/rules";
+import { LINE_STATUS, paymentActions, paymentDueEditable } from "@/lib/rules";
 import { getSettings } from "@/lib/settings";
 import { payGap } from "@/lib/payAmount";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
-import { dueEditable, listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
+import { listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
 import { getProject, projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
@@ -71,7 +71,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 지급요청에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다)
   const withPicked = (xs: string[], v?: string) => (v && !xs.includes(v) ? [...xs, v] : xs);
   const writerOpts = f.writer && !opt.writers.some((w) => w.neo_id === f.writer) ? [...opt.writers, { neo_id: f.writer, neo_name: f.writer }] : opt.writers;
-  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, ...sortParams(sort) }).map(([k, v]) => [k, v ?? ""]));
+  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, ...sortParams(sort) }).map(([k, v]) => [k, typeof v === "string" ? v : ""]));
   const sc: SortCtx = { base: "/payments", params, sort };
   // 삭제·검색으로 쪽 수가 줄었으면 마지막 쪽으로 (빈 쪽이 보이지 않게)
   const lastPage = Math.max(1, Math.ceil(total / PER));
@@ -161,7 +161,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                       {/* 아직 저장하지 않은 날짜(희망일을 미리 넣어 둔 것)는 저장된 날짜와 구분한다 */}
                       {!p.due_date && <span className="sub due-unsaved">저장 전</span>}
                     </span>
-                  ) : dueEditable(me, p) ? (
+                  ) : paymentDueEditable(me, p) ? (
                     <form action={savePayDue} className="due-edit">
                       <input type="hidden" name="num" value={p.num} />
                       <input type="hidden" name="back" value={back} />

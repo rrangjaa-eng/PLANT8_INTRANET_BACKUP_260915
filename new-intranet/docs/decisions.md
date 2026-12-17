@@ -144,3 +144,5 @@
 | 2026-12-17 | 결정 G4-06 | 팀장이 없는 팀의 페이먼트 승인요청은 막는다(다른 팀 팀장에게 넘기지 않음). 프로젝트와 같다 | (app)/payments/actions.ts |
 | 2026-12-17 | 결정 G5-07 | 결재 기록 없이 승인된 단계의 결재란은 「예전 인트라넷 승인」. 지금 역할자 이름이나 설정의 「결재란 이름」으로 짐작하지 않는다(설정 칸 없앰, `app_payment_sign`은 쓰지 않음) | src/lib/repo/payments.ts, (app)/settings/page.tsx, scripts/sync-job.ts |
 | 2026-12-17 | 결정 G1-06 | 공급가와 세액으로 계산한 지급금액이 적힌 지급금액과 다르면 서버가 저장을 막고 안내한다. 세금 식이 깨져 있으면 저장하지 않는다 | src/lib/taxFormula.ts, (app)/payments/actions.ts |
+| 2026-12-17 | 점검 G4-02·04 | 「지금 어느 결재를 기다리는가」를 rules.ts `paymentWaits`(SQL은 `paymentWaitsSql`) 하나로. 단추·결재 대기·목록 결재 구분·지급예정일 권한(`paymentDueEditable`)이 모두 쓴다 | src/lib/rules.ts, src/lib/repo/payments.ts |
+| 2026-12-17 | 점검 G4-03 | 결재 대기 페이먼트는 SQL에서 「내가 지금 승인할 수 있는 건」만 고른다(`mine`). 100건이 넘을 때 전부 다시 읽어 세던 일 없앰 | src/lib/repo/payments.ts, (app)/inbox/load.ts, tests/payment-scope.test.ts |

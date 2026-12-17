@@ -7,12 +7,12 @@ import { checkVer, comingFrom, firstTime, run, verOf } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt, type Member } from "@/lib/roles";
 import {
-  parseQuoNums, paymentActions, paymentEditable, paymentTransition, requestTransition,
+  parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentTransition, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, deletePayment, dropFrozenCalc, dueEditable, execSum, getPayment, LINES_CHANGED, LinesChanged, PAYMENT_BODY, PAYMENT_VER, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
+  applyPaymentAction, deletePayment, dropFrozenCalc, execSum, getPayment, LINES_CHANGED, LinesChanged, PAYMENT_BODY, PAYMENT_VER, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
@@ -271,7 +271,7 @@ export async function savePayDue(fd: FormData) {
     const due = parseYmd(raw);
     if (raw && !due) throw new FormError("지급예정일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
     const no = "지급예정일은 승인요청이 올라온 뒤부터 저장할 수 있습니다. 화면을 새로 불러왔습니다.";
-    if (!dueEditable(me, p)) throw new FormError(no);
+    if (!paymentDueEditable(me, p)) throw new FormError(no);
     const after = due ? isoOf(due) : "";
     const saved = await saveDueChecked(p.num, after, me);
     if (!saved) throw new FormError(no);

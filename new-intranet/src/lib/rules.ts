@@ -155,36 +155,74 @@ export type PaymentAction =
   | "ceoReset"
   | "delete";
 
+type PayStepFlags = Pick<PaymentFlags, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "PAY_STATUS">;
+
+/**
+ * 페이먼트가 지금 어느 결재를 기다리는가. 결재 단추(paymentActions)·결재 대기·목록 「결재 구분」·지급예정일 권한이 모두 이 규칙을 쓴다
+ * (예전엔 단추·대기 SQL·목록이 따로 판단해 어긋났다). SQL은 아래 paymentWaitsSql 이 같은 규칙이다.
+ *  - 승인요청 전(임시저장)이거나 반려 뒤 다시 요청하지 않은 건은 아무 결재도 기다리지 않는다. 옛 자료엔 PAY_STATUS가 비어 있어도
+ *    팀장 승인이 난 건이 있어 REQ_MANAGER도 함께 본다.
+ *  - 팀장과 관리팀은 순서 없이 승인한다(관리팀이 먼저 승인해도 된다). 대표는 둘 다 끝난 뒤.
+ */
+export function paymentWaits(p: PayStepFlags) {
+  const mgr = yes(p.REQ_MANAGER);
+  const adm = yes(p.REQ_ADMIN);
+  const ceo = yes(p.REQ_CEO);
+  const requested = yes(p.PAY_STATUS) || mgr;
+  const open = requested && !ceo;
+  return { requested, open, leader: open && !mgr, admin: open && !adm, ceo: open && mgr && adm };
+}
+
+/** paymentWaits 와 같은 규칙의 SQL 조건. a: 페이먼트 표 별칭(점 포함) */
+export function paymentWaitsSql(a = "A.") {
+  const y = (c: string) => `${a}${c} = 'Y'`;
+  const n = (c: string) => `(${a}${c} IS NULL OR ${a}${c} <> 'Y')`;
+  const open = `((${y("PAY_STATUS")} OR ${y("REQ_MANAGER")}) AND ${n("REQ_CEO")})`;
+  return {
+    open,
+    leader: `(${open} AND ${n("REQ_MANAGER")})`,
+    admin: `(${open} AND ${n("REQ_ADMIN")})`,
+    ceo: `(${open} AND ${y("REQ_MANAGER")} AND ${y("REQ_ADMIN")})`,
+    /** 팀장이 승인한 뒤 관리팀 승인 전: 팀장이 승인을 취소(반려)할 수 있는 동안 */
+    leaderUndo: `(${open} AND ${y("REQ_MANAGER")} AND ${n("REQ_ADMIN")})`,
+  };
+}
+
+/**
+ * 관리팀이 지급예정일을 적을 수 있는가: 승인요청이 올라와 대표 승인 전이거나, 관리팀 승인이 난 뒤.
+ * 예전엔 「관리팀 반려 단추가 있는가」를 빌려 판단해, 반려 규칙을 바꾸면 이 권한도 같이 바뀌었다.
+ * 자기 건 승인 금지와 별개로 지급 일정은 자기 건도 적을 수 있다.
+ */
+export function paymentDueEditable(m: Member, p: PayStepFlags) {
+  return isAdminTeam(m) && (yes(p.REQ_ADMIN) || paymentWaits(p).open);
+}
+
 export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   const out: PaymentAction[] = [];
   const mgr = yes(p.REQ_MANAGER);
   const adm = yes(p.REQ_ADMIN);
   const ceo = yes(p.REQ_CEO);
-  // 승인요청 전(임시저장)이거나 반려 뒤 다시 요청하지 않은 건은 결재하지 않는다. 옛 자료엔 PAY_STATUS가 비어 있어도
-  // 팀장 승인이 난 건이 있어 REQ_MANAGER도 함께 본다.
-  const requested = yes(p.PAY_STATUS) || mgr;
+  const w = paymentWaits(p);
 
   // 팀장 결재 전이면 작성자의 지금 팀장이, 팀장 승인 뒤에는 승인한 팀장이 이 건의 팀장이다
   const leaderId = ((!mgr && p.leader_now) || p.REQ_MANAGER_ID || "").trim();
-  // 관리팀은 팀장보다 먼저 승인할 수 있다. 그래도 팀장 차례는 지나가지 않는다:
-  // 팀장이 아직 승인하지 않았으면 관리팀이 먼저 승인한 건도 대표 승인 전까지 팀장이 승인·반려한다.
-  // 팀장이 이미 승인했으면 승인 취소(반려)는 관리팀 승인 전까지만 (예전과 같다)
-  if (requested && leaderId === m.neo_id && !ceo) {
+  // 관리팀이 먼저 승인했어도 팀장 차례는 지나가지 않는다: 팀장 승인 전이면 대표 승인 전까지 팀장이 승인·반려한다.
+  // 팀장이 이미 승인했으면 승인 취소(반려)는 관리팀 승인 전까지만
+  if (leaderId === m.neo_id) {
     // 팀장은 승인 전에도 사유를 적어 반려할 수 있다 (예전엔 승인한 뒤에만 반려 가능)
-    if (!mgr) out.push("leaderApprove", "leaderReject");
-    else if (!adm) out.push("leaderReject");
+    if (w.leader) out.push("leaderApprove", "leaderReject");
+    else if (w.open && !adm) out.push("leaderReject");
   }
   const writer = (p.pay_wirteid ?? "").trim() === m.neo_id;
-  if (requested && isAdminTeam(m) && !ceo) {
+  if (w.open && isAdminTeam(m)) {
     // 자기 건은 관리팀 승인을 하지 않는다 (팀장 결재를 건너뛰고 스스로 대표 단계로 보내지 못하게). 반려(되돌리기)는 그대로 둔다
-    if (!adm && !writer) out.push("adminApprove");
-    // 새 기능(10-23 결정): 관리팀은 승인 전에도 사유를 적어 반려할 수 있다
+    if (w.admin && !writer) out.push("adminApprove");
+    // 관리팀은 승인 전에도 사유를 적어 반려할 수 있다
     out.push("adminReject");
   }
   // 대표는 승인하지 않고 바로 반려할 수도 있다 (ceoReset: 승인 전이면 반려, 승인 뒤면 승인 취소)
-  if (requested && isCeo(m) && adm) {
-    // 대표 승인은 팀장·관리팀 승인이 둘 다 난 뒤에만 (관리팀이 먼저 승인해도 팀장 차례를 건너뛰지 않게)
-    if (!ceo && mgr) out.push("ceoApprove");
+  if (w.requested && isCeo(m) && adm) {
+    if (w.ceo) out.push("ceoApprove");
     out.push("ceoReset");
   }
 

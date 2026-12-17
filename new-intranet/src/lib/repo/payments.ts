@@ -1,9 +1,9 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
-import { isAdminTeam, isMgmt, requestLevel, type Member } from "../roles";
+import { isAdminTeam, isCeo, isMgmt, requestLevel, type Member } from "../roles";
 import { activeSql, leaderKeySql, seeProjectWhere } from "../roleSql";
-import { LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
+import { LINE_STATUS, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { setLineStatus, type Line } from "./lines";
 import { logApproval, toFilterOptions, type FilterOptions } from "./projects";
@@ -78,6 +78,8 @@ export type PaymentFilter = {
   project?: string;
   pro_num?: string;
   confirm?: string; // K | A | Y
+  /** 결재 대기: confirm 단계의 승인을 지금 내가 누를 수 있는 건만 (rules.ts paymentActions 와 같은 규칙) */
+  mine?: boolean;
 };
 
 function where(f: PaymentFilter, m: Member) {
@@ -95,14 +97,20 @@ function where(f: PaymentFilter, m: Member) {
   else if (f.search) w.push("1=0");
   if (f.project) (w.push(looseSql("B.project_name")), p.push(looseOf(f.project)));
   if (f.pro_num && /^\d{1,9}$/.test(f.pro_num)) (w.push("A.pro_num = ?"), p.push(Number(f.pro_num)));
-  // 결재 구분: 지금 그 단계에서 기다리는 건만 (요청 전·반려 건이 섞이지 않게)
+  // 결재 구분: 지금 그 단계에서 기다리는 건만 (요청 전·반려 건이 섞이지 않게). 단추와 같은 규칙(rules.ts paymentWaits)
   const y = (c: string) => `A.${c} = 'Y'`;
   const n = (c: string) => `(A.${c} IS NULL OR A.${c} <> 'Y')`;
-  const asked = `(${y("PAY_STATUS")} OR ${y("REQ_MANAGER")})`;
-  // 팀장과 관리팀은 순서 없이 승인한다(관리팀이 먼저 승인해도 됨, 2026-12-17 결정). 그래서 두 단계 대기는 서로의 승인 여부를 보지 않는다
-  if (f.confirm === "K") w.push(`(${y("PAY_STATUS")} AND ${n("REQ_MANAGER")} AND ${n("REQ_CEO")})`);
-  else if (f.confirm === "A") w.push(`(${asked} AND ${n("REQ_ADMIN")})`);
-  else if (f.confirm === "Y") w.push(`(${y("REQ_MANAGER")} AND ${y("REQ_ADMIN")} AND ${n("REQ_CEO")})`);
+  const waits = paymentWaitsSql("A.");
+  if (f.confirm === "K") w.push(waits.leader);
+  else if (f.confirm === "A") w.push(waits.admin);
+  else if (f.confirm === "Y") w.push(waits.ceo);
+  // 팀장 승인은 작성자의 지금 팀장(없으면 팀장 칸에 적힌 사람)이, 관리팀 승인은 자기 건이 아닐 때만
+  if (f.mine && f.confirm === "K") (w.push(`COALESCE(${LEADER_NOW_SQL}, A.REQ_MANAGER_ID) = ?`), p.push(m.neo_id));
+  if (f.mine && f.confirm === "A") {
+    if (isAdminTeam(m)) (w.push("COALESCE(TRIM(A.pay_wirteid), '') <> ?"), p.push(m.neo_id));
+    else w.push("1=0");
+  }
+  if (f.mine && f.confirm === "Y" && !isCeo(m)) w.push("1=0");
   else if (f.confirm === "D") w.push(`(${y("REQ_CEO")})`);
   else if (f.confirm === "R") w.push(`(A.PAY_STATUS = 'R' AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")})`);
   else if (f.confirm === "N") w.push(`((A.PAY_STATUS IS NULL OR A.PAY_STATUS NOT IN ('Y','R')) AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")} AND ${n("REQ_CEO")})`);
@@ -123,14 +131,11 @@ function where(f: PaymentFilter, m: Member) {
 
 /**
  * 팀장 결재 칸에 적힌 사람(?)이 지금 이 건을 결재할 수 있는가 (rules.ts paymentActions 의 팀장 조건과 같다):
- * 승인요청이 올라와 있고 대표 승인 전이며,
- *  - 팀장 승인 전이면(관리팀이 먼저 승인했어도) 작성자의 지금 팀장이 따로 없을 때만,
- *  - 팀장 승인 뒤면 관리팀 승인 전까지만(승인 취소).
+ * 팀장 승인을 기다리면(관리팀이 먼저 승인했어도) 작성자의 지금 팀장이 따로 없을 때만, 팀장 승인 뒤면 관리팀 승인 전까지만(승인 취소).
  */
-const AWAITS_ME = `(A.REQ_MANAGER_ID = ? AND (A.PAY_STATUS = 'Y' OR A.REQ_MANAGER = 'Y')
-  AND (A.REQ_CEO IS NULL OR A.REQ_CEO <> 'Y')
-  AND IF(A.REQ_MANAGER = 'Y', A.REQ_ADMIN IS NULL OR A.REQ_ADMIN <> 'Y',
-         COALESCE(${LEADER_NOW_SQL}, A.REQ_MANAGER_ID) = A.REQ_MANAGER_ID))`;
+const PAY_WAITS = paymentWaitsSql("A.");
+const AWAITS_ME = `(A.REQ_MANAGER_ID = ? AND (
+  (${PAY_WAITS.leader} AND COALESCE(${LEADER_NOW_SQL}, A.REQ_MANAGER_ID) = A.REQ_MANAGER_ID) OR ${PAY_WAITS.leaderUndo}))`;
 
 /** 팀장이면 맡은 팀 이름(결재 역할 칸), 아니면 "" */
 function leaderTeam(m: Member) {
@@ -389,11 +394,6 @@ async function applyRequest(p: Payment, t: RequestStep, actor: Member, c: Db) {
   if (t.REQ_CEO === "Y") await logApproval("payment", p.num, p.pro_num, "ceoApprove", auto, "자동 통과(작성자 단계)", c);
 }
 
-/** 관리팀이 지급예정일을 따로 저장할 수 있는 상태: 승인요청이 올라와 관리팀이 승인할 수 있을 때부터, 그리고 승인한 뒤 */
-// 관리팀 결재 차례(승인요청 뒤)부터. 자기 건 승인 금지와 별개로 지급 일정은 자기 건도 적을 수 있다 → adminReject 로 본다
-export const dueEditable = (actor: Member, p: Payment) =>
-  isAdminTeam(actor) && ((p.REQ_ADMIN ?? "").trim() === "Y" || paymentActions(actor, p).includes("adminReject"));
-
 /**
  * 지급예정일만 따로 저장. 지급요청서를 잠근 뒤 지금도 저장할 수 있는 상태인지 다시 본다
  * (그사이 반려·삭제됐으면 저장하지 않는다. 반려는 날짜를 지우므로 뒤늦은 저장이 날짜를 되살리면 안 된다).
@@ -402,7 +402,7 @@ export const dueEditable = (actor: Member, p: Payment) =>
 export async function saveDueChecked(num: number, iso: string, actor: Member): Promise<{ before: string } | null> {
   return tx(async (c) => {
     const p = await lockPayment(num, c);
-    if (!p || !dueEditable(actor, p)) return null;
+    if (!p || !paymentDueEditable(actor, p)) return null;
     const before = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [num], c))?.d ?? "";
     if (before !== iso) await saveDue(num, iso, actor, c);
     return { before };
