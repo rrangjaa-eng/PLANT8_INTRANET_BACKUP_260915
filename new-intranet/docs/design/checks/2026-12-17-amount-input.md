@@ -1,9 +1,9 @@
-# 금액 칸 하나로(12-17, 분야 A-01) — 점검표
+# 금액 칸 하나로(12-17, 다른 분야 A-01) — 점검표
 화면: src/components/AmountInput.tsx, src/components/AmountFields.tsx, src/components/LineCells.tsx, src/components/NewLineRows.tsx, src/components/TaxMoney.tsx, src/app/(app)/projects/ProjectForm.tsx, src/app/(app)/cards/CardForm.tsx, src/app/(app)/ledger/page.tsx
-기준: 다른 분야 빈틈 전수조사(12-17) 분야 A-01. 새 색·글꼴·부품·문구 없음. 칸 모양은 그대로, 적는 동안의 커서 동작만 고친다.
+기준: 다른 분야 빈틈 전수조사(12-17) 다른 분야 A-01. 새 색·글꼴·부품·문구 없음. 칸 모양은 그대로, 적는 동안의 커서 동작만 고친다.
 
 ## 지금 화면에서 어긋난 것
-- [x] 금액 칸의 쉼표 넣기 코드가 4벌(MoneyInput, AmountFields onDigits, LineCells·NewLineRows, TaxMoney)이고 모두 값을 통째로 바꿔 커서가 맨 끝으로 튄다 — 근거: 코드 읽기 — 네 곳 모두 onChange 에서 tidyAmount 결과로 값을 통째로 바꾸고 커서를 다시 놓지 않음(감사 보고서 분야 A-01의 「15,000|」 재현과 같은 원인).
+- [x] 금액 칸의 쉼표 넣기 코드가 4벌(MoneyInput, AmountFields onDigits, LineCells·NewLineRows, TaxMoney)이고 모두 값을 통째로 바꿔 커서가 맨 끝으로 튄다 — 근거: 코드 읽기 — 네 곳 모두 onChange 에서 tidyAmount 결과로 값을 통째로 바꾸고 커서를 다시 놓지 않음(감사 보고서 다른 분야 A-01의 「15,000|」 재현과 같은 원인).
 - [x] 쉼표 뒤에서 지우기를 누르면 쉼표가 다시 생겨 아무것도 안 지워진다 — 근거: tidyAmount 가 「1000」을 「1,000」으로 되돌림.
 - [x] 페이먼트 공급가·세액만 마이너스 칸인데 숫자 글자판(inputMode numeric)이라 휴대폰에서 - 를 못 적었다 — 근거: TaxMoney 예전 SIGNED 상수.
 

@@ -141,7 +141,7 @@ export async function saveSettingsAction(fd: FormData) {
     const sec = str(fd, "section") as Section;
     if (!SECTIONS.includes(sec)) redirect(withMsg("/settings", "저장할 묶음을 알 수 없습니다. 화면을 새로 열어 다시 해 주세요.", "error"));
     await inSection(sec, async () => {
-      // 잠근 뒤 다시 읽은 지금 설정으로 묶음을 읽고, 화면을 열 때의 지문(_ver)과 견준다 (2026-12-17 I-01·I-02)
+      // 잠근 뒤 다시 읽은 지금 설정으로 묶음을 읽고, 화면을 열 때의 지문(_ver)과 견준다 (2026-12-17 다른 분야 I-01·I-02)
       const changed = await saveSettings((cur) => readSection(sec, fd, cur), me, async (c, cur, patch) => {
         // 세금 구분의 계산이 바뀌면, 바꾸기 전 식으로 계산한 금액을 먼저 적어 둔다 (이미 올린 페이먼트의 표시·금액이 달라지지 않게).
         // 설정 저장과 한 트랜잭션: 적어 두기만 되고 설정이 안 바뀌거나, 설정만 바뀌고 적어 두기가 빠지는 반쪽 저장이 없다.
@@ -185,7 +185,7 @@ export async function renameTeamAction(fd: FormData) {
       const next = text(fd, "to", 20, "새 팀 이름");
       if (!next) throw new FormError("새 팀 이름을 적어 주세요.");
       if (next === from) throw new FormError("지금 이름과 같습니다.");
-      // 팀 목록은 설정 잠금을 잡은 뒤 다시 읽은 지금 값으로 만든다 (그사이 다른 관리팀이 더한 팀을 지우지 않게, I-01)
+      // 팀 목록은 설정 잠금을 잡은 뒤 다시 읽은 지금 값으로 만든다 (그사이 다른 관리팀이 더한 팀을 지우지 않게, 다른 분야 I-01)
       // 적힌 이름 바꾸기·팀 목록 저장·변경 기록은 한 트랜잭션: 하나만 되면 권한이 반쯤 바뀐 상태가 남는다
       let n = { members: 0, leaders: 0, projects: 0, cards: 0 };
       await saveSettings((cur) => {

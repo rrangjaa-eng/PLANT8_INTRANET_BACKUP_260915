@@ -1,6 +1,6 @@
-# 저장 전 인쇄 막기·「실행가 바뀜」 표시(12-17, 분야 X-01) — 점검표
+# 저장 전 인쇄 막기·「실행가 바뀜」 표시(12-17, 다른 분야 X-01) — 점검표
 화면: src/components/PrintButton.tsx, src/components/PaymentPrint.tsx, src/components/InputGuard.tsx, src/app/(app)/payments/request/page.tsx, src/app/(app)/ledger/page.tsx, src/app/globals.css
-기준: 다른 분야 빈틈 전수조사(12-17) 분야 X-01. 새 색·글꼴·부품 없음. 인쇄 단추 자리·모양은 그대로, 막힐 때 글자만 「저장 뒤 인쇄」로 바뀐다.
+기준: 다른 분야 빈틈 전수조사(12-17) 다른 분야 X-01. 새 색·글꼴·부품 없음. 인쇄 단추 자리·모양은 그대로, 막힐 때 글자만 「저장 뒤 인쇄」로 바뀐다.
 
 ## 지금 화면에서 어긋난 것
 - [x] 대조표에서 회계 원장 금액을 고치고 저장 전에 「출력」하면 저장된 옛 값이 찍혔다 — 근거: 코드 읽기 — 인쇄 문서(.print-doc)는 서버가 저장된 값으로 그리고, 출력 단추는 적던 칸을 보지 않음.

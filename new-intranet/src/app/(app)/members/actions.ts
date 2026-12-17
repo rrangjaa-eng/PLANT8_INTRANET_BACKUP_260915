@@ -71,7 +71,7 @@ export async function saveMember(fd: FormData) {
       if (!stays && no === me.neo_no)
         throw new FormError("자기 계정은 로그인을 막거나 관리팀 밖의 팀으로 옮길 수 없습니다. 다른 관리팀 직원에게 부탁해 주세요.");
       if (!stays && (await activeAdminCount(no)) === 0) throw new FormError(LAST);
-      // 직원·비밀번호·팀장 정리·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다 (2026-12-17 I-02·I-03)
+      // 직원·비밀번호·팀장 정리·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다 (2026-12-17 다른 분야 I-02·I-03)
       const { demoted } = await updateMember(no, str(fd, "_ver", 40), v, {
         pass: pass || undefined,
         alsoDo: async (c, r) => {
@@ -106,7 +106,7 @@ export async function removeMember(fd: FormData) {
     const cur = await getMemberByNo(no);
     if (!cur) redirect(withMsg(back, "이미 삭제된 직원입니다."));
     if ((await activeAdminCount(no)) === 0) throw new FormError(LAST);
-    // 직원 줄·비밀번호·로그인 끊기·변경 기록을 한 트랜잭션으로 (2026-12-17 I-03)
+    // 직원 줄·비밀번호·로그인 끊기·변경 기록을 한 트랜잭션으로 (2026-12-17 다른 분야 I-03)
     const gone = await deleteMember(no, (c, m) => audit(me, { kind: "member", action: "삭제", num: no, title: `${m.neo_name} (${m.neo_id})`, before: m }, c));
     if (!gone) redirect(withMsg(back, "이미 삭제된 직원입니다."));
     redirect(withMsg(back, `${cur.neo_name} 직원을 삭제했습니다. 이 직원이 등록한 프로젝트·페이먼트는 그대로 남습니다.`));

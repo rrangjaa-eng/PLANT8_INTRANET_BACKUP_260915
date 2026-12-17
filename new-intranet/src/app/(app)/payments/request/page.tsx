@@ -179,13 +179,13 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         />
       )}
       {existing && <PrintUnsaved />}
-      {/* 줄의 실행가·업체가 바뀌어 금액·받을 곳을 새로 채운 화면은 저장 전이다: 인쇄를 막는다(분야 X-01) */}
+      {/* 줄의 실행가·업체가 바뀌어 금액·받을 곳을 새로 채운 화면은 저장 전이다: 인쇄를 막는다(다른 분야 X-01) */}
       <UnsavedPage when={!!existing && (form.refill || companyChanged)} />
       <div className="head noprint">
         <h1>페이먼트 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">새로 쓰기</small>}</h1>
         <div className="row-actions">
           {/* 인쇄 문서는 저장된 요청서로 만든다. 새로 쓰는 중에는 저장된 것이 없어 단추를 두지 않는다.
-              칸을 고쳤거나 줄 실행가·업체가 바뀌어 다시 채운 화면은 「저장 뒤 인쇄」로 막힌다(K8-02 → 분야 X-01 lib/unsaved) */}
+              칸을 고쳤거나 줄 실행가·업체가 바뀌어 다시 채운 화면은 「저장 뒤 인쇄」로 막힌다(K8-02 → 다른 분야 X-01 lib/unsaved) */}
           {existing && <PrintButton />}
           <Link className="btn pop-hide" href={linesPage}>실행가·페이먼트 등록</Link>
           <ListLink className="btn pop-hide" base="/payments">페이먼트 목록</ListLink>

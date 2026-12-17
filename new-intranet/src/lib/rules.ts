@@ -661,7 +661,7 @@ export function groupPickProblem(companies: readonly (string | null | undefined)
 /**
  * 페이먼트에 묶인 견적 줄 번호(quo_num): "2160,2161,2163" → [2160,2161,2163] (2026-12-17 K3-22).
  * 쉼표 사이 앞뒤 공백은 무시하고, 숫자만인 조각(앞 0 허용, 0 제외)만 번호로 본다. 같은 번호는 한 번만.
- * SQL 판은 quoNumHasSql(그 번호가 있나)·firstQuoNumSql(첫 번호). 옛 칸을 다루는 곳(가져오기 비교·연결 표 맞추기·옛 값 정리)만 쓴다: 화면·목록은 연결 표(app_payment_line)로 읽는다 (I-04).
+ * SQL 판은 quoNumHasSql(그 번호가 있나)·firstQuoNumSql(첫 번호). 옛 칸을 다루는 곳(가져오기 비교·연결 표 맞추기·옛 값 정리)만 쓴다: 화면·목록은 연결 표(app_payment_line)로 읽는다 (다른 분야 I-04).
  */
 export function parseQuoNums(v: string | null | undefined): number[] {
   const out: number[] = [];
@@ -683,7 +683,7 @@ export const firstQuoNumSql = (col: string) => `CAST(SUBSTRING(REGEXP_SUBSTR(${q
 
 /**
  * 페이먼트에 묶인 줄의 지금 실행가 합계 (2026-12-17 K3-10). 목록·요청서 화면·세금 식 바꾸기 전 적어 두기가 모두 이것을 쓴다.
- * 묶인 번호(페이먼트의 line_nums: 연결 표, I-04) 가운데 하나라도 그 프로젝트 줄로 찾지 못하면(지워짐) null: 남은 줄로 합계를 내면 금액이 달라 보인다.
+ * 묶인 번호(페이먼트의 line_nums: 연결 표, 다른 분야 I-04) 가운데 하나라도 그 프로젝트 줄로 찾지 못하면(지워짐) null: 남은 줄로 합계를 내면 금액이 달라 보인다.
  */
 export function linkedExecSum(
   p: { pro_num: number | string | null; line_nums: readonly number[] },

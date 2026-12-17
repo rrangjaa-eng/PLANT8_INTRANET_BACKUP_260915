@@ -48,7 +48,7 @@ const SETTINGS_LOCK = { name: "plant8_settings", busy: () => new FormError("다�
 /**
  * 바뀐 값만 저장하고 변경 기록(app_audit_log)을 남긴다. 돌려주는 값 = 실제로 바뀐 키.
  * 값이 DEFAULT(null)인 키는 저장된 값을 지워 기본값으로 돌린다(빈칸 = 기본값. -1 같은 표시값을 저장하지 않는다).
- * 잠그고 다시 확인 (2026-12-17 I-01·I-02): 설정 잠금을 잡은 뒤 지금 설정을 다시 읽어
+ * 잠그고 다시 확인 (2026-12-17 다른 분야 I-01·I-02): 설정 잠금을 잡은 뒤 지금 설정을 다시 읽어
  *   - seen 을 주면(설정 화면) 그 묶음 칸의 지문이 화면을 열 때와 같을 때만 저장하고, 묶음이 바꾸는 칸이 seen.keys 안인지 본다.
  *   - patch 를 함수로 주면 잠근 뒤 읽은 지금 설정으로 만든다(세금 구분 합치기·팀 이름 바꾸기처럼 지금 값에서 계산하는 저장).
  *   seen 이 null 인 것은 화면 없이 지금 값에서 계산하는 저장(팀 이름 바꾸기·시험)뿐이다.
@@ -93,7 +93,7 @@ export async function saveSettings(
       changed.push(k);
     }
     if (!changed.length) return;
-    // 변경 기록: 바뀐 칸의 전후 값 (메일 비밀번호는 값 없이 바꿨다는 사실만). 설정 저장과 같은 트랜잭션 (I-03)
+    // 변경 기록: 바뀐 칸의 전후 값 (메일 비밀번호는 값 없이 바꿨다는 사실만). 설정 저장과 같은 트랜잭션 (다른 분야 I-03)
     // 목록은 읽기 쉽게 쉼표로 잇는다
     const showOf = (k: keyof Settings, v: Settings[keyof Settings]) =>
       SECRET_KEYS.has(k) ? (v ? "(있음)" : "") : Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : x.mode === "none" ? `${x.name}(계산 없음)` : `${x.name}(${TAX_MODE_LABEL[x.mode]}: ${x.formula})`)).join(", ") : typeof v === "boolean" ? (v ? "켜기" : "끄기") : encodeSetting(k, v);

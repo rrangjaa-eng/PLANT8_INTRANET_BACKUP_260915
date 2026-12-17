@@ -1,5 +1,5 @@
 /**
- * 전환 뒤 DB 장치(src/lib/constraints.ts, 2026-12-17 I-04).
+ * 전환 뒤 DB 장치(src/lib/constraints.ts, 2026-12-17 다른 분야 I-04).
  * 로컬 DB의 진짜 표 모양을 그대로 본뜬 시험용 DB를 따로 만들어 걸고 빼 본다(시험 DB 본체에는 걸지 않는다). 끝에 지운다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

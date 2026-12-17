@@ -71,7 +71,7 @@ export const CLIENT_VER = ["partner_name", "partner_id"];
 
 /**
  * 옛 화면처럼 수정 때는 이름을 바꾸지 않고 코드만 바꾼다. 프로젝트에 적힌 코드도 같이 바꿔 연결이 끊기지 않게 한다.
- * seen: 화면을 열 때의 지문(verOf(c, CLIENT_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 (fresh.lockFresh, 2026-12-17 I-02)
+ * seen: 화면을 열 때의 지문(verOf(c, CLIENT_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 (fresh.lockFresh, 2026-12-17 다른 분야 I-02)
  */
 export async function updateClient(num: number, seen: string, id: string): Promise<{ moved: number; before: Client }> {
   return tx(async (c) => {
@@ -128,12 +128,12 @@ export const partnersByCompany = (company: string) =>
   rows<Partner>("SELECT * FROM fone_partners WHERE company = ? ORDER BY num ASC", [company]);
 /**
  * 업체 지문에 쓰는 칸. 계좌 세 칸(app_partner_account)은 저장할 때마다 한 줄 칸(account_number)에도 함께 적히고
- * 가져오기도 그 칸을 바꾸므로, account_number 하나로 계좌가 바뀐 것까지 본다 (2026-12-17 I-02)
+ * 가져오기도 그 칸을 바꾸므로, account_number 하나로 계좌가 바뀐 것까지 본다 (2026-12-17 다른 분야 I-02)
  */
 export const PARTNER_VER = ["company", "contact_name", "contact_phone", "contact_hphone", "account_number"];
 
 /**
- * 새 업체: 업체·계좌·변경 기록을 한 트랜잭션으로 (2026-12-17 I-03). 예전엔 업체만 생기고 계좌 저장이 끊기면
+ * 새 업체: 업체·계좌·변경 기록을 한 트랜잭션으로 (2026-12-17 다른 분야 I-03). 예전엔 업체만 생기고 계좌 저장이 끊기면
  * 계좌 없는 업체가 남고, 다시 저장하면 「같은 업체가 이미 있다」로 막혔다.
  * alsoDo: 같은 트랜잭션에서 할 일(변경 기록)
  */
@@ -156,10 +156,10 @@ export async function insertPartner(v: PartnerInput, acc: Account, alsoDo?: (c: 
  */
 export async function updatePartner(
   num: number,
-  /** 화면을 열 때의 지문(verOf(p, PARTNER_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 (fresh.lockFresh, 2026-12-17 I-02) */
+  /** 화면을 열 때의 지문(verOf(p, PARTNER_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 (fresh.lockFresh, 2026-12-17 다른 분야 I-02) */
   seen: string,
   v: PartnerInput,
-  /** 계좌 세 칸: 업체 저장과 같은 트랜잭션에서 적는다 (2026-12-17 I-03) */
+  /** 계좌 세 칸: 업체 저장과 같은 트랜잭션에서 적는다 (2026-12-17 다른 분야 I-03) */
   acc: Account,
   /** 같은 트랜잭션에서 할 일(변경 기록). before = 잠가 읽은 저장 전 값 */
   alsoDo?: (c: PoolConnection, r: { before: Partner; moved: number; locked: number }) => Promise<unknown>,

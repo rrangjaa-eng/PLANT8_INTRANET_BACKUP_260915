@@ -1,5 +1,5 @@
 /**
- * 페이먼트에 묶은 견적 줄(2026-12-17 I-04, src/lib/repo/paymentLines.ts).
+ * 페이먼트에 묶은 견적 줄(2026-12-17 다른 분야 I-04, src/lib/repo/paymentLines.ts).
  *   - 옛 칸 quo_num 을 다루는 곳이 정해진 곳뿐인가(읽기는 연결 표로만, 쓰기는 setPaymentLines 한 곳)
  *   - 표와 옛 칸이 어긋나지 않는가, 표로 찾은 페이먼트가 맞는가
  */
@@ -30,7 +30,7 @@ const ALLOWED: Record<string, string> = {
   "scripts/syncMerge.ts": "가져오기: 예전 인트라넷 자료(옛 칸)끼리 비교한다. 끝에 rebuildPaymentLines",
 };
 
-describe("옛 칸 quo_num 을 다루는 곳 (I-04)", () => {
+describe("옛 칸 quo_num 을 다루는 곳 (다른 분야 I-04)", () => {
   const all = [...files(path.join(ROOT, "src")), ...files(path.join(ROOT, "scripts"))];
   it("정해진 파일 밖에서는 옛 칸을 읽지도 쓰지도 않는다", () => {
     const users = all.filter((f) => /\bquo_num\b/.test(code(fs.readFileSync(f, "utf8")))).map((f) => path.relative(ROOT, f));

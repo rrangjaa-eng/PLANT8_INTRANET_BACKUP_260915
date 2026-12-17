@@ -38,6 +38,12 @@ const PAGES: Record<string, Level> = {
   "settings/categories": "AdminTeam",
   settings: "AdminTeam",
   "settings/sync": "AdminTeam",
+  "settings/sync/after-cutover": "AdminTeam",
+};
+
+/** 내려받기 등 화면 밖 주소(route.ts)의 동작(GET·POST …)도 화면과 같이 스스로 막아야 한다 */
+const ROUTES: Record<string, Level> = {
+  "settings/sync/after-cutover/csv GET": "AdminTeam",
 };
 
 const ACTIONS: Record<string, Level> = {
@@ -129,5 +135,18 @@ describe("서버 동작마다 로그인·권한 확인", () => {
   it("주석 속 확인 글자는 확인으로 치지 않는다", () => {
     expect(levelOf("export async function x() {\n  // await requireUser()\n}".replace(/(^|[^:"'`])\/\/.*$/gm, "$1"))).toBeNull();
     expect(levelOf("export async function x() {\n  const me = await requireUser();\n  if (!isAdminTeam(me)) throw new FormError('x');\n}")).toBe("AdminTeam(안에서)");
+  });
+});
+
+describe("내려받기 주소(route.ts)마다 로그인·권한 확인", () => {
+  const base = path.join("src", "app", "(app)");
+  const got: Record<string, Level | null> = {};
+  for (const f of walk("src/app").filter((f) => path.basename(f) === "route.ts")) {
+    const name = path.relative(base, path.dirname(f)).split(path.sep).join("/");
+    for (const body of code(f).split(/^(?=export async function )/m).filter((x) => x.startsWith("export async function ")))
+      got[`${name} ${body.match(/^export async function (\w+)/)![1]}`] = levelOf(body);
+  }
+  it("모든 주소가 표에 있고 표의 권한으로 막는다", () => {
+    expect(got).toEqual(ROUTES);
   });
 });

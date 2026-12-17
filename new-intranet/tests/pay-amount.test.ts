@@ -54,7 +54,7 @@ describe("requestAmounts", () => {
     expect(requestAmounts({ ...saved, sumExec: 800000, expectedPay: 880000 })).toMatchObject({ refill: true, supply: 800000, pay: null });
   });
 
-  it("확정 값이 없는 옛 요청서는 금액이 달라도 줄이 「바뀜」인지는 모른다 (인쇄·화면 「실행가 바뀜」을 붙이지 않는다, 분야 X-01)", () => {
+  it("확정 값이 없는 옛 요청서는 금액이 달라도 줄이 「바뀜」인지는 모른다 (인쇄·화면 「실행가 바뀜」을 붙이지 않는다, 다른 분야 X-01)", () => {
     expect(requestAmounts({ ...saved, editable: false, sumExec: 800000, expectedPay: 880000 })).toMatchObject({ stale: true, changed: false, refill: false });
   });
 
