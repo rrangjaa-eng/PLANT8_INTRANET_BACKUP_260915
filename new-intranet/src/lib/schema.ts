@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Connection, Pool, PoolConnection } from "mysql2/promise";
 import { rebuildPaymentLines } from "./repo/paymentLines";
 import { ensureCutoverConstraints } from "./constraints";
+import { nowKst } from "./dates";
 
 /**
  * 새 표(app_*) 만들기·바꾸기(마이그레이션). 정의는 sql/ 폴더 한 곳에만 둔다.
@@ -92,7 +93,7 @@ export async function applySchema(db: Queryable, log: (m: string) => void = () =
       for (const f of files) {
         if (f.file === LEDGER_FILE || done.has(f.file)) continue;
         for (const stmt of f.statements) await run(stmt);
-        await run("INSERT INTO app_migration (file, applied_at) VALUES (?, NOW())", [f.file]);
+        await run("INSERT INTO app_migration (file, applied_at) VALUES (?, ?)", [f.file, nowKst()]);
         ran.push(f.file);
         log(`적용: ${f.file}`);
       }

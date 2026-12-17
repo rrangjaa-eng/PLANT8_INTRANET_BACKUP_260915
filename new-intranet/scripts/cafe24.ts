@@ -22,6 +22,7 @@ import mysql from "mysql2/promise";
 import { KEEP_OLD_ON_CUTOVER } from "../src/lib/paymentTables";
 import type { OriginTable } from "../src/lib/origin";
 import { connectionOptions } from "../src/lib/db";
+import { nowKst } from "../src/lib/dates";
 
 /** 버킷 안 이름(이 한 곳. 셸 스크립트가 이 줄을 그대로 읽으므로 꼴을 바꾸지 않는다). 버킷 보관 기간은 폴더로 정하고 cafe24/는 지우지 않는다(G5-10).
  * 끝의 .keep은 예전에 이름 끝으로 지우던 규칙을 피하던 흔적으로 지금은 뜻이 없다. 운영 버킷에 이 이름으로 올라가 있어 그대로 둔다 */
@@ -129,8 +130,8 @@ const mismatchText = (rows: { item: string; expected: string | null; actual: str
 export async function saveCafe24Check(c: mysql.Connection, bad: Check[]) {
   await c.query("DELETE FROM app_cafe24_check");
   for (const x of bad)
-    await c.query("INSERT INTO app_cafe24_check (item, expected, actual, noted_at) VALUES (?, ?, ?, NOW())", [
-      String(x.항목).slice(0, 100), String(x.기대).slice(0, 100), String(x.실제).slice(0, 100),
+    await c.query("INSERT INTO app_cafe24_check (item, expected, actual, noted_at) VALUES (?, ?, ?, ?)", [
+      String(x.항목).slice(0, 100), String(x.기대).slice(0, 100), String(x.실제).slice(0, 100), nowKst(),
     ]);
 }
 
