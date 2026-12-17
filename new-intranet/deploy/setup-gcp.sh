@@ -2,8 +2,9 @@
 # Google Cloud Shell에서 실행: 새 GCP 프로젝트에 DB를 만들고 옛 인트라넷 덤프를 올린 뒤 새 인트라넷을 배포한다.
 # 덤프 올리기(1~6단계)는 처음 설치할 때 한 번만 한다. 새 인트라넷이 이미 돌고 있으면 멈춘다
 # (다시 올리면 새 인트라넷에서 입력한 자료가 사라지고 바꾼 비밀번호가 옛 것으로 돌아간다).
-# 앱만 다시 올릴 때는 --deploy-only, 예전 인트라넷 자료로 넘어가는 날은 시스템 설정 > 자료 가져오기·전환에서 전환 예약.
-# 정말 처음부터 다시 올려야 하면 REIMPORT=1 을 앞에 붙인다. 이때는 먼저 Cloud SQL 백업을 만든다.
+# 앱만 다시 올릴 때는 --deploy-only, 예전 인트라넷 자료로 다시 바꿀 때는 전환(시스템 설정 > 자료 가져오기·전환, 또는 deploy/cutover.sh).
+# 이미 돌고 있는 DB를 덤프로 다시 덮는 길은 전환 하나뿐이다: 전환은 백업·지문 확인·시험 자료 정리·계좌·비밀번호·구버전 자료를 모두 다룬다.
+# (예전의 REIMPORT=1 다시 올리기는 이 정리를 건너뛰어 없앴다. 재점검 R-03, 사용자 결정 12-17)
 #
 #   bash deploy/setup-gcp.sh <PROJECT_ID>                          EC2에서 바로 올린 최신 덤프 사용(prepare-ec2-upload.sh)
 #   bash deploy/setup-gcp.sh <PROJECT_ID> <덤프.sql.gz> <지문.txt>  내려받은 파일이나 gs:// 경로 사용
@@ -40,13 +41,15 @@ echo "덤프: $DUMP"
 
 step "1/8 프로젝트·결제 확인"
 gcloud config set project "$PROJECT_ID" >/dev/null
-if gcloud run services describe "$SERVICE" --region="$REGION" >/dev/null 2>&1 && [ "${REIMPORT:-}" != 1 ]; then
-  echo "새 인트라넷($SERVICE)이 이미 돌고 있어 멈춥니다. 덤프를 다시 올리면 새 인트라넷에서 입력한 자료가 사라지고"
-  echo "바꾼 비밀번호가 옛 것으로 돌아갑니다. 아무것도 바꾸지 않았습니다."
-  echo "  앱만 다시 올리기:            bash deploy/setup-gcp.sh $PROJECT_ID --deploy-only"
-  echo "  예전 인트라넷 자료로 넘어가기: 시스템 설정 > 자료 가져오기·전환 > 전환 예약"
-  echo "  정말 처음부터 다시 올리기:     REIMPORT=1 bash deploy/setup-gcp.sh $PROJECT_ID ...  (먼저 백업을 만듭니다)"
+already() {
+  echo "$1 아무것도 바꾸지 않았습니다."
+  echo "  앱만 다시 올리기:              bash deploy/setup-gcp.sh $PROJECT_ID --deploy-only"
+  echo "  예전 인트라넷 자료로 다시 바꾸기: 시스템 설정 > 자료 가져오기·전환 > 전환 예약 (또는 bash deploy/cutover.sh $PROJECT_ID)"
   exit 1
+}
+[ -z "${REIMPORT:-}" ] || already "REIMPORT 는 없앴습니다(덤프를 다시 덮는 길은 전환 하나)."
+if gexists gcloud run services describe "$SERVICE" --region="$REGION"; then
+  already "새 인트라넷($SERVICE)이 이미 돌고 있어 처음 설치를 하지 않고 멈춥니다."
 fi
 BILLING="$(gcloud billing projects describe "$PROJECT_ID" --format='value(billingEnabled)' 2>/dev/null || echo unknown)"
 if [ "$BILLING" = "False" ]; then
@@ -59,18 +62,17 @@ gcloud services enable run.googleapis.com sqladmin.googleapis.com secretmanager.
   artifactregistry.googleapis.com cloudbuild.googleapis.com storage.googleapis.com
 
 step "3/8 Cloud SQL (MySQL 8.0, ${REGION})"
-if ! gcloud sql instances describe "$INSTANCE" >/dev/null 2>&1; then
+if ! gexists gcloud sql instances describe "$INSTANCE"; then
   gcloud sql instances create "$INSTANCE" --database-version=MYSQL_8_0 --region="$REGION" --tier="$TIER" \
     --storage-size=10GB --storage-auto-increase --backup-start-time=18:00 --enable-bin-log \
     --database-flags=character_set_server=utf8mb4,default_time_zone=+09:00
 fi
-# DB가 이미 있으면 처음 설치가 아니다(앱 서비스만 지워졌거나 조회가 실패한 경우 등). 덮기 전에 멈춘다
-if gcloud sql databases describe "$DB" --instance="$INSTANCE" >/dev/null 2>&1; then
-  [ "${REIMPORT:-}" = 1 ] || { echo "DB($DB)가 이미 있어 처음 설치로 덮지 않고 멈춥니다. 앱만 올리려면 --deploy-only, 정말 다시 올리려면 REIMPORT=1 을 앞에 붙이세요(먼저 백업을 만듭니다)."; exit 1; }
-else
-  gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --collation=utf8mb4_0900_ai_ci
+# DB가 이미 있으면 처음 설치가 아니다(앱 서비스만 지워진 경우 등). 덮기 전에 멈춘다
+if gexists gcloud sql databases describe "$DB" --instance="$INSTANCE"; then
+  already "DB($DB)가 이미 있어 처음 설치로 덮지 않고 멈춥니다."
 fi
-if ! gcloud secrets describe intranet-db-pass >/dev/null 2>&1; then
+gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --collation=utf8mb4_0900_ai_ci
+if ! gexists gcloud secrets describe intranet-db-pass; then
   openssl rand -base64 24 | tr -d '\n' | gcloud secrets create intranet-db-pass --data-file=- --replication-policy=automatic
 fi
 DB_PASS="$(gcloud secrets versions access latest --secret=intranet-db-pass)"
@@ -79,17 +81,16 @@ if gcloud sql users list --instance="$INSTANCE" --format='value(name)' | grep -q
 else
   gcloud sql users create "$DB_USER" --host=% --instance="$INSTANCE" --password="$DB_PASS"
 fi
-gcloud secrets describe intranet-session >/dev/null 2>&1 \
+gexists gcloud secrets describe intranet-session \
   || openssl rand -base64 48 | tr -d '\n' | gcloud secrets create intranet-session --data-file=- --replication-policy=automatic
 
 step "4/8 덤프 가져오기 (같은 이름의 옛 표는 덮어씀, 새 표 app_*는 그대로)"
-gcloud storage buckets describe "$BUCKET" >/dev/null 2>&1 \
+gexists gcloud storage buckets describe "$BUCKET" \
   || gcloud storage buckets create "$BUCKET" --location="$REGION" --uniform-bucket-level-access
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
 gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
 if [[ "$DUMP" == gs://* ]]; then OBJ="$DUMP"; else OBJ="$BUCKET/migrate/$(basename "$DUMP")"; gcloud storage cp "$DUMP" "$OBJ"; fi
-# 구버전(cafe24) 자료 파일은 표를 덮기 전에 받아 지문까지 확인한다. 다시 올리기(REIMPORT)인데 없거나 다르면
-# 덮은 뒤 2025·2026 자료가 빠진 채 끝나므로 아무것도 바꾸지 않고 멈춘다(처음 설치는 파일이 아직 없을 수 있어 알리기만)
+# 구버전(cafe24) 자료 파일은 덤프를 올리기 전에 받아 지문까지 확인한다(처음 설치는 파일이 아직 없을 수 있어 알리기만)
 CAFE24_SHA="$(sed -n 's/^export const CAFE24_SHA256 = "\([0-9a-f]\{64\}\)";$/\1/p' "$APP_DIR/scripts/cafe24.ts")"
 [ -n "$CAFE24_SHA" ] || { echo "scripts/cafe24.ts에서 구버전 자료 내용 지문을 읽지 못했습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
 CAFE24_OBJ="$(sed -n 's/^export const CAFE24_OBJECT = "\([^"]*\)";$/\1/p' "$APP_DIR/scripts/cafe24.ts")"
@@ -102,12 +103,6 @@ if gcloud storage cp "$BUCKET/$CAFE24_OBJ" /tmp/cafe24-import.sql >/dev/null 2>&
   [ "$(sha256sum /tmp/cafe24-import.sql | cut -d' ' -f1)" = "$CAFE24_SHA" ] \
     || { echo "버킷의 구버전 자료 파일 지문이 다릅니다. bash deploy/upload-cafe24.sh $PROJECT_ID 로 다시 올린 뒤 실행하세요. 아무것도 바꾸지 않았습니다."; exit 1; }
   HAVE_CAFE24=1
-elif [ "${REIMPORT:-}" = 1 ]; then
-  echo "버킷에 구버전 자료 파일이 없습니다. bash deploy/upload-cafe24.sh $PROJECT_ID 뒤 다시 실행하세요. 아무것도 바꾸지 않았습니다."; exit 1
-fi
-if [ "${REIMPORT:-}" = 1 ]; then
-  echo "다시 올리기 전에 Cloud SQL 백업을 만듭니다(되돌릴 때: 콘솔 > SQL > 백업)."
-  gcloud sql backups create --instance="$INSTANCE" --description="setup-gcp REIMPORT 전 $(date +%Y%m%d-%H%M)"
 fi
 gcloud sql import sql "$INSTANCE" "$OBJ" --database="$DB" --quiet
 
@@ -131,11 +126,11 @@ if diff <(tr -d '\r' < "$FP") /tmp/target.fingerprint.txt; then
 else
   echo "지문이 다릅니다. 위 차이를 확인하세요. 배포는 하지 않고 멈춥니다."; exit 1
 fi
-# 덤프를 다시 올리면 구버전(cafe24) 자료도 지워지므로 지문 대조 뒤에 다시 넣는다(--replaced: 번호 기록을 새로 하고 붙은 기록을 옮김)
+# 구버전(cafe24) 자료는 지문 대조 뒤에 넣는다(새 DB라 기록이 없어 넣고 번호를 적는다)
 # 자료 파일은 저장소에 없고 버킷에만 있다(deploy/upload-cafe24.sh). 없으면 넣지 않고 알리기만 한다
 # 업체 계좌가 든 파일이라 실패해 멈춰도 지워지게 한다
 if [ "$HAVE_CAFE24" = 1 ]; then
-  CAFE24_SQL=/tmp/cafe24-import.sql DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/cafe24.ts --manual --replaced
+  CAFE24_SQL=/tmp/cafe24-import.sql DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/cafe24.ts --manual
   rm -f /tmp/cafe24-import.sql
 else
   echo "버킷에 구버전 자료 파일이 없어 넣지 않았습니다. bash deploy/upload-cafe24.sh $PROJECT_ID 로 올리면 자동 가져오기 다음 회차(15분 안)가 넣습니다."

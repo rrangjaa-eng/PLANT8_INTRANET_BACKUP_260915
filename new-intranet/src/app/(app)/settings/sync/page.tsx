@@ -3,7 +3,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { showStamp } from "@/lib/dates";
 import { RENUMBER_FROM_YY } from "@/lib/projectCode";
-import { cutoverWipeCounts, getCutover, getSyncState, recentSyncLog, syncHealth } from "@/lib/cutover";
+import { cutoverRef, cutoverWipeCounts, getCutover, getSyncState, recentSyncLog, syncHealth } from "@/lib/cutover";
 import { dumpWhen } from "@/lib/syncDump";
 import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
@@ -31,9 +31,12 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
   const pending = cut?.status === "requested" || cut?.status === "running";
   const done = cut?.status === "done";
   const wipes = done || pending ? [] : await cutoverWipeCounts();
-  // 전환은 이 화면에 보인 「반영된 예전 인트라넷 자료」 그대로 한다(G5-02). 새 자료가 반영 전이면 예약을 받지 않는다
+  // 전환은 이 화면에 보인 자료 그대로 한다(G5-02). 보통은 반영된 자료(새 자료가 반영 전이면 예약을 받지 않음),
+  // 멈춤에서 다시 예약할 때는 버킷의 가장 새 자료다(cutoverRef 한 곳에서 정한다)
   const shown = state?.imported_ref ?? null;
-  const ready = !!shown && !state?.pending_ref;
+  const broken = cut?.status === "broken";
+  const target = cutoverRef(cut?.status, state);
+  const pick = "ref" in target ? target.ref : null;
   return (
     <>
       <div className="head">
@@ -155,16 +158,23 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                 </tr>
               </tbody>
             </table>
-            <p className="mt8">
-              반영된 예전 인트라넷 자료: <b>{shown ? dumpWhen(shown) : "아직 없음"}</b>
-              {state?.pending_ref && <><br /><span className="chip warn">반영 전</span> 새 자료({dumpWhen(state.pending_ref)})가 올라와 아직 반영 전입니다. 다음 자동 가져오기 뒤 화면을 새로 고쳐 시각을 확인하고 예약하세요.</>}
-              {!shown && <><br /><small className="muted">자동 가져오기가 한 번 성공한 뒤에 예약할 수 있습니다.</small></>}
-            </p>
-            {ready && (
+            {broken ? (
+              <p className="mt8">
+                바꿀 예전 인트라넷 자료: <b>{pick ? dumpWhen(pick) : "아직 없음"}</b>
+                <br /><small className="muted">전환이 멈춘 동안에는 자동 가져오기를 하지 않으므로, 다시 예약하면 지금 올라와 있는 가장 새 자료로 처음부터 다시 바꿉니다.</small>
+              </p>
+            ) : (
+              <p className="mt8">
+                반영된 예전 인트라넷 자료: <b>{shown ? dumpWhen(shown) : "아직 없음"}</b>
+                {state?.pending_ref && <><br /><span className="chip warn">반영 전</span> 새 자료({dumpWhen(state.pending_ref)})가 올라와 아직 반영 전입니다. 다음 자동 가져오기 뒤 화면을 새로 고쳐 시각을 확인하고 예약하세요.</>}
+                {!shown && <><br /><small className="muted">자동 가져오기가 한 번 성공한 뒤에 예약할 수 있습니다.</small></>}
+              </p>
+            )}
+            {pick && (
               <p className="inline">
-                <input type="hidden" name="dump_ref" value={shown!} />
+                <input type="hidden" name="dump_ref" value={pick} />
                 <label>확인: <input name="confirm" placeholder="전환" autoComplete="off" className="w80" /></label>
-                <ConfirmButton className="btn danger" message={`예전 인트라넷 자료(${dumpWhen(shown!)})로 바꿉니다. 시험으로 입력한 자료가 모두 사라지고, 되돌릴 수 없습니다. 전환을 예약할까요?`}>전환 예약</ConfirmButton>
+                <ConfirmButton className="btn danger" message={`예전 인트라넷 자료(${dumpWhen(pick)})로 바꿉니다. 시험으로 입력한 자료가 모두 사라지고, 되돌릴 수 없습니다. 전환을 예약할까요?`}>전환 예약</ConfirmButton>
               </p>
             )}
           </ActionForm>

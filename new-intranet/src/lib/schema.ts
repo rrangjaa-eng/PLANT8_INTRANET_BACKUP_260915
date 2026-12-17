@@ -72,7 +72,7 @@ export async function applySchema(db: Queryable, log: (m: string) => void = () =
         ran.push(f.file);
         log(`적용: ${f.file}`);
       }
-      // 옛 표는 덤프를 다시 들이면(전환·REIMPORT) 원래 폭으로 돌아오고 app_migration 기록은 남아 파일이 다시 돌지 않는다.
+      // 옛 표는 덤프를 다시 들이면(전환) 원래 폭으로 돌아오고 app_migration 기록은 남아 파일이 다시 돌지 않는다.
       // 그래서 넓혀 쓰는 옛 칸은 기록과 상관없이 매번 맞춘다(이미 넓으면 아무것도 안 함)
       await widenOldColumns(conn, log);
       return ran;

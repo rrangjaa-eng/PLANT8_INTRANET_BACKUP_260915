@@ -11,7 +11,7 @@ PROJECT_ID="${1:?PROJECT_ID}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 step() { echo; echo "■ $*"; }
 gcloud config set project "$PROJECT_ID" >/dev/null
-gcloud run jobs describe "$JOB" --region="$REGION" >/dev/null 2>&1 || { echo "동기화 작업($JOB)이 없습니다. 먼저 bash deploy/setup-sync.sh $PROJECT_ID 를 실행하세요."; exit 1; }
+gexists gcloud run jobs describe "$JOB" --region="$REGION" || { echo "동기화 작업($JOB)이 없습니다. 먼저 bash deploy/setup-sync.sh $PROJECT_ID 를 실행하세요."; exit 1; }
 
 echo "새 인트라넷에서 지금까지 입력·수정한 자료가 모두 사라지고, 예전 인트라넷 자료와 구버전 자료만 남습니다."
 echo "시스템 설정·비밀번호·변경 기록·업체 계좌는 그대로 남고, 이월·회계 원장 대조표·지급예정일·결재 기록은 지워집니다."

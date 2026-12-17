@@ -25,7 +25,7 @@ step() { echo; echo "■ $*"; }
 retry() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "$@" && return 0; echo "  권한이 퍼지는 중이라 10초 뒤 다시 시도 ($i/12)" >&2; sleep 10; done; return 1; }
 
 gcloud config set project "$PROJECT_ID" >/dev/null
-gcloud sql instances describe "$INSTANCE" >/dev/null 2>&1 || { echo "Cloud SQL($INSTANCE)이 없습니다. 먼저 setup-gcp.sh를 실행하세요."; exit 1; }
+gexists gcloud sql instances describe "$INSTANCE" || { echo "Cloud SQL($INSTANCE)이 없습니다. 먼저 setup-gcp.sh를 실행하세요."; exit 1; }
 
 # 가져오기 작업 계정 권한: 작업 계정이 Cloud SQL API로 하는 일은 덤프 가져오기·전환 전 백업·그 진행 확인뿐이다. 관리자 역할(인스턴스 삭제까지 가능) 대신
 # 이 네 권한만 담은 전용 역할을 준다. cloudsql.editor에는 가져오기 권한이 없어 쓸 수 없다.
@@ -33,7 +33,7 @@ gcloud sql instances describe "$INSTANCE" >/dev/null 2>&1 || { echo "Cloud SQL($
 JOB_ROLE=intranetSyncJob
 JOB_PERMS=cloudsql.instances.get,cloudsql.instances.import,cloudsql.backupRuns.create,cloudsql.backupRuns.get
 job_role() {
-  if gcloud iam roles describe "$JOB_ROLE" --project="$PROJECT_ID" >/dev/null 2>&1; then
+  if gexists gcloud iam roles describe "$JOB_ROLE" --project="$PROJECT_ID"; then
     gcloud iam roles update "$JOB_ROLE" --project="$PROJECT_ID" --permissions="$JOB_PERMS" --stage=GA --quiet >/dev/null
   else
     gcloud iam roles create "$JOB_ROLE" --project="$PROJECT_ID" --title="새 인트라넷 가져오기 작업(Cloud SQL 가져오기·백업만)" \
@@ -57,7 +57,7 @@ job_role() {
   fi
 }
 if [ "${2:-}" = "--role-only" ]; then
-  gcloud iam service-accounts describe "$JOB_SA" >/dev/null 2>&1 || { echo "작업 계정이 아직 없습니다. --role-only 없이 먼저 실행하세요."; exit 1; }
+  gexists gcloud iam service-accounts describe "$JOB_SA" || { echo "작업 계정이 아직 없습니다. --role-only 없이 먼저 실행하세요."; exit 1; }
   step "가져오기 작업 계정 권한 좁히기"
   job_role
   echo; echo "완료: 다음 회차(매시 5·20·35·50분) 기록이 「확인」으로 남는지 화면(시스템 설정 > 자료 가져오기·전환)에서 확인하세요."
@@ -78,7 +78,7 @@ gcloud storage buckets update "$BUCKET" --lifecycle-file=/tmp/lifecycle.json >/d
 }
 # 작업 코드만 다시 올리기(화면 「전환」 같은 새 기능 반영). 토큰·EC2 설치는 건드리지 않아 EC2에 다시 붙여 넣을 것이 없다
 if [ "${2:-}" = "--job-only" ]; then
-  gcloud run jobs describe "$JOB" --region="$REGION" >/dev/null 2>&1 || { echo "작업($JOB)이 아직 없습니다. --job-only 없이 먼저 실행하세요."; exit 1; }
+  gexists gcloud run jobs describe "$JOB" --region="$REGION" || { echo "작업($JOB)이 아직 없습니다. --job-only 없이 먼저 실행하세요."; exit 1; }
   step "동기화 작업 코드만 다시 올리기(빌드 5~10분)"
   set_lifecycle || echo "  (버킷 보관 기간은 바꾸지 못했습니다. 작업 배포는 계속합니다)"
   deploy_job --source "$APP_DIR"
@@ -91,20 +91,23 @@ gcloud services enable cloudscheduler.googleapis.com run.googleapis.com iam.goog
 set_lifecycle
 
 step "2/6 받는 곳 계정: 버킷의 sync/ 아래에 새 파일 만들기만 가능(읽기·덮어쓰기·삭제 불가) + 업로드 토큰"
-gcloud iam service-accounts describe "$EC2_SA" >/dev/null 2>&1 \
+gexists gcloud iam service-accounts describe "$EC2_SA" \
   || gcloud iam service-accounts create intranet-ec2-sync --display-name="옛 EC2 주기 덤프 받는 곳(sync/ 쓰기 전용)" >/dev/null
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$EC2_SA" --role=roles/storage.objectCreator \
   --condition="expression=resource.name.startsWith(\"projects/_/buckets/${BUCKET_NAME}/objects/sync/\"),title=sync-only" >/dev/null
 # 토큰은 처음 한 번만 만들고, 다시 돌릴 때는 지금 쓰는 것을 그대로 쓴다(EC2에 붙여 둔 토큰과 같아야 올리기가 된다).
 # 토큰을 바꿀 때만 ROTATE_TOKEN=1 을 붙여 돌리고, 그때는 끝에 나오는 EC2 명령을 다시 붙여 넣는다
-if gcloud secrets describe intranet-sync-upload-token >/dev/null 2>&1 && [ "${ROTATE_TOKEN:-0}" != 1 ]; then
+# 있는지는 gexists 로 본다: 조회가 잠깐 실패했을 때 「없음」으로 보고 새 토큰을 만들면 EC2 올리기가 멈춘다(X-13)
+TOKEN_EXISTS=0
+gexists gcloud secrets describe intranet-sync-upload-token && TOKEN_EXISTS=1
+if [ "$TOKEN_EXISTS" = 1 ] && [ "${ROTATE_TOKEN:-0}" != 1 ]; then
   UPLOAD_TOKEN="$(gcloud secrets versions access latest --secret=intranet-sync-upload-token)"
   [ -n "$UPLOAD_TOKEN" ] || { echo "지금 쓰는 업로드 토큰을 읽지 못했습니다."; exit 1; }
   echo "  업로드 토큰: 지금 쓰는 것을 그대로 씀(EC2 다시 붙여 넣을 필요 없음)"
   TOKEN_NEW=0
 else
   UPLOAD_TOKEN="$(openssl rand -hex 32)"
-  if gcloud secrets describe intranet-sync-upload-token >/dev/null 2>&1; then
+  if [ "$TOKEN_EXISTS" = 1 ]; then
     printf '%s' "$UPLOAD_TOKEN" | gcloud secrets versions add intranet-sync-upload-token --data-file=- >/dev/null
   else
     printf '%s' "$UPLOAD_TOKEN" | gcloud secrets create intranet-sync-upload-token --data-file=- --replication-policy=automatic >/dev/null
@@ -115,7 +118,7 @@ fi
 retry gcloud secrets add-iam-policy-binding intranet-sync-upload-token --member="serviceAccount:$EC2_SA" --role=roles/secretmanager.secretAccessor >/dev/null
 
 step "3/6 동기화 작업 계정 권한"
-gcloud iam service-accounts describe "$JOB_SA" >/dev/null 2>&1 \
+gexists gcloud iam service-accounts describe "$JOB_SA" \
   || gcloud iam service-accounts create intranet-sync-job --display-name="새 인트라넷 주기 동기화 작업" >/dev/null
 job_role
 retry gcloud secrets add-iam-policy-binding intranet-db-pass --member="serviceAccount:$JOB_SA" --role=roles/secretmanager.secretAccessor >/dev/null
@@ -141,7 +144,7 @@ gcloud iam service-accounts add-iam-policy-binding "$JOB_SA" --member="user:$ME"
 SCHED_ARGS=(--location="$REGION" --schedule="5-59/15 * * * *" --time-zone=Asia/Seoul
   --uri="https://run.googleapis.com/v2/projects/${PROJECT_ID}/locations/${REGION}/jobs/${JOB}:run"
   --http-method=POST --oauth-service-account-email="$JOB_SA")
-if gcloud scheduler jobs describe "$JOB" --location="$REGION" >/dev/null 2>&1; then
+if gexists gcloud scheduler jobs describe "$JOB" --location="$REGION"; then
   gcloud scheduler jobs update http "$JOB" "${SCHED_ARGS[@]}" >/dev/null
   gcloud scheduler jobs resume "$JOB" --location="$REGION" >/dev/null 2>&1 || true
 else

@@ -201,6 +201,15 @@
 | 2026-12-17 | G7-04 | 화면 CSS에 같은 칸 규칙을 두 번 적지 않는다(덮어쓰기 대신 원래 규칙을 고침) | src/app/globals.css |
 | 2026-12-17 | 검토 12-17 | 「떠날까요?」 보호는 저장을 눌렀을 때가 아니라 저장이 오류 없이 끝났을 때 적던 내용 표시를 지운다. 오류로 돌아오거나 되살려 채운 폼은 계속 묻는다 | src/components/InputGuard.tsx, src/components/ActionForm.tsx, src/components/FormKeeper.tsx |
 | 2026-12-17 | 업로드 토큰 | `setup-sync.sh`를 다시 돌려도 업로드 토큰을 바꾸지 않는다(바꾸면 EC2 올리기가 401로 막힘, 12-17 실제로 생김). 바꿀 때만 `ROTATE_TOKEN=1` | deploy/setup-sync.sh |
+| 2026-12-17 | R-24 | 가져오기는 구버전 자료 기록(`app_cafe24_row`)을 합치기 전에 갖춘다. 갖추지 못한 회차는 출처를 보는 일(중복 의심·지운 구버전 프로젝트 기억 정리)을 건너뛴다. 새 인트라넷에서 만든 줄이 아닌 것에 붙은 「중복의심」은 매 회차 지운다(사용자 선택: 자동으로 지우기) | scripts/sync-job.ts, scripts/syncMerge.ts |
+| 2026-12-17 | R-24 | 지급일(행사 시작일)이 둘 다 비었으면 같은 프로젝트(같은 클라이언트)일 때만 중복 의심(사용자 선택). 프로젝트는 「시작-종료」 칸이 아니라 시작일 칸(project_edate)으로 견준다(검토 12-17) | scripts/syncMerge.ts markDuplicates |
+| 2026-12-17 | R-02 | 구버전 자료 확인표 어긋남은 `app_cafe24_check`에 적고 다시 넣을 때까지 회차마다 경고. 가져오기는 멈추지 않음(가정, 보고서에 밝힘) | scripts/cafe24.ts, sql/022_cafe24_check.sql |
+| 2026-12-17 | R-03 | `setup-gcp.sh`의 `REIMPORT=1`을 없앤다. 이미 있는 DB를 덤프로 다시 덮는 길은 전환 하나(사용자 선택) | deploy/setup-gcp.sh |
+| 2026-12-17 | R-28·X-03·X-08 | 프로젝트 승인 네 칸은 묶음, 페이먼트 한 장과 그 견적 줄들의 상태는 한 덩어리로 가져온다(지운 페이먼트 포함, 검토 12-17) | scripts/syncMerge.ts |
+| 2026-12-17 | X-11 | 멈춘 전환을 다시 예약할 때는 그때 버킷의 가장 새 자료로 한다(가정, 보고서에 밝힘) | src/lib/cutover.ts cutoverRef |
+| 2026-12-17 | X-13·X-14 | 배포 스크립트의 「있는가」는 없음·조회 실패를 가린다(`gexists`). 자동 배포는 가져오기 작업을 갱신한 뒤에 접속을 넘긴다 | deploy/common.sh, .github/workflows/deploy-intranet.yml |
+| 2026-12-17 | 검토 12-17 | 전환의 비밀번호 비교 기준은 지문 표(`app_cutover_pass`, SHA-256만): 직원마다 지금 해시가 반영한 값을 적는다(처음 시도 때 적고, 다시 할 때 없는 직원만 채우고, 맞출 때마다 해시와 함께 한 번에 고친다). 멈춘 전환을 새 자료로 다시 해도 그 사이 예전 인트라넷에서 바꾼 비밀번호를 맞춘다 | scripts/sync-job.ts, sql/023_cutover_pass.sql |
+| 2026-12-17 | 검토 12-17 | 가져오기가 지울 때도 페이먼트·견적 줄 덩어리의 남는 쪽을 따른다(남는 쪽이 가리키는 짝은 지우지 않고 「삭제안함」) | scripts/syncMerge.ts pairing |
 | 2026-12-17 | 재점검 R-05 | 위 12-17 항목 번호를 점검 보고서(증상만 덮은 코드 전수조사) 번호에 맞춰 고침(8곳). 내용은 그대로 | docs/decisions.md |
 | 2026-12-17 | 재점검 R-01 | 새로 저장하는 비용 분류 검사는 `cateChoiceNote`(순수 판 `cateChoiceProblem`) 하나. 대분류가 분류표에 있는가, 고른 소분류가 그 대분류 아래 것인가, 사용 중지인가를 사전 견적·페이먼트 표 새 줄·줄 수정·법인카드가 같이 본다. 고치는 내역에 이미 적힌 짝은 그대로 둘 수 있다 | src/lib/repo/masters.ts, (app)/projects/lineActions.ts, (app)/cards/actions.ts, tests/cate-stop.test.ts |
 | 2026-12-17 | 재점검 R-04 | 보이고 셈하는 계산서 합계는 늘 줄 금액의 합(`invoiceTotalOf`, SQL 짝 `invoiceTotalSql`). 저장된 합계 칸은 줄 금액이 없는 옛 자료에서만 쓴다. 목록 칸·검색(발행/미발행)·정렬·합계·대조표 「시스템」·두 기준 매출이 같은 숫자를 본다. 저장된 합계 숫자는 고치지 않는다(G1-07 결정 그대로) | src/lib/invoices.ts, src/lib/carryRules.ts, src/lib/repo/projects.ts, tests/invoice-total.test.ts |

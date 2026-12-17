@@ -1,0 +1,40 @@
+/**
+ * 배포 스크립트의 「있는가」 묻기(deploy/common.sh gexists, 코덱스 X-13).
+ * 조회가 실패했을 때 「없음」으로 보고 새로 만들면 업로드 토큰이 바뀌거나 운영 DB를 덮는다. 정말 없을 때만 없음으로 본다.
+ * 가짜 gcloud 를 PATH 앞에 두고 돌린다(실제 Google Cloud 에 닿지 않는다).
+ */
+import { describe, expect, it } from "vitest";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const common = path.resolve("deploy/common.sh");
+function withFakeGcloud(body: string) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gexists-"));
+  fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
+  return dir;
+}
+const script = `. "${common}"; if gexists gcloud secrets describe x; then echo YES; else echo NO; fi`;
+const runWith = (fake: string) => spawnSync("bash", ["-c", script], { env: { ...process.env, PATH: `${fake}:${process.env.PATH}`, PROJECT_ID: "" }, encoding: "utf8" });
+
+describe("gexists", () => {
+  it("있으면 YES, 정말 없으면 NO", () => {
+    expect(runWith(withFakeGcloud("exit 0")).stdout.trim()).toBe("YES");
+    expect(runWith(withFakeGcloud('echo "ERROR: (gcloud.secrets.describe) NOT_FOUND: Secret [x] not found" >&2; exit 1')).stdout.trim()).toBe("NO");
+  });
+  it("권한·네트워크 오류는 없음으로 넘겨짚지 않고 멈춘다", () => {
+    const r = runWith(withFakeGcloud('echo "ERROR: PERMISSION_DENIED" >&2; exit 1'));
+    expect(r.status).toBe(1);
+    expect(r.stdout).not.toContain("NO");
+    expect(r.stderr).toContain("확인하지 못했습니다");
+    // 권한 오류가 「없거나 권한이 없음」처럼 없음 문구를 함께 담아도 멈춘다(코덱스 검토 12-17)
+    const r2 = runWith(withFakeGcloud('echo "ERROR: PERMISSION_DENIED: The resource does not exist or you do not have permission." >&2; exit 1'));
+    expect(r2.status).toBe(1);
+    expect(r2.stdout).not.toContain("NO");
+  });
+  it("배포 스크립트는 describe 결과를 2>&1 로 버려 없음으로 넘겨짚지 않는다", () => {
+    const out = execFileSync("bash", ["-c", "grep -nE 'gcloud [a-z -]+ describe [^|]*>/dev/null 2>&1' deploy/*.sh || true"], { encoding: "utf8" });
+    expect(out).toBe("");
+  });
+});

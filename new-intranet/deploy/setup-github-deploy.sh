@@ -34,32 +34,32 @@ gcloud services enable iam.googleapis.com iamcredentials.googleapis.com sts.goog
   artifactregistry.googleapis.com run.googleapis.com >/dev/null
 
 step "2/5 이미지 보관소 확인(${AR_REPO})"
-gcloud artifacts repositories describe "$AR_REPO" --location="$REGION" >/dev/null 2>&1 \
+gexists gcloud artifacts repositories describe "$AR_REPO" --location="$REGION" \
   || gcloud artifacts repositories create "$AR_REPO" --repository-format=docker --location="$REGION" \
        --description="Cloud Run 배포 이미지" >/dev/null
 
 step "3/5 배포 전용 계정과 권한"
-gcloud iam service-accounts describe "$SA" >/dev/null 2>&1 \
+gexists gcloud iam service-accounts describe "$SA" \
   || gcloud iam service-accounts create "$SA_NAME" --display-name="GitHub 자동 배포(새 인트라넷)" >/dev/null
 retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$SA" --role=roles/run.developer --condition=None >/dev/null
 retry gcloud artifacts repositories add-iam-policy-binding "$AR_REPO" --location="$REGION" \
   --member="serviceAccount:$SA" --role=roles/artifactregistry.writer >/dev/null
 # 서비스와 가져오기 작업이 "실행될 때 쓰는 계정"을 지정해 올릴 수 있게 한다(그 계정의 권한을 직접 쓰는 것은 아니다)
 retry gcloud iam service-accounts add-iam-policy-binding "$RUN_SA" --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser >/dev/null
-if gcloud iam service-accounts describe "$JOB_SA" >/dev/null 2>&1; then
+if gexists gcloud iam service-accounts describe "$JOB_SA"; then
   retry gcloud iam service-accounts add-iam-policy-binding "$JOB_SA" --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser >/dev/null
 else
   echo "  자동 가져오기 작업 계정이 없어 그 권한은 건너뜁니다(작업 갱신도 자동 배포에서 건너뜀)."
 fi
 
 step "4/5 GitHub 신원 확인(이 저장소의 ${BRANCH} 브랜치만 허용)"
-gcloud iam workload-identity-pools describe "$POOL" --location=global >/dev/null 2>&1 \
+gexists gcloud iam workload-identity-pools describe "$POOL" --location=global \
   || gcloud iam workload-identity-pools create "$POOL" --location=global --display-name="GitHub Actions" >/dev/null
 PROVIDER_ARGS=(--location=global --workload-identity-pool="$POOL"
   --issuer-uri="https://token.actions.githubusercontent.com"
   --attribute-mapping="google.subject=assertion.sub,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref"
   --attribute-condition="assertion.repository_id == '${REPO_ID}' && assertion.ref == 'refs/heads/${BRANCH}'")
-if gcloud iam workload-identity-pools providers describe "$PROVIDER" --location=global --workload-identity-pool="$POOL" >/dev/null 2>&1; then
+if gexists gcloud iam workload-identity-pools providers describe "$PROVIDER" --location=global --workload-identity-pool="$POOL"; then
   gcloud iam workload-identity-pools providers update-oidc "$PROVIDER" "${PROVIDER_ARGS[@]}" >/dev/null
 else
   gcloud iam workload-identity-pools providers create-oidc "$PROVIDER" "${PROVIDER_ARGS[@]}" --display-name="인트라넷 저장소" >/dev/null \
