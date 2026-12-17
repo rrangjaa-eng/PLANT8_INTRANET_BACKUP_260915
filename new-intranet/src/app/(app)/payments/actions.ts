@@ -18,7 +18,7 @@ import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
 import { taxSaveBlock } from "@/lib/settingsRules";
 import { QUO_NUM_LEN } from "@/lib/schema";
-import { audit } from "@/lib/audit";
+import { audit, auditView } from "@/lib/audit";
 import { resolveReason } from "@/lib/reasons";
 import { dateReasonOf, saveDateReason } from "@/lib/repo/paymentNotes";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
@@ -273,4 +273,15 @@ export async function savePayDue(fd: FormData) {
     await audit(me, { kind: "payment", action: "수정", num: p.num, pro: p.pro_num, title: `P.NO ${p.num} · ${p.com_name ?? ""}`, before: { pay_due: showDate(saved.before) }, after: { pay_due: showDate(after) } });
     redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`));
   }, "/payments");
+}
+
+/**
+ * 페이먼트 인쇄 기록(「열람」, 다른 분야 V-03). 인쇄 단추와 브라우저 인쇄(Ctrl+P) 모두 화면의 PrintSeen 이 부른다.
+ * 볼 수 없는 페이먼트면 남기지 않는다. 실패해도 인쇄는 그대로 된다.
+ */
+export async function notePaymentPrint(payNum: number) {
+  const me = await requireUser();
+  const p = Number.isInteger(payNum) && payNum > 0 ? await getPayment(payNum) : undefined;
+  if (!p || !(await paymentVisible(me, p))) return;
+  await auditView(me, { kind: "payment", num: p.num, pro: p.pro_num, title: `P.NO ${p.num} · ${p.com_name ?? ""}`, note: "인쇄" });
 }

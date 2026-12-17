@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
+import { dropClient, makeClient } from "./clientFixture";
 
 import { advanceFlags, advanceOf, carryGap, issuedThrough, ledgerCalc, salesByBasis, toInvoices, yearOfDate } from "@/lib/carryRules";
 import { leadingAmount } from "@/lib/money";
@@ -157,6 +158,7 @@ beforeAll(async () => {
   if (!up) return;
 });
 afterAll(async () => {
+  if (up) await dropClient("__tc");
   if (up) {
     if (pay) await deletePayment(pay, admin).catch(() => {});
     if (pro) {
@@ -171,8 +173,9 @@ afterAll(async () => {
 describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
   it("이월하면 다음 해 목록으로 옮겨지고, 되돌리면 돌아온다. 번호와 행사일은 그대로", async (ctx) => {
     if (!up) return ctx.skip();
+    await makeClient("__tc", "테스트고객");
     const made = await insertProject(
-      { client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "기획1팀", project_quotation: 0, start_date: "2026.11.10", end_date: "", project_place: "", project_target: "", project_name: TAG, po_gbn: "N", po_number: "", description: "", common_project: "team" },
+      { client: "__tc", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "기획1팀", project_quotation: 0, start_date: "2026.11.10", end_date: "", project_place: "", project_target: "", project_name: TAG, po_gbn: "N", po_number: "", description: "", common_project: "team" },
       admin.neo_id, null, "2026-11-01 09:00:00",
     );
     pro = made.id;

@@ -1,0 +1,128 @@
+/**
+ * 잠금이 필요한 만큼만 잡히는가, 잠가 읽은 값이 지금 값인가 (다른 분야 I-09 검토).
+ *   - 페이먼트 결재·삭제: 잠그기 전에 평범하게 읽은 뒤에도, 잠근 행과 함께 읽는 줄 목록은 그사이 커밋된 지금 값이다(PAYMENT_LOCK_TX)
+ *   - 저장이 고른 카드·클라이언트를 잡는 동안 다른 카드·클라이언트 수정은 기다리지 않는다(masters.holdByNum)
+ *   - 이름 바꾸기(분류·카드)는 그 이름과 상관없는 줄·프로젝트를 다른 저장이 잡고 있어도 기다리지 않는다(RENAME_TX)
+ * 실제 연결 두 개로 겹쳐 본다. 로컬 DB 에 닿지 않으면 건너뛴다.
+ */
+import type { PoolConnection } from "mysql2/promise";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dbUp } from "./dbUp";
+import { exec, one, pool, tx } from "@/lib/db";
+import { applySchema } from "@/lib/schema";
+import { verOf } from "@/lib/ver";
+import { setPaymentLines } from "@/lib/repo/paymentLines";
+import { getPayment, lockPaymentWithLines, PAYMENT_LOCK_TX } from "@/lib/repo/payments";
+import { CLIENT_VER, getClient, holdCard, holdClient, insertCard, insertCate1, renameCate1, updateCard, updateClient } from "@/lib/repo/masters";
+
+const T = "__t_breadth";
+const PRO = 990917;
+let up = false;
+let pay = 0, l1 = 0, l2 = 0, cardA = 0, cardB = 0, clientB = 0, cate = 0;
+
+/** 열린 채로 둔 트랜잭션: release() 를 부를 때까지 커밋하지 않는다 */
+function holdOpen(fn: (c: PoolConnection) => Promise<unknown>) {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let ready!: () => void;
+  const started = new Promise<void>((r) => (ready = r));
+  const done = tx(async (c) => {
+    await fn(c);
+    ready();
+    await gate;
+  });
+  return { started, release, done };
+}
+/** ms 안에 끝나면 그 값, 아니면 "기다림" */
+const within = <T>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<"기다림">((r) => setTimeout(() => r("기다림"), ms))]);
+
+beforeAll(async () => {
+  up = await dbUp();
+  if (!up) return;
+  await applySchema(pool());
+  const line = async () =>
+    (await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_remark, quo_company, cate1_name, app_date) VALUES (?, ?, '업체', '다른 분류', '2026-12-17 00:00:00')", [PRO, T])).insertId;
+  l1 = await line();
+  l2 = await line();
+  pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, remark) VALUES (?, ?)", [PRO, T])).insertId;
+  await setPaymentLines(pay, [l1], pool());
+  cardA = (await insertCard(`${T}A`, `${T}-A`)).insertId;
+  cardB = (await insertCard(`${T}B`, `${T}-B`)).insertId;
+  await exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [`${T}고객A`, `${T}CA`]);
+  clientB = (await exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [`${T}고객B`, `${T}CB`])).insertId;
+  cate = (await insertCate1(`${T}분류`)).insertId;
+});
+
+afterAll(async () => {
+  if (!up) return;
+  await exec("DELETE FROM app_payment_line WHERE pay_num = ?", [pay]);
+  await exec("DELETE FROM QUOTATION_PAYMENT WHERE remark = ?", [T]);
+  await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
+  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_num = ?", [cate]);
+  await pool().end();
+});
+
+describe("페이먼트를 잠가 읽은 줄 목록 (다른 분야 I-09 검토)", () => {
+  /** 트랜잭션 안에서 먼저 평범하게 읽고, 다른 연결이 줄을 바꿔 커밋한 뒤 잠가 읽는다 */
+  async function lockAfterChange(opt: { readCommitted?: boolean }) {
+    await setPaymentLines(pay, [l1], pool());
+    return tx(async (c) => {
+      await getPayment(pay, c); // 결재 화면처럼 잠그기 전에 읽는다
+      await tx((o) => setPaymentLines(pay, [l2], o));
+      return (await lockPaymentWithLines(pay, c))?.line_nums;
+    }, undefined, opt);
+  }
+  it("결재·삭제가 쓰는 격리 수준(PAYMENT_LOCK_TX)에서는 그사이 바뀐 지금 줄을 잠그고 돌려준다", async (ctx) => {
+    if (!up) return ctx.skip();
+    expect(await lockAfterChange(PAYMENT_LOCK_TX)).toEqual([l2]);
+  });
+  it("(까닭) REPEATABLE READ 였다면 옛 줄 목록을 돌려준다", async (ctx) => {
+    if (!up) return ctx.skip();
+    expect(await lockAfterChange({})).toEqual([l1]);
+  });
+});
+
+describe("저장이 고른 카드·클라이언트만 잡는다 (다른 분야 I-09 검토)", () => {
+  it("카드 A로 사용을 저장하는 동안 카드 B 수정은 기다리지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const save = holdOpen((c) => holdCard(`${T}-A`, c));
+    await save.started;
+    const r = await within(updateCard(cardB, `${T}B`, `${T}-B2`), 3000);
+    save.release();
+    await save.done;
+    expect(r).toEqual({ moved: 0, locked: 0 });
+  });
+  it("앞뒤 빈칸이 붙은 옛 카드번호도 찾아 잡는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await exec("UPDATE fone_card SET card_num = ? WHERE num = ?", [` ${T}-A `, cardA]);
+    await expect(tx((c) => holdCard(`${T}-A`, c))).resolves.toBeUndefined();
+    await exec("UPDATE fone_card SET card_num = ? WHERE num = ?", [`${T}-A`, cardA]);
+  });
+  it("클라이언트 A로 프로젝트를 저장하는 동안 클라이언트 B 코드 수정은 기다리지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const save = holdOpen((c) => holdClient(`${T}CA`, c));
+    await save.started;
+    const seen = verOf(await getClient(clientB), CLIENT_VER);
+    const r = await within(updateClient(clientB, seen, `${T}CB2`), 3000);
+    save.release();
+    await save.done;
+    expect(r).toMatchObject({ moved: 0 });
+  });
+});
+
+describe("이름 바꾸기는 상관없는 줄·프로젝트를 기다리지 않는다 (다른 분야 I-09 검토)", () => {
+  it("다른 저장이 줄과 프로젝트를 잠근 동안 다른 분류 이름 바꾸기가 끝난다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const save = holdOpen(async (c) => {
+      await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [PRO], c);
+      await one("SELECT num FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [l1], c);
+    });
+    await save.started;
+    const r = await within(renameCate1(cate, `${T}분류`, `${T}분류2`), 3000);
+    save.release();
+    await save.done;
+    expect(r).toBe(0);
+  });
+});

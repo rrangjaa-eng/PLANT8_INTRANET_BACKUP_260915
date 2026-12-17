@@ -15,13 +15,14 @@ import { parseSort, sortParams } from "@/lib/sort";
 import { partnerAccounts } from "@/lib/repo/accounts";
 import { BANK_NAMES } from "@/lib/bankAccount";
 import { ActionForm } from "@/components/ActionForm";
+import { auditView } from "@/lib/audit";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "업체등록" };
 
 export default async function PartnersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   // 화면 틀(layout)의 로그인 확인만 믿으면 안 된다: 틀과 화면이 따로 그려져, 로그인하지 않은 요청에도 목록(계좌번호 포함)이 응답에 실려 나간다
-  await requireUser();
+  const me = await requireUser();
   const q = sp(await searchParams);
   const PER = (await getSettings()).perPartners;
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
@@ -34,6 +35,9 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   const edit = idOf(q.edit) ? await getPartner(idOf(q.edit)) : undefined;
   const accs = await partnerAccounts([...list.map((p) => p.num), ...(edit ? [edit.num] : [])]);
   const ea = edit ? accs.get(edit.num) : undefined;
+  // 계좌가 보이는 화면을 연 기록(「열람」, 다른 분야 V-03): 목록은 무엇을 찾아 몇 쪽을 봤는지, 수정 화면은 어느 업체인지
+  await auditView(me, { kind: "partner", title: "업체 목록", note: `${q.q ? `검색어 「${q.q.slice(0, 100)}」 · ` : ""}${page}쪽 · ${list.length}곳` });
+  if (edit) await auditView(me, { kind: "partner", num: edit.num, title: edit.company ?? "", note: "업체 수정 화면" });
   // 저장·삭제 뒤에도 보던 검색·쪽으로 돌아온다
   const back = "/partners" + qs({ q: q.q, ...sp2, page: page > 1 ? page : undefined });
   return (

@@ -2,11 +2,11 @@
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireAdminTeam, startSession } from "@/lib/session";
-import { activeAdminCount, deleteMember, getMemberById, insertMember, updateMember, getMemberByNo, type Demoted } from "@/lib/repo/members";
+import { deleteMember, getMemberById, insertMember, updateMember, getMemberByNo, type Demoted } from "@/lib/repo/members";
 import type { Db } from "@/lib/db";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
-import { ADMIN_SUBTEAM, choiceOf, isAdminTeam, leaderKeyForSubteam, sameName, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
+import { choiceOf, isAdminTeam, leaderKeyForSubteam, sameName, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf, type Settings } from "@/lib/settingsRules";
 
@@ -40,8 +40,6 @@ function checkPass(pass: string, min: number) {
   if (Buffer.byteLength(pass, "utf8") > 72) throw new FormError("비밀번호가 너무 깁니다. 72자(한글은 24자) 안으로 해 주세요.");
 }
 
-const LAST = `로그인할 수 있는 ${ADMIN_SUBTEAM} 계정이 하나도 남지 않게 됩니다. 직원 관리를 할 사람이 없어지므로 막았습니다. 다른 ${ADMIN_SUBTEAM} 계정을 먼저 만들어 주세요.`;
-
 /**
  * 한 팀에 팀장은 한 명: 저장과 같은 트랜잭션에서 「팀장아님」으로 바뀐 앞 팀장(demoted)을 변경 기록에 남기고 안내 문구를 돌려준다.
  */
@@ -70,7 +68,7 @@ export async function saveMember(fd: FormData) {
       // 자기 계정을 막거나 관리팀에서 빼면 저장하자마자 이 화면에서 쫓겨난다 (자기 계정 삭제를 막는 것과 같은 까닭)
       if (!stays && no === me.neo_no)
         throw new FormError("자기 계정은 로그인을 막거나 관리팀 밖의 팀으로 옮길 수 없습니다. 다른 관리팀 직원에게 부탁해 주세요.");
-      if (!stays && (await activeAdminCount(no)) === 0) throw new FormError(LAST);
+      // 「관리팀이 하나는 남는다」는 저장 트랜잭션 안에서 잠근 뒤 센다(updateMember, 다른 분야 I-05)
       // 직원·비밀번호·팀장 정리·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다 (2026-12-17 다른 분야 I-02·I-03)
       const { demoted } = await updateMember(no, str(fd, "_ver", 40), v, {
         pass: pass || undefined,
@@ -105,7 +103,6 @@ export async function removeMember(fd: FormData) {
     if (no === me.neo_no) throw new FormError("자기 계정은 삭제할 수 없습니다.");
     const cur = await getMemberByNo(no);
     if (!cur) redirect(withMsg(back, "이미 삭제된 직원입니다."));
-    if ((await activeAdminCount(no)) === 0) throw new FormError(LAST);
     // 직원 줄·비밀번호·로그인 끊기·변경 기록을 한 트랜잭션으로 (2026-12-17 다른 분야 I-03)
     const gone = await deleteMember(no, (c, m) => audit(me, { kind: "member", action: "삭제", num: no, title: `${m.neo_name} (${m.neo_id})`, before: m }, c));
     if (!gone) redirect(withMsg(back, "이미 삭제된 직원입니다."));

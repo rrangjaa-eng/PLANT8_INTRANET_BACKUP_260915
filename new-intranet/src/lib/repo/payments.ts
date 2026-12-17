@@ -96,6 +96,32 @@ export const getPayment = (num: number, db: Db = pool()) => one<Payment>(`${PAYM
 const lockPayment = (num: number, db: Db) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ? FOR UPDATE`, [num], db);
 
 /**
+ * 결재·삭제처럼 페이먼트와 그 줄을 함께 바꿀 때 잠그는 차례: 줄 → 페이먼트(다른 분야 I-09).
+ * 잠금 차례는 어디서나 프로젝트 → 견적 줄 → 페이먼트 → 법인카드 사용이다(decisions.md 「잠그는 차례」, 다른 분야 I-09).
+ * 저장(savePayment)은 줄부터 잠그는데 결재는 페이먼트부터 잠가, 같은 페이먼트를 동시에 저장·승인하면 드물게 서로 기다리다 「다시 시도」로 끝났다.
+ * 줄 목록을 먼저 (잠그지 않고) 읽어 그 줄을 잠근 뒤 페이먼트를 잠그고, 그사이 묶인 줄이 바뀌었으면 다시 한다.
+ */
+/**
+ * 페이먼트를 잠가 읽는(lockPayment·lockPaymentWithLines) 트랜잭션은 모두 이 격리 수준으로 연다 (다른 분야 I-09 검토). 결재·삭제는 잠그기 전에 줄 목록을 평범하게 읽으므로
+ * REPEATABLE READ 에서는 그때의 사진이 굳어, 잠근 페이먼트 행과 함께 읽는 줄 목록·따로 둔 내용(하위 질의)이 잠금을 기다린 사이
+ * 커밋된 수정을 못 보고 옛 값으로 나왔다(옛 줄에 상태를 적고, 옛 내용으로 승인 지문을 견줌). READ COMMITTED 는 문장마다 새로 본다.
+ */
+export const PAYMENT_LOCK_TX = { readCommitted: true };
+
+export async function lockPaymentWithLines(num: number, c: Db): Promise<Payment | undefined> {
+  // 다음 회차의 기준은 잠가 읽은 행(p)이다
+  let peek = await getPayment(num, c);
+  for (let i = 0; i < 3; i++) {
+    if (!peek) return undefined;
+    if (peek.line_nums.length) await lockLines(peek.pro_num, peek.line_nums, c);
+    const p = await lockPayment(num, c);
+    if (!p || (p.pro_num === peek.pro_num && p.line_nums.join(",") === peek.line_nums.join(","))) return p;
+    peek = p;
+  }
+  throw new FormError("다른 사람이 이 페이먼트를 고치는 중입니다. 잠시 뒤 다시 눌러 주세요.");
+}
+
+/**
  * 결재자가 보고 승인하는 내용의 지문에 쓰는 칸: 승인 버튼을 누르는 사이 작성자가 고쳤으면 승인을 받지 않는다.
  * 화면·인쇄에 보이는 지급 정보 전부다: 옛 표의 칸에 더해 따로 둔 받을 계좌(잘리지 않은 값)·공급가·세액·지급희망일 사유(body_*).
  * 페이먼트에 내용을 더 붙이면(새 app_payment_* 표) paymentTables.ts 에 body 로 적으면 여기에 저절로 들어간다 (tests/payment-body.test.ts 가 확인한다).
@@ -468,7 +494,7 @@ export async function savePayment(opts: {
       await applyRequest(fresh, opts.request(fresh), actor, c);
     }
     return id;
-  });
+  }, undefined, PAYMENT_LOCK_TX);
 }
 
 export type RequestStep = {
@@ -509,7 +535,7 @@ export async function saveDueChecked(num: number, iso: string, actor: Member): P
     const before = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [num], c))?.d ?? "";
     if (before !== iso) await saveDue(num, iso, actor, c);
     return { before };
-  });
+  }, undefined, PAYMENT_LOCK_TX);
 }
 
 /**
@@ -527,7 +553,7 @@ export async function applyPaymentAction(
   due?: string,
 ): Promise<(Payment & { dueBefore?: string }) | null> {
   return tx(async (c) => {
-    const p = await lockPayment(num, c);
+    const p = await lockPaymentWithLines(num, c);
     if (!p || !paymentActions(actor, p).includes(action)) return null;
     const t = paymentTransition(action, p);
     // 승인: 결재자가 화면에서 본 내용 그대로일 때만 받는다
@@ -553,12 +579,12 @@ export async function applyPaymentAction(
       return { ...p, dueBefore };
     }
     return p;
-  });
+  }, undefined, PAYMENT_LOCK_TX);
 }
 
 export async function deletePayment(num: number, actor: Member): Promise<Payment | null> {
   return tx(async (c) => {
-    const p = await lockPayment(num, c);
+    const p = await lockPaymentWithLines(num, c);
     if (!p || !paymentActions(actor, p).includes("delete")) return null;
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [p.num], c);
     // 이 번호에 붙여 둔 기록도 함께 지운다 (남으면 나중에 같은 번호의 다른 건에 붙는다)
@@ -567,7 +593,7 @@ export async function deletePayment(num: number, actor: Member): Promise<Payment
     await setLineStatus(p.pro_num, p.line_nums, LINE_STATUS.registered, c);
     await logApproval("payment", p.num, p.pro_num, "delete", actor, "", c);
     return p;
-  });
+  }, undefined, PAYMENT_LOCK_TX);
 }
 
 /**
