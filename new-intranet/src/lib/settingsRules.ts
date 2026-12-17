@@ -7,6 +7,7 @@ import { MGMT_SUBTEAMS, SUBTEAMS } from "./roles";
 import { DEFAULT_PAY_DATE_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
 import { checkTaxRules, defaultRuleFor, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
 import { josa } from "./josa";
+import { YEAR_MAX, YEAR_MIN } from "./dates";
 
 /** 메일 서버 포트로 쓸 수 있는 값 (아무 포트로나 접속해 보는 데 쓰이지 않게) */
 export const MAIL_PORTS = [587, 465, 25] as const;
@@ -50,6 +51,8 @@ export type Settings = {
   /** 변경 기록 한 쪽 줄 수 */
   perAudit: number;
   siteName: string;
+  /** 좁은 왼쪽 메뉴에 보이는 짧은 이름 */
+  siteShort: string;
 };
 
 export const DEFAULT_TAX = ["없음", "부가세", "원천징수세액(당사자)", "원천징수세액(Client)", "도우미 세액징수", OTHER_INCOME];
@@ -82,6 +85,7 @@ export const DEFAULTS: Settings = {
   perPartners: 30,
   perAudit: 50,
   siteName: "PLANT8",
+  siteShort: "P8",
 };
 
 /** 화면에 값을 되돌려 보여 주지 않고, 변경 기록에도 남기지 않는 키 */
@@ -147,8 +151,8 @@ export function parseSettings(raw: Record<string, string>): Settings {
   const { rules: taxRules, broken: taxRulesBroken } = taxRulesOf(raw);
   const siteName = (s("siteName") ?? "").trim() || d.siteName;
   return {
-    yearFrom: intIn(s("yearFrom"), 2000, 2100),
-    yearTo: intIn(s("yearTo"), 2000, 2100),
+    yearFrom: intIn(s("yearFrom"), YEAR_MIN, YEAR_MAX),
+    yearTo: intIn(s("yearTo"), YEAR_MIN, YEAR_MAX),
     teams: listOf(s("teams")) ?? d.teams,
     signAdmin: s("signAdmin") ?? d.signAdmin,
     signCeo: s("signCeo") ?? d.signCeo,
@@ -174,6 +178,7 @@ export function parseSettings(raw: Record<string, string>): Settings {
     perPartners: intIn(s("perPartners"), 5, 200) ?? d.perPartners,
     perAudit: intIn(s("perAudit"), 5, 200) ?? d.perAudit,
     siteName,
+    siteShort: (s("siteShort") ?? "").trim() || d.siteShort,
   };
 }
 

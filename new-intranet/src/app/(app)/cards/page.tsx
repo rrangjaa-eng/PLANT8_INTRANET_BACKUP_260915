@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { canSeeProject } from "@/lib/roles";
-import { kstYear, showDates, toIso } from "@/lib/dates";
+import { eventDateOf, kstYear, showDates, toIso } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, withMsg } from "@/lib/form";
@@ -8,7 +8,7 @@ import { won } from "@/lib/money";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
 import { CARD_GENERAL, CARD_SORT, cardTeamOptions, cardUserOptions, cardYearOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
-import { eventDateOf, getProject } from "@/lib/repo/projects";
+import { getProject } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { getSettings } from "@/lib/settings";

@@ -22,7 +22,7 @@ function Avatar({ size }: { size: number }) {
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const me = await requireUser();
   const mgmt = isMgmt(me);
-  const siteName = (await getSettings()).siteName;
+  const { siteName, siteShort } = await getSettings();
   const railCookie = (await cookies()).get("rail")?.value;
   const rail = railCookie === "mini" ? "mini" : "wide";
   const items = [
@@ -55,7 +55,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {/* 키보드로 쓸 때 메뉴를 건너뛰고 본문으로 바로 간다 */}
       <a className="skip" href="#main">본문 바로가기</a>
       <header className="topbar">
-        <Link className="logo" href="/projects"><span className="full">{siteName}</span><span className="short">{siteName === "PLANT8" ? "P8" : siteName.slice(0, 2)}</span></Link>
+        <Link className="logo" href="/projects"><span className="full">{siteName}</span><span className="short">{siteShort}</span></Link>
         <div className="bar">
           <RailToggle chosen={railCookie === "mini" || railCookie === "wide"} />
           <span className="who">{me.neo_name}님 로그인하였습니다</span>

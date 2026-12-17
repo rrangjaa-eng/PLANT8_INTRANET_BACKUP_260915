@@ -1,4 +1,4 @@
-import { kstYear, showDate, showDates, toIso } from "@/lib/dates";
+import { DATE_RANGE, kstYear, showDate, showDates, toIso } from "@/lib/dates";
 import Link from "next/link";
 import { PopLink } from "@/components/Pop";
 import { redirect } from "next/navigation";
@@ -156,7 +156,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 <td className="due" data-l="지급예정일">
                   {adminTeam && paymentActions(me, p).includes("adminApprove") ? (
                     <span className="due-edit">
-                      <input type="date" name="due_date" form={`adm-${p.num}`} defaultValue={p.due_date ?? toIso(p.pay_date)} min="1990-01-01" max="2100-12-31" aria-label={`P.NO ${p.num} 지급예정일`} />
+                      <input type="date" name="due_date" form={`adm-${p.num}`} defaultValue={p.due_date ?? toIso(p.pay_date)} {...DATE_RANGE} aria-label={`P.NO ${p.num} 지급예정일`} />
                       <button className="btn mini" type="submit" form={`adm-${p.num}`} formAction={savePayDue} aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
                       {/* 아직 저장하지 않은 날짜(희망일을 미리 넣어 둔 것)는 저장된 날짜와 구분한다 */}
                       {!p.due_date && <span className="sub due-unsaved">저장 전</span>}
@@ -165,7 +165,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                     <form action={savePayDue} className="due-edit">
                       <input type="hidden" name="num" value={p.num} />
                       <input type="hidden" name="back" value={back} />
-                      <input type="date" name="due_date" defaultValue={p.due_date ?? ""} min="1990-01-01" max="2100-12-31" aria-label={`P.NO ${p.num} 지급예정일`} />
+                      <input type="date" name="due_date" defaultValue={p.due_date ?? ""} {...DATE_RANGE} aria-label={`P.NO ${p.num} 지급예정일`} />
                       <button className="btn mini" type="submit" aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
                     </form>
                   ) : showDate(p.due_date)}

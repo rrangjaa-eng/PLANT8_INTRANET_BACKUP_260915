@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, sp } from "@/lib/form";
-import { CATE1_ETC, CATE2_ETC, categoryUsage, listCate1, listCate2 } from "@/lib/repo/masters";
+import { categoryUsage, listCate1, listCate2 } from "@/lib/repo/masters";
+import { isFixedCate1, isFixedCate2 } from "@/lib/cateRules";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ConfirmButton } from "@/components/Confirm";
@@ -19,8 +20,8 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
   const sel = c1s.find((c) => c.cate_num === idOf(q.c1));
   const subsOf = (n: number) => c2s.filter((x) => Number(x.CATE_NUM) === n);
   const subs = sel ? subsOf(sel.cate_num) : [];
-  const fixed = sel?.cate_num === CATE1_ETC;
-  const nextAlign = subs.reduce((m, x) => Math.max(m, x.NUM === CATE2_ETC ? 0 : Number(x.SUBCATE_ALIGN ?? 0)), 0) + 1;
+  const fixed = isFixedCate1(sel?.cate_num);
+  const nextAlign = subs.reduce((m, x) => Math.max(m, isFixedCate2(x.NUM) ? 0 : Number(x.SUBCATE_ALIGN ?? 0)), 0) + 1;
   // 같은 이름이 두 번 들어 있는 소분류 (옛 자료에 그대로 들어 있던 것)
   const twice = new Set(subs.filter((x, i) => subs.findIndex((y) => y.SUBCATE_TIT === x.SUBCATE_TIT) !== i).map((x) => x.SUBCATE_TIT));
   return (
@@ -49,13 +50,13 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
             {c1s.map((c) => (
               <tr key={c.cate_num} className={sel?.cate_num === c.cate_num ? "picked" : undefined}>
                 <td className="c">{c.cate_num}</td>
-                <td>{c.cate_title}{c.cate_num === CATE1_ETC && <small className="muted"> (고정: 직접 적는 칸)</small>}</td>
+                <td>{c.cate_title}{isFixedCate1(c.cate_num) && <small className="muted"> (고정: 직접 적는 칸)</small>}</td>
                 <td className="c">{subsOf(c.cate_num).length}개</td>
                 <td className="c">{usage.c1.get(c.cate_num) ?? 0}건</td>
                 <td className="c nowrap">{c.stopped ? <span className="muted">사용 중지</span> : "사용 중"}</td>
                 <td className="row-actions">
                   <Link className="btn small" href={`/settings/categories?c1=${c.cate_num}#detail`}>소분류 보기·수정</Link>
-                  {c.cate_num !== CATE1_ETC && (
+                  {!isFixedCate1(c.cate_num) && (
                     <form action={toggleCate}>
                       <input type="hidden" name="level" value="1" />
                       <input type="hidden" name="num" value={c.cate_num} />
@@ -65,7 +66,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                         : <ConfirmButton className="btn small" message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 사용 중지하시겠습니까?\n이미 적은 줄은 그대로 남고, 이 대분류와 그 아래 소분류가 새로 고르는 칸에서 빠집니다.`}>사용 중지</ConfirmButton>}
                     </form>
                   )}
-                  {c.cate_num !== CATE1_ETC && (
+                  {!isFixedCate1(c.cate_num) && (
                     <form action={removeCate1}>
                       <input type="hidden" name="num" value={c.cate_num} />
                       <DelButton message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 지우시겠습니까?`} what={`대분류 ${c.cate_title}`} />
@@ -111,7 +112,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
               <thead><tr><th>번호</th><th>소분류 이름</th><th>순서</th><th>쓰인 줄</th><th>상태</th><th>관리</th></tr></thead>
               <tbody>
                 {subs.map((x) => {
-                  const lock = fixed || x.NUM === CATE2_ETC;
+                  const lock = fixed || isFixedCate2(x.NUM);
                   const fid = `c2-${x.NUM}`;
                   return (
                     <tr key={x.NUM}>

@@ -19,7 +19,7 @@
  */
 import path from "node:path";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
-import { planImportedCodes, type ImportedRow } from "../src/lib/projectCode";
+import { ANY_CODE_SQL, fiveCode, planImportedCodes, withoutAnyCode, type ImportedRow } from "../src/lib/projectCode";
 import { NATIVE_ID_START, PAYMENT_TABLES } from "../src/lib/paymentTables";
 import { createTableSql } from "../src/lib/schema";
 import { nowKst } from "../src/lib/dates";
@@ -382,7 +382,7 @@ async function noteCodeDup(c: PoolConnection, live: string, stage: string, runAt
   );
   let n = 0;
   for (const p of planImportedCodes(rows)) {
-    const rest = p.name.replace(/^\[\d+\]\s*/, "");
+    const rest = withoutAnyCode(p.name);
     const detail = (p.holder === null
       ? `번호가 없음. 전환 때 새 번호를 붙임: ${rest}`
       : `[${p.oldCode}] 번호를 다른 프로젝트(안에서 쓰는 번호 ${p.holder})와 같이 씀. 전환 때 새 번호를 붙임: ${rest}`).slice(0, 500);
@@ -442,7 +442,7 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
       if (lines) await c.query(`DELETE FROM ${t(db, "QUOTATION_LINE")} WHERE pro_num = ?`, [id]);
       await c.query(`DELETE FROM ${P} WHERE pro_num = ?`, [id]);
       // 화면에서 지울 때처럼 그 번호는 다시 쓰지 않는다.
-      const code = /^\s*\[(\d{5})\]/.exec(g.project_name ?? "")?.[1];
+      const code = fiveCode(g.project_name);
       if (code) { droppedNames.push(g.project_name ?? ""); await seq(code); }
       out.dropped++;
     }
@@ -450,7 +450,7 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
       await c.query(`UPDATE ${P} SET project_name = ? WHERE pro_num = ?`, [p.name, p.pro_num]);
       if (have.has("CARD_USED")) await c.query(`UPDATE ${t(db, "CARD_USED")} SET event_tit = ? WHERE event_num = ?`, [p.name.slice(0, 200), p.pro_num]);
       await seq(p.newCode);
-      const rest = p.name.replace(/^\[\d+\]\s*/, "");
+      const rest = withoutAnyCode(p.name);
       await note(
         "번호부여", p.pro_num,
         p.holder === null ? `번호 없음 → 새 번호 ${p.newCode}: ${rest}` : `예전 번호 ${p.oldCode} → 새 번호 ${p.newCode} (${p.oldCode}번은 다른 프로젝트가 그대로 씀, 안에서 쓰는 번호 ${p.holder}): ${rest}`,
@@ -475,7 +475,7 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
  */
 async function markDuplicates(c: PoolConnection, live: string, stage: string, runAt: string): Promise<number> {
   const log = t(live, "app_sync_log");
-  const strip = (a: string) => `TRIM(REGEXP_REPLACE(COALESCE(${a}, ''), '^\\\\s*\\\\[[0-9]+\\\\]\\\\s*', ''))`;
+  const strip = (a: string) => `TRIM(REGEXP_REPLACE(COALESCE(${a}, ''), ${ANY_CODE_SQL}, ''))`;
   let n = 0;
   const has = async (table: string, col: string) =>
     (await rowsOf(c, "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?", [stage, table, col])).length > 0;

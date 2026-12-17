@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { signedAmount, won } from "@/lib/money";
-import { showDate, showDates, toIso } from "@/lib/dates";
+import { DATE_RANGE, projectDateLines, showDate, showDates, toIso } from "@/lib/dates";
 import type { Member } from "@/lib/roles";
 import { LINE_STATUS, isLoss, rateText, type PaymentAction } from "@/lib/rules";
 import type { getSettings } from "@/lib/settings";
@@ -25,7 +25,7 @@ const FIRST = 20;
 export const BACK = "/inbox";
 
 /** 행사일을 프로젝트 목록처럼 시작일·끝일 두 줄로 */
-const dateLines = (v: string | null | undefined) => showDates(v).split(/(?<=\d)-(?=\d{4}\.)/).map((d, i, all) => <span key={i}>{d}{i < all.length - 1 ? "-" : ""}</span>);
+const dateLines = (v: string | null | undefined) => projectDateLines(v).map((d, i) => <span key={i}>{d}</span>);
 const codeOf = (name: string | null | undefined) => listCode(name).code;
 const comName = (p: PaymentRow) => (p.com_name ?? "").trim() || "(업체명 없음)";
 const PayLink = ({ p, className }: { p: PaymentRow; className?: string }) => <PopLink kind="pay" className={className} href={`/payments/request?num=${p.num}`}>{comName(p)}</PopLink>;
@@ -78,7 +78,7 @@ function PayRow({ me, st, box, item: { p, show }, mixed }: Ctx & { item: PayItem
       <td className="due">
         {due ? (
           <span className="due-edit">
-            <input type="date" name="due_date" form={`adm-${p.num}`} defaultValue={p.due_date ?? toIso(p.pay_date)} min="1990-01-01" max="2100-12-31" data-twin={`due-${p.num}`} aria-label={`P.NO ${p.num} 지급예정일`} />
+            <input type="date" name="due_date" form={`adm-${p.num}`} defaultValue={p.due_date ?? toIso(p.pay_date)} {...DATE_RANGE} data-twin={`due-${p.num}`} aria-label={`P.NO ${p.num} 지급예정일`} />
             <button className="btn mini" type="submit" form={`adm-${p.num}`} formAction={savePayDue} aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
             {!p.due_date && <span className="sub due-unsaved">저장 전</span>}
           </span>

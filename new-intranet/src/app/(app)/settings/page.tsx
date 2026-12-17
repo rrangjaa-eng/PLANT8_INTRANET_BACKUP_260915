@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { nowKst } from "@/lib/db";
-import { showStamp } from "@/lib/dates";
+import { showStamp, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
 import { getSettings } from "@/lib/settings";
 import { smtpConfig } from "@/lib/mail";
 import { isMailPort, MAIL_PORTS } from "@/lib/settingsRules";
@@ -89,12 +89,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="section" value="years" />
           <label className="label" htmlFor="st-yearFrom">목록 년도 칸 첫 해</label>
           <span>
-            <input id="st-yearFrom" name="yearFrom" type="number" min={2000} max={2100} defaultValue={st.yearFrom ?? ""} placeholder="자동" className="w110" />
+            <input id="st-yearFrom" name="yearFrom" type="number" min={YEAR_MIN} max={YEAR_MAX} defaultValue={st.yearFrom ?? ""} placeholder="자동" className="w110" />
             <small className="muted"> 비워 두면 프로젝트가 있는 해부터 보여 줍니다. (프로젝트가 없는 해는 건너뜁니다)</small>
           </span>
           <label className="label" htmlFor="st-yearTo">목록 년도 칸 마지막 해</label>
           <span>
-            <input id="st-yearTo" name="yearTo" type="number" min={2000} max={2100} defaultValue={st.yearTo ?? ""} placeholder="자동" className="w110" />
+            <input id="st-yearTo" name="yearTo" type="number" min={YEAR_MIN} max={YEAR_MAX} defaultValue={st.yearTo ?? ""} placeholder="자동" className="w110" />
             <small className="muted"> 비워 두면 해마다 저절로 내년까지 늘어납니다. 그 뒤 해라도 프로젝트가 있으면 늘 나옵니다.</small>
           </span>
           <span className="label">지금 년도 칸</span>
@@ -285,6 +285,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <span>
             <input id="st-siteName" name="siteName" defaultValue={st.siteName} required maxLength={20} />
             <small className="muted"> 왼쪽 위 파란 칸과 브라우저 탭에 나오는 이름</small>
+          </span>
+          <label className="label" htmlFor="st-siteShort">짧은 이름</label>
+          <span>
+            <input id="st-siteShort" name="siteShort" defaultValue={st.siteShort} required maxLength={4} className="w110" />
+            <small className="muted"> 왼쪽 메뉴를 좁혔을 때 파란 칸에 나오는 이름</small>
           </span>
           <span className="label">한 쪽에 보이는 줄 수</span>
           <span className="inline wrap-row">

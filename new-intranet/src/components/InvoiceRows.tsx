@@ -1,4 +1,5 @@
 "use client";
+import { DATE_RANGE } from "@/lib/dates";
 import { useState } from "react";
 
 /**
@@ -13,7 +14,7 @@ export function InvoiceRows({ rows, advanceBefore }: { rows: { money: string; da
       {Array.from({ length: n }, (_, i) => (
         <div key={i} className="inline">
           <label>금액<input className="num" name="invoice_money" defaultValue={rows[i]?.money ?? ""} maxLength={60} size={26} title="숫자로 시작. 메모는 숫자 뒤 괄호 안에" /></label>
-          <label>발행일<input type="date" name="invoice_date" defaultValue={rows[i]?.date ?? ""} min="1990-01-01" max="2100-12-31" /></label>
+          <label>발행일<input type="date" name="invoice_date" defaultValue={rows[i]?.date ?? ""} {...DATE_RANGE} /></label>
           {isAdvance(i) ? <span className="chip info">선수금</span> : null}
           {rows[i]?.raw ? <small className="muted">저장된 발행일 「{rows[i].raw}」을 날짜로 읽을 수 없습니다. 다시 골라 주세요.</small> : null}
         </div>

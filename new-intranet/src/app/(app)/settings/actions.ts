@@ -1,4 +1,5 @@
 "use server";
+import { YEAR_MAX, YEAR_MIN } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, str, text, withMsg } from "@/lib/form";
@@ -32,7 +33,7 @@ async function inSection<T>(sec: string, fn: () => Promise<T>): Promise<T> {
 function yearOf(fd: FormData, k: string, label: string): number | null {
   const v = str(fd, k, 10);
   if (!v) return null;
-  return intOf(v, label, { min: 2000, max: 2100 });
+  return intOf(v, label, { min: YEAR_MIN, max: YEAR_MAX });
 }
 
 async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<Partial<Settings>> {
@@ -99,8 +100,11 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<P
       const siteName = text(fd, "siteName", 20, "화면 이름");
       if (!siteName) throw new FormError("화면 이름을 적어 주세요.");
       const per = (k: string, label: string) => intOf(str(fd, k, 10), label, { min: 5, max: 200, empty: -1 });
+      const siteShort = text(fd, "siteShort", 4, "짧은 이름");
+      if (!siteShort) throw new FormError("짧은 이름을 적어 주세요.");
       return {
         siteName,
+        siteShort,
         perProjects: per("perProjects", "프로젝트 목록 한 쪽 개수"),
         perPayments: per("perPayments", "페이먼트 목록 한 쪽 개수"),
         perCards: per("perCards", "법인카드 목록 한 쪽 개수"),

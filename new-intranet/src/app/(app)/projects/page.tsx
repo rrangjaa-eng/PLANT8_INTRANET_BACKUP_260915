@@ -1,16 +1,16 @@
 import Link from "next/link";
 import { listCode, shownName } from "@/lib/projectCode";
 import { PopLink } from "@/components/Pop";
-import { kstYear, showDates } from "@/lib/dates";
+import { kstYear, projectDateLines } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
-import { isAdminTeam, isMgmt } from "@/lib/roles";
+import { isMgmt } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { canDeleteProject, isLoss, rateText, projectActions, stuckNoLeader, type ProjectAction } from "@/lib/rules";
+import { isLoss, projectDeleteBlock, projectRequested, rateText, projectActions, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
-import { listProjects, PROJECT_SORT, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
+import { childrenOf, listProjects, PROJECT_SORT, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
@@ -44,7 +44,7 @@ function Flag({ v }: { v: string | null }) {
 /** 삭제 확인 창: 프로젝트와 함께 지워지는 것을 알려 준다 */
 function deleteMessage(p: ProjectRow) {
   const gone = [
-    Number(p.line_n) > 0 && ![p.confirm_manager, p.confirm_admin, p.confirm_ceo].some((v) => (v ?? "").trim() === "Y") ? `견적 줄 ${p.line_n}건` : "",
+    Number(p.line_n) > 0 && !projectRequested(p) ? `견적 줄 ${p.line_n}건` : "",
     Number(p.invoice_price ?? 0) ? `계산서 발행 내역 (합계 ${won(p.invoice_price ?? 0)})` : "",
     Number(p.ledger_n) > 0 ? `회계 원장 대조표에 적은 값 ${p.ledger_n}건` : "",
     p.carry_year ? `이월 표시 (${p.carry_year}년)` : "",
@@ -199,7 +199,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                 <tr key={p.pro_num} className={p.confirm_ceo === "Y" ? "done" : ""}>
                   <td className="nowrap code m-no">{code || "-"}</td>
                   <td className="m-client"><b className="cl">{p.client_kor}</b>{p.client_name ? <span className="sub">{p.client_name}</span> : null}</td>
-                  <td className="dates m-date">{showDates(p.project_date).split(/(?<=\d)-(?=\d{4}\.)/).map((d, i, all) => <span key={i}>{d}{i < all.length - 1 ? "-" : ""}</span>)}</td>
+                  <td className="dates m-date">{projectDateLines(p.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
                   <td className="wrap name m-title">
                     <Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link>
                     {p.carry_year ? <> <span className="chip info" title={`${p.carry_year}년으로 이월된 프로젝트`}>이월</span></> : null}
@@ -228,7 +228,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     </form>
                   </td>
                   <td className="m-del">
-                    {canDeleteProject(me, p) && !(Number(p.ledger_n) > 0 && !isAdminTeam(me)) && (
+                    {!projectDeleteBlock(me, p, childrenOf(p)) && (
                       <form action={removeProject}>
                         <input type="hidden" name="pro_num" value={p.pro_num} />
                         <input type="hidden" name="back" value={back} />

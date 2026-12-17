@@ -13,6 +13,7 @@ export const CARRY_FROM = 2026;
 
 import { leadingAmount, signedAmount } from "./money";
 import { splitCode } from "./projectCode";
+import { yearInRange } from "./dates";
 
 
 export type RawInvoice = { money: string; date: string };
@@ -23,7 +24,7 @@ export function yearOfDate(v: string | null | undefined): number | null {
   const m = String(v ?? "").trim().match(/^(\d{4})[./-]\d{1,2}[./-]\d{1,2}/);
   if (!m) return null;
   const y = Number(m[1]);
-  return y >= 1990 && y <= 2100 ? y : null;
+  return yearInRange(y) ? y : null;
 }
 
 /**

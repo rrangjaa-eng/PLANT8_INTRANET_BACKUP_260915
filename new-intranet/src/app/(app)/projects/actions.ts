@@ -4,16 +4,16 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, INT_MAX, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
 import { checkVer, firstTime, run } from "@/lib/action";
-import { cmpYmd, dotOf, parseYmd } from "@/lib/dates";
+import { cmpYmd, dotOf, parseYmd, splitProjectDate } from "@/lib/dates";
 import { MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
 import { isAdminTeam, isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { canDeleteProject, canEditProject, projectActions, stuckNoLeader, type ProjectAction } from "@/lib/rules";
+import { canEditProject, projectActions, projectDeleteBlock, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  childCounts, copyProject, deleteProject, getProject, insertProject, ledgerCount, PROJECT_VER, REOPEN_NOTE, resetProjectFlags, setProjectFlag, splitProjectDate, updateProject, writerGone,
+  childCounts, copyProject, deleteProject, getProject, insertProject, PROJECT_VER, REOPEN_NOTE, resetProjectFlags, setProjectFlag, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
@@ -212,27 +212,11 @@ export async function removeProject(fd: FormData) {
     const proNum = num(fd, "pro_num");
     const back = safePath(str(fd, "back", 1000), "/projects");
     const p = await projectFor(me, proNum);
-    if (!canDeleteProject(me, p)) throw new FormError("삭제할 권한이 없습니다. 등록한 사람이 승인요청 전에만 지울 수 있습니다.");
-    // 관리팀이 적은 회계 원장 대조표가 함께 지워지므로, 적힌 프로젝트는 관리팀만 지운다
-    if ((await ledgerCount(proNum)) > 0 && !isAdminTeam(me))
-      throw new FormError("회계 원장 대조표에 적힌 프로젝트입니다. 지우면 대조표 값도 함께 지워지므로 관리팀만 삭제할 수 있습니다.");
     const c = await childCounts(proNum);
-    // 지급요청·법인카드가 있으면 막는다. 견적 줄만 있는 프로젝트(잘못 만든 복사본 등)는 줄까지 함께 지운다 (확인 창에 줄 수를 알린다)
-    if (c.payments || c.cards)
-      throw new FormError(`페이먼트 ${c.payments}건, 법카 ${c.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`);
-    // 승인요청이 올라갔거나 승인된 프로젝트는 예전처럼 줄을 먼저 정리해야 한다 (승인된 견적이 한 번에 사라지지 않게)
-    if (c.lines && [p.confirm_manager, p.confirm_admin, p.confirm_ceo].some((v) => (v ?? "").trim() === "Y"))
-      throw new FormError(`승인요청했거나 승인된 프로젝트입니다. 견적 줄 ${c.lines}건을 먼저 지운 뒤 삭제해 주세요.`);
-    await deleteProject(proNum, {
-      ledgerOk: isAdminTeam(me),
-      // 잠근 최신 행에 같은 규칙을 다시 적용한다: 그사이 승인요청이 올라가면 견적 줄까지 지우지 않게
-      recheck: (now, lines) =>
-        !canDeleteProject(me, now)
-          ? "승인요청이 올라갔거나 권한이 바뀌었습니다."
-          : lines && [now.confirm_manager, now.confirm_admin, now.confirm_ceo].some((v) => (v ?? "").trim() === "Y")
-            ? `승인요청된 프로젝트입니다. 견적 줄 ${lines}건을 먼저 지운 뒤 삭제해 주세요.`
-            : null,
-    });
+    const why = projectDeleteBlock(me, p, c);
+    if (why) throw new FormError(why);
+    // 잠근 최신 행과 다시 센 수에 같은 규칙을 적용한다: 그사이 승인요청·페이먼트가 생기면 견적 줄까지 지우지 않게
+    await deleteProject(proNum, (now, n) => projectDeleteBlock(me, now, n));
     await audit(me, { kind: "project", action: "삭제", num: proNum, pro: proNum, title: p.project_name ?? "", before: p, note: c.lines ? `견적 줄 ${c.lines}건도 함께 지움` : undefined });
     redirect(withMsg(back, c.lines ? `삭제했습니다. 견적 줄 ${c.lines}건도 함께 지웠습니다.` : "삭제했습니다."));
   }, "/projects");

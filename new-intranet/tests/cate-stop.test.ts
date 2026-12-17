@@ -9,8 +9,9 @@ if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import { exec, one, pool } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { cateOffOrphanSql } from "../scripts/syncMerge";
+import { CATE2_NONE } from "@/lib/cateRules";
 import {
-  CATE2_NONE, deleteCate1, deleteCate2, findCate2ByName, getCate1, getCate2, insertCate1, insertCate2, listCate1, listCate2, pickable,
+  deleteCate1, deleteCate2, findCate2ByName, getCate1, getCate2, insertCate1, insertCate2, listCate1, listCate2, pickable,
   setCateOff, stoppedCateNote, usageOfCate,
 } from "@/lib/repo/masters";
 

@@ -12,7 +12,8 @@ import { deleteLine, getLine, insertLine, LINE_VER, updateLine, updateLineCells,
 import { paymentForLine } from "@/lib/repo/payments";
 import { fixLineCompany, lockLineForEdit } from "@/lib/repo/lineLock";
 import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/projects";
-import { CATE1_ETC, CATE2_ETC, CATE2_NONE, findCate2ByName, listCate1, stoppedCateNote } from "@/lib/repo/masters";
+import { CATE1_ETC, CATE2_NONE, isFreeCate2 } from "@/lib/cateRules";
+import { findCate2ByName, listCate1, stoppedCateNote } from "@/lib/repo/masters";
 import { audit } from "@/lib/audit";
 import { MAX_LINE } from "@/lib/money";
 
@@ -105,7 +106,6 @@ async function boundNote(proNum: number, nums: number[]): Promise<string> {
   return ` 이 줄이 묶인 페이먼트(P.NO ${[...hit].join(", ")})를 열면 금액 칸이 새 실행가로 다시 채워집니다. 확인하고 저장(승인요청)해야 요청 금액이 바뀝니다.`;
 }
 
-const FREE2 = [0, CATE2_ETC, CATE2_NONE];
 
 /** 새 줄 하나에 적은 값 (페이먼트 표 안의 새 줄). 소분류는 한 칸: 그 대분류의 소분류 이름과 같으면 그 소분류, 아니면 직접 적은 이름 */
 type RawNew = { cate1: unknown; cate1_text: unknown; cate2_text: unknown; price: unknown; qty: unknown; days: unknown; execute: unknown; company: unknown; remark: unknown };
@@ -197,7 +197,7 @@ async function readCate(line: Line, raw: RawCells, where: string): Promise<Chang
   if (hit) return { cate1, cate2: hit.NUM, cate1_text: "", cate2_text: "" };
   // 직접 적은 소분류: 원래 '기타'(107)로 적혀 있던 줄은 그 번호를 그대로 둔다
   const cur2 = Number(line.cate2_num ?? 0);
-  return { cate1, cate2: cate1 === Number(line.cate1_num ?? 0) && FREE2.includes(cur2) && cur2 ? cur2 : CATE2_NONE, cate1_text: "", cate2_text: t2 };
+  return { cate1, cate2: cate1 === Number(line.cate1_num ?? 0) && isFreeCate2(cur2) && cur2 ? cur2 : CATE2_NONE, cate1_text: "", cate2_text: t2 };
 }
 
 /** 표의 한 줄에 적은 값을 검사해 읽는다. DB 내용과 같으면 null (저장할 것이 없다) */

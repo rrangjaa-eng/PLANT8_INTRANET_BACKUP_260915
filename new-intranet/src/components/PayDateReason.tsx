@@ -1,4 +1,5 @@
 "use client";
+import { DATE_RANGE } from "@/lib/dates";
 import { useState } from "react";
 import { ReasonPick } from "./ReasonPick";
 
@@ -13,7 +14,7 @@ export function PayDateReason(props: { date: string; reason: string; options: re
   return (
     <>
       <label>지급희망일
-        <input type="date" name="pay_date" value={date} min="1990-01-01" max="2100-12-31" onChange={(e) => setDate(e.target.value)} />
+        <input type="date" name="pay_date" value={date} {...DATE_RANGE} onChange={(e) => setDate(e.target.value)} />
         {props.oddNote && <small className="muted">{props.oddNote}</small>}
       </label>
       {date && (

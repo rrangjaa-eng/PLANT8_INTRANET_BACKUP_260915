@@ -4,7 +4,7 @@ import { isMgmt, type Member } from "../roles";
 import { ceoTeamSql, seeProjectWhere } from "../roleSql";
 import { canEditCardUse, LINE_STATUS, projectLocked, type ProjectFlags } from "../rules";
 import { resolveCategory } from "./masters";
-import { cmpYmd, dotOf, isoOf, parseYmd } from "../dates";
+import { cmpYmd, dotOf, isoOf, parseYmd, yearInRange } from "../dates";
 import { looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 
 export type CardUse = {
@@ -292,7 +292,7 @@ export async function cardYearOptions(me: Member, thisYear: number, picked?: str
   const w = where({}, me);
   const list = await rows<{ y: string | null }>(
     `SELECT DISTINCT LEFT(TRIM(A.used_date), 4) y FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`, w.params);
-  const ok = (y: string) => /^\d{4}$/.test(y) && Number(y) >= 2000 && Number(y) <= 2100;
+  const ok = (y: string) => /^\d{4}$/.test(y) && yearInRange(Number(y));
   return [...new Set([...list.map((r) => r.y ?? ""), String(thisYear), picked ?? ""].filter(ok))].sort();
 }
 

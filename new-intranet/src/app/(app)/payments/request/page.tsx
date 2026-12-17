@@ -6,7 +6,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, withMsg } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { showDate, showDates, showStamp, toIso } from "@/lib/dates";
+import { DATE_RANGE, showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
 import { isOpenLine, lineStatusOf, parseQuoNums, paymentActions, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
@@ -289,7 +289,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
               <form action={savePayDue} className="due-edit">
                 <input type="hidden" name="num" value={existing.num} />
                 <input type="hidden" name="back" value={back} />
-                <label>지급예정일 <input type="date" name="due_date" defaultValue={due} min="1990-01-01" max="2100-12-31" /></label>
+                <label>지급예정일 <input type="date" name="due_date" defaultValue={due} {...DATE_RANGE} /></label>
                 <button className="btn small" type="submit">지급예정일 저장</button>
               </form>
             )}

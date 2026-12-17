@@ -1,4 +1,5 @@
 "use server";
+import { yearInRange } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { all, FormError, idOf, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
@@ -20,7 +21,7 @@ async function gate(): Promise<Member> {
 
 function yearOf(fd: FormData): number {
   const y = num(fd, "year");
-  if (y < 2000 || y > 2100) throw new FormError("년도를 다시 골라 주세요.");
+  if (!yearInRange(y)) throw new FormError("년도를 다시 골라 주세요.");
   return y;
 }
 

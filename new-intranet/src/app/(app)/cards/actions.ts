@@ -5,15 +5,16 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
 import { checkVer, firstTime, run } from "@/lib/action";
-import { dotOf, parseYmd } from "@/lib/dates";
+import { dotOf, eventDateOf, parseYmd } from "@/lib/dates";
 import { isMgmt, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
 import { CARD_VER, kindOf, deleteCardUse, getCardUse, insertCardUses, updateCardUse, type CardItem, type CardUseInput } from "@/lib/repo/cards";
-import { CATE1_ETC, listCards, stoppedCateNote } from "@/lib/repo/masters";
+import { listCards, stoppedCateNote } from "@/lib/repo/masters";
+import { CATE1_ETC } from "@/lib/cateRules";
 import { activeSubteams } from "@/lib/repo/members";
-import { eventDateOf, getProject } from "@/lib/repo/projects";
+import { getProject } from "@/lib/repo/projects";
 import { josa } from "@/lib/josa";
 
 /** 법인카드 사용 등록·수정 (옛 cardusedsubmit) */

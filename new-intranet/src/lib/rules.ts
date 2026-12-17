@@ -97,6 +97,28 @@ export function canDeleteProject(m: Member, p: ProjectFlags): boolean {
   return (p.writeid ?? "").trim() === m.neo_id && !yes(p.confirm_manager) && !yes(p.confirm_admin);
 }
 
+/** 승인요청이 올라갔거나 승인된 프로젝트 (담당·관리팀·대표 승인 칸 가운데 하나라도 Y) */
+export const projectRequested = (p: Pick<ProjectFlags, "confirm_manager" | "confirm_admin" | "confirm_ceo">) =>
+  yes(p.confirm_manager) || yes(p.confirm_admin) || yes(p.confirm_ceo);
+
+/** 프로젝트에 딸린 것의 수 (삭제 판단에 쓴다) */
+export type ProjectChildren = { lines: number; payments: number; cards: number; ledger: number };
+
+/**
+ * 프로젝트를 지울 수 없는 까닭. 지울 수 있으면 null.
+ * 목록의 삭제 단추(보이기)·서버 삭제(막기)·잠근 뒤 다시 보기가 모두 이 함수 하나를 쓴다.
+ * 지울 수 있으면 견적 줄은 함께 지운다(승인요청 전이라 줄만 있는 프로젝트). 승인요청 뒤에는 줄을 먼저 지워야 한다.
+ */
+export function projectDeleteBlock(m: Member, p: ProjectFlags, n: ProjectChildren): string | null {
+  if (!canDeleteProject(m, p)) return "삭제할 권한이 없습니다. 등록한 사람이 승인요청 전에만 지울 수 있습니다.";
+  // 관리팀이 적은 회계 원장 대조표가 함께 지워지므로, 적힌 프로젝트는 관리팀만 지운다
+  if (n.ledger > 0 && !isAdminTeam(m)) return "회계 원장 대조표에 적힌 프로젝트입니다. 지우면 대조표 값도 함께 지워지므로 관리팀만 삭제할 수 있습니다.";
+  if (n.payments || n.cards) return `페이먼트 ${n.payments}건, 법카 ${n.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`;
+  // 승인요청이 올라갔거나 승인된 프로젝트는 줄을 먼저 정리해야 한다 (승인된 견적이 한 번에 사라지지 않게)
+  if (n.lines && projectRequested(p)) return `승인요청했거나 승인된 프로젝트입니다. 견적 줄 ${n.lines}건을 먼저 지운 뒤 삭제해 주세요.`;
+  return null;
+}
+
 /** 관리팀·대표 승인이 나면 실행 견적이 잠긴다 */
 export const projectLocked = (p: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) => yes(p.confirm_admin) || yes(p.confirm_ceo);
 
@@ -131,7 +153,7 @@ export function lineStatusOf(l: LineState): string {
   return st === "" || st === "페이먼트" ? LINE_STATUS.registered : st;
 }
 /** 법인카드 사용 줄: 상태가 '법카사용'이거나 카드 사용 내역과 이어진 줄 (사용 내역이 지워진 옛 줄도 상태로 안다) */
-export const isCardLine = (l: LineState) => !!l.card_num || lineStatusOf(l) === LINE_STATUS.card;
+export const isCardLine = (l: LineState) => l.card_num != null || lineStatusOf(l) === LINE_STATUS.card;
 /** 아직 페이먼트로 올리지 않은 줄 ('페이먼트등록') */
 export const isOpenLine = (l: LineState) => !isCardLine(l) && lineStatusOf(l) === LINE_STATUS.registered;
 /** isOpenLine 의 SQL 짝 (a: 표 별칭, 예 "l.") */

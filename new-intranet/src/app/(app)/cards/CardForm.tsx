@@ -7,8 +7,8 @@ import { CARD_VER, type CardUse } from "@/lib/repo/cards";
 import { listCards, listCate1, listCate2, pickable } from "@/lib/repo/masters";
 import { activeSubteams } from "@/lib/repo/members";
 import { ProjectPick } from "@/components/ProjectPick";
-import { openProjectsFor, getProject, eventDateOf } from "@/lib/repo/projects";
-import { toIso } from "@/lib/dates";
+import { openProjectsFor, getProject } from "@/lib/repo/projects";
+import { DATE_RANGE, eventDateOf, toIso } from "@/lib/dates";
 import { verOf } from "@/lib/action";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { CardKind } from "@/components/CardKind";
@@ -85,7 +85,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
           ))}
           {!cards.length && <span className="muted">고를 수 있는 법인카드가 없습니다. 경영관리에 「보유 법인카드」 등록을 요청해 주세요.</span>}
         </fieldset>
-        <label>사용일 *<input type="date" name="used_date" defaultValue={toIso(c?.used_date)} required min="1990-01-01" max="2100-12-31" /></label>
+        <label>사용일 *<input type="date" name="used_date" defaultValue={toIso(c?.used_date)} required {...DATE_RANGE} /></label>
         <label>사용자 *<input name="used_name" defaultValue={c?.used_name ?? ""} required maxLength={45} /></label>
         <table className="wide entry">
           <thead><tr><th>#</th><th>업체</th><th className="n">금액</th><th>사용 내용</th></tr></thead>
