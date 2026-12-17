@@ -292,6 +292,23 @@ export const paymentEditable = (p: Pick<PaymentFlags, "REQ_MANAGER" | "REQ_ADMIN
 export const paymentRequestable = (p: Pick<PaymentFlags, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "PAY_STATUS"> | null) =>
   !!p && paymentEditable(p) && !yes(p.PAY_STATUS);
 
+/** 페이먼트 업체명 칸(QUOTATION_PAYMENT.com_name) 길이 */
+export const PAY_COMPANY_MAX = 45;
+
+/**
+ * 한 페이먼트로 묶을 줄 검사: 고른 줄의 업체명(저장된 값). 문제가 있으면 안내, 없으면 "".
+ * 줄 화면(창을 열기 전, 브라우저)·페이먼트 화면·저장이 모두 이 함수를 쓴다 (예전엔 세 곳에 따로 적어 조건이 어긋났다).
+ */
+export function groupPickProblem(companies: readonly (string | null | undefined)[]): string {
+  if (!companies.length)
+    return "묶을 줄을 먼저 골라 주세요. 표 맨 왼쪽 「선택」 칸을 체크한 뒤 「그룹페이먼트」를 누릅니다. 한 줄만 올릴 때는 그 줄 오른쪽의 「페이먼트등록」을 누릅니다.";
+  const names = [...new Set(companies.map((c) => (c ?? "").trim()))];
+  if (names.includes("")) return "업체명이 비어 있는 줄은 페이먼트를 올릴 수 없습니다. 표에서 업체명을 적고 저장한 뒤 다시 눌러 주세요.";
+  if (names.length > 1) return `「그룹페이먼트」는 업체명이 같은 줄끼리만 할 수 있습니다. 고른 줄의 업체: ${names.join(", ")}`;
+  if (names[0].length > PAY_COMPANY_MAX) return `업체명이 ${names[0].length}자입니다. 페이먼트에는 ${PAY_COMPANY_MAX}자까지 들어갑니다. 줄의 업체명을 줄여 주세요.`;
+  return "";
+}
+
 /** 그룹 지급요청: "2160,2161,2163" → [2160,2161,2163] */
 export function parseQuoNums(v: string | null | undefined): number[] {
   return String(v ?? "")

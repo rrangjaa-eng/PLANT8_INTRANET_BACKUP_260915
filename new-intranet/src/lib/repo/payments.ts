@@ -3,7 +3,7 @@ import { PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { isAdminTeam, isCeo, isMgmt, requestLevel, type Member } from "../roles";
 import { activeSql, leaderKeySql, seeProjectWhere } from "../roleSql";
-import { LINE_STATUS, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
+import { groupPickProblem, LINE_STATUS, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { setLineStatus, type Line } from "./lines";
 import { logApproval, toFilterOptions, type FilterOptions } from "./projects";
@@ -319,12 +319,9 @@ export async function savePayment(opts: {
     if (!lines.length || lines.length !== lineNums.length)
       throw new FormError("페이먼트로 올릴 줄을 찾을 수 없습니다. 그사이 줄이 지워졌을 수 있습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.");
     if (opts.lineSum !== undefined && execSum(lines) !== opts.lineSum) throw new LinesChanged(LINES_CHANGED);
-    const companies = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
-    if (companies.length !== 1 || !companies[0])
-      throw new FormError("「그룹페이먼트」는 업체명이 같은 줄끼리만 할 수 있습니다. 업체명이 빈 줄은 실행가·페이먼트 등록 화면에서 먼저 채워 주세요.");
-    const company = companies[0];
-    if (company.length > 45)
-      throw new FormError(`업체명이 ${company.length}자입니다. 페이먼트에는 45자까지 들어갑니다. 실행가·페이먼트 등록 화면에서 줄의 업체명을 줄여 주세요.`);
+    const why = groupPickProblem(lines.map((l) => l.quo_company));
+    if (why) throw new FormError(why);
+    const company = (lines[0].quo_company ?? "").trim();
     let id: number;
     if (existing) {
       const cur = await lockPayment(existing.num, c);

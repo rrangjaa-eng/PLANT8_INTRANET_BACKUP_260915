@@ -9,7 +9,7 @@ import { verOf } from "@/lib/action";
 import { showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { LINE_STATUS, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
+import { groupPickProblem, LINE_STATUS, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxCalcBy } from "@/lib/taxFormula";
 import { payGap, requestAmounts } from "@/lib/payAmount";
@@ -82,13 +82,8 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       const st = (l.pay_status ?? LINE_STATUS.registered).trim();
       if (st !== LINE_STATUS.registered && st !== "페이먼트") redirect(withMsg(linesPage, `고른 줄 가운데 페이먼트로 올릴 수 없는 줄(${st})이 있습니다.`, "error"));
     }
-    const names = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
-    if (names.includes(""))
-      redirect(withMsg(linesPage, projectLocked(p)
-        ? "업체명이 비어 있는 줄은 페이먼트를 올릴 수 없습니다. 관리팀·대표 승인이 끝난 프로젝트라 줄을 고칠 수 없습니다."
-        : "업체명이 비어 있는 줄은 페이먼트를 올릴 수 없습니다. 표에서 업체명을 적고 「일괄 저장」한 뒤 다시 눌러 주세요.", "error"));
-    if (names.length > 1) redirect(withMsg(linesPage, `「그룹페이먼트」는 업체명이 같은 줄끼리만 할 수 있습니다. 고른 줄의 업체: ${names.join(", ")}`, "error"));
-    if (names[0].length > 45) redirect(withMsg(linesPage, `업체명이 ${names[0].length}자입니다. 페이먼트에는 45자까지 들어갑니다. 줄의 업체명을 줄여 주세요.`, "error"));
+    const why = groupPickProblem(lines.map((l) => l.quo_company));
+    if (why) redirect(withMsg(linesPage, why + (projectLocked(p) && lines.some((l) => !(l.quo_company ?? "").trim()) ? " 관리팀·대표 승인이 끝난 프로젝트라 줄을 고칠 수 없습니다." : ""), "error"));
     if (lineNums.join(",").length > QUO_NUM_LEN) redirect(withMsg(linesPage, `한 페이먼트에 묶은 줄이 너무 많습니다(${lineNums.length}줄). 줄을 나눠 두 장으로 요청해 주세요.`, "error"));
   }
 

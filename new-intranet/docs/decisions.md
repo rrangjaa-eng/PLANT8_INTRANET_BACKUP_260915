@@ -146,3 +146,4 @@
 | 2026-12-17 | 결정 G1-06 | 공급가와 세액으로 계산한 지급금액이 적힌 지급금액과 다르면 서버가 저장을 막고 안내한다. 세금 식이 깨져 있으면 저장하지 않는다 | src/lib/taxFormula.ts, (app)/payments/actions.ts |
 | 2026-12-17 | 점검 G4-02·04 | 「지금 어느 결재를 기다리는가」를 rules.ts `paymentWaits`(SQL은 `paymentWaitsSql`) 하나로. 단추·결재 대기·목록 결재 구분·지급예정일 권한(`paymentDueEditable`)이 모두 쓴다 | src/lib/rules.ts, src/lib/repo/payments.ts |
 | 2026-12-17 | 점검 G4-03 | 결재 대기 페이먼트는 SQL에서 「내가 지금 승인할 수 있는 건」만 고른다(`mine`). 100건이 넘을 때 전부 다시 읽어 세던 일 없앰 | src/lib/repo/payments.ts, (app)/inbox/load.ts, tests/payment-scope.test.ts |
+| 2026-12-17 | 점검 G4-13 | 그룹페이먼트로 묶을 줄 검사는 rules.ts `groupPickProblem` 하나를 줄 화면(브라우저)·페이먼트 화면·저장이 함께 쓴다 | src/lib/rules.ts, src/components/Pop.tsx, (app)/payments/request/page.tsx, src/lib/repo/payments.ts |

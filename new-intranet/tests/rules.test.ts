@@ -274,3 +274,15 @@ describe("날짜·시간 표기 (대한민국 시간, 2026.11.25 19:40)", () => 
   });
 });
 
+
+describe("그룹페이먼트 묶음 검사 (2026-12-17 G4-13: 줄 화면·페이먼트 화면·저장이 같은 함수)", () => {
+  it("업체가 하나이고 비어 있지 않고 45자 안이면 통과", async () => {
+    const { groupPickProblem } = await import("@/lib/rules");
+    expect(groupPickProblem(["가나상사", " 가나상사 "])).toBe("");
+    expect(groupPickProblem([])).toContain("먼저 골라");
+    expect(groupPickProblem(["가나상사", ""])).toContain("비어 있는");
+    expect(groupPickProblem(["가나상사", undefined])).toContain("비어 있는");
+    expect(groupPickProblem(["가나상사", "다라"])).toContain("가나상사, 다라");
+    expect(groupPickProblem(["가".repeat(46)])).toContain("46자");
+  });
+});
