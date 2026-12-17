@@ -56,6 +56,36 @@ export function tidyAmount(raw: string, neg = false): string {
   return d ? minus + Number(d).toLocaleString("ko-KR") : minus;
 }
 
+/**
+ * 금액 칸에 한 글자 적거나 지운 뒤의 값과 커서 자리 (분야 A-01). 화면의 금액 칸은 모두 이것 하나로 쉼표를 다시 넣는다(components/AmountInput).
+ *   prev: 바꾸기 전 칸 값, raw·pos: 브라우저가 바꾼 칸 값과 커서 자리.
+ *   - 쉼표를 다시 넣어도 커서는 적던 숫자 바로 뒤에 남는다(예전엔 쉼표가 늘거나 줄면 커서가 맨 끝으로 튀었다: 「1,000」 가운데에 5 → 「15,000」 끝)
+ *   - 쉼표 하나만 지웠으면 그 옆 숫자를 지운다: 지우기(Backspace)는 앞 숫자, Delete 는 뒤 숫자(예전엔 쉼표가 다시 생겨 아무 일도 안 일어났다).
+ *     forward: Delete 키로 지웠는가(브라우저의 inputType 이 deleteContentForward)
+ *   - 금액으로 읽을 수 없는 글자는 적은 그대로, 커서도 그대로
+ */
+export function editAmount(prev: string, raw: string, pos: number, neg = false, forward = false): { value: string; caret: number } {
+  const keep = (ch: string) => /[0-9-]/.test(ch);
+  const bare = (s: string) => s.replace(/,/g, "");
+  if (raw.length === prev.length - 1 && bare(raw) === bare(prev) && prev[pos] === ",") {
+    // 쉼표만 지웠다: 그 옆 숫자를 지운다
+    if (forward) raw = raw.slice(0, pos) + raw.slice(pos + 1);
+    else if (pos > 0) {
+      raw = raw.slice(0, pos - 1) + raw.slice(pos);
+      pos -= 1;
+    }
+  }
+  const value = tidyAmount(raw, neg);
+  if (value === raw) return { value, caret: pos };
+  let want = [...raw.slice(0, pos)].filter(keep).length;
+  let caret = 0;
+  while (caret < value.length && want > 0) {
+    if (keep(value[caret])) want--;
+    caret++;
+  }
+  return { value, caret };
+}
+
 /** 저장할 때: 쉼표·공백과 끝의 '원'만 떼고 읽는다. 빈 칸은 null, 금액이 아니면 NaN */
 export function readAmount(raw: unknown): number | null {
   const s = String(raw ?? "").replace(/[,\s]/g, "").replace(/원$/, "");

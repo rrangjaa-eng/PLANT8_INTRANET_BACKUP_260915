@@ -11,7 +11,7 @@ import { listCode, shownName } from "@/lib/projectCode";
 import { findForLedger, LEDGER_FIND_MAX, ledgerSig, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
 import { projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
-import { MoneyInput } from "@/components/MoneyInput";
+import { MoneyInput } from "@/components/AmountInput";
 import { PrintButton } from "@/components/PrintButton";
 import { DelButton } from "@/components/DelButton";
 import { addLedger, removeLedger, saveLedgerAll } from "./actions";

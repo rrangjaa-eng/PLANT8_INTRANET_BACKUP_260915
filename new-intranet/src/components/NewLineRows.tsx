@@ -3,7 +3,8 @@ import { useContext, useEffect, useRef, useState, useTransition } from "react";
 import { fmtAmount } from "@/lib/money";
 import { useRouter, useSearchParams } from "next/navigation";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
-import { DIGITS, MINUS, onDigits, typed as n } from "./AmountFields";
+import { typed as n } from "./AmountFields";
+import { AmountInput } from "./AmountInput";
 import { Cates } from "./LineCells";
 import { NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
@@ -184,11 +185,11 @@ function NewRow({ form: f, pro, trRef, onGone, children }: { form: string; pro: 
       <td className="pick">
         <input className="cell in" form={f} name="n_cate2_text" value={v.t2} onChange={text("t2")} list={etc1 || !v.c1 ? undefined : `sub-${v.c1}`} maxLength={200} placeholder="소분류" title={v.t2 || "목록에서 고르거나 이름을 직접 적습니다"} aria-label="새 줄 소분류" />
       </td>
-      <td><input className="cell n in" form={f} name="n_price" value={v.price} onChange={onDigits(set("price"), true)} {...MINUS} aria-label="새 줄 단가" /></td>
-      <td className="few"><input className="cell n in" form={f} name="n_qty" value={v.qty} onChange={onDigits(set("qty"))} {...DIGITS} aria-label="새 줄 수량" /></td>
-      <td className="few"><input className="cell n in" form={f} name="n_days" value={v.days} onChange={onDigits(set("days"))} {...DIGITS} aria-label="새 줄 일수" /></td>
+      <td><AmountInput className="cell n in" form={f} name="n_price" value={v.price} onValue={set("price")} neg aria-label="새 줄 단가" /></td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="n_qty" value={v.qty} onValue={set("qty")} aria-label="새 줄 수량" /></td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="n_days" value={v.days} onValue={set("days")} aria-label="새 줄 일수" /></td>
       <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
-      <td><input className="cell n in" form={f} name="n_execute" value={v.exe} onChange={onDigits(set("exe"), true)} {...MINUS} aria-label="새 줄 실행가" /></td>
+      <td><AmountInput className="cell n in" form={f} name="n_execute" value={v.exe} onValue={set("exe")} neg aria-label="새 줄 실행가" /></td>
       <td><span className="cell n calc">{fmtAmount(expect - n(v.exe, true))}</span></td>
       <td><input className="cell in" form={f} name="n_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label="새 줄 업체명" /></td>
       <td><input className="cell in" form={f} name="n_remark" value={v.remark} onChange={text("remark")} maxLength={500} aria-label="새 줄 비고" /></td>

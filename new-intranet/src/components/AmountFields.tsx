@@ -1,16 +1,14 @@
 "use client";
 import { useState } from "react";
-import { amountInput, tidyAmount, typedAmount, fmtAmount } from "@/lib/money";
+import { typedAmount, fmtAmount } from "@/lib/money";
+import { AmountInput } from "./AmountInput";
 
 const init = (v: number | null | undefined, blank = "") => (v === null || v === undefined ? blank : fmtAmount(v));
 
 /**
- * 견적 줄의 숫자 칸. 읽는 규칙은 lib/money 한 곳에 있다.
- * 단가·실행가는 할인·환불 줄을 위해 마이너스를 받고(MINUS), 수량·일수는 0 이상만 받는다(DIGITS).
+ * 견적 줄의 숫자 칸은 AmountInput 하나로 만든다(읽는 규칙은 lib/money).
+ * 단가·실행가는 할인·환불 줄을 위해 마이너스를 받고(neg), 수량·일수는 0 이상만 받는다.
  */
-export const onDigits = (set: (s: string) => void, neg = false) => (e: React.ChangeEvent<HTMLInputElement>) => set(tidyAmount(e.target.value, neg));
-export const DIGITS = amountInput(false);
-export const MINUS = amountInput(true);
 /** 미리보기 계산용: 읽을 수 없는 글자가 있으면 0으로 본다(저장은 막힌다) */
 export const typed = (s: string, neg = false) => typedAmount(s, neg) || 0;
 const n = typed;
@@ -34,13 +32,13 @@ export function AmountFields(props: {
   const benefit = expect - n(exe, true);
   const req = !props.optional;
   const cells = [
-    { label: "단가", el: <input className="num" name="price" value={price} onChange={onDigits(setPrice, true)} size={11} required={req} {...MINUS} aria-label={props.bare ? "단가" : undefined} /> },
-    { label: "수량", el: <input className="num" name="qty" value={qty} onChange={onDigits(setQty)} size={5} required={req} {...DIGITS} aria-label={props.bare ? "수량" : undefined} /> },
-    { label: "일수", el: <input className="num" name="days" value={days} onChange={onDigits(setDays)} size={4} required={req} {...DIGITS} aria-label={props.bare ? "일수" : undefined} /> },
+    { label: "단가", el: <AmountInput name="price" value={price} onValue={setPrice} neg size={11} required={req} aria-label={props.bare ? "단가" : undefined} /> },
+    { label: "수량", el: <AmountInput name="qty" value={qty} onValue={setQty} size={5} required={req} aria-label={props.bare ? "수량" : undefined} /> },
+    { label: "일수", el: <AmountInput name="days" value={days} onValue={setDays} size={4} required={req} aria-label={props.bare ? "일수" : undefined} /> },
     { label: "견적가", el: <input className="num calc" value={fmtAmount(expect)} readOnly tabIndex={-1} size={12} aria-label={props.bare ? "견적가" : undefined} /> },
     ...(props.withExecute
       ? [
-          { label: "실행가", el: <input className="num" name="execute" value={exe} onChange={onDigits(setExe, true)} size={12} {...MINUS} aria-label={props.bare ? "실행가" : undefined} /> },
+          { label: "실행가", el: <AmountInput name="execute" value={exe} onValue={setExe} neg size={12} aria-label={props.bare ? "실행가" : undefined} /> },
           { label: "차익", el: <input className="num calc" value={fmtAmount(benefit)} readOnly tabIndex={-1} size={12} aria-label={props.bare ? "차익" : undefined} /> },
         ]
       : []),

@@ -9,7 +9,7 @@ import { listCode } from "@/lib/projectCode";
 import { DATE_RANGE, splitProjectDate, toIso } from "@/lib/dates";
 import { verOf } from "@/lib/action";
 import { listClients } from "@/lib/repo/masters";
-import { MoneyInput } from "@/components/MoneyInput";
+import { MoneyInput } from "@/components/AmountInput";
 import { InvoiceRows } from "@/components/InvoiceRows";
 import { Once } from "@/components/Once";
 import { saveProject } from "./actions";
