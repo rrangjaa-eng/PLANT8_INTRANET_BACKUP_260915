@@ -46,9 +46,9 @@ describe("받을 계좌 견주기 규칙 (matchAccount, 2026-12-17 결정: 은�
     expect(matchAccount({ bank: "국민", account: "111-22-333", holder: "홍길동" }, [])).toBe("differs");
     expect(matchAccount({ bank: "국민", account: "", holder: "홍길동" }, reg)).toBeNull();
   });
-  it("예전 한 칸을 나눌 때 은행을 못 찾은 값(빈 은행)은 번호만 견준다", () => {
-    expect(matchAccount({ bank: "", account: "111-22-333", holder: "홍길동" }, reg)).toBe("same");
-    expect(matchAccount({ bank: "국민", account: "111-22-333", holder: "홍길동" }, [{ ...reg[0], bank: "" }])).toBe("same");
+  it("은행이 빈 쪽이 있으면 같은 계좌로 보지 않는다(은행+번호가 둘 다 같아야 같음)", () => {
+    expect(matchAccount({ bank: "", account: "111-22-333", holder: "홍길동" }, reg)).toBe("differs");
+    expect(matchAccount({ bank: "신한", account: "111-22-333", holder: "홍길동" }, [{ ...reg[0], bank: "" }])).toBe("differs");
   });
 });
 

@@ -6,7 +6,8 @@ import { createHash } from "node:crypto";
 export function verOf(row: object | null | undefined, keys: string[]): string {
   if (!row) return "";
   const r = row as Record<string, unknown>;
-  const s = keys.map((k) => String(r[k] ?? "")).join("\u0001");
+  // 값마다 따로 적는다(JSON 배열). 구분 글자로 이어 붙이면 값 안에 같은 글자를 넣어 다른 내용을 같은 지문으로 만들 수 있었다 (12-17 검토)
+  const s = JSON.stringify(keys.map((k) => (r[k] === null || r[k] === undefined ? "" : String(r[k]))));
   return createHash("sha1").update(s).digest("hex").slice(0, 16);
 }
 

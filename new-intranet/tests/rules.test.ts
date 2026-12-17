@@ -104,6 +104,11 @@ describe("지급요청", () => {
     expect(requestTransition(leader, "lead")).toMatchObject({ REQ_MANAGER: "Y", REQ_ADMIN: "N", lineStatus: "팀장승인" });
     expect(requestTransition(admin, null)).toMatchObject({ REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" });
     expect(requestTransition(ceo, null)).toMatchObject({ REQ_CEO: "Y", lineStatus: "대표승인" });
+    // 팀장 역할이 남아 있어도 지금 팀장이 아니거나(다른 사람이 팀장) 로그인이 막혔으면 팀장 단계를 자동 통과하지 않는다
+    expect(requestTransition(leader, "other")).toMatchObject({ REQ_MANAGER: "N", REQ_MANAGER_ID: "other" });
+    expect(requestTransition(leader, null)).toMatchObject({ REQ_MANAGER: "N", REQ_MANAGER_ID: null });
+    expect(requestTransition({ ...leader, neo_auth: 0 }, "lead", admin)).toMatchObject({ REQ_MANAGER: "N", REQ_MANAGER_ID: "lead" });
+    expect(requestTransition({ ...admin, neo_auth: 0 }, "x", admin)).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N" });
   });
   it("결재 버튼", () => {
     expect(paymentActions(leader, pay({}))).toEqual(["leaderApprove", "leaderReject"]);

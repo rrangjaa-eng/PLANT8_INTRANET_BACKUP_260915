@@ -287,6 +287,13 @@ describe("업무 흐름 (로컬 DB)", () => {
 
     // 프로젝트 승인·취소. 승인 단추는 화면을 열 때의 「본 내용」 지문(프로젝트 + 견적 줄)을 보낸다
     const proSeen = async () => (await projectSeen([(await getProject(proNum))!])).get(proNum)!;
+    // 목록이 보여 준 합계가 지문을 만든 줄과 다르면(그사이 줄이 바뀜) 지문을 내주지 않는다
+    const row = (await getProject(proNum))!;
+    const sums = await lineSums(proNum);
+    expect((await projectSeen([{ ...row, expect_total: sums.expect, execute_total: sums.execute }])).get(proNum)).toBe(await proSeen());
+    expect((await projectSeen([{ ...row, expect_total: sums.expect + 1, execute_total: sums.execute }])).get(proNum)).toBe("");
+    // 팀장이 담당자라 승인요청과 함께 팀장 승인까지 할 때도 본 내용 지문을 본다
+    await expect(setProjectFlag(proNum, "manager", lead, true, "")).rejects.toThrow(/견적이 바뀌었습니다/);
     expect(await setProjectFlag(proNum, "manager", staff)).toBe(true);
     expect(await setProjectFlag(proNum, "manager", staff)).toBe(false);
     // 앞 단계(팀장 승인)가 없으면 관리팀 승인은 들어가지 않는다

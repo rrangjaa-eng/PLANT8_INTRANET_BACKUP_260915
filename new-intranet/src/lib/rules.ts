@@ -334,9 +334,12 @@ const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
  * m 은 지급요청서 작성자, actor 는 버튼을 누른 사람. 둘 중 낮은 등급까지만 자동 통과한다.
  *  - 관리팀·대표가 직원 건을 대신 요청해도 팀장 결재를 건너뛰지 않는다(작성자가 낮다).
  *  - 관리팀이 대표가 쓴 초안을 대신 요청해도 대표 승인까지 끝나지 않는다(누른 사람이 낮다).
+ *  - 작성자가 팀장 단계를 자동 통과하는 것은 작성자가 지금 그 팀의 팀장(teamLeaderId, 로그인할 수 있는 사람)일 때뿐이다.
+ *    로그인이 막힌 작성자는 어느 단계도 자동 통과하지 않는다 (2026-12-17 X-04 검토: 내려간·막힌 팀장 이름으로 팀장 승인이 적히던 것)
  */
 export function requestTransition(m: Member, teamLeaderId: string | null, actor: Member = m) {
-  const lv = LEVELS[Math.min(LEVELS.indexOf(requestLevel(m)), actor.neo_id === m.neo_id ? 3 : LEVELS.indexOf(requestLevel(actor)))];
+  const own = m.neo_auth === 0 ? "staff" : requestLevel(m) === "leader" && m.neo_id !== teamLeaderId ? "staff" : requestLevel(m);
+  const lv = LEVELS[Math.min(LEVELS.indexOf(own), actor.neo_id === m.neo_id ? 3 : LEVELS.indexOf(requestLevel(actor)))];
   if (lv === "ceo")
     return { REQ_MANAGER: "Y", REQ_MANAGER_ID: m.neo_id, REQ_ADMIN: "Y", REQ_CEO: "Y", lineStatus: LINE_STATUS.ceo };
   if (lv === "admin")

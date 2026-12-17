@@ -114,7 +114,7 @@ export const accountComplete = (a: Partial<Account> | null | undefined) => !!(a 
  *  - "holder": 은행+계좌번호는 같은데 예금주만 다르다 → 「예금주 다름」
  *  - "differs": 은행+계좌번호가 같은 등록 계좌가 없다 → 「등록 계좌와 다름」
  *  - null: 받을 계좌번호가 비어 견줄 수 없다
- * 계좌번호는 숫자만, 은행은 표준 이름(normalizeBank)으로 견준다. 예전 한 칸을 나눌 때 은행을 못 찾은 값(빈 은행)은 은행을 모른다고 보고 번호만 견준다.
+ * 계좌번호는 숫자만, 은행은 표준 이름(normalizeBank)으로 견준다. 은행이 비어 있는 쪽이 있으면 같은 계좌로 보지 않는다(은행+번호가 둘 다 같아야 같음).
  * 예금주는 띄어쓰기를 빼고 견준다. 둘 다 표시만 하고 승인은 막지 않는다. 화면·목록·결재 대기 모두 이 함수 하나로 판단한다.
  */
 export type AccountMatch = "same" | "holder" | "differs";
@@ -124,11 +124,7 @@ export function matchAccount(acc: Account, registered: Account[]): AccountMatch 
   if (!no) return null;
   const bank = normalizeBank(acc.bank);
   const holder = (s: string) => s.replace(/\s+/g, "");
-  const sameNo = registered.filter((r) => {
-    if (digits(r.account) !== no) return false;
-    const rb = normalizeBank(r.bank);
-    return !bank || !rb || rb === bank;
-  });
+  const sameNo = registered.filter((r) => digits(r.account) === no && !!bank && normalizeBank(r.bank) === bank);
   if (!sameNo.length) return "differs";
   return sameNo.some((r) => holder(r.holder) === holder(acc.holder)) ? "same" : "holder";
 }

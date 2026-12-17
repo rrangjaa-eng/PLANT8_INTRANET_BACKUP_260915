@@ -189,16 +189,24 @@ export const PROJECT_VER = [
  * 예전엔 팀장이 화면을 연 뒤 직원이 견적을 고쳐도, 아직 팀장 승인이 없던 때라 풀릴 승인이 없어 고친 견적이 그대로 승인됐다).
  */
 const PROJECT_BODY = PROJECT_VER.filter((k) => !k.startsWith("confirm_"));
-const LINE_BODY = ["num", ...LINE_VER.filter((k) => k !== "pay_status")];
-export async function projectSeen(projects: ({ pro_num: number } & object)[], db: Db = pool()): Promise<Map<number, string>> {
+const LINE_BODY = ["num", "quo_expect", ...LINE_VER.filter((k) => k !== "pay_status")];
+export async function projectSeen(projects: ({ pro_num: number; expect_total?: number | string; execute_total?: number | string } & object)[], db: Db = pool()): Promise<Map<number, string>> {
   const out = new Map<number, string>();
   if (!projects.length) return out;
   const nums = projects.map((p) => Number(p.pro_num));
   const lines = await rows<Record<string, unknown> & { pro_num: number }>(
     `SELECT pro_num, ${LINE_BODY.join(", ")} FROM QUOTATION_LINE WHERE pro_num IN (${nums.map(() => "?").join(",")}) ORDER BY pro_num, num`, nums, db);
   for (const p of projects) {
-    const mine = lines.filter((l) => Number(l.pro_num) === Number(p.pro_num)).map((l) => verOf(l, LINE_BODY));
-    out.set(Number(p.pro_num), verJoin([verOf(p, PROJECT_BODY), ...mine]));
+    const own = lines.filter((l) => Number(l.pro_num) === Number(p.pro_num));
+    // 목록 행이 보여 준 견적·실행 합계(listProjects 가 따로 읽음)가 지문을 만든 줄과 다르면, 그사이 줄이 바뀐 것이다.
+    // 화면에 보인 금액과 다른 내용으로 지문을 내주지 않는다(빈 지문 → 승인하면 다시 불러오라고 안내)
+    const shown = p as { expect_total?: unknown; execute_total?: unknown };
+    const sum = (k: string) => own.reduce((n, l) => n + Number(l[k] ?? 0), 0);
+    if (shown.expect_total !== undefined && (Number(shown.expect_total) !== sum("quo_expect") || Number(shown.execute_total) !== sum("quo_execute"))) {
+      out.set(Number(p.pro_num), "");
+      continue;
+    }
+    out.set(Number(p.pro_num), verJoin([verOf(p, PROJECT_BODY), ...own.map((l) => verOf(l, LINE_BODY))]));
   }
   return out;
 }
@@ -482,11 +490,12 @@ const BEFORE: Record<keyof typeof FLAG, string> = {
 /**
  * 프로젝트 승인 한 단계. seen: 승인 단추가 보낸 지문(projectSeen). 팀장·관리팀·대표 승인은 프로젝트 행을 잠근 뒤(견적 줄을 고칠 때도 이 행을 잠근다)
  * 지금 내용이 결재자가 본 것과 같을 때만 받는다. 승인요청(manager)은 담당자 자신의 내용이라 보지 않는다.
+ * 다만 팀장이 담당자라 승인요청과 함께 팀장 승인까지 하는 때(alsoLeader)는 팀장 승인이므로 본다.
  */
 export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, alsoLeader = false, seen = ""): Promise<boolean> {
   return tx(async (c) => {
     const col = FLAG[step];
-    if (step !== "manager") {
+    if (step !== "manager" || alsoLeader) {
       const cur = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
       if (!cur) return false;
       if (!sameVer(seen, (await projectSeen([cur], c)).get(proNum) ?? ""))
