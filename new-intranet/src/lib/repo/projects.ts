@@ -8,6 +8,7 @@ import { audit } from "../audit";
 import { yearList } from "../settingsRules";
 import { cmpYmd, parseYmd, dotOf, isoOf, eventDateOf } from "../dates";
 import { FormError } from "../form";
+import { notYesSql, yes, yesSql } from "../flags";
 import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 import { invoiceRecord, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
@@ -79,10 +80,11 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   if (f.po_number) (w.push(`${a}po_number LIKE ?`), p.push(likeOf(f.po_number)));
   if (f.invoice === "발행") w.push(`${a}invoice_price > 0`);
   else if (f.invoice === "미발행") w.push(`(${a}invoice_price = 0 OR ${a}invoice_price IS NULL)`);
-  const no = (c: string) => `(${a}${c} IS NULL OR ${a}${c} <> 'Y')`;
-  if (f.confirm === "K") w.push(`(${a}confirm_manager = 'Y' AND ${no("confirm_kuckjang")} AND ${no("confirm_admin")})`);
-  else if (f.confirm === "A") w.push(`(${a}confirm_manager = 'Y' AND ${no("confirm_admin")})`);
-  else if (f.confirm === "Y") w.push(`(${a}confirm_admin = 'Y' AND ${no("confirm_ceo")})`);
+  const ok = (c: string) => yesSql(`${a}${c}`);
+  const no = (c: string) => notYesSql(`${a}${c}`);
+  if (f.confirm === "K") w.push(`(${ok("confirm_manager")} AND ${no("confirm_kuckjang")} AND ${no("confirm_admin")})`);
+  else if (f.confirm === "A") w.push(`(${ok("confirm_manager")} AND ${no("confirm_admin")})`);
+  else if (f.confirm === "Y") w.push(`(${ok("confirm_admin")} AND ${no("confirm_ceo")})`);
   // 시작일·종료일 한쪽만 넣어도 검색된다
   const [from, to] = orderRange(parseYmd(f.start_date), parseYmd(f.end_date), cmpYmd);
   if (from) (w.push(`${a}project_edate >= ?`), p.push(isoOf(from)));
@@ -124,10 +126,10 @@ export const PROJECT_SORT: Record<string, string> = {
   // 화면의 수익률과 같은 식 (손해는 음수, 견적 0은 빈 값이라 맨 뒤). 소수 넷째 자리에서 잘리지 않게 실수로 나눈다
   rate: "CASE WHEN COALESCE(s.expect_total, 0) > 0 THEN (s.expect_total - COALESCE(s.execute_total, 0)) / CAST(s.expect_total AS DOUBLE) END",
   // 승인 칸: 오름차순이면 미승인이 먼저
-  manager: "CASE WHEN p.confirm_manager = 'Y' THEN 1 ELSE 0 END",
-  leader: "CASE WHEN p.confirm_kuckjang = 'Y' THEN 1 ELSE 0 END",
-  admin: "CASE WHEN p.confirm_admin = 'Y' THEN 1 ELSE 0 END",
-  ceo: "CASE WHEN p.confirm_ceo = 'Y' THEN 1 ELSE 0 END",
+  manager: `CASE WHEN ${yesSql("p.confirm_manager")} THEN 1 ELSE 0 END`,
+  leader: `CASE WHEN ${yesSql("p.confirm_kuckjang")} THEN 1 ELSE 0 END`,
+  admin: `CASE WHEN ${yesSql("p.confirm_admin")} THEN 1 ELSE 0 END`,
+  ceo: `CASE WHEN ${yesSql("p.confirm_ceo")} THEN 1 ELSE 0 END`,
 };
 
 export async function listProjects(f: ProjectFilter, m: Member, offset: number, limit: number, sort?: Sort) {
@@ -154,7 +156,7 @@ export type Totals = { invoice: number; quotation: number; expect: number; execu
 /** 목록 아래 합계 두 줄: 검색 조건 전체 / 관리팀 승인 끝난 것만 */
 export async function projectTotals(f: ProjectFilter, m: Member, adminOnly: boolean): Promise<Totals> {
   const w = where(f, m, "p");
-  const extra = adminOnly ? " AND p.confirm_admin = 'Y'" : "";
+  const extra = adminOnly ? ` AND ${yesSql("p.confirm_admin")}` : "";
   const a = await one<{ invoice: number; quotation: number }>(
     `SELECT COALESCE(SUM(p.invoice_price),0) invoice, COALESCE(SUM(p.project_quotation),0) quotation
      FROM fone_project p WHERE ${w.sql}${extra}`,
@@ -446,9 +448,9 @@ const FLAG = { manager: "confirm_manager", leader: "confirm_kuckjang", admin: "c
 /** 각 승인이 서려면 앞 단계가 어떠해야 하는가 (rules.projectActions 와 같은 조건) */
 const BEFORE: Record<keyof typeof FLAG, string> = {
   manager: "",
-  leader: "AND confirm_manager = 'Y' AND COALESCE(confirm_admin, '') <> 'Y'",
-  admin: "AND confirm_manager = 'Y' AND confirm_kuckjang = 'Y'",
-  ceo: "AND confirm_admin = 'Y'",
+  leader: `AND ${yesSql("confirm_manager")} AND ${notYesSql("confirm_admin")}`,
+  admin: `AND ${yesSql("confirm_manager")} AND ${yesSql("confirm_kuckjang")}`,
+  ceo: `AND ${yesSql("confirm_admin")}`,
 };
 
 /**
@@ -459,7 +461,7 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
   return tx(async (c) => {
     const col = FLAG[step];
     // 앞 단계가 그대로일 때만 (대표 승인 취소·내용 수정으로 앞 단계가 풀린 순간에 들어온 승인은 받지 않는다)
-    const r = await exec(`UPDATE fone_project SET ${col} = 'Y' WHERE pro_num = ? AND (${col} IS NULL OR ${col} <> 'Y') ${BEFORE[step]}`, [proNum], c);
+    const r = await exec(`UPDATE fone_project SET ${col} = 'Y' WHERE pro_num = ? AND ${notYesSql(col)} ${BEFORE[step]}`, [proNum], c);
     if (!r.affectedRows) return false;
     await logApproval("project", proNum, proNum, step, actor, "", c);
     if (alsoLeader) {
@@ -481,7 +483,7 @@ export async function lockOpenProject(proNum: number, db: Db): Promise<void> {
     db,
   );
   if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
-  if ((p.confirm_admin ?? "").trim() === "Y" || (p.confirm_ceo ?? "").trim() === "Y")
+  if (yes(p.confirm_admin) || yes(p.confirm_ceo))
     throw new FormError("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
 }
 
@@ -494,8 +496,8 @@ export async function lockOpenProject(proNum: number, db: Db): Promise<void> {
 export async function reopenLeaderReview(proNum: number, actor: Member, what: string, db: Db): Promise<boolean> {
   const r = await exec(
     `UPDATE fone_project SET confirm_kuckjang = 'N'
-      WHERE pro_num = ? AND confirm_manager = 'Y' AND confirm_kuckjang = 'Y'
-        AND COALESCE(confirm_admin, '') <> 'Y' AND COALESCE(confirm_ceo, '') <> 'Y'`,
+      WHERE pro_num = ? AND ${yesSql("confirm_manager")} AND ${yesSql("confirm_kuckjang")}
+        AND ${notYesSql("confirm_admin")} AND ${notYesSql("confirm_ceo")}`,
     [proNum],
     db,
   );
@@ -510,7 +512,7 @@ export const REOPEN_NOTE = " 팀장 승인 뒤 내용이 바뀌어 팀장 승인
 export async function resetProjectFlags(proNum: number, actor: Member, reason = ""): Promise<boolean> {
   return tx(async (c) => {
     const r = await exec(
-      "UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ? AND confirm_ceo = 'Y'",
+      `UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ? AND ${yesSql("confirm_ceo")}`,
       [proNum],
       c,
     );
@@ -592,7 +594,7 @@ export async function openProjectsFor(m: Member) {
   const w = where({}, m, "p");
   return rows<Pick<Project, "pro_num" | "project_name" | "project_date" | "project_edate">>(
     `SELECT p.pro_num, p.project_name, p.project_date, p.project_edate FROM fone_project p
-     WHERE ${w.sql} AND (p.confirm_admin = 'N' OR p.confirm_admin IS NULL) ORDER BY p.pro_num DESC LIMIT 500`,
+     WHERE ${w.sql} AND ${notYesSql("p.confirm_admin")} ORDER BY p.pro_num DESC LIMIT 500`,
     w.params,
   );
 }

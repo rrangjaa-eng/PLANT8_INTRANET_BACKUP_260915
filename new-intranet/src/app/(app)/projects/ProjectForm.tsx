@@ -38,7 +38,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   // 팀 선택 칸: 지금 직원이 있는 팀만 (없는 팀을 골라 아무도 못 보는 프로젝트가 생기지 않게)
   const order = allSubteamsOf(await getSettings());
   const teams = [...new Set([...active, p?.subteam ?? ""].filter(Boolean))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
-  const myTeam = p ? `${p.team ?? ""} · ${p.subteam ?? ""}` : `${me.neo_team ?? ""} · ${me.neo_subteam ?? ""}`;
+  const myTeam = p ? `${p.team ?? ""} · ${p.subteam ?? ""}` : `${teamOfSubteam(me.neo_subteam)} · ${me.neo_subteam ?? ""}`;
   // 계산서 발행 칸의 합계·미발행과 이월 (경영관리만 본다. 이월 단추는 관리팀만)
   const [carry, sums] = p && mgmt ? await Promise.all([getCarry(p.pro_num), lineSums(p.pro_num)]) : [undefined, { expect: 0, execute: 0 }];
   // 프로젝트의 해는 목록과 같은 기준: 행사일이 없으면 번호 앞 두 자리의 해

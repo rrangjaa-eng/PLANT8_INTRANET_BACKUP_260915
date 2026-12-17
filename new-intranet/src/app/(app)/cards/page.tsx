@@ -123,7 +123,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
           </thead>
           <tbody>
             {list.map((c, i) => {
-              const flags = c.event_num ? { writeid: null, confirm_manager: c.confirm_manager, confirm_kuckjang: c.confirm_kuckjang, confirm_admin: c.confirm_admin, confirm_ceo: c.confirm_ceo } : null;
+              const flags = c.project_num != null ? { writeid: null, subteam: c.project_subteam, common_project: c.project_common, confirm_manager: c.confirm_manager, confirm_kuckjang: c.confirm_kuckjang, confirm_admin: c.confirm_admin, confirm_ceo: c.confirm_ceo } : null;
               const canEdit = canEditCardUse(me, c, flags);
               return (
                 <tr key={c.num}>

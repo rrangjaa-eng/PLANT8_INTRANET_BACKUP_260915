@@ -3,7 +3,7 @@
  * 옛 인트라넷은 이 값들을 코드에 적어 두어(common.php의 TEAMARR·fone_admin_name, 목록 화면의 2025~2029 등)
  * 바꾸려면 개발자가 필요했다. 새 시스템은 app_setting 표에 두고 경영관리가 화면에서 바꾼다.
  */
-import { MGMT_SUBTEAMS, SUBTEAMS } from "./roles";
+import { MGMT_SUBTEAMS, MGMT_TEAM, PLAN_TEAM, ROLE_ADMIN, ROLE_CEO, SUBTEAMS } from "./roles";
 import { DEFAULT_PAY_DATE_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
 import { checkTaxRules, defaultRuleFor, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
 import { josa } from "./josa";
@@ -87,6 +87,12 @@ export const DEFAULTS: Settings = {
   siteName: "PLANT8",
   siteShort: "P8",
 };
+
+/** 숫자 설정 가운데 빈칸이면 기본값을 쓰는 키. 빈칸은 저장된 값을 지우는 것으로 적는다(-1 같은 표시값을 쓰지 않는다) */
+export const NUMBER_DEFAULT_KEYS = new Set<keyof Settings>(["sessionHours", "passMin", "perProjects", "perPayments", "perCards", "perPartners", "perAudit"]);
+type NumberDefaultKey = "sessionHours" | "passMin" | "perProjects" | "perPayments" | "perCards" | "perPartners" | "perAudit";
+/** 저장할 설정. 빈칸 기본값 키는 null(= 기본값으로 돌림)도 받는다 */
+export type SettingsPatch = Partial<Omit<Settings, NumberDefaultKey>> & Partial<Record<NumberDefaultKey, number | null>>;
 
 /** 화면에 값을 되돌려 보여 주지 않고, 변경 기록에도 남기지 않는 키 */
 export const SECRET_KEYS = new Set(["smtpPass"]);
@@ -195,7 +201,7 @@ export function linesOf(v: string): string[] {
 }
 
 /** 팀 이름으로 쓸 수 없는 말: 대표·관리팀은 고정 팀이고 admin·ceo는 결재 역할 값이다 */
-const RESERVED_TEAM = new Set<string>([...MGMT_SUBTEAMS, "경영관리", "기획실", "admin", "ceo", "common"]);
+const RESERVED_TEAM = new Set<string>([...MGMT_SUBTEAMS, MGMT_TEAM, PLAN_TEAM, ROLE_ADMIN, ROLE_CEO, "common"]);
 
 /** 팀 목록 검사. 문제가 있으면 안내 문구, 없으면 "" */
 export function checkTeams(teams: string[]): string {

@@ -10,6 +10,7 @@
 - **S·Y·R·V-xx**: 2026-12-10 해·설정 점검.
 - **A·B·C·D·E-xx, ⑨**: 2026-12-16 AI 슬롭 점검.
 - **검토 12-16**: 2026-12-16 코덱스 검토 반영.
+- **G1~G7-xx**: 2026-12-17 증상만 덮은 코드 전수조사(땜빵 점검).
 - 2026-11-26에 있었던 권한 전수조사와 검색 전수조사는 시험 머리 주석에만 이름이 남아 있었다. 번호는 없었다.
 
 경로는 `new-intranet/` 기준이다. `(app)/`는 `src/app/(app)/`를 줄인 것이다.
@@ -100,7 +101,7 @@
 | 2026-12-16 | B-02 | 페이먼트에 함께 저장할 것(계좌 등)은 같은 트랜잭션에 넣는다 | src/lib/repo/payments.ts, tests/db-flow.test.ts |
 | 2026-12-16 | B-03 | 줄의 매출이익은 한 값만 쓴다 | src/lib/rules.ts |
 | 2026-12-16 | B-04 | 업체·카드·분류 이름을 바꿔도 승인된 줄은 건드리지 않는다 | src/lib/repo/masters.ts |
-| 2026-12-16 | B-06 | 자기 건 자동 통과는 결재 역할이 자기 팀 것일 때만 된다 | src/lib/roles.ts |
+| 2026-12-16 | B-06 | ~~자기 건 자동 통과는 결재 역할이 자기 팀 것일 때만 된다~~ (12-17 결정으로 바뀜: 권한은 '팀' 칸 하나로 판단) | src/lib/roles.ts |
 | 2026-12-16 | B-07 | 세금 식이 지급 금액을 음수로 만들면 거른다. 공급가가 음수여도 세금을 셈한다 | src/lib/taxFormula.ts |
 | 2026-12-16 | B-08 | 묶인 줄이 지워졌으면 합계를 내지 않는다 | src/lib/repo/payments.ts |
 | 2026-12-16 | B-09 | 법카 사용을 고칠 때도 지울 때와 같은 잠금을 건다 | src/lib/rules.ts |
@@ -129,7 +130,7 @@
 | 2026-12-16 | 검토 12-16 | 결재 대기 휴대폰 카드에도 지급예정일을 보인다 | (app)/inbox/parts.tsx |
 | 2026-12-16 | 검토 12-16 | 트랜잭션 안에서 읽는 설정은 그 연결을 쓴다(연결 묶음이 바닥나지 않게) | src/lib/settings.ts |
 | 2026-12-16 | 검토 12-16 | 목록 SQL도 앞뒤 공백과 NULL을 빈 값으로 맞춰 견준다 | src/lib/roleSql.ts |
-| 2026-12-16 | 검토 12-16 | 다른 팀 팀장으로 지정된 사람은 그 팀 결재를 계속 한다. 막는 것은 자기 건 자동 통과뿐이다 | src/lib/roles.ts |
+| 2026-12-16 | 검토 12-16 | ~~다른 팀 팀장으로 지정된 사람은 그 팀 결재를 계속 한다. 막는 것은 자기 건 자동 통과뿐이다~~ (12-17 결정으로 바뀜: 팀장은 자기 팀에서만 팀장이다) | src/lib/roles.ts |
 | 2026-12-16 | 검토 12-16 | 멈춘 전환을 다시 예약했다가 취소하거나 실패해도 「멈춤」을 유지한다 | src/lib/cutover.ts |
 | 2026-12-16 | 검토 12-16 | 예전 인트라넷이 업체 계좌를 바꿨으면 나눠 둔 값이 낡은 것으로 보고 다시 나눈다 | src/lib/repo/accounts.ts, scripts/sync-job.ts, tests/cutover-account.test.ts |
 | 2026-12-16 | 검토 12-16 | 팀이 비었으면 팀장이 없는 것으로 본다 | src/lib/repo/payments.ts, src/lib/repo/members.ts |
@@ -140,6 +141,18 @@
 | 2026-12-16 | 검토 12-16 | 가져오기 작업: 예약 집기, 빈 기준 DB 다시 만들기, 번들에서 바로 끝나던 문제 | scripts/sync-job.ts, tests/sync-bundle.test.ts |
 | 2026-12-16 | 검토 12-16 | "use server" 파일은 이름과 상관없이 모두 권한 시험에 넣는다 | tests/page-guard.test.ts |
 | 2026-12-16 | 검토 12-16 | DB가 이미 있으면 처음 설치로 보지 않고 멈춘다 | deploy/setup-gcp.sh |
+| 2026-12-17 | 결정 | 권한(관리팀·대표·팀장)은 '팀' 칸 하나로 판단한다. 팀장은 자기 팀 결재 칸에 지정된 사람만이다 | src/lib/roles.ts, src/lib/roleSql.ts |
+| 2026-12-17 | 결정 | 옛 표에 섞여 저장된 값(승인 칸 빈칸, 카드 구분 옛 이름)은 전환 때 한 번 정리한다. 그 전엔 읽을 때 같게 본다 | src/lib/flags.ts, src/lib/repo/cards.ts |
+| 2026-12-17 | G1-10·G2-02·G4-05 | 팀장·국·결재 역할은 roleOf 하나에서 나온다. 국 칸은 팀에서 끌어내고, 목록 SQL은 roleSql로 같은 답을 낸다 | src/lib/roles.ts, src/lib/roleSql.ts, src/lib/repo/members.ts, src/lib/repo/payments.ts |
+| 2026-12-17 | G2-03 | Y/N 칸은 공백·소문자·빈칸을 같게 읽는다(yes·yesSql). 새로 쓰는 값은 Y/N만 | src/lib/flags.ts, src/lib/repo/projects.ts, src/lib/repo/payments.ts |
+| 2026-12-17 | G1-09 | 업체·카드·분류 이름 바꾸기는 renameCopies 한 곳에서 한다. 승인 끝난 행사는 건너뛴다 | src/lib/repo/masters.ts |
+| 2026-12-17 | G2-08 | 법카 내역 보기 권한은 목록 SQL과 화면이 같은 규칙(canSeeCardUse·seeCardWhere)을 쓴다 | src/lib/rules.ts, src/lib/roleSql.ts, src/lib/repo/cards.ts |
+| 2026-12-17 | G2-09 | 팀장 바꾸기와 다른 팀장 내리기, 팀 이름 바꾸기는 한 트랜잭션에서 한다 | src/lib/repo/members.ts, (app)/settings/actions.ts |
+| 2026-12-17 | G2-10 | 카드번호·소분류 이름 겹침은 잠금 안에서 확인한다(동시에 저장해도 하나만) | src/lib/repo/masters.ts, tests/card-stop.test.ts |
+| 2026-12-17 | G4-07 | 숫자 설정을 비우면 저장값을 지워 기본값을 쓴다(-1 저장 없앰) | src/lib/settings.ts, sql/030_setting_empty_default.sql |
+| 2026-12-17 | G4-08 | 고를 수 있는 카드·분류(사용 중지 제외, 지금 값은 남김)는 pickableCards·pickableCates 한 곳에서 | src/lib/repo/masters.ts |
+| 2026-12-17 | G4-18 | 카드 구분 옛 이름은 KIND_ALIAS 한 표로 읽고 SQL도 kindSql로 같게 본다 | src/lib/repo/cards.ts |
+| 2026-12-17 | G6-02 | 팀 이름(기획실·경영관리 등)은 roles.ts 상수만 쓴다 | src/lib/roles.ts, src/lib/settingsRules.ts, (app)/settings/page.tsx |
 | 2026-12-17 | G1-07, 결정 | 계산서는 줄이 원본이다. 읽기·저장·빈 값 규칙은 한 곳에 두고, 이미 저장된 합계 숫자는 고치지 않는다 | src/lib/invoices.ts |
 | 2026-12-17 | G1-01 | 업체 계좌 나누기는 화면을 열 때가 아니라 15분 가져오기·처음 설치에서만 한다 | scripts/sync-job.ts, scripts/migrate.ts, (app)/partners/page.tsx |
 | 2026-12-17 | G3-03 | 회계 원장 「두 기준 매출」은 행사 연도(baseYearOf)로 해를 가른다. 글자에서 연도를 찾지 않는다 | src/lib/repo/ledger.ts |

@@ -1,5 +1,7 @@
 import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
 import { josa } from "../josa";
+import { FormError } from "../form";
+import { yesSql } from "../flags";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 import { lineOpenSql } from "../rules";
 import { CATE1_ETC, isFreeCate2 } from "../cateRules";
@@ -9,7 +11,32 @@ import { CATE1_ETC, isFreeCate2 } from "../cateRules";
  * 업체 이름·카드 번호·분류 이름을 바꿀 때 승인된 줄을 건드리지 않는 조건을 셋 다 이것으로 맞춘다.
  */
 const lockedProject = (key: string) =>
-  `EXISTS (SELECT 1 FROM fone_project LP WHERE LP.pro_num = ${key} AND (LP.confirm_admin = 'Y' OR LP.confirm_ceo = 'Y'))`;
+  `EXISTS (SELECT 1 FROM fone_project LP WHERE LP.pro_num = ${key} AND (${yesSql("LP.confirm_admin")} OR ${yesSql("LP.confirm_ceo")}))`;
+
+/**
+ * 이름이 글자로 복사돼 있는 곳 하나: 표·이름 칸·프로젝트 번호 칸과 덧붙일 조건.
+ * 업체·카드·분류 이름은 줄·카드 내역에 번호 대신 글자로 복사돼 있어(옛 표 구조), 원본 이름을 바꾸면 복사본도 바꿔야 한다.
+ * 번호로 잇기는 전환 뒤에 한다(G1-09). 그때까지 바꾸기는 모두 renameCopies 하나로, 같은 잠금 규칙으로 한다.
+ */
+type CopyAt = { table: string; col: string; pro: string; where?: string; params?: unknown[] };
+
+/**
+ * 복사된 이름 from → to (원본 저장과 같은 트랜잭션 c 에서 부른다). 앞뒤 공백만 다른 값도 같은 이름으로 본다.
+ * 관리팀·대표 승인이 끝난(잠긴) 프로젝트의 것은 그대로 둔다: 승인된 문서는 다시 뽑아도 그때와 같아야 한다.
+ * 돌려주는 값: moved = 바꾼 건수, locked = 잠긴 프로젝트라 그대로 둔 건수
+ */
+async function renameCopies(from: string, to: string, at: CopyAt[], c: Db): Promise<{ moved: number; locked: number }> {
+  const old = from.trim();
+  const out = { moved: 0, locked: 0 };
+  if (!old || old === to.trim()) return out;
+  for (const x of at) {
+    const cond = `TRIM(${x.table}.${x.col}) = ?${x.where ? ` AND ${x.where}` : ""}`;
+    const args = [old, ...(x.params ?? [])];
+    out.moved += (await exec(`UPDATE ${x.table} SET ${x.col} = ? WHERE ${cond} AND NOT ${lockedProject(`${x.table}.${x.pro}`)}`, [to, ...args], c)).affectedRows;
+    out.locked += Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM ${x.table} WHERE ${cond} AND ${lockedProject(`${x.table}.${x.pro}`)}`, args, c))?.n ?? 0);
+  }
+  return out;
+}
 
 /* ───── 클라이언트 fone_client ───── */
 export type Client = { num: number; partner_name: string | null; partner_id: string | null };
@@ -107,14 +134,10 @@ export async function updatePartner(num: number, v: PartnerInput): Promise<{ mov
     const old = (cur?.company ?? "").trim();
     const neo = (v.company ?? "").trim();
     if (!old || !neo || old === neo) return none;
-    const same = await one<{ n: number }>("SELECT COUNT(*) n FROM fone_partners WHERE company = ? AND num <> ?", [old, num], c);
+    const same = await one<{ n: number }>("SELECT COUNT(*) n FROM fone_partners WHERE TRIM(company) = ? AND num <> ?", [old, num], c);
     if (Number(same?.n ?? 0) > 0) return none;
-    // 관리팀·대표 승인이 끝난 프로젝트의 줄은 건드리지 않는다 (승인된 내용이 말없이 바뀌지 않게). 그 줄은 경영관리가 페이먼트 화면에서 업체명을 고친다
-    const OPEN = lineOpenSql("l.");
-    const LOCKED = lockedProject("l.pro_num");
-    const r = await exec(`UPDATE QUOTATION_LINE l SET l.quo_company = ? WHERE l.quo_company = ? AND ${OPEN} AND NOT ${LOCKED}`, [neo, old], c);
-    const left = await one<{ n: number }>(`SELECT COUNT(*) n FROM QUOTATION_LINE l WHERE l.quo_company = ? AND ${OPEN} AND ${LOCKED}`, [old], c);
-    return { moved: r.affectedRows, locked: Number(left?.n ?? 0) };
+    // 페이먼트를 아직 쓰지 않은 줄만(줄 상태 규칙 lineOpenSql). 잠긴 프로젝트의 줄은 renameCopies 가 그대로 둔다. 그 줄은 경영관리가 페이먼트 화면에서 업체명을 고친다
+    return renameCopies(old, neo, [{ table: "QUOTATION_LINE", col: "quo_company", pro: "pro_num", where: lineOpenSql("QUOTATION_LINE.") }], c);
   });
 }
 export const partnerLineCount = async (company: string) =>
@@ -128,6 +151,23 @@ export const CARD_MASTER_SORT: Record<string, string> = { name: sqlText("K.card_
 const CARD_SELECT = "SELECT K.num, K.card_num, K.card_name, (O.card_id IS NOT NULL) AS stopped FROM fone_card K LEFT JOIN app_card_off O ON O.card_id = K.num";
 export const listCards = (sort?: Sort) => rows<Card>(`${CARD_SELECT} ORDER BY ${orderSql(sort, CARD_MASTER_SORT, "K.num ASC")}`);
 export const getCard = (num: number) => one<Card>(`${CARD_SELECT} WHERE K.num = ?`, [num]);
+/**
+ * 새로 고를 수 있는 카드 (사용 중지한 카드는 뺀다). keep: 고치는 중인 내역에 이미 적힌 카드번호. 중지했더라도 그 내역에서는 그대로 둘 수 있다.
+ * 고르는 칸(CardForm)과 서버 검사(stoppedCardNote)가 이 함수 하나를 쓴다. 관리 화면·검색 칸은 중지한 카드도 보이게 listCards 를 쓴다.
+ */
+export async function pickableCards(keep?: string | null): Promise<Card[]> {
+  const k = (keep ?? "").trim();
+  return (await listCards()).filter((c) => !Number(c.stopped) || (!!k && (c.card_num ?? "").trim() === k));
+}
+/** 고른 카드번호를 쓸 수 없으면 그 까닭, 쓸 수 있으면 "" (pickableCards 와 같은 규칙) */
+export async function stoppedCardNote(cardNum: string, keep?: string | null): Promise<string> {
+  const n = cardNum.trim();
+  if ((await pickableCards(keep)).some((c) => (c.card_num ?? "").trim() === n)) return "";
+  const off = (await listCards()).find((c) => (c.card_num ?? "").trim() === n);
+  if (!off) return "사용한 카드를 골라 주세요.";
+  const name = String(off.card_name ?? n);
+  return `「${name}」${josa(name, "은는")} 사용 중지한 카드입니다. 다른 카드를 골라 주세요.`;
+}
 /** 사용 중지(on=true)·다시 사용(on=false). 이미 그 상태면 false. */
 export async function setCardOff(num: number, on: boolean, by: string): Promise<boolean> {
   const r = on
@@ -135,24 +175,43 @@ export async function setCardOff(num: number, on: boolean, by: string): Promise<
     : await exec("DELETE FROM app_card_off WHERE card_id = ?", [num]);
   return r.affectedRows > 0;
 }
+/**
+ * 카드번호 겹침 검사 하나. 화면 저장 전에 한 번(바로 안내), 저장 트랜잭션 안에서 잠금을 잡고 한 번 더 부른다
+ * (옛 표에는 유일 조건을 걸 수 없어(전환 뒤) 동시에 저장하면 둘 다 통과하던 것을 잠금으로 차례로 돌린다).
+ */
+export async function cardNumberTaken(cardNum: string, exceptId = 0, db: Db = pool()): Promise<string> {
+  const dup = await one<Card>(`${CARD_SELECT} WHERE TRIM(K.card_num) = ? AND K.num <> ? ORDER BY K.num ASC LIMIT 1`, [cardNum.trim(), exceptId], db);
+  return dup ? `카드번호 「${cardNum}」${josa(String(cardNum), "은는")} 이미 「${dup.card_name ?? ""}」로 등록되어 있습니다.` : "";
+}
+const CARD_LOCK = { name: "plant8:card-master", busy: () => new FormError("다른 사람이 카드를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
+async function assertCardNumberFree(cardNum: string, exceptId: number, c: Db) {
+  const note = await cardNumberTaken(cardNum, exceptId, c);
+  if (note) throw new FormError(note);
+}
 export const insertCard = (name: string, cardNum: string) =>
-  exec("INSERT INTO fone_card (card_name, card_num) VALUES (?, ?)", [name, cardNum]);
-/** 카드 수정. 카드번호를 바꾸면 사용 내역·견적 줄에 적힌 카드번호도 같이 바꾼다 (목록에서 카드 이름이 사라지지 않게). */
+  tx(async (c) => {
+    await assertCardNumberFree(cardNum, 0, c);
+    return exec("INSERT INTO fone_card (card_name, card_num) VALUES (?, ?)", [name, cardNum], c);
+  }, CARD_LOCK);
+/**
+ * 카드 수정. 카드번호를 바꾸면 사용 내역·견적 줄(법카사용 줄의 업체 칸)에 적힌 카드번호도 같이 바꾼다 (목록에서 카드 이름이 사라지지 않게).
+ * 업체·분류 이름과 같은 renameCopies 규칙: 승인이 끝난 행사의 내역·줄은 둘 다 그대로 둔다(예전엔 내역은 전부, 줄은 일부만 바꿔 어긋났다).
+ * 돌려주는 값: 함께 바꾼 사용 내역 건수
+ */
 export async function updateCard(num: number, name: string, cardNum: string): Promise<number> {
   return tx(async (c) => {
+    await assertCardNumberFree(cardNum, num, c);
     const cur = await one<Pick<Card, "card_num">>("SELECT card_num FROM fone_card WHERE num = ?", [num], c);
     await exec("UPDATE fone_card SET card_name = ?, card_num = ? WHERE num = ?", [name, cardNum, num], c);
     const old = (cur?.card_num ?? "").trim();
-    if (!old || old === cardNum) return 0;
-    const r = await exec("UPDATE CARD_USED SET card_gbn = ? WHERE card_gbn = ?", [cardNum, old], c);
-    // 승인이 끝난 프로젝트의 줄은 그대로 둔다 (업체 이름 변경과 같은 규칙)
-    await exec(`UPDATE QUOTATION_LINE SET quo_company = ? WHERE quo_company = ? AND card_num IS NOT NULL AND NOT ${lockedProject("QUOTATION_LINE.pro_num")}`, [cardNum, old], c);
-    return r.affectedRows;
-  });
+    if (!old || old === cardNum.trim()) return 0;
+    const uses = await renameCopies(old, cardNum, [{ table: "CARD_USED", col: "card_gbn", pro: "event_num" }], c);
+    await renameCopies(old, cardNum, [{ table: "QUOTATION_LINE", col: "quo_company", pro: "pro_num", where: "QUOTATION_LINE.card_num IS NOT NULL" }], c);
+    return uses.moved;
+  }, CARD_LOCK);
 }
 export const cardUseCount = async (cardNum: string) =>
   Number((await one<{ n: number }>("SELECT COUNT(*) n FROM CARD_USED WHERE card_gbn = ?", [cardNum]))?.n ?? 0);
-export const cardByNumber = (cardNum: string) => one<Card>(`${CARD_SELECT} WHERE K.card_num = ? ORDER BY K.num ASC LIMIT 1`, [cardNum]);
 export const deleteCard = (num: number) =>
   tx(async (c) => {
     await exec("DELETE FROM app_card_off WHERE card_id = ?", [num], c);
@@ -166,7 +225,7 @@ export type Cate2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string; SUBCAT
 
 const CATE1_SELECT = "SELECT C.cate_num, C.cate_title, (O.cate_id IS NOT NULL) AS stopped FROM REPORT_CATEGORY1 C LEFT JOIN app_cate_off O ON O.level = 1 AND O.cate_id = C.cate_num";
 const CATE2_SELECT = "SELECT C.NUM, C.CATE_NUM, C.SUBCATE_TIT, C.SUBCATE_ALIGN, (O.cate_id IS NOT NULL) AS stopped FROM REPORT_CATEGORY2 C LEFT JOIN app_cate_off O ON O.level = 2 AND O.cate_id = C.NUM";
-/** 중지한 것까지 모두. 새로 고르는 칸에는 pickable() 로 걸러서 넘긴다 */
+/** 중지한 것까지 모두(설정 화면용). 새로 고르는 칸은 pickableCates() 를 쓴다 */
 export const listCate1 = () => rows<Cate1>(`${CATE1_SELECT} ORDER BY C.cate_num ASC`);
 export const listCate2 = () =>
   // 옛 화면처럼 소분류는 순서 값(SUBCATE_ALIGN) 차례로 보인다
@@ -185,6 +244,11 @@ export function pickable<A extends Pick<Cate1, "cate_num" | "stopped">, B extend
     c1: c1.filter((c) => !Number(c.stopped) || c.cate_num === k1),
     c2: c2.filter((x) => (!Number(x.stopped) && !off1.has(Number(x.CATE_NUM))) || x.NUM === k2),
   };
+}
+/** 새로 고르는 칸에 넘길 분류 (pickable 규칙 하나). 견적 줄·법인카드 화면이 모두 이것을 쓴다 */
+export async function pickableCates(keep?: { cate1?: number | null; cate2?: number | null }) {
+  const [c1, c2] = await Promise.all([listCate1(), listCate2()]);
+  return pickable(c1, c2, keep);
 }
 const STOP1 = (name: string) => `대분류 「${name}」${josa(name, "은는")} 사용 중지한 분류입니다. 다른 대분류를 골라 주세요.`;
 const STOP2 = (name: string) => `소분류 「${name}」${josa(name, "은는")} 사용 중지한 분류입니다. 다른 소분류를 골라 주세요.`;
@@ -255,11 +319,12 @@ export const insertCate1 = (title: string) => exec("INSERT INTO REPORT_CATEGORY1
  * 이렇게 하지 않으면 줄의 고르는 칸은 새 이름, 거르개·완료보고서는 옛 이름으로 갈린다. 돌려주는 값: 바꾼 건수
  */
 async function renameCopied(level: 1 | 2, num: number, from: string, to: string, c: Db): Promise<number> {
-  const col = level === 1 ? "cate1" : "cate2";
-  const open = (key: string) => `NOT ${lockedProject(key)}`;
-  const a = await exec(`UPDATE QUOTATION_LINE SET ${col}_name = ? WHERE ${col}_num = ? AND TRIM(${col}_name) = ? AND ${open("QUOTATION_LINE.pro_num")}`, [to, num, from.trim()], c);
-  const b = await exec(`UPDATE CARD_USED SET ${col}_name = ? WHERE ${col}_num = ? AND TRIM(${col}_name) = ? AND ${open("CARD_USED.event_num")}`, [to, num, from.trim()], c);
-  return a.affectedRows + b.affectedRows;
+  const col = `cate${level}_name`;
+  const r = await renameCopies(from, to, [
+    { table: "QUOTATION_LINE", col, pro: "pro_num", where: `QUOTATION_LINE.cate${level}_num = ?`, params: [num] },
+    { table: "CARD_USED", col, pro: "event_num", where: `CARD_USED.cate${level}_num = ?`, params: [num] },
+  ], c);
+  return r.moved;
 }
 /** 대분류 이름을 바꾸면 소분류 표에 복사돼 있는 대분류 이름과, 줄·법인카드 내역에 적힌 이름도 같이 바꾼다. 돌려주는 값: 함께 바꾼 줄·내역 건수 */
 export const renameCate1 = (num: number, from: string, title: string) =>
@@ -276,13 +341,29 @@ const deleteCate = (level: 1 | 2, sql: string, num: number) =>
     return exec(sql, [num], c);
   });
 export const deleteCate1 = (num: number) => deleteCate(1, "DELETE FROM REPORT_CATEGORY1 WHERE cate_num = ?", num);
+/**
+ * 같은 대분류 안 소분류 이름 겹침 검사 하나 (카드번호와 같은 방식: 저장 전 안내 + 저장 트랜잭션 안에서 잠금을 잡고 한 번 더)
+ */
+export async function cate2NameTaken(cate1: number, title: string, exceptNum = 0, db: Db = pool()): Promise<boolean> {
+  const r = await one<{ n: number }>("SELECT COUNT(*) n FROM REPORT_CATEGORY2 WHERE CATE_NUM = ? AND TRIM(SUBCATE_TIT) = ? AND NUM <> ?", [String(cate1), title.trim(), exceptNum], db);
+  return Number(r?.n ?? 0) > 0;
+}
+const cate2Lock = (cate1: number) => ({ name: `plant8:cate2:${cate1}`, busy: () => new FormError("다른 사람이 소분류를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") });
+async function assertCate2Free(cate1: number, title: string, exceptNum: number, c: Db) {
+  if (await cate2NameTaken(cate1, title, exceptNum, c)) throw new FormError(`같은 대분류에 소분류 「${title}」${josa(String(title), "이가")} 이미 있습니다.`);
+}
 export const insertCate2 = (c1: Cate1, title: string, align: number) =>
-  exec("INSERT INTO REPORT_CATEGORY2 (CATE_TIT, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN, CATE_DIVISION) VALUES (?, ?, ?, ?, 'other')", [
-    c1.cate_title, String(c1.cate_num), title, align,
-  ]);
+  tx(async (c) => {
+    await assertCate2Free(c1.cate_num, title, 0, c);
+    return exec("INSERT INTO REPORT_CATEGORY2 (CATE_TIT, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN, CATE_DIVISION) VALUES (?, ?, ?, ?, 'other')", [
+      c1.cate_title, String(c1.cate_num), title, align,
+    ], c);
+  }, cate2Lock(c1.cate_num));
 /** 돌려주는 값: 이름이 바뀌어 함께 바꾼 줄·법인카드 내역 건수 */
 export const updateCate2 = (num: number, from: string, title: string, align: number) =>
   tx(async (c) => {
+    const cate1 = Number((await one<{ k: string }>("SELECT CATE_NUM k FROM REPORT_CATEGORY2 WHERE NUM = ?", [num], c))?.k ?? 0);
+    if (title.trim() !== from.trim()) await assertCate2Free(cate1, title, num, c);
     await exec("UPDATE REPORT_CATEGORY2 SET SUBCATE_TIT = ?, SUBCATE_ALIGN = ? WHERE NUM = ?", [title, align, num], c);
     return title === from ? 0 : renameCopied(2, num, from, title, c);
   });

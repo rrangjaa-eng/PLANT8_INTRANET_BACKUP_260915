@@ -6,7 +6,7 @@ import { firstTime, run } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { josa } from "@/lib/josa";
 import {
-  cate1ByTitle, cate2CountOf, deleteCate1, deleteCate2, getCate1, getCate2, insertCate1, insertCate2,
+  cate1ByTitle, cate2CountOf, cate2NameTaken, deleteCate1, deleteCate2, getCate1, getCate2, insertCate1, insertCate2,
   listCate2, renameCate1, setCateOff, updateCate2, usageOfCate,
 } from "@/lib/repo/masters";
 import { isFixedCate1, isFixedCate2 } from "@/lib/cateRules";
@@ -70,11 +70,6 @@ export async function removeCate1(fd: FormData) {
   }, BASE);
 }
 
-/** 같은 대분류 안에 같은 이름의 소분류가 또 있는지 */
-async function dupCate2(cate1: number, title: string, exceptNum = 0) {
-  return (await listCate2()).some((x) => Number(x.CATE_NUM) === cate1 && x.SUBCATE_TIT === title && x.NUM !== exceptNum);
-}
-
 export async function addCate2(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
@@ -82,7 +77,7 @@ export async function addCate2(fd: FormData) {
     if (!c1) redirect(withMsg(BASE, "이미 삭제된 대분류입니다.", "error"));
     if (isFixedCate1(c1.cate_num)) throw new FormError(FIXED);
     const title = nameOf(fd, "소분류 이름");
-    if (await dupCate2(c1.cate_num, title)) throw new FormError(`「${c1.cate_title}」에 소분류 「${title}」${josa(String(title), "이가")} 이미 있습니다.`);
+    if (await cate2NameTaken(c1.cate_num, title)) throw new FormError(`「${c1.cate_title}」에 소분류 「${title}」${josa(String(title), "이가")} 이미 있습니다.`);
     const align = orderOf(fd);
     if (!(await firstTime(fd))) redirect(withMsg(at(c1.cate_num), "이미 추가되었습니다."));
     const made = await insertCate2(c1, title, align);
@@ -100,7 +95,7 @@ export async function saveCate2(fd: FormData) {
     if (isFixedCate2(cur.NUM)) throw new FormError(FIXED);
     const title = nameOf(fd, "소분류 이름");
     const align = orderOf(fd);
-    if (title !== cur.SUBCATE_TIT && (await dupCate2(c1, title, cur.NUM))) throw new FormError(`같은 대분류에 소분류 「${title}」${josa(String(title), "이가")} 이미 있습니다.`);
+    if (title !== cur.SUBCATE_TIT && (await cate2NameTaken(c1, title, cur.NUM))) throw new FormError(`같은 대분류에 소분류 「${title}」${josa(String(title), "이가")} 이미 있습니다.`);
     if (title === cur.SUBCATE_TIT && align === Number(cur.SUBCATE_ALIGN ?? 0)) redirect(withMsg(at(c1), "바뀐 내용이 없습니다."));
     const moved = await updateCate2(cur.NUM, cur.SUBCATE_TIT, title, align);
     await audit(me, { kind: "category", action: "수정", num: cur.NUM, title: `소분류 ${title}`, before: { SUBCATE_TIT: cur.SUBCATE_TIT, SUBCATE_ALIGN: cur.SUBCATE_ALIGN }, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align }, note: moved ? `견적 줄·법인카드 내역 ${moved}건의 이름도 함께 바꿈` : undefined });

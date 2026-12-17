@@ -6,7 +6,7 @@ import { all, checkLen, FormError, INT_MAX, intOf, num, qs, safePath, str, text,
 import { checkVer, firstTime, run } from "@/lib/action";
 import { cmpYmd, dotOf, parseYmd, splitProjectDate } from "@/lib/dates";
 import { MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
-import { isAdminTeam, isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
+import { isAdminTeam, isMgmt, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
@@ -20,6 +20,7 @@ import { clientByCode } from "@/lib/repo/masters";
 import { listCode, splitCode } from "@/lib/projectCode";
 import { getCarry, setCarry } from "@/lib/repo/carry";
 import { baseYearOf, carryLapses } from "@/lib/carryRules";
+import { yes } from "@/lib/flags";
 
 async function readProject(fd: FormData, me: Member, cur: Project | undefined): Promise<ProjectInput> {
   const clientCode = text(fd, "client", 45, "클라이언트");
@@ -38,9 +39,10 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     team = cur.team ?? "";
     subteam = cur.subteam ?? "";
   } else {
-    team = (me.neo_team ?? "").trim();
-    subteam = (me.neo_subteam ?? "").trim();
-    if (!team || !subteam) throw new FormError("내 계정에 소속 팀이 없어 프로젝트를 등록할 수 없습니다. 경영관리에 팀 지정을 요청해 주세요.");
+    // 국은 팀에서 계산한다 (권한은 팀 칸 하나: roles.roleOf). 계정의 국 칸은 보지 않는다
+    subteam = teamName(me.neo_subteam);
+    team = teamOfSubteam(subteam);
+    if (!subteam) throw new FormError("내 계정에 소속 팀이 없어 프로젝트를 등록할 수 없습니다. 경영관리에 팀 지정을 요청해 주세요.");
   }
 
   // 행사명 칸에 [26001]을 같이 적었으면 번호와 이름을 나눠 받는다
@@ -173,7 +175,6 @@ const STEP: Record<Exclude<ProjectAction, "ceoCancel">, "manager" | "leader" | "
   admin: "admin",
   ceo: "ceo",
 };
-const yes = (v: string | null) => (v ?? "").trim() === "Y";
 /** 그 승인이 이미 되어 있는가 (다른 창·다른 사람이 먼저 누른 경우) */
 const already = (p: Project, a: ProjectAction) =>
   a === "manager" ? yes(p.confirm_manager) : a === "leader" ? yes(p.confirm_kuckjang) : a === "admin" ? yes(p.confirm_admin) : a === "ceo" ? yes(p.confirm_ceo) : !yes(p.confirm_ceo);

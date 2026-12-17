@@ -5,7 +5,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
 import { getSettings, saveSettings } from "@/lib/settings";
-import { allSubteamsOf, checkTeams, isMailPort, linesOf, MAIL_PORTS, type Settings } from "@/lib/settingsRules";
+import { allSubteamsOf, checkTeams, isMailPort, linesOf, MAIL_PORTS, type Settings, type SettingsPatch } from "@/lib/settingsRules";
 import { checkTaxRules, rulesOf } from "@/lib/taxFormula";
 import { checkReasons } from "@/lib/reasons";
 import { memberCountBySubteam, renameSubteam } from "@/lib/repo/members";
@@ -36,7 +36,13 @@ function yearOf(fd: FormData, k: string, label: string): number | null {
   return intOf(v, label, { min: YEAR_MIN, max: YEAR_MAX });
 }
 
-async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<Partial<Settings>> {
+/** 빈칸이면 null(기본값으로 돌림), 아니면 범위 안의 수 */
+function intOrDefault(fd: FormData, k: string, label: string, min: number, max: number): number | null {
+  const v = str(fd, k, 10);
+  return v ? intOf(v, label, { min, max }) : null;
+}
+
+async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<SettingsPatch> {
   switch (sec) {
     case "years": {
       const yearFrom = yearOf(fd, "yearFrom", "첫 해");
@@ -93,13 +99,13 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<P
     }
     case "login":
       return {
-        sessionHours: intOf(str(fd, "sessionHours", 10), "로그인 유지 시간", { min: 1, max: 720, empty: -1 }),
-        passMin: intOf(str(fd, "passMin", 10), "비밀번호 최소 글자 수", { min: 4, max: 32, empty: -1 }),
+        sessionHours: intOrDefault(fd, "sessionHours", "로그인 유지 시간", 1, 720),
+        passMin: intOrDefault(fd, "passMin", "비밀번호 최소 글자 수", 4, 32),
       };
     case "screen": {
       const siteName = text(fd, "siteName", 20, "화면 이름");
       if (!siteName) throw new FormError("화면 이름을 적어 주세요.");
-      const per = (k: string, label: string) => intOf(str(fd, k, 10), label, { min: 5, max: 200, empty: -1 });
+      const per = (k: string, label: string) => intOrDefault(fd, k, label, 5, 200);
       const siteShort = text(fd, "siteShort", 4, "짧은 이름");
       if (!siteShort) throw new FormError("짧은 이름을 적어 주세요.");
       return {
@@ -176,8 +182,11 @@ export async function renameTeamAction(fd: FormData) {
         throw new FormError(`「${next}」 팀이 이미 있습니다. 두 팀을 합치려면 「직원현황」에서 직원을 옮겨 주세요.`);
       const bad = checkTeams(cur.teams.map((t) => (t === from ? next : t)));
       if (bad) throw new FormError(bad);
-      const n = await renameSubteam(from, next);
-      await saveSettings({ teams: cur.teams.map((t) => (t === from ? next : t)) }, me);
+      // 적힌 이름 바꾸기와 팀 목록 저장은 한 트랜잭션: 하나만 되면 권한이 반쯤 바뀐 상태가 남는다
+      let n = { members: 0, leaders: 0, projects: 0, cards: 0 };
+      await saveSettings({ teams: cur.teams.map((t) => (t === from ? next : t)) }, me, async (c) => {
+        n = await renameSubteam(from, next, c);
+      });
       await audit(me, { kind: "setting", action: "수정", title: `팀 이름 바꾸기: ${from} → ${next}`, note: `직원 ${n.members}명, 팀장 ${n.leaders}명, 프로젝트 ${n.projects}건, 법인카드 ${n.cards}건에 적힌 팀 이름을 함께 바꿨습니다.` });
       redirect(to("teams", `「${from}」 팀 이름을 「${next}」(으)로 바꿨습니다. 직원 ${n.members}명, 프로젝트 ${n.projects}건, 법인카드 ${n.cards}건에 적힌 이름도 함께 바꿨습니다.`));
     });

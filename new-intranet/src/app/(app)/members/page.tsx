@@ -7,7 +7,7 @@ import { showStamp } from "@/lib/dates";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, qs, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
-import { managerLabel } from "@/lib/roles";
+import { managerLabel, MGMT_SUBTEAMS, roleOf, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { Flash } from "@/components/Flash";
@@ -29,11 +29,9 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const edit = idOf(q.edit) ? await getMemberByNo(idOf(q.edit)) : undefined;
   const showForm = !!edit || q.new === "1";
   const st = await getSettings();
-  // 팀 목록에서 뺀 팀·역할인 직원을 고칠 때는 지금 값도 고를 수 있게 둔다
-  const curTeam = (edit?.neo_subteam ?? "").trim();
-  const curRole = (edit?.neo_manager ?? "").trim();
+  // 팀 목록에서 뺀 팀인 직원을 고칠 때는 지금 값도 고를 수 있게 둔다
+  const curTeam = teamName(edit?.neo_subteam);
   const ALL_SUBTEAMS = [...new Set([...allSubteamsOf(st), curTeam].filter(Boolean))];
-  const SUBTEAMS = [...new Set([...st.teams, ...(curRole && curRole !== "admin" && curRole !== "ceo" ? [curRole] : [])])];
   const open = await openWorkByMember();
   // 팀장을 지정할 때 그 팀에 이미 팀장이 있으면 바꿀지 묻는다 (한 팀에 팀장은 한 명)
   const leaders = showForm ? await teamLeaders() : {};
@@ -76,12 +74,13 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               <small className="muted"> 국은 팀에 따라 정해집니다 (대표·관리팀은 경영관리, 나머지는 기획실).</small>
             </span>
             <label className="label" htmlFor="mb-role">팀장 여부</label>
-            <select id="mb-role" name="neo_manager" defaultValue={edit?.neo_manager ?? ""}>
-              <option value="">팀장아님</option>
-              {SUBTEAMS.map((t) => <option key={t} value={t}>{t} 팀장</option>)}
-              <option value="admin">관리팀</option>
-              <option value="ceo">대표</option>
-            </select>
+            <span>
+              <select id="mb-role" name="neo_leader" defaultValue={edit && roleOf(edit).leader ? "Y" : ""}>
+                <option value="">팀장아님</option>
+                <option value="Y">팀장</option>
+              </select>
+              <small className="muted"> 고른 팀의 팀장이 됩니다. {MGMT_SUBTEAMS.join("·")}은 「팀장」이면 자기 건이 그 단계까지 바로 넘어갑니다.</small>
+            </span>
             <label className="label" htmlFor="mb-auth">로그인</label>
             <select id="mb-auth" name="neo_auth" defaultValue={String(edit?.neo_auth ?? 1)}>
               <option value="1">허용</option>
@@ -102,9 +101,9 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               <tr key={m.neo_no}>
                 <td>{m.neo_name}</td>
                 <td>{m.neo_id}</td>
-                <td>{m.neo_team}</td>
+                <td>{teamOfSubteam(m.neo_subteam)}</td>
                 <td>{m.neo_subteam}</td>
-                <td>{m.neo_manager ? managerLabel(m.neo_manager) : <span className="muted">-</span>}</td>
+                <td>{roleOf(m).leader ? managerLabel(m.neo_manager) : <span className="muted">-</span>}</td>
                 <td>{m.neo_mail || <span className="chip warn">없음</span>}</td>
                 <td>{Number(m.neo_auth) === 0 ? <span className="chip bad">차단</span> : <span className="chip ok">허용</span>}</td>
                 <td>{m.enter_date ? showStamp(String(m.enter_date)) : <span className="muted">없음</span>}</td>

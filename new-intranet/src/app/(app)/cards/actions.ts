@@ -6,12 +6,12 @@ import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
 import { checkVer, firstTime, run } from "@/lib/action";
 import { dotOf, eventDateOf, parseYmd } from "@/lib/dates";
-import { isMgmt, teamOfSubteam } from "@/lib/roles";
+import { isMgmt, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
 import { CARD_VER, kindOf, deleteCardUse, getCardUse, insertCardUses, updateCardUse, type CardItem, type CardUseInput } from "@/lib/repo/cards";
-import { listCards, stoppedCateNote } from "@/lib/repo/masters";
+import { stoppedCardNote, stoppedCateNote } from "@/lib/repo/masters";
 import { CATE1_ETC } from "@/lib/cateRules";
 import { activeSubteams } from "@/lib/repo/members";
 import { getProject } from "@/lib/repo/projects";
@@ -42,15 +42,15 @@ export async function saveCardUse(fd: FormData) {
       if (!subteam || !allowed.has(subteam)) throw new FormError("사용한 팀을 골라 주세요.");
       team = c && (c.neo_subteam ?? "") === subteam && c.neo_team ? c.neo_team : teamOfSubteam(subteam);
     } else {
-      team = c?.neo_team ?? me.neo_team ?? "";
-      subteam = c?.neo_subteam ?? me.neo_subteam ?? "";
+      // 고칠 때는 처음 적힌 팀 그대로, 새로 쓸 때는 내 팀 (국은 팀에서 계산: roles.roleOf)
+      subteam = c ? c.neo_subteam ?? "" : teamName(me.neo_subteam);
+      team = c ? c.neo_team ?? "" : teamOfSubteam(subteam);
     }
 
     const cardGbn = str(fd, "card_gbn", 45);
-    const picked = cardGbn ? (await listCards()).filter((k) => (k.card_num ?? "") === cardGbn) : [];
-    if (!picked.length) throw new FormError("사용한 카드를 골라 주세요.");
-    // 사용 중지한 카드는 새로 고를 수 없다. 이미 그 카드로 등록된 내역을 고칠 때만 그대로 둘 수 있다.
-    if (picked.every((k) => k.stopped) && (c?.card_gbn ?? "") !== cardGbn) throw new FormError(`「${picked[0].card_name ?? cardGbn}」${josa(String(picked[0].card_name ?? cardGbn), "은는")} 사용 중지한 카드입니다. 다른 카드를 골라 주세요.`);
+    // 사용 중지한 카드는 새로 고를 수 없다. 이미 그 카드로 등록된 내역을 고칠 때만 그대로 둘 수 있다(고르는 칸과 같은 pickableCards 규칙)
+    const cardNote = cardGbn ? await stoppedCardNote(cardGbn, c?.card_gbn) : "사용한 카드를 골라 주세요.";
+    if (cardNote) throw new FormError(cardNote);
     const cate1 = general ? 0 : idOf(fd.get("cate1"));
     if (!general && !cate1) throw new FormError("대분류를 골라 주세요.");
     const cate1Text = general ? "" : text(fd, "cate1_text", 45, "대분류 이름");

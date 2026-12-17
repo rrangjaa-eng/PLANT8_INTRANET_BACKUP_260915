@@ -1,8 +1,8 @@
 import { exec, nowKst, one, rows, tx, type Db } from "../db";
 import { FormError } from "../form";
 import { isMgmt, type Member } from "../roles";
-import { ceoTeamSql, seeProjectWhere } from "../roleSql";
-import { canEditCardUse, LINE_STATUS, projectLocked, type ProjectFlags } from "../rules";
+import { seeCardWhere } from "../roleSql";
+import { canEditCardUse, LINE_STATUS, projectLocked, type CardProject } from "../rules";
 import { resolveCategory } from "./masters";
 import { cmpYmd, dotOf, isoOf, parseYmd, yearInRange } from "../dates";
 import { looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
@@ -32,15 +32,22 @@ export type CardUse = {
 
 /** 구분: 빈 값(옛 자료)·「행사관련 사용내역」은 행사 사용, 그 밖(야근식대(일반관리비)·접대비)은 행사 없는 일반 사용 */
 export const CARD_GENERAL = ["일반관리비", "접대비"] as const;
-/** 예전 이름(옛 인트라넷 자료에 남아 있는 값) → 지금 이름. 「야근식대(일반관리비)」는 「일반관리비」로 부른다 */
-const KIND_ALIAS: Record<string, string> = { "야근식대(일반관리비)": "일반관리비" };
-/** 지금 이름과 예전 이름을 모두 담은 저장값 목록 (검색 조건용) */
-const storedNames = (kind: string) => [kind, ...Object.keys(KIND_ALIAS).filter((k) => KIND_ALIAS[k] === kind)];
+/**
+ * 예전 이름(옛 인트라넷 자료에 남아 있는 값) → 지금 이름. 「야근식대(일반관리비)」는 「일반관리비」로 부른다(11-25 사용자 결정).
+ * 새 인트라넷은 지금 이름만 저장한다. 옛 표에 남은 예전 이름은 전환 때 한 번 지금 이름으로 바꾼다(12-17 사용자 결정:
+ * 지금 바꾸면 가져오기가 '고친 칸'으로 본다). 그때까지 읽기 규칙은 아래 kindOf(한 건)·kindSql(목록) 둘뿐이고, 둘 다 이 표에서 나온다.
+ */
+export const KIND_ALIAS: Record<string, string> = { "야근식대(일반관리비)": "일반관리비" };
+const lit = (v: string) => `'${v.replace(/'/g, "''")}'`;
+/** 저장된 구분 → 지금 이름("" = 행사 사용). 한 건 판단 */
 export const kindOf = (gubun: string | null | undefined) => {
   const raw = (gubun ?? "").trim();
   const g = KIND_ALIAS[raw] ?? raw;
   return (CARD_GENERAL as readonly string[]).includes(g) ? g : "";
 };
+/** kindOf 의 SQL 판 (검색·정렬). tests/role-sql.test.ts 가 같은 답인지 확인 */
+export const kindSql = (col: string) =>
+  `(CASE TRIM(COALESCE(${col}, '')) ${[...Object.entries(KIND_ALIAS), ...CARD_GENERAL.map((k) => [k, k])].map(([k, v]) => `WHEN ${lit(k)} THEN ${lit(v)}`).join(" ")} ELSE '' END)`;
 
 export type CardFilter = {
   kind?: string; // event | 일반관리비 | 접대비
@@ -60,6 +67,10 @@ export type CardFilter = {
 };
 
 export type CardRow = CardUse & {
+  /** 연결된 프로젝트가 지금 있으면 그 번호·담당 팀·공통 여부 (열람·수정 판단: rules.canSeeCardUse) */
+  project_num: number | null;
+  project_subteam: string | null;
+  project_common: string | null;
   confirm_manager: string | null;
   confirm_kuckjang: string | null;
   confirm_admin: string | null;
@@ -95,24 +106,11 @@ function where(f: CardFilter, me: Member) {
   if (f.text) (w.push(`(${looseSql("A.used_reason")} OR ${looseSql("A.used_remark")})`), p.push(looseOf(f.text), looseOf(f.text)));
   if (f.user) (w.push("TRIM(A.used_name) = ?"), p.push(f.user));
   if (f.card) (w.push("A.card_gbn = ?"), p.push(f.card));
-  const general = CARD_GENERAL.flatMap(storedNames);
-  if (f.kind === "event") w.push(`COALESCE(TRIM(A.gubun),'') NOT IN (${general.map(() => "?").join(",")})`), p.push(...general);
-  else if (f.kind && (CARD_GENERAL as readonly string[]).includes(f.kind)) {
-    const names = storedNames(f.kind);
-    w.push(`TRIM(A.gubun) IN (${names.map(() => "?").join(",")})`);
-    p.push(...names);
-  }
-  // 열람 범위: 경영관리(대표·관리팀)는 전체.
-  // 그 밖에는 자기 팀 프로젝트와 공통 프로젝트에 쓴 카드만.
-  // 행사 없는 일반관리비·접대비는 사용한 팀이 같은 직원과 등록한 본인만, 사용한 팀이 「대표」인 내역은 대표·관리팀만.
-  const see = seeProjectWhere("B.", me);
-  if (see) {
-    w.push(`((B.pro_num IS NOT NULL AND ${see.sql})
-             OR (B.pro_num IS NULL AND NOT ${ceoTeamSql("A.neo_subteam")}
-                 AND ((? <> '' AND TRIM(A.neo_subteam) = ?) OR TRIM(A.writeID) = ?)))`);
-    const sub = (me.neo_subteam ?? "").trim();
-    p.push(...see.params, sub, sub, me.neo_id);
-  }
+  if (f.kind === "event") w.push(`${kindSql("A.gubun")} = ''`);
+  else if (f.kind && (CARD_GENERAL as readonly string[]).includes(f.kind)) (w.push(`${kindSql("A.gubun")} = ?`), p.push(f.kind));
+  // 열람 범위: 규칙은 rules.canSeeCardUse 하나, SQL 판은 roleSql.seeCardWhere (목록·검색 칸 목록이 모두 이 where 를 쓴다)
+  const see = seeCardWhere("A.", "B.", me);
+  if (see) (w.push(see.sql), p.push(...see.params));
   return { sql: w.join(" AND "), params: p };
 }
 
@@ -121,7 +119,7 @@ export const CARD_VER = ["cate1_num", "cate2_num", "cate2_name", "card_gbn", "gu
 
 /** 목록 머리글 정렬: 칸 이름 → 정렬 식 (구분·카드는 화면에 보이는 이름으로) */
 export const CARD_SORT: Record<string, string> = {
-  kind: `CASE COALESCE(TRIM(A.gubun), '') ${Object.entries(KIND_ALIAS).map(([k, v]) => `WHEN '${k}' THEN '${v}'`).join(" ")} ${CARD_GENERAL.map((k) => `WHEN '${k}' THEN '${k}'`).join(" ")} ELSE '행사' END`,
+  kind: `COALESCE(NULLIF(${kindSql("A.gubun")}, ''), '행사')`,
   cate: `${sqlText("A.cate1_name")} ;; ${sqlText("A.cate2_name")}`,
   used: sqlDate("A.used_date"),
   company: sqlText("A.used_reason"),
@@ -137,7 +135,8 @@ export const CARD_SORT: Record<string, string> = {
 export async function listCardUses(f: CardFilter, me: Member, offset: number, limit: number, sort?: Sort) {
   const w = where(f, me);
   const list = await rows<CardRow>(
-    `SELECT A.*, B.confirm_manager, B.confirm_kuckjang, B.confirm_admin, B.confirm_ceo, B.project_name, B.project_date
+    `SELECT A.*, B.pro_num project_num, B.subteam project_subteam, B.common_project project_common,
+            B.confirm_manager, B.confirm_kuckjang, B.confirm_admin, B.confirm_ceo, B.project_name, B.project_date
      FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num
      WHERE ${w.sql} ORDER BY ${orderSql(sort, CARD_SORT, "A.app_date DESC, A.num DESC")} LIMIT ?, ?`,
     [...w.params, offset, limit],
@@ -176,6 +175,8 @@ export type CardItem = { reason: string; money: number; remark: string };
  * (견적가 0, 실행가 = 사용 금액, 상태 '법카사용', card_num 으로 연결).
  */
 type CardOwnerRow = { writeID: string | null; neo_subteam: string | null };
+/** 카드 사용의 열람·수정 판단에 쓰는 프로젝트 칸 (rules.CardProject) */
+const CARD_PROJECT_COLS = "writeid, subteam, common_project, confirm_manager, confirm_kuckjang, confirm_admin, confirm_ceo";
 const NO_CATE = { cate1_name: "", cate2_name: "", cate1_align: null, cate2_align: null };
 
 /**
@@ -184,8 +185,8 @@ const NO_CATE = { cate1_name: "", cate2_name: "", cate1_align: null, cate2_align
  */
 async function lockCardProjects(nums: (number | null | undefined)[], conn: Db, opt: { target?: number | null; owner?: { me: Member; card: CardOwnerRow; old: number | null } } = {}) {
   for (const n of [...new Set(nums.map(Number).filter((x) => x > 0))].sort((a, b) => a - b)) {
-    const p = await one<ProjectFlags>(
-      "SELECT writeid, confirm_manager, confirm_kuckjang, confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE",
+    const p = await one<CardProject>(
+      `SELECT ${CARD_PROJECT_COLS} FROM fone_project WHERE pro_num = ? FOR UPDATE`,
       [n],
       conn,
     );

@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
-import { isMgmt } from "@/lib/roles";
+import { isAdminTeam, isMgmt, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { isLoss, projectDeleteBlock, projectRequested, rateText, projectActions, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
@@ -23,6 +23,7 @@ import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
 import { josa } from "@/lib/josa";
 import { ActionForm } from "@/components/ActionForm";
+import { yes } from "@/lib/flags";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "프로젝트" };
@@ -39,7 +40,7 @@ const ACTION_LABEL: Record<ProjectAction, string> = {
 };
 
 function Flag({ v }: { v: string | null }) {
-  return v === "Y" ? <span className="chip yes">승인</span> : <span className="chip no">미승인</span>;
+  return yes(v) ? <span className="chip yes">승인</span> : <span className="chip no">미승인</span>;
 }
 
 /** 삭제 확인 창: 프로젝트와 함께 지워지는 것을 알려 준다 */
@@ -197,7 +198,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   </ActionForm>
                 ) : null;
               return (
-                <tr key={p.pro_num} className={p.confirm_ceo === "Y" ? "done" : ""}>
+                <tr key={p.pro_num} className={yes(p.confirm_ceo) ? "done" : ""}>
                   <td className="nowrap code m-no">{code || "-"}</td>
                   <td className="m-client"><b className="cl">{p.client_kor}</b>{p.client_name ? <span className="sub">{p.client_name}</span> : null}</td>
                   <td className="dates m-date">{projectDateLines(p.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
@@ -249,7 +250,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </table>
       </div>
       <Pager base="/projects" page={page} total={total} per={PER} params={params} />
-      {!mgmt && <p className="muted">{me.neo_team} · {me.neo_subteam} 프로젝트와 공통 프로젝트만 보입니다.</p>}
+      {!mgmt && <p className="muted">{teamOfSubteam(me.neo_subteam)} · {me.neo_subteam} 프로젝트와 공통 프로젝트만 보입니다.</p>}
     </div>
   );
 }

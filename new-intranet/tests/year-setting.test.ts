@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
-import { exec, one, pool, rows } from "@/lib/db";
+import { exec, one, pool, rows, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { baseYearOf } from "@/lib/carryRules";
 import { payGap } from "@/lib/payAmount";
@@ -17,7 +17,7 @@ import type { Member } from "@/lib/roles";
 import { cardYearOptions, listCardUses } from "@/lib/repo/cards";
 import { listCarry } from "@/lib/repo/carry";
 import { getCate1, insertCate1, insertCate2, renameCate1, updateCate2 } from "@/lib/repo/masters";
-import { demoteOtherLeaders, renameSubteam, teamLeaders } from "@/lib/repo/members";
+import { renameSubteam, teamLeaders, updateMember } from "@/lib/repo/members";
 import { dropFixedSign, dropFrozenCalc, fixImportedSigns, freezePayCalcs, frozenCalcs, frozenPayOf, signers } from "@/lib/repo/payments";
 import { listProjects, projectYears } from "@/lib/repo/projects";
 
@@ -169,7 +169,7 @@ describe("팀 이름 바꾸기 (로컬 DB, S-03)", () => {
     const card = (await exec("INSERT INTO CARD_USED (neo_subteam, used_reason, used_money, used_date) VALUES (?, ?, 1000, '2026.05.01')", [TEAM_A, TAG])).insertId;
     made.cards.push(card);
 
-    expect(await renameSubteam(TEAM_A, TEAM_B)).toEqual({ members: 2, leaders: 1, projects: 1, cards: 1 });
+    expect(await tx((c) => renameSubteam(TEAM_A, TEAM_B, c))).toEqual({ members: 2, leaders: 1, projects: 1, cards: 1 });
     expect((await one<{ t: string }>("SELECT subteam t FROM fone_project WHERE pro_num = ?", [pro]))?.t).toBe(TEAM_B);
     expect((await one<{ t: string }>("SELECT neo_subteam t FROM CARD_USED WHERE num = ?", [card]))?.t).toBe(TEAM_B);
     expect((await teamLeaders())[TEAM_B]?.map((l) => l.no)).toEqual([base]);
@@ -179,14 +179,19 @@ describe("팀 이름 바꾸기 (로컬 DB, S-03)", () => {
   it("팀장은 팀에 한 명: 새 팀장을 정하면 먼저 있던 팀장은 팀장이 아니게 된다 (R-01)", async (ctx) => {
     if (!up) return ctx.skip();
     const [first, second] = made.members;
+    // 옛 자료처럼 팀장이 둘 적혀 있어도(가져오기로 들어온 값) 둘 다 팀장으로 센다
     await exec("UPDATE fone_member SET neo_manager = ? WHERE neo_no = ?", [TEAM_B, second]);
     expect((await teamLeaders())[TEAM_B]?.length).toBe(2);
-    const out = await demoteOtherLeaders(TEAM_B, second);
+    // 직원 저장으로 팀장을 정하면 같은 트랜잭션에서 먼저 있던 팀장을 「팀장아님」으로 바꾼다
+    const v = { neo_name: "시험1", neo_team: "", neo_subteam: TEAM_B, neo_manager: TEAM_B, neo_auth: 1, neo_mail: "" };
+    const out = await updateMember(second, v);
     expect(out.map((o) => o.neo_no)).toEqual([first]);
     expect((await teamLeaders())[TEAM_B]?.map((l) => l.no)).toEqual([second]);
-    // 관리팀·대표 역할은 건드리지 않는다
-    expect(await demoteOtherLeaders("admin", second)).toEqual([]);
-    expect(await demoteOtherLeaders("", second)).toEqual([]);
+    // 국은 팀에서 계산해 적는다
+    expect((await one<{ t: string }>("SELECT neo_team t FROM fone_member WHERE neo_no = ?", [second]))?.t).toBe("기획실");
+    // 관리팀·대표 역할은 여러 명일 수 있어 건드리지 않고, 팀장 아님으로 저장하면 아무도 바뀌지 않는다
+    expect(await updateMember(second, { ...v, neo_manager: "" })).toEqual([]);
+    expect((await teamLeaders())[TEAM_B]).toBeUndefined();
   });
 });
 
