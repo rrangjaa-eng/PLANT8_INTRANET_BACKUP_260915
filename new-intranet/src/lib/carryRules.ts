@@ -18,6 +18,15 @@ export { leadingAmount };
 export type RawInvoice = { money: string; date: string };
 export type Invoice = { amount: number; date: string; year: number | null };
 
+/**
+ * 이월이 풀리는가: 행사 시작일의 해가 이월한 해와 같거나 뒤로 옮겨졌다. 행사일이 없으면 풀리지 않는다.
+ * 화면에서 행사일을 고칠 때와 가져온 뒤 정리(scripts/syncMerge.ts tidyAfterMerge)가 같은 규칙을 쓴다(SQL 판: carryReleasedSql).
+ */
+export const carryReleased = (toYear: number | null | undefined, eventYear: number | null | undefined): boolean =>
+  !!(toYear && eventYear && toYear <= eventYear);
+/** carryReleased 의 SQL 판. toYear·edate 는 칸 식(예: "x.to_year", "p.project_edate") */
+export const carryReleasedSql = (toYear: string, edate: string) => `(${toYear} IS NOT NULL AND ${toYear} > 0 AND NULLIF(YEAR(${edate}), 0) >= ${toYear})`;
+
 /** 발행일의 해. 날짜로 읽을 수 없으면 null */
 export function yearOfDate(v: string | null | undefined): number | null {
   const m = String(v ?? "").trim().match(/^(\d{4})[./-]\d{1,2}[./-]\d{1,2}/);

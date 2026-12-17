@@ -121,7 +121,7 @@ PROXY_PID=$!
 for _ in $(seq 1 30); do (echo > /dev/tcp/127.0.0.1/3307) 2>/dev/null && break; sleep 1; done
 cd "$APP_DIR"
 [ -d node_modules ] || npm ci --no-audit --no-fund
-DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/migrate.ts --rehash-all
+DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/migrate.ts --rehash-all --after-import
 
 step "6/8 옮긴 데이터 지문 대조"
 MYSQL_PWD="$DB_PASS" mysql -h127.0.0.1 -P3307 -u"$DB_USER" --batch --skip-column-names "$DB" < deploy/fingerprint.sql > /tmp/target.fingerprint.txt

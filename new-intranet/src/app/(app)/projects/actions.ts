@@ -19,7 +19,7 @@ import {
 import { clientByCode } from "@/lib/repo/masters";
 import { listCode, splitCode } from "@/lib/projectCode";
 import { getCarry, setCarry } from "@/lib/repo/carry";
-import { baseYearOf } from "@/lib/carryRules";
+import { baseYearOf, carryReleased } from "@/lib/carryRules";
 
 async function readProject(fd: FormData, me: Member, cur: Project | undefined): Promise<ProjectInput> {
   const clientCode = text(fd, "client", 45, "클라이언트");
@@ -142,7 +142,7 @@ export async function saveProject(fd: FormData) {
       // 이월된 프로젝트: 이월된 해의 목록으로 돌아간다. 행사일을 이월된 해나 그 뒤로 옮겼으면 이월은 뜻이 없어지므로
       // 프로젝트 저장과 같은 트랜잭션에서 지운다 (중간에 실패해 이월 표시만 남지 않게)
       const eventYear = Number(year) || 0;
-      const uncarry = !!(carry?.to_year && eventYear && carry.to_year <= eventYear);
+      const uncarry = carryReleased(carry?.to_year, eventYear);
       const { reopened } = await updateProject(cur.pro_num, v, invoices, me, uncarry ? (c) => setCarry(cur.pro_num, null, me, c) : undefined);
       const note = reopened ? REOPEN_NOTE : "";
       await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: cur, after: await getProject(cur.pro_num) });

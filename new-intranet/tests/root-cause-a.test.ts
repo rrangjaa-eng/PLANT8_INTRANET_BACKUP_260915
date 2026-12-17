@@ -185,3 +185,31 @@ describe("G3-01·G5-04 구버전 자료 출처 기록 (따로 만든 시험 DB)"
     expect(await nums("SELECT COUNT(*) n FROM app_cafe24_row WHERE tbl = 'QUOTATION_PAYMENT'")).toEqual([0]);
   });
 });
+
+describe("G4-14 가져온 뒤 정리는 화면과 같은 규칙 함수", () => {
+  it("결재 진행·지급예정일 규칙: JS 판과 SQL 판이 같은 답", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { paymentRequested, paymentRequestedSql, dueKeptSql } = await import("@/lib/rules");
+    const vals = [null, "", " ", "N", "Y", " Y "];
+    for (const PAY_STATUS of vals)
+      for (const REQ_MANAGER of vals)
+        for (const REQ_ADMIN of vals) {
+          const r = await one<{ a: number; b: number }>(
+            `SELECT ${paymentRequestedSql("x.")} a, ${dueKeptSql("x.")} b FROM (SELECT ? PAY_STATUS, ? REQ_MANAGER, ? REQ_ADMIN) x`,
+            [PAY_STATUS, REQ_MANAGER, REQ_ADMIN],
+          );
+          const req = paymentRequested({ PAY_STATUS, REQ_MANAGER });
+          expect(!!Number(r!.a)).toBe(req);
+          expect(!!Number(r!.b)).toBe(req || (REQ_ADMIN ?? "").trim() === "Y");
+        }
+  });
+  it("이월이 풀리는 규칙: JS 판과 SQL 판이 같은 답", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { carryReleased, carryReleasedSql } = await import("@/lib/carryRules");
+    const cases: [number | null, string | null][] = [[2027, "2027-01-05"], [2027, "2026-12-30"], [2027, null], [null, "2027-01-01"], [2027, "2028-03-01"]];
+    for (const [to, d] of cases) {
+      const r = await one<{ a: number }>(`SELECT ${carryReleasedSql("x.t", "x.d")} a FROM (SELECT ? t, CAST(? AS DATETIME) d) x`, [to, d]);
+      expect(!!Number(r!.a)).toBe(carryReleased(to, d ? Number(d.slice(0, 4)) : null));
+    }
+  });
+});

@@ -23,6 +23,8 @@ import { planImportedCodes, type ImportedRow } from "../src/lib/projectCode";
 import { NATIVE_ID_START, PAYMENT_TABLES } from "../src/lib/paymentTables";
 import { awsSql, cafe24Sql, nativeSql } from "../src/lib/origin";
 import { nowKst } from "../src/lib/dates";
+import { carryReleasedSql } from "../src/lib/carryRules";
+import { dueKeptSql } from "../src/lib/rules";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
 export { NATIVE_ID_START };
@@ -137,6 +139,31 @@ export async function ensureIdBands(c: PoolConnection, live: string, log: (m: st
     if (Number(x.a) >= NATIVE_ID_START || max >= NATIVE_ID_START) continue;
     await c.query(`ALTER TABLE ${t(live, x.n)} AUTO_INCREMENT = ${NATIVE_ID_START}`);
     log(`${x.n}: 새 번호를 ${NATIVE_ID_START.toLocaleString("en-US")}부터 쓰도록 맞춤`);
+  }
+}
+
+/**
+ * 예전 인트라넷 자료의 빈 날짜(0000-00-00)를 NULL로 바꾼다(G2-07). 덤프가 들어오는 곳마다 부른다:
+ * 바뀐 것만 가져오기는 받은 덤프(지문을 맞춰 본 뒤)·기준·새 DB 셋 모두(한쪽만 바꾸면 견줄 때 고친 줄로 보인다),
+ * 전환 때 통째로 바꾼 DB, 처음 설치 때 올린 DB(scripts/migrate.ts --after-import).
+ * 새 인트라넷은 0000-00-00을 쓰지 않으므로 새 DB에서 바꿔도 새로 입력한 값을 건드리지 않는다.
+ * NULL을 받지 않는 칸은 그대로 둔다. 새 표(app_)는 보지 않는다.
+ */
+export async function zeroDatesToNull(c: PoolConnection, db: string): Promise<number> {
+  const cols = await rowsOf<{ tb: string; col: string }>(
+    c,
+    `SELECT TABLE_NAME tb, COLUMN_NAME col FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND DATA_TYPE IN ('date', 'datetime', 'timestamp') AND IS_NULLABLE = 'YES' AND TABLE_NAME NOT LIKE 'app\\_%'`,
+    [db],
+  );
+  const [[{ mode }]] = (await c.query("SELECT @@SESSION.sql_mode mode")) as unknown as [{ mode: string }[]];
+  await c.query("SET SESSION sql_mode = ''"); // 0000-00-00 을 읽고 견주려면 엄격 모드를 끈다(끝나면 되돌림)
+  try {
+    let n = 0;
+    for (const x of cols) n += await affected(c, `UPDATE ${t(db, x.tb)} SET ${q(x.col)} = NULL WHERE ${q(x.col)} = '0000-00-00'`);
+    return n;
+  } finally {
+    await c.query("SET SESSION sql_mode = ?", [mode]);
   }
 }
 
@@ -259,28 +286,24 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: st
         if (cmp.length) {
           const changed = (k: string) => `NOT ${same(`b.${q(k)}`, `n.${q(k)}`)}`;
           const anyChanged = cmp.map(changed).join(" OR ");
-          // 묶음을 새 인트라넷에서 손대지 않았는가. 칸마다 「예전 값 그대로이거나 이미 AWS 값」으로 본다.
-          // MySQL 8.0은 아래 UPDATE 의 SET 을 왼쪽부터 차례로 적용해, 묶음의 첫 칸을 바꾼 뒤에는 그 줄이 「손댄 줄」로 보인다.
-          // 예전 값과만 견주면 첫 칸만 반영되고 나머지 칸이 빠진다(MariaDB 는 바꾸기 전 값으로 계산해 드러나지 않았다).
+          // 묶음을 새 인트라넷에서 손대지 않았는가: 칸마다 「예전 값 그대로이거나, 이미 AWS 값과 같거나, 양쪽 다 빈 값」.
+          // 이러면 묶음 전체를 AWS 값으로 바꿔도 새 인트라넷에서 고친 값을 잃지 않는다.
           const emptyBoth = (k: string) => {
             const e = EMPTYISH[p.table]?.[k];
             return e ? ` OR (${e(`l.${q(k)}`)} AND ${e(`b.${q(k)}`)})` : "";
           };
           const untouched = (u: string[]) => u.map((k) => `(${same(`l.${q(k)}`, `b.${q(k)}`)} OR ${same(`l.${q(k)}`, `n.${q(k)}`)}${emptyBoth(k)})`).join(" AND ");
           const alreadyNew = (u: string[]) => u.map((k) => same(`l.${q(k)}`, `n.${q(k)}`)).join(" AND ");
-          const take = (k: string) => `(${changed(k)} AND ${untouched(unitOf(k))})`;
           const both = (u: string[]) => `((${u.map(changed).join(" OR ")}) AND NOT (${untouched(u)}) AND NOT (${alreadyNew(u)}))`;
           const join = `${B} b JOIN ${N} n ON ${on("n", "b")} JOIN ${L} l ON ${on("l", "b")}`;
-          const seen = new Set<string[]>();
-          for (const k of cmp) {
-            const u = unitOf(k);
-            if (seen.has(u)) continue;
-            seen.add(u);
+          const us: string[][] = [];
+          for (const k of cmp) if (!us.includes(unitOf(k))) us.push(unitOf(k));
+          for (const u of us) {
             // 건수 제한 없이 모두 적는다
             res.conflicts += await affected(
               c,
               `INSERT INTO ${t(live, "app_sync_log")} (run_at, kind, tbl, pk, detail) SELECT ?, '양쪽수정', ?, LEFT(${pkText("b")}, 100), ? FROM ${join} WHERE ${both(u)}`,
-              [runAt, p.table, u.length > 1 ? `${UNIT_NAME[p.table] ?? u.join("·")}: 양쪽에서 다르게 고쳐 새 인트라넷 값을 둠 (예전 인트라넷에서 고친 금액·결재는 반영하지 않음)` : `${k}: 양쪽에서 다르게 고쳐 새 인트라넷 값을 둠`],
+              [runAt, p.table, u.length > 1 ? `${UNIT_NAME[p.table] ?? u.join("·")}: 양쪽에서 다르게 고쳐 새 인트라넷 값을 둠 (예전 인트라넷에서 고친 금액·결재는 반영하지 않음)` : `${u[0]}: 양쪽에서 다르게 고쳐 새 인트라넷 값을 둠`],
             );
           }
           res.conflicts += await affected(
@@ -290,12 +313,23 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, log: (m: st
              FROM ${B} b JOIN ${N} n ON ${on("n", "b")} WHERE (${anyChanged}) AND NOT EXISTS (SELECT 1 FROM ${L} l WHERE ${on("l", "b")})`,
             [runAt, p.table],
           );
-          res.updated += await affected(
-            c,
-            `UPDATE ${L} l JOIN ${B} b ON ${on("l", "b")} JOIN ${N} n ON ${on("n", "b")}
-             SET ${cmp.map((k) => `l.${q(k)} = IF(${take(k)}, n.${q(k)}, l.${q(k)})`).join(", ")}
-             WHERE ${cmp.map(take).join(" OR ")}`,
-          );
+          // 가져올 묶음을 바꾸기 전 값으로 먼저 정해 적어 둔다(G5-06). 한 UPDATE 안에서 정하면 MySQL 8.0은 SET 을 왼쪽부터 적용해
+          // 앞 칸을 바꾼 뒤의 값으로 뒤 칸을 판단한다. 그래서 정하는 일(INSERT)과 바꾸는 일(UPDATE)을 나눈다.
+          const TK = t(live, "app_sync_take");
+          await c.query(`DELETE FROM ${TK}`);
+          for (const [i, u] of us.entries())
+            await c.query(`INSERT INTO ${TK} (pk, u) SELECT ${pkText("b")}, ? FROM ${join} WHERE (${u.map(changed).join(" OR ")}) AND ${untouched(u)} AND NOT (${alreadyNew(u)})`, [i]);
+          const taking = await count(c, `SELECT COUNT(DISTINCT pk) n FROM ${TK}`);
+          if (taking) {
+            for (const [i, u] of us.entries())
+              await c.query(
+                `UPDATE ${L} l JOIN ${B} b ON ${on("l", "b")} JOIN ${N} n ON ${on("n", "b")} JOIN ${TK} d ON d.u = ? AND d.pk = ${pkText("b")}
+                 SET ${u.map((k) => `l.${q(k)} = IF(${changed(k)}, n.${q(k)}, l.${q(k)})`).join(", ")}`,
+                [i],
+              );
+            await c.query(`DELETE FROM ${TK}`);
+          }
+          res.updated += taking;
         }
       }
       // 계산서 합계만 넘어오고 줄은 빈 프로젝트를 되채운다: 합계가 예전 인트라넷과 같고 새 인트라넷 줄만 비어 있을 때만
@@ -547,18 +581,16 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
   await run("app_project_carry", "없어진 프로젝트의 이월 기록", `DELETE x FROM ${t(live, "app_project_carry")} x LEFT JOIN ${P} p ON p.pro_num = x.pro_num WHERE p.pro_num IS NULL`);
   await run(
     "app_project_carry", "행사 날짜가 바뀌어 풀린 이월",
-    `DELETE x FROM ${t(live, "app_project_carry")} x JOIN ${P} p ON p.pro_num = x.pro_num
-     WHERE x.to_year IS NOT NULL AND YEAR(p.project_edate) >= x.to_year`,
+    `DELETE x FROM ${t(live, "app_project_carry")} x JOIN ${P} p ON p.pro_num = x.pro_num WHERE ${carryReleasedSql("x.to_year", "p.project_edate")}`,
   );
   for (const { table, label } of PAYMENT_TABLES) {
     await run(table, `없어진 페이먼트의 ${label}`, `DELETE x FROM ${t(live, table)} x LEFT JOIN ${Q} q ON q.num = x.pay_num WHERE q.num IS NULL`);
   }
   // 지급예정일은 승인요청이 올라온 뒤부터(관리팀 승인 전에도) 저장할 수 있다.
-  // 그래서 승인 전이라는 것만으로는 지우지 않고, 반려·임시저장처럼 결재가 진행 중이 아닌 요청의 것만 치운다 (rules.ts 의 requested 와 같은 기준).
+  // 그래서 승인 전이라는 것만으로는 지우지 않고, 반려·임시저장처럼 결재가 진행 중이 아닌 요청의 것만 치운다 (규칙은 rules.ts dueKeptSql 한 곳).
   await run(
     "app_payment_due", "반려되었거나 승인요청 전인 요청의 지급예정일",
-    `DELETE x FROM ${t(live, "app_payment_due")} x JOIN ${Q} q ON q.num = x.pay_num
-     WHERE TRIM(COALESCE(q.REQ_ADMIN, '')) <> 'Y' AND TRIM(COALESCE(q.PAY_STATUS, '')) <> 'Y' AND TRIM(COALESCE(q.REQ_MANAGER, '')) <> 'Y'`,
+    `DELETE x FROM ${t(live, "app_payment_due")} x JOIN ${Q} q ON q.num = x.pay_num WHERE NOT ${dueKeptSql("q.")}`,
   );
   await run(
     "app_payment_account", "예전 인트라넷에서 계좌를 정정한 요청의 나눠 둔 계좌",

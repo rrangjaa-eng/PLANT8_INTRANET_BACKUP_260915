@@ -2,7 +2,7 @@
  * 주기 동기화(Cloud Run 작업). 옛 EC2가 버킷 sync/에 올린 최신 덤프에서 "바뀐 것만" 새 Cloud SQL에 반영한다.
  *   1) sync/ 에서 가장 최근 지문(.fp.txt)을 찾고, 이미 반영한 것이면 아무것도 안 한다
  *   2) 덤프를 따로 둔 DB(<DB>_aws_new)에 올리고, 그 DB의 지문을 원본 지문과 대조한다(다르면 실패)
- *   3) 지난번 덤프(<DB>_aws)와 견주어 예전 인트라넷에서 추가·수정·삭제된 줄만 새 DB에 옮긴다 (scripts/syncMerge.ts)
+ *   3) 지난번 덤프(<DB>_aws)와 견주어(이 기준이 지난번 덤프 지문과 다르면 그 덤프로 다시 만들고, 버킷에 없으면 멈춘다) 예전 인트라넷에서 추가·수정·삭제된 줄만 새 DB에 옮긴다 (scripts/syncMerge.ts)
  *      새 인트라넷에서 입력한 자료와 구버전(cafe24) 자료는 지우지 않는다
  *   4) 예전 인트라넷에서 새로 생겼거나 비밀번호가 바뀐 직원만 해시를 다시 만든다
  *   5) 이번 덤프를 다음 회차의 기준(<DB>_aws)으로 올리고 "반영함"으로 적는다
@@ -23,7 +23,7 @@ import { applyAppTables, rehash } from "./dbSetup";
 import { widenOldColumns } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
 import { fixImportedSigns } from "../src/lib/repo/payments";
-import { cateOffOrphanSql, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects } from "./syncMerge";
+import { cateOffOrphanSql, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects, zeroDatesToNull } from "./syncMerge";
 import { applyCafe24, CAFE24_OBJECT, checkCafe24 } from "./cafe24";
 import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, recordCutoverDone, releaseCutover, takeCutover } from "../src/lib/cutover";
 
@@ -339,6 +339,12 @@ async function fullReplace(
     throw new Error(msg);
   }
   log("지문 일치: 새 DB의 옛 표가 예전 인트라넷과 같습니다");
+  const zc = await pool().getConnection();
+  try {
+    log(`빈 날짜(0000-00-00)를 NULL로 바꿈: ${await zeroDatesToNull(zc, a.database)}칸`);
+  } finally {
+    zc.release();
+  }
   // 비밀번호: 이 시스템에서 바꾼 것은 둔다. 새로 생긴 직원과, 마지막 가져오기 뒤 예전 인트라넷에서 비밀번호를 바꾼 직원만 맞춘다
   const r = await rehash("missing");
   const [after] = await pool().query("SELECT neo_id, neo_pass FROM fone_member WHERE neo_id IS NOT NULL AND neo_pass <> ''");
@@ -502,25 +508,27 @@ async function work(project: string, bucket: string, instance: string, database:
 
   const conn = await pool().getConnection();
   try {
-    // 처음 한 번: 견줄 기준이 없으면 지난번에 통째로 가져온 덤프를 기준으로 삼는다(버킷에 남아 있을 때).
-    // 없으면 빈 기준으로 시작한다: 예전 인트라넷 줄을 모두 견주어 다른 줄은 예전 것으로 맞추고, 그동안 예전 쪽에서 지운 줄은 알 수 없어 남는다.
-    // 기준 DB가 있어도 표가 하나도 없으면(기준으로 옮기다 끊긴 경우) 다시 만든다. 빈 기준으로 견주면 이 시스템에서 고친 값을 덮는다
-    const [baseTables] = await conn.query("SELECT COUNT(*) n FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?", [names.base]);
-    const baseEmpty = Number((baseTables as { n: number }[])[0]?.n ?? 0) === 0;
-    if (!(await dbExists(conn, names.base)) || baseEmpty) {
+    // 견줄 기준(<DB>_aws)은 지난번에 반영한 덤프(last)와 지문이 같아야 한다(G5-03).
+    // 없거나, 비었거나, 반쯤 옮겨졌으면 그 덤프로 다시 만든다. 그 덤프가 버킷에 없으면 멈춘다:
+    // 빈 기준·틀린 기준으로 견주면 예전 인트라넷 줄을 모두 「추가」로 보아 이 시스템에서 고친 값을 예전 값으로 덮는다.
+    const want = last ? norm((await readObject(bucket, last)) || "") : "";
+    const have = (await dbExists(conn, names.base)) ? norm(await fingerprint(names.base).catch(() => "")) : "";
+    if (!want || have !== want) {
       const lastDump = last.replace(/\.fp\.txt$/, ".sql.gz");
-      if (last && allNames.includes(lastDump)) {
-        log(`첫 실행: 지난번 덤프(${last})를 견줄 기준으로 올립니다`);
-        // 다른 이름으로 다 받은 뒤 한꺼번에 기준으로 옮긴다(받다가 끊기면 기준이 반쯤 빈 채 남지 않게)
-        if ((await stageDump(project, instance, bucket, lastDump, database, names.stage)) === "busy") {
-          await conn.query(`DROP DATABASE IF EXISTS \`${names.stage}\``);
-          return skip("Cloud SQL에서 다른 작업이 진행 중이라 다음 회차로 미룹니다");
-        }
-        await promoteStage(conn, names);
-      } else {
-        log("첫 실행: 지난번 덤프가 버킷에 없어 빈 기준으로 시작합니다");
-        await conn.query(`CREATE DATABASE IF NOT EXISTS \`${names.base}\` DEFAULT CHARACTER SET utf8mb4`);
+      if (!want || !allNames.includes(lastDump)) {
+        const m = `견줄 기준(지난번 반영한 예전 인트라넷 자료${last ? ` ${last}` : ""})이 ${have ? "덤프와 다르고" : "없고"} 버킷에도 남아 있지 않아 멈춥니다. 기준 없이 견주면 이 시스템에서 고친 값을 예전 값으로 덮습니다. 개발 담당에게 알려 주세요.`;
+        await writeObject(bucket, "state/last-error.txt", m);
+        throw new Error(m);
       }
+      log(`견줄 기준이 ${have ? "지난번 덤프와 달라" : "없어"} 지난번 덤프(${last})로 다시 만듭니다`);
+      // 다른 이름으로 다 받고 지문을 맞춰 본 뒤 한꺼번에 기준으로 옮긴다(받다가 끊기면 기준이 반쯤 빈 채 남지 않게)
+      if ((await stageDump(project, instance, bucket, lastDump, database, names.stage)) === "busy") {
+        await conn.query(`DROP DATABASE IF EXISTS \`${names.stage}\``);
+        return skip("Cloud SQL에서 다른 작업이 진행 중이라 다음 회차로 미룹니다");
+      }
+      const got = norm(await fingerprint(names.stage));
+      if (got !== want) throw new Error(`지난번 덤프를 다시 받았지만 지문이 다릅니다 ${last}\n[원본]\n${want}\n[받은 덤프]\n${got}`);
+      await promoteStage(conn, names);
     }
     log(`받기: gs://${bucket}/${dump}`);
     const t0 = Date.now();
@@ -538,6 +546,10 @@ async function work(project: string, bucket: string, instance: string, database:
       throw new Error(msg);
     }
 
+    // 빈 날짜(0000-00-00)는 세 DB 모두 NULL로 맞춘 뒤 견준다(한쪽만 바꾸면 고친 줄처럼 보인다)
+    let zero = 0;
+    for (const d of [names.stage, names.base, names.live]) zero += await zeroDatesToNull(conn, d);
+    if (zero) log(`빈 날짜(0000-00-00) ${zero}칸을 NULL로 바꿈`);
     await ensureIdBands(conn, names.live, log);
     const r = await mergeAws(conn, names, log);
     for (const id of r.passwordChanged) {

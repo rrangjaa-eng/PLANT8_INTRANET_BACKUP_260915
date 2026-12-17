@@ -9,7 +9,7 @@ if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import type { PoolConnection } from "mysql2/promise";
 import { pool } from "@/lib/db";
 import { createTableSql } from "@/lib/schema";
-import { ensureIdBands, mergeAws, NATIVE_ID_START, promoteStage, retargetDump, settleImportedProjects } from "../scripts/syncMerge";
+import { ensureIdBands, mergeAws, NATIVE_ID_START, promoteStage, retargetDump, settleImportedProjects, zeroDatesToNull } from "../scripts/syncMerge";
 
 const names = { live: "__t_sync_live", base: "__t_sync_base", stage: "__t_sync_new" };
 let c: PoolConnection | undefined;
@@ -19,7 +19,7 @@ const all = async <T>(sql: string) => (await c!.query(sql))[0] as unknown as T[]
 
 /** live DB의 app_ 표. 운영에서는 가져오기 작업이 시작할 때 sql/ 마이그레이션으로 만들어 둔다 */
 async function appTables(d: string) {
-  for (const x of ["app_sync_log", "app_project_gone", "app_cafe24_row"]) await run(createTableSql(x, d));
+  for (const x of ["app_sync_log", "app_project_gone", "app_cafe24_row", "app_sync_take"]) await run(createTableSql(x, d));
 }
 
 const DDL = `(num INT NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50), money INT, memo VARCHAR(50), d DATE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
@@ -220,6 +220,53 @@ describe("바뀐 것만 반영", () => {
       { kind: "중복의심", tbl: "QUOTATION_PAYMENT", pk: String(NATIVE_ID_START) },
     ]);
     expect(r.tidied).toBe(6);
+  });
+  it("묶음은 바꾸기 전 값으로 판단한다: 여러 칸을 함께 받고, 새 인트라넷이 이미 같은 값으로 고친 칸이 있어도 받는다 (점검 G5-06)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const D = (d: string) => `\`${d}\`.QUOTATION_LINE`;
+    for (const d of Object.values(names)) {
+      await run(`DROP DATABASE IF EXISTS \`${d}\``);
+      await run(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
+      await run(`CREATE TABLE ${D(d)} (num INT PRIMARY KEY, quo_price INT, quo_soo INT, quo_day INT, quo_expect INT, quo_execute INT, quo_benefit INT)`);
+      await run(`INSERT INTO ${D(d)} VALUES (1,100,1,1,100,50,50),(2,100,1,1,100,50,50),(3,100,1,1,100,50,50)`);
+    }
+    await appTables(names.live);
+    // 예전 인트라넷: 세 줄 모두 수량·예상·이익을 고침
+    await run(`UPDATE ${D(names.stage)} SET quo_soo=2, quo_expect=200, quo_benefit=150`);
+    // 새 인트라넷: 2는 수량만 예전 인트라넷과 같은 값으로 고침, 3은 단가를 다르게 고침
+    await run(`UPDATE ${D(names.live)} SET quo_soo=2 WHERE num=2`);
+    await run(`UPDATE ${D(names.live)} SET quo_price=300 WHERE num=3`);
+    const r = await mergeAws(c!, names);
+    expect(await all(`SELECT num, quo_price, quo_soo, quo_expect, quo_benefit FROM ${D(names.live)} ORDER BY num`)).toEqual([
+      { num: 1, quo_price: 100, quo_soo: 2, quo_expect: 200, quo_benefit: 150 },
+      { num: 2, quo_price: 100, quo_soo: 2, quo_expect: 200, quo_benefit: 150 },
+      { num: 3, quo_price: 300, quo_soo: 1, quo_expect: 100, quo_benefit: 50 },
+    ]);
+    expect({ u: r.updated, c: r.conflicts }).toEqual({ u: 2, c: 1 });
+    expect(await all(`SELECT COUNT(*) n FROM \`${names.live}\`.app_sync_take`)).toEqual([{ n: 0 }]);
+  });
+  it("빈 날짜(0000-00-00)는 세 DB 모두 NULL로 맞춘 뒤 견준다 (점검 G2-07)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const P = (d: string) => `\`${d}\`.fone_project`;
+    await run("SET SESSION sql_mode = ''");
+    for (const d of Object.values(names)) {
+      await run(`DROP DATABASE IF EXISTS \`${d}\``);
+      await run(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
+      await run(`CREATE TABLE ${P(d)} (pro_num INT PRIMARY KEY, project_name VARCHAR(100), project_edate DATETIME NULL)`);
+      await run(`INSERT INTO ${P(d)} VALUES (1,'a','0000-00-00'),(2,'b','0000-00-00'),(3,'c','2026-01-01')`);
+    }
+    await appTables(names.live);
+    // 새 인트라넷에서 2의 행사일을 넣음
+    await run(`UPDATE ${P(names.live)} SET project_edate='2026-05-05' WHERE pro_num=2`);
+    expect(await zeroDatesToNull(c!, names.stage)).toBe(2);
+    expect(await all(`SELECT @@SESSION.sql_mode m`)).toEqual([{ m: "" }]); // 부른 쪽 설정을 되돌림
+    expect(await zeroDatesToNull(c!, names.base)).toBe(2);
+    expect(await zeroDatesToNull(c!, names.live)).toBe(1); // 새 인트라넷에서 넣은 날짜는 그대로
+    const r = await mergeAws(c!, names);
+    expect({ u: r.updated, c: r.conflicts }).toEqual({ u: 0, c: 0 }); // 표기만 바뀐 것을 고친 줄로 보지 않는다
+    expect(await all(`SELECT pro_num, DATE_FORMAT(project_edate, '%Y-%m-%d') d FROM ${P(names.live)} ORDER BY pro_num`)).toEqual([
+      { pro_num: 1, d: null }, { pro_num: 2, d: "2026-05-05" }, { pro_num: 3, d: "2026-01-01" },
+    ]);
   });
   // 운영에서 실제로 생긴 일: 새 인트라넷에서 빈 계산서로 저장한 뒤 예전 인트라넷에서 계산서를 넣으면 합계만 넘어오고 줄은 비었다
   it("계산서 줄·발행일·합계는 함께 받고, 줄만 빈 프로젝트는 되채운다", async (ctx) => {

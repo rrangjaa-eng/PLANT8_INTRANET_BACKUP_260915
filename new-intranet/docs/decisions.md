@@ -145,3 +145,7 @@
 | 2026-12-17 | G3-01·G5-04·G4-17·G4-11 | cafe24 이관분은 번호 크기(1,000,000)로 가리지 않고 넣을 때 적는 `app_cafe24_row`로 가린다. 전환 때 cafe24 페이먼트 기록은 순번으로 옮겨 두었다가 새 번호에 붙이고, 지운 cafe24 프로젝트는 다시 넣은 뒤 다시 지운다. 지운 프로젝트 기록은 화면 삭제 한 곳에서만 적는다 | src/lib/origin.ts, scripts/cafe24.ts, scripts/syncMerge.ts, scripts/sync-job.ts, src/lib/repo/projects.ts, sql/019_cafe24_row.sql |
 | 2026-12-17 | G5-09 | cafe24 파일 지문은 `scripts/cafe24.ts` 한 곳. 손으로 돌리는 것은 `--manual` 표시가 있을 때만, 따로 넣던 `deploy/import-cafe24.sh`는 없앤다 | scripts/cafe24.ts, deploy/upload-cafe24.sh, deploy/setup-gcp.sh |
 | 2026-12-17 | G1-02 | 전환 때 업체 계좌는 번호와 이름이 둘 다 같을 때만 다시 붙인다. 떠 두는 표는 마이그레이션으로 늘 두고(평소 비어 있음) 실행 중에 표를 만들거나 바꾸지 않는다. 다시 붙이기는 한 트랜잭션 | scripts/sync-job.ts, sql/020_partner_account_keep.sql, tests/cutover-account.test.ts |
+| 2026-12-17 | G5-03 | 기준 DB(`_aws`)의 지문이 마지막으로 받은 파일과 다르면 그 파일로 기준을 다시 만든다. 파일이 없으면 멈추고 알린다(빈 기준으로 합치지 않음) | scripts/sync-job.ts |
+| 2026-12-17 | G5-06 | 가져오기 줄 고치기는 '누가 고칠지'를 먼저 작업 표(`app_sync_take`)에 정한 뒤 고친다. UPDATE의 SET 순서에 기대지 않는다 | scripts/syncMerge.ts, sql/021_sync_take.sql |
+| 2026-12-17 | G2-07 | 예전 서버의 빈 날짜(0000-00-00)는 자료를 받을 때마다(가져오기·전환·첫 이관) NULL로 바꾼다. 화면·계산은 NULL만 빈 날짜로 본다 | scripts/syncMerge.ts(zeroDatesToNull), scripts/sync-job.ts, scripts/migrate.ts |
+| 2026-12-17 | G4-14 | '이월이 풀리는 해'와 '페이먼트 요청함·지급예정일 유지' 판단은 `carryRules.ts`·`rules.ts` 한 곳에서 JS판과 SQL판을 같이 둔다. 가져오기 뒤 정리도 그 SQL판을 쓴다 | src/lib/carryRules.ts, src/lib/rules.ts, scripts/syncMerge.ts |
