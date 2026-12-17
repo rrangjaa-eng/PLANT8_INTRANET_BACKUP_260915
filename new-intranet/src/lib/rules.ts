@@ -69,22 +69,50 @@ export type ProjectAction = "manager" | "leader" | "admin" | "ceo" | "ceoCancel"
  */
 export function projectActions(m: Member, p: ProjectFlags, projectLeaderId: string | null, writerGone = false): ProjectAction[] {
   const out: ProjectAction[] = [];
-  const mgr = yes(p.confirm_manager);
-  const kj = yes(p.confirm_kuckjang);
-  const adm = yes(p.confirm_admin);
+  const w = projectWaits(p);
   // 관리팀인지는 다른 화면과 같은 기준(roles.isAdminTeam: 팀 칸이 「관리팀」 또는 「경영관리」)으로 본다
   const adminTeam = isAdminTeam(m);
-  if (!mgr && ((p.writeid ?? "").trim() === m.neo_id || (writerGone && (projectLeaderId === m.neo_id || adminTeam)))) out.push("manager");
-  if (projectLeaderId === m.neo_id && mgr && !kj && !adm) out.push("leader");
-  if (adminTeam && mgr && !adm && kj) out.push("admin");
-  if (isCeo(m) && adm && !yes(p.confirm_ceo)) out.push("ceo");
-  if (isCeo(m) && adm && yes(p.confirm_ceo)) out.push("ceoCancel");
+  if (!yes(p.confirm_manager) && ((p.writeid ?? "").trim() === m.neo_id || (writerGone && (projectLeaderId === m.neo_id || adminTeam)))) out.push("manager");
+  if (projectLeaderId === m.neo_id && w.leader) out.push("leader");
+  if (adminTeam && w.admin) out.push("admin");
+  if (isCeo(m) && w.ceo) out.push("ceo");
+  if (isCeo(m) && yes(p.confirm_ceo) && yes(p.confirm_admin)) out.push("ceoCancel");
   return out;
 }
 
+type ProjectStepFlags = Pick<ProjectFlags, "confirm_manager" | "confirm_kuckjang" | "confirm_admin" | "confirm_ceo">;
+/**
+ * 프로젝트가 지금 어느 승인을 기다리는가 (2026-12-17 K3-03). 승인 단추(projectActions)·결재 대기·승인 저장(repo/projects setProjectFlag)·
+ * 「팀장 없음」이 모두 이 규칙을 쓴다. SQL 판은 projectWaitsSql. 예전엔 JS 하나와 손으로 적은 SQL 세 벌이었다.
+ * 순서: 담당 승인요청 → 팀장 → 관리팀 → 대표. 관리팀은 팀장 승인 뒤에만(페이먼트와 다르다).
+ */
+export function projectWaits(p: ProjectStepFlags) {
+  const mgr = yes(p.confirm_manager);
+  const kj = yes(p.confirm_kuckjang);
+  const adm = yes(p.confirm_admin);
+  return { leader: mgr && !kj && !adm, admin: mgr && kj && !adm, ceo: adm && !yes(p.confirm_ceo) };
+}
+/** projectWaits 와 같은 규칙의 SQL 조건. a: 프로젝트 표 별칭(점 포함) */
+export function projectWaitsSql(a = "") {
+  const y = (c: string) => yesSql(`${a}${c}`);
+  const n = (c: string) => notYesSql(`${a}${c}`);
+  return {
+    leader: `(${y("confirm_manager")} AND ${n("confirm_kuckjang")} AND ${n("confirm_admin")})`,
+    admin: `(${y("confirm_manager")} AND ${y("confirm_kuckjang")} AND ${n("confirm_admin")})`,
+    ceo: `(${y("confirm_admin")} AND ${n("confirm_ceo")})`,
+  };
+}
+/**
+ * 프로젝트 목록 「승인 구분」 검색: 그 단계 승인이 아직 안 난 승인요청 건. 팀장·대표는 차례(projectWaitsSql)와 같고,
+ * 「관리팀 미승인」만 팀장 승인을 기다리는 건까지 넓게 본다(목록에서 관리팀 승인이 남은 건을 한눈에 찾게).
+ */
+export function projectNotYetSql(step: "K" | "A" | "Y", a = "") {
+  const w = projectWaitsSql(a);
+  return step === "K" ? w.leader : step === "Y" ? w.ceo : `(${w.leader} OR ${w.admin})`;
+}
+
 /** 팀장 단계에서 멈춰 있는 프로젝트인가: 승인요청은 됐는데 담당 팀에 팀장이 없다. 화면이 「팀장 없음」을 알릴 때 쓴다 */
-export const stuckNoLeader = (p: ProjectFlags, projectLeaderId: string | null) =>
-  !projectLeaderId && yes(p.confirm_manager) && !yes(p.confirm_kuckjang) && !yes(p.confirm_admin);
+export const stuckNoLeader = (p: ProjectStepFlags, projectLeaderId: string | null) => !projectLeaderId && projectWaits(p).leader;
 
 /** 프로젝트 내용 수정: 관리팀·대표 승인이 끝나면 경영관리만 (계산서 입력 등) */
 export function canEditProject(m: Member, p: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">): boolean {
@@ -99,6 +127,9 @@ export function canDeleteProject(m: Member, p: ProjectFlags): boolean {
 /** 승인요청이 올라갔거나 승인된 프로젝트 (담당·관리팀·대표 승인 칸 가운데 하나라도 Y) */
 export const projectRequested = (p: Pick<ProjectFlags, "confirm_manager" | "confirm_admin" | "confirm_ceo">) =>
   yes(p.confirm_manager) || yes(p.confirm_admin) || yes(p.confirm_ceo);
+/** projectRequested 와 같은 규칙의 SQL (가져오기 scripts/syncMerge.ts 가 쓴다, K3-07). a: 별칭(점 포함) */
+export const projectRequestedSql = (a = "") =>
+  `(${yesSql(`${a}confirm_manager`)} OR ${yesSql(`${a}confirm_admin`)} OR ${yesSql(`${a}confirm_ceo`)})`;
 
 /** 프로젝트에 딸린 것의 수 (삭제 판단에 쓴다) */
 export type ProjectChildren = { lines: number; payments: number; cards: number; ledger: number };

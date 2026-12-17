@@ -205,4 +205,39 @@ describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 D
       expect([...(await visiblePaymentNums(leader, mine))].length).toBe(mine.length);
     }
   });
+  it("프로젝트 결재 대기(awaitsMe)·「팀장 없음」 SQL = 승인 단추 규칙(projectActions·stuckNoLeader) (K3-03)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { projectActions, stuckNoLeader } = await import("@/lib/rules");
+    const { listProjects } = await import("@/lib/repo/projects");
+    const { leaderMap, leaderOf } = await import("@/lib/repo/members");
+    // 팀장 없는 팀이 맡고 승인요청만 된 프로젝트: 팀장 단계에서 멈춘다
+    await exec("DELETE FROM fone_member WHERE neo_id = '__t_noleader'");
+    await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES ('__t_noleader', '시험', '기획실', '__t팀장없는팀', '', 1)");
+    const stuckPro = (await exec("INSERT INTO fone_project (writeid, project_name, subteam, common_project, confirm_manager) VALUES ('__t_noleader', '[시험] 팀장 없음 대기', '__t팀장없는팀', 'team', 'Y')")).insertId;
+    try {
+      const leaders = await leaderMap();
+      const members = await rows<Member>("SELECT * FROM fone_member WHERE neo_id IN ('bear','helen','kelly','manage','buster','dlsrb388')");
+      let compared = 0;
+      for (const me of members) {
+        const all = (await listProjects({ gyear: "all" }, me, 0, 1000000)).list;
+        const byRule = all
+          .filter((p) => projectActions(me, p, leaderOf(leaders, p.subteam), Number(p.writer_gone) === 1).some((a) => a === "leader" || a === "admin" || a === "ceo"))
+          .map((p) => p.pro_num).sort((a, b) => a - b);
+        const { list, total } = await listProjects({ awaitsMe: true, gyear: "all" }, me, 0, 1000000);
+        expect(total).toBe(list.length);
+        expect(list.map((p) => p.pro_num).sort((a, b) => a - b), me.neo_id).toEqual(byRule);
+        compared += byRule.length;
+      }
+      expect(compared).toBeGreaterThan(0);
+      const admin = members.find((x) => x.neo_id === "manage")!;
+      const every = (await listProjects({ gyear: "all" }, admin, 0, 1000000)).list;
+      const stuck = (await listProjects({ noLeader: true, gyear: "all" }, admin, 0, 1000000)).list;
+      expect(stuck.some((p) => p.pro_num === stuckPro)).toBe(true);
+      expect(stuck.map((p) => p.pro_num).sort((a, b) => a - b)).toEqual(
+        every.filter((p) => stuckNoLeader(p, leaderOf(leaders, p.subteam))).map((p) => p.pro_num).sort((a, b) => a - b),
+      );
+    } finally {
+      await exec("DELETE FROM fone_project WHERE pro_num = ?", [stuckPro]);
+    }
+  });
 });

@@ -1,7 +1,7 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
-import { isMgmt, type Member } from "../roles";
-import { cardLineSql, isRejectAction, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, type PaymentAction, type ProjectChildren } from "../rules";
-import { activeSql, memberSeesProjectSql, seeProjectWhere } from "../roleSql";
+import { isAdminTeam, isCeo, isMgmt, type Member } from "../roles";
+import { cardLineSql, isRejectAction, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
+import { activeSql, leaderIdSql, memberSeesProjectSql, seeProjectWhere } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
 import { audit } from "../audit";
@@ -55,6 +55,10 @@ export type ProjectFilter = {
   po_number?: string;
   invoice?: string; // 발행 | 미발행
   confirm?: string; // K | A | Y
+  /** 지금 내가 승인할 차례인 건 (팀장·관리팀·대표 가운데 어느 단계든, rules.projectWaits). 결재 대기가 쓴다 */
+  awaitsMe?: boolean;
+  /** 팀장 승인을 기다리는데 담당 팀에 지금 팀장이 없는 건 (rules.stuckNoLeader) */
+  noLeader?: boolean;
   start_date?: string;
   end_date?: string;
 };
@@ -84,11 +88,18 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   // 환불로 합이 음수인 것도 발행한 것이다
   if (f.invoice === "발행") w.push(`${invoiceTotalSql(a)} <> 0`);
   else if (f.invoice === "미발행") w.push(`${invoiceTotalSql(a)} = 0`);
-  const ok = (c: string) => yesSql(`${a}${c}`);
-  const no = (c: string) => notYesSql(`${a}${c}`);
-  if (f.confirm === "K") w.push(`(${ok("confirm_manager")} AND ${no("confirm_kuckjang")} AND ${no("confirm_admin")})`);
-  else if (f.confirm === "A") w.push(`(${ok("confirm_manager")} AND ${no("confirm_admin")})`);
-  else if (f.confirm === "Y") w.push(`(${ok("confirm_admin")} AND ${no("confirm_ceo")})`);
+  // 승인 구분·결재 대기·「팀장 없음」은 rules.ts 의 차례 규칙(projectWaits) 하나로 본다 (K3-03)
+  if (f.confirm === "K" || f.confirm === "A" || f.confirm === "Y") w.push(projectNotYetSql(f.confirm, a));
+  const waits = projectWaitsSql(a);
+  const leaderNow = leaderIdSql(`${a}subteam`);
+  if (f.awaitsMe) {
+    const any = [`(${waits.leader} AND ${leaderNow} = ?)`];
+    p.push(m.neo_id);
+    if (isAdminTeam(m)) any.push(waits.admin);
+    if (isCeo(m)) any.push(waits.ceo);
+    w.push(`(${any.join(" OR ")})`);
+  }
+  if (f.noLeader) w.push(`(${waits.leader} AND ${leaderNow} IS NULL)`);
   // 시작일·종료일 한쪽만 넣어도 검색된다
   const [from, to] = orderRange(parseYmd(f.start_date), parseYmd(f.end_date), cmpYmd);
   if (from) (w.push(`${a}project_edate >= ?`), p.push(isoOf(from)));
@@ -478,11 +489,12 @@ export const deleteProject = async (proNum: number, guard?: (p: Project, n: Proj
 
 const FLAG = { manager: "confirm_manager", leader: "confirm_kuckjang", admin: "confirm_admin", ceo: "confirm_ceo" } as const;
 /** 각 승인이 서려면 앞 단계가 어떠해야 하는가 (rules.projectActions 와 같은 조건) */
+const WAITS = projectWaitsSql();
 const BEFORE: Record<keyof typeof FLAG, string> = {
   manager: "",
-  leader: `AND ${yesSql("confirm_manager")} AND ${notYesSql("confirm_admin")}`,
-  admin: `AND ${yesSql("confirm_manager")} AND ${yesSql("confirm_kuckjang")}`,
-  ceo: `AND ${yesSql("confirm_admin")}`,
+  leader: `AND ${WAITS.leader}`,
+  admin: `AND ${WAITS.admin}`,
+  ceo: `AND ${WAITS.ceo}`,
 };
 
 /**
@@ -539,8 +551,7 @@ export async function lockOpenProject(proNum: number, db: Db): Promise<void> {
 export async function reopenLeaderReview(proNum: number, actor: Member, what: string, db: Db): Promise<boolean> {
   const r = await exec(
     `UPDATE fone_project SET confirm_kuckjang = 'N'
-      WHERE pro_num = ? AND ${yesSql("confirm_manager")} AND ${yesSql("confirm_kuckjang")}
-        AND ${notYesSql("confirm_admin")} AND ${notYesSql("confirm_ceo")}`,
+      WHERE pro_num = ? AND ${WAITS.admin} AND ${notYesSql("confirm_ceo")}`,
     [proNum],
     db,
   );

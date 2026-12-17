@@ -163,7 +163,7 @@ describe("바뀐 것만 반영", () => {
       await run(`CREATE TABLE ${D(d, "QUOTATION_LINE")} (num INT PRIMARY KEY, quo_price INT, quo_soo INT, quo_day INT, quo_expect INT, quo_execute INT, quo_benefit INT, quo_remark VARCHAR(50))`);
       await run(`CREATE TABLE ${D(d, "fone_member")} (neo_no INT PRIMARY KEY, neo_id VARCHAR(45), neo_pass VARCHAR(45), neo_name VARCHAR(45), enter_date DATETIME)`);
       await run(`CREATE TABLE ${D(d, "fone_project")} (pro_num INT PRIMARY KEY, project_name VARCHAR(100), project_date VARCHAR(50), project_edate DATETIME)`);
-      await run(`CREATE TABLE ${D(d, "QUOTATION_PAYMENT")} (num INT PRIMARY KEY, pro_num INT, quo_num VARCHAR(255), com_name VARCHAR(45), pay_money VARCHAR(45), pay_date VARCHAR(45), pay_account VARCHAR(45), REQ_ADMIN VARCHAR(2), PAY_STATUS VARCHAR(2), REQ_MANAGER VARCHAR(2))`);
+      await run(`CREATE TABLE ${D(d, "QUOTATION_PAYMENT")} (num INT PRIMARY KEY, pro_num INT, quo_num VARCHAR(255), com_name VARCHAR(45), pay_money VARCHAR(45), pay_date VARCHAR(45), pay_account VARCHAR(45), REQ_ADMIN VARCHAR(2), PAY_STATUS VARCHAR(2), REQ_MANAGER VARCHAR(2), REQ_CEO VARCHAR(2) INVISIBLE)`);
       await run(`INSERT INTO ${D(d, "QUOTATION_LINE")} VALUES (1,100,1,1,100,50,50,'a'),(2,100,1,1,100,50,50,'b')`);
       await run(`INSERT INTO ${D(d, "fone_member")} VALUES (1,'kim','','김','2026-01-01 00:00:00'),(2,'lee','','이','2026-01-01 00:00:00')`);
       await run(`INSERT INTO ${D(d, "fone_project")} VALUES (10,'원장 있음','2026.12.01','2026-12-01'),(11,'원장 없음','2026.12.01','2026-12-01'),(12,'이월','2026.12.01','2026-12-01')`);
@@ -313,7 +313,8 @@ describe("바뀐 것만 반영", () => {
 
 describe("새 인트라넷에서 지운 프로젝트와 번호 겹침 (사용자 결정 2026-12-10)", () => {
   const T = (d: string, x = "fone_project") => `\`${d}\`.${x}`;
-  const PROJ = `(pro_num INT PRIMARY KEY, project_name VARCHAR(100), project_edate DATETIME, project_appdate DATETIME, confirm_manager CHAR(1) DEFAULT 'N')`;
+  const PROJ = `(pro_num INT PRIMARY KEY, project_name VARCHAR(100), project_edate DATETIME, project_appdate DATETIME, confirm_manager CHAR(1) DEFAULT 'N',
+    confirm_admin CHAR(1) INVISIBLE DEFAULT 'N', confirm_ceo CHAR(1) INVISIBLE DEFAULT 'N')`; // 승인 칸은 실제 표에 늘 있다(위치로 넣는 INSERT 는 그대로 두게 INVISIBLE)
   // 30·31: 같은 번호(행사일 빈 30이 먼저 등록됨), 32: 번호 없음, 33: 올해 번호 겹침(손대지 않음), 34: 멀쩡, 35·36: 새 인트라넷에서 지울 것
   const ROWS = `(30,'[27001] 날짜 없이 저장','0000-00-00','2026-12-01','N'),(31,'[27001] 다시 등록','2027-01-10','2026-12-01','N'),
     (32,'번호 없이 등록','2027-02-01','2026-12-02','N'),(33,'[26230] 올해 겹침','2026-11-01','2026-10-01','N'),(34,'[26230] 올해 겹침 둘','2026-11-02','2026-10-02','N'),
@@ -407,7 +408,7 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
         confirm_manager CHAR(1), confirm_kuckjang CHAR(1), confirm_admin CHAR(1), confirm_ceo CHAR(1))`);
       await run(`CREATE TABLE ${T(d, "QUOTATION_LINE")} (num INT PRIMARY KEY, pro_num INT, quo_price INT, quo_soo INT, pay_status VARCHAR(2))`);
       await run(`CREATE TABLE ${T(d, "QUOTATION_PAYMENT")} (num INT PRIMARY KEY, pro_num INT, quo_num VARCHAR(255), com_name VARCHAR(45), pay_money VARCHAR(45), pay_date VARCHAR(45),
-        REQ_MANAGER VARCHAR(2), REQ_ADMIN VARCHAR(2), PAY_STATUS VARCHAR(2))`);
+        REQ_MANAGER VARCHAR(2), REQ_ADMIN VARCHAR(2), PAY_STATUS VARCHAR(2), REQ_CEO VARCHAR(2) INVISIBLE)`);
       await run(`INSERT INTO ${T(d, "fone_project")} VALUES (10,'[26001] 행사',NULL,NULL,'가사','Y','Y','N','N'),(11,'[26002] 다른 행사','',NULL,'나사','Y','Y','Y','N'),
         (12,'[26003] 봄 행사','2026.04.06-2026.04.07','2026-04-06','다사','N','N','N','N')`);
       await run(`INSERT INTO ${T(d, "QUOTATION_LINE")} VALUES (1,10,100,1,'N'),(2,10,100,1,'N')`);

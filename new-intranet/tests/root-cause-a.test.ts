@@ -234,6 +234,29 @@ describe("G4-14 가져온 뒤 정리는 화면과 같은 규칙 함수", () => {
       ]);
     }
   });
+  it("프로젝트 승인 차례·승인요청 규칙: JS 판과 SQL 판이 같은 답 (승인 칸 네 개 모든 조합, K3-03·07)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { projectWaits, projectWaitsSql, projectNotYetSql, projectRequested, projectRequestedSql } = await import("@/lib/rules");
+    const vals = [null, "", " ", "N", "Y", " Y ", "y"];
+    const combos: (string | null)[][] = [];
+    for (const a of vals) for (const b of vals) for (const c of vals) for (const d of vals) combos.push([a, b, c, d]);
+    const w = projectWaitsSql("x.");
+    const src = combos.map(() => "SELECT ? i, ? confirm_manager, ? confirm_kuckjang, ? confirm_admin, ? confirm_ceo").join(" UNION ALL ");
+    const got = await rows<{ i: number; r: number; l: number; ad: number; ce: number; nk: number; na: number; ny: number }>(
+      `SELECT i, ${projectRequestedSql("x.")} r, ${w.leader} l, ${w.admin} ad, ${w.ceo} ce,
+              ${projectNotYetSql("K", "x.")} nk, ${projectNotYetSql("A", "x.")} na, ${projectNotYetSql("Y", "x.")} ny FROM (${src}) x ORDER BY i`,
+      combos.flatMap((r, i) => [i, ...r]),
+    );
+    expect(got.length).toBe(combos.length);
+    for (const g of got) {
+      const [confirm_manager, confirm_kuckjang, confirm_admin, confirm_ceo] = combos[g.i];
+      const p = { confirm_manager, confirm_kuckjang, confirm_admin, confirm_ceo };
+      const js = projectWaits(p);
+      expect([!!Number(g.r), !!Number(g.l), !!Number(g.ad), !!Number(g.ce), !!Number(g.nk), !!Number(g.na), !!Number(g.ny)], JSON.stringify(p)).toEqual([
+        projectRequested(p), js.leader, js.admin, js.ceo, js.leader, js.leader || js.admin, js.ceo,
+      ]);
+    }
+  });
   it("이월이 풀리는 규칙: JS 판과 SQL 판이 같은 답", async (ctx) => {
     if (!up) return ctx.skip();
     const { carryReleased, carryReleasedSql } = await import("@/lib/carryRules");

@@ -25,7 +25,7 @@ import { awsSql, cafe24Sql, nativeSql } from "../src/lib/origin";
 import { nowKst } from "../src/lib/dates";
 import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
-import { paymentDueKeptSql } from "../src/lib/rules";
+import { paymentDueKeptSql, projectRequestedSql } from "../src/lib/rules";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
 export { NATIVE_ID_START };
@@ -572,11 +572,10 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
   await c.beginTransaction();
   try {
     const cnt = (table: string, col: string, id: number) => (have.has(table) ? count(c, `SELECT COUNT(*) n FROM ${t(db, table)} WHERE ${q(col)} = ${id}`) : Promise.resolve(0));
-    const cols = new Set((await columnsOf(c, db, "fone_project")).map((x) => x.name));
-    const flags = ["confirm_manager", "confirm_admin", "confirm_ceo"].filter((k) => cols.has(k));
+    // 「승인요청됐나」는 화면과 같은 규칙(rules.projectRequested 의 SQL 짝, K3-07)
     const gone = await rowsOf<{ pro_num: number; project_name: string | null; asked: number }>(
       c,
-      `SELECT p.pro_num, p.project_name, ${flags.length ? `(${flags.map((k) => `TRIM(COALESCE(p.${q(k)}, '')) = 'Y'`).join(" OR ")})` : "0"} asked
+      `SELECT p.pro_num, p.project_name, ${projectRequestedSql("p.")} asked
        FROM ${P} p JOIN ${t(db, "app_project_gone")} g ON g.pro_num = p.pro_num ORDER BY p.pro_num`,
     );
     const droppedNames: string[] = [];
