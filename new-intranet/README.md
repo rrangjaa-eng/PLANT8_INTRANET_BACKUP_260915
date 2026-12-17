@@ -94,14 +94,12 @@ npm run db:verify            # (1회 이관 검증용) 분석산출물/프로젝
 
 ## Google Cloud에 올리기 (오늘 데이터로, SSH 키 없이)
 
-1. **Cloud Shell에서 코드 받기** (GitHub에서 바로, 이 폴더만·LFS 백업 파일은 받지 않음)
+1. **Cloud Shell에서 코드 받기** (GitHub에서 바로, 이 폴더만·LFS 백업 파일은 받지 않음. 공개 저장소라 로그인 없이 받는다)
    ```bash
-   gh auth login --web --git-protocol https     # 비공개 저장소 인증 (gh가 없으면 아래 PAT 방법)
    GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --filter=blob:none --sparse -b main \
      https://github.com/rrangjaa-eng/PLANT8_INTRANET_BACKUP_260915.git intranet
    cd intranet && git sparse-checkout set new-intranet && cd new-intranet
    ```
-   gh가 없으면 GitHub에서 읽기 전용 토큰(Fine-grained, 이 저장소만, Contents: Read)을 만들고 clone 때 비밀번호 자리에 붙여 넣습니다.
 2. **EC2에 붙여 넣을 명령 만들기**: `bash deploy/prepare-ec2-upload.sh <PROJECT_ID>` → 한 줄짜리 명령이 나옵니다(2시간 유효).
 3. **옛 EC2 브라우저 터미널에 붙여 넣기**: AWS 콘솔 → EC2 → 인스턴스 선택 → 연결 → "EC2 Instance Connect"(안 되면 "Session Manager") → 연결.
    붙여 넣으면 인트라넷 DB를 덤프하고 원본 지문을 만들어 새 GCP 버킷으로 바로 올립니다. DB 비밀번호는 EC2 밖으로 나가지 않습니다.
@@ -116,7 +114,7 @@ SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`(덤프 방법은 같은 
 - 위 1~4는 처음 옮길 때만 씁니다. 실제로 넘어가는 날은 아래 「넘어가는 날(전환)」 절차를 따릅니다(다시 돌리면 전환 정리가 빠집니다). 도메인·운영 DB 변경은 담당자 승인 뒤에 합니다.
 - 반려 메일을 보내려면 관리팀 계정으로 「시스템 설정 → 반려 메일」에 메일 서버를 적고 시험 발송으로 확인합니다. 포트는 587·465·25 중에서 고릅니다. (Cloud Run 환경 변수 `SMTP_HOST` 등을 써도 되며, 화면에 적은 값이 먼저입니다)
 - 새 표(`app_*`)의 정의는 `sql/` 폴더 한 곳에만 있습니다. 서버가 DB를 처음 쓸 때 한 번 확인해 없는 표를 만들므로 배포 때 따로 할 일이 없습니다. 표를 더할 때는 `sql/`에 파일만 더합니다. 자동 가져오기는 `app_` 표를 새로 만들거나 덮지 않지만, 가져온 뒤 `tidyAfterMerge` 규칙(아래 「가져온 뒤 정리」)대로 없어진 자료에 붙은 값을 치웁니다.
-- 모든 직원이 새 시스템에 로그인되는 걸 확인한 뒤에만 평문 비밀번호를 비웁니다: 프록시를 켠 상태에서 `npx tsx scripts/migrate.ts --clear-plaintext`.
+- 옛 평문 비밀번호 칸은 전환이 끝날 때 자동으로 비웁니다(해시가 만들어진 직원만). 병행 기간에는 손으로 비우지 않습니다: 15분 가져오기가 다시 채우고, 전환이 예전 인트라넷에서 바꾼 비밀번호를 알아보지 못합니다.
 
 ## 넘어가기 전까지 15분마다 자동 가져오기 (바뀐 것만, AWS 설정 변경 없이)
 
