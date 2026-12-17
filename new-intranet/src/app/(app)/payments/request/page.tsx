@@ -9,7 +9,7 @@ import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { groupPickProblem, isOpenLine, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
+import { groupPickProblem, isOpenLine, isRejectAction, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, requestAmounts } from "@/lib/payAmount";
@@ -39,16 +39,8 @@ import { yes } from "@/lib/flags";
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "페이먼트" };
 
-const ACTION: Record<string, string> = {
-  request: "승인요청",
-  leaderApprove: "팀장 승인",
-  leaderReject: "팀장 반려",
-  adminApprove: "관리팀 승인",
-  adminReject: "관리팀 반려",
-  ceoApprove: "대표 승인",
-  ceoReset: "대표 반려",
-  delete: "삭제",
-};
+/** 결재 기록 이름: 승인요청 + 결재 동작 이름표(rules.ts 한 곳) */
+const ACTION: Record<string, string> = { request: "승인요청", ...PAYMENT_ACTION_LABEL };
 
 
 /** 지급요청서 (옛 preview/paymentwrite 팝업) */
@@ -99,11 +91,11 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const distinct = new Set(payees.map((x) => `${x.bank}|${x.account}|${x.holder}`)).size;
   const auto = distinct === 1 ? payees[0] : undefined;
   const acc = existing && !companyChanged ? await paymentAccount(existing.num, existing.pay_account) : { bank: auto?.bank ?? "", account: auto?.account ?? "", holder: auto?.holder ?? "", split: true };
-  const writer = existing?.pay_wirteid ? await getMemberById(existing.pay_wirteid.trim()) : me;
-  const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num, { admin: yes(existing.REQ_ADMIN), ceo: yes(existing.REQ_CEO) })]) : [[], { admin: "", ceo: "" }];
-  // 옛 자료에는 팀장 이름이 비어 있는 승인 건이 있어, 그때는 결재 팀장 계정의 이름을 보여 준다
-  const leaderId = (existing?.REQ_MANAGER_ID ?? "").trim();
-  const leaderName = existing?.REQ_MANAGER_NAME?.trim() || (leaderId ? (await getMemberById(leaderId))?.neo_name ?? leaderId : "");
+  // 작성자: 새로 쓰면 나, 저장된 요청서는 작성자 칸의 사람. 작성자 칸이 빈 옛 요청서를 여는 사람으로 채우지 않는다 (K8-03)
+  const writerId = (existing?.pay_wirteid ?? "").trim();
+  const writer = !existing ? me : writerId ? await getMemberById(writerId) : undefined;
+  const writerName = writer?.neo_name ?? (writerId || "(작성자 기록 없음)");
+  const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num, { leader: yes(existing.REQ_MANAGER), admin: yes(existing.REQ_ADMIN), ceo: yes(existing.REQ_CEO), leaderName: existing.REQ_MANAGER_NAME })]) : [[], { leader: "", admin: "", ceo: "" }];
   const mine = !existing || (existing.pay_wirteid ?? "").trim() === me.neo_id || isMgmt(me);
   const editable = paymentEditable(existing ?? null) && mine;
   const requestable = editable && (!existing || paymentRequestable(existing));
@@ -120,10 +112,18 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   };
   const oddDate = !!existing?.pay_date?.trim() && !v.pay_date;
   const back = existing ? `/payments/request?num=${existing.num}` : "";
-  const status = (existing?.PAY_STATUS ?? "").trim();
-  const approved = !!existing && (yes(existing.REQ_MANAGER) || yes(existing.REQ_ADMIN) || yes(existing.REQ_CEO));
-  const rejected = status === "R" && !approved;
-  const lastReject = [...log].reverse().find((l) => l.reason && ["leaderReject", "adminReject", "ceoReset"].includes(l.action));
+  // 담당 칸·반려 안내는 목록 결재 칸과 같은 단계 판단(rules.ts paymentStage)을 쓴다
+  const stage = existing ? paymentStage(existing) : "notRequested";
+  const rejected = stage === "rejected";
+  const writerState = stage === "rejected" ? "반려됨" : stage === "notRequested" ? "요청 전" : "요청";
+  // 결재란 한 벌: 화면 결재 칸과 인쇄본이 같은 배열을 그린다
+  const signs = [
+    { title: "담당", name: writerName, state: writerState },
+    { title: "팀장", name: sign.leader, state: sign.leader ? "승인" : "" },
+    { title: "관리팀", name: sign.admin, state: sign.admin ? "승인" : "" },
+    { title: "대표", name: sign.ceo, state: sign.ceo ? "승인" : "" },
+  ];
+  const lastReject = [...log].reverse().find((l) => l.reason && isRejectAction(l.action));
   // 세금 구분대로 계산한 금액과 비교한다 (부가세 건을 실행가 합계와 바로 비교하면 늘 다르다고 나왔다)
   const { taxOptions, taxRules, taxRulesBroken, payDateReasons, rejectReasons } = await getSettings();
   const dateReason = existing ? await dateReasonOf(existing.num) : "";
@@ -158,17 +158,12 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {existing && (
         <PaymentPrint
           no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={showDates(p.project_date)} place={p.project_place ?? ""}
-          company={company} writer={writer?.neo_name ?? existing.pay_wirteid ?? ""}
+          company={company} writer={writerName}
           supply={won(supply)} tax={taxNameOf(existing.tax)} taxAmount={printTax} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason}
           bank={acc.bank} account={acc.account || (existing.pay_account ?? "")} holder={acc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
           lines={lines.map((l) => ({ num: l.num, name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), expect: won(l.quo_expect ?? 0), execute: won(l.quo_execute ?? 0) }))}
           sumExpect={won(sumExpect)} sumExecute={won(sumExec)} remark={existing.remark ?? ""}
-          signs={[
-            { title: "담당", name: writer?.neo_name ?? existing.pay_wirteid ?? "", state: status === "Y" || approved ? "요청" : rejected ? "반려됨" : "요청 전" },
-            { title: "팀장", name: yes(existing.REQ_MANAGER) ? leaderName : "", state: yes(existing.REQ_MANAGER) ? "승인" : "" },
-            { title: "관리팀", name: yes(existing.REQ_ADMIN) ? sign.admin : "", state: yes(existing.REQ_ADMIN) ? "승인" : "" },
-            { title: "대표", name: yes(existing.REQ_CEO) ? sign.ceo : "", state: yes(existing.REQ_CEO) ? "승인" : "" },
-          ]}
+          signs={signs}
         />
       )}
       <div className="head noprint">
@@ -198,7 +193,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <dt>행사일</dt><dd>{showDates(p.project_date)}</dd>
         <dt>장소</dt><dd>{p.project_place}</dd>
         <dt>업체</dt><dd>{company}</dd>
-        <dt>등록자</dt><dd>{writer?.neo_name ?? existing?.pay_wirteid}</dd>
+        <dt>등록자</dt><dd>{writerName}</dd>
         {existing && <><dt>등록일</dt><dd>{showDate(existing.app_date)}</dd></>}
         {existing && due && <><dt>지급예정일</dt><dd>{showDate(due)}</dd></>}
       </dl>
@@ -261,12 +256,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <div className="panel">
           <h2>결재</h2>
           <table className="sign">
-            <thead><tr><th>담당</th><th>팀장</th><th>관리팀</th><th>대표</th></tr></thead>
+            <thead><tr>{signs.map((g) => <th key={g.title}>{g.title}</th>)}</tr></thead>
             <tbody><tr>
-              <td>{writer?.neo_name ?? existing.pay_wirteid}<br />{status === "Y" || approved ? "요청" : rejected ? "반려됨" : "요청 전"}</td>
-              <td>{yes(existing.REQ_MANAGER) ? <>{leaderName}<br />승인</> : "-"}</td>
-              <td>{yes(existing.REQ_ADMIN) ? <>{sign.admin}<br />승인</> : "-"}</td>
-              <td>{yes(existing.REQ_CEO) ? <>{sign.ceo}<br />승인</> : "-"}</td>
+              {signs.map((g) => <td key={g.title}>{g.name || g.state ? <>{g.name}<br />{g.state}</> : "-"}</td>)}
             </tr></tbody>
           </table>
           <div className="row-actions noprint">

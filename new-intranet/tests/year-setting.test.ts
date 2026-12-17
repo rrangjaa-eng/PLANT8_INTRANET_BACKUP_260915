@@ -314,11 +314,11 @@ describe("결재란 이름 (로컬 DB, R-03 → 2026-12-17 G5-07)", () => {
     const pro = await newProject(`${TAG} 결재란`, "2026.05.01");
     const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '0', ?, '1000', ?, 'Y', 'Y', 'Y')", [pro, TAG, admin.neo_id])).insertId;
     made.pays.push(pay);
-    expect(await signers(pay, { admin: true, ceo: true })).toEqual({ admin: OLD_INTRANET_SIGN, ceo: OLD_INTRANET_SIGN });
-    expect(await signers(pay)).toEqual({ admin: "", ceo: "" });
+    expect(await signers(pay, { admin: true, ceo: true })).toEqual({ leader: "", admin: OLD_INTRANET_SIGN, ceo: OLD_INTRANET_SIGN });
+    expect(await signers(pay)).toEqual({ leader: "", admin: "", ceo: "" });
     // 결재 기록에 실제 승인자가 있으면 그 이름
     await exec("INSERT INTO app_approval_log (target, target_num, pro_num, action, actor_id, actor_name, reason, created_at) VALUES ('payment', ?, ?, 'adminApprove', ?, ?, '', NOW())", [pay, pro, admin.neo_id, admin.neo_name]);
-    expect(await signers(pay, { admin: true, ceo: true })).toEqual({ admin: admin.neo_name, ceo: OLD_INTRANET_SIGN });
+    expect(await signers(pay, { admin: true, ceo: true })).toEqual({ leader: "", admin: admin.neo_name, ceo: OLD_INTRANET_SIGN });
     await exec("DELETE FROM app_approval_log WHERE target = 'payment' AND target_num = ?", [pay]);
   });
 });

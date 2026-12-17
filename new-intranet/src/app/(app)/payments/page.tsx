@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/session";
 import { idOf, qs, sp } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
 import { canSeeProject, isAdminTeam, isMgmt } from "@/lib/roles";
-import { LINE_STATUS, paymentActions, paymentDueEditable, paymentStuckNoLeader } from "@/lib/rules";
+import { paymentActions, paymentDueEditable, paymentStepShow, type PayStep } from "@/lib/rules";
 import { getSettings } from "@/lib/settings";
 import { payGap } from "@/lib/payAmount";
 import { dateReasons } from "@/lib/repo/paymentNotes";
@@ -29,19 +29,17 @@ export const metadata = { title: "페이먼트" };
 
 
 
-const REJECTED_BY: Record<string, "leader" | "admin" | "ceo"> = { [LINE_STATUS.leaderRejected]: "leader", [LINE_STATUS.adminRejected]: "admin", [LINE_STATUS.ceoRejected]: "ceo" };
-
-/** 반려는 반려한 단계의 칸에만 적는다. 누가 반려했는지 알 수 없는 옛 자료만 세 칸 모두에 적는다 */
-function Step({ v, p, step }: { v: string | null; p: PaymentRow; step: "leader" | "admin" | "ceo" }) {
-  if (yes(v)) return <span className="chip yes">승인</span>;
-  if ((p.PAY_STATUS ?? "").trim() === "R") {
-    const by = REJECTED_BY[(p.line_status ?? "").trim()];
-    return !by || by === step ? <span className="chip danger">반려</span> : <span className="muted">-</span>;
+/** 결재 칸 하나: 무엇을 보일지는 rules.ts paymentStepShow 한 곳에서 정한다 */
+function Step({ p, step }: { p: PaymentRow; step: PayStep }) {
+  switch (paymentStepShow(p, step, p.line_status)) {
+    case "approved": return <span className="chip yes">승인</span>;
+    case "rejected": return <span className="chip danger">반려</span>;
+    case "notTurn": return <span className="muted">-</span>;
+    case "notRequested": return <span className="chip no">요청 전</span>;
+    // 결재할 지금 팀장이 없으면 대기가 아니라 멈춘 것이다 (프로젝트 목록의 「팀장 없음」과 같다)
+    case "noLeader": return <span className="chip danger" title="작성자 팀에 지금 팀장이 없어 결재가 멈춰 있습니다. 직원현황에서 팀장을 지정해 주세요.">팀장 없음</span>;
+    case "waiting": return <span className="chip no">대기</span>;
   }
-  if (!yes(p.PAY_STATUS) && !yes(p.REQ_MANAGER)) return <span className="chip no">요청 전</span>;
-  // 결재할 지금 팀장이 없으면 대기가 아니라 멈춘 것이다 (프로젝트 목록의 「팀장 없음」과 같다)
-  if (step === "leader" && paymentStuckNoLeader(p)) return <span className="chip danger" title="작성자 팀에 지금 팀장이 없어 결재가 멈춰 있습니다. 직원현황에서 팀장을 지정해 주세요.">팀장 없음</span>;
-  return <span className="chip no">대기</span>;
 }
 
 /** 지급요청 목록 (옛 payment/index) */
@@ -177,10 +175,10 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 </td>
                 <td data-l="등록자">{p.writer_name ?? p.pay_wirteid}</td>
                 {/* 결재 단추는 옛 화면처럼 각 단계 칸 안에 작게 둔다 (누구 결재인지는 칸 머리가 말해 준다) */}
-                <td className="c step m-step m-first" data-l="팀장"><Step v={p.REQ_MANAGER} p={p} step="leader" />
+                <td className="c step m-step m-first" data-l="팀장"><Step p={p} step="leader" />
                   <PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["leaderApprove", "leaderReject"]} /></td>
-                <td className="c step m-step" data-l="관리팀"><Step v={p.REQ_ADMIN} p={p} step="admin" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["adminApprove", "adminReject"]} approveFormId={`adm-${p.num}`} /></td>
-                <td className="c step m-step" data-l="대표"><Step v={p.REQ_CEO} p={p} step="ceo" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["ceoApprove", "ceoReset"]} /></td>
+                <td className="c step m-step" data-l="관리팀"><Step p={p} step="admin" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["adminApprove", "adminReject"]} approveFormId={`adm-${p.num}`} /></td>
+                <td className="c step m-step" data-l="대표"><Step p={p} step="ceo" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["ceoApprove", "ceoReset"]} /></td>
                 <td className="c m-del"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["delete"]} /></td>
               </tr>
               );

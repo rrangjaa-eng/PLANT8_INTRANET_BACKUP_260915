@@ -204,13 +204,21 @@ export type PaymentAction =
   | "delete";
 
 /**
- * 결재에 올라와 있는가(임시저장·반려 뒤가 아님). 옛 자료엔 PAY_STATUS가 비어 있어도 팀장 승인이 난 건이 있어 REQ_MANAGER도 본다.
- * SQL 판은 paymentRequestedSql. paymentWaits·가져온 뒤 정리(scripts/syncMerge.ts tidyAfterMerge)가 이 규칙을 쓴다.
+ * 결재에 올라와 있는가(임시저장·반려 뒤가 아님). 진행 상태(PAY_STATUS)가 Y이거나, 승인 칸(팀장·관리팀·대표) 가운데 하나라도 Y이면 올라온 것이다.
+ * 옛 자료엔 진행 상태가 비어 있거나 R인데 승인이 난 건이 있다(팀장만, 관리팀만 승인한 건). 그런 건도 올라온 것으로 보고 남은 결재를 이어 간다
+ * (2026-12-17 사용자 결정 K1-01: 관리팀만 승인한 옛 페이먼트는 「올라온 건으로 본다」). 반려는 모든 승인 칸을 N으로 되돌리므로 여기에 걸리지 않는다.
+ * SQL 판은 paymentRequestedSql. 결재 차례(paymentWaits)·지급예정일(paymentDueKept)·가져온 뒤 정리(scripts/syncMerge.ts)가 모두 이 규칙을 쓴다.
  */
-export const paymentRequested = (p: Pick<PaymentFlags, "PAY_STATUS" | "REQ_MANAGER">) => yes(p.PAY_STATUS) || yes(p.REQ_MANAGER);
-export const paymentRequestedSql = (a: string) => `(${yesSql(`${a}PAY_STATUS`)} OR ${yesSql(`${a}REQ_MANAGER`)})`;
-/** 지급예정일을 둘 수 있는 페이먼트: 결재에 올라와 있거나 관리팀이 승인함. 반려(승인 풀림)·임시저장이면 둘 수 없다 */
-export const dueKeptSql = (a: string) => `(${paymentRequestedSql(a)} OR ${yesSql(`${a}REQ_ADMIN`)})`;
+export const paymentRequested = (p: Pick<PaymentFlags, "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO">) =>
+  yes(p.PAY_STATUS) || yes(p.REQ_MANAGER) || yes(p.REQ_ADMIN) || yes(p.REQ_CEO);
+export const paymentRequestedSql = (a: string) =>
+  `(${yesSql(`${a}PAY_STATUS`)} OR ${yesSql(`${a}REQ_MANAGER`)} OR ${yesSql(`${a}REQ_ADMIN`)} OR ${yesSql(`${a}REQ_CEO`)})`;
+/**
+ * 지급예정일을 둘 수 있는 페이먼트 = 결재에 올라와 있는 페이먼트(대표 승인 뒤 포함). 반려(승인 풀림)·임시저장이면 둘 수 없다.
+ * 화면 권한(paymentDueEditable)과 가져온 뒤 정리(syncMerge, SQL 짝 paymentRequestedSql)가 같은 뜻을 쓴다 (예전엔 둘이 따로 적혀 한 조합에서 달랐다, K3-05).
+ */
+export const paymentDueKept = paymentRequested;
+export const paymentDueKeptSql = paymentRequestedSql;
 
 type PayStepFlags = Pick<PaymentFlags, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "PAY_STATUS">;
 
@@ -249,12 +257,67 @@ export function paymentWaitsSql(a = "A.") {
 }
 
 /**
- * 관리팀이 지급예정일을 적을 수 있는가: 승인요청이 올라와 대표 승인 전이거나, 관리팀 승인이 난 뒤.
- * 예전엔 「관리팀 반려 단추가 있는가」를 빌려 판단해, 반려 규칙을 바꾸면 이 권한도 같이 바뀌었다.
+ * 페이먼트가 결재의 어느 단계에 있나 (목록 결재 칸·결재 구분 검색·정렬·요청서 담당 칸이 모두 이 하나로 본다, K3-01).
+ *  - notRequested: 승인요청 전(임시저장)
+ *  - rejected: 반려된 뒤 다시 요청하지 않음 (진행 상태 R, 대소문자·공백 무시)
+ *  - open: 결재 중 (paymentWaits 가 다음 차례를 알려 준다)
+ *  - done: 대표 승인까지 끝남
+ * SQL 판은 paymentStageSql.
+ */
+export type PaymentStage = "notRequested" | "rejected" | "open" | "done";
+export function paymentStage(p: PayStepFlags): PaymentStage {
+  if (yes(p.REQ_CEO)) return "done";
+  if (paymentRequested(p)) return "open";
+  return (p.PAY_STATUS ?? "").trim().toUpperCase() === "R" ? "rejected" : "notRequested";
+}
+/** paymentStage 의 SQL 짝: 단계마다 조건 하나. a: 페이먼트 표 별칭(점 포함) */
+export function paymentStageSql(a = "A."): Record<PaymentStage, string> {
+  const req = paymentRequestedSql(a);
+  const isR = `(UPPER(TRIM(COALESCE(${a}PAY_STATUS, ''))) = 'R')`;
+  return {
+    done: yesSql(`${a}REQ_CEO`),
+    open: `(${req} AND ${notYesSql(`${a}REQ_CEO`)})`,
+    rejected: `(NOT ${req} AND ${isR})`,
+    notRequested: `(NOT ${req} AND NOT ${isR})`,
+  };
+}
+
+/** 결재 칸(팀장·관리팀·대표) 하나의 표시 상태 */
+export type PayStep = "leader" | "admin" | "ceo";
+/** notTurn: 반려된 건에서 반려하지 않은 단계의 칸 */
+export type PayStepShow = "approved" | "rejected" | "notRequested" | "waiting" | "noLeader" | "notTurn";
+const STEP_COL: Record<PayStep, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO"> = { leader: "REQ_MANAGER", admin: "REQ_ADMIN", ceo: "REQ_CEO" };
+export const PAY_STEP_NAME: Record<PayStep, string> = { leader: "팀장", admin: "관리팀", ceo: "대표" };
+const REJECTED_BY: Record<string, PayStep> = { [LINE_STATUS.leaderRejected]: "leader", [LINE_STATUS.adminRejected]: "admin", [LINE_STATUS.ceoRejected]: "ceo" };
+/** 반려한 단계: 묶인 줄 상태로 안다. 모르면(옛 자료) null */
+export const rejectedStepOf = (lineStatus: string | null | undefined): PayStep | null => REJECTED_BY[(lineStatus ?? "").trim()] ?? null;
+/**
+ * 목록·결재 대기의 결재 칸 하나에 무엇을 보일지. 반려는 반려한 단계의 칸에만(누가 반려했는지는 묶인 줄 상태로 안다, 모르는 옛 자료는 세 칸 모두).
+ * 결재 중이면 「대기」, 팀장 차례인데 결재할 지금 팀장이 없으면 「팀장 없음」(paymentStuckNoLeader 와 같은 뜻).
+ */
+export function paymentStepShow(p: PayStepFlags & Pick<PaymentFlags, "leader_now">, step: PayStep, lineStatus?: string | null): PayStepShow {
+  if (yes(p[STEP_COL[step]])) return "approved";
+  const stage = paymentStage(p);
+  if (stage === "rejected") {
+    const by = rejectedStepOf(lineStatus);
+    return !by || by === step ? "rejected" : "notTurn";
+  }
+  if (stage === "notRequested") return "notRequested";
+  if (step === "leader" && paymentStuckNoLeader(p)) return "noLeader";
+  return "waiting";
+}
+/** 결재 칸 정렬 차례(화면 글자와 같은 차례: 요청 전 → 대기 → 반려 → 승인)의 SQL. 단계 판단은 paymentStageSql */
+export function paymentStepRankSql(step: PayStep, a = "A.") {
+  const st = paymentStageSql(a);
+  return `CASE WHEN ${yesSql(`${a}${STEP_COL[step]}`)} THEN 3 WHEN ${st.rejected} THEN 2 WHEN ${st.notRequested} THEN 0 ELSE 1 END`;
+}
+
+/**
+ * 관리팀이 지급예정일을 적을 수 있는가: 결재에 올라와 있는 건(paymentDueKept, 대표 승인 뒤 포함).
  * 자기 건 승인 금지와 별개로 지급 일정은 자기 건도 적을 수 있다.
  */
 export function paymentDueEditable(m: Member, p: PayStepFlags) {
-  return isAdminTeam(m) && (yes(p.REQ_ADMIN) || paymentWaits(p).open);
+  return isAdminTeam(m) && paymentDueKept(p);
 }
 
 export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
@@ -297,35 +360,62 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   return out;
 }
 
-/** 각 결재 동작이 바꾸는 값 */
-export function paymentTransition(action: Exclude<PaymentAction, "delete">): {
+/** 결재 동작의 화면 이름. 단추·요청서 결재 기록·변경 기록이 모두 이 이름표를 쓴다 (K3-04: 예전엔 다섯 곳에 따로 적었다) */
+export const PAYMENT_ACTION_LABEL: Record<PaymentAction, string> = {
+  leaderApprove: "팀장 승인",
+  leaderReject: "팀장 반려",
+  adminApprove: "관리팀 승인",
+  adminReject: "관리팀 반려",
+  ceoApprove: "대표 승인",
+  ceoReset: "대표 반려",
+  delete: "삭제",
+};
+/** 반려 동작: 사유를 받고, 모든 승인을 풀고, 결재란을 비우고, 작성자에게 메일을 보낸다 */
+export const REJECT_ACTIONS = ["leaderReject", "adminReject", "ceoReset"] as const;
+export type RejectAction = (typeof REJECT_ACTIONS)[number];
+export const isRejectAction = (a: string): a is RejectAction => (REJECT_ACTIONS as readonly string[]).includes(a);
+/** 반려한 단계 이름 (메일·안내 문구) */
+export const REJECT_STEP: Record<RejectAction, string> = { leaderReject: "팀장", adminReject: "관리팀", ceoReset: "대표" };
+
+/**
+ * 승인 칸 묶음(팀장·관리팀·대표)에서 줄 상태를 정한다. 「방금 누른 동작」이 아니라 「결재가 어디까지 끝났나」로 정해,
+ * 팀장 → 관리팀 순이든 관리팀 → 팀장 순이든 같은 처지의 줄은 같은 상태다 (K1-07).
+ * 대표 승인 → 대표승인, 관리팀 승인(팀장 승인 여부와 상관없이) → 관리팀승인, 팀장만 → 팀장승인, 아무 승인 없음 → 팀장승인요청중.
+ */
+export function approvalLineStatus(p: Pick<PaymentFlags, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO">): string {
+  if (yes(p.REQ_CEO)) return LINE_STATUS.ceo;
+  if (yes(p.REQ_ADMIN)) return LINE_STATUS.admin;
+  if (yes(p.REQ_MANAGER)) return LINE_STATUS.leader;
+  return LINE_STATUS.requested;
+}
+
+const REJECTED_LINE_OF: Record<RejectAction, string> = {
+  leaderReject: LINE_STATUS.leaderRejected,
+  adminReject: LINE_STATUS.adminRejected,
+  ceoReset: LINE_STATUS.ceoRejected,
+};
+const APPROVE_SET: Record<"leaderApprove" | "adminApprove" | "ceoApprove", "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO"> = {
+  leaderApprove: "REQ_MANAGER",
+  adminApprove: "REQ_ADMIN",
+  ceoApprove: "REQ_CEO",
+};
+
+/**
+ * 각 결재 동작이 바꾸는 값. now 는 동작 전 승인 칸이다: 승인 뒤 줄 상태는 바뀐 승인 칸 묶음(approvalLineStatus)으로 정한다.
+ * 반려는 어느 단계든 모든 승인을 함께 푼다. 작성자가 고쳐서 처음부터 다시 올린다.
+ */
+export function paymentTransition(
+  action: Exclude<PaymentAction, "delete">,
+  now: Pick<PaymentFlags, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO">,
+): {
   set: Partial<Record<"REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "PAY_STATUS", string>>;
   lineStatus: string;
   needsReason: boolean;
 } {
-  switch (action) {
-    case "leaderApprove":
-      return { set: { REQ_MANAGER: "Y" }, lineStatus: LINE_STATUS.leader, needsReason: false };
-    case "leaderReject":
-      // 반려는 어느 단계든 모든 승인을 함께 푼다. 작성자가 고쳐서 처음부터 다시 올린다
-      return { set: { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" }, lineStatus: LINE_STATUS.leaderRejected, needsReason: true };
-    case "adminApprove":
-      return { set: { REQ_ADMIN: "Y" }, lineStatus: LINE_STATUS.admin, needsReason: false };
-    case "adminReject":
-      return {
-        set: { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" },
-        lineStatus: LINE_STATUS.adminRejected,
-        needsReason: true,
-      };
-    case "ceoApprove":
-      return { set: { REQ_CEO: "Y" }, lineStatus: LINE_STATUS.ceo, needsReason: false };
-    case "ceoReset":
-      return {
-        set: { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" },
-        lineStatus: LINE_STATUS.ceoRejected,
-        needsReason: true,
-      };
-  }
+  if (isRejectAction(action))
+    return { set: { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" }, lineStatus: REJECTED_LINE_OF[action], needsReason: true };
+  const key = APPROVE_SET[action];
+  return { set: { [key]: "Y" }, lineStatus: approvalLineStatus({ ...now, [key]: "Y" }), needsReason: false };
 }
 
 const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
@@ -336,17 +426,22 @@ const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
  *  - 관리팀이 대표가 쓴 초안을 대신 요청해도 대표 승인까지 끝나지 않는다(누른 사람이 낮다).
  *  - 작성자가 팀장 단계를 자동 통과하는 것은 작성자가 지금 그 팀의 팀장(teamLeaderId, 로그인할 수 있는 사람)일 때뿐이다.
  *    로그인이 막힌 작성자는 어느 단계도 자동 통과하지 않는다 (2026-12-17 X-04 검토: 내려간·막힌 팀장 이름으로 팀장 승인이 적히던 것)
+ *  - 작성자 계정이 없어진 옛 요청서(m 없음)는 어느 단계도 자동 통과하지 않는다.
  */
-export function requestTransition(m: Member, teamLeaderId: string | null, actor: Member = m) {
+export function requestTransition(m: Member | undefined, teamLeaderId: string | null, actor: Member | undefined = m) {
+  if (!m || !actor) return staffRequest(teamLeaderId);
   const own = m.neo_auth === 0 ? "staff" : requestLevel(m) === "leader" && m.neo_id !== teamLeaderId ? "staff" : requestLevel(m);
   const lv = LEVELS[Math.min(LEVELS.indexOf(own), actor.neo_id === m.neo_id ? 3 : LEVELS.indexOf(requestLevel(actor)))];
-  if (lv === "ceo")
-    return { REQ_MANAGER: "Y", REQ_MANAGER_ID: m.neo_id, REQ_ADMIN: "Y", REQ_CEO: "Y", lineStatus: LINE_STATUS.ceo };
-  if (lv === "admin")
-    return { REQ_MANAGER: "Y", REQ_MANAGER_ID: m.neo_id, REQ_ADMIN: "Y", REQ_CEO: "N", lineStatus: LINE_STATUS.admin };
-  if (lv === "leader")
-    return { REQ_MANAGER: "Y", REQ_MANAGER_ID: m.neo_id, REQ_ADMIN: "N", REQ_CEO: "N", lineStatus: LINE_STATUS.leader };
-  return { REQ_MANAGER: "N", REQ_MANAGER_ID: teamLeaderId, REQ_ADMIN: "N", REQ_CEO: "N", lineStatus: LINE_STATUS.requested };
+  const flags =
+    lv === "ceo" ? { REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "Y" }
+    : lv === "admin" ? { REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" }
+    : { REQ_MANAGER: "Y", REQ_ADMIN: "N", REQ_CEO: "N" };
+  if (lv === "staff") return staffRequest(teamLeaderId);
+  return { ...flags, REQ_MANAGER_ID: m.neo_id, lineStatus: approvalLineStatus(flags) };
+}
+function staffRequest(teamLeaderId: string | null) {
+  const flags = { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" };
+  return { ...flags, REQ_MANAGER_ID: teamLeaderId, lineStatus: approvalLineStatus(flags) };
 }
 
 /** 지급요청서 저장은 어느 단계든 승인이 하나도 나기 전까지만 (팀장 결재가 빠진 채 관리팀·대표 승인이 난 건 포함) */

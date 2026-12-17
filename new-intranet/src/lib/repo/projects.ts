@@ -1,6 +1,6 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { isMgmt, type Member } from "../roles";
-import { cardLineSql, LINE_STATUS, projectLocked, type ProjectChildren } from "../rules";
+import { cardLineSql, isRejectAction, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, type PaymentAction, type ProjectChildren } from "../rules";
 import { activeSql, memberSeesProjectSql, seeProjectWhere } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -618,12 +618,12 @@ const APPROVAL_STEP: Record<string, { action: string; label: string }> = {
   ceoCancel: { action: "승인취소", label: "대표가 승인을 모두 취소" },
   reopen: { action: "승인취소", label: "팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풂" },
   request: { action: "승인요청", label: "지급 승인요청" },
-  leaderApprove: { action: "승인", label: "팀장 승인" },
-  adminApprove: { action: "승인", label: "관리팀 승인" },
-  ceoApprove: { action: "승인", label: "대표 승인" },
-  leaderReject: { action: "반려", label: "팀장 반려" },
-  adminReject: { action: "반려", label: "관리팀 반려" },
-  ceoReset: { action: "반려", label: "대표 반려" },
+  // 페이먼트 결재 동작: 이름은 rules.ts 이름표, 반려 여부는 isRejectAction 한 곳에서
+  ...Object.fromEntries(
+    (Object.keys(PAYMENT_ACTION_LABEL) as PaymentAction[])
+      .filter((a) => a !== "delete")
+      .map((a) => [a, { action: isRejectAction(a) ? "반려" : "승인", label: PAYMENT_ACTION_LABEL[a] }]),
+  ),
 };
 
 export const approvalLog = (target: "project" | "payment", num: number) =>

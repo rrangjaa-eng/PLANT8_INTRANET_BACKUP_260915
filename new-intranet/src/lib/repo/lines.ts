@@ -1,5 +1,5 @@
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
-import { LINE_STATUS, lineAmounts } from "../rules";
+import { cardLineSql, LINE_STATUS, lineAmounts } from "../rules";
 import { resolveCategory } from "./masters";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
@@ -145,8 +145,9 @@ export const deleteLine = (num: number, db: Db = pool()) => exec("DELETE FROM QU
 
 export async function setLineStatus(proNum: number, nums: number[], status: string, db: Db = pool()) {
   if (!nums.length) return;
+  // 법인카드 줄은 페이먼트 결재로 상태가 바뀌지 않는다. 옛 페이먼트의 줄 번호 목록에 카드 줄이 섞여 있어도 「법카사용」을 지키려고 늘 뺀다 (K3-06)
   await exec(
-    `UPDATE QUOTATION_LINE SET pay_status = ? WHERE pro_num = ? AND num IN (${nums.map(() => "?").join(",")})`,
+    `UPDATE QUOTATION_LINE SET pay_status = ? WHERE pro_num = ? AND num IN (${nums.map(() => "?").join(",")}) AND NOT ${cardLineSql()}`,
     [status, proNum, ...nums],
     db,
   );

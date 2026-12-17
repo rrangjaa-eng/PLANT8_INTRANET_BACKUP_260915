@@ -212,21 +212,27 @@ describe("G3-01·G5-04 구버전 자료 출처 기록 (따로 만든 시험 DB)"
 });
 
 describe("G4-14 가져온 뒤 정리는 화면과 같은 규칙 함수", () => {
-  it("결재 진행·지급예정일 규칙: JS 판과 SQL 판이 같은 답", async (ctx) => {
+  it("결재 진행·결재 차례·지급예정일 규칙: JS 판과 SQL 판이 같은 답 (승인 칸 네 개 모든 조합)", async (ctx) => {
     if (!up) return ctx.skip();
-    const { paymentRequested, paymentRequestedSql, dueKeptSql } = await import("@/lib/rules");
-    const vals = [null, "", " ", "N", "Y", " Y "];
-    for (const PAY_STATUS of vals)
-      for (const REQ_MANAGER of vals)
-        for (const REQ_ADMIN of vals) {
-          const r = await one<{ a: number; b: number }>(
-            `SELECT ${paymentRequestedSql("x.")} a, ${dueKeptSql("x.")} b FROM (SELECT ? PAY_STATUS, ? REQ_MANAGER, ? REQ_ADMIN) x`,
-            [PAY_STATUS, REQ_MANAGER, REQ_ADMIN],
-          );
-          const req = paymentRequested({ PAY_STATUS, REQ_MANAGER });
-          expect(!!Number(r!.a)).toBe(req);
-          expect(!!Number(r!.b)).toBe(req || (REQ_ADMIN ?? "").trim() === "Y");
-        }
+    const { paymentRequested, paymentRequestedSql, paymentDueKept, paymentDueKeptSql, paymentWaits, paymentWaitsSql } = await import("@/lib/rules");
+    const vals = [null, "", " ", "N", "Y", " Y ", "y", "R"];
+    const combos: (string | null)[][] = [];
+    for (const a of vals) for (const b of vals) for (const c of vals) for (const d of vals) combos.push([a, b, c, d]);
+    const w = paymentWaitsSql("x.");
+    const src = combos.map(() => "SELECT ? i, ? PAY_STATUS, ? REQ_MANAGER, ? REQ_ADMIN, ? REQ_CEO").join(" UNION ALL ");
+    const got = await rows<{ i: number; r: number; k: number; o: number; l: number; ad: number; ce: number }>(
+      `SELECT i, ${paymentRequestedSql("x.")} r, ${paymentDueKeptSql("x.")} k, ${w.open} o, ${w.leader} l, ${w.admin} ad, ${w.ceo} ce FROM (${src}) x ORDER BY i`,
+      combos.flatMap((r, i) => [i, ...r]),
+    );
+    expect(got.length).toBe(combos.length);
+    for (const g of got) {
+      const [PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO] = combos[g.i];
+      const p = { PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO };
+      const js = paymentWaits(p);
+      expect([!!Number(g.r), !!Number(g.k), !!Number(g.o), !!Number(g.l), !!Number(g.ad), !!Number(g.ce)], JSON.stringify(p)).toEqual([
+        paymentRequested(p), paymentDueKept(p), js.open, js.leader, js.admin, js.ceo,
+      ]);
+    }
   });
   it("이월이 풀리는 규칙: JS 판과 SQL 판이 같은 답", async (ctx) => {
     if (!up) return ctx.skip();

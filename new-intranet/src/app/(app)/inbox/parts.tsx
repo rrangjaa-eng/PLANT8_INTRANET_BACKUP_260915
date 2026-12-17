@@ -3,7 +3,7 @@ import { signedAmount, won } from "@/lib/money";
 import { invoiceTotalOf } from "@/lib/invoices";
 import { DATE_RANGE, projectDateLines, showDate, showDates, toIso } from "@/lib/dates";
 import type { Member } from "@/lib/roles";
-import { LINE_STATUS, isLoss, rateText, type PaymentAction } from "@/lib/rules";
+import { isLoss, PAY_STEP_NAME, rateText, rejectedStepOf, type PaymentAction } from "@/lib/rules";
 import type { getSettings } from "@/lib/settings";
 import { payGap } from "@/lib/payAmount";
 import { listCode, shownName } from "@/lib/projectCode";
@@ -33,8 +33,11 @@ const comName = (p: PaymentRow) => (p.com_name ?? "").trim() || "(업체명 없�
 const PayLink = ({ p }: { p: PaymentRow }) => <PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{comName(p)}</PopLink>;
 const writerOf = (box: Inbox, p: ProjectRow) => box.writerName.get(p.writeid ?? "") ?? p.writeid;
 
-const REJECTED_BY: Record<string, string> = { [LINE_STATUS.leaderRejected]: "팀장 반려", [LINE_STATUS.adminRejected]: "관리팀 반려", [LINE_STATUS.ceoRejected]: "대표 반려" };
-const rejectedChip = (p: PaymentRow) => <span className="chip danger">{REJECTED_BY[(p.line_status ?? "").trim()] ?? "반려"}</span>;
+/** 반려한 단계는 rules.ts rejectedStepOf 로 안다(목록 결재 칸과 같은 규칙). 모르는 옛 자료는 「반려」만 */
+const rejectedChip = (p: PaymentRow) => {
+  const by = rejectedStepOf(p.line_status);
+  return <span className="chip danger">{by ? `${PAY_STEP_NAME[by]} 반려` : "반려"}</span>;
+};
 
 type Ctx = { me: Member; st: Awaited<ReturnType<typeof getSettings>>; box: Inbox };
 

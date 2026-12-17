@@ -3,9 +3,8 @@ import { PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { isAdminTeam, isCeo, isMgmt, roleOf, roleTeam, type Member } from "../roles";
 import { leaderIdSql, memberSeesProjectSql, roleTeamSql, seeProjectWhere } from "../roleSql";
-import { cardLineSql, groupPickProblem, isOpenLine, LINE_STATUS, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
+import { groupPickProblem, isRejectAction, isOpenLine, LINE_STATUS, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
-import { notYesSql, yes, yesSql } from "../flags";
 import { setLineStatus, type Line } from "./lines";
 import { logApproval, toFilterOptions, type FilterOptions } from "./projects";
 import { yearSql } from "./extraTables";
@@ -126,9 +125,8 @@ function where(f: PaymentFilter, m: Member) {
   if (f.project) (w.push(looseSql("B.project_name")), p.push(looseOf(f.project)));
   if (f.pro_num && /^\d{1,9}$/.test(f.pro_num)) (w.push("A.pro_num = ?"), p.push(Number(f.pro_num)));
   // 결재 구분: 지금 그 단계에서 기다리는 건만 (요청 전·반려 건이 섞이지 않게). 단추와 같은 규칙(rules.ts paymentWaits)
-  const y = (c: string) => yesSql(`A.${c}`);
-  const n = (c: string) => notYesSql(`A.${c}`);
   const waits = paymentWaitsSql("A.");
+  const stage = paymentStageSql("A.");
   if (f.confirm === "K") w.push(waits.leader);
   else if (f.confirm === "A") w.push(waits.admin);
   else if (f.confirm === "Y") w.push(waits.ceo);
@@ -140,9 +138,10 @@ function where(f: PaymentFilter, m: Member) {
   }
   if (f.noLeader) w.push(`(${waits.leader} AND ${LEADER_NOW_SQL} IS NULL)`);
   if (f.mine && f.confirm === "Y" && !isCeo(m)) w.push("1=0");
-  else if (f.confirm === "D") w.push(`(${y("REQ_CEO")})`);
-  else if (f.confirm === "R") w.push(`(TRIM(COALESCE(A.PAY_STATUS, '')) = 'R' AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")})`);
-  else if (f.confirm === "N") w.push(`(${n("PAY_STATUS")} AND TRIM(COALESCE(A.PAY_STATUS, '')) <> 'R' AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")} AND ${n("REQ_CEO")})`);
+  // 대표 승인 끝·반려·요청 전: 목록 결재 칸과 같은 단계 판단(rules.ts paymentStage)
+  else if (f.confirm === "D") w.push(stage.done);
+  else if (f.confirm === "R") w.push(stage.rejected);
+  else if (f.confirm === "N") w.push(stage.notRequested);
   if (!isMgmt(m)) {
     const see = seeProjectWhere("B.", m)!;
     // 프로젝트가 없는 건은 상세가 열리지 않으므로 목록에도 넣지 않는다(빈 팀 직원은 NULL 이 빈 값으로 맞아 보였다)
@@ -220,32 +219,34 @@ export type PaymentRow = Payment & {
 export const OLD_INTRANET_SIGN = "예전 인트라넷 승인";
 
 /**
- * 관리팀·대표 결재자 이름 (인쇄본 결재란). approved: 그 단계 승인이 나 있는가. 읽기만 한다.
- * 새 인트라넷에서 승인한 단계는 결재 기록의 실제 승인자 이름이다.
- * 승인은 났는데 결재 기록이 없는 단계(예전 인트라넷에서 승인)는 「예전 인트라넷 승인」으로 적는다.
- * 예전엔 지금 그 역할인 직원이나 설정의 「결재란 이름」으로 채워 굳혔지만, 실제 승인자와 다를 수 있어 없앴다.
+ * 결재란 이름(팀장·관리팀·대표, 화면과 인쇄본이 같이 쓴다). 승인이 나 있는 단계만 이름이 있다. 읽기만 한다.
+ * 세 칸 모두 같은 규칙이다 (2026-12-17 결정 G5-07·K1-02):
+ *  - 새 인트라넷에서 승인한 단계는 결재 기록의 실제 승인자 이름 (마지막 반려 뒤의 것).
+ *  - 팀장은 기록이 없으면 팀장 승인 이름 칸(REQ_MANAGER_NAME: 승인·자동 통과 때 적은 이름, 예전 인트라넷이 적은 이름).
+ *  - 그래도 없으면(예전 인트라넷에서 승인) 「예전 인트라넷 승인」. 지금 그 역할인 직원·팀장 결재 칸(REQ_MANAGER_ID)의 사람 이름으로 짐작하지 않는다.
  */
-export async function signers(num: number, approved: { admin: boolean; ceo: boolean } = { admin: false, ceo: false }): Promise<{ admin: string; ceo: string }> {
+export async function signers(
+  num: number,
+  approved: { leader?: boolean; admin: boolean; ceo: boolean; leaderName?: string | null } = { admin: false, ceo: false },
+): Promise<{ leader: string; admin: string; ceo: string }> {
   const list = await rows<{ action: string; actor_name: string }>(
     "SELECT action, actor_name FROM app_approval_log WHERE target = 'payment' AND target_num = ? ORDER BY id ASC",
     [num],
   );
-  let admin = "", ceo = "";
+  let leader = "", admin = "", ceo = "";
   for (const l of list) {
-    if (l.action === "adminApprove") admin = l.actor_name;
+    if (l.action === "leaderApprove") leader = l.actor_name;
+    else if (l.action === "adminApprove") admin = l.actor_name;
     else if (l.action === "ceoApprove") ceo = l.actor_name;
-    else if (["adminReject", "ceoReset", "leaderReject"].includes(l.action)) (admin = ""), (ceo = "");
+    else if (isRejectAction(l.action)) (leader = ""), (admin = ""), (ceo = "");
   }
   return {
+    leader: approved.leader ? leader || (approved.leaderName ?? "").trim() || OLD_INTRANET_SIGN : "",
     admin: approved.admin ? admin || OLD_INTRANET_SIGN : "",
     ceo: approved.ceo ? ceo || OLD_INTRANET_SIGN : "",
   };
 }
 
-/** 결재 칸 정렬: 화면 글자와 같은 차례(요청 전 → 대기 → 반려 → 승인) */
-const stepRank = (col: string) =>
-  `CASE WHEN ${yesSql(`A.${col}`)} THEN 3 WHEN TRIM(A.PAY_STATUS) = 'R' THEN 2
-        WHEN ${notYesSql("A.PAY_STATUS")} AND ${notYesSql("A.REQ_MANAGER")} THEN 0 ELSE 1 END`;
 /** 목록 머리글 정렬: 칸 이름 → 정렬 식 */
 export const PAYMENT_SORT: Record<string, string> = {
   num: "A.num",
@@ -257,9 +258,9 @@ export const PAYMENT_SORT: Record<string, string> = {
   paydate: sqlDate("A.pay_date"),
   due: "D.due_date",
   writer: `COALESCE(${sqlText("M.neo_name")}, ${sqlText("A.pay_wirteid")})`,
-  leader: stepRank("REQ_MANAGER"),
-  admin: stepRank("REQ_ADMIN"),
-  ceo: stepRank("REQ_CEO"),
+  leader: paymentStepRankSql("leader"),
+  admin: paymentStepRankSql("admin"),
+  ceo: paymentStepRankSql("ceo"),
 };
 
 export async function listPayments(f: PaymentFilter, m: Member, offset: number, limit: number, sort?: Sort) {
@@ -465,10 +466,10 @@ export async function applyPaymentAction(
   /** 관리팀 승인과 함께 적는 지급예정일("2026-12-10", 빈 값이면 지움). undefined면 건드리지 않는다. 승인과 같은 트랜잭션에서 저장한다 */
   due?: string,
 ): Promise<(Payment & { dueBefore?: string }) | null> {
-  const t = paymentTransition(action);
   return tx(async (c) => {
     const p = await lockPayment(num, c);
     if (!p || !paymentActions(actor, p).includes(action)) return null;
+    const t = paymentTransition(action, p);
     // 승인: 결재자가 화면에서 본 내용 그대로일 때만 받는다
     if (!t.needsReason && !sameVer(seen, verOf(p, PAYMENT_BODY)))
       throw new FormError("이 화면을 연 뒤에 작성자가 페이먼트 내용을 고쳤습니다. 화면을 새로 불러왔으니 내용을 다시 확인하고 승인해 주세요.");
@@ -502,14 +503,8 @@ export async function deletePayment(num: number, actor: Member): Promise<Payment
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [p.num], c);
     // 이 번호에 붙여 둔 기록도 함께 지운다 (남으면 나중에 같은 번호의 다른 건에 붙는다)
     for (const { table } of PAYMENT_TABLES) await exec(`DELETE FROM ${table} WHERE pay_num = ?`, [p.num], c);
-    // 법인카드 줄은 건드리지 않는다
-    const nums = parseQuoNums(p.quo_num);
-    if (nums.length)
-      await exec(
-        `UPDATE QUOTATION_LINE SET pay_status = ? WHERE pro_num = ? AND num IN (${inList(nums)}) AND NOT ${cardLineSql()}`,
-        [LINE_STATUS.registered, p.pro_num, ...nums],
-        c,
-      );
+    // 묶였던 줄을 다시 「페이먼트등록」으로 (법인카드 줄은 setLineStatus 가 늘 뺀다)
+    await setLineStatus(p.pro_num, parseQuoNums(p.quo_num), LINE_STATUS.registered, c);
     await logApproval("payment", p.num, p.pro_num, "delete", actor, "", c);
     return p;
   });

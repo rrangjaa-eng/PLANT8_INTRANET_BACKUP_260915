@@ -25,7 +25,7 @@ import { awsSql, cafe24Sql, nativeSql } from "../src/lib/origin";
 import { nowKst } from "../src/lib/dates";
 import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
-import { dueKeptSql } from "../src/lib/rules";
+import { paymentDueKeptSql } from "../src/lib/rules";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
 export { NATIVE_ID_START };
@@ -749,10 +749,10 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
     await run(table, `없어진 페이먼트의 ${label}`, `DELETE x FROM ${t(live, table)} x LEFT JOIN ${Q} q ON q.num = x.pay_num WHERE q.num IS NULL`);
   }
   // 지급예정일은 승인요청이 올라온 뒤부터(관리팀 승인 전에도) 저장할 수 있다.
-  // 그래서 승인 전이라는 것만으로는 지우지 않고, 반려·임시저장처럼 결재가 진행 중이 아닌 요청의 것만 치운다 (규칙은 rules.ts dueKeptSql 한 곳).
+  // 그래서 승인 전이라는 것만으로는 지우지 않고, 반려·임시저장처럼 결재가 진행 중이 아닌 요청의 것만 치운다 (규칙은 rules.ts paymentDueKeptSql 한 곳).
   await run(
     "app_payment_due", "반려되었거나 승인요청 전인 요청의 지급예정일",
-    `DELETE x FROM ${t(live, "app_payment_due")} x JOIN ${Q} q ON q.num = x.pay_num WHERE NOT ${dueKeptSql("q.")}`,
+    `DELETE x FROM ${t(live, "app_payment_due")} x JOIN ${Q} q ON q.num = x.pay_num WHERE NOT ${paymentDueKeptSql("q.")}`,
   );
   await run(
     "app_payment_account", "예전 인트라넷에서 계좌를 정정한 요청의 나눠 둔 계좌",

@@ -41,7 +41,10 @@ describe("결재 기록 없는 승인의 결재란 (B-10, G5-07)", () => {
     if (!up) return ctx.skip();
     const r = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money, REQ_MANAGER, REQ_ADMIN, REQ_CEO, PAY_STATUS) VALUES (0, '', '1000', 'Y', 'Y', 'N', 'Y')");
     payNum = r.insertId;
-    expect(await signers(payNum, { admin: true, ceo: false })).toEqual({ admin: OLD_INTRANET_SIGN, ceo: "" });
+    expect(await signers(payNum, { admin: true, ceo: false })).toEqual({ leader: "", admin: OLD_INTRANET_SIGN, ceo: "" });
+    // 팀장 칸도 같은 규칙 (K1-02): 이름 칸이 비면 팀장 결재 칸(REQ_MANAGER_ID)의 사람으로 짐작하지 않고 「예전 인트라넷 승인」
+    expect(await signers(payNum, { leader: true, admin: true, ceo: false, leaderName: "" })).toEqual({ leader: OLD_INTRANET_SIGN, admin: OLD_INTRANET_SIGN, ceo: "" });
+    expect(await signers(payNum, { leader: true, admin: true, ceo: false, leaderName: " 이팀장 " })).toEqual({ leader: "이팀장", admin: OLD_INTRANET_SIGN, ceo: "" });
     expect(await one("SELECT pay_num FROM app_payment_sign WHERE pay_num = ?", [payNum])).toBeUndefined();
   });
 });

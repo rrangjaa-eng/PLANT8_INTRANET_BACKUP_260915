@@ -99,6 +99,22 @@ describe("지급요청", () => {
   const pay = (o: Record<string, string | null>) => ({
     pay_wirteid: "staff", REQ_MANAGER: "N", REQ_MANAGER_ID: "lead", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "Y", leader_now: "lead", ...o,
   });
+  it("막힌 상태가 없다: 대표 승인 전이고 반려·임시저장이 아니면 누군가 결재할 수 있고, 아니면 작성자가 고칠 수 있다 (K1-01, 옛 자료 조합 전부)", () => {
+    const stuck: string[] = [];
+    for (const PAY_STATUS of [null, "", "Y", "R", "N"])
+      for (const REQ_MANAGER of ["N", "Y"])
+        for (const REQ_ADMIN of ["N", "Y"])
+          for (const REQ_CEO of ["N", "Y"]) {
+            if (REQ_CEO === "Y") continue;
+            const p = pay({ PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO });
+            const acts = [leader, admin, ceo].flatMap((u) => paymentActions(u, p)).filter((a) => a !== "delete");
+            if (!acts.length && !paymentEditable(p)) stuck.push(JSON.stringify({ PAY_STATUS, REQ_MANAGER, REQ_ADMIN }));
+          }
+    expect(stuck).toEqual([]);
+    // 관리팀만 승인한 옛 건(진행 상태 빈칸·R)은 올라온 건으로 보고 팀장 결재부터 이어 간다
+    expect(paymentActions(leader, pay({ PAY_STATUS: null, REQ_ADMIN: "Y" }))).toEqual(["leaderApprove", "leaderReject"]);
+    expect(paymentActions(leader, pay({ PAY_STATUS: "R", REQ_ADMIN: "Y" }))).toEqual(["leaderApprove", "leaderReject"]);
+  });
   it("승인요청 자동 통과 단계", () => {
     expect(requestTransition(staff, "lead")).toMatchObject({ REQ_MANAGER: "N", REQ_MANAGER_ID: "lead", lineStatus: "팀장승인요청중" });
     expect(requestTransition(leader, "lead")).toMatchObject({ REQ_MANAGER: "Y", REQ_ADMIN: "N", lineStatus: "팀장승인" });
@@ -132,7 +148,7 @@ describe("지급요청", () => {
   });
   it("반려는 어느 단계든 모든 승인을 함께 푼다", () => {
     for (const a of ["leaderReject", "adminReject", "ceoReset"] as const)
-      expect(paymentTransition(a).set).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" });
+      expect(paymentTransition(a, { REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" }).set).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" });
   });
   it("팀장 결재는 늘 지금 팀장만: 대기 중인 건도, 승인 뒤 취소(반려)도 (2026-12-17 X-04, 사용자 결정)", () => {
     const other = { ...leader, neo_id: "newlead" };
@@ -168,10 +184,26 @@ describe("지급요청", () => {
   });
   it("반려는 사유가 필요하고 PAY_STATUS를 'R'로 (옛 \"R'\" 오타 고침)", () => {
     for (const a of ["leaderReject", "adminReject", "ceoReset"] as const) {
-      expect(paymentTransition(a).needsReason).toBe(true);
-      expect(paymentTransition(a).set.PAY_STATUS).toBe("R");
+      expect(paymentTransition(a, { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" }).needsReason).toBe(true);
+      expect(paymentTransition(a, { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" }).set.PAY_STATUS).toBe("R");
     }
-    expect(paymentTransition("adminApprove").needsReason).toBe(false);
+    expect(paymentTransition("adminApprove", { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" }).needsReason).toBe(false);
+  });
+  it("줄 상태는 누른 동작이 아니라 승인이 어디까지 끝났나로 정한다: 승인 순서가 달라도 같은 처지면 같은 상태 (K1-07)", () => {
+    const none = { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" };
+    // 팀장 → 관리팀
+    const a1 = paymentTransition("leaderApprove", none);
+    const a2 = paymentTransition("adminApprove", { ...none, ...a1.set });
+    // 관리팀 → 팀장
+    const b1 = paymentTransition("adminApprove", none);
+    const b2 = paymentTransition("leaderApprove", { ...none, ...b1.set });
+    expect(a2.lineStatus).toBe(b2.lineStatus);
+    expect(a2.lineStatus).toBe("관리팀승인");
+    expect(a1.lineStatus).toBe("팀장승인");
+    expect(b1.lineStatus).toBe("관리팀승인");
+    expect(paymentTransition("ceoApprove", { REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" }).lineStatus).toBe("대표승인");
+    // 승인요청이 정하는 줄 상태도 같은 함수에서 나온다
+    expect(requestTransition(undefined, "lead")).toMatchObject({ REQ_MANAGER: "N", REQ_MANAGER_ID: "lead", lineStatus: "팀장승인요청중" });
   });
   it("어느 단계든 승인이 나면 지급요청서 수정 불가 (팀장 결재가 빠진 채 관리팀·대표 승인이 난 옛 건 포함)", () => {
     const f = (s: string) => ({ REQ_MANAGER: s[0], REQ_ADMIN: s[1], REQ_CEO: s[2] });
