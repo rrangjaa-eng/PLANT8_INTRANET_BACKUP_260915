@@ -196,72 +196,77 @@ async function backup(project: string, instance: string) {
  */
 /**
  * 전환 때 업체의 은행·계좌번호·예금주(app_partner_account) 다루기 (이 시스템에서 고친 계좌는 가져간다).
- * keepPartnerAccounts: 옛 표를 바꾸기 전에 나눈 값을 떠 두고, 마지막 가져오기 기준(<DB>_aws)의 옛 칸 값(base_raw)을 함께 적는다.
- * carryPartnerAccounts: 옛 표와 구버전 자료를 다시 넣은 뒤에 부른다.
+ * 떠 두는 표 app_partner_account_keep 은 sql/020 마이그레이션으로 늘 있고 평소에는 비어 있다(실행 중에 표를 만들거나 바꾸지 않는다).
+ * keepPartnerAccounts: 옛 표를 바꾸기 전에 나눈 값과 그때의 업체 이름·옛 계좌 칸(live_raw)을 떠 두고,
+ *   마지막 가져오기 기준(<DB>_aws)의 옛 칸 값(base_raw)을 함께 적는다. 이미 떠 둔 줄이 있으면(앞선 전환이 끝나지 못함) 그것을 쓴다.
+ * carryPartnerAccounts: 옛 표와 구버전 자료를 다시 넣은 뒤에 부른다. 한 트랜잭션.
  *  - 이 시스템에서 고친 계좌(떠 둔 raw 가 기준과 다름, 또는 기준에 없는 업체)만 되살리고 예전 한 칸도 그 값으로 맞춘다.
- *  - 고치지 않은 계좌는 되살리지 않는다. 예전 인트라넷에서 그 뒤에 바뀌었으면 덤프 값이 더 새것이고,
- *    나눈 값은 화면이 열릴 때 덤프 값으로 다시 나눈다(accounts.ts syncPartnerAccounts).
+ *  - 업체 번호와 이름이 둘 다 같을 때만 붙인다. 번호가 다른 업체에 다시 쓰였으면 붙이지 않고, 그 번호에 남은 나눈 값도 치워 덤프 값으로 다시 나누게 한다.
+ *  - 고치지 않은 계좌는 되살리지 않는다. 예전 인트라넷에서 그 뒤에 바뀌었으면 덤프 값이 더 새것이다.
  *  - 시험으로 만들었다 사라진 업체의 값은 치운다.
  */
 async function tableExists(database: string, table: string) {
   const [x] = await pool().query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?", [database, table]);
   return (x as unknown[]).length > 0;
 }
-export async function keepPartnerAccounts(database: string, base: string) {
-  if (!(await tableExists(database, "app_partner_account"))) return;
-  // 지난 실패 때 떠 둔 것이 있으면 그것이 더 온전하다(그 뒤 화면이 다시 나눠 덮었을 수 있다)
-  if (!(await tableExists(database, "app_partner_account_keep")))
-    await pool().query("CREATE TABLE app_partner_account_keep AS SELECT * FROM app_partner_account");
-  const [cols] = await pool().query(
-    "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'app_partner_account_keep' AND COLUMN_NAME = 'has_base'",
-    [database],
-  );
-  if (!(cols as unknown[]).length)
-    await pool().query("ALTER TABLE app_partner_account_keep ADD COLUMN base_raw VARCHAR(255) NULL, ADD COLUMN has_base TINYINT NOT NULL DEFAULT 0");
+/** 업체 이름이 같은가(앞뒤 공백만 무시) */
+const SAME_PARTNER = "TRIM(COALESCE(P.company, '')) = TRIM(COALESCE(K.com_name, ''))";
+export async function keepPartnerAccounts(base: string) {
+  const [[k]] = (await pool().query("SELECT COUNT(*) n FROM app_partner_account_keep")) as unknown as [{ n: number }[]];
+  if (!Number(k.n))
+    await pool().query(
+      `INSERT INTO app_partner_account_keep (partner_num, com_name, bank, account_no, holder, raw, sure, note, updated_at, live_raw, has_live)
+       SELECT A.partner_num, P.company, A.bank, A.account_no, A.holder, A.raw, A.sure, A.note, A.updated_at, P.account_number, P.num IS NOT NULL
+       FROM app_partner_account A LEFT JOIN fone_partners P ON P.num = A.partner_num`,
+    );
   if (await tableExists(base, "fone_partners"))
     await pool().query(
       `UPDATE app_partner_account_keep K JOIN \`${base}\`.fone_partners B ON B.num = K.partner_num
        SET K.base_raw = B.account_number, K.has_base = 1 WHERE K.has_base = 0`,
-    );  // 바꾸기 전 지금 DB의 계좌 칸도 적어 둔다. 나눈 값(raw)이 이것과 다르면 예전 인트라넷이 그 뒤 바꾼 것이라 나눈 값이 낡았다
-  const [live] = await pool().query(
-    "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'app_partner_account_keep' AND COLUMN_NAME = 'has_live'",
-    [database],
-  );
-  if (!(live as unknown[]).length)
-    await pool().query("ALTER TABLE app_partner_account_keep ADD COLUMN live_raw VARCHAR(255) NULL, ADD COLUMN has_live TINYINT NOT NULL DEFAULT 0");
-  await pool().query(
-    `UPDATE app_partner_account_keep K JOIN fone_partners P ON P.num = K.partner_num
-     SET K.live_raw = P.account_number, K.has_live = 1 WHERE K.has_live = 0`,
-  );
+    );
 }
-export async function carryPartnerAccounts(database: string) {
-  if (!(await tableExists(database, "app_partner_account"))) return;
-  let kept = 0;
-  let fresh = 0;
-  if (await tableExists(database, "app_partner_account_keep")) {
+export async function carryPartnerAccounts() {
+  const c = await pool().getConnection();
+  const n = (x: unknown) => (x as { affectedRows: number }).affectedRows;
+  let kept = 0, fresh = 0, other = 0, gone = 0;
+  try {
+    await c.beginTransaction();
     // 이 시스템에서 고치지 않은 계좌는 덤프 값을 따른다.
     // 고친 것 = 나눈 값이 바꾸기 전 계좌 칸과 같고(낡지 않음) 그 값이 지난 가져오기 기준과 다름
-    const [drop] = await pool().query(
+    const [drop] = await c.query(
       `DELETE FROM app_partner_account_keep WHERE has_base = 1
          AND (COALESCE(raw, '') = COALESCE(base_raw, '') OR (has_live = 1 AND NOT (COALESCE(raw, '') <=> COALESCE(live_raw, ''))))`,
     );
-    fresh = (drop as { affectedRows: number }).affectedRows;
-    await pool().query(
+    fresh = n(drop);
+    // 번호는 같은데 다른 업체가 된 곳: 붙이지 않고, 남아 있던 나눈 값도 치운다
+    const [mis] = await c.query(
+      `DELETE A FROM app_partner_account A JOIN app_partner_account_keep K ON K.partner_num = A.partner_num
+       JOIN fone_partners P ON P.num = K.partner_num WHERE NOT (${SAME_PARTNER})`,
+    );
+    other = n(mis);
+    await c.query(
       `REPLACE INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at)
        SELECT K.partner_num, K.bank, K.account_no, K.holder, K.raw, K.sure, K.note, K.updated_at
-       FROM app_partner_account_keep K JOIN fone_partners P ON P.num = K.partner_num`,
+       FROM app_partner_account_keep K JOIN fone_partners P ON P.num = K.partner_num AND ${SAME_PARTNER}`,
     );
-    const [set] = await pool().query(
-      `UPDATE fone_partners P JOIN app_partner_account_keep K ON K.partner_num = P.num
+    const [set] = await c.query(
+      `UPDATE fone_partners P JOIN app_partner_account_keep K ON K.partner_num = P.num AND ${SAME_PARTNER}
        SET P.account_number = K.raw
        WHERE K.raw IS NOT NULL AND NOT (COALESCE(K.raw, '') <=> COALESCE(P.account_number, ''))`,
     );
-    kept = (set as { affectedRows: number }).affectedRows;
-    await pool().query("DROP TABLE app_partner_account_keep");
+    kept = n(set);
+    await c.query("DELETE FROM app_partner_account_keep");
+    const [g] = await c.query("DELETE A FROM app_partner_account A LEFT JOIN fone_partners P ON P.num = A.partner_num WHERE P.num IS NULL");
+    gone = n(g);
+    await c.commit();
+  } catch (e) {
+    await c.rollback().catch(() => {});
+    throw e;
+  } finally {
+    c.release();
   }
-  const [gone] = await pool().query("DELETE A FROM app_partner_account A LEFT JOIN fone_partners P ON P.num = A.partner_num WHERE P.num IS NULL");
   log(
-    `업체 계좌: 이 시스템에서 고친 값은 그대로 둠(예전 칸도 맞춘 곳 ${kept}), 고치지 않은 ${fresh}곳은 예전 인트라넷 값을 따름, 사라진 업체 ${(gone as { affectedRows: number }).affectedRows}곳 치움`,
+    `업체 계좌: 이 시스템에서 고친 값은 그대로 둠(예전 칸도 맞춘 곳 ${kept}), 고치지 않은 ${fresh}곳은 예전 인트라넷 값을 따름, 번호는 같고 업체 이름이 달라 붙이지 않은 ${other}곳, 사라진 업체 ${gone}곳 치움`,
   );
 }
 
@@ -313,7 +318,7 @@ async function fullReplace(
   log("바꾸기 전 백업을 만듭니다");
   await backup(a.project, a.instance);
   // 업체 계좌 나눈 값은 바꾸는 동안 화면이 다시 나눠 덮을 수 있어 먼저 따로 떠 둔다
-  await keepPartnerAccounts(a.database, a.names.base);
+  await keepPartnerAccounts(a.names.base);
   // 바꾸기 전 비밀번호 칸을 기억해 둔다: 바꾼 뒤 달라진 직원은 예전 인트라넷에서 마지막으로 비밀번호를 바꾼 사람이다
   const [before] = await pool().query("SELECT neo_id, neo_pass FROM fone_member WHERE neo_id IS NOT NULL");
   const passBefore = new Map((before as { neo_id: string; neo_pass: string | null }[]).map((m) => [m.neo_id, m.neo_pass ?? ""]));
@@ -368,7 +373,7 @@ async function fullReplace(
   }
   await writeObject(a.bucket, "state/last-imported.txt", a.latest);
   await writeObject(a.bucket, "state/last-ok.txt", `${a.latest}\n${new Date().toISOString()}`);
-  await carryPartnerAccounts(a.database);
+  await carryPartnerAccounts();
   log(`결재란 이름 굳힘: ${await fixImportedSigns()}건`);
   // 사용 중지한 비용 분류 표시는 남기되, 전환으로 없어진 분류(새 인트라넷에서 시험으로 만든 것)의 표시는 치운다
   const [gone] = await pool().query(cateOffOrphanSql(a.database));
