@@ -18,7 +18,7 @@ import { cardYearOptions, listCardUses } from "@/lib/repo/cards";
 import { listCarry } from "@/lib/repo/carry";
 import { getCate1, insertCate1, insertCate2, renameCate1, updateCate2 } from "@/lib/repo/masters";
 import { demoteOtherLeaders, renameSubteam, teamLeaders } from "@/lib/repo/members";
-import { dropFixedSign, dropFrozenCalc, fixImportedSigns, freezePayCalcs, frozenCalcs, frozenPayOf, signers } from "@/lib/repo/payments";
+import { dropFrozenCalc, freezePayCalcs, frozenCalcs, frozenPayOf, OLD_INTRANET_SIGN, signers } from "@/lib/repo/payments";
 import { listProjects, projectYears } from "@/lib/repo/projects";
 
 const admin: Member = { neo_no: 0, neo_id: "__t_adm", neo_name: "시험관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
@@ -247,26 +247,17 @@ describe("년도 칸과 프로젝트의 해 (로컬 DB, Y-02·03·04·06)", () =
   });
 });
 
-describe("결재란 이름 굳히기 (로컬 DB, R-03)", () => {
-  it("결재 기록 없이 승인된 건은 가져오기 뒤(fixImportedSigns)에 그때 이름으로 굳고, 지우면 다시 지금 이름을 쓴다 (점검 B-10: 화면은 읽기만)", async (ctx) => {
+describe("결재란 이름 (로컬 DB, R-03 → 2026-12-17 G5-07)", () => {
+  it("결재 기록 없이 승인된 건은 지금 역할자 이름을 짐작하지 않고 「예전 인트라넷 승인」, 새로 승인하면 실제 승인자 이름", async (ctx) => {
     if (!up) return ctx.skip();
     const pro = await newProject(`${TAG} 결재란`, "2026.05.01");
     const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '0', ?, '1000', ?, 'Y', 'Y', 'Y')", [pro, TAG, admin.neo_id])).insertId;
     made.pays.push(pay);
-    const fixed = () => one<{ admin_name: string; ceo_name: string }>("SELECT admin_name, ceo_name FROM app_payment_sign WHERE pay_num = ?", [pay]);
-
-    // 화면에서 보여 주기만 해서는 굳히지 않는다
-    const now = await signers(pay);
-    expect(await signers(pay, { admin: true, ceo: true })).toEqual(now);
-    expect(await fixed()).toBeUndefined();
-    // 가져오기 뒤에 승인된 건은 그때 이름으로 굳는다
-    await fixImportedSigns();
-    expect(await fixed()).toEqual({ admin_name: now.admin, ceo_name: now.ceo });
-    // 그 뒤에 담당자가 바뀐 것처럼 굳힌 이름을 고쳐 두면, 화면은 굳힌 이름을 보여 준다
-    await exec("UPDATE app_payment_sign SET admin_name = '예전관리', ceo_name = '예전대표' WHERE pay_num = ?", [pay]);
-    expect(await signers(pay, { admin: true, ceo: true })).toEqual({ admin: "예전관리", ceo: "예전대표" });
-    await dropFixedSign(pay);
-    expect(await fixed()).toBeUndefined();
-    expect(await signers(pay)).toEqual(now);
+    expect(await signers(pay, { admin: true, ceo: true })).toEqual({ admin: OLD_INTRANET_SIGN, ceo: OLD_INTRANET_SIGN });
+    expect(await signers(pay)).toEqual({ admin: "", ceo: "" });
+    // 결재 기록에 실제 승인자가 있으면 그 이름
+    await exec("INSERT INTO app_approval_log (target, target_num, pro_num, action, actor_id, actor_name, reason, created_at) VALUES ('payment', ?, ?, 'adminApprove', ?, ?, '', NOW())", [pay, pro, admin.neo_id, admin.neo_name]);
+    expect(await signers(pay, { admin: true, ceo: true })).toEqual({ admin: admin.neo_name, ceo: OLD_INTRANET_SIGN });
+    await exec("DELETE FROM app_approval_log WHERE target = 'payment' AND target_num = ?", [pay]);
   });
 });

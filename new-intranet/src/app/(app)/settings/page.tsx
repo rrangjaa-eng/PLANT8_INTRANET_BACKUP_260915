@@ -6,7 +6,7 @@ import { showStamp } from "@/lib/dates";
 import { getSettings } from "@/lib/settings";
 import { smtpConfig } from "@/lib/mail";
 import { isMailPort, MAIL_PORTS } from "@/lib/settingsRules";
-import { memberCountBySubteam, roleHolderName } from "@/lib/repo/members";
+import { memberCountBySubteam } from "@/lib/repo/members";
 import { projectYears } from "@/lib/repo/projects";
 import { recentMailLog, type MailLog } from "@/lib/repo/payments";
 import { Flash } from "@/components/Flash";
@@ -36,11 +36,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const st = await getSettings();
   const kst = nowKst();
   const thisYear = Number(kst.slice(0, 4));
-  const [years, counts, adminName, ceoName, mailLog] = await Promise.all([
+  const [years, counts, mailLog] = await Promise.all([
     projectYears(thisYear),
     memberCountBySubteam(),
-    roleHolderName("admin"),
-    roleHolderName("ceo"),
     recentMailLog(8).catch((e): MailLog[] => {
       console.warn("[settings] 메일 기록을 읽지 못해 빈 목록으로 보입니다", e);
       return [];
@@ -163,19 +161,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <br />
             <small className="muted">페이먼트를 반려할 때 이 목록에서 고릅니다. 한 줄에 하나씩. 「{REASON_ETC}」은 끝에 늘 들어 있습니다. 목록을 바꿔도 이미 남은 사유는 그대로 보입니다.</small>
           </span>
-          <label className="label" htmlFor="st-signAdmin">결재란 이름 (관리팀)</label>
-          <span>
-            <input id="st-signAdmin" name="signAdmin" defaultValue={st.signAdmin} maxLength={45} placeholder={adminName || "관리팀 역할인 직원 없음"} />
-            <small className="muted"> 비워 두면 지금 관리팀 역할인 직원 이름({adminName || "없음"})을 씁니다.</small>
-          </span>
-          <label className="label" htmlFor="st-signCeo">결재란 이름 (대표)</label>
-          <span>
-            <input id="st-signCeo" name="signCeo" defaultValue={st.signCeo} maxLength={45} placeholder={ceoName || "대표 역할인 직원 없음"} />
-            <small className="muted"> 비워 두면 지금 대표 역할인 직원 이름({ceoName || "없음"})을 씁니다.</small>
-          </span>
-          <p className="full muted m0">
-            결재란 이름은 옛 인트라넷에서 승인돼 결재 기록이 없는 페이먼트를 인쇄할 때만 쓰입니다. 한 번 열어 본 페이먼트는 그때의 이름으로 굳어, 뒤에 담당자나 이 이름을 바꿔도 지난 문서는 그대로입니다. 새 시스템에서 승인한 건은 실제 승인한 사람 이름이 들어갑니다.
-          </p>
           <Save />
         </form>
       </Section>

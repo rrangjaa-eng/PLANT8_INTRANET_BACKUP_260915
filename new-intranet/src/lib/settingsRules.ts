@@ -19,9 +19,6 @@ export type Settings = {
   yearTo: number | null;
   /** 기획실 팀 목록 (대표·관리팀은 고정) */
   teams: string[];
-  /** 결재 기록이 없는 옛 지급요청서의 결재란 이름. "" = 지금 관리팀·대표 역할인 직원 이름 */
-  signAdmin: string;
-  signCeo: string;
   /** 세금 구분과 구분별 계산식 (지급요청서의 「세금」 칸) */
   taxRules: TaxRule[];
   /** taxRules 의 이름만 뽑은 목록 (읽기 전용, 따로 저장하지 않는다) */
@@ -59,8 +56,6 @@ export const DEFAULTS: Settings = {
   yearFrom: null,
   yearTo: null,
   teams: [...SUBTEAMS],
-  signAdmin: "",
-  signCeo: "",
   taxRules: DEFAULT_TAX_RULES,
   taxOptions: DEFAULT_TAX,
   taxRulesBroken: "",
@@ -150,8 +145,6 @@ export function parseSettings(raw: Record<string, string>): Settings {
     yearFrom: intIn(s("yearFrom"), 2000, 2100),
     yearTo: intIn(s("yearTo"), 2000, 2100),
     teams: listOf(s("teams")) ?? d.teams,
-    signAdmin: s("signAdmin") ?? d.signAdmin,
-    signCeo: s("signCeo") ?? d.signCeo,
     taxRules,
     taxOptions: taxRules.map((r) => r.name),
     taxRulesBroken,

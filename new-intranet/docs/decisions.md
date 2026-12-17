@@ -104,7 +104,7 @@
 | 2026-12-16 | B-07 | 세금 식이 지급 금액을 음수로 만들면 거른다. 공급가가 음수여도 세금을 셈한다 | src/lib/taxFormula.ts |
 | 2026-12-16 | B-08 | 묶인 줄이 지워졌으면 합계를 내지 않는다 | src/lib/repo/payments.ts |
 | 2026-12-16 | B-09 | 법카 사용을 고칠 때도 지울 때와 같은 잠금을 건다 | src/lib/rules.ts |
-| 2026-12-16 | B-10 | 결재란 이름은 화면에서 DB에 쓰지 않고 가져오기 뒤에 굳힌다 | src/lib/repo/payments.ts, scripts/sync-job.ts, tests/audit-1216.test.ts |
+| 2026-12-16 | B-10 | 결재란 이름은 화면에서 DB에 쓰지 않고 가져오기 뒤에 굳힌다(2026-12-17 G5-07로 굳히기 자체를 없앰) | src/lib/repo/payments.ts, scripts/sync-job.ts, tests/audit-1216.test.ts |
 | 2026-12-16 | B-11 | 앞 단계가 그대로일 때만 승인한다. 줄을 고치기 전에 프로젝트를 잠그고 다시 본다 | src/lib/repo/projects.ts, tests/db-flow.test.ts |
 | 2026-12-16 | B-13 | 금액 글자는 처음 나오는 숫자 덩어리만 읽는다 | src/lib/money.ts, src/lib/sort.ts, tests/money.test.ts |
 | 2026-12-16 | B-14 | 손으로 적은 번호의 프로젝트를 지워도 다음 자동 번호가 뛰지 않는다 | src/lib/repo/projects.ts, tests/audit-1216.test.ts |
@@ -133,10 +133,14 @@
 | 2026-12-16 | 검토 12-16 | 멈춘 전환을 다시 예약했다가 취소하거나 실패해도 「멈춤」을 유지한다 | src/lib/cutover.ts |
 | 2026-12-16 | 검토 12-16 | 예전 인트라넷이 업체 계좌를 바꿨으면 나눠 둔 값이 낡은 것으로 보고 다시 나눈다 | src/lib/repo/accounts.ts, scripts/sync-job.ts, tests/cutover-account.test.ts |
 | 2026-12-16 | 검토 12-16 | 팀이 비었으면 팀장이 없는 것으로 본다 | src/lib/repo/payments.ts, src/lib/repo/members.ts |
-| 2026-12-16 | 검토 12-16 | 늦게 난 승인 단계의 이름도 굳힌다. 지급예정일은 승인과 같은 트랜잭션에 저장한다 | src/lib/repo/payments.ts, tests/carry.test.ts |
+| 2026-12-16 | 검토 12-16 | 늦게 난 승인 단계의 이름도 굳힌다(2026-12-17 G5-07로 없앰). 지급예정일은 승인과 같은 트랜잭션에 저장한다 | src/lib/repo/payments.ts, tests/carry.test.ts |
 | 2026-12-16 | 검토 12-16 | 예전 번호의 프로젝트를 지우면 바로 기록한다 | src/lib/repo/projects.ts |
 | 2026-12-16 | 검토 12-16 | 「대표」 팀의 행사 없는 법카 내역은 경영관리만 다룬다 | src/lib/rules.ts |
 | 2026-12-16 | 검토 12-16 | 전환 때 예전 번호에도 맞는 기록(세금 식 전 금액·결재란 이름)은 새 번호 것만 지운다 | src/lib/paymentTables.ts |
 | 2026-12-16 | 검토 12-16 | 가져오기 작업: 예약 집기, 빈 기준 DB 다시 만들기, 번들에서 바로 끝나던 문제 | scripts/sync-job.ts, tests/sync-bundle.test.ts |
 | 2026-12-16 | 검토 12-16 | "use server" 파일은 이름과 상관없이 모두 권한 시험에 넣는다 | tests/page-guard.test.ts |
 | 2026-12-16 | 검토 12-16 | DB가 이미 있으면 처음 설치로 보지 않고 멈춘다 | deploy/setup-gcp.sh |
+| 2026-12-17 | 결정 G4-01 | 관리팀은 지금처럼 팀장보다 먼저 페이먼트를 승인할 수 있다. 관리팀이 먼저 승인해도 대표 승인 전까지 팀장 승인·반려 단추는 남는다. 대표 승인은 팀장·관리팀 승인이 둘 다 난 뒤에만 | src/lib/rules.ts, src/lib/repo/payments.ts, tests/rules.test.ts |
+| 2026-12-17 | 결정 G4-06 | 팀장이 없는 팀의 페이먼트 승인요청은 막는다(다른 팀 팀장에게 넘기지 않음). 프로젝트와 같다 | (app)/payments/actions.ts |
+| 2026-12-17 | 결정 G5-07 | 결재 기록 없이 승인된 단계의 결재란은 「예전 인트라넷 승인」. 지금 역할자 이름이나 설정의 「결재란 이름」으로 짐작하지 않는다(설정 칸 없앰, `app_payment_sign`은 쓰지 않음) | src/lib/repo/payments.ts, (app)/settings/page.tsx, scripts/sync-job.ts |
+| 2026-12-17 | 결정 G1-06 | 공급가와 세액으로 계산한 지급금액이 적힌 지급금액과 다르면 서버가 저장을 막고 안내한다. 세금 식이 깨져 있으면 저장하지 않는다 | src/lib/taxFormula.ts, (app)/payments/actions.ts |

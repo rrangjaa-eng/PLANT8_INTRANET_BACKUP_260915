@@ -178,6 +178,7 @@ export const findRule = (rules: readonly TaxRule[], tax: string | null | undefin
  * 「지급 금액을 식으로」는 식이 지급액이고 세액 = 공급가 - 지급액. 원 미만은 반올림한다(식에 버림·절사를 쓰면 그대로).
  * 공급가가 음수(환불·차감)면 절댓값으로 계산한 뒤 부호를 붙인다 (예전엔 세금이 0이 됐다).
  * 저장된 식을 읽을 수 없으면(저장 때 검사하므로 드물다) 계산 없음으로 계산하되 broken 을 붙이고 서버 기록에 남긴다.
+ * broken 이면 페이먼트 저장은 payAmountProblem 이 막는다(조용히 세금 0원으로 저장되지 않게).
  */
 export function ruleCalc(rule: TaxRule, supply: number): { kind: TaxKind; amount: number; pay: number; broken?: true } {
   const whole = Math.trunc(supply) || 0;
@@ -194,6 +195,20 @@ export function ruleCalc(rule: TaxRule, supply: number): { kind: TaxKind; amount
   const amount = sign * raw;
   if (rule.mode === "pay") return { kind: "withhold", amount: whole - amount, pay: amount };
   return { kind: KIND[rule.mode], amount, pay: rule.mode === "add" ? whole + amount : whole - amount };
+}
+
+/**
+ * 저장 전 서버 확인: 공급가와 세액으로 지급 금액이 맞게 나오는가 (화면 계산과 같은 규칙. 2026-12-17 결정: 어긋나면 저장하지 않는다).
+ * 세액은 손으로 고칠 수 있지만, 고쳐도 「공급가 ± 세액 = 지급 금액」은 맞아야 한다. 세금 식을 읽을 수 없으면 계산하지 않고 막는다.
+ * 문제가 있으면 안내 문구, 없으면 "".
+ */
+export function payAmountProblem(rule: TaxRule, supply: number, amount: number, pay: number): string {
+  const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
+  const r = ruleCalc(rule, supply);
+  if (r.broken) return `세금 구분 「${rule.name}」의 계산식을 읽을 수 없어 저장하지 않았습니다. 관리팀에 시스템 설정의 계산식 확인을 요청해 주세요.`;
+  if (r.kind === "none") return pay === supply ? "" : `세금 구분 「${rule.name}」은 세액이 없어 지급 금액이 공급가(${won(supply)})와 같아야 합니다. 지금 지급 금액은 ${won(pay)}입니다.`;
+  const want = r.kind === "vat" ? supply + amount : supply - amount;
+  return pay === want ? "" : `공급가 ${won(supply)} ${r.kind === "vat" ? "+" : "−"} 세액 ${won(amount)} = ${won(want)}인데 지급 금액이 ${won(pay)}입니다. 금액을 맞춰 주세요.`;
 }
 
 export const taxCalcBy = (rules: readonly TaxRule[], tax: string | null | undefined, supply: number) => ruleCalc(findRule(rules, tax), supply);

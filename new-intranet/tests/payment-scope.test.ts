@@ -55,8 +55,11 @@ describe("지급요청 열람 범위 (로컬 DB)", () => {
       if (me.neo_team !== "경영관리" && !(me.neo_manager ?? "").trim())
         for (const p of list) {
           expect([p.pay_wirteid?.trim(), p.REQ_MANAGER_ID?.trim()]).toContain(me.neo_id);
-          // 남이 쓴 건은 관리팀 승인 전(내가 아직 결재할 수 있는 건)만
-          if (p.pay_wirteid?.trim() !== me.neo_id) expect((p.REQ_ADMIN ?? "").trim()).not.toBe("Y");
+          // 남이 쓴 건은 내가 아직 결재할 수 있는 건만: 대표 승인 전이고, 내가 팀장 승인을 했으면 관리팀 승인 전
+          if (p.pay_wirteid?.trim() !== me.neo_id) {
+            expect((p.REQ_CEO ?? "").trim()).not.toBe("Y");
+            if ((p.REQ_MANAGER ?? "").trim() === "Y") expect((p.REQ_ADMIN ?? "").trim()).not.toBe("Y");
+          }
         }
     }
   });

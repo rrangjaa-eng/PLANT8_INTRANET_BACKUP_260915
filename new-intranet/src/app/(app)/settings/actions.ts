@@ -67,7 +67,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<P
       const rejectReasons = linesOf(str(fd, "rejectReasons", 3000));
       const badReason = checkReasons(payDateReasons, "지급희망일 사유") || checkReasons(rejectReasons, "반려 사유");
       if (badReason) throw new FormError(badReason);
-      return { taxRules, payDateReasons, rejectReasons, signAdmin: text(fd, "signAdmin", 45, "관리팀 결재란 이름"), signCeo: text(fd, "signCeo", 45, "대표 결재란 이름") };
+      return { taxRules, payDateReasons, rejectReasons };
     }
     case "mail": {
       const smtpHost = text(fd, "smtpHost", 200, "메일 서버 주소");

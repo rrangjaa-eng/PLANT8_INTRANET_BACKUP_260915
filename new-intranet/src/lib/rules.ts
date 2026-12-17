@@ -166,11 +166,13 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
 
   // 팀장 결재 전이면 작성자의 지금 팀장이, 팀장 승인 뒤에는 승인한 팀장이 이 건의 팀장이다
   const leaderId = ((!mgr && p.leader_now) || p.REQ_MANAGER_ID || "").trim();
-  // 관리팀·대표가 먼저 승인한 건은 팀장 단계가 지난 것으로 본다 (끝난 결재를 팀장이 뒤늦게 뒤집지 못하게)
-  if (requested && leaderId === m.neo_id && !adm && !ceo) {
+  // 관리팀은 팀장보다 먼저 승인할 수 있다. 그래도 팀장 차례는 지나가지 않는다:
+  // 팀장이 아직 승인하지 않았으면 관리팀이 먼저 승인한 건도 대표 승인 전까지 팀장이 승인·반려한다.
+  // 팀장이 이미 승인했으면 승인 취소(반려)는 관리팀 승인 전까지만 (예전과 같다)
+  if (requested && leaderId === m.neo_id && !ceo) {
     // 팀장은 승인 전에도 사유를 적어 반려할 수 있다 (예전엔 승인한 뒤에만 반려 가능)
     if (!mgr) out.push("leaderApprove", "leaderReject");
-    else out.push("leaderReject");
+    else if (!adm) out.push("leaderReject");
   }
   const writer = (p.pay_wirteid ?? "").trim() === m.neo_id;
   if (requested && isAdminTeam(m) && !ceo) {
@@ -181,7 +183,8 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   }
   // 대표는 승인하지 않고 바로 반려할 수도 있다 (ceoReset: 승인 전이면 반려, 승인 뒤면 승인 취소)
   if (requested && isCeo(m) && adm) {
-    if (!ceo) out.push("ceoApprove");
+    // 대표 승인은 팀장·관리팀 승인이 둘 다 난 뒤에만 (관리팀이 먼저 승인해도 팀장 차례를 건너뛰지 않게)
+    if (!ceo && mgr) out.push("ceoApprove");
     out.push("ceoReset");
   }
 
