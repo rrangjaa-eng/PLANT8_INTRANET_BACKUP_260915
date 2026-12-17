@@ -11,7 +11,8 @@
  */
 import { audit } from "../src/lib/audit";
 import { pool } from "../src/lib/db";
-import { getMemberById, insertMember, setPassword, updateMember } from "../src/lib/repo/members";
+import { getMemberById, insertMember, MEMBER_VER, updateMember } from "../src/lib/repo/members";
+import { verOf } from "../src/lib/ver";
 import { ADMIN_SUBTEAM, leaderKeyForSubteam, teamOfSubteam } from "../src/lib/roles";
 import { applyAppTables } from "./dbSetup";
 
@@ -31,14 +32,16 @@ async function main() {
   const cur = await getMemberById(id);
   if (cur) {
     // 화면의 직원 저장과 같은 함수로 저장한다(저장 모양·팀장 정리·로그인 끊기 규칙이 하나)
-    await updateMember(cur.neo_no, { neo_name: cur.neo_name ?? "", neo_mail: cur.neo_mail ?? "", ...ADMIN });
-    await setPassword(cur.neo_id, pass);
-    await audit(ACTOR, { kind: "member", action: "수정", num: cur.neo_no, title: `${cur.neo_name} (${cur.neo_id})`, before: shown(cur), after: ADMIN, note: "복구 명령으로 관리팀 계정으로 되돌리고 비밀번호를 새로 정함(값은 남기지 않음)." });
+    // 화면이 없으니 방금 읽은 값의 지문으로 저장한다(그사이 누가 고쳤으면 멈춘다). 직원·비밀번호·변경 기록은 한 트랜잭션 (I-03)
+    await updateMember(cur.neo_no, verOf(cur, MEMBER_VER), { neo_name: cur.neo_name ?? "", neo_mail: cur.neo_mail ?? "", ...ADMIN }, {
+      pass,
+      alsoDo: (c, r) => audit(ACTOR, { kind: "member", action: "수정", num: cur.neo_no, title: `${cur.neo_name} (${cur.neo_id})`, before: shown(r.before), after: ADMIN, note: "복구 명령으로 관리팀 계정으로 되돌리고 비밀번호를 새로 정함(값은 남기지 않음)." }, c),
+    });
     console.log(`완료: ${cur.neo_name} (${cur.neo_id}) 계정을 관리팀으로 되돌리고 비밀번호를 새로 정했습니다.`);
     console.log(`  전: 팀 ${cur.neo_subteam ?? ""} / 결재 역할 ${cur.neo_manager ?? ""} / 로그인 ${cur.neo_auth === 0 ? "막힘" : "허용"}`);
   } else {
-    const { no } = await insertMember({ neo_name: ADMIN_SUBTEAM, neo_id: id, neo_mail: "", ...ADMIN }, pass);
-    await audit(ACTOR, { kind: "member", action: "추가", num: no, title: `${ADMIN_SUBTEAM} (${id})`, after: { neo_id: id, neo_name: ADMIN_SUBTEAM, ...ADMIN }, note: "복구 명령으로 관리팀 계정을 새로 만듦." });
+    await insertMember({ neo_name: ADMIN_SUBTEAM, neo_id: id, neo_mail: "", ...ADMIN }, pass, (c, r) =>
+      audit(ACTOR, { kind: "member", action: "추가", num: r.no, title: `${ADMIN_SUBTEAM} (${id})`, after: { neo_id: id, neo_name: ADMIN_SUBTEAM, ...ADMIN }, note: "복구 명령으로 관리팀 계정을 새로 만듦." }, c));
     console.log(`완료: ${id} 아이디가 없어 관리팀 계정을 새로 만들었습니다. 로그인한 뒤 직원현황에서 이름·메일을 고쳐 주세요.`);
   }
   console.log("이 계정의 예전 로그인은 모두 끊겼습니다. 새 비밀번호로 로그인하세요.");

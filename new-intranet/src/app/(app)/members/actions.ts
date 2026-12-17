@@ -2,7 +2,8 @@
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireAdminTeam, startSession } from "@/lib/session";
-import { activeAdminCount, deleteMember, getMemberById, insertMember, setPassword, updateMember, getMemberByNo, type Demoted } from "@/lib/repo/members";
+import { activeAdminCount, deleteMember, getMemberById, insertMember, updateMember, getMemberByNo, type Demoted } from "@/lib/repo/members";
+import type { Db } from "@/lib/db";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { ADMIN_SUBTEAM, choiceOf, isAdminTeam, leaderKeyForSubteam, sameName, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
@@ -44,9 +45,11 @@ const LAST = `로그인할 수 있는 ${ADMIN_SUBTEAM} 계정이 하나도 남�
 /**
  * 한 팀에 팀장은 한 명: 저장과 같은 트랜잭션에서 「팀장아님」으로 바뀐 앞 팀장(demoted)을 변경 기록에 남기고 안내 문구를 돌려준다.
  */
-async function noteDemoted(me: Member, v: { neo_name: string; neo_manager: string }, demoted: Demoted[]): Promise<string> {
+async function auditDemoted(me: Member, v: { neo_name: string; neo_manager: string }, demoted: Demoted[], c: Db) {
   for (const o of demoted)
-    await audit(me, { kind: "member", action: "수정", num: o.neo_no, title: `${o.neo_name} (${o.neo_id})`, before: { neo_manager: v.neo_manager }, after: { neo_manager: "" }, note: `${v.neo_manager} 팀장을 ${v.neo_name} 님으로 바꾸면서 팀장아님으로 바꿈` });
+    await audit(me, { kind: "member", action: "수정", num: o.neo_no, title: `${o.neo_name} (${o.neo_id})`, before: { neo_manager: v.neo_manager }, after: { neo_manager: "" }, note: `${v.neo_manager} 팀장을 ${v.neo_name} 님으로 바꾸면서 팀장아님으로 바꿈` }, c);
+}
+function noteDemoted(v: { neo_name: string; neo_manager: string }, demoted: Demoted[]): string {
   return demoted.length ? ` ${v.neo_manager} 팀장이 ${v.neo_name} 님으로 바뀌어, ${demoted.map((o) => o.neo_name).join(", ")} 님은 「팀장아님」이 됐습니다.` : "";
 }
 
@@ -68,21 +71,28 @@ export async function saveMember(fd: FormData) {
       if (!stays && no === me.neo_no)
         throw new FormError("자기 계정은 로그인을 막거나 관리팀 밖의 팀으로 옮길 수 없습니다. 다른 관리팀 직원에게 부탁해 주세요.");
       if (!stays && (await activeAdminCount(no)) === 0) throw new FormError(LAST);
-      const demoted = await updateMember(no, v);
-      if (pass) await setPassword(cur.neo_id, pass);
+      // 직원·비밀번호·팀장 정리·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다 (2026-12-17 I-02·I-03)
+      const { demoted } = await updateMember(no, str(fd, "_ver", 40), v, {
+        pass: pass || undefined,
+        alsoDo: async (c, r) => {
+          await audit(me, { kind: "member", action: "수정", num: no, title: `${v.neo_name} (${cur.neo_id})`, before: r.before, after: await getMemberByNo(no, c), note: pass ? "비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined }, c);
+          await auditDemoted(me, v, r.demoted, c);
+        },
+      });
       // 내 비밀번호를 바꿨으면 다른 기기의 로그인은 끊기고, 지금 이 기기는 이어 준다
       if (pass && no === me.neo_no) await startSession(me.neo_no);
-      await audit(me, { kind: "member", action: "수정", num: no, title: `${v.neo_name} (${cur.neo_id})`, before: cur, after: await getMemberByNo(no), note: pass ? "비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined });
-      const was = await noteDemoted(me, v, demoted);
+      const was = noteDemoted(v, demoted);
       redirect(withMsg(back, `${v.neo_name} 직원 정보를 저장했습니다.${pass ? " 비밀번호도 바꿨습니다." : ""}${was}`));
     }
     if (!v.neo_id || !pass) throw new FormError("새 직원은 아이디와 비밀번호가 필요합니다.");
     if (!/^[A-Za-z0-9._-]+$/.test(v.neo_id)) throw new FormError("아이디는 영문·숫자와 . _ - 만 쓸 수 있습니다.");
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
     if (await getMemberById(v.neo_id)) throw new FormError("이미 있는 아이디입니다. 다른 아이디를 적어 주세요.");
-    const { no: madeNo, demoted } = await insertMember(v, pass);
-    await audit(me, { kind: "member", action: "추가", num: madeNo, title: `${v.neo_name} (${v.neo_id})`, after: v });
-    const was = await noteDemoted(me, v, demoted);
+    const { demoted } = await insertMember(v, pass, async (c, r) => {
+      await audit(me, { kind: "member", action: "추가", num: r.no, title: `${v.neo_name} (${v.neo_id})`, after: v }, c);
+      await auditDemoted(me, v, r.demoted, c);
+    });
+    const was = noteDemoted(v, demoted);
     redirect(withMsg(back, `${v.neo_name} 직원을 등록했습니다.${was}`));
   }, "/members");
 }
@@ -96,8 +106,9 @@ export async function removeMember(fd: FormData) {
     const cur = await getMemberByNo(no);
     if (!cur) redirect(withMsg(back, "이미 삭제된 직원입니다."));
     if ((await activeAdminCount(no)) === 0) throw new FormError(LAST);
-    await deleteMember(no);
-    await audit(me, { kind: "member", action: "삭제", num: no, title: `${cur.neo_name} (${cur.neo_id})`, before: cur });
+    // 직원 줄·비밀번호·로그인 끊기·변경 기록을 한 트랜잭션으로 (2026-12-17 I-03)
+    const gone = await deleteMember(no, (c, m) => audit(me, { kind: "member", action: "삭제", num: no, title: `${m.neo_name} (${m.neo_id})`, before: m }, c));
+    if (!gone) redirect(withMsg(back, "이미 삭제된 직원입니다."));
     redirect(withMsg(back, `${cur.neo_name} 직원을 삭제했습니다. 이 직원이 등록한 프로젝트·페이먼트는 그대로 남습니다.`));
   }, "/members");
 }

@@ -4,11 +4,15 @@ import { leaderKeyForSubteam, nameKey, roleOf, ROLE_ADMIN, ROLE_CEO, roleTeam, s
 import { activeSql, adminTeamSql, deptSql, roleTeamSql, teamNameSql } from "../roleSql";
 import { notYesSql } from "../flags";
 import { orderSql, sqlText, type Sort } from "../sort";
+import { lockFresh } from "../fresh";
+import type { PoolConnection } from "mysql2/promise";
 
 const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
 const COLS ="neo_no, neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth, neo_mail";
 
-export const getMemberByNo = (no: number) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_no = ?`, [no]);
+export const getMemberByNo = (no: number, db: Db = pool()) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_no = ?`, [no], db);
+/** 직원 지문에 쓰는 칸: 수정 화면이 보여 주고 저장하는 칸 전부 (2026-12-17 I-02) */
+export const MEMBER_VER = ["neo_name", "neo_id", "neo_team", "neo_subteam", "neo_manager", "neo_auth", "neo_mail"];
 export const getMemberById = (id: string) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_id = ?`, [id]);
 
 export const MEMBER_SORT: Record<string, string> = {
@@ -202,8 +206,11 @@ const stored = (v: Omit<MemberInput, "neo_id">) => {
 
 export type Demoted = { neo_no: number; neo_id: string; neo_name: string };
 
+/** 같은 트랜잭션에서 할 일(변경 기록). 직원·비밀번호·변경 기록이 한 묶음으로 저장된다 (2026-12-17 I-03) */
+type MemberAlso<R = object> = (c: PoolConnection, r: R & { no: number; demoted: Demoted[] }) => Promise<unknown>;
+
 /** 새 직원. 팀장이면 그 팀의 먼저 있던 팀장을 같은 트랜잭션에서 「팀장아님」으로 바꾸고 돌려준다 */
-export async function insertMember(v: MemberInput, password: string): Promise<{ no: number; demoted: Demoted[] }> {
+export async function insertMember(v: MemberInput, password: string, alsoDo?: MemberAlso): Promise<{ no: number; demoted: Demoted[] }> {
   const w = stored(v);
   return tx(async (c) => {
     const r = await exec(
@@ -214,27 +221,37 @@ export async function insertMember(v: MemberInput, password: string): Promise<{ 
     );
     await setPassword(v.neo_id, password, c);
     const demoted = w.neo_auth === 0 ? [] : await demoteOtherLeaders(w.neo_manager, r.insertId, c);
+    if (alsoDo) await alsoDo(c, { no: r.insertId, demoted });
     return { no: r.insertId, demoted };
   });
 }
 
-/** 직원 수정. 팀장 교체(앞 팀장 「팀장아님」)와 로그인 끊기까지 한 트랜잭션으로 한다 */
-export async function updateMember(no: number, v: Omit<MemberInput, "neo_id">): Promise<Demoted[]> {
+/**
+ * 직원 수정. 팀장 교체(앞 팀장 「팀장아님」)·로그인 끊기·비밀번호·변경 기록까지 한 트랜잭션으로 한다 (2026-12-17 I-03:
+ * 예전엔 비밀번호를 따로 저장해, 직원 정보만 바뀌고 비밀번호는 안 바뀐 채 「저장했습니다」가 나올 수 있었다).
+ * seen: 화면을 열 때의 지문(verOf(m, MEMBER_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 (fresh.lockFresh, I-02)
+ */
+export async function updateMember(
+  no: number,
+  seen: string,
+  v: Omit<MemberInput, "neo_id">,
+  opts: { pass?: string; alsoDo?: MemberAlso<{ before: Member }> } = {},
+): Promise<{ demoted: Demoted[]; before: Member }> {
   const w = stored(v);
   return tx(async (c) => {
+    const before = await lockFresh<Member>(c, { table: "fone_member", key: "neo_no", id: no, seen, keys: MEMBER_VER, gone: "그사이 삭제된 직원입니다.", cols: COLS });
     await exec(
       `UPDATE fone_member SET neo_name = ?, neo_mail = ?, neo_team = ?, neo_subteam = ?, neo_manager = ?, neo_auth = ?
        WHERE neo_no = ?`,
       [w.neo_name, w.neo_mail || null, w.neo_team, w.neo_subteam, w.neo_manager, w.neo_auth, no],
       c,
     );
+    if (opts.pass) await setPassword(before.neo_id, opts.pass, c);
     // 로그인을 막으면 받아 둔 로그인도 끊는다 (나중에 풀어도 예전 기기가 되살아나지 않게)
-    if (w.neo_auth === 0) {
-      const m = await one<{ neo_id: string }>("SELECT neo_id FROM fone_member WHERE neo_no = ?", [no], c);
-      if (m) await cutSessions(m.neo_id, c);
-      return [];
-    }
-    return demoteOtherLeaders(w.neo_manager, no, c);
+    if (w.neo_auth === 0) await cutSessions(before.neo_id, c);
+    const demoted = w.neo_auth === 0 ? [] : await demoteOtherLeaders(w.neo_manager, no, c);
+    if (opts.alsoDo) await opts.alsoDo(c, { no, before, demoted });
+    return { demoted, before };
   });
 }
 
@@ -258,13 +275,21 @@ export async function openWorkByMember(): Promise<Map<string, { pays: number; pr
   return m;
 }
 
-export async function deleteMember(no: number) {
-  const m = await getMemberByNo(no);
-  if (!m) return;
-  await exec("DELETE FROM fone_member WHERE neo_no = ?", [no]);
-  await exec("DELETE FROM app_member_auth WHERE neo_id = ?", [m.neo_id]);
-  // 같은 아이디로 다시 등록해도 예전 로그인이 통하지 않게 끊어 둔다
-  await cutSessions(m.neo_id);
+/**
+ * 직원 삭제: 직원 줄·비밀번호·로그인 끊기·변경 기록을 한 트랜잭션으로 (2026-12-17 I-03. 예전엔 세 문장이 따로 돌아
+ * 중간에 끊기면 비밀번호만 남거나 로그인이 안 끊긴 채 남았다). 이미 없으면 null
+ */
+export async function deleteMember(no: number, alsoDo?: (c: PoolConnection, before: Member) => Promise<unknown>): Promise<Member | null> {
+  return tx(async (c) => {
+    const m = await one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_no = ? FOR UPDATE`, [no], c);
+    if (!m) return null;
+    await exec("DELETE FROM fone_member WHERE neo_no = ?", [no], c);
+    await exec("DELETE FROM app_member_auth WHERE neo_id = ?", [m.neo_id], c);
+    // 같은 아이디로 다시 등록해도 예전 로그인이 통하지 않게 끊어 둔다
+    await cutSessions(m.neo_id, c);
+    if (alsoDo) await alsoDo(c, m);
+    return m;
+  });
 }
 
 export async function updateProfile(no: number, name: string) {

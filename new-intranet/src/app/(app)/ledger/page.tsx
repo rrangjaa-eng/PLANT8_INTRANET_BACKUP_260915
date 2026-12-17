@@ -8,7 +8,7 @@ import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { baseYearOf, ledgerCalc, salesByBasis, type LedgerCalc } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
-import { findForLedger, LEDGER_FIND_MAX, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
+import { findForLedger, LEDGER_FIND_MAX, ledgerSig, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
 import { projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { MoneyInput } from "@/components/MoneyInput";
@@ -179,7 +179,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                 <td className="wrap name"><Link href={`/projects/${l.r.pro_num}/edit`}>{shownName(l.r.project_name)}</Link></td>
                 <td className="nowrap">{showDates(l.r.project_date)}</td>
                 <td className="n"><Sys v={l.c.sysSales} l={l} /></td>
-                <td className="n">{canEdit ? <><input type="hidden" name="pro" value={l.r.pro_num} form="ledger-all" /><input type="hidden" name={`was_${l.r.pro_num}`} value={`${l.r.sales === null ? "" : Number(l.r.sales)}|${l.r.cost === null ? "" : Number(l.r.cost)}|${l.r.memo}`} form="ledger-all" /><MoneyInput name={`sales_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.sales} allowNegative size={13} aria-label={`${l.rest} 회계 원장 매출`} /></> : amt(l.r.sales)}</td>
+                <td className="n">{canEdit ? <><input type="hidden" name="pro" value={l.r.pro_num} form="ledger-all" /><input type="hidden" name={`was_${l.r.pro_num}`} value={ledgerSig(l.r)} form="ledger-all" /><MoneyInput name={`sales_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.sales} allowNegative size={13} aria-label={`${l.rest} 회계 원장 매출`} /></> : amt(l.r.sales)}</td>
                 <td className={diffCls(l.c.salesDiff)}>{l.c.salesDiff === null ? "" : signedAmount(l.c.salesDiff)}</td>
                 <td className="n"><Sys v={l.c.sysCost} l={l} /></td>
                 <td className="n">{canEdit ? <MoneyInput name={`cost_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.cost} allowNegative size={13} aria-label={`${l.rest} 회계 원장 비용`} /> : amt(l.r.cost)}</td>
@@ -192,6 +192,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                       <ActionForm action={removeLedger}>
                         <input type="hidden" name="year" value={year} />
                         <input type="hidden" name="pro_num" value={l.r.pro_num} />
+                        <input type="hidden" name="was" value={ledgerSig(l.r)} />
                         <input type="hidden" name="back" value={back} />
                         <DelButton message={`「${l.rest}」${josa(String(l.rest), "을를")} ${year}년 대조표에서 빼시겠습니까?\n적어 둔 회계 원장 금액만 지워지고 프로젝트 기록은 그대로입니다.`} />
                       </ActionForm>

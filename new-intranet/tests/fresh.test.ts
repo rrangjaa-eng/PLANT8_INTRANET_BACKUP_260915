@@ -1,0 +1,247 @@
+/**
+ * 잠그고 다시 확인 (2026-12-17 I-01·I-02)과 한 묶음 저장(I-03)을 지킨다.
+ *  - 코드 검사: 고치는 저장 함수는 모두 lockFresh(설정은 checkSeen·대조표는 lockLedger)를 거치고,
+ *    잠그기 전에 견주던 checkVer 는 다시 생기지 않는다. 저장하는 칸은 지문 칸 목록에 있거나 다른 칸에서 다시 만드는 칸뿐이다.
+ *  - DB 시험: 화면을 연 뒤 다른 사람(또는 가져오기)이 고치면 저장이 막히고 아무것도 바뀌지 않는다.
+ *    같은 지문으로 둘이 동시에 저장하면 하나만 된다. 같은 묶음의 뒷일이 실패하면 앞의 저장도 남지 않는다.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dbUp } from "./dbUp";
+import { exec, one, pool } from "@/lib/db";
+import { STALE_SAVE, verOf } from "@/lib/ver";
+import { CLIENT_VER, getClient, getPartner, insertPartner, PARTNER_VER, updateClient, updatePartner } from "@/lib/repo/masters";
+import { PROJECT_VER } from "@/lib/repo/projects";
+import { CARD_VER } from "@/lib/repo/cards";
+import { deleteMember, getMemberByNo, insertMember, MEMBER_VER, updateMember } from "@/lib/repo/members";
+import { getSettings, readSettingsNow, saveSettings, settingsVer } from "@/lib/settings";
+import { SECTION_KEYS } from "@/lib/settingsRules";
+import { deleteLedger, getLedger, ledgerSig, lockLedger, saveLedger } from "@/lib/repo/ledger";
+import { tx } from "@/lib/db";
+
+const ROOT = path.resolve(__dirname, "..");
+const read = (p: string) => fs.readFileSync(path.join(ROOT, p), "utf8");
+
+/** 파일에서 이름이 name 인 함수의 본문(다음 export 앞까지) */
+function body(file: string, name: string): string {
+  const src = read(file);
+  const at = src.search(new RegExp(`export (async )?function ${name}\\b`));
+  expect(at, `${file} 에 ${name} 이 없다`).toBeGreaterThanOrEqual(0);
+  const next = src.indexOf("\nexport ", at + 10);
+  return src.slice(at, next < 0 ? undefined : next);
+}
+/** 본문 안 「UPDATE 표 SET a=?, b = ? WHERE」 의 칸 이름 */
+function setCols(code: string, table: string): string[] {
+  const out: string[] = [];
+  for (const m of code.matchAll(new RegExp(`UPDATE ${table} SET ([\\s\\S]*?) WHERE`, "g")))
+    for (const c of m[1].matchAll(/(\w+)\s*=\s*\?/g)) out.push(c[1]);
+  return out;
+}
+
+function filesUnder(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? filesUnder(path.join(dir, e.name)) : /\.(ts|tsx)$/.test(e.name) ? [path.join(dir, e.name)] : [],
+  );
+}
+
+describe("잠그고 다시 확인 — 코드 검사 (I-01·I-02)", () => {
+  /** 고치는 저장 함수 → 저장하는 표, 지문 칸, 지문 밖이어도 되는 칸(저장 때 다른 칸에서 다시 만드는 칸) */
+  const SAVES = [
+    { file: "src/lib/repo/projects.ts", fn: "updateProject", table: "fone_project", ver: PROJECT_VER, derived: ["client_kor", "project_edate"] },
+    { file: "src/lib/repo/cards.ts", fn: "updateCardUse", table: "CARD_USED", ver: CARD_VER, derived: ["cate1_align", "cate2_align", "neo_team", "writer", "event_tit", "event_date"] },
+    { file: "src/lib/repo/masters.ts", fn: "updatePartner", table: "fone_partners", ver: PARTNER_VER, derived: [] },
+    { file: "src/lib/repo/masters.ts", fn: "updateClient", table: "fone_client", ver: CLIENT_VER, derived: [] },
+    { file: "src/lib/repo/members.ts", fn: "updateMember", table: "fone_member", ver: MEMBER_VER, derived: [] },
+  ];
+
+  it.each(SAVES)("$fn 은 줄을 잠근 뒤 지문을 견주고(lockFresh), 저장하는 칸은 모두 지문 칸이다", ({ file, fn, table, ver, derived }) => {
+    const b = body(file, fn);
+    expect(b).toMatch(/lockFresh/);
+    const cols = setCols(b, table);
+    expect(cols.length).toBeGreaterThan(0);
+    expect(cols.filter((c) => !ver.includes(c) && !derived.includes(c))).toEqual([]);
+  });
+
+  it("설정 저장은 설정 잠금 안에서 묶음 지문을 견주고, 대조표 저장·삭제는 lockLedger 를 거친다", () => {
+    const s = body("src/lib/settings.ts", "saveSettings");
+    expect(s).toMatch(/checkSeen/);
+    expect(s).toMatch(/SETTINGS_LOCK/);
+    const a = read("src/app/(app)/settings/actions.ts");
+    // 설정 화면 저장은 늘 지문을 보낸다(seen 이 null 인 것은 지금 값에서 계산하는 팀 이름 바꾸기뿐)
+    expect(a).toMatch(/keys: SECTION_KEYS\[sec\], ver: str\(fd, "_ver"/);
+    const l = read("src/app/(app)/ledger/actions.ts");
+    expect(l.match(/lockLedger\(/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+  });
+
+  it("잠그기 전에 견주는 checkVer 는 어디에도 없다", () => {
+    const hit = [...filesUnder(path.join(ROOT, "src")), ...filesUnder(path.join(ROOT, "scripts"))]
+      .filter((f) => /\bcheckVer\s*[(=]/.test(fs.readFileSync(f, "utf8")))
+      .map((f) => path.relative(ROOT, f));
+    expect(hit).toEqual([]);
+  });
+
+  it("수정 화면은 모두 지문(_ver)을 보낸다", () => {
+    for (const p of ["partners", "clients", "members", "settings"]) expect(read(`src/app/(app)/${p}/page.tsx`), p).toMatch(/name="_ver"/);
+    expect(read("src/app/(app)/ledger/page.tsx")).toMatch(/ledgerSig\(/);
+  });
+});
+
+/* ───── DB 시험 ───── */
+
+let up = false;
+const T = "__t_fresh";
+const acc = { bank: "KB국민은행", account: "111-22-333", holder: "티업체" };
+const mem = { neo_name: "시험직원", neo_id: `${T}_m`, neo_team: "기획실", neo_subteam: "__t신선팀", neo_manager: "", neo_auth: 1, neo_mail: "" };
+const actor = { neo_id: T, neo_name: "시험" };
+let perAuditBefore: string | undefined;
+
+async function cleanup() {
+  await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM fone_partners WHERE company LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM app_member_auth WHERE neo_id LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM app_ledger WHERE year = 2098 AND pro_num = 987654");
+}
+
+beforeAll(async () => {
+  up = await dbUp();
+  if (!up) return;
+  await cleanup();
+  perAuditBefore = (await one<{ v: string }>("SELECT v FROM app_setting WHERE k = 'perAudit'"))?.v;
+});
+afterAll(async () => {
+  if (up) {
+    await cleanup();
+    if (perAuditBefore === undefined) await exec("DELETE FROM app_setting WHERE k = 'perAudit'");
+    else await exec("UPDATE app_setting SET v = ? WHERE k = 'perAudit'", [perAuditBefore]);
+  }
+  await pool().end();
+});
+
+const pIn = (company: string, phone = "02-000-0000") => ({ company, contact_name: "담당", contact_phone: phone, contact_hphone: "", account_number: "" });
+
+describe("잠그고 다시 확인 — 화면을 연 뒤 남이 고치면 저장이 막힌다 (로컬 DB)", () => {
+  it("업체: 가져오기가 전화번호를 바꾼 뒤 옛 화면으로 저장하면 막히고 아무것도 바뀌지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const id = await insertPartner(pIn(`${T}업체`), acc);
+    const seen = verOf(await getPartner(id), PARTNER_VER);
+    await exec("UPDATE fone_partners SET contact_phone = '02-111-1111' WHERE num = ?", [id]); // 다른 사람·가져오기
+    await expect(updatePartner(id, seen, pIn(`${T}업체`, "02-999-9999"), { ...acc, account: "999" })).rejects.toThrow(STALE_SAVE);
+    const now = await getPartner(id);
+    expect(now?.contact_phone).toBe("02-111-1111");
+    expect(now?.account_number).toContain("111-22-333");
+    // 새로 연 화면의 지문이면 저장된다
+    await updatePartner(id, verOf(now, PARTNER_VER), pIn(`${T}업체`, "02-999-9999"), acc);
+    expect((await getPartner(id))?.contact_phone).toBe("02-999-9999");
+    // 빈 지문은 「같음」이 아니다
+    await expect(updatePartner(id, "", pIn(`${T}업체`), acc)).rejects.toThrow(STALE_SAVE);
+  });
+
+  it("업체: 같은 화면 지문으로 둘이 동시에 저장하면 하나만 된다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const id = await insertPartner(pIn(`${T}동시`), acc);
+    const seen = verOf(await getPartner(id), PARTNER_VER);
+    const r = await Promise.allSettled([
+      updatePartner(id, seen, pIn(`${T}동시`, "02-1"), acc),
+      updatePartner(id, seen, pIn(`${T}동시`, "02-2"), acc),
+    ]);
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect(r.filter((x) => x.status === "rejected").map((x) => String((x as PromiseRejectedResult).reason?.message))).toEqual([STALE_SAVE]);
+  });
+
+  it("클라이언트: 그사이 이름이 바뀌었으면 코드 수정이 막힌다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const r = await exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, '__tc1')", [`${T}고객`]);
+    const seen = verOf(await getClient(r.insertId), CLIENT_VER);
+    await exec("UPDATE fone_client SET partner_name = ? WHERE num = ?", [`${T}고객2`, r.insertId]);
+    await expect(updateClient(r.insertId, seen, "__tc2")).rejects.toThrow(STALE_SAVE);
+    expect((await getClient(r.insertId))?.partner_id).toBe("__tc1");
+  });
+
+  it("직원: 그사이 팀이 바뀌었으면 수정이 막히고 비밀번호도 바뀌지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { no } = await insertMember(mem, "first-pass-1");
+    const seen = verOf(await getMemberByNo(no), MEMBER_VER);
+    const hash = (await one<{ pass_hash: string }>("SELECT pass_hash FROM app_member_auth WHERE neo_id = ?", [mem.neo_id]))?.pass_hash;
+    await exec("UPDATE fone_member SET neo_subteam = '__t다른팀' WHERE neo_no = ?", [no]);
+    await expect(updateMember(no, seen, { ...mem, neo_name: "바꿈" }, { pass: "second-pass-2" })).rejects.toThrow(STALE_SAVE);
+    expect((await getMemberByNo(no))?.neo_name).toBe("시험직원");
+    expect((await one<{ pass_hash: string }>("SELECT pass_hash FROM app_member_auth WHERE neo_id = ?", [mem.neo_id]))?.pass_hash).toBe(hash);
+    await deleteMember(no);
+  });
+
+  it("설정: 다른 사람이 같은 묶음을 먼저 저장했으면 막히고, 다른 묶음은 막히지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const keys = SECTION_KEYS.screen;
+    const seen = settingsVer(await readSettingsNow(), keys);
+    const otherSeen = settingsVer(await readSettingsNow(), SECTION_KEYS.login);
+    await saveSettings({ perAudit: 41 }, actor, undefined, { keys, ver: seen }); // 앞 사람
+    await expect(saveSettings({ perAudit: 42 }, actor, undefined, { keys, ver: seen })).rejects.toThrow(STALE_SAVE);
+    expect((await getSettings()).perAudit).toBe(41);
+    // 화면 묶음이 바뀌어도 로그인 묶음 화면 지문은 그대로다
+    expect(settingsVer(await readSettingsNow(), SECTION_KEYS.login)).toBe(otherSeen);
+    // 묶음 밖 칸은 저장하지 않는다
+    await expect(saveSettings({ perAudit: 43 }, actor, undefined, { keys: SECTION_KEYS.login, ver: otherSeen })).rejects.toThrow("묶음 밖");
+  });
+
+  it("대조표: 화면이 본 값과 지금 값이 다르면 멈추고, 없던 줄은 빈 지문으로 본다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await expect(tx((c) => lockLedger(2098, 987654, "", "[시험]", c))).resolves.toBeUndefined();
+    await saveLedger(2098, 987654, { sales: 100, cost: 50, memo: "a|b" }, { ...mem, neo_no: 0, neo_id: T, neo_mail: null });
+    const was = ledgerSig(await getLedger(2098, 987654));
+    // 메모에 | 가 있어도 다른 값과 지문이 겹치지 않는다
+    expect(ledgerSig({ sales: 100, cost: 50, memo: "a|b" })).not.toBe(ledgerSig({ sales: 100, cost: null, memo: "50|a|b" }));
+    await exec("UPDATE app_ledger SET memo = '남이 고침' WHERE year = 2098 AND pro_num = 987654");
+    await expect(tx((c) => lockLedger(2098, 987654, was, "[시험]", c))).rejects.toThrow("다른 사람이 고쳤습니다");
+    await deleteLedger(2098, 987654);
+  });
+});
+
+describe("한 묶음 저장 — 뒷일이 실패하면 앞의 저장도 남지 않는다 (I-03, 로컬 DB)", () => {
+  const boom = async () => {
+    throw new Error("변경 기록 실패");
+  };
+
+  it("새 업체: 변경 기록이 실패하면 업체도 계좌도 생기지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await expect(insertPartner(pIn(`${T}실패`), acc, boom)).rejects.toThrow("변경 기록 실패");
+    expect(await one("SELECT num FROM fone_partners WHERE company = ?", [`${T}실패`])).toBeUndefined();
+  });
+
+  it("업체 수정: 변경 기록이 실패하면 업체·계좌 모두 그대로", async (ctx) => {
+    if (!up) return ctx.skip();
+    const id = await insertPartner(pIn(`${T}되돌림`), acc);
+    const seen = verOf(await getPartner(id), PARTNER_VER);
+    await expect(updatePartner(id, seen, pIn(`${T}되돌림`, "02-777"), { ...acc, account: "777-77" }, boom)).rejects.toThrow("변경 기록 실패");
+    const p = await getPartner(id);
+    expect(p?.contact_phone).toBe("02-000-0000");
+    expect((await one<{ account_no: string }>("SELECT account_no FROM app_partner_account WHERE partner_num = ?", [id]))?.account_no).toBe("111-22-333");
+  });
+
+  it("직원 수정+비밀번호: 변경 기록이 실패하면 이름도 비밀번호도 그대로", async (ctx) => {
+    if (!up) return ctx.skip();
+    const m2 = { ...mem, neo_id: `${T}_m2` };
+    const { no } = await insertMember(m2, "first-pass-1");
+    const hash = (await one<{ pass_hash: string }>("SELECT pass_hash FROM app_member_auth WHERE neo_id = ?", [m2.neo_id]))?.pass_hash;
+    const seen = verOf(await getMemberByNo(no), MEMBER_VER);
+    await expect(updateMember(no, seen, { ...m2, neo_name: "바꿈" }, { pass: "second-pass-2", alsoDo: boom })).rejects.toThrow("변경 기록 실패");
+    expect((await getMemberByNo(no))?.neo_name).toBe("시험직원");
+    expect((await one<{ pass_hash: string }>("SELECT pass_hash FROM app_member_auth WHERE neo_id = ?", [m2.neo_id]))?.pass_hash).toBe(hash);
+    await deleteMember(no);
+  });
+
+  it("직원 삭제: 변경 기록이 실패하면 직원·비밀번호가 남는다. 성공하면 셋 다 지워진다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const m3 = { ...mem, neo_id: `${T}_m3` };
+    const { no } = await insertMember(m3, "first-pass-1");
+    await expect(deleteMember(no, boom)).rejects.toThrow("변경 기록 실패");
+    expect(await getMemberByNo(no)).toBeTruthy();
+    expect(await one("SELECT neo_id FROM app_member_auth WHERE neo_id = ?", [m3.neo_id])).toBeTruthy();
+    expect((await deleteMember(no))?.neo_id).toBe(m3.neo_id);
+    expect(await getMemberByNo(no)).toBeUndefined();
+    expect(await one("SELECT neo_id FROM app_member_auth WHERE neo_id = ?", [m3.neo_id])).toBeUndefined();
+    expect(await deleteMember(no)).toBeNull();
+  });
+});

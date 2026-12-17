@@ -16,7 +16,10 @@ import type { Member } from "@/lib/roles";
 import { cardYearOptions, listCardUses } from "@/lib/repo/cards";
 import { listCarry } from "@/lib/repo/carry";
 import { getCate1, insertCate1, insertCate2, renameCate1, updateCate2 } from "@/lib/repo/masters";
-import { renameSubteam, teamLeaders, updateMember } from "@/lib/repo/members";
+import { getMemberByNo, MEMBER_VER, renameSubteam, teamLeaders, updateMember } from "@/lib/repo/members";
+import { verOf } from "@/lib/ver";
+/** 직원 수정 화면이 보내는 지문(_ver) */
+const mver = async (no: number) => verOf(await getMemberByNo(no), MEMBER_VER);
 import { dropFrozenCalc, freezePayCalcs, frozenCalcs, frozenPayOf, OLD_INTRANET_SIGN, signers } from "@/lib/repo/payments";
 import { listProjects, projectYears } from "@/lib/repo/projects";
 
@@ -235,13 +238,13 @@ describe("팀 이름 바꾸기 (로컬 DB, S-03)", () => {
     expect((await teamLeaders())[TEAM_B]?.length).toBe(2);
     // 직원 저장으로 팀장을 정하면 같은 트랜잭션에서 먼저 있던 팀장을 「팀장아님」으로 바꾼다
     const v = { neo_name: "시험1", neo_team: "", neo_subteam: TEAM_B, neo_manager: TEAM_B, neo_auth: 1, neo_mail: "" };
-    const out = await updateMember(second, v);
+    const out = (await updateMember(second, await mver(second), v)).demoted;
     expect(out.map((o) => o.neo_no)).toEqual([first]);
     expect((await teamLeaders())[TEAM_B]?.map((l) => l.no)).toEqual([second]);
     // 국은 팀에서 계산해 적는다
     expect((await one<{ t: string }>("SELECT neo_team t FROM fone_member WHERE neo_no = ?", [second]))?.t).toBe("기획실");
     // 관리팀·대표 역할은 여러 명일 수 있어 건드리지 않고, 팀장 아님으로 저장하면 아무도 바뀌지 않는다
-    expect(await updateMember(second, { ...v, neo_manager: "" })).toEqual([]);
+    expect((await updateMember(second, await mver(second), { ...v, neo_manager: "" })).demoted).toEqual([]);
     expect((await teamLeaders())[TEAM_B]).toBeUndefined();
   });
 
@@ -253,7 +256,7 @@ describe("팀 이름 바꾸기 (로컬 DB, S-03)", () => {
     const shown = (await teamLeaders())[TEAM_B]?.map((l) => l.no) ?? [];
     expect(shown).toEqual([first]);
     const v = { neo_name: "시험1", neo_team: "", neo_subteam: TEAM_B, neo_manager: TEAM_B, neo_auth: 1, neo_mail: "" };
-    const out = await updateMember(second, v);
+    const out = (await updateMember(second, await mver(second), v)).demoted;
     expect(out.map((o) => o.neo_no)).toEqual(shown);
     expect((await teamLeaders())[TEAM_B]?.map((l) => l.no)).toEqual([second]);
     await exec("UPDATE fone_member SET neo_auth = 1 WHERE neo_no = ?", [first]);

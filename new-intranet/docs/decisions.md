@@ -14,6 +14,7 @@
 - **재점검 R-xx**: 2026-12-17 AI 슬롭 재점검(12-10 점검의 R-xx와 다른 번호).
 - **X-xx**: 2026-12-17 재점검 코덱스 검토(X-01~16).
 - **K1~K8-xx**: 2026-12-17 공통 코드로 모은 뒤 빠진 곳 전수조사(K1 업무 규칙·K2 자료 구조·K3 공통 코드·K4 설정·배포·K5 가져오기·전환·K6 시험·K7 문서·K8 화면).
+- **분야 S·I·B·O·P·A·T·X·V·C-xx**: 2026-12-17 다른 분야 빈틈 전수조사(S 보안·I 자료 무결성·B 백업·O 운영·P 성능·A 접근성·T 날짜·X 출력물·V 개인정보·C 전환). 12-16 A~E·12-17 X와 겹치는 번호라 「분야」를 앞에 붙여 적는다(I-xx는 겹치지 않아 그대로).
 - 시험 이름과 코드 주석에 적는 번호는 이 표에 있는 번호만 쓴다(tests/decision-numbers.test.ts가 본다). 바뀐 결정은 옛 줄을 지우지 않고 ~~취소선~~과 새 번호를 단다.
 - 2026-11-26에 있었던 권한 전수조사와 검색 전수조사는 시험 머리 주석에만 이름이 남아 있었다. 번호는 없었다.
 
@@ -268,3 +269,6 @@
 | 2026-12-17 | K7-04 | 결재 지문에 넣는 따로 둔 페이먼트 내용(body_*)도 verOf처럼 칸마다 JSON 배열로 읽는다(구분 글자 잇기 없음) | src/lib/repo/payments.ts, tests/fingerprint-join.test.ts |
 | 2026-12-17 | K8-06, G7-04 | CSS에 뒤에서 덮이는 앞 선언을 두지 않는다(묶음 공통 값 뒤 한 선택자만 좁혀 바꾸기만 허용). 화면 계산 값은 고치기 전과 같다 | src/app/globals.css, tests/css-dup.test.ts |
 | 2026-12-17 | K8-07 | 저장 실패 뒤 적던 내용 되살리기는 시간 간격 대신 화면이 바뀔 때마다(MutationObserver) 채우고, 칸이 모두 채워지거나 사용자가 누르면 멈춘다. 화면 코드의 시간 짐작은 허용 목록만 | src/components/FormKeeper.tsx, tests/timer-allowlist.test.ts |
+| 2026-12-17 | I-01 | 고치는 저장은 모두 「줄을 잠그고(SELECT … FOR UPDATE) 그 안에서 화면 지문을 다시 비교」하는 공통 함수 `lockFresh`(설정은 `checkSeen`)로만 한다. 잠그기 전 비교(`checkVer`)는 없앴다. 저장하는 칸은 지문 칸 목록(PROJECT_VER·CARD_VER 등)에 있거나 따라 바뀌는 칸이어야 한다 | src/lib/fresh.ts, src/lib/repo/projects.ts, src/lib/repo/cards.ts, tests/fresh.test.ts |
+| 2026-12-17 | I-02 | 고치는 화면은 모두 화면 지문(_ver)을 보낸다: 업체·클라이언트·직원·설정(묶음마다 따로, 설정 이름 잠금 안에서)·회계 원장 대조표(줄마다 `ledgerSig`, 삭제도). 그사이 다른 사람이 고쳤으면 아무것도 저장하지 않고 다시 열라고 한다 | src/lib/repo/masters.ts, src/lib/repo/members.ts, src/lib/settings.ts, src/lib/settingsRules.ts, src/lib/repo/ledger.ts, tests/fresh.test.ts |
+| 2026-12-17 | I-03 | 업체+계좌, 직원+비밀번호, 직원 삭제(직원·권한·로그인 끊기), 설정 저장은 한 묶음(트랜잭션)으로 저장하고, 변경 기록도 같은 묶음 안에서 적는다. 중간에 실패하면 아무것도 남지 않는다 | src/lib/repo/masters.ts, src/lib/repo/members.ts, src/lib/settings.ts, tests/fresh.test.ts |

@@ -4,13 +4,13 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
-import { checkVer, firstTime, run } from "@/lib/action";
+import { firstTime, run } from "@/lib/action";
 import { dotOf, eventDateOf, parseYmd } from "@/lib/dates";
 import { isMgmt, sameName, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
-import { CARD_VER, kindOf, deleteCardUse, getCardUse, insertCardUses, updateCardUse, type CardItem, type CardUseInput } from "@/lib/repo/cards";
+import { kindOf, deleteCardUse, getCardUse, insertCardUses, updateCardUse, type CardItem, type CardUseInput } from "@/lib/repo/cards";
 import { cateChoiceNote, stoppedCardNote } from "@/lib/repo/masters";
 import { CATE1_ETC } from "@/lib/cateRules";
 import { activeSubteams } from "@/lib/repo/members";
@@ -104,9 +104,8 @@ export async function saveCardUse(fd: FormData) {
       const old = c.event_num ? await getProject(c.event_num) : undefined;
       if (!canEditCardUse(me, c, old ?? null)) throw new FormError("등록한 사람은 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 고칠 수 있습니다.");
       if (p && c.event_num !== p.pro_num && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 행사로는 옮길 수 없습니다.");
-      checkVer(fd, c, CARD_VER);
-      await updateCardUse(c.num, v, items[0], me);
-      await audit(me, { kind: "card", action: "수정", num: c.num, pro: p?.pro_num, title: `${v.card_gbn} · ${items[0].reason}`, before: c, after: await getCardUse(c.num) });
+      const before = await updateCardUse(c.num, str(fd, "_ver", 40), v, items[0], me);
+      await audit(me, { kind: "card", action: "수정", num: c.num, pro: p?.pro_num, title: `${v.card_gbn} · ${items[0].reason}`, before, after: await getCardUse(c.num) });
       redirect(withMsg(safePath(str(fd, "back", 1000), "/cards"), p ? "수정했습니다. 프로젝트 실행가에도 반영됐습니다." : "수정했습니다."));
     }
     if (!p) {

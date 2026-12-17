@@ -186,6 +186,26 @@ export function parseSettings(raw: Record<string, string>): Settings {
   };
 }
 
+/**
+ * 설정 화면의 묶음별 칸: 그 묶음 저장이 바꿀 수 있는 칸이자 「남이 먼저 고쳤나」를 보는 칸 (2026-12-17 I-02).
+ * 예전엔 지문이 없어, 관리팀 A가 세금 구분 「t5」를 넣은 뒤 그 전에 화면을 열어 둔 B가 페이먼트 묶음을 저장하면 「t5」가 꺼졌다.
+ * 저장(settings/actions.ts)은 묶음이 돌려준 칸이 이 목록 밖이면 멈춘다: 확인 칸과 저장 칸이 늘 같은 목록이다.
+ */
+export const SECTION_KEYS = {
+  years: ["yearFrom", "yearTo"],
+  teams: ["teams"],
+  payment: ["taxRules", "payDateReasons", "rejectReasons"],
+  mail: ["mailOn", "smtpHost", "smtpPort", "smtpUser", "smtpPass", "mailFrom", "mailPrefix", "siteUrl"],
+  login: ["sessionHours", "passMin"],
+  screen: ["siteName", "siteShort", "perProjects", "perPayments", "perCards", "perPartners", "perAudit"],
+} as const satisfies Record<string, readonly (keyof Settings)[]>;
+export type SettingsSection = keyof typeof SECTION_KEYS;
+
+/** 지문에 넣을 묶음 값: 글자로 바꾼 값(비밀번호는 있는지만. 값이 화면으로 나가지 않게) */
+export function sectionSnap(st: Settings, keys: readonly (keyof Settings)[]): Record<string, string> {
+  return Object.fromEntries(keys.map((k) => [k, SECRET_KEYS.has(k) ? (st[k] ? "(있음)" : "") : encodeSetting(k, st[k])]));
+}
+
 /** 설정 → DB에 저장할 글자 값 */
 export function encodeSetting(k: keyof Settings, v: Settings[keyof Settings]): string {
   if (Array.isArray(v)) return JSON.stringify(v);

@@ -1,5 +1,6 @@
 import { requireUser } from "@/lib/session";
-import { CLIENT_SORT, listClients, getClient } from "@/lib/repo/masters";
+import { CLIENT_SORT, CLIENT_VER, listClients, getClient } from "@/lib/repo/masters";
+import { verOf } from "@/lib/action";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
@@ -32,7 +33,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
         <ActionForm action={saveClient} className="filters">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
-          {!edit && <Once />}
+          {edit ? <input type="hidden" name="_ver" value={verOf(edit, CLIENT_VER)} /> : <Once />}
           <label>클라이언트명<input name="partner_name" defaultValue={edit?.partner_name ?? ""} readOnly={!!edit} required maxLength={45} /></label>
           <label>코드<input name="partner_id" defaultValue={edit?.partner_id ?? ""} required maxLength={45} /></label>
           <button className="btn primary" type="submit">저장</button>

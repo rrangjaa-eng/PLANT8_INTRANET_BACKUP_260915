@@ -4,11 +4,11 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { all, FormError, idOf, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
-import { one, tx, type Db } from "@/lib/db";
+import { tx, type Db } from "@/lib/db";
 import { isAdminTeam, type Member } from "@/lib/roles";
 import { audit } from "@/lib/audit";
 import { getProject } from "@/lib/repo/projects";
-import { deleteLedger, getLedger, saveLedger, type LedgerValue } from "@/lib/repo/ledger";
+import { deleteLedger, getLedger, ledgerSig, lockLedger, saveLedger, type LedgerValue } from "@/lib/repo/ledger";
 import { MAX_LEDGER } from "@/lib/money";
 
 const MAX = MAX_LEDGER;
@@ -35,23 +35,17 @@ const shown = (v: LedgerValue | undefined) => ({
   ledger_memo: v?.memo ?? "",
 });
 
-/** 화면이 처음 보여 준 값과 견줄 지문 (바뀐 줄만 저장하려고 쓴다) */
-const sig = (v: { sales: number | null; cost: number | null; memo: string } | undefined) =>
-  v ? `${v.sales === null ? "" : Number(v.sales)}|${v.cost === null ? "" : Number(v.cost)}|${v.memo}` : "";
-
-/** was: 화면이 처음 보여 준 값의 지문. 주면 저장 직전 DB 값(잠가서 읽음)과 견주어, 그사이 다른 사람이 고쳤으면 덮지 않고 멈춘다 */
-async function saveOne(me: Member, year: number, proNum: number, v: LedgerValue, label: string, db?: Db, was?: string): Promise<boolean> {
+/**
+ * 한 줄 저장. 잠그고 다시 확인한다(repo/ledger.lockLedger, 2026-12-17 I-01·I-02):
+ * was = 화면이 처음 보여 준 값의 지문(ledgerSig). 넣기는 「아직 없음」(빈 글자)으로 본다(그사이 다른 사람이 같은 프로젝트를 넣었으면 덮지 않는다)
+ */
+async function saveOne(me: Member, year: number, proNum: number, v: LedgerValue, label: string, db: Db, was: string): Promise<boolean> {
   const p = await getProject(proNum, db);
   if (!p) throw new FormError(`${label}: 프로젝트를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.`);
   if (v.sales === null && v.cost === null)
     throw new FormError(`${label}: 회계 원장 매출이나 비용을 적어 주세요. 대조표에서 빼려면 그 줄의 휴지통을 누릅니다.`);
-  const before = was !== undefined && db
-    ? await one<LedgerValue>("SELECT sales, cost, memo FROM app_ledger WHERE year = ? AND pro_num = ? FOR UPDATE", [year, proNum], db)
-    : await getLedger(year, proNum, db);
-  if (was !== undefined && sig(before) !== was)
-    throw new FormError(`${label}: 이 화면을 연 뒤에 다른 사람이 고쳤습니다. 아무 줄도 저장하지 않았습니다. 화면을 새로 불러와 다시 적어 주세요.`);
-  const eq = (x: number | null | undefined, y: number | null) => (x === null || x === undefined ? y === null : y !== null && Number(x) === y);
-  if (before && eq(before.sales, v.sales) && eq(before.cost, v.cost) && before.memo === v.memo) return false;
+  const before = await lockLedger(year, proNum, was, label, db);
+  if (ledgerSig(before) === ledgerSig(v)) return false;
   await saveLedger(year, proNum, v, me, db);
   await audit(me, {
     kind: "project", action: before ? "수정" : "추가", num: proNum, pro: proNum, title: p.project_name ?? "",
@@ -66,7 +60,8 @@ export async function addLedger(fd: FormData) {
     const me = await gate();
     const year = yearOf(fd);
     const proNum = num(fd, "pro_num");
-    await saveOne(me, year, proNum, { sales: amount(fd.get("sales"), "회계 원장 매출"), cost: amount(fd.get("cost"), "회계 원장 비용"), memo: text(fd, "memo", 300, "비용 메모") }, "넣으려는 프로젝트");
+    const v = { sales: amount(fd.get("sales"), "회계 원장 매출"), cost: amount(fd.get("cost"), "회계 원장 비용"), memo: text(fd, "memo", 300, "비용 메모") };
+    await tx((c) => saveOne(me, year, proNum, v, "넣으려는 프로젝트", c, ""));
     redirect(withMsg("/ledger" + qs({ year }), "대조표에 넣었습니다."));
   }, "/ledger");
 }
@@ -89,11 +84,14 @@ export async function saveLedgerAll(fd: FormData) {
       label: `${i + 1}번째 줄`,
     }));
     for (const x of vals) if (x.v.sales === null && x.v.cost === null) throw new FormError(`${x.label}: 회계 원장 매출이나 비용을 적어 주세요. 대조표에서 빼려면 그 줄의 휴지통을 누릅니다.`);
-    const mine = vals.filter((x) => !fd.has(`was_${x.n}`) || String(fd.get(`was_${x.n}`)) !== sig(x.v));
+    // 지문(was_번호)이 없는 줄은 받지 않는다: 예전엔 지문이 없으면 견주지 않고 덮었다 (ver.sameVer 와 같은 규칙)
+    const wasOf = (n: number) => str(fd, `was_${n}`, 40);
+    for (const x of vals) if (!wasOf(x.n)) throw new FormError(`${x.label}: 화면 정보가 빠져 저장하지 않았습니다. 화면을 새로 불러와 다시 적어 주세요.`);
+    const mine = vals.filter((x) => wasOf(x.n) !== ledgerSig(x.v));
     if (!mine.length) redirect(withMsg(back, "바뀐 내용이 없습니다."));
     const changed = await tx(async (c) => {
       let n = 0;
-      for (const x of mine) if (await saveOne(me, year, x.n, x.v, x.label, c, fd.has(`was_${x.n}`) ? String(fd.get(`was_${x.n}`)) : undefined)) n++;
+      for (const x of mine) if (await saveOne(me, year, x.n, x.v, x.label, c, wasOf(x.n))) n++;
       return n;
     });
     redirect(withMsg(back, changed ? `저장했습니다. (바뀐 줄 ${changed}건)` : "바뀐 내용이 없습니다."));
@@ -107,11 +105,14 @@ export async function removeLedger(fd: FormData) {
     const year = yearOf(fd);
     const proNum = num(fd, "pro_num");
     const back = safePath(str(fd, "back", 1000), "/ledger" + qs({ year }));
-    const before = await getLedger(year, proNum);
-    if (!before) redirect(withMsg(back, "이미 대조표에서 뺀 프로젝트입니다."));
-    await deleteLedger(year, proNum);
-    const p = await getProject(proNum);
-    await audit(me, { kind: "project", action: "수정", num: proNum, pro: proNum, title: p?.project_name ?? "", before: shown(before), after: shown(undefined), note: `${year}년 회계 원장 대조표에서 뺌 (프로젝트 기록은 그대로)` });
+    if (!(await getLedger(year, proNum))) redirect(withMsg(back, "이미 대조표에서 뺀 프로젝트입니다."));
+    // 잠그고 다시 확인: 화면을 연 뒤 그 줄이 고쳐졌으면 빼지 않는다. 빼기와 변경 기록은 한 트랜잭션 (I-01·I-03)
+    await tx(async (c) => {
+      const before = await lockLedger(year, proNum, str(fd, "was", 40), "뺄 줄", c);
+      await deleteLedger(year, proNum, c);
+      const p = await getProject(proNum, c);
+      await audit(me, { kind: "project", action: "수정", num: proNum, pro: proNum, title: p?.project_name ?? "", before: shown(before), after: shown(undefined), note: `${year}년 회계 원장 대조표에서 뺌 (프로젝트 기록은 그대로)` }, c);
+    });
     redirect(withMsg(back, "대조표에서 뺐습니다. 프로젝트 기록은 그대로입니다."));
   }, "/ledger");
 }

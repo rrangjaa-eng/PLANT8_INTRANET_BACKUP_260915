@@ -3,7 +3,7 @@ import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { clientByCode, clientByName, clientProjectCount, deleteClient, getClient, insertClient, updateClient } from "@/lib/repo/masters";
-import { backTo, FormError, num, text, withMsg } from "@/lib/form";
+import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { josa } from "@/lib/josa";
 
@@ -20,8 +20,8 @@ export async function saveClient(fd: FormData) {
     if (id) {
       const cur = await getClient(id);
       if (!cur) redirect(withMsg(back, "이미 삭제된 클라이언트입니다.", "error"));
-      const moved = await updateClient(id, code);
-      await audit(me, { kind: "client", action: "수정", num: id, title: cur.partner_name ?? "", before: cur, after: await getClient(id), note: moved ? `프로젝트 ${moved}건의 클라이언트 코드도 함께 바꿈` : undefined });
+      const { moved, before } = await updateClient(id, str(fd, "_ver", 40), code);
+      await audit(me, { kind: "client", action: "수정", num: id, title: cur.partner_name ?? "", before, after: await getClient(id), note: moved ? `프로젝트 ${moved}건의 클라이언트 코드도 함께 바꿈` : undefined });
       redirect(withMsg(back, moved ? `저장했습니다. 이 클라이언트의 프로젝트 ${moved}건도 새 코드로 바꿨습니다.` : "저장했습니다."));
     }
     const sameName = await clientByName(name);

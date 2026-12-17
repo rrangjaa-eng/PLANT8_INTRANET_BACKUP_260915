@@ -1,5 +1,6 @@
 import { exec, nowKst, one, rows, tx, type Db } from "../db";
 import { FormError } from "../form";
+import { lockFresh } from "../fresh";
 import { isMgmt, teamOfSubteam, type Member } from "../roles";
 import { roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { CARD_GENERAL, KIND_ALIAS } from "../cardKinds";
@@ -107,8 +108,11 @@ function where(f: CardFilter, me: Member) {
   return { sql: w.join(" AND "), params: p };
 }
 
-/** 사용 내역 지문에 쓰는 칸 */
-export const CARD_VER = ["cate1_num", "cate2_num", "cate2_name", "card_gbn", "gubun", "event_num", "used_name", "used_date", "used_reason", "used_remark", "used_money"];
+/**
+ * 사용 내역 지문에 쓰는 칸. updateCardUse 가 저장하는 칸은 모두 여기 있어야 한다.
+ * 빠진 것은 저장할 때 다른 칸에서 다시 만드는 칸뿐이다(tests/fresh.test.ts DERIVED). 예전엔 팀·대분류 이름이 빠져 있었다 (2026-12-17 I-01)
+ */
+export const CARD_VER = ["cate1_num", "cate2_num", "cate1_name", "cate2_name", "card_gbn", "gubun", "neo_subteam", "event_num", "used_name", "used_date", "used_reason", "used_remark", "used_money"];
 
 /** 목록 머리글 정렬: 칸 이름 → 정렬 식 (구분·카드는 화면에 보이는 이름으로) */
 export const CARD_SORT: Record<string, string> = {
@@ -230,14 +234,15 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], writerI
   });
 }
 
-export async function updateCardUse(num: number, v: CardUseInput, it: CardItem, me?: Member) {
+/** seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.lockFresh) */
+export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member): Promise<CardUse> {
   const general = v.gubun !== "";
   const c = general ? NO_CATE : await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text);
-  await tx(async (conn) => {
-    const old = await one<CardOwnerRow & { event_num: number | null }>("SELECT event_num, writeID, neo_subteam FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
-    await lockCardProjects([old?.event_num, general ? null : v.event_num], conn, {
-      target: general || Number(v.event_num) === Number(old?.event_num) ? null : v.event_num,
-      owner: me && old ? { me, card: old, old: old.event_num } : undefined,
+  return tx(async (conn) => {
+    const old = await lockFresh<CardUse>(conn, { table: "CARD_USED", key: "num", id: num, seen, keys: CARD_VER, gone: "그사이 삭제된 내역입니다." });
+    await lockCardProjects([old.event_num, general ? null : v.event_num], conn, {
+      target: general || Number(v.event_num) === Number(old.event_num) ? null : v.event_num,
+      owner: me ? { me, card: old, old: old.event_num } : undefined,
     });
     await exec(
       `UPDATE CARD_USED SET cate1_num=?, cate1_name=?, cate1_align=?, cate2_num=?, cate2_name=?, cate2_align=?, neo_team=?, neo_subteam=?,
@@ -249,13 +254,14 @@ export async function updateCardUse(num: number, v: CardUseInput, it: CardItem, 
       ],
       conn,
     );
-    if (general) return;
+    if (general) return old;
     await exec(
       `UPDATE QUOTATION_LINE SET pro_num=?, cate1_num=?, cate2_num=?, cate1_name=?, cate2_name=?, quo_price=0, quo_soo=0, quo_day=0,
          quo_expect=0, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark='카드사용', pay_status=? WHERE card_num = ?`,
       [v.event_num, v.cate1, v.cate2, c.cate1_name, c.cate2_name, it.money, -it.money, v.card_gbn, LINE_STATUS.card, num],
       conn,
     );
+    return old;
   });
 }
 
