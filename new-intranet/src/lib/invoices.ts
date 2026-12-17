@@ -49,8 +49,12 @@ export function readInvoices(p: InvoiceSource): InvoiceRead {
     .map((m, i) => ({ money: m.trim(), date: (dates?.[i] ?? "").trim() }))
     .filter((i) => i.money || i.date);
   const total = Math.trunc(Number(p.invoice_price ?? 0)) || 0;
-  // 줄 금액이 하나도 없으면(빈 값·읽을 수 없는 값 포함) 저장된 합계를 한 줄로 본다. invoiceTotalSql 과 같은 규칙
-  if (!items.some((i) => i.money) && total) return { items: [{ money: total.toLocaleString("ko-KR"), date: "" }], fromTotal: true, broken, raw };
+  // 줄 금액이 하나도 없으면(빈 값·읽을 수 없는 값 포함) 저장된 합계를 금액으로 본다. invoiceTotalSql 과 같은 규칙.
+  // 발행일만 적힌 줄이 있으면 첫 줄에 합계를 넣고 발행일은 그대로 둔다(그대로 저장해도 발행일이 지워지지 않게)
+  if (!items.some((i) => i.money) && total) {
+    const money = total.toLocaleString("ko-KR");
+    return { items: items.length ? items.map((i, k) => (k === 0 ? { ...i, money } : i)) : [{ money, date: "" }], fromTotal: true, broken, raw };
+  }
   return { items, fromTotal: false, broken, raw };
 }
 
@@ -84,8 +88,8 @@ export const invoiceTotalEmptySql = (col: string) => `(COALESCE(${col}, 0) = 0)`
  * a: 표 별칭과 점(예: "p."). 금액 칸이 비었거나 JSON 이 아니면 저장된 합계, 아니면 줄마다 맨 앞 숫자(쉼표 뺌)의 합.
  */
 export const invoiceTotalSql = (a: string) =>
-  `(CASE WHEN ${invoiceEmptySql(`${a}invoice_money`)} OR NOT JSON_VALID(${a}invoice_money) THEN COALESCE(${a}invoice_price, 0)
-    ELSE (SELECT COALESCE(SUM(CAST(REPLACE(COALESCE(REGEXP_SUBSTR(TRIM(j.m), '^-?[0-9,]+'), ''), ',', '') AS SIGNED)), 0)
-          FROM JSON_TABLE(${a}invoice_money, '$[*]' COLUMNS (m VARCHAR(1000) PATH '$')) j) END)`;
+  `(CASE WHEN ${invoiceEmptySql(`${a}invoice_money`)} OR NOT JSON_VALID(${a}invoice_money) OR JSON_TYPE(${a}invoice_money) <> 'ARRAY' THEN COALESCE(${a}invoice_price, 0)
+    ELSE (SELECT COALESCE(SUM(CAST(REPLACE(COALESCE(REGEXP_SUBSTR(REGEXP_REPLACE(j.m, '^[[:space:]]+', ''), '^-?[0-9,]+'), ''), ',', '') AS SIGNED)), 0)
+          FROM JSON_TABLE(${a}invoice_money, '$[*]' COLUMNS (m TEXT PATH '$')) j) END)`;
 /** SQL: 계산서가 하나라도 있는 프로젝트 (줄이 있거나, 줄 없이 합계만 있는 옛 자료) */
 export const hasInvoiceSql = (a: string) => `(NOT ${invoiceEmptySql(`${a}invoice_money`)} OR NOT ${invoiceTotalEmptySql(`${a}invoice_price`)})`;

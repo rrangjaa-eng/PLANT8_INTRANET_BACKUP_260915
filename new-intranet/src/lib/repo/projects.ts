@@ -79,7 +79,8 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   // PO번호도 일부만 적어도 찾는다 ("22481695" 로 "KA-22481695" 를 찾는다)
   if (f.po_number) (w.push(`${a}po_number LIKE ?`), p.push(likeOf(f.po_number)));
   // 계산서 합계는 줄 금액의 합 (invoices.invoiceTotalSql — 화면에 보이는 숫자와 같은 규칙)
-  if (f.invoice === "발행") w.push(`${invoiceTotalSql(a)} > 0`);
+  // 환불로 합이 음수인 것도 발행한 것이다
+  if (f.invoice === "발행") w.push(`${invoiceTotalSql(a)} <> 0`);
   else if (f.invoice === "미발행") w.push(`${invoiceTotalSql(a)} = 0`);
   const ok = (c: string) => yesSql(`${a}${c}`);
   const no = (c: string) => notYesSql(`${a}${c}`);
