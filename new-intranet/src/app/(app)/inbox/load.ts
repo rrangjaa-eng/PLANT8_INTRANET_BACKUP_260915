@@ -1,5 +1,5 @@
 import { isAdminTeam, isCeo, requestLevel, type Member } from "@/lib/roles";
-import { paymentStuckNoLeader, projectActions, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
+import { paymentActions, paymentStuckNoLeader, projectActions, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
@@ -9,12 +9,6 @@ import { listProjects, projectSeen, type ProjectRow } from "@/lib/repo/projects"
 /** 한 단계에서 한 번에 보여 주는 건수. 넘으면 목록 화면으로 안내한다 */
 export const MAX = 100;
 
-/** 결재 단계: 목록 화면의 「결재 구분」 값(K 팀장·A 관리팀·Y 대표)과 그 단계에서 내가 누르는 승인 */
-const PAY_STEP = [
-  { confirm: "K", approve: "leaderApprove", show: ["leaderApprove", "leaderReject"] },
-  { confirm: "A", approve: "adminApprove", show: ["adminApprove", "adminReject"] },
-  { confirm: "Y", approve: "ceoApprove", show: ["ceoApprove", "ceoReset"] },
-] as const satisfies readonly { confirm: string; approve: PaymentAction; show: readonly PaymentAction[] }[];
 const PRO_STEP = [
   { confirm: "K", action: "leader", label: "팀장 승인" },
   { confirm: "A", action: "admin", label: "관리팀 승인" },
@@ -33,11 +27,11 @@ export async function loadInbox(me: Member) {
   const adminTeam = isAdminTeam(me);
   // 내 역할로 결재할 수 있는 단계만 읽는다 (팀장 K, 관리팀 A, 대표 Y)
   const mine = (confirm: string) => (confirm === "K" ? requestLevel(me) !== "staff" : confirm === "A" ? adminTeam : isCeo(me));
-  const paySteps = PAY_STEP.filter((s) => mine(s.confirm));
   const proSteps = PRO_STEP.filter((s) => mine(s.confirm));
 
-  const [payLists, proLists, returned, leaders, writers, stuckPayList] = await Promise.all([
-    Promise.all(paySteps.map((s) => listPayments({ confirm: s.confirm, mine: true }, me, 0, MAX))),
+  const [payList, proLists, returned, leaders, writers, stuckPayList] = await Promise.all([
+    // 어느 단계든 지금 내가 승인할 수 있는 페이먼트 (한 건은 한 번만, 건수도 SQL 한 번)
+    listPayments({ awaitsMe: true, gyear: "all" }, me, 0, MAX),
     Promise.all(proSteps.map((s) => listProjects({ confirm: s.confirm, gyear: "all" }, me, 0, MAX))),
     // 반려되어 돌아온 내 지급요청: 고쳐서 다시 올려야 하는 것
     listPayments({ confirm: "R", writer: me.neo_id }, me, 0, MAX),
@@ -47,12 +41,9 @@ export async function loadInbox(me: Member) {
     adminTeam ? listPayments({ noLeader: true, gyear: "all" }, me, 0, MAX) : Promise.resolve({ list: [] as PaymentRow[], total: 0 }),
   ]);
   const stuckPays = stuckPayList.list.filter(paymentStuckNoLeader);
-  // 목록은 SQL에서 이미 「내가 지금 승인할 수 있는 건」만 골랐다(mine, paymentActions 와 같은 규칙. tests/payment-scope.test.ts 가 맞춰 본다)
-  const pays: PayItem[] = [];
-  paySteps.forEach((s, i) => {
-    for (const p of payLists[i].list) if (!pays.some((x) => x.p.num === p.num)) pays.push({ p, show: s.show });
-  });
-  const payMore = payLists.some((l) => l.total > l.list.length);
+  // 한 건의 단추는 그 건에서 내가 할 수 있는 결재 전부(rules.ts paymentActions). 두 단계에 함께 걸린 건(관리팀 팀장이 쓴 건 등)도 단추가 모두 붙는다
+  const pays: PayItem[] = payList.list.map((p) => ({ p, show: paymentActions(me, p).filter((a) => a !== "delete") }));
+  const payMore = payList.total > payList.list.length;
   const pros: ProItem[] = [];
   let proMore = false;
   proSteps.forEach((s, i) => {
@@ -70,7 +61,7 @@ export async function loadInbox(me: Member) {
   // 100건(MAX)이 넘으면 화면엔 100건까지만 그리고, 건수는 실제 건수를 보인다.
   // 목록 합계는 내가 결재할 수 없는 건도 섞일 수 있으므로, 넘칠 때만 전부 읽어 같은 규칙으로 다시 센다.
   // 건수는 SQL 건수 그대로 (예전엔 100건이 넘으면 전부 다시 읽어 셌다). 두 단계에 함께 걸린 건은 한 번만 센다
-  const payCount = payMore ? payLists.reduce((n, l) => n + l.total, 0) - (payLists.flatMap((l) => l.list).length - pays.length) : pays.length;
+  const payCount = payList.total;
   const proCount = proMore
     ? (await Promise.all(proSteps.map((s, i) => listProjects({ confirm: s.confirm, gyear: "all" }, me, 0, proLists[i].total)))).reduce(
         (n, l, i) =>

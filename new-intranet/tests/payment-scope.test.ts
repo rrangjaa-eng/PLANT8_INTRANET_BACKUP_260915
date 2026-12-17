@@ -159,6 +159,19 @@ describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 D
         compared += byRule.length;
       }
     expect(compared).toBeGreaterThan(0);
+    // 결재 대기함(awaitsMe) = 세 단계 「내 결재」 목록을 합친 것, 한 건씩 (K3-02: 대기함이 다시 읽어 거르던 것을 SQL 한 번으로)
+    for (const me of members) {
+      const union = new Set<number>();
+      for (const [confirm] of steps) for (const p of (await listPayments({ confirm, mine: true }, me, 0, 100000)).list) union.add(p.num);
+      const { list, total } = await listPayments({ awaitsMe: true, gyear: "all" }, me, 0, 100000);
+      const fromAll = (await listPayments({ gyear: "all" }, me, 0, 1000000)).list
+        .filter((p) => paymentActions(me, p).some((a) => a === "leaderApprove" || a === "adminApprove" || a === "ceoApprove"))
+        .map((p) => p.num).sort((a, b) => a - b);
+      expect(total).toBe(list.length);
+      expect(new Set(list.map((p) => p.num)).size).toBe(list.length);
+      expect(list.map((p) => p.num).sort((a, b) => a - b), `${me.neo_id} awaitsMe`).toEqual([...union].sort((a, b) => a - b));
+      expect(list.map((p) => p.num).sort((a, b) => a - b), `${me.neo_id} awaitsMe=규칙`).toEqual(fromAll);
+    }
     // 관리팀 결재 대기의 「팀장 없음」: SQL로 고른 건 = paymentStuckNoLeader 로 고른 건
     const { paymentStuckNoLeader } = await import("@/lib/rules");
     const admin = members.find((x) => x.neo_id === "manage")!;

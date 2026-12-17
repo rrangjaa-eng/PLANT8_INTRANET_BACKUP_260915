@@ -107,6 +107,8 @@ export type PaymentFilter = {
   mine?: boolean;
   /** 팀장 결재를 기다리는데 결재할 지금 팀장이 없는 건만 (rules.ts paymentStuckNoLeader 와 같은 규칙). 관리팀 결재 대기의 「팀장 없음」 */
   noLeader?: boolean;
+  /** 결재 대기: 어느 단계든 지금 내가 승인을 누를 수 있는 건 (confirm K·A·Y 에 mine 을 붙인 셋의 합집합, 한 건은 한 번) */
+  awaitsMe?: boolean;
 };
 
 function where(f: PaymentFilter, m: Member) {
@@ -135,6 +137,14 @@ function where(f: PaymentFilter, m: Member) {
   if (f.mine && f.confirm === "A") {
     if (isAdminTeam(m)) (w.push("COALESCE(TRIM(A.pay_wirteid), '') <> ?"), p.push(m.neo_id));
     else w.push("1=0");
+  }
+  if (f.awaitsMe) {
+    // rules.ts paymentActions 의 승인 단추와 같은 규칙: 팀장 승인은 지금 팀장, 관리팀 승인은 자기 건이 아닐 때, 대표 승인은 대표
+    const any: string[] = [`(${waits.leader} AND ${LEADER_NOW_SQL} = ?)`];
+    p.push(m.neo_id);
+    if (isAdminTeam(m)) (any.push(`(${waits.admin} AND COALESCE(TRIM(A.pay_wirteid), '') <> ?)`), p.push(m.neo_id));
+    if (isCeo(m)) any.push(waits.ceo);
+    w.push(`(${any.join(" OR ")})`);
   }
   if (f.noLeader) w.push(`(${waits.leader} AND ${LEADER_NOW_SQL} IS NULL)`);
   if (f.mine && f.confirm === "Y" && !isCeo(m)) w.push("1=0");

@@ -3,7 +3,7 @@ import { signedAmount, won } from "@/lib/money";
 import { invoiceTotalOf } from "@/lib/invoices";
 import { DATE_RANGE, projectDateLines, showDate, showDates, toIso } from "@/lib/dates";
 import type { Member } from "@/lib/roles";
-import { isLoss, PAY_STEP_NAME, rateText, rejectedStepOf, type PaymentAction } from "@/lib/rules";
+import { isLoss, PAY_STEP_NAME, paymentDueEditable, rateText, rejectedStepOf, type PaymentAction } from "@/lib/rules";
 import type { getSettings } from "@/lib/settings";
 import { payGap } from "@/lib/payAmount";
 import { listCode, shownName } from "@/lib/projectCode";
@@ -47,7 +47,9 @@ const stepName = (show: readonly PaymentAction[]) => (show.includes("leaderAppro
 /** 페이먼트 한 줄: 칸과 부품은 페이먼트 목록과 같다 */
 function PayRow({ me, st, box, item: { p, show }, mixed }: Ctx & { item: PayItem; mixed: boolean }) {
   const gap = payGap(st.taxRules, p.tax, p.exec_sum, p.pay_money, p.frozen_pay);
-  const due = box.adminTeam && show.includes("adminApprove");
+  // 지급예정일 칸은 지급예정일 권한(rules.ts paymentDueEditable)으로 정한다. 관리팀 승인 단추가 있으면 승인과 함께 보내고, 없으면(자기 건 등) 날짜만 따로 저장한다
+  const due = paymentDueEditable(me, p);
+  const dueForm = show.includes("adminApprove") ? `adm-${p.num}` : `due-${p.num}`;
   const money = won(p.pay_money) || p.pay_money;
   return (
     <tr>
@@ -61,8 +63,14 @@ function PayRow({ me, st, box, item: { p, show }, mixed }: Ctx & { item: PayItem
       <td className="due" data-l="지급예정일">
         {due ? (
           <span className="due-edit">
-            <input type="date" name="due_date" form={`adm-${p.num}`} defaultValue={p.due_date ?? toIso(p.pay_date)} {...DATE_RANGE} aria-label={`P.NO ${p.num} 지급예정일`} />
-            <button className="btn mini" type="submit" form={`adm-${p.num}`} formAction={savePayDue} aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
+            {dueForm !== `adm-${p.num}` && (
+              <ActionForm id={dueForm} action={savePayDue}>
+                <input type="hidden" name="num" value={p.num} />
+                <input type="hidden" name="back" value={BACK} />
+              </ActionForm>
+            )}
+            <input type="date" name="due_date" form={dueForm} defaultValue={p.due_date ?? toIso(p.pay_date)} {...DATE_RANGE} aria-label={`P.NO ${p.num} 지급예정일`} />
+            <button className="btn mini" type="submit" form={dueForm} formAction={savePayDue} aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
             {!p.due_date && <span className="sub due-unsaved">저장 전</span>}
           </span>
         ) : showDate(p.due_date)}
