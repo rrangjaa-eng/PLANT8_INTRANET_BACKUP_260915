@@ -18,7 +18,7 @@ import { getCarry } from "@/lib/repo/carry";
 import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/money";
 import { ConfirmButton } from "@/components/Confirm";
-import { readInvoices } from "@/lib/invoices";
+import { invoiceTotalOf, readInvoices } from "@/lib/invoices";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
 
@@ -45,7 +45,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const eventYear = baseYearOf(p?.project_edate, p?.project_name);
   const carriedTo = carry?.to_year ?? null;
   const projYear = carriedTo ?? eventYear;
-  const invoiceTotal = Number(p?.invoice_price ?? 0);
+  const invoiceTotal = p ? invoiceTotalOf(p) : 0;
   const unissued = sums.expect - invoiceTotal;
   const clientGone = !!p?.client && !clients.some((c) => c.partner_id === p.client);
   return (

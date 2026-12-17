@@ -13,7 +13,7 @@ import { paymentForLine } from "@/lib/repo/payments";
 import { fixLineCompany, lockLineForEdit } from "@/lib/repo/lineLock";
 import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/projects";
 import { CATE1_ETC, CATE2_NONE, isFreeCate2 } from "@/lib/cateRules";
-import { findCate2ByName, listCate1, stoppedCateNote } from "@/lib/repo/masters";
+import { cateChoiceNote, findCate2ByName } from "@/lib/repo/masters";
 import { audit } from "@/lib/audit";
 import { MAX_LINE } from "@/lib/money";
 
@@ -75,9 +75,9 @@ export async function addQuoteLines(fd: FormData) {
       list.push(lineOf({ cate1: c, cate2: c2[i], cate1_text: t1[i] ?? "", cate2_text: t2[i] ?? "", price: price[i], qty: qty[i] || "1", days: days[i] || "1", remark: remark[i] ?? "" }, where));
     });
     if (!list.length) throw new FormError("등록할 줄이 없습니다. 대분류와 단가를 적어 주세요.");
-    // 사용 중지한 분류는 새 줄에 고를 수 없다 (화면을 열어 둔 사이 중지된 경우)
+    // 없어졌거나 짝이 안 맞거나 사용 중지한 분류는 새 줄에 고를 수 없다 (화면을 열어 둔 사이 바뀐 경우·손으로 만든 전송)
     for (const [i, v] of list.entries()) {
-      const note = await stoppedCateNote(v.cate1, v.cate2);
+      const note = await cateChoiceNote(v.cate1, v.cate2);
       if (note) throw new FormError(`${list.length > 1 ? `${i + 1}번째 줄: ` : ""}${note}`);
     }
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
@@ -115,13 +115,12 @@ const newTouched = (r: RawNew) => !!(idOf(r.cate1) || txt(r.cate1_text) || txt(r
 async function readNew(raw: RawNew, where: string): Promise<LineInput> {
   const cate1 = idOf(raw.cate1);
   if (!cate1) throw new FormError(`${where}대분류를 골라 주세요.`);
-  if (!(await listCate1()).some((c) => c.cate_num === cate1)) throw new FormError(`${where}고른 대분류가 그사이 없어졌습니다. 화면을 새로 불러와 다시 골라 주세요.`);
+  // 없어졌거나 사용 중지한 대분류는 새 줄에 고를 수 없다 (소분류는 아래에서 이름으로 찾는다)
+  const stop1 = await cateChoiceNote(cate1, CATE2_NONE);
+  if (stop1) throw new FormError(`${where}${stop1}`);
   if (!txt(raw.price)) throw new FormError(`${where}단가를 적어 주세요.`);
   const t2 = txt(raw.cate2_text);
   const etc1 = cate1 === CATE1_ETC;
-  // 사용 중지한 분류는 새 줄에 고를 수 없다
-  const stop1 = await stoppedCateNote(cate1, CATE2_NONE);
-  if (stop1) throw new FormError(`${where}${stop1}`);
   const { hit, note } = etc1 ? { hit: undefined, note: "" } : await findCate2ByName(cate1, t2);
   if (note) throw new FormError(`${where}${note}`);
   return lineOf({
@@ -182,16 +181,14 @@ async function readCate(line: Line, raw: RawCells, where: string): Promise<Chang
   const same = cate1 === Number(line.cate1_num ?? 0) && (!etc1 || t1 === (line.cate1_name ?? "").trim()) && t2 === (line.cate2_name ?? "").trim();
   if (same) return null;
   if (!cate1) throw new FormError(`${where}대분류를 골라 주세요.`);
-  const all1 = await listCate1();
-  if (!all1.some((c) => c.cate_num === cate1)) throw new FormError(`${where}고른 대분류가 그사이 없어졌습니다. 화면을 새로 불러와 다시 골라 주세요.`);
+  // 없어졌거나 사용 중지한 대분류로는 바꿀 수 없다. 이 줄에 이미 적혀 있던 분류는 그대로 둘 수 있다
+  const keep = { cate1: line.cate1_num, cate2: line.cate2_num };
+  const stop1 = await cateChoiceNote(cate1, CATE2_NONE, keep);
+  if (stop1) throw new FormError(`${where}${stop1}`);
   if (etc1 && !t1) throw new FormError(`${where}대분류 '기타'는 대분류 이름을 직접 적어 주세요.`);
   checkLen(t1, 45, `${where}대분류 이름`);
   checkLen(t2, 500, `${where}소분류 이름`);
   if (etc1) return { cate1, cate2: CATE2_NONE, cate1_text: t1, cate2_text: t2 };
-  // 사용 중지한 분류로는 바꿀 수 없다. 이 줄에 이미 적혀 있던 분류는 그대로 둘 수 있다
-  const keep = { cate1: line.cate1_num, cate2: line.cate2_num };
-  const stop1 = await stoppedCateNote(cate1, CATE2_NONE, keep);
-  if (stop1) throw new FormError(`${where}${stop1}`);
   const { hit, note } = await findCate2ByName(cate1, t2, keep);
   if (note) throw new FormError(`${where}${note}`);
   if (hit) return { cate1, cate2: hit.NUM, cate1_text: "", cate2_text: "" };

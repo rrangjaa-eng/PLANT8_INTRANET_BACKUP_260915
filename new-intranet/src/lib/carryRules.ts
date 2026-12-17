@@ -112,13 +112,13 @@ export function ledgerCalc(o: {
   eventYear: number | null;
   carried: boolean;
   invoices: RawInvoice[];
-  invoiceTotal: number;
   execute: number;
   sales: number | null;
   cost: number | null;
 }): LedgerCalc {
   const own = o.projYear === o.year;
-  const sysSales = own ? o.invoiceTotal : 0;
+  // 시스템 매출 = 계산서 줄 금액의 합 (invoices.invoiceTotalOf 와 같은 숫자. 줄이 원본)
+  const sysSales = own ? sum(toInvoices(o.invoices)) : 0;
   const sysCost = own ? o.execute : 0;
   const salesDiff = o.sales === null ? null : o.sales - sysSales;
   const costDiff = o.cost === null ? null : o.cost - sysCost;
@@ -172,7 +172,7 @@ export type BasisGap = {
   detail: string;
 };
 export type BasisSummary = {
-  /** 행사일 기준: 그 해 프로젝트(이월됐으면 이월된 해)의 계산서 합계 */
+  /** 행사일 기준: 그 해 프로젝트(이월됐으면 이월된 해)의 계산서 줄 금액 합 (발행일 기준과 같은 줄을 센다) */
   event: number;
   eventCount: number;
   /** 발행일 기준: 그 해에 발행한 계산서의 합 (어느 해 프로젝트든) */
@@ -181,7 +181,7 @@ export type BasisSummary = {
   gaps: BasisGap[];
   /** 발행일이 없어 행사한 해에 발행한 것으로 계산한 계산서 수 */
   undated: number;
-  /** 프로젝트에 저장된 계산서 합계와 줄 금액 합의 차이(있으면 화면에 따로 적는다) */
+  /** 예전 인트라넷이 적은 합계 칸과 줄 금액 합의 차이(매출 계산엔 쓰지 않는다. 옛 자료 확인용으로 화면에 따로 적는다) */
   rounding: number;
   /** 그 차이가 나는 프로젝트 (줄 금액 합 − 저장된 합계). 차이가 큰 것부터 */
   mismatches: { pro_num: number; name: string | null; lines: number; total: number; diff: number }[];
@@ -194,7 +194,7 @@ export type BasisSummary = {
  */
 export function salesByBasis(
   year: number,
-  projects: { pro_num: number; name: string | null; projYear: number | null; eventYear: number | null; invoices: RawInvoice[]; invoiceTotal: number }[],
+  projects: { pro_num: number; name: string | null; projYear: number | null; eventYear: number | null; invoices: RawInvoice[]; storedTotal: number }[],
 ): BasisSummary {
   const s: BasisSummary = { event: 0, eventCount: 0, issue: 0, issueCount: 0, gaps: [], undated: 0, rounding: 0, mismatches: [] };
   for (const p of projects) {
@@ -204,10 +204,10 @@ export function salesByBasis(
     const now = inv.filter((i) => yr(i) === year);
     if (now.length) (s.issue += sum(now), s.issueCount++);
     if (own) {
-      if (p.invoiceTotal || inv.length) s.eventCount++;
-      s.event += p.invoiceTotal;
-      s.rounding += sum(inv) - p.invoiceTotal;
-      if (sum(inv) !== p.invoiceTotal) s.mismatches.push({ pro_num: p.pro_num, name: p.name, lines: sum(inv), total: p.invoiceTotal, diff: sum(inv) - p.invoiceTotal });
+      if (inv.length) s.eventCount++;
+      s.event += sum(inv);
+      s.rounding += sum(inv) - p.storedTotal;
+      if (sum(inv) !== p.storedTotal) s.mismatches.push({ pro_num: p.pro_num, name: p.name, lines: sum(inv), total: p.storedTotal, diff: sum(inv) - p.storedTotal });
       const before = inv.filter((i) => (yr(i) ?? year) < year);
       const after = inv.filter((i) => (yr(i) ?? year) > year);
       if (before.length) s.gaps.push({ pro_num: p.pro_num, name: p.name, projYear: p.projYear, effect: -sum(before), label: "이전 해 발행", detail: listOf(before) });
