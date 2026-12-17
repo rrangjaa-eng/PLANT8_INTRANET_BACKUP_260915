@@ -2,7 +2,7 @@ import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { isAdminTeam, isCeo, isMgmt, roleOf, roleTeam, type Member } from "../roles";
-import { leaderIdSql, roleTeamSql, seeProjectWhere } from "../roleSql";
+import { leaderIdSql, memberSeesProjectSql, roleTeamSql, seeProjectWhere } from "../roleSql";
 import { cardLineSql, groupPickProblem, isOpenLine, LINE_STATUS, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
@@ -48,11 +48,15 @@ export type Payment = {
 
 /**
  * 지금 팀장 결재할 사람의 아이디 (팀장 찾기 규칙은 roleSql.leaderIdSql 하나: members.leaderIdForSubteam 과 같은 답).
- * 작성자가 있으면 작성자가 지금 속한 팀의 팀장(팀이 비었거나 팀장이 없으면 없음), 작성자 계정이 없어졌으면 프로젝트 담당 팀의 팀장.
- * 승인요청 때 팀장을 정하는 payments/actions.ts stepFor 와 같은 규칙이다. 팀장 결재 칸(REQ_MANAGER_ID)은 보지 않는다(X-04).
+ * 결재할 팀은 roles.approverSubteam 과 같다: 작성자가 그 프로젝트를 볼 수 있으면(또는 프로젝트가 없으면) 작성자가 지금 속한 팀,
+ * 작성자 계정이 없어졌거나 다른 팀으로 옮겨 프로젝트를 볼 수 없으면 프로젝트 담당 팀 (2026-12-17 결정).
+ * 그 팀이 비었거나 팀장이 없으면 없음(NULL). 팀장 결재 칸(REQ_MANAGER_ID)은 보지 않는다(X-04).
+ * 승인요청 때 팀장을 정하는 payments/actions.ts stepFor 와 같은 규칙이다.
  */
 const LEADER_NOW_SQL = `(CASE WHEN EXISTS (SELECT 1 FROM fone_member W0 WHERE W0.neo_id = TRIM(A.pay_wirteid))
-  THEN (SELECT ${leaderIdSql("W.neo_subteam")} FROM fone_member W WHERE W.neo_id = TRIM(A.pay_wirteid) ORDER BY W.neo_no ASC LIMIT 1)
+  THEN (SELECT CASE WHEN WP.pro_num IS NULL OR ${memberSeesProjectSql("W.", "WP.")} THEN ${leaderIdSql("W.neo_subteam")} ELSE ${leaderIdSql("WP.subteam")} END
+        FROM fone_member W LEFT JOIN fone_project WP ON WP.pro_num = A.pro_num
+        WHERE W.neo_id = TRIM(A.pay_wirteid) ORDER BY W.neo_no ASC LIMIT 1)
   ELSE (SELECT ${leaderIdSql("WP.subteam")} FROM fone_project WP WHERE WP.pro_num = A.pro_num LIMIT 1) END)`;
 const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now`;
 /** Payment.body_* : 결재자가 보는 내용 가운데 옛 표 밖에 둔 것. 칸 사이는 \u0001 로 잇는다(verOf 와 같은 구분 글자) */

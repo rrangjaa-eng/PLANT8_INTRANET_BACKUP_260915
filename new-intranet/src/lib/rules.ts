@@ -186,7 +186,7 @@ export type PaymentFlags = {
   REQ_CEO: string | null;
   PAY_STATUS: string | null;
   /**
-   * 이 페이먼트를 지금 팀장 결재할 사람: 작성자가 지금 속한 팀의 팀장(작성자 계정이 없어졌으면 프로젝트 담당 팀의 팀장. 승인요청 stepFor 와 같다).
+   * 이 페이먼트를 지금 팀장 결재할 사람: roles.approverSubteam 의 팀장(작성자가 그 프로젝트를 볼 수 있으면 작성자 팀, 계정이 없어졌거나 다른 팀으로 옮겼으면 프로젝트 담당 팀. 승인요청 stepFor 와 같다).
    * 조회할 때 채운다(repo/payments.ts LEADER_NOW). 없으면 null: 팀장 결재를 할 사람이 없다.
    * 팀장 결재 칸(REQ_MANAGER_ID)에 남은 예전 팀장은 기록일 뿐 권한이 아니다 (2026-12-17 X-04).
    * 빠뜨리면 팀장 결재가 아무에게도 안 보이므로 늘 채워 넘긴다(선택 칸이 아니다).

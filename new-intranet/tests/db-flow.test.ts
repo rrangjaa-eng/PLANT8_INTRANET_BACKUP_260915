@@ -22,8 +22,8 @@ import { saveDateReason } from "@/lib/repo/paymentNotes";
 import { STALE_SAVE } from "@/lib/ver";
 import { deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 
-const staff: Member = { neo_no: 0, neo_id: "__t_staff", neo_name: "테스트직원", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null };
-const lead: Member = { ...staff, neo_id: "__t_lead", neo_name: "테스트팀장", neo_manager: "기획1팀" };
+const staff: Member = { neo_no: 0, neo_id: "__t_staff", neo_name: "테스트직원", neo_team: "기획실", neo_subteam: "__t결재팀", neo_manager: "", neo_auth: 1, neo_mail: null };
+const lead: Member = { ...staff, neo_id: "__t_lead", neo_name: "테스트팀장", neo_manager: "__t결재팀" };
 const admin: Member = { ...staff, neo_id: "__t_admin", neo_name: "테스트관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin" };
 
 let up = false;
@@ -65,7 +65,7 @@ afterAll(async () => {
 });
 
 const base = {
-  client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "기획1팀", project_quotation: 0,
+  client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "__t결재팀", project_quotation: 0,
   start_date: "2098.01.05", end_date: "", project_place: "", project_target: "", project_name: "__채번테스트",
   po_gbn: "N", po_number: "", description: "", common_project: "team",
 };
@@ -119,7 +119,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     const expected = nextCode("26", await issuedMax("26"));
     const made = await insertProject(
       {
-        client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "기획1팀", project_quotation: 1000000,
+        client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "__t결재팀", project_quotation: 1000000,
         start_date: "2026.11.20", end_date: "2026.11.21", project_place: "", project_target: "", project_name: "__자동테스트 프로젝트",
         po_gbn: "N", po_number: "", description: "", common_project: "team",
       },
@@ -314,7 +314,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     // 팀장 승인 뒤 내용을 고치면 팀장 승인이 풀린다(승인요청은 그대로). 계산서만 바꾸면 그대로
     const cur = (await getProject(proNum))!;
     const input = {
-      client: cur.client ?? "", client_kor: cur.client_kor ?? "", client_name: cur.client_name ?? "", team: "기획실", subteam: "기획1팀",
+      client: cur.client ?? "", client_kor: cur.client_kor ?? "", client_name: cur.client_name ?? "", team: "기획실", subteam: "__t결재팀",
       project_quotation: 1000000, start_date: "2026.11.20", end_date: "2026.11.21", project_place: "", project_target: "",
       project_name: cur.project_name ?? "", po_gbn: "N", po_number: "", description: "", common_project: "team",
     };

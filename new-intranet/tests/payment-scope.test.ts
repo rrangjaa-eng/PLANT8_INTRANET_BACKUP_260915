@@ -42,6 +42,21 @@ describe("지급요청 열람 범위 (규칙)", () => {
   });
 });
 
+describe("팀장 결재를 할 팀 (roles.approverSubteam, 2026-12-17 결정)", () => {
+  const pro = { subteam: "기획1팀", common_project: "team" };
+  it("작성자가 프로젝트를 볼 수 있으면 작성자 팀", async () => {
+    const { approverSubteam } = await import("@/lib/roles");
+    expect(approverSubteam(m({ neo_subteam: "기획1팀" }), pro)).toBe("기획1팀");
+    expect(approverSubteam(m({ neo_subteam: "기획2팀" }), { ...pro, common_project: "common" })).toBe("기획2팀");
+  });
+  it("다른 팀으로 옮겨 프로젝트를 볼 수 없거나 계정이 없으면 프로젝트 담당 팀", async () => {
+    const { approverSubteam } = await import("@/lib/roles");
+    expect(approverSubteam(m({ neo_subteam: "기획2팀" }), pro)).toBe("기획1팀");
+    expect(approverSubteam(m({ neo_subteam: "" }), pro)).toBe("기획1팀");
+    expect(approverSubteam(undefined, pro)).toBe("기획1팀");
+  });
+});
+
 describe("지급요청 열람 범위 (로컬 DB)", () => {
   // DB에 닿지 않으면 다른 DB 시험처럼 건너뛴다(GitHub 자동 검사에는 DB가 없다)
   let up = false;
@@ -96,10 +111,12 @@ describe("법인카드 열람 범위 (사용자 결정 2026-11-25, 로컬 DB)", 
 describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 DB, 2026-12-17 G4-02·G4-03)", () => {
   let up = false;
   const made: number[] = [];
+  let ownPro = 0;
   beforeAll(async () => { up = await one("SELECT 1").then(() => true, () => false); });
   afterAll(async () => {
     if (!up) return;
     if (made.length) await exec(`DELETE FROM QUOTATION_PAYMENT WHERE num IN (${made.join(",")})`);
+    if (ownPro) await exec("DELETE FROM fone_project WHERE pro_num = ?", [ownPro]);
     await exec("DELETE FROM fone_member WHERE neo_id = '__t_noleader'");
   });
   it("단계마다 SQL로 고른 건 = 단추 규칙(paymentActions)으로 고른 건", async (ctx) => {
@@ -108,16 +125,24 @@ describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 D
     await exec("DELETE FROM fone_member WHERE neo_id = '__t_noleader'");
     await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES ('__t_noleader', '시험', '기획실', '__t팀장없는팀', '', 1)");
     const { paymentActions } = await import("@/lib/rules");
-    const pro = await one<{ pro_num: number }>("SELECT pro_num FROM fone_project ORDER BY pro_num DESC LIMIT 1");
+    const pro = await one<{ pro_num: number }>("SELECT pro_num FROM fone_project WHERE TRIM(COALESCE(common_project, '')) <> 'common' AND TRIM(COALESCE(subteam, '')) <> '' ORDER BY pro_num DESC LIMIT 1");
+    if (!pro) return ctx.skip();
+    // 팀장이 없는 팀이 맡은 프로젝트: 그 팀 작성자(__t_noleader)의 건은 결재할 팀장이 없다
+    ownPro = (await exec("INSERT INTO fone_project (writeid, project_name, subteam, common_project) VALUES ('__t_noleader', '[시험] 팀장 없는 팀', '__t팀장없는팀', 'team')")).insertId;
     // 단계 조합: 요청 전·팀장 대기·관리팀 선승인·팀장 승인·둘 다 승인·대표 승인·반려
     const states = [["N", "N", "N", "N"], ["Y", "N", "N", "N"], ["Y", "N", "Y", "N"], ["Y", "Y", "N", "N"], ["Y", "Y", "Y", "N"], ["Y", "Y", "Y", "Y"], ["R", "N", "N", "N"]];
     // __t_gone: 계정이 없어진 작성자 → 프로젝트 담당 팀의 팀장이 결재한다(승인요청 stepFor 와 같은 규칙)
-    for (const writer of ["kelly", "dlsrb388", "helen", "manage", "bear", "__t_gone", "__t_noleader"])
+    // 다른 팀 작성자(그 프로젝트를 볼 수 없음, 예: 승인 전에 다른 팀으로 옮김) → 프로젝트 담당 팀의 지금 팀장 (2026-12-17 결정)
+    const cases: [number, string][] = [
+      ...["kelly", "dlsrb388", "helen", "manage", "bear", "__t_gone", "__t_noleader"].map((w) => [pro.pro_num, w] as [number, string]),
+      [ownPro, "__t_noleader"],
+    ];
+    for (const [proNum, writer] of cases)
       for (const leaderCol of ["helen", "bear", null])
         for (const [st, mg, ad, ce] of states) {
           const r = await exec(
             "INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money, pay_wirteid, REQ_MANAGER_ID, PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '', '1000', ?, ?, ?, ?, ?, ?)",
-            [pro?.pro_num ?? 0, writer, leaderCol, st, mg, ad, ce],
+            [proNum, writer, leaderCol, st, mg, ad, ce],
           );
           made.push(r.insertId);
         }
@@ -140,18 +165,31 @@ describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 D
     const every = (await listPayments({ gyear: "all" }, admin, 0, 1000000)).list;
     const stuck = (await listPayments({ noLeader: true, gyear: "all" }, admin, 0, 1000000)).list;
     expect(stuck.length).toBeGreaterThan(0);
-    expect(stuck.every((p) => p.pay_wirteid === "__t_noleader")).toBe(true);
+    // 팀장 없는 팀이 맡은 프로젝트의 건은 늘 멈춘다 (다른 건은 그 프로젝트 팀에 팀장이 있는지에 따라 다르다)
+    expect(stuck.some((p) => p.pro_num === ownPro)).toBe(true);
     expect(stuck.map((p) => p.num).sort((a, b) => a - b)).toEqual(every.filter(paymentStuckNoLeader).map((p) => p.num).sort((a, b) => a - b));
-    // 지금 팀장(leader_now)은 팀장 결재 칸이 아니라 작성자(없으면 프로젝트 담당 팀)에서 나온다
+    // 지금 팀장(leader_now)은 팀장 결재 칸이 아니라 roles.approverSubteam(승인요청 stepFor 와 같은 규칙)의 팀장이다
     const { leaderIdForSubteam } = await import("@/lib/repo/members");
-    const proj = await one<{ subteam: string | null }>("SELECT subteam FROM fone_project WHERE pro_num = ?", [pro?.pro_num ?? 0]);
-    const projLeader = await leaderIdForSubteam(proj?.subteam ?? null);
+    const { approverSubteam } = await import("@/lib/roles");
+    const projLeader = await leaderIdForSubteam((await one<{ subteam: string | null }>("SELECT subteam FROM fone_project WHERE pro_num = ?", [pro.pro_num]))?.subteam ?? null);
+    let moved = 0;
     for (const p of every.filter((x) => made.includes(x.num))) {
+      const proj = (await one<{ subteam: string | null; common_project: string | null }>("SELECT subteam, common_project FROM fone_project WHERE pro_num = ?", [p.pro_num]))!;
+      const w = await one<Member>("SELECT * FROM fone_member WHERE neo_id = ? ORDER BY neo_no LIMIT 1", [p.pay_wirteid]);
+      expect(p.leader_now ?? null, `${p.pay_wirteid} ${p.pro_num}`).toBe(await leaderIdForSubteam(approverSubteam(w, proj)));
       if (p.pay_wirteid === "__t_gone") expect(p.leader_now ?? null).toBe(projLeader);
-      else {
-        const w = await one<{ neo_subteam: string | null }>("SELECT neo_subteam FROM fone_member WHERE neo_id = ?", [p.pay_wirteid]);
-        expect(p.leader_now ?? null).toBe(await leaderIdForSubteam(w?.neo_subteam ?? null));
+      // 다른 팀 작성자의 건은 프로젝트 담당 팀의 팀장에게 가고, 그 팀장의 결재 대기·열람에 들어간다
+      if (p.pay_wirteid === "__t_noleader" && p.pro_num !== ownPro) {
+        expect(p.leader_now ?? null).toBe(projLeader);
+        moved++;
       }
+    }
+    expect(moved).toBeGreaterThan(0);
+    if (projLeader) {
+      const leader = (await rows<Member>("SELECT * FROM fone_member WHERE neo_id = ? ORDER BY neo_no LIMIT 1", [projLeader]))[0];
+      const mine = (await listPayments({ confirm: "K", mine: true, gyear: "all" }, leader, 0, 1000000)).list.filter((p) => p.pay_wirteid === "__t_noleader");
+      expect(mine.length).toBeGreaterThan(0);
+      expect([...(await visiblePaymentNums(leader, mine))].length).toBe(mine.length);
     }
   });
 });

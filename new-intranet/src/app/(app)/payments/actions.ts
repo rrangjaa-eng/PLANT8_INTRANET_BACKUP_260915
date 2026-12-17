@@ -5,7 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { all, FormError, idOf, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
 import { comingFrom, firstTime, run } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
-import { isAdminTeam, isMgmt, type Member } from "@/lib/roles";
+import { approverSubteam, isAdminTeam, isMgmt, type Member } from "@/lib/roles";
 import {
   parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentTransition, requestTransition,
   type PaymentAction,
@@ -23,6 +23,7 @@ import { dateReasonOf, saveDateReason } from "@/lib/repo/paymentNotes";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
 import { accountComplete, savePaymentAccount } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
+import type { Project } from "@/lib/repo/projects";
 import { MAX_BIG, toInt } from "@/lib/money";
 import { yes } from "@/lib/flags";
 import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
@@ -32,17 +33,20 @@ const canWrite = (me: Member, p: Payment) => (p.pay_wirteid ?? "").trim() === me
 /**
  * 승인요청 때 어디까지 자동 통과할지는 "지급요청서 작성자"의 등급으로 정한다.
  * 관리팀·대표가 직원이 쓴 건을 대신 요청해도 그 직원 팀의 팀장 결재부터 시작한다.
- * 작성자 계정이 없어졌으면 프로젝트 담당 팀의 팀장에게 올린다.
+ * 결재할 팀장은 roles.approverSubteam 의 팀장이다: 작성자가 그 프로젝트를 볼 수 있으면 작성자 팀,
+ * 작성자 계정이 없어졌거나 다른 팀으로 옮겨 프로젝트를 볼 수 없으면 프로젝트 담당 팀 (2026-12-17 결정).
  * 결재할 팀장이 없으면 승인요청을 막는다. 다른 팀 팀장에게 보내지 않는다(프로젝트 승인요청과 같은 규칙, 2026-12-17 결정).
  */
-async function stepFor(writerId: string | null, projectSubteam: string | null, actor: Member): Promise<RequestStep> {
+async function stepFor(writerId: string | null, p: Project, actor: Member): Promise<RequestStep> {
   const writer = writerId ? await getMemberById(writerId.trim()) : undefined;
+  const team = approverSubteam(writer, p);
+  const leaderId = await leaderIdForSubteam(team);
   const t = writer
-    ? { ...requestTransition(writer, await leaderIdForSubteam(writer.neo_subteam), actor), managerName: writer.neo_name }
-    : { REQ_MANAGER: "N", REQ_MANAGER_ID: await leaderIdForSubteam(projectSubteam), REQ_ADMIN: "N", REQ_CEO: "N", lineStatus: "팀장승인요청중" };
+    ? { ...requestTransition(writer, leaderId, actor), managerName: writer.neo_name }
+    : { REQ_MANAGER: "N", REQ_MANAGER_ID: leaderId, REQ_ADMIN: "N", REQ_CEO: "N", lineStatus: "팀장승인요청중" };
   if (!t.REQ_MANAGER_ID) {
-    const team = (writer ? writer.neo_subteam : projectSubteam)?.trim();
-    throw new FormError(`${team ? `「${team}」에` : "작성자 팀에"} 팀장이 없어 승인요청할 수 없습니다. 관리팀에 「직원현황」에서 팀장 지정을 요청해 주세요.`);
+    const name = team?.trim();
+    throw new FormError(`${name ? `「${name}」에` : "작성자 팀에"} 팀장이 없어 승인요청할 수 없습니다. 관리팀에 「직원현황」에서 팀장 지정을 요청해 주세요.`);
   }
   return t;
 }
@@ -117,7 +121,7 @@ export async function savePaymentAction(fd: FormData) {
     if (seenSum !== "" && seenSum !== String(lineSum)) await reopen(LINES_CHANGED);
 
     const wantRequest = str(fd, "intent") === "request";
-    const step = wantRequest ? await stepFor(existing ? existing.pay_wirteid : me.neo_id, p.subteam, me) : undefined;
+    const step = wantRequest ? await stepFor(existing ? existing.pay_wirteid : me.neo_id, p, me) : undefined;
     if (!existing && !(await firstTime(fd))) {
       const made = await paymentForLine(proNum, lineNums[0]);
       redirect(withMsg(made ? `/payments/request?num=${made.num}` : linesPage, "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다."));
@@ -128,7 +132,7 @@ export async function savePaymentAction(fd: FormData) {
       lineNums,
       input,
       writer: me,
-      leaderId: await leaderIdForSubteam(me.neo_subteam),
+      leaderId: await leaderIdForSubteam(approverSubteam(me, p)),
       request: step ? () => step : undefined,
       actor: me,
       lineSum,
