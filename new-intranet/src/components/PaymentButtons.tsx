@@ -1,3 +1,4 @@
+import { DATE_RANGE } from "@/lib/dates";
 import { paymentActions, type PaymentAction } from "@/lib/rules";
 import type { Member } from "@/lib/roles";
 import { PAYMENT_BODY, type Payment } from "@/lib/repo/payments";
@@ -6,6 +7,8 @@ import { ConfirmButton } from "./Confirm";
 import { decidePayment, removePayment, savePayDue } from "@/app/(app)/payments/actions";
 import { DelButton } from "./DelButton";
 import { ReasonPick } from "./ReasonPick";
+import { RejectBox } from "./RejectBox";
+import { ActionForm } from "@/components/ActionForm";
 
 const LABEL: Record<PaymentAction, string> = {
   leaderApprove: "팀장 승인",
@@ -42,36 +45,36 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
     <div className={compact ? "row-actions tight" : "row-actions"}>
       {acts.map((a) =>
         a === "delete" ? (
-          <form key={a} action={removePayment}>
+          <ActionForm key={a} action={removePayment}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="back" value={back} />
             <DelButton message="페이먼트를 삭제하시겠습니까?" label={!compact} what={compact ? `P.NO ${p.num} 페이먼트` : undefined} />
-          </form>
+          </ActionForm>
         ) : REJECT.includes(a) ? (
-          <details key={a} className="reject">
+          <RejectBox key={a}>
             <summary className={`${size} ${compact ? "line-danger" : "danger"}`} title={full(a)}>{name(a)}</summary>
-            <form action={decidePayment}>
+            <ActionForm action={decidePayment}>
               <input type="hidden" name="num" value={p.num} />
               <input type="hidden" name="action" value={a} />
               <input type="hidden" name="back" value={back} />
               <ReasonPick name="reason_pick" textName="reason" options={reasons} required label="반려 사유" textLabel="사유 직접 입력" maxLength={1000} />
               <button className="btn small danger" type="submit">{full(a)} 보내기</button>
-            </form>
-          </details>
+            </ActionForm>
+          </RejectBox>
         ) : (
-          <form key={a} action={decidePayment} id={a === "adminApprove" ? approveFormId : undefined} className={a === "adminApprove" && dueDefault !== undefined ? "due-approve" : undefined}>
+          <ActionForm key={a} action={decidePayment} id={a === "adminApprove" ? approveFormId : undefined} className={a === "adminApprove" && dueDefault !== undefined ? "due-approve" : undefined}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="action" value={a} />
             <input type="hidden" name="back" value={back} />
             <input type="hidden" name="_seen" value={verOf(p, PAYMENT_BODY)} />
             {a === "adminApprove" && dueDefault !== undefined ? (
               <>
-                <label>지급예정일{dueSaved ? null : <span className="due-unsaved">저장 전</span>} <input type="date" name="due_date" defaultValue={dueDefault} min="1990-01-01" max="2100-12-31" data-twin={`due-${p.num}`} /></label>
+                <label>지급예정일{dueSaved ? null : <span className="due-unsaved">저장 전</span>} <input type="date" name="due_date" defaultValue={dueDefault} {...DATE_RANGE} /></label>
                 <button className={size} type="submit" formAction={savePayDue}>지급예정일 저장</button>
               </>
             ) : null}
             <ConfirmButton message={`${LABEL[a]} 하시겠습니까?`} className={`${size} ok`} title={LABEL[a]}>{name(a)}</ConfirmButton>
-          </form>
+          </ActionForm>
         ),
       )}
     </div>

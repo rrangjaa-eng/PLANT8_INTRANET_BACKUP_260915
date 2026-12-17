@@ -1,6 +1,6 @@
 /**
  * 금액 글자를 읽는 규칙. 화면(입력 칸)과 서버(저장)가 이 파일의 같은 함수를 쓴다.
- * DB에서 정렬·합계할 때 쓰는 SQL 판(sqlMoney)만 lib/sort.ts 에 따로 있다(toInt 와 같은 규칙이어야 한다).
+ * 저장된 금액 읽기는 storedAmount 하나다: toInt(숫자)·won(화면 글자)이 쓰고, DB에서 정렬·합계할 때 쓰는 SQL 짝 sqlMoney 도 이 파일에 함께 둔다.
  *
  *   적을 수 있는 것: 숫자와 쉼표. 마이너스를 받는 칸만 맨 앞에 - 하나.
  *   받지 않는 것: 소수점, 글자. 조용히 지우지 않고 적은 그대로 두어 저장 때 알려 준다.
@@ -37,9 +37,8 @@ export const fmtAmount = (n: number | null | undefined) => (Number(n) || 0).toLo
  * 읽을 수 없으면 빈 글자.
  */
 export const won = (v: number | string | null | undefined) => {
-  // 글자 칸은 처음 나오는 숫자 덩어리만 읽는다 (toInt 와 같은 규칙)
-  const n = typeof v === "number" ? Math.trunc(v) : parseInt(/-?\d+/.exec(String(v ?? "").replace(/[,\s]/g, ""))?.[0] ?? "", 10);
-  return Number.isFinite(n) ? n.toLocaleString("ko-KR") : "";
+  const n = storedAmount(v);
+  return n === null ? "" : n.toLocaleString("ko-KR");
 };
 
 /** 차이 금액: −12,210,000 · +70,000,000 · 0 (마이너스는 모든 화면에서 같은 글자 −) */
@@ -69,13 +68,19 @@ export function readAmount(raw: unknown): number | null {
  * 쉼표·띄어쓰기를 뗀 뒤 처음 나오는 숫자 덩어리만 읽는다 (예전엔 숫자를 모두 이어 붙여
  * 「22,629,017(카결 28,999,000)」이 2262901728999000이 됐다). 「1,000원」「₩1,000」도 1000.
  */
-export function toInt(v: unknown): number {
-  if (typeof v === "number") return Number.isFinite(v) ? Math.trunc(v) : 0;
+export const toInt = (v: unknown): number => storedAmount(v) ?? 0;
+
+/** 저장된 금액 읽기 (toInt·won·sqlMoney 의 공통 규칙). 읽을 수 없으면 null */
+function storedAmount(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? Math.trunc(v) : null;
   const hit = /-?\d+/.exec(String(v ?? "").replace(/[,\s]/g, ""));
-  if (!hit) return 0;
+  if (!hit) return null;
   const n = parseInt(hit[0], 10);
-  return Number.isFinite(n) ? n : 0;
+  return Number.isFinite(n) ? n : null;
 }
+
+/** storedAmount 의 SQL 짝: "1,650,000" 같은 글자 금액을 숫자로. 처음 나오는 숫자 덩어리만 읽는다 (읽을 수 없으면 NULL) */
+export const sqlMoney = (col: string) => `CAST(REGEXP_SUBSTR(REPLACE(REPLACE(COALESCE(${col}, ''), ',', ''), ' ', ''), '-?[0-9]+') AS SIGNED)`;
 
 /**
  * 계산서 금액 칸: 맨 앞 숫자와 뒤에 붙은 메모를 나눈다. 예) 22,629,017(카결 28,999,000)

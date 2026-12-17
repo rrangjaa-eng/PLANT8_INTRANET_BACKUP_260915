@@ -1,3 +1,4 @@
+import { invoiceItems } from "@/lib/invoices";
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
@@ -6,11 +7,12 @@ import { kstYear, showDate, showDates } from "@/lib/dates";
 import { advanceOf, baseYearOf, CARRY_FROM, carryReason, issuedThrough } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { listCarry, type CarryRow } from "@/lib/repo/carry";
-import { parseInvoices, projectYears } from "@/lib/repo/projects";
+import { projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
 import { carryDecide } from "../carryActions";
 import { josa } from "@/lib/josa";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "이월 후보" };
@@ -35,7 +37,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
   const view = STATES.some((s) => s.v === q.state) ? q.state : "wait";
   const stateOf = (r: CarryRow): State => (r.to_year !== null && r.to_year > year ? "carried" : r.kept_year === year ? "kept" : "wait");
   const all = (await listCarry(year)).map((r) => {
-    const inv = parseInvoices(r);
+    const inv = invoiceItems(r);
     const eventYear = baseYearOf(r.project_edate, r.project_name);
     // 그 해 말까지 발행한 금액만 센다 (다음 해 발행분을 미리 적어 두어도 후보에서 빠지지 않게)
     const total = issuedThrough(inv, year, eventYear);
@@ -46,13 +48,13 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
   const sumOf = (s: State) => all.filter((x) => x.state === s).reduce((a, x) => a + x.advance, 0);
   const back = "/projects/carry" + qs({ year, state: view });
   const act = (x: (typeof all)[number], a: string, label: string, message: string, cls = "btn mini") => (
-    <form action={carryDecide}>
+    <ActionForm action={carryDecide}>
       <input type="hidden" name="pro_num" value={x.r.pro_num} />
       <input type="hidden" name="carry_act" value={a} />
       <input type="hidden" name="from_year" value={year} />
       <input type="hidden" name="back" value={back} />
       <ConfirmButton message={message} className={cls}>{label}</ConfirmButton>
-    </form>
+    </ActionForm>
   );
 
   return (

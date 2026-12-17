@@ -7,6 +7,7 @@ import { MGMT_SUBTEAMS, MGMT_TEAM, PLAN_TEAM, ROLE_ADMIN, ROLE_CEO, SUBTEAMS } f
 import { DEFAULT_PAY_DATE_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
 import { checkTaxRules, DEFAULT_TAX_RULES, findRule, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
 import { josa } from "./josa";
+import { YEAR_MAX, YEAR_MIN } from "./dates";
 
 /** 메일 서버 포트로 쓸 수 있는 값 (아무 포트로나 접속해 보는 데 쓰이지 않게) */
 export const MAIL_PORTS = [587, 465, 25] as const;
@@ -47,6 +48,8 @@ export type Settings = {
   /** 변경 기록 한 쪽 줄 수 */
   perAudit: number;
   siteName: string;
+  /** 좁은 왼쪽 메뉴에 보이는 짧은 이름 */
+  siteShort: string;
 };
 
 export { DEFAULT_TAX_RULES };
@@ -78,6 +81,7 @@ export const DEFAULTS: Settings = {
   perPartners: 30,
   perAudit: 50,
   siteName: "PLANT8",
+  siteShort: "P8",
 };
 
 /** 숫자 설정 가운데 빈칸이면 기본값을 쓰는 키. 빈칸은 저장된 값을 지우는 것으로 적는다(-1 같은 표시값을 쓰지 않는다) */
@@ -153,8 +157,8 @@ export function parseSettings(raw: Record<string, string>): Settings {
   const { rules: taxRules, broken: taxRulesBroken } = taxRulesOf(raw);
   const siteName = (s("siteName") ?? "").trim() || d.siteName;
   return {
-    yearFrom: intIn(s("yearFrom"), 2000, 2100),
-    yearTo: intIn(s("yearTo"), 2000, 2100),
+    yearFrom: intIn(s("yearFrom"), YEAR_MIN, YEAR_MAX),
+    yearTo: intIn(s("yearTo"), YEAR_MIN, YEAR_MAX),
     teams: listOf(s("teams")) ?? d.teams,
     taxRules,
     taxOptions: taxOptionsOf(taxRules),
@@ -178,6 +182,7 @@ export function parseSettings(raw: Record<string, string>): Settings {
     perPartners: intIn(s("perPartners"), 5, 200) ?? d.perPartners,
     perAudit: intIn(s("perAudit"), 5, 200) ?? d.perAudit,
     siteName,
+    siteShort: (s("siteShort") ?? "").trim() || d.siteShort,
   };
 }
 

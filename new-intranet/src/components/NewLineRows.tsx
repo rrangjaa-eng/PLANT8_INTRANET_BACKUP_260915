@@ -5,9 +5,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
 import { DIGITS, MINUS, onDigits, typed as n } from "./AmountFields";
 import { Cates } from "./LineCells";
+import { NEW_LINE_MAX as MAX } from "@/lib/rules";
+import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 
-const ETC1 = 43;
-const MAX = 30;
 const KEEP = "p8newrows";
 const ADD = "p8:addrow";
 const FULL = `새 줄은 한 번에 ${MAX}줄까지 추가할 수 있습니다. 「일괄 저장」으로 등록한 뒤 다시 추가해 주세요.`;

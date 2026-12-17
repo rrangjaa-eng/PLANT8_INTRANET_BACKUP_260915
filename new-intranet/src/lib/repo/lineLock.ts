@@ -1,0 +1,46 @@
+import { exec, one, tx, type Db } from "../db";
+import { FormError } from "../form";
+import { verOf } from "../action";
+import { canFixCompany, lineEditable, projectLocked } from "../rules";
+import type { Member } from "../roles";
+import { LINE_VER, type Line } from "./lines";
+import { paymentForLine } from "./payments";
+
+type ProjectState = Parameters<typeof lineEditable>[1];
+
+/**
+ * 견적 줄을 고치거나 지우기 직전의 잠금·재확인. 줄을 바꾸는 쓰기는 모두 이 함수를 통과한 트랜잭션(c) 안에서 한다.
+ * 화면에서 확인한 뒤 잠그기 전 사이에 페이먼트가 올라가거나 다른 사람이 고쳤으면 멈춘다.
+ * 페이먼트 등록도 같은 줄을 FOR UPDATE로 잠그므로 둘 중 하나만 먼저 끝난다.
+ */
+export async function lockLineForEdit(line: Line, p: ProjectState, c: Db, opts: { forDelete?: boolean; orphanCard?: boolean } = {}): Promise<Line> {
+  const now = await one<Line>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
+  if (!now || now.pro_num !== line.pro_num) throw new FormError("그사이 지워진 줄입니다. 화면을 새로 불러와 확인해 주세요.");
+  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) throw new FormError("그사이 다른 사람이 줄을 고쳤습니다. 화면을 새로 불러와 확인해 주세요.");
+  if (!opts.orphanCard && !lineEditable(now, p)) throw new FormError("그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+  if (opts.forDelete) {
+    const pay = await paymentForLine(line.pro_num, line.num, c);
+    if (pay) throw new FormError(`그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.`);
+  }
+  return now;
+}
+
+/**
+ * 승인이 끝난 프로젝트의 줄에서 경영관리가 업체명만 고친다. 프로젝트·줄을 잠근 한 트랜잭션에서
+ * 승인 상태·줄 상태·페이먼트 여부·화면에서 본 업체명(was)을 다시 보고 고친다.
+ * 결과: "ok" 고침, "changed" 그사이 다른 사람이 업체명을 고침. 고칠 수 없는 줄이면 FormError.
+ */
+export async function fixLineCompany(me: Member, proNum: number, num: number, was: string, company: string): Promise<"ok" | "changed"> {
+  return tx(async (c) => {
+    const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
+    const line = await one<Line>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [num], c);
+    if (!p || !line || line.pro_num !== proNum) throw new FormError("그사이 지워진 줄입니다. 화면을 새로 불러와 확인해 주세요.");
+    if (!projectLocked(p)) throw new FormError("그사이 승인이 풀린 프로젝트입니다. 줄 「수정」으로 고쳐 주세요.");
+    if (!canFixCompany(me, line, p) || (await paymentForLine(proNum, num, c)))
+      throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 페이먼트를 올리지 않은 줄에서만 경영관리가 고칠 수 있습니다.");
+    if ((line.quo_company ?? "").trim() !== was.trim()) return "changed";
+    await exec("UPDATE QUOTATION_LINE SET quo_company = ?, writeID = ? WHERE num = ?", [company, me.neo_id, num], c);
+    return "ok";
+  });
+}
+

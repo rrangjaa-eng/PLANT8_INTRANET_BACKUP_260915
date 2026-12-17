@@ -2,10 +2,10 @@ import { isAdminTeam, isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject } from "@/lib/rules";
-import { parseInvoices, PROJECT_VER, splitProjectDate, type Project } from "@/lib/repo/projects";
+import { PROJECT_VER, type Project } from "@/lib/repo/projects";
 import { activeSubteams } from "@/lib/repo/members";
 import { listCode } from "@/lib/projectCode";
-import { toIso } from "@/lib/dates";
+import { DATE_RANGE, splitProjectDate, toIso } from "@/lib/dates";
 import { verOf } from "@/lib/action";
 import { listClients } from "@/lib/repo/masters";
 import { MoneyInput } from "@/components/MoneyInput";
@@ -13,12 +13,14 @@ import { InvoiceRows } from "@/components/InvoiceRows";
 import { Once } from "@/components/Once";
 import { saveProject } from "./actions";
 import { carryDecide } from "./carryActions";
-import { baseYearOf, CARRY_FROM } from "@/lib/carryRules";
+import { baseYearOf, carryAllowed } from "@/lib/carryRules";
 import { getCarry } from "@/lib/repo/carry";
 import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/money";
 import { ConfirmButton } from "@/components/Confirm";
+import { readInvoices } from "@/lib/invoices";
 import { ListLink } from "@/components/ListLink";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 프로젝트 등록·수정 공통 양식 (옛 project/write) */
 export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
@@ -29,7 +31,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const end = toIso(d.end);
   // 옛 자료 중 행사일이 비었거나 날짜로 읽을 수 없는 건: 날짜를 고르지 않으면 원래 값을 그대로 둔다
   const oddDate = !!p && !start;
-  const invoices = p ? parseInvoices(p).map((r) => ({ money: r.money, date: toIso(r.date), raw: toIso(r.date) ? "" : r.date })) : [];
+  const inv = p ? readInvoices(p) : null;
+  const invoices = inv ? inv.items.map((r) => ({ money: r.money, date: toIso(r.date), raw: toIso(r.date) ? "" : r.date })) : [];
   const { code, rest } = listCode(p?.project_name);
   const can = !p || canEditProject(me, p);
   // 팀 선택 칸: 지금 직원이 있는 팀만 (없는 팀을 골라 아무도 못 보는 프로젝트가 생기지 않게)
@@ -49,12 +52,12 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
     <>
     {/* 이월 단추는 따로 둔 폼으로 보낸다: 수정 폼 안의 제출 단추가 되면 Enter 키가 「수정」 대신 이월을 누르게 된다 */}
     {p && isAdminTeam(me) && (
-      <form id="carry-form" action={carryDecide} hidden>
+      <ActionForm id="carry-form" action={carryDecide} hidden>
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <input type="hidden" name="from_year" value={projYear ?? ""} />
-      </form>
+      </ActionForm>
     )}
-    <form action={saveProject} className="panel form-grid">
+    <ActionForm action={saveProject} className="panel form-grid">
       <input type="hidden" name="pro_num" value={p?.pro_num ?? ""} />
       {p ? <input type="hidden" name="_ver" value={verOf(p, PROJECT_VER)} /> : <Once />}
       {!can && <p className="wide flash error">관리팀·대표 승인이 끝난 프로젝트입니다. 내용은 경영관리만 고칠 수 있습니다.</p>}
@@ -91,10 +94,10 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <label className={p ? "span3" : "wide"}>행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
         <small className="wide muted hint">{p ? "프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다." : "프로젝트 번호는 저장할 때 자동으로 매깁니다. 앞 두 자리는 행사 시작일의 해입니다(내년 행사는 내년 번호)."}</small>
         <label>행사 시작일 {oddDate ? "" : "*"}
-          <input type="date" name="start_date" defaultValue={start} required={!oddDate} min="1990-01-01" max="2100-12-31" />
+          <input type="date" name="start_date" defaultValue={start} required={!oddDate} {...DATE_RANGE} />
           {oddDate && <small className="muted">저장된 행사일: {p?.project_date ? `「${p.project_date}」` : "없음"}. 날짜를 고르면 바뀌고, 비워 두면 그대로 둡니다.</small>}
         </label>
-        <label>행사 종료일<input type="date" name="end_date" defaultValue={end} min="1990-01-01" max="2100-12-31" /></label>
+        <label>행사 종료일<input type="date" name="end_date" defaultValue={end} {...DATE_RANGE} /></label>
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적 금액<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
@@ -109,6 +112,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         {mgmt && (
           <fieldset className="wide">
             <legend>계산서 발행 (경영관리만)</legend>
+            {inv?.broken ? <p className="flash error">저장된 계산서 값을 읽을 수 없습니다: 「{inv.raw.slice(0, 200)}」. 아래 칸에 다시 적어 저장해 주세요(저장하면 이 값은 아래 칸 내용으로 바뀝니다).</p> : null}
+            {inv?.fromTotal ? <p className="muted">예전 인트라넷에 줄 없이 합계만 저장된 계산서라 발행일 없는 한 줄로 보였습니다. 발행일을 골라 저장하면 그 줄로 바뀝니다.</p> : null}
             <InvoiceRows rows={invoices} advanceBefore={carriedTo ?? undefined} />
             {p && (
               <div className="inline carry-line">
@@ -119,7 +124,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
                 {isAdminTeam(me) && carriedTo ? (
                   <ConfirmButton message={`이월을 되돌리시겠습니까?\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="undo">이월 되돌리기</ConfirmButton>
                 ) : null}
-                {isAdminTeam(me) && !carriedTo && projYear && projYear >= CARRY_FROM ? (
+                {isAdminTeam(me) && !carriedTo && carryAllowed(projYear) ? (
                   <ConfirmButton message={`이 프로젝트를 ${projYear + 1}년으로 이월하시겠습니까?\n${projYear + 1}년 프로젝트 목록과 합계로 옮겨지고, 그 전에 발행한 계산서는 선수금으로 표시됩니다.\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="carry">{projYear + 1}년으로 이월</ConfirmButton>
                 ) : null}
               </div>
@@ -131,7 +136,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         {can && <button className="btn primary" type="submit">{p ? "수정" : "등록"}</button>}
         <ListLink className="btn" base="/projects">목록</ListLink>
       </div>
-    </form>
+    </ActionForm>
     </>
   );
 }

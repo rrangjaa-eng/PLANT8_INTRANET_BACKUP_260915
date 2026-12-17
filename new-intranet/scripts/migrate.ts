@@ -8,6 +8,7 @@
  */
 import { exec, pool } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
+import { syncPartnerAccounts } from "../src/lib/repo/accounts";
 import { zeroDatesToNull } from "./syncMerge";
 
 async function main() {
@@ -24,6 +25,8 @@ async function main() {
   // 옛 DB를 새로 가져오면 그사이 바뀐 비밀번호가 평문 칸에 들어오므로 --rehash-all로 다시 만든다
   const r = await rehash(process.argv.includes("--rehash-all") ? "all" : "missing");
   console.log(`비밀번호 해시 생성: ${r.made}명 (대상 ${r.total}명 중)`);
+  // 옛 업체 계좌 칸을 은행·계좌번호·예금주로 나눠 둔다(그 뒤로는 자동 가져오기 회차 끝에서 바뀐 것만)
+  console.log(`업체 계좌 나눔: ${await syncPartnerAccounts()}곳`);
   if (process.argv.includes("--clear-plaintext")) {
     const r = await exec(
       "UPDATE fone_member m JOIN app_member_auth a ON a.neo_id = m.neo_id SET m.neo_pass = '' WHERE m.neo_pass <> ''",

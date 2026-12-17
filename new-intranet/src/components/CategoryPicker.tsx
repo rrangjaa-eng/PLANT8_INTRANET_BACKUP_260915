@@ -1,12 +1,9 @@
 "use client";
 import { useState } from "react";
+import { CATE1_ETC as ETC1, CATE2_NONE as NONE2, isFreeCate2 } from "@/lib/cateRules";
 
 type C1 = { cate_num: number; cate_title: string };
 type C2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string };
-
-const ETC1 = 43;
-const ETC2 = 107;
-const NONE2 = 1000;
 
 /**
  * 대·소분류 선택. 대분류 '기타'(43)나 소분류 '기타'(107)·미선택이면 이름을 직접 적는다 (옛 화면 규칙).
@@ -28,7 +25,7 @@ export function CategoryPicker(props: {
   const [c2, setC2] = useState<number>(v?.cate2 ?? NONE2);
   const subs = props.cate2.filter((x) => Number(x.CATE_NUM) === c1);
   const etc1 = c1 === ETC1;
-  const free2 = etc1 || c2 === ETC2 || c2 === NONE2 || c2 === 0;
+  const free2 = etc1 || isFreeCate2(c2);
   const p = props.idPrefix ?? "cat";
   const sel1 = (
     <select

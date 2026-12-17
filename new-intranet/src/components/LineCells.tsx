@@ -4,9 +4,8 @@ import { useRouter } from "next/navigation";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { typedAmount, fmtAmount } from "@/lib/money";
 import { DIGITS, MINUS, onDigits, typed as n } from "./AmountFields";
+import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
 
-const ETC1 = 43;
-const FREE2 = [0, 107, 1000];
 
 type C1 = { cate_num: number; cate_title: string };
 type C2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string };
@@ -18,7 +17,7 @@ export function LineCates({ cate1, cate2, children }: { cate1: C1[]; cate2: C2[]
     <Cates.Provider value={{ c1: cate1, c2: cate2 }}>
       {cate1.map((c) => (
         <datalist key={c.cate_num} id={`sub-${c.cate_num}`}>
-          {cate2.filter((x) => Number(x.CATE_NUM) === c.cate_num && !FREE2.includes(x.NUM)).map((x) => <option key={x.NUM} value={x.SUBCATE_TIT} />)}
+          {cate2.filter((x) => Number(x.CATE_NUM) === c.cate_num && !isFreeCate2(x.NUM)).map((x) => <option key={x.NUM} value={x.SUBCATE_TIT} />)}
         </datalist>
       ))}
       {children}

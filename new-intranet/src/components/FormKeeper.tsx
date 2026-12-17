@@ -2,16 +2,16 @@
 import { useEffect } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
+import { REFILLED } from "./ActionForm";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 
 /**
  * 모든 화면에 깔리는 보이지 않는 도우미.
  *  1) 저장을 눌렀는데 검증 오류·로그인 만료로 되돌아오면, 적던 내용을 다시 채운다.
- *  2) 저장 버튼을 빠르게 두 번 눌러도 한 번만 보낸다.
+ *  2) 저장 버튼을 빠르게 두 번 눌러도 한 번만 보낸다. 누르는 순간 막고, 전송이 끝나면 ActionForm 이 푼다(시간으로 짐작하지 않는다).
  *     (두 번 전송을 막는 곳은 셋이고 맡은 길이 다르다: 폼 전송은 여기, 표의 줄 「수정」「등록」은 그 단추가 저장 중에 잠기고,
  *      그래도 두 번 도착한 등록은 서버가 한 번용 표(Once)로 한 번만 받는다.)
- *  3) 완료·오류 문구를 주소창에서 지워, 새로고침·뒤로가기 때 같은 문구가 다시 뜨지 않게 한다.
- *  4) 검색 상자의 선택 칸을 바꾸면 바로 검색한다.
+ *  3) 검색 상자의 선택 칸을 바꾸면 바로 검색한다.
  */
 type Field = [name: string, index: number, value: string, checked: boolean | null];
 type Rec = { path: string; idx: number; sig: string; fields: Field[]; at: number; viaLogin?: boolean; /** 저장 중 연결이 끊겨 오류 화면이 떴다: 「다시 시도」로 화면이 돌아오면 채운다 */ retry?: boolean };
@@ -93,6 +93,8 @@ function restoreOnce(rec: Rec): boolean {
       changed = true;
     }
   });
+  // 되살린 값은 아직 저장되지 않은 내용이다: 떠날까요 보호가 이 폼을 적던 중으로 센다
+  if (changed) window.dispatchEvent(new CustomEvent<HTMLFormElement>(REFILLED, { detail: form }));
   return changed;
 }
 /**
@@ -129,8 +131,8 @@ export function FormKeeper() {
         e.stopImmediatePropagation();
         return;
       }
+      // 전송이 끝나면 ActionForm 이 실제 전송 상태(useFormStatus)를 보고 뗀다. 화면이 바뀌면 아래에서 모두 뗀다
       form.dataset.busy = "1";
-      setTimeout(() => delete form.dataset.busy, 10000);
       if (form.dataset.nokeep !== undefined) return;
       const rec = snapshot(form);
       if (!rec.fields.length) return;
@@ -171,18 +173,6 @@ export function FormKeeper() {
         }
       }
     }
-
-    // 저장 뒤 화면 이동은 주소가 조금 늦게 바뀌므로, 잠깐 뒤에 지금 주소를 보고 문구를 뗀다
-    const strip = () => {
-      const now = new URLSearchParams(location.search);
-      if (!now.has("msg") && !now.has("error")) return;
-      now.delete("msg");
-      now.delete("error");
-      const s = now.toString();
-      window.history.replaceState(window.history.state, "", location.pathname + (s ? `?${s}` : "") + location.hash);
-    };
-    const timers = hasErr || hasMsg ? [setTimeout(strip, 80), setTimeout(strip, 600)] : [];
-    return () => timers.forEach(clearTimeout);
   }, [pathname, query]);
 
   return null;

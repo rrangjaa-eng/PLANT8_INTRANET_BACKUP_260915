@@ -1,16 +1,16 @@
 import Link from "next/link";
 import { listCode, shownName } from "@/lib/projectCode";
 import { PopLink } from "@/components/Pop";
-import { kstYear, showDates } from "@/lib/dates";
+import { kstYear, projectDateLines } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { isAdminTeam, isMgmt, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { canDeleteProject, isLoss, rateText, projectActions, stuckNoLeader, type ProjectAction } from "@/lib/rules";
+import { isLoss, projectDeleteBlock, projectRequested, rateText, projectActions, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
-import { listProjects, PROJECT_SORT, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
+import { childrenOf, listProjects, PROJECT_SORT, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
@@ -22,6 +22,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
 import { josa } from "@/lib/josa";
+import { ActionForm } from "@/components/ActionForm";
 import { yes } from "@/lib/flags";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
@@ -45,7 +46,7 @@ function Flag({ v }: { v: string | null }) {
 /** 삭제 확인 창: 프로젝트와 함께 지워지는 것을 알려 준다 */
 function deleteMessage(p: ProjectRow) {
   const gone = [
-    Number(p.line_n) > 0 && ![p.confirm_manager, p.confirm_admin, p.confirm_ceo].some(yes) ? `견적 줄 ${p.line_n}건` : "",
+    Number(p.line_n) > 0 && !projectRequested(p) ? `견적 줄 ${p.line_n}건` : "",
     Number(p.invoice_price ?? 0) ? `계산서 발행 내역 (합계 ${won(p.invoice_price ?? 0)})` : "",
     Number(p.ledger_n) > 0 ? `회계 원장 대조표에 적은 값 ${p.ledger_n}건` : "",
     p.carry_year ? `이월 표시 (${p.carry_year}년)` : "",
@@ -187,20 +188,20 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               const proxy = gone && (p.writeid ?? "").trim() !== me.neo_id;
               const btn = (a: ProjectAction) =>
                 acts.includes(a) ? (
-                  <form action={projectApprove}>
+                  <ActionForm action={projectApprove}>
                     <input type="hidden" name="pro_num" value={p.pro_num} />
                     <input type="hidden" name="action" value={a} />
                     <input type="hidden" name="back" value={back} />
                     <ConfirmButton message={a === "manager" && proxy ? "등록한 사람이 승인요청할 수 없는 프로젝트입니다. 대신 승인요청하시겠습니까?" : `${ACTION_LABEL[a]} 하시겠습니까?`} className={a === "ceoCancel" ? "btn mini line-danger" : "btn mini ok"} title={ACTION_LABEL[a]}>
                       {ACTION_SHORT[a]}
                     </ConfirmButton>
-                  </form>
+                  </ActionForm>
                 ) : null;
               return (
                 <tr key={p.pro_num} className={yes(p.confirm_ceo) ? "done" : ""}>
                   <td className="nowrap code m-no">{code || "-"}</td>
                   <td className="m-client"><b className="cl">{p.client_kor}</b>{p.client_name ? <span className="sub">{p.client_name}</span> : null}</td>
-                  <td className="dates m-date">{showDates(p.project_date).split(/(?<=\d)-(?=\d{4}\.)/).map((d, i, all) => <span key={i}>{d}{i < all.length - 1 ? "-" : ""}</span>)}</td>
+                  <td className="dates m-date">{projectDateLines(p.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
                   <td className="wrap name m-title">
                     <Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link>
                     {p.carry_year ? <> <span className="chip info" title={`${p.carry_year}년으로 이월된 프로젝트`}>이월</span></> : null}
@@ -221,20 +222,20 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     <Link className="btn mini primary" href={`/projects/${p.pro_num}/quotation`} title="견적등록">견적</Link>
                     <Link className="btn mini primary" href={`/projects/${p.pro_num}/lines`} >실행가·페이먼트 등록</Link>
                     <PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
-                    <form action={copyProjectAction} data-nokeep>
+                    <ActionForm action={copyProjectAction} data-nokeep>
                       <input type="hidden" name="pro_num" value={p.pro_num} />
                       <input type="hidden" name="back" value={back} />
                       <Once />
                       <ConfirmButton message={`「${p.project_name ?? ""}」${josa(String(p.project_name ?? ""), "을를")} 복사하시겠습니까?\n내용과 견적 줄(금액·실행가·업체명 포함)이 새 번호의 프로젝트로 하나 더 만들어집니다.\n승인·계산서·페이먼트·법인카드는 복사하지 않습니다.`} className="btn mini">복사</ConfirmButton>
-                    </form>
+                    </ActionForm>
                   </td>
                   <td className="m-del">
-                    {canDeleteProject(me, p) && !(Number(p.ledger_n) > 0 && !isAdminTeam(me)) && (
-                      <form action={removeProject}>
+                    {!projectDeleteBlock(me, p, childrenOf(p)) && (
+                      <ActionForm action={removeProject}>
                         <input type="hidden" name="pro_num" value={p.pro_num} />
                         <input type="hidden" name="back" value={back} />
                         <DelButton message={deleteMessage(p)} what={p.project_name ?? "프로젝트"} />
-                      </form>
+                      </ActionForm>
                     )}
                   </td>
                 </tr>

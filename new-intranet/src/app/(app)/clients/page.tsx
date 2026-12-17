@@ -8,6 +8,7 @@ import { Once } from "@/components/Once";
 import { Flash } from "@/components/Flash";
 import { removeClient, saveClient } from "./actions";
 import { DelButton } from "@/components/DelButton";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "클라이언트 등록" };
@@ -28,7 +29,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
       <Flash q={q} />
       <div className="panel">
         <h2>{edit ? "클라이언트 수정" : "새 클라이언트"}</h2>
-        <form action={saveClient} className="filters">
+        <ActionForm action={saveClient} className="filters">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
@@ -37,7 +38,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
           <button className="btn primary" type="submit">저장</button>
           {edit && <a className="btn" href={back}>취소</a>}
           {edit && <small className="muted">코드를 바꾸면 이 클라이언트로 등록된 프로젝트도 새 코드로 함께 바뀝니다.</small>}
-        </form>
+        </ActionForm>
       </div>
       <form className="filters" method="get">
         <label>찾기<input name="q" defaultValue={q.q ?? ""} placeholder="이름 또는 코드" maxLength={45} /></label>
@@ -57,11 +58,11 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                 <td className="n">{c.projects}</td>
                 <td className="row-actions">
                   <a className="btn mini" href={"/clients" + qs({ ...keep, edit: c.num })} aria-label={`${c.partner_name ?? ""} 수정`}>수정</a>
-                  <form action={removeClient}>
+                  <ActionForm action={removeClient}>
                     <input type="hidden" name="num" value={c.num} />
                     <input type="hidden" name="back" value={back} />
                     <DelButton message={`「${c.partner_name ?? ""}」 클라이언트를 삭제하시겠습니까?`} what={c.partner_name ?? "클라이언트"} />
-                  </form>
+                  </ActionForm>
                 </td>
               </tr>
             ))}

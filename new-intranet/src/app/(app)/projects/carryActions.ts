@@ -6,7 +6,7 @@ import { FormError, num, safePath, str, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
 import { isAdminTeam } from "@/lib/roles";
 import { audit } from "@/lib/audit";
-import { baseYearOf, CARRY_FROM } from "@/lib/carryRules";
+import { baseYearOf, CARRY_FROM, carryAllowed, carryUndoTo } from "@/lib/carryRules";
 import { getCarry, projectYearOf, setCarry, setKept } from "@/lib/repo/carry";
 
 /**
@@ -32,7 +32,7 @@ async function decide(fd: FormData, act: string) {
 
     if (act === "carry") {
       if (!nowYear) throw new FormError("행사 시작일도 프로젝트 번호도 없어 어느 해 프로젝트인지 알 수 없습니다. 행사일을 먼저 적어 주세요.");
-      if (nowYear < CARRY_FROM) throw new FormError(`이월은 ${CARRY_FROM}년 프로젝트부터 씁니다. ${nowYear}년 프로젝트의 기록은 그대로 둡니다.`);
+      if (!carryAllowed(nowYear)) throw new FormError(`이월은 ${CARRY_FROM}년 프로젝트부터 씁니다. ${nowYear}년 프로젝트의 기록은 그대로 둡니다.`);
       // 이월 후보 화면에서 보던 해와 지금 해가 다르면(다른 창에서 이미 확정) 한 번 더 넘기지 않는다
       const from = num(fd, "from_year");
       if (from && from !== nowYear) redirect(withMsg(back, "이미 처리된 이월입니다. 화면을 새로 불러왔습니다."));
@@ -44,8 +44,7 @@ async function decide(fd: FormData, act: string) {
       if (!cur?.to_year) redirect(withMsg(back, "이월되지 않은 프로젝트입니다. 화면을 새로 불러왔습니다."));
       const seen = num(fd, "from_year");
       if (seen && seen !== cur.to_year) redirect(withMsg(back, "이미 처리된 이월입니다. 화면을 새로 불러왔습니다."));
-      // 두 해 이상 넘긴 프로젝트는 한 해씩 되돌린다
-      const prev = eventYear && cur.to_year - 1 > eventYear ? cur.to_year - 1 : null;
+      const prev = carryUndoTo(cur.to_year, eventYear);
       await setCarry(p.pro_num, prev, me);
       await log(`이월 되돌림 (${cur.to_year}년 → ${prev ?? eventYear ?? "행사한 해"}년)`, prev);
       redirect(withMsg(back, `이월을 되돌렸습니다. 다시 ${prev ?? eventYear ?? "행사한 해"}년 프로젝트 목록에 나옵니다. (${name})`));

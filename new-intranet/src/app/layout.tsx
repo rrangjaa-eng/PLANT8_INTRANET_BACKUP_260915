@@ -27,7 +27,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Suspense fallback={null}><FormKeeper /></Suspense>
         <Suspense fallback={null}><InputGuard /></Suspense>
         <Suspense fallback={null}><PopBridge /></Suspense>
-        <Suspense fallback={null}><ScrollCue /></Suspense>
+        <ScrollCue />
       </body>
     </html>
   );

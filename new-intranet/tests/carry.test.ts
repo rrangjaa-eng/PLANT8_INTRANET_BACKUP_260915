@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
-import { advanceOf, carryReason, issuedThrough, ledgerCalc, leadingAmount, salesByBasis, toInvoices, yearOfDate } from "@/lib/carryRules";
+import { advanceOf, carryReason, issuedThrough, ledgerCalc, salesByBasis, toInvoices, yearOfDate } from "@/lib/carryRules";
+import { leadingAmount } from "@/lib/money";
 import { signedAmount } from "@/lib/money";
 import { listCode } from "@/lib/projectCode";
 import { exec, one, pool } from "@/lib/db";
@@ -154,9 +155,8 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
       admin.neo_id, null, "2026-11-01 09:00:00",
     );
     pro = made.id;
-    await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_expect, quo_execute) VALUES (?, 1000000, 600000)", [pro]).catch(async () => {
-      // 줄 넣기가 덤프 구조와 안 맞으면 견적 없이 진행 (후보 판정만 빠진다)
-    });
+    // 준비가 실패하면 시험도 실패한다(실패를 삼키면 다른 까닭으로 통과할 수 있다, 2026-12-17 G6-07)
+    await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_expect, quo_execute) VALUES (?, 1000000, 600000)", [pro]);
     const inList = async (y: number) => (await listProjects({ gyear: String(y), search: TAG }, admin, 0, 50)).list.find((r) => r.pro_num === pro);
 
     expect(await projectYearOf(pro)).toBe(2026);
@@ -320,11 +320,12 @@ describe("두 기준 매출 합계", () => {
     const c = await mk("두기준시험 계산서없음", "2031-06-01", [], [], 0);
     const d = await mk("두기준시험 다른해", "2030-06-01", ["5"], ["2030-06-10"], 5);
     try {
-      const got = (await listBasis(2031)).map((r) => r.pro_num);
+      const got = (await listBasis()).map((r) => r.pro_num);
+      // 계산서가 있는 프로젝트는 해와 상관없이 모두 온다(어느 해 매출인지는 salesByBasis 가 가른다)
       expect(got).toContain(a);
       expect(got).toContain(b);
       expect(got).not.toContain(c);
-      expect(got).not.toContain(d);
+      expect(got).toContain(d);
     } finally {
       await exec("DELETE FROM fone_project WHERE pro_num IN (?,?,?,?)", [a, b, c, d]);
     }
