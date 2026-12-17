@@ -77,9 +77,25 @@ async function moveCutover(from: CutoverStatus, set: Record<string, unknown>): P
 const ensureRow = () => exec("INSERT IGNORE INTO app_cutover (id, status) VALUES (1, 'canceled')");
 
 /**
+ * 예약하면 어느 예전 인트라넷 자료(덤프)로 바꿀지. 화면과 예약이 같은 이 함수를 쓴다.
+ *   - 보통: 반영된 자료(imported_ref). 올라왔는데 반영 전인 새 자료(pending_ref)가 있으면 예약하지 않는다(사람이 본 시각과 실제 자료가 같게).
+ *   - 멈춤(broken)에서 다시 예약: 버킷의 가장 새 자료(pending_ref, 없으면 imported_ref). 멈춘 동안은 바뀐 것만 가져오기를 하지 않아
+ *     새 자료가 「반영 전」으로 남기만 하므로, 보통 규칙을 쓰면 다시 예약할 길이 없다(X-11). 어차피 통째로 바꾸는 작업이라 가장 새 자료로 한다.
+ */
+export function cutoverRef(status: CutoverStatus | undefined, st: Pick<SyncState, "imported_ref" | "pending_ref"> | null): { ref: string } | { why: string } {
+  if (status === "broken") {
+    const ref = st?.pending_ref ?? st?.imported_ref;
+    return ref ? { ref } : { why: "아직 넘어온 예전 인트라넷 자료가 없어 예약할 수 없습니다." };
+  }
+  if (!st?.imported_ref) return { why: "아직 넘어온 예전 인트라넷 자료가 없어 예약할 수 없습니다. 자동 가져오기가 한 번 성공한 뒤 예약하세요." };
+  if (st.pending_ref)
+    return { why: `예전 인트라넷 새 자료(${dumpWhen(st.pending_ref)})가 올라와 아직 반영 전입니다. 다음 자동 가져오기(매시 5·20·35·50분) 뒤에 화면의 시각을 확인하고 다시 예약하세요.` };
+  return { ref: st.imported_ref };
+}
+
+/**
  * 예약. 이미 예약·진행 중이거나 끝났으면 거절한다. 두 사람이 동시에 눌러도 한 사람만 예약된다.
- * shownRef: 예약 화면에 보여 준 덤프(마지막으로 반영된 예전 인트라넷 자료). 전환은 이 덤프로만 한다(G5-02).
- *   화면을 연 뒤 새 자료가 반영됐거나, 올라왔는데 아직 반영 전이면 예약하지 않는다(사람이 본 시각과 실제 자료가 같게).
+ * shownRef: 예약 화면에 보여 준 덤프(cutoverRef). 전환은 이 덤프로만 한다(G5-02). 화면을 연 뒤 그 값이 바뀌었으면 예약하지 않는다.
  */
 export async function requestCutover(by: { neo_id: string; neo_name?: string | null }, shownRef: string): Promise<string | null> {
   await ensureRow();
@@ -87,18 +103,16 @@ export async function requestCutover(by: { neo_id: string; neo_name?: string | n
   if (cur.status === "done") return "이미 전환이 끝났습니다.";
   if (cur.status === "requested" || cur.status === "running")
     return `이미 전환이 예약되어 있습니다${cur.requested_name ? ` (${cur.requested_name})` : ""}.`;
-  const st = await getSyncState();
-  if (!st?.imported_ref) return "아직 넘어온 예전 인트라넷 자료가 없어 예약할 수 없습니다. 자동 가져오기가 한 번 성공한 뒤 예약하세요.";
-  if (st.pending_ref)
-    return `예전 인트라넷 새 자료(${dumpWhen(st.pending_ref)})가 올라와 아직 반영 전입니다. 다음 자동 가져오기(매시 5·20·35·50분) 뒤에 화면의 시각을 확인하고 다시 예약하세요.`;
-  if (shownRef !== st.imported_ref)
-    return `화면을 연 뒤 예전 인트라넷 자료가 새로 반영됐습니다(${dumpWhen(st.imported_ref)}). 화면을 새로 고쳐 시각을 확인하고 다시 예약하세요.`;
+  const target = cutoverRef(cur.status, await getSyncState());
+  if ("why" in target) return target.why;
+  if (shownRef !== target.ref)
+    return `화면을 연 뒤 예전 인트라넷 자료가 바뀌었습니다(${dumpWhen(target.ref)}). 화면을 새로 고쳐 시각을 확인하고 다시 예약하세요.`;
   // 멈춤(broken)에서 다시 예약하면 from_broken 칸에 적는다: 취소하거나 바꾸기 전에 실패해도 다시 멈춤으로 돌아가 저장을 계속 막는다
   const fromBroken = cur.status === "broken";
   const n = await moveCutover(cur.status, {
     status: "requested",
     from_broken: fromBroken ? 1 : 0,
-    dump_ref: st.imported_ref,
+    dump_ref: target.ref,
     message: fromBroken ? cur.message : null, // 왜 멈췄는지는 그대로 보여 준다
     requested_by: by.neo_id,
     requested_name: by.neo_name ?? null,

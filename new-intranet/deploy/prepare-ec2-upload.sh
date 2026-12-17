@@ -18,9 +18,9 @@ ME="$(gcloud config get-value account 2>/dev/null)"
 gcloud config set project "$PROJECT_ID" >/dev/null
 echo "■ 준비 중 (1~2분)"
 gcloud services enable storage.googleapis.com iamcredentials.googleapis.com iam.googleapis.com >/dev/null
-gcloud storage buckets describe "$BUCKET" >/dev/null 2>&1 \
+gexists gcloud storage buckets describe "$BUCKET" \
   || gcloud storage buckets create "$BUCKET" --location="$REGION" --uniform-bucket-level-access >/dev/null
-gcloud iam service-accounts describe "$SA" >/dev/null 2>&1 \
+gexists gcloud iam service-accounts describe "$SA" \
   || gcloud iam service-accounts create "$SA_NAME" --display-name="인트라넷 덤프 업로드용" >/dev/null
 for ROLE in roles/storage.objectCreator roles/storage.objectViewer; do
   gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$SA" --role="$ROLE" --condition=None >/dev/null

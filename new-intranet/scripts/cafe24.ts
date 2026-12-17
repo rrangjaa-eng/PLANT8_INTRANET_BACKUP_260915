@@ -3,9 +3,10 @@
  *
  * 넣었는지는 app_cafe24_row(sql/019) 기록으로만 판단한다(G5-04). 기록이 있으면 파일을 읽지도 실행하지도 않는다.
  *   - 넣으면: 파일이 쓴 번호(@base_* + 파일 안 번호)를 그대로 기록하고, 파일 끝 확인표가 모두 '일치'여야 한다.
+ *     어긋난 항목은 app_cafe24_check(sql/022)에 적어 두고, 그 뒤 회차마다 결과에 실어 화면에 경고로 보인다(한 번만 알리고 지나가지 않게, 재점검 R-02).
  *   - 기록 없이 이미 들어 있으면(이 기록표가 생기기 전에 넣은 DB): 파일 안 자료와 견주어 번호를 찾아 기록한다.
  *     그 뒤 새 인트라넷에서 고친 줄이 있을 수 있어 확인표는 알리기만 한다.
- *   - 옛 표를 통째로 바꾼 뒤(전환·setup-gcp 다시 올리기)는 replaced 로 부른다: 기록을 비우고 다시 넣는다.
+ *   - 옛 표를 통째로 바꾼 뒤(전환)는 replaced 로 부른다: 기록을 비우고 다시 넣는다.
  *     이때 구버전 페이먼트에 붙은 기록(KEEP_OLD_ON_CUTOVER)은 새 번호로 옮긴다(G3-01).
  *
  * 파일에 업체 계좌가 들어 있어 저장소와 운영 이미지에 두지 않는다.
@@ -32,7 +33,7 @@ export function checkCafe24(sql: string) {
   if (got !== CAFE24_SHA256) throw new Error(`구버전 자료 파일(${CAFE24_OBJECT})의 내용 지문이 다릅니다(${got.slice(0, 12)}…). deploy/upload-cafe24.sh로 다시 올려 주세요`);
 }
 
-type Check = { 항목: string; 기대: string | number; 실제: string | number; 판정: string };
+export type Check = { 항목: string; 기대: string | number; 실제: string | number; 판정: string };
 
 /**
  * 자료 파일의 임시 표와 이 DB의 표. base 는 파일이 넣을 때 쓴 번호 시작값(세션 변수), 없으면 파일 번호 그대로.
@@ -111,6 +112,7 @@ export async function parkCafe24Keep(c: mysql.Connection) {
     for (const table of KEEP_OLD_ON_CUTOVER)
       await c.query(`UPDATE ${table} x JOIN app_cafe24_row r ON r.tbl = '${PAY}' AND r.num = x.pay_num SET x.pay_num = -r.k`);
     await c.query("DELETE FROM app_cafe24_row");
+    await c.query("DELETE FROM app_cafe24_check");
     await c.commit();
   } catch (e) {
     await c.rollback();
@@ -125,25 +127,48 @@ export async function restoreCafe24Keep(c: mysql.Connection) {
   }
 }
 
+/** 구버전 자료를 넣은 결과. mismatch: 넣을 때 확인표에서 어긋난 항목(없으면 null). 다시 넣기 전까지 매번 같은 값을 돌려준다 */
+export type Cafe24Result = { state: "none" } | { state: "ok"; mismatch: string | null };
+
+const mismatchText = (rows: { item: string; expected: string | null; actual: string | null }[]) =>
+  rows.length ? `구버전 자료 확인 불일치: ${rows.map((x) => `${x.item} 기대 ${x.expected ?? ""} 실제 ${x.actual ?? ""}`).join(" / ")}` : null;
+
+/** 넣을 때 확인표에서 어긋난 항목을 적는다(전에 적은 것은 지운다). 넣은 트랜잭션 안에서 부른다 */
+export async function saveCafe24Check(c: mysql.Connection, bad: Check[]) {
+  await c.query("DELETE FROM app_cafe24_check");
+  for (const x of bad)
+    await c.query("INSERT INTO app_cafe24_check (item, expected, actual, noted_at) VALUES (?, ?, ?, NOW())", [
+      String(x.항목).slice(0, 100), String(x.기대).slice(0, 100), String(x.실제).slice(0, 100),
+    ]);
+}
+
+/** 적어 둔 확인 불일치 (없으면 null) */
+export async function cafe24Mismatch(c: mysql.Connection): Promise<string | null> {
+  const [rows] = await c.query("SELECT item, expected, actual FROM app_cafe24_check ORDER BY item");
+  return mismatchText(rows as { item: string; expected: string | null; actual: string | null }[]);
+}
+
 /**
- * 구버전 자료를 넣고 기록한다. 기록이 이미 있으면(replaced 가 아니면) 아무것도 하지 않고 "ok".
+ * 구버전 자료를 넣고 기록한다. 기록이 이미 있으면(replaced 가 아니면) 파일은 열지 않고, 넣을 때 적어 둔 확인 불일치만 돌려준다.
  * load 는 파일이 필요할 때만 부른다. null 이면(파일을 못 찾음) "none".
+ * 확인표가 어긋나도 넣은 자료와 번호 기록은 남긴다(되돌리면 다음 회차가 또 넣는다). 어긋남은 mismatch 로 돌려주고 app_cafe24_check 에 남긴다.
  */
 export async function applyCafe24(
   load: () => Promise<string | null>,
   log: (m: string) => void = console.log,
   opts: { replaced?: boolean } = {},
-): Promise<"none" | "ok"> {
+): Promise<Cafe24Result> {
   const c = await connect();
   try {
     if (!opts.replaced && (await cafe24Recorded(c))) {
-      log("구버전 자료: 이미 넣고 번호를 기록해 두어 건너뜁니다");
-      return "ok";
+      const mismatch = await cafe24Mismatch(c);
+      log(`구버전 자료: 이미 넣고 번호를 기록해 두어 건너뜁니다${mismatch ? ` (넣을 때 ${mismatch})` : ""}`);
+      return { state: "ok", mismatch };
     }
     const sql = await load();
     if (sql === null) {
       log(`구버전 자료 파일(${CAFE24_OBJECT})이 없어 건너뜁니다`);
-      return "none";
+      return { state: "none" };
     }
     checkCafe24(sql);
     if (opts.replaced) await parkCafe24Keep(c);
@@ -161,11 +186,15 @@ export async function applyCafe24(
     await c.beginTransaction();
     await recordCafe24(c, inserted);
     await restoreCafe24Keep(c);
+    // 방금 넣은 자료는 확인표와 같아야 한다: 어긋남을 적어 두고 다음 회차부터도 알린다.
+    // 이미 있던 자료는 그 뒤 화면에서 고쳤을 수 있어 알리기만 하고 적지 않는다
+    if (inserted) await saveCafe24Check(c, bad);
     await c.commit();
     log(`구버전 자료 번호 기록: ${(await num(c, "SELECT COUNT(*) n FROM app_cafe24_row")).toLocaleString("en-US")}줄`);
-    // 방금 넣은 자료는 확인표와 같아야 한다. 이미 있던 자료는 그 뒤 화면에서 고쳤을 수 있어 알리기만 한다
-    if (bad.length && inserted) throw new Error(`구버전 자료 확인 불일치: ${bad.map((x) => `${x.항목} 기대 ${x.기대} 실제 ${x.실제}`).join(" / ")}`);
-    return "ok";
+    if (bad.length && !inserted) log(`구버전 자료(이미 들어 있던 것) 확인표와 다른 항목: ${bad.map((x) => `${x.항목} 기대 ${x.기대} 실제 ${x.실제}`).join(" / ")}`);
+    const mismatch = inserted ? await cafe24Mismatch(c) : null;
+    if (mismatch) log(mismatch);
+    return { state: "ok", mismatch };
   } finally {
     await c.end().catch(() => {});
   }
@@ -179,7 +208,9 @@ if (argv.includes("--manual")) {
     console.error(`[cafe24] 자료 파일 경로를 CAFE24_SQL로 주세요(버킷 ${CAFE24_OBJECT}에서 받은 파일). 지금 값: ${file ?? "없음"}`);
     process.exit(1);
   }
-  applyCafe24(async () => fs.readFileSync(file, "utf8"), console.log, { replaced: argv.includes("--replaced") }).catch((e) => {
+  applyCafe24(async () => fs.readFileSync(file, "utf8"), console.log, { replaced: argv.includes("--replaced") }).then((r) => {
+    if (r.state === "ok" && r.mismatch) process.exit(1);
+  }).catch((e) => {
     console.error(`[cafe24] 실패: ${e instanceof Error ? e.message : e}`);
     process.exit(1);
   });

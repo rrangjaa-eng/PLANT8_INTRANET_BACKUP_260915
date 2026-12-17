@@ -29,17 +29,33 @@ export async function syncPartnerAccounts(): Promise<number> {
      WHERE A.partner_num IS NULL OR NOT (COALESCE(A.raw, '') <=> COALESCE(P.account_number, ''))`,
   );
   const now = nowKst();
-  for (const p of todo) {
-    const x = splitOf(p.account_number);
-    await exec(
-      `INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at) VALUES (?,?,?,?,?,?,?,?) AS new_row
-       ON DUPLICATE KEY UPDATE bank=new_row.bank, account_no=new_row.account_no, holder=new_row.holder, raw=new_row.raw, sure=new_row.sure, note=new_row.note, updated_at=new_row.updated_at`,
-      [p.num, x.bank, x.account_no, x.holder, p.account_number ?? "", x.sure, x.note, now],
-    );
-  }
+  let n = 0;
+  for (const p of todo) if (await splitIfUnchanged(p.num, p.account_number, now)) n++;
   // 지워진 업체의 나눈 값은 치운다
   if (todo.length) await exec("DELETE A FROM app_partner_account A LEFT JOIN fone_partners P ON P.num = A.partner_num WHERE P.num IS NULL");
-  return todo.length;
+  return n;
+}
+
+/**
+ * 읽어 둔 옛 칸(readRaw)으로 나눈 값을 적는다. 단, 쓰는 문장 안에서 다시 보아 옛 칸이 아직 그 값이고 나눈 값이 낡았을 때만 쓴다(X-09).
+ * 목록을 읽은 뒤 직원이 업체 계좌를 고쳤으면(savePartnerAccount: 옛 칸과 나눈 값을 함께 바꿈) 쓰지 않는다.
+ * 읽고 나서 따로 쓰면 그 사이 직원이 저장한 값을 읽은 옛 값으로 덮는다. 썼으면 true.
+ */
+export async function splitIfUnchanged(partnerNum: number, readRaw: string | null, now = nowKst(), db: Db = pool()): Promise<boolean> {
+  const x = splitOf(readRaw);
+  const r = await exec(
+    `INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at)
+     SELECT * FROM (
+       SELECT P.num, ? bank, ? account_no, ? holder, ? raw, ? sure, ? note, ? updated_at
+       FROM fone_partners P LEFT JOIN app_partner_account A ON A.partner_num = P.num
+       WHERE P.num = ? AND COALESCE(P.account_number, '') <=> ?
+         AND (A.partner_num IS NULL OR NOT (COALESCE(A.raw, '') <=> COALESCE(P.account_number, '')))
+     ) AS x
+     ON DUPLICATE KEY UPDATE bank=x.bank, account_no=x.account_no, holder=x.holder, raw=x.raw, sure=x.sure, note=x.note, updated_at=x.updated_at`,
+    [x.bank, x.account_no, x.holder, readRaw ?? "", x.sure, x.note, now, partnerNum, readRaw ?? ""],
+    db,
+  );
+  return r.affectedRows > 0;
 }
 
 /**

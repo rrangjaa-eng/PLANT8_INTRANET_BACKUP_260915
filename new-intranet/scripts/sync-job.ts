@@ -6,8 +6,9 @@
  *      새 인트라넷에서 입력한 자료와 구버전(cafe24) 자료는 지우지 않는다
  *   4) 예전 인트라넷에서 새로 생겼거나 비밀번호가 바뀐 직원만 해시를 다시 만든다
  *   5) 이번 덤프를 다음 회차의 기준(<DB>_aws)으로 올리고 "반영함"으로 적는다
- *   6) 구버전(cafe24) 2025·2026 자료의 번호 기록(app_cafe24_row)이 없으면 넣거나 기록한다 (버킷 cafe24/import.sql.keep을 scripts/cafe24.ts로.
- *      기록이 있으면 파일을 읽지 않는다)
+ *   0) 맨 먼저, 구버전(cafe24) 2025·2026 자료의 번호 기록(app_cafe24_row)이 없으면 넣거나 기록한다 (버킷 cafe24/import.sql.keep을 scripts/cafe24.ts로.
+ *      기록이 있으면 파일을 읽지 않는다). 3)의 중복 의심 찾기가 이 기록으로 구버전 자료와 새 입력을 가르므로 반드시 합치기 전에 한다(재점검 R-24).
+ *      기록을 갖추지 못한 회차는 출처를 보는 일(중복 의심·지운 구버전 프로젝트 기억 정리)을 건너뛴다.
  * 안전장치:
  *   - 이미 반영한 것보다 오래된 덤프로는 되돌리지 않는다
  *   - 한 번에 한 회차만 돈다(DB 이름표 잠금). 전환이 20분 넘게 걸려 다음 회차가 겹쳐도 뒤 회차는 그냥 끝난다
@@ -25,7 +26,7 @@ import { setPassword } from "../src/lib/repo/members";
 import { syncPartnerAccounts } from "../src/lib/repo/accounts";
 import { normalizeLegacyValues } from "../src/lib/legacyNormalize";
 import { cateOffOrphanSql, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects, zeroDatesToNull } from "./syncMerge";
-import { applyCafe24, CAFE24_OBJECT, checkCafe24 } from "./cafe24";
+import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, recordCutoverDone, takeCutover } from "../src/lib/cutover";
 import { dumpWhen } from "../src/lib/syncDump";
 
@@ -39,7 +40,9 @@ const SQLADMIN = process.env.SQLADMIN_BASE || "https://sqladmin.googleapis.com";
 const METADATA = process.env.METADATA_BASE || "http://metadata.google.internal";
 const log = (m: string) => console.log(`[sync] ${m}`);
 // 구버전(cafe24) 자료 파일이 버킷에 없으면 화면 기록에도 드러낸다(작업 기록에만 남으면 빠진 줄 모름)
-const cafe24Note = (r: "none" | "ok") => (r === "none" ? " · 구버전 자료 파일이 버킷에 없어 확인 못 함(deploy/upload-cafe24.sh)" : "");
+// 넣을 때 확인표가 어긋났으면 고칠 때까지 회차마다 드러낸다(재점검 R-02)
+const cafe24Note = (r: Cafe24Result) =>
+  r.state === "none" ? " · 구버전 자료 파일이 버킷에 없어 확인 못 함(deploy/upload-cafe24.sh)" : r.mismatch ? ` · ${r.mismatch}` : "";
 
 let tokenCache: { v: string; exp: number } | undefined;
 async function token() {
@@ -360,14 +363,17 @@ export function cutoverPick(dumpRef: string | null, d: Pick<Dumps, "all" | "late
 let replaced = false;
 
 async function fullReplace(
-  a: { project: string; bucket: string; instance: string; database: string; ref: string; files: DumpFiles; dumps: Dumps; names: { live: string; base: string; stage: string } },
+  a: { project: string; bucket: string; instance: string; database: string; ref: string; files: DumpFiles; dumps: Dumps; names: { live: string; base: string; stage: string }; resuming: boolean },
 ): Promise<string> {
+  // 바꾸기 전 검사는 읽기만 한다(X-12). 운영 표에 처음 쓰는 일은 아래 백업 뒤다.
   // 구버전(2025·2026) 자료 파일이 없으면 그 자료가 빠진 채 '끝남'이 되므로, 아무것도 바꾸기 전에 멈춘다
   const cafe24 = await readObject(a.bucket, CAFE24_OBJECT);
   if (cafe24 === null) throw new Error(`구버전(2025·2026) 자료 파일(gs://${a.bucket}/${CAFE24_OBJECT})이 없어 전환을 시작하지 않았습니다`);
   checkCafe24(cafe24); // 다른 파일이면 운영 표를 바꾸기 전에 멈춘다
-  // 구버전 자료의 번호 기록이 아직 없으면 바꾸기 전에 먼저 적는다. 기록이 있어야 아래에서 새 인트라넷 자료와 가려 지운다
-  await applyCafe24(async () => cafe24, log);
+  // 구버전 자료의 번호 기록이 있어야 아래에서 새 인트라넷 자료와 가려 지운다. 기록은 회차 첫머리(work)가 적는다.
+  // 멈춘 전환을 다시 하는 때는 앞 회차가 이미 비웠을 수 있다(구버전 페이먼트 기록은 파일 번호로 옮겨 둔 채라 그대로 이어진다)
+  if (!a.resuming && !(await cafe24Recorded()))
+    throw new Error("구버전(2025·2026) 자료의 번호 기록이 없어 전환을 시작하지 않았습니다. 자동 가져오기 기록에서 구버전 자료 오류를 먼저 확인해 주세요");
   // 덤프를 먼저 따로 받아 원본 지문과 견준다. 다르면 운영 DB에는 손대지 않고 멈춘다
   log(`먼저 따로 받아 확인: gs://${a.bucket}/${a.files.dump}`);
   if ((await stageDump(a.project, a.instance, a.bucket, a.files.dump, a.database, a.names.stage)) === "busy")
@@ -431,7 +437,10 @@ async function fullReplace(
   await pool().query(`DROP DATABASE IF EXISTS \`${a.names.base}\``);
   await pool().query(`DROP DATABASE IF EXISTS \`${a.names.stage}\``);
   // 구버전 자료를 다시 넣는다(번호 기록을 새로 하고, 구버전 페이먼트에 붙은 기록을 새 번호로 옮긴다)
-  if ((await applyCafe24(async () => cafe24, log, { replaced: true })) !== "ok") throw new Error("구버전(2025·2026) 자료를 넣지 못했습니다");
+  // 전환 뒤 자료는 마지막 모습이라 확인표가 어긋나면 끝남으로 치지 않는다(다시 예약하면 처음부터 다시 넣고 다시 확인한다)
+  const c24 = await applyCafe24(async () => cafe24, log, { replaced: true });
+  if (c24.state !== "ok") throw new Error("구버전(2025·2026) 자료를 넣지 못했습니다");
+  if (c24.mismatch) throw new Error(c24.mismatch);
   // 새 인트라넷에서 지웠던 예전·구버전 프로젝트를 다시 지우고, 번호가 겹치거나 없는 프로젝트(2027년 번호부터)에 새 번호를 붙인다.
   // 가져오기 기록을 비운 뒤에 해야 「예전 번호 → 새 번호」 기록이 남는다. 구버전 자료를 넣은 뒤에 해야 지웠던 구버전 프로젝트도 다시 지운다
   const settle = await pool().getConnection();
@@ -513,13 +522,21 @@ async function work(project: string, bucket: string, instance: string, database:
   if (cut?.status === "running")
     await finishCutover(false, "지난 전환이 중간에 끊겼습니다. 자료가 일부만 바뀌었을 수 있어 저장을 막아 두었습니다. 다시 예약하면 처음부터 다시 합니다(직전 백업 있음).", true);
   // 반쯤 바뀐 DB에는 바뀐 것만 가져오기를 하지 않는다(다시 예약하면 처음부터 통째로 바꾼다)
-  if ((cut?.status === "running" || cut?.status === "broken") && !forced) return log("전환이 중간에 멈춘 상태라 가져오지 않습니다. 화면에서 다시 예약하세요");
-
+  // 자료를 바꾸다 멈춘 DB(멈춘 전환을 다시 예약한 것 포함)
+  const stopped = cut?.status === "running" || cut?.status === "broken";
+  const halfway = stopped || (cut?.status === "requested" && cut.from_broken === 1);
   const d = await listDumps(bucket);
   const latest = d.latest;
   const last = norm((await readObject(bucket, "state/last-imported.txt")) || "");
-  // 화면이 보여 줄 「지금 반영된 예전 인트라넷 자료」. 올라왔는데 반영 전인 더 새 자료가 있으면 화면이 전환 예약을 받지 않는다
+  // 화면이 보여 줄 「지금 반영된 예전 인트라넷 자료」와 반영 전인 더 새 자료. 전환이 멈춘 동안에도 적는다:
+  // 멈춘 전환은 이 최신 자료로 다시 예약하므로(X-11) 화면이 지금 버킷의 최신 자료를 알아야 한다
   if (!forced) await noteSyncState(last || null, latest && (!last || latest > last) ? latest : null);
+  // 반쯤 바뀐 DB에는 바뀐 것만 가져오기를 하지 않는다(다시 예약하면 처음부터 통째로 바꾼다)
+  if (stopped && !forced) return log("전환이 중간에 멈춘 상태라 가져오지 않습니다. 화면에서 다시 예약하세요");
+
+  // 구버전 자료 번호 기록을 맨 먼저 갖춘다: 아래 합치기의 중복 의심 찾기가 이 기록으로 구버전 자료와 새 입력을 가른다(R-24).
+  // 반쯤 바뀐 DB에는 넣지 않는다(전환이 처음부터 다시 넣는다)
+  const c24: Cafe24Result = halfway ? { state: "ok", mismatch: null } : await applyCafe24(() => readObject(bucket, CAFE24_OBJECT), log);
   // 전환은 예약할 때 화면에 보인 자료(dump_ref)로만 한다(G5-02). 그 뒤 자료가 바뀌었으면 아무것도 바꾸지 않고 실패로 끝낸다
   const taken = forced ? null : await takeCutover();
   let ref = latest;
@@ -545,11 +562,14 @@ async function work(project: string, bucket: string, instance: string, database:
   if (forced || taken) {
     try {
       if (forced) await markCutoverRunning(); // 그동안 화면이 저장을 받지 않게
-      const msg = await fullReplace({ project, bucket, instance, database, ref, files: d.all.get(ref)!, dumps: d, names });
+      const msg = await fullReplace({ project, bucket, instance, database, ref, files: d.all.get(ref)!, dumps: d, names, resuming: halfway });
       if (taken) await finishCutover(true, msg);
       else await recordCutoverDone(msg);
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
+      // 옛 표를 바꾸기 전에 멈췄으면 떠 둔 업체 계좌도 버린다. 남기면 다음 전환이 그 사이 직원이 고친 계좌 대신 이 옛 사본을 되돌린다(X-10).
+      // 멈춘 전환을 다시 하는 중이면 버리지 않는다: 그 사본은 처음 바꾸기 전에 뜬 것이고, 지금 DB는 반쯤 바뀌어 다시 뜰 수 없다
+      if (!replaced && !halfway) await pool().query("DELETE FROM app_partner_account_keep").catch((x) => log(`떠 둔 업체 계좌를 비우지 못함: ${x instanceof Error ? x.message : x}`));
       const where = replaced
         ? "자료를 바꾸기 시작한 뒤에 멈췄습니다. 시험으로 입력한 자료가 일부 또는 전부 지워졌고 구버전 자료가 아직 안 들어갔을 수 있습니다. 입력하지 말고 다시 예약해 주세요. 처음부터 다시 합니다(직전 백업 있음)."
         : "아무것도 바뀌지 않았습니다. 다시 예약할 수 있습니다.";
@@ -561,8 +581,6 @@ async function work(project: string, bucket: string, instance: string, database:
   if (last === ref) {
     // 반영한 덤프는 keep/ 에 한 벌 둔다(예전 인트라넷이 이틀 넘게 바뀌지 않아 sync/ 에서 지워져도 쓸 수 있게)
     await keepDump(bucket, d, last);
-    // 구버전 자료가 빠져 있으면 여기서 채운다
-    const c24 = await applyCafe24(() => readObject(bucket, CAFE24_OBJECT), log);
     await noteSyncCheck(`바뀐 것 없음 (${dumpWhen(last)} 자료까지 반영됨)${cafe24Note(c24)}`);
     return skip(`변경 없음 (마지막: ${last})`);
   }
@@ -613,7 +631,8 @@ async function work(project: string, bucket: string, instance: string, database:
     for (const d of [names.stage, names.base, names.live]) zero += await zeroDatesToNull(conn, d);
     if (zero) log(`빈 날짜(0000-00-00) ${zero}칸을 NULL로 바꿈`);
     await ensureIdBands(conn, names.live, log);
-    const r = await mergeAws(conn, names, log);
+    // 구버전 자료 기록을 갖추지 못했으면(파일 없음) 출처를 보는 일은 건너뛴다. 기록이 비면 구버전 자료를 모두 새 입력으로 본다
+    const r = await mergeAws(conn, names, { originKnown: c24.state === "ok" && (await cafe24Recorded()) }, log);
     for (const id of r.passwordChanged) {
       const [m] = await conn.query("SELECT neo_pass FROM fone_member WHERE neo_id = ? LIMIT 1", [id]);
       const pass = (m as { neo_pass: string | null }[])[0]?.neo_pass;
@@ -644,7 +663,6 @@ async function work(project: string, bucket: string, instance: string, database:
   await noteSyncState(ref, null);
   // 덤프 이름의 시각(UTC, 20261125T094029Z)을 한국 시간으로 바꿔 알린다
   log(`${dumpWhen(ref)} 시점 예전 인트라넷까지 반영했습니다 [${ref.replace(/^sync\/|\.fp\.txt$/g, "")}]`);
-  const c24 = await applyCafe24(() => readObject(bucket, CAFE24_OBJECT), log);
   await noteSyncCheck(`${dumpWhen(ref)} 자료까지 반영함${cafe24Note(c24)}`);
 }
 

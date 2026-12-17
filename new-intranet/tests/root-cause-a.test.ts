@@ -131,7 +131,7 @@ describe("G3-01·G5-04 구버전 자료 출처 기록 (따로 만든 시험 DB)"
       multipleStatements: true,
     });
     const { createTableSql } = await import("@/lib/schema");
-    for (const t of ["app_cafe24_row", "app_payment_calc", "app_payment_sign"]) await c.query(createTableSql(t, T));
+    for (const t of ["app_cafe24_row", "app_cafe24_check", "app_payment_calc", "app_payment_sign"]) await c.query(createTableSql(t, T));
     await c.query(`
       CREATE TABLE fone_project (pro_num INT PRIMARY KEY, project_name VARCHAR(50));
       CREATE TABLE QUOTATION_PAYMENT (num INT PRIMARY KEY, pro_num INT, app_date DATETIME);
@@ -194,6 +194,20 @@ describe("G3-01·G5-04 구버전 자료 출처 기록 (따로 만든 시험 DB)"
     await c!.query("DELETE FROM app_cafe24_row; UPDATE QUOTATION_PAYMENT SET app_date = '2026-05-05' WHERE num = 1000102");
     await expect(recordCafe24(c!, false)).rejects.toThrow(/다른 자료/);
     expect(await nums("SELECT COUNT(*) n FROM app_cafe24_row WHERE tbl = 'QUOTATION_PAYMENT'")).toEqual([0]);
+  });
+
+  it("넣을 때 확인표가 어긋나면 적어 두고, 다시 넣기(전환) 전까지 회차마다 같은 경고를 돌려준다 (재점검 R-02)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { saveCafe24Check, cafe24Mismatch, parkCafe24Keep } = await import("../scripts/cafe24");
+    expect(await cafe24Mismatch(c!)).toBeNull();
+    await saveCafe24Check(c!, [{ 항목: "페이먼트 건수", 기대: 3, 실제: 2, 판정: "다름" }]);
+    const first = await cafe24Mismatch(c!);
+    expect(first).toBe("구버전 자료 확인 불일치: 페이먼트 건수 기대 3 실제 2");
+    // 다음 회차(기록이 있어 파일을 열지 않음)도 같은 경고
+    expect(await cafe24Mismatch(c!)).toBe(first);
+    // 다시 넣을 때(전환) 비우고 그때 확인표로 다시 적는다
+    await parkCafe24Keep(c!);
+    expect(await cafe24Mismatch(c!)).toBeNull();
   });
 });
 

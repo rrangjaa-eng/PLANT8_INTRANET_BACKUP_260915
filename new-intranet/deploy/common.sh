@@ -32,3 +32,16 @@ deploy_job() {
     --set-secrets="DB_PASSWORD=intranet-db-pass:latest" \
     --service-account="$JOB_SA" --max-retries=0 --task-timeout=60m --memory=512Mi --quiet "$@"
 }
+
+# 있는가 묻기(X-13): `gcloud ... describe` 를 돌려 있으면 0, 정말 없으면(NOT_FOUND) 1을 돌려준다.
+# 권한·네트워크처럼 조회 자체가 실패하면 「없음」으로 넘겨짚지 않고 멈춘다(없다고 보고 새로 만들면 토큰이 바뀌거나 운영 DB를 덮는다).
+#   예) if gexists gcloud secrets describe intranet-sync-upload-token; then ...
+# 자동 배포(.github/workflows/deploy-intranet.yml)의 작업 조회도 같은 규칙이다.
+gexists() {
+  local out
+  if out="$("$@" 2>&1 >/dev/null)"; then return 0; fi
+  if printf '%s' "$out" | grep -qiE "NOT_FOUND|could not be found|cannot find|does not exist"; then return 1; fi
+  printf '%s\n' "$out" >&2
+  echo "확인하지 못했습니다: $*  (권한·네트워크 문제일 수 있습니다. 아무것도 새로 만들지 않고 멈춥니다)" >&2
+  exit 1
+}

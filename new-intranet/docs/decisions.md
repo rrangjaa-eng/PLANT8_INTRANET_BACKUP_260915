@@ -200,3 +200,10 @@
 | 2026-12-17 | G7-04 | 화면 CSS에 같은 칸 규칙을 두 번 적지 않는다(덮어쓰기 대신 원래 규칙을 고침) | src/app/globals.css |
 | 2026-12-17 | 검토 12-17 | 「떠날까요?」 보호는 저장을 눌렀을 때가 아니라 저장이 오류 없이 끝났을 때 적던 내용 표시를 지운다. 오류로 돌아오거나 되살려 채운 폼은 계속 묻는다 | src/components/InputGuard.tsx, src/components/ActionForm.tsx, src/components/FormKeeper.tsx |
 | 2026-12-17 | 업로드 토큰 | `setup-sync.sh`를 다시 돌려도 업로드 토큰을 바꾸지 않는다(바꾸면 EC2 올리기가 401로 막힘, 12-17 실제로 생김). 바꿀 때만 `ROTATE_TOKEN=1` | deploy/setup-sync.sh |
+| 2026-12-17 | R-24 | 가져오기는 구버전 자료 기록(`app_cafe24_row`)을 합치기 전에 갖춘다. 갖추지 못한 회차는 출처를 보는 일(중복 의심·지운 구버전 프로젝트 기억 정리)을 건너뛴다. 새 인트라넷에서 만든 줄이 아닌 것에 붙은 「중복의심」은 매 회차 지운다(사용자 선택: 자동으로 지우기) | scripts/sync-job.ts, scripts/syncMerge.ts |
+| 2026-12-17 | R-24 | 지급일(행사일)이 둘 다 비었으면 같은 프로젝트(같은 클라이언트)일 때만 중복 의심(사용자 선택) | scripts/syncMerge.ts markDuplicates |
+| 2026-12-17 | R-02 | 구버전 자료 확인표 어긋남은 `app_cafe24_check`에 적고 다시 넣을 때까지 회차마다 경고. 가져오기는 멈추지 않음(가정, 보고서에 밝힘) | scripts/cafe24.ts, sql/022_cafe24_check.sql |
+| 2026-12-17 | R-03 | `setup-gcp.sh`의 `REIMPORT=1`을 없앤다. 이미 있는 DB를 덤프로 다시 덮는 길은 전환 하나(사용자 선택) | deploy/setup-gcp.sh |
+| 2026-12-17 | R-28·X-03·X-08 | 프로젝트 승인 네 칸은 묶음, 페이먼트 결재 묶음과 견적 줄 상태는 짝으로 가져온다 | scripts/syncMerge.ts |
+| 2026-12-17 | X-11 | 멈춘 전환을 다시 예약할 때는 그때 버킷의 가장 새 자료로 한다(가정, 보고서에 밝힘) | src/lib/cutover.ts cutoverRef |
+| 2026-12-17 | X-13·X-14 | 배포 스크립트의 「있는가」는 없음·조회 실패를 가린다(`gexists`). 자동 배포는 가져오기 작업을 갱신한 뒤에 접속을 넘긴다 | deploy/common.sh, .github/workflows/deploy-intranet.yml |
