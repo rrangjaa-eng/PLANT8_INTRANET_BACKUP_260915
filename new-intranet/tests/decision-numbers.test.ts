@@ -87,6 +87,20 @@ describe("README는 규칙을 다시 적지 않고 기록·코드를 가리킨�
     expect({ noFile, noTable }).toEqual({ noFile: [], noTable: [] });
   });
 
+  // README가 시키는 명령이 지금 코드에 있다: 없어진 파일·옵션을 따라 하지 않게 (다른 분야 C-08: 없어진 손 비우기 안내가 남아 있었다)
+  it("README가 가리키는 스크립트 파일과 그 옵션이 있다", () => {
+    const missing: string[] = [];
+    for (const m of readme.matchAll(/\b((?:deploy|scripts)\/[\w.-]+\.(?:sh|ts))((?:\s+--[\w-]+)*)/g)) {
+      const file = path.join(ROOT, m[1]);
+      if (!fs.existsSync(file)) { missing.push(m[1]); continue; }
+      const body = fs.readFileSync(file, "utf8");
+      for (const flag of m[2].match(/--[\w-]+/g) ?? []) if (!body.includes(flag)) missing.push(`${m[1]} ${flag}`);
+    }
+    const migrate = fs.readFileSync(path.join(ROOT, "scripts/migrate.ts"), "utf8");
+    for (const m of readme.matchAll(/npm run db:migrate -- (--[\w-]+)/g)) if (!migrate.includes(m[1])) missing.push(`db:migrate ${m[1]}`);
+    expect(missing).toEqual([]);
+  });
+
   it("표·파일 개수처럼 코드가 늘면 낡는 숫자를 적지 않는다", () => {
     expect(readme.match(/(?:표|파일|시험)[^\n。.]{0,20}?\d+\s*개/g) ?? []).toEqual([]);
   });

@@ -64,6 +64,7 @@ const ACTIONS: Record<string, Level> = {
   "payments/actions savePaymentAction": "User",
   "payments/actions decidePayment": "User",
   "payments/actions removePayment": "User",
+  "payments/actions notePaymentPrint": "User", // 인쇄 열람 기록(볼 수 있는 페이먼트만, 다른 분야 V-03)
   "payments/actions savePayDue": "AdminTeam(안에서)", // 지급예정일은 관리팀만
   "profile/actions saveProfile": "AdminTeam",
   "projects/actions saveProject": "User",

@@ -21,7 +21,7 @@ import zlib from "node:zlib";
 import mysql from "mysql2/promise";
 import { connectionOptions, pool, nowKst, tx, type Db } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
-import { widenOldColumns } from "../src/lib/schema";
+import { fitOldTables } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
 import { syncPartnerAccounts } from "../src/lib/repo/accounts";
 import { normalizeLegacyValues } from "../src/lib/legacyNormalize";
@@ -454,8 +454,8 @@ async function fullReplace(
     replaced = false;
     throw new Error("Cloud SQL에서 다른 작업이 진행 중입니다. 잠시 뒤 다시 실행하세요");
   }
-  // 옛 표는 덤프의 원래 폭으로 돌아왔다. 새 표(app_*)는 그대로라 다시 만들 것은 없고, 넓혀 쓰는 옛 칸만 다시 맞춘다
-  await widenOldColumns(pool(), log);
+  // 옛 표는 덤프의 원래 모양으로 돌아왔다. 새 표(app_*)는 그대로라 다시 만들 것은 없고, 옛 표에 더한 것(넓힌 칸·색인)만 다시 맞춘다
+  await fitOldTables(pool(), log);
   const source = norm((await readObject(a.bucket, a.files.fp)) || "");
   const target = norm(await fingerprint());
   if (source !== target) {
@@ -758,7 +758,7 @@ async function work(project: string, bucket: string, instance: string, database:
         (r.differing || r.missing ? ` · 이 시스템에서 고쳐 예전과 다른 줄 ${r.differing}, 지운 줄 ${r.missing}` : " · 예전 인트라넷과 같은 내용"),
     );
     log(
-      `반영: 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}, 비밀번호 ${r.passwordChanged.length}명` +
+      `반영: 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}, 비밀번호 ${r.passwordChanged.length}명, 잠근 시간 ${r.lockedSec}초` +
         (r.conflicts ? `, 확인 필요 ${r.conflicts}건(app_sync_log)` : "") +
         (r.duplicates ? `, 양쪽 입력 의심 ${r.duplicates}건` : ""),
     );

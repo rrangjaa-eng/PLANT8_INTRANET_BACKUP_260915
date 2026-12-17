@@ -57,6 +57,7 @@ vi.mock("@/lib/settings", async (orig) => {
 
 import { exec, one, pool, rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
+import { dropClient, makeClient } from "./clientFixture";
 import { ADMIN_SUBTEAM, type Member } from "@/lib/roles";
 import { adminTeamSql, activeSql } from "@/lib/roleSql";
 import { getMemberById, insertMember, MEMBER_VER, passwordMatches, PROFILE_VER } from "@/lib/repo/members";
@@ -102,6 +103,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   if (up) await clean();
+  if (up) await dropClient("__c");
   await pool().end();
 });
 beforeEach(() => {
@@ -302,6 +304,7 @@ describe("반려 메일 (팀장 반려 서버 동작)", () => {
     await exec("DELETE FROM fone_partners WHERE company = ?", [CO]);
     const r = await exec("INSERT INTO fone_partners (company, contact_name) VALUES (?, '담당')", [CO]);
     await savePartnerAccount(Number((r as { insertId: number }).insertId), { bank: "KB국민은행", account: "111-22-555", holder: "메일업체" });
+    await makeClient("__c", "메일고객");
     proNum = (await insertProject(
       { client: "__c", client_kor: "메일고객", client_name: "", team: "기획실", subteam: TEAM, project_quotation: 0, start_date: "2026.12.20", end_date: "",
         project_place: "", project_target: "", project_name: "__반려메일", po_gbn: "N", po_number: "", description: "", common_project: "team" },
@@ -323,7 +326,7 @@ describe("반려 메일 (팀장 반려 서버 동작)", () => {
 
   /** 직원이 승인요청한 페이먼트 하나를 만들어, 팀장이 화면에서 반려한다 */
   async function rejectOne(): Promise<{ msg?: string; error?: string; num: number }> {
-    const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id);
+    const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id, pool());
     const num = await savePayment({
       existing: undefined, proNum, lineNums: [l], writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: CO, request: () => requestTransition(staff, lead.neo_id),
       input: { pay_money: "100,000", tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: "반려 메일 시험" },

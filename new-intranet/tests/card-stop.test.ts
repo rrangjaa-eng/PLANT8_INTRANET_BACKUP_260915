@@ -62,7 +62,7 @@ describe("보유 법인카드 사용 중지 (로컬 DB)", () => {
     expect(asc.length).toBe(base);
     expect(Number(desc[0].stopped)).toBe(1);
     expect(Number(asc[asc.length - 1].stopped)).toBe(1);
-    await deleteCard(id);
+    expect(await deleteCard(id, async () => "")).toBe(true);
     expect(await getCard(id)).toBeUndefined();
     expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_card_off WHERE card_id = ?", [id]))?.n)).toBe(0);
   });

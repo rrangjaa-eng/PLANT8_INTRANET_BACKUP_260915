@@ -3,7 +3,10 @@ import { savesBlocked } from "./cutover";
 import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { exec, nowKst } from "./db";
+import { exec, nowKst, one } from "./db";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
+import { DuplicateSubmit, OnceMisuse, holdToken, onceMode, unusedToken, withOnceSlot, writtenToken } from "./once";
 import { FormError, stripMsg, withMsg } from "./form";
 
 /** 저장 동작이 실패했을 때 돌아갈 곳: 폼이 있던 화면(주소 그대로) */
@@ -50,6 +53,9 @@ export function dbMessage(e: unknown, refilled = true): string {
     case 1452:
       return "가리키는 자료가 그사이 지워져 저장하지 못했습니다. 화면을 새로 불러와 다시 골라 주세요.";
   }
+  // 한 질의 한도(db.DB_LIMITS.queryMs)를 넘긴 때: 그 연결은 버리고, 트랜잭션은 DB가 되돌린다(다른 분야 O-06)
+  if (d.code === "PROTOCOL_SEQUENCE_TIMEOUT")
+    return `데이터베이스가 너무 오래 답하지 않아 멈췄습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
   if (["ECONNREFUSED", "PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "ENOENT", "EPIPE"].includes(d.code ?? ""))
     return `데이터베이스 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
   return "저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요. 계속되면 관리자에게 알려 주세요.";
@@ -64,26 +70,36 @@ const SKIP = new Set(["pass", "neo_pass", "current", "next", "next2"]);
  * 폼이 있던 화면으로 돌아가 한글 안내를 보여 준다. (입력값은 FormKeeper가 다시 채운다)
  */
 export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects", opts: { duringCutover?: boolean } = {}): Promise<T> {
-  try {
-    // 전환이 예약됐거나 진행 중이면 저장을 받지 않는다(저장해도 전환 때 사라진다). 로그인·예약 취소만 예외
-    if (!opts.duringCutover) {
-      const blocked = await savesBlocked();
-      if (blocked) throw new FormError(blocked);
+  return withOnceSlot("run", async () => {
+    try {
+      // 전환이 예약됐거나 진행 중이면 저장을 받지 않는다(저장해도 전환 때 사라진다). 로그인·예약 취소만 예외
+      if (!opts.duringCutover) {
+        const blocked = await savesBlocked();
+        if (blocked) throw new FormError(blocked);
+      }
+      if (fd)
+        for (const [k, v] of fd.entries())
+          if (typeof v === "string" && !SKIP.has(k) && !k.startsWith("$") && ASTRAL.test(v))
+            throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
+      const out = await fn();
+      onceLeftover();
+      return out;
+    } catch (e) {
+      if (isRedirectError(e)) {
+        onceLeftover();
+        // 만든 뒤 옮겨 가는 주소를 표에 적어 둔다: 같은 표가 다시 오면 그 화면으로 보낸다(firstTime)
+        await noteMade(getURLFromRedirectError(e));
+      }
+      unstable_rethrow(e);
+      if (e instanceof OnceMisuse) throw e;
+      // 저장이 실패하면 한 번용 표도 그 트랜잭션과 함께 되돌아갔다(once.ts). 같은 화면에서 고쳐 다시 누를 수 있다
+      const back = await comingFrom(fallback);
+      if (e instanceof DuplicateSubmit) redirect(await againTo(e.token, back));
+      if (e instanceof FormError) redirect(withMsg(back, e.message, "error"));
+      console.error("[action]", e);
+      redirect(withMsg(back, dbMessage(e), "error"));
     }
-    if (fd)
-      for (const [k, v] of fd.entries())
-        if (typeof v === "string" && !SKIP.has(k) && !k.startsWith("$") && ASTRAL.test(v))
-          throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
-    return await fn();
-  } catch (e) {
-    unstable_rethrow(e);
-    // 저장이 실패했으면 한 번용 표를 돌려놓는다. 같은 화면에서 고쳐 다시 누를 수 있어야 한다(「이미 등록」이라고 답하지 않게)
-    if (fd) await release(fd);
-    const back = await comingFrom(fallback);
-    if (e instanceof FormError) redirect(withMsg(back, e.message, "error"));
-    console.error("[action]", e);
-    redirect(withMsg(back, dbMessage(e), "error"));
-  }
+  });
 }
 
 /**
@@ -92,18 +108,24 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
  */
 export type Reply = { ok: boolean; msg: string; ver?: string };
 export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
-  try {
-    const blocked = await savesBlocked();
-    if (blocked) throw new FormError(blocked);
-    if (values.some((v) => typeof v === "string" && ASTRAL.test(v)))
-      throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
-    return await fn();
-  } catch (e) {
-    unstable_rethrow(e);
-    if (e instanceof FormError) return { ok: false, msg: e.message };
-    console.error("[action]", e);
-    return { ok: false, msg: dbMessage(e, false) };
-  }
+  return withOnceSlot("reply", async () => {
+    try {
+      const blocked = await savesBlocked();
+      if (blocked) throw new FormError(blocked);
+      if (values.some((v) => typeof v === "string" && ASTRAL.test(v)))
+        throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
+      const out = await fn();
+      onceLeftover();
+      return out;
+    } catch (e) {
+      unstable_rethrow(e);
+      if (e instanceof OnceMisuse) throw e;
+      if (e instanceof DuplicateSubmit) return { ok: true, msg: AGAIN };
+      if (e instanceof FormError) return { ok: false, msg: e.message };
+      console.error("[action]", e);
+      return { ok: false, msg: dbMessage(e, false) };
+    }
+  });
 }
 
 /* ───── 같은 등록이 두 번 들어오는 것 막기 (연타·두 번 전송) ───── */
@@ -111,22 +133,12 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
 /** 폼에 숨겨 넣는 한 번용 표 */
 export const newOnce = () => randomUUID();
 
-/** 이번 요청이 차지한 한 번용 표. 저장이 실패하면 run 이 이 표만 지운다(앞서 성공한 전송의 표는 건드리지 않는다) */
-const claimed = new WeakMap<FormData, string>();
-async function release(fd: FormData) {
-  const t = claimed.get(fd);
-  if (!t) return;
-  claimed.delete(fd);
-  try {
-    await exec("DELETE FROM app_submit_token WHERE token = ?", [t]);
-  } catch (e) {
-    console.error("[once]", e);
-  }
-}
+/** 같은 표가 두 번 왔을 때의 안내(첫 전송은 저장됨) */
+const AGAIN = "이미 저장되었습니다. 저장이 두 번 전송되어 한 번만 저장했습니다.";
 
 /**
  * 두 번 눌림 방지 표의 지난 줄 정리. 표는 화면을 연 뒤 저장할 때까지만 쓰이므로 이틀 지난 것은 지운다.
- * 새 표를 적을 때마다 같이 지운다: 확률로 가끔 지우지 않고(G7-02), 가져오기 작업에 맡기지도 않는다(전환 뒤 작업을 멈춰도 표가 쌓이지 않게).
+ * 새 표를 맡길 때마다 같이 지운다: 확률로 가끔 지우지 않고(G7-02), 가져오기 작업에 맡기지도 않는다(전환 뒤 작업을 멈춰도 표가 쌓이지 않게).
  * 지난 줄은 created_at 색인으로 찾으므로 보통 0줄이고 가볍다. 정리가 실패해도 저장은 막지 않는다(기록만 남김).
  */
 async function pruneOnceTokens() {
@@ -137,22 +149,49 @@ async function pruneOnceTokens() {
   }
 }
 
+/** 표를 맡겼는데 어떤 트랜잭션도 가져가지 않았다: 만드는 저장이 트랜잭션(db.tx)을 쓰지 않는 것이라 두 번 저장을 못 막는다 */
+function onceLeftover() {
+  const t = unusedToken();
+  if (!t) return;
+  const msg = "[once] firstTime 을 불렀지만 만드는 저장이 db.tx 를 쓰지 않아 표가 적히지 않았다";
+  if (process.env.NODE_ENV === "test") throw new OnceMisuse(msg);
+  console.error(msg);
+}
+
+/** 이번 요청에서 적힌 표에 만든 자료로 가는 주소를 적는다(안내 문구는 뗀다) */
+async function noteMade(url: string) {
+  const t = writtenToken();
+  if (!t || !url.startsWith("/")) return;
+  try {
+    await exec("UPDATE app_submit_token SET made_url = ? WHERE token = ?", [stripMsg(url).slice(0, 500), t]);
+  } catch (e) {
+    console.error("[once made]", e);
+  }
+}
+
+/** 같은 표가 다시 왔을 때 보낼 곳: 첫 전송이 만든 화면, 아직 모르면(첫 전송이 끝나는 중) 폼이 있던 화면 */
+async function againTo(token: string, back: string) {
+  const r = await one<{ made_url: string | null }>("SELECT made_url FROM app_submit_token WHERE token = ?", [token]);
+  return withMsg(r?.made_url || back, AGAIN);
+}
+
 /**
- * 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 쓰였으면 false(두 번째 전송).
- * 화면에는 <Once />를 넣고, 저장 동작은 run 안에서 이 함수를 부른다. 뒤이은 저장이 실패하면 run 이 표를 돌려놓는다.
+ * 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 저장에 쓰였으면 false(두 번째 전송).
+ * run 안에서는 false 대신 첫 전송이 만든 화면으로 바로 보낸다(그 주소를 아직 모르면 false).
+ * 화면에는 <Once />를 넣고, 만드는 저장 바로 앞에서 부른다. 표는 그 요청의 첫 db.tx 가 저장과 함께 적는다(once.ts):
+ * 저장이 실패하면 표도 되돌아가고, 동시에 두 번 오면 늦은 쪽이 멈춘다.
  */
 export async function firstTime(fd: FormData): Promise<boolean> {
   const t = String(fd.get("_once") ?? "");
   if (!/^[0-9a-f-]{36}$/.test(t)) return true;
-  try {
-    await exec("INSERT INTO app_submit_token (token, created_at) VALUES (?, ?)", [t, nowKst()]);
-    claimed.set(fd, t);
-    await pruneOnceTokens();
-    return true;
-  } catch (e) {
-    if ((e as DbErr).errno === 1062) return false;
-    throw e;
+  const hit = await one<{ made_url: string | null }>("SELECT made_url FROM app_submit_token WHERE token = ?", [t]);
+  if (hit) {
+    if (hit.made_url && onceMode() === "run") redirect(withMsg(hit.made_url, AGAIN));
+    return false;
   }
+  await pruneOnceTokens();
+  holdToken(t);
+  return true;
 }
 
 /* ───── 두 사람이 같은 자료를 고칠 때 나중 저장이 앞사람 것을 말없이 덮는 것 막기 ───── */

@@ -3,7 +3,7 @@ import { yearInRange } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { all, FormError, idOf, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
-import { run } from "@/lib/action";
+import { firstTime, run } from "@/lib/action";
 import { tx, type Db } from "@/lib/db";
 import { isAdminTeam, type Member } from "@/lib/roles";
 import { audit } from "@/lib/audit";
@@ -61,6 +61,8 @@ export async function addLedger(fd: FormData) {
     const year = yearOf(fd);
     const proNum = num(fd, "pro_num");
     const v = { sales: amount(fd.get("sales"), "회계 원장 매출"), cost: amount(fd.get("cost"), "회계 원장 비용"), memo: text(fd, "memo", 300, "비용 메모") };
+    // 「넣기」가 두 번 전송돼도 한 번만 넣는다(다른 분야 I-08)
+    if (!(await firstTime(fd))) redirect(withMsg("/ledger" + qs({ year }), "이미 넣었습니다."));
     await tx((c) => saveOne(me, year, proNum, v, "넣으려는 프로젝트", c, ""));
     redirect(withMsg("/ledger" + qs({ year }), "대조표에 넣었습니다."));
   }, "/ledger");
