@@ -9,7 +9,7 @@ import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { groupPickProblem, isOpenLine, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
+import { groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, requestAmounts } from "@/lib/payAmount";
@@ -188,6 +188,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {rejected && lastReject && (
         <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}<br />내용을 고친 뒤 「저장하고 승인요청」을 누르면 다시 결재가 시작됩니다.</div>
       )}
+      {existing && paymentStuckNoLeader(existing) && <div className="flash error noprint" role="alert">{noLeaderText(existing.approver_team, "stuck")}</div>}
       {existing && editable && (form.refill || companyDiffers) && (
         <div className="flash error noprint" role="alert">
           {form.refill && <>줄의 실행가가 바뀌어 금액 칸을 새 실행가 합계({won(sumExec)})로 다시 계산해 채웠습니다. 지급 금액 {won(toInt(existing.pay_money))} → {won(expectedPay)}. 아직 저장 전입니다. 금액을 확인하고 {requestable ? "「저장하고 승인요청」(또는 「저장만」)" : "「저장」"}을 눌러야 바뀐 금액으로 올라갑니다.<br /></>}

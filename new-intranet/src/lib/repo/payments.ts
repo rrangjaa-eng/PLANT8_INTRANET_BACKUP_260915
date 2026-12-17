@@ -36,6 +36,8 @@ export type Payment = {
   PAY_STATUS: string | null;
   /** 지금 팀장 결재할 사람 (LEADER_NOW 로 채운다. 뜻은 rules.ts PaymentFlags.leader_now) */
   leader_now: string | null;
+  /** 결재할 팀 이름 (APPROVER_TEAM_SQL, = roles.approverSubteam). 「팀장 없음」 안내가 이 팀을 말한다 */
+  approver_team: string | null;
   /**
    * 옛 표 밖에 따로 둔 페이먼트 내용(BODY_EXTRA 로 채운다). 결재 지문(PAYMENT_BODY)에 넣으려고 페이먼트를 읽을 때 늘 함께 읽는다.
    * body_account: 받을 계좌 「은행·계좌번호·예금주」(app_payment_account, 옛 칸 pay_account 는 45자에서 잘린다),
@@ -55,12 +57,17 @@ export type Payment = {
  * 그 팀이 비었거나 팀장이 없으면 없음(NULL). 팀장 결재 칸(REQ_MANAGER_ID)은 보지 않는다(X-04).
  * 승인요청 때 팀장을 정하는 payments/actions.ts stepFor 와 같은 규칙이다.
  */
-const LEADER_NOW_SQL = `(CASE WHEN EXISTS (SELECT 1 FROM fone_member W0 WHERE W0.neo_id = TRIM(A.pay_wirteid))
-  THEN (SELECT CASE WHEN WP.pro_num IS NULL OR ${memberSeesProjectSql("W.", "WP.")} THEN ${leaderIdSql("W.neo_subteam")} ELSE ${leaderIdSql("WP.subteam")} END
+/**
+ * 결재할 팀 (roles.approverSubteam 의 SQL 판): 작성자가 그 프로젝트를 볼 수 있으면 작성자 팀, 계정이 없어졌거나 팀을 옮겨 못 보면 프로젝트 담당 팀.
+ * 지금 팀장(LEADER_NOW_SQL)과 「팀장 없음」 안내의 팀 이름(approver_team)이 모두 이 식 하나에서 나온다 (K8-01).
+ */
+const APPROVER_TEAM_SQL = `(CASE WHEN EXISTS (SELECT 1 FROM fone_member W0 WHERE W0.neo_id = TRIM(A.pay_wirteid))
+  THEN (SELECT CASE WHEN WP.pro_num IS NULL OR ${memberSeesProjectSql("W.", "WP.")} THEN W.neo_subteam ELSE WP.subteam END
         FROM fone_member W LEFT JOIN fone_project WP ON WP.pro_num = A.pro_num
         WHERE W.neo_id = TRIM(A.pay_wirteid) ORDER BY W.neo_no ASC LIMIT 1)
-  ELSE (SELECT ${leaderIdSql("WP.subteam")} FROM fone_project WP WHERE WP.pro_num = A.pro_num LIMIT 1) END)`;
-const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now`;
+  ELSE (SELECT WP.subteam FROM fone_project WP WHERE WP.pro_num = A.pro_num LIMIT 1) END)`;
+const LEADER_NOW_SQL = leaderIdSql(APPROVER_TEAM_SQL);
+const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now, ${APPROVER_TEAM_SQL} AS approver_team`;
 /** Payment.body_* : 결재자가 보는 내용 가운데 옛 표 밖에 둔 것. 칸 사이는 \u0001 로 잇는다(verOf 와 같은 구분 글자) */
 /** 따로 둔 페이먼트 내용(paymentTables 의 body). 페이먼트를 읽을 때 늘 함께 읽어 결재 지문에 넣는다 */
 const BODY_TABLES = PAYMENT_TABLES.filter((t) => t.body);

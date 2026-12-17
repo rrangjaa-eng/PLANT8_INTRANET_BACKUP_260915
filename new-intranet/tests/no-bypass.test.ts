@@ -34,4 +34,16 @@ describe("비켜 가기 금지", () => {
     // 읽기만 본다: JS 비교(=== "Y")와 SQL 의 TRIM(...)='Y'. 저장(SET 칸='Y')은 쓰기라 괜찮다
     expect(hits(new RegExp(`${col}[^\\n]{0,40}[!=]==? ?["']Y["']|TRIM\\([^)]*${col}[^)]*\\)[^\\n]{0,10}= ?'Y'`), ["src/lib/flags.ts"])).toEqual([]);
   });
+  it("「팀장 없음」 안내는 rules.ts noLeaderText 한 벌로만 쓴다 (K8-01)", () => {
+    // 팀을 짐작해 「작성자 팀」·「담당 팀(…)에 …팀장이 없어」라고 손으로 적지 않는다
+    expect(hits(/작성자 팀에|팀장이 없어 (승인요청할 수 없|팀장 (승인|결재)에서 멈춰)/, ["src/lib/rules.ts"])).toEqual([]);
+  });
+  it("반려 이름표는 rules.ts(PAYMENT_ACTION_LABEL·rejectLabel) 한 곳, 페이먼트 표 칸은 PayCells 로만 그린다 (K8-05)", () => {
+    expect(hits(/\} 반려`|["'](팀장|관리팀|대표) 반려["']/, ["src/lib/rules.ts"])).toEqual([]);
+    // 페이먼트 표(목록·결재 대기)가 행사명·업체를 손으로 다시 그리지 않는다
+    const tables = ["src/app/(app)/payments/page.tsx", "src/app/(app)/inbox/parts.tsx"];
+    const own = CODE.filter((c) => tables.includes(c.f.replaceAll("\\", "/")));
+    expect(own.length).toBe(2);
+    for (const { f, text } of own) expect(text, f).not.toMatch(/p\.project_name\}|kind="pay"/);
+  });
 });

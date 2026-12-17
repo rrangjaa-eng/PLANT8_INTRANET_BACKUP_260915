@@ -170,6 +170,16 @@ describe("지급요청", () => {
     // 관리팀 결재는 그대로 할 수 있다 (팀장보다 먼저 승인 가능, 12-17 결정)
     expect(paymentActions(admin, pay({ leader_now: null }))).toEqual(["adminApprove", "adminReject", "delete"]);
   });
+  it("「팀장 없음」 안내는 결재할 팀 이름을 말하고, 팀을 모르면 짐작하지 않는다 (K8-01)", async () => {
+    const { noLeaderText } = await import("@/lib/rules");
+    expect(noLeaderText("기획1팀", "stuck")).toContain("「기획1팀」에 지금 팀장이 없어");
+    expect(noLeaderText(" 기획2팀 ", "request")).toContain("「기획2팀」에 팀장이 없어 승인요청할 수 없습니다");
+    for (const t of [null, "", "  "]) {
+      expect(noLeaderText(t, "stuck")).toContain("결재할 팀에");
+      expect(noLeaderText(t, "stuck")).not.toContain("작성자");
+    }
+    expect(noLeaderText(null, "stuck", "결재할 팀")).toContain("「결재할 팀」 칸의 팀에 지금 팀장이 없어");
+  });
   it("대신 승인요청하면 작성자와 누른 사람 중 낮은 등급까지만 자동 통과", () => {
     expect(requestTransition(ceo, null, admin)).toMatchObject({ REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" });
     expect(requestTransition(staff, "lead", ceo)).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" });

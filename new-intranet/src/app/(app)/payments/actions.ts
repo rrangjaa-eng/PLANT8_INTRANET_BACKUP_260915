@@ -7,7 +7,7 @@ import { comingFrom, firstTime, run } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { approverSubteam, isAdminTeam, isMgmt, type Member } from "@/lib/roles";
 import {
-  parseQuoNums, isRejectAction, paymentActions, paymentDueEditable, paymentEditable, requestTransition,
+  noLeaderText, parseQuoNums, isRejectAction, paymentActions, paymentDueEditable, paymentEditable, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
@@ -44,8 +44,7 @@ async function stepFor(writerId: string | null, p: Project, actor: Member): Prom
   const leaderId = await leaderIdForSubteam(team);
   const t = { ...requestTransition(writer, leaderId, actor), managerName: writer?.neo_name };
   if (!t.REQ_MANAGER_ID) {
-    const name = team?.trim();
-    throw new FormError(`${name ? `「${name}」에` : "작성자 팀에"} 팀장이 없어 승인요청할 수 없습니다. 관리팀에 「직원현황」에서 팀장 지정을 요청해 주세요.`);
+    throw new FormError(noLeaderText(team, "request"));
   }
   return t;
 }

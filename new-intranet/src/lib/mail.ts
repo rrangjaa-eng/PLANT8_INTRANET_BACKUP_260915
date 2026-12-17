@@ -4,7 +4,7 @@ import { logMail, type Payment } from "./repo/payments";
 import { getProject } from "./repo/projects";
 import { getSettings } from "./settings";
 import { isMailPort, MAIL_PORTS, type Settings } from "./settingsRules";
-import { isRejectAction, REJECT_STEP } from "./rules";
+import { isRejectAction, PAYMENT_ACTION_LABEL, rejectLabel, REJECT_STEP } from "./rules";
 
 
 export function rejectMail(opts: {
@@ -20,7 +20,8 @@ export function rejectMail(opts: {
   siteUrl?: string;
 }) {
   const stepName = isRejectAction(opts.step) ? REJECT_STEP[opts.step] : "";
-  const subject = `${(opts.prefix ?? "[PLANT8 인트라넷]").trim()} 페이먼트 P.NO ${opts.payment.num} ${stepName} 반려`;
+  const label = isRejectAction(opts.step) ? PAYMENT_ACTION_LABEL[opts.step] : rejectLabel(null);
+  const subject = `${(opts.prefix ?? "[PLANT8 인트라넷]").trim()} 페이먼트 P.NO ${opts.payment.num} ${label}`;
   const text = [
     `${opts.writerName}님,`,
     "",

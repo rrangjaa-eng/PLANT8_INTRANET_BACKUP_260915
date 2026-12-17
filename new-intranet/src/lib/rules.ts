@@ -314,6 +314,19 @@ export function paymentWaits(p: PayStepFlags) {
 /** 팀장 결재를 기다리는데 결재할 지금 팀장이 없다(팀장이 내려갔거나 팀을 옮김). 관리팀 결재 대기에 「팀장 없음」으로 알린다. 프로젝트 stuckNoLeader 와 같은 뜻 */
 export const paymentStuckNoLeader = (p: PayStepFlags & Pick<PaymentFlags, "leader_now">) => paymentWaits(p).leader && !(p.leader_now ?? "").trim();
 
+/**
+ * 「팀장 없음」 안내 문구 한 벌 (K8-01). team 은 결재할 팀: 프로젝트는 담당 팀, 페이먼트는 결재할 팀(roles.approverSubteam = repo approver_team).
+ * 목록 칸 설명·결재 대기·요청서·서버 막음이 모두 이 문구를 쓴다. 「작성자 팀」처럼 짐작한 팀을 말하지 않는다.
+ */
+export function noLeaderText(team: string | null | undefined, when: "stuck" | "request", column?: string): string {
+  const t = (team ?? "").trim();
+  // column: 표 위 안내처럼 팀이 여러 개일 때, 팀 이름 대신 그 팀을 보이는 칸 이름을 가리킨다
+  const who = column ? `「${column}」 칸의 팀` : t ? `「${t}」` : "결재할 팀";
+  return when === "stuck"
+    ? `${who}에 지금 팀장이 없어 팀장 결재에서 멈춰 있습니다. 「직원현황」에서 그 팀의 팀장을 지정하면 새 팀장이 이어서 결재합니다.`
+    : `${who}에 팀장이 없어 승인요청할 수 없습니다. 관리팀에 「직원현황」에서 그 팀의 팀장 지정을 요청해 주세요.`;
+}
+
 /** paymentWaits 와 같은 규칙의 SQL 조건. a: 페이먼트 표 별칭(점 포함) */
 export function paymentWaitsSql(a = "A.") {
   const y = (c: string) => yesSql(`${a}${c}`);
@@ -436,19 +449,23 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
 /** 결재 동작의 화면 이름. 단추·요청서 결재 기록·변경 기록이 모두 이 이름표를 쓴다 (K3-04: 예전엔 다섯 곳에 따로 적었다) */
 export const PAYMENT_ACTION_LABEL: Record<PaymentAction, string> = {
   leaderApprove: "팀장 승인",
-  leaderReject: "팀장 반려",
+  leaderReject: `${PAY_STEP_NAME.leader} 반려`,
   adminApprove: "관리팀 승인",
-  adminReject: "관리팀 반려",
+  adminReject: `${PAY_STEP_NAME.admin} 반려`,
   ceoApprove: "대표 승인",
-  ceoReset: "대표 반려",
+  ceoReset: `${PAY_STEP_NAME.ceo} 반려`,
   delete: "삭제",
 };
 /** 반려 동작: 사유를 받고, 모든 승인을 풀고, 결재란을 비우고, 작성자에게 메일을 보낸다 */
 export const REJECT_ACTIONS = ["leaderReject", "adminReject", "ceoReset"] as const;
 export type RejectAction = (typeof REJECT_ACTIONS)[number];
 export const isRejectAction = (a: string): a is RejectAction => (REJECT_ACTIONS as readonly string[]).includes(a);
-/** 반려한 단계 이름 (메일·안내 문구) */
-export const REJECT_STEP: Record<RejectAction, string> = { leaderReject: "팀장", adminReject: "관리팀", ceoReset: "대표" };
+/** 단계마다 반려 동작 */
+export const REJECT_OF: Record<PayStep, RejectAction> = { leader: "leaderReject", admin: "adminReject", ceo: "ceoReset" };
+/** 반려한 단계 이름 (메일·안내 문구). 단계 이름은 PAY_STEP_NAME 한 곳에서 온다 */
+export const REJECT_STEP = Object.fromEntries((Object.keys(REJECT_OF) as PayStep[]).map((s) => [REJECT_OF[s], PAY_STEP_NAME[s]])) as Record<RejectAction, string>;
+/** 반려 이름표 한 벌 (K8-05): 「팀장 반려」처럼 단계를 붙인다. 반려한 단계를 모르는 옛 자료는 「반려」만 */
+export const rejectLabel = (step: PayStep | null | undefined) => (step ? PAYMENT_ACTION_LABEL[REJECT_OF[step]] : "반려");
 
 /**
  * 가져오기가 예전 인트라넷에서 바뀐 결재 칸을 받아 올 때 결재 기록에 남기는 동작 (2026-12-17 K5-03).

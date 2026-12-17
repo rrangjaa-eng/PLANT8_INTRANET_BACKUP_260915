@@ -190,6 +190,8 @@ describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 D
       const proj = (await one<{ subteam: string | null; common_project: string | null }>("SELECT subteam, common_project FROM fone_project WHERE pro_num = ?", [p.pro_num]))!;
       const w = await one<Member>("SELECT * FROM fone_member WHERE neo_id = ? ORDER BY neo_no LIMIT 1", [p.pay_wirteid]);
       expect(p.leader_now ?? null, `${p.pay_wirteid} ${p.pro_num}`).toBe(await leaderIdForSubteam(approverSubteam(w, proj)));
+      // 「팀장 없음」 안내가 말하는 팀(approver_team)도 같은 규칙이다 (K8-01: 예전엔 「작성자 팀」이라고만 썼다)
+      expect((p.approver_team ?? "").trim(), `${p.pay_wirteid} ${p.pro_num} 결재할 팀`).toBe((approverSubteam(w, proj) ?? "").trim());
       if (p.pay_wirteid === "__t_gone") expect(p.leader_now ?? null).toBe(projLeader);
       // 다른 팀 작성자의 건은 프로젝트 담당 팀의 팀장에게 가고, 그 팀장의 결재 대기·열람에 들어간다
       if (p.pay_wirteid === "__t_noleader" && p.pro_num !== ownPro) {
