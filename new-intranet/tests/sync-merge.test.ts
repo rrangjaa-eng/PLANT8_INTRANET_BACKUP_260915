@@ -19,7 +19,7 @@ const all = async <T>(sql: string) => (await c!.query(sql))[0] as unknown as T[]
 
 /** live DB의 app_ 표. 운영에서는 가져오기 작업이 시작할 때 sql/ 마이그레이션으로 만들어 둔다 */
 async function appTables(d: string) {
-  for (const x of ["app_sync_log", "app_project_gone", "app_cafe24_row", "app_sync_take"]) await run(createTableSql(x, d));
+  for (const x of ["app_sync_log", "app_project_gone", "app_cafe24_row", "app_sync_take", "app_approval_log"]) await run(createTableSql(x, d));
 }
 
 const DDL = `(num INT NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50), money INT, memo VARCHAR(50), d DATE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
@@ -496,6 +496,13 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     ]);
     expect(await all(`SELECT num, pay_status FROM ${T(lv, "QUOTATION_LINE")} ORDER BY num`)).toEqual([{ num: 1, pay_status: "N" }, { num: 2, pay_status: "Y" }]);
     expect(await logs("양쪽수정")).toEqual([{ tbl: "QUOTATION_LINE", pk: "1" }, { tbl: "QUOTATION_PAYMENT", pk: "20" }]);
+    // 결재 칸을 예전 인트라넷 값으로 바꾼 21번만 결재 기록에 「예전 인트라넷에서 바뀜」이 남는다 (K5-03: 결재란이 옛 결재자 이름을 보이지 않게)
+    expect(await all(`SELECT target, target_num, action, actor_name FROM ${T(lv, "app_approval_log")} ORDER BY id`)).toEqual([
+      { target: "payment", target_num: 21, action: "oldIntranet", actor_name: "예전 인트라넷" },
+    ]);
+    // 다시 돌려도(바뀐 것 없음) 더 남기지 않는다
+    await mergeAws(c!, names, { originKnown: true });
+    expect((await all(`SELECT id FROM ${T(lv, "app_approval_log")}`)).length).toBe(1);
   });
   it("줄 여럿을 묶은 페이먼트는 한 줄이라도 새 인트라넷 값을 두면 그 페이먼트의 줄을 하나도 받지 않는다 (X-08 덩어리)", async (ctx) => {
     if (!up) return ctx.skip();

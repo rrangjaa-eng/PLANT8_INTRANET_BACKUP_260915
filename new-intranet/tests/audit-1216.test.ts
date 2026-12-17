@@ -47,6 +47,29 @@ describe("결재 기록 없는 승인의 결재란 (B-10, G5-07)", () => {
     expect(await signers(payNum, { leader: true, admin: true, ceo: false, leaderName: " 이팀장 " })).toEqual({ leader: "이팀장", admin: OLD_INTRANET_SIGN, ceo: "" });
     expect(await one("SELECT pay_num FROM app_payment_sign WHERE pay_num = ?", [payNum])).toBeUndefined();
   });
+  it("가져오기가 결재 칸을 예전 인트라넷 값으로 바꾼 뒤엔 그 앞 결재자 이름을 쓰지 않는다 (K5-03)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { lastRejectOf } = await import("@/lib/rules");
+    const r = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money, REQ_MANAGER, REQ_ADMIN, REQ_CEO, PAY_STATUS) VALUES (0, '', '1000', 'Y', 'Y', 'N', 'Y')");
+    const num = r.insertId;
+    try {
+      const log = (action: string, name: string, reason: string | null = null) =>
+        exec("INSERT INTO app_approval_log (target, target_num, pro_num, action, actor_id, actor_name, reason, created_at) VALUES ('payment', ?, 0, ?, '', ?, ?, NOW())", [num, action, name, reason]);
+      await log("adminApprove", "관리팀A");
+      expect((await signers(num, { admin: true, ceo: false })).admin).toBe("관리팀A");
+      // 예전 인트라넷에서 반려 뒤 관리팀 B가 다시 승인 → 가져오기가 「예전 인트라넷에서 바뀜」을 남긴다
+      await log("oldIntranet", "예전 인트라넷");
+      expect((await signers(num, { admin: true, ceo: false })).admin).toBe(OLD_INTRANET_SIGN);
+      // 반려 안내도 그 앞의 반려 사유를 보이지 않는다
+      const reject = { action: "adminReject", reason: "옛 사유" };
+      expect(lastRejectOf([reject])).toBe(reject);
+      expect(lastRejectOf([reject, { action: "oldIntranet", reason: null }])).toBeUndefined();
+      expect(lastRejectOf([{ action: "oldIntranet", reason: null }, reject])).toBe(reject);
+    } finally {
+      await exec("DELETE FROM app_approval_log WHERE target = 'payment' AND target_num = ?", [num]);
+      await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [num]);
+    }
+  });
 });
 
 describe("손으로 적은 번호 (B-14)", () => {

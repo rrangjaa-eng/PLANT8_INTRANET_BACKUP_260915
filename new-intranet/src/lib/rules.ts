@@ -409,6 +409,21 @@ export const isRejectAction = (a: string): a is RejectAction => (REJECT_ACTIONS 
 export const REJECT_STEP: Record<RejectAction, string> = { leaderReject: "팀장", adminReject: "관리팀", ceoReset: "대표" };
 
 /**
+ * 가져오기가 예전 인트라넷에서 바뀐 결재 칸을 받아 올 때 결재 기록에 남기는 동작 (2026-12-17 K5-03).
+ * 이 기록 앞의 결재자 이름·반려 사유는 지금 결재 상태와 맞는다고 볼 수 없어, 결재란·반려 안내는 이 뒤 기록만 믿는다.
+ */
+export const OLD_INTRANET_ACTION = "oldIntranet";
+export const OLD_INTRANET_LABEL = "예전 인트라넷에서 결재 상태가 바뀜";
+/** 반려 안내에 보일 마지막 반려 기록(사유 있는 것). 그 뒤에 예전 인트라넷에서 바뀐 기록이 있으면 없음 */
+export function lastRejectOf<T extends { action: string; reason: string | null }>(log: readonly T[]): T | undefined {
+  for (let i = log.length - 1; i >= 0; i--) {
+    if (log[i].action === OLD_INTRANET_ACTION) return undefined;
+    if (isRejectAction(log[i].action) && log[i].reason) return log[i];
+  }
+  return undefined;
+}
+
+/**
  * 승인 칸 묶음(팀장·관리팀·대표)에서 줄 상태를 정한다. 「방금 누른 동작」이 아니라 「결재가 어디까지 끝났나」로 정해,
  * 팀장 → 관리팀 순이든 관리팀 → 팀장 순이든 같은 처지의 줄은 같은 상태다 (K1-07).
  * 대표 승인 → 대표승인, 관리팀 승인(팀장 승인 여부와 상관없이) → 관리팀승인, 팀장만 → 팀장승인, 아무 승인 없음 → 팀장승인요청중.

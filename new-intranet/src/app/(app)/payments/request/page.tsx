@@ -9,7 +9,7 @@ import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { groupPickProblem, isOpenLine, linkedExecSum, isRejectAction, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
+import { groupPickProblem, isOpenLine, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, requestAmounts } from "@/lib/payAmount";
@@ -40,7 +40,7 @@ import { yes } from "@/lib/flags";
 export const metadata = { title: "페이먼트" };
 
 /** 결재 기록 이름: 승인요청 + 결재 동작 이름표(rules.ts 한 곳) */
-const ACTION: Record<string, string> = { request: "승인요청", ...PAYMENT_ACTION_LABEL };
+const ACTION: Record<string, string> = { request: "승인요청", ...PAYMENT_ACTION_LABEL, [OLD_INTRANET_ACTION]: OLD_INTRANET_LABEL };
 
 
 /** 지급요청서 (옛 preview/paymentwrite 팝업) */
@@ -126,7 +126,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
     { title: "관리팀", name: sign.admin, state: sign.admin ? "승인" : "" },
     { title: "대표", name: sign.ceo, state: sign.ceo ? "승인" : "" },
   ];
-  const lastReject = [...log].reverse().find((l) => l.reason && isRejectAction(l.action));
+  const lastReject = lastRejectOf(log);
   // 세금 구분대로 계산한 금액과 비교한다 (부가세 건을 실행가 합계와 바로 비교하면 늘 다르다고 나왔다)
   const { taxOptions, taxRules, taxRulesBroken, payDateReasons, rejectReasons } = await getSettings();
   const dateReason = existing ? await dateReasonOf(existing.num) : "";

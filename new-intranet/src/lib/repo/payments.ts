@@ -3,7 +3,7 @@ import { PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { isAdminTeam, isCeo, isMgmt, roleOf, roleTeam, type Member } from "../roles";
 import { leaderIdSql, memberSeesProjectSql, roleTeamSql, seeProjectWhere } from "../roleSql";
-import { firstQuoNumSql, groupPickProblem, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, parseQuoNums, quoNumHasSql, paymentActions, paymentDueEditable, paymentEditable, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
+import { firstQuoNumSql, OLD_INTRANET_ACTION, groupPickProblem, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, parseQuoNums, quoNumHasSql, paymentActions, paymentDueEditable, paymentEditable, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { yes } from "../flags";
 import { LINE_BODY, setLineStatus, type Line } from "./lines";
@@ -261,7 +261,8 @@ export async function signers(
     if (l.action === "leaderApprove") leader = l.actor_name;
     else if (l.action === "adminApprove") admin = l.actor_name;
     else if (l.action === "ceoApprove") ceo = l.actor_name;
-    else if (isRejectAction(l.action)) (leader = ""), (admin = ""), (ceo = "");
+    // 반려·예전 인트라넷에서 바뀜: 그 앞 결재자 이름은 지금 결재와 맞지 않는다 (K5-03)
+    else if (isRejectAction(l.action) || l.action === OLD_INTRANET_ACTION) (leader = ""), (admin = ""), (ceo = "");
   }
   return {
     leader: approved.leader ? leader || (approved.leaderName ?? "").trim() || OLD_INTRANET_SIGN : "",

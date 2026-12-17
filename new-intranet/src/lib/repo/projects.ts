@@ -1,6 +1,6 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { isAdminTeam, isCeo, isMgmt, type Member } from "../roles";
-import { cardLineSql, isRejectAction, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
+import { cardLineSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
 import { activeSql, leaderIdSql, memberSeesProjectSql, seeProjectWhere } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -633,6 +633,7 @@ const APPROVAL_STEP: Record<string, { action: string; label: string }> = {
   ceoCancel: { action: "승인취소", label: "대표가 승인을 모두 취소" },
   reopen: { action: "승인취소", label: "팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풂" },
   request: { action: "승인요청", label: "지급 승인요청" },
+  [OLD_INTRANET_ACTION]: { action: "가져오기", label: OLD_INTRANET_LABEL },
   // 페이먼트 결재 동작: 이름은 rules.ts 이름표, 반려 여부는 isRejectAction 한 곳에서
   ...Object.fromEntries(
     (Object.keys(PAYMENT_ACTION_LABEL) as PaymentAction[])
