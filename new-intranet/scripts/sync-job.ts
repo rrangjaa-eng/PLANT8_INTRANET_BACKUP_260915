@@ -366,6 +366,16 @@ export async function notePasswordsBefore(resuming: boolean) {
   await pool().query("INSERT INTO app_cutover_pass (neo_id, pass_sha) SELECT neo_id, SHA2(neo_pass, 256) FROM fone_member WHERE neo_id IS NOT NULL AND COALESCE(neo_pass, '') <> ''");
 }
 
+/**
+ * 방금 바꾼 덤프의 비밀번호 칸을 「반영함」으로 적는다(비밀번호를 맞춘 뒤). 멈춘 전환을 새 덤프로 다시 할 때는 이 값과 견준다:
+ * 그 사이 새로 생긴 직원이 바꾼 것, 앞 회차가 맞춘 뒤 원래 값으로 되돌린 것도 놓치지 않는다(코덱스 검토 12-17)
+ */
+export async function notePasswordsApplied() {
+  await pool().query(
+    "INSERT INTO app_cutover_pass (neo_id, pass_sha) SELECT neo_id, SHA2(neo_pass, 256) FROM fone_member WHERE neo_id IS NOT NULL AND COALESCE(neo_pass, '') <> '' ON DUPLICATE KEY UPDATE pass_sha = VALUES(pass_sha)",
+  );
+}
+
 /** 적어 둔 지문과 지금(덤프로 바꾼 뒤) 비밀번호 칸이 다른 직원 = 마지막 가져오기 뒤 예전 인트라넷에서 비밀번호를 바꾼 직원 */
 export async function passwordsChangedSince(): Promise<{ neo_id: string; neo_pass: string }[]> {
   const [r] = await pool().query(
@@ -439,6 +449,7 @@ async function fullReplace(
     changed++;
   }
   log(`비밀번호: 새 직원 ${r.made}명 만듦, 예전 인트라넷에서 방금 바뀐 ${changed}명 맞춤, 나머지는 그대로`);
+  await notePasswordsApplied();
   // 시험 자료의 번호에 붙은 기록은 비운다. 시스템 설정(app_setting)·변경 기록(app_audit_log)·비밀번호(app_member_auth)는 남긴다
   for (const { table, where } of CUTOVER_WIPE) {
     await pool().query(`DELETE FROM \`${table}\`${where ? ` WHERE ${where}` : ""}`);

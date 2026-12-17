@@ -252,18 +252,25 @@ function pairing(plan: PlanRow[], names: MergeNames) {
   // 지우기는 덩어리의 남는 쪽을 따른다(별칭 x = 기준, l = 새 DB).
   // 페이먼트: 새 인트라넷에서 바꾼 줄 상태가 남는 줄(예전 인트라넷과 다른 값)이 있으면 지우지 않는다. 예전 인트라넷이 그 줄을 건드리지 않았어도 같다
   //   (새 인트라넷에서만 줄을 반려했는데 예전 인트라넷이 페이먼트를 지우면, 줄만 「반려」로 남고 페이먼트가 사라진다)
-  // 견적 줄: 새 DB에 남는 페이먼트가 그 줄을 가리키면 지우지 않는다(페이먼트가 없는 줄을 가리키게 되지 않게).
-  //   남지 않는 페이먼트 = 기준에 있었고 예전 인트라넷에서 지웠고 새 인트라넷에서 고치지 않은 것
+  // 견적 줄: 새 DB에 남는 페이먼트가 그 줄을 가리키면 지우지 않는다(페이먼트가 없는 줄을 가리키게 되지 않게). 줄 표를 먼저 반영하므로
+  //   페이먼트가 남을지는 페이먼트 규칙을 여기서 미리 따져 본다
+  // 새 인트라넷에서 바꾼 줄 상태가 남는 견적 줄이 이 페이먼트(번호 목록 lists, 프로젝트 pro)에 있는가. 별칭은 겹치지 않게 접두어 a 로 고른다
+  const linesStay = (pro: string, lists: string[], a: string) => {
+    const st = (x: string) => `${x}.${q(LINE_STATUS_COL)}`;
+    return `EXISTS (SELECT 1 FROM ${B(LN)} ${a}b JOIN ${L(LN)} ${a}l ON ${a}l.num = ${a}b.num LEFT JOIN ${N(LN)} ${a}n ON ${a}n.num = ${a}b.num
+      WHERE COALESCE(${a}n.pro_num, ${a}l.pro_num) = ${pro} AND (${lists.map((x) => inList(`${a}b.num`, x)).join(" OR ")})
+        AND NOT ${same(st(`${a}l`), st(`${a}b`))} AND (${a}n.num IS NULL OR NOT ${same(st(`${a}l`), st(`${a}n`))}))`;
+  };
   const gone = (table: string): string => {
     if (!ok) return "0";
-    if (table === PY)
-      return `EXISTS (SELECT 1 FROM ${lines} WHERE COALESCE(ln.pro_num, ll.pro_num) = x.pro_num AND (${inList("lb.num", "x.quo_num")} OR ${inList("lb.num", "l.quo_num")})
-        AND NOT ${same(`ll.${q(LINE_STATUS_COL)}`, `lb.${q(LINE_STATUS_COL)}`)} AND (ln.num IS NULL OR NOT ${same(`ll.${q(LINE_STATUS_COL)}`, `ln.${q(LINE_STATUS_COL)}`)}))`;
+    if (table === PY) return linesStay("x.pro_num", ["x.quo_num", "l.quo_num"], "g");
     if (table === LN) {
+      // 남지 않는 페이먼트 = 기준에 있었고, 예전 인트라넷에서 지웠고, 새 인트라넷에서 고치지 않았고, 위 규칙(줄 상태가 남음)으로도 남지 않는 것
       const all = cmpOf(pay!);
       return `EXISTS (SELECT 1 FROM ${L(PY)} pl LEFT JOIN ${B(PY)} pb ON pb.num = pl.num LEFT JOIN ${N(PY)} pn ON pn.num = pl.num
         WHERE pl.pro_num = x.pro_num AND ${inList("x.num", "pl.quo_num")}
-          AND NOT (pb.num IS NOT NULL AND pn.num IS NULL AND ${all.map((k) => same(`pl.${q(k)}`, `pb.${q(k)}`)).join(" AND ")}))`;
+          AND NOT (pb.num IS NOT NULL AND pn.num IS NULL AND ${all.map((k) => same(`pl.${q(k)}`, `pb.${q(k)}`)).join(" AND ")}
+            AND NOT ${linesStay("pb.pro_num", ["pb.quo_num", "pl.quo_num"], "g")}))`;
     }
     return "0";
   };
@@ -404,7 +411,15 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, opts: Merge
               : "예전 인트라넷에서는 지워졌지만 이 페이먼트의 견적 줄 상태를 새 인트라넷 값으로 두어 남김 (결재와 줄 상태가 어긋나지 않게)",
             `${B} x JOIN ${L} l ON ${on("l", "x")}`,
           );
-        res.deleted += await affected(c, `DELETE l FROM ${L} l JOIN ${B} x ON ${on("l", "x")} WHERE ${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND NOT (${paired})`);
+        // 남길 줄을 먼저 적어 두고 지운다: 견적 줄 규칙은 새 DB의 견적 줄 표를 다시 읽는데, MySQL은 지우는 표를 같은 문장 안에서 읽지 못한다
+        const KEEP = t(live, "app_sync_take");
+        await c.query(`DELETE FROM ${KEEP}`);
+        if (paired !== "0") await c.query(`INSERT INTO ${KEEP} (pk, u) SELECT ${pkText("x")}, -1 FROM ${B} x JOIN ${L} l ON ${on("l", "x")} WHERE ${gone} AND ${paired}`);
+        res.deleted += await affected(
+          c,
+          `DELETE l FROM ${L} l JOIN ${B} x ON ${on("l", "x")} WHERE ${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND NOT EXISTS (SELECT 1 FROM ${KEEP} k WHERE k.u = -1 AND k.pk = ${pkText("x")})`,
+        );
+        await c.query(`DELETE FROM ${KEEP}`);
         // AWS에서 고쳐진 줄: 칸 단위로 (묶음에 든 칸은 묶음 단위로)
         if (cmp.length) {
           const anyChanged = cmp.map((k) => changedSql(k)).join(" OR ");

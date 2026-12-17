@@ -12,7 +12,7 @@ process.env.DB_NAME = LIVE;
 import type { PoolConnection } from "mysql2/promise";
 import { pool } from "@/lib/db";
 import { createTableSql } from "@/lib/schema";
-import { carryPartnerAccounts, keepPartnerAccounts, notePasswordsBefore, passwordsChangedSince } from "../scripts/sync-job";
+import { carryPartnerAccounts, keepPartnerAccounts, notePasswordsApplied, notePasswordsBefore, passwordsChangedSince } from "../scripts/sync-job";
 
 let c: PoolConnection | undefined;
 let up = false;
@@ -140,5 +140,21 @@ describe("전환 비밀번호 비교 기준 (코덱스 검토 12-17)", () => {
     await notePasswordsBefore(true); // 다시 할 때는 적은 것을 그대로 둔다
     await run(`UPDATE \`${LIVE}\`.fone_member SET neo_pass = CASE neo_id WHEN 'kim' THEN 'a2' WHEN 'lee' THEN 'b1' ELSE 'c1' END`);
     expect(await passwordsChangedSince()).toEqual([{ neo_id: "kim", neo_pass: "a2" }]);
+  });
+
+  it("다시 할 때 견주는 값은 앞 회차가 맞춘 덤프의 값이다: 새로 생긴 직원의 변경, 원래 값으로 되돌린 변경도 찾는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await run(`DELETE FROM \`${LIVE}\`.fone_member`);
+    await run(`INSERT INTO \`${LIVE}\`.fone_member VALUES ('kim','a')`);
+    await notePasswordsBefore(false);
+    // 덤프 A: kim 이 b 로 바꿈, choi 가 새로 생김(c) → 맞춘 뒤 반영함으로 적고 칸을 비운 뒤 멈춤
+    await run(`UPDATE \`${LIVE}\`.fone_member SET neo_pass = 'b'`);
+    await run(`INSERT INTO \`${LIVE}\`.fone_member VALUES ('choi','c')`);
+    await notePasswordsApplied();
+    await run(`UPDATE \`${LIVE}\`.fone_member SET neo_pass = ''`);
+    // 덤프 B: kim 은 원래 값 a 로 되돌림, choi 는 d 로 바꿈 → 둘 다 맞춰야 한다
+    await notePasswordsBefore(true);
+    await run(`UPDATE \`${LIVE}\`.fone_member SET neo_pass = IF(neo_id = 'kim', 'a', 'd')`);
+    expect(await passwordsChangedSince()).toEqual([{ neo_id: "choi", neo_pass: "d" }, { neo_id: "kim", neo_pass: "a" }]);
   });
 });

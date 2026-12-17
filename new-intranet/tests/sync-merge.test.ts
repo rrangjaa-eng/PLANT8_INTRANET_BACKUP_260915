@@ -546,6 +546,20 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     expect(await all(`SELECT num, pay_status FROM ${T(lv, "QUOTATION_LINE")} ORDER BY num`)).toEqual([{ num: 1, pay_status: "R" }, { num: 2, pay_status: "N" }]);
   });
 
+  it("남는 페이먼트가 가리키는 다른 줄도 지우지 않는다(줄 상태 때문에 남는 페이먼트 포함)", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const { live: lv, stage: st, base: bs } = names;
+    // 페이먼트 20 = 줄 1·2. 예전 인트라넷: 페이먼트 20과 줄 2를 지움. 새 인트라넷: 줄 1만 반려 → 페이먼트 20이 남으므로 줄 2도 남긴다
+    for (const d of [lv, st, bs]) await run(`UPDATE ${T(d, "QUOTATION_PAYMENT")} SET quo_num = IF(num = 20, '1,2', '') WHERE num IN (20, 21)`);
+    await run(`DELETE FROM ${T(st, "QUOTATION_PAYMENT")} WHERE num = 20`);
+    await run(`DELETE FROM ${T(st, "QUOTATION_LINE")} WHERE num = 2`);
+    await run(`UPDATE ${T(lv, "QUOTATION_LINE")} SET pay_status='R' WHERE num = 1`);
+    await mergeAws(c!, names, { originKnown: true });
+    expect(await all(`SELECT num FROM ${T(lv, "QUOTATION_PAYMENT")} WHERE num = 20`)).toEqual([{ num: 20 }]);
+    expect(await all(`SELECT num FROM ${T(lv, "QUOTATION_LINE")} ORDER BY num`)).toEqual([{ num: 1 }, { num: 2 }]);
+  });
+
   it("새 인트라넷에서 손대지 않은 덩어리는 예전 인트라넷에서 지운 대로 지운다", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();
