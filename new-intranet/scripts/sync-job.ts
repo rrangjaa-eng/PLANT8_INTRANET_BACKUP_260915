@@ -25,6 +25,8 @@ import { widenOldColumns } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
 import { syncPartnerAccounts } from "../src/lib/repo/accounts";
 import { normalizeLegacyValues } from "../src/lib/legacyNormalize";
+import { getSettings } from "../src/lib/settings";
+import { allSubteamsOf } from "../src/lib/settingsRules";
 import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects, zeroDatesToNull } from "./syncMerge";
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, recordCutoverDone, takeCutover } from "../src/lib/cutover";
@@ -485,9 +487,11 @@ async function fullReplace(
   }
   await recordImported(a.bucket, a.dumps, a.ref);
   await carryPartnerAccounts();
-  // 옛 표에 섞인 값(승인 칸 빈칸·카드 구분 옛 이름)을 한 모양으로. 전환 때만 한다(가져오기 중엔 옛 승인을 막게 된다)
-  const nv = await normalizeLegacyValues();
-  log(`옛 값 정리: 승인 칸 ${nv.yn}칸, 페이먼트 상태 ${nv.payStatus}건, 법카 구분 ${nv.cardKind}건`);
+  // 옛 표에 섞인 값(승인·PO 칸 빈칸, 카드 구분 옛 이름, 줄 상태, 공통 칸, 팀·국·아이디 빈칸, 줄 번호 모양)을 한 모양으로.
+  // 전환 때만 한다(가져오기 중엔 옛 승인을 막게 된다). 팀 이름은 설정의 팀 목록 글자로 맞춘다
+  const nv = await normalizeLegacyValues(pool(), allSubteamsOf(await getSettings()));
+  log(`옛 값 정리: 승인·PO 칸 ${nv.yn}칸, 페이먼트 상태 ${nv.payStatus}건, 법카 구분 ${nv.cardKind}건, 줄 상태 ${nv.lineStatus}줄, 공통 칸 ${nv.common}건, ` +
+    `팀 ${nv.team}칸, 결재 역할 ${nv.leader}명, 국 ${nv.dept}칸, 아이디 ${nv.id}칸, 줄 번호 ${nv.quoNum}건`);
   // 사용 중지한 비용 분류 표시는 남기되, 전환으로 없어진 분류(새 인트라넷에서 시험으로 만든 것)의 표시는 치운다
   const [gone] = await pool().query(cateOffOrphanSql(a.database));
   log(`없어진 비용 분류의 사용 중지 표시 치움: ${(gone as { affectedRows: number }).affectedRows}건`);

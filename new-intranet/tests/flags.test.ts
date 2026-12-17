@@ -8,11 +8,11 @@ if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import { one, pool, rows } from "@/lib/db";
 import { notYesSql, yes, yesSql } from "@/lib/flags";
 
-const SHAPES = ["Y", " Y ", "y", "N", "", " ", null, "R", "Y|Y|"];
+const SHAPES = ["Y", " Y ", "y", "N", "", " ", null, "R", "Y|Y|", "Y\t", "\u3000y\n"];
 
 describe("승인 칸: Y 인가 아닌가만 본다", () => {
   it("N·NULL·빈 글자·공백은 모두 '아님'", () => {
-    expect(SHAPES.map(yes)).toEqual([true, true, true, false, false, false, false, false, false]);
+    expect(SHAPES.map(yes)).toEqual([true, true, true, false, false, false, false, false, false, true, true]);
   });
 });
 

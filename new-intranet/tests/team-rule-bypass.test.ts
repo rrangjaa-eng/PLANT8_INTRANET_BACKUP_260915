@@ -38,6 +38,8 @@ describe("팀·아이디 비교는 공통 규칙만 쓴다", () => {
     expect(hits(/\b(neo_team|neo_subteam|neo_manager|subteam|common_project|po_gbn)\s*(:|===|!==|==)\s*["'](관리팀|경영관리|기획실|대표|admin|ceo|common|team|Y)["']/)).toEqual([]);
     // 저장된 국 칸(neo_team)으로 권한을 판단하지 않는다(국은 팀에서 계산, 결정 161)
     expect(hits(/neo_team\s*(===|!==)/)).toEqual([]);
+    // 공통·PO 칸은 읽는 규칙(isCommon·yes)으로만 본다(K5-02: 「 common」·「y」 같은 옛 값에서 화면마다 답이 갈렸다)
+    expect(hits(/\b(common_project|po_gbn)\s*(===|!==)/)).toEqual([]);
   });
   it("법인카드 구분 목록은 lib/cardKinds.ts 한 곳에만 적는다", () => {
     expect(hits(/["']행사관련 사용내역["']|["']야근식대\(일반관리비\)["']/, ["src/lib/cardKinds.ts"])).toEqual([]);
