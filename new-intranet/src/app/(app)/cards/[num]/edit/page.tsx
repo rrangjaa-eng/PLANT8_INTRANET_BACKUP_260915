@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, safePath, sp, withMsg } from "@/lib/form";
-import { canEditCardUse, projectLocked } from "@/lib/rules";
-import { CEO_SUBTEAM, isMgmt } from "@/lib/roles";
+import { canEditCardUse, canSeeCardUse, projectLocked } from "@/lib/rules";
+import { isMgmt } from "@/lib/roles";
 import { getCardUse } from "@/lib/repo/cards";
 import { getProject } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
@@ -21,8 +21,8 @@ export default async function EditCardUsePage(props: {
   const c = await getCardUse(idOf(num));
   if (!c) redirect(withMsg("/cards", "사용 내역을 찾을 수 없습니다.", "error"));
   const p = c.event_num ? await getProject(c.event_num) : undefined;
-  // 사용 팀이 「대표」인 행사 없는 내역은 목록처럼 대표·관리팀에게만 있는 것으로 본다
-  if (!p && !isMgmt(me) && (c.neo_subteam ?? "").trim() === CEO_SUBTEAM) redirect(withMsg("/cards", "사용 내역을 찾을 수 없습니다.", "error"));
+  // 목록에서 안 보이는 내역은 없는 것으로 본다 (열람 규칙 하나: rules.canSeeCardUse)
+  if (!canSeeCardUse(me, c, p ?? null)) redirect(withMsg("/cards", "사용 내역을 찾을 수 없습니다.", "error"));
   if (!canEditCardUse(me, c, p ?? null)) redirect(withMsg("/cards", p && projectLocked(p) && (isMgmt(me) || (c.writeID ?? "").trim() === me.neo_id) ? "관리팀 승인이 끝난 행사의 내역이라 고칠 수 없습니다." : (c.writeID ?? "").trim() === me.neo_id ? "프로젝트를 승인요청한 뒤라 고칠 수 없습니다. 고쳐야 하면 관리팀에 요청해 주세요." : "등록한 사람과 경영관리만 고칠 수 있습니다.", "error"));
   return (
     <div className="m-page">

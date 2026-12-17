@@ -34,7 +34,7 @@ async function main() {
     console.log(`완료: ${cur.neo_name} (${cur.neo_id}) 계정을 관리팀으로 되돌리고 비밀번호를 새로 정했습니다.`);
     console.log(`  전: 팀 ${cur.neo_subteam ?? ""} / 결재 역할 ${cur.neo_manager ?? ""} / 로그인 ${cur.neo_auth === 0 ? "막힘" : "허용"}`);
   } else {
-    const no = await insertMember({ neo_name: "관리팀", neo_id: id, neo_mail: "", ...ADMIN }, pass);
+    const { no } = await insertMember({ neo_name: "관리팀", neo_id: id, neo_mail: "", ...ADMIN }, pass);
     await audit(ACTOR, { kind: "member", action: "추가", num: no, title: `관리팀 (${id})`, after: { neo_id: id, neo_name: "관리팀", ...ADMIN }, note: "복구 명령으로 관리팀 계정을 새로 만듦." });
     console.log(`완료: ${id} 아이디가 없어 관리팀 계정을 새로 만들었습니다. 로그인한 뒤 직원현황에서 이름·메일을 고쳐 주세요.`);
   }

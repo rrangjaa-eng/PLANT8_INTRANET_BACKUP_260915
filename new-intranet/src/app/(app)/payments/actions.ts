@@ -25,6 +25,7 @@ import { accountComplete, partnerAccounts, paymentAccount, savePaymentAccount } 
 import { getLines } from "@/lib/repo/lines";
 import { partnersByCompany } from "@/lib/repo/masters";
 import { MAX_BIG } from "@/lib/money";
+import { yes } from "@/lib/flags";
 
 const canWrite = (me: Member, p: Payment) => (p.pay_wirteid ?? "").trim() === me.neo_id || isMgmt(me);
 
@@ -160,7 +161,7 @@ export async function savePaymentAction(fd: FormData) {
       ...(existing ? { before: existing, after: saved } : { after: saved }),
       note: dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : undefined,
     });
-    const waiting = !!existing && (existing.PAY_STATUS ?? "").trim() === "Y";
+    const waiting = !!existing && yes(existing.PAY_STATUS);
     redirect(withMsg(`/payments/request?num=${id}`, wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 페이먼트라 결재자는 고친 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다."));
   }, "/payments");
 }
@@ -180,7 +181,6 @@ const MAIL: Record<MailResult, string> = {
   off: " 반려 메일을 꺼 두어 메일은 보내지 않았습니다. 작성자에게 직접 알려 주세요.",
   failed: " 메일 발송에 실패했습니다. 작성자에게 직접 알려 주세요.",
 };
-const yes = (v: string | null) => (v ?? "").trim() === "Y";
 const already = (p: Payment, a: PaymentAction) =>
   a === "leaderApprove" ? yes(p.REQ_MANAGER) : a === "adminApprove" ? yes(p.REQ_ADMIN) : a === "ceoApprove" ? yes(p.REQ_CEO) : (p.PAY_STATUS ?? "").trim() === "R";
 

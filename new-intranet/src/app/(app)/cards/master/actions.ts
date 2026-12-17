@@ -2,7 +2,7 @@
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireMgmt } from "@/lib/session";
-import { cardByNumber, cardUseCount, deleteCard, getCard, insertCard, setCardOff, updateCard } from "@/lib/repo/masters";
+import { cardNumberTaken, cardUseCount, deleteCard, getCard, insertCard, setCardOff, updateCard } from "@/lib/repo/masters";
 import { backTo, FormError, num, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { josa } from "@/lib/josa";
@@ -18,8 +18,9 @@ export async function saveCard(fd: FormData) {
     // 카드번호는 뒤 4자리 숫자. 예전부터 다른 모양으로 등록된 카드는 번호를 고치지 않으면 그대로 저장된다
     const was = id ? ((await getCard(id))?.card_num ?? "").trim() : "";
     if (cardNum !== was && !/^\d{4}$/.test(cardNum)) throw new FormError("카드번호는 뒤 4자리 숫자만 적어 주세요. (예: 5860)");
-    const dup = await cardByNumber(cardNum);
-    if (dup && dup.num !== id) throw new FormError(`카드번호 「${cardNum}」${josa(String(cardNum), "은는")} 이미 「${dup.card_name ?? ""}」로 등록되어 있습니다.`);
+    // 겹침 검사는 repo 의 한 함수 (저장할 때 잠금 안에서 한 번 더 본다)
+    const taken = await cardNumberTaken(cardNum, id);
+    if (taken) throw new FormError(taken);
     if (id) {
       const cur = await getCard(id);
       if (!cur) redirect(withMsg(back, "이미 삭제된 카드입니다.", "error"));

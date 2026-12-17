@@ -20,6 +20,7 @@ import { savePayDue } from "./actions";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
+import { yes } from "@/lib/flags";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "페이먼트" };
@@ -30,12 +31,12 @@ const REJECTED_BY: Record<string, "leader" | "admin" | "ceo"> = { [LINE_STATUS.l
 
 /** 반려는 반려한 단계의 칸에만 적는다. 누가 반려했는지 알 수 없는 옛 자료만 세 칸 모두에 적는다 */
 function Step({ v, p, step }: { v: string | null; p: PaymentRow; step: "leader" | "admin" | "ceo" }) {
-  if ((v ?? "").trim() === "Y") return <span className="chip yes">승인</span>;
+  if (yes(v)) return <span className="chip yes">승인</span>;
   if ((p.PAY_STATUS ?? "").trim() === "R") {
     const by = REJECTED_BY[(p.line_status ?? "").trim()];
     return !by || by === step ? <span className="chip danger">반려</span> : <span className="muted">-</span>;
   }
-  if ((p.PAY_STATUS ?? "").trim() !== "Y" && (p.REQ_MANAGER ?? "").trim() !== "Y") return <span className="chip no">요청 전</span>;
+  if (!yes(p.PAY_STATUS) && !yes(p.REQ_MANAGER)) return <span className="chip no">요청 전</span>;
   return <span className="chip no">대기</span>;
 }
 
@@ -143,7 +144,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
             {list.map((p) => {
               const gap = payGap(st.taxRules, p.tax, p.exec_sum, p.pay_money, p.frozen_pay);
               return (
-              <tr key={p.num} className={p.REQ_CEO === "Y" ? "done" : undefined}>
+              <tr key={p.num} className={yes(p.REQ_CEO) ? "done" : undefined}>
                 <td className="m-no" data-l="P.NO">{p.num}</td>
                 <td className="wrap m-sub"><Link href={`/projects/${p.pro_num}/lines`}>{p.project_name}</Link></td>
                 <td className="wrap m-title"><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</PopLink></td>
