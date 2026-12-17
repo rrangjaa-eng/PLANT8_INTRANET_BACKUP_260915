@@ -3,9 +3,10 @@ import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
+import { all, checkLen, FormError, idOf, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { dotOf, eventDateOf, parseYmd } from "@/lib/dates";
+import { MAX_CARD } from "@/lib/money";
 import { isMgmt, sameName, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
@@ -94,7 +95,7 @@ export async function saveCardUse(fd: FormData) {
       if (!r) throw new FormError(`${where}업체를 적어 주세요.`);
       if (!m) throw new FormError(`${where}금액을 적어 주세요.`);
       // 취소·환불은 음수(-)로 적는다
-      const money = intOf(m, `${where}금액`, { min: -INT_MAX, max: INT_MAX });
+      const money = intOf(m, `${where}금액`, { min: -MAX_CARD, max: MAX_CARD });
       if (money === 0) throw new FormError(`${where}금액이 0입니다. 쓴 금액을 적어 주세요. 취소·환불은 -50,000처럼 앞에 - 를 붙입니다.`);
       items.push({ reason: checkLen(r, 200, `${where}업체`), money, remark: checkLen(k, 1000, `${where}사용 내용`) });
     });

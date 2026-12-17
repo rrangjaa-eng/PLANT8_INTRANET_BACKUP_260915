@@ -1,5 +1,5 @@
 import { DATE_RANGE } from "@/lib/dates";
-import { paymentActions, type PaymentAction } from "@/lib/rules";
+import { isRejectAction, PAYMENT_ACTION_LABEL, paymentActions, type PaymentAction } from "@/lib/rules";
 import type { Member } from "@/lib/roles";
 import { PAYMENT_BODY, type Payment } from "@/lib/repo/payments";
 import { verOf } from "@/lib/action";
@@ -10,20 +10,9 @@ import { ReasonPick } from "./ReasonPick";
 import { RejectBox } from "./RejectBox";
 import { ActionForm } from "@/components/ActionForm";
 
-const LABEL: Record<PaymentAction, string> = {
-  leaderApprove: "팀장 승인",
-  leaderReject: "팀장 반려",
-  adminApprove: "관리팀 승인",
-  adminReject: "관리팀 반려",
-  ceoApprove: "대표 승인",
-  ceoReset: "대표 반려",
-  delete: "삭제",
-};
+const LABEL = PAYMENT_ACTION_LABEL;
 /** 목록 칸 안에서 쓰는 짧은 이름: 누구 결재인지는 칸 머리(팀장·관리팀·대표)가 말해 준다 */
-const SHORT: Record<PaymentAction, string> = {
-  leaderApprove: "승인", leaderReject: "반려", adminApprove: "승인", adminReject: "반려", ceoApprove: "승인", ceoReset: "반려", delete: "삭제",
-};
-const REJECT: PaymentAction[] = ["leaderReject", "adminReject", "ceoReset"];
+const SHORT = (a: PaymentAction) => (a === "delete" ? "삭제" : isRejectAction(a) ? "반려" : "승인");
 
 /** 지급요청 결재 버튼. 반려는 사유 칸을 펼쳐, 시스템 설정에 등록된 사유(reasons)에서 골라야 보낼 수 있다. */
 export function PaymentButtons({ me, p, back, only, compact, reasons, approveFormId, dueDefault, dueSaved }: {
@@ -39,7 +28,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
   if (!acts.length) return null;
   // 대표 반려(ceoReset)는 승인 전후 모두 같은 이름: 어느 때든 모든 단계의 승인을 푼다
   const full = (a: PaymentAction) => LABEL[a];
-  const name = (a: PaymentAction) => (compact ? SHORT[a] : full(a));
+  const name = (a: PaymentAction) => (compact ? SHORT(a) : full(a));
   const size = compact ? "btn mini" : "btn small";
   return (
     <div className={compact ? "row-actions tight" : "row-actions"}>
@@ -50,7 +39,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             <input type="hidden" name="back" value={back} />
             <DelButton message="페이먼트를 삭제하시겠습니까?" label={!compact} what={compact ? `P.NO ${p.num} 페이먼트` : undefined} />
           </ActionForm>
-        ) : REJECT.includes(a) ? (
+        ) : isRejectAction(a) ? (
           <RejectBox key={a}>
             <summary className={`${size} ${compact ? "line-danger" : "danger"}`} title={full(a)}>{name(a)}</summary>
             <ActionForm action={decidePayment}>

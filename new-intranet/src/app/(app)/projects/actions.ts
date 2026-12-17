@@ -2,15 +2,15 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { all, checkLen, FormError, INT_MAX, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
+import { all, checkLen, FormError, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
-import { cmpYmd, dotOf, parseYmd, splitProjectDate } from "@/lib/dates";
-import { MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
+import { cmpYmd, dotOf, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
+import { MAX_INVOICE, MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
 import { commonValue, isAdminTeam, isMgmt, sameId, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { canEditProject, projectActions, projectDeleteBlock, stuckNoLeader, type ProjectAction } from "@/lib/rules";
+import { canEditProject, noLeaderText, projectActions, projectDeleteBlock, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
   childCounts, copyProject, deleteProject, getProject, insertProject, REOPEN_NOTE, resetProjectFlags, setProjectFlag, updateProject, writerGone,
@@ -108,7 +108,7 @@ function readInvoices(fd: FormData): InvoiceItem[] {
       const hit = splitInvoiceAmount(m);
       if (!hit)
         throw new FormError(`${label}: 금액은 숫자로만 적어 주세요. 소수점이나 「만원」 같은 글자는 쓸 수 없고, 메모는 22,629,017(카결 28,999,000)처럼 숫자 뒤 괄호 안에 적습니다. (입력한 값: ${m.slice(0, 30)})`);
-      const n = intOf(hit.amount, `${label} 금액`, { min: -INT_MAX, max: INT_MAX });
+      const n = intOf(hit.amount, `${label} 금액`, { min: -MAX_INVOICE, max: MAX_INVOICE });
       total += n;
       amount = n.toLocaleString("ko-KR") + hit.memo;
     }
@@ -116,7 +116,7 @@ function readInvoices(fd: FormData): InvoiceItem[] {
     if (d && !p) throw new FormError(`${label}: 발행일이 달력에 없는 날짜입니다.`);
     out.push({ money: amount, date: p ? dotOf(p) : "" });
   });
-  if (Math.abs(total) > INT_MAX) throw new FormError(`계산서 합계가 너무 큽니다. ${INT_MAX.toLocaleString("ko-KR")}원까지 넣을 수 있습니다.`);
+  if (Math.abs(total) > MAX_INVOICE) throw new FormError(`계산서 합계가 너무 큽니다. ${MAX_INVOICE.toLocaleString("ko-KR")}원까지 넣을 수 있습니다.`);
   if (JSON.stringify(out.map((x) => x.money)).length > 500 || JSON.stringify(out.map((x) => x.date)).length > 1000)
     throw new FormError("계산서 줄이 너무 많거나 메모가 깁니다. 메모를 줄여 주세요.");
   return out;
@@ -131,7 +131,7 @@ export async function saveProject(fd: FormData) {
       throw new FormError("관리팀·대표 승인이 끝난 프로젝트는 경영관리만 고칠 수 있습니다. 고쳐야 하면 관리팀에 요청해 주세요.");
     const v = await readProject(fd, me, cur);
     const invoices = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd) : null;
-    const year = v.start_date ? v.start_date.slice(0, 4) : "all";
+    const year = String(yearOfDate(v.start_date) ?? "all");
     // 등록·수정한 프로젝트가 바로 보이도록 그 행사 연도의 목록으로 돌아간다
     const list = "/projects" + qs({ gyear: year });
     if (cur) {
@@ -190,12 +190,12 @@ export async function projectApprove(fd: FormData) {
         if (already(p, action)) redirect(withMsg(back, "이미 처리된 승인입니다. 화면을 새로 불러왔습니다."));
       }
       if (action === "admin" && stuckNoLeader(p, leader))
-        throw new FormError(`담당 팀(${(p.subteam ?? "").trim() || "팀 없음"})에 팀장이 없어 팀장 승인에서 멈춰 있습니다. 「직원현황」에서 그 팀의 팀장을 지정하면 팀장 승인부터 이어집니다.`);
+        throw new FormError(noLeaderText(p.subteam, "stuck"));
       throw new FormError("지금은 이 승인을 할 수 없습니다. 앞 단계 승인이 끝났는지 확인해 주세요.");
     }
     // 팀장이 없는 팀은 승인요청부터 막는다 (페이먼트와 같게)
     if (action === "manager" && !leader)
-      throw new FormError(`담당 팀(${(p.subteam ?? "").trim() || "팀 없음"})에 결재할 팀장이 없어 승인요청할 수 없습니다. 관리팀에 「직원현황」에서 팀장 지정을 요청해 주세요.`);
+      throw new FormError(noLeaderText(p.subteam, "request"));
     const ok =
       action === "ceoCancel"
         ? await resetProjectFlags(proNum, me)

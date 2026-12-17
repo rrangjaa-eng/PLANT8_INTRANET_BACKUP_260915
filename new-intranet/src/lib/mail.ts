@@ -4,12 +4,10 @@ import { logMail, type Payment } from "./repo/payments";
 import { getProject } from "./repo/projects";
 import { getSettings } from "./settings";
 import { isMailPort, MAIL_PORTS, type Settings } from "./settingsRules";
+import { won } from "./money";
+import { showDate } from "./dates";
+import { isRejectAction, PAYMENT_ACTION_LABEL, rejectLabel, REJECT_STEP } from "./rules";
 
-const STEP_NAME: Record<string, string> = {
-  leaderReject: "팀장",
-  adminReject: "관리팀",
-  ceoReset: "대표",
-};
 
 export function rejectMail(opts: {
   payment: Pick<Payment, "num" | "com_name" | "pay_money" | "pay_date">;
@@ -23,8 +21,9 @@ export function rejectMail(opts: {
   /** 본문에 넣을 인트라넷 주소 (시스템 설정, 없으면 넣지 않는다) */
   siteUrl?: string;
 }) {
-  const stepName = STEP_NAME[opts.step] ?? "";
-  const subject = `${(opts.prefix ?? "[PLANT8 인트라넷]").trim()} 페이먼트 P.NO ${opts.payment.num} ${stepName} 반려`;
+  const stepName = isRejectAction(opts.step) ? REJECT_STEP[opts.step] : "";
+  const label = isRejectAction(opts.step) ? PAYMENT_ACTION_LABEL[opts.step] : rejectLabel(null);
+  const subject = `${(opts.prefix ?? "[PLANT8 인트라넷]").trim()} 페이먼트 P.NO ${opts.payment.num} ${label}`;
   const text = [
     `${opts.writerName}님,`,
     "",
@@ -33,8 +32,9 @@ export function rejectMail(opts: {
     `- 페이먼트 번호: ${opts.payment.num}`,
     `- 프로젝트: ${opts.projectName}`,
     `- 업체: ${opts.payment.com_name ?? ""}`,
-    `- 금액: ${opts.payment.pay_money ?? ""}원`,
-    `- 지급희망일: ${opts.payment.pay_date ?? ""}`,
+    // 금액·날짜는 화면과 같은 표기 함수로 (옛 자료의 「1,100,000원」이 「1,100,000원원」으로 나가지 않게, K3-16)
+    `- 금액: ${won(opts.payment.pay_money) ? `${won(opts.payment.pay_money)}원` : opts.payment.pay_money ?? ""}`,
+    `- 지급희망일: ${showDate(opts.payment.pay_date)}`,
     `- 반려한 사람: ${opts.actorName}`,
     `- 반려 사유: ${opts.reason}`,
     "",

@@ -4,9 +4,9 @@ import { lockFresh } from "../fresh";
 import { isMgmt, teamOfSubteam, type Member } from "../roles";
 import { roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { CARD_GENERAL, KIND_ALIAS } from "../cardKinds";
-import { canEditCardUse, LINE_STATUS, projectLocked, type CardProject } from "../rules";
+import { canEditCardUse, LINE_STATUS, projectLocked, lineAmounts, type CardProject } from "../rules";
 import { resolveCategory } from "./masters";
-import { cmpYmd, dotOf, isoOf, parseYmd, yearInRange } from "../dates";
+import { cmpYmd, dotOf, isoOf, parseYmd, yearInRange, yearOfDateSql } from "../dates";
 import { looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 
 export type CardUse = {
@@ -88,7 +88,7 @@ function where(f: CardFilter, me: Member) {
     if (to) (w.push(`${col} <= ?`), p.push(dotOf(to)));
   }
   // 년도 칸: 사용일의 해. 날짜 기준을 「등록일」로 두어도 년도는 사용일로 본다
-  if (f.year && /^\d{4}$/.test(f.year)) (w.push("LEFT(TRIM(A.used_date), 4) = ?"), p.push(f.year));
+  if (f.year && /^\d{4}$/.test(f.year)) (w.push(`${yearOfDateSql("A.used_date")} = ?`), p.push(Number(f.year)));
   // 팀은 권한과 같은 식으로 견준다(K3-18: 「 기획1팀」·옛 「경영관리」로 적힌 내역도 고른 팀으로 나온다). 고르는 목록도 같은 식
   if (f.team) {
     const t = subteamIsSql("A.neo_subteam", f.team);
@@ -226,13 +226,16 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], writerI
         `INSERT INTO QUOTATION_LINE (writeID, pro_num, cate1_num, cate2_num, cate1_name, cate2_name, quo_price, quo_soo, quo_day,
            quo_expect, quo_execute, quo_benefit, card_num, quo_company, quo_remark, pay_status, app_date)
          VALUES (?,?,?,?,?,?, 0,0,0,0, ?, ?, ?, ?, '카드사용', ?, ?)`,
-        [writerId, v.event_num, v.cate1, v.cate2, c.cate1_name, c.cate2_name, it.money, -it.money, r.insertId, v.card_gbn, LINE_STATUS.card, now],
+        [writerId, v.event_num, v.cate1, v.cate2, c.cate1_name, c.cate2_name, it.money, cardLineBenefit(it.money), r.insertId, v.card_gbn, LINE_STATUS.card, now],
         conn,
       );
     }
     return ids;
   });
 }
+
+/** 카드 사용 줄의 매출이익: 단가·수량·일수 0(견적가 0)에 실행가 = 사용 금액. 계산은 줄 금액 규칙 rules.lineAmounts 하나 */
+const cardLineBenefit = (money: number) => lineAmounts({ price: 0, qty: 0, days: 0, execute: money }).benefit;
 
 /** seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.lockFresh) */
 export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member): Promise<CardUse> {
@@ -258,7 +261,7 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
     await exec(
       `UPDATE QUOTATION_LINE SET pro_num=?, cate1_num=?, cate2_num=?, cate1_name=?, cate2_name=?, quo_price=0, quo_soo=0, quo_day=0,
          quo_expect=0, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark='카드사용', pay_status=? WHERE card_num = ?`,
-      [v.event_num, v.cate1, v.cate2, c.cate1_name, c.cate2_name, it.money, -it.money, v.card_gbn, LINE_STATUS.card, num],
+      [v.event_num, v.cate1, v.cate2, c.cate1_name, c.cate2_name, it.money, cardLineBenefit(it.money), v.card_gbn, LINE_STATUS.card, num],
       conn,
     );
     return old;
@@ -290,10 +293,10 @@ export async function cardTeamOptions(me: Member): Promise<string[]> {
 /** 검색의 「년도」 목록: 내가 볼 수 있는 사용 내역에 사용일이 있는 해와 올해. 지금 고른 해(picked)는 없어도 넣는다 */
 export async function cardYearOptions(me: Member, thisYear: number, picked?: string): Promise<string[]> {
   const w = where({}, me);
-  const list = await rows<{ y: string | null }>(
-    `SELECT DISTINCT LEFT(TRIM(A.used_date), 4) y FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`, w.params);
+  const list = await rows<{ y: number | string | null }>(
+    `SELECT DISTINCT ${yearOfDateSql("A.used_date")} y FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`, w.params);
   const ok = (y: string) => /^\d{4}$/.test(y) && yearInRange(Number(y));
-  return [...new Set([...list.map((r) => r.y ?? ""), String(thisYear), picked ?? ""].filter(ok))].sort();
+  return [...new Set([...list.map((r) => String(r.y ?? "")), String(thisYear), picked ?? ""].filter(ok))].sort();
 }
 
 /** 검색 칸의 「사용자」 목록: 내가 볼 수 있는 사용 내역에 적힌 이름만 */

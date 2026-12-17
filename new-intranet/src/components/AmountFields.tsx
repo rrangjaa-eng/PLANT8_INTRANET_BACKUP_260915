@@ -1,7 +1,10 @@
 "use client";
 import { useState } from "react";
 import { typedAmount, fmtAmount } from "@/lib/money";
+import { previewAmounts } from "@/lib/rules";
 import { AmountInput } from "./AmountInput";
+
+export { previewAmounts };
 
 const init = (v: number | null | undefined, blank = "") => (v === null || v === undefined ? blank : fmtAmount(v));
 
@@ -9,9 +12,8 @@ const init = (v: number | null | undefined, blank = "") => (v === null || v === 
  * 견적 줄의 숫자 칸은 AmountInput 하나로 만든다(읽는 규칙은 lib/money).
  * 단가·실행가는 할인·환불 줄을 위해 마이너스를 받고(neg), 수량·일수는 0 이상만 받는다.
  */
-/** 미리보기 계산용: 읽을 수 없는 글자가 있으면 0으로 본다(저장은 막힌다) */
+/** 입력 칸 글자를 숫자로(읽을 수 없으면 0, 저장은 서버가 막는다). 조정 줄 자동 표시처럼 화면에서 부호만 볼 때 쓴다 */
 export const typed = (s: string, neg = false) => typedAmount(s, neg) || 0;
-const n = typed;
 
 /**
  * 단가·수량·일수·실행가 입력과 견적가·차익 미리보기. 저장 때는 서버가 다시 계산한다.
@@ -28,8 +30,7 @@ export function AmountFields(props: {
   const [qty, setQty] = useState(v ? init(v.qty) : "1");
   const [days, setDays] = useState(v ? init(v.days) : "1");
   const [exe, setExe] = useState(v ? init(v.execute) : "");
-  const expect = n(price, true) * n(qty) * n(days);
-  const benefit = expect - n(exe, true);
+  const { expect, benefit } = previewAmounts({ price, qty, days, execute: exe });
   const req = !props.optional;
   const cells = [
     { label: "단가", el: <AmountInput name="price" value={price} onValue={setPrice} neg size={11} required={req} aria-label={props.bare ? "단가" : undefined} /> },

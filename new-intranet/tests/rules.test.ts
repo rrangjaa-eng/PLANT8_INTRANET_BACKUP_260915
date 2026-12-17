@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  canDeleteCardUse, canDeleteProject, canEditCardUse, canSeeCardUse, canEditProject, lineAmounts, lineEditable, parseQuoNums, paymentActions, paymentEditable, paymentStuckNoLeader,
+  canDeleteCardUse, canDeleteProject, canEditCardUse, canSeeCardUse, canEditProject, lineAmounts, lineEditable, lineStateOf, LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentStuckNoLeader,
   paymentRequestable, paymentTransition, profitRate, rateText, isLoss, projectActions, requestTransition, stuckNoLeader,
 } from "@/lib/rules";
 import { canSeeProject, requestLevel, type Member } from "@/lib/roles";
@@ -84,20 +84,59 @@ describe("프로젝트 4단 승인", () => {
 describe("견적 줄 잠금", () => {
   it("페이먼트등록·관리팀반려만 수정 가능, 관리팀 승인 뒤엔 잠김, 법카 줄은 항상 잠김", () => {
     const open = { confirm_admin: "N", confirm_ceo: "N" };
-    expect(lineEditable({ pay_status: "페이먼트등록" }, open)).toBe(true);
-    expect(lineEditable({ pay_status: "관리팀반려" }, open)).toBe(true);
-    expect(lineEditable({ pay_status: "팀장반려" }, open)).toBe(true);
-    expect(lineEditable({ pay_status: "대표반려" }, open)).toBe(true);
-    expect(lineEditable({ pay_status: "임시저장" }, open)).toBe(true);
-    expect(lineEditable({ pay_status: "팀장승인요청중" }, open)).toBe(false);
-    expect(lineEditable({ pay_status: "법카사용" }, open)).toBe(false);
-    expect(lineEditable({ pay_status: "페이먼트등록" }, { confirm_admin: "Y", confirm_ceo: "N" })).toBe(false);
+    expect(lineEditable({ quo_execute: 0, pay_status: "페이먼트등록" }, open, null)).toBe(true);
+    expect(lineEditable({ quo_execute: 0, pay_status: "관리팀반려" }, open, null)).toBe(true);
+    expect(lineEditable({ quo_execute: 0, pay_status: "팀장반려" }, open, null)).toBe(true);
+    expect(lineEditable({ quo_execute: 0, pay_status: "대표반려" }, open, null)).toBe(true);
+    expect(lineEditable({ quo_execute: 0, pay_status: "임시저장" }, open, null)).toBe(true);
+    expect(lineEditable({ quo_execute: 0, pay_status: "팀장승인요청중" }, open, null)).toBe(false);
+    expect(lineEditable({ quo_execute: 0, pay_status: "법카사용" }, open, null)).toBe(false);
+    expect(lineEditable({ quo_execute: 0, pay_status: "페이먼트등록" }, { confirm_admin: "Y", confirm_ceo: "N" }, null)).toBe(false);
+  });
+
+  // K1-05 독립 검토: 묶였는지는 줄 상태 칸이 아니라 페이먼트로 본다. 예전 인트라넷 자료엔 팀장 승인이 난 페이먼트에 묶였는데 상태가 '페이먼트등록'인 줄이 있다
+  it("페이먼트에 묶인 줄은 줄 상태 칸과 상관없이 그 페이먼트의 결재 단계로 읽고, 승인이 났으면 고칠 수 없다", () => {
+    const open = { confirm_admin: "N", confirm_ceo: "N" };
+    const draft = { PAY_STATUS: "N", REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" };
+    const leaderOk = { PAY_STATUS: "Y", REQ_MANAGER: "Y", REQ_ADMIN: "N", REQ_CEO: "N" };
+    const old = { quo_execute: 400000, pay_status: "페이먼트등록" };
+    expect(lineStateOf(old, null)).toBe(LINE_STATUS.registered);
+    expect(lineStateOf(old, draft)).toBe(LINE_STATUS.draft);
+    expect(lineStateOf(old, leaderOk)).toBe(LINE_STATUS.leader);
+    expect(lineEditable(old, open, draft)).toBe(true);
+    expect(lineEditable(old, open, leaderOk)).toBe(false);
+    // 상태가 '임시저장'으로 남았어도 담은 페이먼트에 승인이 났으면 잠긴다
+    expect(lineEditable({ quo_execute: 1, pay_status: "임시저장" }, open, leaderOk)).toBe(false);
+    // 실행가가 마이너스인 묶인 옛 줄은 조정 줄이 아니다(페이먼트에 든 줄)
+    const minus = { quo_execute: -50000, pay_status: "" };
+    expect(lineStateOf(minus, null)).toBe(LINE_STATUS.adjust);
+    expect(lineStateOf(minus, draft)).toBe(LINE_STATUS.draft);
+    // 반려된 페이먼트(승인 칸 모두 N, 진행 R)의 묶인 옛 줄은 고칠 수 있다
+    expect(lineEditable(old, open, { ...draft, PAY_STATUS: "R" })).toBe(true);
+    // 법카 줄은 그대로
+    expect(lineStateOf({ quo_execute: 1, pay_status: "법카사용", card_num: 3 }, draft)).toBe(LINE_STATUS.card);
   });
 });
 
 describe("지급요청", () => {
   const pay = (o: Record<string, string | null>) => ({
     pay_wirteid: "staff", REQ_MANAGER: "N", REQ_MANAGER_ID: "lead", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "Y", leader_now: "lead", ...o,
+  });
+  it("막힌 상태가 없다: 대표 승인 전이고 반려·임시저장이 아니면 누군가 결재할 수 있고, 아니면 작성자가 고칠 수 있다 (K1-01, 옛 자료 조합 전부)", () => {
+    const stuck: string[] = [];
+    for (const PAY_STATUS of [null, "", "Y", "R", "N"])
+      for (const REQ_MANAGER of ["N", "Y"])
+        for (const REQ_ADMIN of ["N", "Y"])
+          for (const REQ_CEO of ["N", "Y"]) {
+            if (REQ_CEO === "Y") continue;
+            const p = pay({ PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO });
+            const acts = [leader, admin, ceo].flatMap((u) => paymentActions(u, p)).filter((a) => a !== "delete");
+            if (!acts.length && !paymentEditable(p)) stuck.push(JSON.stringify({ PAY_STATUS, REQ_MANAGER, REQ_ADMIN }));
+          }
+    expect(stuck).toEqual([]);
+    // 관리팀만 승인한 옛 건(진행 상태 빈칸·R)은 올라온 건으로 보고 팀장 결재부터 이어 간다
+    expect(paymentActions(leader, pay({ PAY_STATUS: null, REQ_ADMIN: "Y" }))).toEqual(["leaderApprove", "leaderReject"]);
+    expect(paymentActions(leader, pay({ PAY_STATUS: "R", REQ_ADMIN: "Y" }))).toEqual(["leaderApprove", "leaderReject"]);
   });
   it("승인요청 자동 통과 단계", () => {
     expect(requestTransition(staff, "lead")).toMatchObject({ REQ_MANAGER: "N", REQ_MANAGER_ID: "lead", lineStatus: "팀장승인요청중" });
@@ -132,7 +171,7 @@ describe("지급요청", () => {
   });
   it("반려는 어느 단계든 모든 승인을 함께 푼다", () => {
     for (const a of ["leaderReject", "adminReject", "ceoReset"] as const)
-      expect(paymentTransition(a).set).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" });
+      expect(paymentTransition(a, { REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" }).set).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" });
   });
   it("팀장 결재는 늘 지금 팀장만: 대기 중인 건도, 승인 뒤 취소(반려)도 (2026-12-17 X-04, 사용자 결정)", () => {
     const other = { ...leader, neo_id: "newlead" };
@@ -154,6 +193,16 @@ describe("지급요청", () => {
     // 관리팀 결재는 그대로 할 수 있다 (팀장보다 먼저 승인 가능, 12-17 결정)
     expect(paymentActions(admin, pay({ leader_now: null }))).toEqual(["adminApprove", "adminReject", "delete"]);
   });
+  it("「팀장 없음」 안내는 결재할 팀 이름을 말하고, 팀을 모르면 짐작하지 않는다 (K8-01)", async () => {
+    const { noLeaderText } = await import("@/lib/rules");
+    expect(noLeaderText("기획1팀", "stuck")).toContain("「기획1팀」에 지금 팀장이 없어");
+    expect(noLeaderText(" 기획2팀 ", "request")).toContain("「기획2팀」에 팀장이 없어 승인요청할 수 없습니다");
+    for (const t of [null, "", "  "]) {
+      expect(noLeaderText(t, "stuck")).toContain("결재할 팀에");
+      expect(noLeaderText(t, "stuck")).not.toContain("작성자");
+    }
+    expect(noLeaderText(null, "stuck", "결재할 팀")).toContain("「결재할 팀」 칸의 팀에 지금 팀장이 없어");
+  });
   it("대신 승인요청하면 작성자와 누른 사람 중 낮은 등급까지만 자동 통과", () => {
     expect(requestTransition(ceo, null, admin)).toMatchObject({ REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" });
     expect(requestTransition(staff, "lead", ceo)).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" });
@@ -168,10 +217,26 @@ describe("지급요청", () => {
   });
   it("반려는 사유가 필요하고 PAY_STATUS를 'R'로 (옛 \"R'\" 오타 고침)", () => {
     for (const a of ["leaderReject", "adminReject", "ceoReset"] as const) {
-      expect(paymentTransition(a).needsReason).toBe(true);
-      expect(paymentTransition(a).set.PAY_STATUS).toBe("R");
+      expect(paymentTransition(a, { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" }).needsReason).toBe(true);
+      expect(paymentTransition(a, { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" }).set.PAY_STATUS).toBe("R");
     }
-    expect(paymentTransition("adminApprove").needsReason).toBe(false);
+    expect(paymentTransition("adminApprove", { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" }).needsReason).toBe(false);
+  });
+  it("줄 상태는 누른 동작이 아니라 승인이 어디까지 끝났나로 정한다: 승인 순서가 달라도 같은 처지면 같은 상태 (K1-07)", () => {
+    const none = { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" };
+    // 팀장 → 관리팀
+    const a1 = paymentTransition("leaderApprove", none);
+    const a2 = paymentTransition("adminApprove", { ...none, ...a1.set });
+    // 관리팀 → 팀장
+    const b1 = paymentTransition("adminApprove", none);
+    const b2 = paymentTransition("leaderApprove", { ...none, ...b1.set });
+    expect(a2.lineStatus).toBe(b2.lineStatus);
+    expect(a2.lineStatus).toBe("관리팀승인");
+    expect(a1.lineStatus).toBe("팀장승인");
+    expect(b1.lineStatus).toBe("관리팀승인");
+    expect(paymentTransition("ceoApprove", { REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" }).lineStatus).toBe("대표승인");
+    // 승인요청이 정하는 줄 상태도 같은 함수에서 나온다
+    expect(requestTransition(undefined, "lead")).toMatchObject({ REQ_MANAGER: "N", REQ_MANAGER_ID: "lead", lineStatus: "팀장승인요청중" });
   });
   it("어느 단계든 승인이 나면 지급요청서 수정 불가 (팀장 결재가 빠진 채 관리팀·대표 승인이 난 옛 건 포함)", () => {
     const f = (s: string) => ({ REQ_MANAGER: s[0], REQ_ADMIN: s[1], REQ_CEO: s[2] });
@@ -217,6 +282,17 @@ describe("지급요청", () => {
   });
   it("묶음 번호 해석", () => {
     expect(parseQuoNums("2160, 2161,,x,2163")).toEqual([2160, 2161, 2163]);
+    // 같은 번호는 한 번만, 숫자만인 조각만 (K3-22)
+    expect(parseQuoNums("13,12,13,012,12abc,-3, 0")).toEqual([13, 12]);
+  });
+  it("묶인 줄 실행가 합계: 지운 줄이 있으면 없음, 같은 번호는 한 번, 다른 프로젝트 줄은 안 셈 (K3-10)", async () => {
+    const { linkedExecSum } = await import("@/lib/rules");
+    const lines = [{ num: 1, pro_num: 7, quo_execute: 100 }, { num: 2, pro_num: 7, quo_execute: "250" }, { num: 3, pro_num: 8, quo_execute: 999 }];
+    expect(linkedExecSum({ pro_num: 7, line_nums: [1, 2] }, lines)).toBe(350);
+    expect(linkedExecSum({ pro_num: 7, line_nums: [1, 2, 1] }, lines)).toBe(350);
+    expect(linkedExecSum({ pro_num: 7, line_nums: [1, 4] }, lines)).toBeNull();
+    expect(linkedExecSum({ pro_num: 7, line_nums: [1, 3] }, lines)).toBeNull();
+    expect(linkedExecSum({ pro_num: 7, line_nums: [] }, lines)).toBeNull();
   });
 });
 

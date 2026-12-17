@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pool, rows } from "../src/lib/db";
+import { yes } from "../src/lib/flags";
 import { listProjects, projectTotals } from "../src/lib/repo/projects";
 import { ADMIN_SUBTEAM, leaderKeyForSubteam, teamOfSubteam, type Member } from "../src/lib/roles";
 
@@ -50,7 +51,7 @@ async function main() {
     const n = Number(e.pro_num);
     const p = byNum.get(n);
     if (!p) { bad.push(`#${n} 새 목록에 없음`); continue; }
-    const flags = [p.confirm_manager, p.confirm_kuckjang, p.confirm_admin, p.confirm_ceo].map((v) => ((v ?? "").trim() === "Y" ? "Y" : "N")).join("");
+    const flags = [p.confirm_manager, p.confirm_kuckjang, p.confirm_admin, p.confirm_ceo].map((v) => (yes(v) ? "Y" : "N")).join("");
     const cmp: [string, number | string, number | string][] = [
       ["계산서합", Number(p.invoice_price ?? 0), Number(e["계산서합(invoice_price)"] || 0)],
       ["견적가합", Number(p.expect_total), Number(e["견적가합"] || 0)],

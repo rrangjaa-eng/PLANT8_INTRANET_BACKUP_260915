@@ -12,7 +12,7 @@ import { dbUp } from "./dbUp";
 import { exec, one, pool } from "@/lib/db";
 import { STALE_SAVE, verOf } from "@/lib/ver";
 import { CLIENT_VER, getClient, getPartner, insertPartner, PARTNER_VER, updateClient, updatePartner } from "@/lib/repo/masters";
-import { PROJECT_VER } from "@/lib/repo/projects";
+import { PROJECT_SAVE_COLS, PROJECT_VER } from "@/lib/repo/projects";
 import { CARD_VER } from "@/lib/repo/cards";
 import { deleteMember, getMemberByNo, insertMember, MEMBER_VER, updateMember } from "@/lib/repo/members";
 import { getSettings, readSettingsNow, saveSettings, settingsVer } from "@/lib/settings";
@@ -48,17 +48,20 @@ function filesUnder(dir: string): string[] {
 describe("잠그고 다시 확인 — 코드 검사 (I-01·I-02)", () => {
   /** 고치는 저장 함수 → 저장하는 표, 지문 칸, 지문 밖이어도 되는 칸(저장 때 다른 칸에서 다시 만드는 칸) */
   const SAVES = [
-    { file: "src/lib/repo/projects.ts", fn: "updateProject", table: "fone_project", ver: PROJECT_VER, derived: ["client_kor", "project_edate"] },
+    // 프로젝트는 저장 칸을 한 목록(PROJECT_SAVE_COLS: UPDATE_COLS·DATE_COLS)으로 만들어 SET 을 짠다(K2-03)
+    { file: "src/lib/repo/projects.ts", fn: "updateProject", table: "fone_project", ver: PROJECT_VER, derived: ["client_kor"], listed: PROJECT_SAVE_COLS },
     { file: "src/lib/repo/cards.ts", fn: "updateCardUse", table: "CARD_USED", ver: CARD_VER, derived: ["cate1_align", "cate2_align", "neo_team", "writer", "event_tit", "event_date"] },
     { file: "src/lib/repo/masters.ts", fn: "updatePartner", table: "fone_partners", ver: PARTNER_VER, derived: [] },
     { file: "src/lib/repo/masters.ts", fn: "updateClient", table: "fone_client", ver: CLIENT_VER, derived: [] },
     { file: "src/lib/repo/members.ts", fn: "updateMember", table: "fone_member", ver: MEMBER_VER, derived: [] },
   ];
 
-  it.each(SAVES)("$fn 은 줄을 잠근 뒤 지문을 견주고(lockFresh), 저장하는 칸은 모두 지문 칸이다", ({ file, fn, table, ver, derived }) => {
+  it.each(SAVES)("$fn 은 줄을 잠근 뒤 지문을 견주고(lockFresh), 저장하는 칸은 모두 지문 칸이다", ({ file, fn, table, ver, derived, ...x }) => {
     const b = body(file, fn);
     expect(b).toMatch(/lockFresh/);
-    const cols = setCols(b, table);
+    const listed = "listed" in x ? (x.listed as readonly string[]) : undefined;
+    if (listed) expect(b).toMatch(/UPDATE fone_project SET \$\{UPDATE_COLS\.map/);
+    const cols = listed ? [...listed] : setCols(b, table);
     expect(cols.length).toBeGreaterThan(0);
     expect(cols.filter((c) => !ver.includes(c) && !derived.includes(c))).toEqual([]);
   });

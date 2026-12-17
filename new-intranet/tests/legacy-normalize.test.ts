@@ -74,14 +74,14 @@ describe("전환 때 옛 값 정리 (로컬 DB)", () => {
       const proOf = async () => (await q<{ subteam: string; team: string; common_project: string; po_gbn: string; writeid: string }>(
         "SELECT subteam, team, common_project, po_gbn, writeid FROM fone_project WHERE pro_num=?", [pro.pro_num]))[0];
       const memOf = async () => (await q<Member>("SELECT * FROM fone_member WHERE neo_no=?", [mem.neo_no]))[0];
-      const lineOf = async () => (await q<{ pay_status: string | null }>(`SELECT pay_status FROM QUOTATION_LINE WHERE num IN (?, ?) ORDER BY num`, [lines[0].num, lines[1].num]));
+      const lineOf = async () => (await q<{ pay_status: string | null; quo_execute: number | null }>(`SELECT pay_status, quo_execute FROM QUOTATION_LINE WHERE num IN (?, ?) ORDER BY num`, [lines[0].num, lines[1].num]));
       const payOf = async () => (await q<{ quo_num: string; pay_wirteid: string }>("SELECT quo_num, pay_wirteid FROM QUOTATION_PAYMENT WHERE num=?", [pay.num]))[0];
       const staff = { neo_subteam: "Brand", neo_manager: "" } as Member;
       const answers = async () => {
         const p = await proOf(), m = await memOf();
         return {
           common: isCommon(p.common_project), po: yes(p.po_gbn), see: canSeeProject(staff, p), dept: teamOfSubteam(p.subteam),
-          role: roleOf(m), lines: (await lineOf()).map((l) => lineStatusOf({ pay_status: l.pay_status })), quo: parseQuoNums((await payOf()).quo_num),
+          role: roleOf(m), lines: (await lineOf()).map((l) => lineStatusOf(l)), quo: parseQuoNums((await payOf()).quo_num),
         };
       };
       const before = await answers();
@@ -91,7 +91,7 @@ describe("전환 때 옛 값 정리 (로컬 DB)", () => {
       for (const k of ["common", "team", "leader", "dept", "id", "quoNum"] as const) expect(r[k], k).toBeGreaterThanOrEqual(1);
       expect(await answers()).toEqual(before);
       expect(await proOf()).toEqual({ subteam: "Brand", team: "기획실", common_project: "common", po_gbn: "Y", writeid: "kim" });
-      expect(await lineOf()).toEqual([{ pay_status: "페이먼트등록" }, { pay_status: "페이먼트등록" }]);
+      expect((await lineOf()).map((l) => l.pay_status)).toEqual(["페이먼트등록", "페이먼트등록"]);
       expect(await payOf()).toEqual({ quo_num: "12,13", pay_wirteid: "kim" });
       const m = await memOf();
       expect([m.neo_subteam, m.neo_manager, m.neo_team]).toEqual(["관리팀", "admin", "경영관리"]);

@@ -47,20 +47,25 @@ describe("전환 뒤 중복·연결 장치 (로컬 DB 본뜬 시험용 DB)", () 
     await run("INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at) VALUES (10, '은행', '1', '예', '', 1, '', NOW()), (99, '은행', '2', '예', '', 1, '', NOW())");
     await run("INSERT INTO QUOTATION_PAYMENT (num, pro_num, quo_num) VALUES (1, 5, '100,101')");
     await run("INSERT INTO QUOTATION_LINE (num, pro_num) VALUES (100, 5)");
-    // 101번 줄은 없다: 연결 표에는 있는 줄만 들어간다
+    // 101번 줄은 지워졌다: 연결 표엔 옛 칸 그대로 잇는다(빼면 합계가 남은 줄만으로 보인다, K3-10)
     expect(await rebuildPaymentLines(c)).toBe(1);
-    expect(await all("SELECT line_num FROM app_payment_line WHERE pay_num = 1")).toEqual([{ line_num: 100 }]);
+    expect(await all("SELECT line_num FROM app_payment_line WHERE pay_num = 1 ORDER BY pos")).toEqual([{ line_num: 100 }, { line_num: 101 }]);
 
     const r = await ensureCutoverConstraints(c!);
     expect(r.problems.join()).toContain("「kim」 2줄");
+    expect(r.problems.join()).toContain("지워진 견적 줄(101번)");
     expect(r.added).not.toContain("fone_member.uq_member_id");
+    expect(r.added).not.toContain("app_payment_line.fk_payment_line_line_num");
     expect(r.added).toContain("fone_client.uq_client_code");
     expect(r.cleaned.join()).toContain("업체에 나눠 둔 계좌 1건");
-    expect(await missingCutoverConstraints(c!)).toEqual(["fone_member.uq_member_id"]);
+    expect(await all("SELECT line_num FROM app_payment_line WHERE pay_num = 1 ORDER BY pos")).toEqual([{ line_num: 100 }, { line_num: 101 }]); // 치우지 않는다
+    expect(await missingCutoverConstraints(c!)).toEqual(["fone_member.uq_member_id", "app_payment_line.fk_payment_line_line_num"]);
 
     await run("UPDATE fone_member SET neo_id = 'kim2' WHERE neo_no = 2");
+    await run("UPDATE QUOTATION_PAYMENT SET quo_num = '100' WHERE num = 1"); // 줄을 다시 고름
+    expect(await rebuildPaymentLines(c)).toBe(1);
     const again = await ensureCutoverConstraints(c!);
-    expect(again.added).toEqual(["fone_member.uq_member_id"]);
+    expect(again.added.sort()).toEqual(["app_payment_line.fk_payment_line_line_num", "fone_member.uq_member_id"]);
     expect(again.problems).toEqual([]);
     expect(await missingCutoverConstraints(c!)).toEqual([]);
     // 이미 다 걸렸으면 아무것도 하지 않는다

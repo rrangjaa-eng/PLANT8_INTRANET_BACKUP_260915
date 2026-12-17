@@ -5,7 +5,8 @@
  * 전환이 끝나면 새 인트라넷만 쓰므로, 앱 검사가 빠져도 DB가 막도록 건다:
  *   - 직원 아이디 하나에 한 줄(같은 아이디 두 줄이면 비밀번호 하나를 같이 쓴다), 클라이언트 코드 하나에 한 줄
  *   - 새 표(app_*)가 가리키는 업체·페이먼트·프로젝트·카드가 없어지면 그 기록도 함께 지워지고(CASCADE),
- *     페이먼트에 묶인 견적 줄은 지울 수 없다(RESTRICT)
+ *     페이먼트에 묶인 견적 줄은 지울 수 없다(RESTRICT. 지운 줄을 가리키는 페이먼트가 이미 있으면 치우지 않고 알린다:
+ *     치우면 그 페이먼트의 실행가 합계가 남은 줄만으로 보이게 된다. rules.linkedExecSum 은 그런 페이먼트의 합계를 「없음」으로 본다)
  * app_member_auth(비밀번호)는 직원표와 글자 모양(utf8mb4/utf8mb3)이 달라 연결 제약을 걸 수 없다. 직원 삭제가 한 트랜잭션으로 함께 지운다(I-03).
  *
  * 거는 때: 전환 끝(scripts/sync-job.ts fullReplace)과, 전환이 끝난 뒤 표 맞추기(schema.applySchema)마다. 이미 있으면 아무것도 안 한다.
@@ -20,11 +21,15 @@ type Queryable = Pool | PoolConnection | Connection;
 const all = async <T>(c: Queryable, sql: string, params: unknown[] = []) => ((await c.query(sql, params)) as unknown as [T[]])[0];
 
 export type UniqueRule = { kind: "unique"; table: string; name: string; col: string; label: string };
-export type LinkRule = { kind: "fk"; table: string; name: string; col: string; ref: string; refCol: string; onDelete: "CASCADE" | "RESTRICT"; label: string };
+export type LinkRule = {
+  kind: "fk"; table: string; name: string; col: string; ref: string; refCol: string; onDelete: "CASCADE" | "RESTRICT"; label: string;
+  /** 가리키는 곳이 없어진 기록: clean = 지우고 건다(쓰이지 않는 기록), report = 지우지 않고 장치를 미룬 채 알린다(지우면 뜻이 바뀌는 기록) */
+  orphans: "clean" | "report";
+};
 export type ConstraintRule = UniqueRule | LinkRule;
 
-const fk = (table: string, col: string, ref: string, refCol: string, onDelete: LinkRule["onDelete"], label: string): LinkRule => ({
-  kind: "fk", table, col, ref, refCol, onDelete, label, name: `fk_${table.replace(/^app_/, "")}_${col}`.slice(0, 64),
+const fk = (table: string, col: string, ref: string, refCol: string, onDelete: LinkRule["onDelete"], label: string, orphans: LinkRule["orphans"] = "clean"): LinkRule => ({
+  kind: "fk", table, col, ref, refCol, onDelete, label, orphans, name: `fk_${table.replace(/^app_/, "")}_${col}`.slice(0, 64),
 });
 
 export const CUTOVER_CONSTRAINTS: ConstraintRule[] = [
@@ -32,7 +37,7 @@ export const CUTOVER_CONSTRAINTS: ConstraintRule[] = [
   { kind: "unique", table: "fone_client", name: "uq_client_code", col: "partner_id", label: "클라이언트 코드" },
   fk("app_partner_account", "partner_num", "fone_partners", "num", "CASCADE", "업체에 나눠 둔 계좌"),
   ...PAYMENT_TABLES.map((t) => fk(t.table, "pay_num", "QUOTATION_PAYMENT", "num", "CASCADE", t.label)),
-  fk("app_payment_line", "line_num", "QUOTATION_LINE", "num", "RESTRICT", "페이먼트에 묶인 견적 줄"),
+  fk("app_payment_line", "line_num", "QUOTATION_LINE", "num", "RESTRICT", "페이먼트에 묶인 견적 줄", "report"),
   fk("app_project_carry", "pro_num", "fone_project", "pro_num", "CASCADE", "이월 기록"),
   fk("app_ledger", "pro_num", "fone_project", "pro_num", "CASCADE", "회계 원장 대조표"),
   fk("app_card_off", "card_id", "fone_card", "num", "CASCADE", "카드 사용 중지 표시"),
@@ -73,6 +78,18 @@ export async function ensureCutoverConstraints(c: Queryable): Promise<Constraint
         continue;
       }
       await c.query(`ALTER TABLE \`${r.table}\` ADD UNIQUE KEY \`${r.name}\` (\`${r.col}\`)`);
+    } else if (r.orphans === "report") {
+      const lost = await all<{ v: string; n: number }>(
+        c,
+        `SELECT x.\`${r.col}\` v, COUNT(*) n FROM \`${r.table}\` x LEFT JOIN \`${r.ref}\` p ON p.\`${r.refCol}\` = x.\`${r.col}\` WHERE p.\`${r.refCol}\` IS NULL GROUP BY x.\`${r.col}\` ORDER BY x.\`${r.col}\` LIMIT 20`,
+      );
+      if (lost.length) {
+        out.problems.push(`${r.label}: 지워진 견적 줄(${lost.map((d) => `${d.v}번`).join(", ")})을 가리키는 페이먼트가 있어 「묶인 줄은 못 지움」 장치를 걸지 못했습니다. 그 페이먼트의 줄을 다시 고르면 다음 회차에 걸립니다.`);
+        continue;
+      }
+      await c.query(
+        `ALTER TABLE \`${r.table}\` ADD CONSTRAINT \`${r.name}\` FOREIGN KEY (\`${r.col}\`) REFERENCES \`${r.ref}\` (\`${r.refCol}\`) ON DELETE ${r.onDelete}`,
+      );
     } else {
       const [res] = (await c.query(
         `DELETE x FROM \`${r.table}\` x LEFT JOIN \`${r.ref}\` p ON p.\`${r.refCol}\` = x.\`${r.col}\` WHERE p.\`${r.refCol}\` IS NULL`,

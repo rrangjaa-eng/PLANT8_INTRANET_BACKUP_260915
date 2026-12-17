@@ -37,14 +37,14 @@ const name = (db: string | undefined, table: string) => (db ? `\`${db}\`.\`${tab
 
 /**
  * 옛 칸(quo_num)과 표가 다른 페이먼트만 표를 다시 적는다. 돌려주는 값 = 다시 적은 페이먼트 수.
- * 표에는 있는 견적 줄만 넣는다: 옛 칸이 지워진 줄 번호를 가리키면 그 번호는 잇지 않는다(전환 뒤 연결 제약과 같은 규칙, constraints.ts).
+ * 옛 칸이 지워진 줄 번호를 가리켜도 그대로 잇는다: 빼면 그 페이먼트의 실행가 합계가 남은 줄만으로 보인다(rules.linkedExecSum 은 그런 합계를 「없음」으로 본다, K3-10).
+ * 그런 페이먼트가 있으면 전환 뒤 「묶인 줄은 못 지움」 장치는 걸지 않고 알린다(constraints.ts).
  * 같은 트랜잭션 안에서 부른다(가져오기는 합치기 트랜잭션 끝, 구버전 자료는 번호 기록 트랜잭션).
  * schema: 다른 DB 이름(가져오기는 운영 DB 이름을 붙여 부른다). 없으면 지금 DB.
  */
 export async function rebuildPaymentLines(c: Queryable = pool(), schema?: string): Promise<number> {
-  const P = name(schema, "QUOTATION_PAYMENT"), L = name(schema, "app_payment_line"), QL = name(schema, "QUOTATION_LINE");
+  const P = name(schema, "QUOTATION_PAYMENT"), L = name(schema, "app_payment_line");
   const pays = await all<{ num: number; quo_num: string | null }>(c, `SELECT num, quo_num FROM ${P} FOR SHARE`);
-  const lines = new Set((await all<{ num: number }>(c, `SELECT num FROM ${QL} FOR SHARE`)).map((r) => Number(r.num)));
   const have = new Map<number, number[]>();
   for (const r of await all<{ pay_num: number; line_num: number }>(c, `SELECT pay_num, line_num FROM ${L} ORDER BY pay_num, pos FOR UPDATE`)) {
     const k = Number(r.pay_num);
@@ -52,7 +52,7 @@ export async function rebuildPaymentLines(c: Queryable = pool(), schema?: string
   }
   let n = 0;
   for (const p of pays) {
-    const want = linesOfText(p.quo_num).filter((x) => lines.has(x));
+    const want = linesOfText(p.quo_num);
     const got = have.get(Number(p.num)) ?? [];
     have.delete(Number(p.num));
     if (want.join(",") === got.join(",")) continue;

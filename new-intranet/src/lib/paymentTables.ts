@@ -27,4 +27,12 @@ export const NATIVE_ID_START = 1_000_000;
  * 세금 식을 바꾸기 전 금액·굳힌 결재란 이름은 예전 건의 것도 그대로 맞다.
  * 출처는 src/lib/origin.ts 로 가른다. 구버전 페이먼트는 전환 때 번호가 새로 매겨질 수 있어 sync-job 이 새 번호로 옮긴다.
  */
+/**
+ * 확정한 공급가·세액(app_payment_amount x)이 지금 페이먼트(QUOTATION_PAYMENT q)의 지급 금액·세금 구분에 맞춘 것인가 (K2-06).
+ * 저장할 때 그때의 지급 금액·세금 구분을 같이 적는다(repo/payments.savePaymentAmount). 가져오기가 예전 인트라넷에서 바뀐 금액을 들이면 거짓이 된다.
+ * 읽기(paymentAmount)는 맞는 것만 쓰고, 가져온 뒤 정리(scripts/syncMerge.tidyAfterMerge)는 맞지 않는 것을 지운다. 판단은 이것 하나.
+ */
+export const amountMatchSql = (x: string, q: string) =>
+  `(BINARY ${x}.pay_money <=> BINARY ${q}.pay_money AND BINARY ${x}.tax <=> BINARY ${q}.tax)`;
+
 export const KEEP_OLD_ON_CUTOVER = new Set(["app_payment_calc", "app_payment_sign"]);

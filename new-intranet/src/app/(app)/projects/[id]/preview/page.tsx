@@ -4,7 +4,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf } from "@/lib/form";
 import { won } from "@/lib/money";
 import { listLines } from "@/lib/repo/lines";
-import { lineBenefit } from "@/lib/rules";
+import { lineBenefit, lineTotals } from "@/lib/rules";
 import { PrintButton } from "@/components/PrintButton";
 import { PopClose } from "@/components/Pop";
 import Link from "next/link";
@@ -19,8 +19,7 @@ export default async function PreviewPage(props: { params: Promise<{ id: string 
   const { id } = await props.params;
   const p = await projectFor(me, idOf(id));
   const lines = await listLines(p.pro_num);
-  const expect = lines.reduce((s, l) => s + Number(l.quo_expect ?? 0), 0);
-  const execute = lines.reduce((s, l) => s + Number(l.quo_execute ?? 0), 0);
+  const { expect, execute } = lineTotals(lines);
   return (
     <div className="report m-page">
       <div className="noprint row-actions"><PrintButton /><ListLink className="btn pop-hide" base="/projects">프로젝트 목록</ListLink><PopClose /></div>

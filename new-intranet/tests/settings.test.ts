@@ -1,6 +1,6 @@
 /** 시스템 설정 규칙·변경 기록 비교 (DB 없이 도는 순수 함수) */
 import { describe, expect, it } from "vitest";
-import { checkTeams, DEFAULTS, encodeSetting, isMailPort, linesOf, parseSettings, yearList } from "@/lib/settingsRules";
+import { checkTeams, DEFAULTS, encodeSetting, isMailPort, linesOf, parseSettings, taxSaveBlock, yearList } from "@/lib/settingsRules";
 import { diffRows, valuesOf } from "@/lib/audit";
 import { checkReasons, REASON_ETC, resolveReason } from "@/lib/reasons";
 import { checkFormula, checkTaxRules, ruleCalc, rulesOf, taxCalcBy, type TaxMode } from "@/lib/taxFormula";
@@ -43,7 +43,9 @@ describe("목록 년도", () => {
   it("년도 칸: 주소로 고른 해는 목록에 없어도 보여 준다 (엉뚱한 값은 무시)", () => {
     expect(yearList({ yearFrom: null, yearTo: null }, 2026, [], "2021")).toEqual(["2021", "2026", "2027"]);
     expect(yearList({ yearFrom: null, yearTo: null }, 2026, [], "all")).toEqual(["2026", "2027"]);
-    expect(yearList({ yearFrom: null, yearTo: null }, 2026, [1999, 20260], "99999")).toEqual(["2026", "2027"]);
+    // 받는 해의 범위는 dates.ts 한 곳(1990~2100): 1999년 행사는 날짜로 받으므로 목록에도 나오고, 1985·2101은 빠진다 (K3-15)
+    expect(yearList({ yearFrom: null, yearTo: null }, 2026, [1999, 1985, 2101, 20260], "99999")).toEqual(["1999", "2026", "2027"]);
+    expect(yearList({ yearFrom: null, yearTo: null }, 2026, [], "1985")).toEqual(["2026", "2027"]);
   });
 });
 
@@ -130,6 +132,12 @@ describe("세금 계산식", () => {
     expect(old.taxRules[2]).toEqual({ id: "n:특별", name: "특별", mode: "none", formula: "" });
     expect(parseSettings({ taxRules: "{깨짐" }).taxRules).toEqual(DEFAULTS.taxRules);
     expect(parseSettings({ taxRules: JSON.stringify([{ name: "a", mode: "pay", formula: "공급가 *" }]) }).taxRules).toEqual(DEFAULTS.taxRules);
+    // K1-06: 읽지 못한 동안은 페이먼트 저장을 막는다(서버·화면 같은 문구). 정상 설정·설정 없음은 막지 않는다
+    const broken = parseSettings({ taxRules: "{깨짐" });
+    expect(broken.taxRulesBroken).not.toBe("");
+    expect(taxSaveBlock(broken)).toContain("저장할 수 없습니다");
+    expect(taxSaveBlock(parseSettings({}))).toBe("");
+    expect(taxSaveBlock(s)).toBe("");
   });
 });
 
