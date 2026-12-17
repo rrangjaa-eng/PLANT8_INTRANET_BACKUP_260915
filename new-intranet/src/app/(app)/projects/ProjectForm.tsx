@@ -1,4 +1,4 @@
-import { choiceOf, COMMON, deptLabel, isAdminTeam, isCommon, isMgmt, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
+import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { yes } from "@/lib/flags";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
@@ -86,8 +86,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
           </label>
         )}
         <label>공개 범위
-          <select name="common_project" defaultValue={p && isCommon(p.common_project) ? COMMON : "team"}>
-            <option value="team">팀 프로젝트</option>
+          <select name="common_project" defaultValue={commonValue(p?.common_project)}>
+            <option value={TEAM_ONLY}>팀 프로젝트</option>
             <option value={COMMON}>공통 프로젝트(모든 팀에 보임)</option>
           </select>
         </label>

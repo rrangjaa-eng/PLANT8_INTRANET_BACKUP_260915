@@ -7,7 +7,7 @@ import { idOf, withMsg } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
 import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso } from "@/lib/dates";
-import { isAdminTeam, isMgmt } from "@/lib/roles";
+import { isAdminTeam, isMgmt, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
 import { groupPickProblem, isOpenLine, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
@@ -104,7 +104,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 옛 자료에는 팀장 이름이 비어 있는 승인 건이 있어, 그때는 결재 팀장 계정의 이름을 보여 준다
   const leaderId = (existing?.REQ_MANAGER_ID ?? "").trim();
   const leaderName = existing?.REQ_MANAGER_NAME?.trim() || (leaderId ? (await getMemberById(leaderId))?.neo_name ?? leaderId : "");
-  const mine = !existing || (existing.pay_wirteid ?? "").trim() === me.neo_id || isMgmt(me);
+  const mine = !existing || sameId(existing.pay_wirteid, me.neo_id) || isMgmt(me);
   const editable = paymentEditable(existing ?? null) && mine;
   const requestable = editable && (!existing || paymentRequestable(existing));
   const sumExpect = lines.reduce((s, l) => s + Number(l.quo_expect ?? 0), 0);

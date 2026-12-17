@@ -7,7 +7,7 @@ import { getSettings } from "@/lib/settings";
 import { smtpConfig } from "@/lib/mail";
 import { isMailPort, MAIL_PORTS, TEAM_RENAME_WAIT } from "@/lib/settingsRules";
 import { cutoverDone } from "@/lib/cutover";
-import { MGMT_SUBTEAMS, PLAN_TEAM } from "@/lib/roles";
+import { MGMT_SUBTEAMS, nameKey, PLAN_TEAM } from "@/lib/roles";
 import { memberCountBySubteam } from "@/lib/repo/members";
 import { projectYears } from "@/lib/repo/projects";
 import { recentMailLog } from "@/lib/repo/payments";
@@ -118,7 +118,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </span>
           <span className="label">팀별 직원 수</span>
           <span>
-            {[...st.teams, ...MGMT_SUBTEAMS].map((t) => `${t} ${counts.get(t) ?? 0}명`).join(" · ")}
+            {[...st.teams, ...MGMT_SUBTEAMS].map((t) => `${t} ${counts.get(nameKey(t)) ?? 0}명`).join(" · ")}
             <br />
             <small className="muted">직원이 남아 있는 팀은 뺄 수 없습니다. 팀 이름을 바꿀 때는 위 칸에서 고치지 말고 아래 「팀 이름 바꾸기」를 써 주세요. 프로젝트 등록의 「담당 팀」 칸에는 직원이 한 명 이상 있는 팀만 나옵니다.</small>
           </span>

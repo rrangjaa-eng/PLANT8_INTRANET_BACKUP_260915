@@ -5,7 +5,7 @@ import { requireAdminTeam, startSession } from "@/lib/session";
 import { activeAdminCount, deleteMember, getMemberById, insertMember, setPassword, updateMember, getMemberByNo, type Demoted } from "@/lib/repo/members";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
-import { ADMIN_SUBTEAM, isAdminTeam, leaderKeyForSubteam, teamOfSubteam, type Member } from "@/lib/roles";
+import { ADMIN_SUBTEAM, choiceOf, isAdminTeam, leaderKeyForSubteam, sameName, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf, type Settings } from "@/lib/settingsRules";
 
@@ -13,8 +13,10 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** cur = 고치는 직원의 지금 값: 팀 목록에서 뺀 팀이어도 그대로 두는 것은 허용한다 */
 function read(fd: FormData, st: Settings, cur?: { neo_subteam: string | null }) {
-  const neo_subteam = str(fd, "neo_subteam", 45);
-  if (!allSubteamsOf(st).includes(neo_subteam) && !(cur && neo_subteam && neo_subteam === (cur.neo_subteam ?? "").trim())) throw new FormError("팀을 골라 주세요.");
+  // 고르는 칸과 같은 목록(teamChoices)에서 같은 팀(sameName)을 찾아 설정에 적힌 글자로 저장한다(K3-23)
+  const keep = cur && sameName(cur.neo_subteam, str(fd, "neo_subteam", 45)) ? [cur.neo_subteam] : [];
+  const neo_subteam = choiceOf(teamChoices(allSubteamsOf(st), [...allSubteamsOf(st), ...keep]), str(fd, "neo_subteam", 45));
+  if (!neo_subteam) throw new FormError("팀을 골라 주세요.");
   // 팀장 여부는 「팀장」(Y)·「팀장아님」 둘뿐이고, 결재 역할 값은 팀에서 정한다(roles.ts: 자기 팀의 팀장 값만 팀장으로 본다)
   const neo_manager = str(fd, "neo_leader") === "Y" ? leaderKeyForSubteam(neo_subteam) : "";
   const v = {

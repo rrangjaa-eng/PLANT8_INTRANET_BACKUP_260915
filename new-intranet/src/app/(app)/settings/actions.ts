@@ -9,6 +9,7 @@ import { allSubteamsOf, checkTeams, isMailPort, linesOf, MAIL_PORTS, TEAM_RENAME
 import { checkTaxRules, mergeTaxRules, taxCalcChanged, taxInputsOf } from "@/lib/taxFormula";
 import { checkReasons } from "@/lib/reasons";
 import { memberCountBySubteam, renameSubteam } from "@/lib/repo/members";
+import { nameKey, sameName } from "@/lib/roles";
 import { audit } from "@/lib/audit";
 import { cutoverDone } from "@/lib/cutover";
 import { freezePayCalcs } from "@/lib/repo/payments";
@@ -57,7 +58,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
       const bad = checkTeams(teams);
       if (bad) throw new FormError(bad);
       const counts = await memberCountBySubteam();
-      const gone = cur.teams.filter((t) => !teams.includes(t) && (counts.get(t) ?? 0) > 0);
+      const gone = cur.teams.filter((t) => !teams.some((x) => sameName(x, t)) && (counts.get(nameKey(t)) ?? 0) > 0);
       if (gone.length)
         throw new FormError(`「${gone.join("」, 「")}」에는 아직 직원(또는 그 팀 팀장 역할인 직원)이 있어 뺄 수 없습니다. 「직원현황」에서 먼저 다른 팀으로 옮겨 주세요.`);
       return { teams };
@@ -187,7 +188,7 @@ export async function renameTeamAction(fd: FormData) {
       if (!next) throw new FormError("새 팀 이름을 적어 주세요.");
       if (next === from) throw new FormError("지금 이름과 같습니다.");
       // 대소문자만 다른 이름도 같은 팀으로 본다(DB가 가리지 않음). 바꾼 뒤의 전체 목록으로 확인한다
-      if (allSubteamsOf(cur).some((t) => t !== from && t.toLowerCase() === next.toLowerCase()))
+      if (allSubteamsOf(cur).some((t) => t !== from && sameName(t, next)))
         throw new FormError(`「${next}」 팀이 이미 있습니다. 두 팀을 합치려면 「직원현황」에서 직원을 옮겨 주세요.`);
       const bad = checkTeams(cur.teams.map((t) => (t === from ? next : t)));
       if (bad) throw new FormError(bad);

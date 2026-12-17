@@ -6,9 +6,9 @@ if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import { one, pool, rows } from "@/lib/db";
 import { canSeeCardUse } from "@/lib/rules";
 import { kindOf, kindSql } from "@/lib/repo/cards";
-import { canSeeProject, isAdminTeam, isCeo, leaderKeyForSubteam, roleOf, teamOfSubteam, type Member } from "@/lib/roles";
+import { canSeeProject, isAdminTeam, isCeo, isCommon, leaderKeyForSubteam, roleOf, roleTeam, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { leaderIdForSubteam } from "@/lib/repo/members";
-import { activeSql, adminTeamSql, ceoTeamSql, deptSql, isLeaderSql, leaderIdSql, leaderKeySql, memberSeesProjectSql, seeCardWhere, seeProjectWhere } from "@/lib/roleSql";
+import { activeSql, adminTeamSql, ceoTeamSql, commonSql, deptSql, isLeaderSql, leaderIdSql, leaderKeySql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeCardWhere, seeProjectWhere, teamNameSql } from "@/lib/roleSql";
 
 type P = { pro_num: number; team: string | null; subteam: string | null; common_project: string | null };
 
@@ -90,6 +90,41 @@ describe("권한 규칙: roles.ts 와 roleSql.ts 가 같은 답", () => {
         `SELECT A.num FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num${see ? ` WHERE ${see.sql}` : ""}`, see?.params ?? [])).map((r) => r.num));
       const byTs = new Set(cards.filter((c) => canSeeCardUse(me, c, c.pro_num != null ? c : null)).map((c) => c.num));
       expect([...bySql].sort(), me.neo_id).toEqual([...byTs].sort());
+    }
+  });
+
+  it("K3-17: 앞뒤 빈칸으로 지우는 글자가 JS(teamName = trim)와 SQL(teamNameSql)에서 같다 (탭·줄바꿈·전각·NBSP 포함)", async (ctx) => {
+    if (!up) return ctx.skip();
+    // JS trim 이 지우는 글자 = /\s/ 에 맞는 글자 전부. 그 밖의 몇 글자(폭 없는 빈칸 등)는 둘 다 남겨야 한다
+    const spaces: string[] = [];
+    for (let c = 0; c <= 0xffff; c++) if (/\s/.test(String.fromCharCode(c))) spaces.push(String.fromCharCode(c));
+    expect(spaces.length).toBeGreaterThan(20);
+    for (const ch of [...spaces, "\u200b", "\u180e", "_", "."]) {
+      const v = `${ch}기획 1팀${ch}`;
+      const r = await one<{ t: string }>(`SELECT ${teamNameSql("x.t")} t FROM (SELECT ? AS t) x`, [v]);
+      expect(r?.t, `U+${ch.charCodeAt(0).toString(16)}`).toBe(teamName(v));
+    }
+  });
+
+  it("K3-17: 대소문자·빈칸·옛 이름이 섞인 팀·역할·공통 칸도 SQL 과 roles.ts 가 같은 답", async (ctx) => {
+    if (!up) return ctx.skip();
+    const odd: [string, string][] = [
+      ["관리팀", "ADMIN"], ["관리팀", " Admin\t"], ["대표", "CEO"], ["Brand", "brand"], ["\t기획1팀", "기획1팀\u3000"], ["경영관리", "admin"], ["brand ", "Brand"],
+    ];
+    for (const [sub, mgr] of odd) {
+      const r = await one<{ l: number; k: string; t: string }>(
+        `SELECT ${isLeaderSql("w.")} l, ${leaderKeySql("w.neo_subteam")} k, ${roleTeamSql("w.neo_subteam")} t FROM (SELECT ? AS neo_subteam, ? AS neo_manager) w`, [sub, mgr]);
+      expect(Number(r?.l) === 1, `${sub}/${mgr}`).toBe(roleOf({ neo_subteam: sub, neo_manager: mgr }).leader);
+      expect(sameName(r?.k, leaderKeyForSubteam(sub)), sub).toBe(true);
+      expect(sameName(r?.t, roleTeam(sub)), sub).toBe(true);
+    }
+    for (const c of ["common", "Common", " COMMON\t", "공통", "", null]) {
+      const r = await one<{ c: number }>(`SELECT ${commonSql("x.c")} c FROM (SELECT ? AS c) x`, [c]);
+      expect(Number(r?.c) === 1, String(c)).toBe(isCommon(c));
+    }
+    for (const [a, b] of [["kim", " kim"], ["Kim", "kim\t"], ["kim", "kimm"], ["", " "]]) {
+      const r = await one<{ s: number }>(`SELECT ${sameIdSql("x.a", "x.b")} s FROM (SELECT ? AS a, ? AS b) x`, [a, b]);
+      expect(Number(r?.s) === 1, `${a}/${b}`).toBe(sameName(a, b));
     }
   });
 

@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
-import { leaderKeyForSubteam, roleOf, ROLE_ADMIN, ROLE_CEO, roleTeam, teamName, teamOfSubteam, type Member } from "../roles";
-import { activeSql, adminTeamSql } from "../roleSql";
+import { leaderKeyForSubteam, nameKey, roleOf, ROLE_ADMIN, ROLE_CEO, roleTeam, sameName, teamName, teamOfSubteam, type Member } from "../roles";
+import { activeSql, adminTeamSql, deptSql, roleTeamSql, teamNameSql } from "../roleSql";
 import { notYesSql } from "../flags";
 import { orderSql, sqlText, type Sort } from "../sort";
 
@@ -14,8 +14,9 @@ export const getMemberById = (id: string) => one<Member>(`SELECT ${COLS} FROM fo
 export const MEMBER_SORT: Record<string, string> = {
   name: sqlText("neo_name"),
   id: sqlText("neo_id"),
-  team: sqlText("neo_team"),
-  subteam: sqlText("neo_subteam"),
+  // 국은 팀에서 계산한다(화면도 teamOfSubteam 으로 보여 준다). 저장된 국 칸으로 정렬하면 화면 값과 순서가 어긋난다(K2-02)
+  team: deptSql("neo_subteam"),
+  subteam: roleTeamSql("neo_subteam"),
   role: sqlText("neo_manager"),
   mail: sqlText("neo_mail"),
   // 오름차순이면 차단된 계정이 먼저
@@ -45,7 +46,7 @@ export async function leadersByKey(db: Db = pool()): Promise<Map<string, { no: n
   const m = new Map<string, { no: number; id: string; name: string }[]>();
   for (const r of list) {
     if (!roleOf(r).leader) continue;
-    const k = leaderKeyForSubteam(r.neo_subteam);
+    const k = nameKey(leaderKeyForSubteam(r.neo_subteam));
     if (!m.has(k)) m.set(k, []);
     m.get(k)!.push({ no: Number(r.neo_no), id: r.neo_id, name: (r.neo_name ?? "").trim() });
   }
@@ -54,7 +55,7 @@ export async function leadersByKey(db: Db = pool()): Promise<Map<string, { no: n
 
 /** 팀의 팀장 ID. 팀이 비어 있으면(공백뿐이어도) 팀장이 없다 */
 export async function leaderIdForSubteam(subteam: string | null, db: Db = pool()): Promise<string | null> {
-  const k = leaderKeyForSubteam(subteam);
+  const k = nameKey(leaderKeyForSubteam(subteam));
   if (!k) return null;
   return (await leadersByKey(db)).get(k)?.[0]?.id ?? null;
 }
@@ -63,39 +64,58 @@ export async function leaderIdForSubteam(subteam: string | null, db: Db = pool()
 export async function leaderMap(): Promise<Map<string, string>> {
   return new Map([...(await leadersByKey())].map(([k, v]) => [k, v[0].id]));
 }
-export const leaderOf = (map: Map<string, string>, subteam: string | null) => map.get(leaderKeyForSubteam(subteam)) ?? null;
+export const leaderOf = (map: Map<string, string>, subteam: string | null) => map.get(nameKey(leaderKeyForSubteam(subteam))) ?? null;
 
-/** 팀 이름 → 그 팀의 팀장들. 직원현황이 팀장을 바꿀 때 먼저 있던 팀장을 알려 주는 데 쓴다(관리팀·대표 제외) */
+/**
+ * 팀장 값(결재 역할 칸)이 같은 직원 목록(K3-20). 직원현황의 「팀장을 바꾸시겠습니까」 확인 창(teamLeaders)과 저장 때 앞 팀장을
+ * 「팀장아님」으로 바꾸는 일(demoteOtherLeaders)이 이 조건 하나를 쓴다: 따로 두면 창에는 없던 직원(로그인 막힌 직원,
+ * 「 기획1팀」처럼 빈칸·대소문자가 다르게 적힌 직원)이 말없이 「팀장아님」이 되거나, 창에 나온 직원이 그대로 팀장으로 남았다.
+ * 로그인이 막힌 직원도 넣는다: 나중에 로그인을 풀면 한 팀에 팀장이 둘이 되기 때문이다. 관리팀·대표는 여러 명일 수 있어 뺀다.
+ */
+const claimSql = `${teamNameSql("neo_manager")} = ?`;
+const multiLeader = (key: string) => sameName(key, ROLE_ADMIN) || sameName(key, ROLE_CEO);
+
+/** 팀장 값(nameKey) → 그 값이 적힌 직원들. 확인 창은 leaders[nameKey(leaderKeyForSubteam(고른 팀))] 로 찾는다 */
 export async function teamLeaders(): Promise<Record<string, { no: number; name: string }[]>> {
   const out: Record<string, { no: number; name: string }[]> = {};
-  for (const [k, v] of await leadersByKey()) if (k !== ROLE_ADMIN && k !== ROLE_CEO) out[k] = v.map(({ no, name }) => ({ no, name }));
+  for (const r of await rows<{ neo_no: number; neo_name: string | null; neo_manager: string | null }>(
+    `SELECT neo_no, neo_name, neo_manager FROM fone_member WHERE ${teamNameSql("neo_manager")} <> '' ORDER BY neo_no ASC`,
+  )) {
+    if (multiLeader(teamName(r.neo_manager))) continue;
+    (out[nameKey(r.neo_manager)] ??= []).push({ no: Number(r.neo_no), name: (r.neo_name ?? "").trim() });
+  }
   return out;
 }
 
 /**
- * 한 팀에 팀장은 한 명: 그 팀의 팀장 값이 적힌 다른 직원을 「팀장아님」으로 바꾸고 그 직원들을 돌려준다.
- * 직원 저장과 같은 트랜잭션(c)에서 부른다(따로 하면 동시에 저장할 때 팀장이 둘이 될 수 있다). 관리팀·대표는 여러 명일 수 있어 건드리지 않는다.
+ * 한 팀에 팀장은 한 명: 그 팀의 팀장 값이 적힌 다른 직원을 「팀장아님」으로 바꾸고 그 직원들을 돌려준다(대상 = teamLeaders 와 같은 조건).
+ * 직원 저장과 같은 트랜잭션(c)에서 부른다(따로 하면 동시에 저장할 때 팀장이 둘이 될 수 있다).
  */
 async function demoteOtherLeaders(key: string, exceptNo: number, c: Db): Promise<{ neo_no: number; neo_id: string; neo_name: string }[]> {
-  if (!key || key === ROLE_ADMIN || key === ROLE_CEO) return [];
+  if (!teamName(key) || multiLeader(key)) return [];
   const others = await rows<{ neo_no: number; neo_id: string; neo_name: string }>(
-    "SELECT neo_no, neo_id, neo_name FROM fone_member WHERE TRIM(neo_manager) = ? AND neo_no <> ? FOR UPDATE", [key, exceptNo], c);
-  if (others.length) await exec("UPDATE fone_member SET neo_manager = '' WHERE TRIM(neo_manager) = ? AND neo_no <> ?", [key, exceptNo], c);
+    `SELECT neo_no, neo_id, neo_name FROM fone_member WHERE ${claimSql} AND neo_no <> ? FOR UPDATE`, [teamName(key), exceptNo], c);
+  if (others.length) await exec(`UPDATE fone_member SET neo_manager = '' WHERE ${claimSql} AND neo_no <> ?`, [teamName(key), exceptNo], c);
   return others;
 }
 
 /** 지금 직원이 있는 팀 (팀 선택 칸에 실제로 있는 팀만 보이게) */
 export async function activeSubteams(): Promise<string[]> {
   const list = await rows<{ t: string | null }>(`SELECT neo_subteam t FROM fone_member WHERE ${activeSql("")}`);
-  return [...new Set(list.map((x) => teamName(x.t)).filter(Boolean))];
+  const out: string[] = [];
+  for (const x of list) {
+    const t = teamName(x.t);
+    if (t && !out.some((o) => sameName(o, t))) out.push(t);
+  }
+  return out;
 }
 
-/** 팀별 직원 수 (로그인이 막힌 직원 포함): 시스템 설정에서 직원이 있는 팀을 빼지 못하게 할 때 */
+/** 팀별 직원 수 (로그인이 막힌 직원 포함): 시스템 설정에서 직원이 있는 팀을 빼지 못하게 할 때. 찾을 때는 get(nameKey(팀)) */
 export async function memberCountBySubteam(): Promise<Map<string, number>> {
   const list = await rows<{ t: string | null; r: string | null }>("SELECT neo_subteam t, neo_manager r FROM fone_member");
   const m = new Map<string, number>();
   for (const x of list)
-    for (const k of new Set([roleTeam(x.t), teamName(x.r)])) if (k) m.set(k, (m.get(k) ?? 0) + 1);
+    for (const k of new Set([nameKey(roleTeam(x.t)), nameKey(x.r)])) if (k) m.set(k, (m.get(k) ?? 0) + 1);
   return m;
 }
 
@@ -258,11 +278,13 @@ export async function updateProfile(no: number, name: string) {
  * 돌려주는 값: 바꾼 건수 (직원 · 팀장 역할 · 프로젝트 · 법인카드)
  */
 export async function renameSubteam(from: string, to: string, c: Db): Promise<{ members: number; leaders: number; projects: number; cards: number }> {
-  const n = async (sql: string) => (await exec(sql, [to, teamName(from)], c)).affectedRows;
+  // 옛 이름과 같은 팀(roles.sameName: 앞뒤 빈칸·탭·대소문자 무시)으로 적힌 곳을 모두 바꾼다. TRIM 은 빈칸만 지워 「\t기획1팀」이 남았다(K3-17)
+  const n = async (table: string, col: string) =>
+    (await exec(`UPDATE ${table} SET ${col} = ? WHERE ${teamNameSql(col)} = ?`, [to, teamName(from)], c)).affectedRows;
   return {
-    members: await n("UPDATE fone_member SET neo_subteam = ? WHERE TRIM(neo_subteam) = ?"),
-    leaders: await n("UPDATE fone_member SET neo_manager = ? WHERE TRIM(neo_manager) = ?"),
-    projects: await n("UPDATE fone_project SET subteam = ? WHERE TRIM(subteam) = ?"),
-    cards: await n("UPDATE CARD_USED SET neo_subteam = ? WHERE TRIM(neo_subteam) = ?"),
+    members: await n("fone_member", "neo_subteam"),
+    leaders: await n("fone_member", "neo_manager"),
+    projects: await n("fone_project", "subteam"),
+    cards: await n("CARD_USED", "neo_subteam"),
   };
 }

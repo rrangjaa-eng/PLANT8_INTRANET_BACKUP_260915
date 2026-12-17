@@ -11,10 +11,12 @@
  */
 import { audit } from "../src/lib/audit";
 import { pool } from "../src/lib/db";
-import { getMemberById, insertMember, setPassword } from "../src/lib/repo/members";
+import { getMemberById, insertMember, setPassword, updateMember } from "../src/lib/repo/members";
+import { ADMIN_SUBTEAM, leaderKeyForSubteam, teamOfSubteam } from "../src/lib/roles";
 import { applyAppTables } from "./dbSetup";
 
-const ADMIN = { neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1 };
+// 팀·국·결재 역할 값은 roles.ts 규칙에서 만든다(K3-23: 글자를 따로 적으면 규칙이 바뀔 때 복구 계정만 옛 값이 된다)
+const ADMIN = { neo_team: teamOfSubteam(ADMIN_SUBTEAM), neo_subteam: ADMIN_SUBTEAM, neo_manager: leaderKeyForSubteam(ADMIN_SUBTEAM), neo_auth: 1 };
 const ACTOR = { neo_id: "(복구 명령)", neo_name: "복구 명령" };
 const shown = (m: { neo_team: string | null; neo_subteam: string | null; neo_manager: string | null; neo_auth: number | null }) =>
   ({ neo_team: m.neo_team, neo_subteam: m.neo_subteam, neo_manager: m.neo_manager, neo_auth: m.neo_auth });
@@ -28,14 +30,15 @@ async function main() {
   await applyAppTables();
   const cur = await getMemberById(id);
   if (cur) {
-    await pool().query("UPDATE fone_member SET neo_team = ?, neo_subteam = ?, neo_manager = ?, neo_auth = ? WHERE neo_no = ?", [ADMIN.neo_team, ADMIN.neo_subteam, ADMIN.neo_manager, ADMIN.neo_auth, cur.neo_no]);
+    // 화면의 직원 저장과 같은 함수로 저장한다(저장 모양·팀장 정리·로그인 끊기 규칙이 하나)
+    await updateMember(cur.neo_no, { neo_name: cur.neo_name ?? "", neo_mail: cur.neo_mail ?? "", ...ADMIN });
     await setPassword(cur.neo_id, pass);
     await audit(ACTOR, { kind: "member", action: "수정", num: cur.neo_no, title: `${cur.neo_name} (${cur.neo_id})`, before: shown(cur), after: ADMIN, note: "복구 명령으로 관리팀 계정으로 되돌리고 비밀번호를 새로 정함(값은 남기지 않음)." });
     console.log(`완료: ${cur.neo_name} (${cur.neo_id}) 계정을 관리팀으로 되돌리고 비밀번호를 새로 정했습니다.`);
     console.log(`  전: 팀 ${cur.neo_subteam ?? ""} / 결재 역할 ${cur.neo_manager ?? ""} / 로그인 ${cur.neo_auth === 0 ? "막힘" : "허용"}`);
   } else {
-    const { no } = await insertMember({ neo_name: "관리팀", neo_id: id, neo_mail: "", ...ADMIN }, pass);
-    await audit(ACTOR, { kind: "member", action: "추가", num: no, title: `관리팀 (${id})`, after: { neo_id: id, neo_name: "관리팀", ...ADMIN }, note: "복구 명령으로 관리팀 계정을 새로 만듦." });
+    const { no } = await insertMember({ neo_name: ADMIN_SUBTEAM, neo_id: id, neo_mail: "", ...ADMIN }, pass);
+    await audit(ACTOR, { kind: "member", action: "추가", num: no, title: `${ADMIN_SUBTEAM} (${id})`, after: { neo_id: id, neo_name: ADMIN_SUBTEAM, ...ADMIN }, note: "복구 명령으로 관리팀 계정을 새로 만듦." });
     console.log(`완료: ${id} 아이디가 없어 관리팀 계정을 새로 만들었습니다. 로그인한 뒤 직원현황에서 이름·메일을 고쳐 주세요.`);
   }
   console.log("이 계정의 예전 로그인은 모두 끊겼습니다. 새 비밀번호로 로그인하세요.");

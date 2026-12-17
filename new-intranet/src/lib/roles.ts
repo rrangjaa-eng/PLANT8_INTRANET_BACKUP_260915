@@ -54,6 +54,10 @@ export const sameId = sameName;
 /** 공통 프로젝트 칸(common_project)의 「공통」 값과, 그 판단 하나 (SQL 판 roleSql.commonSql) */
 export const COMMON = "common";
 export const isCommon = (v: string | null | undefined) => sameName(v, COMMON);
+/** 팀 프로젝트(공통 아님)의 저장 값 */
+export const TEAM_ONLY = "team";
+/** 공통 칸의 저장 모양: 읽는 규칙(isCommon)으로 판단해 COMMON·TEAM_ONLY 둘 중 하나로 (저장·복사·전환 정리가 같이 쓴다) */
+export const commonValue = (v: string | null | undefined) => (isCommon(v) ? COMMON : TEAM_ONLY);
 
 /**
  * 팀 이름 → 결재·권한에서 쓰는 팀. 옛 자료의 팀 「경영관리」는 관리팀으로 본다(옛 인트라넷이 그렇게 적은 계정이 있다).

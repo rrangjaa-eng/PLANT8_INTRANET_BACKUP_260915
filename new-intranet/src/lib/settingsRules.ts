@@ -3,7 +3,7 @@
  * 옛 인트라넷은 이 값들을 코드에 적어 두어(common.php의 TEAMARR·fone_admin_name, 목록 화면의 2025~2029 등)
  * 바꾸려면 개발자가 필요했다. 새 시스템은 app_setting 표에 두고 경영관리가 화면에서 바꾼다.
  */
-import { MGMT_SUBTEAMS, MGMT_TEAM, PLAN_TEAM, ROLE_ADMIN, ROLE_CEO, SUBTEAMS } from "./roles";
+import { COMMON, MGMT_SUBTEAMS, MGMT_TEAM, nameKey, PLAN_TEAM, ROLE_ADMIN, ROLE_CEO, sameName, SUBTEAMS } from "./roles";
 import { DEFAULT_PAY_DATE_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
 import { checkTaxRules, DEFAULT_TAX_RULES, findRule, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
 import { josa } from "./josa";
@@ -203,7 +203,8 @@ export function linesOf(v: string): string[] {
 export const TEAM_RENAME_WAIT =
   "예전 인트라넷과 함께 쓰는 동안(전환 전)에는 팀 이름을 바꿀 수 없습니다. 예전 인트라넷에서 들어오는 자료와 전환이 옛 이름을 다시 넣기 때문입니다. 전환을 마친 뒤 바꿔 주세요.";
 
-const RESERVED_TEAM = new Set<string>([...MGMT_SUBTEAMS, MGMT_TEAM, PLAN_TEAM, ROLE_ADMIN, ROLE_CEO, "common"]);
+/** 팀 이름으로 못 쓰는 값. 견줄 때는 sameName(대소문자 무시): DB가 「Admin」을 admin 과 같게 보아 「Admin」 팀이 관리팀 팀장 값과 겹쳤다 */
+const RESERVED_TEAM = [...MGMT_SUBTEAMS, MGMT_TEAM, PLAN_TEAM, ROLE_ADMIN, ROLE_CEO, COMMON];
 
 /** 팀 목록 검사. 문제가 있으면 안내 문구, 없으면 "" */
 export function checkTeams(teams: string[]): string {
@@ -212,13 +213,13 @@ export function checkTeams(teams: string[]): string {
   // DB는 대소문자를 가리지 않고 비교하므로 Brand·BRAND는 같은 팀이 된다(목록과 상세 권한이 어긋남)
   const low = new Map<string, string>();
   for (const t of teams) {
-    const k = t.toLowerCase();
+    const k = nameKey(t);
     if (low.has(k)) return `「${low.get(k)}」${josa(String(low.get(k)), "과와")} 「${t}」${josa(String(t), "은는")} 대소문자만 달라 같은 팀으로 봅니다. 하나만 적어 주세요.`;
     low.set(k, t);
   }
   for (const t of teams) {
     if (t.length > 20) return `팀 이름 「${t}」${josa(String(t), "이가")} 너무 깁니다. 20자 안으로 적어 주세요.`;
-    if (RESERVED_TEAM.has(t)) return `「${t}」${josa(String(t), "은는")} 팀 이름으로 쓸 수 없습니다. (대표·관리팀은 이미 고정으로 들어 있습니다)`;
+    if (RESERVED_TEAM.some((r) => sameName(r, t))) return `「${t}」${josa(String(t), "은는")} 팀 이름으로 쓸 수 없습니다. (대표·관리팀은 이미 고정으로 들어 있습니다)`;
     if (/[,<>"'%]/.test(t)) return `팀 이름 「${t}」에 쓸 수 없는 기호가 있습니다. (, < > " ' % 제외)`;
   }
   return "";

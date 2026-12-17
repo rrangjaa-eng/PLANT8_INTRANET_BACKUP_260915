@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import { exec, one, pool, rows } from "@/lib/db";
 import { listCardUses } from "@/lib/repo/cards";
-import type { Member } from "@/lib/roles";
+import { isMgmt, roleOf, sameId, type Member } from "@/lib/roles";
 import { canSeePayment, listPayments, visiblePaymentNums } from "@/lib/repo/payments";
 
 const m = (o: Partial<Member>): Member => ({
@@ -64,21 +64,40 @@ describe("지급요청 열람 범위 (로컬 DB)", () => {
   it("목록과 한 건 판단이 같은 결과를 낸다", async (ctx) => {
     if (!up) return ctx.skip();
     const members = await rows<Member>("SELECT * FROM fone_member WHERE neo_id IN ('bear','helen','kelly','manage')");
+    expect(members.length).toBe(4);
+    let staffChecked = 0;
     for (const me of members) {
       const { list, total } = await listPayments({}, me, 0, 100000);
       expect(list.length).toBe(total);
       const vis = await visiblePaymentNums(me, list);
       expect(vis.size).toBe(list.length); // 목록에 나온 건 모두 열 수 있다
-      if (me.neo_team !== "경영관리" && !(me.neo_manager ?? "").trim())
-        for (const p of list) {
-          // 팀장이 아닌 직원은 지금 팀장이 아니므로 자기가 올린 것만 본다 (팀장 결재 칸에 이름이 남아 있어도, X-04)
-          expect(p.pay_wirteid?.trim()).toBe(me.neo_id);
-          // 남이 쓴 건은 내가 아직 결재할 수 있는 건만: 대표 승인 전이고, 내가 팀장 승인을 했으면 관리팀 승인 전
-          if (p.pay_wirteid?.trim() !== me.neo_id) {
-            expect((p.REQ_CEO ?? "").trim()).not.toBe("Y");
-            if ((p.REQ_MANAGER ?? "").trim() === "Y") expect((p.REQ_ADMIN ?? "").trim()).not.toBe("Y");
-          }
-        }
+      // 권한 판단은 roles.ts 를 그대로 쓴다(K6-05: 저장된 국 칸·결재 역할 칸을 시험이 따로 견주던 복사본을 없앰)
+      if (isMgmt(me) || roleOf(me).leader) continue;
+      // 팀장이 아닌 직원은 지금 팀장이 아니므로 자기가 올린 것만 본다 (팀장 결재 칸에 이름이 남아 있어도, X-04)
+      for (const p of list) expect(sameId(p.pay_wirteid, me.neo_id), String(p.num)).toBe(true);
+      staffChecked++;
+    }
+    expect(staffChecked).toBeGreaterThan(0); // 위 확인이 한 번도 안 돌고 통과하지 않게
+  });
+
+  it("K3-19: 작성자 아이디가 「 kim」처럼 빈칸·대소문자가 다르게 적힌 옛 페이먼트도 본인 목록·한 건 판단에 같이 나온다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const ID = "__t_kim19";
+    await exec("DELETE FROM fone_member WHERE neo_id = ?", [ID]);
+    await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, '시험', '기획실', '__t팀19', '', 1)", [ID]);
+    const pro = (await exec("INSERT INTO fone_project (project_name, subteam, common_project) VALUES ('__t19', '__t팀19', 'team')")).insertId;
+    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid) VALUES (?, '', '__t19', '1000', ?)", [pro, ` ${ID.toUpperCase()}\t`])).insertId;
+    try {
+      const me = (await one<Member>("SELECT * FROM fone_member WHERE neo_id = ?", [ID]))!;
+      const { list } = await listPayments({}, me, 0, 1000);
+      expect(list.map((p) => Number(p.num))).toContain(pay);
+      expect((await visiblePaymentNums(me, list)).has(pay)).toBe(true);
+      // 작성자 검색 칸도 같은 비교
+      expect((await listPayments({ writer: ID }, m({ neo_id: "manage", neo_team: "경영관리", neo_subteam: "관리팀" }), 0, 1000)).list.map((p) => Number(p.num))).toContain(pay);
+    } finally {
+      await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [pay]);
+      await exec("DELETE FROM fone_project WHERE pro_num = ?", [pro]);
+      await exec("DELETE FROM fone_member WHERE neo_id = ?", [ID]);
     }
   });
 });

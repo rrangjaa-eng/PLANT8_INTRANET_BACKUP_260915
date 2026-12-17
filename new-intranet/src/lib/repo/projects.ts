@@ -1,5 +1,5 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
-import { isMgmt, type Member } from "../roles";
+import { commonValue, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
 import { cardLineSql, LINE_STATUS, projectLocked, type ProjectChildren } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
@@ -414,9 +414,9 @@ export async function copyProject(src: Project, writer: string, at: string = now
     const r = await exec(
       INSERT_SQL,
       [
-        writer, src.client, src.client_kor, src.client_name, src.team, src.subteam, src.project_quotation, src.project_date ?? "",
+        writer, src.client, src.client_kor, src.client_name, teamOfSubteam(src.subteam), teamName(src.subteam), src.project_quotation, src.project_date ?? "",
         edate ? isoOf(edate) : null, src.project_place, src.project_target, composeName(code, listCode(src.project_name).rest),
-        src.po_gbn === "Y" ? "Y" : "N", src.po_number, src.description, src.common_project === "common" ? "common" : "team", at,
+        yes(src.po_gbn) ? "Y" : "N", src.po_number, src.description, commonValue(src.common_project), at,
       ],
       conn,
     );
