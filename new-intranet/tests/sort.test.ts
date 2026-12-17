@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 
-import { one } from "@/lib/db";
+import { exec, one } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { nextSort, orderSql, parseSort, sortParams, type Sort } from "@/lib/sort";
 import { listProjects, PROJECT_SORT } from "@/lib/repo/projects";
@@ -120,9 +120,36 @@ describe("목록 정렬 (로컬 DB)", () => {
       expectOrdered((await by("date")).map((p) => ymd(p.project_date)), dir, numCmp);
       expectOrdered((await by("expect")).map((p) => Number(p.expect_total)), dir, numCmp);
       expectOrdered((await by("execute")).map((p) => Number(p.execute_total)), dir, numCmp);
-      expectOrdered((await by("invoice")).map((p) => Number(p.invoice_price ?? 0)), dir, numCmp);
       expectOrdered((await by("rate")).map((p) => profitRate(Number(p.expect_total), Number(p.execute_total))), dir, (a, b) => (Math.abs(a - b) < 1e-9 ? 0 : a - b));
-      expectOrdered((await by("admin")).map((p) => (p.confirm_admin === "Y" ? 1 : 0)), dir, numCmp);
+    }
+  });
+
+  // 계산서 합계·관리팀 승인 칸은 옛 자료 모양이 여러 벌이라, 기대값을 공통 함수(invoiceTotalOf·yes)로 만들지 않고 손으로 정한 표로 본다(K6-05).
+  // 예전에는 저장된 합계 칸(invoice_price)과 대문자 'Y' 로 기대값을 만들어, 줄 금액 기준으로 맞게 정렬해도 틀리다고 보거나 그 반대가 될 수 있었다.
+  it("프로젝트: 계산서 합계는 줄 금액, 승인 칸은 옛 모양(소문자)도 Y 로 정렬된다 (독립 표, K6-05)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const NAME = "__t_k605_정렬";
+    // [계산서 금액 줄, 발행일 줄, 저장된 합계, 관리팀 승인, 기대 합계, 기대 승인]
+    const table: [string | null, string | null, number, string | null, number, 0 | 1][] = [
+      ['["300"]', '["2026-01-02"]', 0, "N", 300, 0], // 저장 합계가 0이어도 줄 금액 300
+      ['["100(카결 900)"]', '["2026-01-03"]', 999, "y", 100, 1], // 괄호 앞 숫자만, 옛 소문자 승인(칸이 한 글자라 빈칸은 못 붙음)
+      [null, null, 200, "Y", 200, 1], // 줄 없이 합계만 남은 옛 자료
+      ['[""]', '[""]', 0, "", 0, 0], // 예전 인트라넷의 빈 계산서 모양, 빈 승인 칸
+    ];
+    const made: number[] = [];
+    try {
+      for (const [m, d, price, adminFlag] of table)
+        made.push(Number((await exec("INSERT INTO fone_project (project_name, invoice_money, invoice_date, invoice_price, confirm_admin) VALUES (?,?,?,?,?)", [NAME, m, d, price, adminFlag])).insertId));
+      const expect_ = new Map(made.map((id, i) => [id, { invoice: table[i][4], admin: table[i][5] }]));
+      for (const dir of dirs) {
+        const by = async (key: string) => (await listProjects({ search: NAME, gyear: "all" }, admin, 0, 100, { key, dir })).list.map((p) => expect_.get(Number(p.pro_num))!);
+        const inv = await by("invoice");
+        expect(inv).toHaveLength(table.length);
+        expectOrdered(inv.map((x) => x.invoice), dir, numCmp);
+        expectOrdered((await by("admin")).map((x) => x.admin), dir, numCmp);
+      }
+    } finally {
+      if (made.length) await exec(`DELETE FROM fone_project WHERE pro_num IN (${made.join(",")})`);
     }
   });
 

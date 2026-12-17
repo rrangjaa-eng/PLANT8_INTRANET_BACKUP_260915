@@ -26,6 +26,15 @@ describe("DB 시험 공통 도우미", () => {
     }
     expect(bad).toEqual([]);
   });
+  it("src·scripts 의 DB 연결은 모두 db.ts connectionOptions 로 만든다(K4-04)", () => {
+    const walk = (d: string): string[] =>
+      fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(d, e.name)] : []));
+    const bad = [...walk(path.join(process.cwd(), "src")), ...walk(path.join(process.cwd(), "scripts"))]
+      .filter((f) => !f.endsWith(path.join("src", "lib", "db.ts")))
+      .filter((f) => /\.create(Connection|Pool)\((?!connectionOptions\()/.test(fs.readFileSync(f, "utf8")))
+      .map((f) => path.relative(process.cwd(), f));
+    expect(bad).toEqual([]);
+  });
   it("단언이 돌지 않은 시험은 실패로 본다(설정)", () => {
     expect(fs.readFileSync(path.join(process.cwd(), "vitest.config.ts"), "utf8")).toMatch(/requireAssertions:\s*true/);
   });
