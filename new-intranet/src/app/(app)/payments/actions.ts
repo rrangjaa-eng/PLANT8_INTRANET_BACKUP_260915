@@ -16,6 +16,7 @@ import {
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
+import { taxSaveBlock } from "@/lib/settingsRules";
 import { QUO_NUM_LEN } from "@/lib/schema";
 import { audit } from "@/lib/audit";
 import { resolveReason } from "@/lib/reasons";
@@ -97,6 +98,8 @@ export async function savePaymentAction(fd: FormData) {
     const taxAmount = intOf(fd.get("tax_amount"), "세액", { min: -BIG, max: BIG });
     if (!input.remark) throw new FormError("세부사항을 적어 주세요. 무엇에 대한 지급인지 알 수 있어야 합니다.");
     const st = await getSettings();
+    const taxBlocked = taxSaveBlock(st);
+    if (taxBlocked) throw new FormError(taxBlocked);
     // 지급희망일을 적으면 사유를 고른다. 사유 없이 저장된 옛 요청서는 날짜를 그대로 두는 동안 그냥 둔다.
     const prevReason = existing ? await dateReasonOf(existing.num) : "";
     let dateReason = "";

@@ -118,7 +118,7 @@
 | 2026-12-16 | C-13 | 가져오기 작업에는 네 권한만 담은 전용 역할을 준다 | deploy/setup-sync.sh |
 | 2026-12-16 | C-17 | cafe24 자료 SQL의 번호 시작값 처리를 고쳤다(저장소에 마지막으로 있던 판) | deploy/upload-cafe24.sh |
 | 2026-12-16 | D-01 | 목록 SQL과 한 건 판단이 같은 답을 내는지 시험한다 | tests/role-sql.test.ts |
-| 2026-12-16 | D-11 | 저장된 세금 식을 읽지 못하면 기본 식으로 셈하고 화면에 경고한다 | src/lib/settingsRules.ts, src/lib/taxFormula.ts |
+| 2026-12-16 | D-11 | 저장된 세금 식을 읽지 못하면 기본 식으로 셈하고 화면에 경고한다 (12-17 K1-06으로 바뀜: 페이먼트 저장은 막는다) | src/lib/settingsRules.ts, src/lib/taxFormula.ts |
 | 2026-12-16 | D-12 | 「표 없음」 오류만 없는 것으로 넘기고, 다른 오류는 그대로 올린다 | src/lib/cutover.ts |
 | 2026-12-16 | D-16 | 서버 동작마다 로그인·권한을 확인하는지 시험한다 | tests/page-guard.test.ts |
 | 2026-12-16 | E-14 | 설정 화면의 인라인 style을 CSS로 옮겼다 | src/app/globals.css |
@@ -220,3 +220,4 @@
 | 2026-12-17 | X-06 | 세액이 없는 세금 구분은 세액도 0이어야 저장된다 | src/lib/taxFormula.ts, tests/pay-amount.test.ts |
 | 2026-12-17 | X-07 | 프로젝트 팀장·관리팀·대표 승인은 결재자가 본 내용(프로젝트 칸 + 견적 줄, 승인 상태·줄 페이먼트 상태는 뺌)의 지문이 지금과 같을 때만 받는다 | src/lib/repo/projects.ts, (app)/projects/actions.ts, (app)/projects/page.tsx, (app)/inbox/parts.tsx, tests/db-flow.test.ts |
 | 2026-12-17 | X-16 | DB 흐름 시험은 화면과 같은 확인을 거친다: 시험 직원·팀장을 직원 표에 넣고, 받을 업체를 등록하고, 승인은 본 내용 지문을 보낸다 | tests/db-flow.test.ts, tests/carry.test.ts |
+| 2026-12-17 | K1-06, 결정 | 저장된 세금 구분을 읽지 못한 동안은 페이먼트 저장·승인요청을 막는다(기본 세율로 셈한 금액이 남지 않게). 화면은 저장 단추 대신 까닭을 보인다. 서버·화면 모두 settingsRules.taxSaveBlock 하나 | src/lib/settingsRules.ts, (app)/payments/actions.ts, (app)/payments/request/page.tsx, tests/settings.test.ts |
