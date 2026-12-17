@@ -154,6 +154,15 @@ export type PaymentAction =
   | "ceoReset"
   | "delete";
 
+/**
+ * 결재에 올라와 있는가(임시저장·반려 뒤가 아님). 옛 자료엔 PAY_STATUS가 비어 있어도 팀장 승인이 난 건이 있어 REQ_MANAGER도 본다.
+ * SQL 판은 paymentRequestedSql. paymentWaits·가져온 뒤 정리(scripts/syncMerge.ts tidyAfterMerge)가 이 규칙을 쓴다.
+ */
+export const paymentRequested = (p: Pick<PaymentFlags, "PAY_STATUS" | "REQ_MANAGER">) => yes(p.PAY_STATUS) || yes(p.REQ_MANAGER);
+export const paymentRequestedSql = (a: string) => `(${yesSql(`${a}PAY_STATUS`)} OR ${yesSql(`${a}REQ_MANAGER`)})`;
+/** 지급예정일을 둘 수 있는 페이먼트: 결재에 올라와 있거나 관리팀이 승인함. 반려(승인 풀림)·임시저장이면 둘 수 없다 */
+export const dueKeptSql = (a: string) => `(${paymentRequestedSql(a)} OR ${yesSql(`${a}REQ_ADMIN`)})`;
+
 type PayStepFlags = Pick<PaymentFlags, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "PAY_STATUS">;
 
 /**
@@ -167,7 +176,7 @@ export function paymentWaits(p: PayStepFlags) {
   const mgr = yes(p.REQ_MANAGER);
   const adm = yes(p.REQ_ADMIN);
   const ceo = yes(p.REQ_CEO);
-  const requested = yes(p.PAY_STATUS) || mgr;
+  const requested = paymentRequested(p);
   const open = requested && !ceo;
   return { requested, open, leader: open && !mgr, admin: open && !adm, ceo: open && mgr && adm };
 }
@@ -176,7 +185,7 @@ export function paymentWaits(p: PayStepFlags) {
 export function paymentWaitsSql(a = "A.") {
   const y = (c: string) => yesSql(`${a}${c}`);
   const n = (c: string) => notYesSql(`${a}${c}`);
-  const open = `((${y("PAY_STATUS")} OR ${y("REQ_MANAGER")}) AND ${n("REQ_CEO")})`;
+  const open = `(${paymentRequestedSql(a)} AND ${n("REQ_CEO")})`;
   return {
     open,
     leader: `(${open} AND ${n("REQ_MANAGER")})`,

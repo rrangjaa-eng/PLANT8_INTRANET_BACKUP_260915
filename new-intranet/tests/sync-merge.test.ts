@@ -8,13 +8,19 @@ if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 import type { PoolConnection } from "mysql2/promise";
 import { pool } from "@/lib/db";
-import { ensureIdBands, mergeAws, NATIVE_ID_START, promoteStage, retargetDump, settleImportedProjects } from "../scripts/syncMerge";
+import { createTableSql } from "@/lib/schema";
+import { ensureIdBands, mergeAws, NATIVE_ID_START, promoteStage, retargetDump, settleImportedProjects, zeroDatesToNull } from "../scripts/syncMerge";
 
 const names = { live: "__t_sync_live", base: "__t_sync_base", stage: "__t_sync_new" };
 let c: PoolConnection | undefined;
 let up = false;
 const run = (sql: string, p: unknown[] = []) => c!.query(sql, p);
 const all = async <T>(sql: string) => (await c!.query(sql))[0] as unknown as T[];
+
+/** live DB의 app_ 표. 운영에서는 가져오기 작업이 시작할 때 sql/ 마이그레이션으로 만들어 둔다 */
+async function appTables(d: string) {
+  for (const x of ["app_sync_log", "app_project_gone", "app_cafe24_row", "app_sync_take"]) await run(createTableSql(x, d));
+}
 
 const DDL = `(num INT NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50), money INT, memo VARCHAR(50), d DATE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
 async function fresh() {
@@ -24,6 +30,7 @@ async function fresh() {
     await run(`CREATE TABLE \`${d}\`.item ${DDL}`);
     await run(`INSERT INTO \`${d}\`.item (num, name, money, memo) VALUES (1,'가',100,'a'),(2,'나',200,'b'),(3,'다',300,'c'),(4,'라',400,'d')`);
   }
+  await appTables(names.live);
 }
 
 beforeAll(async () => {
@@ -163,6 +170,7 @@ describe("바뀐 것만 반영", () => {
       await run(`INSERT INTO ${D(d, "QUOTATION_PAYMENT")} VALUES (20,11,'1','가','100','','신한 1 홍','Y','Y','Y'),(21,12,'2','나','100','','신한은행 110-1 홍길동','Y','Y','Y'),(22,12,'2','다','100','','국민 1 김','Y','Y','Y'),(23,12,'3','마','100','','','N','Y','N')`);
     }
     const lv = names.live;
+    await appTables(lv);
     await run(`CREATE TABLE ${D(lv, "app_ledger")} (pro_num INT, year INT, PRIMARY KEY (pro_num, year))`);
     await run(`CREATE TABLE ${D(lv, "app_project_carry")} (pro_num INT PRIMARY KEY, to_year INT NULL)`);
     await run(`CREATE TABLE ${D(lv, "app_payment_due")} (pay_num INT PRIMARY KEY, due_date DATE)`);
@@ -213,6 +221,53 @@ describe("바뀐 것만 반영", () => {
     ]);
     expect(r.tidied).toBe(6);
   });
+  it("묶음은 바꾸기 전 값으로 판단한다: 여러 칸을 함께 받고, 새 인트라넷이 이미 같은 값으로 고친 칸이 있어도 받는다 (점검 G5-06)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const D = (d: string) => `\`${d}\`.QUOTATION_LINE`;
+    for (const d of Object.values(names)) {
+      await run(`DROP DATABASE IF EXISTS \`${d}\``);
+      await run(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
+      await run(`CREATE TABLE ${D(d)} (num INT PRIMARY KEY, quo_price INT, quo_soo INT, quo_day INT, quo_expect INT, quo_execute INT, quo_benefit INT)`);
+      await run(`INSERT INTO ${D(d)} VALUES (1,100,1,1,100,50,50),(2,100,1,1,100,50,50),(3,100,1,1,100,50,50)`);
+    }
+    await appTables(names.live);
+    // 예전 인트라넷: 세 줄 모두 수량·예상·이익을 고침
+    await run(`UPDATE ${D(names.stage)} SET quo_soo=2, quo_expect=200, quo_benefit=150`);
+    // 새 인트라넷: 2는 수량만 예전 인트라넷과 같은 값으로 고침, 3은 단가를 다르게 고침
+    await run(`UPDATE ${D(names.live)} SET quo_soo=2 WHERE num=2`);
+    await run(`UPDATE ${D(names.live)} SET quo_price=300 WHERE num=3`);
+    const r = await mergeAws(c!, names);
+    expect(await all(`SELECT num, quo_price, quo_soo, quo_expect, quo_benefit FROM ${D(names.live)} ORDER BY num`)).toEqual([
+      { num: 1, quo_price: 100, quo_soo: 2, quo_expect: 200, quo_benefit: 150 },
+      { num: 2, quo_price: 100, quo_soo: 2, quo_expect: 200, quo_benefit: 150 },
+      { num: 3, quo_price: 300, quo_soo: 1, quo_expect: 100, quo_benefit: 50 },
+    ]);
+    expect({ u: r.updated, c: r.conflicts }).toEqual({ u: 2, c: 1 });
+    expect(await all(`SELECT COUNT(*) n FROM \`${names.live}\`.app_sync_take`)).toEqual([{ n: 0 }]);
+  });
+  it("빈 날짜(0000-00-00)는 세 DB 모두 NULL로 맞춘 뒤 견준다 (점검 G2-07)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const P = (d: string) => `\`${d}\`.fone_project`;
+    await run("SET SESSION sql_mode = ''");
+    for (const d of Object.values(names)) {
+      await run(`DROP DATABASE IF EXISTS \`${d}\``);
+      await run(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
+      await run(`CREATE TABLE ${P(d)} (pro_num INT PRIMARY KEY, project_name VARCHAR(100), project_edate DATETIME NULL)`);
+      await run(`INSERT INTO ${P(d)} VALUES (1,'a','0000-00-00'),(2,'b','0000-00-00'),(3,'c','2026-01-01')`);
+    }
+    await appTables(names.live);
+    // 새 인트라넷에서 2의 행사일을 넣음
+    await run(`UPDATE ${P(names.live)} SET project_edate='2026-05-05' WHERE pro_num=2`);
+    expect(await zeroDatesToNull(c!, names.stage)).toBe(2);
+    expect(await all(`SELECT @@SESSION.sql_mode m`)).toEqual([{ m: "" }]); // 부른 쪽 설정을 되돌림
+    expect(await zeroDatesToNull(c!, names.base)).toBe(2);
+    expect(await zeroDatesToNull(c!, names.live)).toBe(1); // 새 인트라넷에서 넣은 날짜는 그대로
+    const r = await mergeAws(c!, names);
+    expect({ u: r.updated, c: r.conflicts }).toEqual({ u: 0, c: 0 }); // 표기만 바뀐 것을 고친 줄로 보지 않는다
+    expect(await all(`SELECT pro_num, DATE_FORMAT(project_edate, '%Y-%m-%d') d FROM ${P(names.live)} ORDER BY pro_num`)).toEqual([
+      { pro_num: 1, d: null }, { pro_num: 2, d: "2026-05-05" }, { pro_num: 3, d: "2026-01-01" },
+    ]);
+  });
   // 운영에서 실제로 생긴 일: 새 인트라넷에서 빈 계산서로 저장한 뒤 예전 인트라넷에서 계산서를 넣으면 합계만 넘어오고 줄은 비었다
   it("계산서 줄·발행일·합계는 함께 받고, 줄만 빈 프로젝트는 되채운다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -226,6 +281,7 @@ describe("바뀐 것만 반영", () => {
       await run(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
       await run(`CREATE TABLE ${T(d)} (pro_num INT PRIMARY KEY, project_name VARCHAR(100), invoice_money VARCHAR(500), invoice_date VARCHAR(1000), invoice_price INT DEFAULT 0)`);
     }
+    await appTables(names.live);
     const full = ['["1,703,790"]', '["2026.11.25"]', 1703790] as const;
     // 1: 새 인트라넷이 빈 계산서를 [] 로 다시 적음(예전 값은 NULL) → 예전 인트라넷에서 넣은 계산서를 통째로 받는다
     // 2: 예전 값이 [""] 인 경우도 같다
@@ -272,14 +328,20 @@ describe("새 인트라넷에서 지운 프로젝트와 번호 겹침 (사용자
       await run(`CREATE TABLE ${T(d, "QUOTATION_PAYMENT")} (num INT PRIMARY KEY, pro_num INT)`);
       await run(`CREATE TABLE ${T(d, "QUOTATION_LINE")} (num INT PRIMARY KEY, pro_num INT)`);
     }
+    await appTables(names.live);
   }
 
   it("지운 프로젝트는 적어 두고 다시 넣지 않으며, 겹치거나 없는 번호는 기록만 한다", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();
+    // 화면에서 지우면 deleteProject가 지운 번호를 적는다(적는 곳은 화면 한 곳뿐). 가져오기는 그 기록을 보고 다시 넣지 않는다
     await run(`DELETE FROM ${T(names.live)} WHERE pro_num IN (35,36)`);
+    await run(`INSERT INTO ${T(names.live, "app_project_gone")} (pro_num, project_name, noted_at) VALUES (35,'',NOW()),(36,'',NOW())`);
+    // cafe24 이관 프로젝트(예전 인트라넷에 없는 번호)를 지운 기록은 예전 인트라넷에 없다고 치우지 않는다
+    await run(`INSERT INTO ${T(names.live, "app_cafe24_row")} (tbl, k, num) VALUES ('fone_project', 1, 777)`);
+    await run(`INSERT INTO ${T(names.live, "app_project_gone")} (pro_num, project_name, noted_at) VALUES (777,'',NOW())`);
     const r = await mergeAws(c!, names);
-    expect(await all(`SELECT pro_num FROM ${T(names.live, "app_project_gone")} ORDER BY pro_num`)).toEqual([{ pro_num: 35 }, { pro_num: 36 }]);
+    expect(await all(`SELECT pro_num FROM ${T(names.live, "app_project_gone")} ORDER BY pro_num`)).toEqual([{ pro_num: 35 }, { pro_num: 36 }, { pro_num: 777 }]);
     // 번호는 바꾸지 않는다
     expect((await all<{ n: number }>(`SELECT COUNT(*) n FROM ${T(names.live)} l JOIN ${T(names.stage)} s USING (pro_num) WHERE BINARY l.project_name = BINARY s.project_name`))[0].n).toBe(5);
     expect(r.codeDup).toBe(2);
@@ -293,18 +355,17 @@ describe("새 인트라넷에서 지운 프로젝트와 번호 겹침 (사용자
     // 예전 인트라넷에서도 지워지면 적어 둔 것을 치운다
     await run(`DELETE FROM ${T(names.stage)} WHERE pro_num = 35`);
     await mergeAws(c!, names);
-    expect(await all(`SELECT pro_num FROM ${T(names.live, "app_project_gone")}`)).toEqual([{ pro_num: 36 }]);
+    expect(await all(`SELECT pro_num FROM ${T(names.live, "app_project_gone")} ORDER BY pro_num`)).toEqual([{ pro_num: 36 }, { pro_num: 777 }]);
     // 전환이 중간에 실패해 지운 프로젝트가 통째로 다시 들어와 있어도, 적어 둔 것은 잊지 않는다(다음 전환 때 다시 지움)
     await run(`INSERT INTO ${T(names.live)} SELECT * FROM ${T(names.stage)} WHERE pro_num = 36`);
     await mergeAws(c!, names);
-    expect(await all(`SELECT pro_num FROM ${T(names.live, "app_project_gone")}`)).toEqual([{ pro_num: 36 }]);
+    expect(await all(`SELECT pro_num FROM ${T(names.live, "app_project_gone")} ORDER BY pro_num`)).toEqual([{ pro_num: 36 }, { pro_num: 777 }]);
   });
 
   it("전환 때: 지웠던 프로젝트를 다시 지우고(딸린 페이먼트가 있으면 남김) 번호를 등록 순서대로 붙인다", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();
     const lv = names.live;
-    await run(`CREATE TABLE ${T(lv, "app_project_gone")} (pro_num INT NOT NULL PRIMARY KEY, project_name VARCHAR(500) NULL, noted_at DATETIME NOT NULL)`);
     await run(`INSERT INTO ${T(lv, "app_project_gone")} VALUES (35,'',NOW()),(36,'',NOW()),(37,'',NOW()),(999,'',NOW())`);
     // 지운 프로젝트가 가장 큰 번호였어도 그 번호는 다시 쓰지 않는다(화면 삭제와 같은 규칙)
     await run(`INSERT INTO ${T(lv)} VALUES (37,'[27009] 지울 것(가장 큰 번호)','2027-04-01','2026-12-04','N')`);
