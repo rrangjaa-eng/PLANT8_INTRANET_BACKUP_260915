@@ -3,6 +3,7 @@ import { useState } from "react";
 import { CategoryPicker } from "./CategoryPicker";
 import { AmountFields } from "./AmountFields";
 import { NEW_LINE_MAX } from "@/lib/rules";
+import { rowLabel, rowName } from "@/lib/form";
 
 type C1 = { cate_num: number; cate_title: string };
 type C2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string };
@@ -21,9 +22,9 @@ export function QuoteRows({ cate1, cate2 }: { cate1: C1[]; cate2: C2[] }) {
             {Array.from({ length: n }, (_, i) => (
               <tr key={i}>
                 <td className="c">{i + 1}</td>
-                <CategoryPicker cate1={cate1} cate2={cate2} idPrefix={`q${i}`} bare optional />
-                <AmountFields withExecute={false} bare optional />
-                <td><input name="remark" maxLength={500} aria-label="비고" /></td>
+                <CategoryPicker cate1={cate1} cate2={cate2} idPrefix={`q${i}`} row={rowName(i)} optional />
+                <AmountFields withExecute={false} row={rowName(i)} optional />
+                <td><input name="remark" maxLength={500} aria-label={rowLabel(rowName(i), "비고")} /></td>
               </tr>
             ))}
           </tbody>

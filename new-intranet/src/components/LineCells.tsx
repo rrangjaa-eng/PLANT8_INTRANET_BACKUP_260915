@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useState, useTransition } from "r
 import { useRouter } from "next/navigation";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { typedAmount, fmtAmount } from "@/lib/money";
+import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
@@ -44,7 +45,7 @@ export function AdjustRemark(props: {
       <input type="hidden" form={props.form} name={`${props.prefix}_adjust`} value={can && on ? "Y" : ""} />
       {can && (
         <label className="adjust-pick" title={props.negative ? "실행가가 마이너스인 줄은 조정 줄입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 줄만 더할 수 있습니다" : "지급 없이 합계만 바로잡는 줄 (페이먼트로 올리지 않습니다)"}>
-          <input type="checkbox" checked={on} disabled={props.negative || props.fixed} onChange={(e) => props.onAdj(e.target.checked)} aria-label={`${props.label} 줄 조정 줄로`} />
+          <input type="checkbox" checked={on} disabled={props.negative || props.fixed} onChange={(e) => props.onAdj(e.target.checked)} aria-label={rowLabel(props.label, "조정 줄로")} />
           조정
         </label>
       )}
@@ -56,7 +57,7 @@ export function AdjustRemark(props: {
         onChange={(e) => props.onRemark(e.target.value)}
         maxLength={500}
         placeholder={can && on ? "사유 꼭 적기" : undefined}
-        aria-label={`${props.label} 줄 ${can && on ? "조정 사유" : "비고"}`}
+        aria-label={rowLabel(props.label, can && on ? "조정 사유" : "비고")}
       />
     </span>
   );
@@ -183,7 +184,7 @@ export function LineCells(props: Props) {
           name="l_cate1"
           value={v.c1}
           title={name1}
-          aria-label={`${L} 줄 대분류`}
+          aria-label={rowLabel(L, "대분류")}
           // 대분류를 바꾸면 소분류는 그 대분류의 목록에서 다시 고른다
           onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), t1: "", t2: "" }))}
         >
@@ -193,7 +194,7 @@ export function LineCells(props: Props) {
           {cates.c1.map((c) => <option key={c.cate_num} value={c.cate_num}>{c.cate_title}</option>)}
         </select>
         {etc1 ? (
-          <input className="cell in" form={f} name="l_cate1_text" value={v.t1} onChange={text("t1")} maxLength={45} placeholder="대분류 이름" aria-label={`${L} 줄 대분류 이름`} />
+          <input className="cell in" form={f} name="l_cate1_text" value={v.t1} onChange={text("t1")} maxLength={45} placeholder="대분류 이름" aria-label={rowLabel(L, "대분류 이름")} />
         ) : (
           <input type="hidden" form={f} name="l_cate1_text" value="" />
         )}
@@ -209,16 +210,16 @@ export function LineCells(props: Props) {
           maxLength={200}
           title={v.t2 || "목록에서 고르거나 이름을 직접 적습니다"}
           placeholder="소분류"
-          aria-label={`${L} 줄 소분류`}
+          aria-label={rowLabel(L, "소분류")}
         />
       </td>
-      <td><AmountInput className="cell n in" form={f} name="l_price" value={v.price} onValue={set("price")} neg aria-label={`${L} 줄 단가`} /></td>
-      <td className="few"><AmountInput className="cell n in" form={f} name="l_qty" value={v.qty} onValue={set("qty")} aria-label={`${L} 줄 수량`} /></td>
-      <td className="few"><AmountInput className="cell n in" form={f} name="l_days" value={v.days} onValue={set("days")} aria-label={`${L} 줄 일수`} /></td>
+      <td><AmountInput className="cell n in" form={f} name="l_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(L, "단가")} /></td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="l_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(L, "수량")} /></td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="l_days" value={v.days} onValue={set("days")} aria-label={rowLabel(L, "일수")} /></td>
       <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
-      <td><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={`${L} 줄 실행가`} /></td>
+      <td><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(L, "실행가")} /></td>
       <td><span className="cell n calc">{fmtAmount(benefit)}</span></td>
-      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label={`${L} 줄 업체명`} /></td>
+      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label={rowLabel(L, "업체명")} /></td>
       <td>
         <AdjustRemark form={f} prefix="l" label={L} remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
           negative={n(v.exe, true) < 0} can={props.canAdjust} />
@@ -231,7 +232,7 @@ export function LineCells(props: Props) {
           disabled={busy}
           data-unsaved={dirty ? f : undefined}
           title={dirty ? "이 줄에 고친 내용을 바로 저장합니다" : "이 줄만 바로 저장합니다 (고친 내용이 있으면 단추가 남색으로 바뀝니다)"}
-          aria-label={`${L} 줄 수정 저장`}
+          aria-label={rowLabel(L, "수정 저장")}
         >
           {busy ? "저장 중" : "수정"}
         </button>

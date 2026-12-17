@@ -118,8 +118,8 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                   return (
                     <tr key={x.NUM}>
                       <td className="c">{x.NUM}</td>
-                      <td>{lock ? x.SUBCATE_TIT : <input form={fid} name="title" defaultValue={x.SUBCATE_TIT} required maxLength={45} aria-label="소분류 이름" className="cate2-name" />}</td>
-                      <td className="c">{lock ? x.SUBCATE_ALIGN : <input form={fid} name="align" type="number" min={0} max={9999} defaultValue={x.SUBCATE_ALIGN ?? 0} aria-label="순서" className="w80" />}</td>
+                      <td>{lock ? x.SUBCATE_TIT : <input form={fid} name="title" defaultValue={x.SUBCATE_TIT} required maxLength={45} aria-label={`소분류 ${x.SUBCATE_TIT} 이름`} className="cate2-name" />}</td>
+                      <td className="c">{lock ? x.SUBCATE_ALIGN : <input form={fid} name="align" type="number" min={0} max={9999} defaultValue={x.SUBCATE_ALIGN ?? 0} aria-label={`소분류 ${x.SUBCATE_TIT} 순서`} className="w80" />}</td>
                       <td className="c">{usage.c2.get(x.NUM) ?? 0}건</td>
                       <td className="c nowrap">{x.stopped ? <span className="muted">사용 중지</span> : sel.stopped ? <span className="muted">사용 중지(대분류)</span> : "사용 중"}</td>
                       <td className="row-actions">

@@ -8,6 +8,7 @@ import { AmountInput } from "./AmountInput";
 import { AdjustRemark, Cates } from "./LineCells";
 import { NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
+import { rowLabel, rowName } from "@/lib/form";
 
 const KEEP = "p8newrows";
 const ADD = "p8:addrow";
@@ -106,7 +107,7 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
   return (
     <>
       {rows.map((id, i) => (
-        <NewRow key={id} form={form} pro={pro} adjustOnly={adjustOnly} trRef={i === rows.length - 1 ? last : undefined} onGone={() => setRows((r) => r.filter((x) => x !== id))}>
+        <NewRow key={id} row={rowName(i, "새 ")} form={form} pro={pro} adjustOnly={adjustOnly} trRef={i === rows.length - 1 ? last : undefined} onGone={() => setRows((r) => r.filter((x) => x !== id))}>
           {/* 줄 저장 안내와 같은 자리(화면 아래 가운데)에 띄운다. 30줄이 찼을 때만 나오므로 마지막 새 줄은 언제나 있다 */}
           {full > 0 && i === rows.length - 1 && (
             <span className="row-toast flash error" role="alert">
@@ -120,7 +121,7 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
   );
 }
 
-function NewRow({ form: f, pro, adjustOnly, trRef, onGone, children }: { form: string; pro: number; adjustOnly: boolean; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void; children?: React.ReactNode }) {
+function NewRow({ row, form: f, pro, adjustOnly, trRef, onGone, children }: { row: string; form: string; pro: number; adjustOnly: boolean; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void; children?: React.ReactNode }) {
   const router = useRouter();
   const cates = useContext(Cates);
   const [v, setV] = useState<Vals>(BLANK);
@@ -174,35 +175,35 @@ function NewRow({ form: f, pro, adjustOnly, trRef, onGone, children }: { form: s
     <tr ref={trRef} className="new-row">
       <td className="c" />
       <td className="pick">
-        <select className="cell in" form={f} name="n_cate1" value={v.c1} aria-label="새 줄 대분류" onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), t1: "", t2: "" }))}>
+        <select className="cell in" form={f} name="n_cate1" value={v.c1} aria-label={rowLabel(row, "대분류")} onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), t1: "", t2: "" }))}>
           <option value={0}>대분류 선택</option>
           {cates.c1.map((c) => <option key={c.cate_num} value={c.cate_num}>{c.cate_title}</option>)}
         </select>
         {etc1 ? (
-          <input key="t" className="cell in" form={f} name="n_cate1_text" value={v.t1} onChange={text("t1")} maxLength={45} placeholder="대분류 이름" aria-label="새 줄 대분류 이름" />
+          <input key="t" className="cell in" form={f} name="n_cate1_text" value={v.t1} onChange={text("t1")} maxLength={45} placeholder="대분류 이름" aria-label={rowLabel(row, "대분류 이름")} />
         ) : (
           <input key="h" type="hidden" form={f} name="n_cate1_text" value="" />
         )}
       </td>
       <td className="pick">
-        <input className="cell in" form={f} name="n_cate2_text" value={v.t2} onChange={text("t2")} list={etc1 || !v.c1 ? undefined : `sub-${v.c1}`} maxLength={200} placeholder="소분류" title={v.t2 || "목록에서 고르거나 이름을 직접 적습니다"} aria-label="새 줄 소분류" />
+        <input className="cell in" form={f} name="n_cate2_text" value={v.t2} onChange={text("t2")} list={etc1 || !v.c1 ? undefined : `sub-${v.c1}`} maxLength={200} placeholder="소분류" title={v.t2 || "목록에서 고르거나 이름을 직접 적습니다"} aria-label={rowLabel(row, "소분류")} />
       </td>
-      <td><AmountInput className="cell n in" form={f} name="n_price" value={v.price} onValue={set("price")} neg aria-label="새 줄 단가" /></td>
-      <td className="few"><AmountInput className="cell n in" form={f} name="n_qty" value={v.qty} onValue={set("qty")} aria-label="새 줄 수량" /></td>
-      <td className="few"><AmountInput className="cell n in" form={f} name="n_days" value={v.days} onValue={set("days")} aria-label="새 줄 일수" /></td>
+      <td><AmountInput className="cell n in" form={f} name="n_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(row, "단가")} /></td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="n_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(row, "수량")} /></td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="n_days" value={v.days} onValue={set("days")} aria-label={rowLabel(row, "일수")} /></td>
       <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
-      <td><AmountInput className="cell n in" form={f} name="n_execute" value={v.exe} onValue={set("exe")} neg aria-label="새 줄 실행가" /></td>
+      <td><AmountInput className="cell n in" form={f} name="n_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(row, "실행가")} /></td>
       <td><span className="cell n calc">{fmtAmount(benefit)}</span></td>
-      <td><input className="cell in" form={f} name="n_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label="새 줄 업체명" /></td>
+      <td><input className="cell in" form={f} name="n_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label={rowLabel(row, "업체명")} /></td>
       <td>
-        <AdjustRemark form={f} prefix="n" label="새" remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
+        <AdjustRemark form={f} prefix="n" label={row} remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
           negative={n(v.exe, true) < 0} fixed={adjustOnly} />
       </td>
       <td className="row-actions">
-        <button type="button" className={`btn small row-save${touched ? " navy" : ""}`} onClick={save} disabled={busy} data-unsaved={touched ? f : undefined} title="이 줄만 바로 등록합니다" aria-label="새 줄 등록">
+        <button type="button" className={`btn small row-save${touched ? " navy" : ""}`} onClick={save} disabled={busy} data-unsaved={touched ? f : undefined} title="이 줄만 바로 등록합니다" aria-label={rowLabel(row, "등록")}>
           {busy ? "등록 중" : "등록"}
         </button>
-        <button type="button" className="btn small" onClick={onGone} disabled={busy} aria-label="새 줄 빼기">빼기</button>
+        <button type="button" className="btn small" onClick={onGone} disabled={busy} aria-label={rowLabel(row, "빼기")}>빼기</button>
         {note && (
           <span className="row-toast flash error" role="alert">
             {note}

@@ -466,10 +466,12 @@ td.n.plus { color: #1e7a12; }
   td.due input[type=date] { width: 108px; font-size: 12px; }
   .ledger-tbl input.num, .ledger-find input.num { width: 92px; font-size: 12px; }
 }
-/* 대조표 출력 양식: A4 가로 */
+/* 대조표 출력 양식: A4 가로.
+   가로 쪽 설정은 대조표 화면이 그 화면에만 넣는 @page 규칙(ledger/page.tsx LEDGER_PAGE)으로 한다. 예전엔 이름 붙은 쪽(@page ledger, page: ledger)을 써서
+   그 기능이 없는 브라우저(옛 사파리 등)에서 세로로 찍혔다(다른 분야 X-04). 쪽 크기 지정을 아예 모르는 브라우저는 인쇄 창의 방향(보통 세로)을 쓰므로,
+   세로 쪽에서도 10칸이 들어가게 아래 「세로로 찍힐 때」 규칙이 글자·칸 너비를 줄인다. */
 @media print {
-  @page ledger { size: A4 landscape; margin: 12mm; }
-  .ledger-print { page: ledger; font-size: 9pt; }
+  .ledger-print { font-size: 9pt; }
   .ledger-print th, .ledger-print td { padding: 4pt 5pt; text-align: center; }
   .print-doc.ledger-print table { font-size: 9pt; width: calc(100% - 1pt); }
   .ledger-print th.gold { background: #eee; color: #000; }
@@ -484,6 +486,16 @@ td.n.plus { color: #1e7a12; }
   .ledger-print col.c-code { width: 6%; } .ledger-print col.c-name { width: 17%; } .ledger-print col.c-date { width: 9%; } .ledger-print col.c-n { width: 8.5%; }
   .lp-foot { margin: 6pt 0 0; font-size: 8.5pt; color: #333; }
 }
+/* 대조표가 세로로 찍힐 때(가로 지정을 모르는 브라우저, 인쇄 창에서 세로를 고른 경우): 금액 칸을 넓히고 글자를 줄여 숫자가 칸 안에서 끊기지 않게 */
+@media print and (orientation: portrait) {
+  .ledger-print, .print-doc.ledger-print table { font-size: 7pt; }
+  .ledger-print th, .ledger-print td { padding: 3pt 1.5pt; }
+  .ledger-print td.n { white-space: nowrap; overflow-wrap: normal; }
+  .ledger-print td.d { overflow-wrap: normal; } /* 날짜는 기간의 「-」에서만 줄을 바꾼다(숫자 가운데서 끊지 않게) */
+  .ledger-print tfoot td { font-size: 6pt; }
+  .ledger-print col.c-code { width: 5%; } .ledger-print col.c-name { width: 11%; } .ledger-print col.c-date { width: 9%; } .ledger-print col.c-n { width: 11%; }
+  .lp-head h1 { font-size: 14pt; }
+}
 
 /* ───── 휴대폰 화면 (결재·조회 중심) ─────
    같은 주소·같은 화면 코드를 화면 폭 760px 이하에서만 다르게 그린다: 표 → 카드 목록, 작은 단추 → 큰 단추, 왼쪽 메뉴 → 아래쪽 메뉴.
@@ -492,7 +504,8 @@ td.n.plus { color: #1e7a12; }
    PC 폭에서는 아래 「PC에서도 쓰는 것」 말고는 아무것도 적용되지 않는다. 인쇄에 섞이지 않게 screen 으로만 건다. */
 
 /* PC에서도 쓰는 것: 휴대폰 전용 부품은 숨기고, .m-page 는 없는 것처럼(자식이 그대로 .box 의 칸이 된다) */
-.tabbar, .tab-sheet, .ff, .ff-btn { display: none; }
+.tabbar, .tab-sheet, .ff-btn { display: none; }
+.ff-body { display: contents; }
 .m-page { display: contents; }
 .report.m-page { display: flex; }
 /* 결재 대기 화면: 묶음마다 표 한 벌(휴대폰에서는 목록 화면과 같은 .m-cards 규칙으로 카드가 된다) */
@@ -523,8 +536,9 @@ td.n.plus { color: #1e7a12; }
   .tabbar a:hover { text-decoration: none; }
   .tabbar svg, .tab-sheet svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
   .tabbar .on { color: var(--top-logo); font-weight: 700; }
-  .tab-sheet { display: block; position: fixed; inset: 0; z-index: 45; }
-  .tab-dim { position: absolute; inset: 0; width: 100%; background: rgba(0,0,0,.4); border: 0; padding: 0; }
+  /* 「전체」 창은 브라우저 대화창(dialog): 화면 전체를 덮는 투명한 판 위에 메뉴 목록만 아래쪽에 띄운다. 어두운 바탕은 ::backdrop */
+  .tab-sheet[open] { display: block; position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; }
+  .tab-sheet::backdrop { background: rgba(0,0,0,.4); }
   .tab-sheet ul { position: absolute; left: 0; right: 0; bottom: calc(56px + env(safe-area-inset-bottom)); max-height: 70vh; overflow-y: auto; list-style: none; margin: 0; padding: 8px 0; background: #fff; border-radius: 14px 14px 0 0; box-shadow: 0 -4px 20px rgba(0,0,0,.2); }
   .tab-sheet a { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 18px; font-size: 15px; color: var(--fg); }
   .tab-sheet a:hover { text-decoration: none; }
@@ -565,9 +579,9 @@ td.n.plus { color: #1e7a12; }
   /* 검색 조건: 접어 두고 「검색 조건」을 누르면 편다 */
   .m-page .ff-btn { display: inline-flex; align-self: flex-start; gap: 4px; background: #fff; border-color: #aaa; }
   .m-page .ff-btn::after { content: "▾"; margin-left: 6px; font-size: 12px; }
-  .m-page .ff:checked + .ff-btn::after { content: "▴"; }
+  .m-page .ff-btn[aria-expanded="true"]::after { content: "▴"; }
   .m-page .ff-btn b { color: var(--top-logo); font-weight: 700; }
-  .m-page .ff:not(:checked) + .ff-btn + form.filters { display: none; }
+  .m-page .ff-body:not([data-open]) { display: none; }
   .m-page form.filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
   .m-page form.filters label { font-size: 12px; gap: 3px; min-width: 0; }
   .m-page form.filters label input, .m-page form.filters label select { width: 100%; }
