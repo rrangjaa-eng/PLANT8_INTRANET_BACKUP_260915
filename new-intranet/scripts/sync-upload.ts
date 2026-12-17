@@ -3,6 +3,7 @@
  * 이 GCP 조직은 서비스 계정 키(HMAC 포함) 만들기를 막아 두어서, EC2는 키 대신 긴 무작위 토큰으로 여기에 올리고
  * 이 서비스가 자기 계정(버킷 sync/ 새 파일 만들기만 가능)으로 버킷에 쓴다.
  *   POST /upload?name=<YYYYMMDDTHHMMSSZ>.sql.gz|.fp.txt   Authorization: Bearer <토큰>
+ *   POST /upload?name=<확인 시각>_<그때 자료와 같은 덤프 시각>.ok.txt   (빈 파일. 「확인함」 표시, 전환이 이것을 보고 시작한다)
  * 이름 형식이 아니거나, 이미 있는 이름이거나, 30MB를 넘으면 거절한다. 덮어쓰기·읽기·삭제는 할 수 없다.
  * 필요 환경 변수: BUCKET UPLOAD_TOKEN (PORT는 Cloud Run이 줌)
  */
@@ -12,7 +13,7 @@ import crypto from "node:crypto";
 const STORAGE = process.env.STORAGE_BASE || "https://storage.googleapis.com";
 const METADATA = process.env.METADATA_BASE || "http://metadata.google.internal";
 const MAX = 30 * 1024 * 1024;
-const NAME = /^\d{8}T\d{6}Z\.(sql\.gz|fp\.txt)$/;
+const NAME = /^(\d{8}T\d{6}Z\.(sql\.gz|fp\.txt)|\d{8}T\d{6}Z_\d{8}T\d{6}Z\.ok\.txt)$/;
 
 async function token() {
   if (process.env.GCP_TOKEN) return process.env.GCP_TOKEN;

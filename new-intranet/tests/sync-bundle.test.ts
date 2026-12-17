@@ -21,10 +21,20 @@ describe("가져오기 작업 번들", () => {
 });
 
 describe("구버전 자료 파일 지문", () => {
-  it("cafe24.ts의 지문과 upload-cafe24.sh의 SHA가 같고, 다른 내용은 막는다", async () => {
+  it("지문은 cafe24.ts 한 곳에 있고, 셸 스크립트(upload-cafe24.sh·setup-gcp.sh)가 그 줄을 읽어 같은 값을 얻는다", async () => {
     const { CAFE24_SHA256, checkCafe24 } = await import("../scripts/cafe24");
-    const sh = fs.readFileSync(path.resolve(__dirname, "../deploy/upload-cafe24.sh"), "utf8");
-    expect(sh).toContain(`SHA=${CAFE24_SHA256}`);
+    const root = path.resolve(__dirname, "..");
+    for (const [file, varName, pre] of [
+      ["deploy/upload-cafe24.sh", "SHA", "HERE=deploy"],
+      ["deploy/setup-gcp.sh", "CAFE24_SHA", "APP_DIR=."],
+    ] as const) {
+      const sh = fs.readFileSync(path.join(root, file), "utf8");
+      expect(sh).not.toContain(CAFE24_SHA256); // 값을 따로 적지 않는다
+      const line = sh.split("\n").find((l) => l.startsWith(`${varName}="$(sed`));
+      expect(line, file).toBeTruthy();
+      const r = spawnSync("bash", ["-c", `${pre}; ${line}; printf %s "$${varName}"`], { cwd: root, encoding: "utf8" });
+      expect(r.stdout, file).toBe(CAFE24_SHA256);
+    }
     expect(() => checkCafe24("SELECT 1;")).toThrow(/지문/);
   });
 });

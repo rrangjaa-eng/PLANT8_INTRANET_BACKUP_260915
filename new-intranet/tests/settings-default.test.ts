@@ -15,7 +15,7 @@ let before: string | undefined;
 beforeAll(async () => {
   up = await one("SELECT 1").then(() => true, () => false);
   if (!up) return;
-  await applySchema((sql) => pool().query(sql));
+  await applySchema(pool());
   before = (await one<{ v: string }>("SELECT v FROM app_setting WHERE k = 'perAudit'"))?.v;
 });
 afterAll(async () => {

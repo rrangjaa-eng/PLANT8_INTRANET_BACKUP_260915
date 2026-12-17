@@ -204,9 +204,11 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
 
   it("전환 때 예전 번호의 결재란 이름·세금 식 이전 금액은 남긴다", async () => {
     const { CUTOVER_WIPE } = await import("@/lib/cutover");
+    const { nativeSql } = await import("@/lib/origin");
     const w = Object.fromEntries(CUTOVER_WIPE.map((x) => [x.table, x.where ?? ""]));
-    expect(w.app_payment_sign).toBe("pay_num >= 1000000");
-    expect(w.app_payment_calc).toBe("pay_num >= 1000000");
+    // 새 인트라넷에서 만든 페이먼트 것만 지운다(cafe24 이관분은 번호가 1,000,000대여도 남김: 점검 G3-01)
+    expect(w.app_payment_sign).toBe(nativeSql("QUOTATION_PAYMENT", "pay_num"));
+    expect(w.app_payment_calc).toBe(nativeSql("QUOTATION_PAYMENT", "pay_num"));
     expect(w.app_payment_due).toBe("");
   });
 });

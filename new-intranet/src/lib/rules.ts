@@ -154,6 +154,15 @@ export type PaymentAction =
   | "ceoReset"
   | "delete";
 
+/**
+ * 결재에 올라와 있는가(임시저장·반려 뒤가 아님). 옛 자료엔 PAY_STATUS가 비어 있어도 팀장 승인이 난 건이 있어 REQ_MANAGER도 본다.
+ * SQL 판은 paymentRequestedSql. 가져온 뒤 정리(scripts/syncMerge.ts tidyAfterMerge)도 이 규칙으로 지급예정일을 치운다.
+ */
+export const paymentRequested = (p: Pick<PaymentFlags, "PAY_STATUS" | "REQ_MANAGER">) => yes(p.PAY_STATUS) || yes(p.REQ_MANAGER);
+export const paymentRequestedSql = (a: string) => `(TRIM(COALESCE(${a}PAY_STATUS, '')) = 'Y' OR TRIM(COALESCE(${a}REQ_MANAGER, '')) = 'Y')`;
+/** 지급예정일을 둘 수 있는 페이먼트: 결재에 올라와 있거나 관리팀이 승인함. 반려(승인 풀림)·임시저장이면 둘 수 없다 */
+export const dueKeptSql = (a: string) => `(${paymentRequestedSql(a)} OR TRIM(COALESCE(${a}REQ_ADMIN, '')) = 'Y')`;
+
 export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   const out: PaymentAction[] = [];
   const mgr = yes(p.REQ_MANAGER);
@@ -161,7 +170,7 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   const ceo = yes(p.REQ_CEO);
   // 승인요청 전(임시저장)이거나 반려 뒤 다시 요청하지 않은 건은 결재하지 않는다. 옛 자료엔 PAY_STATUS가 비어 있어도
   // 팀장 승인이 난 건이 있어 REQ_MANAGER도 함께 본다.
-  const requested = yes(p.PAY_STATUS) || mgr;
+  const requested = paymentRequested(p);
 
   // 팀장 결재 전이면 작성자의 지금 팀장이, 팀장 승인 뒤에는 승인한 팀장이 이 건의 팀장이다
   const leaderId = ((!mgr && p.leader_now) || p.REQ_MANAGER_ID || "").trim();
