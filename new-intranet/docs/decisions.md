@@ -266,3 +266,5 @@
 | 2026-12-17 | K6-07, K7-02 | 시험 이름·코드 주석의 번호는 이 표에 있어야 한다 | tests/decision-numbers.test.ts |
 | 2026-12-17 | K7-03 | README는 규칙을 다시 적지 않고 이 표의 번호와 코드 함수를 가리킨다. 표·파일 개수 같은 숫자는 적지 않는다 | README.md, tests/decision-numbers.test.ts |
 | 2026-12-17 | K7-04 | 결재 지문에 넣는 따로 둔 페이먼트 내용(body_*)도 verOf처럼 칸마다 JSON 배열로 읽는다(구분 글자 잇기 없음) | src/lib/repo/payments.ts, tests/fingerprint-join.test.ts |
+| 2026-12-17 | K8-06, G7-04 | CSS에 뒤에서 덮이는 앞 선언을 두지 않는다(묶음 공통 값 뒤 한 선택자만 좁혀 바꾸기만 허용). 화면 계산 값은 고치기 전과 같다 | src/app/globals.css, tests/css-dup.test.ts |
+| 2026-12-17 | K8-07 | 저장 실패 뒤 적던 내용 되살리기는 시간 간격 대신 화면이 바뀔 때마다(MutationObserver) 채우고, 칸이 모두 채워지거나 사용자가 누르면 멈춘다. 화면 코드의 시간 짐작은 허용 목록만 | src/components/FormKeeper.tsx, tests/timer-allowlist.test.ts |

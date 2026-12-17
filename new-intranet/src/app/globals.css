@@ -35,7 +35,7 @@ html, body { margin: 0; }
 body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 12px; line-height: 18px; }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
-h1 { font-size: 16px; margin: 0; font-weight: 700; }
+h1 { font-size: 16px; margin: 0; }
 h2 { font-size: 14px; margin: 0 0 8px; }
 
 /* 틀: 위 50px 파란 바, 왼쪽 어두운 메뉴(168px, ☰로 50px까지 접힘) */
@@ -68,7 +68,7 @@ h2 { font-size: 14px; margin: 0 0 8px; }
 .shell[data-rail="mini"] .nav .menu .label { display: none; }
 /* 접은 상태에서 아이콘에 올리면 옛 인트라넷처럼 이름이 옆으로 나온다 */
 .shell[data-rail="mini"] .nav .menu li:hover .label,
-.shell[data-rail="mini"] .nav .menu a:focus-visible .label { display: block; position: absolute; left: 50px; top: 0; z-index: 30; height: 100%; display: flex; align-items: center; padding: 0 14px; white-space: nowrap; background: var(--nav-on); color: #fff; border-radius: 0 3px 3px 0; box-shadow: 2px 1px 4px rgba(0,0,0,.25); }
+.shell[data-rail="mini"] .nav .menu a:focus-visible .label { position: absolute; left: 50px; top: 0; z-index: 30; height: 100%; display: flex; align-items: center; padding: 0 14px; white-space: nowrap; background: var(--nav-on); color: #fff; border-radius: 0 3px 3px 0; box-shadow: 2px 1px 4px rgba(0,0,0,.25); }
 .nav .menu svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; flex: none; }
 .avatar { border-radius: 50%; flex: none; }
 .main { padding: 15px; min-width: 0; }
@@ -106,7 +106,7 @@ td.row-actions > * { display: inline-block; margin: 1px 2px 1px 0; vertical-alig
 table { border-collapse: collapse; width: 100%; font-size: 12px; line-height: 17px; color: #222; }
 th, td { padding: 4px 3px; border: 1px solid var(--cell); text-align: center; vertical-align: middle; word-break: keep-all; overflow-wrap: break-word; }
 tbody tr:hover > td { background-image: linear-gradient(rgba(60,141,188,.09), rgba(60,141,188,.09)); }
-th { background: var(--th); color: #222; font-weight: 700; padding: 7px 3px; border-color: var(--cell-th); }
+th { background: var(--th); color: #222; padding: 7px 3px; border-color: var(--cell-th); }
 .tbl-cyan th, table.tbl-cyan th { background: var(--th-cyan); color: #06303f; padding: 5px 3px; }
 th.gold { background: var(--th-gold); color: #fff; }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -172,7 +172,7 @@ details.reject form { display: flex; gap: 4px; margin-top: 4px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 480px)); gap: 12px 20px; align-items: start; }
 .form-grid fieldset.form-grid { border: 0; padding: 0; margin: 0; }
 .form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #333; }
-.form-grid input, .form-grid select { height: 29px; font-weight: 400; }
+.form-grid input, .form-grid select { height: 29px; }
 .form-grid label.inline { flex-direction: row; font-size: 12px; color: var(--fg); }
 .form-grid .wide { grid-column: 1 / -1; }
 .form-grid fieldset { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px 16px; }
@@ -232,7 +232,7 @@ h1.lines-title { font-size: 16px; margin: 8px 0 0; }
 /* 저장을 누른 뒤 응답이 올 때까지 버튼을 흐리게(두 번 눌러도 한 번만 전송) */
 form[data-busy] button[type=submit], form[data-busy] button:not([type]) { opacity: .55; pointer-events: none; }
 small.error, small.muted { font-weight: 400; font-size: 12px; }
-fieldset[disabled] input, fieldset[disabled] select, fieldset[disabled] textarea, input[disabled], input[readonly] { background: #eee; color: #555; }
+input[disabled], input[readonly] { background: #eee; color: #555; } /* 잠긴 양식 안의 칸은 아래 「잠긴 양식」 한 곳에서 */
 /* 오류·없는 주소 안내 화면 */
 .oops { max-width: 560px; margin: 60px auto; padding: 24px; background: #fff; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 .oops h1 { font-size: 18px; }
@@ -288,7 +288,7 @@ td.step details.reject[open] { display: inline-block; }
 td.step details.reject[open] > form { position: fixed; top: var(--pop-top, 0); left: var(--pop-left, 0); z-index: 20; width: 260px; margin: 0; padding: 8px; background: #fff; border: 1px solid #999; box-shadow: 0 2px 8px rgba(0,0,0,.25); flex-direction: column; text-align: left; white-space: normal; }
 td.step details.reject[open] > form label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
 td.name a { font-weight: 400; }
-td.code { font-weight: 700; font-variant-numeric: tabular-nums; }
+td.code { font-variant-numeric: tabular-nums; }
 /* 결재 단추가 있는 칸은 「대기」 글자를 숨겨 한 줄로 */
 td.step:has(.row-actions) .chip.no { display: none; }
 /* 법인카드 구분이 일반관리비·접대비면 행사·분류 칸을 숨긴다 */
