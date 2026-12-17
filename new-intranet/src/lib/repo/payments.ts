@@ -59,11 +59,13 @@ const LEADER_NOW_SQL = `(CASE WHEN EXISTS (SELECT 1 FROM fone_member W0 WHERE ${
         WHERE ${sameIdSql("W.neo_id", "A.pay_wirteid")} ORDER BY W.neo_no ASC LIMIT 1)
   ELSE (SELECT ${leaderIdSql("WP.subteam")} FROM fone_project WP WHERE WP.pro_num = A.pro_num LIMIT 1) END)`;
 const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now`;
-/** Payment.body_* : 결재자가 보는 내용 가운데 옛 표 밖에 둔 것. 칸 사이는 \u0001 로 잇는다(verOf 와 같은 구분 글자) */
-/** 따로 둔 페이먼트 내용(paymentTables 의 body). 페이먼트를 읽을 때 늘 함께 읽어 결재 지문에 넣는다 */
+/**
+ * 따로 둔 페이먼트 내용(paymentTables 의 body). 페이먼트를 읽을 때 늘 함께 읽어 결재 지문에 넣는다.
+ * 칸마다 따로 적는다(JSON 배열, verOf 와 같은 방식): 구분 글자로 이어 붙이면 값 안에 그 글자를 넣어 다른 내용을 같은 지문으로 만들 수 있다(K7-04).
+ */
 const BODY_TABLES = PAYMENT_TABLES.filter((t) => t.body);
 const BODY_EXTRA = BODY_TABLES.map((t) =>
-  `(SELECT CONCAT_WS(CHAR(1), ${t.body!.cols.map((c) => `BX.${c}`).join(", ")}) FROM ${t.table} BX WHERE BX.pay_num = A.num) AS ${t.body!.as}`).join(",\n  ");
+  `(SELECT JSON_ARRAY(${t.body!.cols.map((c) => `BX.${c}`).join(", ")}) FROM ${t.table} BX WHERE BX.pay_num = A.num) AS ${t.body!.as}`).join(",\n  ");
 const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW}, ${BODY_EXTRA} FROM QUOTATION_PAYMENT A`;
 
 export const getPayment = (num: number, db: Db = pool()) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ?`, [num], db);
