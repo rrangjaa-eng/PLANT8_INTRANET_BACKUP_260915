@@ -196,18 +196,18 @@ export const insertCard = (name: string, cardNum: string) =>
 /**
  * 카드 수정. 카드번호를 바꾸면 사용 내역·견적 줄(법카사용 줄의 업체 칸)에 적힌 카드번호도 같이 바꾼다 (목록에서 카드 이름이 사라지지 않게).
  * 업체·분류 이름과 같은 renameCopies 규칙: 승인이 끝난 행사의 내역·줄은 둘 다 그대로 둔다(예전엔 내역은 전부, 줄은 일부만 바꿔 어긋났다).
- * 돌려주는 값: 함께 바꾼 사용 내역 건수
+ * 돌려주는 값: 함께 바꾼 사용 내역 건수(moved)와 승인이 끝난 행사라 예전 번호로 둔 사용 내역 건수(locked)
  */
-export async function updateCard(num: number, name: string, cardNum: string): Promise<number> {
+export async function updateCard(num: number, name: string, cardNum: string): Promise<{ moved: number; locked: number }> {
   return tx(async (c) => {
     await assertCardNumberFree(cardNum, num, c);
     const cur = await one<Pick<Card, "card_num">>("SELECT card_num FROM fone_card WHERE num = ?", [num], c);
     await exec("UPDATE fone_card SET card_name = ?, card_num = ? WHERE num = ?", [name, cardNum, num], c);
     const old = (cur?.card_num ?? "").trim();
-    if (!old || old === cardNum.trim()) return 0;
+    if (!old || old === cardNum.trim()) return { moved: 0, locked: 0 };
     const uses = await renameCopies(old, cardNum, [{ table: "CARD_USED", col: "card_gbn", pro: "event_num" }], c);
     await renameCopies(old, cardNum, [{ table: "QUOTATION_LINE", col: "quo_company", pro: "pro_num", where: "QUOTATION_LINE.card_num IS NOT NULL" }], c);
-    return uses.moved;
+    return uses;
   }, CARD_LOCK);
 }
 export const cardUseCount = async (cardNum: string) =>
