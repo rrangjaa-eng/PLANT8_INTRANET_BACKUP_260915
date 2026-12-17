@@ -34,11 +34,12 @@ describe("계산서 (G1-07 · G2-01 · G6-04)", () => {
     expect(r.fromTotal).toBe(true);
     expect(r.items).toEqual([{ money: "1,100,000", date: "" }]);
   });
-  it("읽을 수 없는 값은 없음과 구분한다", () => {
+  it("읽을 수 없는 값은 없음과 구분한다 (금액은 줄 금액이 없는 옛 자료처럼 저장된 합계 한 줄로 본다: invoiceTotalSql 과 같은 규칙)", () => {
     const r = readInvoices({ invoice_money: "{깨짐", invoice_date: null, invoice_price: 5 });
     expect(r.broken).toBe(true);
-    expect(r.items).toEqual([]);
+    expect(r.items).toEqual([{ money: "5", date: "" }]);
     expect(r.raw).toBe("{깨짐");
+    expect(readInvoices({ invoice_money: "{깨짐", invoice_date: null, invoice_price: 0 }).items).toEqual([]);
   });
   it("저장: 합계는 줄에서 계산, 빈 계산서는 NULL·NULL·0 한 모양", () => {
     expect(invoiceRecord([{ money: " ", date: "" }])).toEqual({ invoice_money: null, invoice_date: null, invoice_price: 0 });

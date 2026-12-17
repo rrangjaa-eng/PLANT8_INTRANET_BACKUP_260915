@@ -11,6 +11,7 @@
 - **A·B·C·D·E-xx, ⑨**: 2026-12-16 AI 슬롭 점검.
 - **검토 12-16**: 2026-12-16 코덱스 검토 반영.
 - **G1~G7-xx**: 2026-12-17 증상만 덮은 코드 전수조사(땜빵 점검).
+- **재점검 R-xx**: 2026-12-17 AI 슬롭 재점검(12-10 점검의 R-xx와 다른 번호).
 - 2026-11-26에 있었던 권한 전수조사와 검색 전수조사는 시험 머리 주석에만 이름이 남아 있었다. 번호는 없었다.
 
 경로는 `new-intranet/` 기준이다. `(app)/`는 `src/app/(app)/`를 줄인 것이다.
@@ -157,16 +158,16 @@
 | 2026-12-17 | G5-05 보완 | 시작 때 표 만들기는 `src/instrumentation-node.ts`. `instrumentation.ts`는 NEXT_RUNTIME 조건 블록 안에서만 불러야 edge 묶음에 DB 모듈이 들어가지 않는다(빌드 실패 원인) | src/instrumentation.ts, src/instrumentation-node.ts |
 | 2026-12-17 | 결정 | 권한(관리팀·대표·팀장)은 '팀' 칸 하나로 판단한다. 팀장은 자기 팀 결재 칸에 지정된 사람만이다 | src/lib/roles.ts, src/lib/roleSql.ts |
 | 2026-12-17 | 결정 | 옛 표에 섞여 저장된 값(승인 칸 빈칸, 카드 구분 옛 이름)은 전환 때 한 번 정리한다. 그 전엔 읽을 때 같게 본다 | src/lib/flags.ts, src/lib/repo/cards.ts |
-| 2026-12-17 | G1-10·G2-02·G4-05 | 팀장·국·결재 역할은 roleOf 하나에서 나온다. 국 칸은 팀에서 끌어내고, 목록 SQL은 roleSql로 같은 답을 낸다 | src/lib/roles.ts, src/lib/roleSql.ts, src/lib/repo/members.ts, src/lib/repo/payments.ts |
+| 2026-12-17 | G1-10·G2-02 | 팀장·국·결재 역할은 roleOf 하나에서 나온다. 국 칸은 팀에서 끌어내고, 목록 SQL은 roleSql로 같은 답을 낸다 | src/lib/roles.ts, src/lib/roleSql.ts, src/lib/repo/members.ts, src/lib/repo/payments.ts |
 | 2026-12-17 | G2-03 | Y/N 칸은 공백·소문자·빈칸을 같게 읽는다(yes·yesSql). 새로 쓰는 값은 Y/N만 | src/lib/flags.ts, src/lib/repo/projects.ts, src/lib/repo/payments.ts |
 | 2026-12-17 | G1-09 | 업체·카드·분류 이름 바꾸기는 renameCopies 한 곳에서 한다. 승인 끝난 행사는 건너뛴다 | src/lib/repo/masters.ts |
-| 2026-12-17 | G2-08 | 법카 내역 보기 권한은 목록 SQL과 화면이 같은 규칙(canSeeCardUse·seeCardWhere)을 쓴다 | src/lib/rules.ts, src/lib/roleSql.ts, src/lib/repo/cards.ts |
-| 2026-12-17 | G2-09 | 팀장 바꾸기와 다른 팀장 내리기, 팀 이름 바꾸기는 한 트랜잭션에서 한다 | src/lib/repo/members.ts, (app)/settings/actions.ts |
+| 2026-12-17 | G4-07 | 법카 내역 보기 권한은 목록 SQL과 화면이 같은 규칙(canSeeCardUse·seeCardWhere)을 쓴다 | src/lib/rules.ts, src/lib/roleSql.ts, src/lib/repo/cards.ts |
+| 2026-12-17 | G4-05·G6-02 | 팀장 바꾸기와 다른 팀장 내리기, 팀 이름 바꾸기는 한 트랜잭션에서 한다 | src/lib/repo/members.ts, (app)/settings/actions.ts |
 | 2026-12-17 | G2-10 | 카드번호·소분류 이름 겹침은 잠금 안에서 확인한다(동시에 저장해도 하나만) | src/lib/repo/masters.ts, tests/card-stop.test.ts |
-| 2026-12-17 | G4-07 | 숫자 설정을 비우면 저장값을 지워 기본값을 쓴다(-1 저장 없앰) | src/lib/settings.ts, sql/030_setting_empty_default.sql |
+| 2026-12-17 | G2-09 | 숫자 설정을 비우면 저장값을 지워 기본값을 쓴다(-1 저장 없앰) | src/lib/settings.ts, sql/030_setting_empty_default.sql |
 | 2026-12-17 | G4-08 | 고를 수 있는 카드·분류(사용 중지 제외, 지금 값은 남김)는 pickableCards·pickableCates 한 곳에서 | src/lib/repo/masters.ts |
-| 2026-12-17 | G4-18 | 카드 구분 옛 이름은 KIND_ALIAS 한 표로 읽고 SQL도 kindSql로 같게 본다 | src/lib/repo/cards.ts |
-| 2026-12-17 | G6-02 | 팀 이름(기획실·경영관리 등)은 roles.ts 상수만 쓴다 | src/lib/roles.ts, src/lib/settingsRules.ts, (app)/settings/page.tsx |
+| 2026-12-17 | G2-08 | 카드 구분 옛 이름은 KIND_ALIAS 한 표로 읽고 SQL도 kindSql로 같게 본다 | src/lib/repo/cards.ts |
+| 2026-12-17 | G4-18 | 팀 이름(기획실·경영관리 등)은 roles.ts 상수만 쓴다 | src/lib/roles.ts, src/lib/settingsRules.ts, (app)/settings/page.tsx |
 | 2026-12-17 | A 검토 보완 | 넓혀 쓰는 옛 칸(quo_num)은 `applySchema`가 매번 끝에 맞춘다(옛 표를 다시 들이면 기록과 상관없이 원래 폭으로 돌아옴). 기준 덤프는 `keep/`에 한 벌 둔다(12-17 G5-02 바꿈으로 `state/last-imported-fp.txt`·「확인함」 시각은 없앰). 전환 업체 계좌는 지난 기준 이름(base_name)과 같아도 같은 업체로 본다. 예전 판 떠 두기 표가 남아 있으면 020이 새 표로 옮긴다. GitHub 배포 권한 점검은 `deploy/config.env`를 본다 | src/lib/schema.ts, scripts/sync-job.ts, deploy/ec2-sync.sh, sql/020_partner_account_keep.sql, deploy/setup-github-deploy.sh |
 | 2026-12-17 | 결정 | 전환 실행 끝에 옛 값을 한 번 정리한다(승인 칸 Y/N, 페이먼트 상태 대문자, 법카 구분 지금 이름). 가져오기 중엔 하지 않는다 | src/lib/legacyNormalize.ts, scripts/sync-job.ts, tests/legacy-normalize.test.ts |
 | 2026-12-17 | 결정 G4-01 | 관리팀은 지금처럼 팀장보다 먼저 페이먼트를 승인할 수 있다. 관리팀이 먼저 승인해도 대표 승인 전까지 팀장 승인·반려 단추는 남는다. 대표 승인은 팀장·관리팀 승인이 둘 다 난 뒤에만 | src/lib/rules.ts, src/lib/repo/payments.ts, tests/rules.test.ts |
@@ -187,10 +188,10 @@
 | 2026-12-17 | G7-02 | 한 번 쓰는 저장 표(app_submit_token)의 지난 줄은 새 표를 적을 때마다 지운다(확률로 가끔이 아니라 늘, 전환 뒤 가져오기 작업이 멈춰도 쌓이지 않게) | src/lib/action.ts |
 | 2026-12-17 | G1-08, 결정 | 줄을 저장하면 늘 계산값을 저장한다. 예전 47줄은 그대로 둔다 | src/lib/repo/lines.ts, (app)/projects/lineActions.ts |
 | 2026-12-17 | G4-09 | 이월 가능한 해·이월 풀림·되돌리기 해는 carryRules 한 곳(SQL 짝 포함) | src/lib/carryRules.ts |
-| 2026-12-17 | G1-12, G2-04 | 줄 상태(법카 줄·열린 줄)는 JS 와 SQL 이 같은 기준을 쓴다(card_num 이 있으면 법카 줄) | src/lib/rules.ts |
+| 2026-12-17 | G1-12, G2-04 | 줄 상태(법카 줄·열린 줄)는 JS 와 SQL 이 같은 기준을 쓴다(card_num 이 있거나 상태가 「법카사용」이면 법카 줄, isCardLine·cardLineSql) | src/lib/rules.ts |
 | 2026-12-17 | G4-12, G4-19 | 새 줄 30줄 한도는 상수 하나, 줄 잠금 재확인은 repo/lineLock 하나 | src/lib/rules.ts, src/lib/repo/lineLock.ts |
-| 2026-12-17 | G3-02, G3-04 | 날짜 칸 범위·년도 범위·행사일 두 줄 나누기는 dates.ts 한 곳 | src/lib/dates.ts |
-| 2026-12-17 | G2-06 | 프로젝트 삭제 가능 조건은 projectDeleteBlock 하나를 목록 단추와 서버가 같이 쓴다 | src/lib/rules.ts, src/lib/repo/projects.ts |
+| 2026-12-17 | G4-10, G1-11 | 날짜 칸 범위·년도 범위·행사일 두 줄 나누기는 dates.ts 한 곳 | src/lib/dates.ts |
+| 2026-12-17 | G4-10 | 프로젝트 삭제 가능 조건은 projectDeleteBlock 하나를 목록 단추와 서버가 같이 쓴다 | src/lib/rules.ts, src/lib/repo/projects.ts |
 | 2026-12-17 | G3-05, 결정 | 좁힌 메뉴 로고의 짧은 이름은 설정 「짧은 이름」 칸(처음 값 P8)에서 정한다 | src/lib/settingsRules.ts, (app)/settings/page.tsx, (app)/layout.tsx |
 | 2026-12-17 | G1-13, 결정 | 결재 대기는 한 벌 표로 그리고, 휴대폰(760px 이하)에서는 같은 표가 카드처럼 보인다. 「더 보기」 접기는 없앤다 | (app)/inbox/parts.tsx, src/app/globals.css |
 | 2026-12-17 | G7-01 | 저장 중 표시는 서버 저장 양식 공통 부품(ActionForm)이 실제 저장이 끝날 때 지운다. 시간으로 지우지 않는다 | src/components/ActionForm.tsx, src/components/FormKeeper.tsx |
@@ -200,3 +201,6 @@
 | 2026-12-17 | G7-04 | 화면 CSS에 같은 칸 규칙을 두 번 적지 않는다(덮어쓰기 대신 원래 규칙을 고침) | src/app/globals.css |
 | 2026-12-17 | 검토 12-17 | 「떠날까요?」 보호는 저장을 눌렀을 때가 아니라 저장이 오류 없이 끝났을 때 적던 내용 표시를 지운다. 오류로 돌아오거나 되살려 채운 폼은 계속 묻는다 | src/components/InputGuard.tsx, src/components/ActionForm.tsx, src/components/FormKeeper.tsx |
 | 2026-12-17 | 업로드 토큰 | `setup-sync.sh`를 다시 돌려도 업로드 토큰을 바꾸지 않는다(바꾸면 EC2 올리기가 401로 막힘, 12-17 실제로 생김). 바꿀 때만 `ROTATE_TOKEN=1` | deploy/setup-sync.sh |
+| 2026-12-17 | 재점검 R-05 | 위 12-17 항목 번호를 점검 보고서(증상만 덮은 코드 전수조사) 번호에 맞춰 고침(8곳). 내용은 그대로 | docs/decisions.md |
+| 2026-12-17 | 재점검 R-01 | 새로 저장하는 비용 분류 검사는 `cateChoiceNote`(순수 판 `cateChoiceProblem`) 하나. 대분류가 분류표에 있는가, 고른 소분류가 그 대분류 아래 것인가, 사용 중지인가를 사전 견적·페이먼트 표 새 줄·줄 수정·법인카드가 같이 본다. 고치는 내역에 이미 적힌 짝은 그대로 둘 수 있다 | src/lib/repo/masters.ts, (app)/projects/lineActions.ts, (app)/cards/actions.ts, tests/cate-stop.test.ts |
+| 2026-12-17 | 재점검 R-04 | 보이고 셈하는 계산서 합계는 늘 줄 금액의 합(`invoiceTotalOf`, SQL 짝 `invoiceTotalSql`). 저장된 합계 칸은 줄 금액이 없는 옛 자료에서만 쓴다. 목록 칸·검색(발행/미발행)·정렬·합계·대조표 「시스템」·두 기준 매출이 같은 숫자를 본다. 저장된 합계 숫자는 고치지 않는다(G1-07 결정 그대로) | src/lib/invoices.ts, src/lib/carryRules.ts, src/lib/repo/projects.ts, tests/invoice-total.test.ts |

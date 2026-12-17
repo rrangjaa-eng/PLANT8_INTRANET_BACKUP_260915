@@ -10,7 +10,7 @@ import { cmpYmd, parseYmd, dotOf, isoOf, eventDateOf } from "../dates";
 import { FormError } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
 import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
-import { invoiceRecord, type InvoiceItem } from "../invoices";
+import { invoiceRecord, invoiceTotalSql, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
 
@@ -78,8 +78,10 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   if (f.search) (w.push(looseSql(`${a}project_name`)), p.push(looseOf(f.search)));
   // PO번호도 일부만 적어도 찾는다 ("22481695" 로 "KA-22481695" 를 찾는다)
   if (f.po_number) (w.push(`${a}po_number LIKE ?`), p.push(likeOf(f.po_number)));
-  if (f.invoice === "발행") w.push(`${a}invoice_price > 0`);
-  else if (f.invoice === "미발행") w.push(`(${a}invoice_price = 0 OR ${a}invoice_price IS NULL)`);
+  // 계산서 합계는 줄 금액의 합 (invoices.invoiceTotalSql — 화면에 보이는 숫자와 같은 규칙)
+  // 환불로 합이 음수인 것도 발행한 것이다
+  if (f.invoice === "발행") w.push(`${invoiceTotalSql(a)} <> 0`);
+  else if (f.invoice === "미발행") w.push(`${invoiceTotalSql(a)} = 0`);
   const ok = (c: string) => yesSql(`${a}${c}`);
   const no = (c: string) => notYesSql(`${a}${c}`);
   if (f.confirm === "K") w.push(`(${ok("confirm_manager")} AND ${no("confirm_kuckjang")} AND ${no("confirm_admin")})`);
@@ -119,7 +121,7 @@ export const PROJECT_SORT: Record<string, string> = {
   name: `NULLIF(TRIM(REGEXP_REPLACE(COALESCE(p.project_name, ''), ${CODE_RE}, '')), '')`,
   team: `${sqlText("p.subteam")} ;; ${sqlText("p.team")}`,
   writer: `COALESCE((SELECT MIN(w.neo_name) FROM fone_member w WHERE w.neo_id = p.writeid), ${sqlText("p.writeid")})`,
-  invoice: "COALESCE(p.invoice_price, 0)",
+  invoice: invoiceTotalSql("p."),
   quotation: "COALESCE(p.project_quotation, 0)",
   expect: "COALESCE(s.expect_total, 0)",
   execute: "COALESCE(s.execute_total, 0)",
@@ -158,7 +160,7 @@ export async function projectTotals(f: ProjectFilter, m: Member, adminOnly: bool
   const w = where(f, m, "p");
   const extra = adminOnly ? ` AND ${yesSql("p.confirm_admin")}` : "";
   const a = await one<{ invoice: number; quotation: number }>(
-    `SELECT COALESCE(SUM(p.invoice_price),0) invoice, COALESCE(SUM(p.project_quotation),0) quotation
+    `SELECT COALESCE(SUM(${invoiceTotalSql("p.")}),0) invoice, COALESCE(SUM(p.project_quotation),0) quotation
      FROM fone_project p WHERE ${w.sql}${extra}`,
     w.params,
   );
