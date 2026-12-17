@@ -36,6 +36,7 @@ import {
 import { dumpWhen, sourceSilent } from "../src/lib/syncDump";
 import { cutoverReport, dbExists as dbExistsIn, diffSummary, diffTables, snapshotLegacy, syncDbs } from "../src/lib/afterCutover";
 import { DumpRejected, safeDump } from "./dumpGuard";
+import { errorSummary, logError, logWarn } from "../src/lib/log";
 
 const env = (k: string) => {
   const v = process.env[k];
@@ -46,8 +47,8 @@ const STORAGE = process.env.STORAGE_BASE || "https://storage.googleapis.com";
 const SQLADMIN = process.env.SQLADMIN_BASE || "https://sqladmin.googleapis.com";
 const METADATA = process.env.METADATA_BASE || "http://metadata.google.internal";
 const log = (m: string) => console.log(`[sync] ${m}`);
-/** 사람이 봐야 하는 일(경보). 작업 기록에 「[sync] 경고:」로 남아 알림이 이 글자를 찾는다(실패는 「[sync] 실패:」) */
-const warn = (m: string) => console.error(`[sync] 경고: ${m}`);
+/** 사람이 봐야 하는 일(경보). logWarn 이 「[sync] 경고:」로 남기고 deploy/alerts/sync-warning.json 이 이 글자를 찾는다(실패는 logError 「[sync] 실패:」) */
+const warn = (m: string) => logWarn("sync", m);
 // 구버전(cafe24) 자료 파일이 버킷에 없으면 화면 기록에도 드러낸다(작업 기록에만 남으면 빠진 줄 모름)
 // 넣을 때 확인표가 어긋났으면 고칠 때까지 회차마다 드러낸다(재점검 R-02)
 const cafe24Note = (r: Cafe24Result) =>
@@ -823,9 +824,9 @@ if (require.main === module) {
   main()
     .then(() => pool().end())
     .catch(async (e) => {
-      console.error(`[sync] 실패: ${e instanceof Error ? e.message : e}`);
+      logError("sync", "실패", e);
       // 실패 기록마저 못 남기면 화면에는 지난 성공만 보이므로, 그 사실도 작업 기록(Cloud Logging)에 따로 남긴다
-      await noteSyncFail(e instanceof Error ? e.message : String(e)).catch((x) => console.error(`[sync] 실패 기록을 남기지 못함: ${x instanceof Error ? x.message : x}`));
+      await noteSyncFail(errorSummary(e)).catch((x) => logError("sync", "실패 기록을 남기지 못함", x));
       await pool().end().catch(() => {});
       process.exit(1);
     });

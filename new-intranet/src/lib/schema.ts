@@ -14,6 +14,13 @@ import type { Connection, Pool, PoolConnection } from "mysql2/promise";
  *     화면 요청을 처리하는 도중에는 표를 만들거나 바꾸지 않는다.
  *   - 실패하면 오류를 그대로 올린다. 서버는 켜지지 않고(배포가 멈추고 운영은 기존 버전 그대로), 가져오기 작업은 실패로 끝난다.
  * 000_app_migration.sql 은 기록 표 자체라 늘 먼저 돌린다(CREATE TABLE IF NOT EXISTS).
+ *
+ * 「먼저 넓히고 나중에 좁힌다」(다른 분야 B-03): 새 버전은 직원 접속을 넘기기 전(시험 접속 때) 운영 DB에 이 파일들을 먼저 실행한다.
+ * 그동안 직원은 아직 지금 버전을 쓰고, 문제가 나서 「이전 버전으로 되돌리기」를 해도 표는 되돌아가지 않는다.
+ * 그래서 한 배포에서는 표·칸을 더하거나 넓히기만 한다(지금 버전과 이전 버전이 둘 다 돌 수 있게).
+ * 칸·표를 지우거나 이름을 바꾸거나 좁히는 일(DROP·RENAME·MODIFY·CHANGE·TRUNCATE)은 그 칸을 더는 쓰지 않는 코드가
+ * 먼저 배포된 뒤, 다음 배포의 새 파일에서 한다. 그런 파일에는 「-- 좁히기: 이유(어느 배포부터 안 쓰는지)」 줄을 둔다.
+ * 표시가 없으면 tests/schema-narrow.test.ts 가 실패한다. 되돌리기 전에 볼 것은 docs/operations.md 「이전 버전으로 되돌리기」.
  */
 export const sqlDir = () => process.env.SQL_DIR || path.join(process.cwd(), "sql");
 const LEDGER_FILE = "000_app_migration.sql";

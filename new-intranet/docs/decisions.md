@@ -14,7 +14,7 @@
 - **재점검 R-xx**: 2026-12-17 AI 슬롭 재점검(12-10 점검의 R-xx와 다른 번호).
 - **X-xx**: 2026-12-17 재점검 코덱스 검토(X-01~16).
 - **K1~K8-xx**: 2026-12-17 공통 코드로 모은 뒤 빠진 곳 전수조사(K1 업무 규칙·K2 자료 구조·K3 공통 코드·K4 설정·배포·K5 가져오기·전환·K6 시험·K7 문서·K8 화면).
-- **다른 분야 S·O·C·V-xx**: 2026-12-17 다른 분야 빈틈 전수조사(S 보안·O 운영·C 전환·인수인계·V 개인정보 등). 앞 점검과 글자가 같으므로 코드·시험에는 늘 「다른 분야」를 붙여 적는다.
+- **다른 분야 S·I·B·O·P·A·T·X·V·C-xx**: 2026-12-17 다른 분야 빈틈 전수조사(보안·무결성·백업·운영·성능·접근성·날짜·출력물·개인정보·전환). 글자가 위 점검들과 겹치므로 코드·시험에는 늘 「다른 분야 O-03」처럼 앞에 붙여 적는다.
 - 시험 이름과 코드 주석에 적는 번호는 이 표에 있는 번호만 쓴다(tests/decision-numbers.test.ts가 본다). 바뀐 결정은 옛 줄을 지우지 않고 ~~취소선~~과 새 번호를 단다.
 - 2026-11-26에 있었던 권한 전수조사와 검색 전수조사는 시험 머리 주석에만 이름이 남아 있었다. 번호는 없었다.
 - **K1~K8-xx**: 2026-12-17 공통 코드로 모은 뒤 빠진 곳 전수조사.
@@ -318,3 +318,12 @@
 | 2026-12-17 | 다른 분야 C-04 | 전환 대조표: 전환에 쓴 예전 인트라넷 자료와 전환 뒤(예전 자료·구버전 자료 따로) 표별 건수·금액 합계를 적어 화면에 보인다 | src/lib/afterCutover.ts, scripts/sync-job.ts, (app)/settings/sync/page.tsx |
 | 2026-12-17 | 다른 분야 V-02, 결정 | 전환 30일 뒤 정리(stop-sync.sh → 작업 CLOSE_ROLLBACK=1): 사진·예전 자료 사본 DB와 버킷의 예전 덤프(평문 비밀번호)를 지우고 변경 기록에 한 줄. 30일 전이거나 예전 쪽 입력 경고가 남으면 「정리」를 적어야 한다 | scripts/sync-job.ts, deploy/stop-sync.sh |
 | 2026-12-17 | 다른 분야 C-01 | 「예전 인트라넷 표」 규칙(app_ 아닌 표, 로그인 세션 제외)·표 이름·돈 칸·가릴 칸은 legacyTables 한 곳(가져오기·덤프 거르기·전환 뒤 화면이 함께) | src/lib/legacyTables.ts, scripts/syncMerge.ts, scripts/dumpGuard.ts |
+| 2026-12-17 | 다른 분야 S-06, 결정 | 외부 노출은 「검색엔진만 막기」(구글 계정 문·회사 인터넷 제한은 안 함). 웹 모든 주소와 업로드 통로 응답에 X-Robots-Tag, /robots.txt는 전부 막음. 값은 noindex.ts 한 곳 | src/lib/noindex.ts, next.config.ts, src/app/robots.ts, scripts/sync-upload.ts, tests/noindex.test.ts |
+| 2026-12-17 | 다른 분야 S-03 | next 15.5.31로 올리고 빌드 도구 postcss는 고친 판으로 고정(overrides). 자동 배포 검사가 운영 부품의 「높음」 이상 보안 문제에 멈추고, 부품 갱신 알림(dependabot)을 켠다 | package.json, .github/workflows/deploy-intranet.yml, .github/dependabot.yml, tests/ops-safety.test.ts |
+| 2026-12-17 | 다른 분야 O-03 | 서버 오류 기록은 logError 하나. DB 오류는 이름·번호·칸 이름만(저장 문장·값·메시지 빼기). console.error 직접 쓰기는 터미널 도구만 | src/lib/log.ts, tests/log-error.test.ts |
+| 2026-12-17 | 다른 분야 S-02 | 웹은 웹 전용 계정(config.env WEB_SA_NAME)으로 돈다: 쓰는 비밀과 DB 접속만. 프로젝트 기본 계정엔 빌드 권한만 남기고 비밀·DB 권한을 뗀다. 배포 계정은 웹 전용 계정만 쓸 수 있다 | deploy/common.sh, deploy/setup-safety.sh, deploy/setup-gcp.sh, deploy/setup-github-deploy.sh, tests/ops-safety.test.ts |
+| 2026-12-17 | 다른 분야 B-01, 결정 | 운영 DB 삭제 보호·지워도 백업 남김·자동 백업 30개(사용자 결정 30일)·시각 지정 되살리기 7일. 자동·손 배포 모두 새 버전 전에 확인하고 빠졌으면 멈춘다 | deploy/config.env, deploy/common.sh, .github/workflows/deploy-intranet.yml, tests/ops-safety.test.ts |
+| 2026-12-17 | 다른 분야 B-02 | DB 되살리기는 복제본→내보내기→지금 상태 백업→들여오기 스크립트 하나(연습 모드 포함). 분기마다 연습 | deploy/restore-db.sh, docs/operations.md |
+| 2026-12-17 | 다른 분야 B-03 | 표 바꾸기는 먼저 넓히고 나중에 좁힌다. 지우기·이름 바꾸기·좁히기 파일엔 「-- 좁히기: 이유」 표시 | src/lib/schema.ts, tests/schema-narrow.test.ts, docs/operations.md |
+| 2026-12-17 | 다른 분야 O-01 | 경보 다섯(로그인 화면·서버 오류 기록·가져오기 실패·가져오기 경고·DB 멈춤)을 메일로. 가져오기 경고는 logWarn 「[sync] 경고:」 글자로 찾는다. 메일 주소는 저장소에 적지 않고 설치할 때 넣는다 | deploy/alerts/, deploy/setup-safety.sh, tests/ops-safety.test.ts |
+| 2026-12-17 | 다른 분야 O-07, C-05, C-06, 결정 | 운영 안내서 한 장(장애·되돌리기·되살리기·비밀 바꾸기·계정 메모). 계정 옮기기·두 번째 관리자·요금 경보·프로젝트 밖 백업(다른 분야 B-05)은 운영 들어갈 때 정한다(사용자 지시: 지금은 개인 계정, 복잡하게 만들지 말 것) | docs/operations.md |

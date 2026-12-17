@@ -8,6 +8,8 @@
  */
 import http from "node:http";
 import crypto from "node:crypto";
+import { NOINDEX } from "../src/lib/noindex";
+import { logError } from "../src/lib/log";
 
 const STORAGE = process.env.STORAGE_BASE || "https://storage.googleapis.com";
 const METADATA = process.env.METADATA_BASE || "http://metadata.google.internal";
@@ -33,7 +35,7 @@ export function authorized(header: string | undefined, expected: string) {
 export function handler(bucket: string, expected: string) {
   return async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const send = (code: number, msg: string) => {
-      res.writeHead(code, { "Content-Type": "text/plain; charset=utf-8" });
+      res.writeHead(code, { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": NOINDEX });
       res.end(msg + "\n");
     };
     try {
@@ -57,13 +59,13 @@ export function handler(bucket: string, expected: string) {
       });
       if (r.status === 412) return send(409, "exists");
       if (!r.ok) {
-        console.error(`버킷 쓰기 실패 ${r.status} ${await r.text()}`);
+        logError("upload", `버킷 쓰기 실패 ${r.status}`, undefined, { detail: (await r.text()).slice(0, 300) });
         return send(502, "storage error");
       }
       console.log(`받음 sync/${name} ${size}B`);
       return send(200, "ok");
     } catch (e) {
-      console.error(e);
+      logError("upload", "받기 실패", e);
       return send(500, "error");
     }
   };
@@ -73,7 +75,7 @@ if (require.main === module) {
   const bucket = process.env.BUCKET || "";
   const expected = process.env.UPLOAD_TOKEN || "";
   if (!bucket || expected.length < 32) {
-    console.error("BUCKET, UPLOAD_TOKEN(32자 이상)이 필요합니다");
+    logError("upload", "BUCKET, UPLOAD_TOKEN(32자 이상)이 필요합니다");
     process.exit(1);
   }
   http.createServer(handler(bucket, expected)).listen(Number(process.env.PORT || 8080));

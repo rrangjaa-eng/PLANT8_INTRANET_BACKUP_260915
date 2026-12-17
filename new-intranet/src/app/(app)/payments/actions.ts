@@ -28,6 +28,7 @@ import type { Project } from "@/lib/repo/projects";
 import { MAX_BIG, toInt } from "@/lib/money";
 import { yes } from "@/lib/flags";
 import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
+import { logError } from "@/lib/log";
 
 const canWrite = (me: Member, p: Payment) => sameId(p.pay_wirteid, me.neo_id) || isMgmt(me);
 
@@ -225,7 +226,7 @@ export async function decidePayment(fd: FormData) {
       try {
         mail = MAIL[await sendRejectMail(done, action, me.neo_name, reason)];
       } catch (e) {
-        console.error("[mail]", e);
+        logError("mail", "반려 메일을 보내지 못함", e);
         mail = MAIL.failed;
       }
     }

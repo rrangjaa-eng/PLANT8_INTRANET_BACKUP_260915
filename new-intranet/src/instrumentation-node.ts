@@ -5,12 +5,13 @@
  */
 import { pool } from "./lib/db";
 import { applySchema } from "./lib/schema";
+import { logError } from "./lib/log";
 
 export async function applySchemaOnStart() {
   try {
     await applySchema(pool(), (m) => console.log(`[schema] ${m}`));
   } catch (e) {
-    console.error("[schema] 표 만들기·바꾸기에 실패해 서버를 멈춥니다", e);
+    logError("schema", "표 만들기·바꾸기에 실패해 서버를 멈춥니다", e);
     process.exit(1);
   }
 }

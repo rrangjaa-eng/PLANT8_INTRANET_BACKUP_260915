@@ -1,0 +1,17 @@
+{
+  "displayName": "인트라넷: DB가 멈춤",
+  "documentation": { "mimeType": "text/markdown", "content": "운영 DB(Cloud SQL)가 5분 넘게 응답하지 않습니다. 로그인 화면은 떠도 저장·목록이 안 됩니다. docs/operations.md 「화면이 안 열릴 때」의 DB 확인부터 하세요." },
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "DB 응답 없음",
+    "conditionThreshold": {
+      "filter": "metric.type=\"cloudsql.googleapis.com/database/up\" AND resource.type=\"cloudsql_database\" AND resource.label.database_id=\"__PROJECT_ID__:__INSTANCE__\"",
+      "aggregations": [{ "alignmentPeriod": "300s", "perSeriesAligner": "ALIGN_MIN" }],
+      "comparison": "COMPARISON_LT",
+      "thresholdValue": 1,
+      "duration": "300s",
+      "trigger": { "count": 1 }
+    }
+  }],
+  "alertStrategy": { "autoClose": "86400s" }
+}

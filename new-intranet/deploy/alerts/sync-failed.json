@@ -1,0 +1,17 @@
+{
+  "displayName": "인트라넷: 자동 가져오기 실패",
+  "documentation": { "mimeType": "text/markdown", "content": "15분 자동 가져오기(예전 인트라넷 → 새 인트라넷) 한 회차가 실패했습니다. 다음 회차가 다시 시도합니다. 연달아 오면 docs/operations.md 「가져오기가 계속 실패할 때」를 따르세요." },
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "가져오기 작업 실패",
+    "conditionThreshold": {
+      "filter": "metric.type=\"run.googleapis.com/job/completed_execution_count\" AND resource.type=\"cloud_run_job\" AND resource.label.job_name=\"__JOB__\" AND metric.label.result=\"failed\"",
+      "aggregations": [{ "alignmentPeriod": "900s", "perSeriesAligner": "ALIGN_SUM", "crossSeriesReducer": "REDUCE_SUM" }],
+      "comparison": "COMPARISON_GT",
+      "thresholdValue": 0,
+      "duration": "0s",
+      "trigger": { "count": 1 }
+    }
+  }],
+  "alertStrategy": { "autoClose": "86400s" }
+}
