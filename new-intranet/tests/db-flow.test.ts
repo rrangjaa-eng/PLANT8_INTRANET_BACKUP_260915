@@ -11,14 +11,19 @@ import type { Member } from "@/lib/roles";
 import { LINE_STATUS, lineEditable, requestTransition } from "@/lib/rules";
 import { requestAmounts } from "@/lib/payAmount";
 import { nextCode } from "@/lib/projectCode";
-import { childCounts, codePrefixFor, deleteProject, getProject, insertProject, issuedMax, lockOpenProject, maxCodeForYear, reopenLeaderReview, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
+import { childCounts, codePrefixFor, deleteProject, getProject, insertProject, issuedMax, lockOpenProject, maxCodeForYear, projectSeen, reopenLeaderReview, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
 import { getLines, insertLine, lineSums, updateLineCells } from "@/lib/repo/lines";
-import { applyPaymentAction, deletePayment, execSum, getPayment, LinesChanged, paymentAmount, paymentForLine, savePayment, savePaymentAmount } from "@/lib/repo/payments";
-import { savePaymentAccount } from "@/lib/repo/accounts";
+import { applyPaymentAction, PAYMENT_BODY, PAYMENT_VER, PAYEE_CHANGED, deletePayment, execSum, getPayment, LinesChanged, paymentAmount, paymentForLine, savePayment, savePaymentAmount } from "@/lib/repo/payments";
+import { verOf } from "@/lib/ver";
+/** 결재자가 화면에서 본 내용의 지문(승인 단추가 보내는 _seen 과 같은 값) */
+const seenOf = async (n: number) => verOf(await getPayment(n), PAYMENT_BODY);
+import { savePartnerAccount, savePaymentAccount } from "@/lib/repo/accounts";
+import { saveDateReason } from "@/lib/repo/paymentNotes";
+import { STALE_SAVE } from "@/lib/ver";
 import { deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 
-const staff: Member = { neo_no: 0, neo_id: "__t_staff", neo_name: "테스트직원", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null };
-const lead: Member = { ...staff, neo_id: "__t_lead", neo_name: "테스트팀장", neo_manager: "기획1팀" };
+const staff: Member = { neo_no: 0, neo_id: "__t_staff", neo_name: "테스트직원", neo_team: "기획실", neo_subteam: "__t결재팀", neo_manager: "", neo_auth: 1, neo_mail: null };
+const lead: Member = { ...staff, neo_id: "__t_lead", neo_name: "테스트팀장", neo_manager: "__t결재팀" };
 const admin: Member = { ...staff, neo_id: "__t_admin", neo_name: "테스트관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin" };
 
 let up = false;
@@ -31,6 +36,17 @@ beforeAll(async () => {
   } catch {
     up = false;
   }
+  // 결재는 「지금 팀장」만 한다(작성자 팀의 팀장을 직원 표에서 찾는다). 시험용 직원·팀장을 직원 표에 넣어 둔다.
+  // 팀은 시험 전용 이름이라 실제 팀장(기획1팀 등)과 섞이지 않는다.
+  if (up) {
+    await exec("DELETE FROM fone_member WHERE neo_id IN ('__t_staff','__t_lead')");
+    await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES ('__t_staff', '테스트직원', '기획실', '__t결재팀', '', 1), ('__t_lead', '테스트팀장', '기획실', '__t결재팀', '__t결재팀', 1)");
+    // 받을 곳: 페이먼트는 확인된 등록 계좌가 있는 업체만 만든다(accounts.payeesOf). 시험 줄의 업체를 등록해 둔다
+    await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company IN ('__t업체','__t미등록업체')");
+    await exec("DELETE FROM fone_partners WHERE company IN ('__t업체','__t미등록업체')");
+    const r = await exec("INSERT INTO fone_partners (company, contact_name) VALUES ('__t업체', '담당')");
+    await savePartnerAccount(Number((r as { insertId: number }).insertId), { bank: "KB국민은행", account: "111-22-333", holder: "티업체" });
+  }
 });
 afterAll(async () => {
   if (up && proNum) {
@@ -42,11 +58,14 @@ afterAll(async () => {
   }
   if (up) for (const n of extra) await deleteProject(n);
   if (up) await exec("DELETE FROM app_project_code_seq WHERE prefix IN ('98','99')").catch(() => {});
+  if (up) await exec("DELETE FROM fone_member WHERE neo_id IN ('__t_staff','__t_lead')");
+  if (up) await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company = '__t업체'");
+  if (up) await exec("DELETE FROM fone_partners WHERE company = '__t업체'");
   await pool().end();
 });
 
 const base = {
-  client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "기획1팀", project_quotation: 0,
+  client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "__t결재팀", project_quotation: 0,
   start_date: "2098.01.05", end_date: "", project_place: "", project_target: "", project_name: "__채번테스트",
   po_gbn: "N", po_number: "", description: "", common_project: "team",
 };
@@ -100,7 +119,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     const expected = nextCode("26", await issuedMax("26"));
     const made = await insertProject(
       {
-        client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "기획1팀", project_quotation: 1000000,
+        client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "__t결재팀", project_quotation: 1000000,
         start_date: "2026.11.20", end_date: "2026.11.21", project_place: "", project_target: "", project_name: "__자동테스트 프로젝트",
         po_gbn: "N", po_number: "", description: "", common_project: "team",
       },
@@ -128,7 +147,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     // 함께 저장할 것(계좌 등) 중 하나가 실패하면 페이먼트도 저장되지 않는다
     let halfId = 0;
     await expect(savePayment({
-      existing: undefined, proNum, lineNums: [l1, l2], writer: staff, leaderId: lead.neo_id, actor: staff,
+      existing: undefined, proNum, lineNums: [l1, l2], writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: "__t업체",
       input: { pay_money: "230,000", tax: "부가세", pay_name: "", pay_phone: "", pay_date: "2026.11.25", pay_account: "", remark: "반쪽" },
       alsoSave: async (id, c) => {
         halfId = id;
@@ -143,33 +162,62 @@ describe("업무 흐름 (로컬 DB)", () => {
 
     // 묶음 지급요청: 저장 → 줄 '임시저장'
     const payNum = await savePayment({
-      existing: undefined, proNum, lineNums: [l1, l2], writer: staff, leaderId: lead.neo_id, actor: staff,
+      existing: undefined, proNum, lineNums: [l1, l2], writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: "__t업체",
       input: { pay_money: "230,000", tax: "부가세", pay_name: "", pay_phone: "", pay_date: "2026.11.25", pay_account: "", remark: "무대 설치" },
     });
     expect((await getLines(proNum, [l1, l2])).map((l) => l.pay_status)).toEqual([LINE_STATUS.draft, LINE_STATUS.draft]);
     expect((await paymentForLine(proNum, l2))?.num).toBe(payNum);
     expect((await getPayment(payNum))?.com_name).toBe("__t업체");
+
+    // X-01: 화면이 받을 곳을 고른 업체와 줄의 업체가 다르면(그사이 줄 업체가 바뀜) 새 페이먼트·고치기 모두 받지 않는다
+    const draftVer = verOf(await getPayment(payNum), PAYMENT_VER);
+    const edit = { existing: await getPayment(payNum), proNum, lineNums: [l1, l2], writer: staff, leaderId: lead.neo_id, actor: staff,
+      input: { pay_money: "230,000", tax: "부가세", pay_name: "", pay_phone: "", pay_date: "2026.11.25", pay_account: "", remark: "무대 설치" } };
+    await expect(savePayment({ ...edit, payeeCompany: "__t옛업체", ver: draftVer })).rejects.toThrow(PAYEE_CHANGED);
+    await expect(savePayment({ ...edit, payeeCompany: "", ver: draftVer })).rejects.toBeInstanceOf(LinesChanged);
+    // 화면을 연 뒤 남이 고쳤으면(지문이 다르거나 비었으면) 받지 않는다 — 줄을 잠근 뒤 확인한다
+    await expect(savePayment({ ...edit, payeeCompany: "__t업체", ver: "0000" })).rejects.toThrow(STALE_SAVE);
+    await expect(savePayment({ ...edit, payeeCompany: "__t업체", ver: "" })).rejects.toThrow(STALE_SAVE);
+    expect(await savePayment({ ...edit, payeeCompany: "__t업체", ver: draftVer })).toBe(payNum);
+    // 확인된 등록 계좌가 없는 업체로는 새 페이먼트를 만들 수 없다 (예전엔 화면만 막고 서버는 받았다)
+    const l3 = await insertLine(proNum, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: "__t미등록업체" }, staff.neo_id);
+    await expect(savePayment({ existing: undefined, proNum, lineNums: [l3], writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: "__t미등록업체",
+      input: { pay_money: "1,000", tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: "x" } })).rejects.toThrow(/업체등록/);
+    await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [l3]);
     // 같은 줄로 한 번 더 저장하면(연타·동시 저장) 두 번째는 거절되어 한 장만 남는다
     await expect(savePayment({
-      existing: undefined, proNum, lineNums: [l1], writer: staff, leaderId: lead.neo_id, actor: staff,
+      existing: undefined, proNum, lineNums: [l1], writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: "__t업체",
       input: { pay_money: "1", tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: "x" },
     })).rejects.toThrow(/이미 페이먼트/);
 
     // 직원 승인요청 → 팀장 승인 → 관리팀 반려(사유)
     // 화면과 같은 길: 저장하면서 승인요청(savePaymentAction의 intent=request)
     const asked = {
-      proNum, lineNums: [l1, l2], writer: staff, leaderId: lead.neo_id, actor: staff, request: () => requestTransition(staff, lead.neo_id),
+      proNum, lineNums: [l1, l2], writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: "__t업체", request: () => requestTransition(staff, lead.neo_id),
       input: { pay_money: "230,000", tax: "부가세", pay_name: "", pay_phone: "", pay_date: "2026.11.25", pay_account: "", remark: "무대 설치" },
     };
-    expect(await savePayment({ ...asked, existing: await getPayment(payNum) })).toBe(payNum);
+    expect(await savePayment({ ...asked, existing: await getPayment(payNum), ver: verOf(await getPayment(payNum), PAYMENT_VER) })).toBe(payNum);
     // 두 번 눌러도 요청은 한 번만 기록된다(두 번째는 거절)
-    await expect(savePayment({ ...asked, existing: await getPayment(payNum) })).rejects.toThrow();
+    await expect(savePayment({ ...asked, existing: await getPayment(payNum), ver: verOf(await getPayment(payNum), PAYMENT_VER) })).rejects.toThrow(/이미 승인요청|고칠 수 없습니다/);
     expect((await getLines(proNum, [l1]))[0].pay_status).toBe(LINE_STATUS.requested);
-    expect(await applyPaymentAction(payNum, "leaderApprove", lead, "")).not.toBeNull();
+    // X-02: 결재자가 본 뒤 받을 계좌·공급가·세액·지급희망일 사유가 바뀌면 승인을 받지 않는다. 지문이 비어도 받지 않는다
+    const seen0 = await seenOf(payNum);
+    await savePaymentAccount(payNum, { bank: "신한은행", account: "999-888-7777", holder: "남" });
+    expect(await seenOf(payNum)).not.toBe(seen0);
+    await expect(applyPaymentAction(payNum, "leaderApprove", lead, "", seen0)).rejects.toThrow(/고쳤습니다/);
+    await expect(applyPaymentAction(payNum, "leaderApprove", lead, "", "")).rejects.toThrow(/고쳤습니다/);
+    const seen1 = await seenOf(payNum);
+    await savePaymentAmount(payNum, 230000, 23000, 230000);
+    expect(await seenOf(payNum)).not.toBe(seen1);
+    const seen2 = await seenOf(payNum);
+    await saveDateReason(payNum, "행사 전 지급");
+    expect(await seenOf(payNum)).not.toBe(seen2);
+    // 반려는 사유를 적고 하므로 지문을 보지 않는다(반려는 언제든 할 수 있어야 한다)
+    expect(await applyPaymentAction(payNum, "leaderApprove", lead, "", await seenOf(payNum))).not.toBeNull();
     // 이미 승인한 것을 다시 눌러도 아무 일도 일어나지 않는다
-    expect(await applyPaymentAction(payNum, "leaderApprove", lead, "")).toBeNull();
+    expect(await applyPaymentAction(payNum, "leaderApprove", lead, "", await seenOf(payNum))).toBeNull();
     expect((await getPayment(payNum))?.REQ_MANAGER_NAME).toBe("테스트팀장");
-    await applyPaymentAction(payNum, "adminReject", admin, "금액 확인 필요");
+    await applyPaymentAction(payNum, "adminReject", admin, "금액 확인 필요", "");
     const rejected = await getPayment(payNum);
     expect(rejected).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", PAY_STATUS: "R" });
     expect((await getLines(proNum, [l1, l2])).map((l) => l.pay_status)).toEqual([LINE_STATUS.adminRejected, LINE_STATUS.adminRejected]);
@@ -188,8 +236,9 @@ describe("업무 흐름 (로컬 DB)", () => {
     const form = requestAmounts({ exists: true, editable: true, payMoney: rejected!.pay_money, fixed: await paymentAmount(payNum), sumExec: execSum(changed), expectedPay: 220000 });
     expect(form).toMatchObject({ refill: true, supply: 200000, pay: null });
     // 줄을 고치기 전에 열어 둔 화면(옛 합계 230,000)에서 저장하면 받지 않는다
-    const resend = { existing: rejected!, proNum, lineNums: [l1, l2], writer: staff, leaderId: lead.neo_id, actor: staff,
-      input: { pay_money: "230,000", tax: "부가세", pay_name: "", pay_phone: "", pay_date: "2026.11.25", pay_account: "", remark: "무대 설치" } };
+    const resend = { existing: rejected!, proNum, lineNums: [l1, l2], writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: "__t업체",
+      input: { pay_money: "230,000", tax: "부가세", pay_name: "", pay_phone: "", pay_date: "2026.11.25", pay_account: "", remark: "무대 설치" },
+      ver: verOf(await getPayment(payNum), PAYMENT_VER) };
     await expect(savePayment({ ...resend, lineSum: 230000, request: () => requestTransition(staff, lead.neo_id) })).rejects.toBeInstanceOf(LinesChanged);
     expect((await getPayment(payNum))?.PAY_STATUS).toBe("R");
     // 새 금액으로 저장하고 승인요청 → 요청 금액이 바뀐다
@@ -199,7 +248,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect((await getLines(proNum, [l1, l2])).map((l) => l.pay_status)).toEqual([LINE_STATUS.requested, LINE_STATUS.requested]);
     expect(requestAmounts({ exists: true, editable: true, payMoney: "220,000", fixed: await paymentAmount(payNum), sumExec: 200000, expectedPay: 220000 }).refill).toBe(false);
     // 팀장·대표 반려 뒤에도 줄을 고칠 수 있다
-    await applyPaymentAction(payNum, "leaderReject", lead, "다시");
+    await applyPaymentAction(payNum, "leaderReject", lead, "다시", "");
     expect((await getLines(proNum, [l1]))[0].pay_status).toBe(LINE_STATUS.leaderRejected);
     expect(lineEditable((await getLines(proNum, [l1]))[0], (await getProject(proNum))!)).toBe(true);
     await updateLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 150000, company: "__t업체", remark: "" }, staff.neo_id);
@@ -236,16 +285,36 @@ describe("업무 흐름 (로컬 DB)", () => {
     await deleteCardUse(g);
     expect(await getCardUse(g)).toBeUndefined();
 
-    // 프로젝트 승인·취소
+    // 프로젝트 승인·취소. 승인 단추는 화면을 열 때의 「본 내용」 지문(프로젝트 + 견적 줄)을 보낸다
+    const proSeen = async () => (await projectSeen([(await getProject(proNum))!])).get(proNum)!;
+    // 목록이 보여 준 합계가 지문을 만든 줄과 다르면(그사이 줄이 바뀜) 지문을 내주지 않는다
+    const row = (await getProject(proNum))!;
+    const sums = await lineSums(proNum);
+    expect((await projectSeen([{ ...row, expect_total: sums.expect, execute_total: sums.execute }])).get(proNum)).toBe(await proSeen());
+    expect((await projectSeen([{ ...row, expect_total: sums.expect + 1, execute_total: sums.execute }])).get(proNum)).toBe("");
+    // 팀장이 담당자라 승인요청과 함께 팀장 승인까지 할 때도 본 내용 지문을 본다
+    await expect(setProjectFlag(proNum, "manager", lead, true, "")).rejects.toThrow(/견적이 바뀌었습니다/);
     expect(await setProjectFlag(proNum, "manager", staff)).toBe(true);
     expect(await setProjectFlag(proNum, "manager", staff)).toBe(false);
     // 앞 단계(팀장 승인)가 없으면 관리팀 승인은 들어가지 않는다
-    expect(await setProjectFlag(proNum, "admin", admin)).toBe(false);
-    expect(await setProjectFlag(proNum, "leader", lead)).toBe(true);
+    expect(await setProjectFlag(proNum, "admin", admin, false, await proSeen())).toBe(false);
+    // X-07: 팀장이 화면을 연 뒤(아직 팀장 승인 전) 직원이 견적 줄을 고치면, 그 화면에서 누른 승인은 받지 않는다. 지문이 비어도 받지 않는다
+    const leaderSaw = await proSeen();
+    await updateLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 160000, company: "__t업체", remark: "" }, staff.neo_id);
+    expect(await proSeen()).not.toBe(leaderSaw);
+    await expect(setProjectFlag(proNum, "leader", lead, false, leaderSaw)).rejects.toThrow(/견적이 바뀌었습니다/);
+    await expect(setProjectFlag(proNum, "leader", lead, false, "")).rejects.toThrow(/견적이 바뀌었습니다/);
+    expect((await getProject(proNum))?.confirm_kuckjang).not.toBe("Y");
+    // 줄의 페이먼트 진행 상태만 바뀐 것은 결재 내용이 아니라 지문이 그대로다
+    const before = await proSeen();
+    await exec("UPDATE QUOTATION_LINE SET pay_status = ? WHERE num = ?", [LINE_STATUS.draft, l1]);
+    expect(await proSeen()).toBe(before);
+    await exec("UPDATE QUOTATION_LINE SET pay_status = ? WHERE num = ?", [LINE_STATUS.registered, l1]);
+    expect(await setProjectFlag(proNum, "leader", lead, false, await proSeen())).toBe(true);
     // 팀장 승인 뒤 내용을 고치면 팀장 승인이 풀린다(승인요청은 그대로). 계산서만 바꾸면 그대로
     const cur = (await getProject(proNum))!;
     const input = {
-      client: cur.client ?? "", client_kor: cur.client_kor ?? "", client_name: cur.client_name ?? "", team: "기획실", subteam: "기획1팀",
+      client: cur.client ?? "", client_kor: cur.client_kor ?? "", client_name: cur.client_name ?? "", team: "기획실", subteam: "__t결재팀",
       project_quotation: 1000000, start_date: "2026.11.20", end_date: "2026.11.21", project_place: "", project_target: "",
       project_name: cur.project_name ?? "", po_gbn: "N", po_number: "", description: "", common_project: "team",
     };
@@ -254,20 +323,20 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect(await updateProject(proNum, { ...input, project_place: "코엑스" }, null, staff)).toEqual({ reopened: true });
     expect((await getProject(proNum))?.confirm_kuckjang).toBe("N");
     expect((await getProject(proNum))?.confirm_manager).toBe("Y");
-    expect(await setProjectFlag(proNum, "admin", admin)).toBe(false);
-    expect(await setProjectFlag(proNum, "leader", lead)).toBe(true);
+    expect(await setProjectFlag(proNum, "admin", admin, false, await proSeen())).toBe(false);
+    expect(await setProjectFlag(proNum, "leader", lead, false, await proSeen())).toBe(true);
     // 견적 줄을 고칠 때도 같은 함수로 푼다
     await tx(async (c) => {
       await lockOpenProject(proNum, c);
       expect(await reopenLeaderReview(proNum, staff, "견적 줄 수정", c)).toBe(true);
     });
-    expect(await setProjectFlag(proNum, "leader", lead)).toBe(true);
-    await setProjectFlag(proNum, "admin", admin);
+    expect(await setProjectFlag(proNum, "leader", lead, false, await proSeen())).toBe(true);
+    await setProjectFlag(proNum, "admin", admin, false, await proSeen());
     expect((await getProject(proNum))?.confirm_admin).toBe("Y");
     // 관리팀 승인 뒤에는 줄을 고치지 못하고, 승인도 풀리지 않는다
     await expect(tx((c) => lockOpenProject(proNum, c))).rejects.toThrow(/관리팀·대표 승인/);
     expect(await tx((c) => reopenLeaderReview(proNum, staff, "x", c))).toBe(false);
-    await setProjectFlag(proNum, "ceo", admin);
+    await setProjectFlag(proNum, "ceo", admin, false, await proSeen());
     expect(await resetProjectFlags(proNum, admin)).toBe(true);
     expect((await getProject(proNum))?.confirm_manager).toBe("N");
   });

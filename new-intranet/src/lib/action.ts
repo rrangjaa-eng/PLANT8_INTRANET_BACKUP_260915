@@ -1,6 +1,6 @@
 import "server-only";
 import { savesBlocked } from "./cutover";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { exec, nowKst } from "./db";
@@ -152,16 +152,10 @@ export async function firstTime(fd: FormData): Promise<boolean> {
 
 /* ───── 두 사람이 같은 자료를 고칠 때 나중 저장이 앞사람 것을 말없이 덮는 것 막기 ───── */
 
-/** 화면을 열었을 때의 내용 지문. 저장할 때 지금 DB 내용의 지문과 다르면 그사이 누가 고친 것이다. */
-export function verOf(row: object | null | undefined, keys: string[]): string {
-  if (!row) return "";
-  const r = row as Record<string, unknown>;
-  const s = keys.map((k) => String(r[k] ?? "")).join("\u0001");
-  return createHash("sha1").update(s).digest("hex").slice(0, 16);
-}
+export { sameVer, STALE_SAVE, verOf } from "./ver";
+import { sameVer, STALE_SAVE, verOf } from "./ver";
 
 export function checkVer(fd: FormData, row: object, keys: string[], field = "_ver") {
-  const sent = String(fd.get(field) ?? "");
-  if (sent && sent !== verOf(row, keys))
-    throw new FormError("이 화면을 연 뒤에 다른 사람이 같은 내용을 고쳤습니다. 내가 적던 내용은 다시 채워 두었습니다. 확인하고 한 번 더 저장하면 내 내용으로 저장됩니다.");
+  if (!sameVer(String(fd.get(field) ?? ""), verOf(row, keys)))
+    throw new FormError(STALE_SAVE);
 }

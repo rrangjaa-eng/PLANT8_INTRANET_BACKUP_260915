@@ -185,8 +185,13 @@ export type PaymentFlags = {
   REQ_ADMIN: string | null;
   REQ_CEO: string | null;
   PAY_STATUS: string | null;
-  /** 작성자가 지금 속한 팀의 팀장 (조회할 때 채운다). 팀장이 바뀌어도 대기 중인 요청을 새 팀장이 결재할 수 있게 한다 */
-  leader_now?: string | null;
+  /**
+   * 이 페이먼트를 지금 팀장 결재할 사람: roles.approverSubteam 의 팀장(작성자가 그 프로젝트를 볼 수 있으면 작성자 팀, 계정이 없어졌거나 다른 팀으로 옮겼으면 프로젝트 담당 팀. 승인요청 stepFor 와 같다).
+   * 조회할 때 채운다(repo/payments.ts LEADER_NOW). 없으면 null: 팀장 결재를 할 사람이 없다.
+   * 팀장 결재 칸(REQ_MANAGER_ID)에 남은 예전 팀장은 기록일 뿐 권한이 아니다 (2026-12-17 X-04).
+   * 빠뜨리면 팀장 결재가 아무에게도 안 보이므로 늘 채워 넘긴다(선택 칸이 아니다).
+   */
+  leader_now: string | null;
 };
 
 export type PaymentAction =
@@ -225,6 +230,9 @@ export function paymentWaits(p: PayStepFlags) {
   return { requested, open, leader: open && !mgr, admin: open && !adm, ceo: open && mgr && adm };
 }
 
+/** 팀장 결재를 기다리는데 결재할 지금 팀장이 없다(팀장이 내려갔거나 팀을 옮김). 관리팀 결재 대기에 「팀장 없음」으로 알린다. 프로젝트 stuckNoLeader 와 같은 뜻 */
+export const paymentStuckNoLeader = (p: PayStepFlags & Pick<PaymentFlags, "leader_now">) => paymentWaits(p).leader && !(p.leader_now ?? "").trim();
+
 /** paymentWaits 와 같은 규칙의 SQL 조건. a: 페이먼트 표 별칭(점 포함) */
 export function paymentWaitsSql(a = "A.") {
   const y = (c: string) => yesSql(`${a}${c}`);
@@ -256,11 +264,13 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   const ceo = yes(p.REQ_CEO);
   const w = paymentWaits(p);
 
-  // 팀장 결재 전이면 작성자의 지금 팀장이, 팀장 승인 뒤에는 승인한 팀장이 이 건의 팀장이다
-  const leaderId = ((!mgr && p.leader_now) || p.REQ_MANAGER_ID || "").trim();
+  // 이 건의 팀장은 늘 지금 팀장(leader_now) 한 사람이다. 승인 전 결재도, 승인 뒤 취소(반려)도 지금 팀장만 한다.
+  // 팀장 결재 칸(REQ_MANAGER_ID)에 적힌 예전 팀장·승인한 사람은 기록이라 권한을 주지 않는다 (2026-12-17 X-04).
+  // 지금 팀장이 없으면 팀장 결재는 멈춘다: 관리팀 결재 대기에 「팀장 없음」으로 보이고(paymentStuckNoLeader), 직원현황에서 팀장을 지정하면 이어진다.
+  const leaderId = (p.leader_now ?? "").trim();
   // 관리팀이 먼저 승인했어도 팀장 차례는 지나가지 않는다: 팀장 승인 전이면 대표 승인 전까지 팀장이 승인·반려한다.
   // 팀장이 이미 승인했으면 승인 취소(반려)는 관리팀 승인 전까지만
-  if (leaderId === m.neo_id) {
+  if (leaderId && leaderId === m.neo_id) {
     // 팀장은 승인 전에도 사유를 적어 반려할 수 있다 (예전엔 승인한 뒤에만 반려 가능)
     if (w.leader) out.push("leaderApprove", "leaderReject");
     else if (w.open && !adm) out.push("leaderReject");
@@ -324,9 +334,12 @@ const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
  * m 은 지급요청서 작성자, actor 는 버튼을 누른 사람. 둘 중 낮은 등급까지만 자동 통과한다.
  *  - 관리팀·대표가 직원 건을 대신 요청해도 팀장 결재를 건너뛰지 않는다(작성자가 낮다).
  *  - 관리팀이 대표가 쓴 초안을 대신 요청해도 대표 승인까지 끝나지 않는다(누른 사람이 낮다).
+ *  - 작성자가 팀장 단계를 자동 통과하는 것은 작성자가 지금 그 팀의 팀장(teamLeaderId, 로그인할 수 있는 사람)일 때뿐이다.
+ *    로그인이 막힌 작성자는 어느 단계도 자동 통과하지 않는다 (2026-12-17 X-04 검토: 내려간·막힌 팀장 이름으로 팀장 승인이 적히던 것)
  */
 export function requestTransition(m: Member, teamLeaderId: string | null, actor: Member = m) {
-  const lv = LEVELS[Math.min(LEVELS.indexOf(requestLevel(m)), actor.neo_id === m.neo_id ? 3 : LEVELS.indexOf(requestLevel(actor)))];
+  const own = m.neo_auth === 0 ? "staff" : requestLevel(m) === "leader" && m.neo_id !== teamLeaderId ? "staff" : requestLevel(m);
+  const lv = LEVELS[Math.min(LEVELS.indexOf(own), actor.neo_id === m.neo_id ? 3 : LEVELS.indexOf(requestLevel(actor)))];
   if (lv === "ceo")
     return { REQ_MANAGER: "Y", REQ_MANAGER_ID: m.neo_id, REQ_ADMIN: "Y", REQ_CEO: "Y", lineStatus: LINE_STATUS.ceo };
   if (lv === "admin")

@@ -1,12 +1,13 @@
 import { DATE_RANGE, kstYear, showDate, showDates, toIso } from "@/lib/dates";
 import Link from "next/link";
 import { PopLink } from "@/components/Pop";
+import { AccountDiff } from "@/components/AccountDiff";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
 import { canSeeProject, isAdminTeam, isMgmt } from "@/lib/roles";
-import { LINE_STATUS, paymentActions, paymentDueEditable } from "@/lib/rules";
+import { LINE_STATUS, paymentActions, paymentDueEditable, paymentStuckNoLeader } from "@/lib/rules";
 import { getSettings } from "@/lib/settings";
 import { payGap } from "@/lib/payAmount";
 import { dateReasons } from "@/lib/repo/paymentNotes";
@@ -38,6 +39,8 @@ function Step({ v, p, step }: { v: string | null; p: PaymentRow; step: "leader" 
     return !by || by === step ? <span className="chip danger">반려</span> : <span className="muted">-</span>;
   }
   if (!yes(p.PAY_STATUS) && !yes(p.REQ_MANAGER)) return <span className="chip no">요청 전</span>;
+  // 결재할 지금 팀장이 없으면 대기가 아니라 멈춘 것이다 (프로젝트 목록의 「팀장 없음」과 같다)
+  if (step === "leader" && paymentStuckNoLeader(p)) return <span className="chip danger" title="작성자 팀에 지금 팀장이 없어 결재가 멈춰 있습니다. 직원현황에서 팀장을 지정해 주세요.">팀장 없음</span>;
   return <span className="chip no">대기</span>;
 }
 
@@ -151,7 +154,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 <td className="wrap m-title"><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</PopLink></td>
                 <td className="nowrap" data-l="등록일">{showDate(p.app_date)}</td>
                 <td data-l="행사일">{showDates(p.project_date)}</td>
-                <td className="n m-money">{gap ? <span className="amt">{won(p.pay_money) || p.pay_money}</span> : won(p.pay_money) || p.pay_money}{gap ? <span className="sub gap" title="지급 금액이 묶인 줄의 실행가(세금 포함)와 다릅니다">실행가와 다름 {signedAmount(gap)}</span> : null}{accDiff.has(p.num) ? <span className="sub gap" title="받을 계좌가 업체 등록 계좌와 다릅니다. 페이먼트를 열어 확인해 주세요">등록 계좌와 다름</span> : null}</td>
+                <td className="n m-money">{gap ? <span className="amt">{won(p.pay_money) || p.pay_money}</span> : won(p.pay_money) || p.pay_money}{gap ? <span className="sub gap" title="지급 금액이 묶인 줄의 실행가(세금 포함)와 다릅니다">실행가와 다름 {signedAmount(gap)}</span> : null}<AccountDiff kind={accDiff.get(p.num)} /></td>
                 <td data-l="지급희망일">{showDates(p.pay_date)}{why.get(p.num) && <span className="sub" title="지급희망일 사유">{why.get(p.num)}</span>}</td>
                 {/* 지급예정일: 관리팀은 승인요청이 올라오면 날짜만 따로 저장할 수 있고(희망일이 미리 들어가 있다), 승인하면 칸의 날짜가 함께 저장된다.
                     승인 뒤에도 고친다. 다른 사람은 보기만 한다. 칸 하나를 승인 폼(adm-번호)에 묶어 「저장」과 「승인」이 같은 날짜를 보낸다 */}

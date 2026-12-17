@@ -15,10 +15,9 @@ import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, requestAmounts } from "@/lib/payAmount";
 import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
-import { accountComplete, partnerAccounts, paymentAccount, registeredAccountCheck } from "@/lib/repo/accounts";
+import { accountComplete, paymentAccount, payeesOf, registeredAccountCheck } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
 import { execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
-import { partnersByCompany } from "@/lib/repo/masters";
 import { approvalLog } from "@/lib/repo/projects";
 import { getMemberById } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
@@ -32,6 +31,7 @@ import { Once } from "@/components/Once";
 import { getSettings } from "@/lib/settings";
 import { savePayDue, savePaymentAction } from "../actions";
 import { josa } from "@/lib/josa";
+import { ACCOUNT_DIFF } from "@/components/AccountDiff";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
 import { yes } from "@/lib/flags";
@@ -92,20 +92,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 저장해 둔 요청서인데 줄의 업체가 그사이 바뀌었으면, 받을 곳도 새 업체 것으로 다시 고르게 한다
   const companyChanged = !!existing && paymentEditable(existing) && lineCompany.length === 1 && !!lineCompany[0] && lineCompany[0] !== (existing.com_name ?? "").trim();
   const payeeOf = companyChanged ? lineCompany[0] : company;
-  const partners = (!existing || companyChanged) && payeeOf ? await partnersByCompany(payeeOf) : [];
-  const accs = await partnerAccounts(partners.map((x) => x.num));
-  // 은행·계좌번호·예금주가 모두 있는 등록 업체만 지급받을 곳이 된다
-  const payees = partners
-    .map((x) => ({ num: x.num, name: x.contact_name ?? "", phone: x.contact_phone || x.contact_hphone || "", bank: accs.get(x.num)?.bank ?? "", account: accs.get(x.num)?.account ?? "", holder: accs.get(x.num)?.holder ?? "" }))
-    // 예전 한 칸을 기계가 나눈 값 가운데 「확인 필요」(번호가 둘이거나 나누기 애매한 것)는 사람이 업체 등록에서 확인·저장하기 전까지 쓰지 않는다
-    .filter((x) => accountComplete(x) && Number(accs.get(x.num)?.sure ?? 0) === 1);
-  const unsure = partners.some((x) => { const a = accs.get(x.num); return !!a && !a.sure && accountComplete({ bank: a.bank, account: a.account, holder: a.holder }); });
-  if (!existing && !payees.length)
-    redirect(withMsg(linesPage, unsure
-      ? `업체 「${company}」의 계좌는 예전 자료를 자동으로 나눈 값이라 확인이 필요합니다. 「업체등록」에서 은행·계좌번호·예금주를 확인하고 저장한 뒤 다시 눌러 주세요.`
-      : partners.length
-      ? `업체 「${company}」의 은행·계좌번호·예금주 가운데 비어 있는 칸이 있어 페이먼트를 만들 수 없습니다. 「업체등록」에서 세 칸을 채운 뒤 다시 눌러 주세요.`
-      : `「${company}」${josa(String(company), "은는")} 「업체등록」에 없는 업체라 페이먼트를 만들 수 없습니다. 업체등록에서 은행·계좌번호·예금주와 함께 등록한 뒤 다시 눌러 주세요.`, "error"));
+  // 받을 곳 규칙은 repo/accounts.payeesOf 하나(저장할 때 서버도 같은 함수로 다시 확인한다)
+  const { payees, problem: noPayee } = !existing || companyChanged ? await payeesOf(payeeOf) : { payees: [], problem: null };
+  if (!existing && noPayee) redirect(withMsg(linesPage, noPayee, "error"));
   // 같은 이름의 등록 업체가 여럿이어도 계좌가 모두 같으면 고를 필요가 없다
   const distinct = new Set(payees.map((x) => `${x.bank}|${x.account}|${x.holder}`)).size;
   const auto = distinct === 1 ? payees[0] : undefined;
@@ -224,9 +213,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <tfoot><tr className="total"><td colSpan={5} className="m-title">합계</td><td className="n" data-l="견적가">{won(sumExpect)}</td><td className="n" data-l="실행가">{won(sumExec)}</td></tr></tfoot>
       </table>
 
-      {regCheck && !regCheck.same && (
+      {regCheck && (regCheck.match === "differs" || regCheck.match === "holder") && (
         <p className="pay-gap noprint" role="alert">
-          <span className="chip danger">등록 계좌와 다름</span> 받을 계좌 {acc.bank} {acc.account} {acc.holder}
+          <span className="chip danger">{ACCOUNT_DIFF[regCheck.match].label}</span> 받을 계좌 {acc.bank} {acc.account} {acc.holder}
           {regCheck.registered.length
             ? <> · 업체 등록 계좌: {regCheck.registered.map((a) => `${a.bank} ${a.account} ${a.holder}`.trim()).join(" / ")}</>
             : <> · 「{company}」{josa(String(company), "은는")} 업체 등록에 계좌가 없습니다</>}
@@ -242,6 +231,8 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         {!existing && lineNums.map((n) => <input key={n} type="hidden" name="line" value={n} />)}
         {/* 금액 칸을 채울 때 본 줄 실행가 합계. 저장할 때 그사이 줄이 바뀌었는지 가린다 */}
         <input type="hidden" name="_line_sum" value={sumExec} />
+        {/* 받을 곳을 고른 업체. 저장할 때 그사이 줄의 업체가 바뀌었으면 받지 않고 화면을 다시 열어 새 업체의 받을 곳을 고르게 한다 */}
+        <input type="hidden" name="_payee_company" value={payeeOf.trim()} />
         <fieldset disabled={!editable} className="wide fields">
           {taxRulesBroken && <p className="wide error" role="alert">시스템 설정의 세금 구분을 읽지 못해 기본 세율로 계산하고 있습니다({taxRulesBroken}). 금액을 확인하고, 관리팀에 「시스템 설정 → 페이먼트」를 다시 저장해 달라고 알려 주세요.</p>}
           <TaxMoney supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} />

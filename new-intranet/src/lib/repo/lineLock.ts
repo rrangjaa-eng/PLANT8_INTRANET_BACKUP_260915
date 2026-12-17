@@ -1,6 +1,6 @@
 import { exec, one, tx, type Db } from "../db";
 import { FormError } from "../form";
-import { verOf } from "../action";
+import { verOf } from "../ver";
 import { canFixCompany, lineEditable, projectLocked } from "../rules";
 import type { Member } from "../roles";
 import { LINE_VER, type Line } from "./lines";

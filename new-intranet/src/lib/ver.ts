@@ -1,0 +1,26 @@
+/* 두 사람이 같은 자료를 고칠 때 나중 저장·승인이 앞사람 것을 말없이 덮는 것 막기.
+ * 화면(server action)과 저장소(repo) 둘 다 쓰므로 서버 전용 모듈(action.ts)이 아닌 여기에 둔다. */
+import { createHash } from "node:crypto";
+
+/** 화면을 열었을 때의 내용 지문. 저장할 때 지금 DB 내용의 지문과 다르면 그사이 누가 고친 것이다. */
+export function verOf(row: object | null | undefined, keys: string[]): string {
+  if (!row) return "";
+  const r = row as Record<string, unknown>;
+  // 값마다 따로 적는다(JSON 배열). 구분 글자로 이어 붙이면 값 안에 같은 글자를 넣어 다른 내용을 같은 지문으로 만들 수 있었다 (12-17 검토)
+  const s = JSON.stringify(keys.map((k) => (r[k] === null || r[k] === undefined ? "" : String(r[k]))));
+  return createHash("sha1").update(s).digest("hex").slice(0, 16);
+}
+
+/**
+ * 화면이 보낸 지문이 지금 내용과 같은가. 지문이 비어 있으면(화면이 보내지 않음) 같다고 보지 않는다:
+ * 예전엔 빈 지문이면 비교를 건너뛰어, 지문 칸이 빠진 화면·요청은 남이 고친 내용을 말없이 덮거나 승인했다 (2026-12-17 X-02).
+ * 저장·승인 지문 비교는 모두 이 함수를 쓴다.
+ */
+export const sameVer = (sent: string, now: string) => sent !== "" && sent === now;
+
+
+/** 지문이 달라 저장을 받지 않을 때의 안내 (저장 화면 공통) */
+export const STALE_SAVE = "이 화면을 연 뒤에 다른 사람이 같은 내용을 고쳤습니다. 내가 적던 내용은 다시 채워 두었습니다. 확인하고 한 번 더 저장하면 내 내용으로 저장됩니다.";
+
+/** 여러 지문을 하나로 (프로젝트 + 견적 줄처럼 여러 행을 함께 보고 승인하는 것) */
+export const verJoin = (parts: string[]) => createHash("sha1").update(parts.join(",")).digest("hex").slice(0, 16);

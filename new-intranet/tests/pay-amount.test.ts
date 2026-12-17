@@ -68,6 +68,10 @@ describe("payAmountProblem: 공급가 ± 세액 = 지급 금액 서버 확인 (2
     expect(payAmountProblem(sub, 1000000, 33000, 1000000)).toContain("967,000원");
     expect(payAmountProblem(none, 500000, 0, 550000)).toContain("공급가(500,000원)");
   });
+  it("세액이 없는 구분은 세액도 0이어야 한다 (X-06: 예전엔 지급 금액만 봐서 세액 50,000원이 남은 채 저장됐다)", () => {
+    expect(payAmountProblem(none, 500000, 50000, 500000)).toContain("세액은 0원");
+    expect(payAmountProblem(none, 500000, -1, 500000)).toContain("세액은 0원");
+  });
   it("세금 식을 읽을 수 없으면 계산하지 않고 막는다 (G6-03)", () => {
     expect(payAmountProblem({ name: "깨짐", mode: "add", formula: "공급가 *" }, 1000, 100, 1100)).toContain("읽을 수 없어");
   });

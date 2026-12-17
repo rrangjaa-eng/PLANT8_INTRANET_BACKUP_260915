@@ -6,7 +6,8 @@ import fs from "node:fs";
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 import { exec, one } from "@/lib/db";
-import { accountMismatch, registeredAccountCheck } from "@/lib/repo/accounts";
+import { accountMismatch, payeesOf, registeredAccountCheck, savePartnerAccount } from "@/lib/repo/accounts";
+import { matchAccount } from "@/lib/bankAccount";
 
 const CO = "__t계좌업체";
 let up = false;
@@ -29,15 +30,39 @@ afterAll(async () => {
   }
 });
 
+describe("받을 계좌 견주기 규칙 (matchAccount, 2026-12-17 결정: 은행+번호, 예금주는 따로)", () => {
+  const reg = [{ bank: "KB국민은행", account: "111-22-333", holder: "홍길동" }];
+  it("은행(표준 이름)+계좌번호(숫자만)가 같고 예금주도 같으면 같음", () => {
+    expect(matchAccount({ bank: "국민", account: "11122333", holder: "홍 길동" }, reg)).toBe("same");
+  });
+  it("번호가 같아도 은행이 다르면 「등록 계좌와 다름」 (예전엔 숫자만 견줘 같다고 봤다)", () => {
+    expect(matchAccount({ bank: "신한은행", account: "111-22-333", holder: "홍길동" }, reg)).toBe("differs");
+  });
+  it("은행·번호는 같고 예금주만 다르면 「예금주 다름」", () => {
+    expect(matchAccount({ bank: "KB국민은행", account: "111-22-333", holder: "김철수" }, reg)).toBe("holder");
+  });
+  it("번호가 다르거나 등록 계좌가 없으면 다름, 받을 번호가 비면 견주지 않음", () => {
+    expect(matchAccount({ bank: "국민", account: "999", holder: "홍길동" }, reg)).toBe("differs");
+    expect(matchAccount({ bank: "국민", account: "111-22-333", holder: "홍길동" }, [])).toBe("differs");
+    expect(matchAccount({ bank: "국민", account: "", holder: "홍길동" }, reg)).toBeNull();
+  });
+  it("은행이 빈 쪽이 있으면 같은 계좌로 보지 않는다(은행+번호가 둘 다 같아야 같음)", () => {
+    expect(matchAccount({ bank: "", account: "111-22-333", holder: "홍길동" }, reg)).toBe("differs");
+    expect(matchAccount({ bank: "신한", account: "111-22-333", holder: "홍길동" }, [{ ...reg[0], bank: "" }])).toBe("differs");
+  });
+});
+
 describe("등록 계좌 대조 (로컬 DB)", () => {
-  it("같은 계좌번호(숫자만 견줌)면 같음, 다르면 다름, 등록 업체가 없으면 다름", async (ctx) => {
+  it("화면·목록이 같은 규칙: 같음 / 은행 다름 / 예금주 다름 / 등록 업체 없음", async (ctx) => {
     if (!up) return ctx.skip();
     const same = await registeredAccountCheck(CO, { bank: "국민", account: "11122333", holder: "홍길동" });
-    expect(same.same).toBe(true);
+    expect(same.match).toBe("same");
     expect(same.registered.length).toBe(1);
-    expect((await registeredAccountCheck(CO, { bank: "국민", account: "999-99", holder: "남" })).same).toBe(false);
+    expect((await registeredAccountCheck(CO, { bank: "국민", account: "999-99", holder: "남" })).match).toBe("differs");
+    expect((await registeredAccountCheck(CO, { bank: "신한", account: "111-22-333", holder: "홍길동" })).match).toBe("differs");
+    expect((await registeredAccountCheck(CO, { bank: "국민", account: "111-22-333", holder: "김철수" })).match).toBe("holder");
     const none = await registeredAccountCheck("__t없는업체", { bank: "국민", account: "111-22-333", holder: "" });
-    expect(none).toEqual({ registered: [], same: false });
+    expect(none).toEqual({ registered: [], match: "differs" });
 
     // 목록용: 나눠 둔 값이 없는 페이먼트(옛 자료)는 한 칸을 나눠 견준다. 계좌가 비었으면 표시하지 않는다
     const diff = await accountMismatch([
@@ -45,7 +70,25 @@ describe("등록 계좌 대조 (로컬 DB)", () => {
       { num: 990000002, com_name: CO, pay_account: "신한은행 999-888-7777 남" },
       { num: 990000003, com_name: CO, pay_account: "" },
       { num: 990000004, com_name: "", pay_account: "신한은행 999-888-7777 남" },
+      { num: 990000005, com_name: CO, pay_account: "국민은행 111-22-333 김철수" },
+      { num: 990000006, com_name: CO, pay_account: "신한은행 111-22-333 홍길동" },
     ]);
-    expect([...diff]).toEqual([990000002]);
+    expect([...diff]).toEqual([[990000002, "differs"], [990000005, "holder"], [990000006, "differs"]]);
+  });
+
+  it("받을 곳(payeesOf): 확인된 계좌만, 없으면 까닭", async (ctx) => {
+    if (!up) return ctx.skip();
+    // 예전 한 칸을 기계가 나눈 값 가운데 애매한 것(번호가 둘 등, 사람이 확인 안 함)은 받을 곳이 아니다
+    await exec("UPDATE fone_partners SET account_number = ? WHERE company = ?", ["국민 111-22-333 / 신한 444-55-666 홍길동", CO]);
+    const r1 = await payeesOf(CO);
+    expect(r1.payees).toEqual([]);
+    expect(r1.problem).toMatch(/확인이 필요/);
+    const n = (await one<{ num: number }>("SELECT num FROM fone_partners WHERE company = ?", [CO]))!.num;
+    await savePartnerAccount(Number(n), { bank: "KB국민은행", account: "111-22-333", holder: "홍길동" });
+    const r2 = await payeesOf(CO);
+    expect(r2.problem).toBeNull();
+    expect(r2.payees).toMatchObject([{ bank: "KB국민은행", account: "111-22-333", holder: "홍길동" }]);
+    expect((await payeesOf("__t없는업체")).problem).toMatch(/업체등록」에 없는/);
+    expect((await payeesOf("")).problem).toMatch(/업체명이 없어/);
   });
 });

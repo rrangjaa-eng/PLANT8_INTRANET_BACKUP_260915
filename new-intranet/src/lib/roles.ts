@@ -98,6 +98,15 @@ export function canSeeProject(m: Member, p: { subteam: string | null; common_pro
   return mine !== "" && roleTeam(p.subteam) === mine;
 }
 
+/**
+ * 페이먼트의 팀장 결재를 할 팀: 작성자가 그 프로젝트를 볼 수 있으면 작성자가 지금 속한 팀,
+ * 작성자 계정이 없거나 다른 팀으로 옮겨 그 프로젝트를 볼 수 없으면 프로젝트 담당 팀 (2026-12-17 결정).
+ * repo/payments.ts LEADER_NOW_SQL 과 같은 규칙이다.
+ */
+export function approverSubteam(writer: Member | undefined, p: { subteam: string | null; common_project: string | null }) {
+  return writer && canSeeProject(writer, p) ? writer.neo_subteam : p.subteam;
+}
+
 export function managerLabel(v: string | null): string {
   const t = teamName(v);
   if (!t) return "팀장아님";

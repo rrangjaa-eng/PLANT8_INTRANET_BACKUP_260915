@@ -12,6 +12,7 @@ import type { ProjectRow } from "@/lib/repo/projects";
 import { ConfirmButton } from "@/components/Confirm";
 import { PaymentButtons } from "@/components/PaymentButtons";
 import { PopLink } from "@/components/Pop";
+import { AccountDiff } from "@/components/AccountDiff";
 import { projectApprove } from "../projects/actions";
 import { savePayDue } from "../payments/actions";
 import { MAX, type Inbox, type PayItem, type ProItem } from "./load";
@@ -52,7 +53,7 @@ function PayRow({ me, st, box, item: { p, show }, mixed }: Ctx & { item: PayItem
       <td className="co m-title" title={(p.com_name ?? "").trim() || undefined}><PayLink p={p} /></td>
       <td className="nowrap" data-l="등록일">{showDate(p.app_date)}</td>
       <td className="dates" data-l="행사일">{dateLines(p.project_date)}</td>
-      <td className="n m-money">{gap ? <span className="amt">{money}</span> : money}{gap ? <span className="sub gap" title="지급 금액이 묶인 줄의 실행가(세금 포함)와 다릅니다">실행가와 다름 {signedAmount(gap)}</span> : null}{box.accDiff.has(p.num) ? <span className="sub gap" title="받을 계좌가 업체 등록 계좌와 다릅니다. 페이먼트를 열어 확인해 주세요">등록 계좌와 다름</span> : null}</td>
+      <td className="n m-money">{gap ? <span className="amt">{money}</span> : money}{gap ? <span className="sub gap" title="지급 금액이 묶인 줄의 실행가(세금 포함)와 다릅니다">실행가와 다름 {signedAmount(gap)}</span> : null}<AccountDiff kind={box.accDiff.get(p.num)} /></td>
       <td data-l="지급희망일">{showDates(p.pay_date)}{box.why.get(p.num) ? <span className="sub" title="지급희망일 사유">{box.why.get(p.num)}</span> : null}</td>
       <td className="due" data-l="지급예정일">
         {due ? (
@@ -93,11 +94,12 @@ export function PaySection(c: Ctx) {
 }
 
 /** 프로젝트 승인 단추 */
-function ProApprove({ item: { p, action, label } }: { item: ProItem }) {
+function ProApprove({ item: { p, action, label, seen } }: { item: ProItem }) {
   return (
     <ActionForm action={projectApprove}>
       <input type="hidden" name="pro_num" value={p.pro_num} />
       <input type="hidden" name="action" value={action} />
+      <input type="hidden" name="_seen" value={seen} />
       <input type="hidden" name="back" value={BACK} />
       <ConfirmButton message={`${label} 하시겠습니까?`} className="btn mini ok">{label}</ConfirmButton>
     </ActionForm>
@@ -170,6 +172,36 @@ export function StuckSection({ box }: { box: Inbox }) {
           </tbody>
         </table>
       </div>
+    </section>
+  );
+}
+
+/** 관리팀에게만: 결재할 지금 팀장이 없어 팀장 결재에서 멈춘 페이먼트 (팀장이 내려갔거나 다른 팀으로 옮김) */
+export function StuckPaySection({ box }: { box: Inbox }) {
+  const { stuckPays } = box;
+  if (!stuckPays.length) return null;
+  return (
+    <section aria-labelledby="inbox-stuck-pay">
+      <h2 id="inbox-stuck-pay">팀장이 없어 멈춘 페이먼트 <span className="count">{stuckPays.length}건</span></h2>
+      <p className="muted">작성자 팀에 지금 팀장이 없어 팀장 결재에서 멈춰 있습니다. 예전 팀장은 결재할 수 없습니다. <Link href="/members">직원현황</Link>에서 그 팀의 팀장을 지정하면 새 팀장이 이어서 결재합니다.</p>
+      <div className="tbl-wrap m-cards">
+        <table>
+          <thead><tr><th>P.NO</th><th>행사명</th><th className="co">업체(페이먼트)</th><th className="n">금액</th><th>등록자</th><th className="c">팀장</th></tr></thead>
+          <tbody>
+            {stuckPays.map((p) => (
+              <tr key={p.num}>
+                <td className="nowrap m-no" data-l="P.NO">{p.num}</td>
+                <td className="wrap ev m-sub"><Link href={`/projects/${p.pro_num}/lines`}>{shownName(p.project_name)}</Link></td>
+                <td className="co m-title"><PayLink p={p} /></td>
+                <td className="n m-money">{won(p.pay_money) || p.pay_money}</td>
+                <td className="nowrap" data-l="등록자">{p.writer_name ?? p.pay_wirteid}</td>
+                <td className="c" data-l="팀장"><span className="chip danger">팀장 없음</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {stuckPays.length >= MAX && <p className="muted">한 번에 {MAX}건까지만 보입니다.</p>}
     </section>
   );
 }
