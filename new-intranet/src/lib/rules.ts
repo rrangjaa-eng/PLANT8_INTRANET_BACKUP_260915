@@ -5,7 +5,7 @@
  */
 import { toInt } from "./money";
 import { canSeeProject, CEO_SUBTEAM, isAdminTeam, isCeo, isMgmt, requestLevel, roleOf, roleTeam, type Member } from "./roles";
-import { yes } from "./flags";
+import { notYesSql, yes, yesSql } from "./flags";
 
 /* ───────── 금액 계산 (옛 regist.js sumexe/tobenefit, 서버에서 다시 계산) ───────── */
 
@@ -198,33 +198,83 @@ export type PaymentAction =
   | "ceoReset"
   | "delete";
 
+/**
+ * 결재에 올라와 있는가(임시저장·반려 뒤가 아님). 옛 자료엔 PAY_STATUS가 비어 있어도 팀장 승인이 난 건이 있어 REQ_MANAGER도 본다.
+ * SQL 판은 paymentRequestedSql. paymentWaits·가져온 뒤 정리(scripts/syncMerge.ts tidyAfterMerge)가 이 규칙을 쓴다.
+ */
+export const paymentRequested = (p: Pick<PaymentFlags, "PAY_STATUS" | "REQ_MANAGER">) => yes(p.PAY_STATUS) || yes(p.REQ_MANAGER);
+export const paymentRequestedSql = (a: string) => `(${yesSql(`${a}PAY_STATUS`)} OR ${yesSql(`${a}REQ_MANAGER`)})`;
+/** 지급예정일을 둘 수 있는 페이먼트: 결재에 올라와 있거나 관리팀이 승인함. 반려(승인 풀림)·임시저장이면 둘 수 없다 */
+export const dueKeptSql = (a: string) => `(${paymentRequestedSql(a)} OR ${yesSql(`${a}REQ_ADMIN`)})`;
+
+type PayStepFlags = Pick<PaymentFlags, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "PAY_STATUS">;
+
+/**
+ * 페이먼트가 지금 어느 결재를 기다리는가. 결재 단추(paymentActions)·결재 대기·목록 「결재 구분」·지급예정일 권한이 모두 이 규칙을 쓴다
+ * (예전엔 단추·대기 SQL·목록이 따로 판단해 어긋났다). SQL은 아래 paymentWaitsSql 이 같은 규칙이다.
+ *  - 승인요청 전(임시저장)이거나 반려 뒤 다시 요청하지 않은 건은 아무 결재도 기다리지 않는다. 옛 자료엔 PAY_STATUS가 비어 있어도
+ *    팀장 승인이 난 건이 있어 REQ_MANAGER도 함께 본다.
+ *  - 팀장과 관리팀은 순서 없이 승인한다(관리팀이 먼저 승인해도 된다). 대표는 둘 다 끝난 뒤.
+ */
+export function paymentWaits(p: PayStepFlags) {
+  const mgr = yes(p.REQ_MANAGER);
+  const adm = yes(p.REQ_ADMIN);
+  const ceo = yes(p.REQ_CEO);
+  const requested = paymentRequested(p);
+  const open = requested && !ceo;
+  return { requested, open, leader: open && !mgr, admin: open && !adm, ceo: open && mgr && adm };
+}
+
+/** paymentWaits 와 같은 규칙의 SQL 조건. a: 페이먼트 표 별칭(점 포함) */
+export function paymentWaitsSql(a = "A.") {
+  const y = (c: string) => yesSql(`${a}${c}`);
+  const n = (c: string) => notYesSql(`${a}${c}`);
+  const open = `(${paymentRequestedSql(a)} AND ${n("REQ_CEO")})`;
+  return {
+    open,
+    leader: `(${open} AND ${n("REQ_MANAGER")})`,
+    admin: `(${open} AND ${n("REQ_ADMIN")})`,
+    ceo: `(${open} AND ${y("REQ_MANAGER")} AND ${y("REQ_ADMIN")})`,
+    /** 팀장이 승인한 뒤 관리팀 승인 전: 팀장이 승인을 취소(반려)할 수 있는 동안 */
+    leaderUndo: `(${open} AND ${y("REQ_MANAGER")} AND ${n("REQ_ADMIN")})`,
+  };
+}
+
+/**
+ * 관리팀이 지급예정일을 적을 수 있는가: 승인요청이 올라와 대표 승인 전이거나, 관리팀 승인이 난 뒤.
+ * 예전엔 「관리팀 반려 단추가 있는가」를 빌려 판단해, 반려 규칙을 바꾸면 이 권한도 같이 바뀌었다.
+ * 자기 건 승인 금지와 별개로 지급 일정은 자기 건도 적을 수 있다.
+ */
+export function paymentDueEditable(m: Member, p: PayStepFlags) {
+  return isAdminTeam(m) && (yes(p.REQ_ADMIN) || paymentWaits(p).open);
+}
+
 export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   const out: PaymentAction[] = [];
   const mgr = yes(p.REQ_MANAGER);
   const adm = yes(p.REQ_ADMIN);
   const ceo = yes(p.REQ_CEO);
-  // 승인요청 전(임시저장)이거나 반려 뒤 다시 요청하지 않은 건은 결재하지 않는다. 옛 자료엔 PAY_STATUS가 비어 있어도
-  // 팀장 승인이 난 건이 있어 REQ_MANAGER도 함께 본다.
-  const requested = yes(p.PAY_STATUS) || mgr;
+  const w = paymentWaits(p);
 
   // 팀장 결재 전이면 작성자의 지금 팀장이, 팀장 승인 뒤에는 승인한 팀장이 이 건의 팀장이다
   const leaderId = ((!mgr && p.leader_now) || p.REQ_MANAGER_ID || "").trim();
-  // 관리팀·대표가 먼저 승인한 건은 팀장 단계가 지난 것으로 본다 (끝난 결재를 팀장이 뒤늦게 뒤집지 못하게)
-  if (requested && leaderId === m.neo_id && !adm && !ceo) {
+  // 관리팀이 먼저 승인했어도 팀장 차례는 지나가지 않는다: 팀장 승인 전이면 대표 승인 전까지 팀장이 승인·반려한다.
+  // 팀장이 이미 승인했으면 승인 취소(반려)는 관리팀 승인 전까지만
+  if (leaderId === m.neo_id) {
     // 팀장은 승인 전에도 사유를 적어 반려할 수 있다 (예전엔 승인한 뒤에만 반려 가능)
-    if (!mgr) out.push("leaderApprove", "leaderReject");
-    else out.push("leaderReject");
+    if (w.leader) out.push("leaderApprove", "leaderReject");
+    else if (w.open && !adm) out.push("leaderReject");
   }
   const writer = (p.pay_wirteid ?? "").trim() === m.neo_id;
-  if (requested && isAdminTeam(m) && !ceo) {
+  if (w.open && isAdminTeam(m)) {
     // 자기 건은 관리팀 승인을 하지 않는다 (팀장 결재를 건너뛰고 스스로 대표 단계로 보내지 못하게). 반려(되돌리기)는 그대로 둔다
-    if (!adm && !writer) out.push("adminApprove");
-    // 새 기능(10-23 결정): 관리팀은 승인 전에도 사유를 적어 반려할 수 있다
+    if (w.admin && !writer) out.push("adminApprove");
+    // 관리팀은 승인 전에도 사유를 적어 반려할 수 있다
     out.push("adminReject");
   }
   // 대표는 승인하지 않고 바로 반려할 수도 있다 (ceoReset: 승인 전이면 반려, 승인 뒤면 승인 취소)
-  if (requested && isCeo(m) && adm) {
-    if (!ceo) out.push("ceoApprove");
+  if (w.requested && isCeo(m) && adm) {
+    if (w.ceo) out.push("ceoApprove");
     out.push("ceoReset");
   }
 
@@ -294,25 +344,29 @@ export const paymentEditable = (p: Pick<PaymentFlags, "REQ_MANAGER" | "REQ_ADMIN
 export const paymentRequestable = (p: Pick<PaymentFlags, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "PAY_STATUS"> | null) =>
   !!p && paymentEditable(p) && !yes(p.PAY_STATUS);
 
+/** 페이먼트 업체명 칸(QUOTATION_PAYMENT.com_name) 길이 */
+export const PAY_COMPANY_MAX = 45;
+
+/**
+ * 한 페이먼트로 묶을 줄 검사: 고른 줄의 업체명(저장된 값). 문제가 있으면 안내, 없으면 "".
+ * 줄 화면(창을 열기 전, 브라우저)·페이먼트 화면·저장이 모두 이 함수를 쓴다 (예전엔 세 곳에 따로 적어 조건이 어긋났다).
+ */
+export function groupPickProblem(companies: readonly (string | null | undefined)[]): string {
+  if (!companies.length)
+    return "묶을 줄을 먼저 골라 주세요. 표 맨 왼쪽 「선택」 칸을 체크한 뒤 「그룹페이먼트」를 누릅니다. 한 줄만 올릴 때는 그 줄 오른쪽의 「페이먼트등록」을 누릅니다.";
+  const names = [...new Set(companies.map((c) => (c ?? "").trim()))];
+  if (names.includes("")) return "업체명이 비어 있는 줄은 페이먼트를 올릴 수 없습니다. 표에서 업체명을 적고 저장한 뒤 다시 눌러 주세요.";
+  if (names.length > 1) return `「그룹페이먼트」는 업체명이 같은 줄끼리만 할 수 있습니다. 고른 줄의 업체: ${names.join(", ")}`;
+  if (names[0].length > PAY_COMPANY_MAX) return `업체명이 ${names[0].length}자입니다. 페이먼트에는 ${PAY_COMPANY_MAX}자까지 들어갑니다. 줄의 업체명을 줄여 주세요.`;
+  return "";
+}
+
 /** 그룹 지급요청: "2160,2161,2163" → [2160,2161,2163] */
 export function parseQuoNums(v: string | null | undefined): number[] {
   return String(v ?? "")
     .split(",")
     .map((x) => parseInt(x.trim(), 10))
     .filter((n) => Number.isFinite(n) && n > 0);
-}
-
-/**
- * 세금 구분의 종류. 계산식은 시스템 설정의 세금 구분(taxFormula.ts)에서 오고, 여기서는 이름으로 더할지 뺄지만 가린다.
- * 이름에 「사업소득」이 들어간 구분도 원천징수로 본다.
- */
-export type TaxKind = "vat" | "withhold" | "none";
-export function taxKind(tax: string | null | undefined): TaxKind {
-  const t = (tax ?? "").replace(/\s/g, "");
-  if (t === "부가세") return "vat";
-  if (t.includes("원천징수") && (t.includes("당사자") || t.includes("사업소득"))) return "withhold";
-  if (t.includes("사업소득")) return "withhold";
-  return "none";
 }
 
 /* ───────── 법인카드 ───────── */

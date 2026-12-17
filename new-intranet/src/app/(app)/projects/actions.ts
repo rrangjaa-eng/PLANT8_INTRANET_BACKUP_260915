@@ -19,7 +19,7 @@ import {
 import { clientByCode } from "@/lib/repo/masters";
 import { listCode, splitCode } from "@/lib/projectCode";
 import { getCarry, setCarry } from "@/lib/repo/carry";
-import { baseYearOf, carryLapses } from "@/lib/carryRules";
+import { baseYearOf, carryReleased } from "@/lib/carryRules";
 import { yes } from "@/lib/flags";
 
 async function readProject(fd: FormData, me: Member, cur: Project | undefined): Promise<ProjectInput> {
@@ -139,10 +139,10 @@ export async function saveProject(fd: FormData) {
       checkVer(fd, cur, PROJECT_VER);
       // 이월은 관리팀이 정한 것이라, 이월이 풀리는 행사일 변경도 관리팀만 한다
       const carry = await getCarry(cur.pro_num);
-      // 이월된 프로젝트: 이월된 해의 목록으로 돌아간다. 행사일을 이월된 해나 그 뒤로 옮기면 이월이 풀리므로(carryLapses)
+      // 이월된 프로젝트: 이월된 해의 목록으로 돌아간다. 행사일을 이월된 해나 그 뒤로 옮기면 이월이 풀리므로(carryReleased)
       // 관리팀만 그렇게 옮길 수 있고, 프로젝트 저장과 같은 트랜잭션에서 이월을 지운다 (중간에 실패해 이월 표시만 남지 않게)
       const eventYear = Number(year) || 0;
-      const uncarry = carryLapses(carry?.to_year, eventYear);
+      const uncarry = carryReleased(carry?.to_year, eventYear);
       if (uncarry && !isAdminTeam(me))
         throw new FormError(`${carry?.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry?.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
       const { reopened } = await updateProject(cur.pro_num, v, invoices, me, uncarry ? (c) => setCarry(cur.pro_num, null, me, c) : undefined);

@@ -1,15 +1,13 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
-import { isAdminTeam, isMgmt, roleOf, roleTeam, type Member } from "../roles";
+import { isAdminTeam, isCeo, isMgmt, roleOf, roleTeam, type Member } from "../roles";
 import { leaderIdSql, roleTeamSql, seeProjectWhere } from "../roleSql";
-import { roleHolderName } from "./members";
-import { cardLineSql, isOpenLine, LINE_STATUS, lineStatusOf, parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
+import { cardLineSql, groupPickProblem, isOpenLine, LINE_STATUS, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
 import { setLineStatus, type Line } from "./lines";
 import { logApproval, toFilterOptions, type FilterOptions } from "./projects";
-import { getSettings } from "../settings";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
 import { taxCalcBy, type TaxRule } from "../taxFormula";
@@ -78,6 +76,8 @@ export type PaymentFilter = {
   project?: string;
   pro_num?: string;
   confirm?: string; // K | A | Y
+  /** 결재 대기: confirm 단계의 승인을 지금 내가 누를 수 있는 건만 (rules.ts paymentActions 와 같은 규칙) */
+  mine?: boolean;
 };
 
 function where(f: PaymentFilter, m: Member) {
@@ -95,13 +95,20 @@ function where(f: PaymentFilter, m: Member) {
   else if (f.search) w.push("1=0");
   if (f.project) (w.push(looseSql("B.project_name")), p.push(looseOf(f.project)));
   if (f.pro_num && /^\d{1,9}$/.test(f.pro_num)) (w.push("A.pro_num = ?"), p.push(Number(f.pro_num)));
-  // 결재 구분: 지금 그 단계에서 기다리는 건만 (요청 전·반려 건이 섞이지 않게)
+  // 결재 구분: 지금 그 단계에서 기다리는 건만 (요청 전·반려 건이 섞이지 않게). 단추와 같은 규칙(rules.ts paymentWaits)
   const y = (c: string) => yesSql(`A.${c}`);
   const n = (c: string) => notYesSql(`A.${c}`);
-  const asked = `(${y("PAY_STATUS")} OR ${y("REQ_MANAGER")})`;
-  if (f.confirm === "K") w.push(`(${y("PAY_STATUS")} AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")})`);
-  else if (f.confirm === "A") w.push(`(${asked} AND ${y("REQ_MANAGER")} AND ${n("REQ_ADMIN")})`);
-  else if (f.confirm === "Y") w.push(`(${y("REQ_ADMIN")} AND ${n("REQ_CEO")})`);
+  const waits = paymentWaitsSql("A.");
+  if (f.confirm === "K") w.push(waits.leader);
+  else if (f.confirm === "A") w.push(waits.admin);
+  else if (f.confirm === "Y") w.push(waits.ceo);
+  // 팀장 승인은 작성자의 지금 팀장(없으면 팀장 칸에 적힌 사람)이, 관리팀 승인은 자기 건이 아닐 때만
+  if (f.mine && f.confirm === "K") (w.push(`COALESCE(${LEADER_NOW_SQL}, A.REQ_MANAGER_ID) = ?`), p.push(m.neo_id));
+  if (f.mine && f.confirm === "A") {
+    if (isAdminTeam(m)) (w.push("COALESCE(TRIM(A.pay_wirteid), '') <> ?"), p.push(m.neo_id));
+    else w.push("1=0");
+  }
+  if (f.mine && f.confirm === "Y" && !isCeo(m)) w.push("1=0");
   else if (f.confirm === "D") w.push(`(${y("REQ_CEO")})`);
   else if (f.confirm === "R") w.push(`(TRIM(COALESCE(A.PAY_STATUS, '')) = 'R' AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")})`);
   else if (f.confirm === "N") w.push(`(${n("PAY_STATUS")} AND TRIM(COALESCE(A.PAY_STATUS, '')) <> 'R' AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")} AND ${n("REQ_CEO")})`);
@@ -122,11 +129,11 @@ function where(f: PaymentFilter, m: Member) {
 
 /**
  * 팀장 결재 칸에 적힌 사람(?)이 지금 이 건을 결재할 수 있는가 (rules.ts paymentActions 의 팀장 조건과 같다):
- * 승인요청이 올라와 있고 관리팀·대표 승인 전이며, 팀장 승인 전이면 작성자의 지금 팀장이 따로 없을 때만.
+ * 팀장 승인을 기다리면(관리팀이 먼저 승인했어도) 작성자의 지금 팀장이 따로 없을 때만, 팀장 승인 뒤면 관리팀 승인 전까지만(승인 취소).
  */
-const AWAITS_ME = `(A.REQ_MANAGER_ID = ? AND (${yesSql("A.PAY_STATUS")} OR ${yesSql("A.REQ_MANAGER")})
-  AND ${notYesSql("A.REQ_ADMIN")} AND ${notYesSql("A.REQ_CEO")}
-  AND (${yesSql("A.REQ_MANAGER")} OR COALESCE(${LEADER_NOW_SQL}, A.REQ_MANAGER_ID) = A.REQ_MANAGER_ID))`;
+const PAY_WAITS = paymentWaitsSql("A.");
+const AWAITS_ME = `(A.REQ_MANAGER_ID = ? AND (
+  (${PAY_WAITS.leader} AND COALESCE(${LEADER_NOW_SQL}, A.REQ_MANAGER_ID) = A.REQ_MANAGER_ID) OR ${PAY_WAITS.leaderUndo}))`;
 
 /** 기획 팀의 팀장이면 그 팀 이름(roles.roleOf: 팀 칸에서 나온다), 아니면 "" */
 function leaderTeam(m: Member) {
@@ -179,17 +186,19 @@ export type PaymentRow = Payment & {
   frozen_pay: number | null;
 };
 
-/** 결재 기록이 없는 단계에 쓰는 이름: 설정의 「결재란 이름」, 비어 있으면 지금 그 역할인 직원 */
-async function defaultSignNames(db: Db = pool()): Promise<{ admin: string; ceo: string }> {
-  const s = await getSettings(db);
-  return { admin: s.signAdmin || (await roleHolderName("admin", db)), ceo: s.signCeo || (await roleHolderName("ceo", db)) };
-}
+/** 예전 인트라넷에서 승인돼 결재 기록(승인자 이름)이 없는 단계의 결재란 글자. 누가 승인했는지 모르므로 사람 이름을 짐작하지 않는다 (2026-12-17 결정) */
+export const OLD_INTRANET_SIGN = "예전 인트라넷 승인";
 
-async function signState(num: number, approved: { admin: boolean; ceo: boolean }, db: Db) {
+/**
+ * 관리팀·대표 결재자 이름 (인쇄본 결재란). approved: 그 단계 승인이 나 있는가. 읽기만 한다.
+ * 새 인트라넷에서 승인한 단계는 결재 기록의 실제 승인자 이름이다.
+ * 승인은 났는데 결재 기록이 없는 단계(예전 인트라넷에서 승인)는 「예전 인트라넷 승인」으로 적는다.
+ * 예전엔 지금 그 역할인 직원이나 설정의 「결재란 이름」으로 채워 굳혔지만, 실제 승인자와 다를 수 있어 없앴다.
+ */
+export async function signers(num: number, approved: { admin: boolean; ceo: boolean } = { admin: false, ceo: false }): Promise<{ admin: string; ceo: string }> {
   const list = await rows<{ action: string; actor_name: string }>(
     "SELECT action, actor_name FROM app_approval_log WHERE target = 'payment' AND target_num = ? ORDER BY id ASC",
     [num],
-    db,
   );
   let admin = "", ceo = "";
   for (const l of list) {
@@ -197,72 +206,11 @@ async function signState(num: number, approved: { admin: boolean; ceo: boolean }
     else if (l.action === "ceoApprove") ceo = l.actor_name;
     else if (["adminReject", "ceoReset", "leaderReject"].includes(l.action)) (admin = ""), (ceo = "");
   }
-  const fixed = await one<{ admin_name: string; ceo_name: string }>("SELECT admin_name, ceo_name FROM app_payment_sign WHERE pay_num = ?", [num], db);
-  const dflt = admin && ceo ? { admin: "", ceo: "" } : await defaultSignNames(db);
-  const out = { admin: admin || fixed?.admin_name || dflt.admin, ceo: ceo || fixed?.ceo_name || dflt.ceo };
-  // 굳힐 값: 승인이 난 단계인데 결재 기록에 이름이 없는 것만 (아직 승인 전인 단계는 나중에 실제 승인자 이름이 결재 기록에 남는다)
-  const keepAdmin = approved.admin && !admin ? out.admin : fixed?.admin_name ?? "";
-  const keepCeo = approved.ceo && !ceo ? out.ceo : fixed?.ceo_name ?? "";
-  const changed = (keepAdmin || keepCeo) && (keepAdmin !== (fixed?.admin_name ?? "") || keepCeo !== (fixed?.ceo_name ?? ""));
-  return { out, keepAdmin, keepCeo, changed };
+  return {
+    admin: approved.admin ? admin || OLD_INTRANET_SIGN : "",
+    ceo: approved.ceo ? ceo || OLD_INTRANET_SIGN : "",
+  };
 }
-
-/**
- * 관리팀·대표 결재자 이름 (인쇄본 결재란). approved: 그 단계 승인이 나 있는가. 읽기만 한다 (예전엔 화면을 열 때 DB에 적었다).
- * 새 시스템에서 승인한 건은 결재 기록의 실제 승인자 이름이다.
- * 결재 기록이 없는 예전 건은 굳혀 둔 이름(app_payment_sign), 없으면 설정의 「결재란 이름」(비어 있으면 지금 그 역할인 직원)을 쓴다.
- * 굳히는 일은 승인 동작(applyPaymentAction)과 자동 가져오기(fixImportedSigns)가 한다. 그 뒤 담당자가 바뀌어도 지난 문서의 이름은 바뀌지 않는다.
- */
-export async function signers(num: number, approved: { admin: boolean; ceo: boolean } = { admin: false, ceo: false }): Promise<{ admin: string; ceo: string }> {
-  return (await signState(num, approved, pool())).out;
-}
-
-/** 승인 동작 안에서: 결재 기록에 이름이 없는 승인 단계(옛 인트라넷에서 승인된 단계)의 결재란 이름을 굳힌다 */
-async function fixSigns(num: number, approved: { admin: boolean; ceo: boolean }, db: Db) {
-  const st = await signState(num, approved, db);
-  if (st.changed)
-    await exec(
-      `INSERT INTO app_payment_sign (pay_num, admin_name, ceo_name, fixed_at) VALUES (?,?,?,?) AS new_row
-       ON DUPLICATE KEY UPDATE admin_name = new_row.admin_name, ceo_name = new_row.ceo_name, fixed_at = new_row.fixed_at`,
-      [num, st.keepAdmin.slice(0, 45), st.keepCeo.slice(0, 45), nowKst()],
-      db,
-    );
-}
-
-/**
- * 자동 가져오기 뒤에: 옛 인트라넷에서 승인돼 들어온(결재 기록이 하나도 없는) 페이먼트의 결재란 이름을 지금 이름으로 굳힌다.
- * 화면을 열 때 굳히던 일을 여기로 옮겼다. 돌려주는 값: 굳힌 건수
- */
-export async function fixImportedSigns(db: Db = pool()): Promise<number> {
-  const d = await defaultSignNames(db);
-  const r = await exec(
-    `INSERT INTO app_payment_sign (pay_num, admin_name, ceo_name, fixed_at)
-     SELECT A.num, IF(${yesSql("A.REQ_ADMIN")}, ?, ''), IF(${yesSql("A.REQ_CEO")}, ?, ''), ?
-       FROM QUOTATION_PAYMENT A
-       LEFT JOIN app_payment_sign S ON S.pay_num = A.num
-      WHERE S.pay_num IS NULL AND (${yesSql("A.REQ_ADMIN")} OR ${yesSql("A.REQ_CEO")})
-        AND NOT EXISTS (SELECT 1 FROM app_approval_log L WHERE L.target = 'payment' AND L.target_num = A.num)`,
-    [d.admin.slice(0, 45), d.ceo.slice(0, 45), nowKst()],
-    db,
-  );
-  // 굳힌 뒤에 예전 인트라넷에서 다음 단계 승인이 난 건: 비어 있던 그 단계 이름도 채운다
-  let n = r.affectedRows;
-  for (const [col, flag, name] of [["admin_name", "REQ_ADMIN", d.admin], ["ceo_name", "REQ_CEO", d.ceo]] as const) {
-    const u = await exec(
-      `UPDATE app_payment_sign S JOIN QUOTATION_PAYMENT A ON A.num = S.pay_num
-          SET S.${col} = ?, S.fixed_at = ?
-        WHERE S.${col} = '' AND ${yesSql(`A.${flag}`)}
-          AND NOT EXISTS (SELECT 1 FROM app_approval_log L WHERE L.target = 'payment' AND L.target_num = A.num)`,
-      [name.slice(0, 45), nowKst()],
-      db,
-    );
-    n += u.affectedRows;
-  }
-  return n;
-}
-
-/** 굳혀 둔 결재란 이름을 지운다: 승인이 풀렸거나(반려·승인 취소) 그 번호의 페이먼트가 새로 저장·삭제됐을 때 */
-export const dropFixedSign = (num: number, db: Db = pool()) => exec("DELETE FROM app_payment_sign WHERE pay_num = ?", [num], db);
 
 /** 결재 칸 정렬: 화면 글자와 같은 차례(요청 전 → 대기 → 반려 → 승인) */
 const stepRank = (col: string) =>
@@ -369,12 +317,9 @@ export async function savePayment(opts: {
     if (!lines.length || lines.length !== lineNums.length)
       throw new FormError("페이먼트로 올릴 줄을 찾을 수 없습니다. 그사이 줄이 지워졌을 수 있습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.");
     if (opts.lineSum !== undefined && execSum(lines) !== opts.lineSum) throw new LinesChanged(LINES_CHANGED);
-    const companies = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
-    if (companies.length !== 1 || !companies[0])
-      throw new FormError("「그룹페이먼트」는 업체명이 같은 줄끼리만 할 수 있습니다. 업체명이 빈 줄은 실행가·페이먼트 등록 화면에서 먼저 채워 주세요.");
-    const company = companies[0];
-    if (company.length > 45)
-      throw new FormError(`업체명이 ${company.length}자입니다. 페이먼트에는 45자까지 들어갑니다. 실행가·페이먼트 등록 화면에서 줄의 업체명을 줄여 주세요.`);
+    const why = groupPickProblem(lines.map((l) => l.quo_company));
+    if (why) throw new FormError(why);
+    const company = (lines[0].quo_company ?? "").trim();
     let id: number;
     if (existing) {
       const cur = await lockPayment(existing.num, c);
@@ -443,11 +388,6 @@ async function applyRequest(p: Payment, t: RequestStep, actor: Member, c: Db) {
   if (t.REQ_CEO === "Y") await logApproval("payment", p.num, p.pro_num, "ceoApprove", auto, "자동 통과(작성자 단계)", c);
 }
 
-/** 관리팀이 지급예정일을 따로 저장할 수 있는 상태: 승인요청이 올라와 관리팀이 승인할 수 있을 때부터, 그리고 승인한 뒤 */
-// 관리팀 결재 차례(승인요청 뒤)부터. 자기 건 승인 금지와 별개로 지급 일정은 자기 건도 적을 수 있다 → adminReject 로 본다
-export const dueEditable = (actor: Member, p: Payment) =>
-  isAdminTeam(actor) && (yes(p.REQ_ADMIN) || paymentActions(actor, p).includes("adminReject"));
-
 /**
  * 지급예정일만 따로 저장. 지급요청서를 잠근 뒤 지금도 저장할 수 있는 상태인지 다시 본다
  * (그사이 반려·삭제됐으면 저장하지 않는다. 반려는 날짜를 지우므로 뒤늦은 저장이 날짜를 되살리면 안 된다).
@@ -456,7 +396,7 @@ export const dueEditable = (actor: Member, p: Payment) =>
 export async function saveDueChecked(num: number, iso: string, actor: Member): Promise<{ before: string } | null> {
   return tx(async (c) => {
     const p = await lockPayment(num, c);
-    if (!p || !dueEditable(actor, p)) return null;
+    if (!p || !paymentDueEditable(actor, p)) return null;
     const before = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [num], c))?.d ?? "";
     if (before !== iso) await saveDue(num, iso, actor, c);
     return { before };
@@ -496,14 +436,7 @@ export async function applyPaymentAction(
     await setLineStatus(p.pro_num, parseQuoNums(p.quo_num), t.lineStatus, c);
     // 반려되면 결재가 처음부터 다시 시작되므로 관리팀이 적어 둔 지급예정일도 지운다
     if (t.needsReason) await exec("DELETE FROM app_payment_due WHERE pay_num = ?", [p.num], c);
-    // 반려·승인 취소로 승인이 풀리면 굳혀 둔 결재란 이름도 지운다 (다시 승인하는 사람의 이름이 결재 기록에 남는다)
-    if (t.needsReason) await dropFixedSign(p.num, c);
     await logApproval("payment", p.num, p.pro_num, action, actor, reason, c);
-    // 승인이면: 옛 인트라넷에서 승인된 앞 단계의 결재란 이름을 이때 굳힌다 (화면을 열 때 적지 않도록)
-    if (!t.needsReason) {
-      const now = { ...p, ...t.set };
-      await fixSigns(p.num, { admin: yes(now.REQ_ADMIN), ceo: yes(now.REQ_CEO) }, c);
-    }
     if (action === "adminApprove" && due !== undefined) {
       const dueBefore = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [p.num], c))?.d ?? "";
       if (dueBefore !== due) await saveDue(p.num, due, actor, c);
@@ -552,11 +485,11 @@ export async function savePaymentAmount(num: number, supply: number, taxAmount: 
 export type FrozenCalc = { line_sum: number; calc_pay: number };
 
 /** 세금 식을 바꾸기 전에 적어 둔 금액 (페이먼트 번호 → 그때의 줄 실행가 합계·실행가 기준 지급 금액) */
-export async function frozenCalcs(nums: number[]): Promise<Map<number, FrozenCalc>> {
+export async function frozenCalcs(nums: number[], db: Db = pool()): Promise<Map<number, FrozenCalc>> {
   const out = new Map<number, FrozenCalc>();
   for (let i = 0; i < nums.length; i += 1000) {
     const part = nums.slice(i, i + 1000);
-    for (const r of await rows<FrozenCalc & { pay_num: number }>(`SELECT pay_num, line_sum, calc_pay FROM app_payment_calc WHERE pay_num IN (${inList(part)})`, part))
+    for (const r of await rows<FrozenCalc & { pay_num: number }>(`SELECT pay_num, line_sum, calc_pay FROM app_payment_calc WHERE pay_num IN (${inList(part)})`, part, db))
       out.set(Number(r.pay_num), r);
   }
   return out;
@@ -570,15 +503,16 @@ export const frozenPayOf = (f: FrozenCalc | undefined, execSum: number | null | 
 export const dropFrozenCalc = (num: number, db: Db = pool()) => exec("DELETE FROM app_payment_calc WHERE pay_num = ?", [num], db);
 
 /**
- * 세금 구분의 식·이름을 바꾸기 직전에 부른다: 모든 페이먼트의 「실행가 기준 지급 금액」을 바꾸기 전 식으로 적어 둔다.
+ * 세금 구분의 계산(방식·식)을 바꾸기 직전에 부른다: 모든 페이먼트의 「실행가 기준 지급 금액」을 바꾸기 전 식으로 적어 둔다.
  * 이미 적어 둔 건은 줄의 실행가 합계가 그대로이면 건드리지 않는다(더 예전 식으로 적은 값이 맞다).
+ * 설정 저장과 같은 트랜잭션(db)으로 부른다: 하나가 실패하면 둘 다 바뀌지 않는다(반쪽 저장 없음).
  * 돌려주는 값: 새로 적은 건수
  */
-export async function freezePayCalcs(rules: readonly TaxRule[]): Promise<number> {
-  const pays = await rows<{ num: number; pro_num: number; quo_num: string | null; tax: string | null }>("SELECT num, pro_num, quo_num, tax FROM QUOTATION_PAYMENT");
+export async function freezePayCalcs(rules: readonly TaxRule[], db: Db = pool()): Promise<number> {
+  const pays = await rows<{ num: number; pro_num: number; quo_num: string | null; tax: string | null }>("SELECT num, pro_num, quo_num, tax FROM QUOTATION_PAYMENT", [], db);
   const lines = new Map<number, { pro_num: number; quo_execute: number | null }>();
-  for (const l of await rows<{ num: number; pro_num: number; quo_execute: number | null }>("SELECT num, pro_num, quo_execute FROM QUOTATION_LINE")) lines.set(Number(l.num), l);
-  const had = await frozenCalcs(pays.map((p) => p.num));
+  for (const l of await rows<{ num: number; pro_num: number; quo_execute: number | null }>("SELECT num, pro_num, quo_execute FROM QUOTATION_LINE", [], db)) lines.set(Number(l.num), l);
+  const had = await frozenCalcs(pays.map((p) => p.num), db);
   const now = nowKst();
   const add: (number | string)[][] = [];
   for (const p of pays) {
@@ -594,6 +528,7 @@ export async function freezePayCalcs(rules: readonly TaxRule[]): Promise<number>
       `INSERT INTO app_payment_calc (pay_num, line_sum, calc_pay, frozen_at) VALUES ${part.map(() => "(?,?,?,?)").join(",")} AS new_row
        ON DUPLICATE KEY UPDATE line_sum = new_row.line_sum, calc_pay = new_row.calc_pay, frozen_at = new_row.frozen_at`,
       part.flat(),
+      db,
     );
   }
   return add.length;

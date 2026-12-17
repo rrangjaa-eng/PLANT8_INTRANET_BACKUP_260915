@@ -1,7 +1,7 @@
 /** 땜빵 근원 수정 D 묶음(12-17): 한 곳으로 모은 규칙들 (DB 없이 도는 순수 함수) */
 import { describe, expect, it } from "vitest";
 import { hasInvoiceSql, invoiceEmptySql, invoiceItems, invoiceRecord, readInvoices } from "@/lib/invoices";
-import { carryAllowed, carryLapses, carryLapsesSql, carryUndoTo, CARRY_FROM } from "@/lib/carryRules";
+import { carryAllowed, carryReleased, carryUndoTo, CARRY_FROM } from "@/lib/carryRules";
 import { DATE_RANGE, eventDateOf, parseYmd, projectDateLines, splitProjectDate, yearInRange, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
 import { sqlMoney, toInt, won } from "@/lib/money";
 import { sqlMoney as sqlMoneyFromSort } from "@/lib/sort";
@@ -66,12 +66,11 @@ describe("이월 규칙 (G4-12)", () => {
     expect(carryAllowed(null)).toBe(false);
   });
   it("행사한 해를 이월된 해나 그 뒤로 옮기면 이월이 풀린다", () => {
-    expect(carryLapses(2027, 2026)).toBe(false);
-    expect(carryLapses(2027, 2027)).toBe(true);
-    expect(carryLapses(2027, 2028)).toBe(true);
-    expect(carryLapses(null, 2028)).toBe(false);
-    expect(carryLapses(2027, null)).toBe(false);
-    expect(carryLapsesSql("x.", "p.")).toBe("x.to_year IS NOT NULL AND YEAR(p.project_edate) >= x.to_year");
+    expect(carryReleased(2027, 2026)).toBe(false);
+    expect(carryReleased(2027, 2027)).toBe(true);
+    expect(carryReleased(2027, 2028)).toBe(true);
+    expect(carryReleased(null, 2028)).toBe(false);
+    expect(carryReleased(2027, null)).toBe(false);
   });
   it("되돌리기: 두 해 넘긴 것은 한 해씩, 아니면 이월을 지운다", () => {
     expect(carryUndoTo(2028, 2026)).toBe(2027);

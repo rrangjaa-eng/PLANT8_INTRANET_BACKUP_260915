@@ -8,9 +8,8 @@
 # 다른 직원·자료는 건드리지 않는다. 한 일은 변경 기록에 「복구 명령」으로 남는다. 다시 배포할 필요는 없다.
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"; LOGIN_ID="${2:?아이디 (예: manage)}"
-REGION="${REGION:-asia-northeast3}"; INSTANCE="${INSTANCE:-plant8-intranet-db}"
-DB=PLANT8_INTRANET; DB_USER=intranet
-CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
+# shellcheck source=common.sh
+. "$(dirname "$0")/common.sh"
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 echo "「${LOGIN_ID}」 계정을 관리팀 계정으로 만들고(있으면 되돌리고) 비밀번호를 새로 정합니다."

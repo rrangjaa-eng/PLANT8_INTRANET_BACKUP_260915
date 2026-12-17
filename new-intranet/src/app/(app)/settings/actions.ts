@@ -6,11 +6,12 @@ import { FormError, intOf, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
 import { getSettings, saveSettings } from "@/lib/settings";
 import { allSubteamsOf, checkTeams, isMailPort, linesOf, MAIL_PORTS, type Settings, type SettingsPatch } from "@/lib/settingsRules";
-import { checkTaxRules, rulesOf } from "@/lib/taxFormula";
+import { checkTaxRules, mergeTaxRules, taxCalcChanged, taxInputsOf } from "@/lib/taxFormula";
 import { checkReasons } from "@/lib/reasons";
 import { memberCountBySubteam, renameSubteam } from "@/lib/repo/members";
 import { audit } from "@/lib/audit";
 import { freezePayCalcs } from "@/lib/repo/payments";
+import type { Db } from "@/lib/db";
 import { sendTestMail, smtpConfig } from "@/lib/mail";
 
 const SECTIONS = ["years", "teams", "payment", "mail", "login", "screen"] as const;
@@ -61,20 +62,22 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
       return { teams };
     }
     case "payment": {
-      let taxRules = null;
+      let inputs = null;
       try {
-        taxRules = rulesOf(JSON.parse(String(fd.get("taxRules") ?? "").slice(0, 20000)));
+        inputs = taxInputsOf(JSON.parse(String(fd.get("taxRules") ?? "").slice(0, 20000)));
       } catch {
         /* 아래에서 안내 */
       }
-      if (!taxRules) throw new FormError("세금 구분을 읽지 못했습니다. 화면을 새로 고친 뒤 다시 적어 주세요.");
+      if (!inputs) throw new FormError("세금 구분을 읽지 못했습니다. 화면을 새로 고친 뒤 다시 적어 주세요.");
+      // 이름이 바뀐 구분·지운 구분은 서버가 번호로 알아낸다 (화면이 보낸 「예전 이름」을 믿지 않는다)
+      const taxRules = mergeTaxRules(cur.taxRules, inputs);
       const bad = checkTaxRules(taxRules);
       if (bad) throw new FormError(bad);
       const payDateReasons = linesOf(str(fd, "payDateReasons", 3000));
       const rejectReasons = linesOf(str(fd, "rejectReasons", 3000));
       const badReason = checkReasons(payDateReasons, "지급희망일 사유") || checkReasons(rejectReasons, "반려 사유");
       if (badReason) throw new FormError(badReason);
-      return { taxRules, payDateReasons, rejectReasons, signAdmin: text(fd, "signAdmin", 45, "관리팀 결재란 이름"), signCeo: text(fd, "signCeo", 45, "대표 결재란 이름") };
+      return { taxRules, payDateReasons, rejectReasons };
     }
     case "mail": {
       const smtpHost = text(fd, "smtpHost", 200, "메일 서버 주소");
@@ -138,9 +141,11 @@ export async function saveSettingsAction(fd: FormData) {
     await inSection(sec, async () => {
       const cur = await getSettings();
       const patch = await readSection(sec, fd, cur);
-      // 세금 구분의 식·이름이 바뀌면, 바꾸기 전 식으로 계산한 금액을 먼저 적어 둔다 (이미 올린 페이먼트의 표시·금액이 달라지지 않게)
-      if (patch.taxRules && JSON.stringify(patch.taxRules) !== JSON.stringify(cur.taxRules)) await freezePayCalcs(cur.taxRules);
-      const changed = await saveSettings(patch, me);
+      // 세금 구분의 계산이 바뀌면, 바꾸기 전 식으로 계산한 금액을 먼저 적어 둔다 (이미 올린 페이먼트의 표시·금액이 달라지지 않게).
+      // 설정 저장과 한 트랜잭션: 적어 두기만 되고 설정이 안 바뀌거나, 설정만 바뀌고 적어 두기가 빠지는 반쪽 저장이 없다.
+      // 이름만 바뀌면 적어 두지 않는다 (예전 이름으로 같은 식을 찾는다)
+      const freeze = patch.taxRules && taxCalcChanged(cur.taxRules, patch.taxRules) ? (c: Db) => freezePayCalcs(cur.taxRules, c).then(() => undefined) : undefined;
+      const changed = await saveSettings(patch, me, freeze);
       redirect(to(sec, changed.length ? `「${NAME[sec]}」 설정을 저장했습니다. 지금부터 적용됩니다.` : "바뀐 내용이 없습니다."));
     });
   }, "/settings");

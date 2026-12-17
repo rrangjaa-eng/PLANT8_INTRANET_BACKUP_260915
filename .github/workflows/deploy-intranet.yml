@@ -1,6 +1,6 @@
 # 새 인트라넷(new-intranet 폴더): PR에서는 검사만, 배포 브랜치에 합쳐지면 검사 → 운영(Cloud Run) 배포.
 # 손으로 하던 `deploy/setup-gcp.sh --deploy-only` + `deploy/setup-sync.sh --job-only` 와 같은 일을 한다.
-# 그 두 스크립트의 배포 옵션을 바꾸면 여기 "배포" 단계도 같이 바꾼다.
+# 프로젝트·지역·이름은 new-intranet/deploy/config.env, 배포 옵션은 new-intranet/deploy/common.sh 한 곳에서 함께 쓴다(G4-15).
 # 처음 한 번 Cloud Shell에서 `bash deploy/setup-github-deploy.sh <PROJECT_ID>` 로 GitHub가 배포할 권한을 만들어 둬야 한다(키 파일 없음).
 # 배포 브랜치는 저장소 기본 브랜치 main이다(2026-12-16 사용자 결정). 그래야 Actions 화면의 「Run workflow」(손으로 다시 배포)가 보인다.
 name: 새 인트라넷 검사·운영 배포
@@ -17,17 +17,6 @@ on:
 
 permissions:
   contents: read
-
-env:
-  PROJECT_ID: focused-evening-514605-t7
-  PROJECT_NUMBER: "51497007590"
-  REGION: asia-northeast3
-  SERVICE: plant8-intranet
-  JOB: plant8-intranet-sync
-  INSTANCE: plant8-intranet-db
-  AR_REPO: cloud-run-source-deploy
-  DB_NAME: PLANT8_INTRANET
-  DB_USER: intranet
 
 jobs:
   check:
@@ -117,6 +106,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 배포 설정 한 곳(deploy/config.env)을 다음 단계들의 환경 변수로 읽는다
+      - name: 배포 설정 읽기
+        run: grep -E '^[A-Z_]+=[^[:space:]]+$' new-intranet/deploy/config.env >> "$GITHUB_ENV"
+
       - name: Google Cloud 로그인(키 파일 없이)
         uses: google-github-actions/auth@v2
         with:
@@ -135,13 +128,8 @@ jobs:
       # 새 버전을 올리되 직원 접속은 아직 넘기지 않는다(candidate 라는 시험 주소만 붙인다)
       - name: 새 버전 올리기(접속은 아직 기존 버전)
         run: |
-          CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
-          gcloud run deploy "$SERVICE" --image="$IMAGE" --project="$PROJECT_ID" --region="$REGION" \
-            --add-cloudsql-instances="$CONN" \
-            --update-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB_NAME}" \
-            --update-secrets="SESSION_SECRET=intranet-session:latest,DB_PASSWORD=intranet-db-pass:latest" \
-            --min-instances=0 --max-instances=2 --memory=512Mi \
-            --no-traffic --tag=candidate --quiet
+          . new-intranet/deploy/common.sh
+          deploy_service --image="$IMAGE" --no-traffic --tag=candidate
 
       - name: 시험 접속(로그인 화면이 열리는지)
         run: |
@@ -165,14 +153,8 @@ jobs:
             fi
             echo "$OUT"; echo "자동 가져오기 작업을 확인하지 못했습니다."; exit 1
           fi
-          CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
-          gcloud run jobs deploy "$JOB" --image="$IMAGE" --project="$PROJECT_ID" --region="$REGION" \
-            --command=node --args=dist/sync-job.cjs \
-            --set-cloudsql-instances="$CONN" \
-            --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${PROJECT_ID}-intranet-migrate,INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB_NAME}" \
-            --set-secrets="DB_PASSWORD=intranet-db-pass:latest" \
-            --service-account="intranet-sync-job@${PROJECT_ID}.iam.gserviceaccount.com" \
-            --max-retries=0 --task-timeout=60m --memory=512Mi --quiet
+          . new-intranet/deploy/common.sh
+          deploy_job --image="$IMAGE"
 
       - name: 결과
         run: |

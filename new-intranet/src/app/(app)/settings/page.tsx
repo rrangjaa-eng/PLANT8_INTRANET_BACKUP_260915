@@ -7,7 +7,7 @@ import { getSettings } from "@/lib/settings";
 import { smtpConfig } from "@/lib/mail";
 import { isMailPort, MAIL_PORTS } from "@/lib/settingsRules";
 import { MGMT_SUBTEAMS, PLAN_TEAM } from "@/lib/roles";
-import { memberCountBySubteam, roleHolderName } from "@/lib/repo/members";
+import { memberCountBySubteam } from "@/lib/repo/members";
 import { projectYears } from "@/lib/repo/projects";
 import { recentMailLog } from "@/lib/repo/payments";
 import { Flash } from "@/components/Flash";
@@ -38,11 +38,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const st = await getSettings();
   const kst = nowKst();
   const thisYear = Number(kst.slice(0, 4));
-  const [years, counts, adminName, ceoName, mailLog] = await Promise.all([
+  const [years, counts, mailLog] = await Promise.all([
     projectYears(thisYear),
     memberCountBySubteam(),
-    roleHolderName("admin"),
-    roleHolderName("ceo"),
     // 읽지 못하면 「보낸 메일 없음」과 구분해 화면에 알린다(빈 목록으로 보이지 않게, 2026-12-17 G6-05)
     recentMailLog(8).catch((e): null => {
       console.error("[settings] 메일 기록을 읽지 못함", e);
@@ -144,14 +142,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <div className="full">
             <b>세금 구분과 계산식</b>
             {st.taxRulesBroken && <p className="flash error" role="alert">저장된 세금 구분을 읽지 못해 지금은 기본 세율로 계산하고 있습니다({st.taxRulesBroken}). 아래 목록을 확인해 다시 저장해 주세요.</p>}
-            <TaxRulesEditor rules={st.taxRules} />
+            <TaxRulesEditor rules={st.taxRules.filter((r) => !r.off)} />
             <small className="muted taxrules-help">
               페이먼트의 「세금」 칸에서 고르는 목록입니다. 공급가(줄의 실행가 합계)에서 지급 금액을 어떻게 낼지 구분마다 정합니다.<br />
               · 「세액을 더하기」「세액을 빼기」는 식이 세액입니다. 예: <code>반올림(공급가 * 10%)</code><br />
               · 「지급 금액을 식으로」는 식이 곧 지급 금액입니다. 예: <code>공급가 * 0.967</code> (사업소득 3.3% 공제), <code>공급가 * 0.78</code> (기타소득 22% 공제)<br />
               · 쓸 수 있는 것: <code>공급가</code>, 숫자, <code>+ - * /</code>, 괄호, <code>10%</code>, <code>반올림( )</code> <code>올림( )</code> <code>버림( )</code> <code>절사10( )</code>(10원 미만 버림) <code>절사100( )</code> <code>절사1000( )</code>. 아무것도 쓰지 않으면 원 미만은 반올림합니다.<br />
               · 식을 바꿔도 이미 저장한 페이먼트의 금액은 바뀌지 않고, 「실행가와 다름」 표시도 바꾸기 전 식으로 봅니다. 바꾼 식은 그 뒤에 저장하는 페이먼트부터 쓰입니다. 페이먼트에서는 계산된 금액을 손으로 고칠 수도 있습니다.<br />
-              · 이름을 바꾸면 예전 이름으로 저장된 페이먼트도 같은 구분으로 이어집니다(이름 칸 아래 「예전 이름」). 구분을 지우면 그 이름으로 저장된 페이먼트는 이름 생김새로 짐작해 계산하므로, 쓰인 구분은 지우지 말고 이름만 바꿔 주세요.
+              · 이름을 바꾸면 예전 이름으로 저장된 페이먼트도 같은 구분으로 이어집니다(이름 칸 아래 「예전 이름」). 구분을 지우면 새 페이먼트에서는 고를 수 없지만, 그 이름으로 이미 저장된 페이먼트는 지우기 전 식 그대로 계산합니다.
             </small>
           </div>
           <label className="label" htmlFor="st-payDateReasons">지급희망일 사유</label>
@@ -166,19 +164,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <br />
             <small className="muted">페이먼트를 반려할 때 이 목록에서 고릅니다. 한 줄에 하나씩. 「{REASON_ETC}」은 끝에 늘 들어 있습니다. 목록을 바꿔도 이미 남은 사유는 그대로 보입니다.</small>
           </span>
-          <label className="label" htmlFor="st-signAdmin">결재란 이름 (관리팀)</label>
-          <span>
-            <input id="st-signAdmin" name="signAdmin" defaultValue={st.signAdmin} maxLength={45} placeholder={adminName || "관리팀 역할인 직원 없음"} />
-            <small className="muted"> 비워 두면 지금 관리팀 역할인 직원 이름({adminName || "없음"})을 씁니다.</small>
-          </span>
-          <label className="label" htmlFor="st-signCeo">결재란 이름 (대표)</label>
-          <span>
-            <input id="st-signCeo" name="signCeo" defaultValue={st.signCeo} maxLength={45} placeholder={ceoName || "대표 역할인 직원 없음"} />
-            <small className="muted"> 비워 두면 지금 대표 역할인 직원 이름({ceoName || "없음"})을 씁니다.</small>
-          </span>
-          <p className="full muted m0">
-            결재란 이름은 옛 인트라넷에서 승인돼 결재 기록이 없는 페이먼트를 인쇄할 때만 쓰입니다. 한 번 열어 본 페이먼트는 그때의 이름으로 굳어, 뒤에 담당자나 이 이름을 바꿔도 지난 문서는 그대로입니다. 새 시스템에서 승인한 건은 실제 승인한 사람 이름이 들어갑니다.
-          </p>
           <Save />
         </ActionForm>
       </Section>

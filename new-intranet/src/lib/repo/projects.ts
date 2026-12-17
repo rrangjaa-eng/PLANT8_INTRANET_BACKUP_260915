@@ -12,7 +12,7 @@ import { notYesSql, yes, yesSql } from "../flags";
 import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 import { invoiceRecord, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
-import { NATIVE_ID_START } from "../paymentTables";
+import { originOf } from "../origin";
 
 
 export type Project = {
@@ -437,8 +437,8 @@ export const deleteProject = async (proNum: number, guard?: (p: Project, n: Proj
     // 이월 표시와 대조표에 적은 값도 함께 지운다(번호는 다시 쓰이지 않는다)
     await exec("DELETE FROM app_project_carry WHERE pro_num = ?", [proNum], c);
     await exec("DELETE FROM app_ledger WHERE pro_num = ?", [proNum], c);
-    // 예전 인트라넷 번호의 프로젝트는 지웠다고 바로 적는다. 다음 가져오기 전에 전환하면 되살아나지 않게
-    if (cur && proNum < NATIVE_ID_START)
+    // 예전 인트라넷·구버전 자료의 프로젝트는 지웠다고 여기서 적는다(적는 곳은 여기 한 곳). 전환 때 통째로 다시 들어와도 다시 지운다
+    if (cur && (await originOf("fone_project", proNum, c)) !== "native")
       await exec("INSERT IGNORE INTO app_project_gone (pro_num, project_name, noted_at) VALUES (?, LEFT(?, 500), ?)", [proNum, cur.project_name ?? "", nowKst()], c);
     return exec("DELETE FROM fone_project WHERE pro_num = ?", [proNum], c);
   });

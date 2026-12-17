@@ -1,12 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { Connection, Pool, PoolConnection } from "mysql2/promise";
 
 /**
- * 새 표(app_*)의 정의는 sql/ 폴더 한 곳에만 둔다.
- * 서버는 DB를 처음 쓸 때 한 번, 가져오기 작업과 설치 명령은 시작할 때 이 파일들을 그대로 적용한다
- * (CREATE TABLE IF NOT EXISTS 라 여러 번 돌려도 된다). 표를 더할 때는 sql/ 에 파일만 더한다.
+ * 새 표(app_*) 만들기·바꾸기(마이그레이션). 정의는 sql/ 폴더 한 곳에만 둔다.
+ *   - sql/ 의 파일을 이름 순서대로 한 번씩만 실행하고, 실행한 파일 이름을 app_migration 에 적는다.
+ *     그래서 파일 안에서 ALTER TABLE 처럼 한 번만 해야 하는 바꾸기도 쓸 수 있다. 이미 실행한 파일은 고치지 말고 새 파일을 더한다.
+ *   - 실행하는 곳: 서버가 켜질 때(src/instrumentation.ts), 가져오기 작업이 시작할 때, npm run db:migrate.
+ *     화면 요청을 처리하는 도중에는 표를 만들거나 바꾸지 않는다.
+ *   - 실패하면 오류를 그대로 올린다. 서버는 켜지지 않고(배포가 멈추고 운영은 기존 버전 그대로), 가져오기 작업은 실패로 끝난다.
+ * 000_app_migration.sql 은 기록 표 자체라 늘 먼저 돌린다(CREATE TABLE IF NOT EXISTS).
  */
 export const sqlDir = () => process.env.SQL_DIR || path.join(process.cwd(), "sql");
+const LEDGER_FILE = "000_app_migration.sql";
 
 export function schemaFiles(dir = sqlDir()): { file: string; statements: string[] }[] {
   return fs
@@ -37,39 +43,71 @@ export function createTableSql(table: string, db: string, dir = sqlDir()): strin
   throw new Error(`sql/ 에 ${table} 표 정의가 없습니다`);
 }
 
+type Queryable = Pool | PoolConnection | Connection;
+const rowsOf = (out: unknown) => ((out as [unknown[]])?.[0] ?? []) as Record<string, unknown>[];
+const q = (c: Queryable, sql: string, params?: unknown[]) => (params ? c.query(sql, params) : c.query(sql));
+
 /**
- * 옛 표에서 넓혀 쓰는 칸. 옛 자료를 통째로 다시 가져오면 원래 폭으로 돌아오므로 표를 확인할 때마다 본다.
+ * 아직 실행하지 않은 sql/ 파일을 차례로 실행하고 기록한다. 돌려주는 값: 이번에 실행한 파일 이름.
+ * 여러 곳(서버 여러 대·가져오기 작업)이 동시에 켜져도 한 곳만 실행하도록 이름표 잠금을 쥔다.
+ */
+export async function applySchema(db: Queryable, log: (m: string) => void = () => {}, dir = sqlDir()): Promise<string[]> {
+  // 잠금은 연결에 붙으므로 처음부터 끝까지 한 연결로 한다
+  const conn = "getConnection" in db ? await db.getConnection() : db;
+  const run = (sql: string, params?: unknown[]) => q(conn, sql, params);
+  try {
+    const got = rowsOf(await run("SELECT GET_LOCK('plant8_migrate', 120) ok"));
+    if (Number(got[0]?.ok) !== 1) throw new Error("표 만들기(마이그레이션) 잠금을 2분 안에 얻지 못했습니다. 다른 곳에서 실행 중입니다");
+    try {
+      const files = schemaFiles(dir);
+      const ledger = files.find((f) => f.file === LEDGER_FILE);
+      if (!ledger) throw new Error(`sql/${LEDGER_FILE} 이 없습니다`);
+      for (const s of ledger.statements) await run(s);
+      const done = new Set(rowsOf(await run("SELECT file FROM app_migration")).map((r) => String(r.file)));
+      const ran: string[] = [];
+      for (const f of files) {
+        if (f.file === LEDGER_FILE || done.has(f.file)) continue;
+        for (const stmt of f.statements) await run(stmt);
+        await run("INSERT INTO app_migration (file, applied_at) VALUES (?, NOW())", [f.file]);
+        ran.push(f.file);
+        log(`적용: ${f.file}`);
+      }
+      // 옛 표는 덤프를 다시 들이면(전환·REIMPORT) 원래 폭으로 돌아오고 app_migration 기록은 남아 파일이 다시 돌지 않는다.
+      // 그래서 넓혀 쓰는 옛 칸은 기록과 상관없이 매번 맞춘다(이미 넓으면 아무것도 안 함)
+      await widenOldColumns(conn, log);
+      return ran;
+    } finally {
+      await run("SELECT RELEASE_LOCK('plant8_migrate')");
+    }
+  } finally {
+    if (conn !== db) (conn as PoolConnection).release();
+  }
+}
+
+/** 아직 실행하지 않은 sql/ 파일. 표 기록이 없으면 모든 파일 */
+export async function pendingSchema(db: Queryable, dir = sqlDir()): Promise<string[]> {
+  const run = (sql: string) => q(db, sql);
+  const has = rowsOf(await run("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_migration'"));
+  const done = has.length ? new Set(rowsOf(await run("SELECT file FROM app_migration")).map((r) => String(r.file))) : new Set<string>();
+  return schemaFiles(dir).map((f) => f.file).filter((f) => f !== LEDGER_FILE && !done.has(f));
+}
+
+/**
+ * 옛 표에서 넓혀 쓰는 칸. 예전 인트라넷 표는 원래 폭이라, 옛 표를 다시 들인 뒤에는 다시 맞춘다.
+ *   applySchema 가 매번 끝에 부른다(서버 켤 때·npm run db:migrate·가져오기 작업 시작). 전환은 작업 도중에 옛 표를 바꾸므로 fullReplace 도 부른다.
  *   QUOTATION_PAYMENT.quo_num: 한 요청서에 묶은 줄 번호를 쉼표로 잇는 칸. 원래 45자라 새 번호(7자리)는 5줄까지만 들어갔다.
+ * sql/017_widen_quo_num.sql 도 같은 일을 한다(기록상 처음 한 번). 폭 값은 여기 한 곳(QUO_NUM_LEN)과 그 파일이 같아야 한다(시험이 대조).
  */
 export const QUO_NUM_LEN = 255;
-const WIDEN = [{ table: "QUOTATION_PAYMENT", column: "quo_num", len: QUO_NUM_LEN }];
-
-/**
- * 이미 만들어진 새 표에 나중에 더한 칸 (CREATE TABLE IF NOT EXISTS 는 있는 표를 바꾸지 않는다).
- *   app_payment_amount.line_sum: 지급요청서를 저장할 때 묶인 줄의 실행가 합계
- */
-const ADD = [{ table: "app_payment_amount", column: "line_sum", def: "BIGINT NULL" }];
-
-export async function applySchema(run: (sql: string) => Promise<unknown>, log: (m: string) => void = () => {}, dir = sqlDir()) {
-  for (const f of schemaFiles(dir)) {
-    for (const stmt of f.statements) await run(stmt);
-    log(`적용: ${f.file}`);
-  }
-  for (const a of ADD) {
-    const out = (await run(
-      `SELECT COUNT(*) n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${a.table}' AND COLUMN_NAME = '${a.column}'`,
-    )) as [{ n: number }[]];
-    if (Number(out?.[0]?.[0]?.n ?? 0)) continue;
-    await run(`ALTER TABLE ${a.table} ADD COLUMN ${a.column} ${a.def}`);
-    log(`칸 더함: ${a.table}.${a.column}`);
-  }
-  for (const w of WIDEN) {
-    const out = (await run(
-      `SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${w.table}' AND COLUMN_NAME = '${w.column}'`,
-    )) as [{ n: number }[]];
-    const now = Number(out?.[0]?.[0]?.n ?? 0);
-    if (!now || now >= w.len) continue;
-    await run(`ALTER TABLE ${w.table} MODIFY ${w.column} VARCHAR(${w.len}) DEFAULT NULL`);
-    log(`칸 넓힘: ${w.table}.${w.column} ${now} → ${w.len}자`);
-  }
+export async function widenOldColumns(db: Queryable, log: (m: string) => void = () => {}) {
+  const run = (sql: string) => q(db, sql);
+  const out = rowsOf(
+    await run(
+      "SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'QUOTATION_PAYMENT' AND COLUMN_NAME = 'quo_num'",
+    ),
+  );
+  const now = Number(out[0]?.n ?? 0);
+  if (!now || now >= QUO_NUM_LEN) return;
+  await run(`ALTER TABLE QUOTATION_PAYMENT MODIFY quo_num VARCHAR(${QUO_NUM_LEN}) DEFAULT NULL`);
+  log(`칸 넓힘: QUOTATION_PAYMENT.quo_num ${now} → ${QUO_NUM_LEN}자`);
 }
