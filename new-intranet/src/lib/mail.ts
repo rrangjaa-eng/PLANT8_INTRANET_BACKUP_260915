@@ -4,12 +4,8 @@ import { logMail, type Payment } from "./repo/payments";
 import { getProject } from "./repo/projects";
 import { getSettings } from "./settings";
 import { isMailPort, MAIL_PORTS, type Settings } from "./settingsRules";
+import { isRejectAction, PAYMENT_ACTION_LABEL, rejectLabel, REJECT_STEP } from "./rules";
 
-const STEP_NAME: Record<string, string> = {
-  leaderReject: "팀장",
-  adminReject: "관리팀",
-  ceoReset: "대표",
-};
 
 export function rejectMail(opts: {
   payment: Pick<Payment, "num" | "com_name" | "pay_money" | "pay_date">;
@@ -23,8 +19,9 @@ export function rejectMail(opts: {
   /** 본문에 넣을 인트라넷 주소 (시스템 설정, 없으면 넣지 않는다) */
   siteUrl?: string;
 }) {
-  const stepName = STEP_NAME[opts.step] ?? "";
-  const subject = `${(opts.prefix ?? "[PLANT8 인트라넷]").trim()} 페이먼트 P.NO ${opts.payment.num} ${stepName} 반려`;
+  const stepName = isRejectAction(opts.step) ? REJECT_STEP[opts.step] : "";
+  const label = isRejectAction(opts.step) ? PAYMENT_ACTION_LABEL[opts.step] : rejectLabel(null);
+  const subject = `${(opts.prefix ?? "[PLANT8 인트라넷]").trim()} 페이먼트 P.NO ${opts.payment.num} ${label}`;
   const text = [
     `${opts.writerName}님,`,
     "",

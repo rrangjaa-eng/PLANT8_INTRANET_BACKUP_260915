@@ -150,6 +150,16 @@ function taxRulesOf(raw: Record<string, string>): { rules: TaxRule[]; broken: st
   return checkTaxRules(list, false) ? { rules: DEFAULT_TAX_RULES, broken: "" } : { rules: list, broken: "" };
 }
 
+/**
+ * 세금 구분을 읽지 못한 동안 페이먼트를 저장하지 못하게 하는 안내 (K1-06, 2026-12-17 사용자 결정 「저장을 막는다」).
+ * 기본 세율로 셈한 금액이 그대로 저장되면 나중에 설정을 고쳐도 그 금액은 남는다. 서버(저장)와 화면(단추)이 이 한 곳을 쓴다.
+ * "" = 막지 않음.
+ */
+export function taxSaveBlock(st: Pick<Settings, "taxRulesBroken">): string {
+  if (!st.taxRulesBroken) return "";
+  return `시스템 설정의 세금 구분을 읽지 못해(${st.taxRulesBroken}) 지금은 페이먼트를 저장할 수 없습니다. 관리팀에 「시스템 설정 → 페이먼트」를 확인해 다시 저장해 달라고 알려 주세요.`;
+}
+
 /** DB에 저장된 글자 값 → 설정. 없거나 읽을 수 없는 값은 기본값(화면이 깨지지 않게). */
 export function parseSettings(raw: Record<string, string>): Settings {
   const d = DEFAULTS;
