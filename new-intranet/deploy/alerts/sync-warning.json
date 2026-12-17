@@ -1,0 +1,12 @@
+{
+  "displayName": "인트라넷: 가져오기 경고",
+  "documentation": { "mimeType": "text/markdown", "content": "15분 자동 가져오기가 사람이 봐야 할 일을 적었습니다(예: 예전 서버 자료가 평일 하루 넘게 안 옴, 전환 뒤 예전 인트라넷에 입력이 들어옴). 같은 경보는 여섯 시간에 한 번만 옵니다. docs/operations.md 「가져오기 경고가 왔을 때」를 따르세요." },
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "[sync] 경고 기록",
+    "conditionMatchedLog": {
+      "filter": "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"__JOB__\" AND (jsonPayload.message:\"[sync] 경고:\" OR textPayload:\"[sync] 경고:\")"
+    }
+  }],
+  "alertStrategy": { "notificationRateLimit": { "period": "21600s" }, "autoClose": "86400s" }
+}

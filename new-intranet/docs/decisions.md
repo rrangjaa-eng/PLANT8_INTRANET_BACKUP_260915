@@ -276,5 +276,5 @@
 | 2026-12-17 | 다른 분야 B-01, 결정 | 운영 DB 삭제 보호·지워도 백업 남김·자동 백업 30개(사용자 결정 30일)·시각 지정 되살리기 7일. 자동·손 배포 모두 새 버전 전에 확인하고 빠졌으면 멈춘다 | deploy/config.env, deploy/common.sh, .github/workflows/deploy-intranet.yml, tests/ops-safety.test.ts |
 | 2026-12-17 | 다른 분야 B-02 | DB 되살리기는 복제본→내보내기→지금 상태 백업→들여오기 스크립트 하나(연습 모드 포함). 분기마다 연습 | deploy/restore-db.sh, docs/operations.md |
 | 2026-12-17 | 다른 분야 B-03 | 표 바꾸기는 먼저 넓히고 나중에 좁힌다. 지우기·이름 바꾸기·좁히기 파일엔 「-- 좁히기: 이유」 표시 | src/lib/schema.ts, tests/schema-narrow.test.ts, docs/operations.md |
-| 2026-12-17 | 다른 분야 O-01 | 경보 넷(로그인 화면·서버 오류 기록·가져오기 실패·DB 멈춤)을 메일로. 메일 주소는 저장소에 적지 않고 설치할 때 넣는다 | deploy/alerts/, deploy/setup-safety.sh, tests/ops-safety.test.ts |
+| 2026-12-17 | 다른 분야 O-01 | 경보 다섯(로그인 화면·서버 오류 기록·가져오기 실패·가져오기 경고·DB 멈춤)을 메일로. 가져오기 경고는 logWarn 「[sync] 경고:」 글자로 찾는다. 메일 주소는 저장소에 적지 않고 설치할 때 넣는다 | deploy/alerts/, deploy/setup-safety.sh, tests/ops-safety.test.ts |
 | 2026-12-17 | 다른 분야 O-07, C-05, C-06, 결정 | 운영 안내서 한 장(장애·되돌리기·되살리기·비밀 바꾸기·계정 메모). 계정 옮기기·두 번째 관리자·요금 경보·프로젝트 밖 백업(다른 분야 B-05)은 운영 들어갈 때 정한다(사용자 지시: 지금은 개인 계정, 복잡하게 만들지 말 것) | docs/operations.md |

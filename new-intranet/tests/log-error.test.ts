@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { errorSummary, logError } from "../src/lib/log";
+import { errorSummary, logError, logWarn } from "../src/lib/log";
 
 /** mysql2 가 실제로 던지는 오류 모양: 메시지·sqlMessage 에 값, sql 에 값을 채운 문장 */
 function dbError() {
@@ -37,6 +37,16 @@ describe("오류 기록에서 실제 값 빼기 (다른 분야 O-03)", () => {
     expect(j.message).toBe("[action] 저장 실패: DB 오류 ER_DUP_ENTRY(1062) app_partner_account.uq_acct");
     expect(j.stack).toMatch(/log-error\.test/);
   });
+  it("경고는 WARNING 한 줄로, 경보가 찾는 「[tag] 경고:」 글자로 남긴다", () => {
+    const out: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((s) => (out.push(String(s)), true));
+    logWarn("sync", "예전 서버 자료가 하루 넘게 안 옴");
+    const j = JSON.parse(out[0]);
+    expect(j.severity).toBe("WARNING");
+    const filter: string = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../deploy/alerts/sync-warning.json"), "utf8")).conditions[0].conditionMatchedLog.filter;
+    const needle = /jsonPayload\.message:"([^"]+)"/.exec(filter)![1];
+    expect(j.message.startsWith(needle)).toBe(true);
+  });
   it("코드가 만든 오류는 문구를 그대로 남긴다", () => {
     expect(errorSummary(new Error("자료 파일이 없습니다"))).toBe("자료 파일이 없습니다");
     expect(errorSummary(new TypeError("x is not a function"))).toBe("TypeError: x is not a function");
@@ -50,7 +60,7 @@ describe("오류 기록에서 실제 값 빼기 (다른 분야 O-03)", () => {
       const p = `${d}/${n}`;
       return fs.statSync(path.join(ROOT, p)).isDirectory() ? files(p) : /\.tsx?$/.test(n) ? [p] : [];
     });
-  it("서버 코드는 console.error·console.warn 대신 logError 만 쓴다", () => {
+  it("서버 코드는 console.error·console.warn 대신 logError·logWarn 만 쓴다", () => {
     const hits = [...files("src"), ...files("scripts")]
       .filter((f) => f !== "src/lib/log.ts" && !CLI.has(f))
       .filter((f) => /\bconsole\.(error|warn)\s*\(/.test(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")));

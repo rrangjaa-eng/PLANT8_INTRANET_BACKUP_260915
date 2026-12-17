@@ -47,3 +47,13 @@ export function logError(tag: string, msg: string, e?: unknown, ctx?: Record<str
   if (typeof process === "undefined" || !process.stderr) console.error(line.message);
   else process.stderr.write(JSON.stringify(line) + "\n");
 }
+
+/**
+ * 사람이 봐야 하지만 실패는 아닌 일(예: 예전 서버 자료가 하루 넘게 안 옴, 전환 뒤 예전 인트라넷에 입력이 들어옴).
+ * 기록 글자는 늘 「[tag] 경고: …」이고 경보(deploy/alerts/sync-warning.json)가 이 글자를 찾는다. 실패는 logError(「[tag] 실패: …」).
+ */
+export function logWarn(tag: string, msg: string, ctx?: Record<string, string | number | undefined>) {
+  const line = { severity: "WARNING", message: `[${tag}] 경고: ${msg}`, ...(ctx ?? {}) };
+  if (typeof process === "undefined" || !process.stderr) console.warn(line.message);
+  else process.stderr.write(JSON.stringify(line) + "\n");
+}
