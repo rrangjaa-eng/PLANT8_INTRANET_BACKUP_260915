@@ -54,7 +54,7 @@ describe("오류 기록에서 실제 값 빼기 (다른 분야 O-03)", () => {
 
   // 웹·가져오기 작업(Cloud Run)에서 도는 코드. 터미널에서 사람이 돌리는 도구만 뺀다(그 출력은 기록에 남지 않는다)
   const ROOT = path.resolve(__dirname, "..");
-  const CLI = new Set(["scripts/migrate.ts", "scripts/recover-admin.ts", "scripts/verify-totals.ts"]);
+  const CLI = new Set(["scripts/migrate.ts", "scripts/recover-admin.ts", "scripts/verify-totals.ts", "scripts/guard-dump.ts"]);
   const files = (d: string): string[] =>
     fs.readdirSync(path.join(ROOT, d)).flatMap((n) => {
       const p = `${d}/${n}`;

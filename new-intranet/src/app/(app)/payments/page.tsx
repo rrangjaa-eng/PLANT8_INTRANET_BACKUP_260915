@@ -1,13 +1,10 @@
-import { DATE_RANGE, kstYear, showDate, showDates, toIso } from "@/lib/dates";
+import { DATE_RANGE, kstYear, showDate, toIso } from "@/lib/dates";
 import Link from "next/link";
-import { PopLink } from "@/components/Pop";
-import { AccountDiff } from "@/components/AccountDiff";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp } from "@/lib/form";
-import { signedAmount, won } from "@/lib/money";
 import { canSeeProject, isAdminTeam, isMgmt, sameId } from "@/lib/roles";
-import { LINE_STATUS, paymentActions, paymentDueEditable, paymentStuckNoLeader } from "@/lib/rules";
+import { noLeaderText, rejectLabel, paymentActions, paymentDueEditable, paymentStepShow, type PayStep } from "@/lib/rules";
 import { getSettings } from "@/lib/settings";
 import { payGap } from "@/lib/payAmount";
 import { dateReasons } from "@/lib/repo/paymentNotes";
@@ -23,25 +20,25 @@ import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
 import { ActionForm } from "@/components/ActionForm";
 import { yes } from "@/lib/flags";
+import { PayLeadCells, PayMoneyCell, PayWishCell, PayWriterCell } from "@/components/PayCells";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "페이먼트" };
 
 
 
-const REJECTED_BY: Record<string, "leader" | "admin" | "ceo"> = { [LINE_STATUS.leaderRejected]: "leader", [LINE_STATUS.adminRejected]: "admin", [LINE_STATUS.ceoRejected]: "ceo" };
-
-/** 반려는 반려한 단계의 칸에만 적는다. 누가 반려했는지 알 수 없는 옛 자료만 세 칸 모두에 적는다 */
-function Step({ v, p, step }: { v: string | null; p: PaymentRow; step: "leader" | "admin" | "ceo" }) {
-  if (yes(v)) return <span className="chip yes">승인</span>;
-  if ((p.PAY_STATUS ?? "").trim() === "R") {
-    const by = REJECTED_BY[(p.line_status ?? "").trim()];
-    return !by || by === step ? <span className="chip danger">반려</span> : <span className="muted">-</span>;
+/** 결재 칸 하나: 무엇을 보일지는 rules.ts paymentStepShow 한 곳에서 정한다 */
+function Step({ p, step }: { p: PaymentRow; step: PayStep }) {
+  switch (paymentStepShow(p, step, p.line_status)) {
+    case "approved": return <span className="chip yes">승인</span>;
+    // 반려는 반려한 단계의 칸에만 보이므로 칸 머리가 단계를 말해 준다
+    case "rejected": return <span className="chip danger">{rejectLabel(null)}</span>;
+    case "notTurn": return <span className="muted">-</span>;
+    case "notRequested": return <span className="chip no">요청 전</span>;
+    // 결재할 지금 팀장이 없으면 대기가 아니라 멈춘 것이다 (프로젝트 목록의 「팀장 없음」과 같다)
+    case "noLeader": return <span className="chip danger" title={noLeaderText(p.approver_team, "stuck")}>팀장 없음</span>;
+    case "waiting": return <span className="chip no">대기</span>;
   }
-  if (!yes(p.PAY_STATUS) && !yes(p.REQ_MANAGER)) return <span className="chip no">요청 전</span>;
-  // 결재할 지금 팀장이 없으면 대기가 아니라 멈춘 것이다 (프로젝트 목록의 「팀장 없음」과 같다)
-  if (step === "leader" && paymentStuckNoLeader(p)) return <span className="chip danger" title="작성자 팀에 지금 팀장이 없어 결재가 멈춰 있습니다. 직원현황에서 팀장을 지정해 주세요.">팀장 없음</span>;
-  return <span className="chip no">대기</span>;
 }
 
 /** 지급요청 목록 (옛 payment/index) */
@@ -149,13 +146,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
               const gap = payGap(st.taxRules, p.tax, p.exec_sum, p.pay_money, p.frozen_pay);
               return (
               <tr key={p.num} className={yes(p.REQ_CEO) ? "done" : undefined}>
-                <td className="m-no" data-l="P.NO">{p.num}</td>
-                <td className="wrap m-sub"><Link href={`/projects/${p.pro_num}/lines`}>{p.project_name}</Link></td>
-                <td className="wrap m-title"><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{(p.com_name ?? "").trim() || "(업체명 없음)"}</PopLink></td>
-                <td className="nowrap" data-l="등록일">{showDate(p.app_date)}</td>
-                <td data-l="행사일">{showDates(p.project_date)}</td>
-                <td className="n m-money">{gap ? <span className="amt">{won(p.pay_money) || p.pay_money}</span> : won(p.pay_money) || p.pay_money}{gap ? <span className="sub gap" title="지급 금액이 묶인 줄의 실행가(세금 포함)와 다릅니다">실행가와 다름 {signedAmount(gap)}</span> : null}<AccountDiff kind={accDiff.get(p.num)} /></td>
-                <td data-l="지급희망일">{showDates(p.pay_date)}{why.get(p.num) && <span className="sub" title="지급희망일 사유">{why.get(p.num)}</span>}</td>
+                <PayLeadCells p={p} />
+                <PayMoneyCell p={p} gap={gap} acc={accDiff.get(p.num)} />
+                <PayWishCell p={p} why={why.get(p.num)} />
                 {/* 지급예정일: 관리팀은 승인요청이 올라오면 날짜만 따로 저장할 수 있고(희망일이 미리 들어가 있다), 승인하면 칸의 날짜가 함께 저장된다.
                     승인 뒤에도 고친다. 다른 사람은 보기만 한다. 칸 하나를 승인 폼(adm-번호)에 묶어 「저장」과 「승인」이 같은 날짜를 보낸다 */}
                 <td className="due" data-l="지급예정일">
@@ -175,12 +168,12 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                     </ActionForm>
                   ) : showDate(p.due_date)}
                 </td>
-                <td data-l="등록자">{p.writer_name ?? p.pay_wirteid}</td>
+                <PayWriterCell p={p} />
                 {/* 결재 단추는 옛 화면처럼 각 단계 칸 안에 작게 둔다 (누구 결재인지는 칸 머리가 말해 준다) */}
-                <td className="c step m-step m-first" data-l="팀장"><Step v={p.REQ_MANAGER} p={p} step="leader" />
+                <td className="c step m-step m-first" data-l="팀장"><Step p={p} step="leader" />
                   <PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["leaderApprove", "leaderReject"]} /></td>
-                <td className="c step m-step" data-l="관리팀"><Step v={p.REQ_ADMIN} p={p} step="admin" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["adminApprove", "adminReject"]} approveFormId={`adm-${p.num}`} /></td>
-                <td className="c step m-step" data-l="대표"><Step v={p.REQ_CEO} p={p} step="ceo" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["ceoApprove", "ceoReset"]} /></td>
+                <td className="c step m-step" data-l="관리팀"><Step p={p} step="admin" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["adminApprove", "adminReject"]} approveFormId={`adm-${p.num}`} /></td>
+                <td className="c step m-step" data-l="대표"><Step p={p} step="ceo" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["ceoApprove", "ceoReset"]} /></td>
                 <td className="c m-del"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["delete"]} /></td>
               </tr>
               );

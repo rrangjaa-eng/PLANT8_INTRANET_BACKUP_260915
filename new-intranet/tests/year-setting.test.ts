@@ -58,8 +58,10 @@ describe("세금 구분은 이름이 아니라 번호로 이어진다 (G1-04)", 
     expect(next[1]).toEqual({ id: "n:부가세", name: "계산서", mode: "add", formula: "반올림(공급가 * 10%)", was: ["부가세"] });
     expect(findRule(next, "부가세").name).toBe("계산서");
     expect(findRule(next, "가짜").mode).toBe("none");
-    // 이름만 바뀌면 바꾸기 전 금액을 적어 둘 필요가 없다
-    expect(taxCalcChanged(cur, next)).toBe(false);
+    // 이름만 바뀌면 바꾸기 전 금액을 적어 둘 필요가 없다 (페이먼트에 적힌 이름 기준)
+    expect(taxCalcChanged(cur, next, ["부가세", "사업소득", "없음", ""])).toBe(false);
+    // 어떤 이름이 쓰였는지 모르면 새 이름 「계산서」로 적힌 옛 페이먼트도 있을 수 있다고 본다(계산이 없음 → 부가세로 바뀜)
+    expect(taxCalcChanged(cur, next)).toBe(true);
   });
   it("지운 구분은 고를 수 없게 남기고, 그 이름으로 저장된 페이먼트는 지우기 전 식을 쓴다", () => {
     const next = mergeTaxRules(cur, taxInputsOf([{ id: "n:없음", name: "없음", mode: "none" }, { id: "n:부가세", name: "부가세", mode: "add", formula: "반올림(공급가 * 10%)" }])!);
@@ -78,6 +80,43 @@ describe("세금 구분은 이름이 아니라 번호로 이어진다 (G1-04)", 
   it("식을 바꾸면 계산이 바뀐 것으로 본다", () => {
     const next = mergeTaxRules(cur, taxInputsOf(cur.map((r) => (r.name === "사업소득" ? { ...r, formula: "공급가 * 0.912" } : r)))!);
     expect(taxCalcChanged(cur, next)).toBe(true);
+  });
+  it("이름을 바꾸고 같은 저장에서 옛 이름으로 새 구분을 만들면 계산이 바뀐 것으로 본다 (K3-08)", () => {
+    const vat: TaxRule[] = [{ id: "t1", name: "부가세", mode: "add", formula: "반올림(공급가 * 10%)" }];
+    const next = mergeTaxRules(vat, taxInputsOf([{ id: "t1", name: "부가세(10%)", mode: "add", formula: "반올림(공급가 * 10%)" }, { id: "", name: "부가세", mode: "add", formula: "반올림(공급가 * 5%)" }])!);
+    // 옛 「부가세」 페이먼트(공급가 1,000,000)는 이제 5% 식으로 계산된다
+    expect(taxCalcBy(vat, "부가세", 1_000_000).pay).toBe(1_100_000);
+    expect(taxCalcBy(next, "부가세", 1_000_000).pay).toBe(1_050_000);
+    expect(taxCalcChanged(vat, next)).toBe(true);
+  });
+  it("처음 설치 때 표에만 있던 이름으로 새 구분을 만들면 계산이 바뀐 것으로 본다 (K3-08)", () => {
+    const cur: TaxRule[] = [{ id: "t1", name: "없음", mode: "none", formula: "" }];
+    // 설정엔 없지만 「기타소득」으로 적힌 옛 페이먼트는 처음 표의 식(0.78)으로 계산되고 있었다
+    const next = mergeTaxRules(cur, taxInputsOf([{ id: "t1", name: "없음", mode: "none" }, { id: "", name: "기타소득", mode: "pay", formula: "공급가 * 0.9" }])!);
+    expect(taxCalcChanged(cur, next)).toBe(true);
+    // 같은 식으로 만들면 계산은 그대로다
+    const same = mergeTaxRules(cur, taxInputsOf([{ id: "t1", name: "없음", mode: "none" }, { id: "", name: "기타소득", mode: "pay", formula: "공급가 * 0.78" }])!);
+    expect(taxCalcChanged(cur, same)).toBe(false);
+  });
+  it("어떤 이름이든 계산 결과가 달라지면 바뀐 것으로 본다 (성질 시험, K3-08)", () => {
+    const pool: TaxRule[] = [
+      { id: "a", name: "가", mode: "add", formula: "공급가 * 0.1" },
+      { id: "b", name: "나", mode: "pay", formula: "공급가 * 0.967", was: ["다"] },
+      { id: "c", name: "라", mode: "none", formula: "" },
+    ];
+    const edits: { id: string; name: string; mode: "add" | "pay" | "none"; formula: string }[][] = [
+      [{ id: "a", name: "다", mode: "add", formula: "공급가 * 0.1" }, { id: "b", name: "나", mode: "pay", formula: "공급가 * 0.967" }, { id: "c", name: "라", mode: "none", formula: "" }],
+      [{ id: "a", name: "가", mode: "add", formula: "공급가 * 0.1" }, { id: "", name: "다", mode: "add", formula: "공급가 * 0.2" }],
+      [{ id: "b", name: "가", mode: "pay", formula: "공급가 * 0.967" }, { id: "", name: "나", mode: "pay", formula: "공급가 * 0.967" }],
+      [{ id: "a", name: "가2", mode: "add", formula: "공급가 * 0.1" }, { id: "b", name: "나", mode: "pay", formula: "공급가 * 0.967" }, { id: "c", name: "라", mode: "none", formula: "" }],
+      [{ id: "c", name: "원천징수세액(당사자)", mode: "none", formula: "" }],
+    ];
+    const names = ["가", "나", "다", "라", "가2", "없음", "부가세", "기타소득", "원천징수세액(당사자)", "없는이름"];
+    for (const e of edits) {
+      const next = mergeTaxRules(pool, taxInputsOf(e)!);
+      const differs = names.some((n) => taxCalcBy(pool, n, 1_234_567).pay !== taxCalcBy(next, n, 1_234_567).pay);
+      expect(taxCalcChanged(pool, next), JSON.stringify(e)).toBe(differs);
+    }
   });
   it("세금 구분 빈 값은 한 곳에서 「없음」으로 읽는다 (G2-05)", () => {
     for (const v of ["", "  ", null, undefined]) expect(taxNameOf(v)).toBe("없음");
@@ -192,6 +231,22 @@ describe("세금 식을 바꾸기 전 금액 적어 두기 (로컬 DB, S-02)", (
     // 줄의 실행가가 바뀌면 적어 둔 값은 쓰지 않는다
     expect(frozenPayOf((await frozenCalcs([pay])).get(pay), 1_200_000)).toBeNull();
     await dropFrozenCalc(pay);
+    expect((await frozenCalcs([pay])).get(pay)).toBeUndefined();
+  });
+  it("묶인 줄이 하나라도 지워진 페이먼트: 목록 합계 없음·적어 두기 안 함 (K3-10, 목록과 같은 규칙)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { listPayments } = await import("@/lib/repo/payments");
+    const pro = await newProject(`${TAG} 지운 줄`, "2026.05.01");
+    const a = await newLine(pro, 300_000);
+    const b = await newLine(pro, 700_000);
+    // 같은 번호가 두 번 적힌 옛 자료도 한 번만 더한다
+    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, tax, pay_wirteid) VALUES (?, ?, ?, '1000000', '사업', ?)", [pro, `${a}, ${b},${a}`, TAG, admin.neo_id])).insertId;
+    made.pays.push(pay);
+    const sumOf = async () => (await listPayments({ gyear: "all", search: String(pay) }, admin, 0, 1000)).list.find((p) => p.num === pay)?.exec_sum;
+    expect(await sumOf()).toBe(1_000_000);
+    await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [b]);
+    expect(await sumOf()).toBeNull();
+    await freezePayCalcs([{ name: "사업", mode: "pay", formula: "공급가 * 0.967" }]);
     expect((await frozenCalcs([pay])).get(pay)).toBeUndefined();
   });
   it("설정 저장과 한 트랜잭션: 설정 저장이 실패하면 적어 둔 금액도 남지 않는다 (G6-01)", async (ctx) => {
@@ -333,11 +388,11 @@ describe("결재란 이름 (로컬 DB, R-03 → 2026-12-17 G5-07)", () => {
     const pro = await newProject(`${TAG} 결재란`, "2026.05.01");
     const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '0', ?, '1000', ?, 'Y', 'Y', 'Y')", [pro, TAG, admin.neo_id])).insertId;
     made.pays.push(pay);
-    expect(await signers(pay, { admin: true, ceo: true })).toEqual({ admin: OLD_INTRANET_SIGN, ceo: OLD_INTRANET_SIGN });
-    expect(await signers(pay)).toEqual({ admin: "", ceo: "" });
+    expect(await signers(pay, { admin: true, ceo: true })).toEqual({ leader: "", admin: OLD_INTRANET_SIGN, ceo: OLD_INTRANET_SIGN });
+    expect(await signers(pay)).toEqual({ leader: "", admin: "", ceo: "" });
     // 결재 기록에 실제 승인자가 있으면 그 이름
     await exec("INSERT INTO app_approval_log (target, target_num, pro_num, action, actor_id, actor_name, reason, created_at) VALUES ('payment', ?, ?, 'adminApprove', ?, ?, '', NOW())", [pay, pro, admin.neo_id, admin.neo_name]);
-    expect(await signers(pay, { admin: true, ceo: true })).toEqual({ admin: admin.neo_name, ceo: OLD_INTRANET_SIGN });
+    expect(await signers(pay, { admin: true, ceo: true })).toEqual({ leader: "", admin: admin.neo_name, ceo: OLD_INTRANET_SIGN });
     await exec("DELETE FROM app_approval_log WHERE target = 'payment' AND target_num = ?", [pay]);
   });
 });

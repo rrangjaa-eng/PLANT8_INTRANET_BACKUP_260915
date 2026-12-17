@@ -1,6 +1,9 @@
 "use client";
 import { useState } from "react";
 import { amountInput, tidyAmount, typedAmount, fmtAmount } from "@/lib/money";
+import { previewAmounts } from "@/lib/rules";
+
+export { previewAmounts };
 
 const init = (v: number | null | undefined, blank = "") => (v === null || v === undefined ? blank : fmtAmount(v));
 
@@ -11,9 +14,8 @@ const init = (v: number | null | undefined, blank = "") => (v === null || v === 
 export const onDigits = (set: (s: string) => void, neg = false) => (e: React.ChangeEvent<HTMLInputElement>) => set(tidyAmount(e.target.value, neg));
 export const DIGITS = amountInput(false);
 export const MINUS = amountInput(true);
-/** 미리보기 계산용: 읽을 수 없는 글자가 있으면 0으로 본다(저장은 막힌다) */
+/** 입력 칸 글자를 숫자로(읽을 수 없으면 0, 저장은 서버가 막는다). 조정 줄 자동 표시처럼 화면에서 부호만 볼 때 쓴다 */
 export const typed = (s: string, neg = false) => typedAmount(s, neg) || 0;
-const n = typed;
 
 /**
  * 단가·수량·일수·실행가 입력과 견적가·차익 미리보기. 저장 때는 서버가 다시 계산한다.
@@ -30,8 +32,7 @@ export function AmountFields(props: {
   const [qty, setQty] = useState(v ? init(v.qty) : "1");
   const [days, setDays] = useState(v ? init(v.days) : "1");
   const [exe, setExe] = useState(v ? init(v.execute) : "");
-  const expect = n(price, true) * n(qty) * n(days);
-  const benefit = expect - n(exe, true);
+  const { expect, benefit } = previewAmounts({ price, qty, days, execute: exe });
   const req = !props.optional;
   const cells = [
     { label: "단가", el: <input className="num" name="price" value={price} onChange={onDigits(setPrice, true)} size={11} required={req} {...MINUS} aria-label={props.bare ? "단가" : undefined} /> },

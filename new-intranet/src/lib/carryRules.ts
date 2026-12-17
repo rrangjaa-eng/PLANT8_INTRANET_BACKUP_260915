@@ -13,7 +13,9 @@ export const CARRY_FROM = 2026;
 
 import { leadingAmount, signedAmount } from "./money";
 import { splitCode } from "./projectCode";
-import { yearInRange } from "./dates";
+import { yearInRange, yearOfDate, yearOfDateSql } from "./dates";
+
+export { yearOfDate };
 
 
 export type RawInvoice = { money: string; date: string };
@@ -26,15 +28,8 @@ export type Invoice = { amount: number; date: string; year: number | null };
 export const carryReleased = (toYear: number | null | undefined, eventYear: number | null | undefined): boolean =>
   !!(toYear && eventYear && toYear <= eventYear);
 /** carryReleased 의 SQL 판. toYear·edate 는 칸 식(예: "x.to_year", "p.project_edate") */
-export const carryReleasedSql = (toYear: string, edate: string) => `(${toYear} IS NOT NULL AND ${toYear} > 0 AND NULLIF(YEAR(${edate}), 0) >= ${toYear})`;
+export const carryReleasedSql = (toYear: string, edate: string) => `(${toYear} IS NOT NULL AND ${toYear} > 0 AND ${yearOfDateSql(edate)} >= ${toYear})`;
 
-/** 발행일의 해. 날짜로 읽을 수 없으면 null */
-export function yearOfDate(v: string | null | undefined): number | null {
-  const m = String(v ?? "").trim().match(/^(\d{4})[./-]\d{1,2}[./-]\d{1,2}/);
-  if (!m) return null;
-  const y = Number(m[1]);
-  return yearInRange(y) ? y : null;
-}
 
 /**
  * 이월을 빼고 본 프로젝트의 해: 행사 시작일의 해, 없으면 번호 앞 두 자리의 해([26057] → 2026).
@@ -48,7 +43,7 @@ export function baseYearOf(edate: string | null | undefined, name: string | null
 }
 
 /** 이월할 수 있는 해인가: 이월은 CARRY_FROM 해의 프로젝트부터 쓴다 (이월 단추·이월 확정·이월 후보 화면이 함께 쓴다) */
-export const carryAllowed = (year: number | null | undefined): year is number => !!year && year >= CARRY_FROM;
+export const carryAllowed = (year: number | null | undefined): year is number => !!year && year >= CARRY_FROM && yearInRange(year + 1);
 
 /** 이월 되돌리기: 두 해 이상 넘긴 프로젝트는 한 해씩 되돌린다. null 이면 이월을 지운다(행사한 해로 돌아감) */
 export const carryUndoTo = (toYear: number, eventYear: number | null): number | null =>
@@ -58,11 +53,18 @@ export const toInvoices = (raw: RawInvoice[]): Invoice[] =>
   raw.map((r) => ({ amount: leadingAmount(r.money), date: r.date.trim(), year: yearOfDate(r.date) })).filter((i) => i.amount !== 0);
 
 /**
- * 선수금: 이월된 프로젝트에서 이월된 해(toYear)보다 앞서 발행한 계산서의 합.
- * 발행일이 없는 계산서는 행사한 해(eventYear)에 발행한 것으로 본다.
+ * 계산서 줄마다 선수금인가: 이월된 프로젝트에서 이월된 해(toYear)보다 앞서 발행한 줄. 금액이 0인 줄은 아니다.
+ * 발행일이 없는 줄은 행사한 해(eventYear)에 발행한 것으로 본다. 결과는 raw 와 같은 순서·길이다.
+ * 계산서 칸의 「선수금」 표시(components/InvoiceRows)와 선수금 합(advanceOf)이 이 판단 하나를 쓴다(K3-12).
  */
+export function advanceFlags(raw: RawInvoice[], toYear: number, eventYear: number | null): boolean[] {
+  return raw.map((r) => leadingAmount(r.money) !== 0 && (yearOfDate(r.date) ?? eventYear ?? toYear) < toYear);
+}
+
+/** 선수금: 이월된 프로젝트에서 이월된 해(toYear)보다 앞서 발행한 계산서의 합 = advanceFlags 가 참인 줄의 금액 합 */
 export function advanceOf(raw: RawInvoice[], toYear: number, eventYear: number | null): number {
-  return toInvoices(raw).reduce((s, i) => ((i.year ?? eventYear ?? toYear) < toYear ? s + i.amount : s), 0);
+  const flags = advanceFlags(raw, toYear, eventYear);
+  return raw.reduce((s, r, i) => (flags[i] ? s + leadingAmount(r.money) : s), 0);
 }
 
 /**
@@ -73,12 +75,24 @@ export function issuedThrough(raw: RawInvoice[], year: number, eventYear: number
   return toInvoices(raw).reduce((s, i) => ((i.year ?? eventYear ?? year) <= year ? s + i.amount : s), 0);
 }
 
-/** 이월 후보인 까닭: 계산서 합계가 견적금액보다 적다 */
-export function carryReason(expect: number, invoiceTotal: number): "" | "계산서 미발행" | "계산서 일부 미발행" {
-  if (expect <= 0 || invoiceTotal >= expect) return "";
-  return invoiceTotal <= 0 ? "계산서 미발행" : "계산서 일부 미발행";
-}
+export type CarryGap = {
+  /** 그 해 말까지 발행한 계산서 합 (해를 모르면 전체) */
+  issued: number;
+  /** 견적금액 − 발행한 금액 (음수면 더 발행) */
+  left: number;
+  reason: "" | "계산서 미발행" | "계산서 일부 미발행";
+};
 
+/**
+ * 계산서 덜 발행된 금액과 그 까닭. 프로젝트 수정 화면의 「미발행」과 이월 후보 화면의 「남음·이월 사유」가 이 함수 하나를 쓴다(K1-04).
+ * 기준(사용자 결정 2026-12-17): 그 해(year, 이월됐으면 이월된 해) 말까지 발행한 계산서만 센다. 해를 모르는 프로젝트는 전체를 센다.
+ * 견적금액에서 계산서 합계를 직접 빼지 않는다(tests/no-bypass.test.ts 가 막는다).
+ */
+export function carryGap(expect: number, raw: RawInvoice[], year: number | null, eventYear: number | null): CarryGap {
+  const issued = year === null ? toInvoices(raw).reduce((s, i) => s + i.amount, 0) : issuedThrough(raw, year, eventYear);
+  const reason = expect <= 0 || issued >= expect ? "" : issued <= 0 ? "계산서 미발행" : "계산서 일부 미발행";
+  return { issued, left: expect - issued, reason };
+}
 
 export type LedgerReason = { label: string; detail: string };
 export type LedgerCalc = {

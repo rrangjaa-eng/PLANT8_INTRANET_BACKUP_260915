@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
-import { nowKst } from "@/lib/db";
-import { showStamp, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
+import { kstYear, showStamp, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
 import { getSettings } from "@/lib/settings";
 import { smtpConfig } from "@/lib/mail";
 import { isMailPort, MAIL_PORTS, TEAM_RENAME_WAIT } from "@/lib/settingsRules";
@@ -38,8 +37,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const me = await requireAdminTeam();
   const q = sp(await searchParams);
   const st = await getSettings();
-  const kst = nowKst();
-  const thisYear = Number(kst.slice(0, 4));
+  const thisYear = kstYear();
   const [years, counts, mailLog, renameOpen] = await Promise.all([
     projectYears(thisYear),
     memberCountBySubteam(),

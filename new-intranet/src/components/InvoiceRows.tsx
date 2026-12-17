@@ -6,8 +6,12 @@ import { useState } from "react";
  * 계산서 발행 줄. 옛 화면처럼 「추가」로 줄을 늘린다. 금액·발행일을 모두 비운 줄은 저장하지 않는다.
  * 금액 칸은 옛 자료처럼 숫자 뒤에 메모를 붙일 수 있다: 22,629,017(카결 28,999,000). 합계에는 맨 앞 숫자만 들어간다.
  */
-export function InvoiceRows({ rows, advanceBefore }: { rows: { money: string; date: string; raw?: string }[]; /** 이월된 해: 이 해보다 앞서 발행한 줄에 「선수금」을 붙인다 */ advanceBefore?: number }) {
-  const isAdvance = (i: number) => !!advanceBefore && !!rows[i]?.money && /^\d{4}-/.test(rows[i]?.date ?? "") && Number(rows[i].date.slice(0, 4)) < advanceBefore;
+export function InvoiceRows({ rows, advance = [] }: {
+  rows: { money: string; date: string; raw?: string }[];
+  /** 줄마다 「선수금」인가 (rows 와 같은 순서). 판단은 서버가 carryRules.advanceFlags 로 한다. 이 부품은 연도를 읽지 않는다(K3-12) */
+  advance?: boolean[];
+}) {
+  const isAdvance = (i: number) => !!advance[i];
   const [n, setN] = useState(Math.max(3, rows.length + 1));
   return (
     <>

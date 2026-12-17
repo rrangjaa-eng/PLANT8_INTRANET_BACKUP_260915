@@ -1,4 +1,5 @@
 import { CODE_SQL } from "../projectCode";
+import { yearOfDateSql } from "../dates";
 
 /*
  * 파일 이름과 달리 새 표(app_*)의 정의는 여기 없다(정의는 sql/ 폴더, 적용은 lib/schema.ts).
@@ -12,8 +13,14 @@ import { CODE_SQL } from "../projectCode";
  */
 export const yearSql = (a: string) => `COALESCE((SELECT cy.to_year FROM app_project_carry cy WHERE cy.pro_num = ${a}pro_num), ${baseYearSql(a)})`;
 
-/** 이월을 빼고 본 프로젝트의 해: 행사 시작일의 해, 없으면 번호 앞 두 자리의 해. (JS 쪽 같은 규칙: carryRules.baseYearOf) */
-export const baseYearSql = (a: string) =>
-  `COALESCE(NULLIF(YEAR(${a}project_edate), 0),
-    CASE WHEN TRIM(${a}project_name) REGEXP ${CODE_SQL} THEN 2000 + CAST(SUBSTRING(TRIM(${a}project_name), 2, 2) AS UNSIGNED) END)`;
+/**
+ * 이월을 빼고 본 프로젝트의 해: 행사 시작일의 해(범위 안일 때만), 없으면 번호 앞 두 자리의 해.
+ * JS 쪽 같은 규칙: carryRules.baseYearOf. 날짜의 해는 dates.yearOfDateSql, 번호 앞 빈칸은 탭까지 지운다(JS \s 와 같게).
+ * 두 판이 같은 답인지 tests/money-pairs.test.ts 가 DB의 모든 프로젝트와 끝값(1985·1999·2100·탭)으로 본다 (K3-15)
+ */
+export const baseYearSql = (a: string) => {
+  const name = `REGEXP_REPLACE(${a}project_name, '^[[:space:]]+', '')`;
+  return `COALESCE(${yearOfDateSql(`${a}project_edate`)},
+    CASE WHEN ${name} REGEXP ${CODE_SQL} THEN 2000 + CAST(SUBSTRING(${name}, 2, 2) AS UNSIGNED) END)`;
+};
 

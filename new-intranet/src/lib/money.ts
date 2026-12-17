@@ -70,8 +70,11 @@ export function readAmount(raw: unknown): number | null {
  */
 export const toInt = (v: unknown): number => storedAmount(v) ?? 0;
 
-/** 저장된 금액 읽기 (toInt·won·sqlMoney 의 공통 규칙). 읽을 수 없으면 null */
-function storedAmount(v: unknown): number | null {
+/**
+ * 저장된 금액 읽기 (toInt·won·sqlMoney 의 공통 규칙). 읽을 수 없으면 null.
+ * 저장된 값은 늘 이 함수(서버)로 읽어 숫자로 넘긴다. 입력 칸용 읽기(typedAmount)는 「원」「₩」·뒤 메모가 붙은 옛 글자를 못 읽는다(2026-12-17 K3-09).
+ */
+export function storedAmount(v: unknown): number | null {
   if (typeof v === "number") return Number.isFinite(v) ? Math.trunc(v) : null;
   const hit = /-?\d+/.exec(String(v ?? "").replace(/[,\s]/g, ""));
   if (!hit) return null;
@@ -109,5 +112,9 @@ export const MAX_QUOTATION = 9_999_999_999;
 export const MAX_LINE = 9_999_999_999;
 /** 회계 원장 한 칸: app_ledger bigint 안에서 1조 미만으로 받는다 */
 export const MAX_LEDGER = 999_999_999_999;
+/** 계산서 금액 한 줄과 합계: fone_project.invoice_price int */
+export const MAX_INVOICE = 2_147_483_647;
+/** 법인카드 사용 금액 한 줄: CARD_USED.used_money int */
+export const MAX_CARD = 2_147_483_647;
 /** 그 밖의 금액(지급 금액·공급가·세액·계산식 결과): bigint 이고, 화면 숫자 계산이 정확한 범위(약 9천조) 안 */
 export const MAX_BIG = 999_999_999_999_999;

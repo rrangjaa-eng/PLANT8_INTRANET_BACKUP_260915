@@ -8,6 +8,21 @@ export type Ymd = { y: number; m: number; d: number };
 export const YEAR_MIN = 1990;
 export const YEAR_MAX = 2100;
 export const yearInRange = (y: number) => Number.isInteger(y) && y >= YEAR_MIN && y <= YEAR_MAX;
+/**
+ * 날짜 글자의 해: 앞에 「YYYY.M.D」(점·줄표·빗금) 꼴이 있고 해가 범위 안일 때만. 아니면 null.
+ * 계산서 발행일·행사 시작일·카드 사용일의 해를 읽는 곳은 모두 이것(JS) 또는 yearOfDateSql(SQL)을 쓴다 (짝 시험 tests/money-pairs.test.ts)
+ */
+export function yearOfDate(v: string | null | undefined): number | null {
+  const m = String(v ?? "").trim().match(/^(\d{4})[./-]\d{1,2}[./-]\d{1,2}/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  return yearInRange(y) ? y : null;
+}
+/** yearOfDate 의 SQL 판. col: 칸 식(글자 칸 또는 DATETIME 칸) */
+export const yearOfDateSql = (col: string) => {
+  const s = `REGEXP_REPLACE(CAST(${col} AS CHAR), '^[[:space:]]+', '')`;
+  return `(CASE WHEN ${s} REGEXP '^[0-9]{4}[./-][0-9]{1,2}[./-][0-9]{1,2}' AND CAST(LEFT(${s}, 4) AS UNSIGNED) BETWEEN ${YEAR_MIN} AND ${YEAR_MAX} THEN CAST(LEFT(${s}, 4) AS UNSIGNED) END)`;
+};
 /** 달력 칸(type=date)의 min·max: <input type="date" {...DATE_RANGE} /> */
 export const DATE_RANGE = { min: `${YEAR_MIN}-01-01`, max: `${YEAR_MAX}-12-31` } as const;
 

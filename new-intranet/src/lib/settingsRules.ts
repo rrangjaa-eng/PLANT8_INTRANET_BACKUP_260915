@@ -7,7 +7,7 @@ import { COMMON, MGMT_SUBTEAMS, MGMT_TEAM, nameKey, PLAN_TEAM, ROLE_ADMIN, ROLE_
 import { DEFAULT_PAY_DATE_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
 import { checkTaxRules, DEFAULT_TAX_RULES, findRule, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
 import { josa } from "./josa";
-import { YEAR_MAX, YEAR_MIN } from "./dates";
+import { YEAR_MAX, YEAR_MIN, yearInRange } from "./dates";
 import { logError } from "./log";
 
 /** 메일 서버 포트로 쓸 수 있는 값 (아무 포트로나 접속해 보는 데 쓰이지 않게) */
@@ -151,6 +151,16 @@ function taxRulesOf(raw: Record<string, string>): { rules: TaxRule[]; broken: st
   return checkTaxRules(list, false) ? { rules: DEFAULT_TAX_RULES, broken: "" } : { rules: list, broken: "" };
 }
 
+/**
+ * 세금 구분을 읽지 못한 동안 페이먼트를 저장하지 못하게 하는 안내 (K1-06, 2026-12-17 사용자 결정 「저장을 막는다」).
+ * 기본 세율로 셈한 금액이 그대로 저장되면 나중에 설정을 고쳐도 그 금액은 남는다. 서버(저장)와 화면(단추)이 이 한 곳을 쓴다.
+ * "" = 막지 않음.
+ */
+export function taxSaveBlock(st: Pick<Settings, "taxRulesBroken">): string {
+  if (!st.taxRulesBroken) return "";
+  return `시스템 설정의 세금 구분을 읽지 못해(${st.taxRulesBroken}) 지금은 페이먼트를 저장할 수 없습니다. 관리팀에 「시스템 설정 → 페이먼트」를 확인해 다시 저장해 달라고 알려 주세요.`;
+}
+
 /** DB에 저장된 글자 값 → 설정. 없거나 읽을 수 없는 값은 기본값(화면이 깨지지 않게). */
 export function parseSettings(raw: Record<string, string>): Settings {
   const d = DEFAULTS;
@@ -237,9 +247,10 @@ export function yearList(s: Pick<Settings, "yearFrom" | "yearTo">, thisYear: num
   const from = Math.min(s.yearFrom ?? thisYear, thisYear);
   const to = Math.max(s.yearTo ?? thisYear + 1, thisYear);
   const set = new Set<number>(Array.from({ length: to - from + 1 }, (_, i) => from + i));
-  for (const y of dataYears) if (Number.isInteger(y) && y >= 2000 && y <= 2100 && (y > to || (y < from && s.yearFrom === null))) set.add(y);
+  // 받아들이는 해의 범위는 dates.ts 한 곳(YEAR_MIN~YEAR_MAX). 날짜 읽기·달력 칸과 같다 (K3-15: 예전엔 여기만 2000~2100)
+  for (const y of dataYears) if (yearInRange(y) && (y > to || (y < from && s.yearFrom === null))) set.add(y);
   const p = Number(picked);
-  if (picked !== null && picked !== undefined && /^\d{4}$/.test(String(picked)) && p >= 2000 && p <= 2100) set.add(p);
+  if (picked !== null && picked !== undefined && /^\d{4}$/.test(String(picked)) && yearInRange(p)) set.add(p);
   return [...set].sort((a, b) => a - b).map(String);
 }
 
