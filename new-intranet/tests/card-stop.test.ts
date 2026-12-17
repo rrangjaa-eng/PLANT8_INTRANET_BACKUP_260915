@@ -3,8 +3,7 @@
  * 로컬 DB(옛 덤프를 올린 MySQL)에 닿지 않으면 건너뛴다. 만든 자료는 끝에 지운다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 
 import { exec, one, pool } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
@@ -15,13 +14,9 @@ let up = false;
 let id = 0;
 let useId = 0;
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    await applySchema(pool());
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
+  await applySchema(pool());
 });
 afterAll(async () => {
   if (up) {

@@ -5,9 +5,8 @@
  *  - 반려 메일을 꺼 두면 메일 기록(「안 보냄」)도 남기지 않는다
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dbUp } from "./dbUp";
 import { reqCut } from "./cutover-req";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 import { exec, one } from "@/lib/db";
 import { OLD_INTRANET_SIGN, signers } from "@/lib/repo/payments";
@@ -19,12 +18,8 @@ let up = false;
 let payNum = 0;
 let proNum = 0;
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
 });
 afterAll(async () => {
   if (!up) return;

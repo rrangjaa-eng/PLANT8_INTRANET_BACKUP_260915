@@ -63,6 +63,14 @@ export async function getCutover(db: Db = pool()): Promise<Cutover | null> {
 }
 
 /**
+ * 전환이 끝났는가(예전 인트라넷 자료를 더는 가져오지 않는가). 끝나기 전(병행 기간)에는 예전 인트라넷 자료가 15분마다 들어오고
+ * 전환 때 통째로 다시 덮이므로, 새 인트라넷에서만 바꾼 「옛 표에 글자로 적힌 값」(팀 이름 등)은 옛 값으로 되돌아온다.
+ */
+export async function cutoverDone(db: Db = pool()): Promise<boolean> {
+  return (await getCutover(db))?.status === "done";
+}
+
+/**
  * 상태 옮기기: 읽은 상태(from)일 때만 바꾼다. 그 사이 다른 곳이 상태를 바꿨으면 0을 돌려준다.
  * 다음 상태를 정하는 판단은 모두 읽은 값으로 코드에서 한다(UPDATE 안에서 다른 칸을 읽어 정하지 않는다).
  */

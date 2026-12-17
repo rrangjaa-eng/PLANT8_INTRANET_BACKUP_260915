@@ -1,9 +1,8 @@
 /**
  * 설정 빈칸 = 기본값 (G2-09), 팀 이름 바꾸기와 설정 저장은 한 트랜잭션 (G6-02). 로컬 DB가 없으면 건너뛴다. 만든 자료는 끝에 지운다.
  */
-import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 import { exec, one, pool } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { getSettings, saveSettings } from "@/lib/settings";
@@ -13,7 +12,7 @@ const actor = { neo_id: "__t_set", neo_name: "시험" };
 let up = false;
 let before: string | undefined;
 beforeAll(async () => {
-  up = await one("SELECT 1").then(() => true, () => false);
+  up = await dbUp();
   if (!up) return;
   await applySchema(pool());
   before = (await one<{ v: string }>("SELECT v FROM app_setting WHERE k = 'perAudit'"))?.v;

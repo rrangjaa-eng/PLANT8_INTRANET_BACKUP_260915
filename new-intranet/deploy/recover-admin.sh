@@ -21,7 +21,7 @@ read -r -s -p "한 번 더: " P2; echo
 [ "${#P1}" -ge 8 ] || { echo "비밀번호는 8자 이상으로 해 주세요. 바뀐 것은 없습니다."; exit 1; }
 
 gcloud config set project "$PROJECT_ID" >/dev/null
-DB_PASS="$(gcloud secrets versions access latest --secret=intranet-db-pass)"
+DB_PASS="$(gcloud secrets versions access latest --secret="$SECRET_DB_PASS")"
 PROXY="$(command -v cloud-sql-proxy || true)"
 if [ -z "$PROXY" ]; then
   curl -fsSL -o /tmp/cloud-sql-proxy https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.14.1/cloud-sql-proxy.linux.amd64

@@ -4,26 +4,23 @@
  * 2) 페이먼트의 지급 금액은 「공급가 ± 세액」에서 나오는 값이라 화면에서 따로 고치는 칸이 아니다(서버 payAmountProblem 과 같은 셈).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dbUp } from "./dbUp";
 import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 import { exec, one, pool } from "@/lib/db";
-import { updateCard } from "@/lib/repo/masters";
+import { cardUseCount, updateCard } from "@/lib/repo/masters";
 
 let up = false;
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
 });
 const made = { pros: [] as number[], cards: [] as number[] };
 afterAll(async () => {
   if (up) {
     for (const p of made.pros) {
       await exec("DELETE FROM CARD_USED WHERE event_num = ?", [p]);
+      await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [p]);
       await exec("DELETE FROM fone_project WHERE pro_num = ?", [p]);
     }
     for (const c of made.cards) await exec("DELETE FROM fone_card WHERE num = ?", [c]);
@@ -49,6 +46,21 @@ describe("카드번호 바꾸기 (로컬 DB)", () => {
     const gbn = async (p: number) => (await one<{ g: string }>("SELECT card_gbn g FROM CARD_USED WHERE event_num = ?", [p]))?.g;
     expect(await gbn(open)).toBe("9902");
     expect(await gbn(done)).toBe("9901");
+  });
+
+  it("K3-21: 「법카사용」 상태로만 적힌 옛 견적 줄·빈칸 붙은 번호도 같은 규칙으로 바꾸고, 건수 세기도 같은 비교를 쓴다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const r = await exec("INSERT INTO fone_project (project_name, confirm_admin, confirm_ceo) VALUES ('__t_card2', 'N', 'N')");
+    made.pros.push(r.insertId);
+    const card = await exec("INSERT INTO fone_card (card_num, card_name) VALUES ('9911', '__t카드2')");
+    made.cards.push(card.insertId);
+    await exec("INSERT INTO CARD_USED (card_gbn, event_num, used_money) VALUES ('\t9911', ?, 1000)", [r.insertId]);
+    // card_num 칸이 비고 상태만 「법카사용」인 옛 줄 (예전엔 card_num IS NOT NULL 만 보아 예전 번호로 남았다)
+    await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_company, pay_status, card_num) VALUES (?, '9911 ', '법카사용', NULL)", [r.insertId]);
+    expect(await cardUseCount("9911")).toBe(1);
+    expect(await updateCard(card.insertId, "__t카드2", "9912")).toEqual({ moved: 2, locked: 0 });
+    expect((await one<{ c: string }>("SELECT quo_company c FROM QUOTATION_LINE WHERE pro_num = ?", [r.insertId]))?.c).toBe("9912");
+    expect((await one<{ g: string }>("SELECT card_gbn g FROM CARD_USED WHERE event_num = ?", [r.insertId]))?.g).toBe("9912");
   });
 });
 

@@ -1,44 +1,132 @@
 /**
- * 전환 때 한 번: 옛 표에 섞여 저장된 값을 새 인트라넷이 쓰는 한 모양으로 맞춘다(12-17 사용자 결정 「전환 때 한 번 정리」).
- * - 승인 칸(fone_project.confirm_*, QUOTATION_PAYMENT.REQ_*): N·NULL·빈 글자·공백·소문자 → 'Y' 또는 'N' 두 값만.
+ * 전환 때 한 번: 옛 표에 섞여 저장된 값을 새 인트라넷이 쓰는 한 모양으로 맞춘다(12-17 사용자 결정 「전환 때 한 번 정리」,
+ * 같은 날 K5-02 결정으로 범위를 「옛 값 모양이 여러 벌인 칸 전부」로 넓힘).
+ * - 승인 칸(fone_project.confirm_*·po_gbn, QUOTATION_PAYMENT.REQ_*): N·NULL·빈 글자·공백·소문자 → 'Y' 또는 'N' 두 값만.
  *   판단은 flags.yesSql 과 같다(읽는 규칙과 정리 규칙이 어긋나지 않게).
- * - PAY_STATUS: Y·R 같은 상태 글자라 Y/N 으로 바꾸지 않는다. 앞뒤 공백과 소문자만 맞춘다(NULL 은 그대로).
- * - CARD_USED.gubun: 옛 이름(cards.KIND_ALIAS)을 지금 이름으로, 앞뒤 공백을 지운다.
+ * - PAY_STATUS: Y·R 같은 상태 글자라 Y/N 으로 바꾸지 않는다. 앞뒤 빈칸과 소문자만 맞춘다(NULL 은 그대로).
+ * - CARD_USED.gubun: 옛 이름(cardKinds.KIND_ALIAS)을 지금 이름으로, 앞뒤 빈칸을 지운다.
+ * - 견적 줄 상태(QUOTATION_LINE.pay_status): 빈 값·「페이먼트」 → 「페이먼트등록」(rules.lineStatusOf 와 같은 답). 법카 줄(card_num 있음)은 두고,
+ *   그 밖의 상태는 앞뒤 빈칸만 지운다.
+ * - 공통 칸(fone_project.common_project): roles.commonValue 로 「common」·「team」 둘 중 하나로.
+ * - 팀·결재 역할(fone_member.neo_subteam·neo_manager, fone_project.subteam, CARD_USED.neo_subteam): 앞뒤 빈칸을 지우고,
+ *   같은 팀(roles.sameName)이 설정 팀 목록에 있으면 그 글자로, 옛 「경영관리」 팀은 「관리팀」으로(roles.roleTeam), 결재 역할은 팀장 값 글자로.
+ * - 국(fone_member.neo_team, fone_project.team, CARD_USED.neo_team): 팀에서 계산한 값(roles.teamOfSubteam, 결정 161). 팀이 빈 줄은 두지 않는다.
+ * - 작성자·결재자 아이디 칸: 앞뒤 빈칸만 지운다(직원 표의 아이디는 로그인 열쇠라 건드리지 않는다).
+ * - 페이먼트의 줄 번호(QUOTATION_PAYMENT.quo_num): 「 12, 13 ,」 → 「12,13」 (rules.parseQuoNums 와 같은 답).
+ * 정리 뒤에도 읽는 규칙(yes·kindOf·lineStatusOf·isCommon·roleOf·parseQuoNums)의 답은 그대로다(tests/legacy-normalize.test.ts).
  * 전환 전(가져오기 중)에는 부르지 않는다: 옛 표 값을 바꾸면 가져오기가 「새 인트라넷에서 고친 줄」로 보고 예전 인트라넷 승인을 막는다.
  * 몇 번 불러도 같은 결과다(이미 맞는 줄은 건드리지 않는다).
  */
-import { exec, pool, type Db } from "./db";
+import { exec, pool, rows, type Db } from "./db";
 import { yesSql } from "./flags";
-import { KIND_ALIAS } from "./repo/cards";
+import { KIND_ALIAS } from "./cardKinds";
+import { teamNameSql } from "./roleSql";
+import { COMMON, ROLE_ADMIN, ROLE_CEO, roleTeam, sameName, teamName, teamOfSubteam, TEAM_ONLY } from "./roles";
+import { LINE_STATUS, parseQuoNums } from "./rules";
 
 export const YN_COLUMNS = {
-  fone_project: ["confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"],
+  fone_project: ["confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo", "po_gbn"],
   QUOTATION_PAYMENT: ["REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"],
 } as const;
 
-export type NormalizeResult = { yn: number; payStatus: number; cardKind: number };
+/** 팀 칸 [표, 팀 칸, 국 칸] */
+export const TEAM_COLUMNS = [
+  ["fone_member", "neo_subteam", "neo_team"],
+  ["fone_project", "subteam", "team"],
+  ["CARD_USED", "neo_subteam", "neo_team"],
+] as const;
+/** 아이디 칸 [표, 칸] (직원 표 neo_id 는 로그인 열쇠라 뺀다) */
+export const ID_COLUMNS = [
+  ["fone_project", "writeid"],
+  ["QUOTATION_PAYMENT", "pay_wirteid"],
+  ["QUOTATION_PAYMENT", "REQ_MANAGER_ID"],
+  ["QUOTATION_LINE", "writeID"],
+  ["CARD_USED", "writeID"],
+] as const;
+
+export type NormalizeResult = {
+  yn: number; payStatus: number; cardKind: number;
+  lineStatus: number; common: number; team: number; leader: number; dept: number; id: number; quoNum: number;
+};
 
 /** 한 칸을 Y/N 으로: 이미 정확히 'Y'·'N' 인 줄은 건드리지 않는다(BINARY: 'y' 도 고친다) */
 const ynSql = (table: string, col: string) =>
   `UPDATE \`${table}\` SET \`${col}\` = IF(${yesSql(`\`${col}\``)}, 'Y', 'N')
     WHERE \`${col}\` IS NULL OR BINARY \`${col}\` <> IF(${yesSql(`\`${col}\``)}, 'Y', 'N')`;
+/** 앞뒤 빈칸(JS trim 과 같은 글자)을 지운 값 */
+const trimmed = (col: string) => teamNameSql(`\`${col}\``);
 
-export async function normalizeLegacyValues(db: Db = pool()): Promise<NormalizeResult> {
+/** BINARY 로 읽은 값(Buffer)을 글자로 */
+const text = (v: string | Buffer) => (Buffer.isBuffer(v) ? v.toString("utf8") : String(v));
+
+/** 칸의 값마다 바꿀 값(to)을 JS 규칙으로 정해 BINARY 로 같은 줄만 바꾼다. 바꾼 줄 수 */
+async function remap(table: string, col: string, to: (v: string) => string, db: Db, extra = "1=1"): Promise<number> {
+  let n = 0;
+  const list = await rows<{ v: string | Buffer }>(`SELECT DISTINCT BINARY \`${col}\` v FROM \`${table}\` WHERE \`${col}\` IS NOT NULL AND ${extra}`, [], db);
+  for (const r of list) {
+    const from = text(r.v);
+    const next = to(from);
+    if (next !== from) n += (await exec(`UPDATE \`${table}\` SET \`${col}\` = ? WHERE BINARY \`${col}\` = BINARY ? AND ${extra}`, [next, from], db)).affectedRows;
+  }
+  return n;
+}
+
+export async function normalizeLegacyValues(db: Db = pool(), teams: readonly string[] = []): Promise<NormalizeResult> {
   let yn = 0;
   for (const [table, cols] of Object.entries(YN_COLUMNS))
     for (const col of cols) yn += (await exec(ynSql(table, col), [], db)).affectedRows;
 
-  const payStatus = (
-    await exec(
-      "UPDATE QUOTATION_PAYMENT SET PAY_STATUS = UPPER(TRIM(PAY_STATUS)) WHERE PAY_STATUS IS NOT NULL AND BINARY PAY_STATUS <> UPPER(TRIM(PAY_STATUS))",
-      [],
-      db,
-    )
-  ).affectedRows;
+  const payStatus = await remap("QUOTATION_PAYMENT", "PAY_STATUS", (v) => teamName(v).toUpperCase(), db);
 
-  let cardKind = (await exec("UPDATE CARD_USED SET gubun = TRIM(gubun) WHERE gubun IS NOT NULL AND BINARY gubun <> TRIM(gubun)", [], db)).affectedRows;
+  let cardKind = await remap("CARD_USED", "gubun", (v) => teamName(v), db);
   for (const [from, to] of Object.entries(KIND_ALIAS))
     cardKind += (await exec("UPDATE CARD_USED SET gubun = ? WHERE gubun = ?", [to, from], db)).affectedRows;
 
-  return { yn, payStatus, cardKind };
+  // 줄 상태: 법카 줄이 아닌 줄의 빈 값·「페이먼트」는 「페이먼트등록」, 나머지는 앞뒤 빈칸만
+  const lineStatus =
+    (await exec(
+      `UPDATE QUOTATION_LINE SET pay_status = ? WHERE card_num IS NULL AND (pay_status IS NULL OR ${trimmed("pay_status")} IN ('', '페이먼트'))`,
+      [LINE_STATUS.registered], db,
+    )).affectedRows + (await remap("QUOTATION_LINE", "pay_status", (v) => teamName(v), db));
+
+  // roles.commonValue 의 SQL 판(같은 답인지는 tests/legacy-normalize.test.ts 가 본다)
+  const common = (await exec(
+    `UPDATE fone_project SET common_project = IF(${teamNameSql("common_project")} = ?, ?, ?)
+      WHERE common_project IS NULL OR BINARY common_project <> IF(${teamNameSql("common_project")} = ?, ?, ?)`,
+    [COMMON, COMMON, TEAM_ONLY, COMMON, COMMON, TEAM_ONLY], db,
+  )).affectedRows;
+
+  // 팀: 설정에 같은 팀이 있으면 그 글자, 없으면 roleTeam(옛 「경영관리」→관리팀, 앞뒤 빈칸 지움)
+  const teamOf = (v: string) => {
+    const t = roleTeam(v);
+    return teams.find((x) => sameName(x, t)) ?? t;
+  };
+  let team = 0, dept = 0;
+  for (const [table, col, deptCol] of TEAM_COLUMNS) {
+    team += await remap(table, col, teamOf, db);
+    // 국은 팀에서 계산(팀이 빈 줄은 두지 않는다)
+    // DISTINCT BINARY: 대소문자만 다른 팀(설정에 없는 「brand」·「Brand」)도 따로 본다
+    const subs = await rows<{ s: string | Buffer }>(`SELECT DISTINCT BINARY \`${col}\` s FROM \`${table}\` WHERE ${trimmed(col)} <> ''`, [], db);
+    for (const r of subs.map((x) => ({ s: text(x.s) }))) {
+      const d = teamOfSubteam(r.s);
+      dept += (await exec(
+        `UPDATE \`${table}\` SET \`${deptCol}\` = ? WHERE BINARY \`${col}\` = BINARY ? AND (\`${deptCol}\` IS NULL OR BINARY \`${deptCol}\` <> BINARY ?)`,
+        [d, r.s, d], db,
+      )).affectedRows;
+    }
+  }
+  // 결재 역할: 앞뒤 빈칸을 지우고, 팀장 값(admin·ceo·팀 이름)과 같으면 그 글자로
+  const leader = await remap("fone_member", "neo_manager", (v) => {
+    const t = teamName(v);
+    if (!t) return t;
+    const k = [ROLE_ADMIN, ROLE_CEO].find((x) => sameName(x, t));
+    return k ?? teamOf(t);
+  }, db);
+
+  let id = 0;
+  for (const [table, col] of ID_COLUMNS) id += await remap(table, col, (v) => teamName(v), db);
+
+  const quoNum = await remap("QUOTATION_PAYMENT", "quo_num", (v) => parseQuoNums(v).join(","), db);
+
+  return { yn, payStatus, cardKind, lineStatus, common, team, leader, dept, id, quoNum };
 }

@@ -1,4 +1,5 @@
-import { isAdminTeam, isMgmt, teamOfSubteam, type Member } from "@/lib/roles";
+import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
+import { yes } from "@/lib/flags";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject } from "@/lib/rules";
@@ -37,8 +38,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const can = !p || canEditProject(me, p);
   // 팀 선택 칸: 지금 직원이 있는 팀만 (없는 팀을 골라 아무도 못 보는 프로젝트가 생기지 않게)
   const order = allSubteamsOf(await getSettings());
-  const teams = [...new Set([...active, p?.subteam ?? ""].filter(Boolean))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
-  const myTeam = p ? `${p.team ?? ""} · ${p.subteam ?? ""}` : `${teamOfSubteam(me.neo_subteam)} · ${me.neo_subteam ?? ""}`;
+  const teams = teamChoices(order, [...active, p?.subteam]);
+  const myTeam = `${deptLabel(p ? p.subteam : me.neo_subteam)} · ${teamName(p ? p.subteam : me.neo_subteam)}`;
   // 계산서 발행 칸의 합계·미발행과 이월 (경영관리만 본다. 이월 단추는 관리팀만)
   const [carry, sums] = p && mgmt ? await Promise.all([getCarry(p.pro_num), lineSums(p.pro_num)]) : [undefined, { expect: 0, execute: 0 }];
   // 프로젝트의 해는 목록과 같은 기준: 행사일이 없으면 번호 앞 두 자리의 해
@@ -72,7 +73,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <label>클라이언트 담당자<input name="client_name" defaultValue={p?.client_name ?? ""} maxLength={45} /></label>
         {mgmt ? (
           <label>담당 팀 *
-            <select name="subteam" defaultValue={p?.subteam ?? (teams.includes(me.neo_subteam ?? "") ? me.neo_subteam ?? "" : "")} required>
+            <select name="subteam" defaultValue={choiceOf(teams, p ? p.subteam : me.neo_subteam)} required>
               <option value="">선택</option>
               {teams.map((t) => <option key={t} value={t}>{teamOfSubteam(t)} · {t}</option>)}
             </select>
@@ -85,9 +86,9 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
           </label>
         )}
         <label>공개 범위
-          <select name="common_project" defaultValue={p?.common_project === "common" ? "common" : "team"}>
-            <option value="team">팀 프로젝트</option>
-            <option value="common">공통 프로젝트(모든 팀에 보임)</option>
+          <select name="common_project" defaultValue={commonValue(p?.common_project)}>
+            <option value={TEAM_ONLY}>팀 프로젝트</option>
+            <option value={COMMON}>공통 프로젝트(모든 팀에 보임)</option>
           </select>
         </label>
         {p && <label>프로젝트 번호<input value={code || "없음"} readOnly disabled /></label>}
@@ -102,7 +103,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적 금액<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
         <label>PO 여부
-          <select name="po_gbn" defaultValue={p?.po_gbn === "Y" ? "Y" : "N"}>
+          <select name="po_gbn" defaultValue={yes(p?.po_gbn) ? "Y" : "N"}>
             <option value="N">없음</option>
             <option value="Y">있음</option>
           </select>

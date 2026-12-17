@@ -3,8 +3,7 @@
  * 규칙은 그대로 시험하고, 로컬 DB가 있으면 실제 목록 건수로도 확인한다. DB에 닿지 않으면 건너뛴다.
  */
 import { beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 
 import { one } from "@/lib/db";
 import type { Member } from "@/lib/roles";
@@ -45,12 +44,8 @@ describe("검색어 다듬기", () => {
 
 let up = false;
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
 });
 const n = async (sql: string, params: unknown[] = []) => Number((await one<{ n: number }>(sql, params))?.n ?? 0);
 

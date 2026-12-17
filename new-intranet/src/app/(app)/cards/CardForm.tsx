@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { canSeeProject, isMgmt, type Member } from "@/lib/roles";
+import { canSeeProject, choiceOf, isMgmt, teamChoices, teamName, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { projectLocked } from "@/lib/rules";
@@ -37,9 +37,10 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
     }
   }
   const mgmt = isMgmt(me);
-  const teamNow = c?.neo_subteam ?? me.neo_subteam ?? "";
-  // 사용한 팀 칸: 시스템 설정의 팀 목록 차례대로, 그 밖에 직원이 있는 팀과 이 내역의 지금 팀
-  const teamOptions = [...new Set([...allSubteamsOf(await getSettings()), ...teams, teamNow].filter(Boolean))];
+  const teamNow = c ? c.neo_subteam : me.neo_subteam;
+  // 사용한 팀 칸: 시스템 설정의 팀 목록 차례대로, 그 밖에 직원이 있는 팀과 이 내역의 지금 팀(같은 팀은 한 번만, roles.teamChoices)
+  const order = allSubteamsOf(await getSettings());
+  const teamOptions = teamChoices(order, [...order, ...teams, teamNow]);
   const items = c
     ? [{ reason: c.used_reason ?? "", money: String(c.used_money ?? ""), remark: c.used_remark ?? "" }]
     : Array.from({ length: 5 }, () => ({ reason: "", money: "", remark: "" }));
@@ -67,13 +68,13 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
         </CardKind>
         {mgmt ? (
           <label>사용한 팀 *
-            <select name="neo_subteam" defaultValue={teamNow} required>
+            <select name="neo_subteam" defaultValue={choiceOf(teamOptions, teamNow)} required>
               <option value="">선택</option>
               {teamOptions.map((t) => <option key={t}>{t}</option>)}
             </select>
           </label>
         ) : (
-          <label>사용한 팀<input value={teamNow} readOnly disabled /></label>
+          <label>사용한 팀<input value={teamName(teamNow)} readOnly disabled /></label>
         )}
         <label>등록자<input value={(c?.writer ?? "").trim() || me.neo_name} readOnly disabled /></label>
         <fieldset className="wide">
