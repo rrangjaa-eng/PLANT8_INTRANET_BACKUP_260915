@@ -13,6 +13,24 @@ import type { Account } from "../bankAccount";
 import type { PoolConnection } from "mysql2/promise";
 
 /**
+ * 다른 자료가 가리키는 기준 자료(분류·클라이언트·카드)를 지우는 하나뿐인 방법 (다른 분야 I-05).
+ * 예전엔 「쓰는 곳 세기」와 지우기가 따로 돌아, 센 뒤 지우기 전에 누가 그 분류로 줄을 저장하면 없는 분류를 가리키는 줄이 남았다.
+ * 이제 지울 행을 FOR UPDATE 로 잠근 뒤 같은 연결로 다시 세고(why: 남은 곳이 있으면 안내 문구), 없을 때만 지운다.
+ * 저장 쪽(resolveCategory·holdCard·holdClient·insertCate2)은 같은 행을 FOR SHARE 로 잡으므로 둘 중 늦은 쪽이 먼저 끝난 쪽을 보고 멈춘다.
+ * 세기가 잠금을 얻은 뒤 커밋된 자료를 보도록 READ COMMITTED 로 연다. 돌려주는 값: 지웠으면 true, 그사이 이미 지워졌으면 false
+ */
+export type InUse = (c: Db) => Promise<string>;
+async function deleteUnused(lock: { sql: string; id: unknown }, why: InUse, del: (c: Db) => Promise<unknown>): Promise<boolean> {
+  return tx(async (c) => {
+    if (!(await one(`${lock.sql} FOR UPDATE`, [lock.id], c))) return false;
+    const note = await why(c);
+    if (note) throw new FormError(note);
+    await del(c);
+    return true;
+  }, undefined, { readCommitted: true });
+}
+
+/**
  * 잠긴 프로젝트(rules.projectLocked: 관리팀 또는 대표 승인)인지 보는 SQL 조각. key 는 프로젝트 번호 칸.
  * 업체 이름·카드 번호·분류 이름을 바꿀 때 승인된 줄을 건드리지 않는 조건을 셋 다 이것으로 맞춘다.
  */
@@ -66,6 +84,18 @@ export const insertClient = (name: string, id: string) =>
 export const clientByName = (name: string) =>
   one<Client>("SELECT * FROM fone_client WHERE REPLACE(partner_name, ' ', '') = ? ORDER BY num ASC LIMIT 1", [name.replace(/\s+/g, "")]);
 export const clientByCode = (code: string) => one<Client>("SELECT * FROM fone_client WHERE partner_id = ? ORDER BY num ASC LIMIT 1", [code]);
+/**
+ * 프로젝트를 저장하는 트랜잭션 안에서 고른 클라이언트 행을 FOR SHARE 로 잡고 지금 이름을 돌려준다(다른 분야 I-05).
+ * 저장이 끝날 때까지 클라이언트 지우기(deleteUnused)가 기다리고, 지우기가 먼저 끝났으면 저장을 멈춘다.
+ * 프로젝트의 client_kor 는 이 이름으로 적는다(화면 검사 때 읽은 이름이 그사이 바뀌어도 지금 이름으로).
+ * keep: 고치는 프로젝트에 이미 적혀 있던 코드(옛 자료에 남은 코드는 그대로 둘 수 있다). 없으면 fallback 이름을 쓴다
+ */
+export async function holdClient(code: string, c: Db, keep?: { code?: string | null; name?: string | null }): Promise<string> {
+  const hit = (await rows<{ partner_name: string | null }>("SELECT partner_name FROM fone_client WHERE partner_id = ? ORDER BY num ASC FOR SHARE", [code], c))[0];
+  if (hit) return hit.partner_name ?? "";
+  if (keep && (keep.code ?? "") === code) return keep.name ?? "";
+  throw new FormError("고른 클라이언트가 그사이 삭제되었습니다. 화면을 새로 불러와 다시 골라 주세요.");
+}
 /** 클라이언트 지문에 쓰는 칸 (수정 화면은 코드만 고치지만, 그사이 이름이 바뀐 것도 알린다) */
 export const CLIENT_VER = ["partner_name", "partner_id"];
 
@@ -85,9 +115,11 @@ export async function updateClient(num: number, seen: string, id: string): Promi
     return { moved: r.affectedRows, before: cur };
   });
 }
-export const clientProjectCount = async (code: string) =>
-  Number((await one<{ n: number }>("SELECT COUNT(*) n FROM fone_project WHERE client = ?", [code]))?.n ?? 0);
-export const deleteClient = (num: number) => exec("DELETE FROM fone_client WHERE num = ?", [num]);
+export const clientProjectCount = async (code: string, db: Db = pool()) =>
+  Number((await one<{ n: number }>("SELECT COUNT(*) n FROM fone_project WHERE client = ?", [code], db))?.n ?? 0);
+/** why: 아직 쓰는 곳이 있으면 안내 문구 (deleteUnused) */
+export const deleteClient = (num: number, why: InUse) =>
+  deleteUnused({ sql: "SELECT num FROM fone_client WHERE num = ?", id: num }, why, (c) => exec("DELETE FROM fone_client WHERE num = ?", [num], c));
 
 /* ───── 업체 fone_partners ───── */
 export type Partner = {
@@ -256,12 +288,23 @@ export async function updateCard(num: number, name: string, cardNum: string): Pr
     ], c);
   }, CARD_LOCK);
 }
-export const cardUseCount = async (cardNum: string) =>
-  Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM CARD_USED WHERE ${copyIsSql("card_gbn")}`, [teamName(cardNum)]))?.n ?? 0);
-export const deleteCard = (num: number) =>
-  tx(async (c) => {
+/**
+ * 카드 사용을 저장하는 트랜잭션 안에서 고른 카드 행을 FOR SHARE 로 잡는다(분류의 resolveCategory 와 같은 방식, 다른 분야 I-05).
+ * 저장이 끝날 때까지 카드 지우기(deleteUnused)가 기다리고, 지우기가 먼저 끝났으면 저장을 멈춘다.
+ * keep: 고치는 내역에 이미 적혀 있던 카드번호(옛 자료에 남은 번호는 그대로 둘 수 있다)
+ */
+export async function holdCard(cardNum: string, c: Db, keep?: string | null) {
+  const n = cardNum.trim();
+  const hit = await one<{ num: number }>("SELECT num FROM fone_card WHERE TRIM(card_num) = ? FOR SHARE", [n], c);
+  if (!hit && n !== (keep ?? "").trim()) throw new FormError("고른 카드가 그사이 삭제되었습니다. 화면을 새로 불러와 다른 카드를 골라 주세요.");
+}
+export const cardUseCount = async (cardNum: string, db: Db = pool()) =>
+  Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM CARD_USED WHERE ${copyIsSql("card_gbn")}`, [teamName(cardNum)], db))?.n ?? 0);
+/** why: 아직 쓰는 곳이 있으면 안내 문구 (deleteUnused) */
+export const deleteCard = (num: number, why: InUse) =>
+  deleteUnused({ sql: "SELECT num FROM fone_card WHERE num = ?", id: num }, why, async (c) => {
     await exec("DELETE FROM app_card_off WHERE card_id = ?", [num], c);
-    return exec("DELETE FROM fone_card WHERE num = ?", [num], c);
+    await exec("DELETE FROM fone_card WHERE num = ?", [num], c);
   });
 
 /* ───── 비용 분류 REPORT_CATEGORY1/2 ───── */
@@ -401,14 +444,18 @@ export const renameCate1 = (num: number, from: string, title: string) =>
     await exec("UPDATE REPORT_CATEGORY2 SET CATE_TIT = ? WHERE CATE_NUM = ?", [title, String(num)], c);
     return renameCopied(1, num, from, title, c);
   });
-export const cate2CountOf = async (cate1: number) =>
-  Number((await one<{ n: number }>("SELECT COUNT(*) n FROM REPORT_CATEGORY2 WHERE CATE_NUM = ?", [String(cate1)]))?.n ?? 0);
-const deleteCate = (level: 1 | 2, sql: string, num: number) =>
-  tx(async (c) => {
+export const cate2CountOf = async (cate1: number, db: Db = pool()) =>
+  Number((await one<{ n: number }>("SELECT COUNT(*) n FROM REPORT_CATEGORY2 WHERE CATE_NUM = ?", [String(cate1)], db))?.n ?? 0);
+const CATE_ROW = { 1: { table: "REPORT_CATEGORY1", key: "cate_num" }, 2: { table: "REPORT_CATEGORY2", key: "NUM" } } as const;
+/** why: 아직 쓰는 곳(소분류·줄·카드 내역)이 있으면 안내 문구 (deleteUnused) */
+const deleteCate = (level: 1 | 2, num: number, why: InUse) => {
+  const t = CATE_ROW[level];
+  return deleteUnused({ sql: `SELECT ${t.key} FROM ${t.table} WHERE ${t.key} = ?`, id: num }, why, async (c) => {
     await exec("DELETE FROM app_cate_off WHERE level = ? AND cate_id = ?", [level, num], c);
-    return exec(sql, [num], c);
+    await exec(`DELETE FROM ${t.table} WHERE ${t.key} = ?`, [num], c);
   });
-export const deleteCate1 = (num: number) => deleteCate(1, "DELETE FROM REPORT_CATEGORY1 WHERE cate_num = ?", num);
+};
+export const deleteCate1 = (num: number, why: InUse) => deleteCate(1, num, why);
 /**
  * 같은 대분류 안 소분류 이름 겹침 검사 하나 (카드번호와 같은 방식: 저장 전 안내 + 저장 트랜잭션 안에서 잠금을 잡고 한 번 더)
  */
@@ -422,36 +469,52 @@ async function assertCate2Free(cate1: number, title: string, exceptNum: number, 
 }
 export const insertCate2 = (c1: Cate1, title: string, align: number) =>
   tx(async (c) => {
+    // 위 대분류를 FOR SHARE 로 잡아 대분류 지우기(deleteUnused)와 엇갈리지 않게 한다 (다른 분야 I-05)
+    if (!(await one("SELECT cate_num FROM REPORT_CATEGORY1 WHERE cate_num = ? FOR SHARE", [c1.cate_num], c)))
+      throw new FormError("대분류가 그사이 삭제되었습니다. 화면을 새로 불러와 주세요.");
     await assertCate2Free(c1.cate_num, title, 0, c);
     return exec("INSERT INTO REPORT_CATEGORY2 (CATE_TIT, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN, CATE_DIVISION) VALUES (?, ?, ?, ?, 'other')", [
       c1.cate_title, String(c1.cate_num), title, align,
     ], c);
   }, cate2Lock(c1.cate_num));
 /** 돌려주는 값: 이름이 바뀌어 함께 바꾼 줄·법인카드 내역 건수 */
-export const updateCate2 = (num: number, from: string, title: string, align: number) =>
+/**
+ * 돌려주는 값: 이름이 바뀌어 함께 바꾼 줄·법인카드 내역 건수.
+ * 이름 겹침 검사는 추가(insertCate2)와 같은 대분류 잠금(cate2Lock) 안에서 한다: 예전엔 수정만 잠금 없이 검사해
+ * 두 사람이 동시에 같은 이름으로 추가·수정하면 둘 다 통과했다(다른 분야 I-05). cate1: 그 소분류의 대분류(소분류의 대분류는 바뀌지 않는다)
+ */
+export const updateCate2 = (num: number, cate1: number, from: string, title: string, align: number) =>
   tx(async (c) => {
-    const cate1 = Number((await one<{ k: string }>("SELECT CATE_NUM k FROM REPORT_CATEGORY2 WHERE NUM = ?", [num], c))?.k ?? 0);
     if (title.trim() !== from.trim()) await assertCate2Free(cate1, title, num, c);
     await exec("UPDATE REPORT_CATEGORY2 SET SUBCATE_TIT = ?, SUBCATE_ALIGN = ? WHERE NUM = ?", [title, align, num], c);
     return title === from ? 0 : renameCopied(2, num, from, title, c);
-  });
-export const deleteCate2 = (num: number) => deleteCate(2, "DELETE FROM REPORT_CATEGORY2 WHERE NUM = ?", num);
-export async function usageOfCate(level: 1 | 2, num: number): Promise<number> {
+  }, cate2Lock(cate1));
+export const deleteCate2 = (num: number, why: InUse) => deleteCate(2, num, why);
+export async function usageOfCate(level: 1 | 2, num: number, db: Db = pool()): Promise<number> {
   const col = level === 1 ? "cate1_num" : "cate2_num";
   let n = 0;
-  for (const t of ["QUOTATION_LINE", "CARD_USED"]) n += Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM ${t} WHERE ${col} = ?`, [num]))?.n ?? 0);
+  for (const t of ["QUOTATION_LINE", "CARD_USED"]) n += Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM ${t} WHERE ${col} = ?`, [num], db))?.n ?? 0);
   return n;
 }
 
-/** 줄에 복사해 둘 분류 이름 (옛 insert_quotation_line 규칙) */
-/** db: 트랜잭션 안에서 부를 때는 그 연결을 넘긴다 (연결을 하나 더 잡지 않게) */
-export async function resolveCategory(cate1: number, cate2: number, cate1Text: string, cate2Text: string, db: Db = pool()) {
-  const c1 = await one<{ cate_title: string }>("SELECT cate_title FROM REPORT_CATEGORY1 WHERE cate_num = ?", [cate1], db);
-  const c2 = await one<{ SUBCATE_TIT: string; SUBCATE_ALIGN: number }>(
-    "SELECT SUBCATE_TIT, SUBCATE_ALIGN FROM REPORT_CATEGORY2 WHERE NUM = ?",
-    [cate2],
-    db,
-  );
+/**
+ * 줄에 복사해 둘 분류 이름 (옛 insert_quotation_line 규칙). 저장 트랜잭션 안에서 그 연결(db)로 부른다.
+ * 고른 분류 행을 FOR SHARE 로 잡아, 저장이 끝날 때까지 관리 화면의 분류 지우기(deleteUnused)가 기다리게 한다.
+ * 화면 검사(cateChoiceNote)와 저장 사이에 분류가 지워졌으면 멈춘다: 예전엔 이름 칸만 비운 채 없는 분류 번호로 저장됐다(다른 분야 I-05).
+ * keep: 고치는 중인 내역에 이미 적혀 있던 분류. 옛 자료엔 분류표에 없는 번호가 있어 그 짝은 그대로 둘 수 있다(cateChoiceProblem 과 같은 규칙).
+ * 잠그는 차례(decisions.md 「잠그는 차례」, 다른 분야 I-09): 프로젝트·줄·페이먼트·카드 사용을 잠근 뒤 맨 마지막에 부른다.
+ */
+export async function resolveCategory(
+  cate1: number, cate2: number, cate1Text: string, cate2Text: string, db: Db, keep?: { cate1?: number | null; cate2?: number | null },
+) {
+  const c1 = await one<{ cate_title: string }>("SELECT cate_title FROM REPORT_CATEGORY1 WHERE cate_num = ? FOR SHARE", [cate1], db);
+  const free2 = isFreeCate2(cate2);
+  const c2 = free2 && !cate2
+    ? undefined
+    : await one<{ SUBCATE_TIT: string; SUBCATE_ALIGN: number }>("SELECT SUBCATE_TIT, SUBCATE_ALIGN FROM REPORT_CATEGORY2 WHERE NUM = ? FOR SHARE", [cate2], db);
+  const keep1 = !!cate1 && cate1 === Number(keep?.cate1 ?? 0);
+  if (!c1 && !keep1) throw new FormError(GONE("대분류"));
+  if (!c2 && !free2 && !(keep1 && cate2 === Number(keep?.cate2 ?? 0))) throw new FormError(GONE("소분류"));
   let cate1_name = c1?.cate_title ?? "";
   let cate2_name = c2?.SUBCATE_TIT ?? "";
   if (cate1 === CATE1_ETC) {

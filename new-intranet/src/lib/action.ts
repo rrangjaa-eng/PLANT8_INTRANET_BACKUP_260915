@@ -50,6 +50,9 @@ export function dbMessage(e: unknown, refilled = true): string {
     case 1452:
       return "가리키는 자료가 그사이 지워져 저장하지 못했습니다. 화면을 새로 불러와 다시 골라 주세요.";
   }
+  // 한 질의 한도(db.DB_LIMITS.queryMs)를 넘긴 때: 그 연결은 버리고, 트랜잭션은 DB가 되돌린다(다른 분야 O-06)
+  if (d.code === "PROTOCOL_SEQUENCE_TIMEOUT")
+    return `데이터베이스가 너무 오래 답하지 않아 멈췄습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
   if (["ECONNREFUSED", "PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "ENOENT", "EPIPE"].includes(d.code ?? ""))
     return `데이터베이스 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
   return "저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요. 계속되면 관리자에게 알려 주세요.";

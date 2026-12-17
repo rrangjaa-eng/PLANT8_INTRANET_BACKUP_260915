@@ -16,6 +16,7 @@ import { originOf } from "../origin";
 import { sameVer, verJoin, verOf } from "../ver";
 import { lockFresh } from "../fresh";
 import { LINE_BODY, LINE_VER } from "./lines";
+import { holdClient } from "./masters";
 
 
 export type Project = {
@@ -359,10 +360,11 @@ export async function insertProject(
     const prefix = codePrefixFor(d?.project_edate, at);
     const code = nextCode(prefix, await issuedMax(prefix, conn));
     await markIssued(code, conn);
+    const clientKor = await holdClient(v.client, conn);
     const r = await exec(
       INSERT_SQL,
       [
-        writer, v.client, v.client_kor, v.client_name, teamOfSubteam(v.subteam), v.subteam, v.project_quotation, d?.project_date ?? "",
+        writer, v.client, clientKor, v.client_name, teamOfSubteam(v.subteam), v.subteam, v.project_quotation, d?.project_date ?? "",
         d?.project_edate ?? null, v.project_place, v.project_target, composeName(code, splitCode(v.project_name).rest), v.po_gbn,
         v.po_number, v.description, v.common_project, at,
       ],
@@ -396,8 +398,9 @@ export async function updateProject(
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
     const code = listCode(cur?.project_name).code;
     const name = composeName(code, listCode(v.project_name).rest);
+    const clientKor = await holdClient(v.client, c, { code: cur.client, name: cur.client_kor });
     const set: Record<(typeof UPDATE_COLS)[number], unknown> = {
-      client: v.client, client_kor: v.client_kor, client_name: v.client_name, team: teamOfSubteam(v.subteam), subteam: v.subteam, project_quotation: v.project_quotation,
+      client: v.client, client_kor: clientKor, client_name: v.client_name, team: teamOfSubteam(v.subteam), subteam: v.subteam, project_quotation: v.project_quotation,
       project_place: v.project_place, project_target: v.project_target, project_name: name, po_gbn: v.po_gbn, po_number: v.po_number,
       description: v.description, common_project: v.common_project,
     };
@@ -430,10 +433,11 @@ export async function copyProject(src: Project, writer: string, at: string = now
     const prefix = codePrefixFor(edate ? isoOf(edate) : null, at);
     const code = nextCode(prefix, await issuedMax(prefix, conn));
     await markIssued(code, conn);
+    const clientKor = await holdClient(src.client ?? "", conn, { code: src.client, name: src.client_kor });
     const r = await exec(
       INSERT_SQL,
       [
-        writer, src.client, src.client_kor, src.client_name, teamOfSubteam(src.subteam), teamName(src.subteam), src.project_quotation, src.project_date ?? "",
+        writer, src.client, clientKor, src.client_name, teamOfSubteam(src.subteam), teamName(src.subteam), src.project_quotation, src.project_date ?? "",
         edate ? isoOf(edate) : null, src.project_place, src.project_target, composeName(code, listCode(src.project_name).rest),
         yes(src.po_gbn) ? "Y" : "N", src.po_number, src.description, commonValue(src.common_project), at,
       ],

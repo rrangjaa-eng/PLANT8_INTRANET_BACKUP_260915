@@ -89,6 +89,8 @@ export type MergeNames = { live: string; base: string; stage: string };
 export type TableResult = { table: string; inserted: number; updated: number; deleted: number; conflicts: number };
 export type MergeResult = {
   tables: TableResult[];
+  /** 반영 트랜잭션이 새 DB를 잠그고 있던 시간(초, 다른 분야 I-06). 가져오기 기록에 남겨 길어지는지 본다 */
+  lockedSec: number;
   inserted: number;
   updated: number;
   deleted: number;
@@ -288,8 +290,22 @@ function pairing(plan: PlanRow[], names: MergeNames) {
  */
 export type MergeOpts = { originKnown: boolean };
 
-/** AWS에서 달라진 것을 live에 반영한다. base가 비어 있어도(첫 실행) 돈다: 그때는 stage의 모든 줄을 "추가"로 본다. */
+/**
+ * AWS에서 달라진 것을 live에 반영한다. base가 비어 있어도(첫 실행) 돈다: 그때는 stage의 모든 줄을 "추가"로 본다.
+ * 옛 자료를 옮기려고 이 연결의 엄격 검사를 끄는데, 끝나면(실패해도) 부르기 전 값으로 되돌린다(다른 분야 I-07).
+ * 이 연결은 웹과 같은 연결 묶음에서 빌려 온 것이라, 되돌리지 않으면 뒤에 같은 연결로 하는 저장(업체 계좌 맞추기·기록)이
+ * 너무 긴 값을 오류 없이 잘라 넣는다.
+ */
 export async function mergeAws(c: PoolConnection, names: MergeNames, opts: MergeOpts, log: (m: string) => void = () => {}): Promise<MergeResult> {
+  const [[{ mode }]] = (await c.query("SELECT @@SESSION.sql_mode mode")) as unknown as [{ mode: string }[]];
+  try {
+    return await mergeAwsBody(c, names, opts, log);
+  } finally {
+    await c.query("SET SESSION sql_mode = ?", [mode]);
+  }
+}
+
+async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpts, log: (m: string) => void): Promise<MergeResult> {
   const { live, base, stage } = names;
   await c.query("SET SESSION sql_mode = ''"); // 옛 자료의 0000-00-00 날짜를 그대로 옮기기 위함
   await c.query("SET SESSION group_concat_max_len = 1000000");
@@ -297,7 +313,7 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, opts: Merge
   const baseTables = new Set(await tablesOf(c, base));
   const liveTables = new Set(await tablesOf(c, live));
   const runAt = nowKst();
-  const out: MergeResult = { tables: [], inserted: 0, updated: 0, deleted: 0, conflicts: 0, passwordChanged: [], differing: 0, missing: 0, duplicates: 0, tidied: 0, codeDup: 0 };
+  const out: MergeResult = { tables: [], lockedSec: 0, inserted: 0, updated: 0, deleted: 0, conflicts: 0, passwordChanged: [], differing: 0, missing: 0, duplicates: 0, tidied: 0, codeDup: 0 };
 
   // 표·칸 구성이 다르면 손대지 않고 멈춘다 (DDL은 트랜잭션 밖에서 먼저)
   const plan: PlanRow[] = [];
@@ -356,7 +372,14 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, opts: Merge
     out.passwordChanged = r.map((x) => x.neo_id);
   }
 
+  // 반영 트랜잭션은 「읽은 뒤 확정」 격리(READ COMMITTED)로 돈다(다른 분야 I-06).
+  // 기본(REPEATABLE READ)에서는 새 DB 표를 훑는 UPDATE·INSERT…SELECT 가 훑은 줄과 그 사이 틈을 모두 잠가,
+  // 예전 인트라넷에서 바뀐 줄이 몇 개뿐이어도 반영이 끝날 때까지 직원 저장이 기다리다 「다른 사람이 저장 중」으로 막혔다.
+  // 이 격리에서는 조건에 맞지 않은 줄의 잠금을 바로 풀고 틈은 잠그지 않아, 실제로 바꾼 줄만 끝까지 잠긴다.
+  // 다음 한 트랜잭션에만 걸리는 설정이라 이 연결의 뒤 작업에는 남지 않는다.
+  await c.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
   await c.beginTransaction();
+  const lockedFrom = Date.now();
   try {
     const approvals = await snapshotApprovals(c, live, plan, liveTables);
     for (const p of plan) {
@@ -537,6 +560,7 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, opts: Merge
     await c.rollback();
     throw e;
   }
+  out.lockedSec = Math.round((Date.now() - lockedFrom) / 100) / 10;
   return out;
 }
 

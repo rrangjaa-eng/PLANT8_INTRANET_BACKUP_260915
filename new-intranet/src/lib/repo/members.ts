@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
-import { leaderKeyForSubteam, nameKey, roleOf, ROLE_ADMIN, ROLE_CEO, roleTeam, sameName, teamName, teamOfSubteam, type Member } from "../roles";
+import { FormError } from "../form";
+import { ADMIN_SUBTEAM, leaderKeyForSubteam, nameKey, roleOf, ROLE_ADMIN, ROLE_CEO, roleTeam, sameName, teamName, teamOfSubteam, type Member } from "../roles";
 import { activeSql, adminTeamSql, deptSql, roleTeamSql, teamNameSql } from "../roleSql";
 import { notYesSql } from "../flags";
 import { orderSql, sqlText, type Sort } from "../sort";
@@ -124,12 +125,21 @@ export async function memberCountBySubteam(): Promise<Map<string, number>> {
 }
 
 /** 로그인할 수 있는 관리팀 계정 수 (직원현황은 관리팀 계정만 쓴다. 마지막 한 명이 스스로를 막지 않게) */
-export async function activeAdminCount(exceptNo = 0): Promise<number> {
-  const r = await one<{ n: number }>(
-    `SELECT COUNT(*) n FROM fone_member WHERE ${adminTeamSql("neo_subteam")} AND ${activeSql("")} AND neo_no <> ?`,
-    [exceptNo],
-  );
-  return Number(r?.n ?? 0);
+export const LAST_ADMIN = `로그인할 수 있는 ${ADMIN_SUBTEAM} 계정이 하나도 남지 않게 됩니다. 직원 관리를 할 사람이 없어지므로 막았습니다. 다른 ${ADMIN_SUBTEAM} 계정을 먼저 만들어 주세요.`;
+const ADMIN_ACTIVE = `${adminTeamSql("neo_subteam")} AND ${activeSql("")}`;
+
+/**
+ * 「로그인할 수 있는 관리팀 계정이 하나는 남는다」를 저장 트랜잭션 안에서 지킨다(다른 분야 I-05).
+ * 예전에는 세기(트랜잭션 밖)와 지우기·바꾸기 사이에 잠금이 없어, 관리팀 두 명이 서로를 동시에 지우면 둘 다 「한 명 남음」을 보고 지나가 0명이 됐다.
+ * 이제 바꾸기 전에 관리팀 계정 줄과 바꿀 줄을 번호 차례로 함께 잠그고(차례가 같아 서로 기다리다 막히지 않는다), 바꾼 뒤 같은 트랜잭션에서 다시 센다.
+ * 뒤에 온 저장은 앞 저장이 끝날 때까지 기다렸다가 끝난 뒤의 줄로 센다.
+ */
+async function lockAdmins(no: number, c: PoolConnection) {
+  await rows(`SELECT neo_no FROM fone_member WHERE (${ADMIN_ACTIVE}) OR neo_no = ? ORDER BY neo_no FOR UPDATE`, [no], c);
+}
+async function assertAdminLeft(c: PoolConnection) {
+  const r = await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_member WHERE ${ADMIN_ACTIVE}`, [], c);
+  if (!Number(r?.n ?? 0)) throw new FormError(LAST_ADMIN);
 }
 
 /* ───── 로그인 ───── */
@@ -239,6 +249,7 @@ export async function updateMember(
 ): Promise<{ demoted: Demoted[]; before: Member }> {
   const w = stored(v);
   return tx(async (c) => {
+    await lockAdmins(no, c);
     const before = await lockFresh<Member>(c, { table: "fone_member", key: "neo_no", id: no, seen, keys: MEMBER_VER, gone: "그사이 삭제된 직원입니다.", cols: COLS });
     await exec(
       `UPDATE fone_member SET neo_name = ?, neo_mail = ?, neo_team = ?, neo_subteam = ?, neo_manager = ?, neo_auth = ?
@@ -249,6 +260,7 @@ export async function updateMember(
     if (opts.pass) await setPassword(before.neo_id, opts.pass, c);
     // 로그인을 막으면 받아 둔 로그인도 끊는다 (나중에 풀어도 예전 기기가 되살아나지 않게)
     if (w.neo_auth === 0) await cutSessions(before.neo_id, c);
+    await assertAdminLeft(c);
     const demoted = w.neo_auth === 0 ? [] : await demoteOtherLeaders(w.neo_manager, no, c);
     if (opts.alsoDo) await opts.alsoDo(c, { no, before, demoted });
     return { demoted, before };
@@ -281,9 +293,11 @@ export async function openWorkByMember(): Promise<Map<string, { pays: number; pr
  */
 export async function deleteMember(no: number, alsoDo?: (c: PoolConnection, before: Member) => Promise<unknown>): Promise<Member | null> {
   return tx(async (c) => {
+    await lockAdmins(no, c);
     const m = await one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_no = ? FOR UPDATE`, [no], c);
     if (!m) return null;
     await exec("DELETE FROM fone_member WHERE neo_no = ?", [no], c);
+    await assertAdminLeft(c);
     await exec("DELETE FROM app_member_auth WHERE neo_id = ?", [m.neo_id], c);
     // 같은 아이디로 다시 등록해도 예전 로그인이 통하지 않게 끊어 둔다
     await cutSessions(m.neo_id, c);

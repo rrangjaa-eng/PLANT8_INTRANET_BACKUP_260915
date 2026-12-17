@@ -248,7 +248,7 @@ async function readRow(line: Line, raw: RawCells, pay: LinePay | null): Promise<
 }
 
 /** 바뀐 줄을 저장한다. 분류를 건드리지 않은 줄은 분류 칸을 그대로 둔다 */
-async function writeRow(ch: Change, writer: string, db?: Db) {
+async function writeRow(ch: Change, writer: string, db: Db) {
   if (ch.cat) await updateLine(ch.line.num, { ...ch.cat, ...ch.v }, writer, db);
   else await updateLineCells(ch.line.num, ch.v, writer, db);
 }

@@ -103,13 +103,14 @@ export const lineBoundSql = (a: string) =>
  */
 const OPEN_STATUS_SET = `pay_status = CASE WHEN ${lineUnpaidSql()} AND NOT ${lineBoundSql("QUOTATION_LINE.")} THEN ? ELSE pay_status END`;
 
-async function values(v: LineInput, db: Db = pool()) {
-  const c = await resolveCategory(v.cate1, v.cate2, v.cate1_text.trim(), v.cate2_text.trim(), db);
+/** keep: 고치는 줄에 지금 적힌 분류(옛 번호 그대로 두기 허용, masters.resolveCategory) */
+async function values(v: LineInput, db: Db, keep?: { cate1: number | null; cate2: number | null }) {
+  const c = await resolveCategory(v.cate1, v.cate2, v.cate1_text.trim(), v.cate2_text.trim(), db, keep);
   const a = lineAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.execute });
   return { c, a };
 }
 
-export async function insertLine(proNum: number, v: LineInput, writer: string, db: Db = pool()): Promise<number> {
+export async function insertLine(proNum: number, v: LineInput, writer: string, db: Db): Promise<number> {
   const { c, a } = await values(v, db);
   const r = await exec(
     `INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate2_num, cate2_name, quo_price, quo_soo, quo_day,
@@ -124,9 +125,10 @@ export async function insertLine(proNum: number, v: LineInput, writer: string, d
   return r.insertId;
 }
 
-export async function updateLine(num: number, v: LineInput, writer: string, db: Db = pool()) {
+export async function updateLine(num: number, v: LineInput, writer: string, db: Db) {
   // 저장할 때는 늘 계산값(견적가 = 단가×수량×일수, 매출이익 = 견적가 − 실행가). 옛 저장값을 되살리지 않는다
-  const { c, a } = await values(v, db);
+  const keep = await one<{ cate1: number | null; cate2: number | null }>("SELECT cate1_num cate1, cate2_num cate2 FROM QUOTATION_LINE WHERE num = ?", [num], db);
+  const { c, a } = await values(v, db, keep);
   await exec(
     `UPDATE QUOTATION_LINE SET ${OPEN_STATUS_SET}, cate1_num=?, cate1_name=?, cate2_num=?, cate2_name=?, quo_price=?, quo_soo=?, quo_day=?,
        quo_expect=?, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark=?, writeID=? WHERE num = ?`,
