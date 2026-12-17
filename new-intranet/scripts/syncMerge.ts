@@ -52,6 +52,9 @@ const UNITS: Record<string, Unit[]> = {
     // 승인 네 단계(담당·팀장·관리팀·대표)는 순서가 있다. 칸마다 따로 받으면 한쪽의 「팀장 승인 풀림」과 다른 쪽의 「관리팀 승인」이 섞여
     // 「팀장 미승인·관리팀 승인」 같은 있을 수 없는 상태가 생긴다(재점검 R-28·코덱스 X-03)
     { name: "승인 칸", cols: ["confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"] },
+    // 행사일 글자(project_date "시작-종료")와 시작일(project_edate)은 저장 때 함께 만든다(repo/projects.projectDates). 칸마다 따로 받으면
+    // 화면(글자)은 2026년 행사인데 검색·이월·번호의 해(시작일)는 2027년으로 갈라질 수 있다(K2-05)
+    { name: "행사일 칸", cols: ["project_date", "project_edate"] },
   ],
 };
 /**

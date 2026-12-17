@@ -336,7 +336,7 @@ export async function insertProject(
     const r = await exec(
       INSERT_SQL,
       [
-        writer, v.client, v.client_kor, v.client_name, v.team, v.subteam, v.project_quotation, d?.project_date ?? "",
+        writer, v.client, v.client_kor, v.client_name, teamOfSubteam(v.subteam), v.subteam, v.project_quotation, d?.project_date ?? "",
         d?.project_edate ?? null, v.project_place, v.project_target, composeName(code, splitCode(v.project_name).rest), v.po_gbn,
         v.po_number, v.description, v.common_project, at,
       ],
@@ -374,7 +374,7 @@ export async function updateProject(
          project_place=?, project_target=?, project_name=?, po_gbn=?, po_number=?, description=?, common_project=?
        WHERE pro_num = ?`,
       [
-        v.client, v.client_kor, v.client_name, v.team, v.subteam, v.project_quotation,
+        v.client, v.client_kor, v.client_name, teamOfSubteam(v.subteam), v.subteam, v.project_quotation,
         v.project_place, v.project_target, name, v.po_gbn, v.po_number, v.description, v.common_project, proNum,
       ],
       c,

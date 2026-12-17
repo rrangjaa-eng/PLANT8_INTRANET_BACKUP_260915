@@ -1,6 +1,6 @@
 import { exec, nowKst, one, rows, tx, type Db } from "../db";
 import { FormError } from "../form";
-import { isMgmt, type Member } from "../roles";
+import { isMgmt, teamOfSubteam, type Member } from "../roles";
 import { roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { CARD_GENERAL, KIND_ALIAS } from "../cardKinds";
 import { canEditCardUse, LINE_STATUS, projectLocked, type CardProject } from "../rules";
@@ -211,7 +211,7 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], writerI
            used_money, app_date)
          VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?,?)`,
         [
-          general ? null : v.cate1, c.cate1_name, c.cate1_align, general ? null : v.cate2, c.cate2_name, c.cate2_align, v.neo_team, v.neo_subteam, v.card_gbn,
+          general ? null : v.cate1, c.cate1_name, c.cate1_align, general ? null : v.cate2, c.cate2_name, c.cate2_align, teamOfSubteam(v.neo_subteam), v.neo_subteam, v.card_gbn,
           v.gubun, v.writer, writerId, v.event_num, v.event_tit, v.event_date, v.used_name, v.used_date, it.reason, it.remark, it.money, now,
         ],
         conn,
@@ -244,7 +244,7 @@ export async function updateCardUse(num: number, v: CardUseInput, it: CardItem, 
          card_gbn=?, writer=?, event_num=?, event_tit=?, event_date=?, used_name=?, used_date=?, used_reason=?, used_remark=?,
          used_money=? WHERE num = ?`,
       [
-        general ? null : v.cate1, c.cate1_name, c.cate1_align, general ? null : v.cate2, c.cate2_name, c.cate2_align, v.neo_team, v.neo_subteam, v.card_gbn, v.writer,
+        general ? null : v.cate1, c.cate1_name, c.cate1_align, general ? null : v.cate2, c.cate2_name, c.cate2_align, teamOfSubteam(v.neo_subteam), v.neo_subteam, v.card_gbn, v.writer,
         v.event_num, v.event_tit, v.event_date, v.used_name, v.used_date, it.reason, it.remark, it.money, num,
       ],
       conn,

@@ -477,6 +477,20 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     expect(await logs("양쪽수정")).toEqual([{ tbl: "fone_project", pk: "10" }]);
   });
 
+  it("행사일 글자·시작일은 묶음으로 받는다: 한쪽은 시작일, 다른 쪽은 글자를 고쳐도 섞이지 않는다 (K2-05)", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    // 예전 인트라넷: 12번 행사일을 2027년으로(글자·시작일 둘 다). 새 인트라넷: 같은 12번의 시작일만 다른 날로 고침
+    await run(`UPDATE ${T(names.stage, "fone_project")} SET project_date = '2027.04.06-2027.04.07', project_edate = '2027-04-06' WHERE pro_num = 12`);
+    await run(`UPDATE ${T(names.live, "fone_project")} SET project_edate = '2026-04-08' WHERE pro_num = 12`);
+    await mergeAws(c!, names, { originKnown: true });
+    // 새 인트라넷 값(두 칸 모두)을 지킨다: 글자만 2027년이 되지 않는다
+    expect(await all(`SELECT project_date d, DATE_FORMAT(project_edate, '%Y-%m-%d') e FROM ${T(names.live, "fone_project")} WHERE pro_num = 12`)).toEqual([
+      { d: "2026.04.06-2026.04.07", e: "2026-04-08" },
+    ]);
+    expect(await logs("양쪽수정")).toEqual([{ tbl: "fone_project", pk: "12" }]);
+  });
+
   it("페이먼트 결재를 새 인트라넷 값으로 두면 그 견적 줄 상태도 받지 않는다 (X-08)", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();
