@@ -4,8 +4,7 @@
  * 페이먼트 번호에 붙는 새 표를 만들면 paymentTables.ts 에 적고, 결재 내용(body)인지 아닌지 정해야 이 시험이 통과한다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 
 import { one, pool, rows } from "@/lib/db";
 import { PAYMENT_TABLES } from "@/lib/paymentTables";
@@ -13,12 +12,8 @@ import { PAYMENT_BODY, PAYMENT_VER } from "@/lib/repo/payments";
 
 let up = false;
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
 });
 afterAll(async () => {
   await pool().end();

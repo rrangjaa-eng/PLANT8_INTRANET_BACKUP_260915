@@ -2,22 +2,17 @@
  * 받을 계좌를 업체 등록 계좌와 견준다 (로컬 DB). 만든 업체는 끝에 지운다. DB에 닿지 않으면 건너뛴다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { dbUp } from "./dbUp";
 
 import { exec, one } from "@/lib/db";
-import { accountMismatch, payeesOf, registeredAccountCheck, savePartnerAccount } from "@/lib/repo/accounts";
+import { accountMismatch, partnerAccounts, payeesOf, registeredAccountCheck, savePartnerAccount } from "@/lib/repo/accounts";
 import { matchAccount } from "@/lib/bankAccount";
 
 const CO = "__t계좌업체";
 let up = false;
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
   if (up) {
     await exec("DELETE FROM fone_partners WHERE company = ?", [CO]);
     await exec("INSERT INTO fone_partners (company, account_number) VALUES (?, ?)", [CO, "국민은행 111-22-333 홍길동"]);
@@ -90,5 +85,24 @@ describe("등록 계좌 대조 (로컬 DB)", () => {
     expect(r2.payees).toMatchObject([{ bank: "KB국민은행", account: "111-22-333", holder: "홍길동" }]);
     expect((await payeesOf("__t없는업체")).problem).toMatch(/업체등록」에 없는/);
     expect((await payeesOf("")).problem).toMatch(/업체명이 없어/);
+  });
+
+  it("K1-03: 확인 안 된 계좌는 받을 곳·「등록 계좌와 다름」「예금주 다름」 비교 어디에도 쓰지 않는다(세 곳이 같은 목록)", async (ctx) => {
+    if (!up) return ctx.skip();
+    // 예금주 자리에 메모가 붙어 기계가 「확인 필요」로 나눈 옛 한 칸
+    await exec("UPDATE fone_partners SET account_number = ? WHERE company = ?", ["국민 111-22-333 / 신한 444-55-666 홍길동", CO]);
+    const n = Number((await one<{ num: number }>("SELECT num FROM fone_partners WHERE company = ?", [CO]))!.num);
+    expect((await partnerAccounts([n])).get(n)?.sure).toBe(0);
+    expect((await payeesOf(CO)).payees).toEqual([]);
+    const chk = await registeredAccountCheck(CO, { bank: "국민", account: "111-22-333", holder: "홍길동" });
+    expect(chk.registered).toEqual([]);
+    expect(chk.match).toBe("differs");
+    // 목록 표시도 같은 목록: 확인된 계좌가 없으니 「예금주 다름」이 아니라 「등록 계좌와 다름」
+    expect([...(await accountMismatch([{ num: 990000011, com_name: CO, pay_account: "국민 111-22-333 다른이름" }]))]).toEqual([[990000011, "differs"]]);
+    // 확인·저장하면 세 곳 모두 그 계좌를 쓴다
+    await savePartnerAccount(n, { bank: "국민", account: "111-22-333", holder: "홍길동" });
+    expect((await payeesOf(CO)).payees.length).toBe(1);
+    expect((await registeredAccountCheck(CO, { bank: "국민", account: "111-22-333", holder: "홍길동" })).match).toBe("same");
+    expect([...(await accountMismatch([{ num: 990000011, com_name: CO, pay_account: "국민 111-22-333 다른이름" }]))]).toEqual([[990000011, "holder"]]);
   });
 });

@@ -8,6 +8,9 @@
 # 버킷은 비공개이고 가져오기 작업 계정만 읽는다. 버킷 보관 기간 규칙은 cafe24/를 지우지 않는다.
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"; FILE="${2:-}"
+# 버킷 이름·프로젝트 대조는 다른 배포 스크립트와 같은 deploy/common.sh 한 곳(K4-01. 넘긴 ID가 config.env 와 다르면 멈춘다)
+# shellcheck source=common.sh
+. "$(dirname "$0")/common.sh"
 # 저장소에 마지막으로 있던 파일(번호 시작값 처리를 고친 마지막 판)의 커밋. 내용 지문은 scripts/cafe24.ts 한 곳에 있다
 COMMIT=e0a03ac939ab5e10dd3bf3b9626fb6f8abcf110a
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -15,7 +18,7 @@ SHA="$(sed -n 's/^export const CAFE24_SHA256 = "\([0-9a-f]\{64\}\)";$/\1/p' "$HE
 [ -n "$SHA" ] || { echo "scripts/cafe24.ts에서 내용 지문을 읽지 못했습니다."; exit 1; }
 NAME="$(sed -n 's/^export const CAFE24_OBJECT = "\([^"]*\)";$/\1/p' "$HERE/../scripts/cafe24.ts")"
 [ -n "$NAME" ] || { echo "scripts/cafe24.ts에서 버킷 안 이름을 읽지 못했습니다."; exit 1; }
-OBJ="gs://${PROJECT_ID}-intranet-migrate/${NAME}"
+OBJ="${BUCKET}/${NAME}"
 TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT
 
 if [ -n "$FILE" ]; then

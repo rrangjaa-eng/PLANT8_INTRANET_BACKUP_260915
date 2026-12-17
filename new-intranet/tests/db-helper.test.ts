@@ -1,0 +1,41 @@
+/**
+ * 시험 방법 검사(K6-04·K6-05).
+ *  - DB 를 쓰는 시험 파일은 모두 공통 도우미(tests/dbUp.ts)로 「DB에 닿는가」를 묻는다. 파일마다 확인 코드를 베끼지 않는다.
+ *  - 단언이 하나도 돌지 않은 시험은 실패로 본다(vitest 설정 expect.requireAssertions). 설정이 빠지지 않게 여기서 본다.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const dir = path.join(process.cwd(), "tests");
+const files = fs.readdirSync(dir).filter((f) => f.endsWith(".test.ts"));
+const code = (f: string) => fs.readFileSync(path.join(dir, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+describe("DB 시험 공통 도우미", () => {
+  it("DB 를 쓰는 시험 파일은 tests/dbUp.ts 로 묻고, 확인 코드·설정 읽기를 따로 두지 않는다", () => {
+    // DB 를 부르는 함수(exec·one·rows·pool·tx)를 가져오거나, mysql2 로 직접 잇거나, 건너뛰기(ctx.skip)가 있는 파일
+    const usesDb = (s: string) =>
+      /import \{[^}]*\b(exec|one|rows|pool|tx)\b[^}]*\} from "@\/lib\/db"/.test(s) || /^import mysql\b/m.test(s) || /ctx\.skip\(\)/.test(s);
+    const bad: string[] = [];
+    for (const f of files) {
+      const s = code(f);
+      if (!usesDb(s)) continue;
+      if (!s.includes('from "./dbUp"')) bad.push(`${f}: tests/dbUp.ts 를 쓰지 않음`);
+      if (/loadEnvFile|SELECT 1["'`]/.test(s)) bad.push(`${f}: DB 확인·설정 읽기를 따로 함`);
+      if (/createConnection\((?!connectionOptions)/.test(s)) bad.push(`${f}: 접속 설정을 따로 만듦(connectionOptions 를 쓸 것)`);
+    }
+    expect(bad).toEqual([]);
+  });
+  it("src·scripts 의 DB 연결은 모두 db.ts connectionOptions 로 만든다(K4-04)", () => {
+    const walk = (d: string): string[] =>
+      fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(d, e.name)] : []));
+    const bad = [...walk(path.join(process.cwd(), "src")), ...walk(path.join(process.cwd(), "scripts"))]
+      .filter((f) => !f.endsWith(path.join("src", "lib", "db.ts")))
+      .filter((f) => /\.create(Connection|Pool)\((?!connectionOptions\()/.test(fs.readFileSync(f, "utf8")))
+      .map((f) => path.relative(process.cwd(), f));
+    expect(bad).toEqual([]);
+  });
+  it("단언이 돌지 않은 시험은 실패로 본다(설정)", () => {
+    expect(fs.readFileSync(path.join(process.cwd(), "vitest.config.ts"), "utf8")).toMatch(/requireAssertions:\s*true/);
+  });
+});

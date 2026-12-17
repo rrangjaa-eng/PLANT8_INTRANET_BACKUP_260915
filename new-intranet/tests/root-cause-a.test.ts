@@ -4,22 +4,18 @@
  *  - G5-01 전환 「멈춤」은 from_broken 칸으로만 판단한다(메시지 글자와 무관)
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dbUp } from "./dbUp";
 import { reqCut } from "./cutover-req";
 import fs from "node:fs";
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
-import { exec, one, pool, rows } from "@/lib/db";
+import { connectionOptions, exec, one, pool, rows } from "@/lib/db";
 import { applySchema, pendingSchema, QUO_NUM_LEN, schemaFiles } from "@/lib/schema";
 
 let up = false;
 let savedCut: Record<string, unknown> | undefined;
 beforeAll(async () => {
-  try {
-    await one("SELECT 1");
-    up = true;
-  } catch {
-    up = false;
-  }
+  up = await dbUp();
+  if (!up) return;
   if (up) savedCut = await one<Record<string, unknown>>("SELECT * FROM app_cutover WHERE id = 1");
 });
 afterAll(async () => {
@@ -122,14 +118,7 @@ describe("G3-01·G5-04 구버전 자료 출처 기록 (따로 만든 시험 DB)"
     const mysql = (await import("mysql2/promise")).default;
     await exec(`DROP DATABASE IF EXISTS ${T}`);
     await exec(`CREATE DATABASE ${T} DEFAULT CHARACTER SET utf8mb4`);
-    c = await mysql.createConnection({
-      host: process.env.DB_HOST || "127.0.0.1",
-      port: Number(process.env.DB_PORT || 3306),
-      user: process.env.DB_USER,
-      password: process.env.DB_PASSWORD,
-      database: T,
-      multipleStatements: true,
-    });
+    c = await mysql.createConnection(connectionOptions({ database: T, multipleStatements: true }));
     const { createTableSql } = await import("@/lib/schema");
     for (const t of ["app_cafe24_row", "app_cafe24_check", "app_payment_calc", "app_payment_sign"]) await c.query(createTableSql(t, T));
     await c.query(`

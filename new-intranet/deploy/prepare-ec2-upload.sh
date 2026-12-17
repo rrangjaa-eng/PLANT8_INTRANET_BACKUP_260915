@@ -6,8 +6,7 @@ set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
 # shellcheck source=common.sh
 . "$(dirname "$0")/common.sh"
-SA_NAME=intranet-uploader
-SA="${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+SA_NAME="$SIGN_SA_NAME"; SA="$SIGN_SA"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STAMP="$(TZ=Asia/Seoul date +%y%m%d_%H%M)"
 DUMP_OBJ="$BUCKET/migrate/intranet_${STAMP}.sql.gz"   # 버킷 보관 기간은 폴더로 정한다(migrate/ 30일, install/ 1일)

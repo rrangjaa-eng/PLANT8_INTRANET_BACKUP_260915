@@ -1,8 +1,8 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
-import { isAdminTeam, isCeo, isMgmt, roleOf, roleTeam, type Member } from "../roles";
-import { leaderIdSql, memberSeesProjectSql, roleTeamSql, seeProjectWhere } from "../roleSql";
+import { isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, teamName, type Member } from "../roles";
+import { deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { cardLineSql, groupPickProblem, isOpenLine, LINE_STATUS, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
@@ -53,17 +53,19 @@ export type Payment = {
  * 그 팀이 비었거나 팀장이 없으면 없음(NULL). 팀장 결재 칸(REQ_MANAGER_ID)은 보지 않는다(X-04).
  * 승인요청 때 팀장을 정하는 payments/actions.ts stepFor 와 같은 규칙이다.
  */
-const LEADER_NOW_SQL = `(CASE WHEN EXISTS (SELECT 1 FROM fone_member W0 WHERE W0.neo_id = TRIM(A.pay_wirteid))
+const LEADER_NOW_SQL = `(CASE WHEN EXISTS (SELECT 1 FROM fone_member W0 WHERE ${sameIdSql("W0.neo_id", "A.pay_wirteid")})
   THEN (SELECT CASE WHEN WP.pro_num IS NULL OR ${memberSeesProjectSql("W.", "WP.")} THEN ${leaderIdSql("W.neo_subteam")} ELSE ${leaderIdSql("WP.subteam")} END
         FROM fone_member W LEFT JOIN fone_project WP ON WP.pro_num = A.pro_num
-        WHERE W.neo_id = TRIM(A.pay_wirteid) ORDER BY W.neo_no ASC LIMIT 1)
+        WHERE ${sameIdSql("W.neo_id", "A.pay_wirteid")} ORDER BY W.neo_no ASC LIMIT 1)
   ELSE (SELECT ${leaderIdSql("WP.subteam")} FROM fone_project WP WHERE WP.pro_num = A.pro_num LIMIT 1) END)`;
 const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now`;
-/** Payment.body_* : 결재자가 보는 내용 가운데 옛 표 밖에 둔 것. 칸 사이는 \u0001 로 잇는다(verOf 와 같은 구분 글자) */
-/** 따로 둔 페이먼트 내용(paymentTables 의 body). 페이먼트를 읽을 때 늘 함께 읽어 결재 지문에 넣는다 */
+/**
+ * 따로 둔 페이먼트 내용(paymentTables 의 body). 페이먼트를 읽을 때 늘 함께 읽어 결재 지문에 넣는다.
+ * 칸마다 따로 적는다(JSON 배열, verOf 와 같은 방식): 구분 글자로 이어 붙이면 값 안에 그 글자를 넣어 다른 내용을 같은 지문으로 만들 수 있다(K7-04).
+ */
 const BODY_TABLES = PAYMENT_TABLES.filter((t) => t.body);
 const BODY_EXTRA = BODY_TABLES.map((t) =>
-  `(SELECT CONCAT_WS(CHAR(1), ${t.body!.cols.map((c) => `BX.${c}`).join(", ")}) FROM ${t.table} BX WHERE BX.pay_num = A.num) AS ${t.body!.as}`).join(",\n  ");
+  `(SELECT JSON_ARRAY(${t.body!.cols.map((c) => `BX.${c}`).join(", ")}) FROM ${t.table} BX WHERE BX.pay_num = A.num) AS ${t.body!.as}`).join(",\n  ");
 const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW}, ${BODY_EXTRA} FROM QUOTATION_PAYMENT A`;
 
 export const getPayment = (num: number, db: Db = pool()) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ?`, [num], db);
@@ -114,11 +116,15 @@ function where(f: PaymentFilter, m: Member) {
   const w = ["1=1"];
   const p: unknown[] = [];
   if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`${yearSql("B.")} = ?`), p.push(f.gyear)); // 이월된 프로젝트의 페이먼트는 이월된 해에 나온다
-  if (f.team) (w.push("B.team = ?"), p.push(f.team));
-  if (f.subteam) (w.push("B.subteam = ?"), p.push(f.subteam));
+  // 국·팀: 권한과 같은 식으로 견준다(K3-18·K2-02: 국은 팀에서 계산, 옛 「경영관리」·앞 빈칸 붙은 팀도 같은 팀)
+  for (const x of [f.team ? deptIsSql("B.subteam", f.team) : null, f.subteam ? subteamIsSql("B.subteam", f.subteam) : null])
+    if (x) (w.push(x.sql), p.push(...x.params));
   if (f.partner) (w.push(looseSql("A.com_name")), p.push(looseOf(f.partner)));
   // 등록자: 지급요청서를 쓴 사람(목록의 「등록자」 칸과 같은 사람). 프로젝트를 등록한 사람은 보지 않는다
-  if (f.writer) (w.push("A.pay_wirteid = ?"), p.push(f.writer));
+  if (f.writer) {
+    const x = idIsSql("A.pay_wirteid", f.writer);
+    (w.push(x.sql), p.push(...x.params));
+  }
   // P.NO 칸에 "P.NO 2160"·"#2160"처럼 적어도 숫자만 뽑아 찾는다
   const no = (f.search ?? "").replace(/\D/g, "");
   if (f.search && no) (w.push("A.num = ?"), p.push(Number(no.slice(0, 9))));
@@ -135,7 +141,10 @@ function where(f: PaymentFilter, m: Member) {
   // 팀장 승인은 지금 팀장만(팀장 칸에 남은 예전 팀장은 아님), 관리팀 승인은 자기 건이 아닐 때만
   if (f.mine && f.confirm === "K") (w.push(`${LEADER_NOW_SQL} = ?`), p.push(m.neo_id));
   if (f.mine && f.confirm === "A") {
-    if (isAdminTeam(m)) (w.push("COALESCE(TRIM(A.pay_wirteid), '') <> ?"), p.push(m.neo_id));
+    if (isAdminTeam(m)) {
+      const own = idIsSql("A.pay_wirteid", m.neo_id);
+      (w.push(`NOT ${own.sql}`), p.push(...own.params));
+    }
     else w.push("1=0");
   }
   if (f.noLeader) w.push(`(${waits.leader} AND ${LEADER_NOW_SQL} IS NULL)`);
@@ -152,8 +161,9 @@ function where(f: PaymentFilter, m: Member) {
     // 「내 결재를 기다리는 것」은 지금 내가 팀장 결재(승인·반려)를 할 수 있는 건만이다.
     // 결재가 끝난 건은 팀장 결재 칸에 내 이름이 남아 있어도 보이지 않는다 (예전에 팀장이었던 직원에게 남의 요청서가 계속 보였다).
     const team = leaderTeam(m);
-    if (team) (w.push(`(A.pay_wirteid = ? OR ${AWAITS_ME} OR (SELECT ${roleTeamSql("W.neo_subteam")} FROM fone_member W WHERE W.neo_id = A.pay_wirteid ORDER BY W.neo_no ASC LIMIT 1) = ?)`), p.push(m.neo_id, m.neo_id, team));
-    else (w.push(`(A.pay_wirteid = ? OR ${AWAITS_ME})`), p.push(m.neo_id, m.neo_id));
+    const own = idIsSql("A.pay_wirteid", m.neo_id);
+    if (team) (w.push(`(${own.sql} OR ${AWAITS_ME} OR (SELECT ${roleTeamSql("W.neo_subteam")} FROM fone_member W WHERE ${sameIdSql("W.neo_id", "A.pay_wirteid")} ORDER BY W.neo_no ASC LIMIT 1) = ?)`), p.push(...own.params, m.neo_id, team));
+    else (w.push(`(${own.sql} OR ${AWAITS_ME})`), p.push(...own.params, m.neo_id));
   }
   return { sql: w.join(" AND "), params: p };
 }
@@ -177,28 +187,31 @@ type Seen = Pick<Payment, "pay_wirteid" | "REQ_MANAGER_ID" | "PAY_STATUS" | "REQ
 export function canSeePayment(m: Member, pay: Seen, writerSubteam: string | null | undefined) {
   if (isMgmt(m)) return true;
   const id = m.neo_id.trim();
-  if ((pay.pay_wirteid ?? "").trim() === id) return true;
+  if (sameId(pay.pay_wirteid, id)) return true;
   // 내 결재를 기다리는 것: 지금 내가 팀장 결재(승인·반려)를 할 수 있는 건만
   if (paymentActions(m, pay).some((a) => a === "leaderApprove" || a === "leaderReject")) return true;
   const team = leaderTeam(m);
-  return !!team && roleTeam(writerSubteam) === team;
+  return !!team && sameName(roleTeam(writerSubteam), team);
 }
 
 /** 작성자의 지금 팀 */
 export async function writerSubteam(pay: Pick<Payment, "pay_wirteid">) {
   if (!pay.pay_wirteid) return null;
-  return (await one<{ s: string | null }>("SELECT neo_subteam s FROM fone_member WHERE neo_id = ? LIMIT 1", [pay.pay_wirteid]))?.s ?? null;
+  const x = idIsSql("neo_id", pay.pay_wirteid);
+  return (await one<{ s: string | null }>(`SELECT neo_subteam s FROM fone_member WHERE ${x.sql} ORDER BY neo_no ASC LIMIT 1`, x.params))?.s ?? null;
 }
 
 /** 여러 지급요청서 가운데 이 사람이 열어 볼 수 있는 번호 */
 export async function visiblePaymentNums(m: Member, list: (Seen & Pick<Payment, "num">)[]) {
   if (isMgmt(m)) return new Set(list.map((x) => x.num));
-  const ids = [...new Set(list.map((x) => x.pay_wirteid ?? "").filter(Boolean))];
+  // 아이디는 sameId 규칙(앞뒤 빈칸·대소문자 무시)으로 묶는다: writerSubteam 과 같은 사람을 찾게(K3-19)
+  const ids = [...new Set(list.map((x) => teamName(x.pay_wirteid)).filter(Boolean))];
   const teams = new Map<string, string | null>();
   if (ids.length && leaderTeam(m))
-    for (const r of await rows<{ neo_id: string; s: string | null }>(`SELECT neo_id, neo_subteam s FROM fone_member WHERE neo_id IN (${ids.map(() => "?").join(",")})`, ids))
-      if (!teams.has(r.neo_id)) teams.set(r.neo_id, r.s);
-  return new Set(list.filter((x) => canSeePayment(m, x, teams.get(x.pay_wirteid ?? "") ?? null)).map((x) => x.num));
+    for (const r of await rows<{ neo_id: string; s: string | null }>(
+      `SELECT neo_id, neo_subteam s FROM fone_member WHERE ${teamNameSql("neo_id")} IN (${ids.map(() => "?").join(",")}) ORDER BY neo_no ASC`, ids))
+      if (!teams.has(nameKey(r.neo_id))) teams.set(nameKey(r.neo_id), r.s);
+  return new Set(list.filter((x) => canSeePayment(m, x, teams.get(nameKey(x.pay_wirteid)) ?? null)).map((x) => x.num));
 }
 
 export async function paymentVisible(m: Member, pay: Seen) {
@@ -270,7 +283,7 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
        B.project_name, B.project_date, M.neo_name AS writer_name, DATE_FORMAT(D.due_date, '%Y-%m-%d') AS due_date
      FROM QUOTATION_PAYMENT A
      LEFT JOIN fone_project B ON A.pro_num = B.pro_num
-     LEFT JOIN fone_member M ON M.neo_id = A.pay_wirteid
+     LEFT JOIN fone_member M ON ${sameIdSql("M.neo_id", "A.pay_wirteid")}
      LEFT JOIN app_payment_due D ON D.pay_num = A.num
      WHERE ${w.sql} ORDER BY ${orderSql(sort, PAYMENT_SORT, "A.app_date DESC, A.num DESC")} LIMIT ?, ?`,
     [...w.params, offset, limit],
@@ -599,7 +612,7 @@ export const recentMailLog = (limit = 10) =>
 export async function paymentFilterOptions(m: Member): Promise<FilterOptions> {
   const w = where({}, m);
   return toFilterOptions(await rows(
-    `SELECT DISTINCT TRIM(A.pay_wirteid) writer, M.neo_name name, B.team team, B.subteam subteam
-     FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num LEFT JOIN fone_member M ON M.neo_id = TRIM(A.pay_wirteid)
+    `SELECT DISTINCT ${teamNameSql("A.pay_wirteid")} writer, M.neo_name name, IF(B.pro_num IS NULL, NULL, ${deptSql("B.subteam")}) team, ${roleTeamSql("B.subteam")} subteam
+     FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num LEFT JOIN fone_member M ON ${sameIdSql("M.neo_id", "A.pay_wirteid")}
      WHERE ${w.sql}`, w.params));
 }

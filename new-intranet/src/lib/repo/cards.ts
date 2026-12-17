@@ -1,7 +1,8 @@
 import { exec, nowKst, one, rows, tx, type Db } from "../db";
 import { FormError } from "../form";
-import { isMgmt, type Member } from "../roles";
-import { seeCardWhere } from "../roleSql";
+import { isMgmt, teamOfSubteam, type Member } from "../roles";
+import { roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
+import { CARD_GENERAL, KIND_ALIAS } from "../cardKinds";
 import { canEditCardUse, LINE_STATUS, projectLocked, type CardProject } from "../rules";
 import { resolveCategory } from "./masters";
 import { cmpYmd, dotOf, isoOf, parseYmd, yearInRange } from "../dates";
@@ -30,24 +31,12 @@ export type CardUse = {
   app_date: string | null;
 };
 
-/** 구분: 빈 값(옛 자료)·「행사관련 사용내역」은 행사 사용, 그 밖(야근식대(일반관리비)·접대비)은 행사 없는 일반 사용 */
-export const CARD_GENERAL = ["일반관리비", "접대비"] as const;
-/**
- * 예전 이름(옛 인트라넷 자료에 남아 있는 값) → 지금 이름. 「야근식대(일반관리비)」는 「일반관리비」로 부른다(11-25 사용자 결정).
- * 새 인트라넷은 지금 이름만 저장한다. 옛 표에 남은 예전 이름은 전환 때 한 번 지금 이름으로 바꾼다(12-17 사용자 결정:
- * 지금 바꾸면 가져오기가 '고친 칸'으로 본다). 그때까지 읽기 규칙은 아래 kindOf(한 건)·kindSql(목록) 둘뿐이고, 둘 다 이 표에서 나온다.
- */
-export const KIND_ALIAS: Record<string, string> = { "야근식대(일반관리비)": "일반관리비" };
+// 구분 규칙은 cardKinds.ts 하나(브라우저 고르는 칸과 같이 쓴다). 여기서는 SQL 판만 만든다
+export { CARD_GENERAL, KIND_ALIAS, kindOf } from "../cardKinds";
 const lit = (v: string) => `'${v.replace(/'/g, "''")}'`;
-/** 저장된 구분 → 지금 이름("" = 행사 사용). 한 건 판단 */
-export const kindOf = (gubun: string | null | undefined) => {
-  const raw = (gubun ?? "").trim();
-  const g = KIND_ALIAS[raw] ?? raw;
-  return (CARD_GENERAL as readonly string[]).includes(g) ? g : "";
-};
 /** kindOf 의 SQL 판 (검색·정렬). tests/role-sql.test.ts 가 같은 답인지 확인 */
 export const kindSql = (col: string) =>
-  `(CASE TRIM(COALESCE(${col}, '')) ${[...Object.entries(KIND_ALIAS), ...CARD_GENERAL.map((k) => [k, k])].map(([k, v]) => `WHEN ${lit(k)} THEN ${lit(v)}`).join(" ")} ELSE '' END)`;
+  `(CASE ${teamNameSql(col)} ${[...Object.entries(KIND_ALIAS), ...CARD_GENERAL.map((k) => [k, k])].map(([k, v]) => `WHEN ${lit(k)} THEN ${lit(v)}`).join(" ")} ELSE '' END)`;
 
 export type CardFilter = {
   kind?: string; // event | 일반관리비 | 접대비
@@ -99,12 +88,16 @@ function where(f: CardFilter, me: Member) {
   }
   // 년도 칸: 사용일의 해. 날짜 기준을 「등록일」로 두어도 년도는 사용일로 본다
   if (f.year && /^\d{4}$/.test(f.year)) (w.push("LEFT(TRIM(A.used_date), 4) = ?"), p.push(f.year));
-  if (f.team) (w.push("A.neo_subteam = ?"), p.push(f.team));
+  // 팀은 권한과 같은 식으로 견준다(K3-18: 「 기획1팀」·옛 「경영관리」로 적힌 내역도 고른 팀으로 나온다). 고르는 목록도 같은 식
+  if (f.team) {
+    const t = subteamIsSql("A.neo_subteam", f.team);
+    (w.push(t.sql), p.push(...t.params));
+  }
   // 행사명: 사용 내역에 복사해 둔 이름과 프로젝트의 지금 이름을 모두 본다 (등록 뒤 프로젝트 이름·번호가 바뀐 옛 자료가 있다)
   if (f.search) (w.push(`(${looseSql("A.event_tit")} OR ${looseSql("B.project_name")})`), p.push(looseOf(f.search), looseOf(f.search)));
   // 업체·사용 내용: 행사 없는 사용(일반관리비·접대비)도 글자로 찾을 수 있게
   if (f.text) (w.push(`(${looseSql("A.used_reason")} OR ${looseSql("A.used_remark")})`), p.push(looseOf(f.text), looseOf(f.text)));
-  if (f.user) (w.push("TRIM(A.used_name) = ?"), p.push(f.user));
+  if (f.user) (w.push(`${teamNameSql("A.used_name")} = ?`), p.push(f.user.trim()));
   if (f.card) (w.push("A.card_gbn = ?"), p.push(f.card));
   if (f.kind === "event") w.push(`${kindSql("A.gubun")} = ''`);
   else if (f.kind && (CARD_GENERAL as readonly string[]).includes(f.kind)) (w.push(`${kindSql("A.gubun")} = ?`), p.push(f.kind));
@@ -218,7 +211,7 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], writerI
            used_money, app_date)
          VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?,?)`,
         [
-          general ? null : v.cate1, c.cate1_name, c.cate1_align, general ? null : v.cate2, c.cate2_name, c.cate2_align, v.neo_team, v.neo_subteam, v.card_gbn,
+          general ? null : v.cate1, c.cate1_name, c.cate1_align, general ? null : v.cate2, c.cate2_name, c.cate2_align, teamOfSubteam(v.neo_subteam), v.neo_subteam, v.card_gbn,
           v.gubun, v.writer, writerId, v.event_num, v.event_tit, v.event_date, v.used_name, v.used_date, it.reason, it.remark, it.money, now,
         ],
         conn,
@@ -251,7 +244,7 @@ export async function updateCardUse(num: number, v: CardUseInput, it: CardItem, 
          card_gbn=?, writer=?, event_num=?, event_tit=?, event_date=?, used_name=?, used_date=?, used_reason=?, used_remark=?,
          used_money=? WHERE num = ?`,
       [
-        general ? null : v.cate1, c.cate1_name, c.cate1_align, general ? null : v.cate2, c.cate2_name, c.cate2_align, v.neo_team, v.neo_subteam, v.card_gbn, v.writer,
+        general ? null : v.cate1, c.cate1_name, c.cate1_align, general ? null : v.cate2, c.cate2_name, c.cate2_align, teamOfSubteam(v.neo_subteam), v.neo_subteam, v.card_gbn, v.writer,
         v.event_num, v.event_tit, v.event_date, v.used_name, v.used_date, it.reason, it.remark, it.money, num,
       ],
       conn,
@@ -284,7 +277,7 @@ export async function cardNumsForProject(proNum: number) {
 export async function cardTeamOptions(me: Member): Promise<string[]> {
   const w = where({}, me);
   const list = await rows<{ t: string | null }>(
-    `SELECT DISTINCT TRIM(A.neo_subteam) t FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`, w.params);
+    `SELECT DISTINCT ${roleTeamSql("A.neo_subteam")} t FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`, w.params);
   return list.map((r) => r.t ?? "").filter(Boolean).sort((a, b) => a.localeCompare(b, "ko"));
 }
 
@@ -301,6 +294,6 @@ export async function cardYearOptions(me: Member, thisYear: number, picked?: str
 export async function cardUserOptions(me: Member): Promise<string[]> {
   const w = where({}, me);
   const list = await rows<{ t: string | null }>(
-    `SELECT DISTINCT TRIM(A.used_name) t FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`, w.params);
+    `SELECT DISTINCT ${teamNameSql("A.used_name")} t FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`, w.params);
   return list.map((r) => r.t ?? "").filter(Boolean).sort((a, b) => a.localeCompare(b, "ko"));
 }

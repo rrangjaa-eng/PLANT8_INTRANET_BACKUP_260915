@@ -16,8 +16,7 @@ PROJECT_ID="${1:?PROJECT_ID}"
 # 지역·이름·작업 배포 옵션은 deploy/config.env·deploy/common.sh 한 곳(G4-15)
 # shellcheck source=common.sh
 . "$(dirname "$0")/common.sh"
-EC2_SA="intranet-ec2-sync@${PROJECT_ID}.iam.gserviceaccount.com"
-SIGN_SA="intranet-uploader@${PROJECT_ID}.iam.gserviceaccount.com"
+# 계정·비밀 이름(EC2_SA·SIGN_SA·JOB_SA·SECRET_*)도 common.sh 가 config.env 에서 읽는다(K4-02)
 HERE="$(cd "$(dirname "$0")" && pwd)"; APP_DIR="$(dirname "$HERE")"
 ME="$(gcloud config get-value account 2>/dev/null)"
 step() { echo; echo "■ $*"; }
@@ -30,7 +29,6 @@ gexists gcloud sql instances describe "$INSTANCE" || { echo "Cloud SQL($INSTANCE
 # 가져오기 작업 계정 권한: 작업 계정이 Cloud SQL API로 하는 일은 덤프 가져오기·전환 전 백업·그 진행 확인뿐이다. 관리자 역할(인스턴스 삭제까지 가능) 대신
 # 이 네 권한만 담은 전용 역할을 준다. cloudsql.editor에는 가져오기 권한이 없어 쓸 수 없다.
 # 접속(소켓)은 cloudsql.client로 한다. 되돌리기: 아래 remove 대신 add-iam-policy-binding ... --role=roles/cloudsql.admin
-JOB_ROLE=intranetSyncJob
 JOB_PERMS=cloudsql.instances.get,cloudsql.instances.import,cloudsql.backupRuns.create,cloudsql.backupRuns.get
 job_role() {
   if gexists gcloud iam roles describe "$JOB_ROLE" --project="$PROJECT_ID"; then
@@ -92,36 +90,36 @@ set_lifecycle
 
 step "2/6 받는 곳 계정: 버킷의 sync/ 아래에 새 파일 만들기만 가능(읽기·덮어쓰기·삭제 불가) + 업로드 토큰"
 gexists gcloud iam service-accounts describe "$EC2_SA" \
-  || gcloud iam service-accounts create intranet-ec2-sync --display-name="옛 EC2 주기 덤프 받는 곳(sync/ 쓰기 전용)" >/dev/null
+  || gcloud iam service-accounts create "$EC2_SA_NAME" --display-name="옛 EC2 주기 덤프 받는 곳(sync/ 쓰기 전용)" >/dev/null
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$EC2_SA" --role=roles/storage.objectCreator \
   --condition="expression=resource.name.startsWith(\"projects/_/buckets/${BUCKET_NAME}/objects/sync/\"),title=sync-only" >/dev/null
 # 토큰은 처음 한 번만 만들고, 다시 돌릴 때는 지금 쓰는 것을 그대로 쓴다(EC2에 붙여 둔 토큰과 같아야 올리기가 된다).
 # 토큰을 바꿀 때만 ROTATE_TOKEN=1 을 붙여 돌리고, 그때는 끝에 나오는 EC2 명령을 다시 붙여 넣는다
 # 있는지는 gexists 로 본다: 조회가 잠깐 실패했을 때 「없음」으로 보고 새 토큰을 만들면 EC2 올리기가 멈춘다(X-13)
 TOKEN_EXISTS=0
-gexists gcloud secrets describe intranet-sync-upload-token && TOKEN_EXISTS=1
+gexists gcloud secrets describe "$SECRET_UPLOAD_TOKEN" && TOKEN_EXISTS=1
 if [ "$TOKEN_EXISTS" = 1 ] && [ "${ROTATE_TOKEN:-0}" != 1 ]; then
-  UPLOAD_TOKEN="$(gcloud secrets versions access latest --secret=intranet-sync-upload-token)"
+  UPLOAD_TOKEN="$(gcloud secrets versions access latest --secret="$SECRET_UPLOAD_TOKEN")"
   [ -n "$UPLOAD_TOKEN" ] || { echo "지금 쓰는 업로드 토큰을 읽지 못했습니다."; exit 1; }
   echo "  업로드 토큰: 지금 쓰는 것을 그대로 씀(EC2 다시 붙여 넣을 필요 없음)"
   TOKEN_NEW=0
 else
   UPLOAD_TOKEN="$(openssl rand -hex 32)"
   if [ "$TOKEN_EXISTS" = 1 ]; then
-    printf '%s' "$UPLOAD_TOKEN" | gcloud secrets versions add intranet-sync-upload-token --data-file=- >/dev/null
+    printf '%s' "$UPLOAD_TOKEN" | gcloud secrets versions add "$SECRET_UPLOAD_TOKEN" --data-file=- >/dev/null
   else
-    printf '%s' "$UPLOAD_TOKEN" | gcloud secrets create intranet-sync-upload-token --data-file=- --replication-policy=automatic >/dev/null
+    printf '%s' "$UPLOAD_TOKEN" | gcloud secrets create "$SECRET_UPLOAD_TOKEN" --data-file=- --replication-policy=automatic >/dev/null
   fi
   echo "  업로드 토큰: 새로 만듦(끝에 나오는 EC2 명령을 꼭 다시 붙여 넣어야 올리기가 다시 됩니다)"
   TOKEN_NEW=1
 fi
-retry gcloud secrets add-iam-policy-binding intranet-sync-upload-token --member="serviceAccount:$EC2_SA" --role=roles/secretmanager.secretAccessor >/dev/null
+retry gcloud secrets add-iam-policy-binding "$SECRET_UPLOAD_TOKEN" --member="serviceAccount:$EC2_SA" --role=roles/secretmanager.secretAccessor >/dev/null
 
 step "3/6 동기화 작업 계정 권한"
 gexists gcloud iam service-accounts describe "$JOB_SA" \
-  || gcloud iam service-accounts create intranet-sync-job --display-name="새 인트라넷 주기 동기화 작업" >/dev/null
+  || gcloud iam service-accounts create "$JOB_SA_NAME" --display-name="새 인트라넷 주기 동기화 작업" >/dev/null
 job_role
-retry gcloud secrets add-iam-policy-binding intranet-db-pass --member="serviceAccount:$JOB_SA" --role=roles/secretmanager.secretAccessor >/dev/null
+retry gcloud secrets add-iam-policy-binding "$SECRET_DB_PASS" --member="serviceAccount:$JOB_SA" --role=roles/secretmanager.secretAccessor >/dev/null
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$JOB_SA" --role=roles/storage.objectAdmin --condition=None >/dev/null
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
@@ -132,7 +130,7 @@ IMAGE="$(gcloud run jobs describe "$JOB" --region="$REGION" --format='value(spec
 # 받는 곳: 같은 이미지. EC2는 Google 계정이 없어 공개 주소로 받고, 토큰이 맞을 때만 저장한다
 gcloud run deploy "$UPLOAD_SVC" --image="$IMAGE" --region="$REGION" \
   --command=node --args=dist/sync-upload.cjs \
-  --set-env-vars="BUCKET=${BUCKET_NAME},TOKEN_SET_AT=$(date +%s)" --set-secrets="UPLOAD_TOKEN=intranet-sync-upload-token:latest" \
+  --set-env-vars="BUCKET=${BUCKET_NAME},TOKEN_SET_AT=$(date +%s)" --set-secrets="UPLOAD_TOKEN=${SECRET_UPLOAD_TOKEN}:latest" \
   --service-account="$EC2_SA" --allow-unauthenticated --min-instances=0 --max-instances=1 --memory=512Mi --quiet >/dev/null
 UPLOAD_URL="$(gcloud run services describe "$UPLOAD_SVC" --region="$REGION" --format='value(status.url)')"
 [ -n "$UPLOAD_URL" ] || { echo "받는 곳 주소를 얻지 못했습니다."; exit 1; }

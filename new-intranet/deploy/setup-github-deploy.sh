@@ -4,7 +4,7 @@
 #   bash deploy/setup-github-deploy.sh <PROJECT_ID>
 # 여러 번 돌려도 된다. 배포 브랜치를 바꾸면 BRANCH=새브랜치 를 앞에 붙여 다시 돌리고 워크플로 파일의 브랜치도 바꾼다.
 # 끄기: GitHub 저장소 > Actions > "새 인트라넷 검사·운영 배포" > 오른쪽 위 … > Disable workflow
-# 권한까지 없애기: gcloud iam service-accounts delete intranet-github-deploy@<PROJECT_ID>.iam.gserviceaccount.com
+# 권한까지 없애기: gcloud iam service-accounts delete <deploy/config.env 의 DEPLOY_SA_NAME>@<PROJECT_ID>.iam.gserviceaccount.com
 #
 # 만드는 것
 #   - 배포 전용 계정 intranet-github-deploy: Cloud Run 올리기·이미지 올리기만 가능(DB·비밀 값·권한 변경 불가)
@@ -16,9 +16,9 @@ PROJECT_ID="${1:?PROJECT_ID}"
 BRANCH="${BRANCH:-main}"   # 저장소 기본 브랜치. 그래야 Actions의 「Run workflow」가 보인다
 # 저장소는 이름이 아니라 번호로 묶는다(이름을 바꾸거나 같은 이름으로 다시 만들어도 다른 저장소가 권한을 얻지 못한다)
 REPO_ID=1371057106   # rrangjaa-eng/PLANT8_INTRANET_BACKUP_260915
-POOL=github; PROVIDER=intranet-repo
-SA_NAME=intranet-github-deploy
-SA="${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+# 계정·신원 확인 이름은 deploy/config.env 한 곳(K4-02). 워크플로 로그인 단계도 같은 값을 읽는다
+POOL="$WIF_POOL"; PROVIDER="$WIF_PROVIDER"
+SA_NAME="$DEPLOY_SA_NAME"; SA="$DEPLOY_SA"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORKFLOW_PATH=.github/workflows/deploy-intranet.yml
 step() { echo; echo "■ $*"; }
