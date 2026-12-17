@@ -10,6 +10,7 @@ import { checkSeen } from "./fresh";
 import { verOf } from "./ver";
 import { FormError } from "./form";
 import { TAX_MODE_LABEL } from "./taxFormula";
+import { isSealed, seal, unseal } from "./secretBox";
 
 const TTL_MS = 5000;
 
@@ -18,9 +19,35 @@ declare global {
   var __plant8Settings: { at: number; value: Settings } | undefined;
 }
 
+/** 표의 값 → 글자 값. 비밀 칸(SECRET_KEYS)은 암호를 풀어 돌려준다(풀지 못하면 없는 것으로, 다른 분야 S-05) */
 async function readRaw(db: Db = pool()): Promise<Record<string, string>> {
   const list = await rows<{ k: string; v: string }>("SELECT k, v FROM app_setting", [], db);
-  return Object.fromEntries(list.map((r) => [r.k, r.v]));
+  return Object.fromEntries(
+    list.map((r) => {
+      if (!SECRET_KEYS.has(r.k)) return [r.k, r.v];
+      const v = unseal(r.v);
+      // 열쇠가 없는 곳(가져오기 작업)은 원래 못 읽는 것이라 알리지 않는다
+      if (v === null && process.env.SESSION_SECRET) console.error(`[settings] ${r.k} 암호를 풀지 못했습니다(SESSION_SECRET 이 바뀌었으면 설정 화면에서 다시 입력)`);
+      return [r.k, v ?? ""];
+    }),
+  );
+}
+
+/** 표에 넣을 값: 비밀 칸은 암호로 */
+const stored = (k: string, v: string) => (SECRET_KEYS.has(k) ? seal(v) : v);
+
+/**
+ * 규칙 전 평문으로 남은 비밀 칸을 암호로 바꾼다. 돌려주는 값 = 바꾼 칸 수.
+ * 웹 서버가 켤 때 부른다(instrumentation-node). 가져오기 작업에는 SESSION_SECRET 이 없어 부르지 않는다.
+ */
+export async function sealStoredSecrets(db: Db = pool()): Promise<number> {
+  const keys = [...SECRET_KEYS];
+  const list = await rows<{ k: string; v: string }>(`SELECT k, v FROM app_setting WHERE k IN (${keys.map(() => "?").join(",")})`, keys, db);
+  let n = 0;
+  for (const r of list)
+    if (r.v && !isSealed(r.v)) (await exec("UPDATE app_setting SET v = ? WHERE k = ? AND v = ?", [seal(r.v), r.k, r.v], db), n++);
+  if (n) forgetSettings();
+  return n;
 }
 
 /** db: 트랜잭션 안에서 부를 때 그 연결을 넘긴다(연결을 하나 더 기다리다 연결 묶음이 바닥나지 않게) */
@@ -87,7 +114,7 @@ export async function saveSettings(
       await exec(
         `INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES (?, ?, ?, ?) AS new_row
          ON DUPLICATE KEY UPDATE v = new_row.v, updated_at = new_row.updated_at, updated_by = new_row.updated_by`,
-        [k, next, now, actor.neo_id],
+        [k, stored(k, next), now, actor.neo_id],
         c,
       );
       changed.push(k);
