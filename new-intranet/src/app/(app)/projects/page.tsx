@@ -10,7 +10,7 @@ import { isAdminTeam, isMgmt, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { isLoss, projectDeleteBlock, projectRequested, rateText, projectActions, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
-import { childrenOf, listProjects, PROJECT_SORT, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
+import { childrenOf, listProjects, PROJECT_SORT, projectSeen, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
@@ -100,6 +100,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     projectYears(Number(thisYear), f.gyear),
     projectFilterOptions(me),
   ]);
+  // 승인 단추가 보낼 「본 내용」 지문 (프로젝트 + 견적 줄). 승인할 때 지금 내용과 같아야 받는다
+  const seen = await projectSeen(list);
   // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 프로젝트에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다)
   const withPicked = (xs: string[], v?: string) => (v && !xs.includes(v) ? [...xs, v] : xs);
   const writerOpts = f.writer && !opt.writers.some((w) => w.neo_id === f.writer) ? [...opt.writers, { neo_id: f.writer, neo_name: writers.find((w) => w.neo_id === f.writer)?.neo_name ?? f.writer }] : opt.writers;
@@ -192,6 +194,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     <input type="hidden" name="pro_num" value={p.pro_num} />
                     <input type="hidden" name="action" value={a} />
                     <input type="hidden" name="back" value={back} />
+                    <input type="hidden" name="_seen" value={seen.get(p.pro_num) ?? ""} />
                     <ConfirmButton message={a === "manager" && proxy ? "등록한 사람이 승인요청할 수 없는 프로젝트입니다. 대신 승인요청하시겠습니까?" : `${ACTION_LABEL[a]} 하시겠습니까?`} className={a === "ceoCancel" ? "btn mini line-danger" : "btn mini ok"} title={ACTION_LABEL[a]}>
                       {ACTION_SHORT[a]}
                     </ConfirmButton>

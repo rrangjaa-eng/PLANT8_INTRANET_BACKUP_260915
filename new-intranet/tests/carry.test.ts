@@ -16,7 +16,10 @@ import { deleteProject, insertProject, listProjects, projectYears } from "@/lib/
 import { getCarry, listCarry, projectYearOf, setCarry, setKept } from "@/lib/repo/carry";
 import { deleteLedger, findForLedger, getLedger, listBasis, listLedger, saveLedger } from "@/lib/repo/ledger";
 import { dueOf, saveDue } from "@/lib/repo/paymentDue";
-import { applyPaymentAction, deletePayment, listPayments, saveDueChecked } from "@/lib/repo/payments";
+import { applyPaymentAction, getPayment as getPay, PAYMENT_BODY, deletePayment, listPayments, saveDueChecked } from "@/lib/repo/payments";
+import { verOf } from "@/lib/ver";
+/** 결재자가 화면에서 본 내용의 지문(승인 단추가 보내는 _seen 과 같은 값) */
+const seenOf = async (n: number) => verOf(await getPay(n), PAYMENT_BODY);
 
 describe("이월 규칙", () => {
   it("계산서 금액은 맨 앞 숫자만, 발행일의 해는 날짜 꼴일 때만 읽는다", () => {
@@ -240,19 +243,19 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     expect(await saveDueChecked(pay, "2099-12-09", { ...admin, neo_team: "기획", neo_subteam: "기획1팀" })).toBeNull();
     expect(await dueOf(pay)).toBe("2099-12-05");
     // 반려되면 미리 저장한 날짜도 지워지고, 반려 상태에서는 다시 저장되지 않는다
-    expect(await applyPaymentAction(pay, "adminReject", admin, "테스트")).not.toBeNull();
+    expect(await applyPaymentAction(pay, "adminReject", admin, "테스트", "")).not.toBeNull();
     expect(await dueOf(pay)).toBe("");
     expect(await saveDueChecked(pay, "2099-12-05", admin)).toBeNull();
     // 다시 올라와 관리팀이 승인한 뒤에도 고칠 수 있다
     await exec("UPDATE QUOTATION_PAYMENT SET PAY_STATUS = 'Y' WHERE num = ?", [pay]);
     expect(await saveDueChecked(pay, "2099-12-07", admin)).toEqual({ before: "" });
-    expect(await applyPaymentAction(pay, "adminApprove", admin, "")).not.toBeNull();
+    expect(await applyPaymentAction(pay, "adminApprove", admin, "", await seenOf(pay))).not.toBeNull();
     expect(await dueOf(pay)).toBe("2099-12-07");
     expect(await saveDueChecked(pay, "", admin)).toEqual({ before: "2099-12-07" });
     expect(await dueOf(pay)).toBe("");
     // 승인과 함께 보낸 지급예정일은 승인과 같은 트랜잭션에서 저장된다
     await exec("UPDATE QUOTATION_PAYMENT SET REQ_ADMIN = 'N' WHERE num = ?", [pay]);
-    const withDue = await applyPaymentAction(pay, "adminApprove", admin, "", undefined, "2099-12-11");
+    const withDue = await applyPaymentAction(pay, "adminApprove", admin, "", await seenOf(pay), "2099-12-11");
     expect(withDue?.dueBefore).toBe("");
     expect(await dueOf(pay)).toBe("2099-12-11");
     await deletePayment(pay, admin);

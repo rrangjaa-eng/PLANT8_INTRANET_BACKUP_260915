@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, FormError, idOf, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
-import { checkVer, comingFrom, firstTime, run, verOf } from "@/lib/action";
+import { comingFrom, firstTime, run } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt, type Member } from "@/lib/roles";
 import {
@@ -12,7 +12,7 @@ import {
 } from "@/lib/rules";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, deletePayment, dropFrozenCalc, execSum, getPayment, LINES_CHANGED, LinesChanged, PAYMENT_BODY, PAYMENT_VER, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
+  applyPaymentAction, deletePayment, dropFrozenCalc, execSum, getPayment, LINES_CHANGED, LinesChanged, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
@@ -21,9 +21,8 @@ import { audit } from "@/lib/audit";
 import { resolveReason } from "@/lib/reasons";
 import { dateReasonOf, saveDateReason } from "@/lib/repo/paymentNotes";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
-import { accountComplete, partnerAccounts, paymentAccount, savePaymentAccount } from "@/lib/repo/accounts";
+import { accountComplete, savePaymentAccount } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
-import { partnersByCompany } from "@/lib/repo/masters";
 import { MAX_BIG, toInt } from "@/lib/money";
 import { yes } from "@/lib/flags";
 import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
@@ -110,25 +109,12 @@ export async function savePaymentAction(fd: FormData) {
     if (!st.taxOptions.includes(input.tax) && input.tax !== keptTax) throw new FormError("세금 구분을 다시 골라 주세요.");
     const amountProblem = payAmountProblem(findRule(st.taxRules, input.tax), supply, taxAmount, toInt(input.pay_money));
     if (amountProblem) throw new FormError(amountProblem);
-    if (existing) checkVer(fd, existing, PAYMENT_VER);
     // 화면을 연 뒤에 줄의 실행가가 바뀌었으면 옛 금액으로 저장하지 않는다. 화면을 다시 열어 새 실행가로 채운 금액을 보여 준다.
     // (오류가 아닌 안내로 돌려보낸다: 오류로 돌아가면 적던 옛 금액이 칸에 다시 채워진다)
     const lineSum = execSum(await getLines(proNum, lineNums));
     const seenSum = str(fd, "_line_sum", 20);
-    const reopen = async () => redirect(withMsg(existing ? `/payments/request?num=${existing.num}` : await comingFrom(linesPage), LINES_CHANGED));
-    if (seenSum !== "" && seenSum !== String(lineSum)) await reopen();
-    // 줄의 업체가 그사이 바뀌었는데 받을 계좌를 이전 업체 것 그대로 보내면 받지 않는다
-    if (existing) {
-      const names = [...new Set((await getLines(proNum, lineNums)).map((l) => (l.quo_company ?? "").trim()))];
-      const old = await paymentAccount(existing.num, existing.pay_account);
-      const same = (a: { bank: string; account: string; holder: string }) => accountDigits(a.account) === accountDigits(acc.account) && normalizeAccountNo(a.account) === acc.account && a.holder.trim() === acc.holder.trim();
-      if (names.length === 1 && names[0] && names[0] !== (existing.com_name ?? "").trim() && same(old)) {
-        const reg = await partnersByCompany(names[0]);
-        const regAcc = await partnerAccounts(reg.map((x) => x.num));
-        if (![...regAcc.values()].some(same))
-          throw new FormError(`줄의 업체가 「${names[0]}」(으)로 바뀌었는데 받을 계좌는 이전 업체(${existing.com_name ?? ""}) 것 그대로입니다. 은행·계좌번호·예금주를 새 업체 것으로 바꿔 주세요.`);
-      }
-    }
+    const reopen = async (msg: string) => redirect(withMsg(existing ? `/payments/request?num=${existing.num}` : await comingFrom(linesPage), msg));
+    if (seenSum !== "" && seenSum !== String(lineSum)) await reopen(LINES_CHANGED);
 
     const wantRequest = str(fd, "intent") === "request";
     const step = wantRequest ? await stepFor(existing ? existing.pay_wirteid : me.neo_id, p.subteam, me) : undefined;
@@ -146,6 +132,9 @@ export async function savePaymentAction(fd: FormData) {
       request: step ? () => step : undefined,
       actor: me,
       lineSum,
+      // 받을 곳을 고른 업체·화면을 열 때의 지문: 줄을 잠근 뒤 확인한다(업체가 바뀌었으면 화면을 다시 열어 새 업체 것으로 채운다)
+      payeeCompany: str(fd, "_payee_company", 200),
+      ver: existing ? str(fd, "_ver", 40) : undefined,
       // 계좌·확정 금액·사유는 페이먼트 저장·승인요청과 한 번에 저장한다(하나라도 실패하면 모두 저장하지 않음)
       alsoSave: async (id, c) => {
         await savePaymentAccount(id, acc, c);
@@ -155,7 +144,7 @@ export async function savePaymentAction(fd: FormData) {
         if (dateReason !== prevReason) await saveDateReason(id, dateReason, c);
       },
     }).catch(async (e) => {
-      if (e instanceof LinesChanged) await reopen();
+      if (e instanceof LinesChanged) await reopen(e.message);
       throw e;
     });
     const saved = await getPayment(id);
@@ -214,9 +203,9 @@ export async function decidePayment(fd: FormData) {
       if (already(p, action)) redirect(withMsg(back, stale));
       throw new FormError("지금은 이 결재를 할 수 없습니다. 앞 단계 결재가 끝났는지 확인해 주세요.");
     }
-    const sent = str(fd, "_seen", 40);
     const after = withDue ? (due ? isoOf(due) : "") : undefined;
-    const done = await applyPaymentAction(p.num, action, me, reason, sent ? (cur) => verOf(cur, PAYMENT_BODY) === sent : undefined, after);
+    // 결재자가 본 내용의 지문. 비어 있으면 승인을 받지 않는다(applyPaymentAction 이 잠근 뒤 지금 내용과 견준다)
+    const done = await applyPaymentAction(p.num, action, me, reason, str(fd, "_seen", 40), after);
     if (!done) redirect(withMsg(back, stale));
     let dueMsg = "";
     if (withDue) {

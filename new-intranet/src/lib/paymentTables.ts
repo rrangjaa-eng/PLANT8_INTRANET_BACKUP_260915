@@ -2,12 +2,17 @@
  * 페이먼트(QUOTATION_PAYMENT) 번호에 붙여 두는 새 표. 페이먼트를 지울 때, 가져오기가 예전 인트라넷에서 지워진 페이먼트를 치울 때,
  * 전환 때 모두 이 목록을 쓴다(표를 더할 때 한 곳만 고쳐 목록이 어긋난 적이 있다).
  * 남기면 나중에 같은 번호를 받은 다른 페이먼트에 붙는다. 표를 새로 만들면 여기에 더한다.
+ *
+ * body: 작성자가 적고 결재자가 보고 승인하는 내용이면 적는다. 이 칸들이 페이먼트를 읽을 때 함께 읽혀(as 이름) 결재 지문(PAYMENT_BODY)에 들어간다.
+ *   승인 단추를 누르는 사이 작성자가 이 내용을 고치면 승인을 받지 않는다(2026-12-17 X-02: 예전엔 따로 둔 계좌·공급가·세액·사유가 지문에 빠져 있었다).
+ *   관리팀이 적는 지급예정일, 계산용 기록처럼 작성자가 적지 않는 것은 body 를 두지 않는다. 표를 더할 때 둘 중 무엇인지 꼭 정한다(tests/payment-body.test.ts).
  */
-export const PAYMENT_TABLES: { table: string; label: string }[] = [
+export type PaymentTable = { table: string; label: string; body?: { as: string; cols: string[] } };
+export const PAYMENT_TABLES: PaymentTable[] = [
   { table: "app_payment_due", label: "지급예정일" },
-  { table: "app_payment_account", label: "페이먼트에 나눠 둔 계좌" },
-  { table: "app_payment_note", label: "지급희망일 사유" },
-  { table: "app_payment_amount", label: "페이먼트에서 확정한 공급가·세액" },
+  { table: "app_payment_account", label: "페이먼트에 나눠 둔 계좌", body: { as: "body_account", cols: ["bank", "account_no", "holder"] } },
+  { table: "app_payment_note", label: "지급희망일 사유", body: { as: "body_reason", cols: ["date_reason"] } },
+  { table: "app_payment_amount", label: "페이먼트에서 확정한 공급가·세액", body: { as: "body_amount", cols: ["supply", "tax_amount"] } },
   { table: "app_payment_calc", label: "세금 식을 바꾸기 전 금액" },
   // 2026-12-17부터 쓰지 않는다(결재 기록 없는 승인은 「예전 인트라넷 승인」으로 표시). 남은 줄을 치우려고 목록에만 둔다. 표는 전환 뒤 지운다
   { table: "app_payment_sign", label: "예전에 굳힌 결재란 이름(쓰지 않음)" },

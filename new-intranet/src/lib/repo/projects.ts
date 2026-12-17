@@ -13,6 +13,8 @@ import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type
 import { invoiceRecord, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
+import { sameVer, verJoin, verOf } from "../ver";
+import { LINE_VER } from "./lines";
 
 
 export type Project = {
@@ -180,6 +182,26 @@ export const PROJECT_VER = [
   "client", "client_name", "team", "subteam", "project_quotation", "project_date", "project_place", "project_target", "project_name",
   "po_gbn", "po_number", "description", "common_project", "invoice_money", "invoice_date", "confirm_admin", "confirm_ceo",
 ];
+
+/**
+ * 결재자가 보고 승인하는 프로젝트 내용: 프로젝트 칸(승인 상태 칸은 뺌) + 견적 줄 전부(줄의 페이먼트 진행 상태는 뺌).
+ * 승인 단추가 화면을 열 때의 지문(projectSeen)을 보내고, 승인할 때 프로젝트 행을 잠근 뒤 지금 지문과 같을 때만 받는다 (2026-12-17 X-07:
+ * 예전엔 팀장이 화면을 연 뒤 직원이 견적을 고쳐도, 아직 팀장 승인이 없던 때라 풀릴 승인이 없어 고친 견적이 그대로 승인됐다).
+ */
+const PROJECT_BODY = PROJECT_VER.filter((k) => !k.startsWith("confirm_"));
+const LINE_BODY = ["num", ...LINE_VER.filter((k) => k !== "pay_status")];
+export async function projectSeen(projects: ({ pro_num: number } & object)[], db: Db = pool()): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  if (!projects.length) return out;
+  const nums = projects.map((p) => Number(p.pro_num));
+  const lines = await rows<Record<string, unknown> & { pro_num: number }>(
+    `SELECT pro_num, ${LINE_BODY.join(", ")} FROM QUOTATION_LINE WHERE pro_num IN (${nums.map(() => "?").join(",")}) ORDER BY pro_num, num`, nums, db);
+  for (const p of projects) {
+    const mine = lines.filter((l) => Number(l.pro_num) === Number(p.pro_num)).map((l) => verOf(l, LINE_BODY));
+    out.set(Number(p.pro_num), verJoin([verOf(p, PROJECT_BODY), ...mine]));
+  }
+  return out;
+}
 
 export const getProject = (proNum: number, db: Db = pool()) =>
   one<Project>("SELECT * FROM fone_project WHERE pro_num = ?", [proNum], db);
@@ -457,9 +479,19 @@ const BEFORE: Record<keyof typeof FLAG, string> = {
  * 승인 한 단계. 이미 누가 눌러 처리된 단계면 false (두 번 눌러도 기록이 두 번 남지 않는다).
  * alsoLeader: 승인요청한 담당자가 그 팀 팀장이면 팀장 승인까지 한 번에 끝낸다.
  */
-export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, alsoLeader = false): Promise<boolean> {
+/**
+ * 프로젝트 승인 한 단계. seen: 승인 단추가 보낸 지문(projectSeen). 팀장·관리팀·대표 승인은 프로젝트 행을 잠근 뒤(견적 줄을 고칠 때도 이 행을 잠근다)
+ * 지금 내용이 결재자가 본 것과 같을 때만 받는다. 승인요청(manager)은 담당자 자신의 내용이라 보지 않는다.
+ */
+export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, alsoLeader = false, seen = ""): Promise<boolean> {
   return tx(async (c) => {
     const col = FLAG[step];
+    if (step !== "manager") {
+      const cur = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
+      if (!cur) return false;
+      if (!sameVer(seen, (await projectSeen([cur], c)).get(proNum) ?? ""))
+        throw new FormError("이 화면을 연 뒤에 프로젝트 내용이나 견적이 바뀌었습니다. 화면을 새로 불러왔으니 바뀐 내용을 확인하고 다시 승인해 주세요.");
+    }
     // 앞 단계가 그대로일 때만 (대표 승인 취소·내용 수정으로 앞 단계가 풀린 순간에 들어온 승인은 받지 않는다)
     const r = await exec(`UPDATE fone_project SET ${col} = 'Y' WHERE pro_num = ? AND ${notYesSql(col)} ${BEFORE[step]}`, [proNum], c);
     if (!r.affectedRows) return false;

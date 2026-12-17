@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, withMsg } from "@/lib/form";
-import { firstTime, reply, run, verOf, type Reply } from "@/lib/action";
+import { firstTime, reply, run, sameVer, verOf, type Reply } from "@/lib/action";
 import { tx, type Db } from "@/lib/db";
 import { isCardLine, lineEditable, NEW_LINE_MAX, projectLocked } from "@/lib/rules";
 import { isMgmt } from "@/lib/roles";
@@ -245,7 +245,7 @@ export async function saveLinesBulk(fd: FormData) {
       });
       if (!ch) continue;
       if (!lineEditable(line, p)) throw new FormError(`${where}그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
-      if (ver[i] && ver[i] !== verOf(line, LINE_VER))
+      if (!sameVer(ver[i] ?? "", verOf(line, LINE_VER)))
         throw new FormError(`${where}이 화면을 연 뒤에 다른 사람이 고쳤습니다. 내가 적던 내용은 다시 채워 두었습니다. 확인하고 한 번 더 저장하면 내 내용으로 저장됩니다.`);
       changes.push(ch);
     }
@@ -297,7 +297,7 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
     if (!ch) return { ok: true, msg: "바뀐 내용이 없습니다.", ver: now };
     if (!lineEditable(line, p)) throw new FormError("그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
     const sent = String(input?.ver ?? "");
-    if (sent && sent !== now)
+    if (!sameVer(sent, now))
       return { ok: false, msg: "이 화면을 연 뒤에 다른 사람이 이 줄을 고쳤습니다. 확인하고 「수정」을 한 번 더 누르면 내 내용으로 저장됩니다.", ver: now };
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  canDeleteCardUse, canDeleteProject, canEditCardUse, canSeeCardUse, canEditProject, lineAmounts, lineEditable, parseQuoNums, paymentActions, paymentEditable,
+  canDeleteCardUse, canDeleteProject, canEditCardUse, canSeeCardUse, canEditProject, lineAmounts, lineEditable, parseQuoNums, paymentActions, paymentEditable, paymentStuckNoLeader,
   paymentRequestable, paymentTransition, profitRate, rateText, isLoss, projectActions, requestTransition, stuckNoLeader,
 } from "@/lib/rules";
 import { canSeeProject, requestLevel, type Member } from "@/lib/roles";
@@ -97,7 +97,7 @@ describe("견적 줄 잠금", () => {
 
 describe("지급요청", () => {
   const pay = (o: Record<string, string | null>) => ({
-    pay_wirteid: "staff", REQ_MANAGER: "N", REQ_MANAGER_ID: "lead", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "Y", ...o,
+    pay_wirteid: "staff", REQ_MANAGER: "N", REQ_MANAGER_ID: "lead", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "Y", leader_now: "lead", ...o,
   });
   it("승인요청 자동 통과 단계", () => {
     expect(requestTransition(staff, "lead")).toMatchObject({ REQ_MANAGER: "N", REQ_MANAGER_ID: "lead", lineStatus: "팀장승인요청중" });
@@ -129,12 +129,25 @@ describe("지급요청", () => {
     for (const a of ["leaderReject", "adminReject", "ceoReset"] as const)
       expect(paymentTransition(a).set).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" });
   });
-  it("팀장이 바뀌면 대기 중인 요청은 새 팀장이 결재한다. 승인한 뒤에는 승인한 팀장의 것", () => {
+  it("팀장 결재는 늘 지금 팀장만: 대기 중인 건도, 승인 뒤 취소(반려)도 (2026-12-17 X-04, 사용자 결정)", () => {
     const other = { ...leader, neo_id: "newlead" };
     expect(paymentActions(other, pay({ leader_now: "newlead" }))).toEqual(["leaderApprove", "leaderReject"]);
     expect(paymentActions(leader, pay({ leader_now: "newlead" }))).toEqual([]);
-    expect(paymentActions(leader, pay({ REQ_MANAGER: "Y", leader_now: "newlead" }))).toEqual(["leaderReject"]);
-    expect(paymentActions(leader, pay({ leader_now: null }))).toEqual(["leaderApprove", "leaderReject"]);
+    // 예전 팀장이 승인했어도 취소는 지금 팀장이 한다
+    expect(paymentActions(leader, pay({ REQ_MANAGER: "Y", leader_now: "newlead" }))).toEqual([]);
+    expect(paymentActions(other, pay({ REQ_MANAGER: "Y", leader_now: "newlead" }))).toEqual(["leaderReject"]);
+  });
+  it("지금 팀장이 없으면 팀장 결재 칸에 남은 예전 팀장도 결재·취소하지 못하고 「팀장 없음」으로 멈춘다 (X-04)", () => {
+    expect(paymentActions(leader, pay({ leader_now: null }))).toEqual([]);
+    expect(paymentActions(leader, pay({ REQ_MANAGER: "Y", leader_now: null }))).toEqual([]);
+    expect(paymentStuckNoLeader(pay({ leader_now: null }))).toBe(true);
+    // 관리팀이 먼저 승인했어도 팀장 결재가 남아 있으면 멈춘 것
+    expect(paymentStuckNoLeader(pay({ leader_now: null, REQ_ADMIN: "Y" }))).toBe(true);
+    expect(paymentStuckNoLeader(pay({ leader_now: "lead" }))).toBe(false);
+    expect(paymentStuckNoLeader(pay({ leader_now: null, REQ_MANAGER: "Y" }))).toBe(false); // 팀장 승인은 이미 났다
+    expect(paymentStuckNoLeader(pay({ leader_now: null, PAY_STATUS: null }))).toBe(false); // 요청 전
+    // 관리팀 결재는 그대로 할 수 있다 (팀장보다 먼저 승인 가능, 12-17 결정)
+    expect(paymentActions(admin, pay({ leader_now: null }))).toEqual(["adminApprove", "adminReject", "delete"]);
   });
   it("대신 승인요청하면 작성자와 누른 사람 중 낮은 등급까지만 자동 통과", () => {
     expect(requestTransition(ceo, null, admin)).toMatchObject({ REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" });

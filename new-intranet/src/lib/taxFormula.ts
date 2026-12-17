@@ -234,7 +234,11 @@ export function payAmountProblem(rule: TaxRule, supply: number, amount: number, 
   const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
   const r = ruleCalc(rule, supply);
   if (r.broken) return `세금 구분 「${rule.name}」의 계산식을 읽을 수 없어 저장하지 않았습니다. 관리팀에 시스템 설정의 계산식 확인을 요청해 주세요.`;
-  if (r.kind === "none") return pay === supply ? "" : `세금 구분 「${rule.name}」은 세액이 없어 지급 금액이 공급가(${won(supply)})와 같아야 합니다. 지금 지급 금액은 ${won(pay)}입니다.`;
+  // 세액이 없는 구분은 세액도 0이어야 한다. 예전엔 지급 금액만 봐서 세액 칸에 숫자가 남은 채 저장되면 인쇄본·확정 금액에 그 세액이 찍혔다 (2026-12-17 X-06)
+  if (r.kind === "none") {
+    if (amount !== 0) return `세금 구분 「${rule.name}」${josa(rule.name, "은는")} 세액이 없어 세액은 0원이어야 합니다. 지금 세액은 ${won(amount)}입니다.`;
+    return pay === supply ? "" : `세금 구분 「${rule.name}」${josa(rule.name, "은는")} 세액이 없어 지급 금액이 공급가(${won(supply)})와 같아야 합니다. 지금 지급 금액은 ${won(pay)}입니다.`;
+  }
   const want = payOf(r.kind, supply, amount);
   return pay === want ? "" : `공급가 ${won(supply)} ${r.kind === "vat" ? "+" : "−"} 세액 ${won(amount)} = ${won(want)}인데 지급 금액이 ${won(pay)}입니다. 금액을 맞춰 주세요.`;
 }

@@ -11,6 +11,8 @@ import { logApproval, toFilterOptions, type FilterOptions } from "./projects";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
 import { taxCalcBy, type TaxRule } from "../taxFormula";
+import { sameVer, STALE_SAVE, verOf } from "../ver";
+import { payeesOf } from "./accounts";
 
 export type Payment = {
   num: number;
@@ -32,25 +34,47 @@ export type Payment = {
   REQ_ADMIN: string | null;
   REQ_CEO: string | null;
   PAY_STATUS: string | null;
-  /** 작성자가 지금 속한 팀의 팀장 (LEADER_NOW 로 채운다) */
-  leader_now?: string | null;
+  /** 지금 팀장 결재할 사람 (LEADER_NOW 로 채운다. 뜻은 rules.ts PaymentFlags.leader_now) */
+  leader_now: string | null;
+  /**
+   * 옛 표 밖에 따로 둔 페이먼트 내용(BODY_EXTRA 로 채운다). 결재 지문(PAYMENT_BODY)에 넣으려고 페이먼트를 읽을 때 늘 함께 읽는다.
+   * body_account: 받을 계좌 「은행·계좌번호·예금주」(app_payment_account, 옛 칸 pay_account 는 45자에서 잘린다),
+   * body_amount: 확정한 「공급가·세액」(app_payment_amount), body_reason: 지급희망일 사유(app_payment_note). 없으면 null.
+   */
+  body_account: string | null;
+  body_amount: string | null;
+  body_reason: string | null;
 };
 
-/** 작성자가 지금 속한 팀의 팀장 아이디 (팀장 찾기 규칙은 roleSql.leaderIdSql 하나: members.leaderIdForSubteam 과 같은 답).
- * 작성자 팀이 비어 있으면 없음 */
-const LEADER_NOW_SQL = `(SELECT ${leaderIdSql("W.neo_subteam")} FROM fone_member W WHERE W.neo_id = A.pay_wirteid ORDER BY W.neo_no ASC LIMIT 1)`;
+/**
+ * 지금 팀장 결재할 사람의 아이디 (팀장 찾기 규칙은 roleSql.leaderIdSql 하나: members.leaderIdForSubteam 과 같은 답).
+ * 작성자가 있으면 작성자가 지금 속한 팀의 팀장(팀이 비었거나 팀장이 없으면 없음), 작성자 계정이 없어졌으면 프로젝트 담당 팀의 팀장.
+ * 승인요청 때 팀장을 정하는 payments/actions.ts stepFor 와 같은 규칙이다. 팀장 결재 칸(REQ_MANAGER_ID)은 보지 않는다(X-04).
+ */
+const LEADER_NOW_SQL = `(CASE WHEN EXISTS (SELECT 1 FROM fone_member W0 WHERE W0.neo_id = TRIM(A.pay_wirteid))
+  THEN (SELECT ${leaderIdSql("W.neo_subteam")} FROM fone_member W WHERE W.neo_id = TRIM(A.pay_wirteid) ORDER BY W.neo_no ASC LIMIT 1)
+  ELSE (SELECT ${leaderIdSql("WP.subteam")} FROM fone_project WP WHERE WP.pro_num = A.pro_num LIMIT 1) END)`;
 const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now`;
-const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW} FROM QUOTATION_PAYMENT A`;
+/** Payment.body_* : 결재자가 보는 내용 가운데 옛 표 밖에 둔 것. 칸 사이는 \u0001 로 잇는다(verOf 와 같은 구분 글자) */
+/** 따로 둔 페이먼트 내용(paymentTables 의 body). 페이먼트를 읽을 때 늘 함께 읽어 결재 지문에 넣는다 */
+const BODY_TABLES = PAYMENT_TABLES.filter((t) => t.body);
+const BODY_EXTRA = BODY_TABLES.map((t) =>
+  `(SELECT CONCAT_WS(CHAR(1), ${t.body!.cols.map((c) => `BX.${c}`).join(", ")}) FROM ${t.table} BX WHERE BX.pay_num = A.num) AS ${t.body!.as}`).join(",\n  ");
+const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW}, ${BODY_EXTRA} FROM QUOTATION_PAYMENT A`;
 
 export const getPayment = (num: number, db: Db = pool()) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ?`, [num], db);
 /** 고치기 전에 잠그고 읽는다 (트랜잭션 안에서) */
 const lockPayment = (num: number, db: Db) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ? FOR UPDATE`, [num], db);
 
-/** 결재자가 보고 승인하는 내용의 지문에 쓰는 칸: 승인 버튼을 누르는 사이 작성자가 고쳤으면 승인을 받지 않는다 */
-export const PAYMENT_BODY = ["pay_money", "tax", "pay_name", "pay_phone", "pay_date", "pay_account", "remark", "com_name"];
+/**
+ * 결재자가 보고 승인하는 내용의 지문에 쓰는 칸: 승인 버튼을 누르는 사이 작성자가 고쳤으면 승인을 받지 않는다.
+ * 화면·인쇄에 보이는 지급 정보 전부다: 옛 표의 칸에 더해 따로 둔 받을 계좌(잘리지 않은 값)·공급가·세액·지급희망일 사유(body_*).
+ * 페이먼트에 내용을 더 붙이면(새 app_payment_* 표) paymentTables.ts 에 body 로 적으면 여기에 저절로 들어간다 (tests/payment-body.test.ts 가 확인한다).
+ */
+export const PAYMENT_BODY = ["pay_money", "tax", "pay_name", "pay_phone", "pay_date", "pay_account", "remark", "com_name", ...BODY_TABLES.map((t) => t.body!.as)];
 
-/** 지급요청서 내용 지문에 쓰는 칸 */
-export const PAYMENT_VER = ["pay_money", "tax", "pay_name", "pay_phone", "pay_date", "pay_account", "remark", "PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"];
+/** 지급요청서 저장 때 「그사이 남이 고쳤나」 지문에 쓰는 칸: 결재자가 보는 내용 전부 + 결재 상태 */
+export const PAYMENT_VER = [...PAYMENT_BODY, "PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"];
 
 /** 이 줄을 담은 지급요청. 옛 코드는 LIKE '%번호%'라 21이 2160에도 걸렸다. 여기서는 정확히 맞춘다. */
 export async function paymentForLine(proNum: number, lineNum: number, db: Db = pool()): Promise<Payment | undefined> {
@@ -78,6 +102,8 @@ export type PaymentFilter = {
   confirm?: string; // K | A | Y
   /** 결재 대기: confirm 단계의 승인을 지금 내가 누를 수 있는 건만 (rules.ts paymentActions 와 같은 규칙) */
   mine?: boolean;
+  /** 팀장 결재를 기다리는데 결재할 지금 팀장이 없는 건만 (rules.ts paymentStuckNoLeader 와 같은 규칙). 관리팀 결재 대기의 「팀장 없음」 */
+  noLeader?: boolean;
 };
 
 function where(f: PaymentFilter, m: Member) {
@@ -102,12 +128,13 @@ function where(f: PaymentFilter, m: Member) {
   if (f.confirm === "K") w.push(waits.leader);
   else if (f.confirm === "A") w.push(waits.admin);
   else if (f.confirm === "Y") w.push(waits.ceo);
-  // 팀장 승인은 작성자의 지금 팀장(없으면 팀장 칸에 적힌 사람)이, 관리팀 승인은 자기 건이 아닐 때만
-  if (f.mine && f.confirm === "K") (w.push(`COALESCE(${LEADER_NOW_SQL}, A.REQ_MANAGER_ID) = ?`), p.push(m.neo_id));
+  // 팀장 승인은 지금 팀장만(팀장 칸에 남은 예전 팀장은 아님), 관리팀 승인은 자기 건이 아닐 때만
+  if (f.mine && f.confirm === "K") (w.push(`${LEADER_NOW_SQL} = ?`), p.push(m.neo_id));
   if (f.mine && f.confirm === "A") {
     if (isAdminTeam(m)) (w.push("COALESCE(TRIM(A.pay_wirteid), '') <> ?"), p.push(m.neo_id));
     else w.push("1=0");
   }
+  if (f.noLeader) w.push(`(${waits.leader} AND ${LEADER_NOW_SQL} IS NULL)`);
   if (f.mine && f.confirm === "Y" && !isCeo(m)) w.push("1=0");
   else if (f.confirm === "D") w.push(`(${y("REQ_CEO")})`);
   else if (f.confirm === "R") w.push(`(TRIM(COALESCE(A.PAY_STATUS, '')) = 'R' AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")})`);
@@ -128,12 +155,11 @@ function where(f: PaymentFilter, m: Member) {
 }
 
 /**
- * 팀장 결재 칸에 적힌 사람(?)이 지금 이 건을 결재할 수 있는가 (rules.ts paymentActions 의 팀장 조건과 같다):
- * 팀장 승인을 기다리면(관리팀이 먼저 승인했어도) 작성자의 지금 팀장이 따로 없을 때만, 팀장 승인 뒤면 관리팀 승인 전까지만(승인 취소).
+ * 나(?)가 지금 이 건의 팀장 결재(승인·반려)를 할 수 있는가 (rules.ts paymentActions 의 팀장 조건과 같다):
+ * 지금 팀장이고, 팀장 승인을 기다리거나(관리팀이 먼저 승인했어도) 팀장 승인 뒤 관리팀 승인 전(승인 취소).
  */
 const PAY_WAITS = paymentWaitsSql("A.");
-const AWAITS_ME = `(A.REQ_MANAGER_ID = ? AND (
-  (${PAY_WAITS.leader} AND COALESCE(${LEADER_NOW_SQL}, A.REQ_MANAGER_ID) = A.REQ_MANAGER_ID) OR ${PAY_WAITS.leaderUndo}))`;
+const AWAITS_ME = `(${LEADER_NOW_SQL} = ? AND (${PAY_WAITS.leader} OR ${PAY_WAITS.leaderUndo}))`;
 
 /** 기획 팀의 팀장이면 그 팀 이름(roles.roleOf: 팀 칸에서 나온다), 아니면 "" */
 function leaderTeam(m: Member) {
@@ -235,7 +261,7 @@ export const PAYMENT_SORT: Record<string, string> = {
 export async function listPayments(f: PaymentFilter, m: Member, offset: number, limit: number, sort?: Sort) {
   const w = where(f, m);
   const list = await rows<PaymentRow>(
-    `SELECT A.*, ${LEADER_NOW},
+    `SELECT A.*, ${LEADER_NOW}, ${BODY_EXTRA},
        (SELECT QL.pay_status FROM QUOTATION_LINE QL WHERE QL.pro_num = A.pro_num AND QL.num = CAST(SUBSTRING_INDEX(A.quo_num, ',', 1) AS UNSIGNED) LIMIT 1) AS line_status,
        B.project_name, B.project_date, M.neo_name AS writer_name, DATE_FORMAT(D.due_date, '%Y-%m-%d') AS due_date
      FROM QUOTATION_PAYMENT A
@@ -269,9 +295,13 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
   return { list, total };
 }
 
-/** 화면을 연 뒤(또는 저장 직전 확인한 뒤)에 묶인 줄의 실행가가 바뀌었다. 금액을 새 실행가로 다시 채워 보여 줘야 한다 */
+/**
+ * 화면을 연 뒤(또는 저장 직전 확인한 뒤)에 묶인 줄이 바뀌었다(실행가 또는 업체). 적던 값으로 다시 채우면 옛 금액·옛 업체의 받을 곳이 되므로
+ * 오류로 돌려보내지 않고 화면을 다시 열어 새 줄로 채워 보여 줘야 한다. 메시지가 안내 문구다.
+ */
 export class LinesChanged extends FormError {}
 export const LINES_CHANGED = "이 화면을 연 뒤에 줄의 실행가가 바뀌었습니다. 새 실행가로 금액을 다시 채웠으니 확인하고 다시 저장해 주세요.";
+export const PAYEE_CHANGED = "이 화면을 연 뒤에 줄의 업체가 바뀌었습니다. 받을 곳(담당자·은행·계좌번호·예금주)을 새 업체 것으로 다시 채웠으니 확인하고 다시 저장해 주세요.";
 
 export type PaymentInput = {
   pay_money: string;
@@ -310,6 +340,13 @@ export async function savePayment(opts: {
   lineSum?: number;
   /** 같은 트랜잭션 안에서 함께 저장할 것(계좌·확정 금액·사유 등). 승인요청 전에 부른다 */
   alsoSave?: (id: number, c: Db) => Promise<void>;
+  /**
+   * 화면이 받을 곳(담당자·계좌)을 고른 업체. 줄을 잠근 뒤 줄의 업체와 같을 때만 저장한다(다르면 LinesChanged(PAYEE_CHANGED)).
+   * 새 페이먼트와 업체가 바뀐 페이먼트는 그 업체에 받을 곳(확인된 등록 계좌)이 있어야 한다(accounts.payeesOf, 화면과 같은 규칙).
+   */
+  payeeCompany: string;
+  /** 고칠 때: 화면을 열 때의 지문(verOf(p, PAYMENT_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 */
+  ver?: string;
 }): Promise<number> {
   const { existing, proNum, lineNums, input, writer, leaderId, actor } = opts;
   return tx(async (c) => {
@@ -320,11 +357,18 @@ export async function savePayment(opts: {
     const why = groupPickProblem(lines.map((l) => l.quo_company));
     if (why) throw new FormError(why);
     const company = (lines[0].quo_company ?? "").trim();
+    if (company !== opts.payeeCompany.trim()) throw new LinesChanged(PAYEE_CHANGED);
+    const cur = existing ? await lockPayment(existing.num, c) : undefined;
+    if (existing && !cur) throw new FormError("페이먼트가 그사이 삭제되었습니다.");
+    if (cur && !paymentEditable(cur)) throw new FormError("그사이 승인이 나서 페이먼트를 고칠 수 없습니다.");
+    if (cur && !sameVer(opts.ver ?? "", verOf(cur, PAYMENT_VER))) throw new FormError(STALE_SAVE);
+    // 받을 곳을 새로 정하는 때(새 페이먼트, 업체가 바뀐 페이먼트)에는 그 업체에 확인된 등록 계좌가 있어야 한다
+    if (!cur || company !== (cur.com_name ?? "").trim()) {
+      const { problem } = await payeesOf(company, c);
+      if (problem) throw new FormError(problem);
+    }
     let id: number;
-    if (existing) {
-      const cur = await lockPayment(existing.num, c);
-      if (!cur) throw new FormError("페이먼트가 그사이 삭제되었습니다.");
-      if (!paymentEditable(cur)) throw new FormError("그사이 승인이 나서 페이먼트를 고칠 수 없습니다.");
+    if (existing && cur) {
       // 등록일(app_date)은 처음 만든 날 그대로 둔다
       await exec(
         `UPDATE QUOTATION_PAYMENT SET pay_money=?, tax=?, pay_name=?, pay_phone=?, pay_date=?, pay_account=?, remark=?, com_name=?
@@ -412,7 +456,8 @@ export async function applyPaymentAction(
   action: Exclude<PaymentAction, "delete">,
   actor: Member,
   reason: string,
-  seen?: (p: Payment) => boolean,
+  /** 결재자가 화면에서 본 내용의 지문(verOf(p, PAYMENT_BODY)). 승인은 지금 내용과 같을 때만 받는다. 반려는 보지 않는다 */
+  seen: string,
   /** 관리팀 승인과 함께 적는 지급예정일("2026-12-10", 빈 값이면 지움). undefined면 건드리지 않는다. 승인과 같은 트랜잭션에서 저장한다 */
   due?: string,
 ): Promise<(Payment & { dueBefore?: string }) | null> {
@@ -421,7 +466,7 @@ export async function applyPaymentAction(
     const p = await lockPayment(num, c);
     if (!p || !paymentActions(actor, p).includes(action)) return null;
     // 승인: 결재자가 화면에서 본 내용 그대로일 때만 받는다
-    if (!t.needsReason && seen && !seen(p))
+    if (!t.needsReason && !sameVer(seen, verOf(p, PAYMENT_BODY)))
       throw new FormError("이 화면을 연 뒤에 작성자가 페이먼트 내용을 고쳤습니다. 화면을 새로 불러왔으니 내용을 다시 확인하고 승인해 주세요.");
     const keys = Object.keys(t.set) as (keyof typeof t.set)[];
     if (keys.length) {
