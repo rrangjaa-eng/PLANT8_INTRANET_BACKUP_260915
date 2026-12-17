@@ -55,8 +55,11 @@ describe("지급요청 열람 범위 (로컬 DB)", () => {
       if (me.neo_team !== "경영관리" && !(me.neo_manager ?? "").trim())
         for (const p of list) {
           expect([p.pay_wirteid?.trim(), p.REQ_MANAGER_ID?.trim()]).toContain(me.neo_id);
-          // 남이 쓴 건은 관리팀 승인 전(내가 아직 결재할 수 있는 건)만
-          if (p.pay_wirteid?.trim() !== me.neo_id) expect((p.REQ_ADMIN ?? "").trim()).not.toBe("Y");
+          // 남이 쓴 건은 내가 아직 결재할 수 있는 건만: 대표 승인 전이고, 내가 팀장 승인을 했으면 관리팀 승인 전
+          if (p.pay_wirteid?.trim() !== me.neo_id) {
+            expect((p.REQ_CEO ?? "").trim()).not.toBe("Y");
+            if ((p.REQ_MANAGER ?? "").trim() === "Y") expect((p.REQ_ADMIN ?? "").trim()).not.toBe("Y");
+          }
         }
     }
   });
@@ -84,5 +87,41 @@ describe("법인카드 열람 범위 (사용자 결정 2026-11-25, 로컬 DB)", 
     expect(await seen(staff)).toEqual(["own", "same"]);
     expect(await seen(other)).toEqual(["own"]); // 기획1팀이 쓴 내역(등록은 kelly)은 기획1팀 직원도 본다
     expect(await seen(admin)).toEqual(["ceo", "own", "same"]);
+  });
+});
+
+describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 DB, 2026-12-17 G4-02·G4-03)", () => {
+  let up = false;
+  const made: number[] = [];
+  beforeAll(async () => { up = await one("SELECT 1").then(() => true, () => false); });
+  afterAll(async () => { if (up && made.length) await exec(`DELETE FROM QUOTATION_PAYMENT WHERE num IN (${made.join(",")})`); });
+  it("단계마다 SQL로 고른 건 = 단추 규칙(paymentActions)으로 고른 건", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { paymentActions } = await import("@/lib/rules");
+    const pro = await one<{ pro_num: number }>("SELECT pro_num FROM fone_project ORDER BY pro_num DESC LIMIT 1");
+    // 단계 조합: 요청 전·팀장 대기·관리팀 선승인·팀장 승인·둘 다 승인·대표 승인·반려
+    const states = [["N", "N", "N", "N"], ["Y", "N", "N", "N"], ["Y", "N", "Y", "N"], ["Y", "Y", "N", "N"], ["Y", "Y", "Y", "N"], ["Y", "Y", "Y", "Y"], ["R", "N", "N", "N"]];
+    for (const writer of ["kelly", "dlsrb388", "helen", "manage", "bear"])
+      for (const leaderCol of ["helen", "bear", null])
+        for (const [st, mg, ad, ce] of states) {
+          const r = await exec(
+            "INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money, pay_wirteid, REQ_MANAGER_ID, PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '', '1000', ?, ?, ?, ?, ?, ?)",
+            [pro?.pro_num ?? 0, writer, leaderCol, st, mg, ad, ce],
+          );
+          made.push(r.insertId);
+        }
+    const steps = [["K", "leaderApprove"], ["A", "adminApprove"], ["Y", "ceoApprove"]] as const;
+    const members = await rows<Member>("SELECT * FROM fone_member WHERE neo_id IN ('bear','helen','kelly','manage','buster')");
+    let compared = 0;
+    for (const me of members)
+      for (const [confirm, approve] of steps) {
+        const all = (await listPayments({ confirm }, me, 0, 100000)).list;
+        const byRule = all.filter((p) => paymentActions(me, p).includes(approve)).map((p) => p.num).sort((a, b) => a - b);
+        const { list, total } = await listPayments({ confirm, mine: true }, me, 0, 100000);
+        expect(total).toBe(list.length);
+        expect(list.map((p) => p.num).sort((a, b) => a - b), `${me.neo_id} ${confirm}`).toEqual(byRule);
+        compared += byRule.length;
+      }
+    expect(compared).toBeGreaterThan(0);
   });
 });

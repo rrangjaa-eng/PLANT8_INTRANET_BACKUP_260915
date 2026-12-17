@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { groupPickProblem } from "@/lib/rules";
 
 /**
  * 예전 인트라넷처럼 완료보고서·지급요청서를 작은 새 창(팝업)으로 연다.
@@ -54,7 +55,7 @@ export function PopLink({ href, kind, className, title, children }: { href: stri
 
 /**
  * GET 양식(묶음 지급요청)을 팝업으로 보낸다.
- * 창을 띄워 봐야 바로 닫힐 경우(고른 줄 없음·업체명 빈 줄·업체가 서로 다른 줄)는 창을 띄우지 않고 이 자리에서 까닭을 알려 준다.
+ * 창을 띄워 봐야 바로 닫힐 경우(묶을 수 있는 줄이 없거나 groupPickProblem 에 걸림)는 창을 띄우지 않고 이 자리에서 까닭을 알려 준다.
  * 선택 칸에는 name="line" 과 저장된 업체명 data-co 가 있어야 한다.
  */
 export function PopForm({ formId, kind }: { formId: string; kind: PopKind }) {
@@ -67,16 +68,10 @@ export function PopForm({ formId, kind }: { formId: string; kind: PopKind }) {
     const onSubmit = (e: SubmitEvent) => {
       const all = [...form.querySelectorAll<HTMLInputElement>('input[type="checkbox"][name="line"]')];
       const picked = all.filter((x) => x.checked);
-      const names = [...new Set(picked.map((x) => (x.dataset.co ?? "").trim()))];
+      // 묶음 규칙은 서버와 같은 함수(rules.ts groupPickProblem)로 본다
       const why = !all.length
         ? "묶어서 페이먼트로 올릴 수 있는 줄이 없습니다. 표 맨 왼쪽 「선택」 칸에 체크 상자가 있는 줄만 묶을 수 있습니다."
-        : !picked.length
-        ? "묶을 줄을 먼저 골라 주세요. 표 맨 왼쪽 「선택」 칸을 체크한 뒤 「그룹페이먼트」를 누릅니다. 한 줄만 올릴 때는 그 줄 오른쪽의 「페이먼트등록」을 누릅니다."
-        : names.includes("")
-        ? "고른 줄 가운데 업체명이 비어 있는 줄이 있습니다. 업체명을 적고 저장한 뒤 다시 눌러 주세요."
-        : names.length > 1
-        ? `「그룹페이먼트」는 업체명이 같은 줄끼리만 할 수 있습니다. 고른 줄의 업체: ${names.join(", ")}`
-        : "";
+        : groupPickProblem(picked.map((x) => x.dataset.co));
       if (why) {
         e.preventDefault();
         setWarn(why);
