@@ -5,8 +5,8 @@
 #   bash deploy/setup-sync.sh <PROJECT_ID>              # 처음 만들기·다시 만들기
 #   bash deploy/setup-sync.sh <PROJECT_ID> --job-only   # 작업 코드만 다시 올리기(EC2는 그대로)
 #   bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 좁히기(예전 Cloud SQL 관리자 권한을 뗌, EC2는 그대로)
-# 먼저 setup-gcp.sh로 DB와 서비스가 만들어져 있어야 한다. 여러 번 돌려도 된다(돌릴 때마다 EC2 키가 새로 바뀌므로
-# EC2 명령도 다시 붙여 넣어야 한다). 끄기: bash deploy/stop-sync.sh <PROJECT_ID>, 넘어가는 날: bash deploy/cutover.sh <PROJECT_ID>
+# 먼저 setup-gcp.sh로 DB와 서비스가 만들어져 있어야 한다. 여러 번 돌려도 된다. 업로드 토큰은 처음 한 번만 만들고 그대로 쓰므로
+# 다시 돌려도 EC2는 그대로 둔다(토큰을 바꿀 때만 ROTATE_TOKEN=1 bash deploy/setup-sync.sh <PROJECT_ID>, 그때는 EC2 명령도 다시 붙여 넣는다). 끄기: bash deploy/stop-sync.sh <PROJECT_ID>, 넘어가는 날: bash deploy/cutover.sh <PROJECT_ID>
 #
 # 흐름: EC2 cron(매 0·15·30·45분) 덤프 → 바뀐 경우만 받는 곳(Cloud Run 서비스 plant8-intranet-sync-upload)에 토큰으로 업로드
 #       → 받는 곳이 버킷 sync/에 새 파일로 저장(이 조직은 서비스 계정 키·HMAC 키 생성을 막아 두어 EC2에 키를 줄 수 없음)
@@ -86,7 +86,7 @@ if [ "${2:-}" = "--job-only" ]; then
   exit 0
 fi
 
-step "1/6 API·버킷 보관 기간(sync/ 2일, install/ 1일, 처음 옮길 때 쓴 덤프 migrate/ 30일 뒤 자동 삭제)"
+step "1/6 API·버킷 보관 기간(sync/ 2일, install/ 1일, 처음 옮길 때 쓴 덤프 migrate/ 30일 뒤 자동 삭제. 마지막으로 반영한 덤프 한 벌은 keep/ 에 남김)"
 gcloud services enable cloudscheduler.googleapis.com run.googleapis.com iam.googleapis.com iamcredentials.googleapis.com >/dev/null
 set_lifecycle
 
@@ -95,12 +95,22 @@ gcloud iam service-accounts describe "$EC2_SA" >/dev/null 2>&1 \
   || gcloud iam service-accounts create intranet-ec2-sync --display-name="옛 EC2 주기 덤프 받는 곳(sync/ 쓰기 전용)" >/dev/null
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$EC2_SA" --role=roles/storage.objectCreator \
   --condition="expression=resource.name.startsWith(\"projects/_/buckets/${BUCKET_NAME}/objects/sync/\"),title=sync-only" >/dev/null
-# 토큰은 돌릴 때마다 새로 만든다(예전 토큰은 받는 곳을 다시 배포하는 순간 쓸 수 없게 됨)
-UPLOAD_TOKEN="$(openssl rand -hex 32)"
-if gcloud secrets describe intranet-sync-upload-token >/dev/null 2>&1; then
-  printf '%s' "$UPLOAD_TOKEN" | gcloud secrets versions add intranet-sync-upload-token --data-file=- >/dev/null
+# 토큰은 처음 한 번만 만들고, 다시 돌릴 때는 지금 쓰는 것을 그대로 쓴다(EC2에 붙여 둔 토큰과 같아야 올리기가 된다).
+# 토큰을 바꿀 때만 ROTATE_TOKEN=1 을 붙여 돌리고, 그때는 끝에 나오는 EC2 명령을 다시 붙여 넣는다
+if gcloud secrets describe intranet-sync-upload-token >/dev/null 2>&1 && [ "${ROTATE_TOKEN:-0}" != 1 ]; then
+  UPLOAD_TOKEN="$(gcloud secrets versions access latest --secret=intranet-sync-upload-token)"
+  [ -n "$UPLOAD_TOKEN" ] || { echo "지금 쓰는 업로드 토큰을 읽지 못했습니다."; exit 1; }
+  echo "  업로드 토큰: 지금 쓰는 것을 그대로 씀(EC2 다시 붙여 넣을 필요 없음)"
+  TOKEN_NEW=0
 else
-  printf '%s' "$UPLOAD_TOKEN" | gcloud secrets create intranet-sync-upload-token --data-file=- --replication-policy=automatic >/dev/null
+  UPLOAD_TOKEN="$(openssl rand -hex 32)"
+  if gcloud secrets describe intranet-sync-upload-token >/dev/null 2>&1; then
+    printf '%s' "$UPLOAD_TOKEN" | gcloud secrets versions add intranet-sync-upload-token --data-file=- >/dev/null
+  else
+    printf '%s' "$UPLOAD_TOKEN" | gcloud secrets create intranet-sync-upload-token --data-file=- --replication-policy=automatic >/dev/null
+  fi
+  echo "  업로드 토큰: 새로 만듦(끝에 나오는 EC2 명령을 꼭 다시 붙여 넣어야 올리기가 다시 됩니다)"
+  TOKEN_NEW=1
 fi
 retry gcloud secrets add-iam-policy-binding intranet-sync-upload-token --member="serviceAccount:$EC2_SA" --role=roles/secretmanager.secretAccessor >/dev/null
 
@@ -139,6 +149,9 @@ else
 fi
 
 step "6/6 EC2에 붙여 넣을 설치 명령 만들기"
+if [ "$TOKEN_NEW" = 0 ]; then
+  echo "  업로드 토큰을 바꾸지 않았으므로 지금 돌고 있는 EC2는 그대로 두세요. 아래 명령은 EC2에 처음 설치하거나 토큰을 바꿨을 때만 붙여 넣습니다."
+fi
 STAMP="$(TZ=Asia/Seoul date +%y%m%d_%H%M)"
 OBJ="$BUCKET/install/ec2-sync-install_${STAMP}.sh"
 TMP="$(mktemp)"

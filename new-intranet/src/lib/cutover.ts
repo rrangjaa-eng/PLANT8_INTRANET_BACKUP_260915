@@ -12,6 +12,7 @@
 import { exec, one, rows, type Db, pool, nowKst } from "./db";
 import { nativeSql } from "./origin";
 import { KEEP_OLD_ON_CUTOVER, PAYMENT_TABLES } from "./paymentTables";
+import { dumpWhen } from "./syncDump";
 
 /** broken = 자료를 바꾸기 시작한 뒤 멈춤. 자료가 일부만 바뀌었을 수 있어 다시 예약해 끝낼 때까지 저장을 막는다 */
 export type CutoverStatus = "requested" | "running" | "done" | "failed" | "broken" | "canceled";
@@ -25,6 +26,8 @@ export type Cutover = {
   message: string | null;
   /** 1 = 자료를 바꾸다 멈춘 전환을 다시 예약·실행하는 중 (sql/018) */
   from_broken: number;
+  /** 예약할 때 화면에 보인(마지막으로 반영된) 덤프 sync/<시각>.fp.txt. 전환은 이 덤프로만 한다 (sql/050) */
+  dump_ref: string | null;
 };
 /**
  * 전환 때 비우는 표와 화면에 보여 줄 이름. 모두 시험 자료의 번호에 붙어 있어, 남기면 같은 번호의 다른 자료에 잘못 붙는다.
@@ -73,18 +76,29 @@ async function moveCutover(from: CutoverStatus, set: Record<string, unknown>): P
 }
 const ensureRow = () => exec("INSERT IGNORE INTO app_cutover (id, status) VALUES (1, 'canceled')");
 
-/** 예약. 이미 예약·진행 중이거나 끝났으면 거절한다. 두 사람이 동시에 눌러도 한 사람만 예약된다 */
-export async function requestCutover(by: { neo_id: string; neo_name?: string | null }): Promise<string | null> {
+/**
+ * 예약. 이미 예약·진행 중이거나 끝났으면 거절한다. 두 사람이 동시에 눌러도 한 사람만 예약된다.
+ * shownRef: 예약 화면에 보여 준 덤프(마지막으로 반영된 예전 인트라넷 자료). 전환은 이 덤프로만 한다(G5-02).
+ *   화면을 연 뒤 새 자료가 반영됐거나, 올라왔는데 아직 반영 전이면 예약하지 않는다(사람이 본 시각과 실제 자료가 같게).
+ */
+export async function requestCutover(by: { neo_id: string; neo_name?: string | null }, shownRef: string): Promise<string | null> {
   await ensureRow();
   const cur = (await getCutover())!;
   if (cur.status === "done") return "이미 전환이 끝났습니다.";
   if (cur.status === "requested" || cur.status === "running")
     return `이미 전환이 예약되어 있습니다${cur.requested_name ? ` (${cur.requested_name})` : ""}.`;
+  const st = await getSyncState();
+  if (!st?.imported_ref) return "아직 넘어온 예전 인트라넷 자료가 없어 예약할 수 없습니다. 자동 가져오기가 한 번 성공한 뒤 예약하세요.";
+  if (st.pending_ref)
+    return `예전 인트라넷 새 자료(${dumpWhen(st.pending_ref)})가 올라와 아직 반영 전입니다. 다음 자동 가져오기(매시 5·20·35·50분) 뒤에 화면의 시각을 확인하고 다시 예약하세요.`;
+  if (shownRef !== st.imported_ref)
+    return `화면을 연 뒤 예전 인트라넷 자료가 새로 반영됐습니다(${dumpWhen(st.imported_ref)}). 화면을 새로 고쳐 시각을 확인하고 다시 예약하세요.`;
   // 멈춤(broken)에서 다시 예약하면 from_broken 칸에 적는다: 취소하거나 바꾸기 전에 실패해도 다시 멈춤으로 돌아가 저장을 계속 막는다
   const fromBroken = cur.status === "broken";
   const n = await moveCutover(cur.status, {
     status: "requested",
     from_broken: fromBroken ? 1 : 0,
+    dump_ref: st.imported_ref,
     message: fromBroken ? cur.message : null, // 왜 멈췄는지는 그대로 보여 준다
     requested_by: by.neo_id,
     requested_name: by.neo_name ?? null,
@@ -135,10 +149,6 @@ export async function finishCutover(ok: boolean, message: string, broken = false
     msg.slice(0, 1000),
   ]);
 }
-/** 전환 작업이 예약을 집은 뒤 아직 시작할 때가 아니면 예약 상태로 되돌린다 */
-export async function releaseCutover() {
-  await moveCutover("running", { status: "requested", started_at: null });
-}
 /** 명령줄(deploy/cutover.sh)로 전환을 시작할 때도 '진행 중'으로 적어, 그동안 화면이 저장을 받지 않게 한다 */
 export async function markCutoverRunning() {
   await ensureRow();
@@ -151,6 +161,7 @@ export async function markCutoverRunning() {
     const n = await moveCutover(cur.status, {
       status: "running",
       from_broken: fromBroken ? 1 : 0,
+      dump_ref: null, // 명령줄 전환은 그때 버킷의 최신 덤프로 한다
       message: null,
       requested_at: cur.requested_at ?? t,
       started_at: t,
@@ -195,4 +206,23 @@ export type SyncHealth = { checked: SyncLogRow | null; failed: SyncLogRow | null
 export async function syncHealth(): Promise<SyncHealth> {
   const last = (kind: string) => one<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log WHERE kind = ? ORDER BY id DESC LIMIT 1", [kind]);
   return { checked: (await last("확인")) ?? null, failed: (await last("실패")) ?? null };
+}
+
+/* ───── 지금 반영된 예전 인트라넷 자료 (app_sync_state, sql/050) ───── */
+
+/**
+ * imported_ref: 마지막으로 반영한 덤프(sync/<시각>.fp.txt). pending_ref: 버킷에 올라왔지만 아직 반영 전인 더 새 덤프(없으면 null).
+ * checked_at: 가져오기 작업이 버킷을 마지막으로 본 때(한국 시간).
+ */
+export type SyncState = { imported_ref: string | null; pending_ref: string | null; checked_at: string };
+export async function getSyncState(db: Db = pool()): Promise<SyncState | null> {
+  return (await one<SyncState>("SELECT imported_ref, pending_ref, checked_at FROM app_sync_state WHERE id = 1", [], db)) ?? null;
+}
+/** 가져오기 작업이 회차마다 적는다(바뀐 것이 없어도, 실패해도: 실패하면 새 덤프가 반영 전으로 남는다) */
+export async function noteSyncState(importedRef: string | null, pendingRef: string | null) {
+  await exec(
+    `INSERT INTO app_sync_state (id, imported_ref, pending_ref, checked_at) VALUES (1, ?, ?, ?) AS n
+     ON DUPLICATE KEY UPDATE imported_ref = n.imported_ref, pending_ref = n.pending_ref, checked_at = n.checked_at`,
+    [importedRef, pendingRef, now()],
+  );
 }
