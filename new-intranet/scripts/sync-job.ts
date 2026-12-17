@@ -31,6 +31,7 @@ import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeA
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, recordCutoverDone, takeCutover } from "../src/lib/cutover";
 import { dumpWhen } from "../src/lib/syncDump";
+import { errorSummary, logError } from "../src/lib/log";
 
 const env = (k: string) => {
   const v = process.env[k];
@@ -710,9 +711,9 @@ if (require.main === module) {
   main()
     .then(() => pool().end())
     .catch(async (e) => {
-      console.error(`[sync] 실패: ${e instanceof Error ? e.message : e}`);
+      logError("sync", "실패", e);
       // 실패 기록마저 못 남기면 화면에는 지난 성공만 보이므로, 그 사실도 작업 기록(Cloud Logging)에 따로 남긴다
-      await noteSyncFail(e instanceof Error ? e.message : String(e)).catch((x) => console.error(`[sync] 실패 기록을 남기지 못함: ${x instanceof Error ? x.message : x}`));
+      await noteSyncFail(errorSummary(e)).catch((x) => logError("sync", "실패 기록을 남기지 못함", x));
       await pool().end().catch(() => {});
       process.exit(1);
     });

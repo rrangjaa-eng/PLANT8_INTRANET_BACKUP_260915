@@ -76,7 +76,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
     if (fd) await release(fd);
     const back = await comingFrom(fallback);
     if (e instanceof FormError) redirect(withMsg(back, e.message, "error"));
-    console.error("[action]", e);
+    logError("action", "저장 실패", e, { path: back });
     redirect(withMsg(back, dbMessage(e), "error"));
   }
 }
@@ -96,7 +96,7 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
   } catch (e) {
     unstable_rethrow(e);
     if (e instanceof FormError) return { ok: false, msg: e.message };
-    console.error("[action]", e);
+    logError("action", "줄 저장 실패", e);
     return { ok: false, msg: dbMessage(e, false) };
   }
 }
@@ -115,7 +115,7 @@ async function release(fd: FormData) {
   try {
     await exec("DELETE FROM app_submit_token WHERE token = ?", [t]);
   } catch (e) {
-    console.error("[once]", e);
+    logError("once", "한 번용 표를 돌려놓지 못함", e);
   }
 }
 
@@ -128,7 +128,7 @@ async function pruneOnceTokens() {
   try {
     await exec("DELETE FROM app_submit_token WHERE created_at < DATE_SUB(?, INTERVAL 2 DAY)", [nowKst()]);
   } catch (e) {
-    console.error("[once prune]", e);
+    logError("once", "지난 한 번용 표를 지우지 못함", e);
   }
 }
 
@@ -154,6 +154,7 @@ export async function firstTime(fd: FormData): Promise<boolean> {
 
 export { sameVer, STALE_SAVE, verOf } from "./ver";
 import { sameVer, STALE_SAVE, verOf } from "./ver";
+import { logError } from "./log";
 
 export function checkVer(fd: FormData, row: object, keys: string[], field = "_ver") {
   if (!sameVer(String(fd.get(field) ?? ""), verOf(row, keys)))

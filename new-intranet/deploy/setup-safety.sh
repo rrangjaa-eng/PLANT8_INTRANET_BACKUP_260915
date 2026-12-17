@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Cloud Shell에서 실행: 운영 안전장치를 켠다. 여러 번 돌려도 된다(이미 있는 것은 같은 값으로 맞춘다).
+#   bash deploy/setup-safety.sh <PROJECT_ID> <경보 받을 메일> [메일 ...]
+# 메일 주소는 저장소에 적지 않는다(저장소가 공개라서). 여기서 받아 GCP 알림 설정에만 넣는다.
+#
+#   1. 운영 DB 보호(다른 분야 B-01): 삭제 보호, 지워도 백업 남김, 자동 백업 보관 개수(config.env BACKUP_DAYS), 시각 지정 되살리기 7일
+#   2. 웹 전용 계정(다른 분야 S-02): 웹이 프로젝트 기본 계정 대신 전용 계정으로 돌게 바꾸고, 로그인 화면이 뜨는지 확인한 뒤
+#      기본 계정의 비밀 읽기·DB 접속 권한을 뗀다. 자동 배포 계정 권한도 맞춘다(deploy/setup-github-deploy.sh 를 다시 돌림)
+#   3. 경보(다른 분야 O-01): 로그인 화면 확인(5분마다), 서버 오류 기록, 자동 가져오기 실패, DB 멈춤 → 위 메일로. 정의는 deploy/alerts/*.json
+# 무엇을 할지는 docs/operations.md 에 적었다.
+set -euo pipefail
+PROJECT_ID="${1:?PROJECT_ID}"; shift
+[ "$#" -ge 1 ] || { echo "경보 받을 메일 주소를 하나 이상 적어 주세요: bash deploy/setup-safety.sh <PROJECT_ID> <메일>"; exit 1; }
+for m in "$@"; do [[ "$m" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || { echo "메일 주소 모양이 아닙니다: $m"; exit 1; }; done
+# shellcheck source=common.sh
+. "$(dirname "$0")/common.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+step() { echo; echo "■ $*"; }
+gcloud config set project "$PROJECT_ID" >/dev/null
+gexists gcloud run services describe "$SERVICE" --region="$REGION" || { echo "웹 서비스($SERVICE)가 아직 없습니다. 먼저 setup-gcp.sh 로 설치하세요."; exit 1; }
+
+step "1/5 API 켜기(감시·기록)"
+gcloud services enable monitoring.googleapis.com logging.googleapis.com iam.googleapis.com >/dev/null
+
+step "2/5 운영 DB 보호(삭제 보호·백업 ${BACKUP_DAYS}개 보관)"
+db_protect >/dev/null
+check_db_protection
+
+step "3/5 웹 전용 계정으로 바꾸기"
+web_account
+URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
+NOW_SA="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(spec.template.spec.serviceAccountName)')"
+if [ "$NOW_SA" != "$WEB_SA" ]; then
+  # 같은 이미지·설정 그대로 실행 계정만 바꾼 새 버전을 띄운다. 로그인 화면이 안 뜨면 앞 계정으로 되돌리고 멈춘다
+  gcloud run services update "$SERVICE" --region="$REGION" --service-account="$WEB_SA" --quiet >/dev/null
+  if ! curl -fsS --retry 5 --retry-delay 5 --retry-all-errors --max-time 30 "$URL/login" | grep -q "로그인 하기"; then
+    echo "웹 전용 계정으로 바꾼 뒤 로그인 화면이 뜨지 않아 되돌립니다(기본 계정 권한은 떼지 않았습니다)."
+    gcloud run services update "$SERVICE" --region="$REGION" --service-account="${NOW_SA:-$(run_default_sa)}" --quiet >/dev/null
+    exit 1
+  fi
+fi
+echo "웹이 웹 전용 계정으로 돕니다: $URL"
+
+step "4/5 기본 계정 권한 떼기·자동 배포 계정 맞추기"
+RUN_SA="$(run_default_sa)"
+for ROLE in roles/secretmanager.secretAccessor roles/cloudsql.client; do
+  if gcloud projects get-iam-policy "$PROJECT_ID" --flatten="bindings[].members" --filter="bindings.role=$ROLE AND bindings.members=serviceAccount:$RUN_SA" --format="value(bindings.role)" | grep -q .; then
+    gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$RUN_SA" --role="$ROLE" --all >/dev/null
+  fi
+done
+LEFT="$(gcloud projects get-iam-policy "$PROJECT_ID" --flatten="bindings[].members" --filter="bindings.members=serviceAccount:$RUN_SA" --format="value(bindings.role)" | grep -E 'secretmanager|cloudsql|roles/editor|roles/owner' || true)"
+[ -z "$LEFT" ] || { echo "기본 계정에 아직 비밀·DB 권한이 남아 있습니다: $LEFT  (프로젝트 소유자 계정으로 다시 실행하거나 콘솔 IAM에서 떼 주세요)"; exit 1; }
+echo "기본 계정에 비밀·DB 권한 없음 확인"
+if gexists gcloud iam service-accounts describe "$DEPLOY_SA"; then
+  bash "$HERE/setup-github-deploy.sh" "$PROJECT_ID"
+else
+  echo "자동 배포 계정이 없어 건너뜁니다."
+fi
+
+step "5/5 경보"
+TOKEN="$(gcloud auth print-access-token)"
+API="https://monitoring.googleapis.com/v3/projects/${PROJECT_ID}"
+api() { curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" "$@"; }
+CHANNELS=()
+EXISTING="$(api "$API/notificationChannels")"
+for m in "$@"; do
+  name="$(jq -r --arg m "$m" '[.notificationChannels[]? | select(.type == "email" and .labels.email_address == $m) | .name][0] // empty' <<<"$EXISTING")"
+  if [ -z "$name" ]; then
+    name="$(api -X POST "$API/notificationChannels" -d "$(jq -n --arg m "$m" '{type:"email", displayName:("인트라넷 경보 " + $m), labels:{email_address:$m}}')" | jq -r .name)"
+  fi
+  CHANNELS+=("$name")
+done
+CH_JSON="$(printf '%s\n' "${CHANNELS[@]}" | jq -R . | jq -s .)"
+HOST="${URL#https://}"
+CHECK="$(gcloud monitoring uptime list-configs --format=json | jq -r --arg h "$HOST" '[.[] | select(.monitoredResource.labels.host == $h and .httpCheck.path == "/login") | .name][0] // empty')"
+if [ -z "$CHECK" ]; then
+  gcloud monitoring uptime create "인트라넷 로그인 화면" --resource-type=uptime-url --resource-labels="host=${HOST},project_id=${PROJECT_ID}" \
+    --protocol=https --path=/login --period=5 --timeout=30 --matcher-content="로그인 하기" --matcher-type=contains-string >/dev/null
+  CHECK="$(gcloud monitoring uptime list-configs --format=json | jq -r --arg h "$HOST" '[.[] | select(.monitoredResource.labels.host == $h and .httpCheck.path == "/login") | .name][0] // empty')"
+fi
+[ -n "$CHECK" ] || { echo "로그인 화면 확인을 만들지 못했습니다."; exit 1; }
+POLICIES="$(gcloud monitoring policies list --format=json)"
+for f in "$HERE"/alerts/*.json; do
+  body="$(sed -e "s|__PROJECT_ID__|${PROJECT_ID}|g" -e "s|__INSTANCE__|${INSTANCE}|g" -e "s|__SERVICE__|${SERVICE}|g" \
+    -e "s|__UPLOAD_SVC__|${UPLOAD_SVC}|g" -e "s|__JOB__|${JOB}|g" -e "s|__CHECK_ID__|${CHECK##*/}|g" "$f" \
+    | jq --argjson ch "$CH_JSON" '.notificationChannels = $ch')"
+  title="$(jq -r .displayName <<<"$body")"
+  tmp="$(mktemp)"; printf '%s' "$body" > "$tmp"
+  old="$(jq -r --arg t "$title" '[.[] | select(.displayName == $t) | .name][0] // empty' <<<"$POLICIES")"
+  if [ -n "$old" ]; then gcloud monitoring policies update "$old" --policy-from-file="$tmp" >/dev/null; echo "  고침: $title"
+  else gcloud monitoring policies create --policy-from-file="$tmp" >/dev/null; echo "  만듦: $title"; fi
+  rm -f "$tmp"
+done
+echo
+echo "완료. 경보는 $* 로 갑니다."
+echo "경보가 오면 할 일: new-intranet/docs/operations.md"
