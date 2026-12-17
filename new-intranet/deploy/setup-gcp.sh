@@ -9,15 +9,14 @@
 #   bash deploy/setup-gcp.sh <PROJECT_ID> <덤프.sql.gz> <지문.txt>  내려받은 파일이나 gs:// 경로 사용
 #   bash deploy/setup-gcp.sh <PROJECT_ID> --deploy-only            DB는 그대로 두고 권한·배포(7~8단계)만 다시
 #
-# 바꿀 수 있는 값(환경 변수): REGION(기본 asia-northeast3) INSTANCE(plant8-intranet-db) SERVICE(plant8-intranet) TIER(db-g1-small)
+# 지역·이름 등은 deploy/config.env 한 곳(G4-15). 바꿀 수 있는 값(환경 변수): TIER(처음 만들 때 DB 크기, 기본 db-g1-small)
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"; DUMP="${2:-}"; FP="${3:-}"
 DEPLOY_ONLY=0
 if [ "$DUMP" = "--deploy-only" ]; then DEPLOY_ONLY=1; DUMP=""; fi
-REGION="${REGION:-asia-northeast3}"; INSTANCE="${INSTANCE:-plant8-intranet-db}"; SERVICE="${SERVICE:-plant8-intranet}"
-TIER="${TIER:-db-g1-small}"; DB=PLANT8_INTRANET; DB_USER=intranet
-BUCKET="gs://${PROJECT_ID}-intranet-migrate"
-CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
+TIER="${TIER:-db-g1-small}"
+# shellcheck source=common.sh
+. "$(dirname "$0")/common.sh"
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 step() { echo; echo "■ $*"; }
 
@@ -88,15 +87,18 @@ gcloud storage buckets describe "$BUCKET" >/dev/null 2>&1 \
   || gcloud storage buckets create "$BUCKET" --location="$REGION" --uniform-bucket-level-access
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
 gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
-if [[ "$DUMP" == gs://* ]]; then OBJ="$DUMP"; else OBJ="$BUCKET/$(basename "$DUMP")"; gcloud storage cp "$DUMP" "$OBJ"; fi
+if [[ "$DUMP" == gs://* ]]; then OBJ="$DUMP"; else OBJ="$BUCKET/migrate/$(basename "$DUMP")"; gcloud storage cp "$DUMP" "$OBJ"; fi
 # 구버전(cafe24) 자료 파일은 표를 덮기 전에 받아 지문까지 확인한다. 다시 올리기(REIMPORT)인데 없거나 다르면
 # 덮은 뒤 2025·2026 자료가 빠진 채 끝나므로 아무것도 바꾸지 않고 멈춘다(처음 설치는 파일이 아직 없을 수 있어 알리기만)
-CAFE24_SHA="$(sed -n 's/^SHA=//p' "$APP_DIR/deploy/upload-cafe24.sh")"
+CAFE24_SHA="$(sed -n 's/^export const CAFE24_SHA256 = "\([0-9a-f]\{64\}\)";$/\1/p' "$APP_DIR/scripts/cafe24.ts")"
+[ -n "$CAFE24_SHA" ] || { echo "scripts/cafe24.ts에서 구버전 자료 내용 지문을 읽지 못했습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
+CAFE24_OBJ="$(sed -n 's/^export const CAFE24_OBJECT = "\([^"]*\)";$/\1/p' "$APP_DIR/scripts/cafe24.ts")"
+[ -n "$CAFE24_OBJ" ] || { echo "scripts/cafe24.ts에서 구버전 자료 이름을 읽지 못했습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
 PROXY_PID=
 # 어떤 길로 끝나든 업체 계좌가 든 임시 파일을 지우고 연결 도구를 끈다(뒤에서 trap 을 다시 걸면 앞 것이 덮이므로 한 번만 건다)
 trap 'rm -f /tmp/cafe24-import.sql; [ -n "$PROXY_PID" ] && kill $PROXY_PID 2>/dev/null || true' EXIT
 HAVE_CAFE24=0
-if gcloud storage cp "$BUCKET/cafe24/import.sql.keep" /tmp/cafe24-import.sql >/dev/null 2>&1; then
+if gcloud storage cp "$BUCKET/$CAFE24_OBJ" /tmp/cafe24-import.sql >/dev/null 2>&1; then
   [ "$(sha256sum /tmp/cafe24-import.sql | cut -d' ' -f1)" = "$CAFE24_SHA" ] \
     || { echo "버킷의 구버전 자료 파일 지문이 다릅니다. bash deploy/upload-cafe24.sh $PROJECT_ID 로 다시 올린 뒤 실행하세요. 아무것도 바꾸지 않았습니다."; exit 1; }
   HAVE_CAFE24=1
@@ -120,7 +122,7 @@ PROXY_PID=$!
 for _ in $(seq 1 30); do (echo > /dev/tcp/127.0.0.1/3307) 2>/dev/null && break; sleep 1; done
 cd "$APP_DIR"
 [ -d node_modules ] || npm ci --no-audit --no-fund
-DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/migrate.ts --rehash-all
+DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/migrate.ts --rehash-all --after-import
 
 step "6/8 옮긴 데이터 지문 대조"
 MYSQL_PWD="$DB_PASS" mysql -h127.0.0.1 -P3307 -u"$DB_USER" --batch --skip-column-names "$DB" < deploy/fingerprint.sql > /tmp/target.fingerprint.txt
@@ -129,14 +131,14 @@ if diff <(tr -d '\r' < "$FP") /tmp/target.fingerprint.txt; then
 else
   echo "지문이 다릅니다. 위 차이를 확인하세요. 배포는 하지 않고 멈춥니다."; exit 1
 fi
-# 덤프를 다시 올리면 구버전(cafe24) 자료도 지워지므로 지문 대조 뒤에 다시 넣는다(이미 있으면 건너뜀)
+# 덤프를 다시 올리면 구버전(cafe24) 자료도 지워지므로 지문 대조 뒤에 다시 넣는다(--replaced: 번호 기록을 새로 하고 붙은 기록을 옮김)
 # 자료 파일은 저장소에 없고 버킷에만 있다(deploy/upload-cafe24.sh). 없으면 넣지 않고 알리기만 한다
 # 업체 계좌가 든 파일이라 실패해 멈춰도 지워지게 한다
 if [ "$HAVE_CAFE24" = 1 ]; then
-  CAFE24_SQL=/tmp/cafe24-import.sql DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/cafe24.ts
+  CAFE24_SQL=/tmp/cafe24-import.sql DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/cafe24.ts --manual --replaced
   rm -f /tmp/cafe24-import.sql
 else
-  echo "버킷에 구버전 자료 파일이 없어 넣지 않았습니다. bash deploy/upload-cafe24.sh $PROJECT_ID 뒤 bash deploy/import-cafe24.sh $PROJECT_ID"
+  echo "버킷에 구버전 자료 파일이 없어 넣지 않았습니다. bash deploy/upload-cafe24.sh $PROJECT_ID 로 올리면 자동 가져오기 다음 회차(15분 안)가 넣습니다."
 fi
 fi
 
@@ -149,14 +151,8 @@ for ROLE in roles/cloudsql.client roles/secretmanager.secretAccessor roles/cloud
 done
 
 step "8/8 Cloud Run 배포"
-# --update-* 를 쓴다: 나중에 따로 넣은 설정(메일 SMTP_* 등)이 재배포 때 지워지지 않게
-deploy() {
-  gcloud run deploy "$SERVICE" --source "$APP_DIR" --region="$REGION" \
-    --add-cloudsql-instances="$CONN" \
-    --update-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
-    --update-secrets="SESSION_SECRET=intranet-session:latest,DB_PASSWORD=intranet-db-pass:latest" \
-    --min-instances=0 --max-instances=2 --memory=512Mi --allow-unauthenticated --quiet
-}
+# 배포 옵션은 deploy/common.sh의 deploy_service 한 곳(자동 배포와 같음). 손으로 처음 만들 때만 공개 접속을 연다
+deploy() { deploy_service --source "$APP_DIR" --allow-unauthenticated; }
 if ! deploy; then
   echo "배포가 실패했습니다. 방금 준 권한이 퍼지는 데 1~2분 걸릴 수 있어 90초 뒤 한 번 더 시도합니다."
   sleep 90

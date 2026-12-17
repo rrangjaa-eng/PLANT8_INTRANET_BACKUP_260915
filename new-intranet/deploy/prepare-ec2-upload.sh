@@ -4,15 +4,15 @@
 # 버킷과 업로드 전용 서비스 계정을 만들고, 2시간 동안만 쓸 수 있는 업로드 주소를 담은 스크립트를 버킷에 올린다.
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
-REGION="${REGION:-asia-northeast3}"
-BUCKET="gs://${PROJECT_ID}-intranet-migrate"
+# shellcheck source=common.sh
+. "$(dirname "$0")/common.sh"
 SA_NAME=intranet-uploader
 SA="${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STAMP="$(TZ=Asia/Seoul date +%y%m%d_%H%M)"
-DUMP_OBJ="$BUCKET/intranet_${STAMP}.sql.gz"
-FP_OBJ="$BUCKET/intranet_${STAMP}.fingerprint.txt"
-SCRIPT_OBJ="$BUCKET/ec2-dump-upload_${STAMP}.sh"
+DUMP_OBJ="$BUCKET/migrate/intranet_${STAMP}.sql.gz"   # 버킷 보관 기간은 폴더로 정한다(migrate/ 30일, install/ 1일)
+FP_OBJ="$BUCKET/migrate/intranet_${STAMP}.fingerprint.txt"
+SCRIPT_OBJ="$BUCKET/install/ec2-dump-upload_${STAMP}.sh"
 ME="$(gcloud config get-value account 2>/dev/null)"
 
 gcloud config set project "$PROJECT_ID" >/dev/null
@@ -53,7 +53,9 @@ python3 - "$HERE/ec2-dump-upload.sh" "$HERE/fingerprint.sql" "$PUT_DUMP" "$PUT_F
 import sys
 src, fp, d, f, out = sys.argv[1:]
 s = open(src, encoding="utf-8").read()
-s = s.replace("__PUT_DUMP__", d).replace("__PUT_FP__", f).replace("__FP_SQL__", open(fp, encoding="utf-8").read().strip())
+lib = open(src.replace("ec2-dump-upload.sh", "ec2-dump-lib.sh"), encoding="utf-8").read().strip()  # 덤프 방법 한 곳(G4-16)
+s = s.replace("__DUMP_LIB__", lib).replace("__PUT_DUMP__", d).replace("__PUT_FP__", f).replace("__FP_SQL__", open(fp, encoding="utf-8").read().strip())
+assert "__" not in s.replace("__name__", ""), "빈칸이 남았습니다"
 open(out, "w", encoding="utf-8").write(s)
 PY
 gcloud storage cp "$TMP" "$SCRIPT_OBJ" >/dev/null

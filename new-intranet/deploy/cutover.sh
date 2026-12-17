@@ -6,7 +6,8 @@
 # 방식은 한 가지다(고르는 값 없음): 시스템 설정·비밀번호·변경 기록·업체 계좌는 남기고, 시험 자료와 거기에 붙은 기록은 비운다.
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
-REGION="${REGION:-asia-northeast3}"; INSTANCE="${INSTANCE:-plant8-intranet-db}"; JOB=plant8-intranet-sync
+# shellcheck source=common.sh
+. "$(dirname "$0")/common.sh"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 step() { echo; echo "■ $*"; }
 gcloud config set project "$PROJECT_ID" >/dev/null

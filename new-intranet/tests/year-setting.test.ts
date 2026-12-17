@@ -93,7 +93,7 @@ let frozenBefore = new Set<number>();
 beforeAll(async () => {
   try {
     await one("SELECT 1");
-    await applySchema((sql) => pool().query(sql));
+    await applySchema(pool());
     frozenBefore = new Set((await rows<{ pay_num: number }>("SELECT pay_num FROM app_payment_calc")).map((r) => Number(r.pay_num)));
     up = true;
   } catch {

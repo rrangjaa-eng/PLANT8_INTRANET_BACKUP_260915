@@ -37,7 +37,7 @@ let a = 0, a1 = 0, a2 = 0, lineId = 0;
 beforeAll(async () => {
   try {
     await one("SELECT 1");
-    await applySchema((sql) => pool().query(sql));
+    await applySchema(pool());
     up = true;
   } catch {
     up = false;
