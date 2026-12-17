@@ -88,33 +88,41 @@ describe("전환 때 업체 계좌", () => {
   });
 });
 
-describe("전환은 예전 서버의 「확인함」 표시를 보고 시작한다 (G5-02)", () => {
-  const req = "2026-12-16 13:00:00"; // 한국 시간 = 04:00Z
-  const at = (kst: string) => new Date(kst.replace(" ", "T") + "+09:00").getTime();
-  const dump = (s: string) => [`sync/${s}.sql.gz`, `sync/${s}.fp.txt`];
-  it("예약 뒤 표시가 없으면 기다리고(시간이 지나도 시작하지 않음), 60분이 지나면 아무것도 바꾸지 않고 실패", async () => {
-    const { cutoverGate } = await import("../scripts/sync-job");
-    const names = [...dump("20261216T034500Z"), "sync/20261216T034500Z_20261216T034500Z.ok.txt"]; // 예약 전 표시
-    const latest = "sync/20261216T034500Z.fp.txt";
-    expect(cutoverGate(req, names, latest, at("2026-12-16 13:31:00"))).toMatchObject({ go: false, fail: false });
-    expect(cutoverGate(req, names, latest, at("2026-12-16 14:00:00"))).toMatchObject({ go: false, fail: true });
+describe("전환은 예약 화면에 보인 그 자료로만 한다 (G5-02, 12-17 결정: 예전 서버는 바꾸지 않음)", () => {
+  const dump = (dir: string, s: string) => [`${dir}${s}.sql.gz`, `${dir}${s}.fp.txt`];
+  const A = "sync/20261216T034500Z.fp.txt";
+  const B = "sync/20261216T041500Z.fp.txt";
+  it("덤프 목록: sync/ 와 keep/ 를 같은 이름으로 묶고, 두 파일이 다 있는 것만 본다", async () => {
+    const { dumpsFrom } = await import("../scripts/sync-job");
+    const d = dumpsFrom([...dump("sync/", "20261216T041500Z"), "sync/20261216T050000Z.sql.gz"], dump("keep/", "20261216T034500Z"));
+    expect([...d.all.keys()].sort()).toEqual([A, B]);
+    expect(d.all.get(A)).toEqual({ fp: "keep/20261216T034500Z.fp.txt", dump: "keep/20261216T034500Z.sql.gz" });
+    expect(d.latest).toBe(B); // 지문 없는 05:00 덤프는 아직 올라오는 중이라 보지 않는다
+    // 같은 덤프가 두 곳에 있으면 sync/ 것을 쓴다
+    const both = dumpsFrom(dump("sync/", "20261216T034500Z"), dump("keep/", "20261216T034500Z"));
+    expect(both.all.get(A)?.dump).toBe("sync/20261216T034500Z.sql.gz");
   });
-  it("예약 뒤 표시가 있고 그 덤프가 버킷에 있으면 시작한다(바뀐 것이 없어 예약 전 덤프를 가리켜도)", async () => {
-    const { cutoverGate } = await import("../scripts/sync-job");
-    const names = [...dump("20261216T034500Z"), "sync/20261216T040100Z_20261216T034500Z.ok.txt"];
-    expect(cutoverGate(req, names, "sync/20261216T034500Z.fp.txt", at("2026-12-16 13:05:00"))).toEqual({ go: true, latest: "sync/20261216T034500Z.fp.txt" });
-    // 표시 뒤에 더 새 덤프가 올라와 있으면 그것을 쓴다
-    const more = [...names, ...dump("20261216T041500Z")];
-    expect(cutoverGate(req, more, "sync/20261216T041500Z.fp.txt", at("2026-12-16 13:20:00"))).toEqual({ go: true, latest: "sync/20261216T041500Z.fp.txt" });
+  it("예약한 자료가 가장 새 것이고 버킷(sync/ 나 keep/)에 있으면 그것으로 시작한다", async () => {
+    const { cutoverPick, dumpsFrom } = await import("../scripts/sync-job");
+    // 예전 인트라넷이 며칠 바뀌지 않아 sync/ 가 비어도 keep/ 에 남긴 것으로 한다
+    expect(cutoverPick(A, dumpsFrom([], dump("keep/", "20261216T034500Z")))).toEqual({ go: true, ref: A });
+    expect(cutoverPick(A, dumpsFrom(dump("sync/", "20261216T034500Z"), []))).toEqual({ go: true, ref: A });
   });
-  it("표시가 가리키는 덤프가 버킷에 없으면(지워짐) 시작하지 않고 실패", async () => {
-    const { cutoverGate } = await import("../scripts/sync-job");
-    const names = [...dump("20261210T000000Z"), "sync/20261216T040100Z_20261216T034500Z.ok.txt"];
-    expect(cutoverGate(req, names, "sync/20261210T000000Z.fp.txt", at("2026-12-16 13:05:00"))).toMatchObject({ go: false, fail: true });
+  it("예약 뒤 더 새 자료가 올라왔으면(예전 인트라넷 입력이 안 멈춤) 아무것도 바꾸지 않고 실패", async () => {
+    const { cutoverPick, dumpsFrom } = await import("../scripts/sync-job");
+    const p = cutoverPick(A, dumpsFrom(dump("sync/", "20261216T041500Z"), dump("keep/", "20261216T034500Z")));
+    expect(p.go).toBe(false);
+    if (!p.go) expect(p.msg).toContain("2026.12.16 13:15");
   });
-  it("화면 기록에 예전 서버 마지막 확인 시각을 붙인다", async () => {
-    const { markNote } = await import("../scripts/sync-job");
-    expect(markNote(["sync/20261216T040100Z_20261216T034500Z.ok.txt"])).toContain("12.16 13:01");
-    expect(markNote([])).toContain("표시 없음");
+  it("예약한 자료 파일이 없거나 예약에 자료가 적혀 있지 않으면 실패", async () => {
+    const { cutoverPick, dumpsFrom } = await import("../scripts/sync-job");
+    expect(cutoverPick(A, dumpsFrom([], [])).go).toBe(false);
+    expect(cutoverPick(null, dumpsFrom(dump("sync/", "20261216T034500Z"), [])).go).toBe(false);
+  });
+  it("덤프 시각은 한국 시간으로 보인다", async () => {
+    const { dumpWhen, dumpTimeKst } = await import("@/lib/syncDump");
+    expect(dumpWhen(A)).toBe("2026.12.16 12:45 (한국 시간)");
+    expect(dumpTimeKst("sync/20261216T151500Z.fp.txt")).toBe("2026-12-17 00:15:00");
+    expect(dumpTimeKst("sync/x.fp.txt")).toBeNull();
   });
 });

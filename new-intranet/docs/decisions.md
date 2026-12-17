@@ -150,7 +150,7 @@
 | 2026-12-17 | G5-06 | 가져오기 줄 고치기는 '누가 고칠지'를 먼저 작업 표(`app_sync_take`)에 정한 뒤 고친다. UPDATE의 SET 순서에 기대지 않는다 | scripts/syncMerge.ts, sql/021_sync_take.sql |
 | 2026-12-17 | G2-07 | 예전 서버의 빈 날짜(0000-00-00)는 자료를 받을 때마다(가져오기·전환·첫 이관) NULL로 바꾼다. 화면·계산은 NULL만 빈 날짜로 본다 | scripts/syncMerge.ts(zeroDatesToNull), scripts/sync-job.ts, scripts/migrate.ts |
 | 2026-12-17 | G4-14 | '이월이 풀리는 해'와 '페이먼트 요청함·지급예정일 유지' 판단은 `carryRules.ts`·`rules.ts` 한 곳에서 JS판과 SQL판을 같이 둔다. 가져오기 뒤 정리도 그 SQL판을 쓴다 | src/lib/carryRules.ts, src/lib/rules.ts, scripts/syncMerge.ts |
-| 2026-12-17 | G5-02 | 전환은 예약 뒤 시간이 지났다고 시작하지 않는다. 예전 서버가 매 회차 남기는 「확인함」 표시(`sync/<확인 시각>_<덤프 시각>.ok.txt`)가 예약 뒤에 있고 그 덤프가 버킷에 있을 때만 시작한다. 60분 안에 표시가 없으면 아무것도 바꾸지 않고 실패(사용자 선택). 예전 서버는 하루 한 번은 덤프를 다시 올려 버킷에 늘 남긴다. 12-16 C-06의 「30분 기다림」을 대신한다 | scripts/sync-job.ts(cutoverGate), deploy/ec2-sync.sh, scripts/sync-upload.ts |
+| 2026-12-17 | G5-02 | ~~예전 서버의 「확인함」 표시를 보고 시작~~ → 같은 날 13:31 사용자 결정으로 바꿈: 예전 서버(EC2)는 바꾸지 않는다. 전환은 예약 화면에 보인 「반영된 예전 인트라넷 자료」(덤프 시각) 그대로 하고, 예약 뒤 새 자료가 올라왔거나 그 파일이 없으면 아무것도 바꾸지 않고 실패. 마지막으로 반영한 덤프는 버킷 `keep/`에 한 벌 남겨 예전 인트라넷이 며칠 안 바뀌어도 쓸 수 있게 한다. 12-16 C-06의 「30분 기다림」을 대신한다 | scripts/sync-job.ts(cutoverPick·keepDump), src/lib/cutover.ts(requestCutover·app_sync_state), sql/050_cutover_dump.sql |
 | 2026-12-17 | G5-10 | 버킷 보관 기간은 폴더(접두어)로만 정한다(`sync/` 2일, `install/` 1일, `migrate/` 30일). 이름 끝으로 지우지 않는다. `cafe24/import.sql.keep`의 `.keep`은 뜻이 없어졌지만 운영 버킷에 그 이름으로 있어 그대로 두고, 이름은 `scripts/cafe24.ts` 한 곳에서 셸도 읽는다 | deploy/setup-sync.sh, deploy/prepare-ec2-upload.sh, deploy/setup-gcp.sh, scripts/cafe24.ts |
 | 2026-12-17 | G4-15 | 프로젝트·지역·이름은 `deploy/config.env`, 배포 옵션은 `deploy/common.sh` 한 곳. 손 배포 스크립트와 GitHub 자동 배포가 같은 것을 읽는다 | deploy/config.env, deploy/common.sh, .github/workflows/deploy-intranet.yml |
 | 2026-12-17 | G4-16 | 예전 서버 덤프 방법은 `deploy/ec2-dump-lib.sh` 한 곳. DEFINER는 정의 줄에서만 지운다(mysqldump에는 빼는 옵션이 없음) | deploy/ec2-dump-lib.sh, deploy/ec2-sync.sh, deploy/ec2-dump-upload.sh, deploy/remote-dump.sh |
@@ -167,7 +167,7 @@
 | 2026-12-17 | G4-08 | 고를 수 있는 카드·분류(사용 중지 제외, 지금 값은 남김)는 pickableCards·pickableCates 한 곳에서 | src/lib/repo/masters.ts |
 | 2026-12-17 | G4-18 | 카드 구분 옛 이름은 KIND_ALIAS 한 표로 읽고 SQL도 kindSql로 같게 본다 | src/lib/repo/cards.ts |
 | 2026-12-17 | G6-02 | 팀 이름(기획실·경영관리 등)은 roles.ts 상수만 쓴다 | src/lib/roles.ts, src/lib/settingsRules.ts, (app)/settings/page.tsx |
-| 2026-12-17 | A 검토 보완 | 넓혀 쓰는 옛 칸(quo_num)은 `applySchema`가 매번 끝에 맞춘다(옛 표를 다시 들이면 기록과 상관없이 원래 폭으로 돌아옴). 기준 덤프 지문은 `state/last-imported-fp.txt`에도 둔다. 「확인함」 시각은 첫 지문 전 시각. 전환 업체 계좌는 지난 기준 이름(base_name)과 같아도 같은 업체로 본다. 예전 판 떠 두기 표가 남아 있으면 020이 새 표로 옮긴다. GitHub 배포 권한 점검은 `deploy/config.env`를 본다 | src/lib/schema.ts, scripts/sync-job.ts, deploy/ec2-sync.sh, sql/020_partner_account_keep.sql, deploy/setup-github-deploy.sh |
+| 2026-12-17 | A 검토 보완 | 넓혀 쓰는 옛 칸(quo_num)은 `applySchema`가 매번 끝에 맞춘다(옛 표를 다시 들이면 기록과 상관없이 원래 폭으로 돌아옴). 기준 덤프는 `keep/`에 한 벌 둔다(12-17 G5-02 바꿈으로 `state/last-imported-fp.txt`·「확인함」 시각은 없앰). 전환 업체 계좌는 지난 기준 이름(base_name)과 같아도 같은 업체로 본다. 예전 판 떠 두기 표가 남아 있으면 020이 새 표로 옮긴다. GitHub 배포 권한 점검은 `deploy/config.env`를 본다 | src/lib/schema.ts, scripts/sync-job.ts, deploy/ec2-sync.sh, sql/020_partner_account_keep.sql, deploy/setup-github-deploy.sh |
 | 2026-12-17 | 결정 | 전환 실행 끝에 옛 값을 한 번 정리한다(승인 칸 Y/N, 페이먼트 상태 대문자, 법카 구분 지금 이름). 가져오기 중엔 하지 않는다 | src/lib/legacyNormalize.ts, scripts/sync-job.ts, tests/legacy-normalize.test.ts |
 | 2026-12-17 | 결정 G4-01 | 관리팀은 지금처럼 팀장보다 먼저 페이먼트를 승인할 수 있다. 관리팀이 먼저 승인해도 대표 승인 전까지 팀장 승인·반려 단추는 남는다. 대표 승인은 팀장·관리팀 승인이 둘 다 난 뒤에만 | src/lib/rules.ts, src/lib/repo/payments.ts, tests/rules.test.ts |
 | 2026-12-17 | 결정 G4-06 | 팀장이 없는 팀의 페이먼트 승인요청은 막는다(다른 팀 팀장에게 넘기지 않음). 프로젝트와 같다 | (app)/payments/actions.ts |
@@ -199,3 +199,4 @@
 | 2026-12-17 | G7-05 | 표 스크롤 안내는 표 크기를 지켜보다(ResizeObserver) 다시 잰다. 시간으로 재지 않는다 | src/components/ScrollCue.tsx |
 | 2026-12-17 | G7-04 | 화면 CSS에 같은 칸 규칙을 두 번 적지 않는다(덮어쓰기 대신 원래 규칙을 고침) | src/app/globals.css |
 | 2026-12-17 | 검토 12-17 | 「떠날까요?」 보호는 저장을 눌렀을 때가 아니라 저장이 오류 없이 끝났을 때 적던 내용 표시를 지운다. 오류로 돌아오거나 되살려 채운 폼은 계속 묻는다 | src/components/InputGuard.tsx, src/components/ActionForm.tsx, src/components/FormKeeper.tsx |
+| 2026-12-17 | 업로드 토큰 | `setup-sync.sh`를 다시 돌려도 업로드 토큰을 바꾸지 않는다(바꾸면 EC2 올리기가 401로 막힘, 12-17 실제로 생김). 바꿀 때만 `ROTATE_TOKEN=1` | deploy/setup-sync.sh |

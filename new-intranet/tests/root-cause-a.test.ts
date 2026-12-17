@@ -4,6 +4,7 @@
  *  - G5-01 전환 「멈춤」은 from_broken 칸으로만 판단한다(메시지 글자와 무관)
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { reqCut } from "./cutover-req";
 import fs from "node:fs";
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
@@ -64,9 +65,9 @@ describe("G5-01 전환 상태", () => {
 
   it("멈춘 전환을 다시 예약한 뒤 메시지 글자가 바뀌어도 취소하면 멈춤으로 돌아간다", async (ctx) => {
     if (!up) return ctx.skip();
-    const { requestCutover, cancelCutover, getCutover } = await import("@/lib/cutover");
+    const { cancelCutover, getCutover } = await import("@/lib/cutover");
     await setCut("broken", "시험 멈춤");
-    expect(await requestCutover({ neo_id: "__t", neo_name: "시험" })).toBeNull();
+    expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
     const req = await getCutover();
     expect(req?.status).toBe("requested");
     expect(req?.from_broken).toBe(1);
@@ -78,9 +79,9 @@ describe("G5-01 전환 상태", () => {
 
   it("멈춘 적 없는 예약은 메시지가 옛 머리말로 시작해도 취소하면 「취소」", async (ctx) => {
     if (!up) return ctx.skip();
-    const { requestCutover, cancelCutover, getCutover } = await import("@/lib/cutover");
+    const { cancelCutover, getCutover } = await import("@/lib/cutover");
     await setCut("failed", null);
-    expect(await requestCutover({ neo_id: "__t", neo_name: "시험" })).toBeNull();
+    expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
     await exec("UPDATE app_cutover SET message = '[멈춘 전환을 다시 예약함] 글자만' WHERE id = 1");
     expect(await cancelCutover()).toBe(true);
     expect((await getCutover())?.status).toBe("canceled");
@@ -88,9 +89,9 @@ describe("G5-01 전환 상태", () => {
 
   it("명령줄 실행: 멈춘 뒤 다시 예약한 상태에서 시작해 실패하면 멈춤, 처음부터 정상이던 것은 실패", async (ctx) => {
     if (!up) return ctx.skip();
-    const { requestCutover, markCutoverRunning, finishCutover, getCutover } = await import("@/lib/cutover");
+    const { markCutoverRunning, finishCutover, getCutover } = await import("@/lib/cutover");
     await setCut("broken", "시험 멈춤");
-    expect(await requestCutover({ neo_id: "__t", neo_name: "시험" })).toBeNull();
+    expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
     await markCutoverRunning();
     expect((await getCutover())?.from_broken).toBe(1);
     await finishCutover(false, "백업 실패");

@@ -3,7 +3,8 @@ import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { showStamp } from "@/lib/dates";
 import { RENUMBER_FROM_YY } from "@/lib/projectCode";
-import { cutoverWipeCounts, getCutover, recentSyncLog, syncHealth } from "@/lib/cutover";
+import { cutoverWipeCounts, getCutover, getSyncState, recentSyncLog, syncHealth } from "@/lib/cutover";
+import { dumpWhen } from "@/lib/syncDump";
 import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
 import { cancelCutoverAction, requestCutoverAction } from "./actions";
@@ -23,13 +24,16 @@ const STATUS: Record<string, string> = { requested: "예약됨 (다음 자동 �
 export default async function SyncPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdminTeam();
   const q = sp(await searchParams);
-  const [cut, log, health] = await Promise.all([getCutover(), recentSyncLog(200), syncHealth()]);
+  const [cut, log, health, state] = await Promise.all([getCutover(), recentSyncLog(200), syncHealth(), getSyncState()]);
   const failing = health.failed && (!health.checked || health.failed.run_at > health.checked.run_at);
   const runs = log.filter((r) => r.kind === "실행").slice(0, 10);
   const notes = log.filter((r) => r.kind !== "실행").slice(0, 100);
   const pending = cut?.status === "requested" || cut?.status === "running";
   const done = cut?.status === "done";
   const wipes = done || pending ? [] : await cutoverWipeCounts();
+  // 전환은 이 화면에 보인 「반영된 예전 인트라넷 자료」 그대로 한다(G5-02). 새 자료가 반영 전이면 예약을 받지 않는다
+  const shown = state?.imported_ref ?? null;
+  const ready = !!shown && !state?.pending_ref;
   return (
     <>
       <div className="head">
@@ -45,6 +49,14 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             ? "전환이 끝나 자동 가져오기는 멈췄습니다."
             : "15분마다 예전 인트라넷에서 추가·수정·삭제된 것만 가져옵니다. 이 시스템에서 입력한 자료와 구버전(2025·2026) 자료는 지우지 않습니다."}
         </p>
+        {!done && (
+          <p>
+            반영된 예전 인트라넷 자료: <b>{shown ? dumpWhen(shown) : "아직 없음"}</b>
+            {state?.pending_ref && <> · <span className="chip warn">반영 전</span> 새 자료 {dumpWhen(state.pending_ref)}</>}
+            {state && <> <span className="muted">(마지막으로 살펴본 때 {showStamp(state.checked_at)})</span></>}
+            <br /><small className="muted">예전 인트라넷 서버는 자료가 바뀌었을 때만 15분마다 자료를 떠서 보냅니다. 이 시각은 그 자료를 뜬 때입니다.</small>
+          </p>
+        )}
         {!done && (health.checked || health.failed) && (
           <p>
             {health.checked && <>마지막으로 성공한 때: <b>{showStamp(health.checked.run_at)}</b> <span className="muted">({health.checked.detail})</span></>}
@@ -110,7 +122,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             <p className="muted">
               {cut?.status === "running"
                 ? "자료를 바꾸는 중입니다. 보통 20분 안에 끝납니다. 이 화면을 새로 고쳐 「끝남」이 되면 입력을 시작하세요. 그동안은 저장이 막혀 있습니다."
-                : "예전 인트라넷 서버가 예약 뒤에 마지막 자료를 확인했다는 표시를 남기면(보통 15~30분) 다음 자동 가져오기(매시 5·20·35·50분) 때 시작됩니다. 60분 안에 표시가 없으면 아무것도 바꾸지 않고 「실패」로 끝납니다. 시작되기 전에는 취소할 수 있습니다. 예약한 뒤로는 저장이 막혀 있습니다."}
+                : <><b>{cut?.dump_ref ? dumpWhen(cut.dump_ref) : "-"}</b> 예전 인트라넷 자료로 다음 자동 가져오기(매시 5·20·35·50분) 때 바꿉니다. 그 사이 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「실패」로 끝납니다. 시작되기 전에는 취소할 수 있습니다. 예약한 뒤로는 저장이 막혀 있습니다.</>}
             </p>
             {cut?.status === "requested" && <ConfirmButton className="btn" message="전환 예약을 취소할까요?">예약 취소</ConfirmButton>}
           </ActionForm>
@@ -122,8 +134,12 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             </p>
             <ol>
               <li>먼저 예전 인트라넷 입력과 이 시스템 입력을 모두 멈추고 <b>20분 이상</b> 기다립니다. (마지막 입력까지 자동으로 넘어오는 시간)</li>
-              <li>아래 표를 확인하고, 확인 칸에 「전환」이라고 적은 뒤 단추를 누릅니다.</li>
-              <li>예전 인트라넷 서버가 예약 뒤에 마지막 자료를 확인했다는 표시를 남기면 시작됩니다(보통 15~30분, 60분 안에 표시가 없으면 아무것도 바꾸지 않고 「실패」). 예약 전에 이 화면 위쪽 「마지막으로 성공한 때」 줄의 「예전 서버 마지막 확인」 시각이 15분마다 바뀌는지 봐 두세요. 이 화면에서 상태가 「끝남」이 되면 입력을 시작합니다. 예약한 때부터 끝날 때까지 이 시스템은 저장을 받지 않습니다(로그인과 조회는 됩니다).</li>
+              <li>
+                아래 <b>반영된 예전 인트라넷 자료</b> 시각이 예전 인트라넷에서 <b>마지막으로 입력한 시각보다 뒤</b>인지 봅니다. 뒤면 마지막 입력까지 들어 있습니다.
+                앞이면 아직 넘어오지 않은 것이니 15분 뒤 화면을 새로 고쳐 다시 봅니다.
+                <br /><small className="muted">예) 마지막 입력 14:02 → 「2026.12.20 14:15」면 들어 있음, 「2026.12.20 13:45」면 아직 안 넘어옴</small>
+              </li>
+              <li>아래 표를 확인하고, 확인 칸에 「전환」이라고 적은 뒤 단추를 누릅니다. 다음 자동 가져오기(매시 5·20·35·50분) 때 <b>이 화면에 보인 그 자료로</b> 바꿉니다. 예약 뒤 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「실패」로 끝납니다. 이 화면에서 상태가 「끝남」이 되면 입력을 시작합니다. 예약한 때부터 끝날 때까지 이 시스템은 저장을 받지 않습니다(로그인과 조회는 됩니다).</li>
             </ol>
             <table>
               <thead><tr><th className="w150">전환하면</th><th>무엇이</th></tr></thead>
@@ -139,10 +155,18 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                 </tr>
               </tbody>
             </table>
-            <p className="inline mt8">
-              <label>확인: <input name="confirm" placeholder="전환" autoComplete="off" className="w80" /></label>
-              <ConfirmButton className="btn danger" message="시험으로 입력한 자료가 모두 사라지고 예전 인트라넷 자료로 바뀝니다. 되돌릴 수 없습니다. 전환을 예약할까요?">전환 예약</ConfirmButton>
+            <p className="mt8">
+              반영된 예전 인트라넷 자료: <b>{shown ? dumpWhen(shown) : "아직 없음"}</b>
+              {state?.pending_ref && <><br /><span className="chip warn">반영 전</span> 새 자료({dumpWhen(state.pending_ref)})가 올라와 아직 반영 전입니다. 다음 자동 가져오기 뒤 화면을 새로 고쳐 시각을 확인하고 예약하세요.</>}
+              {!shown && <><br /><small className="muted">자동 가져오기가 한 번 성공한 뒤에 예약할 수 있습니다.</small></>}
             </p>
+            {ready && (
+              <p className="inline">
+                <input type="hidden" name="dump_ref" value={shown!} />
+                <label>확인: <input name="confirm" placeholder="전환" autoComplete="off" className="w80" /></label>
+                <ConfirmButton className="btn danger" message={`예전 인트라넷 자료(${dumpWhen(shown!)})로 바꿉니다. 시험으로 입력한 자료가 모두 사라지고, 되돌릴 수 없습니다. 전환을 예약할까요?`}>전환 예약</ConfirmButton>
+              </p>
+            )}
           </ActionForm>
         )}
       </section>
