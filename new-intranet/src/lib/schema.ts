@@ -72,6 +72,9 @@ export async function applySchema(db: Queryable, log: (m: string) => void = () =
         ran.push(f.file);
         log(`적용: ${f.file}`);
       }
+      // 옛 표는 덤프를 다시 들이면(전환·REIMPORT) 원래 폭으로 돌아오고 app_migration 기록은 남아 파일이 다시 돌지 않는다.
+      // 그래서 넓혀 쓰는 옛 칸은 기록과 상관없이 매번 맞춘다(이미 넓으면 아무것도 안 함)
+      await widenOldColumns(conn, log);
       return ran;
     } finally {
       await run("SELECT RELEASE_LOCK('plant8_migrate')");
@@ -90,9 +93,10 @@ export async function pendingSchema(db: Queryable, dir = sqlDir()): Promise<stri
 }
 
 /**
- * 옛 표에서 넓혀 쓰는 칸. 예전 인트라넷 표는 원래 폭이라, 옛 표를 통째로 다시 들여오는 전환 뒤에도 한 번 맞춘다(sync-job fullReplace).
+ * 옛 표에서 넓혀 쓰는 칸. 예전 인트라넷 표는 원래 폭이라, 옛 표를 다시 들인 뒤에는 다시 맞춘다.
+ *   applySchema 가 매번 끝에 부른다(서버 켤 때·npm run db:migrate·가져오기 작업 시작). 전환은 작업 도중에 옛 표를 바꾸므로 fullReplace 도 부른다.
  *   QUOTATION_PAYMENT.quo_num: 한 요청서에 묶은 줄 번호를 쉼표로 잇는 칸. 원래 45자라 새 번호(7자리)는 5줄까지만 들어갔다.
- * 처음 한 번은 sql/017_widen_quo_num.sql 이 한다. 폭 값은 여기 한 곳(QUO_NUM_LEN)과 그 파일이 같아야 한다(시험이 대조).
+ * sql/017_widen_quo_num.sql 도 같은 일을 한다(기록상 처음 한 번). 폭 값은 여기 한 곳(QUO_NUM_LEN)과 그 파일이 같아야 한다(시험이 대조).
  */
 export const QUO_NUM_LEN = 255;
 export async function widenOldColumns(db: Queryable, log: (m: string) => void = () => {}) {

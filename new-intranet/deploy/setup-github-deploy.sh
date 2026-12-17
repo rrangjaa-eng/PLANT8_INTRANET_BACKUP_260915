@@ -68,23 +68,28 @@ fi
 retry gcloud iam service-accounts add-iam-policy-binding "$SA" --role=roles/iam.workloadIdentityUser \
   --member="principalSet://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL}/attribute.repository_id/${REPO_ID}" >/dev/null
 
-step "5/5 워크플로 파일과 맞는지 확인(프로젝트 번호 ${PROJECT_NUMBER})"
+step "5/5 GitHub가 읽을 배포 설정·워크플로와 맞는지 확인(프로젝트 번호 ${PROJECT_NUMBER})"
+# GitHub Actions는 저장소의 deploy/config.env 에서 프로젝트 값을 읽고(G4-15), 워크플로 파일에는 배포 브랜치만 있다.
 # Cloud Shell은 new-intranet 폴더만 받아 둔 경우가 많아(sparse) 파일을 폴더가 아니라 git에서 읽는다
 OK=1
-TMP_WF="$(mktemp)"
+TMP_WF="$(mktemp)"; TMP_CFG="$(mktemp)"
+if git -C "$HERE" show "HEAD:new-intranet/deploy/config.env" > "$TMP_CFG" 2>/dev/null && [ -s "$TMP_CFG" ]; then
+  grep -qx "PROJECT_ID=${PROJECT_ID}" "$TMP_CFG" || { OK=0; echo "  deploy/config.env의 PROJECT_ID가 ${PROJECT_ID} 가 아닙니다."; }
+  grep -qx "PROJECT_NUMBER=${PROJECT_NUMBER}" "$TMP_CFG" || { OK=0; echo "  deploy/config.env의 PROJECT_NUMBER가 ${PROJECT_NUMBER} 가 아닙니다."; }
+else
+  OK=0; echo "  배포 설정 파일을 읽지 못했습니다: new-intranet/deploy/config.env"
+fi
 if git -C "$HERE" show "HEAD:${WORKFLOW_PATH}" > "$TMP_WF" 2>/dev/null && [ -s "$TMP_WF" ]; then
-  grep -q "PROJECT_ID: ${PROJECT_ID}\$" "$TMP_WF" || { OK=0; echo "  워크플로의 PROJECT_ID가 ${PROJECT_ID} 가 아닙니다."; }
-  grep -q "PROJECT_NUMBER: \"${PROJECT_NUMBER}\"" "$TMP_WF" || { OK=0; echo "  워크플로의 PROJECT_NUMBER가 ${PROJECT_NUMBER} 가 아닙니다."; }
   grep -q "branches: \[${BRANCH}\]" "$TMP_WF" || { OK=0; echo "  워크플로의 배포 브랜치가 ${BRANCH} 가 아닙니다."; }
 else
   OK=0; echo "  워크플로 파일을 읽지 못했습니다: ${WORKFLOW_PATH}"
 fi
-rm -f "$TMP_WF"
+rm -f "$TMP_WF" "$TMP_CFG"
 echo
 if [ "$OK" = 1 ]; then
   echo "완료: 이제 ${BRANCH} 에 합쳐지면 GitHub가 검사 후 운영에 배포합니다."
   echo "진행 상황은 GitHub 저장소의 Actions 탭에서 봅니다."
 else
-  echo "권한은 만들었지만 위 값이 워크플로 파일(.github/workflows/deploy-intranet.yml)과 다릅니다. 파일의 값을 맞춘 뒤 합치세요."
+  echo "권한은 만들었지만 위 값이 저장소 파일(new-intranet/deploy/config.env, .github/workflows/deploy-intranet.yml)과 다릅니다. 파일의 값을 맞춘 뒤 합치세요."
   exit 1
 fi

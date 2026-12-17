@@ -138,6 +138,23 @@ export async function fingerprint(database = process.env.DB_NAME): Promise<strin
 }
 
 const norm = (s: string) => s.replace(/\r/g, "").trim();
+/**
+ * 마지막으로 반영한 덤프의 지문은 state/ 에 따로 둔다(G5-03 보완). 버킷은 sync/ 를 이틀 뒤 지우므로
+ * 이틀 넘게 반영하지 못하면 sync/<덤프>.fp.txt 가 없어 기준(<DB>_aws)이 멀쩡해도 견줄 수 없게 된다.
+ * 첫 줄은 덤프 이름이라, state/last-imported.txt 와 어긋나면(적다가 멈춤) 쓰지 않고 버킷의 지문을 본다.
+ */
+const IMPORTED_FP = "state/last-imported-fp.txt";
+async function recordImported(bucket: string, latest: string, fp: string) {
+  await writeObject(bucket, IMPORTED_FP, `${latest}\n${fp}`);
+  await recordImported(bucket, latest, applied);
+}
+async function importedFingerprint(bucket: string, last: string): Promise<string> {
+  if (!last) return "";
+  const kept = norm((await readObject(bucket, IMPORTED_FP)) || "");
+  const nl = kept.indexOf("\n");
+  if (nl > 0 && kept.slice(0, nl) === last) return norm(kept.slice(nl + 1));
+  return norm((await readObject(bucket, last)) || "");
+}
 
 const kst = (d: Date) => nowKst(d);
 /** 넘어가는 날 마지막 실행에서는 "할 일 없음"도 실패로 본다 */
@@ -201,7 +218,7 @@ async function backup(project: string, instance: string) {
  *   마지막 가져오기 기준(<DB>_aws)의 옛 칸 값(base_raw)을 함께 적는다. 이미 떠 둔 줄이 있으면(앞선 전환이 끝나지 못함) 그것을 쓴다.
  * carryPartnerAccounts: 옛 표와 구버전 자료를 다시 넣은 뒤에 부른다. 한 트랜잭션.
  *  - 이 시스템에서 고친 계좌(떠 둔 raw 가 기준과 다름, 또는 기준에 없는 업체)만 되살리고 예전 한 칸도 그 값으로 맞춘다.
- *  - 업체 번호와 이름이 둘 다 같을 때만 붙인다. 번호가 다른 업체에 다시 쓰였으면 붙이지 않고, 그 번호에 남은 나눈 값도 치워 덤프 값으로 다시 나누게 한다.
+ *  - 업체 번호가 같고 이름이 떠 둘 때 이름 또는 지난 기준 이름과 같을 때만 붙인다. 번호가 다른 업체에 다시 쓰였으면 붙이지 않고, 그 번호에 남은 나눈 값도 치워 덤프 값으로 다시 나누게 한다.
  *  - 고치지 않은 계좌는 되살리지 않는다. 예전 인트라넷에서 그 뒤에 바뀌었으면 덤프 값이 더 새것이다.
  *  - 시험으로 만들었다 사라진 업체의 값은 치운다.
  */
@@ -209,8 +226,12 @@ async function tableExists(database: string, table: string) {
   const [x] = await pool().query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?", [database, table]);
   return (x as unknown[]).length > 0;
 }
-/** 업체 이름이 같은가(앞뒤 공백만 무시) */
-const SAME_PARTNER = "TRIM(COALESCE(P.company, '')) = TRIM(COALESCE(K.com_name, ''))";
+/**
+ * 같은 업체인가: 번호가 같고 덤프의 업체 이름이 떠 둘 때 이름(com_name) 또는 지난 기준의 이름(base_name)과 같다(앞뒤 공백만 무시).
+ * base_name 도 보는 까닭: 이 시스템에서 업체 이름만 고쳤으면 덤프에는 예전 이름이 들어와 com_name 과 다르다.
+ */
+const SAME_PARTNER =
+  "(TRIM(COALESCE(P.company, '')) = TRIM(COALESCE(K.com_name, '')) OR (K.has_base = 1 AND TRIM(COALESCE(P.company, '')) = TRIM(COALESCE(K.base_name, ''))))";
 export async function keepPartnerAccounts(base: string) {
   const [[k]] = (await pool().query("SELECT COUNT(*) n FROM app_partner_account_keep")) as unknown as [{ n: number }[]];
   if (!Number(k.n))
@@ -222,7 +243,7 @@ export async function keepPartnerAccounts(base: string) {
   if (await tableExists(base, "fone_partners"))
     await pool().query(
       `UPDATE app_partner_account_keep K JOIN \`${base}\`.fone_partners B ON B.num = K.partner_num
-       SET K.base_raw = B.account_number, K.has_base = 1 WHERE K.has_base = 0`,
+       SET K.base_raw = B.account_number, K.base_name = B.company, K.has_base = 1 WHERE K.has_base = 0`,
     );
 }
 export async function carryPartnerAccounts() {
@@ -419,8 +440,7 @@ async function fullReplace(
   } finally {
     settle.release();
   }
-  await writeObject(a.bucket, "state/last-imported.txt", a.latest);
-  await writeObject(a.bucket, "state/last-ok.txt", `${a.latest}\n${new Date().toISOString()}`);
+  await recordImported(a.bucket, a.latest, source);
   await carryPartnerAccounts();
   log(`결재란 이름 굳힘: ${await fixImportedSigns()}건`);
   // 사용 중지한 비용 분류 표시는 남기되, 전환으로 없어진 분류(새 인트라넷에서 시험으로 만든 것)의 표시는 치운다
@@ -551,12 +571,13 @@ async function work(project: string, bucket: string, instance: string, database:
   }
   // 파일 이름이 시각순이라, 이미 반영한 것보다 앞선 덤프로는 되돌리지 않는다
 
+  let applied = ""; // 이번에 반영한 덤프의 지문(state/ 에 남긴다)
   const conn = await pool().getConnection();
   try {
     // 견줄 기준(<DB>_aws)은 지난번에 반영한 덤프(last)와 지문이 같아야 한다(G5-03).
-    // 없거나, 비었거나, 반쯤 옮겨졌으면 그 덤프로 다시 만든다. 그 덤프가 버킷에 없으면 멈춘다:
+    // 없거나, 비었거나, 반쯤 옮겨졌으면 그 덤프로 다시 만든다. 그 덤프가 버킷에 없으면(이틀 넘게 반영 못 함) 멈춘다:
     // 빈 기준·틀린 기준으로 견주면 예전 인트라넷 줄을 모두 「추가」로 보아 이 시스템에서 고친 값을 예전 값으로 덮는다.
-    const want = last ? norm((await readObject(bucket, last)) || "") : "";
+    const want = await importedFingerprint(bucket, last);
     const have = (await dbExists(conn, names.base)) ? norm(await fingerprint(names.base).catch(() => "")) : "";
     if (!want || have !== want) {
       const lastDump = last.replace(/\.fp\.txt$/, ".sql.gz");
@@ -590,6 +611,7 @@ async function work(project: string, bucket: string, instance: string, database:
       await writeObject(bucket, "state/last-error.txt", msg);
       throw new Error(msg);
     }
+    applied = source;
 
     // 빈 날짜(0000-00-00)는 세 DB 모두 NULL로 맞춘 뒤 견준다(한쪽만 바꾸면 고친 줄처럼 보인다)
     let zero = 0;
@@ -626,8 +648,7 @@ async function work(project: string, bucket: string, instance: string, database:
     conn.release();
   }
   // 반영과 기준 올리기가 모두 끝난 뒤에만 "반영함"으로 적는다 (중간에 실패하면 다음 회차가 다시 한다)
-  await writeObject(bucket, "state/last-imported.txt", latest);
-  await writeObject(bucket, "state/last-ok.txt", `${latest}\n${new Date().toISOString()}`);
+  await recordImported(bucket, latest, applied);
   // 덤프 이름의 시각(UTC, 20261125T094029Z)을 한국 시간으로 바꿔 알린다
   log(`${dumpWhen(latest)} 시점 예전 인트라넷까지 반영했습니다 [${latest.replace(/^sync\/|\.fp\.txt$/g, "")}]`);
   const c24 = await applyCafe24(() => readObject(bucket, CAFE24_OBJECT), log);

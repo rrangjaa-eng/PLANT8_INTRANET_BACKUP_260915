@@ -24,6 +24,9 @@ trap 'rm -rf "$WORK"' EXIT
 ec2_mycnf "$CONF" "$WORK/my.cnf"
 fp() { ec2_fingerprint "$WORK/my.cnf" "$DB_NAME" < "$ETC/fingerprint.sql"; }
 
+# 확인 시각은 첫 지문을 재기 전에 정한다. 두 지문이 같으면 이 시각부터 두 번째 지문까지 자료가 덤프와 같으므로,
+# 「확인함」 표시와 새 덤프 이름에 이 시각을 쓴다(덤프·올리기에 걸린 몇 분 뒤 시각을 쓰면 그사이 입력이 빠진 덤프를 「예약 뒤 확인」으로 잘못 보게 된다)
+AT="$(date -u +%Y%m%dT%H%M%SZ)"
 fp > "$WORK/fp1.txt"
 ec2_dump "$WORK/my.cnf" "$DB_NAME" "$WORK/err" > "$WORK/dump.sql.gz" \
   || { grep -v -i password "$WORK/err" | sed 's/^/  /'; say "덤프 실패"; exit 3; }
@@ -42,7 +45,7 @@ REF="$(cat "$STATE/last.name" 2>/dev/null || true)"
 if [ "$SUM" = "$(cat "$STATE/last.sha256" 2>/dev/null || true)" ] && [ -n "$REF" ] && [ -z "$(find "$STATE/last.name" -mmin +1380 2>/dev/null)" ]; then
   say "변경 없음"
 else
-  REF="$(date -u +%Y%m%dT%H%M%SZ)"
+  REF="$AT"
   put "$REF.sql.gz" "$WORK/dump.sql.gz"
   put "$REF.fp.txt" "$WORK/fp2.txt"   # 지문이 올라가면 한 회차 완료
   echo "$SUM" > "$STATE/last.sha256"
@@ -52,4 +55,4 @@ fi
 # 「확인함」 표시: 이 시각에 예전 인트라넷 자료를 확인했고, 그때 자료는 sync/$REF 덤프와 같다.
 # 전환은 예약 뒤에 생긴 이 표시를 보고 시작한다(시간이 지났다고 시작하지 않는다)
 : > "$WORK/ok.txt"
-put "$(date -u +%Y%m%dT%H%M%SZ)_$REF.ok.txt" "$WORK/ok.txt" || { say "확인 표시를 올리지 못함(전환은 다음 회차 표시를 기다림)"; exit 4; }
+put "${AT}_$REF.ok.txt" "$WORK/ok.txt" || { say "확인 표시를 올리지 못함(전환은 다음 회차 표시를 기다림)"; exit 4; }
