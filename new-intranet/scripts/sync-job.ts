@@ -25,10 +25,11 @@ import { widenOldColumns } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
 import { syncPartnerAccounts } from "../src/lib/repo/accounts";
 import { normalizeLegacyValues } from "../src/lib/legacyNormalize";
-import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects, zeroDatesToNull } from "./syncMerge";
+import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeAws, promoteStage, settleImportedProjects, zeroDatesToNull } from "./syncMerge";
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, recordCutoverDone, takeCutover } from "../src/lib/cutover";
 import { dumpWhen } from "../src/lib/syncDump";
+import { DumpRejected, safeDump } from "./dumpGuard";
 
 const env = (k: string) => {
   const v = process.env[k];
@@ -109,7 +110,9 @@ async function deleteObject(bucket: string, name: string) {
   if (!r.ok && r.status !== 404) throw new Error(`지우기 실패 ${name} ${r.status}`);
 }
 
-async function importDump(project: string, instance: string, uri: string, database: string) {
+/** 걸러 다시 올린 덤프의 주소. prepareDump 만 만든다: 가져오기(importDump)는 이것만 받으므로 거르지 않은 덤프를 실행할 길이 없다 */
+type GuardedDump = string & { readonly __guarded: unique symbol };
+async function importDump(project: string, instance: string, uri: GuardedDump, database: string) {
   const r = await api(`${SQLADMIN}/v1/projects/${project}/instances/${instance}/import`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -214,12 +217,22 @@ function skip(msg: string) {
   log(msg);
 }
 
-/** 버킷의 덤프를 받아 DB 이름만 바꿔 다시 올리고(sync/staged/), 그 DB로 가져온다. 덤프는 --databases로 떠서 원래 DB 이름이 박혀 있다 */
-async function stageDump(project: string, instance: string, bucket: string, dump: string, from: string, to: string) {
+/**
+ * 예전 서버가 올린 덤프는 그대로 실행하지 않는다. 받아서 걸러(scripts/dumpGuard.ts: 예전 인트라넷 표의 자료 문장만, DB 이름은 to 로)
+ * 다시 올린 것(sync/staged/<to>.sql.gz)만 Cloud SQL 가져오기에 넘긴다. 바꿔 끼우기 전 확인(stageDump)과 전환의 통째 바꾸기(fullReplace)가
+ * 모두 이 한 곳을 지난다(다른 분야 빈틈 S-01). 받지 않는 문장이 있으면 그 회차를 통째로 멈춘다(12-17 결정).
+ */
+async function prepareDump(bucket: string, dump: string, from: string, to: string): Promise<GuardedDump> {
   const r = await api(`${STORAGE}/storage/v1/b/${bucket}/o/${encodeURIComponent(dump)}?alt=media`);
   if (!r.ok) throw new Error(`덤프 읽기 실패 ${dump} ${r.status}`);
   // latin1로 풀면 바이트가 그대로 보존된다(한글 자료를 건드리지 않는다)
-  const sql = retargetDump(zlib.gunzipSync(Buffer.from(await r.arrayBuffer())).toString("latin1"), from, to);
+  let sql: string;
+  try {
+    sql = safeDump(zlib.gunzipSync(Buffer.from(await r.arrayBuffer())).toString("latin1"), from, to);
+  } catch (e) {
+    if (e instanceof DumpRejected) throw new Error(`예전 서버 자료(${dump})에 받지 않는 내용이 있어 이번 회차는 아무것도 가져오지 않았습니다: ${e.message}`);
+    throw e;
+  }
   const staged = `sync/staged/${to}.sql.gz`;
   const up = await api(`${STORAGE}/upload/storage/v1/b/${bucket}/o?uploadType=media&name=${encodeURIComponent(staged)}`, {
     method: "POST",
@@ -227,9 +240,15 @@ async function stageDump(project: string, instance: string, bucket: string, dump
     body: new Uint8Array(zlib.gzipSync(Buffer.from(sql, "latin1"))),
   });
   if (!up.ok) throw new Error(`쓰기 실패 ${staged} ${up.status} ${await up.text()}`);
+  return `gs://${bucket}/${staged}` as GuardedDump;
+}
+
+/** 덤프를 걸러 따로 둔 DB(to)로 가져온다. 덤프는 --databases로 떠서 원래 DB 이름(from)이 박혀 있다 */
+async function stageDump(project: string, instance: string, bucket: string, dump: string, from: string, to: string) {
+  const uri = await prepareDump(bucket, dump, from, to);
   await pool().query(`DROP DATABASE IF EXISTS \`${to}\``);
   await pool().query(`CREATE DATABASE \`${to}\` DEFAULT CHARACTER SET utf8mb4`);
-  return importDump(project, instance, `gs://${bucket}/${staged}`, to);
+  return importDump(project, instance, uri, to);
 }
 
 /** Cloud SQL 백업을 하나 만들고 끝날 때까지 기다린다 */
@@ -426,8 +445,9 @@ async function fullReplace(
   await notePasswordsBefore(a.resuming);
   log(`통째로 바꾸기: gs://${a.bucket}/${a.files.dump}`);
   // 가져오기를 요청한 뒤로는 도중에 실패해도 옛 표가 일부 바뀌었을 수 있다
+  const guarded = await prepareDump(a.bucket, a.files.dump, a.database, a.database);
   replaced = true;
-  if ((await importDump(a.project, a.instance, `gs://${a.bucket}/${a.files.dump}`, a.database)) === "busy") {
+  if ((await importDump(a.project, a.instance, guarded, a.database)) === "busy") {
     replaced = false;
     throw new Error("Cloud SQL에서 다른 작업이 진행 중입니다. 잠시 뒤 다시 실행하세요");
   }

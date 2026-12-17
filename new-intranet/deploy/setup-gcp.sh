@@ -89,7 +89,14 @@ gexists gcloud storage buckets describe "$BUCKET" \
   || gcloud storage buckets create "$BUCKET" --location="$REGION" --uniform-bucket-level-access
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
 gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
-if [[ "$DUMP" == gs://* ]]; then OBJ="$DUMP"; else OBJ="$BUCKET/migrate/$(basename "$DUMP")"; gcloud storage cp "$DUMP" "$OBJ"; fi
+# 덤프는 그대로 실행하지 않고 걸러서(scripts/dumpGuard.ts, 가져오기 작업과 같은 규칙) 올린 것만 가져온다(S-01)
+(cd "$APP_DIR" && { [ -d node_modules ] || npm ci --no-audit --no-fund; })
+LOCAL_DUMP=/tmp/source-dump.sql.gz
+if [[ "$DUMP" == gs://* ]]; then gcloud storage cp "$DUMP" "$LOCAL_DUMP" >/dev/null; else cp "$DUMP" "$LOCAL_DUMP"; fi
+(cd "$APP_DIR" && npx tsx scripts/guard-dump.ts "$LOCAL_DUMP" /tmp/guarded-dump.sql.gz "$DB") || exit 1
+OBJ="$BUCKET/migrate/guarded-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+gcloud storage cp /tmp/guarded-dump.sql.gz "$OBJ"
+rm -f "$LOCAL_DUMP" /tmp/guarded-dump.sql.gz
 # 구버전(cafe24) 자료 파일은 덤프를 올리기 전에 받아 지문까지 확인한다(처음 설치는 파일이 아직 없을 수 있어 알리기만)
 CAFE24_SHA="$(sed -n 's/^export const CAFE24_SHA256 = "\([0-9a-f]\{64\}\)";$/\1/p' "$APP_DIR/scripts/cafe24.ts")"
 [ -n "$CAFE24_SHA" ] || { echo "scripts/cafe24.ts에서 구버전 자료 내용 지문을 읽지 못했습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
@@ -116,7 +123,6 @@ fi
 PROXY_PID=$!
 for _ in $(seq 1 30); do (echo > /dev/tcp/127.0.0.1/3307) 2>/dev/null && break; sleep 1; done
 cd "$APP_DIR"
-[ -d node_modules ] || npm ci --no-audit --no-fund
 DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/migrate.ts --rehash-all --after-import
 
 step "6/8 옮긴 데이터 지문 대조"

@@ -795,14 +795,3 @@ export async function promoteStage(c: PoolConnection, names: MergeNames) {
   await c.query(`DROP DATABASE IF EXISTS ${q(old)}`);
   await c.query(`DROP DATABASE IF EXISTS ${q(names.stage)}`);
 }
-
-/** 덤프의 DB 이름을 바꾼다(mysqldump --databases가 넣는 CREATE DATABASE·USE 줄만. 자료 줄은 건드리지 않는다) */
-export function retargetDump(sql: string, from: string, to: string): string {
-  const esc = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  let hits = 0;
-  const out = sql
-    .replace(new RegExp("^(CREATE DATABASE (?:/\\*!32312 IF NOT EXISTS\\*/ )?)`" + esc + "`", "gm"), (_m, a: string) => { hits++; return `${a}\`${to}\``; })
-    .replace(new RegExp("^USE `" + esc + "`;", "gm"), () => { hits++; return `USE \`${to}\`;`; });
-  if (!hits) throw new Error("덤프에서 DB 이름 줄(CREATE DATABASE·USE)을 찾지 못했습니다");
-  return out;
-}

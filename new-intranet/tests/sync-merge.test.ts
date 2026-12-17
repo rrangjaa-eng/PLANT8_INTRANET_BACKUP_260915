@@ -9,7 +9,7 @@ if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import type { PoolConnection } from "mysql2/promise";
 import { pool } from "@/lib/db";
 import { createTableSql } from "@/lib/schema";
-import { clearFalseDuplicates, ensureIdBands, mergeAws, NATIVE_ID_START, promoteStage, retargetDump, settleImportedProjects, zeroDatesToNull } from "../scripts/syncMerge";
+import { clearFalseDuplicates, ensureIdBands, mergeAws, NATIVE_ID_START, promoteStage, settleImportedProjects, zeroDatesToNull } from "../scripts/syncMerge";
 
 const names = { live: "__t_sync_live", base: "__t_sync_base", stage: "__t_sync_new" };
 let c: PoolConnection | undefined;
@@ -45,17 +45,6 @@ beforeAll(async () => {
 afterAll(async () => {
   if (up) for (const d of Object.values(names)) await run(`DROP DATABASE IF EXISTS \`${d}\``);
   c?.release();
-});
-
-describe("덤프 DB 이름 바꾸기", () => {
-  it("CREATE DATABASE·USE 줄만 바꾸고 자료 줄은 그대로", () => {
-    const dump = "CREATE DATABASE /*!32312 IF NOT EXISTS*/ `A` /*!40100 DEFAULT CHARACTER SET utf8mb4 */;\n\nUSE `A`;\nINSERT INTO `t` VALUES ('USE `A`;\\nCREATE DATABASE `A`');\n";
-    const out = retargetDump(dump, "A", "A_aws_new");
-    expect(out).toContain("IF NOT EXISTS*/ `A_aws_new` ");
-    expect(out).toContain("\nUSE `A_aws_new`;\n");
-    expect(out).toContain("VALUES ('USE `A`;\\nCREATE DATABASE `A`')");
-    expect(() => retargetDump("INSERT INTO t VALUES (1);", "A", "B")).toThrow();
-  });
 });
 
 describe("바뀐 것만 반영", () => {
