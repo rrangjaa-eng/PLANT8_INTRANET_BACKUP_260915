@@ -78,8 +78,9 @@ export const listClients = (q = "", sort?: Sort) =>
     [q, looseOf(q), looseOf(q)],
   );
 export const getClient = (num: number, db: Db = pool()) => one<Client>("SELECT * FROM fone_client WHERE num = ?", [num], db);
+/** 만드는 저장은 트랜잭션으로 한다: 두 번 눌림 방지 표가 같은 트랜잭션에 적힌다(once.ts) */
 export const insertClient = (name: string, id: string) =>
-  exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [name, id]);
+  tx((c) => exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [name, id], c));
 /** 빈칸을 뺀 이름이 같은 클라이언트 (같은 이름을 두 번 등록하지 않게) */
 export const clientByName = (name: string) =>
   one<Client>("SELECT * FROM fone_client WHERE REPLACE(partner_name, ' ', '') = ? ORDER BY num ASC LIMIT 1", [name.replace(/\s+/g, "")]);
@@ -423,7 +424,8 @@ export async function categoryUsage(): Promise<{ c1: Map<number, number>; c2: Ma
 export const getCate1 = (num: number) => one<Cate1>(`${CATE1_SELECT} WHERE C.cate_num = ?`, [num]);
 export const getCate2 = (num: number) => one<Cate2>(`${CATE2_SELECT} WHERE C.NUM = ?`, [num]);
 export const cate1ByTitle = (title: string) => one<Cate1>(`${CATE1_SELECT} WHERE C.cate_title = ? LIMIT 1`, [title]);
-export const insertCate1 = (title: string) => exec("INSERT INTO REPORT_CATEGORY1 (cate_title) VALUES (?)", [title]);
+/** 만드는 저장은 트랜잭션으로 한다: 두 번 눌림 방지 표가 같은 트랜잭션에 적힌다(once.ts) */
+export const insertCate1 = (title: string) => tx((c) => exec("INSERT INTO REPORT_CATEGORY1 (cate_title) VALUES (?)", [title], c));
 /**
  * 견적 줄·법인카드 내역에 복사해 둔 분류 이름을 새 이름으로 바꾼다 (바꾸기 전 이름이 그대로 적혀 있는 것만. 직접 적은 이름은 건드리지 않는다).
  * 관리팀·대표 승인이 끝난(잠긴) 프로젝트의 줄·법인카드 내역은 그대로 둔다: 승인된 문서는 다시 뽑아도 그때와 같아야 한다.

@@ -1,4 +1,6 @@
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
+import { nowKst } from "./dates";
+import { DuplicateSubmit, giveBack, takeToken, tokenWritten } from "./once";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -104,13 +106,25 @@ export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { n
       const [r] = await conn.query<RowDataPacket[]>("SELECT GET_LOCK(?, 10) ok", [lock.name]);
       if (Number(r[0]?.ok) !== 1) throw lock.busy();
     }
+    const once = takeToken();
     try {
       if (opt.readCommitted) await conn.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
       await conn.beginTransaction();
+      // 두 번 눌림 방지 표는 만드는 저장과 같은 트랜잭션에 적는다(once.ts, 다른 분야 I-08). 같은 표가 먼저 커밋됐으면 멈춘다
+      if (once) {
+        try {
+          await conn.query("INSERT INTO app_submit_token (token, created_at) VALUES (?, ?)", [once, nowKst()]);
+        } catch (e) {
+          if ((e as { errno?: number }).errno === 1062) throw new DuplicateSubmit(once);
+          throw e;
+        }
+      }
       const out = await fn(conn);
       await conn.commit();
+      if (once) tokenWritten(once);
       return out;
     } catch (e) {
+      if (once && !(e instanceof DuplicateSubmit)) giveBack(once);
       // 질의 한도(DB_LIMITS.queryMs)로 끊긴 연결은 되돌리기도 실패한다: 끊긴 트랜잭션은 DB가 되돌리므로 원래 오류를 알린다
       await conn.rollback().catch(() => {
         broken = true;

@@ -1,5 +1,6 @@
 import { invoiceItems } from "@/lib/invoices";
 import Link from "next/link";
+import { Once } from "@/components/Once";
 import { requireMgmt } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
@@ -165,6 +166,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                         <td><input name="memo" form={id} maxLength={300} size={16} aria-label={`${rest} 비용 메모`} /></td>
                         <td>
                           <ActionForm id={id} action={addLedger}>
+                            <Once />
                             <input type="hidden" name="year" value={year} />
                             <input type="hidden" name="pro_num" value={r.pro_num} />
                             <button className="btn mini primary" type="submit">넣기</button>
