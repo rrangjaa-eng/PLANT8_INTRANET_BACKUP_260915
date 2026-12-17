@@ -172,7 +172,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <PaymentPrint
           no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={showDates(p.project_date)} place={p.project_place ?? ""}
           company={company} writer={writerName}
-          supply={won(supply)} tax={taxNameOf(existing.tax)} taxAmount={printTax} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason}
+          supply={won(supply)} tax={taxNameOf(existing.tax)} taxAmount={printTax} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason} dueDate={showDate(due)}
           bank={savedAcc.bank} account={savedAcc.account || (existing.pay_account ?? "")} holder={savedAcc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
           lines={lines.map((l) => ({ num: l.num, name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), expect: won(l.quo_expect ?? 0), execute: won(l.quo_execute ?? 0) }))}
           sumExpect={won(sumExpect)} sumExecute={won(sumExec)} remark={existing.remark ?? ""}

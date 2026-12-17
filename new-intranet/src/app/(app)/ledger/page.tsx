@@ -40,6 +40,12 @@ const diffCls = (n: number | null) => (n ? (n < 0 ? "n minus" : "n plus") : "n")
 const amt = (n: number | null) => (n === null ? "" : won(Number(n)));
 
 /** 합계 줄 (화면·A4 출력이 같이 쓴다, 다른 분야 X-02). 회계 원장 칸이 빈 줄은 그 칸 합계에서 빠지므로 몇 건인지 적는다 */
+/**
+ * 대조표 화면의 인쇄 쪽 설정: A4 가로. 이 화면이 열려 있을 때만 문서에 들어가므로 이름 붙은 쪽(@page 이름)이 필요 없다.
+ * 쪽 크기 지정을 모르는 브라우저는 세로로 찍고, 그때는 globals.css 「세로로 찍힐 때」 규칙이 칸을 맞춘다.
+ */
+const LEDGER_PAGE = "@media print { @page { size: A4 landscape; margin: 12mm; } }";
+
 function TotalRow({ t, print }: { t: LedgerTotals; print: boolean }) {
   // 출력 양식은 줄과 같이 색 없이 (화면만 +·− 색)
   const diff = (n: number) => (print ? "n" : diffCls(n));
@@ -97,6 +103,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="report has-print ledger">
+      {/* 이 화면을 인쇄할 때만 쪽을 A4 가로로(다른 분야 X-04). 다른 화면(페이먼트 인쇄 등)은 globals.css 의 A4 세로 그대로 */}
+      <style>{LEDGER_PAGE}</style>
       {/* 출력 양식 (A4 가로): 화면에서는 보이지 않고 인쇄할 때만 나온다 */}
       <section className="print-doc ledger-print" aria-hidden="true">
         <header className="lp-head">
@@ -109,7 +117,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           <tbody>
             {lines.map((l) => (
               <tr key={l.r.pro_num}>
-                <td>{l.code || "-"}</td><td className="l">{shownName(l.r.project_name)}</td><td>{showDates(l.r.project_date)}</td>
+                <td>{l.code || "-"}</td><td className="l">{shownName(l.r.project_name)}</td><td className="d">{showDates(l.r.project_date)}</td>
                 <td className="n">{won(l.c.sysSales)}</td><td className="n">{amt(l.r.sales)}</td><td className="n">{l.c.salesDiff === null ? "" : signedAmount(l.c.salesDiff)}</td>
                 <td className="n">{won(l.c.sysCost)}</td><td className="n">{amt(l.r.cost)}</td><td className="n">{l.c.costDiff === null ? "" : signedAmount(l.c.costDiff)}</td>
                 <td className="l">{[...l.c.reasons.map((x) => `${x.label} (${x.detail})`), l.r.memo ? `비용: ${l.r.memo}` : ""].filter(Boolean).join(" / ")}</td>

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { typedAmount, fmtAmount } from "@/lib/money";
 import { previewAmounts } from "@/lib/rules";
 import { AmountInput } from "./AmountInput";
+import { rowLabel } from "@/lib/form";
 
 export { previewAmounts };
 
@@ -17,12 +18,13 @@ export const typed = (s: string, neg = false) => typedAmount(s, neg) || 0;
 
 /**
  * 단가·수량·일수·실행가 입력과 견적가·차익 미리보기. 저장 때는 서버가 다시 계산한다.
- * bare: 표 안 여러 줄 입력용(라벨 없이 칸만), optional: 빈 줄을 허용
+ * row: 표 안 여러 줄 입력용(라벨 없이 칸만). 칸 이름은 「3번째 줄 단가」처럼 줄을 밝힌다(다른 분야 A-04). optional: 빈 줄을 허용
  */
 export function AmountFields(props: {
   withExecute: boolean;
   value?: { price: number | null; qty: number | null; days: number | null; execute: number | null };
-  bare?: boolean;
+  /** 표 안 한 줄로 그릴 때 그 줄의 이름(예: "3번째"). 없으면 라벨 달린 양식 칸 */
+  row?: string;
   optional?: boolean;
 }) {
   const v = props.value;
@@ -32,18 +34,19 @@ export function AmountFields(props: {
   const [exe, setExe] = useState(v ? init(v.execute) : "");
   const { expect, benefit } = previewAmounts({ price, qty, days, execute: exe });
   const req = !props.optional;
+  const named = (what: string) => (props.row !== undefined ? rowLabel(props.row, what) : undefined);
   const cells = [
-    { label: "단가", el: <AmountInput name="price" value={price} onValue={setPrice} neg size={11} required={req} aria-label={props.bare ? "단가" : undefined} /> },
-    { label: "수량", el: <AmountInput name="qty" value={qty} onValue={setQty} size={5} required={req} aria-label={props.bare ? "수량" : undefined} /> },
-    { label: "일수", el: <AmountInput name="days" value={days} onValue={setDays} size={4} required={req} aria-label={props.bare ? "일수" : undefined} /> },
-    { label: "견적가", el: <input className="num calc" value={fmtAmount(expect)} readOnly tabIndex={-1} size={12} aria-label={props.bare ? "견적가" : undefined} /> },
+    { label: "단가", el: <AmountInput name="price" value={price} onValue={setPrice} neg size={11} required={req} aria-label={named("단가")} /> },
+    { label: "수량", el: <AmountInput name="qty" value={qty} onValue={setQty} size={5} required={req} aria-label={named("수량")} /> },
+    { label: "일수", el: <AmountInput name="days" value={days} onValue={setDays} size={4} required={req} aria-label={named("일수")} /> },
+    { label: "견적가", el: <input className="num calc" value={fmtAmount(expect)} readOnly tabIndex={-1} size={12} aria-label={named("견적가")} /> },
     ...(props.withExecute
       ? [
-          { label: "실행가", el: <AmountInput name="execute" value={exe} onValue={setExe} neg size={12} aria-label={props.bare ? "실행가" : undefined} /> },
-          { label: "차익", el: <input className="num calc" value={fmtAmount(benefit)} readOnly tabIndex={-1} size={12} aria-label={props.bare ? "차익" : undefined} /> },
+          { label: "실행가", el: <AmountInput name="execute" value={exe} onValue={setExe} neg size={12} aria-label={named("실행가")} /> },
+          { label: "차익", el: <input className="num calc" value={fmtAmount(benefit)} readOnly tabIndex={-1} size={12} aria-label={named("차익")} /> },
         ]
       : []),
   ];
-  if (props.bare) return <>{cells.map((c) => <td key={c.label}>{c.el}</td>)}</>;
+  if (props.row !== undefined) return <>{cells.map((c) => <td key={c.label}>{c.el}</td>)}</>;
   return <>{cells.map((c) => <label key={c.label}>{c.label}{c.el}</label>)}</>;
 }

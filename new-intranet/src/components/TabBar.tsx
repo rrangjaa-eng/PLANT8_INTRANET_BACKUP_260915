@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ICON } from "./NavLinks";
 
 type Item = { href: string; label: string; icon: keyof typeof ICON };
@@ -9,17 +9,27 @@ type Item = { href: string; label: string; icon: keyof typeof ICON };
 /**
  * 휴대폰 폭(760px 이하)에서만 보이는 아래쪽 메뉴. 자주 쓰는 화면(tabs)은 바로, 나머지(more)는 「전체」를 눌러 연다.
  * PC 폭에서는 CSS가 통째로 숨기고 왼쪽 메뉴를 그대로 쓴다.
+ * 「전체」 창은 브라우저 기본 대화창(dialog, showModal)이다(다른 분야 A-03): 열면 초점이 창 안 첫 메뉴로 가고, 창 뒤 화면은 눌리거나
+ * 읽히지 않으며, Esc 로 닫히고, 닫으면 초점이 「전체」 단추로 돌아온다. 예전엔 div 라 키보드·화면 읽기 초점이 창 뒤에 남았다.
  */
 export function TabBar({ tabs, more }: { tabs: Item[]; more: Item[] }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
+  const dlg = useRef<HTMLDialogElement>(null);
   // 다른 화면으로 넘어가면 「전체」 창을 닫는다
   useEffect(() => setOpen(false), [path]);
+  // 창을 여닫는 것은 브라우저 대화창에 맡긴다(초점 옮기기·뒤 화면 막기·Esc·초점 돌려주기)
   useEffect(() => {
+    const d = dlg.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    else if (!open && d.open) d.close();
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // 창을 연 채 PC 폭으로 넓히면 창이 CSS로 숨겨져도 뒤 화면이 막힌 채 남으므로 닫는다
+    const mq = window.matchMedia("(max-width: 760px)");
+    const onWide = () => { if (!mq.matches) setOpen(false); };
+    mq.addEventListener("change", onWide);
+    return () => mq.removeEventListener("change", onWide);
   }, [open]);
   const cur = [...tabs, ...more]
     .filter((i) => path === i.href || path.startsWith(i.href + "/"))
@@ -27,21 +37,19 @@ export function TabBar({ tabs, more }: { tabs: Item[]; more: Item[] }) {
   const inMore = more.some((i) => i.href === cur);
   return (
     <>
-      {open && (
-        <div className="tab-sheet" role="dialog" aria-label="전체 메뉴">
-          <button type="button" className="tab-dim" aria-label="전체 메뉴 닫기" onClick={() => setOpen(false)} />
-          <ul>
-            {more.map((i) => (
-              <li key={i.href} className={i.href === cur ? "on" : undefined}>
-                <Link href={i.href} aria-current={i.href === cur ? "page" : undefined}>
-                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON[i.icon]} /></svg>
-                  {i.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {/* 창 밖(어두운 곳)을 누르면 닫는다: 그 자리를 누르면 대화창 자신이 눌린다. Esc 등으로 닫히면 onClose 가 상태를 맞춘다 */}
+      <dialog ref={dlg} className="tab-sheet" aria-label="전체 메뉴" onClose={() => setOpen(false)} onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
+        <ul>
+          {more.map((i) => (
+            <li key={i.href} className={i.href === cur ? "on" : undefined}>
+              <Link href={i.href} aria-current={i.href === cur ? "page" : undefined}>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON[i.icon]} /></svg>
+                {i.label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </dialog>
       <nav className="tabbar" aria-label="아래쪽 메뉴">
         {tabs.map((i) => (
           <Link key={i.href} href={i.href} className={!open && i.href === cur ? "on" : undefined} aria-current={i.href === cur ? "page" : undefined}>

@@ -1,5 +1,13 @@
 import { MAX_BIG, readAmount } from "./money";
 
+/**
+ * 여러 줄 표의 줄 이름과 칸 이름 (다른 분야 A-04). 화면 읽기 프로그램이 「단가」를 줄마다 똑같이 읽지 않게, 칸 이름에 줄을 밝힌다.
+ * 저장 오류 머리말(「3번째 줄: 단가를 적어 주세요」)도 같은 이름을 써서 화면의 칸 이름과 오류가 같은 줄을 가리킨다.
+ *   rowName(2) → "3번째", rowName(0, "새 ") → "새 1번째" / rowLabel("3번째", "단가") → "3번째 줄 단가"
+ */
+export const rowName = (i: number, pre = "") => `${pre}${i + 1}번째`;
+export const rowLabel = (row: string, what: string) => `${row} 줄 ${what}`;
+
 export const str = (fd: FormData, k: string, max = 1000) => String(fd.get(k) ?? "").trim().slice(0, max);
 /** 번호(ID)용: 숫자가 아니면 0 */
 export const num = (fd: FormData, k: string) => idOf(fd.get(k));

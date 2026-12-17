@@ -5,13 +5,22 @@
  *   적을 수 있는 것: 숫자와 쉼표. 마이너스를 받는 칸만 맨 앞에 - 하나.
  *   받지 않는 것: 소수점, 글자. 조용히 지우지 않고 적은 그대로 두어 저장 때 알려 준다.
  *     (지우면 "1000000.50"이 100,000,050이 되고 "500만원"이 500이 된다)
+ *   전각 글자(한글 입력기가 전각 상태일 때 나오는 「１,０００」「－」「，」)는 읽기 전에 반각으로 바꾼다(halfWidth, 다른 분야 T-01).
+ *     금액을 읽는 함수는 모두 이 바꾸기를 거친다: 화면(isAmountText·typedAmount·tidyAmount·editAmount)과 서버(readAmount).
  */
 
 const PLAIN = /^[0-9,]*$/;
 const SIGNED = /^-?[0-9,]*$/;
 
+/**
+ * 전각 글자를 반각으로 (다른 분야 T-01). 「１２３」→「123」, 「－」→「-」, 「，」→「,」, 전각 띄어쓰기 → 띄어쓰기.
+ * 글자 수가 바뀌지 않게 한 글자씩 바꾼다(editAmount 의 커서 자리가 어긋나지 않게).
+ */
+export const halfWidth = (s: string) =>
+  s.replace(/[\uFF01-\uFF5E\u3000]/g, (c) => (c === "\u3000" ? " " : String.fromCharCode(c.charCodeAt(0) - 0xfee0)));
+
 /** 금액으로 읽을 수 있는 글자인가 (빈 칸 포함) */
-export const isAmountText = (s: string, neg = false) => (neg ? SIGNED : PLAIN).test(s.trim());
+export const isAmountText = (s: string, neg = false) => (neg ? SIGNED : PLAIN).test(halfWidth(s).trim());
 
 /** 입력 칸에 붙이는 속성: 금액이 아니면 브라우저가 저장을 막고 안내한다. 마이너스를 받는 칸은 글자판에 - 가 있어야 한다 */
 export const amountInput = (neg = false) => ({
@@ -22,7 +31,7 @@ export const amountInput = (neg = false) => ({
 
 /** 적는 중인 글자를 숫자로. 빈 칸과 "-"는 0, 금액으로 읽을 수 없으면 NaN */
 export function typedAmount(s: string, neg = false): number {
-  const t = s.trim();
+  const t = halfWidth(s).trim();
   if (!isAmountText(t, neg)) return NaN;
   const d = t.replace(/[^0-9]/g, "");
   if (!d) return 0;
@@ -49,7 +58,7 @@ export function signedAmount(n: number): string {
 
 /** 적는 대로 쉼표를 다시 넣는다. 금액으로 읽을 수 없는 글자는 적은 그대로 둔다(저장은 막힌다) */
 export function tidyAmount(raw: string, neg = false): string {
-  const t = raw.trim();
+  const t = halfWidth(raw).trim();
   if (!isAmountText(t, neg)) return raw;
   const minus = neg && t.startsWith("-") ? "-" : "";
   const d = t.replace(/[^0-9]/g, "").slice(0, 15);
@@ -65,6 +74,9 @@ export function tidyAmount(raw: string, neg = false): string {
  *   - 금액으로 읽을 수 없는 글자는 적은 그대로, 커서도 그대로
  */
 export function editAmount(prev: string, raw: string, pos: number, neg = false, forward = false): { value: string; caret: number } {
+  // 전각으로 적은 글자도 반각으로 바꾼 뒤 견준다(한 글자씩 바꾸므로 커서 자리는 그대로)
+  raw = halfWidth(raw);
+  prev = halfWidth(prev);
   const keep = (ch: string) => /[0-9-]/.test(ch);
   const bare = (s: string) => s.replace(/,/g, "");
   if (raw.length === prev.length - 1 && bare(raw) === bare(prev) && prev[pos] === ",") {
@@ -88,7 +100,7 @@ export function editAmount(prev: string, raw: string, pos: number, neg = false, 
 
 /** 저장할 때: 쉼표·공백과 끝의 '원'만 떼고 읽는다. 빈 칸은 null, 금액이 아니면 NaN */
 export function readAmount(raw: unknown): number | null {
-  const s = String(raw ?? "").replace(/[,\s]/g, "").replace(/원$/, "");
+  const s = halfWidth(String(raw ?? "")).replace(/[,\s]/g, "").replace(/원$/, "");
   if (!s) return null;
   return /^-?\d+$/.test(s) ? Number(s) : NaN;
 }

@@ -74,7 +74,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <Link className="btn primary" href={`/cards/new${f.event_num && !eventLocked ? `?event_num=${f.event_num}` : ""}`}>사용 등록</Link>
       </div>
       <Flash q={q} />
-      <FilterFold id="ff-cards" on={filtered} />
+      <FilterFold on={filtered}>
       <form className="panel filters one" method="get">
         <label>년도<select name="year" defaultValue={f.year}><option value="all">전체</option>{years.map((y) => <option key={y}>{y}</option>)}</select></label>
         <label>구분<select name="kind" defaultValue={f.kind ?? ""}><option value="">전체</option><option value="event">{CARD_EVENT_LABEL}</option>{CARD_GENERAL.map((k) => <option key={k}>{k}</option>)}</select></label>
@@ -92,6 +92,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <Link className="btn" href="/cards">초기화</Link>
         <span className="f-count"><b>{total.toLocaleString()}건</b><span>합계 <b>{won(money)}</b></span></span>
       </form>
+      </FilterFold>
       {/* 건수·합계는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 칸에 보인다 */}
       <div className={f.event_num ? "stats" : "stats f-count-m"}>
         <div className="stat f-count-m"><span>건수</span><b>{total.toLocaleString()}건</b></div>
