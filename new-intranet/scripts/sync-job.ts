@@ -22,7 +22,6 @@ import { applyAppTables, rehash } from "./dbSetup";
 import { setPassword } from "../src/lib/repo/members";
 import { fixImportedSigns } from "../src/lib/repo/payments";
 import { syncPartnerAccounts } from "../src/lib/repo/accounts";
-import { pruneOnceTokens } from "../src/lib/onceTokens";
 import { cateOffOrphanSql, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects } from "./syncMerge";
 import { applyCafe24, CAFE24_OBJECT, checkCafe24 } from "./cafe24";
 import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, recordCutoverDone, releaseCutover, takeCutover } from "../src/lib/cutover";
@@ -418,9 +417,6 @@ async function main() {
     // 바꾼 것만 다루므로 가져올 것이 없던 회차에도 돌려 둔다(전환 뒤 첫 회차 포함)
     const split = await syncPartnerAccounts();
     if (split) log(`업체 계좌 나눔: ${split}곳`);
-    // 두 번 눌림 방지 표(app_submit_token)의 지난 줄 정리도 정해진 주기의 이 작업에서 한다(저장 요청 중에 지우지 않는다)
-    const pruned = await pruneOnceTokens();
-    if (pruned) log(`두 번 눌림 방지 표 정리: ${pruned}줄`);
   } finally {
     await lock.end().catch(() => {});
   }

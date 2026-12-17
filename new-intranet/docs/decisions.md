@@ -143,7 +143,7 @@
 | 2026-12-17 | G1-07, 결정 | 계산서는 줄이 원본이다. 읽기·저장·빈 값 규칙은 한 곳에 두고, 이미 저장된 합계 숫자는 고치지 않는다 | src/lib/invoices.ts |
 | 2026-12-17 | G1-01 | 업체 계좌 나누기는 화면을 열 때가 아니라 15분 가져오기·처음 설치에서만 한다 | scripts/sync-job.ts, scripts/migrate.ts, (app)/partners/page.tsx |
 | 2026-12-17 | G3-03 | 회계 원장 「두 기준 매출」은 행사 연도(baseYearOf)로 해를 가른다. 글자에서 연도를 찾지 않는다 | src/lib/repo/ledger.ts |
-| 2026-12-17 | G7-02 | 한 번 쓰는 저장 표(app_submit_token) 청소는 15분 가져오기 작업이 한다 | src/lib/onceTokens.ts, scripts/sync-job.ts |
+| 2026-12-17 | G7-02 | 한 번 쓰는 저장 표(app_submit_token)의 지난 줄은 새 표를 적을 때마다 지운다(확률로 가끔이 아니라 늘, 전환 뒤 가져오기 작업이 멈춰도 쌓이지 않게) | src/lib/action.ts |
 | 2026-12-17 | G1-08, 결정 | 줄을 저장하면 늘 계산값을 저장한다. 예전 47줄은 그대로 둔다 | src/lib/repo/lines.ts, (app)/projects/lineActions.ts |
 | 2026-12-17 | G4-09 | 이월 가능한 해·이월 풀림·되돌리기 해는 carryRules 한 곳(SQL 짝 포함) | src/lib/carryRules.ts |
 | 2026-12-17 | G1-12, G2-04 | 줄 상태(법카 줄·열린 줄)는 JS 와 SQL 이 같은 기준을 쓴다(card_num 이 있으면 법카 줄) | src/lib/rules.ts |

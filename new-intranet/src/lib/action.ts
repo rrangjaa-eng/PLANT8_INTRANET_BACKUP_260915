@@ -120,6 +120,19 @@ async function release(fd: FormData) {
 }
 
 /**
+ * 두 번 눌림 방지 표의 지난 줄 정리. 표는 화면을 연 뒤 저장할 때까지만 쓰이므로 이틀 지난 것은 지운다.
+ * 새 표를 적을 때마다 같이 지운다: 확률로 가끔 지우지 않고(G7-02), 가져오기 작업에 맡기지도 않는다(전환 뒤 작업을 멈춰도 표가 쌓이지 않게).
+ * 지난 줄은 created_at 색인으로 찾으므로 보통 0줄이고 가볍다. 정리가 실패해도 저장은 막지 않는다(기록만 남김).
+ */
+async function pruneOnceTokens() {
+  try {
+    await exec("DELETE FROM app_submit_token WHERE created_at < DATE_SUB(?, INTERVAL 2 DAY)", [nowKst()]);
+  } catch (e) {
+    console.error("[once prune]", e);
+  }
+}
+
+/**
  * 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 쓰였으면 false(두 번째 전송).
  * 화면에는 <Once />를 넣고, 저장 동작은 run 안에서 이 함수를 부른다. 뒤이은 저장이 실패하면 run 이 표를 돌려놓는다.
  */
@@ -129,7 +142,7 @@ export async function firstTime(fd: FormData): Promise<boolean> {
   try {
     await exec("INSERT INTO app_submit_token (token, created_at) VALUES (?, ?)", [t, nowKst()]);
     claimed.set(fd, t);
-    // 지난 표 정리는 정해진 주기 작업이 한다(lib/onceTokens.ts)
+    await pruneOnceTokens();
     return true;
   } catch (e) {
     if ((e as DbErr).errno === 1062) return false;

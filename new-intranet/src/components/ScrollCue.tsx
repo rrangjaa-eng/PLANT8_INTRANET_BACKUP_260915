@@ -32,7 +32,7 @@ function mark(w: HTMLElement) {
  * 휴대폰 폭에서 옆으로 넘치는 표 위에 「옆으로 밀면 더 보입니다」를 붙인다.
  * 카드로 바뀌는 표는 넘치지 않으므로 붙지 않는다. 한 번 밀면 사라진다. 글은 CSS(.scroll-cue)가 휴대폰 폭에서만 보여 준다.
  * 언제 잴지 시간을 두고 짐작하지 않는다(G7-05): 표 틀과 표의 크기가 바뀔 때마다(처음 그려질 때·폭이 바뀔 때·칸이 늦게 채워질 때)
- * ResizeObserver 가 알려 주고, 새로 생긴 표 틀은 MutationObserver 가 찾아 지켜본다.
+ * ResizeObserver 가 알려 주고, 새로 생긴 표 틀은 MutationObserver 가 찾아 지켜보며, 화면에서 빠진 표는 그만 지켜본다.
  */
 export function ScrollCue() {
   useEffect(() => {
@@ -44,13 +44,20 @@ export function ScrollCue() {
       }
       wraps.forEach(mark);
     });
-    const seen = new WeakSet<Element>();
+    const watched = new Set<Element>();
     const scan = () => {
+      // 화면에서 빠진 표는 그만 지켜본다(지켜보는 동안은 지난 화면의 표가 메모리에 남는다)
+      for (const el of watched) {
+        if (!el.isConnected) {
+          ro.unobserve(el);
+          watched.delete(el);
+        }
+      }
       document.querySelectorAll<HTMLElement>(WRAPS).forEach((w) => {
         const tbl = w.querySelector("table");
         for (const el of [w, tbl]) {
-          if (el && !seen.has(el)) {
-            seen.add(el);
+          if (el && !watched.has(el)) {
+            watched.add(el);
             ro.observe(el); // 지켜보기 시작할 때 한 번 알려 준다
           }
         }

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { withoutFlash } from "@/lib/flashParams";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 
 /**
@@ -41,7 +42,8 @@ let first = true;
 
 export function InputGuard() {
   const pathname = usePathname();
-  const query = useSearchParams().toString();
+  // 같은 화면인지는 안내 칸(msg·error)을 빼고 본다: 안내를 주소에서 떼었다고 적던 내용 표시를 잃지 않게
+  const page = withoutFlash(useSearchParams().toString());
   const router = useRouter();
 
   useEffect(() => {
@@ -165,8 +167,8 @@ export function InputGuard() {
       [nv, "navigate", onTraverse],
       [window, "pageshow", onShow],
     ]);
-    // 화면(주소)이 바뀌면 새로 센다: 저장 뒤 같은 화면으로 돌아온 경우도 포함
-  }, [pathname, query, router]);
+    // 화면(주소에서 안내 칸을 뺀 것)이 바뀌면 새로 센다. 저장 뒤 같은 화면으로 돌아오면 보낸 폼만 빠지고(onSubmit) 다른 폼의 적던 내용은 그대로 센다
+  }, [pathname, page, router]);
 
   return null;
 }
