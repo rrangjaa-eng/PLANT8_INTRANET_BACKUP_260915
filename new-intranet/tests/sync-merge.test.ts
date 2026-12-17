@@ -9,7 +9,7 @@ if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import type { PoolConnection } from "mysql2/promise";
 import { pool } from "@/lib/db";
 import { createTableSql } from "@/lib/schema";
-import { ensureIdBands, mergeAws, NATIVE_ID_START, promoteStage, retargetDump, settleImportedProjects, zeroDatesToNull } from "../scripts/syncMerge";
+import { clearFalseDuplicates, ensureIdBands, mergeAws, NATIVE_ID_START, promoteStage, retargetDump, settleImportedProjects, zeroDatesToNull } from "../scripts/syncMerge";
 
 const names = { live: "__t_sync_live", base: "__t_sync_base", stage: "__t_sync_new" };
 let c: PoolConnection | undefined;
@@ -403,12 +403,13 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     for (const d of Object.values(names)) {
       await run(`DROP DATABASE IF EXISTS \`${d}\``);
       await run(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
-      await run(`CREATE TABLE ${T(d, "fone_project")} (pro_num INT PRIMARY KEY, project_name VARCHAR(100), project_date VARCHAR(50), client VARCHAR(45),
+      await run(`CREATE TABLE ${T(d, "fone_project")} (pro_num INT PRIMARY KEY, project_name VARCHAR(100), project_date VARCHAR(50), project_edate DATE, client VARCHAR(45),
         confirm_manager CHAR(1), confirm_kuckjang CHAR(1), confirm_admin CHAR(1), confirm_ceo CHAR(1))`);
       await run(`CREATE TABLE ${T(d, "QUOTATION_LINE")} (num INT PRIMARY KEY, pro_num INT, quo_price INT, quo_soo INT, pay_status VARCHAR(2))`);
       await run(`CREATE TABLE ${T(d, "QUOTATION_PAYMENT")} (num INT PRIMARY KEY, pro_num INT, quo_num VARCHAR(255), com_name VARCHAR(45), pay_money VARCHAR(45), pay_date VARCHAR(45),
         REQ_MANAGER VARCHAR(2), REQ_ADMIN VARCHAR(2), PAY_STATUS VARCHAR(2))`);
-      await run(`INSERT INTO ${T(d, "fone_project")} VALUES (10,'[26001] 행사',NULL,'가사','Y','Y','N','N'),(11,'[26002] 다른 행사','','나사','Y','Y','Y','N')`);
+      await run(`INSERT INTO ${T(d, "fone_project")} VALUES (10,'[26001] 행사',NULL,NULL,'가사','Y','Y','N','N'),(11,'[26002] 다른 행사','',NULL,'나사','Y','Y','Y','N'),
+        (12,'[26003] 봄 행사','2026.04.06-2026.04.07','2026-04-06','다사','N','N','N','N')`);
       await run(`INSERT INTO ${T(d, "QUOTATION_LINE")} VALUES (1,10,100,1,'N'),(2,10,100,1,'N')`);
       await run(`INSERT INTO ${T(d, "QUOTATION_PAYMENT")} VALUES (20,10,'1','갑',  '100','', 'N','N','N'),(21,10,'2','을','200','','N','N','N'),(22,11,'','병','300','','N','N','N')`);
     }
@@ -447,14 +448,17 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     await run(`UPDATE ${T(lv, "QUOTATION_PAYMENT")} SET pay_date = '2026.12.05' WHERE num = 22`);
     await run(`INSERT INTO ${T(lv, "QUOTATION_PAYMENT")} VALUES (${N + 1},10,'','갑','100',NULL,'N','N','N'),(${N + 2},11,'','갑','100','','N','N','N'),(${N + 3},10,'','병','300','2026.12.05','N','N','N')`);
     // 프로젝트: N+4 = 10번과 행사명·클라이언트 같음(날짜 둘 다 비움) → 의심, N+5 = 11번과 행사명 같지만 클라이언트 다름 → 아님
-    await run(`INSERT INTO ${T(lv, "fone_project")} VALUES (${N + 4},'[26901] 행사','','가사','N','N','N','N'),(${N + 5},'다른 행사',NULL,'다른사','N','N','N','N')`);
+    // N+6 = 12번과 행사명·시작일 같음(종료일만 다름) → 의심 (행사일 칸은 「시작-종료」라 시작일 칸으로 견준다)
+    await run(`INSERT INTO ${T(lv, "fone_project")} VALUES (${N + 4},'[26901] 행사','',NULL,'가사','N','N','N','N'),(${N + 5},'다른 행사',NULL,NULL,'다른사','N','N','N','N'),
+      (${N + 6},'봄 행사','2026.04.06-2026.04.08','2026-04-06','라사','N','N','N','N')`);
     const r = await mergeAws(c!, names, { originKnown: true });
     expect(await logs()).toEqual([
       { tbl: "fone_project", pk: String(N + 4) },
+      { tbl: "fone_project", pk: String(N + 6) },
       { tbl: "QUOTATION_PAYMENT", pk: String(N + 1) },
       { tbl: "QUOTATION_PAYMENT", pk: String(N + 3) },
     ]);
-    expect(r.duplicates).toBe(3);
+    expect(r.duplicates).toBe(4);
   });
 
   it("프로젝트 승인 네 칸은 묶음으로 받는다 (R-28·X-03)", async (ctx) => {
@@ -466,7 +470,7 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     // 11번은 예전 인트라넷에서만 대표 승인 → 그대로 받는다
     await run(`UPDATE ${T(names.stage, "fone_project")} SET confirm_ceo = 'Y' WHERE pro_num = 11`);
     await mergeAws(c!, names, { originKnown: true });
-    expect(await all(`SELECT pro_num, confirm_manager m, confirm_kuckjang k, confirm_admin a, confirm_ceo c FROM ${T(names.live, "fone_project")} ORDER BY pro_num`)).toEqual([
+    expect(await all(`SELECT pro_num, confirm_manager m, confirm_kuckjang k, confirm_admin a, confirm_ceo c FROM ${T(names.live, "fone_project")} WHERE pro_num IN (10, 11) ORDER BY pro_num`)).toEqual([
       { pro_num: 10, m: "Y", k: "N", a: "N", c: "N" },
       { pro_num: 11, m: "Y", k: "Y", a: "Y", c: "Y" },
     ]);
@@ -491,5 +495,48 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     ]);
     expect(await all(`SELECT num, pay_status FROM ${T(lv, "QUOTATION_LINE")} ORDER BY num`)).toEqual([{ num: 1, pay_status: "N" }, { num: 2, pay_status: "Y" }]);
     expect(await logs("양쪽수정")).toEqual([{ tbl: "QUOTATION_LINE", pk: "1" }, { tbl: "QUOTATION_PAYMENT", pk: "20" }]);
+  });
+  it("줄 여럿을 묶은 페이먼트는 한 줄이라도 새 인트라넷 값을 두면 그 페이먼트의 줄을 하나도 받지 않는다 (X-08 덩어리)", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const { live: lv, stage: st, base: bs } = names;
+    // 페이먼트 23 = 줄 3·4. 예전 인트라넷: 결재·두 줄 모두 승인. 새 인트라넷: 줄 3만 반려
+    for (const d of [lv, st, bs]) {
+      await run(`INSERT INTO ${T(d, "QUOTATION_LINE")} VALUES (3,10,100,1,'N'),(4,10,100,1,'N')`);
+      await run(`INSERT INTO ${T(d, "QUOTATION_PAYMENT")} VALUES (23,10,'3,4','정','400','','N','N','N')`);
+    }
+    await run(`UPDATE ${T(st, "QUOTATION_PAYMENT")} SET REQ_MANAGER='Y', PAY_STATUS='Y' WHERE num = 23`);
+    await run(`UPDATE ${T(st, "QUOTATION_LINE")} SET pay_status='Y' WHERE num IN (3, 4)`);
+    await run(`UPDATE ${T(lv, "QUOTATION_LINE")} SET pay_status='R' WHERE num = 3`);
+    await mergeAws(c!, names, { originKnown: true });
+    expect(await all(`SELECT num, pay_status FROM ${T(lv, "QUOTATION_LINE")} WHERE num IN (3, 4) ORDER BY num`)).toEqual([{ num: 3, pay_status: "R" }, { num: 4, pay_status: "N" }]);
+    expect(await all(`SELECT PAY_STATUS FROM ${T(lv, "QUOTATION_PAYMENT")} WHERE num = 23`)).toEqual([{ PAY_STATUS: "N" }]);
+  });
+
+  it("예전 인트라넷에서 지운 페이먼트: 새 인트라넷에서 고쳐 남기면 줄 상태도 받지 않고, 줄 상태를 남기면 페이먼트도 지우지 않는다 (X-08 덩어리)", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const { live: lv, stage: st, base: bs } = names;
+    // 두 줄 모두 결재 중('Y')이던 것을 예전 인트라넷에서 페이먼트를 지우고 줄을 「페이먼트 등록 전」('N')으로 되돌림
+    for (const d of [lv, bs]) await run(`UPDATE ${T(d, "QUOTATION_LINE")} SET pay_status='Y'`);
+    await run(`DELETE FROM ${T(st, "QUOTATION_PAYMENT")} WHERE num IN (20, 21)`);
+    // 20번: 새 인트라넷에서 금액을 고침 → 페이먼트를 남기므로 줄 1도 'Y' 그대로
+    await run(`UPDATE ${T(lv, "QUOTATION_PAYMENT")} SET pay_money='150' WHERE num = 20`);
+    // 21번: 새 인트라넷에서 줄 2를 반려('R') → 줄 상태를 남기므로 페이먼트 21도 지우지 않는다
+    await run(`UPDATE ${T(lv, "QUOTATION_LINE")} SET pay_status='R' WHERE num = 2`);
+    await mergeAws(c!, names, { originKnown: true });
+    expect(await all(`SELECT num, pay_status FROM ${T(lv, "QUOTATION_LINE")} ORDER BY num`)).toEqual([{ num: 1, pay_status: "Y" }, { num: 2, pay_status: "R" }]);
+    expect(await all(`SELECT num FROM ${T(lv, "QUOTATION_PAYMENT")} WHERE num IN (20, 21) ORDER BY num`)).toEqual([{ num: 20 }, { num: 21 }]);
+    expect(await logs("삭제안함")).toEqual([{ tbl: "QUOTATION_PAYMENT", pk: "20" }, { tbl: "QUOTATION_PAYMENT", pk: "21" }]);
+  });
+
+  it("가져올 것이 없는 회차도 거짓 중복 의심을 지운다 (clearFalseDuplicates)", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const lv = names.live;
+    await run(`INSERT INTO ${T(lv, "app_sync_log")} (run_at, kind, tbl, pk, detail) VALUES (NOW(),'중복의심','QUOTATION_PAYMENT','${N + 9}','거짓'),(NOW(),'중복의심','QUOTATION_PAYMENT','${N + 8}','진짜')`);
+    await run(`INSERT INTO ${T(lv, "app_cafe24_row")} (tbl, k, num) VALUES ('QUOTATION_PAYMENT', 9, ${N + 9})`);
+    expect(await clearFalseDuplicates(c!, lv)).toBe(1);
+    expect(await logs()).toEqual([{ tbl: "QUOTATION_PAYMENT", pk: String(N + 8) }]);
   });
 });

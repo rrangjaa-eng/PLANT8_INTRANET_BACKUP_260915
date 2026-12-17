@@ -40,7 +40,10 @@ deploy_job() {
 gexists() {
   local out
   if out="$("$@" 2>&1 >/dev/null)"; then return 0; fi
-  if printf '%s' "$out" | grep -qiE "NOT_FOUND|could not be found|cannot find|does not exist"; then return 1; fi
+  # 권한 오류는 「없거나 권한이 없습니다」처럼 없음 문구를 함께 담기도 하므로 먼저 걸러 멈춘다
+  if ! printf '%s' "$out" | grep -qiE "PERMISSION_DENIED|permission|forbidden|unauthenticated"; then
+    if printf '%s' "$out" | grep -qiE "NOT_FOUND|could not be found|cannot find|does not exist"; then return 1; fi
+  fi
   printf '%s\n' "$out" >&2
   echo "확인하지 못했습니다: $*  (권한·네트워크 문제일 수 있습니다. 아무것도 새로 만들지 않고 멈춥니다)" >&2
   exit 1

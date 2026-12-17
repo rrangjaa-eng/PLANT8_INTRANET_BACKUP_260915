@@ -28,6 +28,10 @@ describe("gexists", () => {
     expect(r.status).toBe(1);
     expect(r.stdout).not.toContain("NO");
     expect(r.stderr).toContain("확인하지 못했습니다");
+    // 권한 오류가 「없거나 권한이 없음」처럼 없음 문구를 함께 담아도 멈춘다(코덱스 검토 12-17)
+    const r2 = runWith(withFakeGcloud('echo "ERROR: PERMISSION_DENIED: The resource does not exist or you do not have permission." >&2; exit 1'));
+    expect(r2.status).toBe(1);
+    expect(r2.stdout).not.toContain("NO");
   });
   it("배포 스크립트는 describe 결과를 2>&1 로 버려 없음으로 넘겨짚지 않는다", () => {
     const out = execFileSync("bash", ["-c", "grep -nE 'gcloud [a-z -]+ describe [^|]*>/dev/null 2>&1' deploy/*.sh || true"], { encoding: "utf8" });
