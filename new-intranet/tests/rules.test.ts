@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  canDeleteCardUse, canDeleteProject, canEditCardUse, canEditProject, lineAmounts, lineEditable, parseQuoNums, paymentActions, paymentEditable,
+  canDeleteCardUse, canDeleteProject, canEditCardUse, canSeeCardUse, canEditProject, lineAmounts, lineEditable, parseQuoNums, paymentActions, paymentEditable,
   paymentRequestable, paymentTransition, profitRate, rateText, isLoss, projectActions, requestTransition, stuckNoLeader,
 } from "@/lib/rules";
 import { canSeeProject, requestLevel, type Member } from "@/lib/roles";
@@ -73,11 +73,11 @@ describe("프로젝트 4단 승인", () => {
     expect(canDeleteProject(leader, flags("NNNN"))).toBe(false);
     expect(canDeleteProject(admin, flags("YYYY"))).toBe(true);
   });
-  it("조회 범위: 경영관리 외에는 자기 국·팀 + 공통 프로젝트", () => {
-    expect(canSeeProject(staff, { team: "기획실", subteam: "기획1팀", common_project: "team" })).toBe(true);
-    expect(canSeeProject(staff, { team: "기획실", subteam: "기획2팀", common_project: "team" })).toBe(false);
-    expect(canSeeProject(staff, { team: "기획실", subteam: "기획2팀", common_project: "common" })).toBe(true);
-    expect(canSeeProject(admin, { team: "기획실", subteam: "기획2팀", common_project: "team" })).toBe(true);
+  it("조회 범위: 경영관리 외에는 자기 팀 + 공통 프로젝트 (프로젝트의 국 칸은 보지 않는다)", () => {
+    expect(canSeeProject(staff, { subteam: "기획1팀", common_project: "team" })).toBe(true);
+    expect(canSeeProject(staff, { subteam: "기획2팀", common_project: "team" })).toBe(false);
+    expect(canSeeProject(staff, { subteam: "기획2팀", common_project: "common" })).toBe(true);
+    expect(canSeeProject(admin, { subteam: "기획2팀", common_project: "team" })).toBe(true);
   });
 });
 
@@ -189,8 +189,8 @@ describe("지급요청", () => {
     expect(requestTransition(odd, "lead")).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_MANAGER_ID: "lead" });
     const oddLead = m({ neo_id: "odd2", neo_subteam: "기획2팀", neo_manager: "기획1팀" });
     expect(requestTransition(oddLead, "lead2")).toMatchObject({ REQ_MANAGER: "N", REQ_MANAGER_ID: "lead2" });
-    // 결재 대기·열람은 결재 역할 기준 그대로 (기획1팀 결재자로 지정돼 있으면 그 팀 건을 계속 결재한다)
-    expect(requestLevel(oddLead)).toBe("leader");
+    // 결재 대기·열람도 같은 규칙: 팀장은 자기 팀 팀장으로 적힌 사람만 (12-17 사용자 결정, 권한은 팀 칸 하나로)
+    expect(requestLevel(oddLead)).toBe("staff");
     // 맞게 저장된 계정은 그대로
     expect(requestTransition(m({ neo_subteam: "경영관리", neo_team: "경영관리", neo_manager: "admin" }), null)).toMatchObject({ REQ_ADMIN: "Y", REQ_CEO: "N" });
   });
@@ -200,28 +200,42 @@ describe("지급요청", () => {
 });
 
 describe("법인카드", () => {
+  /** 카드 사용이 붙은 프로젝트: 기본은 기획1팀 프로젝트 */
+  const cp = (s: string, subteam = "기획1팀", common_project = "team") => ({ ...flags(s), subteam, common_project });
   it("삭제: 작성자는 승인요청 전까지, 경영관리는 남의 것도 관리팀 승인 전까지", () => {
-    expect(canDeleteCardUse(staff, { writeID: "staff" }, flags("NNNN"))).toBe(true);
-    expect(canDeleteCardUse(staff, { writeID: "staff" }, flags("YNNN"))).toBe(false);
-    expect(canDeleteCardUse(leader, { writeID: "staff" }, flags("NNNN"))).toBe(false);
-    expect(canDeleteCardUse(admin, { writeID: "staff" }, flags("NNNN"))).toBe(true);
-    expect(canDeleteCardUse(ceo, { writeID: "staff" }, flags("YYNN"))).toBe(true);
-    expect(canDeleteCardUse(admin, { writeID: "staff" }, flags("YYYN"))).toBe(false);
-    expect(canDeleteCardUse(admin, { writeID: "staff" }, null)).toBe(true);
+    expect(canDeleteCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("NNNN"))).toBe(true);
+    expect(canDeleteCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YNNN"))).toBe(false);
+    expect(canDeleteCardUse(leader, { writeID: "staff", neo_subteam: "기획1팀" }, cp("NNNN"))).toBe(false);
+    expect(canDeleteCardUse(admin, { writeID: "staff", neo_subteam: "기획1팀" }, cp("NNNN"))).toBe(true);
+    expect(canDeleteCardUse(ceo, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YYNN"))).toBe(true);
+    expect(canDeleteCardUse(admin, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YYYN"))).toBe(false);
+    expect(canDeleteCardUse(admin, { writeID: "staff", neo_subteam: "기획1팀" }, null)).toBe(true);
   });
   it("수정은 지우기와 같은 잠금: 작성자는 승인요청 전까지, 경영관리는 관리팀 승인 전까지 (B-09)", () => {
-    expect(canEditCardUse(admin, { writeID: "staff" }, flags("YYNN"))).toBe(true);
-    expect(canEditCardUse(staff, { writeID: "staff" }, flags("NNNN"))).toBe(true);
-    expect(canEditCardUse(staff, { writeID: "staff" }, flags("YNNN"))).toBe(false);
-    expect(canEditCardUse(staff, { writeID: "staff" }, flags("YYYN"))).toBe(false);
-    expect(canEditCardUse(leader, { writeID: "staff" }, flags("NNNN"))).toBe(false);
+    expect(canEditCardUse(admin, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YYNN"))).toBe(true);
+    expect(canEditCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("NNNN"))).toBe(true);
+    expect(canEditCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YNNN"))).toBe(false);
+    expect(canEditCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YYYN"))).toBe(false);
+    expect(canEditCardUse(leader, { writeID: "staff", neo_subteam: "기획1팀" }, cp("NNNN"))).toBe(false);
   });
   it("행사 없는 내역의 사용 팀이 「대표」면 등록한 본인도 못 고치고 경영관리만 (목록 열람과 같게, 검토 12-16)", () => {
     expect(canEditCardUse(staff, { writeID: "staff", neo_subteam: "대표" }, null)).toBe(false);
     expect(canDeleteCardUse(staff, { writeID: "staff", neo_subteam: "대표" }, null)).toBe(false);
     expect(canEditCardUse(admin, { writeID: "staff", neo_subteam: "대표" }, null)).toBe(true);
     expect(canEditCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, null)).toBe(true);
-  });
+    });
+  it("열람 규칙 하나(canSeeCardUse): 목록에서 안 보이는 내역은 등록한 본인도 못 고친다 (G4-07)", () => {
+    // 다른 팀 프로젝트에 붙은 내 카드 사용: 목록 SQL(seeCardWhere)에서 빠지므로 고치기·지우기도 막는다
+    expect(canSeeCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("NNNN", "기획2팀"))).toBe(false);
+    expect(canEditCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("NNNN", "기획2팀"))).toBe(false);
+    // 공통 프로젝트면 보이고 고칠 수 있다
+    expect(canEditCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("NNNN", "기획2팀", "common"))).toBe(true);
+    // 행사 없는 내역: 같은 팀 직원은 보기만, 고치기는 등록한 본인만
+    expect(canSeeCardUse(m({ neo_id: "mate" }), { writeID: "staff", neo_subteam: "기획1팀" }, null)).toBe(true);
+    expect(canEditCardUse(m({ neo_id: "mate" }), { writeID: "staff", neo_subteam: "기획1팀" }, null)).toBe(false);
+    expect(canSeeCardUse(m({ neo_id: "x", neo_subteam: "기획2팀" }), { writeID: "staff", neo_subteam: "기획1팀" }, null)).toBe(false);
+    expect(canSeeCardUse(admin, { writeID: "staff", neo_subteam: "대표" }, null)).toBe(true);
+});
 });
 
 describe("프로젝트 번호", () => {

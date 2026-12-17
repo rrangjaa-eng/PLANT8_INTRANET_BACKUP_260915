@@ -4,8 +4,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // 다른 DB 시험과 같이 로컬 접속 정보를 읽는다
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import { one, pool, rows } from "@/lib/db";
-import { canSeeProject, isAdminTeam, isCeo, leaderKeyForSubteam, type Member } from "@/lib/roles";
-import { activeSql, adminTeamSql, ceoTeamSql, leaderKeySql, memberSeesProjectSql, seeProjectWhere } from "@/lib/roleSql";
+import { canSeeCardUse } from "@/lib/rules";
+import { kindOf, kindSql } from "@/lib/repo/cards";
+import { canSeeProject, isAdminTeam, isCeo, leaderKeyForSubteam, roleOf, teamOfSubteam, type Member } from "@/lib/roles";
+import { leaderIdForSubteam } from "@/lib/repo/members";
+import { activeSql, adminTeamSql, ceoTeamSql, deptSql, isLeaderSql, leaderIdSql, leaderKeySql, memberSeesProjectSql, seeCardWhere, seeProjectWhere } from "@/lib/roleSql";
 
 type P = { pro_num: number; team: string | null; subteam: string | null; common_project: string | null };
 
@@ -45,15 +48,57 @@ describe("권한 규칙: roles.ts 와 roleSql.ts 가 같은 답", () => {
     if (!up) return ctx.skip();
     const teams = ["기획1팀", " 기획2팀 ", "관리팀", "경영관리", "대표", "", "현재없음"];
     for (const name of teams) {
-      const r = await one<{ k: string; a: number; c: number }>(
-        `SELECT ${leaderKeySql("?")} k, ${adminTeamSql("?")} a, ${ceoTeamSql("?")} c`, [name, name, name, name, name, name],
+      const r = await one<{ k: string; a: number; c: number; d: string }>(
+        `SELECT ${leaderKeySql("x.t")} k, ${adminTeamSql("x.t")} a, ${ceoTeamSql("x.t")} c, ${deptSql("x.t")} d FROM (SELECT ? AS t) x`, [name],
       );
       const me = { neo_subteam: name } as Member;
       expect(r?.k, name).toBe(leaderKeyForSubteam(name));
       expect(Number(r?.a) === 1, name).toBe(isAdminTeam(me) && name.trim() !== "");
       expect(Number(r?.c) === 1, name).toBe(isCeo(me));
+      expect(r?.d, name).toBe(teamOfSubteam(name));
     }
     const auth = await rows<{ neo_auth: number | null; ok: number }>(`SELECT neo_auth, ${activeSql("")} ok FROM fone_member`);
     for (const r of auth) expect(Number(r.ok) === 1).toBe(r.neo_auth === null || Number(r.neo_auth) !== 0);
+  });
+
+  it("팀장 판단·팀장 찾기: SQL(isLeaderSql·leaderIdSql) = roles.roleOf·members.leaderIdForSubteam", async (ctx) => {
+    if (!up) return ctx.skip();
+    const list = await rows<Member & { l: number }>(`SELECT w.*, ${isLeaderSql("w.")} l FROM fone_member w`);
+    for (const m of list) expect(Number(m.l) === 1, m.neo_id).toBe(roleOf(m).leader);
+    // 옛 자료에 섞여 있을 수 있는 모양(공백·옛 팀 이름·다른 팀 값)도 같은 답인지 본다
+    const odd: [string, string][] = [[" 기획1팀", "기획1팀 "], ["기획1팀", "기획2팀"], ["경영관리", "admin"], ["관리팀", "관리팀"], ["", ""], ["대표", "ceo"]];
+    for (const [sub, mgr] of odd) {
+      const r = await one<{ l: number }>(`SELECT ${isLeaderSql("w.")} l FROM (SELECT ? AS neo_subteam, ? AS neo_manager) w`, [sub, mgr]);
+      expect(Number(r?.l) === 1, `${sub}/${mgr}`).toBe(roleOf({ neo_subteam: sub, neo_manager: mgr }).leader);
+    }
+    const teams = [...new Set(list.map((m) => m.neo_subteam ?? "")), " 기획1팀 ", "경영관리", "", "없는팀"];
+    for (const t of teams) {
+      const r = await one<{ id: string | null }>(`SELECT ${leaderIdSql("x.t")} id FROM (SELECT ? AS t) x`, [t]);
+      expect(r?.id ?? null, t).toBe(await leaderIdForSubteam(t));
+    }
+  });
+
+  it("법인카드 열람: 직원마다 SQL(seeCardWhere)로 거른 목록 = canSeeCardUse 로 거른 목록 (G4-07)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const members = await rows<Member>("SELECT * FROM fone_member");
+    const cards = await rows<{ num: number; writeID: string | null; neo_subteam: string | null; pro_num: number | null; subteam: string | null; common_project: string | null }>(
+      "SELECT A.num, A.writeID, A.neo_subteam, B.pro_num, B.subteam, B.common_project FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num");
+    expect(cards.length).toBeGreaterThan(0);
+    for (const me of members) {
+      const see = seeCardWhere("A.", "B.", me);
+      const bySql = new Set((await rows<{ num: number }>(
+        `SELECT A.num FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num${see ? ` WHERE ${see.sql}` : ""}`, see?.params ?? [])).map((r) => r.num));
+      const byTs = new Set(cards.filter((c) => canSeeCardUse(me, c, c.pro_num != null ? c : null)).map((c) => c.num));
+      expect([...bySql].sort(), me.neo_id).toEqual([...byTs].sort());
+    }
+  });
+
+  it("카드 구분: kindSql = kindOf (예전 이름·공백·행사 사용 모두, G2-08)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const seen = (await rows<{ g: string | null }>("SELECT DISTINCT gubun g FROM CARD_USED")).map((r) => r.g);
+    for (const g of [...seen, "야근식대(일반관리비)", " 접대비 ", "일반관리비", "행사관련 사용내역", "", null]) {
+      const r = await one<{ k: string }>(`SELECT ${kindSql("x.g")} k FROM (SELECT ? AS g) x`, [g]);
+      expect(r?.k, String(g)).toBe(kindOf(g));
+    }
   });
 });

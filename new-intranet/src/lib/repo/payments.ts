@@ -1,10 +1,12 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
-import { isAdminTeam, isMgmt, requestLevel, type Member } from "../roles";
-import { activeSql, leaderKeySql, seeProjectWhere } from "../roleSql";
+import { isAdminTeam, isMgmt, roleOf, roleTeam, type Member } from "../roles";
+import { leaderIdSql, roleTeamSql, seeProjectWhere } from "../roleSql";
+import { roleHolderName } from "./members";
 import { LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
+import { notYesSql, yes, yesSql } from "../flags";
 import { setLineStatus, type Line } from "./lines";
 import { logApproval, toFilterOptions, type FilterOptions } from "./projects";
 import { getSettings } from "../settings";
@@ -36,12 +38,9 @@ export type Payment = {
   leader_now?: string | null;
 };
 
-/** 작성자가 지금 속한 팀의 팀장 아이디. 로그인이 막힌 계정은 팀장으로 치지 않는다 (members.leaderIdForSubteam 과 같은 규칙).
- * 작성자 팀이 비어 있으면 없음: 비교하면 결재 역할이 빈 일반 직원이 팀장으로 잡힌다 */
-const LEADER_NOW_SQL = `(SELECT L.neo_id FROM fone_member W JOIN fone_member L
-    ON L.neo_manager = ${leaderKeySql("W.neo_subteam")}
-   AND ${activeSql("L.")}
-  WHERE W.neo_id = A.pay_wirteid AND COALESCE(TRIM(W.neo_subteam), '') <> '' ORDER BY L.neo_no ASC LIMIT 1)`;
+/** 작성자가 지금 속한 팀의 팀장 아이디 (팀장 찾기 규칙은 roleSql.leaderIdSql 하나: members.leaderIdForSubteam 과 같은 답).
+ * 작성자 팀이 비어 있으면 없음 */
+const LEADER_NOW_SQL = `(SELECT ${leaderIdSql("W.neo_subteam")} FROM fone_member W WHERE W.neo_id = A.pay_wirteid ORDER BY W.neo_no ASC LIMIT 1)`;
 const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now`;
 const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW} FROM QUOTATION_PAYMENT A`;
 
@@ -97,15 +96,15 @@ function where(f: PaymentFilter, m: Member) {
   if (f.project) (w.push(looseSql("B.project_name")), p.push(looseOf(f.project)));
   if (f.pro_num && /^\d{1,9}$/.test(f.pro_num)) (w.push("A.pro_num = ?"), p.push(Number(f.pro_num)));
   // 결재 구분: 지금 그 단계에서 기다리는 건만 (요청 전·반려 건이 섞이지 않게)
-  const y = (c: string) => `A.${c} = 'Y'`;
-  const n = (c: string) => `(A.${c} IS NULL OR A.${c} <> 'Y')`;
+  const y = (c: string) => yesSql(`A.${c}`);
+  const n = (c: string) => notYesSql(`A.${c}`);
   const asked = `(${y("PAY_STATUS")} OR ${y("REQ_MANAGER")})`;
   if (f.confirm === "K") w.push(`(${y("PAY_STATUS")} AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")})`);
   else if (f.confirm === "A") w.push(`(${asked} AND ${y("REQ_MANAGER")} AND ${n("REQ_ADMIN")})`);
   else if (f.confirm === "Y") w.push(`(${y("REQ_ADMIN")} AND ${n("REQ_CEO")})`);
   else if (f.confirm === "D") w.push(`(${y("REQ_CEO")})`);
-  else if (f.confirm === "R") w.push(`(A.PAY_STATUS = 'R' AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")})`);
-  else if (f.confirm === "N") w.push(`((A.PAY_STATUS IS NULL OR A.PAY_STATUS NOT IN ('Y','R')) AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")} AND ${n("REQ_CEO")})`);
+  else if (f.confirm === "R") w.push(`(TRIM(COALESCE(A.PAY_STATUS, '')) = 'R' AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")})`);
+  else if (f.confirm === "N") w.push(`(${n("PAY_STATUS")} AND TRIM(COALESCE(A.PAY_STATUS, '')) <> 'R' AND ${n("REQ_MANAGER")} AND ${n("REQ_ADMIN")} AND ${n("REQ_CEO")})`);
   if (!isMgmt(m)) {
     const see = seeProjectWhere("B.", m)!;
     // 프로젝트가 없는 건은 상세가 열리지 않으므로 목록에도 넣지 않는다(빈 팀 직원은 NULL 이 빈 값으로 맞아 보였다)
@@ -115,7 +114,7 @@ function where(f: PaymentFilter, m: Member) {
     // 「내 결재를 기다리는 것」은 지금 내가 팀장 결재(승인·반려)를 할 수 있는 건만이다.
     // 결재가 끝난 건은 팀장 결재 칸에 내 이름이 남아 있어도 보이지 않는다 (예전에 팀장이었던 직원에게 남의 요청서가 계속 보였다).
     const team = leaderTeam(m);
-    if (team) (w.push(`(A.pay_wirteid = ? OR ${AWAITS_ME} OR (SELECT W.neo_subteam FROM fone_member W WHERE W.neo_id = A.pay_wirteid LIMIT 1) = ?)`), p.push(m.neo_id, m.neo_id, team));
+    if (team) (w.push(`(A.pay_wirteid = ? OR ${AWAITS_ME} OR (SELECT ${roleTeamSql("W.neo_subteam")} FROM fone_member W WHERE W.neo_id = A.pay_wirteid ORDER BY W.neo_no ASC LIMIT 1) = ?)`), p.push(m.neo_id, m.neo_id, team));
     else (w.push(`(A.pay_wirteid = ? OR ${AWAITS_ME})`), p.push(m.neo_id, m.neo_id));
   }
   return { sql: w.join(" AND "), params: p };
@@ -125,14 +124,14 @@ function where(f: PaymentFilter, m: Member) {
  * 팀장 결재 칸에 적힌 사람(?)이 지금 이 건을 결재할 수 있는가 (rules.ts paymentActions 의 팀장 조건과 같다):
  * 승인요청이 올라와 있고 관리팀·대표 승인 전이며, 팀장 승인 전이면 작성자의 지금 팀장이 따로 없을 때만.
  */
-const AWAITS_ME = `(A.REQ_MANAGER_ID = ? AND (A.PAY_STATUS = 'Y' OR A.REQ_MANAGER = 'Y')
-  AND (A.REQ_ADMIN IS NULL OR A.REQ_ADMIN <> 'Y') AND (A.REQ_CEO IS NULL OR A.REQ_CEO <> 'Y')
-  AND (A.REQ_MANAGER = 'Y' OR COALESCE(${LEADER_NOW_SQL}, A.REQ_MANAGER_ID) = A.REQ_MANAGER_ID))`;
+const AWAITS_ME = `(A.REQ_MANAGER_ID = ? AND (${yesSql("A.PAY_STATUS")} OR ${yesSql("A.REQ_MANAGER")})
+  AND ${notYesSql("A.REQ_ADMIN")} AND ${notYesSql("A.REQ_CEO")}
+  AND (${yesSql("A.REQ_MANAGER")} OR COALESCE(${LEADER_NOW_SQL}, A.REQ_MANAGER_ID) = A.REQ_MANAGER_ID))`;
 
-/** 팀장이면 맡은 팀 이름(결재 역할 칸), 아니면 "" */
+/** 기획 팀의 팀장이면 그 팀 이름(roles.roleOf: 팀 칸에서 나온다), 아니면 "" */
 function leaderTeam(m: Member) {
-  if (requestLevel(m) !== "leader") return "";
-  return (m.neo_manager ?? "").trim();
+  const r = roleOf(m);
+  return r.level === "leader" ? r.team : "";
 }
 
 type Seen = Pick<Payment, "pay_wirteid" | "REQ_MANAGER_ID" | "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "leader_now">;
@@ -145,7 +144,7 @@ export function canSeePayment(m: Member, pay: Seen, writerSubteam: string | null
   // 내 결재를 기다리는 것: 지금 내가 팀장 결재(승인·반려)를 할 수 있는 건만
   if (paymentActions(m, pay).some((a) => a === "leaderApprove" || a === "leaderReject")) return true;
   const team = leaderTeam(m);
-  return !!team && (writerSubteam ?? "").trim() === team;
+  return !!team && roleTeam(writerSubteam) === team;
 }
 
 /** 작성자의 지금 팀 */
@@ -183,9 +182,7 @@ export type PaymentRow = Payment & {
 /** 결재 기록이 없는 단계에 쓰는 이름: 설정의 「결재란 이름」, 비어 있으면 지금 그 역할인 직원 */
 async function defaultSignNames(db: Db = pool()): Promise<{ admin: string; ceo: string }> {
   const s = await getSettings(db);
-  const holder = async (role: string) =>
-    (await one<{ neo_name: string }>("SELECT neo_name FROM fone_member WHERE neo_manager = ? AND (neo_auth IS NULL OR neo_auth <> 0) ORDER BY neo_no ASC LIMIT 1", [role], db))?.neo_name ?? "";
-  return { admin: s.signAdmin || (await holder("admin")), ceo: s.signCeo || (await holder("ceo")) };
+  return { admin: s.signAdmin || (await roleHolderName("admin", db)), ceo: s.signCeo || (await roleHolderName("ceo", db)) };
 }
 
 async function signState(num: number, approved: { admin: boolean; ceo: boolean }, db: Db) {
@@ -240,10 +237,10 @@ export async function fixImportedSigns(db: Db = pool()): Promise<number> {
   const d = await defaultSignNames(db);
   const r = await exec(
     `INSERT INTO app_payment_sign (pay_num, admin_name, ceo_name, fixed_at)
-     SELECT A.num, IF(A.REQ_ADMIN = 'Y', ?, ''), IF(A.REQ_CEO = 'Y', ?, ''), ?
+     SELECT A.num, IF(${yesSql("A.REQ_ADMIN")}, ?, ''), IF(${yesSql("A.REQ_CEO")}, ?, ''), ?
        FROM QUOTATION_PAYMENT A
        LEFT JOIN app_payment_sign S ON S.pay_num = A.num
-      WHERE S.pay_num IS NULL AND (A.REQ_ADMIN = 'Y' OR A.REQ_CEO = 'Y')
+      WHERE S.pay_num IS NULL AND (${yesSql("A.REQ_ADMIN")} OR ${yesSql("A.REQ_CEO")})
         AND NOT EXISTS (SELECT 1 FROM app_approval_log L WHERE L.target = 'payment' AND L.target_num = A.num)`,
     [d.admin.slice(0, 45), d.ceo.slice(0, 45), nowKst()],
     db,
@@ -254,7 +251,7 @@ export async function fixImportedSigns(db: Db = pool()): Promise<number> {
     const u = await exec(
       `UPDATE app_payment_sign S JOIN QUOTATION_PAYMENT A ON A.num = S.pay_num
           SET S.${col} = ?, S.fixed_at = ?
-        WHERE S.${col} = '' AND A.${flag} = 'Y'
+        WHERE S.${col} = '' AND ${yesSql(`A.${flag}`)}
           AND NOT EXISTS (SELECT 1 FROM app_approval_log L WHERE L.target = 'payment' AND L.target_num = A.num)`,
       [name.slice(0, 45), nowKst()],
       db,
@@ -269,8 +266,8 @@ export const dropFixedSign = (num: number, db: Db = pool()) => exec("DELETE FROM
 
 /** 결재 칸 정렬: 화면 글자와 같은 차례(요청 전 → 대기 → 반려 → 승인) */
 const stepRank = (col: string) =>
-  `CASE WHEN TRIM(A.${col}) = 'Y' THEN 3 WHEN TRIM(A.PAY_STATUS) = 'R' THEN 2
-        WHEN COALESCE(TRIM(A.PAY_STATUS), '') <> 'Y' AND COALESCE(TRIM(A.REQ_MANAGER), '') <> 'Y' THEN 0 ELSE 1 END`;
+  `CASE WHEN ${yesSql(`A.${col}`)} THEN 3 WHEN TRIM(A.PAY_STATUS) = 'R' THEN 2
+        WHEN ${notYesSql("A.PAY_STATUS")} AND ${notYesSql("A.REQ_MANAGER")} THEN 0 ELSE 1 END`;
 /** 목록 머리글 정렬: 칸 이름 → 정렬 식 */
 export const PAYMENT_SORT: Record<string, string> = {
   num: "A.num",
@@ -450,7 +447,7 @@ async function applyRequest(p: Payment, t: RequestStep, actor: Member, c: Db) {
 /** 관리팀이 지급예정일을 따로 저장할 수 있는 상태: 승인요청이 올라와 관리팀이 승인할 수 있을 때부터, 그리고 승인한 뒤 */
 // 관리팀 결재 차례(승인요청 뒤)부터. 자기 건 승인 금지와 별개로 지급 일정은 자기 건도 적을 수 있다 → adminReject 로 본다
 export const dueEditable = (actor: Member, p: Payment) =>
-  isAdminTeam(actor) && ((p.REQ_ADMIN ?? "").trim() === "Y" || paymentActions(actor, p).includes("adminReject"));
+  isAdminTeam(actor) && (yes(p.REQ_ADMIN) || paymentActions(actor, p).includes("adminReject"));
 
 /**
  * 지급예정일만 따로 저장. 지급요청서를 잠근 뒤 지금도 저장할 수 있는 상태인지 다시 본다
@@ -506,7 +503,7 @@ export async function applyPaymentAction(
     // 승인이면: 옛 인트라넷에서 승인된 앞 단계의 결재란 이름을 이때 굳힌다 (화면을 열 때 적지 않도록)
     if (!t.needsReason) {
       const now = { ...p, ...t.set };
-      await fixSigns(p.num, { admin: (now.REQ_ADMIN ?? "").trim() === "Y", ceo: (now.REQ_CEO ?? "").trim() === "Y" }, c);
+      await fixSigns(p.num, { admin: yes(now.REQ_ADMIN), ceo: yes(now.REQ_CEO) }, c);
     }
     if (action === "adminApprove" && due !== undefined) {
       const dueBefore = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [p.num], c))?.d ?? "";
