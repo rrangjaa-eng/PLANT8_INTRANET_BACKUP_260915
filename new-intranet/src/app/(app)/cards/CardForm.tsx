@@ -13,7 +13,7 @@ import { verOf } from "@/lib/action";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { CardKind } from "@/components/CardKind";
 import { kindOf } from "@/lib/repo/cards";
-import { MoneyInput } from "@/components/MoneyInput";
+import { MoneyInput } from "@/components/AmountInput";
 import { Once } from "@/components/Once";
 import { saveCardUse } from "./actions";
 import { ActionForm } from "@/components/ActionForm";

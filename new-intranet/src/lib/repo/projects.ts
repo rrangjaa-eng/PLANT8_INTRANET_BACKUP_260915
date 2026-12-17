@@ -14,7 +14,8 @@ import { invoiceRecord, invoiceTotalSql, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
 import { sameVer, verJoin, verOf } from "../ver";
-import { LINE_BODY } from "./lines";
+import { lockFresh } from "../fresh";
+import { LINE_BODY, LINE_VER } from "./lines";
 
 
 export type Project = {
@@ -210,7 +211,7 @@ export const PROJECT_SAVE_COLS: readonly string[] = [...UPDATE_COLS, ...DATE_COL
 /** client_kor 는 저장할 때마다 업체 목록의 지금 이름으로 다시 적혀 내용 변경으로 보지 않는다 (client 코드로 본다) */
 const DERIVED_COLS: readonly string[] = ["client_kor"];
 
-/** 프로젝트 내용 지문에 쓰는 칸 (두 사람이 같은 프로젝트를 고칠 때 덮어쓰기 막기): 저장 칸 전부 + 잠금을 정하는 승인 칸 */
+/** 프로젝트 내용 지문에 쓰는 칸 (두 사람이 같은 프로젝트를 고칠 때 덮어쓰기 막기): 저장 칸 전부 + 잠금을 정하는 승인 칸. 잠근 뒤 비교는 fresh.lockFresh (다른 분야 I-01) */
 export const PROJECT_VER = [...PROJECT_SAVE_COLS.filter((k) => !DERIVED_COLS.includes(k)), "confirm_admin", "confirm_ceo"];
 
 /**
@@ -378,16 +379,17 @@ export async function insertProject(
  */
 export async function updateProject(
   proNum: number,
+  /** 화면을 열 때의 지문(verOf(p, PROJECT_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 (fresh.lockFresh) */
+  seen: string,
   v: ProjectInput,
   invoices: InvoiceItem[] | null = null,
   actor?: Member,
   /** 같은 트랜잭션 안에서 함께 할 일 (이월 표시 지우기 등) */
   alsoDo?: (c: Db) => Promise<void>,
-): Promise<{ reopened: boolean }> {
+): Promise<{ reopened: boolean; before: Project }> {
   const d = projectDates(v.start_date, v.end_date);
   return tx(async (c) => {
-    const cur = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
-    if (!cur) throw new FormError("그사이 지워진 프로젝트입니다.");
+    const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 지워진 프로젝트입니다." });
     // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다
     if (actor && !isMgmt(actor) && projectLocked(cur))
       throw new FormError("그사이 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
@@ -411,7 +413,7 @@ export async function updateProject(
     if (alsoDo) await alsoDo(c);
     // 팀장이 본 내용(계산서 말고)이 바뀌었으면 팀장 승인을 푼다
     const changed = !!cur && !!after && CONTENT_COLS.some((k) => String(cur[k] ?? "").trim() !== String(after[k] ?? "").trim());
-    return { reopened: changed && !!actor && (await reopenLeaderReview(proNum, actor, "프로젝트 내용 수정", c)) };
+    return { reopened: changed && !!actor && (await reopenLeaderReview(proNum, actor, "프로젝트 내용 수정", c)), before: cur };
   });
 }
 

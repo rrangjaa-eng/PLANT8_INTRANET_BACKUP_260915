@@ -3,7 +3,8 @@ import { createContext, useContext, useEffect, useState, useTransition } from "r
 import { useRouter } from "next/navigation";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { typedAmount, fmtAmount } from "@/lib/money";
-import { DIGITS, MINUS, onDigits, previewAmounts, typed as n } from "./AmountFields";
+import { previewAmounts, typed as n } from "./AmountFields";
+import { AmountInput } from "./AmountInput";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
 
 
@@ -211,11 +212,11 @@ export function LineCells(props: Props) {
           aria-label={`${L} 줄 소분류`}
         />
       </td>
-      <td><input className="cell n in" form={f} name="l_price" value={v.price} onChange={onDigits(set("price"), true)} {...MINUS} aria-label={`${L} 줄 단가`} /></td>
-      <td className="few"><input className="cell n in" form={f} name="l_qty" value={v.qty} onChange={onDigits(set("qty"))} {...DIGITS} aria-label={`${L} 줄 수량`} /></td>
-      <td className="few"><input className="cell n in" form={f} name="l_days" value={v.days} onChange={onDigits(set("days"))} {...DIGITS} aria-label={`${L} 줄 일수`} /></td>
+      <td><AmountInput className="cell n in" form={f} name="l_price" value={v.price} onValue={set("price")} neg aria-label={`${L} 줄 단가`} /></td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="l_qty" value={v.qty} onValue={set("qty")} aria-label={`${L} 줄 수량`} /></td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="l_days" value={v.days} onValue={set("days")} aria-label={`${L} 줄 일수`} /></td>
       <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
-      <td><input className="cell n in" form={f} name="l_execute" value={v.exe} onChange={onDigits(set("exe"), true)} {...MINUS} aria-label={`${L} 줄 실행가`} /></td>
+      <td><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={`${L} 줄 실행가`} /></td>
       <td><span className="cell n calc">{fmtAmount(benefit)}</span></td>
       <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label={`${L} 줄 업체명`} /></td>
       <td>

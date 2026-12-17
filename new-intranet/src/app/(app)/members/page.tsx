@@ -1,4 +1,5 @@
-import { getMemberByNo, listMembers, MEMBER_SORT, openWorkByMember, teamLeaders } from "@/lib/repo/members";
+import { getMemberByNo, listMembers, MEMBER_SORT, MEMBER_VER, openWorkByMember, teamLeaders } from "@/lib/repo/members";
+import { verOf } from "@/lib/action";
 import { LeaderSave } from "@/components/LeaderSave";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -59,7 +60,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           <ActionForm action={saveMember} className="form">
             <input type="hidden" name="neo_no" value={edit?.neo_no ?? ""} />
             <input type="hidden" name="back" value={back} />
-            {!edit && <Once />}
+            {edit ? <input type="hidden" name="_ver" value={verOf(edit, MEMBER_VER)} /> : <Once />}
             <label className="label" htmlFor="mb-name">이름</label><input id="mb-name" name="neo_name" defaultValue={edit?.neo_name ?? ""} required maxLength={45} />
             <label className="label" htmlFor="mb-id">아이디</label><input id="mb-id" name="neo_id" defaultValue={edit?.neo_id ?? ""} readOnly={!!edit} required={!edit} maxLength={45} pattern="[A-Za-z0-9._\-]+" title="영문·숫자와 . _ - 만" autoComplete="off" />
             <label className="label" htmlFor="mb-pass">비밀번호</label><input id="mb-pass" name="neo_pass" type="password" autoComplete="new-password" placeholder={edit ? `바꿀 때만 입력 (${st.passMin}자 이상)` : `${st.passMin}자 이상`} required={!edit} minLength={st.passMin} />

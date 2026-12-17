@@ -14,6 +14,8 @@ export const PAYMENT_TABLES: PaymentTable[] = [
   { table: "app_payment_note", label: "지급희망일 사유", body: { as: "body_reason", cols: ["date_reason"] } },
   { table: "app_payment_amount", label: "페이먼트에서 확정한 공급가·세액", body: { as: "body_amount", cols: ["supply", "tax_amount"] } },
   { table: "app_payment_calc", label: "세금 식을 바꾸기 전 금액" },
+  // 묶은 견적 줄(다른 분야 I-04). 만든 뒤에는 바뀌지 않아 결재 내용(body)에 넣지 않는다. 전환 때 비워도 옛 칸(quo_num)에서 다시 만든다(paymentLines.rebuildPaymentLines)
+  { table: "app_payment_line", label: "페이먼트에 묶은 견적 줄" },
   // 2026-12-17부터 쓰지 않는다(결재 기록 없는 승인은 「예전 인트라넷 승인」으로 표시). 남은 줄을 치우려고 목록에만 둔다. 표는 전환 뒤 지운다
   { table: "app_payment_sign", label: "예전에 굳힌 결재란 이름(쓰지 않음)" },
 ];

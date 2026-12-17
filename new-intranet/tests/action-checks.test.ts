@@ -40,6 +40,7 @@ import { dbUp } from "./dbUp";
 import type { Member } from "@/lib/roles";
 import { deleteProject, insertProject } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
+import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { savePartnerAccount } from "@/lib/repo/accounts";
 import { LINE_STATUS } from "@/lib/rules";
 
@@ -138,7 +139,7 @@ describe("페이먼트 저장 서버 검사 (K6-03)", () => {
     const { savePaymentAction } = await import("@/app/(app)/payments/actions");
     const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id);
     expect((await moved(savePaymentAction(payForm(l, { intent: "request" })))).error).toMatch(/「__a검사팀」에 팀장이 없어/);
-    expect(await one("SELECT num FROM QUOTATION_PAYMENT WHERE pro_num = ? AND quo_num = ?", [proNum, String(l)])).toBeUndefined();
+    expect(await one("SELECT pay_num FROM app_payment_line WHERE line_num = ?", [l])).toBeUndefined();
   });
 });
 
@@ -167,7 +168,7 @@ describe("조정 줄 서버 검사 (K1-05)", () => {
     const { getLine, LINE_VER } = await import("@/lib/repo/lines");
     const l = await insertLine(proNum, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: CO, remark: "__묶임" }, staff.neo_id);
     await exec("UPDATE QUOTATION_LINE SET pay_status = ? WHERE num = ?", [LINE_STATUS.draft, l]);
-    await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money, pay_wirteid) VALUES (?, ?, '1,000', ?)", [proNum, String(l), staff.neo_id]);
+    await setPaymentLines((await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_money, pay_wirteid) VALUES (?, '1,000', ?)", [proNum, staff.neo_id])).insertId, [l], pool());
     const line = (await getLine(l))!;
     const r = await saveLineRow({ pro_num: proNum, num: l, ver: verOf(line, LINE_VER), cate1: "43", cate1_text: line.cate1_name ?? "", cate2_text: line.cate2_name ?? "", price: "1000", qty: "1", days: "1", execute: "1000", company: CO, remark: "__묶임 고침", adjust: "Y" });
     expect(r).toMatchObject({ ok: false, msg: expect.stringMatching(/조정 줄로 바꾸거나/) });
@@ -180,7 +181,8 @@ describe("조정 줄 서버 검사 (K1-05)", () => {
     const { getLine, LINE_VER, updateLineCells } = await import("@/lib/repo/lines");
     // 예전 인트라넷 자료 모양: 페이먼트에 묶였는데 줄 상태는 '페이먼트등록'
     const l = await insertLine(proNum, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: CO, remark: "__옛묶임" }, staff.neo_id);
-    const r0 = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money, pay_wirteid) VALUES (?, ?, '1,000', ?)", [proNum, String(l), staff.neo_id]);
+    const r0 = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_money, pay_wirteid) VALUES (?, '1,000', ?)", [proNum, staff.neo_id]);
+    await setPaymentLines(r0.insertId, [l], pool());
     const send = async (o: Record<string, string>) => {
       const line = (await getLine(l))!;
       return saveLineRow({ pro_num: proNum, num: l, ver: verOf(line, LINE_VER), cate1: "43", cate1_text: line.cate1_name ?? "", cate2_text: line.cate2_name ?? "", price: "1000", qty: "1", days: "1", execute: "1000", company: CO, remark: "__옛묶임", adjust: "", ...o });

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { findRule, payOf, taxAmountOf, taxCalcBy, type TaxRule } from "@/lib/taxFormula";
 
 import { amountInput, fmtAmount as fmt, isAmountText, tidyAmount, typedAmount } from "@/lib/money";
+import { AmountInput } from "./AmountInput";
 
 // 페이먼트는 실제로 나가는 돈이라 공급가·세액·지급 금액 모두 0 이상이다. 돌려받거나 바로잡는 금액은 견적 줄의 조정 줄로 적는다
 // (2026-12-17 K1-05. 예전엔 공급가·세액만 마이너스를 받아, 지급 금액(0 이상만)과 어긋난 값을 적으면 저장에서만 막혔다)
@@ -43,8 +44,7 @@ export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있�
   return (
     <>
       <label>공급가
-        <input className={valid(supply) ? "num" : "num bad"} name="supply" value={supply} maxLength={20} {...PLAIN} title={PLAIN.title}
-          onChange={(e) => { const v = tidy(e.target.value); setSupply(v); recalc(v, tax); }} />
+        <AmountInput name="supply" value={supply} maxLength={20} onValue={(v) => { setSupply(v); recalc(v, tax); }} />
       </label>
       <label>세금
         <select name="tax" value={tax} onChange={(e) => { setTax(e.target.value); recalc(supply, e.target.value); }}>
@@ -53,8 +53,8 @@ export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있�
       </label>
       <label>{/* 이름은 늘 「세액」으로 두고 더하는지 빼는지만 괄호로 알린다 (세금 구분마다 이름이 바뀌어 다른 칸처럼 보였다) */}
       {kind === "withhold" ? "세액 (뺄 금액)" : kind === "vat" ? "세액 (더할 금액)" : "세액"}
-        <input className={valid(amount) ? "num" : "num bad"} name="tax_amount" value={kind === "none" ? "" : amount} disabled={kind === "none"} maxLength={20} {...PLAIN} title={PLAIN.title}
-          placeholder={kind === "none" ? "자동 계산 없음" : undefined} onChange={(e) => setAmount(tidy(e.target.value))} />
+        <AmountInput name="tax_amount" value={kind === "none" ? "" : amount} disabled={kind === "none"} maxLength={20}
+          placeholder={kind === "none" ? "자동 계산 없음" : undefined} onValue={setAmount} />
       </label>
       <label>지급 금액 *
         <input className={valid(pay) ? "num" : "num bad"} name="pay_money" value={pay} required readOnly tabIndex={-1} maxLength={20} {...PLAIN} />

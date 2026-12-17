@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { withoutFlash } from "@/lib/flashParams";
 import { REFILLED, SENT } from "./ActionForm";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
+import { pageHeld, UNSAVED_ATTR, UNSAVED_EVENT, UNSAVED_RECHECK } from "@/lib/unsaved";
 
 /**
  * 입력 화면 보호.
@@ -16,6 +17,7 @@ import { isEl, isFilter, isGet, listen, type El } from "./formDom";
  *  5) 뒤로·앞으로 가서 나온 화면의 검색 칸은 그 화면 주소의 조건으로 되돌린다.
  * 저장을 눌렀다고 적던 내용 표시를 바로 지우지 않는다. 저장이 끝나 오류 안내 없이 돌아왔을 때(SENT) 지운다.
  * 오류로 돌아오면 적은 내용은 아직 저장되지 않았으므로 계속 묻고, FormKeeper 가 되살려 채운 폼(REFILLED)도 적던 중으로 센다.
+ *  6) 적던 폼이 있거나 서버가 다시 채워 보낸 화면(UnsavedPage)이면 <html> 에 「저장 전」 표시를 달아 인쇄를 막는다 (lib/unsaved, 다른 분야 X-01).
  */
 const LEAVE = "저장하지 않은 입력이 있습니다. 이 화면을 떠나면 적은 내용이 사라집니다. 떠날까요?";
 const TEXT_SKIP = new Set(["hidden", "submit", "button", "reset", "checkbox", "radio", "file", "image"]);
@@ -43,6 +45,21 @@ type NavEvent = Event & { navigationType: string; destination: { sameDocument: b
 
 let first = true;
 
+/** 적던 폼 모음. 바뀔 때마다 「저장 전」 표시(인쇄 막기)를 맞춘다 */
+class DirtyForms extends Set<HTMLFormElement> {
+  sync() {
+    for (const f of this) if (!f.isConnected) super.delete(f);
+    const on = this.size > 0 || pageHeld();
+    const html = document.documentElement;
+    if (on === html.hasAttribute(UNSAVED_ATTR)) return;
+    html.toggleAttribute(UNSAVED_ATTR, on);
+    window.dispatchEvent(new Event(UNSAVED_EVENT));
+  }
+  add(f: HTMLFormElement) { super.add(f); this.sync(); return this; }
+  delete(f: HTMLFormElement) { const had = super.delete(f); this.sync(); return had; }
+  clear() { super.clear(); this.sync(); }
+}
+
 export function InputGuard() {
   const pathname = usePathname();
   // 같은 화면인지는 안내 칸(msg·error)을 빼고 본다: 안내를 주소에서 떼었다고 적던 내용 표시를 잃지 않게
@@ -50,7 +67,8 @@ export function InputGuard() {
   const router = useRouter();
 
   useEffect(() => {
-    const dirty = new Set<HTMLFormElement>();
+    const dirty = new DirtyForms();
+    dirty.sync();
     // 뒤로 가기로 새로 읽힌 화면은 브라우저가 옛 글자를 되살려 놓으므로 검색 칸을 주소에 맞춘다
     const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
     if (first && nav?.type === "back_forward") resetFilters();
@@ -58,7 +76,7 @@ export function InputGuard() {
     // 이전 작업의 안내를 치운다
     const clearFlash = (sel: string) => document.querySelectorAll<HTMLElement>(sel).forEach((el) => (el.hidden = true));
     const isDirty = () => {
-      for (const f of dirty) if (!f.isConnected) dirty.delete(f);
+      dirty.sync();
       return dirty.size > 0;
     };
 
@@ -175,6 +193,7 @@ export function InputGuard() {
       [window, "p8:saved", onSaved],
       [window, SENT, onSent],
       [window, REFILLED, onRefilled],
+      [window, UNSAVED_RECHECK, () => dirty.sync()],
       [document, "click", onClick, true],
       [window, "beforeunload", onUnload],
       [nv, "navigate", onTraverse],

@@ -1,7 +1,7 @@
 /**
  * 지급요청서 인쇄용 문서.
  * 화면의 입력 양식을 그대로 찍지 않고 A4 한 장짜리 문서로 따로 짠다. 화면에서는 보이지 않고 인쇄할 때만 나온다.
- * 순서: 제목·결재란 → 행사 → 지급 내용(지급 금액 강조) → 입금 계좌 → 줄 명세 → 세부사항.
+ * 순서: 제목·결재란 → (금액 표시: 실행가 바뀜·다름) → 행사 → 지급 내용(지급 금액 강조) → 입금 계좌 → 줄 명세 → 세부사항.
  */
 export type PrintLine = { num: number; name: string; price: string; qty: string; day: string; expect: string; execute: string };
 export type PrintSign = { title: string; name: string; state: string };
@@ -31,6 +31,8 @@ export function PaymentPrint(props: {
   sumExecute: string;
   remark: string;
   signs: PrintSign[];
+  /** 결재자가 알아야 할 금액 표시(payNotes): 「실행가 바뀜」·「실행가와 다름」 */
+  notes?: { label: string; text: string }[];
 }) {
   const p = props;
   const dash = (v: string) => (v.trim() ? v : "-");
@@ -49,6 +51,10 @@ export function PaymentPrint(props: {
           </tbody>
         </table>
       </header>
+
+      {!!p.notes?.length && (
+        <ul className="pd-notes">{p.notes.map((n) => <li key={n.label}><b>{n.label}</b> {n.text}</li>)}</ul>
+      )}
 
       <table className="pd-info">
         <colgroup><col className="k" /><col /><col className="k" /><col /></colgroup>

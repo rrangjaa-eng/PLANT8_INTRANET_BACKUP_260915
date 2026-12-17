@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Connection, Pool, PoolConnection } from "mysql2/promise";
+import { rebuildPaymentLines } from "./repo/paymentLines";
+import { ensureCutoverConstraints } from "./constraints";
 
 /**
  * 새 표(app_*) 만들기·바꾸기(마이그레이션). 정의는 sql/ 폴더 한 곳에만 둔다.
@@ -99,6 +101,7 @@ export async function applySchema(db: Queryable, log: (m: string) => void = () =
       // 옛 표는 덤프를 다시 들이면(전환) 원래 폭으로 돌아오고 app_migration 기록은 남아 파일이 다시 돌지 않는다.
       // 그래서 넓혀 쓰는 옛 칸은 기록과 상관없이 매번 맞춘다(이미 넓으면 아무것도 안 함)
       await widenOldColumns(conn, log);
+      await afterTables(conn, log);
       return ran;
     } finally {
       await run("SELECT RELEASE_LOCK('plant8_migrate')");
@@ -134,4 +137,23 @@ export async function widenOldColumns(db: Queryable, log: (m: string) => void = 
   if (!now || now >= QUO_NUM_LEN) return;
   await run(`ALTER TABLE QUOTATION_PAYMENT MODIFY quo_num VARCHAR(${QUO_NUM_LEN}) DEFAULT NULL`);
   log(`칸 넓힘: QUOTATION_PAYMENT.quo_num ${now} → ${QUO_NUM_LEN}자`);
+}
+
+/**
+ * 표를 맞춘 뒤 매번 하는 일 (2026-12-17 다른 분야 I-04). 이미 맞으면 아무것도 쓰지 않는다.
+ *   - 페이먼트에 묶은 견적 줄 표를 옛 칸(quo_num)에 맞춘다(처음 만들 때 채우기, 그 뒤 어긋남 바로잡기)
+ *   - 전환이 끝났으면 중복·연결 장치를 건다(겹친 값이 있어 못 건 것은 알리고 다음 회차에 다시 본다)
+ */
+async function afterTables(conn: Queryable, log: (m: string) => void) {
+  const has = async (t: string) =>
+    rowsOf(await q(conn, "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?", [t])).length > 0;
+  if (!(await has("QUOTATION_PAYMENT")) || !(await has("QUOTATION_LINE"))) return;
+  const fixed = await rebuildPaymentLines(conn);
+  if (fixed) log(`페이먼트에 묶은 견적 줄 맞춤: ${fixed}건`);
+  const done = (await has("app_cutover")) && rowsOf(await q(conn, "SELECT 1 FROM app_cutover WHERE status = 'done'")).length > 0;
+  if (!done) return;
+  const r = await ensureCutoverConstraints(conn);
+  if (r.cleaned.length) log(`가리키는 곳이 없어진 기록 정리: ${r.cleaned.join(", ")}`);
+  if (r.added.length) log(`전환 뒤 장치 걸음: ${r.added.join(", ")}`);
+  for (const p of r.problems) log(`[확인 필요] ${p}`);
 }

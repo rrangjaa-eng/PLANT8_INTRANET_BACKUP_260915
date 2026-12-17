@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
+import { rebuildPaymentLines, setPaymentLines } from "@/lib/repo/paymentLines";
 
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
@@ -16,7 +17,10 @@ import type { Member } from "@/lib/roles";
 import { cardYearOptions, listCardUses } from "@/lib/repo/cards";
 import { listCarry } from "@/lib/repo/carry";
 import { getCate1, insertCate1, insertCate2, renameCate1, updateCate2 } from "@/lib/repo/masters";
-import { renameSubteam, teamLeaders, updateMember } from "@/lib/repo/members";
+import { getMemberByNo, MEMBER_VER, renameSubteam, teamLeaders, updateMember } from "@/lib/repo/members";
+import { verOf } from "@/lib/ver";
+/** 직원 수정 화면이 보내는 지문(_ver) */
+const mver = async (no: number) => verOf(await getMemberByNo(no), MEMBER_VER);
 import { dropFrozenCalc, freezePayCalcs, frozenCalcs, frozenPayOf, OLD_INTRANET_SIGN, signers } from "@/lib/repo/payments";
 import { listProjects, projectYears } from "@/lib/repo/projects";
 
@@ -218,7 +222,8 @@ describe("세금 식을 바꾸기 전 금액 적어 두기 (로컬 DB, S-02)", (
     if (!up) return ctx.skip();
     const pro = await newProject(`${TAG} 세금`, "2026.05.01");
     const line = await newLine(pro, 1_000_000);
-    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, tax, pay_wirteid) VALUES (?, ?, ?, '967000', '사업', ?)", [pro, String(line), TAG, admin.neo_id])).insertId;
+    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, com_name, pay_money, tax, pay_wirteid) VALUES (?, ?, '967000', '사업', ?)", [pro, TAG, admin.neo_id])).insertId;
+    await setPaymentLines(pay, [line], pool());
     made.pays.push(pay);
     const before: TaxRule[] = [{ name: "사업", mode: "pay", formula: "공급가 * 0.967" }];
     expect(await freezePayCalcs(before)).toBeGreaterThan(0);
@@ -239,8 +244,9 @@ describe("세금 식을 바꾸기 전 금액 적어 두기 (로컬 DB, S-02)", (
     const pro = await newProject(`${TAG} 지운 줄`, "2026.05.01");
     const a = await newLine(pro, 300_000);
     const b = await newLine(pro, 700_000);
-    // 같은 번호가 두 번 적힌 옛 자료도 한 번만 더한다
+    // 같은 번호가 두 번 적힌 옛 자료도 한 번만 더한다(옛 칸에서 연결 표를 맞추는 규칙 그대로)
     const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, tax, pay_wirteid) VALUES (?, ?, ?, '1000000', '사업', ?)", [pro, `${a}, ${b},${a}`, TAG, admin.neo_id])).insertId;
+    await rebuildPaymentLines();
     made.pays.push(pay);
     const sumOf = async () => (await listPayments({ gyear: "all", search: String(pay) }, admin, 0, 1000)).list.find((p) => p.num === pay)?.exec_sum;
     expect(await sumOf()).toBe(1_000_000);
@@ -253,7 +259,8 @@ describe("세금 식을 바꾸기 전 금액 적어 두기 (로컬 DB, S-02)", (
     if (!up) return ctx.skip();
     const pro = await newProject(`${TAG} 세금2`, "2026.05.01");
     const line = await newLine(pro, 2_000_000);
-    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, tax, pay_wirteid) VALUES (?, ?, ?, '1934000', '사업', ?)", [pro, String(line), TAG, admin.neo_id])).insertId;
+    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, com_name, pay_money, tax, pay_wirteid) VALUES (?, ?, '1934000', '사업', ?)", [pro, TAG, admin.neo_id])).insertId;
+    await setPaymentLines(pay, [line], pool());
     made.pays.push(pay);
     await expect(tx(async (c) => {
       await freezePayCalcs([{ name: "사업", mode: "pay", formula: "공급가 * 0.967" }], c);
@@ -290,13 +297,13 @@ describe("팀 이름 바꾸기 (로컬 DB, S-03)", () => {
     expect((await teamLeaders())[TEAM_B]?.length).toBe(2);
     // 직원 저장으로 팀장을 정하면 같은 트랜잭션에서 먼저 있던 팀장을 「팀장아님」으로 바꾼다
     const v = { neo_name: "시험1", neo_team: "", neo_subteam: TEAM_B, neo_manager: TEAM_B, neo_auth: 1, neo_mail: "" };
-    const out = await updateMember(second, v);
+    const out = (await updateMember(second, await mver(second), v)).demoted;
     expect(out.map((o) => o.neo_no)).toEqual([first]);
     expect((await teamLeaders())[TEAM_B]?.map((l) => l.no)).toEqual([second]);
     // 국은 팀에서 계산해 적는다
     expect((await one<{ t: string }>("SELECT neo_team t FROM fone_member WHERE neo_no = ?", [second]))?.t).toBe("기획실");
     // 관리팀·대표 역할은 여러 명일 수 있어 건드리지 않고, 팀장 아님으로 저장하면 아무도 바뀌지 않는다
-    expect(await updateMember(second, { ...v, neo_manager: "" })).toEqual([]);
+    expect((await updateMember(second, await mver(second), { ...v, neo_manager: "" })).demoted).toEqual([]);
     expect((await teamLeaders())[TEAM_B]).toBeUndefined();
   });
 
@@ -308,7 +315,7 @@ describe("팀 이름 바꾸기 (로컬 DB, S-03)", () => {
     const shown = (await teamLeaders())[TEAM_B]?.map((l) => l.no) ?? [];
     expect(shown).toEqual([first]);
     const v = { neo_name: "시험1", neo_team: "", neo_subteam: TEAM_B, neo_manager: TEAM_B, neo_auth: 1, neo_mail: "" };
-    const out = await updateMember(second, v);
+    const out = (await updateMember(second, await mver(second), v)).demoted;
     expect(out.map((o) => o.neo_no)).toEqual(shown);
     expect((await teamLeaders())[TEAM_B]?.map((l) => l.no)).toEqual([second]);
     await exec("UPDATE fone_member SET neo_auth = 1 WHERE neo_no = ?", [first]);

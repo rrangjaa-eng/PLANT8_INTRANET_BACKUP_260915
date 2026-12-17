@@ -1,5 +1,5 @@
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
-import { adjustStatusOf, cardLineSql, lineAmounts, lineStatusSql, lineSumSql, lineUnpaidSql, quoNumHasSql } from "../rules";
+import { adjustStatusOf, cardLineSql, lineAmounts, lineStatusSql, lineSumSql, lineUnpaidSql } from "../rules";
 import { resolveCategory } from "./masters";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
@@ -95,7 +95,7 @@ export type LineInput = {
  * JS 쪽은 payments.paymentForLine·linePayments 로 찾는다.
  */
 export const lineBoundSql = (a: string) =>
-  `EXISTS (SELECT 1 FROM QUOTATION_PAYMENT BP WHERE BP.pro_num = ${a}pro_num AND ${quoNumHasSql(`${a}num`, "BP.quo_num")})`;
+  `EXISTS (SELECT 1 FROM app_payment_line BPL JOIN QUOTATION_PAYMENT BP ON BP.num = BPL.pay_num WHERE BPL.line_num = ${a}num AND BP.pro_num = ${a}pro_num)`;
 
 /**
  * 아직 페이먼트로 올리지 않은 줄(페이먼트등록·조정)만 상태를 새 값으로 바꾸는 SET 조각. 페이먼트에 묶인 줄(상태 칸이 '페이먼트등록'으로 남은 옛 줄 포함)·법카 줄의 상태는 그대로 둔다.

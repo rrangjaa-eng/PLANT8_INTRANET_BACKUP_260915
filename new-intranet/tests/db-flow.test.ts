@@ -10,16 +10,19 @@ import type { Member } from "@/lib/roles";
 import { LINE_STATUS, lineEditable, requestTransition } from "@/lib/rules";
 import { requestAmounts } from "@/lib/payAmount";
 import { nextCode } from "@/lib/projectCode";
-import { childCounts, codePrefixFor, deleteProject, getProject, insertProject, issuedMax, lockOpenProject, maxCodeForYear, projectSeen, reopenLeaderReview, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
+import { childCounts, codePrefixFor, deleteProject, getProject, insertProject, issuedMax, lockOpenProject, maxCodeForYear, projectSeen, PROJECT_VER, reopenLeaderReview, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
 import { getLines, insertLine, lineSums, updateLineCells } from "@/lib/repo/lines";
 import { applyPaymentAction, PAYMENT_BODY, PAYMENT_VER, PAYEE_CHANGED, deletePayment, execSum, getPayment, LinesChanged, paymentAmount, paymentForLine, savePayment, savePaymentAmount } from "@/lib/repo/payments";
 import { verOf } from "@/lib/ver";
 /** 결재자가 화면에서 본 내용의 지문(승인 단추가 보내는 _seen 과 같은 값) */
 const seenOf = async (n: number) => verOf(await getPayment(n), PAYMENT_BODY);
+/** 수정 화면이 보내는 지문(_ver): 프로젝트·법인카드 */
+const pver = async (n: number) => verOf(await getProject(n), PROJECT_VER);
+const cver = async (n: number) => verOf(await getCardUse(n), CARD_VER);
 import { savePartnerAccount, savePaymentAccount } from "@/lib/repo/accounts";
 import { saveDateReason } from "@/lib/repo/paymentNotes";
 import { STALE_SAVE } from "@/lib/ver";
-import { deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
+import { CARD_VER, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 
 const staff: Member = { neo_no: 0, neo_id: "__t_staff", neo_name: "테스트직원", neo_team: "기획실", neo_subteam: "__t결재팀", neo_manager: "", neo_auth: 1, neo_mail: null };
 const lead: Member = { ...staff, neo_id: "__t_lead", neo_name: "테스트팀장", neo_manager: "__t결재팀" };
@@ -79,16 +82,16 @@ describe("프로젝트 자동 채번 (로컬 DB)", () => {
     many.forEach((m) => extra.push(m.id));
     expect(many.map((m) => m.code).sort()).toEqual(["98002", "98003", "98004", "98005", "98006"]);
     // 행사명에 번호를 같이 적어도 두 번 붙지 않음, 수정 때 번호 유지
-    await updateProject(a.id, { ...base, project_name: "[98001] 이름 바꿈" });
+    await updateProject(a.id, await pver(a.id), { ...base, project_name: "[98001] 이름 바꿈" });
     expect((await getProject(a.id))?.project_name).toBe("[98001] 이름 바꿈");
-    await updateProject(a.id, { ...base, project_name: "다시 바꿈" });
+    await updateProject(a.id, await pver(a.id), { ...base, project_name: "다시 바꿈" });
     expect((await getProject(a.id))?.project_name).toBe("[98001] 다시 바꿈");
     expect(nextCode("98", await issuedMax("98"))).toBe("98007");
     // 수정으로는 번호가 바뀌지 않는다 (직접 적은 번호·행사명에 섞어 적은 번호 모두 무시)
-    await updateProject(a.id, { ...base, code: "98999", project_name: "[98998] 번호 바꾸려 함" });
+    await updateProject(a.id, await pver(a.id), { ...base, code: "98999", project_name: "[98998] 번호 바꾸려 함" });
     expect((await getProject(a.id))?.project_name).toBe("[98001] 번호 바꾸려 함");
     // 행사일을 다른 해로 고쳐도 번호는 그대로
-    await updateProject(a.id, { ...base, start_date: "2099.03.01" });
+    await updateProject(a.id, await pver(a.id), { ...base, start_date: "2099.03.01" });
     expect((await getProject(a.id))?.project_name).toMatch(/^\[98001\]/);
     // 가장 큰 번호의 프로젝트를 지워도 그 번호는 다시 나오지 않는다
     const last = await insertProject(base, staff.neo_id, null, "2098-01-04 09:00:00");
@@ -280,7 +283,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     );
     expect(ids).toHaveLength(2);
     expect(await lineSums(proNum)).toEqual({ expect: 300000, execute: 272000 });
-    await updateCardUse(ids[0], { ...cat, gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "0000", event_num: proNum, event_tit: "t", event_date: "t", used_date: "2026-11-20", writer: "x", used_name: "x" }, { reason: "식대", money: 35000, remark: "" });
+    await updateCardUse(ids[0], await cver(ids[0]), { ...cat, gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "0000", event_num: proNum, event_tit: "t", event_date: "t", used_date: "2026-11-20", writer: "x", used_name: "x" }, { reason: "식대", money: 35000, remark: "" });
     expect((await getCardUse(ids[0]))?.writeID).toBe(staff.neo_id);
     expect(await lineSums(proNum)).toEqual({ expect: 300000, execute: 277000 });
     await deleteCardUse(ids[1]);
@@ -292,7 +295,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     const [g] = await insertCardUses(gen, [{ reason: "야근 식대", money: 9000, remark: "" }], staff.neo_id);
     const saved = await getCardUse(g);
     expect([saved?.gubun, saved?.event_num, saved?.cate1_num, saved?.used_money]).toEqual(["일반관리비", null, null, 9000]);
-    await updateCardUse(g, gen, { reason: "야근 식대", money: 9500, remark: "" });
+    await updateCardUse(g, await cver(g), gen, { reason: "야근 식대", money: 9500, remark: "" });
     expect((await getCardUse(g))?.used_money).toBe(9500);
     expect(await lineSums(proNum)).toEqual(sumsBefore);
     expect(await childCounts(proNum)).toEqual({ lines: 3, payments: 0, cards: 1, ledger: 0 });
@@ -332,9 +335,9 @@ describe("업무 흐름 (로컬 DB)", () => {
       project_quotation: 1000000, start_date: "2026.11.20", end_date: "2026.11.21", project_place: "", project_target: "",
       project_name: cur.project_name ?? "", po_gbn: "N", po_number: "", description: "", common_project: "team",
     };
-    expect(await updateProject(proNum, input, [{ money: "1", date: "" }], staff)).toEqual({ reopened: false });
+    expect((await updateProject(proNum, await pver(proNum), input, [{ money: "1", date: "" }], staff)).reopened).toBe(false);
     expect((await getProject(proNum))?.confirm_kuckjang).toBe("Y");
-    expect(await updateProject(proNum, { ...input, project_place: "코엑스" }, null, staff)).toEqual({ reopened: true });
+    expect((await updateProject(proNum, await pver(proNum), { ...input, project_place: "코엑스" }, null, staff)).reopened).toBe(true);
     expect((await getProject(proNum))?.confirm_kuckjang).toBe("N");
     expect((await getProject(proNum))?.confirm_manager).toBe("Y");
     expect(await setProjectFlag(proNum, "admin", admin, false, await proSeen())).toBe(false);

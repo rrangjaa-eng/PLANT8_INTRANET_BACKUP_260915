@@ -36,6 +36,8 @@ import {
 import { dumpWhen, sourceSilent } from "../src/lib/syncDump";
 import { cutoverReport, dbExists as dbExistsIn, diffSummary, diffTables, snapshotLegacy, syncDbs } from "../src/lib/afterCutover";
 import { DumpRejected, safeDump } from "./dumpGuard";
+import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
+import { dropCutoverConstraints, ensureCutoverConstraints } from "../src/lib/constraints";
 
 const env = (k: string) => {
   const v = process.env[k];
@@ -441,6 +443,9 @@ async function fullReplace(
   await keepPartnerAccounts(a.names.base);
   // 바꾸기 전 비밀번호 칸의 지문을 적어 둔다: 바꾼 뒤 달라진 직원은 예전 인트라넷에서 마지막으로 비밀번호를 바꾼 사람이다(notePasswordsBefore 머리말)
   await notePasswordsBefore(a.resuming);
+  // 다시 하는 전환이면 앞 전환 끝에 건 중복·연결 장치를 먼저 뺀다. 덤프가 옛 표를 지우고 다시 만들 때 막히거나 어긋나지 않게 (다른 분야 I-04)
+  const dropped = await dropCutoverConstraints(pool());
+  if (dropped.length) log(`전환 뒤 장치 뺌(다시 전환): ${dropped.join(", ")}`);
   log(`통째로 바꾸기: gs://${a.bucket}/${a.files.dump}`);
   // 가져오기를 요청한 뒤로는 도중에 실패해도 옛 표가 일부 바뀌었을 수 있다
   const guarded = await prepareDump(a.bucket, a.files.dump, a.database, a.database);
@@ -459,6 +464,22 @@ async function fullReplace(
     throw new Error(msg);
   }
   log("지문 일치: 새 DB의 옛 표가 예전 인트라넷과 같습니다");
+  return cutoverBody(a, {
+    cafe24: () => applyCafe24(async () => cafe24, log, { replaced: true }),
+    recordImported: () => recordImported(a.bucket, a.dumps, a.ref),
+  });
+}
+
+/**
+ * 전환 본체: 덤프로 옛 표를 바꾸고 지문이 맞은 뒤의 DB 일 전부 (2026-12-17 다른 분야 C-07에서 떼어 냄).
+ * 빈 날짜 → 비밀번호 맞추기 → 시험 자료 비우기 → 구버전 자료 → 지웠던 프로젝트·번호 → 업체 계좌 → 옛 값 정리 →
+ * 연결 표·전환 뒤 장치 → 평문 비밀번호 비우기 → 전환 사진·대조표 → 변경 기록. 클라우드(버킷·Cloud SQL) 일은 steps 로만 받아
+ * tests/cutover-body.test.ts 가 로컬 DB 에서 이 순서 그대로 돌려 본다.
+ */
+export async function cutoverBody(
+  a: { database: string; ref: string; names: ReturnType<typeof syncDbs> },
+  steps: { cafe24: () => Promise<Cafe24Result>; recordImported: () => Promise<void> },
+): Promise<string> {
   const zc = await pool().getConnection();
   try {
     log(`빈 날짜(0000-00-00)를 NULL로 바꿈: ${await zeroDatesToNull(zc, a.database)}칸`);
@@ -489,7 +510,7 @@ async function fullReplace(
   await pool().query(`DROP DATABASE IF EXISTS \`${a.names.base}\``);
   // 구버전 자료를 다시 넣는다(번호 기록을 새로 하고, 구버전 페이먼트에 붙은 기록을 새 번호로 옮긴다)
   // 전환 뒤 자료는 마지막 모습이라 확인표가 어긋나면 끝남으로 치지 않는다(다시 예약하면 처음부터 다시 넣고 다시 확인한다)
-  const c24 = await applyCafe24(async () => cafe24, log, { replaced: true });
+  const c24 = await steps.cafe24();
   if (c24.state !== "ok") throw new Error("구버전(2025·2026) 자료를 넣지 못했습니다");
   if (c24.mismatch) throw new Error(c24.mismatch);
   // 새 인트라넷에서 지웠던 예전·구버전 프로젝트를 다시 지우고, 번호가 겹치거나 없는 프로젝트(2027년 번호부터)에 새 번호를 붙인다.
@@ -501,7 +522,7 @@ async function fullReplace(
   } finally {
     settle.release();
   }
-  await recordImported(a.bucket, a.dumps, a.ref);
+  await steps.recordImported();
   await carryPartnerAccounts();
   // 옛 표에 섞인 값(승인·PO 칸 빈칸, 카드 구분 옛 이름, 줄 상태, 공통 칸, 팀·국·아이디 빈칸, 줄 번호 모양)을 한 모양으로.
   // 전환 때만 한다(가져오기 중엔 옛 승인을 막게 된다). 팀 이름은 설정의 팀 목록 글자로 맞춘다
@@ -511,6 +532,12 @@ async function fullReplace(
   // 사용 중지한 비용 분류 표시는 남기되, 전환으로 없어진 분류(새 인트라넷에서 시험으로 만든 것)의 표시는 치운다
   const [gone] = await pool().query(cateOffOrphanSql(a.database));
   log(`없어진 비용 분류의 사용 중지 표시 치움: ${(gone as { affectedRows: number }).affectedRows}건`);
+  // 페이먼트에 묶은 견적 줄 표를 옛 칸에서 다시 만들고(위에서 비웠고 줄 번호 모양도 막 맞췄다), 전환 뒤 중복·연결 장치를 건다 (다른 분야 I-04)
+  const relinked = await rebuildPaymentLines(pool());
+  log(`페이먼트에 묶은 견적 줄: ${relinked}건 다시 만듦`);
+  const guard = await ensureCutoverConstraints(pool());
+  if (guard.cleaned.length) log(`가리키는 곳이 없어진 기록 정리: ${guard.cleaned.join(", ")}`);
+  log(`전환 뒤 장치 걸음: ${guard.added.length}개${guard.problems.length ? ` · 확인 필요 ${guard.problems.length}건` : ""}`);
   // 전환 뒤에는 옛 글자 그대로의 비밀번호를 쓸 일이 없으므로 비운다 (해시가 만들어진 직원만).
   // 비교 기준은 처음 시도 때 적은 지문(app_cutover_pass)이라, 여기서 비운 뒤 멈춰도 다시 할 때 바뀐 비밀번호를 놓치지 않는다(코덱스 검토 12-17)
   const [wiped] = await pool().query("UPDATE fone_member m JOIN app_member_auth a ON a.neo_id = m.neo_id SET m.neo_pass = '' WHERE m.neo_pass <> ''");
@@ -518,7 +545,8 @@ async function fullReplace(
   const msg = `${dumpWhen(a.ref)} 시점의 예전 인트라넷 자료(지문 일치)와 구버전 자료만 남겼습니다. 시스템 설정·비밀번호·변경 기록·업체 계좌는 그대로 두었습니다.${
     settled.dropped || settled.kept ? ` 새 인트라넷에서 지웠던 프로젝트 ${settled.dropped}건은 다시 지웠습니다${settled.kept ? `(딸린 자료가 있어 남긴 것 ${settled.kept}건)` : ""}.` : ""
   }${settled.renumbered ? ` 번호가 겹치거나 없던 프로젝트 ${settled.renumbered}건에 새 번호를 붙였습니다(가져오기 기록의 「번호부여」).` : ""} ` +
-    `이제 예전 인트라넷 자료는 가져오지 않고, ${AFTER_CUTOVER_DAYS}일 동안 예전 인트라넷에 입력이 들어오는지만 살핍니다.`;
+    `이제 예전 인트라넷 자료는 가져오지 않고, ${AFTER_CUTOVER_DAYS}일 동안 예전 인트라넷에 입력이 들어오는지만 살핍니다.` +
+    (guard.problems.length ? `\n[확인 필요] ${guard.problems.join(" ")}` : "");
   // 전환 직후 옛 표 사진(다른 분야 C-01)과 대조표(다른 분야 C-04). 사진은 모든 정리가 끝난 이 모습이다: 이 뒤로 바뀐 것은 모두 이 시스템에서 바꾼 것
   const at = kst(new Date());
   log(`전환 직후 사진: 옛 표 ${await snapshotLegacy(a.database, a.names.snapshot)}개를 ${a.names.snapshot} 에 떴습니다`);
@@ -526,6 +554,7 @@ async function fullReplace(
     settled.dropped ? `새 인트라넷에서 지웠던 프로젝트 ${settled.dropped}건을 다시 지움` : "",
     settled.kept ? `지웠던 프로젝트 가운데 딸린 자료가 있어 남긴 것 ${settled.kept}건` : "",
     settled.renumbered ? `번호가 겹치거나 없던 프로젝트 ${settled.renumbered}건에 새 번호` : "",
+    ...guard.problems.map((x) => `확인 필요(전환 뒤 장치): ${x}`),
   ].filter(Boolean);
   const report = await cutoverReport(a.names.stage, a.database, a.ref, at, notes);
   await noteCutoverResult(a.ref, at, JSON.stringify(report));

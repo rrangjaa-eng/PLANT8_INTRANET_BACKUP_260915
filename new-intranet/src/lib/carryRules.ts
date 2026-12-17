@@ -236,3 +236,34 @@ export function salesByBasis(
   s.mismatches.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff) || a.pro_num - b.pro_num);
   return s;
 }
+
+/**
+ * 대조표 합계 줄 (2026-12-17 다른 분야 X-02). 화면 표와 A4 출력이 이 하나를 같이 쓴다.
+ * 칸마다 그 칸에 보이는 줄 값을 더한다(합계 = 줄 합). 회계 원장 칸이 빈 줄은 그 칸과 차이 칸에서 빠지고, 몇 줄 빠졌는지 같이 돌려준다.
+ */
+export type LedgerTotals = {
+  count: number;
+  sysSales: number;
+  sales: number;
+  salesDiff: number;
+  /** 회계 원장 매출 칸이 빈 줄 수 (매출·매출 차이 합에서 빠짐) */
+  salesBlank: number;
+  sysCost: number;
+  cost: number;
+  costDiff: number;
+  costBlank: number;
+};
+export function ledgerTotals(lines: readonly { c: LedgerCalc; sales: number | string | null; cost: number | string | null }[]): LedgerTotals {
+  const t: LedgerTotals = { count: lines.length, sysSales: 0, sales: 0, salesDiff: 0, salesBlank: 0, sysCost: 0, cost: 0, costDiff: 0, costBlank: 0 };
+  for (const { c, sales, cost } of lines) {
+    t.sysSales += c.sysSales;
+    t.sysCost += c.sysCost;
+    if (sales === null) t.salesBlank++;
+    else t.sales += Number(sales);
+    if (cost === null) t.costBlank++;
+    else t.cost += Number(cost);
+    t.salesDiff += c.salesDiff ?? 0;
+    t.costDiff += c.costDiff ?? 0;
+  }
+  return t;
+}

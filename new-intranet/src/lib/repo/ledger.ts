@@ -3,6 +3,8 @@ import type { Member } from "../roles";
 import { yearSql } from "./extraTables";
 import { looseOf, looseSql } from "../sort";
 import { hasInvoiceSql } from "../invoices";
+import { verOf } from "../ver";
+import { FormError } from "../form";
 import { lineSumSql } from "../rules";
 
 /**
@@ -74,6 +76,23 @@ export async function findForLedger(year: number, q: string): Promise<LedgerRow[
 }
 
 export type LedgerValue = { sales: number | null; cost: number | null; memo: string };
+/**
+ * 대조표 한 줄의 지문: 화면이 처음 보여 준 값(was_번호)과 저장 직전 값을 견주고, 「내가 이 줄을 고쳤나」도 이것으로 본다.
+ * 화면(ledger/page.tsx)과 저장(ledger/actions.ts)이 이 함수 하나를 쓴다. 줄이 없으면 빈 글자(넣기·빼기도 「그사이 생겼나·없어졌나」를 같은 식으로 본다).
+ * 예전엔 두 곳에 「매출|비용|메모」 이어 붙이기가 따로 있어, 메모에 | 가 들어가면 다른 값이 같은 지문이 될 수 있었다 (2026-12-17 다른 분야 I-02)
+ */
+const LEDGER_VER = ["sales", "cost", "memo"];
+export const ledgerSig = (v: LedgerValue | undefined): string =>
+  v ? verOf({ sales: v.sales === null ? null : Number(v.sales), cost: v.cost === null ? null : Number(v.cost), memo: v.memo ?? "" }, LEDGER_VER) : "";
+
+/** 잠그고 다시 확인: 줄을 잠가 읽고, 화면이 본 지문(was)과 다르면 멈춘다. 저장 전 값을 돌려준다 */
+export async function lockLedger(year: number, proNum: number, was: string, label: string, db: Db): Promise<LedgerValue | undefined> {
+  const now = await one<LedgerValue>("SELECT sales, cost, memo FROM app_ledger WHERE year = ? AND pro_num = ? FOR UPDATE", [year, proNum], db);
+  if (ledgerSig(now) !== was)
+    throw new FormError(`${label}: 이 화면을 연 뒤에 다른 사람이 고쳤습니다. 아무 줄도 저장하지 않았습니다. 화면을 새로 불러와 다시 적어 주세요.`);
+  return now;
+}
+
 export async function getLedger(year: number, proNum: number, db: Db = pool()): Promise<LedgerValue | undefined> {
   return one<LedgerValue>("SELECT sales, cost, memo FROM app_ledger WHERE year = ? AND pro_num = ?", [year, proNum], db);
 }
@@ -87,6 +106,6 @@ export async function saveLedger(year: number, proNum: number, v: LedgerValue, a
   );
 }
 
-export async function deleteLedger(year: number, proNum: number) {
-  return exec("DELETE FROM app_ledger WHERE year = ? AND pro_num = ?", [year, proNum]);
+export async function deleteLedger(year: number, proNum: number, db: Db = pool()) {
+  return exec("DELETE FROM app_ledger WHERE year = ? AND pro_num = ?", [year, proNum], db);
 }

@@ -9,6 +9,7 @@ import { dbUp } from "./dbUp";
 import { one, pool, rows } from "@/lib/db";
 import { PAYMENT_TABLES } from "@/lib/paymentTables";
 import { PAYMENT_BODY, PAYMENT_VER } from "@/lib/repo/payments";
+import { setPaymentLines } from "@/lib/repo/paymentLines";
 
 let up = false;
 beforeAll(async () => {
@@ -67,7 +68,8 @@ describe("결재 지문이 저장 칸·묶인 줄을 따라간다 (2026-12-17 K2
     try {
       const line = async (x: number) => (await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_execute, quo_company) VALUES (?, ?, '가')", [pro, x])).insertId;
       const [a, b, other] = [await line(100), await line(200), await line(300)];
-      const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money) VALUES (?, ?, '300')", [pro, `${a},${b}`])).insertId;
+      const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_money) VALUES (?, '300')", [pro])).insertId;
+      await setPaymentLines(pay, [a, b], pool());
       const fp = async () => verOf(await getPayment(pay), PAYMENT_BODY);
       const v0 = await fp();
       await exec("UPDATE QUOTATION_LINE SET quo_execute = 999 WHERE num = ?", [other]);

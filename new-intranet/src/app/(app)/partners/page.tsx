@@ -1,5 +1,6 @@
 import { requireUser } from "@/lib/session";
-import { countPartners, getPartner, listPartners, PARTNER_SORT } from "@/lib/repo/masters";
+import { countPartners, getPartner, listPartners, PARTNER_SORT, PARTNER_VER } from "@/lib/repo/masters";
+import { verOf } from "@/lib/action";
 import { redirect } from "next/navigation";
 import { idOf, qs, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
@@ -45,7 +46,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
         <ActionForm action={savePartner} className="filters">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
-          {!edit && <Once />}
+          {edit ? <input type="hidden" name="_ver" value={verOf(edit, PARTNER_VER)} /> : <Once />}
           <label>업체명<input name="company" defaultValue={edit?.company ?? ""} required maxLength={100} /></label>
           <label>담당자<input name="contact_name" defaultValue={edit?.contact_name ?? ""} maxLength={100} size={12} /></label>
           <label>전화<input name="contact_phone" defaultValue={edit?.contact_phone ?? ""} maxLength={100} size={13} /></label>

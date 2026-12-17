@@ -288,11 +288,11 @@ describe("지급요청", () => {
   it("묶인 줄 실행가 합계: 지운 줄이 있으면 없음, 같은 번호는 한 번, 다른 프로젝트 줄은 안 셈 (K3-10)", async () => {
     const { linkedExecSum } = await import("@/lib/rules");
     const lines = [{ num: 1, pro_num: 7, quo_execute: 100 }, { num: 2, pro_num: 7, quo_execute: "250" }, { num: 3, pro_num: 8, quo_execute: 999 }];
-    expect(linkedExecSum({ pro_num: 7, quo_num: "1,2" }, lines)).toBe(350);
-    expect(linkedExecSum({ pro_num: 7, quo_num: "1,2,1" }, lines)).toBe(350);
-    expect(linkedExecSum({ pro_num: 7, quo_num: "1,4" }, lines)).toBeNull();
-    expect(linkedExecSum({ pro_num: 7, quo_num: "1,3" }, lines)).toBeNull();
-    expect(linkedExecSum({ pro_num: 7, quo_num: "" }, lines)).toBeNull();
+    expect(linkedExecSum({ pro_num: 7, line_nums: [1, 2] }, lines)).toBe(350);
+    expect(linkedExecSum({ pro_num: 7, line_nums: [1, 2, 1] }, lines)).toBe(350);
+    expect(linkedExecSum({ pro_num: 7, line_nums: [1, 4] }, lines)).toBeNull();
+    expect(linkedExecSum({ pro_num: 7, line_nums: [1, 3] }, lines)).toBeNull();
+    expect(linkedExecSum({ pro_num: 7, line_nums: [] }, lines)).toBeNull();
   });
 });
 
