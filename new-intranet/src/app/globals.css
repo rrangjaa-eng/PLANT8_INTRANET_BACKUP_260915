@@ -393,6 +393,13 @@ html[data-pop] .main { padding: 10px; }
   .pd-sign tr.who td { height: 26pt; border-bottom: 0; font-weight: 600; }
   .pd-sign tr.state td { border-top: 0; font-size: 8pt; color: #333; padding-top: 0; }
   .pd-info col.k { width: 15%; }
+  .pd-notes { list-style: none; margin: 0 0 8pt; padding: 5pt 7pt; border: 1.5pt solid #000; font-size: 9.5pt; }
+  .pd-notes li + li { margin-top: 2pt; }
+  .pd-notes b { margin-right: 4pt; padding: 0 3pt; border: 1pt solid #000; }
+  /* 저장 전 고침이 있으면(lib/unsaved) 인쇄 문서 대신 안내 한 줄만 찍는다: 저장된 값의 종이가 화면과 다르게 나가지 않게 */
+  .print-doc.print-unsaved { display: none; }
+  html[data-unsaved] .print-doc:not(.print-unsaved) { display: none !important; }
+  html[data-unsaved] .print-doc.print-unsaved { display: block; font-size: 12pt; font-weight: 700; }
   .pd-info tr.pay td:first-of-type { font-size: 14pt; font-weight: 700; }
   .pd-info tr.pay th:first-of-type { font-weight: 700; }
   .pd-info small { font-size: 9pt; color: #333; }

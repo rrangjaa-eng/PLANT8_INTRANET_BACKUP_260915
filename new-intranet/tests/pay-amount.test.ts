@@ -11,18 +11,18 @@ const saved = { exists: true, editable: true, payMoney: "1,100,000", expectedPay
 describe("requestAmounts", () => {
   it("새 요청서: 줄 실행가 합계에서 계산한다", () => {
     expect(requestAmounts({ exists: false, editable: true, payMoney: null, sumExec: 500000, expectedPay: 550000 }))
-      .toEqual({ stale: false, refill: false, supply: 500000, amount: undefined, pay: null });
+      .toEqual({ stale: false, changed: false, refill: false, supply: 500000, amount: undefined, pay: null });
   });
 
   it("저장한 뒤 줄이 그대로면 저장한 금액을 그대로 보여 준다", () => {
     expect(requestAmounts({ ...saved, fixed: { supply: 1000000, tax_amount: 100000, line_sum: 1000000 }, sumExec: 1000000, expectedPay: 1100000 }))
-      .toEqual({ stale: false, refill: false, supply: 1000000, amount: 100000, pay: 1_100_000 });
+      .toEqual({ stale: false, changed: false, refill: false, supply: 1000000, amount: 100000, pay: 1_100_000 });
   });
 
   it("반려 뒤 줄의 실행가를 고쳤으면 새 실행가로 다시 채운다 (옛 금액을 채우지 않는다)", () => {
     const r = requestAmounts({ ...saved, fixed: { supply: 1000000, tax_amount: 100000, line_sum: 1000000 }, sumExec: 800000, expectedPay: 880000 });
     // pay 가 null·amount 가 undefined 면 화면(TaxMoney)이 공급가와 세금 구분으로 세액·지급 금액을 계산해 채운다
-    expect(r).toEqual({ stale: true, refill: true, supply: 800000, amount: undefined, pay: null });
+    expect(r).toEqual({ stale: true, changed: true, refill: true, supply: 800000, amount: undefined, pay: null });
   });
 
   it("저장 글자는 서버 규칙으로 숫자로 읽어 넘긴다: 「원」「₩」·뒤 메모가 붙은 옛 글자도 읽는다 (K3-09)", () => {
@@ -40,7 +40,7 @@ describe("requestAmounts", () => {
 
   it("공급가를 일부러 다르게 적어 둔 요청서는 줄이 그대로면 다시 채우지 않는다", () => {
     const r = requestAmounts({ ...saved, payMoney: "990,000", fixed: { supply: 900000, tax_amount: 90000, line_sum: 1000000 }, sumExec: 1000000, expectedPay: 1100000 });
-    expect(r).toEqual({ stale: false, refill: false, supply: 900000, amount: 90000, pay: 990_000 });
+    expect(r).toEqual({ stale: false, changed: false, refill: false, supply: 900000, amount: 90000, pay: 990_000 });
   });
 
   it("줄 합계를 적어 두기 전에 저장한 요청서는 공급가와 견준다", () => {
@@ -54,9 +54,13 @@ describe("requestAmounts", () => {
     expect(requestAmounts({ ...saved, sumExec: 800000, expectedPay: 880000 })).toMatchObject({ refill: true, supply: 800000, pay: null });
   });
 
+  it("확정 값이 없는 옛 요청서는 금액이 달라도 줄이 「바뀜」인지는 모른다 (인쇄·화면 「실행가 바뀜」을 붙이지 않는다, 분야 X-01)", () => {
+    expect(requestAmounts({ ...saved, editable: false, sumExec: 800000, expectedPay: 880000 })).toMatchObject({ stale: true, changed: false, refill: false });
+  });
+
   it("고칠 수 없는 사람(결재자·승인된 뒤)에게는 저장된 금액을 그대로 보여 준다", () => {
     const r = requestAmounts({ ...saved, editable: false, fixed: { supply: 1000000, tax_amount: 100000, line_sum: 1000000 }, sumExec: 800000, expectedPay: 880000 });
-    expect(r).toEqual({ stale: true, refill: false, supply: 1000000, amount: 100000, pay: 1_100_000 });
+    expect(r).toEqual({ stale: true, changed: true, refill: false, supply: 1000000, amount: 100000, pay: 1_100_000 });
   });
 });
 

@@ -12,7 +12,7 @@ import { findForLedger, LEDGER_FIND_MAX, ledgerSig, listBasis, listLedger, type 
 import { projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { MoneyInput } from "@/components/AmountInput";
-import { PrintButton } from "@/components/PrintButton";
+import { PrintButton, PrintUnsaved } from "@/components/PrintButton";
 import { DelButton } from "@/components/DelButton";
 import { addLedger, removeLedger, saveLedgerAll } from "./actions";
 import { josa } from "@/lib/josa";
@@ -101,6 +101,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
         </table>
         <p className="lp-foot">시스템 금액은 인트라넷에 기록된 계산서 합계와 실행가, 회계 원장 금액은 관리팀이 입력한 값입니다.</p>
       </section>
+      <PrintUnsaved />
 
       <div className="head">
         <h1>회계 원장 대조표</h1>
