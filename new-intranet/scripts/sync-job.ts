@@ -19,6 +19,7 @@ import zlib from "node:zlib";
 import mysql from "mysql2/promise";
 import { pool, nowKst } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
+import { widenOldColumns } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
 import { fixImportedSigns } from "../src/lib/repo/payments";
 import { cateOffOrphanSql, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects } from "./syncMerge";
@@ -320,7 +321,8 @@ async function fullReplace(
     replaced = false;
     throw new Error("Cloud SQL에서 다른 작업이 진행 중입니다. 잠시 뒤 다시 실행하세요");
   }
-  await applyAppTables(log);
+  // 옛 표는 덤프의 원래 폭으로 돌아왔다. 새 표(app_*)는 그대로라 다시 만들 것은 없고, 넓혀 쓰는 옛 칸만 다시 맞춘다
+  await widenOldColumns(pool(), log);
   const source = norm((await readObject(a.bucket, a.latest)) || "");
   const target = norm(await fingerprint());
   if (source !== target) {

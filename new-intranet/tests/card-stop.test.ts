@@ -17,7 +17,7 @@ let useId = 0;
 beforeAll(async () => {
   try {
     await one("SELECT 1");
-    await applySchema((sql) => pool().query(sql));
+    await applySchema(pool());
     up = true;
   } catch {
     up = false;
