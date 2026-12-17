@@ -1,0 +1,65 @@
+/**
+ * 설명서 12-17판을 쓰다 찾은 화면 안내·동작 어긋남이 다시 생기지 않게 막는다.
+ * 1) 카드번호를 바꿀 때 승인이 끝난 프로젝트의 사용 내역은 예전 번호 그대로이고, 그 건수를 돌려준다(화면 안내·저장 문구가 이 건수를 알린다).
+ * 2) 페이먼트의 지급 금액은 「공급가 ± 세액」에서 나오는 값이라 화면에서 따로 고치는 칸이 아니다(서버 payAmountProblem 과 같은 셈).
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import fs from "node:fs";
+if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+
+import { exec, one, pool } from "@/lib/db";
+import { updateCard } from "@/lib/repo/masters";
+
+let up = false;
+beforeAll(async () => {
+  try {
+    await one("SELECT 1");
+    up = true;
+  } catch {
+    up = false;
+  }
+});
+const made = { pros: [] as number[], cards: [] as number[] };
+afterAll(async () => {
+  if (up) {
+    for (const p of made.pros) {
+      await exec("DELETE FROM CARD_USED WHERE event_num = ?", [p]);
+      await exec("DELETE FROM fone_project WHERE pro_num = ?", [p]);
+    }
+    for (const c of made.cards) await exec("DELETE FROM fone_card WHERE num = ?", [c]);
+  }
+  await pool().end();
+});
+
+describe("카드번호 바꾸기 (로컬 DB)", () => {
+  it("승인이 끝난 프로젝트의 사용 내역은 예전 번호로 두고 그 건수를 돌려준다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = async (admin: string) => {
+      const r = await exec("INSERT INTO fone_project (project_name, confirm_admin, confirm_ceo) VALUES ('__t_card', ?, 'N')", [admin]);
+      made.pros.push(r.insertId);
+      return r.insertId;
+    };
+    const open = await pro("N");
+    const done = await pro("Y");
+    const card = await exec("INSERT INTO fone_card (card_num, card_name) VALUES ('9901', '__t카드')");
+    made.cards.push(card.insertId);
+    for (const p of [open, done]) await exec("INSERT INTO CARD_USED (card_gbn, event_num, used_money) VALUES ('9901', ?, 1000)", [p]);
+
+    expect(await updateCard(card.insertId, "__t카드", "9902")).toEqual({ moved: 1, locked: 1 });
+    const gbn = async (p: number) => (await one<{ g: string }>("SELECT card_gbn g FROM CARD_USED WHERE event_num = ?", [p]))?.g;
+    expect(await gbn(open)).toBe("9902");
+    expect(await gbn(done)).toBe("9901");
+  });
+});
+
+describe("화면 안내가 서버 규칙과 같다", () => {
+  it("지급 금액 칸은 읽기 전용(자동 계산)이고 「직접 고칠 수 있음」 안내가 없다", () => {
+    const src = fs.readFileSync("src/components/TaxMoney.tsx", "utf8");
+    expect(src).toMatch(/name="pay_money"[^>]*readOnly/);
+    expect(src).not.toContain("직접 고칠 수 있음");
+    expect(fs.readFileSync("src/app/(app)/settings/page.tsx", "utf8")).not.toContain("계산된 금액을 손으로 고칠 수도");
+  });
+  it("보유 법인카드 화면 안내가 승인 끝난 내역은 그대로라고 알린다", () => {
+    expect(fs.readFileSync("src/app/(app)/cards/master/page.tsx", "utf8")).toContain("승인이 끝난 프로젝트의 내역은 예전 번호 그대로");
+  });
+});
