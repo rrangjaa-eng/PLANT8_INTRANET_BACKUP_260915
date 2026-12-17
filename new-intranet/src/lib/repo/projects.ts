@@ -14,7 +14,7 @@ import { invoiceRecord, invoiceTotalSql, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
 import { sameVer, verJoin, verOf } from "../ver";
-import { LINE_VER } from "./lines";
+import { LINE_BODY } from "./lines";
 
 
 export type Project = {
@@ -190,11 +190,24 @@ export async function projectTotals(f: ProjectFilter, m: Member, adminOnly: bool
   };
 }
 
-/** 프로젝트 내용 지문에 쓰는 칸 (두 사람이 같은 프로젝트를 고칠 때 덮어쓰기 막기) */
-export const PROJECT_VER = [
-  "client", "client_name", "team", "subteam", "project_quotation", "project_date", "project_place", "project_target", "project_name",
-  "po_gbn", "po_number", "description", "common_project", "invoice_money", "invoice_date", "confirm_admin", "confirm_ceo",
-];
+/**
+ * 프로젝트 저장(updateProject)이 바꾸는 칸 전부 — 한 목록 (2026-12-17 K2-03).
+ * 지문(PROJECT_VER·PROJECT_BODY)과 팀장 승인 풀기(CONTENT_COLS)가 여기서 만들어져, 저장 칸이 늘면 저절로 따라간다
+ * (예전엔 손으로 적은 지문 목록이 행사 종료일·계산서 합계를 빠뜨렸다).
+ */
+const UPDATE_COLS = [
+  "client", "client_kor", "client_name", "team", "subteam", "project_quotation", "project_place", "project_target", "project_name",
+  "po_gbn", "po_number", "description", "common_project",
+] as const satisfies readonly (keyof Project)[];
+const DATE_COLS = ["project_date", "project_edate"] as const satisfies readonly (keyof Project)[];
+/** 계산서 줄(updateInvoices)이 적는 칸 */
+const INVOICE_COLS = ["invoice_money", "invoice_date", "invoice_price"] as const satisfies readonly (keyof Project)[];
+export const PROJECT_SAVE_COLS: readonly string[] = [...UPDATE_COLS, ...DATE_COLS, ...INVOICE_COLS];
+/** client_kor 는 저장할 때마다 업체 목록의 지금 이름으로 다시 적혀 내용 변경으로 보지 않는다 (client 코드로 본다) */
+const DERIVED_COLS: readonly string[] = ["client_kor"];
+
+/** 프로젝트 내용 지문에 쓰는 칸 (두 사람이 같은 프로젝트를 고칠 때 덮어쓰기 막기): 저장 칸 전부 + 잠금을 정하는 승인 칸 */
+export const PROJECT_VER = [...PROJECT_SAVE_COLS.filter((k) => !DERIVED_COLS.includes(k)), "confirm_admin", "confirm_ceo"];
 
 /**
  * 결재자가 보고 승인하는 프로젝트 내용: 프로젝트 칸(승인 상태 칸은 뺌) + 견적 줄 전부(줄의 페이먼트 진행 상태는 뺌).
@@ -202,7 +215,6 @@ export const PROJECT_VER = [
  * 예전엔 팀장이 화면을 연 뒤 직원이 견적을 고쳐도, 아직 팀장 승인이 없던 때라 풀릴 승인이 없어 고친 견적이 그대로 승인됐다).
  */
 const PROJECT_BODY = PROJECT_VER.filter((k) => !k.startsWith("confirm_"));
-const LINE_BODY = ["num", "quo_expect", ...LINE_VER.filter((k) => k !== "pay_status")];
 export async function projectSeen(projects: ({ pro_num: number; expect_total?: number | string; execute_total?: number | string } & object)[], db: Db = pool()): Promise<Map<number, string>> {
   const out = new Map<number, string>();
   if (!projects.length) return out;
@@ -376,17 +388,13 @@ export async function updateProject(
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
     const code = listCode(cur?.project_name).code;
     const name = composeName(code, listCode(v.project_name).rest);
-    await exec(
-      `UPDATE fone_project SET client=?, client_kor=?, client_name=?, team=?, subteam=?, project_quotation=?,
-         project_place=?, project_target=?, project_name=?, po_gbn=?, po_number=?, description=?, common_project=?
-       WHERE pro_num = ?`,
-      [
-        v.client, v.client_kor, v.client_name, v.team, v.subteam, v.project_quotation,
-        v.project_place, v.project_target, name, v.po_gbn, v.po_number, v.description, v.common_project, proNum,
-      ],
-      c,
-    );
-    if (d) await exec("UPDATE fone_project SET project_date = ?, project_edate = ? WHERE pro_num = ?", [d.project_date, d.project_edate, proNum], c);
+    const set: Record<(typeof UPDATE_COLS)[number], unknown> = {
+      client: v.client, client_kor: v.client_kor, client_name: v.client_name, team: v.team, subteam: v.subteam, project_quotation: v.project_quotation,
+      project_place: v.project_place, project_target: v.project_target, project_name: name, po_gbn: v.po_gbn, po_number: v.po_number,
+      description: v.description, common_project: v.common_project,
+    };
+    await exec(`UPDATE fone_project SET ${UPDATE_COLS.map((k) => `${k}=?`).join(", ")} WHERE pro_num = ?`, [...UPDATE_COLS.map((k) => set[k]), proNum], c);
+    if (d) await exec(`UPDATE fone_project SET ${DATE_COLS.map((k) => `${k} = ?`).join(", ")} WHERE pro_num = ?`, [...DATE_COLS.map((k) => d[k]), proNum], c);
     const after = await getProject(proNum, c);
     await exec("UPDATE CARD_USED SET event_tit = ?, event_date = ? WHERE event_num = ?", [
       (after?.project_name ?? "").slice(0, 200),
@@ -401,12 +409,8 @@ export async function updateProject(
   });
 }
 
-/** 팀장이 승인할 때 보는 프로젝트 내용 칸 (계산서·승인 칸 빼고) */
-const CONTENT_COLS = [
-  // client_kor 는 저장할 때마다 업체 목록의 지금 이름으로 다시 적혀 내용 변경으로 보지 않는다 (client 코드로 본다)
-  "client", "client_name", "team", "subteam", "project_quotation", "project_place", "project_target", "project_name",
-  "po_gbn", "po_number", "description", "common_project", "project_date", "project_edate",
-] as const satisfies readonly (keyof Project)[];
+/** 바뀌면 팀장 승인을 푸는 내용 칸: 저장 칸에서 계산서(경영관리가 승인 뒤에도 고침)와 다시 적히는 칸을 뺀 것 */
+const CONTENT_COLS = [...UPDATE_COLS, ...DATE_COLS].filter((k) => !DERIVED_COLS.includes(k)) as (keyof Project)[];
 
 /**
  * 프로젝트 복사 (옛 get_project_copy): 내용과 견적 줄을 새 프로젝트로 복사한다.
@@ -443,7 +447,7 @@ export async function copyProject(src: Project, writer: string, at: string = now
 /** 계산서는 경영관리만. 세 칸을 계산서 규칙(lib/invoices.ts invoiceRecord) 그대로 적는다 */
 export async function updateInvoices(proNum: number, items: InvoiceItem[], db: Db = pool()) {
   const r = invoiceRecord(items);
-  await exec("UPDATE fone_project SET invoice_money = ?, invoice_date = ?, invoice_price = ? WHERE pro_num = ?", [r.invoice_money, r.invoice_date, r.invoice_price, proNum], db);
+  await exec(`UPDATE fone_project SET ${INVOICE_COLS.map((k) => `${k} = ?`).join(", ")} WHERE pro_num = ?`, [...INVOICE_COLS.map((k) => r[k]), proNum], db);
 }
 
 /** 프로젝트에 딸린 것의 수. db 를 주면 그 트랜잭션에서 FOR SHARE 로 센다(삭제 직전 다시 셀 때) */

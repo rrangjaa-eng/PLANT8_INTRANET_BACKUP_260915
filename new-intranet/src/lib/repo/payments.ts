@@ -6,7 +6,7 @@ import { leaderIdSql, memberSeesProjectSql, roleTeamSql, seeProjectWhere } from 
 import { firstQuoNumSql, groupPickProblem, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, parseQuoNums, quoNumHasSql, paymentActions, paymentDueEditable, paymentEditable, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { yes } from "../flags";
-import { setLineStatus, type Line } from "./lines";
+import { LINE_BODY, setLineStatus, type Line } from "./lines";
 import { logApproval, toFilterOptions, type FilterOptions } from "./projects";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
@@ -44,6 +44,8 @@ export type Payment = {
   body_account: string | null;
   body_amount: string | null;
   body_reason: string | null;
+  /** 묶인 견적 줄의 지금 내용 지문(BODY_LINES, K2-04) */
+  body_lines: string | null;
 };
 
 /**
@@ -62,8 +64,18 @@ const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now`;
 /** Payment.body_* : 결재자가 보는 내용 가운데 옛 표 밖에 둔 것. 칸 사이는 \u0001 로 잇는다(verOf 와 같은 구분 글자) */
 /** 따로 둔 페이먼트 내용(paymentTables 의 body). 페이먼트를 읽을 때 늘 함께 읽어 결재 지문에 넣는다 */
 const BODY_TABLES = PAYMENT_TABLES.filter((t) => t.body);
-const BODY_EXTRA = BODY_TABLES.map((t) =>
-  `(SELECT CONCAT_WS(CHAR(1), ${t.body!.cols.map((c) => `BX.${c}`).join(", ")}) FROM ${t.table} BX WHERE BX.pay_num = A.num) AS ${t.body!.as}`).join(",\n  ");
+/**
+ * 묶인 견적 줄의 지금 내용(lines.LINE_BODY) 지문 (2026-12-17 K2-04). 결재자가 본 뒤 가져오기 등으로 줄 실행가·업체가 바뀌면 승인을 받지 않는다.
+ * 줄 수가 많아도 잘리지 않게 줄마다 해시해 더한다(GROUP_CONCAT 은 길이 한도에서 잘린다). 빈 칸(NULL)은 빈 글자와 가른다.
+ */
+const LINE_FP = `CONCAT_WS(CHAR(1), ${LINE_BODY.map((c) => `COALESCE(BL.${c}, CHAR(2))`).join(", ")})`;
+const BODY_LINES = `(SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(${LINE_FP})), 0), ':', COALESCE(BIT_XOR(CAST(CONV(LEFT(SHA1(${LINE_FP}), 15), 16, 10) AS UNSIGNED)), 0))
+   FROM QUOTATION_LINE BL WHERE BL.pro_num = A.pro_num AND ${quoNumHasSql("BL.num", "A.quo_num")}) AS body_lines`;
+const BODY_EXTRA = [
+  ...BODY_TABLES.map((t) =>
+    `(SELECT CONCAT_WS(CHAR(1), ${t.body!.cols.map((c) => `BX.${c}`).join(", ")}) FROM ${t.table} BX WHERE BX.pay_num = A.num) AS ${t.body!.as}`),
+  BODY_LINES,
+].join(",\n  ");
 const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW}, ${BODY_EXTRA} FROM QUOTATION_PAYMENT A`;
 
 export const getPayment = (num: number, db: Db = pool()) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ?`, [num], db);
@@ -75,7 +87,7 @@ const lockPayment = (num: number, db: Db) => one<Payment>(`${PAYMENT_SELECT} WHE
  * 화면·인쇄에 보이는 지급 정보 전부다: 옛 표의 칸에 더해 따로 둔 받을 계좌(잘리지 않은 값)·공급가·세액·지급희망일 사유(body_*).
  * 페이먼트에 내용을 더 붙이면(새 app_payment_* 표) paymentTables.ts 에 body 로 적으면 여기에 저절로 들어간다 (tests/payment-body.test.ts 가 확인한다).
  */
-export const PAYMENT_BODY = ["pay_money", "tax", "pay_name", "pay_phone", "pay_date", "pay_account", "remark", "com_name", ...BODY_TABLES.map((t) => t.body!.as)];
+export const PAYMENT_BODY = ["pay_money", "tax", "pay_name", "pay_phone", "pay_date", "pay_account", "remark", "com_name", "quo_num", "body_lines", ...BODY_TABLES.map((t) => t.body!.as)];
 
 /** 지급요청서 저장 때 「그사이 남이 고쳤나」 지문에 쓰는 칸: 결재자가 보는 내용 전부 + 결재 상태 */
 export const PAYMENT_VER = [...PAYMENT_BODY, "PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"];

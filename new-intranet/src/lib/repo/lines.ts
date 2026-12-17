@@ -140,6 +140,11 @@ export async function updateLineCells(
 
 /** 줄 내용 지문에 쓰는 칸 (두 사람이 같은 줄을 고칠 때 덮어쓰기 막기) */
 export const LINE_VER = ["cate1_num", "cate1_name", "cate2_num", "cate2_name", "quo_price", "quo_soo", "quo_day", "quo_execute", "quo_company", "quo_remark", "pay_status"];
+/**
+ * 결재자가 보는 견적 줄 내용(줄의 페이먼트 진행 상태는 뺌). 프로젝트 승인 지문(projects.projectSeen)과
+ * 페이먼트 승인 지문(payments PAYMENT_BODY 의 body_lines)이 함께 쓴다 (2026-12-17 K2-04).
+ */
+export const LINE_BODY = ["num", "quo_expect", ...LINE_VER.filter((k) => k !== "pay_status")];
 
 export const deleteLine = (num: number, db: Db = pool()) => exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [num], db);
 
