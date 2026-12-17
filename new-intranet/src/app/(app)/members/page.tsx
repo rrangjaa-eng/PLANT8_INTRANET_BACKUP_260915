@@ -13,6 +13,7 @@ import { allSubteamsOf } from "@/lib/settingsRules";
 import { Flash } from "@/components/Flash";
 import { removeMember, saveMember } from "./actions";
 import { DelButton } from "@/components/DelButton";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "직원현황" };
@@ -56,7 +57,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       {showForm && (
         <div className="panel">
           <h2>{edit ? `${edit.neo_name} 수정` : "새 직원"}</h2>
-          <form action={saveMember} className="form">
+          <ActionForm action={saveMember} className="form">
             <input type="hidden" name="neo_no" value={edit?.neo_no ?? ""} />
             <input type="hidden" name="back" value={back} />
             {!edit && <Once />}
@@ -89,7 +90,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               <LeaderSave leaders={leaders} selfNo={edit?.neo_no ?? 0} />
               <a className="btn" href={back}>취소</a>
             </div>
-          </form>
+          </ActionForm>
         </div>
       )}
       <div className="tbl-wrap">
@@ -108,11 +109,11 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <td>{m.enter_date ? showStamp(String(m.enter_date)) : <span className="muted">없음</span>}</td>
                 <td className="row-actions">
                   <a className="btn mini" href={"/members" + qs({ ...keep, edit: m.neo_no })} aria-label={`${m.neo_name} 수정`}>수정</a>
-                  <form action={removeMember}>
+                  <ActionForm action={removeMember}>
                     <input type="hidden" name="neo_no" value={m.neo_no} />
                     <input type="hidden" name="back" value={back} />
                     <DelButton message={delMessage(m)} what={m.neo_name ?? m.neo_id} />
-                  </form>
+                  </ActionForm>
                 </td>
               </tr>
             ))}

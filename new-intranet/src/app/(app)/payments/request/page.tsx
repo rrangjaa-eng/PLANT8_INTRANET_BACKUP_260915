@@ -6,16 +6,16 @@ import { projectFor } from "@/lib/guards";
 import { idOf, withMsg } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { showDate, showDates, showStamp, toIso } from "@/lib/dates";
+import { DATE_RANGE, showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { groupPickProblem, LINE_STATUS, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
+import { groupPickProblem, isOpenLine, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, requestAmounts } from "@/lib/payAmount";
 import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
-import { accountComplete, partnerAccounts, paymentAccount, registeredAccountCheck, syncPartnerAccounts } from "@/lib/repo/accounts";
+import { accountComplete, partnerAccounts, paymentAccount, registeredAccountCheck } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
 import { execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
 import { partnersByCompany } from "@/lib/repo/masters";
@@ -33,6 +33,7 @@ import { getSettings } from "@/lib/settings";
 import { savePayDue, savePaymentAction } from "../actions";
 import { josa } from "@/lib/josa";
 import { ListLink } from "@/components/ListLink";
+import { ActionForm } from "@/components/ActionForm";
 import { yes } from "@/lib/flags";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
@@ -79,8 +80,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         if (lines.length === 1) redirect(withMsg(linesPage, `이 줄은 이미 다른 사람이 올린 페이먼트(P.NO ${made.num})가 있습니다.`, "error"));
         redirect(withMsg(linesPage, `고른 줄 가운데 이미 페이먼트(P.NO ${made.num})가 있는 줄이 있습니다. 그 줄을 빼고 다시 골라 주세요.`, "error"));
       }
-      const st = (l.pay_status ?? LINE_STATUS.registered).trim();
-      if (st !== LINE_STATUS.registered && st !== "페이먼트") redirect(withMsg(linesPage, `고른 줄 가운데 페이먼트로 올릴 수 없는 줄(${st})이 있습니다.`, "error"));
+      if (!isOpenLine(l)) redirect(withMsg(linesPage, `고른 줄 가운데 페이먼트로 올릴 수 없는 줄(${lineStatusOf(l)})이 있습니다.`, "error"));
     }
     const why = groupPickProblem(lines.map((l) => l.quo_company));
     if (why) redirect(withMsg(linesPage, why + (projectLocked(p) && lines.some((l) => !(l.quo_company ?? "").trim()) ? " 관리팀·대표 승인이 끝난 프로젝트라 줄을 고칠 수 없습니다." : ""), "error"));
@@ -92,7 +92,6 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 저장해 둔 요청서인데 줄의 업체가 그사이 바뀌었으면, 받을 곳도 새 업체 것으로 다시 고르게 한다
   const companyChanged = !!existing && paymentEditable(existing) && lineCompany.length === 1 && !!lineCompany[0] && lineCompany[0] !== (existing.com_name ?? "").trim();
   const payeeOf = companyChanged ? lineCompany[0] : company;
-  if (!existing || companyChanged) await syncPartnerAccounts();
   const partners = (!existing || companyChanged) && payeeOf ? await partnersByCompany(payeeOf) : [];
   const accs = await partnerAccounts(partners.map((x) => x.num));
   // 은행·계좌번호·예금주가 모두 있는 등록 업체만 지급받을 곳이 된다
@@ -236,7 +235,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {gap !== 0 && (
         <p className="pay-gap noprint" role="note"><span className="chip danger">실행가와 다름</span> 지급 금액 {won(printPay)} · 실행가 기준 {won(expectedPay)} · 차액 {signedAmount(gap)}</p>
       )}
-      <form action={savePaymentAction} className="panel form-grid">
+      <ActionForm action={savePaymentAction} className="panel form-grid">
         <input type="hidden" name="num" value={existing?.num ?? ""} />
         <input type="hidden" name="pro_num" value={p.pro_num} />
         {existing ? <input type="hidden" name="_ver" value={verOf(existing, PAYMENT_VER)} /> : <Once />}
@@ -265,7 +264,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
             )}
           </div>
         )}
-      </form>
+      </ActionForm>
 
       {existing && (
         <div className="panel">
@@ -282,12 +281,12 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           <div className="row-actions noprint">
             <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueDefault={adminTeam ? due || toIso(existing.pay_date) : undefined} dueSaved={!!due} />
             {paymentDueEditable(me, existing) && !paymentActions(me, existing).includes("adminApprove") && (
-              <form action={savePayDue} className="due-edit">
+              <ActionForm action={savePayDue} className="due-edit">
                 <input type="hidden" name="num" value={existing.num} />
                 <input type="hidden" name="back" value={back} />
-                <label>지급예정일 <input type="date" name="due_date" defaultValue={due} min="1990-01-01" max="2100-12-31" /></label>
+                <label>지급예정일 <input type="date" name="due_date" defaultValue={due} {...DATE_RANGE} /></label>
                 <button className="btn small" type="submit">지급예정일 저장</button>
-              </form>
+              </ActionForm>
             )}
           </div>
           {log.length > 0 && (

@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { withoutFlash } from "@/lib/flashParams";
 
 const KEY = "p8list:";
 /** 보던 검색 조건·쪽을 기억하는 목록 (FormKeeper가 목록 화면을 열 때마다 주소를 적어 둔다) */
@@ -8,10 +9,7 @@ export const LISTS = ["/projects", "/payments", "/cards"];
 
 export function rememberList(pathname: string, query: string) {
   if (!LISTS.includes(pathname)) return;
-  const q = new URLSearchParams(query);
-  q.delete("msg");
-  q.delete("error");
-  const s = q.toString();
+  const s = withoutFlash(query);
   try {
     sessionStorage.setItem(KEY + pathname, pathname + (s ? `?${s}` : ""));
   } catch {

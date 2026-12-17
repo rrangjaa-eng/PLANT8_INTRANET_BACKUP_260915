@@ -64,5 +64,5 @@ export const sqlDate = (col: string) => {
   // 날짜 꼴일 때만 읽는다. 빈 칸·잘못 적힌 날짜를 DB 종류·설정에 따라 0000-00-00 으로 읽어 맨 앞에 오는 일이 없게 한다
   return `CASE WHEN ${d} REGEXP '^[0-9]{4}\\\\.[0-9]{1,2}\\\\.[0-9]{1,2}$' THEN STR_TO_DATE(${d}, '%Y.%m.%d') END`;
 };
-/** "1,650,000" 같은 글자 금액을 숫자로. 처음 나오는 숫자 덩어리만 읽는다 (money.toInt 와 같은 규칙) */
-export const sqlMoney = (col: string) => `CAST(REGEXP_SUBSTR(REPLACE(REPLACE(COALESCE(${col}, ''), ',', ''), ' ', ''), '-?[0-9]+') AS SIGNED)`;
+/** 글자 금액을 숫자로 (규칙은 money.ts 의 storedAmount 와 한 곳) */
+export { sqlMoney } from "./money";

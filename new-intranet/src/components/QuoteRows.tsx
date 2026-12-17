@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { CategoryPicker } from "./CategoryPicker";
 import { AmountFields } from "./AmountFields";
+import { NEW_LINE_MAX } from "@/lib/rules";
 
 type C1 = { cate_num: number; cate_title: string };
 type C2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string };
@@ -30,7 +31,7 @@ export function QuoteRows({ cate1, cate2 }: { cate1: C1[]; cate2: C2[] }) {
       </div>
       <div className="inline">
         <button className="btn primary" type="submit">적은 줄 모두 등록</button>
-        <button type="button" className="btn" onClick={() => setN((x) => Math.min(30, x + 5))}>줄 5개 더</button>
+        <button type="button" className="btn" onClick={() => setN((x) => Math.min(NEW_LINE_MAX, x + 5))}>줄 5개 더</button>
         <small className="muted">대분류와 단가를 적은 줄만 등록됩니다. 수량·일수를 비우면 1로 봅니다.</small>
       </div>
     </>

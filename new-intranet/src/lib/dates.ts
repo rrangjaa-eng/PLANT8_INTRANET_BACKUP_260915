@@ -4,12 +4,19 @@
  */
 export type Ymd = { y: number; m: number; d: number };
 
+/** 받아들이는 해의 범위. 날짜 읽기·달력 칸·연도 고르기·설정이 모두 이 범위를 쓴다 */
+export const YEAR_MIN = 1990;
+export const YEAR_MAX = 2100;
+export const yearInRange = (y: number) => Number.isInteger(y) && y >= YEAR_MIN && y <= YEAR_MAX;
+/** 달력 칸(type=date)의 min·max: <input type="date" {...DATE_RANGE} /> */
+export const DATE_RANGE = { min: `${YEAR_MIN}-01-01`, max: `${YEAR_MAX}-12-31` } as const;
+
 /** "2026.4.6" · "2026-04-06" · "2026/04/06" → 실제로 있는 날짜만 */
 export function parseYmd(v: string | null | undefined): Ymd | null {
   const m = String(v ?? "").trim().match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})$/);
   if (!m) return null;
   const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
-  if (y < 1990 || y > 2100 || mo < 1 || mo > 12 || d < 1) return null;
+  if (!yearInRange(y) || mo < 1 || mo > 12 || d < 1) return null;
   const last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
   if (d > last) return null;
   return { y, m: mo, d };
@@ -57,6 +64,26 @@ export const showDate = (v: string | null | undefined) => showStamp(v, false);
 /** 글 안의 날짜를 모두 점 표기로: "2026-04-06-2026-04-07" · "2026.4.6" → "2026.04.06-2026.04.07" (행사일처럼 기간이 섞인 칸) */
 export const showDates = (v: string | null | undefined) =>
   String(v ?? "").replace(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/g, (_, y, m, d) => stamp(y, m, d));
+
+/* ───── 프로젝트 행사일 ───── */
+
+/**
+ * 프로젝트 행사일 글자(fone_project.project_date, 옛 표라 칸 하나)를 시작일·끝일로 나눈다. 행사일을 읽는 곳은 모두 이 함수를 쓴다.
+ * "2026.05.01 - 2026.05.03" · "2026-05-01~2026-05-03" → { start, end }. 기간이 아니면 글자 전체가 start, end 는 빈칸.
+ */
+export function splitProjectDate(v: string | null | undefined): { start: string; end: string } {
+  const t = String(v ?? "").trim();
+  const m = t.match(/^(\d{4}[./-]\d{1,2}[./-]\d{1,2})\s*[-~]\s*(\d{4}[./-]\d{1,2}[./-]\d{1,2})$/);
+  if (m) return { start: m[1], end: m[2] };
+  return { start: t, end: "" };
+}
+/** 화면에 보일 행사일 줄: 기간이면 ["2026.05.01-", "2026.05.03"], 아니면 한 줄 */
+export function projectDateLines(v: string | null | undefined): string[] {
+  const { start, end } = splitProjectDate(v);
+  return end ? [`${showDates(start)}-`, showDates(end)] : [showDates(start)];
+}
+/** 법인카드 표에 복사해 두는 행사일: 시작일 10자 (옛 자료와 같은 형식, 칸이 CHAR(10)) */
+export const eventDateOf = (projectDate: string | null | undefined) => toDot(splitProjectDate(projectDate).start);
 
 /* ───── 지금 시각(대한민국 시간) — 한 곳에서만 계산한다 ───── */
 

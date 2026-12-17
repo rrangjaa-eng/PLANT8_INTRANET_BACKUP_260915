@@ -4,14 +4,16 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, withMsg } from "@/lib/form";
 import { firstTime, reply, run, verOf, type Reply } from "@/lib/action";
-import { one, tx, type Db } from "@/lib/db";
-import { canFixCompany, LINE_STATUS, lineEditable, projectLocked } from "@/lib/rules";
+import { tx, type Db } from "@/lib/db";
+import { isCardLine, lineEditable, NEW_LINE_MAX, projectLocked } from "@/lib/rules";
 import { isMgmt } from "@/lib/roles";
 import { getCardUse } from "@/lib/repo/cards";
-import { deleteLine, fixLineCompany, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput } from "@/lib/repo/lines";
+import { deleteLine, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput } from "@/lib/repo/lines";
 import { paymentForLine } from "@/lib/repo/payments";
+import { fixLineCompany, lockLineForEdit } from "@/lib/repo/lineLock";
 import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/projects";
-import { CATE1_ETC, CATE2_ETC, CATE2_NONE, findCate2ByName, listCate1, stoppedCateNote } from "@/lib/repo/masters";
+import { CATE1_ETC, CATE2_NONE, isFreeCate2 } from "@/lib/cateRules";
+import { findCate2ByName, listCate1, stoppedCateNote } from "@/lib/repo/masters";
 import { audit } from "@/lib/audit";
 import { MAX_LINE } from "@/lib/money";
 
@@ -62,6 +64,7 @@ export async function addQuoteLines(fd: FormData) {
     if (projectLocked(p)) throw new FormError("관리팀·대표 승인이 끝난 프로젝트는 견적을 바꿀 수 없습니다.");
     const c1 = all(fd, "cate1"), c2 = all(fd, "cate2"), t1 = all(fd, "cate1_text"), t2 = all(fd, "cate2_text");
     const price = all(fd, "price"), qty = all(fd, "qty"), days = all(fd, "days"), remark = all(fd, "remark");
+    if (c1.length > NEW_LINE_MAX) throw new FormError(`견적 줄은 한 번에 ${NEW_LINE_MAX}줄까지 등록할 수 있습니다.`);
     const list: LineInput[] = [];
     c1.forEach((c, i) => {
       // 아무것도 적지 않은 줄은 건너뛴다 (수량·일수의 기본값 1은 적은 것으로 치지 않는다)
@@ -103,7 +106,6 @@ async function boundNote(proNum: number, nums: number[]): Promise<string> {
   return ` 이 줄이 묶인 페이먼트(P.NO ${[...hit].join(", ")})를 열면 금액 칸이 새 실행가로 다시 채워집니다. 확인하고 저장(승인요청)해야 요청 금액이 바뀝니다.`;
 }
 
-const FREE2 = [0, CATE2_ETC, CATE2_NONE];
 
 /** 새 줄 하나에 적은 값 (페이먼트 표 안의 새 줄). 소분류는 한 칸: 그 대분류의 소분류 이름과 같으면 그 소분류, 아니면 직접 적은 이름 */
 type RawNew = { cate1: unknown; cate1_text: unknown; cate2_text: unknown; price: unknown; qty: unknown; days: unknown; execute: unknown; company: unknown; remark: unknown };
@@ -195,7 +197,7 @@ async function readCate(line: Line, raw: RawCells, where: string): Promise<Chang
   if (hit) return { cate1, cate2: hit.NUM, cate1_text: "", cate2_text: "" };
   // 직접 적은 소분류: 원래 '기타'(107)로 적혀 있던 줄은 그 번호를 그대로 둔다
   const cur2 = Number(line.cate2_num ?? 0);
-  return { cate1, cate2: cate1 === Number(line.cate1_num ?? 0) && FREE2.includes(cur2) && cur2 ? cur2 : CATE2_NONE, cate1_text: "", cate2_text: t2 };
+  return { cate1, cate2: cate1 === Number(line.cate1_num ?? 0) && isFreeCate2(cur2) && cur2 ? cur2 : CATE2_NONE, cate1_text: "", cate2_text: t2 };
 }
 
 /** 표의 한 줄에 적은 값을 검사해 읽는다. DB 내용과 같으면 null (저장할 것이 없다) */
@@ -215,21 +217,6 @@ async function readRow(line: Line, raw: RawCells): Promise<Change | null> {
 }
 
 /** 바뀐 줄을 저장한다. 분류를 건드리지 않은 줄은 분류 칸을 그대로 둔다 */
-/**
- * 쓰기 직전에 줄을 잠그고 다시 본다: 화면에서 확인한 뒤 잠그기 전 사이에 페이먼트가 올라가거나 다른 사람이 고쳤으면 멈춘다.
- * 페이먼트 등록도 같은 줄을 FOR UPDATE로 잠그므로 둘 중 하나만 먼저 끝난다.
- */
-async function relockLine(line: Line, p: Parameters<typeof lineEditable>[1], c: Db, opts: { forDelete?: boolean; orphanCard?: boolean } = {}) {
-  const now = await one<Line>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
-  if (!now || now.pro_num !== line.pro_num) throw new FormError("그사이 지워진 줄입니다. 화면을 새로 불러와 확인해 주세요.");
-  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) throw new FormError("그사이 다른 사람이 줄을 고쳤습니다. 화면을 새로 불러와 확인해 주세요.");
-  if (!opts.orphanCard && !lineEditable(now, p)) throw new FormError("그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
-  if (opts.forDelete) {
-    const pay = await paymentForLine(line.pro_num, line.num, c);
-    if (pay) throw new FormError(`그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.`);
-  }
-}
-
 async function writeRow(ch: Change, writer: string, db?: Db) {
   if (ch.cat) await updateLine(ch.line.num, { ...ch.cat, ...ch.v }, writer, db);
   else await updateLineCells(ch.line.num, ch.v, writer, db);
@@ -267,7 +254,7 @@ export async function saveLinesBulk(fd: FormData) {
     const ndays = all(fd, "n_days"), nexe = all(fd, "n_execute"), nco = all(fd, "n_company"), nrm = all(fd, "n_remark");
     if ([nt1, nt2, nprice, nqty, ndays, nexe, nco, nrm].some((a) => a.length !== nc1.length))
       throw new FormError("새 줄의 입력 칸이 어긋났습니다. 화면을 새로 불러온 뒤 다시 등록해 주세요.");
-    if (nc1.length > 30) throw new FormError("새 줄은 한 번에 30줄까지 등록할 수 있습니다.");
+    if (nc1.length > NEW_LINE_MAX) throw new FormError(`새 줄은 한 번에 ${NEW_LINE_MAX}줄까지 등록할 수 있습니다.`);
     const fresh: LineInput[] = [];
     for (let i = 0; i < nc1.length; i++) {
       const raw = { cate1: nc1[i], cate1_text: nt1[i], cate2_text: nt2[i], price: nprice[i], qty: nqty[i], days: ndays[i], execute: nexe[i], company: nco[i], remark: nrm[i] };
@@ -278,7 +265,7 @@ export async function saveLinesBulk(fd: FormData) {
     if (fresh.length && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const { ids, reopened } = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
-      for (const ch of changes) await relockLine(ch.line, p, c);
+      for (const ch of changes) await lockLineForEdit(ch.line, p, c);
       for (const ch of changes) await writeRow(ch, me.neo_id, c);
       const out: number[] = [];
       for (const v of fresh) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
@@ -314,7 +301,7 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
       return { ok: false, msg: "이 화면을 연 뒤에 다른 사람이 이 줄을 고쳤습니다. 확인하고 「수정」을 한 번 더 누르면 내 내용으로 저장됩니다.", ver: now };
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
-      await relockLine(line, p, c);
+      await lockLineForEdit(line, p, c);
       await writeRow(ch, me.neo_id, c);
       return reopenLeaderReview(p.pro_num, me, "견적 줄 수정", c);
     });
@@ -335,9 +322,7 @@ export async function fixCompany(fd: FormData) {
     const company = checkLen(String(fd.get("company") ?? "").trim(), 45, "업체명");
     if (!company) throw new FormError("업체명을 적어 주세요.");
     if (company === (line.quo_company ?? "").trim()) redirect(withMsg(back, "바뀐 내용이 없습니다."));
-    if (!canFixCompany(me, line, p) || (await paymentForLine(p.pro_num, line.num)))
-      throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 페이먼트를 올리지 않은 줄에서만 경영관리가 고칠 수 있습니다.");
-    if (!(await fixLineCompany(line.num, String(fd.get("was") ?? ""), company, me.neo_id))) redirect(withMsg(back, "그사이 다른 사람이 업체명을 고쳤습니다. 화면을 새로 불러왔습니다."));
+    if ((await fixLineCompany(me, p.pro_num, line.num, String(fd.get("was") ?? ""), company)) === "changed") redirect(withMsg(back, "그사이 다른 사람이 업체명을 고쳤습니다. 화면을 새로 불러왔습니다."));
     await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line, after: await getLine(line.num), note: "승인이 끝난 프로젝트의 업체명만 고침" });
     redirect(withMsg(back, "업체명을 저장했습니다."));
   }, "/projects");
@@ -351,14 +336,14 @@ export async function removeLine(fd: FormData) {
     const line = await getLine(num(fd, "num"));
     if (!line || line.pro_num !== p.pro_num) redirect(withMsg(back, "이미 삭제된 줄입니다."));
     // 법카사용 줄은 법인카드 사용 내역과 함께 지운다(removeCardUse). 여기서는 사용 내역이 없어진 옛 줄만 경영관리가 지운다.
-    const orphanCard = (line.pay_status ?? "").trim() === LINE_STATUS.card && isMgmt(me) && !projectLocked(p) && !(line.card_num && (await getCardUse(line.card_num)));
+    const orphanCard = isCardLine(line) && isMgmt(me) && !projectLocked(p) && !(line.card_num && (await getCardUse(line.card_num)));
     if (!orphanCard && !lineEditable(line, p)) throw new FormError("페이먼트 결재가 진행 중이거나 승인된 줄은 지울 수 없습니다.");
     // 반려된 지급요청에 묶인 줄을 지우면 지급요청이 없는 줄을 가리키게 된다
     const pay = await paymentForLine(p.pro_num, line.num);
     if (pay) throw new FormError(`페이먼트(P.NO ${pay.num})에 묶인 줄입니다. 페이먼트를 먼저 지워 주세요.`);
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
-      await relockLine(line, p, c, { forDelete: true, orphanCard });
+      await lockLineForEdit(line, p, c, { forDelete: true, orphanCard });
       await deleteLine(line.num, c);
       return reopenLeaderReview(p.pro_num, me, "견적 줄 삭제", c);
     });

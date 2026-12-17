@@ -1,3 +1,4 @@
+import { invoiceItems } from "@/lib/invoices";
 import Link from "next/link";
 import { requireMgmt } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
@@ -5,16 +6,17 @@ import { signedAmount, won } from "@/lib/money";
 import { kstTodayDot, kstYear, showDates } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { ledgerCalc, salesByBasis, yearOfDate, type LedgerCalc } from "@/lib/carryRules";
+import { baseYearOf, ledgerCalc, salesByBasis, type LedgerCalc } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { findForLedger, LEDGER_FIND_MAX, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
-import { parseInvoices, projectYears } from "@/lib/repo/projects";
+import { projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { MoneyInput } from "@/components/MoneyInput";
 import { PrintButton } from "@/components/PrintButton";
 import { DelButton } from "@/components/DelButton";
 import { addLedger, removeLedger, saveLedgerAll } from "./actions";
 import { josa } from "@/lib/josa";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "회계 원장 대조표" };
@@ -25,9 +27,9 @@ const calcOf = (r: LedgerRow, year: number): LedgerCalc =>
   ledgerCalc({
     year,
     projYear: r.proj_year === null ? null : Number(r.proj_year),
-    eventYear: yearOfDate(r.project_edate),
+    eventYear: baseYearOf(r.project_edate, r.project_name),
     carried: r.carry_year !== null,
-    invoices: parseInvoices(r),
+    invoices: invoiceItems(r),
     invoiceTotal: Number(r.invoice_price ?? 0),
     execute: Number(r.execute_total ?? 0),
     sales: r.sales === null ? null : Number(r.sales),
@@ -143,11 +145,11 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                         <td><MoneyInput name="cost" form={id} allowNegative size={13} aria-label={`${rest} 회계 원장 비용`} /></td>
                         <td><input name="memo" form={id} maxLength={300} size={16} aria-label={`${rest} 비용 메모`} /></td>
                         <td>
-                          <form id={id} action={addLedger}>
+                          <ActionForm id={id} action={addLedger}>
                             <input type="hidden" name="year" value={year} />
                             <input type="hidden" name="pro_num" value={r.pro_num} />
                             <button className="btn mini primary" type="submit">넣기</button>
-                          </form>
+                          </ActionForm>
                         </td>
                       </tr>
                     );
@@ -162,10 +164,10 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
       )}
 
       {canEdit && (
-        <form id="ledger-all" action={saveLedgerAll}>
+        <ActionForm id="ledger-all" action={saveLedgerAll}>
           <input type="hidden" name="year" value={year} />
           <input type="hidden" name="back" value={back} />
-        </form>
+        </ActionForm>
       )}
       <p className="muted">{lines.length.toLocaleString()}건 · 관리팀이 회계 원장 금액을 적은 프로젝트만 나옵니다. 차이 = 회계 원장 − 시스템.</p>
       <div className="tbl-wrap">
@@ -188,12 +190,12 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                   {canEdit ? (
                     <div className="memo-row">
                       <input name={`memo_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.memo} maxLength={300} placeholder="비용 차이 메모" aria-label={`${l.rest} 비용 메모`} />
-                      <form action={removeLedger}>
+                      <ActionForm action={removeLedger}>
                         <input type="hidden" name="year" value={year} />
                         <input type="hidden" name="pro_num" value={l.r.pro_num} />
                         <input type="hidden" name="back" value={back} />
                         <DelButton message={`「${l.rest}」${josa(String(l.rest), "을를")} ${year}년 대조표에서 빼시겠습니까?\n적어 둔 회계 원장 금액만 지워지고 프로젝트 기록은 그대로입니다.`} />
-                      </form>
+                      </ActionForm>
                     </div>
                   ) : l.r.memo ? <span className="sub">비용 메모: {l.r.memo}</span> : null}
                 </td>
@@ -214,13 +216,13 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
 
 /** 두 기준 매출 탭: 그 해 매출을 행사일 기준과 계산서 발행일 기준으로 나란히 보여 준다. 읽기만 한다 */
 async function BasisTab({ year, years, tabs, q }: { year: number; years: string[]; tabs: React.ReactNode; q: Record<string, string> }) {
-  const basisRows = await listBasis(year);
+  const basisRows = await listBasis();
   const basis = salesByBasis(year, basisRows.map((r) => ({
     pro_num: r.pro_num,
     name: r.project_name,
     projYear: r.proj_year === null ? null : Number(r.proj_year),
-    eventYear: yearOfDate(r.project_edate),
-    invoices: parseInvoices(r),
+    eventYear: baseYearOf(r.project_edate, r.project_name),
+    invoices: invoiceItems(r),
     invoiceTotal: Number(r.invoice_price ?? 0),
   })));
   const basisDiff = basis.issue - basis.event;

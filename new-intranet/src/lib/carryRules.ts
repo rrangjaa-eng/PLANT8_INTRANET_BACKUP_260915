@@ -13,7 +13,8 @@ export const CARRY_FROM = 2026;
 
 import { leadingAmount, signedAmount } from "./money";
 import { splitCode } from "./projectCode";
-export { leadingAmount };
+import { yearInRange } from "./dates";
+
 
 export type RawInvoice = { money: string; date: string };
 export type Invoice = { amount: number; date: string; year: number | null };
@@ -32,7 +33,7 @@ export function yearOfDate(v: string | null | undefined): number | null {
   const m = String(v ?? "").trim().match(/^(\d{4})[./-]\d{1,2}[./-]\d{1,2}/);
   if (!m) return null;
   const y = Number(m[1]);
-  return y >= 1990 && y <= 2100 ? y : null;
+  return yearInRange(y) ? y : null;
 }
 
 /**
@@ -45,6 +46,13 @@ export function baseYearOf(edate: string | null | undefined, name: string | null
   const { code } = splitCode(name);
   return code ? 2000 + Number(code.slice(0, 2)) : null;
 }
+
+/** 이월할 수 있는 해인가: 이월은 CARRY_FROM 해의 프로젝트부터 쓴다 (이월 단추·이월 확정·이월 후보 화면이 함께 쓴다) */
+export const carryAllowed = (year: number | null | undefined): year is number => !!year && year >= CARRY_FROM;
+
+/** 이월 되돌리기: 두 해 이상 넘긴 프로젝트는 한 해씩 되돌린다. null 이면 이월을 지운다(행사한 해로 돌아감) */
+export const carryUndoTo = (toYear: number, eventYear: number | null): number | null =>
+  eventYear && toYear - 1 > eventYear ? toYear - 1 : null;
 
 export const toInvoices = (raw: RawInvoice[]): Invoice[] =>
   raw.map((r) => ({ amount: leadingAmount(r.money), date: r.date.trim(), year: yearOfDate(r.date) })).filter((i) => i.amount !== 0);

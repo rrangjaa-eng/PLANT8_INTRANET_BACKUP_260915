@@ -2,6 +2,7 @@ import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import type { Member } from "../roles";
 import { yearSql } from "./extraTables";
 import { looseOf, looseSql } from "../sort";
+import { hasInvoiceSql } from "../invoices";
 
 /**
  * 회계 원장 대조표.
@@ -42,16 +43,15 @@ export async function listLedger(year: number, search = ""): Promise<LedgerRow[]
 export type BasisRow = Pick<LedgerRow, "pro_num" | "project_name" | "project_edate" | "invoice_money" | "invoice_date" | "invoice_price" | "proj_year">;
 
 /**
- * 두 기준 매출 합계에 필요한 프로젝트: 그 해 프로젝트(이월 반영)이거나, 계산서 발행일에 그 해가 적혀 있거나, 행사가 그 해인 프로젝트.
- * 계산서가 한 줄도 없는 프로젝트는 뺀다. 읽기만 한다.
+ * 두 기준 매출 합계에 쓸 프로젝트: 계산서가 하나라도 있는 프로젝트 전부. 읽기만 한다.
+ * 어느 해 매출인지(프로젝트의 해·발행일의 해)는 carryRules.salesByBasis 가 날짜를 읽어 한 규칙으로 가른다.
+ * (예전에는 SQL 에서 발행일 글자에 해 숫자가 들어 있는지(LIKE '%2026%')로 먼저 걸러, 해를 정하는 규칙이 두 벌이었다. 2026-12-17 G3-03)
  */
-export async function listBasis(year: number): Promise<BasisRow[]> {
+export async function listBasis(): Promise<BasisRow[]> {
   return rows<BasisRow>(
     `SELECT p.pro_num, p.project_name, p.project_edate, p.invoice_money, p.invoice_date, p.invoice_price, ${yearSql("p.")} AS proj_year
      FROM fone_project p
-     WHERE (COALESCE(p.invoice_price, 0) <> 0 OR COALESCE(p.invoice_money, '') NOT IN ('', '[]'))
-       AND (${yearSql("p.")} = ? OR p.invoice_date LIKE ? OR YEAR(p.project_edate) = ?)`,
-    [year, `%${year}%`, year],
+     WHERE ${hasInvoiceSql("p.")}`,
   );
 }
 

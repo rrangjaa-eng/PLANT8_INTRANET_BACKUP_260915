@@ -3,7 +3,7 @@ import { PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { isAdminTeam, isCeo, isMgmt, roleOf, roleTeam, type Member } from "../roles";
 import { leaderIdSql, roleTeamSql, seeProjectWhere } from "../roleSql";
-import { groupPickProblem, LINE_STATUS, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
+import { cardLineSql, groupPickProblem, isOpenLine, LINE_STATUS, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
 import { setLineStatus, type Line } from "./lines";
@@ -335,8 +335,7 @@ export async function savePayment(opts: {
       id = existing.num;
     } else {
       for (const l of lines) {
-        const st = (l.pay_status ?? LINE_STATUS.registered).trim();
-        if (st !== LINE_STATUS.registered && st !== "페이먼트") throw new FormError(`${l.num}번 줄은 이미 페이먼트 결재 중입니다(${st}). 실행가·페이먼트 등록 화면에서 다시 확인해 주세요.`);
+        if (!isOpenLine(l)) throw new FormError(`${l.num}번 줄은 이미 페이먼트 결재 중입니다(${lineStatusOf(l)}). 실행가·페이먼트 등록 화면에서 다시 확인해 주세요.`);
         const dup = await paymentForLine(proNum, l.num, c);
         if (dup) throw new FormError(`${l.num}번 줄은 이미 페이먼트(P.NO ${dup.num})가 있습니다.`);
       }
@@ -458,8 +457,8 @@ export async function deletePayment(num: number, actor: Member): Promise<Payment
     const nums = parseQuoNums(p.quo_num);
     if (nums.length)
       await exec(
-        `UPDATE QUOTATION_LINE SET pay_status = ? WHERE pro_num = ? AND num IN (${inList(nums)}) AND (pay_status IS NULL OR pay_status <> ?)`,
-        [LINE_STATUS.registered, p.pro_num, ...nums, LINE_STATUS.card],
+        `UPDATE QUOTATION_LINE SET pay_status = ? WHERE pro_num = ? AND num IN (${inList(nums)}) AND NOT ${cardLineSql()}`,
+        [LINE_STATUS.registered, p.pro_num, ...nums],
         c,
       );
     await logApproval("payment", p.num, p.pro_num, "delete", actor, "", c);

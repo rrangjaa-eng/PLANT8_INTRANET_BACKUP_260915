@@ -3,6 +3,8 @@ import { josa } from "../josa";
 import { FormError } from "../form";
 import { yesSql } from "../flags";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
+import { lineOpenSql } from "../rules";
+import { CATE1_ETC, isFreeCate2 } from "../cateRules";
 
 /**
  * 잠긴 프로젝트(rules.projectLocked: 관리팀 또는 대표 승인)인지 보는 SQL 조각. key 는 프로젝트 번호 칸.
@@ -134,9 +136,8 @@ export async function updatePartner(num: number, v: PartnerInput): Promise<{ mov
     if (!old || !neo || old === neo) return none;
     const same = await one<{ n: number }>("SELECT COUNT(*) n FROM fone_partners WHERE TRIM(company) = ? AND num <> ?", [old, num], c);
     if (Number(same?.n ?? 0) > 0) return none;
-    // 페이먼트를 아직 쓰지 않은 줄만 (잠긴 프로젝트의 줄은 renameCopies 가 그대로 둔다. 그 줄은 경영관리가 페이먼트 화면에서 업체명을 고친다)
-    return renameCopies(old, neo, [{ table: "QUOTATION_LINE", col: "quo_company", pro: "pro_num",
-      where: "(QUOTATION_LINE.pay_status IS NULL OR QUOTATION_LINE.pay_status IN ('페이먼트등록','페이먼트'))" }], c);
+    // 페이먼트를 아직 쓰지 않은 줄만(줄 상태 규칙 lineOpenSql). 잠긴 프로젝트의 줄은 renameCopies 가 그대로 둔다. 그 줄은 경영관리가 페이먼트 화면에서 업체명을 고친다
+    return renameCopies(old, neo, [{ table: "QUOTATION_LINE", col: "quo_company", pro: "pro_num", where: lineOpenSql("QUOTATION_LINE.") }], c);
   });
 }
 export const partnerLineCount = async (company: string) =>
@@ -222,13 +223,6 @@ export const deleteCard = (num: number) =>
 export type Cate1 = { cate_num: number; cate_title: string; stopped: number };
 export type Cate2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string; SUBCATE_ALIGN: number | null; stopped: number };
 
-/** 대분류 '기타' — 대·소분류 이름을 직접 적는다 */
-export const CATE1_ETC = 43;
-/** 소분류 '기타' — 소분류 이름을 직접 적는다 */
-export const CATE2_ETC = 107;
-/** 소분류 미선택 */
-export const CATE2_NONE = 1000;
-
 const CATE1_SELECT = "SELECT C.cate_num, C.cate_title, (O.cate_id IS NOT NULL) AS stopped FROM REPORT_CATEGORY1 C LEFT JOIN app_cate_off O ON O.level = 1 AND O.cate_id = C.cate_num";
 const CATE2_SELECT = "SELECT C.NUM, C.CATE_NUM, C.SUBCATE_TIT, C.SUBCATE_ALIGN, (O.cate_id IS NOT NULL) AS stopped FROM REPORT_CATEGORY2 C LEFT JOIN app_cate_off O ON O.level = 2 AND O.cate_id = C.NUM";
 /** 중지한 것까지 모두(설정 화면용). 새로 고르는 칸은 pickableCates() 를 쓴다 */
@@ -256,7 +250,6 @@ export async function pickableCates(keep?: { cate1?: number | null; cate2?: numb
   const [c1, c2] = await Promise.all([listCate1(), listCate2()]);
   return pickable(c1, c2, keep);
 }
-const FREE2 = [0, CATE2_ETC, CATE2_NONE];
 const STOP1 = (name: string) => `대분류 「${name}」${josa(name, "은는")} 사용 중지한 분류입니다. 다른 대분류를 골라 주세요.`;
 const STOP2 = (name: string) => `소분류 「${name}」${josa(name, "은는")} 사용 중지한 분류입니다. 다른 소분류를 골라 주세요.`;
 /** 소분류 자체는 쓰는 중인데 그 위 대분류를 중지한 경우 (적혀 있던 소분류만 그대로 둘 수 있다) */
@@ -274,7 +267,7 @@ export async function stoppedCateNote(cate1: number, cate2: number, keep?: { cat
   const ok = pickable(all1, all2, keep);
   const c1 = all1.find((c) => c.cate_num === cate1);
   if (c1 && !ok.c1.includes(c1)) return STOP1(c1.cate_title);
-  const c2 = FREE2.includes(cate2) ? undefined : all2.find((x) => x.NUM === cate2);
+  const c2 = isFreeCate2(cate2) ? undefined : all2.find((x) => x.NUM === cate2);
   if (c2 && !ok.c2.includes(c2)) return stop2Note(all1, c2);
   return "";
 }
@@ -284,7 +277,7 @@ export async function stoppedCateNote(cate1: number, cate2: number, keep?: { cat
  */
 export async function findCate2ByName(cate1: number, name: string, keep?: { cate1?: number | null; cate2?: number | null }): Promise<{ hit?: Cate2; note: string }> {
   const [all1, all2] = await Promise.all([listCate1(), listCate2()]);
-  const same = (x: Cate2) => Number(x.CATE_NUM) === cate1 && !FREE2.includes(x.NUM) && (x.SUBCATE_TIT ?? "").trim() === name;
+  const same = (x: Cate2) => Number(x.CATE_NUM) === cate1 && !isFreeCate2(x.NUM) && (x.SUBCATE_TIT ?? "").trim() === name;
   const hit = pickable(all1, all2, keep).c2.find(same);
   if (hit) return { hit, note: "" };
   const off = all2.filter(same);
@@ -397,7 +390,7 @@ export async function resolveCategory(cate1: number, cate2: number, cate1Text: s
     cate1_name = cate1Text;
     cate2_name = cate2Text;
   }
-  if (cate2 === CATE2_ETC || cate2 === 0 || cate2 === CATE2_NONE) {
+  if (isFreeCate2(cate2)) {
     cate2_name = cate2Text || cate2_name;
   }
   return { cate1_name, cate2_name, cate1_align: cate1, cate2_align: c2?.SUBCATE_ALIGN ?? null };

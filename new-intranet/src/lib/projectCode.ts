@@ -59,11 +59,17 @@ export type CodePlan = { pro_num: number; oldCode: string; newCode: string; name
 
 const FIVE_RE = /^\s*\[(\d{5})\]/;
 const ANY_CODE_RE = /^\s*\[(\d+)\]\s*/;
+/** 손으로 적은 다섯 자리 번호(겹침 판단·발번 기록에 쓴다). 없으면 빈칸 */
+export const fiveCode = (name: string | null | undefined) => (name ?? "").match(FIVE_RE)?.[1] ?? "";
+/** 앞의 [번호]를 자릿수와 상관없이 뗀 행사명 (가져오기 기록·중복 찾기에 쓴다) */
+export const withoutAnyCode = (name: string | null | undefined) => (name ?? "").replace(ANY_CODE_RE, "");
+/** withoutAnyCode 의 SQL 짝(따옴표 포함 REGEXP) */
+export const ANY_CODE_SQL = `'^[[:space:]]*\\\\[[0-9]+\\\\][[:space:]]*'`;
 /** 새 번호를 붙이기 시작하는 해(두 자리) */
 export const RENUMBER_FROM_YY = 27;
 
 export function planImportedCodes(rows: ImportedRow[], otherNames: (string | null)[] = [], fromYY = RENUMBER_FROM_YY): CodePlan[] {
-  const five = (name: string | null) => (name ?? "").match(FIVE_RE)?.[1] ?? "";
+  const five = fiveCode;
   const ordered = [...rows].sort((a, b) => Number(a.year <= 0) - Number(b.year <= 0) || a.pro_num - b.pro_num);
   const holderOf = new Map<string, number>();
   const need: { row: ImportedRow; yy: string; holder: number | null }[] = [];
@@ -90,6 +96,6 @@ export function planImportedCodes(rows: ImportedRow[], otherNames: (string | nul
       last.set(yy, n);
       const newCode = `${yy}${String(n).padStart(3, "0")}`;
       const name = row.name ?? "";
-      return { pro_num: row.pro_num, oldCode: name.match(ANY_CODE_RE)?.[1] ?? "", newCode, name: composeName(newCode, name.replace(ANY_CODE_RE, "")), holder };
+      return { pro_num: row.pro_num, oldCode: name.match(ANY_CODE_RE)?.[1] ?? "", newCode, name: composeName(newCode, withoutAnyCode(name)), holder };
     });
 }

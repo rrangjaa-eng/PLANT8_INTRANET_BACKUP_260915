@@ -5,7 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { canFixCompany, LINE_STATUS, lineEditable, parseQuoNums, isLoss, lineBenefit, rateText, projectLocked } from "@/lib/rules";
+import { canFixCompany, isCardLine, isOpenLine, LINE_STATUS, lineEditable, lineStatusOf, parseQuoNums, isLoss, lineBenefit, rateText, projectLocked } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -23,6 +23,7 @@ import { isMgmt } from "@/lib/roles";
 import { cardNumsForProject } from "@/lib/repo/cards";
 import { removeCardUse } from "../../../cards/actions";
 import { ListLink } from "@/components/ListLink";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "실행가·페이먼트 등록" };
@@ -106,11 +107,11 @@ export default async function LinesPage(props: {
             </thead>
             <tbody>
               {lines.map((l) => {
-                const st = (l.pay_status ?? LINE_STATUS.registered).trim();
+                const st = lineStatusOf(l);
                 const payNum = payOf.get(l.num);
-                const card = st === LINE_STATUS.card;
+                const card = isCardLine(l);
                 // 프로젝트가 승인으로 잠겨도, 이미 등록된 줄의 지급요청은 올릴 수 있다
-                const open = !card && !payNum && (st === LINE_STATUS.registered || st === "페이먼트");
+                const open = !payNum && isOpenLine(l);
                 // 잠긴 프로젝트에서는 줄을 고칠 수 없으므로, 업체명이 빈 줄은 지급요청 단추를 보이지 않는다(눌러도 요청할 수 없다)
                 const free = open && (!locked || !!(l.quo_company ?? "").trim());
                 const done = st === LINE_STATUS.ceo;
@@ -212,11 +213,11 @@ export default async function LinesPage(props: {
       </form>
 
       {/* 표 안의 흰 칸은 이 폼에 속한다 (form 속성) */}
-      <form id="bulk" action={saveLinesBulk}>
+      <ActionForm id="bulk" action={saveLinesBulk}>
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <input type="hidden" name="back" value={back} />
         <Once />
-      </form>
+      </ActionForm>
 
       {/* 옛 화면 아래 버튼 줄 */}
       <div className="btnbar">
@@ -232,27 +233,27 @@ export default async function LinesPage(props: {
 
 
       {lines.filter((l) => lineEditable(l, p) && !payOf.has(l.num)).map((l) => (
-        <form key={l.num} id={`del-${l.num}`} action={removeLine} hidden data-nokeep>
+        <ActionForm key={l.num} id={`del-${l.num}`} action={removeLine} hidden data-nokeep>
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="num" value={l.num} />
           <input type="hidden" name="back" value={back} />
-        </form>
+        </ActionForm>
       ))}
       {lines.filter((l) => !payOf.has(l.num) && canFixCompany(me, l, p)).map((l) => (
-        <form key={`co${l.num}`} id={`co-${l.num}`} action={fixCompany} hidden data-nokeep>
+        <ActionForm key={`co${l.num}`} id={`co-${l.num}`} action={fixCompany} hidden data-nokeep>
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="num" value={l.num} />
           <input type="hidden" name="was" value={l.quo_company ?? ""} />
           <input type="hidden" name="back" value={back} />
-        </form>
+        </ActionForm>
       ))}
-      {cardDel && lines.filter((l) => (l.pay_status ?? "").trim() === LINE_STATUS.card).map((l) => {
+      {cardDel && lines.filter(isCardLine).map((l) => {
         const linked = !!l.card_num && cardNums.has(Number(l.card_num));
         return (
-          <form key={`c${l.num}`} id={`delc-${l.num}`} action={linked ? removeCardUse : removeLine} hidden data-nokeep>
+          <ActionForm key={`c${l.num}`} id={`delc-${l.num}`} action={linked ? removeCardUse : removeLine} hidden data-nokeep>
             {linked ? <input type="hidden" name="num" value={l.card_num ?? ""} /> : <><input type="hidden" name="pro_num" value={p.pro_num} /><input type="hidden" name="num" value={l.num} /></>}
             <input type="hidden" name="back" value={back} />
-          </form>
+          </ActionForm>
         );
       })}
     </>

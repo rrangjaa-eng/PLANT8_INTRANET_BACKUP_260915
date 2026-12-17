@@ -1,20 +1,19 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { isMgmt, type Member } from "../roles";
-import { projectLocked } from "../rules";
+import { cardLineSql, LINE_STATUS, projectLocked, type ProjectChildren } from "../rules";
 import { activeSql, memberSeesProjectSql, seeProjectWhere } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
 import { audit } from "../audit";
 import { yearList } from "../settingsRules";
-import { cmpYmd, parseYmd, dotOf, isoOf, toDot } from "../dates";
+import { cmpYmd, parseYmd, dotOf, isoOf, eventDateOf } from "../dates";
 import { FormError } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
 import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
-import { leadingAmount } from "../carryRules";
+import { invoiceRecord, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
 
-export { leadingAmount };
 
 export type Project = {
   pro_num: number;
@@ -96,7 +95,12 @@ function where(f: ProjectFilter, m: Member, alias = "") {
 }
 
 /** carry_year: 이월된 해(이월되지 않았으면 null) */
-export type ProjectRow = Project & { expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number };
+export type ProjectRow = Project & { expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number;
+  /** 페이먼트·법인카드 사용 건수 (삭제 단추를 서버와 같은 규칙으로 보이게) */ pay_n: number; card_n: number };
+
+/** 목록 줄의 딸린 것 수를 삭제 규칙(rules.projectDeleteBlock)이 받는 모양으로 */
+export const childrenOf = (r: Pick<ProjectRow, "line_n" | "pay_n" | "card_n" | "ledger_n">): ProjectChildren =>
+  ({ lines: Number(r.line_n ?? 0), payments: Number(r.pay_n ?? 0), cards: Number(r.card_n ?? 0), ledger: Number(r.ledger_n ?? 0) });
 
 /** 등록자가 차단됐거나 이 프로젝트를 볼 수 없게 됐는가 (roles.canSeeProject 와 같은 조건) */
 const WRITER_GONE = `NOT EXISTS (SELECT 1 FROM fone_member w WHERE w.neo_id = p.writeid AND ${activeSql("w.")}
@@ -104,9 +108,6 @@ const WRITER_GONE = `NOT EXISTS (SELECT 1 FROM fone_member w WHERE w.neo_id = p.
 
 export const writerGone = async (proNum: number) =>
   Number((await one<{ g: number }>(`SELECT ${WRITER_GONE} AS g FROM fone_project p WHERE p.pro_num = ?`, [proNum]))?.g ?? 0) === 1;
-
-export const ledgerCount = async (proNum: number) =>
-  Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_ledger WHERE pro_num = ?", [proNum]))?.n ?? 0);
 
 /** 행사명 앞의 [번호] (목록 번호 칸과 같은 규칙: 숫자 3자리 이상) */
 const CODE_RE = LIST_CODE_SQL;
@@ -135,10 +136,13 @@ export async function listProjects(f: ProjectFilter, m: Member, offset: number, 
   const w = where(f, m, "p");
   const list = await rows<ProjectRow>(
     `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year,
-       ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n, COALESCE(s.line_n, 0) AS line_n
+       ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n, COALESCE(s.line_n, 0) AS line_n,
+       COALESCE(pq.n, 0) AS pay_n, COALESCE(cu.n, 0) AS card_n
      FROM fone_project p
      LEFT JOIN (SELECT pro_num, SUM(quo_expect) expect_total, SUM(quo_execute) execute_total, COUNT(*) line_n
                 FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
+     LEFT JOIN (SELECT pro_num, COUNT(*) n FROM QUOTATION_PAYMENT GROUP BY pro_num) pq ON pq.pro_num = p.pro_num
+     LEFT JOIN (SELECT event_num, COUNT(*) n FROM CARD_USED GROUP BY event_num) cu ON cu.event_num = p.pro_num
      LEFT JOIN app_project_carry c ON c.pro_num = p.pro_num
      WHERE ${w.sql} ORDER BY ${orderSql(sort, PROJECT_SORT, "p.pro_num DESC")} LIMIT ?, ?`,
     [...w.params, offset, limit],
@@ -267,16 +271,6 @@ export function projectDates(start: string, end: string): { project_date: string
   return { project_date: e ? `${dotOf(s)}-${dotOf(e)}` : dotOf(s), project_edate: isoOf(s) };
 }
 
-export function splitProjectDate(v: string | null) {
-  const t = (v ?? "").trim();
-  const m = t.match(/^(\d{4}[./-]\d{1,2}[./-]\d{1,2})\s*[-~]\s*(\d{4}[./-]\d{1,2}[./-]\d{1,2})$/);
-  if (m) return { start: m[1], end: m[2] };
-  return { start: t, end: "" };
-}
-
-/** 법인카드 표에 복사해 두는 행사일: 시작일 10자 (옛 자료와 같은 형식, 칸이 CHAR(10)) */
-export const eventDateOf = (projectDate: string | null) => toDot(splitProjectDate(projectDate).start);
-
 const INSERT_SQL = `INSERT INTO fone_project (writeid, client, client_kor, client_name, team, subteam, project_quotation, project_date,
            project_edate, project_place, project_target, project_name, po_gbn, po_number, description, common_project, project_appdate)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
@@ -288,7 +282,7 @@ const CODE_LOCK = {
 };
 const withCodeLock = <T>(fn: (conn: import("mysql2/promise").PoolConnection) => Promise<T>) => tx(fn, CODE_LOCK);
 
-export type InvoiceItem = { money: string; date: string };
+export type { InvoiceItem };
 
 /** 프로젝트 등록 + 자동 채번 (+ 계산서). 한 트랜잭션이라 계산서 저장이 실패하면 프로젝트도 남지 않는다. */
 export async function insertProject(
@@ -394,74 +388,46 @@ export async function copyProject(src: Project, writer: string, at: string = now
       `INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
          quo_expect, quo_execute, quo_benefit, quo_company, quo_remark, writeID, app_date, pay_status)
        SELECT ?, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
-         quo_expect, quo_execute, quo_benefit, quo_company, quo_remark, ?, ?, '페이먼트등록'
-       FROM QUOTATION_LINE WHERE pro_num = ? AND card_num IS NULL AND (pay_status IS NULL OR pay_status <> '법카사용') ORDER BY num ASC`,
-      [r.insertId, writer, at, src.pro_num],
+         quo_expect, quo_execute, COALESCE(quo_expect, 0) - COALESCE(quo_execute, 0), quo_company, quo_remark, ?, ?, ?
+       FROM QUOTATION_LINE WHERE pro_num = ? AND NOT ${cardLineSql()} ORDER BY num ASC`,
+      [r.insertId, writer, at, LINE_STATUS.registered, src.pro_num],
       conn,
     );
     return { id: r.insertId, code, lines: c.affectedRows };
   });
 }
 
-/** 계산서는 경영관리만. 옛 형식 그대로 JSON 배열 문자열(금액은 쉼표, 발행일은 점 형식) + 합계 */
+/** 계산서는 경영관리만. 세 칸을 계산서 규칙(lib/invoices.ts invoiceRecord) 그대로 적는다 */
 export async function updateInvoices(proNum: number, items: InvoiceItem[], db: Db = pool()) {
-  const kept = items.filter((i) => i.money.trim() || i.date.trim());
-  const money = kept.map((i) => i.money.trim());
-  const dates = kept.map((i) => i.date.trim());
-  // 합계에는 맨 앞 숫자만 넣는다. "22,629,017(카결 28,999,000)"처럼 뒤에 메모가 붙은 옛 자료가 있다.
-  const total = money.reduce((s, x) => s + leadingAmount(x), 0);
-  await exec("UPDATE fone_project SET invoice_money = ?, invoice_date = ?, invoice_price = ? WHERE pro_num = ?", [
-    JSON.stringify(money),
-    JSON.stringify(dates),
-    total,
-    proNum,
-  ], db);
+  const r = invoiceRecord(items);
+  await exec("UPDATE fone_project SET invoice_money = ?, invoice_date = ?, invoice_price = ? WHERE pro_num = ?", [r.invoice_money, r.invoice_date, r.invoice_price, proNum], db);
 }
 
-export function parseInvoices(p: Pick<Project, "invoice_money" | "invoice_date">) {
-  const arr = (v: string | null) => {
-    try {
-      const x = JSON.parse(v ?? "[]");
-      return Array.isArray(x) ? x.map(String) : [];
-    } catch {
-      return [];
-    }
+/** 프로젝트에 딸린 것의 수. db 를 주면 그 트랜잭션에서 FOR SHARE 로 센다(삭제 직전 다시 셀 때) */
+export async function childCounts(proNum: number, db?: Db): Promise<ProjectChildren> {
+  const n = async (table: string, col: string) =>
+    Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM ${table} WHERE ${col} = ?${db ? " FOR SHARE" : ""}`, [proNum], db))?.n ?? 0);
+  return {
+    lines: await n("QUOTATION_LINE", "pro_num"),
+    payments: await n("QUOTATION_PAYMENT", "pro_num"),
+    cards: await n("CARD_USED", "event_num"),
+    ledger: await n("app_ledger", "pro_num"),
   };
-  const money = arr(p.invoice_money);
-  const dates = arr(p.invoice_date);
-  return money.map((mny, i) => ({ money: mny, date: dates[i] ?? "" }));
-}
-
-export async function childCounts(proNum: number) {
-  // LINES는 MySQL 8 예약어라 별칭을 n_ 로 둔다
-  const r = await one<{ n_lines: number; n_payments: number; n_cards: number }>(
-    `SELECT (SELECT COUNT(*) FROM QUOTATION_LINE WHERE pro_num = ?) n_lines,
-            (SELECT COUNT(*) FROM QUOTATION_PAYMENT WHERE pro_num = ?) n_payments,
-            (SELECT COUNT(*) FROM CARD_USED WHERE event_num = ?) n_cards`,
-    [proNum, proNum, proNum],
-  );
-  return { lines: Number(r?.n_lines ?? 0), payments: Number(r?.n_payments ?? 0), cards: Number(r?.n_cards ?? 0) };
 }
 
 /**
  * 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다.
  * 지급요청·법인카드가 하나도 없는 프로젝트의 견적 줄은 함께 지운다 (잘못 만든 복사본을 줄 하나씩 지우지 않게).
  */
-export const deleteProject = async (proNum: number, guard?: { ledgerOk: boolean; recheck: (p: Project, lines: number) => string | null }) => {
+export const deleteProject = async (proNum: number, guard?: (p: Project, n: ProjectChildren) => string | null) => {
   return tx(async (c) => {
     if (guard) await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     const cur = await getProject(proNum, c);
     if (guard) {
-      // 화면에서 확인한 뒤 지우기 전 사이에 승인요청·페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 셈)
+      // 화면에서 확인한 뒤 지우기 전 사이에 승인요청·페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 세고 같은 규칙으로 본다)
       if (!cur) throw new FormError("이미 삭제된 프로젝트입니다.");
-      const n = async (sql: string) => Number((await one<{ n: number }>(`${sql} FOR SHARE`, [proNum], c))?.n ?? 0);
-      const why = guard.recheck(cur, await n("SELECT COUNT(*) n FROM QUOTATION_LINE WHERE pro_num = ?"));
+      const why = guard(cur, await childCounts(proNum, c));
       if (why) throw new FormError(`그사이 바뀌어 삭제하지 않았습니다. ${why}`);
-      const pays = await n("SELECT COUNT(*) n FROM QUOTATION_PAYMENT WHERE pro_num = ?");
-      const cards = await n("SELECT COUNT(*) n FROM CARD_USED WHERE event_num = ?");
-      if (pays || cards) throw new FormError(`그사이 페이먼트 ${pays}건, 법카 ${cards}건이 생겨 삭제하지 않았습니다. 먼저 정리해 주세요.`);
-      if (!guard.ledgerOk && (await n("SELECT COUNT(*) n FROM app_ledger WHERE pro_num = ?")))
-        throw new FormError("그사이 회계 원장 대조표에 적혀 삭제하지 않았습니다. 관리팀만 삭제할 수 있습니다.");
     }
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum], c);
     // 자동 번호 꼴(YY+3자리, 999를 넘긴 해의 그 뒤 번호)만 발번 기록에 남긴다. 손으로 적은 6자리 번호를 남기면

@@ -4,15 +4,23 @@ import { accountComplete, joinAccount, parseAccount, type Account } from "../ban
 /**
  * 업체·지급요청서의 은행·계좌번호·예금주.
  * 옛 표(fone_partners.account_number, QUOTATION_PAYMENT.pay_account)는 한 칸이라 그대로 두고 나눈 값을 따로 둔다.
- *  - 옛 칸은 계속 「은행 계좌번호 예금주」 한 줄로 함께 적어, 옛 인트라넷·자동 가져오기와 모양이 같다.
- *  - 자동 가져오기는 app_ 표에 값을 넣지 않고, 가져온 뒤 scripts/syncMerge.ts tidyAfterMerge 규칙대로 정리된다
- *    (없어진 요청서의 계좌, 예전 인트라넷에서 계좌를 정정한 요청서의 나눠 둔 계좌를 치운다).
- *  - 옛 인트라넷에서 업체 계좌가 바뀌어 들어오면(raw 가 달라지면) 그 업체만 다시 나눈다(옛 인트라넷에서 고친 값이 더 새것이므로).
+ *  - 업체 계좌의 원본은 app_partner_account(은행·계좌번호·예금주) 하나다. 옛 칸에는 같은 값을 「은행 계좌번호 예금주」 한 줄로 함께 적어
+ *    옛 인트라넷·자동 가져오기와 모양을 맞춘다(쓰는 곳은 savePartnerAccount 하나).
+ *  - 예전 인트라넷에서 들어온 옛 칸을 나눠 넣는 곳은 자동 가져오기 한 곳이다(scripts/sync-job.ts 회차 끝, db:migrate).
+ *    화면은 읽기만 한다(2026-12-17 G1-01: 예전에는 업체·페이먼트 화면을 열 때 나눠 적었다).
+ *  - 나눈 뒤에 옛 칸이 바뀌었으면(raw 가 다르면) 나눈 값은 낡은 것이라 읽을 때 쓰지 않는다. 다음 가져오기가 다시 나눈다.
+ *  - 가져온 뒤 정리(없어진 요청서의 계좌 등)는 scripts/syncMerge.ts tidyAfterMerge 규칙대로다.
  */
 export type PartnerAccount = Account & { partner_num: number; raw: string | null; sure: number; note: string };
 
+/** 옛 한 칸을 나눈 값(저장할 칸 길이에 맞춤). 가져오기가 적을 때와 화면이 읽을 때 같은 값이 되게 이 함수만 쓴다 */
+function splitOf(raw: string | null) {
+  const x = parseAccount(raw);
+  return { bank: x.bank, account_no: x.account.slice(0, 40), holder: x.holder.slice(0, 100), sure: x.sure ? 1 : 0, note: x.note.slice(0, 100) };
+}
+
 /**
- * 아직 나누지 않았거나, 옛 칸이 바뀐 업체를 나눠 저장한다. 업체 화면·지급요청서를 열 때 부르며 바뀐 것만 다룬다.
+ * 아직 나누지 않았거나, 옛 칸이 바뀐 업체를 나눠 저장한다. 자동 가져오기가 한 회차를 끝낼 때와 db:migrate 때만 부른다(화면에서는 부르지 않는다).
  * 반환: 이번에 새로 나눈 업체 수
  */
 export async function syncPartnerAccounts(): Promise<number> {
@@ -22,11 +30,11 @@ export async function syncPartnerAccounts(): Promise<number> {
   );
   const now = nowKst();
   for (const p of todo) {
-    const x = parseAccount(p.account_number);
+    const x = splitOf(p.account_number);
     await exec(
       `INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at) VALUES (?,?,?,?,?,?,?,?) AS new_row
        ON DUPLICATE KEY UPDATE bank=new_row.bank, account_no=new_row.account_no, holder=new_row.holder, raw=new_row.raw, sure=new_row.sure, note=new_row.note, updated_at=new_row.updated_at`,
-      [p.num, x.bank, x.account.slice(0, 40), x.holder.slice(0, 100), p.account_number ?? "", x.sure ? 1 : 0, x.note.slice(0, 100), now],
+      [p.num, x.bank, x.account_no, x.holder, p.account_number ?? "", x.sure, x.note, now],
     );
   }
   // 지워진 업체의 나눈 값은 치운다
@@ -34,15 +42,28 @@ export async function syncPartnerAccounts(): Promise<number> {
   return todo.length;
 }
 
+/**
+ * 업체들의 은행·계좌번호·예금주. 나눠 둔 값이 지금 옛 칸과 같으면 그것을, 아직 나누지 않았거나 그 뒤 예전 인트라넷이 옛 칸을 바꿨으면
+ * 지금 옛 칸을 같은 규칙(parseAccount)으로 나눠 보여 준다(DB에 쓰지 않는다. 다음 가져오기가 같은 값으로 나눠 적는다).
+ */
 export async function partnerAccounts(nums: number[]): Promise<Map<number, PartnerAccount>> {
   if (!nums.length) return new Map();
-  const list = await rows<{ partner_num: number; bank: string; account_no: string; holder: string; raw: string | null; sure: number; note: string }>(
-    // 나눈 뒤에 예전 인트라넷이 계좌 칸을 바꿨으면(raw 가 지금 칸과 다름) 나눈 값은 낡았다: 쓰지 않고 지금 칸을 나눠 본다
-    `SELECT A.* FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num
-     WHERE A.partner_num IN (${nums.map(() => "?").join(",")}) AND COALESCE(A.raw, '') <=> COALESCE(P.account_number, '')`,
+  const list = await rows<{ num: number; account_number: string | null; bank: string | null; account_no: string | null; holder: string | null; raw: string | null; sure: number | null; note: string | null; fresh: number | null }>(
+    `SELECT P.num, P.account_number, A.bank, A.account_no, A.holder, A.raw, A.sure, A.note,
+            (COALESCE(A.raw, '') <=> COALESCE(P.account_number, '')) AS fresh
+     FROM fone_partners P LEFT JOIN app_partner_account A ON A.partner_num = P.num
+     WHERE P.num IN (${nums.map(() => "?").join(",")})`,
     nums,
   );
-  return new Map(list.map((r) => [Number(r.partner_num), { partner_num: Number(r.partner_num), bank: r.bank, account: r.account_no, holder: r.holder, raw: r.raw, sure: r.sure, note: r.note }]));
+  return new Map(
+    list.map((r) => {
+      const n = Number(r.num);
+      if (r.bank !== null && Number(r.fresh) === 1)
+        return [n, { partner_num: n, bank: r.bank, account: r.account_no ?? "", holder: r.holder ?? "", raw: r.raw, sure: Number(r.sure ?? 0), note: r.note ?? "" }];
+      const x = splitOf(r.account_number);
+      return [n, { partner_num: n, bank: x.bank, account: x.account_no, holder: x.holder, raw: r.account_number ?? "", sure: x.sure, note: x.note }];
+    }),
+  );
 }
 
 /** 업체 저장 때: 세 칸을 따로 저장하고 옛 칸에는 한 줄로 */

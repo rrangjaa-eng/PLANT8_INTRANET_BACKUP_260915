@@ -150,9 +150,9 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
     if ((await one("SELECT pro_num FROM fone_project WHERE pro_num = ?", [id])) || (await one("SELECT pro_num FROM app_project_gone WHERE pro_num = ?", [id]))) return ctx.skip();
     await exec("INSERT INTO fone_project (pro_num, project_name, confirm_manager) VALUES (?, '[시험] 삭제 재확인', 'Y')", [id]);
     try {
-      await expect(deleteProject(id, { ledgerOk: true, recheck: (p) => (p.confirm_manager === "Y" ? "승인요청됨" : null) })).rejects.toThrow("승인요청됨");
+      await expect(deleteProject(id, (p) => (p.confirm_manager === "Y" ? "승인요청됨" : null))).rejects.toThrow("승인요청됨");
       expect(await one("SELECT pro_num FROM fone_project WHERE pro_num = ?", [id])).toBeTruthy();
-      await deleteProject(id, { ledgerOk: true, recheck: () => null });
+      await deleteProject(id, () => null);
       expect(await one("SELECT pro_num FROM app_project_gone WHERE pro_num = ?", [id])).toBeTruthy();
     } finally {
       await exec("DELETE FROM fone_project WHERE pro_num = ?", [id]);

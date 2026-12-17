@@ -21,8 +21,11 @@ export async function comingFrom(fallback: string): Promise<string> {
 
 type DbErr = { errno?: number; code?: string; sqlMessage?: string };
 
-/** DB가 거부한 까닭을 직원이 알아볼 수 있는 말로 */
-export function dbMessage(e: unknown): string {
+/**
+ * DB가 거부한 까닭을 직원이 알아볼 수 있는 말로. 오류 번호(errno)·연결 오류 코드(code)로만 가르고, DB 원문은 보여 주지 않는다
+ * (칸 이름만 원문에서 읽어 붙인다). refilled: 화면을 다시 불러 입력값을 채워 주는 저장인가(run). 표의 줄 저장(reply)은 화면을 그대로 둔다.
+ */
+export function dbMessage(e: unknown, refilled = true): string {
   const d = (e ?? {}) as DbErr;
   const col = /column '([^']+)'/i.exec(d.sqlMessage ?? "")?.[1];
   const at = col ? ` (칸: ${col})` : "";
@@ -43,7 +46,7 @@ export function dbMessage(e: unknown): string {
       return "같은 내용이 이미 등록되어 있습니다.";
   }
   if (["ECONNREFUSED", "PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "ENOENT", "EPIPE"].includes(d.code ?? ""))
-    return "데이터베이스 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요. 입력한 내용은 화면에 다시 채워 두었습니다.";
+    return `데이터베이스 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
   return "저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요. 계속되면 관리자에게 알려 주세요.";
 }
 
@@ -94,7 +97,7 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
     unstable_rethrow(e);
     if (e instanceof FormError) return { ok: false, msg: e.message };
     console.error("[action]", e);
-    return { ok: false, msg: dbMessage(e).replace(" 입력한 내용은 화면에 다시 채워 두었습니다.", "") };
+    return { ok: false, msg: dbMessage(e, false) };
   }
 }
 
@@ -117,6 +120,19 @@ async function release(fd: FormData) {
 }
 
 /**
+ * 두 번 눌림 방지 표의 지난 줄 정리. 표는 화면을 연 뒤 저장할 때까지만 쓰이므로 이틀 지난 것은 지운다.
+ * 새 표를 적을 때마다 같이 지운다: 확률로 가끔 지우지 않고(G7-02), 가져오기 작업에 맡기지도 않는다(전환 뒤 작업을 멈춰도 표가 쌓이지 않게).
+ * 지난 줄은 created_at 색인으로 찾으므로 보통 0줄이고 가볍다. 정리가 실패해도 저장은 막지 않는다(기록만 남김).
+ */
+async function pruneOnceTokens() {
+  try {
+    await exec("DELETE FROM app_submit_token WHERE created_at < DATE_SUB(?, INTERVAL 2 DAY)", [nowKst()]);
+  } catch (e) {
+    console.error("[once prune]", e);
+  }
+}
+
+/**
  * 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 쓰였으면 false(두 번째 전송).
  * 화면에는 <Once />를 넣고, 저장 동작은 run 안에서 이 함수를 부른다. 뒤이은 저장이 실패하면 run 이 표를 돌려놓는다.
  */
@@ -126,7 +142,7 @@ export async function firstTime(fd: FormData): Promise<boolean> {
   try {
     await exec("INSERT INTO app_submit_token (token, created_at) VALUES (?, ?)", [t, nowKst()]);
     claimed.set(fd, t);
-    if (Math.random() < 0.02) await exec("DELETE FROM app_submit_token WHERE created_at < DATE_SUB(?, INTERVAL 2 DAY)", [nowKst()]);
+    await pruneOnceTokens();
     return true;
   } catch (e) {
     if ((e as DbErr).errno === 1062) return false;
