@@ -21,6 +21,7 @@ import { pool, nowKst } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
 import { setPassword } from "../src/lib/repo/members";
 import { fixImportedSigns } from "../src/lib/repo/payments";
+import { normalizeLegacyValues } from "../src/lib/legacyNormalize";
 import { cateOffOrphanSql, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects } from "./syncMerge";
 import { applyCafe24, CAFE24_OBJECT, checkCafe24 } from "./cafe24";
 import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, recordCutoverDone, releaseCutover, takeCutover } from "../src/lib/cutover";
@@ -366,6 +367,9 @@ async function fullReplace(
   if ((await applyCafe24(cafe24, log)) !== "ok") throw new Error("구버전(2025·2026) 자료를 넣지 못했습니다");
   await carryPartnerAccounts(a.database);
   log(`결재란 이름 굳힘: ${await fixImportedSigns()}건`);
+  // 옛 표에 섞인 값(승인 칸 빈칸·카드 구분 옛 이름)을 한 모양으로. 전환 때만 한다(가져오기 중엔 옛 승인을 막게 된다)
+  const nv = await normalizeLegacyValues();
+  log(`옛 값 정리: 승인 칸 ${nv.yn}칸, 페이먼트 상태 ${nv.payStatus}건, 법카 구분 ${nv.cardKind}건`);
   // 사용 중지한 비용 분류 표시는 남기되, 전환으로 없어진 분류(새 인트라넷에서 시험으로 만든 것)의 표시는 치운다
   if (await tableExists(a.database, "app_cate_off")) {
     const [gone] = await pool().query(cateOffOrphanSql(a.database));
