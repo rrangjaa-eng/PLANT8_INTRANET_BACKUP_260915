@@ -9,10 +9,10 @@ if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 import { exec, one, pool } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { cateOffOrphanSql } from "../scripts/syncMerge";
-import { CATE2_NONE } from "@/lib/cateRules";
+import { CATE1_ETC, CATE2_ETC, CATE2_NONE } from "@/lib/cateRules";
 import {
-  deleteCate1, deleteCate2, findCate2ByName, getCate1, getCate2, insertCate1, insertCate2, listCate1, listCate2, pickable,
-  setCateOff, stoppedCateNote, usageOfCate,
+  cateChoiceProblem, deleteCate1, deleteCate2, findCate2ByName, getCate1, getCate2, insertCate1, insertCate2, listCate1, listCate2, pickable,
+  setCateOff, cateChoiceNote, usageOfCate,
 } from "@/lib/repo/masters";
 
 describe("고를 수 있는 분류 거르기 (pickable)", () => {
@@ -29,6 +29,32 @@ describe("고를 수 있는 분류 거르기 (pickable)", () => {
     expect(nums(pickable(c1, c2, { cate1: 2, cate2: 21 }))).toEqual([[1, 2], [11, 21]]);
     expect(nums(pickable(c1, c2, { cate1: 1, cate2: 12 }))).toEqual([[1], [11, 12]]);
     expect(nums(pickable(c1, c2, { cate1: null, cate2: null }))).toEqual([[1], [11]]);
+  });
+});
+
+describe("새로 저장하는 분류 검사 하나로 (cateChoiceProblem, R-01)", () => {
+  const c1 = [
+    { cate_num: 1, cate_title: "가", stopped: 0 }, { cate_num: 2, cate_title: "나", stopped: 0 },
+    { cate_num: CATE1_ETC, cate_title: "기타", stopped: 0 },
+  ];
+  const c2 = [{ NUM: 11, CATE_NUM: "1", SUBCATE_TIT: "가1", SUBCATE_ALIGN: 1, stopped: 0 }, { NUM: 21, CATE_NUM: "2", SUBCATE_TIT: "나1", SUBCATE_ALIGN: 1, stopped: 0 }];
+  const check = (a: number, b: number, keep?: { cate1?: number; cate2?: number }) => cateChoiceProblem(c1, c2, a, b, keep);
+  it("분류표에 있고 짝이 맞는 분류, 직접 적는 소분류는 된다", () => {
+    expect(check(1, 11)).toBe("");
+    expect(check(1, CATE2_NONE)).toBe("");
+    expect(check(1, CATE2_ETC)).toBe("");
+    expect(check(CATE1_ETC, CATE2_NONE)).toBe("");
+  });
+  it("없는 대분류·없는 소분류·다른 대분류의 소분류는 막는다", () => {
+    expect(check(999, CATE2_NONE)).toContain("없어졌습니다");
+    expect(check(1, 999)).toContain("없어졌습니다");
+    expect(check(1, 21)).toContain("그 대분류 아래의 것이 아닙니다");
+    expect(check(CATE1_ETC, 11)).toContain("직접 적습니다");
+  });
+  it("고치는 내역에 이미 적힌 짝(옛 자료)은 그대로 둘 수 있다", () => {
+    expect(check(999, 998, { cate1: 999, cate2: 998 })).toBe("");
+    expect(check(1, 21, { cate1: 1, cate2: 21 })).toBe("");
+    expect(check(1, 21, { cate1: 1, cate2: 11 })).toContain("그 대분류 아래의 것이 아닙니다");
   });
 });
 
@@ -79,10 +105,10 @@ describe("비용 분류 사용 중지 (로컬 DB)", () => {
     expect(await one("SELECT cate1_num, cate2_num, cate1_name, cate2_name FROM QUOTATION_LINE WHERE num = ?", [lineId])).toEqual({ cate1_num: a, cate2_num: a1, cate1_name: T1, cate2_name: "__t_소1" });
 
     // 새로 고르면 막히고, 이미 그 분류가 적힌 내역에서는 그대로 둘 수 있다
-    expect(await stoppedCateNote(a, a1)).toContain("사용 중지한 분류");
-    expect(await stoppedCateNote(a, a1, { cate1: a, cate2: a1 })).toBe("");
-    expect(await stoppedCateNote(a, a2)).toBe("");
-    expect(await stoppedCateNote(a, CATE2_NONE)).toBe("");
+    expect(await cateChoiceNote(a, a1)).toContain("사용 중지한 분류");
+    expect(await cateChoiceNote(a, a1, { cate1: a, cate2: a1 })).toBe("");
+    expect(await cateChoiceNote(a, a2)).toBe("");
+    expect(await cateChoiceNote(a, CATE2_NONE)).toBe("");
     // 이름으로 적는 칸: 중지한 이름은 안내, 쓰는 이름은 찾고, 없는 이름은 직접 적은 것
     expect((await findCate2ByName(a, "__t_소1")).note).toContain("사용 중지한 분류");
     expect((await findCate2ByName(a, "__t_소1", { cate1: a, cate2: a1 })).hit?.NUM).toBe(a1);
@@ -93,7 +119,7 @@ describe("비용 분류 사용 중지 (로컬 DB)", () => {
     expect(await setCateOff(2, a1, false, "__t_admin")).toBe(false); // 이미 사용 중
     ok = pickable(await listCate1(), await listCate2());
     expect(ok.c2.some((x) => x.NUM === a1)).toBe(true);
-    expect(await stoppedCateNote(a, a1)).toBe("");
+    expect(await cateChoiceNote(a, a1)).toBe("");
   });
 
   it("대분류를 중지하면 그 아래 소분류도 함께 고를 수 없고, 다시 사용하면 함께 돌아온다", async (ctx) => {
@@ -108,10 +134,10 @@ describe("비용 분류 사용 중지 (로컬 DB)", () => {
     let ok = pickable(await listCate1(), await listCate2());
     expect(ok.c1.some((c) => c.cate_num === a)).toBe(false);
     expect(ok.c2.some((x) => x.NUM === a1 || x.NUM === a2)).toBe(false);
-    expect(await stoppedCateNote(a, CATE2_NONE)).toContain("대분류");
-    expect(await stoppedCateNote(a, a1, { cate1: a, cate2: a1 })).toBe("");
+    expect(await cateChoiceNote(a, CATE2_NONE)).toContain("대분류");
+    expect(await cateChoiceNote(a, a1, { cate1: a, cate2: a1 })).toBe("");
     // 그 대분류가 적힌 줄에서 소분류만 다른 것으로 바꾸는 것은 안 된다(함께 중지)
-    const under = await stoppedCateNote(a, a2, { cate1: a, cate2: a1 });
+    const under = await cateChoiceNote(a, a2, { cate1: a, cate2: a1 });
     expect(under).toContain("그 아래 소분류는 새로 고를 수 없습니다");
     expect(under).not.toContain("「__t_소2」");
     expect((await findCate2ByName(a, "__t_소2", { cate1: a, cate2: a1 })).note).toBe(under);

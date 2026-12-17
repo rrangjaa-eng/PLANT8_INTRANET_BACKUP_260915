@@ -12,7 +12,7 @@ process.env.DB_NAME = LIVE;
 import type { PoolConnection } from "mysql2/promise";
 import { pool } from "@/lib/db";
 import { createTableSql } from "@/lib/schema";
-import { carryPartnerAccounts, keepPartnerAccounts } from "../scripts/sync-job";
+import { carryPartnerAccounts, keepPartnerAccounts, notePasswordsBefore, passwordsChangedSince } from "../scripts/sync-job";
 
 let c: PoolConnection | undefined;
 let up = false;
@@ -124,5 +124,21 @@ describe("전환은 예약 화면에 보인 그 자료로만 한다 (G5-02, 12-1
     expect(dumpWhen(A)).toBe("2026.12.16 12:45 (한국 시간)");
     expect(dumpTimeKst("sync/20261216T151500Z.fp.txt")).toBe("2026-12-17 00:15:00");
     expect(dumpTimeKst("sync/x.fp.txt")).toBeNull();
+  });
+});
+describe("전환 비밀번호 비교 기준 (코덱스 검토 12-17)", () => {
+  it("비밀번호 칸을 비운 뒤 멈춘 전환을 새 덤프로 다시 해도, 그 사이 예전 인트라넷에서 바꾼 비밀번호를 찾는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await run(`DROP TABLE IF EXISTS \`${LIVE}\`.fone_member`);
+    await run(`CREATE TABLE \`${LIVE}\`.fone_member (neo_id VARCHAR(45) PRIMARY KEY, neo_pass VARCHAR(100))`);
+    await run(createTableSql("app_cutover_pass", LIVE));
+    // 처음 시도: 덤프 A 앞의 값을 적는다
+    await run(`INSERT INTO \`${LIVE}\`.fone_member VALUES ('kim','a1'),('lee','b1'),('park','')`);
+    await notePasswordsBefore(false);
+    // 덤프 A로 바꾸고 칸을 비운 뒤 멈춤 → 그 사이 예전 인트라넷에서 kim 이 비밀번호를 바꿈 → 덤프 B로 다시 함
+    await run(`UPDATE \`${LIVE}\`.fone_member SET neo_pass = ''`);
+    await notePasswordsBefore(true); // 다시 할 때는 적은 것을 그대로 둔다
+    await run(`UPDATE \`${LIVE}\`.fone_member SET neo_pass = CASE neo_id WHEN 'kim' THEN 'a2' WHEN 'lee' THEN 'b1' ELSE 'c1' END`);
+    expect(await passwordsChangedSince()).toEqual([{ neo_id: "kim", neo_pass: "a2" }]);
   });
 });

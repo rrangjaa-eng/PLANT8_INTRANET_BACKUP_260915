@@ -214,7 +214,7 @@ const inList = (num: string, list: string) => `FIND_IN_SET(${num}, REPLACE(COALE
 /**
  * 페이먼트 결재 ↔ 견적 줄 상태 덩어리(PAIRED_ORDER 머리말). 두 표가 모두 있고 지난 기준이 있을 때만.
  * hold(table, cols): 그 묶음을 받으면 덩어리가 어긋나는 줄인가(SQL, 별칭 b·n·l). 볼 수 없으면 "0".
- * gone(table): 예전 인트라넷에서 지운 그 줄을 지우면 덩어리가 어긋나는가(별칭 x = 기준). 볼 수 없으면 "0".
+ * gone(table): 예전 인트라넷에서 지운 그 줄(페이먼트·견적 줄)을 지우면 덩어리가 어긋나는가(별칭 x = 기준, l = 새 DB). 볼 수 없으면 "0".
  */
 function pairing(plan: PlanRow[], names: MergeNames) {
   const line = plan.find((p) => p.table === PAIRED_ORDER[0]);
@@ -249,11 +249,24 @@ function pairing(plan: PlanRow[], names: MergeNames) {
       return `EXISTS (SELECT 1 FROM ${lines} WHERE COALESCE(ln.pro_num, ll.pro_num) = b.pro_num AND (${inList("lb.num", "n.quo_num")} OR ${inList("lb.num", "l.quo_num")}) AND ${lineKept()})`;
     return "0";
   };
-  // 예전 인트라넷에서 지운 페이먼트(x)라도 그 줄 상태를 새 인트라넷 값으로 두었으면 지우지 않는다(줄만 「반려」로 남고 페이먼트가 사라지지 않게)
-  const gone = (table: string): string =>
-    ok && table === PY
-      ? `EXISTS (SELECT 1 FROM ${lines} WHERE COALESCE(ln.pro_num, ll.pro_num) = x.pro_num AND (${inList("lb.num", "x.quo_num")} OR ${inList("lb.num", "l.quo_num")}) AND ${lineKept()})`
-      : "0";
+  // 지우기는 덩어리의 남는 쪽을 따른다(별칭 x = 기준, l = 새 DB).
+  // 페이먼트: 새 인트라넷에서 바꾼 줄 상태가 남는 줄(예전 인트라넷과 다른 값)이 있으면 지우지 않는다. 예전 인트라넷이 그 줄을 건드리지 않았어도 같다
+  //   (새 인트라넷에서만 줄을 반려했는데 예전 인트라넷이 페이먼트를 지우면, 줄만 「반려」로 남고 페이먼트가 사라진다)
+  // 견적 줄: 새 DB에 남는 페이먼트가 그 줄을 가리키면 지우지 않는다(페이먼트가 없는 줄을 가리키게 되지 않게).
+  //   남지 않는 페이먼트 = 기준에 있었고 예전 인트라넷에서 지웠고 새 인트라넷에서 고치지 않은 것
+  const gone = (table: string): string => {
+    if (!ok) return "0";
+    if (table === PY)
+      return `EXISTS (SELECT 1 FROM ${lines} WHERE COALESCE(ln.pro_num, ll.pro_num) = x.pro_num AND (${inList("lb.num", "x.quo_num")} OR ${inList("lb.num", "l.quo_num")})
+        AND NOT ${same(`ll.${q(LINE_STATUS_COL)}`, `lb.${q(LINE_STATUS_COL)}`)} AND (ln.num IS NULL OR NOT ${same(`ll.${q(LINE_STATUS_COL)}`, `ln.${q(LINE_STATUS_COL)}`)}))`;
+    if (table === LN) {
+      const all = cmpOf(pay!);
+      return `EXISTS (SELECT 1 FROM ${L(PY)} pl LEFT JOIN ${B(PY)} pb ON pb.num = pl.num LEFT JOIN ${N(PY)} pn ON pn.num = pl.num
+        WHERE pl.pro_num = x.pro_num AND ${inList("x.num", "pl.quo_num")}
+          AND NOT (pb.num IS NOT NULL AND pn.num IS NULL AND ${all.map((k) => same(`pl.${q(k)}`, `pb.${q(k)}`)).join(" AND ")}))`;
+    }
+    return "0";
+  };
   return { hold, gone };
 }
 
@@ -380,10 +393,17 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, opts: Merge
         if (cmp.length) {
           res.conflicts += await note("삭제안함", `${gone} AND NOT (${ledger}) AND NOT (${rowSame("l", "x")})`, "예전 인트라넷에서는 지워졌지만 새 인트라넷에서 고친 줄이라 남김", `${B} x JOIN ${L} l ON ${on("l", "x")}`);
         }
-        // 페이먼트 덩어리(PAIRED_ORDER 머리말): 그 줄 상태를 새 인트라넷 값으로 둔 페이먼트는 지우지 않는다
+        // 페이먼트 덩어리(PAIRED_ORDER 머리말): 덩어리의 남는 쪽을 가리키는 페이먼트·줄은 지우지 않는다(pairing 의 gone)
         const paired = holdGone(p.table);
         if (paired !== "0")
-          res.conflicts += await note("삭제안함", `${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND ${paired}`, "예전 인트라넷에서는 지워졌지만 이 페이먼트의 견적 줄 상태를 새 인트라넷 값으로 두어 남김 (결재와 줄 상태가 어긋나지 않게)", `${B} x JOIN ${L} l ON ${on("l", "x")}`);
+          res.conflicts += await note(
+            "삭제안함",
+            `${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND ${paired}`,
+            p.table === PAIRED_ORDER[0]
+              ? "예전 인트라넷에서는 지워졌지만 새 인트라넷에 남는 페이먼트가 이 견적 줄을 가리켜 남김 (페이먼트가 없는 줄을 가리키지 않게)"
+              : "예전 인트라넷에서는 지워졌지만 이 페이먼트의 견적 줄 상태를 새 인트라넷 값으로 두어 남김 (결재와 줄 상태가 어긋나지 않게)",
+            `${B} x JOIN ${L} l ON ${on("l", "x")}`,
+          );
         res.deleted += await affected(c, `DELETE l FROM ${L} l JOIN ${B} x ON ${on("l", "x")} WHERE ${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND NOT (${paired})`);
         // AWS에서 고쳐진 줄: 칸 단위로 (묶음에 든 칸은 묶음 단위로)
         if (cmp.length) {

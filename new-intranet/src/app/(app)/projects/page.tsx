@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
+import { invoiceTotalOf } from "@/lib/invoices";
 import { isAdminTeam, isMgmt, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { isLoss, projectDeleteBlock, projectRequested, rateText, projectActions, stuckNoLeader, type ProjectAction } from "@/lib/rules";
@@ -47,7 +48,7 @@ function Flag({ v }: { v: string | null }) {
 function deleteMessage(p: ProjectRow) {
   const gone = [
     Number(p.line_n) > 0 && !projectRequested(p) ? `견적 줄 ${p.line_n}건` : "",
-    Number(p.invoice_price ?? 0) ? `계산서 발행 내역 (합계 ${won(p.invoice_price ?? 0)})` : "",
+    invoiceTotalOf(p) ? `계산서 발행 내역 (합계 ${won(invoiceTotalOf(p))})` : "",
     Number(p.ledger_n) > 0 ? `회계 원장 대조표에 적은 값 ${p.ledger_n}건` : "",
     p.carry_year ? `이월 표시 (${p.carry_year}년)` : "",
   ].filter(Boolean);
@@ -209,7 +210,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   </td>
                   <td className="nowrap" data-l="국 · 팀">{p.subteam}{p.team ? <span className="sub">{p.team}</span> : null}</td>
                   <td className="nowrap" data-l="등록자" title={p.writeid ?? undefined}>{writerName.get(p.writeid ?? "") ?? p.writeid}</td>
-                  <td className="n" data-l="계산서">{won(p.invoice_price ?? 0)}</td>
+                  <td className="n" data-l="계산서">{won(invoiceTotalOf(p))}</td>
                   <td className="n" data-l="사전견적">{won(p.project_quotation ?? 0)}</td>
                   <td className="n" data-l="견적금액">{won(p.expect_total)}</td>
                   <td className="n" data-l="실행가">{won(p.execute_total)}</td>

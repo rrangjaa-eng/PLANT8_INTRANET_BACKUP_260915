@@ -34,7 +34,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
           {!edit && <Once />}
           <label>카드명<input name="card_name" defaultValue={edit?.card_name ?? ""} required maxLength={45} /></label>
           <label>카드번호(뒤 4자리)<input name="card_num" defaultValue={edit?.card_num ?? ""} required maxLength={45} inputMode="numeric" placeholder="숫자 4자리" /></label>
-          {edit && <small className="muted">번호를 바꾸면 이 카드로 등록된 사용 내역도 새 번호로 함께 바뀝니다.</small>}
+          {edit && <small className="muted">번호를 바꾸면 이 카드로 등록된 사용 내역도 새 번호로 함께 바뀝니다(관리팀·대표 승인이 끝난 프로젝트의 내역은 예전 번호 그대로).</small>}
           <button className="btn primary" type="submit">{edit ? "수정" : "등록"}</button>
           {edit && <a className="btn" href={back}>취소</a>}
         </ActionForm>

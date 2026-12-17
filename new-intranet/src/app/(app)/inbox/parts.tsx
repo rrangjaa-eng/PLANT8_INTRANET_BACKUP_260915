@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { signedAmount, won } from "@/lib/money";
+import { invoiceTotalOf } from "@/lib/invoices";
 import { DATE_RANGE, projectDateLines, showDate, showDates, toIso } from "@/lib/dates";
 import type { Member } from "@/lib/roles";
 import { LINE_STATUS, isLoss, rateText, type PaymentAction } from "@/lib/rules";
@@ -127,7 +128,7 @@ export function ProSection({ box }: { box: Inbox }) {
                   <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link></td>
                   <td className="nowrap" data-l="국 · 팀">{p.subteam}{p.team ? <span className="sub">{p.team}</span> : null}</td>
                   <td className="nowrap" data-l="등록자">{writerOf(box, p)}</td>
-                  <td className="n" data-l="계산서">{won(p.invoice_price ?? 0)}</td>
+                  <td className="n" data-l="계산서">{won(invoiceTotalOf(p))}</td>
                   <td className="n" data-l="견적금액">{won(p.expect_total)}</td>
                   <td className="n" data-l="실행가">{won(p.execute_total)}</td>
                   <td className={loss(p) ? "n loss" : "n"} data-l="수익률">{rate(p)}</td>

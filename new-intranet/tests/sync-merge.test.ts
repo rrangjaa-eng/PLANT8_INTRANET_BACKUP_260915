@@ -530,6 +530,33 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     expect(await logs("삭제안함")).toEqual([{ tbl: "QUOTATION_PAYMENT", pk: "20" }, { tbl: "QUOTATION_PAYMENT", pk: "21" }]);
   });
 
+  it("지울 때도 덩어리의 남는 쪽을 따른다: 새 인트라넷에서만 반려한 줄의 페이먼트, 남는 페이먼트가 가리키는 줄은 지우지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const { live: lv, stage: st } = names;
+    // 20번: 예전 인트라넷은 페이먼트만 지움(줄 1 상태는 그대로 'N'), 새 인트라넷은 줄 1을 반려('R') → 페이먼트 20 남김
+    await run(`DELETE FROM ${T(st, "QUOTATION_PAYMENT")} WHERE num = 20`);
+    await run(`UPDATE ${T(lv, "QUOTATION_LINE")} SET pay_status='R' WHERE num = 1`);
+    // 21번: 예전 인트라넷은 페이먼트와 줄 2를 함께 지움, 새 인트라넷은 페이먼트 금액만 고침 → 페이먼트를 남기므로 줄 2도 남김
+    await run(`DELETE FROM ${T(st, "QUOTATION_PAYMENT")} WHERE num = 21`);
+    await run(`DELETE FROM ${T(st, "QUOTATION_LINE")} WHERE num = 2`);
+    await run(`UPDATE ${T(lv, "QUOTATION_PAYMENT")} SET pay_money='250' WHERE num = 21`);
+    await mergeAws(c!, names, { originKnown: true });
+    expect(await all(`SELECT num FROM ${T(lv, "QUOTATION_PAYMENT")} WHERE num IN (20, 21) ORDER BY num`)).toEqual([{ num: 20 }, { num: 21 }]);
+    expect(await all(`SELECT num, pay_status FROM ${T(lv, "QUOTATION_LINE")} ORDER BY num`)).toEqual([{ num: 1, pay_status: "R" }, { num: 2, pay_status: "N" }]);
+  });
+
+  it("새 인트라넷에서 손대지 않은 덩어리는 예전 인트라넷에서 지운 대로 지운다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const { live: lv, stage: st } = names;
+    await run(`DELETE FROM ${T(st, "QUOTATION_PAYMENT")} WHERE num = 21`);
+    await run(`DELETE FROM ${T(st, "QUOTATION_LINE")} WHERE num = 2`);
+    await mergeAws(c!, names, { originKnown: true });
+    expect(await all(`SELECT num FROM ${T(lv, "QUOTATION_PAYMENT")} WHERE num = 21`)).toEqual([]);
+    expect(await all(`SELECT num FROM ${T(lv, "QUOTATION_LINE")} WHERE num = 2`)).toEqual([]);
+  });
+
   it("가져올 것이 없는 회차도 거짓 중복 의심을 지운다 (clearFalseDuplicates)", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();

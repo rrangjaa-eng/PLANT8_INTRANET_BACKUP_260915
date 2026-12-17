@@ -196,18 +196,18 @@ export const insertCard = (name: string, cardNum: string) =>
 /**
  * 카드 수정. 카드번호를 바꾸면 사용 내역·견적 줄(법카사용 줄의 업체 칸)에 적힌 카드번호도 같이 바꾼다 (목록에서 카드 이름이 사라지지 않게).
  * 업체·분류 이름과 같은 renameCopies 규칙: 승인이 끝난 행사의 내역·줄은 둘 다 그대로 둔다(예전엔 내역은 전부, 줄은 일부만 바꿔 어긋났다).
- * 돌려주는 값: 함께 바꾼 사용 내역 건수
+ * 돌려주는 값: 함께 바꾼 사용 내역 건수(moved)와 승인이 끝난 행사라 예전 번호로 둔 사용 내역 건수(locked)
  */
-export async function updateCard(num: number, name: string, cardNum: string): Promise<number> {
+export async function updateCard(num: number, name: string, cardNum: string): Promise<{ moved: number; locked: number }> {
   return tx(async (c) => {
     await assertCardNumberFree(cardNum, num, c);
     const cur = await one<Pick<Card, "card_num">>("SELECT card_num FROM fone_card WHERE num = ?", [num], c);
     await exec("UPDATE fone_card SET card_name = ?, card_num = ? WHERE num = ?", [name, cardNum, num], c);
     const old = (cur?.card_num ?? "").trim();
-    if (!old || old === cardNum.trim()) return 0;
+    if (!old || old === cardNum.trim()) return { moved: 0, locked: 0 };
     const uses = await renameCopies(old, cardNum, [{ table: "CARD_USED", col: "card_gbn", pro: "event_num" }], c);
     await renameCopies(old, cardNum, [{ table: "QUOTATION_LINE", col: "quo_company", pro: "pro_num", where: "QUOTATION_LINE.card_num IS NOT NULL" }], c);
-    return uses.moved;
+    return uses;
   }, CARD_LOCK);
 }
 export const cardUseCount = async (cardNum: string) =>
@@ -258,18 +258,40 @@ const stop2Note = (all1: Cate1[], x: Pick<Cate2, "CATE_NUM" | "SUBCATE_TIT" | "s
   const up = all1.find((c) => c.cate_num === Number(x.CATE_NUM));
   return !Number(x.stopped) && up && Number(up.stopped) ? STOP_UNDER(up.cate_title) : STOP2((x.SUBCATE_TIT ?? "").trim());
 };
+const GONE = (what: string) => `고른 ${what}가 그사이 없어졌습니다. 화면을 새로 불러와 다시 골라 주세요.`;
 /**
- * 저장하려는 분류가 사용 중지되어 고를 수 없는 것이면 그 안내 문구, 괜찮으면 "".
- * keep: 고치는 중인 내역에 이미 적혀 있는 분류(그대로 두는 것은 된다). 없어진 분류 번호는 여기서 따지지 않는다.
+ * 새로 저장하려는 분류를 고를 수 있는지 따지는 하나뿐인 규칙. 문제가 있으면 안내 문구, 괜찮으면 "".
+ * 견적 줄(사전 견적·페이먼트 표 새 줄·줄 수정)과 법인카드 내역이 모두 이것을 거친다 (곳마다 검사가 달라 없는 분류가 저장되던 것을 막는다).
+ * - 대분류가 분류표에 있어야 한다. 대분류 '기타'는 소분류를 고르지 않고 이름을 직접 적는다
+ * - 고른 소분류(이름을 직접 적는 번호 말고)는 분류표에 있고 그 대분류 아래의 것이어야 한다
+ * - 사용 중지한 분류(와 중지한 대분류 아래 소분류)는 고를 수 없다
+ * keep: 고치는 중인 내역에 이미 적혀 있는 분류. 그 짝을 그대로 두는 것은 된다(옛 자료엔 지금 분류표와 다른 번호가 있다).
  */
-export async function stoppedCateNote(cate1: number, cate2: number, keep?: { cate1?: number | null; cate2?: number | null }): Promise<string> {
-  const [all1, all2] = await Promise.all([listCate1(), listCate2()]);
-  const ok = pickable(all1, all2, keep);
+export function cateChoiceProblem(
+  all1: Cate1[], all2: Cate2[], cate1: number, cate2: number, keep?: { cate1?: number | null; cate2?: number | null },
+): string {
+  const k1 = Number(keep?.cate1 ?? 0), k2 = Number(keep?.cate2 ?? 0);
+  const keep1 = !!cate1 && cate1 === k1;
+  const keepPair = keep1 && cate2 === k2;
   const c1 = all1.find((c) => c.cate_num === cate1);
+  if (!c1 && !keep1) return GONE("대분류");
+  const free2 = isFreeCate2(cate2);
+  if (!free2 && !keepPair) {
+    if (cate1 === CATE1_ETC) return "대분류 '기타'는 소분류를 고르지 않고 소분류 이름을 직접 적습니다. 화면을 새로 불러와 다시 적어 주세요.";
+    const c2 = all2.find((x) => x.NUM === cate2);
+    if (!c2) return GONE("소분류");
+    if (Number(c2.CATE_NUM) !== cate1) return "고른 소분류가 그 대분류 아래의 것이 아닙니다. 대분류를 다시 고른 뒤 소분류를 골라 주세요.";
+  }
+  const ok = pickable(all1, all2, keep);
   if (c1 && !ok.c1.includes(c1)) return STOP1(c1.cate_title);
-  const c2 = isFreeCate2(cate2) ? undefined : all2.find((x) => x.NUM === cate2);
+  const c2 = free2 ? undefined : all2.find((x) => x.NUM === cate2);
   if (c2 && !ok.c2.includes(c2)) return stop2Note(all1, c2);
   return "";
+}
+/** cateChoiceProblem 을 지금 분류표로 따진다 */
+export async function cateChoiceNote(cate1: number, cate2: number, keep?: { cate1?: number | null; cate2?: number | null }): Promise<string> {
+  const [all1, all2] = await Promise.all([listCate1(), listCate2()]);
+  return cateChoiceProblem(all1, all2, cate1, cate2, keep);
 }
 /**
  * 소분류를 이름으로 적는 칸(페이먼트 표)에서, 그 대분류 아래 같은 이름의 고를 수 있는 소분류를 찾는다.

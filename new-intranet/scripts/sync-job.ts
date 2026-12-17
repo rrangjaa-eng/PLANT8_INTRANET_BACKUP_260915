@@ -359,6 +359,21 @@ export function cutoverPick(dumpRef: string | null, d: Pick<Dumps, "all" | "late
   return { go: true, ref: dumpRef };
 }
 
+/** 전환 직전 비밀번호 칸의 지문을 적는다(sql/023). 멈춘 전환을 다시 할 때(resuming)는 처음 적은 것을 그대로 둔다 */
+export async function notePasswordsBefore(resuming: boolean) {
+  if (resuming) return;
+  await pool().query("DELETE FROM app_cutover_pass");
+  await pool().query("INSERT INTO app_cutover_pass (neo_id, pass_sha) SELECT neo_id, SHA2(neo_pass, 256) FROM fone_member WHERE neo_id IS NOT NULL AND COALESCE(neo_pass, '') <> ''");
+}
+
+/** 적어 둔 지문과 지금(덤프로 바꾼 뒤) 비밀번호 칸이 다른 직원 = 마지막 가져오기 뒤 예전 인트라넷에서 비밀번호를 바꾼 직원 */
+export async function passwordsChangedSince(): Promise<{ neo_id: string; neo_pass: string }[]> {
+  const [r] = await pool().query(
+    "SELECT m.neo_id, m.neo_pass FROM fone_member m JOIN app_cutover_pass p ON p.neo_id = m.neo_id WHERE m.neo_pass <> '' AND SHA2(m.neo_pass, 256) <> p.pass_sha",
+  );
+  return r as { neo_id: string; neo_pass: string }[];
+}
+
 /** 전환이 옛 표를 이미 갈아 끼웠는지 (실패했을 때 안내를 다르게 한다) */
 let replaced = false;
 
@@ -389,9 +404,9 @@ async function fullReplace(
   await backup(a.project, a.instance);
   // 업체 계좌 나눈 값은 바꾸는 동안 화면이 다시 나눠 덮을 수 있어 먼저 따로 떠 둔다
   await keepPartnerAccounts(a.names.base);
-  // 바꾸기 전 비밀번호 칸을 기억해 둔다: 바꾼 뒤 달라진 직원은 예전 인트라넷에서 마지막으로 비밀번호를 바꾼 사람이다
-  const [before] = await pool().query("SELECT neo_id, neo_pass FROM fone_member WHERE neo_id IS NOT NULL");
-  const passBefore = new Map((before as { neo_id: string; neo_pass: string | null }[]).map((m) => [m.neo_id, m.neo_pass ?? ""]));
+  // 바꾸기 전 비밀번호 칸의 지문을 적어 둔다: 바꾼 뒤 달라진 직원은 예전 인트라넷에서 마지막으로 비밀번호를 바꾼 사람이다.
+  // 처음 시도 때만 적는다. 멈춘 전환을 다시 할 때는 앞 회차가 이미 옛 표를 바꾸고 칸을 비웠을 수 있어, 처음 적은 것을 그대로 쓴다(sql/023)
+  await notePasswordsBefore(a.resuming);
   log(`통째로 바꾸기: gs://${a.bucket}/${a.files.dump}`);
   // 가져오기를 요청한 뒤로는 도중에 실패해도 옛 표가 일부 바뀌었을 수 있다
   replaced = true;
@@ -417,11 +432,9 @@ async function fullReplace(
   }
   // 비밀번호: 이 시스템에서 바꾼 것은 둔다. 새로 생긴 직원과, 마지막 가져오기 뒤 예전 인트라넷에서 비밀번호를 바꾼 직원만 맞춘다
   const r = await rehash("missing");
-  const [after] = await pool().query("SELECT neo_id, neo_pass FROM fone_member WHERE neo_id IS NOT NULL AND neo_pass <> ''");
+  // 적어 둔 지문과 다른 직원만 맞춘다. 지문이 없는 직원(바꾸기 전 칸이 빈 직원)은 견줄 값이 없어 두고, 새 직원은 위 rehash 가 만든다
   let changed = 0;
-  for (const m of after as { neo_id: string; neo_pass: string }[]) {
-    // 바꾸기 전 칸이 비어 있으면 견줄 값이 없다(이미 비운 직원). 이때 맞추면 이 시스템에서 바꾼 비밀번호가 옛 것으로 돌아간다
-    if (!passBefore.get(m.neo_id) || passBefore.get(m.neo_id) === m.neo_pass) continue;
+  for (const m of await passwordsChangedSince()) {
     await setPassword(m.neo_id, m.neo_pass);
     changed++;
   }
@@ -456,8 +469,7 @@ async function fullReplace(
   const [gone] = await pool().query(cateOffOrphanSql(a.database));
   log(`없어진 비용 분류의 사용 중지 표시 치움: ${(gone as { affectedRows: number }).affectedRows}건`);
   // 전환 뒤에는 옛 글자 그대로의 비밀번호를 쓸 일이 없으므로 비운다 (해시가 만들어진 직원만).
-  // 맨 끝에 한다: 그 앞에서 멈추면 다시 예약할 때 이 칸(지난 덤프의 비밀번호)과 새 덤프를 견주어 예전 인트라넷에서 바꾼 비밀번호를 맞춘다.
-  // 먼저 비우면 견줄 값이 없어 멈춘 사이 예전 인트라넷에서 바꾼 비밀번호를 놓친다(코덱스 검토 12-17)
+  // 비교 기준은 처음 시도 때 적은 지문(app_cutover_pass)이라, 여기서 비운 뒤 멈춰도 다시 할 때 바뀐 비밀번호를 놓치지 않는다(코덱스 검토 12-17)
   const [wiped] = await pool().query("UPDATE fone_member m JOIN app_member_auth a ON a.neo_id = m.neo_id SET m.neo_pass = '' WHERE m.neo_pass <> ''");
   log(`옛 비밀번호 칸 비움: ${(wiped as { affectedRows: number }).affectedRows}명`);
   const msg = `${dumpWhen(a.ref)} 시점의 예전 인트라넷 자료(지문 일치)와 구버전 자료만 남겼습니다. 시스템 설정·비밀번호·변경 기록·업체 계좌는 그대로 두었습니다.${
