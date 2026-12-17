@@ -347,8 +347,6 @@ async function fullReplace(
   log(`옛 비밀번호 칸 비움: ${(wiped as { affectedRows: number }).affectedRows}명`);
   // 시험 자료의 번호에 붙은 기록은 비운다. 시스템 설정(app_setting)·변경 기록(app_audit_log)·비밀번호(app_member_auth)는 남긴다
   for (const { table, where } of CUTOVER_WIPE) {
-    const [x] = await pool().query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?", [a.database, table]);
-    if (!(x as unknown[]).length) continue;
     await pool().query(`DELETE FROM \`${table}\`${where ? ` WHERE ${where}` : ""}`);
     log(`비움: ${table}`);
   }
@@ -369,19 +367,16 @@ async function fullReplace(
   await carryPartnerAccounts(a.database);
   log(`결재란 이름 굳힘: ${await fixImportedSigns()}건`);
   // 사용 중지한 비용 분류 표시는 남기되, 전환으로 없어진 분류(새 인트라넷에서 시험으로 만든 것)의 표시는 치운다
-  if (await tableExists(a.database, "app_cate_off")) {
-    const [gone] = await pool().query(cateOffOrphanSql(a.database));
-    log(`없어진 비용 분류의 사용 중지 표시 치움: ${(gone as { affectedRows: number }).affectedRows}건`);
-  }
+  const [gone] = await pool().query(cateOffOrphanSql(a.database));
+  log(`없어진 비용 분류의 사용 중지 표시 치움: ${(gone as { affectedRows: number }).affectedRows}건`);
   const msg = `${dumpWhen(a.latest)} 시점의 예전 인트라넷 자료(지문 일치)와 구버전 자료만 남겼습니다. 시스템 설정·비밀번호·변경 기록·업체 계좌는 그대로 두었습니다.${
     settled.dropped || settled.kept ? ` 새 인트라넷에서 지웠던 프로젝트 ${settled.dropped}건은 다시 지웠습니다${settled.kept ? `(딸린 자료가 있어 남긴 것 ${settled.kept}건)` : ""}.` : ""
   }${settled.renumbered ? ` 번호가 겹치거나 없던 프로젝트 ${settled.renumbered}건에 새 번호를 붙였습니다(가져오기 기록의 「번호부여」).` : ""} 자동 가져오기는 멈췄습니다.`;
   // 변경 기록은 남기므로, 어디까지가 시험 기간의 기록인지 한 줄 적어 둔다
-  if (await tableExists(a.database, "app_audit_log"))
-    await pool().query(
-      "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?, 'system', '시스템', 'setting', '수정', NULL, NULL, ?, ?)",
-      [kst(new Date()), "전환 실행: 이 줄보다 앞선 기록은 시험 기간의 것", JSON.stringify({ note: msg })],
-    );
+  await pool().query(
+    "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?, 'system', '시스템', 'setting', '수정', NULL, NULL, ?, ?)",
+    [kst(new Date()), "전환 실행: 이 줄보다 앞선 기록은 시험 기간의 것", JSON.stringify({ note: msg })],
+  );
   log(`끝: ${msg}`);
   return msg;
 }
@@ -420,6 +415,8 @@ async function main() {
 }
 
 async function work(project: string, bucket: string, instance: string, database: string) {
+  // 새 표(app_*)를 먼저 맞춘다. 아래에서 읽고 쓰는 전환 상태·가져오기 기록 표가 늘 있게 한다
+  await applyAppTables(log);
   // 전환이 끝났으면 더는 가져오지 않는다. 예약이 있으면 이번 회차가 전환을 실행한다
   const cut = await getCutover();
   const forced = process.env.FULL_REPLACE === "1";
@@ -532,7 +529,6 @@ async function work(project: string, bucket: string, instance: string, database:
       throw new Error(msg);
     }
 
-    await applyAppTables(log);
     await ensureIdBands(conn, names.live, log);
     const r = await mergeAws(conn, names, log);
     for (const id of r.passwordChanged) {

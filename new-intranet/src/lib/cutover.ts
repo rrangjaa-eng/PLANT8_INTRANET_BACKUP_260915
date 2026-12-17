@@ -22,6 +22,8 @@ export type Cutover = {
   started_at: string | null;
   finished_at: string | null;
   message: string | null;
+  /** 1 = 자료를 바꾸다 멈춘 전환을 다시 예약·실행하는 중 (sql/018) */
+  from_broken: number;
 };
 /**
  * 전환 때 비우는 표와 화면에 보여 줄 이름. 모두 시험 자료의 번호에 붙어 있어, 남기면 같은 번호의 다른 자료에 잘못 붙는다.
@@ -39,20 +41,12 @@ export const CUTOVER_WIPE: { table: string; label: string; where?: string }[] = 
   { table: "app_project_code_seq", label: "프로젝트 번호 발급 기록" },
   { table: "app_submit_token", label: "두 번 눌림 방지 표" },
 ];
-/** 표가 아직 없다는 오류인가(그때만 「없음」으로 넘기고 다른 오류는 그대로 올린다) */
-export const noTable = (e: unknown) => (e as { errno?: number })?.errno === 1146;
-
-/** 전환하면 비워질 건수 (예약 화면에 보여 준다). 표가 아직 없으면 0 */
+/** 전환하면 비워질 건수 (예약 화면에 보여 준다) */
 export async function cutoverWipeCounts(): Promise<{ label: string; n: number }[]> {
   const out: { label: string; n: number }[] = [];
   for (const w of CUTOVER_WIPE) {
     if (w.table === "app_submit_token") continue;
-    let n = 0;
-    try {
-      n = Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM \`${w.table}\`${w.where ? ` WHERE ${w.where}` : ""}`))?.n ?? 0);
-    } catch (e) {
-      if (!noTable(e)) throw e;
-    }
+    const n = Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM \`${w.table}\`${w.where ? ` WHERE ${w.where}` : ""}`))?.n ?? 0);
     out.push({ label: w.label, n });
   }
   return out;
@@ -64,65 +58,75 @@ export async function getCutover(db: Db = pool()): Promise<Cutover | null> {
   return (await one<Cutover>("SELECT * FROM app_cutover WHERE id = 1", [], db)) ?? null;
 }
 
-/** 멈춘 전환을 다시 예약했을 때 message 앞에 붙는 말 */
-export const AFTER_BROKEN = "[멈춘 전환을 다시 예약함] ";
+/**
+ * 상태 옮기기: 읽은 상태(from)일 때만 바꾼다. 그 사이 다른 곳이 상태를 바꿨으면 0을 돌려준다.
+ * 다음 상태를 정하는 판단은 모두 읽은 값으로 코드에서 한다(UPDATE 안에서 다른 칸을 읽어 정하지 않는다).
+ */
+async function moveCutover(from: CutoverStatus, set: Record<string, unknown>): Promise<number> {
+  const keys = Object.keys(set);
+  const r = await exec(`UPDATE app_cutover SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = 1 AND status = ?`, [
+    ...keys.map((k) => set[k] as never),
+    from,
+  ]);
+  return r.affectedRows;
+}
+const ensureRow = () => exec("INSERT IGNORE INTO app_cutover (id, status) VALUES (1, 'canceled')");
 
 /** 예약. 이미 예약·진행 중이거나 끝났으면 거절한다. 두 사람이 동시에 눌러도 한 사람만 예약된다 */
 export async function requestCutover(by: { neo_id: string; neo_name?: string | null }): Promise<string | null> {
-  await exec("INSERT IGNORE INTO app_cutover (id, status) VALUES (1, 'canceled')");
-  // 멈춤(broken)에서 다시 예약하면 그 사실을 message 에 남긴다: 취소하면 다시 멈춤으로 돌아가 저장을 계속 막는다
-  const r = await exec(
-    // message 를 status 보다 먼저 적는다 (MySQL은 SET을 왼쪽부터 적용해, 뒤에서 보는 status 는 이미 바뀐 값이다)
-    `UPDATE app_cutover SET message = IF(status = 'broken', LEFT(CONCAT(?, COALESCE(message, '')), 1000), NULL),
-            status = 'requested', requested_by = ?, requested_name = ?, requested_at = ?, started_at = NULL, finished_at = NULL
-     WHERE id = 1 AND status NOT IN ('requested', 'running', 'done')`,
-    [AFTER_BROKEN, by.neo_id, by.neo_name ?? null, now()],
-  );
-  if (r.affectedRows > 0) return null;
-  const cur = await getCutover();
-  if (cur?.status === "done") return "이미 전환이 끝났습니다.";
-  return `이미 전환이 예약되어 있습니다${cur?.requested_name ? ` (${cur.requested_name})` : ""}.`;
+  await ensureRow();
+  const cur = (await getCutover())!;
+  if (cur.status === "done") return "이미 전환이 끝났습니다.";
+  if (cur.status === "requested" || cur.status === "running")
+    return `이미 전환이 예약되어 있습니다${cur.requested_name ? ` (${cur.requested_name})` : ""}.`;
+  // 멈춤(broken)에서 다시 예약하면 from_broken 칸에 적는다: 취소하거나 바꾸기 전에 실패해도 다시 멈춤으로 돌아가 저장을 계속 막는다
+  const fromBroken = cur.status === "broken";
+  const n = await moveCutover(cur.status, {
+    status: "requested",
+    from_broken: fromBroken ? 1 : 0,
+    message: fromBroken ? cur.message : null, // 왜 멈췄는지는 그대로 보여 준다
+    requested_by: by.neo_id,
+    requested_name: by.neo_name ?? null,
+    requested_at: now(),
+    started_at: null,
+    finished_at: null,
+  });
+  if (n > 0) return null;
+  const again = await getCutover();
+  if (again?.status === "done") return "이미 전환이 끝났습니다.";
+  return `이미 전환이 예약되어 있습니다${again?.requested_name ? ` (${again.requested_name})` : ""}.`;
 }
 
 /**
  * 전환이 예약됐거나 진행 중이면 저장을 받지 않는다: 그때 저장한 내용은 전환이 끝나면 사라진다.
- * 막을 까닭이 없으면 null. 표가 아직 없으면 막지 않는다.
+ * 막을 까닭이 없으면 null. DB가 흔들려 상태를 모르면 오류를 올린다(저장을 받지 않는다).
  */
 export async function savesBlocked(): Promise<string | null> {
-  let st: string | undefined;
-  try {
-    st = (await one<{ status: string }>("SELECT status FROM app_cutover WHERE id = 1"))?.status;
-  } catch (e) {
-    if (noTable(e)) return null;
-    throw e; // DB가 흔들려 상태를 모르면 저장을 받지 않는다
-  }
+  const st = (await one<{ status: string }>("SELECT status FROM app_cutover WHERE id = 1"))?.status;
   if (st === "running") return "지금 예전 인트라넷 자료로 바꾸는 전환이 진행 중이라 저장할 수 없습니다. 전환이 끝난 뒤 다시 저장해 주세요.";
   if (st === "broken") return "전환이 중간에 멈춰 자료가 일부만 바뀌었을 수 있어 저장할 수 없습니다. 관리팀이 시스템 설정 > 자료 가져오기·전환에서 다시 예약해 끝내야 합니다.";
   if (st === "requested") return "전환이 예약되어 있어 저장할 수 없습니다. 지금 저장하면 전환 때 사라집니다. 전환이 끝난 뒤 다시 저장해 주세요.";
   return null;
 }
 
-/** 아직 시작하지 않은 예약만 취소할 수 있다 */
+/** 아직 시작하지 않은 예약만 취소할 수 있다. 멈춘 전환을 다시 예약했던 것이면 멈춤으로 돌아간다 */
 export async function cancelCutover(): Promise<boolean> {
-  const r = await exec(
-    "UPDATE app_cutover SET status = IF(LEFT(COALESCE(message, ''), ?) = ?, 'broken', 'canceled'), finished_at = ? WHERE id = 1 AND status = 'requested'",
-    [AFTER_BROKEN.length, AFTER_BROKEN, now()],
-  );
-  return r.affectedRows > 0;
+  const cur = await getCutover();
+  if (cur?.status !== "requested") return false;
+  return (await moveCutover("requested", { status: cur.from_broken ? "broken" : "canceled", finished_at: now() })) > 0;
 }
 
 /* ───── 가져오기 작업 쪽 ───── */
 
 /** 예약을 집어 '진행 중'으로 바꾼다. 집었으면 그 내용을 돌려준다 */
 export async function takeCutover(): Promise<Cutover | null> {
-  const r = await exec("UPDATE app_cutover SET status = 'running', started_at = ? WHERE id = 1 AND status = 'requested'", [now()]);
-  return r.affectedRows > 0 ? await getCutover() : null;
+  return (await moveCutover("requested", { status: "running", started_at: now() })) > 0 ? await getCutover() : null;
 }
 /** broken: 자료를 바꾸기 시작한 뒤 멈춤(저장을 계속 막는다) */
 export async function finishCutover(ok: boolean, message: string, broken = false) {
-  // 멈춘(broken) 전환을 다시 예약해 돌다가 표를 바꾸기 전에 실패해도, 앞 회차가 바꾸다 만 자료는 그대로다.
+  // 멈춘(broken) 전환을 다시 하다가 표를 바꾸기 전에 실패해도, 앞 회차가 바꾸다 만 자료는 그대로다.
   // 이때 '실패'로 적으면 저장과 가져오기가 다시 열리므로 계속 '멈춤'으로 둔다
-  const wasBroken = !ok && !broken && (await getCutover())?.message?.startsWith(AFTER_BROKEN);
+  const wasBroken = !ok && !broken && !!(await getCutover())?.from_broken;
   const msg = wasBroken ? `앞서 멈춘 전환의 자료가 그대로라 저장을 계속 막아 둡니다. ${message}` : message;
   await exec("UPDATE app_cutover SET status = ?, finished_at = ?, message = ? WHERE id = 1", [
     ok ? "done" : broken || wasBroken ? "broken" : "failed",
@@ -132,16 +136,28 @@ export async function finishCutover(ok: boolean, message: string, broken = false
 }
 /** 전환 작업이 예약을 집은 뒤 아직 시작할 때가 아니면 예약 상태로 되돌린다 */
 export async function releaseCutover() {
-  await exec("UPDATE app_cutover SET status = 'requested', started_at = NULL WHERE id = 1 AND status = 'running'");
+  await moveCutover("running", { status: "requested", started_at: null });
 }
 /** 명령줄(deploy/cutover.sh)로 전환을 시작할 때도 '진행 중'으로 적어, 그동안 화면이 저장을 받지 않게 한다 */
 export async function markCutoverRunning() {
-  await exec(
-    `INSERT INTO app_cutover (id, status, requested_at, started_at) VALUES (1, 'running', ?, ?) AS new_row
-     ON DUPLICATE KEY UPDATE message = IF(app_cutover.status = 'broken' OR LEFT(COALESCE(app_cutover.message, ''), CHAR_LENGTH(?)) = ?, ?, NULL), status = 'running', started_at = new_row.started_at, finished_at = NULL`,
-    // 멈춘 상태(또는 멈춘 뒤 화면에서 다시 예약한 상태)에서 명령줄로 다시 하다 실패해도 '멈춤'이 풀리지 않게 표시를 남긴다(message 를 status 보다 먼저 적는다)
-    [now(), now(), AFTER_BROKEN, AFTER_BROKEN, AFTER_BROKEN],
-  );
+  await ensureRow();
+  // 화면에서 같은 때 예약·취소하면 상태가 바뀌어 0건이 된다. 다시 읽어 몇 번 해 본다
+  for (let i = 0; i < 5; i++) {
+    const cur = (await getCutover())!;
+    // 멈춘 상태(또는 멈춘 뒤 화면에서 다시 예약한 상태)에서 명령줄로 다시 하다 실패해도 '멈춤'이 풀리지 않게 적어 둔다
+    const fromBroken = cur.status === "broken" || (cur.status === "requested" && !!cur.from_broken);
+    const t = now();
+    const n = await moveCutover(cur.status, {
+      status: "running",
+      from_broken: fromBroken ? 1 : 0,
+      message: null,
+      requested_at: cur.requested_at ?? t,
+      started_at: t,
+      finished_at: null,
+    });
+    if (n > 0) return;
+  }
+  throw new Error("전환 상태가 계속 바뀌어 '진행 중'으로 적지 못했습니다. 잠시 뒤 다시 실행하세요");
 }
 /** 명령줄(deploy/cutover.sh)로 전환했을 때도 화면에 '끝남'으로 보이게 적는다 */
 export async function recordCutoverDone(message: string) {
@@ -154,49 +170,28 @@ export async function recordCutoverDone(message: string) {
 }
 
 /* ───── 가져오기 기록 (app_sync_log) ───── */
+// 표는 서버가 켜질 때·가져오기 작업이 시작할 때 만든다(src/lib/schema.ts). 없으면 오류로 드러낸다
 
 export type SyncLogRow = { id: number; run_at: string; kind: string; tbl: string; pk: string; detail: string };
 export async function recentSyncLog(limit = 100): Promise<SyncLogRow[]> {
-  try {
-    return await rows<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log WHERE kind NOT IN ('확인', '실패') ORDER BY id DESC LIMIT ?", [limit]);
-  } catch (e) {
-    if (noTable(e)) return []; // 가져오기가 아직 한 번도 돌지 않아 표가 없음
-    throw e;
-  }
+  return rows<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log WHERE kind NOT IN ('확인', '실패') ORDER BY id DESC LIMIT ?", [limit]);
 }
 /** 가져오기 작업이 한 회차의 결과를 한 줄로 남긴다 */
 export async function noteSyncRun(detail: string) {
-  try {
-    await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '실행', '', '', ?)", [now(), detail.slice(0, 500)]);
-  } catch (e) {
-    if (!noTable(e)) throw e; // 기록 표가 없으면 넘어간다
-  }
+  await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '실행', '', '', ?)", [now(), detail.slice(0, 500)]);
 }
 /** 가져오기 작업이 실패하면 까닭을 한 줄 남긴다(화면에서 '바뀐 것 없음'과 '실패'를 가려 볼 수 있게) */
 export async function noteSyncFail(detail: string) {
-  try {
-    await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '실패', '', '', ?)", [now(), detail.slice(0, 500)]);
-  } catch (e) {
-    if (!noTable(e)) throw e; // 기록 표가 없으면 넘어간다
-  }
+  await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '실패', '', '', ?)", [now(), detail.slice(0, 500)]);
 }
 /** 가져오기 작업이 마지막으로 무사히 돈 시각. 바뀐 것이 없어도 적는다(한 줄만 두고 고쳐 쓴다) */
 export async function noteSyncCheck(detail: string) {
-  try {
-    await exec("DELETE FROM app_sync_log WHERE kind = '확인'");
-    await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '확인', '', '', ?)", [now(), detail.slice(0, 500)]);
-  } catch (e) {
-    if (!noTable(e)) throw e; // 기록 표가 없으면 넘어간다
-  }
+  await exec("DELETE FROM app_sync_log WHERE kind = '확인'");
+  await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '확인', '', '', ?)", [now(), detail.slice(0, 500)]);
 }
 export type SyncHealth = { checked: SyncLogRow | null; failed: SyncLogRow | null };
 /** 마지막으로 무사히 돈 때와 마지막 실패 */
 export async function syncHealth(): Promise<SyncHealth> {
-  try {
-    const last = (kind: string) => one<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log WHERE kind = ? ORDER BY id DESC LIMIT 1", [kind]);
-    return { checked: (await last("확인")) ?? null, failed: (await last("실패")) ?? null };
-  } catch (e) {
-    if (noTable(e)) return { checked: null, failed: null };
-    throw e;
-  }
+  const last = (kind: string) => one<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log WHERE kind = ? ORDER BY id DESC LIMIT 1", [kind]);
+  return { checked: (await last("확인")) ?? null, failed: (await last("실패")) ?? null };
 }
