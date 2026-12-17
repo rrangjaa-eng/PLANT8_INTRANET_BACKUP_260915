@@ -15,6 +15,7 @@ import { TaxRulesEditor } from "@/components/TaxRulesEditor";
 import { ScrollTo } from "@/components/ScrollTo";
 import { ConfirmButton } from "@/components/Confirm";
 import { renameTeamAction, saveSettingsAction, testMailAction } from "./actions";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "시스템 설정" };
@@ -85,7 +86,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </nav>
 
       <Section id="years">
-        <form action={saveSettingsAction} className="form">
+        <ActionForm action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="years" />
           <label className="label" htmlFor="st-yearFrom">목록 년도 칸 첫 해</label>
           <span>
@@ -102,11 +103,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <span className="label">프로젝트 번호</span>
           <span className="muted">번호 앞 두 자리는 행사 시작일의 해로 자동으로 정해지고, 한 번 받은 번호는 바꿀 수 없습니다. 여기서 따로 정할 것은 없습니다.</span>
           <Save />
-        </form>
+        </ActionForm>
       </Section>
 
       <Section id="teams">
-        <form action={saveSettingsAction} className="form">
+        <ActionForm action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="teams" />
           <label className="label" htmlFor="st-teams">기획실 팀</label>
           <span>
@@ -121,8 +122,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <small className="muted">직원이 남아 있는 팀은 뺄 수 없습니다. 팀 이름을 바꿀 때는 위 칸에서 고치지 말고 아래 「팀 이름 바꾸기」를 써 주세요. 프로젝트 등록의 「담당 팀」 칸에는 직원이 한 명 이상 있는 팀만 나옵니다.</small>
           </span>
           <Save />
-        </form>
-        <form action={renameTeamAction} className="form mt12">
+        </ActionForm>
+        <ActionForm action={renameTeamAction} className="form mt12">
           <label className="label" htmlFor="st-team-from">팀 이름 바꾸기</label>
           <span className="inline">
             <select id="st-team-from" name="from" required defaultValue="" aria-label="이름을 바꿀 팀">
@@ -133,11 +134,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <ConfirmButton className="btn" message="이 팀의 직원·프로젝트·법인카드에 적힌 팀 이름이 모두 새 이름으로 바뀝니다. 바꾸시겠습니까?">이름 바꾸기</ConfirmButton>
             <small className="muted">그 팀 직원·팀장과 이미 등록된 프로젝트·법인카드의 팀 이름이 함께 바뀌어, 보이는 범위와 팀장 결재가 그대로 이어집니다. 예전 인트라넷에서 자동으로 가져오는 동안에는 그쪽에서 새로 들어오는 자료가 옛 이름으로 들어오니, 팀 이름은 전환을 마친 뒤에 바꾸는 편이 안전합니다.</small>
           </span>
-        </form>
+        </ActionForm>
       </Section>
 
       <Section id="payment">
-        <form action={saveSettingsAction} className="form">
+        <ActionForm action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="payment" />
           <div className="full">
             <b>세금 구분과 계산식</b>
@@ -178,7 +179,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             결재란 이름은 옛 인트라넷에서 승인돼 결재 기록이 없는 페이먼트를 인쇄할 때만 쓰입니다. 한 번 열어 본 페이먼트는 그때의 이름으로 굳어, 뒤에 담당자나 이 이름을 바꿔도 지난 문서는 그대로입니다. 새 시스템에서 승인한 건은 실제 승인한 사람 이름이 들어갑니다.
           </p>
           <Save />
-        </form>
+        </ActionForm>
       </Section>
 
       <Section id="mail">
@@ -187,7 +188,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             ? `지금 상태: 메일 서버 ${smtp.host}:${smtp.port} (${smtp.source}에서 읽음), 보내는 주소 ${smtp.from || "없음"}${st.mailOn ? "" : " · 발송은 꺼져 있음"}`
             : "지금 상태: 메일 서버가 정해지지 않아 반려 메일이 나가지 않습니다. 아래 칸을 채우고 저장한 뒤 시험 발송으로 확인해 주세요."}
         </p>
-        <form action={saveSettingsAction} className="form">
+        <ActionForm action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="mail" />
           <label className="label" htmlFor="st-mailOn">반려 메일 발송</label>
           <span>
@@ -228,15 +229,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <small className="muted">적어 두면 반려 메일 본문에 해당 페이먼트로 가는 링크가 들어갑니다.</small>
           </span>
           <Save />
-        </form>
-        <form action={testMailAction} className="form" style={{ marginTop: 12 }}>
+        </ActionForm>
+        <ActionForm action={testMailAction} className="form" style={{ marginTop: 12 }}>
           <label className="label" htmlFor="st-to">시험 발송</label>
           <span className="inline">
             <input id="st-to" name="to" type="email" defaultValue={me.neo_mail ?? ""} required maxLength={200} placeholder="받을 메일 주소" />
             <button className="btn" type="submit">시험 메일 보내기</button>
             <small className="muted">저장된 설정으로 한 통 보냅니다. 위 칸을 바꿨다면 먼저 저장해 주세요.</small>
           </span>
-        </form>
+        </ActionForm>
         {mailLog === null && <p className="flash error" style={{ marginTop: 12 }}>메일 발송 기록을 읽지 못했습니다. 잠시 뒤 다시 열어 보고, 계속되면 관리자에게 알려 주세요.</p>}
         {mailLog && mailLog.length > 0 && (
           <details style={{ marginTop: 12 }} open={mailLog[0].status === "failed"}>
@@ -262,7 +263,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </Section>
 
       <Section id="login">
-        <form action={saveSettingsAction} className="form">
+        <ActionForm action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="login" />
           <label className="label" htmlFor="st-sessionHours">로그인 유지 시간</label>
           <span>
@@ -275,11 +276,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <small className="muted"> 새로 정하거나 바꾸는 비밀번호에만 적용됩니다. 지금 쓰는 비밀번호는 그대로 쓸 수 있습니다.</small>
           </span>
           <Save />
-        </form>
+        </ActionForm>
       </Section>
 
       <Section id="screen">
-        <form action={saveSettingsAction} className="form">
+        <ActionForm action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="screen" />
           <label className="label" htmlFor="st-siteName">화면 이름</label>
           <span>
@@ -304,7 +305,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             ))}
           </span>
           <Save />
-        </form>
+        </ActionForm>
       </Section>
     </>
   );

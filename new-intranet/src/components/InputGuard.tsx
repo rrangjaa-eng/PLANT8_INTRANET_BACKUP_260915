@@ -60,10 +60,7 @@ export function InputGuard() {
     const onKey = (e: KeyboardEvent) => {
       // Esc: 열려 있는 반려 사유 창을 닫고 「반려」 단추로 돌아간다
       if (e.key === "Escape") {
-        // 결재 대기처럼 표와 카드를 둘 다 그려 둔 화면에서는 지금 보이는 창만 닫고, 숨은 쪽에 열린 채 남은 창은 조용히 닫는다
-        const all = Array.from(document.querySelectorAll<HTMLDetailsElement>("details.reject[open]"));
-        const open = all.find((d) => d.getClientRects().length > 0);
-        for (const d of all) if (d !== open) d.open = false;
+        const open = document.querySelector<HTMLDetailsElement>("details.reject[open]");
         if (open) {
           open.open = false;
           open.querySelector("summary")?.focus();
@@ -87,9 +84,6 @@ export function InputGuard() {
       const el = e.target;
       if (!isEl(el)) return;
       if (el instanceof HTMLInputElement && (el.type === "hidden" || el.type === "submit")) return;
-      // 같은 값을 두 곳에 그린 칸(결재 대기의 표와 카드 지급예정일)은 한쪽에 적은 값을 다른 쪽에도 넣어, 화면 폭이 바뀌어도 적던 날짜가 이어진다
-      if (el instanceof HTMLInputElement && el.dataset.twin)
-        document.querySelectorAll<HTMLInputElement>(`input[data-twin="${el.dataset.twin}"]`).forEach((t) => t !== el && (t.value = el.value));
       // 묶음 지급요청용 선택 칸처럼 저장과 관계없는 칸은 GET 폼이라 여기서 빠진다
       if (guarded(el.form) && el.form.dataset.nodirty === undefined) dirty.add(el.form);
     };

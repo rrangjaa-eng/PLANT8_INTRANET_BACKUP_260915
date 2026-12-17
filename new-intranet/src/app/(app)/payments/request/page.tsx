@@ -33,6 +33,7 @@ import { getSettings } from "@/lib/settings";
 import { savePayDue, savePaymentAction } from "../actions";
 import { josa } from "@/lib/josa";
 import { ListLink } from "@/components/ListLink";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "페이먼트" };
@@ -240,7 +241,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {gap !== 0 && (
         <p className="pay-gap noprint" role="note"><span className="chip danger">실행가와 다름</span> 지급 금액 {won(printPay)} · 실행가 기준 {won(expectedPay)} · 차액 {signedAmount(gap)}</p>
       )}
-      <form action={savePaymentAction} className="panel form-grid">
+      <ActionForm action={savePaymentAction} className="panel form-grid">
         <input type="hidden" name="num" value={existing?.num ?? ""} />
         <input type="hidden" name="pro_num" value={p.pro_num} />
         {existing ? <input type="hidden" name="_ver" value={verOf(existing, PAYMENT_VER)} /> : <Once />}
@@ -269,7 +270,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
             )}
           </div>
         )}
-      </form>
+      </ActionForm>
 
       {existing && (
         <div className="panel">
@@ -286,12 +287,12 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           <div className="row-actions noprint">
             <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueDefault={adminTeam ? due || toIso(existing.pay_date) : undefined} dueSaved={!!due} />
             {dueEditable(me, existing) && !paymentActions(me, existing).includes("adminApprove") && (
-              <form action={savePayDue} className="due-edit">
+              <ActionForm action={savePayDue} className="due-edit">
                 <input type="hidden" name="num" value={existing.num} />
                 <input type="hidden" name="back" value={back} />
                 <label>지급예정일 <input type="date" name="due_date" defaultValue={due} {...DATE_RANGE} /></label>
                 <button className="btn small" type="submit">지급예정일 저장</button>
-              </form>
+              </ActionForm>
             )}
           </div>
           {log.length > 0 && (

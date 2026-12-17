@@ -140,3 +140,20 @@
 | 2026-12-16 | 검토 12-16 | 가져오기 작업: 예약 집기, 빈 기준 DB 다시 만들기, 번들에서 바로 끝나던 문제 | scripts/sync-job.ts, tests/sync-bundle.test.ts |
 | 2026-12-16 | 검토 12-16 | "use server" 파일은 이름과 상관없이 모두 권한 시험에 넣는다 | tests/page-guard.test.ts |
 | 2026-12-16 | 검토 12-16 | DB가 이미 있으면 처음 설치로 보지 않고 멈춘다 | deploy/setup-gcp.sh |
+| 2026-12-17 | G1-07, 결정 | 계산서는 줄이 원본이다. 읽기·저장·빈 값 규칙은 한 곳에 두고, 이미 저장된 합계 숫자는 고치지 않는다 | src/lib/invoices.ts |
+| 2026-12-17 | G1-01 | 업체 계좌 나누기는 화면을 열 때가 아니라 15분 가져오기·처음 설치에서만 한다 | scripts/sync-job.ts, scripts/migrate.ts, (app)/partners/page.tsx |
+| 2026-12-17 | G3-03 | 회계 원장 「두 기준 매출」은 행사 연도(baseYearOf)로 해를 가른다. 글자에서 연도를 찾지 않는다 | src/lib/repo/ledger.ts |
+| 2026-12-17 | G7-02 | 한 번 쓰는 저장 표(app_submit_token) 청소는 15분 가져오기 작업이 한다 | src/lib/onceTokens.ts, scripts/sync-job.ts |
+| 2026-12-17 | G1-08, 결정 | 줄을 저장하면 늘 계산값을 저장한다. 예전 47줄은 그대로 둔다 | src/lib/repo/lines.ts, (app)/projects/lineActions.ts |
+| 2026-12-17 | G4-09 | 이월 가능한 해·이월 풀림·되돌리기 해는 carryRules 한 곳(SQL 짝 포함) | src/lib/carryRules.ts |
+| 2026-12-17 | G1-12, G2-04 | 줄 상태(법카 줄·열린 줄)는 JS 와 SQL 이 같은 기준을 쓴다(card_num 이 있으면 법카 줄) | src/lib/rules.ts |
+| 2026-12-17 | G4-12, G4-19 | 새 줄 30줄 한도는 상수 하나, 줄 잠금 재확인은 repo/lineLock 하나 | src/lib/rules.ts, src/lib/repo/lineLock.ts |
+| 2026-12-17 | G3-02, G3-04 | 날짜 칸 범위·년도 범위·행사일 두 줄 나누기는 dates.ts 한 곳 | src/lib/dates.ts |
+| 2026-12-17 | G2-06 | 프로젝트 삭제 가능 조건은 projectDeleteBlock 하나를 목록 단추와 서버가 같이 쓴다 | src/lib/rules.ts, src/lib/repo/projects.ts |
+| 2026-12-17 | G3-05, 결정 | 좁힌 메뉴 로고의 짧은 이름은 설정 「짧은 이름」 칸(처음 값 P8)에서 정한다 | src/lib/settingsRules.ts, (app)/settings/page.tsx, (app)/layout.tsx |
+| 2026-12-17 | G1-13, 결정 | 결재 대기는 한 벌 표로 그리고, 휴대폰(760px 이하)에서는 같은 표가 카드처럼 보인다. 「더 보기」 접기는 없앤다 | (app)/inbox/parts.tsx, src/app/globals.css |
+| 2026-12-17 | G7-01 | 저장 중 표시는 서버 저장 양식 공통 부품(ActionForm)이 실제 저장이 끝날 때 지운다. 시간으로 지우지 않는다 | src/components/ActionForm.tsx, src/components/FormKeeper.tsx |
+| 2026-12-17 | G7-01 | 저장 뒤 주소의 안내(msg·error)는 안내가 화면에 뜬 뒤 FlashUrl 이 지운다 | src/components/FlashUrl.tsx, src/components/Flash.tsx |
+| 2026-12-17 | G7-03 | 반려 사유 창은 단추 옆에 띄우고(자리 없으면 위로) 표 아래 여백을 덧대지 않는다 | src/components/RejectBox.tsx, src/app/globals.css |
+| 2026-12-17 | G7-05 | 표 스크롤 안내는 표 크기를 지켜보다(ResizeObserver) 다시 잰다. 시간으로 재지 않는다 | src/components/ScrollCue.tsx |
+| 2026-12-17 | G7-04 | 화면 CSS에 같은 칸 규칙을 두 번 적지 않는다(덮어쓰기 대신 원래 규칙을 고침) | src/app/globals.css |

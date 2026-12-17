@@ -16,6 +16,7 @@ import { kindOf } from "@/lib/repo/cards";
 import { MoneyInput } from "@/components/MoneyInput";
 import { Once } from "@/components/Once";
 import { saveCardUse } from "./actions";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 법인카드 사용 등록·수정 양식 (옛 CardUsedwrite). 새로 쓸 때는 다섯 줄까지 한 번에. */
 export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: CardUse; eventNum?: number; back?: string }) {
@@ -47,7 +48,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
   return (
     <>
       {lockedNotice && <div className="flash error" role="alert">{lockedNotice}</div>}
-      <form action={saveCardUse} className="panel form-grid">
+      <ActionForm action={saveCardUse} className="panel form-grid">
         <input type="hidden" name="num" value={c?.num ?? ""} />
         <input type="hidden" name="back" value={back ?? ""} />
         {c ? <input type="hidden" name="_ver" value={verOf(c, CARD_VER)} /> : <Once />}
@@ -105,7 +106,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
           <button className="btn primary" type="submit">{c ? "수정" : "등록"}</button>
           <Link className="btn" href={listHref}>목록</Link>
         </div>
-      </form>
+      </ActionForm>
     </>
   );
 }

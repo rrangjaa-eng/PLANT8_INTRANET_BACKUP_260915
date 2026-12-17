@@ -7,6 +7,7 @@ import { cutoverWipeCounts, getCutover, recentSyncLog, syncHealth } from "@/lib/
 import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
 import { cancelCutoverAction, requestCutoverAction } from "./actions";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "자료 가져오기·전환" };
@@ -105,16 +106,16 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
         {done ? (
           <p>이 시스템은 이제 예전 인트라넷 자료와 구버전 자료로 운영 중입니다. 다시 전환할 수 없습니다.</p>
         ) : pending ? (
-          <form action={cancelCutoverAction}>
+          <ActionForm action={cancelCutoverAction}>
             <p className="muted">
               {cut?.status === "running"
                 ? "자료를 바꾸는 중입니다. 보통 20분 안에 끝납니다. 이 화면을 새로 고쳐 「끝남」이 되면 입력을 시작하세요. 그동안은 저장이 막혀 있습니다."
                 : "예전 인트라넷의 마지막 자료를 한 번 더 확인한 뒤 자동 가져오기(매시 5·20·35·50분) 때 시작됩니다(예약 뒤 최대 45분). 시작되기 전에는 취소할 수 있습니다. 예약한 뒤로는 저장이 막혀 있습니다."}
             </p>
             {cut?.status === "requested" && <ConfirmButton className="btn" message="전환 예약을 취소할까요?">예약 취소</ConfirmButton>}
-          </form>
+          </ActionForm>
         ) : (
-          <form action={requestCutoverAction}>
+          <ActionForm action={requestCutoverAction}>
             <p>
               이 시스템을 예전 인트라넷 대신 쓰기 시작하는 날 누릅니다. 실행되면 <b>지금까지 이 시스템에서 시험 삼아 입력·수정한 자료가 모두 사라지고</b>,
               예전 인트라넷의 마지막 자료와 구버전(2025·2026) 자료만 남습니다. 그 뒤 자동 가져오기는 멈춥니다. <b>되돌릴 수 없습니다</b>(실행 직전에 백업은 만들어 둡니다).
@@ -142,7 +143,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               <label>확인: <input name="confirm" placeholder="전환" autoComplete="off" className="w80" /></label>
               <ConfirmButton className="btn danger" message="시험으로 입력한 자료가 모두 사라지고 예전 인트라넷 자료로 바뀝니다. 되돌릴 수 없습니다. 전환을 예약할까요?">전환 예약</ConfirmButton>
             </p>
-          </form>
+          </ActionForm>
         )}
       </section>
     </>

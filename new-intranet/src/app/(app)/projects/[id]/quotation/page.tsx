@@ -16,6 +16,7 @@ import { QuoteRows } from "@/components/QuoteRows";
 import { Once } from "@/components/Once";
 import { addQuoteLines } from "../../lineActions";
 import { ListLink } from "@/components/ListLink";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "견적서" };
@@ -51,11 +52,11 @@ export default async function QuotationPage(props: {
       {locked ? (
         <p className="flash error">관리팀·대표 승인이 끝난 프로젝트라 견적을 더할 수 없습니다.</p>
       ) : (
-        <form action={addQuoteLines} className="panel">
+        <ActionForm action={addQuoteLines} className="panel">
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <Once />
           <QuoteRows cate1={c1} cate2={c2} />
-        </form>
+        </ActionForm>
       )}
       <div className="tbl-wrap tbl-cyan">
         <table>

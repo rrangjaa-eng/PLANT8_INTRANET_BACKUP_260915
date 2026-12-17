@@ -20,6 +20,7 @@ import { won } from "@/lib/money";
 import { ConfirmButton } from "@/components/Confirm";
 import { readInvoices } from "@/lib/invoices";
 import { ListLink } from "@/components/ListLink";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 프로젝트 등록·수정 공통 양식 (옛 project/write) */
 export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
@@ -51,12 +52,12 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
     <>
     {/* 이월 단추는 따로 둔 폼으로 보낸다: 수정 폼 안의 제출 단추가 되면 Enter 키가 「수정」 대신 이월을 누르게 된다 */}
     {p && isAdminTeam(me) && (
-      <form id="carry-form" action={carryDecide} hidden>
+      <ActionForm id="carry-form" action={carryDecide} hidden>
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <input type="hidden" name="from_year" value={projYear ?? ""} />
-      </form>
+      </ActionForm>
     )}
-    <form action={saveProject} className="panel form-grid">
+    <ActionForm action={saveProject} className="panel form-grid">
       <input type="hidden" name="pro_num" value={p?.pro_num ?? ""} />
       {p ? <input type="hidden" name="_ver" value={verOf(p, PROJECT_VER)} /> : <Once />}
       {!can && <p className="wide flash error">관리팀·대표 승인이 끝난 프로젝트입니다. 내용은 경영관리만 고칠 수 있습니다.</p>}
@@ -135,7 +136,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         {can && <button className="btn primary" type="submit">{p ? "수정" : "등록"}</button>}
         <ListLink className="btn" base="/projects">목록</ListLink>
       </div>
-    </form>
+    </ActionForm>
     </>
   );
 }

@@ -20,6 +20,7 @@ import { savePayDue } from "./actions";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "페이먼트" };
@@ -162,12 +163,12 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                       {!p.due_date && <span className="sub due-unsaved">저장 전</span>}
                     </span>
                   ) : dueEditable(me, p) ? (
-                    <form action={savePayDue} className="due-edit">
+                    <ActionForm action={savePayDue} className="due-edit">
                       <input type="hidden" name="num" value={p.num} />
                       <input type="hidden" name="back" value={back} />
                       <input type="date" name="due_date" defaultValue={p.due_date ?? ""} {...DATE_RANGE} aria-label={`P.NO ${p.num} 지급예정일`} />
                       <button className="btn mini" type="submit" aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
-                    </form>
+                    </ActionForm>
                   ) : showDate(p.due_date)}
                 </td>
                 <td data-l="등록자">{p.writer_name ?? p.pay_wirteid}</td>

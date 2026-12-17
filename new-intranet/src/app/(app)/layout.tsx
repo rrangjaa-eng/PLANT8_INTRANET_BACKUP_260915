@@ -7,6 +7,7 @@ import { getSettings } from "@/lib/settings";
 import { RailToggle } from "@/components/RailToggle";
 import { TabBar } from "@/components/TabBar";
 import { logoutAction } from "../login/actions";
+import { ActionForm } from "@/components/ActionForm";
 
 function Avatar({ size }: { size: number }) {
   return (
@@ -60,9 +61,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <RailToggle chosen={railCookie === "mini" || railCookie === "wide"} />
           <span className="who">{me.neo_name}님 로그인하였습니다</span>
           <Avatar size={25} />
-          <form action={logoutAction}>
+          <ActionForm action={logoutAction}>
             <button type="submit">로그아웃</button>
-          </form>
+          </ActionForm>
         </div>
       </header>
       <nav className="nav" aria-label="메뉴">

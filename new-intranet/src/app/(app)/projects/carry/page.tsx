@@ -12,6 +12,7 @@ import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
 import { carryDecide } from "../carryActions";
 import { josa } from "@/lib/josa";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "이월 후보" };
@@ -47,13 +48,13 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
   const sumOf = (s: State) => all.filter((x) => x.state === s).reduce((a, x) => a + x.advance, 0);
   const back = "/projects/carry" + qs({ year, state: view });
   const act = (x: (typeof all)[number], a: string, label: string, message: string, cls = "btn mini") => (
-    <form action={carryDecide}>
+    <ActionForm action={carryDecide}>
       <input type="hidden" name="pro_num" value={x.r.pro_num} />
       <input type="hidden" name="carry_act" value={a} />
       <input type="hidden" name="from_year" value={year} />
       <input type="hidden" name="back" value={back} />
       <ConfirmButton message={message} className={cls}>{label}</ConfirmButton>
-    </form>
+    </ActionForm>
   );
 
   return (

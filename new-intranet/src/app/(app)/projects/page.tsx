@@ -22,6 +22,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
 import { josa } from "@/lib/josa";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "프로젝트" };
@@ -186,14 +187,14 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               const proxy = gone && (p.writeid ?? "").trim() !== me.neo_id;
               const btn = (a: ProjectAction) =>
                 acts.includes(a) ? (
-                  <form action={projectApprove}>
+                  <ActionForm action={projectApprove}>
                     <input type="hidden" name="pro_num" value={p.pro_num} />
                     <input type="hidden" name="action" value={a} />
                     <input type="hidden" name="back" value={back} />
                     <ConfirmButton message={a === "manager" && proxy ? "등록한 사람이 승인요청할 수 없는 프로젝트입니다. 대신 승인요청하시겠습니까?" : `${ACTION_LABEL[a]} 하시겠습니까?`} className={a === "ceoCancel" ? "btn mini line-danger" : "btn mini ok"} title={ACTION_LABEL[a]}>
                       {ACTION_SHORT[a]}
                     </ConfirmButton>
-                  </form>
+                  </ActionForm>
                 ) : null;
               return (
                 <tr key={p.pro_num} className={p.confirm_ceo === "Y" ? "done" : ""}>
@@ -220,20 +221,20 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     <Link className="btn mini primary" href={`/projects/${p.pro_num}/quotation`} title="견적등록">견적</Link>
                     <Link className="btn mini primary" href={`/projects/${p.pro_num}/lines`} >실행가·페이먼트 등록</Link>
                     <PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
-                    <form action={copyProjectAction} data-nokeep>
+                    <ActionForm action={copyProjectAction} data-nokeep>
                       <input type="hidden" name="pro_num" value={p.pro_num} />
                       <input type="hidden" name="back" value={back} />
                       <Once />
                       <ConfirmButton message={`「${p.project_name ?? ""}」${josa(String(p.project_name ?? ""), "을를")} 복사하시겠습니까?\n내용과 견적 줄(금액·실행가·업체명 포함)이 새 번호의 프로젝트로 하나 더 만들어집니다.\n승인·계산서·페이먼트·법인카드는 복사하지 않습니다.`} className="btn mini">복사</ConfirmButton>
-                    </form>
+                    </ActionForm>
                   </td>
                   <td className="m-del">
                     {!projectDeleteBlock(me, p, childrenOf(p)) && (
-                      <form action={removeProject}>
+                      <ActionForm action={removeProject}>
                         <input type="hidden" name="pro_num" value={p.pro_num} />
                         <input type="hidden" name="back" value={back} />
                         <DelButton message={deleteMessage(p)} what={p.project_name ?? "프로젝트"} />
-                      </form>
+                      </ActionForm>
                     )}
                   </td>
                 </tr>

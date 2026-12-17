@@ -13,6 +13,7 @@ import { parseSort, sortParams } from "@/lib/sort";
 
 import { partnerAccounts } from "@/lib/repo/accounts";
 import { BANK_NAMES } from "@/lib/bankAccount";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "업체등록" };
@@ -41,7 +42,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
       <div className="panel">
         <h2>{edit ? "업체 수정" : "새 업체"}</h2>
         <p className="muted mt0 mb8">페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 업체로는 페이먼트를 만들 수 없습니다. 업체명은 견적 줄과 똑같이 적어 주세요.</p>
-        <form action={savePartner} className="filters">
+        <ActionForm action={savePartner} className="filters">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
@@ -56,7 +57,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
           {edit && ea && !ea.sure && ea.raw && <small className="error wide">예전 계좌 칸 「{ea.raw}」을 자동으로 나눴습니다. 맞는지 확인해 주세요. ({ea.note})</small>}
           <button className="btn primary" type="submit">저장</button>
           {edit && <a className="btn" href={back}>취소</a>}
-        </form>
+        </ActionForm>
       </div>
       <form className="filters" method="get">
         <label>찾기<input name="q" defaultValue={q.q ?? ""} placeholder="업체명·담당자·예금주" size={20} maxLength={100} /></label>
@@ -88,11 +89,11 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                 })()}
                 <td className="row-actions">
                   <a className="btn mini" href={"/partners" + qs({ q: q.q, ...sp2, page: page > 1 ? page : undefined, edit: p.num })} aria-label={`${p.company ?? ""} 수정`}>수정</a>
-                  <form action={removePartner}>
+                  <ActionForm action={removePartner}>
                     <input type="hidden" name="num" value={p.num} />
                     <input type="hidden" name="back" value={back} />
                     <DelButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} what={p.company ?? "업체"} />
-                  </form>
+                  </ActionForm>
                 </td>
               </tr>
             ))}

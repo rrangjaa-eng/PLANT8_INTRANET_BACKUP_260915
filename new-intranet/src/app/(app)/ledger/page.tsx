@@ -16,6 +16,7 @@ import { PrintButton } from "@/components/PrintButton";
 import { DelButton } from "@/components/DelButton";
 import { addLedger, removeLedger, saveLedgerAll } from "./actions";
 import { josa } from "@/lib/josa";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "회계 원장 대조표" };
@@ -144,11 +145,11 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                         <td><MoneyInput name="cost" form={id} allowNegative size={13} aria-label={`${rest} 회계 원장 비용`} /></td>
                         <td><input name="memo" form={id} maxLength={300} size={16} aria-label={`${rest} 비용 메모`} /></td>
                         <td>
-                          <form id={id} action={addLedger}>
+                          <ActionForm id={id} action={addLedger}>
                             <input type="hidden" name="year" value={year} />
                             <input type="hidden" name="pro_num" value={r.pro_num} />
                             <button className="btn mini primary" type="submit">넣기</button>
-                          </form>
+                          </ActionForm>
                         </td>
                       </tr>
                     );
@@ -163,10 +164,10 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
       )}
 
       {canEdit && (
-        <form id="ledger-all" action={saveLedgerAll}>
+        <ActionForm id="ledger-all" action={saveLedgerAll}>
           <input type="hidden" name="year" value={year} />
           <input type="hidden" name="back" value={back} />
-        </form>
+        </ActionForm>
       )}
       <p className="muted">{lines.length.toLocaleString()}건 · 관리팀이 회계 원장 금액을 적은 프로젝트만 나옵니다. 차이 = 회계 원장 − 시스템.</p>
       <div className="tbl-wrap">
@@ -189,12 +190,12 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                   {canEdit ? (
                     <div className="memo-row">
                       <input name={`memo_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.memo} maxLength={300} placeholder="비용 차이 메모" aria-label={`${l.rest} 비용 메모`} />
-                      <form action={removeLedger}>
+                      <ActionForm action={removeLedger}>
                         <input type="hidden" name="year" value={year} />
                         <input type="hidden" name="pro_num" value={l.r.pro_num} />
                         <input type="hidden" name="back" value={back} />
                         <DelButton message={`「${l.rest}」${josa(String(l.rest), "을를")} ${year}년 대조표에서 빼시겠습니까?\n적어 둔 회계 원장 금액만 지워지고 프로젝트 기록은 그대로입니다.`} />
-                      </form>
+                      </ActionForm>
                     </div>
                   ) : l.r.memo ? <span className="sub">비용 메모: {l.r.memo}</span> : null}
                 </td>

@@ -17,6 +17,7 @@ import { DelButton } from "@/components/DelButton";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
+import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "법인카드 사용" };
@@ -137,11 +138,11 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                   <td className="wrap m-full" data-l="사용 내용">{c.used_remark}</td>
                   <td className="m-del">
                     {canDeleteCardUse(me, c, flags) && (
-                      <form action={removeCardUse}>
+                      <ActionForm action={removeCardUse}>
                         <input type="hidden" name="num" value={c.num} />
                         <input type="hidden" name="back" value={back} />
                         <DelButton message={c.event_num ? "삭제하시겠습니까? 프로젝트 실행가에서도 빠집니다." : "삭제하시겠습니까?"} what={`${c.used_reason ?? ""} 사용 내역`.trim()} />
-                      </form>
+                      </ActionForm>
                     )}
                   </td>
                 </tr>
