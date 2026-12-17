@@ -1,7 +1,7 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
-import { commonValue, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
-import { cardLineSql, LINE_STATUS, lineExpectSql, lineSumSql, projectLocked, type ProjectChildren } from "../rules";
-import { activeSql, deptIsSql, deptSql, idIsSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
+import { commonValue, isAdminTeam, isCeo, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
+import { adjustPickedSql, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
+import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
 import { audit } from "../audit";
@@ -14,7 +14,7 @@ import { invoiceRecord, invoiceTotalSql, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
 import { sameVer, verJoin, verOf } from "../ver";
-import { LINE_VER } from "./lines";
+import { LINE_BODY } from "./lines";
 
 
 export type Project = {
@@ -55,6 +55,10 @@ export type ProjectFilter = {
   po_number?: string;
   invoice?: string; // 발행 | 미발행
   confirm?: string; // K | A | Y
+  /** 지금 내가 승인할 차례인 건 (팀장·관리팀·대표 가운데 어느 단계든, rules.projectWaits). 결재 대기가 쓴다 */
+  awaitsMe?: boolean;
+  /** 팀장 승인을 기다리는데 담당 팀에 지금 팀장이 없는 건 (rules.stuckNoLeader) */
+  noLeader?: boolean;
   start_date?: string;
   end_date?: string;
 };
@@ -88,11 +92,18 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   // 환불로 합이 음수인 것도 발행한 것이다
   if (f.invoice === "발행") w.push(`${invoiceTotalSql(a)} <> 0`);
   else if (f.invoice === "미발행") w.push(`${invoiceTotalSql(a)} = 0`);
-  const ok = (c: string) => yesSql(`${a}${c}`);
-  const no = (c: string) => notYesSql(`${a}${c}`);
-  if (f.confirm === "K") w.push(`(${ok("confirm_manager")} AND ${no("confirm_kuckjang")} AND ${no("confirm_admin")})`);
-  else if (f.confirm === "A") w.push(`(${ok("confirm_manager")} AND ${no("confirm_admin")})`);
-  else if (f.confirm === "Y") w.push(`(${ok("confirm_admin")} AND ${no("confirm_ceo")})`);
+  // 승인 구분·결재 대기·「팀장 없음」은 rules.ts 의 차례 규칙(projectWaits) 하나로 본다 (K3-03)
+  if (f.confirm === "K" || f.confirm === "A" || f.confirm === "Y") w.push(projectNotYetSql(f.confirm, a));
+  const waits = projectWaitsSql(a);
+  const leaderNow = leaderIdSql(`${a}subteam`);
+  if (f.awaitsMe) {
+    const any = [`(${waits.leader} AND ${leaderNow} = ?)`];
+    p.push(m.neo_id);
+    if (isAdminTeam(m)) any.push(waits.admin);
+    if (isCeo(m)) any.push(waits.ceo);
+    w.push(`(${any.join(" OR ")})`);
+  }
+  if (f.noLeader) w.push(`(${waits.leader} AND ${leaderNow} IS NULL)`);
   // 시작일·종료일 한쪽만 넣어도 검색된다
   const [from, to] = orderRange(parseYmd(f.start_date), parseYmd(f.end_date), cmpYmd);
   if (from) (w.push(`${a}project_edate >= ?`), p.push(isoOf(from)));
@@ -183,11 +194,24 @@ export async function projectTotals(f: ProjectFilter, m: Member, adminOnly: bool
   };
 }
 
-/** 프로젝트 내용 지문에 쓰는 칸 (두 사람이 같은 프로젝트를 고칠 때 덮어쓰기 막기) */
-export const PROJECT_VER = [
-  "client", "client_name", "team", "subteam", "project_quotation", "project_date", "project_place", "project_target", "project_name",
-  "po_gbn", "po_number", "description", "common_project", "invoice_money", "invoice_date", "confirm_admin", "confirm_ceo",
-];
+/**
+ * 프로젝트 저장(updateProject)이 바꾸는 칸 전부 — 한 목록 (2026-12-17 K2-03).
+ * 지문(PROJECT_VER·PROJECT_BODY)과 팀장 승인 풀기(CONTENT_COLS)가 여기서 만들어져, 저장 칸이 늘면 저절로 따라간다
+ * (예전엔 손으로 적은 지문 목록이 행사 종료일·계산서 합계를 빠뜨렸다).
+ */
+const UPDATE_COLS = [
+  "client", "client_kor", "client_name", "team", "subteam", "project_quotation", "project_place", "project_target", "project_name",
+  "po_gbn", "po_number", "description", "common_project",
+] as const satisfies readonly (keyof Project)[];
+const DATE_COLS = ["project_date", "project_edate"] as const satisfies readonly (keyof Project)[];
+/** 계산서 줄(updateInvoices)이 적는 칸 */
+const INVOICE_COLS = ["invoice_money", "invoice_date", "invoice_price"] as const satisfies readonly (keyof Project)[];
+export const PROJECT_SAVE_COLS: readonly string[] = [...UPDATE_COLS, ...DATE_COLS, ...INVOICE_COLS];
+/** client_kor 는 저장할 때마다 업체 목록의 지금 이름으로 다시 적혀 내용 변경으로 보지 않는다 (client 코드로 본다) */
+const DERIVED_COLS: readonly string[] = ["client_kor"];
+
+/** 프로젝트 내용 지문에 쓰는 칸 (두 사람이 같은 프로젝트를 고칠 때 덮어쓰기 막기): 저장 칸 전부 + 잠금을 정하는 승인 칸 */
+export const PROJECT_VER = [...PROJECT_SAVE_COLS.filter((k) => !DERIVED_COLS.includes(k)), "confirm_admin", "confirm_ceo"];
 
 /**
  * 결재자가 보고 승인하는 프로젝트 내용: 프로젝트 칸(승인 상태 칸은 뺌) + 견적 줄 전부(줄의 페이먼트 진행 상태는 뺌).
@@ -195,13 +219,14 @@ export const PROJECT_VER = [
  * 예전엔 팀장이 화면을 연 뒤 직원이 견적을 고쳐도, 아직 팀장 승인이 없던 때라 풀릴 승인이 없어 고친 견적이 그대로 승인됐다).
  */
 const PROJECT_BODY = PROJECT_VER.filter((k) => !k.startsWith("confirm_"));
-const LINE_BODY = ["num", "quo_expect", ...LINE_VER.filter((k) => k !== "pay_status")];
+/** 프로젝트 결재자가 보는 줄 내용: 줄 칸(LINE_BODY) + 조정 줄인가(K1-05: 페이먼트로 올릴 줄인지가 바뀌면 다시 보게) */
+const SEEN_LINE = [...LINE_BODY, "line_adjust"];
 export async function projectSeen(projects: ({ pro_num: number; expect_total?: number | string; execute_total?: number | string } & object)[], db: Db = pool()): Promise<Map<number, string>> {
   const out = new Map<number, string>();
   if (!projects.length) return out;
   const nums = projects.map((p) => Number(p.pro_num));
   const lines = await rows<Record<string, unknown> & { pro_num: number }>(
-    `SELECT pro_num, ${LINE_BODY.join(", ")} FROM QUOTATION_LINE WHERE pro_num IN (${nums.map(() => "?").join(",")}) ORDER BY pro_num, num`, nums, db);
+    `SELECT pro_num, ${LINE_BODY.join(", ")}, (${lineStatusSql()} = '${LINE_STATUS.adjust}') AS line_adjust FROM QUOTATION_LINE WHERE pro_num IN (${nums.map(() => "?").join(",")}) ORDER BY pro_num, num`, nums, db);
   for (const p of projects) {
     const own = lines.filter((l) => Number(l.pro_num) === Number(p.pro_num));
     // 목록 행이 보여 준 견적·실행 합계(listProjects 가 따로 읽음)가 지문을 만든 줄과 다르면, 그사이 줄이 바뀐 것이다.
@@ -212,7 +237,7 @@ export async function projectSeen(projects: ({ pro_num: number; expect_total?: n
       out.set(Number(p.pro_num), "");
       continue;
     }
-    out.set(Number(p.pro_num), verJoin([verOf(p, PROJECT_BODY), ...own.map((l) => verOf(l, LINE_BODY))]));
+    out.set(Number(p.pro_num), verJoin([verOf(p, PROJECT_BODY), ...own.map((l) => verOf(l, SEEN_LINE))]));
   }
   return out;
 }
@@ -369,17 +394,13 @@ export async function updateProject(
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
     const code = listCode(cur?.project_name).code;
     const name = composeName(code, listCode(v.project_name).rest);
-    await exec(
-      `UPDATE fone_project SET client=?, client_kor=?, client_name=?, team=?, subteam=?, project_quotation=?,
-         project_place=?, project_target=?, project_name=?, po_gbn=?, po_number=?, description=?, common_project=?
-       WHERE pro_num = ?`,
-      [
-        v.client, v.client_kor, v.client_name, teamOfSubteam(v.subteam), v.subteam, v.project_quotation,
-        v.project_place, v.project_target, name, v.po_gbn, v.po_number, v.description, v.common_project, proNum,
-      ],
-      c,
-    );
-    if (d) await exec("UPDATE fone_project SET project_date = ?, project_edate = ? WHERE pro_num = ?", [d.project_date, d.project_edate, proNum], c);
+    const set: Record<(typeof UPDATE_COLS)[number], unknown> = {
+      client: v.client, client_kor: v.client_kor, client_name: v.client_name, team: teamOfSubteam(v.subteam), subteam: v.subteam, project_quotation: v.project_quotation,
+      project_place: v.project_place, project_target: v.project_target, project_name: name, po_gbn: v.po_gbn, po_number: v.po_number,
+      description: v.description, common_project: v.common_project,
+    };
+    await exec(`UPDATE fone_project SET ${UPDATE_COLS.map((k) => `${k}=?`).join(", ")} WHERE pro_num = ?`, [...UPDATE_COLS.map((k) => set[k]), proNum], c);
+    if (d) await exec(`UPDATE fone_project SET ${DATE_COLS.map((k) => `${k} = ?`).join(", ")} WHERE pro_num = ?`, [...DATE_COLS.map((k) => d[k]), proNum], c);
     const after = await getProject(proNum, c);
     await exec("UPDATE CARD_USED SET event_tit = ?, event_date = ? WHERE event_num = ?", [
       (after?.project_name ?? "").slice(0, 200),
@@ -394,12 +415,8 @@ export async function updateProject(
   });
 }
 
-/** 팀장이 승인할 때 보는 프로젝트 내용 칸 (계산서·승인 칸 빼고) */
-const CONTENT_COLS = [
-  // client_kor 는 저장할 때마다 업체 목록의 지금 이름으로 다시 적혀 내용 변경으로 보지 않는다 (client 코드로 본다)
-  "client", "client_name", "team", "subteam", "project_quotation", "project_place", "project_target", "project_name",
-  "po_gbn", "po_number", "description", "common_project", "project_date", "project_edate",
-] as const satisfies readonly (keyof Project)[];
+/** 바뀌면 팀장 승인을 푸는 내용 칸: 저장 칸에서 계산서(경영관리가 승인 뒤에도 고침)와 다시 적히는 칸을 뺀 것 */
+const CONTENT_COLS = [...UPDATE_COLS, ...DATE_COLS].filter((k) => !DERIVED_COLS.includes(k)) as (keyof Project)[];
 
 /**
  * 프로젝트 복사 (옛 get_project_copy): 내용과 견적 줄을 새 프로젝트로 복사한다.
@@ -424,7 +441,8 @@ export async function copyProject(src: Project, writer: string, at: string = now
       `INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
          quo_expect, quo_execute, quo_benefit, quo_company, quo_remark, writeID, app_date, pay_status)
        SELECT ?, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
-         ${lineExpectSql()}, quo_execute, ${lineExpectSql()} - COALESCE(quo_execute, 0), quo_company, quo_remark, ?, ?, ?
+         ${lineExpectSql()}, quo_execute, ${lineExpectSql()} - COALESCE(quo_execute, 0), quo_company, quo_remark, ?, ?,
+         CASE WHEN ${adjustPickedSql()} THEN '${LINE_STATUS.adjust}' ELSE ? END
        FROM QUOTATION_LINE WHERE pro_num = ? AND NOT ${cardLineSql()} ORDER BY num ASC`,
       [r.insertId, writer, at, LINE_STATUS.registered, src.pro_num],
       conn,
@@ -436,7 +454,7 @@ export async function copyProject(src: Project, writer: string, at: string = now
 /** 계산서는 경영관리만. 세 칸을 계산서 규칙(lib/invoices.ts invoiceRecord) 그대로 적는다 */
 export async function updateInvoices(proNum: number, items: InvoiceItem[], db: Db = pool()) {
   const r = invoiceRecord(items);
-  await exec("UPDATE fone_project SET invoice_money = ?, invoice_date = ?, invoice_price = ? WHERE pro_num = ?", [r.invoice_money, r.invoice_date, r.invoice_price, proNum], db);
+  await exec(`UPDATE fone_project SET ${INVOICE_COLS.map((k) => `${k} = ?`).join(", ")} WHERE pro_num = ?`, [...INVOICE_COLS.map((k) => r[k]), proNum], db);
 }
 
 /** 프로젝트에 딸린 것의 수. db 를 주면 그 트랜잭션에서 FOR SHARE 로 센다(삭제 직전 다시 셀 때) */
@@ -482,11 +500,12 @@ export const deleteProject = async (proNum: number, guard?: (p: Project, n: Proj
 
 const FLAG = { manager: "confirm_manager", leader: "confirm_kuckjang", admin: "confirm_admin", ceo: "confirm_ceo" } as const;
 /** 각 승인이 서려면 앞 단계가 어떠해야 하는가 (rules.projectActions 와 같은 조건) */
+const WAITS = projectWaitsSql();
 const BEFORE: Record<keyof typeof FLAG, string> = {
   manager: "",
-  leader: `AND ${yesSql("confirm_manager")} AND ${notYesSql("confirm_admin")}`,
-  admin: `AND ${yesSql("confirm_manager")} AND ${yesSql("confirm_kuckjang")}`,
-  ceo: `AND ${yesSql("confirm_admin")}`,
+  leader: `AND ${WAITS.leader}`,
+  admin: `AND ${WAITS.admin}`,
+  ceo: `AND ${WAITS.ceo}`,
 };
 
 /**
@@ -522,15 +541,16 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
 /**
  * 견적 줄을 고치기 전에 프로젝트 행을 잠그고 승인 상태를 다시 본다. 화면에서 본 뒤 그사이 관리팀·대표 승인이 났으면 고치지 않는다.
  * 같은 트랜잭션 안에서 부른다. 관리팀 승인(setProjectFlag)은 이 잠금이 풀린 뒤에 돌아, 고친 내용을 보지 못한 채 승인되지 않는다.
+ * allowLocked: 잠긴 프로젝트에 관리팀이 조정 줄을 더할 때(rules.canAddLine 으로 이미 가린 경우). 행은 잠그되 승인 상태로 막지 않는다.
  */
-export async function lockOpenProject(proNum: number, db: Db): Promise<void> {
+export async function lockOpenProject(proNum: number, db: Db, allowLocked = false): Promise<void> {
   const p = await one<{ confirm_admin: string | null; confirm_ceo: string | null }>(
     "SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE",
     [proNum],
     db,
   );
   if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
-  if (yes(p.confirm_admin) || yes(p.confirm_ceo))
+  if (!allowLocked && (yes(p.confirm_admin) || yes(p.confirm_ceo)))
     throw new FormError("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
 }
 
@@ -543,8 +563,7 @@ export async function lockOpenProject(proNum: number, db: Db): Promise<void> {
 export async function reopenLeaderReview(proNum: number, actor: Member, what: string, db: Db): Promise<boolean> {
   const r = await exec(
     `UPDATE fone_project SET confirm_kuckjang = 'N'
-      WHERE pro_num = ? AND ${yesSql("confirm_manager")} AND ${yesSql("confirm_kuckjang")}
-        AND ${notYesSql("confirm_admin")} AND ${notYesSql("confirm_ceo")}`,
+      WHERE pro_num = ? AND ${WAITS.admin} AND ${notYesSql("confirm_ceo")}`,
     [proNum],
     db,
   );
@@ -622,12 +641,13 @@ const APPROVAL_STEP: Record<string, { action: string; label: string }> = {
   ceoCancel: { action: "승인취소", label: "대표가 승인을 모두 취소" },
   reopen: { action: "승인취소", label: "팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풂" },
   request: { action: "승인요청", label: "지급 승인요청" },
-  leaderApprove: { action: "승인", label: "팀장 승인" },
-  adminApprove: { action: "승인", label: "관리팀 승인" },
-  ceoApprove: { action: "승인", label: "대표 승인" },
-  leaderReject: { action: "반려", label: "팀장 반려" },
-  adminReject: { action: "반려", label: "관리팀 반려" },
-  ceoReset: { action: "반려", label: "대표 반려" },
+  [OLD_INTRANET_ACTION]: { action: "가져오기", label: OLD_INTRANET_LABEL },
+  // 페이먼트 결재 동작: 이름은 rules.ts 이름표, 반려 여부는 isRejectAction 한 곳에서
+  ...Object.fromEntries(
+    (Object.keys(PAYMENT_ACTION_LABEL) as PaymentAction[])
+      .filter((a) => a !== "delete")
+      .map((a) => [a, { action: isRejectAction(a) ? "반려" : "승인", label: PAYMENT_ACTION_LABEL[a] }]),
+  ),
 };
 
 export const approvalLog = (target: "project" | "payment", num: number) =>

@@ -10,7 +10,7 @@ import { commonValue, isAdminTeam, isMgmt, sameId, sameName, teamName, teamOfSub
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { canEditProject, projectActions, projectDeleteBlock, stuckNoLeader, type ProjectAction } from "@/lib/rules";
+import { canEditProject, noLeaderText, projectActions, projectDeleteBlock, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
   childCounts, copyProject, deleteProject, getProject, insertProject, PROJECT_VER, REOPEN_NOTE, resetProjectFlags, setProjectFlag, updateProject, writerGone,
@@ -191,12 +191,12 @@ export async function projectApprove(fd: FormData) {
         if (already(p, action)) redirect(withMsg(back, "이미 처리된 승인입니다. 화면을 새로 불러왔습니다."));
       }
       if (action === "admin" && stuckNoLeader(p, leader))
-        throw new FormError(`담당 팀(${(p.subteam ?? "").trim() || "팀 없음"})에 팀장이 없어 팀장 승인에서 멈춰 있습니다. 「직원현황」에서 그 팀의 팀장을 지정하면 팀장 승인부터 이어집니다.`);
+        throw new FormError(noLeaderText(p.subteam, "stuck"));
       throw new FormError("지금은 이 승인을 할 수 없습니다. 앞 단계 승인이 끝났는지 확인해 주세요.");
     }
     // 팀장이 없는 팀은 승인요청부터 막는다 (페이먼트와 같게)
     if (action === "manager" && !leader)
-      throw new FormError(`담당 팀(${(p.subteam ?? "").trim() || "팀 없음"})에 결재할 팀장이 없어 승인요청할 수 없습니다. 관리팀에 「직원현황」에서 팀장 지정을 요청해 주세요.`);
+      throw new FormError(noLeaderText(p.subteam, "request"));
     const ok =
       action === "ceoCancel"
         ? await resetProjectFlags(proNum, me)

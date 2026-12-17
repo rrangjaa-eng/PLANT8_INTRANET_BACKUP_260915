@@ -16,6 +16,9 @@
 - **K1~K8-xx**: 2026-12-17 공통 코드로 모은 뒤 빠진 곳 전수조사(K1 업무 규칙·K2 자료 구조·K3 공통 코드·K4 설정·배포·K5 가져오기·전환·K6 시험·K7 문서·K8 화면).
 - 시험 이름과 코드 주석에 적는 번호는 이 표에 있는 번호만 쓴다(tests/decision-numbers.test.ts가 본다). 바뀐 결정은 옛 줄을 지우지 않고 ~~취소선~~과 새 번호를 단다.
 - 2026-11-26에 있었던 권한 전수조사와 검색 전수조사는 시험 머리 주석에만 이름이 남아 있었다. 번호는 없었다.
+- **K1~K8-xx**: 2026-12-17 공통 코드로 모은 뒤 빠진 곳 전수조사.
+
+사용설명서 맞추기 (2026-12-17 K7-01): 화면에 보이는 글자·단추·표시가 바뀌는 결정은, 그 PR을 낼 때 사용설명서 원본(프로젝트 파일 `new-intranet/docs/manual-*-src/manual/gen.py`)도 같이 고치고 PR 본문에 「설명서: 반영(판 이름) / 해당 없음」을 적는다. 설명서는 저장소 밖에 있어 시험으로 막을 수 없으므로 PR 본문 확인으로 대신한다.
 
 경로는 `new-intranet/` 기준이다. `(app)/`는 `src/app/(app)/`를 줄인 것이다.
 
@@ -121,7 +124,7 @@
 | 2026-12-16 | C-13 | 가져오기 작업에는 네 권한만 담은 전용 역할을 준다 | deploy/setup-sync.sh |
 | 2026-12-16 | C-17 | cafe24 자료 SQL의 번호 시작값 처리를 고쳤다(저장소에 마지막으로 있던 판) | deploy/upload-cafe24.sh |
 | 2026-12-16 | D-01 | 목록 SQL과 한 건 판단이 같은 답을 내는지 시험한다 | tests/role-sql.test.ts |
-| 2026-12-16 | D-11 | 저장된 세금 식을 읽지 못하면 기본 식으로 셈하고 화면에 경고한다 | src/lib/settingsRules.ts, src/lib/taxFormula.ts |
+| 2026-12-16 | D-11 | 저장된 세금 식을 읽지 못하면 기본 식으로 셈하고 화면에 경고한다 (12-17 K1-06으로 바뀜: 페이먼트 저장은 막는다) | src/lib/settingsRules.ts, src/lib/taxFormula.ts |
 | 2026-12-16 | D-12 | 「표 없음」 오류만 없는 것으로 넘기고, 다른 오류는 그대로 올린다 | src/lib/cutover.ts |
 | 2026-12-16 | D-16 | 서버 동작마다 로그인·권한을 확인하는지 시험한다 | tests/page-guard.test.ts |
 | 2026-12-16 | E-14 | 설정 화면의 인라인 style을 CSS로 옮겼다 | src/app/globals.css |
@@ -268,6 +271,33 @@
 | 2026-12-17 | K7-04 | 결재 지문에 넣는 따로 둔 페이먼트 내용(body_*)도 verOf처럼 칸마다 JSON 배열로 읽는다(구분 글자 잇기 없음) | src/lib/repo/payments.ts, tests/fingerprint-join.test.ts |
 | 2026-12-17 | K8-06, G7-04 | CSS에 뒤에서 덮이는 앞 선언을 두지 않는다(묶음 공통 값 뒤 한 선택자만 좁혀 바꾸기만 허용). 화면 계산 값은 고치기 전과 같다 | src/app/globals.css, tests/css-dup.test.ts |
 | 2026-12-17 | K8-07 | 저장 실패 뒤 적던 내용 되살리기는 시간 간격 대신 화면이 바뀔 때마다(MutationObserver) 채우고, 칸이 모두 채워지거나 사용자가 누르면 멈춘다. 화면 코드의 시간 짐작은 허용 목록만 | src/components/FormKeeper.tsx, tests/timer-allowlist.test.ts |
+| 2026-12-17 | K1-06, 결정 | 저장된 세금 구분을 읽지 못한 동안은 페이먼트 저장·승인요청을 막는다(기본 세율로 셈한 금액이 남지 않게). 화면은 저장 단추 대신 까닭을 보인다. 서버·화면 모두 settingsRules.taxSaveBlock 하나 | src/lib/settingsRules.ts, (app)/payments/actions.ts, (app)/payments/request/page.tsx, tests/settings.test.ts |
+| 2026-12-17 | K1-05, 결정 | 「조정 줄(지급 없음)」: 끝난 지급·비용을 바로잡는 줄. 플러스·마이너스 모두, 줄 등록 때 「조정」을 고른다. 실행가가 마이너스인 줄은 고르지 않아도(옛 자료 포함) 조정 줄. 합계·이익에는 들어가고 페이먼트로 올리지 않는다(페이먼트 칸 「조정」, 선택 상자 없음). 조정 줄은 비고(사유)를 꼭 적는다(사유 없는 옛 마이너스 줄은 고쳐 저장할 때부터). 페이먼트에 묶인 줄은 조정 줄로 바꿀 수 없다. 판단은 rules.lineStatusOf/lineStatusSql·adjustReasonProblem 하나 | src/lib/rules.ts, src/lib/repo/lines.ts, (app)/projects/lineActions.ts, src/components/LineCells.tsx, tests/root-cause-a.test.ts, tests/action-checks.test.ts |
+| 2026-12-17 | K1-05, 결정 | 관리팀·대표 승인으로 잠긴 프로젝트에도 관리팀은 조정 줄을 더할 수 있다(다른 줄은 잠금 유지). rules.canAddLine | src/lib/rules.ts, (app)/projects/lineActions.ts, (app)/projects/[id]/lines/page.tsx |
+| 2026-12-17 | K1-05 | 페이먼트의 공급가·세액도 지급 금액처럼 0 이상만 받는다(마이너스 지급은 조정 줄로) | (app)/payments/actions.ts, src/components/TaxMoney.tsx |
+| 2026-12-17 | K8-04 | 줄 상태(페이먼트등록·조정·반려 등) 판단은 rules.lineStatusOf 와 SQL 짝 lineStatusSql 하나. 짝 시험이 둘이 같은지 본다 | src/lib/rules.ts, tests/root-cause-a.test.ts |
+| 2026-12-17 | K6-03 | 저장 서버 검사(예금주·세액·지급 금액·팀장 없음·조정 사유·잠금)는 화면을 거치지 않고 저장 함수를 바로 불러 시험한다 | tests/action-checks.test.ts |
+| 2026-12-17 | K8-01 | 「팀장 없음」 안내는 결재할 팀 이름을 말한다(짐작한 「작성자 팀」이 아님). 페이먼트의 결재할 팀은 지금 팀장과 같은 식(repo APPROVER_TEAM_SQL = roles.approverSubteam). 문구는 rules.noLeaderText 한 벌 | src/lib/rules.ts, src/lib/repo/payments.ts, (app)/inbox/parts.tsx, (app)/payments/page.tsx, (app)/payments/request/page.tsx, tests/payment-scope.test.ts, tests/no-bypass.test.ts |
+| 2026-12-17 | K8-05 | 페이먼트 표(목록·결재 대기)의 칸은 components/PayCells 한 벌로 그린다(행사명 [번호]·행사일 두 줄·금액 칸이 같게). 반려 이름표는 rules.PAYMENT_ACTION_LABEL·rejectLabel 한 곳 | src/components/PayCells.tsx, src/lib/rules.ts, src/lib/mail.ts, tests/no-bypass.test.ts |
+| 2026-12-17 | K1-05 (독립 검토) | 줄이 페이먼트에 묶였는지는 줄 상태 칸이 아니라 페이먼트의 줄 번호 칸으로 본다. 예전 인트라넷 자료엔 팀장 승인까지 난 페이먼트에 묶였는데 줄 상태가 '페이먼트등록'인 줄이 있다. rules.lineStateOf(줄, 페이먼트)가 그런 줄을 그 페이먼트의 결재 단계로 읽고, lineEditable 은 묶인 페이먼트를 꼭 받는다(승인 난 페이먼트의 줄은 상태 칸과 상관없이 잠금). 묶인 줄은 조정 줄이 아니고, 줄 저장(lines.OPEN_STATUS_SET)도 묶인 줄의 상태를 바꾸지 않는다(lineBoundSql) | src/lib/rules.ts, src/lib/repo/lines.ts, src/lib/repo/payments.ts, src/lib/repo/lineLock.ts, (app)/projects/lineActions.ts, (app)/projects/[id]/lines/page.tsx, (app)/projects/[id]/quotation/page.tsx, tests/rules.test.ts, tests/action-checks.test.ts, tests/no-bypass.test.ts |
+| 2026-12-17 | K1-05 (독립 검토) | 페이먼트 진행 상태 칸(PAY_STATUS)은 rules.payStatusKind(SQL 짝 payStatusKindSql)로만 읽는다: Y 올림, R 반려, 그 밖(빈 값·N·공백)은 아직 안 올림. 가져오기의 결재 변경 기록이 빈 값 → N 을 「예전 인트라넷에서 바뀜」으로 적던 것을 고침 | src/lib/rules.ts, scripts/syncMerge.ts, (app)/payments/actions.ts, tests/root-cause-a.test.ts, tests/sync-merge.test.ts, tests/no-bypass.test.ts |
+| 2026-12-17 | K1-01, 결정 | 관리팀만 승인한 옛 페이먼트(팀장 칸은 비고 관리팀 칸만 Y)는 「올라온 건으로 본다」. 대표 승인 전이고 반려·임시저장이 아니면 누군가 결재할 수 있다(막힌 상태 없음) | src/lib/rules.ts, tests/rules.test.ts |
+| 2026-12-17 | K1-02, 결정 | 팀장 결재란도 관리팀·대표 칸과 같은 규칙: 이름 칸이 비면 결재 칸의 사람으로 짐작하지 않고 「예전 인트라넷 승인」으로 적는다 | src/lib/repo/payments.ts, tests/audit-1216.test.ts |
+| 2026-12-17 | K1-07 | 줄 상태는 누른 동작이 아니라 승인이 어디까지 끝났나로 정한다(팀장 → 관리팀이든 관리팀 → 팀장이든 같은 처지면 같은 상태). rules.approvalLineStatus | src/lib/rules.ts, tests/rules.test.ts |
+| 2026-12-17 | K2-03 | 프로젝트 저장(updateProject)이 바꾸는 칸은 한 목록(UPDATE_COLS)이고, 결재 지문도 그 목록을 따라간다 | src/lib/repo/projects.ts, tests/payment-body.test.ts |
+| 2026-12-17 | K2-04 | 페이먼트 결재 지문에 묶인 견적 줄의 지금 내용(lines.LINE_BODY)을 넣는다. 결재자가 본 뒤 줄 실행가·업체가 바뀌면 승인을 받지 않는다 | src/lib/repo/payments.ts, src/lib/repo/lines.ts, tests/payment-body.test.ts |
+| 2026-12-17 | K3-01 | 페이먼트가 결재의 어느 단계에 있나는 rules.paymentStage(SQL 짝 paymentStageSql) 하나: 목록 결재 칸·결재 구분 검색·정렬·요청서 담당 칸 | src/lib/rules.ts, src/lib/repo/payments.ts |
+| 2026-12-17 | K3-02 | 결재 대기함은 세 단계 「내 결재」 목록을 SQL 한 번으로 합친다(다시 읽어 거르지 않음) | src/lib/repo/payments.ts, (app)/inbox/load.ts, tests/payment-scope.test.ts |
+| 2026-12-17 | K3-03 | 프로젝트가 지금 어느 승인을 기다리나는 rules.projectWaits 하나: 승인 단추·결재 대기·승인 저장·「팀장 없음」 | src/lib/rules.ts, src/lib/repo/projects.ts, (app)/inbox/load.ts, tests/payment-scope.test.ts |
+| 2026-12-17 | K3-04 | 결재 동작의 화면 이름은 rules.PAYMENT_ACTION_LABEL 한 곳(단추·요청서 결재 기록·변경 기록) | src/lib/rules.ts |
+| 2026-12-17 | K3-05 | 「페이먼트를 올렸나」는 rules.paymentRequested 와 SQL 짝 paymentRequestedSql 하나(화면 권한과 가져온 뒤 정리가 같은 뜻) | src/lib/rules.ts, scripts/syncMerge.ts |
+| 2026-12-17 | K3-06 | 법인카드 줄은 페이먼트 결재로 상태가 바뀌지 않는다(옛 페이먼트의 줄 번호 목록에 섞여 있어도 늘 뺀다) | src/lib/repo/lines.ts |
+| 2026-12-17 | K3-07 | 승인 칸의 Y 판단은 flags.yes·yesSql·notYesSql 로만. projectRequestedSql 은 PROJECT_REQUEST_FLAGS 로 만든다 | src/lib/rules.ts, src/lib/flags.ts, tests/no-bypass.test.ts |
+| 2026-12-17 | K3-10 | 페이먼트에 묶인 줄의 지금 실행가 합계는 rules.linkedExecSum 하나(지운 줄이 있으면 없음, 같은 번호는 한 번). 목록·요청서·세금 식 바꾸기 전 적어 두기가 같이 쓴다 | src/lib/rules.ts, (app)/payments/request/page.tsx, tests/rules.test.ts, tests/year-setting.test.ts |
+| 2026-12-17 | K3-22 | 페이먼트의 견적 줄 번호 목록(quo_num) 읽기는 rules.parseQuoNums 와 SQL 짝 quoNumHasSql·firstQuoNumSql 하나 | src/lib/rules.ts, scripts/syncMerge.ts, tests/root-cause-a.test.ts |
+| 2026-12-17 | K5-03 | 가져오기가 예전 인트라넷에서 바뀐 결재 칸을 받으면 결재 기록에 「예전 인트라넷에서 바뀜」을 남기고, 그 뒤엔 앞 결재자 이름을 쓰지 않는다 | scripts/syncMerge.ts, src/lib/rules.ts, src/lib/repo/payments.ts, tests/audit-1216.test.ts |
+| 2026-12-17 | K6-01 | 비켜 가기 금지 검사: 공통 규칙을 다른 파일에서 다시 짜지 못하게 글자 검사로 막는다 | tests/no-bypass.test.ts |
+| 2026-12-17 | K8-03 | 페이먼트 요청서의 작성자는 새로 쓰면 나, 저장된 요청서는 작성자 칸의 사람. 작성자 칸이 빈 옛 요청서를 여는 사람으로 채우지 않는다 | (app)/payments/request/page.tsx |
 | 2026-12-17 | K3-08 | 세금 식 바뀜 판단은 이름으로: 페이먼트에 적힌 이름마다 바꾸기 전·뒤 식(이름·옛 이름·기본표 순서로 찾은 것)을 견준다. 이름을 바꾸며 옛 이름으로 새 구분을 만들어도 「바뀜」으로 잡는다 | src/lib/taxFormula.ts(taxCalcChanged), (app)/settings/actions.ts, tests/year-setting.test.ts |
 | 2026-12-17 | K3-09 | 저장된 지급 금액은 서버가 `money.storedAmount`로 읽어 숫자로 넘긴다(화면 부품은 글자를 다시 읽지 않음). 「1,095,000원」「₩1,095,000」도 같은 숫자 | src/lib/payAmount.ts, src/components/TaxMoney.tsx |
 | 2026-12-17 | K3-11 | 계산서 줄 칸의 「비었음」은 JS(readInvoices)와 SQL(invoiceEmptySql)이 같은 규칙: 공백 아닌 글자가 든 원소가 하나도 없음([null]·탭도 빈 것). 발행일만 남은 옛 자료를 읽고 저장해도 발행일이 남는다 | src/lib/invoices.ts, tests/invoice-total.test.ts |

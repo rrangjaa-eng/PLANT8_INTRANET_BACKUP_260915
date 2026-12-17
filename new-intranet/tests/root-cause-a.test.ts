@@ -201,21 +201,89 @@ describe("G3-01·G5-04 구버전 자료 출처 기록 (따로 만든 시험 DB)"
 });
 
 describe("G4-14 가져온 뒤 정리는 화면과 같은 규칙 함수", () => {
-  it("결재 진행·지급예정일 규칙: JS 판과 SQL 판이 같은 답", async (ctx) => {
+  it("결재 진행·결재 차례·지급예정일 규칙: JS 판과 SQL 판이 같은 답 (승인 칸 네 개 모든 조합)", async (ctx) => {
     if (!up) return ctx.skip();
-    const { paymentRequested, paymentRequestedSql, dueKeptSql } = await import("@/lib/rules");
-    const vals = [null, "", " ", "N", "Y", " Y "];
-    for (const PAY_STATUS of vals)
-      for (const REQ_MANAGER of vals)
-        for (const REQ_ADMIN of vals) {
-          const r = await one<{ a: number; b: number }>(
-            `SELECT ${paymentRequestedSql("x.")} a, ${dueKeptSql("x.")} b FROM (SELECT ? PAY_STATUS, ? REQ_MANAGER, ? REQ_ADMIN) x`,
-            [PAY_STATUS, REQ_MANAGER, REQ_ADMIN],
-          );
-          const req = paymentRequested({ PAY_STATUS, REQ_MANAGER });
-          expect(!!Number(r!.a)).toBe(req);
-          expect(!!Number(r!.b)).toBe(req || (REQ_ADMIN ?? "").trim() === "Y");
-        }
+    const { paymentRequested, paymentRequestedSql, paymentDueKept, paymentDueKeptSql, paymentWaits, paymentWaitsSql } = await import("@/lib/rules");
+    const vals = [null, "", " ", "N", "Y", " Y ", "y", "R"];
+    const combos: (string | null)[][] = [];
+    for (const a of vals) for (const b of vals) for (const c of vals) for (const d of vals) combos.push([a, b, c, d]);
+    const w = paymentWaitsSql("x.");
+    const src = combos.map(() => "SELECT ? i, ? PAY_STATUS, ? REQ_MANAGER, ? REQ_ADMIN, ? REQ_CEO").join(" UNION ALL ");
+    const got = await rows<{ i: number; r: number; k: number; o: number; l: number; ad: number; ce: number }>(
+      `SELECT i, ${paymentRequestedSql("x.")} r, ${paymentDueKeptSql("x.")} k, ${w.open} o, ${w.leader} l, ${w.admin} ad, ${w.ceo} ce FROM (${src}) x ORDER BY i`,
+      combos.flatMap((r, i) => [i, ...r]),
+    );
+    expect(got.length).toBe(combos.length);
+    for (const g of got) {
+      const [PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO] = combos[g.i];
+      const p = { PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO };
+      const js = paymentWaits(p);
+      expect([!!Number(g.r), !!Number(g.k), !!Number(g.o), !!Number(g.l), !!Number(g.ad), !!Number(g.ce)], JSON.stringify(p)).toEqual([
+        paymentRequested(p), paymentDueKept(p), js.open, js.leader, js.admin, js.ceo,
+      ]);
+    }
+  });
+  it("페이먼트 진행 상태 칸 읽기: payStatusKind 와 SQL 판이 같은 답, 빈 값·N·공백은 모두 '아직 안 올림' (K1-05 독립 검토)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { payStatusKind, payStatusKindSql } = await import("@/lib/rules");
+    const vals = [null, "", " ", "N", "n", "Y", " Y ", "y", "R", " r ", "X"];
+    const got = await rows<{ i: number; k: string }>(
+      `SELECT i, ${payStatusKindSql("x.v")} k FROM (${vals.map(() => "SELECT ? i, ? v").join(" UNION ALL ")}) x ORDER BY i`,
+      vals.flatMap((v, i) => [i, v]),
+    );
+    expect(got.map((g) => g.k)).toEqual(vals.map(payStatusKind));
+    expect(vals.map(payStatusKind)).toEqual(["", "", "", "", "", "Y", "Y", "Y", "R", "R", ""]);
+  });
+  it("프로젝트 승인 차례·승인요청 규칙: JS 판과 SQL 판이 같은 답 (승인 칸 네 개 모든 조합, K3-03·07)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { projectWaits, projectWaitsSql, projectNotYetSql, projectRequested, projectRequestedSql } = await import("@/lib/rules");
+    const vals = [null, "", " ", "N", "Y", " Y ", "y"];
+    const combos: (string | null)[][] = [];
+    for (const a of vals) for (const b of vals) for (const c of vals) for (const d of vals) combos.push([a, b, c, d]);
+    const w = projectWaitsSql("x.");
+    const src = combos.map(() => "SELECT ? i, ? confirm_manager, ? confirm_kuckjang, ? confirm_admin, ? confirm_ceo").join(" UNION ALL ");
+    const got = await rows<{ i: number; r: number; l: number; ad: number; ce: number; nk: number; na: number; ny: number }>(
+      `SELECT i, ${projectRequestedSql("x.")} r, ${w.leader} l, ${w.admin} ad, ${w.ceo} ce,
+              ${projectNotYetSql("K", "x.")} nk, ${projectNotYetSql("A", "x.")} na, ${projectNotYetSql("Y", "x.")} ny FROM (${src}) x ORDER BY i`,
+      combos.flatMap((r, i) => [i, ...r]),
+    );
+    expect(got.length).toBe(combos.length);
+    for (const g of got) {
+      const [confirm_manager, confirm_kuckjang, confirm_admin, confirm_ceo] = combos[g.i];
+      const p = { confirm_manager, confirm_kuckjang, confirm_admin, confirm_ceo };
+      const js = projectWaits(p);
+      expect([!!Number(g.r), !!Number(g.l), !!Number(g.ad), !!Number(g.ce), !!Number(g.nk), !!Number(g.na), !!Number(g.ny)], JSON.stringify(p)).toEqual([
+        projectRequested(p), js.leader, js.admin, js.ceo, js.leader, js.leader || js.admin, js.ceo,
+      ]);
+    }
+  });
+  it("견적 줄 번호 목록(quo_num) 읽기: parseQuoNums 와 SQL 판(quoNumHasSql·firstQuoNumSql)이 같은 답 (K3-22)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { parseQuoNums, quoNumHasSql, firstQuoNumSql } = await import("@/lib/rules");
+    const lists = [null, "", "12", "12,13", "12, 13", " 12 ,13 ", "012,13", ",12", "12,,13", "12,\t13", "0,12", "x,12", "12abc,13", "-3,4", "+5,6",
+      "1 2,3", "12.5,7", "13,12,13", "\u00a012,14", "007", "99999999999,1"];
+    const nums = [1, 3, 4, 5, 6, 7, 12, 13, 14];
+    for (const l of lists) {
+      const got = await one<Record<string, number | null>>(
+        `SELECT ${firstQuoNumSql("x.q")} f, ${nums.map((n) => `${quoNumHasSql(String(n), "x.q")} h${n}`).join(", ")} FROM (SELECT ? q) x`, [l]);
+      const js = parseQuoNums(l);
+      expect(got!.f === null ? null : Number(got!.f), JSON.stringify(l)).toBe(js[0] ?? null);
+      for (const n of nums) expect(!!Number(got![`h${n}`]), `${JSON.stringify(l)} ${n}`).toBe(js.includes(n));
+    }
+  });
+  it("견적 줄 상태(조정 줄 포함): lineStatusOf·isOpenLine·isUnpaidLine·isCardLine 과 SQL 짝이 같은 답 (K1-05·K8-04)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { lineStatusOf, lineStatusSql, isOpenLine, lineOpenSql, isUnpaidLine, lineUnpaidSql, isCardLine, cardLineSql } = await import("@/lib/rules");
+    const sts = [null, "", " ", "페이먼트", "페이먼트등록", " 페이먼트등록 ", "조정", "임시저장", "팀장반려", "대표승인", "법카사용"];
+    for (const st of sts) for (const card of [null, 0, 7]) for (const ex of [null, 0, 5000, -5000]) {
+      const l = { pay_status: st, card_num: card, quo_execute: ex };
+      const r = await one<Record<string, string | number>>(
+        `SELECT ${lineStatusSql("x.")} s, ${lineOpenSql("x.")} o, ${lineUnpaidSql("x.")} u, ${cardLineSql("x.")} c
+           FROM (SELECT CAST(? AS CHAR) pay_status, CAST(? AS SIGNED) card_num, CAST(? AS SIGNED) quo_execute) x`, [st, card, ex]);
+      const k = JSON.stringify(l);
+      expect(String(r!.s), k).toBe(lineStatusOf(l));
+      expect([!!Number(r!.o), !!Number(r!.u), !!Number(r!.c)], k).toEqual([isOpenLine(l), isUnpaidLine(l), isCardLine(l)]);
+    }
   });
   it("이월이 풀리는 규칙: JS 판과 SQL 판이 같은 답", async (ctx) => {
     if (!up) return ctx.skip();

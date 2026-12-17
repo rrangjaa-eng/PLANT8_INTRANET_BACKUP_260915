@@ -7,7 +7,7 @@ import { comingFrom, firstTime, run } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { approverSubteam, isAdminTeam, isMgmt, sameId, type Member } from "@/lib/roles";
 import {
-  parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentTransition, requestTransition,
+  noLeaderText, parseQuoNums, isRejectAction, paymentActions, paymentDueEditable, paymentEditable, payStatusKind, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
@@ -16,6 +16,7 @@ import {
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
+import { taxSaveBlock } from "@/lib/settingsRules";
 import { QUO_NUM_LEN } from "@/lib/schema";
 import { audit } from "@/lib/audit";
 import { resolveReason } from "@/lib/reasons";
@@ -41,12 +42,9 @@ async function stepFor(writerId: string | null, p: Project, actor: Member): Prom
   const writer = writerId ? await getMemberById(writerId.trim()) : undefined;
   const team = approverSubteam(writer, p);
   const leaderId = await leaderIdForSubteam(team);
-  const t = writer
-    ? { ...requestTransition(writer, leaderId, actor), managerName: writer.neo_name }
-    : { REQ_MANAGER: "N", REQ_MANAGER_ID: leaderId, REQ_ADMIN: "N", REQ_CEO: "N", lineStatus: "팀장승인요청중" };
+  const t = { ...requestTransition(writer, leaderId, actor), managerName: writer?.neo_name };
   if (!t.REQ_MANAGER_ID) {
-    const name = team?.trim();
-    throw new FormError(`${name ? `「${name}」에` : "작성자 팀에"} 팀장이 없어 승인요청할 수 없습니다. 관리팀에 「직원현황」에서 팀장 지정을 요청해 주세요.`);
+    throw new FormError(noLeaderText(team, "request"));
   }
   return t;
 }
@@ -95,10 +93,13 @@ export async function savePaymentAction(fd: FormData) {
     if (input.pay_money === "0") throw new FormError("지급 금액을 적어 주세요.");
     // 화면에서 확정한 공급가·세액도 함께 저장한다. 다시 열었을 때와 인쇄본이 같은 숫자를 쓴다
     const BIG = MAX_BIG;
-    const supply = intOf(fd.get("supply"), "공급가", { min: -BIG, max: BIG });
-    const taxAmount = intOf(fd.get("tax_amount"), "세액", { min: -BIG, max: BIG });
+    // 공급가·세액도 지급 금액처럼 0 이상 (돌려받는 돈은 견적 줄의 조정 줄로 적는다, K1-05)
+    const supply = intOf(fd.get("supply"), "공급가", { max: BIG });
+    const taxAmount = intOf(fd.get("tax_amount"), "세액", { max: BIG });
     if (!input.remark) throw new FormError("세부사항을 적어 주세요. 무엇에 대한 지급인지 알 수 있어야 합니다.");
     const st = await getSettings();
+    const taxBlocked = taxSaveBlock(st);
+    if (taxBlocked) throw new FormError(taxBlocked);
     // 지급희망일을 적으면 사유를 고른다. 사유 없이 저장된 옛 요청서는 날짜를 그대로 두는 동안 그냥 둔다.
     const prevReason = existing ? await dateReasonOf(existing.num) : "";
     let dateReason = "";
@@ -179,7 +180,7 @@ const MAIL: Record<MailResult, string> = {
   failed: " 메일 발송에 실패했습니다. 작성자에게 직접 알려 주세요.",
 };
 const already = (p: Payment, a: PaymentAction) =>
-  a === "leaderApprove" ? yes(p.REQ_MANAGER) : a === "adminApprove" ? yes(p.REQ_ADMIN) : a === "ceoApprove" ? yes(p.REQ_CEO) : (p.PAY_STATUS ?? "").trim() === "R";
+  a === "leaderApprove" ? yes(p.REQ_MANAGER) : a === "adminApprove" ? yes(p.REQ_ADMIN) : a === "ceoApprove" ? yes(p.REQ_CEO) : payStatusKind(p.PAY_STATUS) === "R";
 
 export async function decidePayment(fd: FormData) {
   return run(fd, async () => {
@@ -191,11 +192,11 @@ export async function decidePayment(fd: FormData) {
     await projectFor(me, p.pro_num);
     const action = str(fd, "action") as PaymentAction;
     if (action === "delete" || !(action in DONE)) throw new FormError("알 수 없는 결재입니다.");
-    const t = paymentTransition(action);
+    const needsReason = isRejectAction(action);
     // 반려 사유는 시스템 설정에 등록된 목록에서 고른다. 「기타(직접 입력)」일 때만 적은 글을 쓴다
     const reasonPick = str(fd, "reason_pick", 80);
-    const reason = t.needsReason ? resolveReason(reasonPick, text(fd, "reason", 1000, "반려 사유"), (await getSettings()).rejectReasons) : "";
-    if (t.needsReason && !reason) throw new FormError(reasonPick ? "반려 사유를 적어 주세요." : "반려 사유를 골라 주세요.");
+    const reason = needsReason ? resolveReason(reasonPick, text(fd, "reason", 1000, "반려 사유"), (await getSettings()).rejectReasons) : "";
+    if (needsReason && !reason) throw new FormError(reasonPick ? "반려 사유를 적어 주세요." : "반려 사유를 골라 주세요.");
     // 관리팀 승인 때 함께 보내는 지급예정일. 칸이 있는 화면에서 승인하면 칸의 값이 그대로 지급예정일이 된다
     // (비워서 승인하면 미리 저장해 둔 날짜도 지운다). 칸이 없는 승인은 저장해 둔 날짜를 건드리지 않는다.
     const withDue = action === "adminApprove" && fd.has("due_date");
@@ -220,7 +221,7 @@ export async function decidePayment(fd: FormData) {
       if (due) dueMsg = ` 지급예정일 ${dotOf(due)}.`;
     }
     let mail = "";
-    if (t.needsReason) {
+    if (needsReason) {
       try {
         mail = MAIL[await sendRejectMail(done, action, me.neo_name, reason)];
       } catch (e) {

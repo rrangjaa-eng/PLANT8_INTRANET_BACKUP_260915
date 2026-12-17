@@ -9,7 +9,7 @@ import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { groupPickProblem, isOpenLine, lineStatusOf, lineTotals, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
+import { groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, requestAmounts } from "@/lib/payAmount";
@@ -29,6 +29,7 @@ import { ConfirmButton } from "@/components/Confirm";
 import { PayeeFields } from "@/components/PayeeFields";
 import { Once } from "@/components/Once";
 import { getSettings } from "@/lib/settings";
+import { taxSaveBlock } from "@/lib/settingsRules";
 import { savePayDue, savePaymentAction } from "../actions";
 import { josa } from "@/lib/josa";
 import { ACCOUNT_DIFF } from "@/components/AccountDiff";
@@ -39,16 +40,8 @@ import { yes } from "@/lib/flags";
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "페이먼트" };
 
-const ACTION: Record<string, string> = {
-  request: "승인요청",
-  leaderApprove: "팀장 승인",
-  leaderReject: "팀장 반려",
-  adminApprove: "관리팀 승인",
-  adminReject: "관리팀 반려",
-  ceoApprove: "대표 승인",
-  ceoReset: "대표 반려",
-  delete: "삭제",
-};
+/** 결재 기록 이름: 승인요청 + 결재 동작 이름표(rules.ts 한 곳) */
+const ACTION: Record<string, string> = { request: "승인요청", ...PAYMENT_ACTION_LABEL, [OLD_INTRANET_ACTION]: OLD_INTRANET_LABEL };
 
 
 /** 지급요청서 (옛 preview/paymentwrite 팝업) */
@@ -102,16 +95,19 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const savedAcc = existing ? await paymentAccount(existing.num, existing.pay_account) : undefined;
   // 입력 칸의 받을 곳: 업체가 바뀌었으면 새 업체(payeeOf)의 등록 계좌, 아니면 저장된 것
   const acc = savedAcc && !companyChanged ? savedAcc : { bank: auto?.bank ?? "", account: auto?.account ?? "", holder: auto?.holder ?? "", split: true };
-  const writer = existing?.pay_wirteid ? await getMemberById(existing.pay_wirteid.trim()) : me;
-  const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num, { admin: yes(existing.REQ_ADMIN), ceo: yes(existing.REQ_CEO) })]) : [[], { admin: "", ceo: "" }];
-  // 옛 자료에는 팀장 이름이 비어 있는 승인 건이 있어, 그때는 결재 팀장 계정의 이름을 보여 준다
-  const leaderId = (existing?.REQ_MANAGER_ID ?? "").trim();
-  const leaderName = existing?.REQ_MANAGER_NAME?.trim() || (leaderId ? (await getMemberById(leaderId))?.neo_name ?? leaderId : "");
+  // 작성자: 새로 쓰면 나, 저장된 요청서는 작성자 칸의 사람. 작성자 칸이 빈 옛 요청서를 여는 사람으로 채우지 않는다 (K8-03)
+  const writerId = (existing?.pay_wirteid ?? "").trim();
+  const writer = !existing ? me : writerId ? await getMemberById(writerId) : undefined;
+  const writerName = writer?.neo_name ?? (writerId || "(작성자 기록 없음)");
+  const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num, { leader: yes(existing.REQ_MANAGER), admin: yes(existing.REQ_ADMIN), ceo: yes(existing.REQ_CEO), leaderName: existing.REQ_MANAGER_NAME })]) : [[], { leader: "", admin: "", ceo: "" }];
   const mine = !existing || sameId(existing.pay_wirteid, me.neo_id) || isMgmt(me);
   const editable = paymentEditable(existing ?? null) && mine;
   const requestable = editable && (!existing || paymentRequestable(existing));
   const sumExpect = lineTotals(lines).expect;
+  // sumExec: 화면 표에 보이는 줄의 합계. linked: 묶인 줄 전부의 합계(지워진 줄이 있으면 null, rules.linkedExecSum — 목록과 같은 규칙).
+  // 저장한 금액과 견주는 것(다시 채우기·차이·적어 둔 금액·옛 세액)은 linked 로만 한다: 남은 줄로 견주면 금액이 틀려 보인다 (K3-10)
   const sumExec = execSum(lines);
+  const linked = existing ? linkedExecSum(existing, lines) : sumExec;
   const v = {
     pay_money: existing?.pay_money ?? (sumExec ? String(sumExec) : ""),
     tax: "",
@@ -123,30 +119,41 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   };
   const oddDate = !!existing?.pay_date?.trim() && !v.pay_date;
   const back = existing ? `/payments/request?num=${existing.num}` : "";
-  const status = (existing?.PAY_STATUS ?? "").trim();
-  const approved = !!existing && (yes(existing.REQ_MANAGER) || yes(existing.REQ_ADMIN) || yes(existing.REQ_CEO));
-  const rejected = status === "R" && !approved;
-  const lastReject = [...log].reverse().find((l) => l.reason && ["leaderReject", "adminReject", "ceoReset"].includes(l.action));
+  // 담당 칸·반려 안내는 목록 결재 칸과 같은 단계 판단(rules.ts paymentStage)을 쓴다
+  const stage = existing ? paymentStage(existing) : "notRequested";
+  const rejected = stage === "rejected";
+  const writerState = stage === "rejected" ? "반려됨" : stage === "notRequested" ? "요청 전" : "요청";
+  // 결재란 한 벌: 화면 결재 칸과 인쇄본이 같은 배열을 그린다
+  const signs = [
+    { title: "담당", name: writerName, state: writerState },
+    { title: "팀장", name: sign.leader, state: sign.leader ? "승인" : "" },
+    { title: "관리팀", name: sign.admin, state: sign.admin ? "승인" : "" },
+    { title: "대표", name: sign.ceo, state: sign.ceo ? "승인" : "" },
+  ];
+  const lastReject = lastRejectOf(log);
   // 세금 구분대로 계산한 금액과 비교한다 (부가세 건을 실행가 합계와 바로 비교하면 늘 다르다고 나왔다)
-  const { taxOptions, taxRules, taxRulesBroken, payDateReasons, rejectReasons } = await getSettings();
+  const st = await getSettings();
+  const { taxOptions, taxRules, payDateReasons, rejectReasons } = st;
+  // 세금 구분을 읽지 못하면 저장 단추를 감추고 까닭을 보인다(서버도 같은 함수로 막는다)
+  const taxBlocked = taxSaveBlock(st);
   const dateReason = existing ? await dateReasonOf(existing.num) : "";
   // 지급예정일: 관리팀이 승인하면서 적는다. 담당자는 보기만 한다
   const due = existing ? await dueOf(existing.num) : "";
   const adminTeam = isAdminTeam(me);
   // 세금 식을 바꾸기 전에 올린 페이먼트는 그때 식으로 적어 둔 금액과 견준다 (줄의 실행가가 그대로일 때만)
-  const frozenPay = existing ? frozenPayOf((await frozenCalcs([existing.num])).get(existing.num), sumExec) : null;
-  const expectedPay = frozenPay ?? taxCalcBy(taxRules, existing?.tax, sumExec).pay;
+  const frozenPay = existing ? frozenPayOf((await frozenCalcs([existing.num])).get(existing.num), linked) : null;
+  const expectedPay = frozenPay ?? taxCalcBy(taxRules, existing?.tax, linked ?? sumExec).pay;
   // 저장할 때 확정한 공급가·세액이 있으면 화면과 인쇄본이 그 값을 쓴다
   const fixed = existing ? await paymentAmount(existing.num) : undefined;
   const supply = fixed ? Number(fixed.supply) : sumExec;
   // 저장한 뒤에 줄의 실행가가 바뀌었으면, 고칠 수 있는 사람에게는 금액 칸을 새 실행가로 다시 계산해 채운다 (인쇄본은 저장된 금액 그대로)
-  const form = requestAmounts({ exists: !!existing, editable, payMoney: existing?.pay_money ?? null, fixed, sumExec, expectedPay });
+  const form = requestAmounts({ exists: !!existing, editable, payMoney: existing?.pay_money ?? null, fixed, sumExec: linked, expectedPay });
   // 옛 요청서(확정 값 없음)의 인쇄 세액은 세금 구분의 더하기·빼기 방향대로 공급가(실행가 합계)와 지급 금액에서 거꾸로 낸다 (두 금액이 모두 있을 때만)
   const printPay = existing ? toInt(existing.pay_money) : 0;
-  const oldTax = existing && !fixed && sumExec > 0 && printPay > 0 ? taxAmountOf(taxCalcBy(taxRules, existing.tax, 0).kind, sumExec, printPay) : 0;
+  const oldTax = existing && !fixed && linked !== null && linked > 0 && printPay > 0 ? taxAmountOf(taxCalcBy(taxRules, existing.tax, 0).kind, linked, printPay) : 0;
   const printTax = fixed ? (Number(fixed.tax_amount) ? won(Number(fixed.tax_amount)) : "") : oldTax ? won(oldTax) : "";
   // 저장된 지급 금액이 실행가(세금 포함)와 다르면 결재자가 알 수 있게 보여 준다 (표시만 하고 승인은 그대로 받는다)
-  const gap = existing && !form.refill && lines.length === lineNums.length ? payGap(taxRules, existing.tax, sumExec, existing.pay_money, frozenPay) : 0;
+  const gap = existing && !form.refill && linked !== null ? payGap(taxRules, existing.tax, linked, existing.pay_money, frozenPay) : 0;
   // 받을 계좌가 업체 등록 계좌와 다르면 결재자가 알 수 있게 크게 보여 준다 (표시만 하고 승인은 막지 않는다)
   // 견주는 업체는 입력 칸의 계좌를 가져온 업체(payeeOf): 업체가 바뀐 화면에서 새 업체 계좌를 옛 업체 등록 계좌와 견줘 「다름」이 뜨지 않게
   const regCheck = existing && accountComplete(acc) ? await registeredAccountCheck(payeeOf, acc) : undefined;
@@ -162,17 +169,12 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {existing && savedAcc && (
         <PaymentPrint
           no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={showDates(p.project_date)} place={p.project_place ?? ""}
-          company={company} writer={writer?.neo_name ?? existing.pay_wirteid ?? ""}
+          company={company} writer={writerName}
           supply={won(supply)} tax={taxNameOf(existing.tax)} taxAmount={printTax} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason}
           bank={savedAcc.bank} account={savedAcc.account || (existing.pay_account ?? "")} holder={savedAcc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
           lines={lines.map((l) => ({ num: l.num, name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), expect: won(l.quo_expect ?? 0), execute: won(l.quo_execute ?? 0) }))}
           sumExpect={won(sumExpect)} sumExecute={won(sumExec)} remark={existing.remark ?? ""}
-          signs={[
-            { title: "담당", name: writer?.neo_name ?? existing.pay_wirteid ?? "", state: status === "Y" || approved ? "요청" : rejected ? "반려됨" : "요청 전" },
-            { title: "팀장", name: yes(existing.REQ_MANAGER) ? leaderName : "", state: yes(existing.REQ_MANAGER) ? "승인" : "" },
-            { title: "관리팀", name: yes(existing.REQ_ADMIN) ? sign.admin : "", state: yes(existing.REQ_ADMIN) ? "승인" : "" },
-            { title: "대표", name: yes(existing.REQ_CEO) ? sign.ceo : "", state: yes(existing.REQ_CEO) ? "승인" : "" },
-          ]}
+          signs={signs}
         />
       )}
       <div className="head noprint">
@@ -191,6 +193,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {rejected && lastReject && (
         <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}<br />내용을 고친 뒤 「저장하고 승인요청」을 누르면 다시 결재가 시작됩니다.</div>
       )}
+      {existing && paymentStuckNoLeader(existing) && <div className="flash error noprint" role="alert">{noLeaderText(existing.approver_team, "stuck")}</div>}
       {existing && editable && (form.refill || companyDiffers) && (
         <div className="flash error noprint" role="alert">
           {form.refill && <>줄의 실행가가 바뀌어 금액 칸을 새 실행가 합계({won(sumExec)})로 다시 계산해 채웠습니다. 지급 금액 {won(toInt(existing.pay_money))} → {won(expectedPay)}. 아직 저장 전입니다. 금액을 확인하고 {requestable ? "「저장하고 승인요청」(또는 「저장만」)" : "「저장」"}을 눌러야 바뀐 금액으로 올라갑니다.<br /></>}
@@ -203,7 +206,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <dt>행사일</dt><dd>{showDates(p.project_date)}</dd>
         <dt>장소</dt><dd>{p.project_place}</dd>
         <dt>업체</dt><dd>{company}</dd>
-        <dt>등록자</dt><dd>{writer?.neo_name ?? existing?.pay_wirteid}</dd>
+        <dt>등록자</dt><dd>{writerName}</dd>
         {existing && <><dt>등록일</dt><dd>{showDate(existing.app_date)}</dd></>}
         {existing && due && <><dt>지급예정일</dt><dd>{showDate(due)}</dd></>}
       </dl>
@@ -238,8 +241,8 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <input type="hidden" name="_line_sum" value={sumExec} />
         {/* 받을 곳을 고른 업체. 저장할 때 그사이 줄의 업체가 바뀌었으면 받지 않고 화면을 다시 열어 새 업체의 받을 곳을 고르게 한다 */}
         <input type="hidden" name="_payee_company" value={payeeOf.trim()} />
+        {editable && taxBlocked && <p className="wide error" role="alert">{taxBlocked}</p>}
         <fieldset disabled={!editable} className="wide fields">
-          {taxRulesBroken && <p className="wide error" role="alert">시스템 설정의 세금 구분을 읽지 못해 기본 세율로 계산하고 있습니다({taxRulesBroken}). 금액을 확인하고, 관리팀에 「시스템 설정 → 페이먼트」를 다시 저장해 달라고 알려 주세요.</p>}
           <TaxMoney supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} />
           {existing && editable && !accountComplete(acc) && <p className="wide error">은행·계좌번호·예금주 가운데 비어 있는 칸이 있습니다. 예전 계좌 칸 「{existing.pay_account}」을 보고 채워 주세요. 세 칸이 다 있어야 저장됩니다.</p>}
           <PayeeFields name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} choices={distinct > 1 ? payees : []} />
@@ -248,7 +251,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           <span className="gap" />
           <label className="wide">세부사항 *<textarea name="pay_remark" defaultValue={v.remark} required rows={4} maxLength={2000} placeholder="무엇에 대한 지급인지 적어 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
         </fieldset>
-        {editable && (
+        {editable && !taxBlocked && (
           <div className="wide actions noprint">
             {requestable ? (
               <>
@@ -266,12 +269,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <div className="panel">
           <h2>결재</h2>
           <table className="sign">
-            <thead><tr><th>담당</th><th>팀장</th><th>관리팀</th><th>대표</th></tr></thead>
+            <thead><tr>{signs.map((g) => <th key={g.title}>{g.title}</th>)}</tr></thead>
             <tbody><tr>
-              <td>{writer?.neo_name ?? existing.pay_wirteid}<br />{status === "Y" || approved ? "요청" : rejected ? "반려됨" : "요청 전"}</td>
-              <td>{yes(existing.REQ_MANAGER) ? <>{leaderName}<br />승인</> : "-"}</td>
-              <td>{yes(existing.REQ_ADMIN) ? <>{sign.admin}<br />승인</> : "-"}</td>
-              <td>{yes(existing.REQ_CEO) ? <>{sign.ceo}<br />승인</> : "-"}</td>
+              {signs.map((g) => <td key={g.title}>{g.name || g.state ? <>{g.name}<br />{g.state}</> : "-"}</td>)}
             </tr></tbody>
           </table>
           <div className="row-actions noprint">

@@ -4,7 +4,8 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { idOf, sp } from "@/lib/form";
 import { won } from "@/lib/money";
-import { lineTotals, projectLocked } from "@/lib/rules";
+import { lineStateOf, lineTotals, projectLocked } from "@/lib/rules";
+import { linePayments } from "@/lib/repo/payments";
 import { LINE_SORT, listLines } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort } from "@/lib/sort";
@@ -33,7 +34,8 @@ export default async function QuotationPage(props: {
   const sort = parseSort(q, LINE_SORT);
   const sc: SortCtx = { base: `/projects/${p.pro_num}/quotation`, params: {}, sort };
   // 사용 중지한 분류는 새 줄에 고를 수 없다
-  const [lines, { c1, c2 }] = await Promise.all([listLines(p.pro_num, {}, sort), pickableCates()]);
+  // 줄 상태는 묶인 페이먼트까지 본다(lineStateOf: 상태 칸이 '페이먼트등록'으로 남은 옛 묶인 줄)
+  const [lines, { c1, c2 }, payOf] = await Promise.all([listLines(p.pro_num, {}, sort), pickableCates(), linePayments(p.pro_num)]);
   const locked = projectLocked(p);
   const sum = lineTotals(lines).expect;
   return (
@@ -68,7 +70,7 @@ export default async function QuotationPage(props: {
               <tr key={l.num}>
                 <td>{l.cate1_name}</td><td>{l.cate2_name}</td>
                 <td className="n">{won(l.quo_price)}</td><td className="n">{won(l.quo_soo)}</td><td className="n">{won(l.quo_day)}</td>
-                <td className="n">{won(l.quo_expect)}</td><td className="wrap">{l.quo_remark}</td><td>{l.pay_status || "견적"}</td>
+                <td className="n">{won(l.quo_expect)}</td><td className="wrap">{l.quo_remark}</td><td>{lineStateOf(l, payOf.get(l.num) ?? null)}</td>
               </tr>
             ))}
             {!lines.length && <tr><td colSpan={8} className="c muted">등록된 견적 줄이 없습니다.</td></tr>}

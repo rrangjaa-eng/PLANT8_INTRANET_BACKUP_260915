@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { amountInput, tidyAmount, fmtAmount } from "@/lib/money";
+import { amountInput, tidyAmount, typedAmount, fmtAmount } from "@/lib/money";
 import { previewAmounts } from "@/lib/rules";
 
 export { previewAmounts };
@@ -14,6 +14,8 @@ const init = (v: number | null | undefined, blank = "") => (v === null || v === 
 export const onDigits = (set: (s: string) => void, neg = false) => (e: React.ChangeEvent<HTMLInputElement>) => set(tidyAmount(e.target.value, neg));
 export const DIGITS = amountInput(false);
 export const MINUS = amountInput(true);
+/** 입력 칸 글자를 숫자로(읽을 수 없으면 0, 저장은 서버가 막는다). 조정 줄 자동 표시처럼 화면에서 부호만 볼 때 쓴다 */
+export const typed = (s: string, neg = false) => typedAmount(s, neg) || 0;
 
 /**
  * 단가·수량·일수·실행가 입력과 견적가·차익 미리보기. 저장 때는 서버가 다시 계산한다.

@@ -44,3 +44,44 @@ describe("결재 지문에 들어가는 페이먼트 내용", () => {
     }
   });
 });
+
+describe("결재 지문이 저장 칸·묶인 줄을 따라간다 (2026-12-17 K2-03·04)", () => {
+  it("프로젝트 표의 칸은 모두 「저장 칸」이거나 정해 둔 시스템 칸이다 (새 칸을 더하면 지문에 넣을지 정해야 통과)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { PROJECT_SAVE_COLS, PROJECT_VER } = await import("@/lib/repo/projects");
+    // 번호·등록자·등록 시각·승인 칸: 프로젝트 저장 화면이 바꾸지 않는 칸
+    const SYSTEM = ["pro_num", "writeid", "project_appdate", "confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"];
+    const cols = (await rows<{ c: string }>(
+      "SELECT column_name AS c FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'fone_project'",
+    )).map((r) => r.c);
+    expect(cols.filter((c) => !SYSTEM.includes(c) && !PROJECT_SAVE_COLS.includes(c))).toEqual([]);
+    // 행사 종료일·계산서 합계도 지문에 있다
+    for (const c of ["project_edate", "invoice_price", "invoice_money", "invoice_date"]) expect(PROJECT_VER).toContain(c);
+  });
+  it("묶인 줄의 실행가·업체가 바뀌면 페이먼트 지문이 바뀌고, 줄 진행 상태·안 묶인 줄은 지문을 바꾸지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { exec } = await import("@/lib/db");
+    const { getPayment } = await import("@/lib/repo/payments");
+    const { verOf } = await import("@/lib/ver");
+    const pro = (await exec("INSERT INTO fone_project (writeid, project_name) VALUES ('__t', '[시험] 지문')")).insertId;
+    try {
+      const line = async (x: number) => (await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_execute, quo_company) VALUES (?, ?, '가')", [pro, x])).insertId;
+      const [a, b, other] = [await line(100), await line(200), await line(300)];
+      const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money) VALUES (?, ?, '300')", [pro, `${a},${b}`])).insertId;
+      const fp = async () => verOf(await getPayment(pay), PAYMENT_BODY);
+      const v0 = await fp();
+      await exec("UPDATE QUOTATION_LINE SET quo_execute = 999 WHERE num = ?", [other]);
+      await exec("UPDATE QUOTATION_LINE SET pay_status = '팀장승인요청중' WHERE num = ?", [a]);
+      expect(await fp()).toBe(v0);
+      await exec("UPDATE QUOTATION_LINE SET quo_execute = 150 WHERE num = ?", [b]);
+      const v1 = await fp();
+      expect(v1).not.toBe(v0);
+      await exec("UPDATE QUOTATION_LINE SET quo_company = '나' WHERE num = ?", [a]);
+      expect(await fp()).not.toBe(v1);
+      await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [pay]);
+    } finally {
+      await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);
+      await exec("DELETE FROM fone_project WHERE pro_num = ?", [pro]);
+    }
+  });
+});

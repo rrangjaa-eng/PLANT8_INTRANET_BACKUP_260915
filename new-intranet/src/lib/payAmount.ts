@@ -36,17 +36,18 @@ export function requestAmounts(o: {
   /** 저장된 지급 금액 글자 ("1,100,000") */
   payMoney: string | null;
   fixed?: SavedAmount;
-  /** 묶인 줄의 지금 실행가 합계 */
-  sumExec: number;
+  /** 묶인 줄의 지금 실행가 합계 (rules.linkedExecSum). null: 묶인 줄이 지워져 견줄 수 없음 → 다시 채우지 않고 저장된 값을 보인다 */
+  sumExec: number | null;
   /** 지금 실행가 합계에 저장된 세금 구분을 계산한 지급 금액 */
   expectedPay: number;
 }): { stale: boolean; refill: boolean; supply: number; amount: number | undefined; /** 저장된 지급 금액(숫자로 읽은 것). 새 요청서·다시 채울 때·읽을 수 없는 값은 null */ pay: number | null } {
   const { exists, fixed, sumExec } = o;
-  if (!exists) return { stale: false, refill: false, supply: sumExec, amount: undefined, pay: null };
-  const stale = fixed
-    ? Number(fixed.line_sum ?? fixed.supply) !== sumExec
+  if (!exists) return { stale: false, refill: false, supply: sumExec ?? 0, amount: undefined, pay: null };
+  const stale =
+    sumExec === null ? false
+    : fixed ? Number(fixed.line_sum ?? fixed.supply) !== sumExec
     : Math.abs(toInt(o.payMoney) - o.expectedPay) > 1;
-  if (stale && o.editable) return { stale, refill: true, supply: sumExec, amount: undefined, pay: null };
+  if (stale && o.editable && sumExec !== null) return { stale, refill: true, supply: sumExec, amount: undefined, pay: null };
   // 저장된 글자는 여기서(서버 규칙 storedAmount) 숫자로 읽어 넘긴다. 화면 부품은 저장 글자를 다시 읽지 않는다(「1,095,000원」을 못 읽던 K3-09)
-  return { stale, refill: false, supply: fixed ? Number(fixed.supply) : sumExec, amount: fixed ? Number(fixed.tax_amount) : undefined, pay: storedAmount(o.payMoney) };
+  return { stale, refill: false, supply: fixed ? Number(fixed.supply) : (sumExec ?? 0), amount: fixed ? Number(fixed.tax_amount) : undefined, pay: storedAmount(o.payMoney) };
 }

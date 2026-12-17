@@ -25,7 +25,8 @@ import { awsSql, cafe24Sql, nativeSql } from "../src/lib/origin";
 import { nowKst, yearOfDateSql } from "../src/lib/dates";
 import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
-import { dueKeptSql, projectChildBlockSql } from "../src/lib/rules";
+import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql, projectChildBlockSql, quoNumHasSql } from "../src/lib/rules";
+import { yesSql } from "../src/lib/flags";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
 export { NATIVE_ID_START };
@@ -212,7 +213,7 @@ const alreadyNewSql = (u: string[], n = "n", l = "l") => u.map((k) => same(`${l}
 const bothSql = (table: string, u: string[], b = "b", n = "n", l = "l") =>
   `((${u.map((k) => changedSql(k, b, n)).join(" OR ")}) AND NOT (${untouchedSql(table, u, b, n, l)}) AND NOT (${alreadyNewSql(u, n, l)}))`;
 /** 쉼표로 이은 번호 목록(페이먼트의 quo_num)에 그 번호가 있는가 */
-const inList = (num: string, list: string) => `FIND_IN_SET(${num}, REPLACE(COALESCE(${list}, ''), ' ', '')) > 0`;
+const inList = (num: string, list: string) => quoNumHasSql(num, list); // 화면과 같은 읽기 규칙(rules.parseQuoNums 의 SQL 짝, K3-22)
 
 /**
  * 페이먼트 결재 ↔ 견적 줄 상태 덩어리(PAIRED_ORDER 머리말). 두 표가 모두 있고 지난 기준이 있을 때만.
@@ -357,6 +358,7 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, opts: Merge
 
   await c.beginTransaction();
   try {
+    const approvals = await snapshotApprovals(c, live, plan, liveTables);
     for (const p of plan) {
       const L = t(live, p.table), B = t(base, p.table), N = t(stage, p.table);
       const on = (a: string, b: string) => p.pk.map((k) => `${a}.${q(k)} = ${b}.${q(k)}`).join(" AND ");
@@ -528,12 +530,50 @@ export async function mergeAws(c: PoolConnection, names: MergeNames, opts: Merge
     if (opts.originKnown) out.duplicates = (await markDuplicates(c, live, stage, runAt)) + (await markSameLine(c, live, runAt));
     else log("구버전(cafe24) 자료 기록을 확인하지 못해 이번 회차는 중복 의심 찾기와 지운 구버전 프로젝트 기억 정리를 건너뜀");
     out.tidied = await tidyAfterMerge(c, live, log);
+    const marked = await noteApprovalChanges(c, live, approvals, runAt);
+    if (marked) log(`결재 상태가 예전 인트라넷에서 바뀐 ${marked}건을 결재 기록에 남김`);
     await c.commit();
   } catch (e) {
     await c.rollback();
     throw e;
   }
   return out;
+}
+
+/** 결재 칸이 있는 표: 가져오기가 이 칸을 바꾸면 결재 기록(app_approval_log)에 「예전 인트라넷에서 바뀜」을 남긴다 (K5-03) */
+const APPROVAL_TABLES = [
+  { table: "QUOTATION_PAYMENT", key: "num", target: "payment", cols: ["PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"] },
+  { table: "fone_project", key: "pro_num", target: "project", cols: ["confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"] },
+] as const;
+type ApprovalSnap = { table: string; key: string; target: string; tmp: string; flags: string }[];
+/** 반영 전 결재 칸을 임시 표에 적어 둔다. 칸 값은 화면과 같은 읽기(승인 칸 yes, PAY_STATUS 는 payStatusKind: 빈 값 → N 은 바뀐 것이 아니다) */
+async function snapshotApprovals(c: PoolConnection, live: string, plan: PlanRow[], liveTables: Set<string>): Promise<ApprovalSnap> {
+  if (!liveTables.has("app_approval_log")) return [];
+  const out: ApprovalSnap = [];
+  for (const a of APPROVAL_TABLES) {
+    const p = plan.find((x) => x.table === a.table);
+    if (!p || p.pk.join() !== a.key || !a.cols.every((k) => p.cols.includes(k))) continue;
+    const flags = `CONCAT_WS('|', ${a.cols.map((k) => (k === "PAY_STATUS" ? payStatusKindSql(`x.${q(k)}`) : yesSql(`x.${q(k)}`))).join(", ")})`;
+    const tmp = `tmp_appr_${a.target}`;
+    await c.query(`DROP TEMPORARY TABLE IF EXISTS ${tmp}`);
+    await c.query(`CREATE TEMPORARY TABLE ${tmp} (k BIGINT PRIMARY KEY, f VARCHAR(64)) SELECT x.${q(a.key)} k, ${flags} f FROM ${t(live, a.table)} x`);
+    out.push({ table: a.table, key: a.key, target: a.target, tmp, flags });
+  }
+  return out;
+}
+/** 반영 뒤 결재 칸이 바뀐 줄(전부터 있던 줄)마다 결재 기록을 하나 남긴다. 결재란·반려 안내는 이 뒤 기록만 믿는다 */
+async function noteApprovalChanges(c: PoolConnection, live: string, snaps: ApprovalSnap, runAt: string): Promise<number> {
+  let n = 0;
+  for (const s of snaps) {
+    n += await affected(
+      c,
+      `INSERT INTO ${t(live, "app_approval_log")} (target, target_num, pro_num, action, actor_id, actor_name, reason, created_at)
+       SELECT ?, x.${q(s.key)}, x.pro_num, ?, '', '예전 인트라넷', NULL, ? FROM ${t(live, s.table)} x JOIN ${s.tmp} b ON b.k = x.${q(s.key)} WHERE b.f <> ${s.flags}`,
+      [s.target, OLD_INTRANET_ACTION, runAt],
+    );
+    await c.query(`DROP TEMPORARY TABLE IF EXISTS ${s.tmp}`);
+  }
+  return n;
 }
 
 /**
@@ -735,7 +775,7 @@ async function markSameLine(c: PoolConnection, live: string, runAt: string): Pro
     `SELECT num, pro_num, quo_num, com_name FROM ${P} WHERE ${awsSql("QUOTATION_PAYMENT", "num", live)} AND COALESCE(quo_num, '') <> '' AND pro_num IN (${pros.map(() => "?").join(",")})`,
     pros,
   );
-  const lines = (s: string | null) => String(s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  const lines = (s: string | null) => parseQuoNums(s);
   const byLine = new Map<string, number>();
   for (const a of theirs) for (const k of lines(a.quo_num)) if (!byLine.has(`${a.pro_num}:${k}`)) byLine.set(`${a.pro_num}:${k}`, a.num);
   let n = 0;
@@ -783,10 +823,10 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
     await run(table, `없어진 페이먼트의 ${label}`, `DELETE x FROM ${t(live, table)} x LEFT JOIN ${Q} q ON q.num = x.pay_num WHERE q.num IS NULL`);
   }
   // 지급예정일은 승인요청이 올라온 뒤부터(관리팀 승인 전에도) 저장할 수 있다.
-  // 그래서 승인 전이라는 것만으로는 지우지 않고, 반려·임시저장처럼 결재가 진행 중이 아닌 요청의 것만 치운다 (규칙은 rules.ts dueKeptSql 한 곳).
+  // 그래서 승인 전이라는 것만으로는 지우지 않고, 반려·임시저장처럼 결재가 진행 중이 아닌 요청의 것만 치운다 (규칙은 rules.ts paymentDueKeptSql 한 곳).
   await run(
     "app_payment_due", "반려되었거나 승인요청 전인 요청의 지급예정일",
-    `DELETE x FROM ${t(live, "app_payment_due")} x JOIN ${Q} q ON q.num = x.pay_num WHERE NOT ${dueKeptSql("q.")}`,
+    `DELETE x FROM ${t(live, "app_payment_due")} x JOIN ${Q} q ON q.num = x.pay_num WHERE NOT ${paymentDueKeptSql("q.")}`,
   );
   await run(
     "app_payment_account", "예전 인트라넷에서 계좌를 정정한 요청의 나눠 둔 계좌",

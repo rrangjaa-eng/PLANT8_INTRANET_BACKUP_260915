@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState, useTransition } from "r
 import { useRouter } from "next/navigation";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { typedAmount, fmtAmount } from "@/lib/money";
-import { DIGITS, MINUS, onDigits, previewAmounts } from "./AmountFields";
+import { DIGITS, MINUS, onDigits, previewAmounts, typed as n } from "./AmountFields";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
 
 
@@ -25,7 +25,42 @@ export function LineCates({ cate1, cate2, children }: { cate1: C1[]; cate2: C2[]
   );
 }
 
-type Vals = { c1: number; t1: string; t2: string; price: string; qty: string; days: string; exe: string; company: string; remark: string };
+type Vals = { c1: number; t1: string; t2: string; price: string; qty: string; days: string; exe: string; company: string; remark: string; adj: boolean };
+
+/**
+ * 비고 칸과 「조정」 고르기 (K1-05 조정 줄: 지급 없이 합계만 바로잡는 줄). 기존 줄 표(LineCells)와 새 줄(NewLineRows)이 함께 쓴다.
+ * 실행가가 마이너스면 고르지 않아도 조정 줄이라 칸이 켜진 채 잠긴다. 조정 줄은 비고에 사유를 꼭 적는다(서버 rules.adjustReasonProblem 이 막는다).
+ * 숨은 칸(prefix_adjust)이 "Y"/"" 를 늘 보내 「일괄 저장」에서 줄마다 하나씩 짝이 맞는다.
+ */
+export function AdjustRemark(props: {
+  form: string; prefix: "l" | "n"; label: string; remark: string; onRemark: (s: string) => void;
+  adj: boolean; onAdj: (b: boolean) => void; negative: boolean; fixed?: boolean; can?: boolean;
+}) {
+  const on = props.adj || props.negative || !!props.fixed;
+  const can = props.can !== false;
+  return (
+    <span className="adjust-remark">
+      <input type="hidden" form={props.form} name={`${props.prefix}_adjust`} value={can && on ? "Y" : ""} />
+      {can && (
+        <label className="adjust-pick" title={props.negative ? "실행가가 마이너스인 줄은 조정 줄입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 줄만 더할 수 있습니다" : "지급 없이 합계만 바로잡는 줄 (페이먼트로 올리지 않습니다)"}>
+          <input type="checkbox" checked={on} disabled={props.negative || props.fixed} onChange={(e) => props.onAdj(e.target.checked)} aria-label={`${props.label} 줄 조정 줄로`} />
+          조정
+        </label>
+      )}
+      <input
+        className={`cell in${can && on && !props.remark.trim() ? " need" : ""}`}
+        form={props.form}
+        name={`${props.prefix}_remark`}
+        value={props.remark}
+        onChange={(e) => props.onRemark(e.target.value)}
+        maxLength={500}
+        placeholder={can && on ? "사유 꼭 적기" : undefined}
+        aria-label={`${props.label} 줄 ${can && on ? "조정 사유" : "비고"}`}
+      />
+    </span>
+  );
+}
+
 type Props = {
   form: string;
   pro: number;
@@ -40,19 +75,23 @@ type Props = {
   execute: number | null;
   company: string;
   remark: string;
+  /** 「조정」으로 저장된 줄인가 (마이너스라서 조정 줄인 것은 execute 로 안다) */
+  adjust: boolean;
+  /** 조정 줄로 바꿀 수 있는 줄인가 (페이먼트에 묶인 줄은 못 바꾼다) */
+  canAdjust: boolean;
   /** 줄 왼쪽 칸(선택 체크) 뒤, 분류 칸 앞에는 아무것도 없다. 저장 칸에 함께 놓을 단추(삭제) */
   children?: React.ReactNode;
 };
 
 const valsOf = (p: Props): Vals => ({
   c1: Number(p.cate1 ?? 0), t1: p.cate1 === ETC1 ? p.cate1Name : "", t2: p.cate2Name,
-  price: fmtAmount(p.price), qty: fmtAmount(p.qty), days: fmtAmount(p.days), exe: fmtAmount(p.execute), company: p.company, remark: p.remark,
+  price: fmtAmount(p.price), qty: fmtAmount(p.qty), days: fmtAmount(p.days), exe: fmtAmount(p.execute), company: p.company, remark: p.remark, adj: p.adjust,
 });
 const numEq = (a: string, b: string, neg = false) => typedAmount(a, neg) === typedAmount(b, neg); // 읽을 수 없는 글자(NaN)는 늘 다르다
 const sameVals = (a: Vals, b: Vals) =>
   a.c1 === b.c1 && (a.c1 !== ETC1 || a.t1.trim() === b.t1.trim()) && a.t2.trim() === b.t2.trim() &&
   numEq(a.price, b.price, true) && numEq(a.qty, b.qty) && numEq(a.days, b.days) && numEq(a.exe, b.exe, true) &&
-  a.company.trim() === b.company.trim() && a.remark.trim() === b.remark.trim();
+  a.company.trim() === b.company.trim() && a.remark.trim() === b.remark.trim() && a.adj === b.adj;
 
 /**
  * 페이먼트 표에서 줄을 바로 고치는 칸들 (옛 화면처럼 표 안에서 분류·금액·업체명·비고를 고친다).
@@ -105,6 +144,7 @@ export function LineCells(props: Props) {
           pro_num: props.pro, num: props.num, ver: base.ver,
           cate1: String(sent.c1), cate1_text: sent.t1, cate2_text: sent.t2,
           price: sent.price, qty: sent.qty, days: sent.days, execute: sent.exe, company: sent.company, remark: sent.remark,
+          adjust: props.canAdjust && (sent.adj || n(sent.exe, true) < 0) ? "Y" : "",
         });
       } catch {
         r = { ok: false, msg: "저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
@@ -178,7 +218,10 @@ export function LineCells(props: Props) {
       <td><input className="cell n in" form={f} name="l_execute" value={v.exe} onChange={onDigits(set("exe"), true)} {...MINUS} aria-label={`${L} 줄 실행가`} /></td>
       <td><span className="cell n calc">{fmtAmount(benefit)}</span></td>
       <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label={`${L} 줄 업체명`} /></td>
-      <td><input className="cell in" form={f} name="l_remark" value={v.remark} onChange={text("remark")} maxLength={500} aria-label={`${L} 줄 비고`} /></td>
+      <td>
+        <AdjustRemark form={f} prefix="l" label={L} remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
+          negative={n(v.exe, true) < 0} can={props.canAdjust} />
+      </td>
       <td className="row-actions">
         <button
           type="button"
