@@ -6,8 +6,11 @@
  *   계산서가 없으면 세 칸 모두 「없음」 한 모양(NULL · NULL · 0)으로 적는다.
  *     예전 인트라넷은 빈 계산서를 NULL · [""] · ["",""] 로 적어 가져온 자료에는 그 모양이 남아 있다.
  *     읽을 때는 invoiceItems 가, SQL 에서는 invoiceEmptySql 이 그 모양을 모두 「없음」으로 본다(이 두 곳에만 있다).
- *   줄 없이 합계만 남은 옛 자료(예전 인트라넷이 합계만 적은 것)는 읽을 때 「발행일 없는 한 줄」로 본다.
+ *   줄 금액 없이 합계만 남은 옛 자료(예전 인트라넷이 합계만 적은 것)는 읽을 때 「발행일 없는 한 줄」로 본다.
  *     그래서 화면·대조표·두 기준 매출이 모두 같은 줄 목록을 쓰고, 합계만 있다고 가짜 차이가 나지 않는다.
+ *   보이고 셈하는 계산서 합계는 늘 줄 금액의 합이다(JS: invoiceTotalOf, SQL: invoiceTotalSql — 두 벌은 시험으로 맞춘다).
+ *     저장된 합계 칸(invoice_price)은 줄 금액이 없는 옛 자료에서만 쓴다. 예전 인트라넷이 줄과 다른 합계를 적어도
+ *     목록·검색·합계·대조표·두 기준 매출이 모두 같은 숫자를 본다.
  *     옛 표의 값은 바꾸지 않는다(전환 전에는 예전 인트라넷과 같이 쓰는 표라서).
  *   JSON으로 읽을 수 없는 값은 「없음」과 구분해 broken 으로 알린다(관리팀 화면에 원문을 보인다).
  */
@@ -46,12 +49,16 @@ export function readInvoices(p: InvoiceSource): InvoiceRead {
     .map((m, i) => ({ money: m.trim(), date: (dates?.[i] ?? "").trim() }))
     .filter((i) => i.money || i.date);
   const total = Math.trunc(Number(p.invoice_price ?? 0)) || 0;
-  if (!items.length && total && !broken) return { items: [{ money: total.toLocaleString("ko-KR"), date: "" }], fromTotal: true, broken, raw };
+  // 줄 금액이 하나도 없으면(빈 값·읽을 수 없는 값 포함) 저장된 합계를 한 줄로 본다. invoiceTotalSql 과 같은 규칙
+  if (!items.some((i) => i.money) && total) return { items: [{ money: total.toLocaleString("ko-KR"), date: "" }], fromTotal: true, broken, raw };
   return { items, fromTotal: false, broken, raw };
 }
 
 /** 계산서 줄만 (계산용) */
 export const invoiceItems = (p: InvoiceSource): InvoiceItem[] => readInvoices(p).items;
+
+/** 계산서 합계: 줄 금액(맨 앞 숫자)의 합. 줄 금액이 없는 옛 자료는 저장된 합계. 화면·계산은 모두 이것을 쓴다(저장 칸을 직접 읽지 않는다) */
+export const invoiceTotalOf = (p: InvoiceSource): number => invoiceItems(p).reduce((s, i) => s + leadingAmount(i.money), 0);
 
 /** 저장할 세 칸. 합계는 줄 금액의 맨 앞 숫자를 더한 것("22,629,017(카결 28,999,000)" → 22,629,017) */
 export function invoiceRecord(items: InvoiceItem[]): { invoice_money: string | null; invoice_date: string | null; invoice_price: number } {
@@ -72,5 +79,13 @@ export const invoiceEmptySql = (col: string) =>
   `(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(${col}, ''), '"', ''), ',', ''), ' ', ''), '[]', '') = '')`;
 /** SQL: 계산서 합계 칸이 비었는가 */
 export const invoiceTotalEmptySql = (col: string) => `(COALESCE(${col}, 0) = 0)`;
+/**
+ * SQL: 계산서 합계 (invoiceTotalOf 와 같은 규칙). 목록의 검색·정렬·합계처럼 SQL 에서 금액을 써야 하는 곳이 쓴다.
+ * a: 표 별칭과 점(예: "p."). 금액 칸이 비었거나 JSON 이 아니면 저장된 합계, 아니면 줄마다 맨 앞 숫자(쉼표 뺌)의 합.
+ */
+export const invoiceTotalSql = (a: string) =>
+  `(CASE WHEN ${invoiceEmptySql(`${a}invoice_money`)} OR NOT JSON_VALID(${a}invoice_money) THEN COALESCE(${a}invoice_price, 0)
+    ELSE (SELECT COALESCE(SUM(CAST(REPLACE(COALESCE(REGEXP_SUBSTR(TRIM(j.m), '^-?[0-9,]+'), ''), ',', '') AS SIGNED)), 0)
+          FROM JSON_TABLE(${a}invoice_money, '$[*]' COLUMNS (m VARCHAR(1000) PATH '$')) j) END)`;
 /** SQL: 계산서가 하나라도 있는 프로젝트 (줄이 있거나, 줄 없이 합계만 있는 옛 자료) */
 export const hasInvoiceSql = (a: string) => `(NOT ${invoiceEmptySql(`${a}invoice_money`)} OR NOT ${invoiceTotalEmptySql(`${a}invoice_price`)})`;
