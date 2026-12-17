@@ -32,10 +32,28 @@ export type Member = {
 };
 
 /**
- * 팀 이름의 저장 모양: 앞뒤 공백을 떼고, 비었으면 "". 팀 이름을 저장하는 곳(직원·프로젝트·법인카드)과
+ * 이름(팀·결재 역할·아이디·공통 칸)의 저장 모양: 앞뒤 빈칸을 떼고, 비었으면 "". 팀 이름을 저장하는 곳(직원·프로젝트·법인카드)과
  * 견주는 곳은 모두 이 함수를 거친다. 옛 인트라넷 자료의 ' 기획1팀'·NULL 도 여기서 같은 값이 된다.
+ * 빈칸으로 보는 글자는 JS trim() 그대로(탭·줄바꿈·전각 빈칸 포함)이고, SQL 판 roleSql.teamNameSql 이 같은 글자 모음(EDGE_SPACE)을 쓴다.
  */
 export const teamName = (v: string | null | undefined) => (v ?? "").trim();
+/** teamName 이 떼는 글자 모음을 SQL 정규식(MySQL ICU)으로 적은 것. JS trim() 의 모음(공백 류 \p{Z}·탭·줄바꿈·FEFF)과 같다 */
+export const EDGE_SPACE = "\\t\\n\\x{0B}\\f\\r\\p{Z}\\x{FEFF}";
+
+/**
+ * 두 이름이 같은가: 앞뒤 빈칸과 대소문자를 가리지 않는다(결정 130: 대소문자만 달라도 같은 팀. 옛 표의 정렬 규칙 utf8mb3_general_ci 가
+ * SQL에서 그렇게 견주므로 JS 판도 같게 한다). 팀·결재 역할·아이디·공통 칸을 견주는 곳은 모두 이것(또는 열쇠 nameKey)만 쓴다.
+ * SQL 판은 roleSql 의 teamNameSql 끼리 = 로 견주기(정렬 규칙이 대소문자를 가리지 않는다). 같은 답인지 tests/role-sql.test.ts 가 본다.
+ */
+export const nameKey = (v: string | null | undefined) => teamName(v).toLowerCase();
+export const sameName = (a: string | null | undefined, b: string | null | undefined) => nameKey(a) === nameKey(b);
+
+/** 아이디(작성자·등록자·결재자 칸과 로그인 아이디)가 같은 사람인가: 이름과 같은 규칙(K3-19, SQL 판 roleSql.idIsSql·sameIdSql) */
+export const sameId = sameName;
+
+/** 공통 프로젝트 칸(common_project)의 「공통」 값과, 그 판단 하나 (SQL 판 roleSql.commonSql) */
+export const COMMON = "common";
+export const isCommon = (v: string | null | undefined) => sameName(v, COMMON);
 
 /**
  * 팀 이름 → 결재·권한에서 쓰는 팀. 옛 자료의 팀 「경영관리」는 관리팀으로 본다(옛 인트라넷이 그렇게 적은 계정이 있다).
@@ -43,18 +61,40 @@ export const teamName = (v: string | null | undefined) => (v ?? "").trim();
  */
 export const roleTeam = (subteam: string | null | undefined) => {
   const t = teamName(subteam);
-  return t === MGMT_TEAM ? ADMIN_SUBTEAM : t;
+  return sameName(t, MGMT_TEAM) ? ADMIN_SUBTEAM : t;
 };
 
 /** 팀이 속한 국: 대표·관리팀은 경영관리, 나머지는 기획실 */
 export const teamOfSubteam = (subteam: string | null | undefined) =>
-  ((MGMT_SUBTEAMS as readonly string[]).includes(roleTeam(subteam)) ? MGMT_TEAM : PLAN_TEAM);
+  (MGMT_SUBTEAMS.some((t) => sameName(t, roleTeam(subteam))) ? MGMT_TEAM : PLAN_TEAM);
 
-/** 서브팀 이름 → 그 팀 팀장의 neo_manager 값 (옛 get_mayteamjang). 팀이 비었으면 "" */
+/**
+ * 팀 고르는 칸의 목록(K3-23): 같은 팀(sameName)은 한 번만, 설정 목록(order)에 있으면 그 글자로, 설정 차례대로(없는 팀은 뒤).
+ * 옛 자료의 「 기획1팀」·「brand」 도 설정의 「기획1팀」·「Brand」 하나로 보여, 고치는 화면에서 팀 칸이 「선택」으로 비지 않는다.
+ */
+export function teamChoices(order: readonly string[], names: readonly (string | null | undefined)[]): string[] {
+  const out: string[] = [];
+  for (const n of names) {
+    const t = teamName(n);
+    if (t && !out.some((x) => sameName(x, t))) out.push(order.find((o) => sameName(o, t)) ?? t);
+  }
+  const at = (t: string) => {
+    const i = order.findIndex((o) => sameName(o, t));
+    return i < 0 ? order.length : i;
+  };
+  return out.sort((a, b) => at(a) - at(b));
+}
+/** 저장된 팀 값(v)과 같은 팀인 고르는 칸 값. 목록에 없으면 "" */
+export const choiceOf = (choices: readonly string[], v: string | null | undefined) => choices.find((t) => sameName(t, v)) ?? "";
+
+/** 화면의 「국」 칸: 팀에서 계산한 국(결정 161). 팀이 비었으면 빈칸(옛 국 칸 값은 보이지 않는다, K2-02) */
+export const deptLabel = (subteam: string | null | undefined) => (teamName(subteam) ? teamOfSubteam(subteam) : "");
+
+/** 서브팀 이름 → 그 팀 팀장의 neo_manager 값 (옛 get_mayteamjang). 팀이 비었으면 "". 견줄 때는 sameName·nameKey 로 */
 export function leaderKeyForSubteam(subteam: string | null | undefined): string {
   const t = roleTeam(subteam);
-  if (t === ADMIN_SUBTEAM) return ROLE_ADMIN;
-  if (t === CEO_SUBTEAM) return ROLE_CEO;
+  if (sameName(t, ADMIN_SUBTEAM)) return ROLE_ADMIN;
+  if (sameName(t, CEO_SUBTEAM)) return ROLE_CEO;
   return t;
 }
 
@@ -76,26 +116,26 @@ export type Role = {
 export function roleOf(m: Pick<Member, "neo_subteam" | "neo_manager">): Role {
   const team = roleTeam(m.neo_subteam);
   const key = leaderKeyForSubteam(team);
-  const leader = key !== "" && teamName(m.neo_manager) === key;
+  const leader = key !== "" && sameName(m.neo_manager, key);
   const level: RequestLevel = !leader ? "staff" : key === ROLE_CEO ? "ceo" : key === ROLE_ADMIN ? "admin" : "leader";
   return { team, dept: teamOfSubteam(team), leader, level };
 }
 
-/** 경영관리 국: 모든 프로젝트 조회, 계산서 입력, 직원·카드 관리, 프로젝트 삭제 */
+/** 경영관리 국(대표·관리팀): 모든 프로젝트·페이먼트 조회, 계산서 입력, 법인카드 관리. 직원현황은 관리팀만(isAdminTeam, 2026-11-26 결정) */
 export const isMgmt = (m: Pick<Member, "neo_subteam" | "neo_manager">) => roleOf(m).dept === MGMT_TEAM;
 /** 관리팀: 프로젝트·지급요청의 관리팀 승인 */
-export const isAdminTeam = (m: Pick<Member, "neo_subteam" | "neo_manager">) => roleOf(m).team === ADMIN_SUBTEAM;
+export const isAdminTeam = (m: Pick<Member, "neo_subteam" | "neo_manager">) => sameName(roleOf(m).team, ADMIN_SUBTEAM);
 /** 대표: 대표 승인·승인 리셋 */
-export const isCeo = (m: Pick<Member, "neo_subteam" | "neo_manager">) => roleOf(m).team === CEO_SUBTEAM;
+export const isCeo = (m: Pick<Member, "neo_subteam" | "neo_manager">) => sameName(roleOf(m).team, CEO_SUBTEAM);
 /** 자기 건을 올릴 때 자동 통과시키는 등급이자 결재 대기 등급 */
 export const requestLevel = (m: Pick<Member, "neo_subteam" | "neo_manager">) => roleOf(m).level;
 
 /** 경영관리가 아니면 자기 팀 프로젝트와 공통 프로젝트만 본다 (옛 get_projectlist). 프로젝트의 국 칸은 보지 않는다 */
 export function canSeeProject(m: Member, p: { subteam: string | null; common_project: string | null }) {
   if (isMgmt(m)) return true;
-  if (teamName(p.common_project) === "common") return true;
+  if (isCommon(p.common_project)) return true;
   const mine = roleOf(m).team;
-  return mine !== "" && roleTeam(p.subteam) === mine;
+  return mine !== "" && sameName(roleTeam(p.subteam), mine);
 }
 
 /**
@@ -110,7 +150,7 @@ export function approverSubteam(writer: Member | undefined, p: { subteam: string
 export function managerLabel(v: string | null): string {
   const t = teamName(v);
   if (!t) return "팀장아님";
-  if (t === ROLE_ADMIN) return ADMIN_SUBTEAM;
-  if (t === ROLE_CEO) return CEO_SUBTEAM;
+  if (sameName(t, ROLE_ADMIN)) return ADMIN_SUBTEAM;
+  if (sameName(t, ROLE_CEO)) return CEO_SUBTEAM;
   return `${t} 팀장`;
 }

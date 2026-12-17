@@ -5,11 +5,12 @@ import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
 import { getSettings, saveSettings } from "@/lib/settings";
-import { allSubteamsOf, checkTeams, isMailPort, linesOf, MAIL_PORTS, type Settings, type SettingsPatch } from "@/lib/settingsRules";
+import { allSubteamsOf, checkTeams, isMailPort, linesOf, MAIL_PORTS, TEAM_RENAME_WAIT, type Settings, type SettingsPatch } from "@/lib/settingsRules";
 import { checkTaxRules, mergeTaxRules, taxCalcChanged, taxInputsOf } from "@/lib/taxFormula";
 import { checkReasons } from "@/lib/reasons";
 import { memberCountBySubteam, renameSubteam } from "@/lib/repo/members";
 import { audit } from "@/lib/audit";
+import { cutoverDone } from "@/lib/cutover";
 import { freezePayCalcs } from "@/lib/repo/payments";
 import type { Db } from "@/lib/db";
 import { sendTestMail, smtpConfig } from "@/lib/mail";
@@ -176,6 +177,9 @@ export async function renameTeamAction(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
     await inSection("teams", async () => {
+      // 병행 기간(전환 전)에는 막는다(2026-12-17 K2-01 사용자 결정): 팀 이름은 직원·프로젝트·법인카드 옛 표에 글자로 적혀 있어,
+      // 여기서 바꿔도 15분 가져오기와 전환이 예전 인트라넷의 옛 이름을 다시 넣는다(전환 뒤 직원이 목록에 없는 팀으로 남는다)
+      if (!(await cutoverDone())) throw new FormError(TEAM_RENAME_WAIT);
       const cur = await getSettings();
       const from = str(fd, "from", 45);
       const next = text(fd, "to", 20, "새 팀 이름");

@@ -199,6 +199,10 @@ export function linesOf(v: string): string[] {
 }
 
 /** 팀 이름으로 쓸 수 없는 말: 대표·관리팀은 고정 팀이고 admin·ceo는 결재 역할 값이다 */
+/** 전환 전 팀 이름 바꾸기를 막을 때 화면과 서버가 같이 쓰는 안내 (K2-01, settings/actions.renameTeamAction) */
+export const TEAM_RENAME_WAIT =
+  "예전 인트라넷과 함께 쓰는 동안(전환 전)에는 팀 이름을 바꿀 수 없습니다. 예전 인트라넷에서 들어오는 자료와 전환이 옛 이름을 다시 넣기 때문입니다. 전환을 마친 뒤 바꿔 주세요.";
+
 const RESERVED_TEAM = new Set<string>([...MGMT_SUBTEAMS, MGMT_TEAM, PLAN_TEAM, ROLE_ADMIN, ROLE_CEO, "common"]);
 
 /** 팀 목록 검사. 문제가 있으면 안내 문구, 없으면 "" */

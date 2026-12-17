@@ -218,7 +218,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           <span className="chip danger">{ACCOUNT_DIFF[regCheck.match].label}</span> 받을 계좌 {acc.bank} {acc.account} {acc.holder}
           {regCheck.registered.length
             ? <> · 업체 등록 계좌: {regCheck.registered.map((a) => `${a.bank} ${a.account} ${a.holder}`.trim()).join(" / ")}</>
-            : <> · 「{company}」{josa(String(company), "은는")} 업체 등록에 계좌가 없습니다</>}
+            : <> · 「{company}」{josa(String(company), "은는")} 업체 등록에 확인된 계좌가 없습니다</>}
         </p>
       )}
       {gap !== 0 && (

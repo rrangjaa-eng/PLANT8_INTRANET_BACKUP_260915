@@ -5,7 +5,8 @@ import { nowKst } from "@/lib/db";
 import { showStamp, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
 import { getSettings } from "@/lib/settings";
 import { smtpConfig } from "@/lib/mail";
-import { isMailPort, MAIL_PORTS } from "@/lib/settingsRules";
+import { isMailPort, MAIL_PORTS, TEAM_RENAME_WAIT } from "@/lib/settingsRules";
+import { cutoverDone } from "@/lib/cutover";
 import { MGMT_SUBTEAMS, PLAN_TEAM } from "@/lib/roles";
 import { memberCountBySubteam } from "@/lib/repo/members";
 import { projectYears } from "@/lib/repo/projects";
@@ -38,7 +39,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const st = await getSettings();
   const kst = nowKst();
   const thisYear = Number(kst.slice(0, 4));
-  const [years, counts, mailLog] = await Promise.all([
+  const [years, counts, mailLog, renameOpen] = await Promise.all([
     projectYears(thisYear),
     memberCountBySubteam(),
     // 읽지 못하면 「보낸 메일 없음」과 구분해 화면에 알린다(빈 목록으로 보이지 않게, 2026-12-17 G6-05)
@@ -46,6 +47,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       console.error("[settings] 메일 기록을 읽지 못함", e);
       return null;
     }),
+    cutoverDone(),
   ]);
   const smtp = smtpConfig(st);
   const inSec = (id: string) => q.sec === id;
@@ -122,18 +124,25 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </span>
           <Save />
         </ActionForm>
-        <ActionForm action={renameTeamAction} className="form mt12">
-          <label className="label" htmlFor="st-team-from">팀 이름 바꾸기</label>
-          <span className="inline">
-            <select id="st-team-from" name="from" required defaultValue="" aria-label="이름을 바꿀 팀">
-              <option value="" disabled>팀 고르기</option>
-              {st.teams.map((t) => <option key={t}>{t}</option>)}
-            </select>
-            <input name="to" maxLength={20} required placeholder="새 팀 이름" aria-label="새 팀 이름" />
-            <ConfirmButton className="btn" message="이 팀의 직원·프로젝트·법인카드에 적힌 팀 이름이 모두 새 이름으로 바뀝니다. 바꾸시겠습니까?">이름 바꾸기</ConfirmButton>
-            <small className="muted">그 팀 직원·팀장과 이미 등록된 프로젝트·법인카드의 팀 이름이 함께 바뀌어, 보이는 범위와 팀장 결재가 그대로 이어집니다. 예전 인트라넷에서 자동으로 가져오는 동안에는 그쪽에서 새로 들어오는 자료가 옛 이름으로 들어오니, 팀 이름은 전환을 마친 뒤에 바꾸는 편이 안전합니다.</small>
-          </span>
-        </ActionForm>
+        {renameOpen ? (
+          <ActionForm action={renameTeamAction} className="form mt12">
+            <label className="label" htmlFor="st-team-from">팀 이름 바꾸기</label>
+            <span className="inline">
+              <select id="st-team-from" name="from" required defaultValue="" aria-label="이름을 바꿀 팀">
+                <option value="" disabled>팀 고르기</option>
+                {st.teams.map((t) => <option key={t}>{t}</option>)}
+              </select>
+              <input name="to" maxLength={20} required placeholder="새 팀 이름" aria-label="새 팀 이름" />
+              <ConfirmButton className="btn" message="이 팀의 직원·프로젝트·법인카드에 적힌 팀 이름이 모두 새 이름으로 바뀝니다. 바꾸시겠습니까?">이름 바꾸기</ConfirmButton>
+              <small className="muted">그 팀 직원·팀장과 이미 등록된 프로젝트·법인카드의 팀 이름이 함께 바뀌어, 보이는 범위와 팀장 결재가 그대로 이어집니다.</small>
+            </span>
+          </ActionForm>
+        ) : (
+          <div className="form mt12">
+            <span className="label">팀 이름 바꾸기</span>
+            <span className="muted">{TEAM_RENAME_WAIT}</span>
+          </div>
+        )}
       </Section>
 
       <Section id="payment">

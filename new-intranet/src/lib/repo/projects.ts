@@ -1,7 +1,7 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { isMgmt, type Member } from "../roles";
 import { cardLineSql, LINE_STATUS, projectLocked, type ProjectChildren } from "../rules";
-import { activeSql, memberSeesProjectSql, seeProjectWhere } from "../roleSql";
+import { activeSql, deptIsSql, deptSql, idIsSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
 import { audit } from "../audit";
@@ -67,8 +67,9 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   // 년도 "전체"는 all (주소에 년도가 없으면 올해로 보므로 빈 값과 구분한다)
   // 이월된 프로젝트는 이월된 해의 목록·합계에 나온다
   if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`${yearSql(a)} = ?`), p.push(f.gyear));
-  if (f.team) (w.push(`${a}team = ?`), p.push(f.team));
-  if (f.subteam) (w.push(`${a}subteam = ?`), p.push(f.subteam));
+  // 국·팀: 권한과 같은 식으로 견준다(K3-18·K2-02: 국은 팀에서 계산, 옛 「경영관리」·앞 빈칸 붙은 팀도 같은 팀)
+  for (const x of [f.team ? deptIsSql(`${a}subteam`, f.team) : null, f.subteam ? subteamIsSql(`${a}subteam`, f.subteam) : null])
+    if (x) (w.push(x.sql), p.push(...x.params));
   // 클라이언트: 프로젝트에 적힌 이름·코드, 그리고 「클라이언트 등록」의 지금 이름으로도 찾는다.
   // 프로젝트에는 등록 당시 이름이 남아 있어(snowflake / 스노우플레이크) 이름만 보면 같은 클라이언트의 절반이 빠졌다.
   if (f.client) {
@@ -76,7 +77,10 @@ function where(f: ProjectFilter, m: Member, alias = "") {
     w.push(`(${looseSql(`${a}client_kor`)} OR ${looseSql(`${a}client`)} OR ${a}client IN (SELECT fc.partner_id FROM fone_client fc WHERE ${looseSql("fc.partner_name")}))`);
     p.push(c, c, c);
   }
-  if (f.writer) (w.push(`${a}writeid = ?`), p.push(f.writer));
+  if (f.writer) {
+    const x = idIsSql(`${a}writeid`, f.writer);
+    (w.push(x.sql), p.push(...x.params));
+  }
   if (f.search) (w.push(looseSql(`${a}project_name`)), p.push(looseOf(f.search)));
   // PO번호도 일부만 적어도 찾는다 ("22481695" 로 "KA-22481695" 를 찾는다)
   if (f.po_number) (w.push(`${a}po_number LIKE ?`), p.push(likeOf(f.po_number)));
@@ -107,7 +111,7 @@ export const childrenOf = (r: Pick<ProjectRow, "line_n" | "pay_n" | "card_n" | "
   ({ lines: Number(r.line_n ?? 0), payments: Number(r.pay_n ?? 0), cards: Number(r.card_n ?? 0), ledger: Number(r.ledger_n ?? 0) });
 
 /** 등록자가 차단됐거나 이 프로젝트를 볼 수 없게 됐는가 (roles.canSeeProject 와 같은 조건) */
-const WRITER_GONE = `NOT EXISTS (SELECT 1 FROM fone_member w WHERE w.neo_id = p.writeid AND ${activeSql("w.")}
+const WRITER_GONE = `NOT EXISTS (SELECT 1 FROM fone_member w WHERE ${sameIdSql("w.neo_id", "p.writeid")} AND ${activeSql("w.")}
   AND ${memberSeesProjectSql("w.", "p.")})`;
 
 export const writerGone = async (proNum: number) =>
@@ -121,8 +125,8 @@ export const PROJECT_SORT: Record<string, string> = {
   client: `${sqlText("p.client_kor")} ;; ${sqlText("p.client_name")}`,
   date: sqlDate("p.project_date"),
   name: `NULLIF(TRIM(REGEXP_REPLACE(COALESCE(p.project_name, ''), ${CODE_RE}, '')), '')`,
-  team: `${sqlText("p.subteam")} ;; ${sqlText("p.team")}`,
-  writer: `COALESCE((SELECT MIN(w.neo_name) FROM fone_member w WHERE w.neo_id = p.writeid), ${sqlText("p.writeid")})`,
+  team: `NULLIF(${roleTeamSql("p.subteam")}, '') ;; ${deptSql("p.subteam")}`,
+  writer: `COALESCE((SELECT MIN(w.neo_name) FROM fone_member w WHERE ${sameIdSql("w.neo_id", "p.writeid")}), ${sqlText("p.writeid")})`,
   invoice: invoiceTotalSql("p."),
   quotation: "COALESCE(p.project_quotation, 0)",
   expect: "COALESCE(s.expect_total, 0)",
@@ -666,6 +670,6 @@ export function toFilterOptions(list: { writer: string | null; name: string | nu
 export async function projectFilterOptions(m: Member): Promise<FilterOptions> {
   const w = where({ gyear: "all" }, m, "p");
   return toFilterOptions(await rows(
-    `SELECT DISTINCT TRIM(p.writeid) writer, W.neo_name name, p.team team, p.subteam subteam
-     FROM fone_project p LEFT JOIN fone_member W ON W.neo_id = TRIM(p.writeid) WHERE ${w.sql}`, w.params));
+    `SELECT DISTINCT ${teamNameSql("p.writeid")} writer, W.neo_name name, ${deptSql("p.subteam")} team, ${roleTeamSql("p.subteam")} subteam
+     FROM fone_project p LEFT JOIN fone_member W ON ${sameIdSql("W.neo_id", "p.writeid")} WHERE ${w.sql}`, w.params));
 }

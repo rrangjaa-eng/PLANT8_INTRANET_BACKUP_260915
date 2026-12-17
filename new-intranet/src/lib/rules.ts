@@ -4,7 +4,7 @@
  * 근거: Project.php list(), views/payment/index.php, Confirm_m.php, Payment_m.php, Card.php
  */
 import { toInt } from "./money";
-import { canSeeProject, CEO_SUBTEAM, isAdminTeam, isCeo, isMgmt, requestLevel, roleOf, roleTeam, type Member } from "./roles";
+import { canSeeProject, CEO_SUBTEAM, isAdminTeam, isCeo, isMgmt, requestLevel, roleOf, roleTeam, sameId, sameName, type Member } from "./roles";
 import { notYesSql, yes, yesSql } from "./flags";
 
 /* ───────── 금액 계산 (옛 regist.js sumexe/tobenefit, 서버에서 다시 계산) ───────── */
@@ -74,8 +74,8 @@ export function projectActions(m: Member, p: ProjectFlags, projectLeaderId: stri
   const adm = yes(p.confirm_admin);
   // 관리팀인지는 다른 화면과 같은 기준(roles.isAdminTeam: 팀 칸이 「관리팀」 또는 「경영관리」)으로 본다
   const adminTeam = isAdminTeam(m);
-  if (!mgr && ((p.writeid ?? "").trim() === m.neo_id || (writerGone && (projectLeaderId === m.neo_id || adminTeam)))) out.push("manager");
-  if (projectLeaderId === m.neo_id && mgr && !kj && !adm) out.push("leader");
+  if (!mgr && (sameId(p.writeid, m.neo_id) || (writerGone && ((!!projectLeaderId && sameId(projectLeaderId, m.neo_id)) || adminTeam)))) out.push("manager");
+  if (!!projectLeaderId && sameId(projectLeaderId, m.neo_id) && mgr && !kj && !adm) out.push("leader");
   if (adminTeam && mgr && !adm && kj) out.push("admin");
   if (isCeo(m) && adm && !yes(p.confirm_ceo)) out.push("ceo");
   if (isCeo(m) && adm && yes(p.confirm_ceo)) out.push("ceoCancel");
@@ -93,7 +93,7 @@ export function canEditProject(m: Member, p: Pick<ProjectFlags, "confirm_admin" 
 
 export function canDeleteProject(m: Member, p: ProjectFlags): boolean {
   if (isMgmt(m)) return true;
-  return (p.writeid ?? "").trim() === m.neo_id && !yes(p.confirm_manager) && !yes(p.confirm_admin);
+  return sameId(p.writeid, m.neo_id) && !yes(p.confirm_manager) && !yes(p.confirm_admin);
 }
 
 /** 승인요청이 올라갔거나 승인된 프로젝트 (담당·관리팀·대표 승인 칸 가운데 하나라도 Y) */
@@ -270,12 +270,12 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   const leaderId = (p.leader_now ?? "").trim();
   // 관리팀이 먼저 승인했어도 팀장 차례는 지나가지 않는다: 팀장 승인 전이면 대표 승인 전까지 팀장이 승인·반려한다.
   // 팀장이 이미 승인했으면 승인 취소(반려)는 관리팀 승인 전까지만
-  if (leaderId && leaderId === m.neo_id) {
+  if (leaderId && sameId(leaderId, m.neo_id)) {
     // 팀장은 승인 전에도 사유를 적어 반려할 수 있다 (예전엔 승인한 뒤에만 반려 가능)
     if (w.leader) out.push("leaderApprove", "leaderReject");
     else if (w.open && !adm) out.push("leaderReject");
   }
-  const writer = (p.pay_wirteid ?? "").trim() === m.neo_id;
+  const writer = sameId(p.pay_wirteid, m.neo_id);
   if (w.open && isAdminTeam(m)) {
     // 자기 건은 관리팀 승인을 하지 않는다 (팀장 결재를 건너뛰고 스스로 대표 단계로 보내지 못하게). 반려(되돌리기)는 그대로 둔다
     if (w.admin && !writer) out.push("adminApprove");
@@ -338,8 +338,8 @@ const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
  *    로그인이 막힌 작성자는 어느 단계도 자동 통과하지 않는다 (2026-12-17 X-04 검토: 내려간·막힌 팀장 이름으로 팀장 승인이 적히던 것)
  */
 export function requestTransition(m: Member, teamLeaderId: string | null, actor: Member = m) {
-  const own = m.neo_auth === 0 ? "staff" : requestLevel(m) === "leader" && m.neo_id !== teamLeaderId ? "staff" : requestLevel(m);
-  const lv = LEVELS[Math.min(LEVELS.indexOf(own), actor.neo_id === m.neo_id ? 3 : LEVELS.indexOf(requestLevel(actor)))];
+  const own = m.neo_auth === 0 ? "staff" : requestLevel(m) === "leader" && !(!!teamLeaderId && sameId(m.neo_id, teamLeaderId)) ? "staff" : requestLevel(m);
+  const lv = LEVELS[Math.min(LEVELS.indexOf(own), sameId(actor.neo_id, m.neo_id) ? 3 : LEVELS.indexOf(requestLevel(actor)))];
   if (lv === "ceo")
     return { REQ_MANAGER: "Y", REQ_MANAGER_ID: m.neo_id, REQ_ADMIN: "Y", REQ_CEO: "Y", lineStatus: LINE_STATUS.ceo };
   if (lv === "admin")
@@ -400,9 +400,9 @@ export type CardProject = ProjectFlags & { subteam: string | null; common_projec
 export function canSeeCardUse(m: Member, c: CardOwner, p: Pick<CardProject, "subteam" | "common_project"> | null) {
   if (isMgmt(m)) return true;
   if (p) return canSeeProject(m, p);
-  if (roleTeam(c.neo_subteam) === CEO_SUBTEAM) return false;
+  if (sameName(roleTeam(c.neo_subteam), CEO_SUBTEAM)) return false;
   const mine = roleOf(m).team;
-  return (mine !== "" && roleTeam(c.neo_subteam) === mine) || (c.writeID ?? "").trim() === m.neo_id.trim();
+  return (mine !== "" && sameName(roleTeam(c.neo_subteam), mine)) || sameId(c.writeID, m.neo_id);
 }
 
 export function canDeleteCardUse(m: Member, c: CardOwner, p: CardProject | null) {
@@ -419,5 +419,5 @@ function cardUseOpen(m: Member, c: CardOwner, p: CardProject | null) {
   // 목록에서 안 보이는 내역은 등록한 본인도 다루지 않는다 (열람 규칙 하나: canSeeCardUse)
   if (!canSeeCardUse(m, c, p)) return false;
   if (p && (yes(p.confirm_manager) || yes(p.confirm_kuckjang) || yes(p.confirm_admin) || yes(p.confirm_ceo))) return false;
-  return (c.writeID ?? "").trim() === m.neo_id;
+  return sameId(c.writeID, m.neo_id);
 }
