@@ -5,11 +5,11 @@ import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, withMsg } from "@/lib/form";
 import { firstTime, reply, run, sameVer, verOf, type Reply } from "@/lib/action";
 import { tx, type Db } from "@/lib/db";
-import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, isAdjustLine, isCardLine, isOpenLine, LINE_STATUS, lineEditable, NEW_LINE_MAX, projectLocked } from "@/lib/rules";
+import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, isCardLine, LINE_STATUS, lineEditable, lineStateOf, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
 import { isMgmt } from "@/lib/roles";
 import { getCardUse } from "@/lib/repo/cards";
 import { deleteLine, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput } from "@/lib/repo/lines";
-import { paymentForLine } from "@/lib/repo/payments";
+import { linePayments, paymentForLine } from "@/lib/repo/payments";
 import { fixLineCompany, lockLineForEdit } from "@/lib/repo/lineLock";
 import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/projects";
 import { CATE1_ETC, CATE2_NONE, isFreeCate2 } from "@/lib/cateRules";
@@ -211,11 +211,16 @@ async function readCate(line: Line, raw: RawCells, where: string): Promise<Chang
   return { cate1, cate2: cate1 === Number(line.cate1_num ?? 0) && isFreeCate2(cur2) && cur2 ? cur2 : CATE2_NONE, cate1_text: "", cate2_text: t2 };
 }
 
-/** 표의 한 줄에 적은 값을 검사해 읽는다. DB 내용과 같으면 null (저장할 것이 없다) */
-async function readRow(line: Line, raw: RawCells): Promise<Change | null> {
+/**
+ * 표의 한 줄에 적은 값을 검사해 읽는다. DB 내용과 같으면 null (저장할 것이 없다).
+ * pay: 이 줄을 담은 페이먼트(없으면 null). 묶였는지는 줄 상태 칸이 아니라 페이먼트로 본다(lineStateOf: 상태가 '페이먼트등록'으로 남은 옛 묶인 줄이 있다)
+ */
+async function readRow(line: Line, raw: RawCells, pay: LinePay | null): Promise<Change | null> {
   const where = whereOf(line);
   const a = amounts(raw, where);
-  const wasAdjust = isAdjustLine(line);
+  const state = lineStateOf(line, pay);
+  const open = !isCardLine(line) && state === LINE_STATUS.registered;
+  const wasAdjust = !isCardLine(line) && state === LINE_STATUS.adjust;
   // 「조정」 칸이 없는 옛 화면에서 온 전송은 지금 상태를 그대로 둔다
   const pick = raw.adjust === undefined || raw.adjust === null ? adjustPicked(line) : picked(raw.adjust);
   const v = {
@@ -230,13 +235,13 @@ async function readRow(line: Line, raw: RawCells): Promise<Change | null> {
     v.price === Number(line.quo_price ?? 0) && v.qty === Number(line.quo_soo ?? 0) && v.days === Number(line.quo_day ?? 0) &&
     v.execute === Number(line.quo_execute ?? 0) && v.company.trim() === (line.quo_company ?? "").trim() && v.remark.trim() === (line.quo_remark ?? "").trim() &&
     // 묶인 줄은 조정 줄이 될 수 없으므로(아래) 조정 여부는 아직 페이먼트로 올리지 않은 줄에서만 견준다
-    (!(isOpenLine(line) || wasAdjust) || nowAdjust === wasAdjust);
+    (!(open || wasAdjust) || nowAdjust === wasAdjust);
   if (same && !cat) return null;
   // 페이먼트(임시저장·반려)에 묶인 줄은 조정 줄로 바꿀 수 없다: 지급 없는 줄이 지급 요청에 묶여 남는다. 실행가가 이미 마이너스였던 옛 줄은 그대로 둔다
-  if (!isOpenLine(line) && !wasAdjust && (pick || (a.execute < 0 && Number(line.quo_execute ?? 0) >= 0)))
+  if (!open && !wasAdjust && (pick || (a.execute < 0 && Number(line.quo_execute ?? 0) >= 0)))
     throw new FormError(`${where}페이먼트에 묶인 줄은 조정 줄로 바꾸거나 실행가를 마이너스로 바꿀 수 없습니다. 페이먼트를 먼저 지운 뒤 고쳐 주세요.`);
   // 조정 줄은 사유(비고)가 있어야 한다. 사유 없는 옛 마이너스 줄은 고쳐 저장할 때부터 요구한다 (2026-12-17 사용자 결정)
-  const why = adjustReasonProblem(nowAdjust && (isOpenLine(line) || wasAdjust), v.remark, where);
+  const why = adjustReasonProblem(nowAdjust && (open || wasAdjust), v.remark, where);
   if (why) throw new FormError(why);
   return { line, v, ...(cat ? { cat } : {}) };
 }
@@ -262,6 +267,7 @@ export async function saveLinesBulk(fd: FormData) {
     // 「조정」 칸도 줄마다 하나씩 왔을 때만 읽는다 (어긋나면 다른 줄이 조정 줄이 된다)
     const withAdjust = adj.length === nums.length;
     const changes: Change[] = [];
+    const payOf = await linePayments(p.pro_num);
     for (let i = 0; i < nums.length; i++) {
       const line = nums[i] ? await getLine(nums[i]) : undefined;
       if (!line || line.pro_num !== p.pro_num) throw new FormError("그사이 지워진 줄이 있습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
@@ -270,9 +276,9 @@ export async function saveLinesBulk(fd: FormData) {
         cate1: withCate ? c1[i] : undefined, cate1_text: t1[i], cate2_text: t2[i],
         price: price[i], qty: qty[i], days: days[i], execute: exe[i], company: company[i] ?? "", remark: remark[i] ?? "",
         adjust: withAdjust ? adj[i] : undefined,
-      });
+      }, payOf.get(line.num) ?? null);
       if (!ch) continue;
-      if (!lineEditable(line, p)) throw new FormError(`${where}그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
+      if (!lineEditable(line, p, payOf.get(line.num) ?? null)) throw new FormError(`${where}그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
       if (!sameVer(ver[i] ?? "", verOf(line, LINE_VER)))
         throw new FormError(`${where}이 화면을 연 뒤에 다른 사람이 고쳤습니다. 내가 적던 내용은 다시 채워 두었습니다. 확인하고 한 번 더 저장하면 내 내용으로 저장됩니다.`);
       changes.push(ch);
@@ -323,9 +329,10 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
     const line = lineNum ? await getLine(lineNum) : undefined;
     if (!line || line.pro_num !== p.pro_num) throw new FormError("그사이 지워진 줄입니다. 화면을 새로 불러와 확인해 주세요.");
     const now = verOf(line, LINE_VER);
-    const ch = await readRow(line, raw);
+    const pay = (await paymentForLine(p.pro_num, line.num)) ?? null;
+    const ch = await readRow(line, raw, pay);
     if (!ch) return { ok: true, msg: "바뀐 내용이 없습니다.", ver: now };
-    if (!lineEditable(line, p)) throw new FormError("그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+    if (!lineEditable(line, p, pay)) throw new FormError("그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
     const sent = String(input?.ver ?? "");
     if (!sameVer(sent, now))
       return { ok: false, msg: "이 화면을 연 뒤에 다른 사람이 이 줄을 고쳤습니다. 확인하고 「수정」을 한 번 더 누르면 내 내용으로 저장됩니다.", ver: now };
@@ -367,9 +374,9 @@ export async function removeLine(fd: FormData) {
     if (!line || line.pro_num !== p.pro_num) redirect(withMsg(back, "이미 삭제된 줄입니다."));
     // 법카사용 줄은 법인카드 사용 내역과 함께 지운다(removeCardUse). 여기서는 사용 내역이 없어진 옛 줄만 경영관리가 지운다.
     const orphanCard = isCardLine(line) && isMgmt(me) && !projectLocked(p) && !(line.card_num && (await getCardUse(line.card_num)));
-    if (!orphanCard && !lineEditable(line, p)) throw new FormError("페이먼트 결재가 진행 중이거나 승인된 줄은 지울 수 없습니다.");
     // 반려된 지급요청에 묶인 줄을 지우면 지급요청이 없는 줄을 가리키게 된다
-    const pay = await paymentForLine(p.pro_num, line.num);
+    const pay = (await paymentForLine(p.pro_num, line.num)) ?? null;
+    if (!orphanCard && !lineEditable(line, p, pay)) throw new FormError("페이먼트 결재가 진행 중이거나 승인된 줄은 지울 수 없습니다.");
     if (pay) throw new FormError(`페이먼트(P.NO ${pay.num})에 묶인 줄입니다. 페이먼트를 먼저 지워 주세요.`);
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);

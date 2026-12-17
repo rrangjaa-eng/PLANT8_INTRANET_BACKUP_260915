@@ -179,6 +179,32 @@ describe("조정 줄 서버 검사 (K1-05)", () => {
     expect(r).toMatchObject({ ok: false, msg: expect.stringMatching(/조정 줄로 바꾸거나/) });
     expect((await getLine(l))?.pay_status).toBe(LINE_STATUS.draft);
   });
+  it("상태 칸이 '페이먼트등록'으로 남은 옛 묶인 줄도 묶인 줄로 본다: 조정으로 못 바꾸고, 승인 난 페이먼트의 줄은 못 고친다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { saveLineRow } = await import("@/app/(app)/projects/lineActions");
+    const { verOf } = await import("@/lib/ver");
+    const { getLine, LINE_VER, updateLineCells } = await import("@/lib/repo/lines");
+    // 예전 인트라넷 자료 모양: 페이먼트에 묶였는데 줄 상태는 '페이먼트등록'
+    const l = await insertLine(proNum, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: CO, remark: "__옛묶임" }, staff.neo_id);
+    const r0 = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money, pay_wirteid) VALUES (?, ?, '1,000', ?)", [proNum, String(l), staff.neo_id]);
+    const send = async (o: Record<string, string>) => {
+      const line = (await getLine(l))!;
+      return saveLineRow({ pro_num: proNum, num: l, ver: verOf(line, LINE_VER), cate1: "43", cate1_text: line.cate1_name ?? "", cate2_text: line.cate2_name ?? "", price: "1000", qty: "1", days: "1", execute: "1000", company: CO, remark: "__옛묶임", adjust: "", ...o });
+    };
+    expect(await send({ adjust: "Y", remark: "__옛묶임 조정" })).toMatchObject({ ok: false, msg: expect.stringMatching(/조정 줄로 바꾸거나/) });
+    expect(await send({ execute: "-1000", price: "-1000", remark: "__옛묶임 환불" })).toMatchObject({ ok: false, msg: expect.stringMatching(/조정 줄로 바꾸거나/) });
+    // 실행가만 고치는 건 된다(임시저장 페이먼트), 상태 칸은 결재가 정하므로 그대로
+    expect(await send({ execute: "900" })).toMatchObject({ ok: true });
+    expect((await getLine(l))?.pay_status).toBe(LINE_STATUS.registered);
+    // 저장 함수도 묶인 줄의 상태를 조정으로 바꾸지 않는다(마이너스 실행가여도)
+    await updateLineCells(l, { price: 1000, qty: 1, days: 1, execute: -1, company: CO, remark: "__옛묶임", adjust: true }, staff.neo_id);
+    expect((await getLine(l))?.pay_status).toBe(LINE_STATUS.registered);
+    await updateLineCells(l, { price: 1000, qty: 1, days: 1, execute: 900, company: CO, remark: "__옛묶임", adjust: false }, staff.neo_id);
+    // 그 페이먼트에 팀장 승인이 났으면 줄 상태 칸과 상관없이 고칠 수 없다
+    await exec("UPDATE QUOTATION_PAYMENT SET PAY_STATUS='Y', REQ_MANAGER='Y' WHERE num = ?", [r0.insertId]);
+    expect(await send({ execute: "800" })).toMatchObject({ ok: false, msg: expect.stringMatching(/결재가 진행되어/) });
+    expect(Number((await getLine(l))?.quo_execute)).toBe(900);
+  });
   it("관리팀·대표 승인으로 잠긴 프로젝트: 관리팀만 조정 줄을 더한다. 일반 줄·다른 직원은 막는다", async (ctx) => {
     if (!up) return ctx.skip();
     const { addLineRow } = await import("@/app/(app)/projects/lineActions");

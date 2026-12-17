@@ -17,11 +17,9 @@ export async function lockLineForEdit(line: Line, p: ProjectState, c: Db, opts: 
   const now = await one<Line>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
   if (!now || now.pro_num !== line.pro_num) throw new FormError("그사이 지워진 줄입니다. 화면을 새로 불러와 확인해 주세요.");
   if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) throw new FormError("그사이 다른 사람이 줄을 고쳤습니다. 화면을 새로 불러와 확인해 주세요.");
-  if (!opts.orphanCard && !lineEditable(now, p)) throw new FormError("그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
-  if (opts.forDelete) {
-    const pay = await paymentForLine(line.pro_num, line.num, c);
-    if (pay) throw new FormError(`그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.`);
-  }
+  const pay = (await paymentForLine(line.pro_num, line.num, c)) ?? null;
+  if (!opts.orphanCard && !lineEditable(now, p, pay)) throw new FormError("그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+  if (opts.forDelete && pay) throw new FormError(`그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.`);
   return now;
 }
 

@@ -34,6 +34,15 @@ describe("비켜 가기 금지", () => {
     // 읽기만 본다: JS 비교(=== "Y")와 SQL 의 TRIM(...)='Y'. 저장(SET 칸='Y')은 쓰기라 괜찮다
     expect(hits(new RegExp(`${col}[^\\n]{0,40}[!=]==? ?["']Y["']|TRIM\\([^)]*${col}[^)]*\\)[^\\n]{0,10}= ?'Y'`), ["src/lib/flags.ts"])).toEqual([]);
   });
+  it("페이먼트 진행 상태(PAY_STATUS)의 반려 R 판단은 rules.ts payStatusKind·payStatusKindSql 로만 한다 (K1-05 독립 검토)", () => {
+    expect(hits(/(?<!payStatusKind(Sql)?\([\w.`${}]*)PAY_STATUS[^\n]{0,60}[!=]==? ?["']R["']|(?<!payStatusKind(Sql)?\([\w.`${}]*)PAY_STATUS[^\n]{0,40}\) ?= ?'R'/, ["src/lib/rules.ts"])).toEqual([]);
+  });
+  it("줄이 페이먼트에 묶였는지는 줄 상태 칸만으로 정하지 않는다: 줄 수정 판단은 묶인 페이먼트를 함께 넘긴다 (K1-05 독립 검토)", () => {
+    // lineEditable 는 페이먼트를 셋째 값으로 받는다(타입이 강제). 줄 화면·줄 저장이 isOpenLine·isAdjustLine 으로 묶임을 짐작하지 않는다
+    const own = CODE.filter((c) => /projects\/(lineActions\.ts|\[id\]\/(lines|quotation)\/page\.tsx)$/.test(c.f.replaceAll("\\", "/")));
+    expect(own.length).toBe(3);
+    for (const { f, text } of own) expect(text, f).not.toMatch(/\b(isOpenLine|isAdjustLine|lineStatusOf)\(/);
+  });
   it("「팀장 없음」 안내는 rules.ts noLeaderText 한 벌로만 쓴다 (K8-01)", () => {
     // 팀을 짐작해 「작성자 팀」·「담당 팀(…)에 …팀장이 없어」라고 손으로 적지 않는다
     expect(hits(/작성자 팀에|팀장이 없어 (승인요청할 수 없|팀장 (승인|결재)에서 멈춰)/, ["src/lib/rules.ts"])).toEqual([]);

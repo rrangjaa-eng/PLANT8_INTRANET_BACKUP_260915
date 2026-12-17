@@ -234,6 +234,17 @@ describe("G4-14 가져온 뒤 정리는 화면과 같은 규칙 함수", () => {
       ]);
     }
   });
+  it("페이먼트 진행 상태 칸 읽기: payStatusKind 와 SQL 판이 같은 답, 빈 값·N·공백은 모두 '아직 안 올림' (K1-05 독립 검토)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { payStatusKind, payStatusKindSql } = await import("@/lib/rules");
+    const vals = [null, "", " ", "N", "n", "Y", " Y ", "y", "R", " r ", "X"];
+    const got = await rows<{ i: number; k: string }>(
+      `SELECT i, ${payStatusKindSql("x.v")} k FROM (${vals.map(() => "SELECT ? i, ? v").join(" UNION ALL ")}) x ORDER BY i`,
+      vals.flatMap((v, i) => [i, v]),
+    );
+    expect(got.map((g) => g.k)).toEqual(vals.map(payStatusKind));
+    expect(vals.map(payStatusKind)).toEqual(["", "", "", "", "", "Y", "Y", "Y", "R", "R", ""]);
+  });
   it("프로젝트 승인 차례·승인요청 규칙: JS 판과 SQL 판이 같은 답 (승인 칸 네 개 모든 조합, K3-03·07)", async (ctx) => {
     if (!up) return ctx.skip();
     const { projectWaits, projectWaitsSql, projectNotYetSql, projectRequested, projectRequestedSql } = await import("@/lib/rules");

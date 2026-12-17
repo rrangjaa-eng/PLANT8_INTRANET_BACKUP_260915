@@ -224,10 +224,32 @@ export const adjustReasonProblem = (adjust: boolean, remark: string, where = "")
 /** isCardLine 의 SQL 짝 */
 export const cardLineSql = (a = "") => `(${a}card_num IS NOT NULL OR TRIM(COALESCE(${a}pay_status, '')) = '${LINE_STATUS.card}')`;
 
-/** 줄 수정은 '페이먼트등록'·'조정'·'임시저장'(승인요청 전)이거나 반려(팀장·관리팀·대표)된 상태이고 프로젝트가 잠기지 않았을 때만 */
-export function lineEditable(line: LineState, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) {
+/** 줄을 담은 페이먼트의 결재 칸 (lineStateOf·lineEditable 이 본다) */
+export type LinePay = Pick<PaymentFlags, "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO">;
+
+/**
+ * 묶인 페이먼트까지 본 줄의 지금 상태 (2026-12-17 K1-05 독립 검토).
+ * 「이 줄을 페이먼트로 올렸나」는 두 곳에 적힌다: 줄 상태 칸(pay_status)과 페이먼트의 줄 번호 칸(quo_num).
+ * 예전 인트라넷 자료엔 페이먼트(팀장 승인까지 난 것 포함)에 묶였는데 줄 상태가 '페이먼트등록'으로 남은 줄이 있다.
+ * 결재·승인요청·반려·지우기가 모두 페이먼트의 줄 번호 칸으로 줄을 찾으므로, 둘이 어긋나면 페이먼트 쪽을 믿는다:
+ * 묶였는데 상태가 '페이먼트등록'·'조정'이면 그 페이먼트의 결재 단계로 읽는다(올라왔으면 approvalLineStatus, 아니면 '임시저장').
+ * 그래서 묶인 줄은 조정 줄이 아니고(지급 없는 줄이 지급 요청에 들지 않게), 결재가 난 페이먼트의 줄은 고칠 수 없다.
+ * pay: 이 줄을 담은 페이먼트(repo payments.paymentForLine·linePayments), 없으면 null. 묶였는지를 모르는 곳은 이 함수를 쓰지 말고 먼저 찾아 넘긴다.
+ */
+export function lineStateOf(l: LineState, pay: LinePay | null): string {
+  const st = lineStatusOf(l);
+  if (!pay || isCardLine(l) || (st !== LINE_STATUS.registered && st !== LINE_STATUS.adjust)) return st;
+  return paymentRequested(pay) ? approvalLineStatus(pay) : LINE_STATUS.draft;
+}
+
+/**
+ * 줄 수정은 '페이먼트등록'·'조정'·'임시저장'(승인요청 전)이거나 반려(팀장·관리팀·대표)된 상태이고 프로젝트가 잠기지 않았을 때만.
+ * 상태는 묶인 페이먼트까지 본다(lineStateOf). 줄 상태가 무엇이든 담은 페이먼트에 승인이 났으면 고칠 수 없다.
+ */
+export function lineEditable(line: LineState, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">, pay: LinePay | null) {
   if (isCardLine(line) || projectLocked(project)) return false;
-  const st = lineStatusOf(line);
+  if (pay && !paymentEditable(pay)) return false;
+  const st = lineStateOf(line, pay);
   return st === LINE_STATUS.registered || st === LINE_STATUS.adjust || st === LINE_STATUS.draft || REJECTED_LINE.includes(st);
 }
 
@@ -293,6 +315,14 @@ export const paymentRequestedSql = (a: string) =>
 export const paymentDueKept = paymentRequested;
 export const paymentDueKeptSql = paymentRequestedSql;
 
+/**
+ * 페이먼트 진행 상태 칸(PAY_STATUS)의 뜻: 'Y'(올림) · 'R'(반려) · ''(그 밖: 빈 값·N·공백·옛 값 = 아직 올리지 않음).
+ * 이 칸을 견주거나 가르는 곳은 모두 이 읽기를 쓴다 (2026-12-17 K1-05 독립 검토: 가져오기가 빈 값 → N 을 「예전 인트라넷에서 바뀜」으로 적었다).
+ * SQL 짝 payStatusKindSql.
+ */
+export const payStatusKind = (v: string | null | undefined): "Y" | "R" | "" => (yes(v) ? "Y" : (v ?? "").trim().toUpperCase() === "R" ? "R" : "");
+export const payStatusKindSql = (col: string) => `(CASE WHEN ${yesSql(col)} THEN 'Y' WHEN UPPER(TRIM(COALESCE(${col}, ''))) = 'R' THEN 'R' ELSE '' END)`;
+
 type PayStepFlags = Pick<PaymentFlags, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "PAY_STATUS">;
 
 /**
@@ -354,12 +384,12 @@ export type PaymentStage = "notRequested" | "rejected" | "open" | "done";
 export function paymentStage(p: PayStepFlags): PaymentStage {
   if (yes(p.REQ_CEO)) return "done";
   if (paymentRequested(p)) return "open";
-  return (p.PAY_STATUS ?? "").trim().toUpperCase() === "R" ? "rejected" : "notRequested";
+  return payStatusKind(p.PAY_STATUS) === "R" ? "rejected" : "notRequested";
 }
 /** paymentStage 의 SQL 짝: 단계마다 조건 하나. a: 페이먼트 표 별칭(점 포함) */
 export function paymentStageSql(a = "A."): Record<PaymentStage, string> {
   const req = paymentRequestedSql(a);
-  const isR = `(UPPER(TRIM(COALESCE(${a}PAY_STATUS, ''))) = 'R')`;
+  const isR = `(${payStatusKindSql(`${a}PAY_STATUS`)} = 'R')`;
   return {
     done: yesSql(`${a}REQ_CEO`),
     open: `(${req} AND ${notYesSql(`${a}REQ_CEO`)})`,

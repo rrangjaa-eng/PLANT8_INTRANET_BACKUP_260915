@@ -247,7 +247,7 @@ describe("업무 흐름 (로컬 DB)", () => {
 
     // 반려 뒤 줄의 실행가를 고치고 다시 승인요청 (예전엔 옛 금액으로 올라갔다)
     await savePaymentAmount(payNum, 230000, 23000, 230000);
-    expect(lineEditable((await getLines(proNum, [l1]))[0], (await getProject(proNum))!)).toBe(true);
+    expect(lineEditable((await getLines(proNum, [l1]))[0], (await getProject(proNum))!, (await getPayment(payNum))!)).toBe(true);
     await updateLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 120000, company: "__t업체", remark: "", adjust: false }, staff.neo_id);
     const changed = await getLines(proNum, [l1, l2]);
     expect(execSum(changed)).toBe(200000);
@@ -269,7 +269,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     // 팀장·대표 반려 뒤에도 줄을 고칠 수 있다
     await applyPaymentAction(payNum, "leaderReject", lead, "다시", "");
     expect((await getLines(proNum, [l1]))[0].pay_status).toBe(LINE_STATUS.leaderRejected);
-    expect(lineEditable((await getLines(proNum, [l1]))[0], (await getProject(proNum))!)).toBe(true);
+    expect(lineEditable((await getLines(proNum, [l1]))[0], (await getProject(proNum))!, (await getPayment(payNum))!)).toBe(true);
     await updateLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 150000, company: "__t업체", remark: "", adjust: false }, staff.neo_id);
 
     // 삭제하면 줄은 다시 '페이먼트등록'

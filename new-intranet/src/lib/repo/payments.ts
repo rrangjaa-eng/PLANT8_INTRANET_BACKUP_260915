@@ -109,9 +109,17 @@ export async function paymentForLine(proNum: number, lineNum: number, db: Db = p
   return list[0];
 }
 
-export async function paymentsForProject(proNum: number) {
-  return rows<Payment>(`${PAYMENT_SELECT} WHERE A.pro_num = ? ORDER BY A.num ASC`, [proNum]);
+export async function paymentsForProject(proNum: number, db: Db = pool()) {
+  return rows<Payment>(`${PAYMENT_SELECT} WHERE A.pro_num = ? ORDER BY A.num ASC`, [proNum], db);
 }
+
+/** 줄 번호 → 그 줄을 담은 페이먼트 (paymentForLine 과 같게 번호가 가장 작은 것: 목록은 번호 순). 줄 표·줄 일괄 저장이 줄마다 lineStateOf 에 넘긴다 */
+export function payByLine(payments: Payment[]): Map<number, Payment> {
+  const out = new Map<number, Payment>();
+  for (const pay of [...payments].sort((a, b) => a.num - b.num)) for (const n of parseQuoNums(pay.quo_num)) if (!out.has(n)) out.set(n, pay);
+  return out;
+}
+export const linePayments = async (proNum: number, db: Db = pool()) => payByLine(await paymentsForProject(proNum, db));
 
 export type PaymentFilter = {
   gyear?: string;

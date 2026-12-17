@@ -1,5 +1,5 @@
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
-import { adjustStatusOf, cardLineSql, LINE_STATUS, lineAmounts, lineStatusSql, lineUnpaidSql } from "../rules";
+import { adjustStatusOf, cardLineSql, lineAmounts, lineStatusSql, lineUnpaidSql, quoNumHasSql } from "../rules";
 import { resolveCategory } from "./masters";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
@@ -91,10 +91,17 @@ export type LineInput = {
 };
 
 /**
- * 아직 페이먼트로 올리지 않은 줄(페이먼트등록·조정)만 상태를 새 값으로 바꾸는 SET 조각. 페이먼트에 묶인 줄·법카 줄의 상태는 그대로 둔다.
+ * 이 줄을 담은 페이먼트가 있나 (a: 줄 표 별칭, 점 포함). 줄 상태 칸이 '페이먼트등록'이어도 묶인 옛 줄이 있다(rules.lineStateOf).
+ * JS 쪽은 payments.paymentForLine·linePayments 로 찾는다.
+ */
+export const lineBoundSql = (a: string) =>
+  `EXISTS (SELECT 1 FROM QUOTATION_PAYMENT BP WHERE BP.pro_num = ${a}pro_num AND ${quoNumHasSql(`${a}num`, "BP.quo_num")})`;
+
+/**
+ * 아직 페이먼트로 올리지 않은 줄(페이먼트등록·조정)만 상태를 새 값으로 바꾸는 SET 조각. 페이먼트에 묶인 줄(상태 칸이 '페이먼트등록'으로 남은 옛 줄 포함)·법카 줄의 상태는 그대로 둔다.
  * SET 맨 앞에 둔다(MySQL은 SET을 왼쪽부터 적용하므로 금액 칸을 바꾸기 전 상태로 가린다).
  */
-const OPEN_STATUS_SET = `pay_status = CASE WHEN ${lineUnpaidSql()} THEN ? ELSE pay_status END`;
+const OPEN_STATUS_SET = `pay_status = CASE WHEN ${lineUnpaidSql()} AND NOT ${lineBoundSql("QUOTATION_LINE.")} THEN ? ELSE pay_status END`;
 
 async function values(v: LineInput, db: Db = pool()) {
   const c = await resolveCategory(v.cate1, v.cate2, v.cate1_text.trim(), v.cate2_text.trim(), db);

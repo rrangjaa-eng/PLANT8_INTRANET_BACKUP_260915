@@ -504,6 +504,20 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     await mergeAws(c!, names, { originKnown: true });
     expect((await all(`SELECT id FROM ${T(lv, "app_approval_log")}`)).length).toBe(1);
   });
+  it("진행 상태가 빈 값 → N 으로만 바뀐 것은 결재가 바뀐 것이 아니다: 받되 「예전 인트라넷에서 바뀜」을 남기지 않는다 (K1-05 독립 검토)", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const { live: lv, stage: st, base: bs } = names;
+    for (const d of [lv, bs, st]) await run(`UPDATE ${T(d, "QUOTATION_PAYMENT")} SET PAY_STATUS='', REQ_MANAGER='N', REQ_ADMIN='N', REQ_CEO='N' WHERE num IN (20, 21)`);
+    await run(`UPDATE ${T(st, "QUOTATION_PAYMENT")} SET PAY_STATUS='N' WHERE num = 21`);
+    // 20번은 진짜 결재 변경(예전 인트라넷에서 반려) → 남긴다
+    await run(`UPDATE ${T(st, "QUOTATION_PAYMENT")} SET PAY_STATUS='R' WHERE num = 20`);
+    await mergeAws(c!, names, { originKnown: true });
+    expect(await all(`SELECT num, PAY_STATUS FROM ${T(lv, "QUOTATION_PAYMENT")} WHERE num IN (20, 21) ORDER BY num`)).toEqual([
+      { num: 20, PAY_STATUS: "R" }, { num: 21, PAY_STATUS: "N" },
+    ]);
+    expect(await all(`SELECT target_num FROM ${T(lv, "app_approval_log")} ORDER BY id`)).toEqual([{ target_num: 20 }]);
+  });
   it("줄 여럿을 묶은 페이먼트는 한 줄이라도 새 인트라넷 값을 두면 그 페이먼트의 줄을 하나도 받지 않는다 (X-08 덩어리)", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();

@@ -5,12 +5,12 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { adjustOnlyAdd, adjustPicked, canFixCompany, isAdjustLine, isCardLine, isOpenLine, LINE_STATUS, lineEditable, lineStatusOf, parseQuoNums, isLoss, lineBenefit, rateText, projectLocked } from "@/lib/rules";
+import { adjustOnlyAdd, adjustPicked, canFixCompany, isCardLine, LINE_STATUS, lineEditable, lineStateOf, isLoss, lineBenefit, rateText, projectLocked } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
-import { paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
+import { payByLine, paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
 import { listPartners, pickableCates } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { CarryNote } from "@/components/CarryNote";
@@ -47,8 +47,9 @@ export default async function LinesPage(props: {
     pickableCates(),
     listPartners("", 0, 5000),
   ]);
-  const payOf = new Map<number, number>();
-  for (const pay of payments) for (const n of parseQuoNums(pay.quo_num)) if (!payOf.has(n)) payOf.set(n, pay.num);
+  // 줄을 담은 페이먼트. 묶였는지는 줄 상태 칸이 아니라 이것으로 본다(lineStateOf)
+  const payOf = payByLine(payments);
+  const payFor = (l: { num: number }) => payOf.get(l.num) ?? null;
   const canOpenPay = await visiblePaymentNums(me, payments);
   // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
   const cardNums = await cardNumsForProject(p.pro_num);
@@ -66,7 +67,7 @@ export default async function LinesPage(props: {
   const cate1Names = [...new Set(used.map((u) => u.cate1_name).filter(Boolean))];
   const cate2Names = [...new Set(used.map((u) => u.cate2_name).filter(Boolean))];
   const partnerNames = [...new Set(partners.map((x) => x.company ?? "").filter(Boolean))];
-  const anyEditable = lines.some((l) => lineEditable(l, p));
+  const anyEditable = lines.some((l) => lineEditable(l, p, payFor(l)));
 
   return (
     <>
@@ -110,16 +111,17 @@ export default async function LinesPage(props: {
             </thead>
             <tbody>
               {lines.map((l) => {
-                const st = lineStatusOf(l);
-                const payNum = payOf.get(l.num);
+                const pay = payFor(l);
+                const st = lineStateOf(l, pay);
+                const payNum = pay?.num;
                 const card = isCardLine(l);
-                const adjust = isAdjustLine(l);
+                const adjust = !card && st === LINE_STATUS.adjust;
                 // 프로젝트가 승인으로 잠겨도, 이미 등록된 줄의 지급요청은 올릴 수 있다
-                const open = !payNum && isOpenLine(l);
+                const open = !card && st === LINE_STATUS.registered;
                 // 잠긴 프로젝트에서는 줄을 고칠 수 없으므로, 업체명이 빈 줄은 지급요청 단추를 보이지 않는다(눌러도 요청할 수 없다)
                 const free = open && (!locked || !!(l.quo_company ?? "").trim());
                 const done = st === LINE_STATUS.ceo;
-                const editable = lineEditable(l, p);
+                const editable = lineEditable(l, p, pay);
                 const fill = !payNum && canFixCompany(me, l, p);
                 // 표에서 바로 고치는 줄: 분류부터 비고까지의 흰 칸과 줄 「저장」 단추를 LineCells 가 그린다
                 const inline = editable;
@@ -154,7 +156,7 @@ export default async function LinesPage(props: {
                         company={l.quo_company ?? ""}
                         remark={l.quo_remark ?? ""}
                         adjust={adjustPicked(l)}
-                        canAdjust={!payNum && (isOpenLine(l) || adjust)}
+                        canAdjust={open || adjust}
                       >
                         {rowBtns}
                       </LineCells>
@@ -183,14 +185,14 @@ export default async function LinesPage(props: {
                     )}
                     {!inline && <td className="row-actions">{rowBtns}</td>}
                     <td>
-                      {adjust && !payNum ? (
+                      {adjust ? (
                         <span className="adjust-tag" title="조정 줄: 지급 없이 합계만 바로잡는 줄이라 페이먼트로 올리지 않습니다">{LINE_STATUS.adjust}</span>
                       ) : card ? (
                         <Link className="btn small teal pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link>
                       ) : payNum && !canOpenPay.has(payNum) ? (
-                        <span className="btn small teal pay" title={`페이먼트 P.NO ${payNum} (다른 사람이 올린 것)`}>{st === LINE_STATUS.registered ? "임시저장" : st}</span>
+                        <span className="btn small teal pay" title={`페이먼트 P.NO ${payNum} (다른 사람이 올린 것)`}>{st}</span>
                       ) : payNum ? (
-                        <PopLink kind="pay" className="btn small teal pay" href={`/payments/request?num=${payNum}`} title={`페이먼트 P.NO ${payNum}`}>{st === LINE_STATUS.registered ? "임시저장" : st}</PopLink>
+                        <PopLink kind="pay" className="btn small teal pay" href={`/payments/request?num=${payNum}`} title={`페이먼트 P.NO ${payNum}`}>{st}</PopLink>
                       ) : free ? (
                         <PopLink kind="pay" className="btn small pay" href={`/payments/request?pro_num=${p.pro_num}&line=${l.num}`}>페이먼트등록</PopLink>
                       ) : open ? (
@@ -240,7 +242,7 @@ export default async function LinesPage(props: {
       </div>
 
 
-      {lines.filter((l) => lineEditable(l, p) && !payOf.has(l.num)).map((l) => (
+      {lines.filter((l) => lineEditable(l, p, null) && !payOf.has(l.num)).map((l) => (
         <ActionForm key={l.num} id={`del-${l.num}`} action={removeLine} hidden data-nokeep>
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="num" value={l.num} />

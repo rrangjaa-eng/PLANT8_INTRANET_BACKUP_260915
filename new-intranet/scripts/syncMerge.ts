@@ -25,7 +25,7 @@ import { awsSql, cafe24Sql, nativeSql } from "../src/lib/origin";
 import { nowKst } from "../src/lib/dates";
 import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
-import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, projectRequestedSql, quoNumHasSql } from "../src/lib/rules";
+import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql, projectRequestedSql, quoNumHasSql } from "../src/lib/rules";
 import { yesSql } from "../src/lib/flags";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
@@ -519,14 +519,14 @@ const APPROVAL_TABLES = [
   { table: "fone_project", key: "pro_num", target: "project", cols: ["confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"] },
 ] as const;
 type ApprovalSnap = { table: string; key: string; target: string; tmp: string; flags: string }[];
-/** 반영 전 결재 칸을 임시 표에 적어 둔다. 칸 값은 화면과 같은 읽기(yes; PAY_STATUS 는 반려 R 도 가른다) */
+/** 반영 전 결재 칸을 임시 표에 적어 둔다. 칸 값은 화면과 같은 읽기(승인 칸 yes, PAY_STATUS 는 payStatusKind: 빈 값 → N 은 바뀐 것이 아니다) */
 async function snapshotApprovals(c: PoolConnection, live: string, plan: PlanRow[], liveTables: Set<string>): Promise<ApprovalSnap> {
   if (!liveTables.has("app_approval_log")) return [];
   const out: ApprovalSnap = [];
   for (const a of APPROVAL_TABLES) {
     const p = plan.find((x) => x.table === a.table);
     if (!p || p.pk.join() !== a.key || !a.cols.every((k) => p.cols.includes(k))) continue;
-    const flags = `CONCAT_WS('|', ${a.cols.map((k) => (k === "PAY_STATUS" ? `UPPER(TRIM(COALESCE(x.${q(k)}, '')))` : yesSql(`x.${q(k)}`))).join(", ")})`;
+    const flags = `CONCAT_WS('|', ${a.cols.map((k) => (k === "PAY_STATUS" ? payStatusKindSql(`x.${q(k)}`) : yesSql(`x.${q(k)}`))).join(", ")})`;
     const tmp = `tmp_appr_${a.target}`;
     await c.query(`DROP TEMPORARY TABLE IF EXISTS ${tmp}`);
     await c.query(`CREATE TEMPORARY TABLE ${tmp} (k BIGINT PRIMARY KEY, f VARCHAR(64)) SELECT x.${q(a.key)} k, ${flags} f FROM ${t(live, a.table)} x`);

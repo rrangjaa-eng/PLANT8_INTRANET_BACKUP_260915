@@ -7,7 +7,7 @@ import { comingFrom, firstTime, run } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { approverSubteam, isAdminTeam, isMgmt, type Member } from "@/lib/roles";
 import {
-  noLeaderText, parseQuoNums, isRejectAction, paymentActions, paymentDueEditable, paymentEditable, requestTransition,
+  noLeaderText, parseQuoNums, isRejectAction, paymentActions, paymentDueEditable, paymentEditable, payStatusKind, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
@@ -180,7 +180,7 @@ const MAIL: Record<MailResult, string> = {
   failed: " 메일 발송에 실패했습니다. 작성자에게 직접 알려 주세요.",
 };
 const already = (p: Payment, a: PaymentAction) =>
-  a === "leaderApprove" ? yes(p.REQ_MANAGER) : a === "adminApprove" ? yes(p.REQ_ADMIN) : a === "ceoApprove" ? yes(p.REQ_CEO) : (p.PAY_STATUS ?? "").trim() === "R";
+  a === "leaderApprove" ? yes(p.REQ_MANAGER) : a === "adminApprove" ? yes(p.REQ_ADMIN) : a === "ceoApprove" ? yes(p.REQ_CEO) : payStatusKind(p.PAY_STATUS) === "R";
 
 export async function decidePayment(fd: FormData) {
   return run(fd, async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  canDeleteCardUse, canDeleteProject, canEditCardUse, canSeeCardUse, canEditProject, lineAmounts, lineEditable, parseQuoNums, paymentActions, paymentEditable, paymentStuckNoLeader,
+  canDeleteCardUse, canDeleteProject, canEditCardUse, canSeeCardUse, canEditProject, lineAmounts, lineEditable, lineStateOf, LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentStuckNoLeader,
   paymentRequestable, paymentTransition, profitRate, rateText, isLoss, projectActions, requestTransition, stuckNoLeader,
 } from "@/lib/rules";
 import { canSeeProject, requestLevel, type Member } from "@/lib/roles";
@@ -84,14 +84,37 @@ describe("프로젝트 4단 승인", () => {
 describe("견적 줄 잠금", () => {
   it("페이먼트등록·관리팀반려만 수정 가능, 관리팀 승인 뒤엔 잠김, 법카 줄은 항상 잠김", () => {
     const open = { confirm_admin: "N", confirm_ceo: "N" };
-    expect(lineEditable({ quo_execute: 0, pay_status: "페이먼트등록" }, open)).toBe(true);
-    expect(lineEditable({ quo_execute: 0, pay_status: "관리팀반려" }, open)).toBe(true);
-    expect(lineEditable({ quo_execute: 0, pay_status: "팀장반려" }, open)).toBe(true);
-    expect(lineEditable({ quo_execute: 0, pay_status: "대표반려" }, open)).toBe(true);
-    expect(lineEditable({ quo_execute: 0, pay_status: "임시저장" }, open)).toBe(true);
-    expect(lineEditable({ quo_execute: 0, pay_status: "팀장승인요청중" }, open)).toBe(false);
-    expect(lineEditable({ quo_execute: 0, pay_status: "법카사용" }, open)).toBe(false);
-    expect(lineEditable({ quo_execute: 0, pay_status: "페이먼트등록" }, { confirm_admin: "Y", confirm_ceo: "N" })).toBe(false);
+    expect(lineEditable({ quo_execute: 0, pay_status: "페이먼트등록" }, open, null)).toBe(true);
+    expect(lineEditable({ quo_execute: 0, pay_status: "관리팀반려" }, open, null)).toBe(true);
+    expect(lineEditable({ quo_execute: 0, pay_status: "팀장반려" }, open, null)).toBe(true);
+    expect(lineEditable({ quo_execute: 0, pay_status: "대표반려" }, open, null)).toBe(true);
+    expect(lineEditable({ quo_execute: 0, pay_status: "임시저장" }, open, null)).toBe(true);
+    expect(lineEditable({ quo_execute: 0, pay_status: "팀장승인요청중" }, open, null)).toBe(false);
+    expect(lineEditable({ quo_execute: 0, pay_status: "법카사용" }, open, null)).toBe(false);
+    expect(lineEditable({ quo_execute: 0, pay_status: "페이먼트등록" }, { confirm_admin: "Y", confirm_ceo: "N" }, null)).toBe(false);
+  });
+
+  // K1-05 독립 검토: 묶였는지는 줄 상태 칸이 아니라 페이먼트로 본다. 예전 인트라넷 자료엔 팀장 승인이 난 페이먼트에 묶였는데 상태가 '페이먼트등록'인 줄이 있다
+  it("페이먼트에 묶인 줄은 줄 상태 칸과 상관없이 그 페이먼트의 결재 단계로 읽고, 승인이 났으면 고칠 수 없다", () => {
+    const open = { confirm_admin: "N", confirm_ceo: "N" };
+    const draft = { PAY_STATUS: "N", REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" };
+    const leaderOk = { PAY_STATUS: "Y", REQ_MANAGER: "Y", REQ_ADMIN: "N", REQ_CEO: "N" };
+    const old = { quo_execute: 400000, pay_status: "페이먼트등록" };
+    expect(lineStateOf(old, null)).toBe(LINE_STATUS.registered);
+    expect(lineStateOf(old, draft)).toBe(LINE_STATUS.draft);
+    expect(lineStateOf(old, leaderOk)).toBe(LINE_STATUS.leader);
+    expect(lineEditable(old, open, draft)).toBe(true);
+    expect(lineEditable(old, open, leaderOk)).toBe(false);
+    // 상태가 '임시저장'으로 남았어도 담은 페이먼트에 승인이 났으면 잠긴다
+    expect(lineEditable({ quo_execute: 1, pay_status: "임시저장" }, open, leaderOk)).toBe(false);
+    // 실행가가 마이너스인 묶인 옛 줄은 조정 줄이 아니다(페이먼트에 든 줄)
+    const minus = { quo_execute: -50000, pay_status: "" };
+    expect(lineStateOf(minus, null)).toBe(LINE_STATUS.adjust);
+    expect(lineStateOf(minus, draft)).toBe(LINE_STATUS.draft);
+    // 반려된 페이먼트(승인 칸 모두 N, 진행 R)의 묶인 옛 줄은 고칠 수 있다
+    expect(lineEditable(old, open, { ...draft, PAY_STATUS: "R" })).toBe(true);
+    // 법카 줄은 그대로
+    expect(lineStateOf({ quo_execute: 1, pay_status: "법카사용", card_num: 3 }, draft)).toBe(LINE_STATUS.card);
   });
 });
 
