@@ -12,7 +12,8 @@ describe("페이먼트에 붙는 표 목록", () => {
     for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".sql"))) {
       const sql = fs.readFileSync(path.join(dir, f), "utf8");
       for (const m of sql.matchAll(/CREATE TABLE IF NOT EXISTS (app_\w+)\s*\(([\s\S]*?)\)\s*ENGINE/g))
-        if (/\bpay_num\b[^,\n]*PRIMARY KEY/.test(m[2])) found.push(m[1]);
+        // pay_num 하나가 기본 키이거나, 기본 키가 pay_num 으로 시작하는 표(페이먼트에 묶은 견적 줄처럼 한 페이먼트에 여러 줄)
+        if (/\bpay_num\b[^,\n]*PRIMARY KEY/.test(m[2]) || /PRIMARY KEY\s*\(\s*pay_num\b/.test(m[2])) found.push(m[1]);
     }
     expect(found.length).toBeGreaterThan(0);
     expect(PAYMENT_TABLES.map((x) => x.table).sort()).toEqual([...new Set(found)].sort());

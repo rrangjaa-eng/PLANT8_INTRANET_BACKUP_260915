@@ -44,6 +44,11 @@ export function dbMessage(e: unknown, refilled = true): string {
       return "다른 사람이 같은 자료를 저장하는 중이었습니다. 잠시 뒤 다시 저장해 주세요.";
     case 1062:
       return "같은 내용이 이미 등록되어 있습니다.";
+    // 전환 뒤 연결 제약(src/lib/constraints.ts, I-04): 화면 검사와 저장 사이에 다른 사람이 바꾼 때
+    case 1451:
+      return "다른 자료가 이 자료를 쓰고 있어 지우거나 바꾸지 못했습니다(예: 페이먼트에 묶인 견적 줄). 화면을 새로 불러와 확인해 주세요.";
+    case 1452:
+      return "가리키는 자료가 그사이 지워져 저장하지 못했습니다. 화면을 새로 불러와 다시 골라 주세요.";
   }
   if (["ECONNREFUSED", "PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "ENOENT", "EPIPE"].includes(d.code ?? ""))
     return `데이터베이스 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;

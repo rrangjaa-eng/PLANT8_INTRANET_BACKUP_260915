@@ -5,7 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { canFixCompany, isCardLine, isOpenLine, LINE_STATUS, lineEditable, lineStatusOf, parseQuoNums, isLoss, lineBenefit, rateText, projectLocked } from "@/lib/rules";
+import { canFixCompany, isCardLine, isOpenLine, LINE_STATUS, lineEditable, lineStatusOf, isLoss, lineBenefit, rateText, projectLocked } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -48,7 +48,7 @@ export default async function LinesPage(props: {
     listPartners("", 0, 5000),
   ]);
   const payOf = new Map<number, number>();
-  for (const pay of payments) for (const n of parseQuoNums(pay.quo_num)) if (!payOf.has(n)) payOf.set(n, pay.num);
+  for (const pay of payments) for (const n of pay.line_nums) if (!payOf.has(n)) payOf.set(n, pay.num);
   const canOpenPay = await visiblePaymentNums(me, payments);
   // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
   const cardNums = await cardNumsForProject(p.pro_num);

@@ -15,6 +15,7 @@
  *   - 손으로(Cloud Shell·로컬): CAFE24_SQL=<파일 경로> npx tsx --env-file-if-exists=.env.local scripts/cafe24.ts --manual [--replaced]
  *   - 내용 지문(CAFE24_SHA256)은 여기 한 곳에 둔다. 셸 스크립트(upload-cafe24.sh·setup-gcp.sh)는 이 줄을 읽어 쓴다.
  */
+import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import mysql from "mysql2/promise";
@@ -180,7 +181,10 @@ export async function applyCafe24(
     // 방금 넣은 자료는 확인표와 같아야 한다: 어긋남을 적어 두고 다음 회차부터도 알린다.
     // 이미 있던 자료는 그 뒤 화면에서 고쳤을 수 있어 알리기만 하고 적지 않는다
     if (inserted) await saveCafe24Check(c, bad);
+    // 방금 넣은 구버전 페이먼트의 묶은 견적 줄 표 (I-04, paymentLines.ts)
+    const relinked = await rebuildPaymentLines(c);
     await c.commit();
+    if (relinked) log(`구버전 자료: 페이먼트에 묶은 견적 줄 ${relinked}건 맞춤`);
     log(`구버전 자료 번호 기록: ${(await num(c, "SELECT COUNT(*) n FROM app_cafe24_row")).toLocaleString("en-US")}줄`);
     if (bad.length && !inserted) log(`구버전 자료(이미 들어 있던 것) 확인표와 다른 항목: ${bad.map((x) => `${x.항목} 기대 ${x.기대} 실제 ${x.실제}`).join(" / ")}`);
     const mismatch = inserted ? await cafe24Mismatch(c) : null;

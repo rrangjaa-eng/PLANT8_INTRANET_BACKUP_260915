@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
+import { setPaymentLines } from "@/lib/repo/paymentLines";
 
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
@@ -182,7 +183,8 @@ describe("세금 식을 바꾸기 전 금액 적어 두기 (로컬 DB, S-02)", (
     if (!up) return ctx.skip();
     const pro = await newProject(`${TAG} 세금`, "2026.05.01");
     const line = await newLine(pro, 1_000_000);
-    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, tax, pay_wirteid) VALUES (?, ?, ?, '967000', '사업', ?)", [pro, String(line), TAG, admin.neo_id])).insertId;
+    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, com_name, pay_money, tax, pay_wirteid) VALUES (?, ?, '967000', '사업', ?)", [pro, TAG, admin.neo_id])).insertId;
+    await setPaymentLines(pay, [line], pool());
     made.pays.push(pay);
     const before: TaxRule[] = [{ name: "사업", mode: "pay", formula: "공급가 * 0.967" }];
     expect(await freezePayCalcs(before)).toBeGreaterThan(0);
@@ -201,7 +203,8 @@ describe("세금 식을 바꾸기 전 금액 적어 두기 (로컬 DB, S-02)", (
     if (!up) return ctx.skip();
     const pro = await newProject(`${TAG} 세금2`, "2026.05.01");
     const line = await newLine(pro, 2_000_000);
-    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, tax, pay_wirteid) VALUES (?, ?, ?, '1934000', '사업', ?)", [pro, String(line), TAG, admin.neo_id])).insertId;
+    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, com_name, pay_money, tax, pay_wirteid) VALUES (?, ?, '1934000', '사업', ?)", [pro, TAG, admin.neo_id])).insertId;
+    await setPaymentLines(pay, [line], pool());
     made.pays.push(pay);
     await expect(tx(async (c) => {
       await freezePayCalcs([{ name: "사업", mode: "pay", formula: "공급가 * 0.967" }], c);

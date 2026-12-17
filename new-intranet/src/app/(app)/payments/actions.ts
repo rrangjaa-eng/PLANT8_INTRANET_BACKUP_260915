@@ -7,7 +7,7 @@ import { comingFrom, firstTime, run } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { approverSubteam, isAdminTeam, isMgmt, sameId, type Member } from "@/lib/roles";
 import {
-  parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentTransition, requestTransition,
+  paymentActions, paymentDueEditable, paymentEditable, paymentTransition, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
@@ -61,7 +61,7 @@ export async function savePaymentAction(fd: FormData) {
     if (existing && !(await paymentVisible(me, existing))) throw new FormError("볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
     const proNum = existing?.pro_num ?? num(fd, "pro_num");
     const p = await projectFor(me, proNum);
-    const lineNums = existing ? parseQuoNums(existing.quo_num) : [...new Set(all(fd, "line").map(idOf).filter((n) => n > 0))];
+    const lineNums = existing ? existing.line_nums : [...new Set(all(fd, "line").map(idOf).filter((n) => n > 0))];
     const linesPage = `/projects/${proNum}/lines`;
     if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 줄을 골라 주세요.", "error"));
 
