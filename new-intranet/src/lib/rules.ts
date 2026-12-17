@@ -4,9 +4,8 @@
  * 근거: Project.php list(), views/payment/index.php, Confirm_m.php, Payment_m.php, Card.php
  */
 import { toInt } from "./money";
-import { autoPassLevel, CEO_SUBTEAM, isAdminTeam, isCeo, isMgmt, type Member } from "./roles";
-
-const yes = (v: string | null | undefined) => (v ?? "").trim() === "Y";
+import { canSeeProject, CEO_SUBTEAM, isAdminTeam, isCeo, isMgmt, requestLevel, roleOf, roleTeam, type Member } from "./roles";
+import { notYesSql, yes, yesSql } from "./flags";
 
 /* ───────── 금액 계산 (옛 regist.js sumexe/tobenefit, 서버에서 다시 계산) ───────── */
 
@@ -175,8 +174,8 @@ export function paymentWaits(p: PayStepFlags) {
 
 /** paymentWaits 와 같은 규칙의 SQL 조건. a: 페이먼트 표 별칭(점 포함) */
 export function paymentWaitsSql(a = "A.") {
-  const y = (c: string) => `${a}${c} = 'Y'`;
-  const n = (c: string) => `(${a}${c} IS NULL OR ${a}${c} <> 'Y')`;
+  const y = (c: string) => yesSql(`${a}${c}`);
+  const n = (c: string) => notYesSql(`${a}${c}`);
   const open = `((${y("PAY_STATUS")} OR ${y("REQ_MANAGER")}) AND ${n("REQ_CEO")})`;
   return {
     open,
@@ -274,7 +273,7 @@ const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
  *  - 관리팀이 대표가 쓴 초안을 대신 요청해도 대표 승인까지 끝나지 않는다(누른 사람이 낮다).
  */
 export function requestTransition(m: Member, teamLeaderId: string | null, actor: Member = m) {
-  const lv = LEVELS[Math.min(LEVELS.indexOf(autoPassLevel(m)), actor.neo_id === m.neo_id ? 3 : LEVELS.indexOf(autoPassLevel(actor)))];
+  const lv = LEVELS[Math.min(LEVELS.indexOf(requestLevel(m)), actor.neo_id === m.neo_id ? 3 : LEVELS.indexOf(requestLevel(actor)))];
   if (lv === "ceo")
     return { REQ_MANAGER: "Y", REQ_MANAGER_ID: m.neo_id, REQ_ADMIN: "Y", REQ_CEO: "Y", lineStatus: LINE_STATUS.ceo };
   if (lv === "admin")
@@ -336,21 +335,36 @@ export function taxKind(tax: string | null | undefined): TaxKind {
  * 법인카드 사용 삭제: 등록한 사람은 프로젝트 승인요청 전까지,
  * 경영관리(관리팀·대표)는 남이 등록한 것도 관리팀 승인 전까지(고치기와 같은 잠금) 지울 수 있다.
  */
-type CardOwner = { writeID: string | null; neo_subteam?: string | null };
+type CardOwner = { writeID: string | null; neo_subteam: string | null };
+/** 카드 사용이 붙은 프로젝트(지금 있는 것). 지워졌으면 null 로 넘긴다 */
+export type CardProject = ProjectFlags & { subteam: string | null; common_project: string | null };
 
-export function canDeleteCardUse(m: Member, c: CardOwner, p: ProjectFlags | null) {
+/**
+ * 법인카드 사용 열람 (목록 SQL 판은 roleSql.seeCardWhere: tests/role-sql.test.ts 가 같은 답인지 확인).
+ * 경영관리는 전체. 행사가 있으면 그 행사를 볼 수 있을 때. 행사가 없으면(일반관리비·접대비, 행사가 지워진 내역)
+ * 사용 팀이 「대표」가 아니고, 사용 팀이 내 팀이거나 내가 등록한 것.
+ */
+export function canSeeCardUse(m: Member, c: CardOwner, p: Pick<CardProject, "subteam" | "common_project"> | null) {
+  if (isMgmt(m)) return true;
+  if (p) return canSeeProject(m, p);
+  if (roleTeam(c.neo_subteam) === CEO_SUBTEAM) return false;
+  const mine = roleOf(m).team;
+  return (mine !== "" && roleTeam(c.neo_subteam) === mine) || (c.writeID ?? "").trim() === m.neo_id.trim();
+}
+
+export function canDeleteCardUse(m: Member, c: CardOwner, p: CardProject | null) {
   return cardUseOpen(m, c, p);
 }
 
 /** 법인카드 사용 수정: 지우기와 같은 잠금 (예전엔 등록자가 승인요청 뒤에도 금액·프로젝트를 고칠 수 있었다) */
-export function canEditCardUse(m: Member, c: CardOwner, p: ProjectFlags | null) {
+export function canEditCardUse(m: Member, c: CardOwner, p: CardProject | null) {
   return cardUseOpen(m, c, p);
 }
 
-function cardUseOpen(m: Member, c: CardOwner, p: ProjectFlags | null) {
+function cardUseOpen(m: Member, c: CardOwner, p: CardProject | null) {
   if (isMgmt(m)) return !(p && projectLocked(p));
-  // 행사 없는 내역의 사용 팀이 「대표」면 목록처럼 대표·관리팀만 다룬다 (등록한 본인도 목록에서 안 보임)
-  if (!p && (c.neo_subteam ?? "").trim() === CEO_SUBTEAM) return false;
+  // 목록에서 안 보이는 내역은 등록한 본인도 다루지 않는다 (열람 규칙 하나: canSeeCardUse)
+  if (!canSeeCardUse(m, c, p)) return false;
   if (p && (yes(p.confirm_manager) || yes(p.confirm_kuckjang) || yes(p.confirm_admin) || yes(p.confirm_ceo))) return false;
   return (c.writeID ?? "").trim() === m.neo_id;
 }

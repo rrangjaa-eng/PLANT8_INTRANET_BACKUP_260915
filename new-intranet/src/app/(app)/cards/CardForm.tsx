@@ -4,7 +4,7 @@ import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { projectLocked } from "@/lib/rules";
 import { CARD_VER, type CardUse } from "@/lib/repo/cards";
-import { listCards, listCate1, listCate2, pickable } from "@/lib/repo/masters";
+import { pickableCards, pickableCates } from "@/lib/repo/masters";
 import { activeSubteams } from "@/lib/repo/members";
 import { ProjectPick } from "@/components/ProjectPick";
 import { openProjectsFor, getProject, eventDateOf } from "@/lib/repo/projects";
@@ -19,11 +19,10 @@ import { saveCardUse } from "./actions";
 
 /** 법인카드 사용 등록·수정 양식 (옛 CardUsedwrite). 새로 쓸 때는 다섯 줄까지 한 번에. */
 export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: CardUse; eventNum?: number; back?: string }) {
-  const [allCards, all1, all2, open, teams] = await Promise.all([listCards(), listCate1(), listCate2(), openProjectsFor(me), activeSubteams()]);
-  // 사용 중지한 분류는 고를 수 없다. 수정 중인 내역이 이미 그 분류로 등록돼 있으면 그 분류만 그대로 둘 수 있게 보여 준다.
-  const { c1, c2 } = pickable(all1, all2, { cate1: c?.cate1_num, cate2: c?.cate2_num });
-  // 사용 중지한 카드는 고를 수 없다. 수정 중인 내역이 이미 그 카드로 등록돼 있으면 그 카드만 그대로 둘 수 있게 보여 준다.
-  const cards = allCards.filter((k) => !k.stopped || (!!c && (c.card_gbn ?? "") === (k.card_num ?? "")));
+  // 사용 중지한 분류·카드는 고를 수 없다. 수정 중인 내역에 이미 적힌 것만 그대로 둘 수 있게 보여 준다(저장 검사와 같은 함수).
+  const [cards, { c1, c2 }, open, teams] = await Promise.all([
+    pickableCards(c?.card_gbn), pickableCates({ cate1: c?.cate1_num, cate2: c?.cate2_num }), openProjectsFor(me), activeSubteams(),
+  ]);
   let selected = c?.event_num ?? eventNum ?? undefined;
   let lockedNotice = "";
   if (selected && !open.some((p) => p.pro_num === selected)) {

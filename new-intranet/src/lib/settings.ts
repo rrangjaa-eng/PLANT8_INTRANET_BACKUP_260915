@@ -5,7 +5,7 @@
 import { exec, nowKst, rows, tx, type Db, pool } from "./db";
 import type { Member } from "./roles";
 import { audit } from "./audit";
-import { encodeSetting, parseSettings, SECRET_KEYS, type Settings } from "./settingsRules";
+import { encodeSetting, NUMBER_DEFAULT_KEYS, parseSettings, SECRET_KEYS, type Settings, type SettingsPatch } from "./settingsRules";
 import { TAX_MODE_LABEL } from "./taxFormula";
 
 const TTL_MS = 5000;
@@ -33,16 +33,31 @@ export const forgetSettings = () => {
   globalThis.__plant8Settings = undefined;
 };
 
-/** 바뀐 값만 저장하고 변경 기록(app_audit_log)을 남긴다. 돌려주는 값 = 실제로 바뀐 키 */
-export async function saveSettings(patch: Partial<Settings>, actor: Pick<Member, "neo_id" | "neo_name">): Promise<string[]> {
+/**
+ * 바뀐 값만 저장하고 변경 기록(app_audit_log)을 남긴다. 돌려주는 값 = 실제로 바뀐 키.
+ * 값이 DEFAULT(null)인 키는 저장된 값을 지워 기본값으로 돌린다(빈칸 = 기본값. -1 같은 표시값을 저장하지 않는다).
+ * also: 설정과 함께 바꿔야 하는 다른 표의 변경(팀 이름 바꾸기 등). 같은 트랜잭션에서 먼저 실행해, 하나라도 실패하면 아무것도 바뀌지 않는다.
+ */
+export async function saveSettings(
+  patch: SettingsPatch,
+  actor: Pick<Member, "neo_id" | "neo_name">,
+  also?: (c: Db) => Promise<void>,
+): Promise<string[]> {
   const raw = await readRaw();
   const now = nowKst();
   const changed: string[] = [];
   // 여러 칸을 한 번에 저장한다: 중간에 실패하면 하나도 바뀌지 않는다
   await tx(async (c) => {
-    for (const [k, val] of Object.entries(patch) as [keyof Settings, Settings[keyof Settings]][]) {
+    if (also) await also(c);
+    for (const [k, val] of Object.entries(patch) as [keyof Settings, Settings[keyof Settings] | null][]) {
       if (val === undefined) continue;
-      const next = encodeSetting(k, val);
+      if (val === null && NUMBER_DEFAULT_KEYS.has(k)) {
+        if (raw[k] === undefined) continue;
+        await exec("DELETE FROM app_setting WHERE k = ?", [k], c);
+        changed.push(k);
+        continue;
+      }
+      const next = encodeSetting(k, val as Settings[keyof Settings]);
       const prev = raw[k];
       // 한 번도 저장한 적 없는 키는 기본값과 같으면 건드리지 않는다
       // (저장한 적 없는 세금 구분은 예전 이름 목록에서 넘겨받은 지금 값과 견준다)

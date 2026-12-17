@@ -2,30 +2,25 @@
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireAdminTeam, startSession } from "@/lib/session";
-import { activeAdminCount, deleteMember, demoteOtherLeaders, getMemberById, insertMember, setPassword, updateMember, getMemberByNo } from "@/lib/repo/members";
+import { activeAdminCount, deleteMember, getMemberById, insertMember, setPassword, updateMember, getMemberByNo, type Demoted } from "@/lib/repo/members";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
-import { ADMIN_SUBTEAM, isAdminTeam, leaderKeyForSubteam, managerLabel, ROLE_ADMIN, ROLE_CEO, teamOfSubteam, type Member } from "@/lib/roles";
+import { ADMIN_SUBTEAM, isAdminTeam, leaderKeyForSubteam, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf, type Settings } from "@/lib/settingsRules";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** cur = 고치는 직원의 지금 값: 팀 목록에서 뺀 팀·역할이어도 그대로 두는 것은 허용한다 */
-function read(fd: FormData, st: Settings, cur?: { neo_subteam: string | null; neo_manager: string | null }) {
+/** cur = 고치는 직원의 지금 값: 팀 목록에서 뺀 팀이어도 그대로 두는 것은 허용한다 */
+function read(fd: FormData, st: Settings, cur?: { neo_subteam: string | null }) {
   const neo_subteam = str(fd, "neo_subteam", 45);
   if (!allSubteamsOf(st).includes(neo_subteam) && !(cur && neo_subteam && neo_subteam === (cur.neo_subteam ?? "").trim())) throw new FormError("팀을 골라 주세요.");
-  const neo_manager = str(fd, "neo_manager", 45);
-  if (neo_manager && neo_manager !== ROLE_ADMIN && neo_manager !== ROLE_CEO && !st.teams.includes(neo_manager) && !(cur && neo_manager === (cur.neo_manager ?? "").trim()))
-    throw new FormError("결재 역할을 다시 골라 주세요.");
-  // 팀장 역할은 자기 팀의 것만 (기획3팀 직원에게 「기획2팀 팀장」을 주면 다른 팀 결재가 넘어간다). 예전부터 그렇게 저장된 직원은 고치지 않으면 그대로 둔다
-  const unchanged = !!cur && neo_manager === (cur.neo_manager ?? "").trim() && neo_subteam === (cur.neo_subteam ?? "").trim();
-  if (neo_manager && neo_manager !== leaderKeyForSubteam(neo_subteam) && !unchanged)
-    throw new FormError(`팀이 ${neo_subteam}인 직원에게는 「${managerLabel(leaderKeyForSubteam(neo_subteam))}」 역할만 줄 수 있습니다. 팀장 여부를 그것이나 「팀장아님」으로 골라 주세요.`);
+  // 팀장 여부는 「팀장」(Y)·「팀장아님」 둘뿐이고, 결재 역할 값은 팀에서 정한다(roles.ts: 자기 팀의 팀장 값만 팀장으로 본다)
+  const neo_manager = str(fd, "neo_leader") === "Y" ? leaderKeyForSubteam(neo_subteam) : "";
   const v = {
     neo_name: text(fd, "neo_name", 45, "이름"),
     neo_id: text(fd, "neo_id", 45, "아이디"),
-    // 국은 팀에서 정해진다: 대표·관리팀은 경영관리, 나머지는 기획실 (국과 팀이 어긋나면 프로젝트가 보이지 않는다)
+    // 국은 저장할 때 팀에서 계산한다(repo/members.ts stored)
     neo_team: teamOfSubteam(neo_subteam),
     neo_subteam,
     neo_manager,
@@ -45,16 +40,12 @@ function checkPass(pass: string, min: number) {
 const LAST = `로그인할 수 있는 ${ADMIN_SUBTEAM} 계정이 하나도 남지 않게 됩니다. 직원 관리를 할 사람이 없어지므로 막았습니다. 다른 ${ADMIN_SUBTEAM} 계정을 먼저 만들어 주세요.`;
 
 /**
- * 한 팀에 팀장은 한 명만 둔다: 방금 저장한 직원이 (로그인이 허용된) 팀장이면 그 팀의 먼저 있던 팀장을 「팀장아님」으로 바꾼다.
- * 팀장이 둘이면 결재가 직원 번호가 빠른 한 명에게만 가서, 새로 지정한 팀장에게 승인 단추가 나오지 않는다.
- * 돌려주는 값은 완료 문구 뒤에 붙일 안내.
+ * 한 팀에 팀장은 한 명: 저장과 같은 트랜잭션에서 「팀장아님」으로 바뀐 앞 팀장(demoted)을 변경 기록에 남기고 안내 문구를 돌려준다.
  */
-async function oneLeader(me: Member, v: { neo_name: string; neo_manager: string; neo_auth: number }, no: number): Promise<string> {
-  if (!v.neo_manager || v.neo_manager === ROLE_ADMIN || v.neo_manager === ROLE_CEO || v.neo_auth === 0) return "";
-  const others = await demoteOtherLeaders(v.neo_manager, no);
-  for (const o of others)
+async function noteDemoted(me: Member, v: { neo_name: string; neo_manager: string }, demoted: Demoted[]): Promise<string> {
+  for (const o of demoted)
     await audit(me, { kind: "member", action: "수정", num: o.neo_no, title: `${o.neo_name} (${o.neo_id})`, before: { neo_manager: v.neo_manager }, after: { neo_manager: "" }, note: `${v.neo_manager} 팀장을 ${v.neo_name} 님으로 바꾸면서 팀장아님으로 바꿈` });
-  return others.length ? ` ${v.neo_manager} 팀장이 ${v.neo_name} 님으로 바뀌어, ${others.map((o) => o.neo_name).join(", ")} 님은 「팀장아님」이 됐습니다.` : "";
+  return demoted.length ? ` ${v.neo_manager} 팀장이 ${v.neo_name} 님으로 바뀌어, ${demoted.map((o) => o.neo_name).join(", ")} 님은 「팀장아님」이 됐습니다.` : "";
 }
 
 export async function saveMember(fd: FormData) {
@@ -75,21 +66,21 @@ export async function saveMember(fd: FormData) {
       if (!stays && no === me.neo_no)
         throw new FormError("자기 계정은 로그인을 막거나 관리팀 밖의 팀으로 옮길 수 없습니다. 다른 관리팀 직원에게 부탁해 주세요.");
       if (!stays && (await activeAdminCount(no)) === 0) throw new FormError(LAST);
-      await updateMember(no, v);
+      const demoted = await updateMember(no, v);
       if (pass) await setPassword(cur.neo_id, pass);
       // 내 비밀번호를 바꿨으면 다른 기기의 로그인은 끊기고, 지금 이 기기는 이어 준다
       if (pass && no === me.neo_no) await startSession(me.neo_no);
       await audit(me, { kind: "member", action: "수정", num: no, title: `${v.neo_name} (${cur.neo_id})`, before: cur, after: await getMemberByNo(no), note: pass ? "비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined });
-      const was = await oneLeader(me, v, no);
+      const was = await noteDemoted(me, v, demoted);
       redirect(withMsg(back, `${v.neo_name} 직원 정보를 저장했습니다.${pass ? " 비밀번호도 바꿨습니다." : ""}${was}`));
     }
     if (!v.neo_id || !pass) throw new FormError("새 직원은 아이디와 비밀번호가 필요합니다.");
     if (!/^[A-Za-z0-9._-]+$/.test(v.neo_id)) throw new FormError("아이디는 영문·숫자와 . _ - 만 쓸 수 있습니다.");
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
     if (await getMemberById(v.neo_id)) throw new FormError("이미 있는 아이디입니다. 다른 아이디를 적어 주세요.");
-    const madeNo = await insertMember(v, pass);
+    const { no: madeNo, demoted } = await insertMember(v, pass);
     await audit(me, { kind: "member", action: "추가", num: madeNo, title: `${v.neo_name} (${v.neo_id})`, after: v });
-    const was = await oneLeader(me, v, madeNo);
+    const was = await noteDemoted(me, v, demoted);
     redirect(withMsg(back, `${v.neo_name} 직원을 등록했습니다.${was}`));
   }, "/members");
 }

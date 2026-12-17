@@ -33,6 +33,7 @@ import { getSettings } from "@/lib/settings";
 import { savePayDue, savePaymentAction } from "../actions";
 import { josa } from "@/lib/josa";
 import { ListLink } from "@/components/ListLink";
+import { yes } from "@/lib/flags";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "페이먼트" };
@@ -48,7 +49,6 @@ const ACTION: Record<string, string> = {
   delete: "삭제",
 };
 
-const yes = (v: string | null) => (v ?? "").trim() === "Y";
 
 /** 지급요청서 (옛 preview/paymentwrite 팝업) */
 export default async function PaymentRequestPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
