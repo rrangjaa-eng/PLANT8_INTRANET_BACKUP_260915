@@ -14,7 +14,7 @@ import { STALE_SAVE, verOf } from "@/lib/ver";
 import { CLIENT_VER, getClient, getPartner, insertPartner, PARTNER_VER, updateClient, updatePartner } from "@/lib/repo/masters";
 import { PROJECT_SAVE_COLS, PROJECT_VER } from "@/lib/repo/projects";
 import { CARD_VER } from "@/lib/repo/cards";
-import { deleteMember, getMemberByNo, insertMember, MEMBER_VER, updateMember } from "@/lib/repo/members";
+import { deleteMember, getMemberByNo, insertMember, MEMBER_VER, PROFILE_VER, updateMember } from "@/lib/repo/members";
 import { getSettings, readSettingsNow, saveSettings, settingsVer } from "@/lib/settings";
 import { SECTION_KEYS } from "@/lib/settingsRules";
 import { deleteLedger, getLedger, ledgerSig, lockLedger, saveLedger } from "@/lib/repo/ledger";
@@ -54,6 +54,8 @@ describe("잠그고 다시 확인 — 코드 검사 (다른 분야 I-01·I-02)",
     { file: "src/lib/repo/masters.ts", fn: "updatePartner", table: "fone_partners", ver: PARTNER_VER, derived: [] },
     { file: "src/lib/repo/masters.ts", fn: "updateClient", table: "fone_client", ver: CLIENT_VER, derived: [] },
     { file: "src/lib/repo/members.ts", fn: "updateMember", table: "fone_member", ver: MEMBER_VER, derived: [] },
+    // 내정보수정(다른 분야 C-07에서 찾음: 이 화면만 지문·트랜잭션이 빠져 있었다)
+    { file: "src/lib/repo/members.ts", fn: "saveOwnProfile", table: "fone_member", ver: PROFILE_VER, derived: [] },
   ];
 
   it.each(SAVES)("$fn 은 줄을 잠근 뒤 지문을 견주고(lockFresh), 저장하는 칸은 모두 지문 칸이다", ({ file, fn, table, ver, derived, ...x }) => {
@@ -85,7 +87,7 @@ describe("잠그고 다시 확인 — 코드 검사 (다른 분야 I-01·I-02)",
   });
 
   it("수정 화면은 모두 지문(_ver)을 보낸다", () => {
-    for (const p of ["partners", "clients", "members", "settings"]) expect(read(`src/app/(app)/${p}/page.tsx`), p).toMatch(/name="_ver"/);
+    for (const p of ["partners", "clients", "members", "settings", "profile"]) expect(read(`src/app/(app)/${p}/page.tsx`), p).toMatch(/name="_ver"/);
     expect(read("src/app/(app)/ledger/page.tsx")).toMatch(/ledgerSig\(/);
   });
 });

@@ -464,6 +464,22 @@ async function fullReplace(
     throw new Error(msg);
   }
   log("지문 일치: 새 DB의 옛 표가 예전 인트라넷과 같습니다");
+  return cutoverBody(a, {
+    cafe24: () => applyCafe24(async () => cafe24, log, { replaced: true }),
+    recordImported: () => recordImported(a.bucket, a.dumps, a.ref),
+  });
+}
+
+/**
+ * 전환 본체: 덤프로 옛 표를 바꾸고 지문이 맞은 뒤의 DB 일 전부 (2026-12-17 다른 분야 C-07에서 떼어 냄).
+ * 빈 날짜 → 비밀번호 맞추기 → 시험 자료 비우기 → 구버전 자료 → 지웠던 프로젝트·번호 → 업체 계좌 → 옛 값 정리 →
+ * 연결 표·전환 뒤 장치 → 평문 비밀번호 비우기 → 전환 사진·대조표 → 변경 기록. 클라우드(버킷·Cloud SQL) 일은 steps 로만 받아
+ * tests/cutover-body.test.ts 가 로컬 DB 에서 이 순서 그대로 돌려 본다.
+ */
+export async function cutoverBody(
+  a: { database: string; ref: string; names: ReturnType<typeof syncDbs> },
+  steps: { cafe24: () => Promise<Cafe24Result>; recordImported: () => Promise<void> },
+): Promise<string> {
   const zc = await pool().getConnection();
   try {
     log(`빈 날짜(0000-00-00)를 NULL로 바꿈: ${await zeroDatesToNull(zc, a.database)}칸`);
@@ -494,7 +510,7 @@ async function fullReplace(
   await pool().query(`DROP DATABASE IF EXISTS \`${a.names.base}\``);
   // 구버전 자료를 다시 넣는다(번호 기록을 새로 하고, 구버전 페이먼트에 붙은 기록을 새 번호로 옮긴다)
   // 전환 뒤 자료는 마지막 모습이라 확인표가 어긋나면 끝남으로 치지 않는다(다시 예약하면 처음부터 다시 넣고 다시 확인한다)
-  const c24 = await applyCafe24(async () => cafe24, log, { replaced: true });
+  const c24 = await steps.cafe24();
   if (c24.state !== "ok") throw new Error("구버전(2025·2026) 자료를 넣지 못했습니다");
   if (c24.mismatch) throw new Error(c24.mismatch);
   // 새 인트라넷에서 지웠던 예전·구버전 프로젝트를 다시 지우고, 번호가 겹치거나 없는 프로젝트(2027년 번호부터)에 새 번호를 붙인다.
@@ -506,7 +522,7 @@ async function fullReplace(
   } finally {
     settle.release();
   }
-  await recordImported(a.bucket, a.dumps, a.ref);
+  await steps.recordImported();
   await carryPartnerAccounts();
   // 옛 표에 섞인 값(승인·PO 칸 빈칸, 카드 구분 옛 이름, 줄 상태, 공통 칸, 팀·국·아이디 빈칸, 줄 번호 모양)을 한 모양으로.
   // 전환 때만 한다(가져오기 중엔 옛 승인을 막게 된다). 팀 이름은 설정의 팀 목록 글자로 맞춘다

@@ -292,8 +292,27 @@ export async function deleteMember(no: number, alsoDo?: (c: PoolConnection, befo
   });
 }
 
-export async function updateProfile(no: number, name: string) {
-  await exec("UPDATE fone_member SET neo_name = ? WHERE neo_no = ?", [name, no]);
+/** 내정보수정에서 고치는 칸 (화면 지문) */
+export const PROFILE_VER = ["neo_name"];
+
+/**
+ * 내정보수정: 이름·비밀번호·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다
+ * (2026-12-17 다른 분야 C-07 시험을 쓰다 찾음: 직원 저장(다른 분야 I-02·I-03)과 같은 뿌리인데 이 화면만 빠져,
+ *  비밀번호만 바뀌고 이름·기록은 안 남거나 그사이 직원현황에서 고친 이름을 말없이 덮을 수 있었다)
+ */
+export async function saveOwnProfile(
+  no: number,
+  seen: string,
+  name: string,
+  opts: { pass?: string; alsoDo?: (c: PoolConnection, before: Member) => Promise<unknown> } = {},
+): Promise<Member> {
+  return tx(async (c) => {
+    const before = await lockFresh<Member>(c, { table: "fone_member", key: "neo_no", id: no, seen, keys: PROFILE_VER, gone: "그사이 삭제된 계정입니다.", cols: COLS });
+    await exec("UPDATE fone_member SET neo_name = ? WHERE neo_no = ?", [name, no], c);
+    if (opts.pass) await setPassword(before.neo_id, opts.pass, c);
+    if (opts.alsoDo) await opts.alsoDo(c, before);
+    return before;
+  });
 }
 
 /**
