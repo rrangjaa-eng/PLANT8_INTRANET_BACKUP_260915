@@ -27,10 +27,15 @@ import { syncPartnerAccounts } from "../src/lib/repo/accounts";
 import { normalizeLegacyValues } from "../src/lib/legacyNormalize";
 import { getSettings } from "../src/lib/settings";
 import { allSubteamsOf } from "../src/lib/settingsRules";
-import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeAws, promoteStage, retargetDump, settleImportedProjects, zeroDatesToNull } from "./syncMerge";
+import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeAws, promoteStage, settleImportedProjects, zeroDatesToNull } from "./syncMerge";
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
-import { CUTOVER_WIPE, finishCutover, getCutover, markCutoverRunning, noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, recordCutoverDone, takeCutover } from "../src/lib/cutover";
-import { dumpWhen } from "../src/lib/syncDump";
+import {
+  AFTER_CUTOVER_DAYS, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, markCutoverRunning, noteCutoverClosed, noteCutoverResult, noteOldInput,
+  noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, recordCutoverDone, takeCutover, type Cutover,
+} from "../src/lib/cutover";
+import { dumpWhen, sourceSilent } from "../src/lib/syncDump";
+import { cutoverReport, dbExists as dbExistsIn, diffSummary, diffTables, snapshotLegacy, syncDbs } from "../src/lib/afterCutover";
+import { DumpRejected, safeDump } from "./dumpGuard";
 
 const env = (k: string) => {
   const v = process.env[k];
@@ -41,6 +46,8 @@ const STORAGE = process.env.STORAGE_BASE || "https://storage.googleapis.com";
 const SQLADMIN = process.env.SQLADMIN_BASE || "https://sqladmin.googleapis.com";
 const METADATA = process.env.METADATA_BASE || "http://metadata.google.internal";
 const log = (m: string) => console.log(`[sync] ${m}`);
+/** 사람이 봐야 하는 일(경보). 작업 기록에 「[sync] 경고:」로 남아 알림이 이 글자를 찾는다(실패는 「[sync] 실패:」) */
+const warn = (m: string) => console.error(`[sync] 경고: ${m}`);
 // 구버전(cafe24) 자료 파일이 버킷에 없으면 화면 기록에도 드러낸다(작업 기록에만 남으면 빠진 줄 모름)
 // 넣을 때 확인표가 어긋났으면 고칠 때까지 회차마다 드러낸다(재점검 R-02)
 const cafe24Note = (r: Cafe24Result) =>
@@ -111,7 +118,9 @@ async function deleteObject(bucket: string, name: string) {
   if (!r.ok && r.status !== 404) throw new Error(`지우기 실패 ${name} ${r.status}`);
 }
 
-async function importDump(project: string, instance: string, uri: string, database: string) {
+/** 걸러 다시 올린 덤프의 주소. prepareDump 만 만든다: 가져오기(importDump)는 이것만 받으므로 거르지 않은 덤프를 실행할 길이 없다 */
+type GuardedDump = string & { readonly __guarded: unique symbol };
+async function importDump(project: string, instance: string, uri: GuardedDump, database: string) {
   const r = await api(`${SQLADMIN}/v1/projects/${project}/instances/${instance}/import`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -206,12 +215,22 @@ function skip(msg: string) {
   log(msg);
 }
 
-/** 버킷의 덤프를 받아 DB 이름만 바꿔 다시 올리고(sync/staged/), 그 DB로 가져온다. 덤프는 --databases로 떠서 원래 DB 이름이 박혀 있다 */
-async function stageDump(project: string, instance: string, bucket: string, dump: string, from: string, to: string) {
+/**
+ * 예전 서버가 올린 덤프는 그대로 실행하지 않는다. 받아서 걸러(scripts/dumpGuard.ts: 예전 인트라넷 표의 자료 문장만, DB 이름은 to 로)
+ * 다시 올린 것(sync/staged/<to>.sql.gz)만 Cloud SQL 가져오기에 넘긴다. 바꿔 끼우기 전 확인(stageDump)과 전환의 통째 바꾸기(fullReplace)가
+ * 모두 이 한 곳을 지난다(다른 분야 빈틈 S-01). 받지 않는 문장이 있으면 그 회차를 통째로 멈춘다(12-17 결정).
+ */
+async function prepareDump(bucket: string, dump: string, from: string, to: string): Promise<GuardedDump> {
   const r = await api(`${STORAGE}/storage/v1/b/${bucket}/o/${encodeURIComponent(dump)}?alt=media`);
   if (!r.ok) throw new Error(`덤프 읽기 실패 ${dump} ${r.status}`);
   // latin1로 풀면 바이트가 그대로 보존된다(한글 자료를 건드리지 않는다)
-  const sql = retargetDump(zlib.gunzipSync(Buffer.from(await r.arrayBuffer())).toString("latin1"), from, to);
+  let sql: string;
+  try {
+    sql = safeDump(zlib.gunzipSync(Buffer.from(await r.arrayBuffer())).toString("latin1"), from, to);
+  } catch (e) {
+    if (e instanceof DumpRejected) throw new Error(`예전 서버 자료(${dump})에 받지 않는 내용이 있어 이번 회차는 아무것도 가져오지 않았습니다: ${e.message}`);
+    throw e;
+  }
   const staged = `sync/staged/${to}.sql.gz`;
   const up = await api(`${STORAGE}/upload/storage/v1/b/${bucket}/o?uploadType=media&name=${encodeURIComponent(staged)}`, {
     method: "POST",
@@ -219,9 +238,15 @@ async function stageDump(project: string, instance: string, bucket: string, dump
     body: new Uint8Array(zlib.gzipSync(Buffer.from(sql, "latin1"))),
   });
   if (!up.ok) throw new Error(`쓰기 실패 ${staged} ${up.status} ${await up.text()}`);
+  return `gs://${bucket}/${staged}` as GuardedDump;
+}
+
+/** 덤프를 걸러 따로 둔 DB(to)로 가져온다. 덤프는 --databases로 떠서 원래 DB 이름(from)이 박혀 있다 */
+async function stageDump(project: string, instance: string, bucket: string, dump: string, from: string, to: string) {
+  const uri = await prepareDump(bucket, dump, from, to);
   await pool().query(`DROP DATABASE IF EXISTS \`${to}\``);
   await pool().query(`CREATE DATABASE \`${to}\` DEFAULT CHARACTER SET utf8mb4`);
-  return importDump(project, instance, `gs://${bucket}/${staged}`, to);
+  return importDump(project, instance, uri, to);
 }
 
 /** Cloud SQL 백업을 하나 만들고 끝날 때까지 기다린다 */
@@ -388,7 +413,7 @@ export async function passwordsChangedSince(): Promise<{ neo_id: string; neo_pas
 let replaced = false;
 
 async function fullReplace(
-  a: { project: string; bucket: string; instance: string; database: string; ref: string; files: DumpFiles; dumps: Dumps; names: { live: string; base: string; stage: string }; resuming: boolean },
+  a: { project: string; bucket: string; instance: string; database: string; ref: string; files: DumpFiles; dumps: Dumps; names: ReturnType<typeof syncDbs>; resuming: boolean },
 ): Promise<string> {
   // 바꾸기 전 검사는 읽기만 한다(X-12). 운영 표에 처음 쓰는 일은 아래 백업 뒤다.
   // 구버전(2025·2026) 자료 파일이 없으면 그 자료가 빠진 채 '끝남'이 되므로, 아무것도 바꾸기 전에 멈춘다
@@ -418,8 +443,9 @@ async function fullReplace(
   await notePasswordsBefore(a.resuming);
   log(`통째로 바꾸기: gs://${a.bucket}/${a.files.dump}`);
   // 가져오기를 요청한 뒤로는 도중에 실패해도 옛 표가 일부 바뀌었을 수 있다
+  const guarded = await prepareDump(a.bucket, a.files.dump, a.database, a.database);
   replaced = true;
-  if ((await importDump(a.project, a.instance, `gs://${a.bucket}/${a.files.dump}`, a.database)) === "busy") {
+  if ((await importDump(a.project, a.instance, guarded, a.database)) === "busy") {
     replaced = false;
     throw new Error("Cloud SQL에서 다른 작업이 진행 중입니다. 잠시 뒤 다시 실행하세요");
   }
@@ -459,8 +485,8 @@ async function fullReplace(
     await pool().query(`DELETE FROM \`${table}\`${where ? ` WHERE ${where}` : ""}`);
     log(`비움: ${table}`);
   }
+  // 지난 기준은 버린다. 걸러 받은 이번 덤프(stage)는 「전환에 쓴 예전 인트라넷 자료」로 한 달 남겨 대조표와 전환 뒤 감시(watchAfterCutover)가 쓴다
   await pool().query(`DROP DATABASE IF EXISTS \`${a.names.base}\``);
-  await pool().query(`DROP DATABASE IF EXISTS \`${a.names.stage}\``);
   // 구버전 자료를 다시 넣는다(번호 기록을 새로 하고, 구버전 페이먼트에 붙은 기록을 새 번호로 옮긴다)
   // 전환 뒤 자료는 마지막 모습이라 확인표가 어긋나면 끝남으로 치지 않는다(다시 예약하면 처음부터 다시 넣고 다시 확인한다)
   const c24 = await applyCafe24(async () => cafe24, log, { replaced: true });
@@ -491,7 +517,18 @@ async function fullReplace(
   log(`옛 비밀번호 칸 비움: ${(wiped as { affectedRows: number }).affectedRows}명`);
   const msg = `${dumpWhen(a.ref)} 시점의 예전 인트라넷 자료(지문 일치)와 구버전 자료만 남겼습니다. 시스템 설정·비밀번호·변경 기록·업체 계좌는 그대로 두었습니다.${
     settled.dropped || settled.kept ? ` 새 인트라넷에서 지웠던 프로젝트 ${settled.dropped}건은 다시 지웠습니다${settled.kept ? `(딸린 자료가 있어 남긴 것 ${settled.kept}건)` : ""}.` : ""
-  }${settled.renumbered ? ` 번호가 겹치거나 없던 프로젝트 ${settled.renumbered}건에 새 번호를 붙였습니다(가져오기 기록의 「번호부여」).` : ""} 자동 가져오기는 멈췄습니다.`;
+  }${settled.renumbered ? ` 번호가 겹치거나 없던 프로젝트 ${settled.renumbered}건에 새 번호를 붙였습니다(가져오기 기록의 「번호부여」).` : ""} ` +
+    `이제 예전 인트라넷 자료는 가져오지 않고, ${AFTER_CUTOVER_DAYS}일 동안 예전 인트라넷에 입력이 들어오는지만 살핍니다.`;
+  // 전환 직후 옛 표 사진(다른 분야 C-01)과 대조표(다른 분야 C-04). 사진은 모든 정리가 끝난 이 모습이다: 이 뒤로 바뀐 것은 모두 이 시스템에서 바꾼 것
+  const at = kst(new Date());
+  log(`전환 직후 사진: 옛 표 ${await snapshotLegacy(a.database, a.names.snapshot)}개를 ${a.names.snapshot} 에 떴습니다`);
+  const notes = [
+    settled.dropped ? `새 인트라넷에서 지웠던 프로젝트 ${settled.dropped}건을 다시 지움` : "",
+    settled.kept ? `지웠던 프로젝트 가운데 딸린 자료가 있어 남긴 것 ${settled.kept}건` : "",
+    settled.renumbered ? `번호가 겹치거나 없던 프로젝트 ${settled.renumbered}건에 새 번호` : "",
+  ].filter(Boolean);
+  const report = await cutoverReport(a.names.stage, a.database, a.ref, at, notes);
+  await noteCutoverResult(a.ref, at, JSON.stringify(report));
   // 변경 기록은 남기므로, 어디까지가 시험 기간의 기록인지 한 줄 적어 둔다
   await pool().query(
     "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?, 'system', '시스템', 'setting', '수정', NULL, NULL, ?, ?)",
@@ -538,7 +575,10 @@ async function work(project: string, bucket: string, instance: string, database:
   // 전환이 끝났으면 더는 가져오지 않는다. 예약이 있으면 이번 회차가 전환을 실행한다
   const cut = await getCutover();
   const forced = process.env.FULL_REPLACE === "1";
-  if (cut?.status === "done" && !forced) return log("전환이 끝나 자동 가져오기를 하지 않습니다");
+  // 한 달 뒤 정리(deploy/stop-sync.sh 가 이 값을 주고 한 번 돌린다)
+  if (process.env.CLOSE_ROLLBACK === "1") return closeAfterCutover(bucket, database, cut);
+  // 전환이 끝났으면 더는 가져오지 않고, 예전 인트라넷에 입력이 들어오는지만 본다(다른 분야 C-02)
+  if (cut?.status === "done" && !forced) return watchAfterCutover(project, bucket, instance, database, cut);
   // 이미 전환한 뒤에 명령줄로 또 실행하면 전환 뒤 입력한 자료가 통째로 사라진다
   if (cut?.status === "done" && forced && process.env.REDO_CUTOVER !== "1")
     throw new Error("이미 전환이 끝났습니다. 다시 실행하면 전환 뒤에 입력한 자료가 모두 사라지므로 멈춥니다. (정말 다시 하려면 REDO_CUTOVER=1)");
@@ -556,6 +596,9 @@ async function work(project: string, bucket: string, instance: string, database:
   // 화면이 보여 줄 「지금 반영된 예전 인트라넷 자료」와 반영 전인 더 새 자료. 전환이 멈춘 동안에도 적는다:
   // 멈춘 전환은 이 최신 자료로 다시 예약하므로(X-11) 화면이 지금 버킷의 최신 자료를 알아야 한다
   if (!forced) await noteSyncState(last || null, latest && (!last || latest > last) ? latest : null);
+  // 예전 서버가 평일 하루 넘게 자료를 보내지 않으면 경보(다른 분야 O-02). 화면도 같은 함수로 보인다
+  const silent = forced ? null : sourceSilent(latest);
+  if (silent) warn(silent);
   // 반쯤 바뀐 DB에는 바뀐 것만 가져오기를 하지 않는다(다시 예약하면 처음부터 통째로 바꾼다)
   if (stopped && !forced) return log("전환이 중간에 멈춘 상태라 가져오지 않습니다. 화면에서 다시 예약하세요");
 
@@ -579,7 +622,7 @@ async function work(project: string, bucket: string, instance: string, database:
     if (forced) throw new Error("버킷에 덤프가 없어 전환하지 못했습니다");
     return skip("버킷에 아직 올라온 덤프가 없습니다");
   }
-  const names = { live: database, base: `${database}_aws`, stage: `${database}_aws_new` };
+  const names = syncDbs(database);
   // 파일 이름이 시각순이라, 이미 반영한 것보다 앞선 덤프로는 되돌리지 않는다(전환도 같다: 과거 자료로 통째로 바꾸지 않는다)
   if (last && ref < last) {
     const m = `쓸 덤프(${ref})가 이미 반영한 것(${last})보다 오래됐습니다. 과거로 되돌리지 않고 멈춥니다.`;
@@ -704,6 +747,76 @@ async function work(project: string, bucket: string, instance: string, database:
   // 덤프 이름의 시각(UTC, 20261125T094029Z)을 한국 시간으로 바꿔 알린다
   log(`${dumpWhen(ref)} 시점 예전 인트라넷까지 반영했습니다 [${ref.replace(/^sync\/|\.fp\.txt$/g, "")}]`);
   await noteSyncCheck(`${dumpWhen(ref)} 자료까지 반영함${cafe24Note(c24)}`);
+}
+
+/**
+ * 전환 뒤 감시(다른 분야 빈틈 C-02, 12-17 결정: 한 달 동안 예전 서버 보내기를 그대로 두고, 예전 쪽에 입력이 들어오면 경보).
+ * 예전 서버는 자료가 바뀌었을 때만 보낸다(로그인만 해도 보낸다). 새 덤프가 오면 걸러 받아(<DB>_old_input) 전환에 쓴 자료(<DB>_aws_new)와
+ * 줄 단위로 견준다. 지문(fp.txt)은 건수·합계라 글자만 고친 것을 놓치므로 쓰지 않는다. 다르면 화면에 적고 작업 기록에 경고를 남긴다.
+ * 운영 DB 는 건드리지 않는다(예전 쪽 입력은 사람이 확인해 이 시스템에 다시 입력한다).
+ */
+async function watchAfterCutover(project: string, bucket: string, instance: string, database: string, cut: Cutover) {
+  if (cut.closed_at) return log("전환 뒤 한 달 정리를 마쳐 아무것도 하지 않습니다");
+  const names = syncDbs(database);
+  const d = await listDumps(bucket);
+  const base = cut.dump_ref || norm((await readObject(bucket, "state/last-imported.txt")) || "");
+  if (!base) throw new Error("전환에 쓴 예전 인트라넷 자료를 알 수 없어 전환 뒤 감시를 하지 못했습니다");
+  const newest = d.latest && d.latest > base ? d.latest : null;
+  await noteSyncState(base, newest);
+  const st = await getSyncState();
+  // 새 덤프가 없거나(버킷이 sync/ 를 이틀 뒤 지워 없어진 것 포함) 이미 견준 덤프면 지난 결과를 그대로 둔다
+  if (!newest || st?.old_watched_ref === newest) {
+    const m = st?.old_input_ref ? `전환 뒤 예전 인트라넷 입력 있음 (${dumpWhen(st.old_input_ref)} 자료)` : "전환 뒤 예전 인트라넷 입력 없음 (감시 중)";
+    log(m);
+    return noteSyncCheck(m);
+  }
+  // 전환에 쓴 자료가 없으면(지워졌거나 이 기능 전에 전환함) keep/ 의 그 덤프로 다시 받는다
+  if (!(await dbExistsIn(names.stage))) {
+    const f = d.all.get(base);
+    if (!f) throw new Error(`전환에 쓴 예전 인트라넷 자료(${base})가 버킷에 없어 전환 뒤 감시를 하지 못했습니다`);
+    if ((await stageDump(project, instance, bucket, f.dump, database, names.stage)) === "busy") return log("Cloud SQL에서 다른 작업이 진행 중이라 다음 회차에 봅니다");
+  }
+  if ((await stageDump(project, instance, bucket, d.all.get(newest)!.dump, database, names.oldInput)) === "busy")
+    return log("Cloud SQL에서 다른 작업이 진행 중이라 다음 회차에 봅니다");
+  const summary = diffSummary(await diffTables(names.stage, names.oldInput));
+  await noteOldInput(newest, summary ? newest : null, summary || null);
+  if (!summary) {
+    log(`전환 뒤 예전 인트라넷 입력 없음 (${dumpWhen(newest)} 자료까지 봄)`);
+    return noteSyncCheck(`전환 뒤 예전 인트라넷 입력 없음 (${dumpWhen(newest)} 자료까지 봄)`);
+  }
+  // 경고는 새로 들어온 입력이 있을 때만(로그인만 해서 온 덤프는 요약이 같다). 화면에는 계속 보인다
+  if (summary !== st?.old_input_note) warn(`전환 뒤 예전 인트라넷에 입력이 있습니다(${dumpWhen(newest)} 자료): ${summary}. 이 내용은 새 인트라넷에 들어오지 않았습니다`);
+  await noteSyncCheck(`전환 뒤 예전 인트라넷 입력 있음 (${dumpWhen(newest)} 자료)`);
+}
+
+/**
+ * 한 달 뒤 정리(다른 분야 V-02·C-01, 12-17 결정). deploy/stop-sync.sh 가 CLOSE_ROLLBACK=1 로 한 번 돌린다.
+ * 전환 직후 사진·전환에 쓴 자료·예전 쪽 새 자료 DB를 지우고, 버킷의 예전 인트라넷 덤프(평문 비밀번호가 들어 있다)를 모두 지운다.
+ * 전환한 지 30일이 안 됐거나 예전 쪽 입력 경고가 남아 있으면 멈춘다(CLOSE_FORCE=1 이면 그래도 한다: 스크립트가 사람에게 한 번 더 묻고 준다).
+ */
+const CLOSE_PREFIXES = ["sync/", "keep/", "state/", "migrate/"];
+async function closeAfterCutover(bucket: string, database: string, cut: Cutover | null) {
+  if (cut?.status !== "done") throw new Error("전환이 끝나지 않아 정리하지 않았습니다(정리는 전환 한 달 뒤에 합니다)");
+  const force = process.env.CLOSE_FORCE === "1";
+  const days = daysSinceCutover(cut) ?? 0;
+  if (days < AFTER_CUTOVER_DAYS && !force) throw new Error(`전환한 지 ${days}일입니다. ${AFTER_CUTOVER_DAYS}일이 지난 뒤 정리합니다`);
+  const st = await getSyncState();
+  if (st?.old_input_ref && !force)
+    throw new Error(`전환 뒤 예전 인트라넷 입력 경고가 남아 있습니다(${dumpWhen(st.old_input_ref)} 자료: ${st.old_input_note ?? ""}). 확인한 뒤 정리합니다`);
+  const names = syncDbs(database);
+  for (const n of [names.snapshot, names.stage, names.oldInput, names.base]) await pool().query(`DROP DATABASE IF EXISTS \`${n}\``);
+  let removed = 0;
+  for (const p of CLOSE_PREFIXES) for (const n of await listPrefix(bucket, p)) {
+    await deleteObject(bucket, n);
+    removed++;
+  }
+  await noteCutoverClosed();
+  const msg = `전환 뒤 ${days}일 정리: 전환 직후 사진과 예전 인트라넷 자료 사본(DB 4개 이름 ${names.snapshot} 등)을 지우고, 버킷의 예전 인트라넷 덤프 등 ${removed}개 파일(${CLOSE_PREFIXES.join("·")})을 지웠습니다${force ? " (30일 전 또는 경고가 남은 채 사람이 확인하고 정리)" : ""}`;
+  await pool().query(
+    "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?, 'system', '시스템', 'setting', '수정', NULL, NULL, ?, ?)",
+    [kst(new Date()), "전환 뒤 한 달 정리", JSON.stringify({ note: msg })],
+  );
+  log(msg);
 }
 
 if (require.main === module) {
