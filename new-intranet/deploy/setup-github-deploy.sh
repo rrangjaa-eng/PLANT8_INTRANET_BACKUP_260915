@@ -11,15 +11,14 @@
 #   - GitHub 신원 확인(pool github / provider intranet-repo): 이 저장소의 배포 브랜치에서 돈 작업만 위 계정을 쓸 수 있다
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
-REGION="${REGION:-asia-northeast3}"
+# shellcheck source=common.sh
+. "$(dirname "$0")/common.sh"
 BRANCH="${BRANCH:-main}"   # 저장소 기본 브랜치. 그래야 Actions의 「Run workflow」가 보인다
 # 저장소는 이름이 아니라 번호로 묶는다(이름을 바꾸거나 같은 이름으로 다시 만들어도 다른 저장소가 권한을 얻지 못한다)
 REPO_ID=1371057106   # rrangjaa-eng/PLANT8_INTRANET_BACKUP_260915
 POOL=github; PROVIDER=intranet-repo
-AR_REPO=cloud-run-source-deploy
 SA_NAME=intranet-github-deploy
 SA="${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
-JOB_SA="intranet-sync-job@${PROJECT_ID}.iam.gserviceaccount.com"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORKFLOW_PATH=.github/workflows/deploy-intranet.yml
 step() { echo; echo "■ $*"; }

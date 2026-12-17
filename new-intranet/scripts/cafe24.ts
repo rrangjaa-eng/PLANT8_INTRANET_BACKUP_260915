@@ -20,7 +20,8 @@ import mysql from "mysql2/promise";
 import { KEEP_OLD_ON_CUTOVER } from "../src/lib/paymentTables";
 import type { OriginTable } from "../src/lib/origin";
 
-/** 버킷 안 이름. 끝을 .sql로 두지 않는다: 버킷 보관 기간 규칙(setup-sync.sh)이 30일 지난 *.sql을 지운다 */
+/** 버킷 안 이름(이 한 곳. 셸 스크립트가 이 줄을 그대로 읽으므로 꼴을 바꾸지 않는다). 버킷 보관 기간은 폴더로 정하고 cafe24/는 지우지 않는다(G5-10).
+ * 끝의 .keep은 예전에 이름 끝으로 지우던 규칙을 피하던 흔적으로 지금은 뜻이 없다. 운영 버킷에 이 이름으로 올라가 있어 그대로 둔다 */
 export const CAFE24_OBJECT = "cafe24/import.sql.keep";
 
 /** 버킷에 올린 파일의 내용 지문. 다른 파일이면 아무것도 바꾸기 전에 멈춘다. 셸 스크립트가 이 줄을 그대로 읽으므로 꼴을 바꾸지 않는다 */

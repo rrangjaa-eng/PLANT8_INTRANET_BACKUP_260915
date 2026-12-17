@@ -140,7 +140,7 @@
 | 2026-12-16 | 검토 12-16 | 가져오기 작업: 예약 집기, 빈 기준 DB 다시 만들기, 번들에서 바로 끝나던 문제 | scripts/sync-job.ts, tests/sync-bundle.test.ts |
 | 2026-12-16 | 검토 12-16 | "use server" 파일은 이름과 상관없이 모두 권한 시험에 넣는다 | tests/page-guard.test.ts |
 | 2026-12-16 | 검토 12-16 | DB가 이미 있으면 처음 설치로 보지 않고 멈춘다 | deploy/setup-gcp.sh |
-| 2026-12-17 | G5-05 | 표 만들기·바꾸기는 시작 단계(instrumentation·db:migrate·가져오기 작업 시작) 한 곳에서만 한다. sql 파일은 한 번씩만 돌고 `app_migration`에 적는다. 이미 돈 파일은 고치지 않고 새 파일을 더한다 | src/lib/schema.ts, src/instrumentation.ts, sql/000_app_migration.sql |
+| 2026-12-17 | G5-05 | 표 만들기·바꾸기는 시작 단계(instrumentation·db:migrate·가져오기 작업 시작) 한 곳에서만 한다. sql 파일은 한 번씩만 돌고 `app_migration`에 적는다. 이미 돈 파일은 고치지 않고 새 파일을 더한다 | src/lib/schema.ts, src/instrumentation.ts·instrumentation-node.ts, sql/000_app_migration.sql |
 | 2026-12-17 | G5-01 | 멈춘 전환을 다시 예약한 것은 안내 글 머리말이 아니라 `from_broken` 칸으로 기억한다. 상태는 읽은 상태일 때만 옮긴다 | src/lib/cutover.ts, sql/018_cutover_from_broken.sql |
 | 2026-12-17 | G3-01·G5-04·G4-17·G4-11 | cafe24 이관분은 번호 크기(1,000,000)로 가리지 않고 넣을 때 적는 `app_cafe24_row`로 가린다. 전환 때 cafe24 페이먼트 기록은 순번으로 옮겨 두었다가 새 번호에 붙이고, 지운 cafe24 프로젝트는 다시 넣은 뒤 다시 지운다. 지운 프로젝트 기록은 화면 삭제 한 곳에서만 적는다 | src/lib/origin.ts, scripts/cafe24.ts, scripts/syncMerge.ts, scripts/sync-job.ts, src/lib/repo/projects.ts, sql/019_cafe24_row.sql |
 | 2026-12-17 | G5-09 | cafe24 파일 지문은 `scripts/cafe24.ts` 한 곳. 손으로 돌리는 것은 `--manual` 표시가 있을 때만, 따로 넣던 `deploy/import-cafe24.sh`는 없앤다 | scripts/cafe24.ts, deploy/upload-cafe24.sh, deploy/setup-gcp.sh |
@@ -150,3 +150,7 @@
 | 2026-12-17 | G2-07 | 예전 서버의 빈 날짜(0000-00-00)는 자료를 받을 때마다(가져오기·전환·첫 이관) NULL로 바꾼다. 화면·계산은 NULL만 빈 날짜로 본다 | scripts/syncMerge.ts(zeroDatesToNull), scripts/sync-job.ts, scripts/migrate.ts |
 | 2026-12-17 | G4-14 | '이월이 풀리는 해'와 '페이먼트 요청함·지급예정일 유지' 판단은 `carryRules.ts`·`rules.ts` 한 곳에서 JS판과 SQL판을 같이 둔다. 가져오기 뒤 정리도 그 SQL판을 쓴다 | src/lib/carryRules.ts, src/lib/rules.ts, scripts/syncMerge.ts |
 | 2026-12-17 | G5-02 | 전환은 예약 뒤 시간이 지났다고 시작하지 않는다. 예전 서버가 매 회차 남기는 「확인함」 표시(`sync/<확인 시각>_<덤프 시각>.ok.txt`)가 예약 뒤에 있고 그 덤프가 버킷에 있을 때만 시작한다. 60분 안에 표시가 없으면 아무것도 바꾸지 않고 실패(사용자 선택). 예전 서버는 하루 한 번은 덤프를 다시 올려 버킷에 늘 남긴다. 12-16 C-06의 「30분 기다림」을 대신한다 | scripts/sync-job.ts(cutoverGate), deploy/ec2-sync.sh, scripts/sync-upload.ts |
+| 2026-12-17 | G5-10 | 버킷 보관 기간은 폴더(접두어)로만 정한다(`sync/` 2일, `install/` 1일, `migrate/` 30일). 이름 끝으로 지우지 않는다. `cafe24/import.sql.keep`의 `.keep`은 뜻이 없어졌지만 운영 버킷에 그 이름으로 있어 그대로 두고, 이름은 `scripts/cafe24.ts` 한 곳에서 셸도 읽는다 | deploy/setup-sync.sh, deploy/prepare-ec2-upload.sh, deploy/setup-gcp.sh, scripts/cafe24.ts |
+| 2026-12-17 | G4-15 | 프로젝트·지역·이름은 `deploy/config.env`, 배포 옵션은 `deploy/common.sh` 한 곳. 손 배포 스크립트와 GitHub 자동 배포가 같은 것을 읽는다 | deploy/config.env, deploy/common.sh, .github/workflows/deploy-intranet.yml |
+| 2026-12-17 | G4-16 | 예전 서버 덤프 방법은 `deploy/ec2-dump-lib.sh` 한 곳. DEFINER는 정의 줄에서만 지운다(mysqldump에는 빼는 옵션이 없음) | deploy/ec2-dump-lib.sh, deploy/ec2-sync.sh, deploy/ec2-dump-upload.sh, deploy/remote-dump.sh |
+| 2026-12-17 | G5-05 보완 | 시작 때 표 만들기는 `src/instrumentation-node.ts`. `instrumentation.ts`는 NEXT_RUNTIME 조건 블록 안에서만 불러야 edge 묶음에 DB 모듈이 들어가지 않는다(빌드 실패 원인) | src/instrumentation.ts, src/instrumentation-node.ts |

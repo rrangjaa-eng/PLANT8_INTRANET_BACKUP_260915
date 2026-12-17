@@ -13,14 +13,10 @@
 #       → Cloud Scheduler(매 5·20·35·50분) → Cloud Run 작업 plant8-intranet-sync가 받기·지문 대조·바뀐 것만 반영
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
-REGION="${REGION:-asia-northeast3}"; INSTANCE="${INSTANCE:-plant8-intranet-db}"
-DB=PLANT8_INTRANET; DB_USER=intranet
-BUCKET_NAME="${PROJECT_ID}-intranet-migrate"; BUCKET="gs://${BUCKET_NAME}"
-CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
-JOB=plant8-intranet-sync
-UPLOAD_SVC=plant8-intranet-sync-upload
+# 지역·이름·작업 배포 옵션은 deploy/config.env·deploy/common.sh 한 곳(G4-15)
+# shellcheck source=common.sh
+. "$(dirname "$0")/common.sh"
 EC2_SA="intranet-ec2-sync@${PROJECT_ID}.iam.gserviceaccount.com"
-JOB_SA="intranet-sync-job@${PROJECT_ID}.iam.gserviceaccount.com"
 SIGN_SA="intranet-uploader@${PROJECT_ID}.iam.gserviceaccount.com"
 HERE="$(cd "$(dirname "$0")" && pwd)"; APP_DIR="$(dirname "$HERE")"
 ME="$(gcloud config get-value account 2>/dev/null)"
@@ -68,36 +64,29 @@ if [ "${2:-}" = "--role-only" ]; then
   exit 0
 fi
 
-# 버킷 보관 기간. 옛 비밀번호·계좌가 든 덤프가 기한 없이 남지 않게 한다(구버전 자료 cafe24/import.sql.keep은 이름 끝이 달라 지우지 않는다)
+# 버킷 보관 기간. 옛 비밀번호·계좌가 든 덤프가 기한 없이 남지 않게 한다. 지우는 대상은 폴더(접두어)로만 정한다:
+# 이름 끝(.sql.gz 등)으로 정하면 같은 끝을 가진 다른 파일까지 지워진다. cafe24/(구버전 자료)와 state/(반영 기록)는 지우지 않는다(G5-10)
 set_lifecycle() {
 cat > /tmp/lifecycle.json <<'JSON'
 {"rule": [
   {"action": {"type": "Delete"}, "condition": {"age": 2, "matchesPrefix": ["sync/"]}},
-  {"action": {"type": "Delete"}, "condition": {"age": 1, "matchesPrefix": ["install/", "ec2-dump-upload_"]}},
-  {"action": {"type": "Delete"}, "condition": {"age": 30, "matchesSuffix": [".sql.gz", ".sql", ".fingerprint.txt"]}}
+  {"action": {"type": "Delete"}, "condition": {"age": 1, "matchesPrefix": ["install/"]}},
+  {"action": {"type": "Delete"}, "condition": {"age": 30, "matchesPrefix": ["migrate/"]}}
 ]}
 JSON
 gcloud storage buckets update "$BUCKET" --lifecycle-file=/tmp/lifecycle.json >/dev/null
-}
-deploy_job() {
-  gcloud run jobs deploy "$JOB" --source "$APP_DIR" --region="$REGION" \
-    --command=node --args=dist/sync-job.cjs \
-    --set-cloudsql-instances="$CONN" \
-    --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${BUCKET_NAME},INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
-    --set-secrets="DB_PASSWORD=intranet-db-pass:latest" \
-    --service-account="$JOB_SA" --max-retries=0 --task-timeout=60m --memory=512Mi --quiet
 }
 # 작업 코드만 다시 올리기(화면 「전환」 같은 새 기능 반영). 토큰·EC2 설치는 건드리지 않아 EC2에 다시 붙여 넣을 것이 없다
 if [ "${2:-}" = "--job-only" ]; then
   gcloud run jobs describe "$JOB" --region="$REGION" >/dev/null 2>&1 || { echo "작업($JOB)이 아직 없습니다. --job-only 없이 먼저 실행하세요."; exit 1; }
   step "동기화 작업 코드만 다시 올리기(빌드 5~10분)"
   set_lifecycle || echo "  (버킷 보관 기간은 바꾸지 못했습니다. 작업 배포는 계속합니다)"
-  deploy_job
+  deploy_job --source "$APP_DIR"
   echo; echo "완료: 다음 회차(매시 5·20·35·50분)부터 새 코드로 돕니다."
   exit 0
 fi
 
-step "1/6 API·버킷 보관 기간(동기화 덤프 2일, 설치 스크립트 1일, 처음 옮길 때 쓴 덤프는 30일 뒤 자동 삭제)"
+step "1/6 API·버킷 보관 기간(sync/ 2일, install/ 1일, 처음 옮길 때 쓴 덤프 migrate/ 30일 뒤 자동 삭제)"
 gcloud services enable cloudscheduler.googleapis.com run.googleapis.com iam.googleapis.com iamcredentials.googleapis.com >/dev/null
 set_lifecycle
 
@@ -125,7 +114,7 @@ SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccou
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
 
 step "4/6 동기화 작업·받는 곳 배포(빌드 5~10분)"
-deploy_job
+deploy_job --source "$APP_DIR"
 IMAGE="$(gcloud run jobs describe "$JOB" --region="$REGION" --format='value(spec.template.spec.template.spec.containers[0].image)')"
 # 받는 곳: 같은 이미지. EC2는 Google 계정이 없어 공개 주소로 받고, 토큰이 맞을 때만 저장한다
 gcloud run deploy "$UPLOAD_SVC" --image="$IMAGE" --region="$REGION" \
@@ -158,7 +147,8 @@ import sys
 here, url, tok, out = sys.argv[1:]
 r = lambda p: open(f"{here}/{p}", encoding="utf-8").read().strip()
 s = r("ec2-sync-install.sh")
-for k, v in {"__UPLOAD_URL__": url, "__UPLOAD_TOKEN__": tok, "__FP_SQL__": r("fingerprint.sql"), "__SYNC_SH__": r("ec2-sync.sh")}.items():
+sync = r("ec2-sync.sh").replace("__DUMP_LIB__", r("ec2-dump-lib.sh"))  # 덤프 방법 한 곳(G4-16)
+for k, v in {"__UPLOAD_URL__": url, "__UPLOAD_TOKEN__": tok, "__FP_SQL__": r("fingerprint.sql"), "__SYNC_SH__": sync}.items():
     s = s.replace(k, v)
 assert "__" not in s.replace("__name__", ""), "빈칸이 남았습니다"
 open(out, "w", encoding="utf-8").write(s + "\n")

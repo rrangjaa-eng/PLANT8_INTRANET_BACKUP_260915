@@ -14,10 +14,10 @@ RUN="bash -s --"; [ -n "$SUDO" ] && RUN="sudo bash -s --"
 SSH=(ssh -i "$KEY" -o StrictHostKeyChecking=accept-new "$USER_@$HOST")
 
 echo "1/3 덤프 받는 중 → $OUT"
-"${SSH[@]}" "$RUN dump" < "$HERE/remote-dump.sh" > "$OUT"
+cat "$HERE/ec2-dump-lib.sh" "$HERE/remote-dump.sh" | "${SSH[@]}" "$RUN dump" > "$OUT"
 gzip -t "$OUT"
 echo "2/3 원본 지문 받는 중 → $FP"
-{ printf 'FP_SQL=%q\n' "$(cat "$HERE/fingerprint.sql")"; cat "$HERE/remote-dump.sh"; } | "${SSH[@]}" "$RUN fingerprint" > "$FP"
+{ printf 'FP_SQL=%q\n' "$(cat "$HERE/fingerprint.sql")"; cat "$HERE/ec2-dump-lib.sh" "$HERE/remote-dump.sh"; } | "${SSH[@]}" "$RUN fingerprint" > "$FP"
 echo "3/3 확인"
 ls -lh "$OUT" "$FP"
 grep -c "CREATE TABLE" <(gzip -dc "$OUT") | xargs echo "표 개수:"

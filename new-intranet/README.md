@@ -105,7 +105,7 @@ npm run db:verify            # (1회 이관 검증용) 분석산출물/프로젝
    Cloud SQL 생성 → 덤프 가져오기 → 새 표·비밀번호 해시 → **원본과 지문 대조(다르면 멈춤)** → Cloud Run 배포 순서로 진행하고 주소를 알려 줍니다.
    처음 설치할 때 한 번만 씁니다. 새 인트라넷이 이미 돌고 있으면 자료를 덮지 않고 멈춥니다(앱만 다시 올릴 때는 `--deploy-only`, 넘어가는 날은 화면의 「전환 예약」).
 
-SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`로 덤프를 받아 `setup-gcp.sh <PROJECT_ID> 덤프.sql.gz 지문.txt`로 써도 됩니다.
+SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`(덤프 방법은 같은 `deploy/ec2-dump-lib.sh`)로 덤프를 받아 `setup-gcp.sh <PROJECT_ID> 덤프.sql.gz 지문.txt`로 써도 됩니다.
 
 - 옮기는 DB는 인트라넷 DB(`PLANT8_INTRANET`) 하나입니다. 같은 RDS의 다른 DB(행사 사이트용)는 이 인트라넷이 쓰지 않아 옮기지 않습니다.
 - 위 1~4는 처음 옮길 때(또는 DB를 처음부터 다시 만들 때)만 씁니다. 실제로 넘어가는 날은 아래 「넘어가는 날(전환)」 절차를 따릅니다(다시 돌리면 전환 정리가 빠집니다). 도메인·운영 DB 변경은 담당자 승인 뒤에 합니다.
@@ -134,7 +134,7 @@ SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`로 덤프를 받아 `set
 - 작업 기록 끝에 「예전 인트라넷의 모든 줄이 새 DB에 같은 내용으로 있습니다」 또는 다른 줄 수가 찍힌다.
 - 한 번에 한 회차만 돈다(DB 이름표 잠금 `plant8_intranet_sync`). 실패하면 `app_sync_log`에 「실패」 한 줄을, 무사히 돌면 「확인」 한 줄을 남겨 화면에서 마지막 성공·실패 시각을 보여 준다.
 - 지문(`deploy/fingerprint.sql`)에는 지급 금액·계좌가 들어 있지 않다. 지문 파일은 옛 EC2에도 설치돼 있어 한쪽만 바꾸면 매 회차가 불일치로 실패하므로 그대로 두었다.
-- 버킷의 동기화 덤프는 2일 뒤, 설치 스크립트는 1일 뒤, 처음 옮길 때 쓴 덤프(`*.sql.gz`, `*.fingerprint.txt`)는 30일 뒤 자동 삭제된다(`setup-sync.sh`를 `--job-only`로 돌려도 이 보관 기간이 적용된다).
+- 버킷 보관 기간은 폴더로 정한다: `sync/` 2일, `install/` 1일, 처음 옮길 때 쓴 덤프 `migrate/` 30일. `cafe24/`(구버전 자료)와 `state/`(반영 기록)는 지우지 않는다(G5-10, `setup-sync.sh`를 `--job-only`로 돌려도 적용). 예전 서버에서 덤프 뜨는 방법은 `deploy/ec2-dump-lib.sh` 한 곳이고 15분 자동 올리기·처음 옮기기·PC에서 받기가 함께 쓴다(G4-16).
 
 ```
 bash deploy/setup-sync.sh <PROJECT_ID>   # Cloud Shell. 끝에 나오는 여러 줄 블록을 EC2 브라우저 터미널에 한 번 붙여 넣기
@@ -163,7 +163,7 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
   gcloud run services update-traffic plant8-intranet --region=asia-northeast3 --to-revisions=<이전 리비전 이름>=100
   ```
   되돌린 뒤에는 고친 코드를 main에 합치면 자동 배포가 다시 최신으로 넘긴다. 가져오기 작업도 되돌리려면 `gcloud run jobs update plant8-intranet-sync --region=asia-northeast3 --image=<이전 리비전의 이미지>`(이미지는 `gcloud run revisions describe <이전 리비전 이름> --region=asia-northeast3 --format='value(spec.containers[0].image)'`). DB 자료는 되돌리지 않는다.
-- 손으로 하던 `setup-gcp.sh --deploy-only`와 `setup-sync.sh --job-only`는 비상용으로 그대로 쓸 수 있다. 두 스크립트의 배포 옵션을 바꾸면 워크플로 파일도 같이 바꾼다.
+- 손으로 하던 `setup-gcp.sh --deploy-only`와 `setup-sync.sh --job-only`는 비상용으로 그대로 쓸 수 있다. 프로젝트·지역·이름은 `deploy/config.env`, 웹·작업 배포 옵션은 `deploy/common.sh`(`deploy_service`·`deploy_job`) 한 곳에 있고 스크립트와 워크플로가 함께 읽는다(G4-15). 바꿀 때는 그 두 파일만 고친다.
 - 자동 배포가 하지 않는 것: DB·권한·비밀 값 만들기, 버킷 보관 기간, EC2 설치, 받는 곳(`plant8-intranet-sync-upload`) 갱신. 이것들은 지금처럼 스크립트로 한다.
 - 끄기: GitHub 저장소 > Actions > 「새 인트라넷 검사·운영 배포」 > 오른쪽 위 … > Disable workflow.
 
