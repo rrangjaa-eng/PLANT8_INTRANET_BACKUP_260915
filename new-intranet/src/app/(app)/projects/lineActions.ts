@@ -5,7 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, withMsg } from "@/lib/form";
 import { firstTime, reply, run, sameVer, verOf, type Reply } from "@/lib/action";
 import { tx, type Db } from "@/lib/db";
-import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, isCardLine, LINE_STATUS, lineEditable, lineStateOf, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
+import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
 import { isMgmt } from "@/lib/roles";
 import { getCardUse } from "@/lib/repo/cards";
 import { deleteLine, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput } from "@/lib/repo/lines";
@@ -27,10 +27,11 @@ const MAX_AMOUNT = MAX_LINE;
 function amounts(raw: { price: unknown; qty: unknown; days: unknown; execute?: unknown }, where = "") {
   // 단가·실행가는 마이너스를 받는다(옛 자료에도 있다). 실행가가 마이너스인 줄은 조정 줄(지급 없음, K1-05). 수량·일수는 0 이상
   const price = intOf(raw.price, `${where}단가`, { min: -MAX_AMOUNT, max: MAX_AMOUNT });
-  const qty = intOf(raw.qty, `${where}수량`, { max: INT_MAX });
-  const days = intOf(raw.days, `${where}일수`, { max: INT_MAX });
+  // 수량·일수를 비우면 1로 본다 (미리보기와 같은 규칙 rules.countInput)
+  const qty = intOf(countInput(raw.qty), `${where}수량`, { max: INT_MAX });
+  const days = intOf(countInput(raw.days), `${where}일수`, { max: INT_MAX });
   const execute = intOf(raw.execute ?? 0, `${where}실행가`, { min: -MAX_AMOUNT, max: MAX_AMOUNT });
-  const expect = price * qty * days;
+  const { expect } = lineAmounts({ price, qty, days });
   if (!Number.isSafeInteger(expect) || Math.abs(expect) > MAX_AMOUNT)
     throw new FormError(`${where}단가 × 수량 × 일수가 너무 큽니다. 한 줄은 ${MAX_AMOUNT.toLocaleString("ko-KR")}원까지 적을 수 있습니다. 숫자를 확인해 주세요.`);
   return { price, qty, days, execute };
@@ -81,7 +82,7 @@ export async function addQuoteLines(fd: FormData) {
       if (!touched) return;
       const where = c1.length > 1 ? `${i + 1}번째 줄: ` : "";
       if (!(price[i] ?? "")) throw new FormError(`${where}단가를 적어 주세요.`);
-      list.push(lineOf({ cate1: c, cate2: c2[i], cate1_text: t1[i] ?? "", cate2_text: t2[i] ?? "", price: price[i], qty: qty[i] || "1", days: days[i] || "1", remark: remark[i] ?? "" }, where));
+      list.push(lineOf({ cate1: c, cate2: c2[i], cate1_text: t1[i] ?? "", cate2_text: t2[i] ?? "", price: price[i], qty: qty[i], days: days[i], remark: remark[i] ?? "" }, where));
     });
     if (!list.length) throw new FormError("등록할 줄이 없습니다. 대분류와 단가를 적어 주세요.");
     // 없어졌거나 짝이 안 맞거나 사용 중지한 분류는 새 줄에 고를 수 없다 (화면을 열어 둔 사이 바뀐 경우·손으로 만든 전송)
@@ -134,7 +135,7 @@ async function readNew(raw: RawNew, where: string): Promise<LineInput> {
   if (note) throw new FormError(`${where}${note}`);
   return lineOf({
     cate1, cate2: hit ? hit.NUM : CATE2_NONE, cate1_text: txt(raw.cate1_text), cate2_text: hit ? "" : t2,
-    price: raw.price, qty: txt(raw.qty) || "1", days: txt(raw.days) || "1", execute: txt(raw.execute) || "0", company: txt(raw.company), remark: txt(raw.remark), adjust: raw.adjust,
+    price: raw.price, qty: raw.qty, days: raw.days, execute: txt(raw.execute) || "0", company: txt(raw.company), remark: txt(raw.remark), adjust: raw.adjust,
   }, where);
 }
 

@@ -4,6 +4,8 @@ import { logMail, type Payment } from "./repo/payments";
 import { getProject } from "./repo/projects";
 import { getSettings } from "./settings";
 import { isMailPort, MAIL_PORTS, type Settings } from "./settingsRules";
+import { won } from "./money";
+import { showDate } from "./dates";
 import { isRejectAction, PAYMENT_ACTION_LABEL, rejectLabel, REJECT_STEP } from "./rules";
 
 
@@ -30,8 +32,9 @@ export function rejectMail(opts: {
     `- 페이먼트 번호: ${opts.payment.num}`,
     `- 프로젝트: ${opts.projectName}`,
     `- 업체: ${opts.payment.com_name ?? ""}`,
-    `- 금액: ${opts.payment.pay_money ?? ""}원`,
-    `- 지급희망일: ${opts.payment.pay_date ?? ""}`,
+    // 금액·날짜는 화면과 같은 표기 함수로 (옛 자료의 「1,100,000원」이 「1,100,000원원」으로 나가지 않게, K3-16)
+    `- 금액: ${won(opts.payment.pay_money) ? `${won(opts.payment.pay_money)}원` : opts.payment.pay_money ?? ""}`,
+    `- 지급희망일: ${showDate(opts.payment.pay_date)}`,
     `- 반려한 사람: ${opts.actorName}`,
     `- 반려 사유: ${opts.reason}`,
     "",

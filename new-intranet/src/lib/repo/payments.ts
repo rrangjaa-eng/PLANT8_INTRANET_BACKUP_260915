@@ -1,5 +1,5 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
-import { PAYMENT_TABLES } from "../paymentTables";
+import { amountMatchSql, PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, teamName, type Member } from "../roles";
 import { deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
@@ -566,15 +566,24 @@ export async function deletePayment(num: number, actor: Member): Promise<Payment
 /**
  * 지급요청서에서 확정한 공급가·세액. 저장해 둔 것이 없으면(옛 요청서) undefined.
  * line_sum 은 그때 묶인 줄의 실행가 합계 (이 칸이 생기기 전에 저장한 요청서는 null)
+ * 저장한 뒤 지급 금액·세금 구분이 바뀌었으면(가져오기가 예전 인트라넷 값을 들임) 없는 것으로 본다: 다른 때의 세 값이 함께 보이지 않게 (K2-06, amountMatchSql)
  */
-export const paymentAmount = (num: number) =>
-  one<{ supply: number; tax_amount: number; line_sum: number | null }>("SELECT supply, tax_amount, line_sum FROM app_payment_amount WHERE pay_num = ?", [num]);
+export const paymentAmount = (num: number, db: Db = pool()) =>
+  one<{ supply: number; tax_amount: number; line_sum: number | null }>(
+    `SELECT x.supply, x.tax_amount, x.line_sum FROM app_payment_amount x JOIN QUOTATION_PAYMENT q ON q.num = x.pay_num
+     WHERE x.pay_num = ? AND ${amountMatchSql("x", "q")}`,
+    [num],
+    db,
+  );
 
+/** 공급가·세액을 확정해 적는다. 그때의 지급 금액·세금 구분(옛 표 값)을 같이 적으므로 페이먼트를 저장한 뒤 같은 트랜잭션에서 부른다 */
 export async function savePaymentAmount(num: number, supply: number, taxAmount: number, lineSum: number | null = null, db: Db = pool()) {
   await exec(
-    `INSERT INTO app_payment_amount (pay_num, supply, tax_amount, line_sum, updated_at) VALUES (?,?,?,?,?) AS new_row
-     ON DUPLICATE KEY UPDATE supply = new_row.supply, tax_amount = new_row.tax_amount, line_sum = new_row.line_sum, updated_at = new_row.updated_at`,
-    [num, supply, taxAmount, lineSum, nowKst()],
+    `INSERT INTO app_payment_amount (pay_num, supply, tax_amount, line_sum, updated_at, pay_money, tax)
+     SELECT * FROM (SELECT ? AS pay_num, ? AS supply, ? AS tax_amount, ? AS line_sum, ? AS updated_at, q.pay_money, q.tax FROM QUOTATION_PAYMENT q WHERE q.num = ?) AS new_row
+     ON DUPLICATE KEY UPDATE supply = new_row.supply, tax_amount = new_row.tax_amount, line_sum = new_row.line_sum, updated_at = new_row.updated_at,
+       pay_money = new_row.pay_money, tax = new_row.tax`,
+    [num, supply, taxAmount, lineSum, nowKst(), num],
     db,
   );
 }
@@ -598,6 +607,9 @@ export const frozenPayOf = (f: FrozenCalc | undefined, execSum: number | null | 
 
 /** 페이먼트를 다시 저장하면 그때부터는 지금 식으로 계산한다 */
 export const dropFrozenCalc = (num: number, db: Db = pool()) => exec("DELETE FROM app_payment_calc WHERE pay_num = ?", [num], db);
+
+/** 페이먼트에 실제로 적힌 세금 구분 이름들 (세금 구분 설정을 바꿀 때 계산이 달라지는 이름이 있는지 가린다. K3-08) */
+export const paymentTaxNames = async (db: Db = pool()) => (await rows<{ tax: string | null }>("SELECT DISTINCT tax FROM QUOTATION_PAYMENT", [], db)).map((r) => r.tax);
 
 /**
  * 세금 구분의 계산(방식·식)을 바꾸기 직전에 부른다: 모든 페이먼트의 「실행가 기준 지급 금액」을 바꾸기 전 식으로 적어 둔다.

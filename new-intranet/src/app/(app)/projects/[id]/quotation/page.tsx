@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { idOf, sp } from "@/lib/form";
 import { won } from "@/lib/money";
-import { lineStateOf, projectLocked } from "@/lib/rules";
+import { lineStateOf, lineTotals, projectLocked } from "@/lib/rules";
 import { linePayments } from "@/lib/repo/payments";
 import { LINE_SORT, listLines } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
@@ -37,7 +37,7 @@ export default async function QuotationPage(props: {
   // 줄 상태는 묶인 페이먼트까지 본다(lineStateOf: 상태 칸이 '페이먼트등록'으로 남은 옛 묶인 줄)
   const [lines, { c1, c2 }, payOf] = await Promise.all([listLines(p.pro_num, {}, sort), pickableCates(), linePayments(p.pro_num)]);
   const locked = projectLocked(p);
-  const sum = lines.reduce((s, l) => s + Number(l.quo_expect ?? 0), 0);
+  const sum = lineTotals(lines).expect;
   return (
     <>
       <div className="head">

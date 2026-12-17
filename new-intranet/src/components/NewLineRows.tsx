@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState, useTransition } from "react";
 import { fmtAmount } from "@/lib/money";
 import { useRouter, useSearchParams } from "next/navigation";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
-import { DIGITS, MINUS, onDigits, typed as n } from "./AmountFields";
+import { DIGITS, MINUS, onDigits, previewAmounts, typed as n } from "./AmountFields";
 import { AdjustRemark, Cates } from "./LineCells";
 import { NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
@@ -167,7 +167,7 @@ function NewRow({ form: f, pro, adjustOnly, trRef, onGone, children }: { form: s
     });
   };
 
-  const expect = n(v.price, true) * n(v.qty) * n(v.days);
+  const { expect, benefit } = previewAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.exe });
   const etc1 = v.c1 === ETC1;
   return (
     <tr ref={trRef} className="new-row">
@@ -191,7 +191,7 @@ function NewRow({ form: f, pro, adjustOnly, trRef, onGone, children }: { form: s
       <td className="few"><input className="cell n in" form={f} name="n_days" value={v.days} onChange={onDigits(set("days"))} {...DIGITS} aria-label="새 줄 일수" /></td>
       <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
       <td><input className="cell n in" form={f} name="n_execute" value={v.exe} onChange={onDigits(set("exe"), true)} {...MINUS} aria-label="새 줄 실행가" /></td>
-      <td><span className="cell n calc">{fmtAmount(expect - n(v.exe, true))}</span></td>
+      <td><span className="cell n calc">{fmtAmount(benefit)}</span></td>
       <td><input className="cell in" form={f} name="n_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label="새 줄 업체명" /></td>
       <td>
         <AdjustRemark form={f} prefix="n" label="새" remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}

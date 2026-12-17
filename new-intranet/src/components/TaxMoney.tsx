@@ -16,12 +16,11 @@ const PLAIN = amountInput(false);
  * 공급가·세액은 손으로 고칠 수 있고(app_payment_amount), 지급 금액은 늘 「공급가 ± 세액」으로 계산해 보여 주기만 한다.
  * 서버(payAmountProblem)가 그 셈이 맞지 않으면 저장을 막으므로, 지급 금액을 따로 고치게 두면 고쳐도 저장되지 않는 칸이 된다(G1-06).
  */
-export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있으면 계산값 대신 보여 준다) */ amount?: number; tax: string; pay: string | null; options: readonly string[]; rules: readonly TaxRule[] }) {
+export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있으면 계산값 대신 보여 준다) */ amount?: number; tax: string; /** 저장된 지급 금액. 서버가 저장 글자를 숫자로 읽어 넘긴다(없으면 null) */ pay: number | null; options: readonly string[]; rules: readonly TaxRule[] }) {
   const first = taxCalcBy(props.rules, props.tax, props.supply);
   // 실행가가 0인 줄은 「0」을 미리 채우지 않는다 (0이 적힌 채로는 「지급 금액을 적어 주세요」에 막혔다)
   const blank0 = (n: number) => (n === 0 ? "" : fmt(n));
-  const stored = props.pay !== null && props.pay.trim() !== "" ? num(tidy(props.pay.split(".")[0])) : NaN;
-  const savedPay = Number.isNaN(stored) ? null : stored;
+  const savedPay = props.pay;
   // 세액을 따로 저장하지 않은 옛 요청서는 저장된 지급 금액에서 세액을 거꾸로 낸다 (그래야 처음 화면의 지급 금액이 저장값과 같다)
   const firstAmount = props.amount ?? (savedPay !== null && first.kind !== "none" ? taxAmountOf(first.kind, props.supply, savedPay) : first.amount);
   const [supply, setSupply] = useState(blank0(props.supply));

@@ -1,5 +1,5 @@
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
-import { adjustStatusOf, cardLineSql, lineAmounts, lineStatusSql, lineUnpaidSql, quoNumHasSql } from "../rules";
+import { adjustStatusOf, cardLineSql, lineAmounts, lineStatusSql, lineSumSql, lineUnpaidSql, quoNumHasSql } from "../rules";
 import { resolveCategory } from "./masters";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
@@ -176,7 +176,7 @@ export async function setLineStatus(proNum: number, nums: number[], status: stri
 
 export async function lineSums(proNum: number) {
   const r = await one<{ expect: number; execute: number }>(
-    "SELECT COALESCE(SUM(quo_expect),0) expect, COALESCE(SUM(quo_execute),0) execute FROM QUOTATION_LINE WHERE pro_num = ?",
+    `SELECT ${lineSumSql("quo_expect")} expect, ${lineSumSql("quo_execute")} execute FROM QUOTATION_LINE WHERE pro_num = ?`,
     [proNum],
   );
   return { expect: Number(r?.expect ?? 0), execute: Number(r?.execute ?? 0) };

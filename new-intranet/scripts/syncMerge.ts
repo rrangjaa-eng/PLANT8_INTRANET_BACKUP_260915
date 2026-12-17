@@ -20,9 +20,9 @@
  */
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { ANY_CODE_SQL, fiveCode, planImportedCodes, withoutAnyCode, type ImportedRow } from "../src/lib/projectCode";
-import { NATIVE_ID_START, PAYMENT_TABLES } from "../src/lib/paymentTables";
+import { amountMatchSql, NATIVE_ID_START, PAYMENT_TABLES } from "../src/lib/paymentTables";
 import { awsSql, cafe24Sql, nativeSql } from "../src/lib/origin";
-import { nowKst } from "../src/lib/dates";
+import { nowKst, yearOfDateSql } from "../src/lib/dates";
 import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
 import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql, projectChildBlockSql, quoNumHasSql } from "../src/lib/rules";
@@ -590,8 +590,8 @@ async function noteGone(c: PoolConnection, live: string, stage: string) {
 async function importedRows(c: PoolConnection, from: string, where = "1"): Promise<ImportedRow[]> {
   const has = async (col: string) =>
     (await rowsOf(c, `SELECT 1 FROM information_schema.COLUMNS WHERE CONCAT('\`', TABLE_SCHEMA, '\`.\`', TABLE_NAME, '\`') = ? AND COLUMN_NAME = ?`, [from, col])).length > 0;
-  const y = (await has("project_edate")) ? "COALESCE(YEAR(x.project_edate), 0)" : "0";
-  const ry = (await has("project_appdate")) ? "COALESCE(YEAR(x.project_appdate), 0)" : "0";
+  const y = (await has("project_edate")) ? `COALESCE(${yearOfDateSql("x.project_edate")}, 0)` : "0";
+  const ry = (await has("project_appdate")) ? `COALESCE(${yearOfDateSql("x.project_appdate")}, 0)` : "0";
   const r = await rowsOf<{ pro_num: number; name: string | null; y: number; ry: number }>(c, `SELECT x.pro_num, x.project_name name, ${y} y, ${ry} ry FROM ${from} x WHERE ${where}`);
   return r.map((x) => ({ pro_num: Number(x.pro_num), name: x.name, year: Number(x.y), regYear: Number(x.ry) }));
 }
@@ -834,6 +834,11 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
      WHERE NOT (BINARY REPLACE(COALESCE(q.pay_account, ''), ' ', '')
        <=> BINARY LEFT(REPLACE(CONCAT(x.bank, x.account_no, x.holder), ' ', ''), CHAR_LENGTH(REPLACE(COALESCE(q.pay_account, ''), ' ', ''))))
        OR COALESCE(q.pay_account, '') = ''`,
+  );
+  // 확정한 공급가·세액은 그때의 지급 금액·세금 구분에 맞춘 값이다. 예전 인트라넷에서 지급 금액·세금 구분을 바꿔 들어오면 치운다(K2-06)
+  await run(
+    "app_payment_amount", "예전 인트라넷에서 지급 금액·세금 구분을 바꾼 요청의 확정 공급가·세액",
+    `DELETE x FROM ${t(live, "app_payment_amount")} x JOIN ${Q} q ON q.num = x.pay_num WHERE NOT ${amountMatchSql("x", "q")}`,
   );
   if (have.has("REPORT_CATEGORY1") && have.has("REPORT_CATEGORY2")) {
     await run("app_cate_off", "없어진 비용 분류의 사용 중지 표시", cateOffOrphanSql(live));

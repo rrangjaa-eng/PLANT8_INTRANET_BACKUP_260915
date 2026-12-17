@@ -3,7 +3,7 @@
  * 새 시스템은 버튼을 그릴 때와 서버에서 실행할 때 같은 함수를 쓴다.
  * 근거: Project.php list(), views/payment/index.php, Confirm_m.php, Payment_m.php, Card.php
  */
-import { toInt } from "./money";
+import { toInt, typedAmount } from "./money";
 import { canSeeProject, CEO_SUBTEAM, isAdminTeam, isCeo, isMgmt, requestLevel, roleOf, roleTeam, sameId, sameName, type Member } from "./roles";
 import { notYesSql, yes, yesSql } from "./flags";
 
@@ -11,14 +11,49 @@ import { notYesSql, yes, yesSql } from "./flags";
 
 export { toInt };
 
+/**
+ * 수량·일수 칸을 비웠을 때의 뜻: 1로 본다. 입력 칸 미리보기(AmountFields·LineCells·NewLineRows)와 서버 저장(lineActions)이 모두 이 함수로 읽는다.
+ * (예전엔 미리보기는 0원, 새 줄 저장은 1, 표에서 고친 줄 저장은 0으로 서로 달랐다. 2026-12-17 K3-13)
+ */
+export const countInput = (v: unknown): unknown => (v === null || v === undefined || String(v).trim() === "" ? "1" : v);
+
+/**
+ * 줄 금액 계산 한 곳: 견적가 = 단가 × 수량 × 일수, 매출이익 = 견적가 − 실행가. 수량·일수가 비었으면 1(countInput).
+ * 저장(repo/lines·cards)·미리보기·복사가 모두 이것을 쓴다. SQL 에서 견적가를 계산할 때는 짝 lineExpectSql.
+ */
 export function lineAmounts(input: { price: unknown; qty: unknown; days: unknown; execute?: unknown }) {
   const price = toInt(input.price);
-  const qty = toInt(input.qty);
-  const days = toInt(input.days);
+  const qty = toInt(countInput(input.qty));
+  const days = toInt(countInput(input.days));
   const expect = price * qty * days;
   const execute = toInt(input.execute ?? 0);
   return { price, qty, days, expect, execute, benefit: expect - execute };
 }
+/** 미리보기 칸 하나: 빈칸은 그대로(countInput 이 1로 본다), 읽을 수 없는 글자는 0 (저장은 서버가 막는다) */
+const previewCell = (s: string, neg = false) => (s.trim() === "" ? "" : typedAmount(s, neg) || 0);
+/**
+ * 입력 칸 미리보기(AmountFields·LineCells·NewLineRows): 견적가·차익. 계산은 서버 저장과 같은 lineAmounts 하나(수량·일수를 비우면 1로 본다, K3-13).
+ * 단가·실행가는 마이너스를 받는다. 시험: tests/money-pairs.test.ts
+ */
+export const previewAmounts = (v: { price: string; qty: string; days: string; execute?: string }) =>
+  lineAmounts({ price: previewCell(v.price, true), qty: previewCell(v.qty), days: previewCell(v.days), execute: previewCell(v.execute ?? "", true) });
+/** lineAmounts 견적가의 SQL 짝 (a: 표 별칭과 점). 저장된 줄에서 견적가를 다시 계산할 때(프로젝트 복사) 쓴다 */
+export const lineExpectSql = (a = "") => `(COALESCE(${a}quo_price, 0) * COALESCE(${a}quo_soo, 1) * COALESCE(${a}quo_day, 1))`;
+
+/**
+ * 줄들의 견적가·실행가 합계와 매출이익 (화면 합계·요청서·미리보기가 쓴다). 저장 칸을 숫자로 읽는 규칙은 toInt 하나.
+ * SQL 에서 합계를 낼 때는 짝 lineSumSql. 두 벌은 tests/money-pairs.test.ts 가 DB의 모든 프로젝트에서 맞춰 본다.
+ */
+export function lineTotals(lines: readonly { quo_expect?: unknown; quo_execute?: unknown }[]) {
+  let expect = 0, execute = 0;
+  for (const l of lines) {
+    expect += toInt(l.quo_expect ?? 0);
+    execute += toInt(l.quo_execute ?? 0);
+  }
+  return { expect, execute, benefit: expect - execute };
+}
+/** lineTotals 의 SQL 짝: 견적가(quo_expect)·실행가(quo_execute) 합계. a: 표 별칭과 점 */
+export const lineSumSql = (col: "quo_expect" | "quo_execute", a = "") => `COALESCE(SUM(${a}${col}), 0)`;
 
 /**
  * 줄의 매출이익: 견적가 − 실행가. 줄 칸·합계·완료보고서가 모두 이 값을 쓴다.
