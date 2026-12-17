@@ -42,19 +42,32 @@ fi
 echo "웹이 웹 전용 계정으로 돕니다: $URL"
 
 step "4/5 기본 계정 권한 떼기·자동 배포 계정 맞추기"
-RUN_SA="$(run_default_sa)"
-for ROLE in roles/secretmanager.secretAccessor roles/cloudsql.client; do
-  if gcloud projects get-iam-policy "$PROJECT_ID" --flatten="bindings[].members" --filter="bindings.role=$ROLE AND bindings.members=serviceAccount:$RUN_SA" --format="value(bindings.role)" | grep -q .; then
-    gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$RUN_SA" --role="$ROLE" --all >/dev/null
-  fi
-done
-LEFT="$(gcloud projects get-iam-policy "$PROJECT_ID" --flatten="bindings[].members" --filter="bindings.members=serviceAccount:$RUN_SA" --format="value(bindings.role)" | grep -E 'secretmanager|cloudsql|roles/editor|roles/owner' || true)"
-[ -z "$LEFT" ] || { echo "기본 계정에 아직 비밀·DB 권한이 남아 있습니다: $LEFT  (프로젝트 소유자 계정으로 다시 실행하거나 콘솔 IAM에서 떼 주세요)"; exit 1; }
-echo "기본 계정에 비밀·DB 권한 없음 확인"
+# 자동 배포 계정부터 맞춘다(DB 설정 읽기·웹 계정 쓰기). 아래 기본 계정 점검에서 멈춰도 다음 자동 배포는 돌 수 있게
 if gexists gcloud iam service-accounts describe "$DEPLOY_SA"; then
   bash "$HERE/setup-github-deploy.sh" "$PROJECT_ID"
 else
   echo "자동 배포 계정이 없어 건너뜁니다."
+fi
+RUN_SA="$(run_default_sa)"
+roles_of_run_sa() {
+  # 결과를 먼저 변수에 받는다(pipefail에서 grep -q가 일찍 끝나며 앞 명령이 실패로 잡히는 것 방지)
+  local all
+  all="$(gcloud projects get-iam-policy "$PROJECT_ID" --flatten="bindings[].members" --filter="bindings.members=serviceAccount:$RUN_SA" --format="value(bindings.role)")"
+  printf '%s\n' "$all"
+}
+NOW_ROLES="$(roles_of_run_sa)"
+for ROLE in roles/secretmanager.secretAccessor roles/cloudsql.client; do
+  if printf '%s\n' "$NOW_ROLES" | grep -qx "$ROLE"; then
+    gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$RUN_SA" --role="$ROLE" --all >/dev/null
+  fi
+done
+LEFT="$(roles_of_run_sa | grep -E 'secretmanager|cloudsql|roles/editor|roles/owner' || true)"
+if [ -n "$LEFT" ]; then
+  # 웹은 이제 이 계정으로 돌지 않고 자동 배포 계정도 이 계정을 쓸 수 없다. 남은 넓은 권한은 손 배포 빌드에만 닿는다 → 멈추지 않고 알린다
+  echo "참고: 프로젝트 기본 계정($RUN_SA)에 넓은 권한이 남아 있습니다: $(echo $LEFT)"
+  echo "  웹·자동 배포는 이 계정을 쓰지 않아 당장 문제는 없습니다. 떼려면 콘솔 → IAM 및 관리자 → IAM 에서 이 계정 줄의 연필 → 해당 역할 삭제."
+else
+  echo "기본 계정에 비밀·DB 권한 없음 확인"
 fi
 
 step "5/5 경보"

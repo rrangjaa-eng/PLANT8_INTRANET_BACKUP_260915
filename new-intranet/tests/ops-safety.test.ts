@@ -102,3 +102,50 @@ describe("경보 정의 (다른 분야 O-01)", () => {
     }
   });
 });
+
+const PROJECT = /^PROJECT_ID=(.+)$/m.exec(read("deploy/config.env"))![1].trim();
+/** 가짜 gcloud(부른 인자를 log 에 적고 늘 성공)로 되살리기 스크립트를 돌린다 */
+function runRestore(args: string[], answer = "", failOn = "") {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "restore-"));
+  const log = path.join(dir, "log");
+  const fail = failOn ? `case "$*" in *"${failOn}"*) echo 실패 >&2; exit 1;; esac\n` : "";
+  fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash\necho "$*" >> "${log}"\n${fail}echo op-1\n`, { mode: 0o755 });
+  const r = spawnSync("bash", [path.join(root, "deploy/restore-db.sh"), PROJECT, ...args], {
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, input: answer, encoding: "utf8",
+  });
+  return { ...r, calls: fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "" };
+}
+
+describe("DB 되살리기 스크립트 (다른 분야 B-02)", () => {
+  it("한국 시간을 UTC로 바르게 바꿔 복제한다(9시간 앞)", () => {
+    const r = runRestore(["--practice", "2026-12-20 15:00"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("2026-12-20T06:00:00Z");
+    expect(r.calls).toMatch(/sql instances clone \S+ \S+-at-12201500-r\d{8} --point-in-time=2026-12-20T06:00:00Z --async/);
+  });
+  it("오래 걸리는 작업은 끝까지 기다린다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n");
+    expect(r.status, r.stderr).toBe(0);
+    const waits = r.calls.split("\n").filter((l) => l.startsWith("sql operations wait")).length;
+    expect(waits).toBe(5); // 복제·내보내기·백업·DB 만들기·들여오기
+  });
+  it("운영 DB는 비운 뒤 들여오고, 끝나면 자동 가져오기를 다시 켜고 버킷 권한을 뗀다", () => {
+    const c = runRestore(["2026-12-20 15:00"], "되살리기\n").calls;
+    const i = (s: string) => c.indexOf(s);
+    expect(i("scheduler jobs pause")).toBeGreaterThan(-1);
+    expect(i("sql databases delete")).toBeLessThan(i("sql databases create"));
+    expect(i("sql databases create")).toBeLessThan(i("sql import sql"));
+    expect(i("scheduler jobs resume")).toBeGreaterThan(i("sql import sql"));
+    expect(c).toContain("remove-iam-policy-binding");
+  });
+  it("들여오기가 실패해도 자동 가져오기를 다시 켜고 실패로 끝난다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "sql import sql");
+    expect(r.status).not.toBe(0);
+    expect(r.calls).toContain("scheduler jobs resume");
+  });
+  it("확인 글자를 안 적으면 아무것도 바꾸지 않는다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "아니\n");
+    expect(r.status).toBe(1);
+    expect(r.calls).not.toMatch(/clone|import|databases delete/);
+  });
+});
