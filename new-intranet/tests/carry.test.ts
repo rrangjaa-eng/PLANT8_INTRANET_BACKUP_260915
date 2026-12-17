@@ -66,46 +66,46 @@ describe("회계 원장 대조표 한 줄", () => {
 
   it("회계 원장 칸이 비면 차이도 비고, 같으면 이유가 없다", () => {
     const inv = [{ money: "100,000,000", date: "2026-03-02" }];
-    const a = ledgerCalc({ ...base, invoices: inv, invoiceTotal: 100000000, sales: null, cost: null });
+    const a = ledgerCalc({ ...base, invoices: inv, sales: null, cost: null });
     expect([a.sysSales, a.sysCost, a.salesDiff, a.costDiff, a.reasons.length]).toEqual([100000000, 60000000, null, null, 0]);
-    const b = ledgerCalc({ ...base, invoices: inv, invoiceTotal: 100000000, sales: 100000000, cost: 58000000 });
+    const b = ledgerCalc({ ...base, invoices: inv, sales: 100000000, cost: 58000000 });
     expect([b.salesDiff, b.costDiff, b.reasons.length]).toEqual([0, -2000000, 0]);
   });
 
   it("[26003] 꼴: 올해 프로젝트인데 일부를 작년에 먼저 발행 → 「작년 선발행」으로 다 설명된다", () => {
     const inv = [{ money: "12,210,000", date: "2025-12-24" }, { money: "20,000,000", date: "2026-02-10" }];
-    const c = ledgerCalc({ ...base, invoices: inv, invoiceTotal: 32210000, sales: 20000000, cost: null });
+    const c = ledgerCalc({ ...base, invoices: inv, sales: 20000000, cost: null });
     expect(c.salesDiff).toBe(-12210000);
     expect(c.reasons).toEqual([{ label: "작년 선발행", detail: "2025.12.24 12,210,000" }]);
   });
 
   it("[089] 꼴: 작년 프로젝트의 계산서를 올해 발행 → 시스템 0, 「작년 행사, 올해 발행」", () => {
     const inv = [{ money: "8,800,000", date: "2026-01-15" }];
-    const c = ledgerCalc({ ...base, projYear: 2025, eventYear: 2025, invoices: inv, invoiceTotal: 8800000, sales: 8800000, cost: null });
+    const c = ledgerCalc({ ...base, projYear: 2025, eventYear: 2025, invoices: inv, sales: 8800000, cost: null });
     expect([c.own, c.sysSales, c.sysCost, c.salesDiff]).toEqual([false, 0, 0, 8800000]);
     expect(c.reasons).toEqual([{ label: "작년 행사, 올해 발행", detail: "2026.01.15 8,800,000" }]);
   });
 
   it("이월된 프로젝트(2026 행사 → 2027): 2026 대조표에서는 「이월한 프로젝트, 올해 발행(선수금)」, 2027 대조표에서는 선수금만큼 차이", () => {
     const inv = [{ money: "70,000,000", date: "2026-12-20" }, { money: "30,000,000", date: "2027-02-10" }];
-    const y26 = ledgerCalc({ ...base, projYear: 2027, carried: true, invoices: inv, invoiceTotal: 100000000, sales: 70000000, cost: null });
+    const y26 = ledgerCalc({ ...base, projYear: 2027, carried: true, invoices: inv, sales: 70000000, cost: null });
     expect([y26.sysSales, y26.salesDiff]).toEqual([0, 70000000]);
     expect(y26.reasons).toEqual([{ label: "이월한 프로젝트, 올해 발행(선수금)", detail: "2026.12.20 70,000,000" }]);
     // 이월이 아니라 행사 자체가 내년인 프로젝트의 선발행
-    const pre = ledgerCalc({ ...base, projYear: 2027, eventYear: 2027, invoices: inv, invoiceTotal: 100000000, sales: 70000000, cost: null });
+    const pre = ledgerCalc({ ...base, projYear: 2027, eventYear: 2027, invoices: inv, sales: 70000000, cost: null });
     expect(pre.reasons[0].label).toBe("내년 행사, 올해 선발행");
     // 2027: 회계 원장이 선수금을 매출로 돌려 1억을 잡으면 차이 0
-    const same = ledgerCalc({ ...base, year: 2027, projYear: 2027, carried: true, invoices: inv, invoiceTotal: 100000000, sales: 100000000, cost: null });
+    const same = ledgerCalc({ ...base, year: 2027, projYear: 2027, carried: true, invoices: inv, sales: 100000000, cost: null });
     expect([same.sysSales, same.salesDiff, same.reasons.length]).toEqual([100000000, 0, 0]);
     // 2027: 회계 원장에 올해 발행분 3천만만 있으면 선수금 7천만이 설명 안 된 차이로 남는다
-    const part = ledgerCalc({ ...base, year: 2027, projYear: 2027, carried: true, invoices: inv, invoiceTotal: 100000000, sales: 30000000, cost: null });
+    const part = ledgerCalc({ ...base, year: 2027, projYear: 2027, carried: true, invoices: inv, sales: 30000000, cost: null });
     expect(part.salesDiff).toBe(-70000000);
     expect(part.reasons).toEqual([{ label: "이월 전 발행(선수금) 미반영", detail: "2026.12.20 70,000,000" }]);
   });
 
   it("합계 차이가 0이어도 발행 연도별로 맞지 않으면 이유를 보여 준다", () => {
     const inv = [{ money: "12,210,000", date: "2025-12-24" }, { money: "20,000,000", date: "2026-02-10" }];
-    const c = ledgerCalc({ ...base, invoices: inv, invoiceTotal: 32210000, sales: 32210000, cost: null });
+    const c = ledgerCalc({ ...base, invoices: inv, sales: 32210000, cost: null });
     expect(c.salesDiff).toBe(0);
     expect(c.reasons).toEqual([{ label: "작년 선발행", detail: "2025.12.24 12,210,000" }, { label: "설명 안 된 차이", detail: "+12,210,000" }]);
   });
@@ -117,9 +117,9 @@ describe("회계 원장 대조표 한 줄", () => {
   });
 
   it("다음 해 발행, 발행일 없음, 설명 안 된 차이", () => {
-    const next = ledgerCalc({ ...base, invoices: [{ money: "10,000,000", date: "2026-11-01" }, { money: "5,000,000", date: "2027-01-05" }], invoiceTotal: 15000000, sales: 10000000, cost: null });
+    const next = ledgerCalc({ ...base, invoices: [{ money: "10,000,000", date: "2026-11-01" }, { money: "5,000,000", date: "2027-01-05" }], sales: 10000000, cost: null });
     expect(next.reasons).toEqual([{ label: "다음 해 발행", detail: "2027.01.05 5,000,000" }]);
-    const odd = ledgerCalc({ ...base, invoices: [{ money: "10,000,000", date: "" }], invoiceTotal: 10000000, sales: 7000000, cost: null });
+    const odd = ledgerCalc({ ...base, invoices: [{ money: "10,000,000", date: "" }], sales: 7000000, cost: null });
     expect(odd.reasons.map((r) => r.label)).toEqual(["발행일 없음", "설명 안 된 차이"]);
     expect(odd.reasons[1].detail).toBe("−3,000,000");
   });
@@ -278,7 +278,7 @@ describe("두 기준 매출 합계", () => {
   const P = (pro_num: number, projYear: number | null, eventYear: number | null, inv: [string, string][], invoiceTotal?: number) => ({
     pro_num, name: `[${pro_num}] 시험`, projYear, eventYear,
     invoices: inv.map(([money, date]) => ({ money, date })),
-    invoiceTotal: invoiceTotal ?? inv.reduce((s, [m]) => s + leadingAmount(m), 0),
+    storedTotal: invoiceTotal ?? inv.reduce((s, [m]) => s + leadingAmount(m), 0),
   });
 
   it("행사일 기준은 그 해 프로젝트의 계산서 합계, 발행일 기준은 그 해에 발행한 계산서만. 차이는 묶음의 합과 같다", () => {
@@ -301,14 +301,17 @@ describe("두 기준 매출 합계", () => {
     expect([s.undated, s.rounding]).toEqual([0, 0]);
   });
 
-  it("발행일이 없는 계산서는 행사한 해에 발행한 것으로 보고 건수를 알린다. 저장된 합계와 줄 합이 다르면 그 차이를 알린다", () => {
+  it("발행일이 없는 계산서는 행사한 해에 발행한 것으로 보고 건수를 알린다. 저장된 합계와 줄 합이 다르면 그 차이를 알리되 매출은 줄로 센다(R-04)", () => {
     const s = salesByBasis(2026, [
       P(1, 2026, 2026, [["100", ""], ["5", "12월 말"]], 104), // 합계가 1 다르게 저장됨
       P(2, 2027, 2026, [["40", ""]]), // 이월된 프로젝트의 날짜 없는 계산서 = 행사한 2026년 발행
       P(3, 2026, 2025, [["7", ""]]), // 2025 행사가 2026으로 이월된 꼴: 2025년 발행으로 본다
     ]);
-    expect([s.event, s.issue, s.undated, s.rounding]).toEqual([111, 145, 4, 1]);
-    expect(s.gaps.reduce((a, g) => a + g.effect, 0) + s.rounding).toBe(s.issue - s.event);
+    // 행사일 기준도 발행일 기준과 같은 줄을 센다: 105 + 7 (저장된 합계 104 가 아니다)
+    expect([s.event, s.issue, s.undated, s.rounding]).toEqual([112, 145, 4, 1]);
+    expect(s.mismatches.map((m) => [m.pro_num, m.lines, m.total])).toEqual([[1, 105, 104]]);
+    // 두 기준의 차이는 차이 묶음만으로 다 설명된다 (합계 칸 차이가 끼어들지 않는다)
+    expect(s.gaps.reduce((a, g) => a + g.effect, 0)).toBe(s.issue - s.event);
   });
 
   it("조회: 그 해 프로젝트와 그 해에 발행한 다른 해 프로젝트만 가져오고, 계산서가 없는 프로젝트는 뺀다 (로컬 DB)", async (ctx) => {

@@ -30,7 +30,6 @@ const calcOf = (r: LedgerRow, year: number): LedgerCalc =>
     eventYear: baseYearOf(r.project_edate, r.project_name),
     carried: r.carry_year !== null,
     invoices: invoiceItems(r),
-    invoiceTotal: Number(r.invoice_price ?? 0),
     execute: Number(r.execute_total ?? 0),
     sales: r.sales === null ? null : Number(r.sales),
     cost: r.cost === null ? null : Number(r.cost),
@@ -223,7 +222,8 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
     projYear: r.proj_year === null ? null : Number(r.proj_year),
     eventYear: baseYearOf(r.project_edate, r.project_name),
     invoices: invoiceItems(r),
-    invoiceTotal: Number(r.invoice_price ?? 0),
+    // 예전 인트라넷이 적은 합계 칸 (매출엔 쓰지 않고 줄과 다른지만 본다)
+    storedTotal: Number(r.invoice_price ?? 0),
   })));
   const basisDiff = basis.issue - basis.event;
   return (
@@ -247,15 +247,15 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
         {(basis.undated > 0 || basis.mismatches.length > 0) && (
           <p className="muted">
             {basis.undated > 0 && `발행일이 없는 계산서 ${basis.undated.toLocaleString()}건은 행사한 해에 발행한 것으로 계산했습니다. `}
-            {basis.mismatches.length > 0 && `계산서 줄 금액의 합이 저장된 계산서 합계와 다른 프로젝트가 ${basis.mismatches.length.toLocaleString()}건 있습니다${basis.rounding !== 0 ? ` (모두 더해 ${signedAmount(basis.rounding)})` : " (서로 상쇄되어 합은 같음)"}.`}
+            {basis.mismatches.length > 0 && `매출은 계산서 줄 금액으로 셉니다. 예전 인트라넷이 적은 계산서 합계가 줄 금액의 합과 다른 프로젝트가 ${basis.mismatches.length.toLocaleString()}건 있습니다${basis.rounding !== 0 ? ` (모두 더해 ${signedAmount(basis.rounding)})` : " (서로 상쇄되어 합은 같음)"}.`}
           </p>
         )}
         {basis.mismatches.length > 0 && (
           <details className="basis-mismatch">
-            <summary>계산서 합계가 맞지 않는 프로젝트 {basis.mismatches.length.toLocaleString()}건 보기</summary>
+            <summary>예전 합계 칸이 줄과 다른 프로젝트 {basis.mismatches.length.toLocaleString()}건 보기</summary>
             <div className="tbl-wrap">
               <table>
-                <thead><tr><th>번호</th><th>행사명</th><th>계산서 줄 금액의 합</th><th>저장된 계산서 합계</th><th>차이</th></tr></thead>
+                <thead><tr><th>번호</th><th>행사명</th><th>계산서 줄 금액의 합</th><th>예전 인트라넷 합계 칸</th><th>차이</th></tr></thead>
                 <tbody>
                   {basis.mismatches.map((m) => (
                     <tr key={m.pro_num}>
@@ -268,7 +268,7 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
                 </tbody>
               </table>
             </div>
-            <p className="muted">프로젝트 수정 화면에서 계산서 줄을 확인하고 저장하면 합계가 다시 맞춰집니다.</p>
+            <p className="muted">목록·대조표·두 기준 매출은 모두 줄 금액의 합을 씁니다. 프로젝트 수정 화면에서 계산서 줄을 확인하고 저장하면 합계 칸도 줄에 맞춰집니다.</p>
           </details>
         )}
       </section>
