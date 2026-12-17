@@ -9,7 +9,7 @@ import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { groupPickProblem, isOpenLine, isRejectAction, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
+import { groupPickProblem, isOpenLine, linkedExecSum, isRejectAction, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, requestAmounts } from "@/lib/payAmount";
@@ -100,7 +100,10 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const editable = paymentEditable(existing ?? null) && mine;
   const requestable = editable && (!existing || paymentRequestable(existing));
   const sumExpect = lines.reduce((s, l) => s + Number(l.quo_expect ?? 0), 0);
+  // sumExec: 화면 표에 보이는 줄의 합계. linked: 묶인 줄 전부의 합계(지워진 줄이 있으면 null, rules.linkedExecSum — 목록과 같은 규칙).
+  // 저장한 금액과 견주는 것(다시 채우기·차이·적어 둔 금액·옛 세액)은 linked 로만 한다: 남은 줄로 견주면 금액이 틀려 보인다 (K3-10)
   const sumExec = execSum(lines);
+  const linked = existing ? linkedExecSum(existing, lines) : sumExec;
   const v = {
     pay_money: existing?.pay_money ?? (sumExec ? String(sumExec) : ""),
     tax: "",
@@ -131,19 +134,19 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const due = existing ? await dueOf(existing.num) : "";
   const adminTeam = isAdminTeam(me);
   // 세금 식을 바꾸기 전에 올린 페이먼트는 그때 식으로 적어 둔 금액과 견준다 (줄의 실행가가 그대로일 때만)
-  const frozenPay = existing ? frozenPayOf((await frozenCalcs([existing.num])).get(existing.num), sumExec) : null;
-  const expectedPay = frozenPay ?? taxCalcBy(taxRules, existing?.tax, sumExec).pay;
+  const frozenPay = existing ? frozenPayOf((await frozenCalcs([existing.num])).get(existing.num), linked) : null;
+  const expectedPay = frozenPay ?? taxCalcBy(taxRules, existing?.tax, linked ?? sumExec).pay;
   // 저장할 때 확정한 공급가·세액이 있으면 화면과 인쇄본이 그 값을 쓴다
   const fixed = existing ? await paymentAmount(existing.num) : undefined;
   const supply = fixed ? Number(fixed.supply) : sumExec;
   // 저장한 뒤에 줄의 실행가가 바뀌었으면, 고칠 수 있는 사람에게는 금액 칸을 새 실행가로 다시 계산해 채운다 (인쇄본은 저장된 금액 그대로)
-  const form = requestAmounts({ exists: !!existing, editable, payMoney: existing?.pay_money ?? null, fixed, sumExec, expectedPay });
+  const form = requestAmounts({ exists: !!existing, editable, payMoney: existing?.pay_money ?? null, fixed, sumExec: linked, expectedPay });
   // 옛 요청서(확정 값 없음)의 인쇄 세액은 세금 구분의 더하기·빼기 방향대로 공급가(실행가 합계)와 지급 금액에서 거꾸로 낸다 (두 금액이 모두 있을 때만)
   const printPay = existing ? toInt(existing.pay_money) : 0;
-  const oldTax = existing && !fixed && sumExec > 0 && printPay > 0 ? taxAmountOf(taxCalcBy(taxRules, existing.tax, 0).kind, sumExec, printPay) : 0;
+  const oldTax = existing && !fixed && linked !== null && linked > 0 && printPay > 0 ? taxAmountOf(taxCalcBy(taxRules, existing.tax, 0).kind, linked, printPay) : 0;
   const printTax = fixed ? (Number(fixed.tax_amount) ? won(Number(fixed.tax_amount)) : "") : oldTax ? won(oldTax) : "";
   // 저장된 지급 금액이 실행가(세금 포함)와 다르면 결재자가 알 수 있게 보여 준다 (표시만 하고 승인은 그대로 받는다)
-  const gap = existing && !form.refill && lines.length === lineNums.length ? payGap(taxRules, existing.tax, sumExec, existing.pay_money, frozenPay) : 0;
+  const gap = existing && !form.refill && linked !== null ? payGap(taxRules, existing.tax, linked, existing.pay_money, frozenPay) : 0;
   // 받을 계좌가 업체 등록 계좌와 다르면 결재자가 알 수 있게 크게 보여 준다 (표시만 하고 승인은 막지 않는다)
   const regCheck = existing && accountComplete(acc) ? await registeredAccountCheck(company, acc) : undefined;
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());

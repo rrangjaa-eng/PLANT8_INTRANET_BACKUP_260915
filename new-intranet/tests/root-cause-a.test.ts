@@ -257,6 +257,20 @@ describe("G4-14 가져온 뒤 정리는 화면과 같은 규칙 함수", () => {
       ]);
     }
   });
+  it("견적 줄 번호 목록(quo_num) 읽기: parseQuoNums 와 SQL 판(quoNumHasSql·firstQuoNumSql)이 같은 답 (K3-22)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { parseQuoNums, quoNumHasSql, firstQuoNumSql } = await import("@/lib/rules");
+    const lists = [null, "", "12", "12,13", "12, 13", " 12 ,13 ", "012,13", ",12", "12,,13", "12,\t13", "0,12", "x,12", "12abc,13", "-3,4", "+5,6",
+      "1 2,3", "12.5,7", "13,12,13", "\u00a012,14", "007", "99999999999,1"];
+    const nums = [1, 3, 4, 5, 6, 7, 12, 13, 14];
+    for (const l of lists) {
+      const got = await one<Record<string, number | null>>(
+        `SELECT ${firstQuoNumSql("x.q")} f, ${nums.map((n) => `${quoNumHasSql(String(n), "x.q")} h${n}`).join(", ")} FROM (SELECT ? q) x`, [l]);
+      const js = parseQuoNums(l);
+      expect(got!.f === null ? null : Number(got!.f), JSON.stringify(l)).toBe(js[0] ?? null);
+      for (const n of nums) expect(!!Number(got![`h${n}`]), `${JSON.stringify(l)} ${n}`).toBe(js.includes(n));
+    }
+  });
   it("이월이 풀리는 규칙: JS 판과 SQL 판이 같은 답", async (ctx) => {
     if (!up) return ctx.skip();
     const { carryReleased, carryReleasedSql } = await import("@/lib/carryRules");

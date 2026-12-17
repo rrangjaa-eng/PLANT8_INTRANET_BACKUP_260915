@@ -25,7 +25,7 @@ import { awsSql, cafe24Sql, nativeSql } from "../src/lib/origin";
 import { nowKst } from "../src/lib/dates";
 import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
-import { paymentDueKeptSql, projectRequestedSql } from "../src/lib/rules";
+import { parseQuoNums, paymentDueKeptSql, projectRequestedSql, quoNumHasSql } from "../src/lib/rules";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
 export { NATIVE_ID_START };
@@ -209,7 +209,7 @@ const alreadyNewSql = (u: string[], n = "n", l = "l") => u.map((k) => same(`${l}
 const bothSql = (table: string, u: string[], b = "b", n = "n", l = "l") =>
   `((${u.map((k) => changedSql(k, b, n)).join(" OR ")}) AND NOT (${untouchedSql(table, u, b, n, l)}) AND NOT (${alreadyNewSql(u, n, l)}))`;
 /** 쉼표로 이은 번호 목록(페이먼트의 quo_num)에 그 번호가 있는가 */
-const inList = (num: string, list: string) => `FIND_IN_SET(${num}, REPLACE(COALESCE(${list}, ''), ' ', '')) > 0`;
+const inList = (num: string, list: string) => quoNumHasSql(num, list); // 화면과 같은 읽기 규칙(rules.parseQuoNums 의 SQL 짝, K3-22)
 
 /**
  * 페이먼트 결재 ↔ 견적 줄 상태 덩어리(PAIRED_ORDER 머리말). 두 표가 모두 있고 지난 기준이 있을 때만.
@@ -700,7 +700,7 @@ async function markSameLine(c: PoolConnection, live: string, runAt: string): Pro
     `SELECT num, pro_num, quo_num, com_name FROM ${P} WHERE ${awsSql("QUOTATION_PAYMENT", "num", live)} AND COALESCE(quo_num, '') <> '' AND pro_num IN (${pros.map(() => "?").join(",")})`,
     pros,
   );
-  const lines = (s: string | null) => String(s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  const lines = (s: string | null) => parseQuoNums(s);
   const byLine = new Map<string, number>();
   for (const a of theirs) for (const k of lines(a.quo_num)) if (!byLine.has(`${a.pro_num}:${k}`)) byLine.set(`${a.pro_num}:${k}`, a.num);
   let n = 0;

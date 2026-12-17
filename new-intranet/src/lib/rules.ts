@@ -500,12 +500,48 @@ export function groupPickProblem(companies: readonly (string | null | undefined)
   return "";
 }
 
-/** 그룹 지급요청: "2160,2161,2163" → [2160,2161,2163] */
+/**
+ * 페이먼트에 묶인 견적 줄 번호(quo_num): "2160,2161,2163" → [2160,2161,2163] (2026-12-17 K3-22).
+ * 쉼표 사이 앞뒤 공백은 무시하고, 숫자만인 조각(앞 0 허용, 0 제외)만 번호로 본다. 같은 번호는 한 번만.
+ * SQL 판은 quoNumHasSql(그 번호가 있나)·firstQuoNumSql(첫 번호). 화면·목록·가져오기가 모두 이 규칙으로 읽는다.
+ */
 export function parseQuoNums(v: string | null | undefined): number[] {
-  return String(v ?? "")
-    .split(",")
-    .map((x) => parseInt(x.trim(), 10))
-    .filter((n) => Number.isFinite(n) && n > 0);
+  const out: number[] = [];
+  for (const x of String(v ?? "").split(",")) {
+    const t = x.trim();
+    if (!/^[0-9]+$/.test(t)) continue;
+    const n = Number(t);
+    if (n > 0 && !out.includes(n)) out.push(n);
+  }
+  return out;
+}
+/** quo_num 을 ",12,13," 꼴로 (쉼표 둘레 공백을 빼고 조각 앞 0 을 뗀다). 아래 두 SQL 판만 쓴다 */
+const quoCanonSql = (col: string) =>
+  `REGEXP_REPLACE(CONCAT(',', REGEXP_REPLACE(REGEXP_REPLACE(COALESCE(${col}, ''), '\\\\s*,\\\\s*', ','), '^\\\\s+|\\\\s+$', ''), ','), ',0+(?=[0-9])', ',')`;
+/** parseQuoNums(col) 에 번호(num: SQL 식, 양의 정수)가 있는가 */
+export const quoNumHasSql = (num: string, col: string) => `(LOCATE(CONCAT(',', ${num}, ','), ${quoCanonSql(col)}) > 0)`;
+/** parseQuoNums(col)[0] (없으면 NULL) */
+export const firstQuoNumSql = (col: string) => `CAST(SUBSTRING(REGEXP_SUBSTR(${quoCanonSql(col)}, ',[1-9][0-9]*(?=,)'), 2) AS UNSIGNED)`;
+
+/**
+ * 페이먼트에 묶인 줄의 지금 실행가 합계 (2026-12-17 K3-10). 목록·요청서 화면·세금 식 바꾸기 전 적어 두기가 모두 이것을 쓴다.
+ * 묶인 번호(parseQuoNums) 가운데 하나라도 그 프로젝트 줄로 찾지 못하면(지워짐) null: 남은 줄로 합계를 내면 금액이 달라 보인다.
+ */
+export function linkedExecSum(
+  p: { pro_num: number | string | null; quo_num: string | null },
+  lines: Iterable<{ num: number | string; pro_num: number | string | null; quo_execute: number | string | null }>,
+): number | null {
+  const nums = parseQuoNums(p.quo_num);
+  if (!nums.length) return null;
+  const byNum = new Map<number, number>();
+  for (const l of lines) if (Number(l.pro_num) === Number(p.pro_num)) byNum.set(Number(l.num), Number(l.quo_execute ?? 0));
+  let sum = 0;
+  for (const n of nums) {
+    const v = byNum.get(n);
+    if (v === undefined) return null;
+    sum += v;
+  }
+  return sum;
 }
 
 /* ───────── 법인카드 ───────── */

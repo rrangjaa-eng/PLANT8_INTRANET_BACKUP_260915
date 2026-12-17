@@ -199,6 +199,22 @@ describe("세금 식을 바꾸기 전 금액 적어 두기 (로컬 DB, S-02)", (
     await dropFrozenCalc(pay);
     expect((await frozenCalcs([pay])).get(pay)).toBeUndefined();
   });
+  it("묶인 줄이 하나라도 지워진 페이먼트: 목록 합계 없음·적어 두기 안 함 (K3-10, 목록과 같은 규칙)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { listPayments } = await import("@/lib/repo/payments");
+    const pro = await newProject(`${TAG} 지운 줄`, "2026.05.01");
+    const a = await newLine(pro, 300_000);
+    const b = await newLine(pro, 700_000);
+    // 같은 번호가 두 번 적힌 옛 자료도 한 번만 더한다
+    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, tax, pay_wirteid) VALUES (?, ?, ?, '1000000', '사업', ?)", [pro, `${a}, ${b},${a}`, TAG, admin.neo_id])).insertId;
+    made.pays.push(pay);
+    const sumOf = async () => (await listPayments({ gyear: "all", search: String(pay) }, admin, 0, 1000)).list.find((p) => p.num === pay)?.exec_sum;
+    expect(await sumOf()).toBe(1_000_000);
+    await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [b]);
+    expect(await sumOf()).toBeNull();
+    await freezePayCalcs([{ name: "사업", mode: "pay", formula: "공급가 * 0.967" }]);
+    expect((await frozenCalcs([pay])).get(pay)).toBeUndefined();
+  });
   it("설정 저장과 한 트랜잭션: 설정 저장이 실패하면 적어 둔 금액도 남지 않는다 (G6-01)", async (ctx) => {
     if (!up) return ctx.skip();
     const pro = await newProject(`${TAG} 세금2`, "2026.05.01");
