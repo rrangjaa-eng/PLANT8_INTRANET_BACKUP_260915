@@ -4,15 +4,15 @@ import { idOf, qs, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
+import { getSettings } from "@/lib/settings";
 import { removePartner, savePartner } from "./actions";
 import { DelButton } from "@/components/DelButton";
 import { partnerAccounts, syncPartnerAccounts } from "@/lib/repo/accounts";
 import { BANK_NAMES } from "@/lib/bankAccount";
 
-const PER = 30;
-
 export default async function PartnersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = sp(await searchParams);
+  const PER = (await getSettings()).perPartners;
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
   await syncPartnerAccounts(); // 옛 자료·자동 가져오기로 바뀐 업체 계좌를 은행·계좌번호·예금주로 나눠 둔다
   const [list, total] = await Promise.all([listPartners(q.q ?? "", (page - 1) * PER, PER), countPartners(q.q ?? "")]);

@@ -135,7 +135,51 @@ export const CATE2_NONE = 1000;
 
 export const listCate1 = () => rows<Cate1>("SELECT cate_num, cate_title FROM REPORT_CATEGORY1 ORDER BY cate_num ASC");
 export const listCate2 = () =>
-  rows<Cate2>("SELECT NUM, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN FROM REPORT_CATEGORY2 ORDER BY CAST(CATE_NUM AS UNSIGNED), NUM");
+  // 옛 화면처럼 소분류는 순서 값(SUBCATE_ALIGN) 차례로 보인다
+  rows<Cate2>("SELECT NUM, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN FROM REPORT_CATEGORY2 ORDER BY CAST(CATE_NUM AS UNSIGNED), SUBCATE_ALIGN, NUM");
+
+/* ───── 비용 분류 관리 (시스템 설정 → 비용 분류) ─────
+ * 옛 인트라넷에는 관리 화면이 없어 DB에 직접 넣었다. 견적 줄·법인카드 내역에는 분류 이름이 복사되어 있어
+ * 이름을 바꿔도 지난 자료는 그대로다. 쓰인 분류는 지우지 못하게 한다(검색·집계가 번호로 묶인다). */
+
+/** 분류 번호별 쓰인 횟수 (견적 줄 + 법인카드 내역) */
+export async function categoryUsage(): Promise<{ c1: Map<number, number>; c2: Map<number, number> }> {
+  const c1 = new Map<number, number>();
+  const c2 = new Map<number, number>();
+  for (const t of ["QUOTATION_LINE", "CARD_USED"]) {
+    for (const r of await rows<{ k: number | null; n: number }>(`SELECT cate1_num k, COUNT(*) n FROM ${t} GROUP BY cate1_num`))
+      if (r.k != null) c1.set(Number(r.k), (c1.get(Number(r.k)) ?? 0) + Number(r.n));
+    for (const r of await rows<{ k: number | null; n: number }>(`SELECT cate2_num k, COUNT(*) n FROM ${t} GROUP BY cate2_num`))
+      if (r.k != null) c2.set(Number(r.k), (c2.get(Number(r.k)) ?? 0) + Number(r.n));
+  }
+  return { c1, c2 };
+}
+export const getCate1 = (num: number) => one<Cate1>("SELECT cate_num, cate_title FROM REPORT_CATEGORY1 WHERE cate_num = ?", [num]);
+export const getCate2 = (num: number) => one<Cate2>("SELECT NUM, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN FROM REPORT_CATEGORY2 WHERE NUM = ?", [num]);
+export const cate1ByTitle = (title: string) => one<Cate1>("SELECT cate_num, cate_title FROM REPORT_CATEGORY1 WHERE cate_title = ? LIMIT 1", [title]);
+export const insertCate1 = (title: string) => exec("INSERT INTO REPORT_CATEGORY1 (cate_title) VALUES (?)", [title]);
+/** 대분류 이름을 바꾸면 소분류 표에 복사돼 있는 대분류 이름도 같이 바꾼다 */
+export const renameCate1 = (num: number, title: string) =>
+  tx(async (c) => {
+    await exec("UPDATE REPORT_CATEGORY1 SET cate_title = ? WHERE cate_num = ?", [title, num], c);
+    await exec("UPDATE REPORT_CATEGORY2 SET CATE_TIT = ? WHERE CATE_NUM = ?", [title, String(num)], c);
+  });
+export const cate2CountOf = async (cate1: number) =>
+  Number((await one<{ n: number }>("SELECT COUNT(*) n FROM REPORT_CATEGORY2 WHERE CATE_NUM = ?", [String(cate1)]))?.n ?? 0);
+export const deleteCate1 = (num: number) => exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_num = ?", [num]);
+export const insertCate2 = (c1: Cate1, title: string, align: number) =>
+  exec("INSERT INTO REPORT_CATEGORY2 (CATE_TIT, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN, CATE_DIVISION) VALUES (?, ?, ?, ?, 'other')", [
+    c1.cate_title, String(c1.cate_num), title, align,
+  ]);
+export const updateCate2 = (num: number, title: string, align: number) =>
+  exec("UPDATE REPORT_CATEGORY2 SET SUBCATE_TIT = ?, SUBCATE_ALIGN = ? WHERE NUM = ?", [title, align, num]);
+export const deleteCate2 = (num: number) => exec("DELETE FROM REPORT_CATEGORY2 WHERE NUM = ?", [num]);
+export async function usageOfCate(level: 1 | 2, num: number): Promise<number> {
+  const col = level === 1 ? "cate1_num" : "cate2_num";
+  let n = 0;
+  for (const t of ["QUOTATION_LINE", "CARD_USED"]) n += Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM ${t} WHERE ${col} = ?`, [num]))?.n ?? 0);
+  return n;
+}
 
 /** 줄에 복사해 둘 분류 이름 (옛 insert_quotation_line 규칙) */
 export async function resolveCategory(cate1: number, cate2: number, cate1Text: string, cate2Text: string) {

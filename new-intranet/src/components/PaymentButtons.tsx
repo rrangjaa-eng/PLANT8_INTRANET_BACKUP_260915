@@ -4,6 +4,7 @@ import type { Payment } from "@/lib/repo/payments";
 import { ConfirmButton } from "./Confirm";
 import { decidePayment, removePayment } from "@/app/(app)/payments/actions";
 import { DelButton } from "./DelButton";
+import { ReasonPick } from "./ReasonPick";
 
 const LABEL: Record<PaymentAction, string> = {
   leaderApprove: "팀장 승인",
@@ -20,8 +21,8 @@ const SHORT: Record<PaymentAction, string> = {
 };
 const REJECT: PaymentAction[] = ["leaderReject", "adminReject", "ceoReset"];
 
-/** 지급요청 결재 버튼. 반려는 사유 입력칸을 펼쳐 적어야 보낼 수 있다. */
-export function PaymentButtons({ me, p, back, only, compact }: { me: Member; p: Payment; back: string; only?: PaymentAction[]; compact?: boolean }) {
+/** 지급요청 결재 버튼. 반려는 사유 칸을 펼쳐, 시스템 설정에 등록된 사유(reasons)에서 골라야 보낼 수 있다. */
+export function PaymentButtons({ me, p, back, only, compact, reasons }: { me: Member; p: Payment; back: string; only?: PaymentAction[]; compact?: boolean; reasons: readonly string[] }) {
   const acts = paymentActions(me, p).filter((a) => !only || only.includes(a));
   if (!acts.length) return null;
   const name = (a: PaymentAction) => (compact ? SHORT[a] : LABEL[a]);
@@ -42,7 +43,7 @@ export function PaymentButtons({ me, p, back, only, compact }: { me: Member; p: 
               <input type="hidden" name="num" value={p.num} />
               <input type="hidden" name="action" value={a} />
               <input type="hidden" name="back" value={back} />
-              <label>반려 사유<textarea name="reason" required maxLength={1000} rows={2} /></label>
+              <ReasonPick name="reason_pick" textName="reason" options={reasons} required label="반려 사유" textLabel="사유 직접 입력" maxLength={1000} />
               <button className="btn small danger" type="submit">{LABEL[a]} 보내기</button>
             </form>
           </details>

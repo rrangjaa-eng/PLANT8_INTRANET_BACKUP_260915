@@ -51,6 +51,15 @@ export async function activeSubteams(): Promise<string[]> {
   return list.map((x) => x.t.trim());
 }
 
+/** 팀별 직원 수 (로그인이 막힌 직원 포함): 시스템 설정에서 직원이 있는 팀을 빼지 못하게 할 때 */
+export async function memberCountBySubteam(): Promise<Map<string, number>> {
+  const list = await rows<{ t: string | null; r: string | null }>("SELECT neo_subteam t, neo_manager r FROM fone_member");
+  const m = new Map<string, number>();
+  for (const x of list)
+    for (const k of new Set([(x.t ?? "").trim(), (x.r ?? "").trim()])) if (k) m.set(k, (m.get(k) ?? 0) + 1);
+  return m;
+}
+
 /** 로그인할 수 있는 경영관리 계정 수 (마지막 한 명이 스스로를 막지 않게) */
 export async function activeMgmtCount(exceptNo = 0): Promise<number> {
   const r = await one<{ n: number }>(
@@ -143,4 +152,13 @@ export async function deleteMember(no: number) {
 
 export async function updateProfile(no: number, name: string) {
   await exec("UPDATE fone_member SET neo_name = ? WHERE neo_no = ?", [name, no]);
+}
+
+/** 지금 그 결재 역할(admin·ceo)인 직원 이름. 없으면 "" */
+export async function roleHolderName(role: "admin" | "ceo"): Promise<string> {
+  const r = await one<{ neo_name: string | null }>(
+    "SELECT neo_name FROM fone_member WHERE neo_manager = ? AND (neo_auth IS NULL OR neo_auth <> 0) ORDER BY neo_no ASC LIMIT 1",
+    [role],
+  );
+  return (r?.neo_name ?? "").trim();
 }

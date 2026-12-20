@@ -12,15 +12,15 @@ import { activeSubteams } from "@/lib/repo/members";
 import { getProject } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
+import { getSettings } from "@/lib/settings";
 import { removeCardUse } from "./actions";
 import { DelButton } from "@/components/DelButton";
-
-const PER = 20;
 
 /** 법인카드 사용 내역 (옛 card/index) */
 export default async function CardsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const me = await requireUser();
   const q = sp(await searchParams);
+  const PER = (await getSettings()).perCards;
   const f: CardFilter = {
     event_num: idOf(q.event_num) ? String(idOf(q.event_num)) : undefined,
     team: q.team,

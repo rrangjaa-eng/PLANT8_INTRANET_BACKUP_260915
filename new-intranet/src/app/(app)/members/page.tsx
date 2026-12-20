@@ -3,7 +3,9 @@ import { showStamp } from "@/lib/dates";
 import { requireMgmt } from "@/lib/session";
 import { idOf, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
-import { ALL_SUBTEAMS, SUBTEAMS, managerLabel } from "@/lib/roles";
+import { managerLabel } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
+import { allSubteamsOf } from "@/lib/settingsRules";
 import { Flash } from "@/components/Flash";
 import { removeMember, saveMember } from "./actions";
 import { DelButton } from "@/components/DelButton";
@@ -14,6 +16,12 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const list = await listMembers(q.q ?? "");
   const edit = idOf(q.edit) ? await getMemberByNo(idOf(q.edit)) : undefined;
   const showForm = !!edit || q.new === "1";
+  const st = await getSettings();
+  // 팀 목록에서 뺀 팀·역할인 직원을 고칠 때는 지금 값도 고를 수 있게 둔다
+  const curTeam = (edit?.neo_subteam ?? "").trim();
+  const curRole = (edit?.neo_manager ?? "").trim();
+  const ALL_SUBTEAMS = [...new Set([...allSubteamsOf(st), curTeam].filter(Boolean))];
+  const SUBTEAMS = [...new Set([...st.teams, ...(curRole && curRole !== "admin" && curRole !== "ceo" ? [curRole] : [])])];
   const noMail = list.filter((m) => !m.neo_mail).length;
   return (
     <>
@@ -31,7 +39,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             {!edit && <Once />}
             <span className="label">이름</span><input name="neo_name" defaultValue={edit?.neo_name ?? ""} required maxLength={45} />
             <span className="label">아이디</span><input name="neo_id" defaultValue={edit?.neo_id ?? ""} readOnly={!!edit} required={!edit} maxLength={45} pattern="[A-Za-z0-9._\-]+" title="영문·숫자와 . _ - 만" autoComplete="off" />
-            <span className="label">비밀번호</span><input name="neo_pass" type="password" autoComplete="new-password" placeholder={edit ? "바꿀 때만 입력 (4자 이상)" : "4자 이상"} required={!edit} minLength={4} />
+            <span className="label">비밀번호</span><input name="neo_pass" type="password" autoComplete="new-password" placeholder={edit ? `바꿀 때만 입력 (${st.passMin}자 이상)` : `${st.passMin}자 이상`} required={!edit} minLength={st.passMin} />
             <span className="label">메일</span><input name="neo_mail" type="email" defaultValue={edit?.neo_mail ?? ""} maxLength={45} placeholder="반려 메일을 받을 주소" />
             <span className="label">팀</span>
             <span>

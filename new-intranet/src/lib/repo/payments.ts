@@ -4,6 +4,7 @@ import { LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentRequ
 import { FormError } from "../form";
 import { setLineStatus, type Line } from "./lines";
 import { logApproval } from "./projects";
+import { getSettings } from "../settings";
 
 export type Payment = {
   num: number;
@@ -144,7 +145,13 @@ export async function signers(num: number): Promise<{ admin: string; ceo: string
     else if (l.action === "ceoApprove") ceo = l.actor_name;
     else if (["adminReject", "ceoReset", "leaderReject"].includes(l.action)) (admin = ""), (ceo = "");
   }
-  return { admin, ceo };
+  if (admin && ceo) return { admin, ceo };
+  // 옛 인트라넷에서 승인된 건은 결재 기록이 없다. 옛 화면은 관리팀·대표 이름을 코드에 적어 두고 보여 줬다(common.php).
+  // 설정에 적어 둔 이름이 있으면 그 이름을, 없으면 지금 그 역할인 직원의 이름을 쓴다.
+  const s = await getSettings();
+  const holder = async (role: string) =>
+    (await one<{ neo_name: string }>("SELECT neo_name FROM fone_member WHERE neo_manager = ? AND (neo_auth IS NULL OR neo_auth <> 0) ORDER BY neo_no ASC LIMIT 1", [role]))?.neo_name ?? "";
+  return { admin: admin || s.signAdmin || (await holder("admin")), ceo: ceo || s.signCeo || (await holder("ceo")) };
 }
 
 export async function listPayments(f: PaymentFilter, m: Member, offset: number, limit: number) {
@@ -330,3 +337,8 @@ export async function logMail(paymentNum: number, to: string | null, subject: st
     [paymentNum, to, subject, status, error || null, nowKst()],
   );
 }
+
+export type MailLog = { payment_num: number; to_addr: string | null; subject: string; status: string; error: string | null; created_at: string };
+/** 최근 메일 발송 기록 (시스템 설정 화면) */
+export const recentMailLog = (limit = 10) =>
+  rows<MailLog>("SELECT payment_num, to_addr, subject, status, error, created_at FROM app_mail_log ORDER BY id DESC LIMIT ?", [limit]);

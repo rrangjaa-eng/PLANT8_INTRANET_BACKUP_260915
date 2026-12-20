@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { requireUser } from "@/lib/session";
-import { isMgmt } from "@/lib/roles";
+import { isAdminTeam, isMgmt } from "@/lib/roles";
 import { NavLinks } from "@/components/NavLinks";
+import { getSettings } from "@/lib/settings";
 import { RailToggle } from "@/components/RailToggle";
 import { logoutAction } from "../login/actions";
 
@@ -20,6 +21,7 @@ function Avatar({ size }: { size: number }) {
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const me = await requireUser();
   const mgmt = isMgmt(me);
+  const siteName = (await getSettings()).siteName;
   const railCookie = (await cookies()).get("rail")?.value;
   const rail = railCookie === "mini" ? "mini" : "wide";
   const items = [
@@ -30,12 +32,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/clients", label: "클라이언트 등록", icon: "user" as const },
     { href: "/partners", label: "업체등록", icon: "building" as const },
     ...(mgmt ? [{ href: "/members", label: "직원현황", icon: "gear" as const }] : []),
-    { href: "/profile", label: "내정보수정", icon: "gear" as const },
+    // 「내정보수정」도 관리팀만 (사용자 결정 2026-11-25: 다른 직원의 이름·비밀번호는 관리팀이 직원현황에서 고친다)
+    ...(isAdminTeam(me) ? [{ href: "/settings", label: "시스템 설정", icon: "gear" as const }, { href: "/settings/audit", label: "변경 기록", icon: "pen" as const }, { href: "/profile", label: "내정보수정", icon: "gear" as const }] : []),
   ];
   return (
     <div className="shell" data-rail={rail}>
       <header className="topbar">
-        <Link className="logo" href="/projects"><span className="full">PLANT8</span><span className="short">P8</span></Link>
+        <Link className="logo" href="/projects"><span className="full">{siteName}</span><span className="short">{siteName === "PLANT8" ? "P8" : siteName.slice(0, 2)}</span></Link>
         <div className="bar">
           <RailToggle chosen={railCookie === "mini" || railCookie === "wide"} />
           <span className="who">{me.neo_name}님 로그인하였습니다</span>
