@@ -48,7 +48,7 @@ export const EDGE_SPACE = "\\t\\n\\x{0B}\\f\\r\\p{Z}\\x{FEFF}";
 export const nameKey = (v: string | null | undefined) => teamName(v).toLowerCase();
 export const sameName = (a: string | null | undefined, b: string | null | undefined) => nameKey(a) === nameKey(b);
 
-/** 아이디(작성자·등록자·결재자 칸과 로그인 아이디)가 같은 사람인가: 이름과 같은 규칙(K3-19, SQL 판 roleSql.idIsSql·sameIdSql) */
+/** 아이디(작성자·등록자·결재자 칸과 로그인 아이디)가 같은 사람인가: 이름과 같은 규칙(SQL 판 roleSql.idIsSql·sameIdSql) */
 export const sameId = sameName;
 
 /** 공통 프로젝트 칸(common_project)의 「공통」 값과, 그 판단 하나 (SQL 판 roleSql.commonSql) */
@@ -73,7 +73,7 @@ export const teamOfSubteam = (subteam: string | null | undefined) =>
   (MGMT_SUBTEAMS.some((t) => sameName(t, roleTeam(subteam))) ? MGMT_TEAM : PLAN_TEAM);
 
 /**
- * 팀 고르는 칸의 목록(K3-23): 같은 팀(sameName)은 한 번만, 설정 목록(order)에 있으면 그 글자로, 설정 차례대로(없는 팀은 뒤).
+ * 팀 고르는 칸의 목록: 같은 팀(sameName)은 한 번만, 설정 목록(order)에 있으면 그 글자로, 설정 차례대로(없는 팀은 뒤).
  * 옛 자료의 「 기획1팀」·「brand」 도 설정의 「기획1팀」·「Brand」 하나로 보여, 고치는 화면에서 팀 칸이 「선택」으로 비지 않는다.
  */
 export function teamChoices(order: readonly string[], names: readonly (string | null | undefined)[]): string[] {
@@ -91,7 +91,7 @@ export function teamChoices(order: readonly string[], names: readonly (string | 
 /** 저장된 팀 값(v)과 같은 팀인 고르는 칸 값. 목록에 없으면 "" */
 export const choiceOf = (choices: readonly string[], v: string | null | undefined) => choices.find((t) => sameName(t, v)) ?? "";
 
-/** 화면의 「국」 칸: 팀에서 계산한 국(결정 161). 팀이 비었으면 빈칸(옛 국 칸 값은 보이지 않는다, K2-02) */
+/** 화면의 「국」 칸: 팀에서 계산한 국(결정 161). 팀이 비었으면 빈칸(옛 국 칸 값은 보이지 않는다) */
 export const deptLabel = (subteam: string | null | undefined) => (teamName(subteam) ? teamOfSubteam(subteam) : "");
 
 /** 서브팀 이름 → 그 팀 팀장의 neo_manager 값 (옛 get_mayteamjang). 팀이 비었으면 "". 견줄 때는 sameName·nameKey 로 */

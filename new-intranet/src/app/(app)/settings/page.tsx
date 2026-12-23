@@ -2,9 +2,9 @@ import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { kstYear, showStamp, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
-import { getSettings } from "@/lib/settings";
+import { readSettingsNow, settingsVer } from "@/lib/settings";
 import { smtpConfig } from "@/lib/mail";
-import { isMailPort, MAIL_PORTS, TEAM_RENAME_WAIT } from "@/lib/settingsRules";
+import { isMailPort, MAIL_PORTS, SECTION_KEYS, TEAM_RENAME_WAIT } from "@/lib/settingsRules";
 import { cutoverDone } from "@/lib/cutover";
 import { MGMT_SUBTEAMS, nameKey, PLAN_TEAM } from "@/lib/roles";
 import { memberCountBySubteam } from "@/lib/repo/members";
@@ -36,12 +36,12 @@ const MAIL_STATUS: Record<string, string> = { sent: "보냄", failed: "실패", 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const me = await requireAdminTeam();
   const q = sp(await searchParams);
-  const st = await getSettings();
+  const st = await readSettingsNow();
   const thisYear = kstYear();
   const [years, counts, mailLog, renameOpen] = await Promise.all([
     projectYears(thisYear),
     memberCountBySubteam(),
-    // 읽지 못하면 「보낸 메일 없음」과 구분해 화면에 알린다(빈 목록으로 보이지 않게, 2026-12-17 G6-05)
+    // 읽지 못하면 「보낸 메일 없음」과 구분해 화면에 알린다(빈 목록으로 보이지 않게)
     recentMailLog(8).catch((e): null => {
       logError("settings", "메일 기록을 읽지 못함", e);
       return null;
@@ -88,6 +88,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="years">
         <ActionForm action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="years" />
+          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.years)} />
           <label className="label" htmlFor="st-yearFrom">목록 년도 칸 첫 해</label>
           <span>
             <input id="st-yearFrom" name="yearFrom" type="number" min={YEAR_MIN} max={YEAR_MAX} defaultValue={st.yearFrom ?? ""} placeholder="자동" className="w110" />
@@ -109,6 +110,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="teams">
         <ActionForm action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="teams" />
+          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.teams)} />
           <label className="label" htmlFor="st-teams">{PLAN_TEAM} 팀</label>
           <span>
             <textarea id="st-teams" name="teams" rows={Math.max(5, st.teams.length + 1)} defaultValue={st.teams.join("\n")} className="w260" required />
@@ -147,6 +149,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="payment">
         <ActionForm action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="payment" />
+          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.payment)} />
           <div className="full">
             <b>세금 구분과 계산식</b>
             {st.taxRulesBroken && <p className="flash error" role="alert">저장된 세금 구분을 읽지 못해 지금은 기본 세율로 계산하고 있습니다({st.taxRulesBroken}). 아래 목록을 확인해 다시 저장해 주세요.</p>}
@@ -184,6 +187,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </p>
         <ActionForm action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="mail" />
+          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.mail)} />
           <label className="label" htmlFor="st-mailOn">반려 메일 발송</label>
           <span>
             <select id="st-mailOn" name="mailOn" defaultValue={st.mailOn ? "Y" : "N"}>
@@ -259,6 +263,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="login">
         <ActionForm action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="login" />
+          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.login)} />
           <label className="label" htmlFor="st-sessionHours">로그인 유지 시간</label>
           <span>
             <input id="st-sessionHours" name="sessionHours" type="number" min={1} max={720} defaultValue={st.sessionHours} required className="w110" /> 시간
@@ -276,6 +281,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="screen">
         <ActionForm action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="screen" />
+          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.screen)} />
           <label className="label" htmlFor="st-siteName">화면 이름</label>
           <span>
             <input id="st-siteName" name="siteName" defaultValue={st.siteName} required maxLength={20} />

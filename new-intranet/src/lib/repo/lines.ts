@@ -1,5 +1,5 @@
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
-import { adjustStatusOf, cardLineSql, lineAmounts, lineStatusSql, lineSumSql, lineUnpaidSql, quoNumHasSql } from "../rules";
+import { adjustStatusOf, cardLineSql, lineAmounts, lineStatusSql, lineSumSql, lineUnpaidSql } from "../rules";
 import { resolveCategory } from "./masters";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
@@ -39,7 +39,7 @@ export const LINE_SORT: Record<string, string> = {
   // 매출이익은 화면 어디서나 견적가 − 실행가로 보인다 (lineBenefit). 정렬도 같은 값으로
   benefit: "(COALESCE(quo_expect, 0) - COALESCE(quo_execute, 0))",
   company: sqlText("quo_company"),
-  // 화면에 보이는 상태(조정 줄 포함)와 같은 값으로 정렬한다 (K8-04)
+  // 화면에 보이는 상태(조정 줄 포함)와 같은 값으로 정렬한다
   status: lineStatusSql(),
 };
 
@@ -86,7 +86,7 @@ export type LineInput = {
   execute?: number;
   company?: string;
   remark?: string;
-  /** 「조정」을 골랐는가 (K1-05). 실행가가 마이너스면 고르지 않아도 조정 줄로 저장한다 */
+  /** 「조정」을 골랐는가. 실행가가 마이너스면 고르지 않아도 조정 줄로 저장한다 */
   adjust?: boolean;
 };
 
@@ -95,7 +95,7 @@ export type LineInput = {
  * JS 쪽은 payments.paymentForLine·linePayments 로 찾는다.
  */
 export const lineBoundSql = (a: string) =>
-  `EXISTS (SELECT 1 FROM QUOTATION_PAYMENT BP WHERE BP.pro_num = ${a}pro_num AND ${quoNumHasSql(`${a}num`, "BP.quo_num")})`;
+  `EXISTS (SELECT 1 FROM app_payment_line BPL JOIN QUOTATION_PAYMENT BP ON BP.num = BPL.pay_num WHERE BPL.line_num = ${a}num AND BP.pro_num = ${a}pro_num)`;
 
 /**
  * 아직 페이먼트로 올리지 않은 줄(페이먼트등록·조정)만 상태를 새 값으로 바꾸는 SET 조각. 페이먼트에 묶인 줄(상태 칸이 '페이먼트등록'으로 남은 옛 줄 포함)·법카 줄의 상태는 그대로 둔다.
@@ -103,13 +103,14 @@ export const lineBoundSql = (a: string) =>
  */
 const OPEN_STATUS_SET = `pay_status = CASE WHEN ${lineUnpaidSql()} AND NOT ${lineBoundSql("QUOTATION_LINE.")} THEN ? ELSE pay_status END`;
 
-async function values(v: LineInput, db: Db = pool()) {
-  const c = await resolveCategory(v.cate1, v.cate2, v.cate1_text.trim(), v.cate2_text.trim(), db);
+/** keep: 고치는 줄에 지금 적힌 분류(옛 번호 그대로 두기 허용, masters.resolveCategory) */
+async function values(v: LineInput, db: Db, keep?: { cate1: number | null; cate2: number | null }) {
+  const c = await resolveCategory(v.cate1, v.cate2, v.cate1_text.trim(), v.cate2_text.trim(), db, keep);
   const a = lineAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.execute });
   return { c, a };
 }
 
-export async function insertLine(proNum: number, v: LineInput, writer: string, db: Db = pool()): Promise<number> {
+export async function insertLine(proNum: number, v: LineInput, writer: string, db: Db): Promise<number> {
   const { c, a } = await values(v, db);
   const r = await exec(
     `INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate2_num, cate2_name, quo_price, quo_soo, quo_day,
@@ -124,9 +125,10 @@ export async function insertLine(proNum: number, v: LineInput, writer: string, d
   return r.insertId;
 }
 
-export async function updateLine(num: number, v: LineInput, writer: string, db: Db = pool()) {
+export async function updateLine(num: number, v: LineInput, writer: string, db: Db) {
   // 저장할 때는 늘 계산값(견적가 = 단가×수량×일수, 매출이익 = 견적가 − 실행가). 옛 저장값을 되살리지 않는다
-  const { c, a } = await values(v, db);
+  const keep = await one<{ cate1: number | null; cate2: number | null }>("SELECT cate1_num cate1, cate2_num cate2 FROM QUOTATION_LINE WHERE num = ?", [num], db);
+  const { c, a } = await values(v, db, keep);
   await exec(
     `UPDATE QUOTATION_LINE SET ${OPEN_STATUS_SET}, cate1_num=?, cate1_name=?, cate2_num=?, cate2_name=?, quo_price=?, quo_soo=?, quo_day=?,
        quo_expect=?, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark=?, writeID=? WHERE num = ?`,
@@ -158,7 +160,7 @@ export async function updateLineCells(
 export const LINE_VER = ["cate1_num", "cate1_name", "cate2_num", "cate2_name", "quo_price", "quo_soo", "quo_day", "quo_execute", "quo_company", "quo_remark", "pay_status"];
 /**
  * 결재자가 보는 견적 줄 내용(줄의 페이먼트 진행 상태는 뺌). 프로젝트 승인 지문(projects.projectSeen)과
- * 페이먼트 승인 지문(payments PAYMENT_BODY 의 body_lines)이 함께 쓴다 (2026-12-17 K2-04).
+ * 페이먼트 승인 지문(payments PAYMENT_BODY 의 body_lines)이 함께 쓴다.
  */
 export const LINE_BODY = ["num", "quo_expect", ...LINE_VER.filter((k) => k !== "pay_status")];
 
@@ -166,7 +168,7 @@ export const deleteLine = (num: number, db: Db = pool()) => exec("DELETE FROM QU
 
 export async function setLineStatus(proNum: number, nums: number[], status: string, db: Db = pool()) {
   if (!nums.length) return;
-  // 법인카드 줄은 페이먼트 결재로 상태가 바뀌지 않는다. 옛 페이먼트의 줄 번호 목록에 카드 줄이 섞여 있어도 「법카사용」을 지키려고 늘 뺀다 (K3-06)
+  // 법인카드 줄은 페이먼트 결재로 상태가 바뀌지 않는다. 옛 페이먼트의 줄 번호 목록에 카드 줄이 섞여 있어도 「법카사용」을 지키려고 늘 뺀다
   await exec(
     `UPDATE QUOTATION_LINE SET pay_status = ? WHERE pro_num = ? AND num IN (${nums.map(() => "?").join(",")}) AND NOT ${cardLineSql()}`,
     [status, proNum, ...nums],

@@ -14,7 +14,16 @@ import { isEl, isFilter, isGet, listen, type El } from "./formDom";
  *  3) 검색 상자의 선택 칸을 바꾸면 바로 검색한다.
  */
 type Field = [name: string, index: number, value: string, checked: boolean | null];
-type Rec = { path: string; idx: number; sig: string; fields: Field[]; at: number; viaLogin?: boolean; /** 저장 중 연결이 끊겨 오류 화면이 떴다: 「다시 시도」로 화면이 돌아오면 채운다 */ retry?: boolean };
+type Rec = {
+  path: string; idx: number; sig: string; fields: Field[]; at: number; viaLogin?: boolean;
+  /** 저장 중 연결이 끊겨 오류 화면이 떴다: 「다시 시도」로 화면이 돌아오면 채운다 */ retry?: boolean;
+  /**
+   * 보낼 때의 두 번 눌림 방지 표(Once). 화면을 다시 그리면 표가 새로 생기므로, 다시 채울 때 보낸 표로 되돌린다:
+   * 첫 전송이 저장됐는데 응답만 끊긴 것이면 서버가 같은 표를 알아보고 두 번 저장하지 않는다.
+   * 첫 전송이 실패했으면 그 표는 저장과 함께 되돌아가 다시 쓸 수 있다(lib/once.ts).
+   */
+  once?: string;
+};
 
 const KEY = "p8keep";
 const KEY_LOGIN = "p8keep-login";
@@ -62,8 +71,14 @@ function snapshot(form: HTMLFormElement): Rec {
     if (type === "checkbox" || type === "radio") fields.push([el.name, i, el.value, (el as HTMLInputElement).checked]);
     else fields.push([el.name, i, el.value, null]);
   });
-  return { path: location.pathname, idx: posts().indexOf(form), sig: sigOf(form), fields, at: Date.now() };
+  const once = onceInput(form)?.value || undefined;
+  return { path: location.pathname, idx: posts().indexOf(form), sig: sigOf(form), fields, at: Date.now(), once };
 }
+
+const onceInput = (form: HTMLFormElement) => {
+  const el = form.elements.namedItem("_once");
+  return el instanceof HTMLInputElement ? el : null;
+};
 
 function setValue(el: El, v: string) {
   const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -80,6 +95,8 @@ function restoreOnce(rec: Rec): { changed: boolean; missing: number } {
   const forms = posts();
   const form = forms[rec.idx] && sigOf(forms[rec.idx]) === rec.sig ? forms[rec.idx] : forms.find((f) => sigOf(f) === rec.sig);
   if (!form) return { changed: false, missing: rec.fields.length };
+  const once = onceInput(form);
+  if (once && rec.once) once.value = rec.once;
   let changed = false;
   const saved = new Map(rec.fields.map((f) => [`${f[0]}#${f[1]}`, f]));
   const seen = new Set<string>();
@@ -110,7 +127,7 @@ function restoreOnce(rec: Rec): { changed: boolean; missing: number } {
 let stopRestore: (() => void) | null = null;
 /**
  * 적던 내용을 다시 채운다. 대분류를 고르면 소분류·직접 입력 칸이 뒤따라 생기고, 줄 수를 되살리는 표는 칸이 늦게 생기므로
- * 화면이 바뀔 때마다(MutationObserver) 다시 채운다. 시간 간격으로 짐작하지 않는다(K8-07: 느린 기기에서 늦게 생긴 줄이 빠졌다).
+ * 화면이 바뀔 때마다(MutationObserver) 다시 채운다. 시간 간격으로 짐작하지 않는다(느린 기기에서 늦게 생긴 줄이 빠졌다).
  * 멈추는 때: 저장해 둔 칸이 모두 생겼다 · 사용자가 직접 누르거나 쓰기 시작했다 · 다른 화면으로 옮겼다.
  */
 function restore(rec: Rec) {

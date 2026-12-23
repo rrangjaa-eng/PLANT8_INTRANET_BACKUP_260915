@@ -6,6 +6,7 @@
 import { pool } from "./lib/db";
 import { applySchema } from "./lib/schema";
 import { logError } from "./lib/log";
+import { sealStoredSecrets } from "./lib/settings";
 
 export async function applySchemaOnStart() {
   try {
@@ -13,5 +14,12 @@ export async function applySchemaOnStart() {
   } catch (e) {
     logError("schema", "표 만들기·바꾸기에 실패해 서버를 멈춥니다", e);
     process.exit(1);
+  }
+  // 평문으로 남은 메일 비밀번호를 암호로. 실패해도 서버는 켠다(그동안 평문 그대로 읽힌다)
+  try {
+    const n = await sealStoredSecrets();
+    if (n) console.log(`[settings] 비밀 칸 ${n}개를 암호로 바꿈`);
+  } catch (e) {
+    logError("settings", "비밀 칸을 암호로 바꾸지 못함", e);
   }
 }

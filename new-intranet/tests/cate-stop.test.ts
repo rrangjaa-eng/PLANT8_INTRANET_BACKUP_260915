@@ -31,7 +31,7 @@ describe("고를 수 있는 분류 거르기 (pickable)", () => {
   });
 });
 
-describe("새로 저장하는 분류 검사 하나로 (cateChoiceProblem, R-01)", () => {
+describe("새로 저장하는 분류 검사 하나로 (cateChoiceProblem)", () => {
   const c1 = [
     { cate_num: 1, cate_title: "가", stopped: 0 }, { cate_num: 2, cate_title: "나", stopped: 0 },
     { cate_num: CATE1_ETC, cate_title: "기타", stopped: 0 },
@@ -165,9 +165,9 @@ describe("비용 분류 사용 중지 (로컬 DB)", () => {
     lineId = 0;
     await setCateOff(2, a1, true, "__t_admin");
     await setCateOff(1, a, true, "__t_admin");
-    await deleteCate2(a1);
-    await deleteCate2(a2);
-    await deleteCate1(a);
+    await deleteCate2(a1, async () => "");
+    await deleteCate2(a2, async () => "");
+    await deleteCate1(a, async () => "");
     expect(await getCate1(a)).toBeUndefined();
     expect(await getCate2(a1)).toBeUndefined();
     expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_cate_off WHERE (level = 1 AND cate_id = ?) OR (level = 2 AND cate_id = ?)", [a, a1]))?.n)).toBe(0);

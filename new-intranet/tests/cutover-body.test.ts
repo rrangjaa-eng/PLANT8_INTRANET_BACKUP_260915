@@ -1,0 +1,144 @@
+/**
+ * 전환 본체(scripts/sync-job.ts cutoverBody)를 처음부터 끝까지 돌린다.
+ * 덤프 받기·지문 견주기·구버전 자료 넣기는 따로 시험이 있어(dump-guard·cutover-ref·sync-merge 등) 여기서는 바꿔 끼우고,
+ * 그 뒤의 일(비밀번호·시험 자료 비우기·옛 값 정리·페이먼트 줄 다시 만들기·전환 뒤 장치·사진·대조표·기록)이 한 번에 끝나는지 본다.
+ * 로컬 DB 의 옛 표를 시험용 DB 에 복사해 돌리고 끝에 지운다. DB 에 닿지 않으면 건너뛴다.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import mysql from "mysql2/promise";
+import bcrypt from "bcryptjs";
+import { dbUp } from "./dbUp";
+
+import { connectionOptions, pool } from "@/lib/db";
+import { syncDbs } from "@/lib/afterCutover";
+import { isLegacyTable } from "@/lib/legacyTables";
+import { CUTOVER_WIPE } from "@/lib/cutover";
+import { applyAppTables } from "../scripts/dbSetup";
+import { cutoverBody } from "../scripts/sync-job";
+
+// 복사해 올 곳(로컬 DB)은 지금 설정의 DB, 시험은 새로 만든 DB 에서 (pool 은 처음 쓸 때 DB 이름을 읽는다)
+const SRC = process.env.DB_NAME || "PLANT8_INTRANET";
+const LIVE = "__t_cutbody";
+process.env.DB_NAME = LIVE;
+const names = syncDbs(LIVE);
+const ALL = [names.live, names.base, names.stage, names.snapshot];
+const REF = "sync/20261217T010203Z.fp.txt";
+
+let admin: mysql.Connection | undefined;
+let up = false;
+const q = async <T = Record<string, unknown>>(sql: string, p: unknown[] = []) => (await pool().query(sql, p))[0] as T[];
+const one = async <T = Record<string, unknown>>(sql: string, p: unknown[] = []) => (await q<T>(sql, p))[0];
+
+beforeAll(async () => {
+  up = await dbUp();
+  if (!up) return;
+  admin = await mysql.createConnection(connectionOptions({ database: undefined }));
+  // 옛 덤프에는 빈 날짜(0000-00-00)가 있다. 덤프를 올릴 때처럼 받아 두고, 전환 본체가 NULL 로 바꾸는지 본다
+  await admin.query("SET SESSION sql_mode = ''");
+  for (const d of ALL) await admin.query(`DROP DATABASE IF EXISTS \`${d}\``);
+  for (const d of [names.live, names.base, names.stage]) await admin.query(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
+  // 옛 표: 운영 DB(live)와 「전환에 쓴 예전 인트라넷 자료」(stage)에 같은 모습으로
+  const [t] = await admin.query("SELECT TABLE_NAME n FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'", [SRC]);
+  for (const { n } of t as { n: string }[]) {
+    if (!isLegacyTable(n)) continue;
+    for (const d of [names.live, names.stage]) {
+      await admin.query(`CREATE TABLE \`${d}\`.\`${n}\` LIKE \`${SRC}\`.\`${n}\``);
+      await admin.query(`INSERT INTO \`${d}\`.\`${n}\` SELECT * FROM \`${SRC}\`.\`${n}\``);
+    }
+  }
+  await admin.query(`CREATE TABLE \`${names.base}\`.x (a INT)`);
+  await applyAppTables(() => undefined);
+});
+afterAll(async () => {
+  if (up) for (const d of ALL) await admin!.query(`DROP DATABASE IF EXISTS \`${d}\``);
+  await admin?.end();
+  await pool().end();
+});
+
+describe("전환 본체", () => {
+  it("비밀번호·시험 자료·옛 값·페이먼트 줄·전환 뒤 장치·사진·대조표·기록을 한 번에 끝낸다", async (ctx) => {
+    if (!up) return ctx.skip();
+    // 시험 기간의 모습: 예약된 전환, 시험 입력(회계 원장 대조표), 비어 버린 페이먼트 줄 표
+    await q("INSERT INTO app_cutover (id, status) VALUES (1, 'running') ON DUPLICATE KEY UPDATE status = 'running'");
+    await q("INSERT IGNORE INTO app_sync_state (id) VALUES (1)");
+    await q("INSERT INTO app_ledger (pro_num, year, sales, by_id, updated_at) SELECT pro_num, 2026, 1000, 'tester', NOW() FROM fone_project ORDER BY pro_num LIMIT 1");
+    await q("DELETE FROM app_payment_line");
+    // 직원 비밀번호 세 갈래
+    //   new_one: 예전 인트라넷에만 있는 새 직원(해시 없음) → 예전 비밀번호로 해시를 만든다
+    //   kept:    이 시스템에서 바꾼 직원(지문 = 덤프 값) → 이 시스템의 해시를 둔다
+    //   changed: 마지막 가져오기 뒤 예전 인트라넷에서 바꾼 직원(지문 ≠ 덤프 값) → 새 값으로 맞춘다
+    const add = (id: string, pass: string) =>
+      q("INSERT INTO fone_member (neo_id, neo_name, neo_pass, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, ?, ?, '기획실', '기획1팀', '', 1)", [id, id, pass]);
+    await add("__cb_new", "dump-pass-1");
+    await add("__cb_kept", "dump-pass-2");
+    await add("__cb_changed", "changed-in-old");
+    await q("INSERT INTO app_member_auth (neo_id, pass_hash, updated_at) VALUES (?, ?, NOW()), (?, ?, NOW())",
+      ["__cb_kept", await bcrypt.hash("set-here-2", 4), "__cb_changed", await bcrypt.hash("set-here-3", 4)]);
+    await q("INSERT INTO app_cutover_pass (neo_id, pass_sha) VALUES ('__cb_kept', SHA2('dump-pass-2', 256)), ('__cb_changed', SHA2('before-change', 256))");
+
+    const called: string[] = [];
+    const msg = await cutoverBody({ database: LIVE, ref: REF, names }, {
+      cafe24: async () => (called.push("cafe24"), { state: "ok", mismatch: null }),
+      recordImported: async () => void called.push("recordImported"),
+    });
+
+    // 순서: 구버전 자료를 넣은 뒤에 가져오기 기록을 적는다
+    expect(called).toEqual(["cafe24", "recordImported"]);
+    expect(msg).toMatch(/^2026\.12\.17 10:02 \(한국 시간\) 시점의 예전 인트라넷 자료/);
+    expect(msg).toMatch(/30일 동안 예전 인트라넷에 입력이 들어오는지만 살핍니다/);
+
+    // 빈 날짜(0000-00-00)는 NULL 로
+    const [{ z }] = await q<{ z: number }>("SELECT COUNT(*) z FROM fone_project WHERE CAST(project_edate AS CHAR) LIKE '0000%'");
+    expect(Number(z)).toBe(0);
+
+    // 비밀번호
+    const hash = async (id: string) => (await one<{ h: string }>("SELECT pass_hash h FROM app_member_auth WHERE neo_id = ?", [id]))!.h;
+    expect(await bcrypt.compare("dump-pass-1", await hash("__cb_new"))).toBe(true);
+    expect(await bcrypt.compare("set-here-2", await hash("__cb_kept"))).toBe(true);
+    expect(await bcrypt.compare("changed-in-old", await hash("__cb_changed"))).toBe(true);
+    // 해시가 생긴 직원의 옛 글자 비밀번호는 비운다
+    expect(await one("SELECT neo_id FROM fone_member m JOIN app_member_auth a USING (neo_id) WHERE m.neo_pass <> ''")).toBeUndefined();
+
+    // 시험 자료 비우기·지난 기준 지우기
+    // (페이먼트에 묶은 견적 줄 표는 비운 뒤 옛 칸에서 다시 만들므로 아래에서 따로 본다)
+    const left = [];
+    for (const { table, where } of CUTOVER_WIPE)
+      if (table !== "app_payment_line" && (await one(`SELECT 1 x FROM \`${table}\`${where ? ` WHERE ${where}` : ""} LIMIT 1`))) left.push(table);
+    expect(left).toEqual([]);
+    const dbs = (await q<{ d: string }>("SELECT SCHEMA_NAME d FROM information_schema.SCHEMATA")).map((x) => x.d);
+    expect(dbs).not.toContain(names.base);
+
+    // 페이먼트에 묶은 견적 줄을 옛 칸에서 다시 만들고, 전환 뒤 장치(중복 막기·연결)를 걸었다
+    const [{ n: src }] = await q<{ n: number }>(`SELECT COUNT(*) n FROM \`${SRC}\`.app_payment_line`);
+    if (src > 0) expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_payment_line"))!.n)).toBeGreaterThan(0);
+    const cons = await q("SELECT CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = ? AND CONSTRAINT_TYPE IN ('UNIQUE', 'FOREIGN KEY')", [LIVE]);
+    expect(cons.length).toBeGreaterThan(0);
+
+    // 전환 직후 사진(옛 표 모두)과 대조표·전환 기록
+    const legacy = async (d: string) => (await q<{ n: string }>("SELECT TABLE_NAME n FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?", [d])).map((x) => x.n).filter(isLegacyTable).sort();
+    expect(await legacy(names.snapshot)).toEqual(await legacy(LIVE));
+    expect(Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM \`${names.snapshot}\`.fone_member WHERE neo_id LIKE '\\_\\_cb\\_%'`))!.n)).toBe(3);
+    const cut = (await one<{ dump_ref: string; snapshot_at: string | null; report: string | null }>("SELECT dump_ref, snapshot_at, report FROM app_cutover WHERE id = 1"))!;
+    expect(cut.dump_ref).toBe(REF);
+    expect(cut.snapshot_at).toBeTruthy();
+    expect(JSON.parse(cut.report ?? "null")).toBeTruthy();
+    const audit = await one<{ title: string; detail: string }>("SELECT title, detail FROM app_audit_log WHERE actor_id = 'system' ORDER BY id DESC LIMIT 1");
+    expect(audit?.title).toBe("전환 실행: 이 줄보다 앞선 기록은 시험 기간의 것");
+    expect(JSON.parse(audit!.detail).note).toBe(msg);
+  });
+
+  it("구버전 자료 확인표가 어긋나면 끝남으로 치지 않고, 가져오기 기록도 적지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const called: string[] = [];
+    await expect(cutoverBody({ database: LIVE, ref: REF, names }, {
+      cafe24: async () => (called.push("cafe24"), { state: "ok", mismatch: "구버전 자료 확인 불일치: 페이먼트 기대 3 실제 2" }),
+      recordImported: async () => void called.push("recordImported"),
+    })).rejects.toThrow(/구버전 자료 확인 불일치/);
+    expect(called).toEqual(["cafe24"]);
+    await expect(cutoverBody({ database: LIVE, ref: REF, names }, {
+      cafe24: async () => ({ state: "none" }),
+      recordImported: async () => void called.push("recordImported"),
+    })).rejects.toThrow(/구버전\(2025·2026\) 자료를 넣지 못했습니다/);
+    expect(called).toEqual(["cafe24"]);
+  });
+});

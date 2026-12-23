@@ -1,9 +1,9 @@
 /**
- * 운영 안전장치가 빠지지 않게 본다(2026-12-17 다른 분야 빈틈 전수조사).
- *  - 다른 분야 S-03: 부품 보안 점검이 자동 배포 검사에 있고, 부품 갱신 알림이 켜져 있다
- *  - 다른 분야 S-02: 웹은 웹 전용 계정으로 뜨고, 어떤 스크립트도 프로젝트 기본 계정에 비밀·DB 권한을 주지 않는다
- *  - 다른 분야 B-01: 배포 전에 운영 DB 보호 설정을 확인하고, 빠졌으면 멈춘다
- *  - 다른 분야 O-01: 경보 정의(deploy/alerts)의 빈칸을 설치 스크립트가 모두 채운다
+ * 운영 안전장치가 빠지지 않게 본다.
+ *  - 부품 보안 점검이 자동 배포 검사에 있고, 부품 갱신 알림이 켜져 있다
+ *  - 웹은 웹 전용 계정으로 뜨고, 어떤 스크립트도 프로젝트 기본 계정에 비밀·DB 권한을 주지 않는다
+ *  - 배포 전에 운영 DB 보호 설정을 확인하고, 빠졌으면 멈춘다
+ *  - 경보 정의(deploy/alerts)의 빈칸을 설치 스크립트가 모두 채운다
  * 가짜 gcloud 를 PATH 앞에 두고 돌린다(실제 Google Cloud 에 닿지 않는다).
  */
 import { spawnSync } from "node:child_process";
@@ -17,7 +17,7 @@ const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
 const workflow = read("../.github/workflows/deploy-intranet.yml");
 const common = path.resolve("deploy/common.sh");
 
-describe("부품 보안 (다른 분야 S-03)", () => {
+describe("부품 보안", () => {
   it("검사에서 운영 부품의 높음 이상 보안 문제에 멈추고, 갱신 알림을 켠다", () => {
     expect(workflow).toMatch(/run: npm audit --omit=dev --audit-level=high/);
     const bot = read("../.github/dependabot.yml");
@@ -30,7 +30,7 @@ describe("부품 보안 (다른 분야 S-03)", () => {
   });
 });
 
-describe("웹 전용 계정 (다른 분야 S-02)", () => {
+describe("웹 전용 계정", () => {
   it("웹 배포는 웹 전용 계정으로 뜬다", () => {
     const fn = read("deploy/common.sh").match(/deploy_service\(\) \{[\s\S]*?\n\}/)![0];
     expect(fn).toContain('--service-account="$WEB_SA"');
@@ -52,7 +52,7 @@ function fakeGcloud(json: unknown) {
 }
 const good = { settings: { deletionProtectionEnabled: true, backupConfiguration: { enabled: true, binaryLogEnabled: true, backupRetentionSettings: { retainedBackups: 30 } } } };
 
-describe("운영 DB 보호 확인 (다른 분야 B-01)", () => {
+describe("운영 DB 보호 확인", () => {
   it("다 켜져 있으면 통과", () => {
     const r = fakeGcloud(good);
     expect(r.status).toBe(0);
@@ -78,7 +78,7 @@ describe("운영 DB 보호 확인 (다른 분야 B-01)", () => {
   });
 });
 
-describe("경보 정의 (다른 분야 O-01)", () => {
+describe("경보 정의", () => {
   const files = fs.readdirSync("deploy/alerts").filter((f) => f.endsWith(".json"));
   const installer = read("deploy/setup-safety.sh");
   it("경보마다 이름·할 일 안내·조건이 있다", () => {
@@ -116,7 +116,7 @@ function runRestore(args: string[], answer = "", failOn = "") {
   return { ...r, calls: fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "" };
 }
 
-describe("DB 되살리기 스크립트 (다른 분야 B-02)", () => {
+describe("DB 되살리기 스크립트", () => {
   it("한국 시간을 UTC로 바르게 바꿔 복제한다(9시간 앞)", () => {
     const r = runRestore(["--practice", "2026-12-20 15:00"]);
     expect(r.status, r.stderr).toBe(0);

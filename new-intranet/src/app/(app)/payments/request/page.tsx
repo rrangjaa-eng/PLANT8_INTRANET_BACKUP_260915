@@ -4,15 +4,15 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { idOf, withMsg } from "@/lib/form";
-import { signedAmount, won } from "@/lib/money";
+import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, parseQuoNums, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
+import { groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
-import { payGap, requestAmounts } from "@/lib/payAmount";
+import { payGap, payNotes, requestAmounts } from "@/lib/payAmount";
 import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
 import { accountComplete, paymentAccount, payeesOf, registeredAccountCheck } from "@/lib/repo/accounts";
@@ -22,7 +22,8 @@ import { approvalLog } from "@/lib/repo/projects";
 import { getMemberById } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { PaymentButtons } from "@/components/PaymentButtons";
-import { PrintButton } from "@/components/PrintButton";
+import { PrintButton, PrintUnsaved, UnsavedPage } from "@/components/PrintButton";
+import { PrintSeen } from "@/components/PrintSeen";
 import { PaymentPrint } from "@/components/PaymentPrint";
 import { PopClose } from "@/components/Pop";
 import { ConfirmButton } from "@/components/Confirm";
@@ -30,7 +31,7 @@ import { PayeeFields } from "@/components/PayeeFields";
 import { Once } from "@/components/Once";
 import { getSettings } from "@/lib/settings";
 import { taxSaveBlock } from "@/lib/settingsRules";
-import { savePayDue, savePaymentAction } from "../actions";
+import { notePaymentPrint, savePayDue, savePaymentAction } from "../actions";
 import { josa } from "@/lib/josa";
 import { ACCOUNT_DIFF } from "@/components/AccountDiff";
 import { ListLink } from "@/components/ListLink";
@@ -58,7 +59,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const p = await projectFor(me, proNum);
   const linesPage = `/projects/${proNum}/lines`;
   const lineNums = existing
-    ? parseQuoNums(existing.quo_num)
+    ? existing.line_nums
     : [...new Set((Array.isArray(raw.line) ? raw.line : [raw.line ?? ""]).map(idOf).filter((n) => n > 0))];
   if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 줄을 골라 주세요. 줄 왼쪽의 선택 칸을 체크한 뒤 「그룹페이먼트」를 누르거나, 줄 오른쪽의 「페이먼트등록」을 누릅니다.", "error"));
   const lines = await getLines(proNum, lineNums);
@@ -91,11 +92,11 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 같은 이름의 등록 업체가 여럿이어도 계좌가 모두 같으면 고를 필요가 없다
   const distinct = new Set(payees.map((x) => `${x.bank}|${x.account}|${x.holder}`)).size;
   const auto = distinct === 1 ? payees[0] : undefined;
-  // 저장된 받을 곳(업체 이름·계좌). 인쇄본은 늘 이것 하나만 쓴다: 업체가 바뀐 저장 전 화면에서 인쇄해도 「옛 업체 이름 + 새 업체 계좌」가 섞이지 않게(K8-02)
+  // 저장된 받을 곳(업체 이름·계좌). 인쇄본은 늘 이것 하나만 쓴다: 업체가 바뀐 저장 전 화면에서 인쇄해도 「옛 업체 이름 + 새 업체 계좌」가 섞이지 않게
   const savedAcc = existing ? await paymentAccount(existing.num, existing.pay_account) : undefined;
   // 입력 칸의 받을 곳: 업체가 바뀌었으면 새 업체(payeeOf)의 등록 계좌, 아니면 저장된 것
   const acc = savedAcc && !companyChanged ? savedAcc : { bank: auto?.bank ?? "", account: auto?.account ?? "", holder: auto?.holder ?? "", split: true };
-  // 작성자: 새로 쓰면 나, 저장된 요청서는 작성자 칸의 사람. 작성자 칸이 빈 옛 요청서를 여는 사람으로 채우지 않는다 (K8-03)
+  // 작성자: 새로 쓰면 나, 저장된 요청서는 작성자 칸의 사람. 작성자 칸이 빈 옛 요청서를 여는 사람으로 채우지 않는다
   const writerId = (existing?.pay_wirteid ?? "").trim();
   const writer = !existing ? me : writerId ? await getMemberById(writerId) : undefined;
   const writerName = writer?.neo_name ?? (writerId || "(작성자 기록 없음)");
@@ -105,7 +106,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const requestable = editable && (!existing || paymentRequestable(existing));
   const sumExpect = lineTotals(lines).expect;
   // sumExec: 화면 표에 보이는 줄의 합계. linked: 묶인 줄 전부의 합계(지워진 줄이 있으면 null, rules.linkedExecSum — 목록과 같은 규칙).
-  // 저장한 금액과 견주는 것(다시 채우기·차이·적어 둔 금액·옛 세액)은 linked 로만 한다: 남은 줄로 견주면 금액이 틀려 보인다 (K3-10)
+  // 저장한 금액과 견주는 것(다시 채우기·차이·적어 둔 금액·옛 세액)은 linked 로만 한다: 남은 줄로 견주면 금액이 틀려 보인다
   const sumExec = execSum(lines);
   const linked = existing ? linkedExecSum(existing, lines) : sumExec;
   const v = {
@@ -154,6 +155,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const printTax = fixed ? (Number(fixed.tax_amount) ? won(Number(fixed.tax_amount)) : "") : oldTax ? won(oldTax) : "";
   // 저장된 지급 금액이 실행가(세금 포함)와 다르면 결재자가 알 수 있게 보여 준다 (표시만 하고 승인은 그대로 받는다)
   const gap = existing && !form.refill && linked !== null ? payGap(taxRules, existing.tax, linked, existing.pay_money, frozenPay) : 0;
+  const notes = existing ? payNotes({ changed: form.changed, refill: form.refill, sumExec: linked, pay: printPay, expectedPay, gap }) : [];
   // 받을 계좌가 업체 등록 계좌와 다르면 결재자가 알 수 있게 크게 보여 준다 (표시만 하고 승인은 막지 않는다)
   // 견주는 업체는 입력 칸의 계좌를 가져온 업체(payeeOf): 업체가 바뀐 화면에서 새 업체 계좌를 옛 업체 등록 계좌와 견줘 「다름」이 뜨지 않게
   const regCheck = existing && accountComplete(acc) ? await registeredAccountCheck(payeeOf, acc) : undefined;
@@ -170,19 +172,23 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <PaymentPrint
           no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={showDates(p.project_date)} place={p.project_place ?? ""}
           company={company} writer={writerName}
-          supply={won(supply)} tax={taxNameOf(existing.tax)} taxAmount={printTax} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason}
+          supply={won(supply)} tax={taxNameOf(existing.tax)} taxAmount={printTax} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason} dueDate={showDate(due)}
           bank={savedAcc.bank} account={savedAcc.account || (existing.pay_account ?? "")} holder={savedAcc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
           lines={lines.map((l) => ({ num: l.num, name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), expect: won(l.quo_expect ?? 0), execute: won(l.quo_execute ?? 0) }))}
           sumExpect={won(sumExpect)} sumExecute={won(sumExec)} remark={existing.remark ?? ""}
-          signs={signs}
+          signs={signs} notes={notes}
         />
       )}
+      {existing && <PrintUnsaved />}
+      {/* 줄의 실행가·업체가 바뀌어 금액·받을 곳을 새로 채운 화면은 저장 전이다: 인쇄를 막는다 */}
+      <UnsavedPage when={!!existing && (form.refill || companyChanged)} />
       <div className="head noprint">
         <h1>페이먼트 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">새로 쓰기</small>}</h1>
         <div className="row-actions">
-          {/* 인쇄 문서는 저장된 요청서로 만든다. 저장 전에는 입력 칸이 그대로 찍히므로 단추를 보이지 않는다.
-              줄의 업체가 바뀌어 받을 곳을 새 업체 것으로 채운 화면도 저장 전이라 인쇄하지 않는다(저장된 옛 업체 종이로 확인받지 않게, K8-02) */}
-          {existing && !companyChanged && <PrintButton />}
+          {/* 인쇄 문서는 저장된 요청서로 만든다. 새로 쓰는 중에는 저장된 것이 없어 단추를 두지 않는다.
+              칸을 고쳤거나 줄 실행가·업체가 바뀌어 다시 채운 화면은 「저장 뒤 인쇄」로 막힌다(→  lib/unsaved) */}
+          {existing && <PrintButton />}
+          {existing && <PrintSeen note={notePaymentPrint.bind(null, existing.num)} />}
           <Link className="btn pop-hide" href={linesPage}>실행가·페이먼트 등록</Link>
           <ListLink className="btn pop-hide" base="/payments">페이먼트 목록</ListLink>
           <PopClose />
@@ -229,9 +235,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
             : <> · 「{payeeOf}」{josa(String(payeeOf), "은는")} 업체 등록에 확인된 계좌가 없습니다</>}
         </p>
       )}
-      {gap !== 0 && (
-        <p className="pay-gap noprint" role="note"><span className="chip danger">실행가와 다름</span> 지급 금액 {won(printPay)} · 실행가 기준 {won(expectedPay)} · 차액 {signedAmount(gap)}</p>
-      )}
+      {notes.map((n) => (
+        <p key={n.label} className="pay-gap noprint" role="note"><span className="chip danger">{n.label}</span> {n.text}</p>
+      ))}
       <ActionForm action={savePaymentAction} className="panel form-grid">
         <input type="hidden" name="num" value={existing?.num ?? ""} />
         <input type="hidden" name="pro_num" value={p.pro_num} />

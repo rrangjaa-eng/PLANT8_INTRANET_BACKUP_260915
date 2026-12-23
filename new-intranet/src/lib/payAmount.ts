@@ -1,4 +1,4 @@
-import { storedAmount, toInt } from "./money";
+import { signedAmount, storedAmount, toInt, won } from "./money";
 import { taxCalcBy, type TaxRule } from "./taxFormula";
 
 /**
@@ -40,14 +40,37 @@ export function requestAmounts(o: {
   sumExec: number | null;
   /** 지금 실행가 합계에 저장된 세금 구분을 계산한 지급 금액 */
   expectedPay: number;
-}): { stale: boolean; refill: boolean; supply: number; amount: number | undefined; /** 저장된 지급 금액(숫자로 읽은 것). 새 요청서·다시 채울 때·읽을 수 없는 값은 null */ pay: number | null } {
+}): {
+  stale: boolean;
+  /** 저장할 때 적어 둔 줄 실행가 합계(확정 값)와 지금 합계가 다르다 = 저장 뒤 줄이 바뀐 것이 확실하다. 확정 값이 없는 옛 요청서는 금액이 다를 뿐 바뀌었는지 모른다(false) */
+  changed: boolean;
+  refill: boolean;
+  supply: number;
+  amount: number | undefined;
+  /** 저장된 지급 금액(숫자로 읽은 것). 새 요청서·다시 채울 때·읽을 수 없는 값은 null */
+  pay: number | null;
+} {
   const { exists, fixed, sumExec } = o;
-  if (!exists) return { stale: false, refill: false, supply: sumExec ?? 0, amount: undefined, pay: null };
-  const stale =
-    sumExec === null ? false
-    : fixed ? Number(fixed.line_sum ?? fixed.supply) !== sumExec
-    : Math.abs(toInt(o.payMoney) - o.expectedPay) > 1;
-  if (stale && o.editable && sumExec !== null) return { stale, refill: true, supply: sumExec, amount: undefined, pay: null };
-  // 저장된 글자는 여기서(서버 규칙 storedAmount) 숫자로 읽어 넘긴다. 화면 부품은 저장 글자를 다시 읽지 않는다(「1,095,000원」을 못 읽던 K3-09)
-  return { stale, refill: false, supply: fixed ? Number(fixed.supply) : (sumExec ?? 0), amount: fixed ? Number(fixed.tax_amount) : undefined, pay: storedAmount(o.payMoney) };
+  if (!exists) return { stale: false, changed: false, refill: false, supply: sumExec ?? 0, amount: undefined, pay: null };
+  const changed = sumExec !== null && !!fixed && Number(fixed.line_sum ?? fixed.supply) !== sumExec;
+  const stale = changed || (sumExec !== null && !fixed && Math.abs(toInt(o.payMoney) - o.expectedPay) > 1);
+  if (stale && o.editable && sumExec !== null) return { stale, changed, refill: true, supply: sumExec, amount: undefined, pay: null };
+  // 저장된 글자는 여기서(서버 규칙 storedAmount) 숫자로 읽어 넘긴다. 화면 부품은 저장 글자를 다시 읽지 않는다(「1,095,000원」을 못 읽던)
+  return { stale, changed, refill: false, supply: fixed ? Number(fixed.supply) : (sumExec ?? 0), amount: fixed ? Number(fixed.tax_amount) : undefined, pay: storedAmount(o.payMoney) };
+}
+
+/**
+ * 저장된 페이먼트에서 결재자가 알아야 할 금액 표시. 화면(칩)과 인쇄 문서가 이 하나를 같이 쓴다.
+ *  - 「실행가 바뀜」: 저장한 뒤 묶인 줄의 실행가가 바뀐 것이 확실한데(changed) 이 사람이 고칠 수 없어 저장된 금액을 그대로 보인다.
+ *    (확정 값이 없는 옛 요청서는 바뀌었는지 모르므로 「다름」만 보인다)
+ *    (고칠 수 있는 사람은 새 금액으로 다시 채운 화면 = 저장 전이라 인쇄가 막히므로 표시하지 않는다)
+ *  - 「실행가와 다름」: 저장된 지급 금액이 지금 실행가 기준 금액과 다르다(payGap).
+ */
+export type PayNote = { label: string; text: string };
+export function payNotes(o: { changed: boolean; refill: boolean; sumExec: number | null; pay: number; expectedPay: number; gap: number }): PayNote[] {
+  const out: PayNote[] = [];
+  if (o.changed && !o.refill && o.sumExec !== null)
+    out.push({ label: "실행가 바뀜", text: `저장한 뒤 줄 실행가가 바뀌었습니다(지금 합계 ${won(o.sumExec)}). 지급 금액은 바뀌기 전에 저장한 금액입니다.` });
+  if (o.gap !== 0) out.push({ label: "실행가와 다름", text: `지급 금액 ${won(o.pay)} · 실행가 기준 ${won(o.expectedPay)} · 차액 ${signedAmount(o.gap)}` });
+  return out;
 }

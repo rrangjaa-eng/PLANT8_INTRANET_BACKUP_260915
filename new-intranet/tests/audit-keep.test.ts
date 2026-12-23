@@ -1,0 +1,112 @@
+/**
+ * 변경 기록 남기는 규칙(src/lib/audit.ts, 2026-12-17 사용자 결정).
+ *   - 계좌 칸은 끝 4자리만(새 기록·이미 적힌 기록), 지운 자료는 자르지 않음
+ *   - 「열람」은 같은 것을 10분 안에 다시 열면 한 줄, 변경 기록 화면 「전체」에서는 빠짐
+ *   - 보관: 열람 1년, 나머지 5년
+ * 시험 기록은 actor_id 「__t_keep」로 적고 끝에 지운다.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dbUp } from "./dbUp";
+import { exec, one, rows } from "@/lib/db";
+import { nowKst } from "@/lib/dates";
+import { audit, auditView, diffRows, KEEP, listAudit, maskDetail, maskStoredAccounts, pruneAudit, valuesOf, VIEW_ACTION } from "@/lib/audit";
+import { maskAccountNo } from "@/lib/bankAccount";
+import { pool } from "@/lib/db";
+
+const ME = { neo_id: "__t_keep", neo_name: "시험" };
+let up = false;
+const mine = () => rows<{ id: number; action: string; created_at: string; detail: string | null; title: string }>("SELECT id, action, created_at, detail, title FROM app_audit_log WHERE actor_id = ? ORDER BY id", [ME.neo_id]);
+const clear = () => exec("DELETE FROM app_audit_log WHERE actor_id = ?", [ME.neo_id]);
+
+beforeAll(async () => {
+  up = await dbUp();
+  if (up) await clear();
+});
+afterAll(async () => {
+  if (up) await clear();
+});
+
+describe("계좌는 끝 4자리만", () => {
+  it("숫자 끝 4자리만 두고, 은행·예금주·「-」 모양은 그대로, 두 번 가려도 같다", () => {
+    expect(maskAccountNo("하나 340-910058-15104 박현석")).toBe("하나 ***-******-*5104 박현석");
+    expect(maskAccountNo("1234")).toBe("1234");
+    expect(maskAccountNo("")).toBe("");
+    const once = maskAccountNo("국민/ 446001-01-016353");
+    expect(maskAccountNo(once)).toBe(once);
+  });
+
+  it("바뀐 칸·내용 모두 이름에 account 가 든 칸은 가린다", () => {
+    const d = diffRows({ account_number: "기업 015437-04-001395 전시은", company: "가" }, { account_number: "기업 015437-04-009999 전시은", company: "가" });
+    expect(d.account_number).toEqual(["기업 ******-**-**1395 전시은", "기업 ******-**-**9999 전시은"]);
+    const same = diffRows({ pay_account: "1111-2222-3333" }, { pay_account: "9999-2222-3333" });
+    expect(same.pay_account[1]).toContain("가린 자리가 바뀜");
+    expect(valuesOf({ body_account: "우리 1005-303-167366", com_name: "시오" })).toEqual({ body_account: "우리 ****-***-**7366", com_name: "시오" });
+  });
+
+  it("이미 적힌 기록도 한 번에 가린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const old = JSON.stringify({ changes: { account_number: ["농협 301-1234-5678-91", "농협 301-1234-9999-91"], company: ["가", "나"] }, values: { pay_account: "신한 110-123-456789" } });
+    expect(maskDetail(old)).not.toBeNull();
+    expect(maskDetail(JSON.stringify({ changes: { company: ["가", "나"] } }))).toBeNull();
+    await exec("INSERT INTO app_audit_log (created_at, actor_id, kind, action, title, detail) VALUES (?,?,?,?,?,?)", [nowKst(), ME.neo_id, "partner", "수정", "옛 기록", old]);
+    expect(await maskStoredAccounts(pool())).toBeGreaterThanOrEqual(1);
+    const d = JSON.parse((await mine()).at(-1)!.detail!);
+    expect(d.changes.account_number).toEqual(["농협 ***-****-**78-91", "농협 ***-****-**99-91"]);
+    expect(d.changes.company).toEqual(["가", "나"]);
+    expect(d.values.pay_account).toBe("신한 ***-***-**6789");
+    // 두 번째는 고칠 것이 없다
+    const again = await maskStoredAccounts(pool());
+    expect(JSON.parse((await mine()).at(-1)!.detail!)).toEqual(d);
+    expect(again).toBe(0);
+  });
+});
+
+describe("지운 자료는 통째로", () => {
+  it("삭제 기록은 500자를 넘어도 자르지 않고, 추가 기록은 화면만큼 자른다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await clear();
+    const long = "설명".repeat(2500);
+    await audit(ME, { kind: "project", action: "삭제", title: "긴 프로젝트", before: { description: long, account_number: "12345678" } });
+    await audit(ME, { kind: "project", action: "추가", title: "긴 프로젝트", after: { description: long } });
+    const [del, add] = await mine();
+    expect(JSON.parse(del.detail!).values.description).toBe(long);
+    expect(JSON.parse(del.detail!).values.account_number).toBe("****5678");
+    expect(JSON.parse(add.detail!).values.description.length).toBeLessThan(long.length);
+  });
+});
+
+describe("열람 기록", () => {
+  it("같은 것을 10분 안에 다시 열면 한 줄, 다른 메모면 새 줄", async (ctx) => {
+    if (!up) return ctx.skip();
+    await clear();
+    expect(await auditView(ME, { kind: "partner", title: "업체 목록", note: "1쪽 · 20곳" })).toBe(true);
+    expect(await auditView(ME, { kind: "partner", title: "업체 목록", note: "1쪽 · 20곳" })).toBe(false);
+    expect(await auditView(ME, { kind: "partner", title: "업체 목록", note: "2쪽 · 20곳" })).toBe(true);
+    expect(await auditView(ME, { kind: "payment", num: 7, title: "P.NO 7", note: "인쇄" })).toBe(true);
+    expect((await mine()).map((r) => r.action)).toEqual([VIEW_ACTION, VIEW_ACTION, VIEW_ACTION]);
+  });
+
+  it("변경 기록 화면 「전체」에서는 열람·로그인이 빠지고, 작업을 「열람」으로 고르면 보인다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const quiet = await listAudit({ actor: ME.neo_id, routineOff: true }, 0, 100);
+    expect(quiet.list.filter((r) => r.action === VIEW_ACTION)).toEqual([]);
+    const views = await listAudit({ actor: ME.neo_id, action: VIEW_ACTION }, 0, 100);
+    expect(views.total).toBe(3);
+  });
+});
+
+describe("보관 기간", () => {
+  it(`열람은 ${KEEP.viewYears}년, 나머지는 ${KEEP.otherYears}년이 지나면 지운다`, async (ctx) => {
+    if (!up) return ctx.skip();
+    await clear();
+    const ago = async (days: number) => String((await one<{ d: string }>("SELECT DATE_FORMAT(DATE_SUB(?, INTERVAL ? DAY), '%Y-%m-%d %H:%i:%s') d", [nowKst(), days]))!.d);
+    const put = async (action: string, days: number, title: string) =>
+      exec("INSERT INTO app_audit_log (created_at, actor_id, kind, action, title) VALUES (?,?,?,?,?)", [await ago(days), ME.neo_id, "partner", action, title]);
+    await put(VIEW_ACTION, 400, "오래된 열람");
+    await put(VIEW_ACTION, 300, "남는 열람");
+    await put("수정", 400, "남는 수정");
+    await put("수정", 5 * 366 + 2, "오래된 수정");
+    await pruneAudit();
+    expect((await mine()).map((r) => r.title).sort()).toEqual(["남는 수정", "남는 열람"]);
+  });
+});

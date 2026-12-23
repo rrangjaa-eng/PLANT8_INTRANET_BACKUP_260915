@@ -1,5 +1,5 @@
 /**
- * 설정 빈칸 = 기본값 (G2-09), 팀 이름 바꾸기와 설정 저장은 한 트랜잭션 (G6-02). 로컬 DB가 없으면 건너뛴다. 만든 자료는 끝에 지운다.
+ * 설정 빈칸 = 기본값, 팀 이름 바꾸기와 설정 저장은 한 트랜잭션. 로컬 DB가 없으면 건너뛴다. 만든 자료는 끝에 지운다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
@@ -26,18 +26,18 @@ afterAll(async () => {
   await pool().end();
 });
 
-describe("설정 빈칸은 저장된 값을 지워 기본값으로 (G2-09)", () => {
+describe("설정 빈칸은 저장된 값을 지워 기본값으로", () => {
   it("숫자를 적으면 저장, 빈칸(null)이면 줄을 지우고 기본값을 읽는다 (-1 같은 표시값 없음)", async (ctx) => {
     if (!up) return ctx.skip();
-    await saveSettings({ perAudit: 33 }, actor);
+    await saveSettings({ perAudit: 33 }, actor, undefined, null);
     expect((await getSettings()).perAudit).toBe(33);
-    expect(await saveSettings({ perAudit: null }, actor)).toEqual(["perAudit"]);
+    expect(await saveSettings({ perAudit: null }, actor, undefined, null)).toEqual(["perAudit"]);
     expect(await one("SELECT v FROM app_setting WHERE k = 'perAudit'")).toBeUndefined();
     expect((await getSettings()).perAudit).toBe(DEFAULTS.perAudit);
   });
   it("함께 바꾸는 일(also)이 실패하면 설정도 저장되지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
-    await expect(saveSettings({ perAudit: 44 }, actor, async () => { throw new Error("중간 실패"); })).rejects.toThrow("중간 실패");
+    await expect(saveSettings({ perAudit: 44 }, actor, async () => { throw new Error("중간 실패"); }, null)).rejects.toThrow("중간 실패");
     expect((await getSettings()).perAudit).toBe(DEFAULTS.perAudit);
   });
 });

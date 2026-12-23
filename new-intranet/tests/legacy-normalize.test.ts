@@ -53,7 +53,7 @@ describe("전환 때 옛 값 정리 (로컬 DB)", () => {
     }
   });
 
-  it("K5-02: 줄 상태·공통·PO·팀·국·결재 역할·아이디·줄 번호도 한 모양이 되고, 읽는 답(roleOf·canSeeProject·lineStatusOf·isCommon·yes·parseQuoNums)은 그대로, 두 번째엔 0건", async (ctx) => {
+  it("줄 상태·공통·PO·팀·국·결재 역할·아이디·줄 번호도 한 모양이 되고, 읽는 답(roleOf·canSeeProject·lineStatusOf·isCommon·yes·parseQuoNums)은 그대로, 두 번째엔 0건", async (ctx) => {
     if (!up) return ctx.skip();
     const c = await pool().getConnection();
     try {

@@ -5,8 +5,13 @@
 import { exec, nowKst, rows, tx, type Db, pool } from "./db";
 import type { Member } from "./roles";
 import { audit } from "./audit";
-import { encodeSetting, NUMBER_DEFAULT_KEYS, parseSettings, SECRET_KEYS, type Settings, type SettingsPatch } from "./settingsRules";
+import { encodeSetting, NUMBER_DEFAULT_KEYS, parseSettings, SECRET_KEYS, sectionSnap, type Settings, type SettingsPatch } from "./settingsRules";
+import { checkSeen } from "./fresh";
+import { verOf } from "./ver";
+import { FormError } from "./form";
 import { TAX_MODE_LABEL } from "./taxFormula";
+import { isSealed, seal, unseal } from "./secretBox";
+import { logError } from "./log";
 
 const TTL_MS = 5000;
 
@@ -15,9 +20,35 @@ declare global {
   var __plant8Settings: { at: number; value: Settings } | undefined;
 }
 
+/** 표의 값 → 글자 값. 비밀 칸(SECRET_KEYS)은 암호를 풀어 돌려준다(풀지 못하면 없는 것으로) */
 async function readRaw(db: Db = pool()): Promise<Record<string, string>> {
   const list = await rows<{ k: string; v: string }>("SELECT k, v FROM app_setting", [], db);
-  return Object.fromEntries(list.map((r) => [r.k, r.v]));
+  return Object.fromEntries(
+    list.map((r) => {
+      if (!SECRET_KEYS.has(r.k)) return [r.k, r.v];
+      const v = unseal(r.v);
+      // 열쇠가 없는 곳(가져오기 작업)은 원래 못 읽는 것이라 알리지 않는다
+      if (v === null && process.env.SESSION_SECRET) logError("settings", `${r.k} 암호를 풀지 못함(SESSION_SECRET 이 바뀌었으면 설정 화면에서 다시 입력)`);
+      return [r.k, v ?? ""];
+    }),
+  );
+}
+
+/** 표에 넣을 값: 비밀 칸은 암호로 */
+const stored = (k: string, v: string) => (SECRET_KEYS.has(k) ? seal(v) : v);
+
+/**
+ * 규칙 전 평문으로 남은 비밀 칸을 암호로 바꾼다. 돌려주는 값 = 바꾼 칸 수.
+ * 웹 서버가 켤 때 부른다(instrumentation-node). 가져오기 작업에는 SESSION_SECRET 이 없어 부르지 않는다.
+ */
+export async function sealStoredSecrets(db: Db = pool()): Promise<number> {
+  const keys = [...SECRET_KEYS];
+  const list = await rows<{ k: string; v: string }>(`SELECT k, v FROM app_setting WHERE k IN (${keys.map(() => "?").join(",")})`, keys, db);
+  let n = 0;
+  for (const r of list)
+    if (r.v && !isSealed(r.v)) (await exec("UPDATE app_setting SET v = ? WHERE k = ? AND v = ?", [seal(r.v), r.k, r.v], db), n++);
+  if (n) forgetSettings();
+  return n;
 }
 
 /** db: 트랜잭션 안에서 부를 때 그 연결을 넘긴다(연결을 하나 더 기다리다 연결 묶음이 바닥나지 않게) */
@@ -29,27 +60,46 @@ export async function getSettings(db?: Db): Promise<Settings> {
   return value;
 }
 
+/** 기억해 둔 값 없이 지금 DB 값 (설정 화면: 지문을 만들 값이 몇 초 묵으면 남이 고친 것으로 잘못 보여 저장이 거듭 막힌다) */
+export const readSettingsNow = async (): Promise<Settings> => parseSettings(await readRaw());
+
 export const forgetSettings = () => {
   globalThis.__plant8Settings = undefined;
 };
 
+/** 설정 화면 묶음의 지문 (화면이 _ver 로 보내고, 저장이 잠근 뒤 다시 만들어 견준다) */
+export const settingsVer = (st: Settings, keys: readonly (keyof Settings)[]) => verOf(sectionSnap(st, keys), [...keys]);
+
+/** 설정 저장끼리 차례로 돌게 하는 잠금 이름 (설정은 키마다 한 줄이라, 없는 키까지 함께 잠그려고 이름 잠금을 쓴다) */
+const SETTINGS_LOCK = { name: "plant8_settings", busy: () => new FormError("다른 사람이 설정을 저장하는 중입니다. 잠시 뒤 다시 저장해 주세요.") };
+
 /**
  * 바뀐 값만 저장하고 변경 기록(app_audit_log)을 남긴다. 돌려주는 값 = 실제로 바뀐 키.
  * 값이 DEFAULT(null)인 키는 저장된 값을 지워 기본값으로 돌린다(빈칸 = 기본값. -1 같은 표시값을 저장하지 않는다).
+ * 잠그고 다시 확인: 설정 잠금을 잡은 뒤 지금 설정을 다시 읽어
+ *   - seen 을 주면(설정 화면) 그 묶음 칸의 지문이 화면을 열 때와 같을 때만 저장하고, 묶음이 바꾸는 칸이 seen.keys 안인지 본다.
+ *   - patch 를 함수로 주면 잠근 뒤 읽은 지금 설정으로 만든다(세금 구분 합치기·팀 이름 바꾸기처럼 지금 값에서 계산하는 저장).
+ *   seen 이 null 인 것은 화면 없이 지금 값에서 계산하는 저장(팀 이름 바꾸기·시험)뿐이다.
  * also: 설정과 함께 바꿔야 하는 다른 표의 변경(팀 이름 바꾸기 등). 같은 트랜잭션에서 먼저 실행해, 하나라도 실패하면 아무것도 바뀌지 않는다.
  */
 export async function saveSettings(
-  patch: SettingsPatch,
+  patch: SettingsPatch | ((cur: Settings) => SettingsPatch | Promise<SettingsPatch>),
   actor: Pick<Member, "neo_id" | "neo_name">,
-  also?: (c: Db) => Promise<void>,
+  also: ((c: Db, cur: Settings, patch: SettingsPatch) => Promise<void>) | undefined,
+  seen: { keys: readonly (keyof Settings)[]; ver: string } | null,
 ): Promise<string[]> {
-  const raw = await readRaw();
   const now = nowKst();
   const changed: string[] = [];
   // 여러 칸을 한 번에 저장한다: 중간에 실패하면 하나도 바뀌지 않는다
   await tx(async (c) => {
-    if (also) await also(c);
-    for (const [k, val] of Object.entries(patch) as [keyof Settings, Settings[keyof Settings] | null][]) {
+    const raw = await readRaw(c);
+    const cur = parseSettings(raw);
+    if (seen) checkSeen(seen.ver, sectionSnap(cur, seen.keys), seen.keys);
+    const p = typeof patch === "function" ? await patch(cur) : patch;
+    const outside = seen ? Object.keys(p).filter((k) => !(seen.keys as readonly string[]).includes(k)) : [];
+    if (outside.length) throw new Error(`설정 묶음 밖의 칸을 저장하려 함: ${outside.join(", ")}`);
+    if (also) await also(c, cur, p);
+    for (const [k, val] of Object.entries(p) as [keyof Settings, Settings[keyof Settings] | null][]) {
       if (val === undefined) continue;
       if (val === null && NUMBER_DEFAULT_KEYS.has(k)) {
         if (raw[k] === undefined) continue;
@@ -65,23 +115,21 @@ export async function saveSettings(
       await exec(
         `INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES (?, ?, ?, ?) AS new_row
          ON DUPLICATE KEY UPDATE v = new_row.v, updated_at = new_row.updated_at, updated_by = new_row.updated_by`,
-        [k, next, now, actor.neo_id],
+        [k, stored(k, next), now, actor.neo_id],
         c,
       );
       changed.push(k);
     }
-  });
-  forgetSettings();
-  if (changed.length) {
-    // 변경 기록: 바뀐 칸의 전후 값 (메일 비밀번호는 값 없이 바꿨다는 사실만)
+    if (!changed.length) return;
+    // 변경 기록: 바뀐 칸의 전후 값 (메일 비밀번호는 값 없이 바꿨다는 사실만). 설정 저장과 같은 트랜잭션
     // 목록은 읽기 쉽게 쉼표로 잇는다
     const showOf = (k: keyof Settings, v: Settings[keyof Settings]) =>
       SECRET_KEYS.has(k) ? (v ? "(있음)" : "") : Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : x.mode === "none" ? `${x.name}(계산 없음)` : `${x.name}(${TAX_MODE_LABEL[x.mode]}: ${x.formula})`)).join(", ") : typeof v === "boolean" ? (v ? "켜기" : "끄기") : encodeSetting(k, v);
     const pick = (src: Settings) =>
       Object.fromEntries(changed.map((k) => [k, showOf(k as keyof Settings, src[k as keyof Settings])]));
-    const beforeAll = parseSettings(raw);
-    const afterAll = parseSettings(await readRaw());
-    await audit(actor, { kind: "setting", action: "수정", title: "시스템 설정", before: pick(beforeAll), after: pick(afterAll), note: changed.includes("smtpPass") ? "메일 비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined });
-  }
+    const afterAll = parseSettings(await readRaw(c));
+    await audit(actor, { kind: "setting", action: "수정", title: "시스템 설정", before: pick(cur), after: pick(afterAll), note: changed.includes("smtpPass") ? "메일 비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined }, c);
+  }, SETTINGS_LOCK);
+  forgetSettings();
   return changed;
 }

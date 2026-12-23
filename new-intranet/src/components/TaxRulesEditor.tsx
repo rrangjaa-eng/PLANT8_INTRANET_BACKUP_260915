@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { fmtAmount } from "@/lib/money";
+import { rowLabel, rowName } from "@/lib/form";
 import { checkFormula, FORMULA_MAX, ruleCalc, TAX_MODE_LABEL, type TaxMode, type TaxRule } from "@/lib/taxFormula";
 
 const won = (n: number) => `${fmtAmount(n)}원`;
@@ -39,15 +40,15 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
             const bad = r.mode === "none" ? "" : !r.formula.trim() ? "계산식을 적어 주세요." : checkFormula(r.formula, r.mode);
             return (
               <tr key={r.key}>
-                <td><input value={r.name} maxLength={45} required aria-label="구분 이름" onChange={(e) => set(r.key, { name: e.target.value })} />{!!r.was?.length && <small className="muted">예전 이름: {r.was.join(", ")}</small>}</td>
+                <td><input value={r.name} maxLength={45} required aria-label={rowLabel(rowName(i), "구분 이름")} onChange={(e) => set(r.key, { name: e.target.value })} />{!!r.was?.length && <small className="muted">예전 이름: {r.was.join(", ")}</small>}</td>
                 <td>
-                  <select value={r.mode} aria-label="계산 방식" onChange={(e) => set(r.key, { mode: e.target.value as TaxMode })}>
+                  <select value={r.mode} aria-label={rowLabel(rowName(i), "계산 방식")} onChange={(e) => set(r.key, { mode: e.target.value as TaxMode })}>
                     {MODES.map((m) => <option key={m} value={m}>{TAX_MODE_LABEL[m]}</option>)}
                   </select>
                 </td>
                 <td>
                   {r.mode === "none" ? <span className="muted">공급가 그대로</span> : (
-                    <input className={bad ? "bad" : undefined} value={r.formula} maxLength={FORMULA_MAX} aria-label="계산식" spellCheck={false}
+                    <input className={bad ? "bad" : undefined} value={r.formula} maxLength={FORMULA_MAX} aria-label={rowLabel(rowName(i), "계산식")} spellCheck={false}
                       placeholder={r.mode === "pay" ? "공급가 * 0.967" : "반올림(공급가 * 10%)"} onChange={(e) => set(r.key, { formula: e.target.value })} />
                   )}
                 </td>
@@ -58,9 +59,9 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
                   })}
                 </td>
                 <td className="c nowrap">
-                  <button type="button" className="btn small" disabled={i === 0} onClick={() => move(i, -1)} aria-label="위로">▲</button>{" "}
-                  <button type="button" className="btn small" disabled={i === rows.length - 1} onClick={() => move(i, 1)} aria-label="아래로">▼</button>{" "}
-                  <button type="button" className="btn small" disabled={rows.length <= 1} onClick={() => setRows((list) => list.filter((x) => x.key !== r.key))}>삭제</button>
+                  <button type="button" className="btn small" disabled={i === 0} onClick={() => move(i, -1)} aria-label={rowLabel(rowName(i), "위로")}>▲</button>{" "}
+                  <button type="button" className="btn small" disabled={i === rows.length - 1} onClick={() => move(i, 1)} aria-label={rowLabel(rowName(i), "아래로")}>▼</button>{" "}
+                  <button type="button" className="btn small" disabled={rows.length <= 1} onClick={() => setRows((list) => list.filter((x) => x.key !== r.key))} aria-label={rowLabel(rowName(i), "삭제")}>삭제</button>
                 </td>
               </tr>
             );

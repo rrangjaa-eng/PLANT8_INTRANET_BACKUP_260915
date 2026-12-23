@@ -1,5 +1,5 @@
 /**
- * 서버 오류 기록 한 곳(다른 분야 O-03). 서버 코드·가져오기 작업은 console.error 대신 이것만 쓴다(tests/log-error.test.ts).
+ * 서버 오류 기록 한 곳. 서버 코드·가져오기 작업은 console.error 대신 이것만 쓴다(tests/log-error.test.ts).
  *
  * 왜: DB 라이브러리(mysql2)의 오류에는 값을 채운 저장 문장(err.sql)이 붙고, 메시지에도 값이 들어간다
  * (예: Duplicate entry '110-123-456789' for key ...). 오류 객체를 그대로 찍으면 계좌번호·예금주·비밀번호 해시가

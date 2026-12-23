@@ -8,7 +8,7 @@ import { useState } from "react";
  */
 export function InvoiceRows({ rows, advance = [] }: {
   rows: { money: string; date: string; raw?: string }[];
-  /** 줄마다 「선수금」인가 (rows 와 같은 순서). 판단은 서버가 carryRules.advanceFlags 로 한다. 이 부품은 연도를 읽지 않는다(K3-12) */
+  /** 줄마다 「선수금」인가 (rows 와 같은 순서). 판단은 서버가 carryRules.advanceFlags 로 한다. 이 부품은 연도를 읽지 않는다 */
   advance?: boolean[];
 }) {
   const isAdvance = (i: number) => !!advance[i];

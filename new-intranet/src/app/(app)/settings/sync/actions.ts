@@ -4,7 +4,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { str, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
 import { audit } from "@/lib/audit";
-import { cancelCutover, requestCutover } from "@/lib/cutover";
+import { ackOldInput, cancelCutover, requestCutover } from "@/lib/cutover";
 import { dumpWhen } from "@/lib/syncDump";
 
 const PAGE = "/settings/sync";
@@ -29,5 +29,17 @@ export async function cancelCutoverAction(fd: FormData) {
     const ok = await cancelCutover();
     if (ok) await audit(me, { kind: "setting", action: "수정", title: "전환 예약 취소" });
     redirect(withMsg(PAGE, ok ? "전환 예약을 취소했습니다." : "이미 시작되어 취소할 수 없습니다.", ok ? "msg" : "error"));
+  }, PAGE, { duringCutover: true });
+}
+
+/** 전환 뒤 예전 인트라넷 입력 경고를 확인했다고 적는다(입력한 직원에게 다시 입력하게 한 뒤). 한 달 뒤 정리는 확인하지 않은 경고만 멈춘다 */
+export async function ackOldInputAction(fd: FormData) {
+  return run(fd, async () => {
+    const me = await requireAdminTeam();
+    const shown = str(fd, "note");
+    const ok = await ackOldInput(shown, `${me.neo_name} (${me.neo_id})`);
+    if (!ok) redirect(withMsg(PAGE, "그사이 예전 인트라넷에 새 입력이 들어와 경고 내용이 바뀌었습니다. 새로 보이는 내용을 보고 다시 확인해 주세요.", "error"));
+    await audit(me, { kind: "setting", action: "수정", title: "전환 뒤 예전 인트라넷 입력 확인함", note: shown });
+    redirect(withMsg(PAGE, "확인함으로 적었습니다. 이 뒤 새 입력이 들어오면 경고가 다시 보입니다."));
   }, PAGE, { duringCutover: true });
 }

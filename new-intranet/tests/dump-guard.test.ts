@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DumpRejected, safeDump } from "../scripts/dumpGuard";
 
-// 예전 서버 덤프 거르기(다른 분야 빈틈 S-01). 모양은 mysqldump 8.0 --databases 출력(9월 백업)과 같게 만든다
+// 예전 서버 덤프 거르기. 모양은 mysqldump 8.0 --databases 출력(9월 백업)과 같게 만든다
 const HEAD = `-- MySQL dump 10.13
 /*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
 /*!50503 SET NAMES utf8mb4 */;
@@ -32,7 +32,7 @@ const dump = (rows: string) => HEAD + rows + "\n" + TAIL;
 const OK_ROW = "INSERT INTO `fone_member` VALUES (1,'kim'),(2,'USE `B`;\\nGRANT ALL ON *.* TO x; -- \\'),'),(3,NULL),(4,0x00ff),(-5,1.5e3);";
 const reject = (sql: string) => expect(() => safeDump(sql, "A", "A_aws_new")).toThrow(DumpRejected);
 
-describe("예전 서버 덤프 거르기 (다른 분야 S-01)", () => {
+describe("예전 서버 덤프 거르기", () => {
   it("mysqldump 모양은 받고, DB 이름 줄만 바꾸며 자료 줄은 바이트 그대로 둔다", () => {
     const out = safeDump(dump(OK_ROW), "A", "A_aws_new");
     expect(out).toContain("IF NOT EXISTS*/ `A_aws_new` ");

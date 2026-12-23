@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cloud Shell에서 실행: 운영 DB를 지난 어느 시각의 자료로 되살린다(다른 분야 B-02). 순서와 판단은 docs/operations.md 「DB 되살리기」.
+# Cloud Shell에서 실행: 운영 DB를 지난 어느 시각의 자료로 되살린다. 순서와 판단은 docs/operations.md 「DB 되살리기」.
 #
 #   bash deploy/restore-db.sh <PROJECT_ID> --practice "2026-12-20 15:00"   연습: 그 시각으로 복제본만 만들어 보고 지운다(운영은 그대로)
 #   bash deploy/restore-db.sh <PROJECT_ID> "2026-12-20 15:00"              실제: 운영 DB 자료를 그 시각 것으로 바꾼다

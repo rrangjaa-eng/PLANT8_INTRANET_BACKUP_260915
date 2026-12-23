@@ -152,7 +152,7 @@ function taxRulesOf(raw: Record<string, string>): { rules: TaxRule[]; broken: st
 }
 
 /**
- * 세금 구분을 읽지 못한 동안 페이먼트를 저장하지 못하게 하는 안내 (K1-06, 2026-12-17 사용자 결정 「저장을 막는다」).
+ * 세금 구분을 읽지 못한 동안 페이먼트를 저장하지 못하게 하는 안내 (2026-12-17 사용자 결정 「저장을 막는다」).
  * 기본 세율로 셈한 금액이 그대로 저장되면 나중에 설정을 고쳐도 그 금액은 남는다. 서버(저장)와 화면(단추)이 이 한 곳을 쓴다.
  * "" = 막지 않음.
  */
@@ -197,6 +197,26 @@ export function parseSettings(raw: Record<string, string>): Settings {
   };
 }
 
+/**
+ * 설정 화면의 묶음별 칸: 그 묶음 저장이 바꿀 수 있는 칸이자 「남이 먼저 고쳤나」를 보는 칸.
+ * 예전엔 지문이 없어, 관리팀 A가 세금 구분 「t5」를 넣은 뒤 그 전에 화면을 열어 둔 B가 페이먼트 묶음을 저장하면 「t5」가 꺼졌다.
+ * 저장(settings/actions.ts)은 묶음이 돌려준 칸이 이 목록 밖이면 멈춘다: 확인 칸과 저장 칸이 늘 같은 목록이다.
+ */
+export const SECTION_KEYS = {
+  years: ["yearFrom", "yearTo"],
+  teams: ["teams"],
+  payment: ["taxRules", "payDateReasons", "rejectReasons"],
+  mail: ["mailOn", "smtpHost", "smtpPort", "smtpUser", "smtpPass", "mailFrom", "mailPrefix", "siteUrl"],
+  login: ["sessionHours", "passMin"],
+  screen: ["siteName", "siteShort", "perProjects", "perPayments", "perCards", "perPartners", "perAudit"],
+} as const satisfies Record<string, readonly (keyof Settings)[]>;
+export type SettingsSection = keyof typeof SECTION_KEYS;
+
+/** 지문에 넣을 묶음 값: 글자로 바꾼 값(비밀번호는 있는지만. 값이 화면으로 나가지 않게) */
+export function sectionSnap(st: Settings, keys: readonly (keyof Settings)[]): Record<string, string> {
+  return Object.fromEntries(keys.map((k) => [k, SECRET_KEYS.has(k) ? (st[k] ? "(있음)" : "") : encodeSetting(k, st[k])]));
+}
+
 /** 설정 → DB에 저장할 글자 값 */
 export function encodeSetting(k: keyof Settings, v: Settings[keyof Settings]): string {
   if (Array.isArray(v)) return JSON.stringify(v);
@@ -210,7 +230,7 @@ export function linesOf(v: string): string[] {
 }
 
 /** 팀 이름으로 쓸 수 없는 말: 대표·관리팀은 고정 팀이고 admin·ceo는 결재 역할 값이다 */
-/** 전환 전 팀 이름 바꾸기를 막을 때 화면과 서버가 같이 쓰는 안내 (K2-01, settings/actions.renameTeamAction) */
+/** 전환 전 팀 이름 바꾸기를 막을 때 화면과 서버가 같이 쓰는 안내 (settings/actions.renameTeamAction) */
 export const TEAM_RENAME_WAIT =
   "예전 인트라넷과 함께 쓰는 동안(전환 전)에는 팀 이름을 바꿀 수 없습니다. 예전 인트라넷에서 들어오는 자료와 전환이 옛 이름을 다시 넣기 때문입니다. 전환을 마친 뒤 바꿔 주세요.";
 
@@ -247,7 +267,7 @@ export function yearList(s: Pick<Settings, "yearFrom" | "yearTo">, thisYear: num
   const from = Math.min(s.yearFrom ?? thisYear, thisYear);
   const to = Math.max(s.yearTo ?? thisYear + 1, thisYear);
   const set = new Set<number>(Array.from({ length: to - from + 1 }, (_, i) => from + i));
-  // 받아들이는 해의 범위는 dates.ts 한 곳(YEAR_MIN~YEAR_MAX). 날짜 읽기·달력 칸과 같다 (K3-15: 예전엔 여기만 2000~2100)
+  // 받아들이는 해의 범위는 dates.ts 한 곳(YEAR_MIN~YEAR_MAX). 날짜 읽기·달력 칸과 같다 (예전엔 여기만 2000~2100)
   for (const y of dataYears) if (yearInRange(y) && (y > to || (y < from && s.yearFrom === null))) set.add(y);
   const p = Number(picked);
   if (picked !== null && picked !== undefined && /^\d{4}$/.test(String(picked)) && yearInRange(p)) set.add(p);

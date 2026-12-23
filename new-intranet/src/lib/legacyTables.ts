@@ -1,5 +1,5 @@
 /**
- * 「예전 인트라넷 표」가 무엇인가를 정하는 한 곳(다른 분야 빈틈 C-01·C-04).
+ * 「예전 인트라넷 표」가 무엇인가를 정하는 한 곳.
  * 가져오기(scripts/syncMerge.ts)·덤프 검사(scripts/dumpGuard.ts)·전환 직후 사진과 「전환 뒤 바뀐 것」(afterCutover.ts)·
  * 전환 대조표·설정 화면이 모두 여기 값을 쓴다. 예전에는 「app_ 로 시작하지 않으면 옛 표」, 「ci_sessions 는 빼기」, 표 한글 이름이
  * 파일마다 따로 적혀 있어 한 곳만 고치면 나머지가 어긋났다.
@@ -27,7 +27,7 @@ export const LEGACY_LABEL: Record<string, string> = {
 };
 export const legacyLabel = (table: string) => LEGACY_LABEL[table] ?? table;
 
-/** 전환 대조표(다른 분야 C-04)에서 합계를 내는 돈 칸과 화면 이름. 페이먼트 금액은 글자 칸("1,650,000")이라 money.sqlMoney 로 읽는다 */
+/** 전환 대조표에서 합계를 내는 돈 칸과 화면 이름. 페이먼트 금액은 글자 칸("1,650,000")이라 money.sqlMoney 로 읽는다 */
 export const LEGACY_MONEY: Record<string, { col: string; label: string }[]> = {
   fone_project: [{ col: "project_quotation", label: "견적가" }, { col: "invoice_price", label: "계산서 합계" }],
   QUOTATION_LINE: [{ col: "quo_expect", label: "견적 금액" }, { col: "quo_execute", label: "실행가" }],
@@ -45,7 +45,7 @@ export const isHiddenCol = (table: string, col: string) => !!HIDDEN_COLS[table]?
 /**
  * 견줄 때 보지 않는 칸(한 곳): 마지막 로그인 시각(fone_member.enter_date)은 예전·새 인트라넷 모두 로그인만 해도 바뀐다.
  * 바뀐 것만 가져오기(syncMerge)는 이 칸을 고친 줄로 보지 않고(퇴사자 삭제가 막히지 않게) 값은 새 인트라넷 것을 둔다.
- * 「전환 뒤 바뀐 것」·전환 뒤 감시(afterCutover.diffTables)도 이 칸만 다르면 바뀐 줄로 세지 않는다(로그인만으로 「예전 인트라넷 입력 있음」 경보가 나지 않게, 다른 분야 C-02).
+ * 「전환 뒤 바뀐 것」·전환 뒤 감시(afterCutover.diffTables)도 이 칸만 다르면 바뀐 줄로 세지 않는다(로그인만으로 「예전 인트라넷 입력 있음」 경보가 나지 않게).
  */
 export const LOCAL_ONLY_COLS: Record<string, readonly string[]> = { fone_member: ["enter_date"] };
 export const isLocalOnlyCol = (table: string, col: string) => !!LOCAL_ONLY_COLS[table]?.includes(col);

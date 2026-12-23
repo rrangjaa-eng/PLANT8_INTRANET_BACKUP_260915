@@ -1,5 +1,5 @@
 /**
- * 서버 오류 기록에서 실제 값 빼기(다른 분야 O-03). DB 오류의 저장 문장·값은 기록에 남지 않고,
+ * 서버 오류 기록에서 실제 값 빼기. DB 오류의 저장 문장·값은 기록에 남지 않고,
  * 서버 코드·가져오기 작업은 console.error 대신 src/lib/log.ts 하나로만 기록한다.
  */
 import fs from "node:fs";
@@ -19,7 +19,7 @@ function dbError() {
 }
 const SECRETS = ["110-123-456789", "홍길동", "INSERT INTO"];
 
-describe("오류 기록에서 실제 값 빼기 (다른 분야 O-03)", () => {
+describe("오류 기록에서 실제 값 빼기", () => {
   afterEach(() => vi.restoreAllMocks());
   it("DB 오류 요약은 오류 이름·번호와 키 이름만", () => {
     expect(errorSummary(dbError())).toBe("DB 오류 ER_DUP_ENTRY(1062) app_partner_account.uq_acct");

@@ -235,7 +235,7 @@ export function payAmountProblem(rule: TaxRule, supply: number, amount: number, 
   const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
   const r = ruleCalc(rule, supply);
   if (r.broken) return `세금 구분 「${rule.name}」의 계산식을 읽을 수 없어 저장하지 않았습니다. 관리팀에 시스템 설정의 계산식 확인을 요청해 주세요.`;
-  // 세액이 없는 구분은 세액도 0이어야 한다. 예전엔 지급 금액만 봐서 세액 칸에 숫자가 남은 채 저장되면 인쇄본·확정 금액에 그 세액이 찍혔다 (2026-12-17 X-06)
+  // 세액이 없는 구분은 세액도 0이어야 한다. 예전엔 지급 금액만 봐서 세액 칸에 숫자가 남은 채 저장되면 인쇄본·확정 금액에 그 세액이 찍혔다
   if (r.kind === "none") {
     if (amount !== 0) return `세금 구분 「${rule.name}」${josa(rule.name, "은는")} 세액이 없어 세액은 0원이어야 합니다. 지금 세액은 ${won(amount)}입니다.`;
     return pay === supply ? "" : `세금 구분 「${rule.name}」${josa(rule.name, "은는")} 세액이 없어 지급 금액이 공급가(${won(supply)})와 같아야 합니다. 지금 지급 금액은 ${won(pay)}입니다.`;
@@ -349,7 +349,7 @@ export function mergeTaxRules(cur: readonly TaxRule[], next: readonly TaxRuleInp
  * 페이먼트에는 세금 구분 「이름 글자」가 적혀 있어 findRule 이 이름으로 규칙을 찾는다. 그래서 번호(id)가 아니라
  * 페이먼트에 적힐 수 있는 모든 이름마다 바꾸기 전·후 findRule 결과(방식·식)를 견준다.
  * (예전엔 번호로만 견줘, 「부가세」를 「부가세(10%)」로 바꾸고 같은 저장에서 새 구분 「부가세」(5%)를 만들면
- *  옛 「부가세」 페이먼트가 5%로 바뀌는데도 「안 바뀜」으로 보고 바꾸기 전 금액을 적지 않았다. 2026-12-17 K3-08)
+ *  옛 「부가세」 페이먼트가 5%로 바뀌는데도 「안 바뀜」으로 보고 바꾸기 전 금액을 적지 않았다)
  * used: 페이먼트에 실제로 적힌 세금 구분 이름들(설정 저장이 DB에서 읽어 넘긴다). 없으면 두 목록·처음 표에 나오는 모든 이름을 본다
  * (그 밖의 이름은 앞뒤 모두 「계산 없음」이라 견줄 필요가 없다).
  */

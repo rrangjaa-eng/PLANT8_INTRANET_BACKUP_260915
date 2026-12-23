@@ -3,7 +3,7 @@ import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { clientByCode, clientByName, clientProjectCount, deleteClient, getClient, insertClient, updateClient } from "@/lib/repo/masters";
-import { backTo, FormError, num, text, withMsg } from "@/lib/form";
+import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { josa } from "@/lib/josa";
 
@@ -20,8 +20,8 @@ export async function saveClient(fd: FormData) {
     if (id) {
       const cur = await getClient(id);
       if (!cur) redirect(withMsg(back, "이미 삭제된 클라이언트입니다.", "error"));
-      const moved = await updateClient(id, code);
-      await audit(me, { kind: "client", action: "수정", num: id, title: cur.partner_name ?? "", before: cur, after: await getClient(id), note: moved ? `프로젝트 ${moved}건의 클라이언트 코드도 함께 바꿈` : undefined });
+      const { moved, before } = await updateClient(id, str(fd, "_ver", 40), code);
+      await audit(me, { kind: "client", action: "수정", num: id, title: cur.partner_name ?? "", before, after: await getClient(id), note: moved ? `프로젝트 ${moved}건의 클라이언트 코드도 함께 바꿈` : undefined });
       redirect(withMsg(back, moved ? `저장했습니다. 이 클라이언트의 프로젝트 ${moved}건도 새 코드로 바꿨습니다.` : "저장했습니다."));
     }
     const sameName = await clientByName(name);
@@ -39,9 +39,12 @@ export async function removeClient(fd: FormData) {
     const me = await requireUser();
     const c = await getClient(num(fd, "num"));
     if (!c) redirect(withMsg(back, "이미 삭제된 클라이언트입니다."));
-    const used = c.partner_id ? await clientProjectCount(c.partner_id) : 0;
-    if (used) throw new FormError(`「${c.partner_name ?? ""}」${josa(String(c.partner_name ?? ""), "은는")} 프로젝트 ${used}건에 쓰이고 있어 삭제할 수 없습니다. 지우면 그 프로젝트를 고칠 때 클라이언트를 다시 골라야 합니다.`);
-    await deleteClient(c.num);
+    // 쓰는 프로젝트는 지우는 트랜잭션 안에서 클라이언트 행을 잠근 뒤 센다 (masters.deleteUnused)
+    const gone = !(await deleteClient(c.num, async (db) => {
+      const used = c.partner_id ? await clientProjectCount(c.partner_id, db) : 0;
+      return used ? `「${c.partner_name ?? ""}」${josa(String(c.partner_name ?? ""), "은는")} 프로젝트 ${used}건에 쓰이고 있어 삭제할 수 없습니다. 지우면 그 프로젝트를 고칠 때 클라이언트를 다시 골라야 합니다.` : "";
+    }));
+    if (gone) redirect(withMsg(back, "이미 삭제된 클라이언트입니다."));
     await audit(me, { kind: "client", action: "삭제", num: c.num, title: c.partner_name ?? "", before: c });
     redirect(withMsg(back, "삭제했습니다."));
   }, "/clients");

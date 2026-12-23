@@ -1,5 +1,5 @@
 /**
- * 화면 코드의 시간 짐작(setTimeout·setInterval)을 허용 목록과 비교한다 (2026-12-17 K8-07, G7-01·G7-05와 같은 원인).
+ * 화면 코드의 시간 짐작(setTimeout·setInterval)을 허용 목록과 비교한다 (와 같은 원인).
  * 「칸이 그려질 때까지 몇 ms 기다리기」는 느린 기기에서 빠진다. 그릴 때를 알아야 하면 MutationObserver·ResizeObserver·이벤트를 쓴다.
  * 시간 자체가 목적인 곳(안내를 몇 초 보이고 숨기기 등)만 까닭과 함께 여기 적는다.
  */
@@ -21,7 +21,7 @@ function files(dir: string): string[] {
   });
 }
 
-describe("화면 코드의 시간 짐작 (K8-07)", () => {
+describe("화면 코드의 시간 짐작", () => {
   it("setTimeout·setInterval은 허용 목록의 곳에만 있다", () => {
     const found: Record<string, number> = {};
     for (const f of [...files(path.join(ROOT, "src/components")), ...files(path.join(ROOT, "src/app"))]) {

@@ -17,7 +17,7 @@ PROJECT_ID="${1:?PROJECT_ID}"
 BRANCH="${BRANCH:-main}"   # 저장소 기본 브랜치. 그래야 Actions의 「Run workflow」가 보인다
 # 저장소는 이름이 아니라 번호로 묶는다(이름을 바꾸거나 같은 이름으로 다시 만들어도 다른 저장소가 권한을 얻지 못한다)
 REPO_ID=1371057106   # rrangjaa-eng/PLANT8_INTRANET_BACKUP_260915
-# 계정·신원 확인 이름은 deploy/config.env 한 곳(K4-02). 워크플로 로그인 단계도 같은 값을 읽는다
+# 계정·신원 확인 이름은 deploy/config.env 한 곳. 워크플로 로그인 단계도 같은 값을 읽는다
 POOL="$WIF_POOL"; PROVIDER="$WIF_PROVIDER"
 SA_NAME="$DEPLOY_SA_NAME"; SA="$DEPLOY_SA"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -42,9 +42,9 @@ gexists gcloud iam service-accounts describe "$SA" \
 retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$SA" --role=roles/run.developer --condition=None >/dev/null
 retry gcloud artifacts repositories add-iam-policy-binding "$AR_REPO" --location="$REGION" \
   --member="serviceAccount:$SA" --role=roles/artifactregistry.writer >/dev/null
-# 배포 전에 운영 DB 보호 설정을 확인한다(다른 분야 B-01, deploy/common.sh check_db_protection). 설정을 읽기만 하고 자료는 못 본다
+# 배포 전에 운영 DB 보호 설정을 확인한다(deploy/common.sh check_db_protection). 설정을 읽기만 하고 자료는 못 본다
 retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$SA" --role=roles/cloudsql.viewer --condition=None >/dev/null
-# 서비스와 가져오기 작업이 "실행될 때 쓰는 계정"을 지정해 올릴 수 있게 한다. 웹은 웹 전용 계정(다른 분야 S-02)
+# 서비스와 가져오기 작업이 "실행될 때 쓰는 계정"을 지정해 올릴 수 있게 한다. 웹은 웹 전용 계정
 gexists gcloud iam service-accounts describe "$WEB_SA" \
   || { echo "웹 전용 계정이 아직 없습니다. 먼저 bash deploy/setup-safety.sh $PROJECT_ID <경보 받을 메일> 을 실행하세요."; exit 1; }
 retry gcloud iam service-accounts add-iam-policy-binding "$WEB_SA" --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser >/dev/null
@@ -73,7 +73,7 @@ retry gcloud iam service-accounts add-iam-policy-binding "$SA" --role=roles/iam.
   --member="principalSet://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL}/attribute.repository_id/${REPO_ID}" >/dev/null
 
 step "5/5 GitHub가 읽을 배포 설정·워크플로와 맞는지 확인(프로젝트 번호 ${PROJECT_NUMBER})"
-# GitHub Actions는 저장소의 deploy/config.env 에서 프로젝트 값을 읽고(G4-15), 워크플로 파일에는 배포 브랜치만 있다.
+# GitHub Actions는 저장소의 deploy/config.env 에서 프로젝트 값을 읽고, 워크플로 파일에는 배포 브랜치만 있다.
 # Cloud Shell은 new-intranet 폴더만 받아 둔 경우가 많아(sparse) 파일을 폴더가 아니라 git에서 읽는다
 OK=1
 TMP_WF="$(mktemp)"; TMP_CFG="$(mktemp)"

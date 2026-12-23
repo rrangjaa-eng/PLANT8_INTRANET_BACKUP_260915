@@ -1,0 +1,160 @@
+/**
+ * 기준 자료 지우기와 저장이 겹칠 때.
+ * 예전엔 「쓰는 곳 세기」와 지우기가 따로라, 센 뒤 지우기 전에 누가 그 분류로 줄을 저장하면 없는 분류를 가리키는 줄이 남았고,
+ * 관리팀 둘이 서로를 동시에 지우면 관리팀 계정이 하나도 안 남을 수 있었다.
+ * 이제 지우기는 행을 잠근 뒤 같은 연결로 다시 세고(masters.deleteUnused), 저장은 같은 행을 FOR SHARE 로 잡는다.
+ * 두 순서(저장이 먼저 / 지우기가 먼저)를 실제 연결 두 개로 겹쳐 본다. 로컬 DB 에 닿지 않으면 건너뛴다.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dbUp } from "./dbUp";
+
+import { exec, one, pool, rows, tx } from "@/lib/db";
+import { applySchema } from "@/lib/schema";
+import { adminTeamSql, activeSql } from "@/lib/roleSql";
+import { ADMIN_SUBTEAM } from "@/lib/roles";
+import { deleteCard, deleteCate2, deleteClient, holdCard, holdClient, insertCard, insertCate1, insertCate2, resolveCategory, usageOfCate } from "@/lib/repo/masters";
+import { deleteMember, insertMember, LAST_ADMIN } from "@/lib/repo/members";
+
+const T = "__t_race";
+let up = false;
+let c1 = 0, c2 = 0, card = 0, client = 0;
+const madeMembers: number[] = [];
+
+/** 열린 채로 둔 트랜잭션: release() 를 부를 때까지 커밋하지 않는다 */
+function holdOpen<T>(fn: (c: import("mysql2/promise").PoolConnection) => Promise<T>) {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let ready!: (v: T) => void;
+  const started = new Promise<T>((r) => (ready = r));
+  const done = tx(async (c) => {
+    ready(await fn(c));
+    await gate;
+  });
+  return { started, release, done };
+}
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+beforeAll(async () => {
+  up = await dbUp();
+  if (!up) return;
+  await applySchema(pool());
+  c1 = (await insertCate1(`${T}대`)).insertId;
+  c2 = (await insertCate2({ cate_num: c1, cate_title: `${T}대` } as never, `${T}소`, 1)).insertId;
+  card = (await insertCard(`${T}카드`, `${T}-0001`)).insertId;
+  client = (await exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [`${T}고객`, `${T}C`])).insertId;
+});
+
+afterAll(async () => {
+  if (!up) return;
+  await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
+  await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [`${T}%`]);
+  for (const n of madeMembers) await exec("DELETE FROM fone_member WHERE neo_no = ?", [n]);
+  await pool().end();
+});
+
+const lineWith = (cate: number, c: import("mysql2/promise").PoolConnection) =>
+  exec("INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate2_num, quo_remark, app_date) VALUES (0, ?, ?, ?, '2026-12-17 00:00:00')", [c1, cate, T], c);
+const inUse = (n: number) => async (db: Parameters<typeof usageOfCate>[2]) => {
+  const used = await usageOfCate(2, n, db);
+  return used ? `쓰이고 있어 ${used}` : "";
+};
+
+describe("분류 지우기와 줄 저장이 겹칠 때", () => {
+  it("저장이 먼저 분류를 잡으면, 지우기는 저장이 끝나길 기다렸다가 새 줄을 세고 멈춘다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const save = holdOpen(async (c) => {
+      await resolveCategory(c1, c2, "", "", c);
+      await lineWith(c2, c);
+    });
+    await save.started;
+    const del = deleteCate2(c2, inUse(c2)).then(() => "지움", (e: Error) => e.message);
+    await wait(300);
+    save.release();
+    await save.done;
+    expect(await del).toMatch(/쓰이고 있어 1/);
+    expect(await one("SELECT NUM FROM REPORT_CATEGORY2 WHERE NUM = ?", [c2])).toBeDefined();
+    await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
+  });
+
+  it("지우기가 먼저 분류를 잡으면, 저장은 기다렸다가 「그사이 없어졌습니다」로 멈춘다", async (ctx) => {
+    if (!up) return ctx.skip();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const extra = (await insertCate2({ cate_num: c1, cate_title: `${T}대` } as never, `${T}소2`, 2)).insertId;
+    const del = deleteCate2(extra, async () => (await gate, ""));
+    await wait(200);
+    const save = tx(async (c) => {
+      await resolveCategory(c1, extra, "", "", c);
+      await lineWith(extra, c);
+    }).then(() => "저장됨", (e: Error) => e.message);
+    await wait(300);
+    release();
+    expect(await del).toBe(true);
+    expect(await save).toMatch(/그사이 없어졌습니다/);
+    expect(await one("SELECT num FROM QUOTATION_LINE WHERE cate2_num = ?", [extra])).toBeUndefined();
+  });
+
+  it("고치는 줄에 이미 적힌(분류표에 없는) 옛 분류는 그대로 저장할 수 있다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await expect(tx((c) => resolveCategory(c1, 987654, "", "", c, { cate1: c1, cate2: 987654 }))).resolves.toBeDefined();
+    await expect(tx((c) => resolveCategory(c1, 987654, "", "", c))).rejects.toThrow(/그사이 없어졌습니다/);
+  });
+});
+
+describe("카드·클라이언트 지우기와 저장이 겹칠 때", () => {
+  it("카드: 지우기가 먼저면 사용 저장이 멈춘다", async (ctx) => {
+    if (!up) return ctx.skip();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const del = deleteCard(card, async () => (await gate, ""));
+    await wait(200);
+    const save = tx((c) => holdCard(`${T}-0001`, c)).then(() => "저장됨", (e: Error) => e.message);
+    await wait(300);
+    release();
+    expect(await del).toBe(true);
+    expect(await save).toMatch(/그사이 삭제되었습니다/);
+  });
+
+  it("클라이언트: 저장이 먼저 잡으면 지우기는 기다렸다가 다시 센다", async (ctx) => {
+    if (!up) return ctx.skip();
+    let counted = -1;
+    const save = holdOpen((c) => holdClient(`${T}C`, c));
+    expect(await save.started).toBe(`${T}고객`);
+    const del = deleteClient(client, async (db) => {
+      counted = Number((await one<{ n: number }>("SELECT COUNT(*) n FROM fone_client WHERE num = ?", [client], db))?.n);
+      return "쓰는 곳 있음";
+    }).then(() => "지움", (e: Error) => e.message);
+    await wait(300);
+    expect(counted).toBe(-1); // 저장이 끝나기 전에는 세지 않는다(잠금을 기다림)
+    save.release();
+    await save.done;
+    expect(await del).toBe("쓰는 곳 있음");
+  });
+});
+
+describe("관리팀 둘이 서로를 동시에 지울 때", () => {
+  it("하나만 지워지고 관리팀 계정이 하나는 남는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const mk = async (id: string) => {
+      const r = await insertMember({ neo_id: id, neo_name: id, neo_team: "", neo_subteam: ADMIN_SUBTEAM, neo_manager: "", neo_auth: 1, neo_mail: "" }, "race-pass-1234");
+      madeMembers.push(r.no);
+      return r.no;
+    };
+    const a = await mk(`${T}a`), b = await mk(`${T}b`);
+    const others = await rows<{ neo_no: number; neo_auth: number | null }>(
+      `SELECT neo_no, neo_auth FROM fone_member WHERE ${adminTeamSql("neo_subteam")} AND ${activeSql("")} AND neo_no NOT IN (?, ?)`, [a, b]);
+    try {
+      for (const o of others) await exec("UPDATE fone_member SET neo_auth = 0 WHERE neo_no = ?", [o.neo_no]);
+      const out = await Promise.allSettled([deleteMember(a), deleteMember(b)]);
+      expect(out.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      const failed = out.find((r) => r.status === "rejected") as PromiseRejectedResult;
+      expect(String(failed.reason?.message)).toBe(LAST_ADMIN);
+      expect(Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_member WHERE ${adminTeamSql("neo_subteam")} AND ${activeSql("")}`))?.n)).toBe(1);
+    } finally {
+      for (const o of others) await exec("UPDATE fone_member SET neo_auth = ? WHERE neo_no = ?", [o.neo_auth, o.neo_no]);
+    }
+  });
+});

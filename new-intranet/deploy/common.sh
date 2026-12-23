@@ -1,4 +1,4 @@
-# deploy/*.sh와 GitHub 자동 배포가 함께 쓰는 값·배포 명령(G4-15). 직접 실행하지 않고 `. deploy/common.sh`로 읽는다.
+# deploy/*.sh와 GitHub 자동 배포가 함께 쓰는 값·배포 명령. 직접 실행하지 않고 `. deploy/common.sh`로 읽는다.
 # 값은 deploy/config.env 한 곳에 있다. 스크립트에 넘긴 PROJECT_ID가 설정과 다르면 멈춘다(다른 프로젝트에 반쯤 배포되지 않게).
 _COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _cfg() { sed -n "s/^$1=\\([^[:space:]]*\\)\$/\\1/p" "$_COMMON_DIR/config.env"; }
@@ -20,10 +20,10 @@ WEB_SA="$(sa_email "$WEB_SA_NAME")"
 # 방금 만든 계정은 1~2분 동안 "없다"고 나올 수 있어 권한 주기를 몇 번 다시 시도한다(설치 스크립트들이 함께 쓴다)
 retry() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "$@" && return 0; echo "  권한이 퍼지는 중이라 10초 뒤 다시 시도 ($i/12)" >&2; sleep 10; done; return 1; }
 
-# 프로젝트 기본 계정(…-compute@). 웹은 이 계정으로 돌지 않는다(다른 분야 S-02). 손 배포(--source)의 빌드만 이 계정으로 돈다
+# 프로젝트 기본 계정(…-compute@). 웹은 이 계정으로 돌지 않는다. 손 배포(--source)의 빌드만 이 계정으로 돈다
 run_default_sa() { printf '%s-compute@developer.gserviceaccount.com' "$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"; }
 
-# 웹 전용 계정 만들기·권한(다른 분야 S-02): 웹이 읽는 비밀과 DB 접속만 준다. 여러 번 돌려도 된다.
+# 웹 전용 계정 만들기·권한: 웹이 읽는 비밀과 DB 접속만 준다. 여러 번 돌려도 된다.
 # 이미 돌고 있는 서비스가 따로 더 읽는 비밀(손으로 넣은 메일 비밀번호 등)이 있으면 그것도 준다(바꾸자마자 그 비밀을 못 읽어 멈추지 않게)
 web_account() {
   gexists gcloud iam service-accounts describe "$WEB_SA" --project="$PROJECT_ID" \
@@ -41,7 +41,7 @@ web_account() {
 
 # 웹 서비스 배포. 뒤에 붙인 인자로 소스·이미지와 그때만 다른 것(--no-traffic 등)을 준다.
 # --update-* 를 쓴다: 나중에 따로 넣은 설정(메일 SMTP_* 등)이 재배포 때 지워지지 않게
-# 실행 계정은 웹 전용 계정 하나(다른 분야 S-02). 프로젝트 기본 계정으로 돌면 프로젝트의 모든 비밀(업로드 열쇠 포함)을 읽을 수 있었다
+# 실행 계정은 웹 전용 계정 하나. 프로젝트 기본 계정으로 돌면 프로젝트의 모든 비밀(업로드 열쇠 포함)을 읽을 수 있었다
 deploy_service() {
   gcloud run deploy "$SERVICE" --project="$PROJECT_ID" --region="$REGION" \
     --service-account="$WEB_SA" \
@@ -60,7 +60,7 @@ deploy_job() {
     --service-account="$JOB_SA" --max-retries=0 --task-timeout=60m --memory=512Mi --quiet "$@"
 }
 
-# 있는가 묻기(X-13): `gcloud ... describe` 를 돌려 있으면 0, 정말 없으면(NOT_FOUND) 1을 돌려준다.
+# 있는가 묻기: `gcloud ... describe` 를 돌려 있으면 0, 정말 없으면(NOT_FOUND) 1을 돌려준다.
 # 권한·네트워크처럼 조회 자체가 실패하면 「없음」으로 넘겨짚지 않고 멈춘다(없다고 보고 새로 만들면 토큰이 바뀌거나 운영 DB를 덮는다).
 #   예) if gexists gcloud secrets describe intranet-sync-upload-token; then ...
 # 자동 배포(.github/workflows/deploy-intranet.yml)의 작업 조회도 같은 규칙이다.
@@ -76,7 +76,7 @@ gexists() {
   exit 1
 }
 
-# 운영 DB 보호 설정 확인(다른 분야 B-01). 자동 배포와 손 배포가 새 버전을 올리기 전에 부른다.
+# 운영 DB 보호 설정 확인. 자동 배포와 손 배포가 새 버전을 올리기 전에 부른다.
 # 하나라도 꺼져 있으면 무엇이 꺼졌는지 적고 1을 돌려준다(배포는 멈추고 운영은 기존 버전 그대로).
 # 켜기·고치기는 deploy/setup-safety.sh (db_protect). 설정은 처음 만들 때만 들어가던 것을 매번 본다.
 check_db_protection() {
@@ -95,7 +95,7 @@ check_db_protection() {
   fi
   echo "운영 DB 보호 설정 확인: 삭제 보호·자동 백업 ${BACKUP_DAYS}개·시각 지정 되살리기 켜짐"
 }
-# 운영 DB 보호 설정 켜기(다른 분야 B-01). 이미 켜져 있어도 같은 값으로 다시 둔다(DB를 다시 시작하지 않는 설정만)
+# 운영 DB 보호 설정 켜기. 이미 켜져 있어도 같은 값으로 다시 둔다(DB를 다시 시작하지 않는 설정만)
 db_protect() {
   gcloud sql instances patch "$INSTANCE" --project="$PROJECT_ID" --quiet \
     --deletion-protection --retain-backups-on-delete \

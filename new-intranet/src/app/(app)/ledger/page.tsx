@@ -1,18 +1,19 @@
 import { invoiceItems } from "@/lib/invoices";
 import Link from "next/link";
+import { Once } from "@/components/Once";
 import { requireMgmt } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
 import { kstTodayDot, kstYear, showDates } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { baseYearOf, ledgerCalc, salesByBasis, type LedgerCalc } from "@/lib/carryRules";
+import { baseYearOf, ledgerCalc, ledgerTotals, salesByBasis, type LedgerCalc, type LedgerTotals } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
-import { findForLedger, LEDGER_FIND_MAX, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
+import { findForLedger, LEDGER_FIND_MAX, ledgerSig, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
 import { projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
-import { MoneyInput } from "@/components/MoneyInput";
-import { PrintButton } from "@/components/PrintButton";
+import { MoneyInput } from "@/components/AmountInput";
+import { PrintButton, PrintUnsaved } from "@/components/PrintButton";
 import { DelButton } from "@/components/DelButton";
 import { addLedger, removeLedger, saveLedgerAll } from "./actions";
 import { josa } from "@/lib/josa";
@@ -37,6 +38,29 @@ const calcOf = (r: LedgerRow, year: number): LedgerCalc =>
 
 const diffCls = (n: number | null) => (n ? (n < 0 ? "n minus" : "n plus") : "n");
 const amt = (n: number | null) => (n === null ? "" : won(Number(n)));
+
+/** 합계 줄 (화면·A4 출력이 같이 쓴다). 회계 원장 칸이 빈 줄은 그 칸 합계에서 빠지므로 몇 건인지 적는다 */
+/**
+ * 대조표 화면의 인쇄 쪽 설정: A4 가로. 이 화면이 열려 있을 때만 문서에 들어가므로 이름 붙은 쪽(@page 이름)이 필요 없다.
+ * 쪽 크기 지정을 모르는 브라우저는 세로로 찍고, 그때는 globals.css 「세로로 찍힐 때」 규칙이 칸을 맞춘다.
+ */
+const LEDGER_PAGE = "@media print { @page { size: A4 landscape; margin: 12mm; } }";
+
+function TotalRow({ t, print }: { t: LedgerTotals; print: boolean }) {
+  // 출력 양식은 줄과 같이 색 없이 (화면만 +·− 색)
+  const diff = (n: number) => (print ? "n" : diffCls(n));
+  const blank = [t.salesBlank ? `매출 빈 칸 ${t.salesBlank}건` : "", t.costBlank ? `비용 빈 칸 ${t.costBlank}건` : ""].filter(Boolean).join(" · ");
+  return (
+    <tfoot>
+      <tr className="total">
+        <td colSpan={3}>합계 ({t.count.toLocaleString()}건)</td>
+        <td className="n">{won(t.sysSales)}</td><td className="n">{won(t.sales)}</td><td className={diff(t.salesDiff)}>{signedAmount(t.salesDiff)}</td>
+        <td className="n">{won(t.sysCost)}</td><td className="n">{won(t.cost)}</td><td className={diff(t.costDiff)}>{signedAmount(t.costDiff)}</td>
+        <td className={print ? "l" : "wrap why"}>{blank ? `${blank}은 합계에서 뺌` : ""}</td>
+      </tr>
+    </tfoot>
+  );
+}
 
 /** 다른 해 프로젝트면 시스템 금액 0 아래에 어느 해 프로젝트인지 적는다 */
 function Sys({ v, l }: { v: number; l: Line }) {
@@ -64,6 +88,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
   if (tab === "basis") return <BasisTab year={year} years={years} tabs={tabs} q={q} />;
   const [rows, found] = await Promise.all([listLedger(year, search), find ? findForLedger(year, find) : Promise.resolve([] as LedgerRow[])]);
   const lines: Line[] = rows.map((r) => ({ r, c: calcOf(r, year), ...listCode(r.project_name) }));
+  const total = ledgerTotals(lines.map((l) => ({ c: l.c, sales: l.r.sales, cost: l.r.cost })));
   const back = "/ledger" + qs({ year, search });
   const today = kstTodayDot();
   const head = (
@@ -78,6 +103,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="report has-print ledger">
+      {/* 이 화면을 인쇄할 때만 쪽을 A4 가로로. 다른 화면(페이먼트 인쇄 등)은 globals.css 의 A4 세로 그대로 */}
+      <style>{LEDGER_PAGE}</style>
       {/* 출력 양식 (A4 가로): 화면에서는 보이지 않고 인쇄할 때만 나온다 */}
       <section className="print-doc ledger-print" aria-hidden="true">
         <header className="lp-head">
@@ -90,7 +117,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           <tbody>
             {lines.map((l) => (
               <tr key={l.r.pro_num}>
-                <td>{l.code || "-"}</td><td className="l">{shownName(l.r.project_name)}</td><td>{showDates(l.r.project_date)}</td>
+                <td>{l.code || "-"}</td><td className="l">{shownName(l.r.project_name)}</td><td className="d">{showDates(l.r.project_date)}</td>
                 <td className="n">{won(l.c.sysSales)}</td><td className="n">{amt(l.r.sales)}</td><td className="n">{l.c.salesDiff === null ? "" : signedAmount(l.c.salesDiff)}</td>
                 <td className="n">{won(l.c.sysCost)}</td><td className="n">{amt(l.r.cost)}</td><td className="n">{l.c.costDiff === null ? "" : signedAmount(l.c.costDiff)}</td>
                 <td className="l">{[...l.c.reasons.map((x) => `${x.label} (${x.detail})`), l.r.memo ? `비용: ${l.r.memo}` : ""].filter(Boolean).join(" / ")}</td>
@@ -98,9 +125,11 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
             ))}
             {!lines.length && <tr><td colSpan={10}>대조표에 적은 프로젝트가 없습니다.</td></tr>}
           </tbody>
+          {lines.length > 0 && <TotalRow t={total} print />}
         </table>
         <p className="lp-foot">시스템 금액은 인트라넷에 기록된 계산서 합계와 실행가, 회계 원장 금액은 관리팀이 입력한 값입니다.</p>
       </section>
+      <PrintUnsaved />
 
       <div className="head">
         <h1>회계 원장 대조표</h1>
@@ -145,6 +174,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                         <td><input name="memo" form={id} maxLength={300} size={16} aria-label={`${rest} 비용 메모`} /></td>
                         <td>
                           <ActionForm id={id} action={addLedger}>
+                            <Once />
                             <input type="hidden" name="year" value={year} />
                             <input type="hidden" name="pro_num" value={r.pro_num} />
                             <button className="btn mini primary" type="submit">넣기</button>
@@ -179,7 +209,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                 <td className="wrap name"><Link href={`/projects/${l.r.pro_num}/edit`}>{shownName(l.r.project_name)}</Link></td>
                 <td className="nowrap">{showDates(l.r.project_date)}</td>
                 <td className="n"><Sys v={l.c.sysSales} l={l} /></td>
-                <td className="n">{canEdit ? <><input type="hidden" name="pro" value={l.r.pro_num} form="ledger-all" /><input type="hidden" name={`was_${l.r.pro_num}`} value={`${l.r.sales === null ? "" : Number(l.r.sales)}|${l.r.cost === null ? "" : Number(l.r.cost)}|${l.r.memo}`} form="ledger-all" /><MoneyInput name={`sales_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.sales} allowNegative size={13} aria-label={`${l.rest} 회계 원장 매출`} /></> : amt(l.r.sales)}</td>
+                <td className="n">{canEdit ? <><input type="hidden" name="pro" value={l.r.pro_num} form="ledger-all" /><input type="hidden" name={`was_${l.r.pro_num}`} value={ledgerSig(l.r)} form="ledger-all" /><MoneyInput name={`sales_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.sales} allowNegative size={13} aria-label={`${l.rest} 회계 원장 매출`} /></> : amt(l.r.sales)}</td>
                 <td className={diffCls(l.c.salesDiff)}>{l.c.salesDiff === null ? "" : signedAmount(l.c.salesDiff)}</td>
                 <td className="n"><Sys v={l.c.sysCost} l={l} /></td>
                 <td className="n">{canEdit ? <MoneyInput name={`cost_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.cost} allowNegative size={13} aria-label={`${l.rest} 회계 원장 비용`} /> : amt(l.r.cost)}</td>
@@ -192,6 +222,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                       <ActionForm action={removeLedger}>
                         <input type="hidden" name="year" value={year} />
                         <input type="hidden" name="pro_num" value={l.r.pro_num} />
+                        <input type="hidden" name="was" value={ledgerSig(l.r)} />
                         <input type="hidden" name="back" value={back} />
                         <DelButton message={`「${l.rest}」${josa(String(l.rest), "을를")} ${year}년 대조표에서 빼시겠습니까?\n적어 둔 회계 원장 금액만 지워지고 프로젝트 기록은 그대로입니다.`} />
                       </ActionForm>
@@ -206,6 +237,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
               </td></tr>
             )}
           </tbody>
+          {lines.length > 0 && <TotalRow t={total} print={false} />}
         </table>
       </div>
       {canEdit && lines.length > 0 && <div className="actions"><button className="btn primary" type="submit" form="ledger-all">저장</button></div>}

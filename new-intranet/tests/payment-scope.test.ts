@@ -27,7 +27,7 @@ describe("지급요청 열람 범위 (규칙)", () => {
     expect(canSeePayment(m({ neo_id: "boss2", neo_manager: "기획2팀", neo_subteam: "기획2팀" }), pay, "기획1팀")).toBe(false);
     expect(canSeePayment(m({ neo_id: "bear", neo_manager: "기획2팀", neo_subteam: "기획2팀" }), pay, "기획1팀")).toBe(true);
   });
-  // 결재 칸(REQ_MANAGER_ID)에 내 이름이 남아 있어도 권한이 아니다. 지금 팀장(leader_now)만 결재·열람한다 (2026-12-17 X-04)
+  // 결재 칸(REQ_MANAGER_ID)에 내 이름이 남아 있어도 권한이 아니다. 지금 팀장(leader_now)만 결재·열람한다
   it("예전 팀장: 팀장 결재 칸에 이름이 남아 있어도 보이지 않는다", () => {
     const old = m({ neo_id: "bear", neo_manager: "", neo_subteam: "기획2팀" }); // 지금은 직원
     for (const leader_now of ["helen", null]) {
@@ -70,16 +70,16 @@ describe("지급요청 열람 범위 (로컬 DB)", () => {
       expect(list.length).toBe(total);
       const vis = await visiblePaymentNums(me, list);
       expect(vis.size).toBe(list.length); // 목록에 나온 건 모두 열 수 있다
-      // 권한 판단은 roles.ts 를 그대로 쓴다(K6-05: 저장된 국 칸·결재 역할 칸을 시험이 따로 견주던 복사본을 없앰)
+      // 권한 판단은 roles.ts 를 그대로 쓴다(저장된 국 칸·결재 역할 칸을 시험이 따로 견주던 복사본을 없앰)
       if (isMgmt(me) || roleOf(me).leader) continue;
-      // 팀장이 아닌 직원은 지금 팀장이 아니므로 자기가 올린 것만 본다 (팀장 결재 칸에 이름이 남아 있어도, X-04)
+      // 팀장이 아닌 직원은 지금 팀장이 아니므로 자기가 올린 것만 본다 (팀장 결재 칸에 이름이 남아 있어도)
       for (const p of list) expect(sameId(p.pay_wirteid, me.neo_id), String(p.num)).toBe(true);
       staffChecked++;
     }
     expect(staffChecked).toBeGreaterThan(0); // 위 확인이 한 번도 안 돌고 통과하지 않게
   });
 
-  it("K3-19: 작성자 아이디가 「 kim」처럼 빈칸·대소문자가 다르게 적힌 옛 페이먼트도 본인 목록·한 건 판단에 같이 나온다", async (ctx) => {
+  it("작성자 아이디가 「 kim」처럼 빈칸·대소문자가 다르게 적힌 옛 페이먼트도 본인 목록·한 건 판단에 같이 나온다", async (ctx) => {
     if (!up) return ctx.skip();
     const ID = "__t_kim19";
     await exec("DELETE FROM fone_member WHERE neo_id = ?", [ID]);
@@ -126,7 +126,7 @@ describe("법인카드 열람 범위 (사용자 결정 2026-11-25, 로컬 DB)", 
   });
 });
 
-describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 DB, 2026-12-17 G4-02·G4-03)", () => {
+describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 DB)", () => {
   let up = false;
   const made: number[] = [];
   let ownPro = 0;
@@ -177,7 +177,7 @@ describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 D
         compared += byRule.length;
       }
     expect(compared).toBeGreaterThan(0);
-    // 결재 대기함(awaitsMe) = 세 단계 「내 결재」 목록을 합친 것, 한 건씩 (K3-02: 대기함이 다시 읽어 거르던 것을 SQL 한 번으로)
+    // 결재 대기함(awaitsMe) = 세 단계 「내 결재」 목록을 합친 것, 한 건씩 (대기함이 다시 읽어 거르던 것을 SQL 한 번으로)
     for (const me of members) {
       const union = new Set<number>();
       for (const [confirm] of steps) for (const p of (await listPayments({ confirm, mine: true }, me, 0, 100000)).list) union.add(p.num);
@@ -208,7 +208,7 @@ describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 D
       const proj = (await one<{ subteam: string | null; common_project: string | null }>("SELECT subteam, common_project FROM fone_project WHERE pro_num = ?", [p.pro_num]))!;
       const w = await one<Member>("SELECT * FROM fone_member WHERE neo_id = ? ORDER BY neo_no LIMIT 1", [p.pay_wirteid]);
       expect(p.leader_now ?? null, `${p.pay_wirteid} ${p.pro_num}`).toBe(await leaderIdForSubteam(approverSubteam(w, proj)));
-      // 「팀장 없음」 안내가 말하는 팀(approver_team)도 같은 규칙이다 (K8-01: 예전엔 「작성자 팀」이라고만 썼다)
+      // 「팀장 없음」 안내가 말하는 팀(approver_team)도 같은 규칙이다 (예전엔 「작성자 팀」이라고만 썼다)
       expect((p.approver_team ?? "").trim(), `${p.pay_wirteid} ${p.pro_num} 결재할 팀`).toBe((approverSubteam(w, proj) ?? "").trim());
       if (p.pay_wirteid === "__t_gone") expect(p.leader_now ?? null).toBe(projLeader);
       // 다른 팀 작성자의 건은 프로젝트 담당 팀의 팀장에게 가고, 그 팀장의 결재 대기·열람에 들어간다
@@ -225,7 +225,7 @@ describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 D
       expect([...(await visiblePaymentNums(leader, mine))].length).toBe(mine.length);
     }
   });
-  it("프로젝트 결재 대기(awaitsMe)·「팀장 없음」 SQL = 승인 단추 규칙(projectActions·stuckNoLeader) (K3-03)", async (ctx) => {
+  it("프로젝트 결재 대기(awaitsMe)·「팀장 없음」 SQL = 승인 단추 규칙(projectActions·stuckNoLeader)", async (ctx) => {
     if (!up) return ctx.skip();
     const { projectActions, stuckNoLeader } = await import("@/lib/rules");
     const { listProjects } = await import("@/lib/repo/projects");

@@ -1,5 +1,5 @@
 /**
- * 결재 지문(PAYMENT_BODY)이 결재자가 보는 페이먼트 내용을 빠짐없이 담는가 (2026-12-17 X-02).
+ * 결재 지문(PAYMENT_BODY)이 결재자가 보는 페이먼트 내용을 빠짐없이 담는가.
  * 예전엔 따로 둔 표(받을 계좌·공급가·세액·지급희망일 사유)가 지문에 없어, 승인 단추를 누르는 사이 작성자가 고쳐도 승인이 됐다.
  * 페이먼트 번호에 붙는 새 표를 만들면 paymentTables.ts 에 적고, 결재 내용(body)인지 아닌지 정해야 이 시험이 통과한다.
  */
@@ -9,6 +9,7 @@ import { dbUp } from "./dbUp";
 import { one, pool, rows } from "@/lib/db";
 import { PAYMENT_TABLES } from "@/lib/paymentTables";
 import { PAYMENT_BODY, PAYMENT_VER } from "@/lib/repo/payments";
+import { setPaymentLines } from "@/lib/repo/paymentLines";
 
 let up = false;
 beforeAll(async () => {
@@ -45,7 +46,7 @@ describe("결재 지문에 들어가는 페이먼트 내용", () => {
   });
 });
 
-describe("결재 지문이 저장 칸·묶인 줄을 따라간다 (2026-12-17 K2-03·04)", () => {
+describe("결재 지문이 저장 칸·묶인 줄을 따라간다 (04)", () => {
   it("프로젝트 표의 칸은 모두 「저장 칸」이거나 정해 둔 시스템 칸이다 (새 칸을 더하면 지문에 넣을지 정해야 통과)", async (ctx) => {
     if (!up) return ctx.skip();
     const { PROJECT_SAVE_COLS, PROJECT_VER } = await import("@/lib/repo/projects");
@@ -67,7 +68,8 @@ describe("결재 지문이 저장 칸·묶인 줄을 따라간다 (2026-12-17 K2
     try {
       const line = async (x: number) => (await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_execute, quo_company) VALUES (?, ?, '가')", [pro, x])).insertId;
       const [a, b, other] = [await line(100), await line(200), await line(300)];
-      const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money) VALUES (?, ?, '300')", [pro, `${a},${b}`])).insertId;
+      const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_money) VALUES (?, '300')", [pro])).insertId;
+      await setPaymentLines(pay, [a, b], pool());
       const fp = async () => verOf(await getPayment(pay), PAYMENT_BODY);
       const v0 = await fp();
       await exec("UPDATE QUOTATION_LINE SET quo_execute = 999 WHERE num = ?", [other]);

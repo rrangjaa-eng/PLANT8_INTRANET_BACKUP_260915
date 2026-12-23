@@ -13,10 +13,10 @@
 #       → Cloud Scheduler(매 5·20·35·50분) → Cloud Run 작업 plant8-intranet-sync가 받기·지문 대조·바뀐 것만 반영
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
-# 지역·이름·작업 배포 옵션은 deploy/config.env·deploy/common.sh 한 곳(G4-15)
+# 지역·이름·작업 배포 옵션은 deploy/config.env·deploy/common.sh 한 곳
 # shellcheck source=common.sh
 . "$(dirname "$0")/common.sh"
-# 계정·비밀 이름(EC2_SA·SIGN_SA·JOB_SA·SECRET_*)도 common.sh 가 config.env 에서 읽는다(K4-02)
+# 계정·비밀 이름(EC2_SA·SIGN_SA·JOB_SA·SECRET_*)도 common.sh 가 config.env 에서 읽는다
 HERE="$(cd "$(dirname "$0")" && pwd)"; APP_DIR="$(dirname "$HERE")"
 ME="$(gcloud config get-value account 2>/dev/null)"
 step() { echo; echo "■ $*"; }
@@ -61,7 +61,7 @@ if [ "${2:-}" = "--role-only" ]; then
 fi
 
 # 버킷 보관 기간. 옛 비밀번호·계좌가 든 덤프가 기한 없이 남지 않게 한다. 지우는 대상은 폴더(접두어)로만 정한다:
-# 이름 끝(.sql.gz 등)으로 정하면 같은 끝을 가진 다른 파일까지 지워진다. cafe24/(구버전 자료)와 state/(반영 기록)는 지우지 않는다(G5-10)
+# 이름 끝(.sql.gz 등)으로 정하면 같은 끝을 가진 다른 파일까지 지워진다. cafe24/(구버전 자료)와 state/(반영 기록)는 지우지 않는다
 set_lifecycle() {
 cat > /tmp/lifecycle.json <<'JSON'
 {"rule": [
@@ -93,7 +93,7 @@ retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceA
   --condition="expression=resource.name.startsWith(\"projects/_/buckets/${BUCKET_NAME}/objects/sync/\"),title=sync-only" >/dev/null
 # 토큰은 처음 한 번만 만들고, 다시 돌릴 때는 지금 쓰는 것을 그대로 쓴다(EC2에 붙여 둔 토큰과 같아야 올리기가 된다).
 # 토큰을 바꿀 때만 ROTATE_TOKEN=1 을 붙여 돌리고, 그때는 끝에 나오는 EC2 명령을 다시 붙여 넣는다
-# 있는지는 gexists 로 본다: 조회가 잠깐 실패했을 때 「없음」으로 보고 새 토큰을 만들면 EC2 올리기가 멈춘다(X-13)
+# 있는지는 gexists 로 본다: 조회가 잠깐 실패했을 때 「없음」으로 보고 새 토큰을 만들면 EC2 올리기가 멈춘다
 TOKEN_EXISTS=0
 gexists gcloud secrets describe "$SECRET_UPLOAD_TOKEN" && TOKEN_EXISTS=1
 if [ "$TOKEN_EXISTS" = 1 ] && [ "${ROTATE_TOKEN:-0}" != 1 ]; then
@@ -159,7 +159,7 @@ import sys
 here, url, tok, out = sys.argv[1:]
 r = lambda p: open(f"{here}/{p}", encoding="utf-8").read().strip()
 s = r("ec2-sync-install.sh")
-sync = r("ec2-sync.sh").replace("__DUMP_LIB__", r("ec2-dump-lib.sh"))  # 덤프 방법 한 곳(G4-16)
+sync = r("ec2-sync.sh").replace("__DUMP_LIB__", r("ec2-dump-lib.sh"))  # 덤프 방법 한 곳
 for k, v in {"__UPLOAD_URL__": url, "__UPLOAD_TOKEN__": tok, "__FP_SQL__": r("fingerprint.sql"), "__SYNC_SH__": sync}.items():
     s = s.replace(k, v)
 assert "__" not in s.replace("__name__", ""), "빈칸이 남았습니다"

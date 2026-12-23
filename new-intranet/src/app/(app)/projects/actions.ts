@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
-import { checkVer, firstTime, run } from "@/lib/action";
+import { firstTime, run } from "@/lib/action";
 import { cmpYmd, dotOf, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
 import { MAX_INVOICE, MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
 import { commonValue, isAdminTeam, isMgmt, sameId, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
@@ -13,7 +13,7 @@ import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject, noLeaderText, projectActions, projectDeleteBlock, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  childCounts, copyProject, deleteProject, getProject, insertProject, PROJECT_VER, REOPEN_NOTE, resetProjectFlags, setProjectFlag, updateProject, writerGone,
+  childCounts, copyProject, deleteProject, getProject, insertProject, REOPEN_NOTE, resetProjectFlags, setProjectFlag, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
@@ -41,7 +41,7 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     subteam = teamName(me.neo_subteam);
     if (!subteam) throw new FormError("내 계정에 소속 팀이 없어 프로젝트를 등록할 수 없습니다. 경영관리에 팀 지정을 요청해 주세요.");
   }
-  // 국은 늘 팀에서 계산해 적는다(결정 161, K2-02). 옛 국 칸 값은 이어 쓰지 않는다(권한은 팀 칸 하나: roles.roleOf)
+  // 국은 늘 팀에서 계산해 적는다. 옛 국 칸 값은 이어 쓰지 않는다(권한은 팀 칸 하나: roles.roleOf)
   const team = teamOfSubteam(subteam);
 
   // 행사명 칸에 [26001]을 같이 적었으면 번호와 이름을 나눠 받는다
@@ -135,7 +135,6 @@ export async function saveProject(fd: FormData) {
     // 등록·수정한 프로젝트가 바로 보이도록 그 행사 연도의 목록으로 돌아간다
     const list = "/projects" + qs({ gyear: year });
     if (cur) {
-      checkVer(fd, cur, PROJECT_VER);
       // 이월은 관리팀이 정한 것이라, 이월이 풀리는 행사일 변경도 관리팀만 한다
       const carry = await getCarry(cur.pro_num);
       // 이월된 프로젝트: 이월된 해의 목록으로 돌아간다. 행사일을 이월된 해나 그 뒤로 옮기면 이월이 풀리므로(carryReleased)
@@ -144,9 +143,9 @@ export async function saveProject(fd: FormData) {
       const uncarry = carryReleased(carry?.to_year, eventYear);
       if (uncarry && !isAdminTeam(me))
         throw new FormError(`${carry?.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry?.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
-      const { reopened } = await updateProject(cur.pro_num, v, invoices, me, uncarry ? (c) => setCarry(cur.pro_num, null, me, c) : undefined);
+      const { reopened, before } = await updateProject(cur.pro_num, str(fd, "_ver", 40), v, invoices, me, uncarry ? (c) => setCarry(cur.pro_num, null, me, c) : undefined);
       const note = reopened ? REOPEN_NOTE : "";
-      await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: cur, after: await getProject(cur.pro_num) });
+      await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before, after: await getProject(cur.pro_num) });
       if (carry?.to_year && uncarry) {
         await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: { carry_year: carry.to_year }, after: { carry_year: "" }, note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry.to_year}년)을 지움` });
         redirect(withMsg(list, `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 이월 표시는 지웠습니다. (${cur.project_name ?? ""})${note}`));

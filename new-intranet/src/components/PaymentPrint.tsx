@@ -1,7 +1,7 @@
 /**
  * 지급요청서 인쇄용 문서.
  * 화면의 입력 양식을 그대로 찍지 않고 A4 한 장짜리 문서로 따로 짠다. 화면에서는 보이지 않고 인쇄할 때만 나온다.
- * 순서: 제목·결재란 → 행사 → 지급 내용(지급 금액 강조) → 입금 계좌 → 줄 명세 → 세부사항.
+ * 순서: 제목·결재란 → (금액 표시: 실행가 바뀜·다름) → 행사 → 지급 내용(지급 금액 강조, 지급희망일·지급예정일) → 입금 계좌 → 줄 명세 → 세부사항.
  */
 export type PrintLine = { num: number; name: string; price: string; qty: string; day: string; expect: string; execute: string };
 export type PrintSign = { title: string; name: string; state: string };
@@ -21,6 +21,8 @@ export function PaymentPrint(props: {
   pay: string;
   payDate: string;
   payDateReason?: string;
+  /** 관리팀이 정한 지급예정일(dueOf). 아직 안 정했으면 빈 글자 → 「-」 (종이로 이체를 처리할 때 필요) */
+  dueDate: string;
   bank: string;
   account: string;
   holder: string;
@@ -31,6 +33,8 @@ export function PaymentPrint(props: {
   sumExecute: string;
   remark: string;
   signs: PrintSign[];
+  /** 결재자가 알아야 할 금액 표시(payNotes): 「실행가 바뀜」·「실행가와 다름」 */
+  notes?: { label: string; text: string }[];
 }) {
   const p = props;
   const dash = (v: string) => (v.trim() ? v : "-");
@@ -50,6 +54,10 @@ export function PaymentPrint(props: {
         </table>
       </header>
 
+      {!!p.notes?.length && (
+        <ul className="pd-notes">{p.notes.map((n) => <li key={n.label}><b>{n.label}</b> {n.text}</li>)}</ul>
+      )}
+
       <table className="pd-info">
         <colgroup><col className="k" /><col /><col className="k" /><col /></colgroup>
         <tbody>
@@ -66,6 +74,7 @@ export function PaymentPrint(props: {
           <tr><th>업체</th><td colSpan={3} className="strong">{dash(p.company)}</td></tr>
           <tr><th>공급가</th><td className="n">{dash(p.supply)}</td><th>세금</th><td>{dash(p.tax)}{p.taxAmount ? ` · 세액 ${p.taxAmount}` : ""}</td></tr>
           <tr className="pay"><th>지급 금액</th><td className="n">{dash(p.pay)} 원</td><th>지급희망일</th><td>{dash(p.payDate)}{p.payDateReason ? <small> ({p.payDateReason})</small> : null}</td></tr>
+          <tr><th>지급예정일</th><td colSpan={3}>{dash(p.dueDate)}</td></tr>
         </tbody>
       </table>
 

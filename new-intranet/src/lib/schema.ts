@@ -2,12 +2,16 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Connection, Pool, PoolConnection } from "mysql2/promise";
+import { rebuildPaymentLines } from "./repo/paymentLines";
+import { ensureCutoverConstraints } from "./constraints";
+import { nowKst } from "./dates";
+import { maskStoredAccounts } from "./audit";
 
 /**
  * 새 표(app_*) 만들기·바꾸기(마이그레이션). 정의는 sql/ 폴더 한 곳에만 둔다.
  *   - sql/ 의 파일을 이름 순서대로 한 번씩만 실행하고, 실행한 파일 이름을 app_migration 에 적는다.
  *     그래서 파일 안에서 ALTER TABLE 처럼 한 번만 해야 하는 바꾸기도 쓸 수 있다. 이미 실행한 파일은 고치지 말고 새 파일을 더한다.
- *   - 실행한 파일의 내용 지문(sqlFingerprint: 주석 뺀 문장)도 적고, 켤 때마다 지금 파일과 견주어 다르면 멈춘다(K4-03).
+ *   - 실행한 파일의 내용 지문(sqlFingerprint: 주석 뺀 문장)도 적고, 켤 때마다 지금 파일과 견주어 다르면 멈춘다.
  *     이미 돈 파일을 고치면 운영엔 반영되지 않고 새 시험 DB에만 반영돼, 시험은 통과하는데 운영은 「Unknown column」으로 깨졌다.
  *     tests/schema-lock.test.ts 가 main 의 sql 파일 문장이 바뀌지 않았는지 git 으로도 미리 본다.
  *   - 실행하는 곳: 서버가 켜질 때(src/instrumentation.ts), 가져오기 작업이 시작할 때, npm run db:migrate.
@@ -15,7 +19,7 @@ import type { Connection, Pool, PoolConnection } from "mysql2/promise";
  *   - 실패하면 오류를 그대로 올린다. 서버는 켜지지 않고(배포가 멈추고 운영은 기존 버전 그대로), 가져오기 작업은 실패로 끝난다.
  * 000_app_migration.sql 은 기록 표 자체라 늘 먼저 돌린다(CREATE TABLE IF NOT EXISTS).
  *
- * 「먼저 넓히고 나중에 좁힌다」(다른 분야 B-03): 새 버전은 직원 접속을 넘기기 전(시험 접속 때) 운영 DB에 이 파일들을 먼저 실행한다.
+ * 「먼저 넓히고 나중에 좁힌다」: 새 버전은 직원 접속을 넘기기 전(시험 접속 때) 운영 DB에 이 파일들을 먼저 실행한다.
  * 그동안 직원은 아직 지금 버전을 쓰고, 문제가 나서 「이전 버전으로 되돌리기」를 해도 표는 되돌아가지 않는다.
  * 그래서 한 배포에서는 표·칸을 더하거나 넓히기만 한다(지금 버전과 이전 버전이 둘 다 돌 수 있게).
  * 칸·표를 지우거나 이름을 바꾸거나 좁히는 일(DROP·RENAME·MODIFY·CHANGE·TRUNCATE)은 그 칸을 더는 쓰지 않는 코드가
@@ -24,6 +28,18 @@ import type { Connection, Pool, PoolConnection } from "mysql2/promise";
  */
 export const sqlDir = () => process.env.SQL_DIR || path.join(process.cwd(), "sql");
 const LEDGER_FILE = "000_app_migration.sql";
+
+/**
+ * 자료 고치기 한 번(sql 로 쓰기 어려운 것). sql 파일 다음에 차례로 한 번씩만 돌고, app_migration 에 이름(data/…)으로 적는다.
+ * 이미 돈 것은 고치지 말고 새 이름으로 더한다. sha 칸은 이름의 지문(sql 파일 지문 검사와는 상관없다).
+ */
+export const DATA_STEPS: { name: string; run: (c: Queryable, log: (m: string) => void) => Promise<void> }[] = [
+  {
+    // 2026-12-17 사용자 결정: 이미 적힌 변경 기록의 계좌번호도 끝 4자리만 남긴다
+    name: "data/2026-12-17-audit-mask-accounts",
+    run: async (c, log) => log(`변경 기록 계좌 가림: ${await maskStoredAccounts(c)}건`),
+  },
+];
 
 export function schemaFiles(dir = sqlDir()): { file: string; statements: string[] }[] {
   return fs
@@ -97,15 +113,22 @@ export async function applySchema(db: Queryable, log: (m: string) => void = () =
       for (const f of files) {
         if (f.file === LEDGER_FILE || done.has(f.file)) continue;
         for (const stmt of f.statements) await run(stmt);
-        await run("INSERT INTO app_migration (file, applied_at) VALUES (?, NOW())", [f.file]);
+        await run("INSERT INTO app_migration (file, applied_at) VALUES (?, ?)", [f.file, nowKst()]);
         ran.push(f.file);
         log(`적용: ${f.file}`);
       }
+      for (const step of DATA_STEPS) {
+        if (done.has(step.name)) continue;
+        await step.run(conn, log);
+        await run("INSERT INTO app_migration (file, applied_at, sha) VALUES (?, ?, ?)", [step.name, nowKst(), crypto.createHash("sha256").update(step.name).digest("hex")]);
+        ran.push(step.name);
+      }
       if (await hasSha())
         for (const [file, sha] of shaOf) if (file !== LEDGER_FILE) await run("UPDATE app_migration SET sha = ? WHERE file = ? AND sha IS NULL", [sha, file]);
-      // 옛 표는 덤프를 다시 들이면(전환) 원래 폭으로 돌아오고 app_migration 기록은 남아 파일이 다시 돌지 않는다.
-      // 그래서 넓혀 쓰는 옛 칸은 기록과 상관없이 매번 맞춘다(이미 넓으면 아무것도 안 함)
-      await widenOldColumns(conn, log);
+      // 옛 표는 덤프를 다시 들이면(전환) 원래 모양으로 돌아오고 app_migration 기록은 남아 파일이 다시 돌지 않는다.
+      // 그래서 옛 표에 더한 것(넓힌 칸·색인)은 기록과 상관없이 매번 맞춘다(이미 맞으면 아무것도 안 함)
+      await fitOldTables(conn, log);
+      await afterTables(conn, log);
       return ran;
     } finally {
       await run("SELECT RELEASE_LOCK('plant8_migrate')");
@@ -124,8 +147,42 @@ export async function pendingSchema(db: Queryable, dir = sqlDir()): Promise<stri
 }
 
 /**
+ * 옛 표(예전 인트라넷 모양)에 새 인트라넷이 더한 것 한 곳: 넓힌 칸과 색인.
+ * 덤프로 옛 표를 다시 들이면(전환) 모두 사라지므로 applySchema 끝과 전환의 덤프 들인 직후(sync-job fullReplace)에 부른다.
+ * 칸 값은 바꾸지 않아 옛 DB와 견주는 지문(deploy/fingerprint.sql, 자료만 본다)에는 영향이 없다.
+ */
+export async function fitOldTables(db: Queryable, log: (m: string) => void = () => {}) {
+  await widenOldColumns(db, log);
+  await ensureOldIndexes(db, log);
+}
+
+/**
+ * 옛 표의 프로젝트 번호 칸 색인.
+ * 예전 표는 번호(num)에만 색인이 있어, 프로젝트 한 건의 줄·페이먼트·법카를 찾거나 목록에서 프로젝트별로 묶을 때마다 표 전체를 훑었다.
+ * 색인은 칸과 자료를 바꾸지 않으므로 병행 기간(15분 가져오기)에도 건다. 이미 있으면 아무것도 안 한다.
+ * 이름이 같으면 있는 것으로 본다(칸이 바뀌면 이름도 바꾼다). tests/old-indexes.test.ts 가 덤프를 다시 들인 모양에서 다시 걸리는지와 조회가 색인을 쓰는지 본다.
+ */
+export const OLD_INDEXES = [
+  { table: "QUOTATION_LINE", name: "ix_line_pro", cols: ["pro_num"] },
+  { table: "QUOTATION_PAYMENT", name: "ix_pay_pro", cols: ["pro_num"] },
+  { table: "CARD_USED", name: "ix_card_event", cols: ["event_num"] },
+] as const;
+export async function ensureOldIndexes(db: Queryable, log: (m: string) => void = () => {}) {
+  for (const ix of OLD_INDEXES) {
+    const has = rowsOf(
+      await q(db, "SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1", [ix.table, ix.name]),
+    );
+    const table = rowsOf(await q(db, "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?", [ix.table]));
+    if (has.length || !table.length) continue;
+    // 온라인으로 건다: 거는 동안에도 읽기·쓰기가 막히지 않는다
+    await q(db, `ALTER TABLE \`${ix.table}\` ADD INDEX \`${ix.name}\` (${ix.cols.map((c) => `\`${c}\``).join(", ")}), ALGORITHM=INPLACE, LOCK=NONE`);
+    log(`색인 걺: ${ix.table}(${ix.cols.join(", ")})`);
+  }
+}
+
+/**
  * 옛 표에서 넓혀 쓰는 칸. 예전 인트라넷 표는 원래 폭이라, 옛 표를 다시 들인 뒤에는 다시 맞춘다.
- *   applySchema 가 매번 끝에 부른다(서버 켤 때·npm run db:migrate·가져오기 작업 시작). 전환은 작업 도중에 옛 표를 바꾸므로 fullReplace 도 부른다.
+ *   fitOldTables 가 부른다.
  *   QUOTATION_PAYMENT.quo_num: 한 요청서에 묶은 줄 번호를 쉼표로 잇는 칸. 원래 45자라 새 번호(7자리)는 5줄까지만 들어갔다.
  * sql/017_widen_quo_num.sql 도 같은 일을 한다(기록상 처음 한 번). 폭 값은 여기 한 곳(QUO_NUM_LEN)과 그 파일이 같아야 한다(시험이 대조).
  */
@@ -141,4 +198,23 @@ export async function widenOldColumns(db: Queryable, log: (m: string) => void = 
   if (!now || now >= QUO_NUM_LEN) return;
   await run(`ALTER TABLE QUOTATION_PAYMENT MODIFY quo_num VARCHAR(${QUO_NUM_LEN}) DEFAULT NULL`);
   log(`칸 넓힘: QUOTATION_PAYMENT.quo_num ${now} → ${QUO_NUM_LEN}자`);
+}
+
+/**
+ * 표를 맞춘 뒤 매번 하는 일. 이미 맞으면 아무것도 쓰지 않는다.
+ *   - 페이먼트에 묶은 견적 줄 표를 옛 칸(quo_num)에 맞춘다(처음 만들 때 채우기, 그 뒤 어긋남 바로잡기)
+ *   - 전환이 끝났으면 중복·연결 장치를 건다(겹친 값이 있어 못 건 것은 알리고 다음 회차에 다시 본다)
+ */
+async function afterTables(conn: Queryable, log: (m: string) => void) {
+  const has = async (t: string) =>
+    rowsOf(await q(conn, "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?", [t])).length > 0;
+  if (!(await has("QUOTATION_PAYMENT")) || !(await has("QUOTATION_LINE"))) return;
+  const fixed = await rebuildPaymentLines(conn);
+  if (fixed) log(`페이먼트에 묶은 견적 줄 맞춤: ${fixed}건`);
+  const done = (await has("app_cutover")) && rowsOf(await q(conn, "SELECT 1 FROM app_cutover WHERE status = 'done'")).length > 0;
+  if (!done) return;
+  const r = await ensureCutoverConstraints(conn);
+  if (r.cleaned.length) log(`가리키는 곳이 없어진 기록 정리: ${r.cleaned.join(", ")}`);
+  if (r.added.length) log(`전환 뒤 장치 걸음: ${r.added.join(", ")}`);
+  for (const p of r.problems) log(`[확인 필요] ${p}`);
 }

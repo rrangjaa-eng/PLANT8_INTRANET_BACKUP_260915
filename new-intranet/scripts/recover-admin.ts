@@ -11,43 +11,58 @@
  */
 import { audit } from "../src/lib/audit";
 import { pool } from "../src/lib/db";
-import { getMemberById, insertMember, setPassword, updateMember } from "../src/lib/repo/members";
+import { getMemberById, insertMember, MEMBER_VER, updateMember } from "../src/lib/repo/members";
+import { verOf } from "../src/lib/ver";
 import { ADMIN_SUBTEAM, leaderKeyForSubteam, teamOfSubteam } from "../src/lib/roles";
 import { applyAppTables } from "./dbSetup";
 
-// 팀·국·결재 역할 값은 roles.ts 규칙에서 만든다(K3-23: 글자를 따로 적으면 규칙이 바뀔 때 복구 계정만 옛 값이 된다)
+// 팀·국·결재 역할 값은 roles.ts 규칙에서 만든다(글자를 따로 적으면 규칙이 바뀔 때 복구 계정만 옛 값이 된다)
 const ADMIN = { neo_team: teamOfSubteam(ADMIN_SUBTEAM), neo_subteam: ADMIN_SUBTEAM, neo_manager: leaderKeyForSubteam(ADMIN_SUBTEAM), neo_auth: 1 };
 const ACTOR = { neo_id: "(복구 명령)", neo_name: "복구 명령" };
 const shown = (m: { neo_team: string | null; neo_subteam: string | null; neo_manager: string | null; neo_auth: number | null }) =>
   ({ neo_team: m.neo_team, neo_subteam: m.neo_subteam, neo_manager: m.neo_manager, neo_auth: m.neo_auth });
 
-async function main() {
-  const id = (process.argv[2] ?? "").trim();
-  const pass = process.env.RECOVER_PASS ?? "";
+/**
+ * 복구 본체 (명령줄 없이 부를 수 있게 떼어 냄, : tests/recover-admin.test.ts 가 로컬 DB 에서 돌린다).
+ * 돌려주는 값: 새로 만들었는지와 바꾸기 전 모습
+ */
+export async function recoverAdmin(id: string, pass: string): Promise<{ created: boolean; before?: { neo_name: string | null; neo_subteam: string | null; neo_manager: string | null; neo_auth: number | null } }> {
   if (!/^[A-Za-z0-9._-]{1,45}$/.test(id)) throw new Error("아이디를 적어 주세요. 영문·숫자와 . _ - 만 쓸 수 있습니다. (예: manage)");
   if (pass.length < 8) throw new Error("새 비밀번호는 8자 이상으로 해 주세요.");
   if (Buffer.byteLength(pass, "utf8") > 72) throw new Error("비밀번호가 너무 깁니다. 72자(한글은 24자) 안으로 해 주세요.");
-  await applyAppTables();
   const cur = await getMemberById(id);
   if (cur) {
     // 화면의 직원 저장과 같은 함수로 저장한다(저장 모양·팀장 정리·로그인 끊기 규칙이 하나)
-    await updateMember(cur.neo_no, { neo_name: cur.neo_name ?? "", neo_mail: cur.neo_mail ?? "", ...ADMIN });
-    await setPassword(cur.neo_id, pass);
-    await audit(ACTOR, { kind: "member", action: "수정", num: cur.neo_no, title: `${cur.neo_name} (${cur.neo_id})`, before: shown(cur), after: ADMIN, note: "복구 명령으로 관리팀 계정으로 되돌리고 비밀번호를 새로 정함(값은 남기지 않음)." });
-    console.log(`완료: ${cur.neo_name} (${cur.neo_id}) 계정을 관리팀으로 되돌리고 비밀번호를 새로 정했습니다.`);
-    console.log(`  전: 팀 ${cur.neo_subteam ?? ""} / 결재 역할 ${cur.neo_manager ?? ""} / 로그인 ${cur.neo_auth === 0 ? "막힘" : "허용"}`);
-  } else {
-    const { no } = await insertMember({ neo_name: ADMIN_SUBTEAM, neo_id: id, neo_mail: "", ...ADMIN }, pass);
-    await audit(ACTOR, { kind: "member", action: "추가", num: no, title: `${ADMIN_SUBTEAM} (${id})`, after: { neo_id: id, neo_name: ADMIN_SUBTEAM, ...ADMIN }, note: "복구 명령으로 관리팀 계정을 새로 만듦." });
-    console.log(`완료: ${id} 아이디가 없어 관리팀 계정을 새로 만들었습니다. 로그인한 뒤 직원현황에서 이름·메일을 고쳐 주세요.`);
+    // 화면이 없으니 방금 읽은 값의 지문으로 저장한다(그사이 누가 고쳤으면 멈춘다). 직원·비밀번호·변경 기록은 한 트랜잭션
+    await updateMember(cur.neo_no, verOf(cur, MEMBER_VER), { neo_name: cur.neo_name ?? "", neo_mail: cur.neo_mail ?? "", ...ADMIN }, {
+      pass,
+      alsoDo: (c, r) => audit(ACTOR, { kind: "member", action: "수정", num: cur.neo_no, title: `${cur.neo_name} (${cur.neo_id})`, before: shown(r.before), after: ADMIN, note: "복구 명령으로 관리팀 계정으로 되돌리고 비밀번호를 새로 정함(값은 남기지 않음)." }, c),
+    });
+    return { created: false, before: { neo_name: cur.neo_name, neo_subteam: cur.neo_subteam, neo_manager: cur.neo_manager, neo_auth: cur.neo_auth } };
+  }
+  await insertMember({ neo_name: ADMIN_SUBTEAM, neo_id: id, neo_mail: "", ...ADMIN }, pass, (c, r) =>
+    audit(ACTOR, { kind: "member", action: "추가", num: r.no, title: `${ADMIN_SUBTEAM} (${id})`, after: { neo_id: id, neo_name: ADMIN_SUBTEAM, ...ADMIN }, note: "복구 명령으로 관리팀 계정을 새로 만듦." }, c));
+  return { created: true };
+}
+
+async function main() {
+  const id = (process.argv[2] ?? "").trim();
+  await applyAppTables();
+  const r = await recoverAdmin(id, process.env.RECOVER_PASS ?? "");
+  if (r.created) console.log(`완료: ${id} 아이디가 없어 관리팀 계정을 새로 만들었습니다. 로그인한 뒤 직원현황에서 이름·메일을 고쳐 주세요.`);
+  else {
+    console.log(`완료: ${r.before?.neo_name} (${id}) 계정을 관리팀으로 되돌리고 비밀번호를 새로 정했습니다.`);
+    console.log(`  전: 팀 ${r.before?.neo_subteam ?? ""} / 결재 역할 ${r.before?.neo_manager ?? ""} / 로그인 ${r.before?.neo_auth === 0 ? "막힘" : "허용"}`);
   }
   console.log("이 계정의 예전 로그인은 모두 끊겼습니다. 새 비밀번호로 로그인하세요.");
 }
 
-main()
-  .then(() => pool().end())
-  .catch(async (e) => {
-    console.error(`복구하지 못했습니다: ${(e as Error)?.message ?? e}`);
-    await pool().end();
-    process.exit(1);
-  });
+if (require.main === module) {
+  main()
+    .then(() => pool().end())
+    .catch(async (e) => {
+      console.error(`복구하지 못했습니다: ${(e as Error)?.message ?? e}`);
+      await pool().end();
+      process.exit(1);
+    });
+}

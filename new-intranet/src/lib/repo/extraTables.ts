@@ -16,7 +16,7 @@ export const yearSql = (a: string) => `COALESCE((SELECT cy.to_year FROM app_proj
 /**
  * 이월을 빼고 본 프로젝트의 해: 행사 시작일의 해(범위 안일 때만), 없으면 번호 앞 두 자리의 해.
  * JS 쪽 같은 규칙: carryRules.baseYearOf. 날짜의 해는 dates.yearOfDateSql, 번호 앞 빈칸은 탭까지 지운다(JS \s 와 같게).
- * 두 판이 같은 답인지 tests/money-pairs.test.ts 가 DB의 모든 프로젝트와 끝값(1985·1999·2100·탭)으로 본다 (K3-15)
+ * 두 판이 같은 답인지 tests/money-pairs.test.ts 가 DB의 모든 프로젝트와 끝값(1985·1999·2100·탭)으로 본다
  */
 export const baseYearSql = (a: string) => {
   const name = `REGEXP_REPLACE(${a}project_name, '^[[:space:]]+', '')`;

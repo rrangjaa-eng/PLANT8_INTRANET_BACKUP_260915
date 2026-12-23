@@ -6,7 +6,7 @@ import { deletePartner, getPartner, insertPartner, partnerLineCount, partnersByC
 import { FormError, num, safePath, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
-import { partnerAccounts, savePartnerAccount } from "@/lib/repo/accounts";
+import { partnerAccounts } from "@/lib/repo/accounts";
 import { josa } from "@/lib/josa";
 
 /** 전화 칸: 숫자와 - ( ) + , / ~ 빈칸만, 숫자 7자리 이상. 예전부터 들어 있던 값은 고치지 않으면 그대로 둔다 */
@@ -65,19 +65,17 @@ export async function savePartner(fd: FormData) {
       checkPhone(v.contact_hphone, "휴대폰", cur.contact_hphone);
       // 이름을 바꿔 다른 등록 업체와 같아질 때만 본다 (예전부터 이름이 같던 업체는 그대로 고칠 수 있게)
       if (v.company !== (cur.company ?? "").trim()) await checkSameName(v.company, acc, id);
-      const { moved, locked } = await updatePartner(id, v);
+      // 업체·계좌·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다
+      const { moved, locked } = await updatePartner(id, str(fd, "_ver", 40), v, acc, async (c, r) =>
+        audit(me, { kind: "partner", action: "수정", num: id, title: v.company, before: r.before, after: await getPartner(id, c), note: r.moved || r.locked ? `견적 줄 ${r.moved}건의 업체명도 함께 바꿈` + (r.locked ? `, 승인이 끝난 프로젝트의 줄 ${r.locked}건은 그대로 둠` : "") : undefined }, c));
       const lockedNote = locked ? ` 승인이 끝난 프로젝트의 줄 ${locked}건은 예전 업체명 그대로 두었습니다. 그 줄의 페이먼트를 올리려면 경영관리가 실행가·페이먼트 등록 화면에서 업체명을 고쳐야 합니다.` : "";
-      await savePartnerAccount(id, acc);
-      await audit(me, { kind: "partner", action: "수정", num: id, title: v.company, before: cur, after: await getPartner(id), note: moved || locked ? `견적 줄 ${moved}건의 업체명도 함께 바꿈` + (locked ? `, 승인이 끝난 프로젝트의 줄 ${locked}건은 그대로 둠` : "") : undefined });
       redirect(withMsg(back, (moved ? `저장했습니다. 페이먼트를 올리기 전인 견적 줄 ${moved}건의 업체명도 새 이름으로 바꿨습니다.` : "저장했습니다.") + lockedNote + long));
     }
     checkPhone(v.contact_phone, "전화");
     checkPhone(v.contact_hphone, "휴대폰");
     await checkSameName(v.company, acc, 0);
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
-    const made = await insertPartner(v);
-    await savePartnerAccount(made.insertId, acc);
-    await audit(me, { kind: "partner", action: "추가", num: made.insertId, title: v.company, after: v });
+    await insertPartner(v, acc, (c, made) => audit(me, { kind: "partner", action: "추가", num: made, title: v.company, after: v }, c));
     redirect(withMsg(back, "등록했습니다." + long));
   }, "/partners");
 }

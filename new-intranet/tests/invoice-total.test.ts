@@ -1,5 +1,5 @@
 /**
- * 계산서 합계는 늘 줄 금액의 합 (2026-12-17 재점검 R-04). 화면·계산(invoiceTotalOf)과 SQL(invoiceTotalSql)이 같은 숫자를 내는지 본다.
+ * 계산서 합계는 늘 줄 금액의 합. 화면·계산(invoiceTotalOf)과 SQL(invoiceTotalSql)이 같은 숫자를 내는지 본다.
  * 로컬 DB(옛 덤프를 올린 MySQL 8)에 닿지 않으면 DB 시험은 건너뛴다. 만든 자료는 끝에 지운다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -23,7 +23,7 @@ const CASES: [string | null, string | null, number, number][] = [
   ['"1000"', null, 9, 9], // 배열이 아닌 JSON 은 읽을 수 없는 값
   ['{"a":1}', null, 8, 8],
   [JSON.stringify(["5(" + "메모".repeat(150) + ")"]), '[""]', 0, 5], // 긴 메모 (칸은 500자까지)
-  // K3-11: 빈 줄의 여러 모양. 예전 SQL 은 [null]·탭만 있는 값을 「줄 있음」으로 봐 저장된 합계 대신 0을 냈다
+  // 빈 줄의 여러 모양. 예전 SQL 은 [null]·탭만 있는 값을 「줄 있음」으로 봐 저장된 합계 대신 0을 냈다
   ["[null]", "[null]", 7, 7],
   ['[null,""]', '["",""]', 9, 9],
   [JSON.stringify(["\t", " "]), null, 6, 6],
@@ -47,7 +47,7 @@ describe("계산서 합계 (invoiceTotalOf)", () => {
     const r = readInvoices({ invoice_money: '["",""]', invoice_date: '["2026.01.02",""]', invoice_price: 400 });
     expect(r.items).toEqual([{ money: "400", date: "2026.01.02" }]);
   });
-  it("발행일만 남은 옛 자료를 읽어 그대로 저장해도 발행일이 남는다 (K3-11)", () => {
+  it("발행일만 남은 옛 자료를 읽어 그대로 저장해도 발행일이 남는다", () => {
     for (const src of [
       { invoice_money: null, invoice_date: '["2026.02.01"]', invoice_price: 0 },
       { invoice_money: '[""]', invoice_date: '["2026.02.01","2026.03.01"]', invoice_price: 0 },
@@ -96,7 +96,7 @@ describe("SQL 합계가 화면 합계와 같다 (invoiceTotalSql, 로컬 DB)", (
     expect(await pick(`${invoiceTotalSql("p.")} <> 0`)).toEqual(want((t) => t !== 0));
     expect(await pick(`${invoiceTotalSql("p.")} = 0`)).toEqual(want((t) => t === 0));
   });
-  it("빈 줄 모양 판단이 JS 와 같다 (invoiceEmptySql, K3-11)", async (ctx) => {
+  it("빈 줄 모양 판단이 JS 와 같다 (invoiceEmptySql)", async (ctx) => {
     if (!up) return ctx.skip();
     for (const [v, want] of EMPTY_SHAPES) {
       const r = await one<{ e: number }>(`SELECT ${invoiceEmptySql("x.c")} AS e FROM (SELECT CAST(? AS CHAR) AS c) x`, [v]);

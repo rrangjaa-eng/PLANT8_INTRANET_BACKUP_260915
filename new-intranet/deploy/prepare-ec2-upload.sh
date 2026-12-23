@@ -52,7 +52,7 @@ python3 - "$HERE/ec2-dump-upload.sh" "$HERE/fingerprint.sql" "$PUT_DUMP" "$PUT_F
 import sys
 src, fp, d, f, out = sys.argv[1:]
 s = open(src, encoding="utf-8").read()
-lib = open(src.replace("ec2-dump-upload.sh", "ec2-dump-lib.sh"), encoding="utf-8").read().strip()  # 덤프 방법 한 곳(G4-16)
+lib = open(src.replace("ec2-dump-upload.sh", "ec2-dump-lib.sh"), encoding="utf-8").read().strip()  # 덤프 방법 한 곳
 s = s.replace("__DUMP_LIB__", lib).replace("__PUT_DUMP__", d).replace("__PUT_FP__", f).replace("__FP_SQL__", open(fp, encoding="utf-8").read().strip())
 assert "__" not in s.replace("__name__", ""), "빈칸이 남았습니다"
 open(out, "w", encoding="utf-8").write(s)

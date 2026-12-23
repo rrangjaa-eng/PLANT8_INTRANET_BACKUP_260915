@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, safePath, str, withMsg } from "@/lib/form";
+import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, rowName, safePath, str, withMsg } from "@/lib/form";
 import { firstTime, reply, run, sameVer, verOf, type Reply } from "@/lib/action";
 import { tx, type Db } from "@/lib/db";
 import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
@@ -25,7 +25,7 @@ const MAX_AMOUNT = MAX_LINE;
 
 /** 한 줄의 숫자·글자 검사. where 는 여러 줄 입력에서 "3번째 줄: " 같은 머리말 */
 function amounts(raw: { price: unknown; qty: unknown; days: unknown; execute?: unknown }, where = "") {
-  // 단가·실행가는 마이너스를 받는다(옛 자료에도 있다). 실행가가 마이너스인 줄은 조정 줄(지급 없음, K1-05). 수량·일수는 0 이상
+  // 단가·실행가는 마이너스를 받는다(옛 자료에도 있다). 실행가가 마이너스인 줄은 조정 줄(지급 없음). 수량·일수는 0 이상
   const price = intOf(raw.price, `${where}단가`, { min: -MAX_AMOUNT, max: MAX_AMOUNT });
   // 수량·일수를 비우면 1로 본다 (미리보기와 같은 규칙 rules.countInput)
   const qty = intOf(countInput(raw.qty), `${where}수량`, { max: INT_MAX });
@@ -80,7 +80,7 @@ export async function addQuoteLines(fd: FormData) {
       // 아무것도 적지 않은 줄은 건너뛴다 (수량·일수의 기본값 1은 적은 것으로 치지 않는다)
       const touched = idOf(c) || (price[i] ?? "") || (remark[i] ?? "") || (t1[i] ?? "") || (t2[i] ?? "");
       if (!touched) return;
-      const where = c1.length > 1 ? `${i + 1}번째 줄: ` : "";
+      const where = c1.length > 1 ? `${rowName(i)} 줄: ` : "";
       if (!(price[i] ?? "")) throw new FormError(`${where}단가를 적어 주세요.`);
       list.push(lineOf({ cate1: c, cate2: c2[i], cate1_text: t1[i] ?? "", cate2_text: t2[i] ?? "", price: price[i], qty: qty[i], days: days[i], remark: remark[i] ?? "" }, where));
     });
@@ -88,7 +88,7 @@ export async function addQuoteLines(fd: FormData) {
     // 없어졌거나 짝이 안 맞거나 사용 중지한 분류는 새 줄에 고를 수 없다 (화면을 열어 둔 사이 바뀐 경우·손으로 만든 전송)
     for (const [i, v] of list.entries()) {
       const note = await cateChoiceNote(v.cate1, v.cate2);
-      if (note) throw new FormError(`${list.length > 1 ? `${i + 1}번째 줄: ` : ""}${note}`);
+      if (note) throw new FormError(`${list.length > 1 ? `${rowName(i)} 줄: ` : ""}${note}`);
     }
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const { ids, reopened } = await tx(async (c) => {
@@ -248,7 +248,7 @@ async function readRow(line: Line, raw: RawCells, pay: LinePay | null): Promise<
 }
 
 /** 바뀐 줄을 저장한다. 분류를 건드리지 않은 줄은 분류 칸을 그대로 둔다 */
-async function writeRow(ch: Change, writer: string, db?: Db) {
+async function writeRow(ch: Change, writer: string, db: Db) {
   if (ch.cat) await updateLine(ch.line.num, { ...ch.cat, ...ch.v }, writer, db);
   else await updateLineCells(ch.line.num, ch.v, writer, db);
 }
@@ -293,7 +293,7 @@ export async function saveLinesBulk(fd: FormData) {
     const fresh: LineInput[] = [];
     for (let i = 0; i < nc1.length; i++) {
       const raw = { cate1: nc1[i], cate1_text: nt1[i], cate2_text: nt2[i], price: nprice[i], qty: nqty[i], days: ndays[i], execute: nexe[i], company: nco[i], remark: nrm[i], adjust: nadj[i] };
-      if (newTouched(raw)) fresh.push(await readNew(raw, `새 줄 ${i + 1}번째: `));
+      if (newTouched(raw)) fresh.push(await readNew(raw, `${rowName(i, "새 ")} 줄: `));
     }
     const locked = projectLocked(p);
     if (fresh.some((v) => !canAddLine(me, p, isAdjustInput(v)))) throw new FormError(LOCKED_ADD);

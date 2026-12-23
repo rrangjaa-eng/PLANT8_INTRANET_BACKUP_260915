@@ -7,7 +7,7 @@ import { comingFrom, firstTime, run } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { approverSubteam, isAdminTeam, isMgmt, sameId, type Member } from "@/lib/roles";
 import {
-  noLeaderText, parseQuoNums, isRejectAction, paymentActions, paymentDueEditable, paymentEditable, payStatusKind, requestTransition,
+  noLeaderText, isRejectAction, paymentActions, paymentDueEditable, paymentEditable, payStatusKind, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
@@ -18,7 +18,7 @@ import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
 import { taxSaveBlock } from "@/lib/settingsRules";
 import { QUO_NUM_LEN } from "@/lib/schema";
-import { audit } from "@/lib/audit";
+import { audit, auditView } from "@/lib/audit";
 import { resolveReason } from "@/lib/reasons";
 import { dateReasonOf, saveDateReason } from "@/lib/repo/paymentNotes";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
@@ -60,7 +60,7 @@ export async function savePaymentAction(fd: FormData) {
     if (existing && !(await paymentVisible(me, existing))) throw new FormError("볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
     const proNum = existing?.pro_num ?? num(fd, "pro_num");
     const p = await projectFor(me, proNum);
-    const lineNums = existing ? parseQuoNums(existing.quo_num) : [...new Set(all(fd, "line").map(idOf).filter((n) => n > 0))];
+    const lineNums = existing ? existing.line_nums : [...new Set(all(fd, "line").map(idOf).filter((n) => n > 0))];
     const linesPage = `/projects/${proNum}/lines`;
     if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 줄을 골라 주세요.", "error"));
 
@@ -94,7 +94,7 @@ export async function savePaymentAction(fd: FormData) {
     if (input.pay_money === "0") throw new FormError("지급 금액을 적어 주세요.");
     // 화면에서 확정한 공급가·세액도 함께 저장한다. 다시 열었을 때와 인쇄본이 같은 숫자를 쓴다
     const BIG = MAX_BIG;
-    // 공급가·세액도 지급 금액처럼 0 이상 (돌려받는 돈은 견적 줄의 조정 줄로 적는다, K1-05)
+    // 공급가·세액도 지급 금액처럼 0 이상 (돌려받는 돈은 견적 줄의 조정 줄로 적는다)
     const supply = intOf(fd.get("supply"), "공급가", { max: BIG });
     const taxAmount = intOf(fd.get("tax_amount"), "세액", { max: BIG });
     if (!input.remark) throw new FormError("세부사항을 적어 주세요. 무엇에 대한 지급인지 알 수 있어야 합니다.");
@@ -274,4 +274,15 @@ export async function savePayDue(fd: FormData) {
     await audit(me, { kind: "payment", action: "수정", num: p.num, pro: p.pro_num, title: `P.NO ${p.num} · ${p.com_name ?? ""}`, before: { pay_due: showDate(saved.before) }, after: { pay_due: showDate(after) } });
     redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`));
   }, "/payments");
+}
+
+/**
+ * 페이먼트 인쇄 기록(「열람」). 인쇄 단추와 브라우저 인쇄(Ctrl+P) 모두 화면의 PrintSeen 이 부른다.
+ * 볼 수 없는 페이먼트면 남기지 않는다. 실패해도 인쇄는 그대로 된다.
+ */
+export async function notePaymentPrint(payNum: number) {
+  const me = await requireUser();
+  const p = Number.isInteger(payNum) && payNum > 0 ? await getPayment(payNum) : undefined;
+  if (!p || !(await paymentVisible(me, p))) return;
+  await auditView(me, { kind: "payment", num: p.num, pro: p.pro_num, title: `P.NO ${p.num} · ${p.com_name ?? ""}`, note: "인쇄" });
 }

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
  * 저마다 스스로 로그인·권한을 확인해야 한다. 화면 틀(layout)의 확인이나 숨긴 단추만 믿으면 자료가 나가거나 요청이 통한다
  * (실제로 업체 등록·클라이언트 등록 화면에서 계좌번호가 나간 적이 있다).
  *
- * K6-06: 확인 함수 글자가 「있는지」만 보면 주석 속 글자로도 통과하고, 관리팀 전용 동작에 requireUser 만 남겨도 통과했다.
+ * 확인 함수 글자가 「있는지」만 보면 주석 속 글자로도 통과하고, 관리팀 전용 동작에 requireUser 만 남겨도 통과했다.
  * 그래서 주석을 뺀 코드에서 읽고, 화면·동작마다 「필요한 권한」 표와 견준다. 새 화면·동작을 만들거나 권한을 바꾸면 이 표도 고친다.
  *   User: 로그인한 직원 누구나(권한은 업무 규칙이 따로 본다) · Mgmt: 경영관리(관리팀·대표) · AdminTeam: 관리팀 계정만
  *   AdminTeam(안에서): 로그인 확인 뒤 같은 동작 안에서 관리팀이 아니면 오류 문구로 막는다(입력 칸 아래 안내를 보이려고)
@@ -64,6 +64,7 @@ const ACTIONS: Record<string, Level> = {
   "payments/actions savePaymentAction": "User",
   "payments/actions decidePayment": "User",
   "payments/actions removePayment": "User",
+  "payments/actions notePaymentPrint": "User", // 인쇄 열람 기록(볼 수 있는 페이먼트만)
   "payments/actions savePayDue": "AdminTeam(안에서)", // 지급예정일은 관리팀만
   "profile/actions saveProfile": "AdminTeam",
   "projects/actions saveProject": "User",
@@ -89,6 +90,7 @@ const ACTIONS: Record<string, Level> = {
   "settings/categories/actions toggleCate": "AdminTeam",
   "settings/sync/actions requestCutoverAction": "AdminTeam",
   "settings/sync/actions cancelCutoverAction": "AdminTeam",
+  "settings/sync/actions ackOldInputAction": "AdminTeam",
 };
 
 const walk = (dir: string): string[] =>

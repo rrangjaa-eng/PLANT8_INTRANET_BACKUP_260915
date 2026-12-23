@@ -27,8 +27,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const kind = q.kind && q.kind in KIND_LABEL ? q.kind : "";
   const f: AuditFilter = {
     kind,
-    // 작업을 「로그인」「로그인 실패」로 골랐으면 종류가 전체여도 로그인 기록을 빼지 않는다
-    noLogin: !kind && q.kind !== "all" && !(q.action ?? "").startsWith("로그인"),
+    // 종류가 「전체」면 로그인·열람 기록은 뺀다(작업을 골랐으면 그 작업만 보므로 빼지 않는다)
+    routineOff: !kind && q.kind !== "all" && !q.action,
     action: (q.action ?? "").slice(0, 20),
     actor: (q.actor ?? "").slice(0, 45),
     q: (q.q ?? "").trim().slice(0, 100),
@@ -55,14 +55,14 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       </div>
       <Flash q={q} />
       <p className="muted">
-        누가 언제 무엇을 추가·수정·삭제했는지 남긴 기록입니다. 관리팀만 볼 수 있고, 고치거나 지울 수 없습니다. 이 화면을 쓰기 시작한 뒤의 작업만 남아 있습니다.
+        누가 언제 무엇을 추가·수정·삭제했는지 남긴 기록입니다. 관리팀만 볼 수 있고, 고치거나 지울 수 없습니다. 이 화면을 쓰기 시작한 뒤의 작업만 남아 있습니다. 계좌번호는 끝 4자리만 남기고, 기록은 5년(업체 계좌 화면·페이먼트 인쇄의 「열람」은 1년) 뒤 지웁니다.
       </p>
       <form method="get" className="panel filters">
         <label>종류
           <select name="kind" defaultValue={q.kind === "all" ? "all" : kind}>
-            <option value="">전체 (로그인 빼고)</option>
+            <option value="">전체 (로그인·열람 빼고)</option>
             {Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            <option value="all">전체 (로그인 포함)</option>
+            <option value="all">전체 (로그인·열람 포함)</option>
           </select>
         </label>
         <label>작업

@@ -1,5 +1,5 @@
 /**
- * 저장 서버 동작의 검사를 화면이 아니라 서버 동작 그대로 불러 본다 (2026-12-17 K6-03).
+ * 저장 서버 동작의 검사를 화면이 아니라 서버 동작 그대로 불러 본다.
  * 예전 시험은 저장소 함수(savePayment 등)만 불러, 서버 동작에만 있는 검사(팀장 없음·세금·예금주·세금 설정·조정 줄)는 시험되지 않았다.
  * 로그인은 시험 직원으로 바꿔 끼우고(session), 화면 이동(redirect)은 주소를 담은 오류로 받는다. 로컬 DB에 닿지 않으면 건너뛴다.
  */
@@ -37,9 +37,11 @@ vi.mock("@/lib/settings", async (orig) => {
 
 import { exec, one, pool } from "@/lib/db";
 import { dbUp } from "./dbUp";
+import { dropClient, makeClient } from "./clientFixture";
 import type { Member } from "@/lib/roles";
 import { deleteProject, insertProject } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
+import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { savePartnerAccount } from "@/lib/repo/accounts";
 import { LINE_STATUS } from "@/lib/rules";
 
@@ -60,6 +62,7 @@ beforeAll(async () => {
   await exec("DELETE FROM fone_partners WHERE company = ?", [CO]);
   const r = await exec("INSERT INTO fone_partners (company, contact_name) VALUES (?, '담당')", [CO]);
   await savePartnerAccount(Number((r as { insertId: number }).insertId), { bank: "KB국민은행", account: "111-22-444", holder: "검사업체" });
+  await makeClient("__a", "검사고객");
   proNum = (await insertProject(
     { client: "__a", client_kor: "검사고객", client_name: "", team: "기획실", subteam: "__a검사팀", project_quotation: 0, start_date: "2026.12.20", end_date: "",
       project_place: "", project_target: "", project_name: "__서버검사", po_gbn: "N", po_number: "", description: "", common_project: "team" },
@@ -67,6 +70,7 @@ beforeAll(async () => {
   )).id;
 });
 afterAll(async () => {
+  if (up) await dropClient("__a");
   if (up && proNum) {
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [proNum]);
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum]);
@@ -107,38 +111,38 @@ const payForm = (line: number, o: Record<string, string> = {}) => {
   return fd;
 };
 
-describe("페이먼트 저장 서버 검사 (K6-03)", () => {
+describe("페이먼트 저장 서버 검사", () => {
   it("예금주가 비면 저장하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const { savePaymentAction } = await import("@/app/(app)/payments/actions");
-    const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id);
+    const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id, pool());
     expect((await moved(savePaymentAction(payForm(l, { holder: "" })))).error).toMatch(/예금주/);
   });
   it("세액이 없는 세금 구분에 세액을 적으면 저장하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const { savePaymentAction } = await import("@/app/(app)/payments/actions");
-    const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id);
+    const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id, pool());
     expect((await moved(savePaymentAction(payForm(l, { tax_amount: "10,000", pay_money: "110,000" })))).error).toMatch(/세액이 없어/);
   });
-  it("세금 설정을 읽지 못한 동안은 저장하지 않는다 (K1-06)", async (ctx) => {
+  it("세금 설정을 읽지 못한 동안은 저장하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const { savePaymentAction } = await import("@/app/(app)/payments/actions");
-    const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id);
+    const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id, pool());
     who.over = { taxRulesBroken: "시험으로 깨뜨림" };
     expect((await moved(savePaymentAction(payForm(l))))).toEqual({ error: expect.stringMatching(/저장할 수 없습니다/) });
   });
-  it("지급 금액이 마이너스면 저장하지 않는다 (돌려받는 돈은 조정 줄로 적는다, K1-05)", async (ctx) => {
+  it("지급 금액이 마이너스면 저장하지 않는다 (돌려받는 돈은 조정 줄로 적는다)", async (ctx) => {
     if (!up) return ctx.skip();
     const { savePaymentAction } = await import("@/app/(app)/payments/actions");
-    const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id);
+    const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id, pool());
     expect((await moved(savePaymentAction(payForm(l, { pay_money: "-100,000", supply: "-100,000" })))).error).toMatch(/지급 금액.*0 이상/);
   });
   it("결재할 팀장이 없으면 승인요청하지 않고, 페이먼트도 만들지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const { savePaymentAction } = await import("@/app/(app)/payments/actions");
-    const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id);
+    const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id, pool());
     expect((await moved(savePaymentAction(payForm(l, { intent: "request" })))).error).toMatch(/「__a검사팀」에 팀장이 없어/);
-    expect(await one("SELECT num FROM QUOTATION_PAYMENT WHERE pro_num = ? AND quo_num = ?", [proNum, String(l)])).toBeUndefined();
+    expect(await one("SELECT pay_num FROM app_payment_line WHERE line_num = ?", [l])).toBeUndefined();
   });
 });
 
@@ -147,7 +151,7 @@ const rowIn = (o: Record<string, string> = {}) => ({
 });
 const statusOf = async (remark: string) => (await one<{ s: string }>("SELECT pay_status s FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = ? ORDER BY num DESC LIMIT 1", [proNum, remark]))?.s;
 
-describe("조정 줄 서버 검사 (K1-05)", () => {
+describe("조정 줄 서버 검사", () => {
   it("조정 줄은 비고에 사유가 있어야 등록된다. 마이너스 실행가는 고르지 않아도 조정 줄", async (ctx) => {
     if (!up) return ctx.skip();
     const { addLineRow } = await import("@/app/(app)/projects/lineActions");
@@ -165,9 +169,9 @@ describe("조정 줄 서버 검사 (K1-05)", () => {
     const { saveLineRow } = await import("@/app/(app)/projects/lineActions");
     const { verOf } = await import("@/lib/ver");
     const { getLine, LINE_VER } = await import("@/lib/repo/lines");
-    const l = await insertLine(proNum, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: CO, remark: "__묶임" }, staff.neo_id);
+    const l = await insertLine(proNum, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: CO, remark: "__묶임" }, staff.neo_id, pool());
     await exec("UPDATE QUOTATION_LINE SET pay_status = ? WHERE num = ?", [LINE_STATUS.draft, l]);
-    await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money, pay_wirteid) VALUES (?, ?, '1,000', ?)", [proNum, String(l), staff.neo_id]);
+    await setPaymentLines((await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_money, pay_wirteid) VALUES (?, '1,000', ?)", [proNum, staff.neo_id])).insertId, [l], pool());
     const line = (await getLine(l))!;
     const r = await saveLineRow({ pro_num: proNum, num: l, ver: verOf(line, LINE_VER), cate1: "43", cate1_text: line.cate1_name ?? "", cate2_text: line.cate2_name ?? "", price: "1000", qty: "1", days: "1", execute: "1000", company: CO, remark: "__묶임 고침", adjust: "Y" });
     expect(r).toMatchObject({ ok: false, msg: expect.stringMatching(/조정 줄로 바꾸거나/) });
@@ -179,8 +183,9 @@ describe("조정 줄 서버 검사 (K1-05)", () => {
     const { verOf } = await import("@/lib/ver");
     const { getLine, LINE_VER, updateLineCells } = await import("@/lib/repo/lines");
     // 예전 인트라넷 자료 모양: 페이먼트에 묶였는데 줄 상태는 '페이먼트등록'
-    const l = await insertLine(proNum, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: CO, remark: "__옛묶임" }, staff.neo_id);
-    const r0 = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money, pay_wirteid) VALUES (?, ?, '1,000', ?)", [proNum, String(l), staff.neo_id]);
+    const l = await insertLine(proNum, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: CO, remark: "__옛묶임" }, staff.neo_id, pool());
+    const r0 = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_money, pay_wirteid) VALUES (?, '1,000', ?)", [proNum, staff.neo_id]);
+    await setPaymentLines(r0.insertId, [l], pool());
     const send = async (o: Record<string, string>) => {
       const line = (await getLine(l))!;
       return saveLineRow({ pro_num: proNum, num: l, ver: verOf(line, LINE_VER), cate1: "43", cate1_text: line.cate1_name ?? "", cate2_text: line.cate2_name ?? "", price: "1000", qty: "1", days: "1", execute: "1000", company: CO, remark: "__옛묶임", adjust: "", ...o });

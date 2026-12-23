@@ -89,7 +89,7 @@ printf '%s' "$NEW" | gcloud secrets versions add "$SECRET_DB_PASS" --data-file=-
 gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --password="$NEW"
 gcloud run services update "$SERVICE" --region="$REGION" --update-labels=rotated="$(date +%Y%m%d%H%M)"
 gcloud run jobs update "$JOB" --region="$REGION" --update-labels=rotated="$(date +%Y%m%d%H%M)"
-# 로그인 서명 키(바꾸면 모두 다시 로그인한다)
+# 로그인 서명 키(바꾸면 모두 다시 로그인하고, 반려 메일 비밀번호도 이 키로 잠겨 있어 「시스템 설정 → 반려 메일」에서 다시 입력해야 한다)
 openssl rand -base64 48 | tr -d '\n' | gcloud secrets versions add "$SECRET_SESSION" --data-file=-
 gcloud run services update "$SERVICE" --region="$REGION" --update-labels=rotated="$(date +%Y%m%d%H%M)"
 ```

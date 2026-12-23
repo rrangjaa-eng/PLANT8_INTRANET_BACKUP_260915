@@ -37,7 +37,7 @@ describe("보유 법인카드 사용 중지 (로컬 DB)", () => {
     expect(await setCardOff(id, true, "__t_admin")).toBe(true);
     expect(await setCardOff(id, true, "__t_admin")).toBe(false); // 이미 중지
     expect(Number((await getCard(id))?.stopped)).toBe(1);
-    // 고르는 칸·저장 검사(G4-08): 중지한 카드는 빠지고, 이미 그 카드로 적힌 내역을 고칠 때만 남는다
+    // 고르는 칸·저장 검사: 중지한 카드는 빠지고, 이미 그 카드로 적힌 내역을 고칠 때만 남는다
     expect((await pickableCards()).some((k) => k.num === id)).toBe(false);
     expect((await pickableCards(NUM)).some((k) => k.num === id)).toBe(true);
     expect(await stoppedCardNote(NUM)).toContain("사용 중지한 카드");
@@ -62,13 +62,13 @@ describe("보유 법인카드 사용 중지 (로컬 DB)", () => {
     expect(asc.length).toBe(base);
     expect(Number(desc[0].stopped)).toBe(1);
     expect(Number(asc[asc.length - 1].stopped)).toBe(1);
-    await deleteCard(id);
+    expect(await deleteCard(id, async () => "")).toBe(true);
     expect(await getCard(id)).toBeUndefined();
     expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_card_off WHERE card_id = ?", [id]))?.n)).toBe(0);
   });
 });
 
-describe("카드번호 겹침 (G2-10)", () => {
+describe("카드번호 겹침", () => {
   it("같은 번호를 동시에 두 번 저장해도 한 장만 생긴다 (저장 트랜잭션 안에서 잠금을 잡고 검사)", async (ctx) => {
     if (!up) return ctx.skip();
     const DUP = "__t_dup_9998";

@@ -1,0 +1,50 @@
+/**
+ * 회계 원장 대조표 합계 줄: 합계 = 줄 합, 화면 표와 A4 출력이 같은 함수를 쓴다.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { ledgerCalc, ledgerTotals } from "@/lib/carryRules";
+
+const line = (o: { projYear: number | null; invoices: { money: string; date: string }[]; execute: number; sales: number | null; cost: number | null }) => {
+  const c = ledgerCalc({ year: 2026, projYear: o.projYear, eventYear: o.projYear, carried: false, invoices: o.invoices, execute: o.execute, sales: o.sales, cost: o.cost });
+  return { c, sales: o.sales, cost: o.cost };
+};
+
+describe("ledgerTotals: 합계 = 줄 합", () => {
+  const lines = [
+    line({ projYear: 2026, invoices: [{ money: "11,000,000", date: "2026-03-02" }], execute: 8_000_000, sales: 11_000_000, cost: 7_500_000 }),
+    line({ projYear: 2026, invoices: [{ money: "5,500,000", date: "2025-12-20" }], execute: 3_000_000, sales: 0, cost: 3_000_000 }),
+    // 다른 해 프로젝트: 시스템 0, 회계 원장만
+    line({ projYear: 2025, invoices: [{ money: "2,200,000", date: "2026-01-10" }], execute: 1_000_000, sales: 2_200_000, cost: null }),
+    // 매출 칸 빈 줄
+    line({ projYear: 2026, invoices: [{ money: "1,100,000", date: "2026-05-05" }], execute: 900_000, sales: null, cost: 950_000 }),
+  ];
+  const t = ledgerTotals(lines);
+  const sum = (f: (l: (typeof lines)[number]) => number) => lines.reduce((s, l) => s + f(l), 0);
+
+  it("칸마다 그 칸에 보이는 값의 합", () => {
+    expect(t.count).toBe(4);
+    expect(t.sysSales).toBe(sum((l) => l.c.sysSales));
+    expect(t.sysCost).toBe(sum((l) => l.c.sysCost));
+    expect(t.sales).toBe(sum((l) => l.sales ?? 0));
+    expect(t.cost).toBe(sum((l) => l.cost ?? 0));
+    expect(t.salesDiff).toBe(sum((l) => l.c.salesDiff ?? 0));
+    expect(t.costDiff).toBe(sum((l) => l.c.costDiff ?? 0));
+  });
+  it("실제 숫자: 시스템 매출 17,600,000 · 원장 13,200,000 · 차이 −3,300,000(빈 칸 1건 뺌)", () => {
+    expect(t).toMatchObject({ sysSales: 17_600_000, sales: 13_200_000, salesDiff: -3_300_000, salesBlank: 1, sysCost: 11_900_000, cost: 11_450_000, costDiff: -450_000, costBlank: 1 });
+  });
+  it("DB가 금액을 글자로 돌려줘도 같은 합", () => {
+    expect(ledgerTotals(lines.map((l) => ({ ...l, sales: l.sales === null ? null : String(l.sales), cost: l.cost === null ? null : String(l.cost) })))).toEqual(t);
+  });
+  it("줄이 없으면 0", () => expect(ledgerTotals([])).toMatchObject({ count: 0, sales: 0, salesDiff: 0 }));
+});
+
+describe("화면 표와 A4 출력이 같은 합계 줄을 쓴다", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../src/app/(app)/ledger/page.tsx"), "utf8");
+  it("합계는 ledgerTotals 한 번, 합계 줄 부품은 두 표에", () => {
+    expect(page.match(/ledgerTotals\(/g)?.length).toBe(1);
+    expect(page.match(/<TotalRow /g)?.length).toBe(2);
+  });
+});

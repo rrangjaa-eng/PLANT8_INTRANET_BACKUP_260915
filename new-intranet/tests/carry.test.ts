@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
+import { dropClient, makeClient } from "./clientFixture";
 
 import { advanceFlags, advanceOf, carryGap, issuedThrough, ledgerCalc, salesByBasis, toInvoices, yearOfDate } from "@/lib/carryRules";
 import { leadingAmount } from "@/lib/money";
@@ -39,7 +40,7 @@ describe("이월 규칙", () => {
     expect(advanceOf([], 2027, 2026)).toBe(0);
   });
 
-  it("줄마다 선수금 표시와 선수금 합이 같은 판단이다 (K3-12)", () => {
+  it("줄마다 선수금 표시와 선수금 합이 같은 판단이다", () => {
     // 2027년으로 이월된 2026년 행사: 발행일 없는 줄도 행사한 해 발행이라 선수금. 금액 0 줄은 아니다
     const inv = [{ money: "5,000,000", date: "2026-11-02" }, { money: "3,000,000", date: "" }, { money: "0", date: "2026-10-01" }, { money: "2,000,000", date: "2027-01-05" }, { money: "메모만", date: "" }];
     expect(advanceFlags(inv, 2027, 2026)).toEqual([true, true, false, false, false]);
@@ -54,7 +55,7 @@ describe("이월 규칙", () => {
       }
   });
 
-  it("덜 발행된 금액과 까닭은 그 해 말까지 발행 기준 하나 (K1-04)", () => {
+  it("덜 발행된 금액과 까닭은 그 해 말까지 발행 기준 하나", () => {
     const one = (expect: number, money: string, year: number | null) => carryGap(expect, money ? [{ money, date: "2026-05-01" }] : [], year, 2026);
     expect(one(100, "", 2026)).toEqual({ issued: 0, left: 100, reason: "계산서 미발행" });
     expect(one(100, "40", 2026)).toEqual({ issued: 40, left: 60, reason: "계산서 일부 미발행" });
@@ -157,6 +158,7 @@ beforeAll(async () => {
   if (!up) return;
 });
 afterAll(async () => {
+  if (up) await dropClient("__tc");
   if (up) {
     if (pay) await deletePayment(pay, admin).catch(() => {});
     if (pro) {
@@ -171,12 +173,13 @@ afterAll(async () => {
 describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
   it("이월하면 다음 해 목록으로 옮겨지고, 되돌리면 돌아온다. 번호와 행사일은 그대로", async (ctx) => {
     if (!up) return ctx.skip();
+    await makeClient("__tc", "테스트고객");
     const made = await insertProject(
-      { client: "__t", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "기획1팀", project_quotation: 0, start_date: "2026.11.10", end_date: "", project_place: "", project_target: "", project_name: TAG, po_gbn: "N", po_number: "", description: "", common_project: "team" },
+      { client: "__tc", client_kor: "테스트고객", client_name: "", team: "기획실", subteam: "기획1팀", project_quotation: 0, start_date: "2026.11.10", end_date: "", project_place: "", project_target: "", project_name: TAG, po_gbn: "N", po_number: "", description: "", common_project: "team" },
       admin.neo_id, null, "2026-11-01 09:00:00",
     );
     pro = made.id;
-    // 준비가 실패하면 시험도 실패한다(실패를 삼키면 다른 까닭으로 통과할 수 있다, 2026-12-17 G6-07)
+    // 준비가 실패하면 시험도 실패한다(실패를 삼키면 다른 까닭으로 통과할 수 있다)
     await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_expect, quo_execute) VALUES (?, 1000000, 600000)", [pro]);
     const inList = async (y: number) => (await listProjects({ gyear: String(y), search: TAG }, admin, 0, 50)).list.find((r) => r.pro_num === pro);
 
@@ -319,7 +322,7 @@ describe("두 기준 매출 합계", () => {
     expect([s.undated, s.rounding]).toEqual([0, 0]);
   });
 
-  it("발행일이 없는 계산서는 행사한 해에 발행한 것으로 보고 건수를 알린다. 저장된 합계와 줄 합이 다르면 그 차이를 알리되 매출은 줄로 센다(R-04)", () => {
+  it("발행일이 없는 계산서는 행사한 해에 발행한 것으로 보고 건수를 알린다. 저장된 합계와 줄 합이 다르면 그 차이를 알리되 매출은 줄로 센다", () => {
     const s = salesByBasis(2026, [
       P(1, 2026, 2026, [["100", ""], ["5", "12월 말"]], 104), // 합계가 1 다르게 저장됨
       P(2, 2027, 2026, [["40", ""]]), // 이월된 프로젝트의 날짜 없는 계산서 = 행사한 2026년 발행

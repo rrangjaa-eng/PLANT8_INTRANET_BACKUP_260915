@@ -87,7 +87,7 @@ describe("등록 계좌 대조 (로컬 DB)", () => {
     expect((await payeesOf("")).problem).toMatch(/업체명이 없어/);
   });
 
-  it("K1-03: 확인 안 된 계좌는 받을 곳·「등록 계좌와 다름」「예금주 다름」 비교 어디에도 쓰지 않는다(세 곳이 같은 목록)", async (ctx) => {
+  it("확인 안 된 계좌는 받을 곳·「등록 계좌와 다름」「예금주 다름」 비교 어디에도 쓰지 않는다(세 곳이 같은 목록)", async (ctx) => {
     if (!up) return ctx.skip();
     // 예금주 자리에 메모가 붙어 기계가 「확인 필요」로 나눈 옛 한 칸
     await exec("UPDATE fone_partners SET account_number = ? WHERE company = ?", ["국민 111-22-333 / 신한 444-55-666 홍길동", CO]);
