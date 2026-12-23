@@ -27,6 +27,12 @@ describe("DB 시험 공통 도우미", () => {
     }
     expect(bad).toEqual([]);
   });
+  it("시험 도우미(tests/*.ts, 시험 시작 전 운영 DB 막기 포함)도 connectionOptions 로만 잇는다", () => {
+    // 도우미만 다른 설정으로 이으면, 도우미는 못 붙어 막기를 건너뛰고 시험은 붙어 도는 일이 생긴다(MySQL 8 로그인 방식 차이로 실제로 겪음)
+    const bad = fs.readdirSync(dir).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
+      .filter((f) => /\.create(Connection|Pool)\((?!connectionOptions\()/.test(code(f)));
+    expect(bad).toEqual([]);
+  });
   it("src·scripts 의 DB 연결은 모두 db.ts connectionOptions 로 만든다", () => {
     const walk = (d: string): string[] =>
       fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(d, e.name)] : []));
