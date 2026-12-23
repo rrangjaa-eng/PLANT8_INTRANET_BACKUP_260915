@@ -16,14 +16,14 @@ import { verOf } from "../src/lib/ver";
 import { ADMIN_SUBTEAM, leaderKeyForSubteam, teamOfSubteam } from "../src/lib/roles";
 import { applyAppTables } from "./dbSetup";
 
-// 팀·국·결재 역할 값은 roles.ts 규칙에서 만든다(K3-23: 글자를 따로 적으면 규칙이 바뀔 때 복구 계정만 옛 값이 된다)
+// 팀·국·결재 역할 값은 roles.ts 규칙에서 만든다(글자를 따로 적으면 규칙이 바뀔 때 복구 계정만 옛 값이 된다)
 const ADMIN = { neo_team: teamOfSubteam(ADMIN_SUBTEAM), neo_subteam: ADMIN_SUBTEAM, neo_manager: leaderKeyForSubteam(ADMIN_SUBTEAM), neo_auth: 1 };
 const ACTOR = { neo_id: "(복구 명령)", neo_name: "복구 명령" };
 const shown = (m: { neo_team: string | null; neo_subteam: string | null; neo_manager: string | null; neo_auth: number | null }) =>
   ({ neo_team: m.neo_team, neo_subteam: m.neo_subteam, neo_manager: m.neo_manager, neo_auth: m.neo_auth });
 
 /**
- * 복구 본체 (명령줄 없이 부를 수 있게 떼어 냄, 2026-12-17 다른 분야 C-07: tests/recover-admin.test.ts 가 로컬 DB 에서 돌린다).
+ * 복구 본체 (명령줄 없이 부를 수 있게 떼어 냄, : tests/recover-admin.test.ts 가 로컬 DB 에서 돌린다).
  * 돌려주는 값: 새로 만들었는지와 바꾸기 전 모습
  */
 export async function recoverAdmin(id: string, pass: string): Promise<{ created: boolean; before?: { neo_name: string | null; neo_subteam: string | null; neo_manager: string | null; neo_auth: number | null } }> {
@@ -33,7 +33,7 @@ export async function recoverAdmin(id: string, pass: string): Promise<{ created:
   const cur = await getMemberById(id);
   if (cur) {
     // 화면의 직원 저장과 같은 함수로 저장한다(저장 모양·팀장 정리·로그인 끊기 규칙이 하나)
-    // 화면이 없으니 방금 읽은 값의 지문으로 저장한다(그사이 누가 고쳤으면 멈춘다). 직원·비밀번호·변경 기록은 한 트랜잭션 (다른 분야 I-03)
+    // 화면이 없으니 방금 읽은 값의 지문으로 저장한다(그사이 누가 고쳤으면 멈춘다). 직원·비밀번호·변경 기록은 한 트랜잭션
     await updateMember(cur.neo_no, verOf(cur, MEMBER_VER), { neo_name: cur.neo_name ?? "", neo_mail: cur.neo_mail ?? "", ...ADMIN }, {
       pass,
       alsoDo: (c, r) => audit(ACTOR, { kind: "member", action: "수정", num: cur.neo_no, title: `${cur.neo_name} (${cur.neo_id})`, before: shown(r.before), after: ADMIN, note: "복구 명령으로 관리팀 계정으로 되돌리고 비밀번호를 새로 정함(값은 남기지 않음)." }, c),

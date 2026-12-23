@@ -1,6 +1,6 @@
 /**
  * 프로젝트 계산서 (fone_project.invoice_money · invoice_date · invoice_price) 읽기·쓰기 규칙. DB를 쓰지 않는다.
- * 2026-12-17 근원 정리(G1-07 · G2-01 · G6-04): 계산서를 읽고 쓰는 모든 곳은 이 파일만 쓴다.
+ * 2026-12-17 근원 정리: 계산서를 읽고 쓰는 모든 곳은 이 파일만 쓴다.
  *
  *   원본은 계산서 줄(금액·발행일 JSON 배열)이다. 합계(invoice_price)는 저장할 때 줄에서 계산해 같이 적는다.
  *   계산서가 없으면 세 칸 모두 「없음」 한 모양(NULL · NULL · 0)으로 적는다.
@@ -45,7 +45,7 @@ export function readInvoices(p: InvoiceSource): InvoiceRead {
   const dates = arr(p.invoice_date);
   const broken = money === null || dates === null;
   const raw = broken ? [p.invoice_money, p.invoice_date].filter((x) => (x ?? "").trim()).join(" / ") : "";
-  // 금액·발행일 가운데 긴 쪽 길이로 읽는다: 발행일만 남은 옛 자료의 날짜를 버리지 않는다(버리면 그대로 저장할 때 지워졌다. K3-11)
+  // 금액·발행일 가운데 긴 쪽 길이로 읽는다: 발행일만 남은 옛 자료의 날짜를 버리지 않는다(버리면 그대로 저장할 때 지워졌다.)
   const n = Math.max(money?.length ?? 0, dates?.length ?? 0);
   const items = Array.from({ length: n }, (_, i) => ({ money: (money?.[i] ?? "").trim(), date: (dates?.[i] ?? "").trim() }))
     .filter((i) => i.money || i.date);
@@ -79,7 +79,7 @@ export function invoiceRecord(items: InvoiceItem[]): { invoice_money: string | n
 /**
  * SQL: 계산서 줄 칸(금액 또는 발행일)이 비었는가 = 공백 아닌 글자가 든 원소가 하나도 없다. JS(readInvoices)의 「빈 줄」 판단과 같은 규칙이다.
  * NULL · '' · [] · [""] · ["",""] · [null] · ["\t"] 모두 빈 것이다. JSON 배열이 아닌 글자(읽을 수 없는 값)는 비지 않은 것으로 본다(원문을 지우지 않게).
- * (예전엔 따옴표·쉼표·빈칸만 지워 보아 [null]·탭만 있는 값을 「있음」으로 봐 JS와 답이 달랐다. K3-11)
+ * (예전엔 따옴표·쉼표·빈칸만 지워 보아 [null]·탭만 있는 값을 「있음」으로 봐 JS와 답이 달랐다.)
  * 자동 가져오기의 「모양만 다른 빈 값」 비교, 계산서 합계(invoiceTotalSql), 회계 원장의 「계산서 있는 프로젝트」가 함께 쓴다.
  */
 export const invoiceEmptySql = (col: string) =>

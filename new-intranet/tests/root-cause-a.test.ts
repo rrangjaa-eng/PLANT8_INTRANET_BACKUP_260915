@@ -1,7 +1,7 @@
 /**
  * 12-17 증상만 덮은 코드 전수조사 A 갈래(가져오기·전환·배포) 근원 수정 시험 (로컬 DB). 만든 자료는 끝에 지운다. DB에 닿지 않으면 건너뛴다.
- *  - G5-05 sql 파일은 한 번씩만 실행되고 기록된다
- *  - G5-01 전환 「멈춤」은 from_broken 칸으로만 판단한다(메시지 글자와 무관)
+ *  - sql 파일은 한 번씩만 실행되고 기록된다
+ *  - 전환 「멈춤」은 from_broken 칸으로만 판단한다(메시지 글자와 무관)
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
@@ -27,7 +27,7 @@ afterAll(async () => {
   }
 });
 
-describe("G5-05 표 만들기(마이그레이션)", () => {
+describe("표 만들기(마이그레이션)", () => {
   it("모든 sql 파일이 기록돼 있고, 다시 돌려도 아무 파일도 실행하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     expect(await applySchema(pool())).toEqual([]);
@@ -52,7 +52,7 @@ describe("G5-05 표 만들기(마이그레이션)", () => {
   });
 });
 
-describe("G5-01 전환 상태", () => {
+describe("전환 상태", () => {
   const setCut = (status: string, message: string | null, fromBroken = 0) =>
     exec(
       "INSERT INTO app_cutover (id, status, message, from_broken) VALUES (1, ?, ?, ?) AS n ON DUPLICATE KEY UPDATE status = n.status, message = n.message, from_broken = n.from_broken",
@@ -110,7 +110,7 @@ describe("G5-01 전환 상태", () => {
   });
 });
 
-describe("G3-01·G5-04 구버전 자료 출처 기록 (따로 만든 시험 DB)", () => {
+describe("구버전 자료 출처 기록 (따로 만든 시험 DB)", () => {
   const T = "plant8_t_c24";
   let c: import("mysql2/promise").Connection | undefined;
   beforeAll(async () => {
@@ -185,7 +185,7 @@ describe("G3-01·G5-04 구버전 자료 출처 기록 (따로 만든 시험 DB)"
     expect(await nums("SELECT COUNT(*) n FROM app_cafe24_row WHERE tbl = 'QUOTATION_PAYMENT'")).toEqual([0]);
   });
 
-  it("넣을 때 확인표가 어긋나면 적어 두고, 다시 넣기(전환) 전까지 회차마다 같은 경고를 돌려준다 (재점검 R-02)", async (ctx) => {
+  it("넣을 때 확인표가 어긋나면 적어 두고, 다시 넣기(전환) 전까지 회차마다 같은 경고를 돌려준다", async (ctx) => {
     if (!up) return ctx.skip();
     const { saveCafe24Check, cafe24Mismatch, parkCafe24Keep } = await import("../scripts/cafe24");
     expect(await cafe24Mismatch(c!)).toBeNull();
@@ -200,7 +200,7 @@ describe("G3-01·G5-04 구버전 자료 출처 기록 (따로 만든 시험 DB)"
   });
 });
 
-describe("G4-14 가져온 뒤 정리는 화면과 같은 규칙 함수", () => {
+describe("가져온 뒤 정리는 화면과 같은 규칙 함수", () => {
   it("결재 진행·결재 차례·지급예정일 규칙: JS 판과 SQL 판이 같은 답 (승인 칸 네 개 모든 조합)", async (ctx) => {
     if (!up) return ctx.skip();
     const { paymentRequested, paymentRequestedSql, paymentDueKept, paymentDueKeptSql, paymentWaits, paymentWaitsSql } = await import("@/lib/rules");
@@ -223,7 +223,7 @@ describe("G4-14 가져온 뒤 정리는 화면과 같은 규칙 함수", () => {
       ]);
     }
   });
-  it("페이먼트 진행 상태 칸 읽기: payStatusKind 와 SQL 판이 같은 답, 빈 값·N·공백은 모두 '아직 안 올림' (K1-05 독립 검토)", async (ctx) => {
+  it("페이먼트 진행 상태 칸 읽기: payStatusKind 와 SQL 판이 같은 답, 빈 값·N·공백은 모두 '아직 안 올림'", async (ctx) => {
     if (!up) return ctx.skip();
     const { payStatusKind, payStatusKindSql } = await import("@/lib/rules");
     const vals = [null, "", " ", "N", "n", "Y", " Y ", "y", "R", " r ", "X"];
@@ -234,7 +234,7 @@ describe("G4-14 가져온 뒤 정리는 화면과 같은 규칙 함수", () => {
     expect(got.map((g) => g.k)).toEqual(vals.map(payStatusKind));
     expect(vals.map(payStatusKind)).toEqual(["", "", "", "", "", "Y", "Y", "Y", "R", "R", ""]);
   });
-  it("프로젝트 승인 차례·승인요청 규칙: JS 판과 SQL 판이 같은 답 (승인 칸 네 개 모든 조합, K3-03·07)", async (ctx) => {
+  it("프로젝트 승인 차례·승인요청 규칙: JS 판과 SQL 판이 같은 답 (승인 칸 네 개 모든 조합, 07)", async (ctx) => {
     if (!up) return ctx.skip();
     const { projectWaits, projectWaitsSql, projectNotYetSql, projectRequested, projectRequestedSql } = await import("@/lib/rules");
     const vals = [null, "", " ", "N", "Y", " Y ", "y"];
@@ -257,7 +257,7 @@ describe("G4-14 가져온 뒤 정리는 화면과 같은 규칙 함수", () => {
       ]);
     }
   });
-  it("견적 줄 번호 목록(quo_num) 읽기: parseQuoNums 와 SQL 판(quoNumHasSql·firstQuoNumSql)이 같은 답 (K3-22)", async (ctx) => {
+  it("견적 줄 번호 목록(quo_num) 읽기: parseQuoNums 와 SQL 판(quoNumHasSql·firstQuoNumSql)이 같은 답", async (ctx) => {
     if (!up) return ctx.skip();
     const { parseQuoNums, quoNumHasSql, firstQuoNumSql } = await import("@/lib/rules");
     const lists = [null, "", "12", "12,13", "12, 13", " 12 ,13 ", "012,13", ",12", "12,,13", "12,\t13", "0,12", "x,12", "12abc,13", "-3,4", "+5,6",
@@ -271,7 +271,7 @@ describe("G4-14 가져온 뒤 정리는 화면과 같은 규칙 함수", () => {
       for (const n of nums) expect(!!Number(got![`h${n}`]), `${JSON.stringify(l)} ${n}`).toBe(js.includes(n));
     }
   });
-  it("견적 줄 상태(조정 줄 포함): lineStatusOf·isOpenLine·isUnpaidLine·isCardLine 과 SQL 짝이 같은 답 (K1-05·K8-04)", async (ctx) => {
+  it("견적 줄 상태(조정 줄 포함): lineStatusOf·isOpenLine·isUnpaidLine·isCardLine 과 SQL 짝이 같은 답", async (ctx) => {
     if (!up) return ctx.skip();
     const { lineStatusOf, lineStatusSql, isOpenLine, lineOpenSql, isUnpaidLine, lineUnpaidSql, isCardLine, cardLineSql } = await import("@/lib/rules");
     const sts = [null, "", " ", "페이먼트", "페이먼트등록", " 페이먼트등록 ", "조정", "임시저장", "팀장반려", "대표승인", "법카사용"];

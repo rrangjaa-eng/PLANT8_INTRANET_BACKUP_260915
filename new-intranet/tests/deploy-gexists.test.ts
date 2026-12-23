@@ -1,5 +1,5 @@
 /**
- * 배포 스크립트의 「있는가」 묻기(deploy/common.sh gexists, 코덱스 X-13).
+ * 배포 스크립트의 「있는가」 묻기(deploy/common.sh gexists).
  * 조회가 실패했을 때 「없음」으로 보고 새로 만들면 업로드 토큰이 바뀌거나 운영 DB를 덮는다. 정말 없을 때만 없음으로 본다.
  * 가짜 gcloud 를 PATH 앞에 두고 돌린다(실제 Google Cloud 에 닿지 않는다).
  */

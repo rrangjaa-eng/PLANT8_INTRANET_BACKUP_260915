@@ -1,7 +1,7 @@
 /**
- * 결정 기록(docs/decisions.md)이 번호를 정하는 한 곳이다.
- * 시험 이름이나 코드 주석에 적은 점검 번호가 기록에 없으면, 실패한 시험을 보고 기록을 찾아가도 아무것도 안 나오거나
- * 같은 번호의 다른 항목이 나온다(2026-12-17 K6-07·K7-02: 「G4-12」라고 적힌 이월 시험이 「줄 추가 한도」 결정을 가리켰다).
+ * 점검 번호(「G4-09」 같은 것)는 결정 기록(docs/decisions.md) 한 곳에만 적는다.
+ * 코드 설명글·시험 이름에 번호를 적으면 보고서를 못 보는 사람에게는 뜻이 없고, 보고서마다 번호 체계가 달라 같은 번호가 다른 뜻이 된다.
+ * 코드와 결정은 기록의 「관련 파일」 칸으로 잇는다. 설명글에는 무엇을·왜만 적는다.
  */
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
@@ -33,19 +33,16 @@ function filesUnder(dir: string, ext: RegExp): string[] {
   return out;
 }
 
-describe("점검 번호는 결정 기록 한 곳에서 정한다 (K6-07·K7-02)", () => {
-  const known = new Set(numbersIn(DECISIONS));
-
-  it("시험 이름·코드 주석·sql·배포 스크립트에 적힌 번호는 모두 decisions.md에 있다", () => {
-    const missing: string[] = [];
+describe("점검 번호는 결정 기록 한 곳에만 적는다", () => {
+  it("시험 이름·코드 설명글·sql·배포 스크립트에는 점검 번호를 적지 않는다", () => {
+    const found: string[] = [];
     for (const dir of ["src", "scripts", "tests", "sql", "deploy"]) {
       for (const file of filesUnder(path.join(ROOT, dir), /\.(ts|tsx|sql|sh|css|mjs)$/)) {
-        for (const n of numbersIn(fs.readFileSync(file, "utf8"))) {
-          if (!known.has(n)) missing.push(`${path.relative(ROOT, file)}: ${n}`);
-        }
+        if (file === __filename) continue; // 이 파일의 보기 글자는 빼고 본다
+        for (const n of numbersIn(fs.readFileSync(file, "utf8"))) found.push(`${path.relative(ROOT, file)}: ${n}`);
       }
     }
-    expect([...new Set(missing)]).toEqual([]);
+    expect([...new Set(found)]).toEqual([]);
   });
 
   it("기록의 「관련 파일」 칸이 가리키는 파일이 있다", () => {
@@ -71,7 +68,7 @@ describe("점검 번호는 결정 기록 한 곳에서 정한다 (K6-07·K7-02)"
   });
 });
 
-describe("README는 규칙을 다시 적지 않고 기록·코드를 가리킨다 (K7-03)", () => {
+describe("README는 규칙을 다시 적지 않고 기록·코드를 가리킨다", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
   const known = new Set(numbersIn(DECISIONS));
   const sqlText = fs.readdirSync(path.join(ROOT, "sql")).map((f) => fs.readFileSync(path.join(ROOT, "sql", f), "utf8")).join("\n");
@@ -87,7 +84,7 @@ describe("README는 규칙을 다시 적지 않고 기록·코드를 가리킨�
     expect({ noFile, noTable }).toEqual({ noFile: [], noTable: [] });
   });
 
-  // README가 시키는 명령이 지금 코드에 있다: 없어진 파일·옵션을 따라 하지 않게 (다른 분야 C-08: 없어진 손 비우기 안내가 남아 있었다)
+  // README가 시키는 명령이 지금 코드에 있다: 없어진 파일·옵션을 따라 하지 않게
   it("README가 가리키는 스크립트 파일과 그 옵션이 있다", () => {
     const missing: string[] = [];
     for (const m of readme.matchAll(/\b((?:deploy|scripts)\/[\w.-]+\.(?:sh|ts))((?:\s+--[\w-]+)*)/g)) {

@@ -18,13 +18,13 @@ export const teamNameSql = (col: string) => `REGEXP_REPLACE(COALESCE(${col}, '')
 export const commonSql = (col: string) => `(${teamNameSql(col)} = ${lit(COMMON)})`;
 
 /**
- * 검색 칸 조건(K3-18): 고른 값을 권한과 같은 식으로 견준다. 저장 글자를 그대로 견주면(subteam = ?) 앞 빈칸 붙은 옛 값·
+ * 검색 칸 조건: 고른 값을 권한과 같은 식으로 견준다. 저장 글자를 그대로 견주면(subteam = ?) 앞 빈칸 붙은 옛 값·
  * 옛 「경영관리」 팀이 빠져 목록 칸에 보인 값으로 걸러도 일부가 안 나왔다. 고르는 목록도 같은 식(roleTeamSql·deptSql)으로 만든다.
  */
 export const subteamIsSql = (col: string, v: string) => ({ sql: `${roleTeamSql(col)} = ?`, params: [roleTeam(v)] });
 /** 국 검색: 국은 팀에서 계산한다(결정 161, roles.teamOfSubteam). 저장된 국 칸은 보지 않는다. subteamCol 은 팀 칸 */
 export const deptIsSql = (subteamCol: string, v: string) => ({ sql: `${deptSql(subteamCol)} = ?`, params: [teamName(v)] });
-/** 아이디 칸이 이 아이디인가(roles.sameName: 앞뒤 빈칸·대소문자 무시). 옛 자료에 「 kim」처럼 빈칸 붙은 작성자 아이디가 있다(K3-19) */
+/** 아이디 칸이 이 아이디인가(roles.sameName: 앞뒤 빈칸·대소문자 무시). 옛 자료에 「 kim」처럼 빈칸 붙은 작성자 아이디가 있다 */
 export const idIsSql = (col: string, id: string) => ({ sql: `${teamNameSql(col)} = ?`, params: [teamName(id)] });
 /** 두 아이디 칸이 같은 사람인가 (idIsSql 의 칸끼리 판) */
 export const sameIdSql = (a: string, b: string) => `(${teamNameSql(a)} = ${teamNameSql(b)})`;

@@ -36,7 +36,7 @@ const shown = (v: LedgerValue | undefined) => ({
 });
 
 /**
- * 한 줄 저장. 잠그고 다시 확인한다(repo/ledger.lockLedger, 2026-12-17 다른 분야 I-01·I-02):
+ * 한 줄 저장. 잠그고 다시 확인한다(repo/ledger.lockLedger):
  * was = 화면이 처음 보여 준 값의 지문(ledgerSig). 넣기는 「아직 없음」(빈 글자)으로 본다(그사이 다른 사람이 같은 프로젝트를 넣었으면 덮지 않는다)
  */
 async function saveOne(me: Member, year: number, proNum: number, v: LedgerValue, label: string, db: Db, was: string): Promise<boolean> {
@@ -61,7 +61,7 @@ export async function addLedger(fd: FormData) {
     const year = yearOf(fd);
     const proNum = num(fd, "pro_num");
     const v = { sales: amount(fd.get("sales"), "회계 원장 매출"), cost: amount(fd.get("cost"), "회계 원장 비용"), memo: text(fd, "memo", 300, "비용 메모") };
-    // 「넣기」가 두 번 전송돼도 한 번만 넣는다(다른 분야 I-08)
+    // 「넣기」가 두 번 전송돼도 한 번만 넣는다
     if (!(await firstTime(fd))) redirect(withMsg("/ledger" + qs({ year }), "이미 넣었습니다."));
     await tx((c) => saveOne(me, year, proNum, v, "넣으려는 프로젝트", c, ""));
     redirect(withMsg("/ledger" + qs({ year }), "대조표에 넣었습니다."));
@@ -108,7 +108,7 @@ export async function removeLedger(fd: FormData) {
     const proNum = num(fd, "pro_num");
     const back = safePath(str(fd, "back", 1000), "/ledger" + qs({ year }));
     if (!(await getLedger(year, proNum))) redirect(withMsg(back, "이미 대조표에서 뺀 프로젝트입니다."));
-    // 잠그고 다시 확인: 화면을 연 뒤 그 줄이 고쳐졌으면 빼지 않는다. 빼기와 변경 기록은 한 트랜잭션 (다른 분야 I-01·I-03)
+    // 잠그고 다시 확인: 화면을 연 뒤 그 줄이 고쳐졌으면 빼지 않는다. 빼기와 변경 기록은 한 트랜잭션
     await tx(async (c) => {
       const before = await lockLedger(year, proNum, str(fd, "was", 40), "뺄 줄", c);
       await deleteLedger(year, proNum, c);

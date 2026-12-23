@@ -1,4 +1,4 @@
-/** 전환 예약에 쓸 예전 인트라넷 자료 고르기 (src/lib/cutover.ts cutoverRef, 코덱스 X-11) */
+/** 전환 예약에 쓸 예전 인트라넷 자료 고르기 (src/lib/cutover.ts cutoverRef) */
 import { describe, expect, it } from "vitest";
 import { cutoverRef } from "@/lib/cutover";
 

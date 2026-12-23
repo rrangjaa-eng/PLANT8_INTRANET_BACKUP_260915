@@ -26,7 +26,7 @@ import { listProjects, projectYears } from "@/lib/repo/projects";
 
 const admin: Member = { neo_no: 0, neo_id: "__t_adm", neo_name: "시험관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
 
-describe("세금 구분: 이름을 바꿔도 예전 이름으로 적힌 페이먼트가 같은 식을 쓴다 (S-01)", () => {
+describe("세금 구분: 이름을 바꿔도 예전 이름으로 적힌 페이먼트가 같은 식을 쓴다", () => {
   const rules: TaxRule[] = [
     { name: "사업소득(3.3%)", mode: "pay", formula: "공급가 * 0.967", was: ["3.3%(사업소득)"] },
     { name: "계산서", mode: "add", formula: "공급가 * 0.1" },
@@ -45,7 +45,7 @@ describe("세금 구분: 이름을 바꿔도 예전 이름으로 적힌 페이�
   });
 });
 
-describe("세금 구분은 이름이 아니라 번호로 이어진다 (G1-04)", () => {
+describe("세금 구분은 이름이 아니라 번호로 이어진다", () => {
   const cur = rulesOf([
     { name: "없음", mode: "none" },
     { name: "부가세", mode: "add", formula: "반올림(공급가 * 10%)" },
@@ -85,7 +85,7 @@ describe("세금 구분은 이름이 아니라 번호로 이어진다 (G1-04)", 
     const next = mergeTaxRules(cur, taxInputsOf(cur.map((r) => (r.name === "사업소득" ? { ...r, formula: "공급가 * 0.912" } : r)))!);
     expect(taxCalcChanged(cur, next)).toBe(true);
   });
-  it("이름을 바꾸고 같은 저장에서 옛 이름으로 새 구분을 만들면 계산이 바뀐 것으로 본다 (K3-08)", () => {
+  it("이름을 바꾸고 같은 저장에서 옛 이름으로 새 구분을 만들면 계산이 바뀐 것으로 본다", () => {
     const vat: TaxRule[] = [{ id: "t1", name: "부가세", mode: "add", formula: "반올림(공급가 * 10%)" }];
     const next = mergeTaxRules(vat, taxInputsOf([{ id: "t1", name: "부가세(10%)", mode: "add", formula: "반올림(공급가 * 10%)" }, { id: "", name: "부가세", mode: "add", formula: "반올림(공급가 * 5%)" }])!);
     // 옛 「부가세」 페이먼트(공급가 1,000,000)는 이제 5% 식으로 계산된다
@@ -93,7 +93,7 @@ describe("세금 구분은 이름이 아니라 번호로 이어진다 (G1-04)", 
     expect(taxCalcBy(next, "부가세", 1_000_000).pay).toBe(1_050_000);
     expect(taxCalcChanged(vat, next)).toBe(true);
   });
-  it("처음 설치 때 표에만 있던 이름으로 새 구분을 만들면 계산이 바뀐 것으로 본다 (K3-08)", () => {
+  it("처음 설치 때 표에만 있던 이름으로 새 구분을 만들면 계산이 바뀐 것으로 본다", () => {
     const cur: TaxRule[] = [{ id: "t1", name: "없음", mode: "none", formula: "" }];
     // 설정엔 없지만 「기타소득」으로 적힌 옛 페이먼트는 처음 표의 식(0.78)으로 계산되고 있었다
     const next = mergeTaxRules(cur, taxInputsOf([{ id: "t1", name: "없음", mode: "none" }, { id: "", name: "기타소득", mode: "pay", formula: "공급가 * 0.9" }])!);
@@ -102,7 +102,7 @@ describe("세금 구분은 이름이 아니라 번호로 이어진다 (G1-04)", 
     const same = mergeTaxRules(cur, taxInputsOf([{ id: "t1", name: "없음", mode: "none" }, { id: "", name: "기타소득", mode: "pay", formula: "공급가 * 0.78" }])!);
     expect(taxCalcChanged(cur, same)).toBe(false);
   });
-  it("어떤 이름이든 계산 결과가 달라지면 바뀐 것으로 본다 (성질 시험, K3-08)", () => {
+  it("어떤 이름이든 계산 결과가 달라지면 바뀐 것으로 본다 (성질 시험)", () => {
     const pool: TaxRule[] = [
       { id: "a", name: "가", mode: "add", formula: "공급가 * 0.1" },
       { id: "b", name: "나", mode: "pay", formula: "공급가 * 0.967", was: ["다"] },
@@ -122,13 +122,13 @@ describe("세금 구분은 이름이 아니라 번호로 이어진다 (G1-04)", 
       expect(taxCalcChanged(pool, next), JSON.stringify(e)).toBe(differs);
     }
   });
-  it("세금 구분 빈 값은 한 곳에서 「없음」으로 읽는다 (G2-05)", () => {
+  it("세금 구분 빈 값은 한 곳에서 「없음」으로 읽는다", () => {
     for (const v of ["", "  ", null, undefined]) expect(taxNameOf(v)).toBe("없음");
     expect(taxNameOf(" 부가세 ")).toBe("부가세");
   });
 });
 
-describe("실행가와 다름: 세금 식을 바꾸기 전에 적어 둔 금액과 견준다 (S-02)", () => {
+describe("실행가와 다름: 세금 식을 바꾸기 전에 적어 둔 금액과 견준다", () => {
   const before: TaxRule[] = [{ name: "사업", mode: "pay", formula: "공급가 * 0.967" }];
   const after: TaxRule[] = [{ name: "사업", mode: "pay", formula: "공급가 * 0.912" }];
   it("식을 바꾸면 예전 건이 다르다고 나오지만, 적어 둔 금액이 있으면 그대로다", () => {
@@ -144,7 +144,7 @@ describe("실행가와 다름: 세금 식을 바꾸기 전에 적어 둔 금액�
   });
 });
 
-describe("프로젝트의 해: 행사 시작일이 없으면 번호 앞 두 자리 (Y-03)", () => {
+describe("프로젝트의 해: 행사 시작일이 없으면 번호 앞 두 자리", () => {
   it("baseYearOf", () => {
     expect(baseYearOf("2027.03.02", "[26001] 가")).toBe(2027);
     expect(baseYearOf("", "[26001] 가")).toBe(2026);
@@ -154,7 +154,7 @@ describe("프로젝트의 해: 행사 시작일이 없으면 번호 앞 두 자�
   });
 });
 
-describe("설정 기본값 (S-05, V-02)", () => {
+describe("설정 기본값", () => {
   it("메일 제목 머리말을 따로 정하지 않으면 회사 이름을 따라간다", () => {
     expect(parseSettings({}).mailPrefix).toBe(`[${DEFAULTS.siteName} 인트라넷]`);
     expect(parseSettings({ siteName: encodeSetting("siteName", "새회사") }).mailPrefix).toBe("[새회사 인트라넷]");
@@ -217,7 +217,7 @@ const newLine = async (pro: number, execute: number, more = "", vals: (string | 
   return id;
 };
 
-describe("세금 식을 바꾸기 전 금액 적어 두기 (로컬 DB, S-02)", () => {
+describe("세금 식을 바꾸기 전 금액 적어 두기 (로컬 DB)", () => {
   it("freezePayCalcs 가 그때 식으로 적고, 줄이 바뀌거나 다시 저장하면 쓰지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const pro = await newProject(`${TAG} 세금`, "2026.05.01");
@@ -238,7 +238,7 @@ describe("세금 식을 바꾸기 전 금액 적어 두기 (로컬 DB, S-02)", (
     await dropFrozenCalc(pay);
     expect((await frozenCalcs([pay])).get(pay)).toBeUndefined();
   });
-  it("묶인 줄이 하나라도 지워진 페이먼트: 목록 합계 없음·적어 두기 안 함 (K3-10, 목록과 같은 규칙)", async (ctx) => {
+  it("묶인 줄이 하나라도 지워진 페이먼트: 목록 합계 없음·적어 두기 안 함 (목록과 같은 규칙)", async (ctx) => {
     if (!up) return ctx.skip();
     const { listPayments } = await import("@/lib/repo/payments");
     const pro = await newProject(`${TAG} 지운 줄`, "2026.05.01");
@@ -255,7 +255,7 @@ describe("세금 식을 바꾸기 전 금액 적어 두기 (로컬 DB, S-02)", (
     await freezePayCalcs([{ name: "사업", mode: "pay", formula: "공급가 * 0.967" }]);
     expect((await frozenCalcs([pay])).get(pay)).toBeUndefined();
   });
-  it("설정 저장과 한 트랜잭션: 설정 저장이 실패하면 적어 둔 금액도 남지 않는다 (G6-01)", async (ctx) => {
+  it("설정 저장과 한 트랜잭션: 설정 저장이 실패하면 적어 둔 금액도 남지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const pro = await newProject(`${TAG} 세금2`, "2026.05.01");
     const line = await newLine(pro, 2_000_000);
@@ -270,7 +270,7 @@ describe("세금 식을 바꾸기 전 금액 적어 두기 (로컬 DB, S-02)", (
   });
 });
 
-describe("팀 이름 바꾸기 (로컬 DB, S-03)", () => {
+describe("팀 이름 바꾸기 (로컬 DB)", () => {
   it("직원 팀·팀장 역할·프로젝트·법인카드의 팀 이름을 함께 바꾼다", async (ctx) => {
     if (!up) return ctx.skip();
     const base = Number((await one<{ n: number }>("SELECT COALESCE(MAX(neo_no), 0) n FROM fone_member"))?.n) + 1000;
@@ -289,7 +289,7 @@ describe("팀 이름 바꾸기 (로컬 DB, S-03)", () => {
     expect((await teamLeaders())[TEAM_A]).toBeUndefined();
   });
 
-  it("팀장은 팀에 한 명: 새 팀장을 정하면 먼저 있던 팀장은 팀장이 아니게 된다 (R-01)", async (ctx) => {
+  it("팀장은 팀에 한 명: 새 팀장을 정하면 먼저 있던 팀장은 팀장이 아니게 된다", async (ctx) => {
     if (!up) return ctx.skip();
     const [first, second] = made.members;
     // 옛 자료처럼 팀장이 둘 적혀 있어도(가져오기로 들어온 값) 둘 다 팀장으로 센다
@@ -307,7 +307,7 @@ describe("팀 이름 바꾸기 (로컬 DB, S-03)", () => {
     expect((await teamLeaders())[TEAM_B]).toBeUndefined();
   });
 
-  it("K3-20: 확인 창 목록(teamLeaders)과 저장 때 「팀장아님」으로 바뀌는 사람이 같다 (로그인 막힌 직원·빈칸 붙은 값 포함)", async (ctx) => {
+  it("확인 창 목록(teamLeaders)과 저장 때 「팀장아님」으로 바뀌는 사람이 같다 (로그인 막힌 직원·빈칸 붙은 값 포함)", async (ctx) => {
     if (!up) return ctx.skip();
     const [first, second] = made.members;
     // first: 로그인이 막혔고 팀장 값이 「\t팀나 」처럼 적힌 옛 자료
@@ -321,7 +321,7 @@ describe("팀 이름 바꾸기 (로컬 DB, S-03)", () => {
     await exec("UPDATE fone_member SET neo_auth = 1 WHERE neo_no = ?", [first]);
   });
 
-  it("K3-17: 팀 이름 바꾸기는 탭·대소문자만 다르게 적힌 옛 값도 함께 바꾼다", async (ctx) => {
+  it("팀 이름 바꾸기는 탭·대소문자만 다르게 적힌 옛 값도 함께 바꾼다", async (ctx) => {
     if (!up) return ctx.skip();
     const [first] = made.members;
     await exec("UPDATE fone_member SET neo_subteam = ? WHERE neo_no = ?", [`\t${TEAM_B}`, first]);
@@ -332,7 +332,7 @@ describe("팀 이름 바꾸기 (로컬 DB, S-03)", () => {
   });
 });
 
-describe("분류 이름 바꾸기 (로컬 DB, S-04)", () => {
+describe("분류 이름 바꾸기 (로컬 DB)", () => {
   it("줄에 적힌 이름도 함께 바꾸되, 최종 승인된 프로젝트와 직접 적은 이름은 그대로 둔다", async (ctx) => {
     if (!up) return ctx.skip();
     made.cate1 = (await insertCate1(`${TAG}대`)).insertId;
@@ -355,7 +355,7 @@ describe("분류 이름 바꾸기 (로컬 DB, S-04)", () => {
   });
 });
 
-describe("년도 칸과 프로젝트의 해 (로컬 DB, Y-02·03·04·06)", () => {
+describe("년도 칸과 프로젝트의 해 (로컬 DB, 03·04·06)", () => {
   it("행사 시작일이 없는 프로젝트는 번호 앞 두 자리의 해에 들어간다 (목록·이월 후보)", async (ctx) => {
     if (!up) return ctx.skip();
     const pro = await newProject(`[41901] ${TAG} 행사일 없음`, null);
@@ -389,7 +389,7 @@ describe("년도 칸과 프로젝트의 해 (로컬 DB, Y-02·03·04·06)", () =
   });
 });
 
-describe("결재란 이름 (로컬 DB, R-03 → 2026-12-17 G5-07)", () => {
+describe("결재란 이름 (로컬 DB,  →)", () => {
   it("결재 기록 없이 승인된 건은 지금 역할자 이름을 짐작하지 않고 「예전 인트라넷 승인」, 새로 승인하면 실제 승인자 이름", async (ctx) => {
     if (!up) return ctx.skip();
     const pro = await newProject(`${TAG} 결재란`, "2026.05.01");

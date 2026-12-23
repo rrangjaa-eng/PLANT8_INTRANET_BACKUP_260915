@@ -9,7 +9,7 @@ type Item = { href: string; label: string; icon: keyof typeof ICON };
 /**
  * 휴대폰 폭(760px 이하)에서만 보이는 아래쪽 메뉴. 자주 쓰는 화면(tabs)은 바로, 나머지(more)는 「전체」를 눌러 연다.
  * PC 폭에서는 CSS가 통째로 숨기고 왼쪽 메뉴를 그대로 쓴다.
- * 「전체」 창은 브라우저 기본 대화창(dialog, showModal)이다(다른 분야 A-03): 열면 초점이 창 안 첫 메뉴로 가고, 창 뒤 화면은 눌리거나
+ * 「전체」 창은 브라우저 기본 대화창(dialog, showModal)이다: 열면 초점이 창 안 첫 메뉴로 가고, 창 뒤 화면은 눌리거나
  * 읽히지 않으며, Esc 로 닫히고, 닫으면 초점이 「전체」 단추로 돌아온다. 예전엔 div 라 키보드·화면 읽기 초점이 창 뒤에 남았다.
  */
 export function TabBar({ tabs, more }: { tabs: Item[]; more: Item[] }) {

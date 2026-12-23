@@ -10,7 +10,7 @@ import { teamNameSql } from "./roleSql";
 export const yes = (v: string | null | undefined) => (v ?? "").trim().toUpperCase() === "Y";
 
 /** SQL 판: 칸(col)이 Y 인가 (yes 와 같은 답. 옛 표 정렬 규칙이 대소문자를 가리지 않아 yes 도 'y'를 Y로 본다. tests/flags.test.ts 가 로컬 DB로 확인) */
-// 앞뒤 빈칸은 JS trim 과 같은 글자 모음으로 지운다(roleSql.teamNameSql). SQL TRIM 은 빈칸만 지워 「Y\t」를 JS 는 Y, SQL 은 아님으로 갈랐다(K3-17)
+// 앞뒤 빈칸은 JS trim 과 같은 글자 모음으로 지운다(roleSql.teamNameSql). SQL TRIM 은 빈칸만 지워 「Y\t」를 JS 는 Y, SQL 은 아님으로 갈랐다
 export const yesSql = (col: string) => `(${teamNameSql(col)} = 'Y')`;
 /** SQL 판: 칸(col)이 Y 가 아닌가 (N·NULL·''·공백 모두) */
 export const notYesSql = (col: string) => `(${teamNameSql(col)} <> 'Y')`;

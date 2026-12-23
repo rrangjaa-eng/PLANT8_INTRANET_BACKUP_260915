@@ -18,7 +18,7 @@ export const typed = (s: string, neg = false) => typedAmount(s, neg) || 0;
 
 /**
  * 단가·수량·일수·실행가 입력과 견적가·차익 미리보기. 저장 때는 서버가 다시 계산한다.
- * row: 표 안 여러 줄 입력용(라벨 없이 칸만). 칸 이름은 「3번째 줄 단가」처럼 줄을 밝힌다(다른 분야 A-04). optional: 빈 줄을 허용
+ * row: 표 안 여러 줄 입력용(라벨 없이 칸만). 칸 이름은 「3번째 줄 단가」처럼 줄을 밝힌다. optional: 빈 줄을 허용
  */
 export function AmountFields(props: {
   withExecute: boolean;

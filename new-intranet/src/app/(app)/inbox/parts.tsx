@@ -18,7 +18,7 @@ import { MAX, type Inbox, type PayItem, type ProItem } from "./load";
 import { ActionForm } from "@/components/ActionForm";
 
 /*
- * 결재 대기의 묶음들. 묶음마다 표 한 벌만 그린다(G1-13). PC에서는 페이먼트·프로젝트 목록과 같은 표이고,
+ * 결재 대기의 묶음들. 묶음마다 표 한 벌만 그린다. PC에서는 페이먼트·프로젝트 목록과 같은 표이고,
  * 휴대폰(760px 이하)에서는 목록 화면과 같은 규칙(.m-cards, 칸의 m-*·data-l)으로 같은 표가 카드로 바뀐다.
  * 같은 칸을 두 번 그리지 않으므로 입력값을 서로 베끼는 일이 없다.
  */

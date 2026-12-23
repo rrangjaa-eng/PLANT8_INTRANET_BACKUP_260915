@@ -47,13 +47,13 @@ export function dbMessage(e: unknown, refilled = true): string {
       return "다른 사람이 같은 자료를 저장하는 중이었습니다. 잠시 뒤 다시 저장해 주세요.";
     case 1062:
       return "같은 내용이 이미 등록되어 있습니다.";
-    // 전환 뒤 연결 제약(src/lib/constraints.ts, 다른 분야 I-04): 화면 검사와 저장 사이에 다른 사람이 바꾼 때
+    // 전환 뒤 연결 제약(src/lib/constraints.ts): 화면 검사와 저장 사이에 다른 사람이 바꾼 때
     case 1451:
       return "다른 자료가 이 자료를 쓰고 있어 지우거나 바꾸지 못했습니다(예: 페이먼트에 묶인 견적 줄). 화면을 새로 불러와 확인해 주세요.";
     case 1452:
       return "가리키는 자료가 그사이 지워져 저장하지 못했습니다. 화면을 새로 불러와 다시 골라 주세요.";
   }
-  // 한 질의 한도(db.DB_LIMITS.queryMs)를 넘긴 때: 그 연결은 버리고, 트랜잭션은 DB가 되돌린다(다른 분야 O-06)
+  // 한 질의 한도(db.DB_LIMITS.queryMs)를 넘긴 때: 그 연결은 버리고, 트랜잭션은 DB가 되돌린다
   if (d.code === "PROTOCOL_SEQUENCE_TIMEOUT")
     return `데이터베이스가 너무 오래 답하지 않아 멈췄습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
   if (["ECONNREFUSED", "PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "ENOENT", "EPIPE"].includes(d.code ?? ""))
@@ -138,7 +138,7 @@ const AGAIN = "이미 저장되었습니다. 저장이 두 번 전송되어 한 
 
 /**
  * 두 번 눌림 방지 표의 지난 줄 정리. 표는 화면을 연 뒤 저장할 때까지만 쓰이므로 이틀 지난 것은 지운다.
- * 새 표를 맡길 때마다 같이 지운다: 확률로 가끔 지우지 않고(G7-02), 가져오기 작업에 맡기지도 않는다(전환 뒤 작업을 멈춰도 표가 쌓이지 않게).
+ * 새 표를 맡길 때마다 같이 지운다: 확률로 가끔 지우지 않고, 가져오기 작업에 맡기지도 않는다(전환 뒤 작업을 멈춰도 표가 쌓이지 않게).
  * 지난 줄은 created_at 색인으로 찾으므로 보통 0줄이고 가볍다. 정리가 실패해도 저장은 막지 않는다(기록만 남김).
  */
 async function pruneOnceTokens() {
@@ -196,5 +196,5 @@ export async function firstTime(fd: FormData): Promise<boolean> {
 
 /* ───── 두 사람이 같은 자료를 고칠 때 나중 저장이 앞사람 것을 말없이 덮는 것 막기 ───── */
 
-// 저장 때 견주기는 잠근 뒤에만 한다(fresh.lockFresh). 잠그기 전에 견주던 checkVer 는 없앴다 (2026-12-17 다른 분야 I-01)
+// 저장 때 견주기는 잠근 뒤에만 한다(fresh.lockFresh). 잠그기 전에 견주던 checkVer 는 없앴다
 export { sameVer, STALE_SAVE, verOf } from "./ver";

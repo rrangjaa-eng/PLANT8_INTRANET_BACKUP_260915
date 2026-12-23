@@ -53,7 +53,7 @@ describe("업체 계좌 나눠 저장 (로컬 DB)", () => {
       await savePartnerAccount(num, { bank: "우리은행", account: "1002-1", holder: "가나다" });
       expect((await one<{ a: string }>("SELECT account_number a FROM fone_partners WHERE num = ?", [num]))?.a).toBe("우리은행 1002-1 가나다");
       expect(await syncPartnerAccounts()).toBe(0);
-      // 자동 나누기가 옛 칸을 읽은 뒤 직원이 계좌를 고쳐 저장했으면, 읽어 둔 옛 값으로 덮지 않는다 (X-09)
+      // 자동 나누기가 옛 칸을 읽은 뒤 직원이 계좌를 고쳐 저장했으면, 읽어 둔 옛 값으로 덮지 않는다
       await exec("UPDATE fone_partners SET account_number = '국민 111-22-333 김옛' WHERE num = ?", [num]);
       const stale = "국민 111-22-333 김옛"; // 가져오기가 읽은 값
       await savePartnerAccount(num, { bank: "하나은행", account: "222-333", holder: "이새" }); // 그 사이 직원이 저장

@@ -48,7 +48,7 @@ export type BasisRow = Pick<LedgerRow, "pro_num" | "project_name" | "project_eda
 /**
  * 두 기준 매출 합계에 쓸 프로젝트: 계산서가 하나라도 있는 프로젝트 전부. 읽기만 한다.
  * 어느 해 매출인지(프로젝트의 해·발행일의 해)는 carryRules.salesByBasis 가 날짜를 읽어 한 규칙으로 가른다.
- * (예전에는 SQL 에서 발행일 글자에 해 숫자가 들어 있는지(LIKE '%2026%')로 먼저 걸러, 해를 정하는 규칙이 두 벌이었다. 2026-12-17 G3-03)
+ * (예전에는 SQL 에서 발행일 글자에 해 숫자가 들어 있는지(LIKE '%2026%')로 먼저 걸러, 해를 정하는 규칙이 두 벌이었다)
  */
 export async function listBasis(): Promise<BasisRow[]> {
   return rows<BasisRow>(
@@ -79,7 +79,7 @@ export type LedgerValue = { sales: number | null; cost: number | null; memo: str
 /**
  * 대조표 한 줄의 지문: 화면이 처음 보여 준 값(was_번호)과 저장 직전 값을 견주고, 「내가 이 줄을 고쳤나」도 이것으로 본다.
  * 화면(ledger/page.tsx)과 저장(ledger/actions.ts)이 이 함수 하나를 쓴다. 줄이 없으면 빈 글자(넣기·빼기도 「그사이 생겼나·없어졌나」를 같은 식으로 본다).
- * 예전엔 두 곳에 「매출|비용|메모」 이어 붙이기가 따로 있어, 메모에 | 가 들어가면 다른 값이 같은 지문이 될 수 있었다 (2026-12-17 다른 분야 I-02)
+ * 예전엔 두 곳에 「매출|비용|메모」 이어 붙이기가 따로 있어, 메모에 | 가 들어가면 다른 값이 같은 지문이 될 수 있었다
  */
 const LEDGER_VER = ["sales", "cost", "memo"];
 export const ledgerSig = (v: LedgerValue | undefined): string =>

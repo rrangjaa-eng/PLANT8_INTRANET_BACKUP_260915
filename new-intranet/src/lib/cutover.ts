@@ -92,7 +92,7 @@ const ensureRow = () => exec("INSERT IGNORE INTO app_cutover (id, status) VALUES
  * 예약하면 어느 예전 인트라넷 자료(덤프)로 바꿀지. 화면과 예약이 같은 이 함수를 쓴다.
  *   - 보통: 반영된 자료(imported_ref). 올라왔는데 반영 전인 새 자료(pending_ref)가 있으면 예약하지 않는다(사람이 본 시각과 실제 자료가 같게).
  *   - 멈춤(broken)에서 다시 예약: 버킷의 가장 새 자료(pending_ref, 없으면 imported_ref). 멈춘 동안은 바뀐 것만 가져오기를 하지 않아
- *     새 자료가 「반영 전」으로 남기만 하므로, 보통 규칙을 쓰면 다시 예약할 길이 없다(X-11). 어차피 통째로 바꾸는 작업이라 가장 새 자료로 한다.
+ *     새 자료가 「반영 전」으로 남기만 하므로, 보통 규칙을 쓰면 다시 예약할 길이 없다. 어차피 통째로 바꾸는 작업이라 가장 새 자료로 한다.
  */
 export function cutoverRef(status: CutoverStatus | undefined, st: Pick<SyncState, "imported_ref" | "pending_ref"> | null): { ref: string } | { why: string } {
   if (status === "broken") {
@@ -107,7 +107,7 @@ export function cutoverRef(status: CutoverStatus | undefined, st: Pick<SyncState
 
 /**
  * 예약. 이미 예약·진행 중이거나 끝났으면 거절한다. 두 사람이 동시에 눌러도 한 사람만 예약된다.
- * shownRef: 예약 화면에 보여 준 덤프(cutoverRef). 전환은 이 덤프로만 한다(G5-02). 화면을 연 뒤 그 값이 바뀌었으면 예약하지 않는다.
+ * shownRef: 예약 화면에 보여 준 덤프(cutoverRef). 전환은 이 덤프로만 한다. 화면을 연 뒤 그 값이 바뀌었으면 예약하지 않는다.
  */
 export async function requestCutover(by: { neo_id: string; neo_name?: string | null }, shownRef: string): Promise<string | null> {
   await ensureRow();
@@ -248,9 +248,31 @@ export type SyncState = {
   old_input_ref: string | null;
   old_input_note: string | null;
   old_watched_ref: string | null;
+  /** 관리팀이 「확인함」으로 적은 경고 한 줄과 그때·사람 (sql/072) */
+  old_input_ack_note: string | null;
+  old_input_ack_at: string | null;
+  old_input_ack_by: string | null;
 };
 export async function getSyncState(db: Db = pool()): Promise<SyncState | null> {
-  return (await one<SyncState>("SELECT imported_ref, pending_ref, checked_at, old_input_ref, old_input_note, old_watched_ref FROM app_sync_state WHERE id = 1", [], db)) ?? null;
+  return (await one<SyncState>(
+    "SELECT imported_ref, pending_ref, checked_at, old_input_ref, old_input_note, old_watched_ref, old_input_ack_note, old_input_ack_at, old_input_ack_by FROM app_sync_state WHERE id = 1",
+    [], db,
+  )) ?? null;
+}
+/**
+ * 확인하지 않은 「전환 뒤 예전 인트라넷 입력」 경고가 있는가. 감시는 늘 전환에 쓴 자료와 견주므로 한 줄은 쌓여 가고,
+ * 확인한 뒤 새 입력이 들어오면 한 줄이 달라져 다시 「확인 안 함」이 된다. 화면과 한 달 뒤 정리가 같은 이 판단을 쓴다
+ */
+export function oldInputOpen(st: Pick<SyncState, "old_input_ref" | "old_input_note" | "old_input_ack_note"> | null): boolean {
+  return !!st?.old_input_ref && (st.old_input_note ?? "") !== (st.old_input_ack_note ?? "");
+}
+/** 관리팀이 지금 보이는 경고 한 줄을 확인했다고 적는다. 화면이 보인 한 줄과 지금 한 줄이 다르면(그사이 새 입력) 적지 않고 false */
+export async function ackOldInput(shownNote: string, by: string): Promise<boolean> {
+  const r = await exec(
+    "UPDATE app_sync_state SET old_input_ack_note = old_input_note, old_input_ack_at = ?, old_input_ack_by = ? WHERE id = 1 AND old_input_ref IS NOT NULL AND old_input_note = ?",
+    [now(), by, shownNote],
+  );
+  return r.affectedRows === 1;
 }
 /** 가져오기 작업이 회차마다 적는다(바뀐 것이 없어도, 실패해도: 실패하면 새 덤프가 반영 전으로 남는다) */
 export async function noteSyncState(importedRef: string | null, pendingRef: string | null) {
@@ -267,7 +289,7 @@ export async function noteSyncState(importedRef: string | null, pendingRef: stri
 export async function noteCutoverResult(ref: string, snapshotAt: string, report: string) {
   await exec("UPDATE app_cutover SET dump_ref = ?, snapshot_at = ?, closed_at = NULL, report = ? WHERE id = 1", [ref, snapshotAt, report]);
   // 감시 결과는 이 전환에 쓴 자료를 기준으로 처음부터 다시 본다(다시 한 전환 앞의 경고가 남지 않게)
-  await exec("UPDATE app_sync_state SET old_watched_ref = NULL, old_input_ref = NULL, old_input_note = NULL WHERE id = 1");
+  await exec("UPDATE app_sync_state SET old_watched_ref = NULL, old_input_ref = NULL, old_input_note = NULL, old_input_ack_note = NULL, old_input_ack_at = NULL, old_input_ack_by = NULL WHERE id = 1");
 }
 /** 전환 뒤 예전 서버가 보낸 덤프를 견준 결과. inputRef = 입력이 있으면 그 덤프, 없으면 null */
 export async function noteOldInput(watchedRef: string, inputRef: string | null, note: string | null) {

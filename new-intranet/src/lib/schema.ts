@@ -11,7 +11,7 @@ import { maskStoredAccounts } from "./audit";
  * 새 표(app_*) 만들기·바꾸기(마이그레이션). 정의는 sql/ 폴더 한 곳에만 둔다.
  *   - sql/ 의 파일을 이름 순서대로 한 번씩만 실행하고, 실행한 파일 이름을 app_migration 에 적는다.
  *     그래서 파일 안에서 ALTER TABLE 처럼 한 번만 해야 하는 바꾸기도 쓸 수 있다. 이미 실행한 파일은 고치지 말고 새 파일을 더한다.
- *   - 실행한 파일의 내용 지문(sqlFingerprint: 주석 뺀 문장)도 적고, 켤 때마다 지금 파일과 견주어 다르면 멈춘다(K4-03).
+ *   - 실행한 파일의 내용 지문(sqlFingerprint: 주석 뺀 문장)도 적고, 켤 때마다 지금 파일과 견주어 다르면 멈춘다.
  *     이미 돈 파일을 고치면 운영엔 반영되지 않고 새 시험 DB에만 반영돼, 시험은 통과하는데 운영은 「Unknown column」으로 깨졌다.
  *     tests/schema-lock.test.ts 가 main 의 sql 파일 문장이 바뀌지 않았는지 git 으로도 미리 본다.
  *   - 실행하는 곳: 서버가 켜질 때(src/instrumentation.ts), 가져오기 작업이 시작할 때, npm run db:migrate.
@@ -28,7 +28,7 @@ const LEDGER_FILE = "000_app_migration.sql";
  */
 export const DATA_STEPS: { name: string; run: (c: Queryable, log: (m: string) => void) => Promise<void> }[] = [
   {
-    // 2026-12-17 사용자 결정(다른 분야 V-04): 이미 적힌 변경 기록의 계좌번호도 끝 4자리만 남긴다
+    // 2026-12-17 사용자 결정: 이미 적힌 변경 기록의 계좌번호도 끝 4자리만 남긴다
     name: "data/2026-12-17-audit-mask-accounts",
     run: async (c, log) => log(`변경 기록 계좌 가림: ${await maskStoredAccounts(c)}건`),
   },
@@ -150,7 +150,7 @@ export async function fitOldTables(db: Queryable, log: (m: string) => void = () 
 }
 
 /**
- * 옛 표의 프로젝트 번호 칸 색인 (2026-12-17 다른 분야 P-01).
+ * 옛 표의 프로젝트 번호 칸 색인.
  * 예전 표는 번호(num)에만 색인이 있어, 프로젝트 한 건의 줄·페이먼트·법카를 찾거나 목록에서 프로젝트별로 묶을 때마다 표 전체를 훑었다.
  * 색인은 칸과 자료를 바꾸지 않으므로 병행 기간(15분 가져오기)에도 건다. 이미 있으면 아무것도 안 한다.
  * 이름이 같으면 있는 것으로 본다(칸이 바뀌면 이름도 바꾼다). tests/old-indexes.test.ts 가 덤프를 다시 들인 모양에서 다시 걸리는지와 조회가 색인을 쓰는지 본다.
@@ -194,7 +194,7 @@ export async function widenOldColumns(db: Queryable, log: (m: string) => void = 
 }
 
 /**
- * 표를 맞춘 뒤 매번 하는 일 (2026-12-17 다른 분야 I-04). 이미 맞으면 아무것도 쓰지 않는다.
+ * 표를 맞춘 뒤 매번 하는 일. 이미 맞으면 아무것도 쓰지 않는다.
  *   - 페이먼트에 묶은 견적 줄 표를 옛 칸(quo_num)에 맞춘다(처음 만들 때 채우기, 그 뒤 어긋남 바로잡기)
  *   - 전환이 끝났으면 중복·연결 장치를 건다(겹친 값이 있어 못 건 것은 알리고 다음 회차에 다시 본다)
  */

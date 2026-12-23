@@ -20,7 +20,7 @@ export function missingDbEnv(env: NodeJS.ProcessEnv = process.env): string[] {
 }
 
 /**
- * DB 접속 설정 한 곳(K4-04). 웹(pool)·가져오기 작업의 지문·잠금 연결·구버전 자료 넣기가 모두 이것으로 접속한다.
+ * DB 접속 설정 한 곳. 웹(pool)·가져오기 작업의 지문·잠금 연결·구버전 자료 넣기가 모두 이것으로 접속한다.
  * 어디로·누구로 접속하는지, 빠진 설정 검사, 글자 모음·시간대가 같다. 읽는 모양(dateStrings 등)만 부르는 곳이 more 로 더한다.
  * (예전에는 세 곳이 따로 만들어, DB_USER 가 빠지면 웹은 「DB_USER가 빠졌습니다」, 지문 단계는 「Access denied for user ''」로 달랐다)
  */
@@ -42,7 +42,7 @@ export function connectionOptions(more: ConnectionOptions = {}): ConnectionOptio
 }
 
 /**
- * 연결마다 고정하는 DB 설정(다른 분야 I-07). Cloud SQL 기본값에 기대지 않는다.
+ * 연결마다 고정하는 DB 설정. Cloud SQL 기본값에 기대지 않는다.
  * 엄격 검사: 칸보다 긴 값·틀린 날짜를 잘라 넣지 않고 오류로 낸다(MySQL 8.0 기본값과 같은 목록, 자동 시험 DB도 이 값).
  * 가져오기가 옛 자료를 옮기려고 엄격 검사를 잠시 끌 때는 끝나면 되돌린다(scripts/syncMerge.ts). 그래도 한 번 더 지키려고
  * 연결을 돌려받을 때가 아니라 새로 만들 때 이 값을 넣는다.
@@ -50,7 +50,7 @@ export function connectionOptions(more: ConnectionOptions = {}): ConnectionOptio
 export const STRICT_SQL_MODE = "ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION";
 
 /**
- * DB가 멈췄을 때 화면이 묶이는 시간의 한도(다른 분야 O-06). 이 시간이 지나면 그 질의를 끊고 오류로 낸다.
+ * DB가 멈췄을 때 화면이 묶이는 시간의 한도. 이 시간이 지나면 그 질의를 끊고 오류로 낸다.
  * 접속: 10초. 질의 하나: 30초(rows·one·exec). 저장이 다른 사람 잠금을 기다리는 시간: 15초(innodb_lock_wait_timeout).
  * 예전에는 한도가 없어 Cloud Run 요청 한도(300초)까지 화면이 멈춰 있었다.
  */
@@ -96,7 +96,7 @@ export async function exec(sql: string, params: unknown[] = [], db: Db = pool())
  * lock 을 주면 그 이름의 잠금(GET_LOCK, 10초 기다림)을 잡은 채로 한다 — 두 사람이 동시에 해도 차례로 돈다.
  * 잠금을 못 잡으면 busy()가 만든 오류를 던진다.
  * opt.readCommitted: 이 트랜잭션만 READ COMMITTED 로 연다. 행을 잠근 뒤 세는 일(지우기 전 「쓰는 곳이 남았나」)이
- * 트랜잭션 처음의 사진이 아니라 잠금을 얻은 뒤 커밋된 자료를 보게 한다(masters.deleteUnused, 다른 분야 I-05).
+ * 트랜잭션 처음의 사진이 아니라 잠금을 얻은 뒤 커밋된 자료를 보게 한다(masters.deleteUnused).
  */
 export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { name: string; busy: () => Error }, opt: { readCommitted?: boolean } = {}): Promise<T> {
   const conn = await pool().getConnection();
@@ -110,7 +110,7 @@ export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { n
     try {
       if (opt.readCommitted) await conn.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
       await conn.beginTransaction();
-      // 두 번 눌림 방지 표는 만드는 저장과 같은 트랜잭션에 적는다(once.ts, 다른 분야 I-08). 같은 표가 먼저 커밋됐으면 멈춘다
+      // 두 번 눌림 방지 표는 만드는 저장과 같은 트랜잭션에 적는다(once.ts). 같은 표가 먼저 커밋됐으면 멈춘다
       if (once) {
         try {
           await conn.query("INSERT INTO app_submit_token (token, created_at) VALUES (?, ?)", [once, nowKst()]);

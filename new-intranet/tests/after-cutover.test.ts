@@ -1,5 +1,5 @@
 /**
- * 전환 뒤 한 달(다른 분야 빈틈 O-02·C-01·C-02·C-04).
+ * 전환 뒤 한 달.
  *   - 예전 서버 멈춤 경고는 평일(한국 날짜 월~금) 시간만 센다.
  *   - 전환 직후 사진·「전환 뒤 바뀐 것」 견주기·엑셀·대조표. 로컬 MySQL에 시험용 DB를 만들어 돌리고 끝에 지운다.
  */
@@ -14,7 +14,7 @@ import { isAppTable, isLegacyTable } from "@/lib/legacyTables";
 
 const kst = (s: string) => new Date(`${s}+09:00`);
 
-describe("예전 서버 멈춤 경고(다른 분야 O-02): 평일 하루", () => {
+describe("예전 서버 멈춤 경고: 평일 하루", () => {
   it("월~금 한국 날짜 시간만 센다", () => {
     // 2026-12-18 금 18:00 → 2026-12-21 월 09:00 : 금 6시간 + 월 9시간
     expect(weekdayHoursBetween(kst("2026-12-18T18:00:00"), kst("2026-12-21T09:00:00"))).toBe(15);
@@ -69,7 +69,7 @@ async function fresh() {
   await run(createTableSql("app_cafe24_row", live));
 }
 
-describe("전환 직후 사진과 「전환 뒤 바뀐 것」(다른 분야 C-01)", () => {
+describe("전환 직후 사진과 「전환 뒤 바뀐 것」", () => {
   it("사진 뒤 추가·수정·삭제를 기본 키로 찾고, 비밀번호 값은 가리며, 로그인 세션과 새 표는 보지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     await fresh();
@@ -106,7 +106,7 @@ describe("전환 직후 사진과 「전환 뒤 바뀐 것」(다른 분야 C-01
   });
 });
 
-describe("전환 대조표(다른 분야 C-04)", () => {
+describe("전환 대조표", () => {
   it("예전 인트라넷 자료와 전환 뒤를 표별 건수·금액(글자 금액 포함)으로, 구버전 자료는 따로 센다", async (ctx) => {
     if (!up) return ctx.skip();
     await fresh();

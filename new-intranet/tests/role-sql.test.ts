@@ -77,7 +77,7 @@ describe("권한 규칙: roles.ts 와 roleSql.ts 가 같은 답", () => {
     }
   });
 
-  it("법인카드 열람: 직원마다 SQL(seeCardWhere)로 거른 목록 = canSeeCardUse 로 거른 목록 (G4-07)", async (ctx) => {
+  it("법인카드 열람: 직원마다 SQL(seeCardWhere)로 거른 목록 = canSeeCardUse 로 거른 목록", async (ctx) => {
     if (!up) return ctx.skip();
     const members = await rows<Member>("SELECT * FROM fone_member");
     const cards = await rows<{ num: number; writeID: string | null; neo_subteam: string | null; pro_num: number | null; subteam: string | null; common_project: string | null }>(
@@ -92,7 +92,7 @@ describe("권한 규칙: roles.ts 와 roleSql.ts 가 같은 답", () => {
     }
   });
 
-  it("K3-17: 앞뒤 빈칸으로 지우는 글자가 JS(teamName = trim)와 SQL(teamNameSql)에서 같다 (탭·줄바꿈·전각·NBSP 포함)", async (ctx) => {
+  it("앞뒤 빈칸으로 지우는 글자가 JS(teamName = trim)와 SQL(teamNameSql)에서 같다 (탭·줄바꿈·전각·NBSP 포함)", async (ctx) => {
     if (!up) return ctx.skip();
     // JS trim 이 지우는 글자 = /\s/ 에 맞는 글자 전부. 그 밖의 몇 글자(폭 없는 빈칸 등)는 둘 다 남겨야 한다
     const spaces: string[] = [];
@@ -105,7 +105,7 @@ describe("권한 규칙: roles.ts 와 roleSql.ts 가 같은 답", () => {
     }
   });
 
-  it("K3-17: 대소문자·빈칸·옛 이름이 섞인 팀·역할·공통 칸도 SQL 과 roles.ts 가 같은 답", async (ctx) => {
+  it("대소문자·빈칸·옛 이름이 섞인 팀·역할·공통 칸도 SQL 과 roles.ts 가 같은 답", async (ctx) => {
     if (!up) return ctx.skip();
     const odd: [string, string][] = [
       ["관리팀", "ADMIN"], ["관리팀", " Admin\t"], ["대표", "CEO"], ["Brand", "brand"], ["\t기획1팀", "기획1팀\u3000"], ["경영관리", "admin"], ["brand ", "Brand"],
@@ -127,7 +127,7 @@ describe("권한 규칙: roles.ts 와 roleSql.ts 가 같은 답", () => {
     }
   });
 
-  it("카드 구분: kindSql = kindOf (예전 이름·공백·행사 사용 모두, G2-08)", async (ctx) => {
+  it("카드 구분: kindSql = kindOf (예전 이름·공백·행사 사용 모두)", async (ctx) => {
     if (!up) return ctx.skip();
     const seen = (await rows<{ g: string | null }>("SELECT DISTINCT gubun g FROM CARD_USED")).map((r) => r.g);
     for (const g of [...seen, "야근식대(일반관리비)", " 접대비 ", "일반관리비", "행사관련 사용내역", "", null]) {

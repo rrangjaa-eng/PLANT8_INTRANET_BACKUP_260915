@@ -1,5 +1,5 @@
 /**
- * 전환 뒤 DB 장치(src/lib/constraints.ts, 2026-12-17 다른 분야 I-04).
+ * 전환 뒤 DB 장치(src/lib/constraints.ts).
  * 로컬 DB의 진짜 표 모양을 그대로 본뜬 시험용 DB를 따로 만들어 걸고 빼 본다(시험 DB 본체에는 걸지 않는다). 끝에 지운다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -47,7 +47,7 @@ describe("전환 뒤 중복·연결 장치 (로컬 DB 본뜬 시험용 DB)", () 
     await run("INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at) VALUES (10, '은행', '1', '예', '', 1, '', NOW()), (99, '은행', '2', '예', '', 1, '', NOW())");
     await run("INSERT INTO QUOTATION_PAYMENT (num, pro_num, quo_num) VALUES (1, 5, '100,101')");
     await run("INSERT INTO QUOTATION_LINE (num, pro_num) VALUES (100, 5)");
-    // 101번 줄은 지워졌다: 연결 표엔 옛 칸 그대로 잇는다(빼면 합계가 남은 줄만으로 보인다, K3-10)
+    // 101번 줄은 지워졌다: 연결 표엔 옛 칸 그대로 잇는다(빼면 합계가 남은 줄만으로 보인다)
     expect(await rebuildPaymentLines(c)).toBe(1);
     expect(await all("SELECT line_num FROM app_payment_line WHERE pay_num = 1 ORDER BY pos")).toEqual([{ line_num: 100 }, { line_num: 101 }]);
 

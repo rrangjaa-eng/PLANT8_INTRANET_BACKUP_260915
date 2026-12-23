@@ -21,7 +21,7 @@ export function PaymentPrint(props: {
   pay: string;
   payDate: string;
   payDateReason?: string;
-  /** 관리팀이 정한 지급예정일(dueOf). 아직 안 정했으면 빈 글자 → 「-」 (다른 분야 X-03: 종이로 이체를 처리할 때 필요) */
+  /** 관리팀이 정한 지급예정일(dueOf). 아직 안 정했으면 빈 글자 → 「-」 (종이로 이체를 처리할 때 필요) */
   dueDate: string;
   bank: string;
   account: string;

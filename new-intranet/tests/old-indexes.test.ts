@@ -1,5 +1,5 @@
 /**
- * 옛 표의 프로젝트 번호 색인(src/lib/schema.ts fitOldTables·OLD_INDEXES, 2026-12-17 다른 분야 P-01).
+ * 옛 표의 프로젝트 번호 색인(src/lib/schema.ts fitOldTables·OLD_INDEXES).
  * 전환은 덤프로 옛 표를 지우고 다시 만들어 색인이 사라진다. 시험용 DB에 「색인 없는 옛 모양」을 만들어
  * fitOldTables 가 다시 거는지, 두 번 불러도 그대로인지, 프로젝트 번호로 찾는 조회가 그 색인을 쓸 수 있는지 본다. 끝에 지운다.
  */
@@ -44,9 +44,9 @@ afterAll(async () => {
   await admin.end();
 });
 
-describe("옛 표 색인 (P-01)", () => {
-  it("시험 DB 본체(표 맞추기를 거친 곳)에는 색인이 모두 있다", async () => {
-    if (!up) return;
+describe("옛 표 색인", () => {
+  it("시험 DB 본체(표 맞추기를 거친 곳)에는 색인이 모두 있다", async (ctx) => {
+    if (!up) return ctx.skip();
     for (const ix of OLD_INDEXES) {
       const [r] = (await pool().query(
         "SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?",
@@ -56,8 +56,8 @@ describe("옛 표 색인 (P-01)", () => {
     }
   });
 
-  it("덤프로 다시 들인 옛 모양에 다시 걸고, 두 번 불러도 그대로다", async () => {
-    if (!up) return;
+  it("덤프로 다시 들인 옛 모양에 다시 걸고, 두 번 불러도 그대로다", async (ctx) => {
+    if (!up) return ctx.skip();
     for (const ix of OLD_INDEXES) expect(await indexes(ix.table)).not.toContain(ix.name);
     const said: string[] = [];
     await fitOldTables(c!, (m) => said.push(m));
@@ -68,8 +68,8 @@ describe("옛 표 색인 (P-01)", () => {
     expect(again.filter((m) => m.startsWith("색인 걺"))).toEqual([]);
   });
 
-  it("프로젝트 번호로 찾는 조회가 그 색인을 쓸 수 있다", async () => {
-    if (!up) return;
+  it("프로젝트 번호로 찾는 조회가 그 색인을 쓸 수 있다", async (ctx) => {
+    if (!up) return ctx.skip();
     for (const ix of OLD_INDEXES) {
       const plan = await all<{ possible_keys: string | null }>(`EXPLAIN SELECT * FROM \`${ix.table}\` WHERE \`${ix.cols[0]}\` = 1`);
       expect(String(plan[0].possible_keys ?? ""), ix.table).toContain(ix.name);

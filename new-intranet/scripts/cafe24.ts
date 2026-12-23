@@ -1,13 +1,13 @@
 /**
  * 구버전 인트라넷(cys801031.cafe24.com) 2025·2026 자료를 넣는다. 자료 파일(import.sql)을 그대로 실행한다.
  *
- * 넣었는지는 app_cafe24_row(sql/019) 기록으로만 판단한다(G5-04). 기록이 있으면 파일을 읽지도 실행하지도 않는다.
+ * 넣었는지는 app_cafe24_row(sql/019) 기록으로만 판단한다. 기록이 있으면 파일을 읽지도 실행하지도 않는다.
  *   - 넣으면: 파일이 쓴 번호(@base_* + 파일 안 번호)를 그대로 기록하고, 파일 끝 확인표가 모두 '일치'여야 한다.
- *     어긋난 항목은 app_cafe24_check(sql/022)에 적어 두고, 그 뒤 회차마다 결과에 실어 화면에 경고로 보인다(한 번만 알리고 지나가지 않게, 재점검 R-02).
+ *     어긋난 항목은 app_cafe24_check(sql/022)에 적어 두고, 그 뒤 회차마다 결과에 실어 화면에 경고로 보인다(한 번만 알리고 지나가지 않게).
  *   - 기록 없이 이미 들어 있으면(이 기록표가 생기기 전에 넣은 DB): 파일 안 자료와 견주어 번호를 찾아 기록한다.
  *     그 뒤 새 인트라넷에서 고친 줄이 있을 수 있어 확인표는 알리기만 한다.
  *   - 옛 표를 통째로 바꾼 뒤(전환)는 replaced 로 부른다: 기록을 비우고 다시 넣는다.
- *     이때 구버전 페이먼트에 붙은 기록(KEEP_OLD_ON_CUTOVER)은 새 번호로 옮긴다(G3-01).
+ *     이때 구버전 페이먼트에 붙은 기록(KEEP_OLD_ON_CUTOVER)은 새 번호로 옮긴다.
  *
  * 파일에 업체 계좌가 들어 있어 저장소와 운영 이미지에 두지 않는다.
  * 원본은 버킷 gs://<PROJECT_ID>-intranet-migrate/cafe24/import.sql.keep 하나다(deploy/upload-cafe24.sh로 올림).
@@ -24,7 +24,7 @@ import type { OriginTable } from "../src/lib/origin";
 import { connectionOptions } from "../src/lib/db";
 import { nowKst } from "../src/lib/dates";
 
-/** 버킷 안 이름(이 한 곳. 셸 스크립트가 이 줄을 그대로 읽으므로 꼴을 바꾸지 않는다). 버킷 보관 기간은 폴더로 정하고 cafe24/는 지우지 않는다(G5-10).
+/** 버킷 안 이름(이 한 곳. 셸 스크립트가 이 줄을 그대로 읽으므로 꼴을 바꾸지 않는다). 버킷 보관 기간은 폴더로 정하고 cafe24/는 지우지 않는다.
  * 끝의 .keep은 예전에 이름 끝으로 지우던 규칙을 피하던 흔적으로 지금은 뜻이 없다. 운영 버킷에 이 이름으로 올라가 있어 그대로 둔다 */
 export const CAFE24_OBJECT = "cafe24/import.sql.keep";
 
@@ -53,7 +53,7 @@ const UNITS: { tbl: OriginTable; temp: string; k: string; base: string | null; m
 const PAY = "QUOTATION_PAYMENT";
 
 function connect() {
-  // 접속 설정은 db.ts 한 곳(K4-04)
+  // 접속 설정은 db.ts 한 곳
   return mysql.createConnection(connectionOptions({ multipleStatements: true, supportBigNumbers: true, bigNumberStrings: true }));
 }
 const num = async (c: mysql.Connection, sql: string, params: unknown[] = []) =>
@@ -182,7 +182,7 @@ export async function applyCafe24(
     // 방금 넣은 자료는 확인표와 같아야 한다: 어긋남을 적어 두고 다음 회차부터도 알린다.
     // 이미 있던 자료는 그 뒤 화면에서 고쳤을 수 있어 알리기만 하고 적지 않는다
     if (inserted) await saveCafe24Check(c, bad);
-    // 방금 넣은 구버전 페이먼트의 묶은 견적 줄 표 (다른 분야 I-04, paymentLines.ts)
+    // 방금 넣은 구버전 페이먼트의 묶은 견적 줄 표 (paymentLines.ts)
     const relinked = await rebuildPaymentLines(c);
     await c.commit();
     if (relinked) log(`구버전 자료: 페이먼트에 묶은 견적 줄 ${relinked}건 맞춤`);

@@ -1,5 +1,5 @@
 /**
- * 설정 빈칸 = 기본값 (G2-09), 팀 이름 바꾸기와 설정 저장은 한 트랜잭션 (G6-02). 로컬 DB가 없으면 건너뛴다. 만든 자료는 끝에 지운다.
+ * 설정 빈칸 = 기본값, 팀 이름 바꾸기와 설정 저장은 한 트랜잭션. 로컬 DB가 없으면 건너뛴다. 만든 자료는 끝에 지운다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
@@ -26,7 +26,7 @@ afterAll(async () => {
   await pool().end();
 });
 
-describe("설정 빈칸은 저장된 값을 지워 기본값으로 (G2-09)", () => {
+describe("설정 빈칸은 저장된 값을 지워 기본값으로", () => {
   it("숫자를 적으면 저장, 빈칸(null)이면 줄을 지우고 기본값을 읽는다 (-1 같은 표시값 없음)", async (ctx) => {
     if (!up) return ctx.skip();
     await saveSettings({ perAudit: 33 }, actor, undefined, null);

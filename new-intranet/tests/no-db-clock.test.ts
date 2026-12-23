@@ -1,5 +1,5 @@
 /**
- * 시각은 앱이 한국 시간(dates.nowKst)으로 만들어 넣는다. DB 의 시각 함수(NOW() 등)는 쓰지 않는다 (다른 분야 T-02).
+ * 시각은 앱이 한국 시간(dates.nowKst)으로 만들어 넣는다. DB 의 시각 함수(NOW() 등)는 쓰지 않는다.
  * DB 시간대 설정(Cloud SQL default_time_zone +09:00)이 빠진 DB 에서는 그 기록만 9시간 어긋난다.
  * 예전 점검 기록에 「NOW() 류는 없음」이라 적었지만 마이그레이션 기록·cafe24 확인 기록 2곳이 쓰고 있었다.
  */
@@ -22,7 +22,7 @@ function filesUnder(dir: string): string[] {
   return out;
 }
 
-describe("DB 시각 함수를 쓰지 않는다 (다른 분야 T-02)", () => {
+describe("DB 시각 함수를 쓰지 않는다", () => {
   it("src·scripts·sql·deploy 에 NOW() 같은 DB 시각 함수가 없다", () => {
     const hits: string[] = [];
     for (const dir of ["src", "scripts", "sql", "deploy"])

@@ -47,9 +47,9 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const carriedTo = carry?.to_year ?? null;
   const projYear = carriedTo ?? eventYear;
   const invoiceTotal = p ? invoiceTotalOf(p) : 0;
-  // 미발행은 이월 후보 화면과 같은 기준: 프로젝트의 해(이월됐으면 이월된 해) 말까지 발행한 계산서 (K1-04, 사용자 결정 2026-12-17)
+  // 미발행은 이월 후보 화면과 같은 기준: 프로젝트의 해(이월됐으면 이월된 해) 말까지 발행한 계산서 (사용자 결정 2026-12-17)
   const gap = carryGap(sums.expect, inv?.items ?? [], projYear, eventYear);
-  // 줄마다 선수금 표시: 선수금 합(advanceOf, 위 이월 안내)과 같은 판단 (K3-12)
+  // 줄마다 선수금 표시: 선수금 합(advanceOf, 위 이월 안내)과 같은 판단
   const advance = carriedTo && inv ? advanceFlags(inv.items, carriedTo, eventYear) : [];
   const clientGone = !!p?.client && !clients.some((c) => c.partner_id === p.client);
   return (

@@ -27,7 +27,7 @@ export async function saveProfile(fd: FormData) {
     } else if (cur) {
       throw new FormError("새 비밀번호 칸이 비어 있습니다. 비밀번호를 바꾸지 않으려면 지금 비밀번호 칸도 비워 주세요.");
     }
-    // 이름·비밀번호·변경 기록을 한 트랜잭션으로, 잠근 뒤 화면 지문을 견주고 저장한다 (직원 저장과 같은 규칙, 다른 분야 I-02·I-03)
+    // 이름·비밀번호·변경 기록을 한 트랜잭션으로, 잠근 뒤 화면 지문을 견주고 저장한다 (직원 저장과 같은 규칙)
     await saveOwnProfile(me.neo_no, str(fd, "_ver", 40), name, {
       pass: changing ? next : undefined,
       alsoDo: (c, before) => audit(me, { kind: "member", action: "수정", num: me.neo_no, title: `${name} (${me.neo_id})`, before: { neo_name: before.neo_name }, after: { neo_name: name }, note: changing ? "본인이 비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined }, c),

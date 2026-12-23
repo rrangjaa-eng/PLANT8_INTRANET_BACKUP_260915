@@ -25,7 +25,7 @@ const MAX_AMOUNT = MAX_LINE;
 
 /** 한 줄의 숫자·글자 검사. where 는 여러 줄 입력에서 "3번째 줄: " 같은 머리말 */
 function amounts(raw: { price: unknown; qty: unknown; days: unknown; execute?: unknown }, where = "") {
-  // 단가·실행가는 마이너스를 받는다(옛 자료에도 있다). 실행가가 마이너스인 줄은 조정 줄(지급 없음, K1-05). 수량·일수는 0 이상
+  // 단가·실행가는 마이너스를 받는다(옛 자료에도 있다). 실행가가 마이너스인 줄은 조정 줄(지급 없음). 수량·일수는 0 이상
   const price = intOf(raw.price, `${where}단가`, { min: -MAX_AMOUNT, max: MAX_AMOUNT });
   // 수량·일수를 비우면 1로 본다 (미리보기와 같은 규칙 rules.countInput)
   const qty = intOf(countInput(raw.qty), `${where}수량`, { max: INT_MAX });

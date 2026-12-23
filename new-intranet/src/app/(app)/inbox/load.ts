@@ -28,7 +28,7 @@ export async function loadInbox(me: Member) {
   const [payList, proList, returned, leaders, writers, stuckPayList, stuckList] = await Promise.all([
     // 어느 단계든 지금 내가 승인할 수 있는 페이먼트 (한 건은 한 번만, 건수도 SQL 한 번)
     listPayments({ awaitsMe: true, gyear: "all" }, me, 0, MAX),
-    // 프로젝트도 같은 방식: 어느 단계든 지금 내 차례인 것 (rules.projectWaits, K3-03)
+    // 프로젝트도 같은 방식: 어느 단계든 지금 내 차례인 것 (rules.projectWaits)
     listProjects({ awaitsMe: true, gyear: "all" }, me, 0, MAX),
     // 반려되어 돌아온 내 지급요청: 고쳐서 다시 올려야 하는 것
     listPayments({ confirm: "R", writer: me.neo_id }, me, 0, MAX),

@@ -46,7 +46,7 @@ export async function saveCardUse(fd: FormData) {
       // 고칠 때는 처음 적힌 팀 그대로, 새로 쓸 때는 내 팀
       subteam = teamName(c ? c.neo_subteam : me.neo_subteam);
     }
-    // 국은 늘 팀에서 계산해 적는다(결정 161, K2-02). 옛 국 칸 값은 이어 쓰지 않는다
+    // 국은 늘 팀에서 계산해 적는다. 옛 국 칸 값은 이어 쓰지 않는다
     const team = teamOfSubteam(subteam);
 
     const cardGbn = str(fd, "card_gbn", 45);

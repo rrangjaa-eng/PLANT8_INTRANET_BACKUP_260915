@@ -41,7 +41,7 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     subteam = teamName(me.neo_subteam);
     if (!subteam) throw new FormError("내 계정에 소속 팀이 없어 프로젝트를 등록할 수 없습니다. 경영관리에 팀 지정을 요청해 주세요.");
   }
-  // 국은 늘 팀에서 계산해 적는다(결정 161, K2-02). 옛 국 칸 값은 이어 쓰지 않는다(권한은 팀 칸 하나: roles.roleOf)
+  // 국은 늘 팀에서 계산해 적는다. 옛 국 칸 값은 이어 쓰지 않는다(권한은 팀 칸 하나: roles.roleOf)
   const team = teamOfSubteam(subteam);
 
   // 행사명 칸에 [26001]을 같이 적었으면 번호와 이름을 나눠 받는다

@@ -1,5 +1,5 @@
 /**
- * 여러 줄 표의 칸 이름은 줄마다 달라야 한다 (2026-12-17 다른 분야 A-04).
+ * 여러 줄 표의 칸 이름은 줄마다 달라야 한다.
  * 화면 읽기 프로그램은 칸 이름(aria-label)을 읽는다. 「단가」가 줄마다 같으면 몇 번째 줄인지 알 수 없다.
  *   1) 여러 줄 표 부품을 실제로 그려 칸 이름이 겹치지 않는지 본다(부품이 다른 부품에 칸을 맡겨도 잡힌다).
  *   2) 화면 코드에서 .map( 으로 줄을 그리는 곳 안에 글자 그대로의 칸 이름(aria-label="…")이 없는지 본다.
@@ -16,7 +16,7 @@ import { rowLabel, rowName } from "@/lib/form";
 const labels = (html: string) => [...html.matchAll(/aria-label="([^"]*)"/g)].map((m) => m[1]);
 const dups = (xs: string[]) => [...new Set(xs.filter((x, i) => xs.indexOf(x) !== i))];
 
-describe("여러 줄 표의 칸 이름 (다른 분야 A-04)", () => {
+describe("여러 줄 표의 칸 이름", () => {
   it("줄 이름·칸 이름 꼴은 한 곳: 「3번째 줄 단가」", () => {
     expect(rowLabel(rowName(2), "단가")).toBe("3번째 줄 단가");
     expect(rowLabel(rowName(0, "새 "), "실행가")).toBe("새 1번째 줄 실행가");

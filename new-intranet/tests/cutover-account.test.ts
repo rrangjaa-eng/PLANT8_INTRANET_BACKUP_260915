@@ -80,7 +80,7 @@ describe("전환 때 업체 계좌", () => {
   });
 });
 
-describe("전환은 예약 화면에 보인 그 자료로만 한다 (G5-02, 12-17 결정: 예전 서버는 바꾸지 않음)", () => {
+describe("전환은 예약 화면에 보인 그 자료로만 한다 (예전 서버는 바꾸지 않음)", () => {
   const dump = (dir: string, s: string) => [`${dir}${s}.sql.gz`, `${dir}${s}.fp.txt`];
   const A = "sync/20261216T034500Z.fp.txt";
   const B = "sync/20261216T041500Z.fp.txt";

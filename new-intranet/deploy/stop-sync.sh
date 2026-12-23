@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# 전환 30일 뒤 정리(다른 분야 빈틈 C-01·C-02·V-02, 12-17 결정). 전환이 끝난 뒤에만 쓴다.
+# 전환 30일 뒤 정리. 전환이 끝난 뒤에만 쓴다.
 #   bash deploy/stop-sync.sh <PROJECT_ID>
-# 1) 가져오기 작업을 정리 모드(CLOSE_ROLLBACK=1)로 한 번 돌려 전환 직후 사진·예전 인트라넷 자료 사본 DB와
-#    버킷의 예전 인트라넷 덤프(평문 비밀번호가 들어 있다)를 지운다. 30일이 안 됐거나 예전 쪽 입력 경고가 남아 있으면 작업이 멈추고,
-#    그래도 정리하려면 확인 글자를 적어야 한다.
+# 1) 15분 자동 실행을 멈추고, 돌고 있는 회차가 없을 때 가져오기 작업을 정리 모드(CLOSE_ROLLBACK=1)로 한 번 돌려
+#    전환 직후 사진·예전 인트라넷 자료 사본 DB·예전 비밀번호 지문과 버킷의 예전 인트라넷 덤프(평문 비밀번호가 들어 있다)를 지운다.
+#    정리 회차가 다른 회차와 겹치면 건너뛰지 않고 실패로 끝난다. 30일이 안 됐거나 확인하지 않은 예전 쪽 입력 경고가 있으면 작업이 멈추고,
+#    그래도 정리하려면 확인 글자를 적어야 한다. 중간에 멈추면 자동 실행을 다시 켠다.
 # 2) 스케줄러·작업·받는 곳·토큰·계정을 지운다. 3) 옛 EC2 의 cron 을 지우는 한 줄을 보인다.
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
@@ -30,17 +31,52 @@ remove() { # remove <이름> <있는지 확인 명령...> -- <삭제 명령...>
   fi
 }
 
-echo "■ 0/3 전환 뒤 30일 정리(사진·예전 자료 사본·버킷 덤프 지우기)"
+# 지금 실행 중인 동기화가 있는가. 확인할 수 없으면(권한·네트워크 오류) 멈춘다. 작업이 이미 없으면 「없음」
+ERR_FILE="$(mktemp)"
+# 스케줄러를 멈춰 둔 채 그만두면 15분 감시가 끊기므로, 끝까지 가지 못하고 멈출 때(오류 포함)는 다시 켠다
+PAUSED=0
+on_exit() {
+  local rc=$?
+  rm -f "$ERR_FILE"
+  if [ "$rc" != 0 ] && [ "$PAUSED" = 1 ]; then
+    gcloud scheduler jobs resume "$JOB" --location="$REGION" >/dev/null && echo "  15분 자동 실행(스케줄러)을 다시 켰습니다." \
+      || echo "  15분 자동 실행(스케줄러)을 다시 켜지 못했습니다. Cloud Scheduler 화면에서 $JOB 을 「재개」하세요."
+  fi
+}
+trap on_exit EXIT
+stop_here() { exit 1; }
+running_now() {
+  if ! RUNNING="$(gcloud run jobs executions list --job="$JOB" --region="$REGION" --filter='status.completionTime=null' --format='value(name)' 2>"$ERR_FILE")"; then
+    if grep -qiE "NOT_FOUND|not found|does not exist|Cannot find" "$ERR_FILE"; then RUNNING=""
+    else
+      echo "  동기화 작업이 지금 실행 중인지 확인하지 못했습니다(권한·네트워크 문제일 수 있습니다). 지우지 않고 멈춥니다."; sed 's/^/    /' "$ERR_FILE"; stop_here
+    fi
+  fi
+  if [ -n "$RUNNING" ]; then
+    echo "  지금 실행 중인 동기화가 있습니다: $RUNNING"
+    echo "  끝난 뒤(보통 5분 안) 이 스크립트를 다시 실행하세요. 실행 중에 정리하거나 지우면 반쯤 된 채 남을 수 있습니다."
+    stop_here
+  fi
+}
+
+echo "■ 0/3 전환 뒤 30일 정리(사진·예전 자료 사본·비밀번호 지문·버킷 덤프 지우기)"
+# 정리 회차가 15분 정기 회차와 겹치면 정리가 돌지 못한다. 정기 회차부터 멈추고, 돌고 있는 회차가 끝났는지 본 뒤 정리한다
+if gexists gcloud scheduler jobs describe "$JOB" --location="$REGION"; then
+  gcloud scheduler jobs pause "$JOB" --location="$REGION" >/dev/null
+  PAUSED=1
+  echo "  15분 자동 실행(스케줄러)을 잠시 멈췄습니다."
+fi
 if gexists gcloud run jobs describe "$JOB" --region="$REGION"; then
+  running_now
   if ! gcloud run jobs execute "$JOB" --region="$REGION" --wait --update-env-vars="CLOSE_ROLLBACK=1"; then
     echo
     echo "  정리 작업이 멈췄습니다. 작업 기록(Cloud Run > 작업 > $JOB > 로그)의 마지막 「[sync] 실패:」 줄이 까닭입니다."
-    echo "  (전환이 끝나지 않았거나, 30일이 안 됐거나, 전환 뒤 예전 인트라넷 입력 경고가 남아 있는 때)"
+    echo "  (전환이 끝나지 않았거나, 30일이 안 됐거나, 전환 뒤 예전 인트라넷 입력 경고를 설정 화면에서 「확인함」으로 적지 않은 때)"
     echo "  전환은 끝났고 까닭을 확인했는데도 지금 정리하려면 '정리'라고 입력하세요. 다른 것을 입력하면 아무것도 지우지 않고 멈춥니다."
     read -r -p "> " ANSWER
-    [ "$ANSWER" = "정리" ] || { echo "멈췄습니다. 아무것도 지우지 않았습니다."; exit 1; }
+    [ "$ANSWER" = "정리" ] || { echo "멈췄습니다. 아무것도 지우지 않았습니다."; stop_here; }
     gcloud run jobs execute "$JOB" --region="$REGION" --wait --update-env-vars="CLOSE_ROLLBACK=1,CLOSE_FORCE=1" \
-      || { echo "정리하지 못했습니다(전환이 끝나지 않았으면 정리할 수 없습니다). 아무것도 지우지 않고 멈춥니다."; exit 1; }
+      || { echo "정리하지 못했습니다(전환이 끝나지 않았으면 정리할 수 없습니다). 아무것도 지우지 않고 멈춥니다."; stop_here; }
   fi
 else
   echo "  동기화 작업이 없어 건너뜁니다(이미 정리했거나 처음부터 없음)."
@@ -48,19 +84,9 @@ fi
 
 echo "■ 1/3 스케줄러·동기화 작업 삭제"
 remove "스케줄러" gcloud scheduler jobs describe "$JOB" --location="$REGION" -- gcloud scheduler jobs delete "$JOB" --location="$REGION" --quiet
-# 실행 중인지 알 수 없으면(권한·네트워크 오류) 지우지 않는다. 작업이 이미 없으면 「없음」으로 넘어간다
-ERR_FILE="$(mktemp)"; trap 'rm -f "$ERR_FILE"' EXIT
-if ! RUNNING="$(gcloud run jobs executions list --job="$JOB" --region="$REGION" --filter='status.completionTime=null' --format='value(name)' 2>"$ERR_FILE")"; then
-  if grep -qiE "NOT_FOUND|not found|does not exist|Cannot find" "$ERR_FILE"; then RUNNING=""
-  else
-    echo "  동기화 작업이 지금 실행 중인지 확인하지 못했습니다(권한·네트워크 문제일 수 있습니다). 지우지 않고 멈춥니다."; sed 's/^/    /' "$ERR_FILE"; exit 1
-  fi
-fi
-if [ -n "$RUNNING" ]; then
-  echo "  지금 실행 중인 동기화가 있습니다: $RUNNING"
-  echo "  끝난 뒤(보통 5분 안) 이 스크립트를 다시 실행하세요. 실행 중에 지우면 가져오기가 반쯤 된 채 남을 수 있습니다."
-  exit 1
-fi
+# 스케줄러를 지웠으니 다시 켤 것이 없다. 그 사이 손으로 돌린 회차가 있으면 끝난 뒤 다시 실행하게 한다
+PAUSED=0
+running_now
 remove "동기화 작업" gcloud run jobs describe "$JOB" --region="$REGION" -- gcloud run jobs delete "$JOB" --region="$REGION" --quiet
 
 echo "■ 2/3 받는 곳·업로드 토큰·계정 삭제(EC2에 남은 토큰은 이 순간부터 쓸모없음)"

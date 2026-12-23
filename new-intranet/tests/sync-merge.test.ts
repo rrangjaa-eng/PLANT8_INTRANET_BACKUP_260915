@@ -103,7 +103,7 @@ describe("바뀐 것만 반영", () => {
     expect(diff).toEqual([]);
   });
 
-  it("예전 인트라넷에 칸이 새로 생겨도 새 인트라넷에서 고친 칸은 덮지 않는다 (점검 C-03)", async (ctx) => {
+  it("예전 인트라넷에 칸이 새로 생겨도 새 인트라넷에서 고친 칸은 덮지 않는다 (점검)", async (ctx) => {
     if (!up) return ctx.skip();
     await fresh();
     const S = `\`${names.stage}\`.item`, L = `\`${names.live}\`.item`;
@@ -126,7 +126,7 @@ describe("바뀐 것만 반영", () => {
     expect(r.differing).toBe(1);
   });
 
-  it("기준 올리기는 한꺼번에 바뀐다: 옛 기준 표는 남지 않고 새 덤프 표만 있다 (점검 C-04)", async (ctx) => {
+  it("기준 올리기는 한꺼번에 바뀐다: 옛 기준 표는 남지 않고 새 덤프 표만 있다 (점검)", async (ctx) => {
     if (!up) return ctx.skip();
     await fresh();
     await run(`CREATE TABLE \`${names.base}\`.only_old (num INT PRIMARY KEY)`);
@@ -182,7 +182,7 @@ describe("바뀐 것만 반영", () => {
     await run(`UPDATE ${D(st, "fone_project")} SET project_edate='2027-01-05' WHERE pro_num=12`);
     await run(`UPDATE ${D(st, "QUOTATION_PAYMENT")} SET REQ_ADMIN='N', REQ_MANAGER='N', PAY_STATUS='R' WHERE num=21`);
     await run(`UPDATE ${D(st, "QUOTATION_PAYMENT")} SET pay_account='우리 2 김' WHERE num=22`);
-    // K2-06: 예전 인트라넷에서 23의 지급 금액만 200으로 바꿈 → 100에 맞춘 확정 공급가·세액(91·9)은 치운다
+    // 예전 인트라넷에서 23의 지급 금액만 200으로 바꿈 → 100에 맞춘 확정 공급가·세액(91·9)은 치운다
     await run(`UPDATE ${D(st, "QUOTATION_PAYMENT")} SET pay_money='200' WHERE num=23`);
 
     const r = await mergeAws(c!, names, { originKnown: true });
@@ -213,7 +213,7 @@ describe("바뀐 것만 반영", () => {
     ]);
     expect(r.tidied).toBe(7);
   });
-  it("예전 인트라넷에서 지운 프로젝트도 화면 삭제와 같은 규칙으로 지운다: 새 인트라넷에 페이먼트·법카·승인요청 뒤 줄이 있으면 남긴다 (점검 K5-01)", async (ctx) => {
+  it("예전 인트라넷에서 지운 프로젝트도 화면 삭제와 같은 규칙으로 지운다: 새 인트라넷에 페이먼트·법카·승인요청 뒤 줄이 있으면 남긴다 (점검)", async (ctx) => {
     if (!up) return ctx.skip();
     const D = (d: string, x: string) => `\`${d}\`.${x}`;
     for (const d of Object.values(names)) {
@@ -245,7 +245,7 @@ describe("바뀐 것만 반영", () => {
       { kind: "삭제안함", pk: "34" },
     ]);
   });
-  it("묶음은 바꾸기 전 값으로 판단한다: 여러 칸을 함께 받고, 새 인트라넷이 이미 같은 값으로 고친 칸이 있어도 받는다 (점검 G5-06)", async (ctx) => {
+  it("묶음은 바꾸기 전 값으로 판단한다: 여러 칸을 함께 받고, 새 인트라넷이 이미 같은 값으로 고친 칸이 있어도 받는다 (점검)", async (ctx) => {
     if (!up) return ctx.skip();
     const D = (d: string) => `\`${d}\`.QUOTATION_LINE`;
     for (const d of Object.values(names)) {
@@ -269,7 +269,7 @@ describe("바뀐 것만 반영", () => {
     expect({ u: r.updated, c: r.conflicts }).toEqual({ u: 2, c: 1 });
     expect(await all(`SELECT COUNT(*) n FROM \`${names.live}\`.app_sync_take`)).toEqual([{ n: 0 }]);
   });
-  it("빈 날짜(0000-00-00)는 세 DB 모두 NULL로 맞춘 뒤 견준다 (점검 G2-07)", async (ctx) => {
+  it("빈 날짜(0000-00-00)는 세 DB 모두 NULL로 맞춘 뒤 견준다 (점검)", async (ctx) => {
     if (!up) return ctx.skip();
     const P = (d: string) => `\`${d}\`.fone_project`;
     await run("SET SESSION sql_mode = ''");
@@ -420,7 +420,7 @@ describe("새 인트라넷에서 지운 프로젝트와 번호 겹침 (사용자
   });
 });
 
-describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사용자 결정 12-17)", () => {
+describe("출처·중복 의심·묶음 (사용자 결정 12-17)", () => {
   const T = (d: string, x: string) => `\`${d}\`.${x}`;
   const N = NATIVE_ID_START;
   async function setup() {
@@ -442,7 +442,7 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
   }
   const logs = (kind = "중복의심") => all<{ tbl: string; pk: string }>(`SELECT tbl, pk FROM ${T(names.live, "app_sync_log")} WHERE kind = '${kind}' ORDER BY tbl, pk`);
 
-  it("구버전 자료 기록이 비면 중복 의심·지운 프로젝트 기억 정리를 건너뛰고, 구버전 자료에 붙은 거짓 경보는 지운다 (R-24)", async (ctx) => {
+  it("구버전 자료 기록이 비면 중복 의심·지운 프로젝트 기억 정리를 건너뛰고, 구버전 자료에 붙은 거짓 경보는 지운다", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();
     const lv = names.live;
@@ -486,7 +486,7 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     expect(r.duplicates).toBe(4);
   });
 
-  it("프로젝트 승인 네 칸은 묶음으로 받는다 (R-28·X-03)", async (ctx) => {
+  it("프로젝트 승인 네 칸은 묶음으로 받는다", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();
     // 예전 인트라넷: 10번 관리팀 승인. 새 인트라넷: 10번 팀장 승인을 풀음(반려) → 섞으면 「팀장 미승인·관리팀 승인」
@@ -502,7 +502,7 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     expect(await logs("양쪽수정")).toEqual([{ tbl: "fone_project", pk: "10" }]);
   });
 
-  it("행사일 글자·시작일은 묶음으로 받는다: 한쪽은 시작일, 다른 쪽은 글자를 고쳐도 섞이지 않는다 (K2-05)", async (ctx) => {
+  it("행사일 글자·시작일은 묶음으로 받는다: 한쪽은 시작일, 다른 쪽은 글자를 고쳐도 섞이지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();
     // 예전 인트라넷: 12번 행사일을 2027년으로(글자·시작일 둘 다). 새 인트라넷: 같은 12번의 시작일만 다른 날로 고침
@@ -516,7 +516,7 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     expect(await logs("양쪽수정")).toEqual([{ tbl: "fone_project", pk: "12" }]);
   });
 
-  it("페이먼트 결재를 새 인트라넷 값으로 두면 그 견적 줄 상태도 받지 않는다 (X-08)", async (ctx) => {
+  it("페이먼트 결재를 새 인트라넷 값으로 두면 그 견적 줄 상태도 받지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();
     const lv = names.live, st = names.stage;
@@ -534,7 +534,7 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     ]);
     expect(await all(`SELECT num, pay_status FROM ${T(lv, "QUOTATION_LINE")} ORDER BY num`)).toEqual([{ num: 1, pay_status: "N" }, { num: 2, pay_status: "Y" }]);
     expect(await logs("양쪽수정")).toEqual([{ tbl: "QUOTATION_LINE", pk: "1" }, { tbl: "QUOTATION_PAYMENT", pk: "20" }]);
-    // 결재 칸을 예전 인트라넷 값으로 바꾼 21번만 결재 기록에 「예전 인트라넷에서 바뀜」이 남는다 (K5-03: 결재란이 옛 결재자 이름을 보이지 않게)
+    // 결재 칸을 예전 인트라넷 값으로 바꾼 21번만 결재 기록에 「예전 인트라넷에서 바뀜」이 남는다 (결재란이 옛 결재자 이름을 보이지 않게)
     expect(await all(`SELECT target, target_num, action, actor_name FROM ${T(lv, "app_approval_log")} ORDER BY id`)).toEqual([
       { target: "payment", target_num: 21, action: "oldIntranet", actor_name: "예전 인트라넷" },
     ]);
@@ -542,7 +542,7 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     await mergeAws(c!, names, { originKnown: true });
     expect((await all(`SELECT id FROM ${T(lv, "app_approval_log")}`)).length).toBe(1);
   });
-  it("진행 상태가 빈 값 → N 으로만 바뀐 것은 결재가 바뀐 것이 아니다: 받되 「예전 인트라넷에서 바뀜」을 남기지 않는다 (K1-05 독립 검토)", async (ctx) => {
+  it("진행 상태가 빈 값 → N 으로만 바뀐 것은 결재가 바뀐 것이 아니다: 받되 「예전 인트라넷에서 바뀜」을 남기지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();
     const { live: lv, stage: st, base: bs } = names;
@@ -556,7 +556,7 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     ]);
     expect(await all(`SELECT target_num FROM ${T(lv, "app_approval_log")} ORDER BY id`)).toEqual([{ target_num: 20 }]);
   });
-  it("줄 여럿을 묶은 페이먼트는 한 줄이라도 새 인트라넷 값을 두면 그 페이먼트의 줄을 하나도 받지 않는다 (X-08 덩어리)", async (ctx) => {
+  it("줄 여럿을 묶은 페이먼트는 한 줄이라도 새 인트라넷 값을 두면 그 페이먼트의 줄을 하나도 받지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();
     const { live: lv, stage: st, base: bs } = names;
@@ -573,7 +573,7 @@ describe("출처·중복 의심·묶음 (재점검 R-24·R-28·X-03·X-08, 사�
     expect(await all(`SELECT PAY_STATUS FROM ${T(lv, "QUOTATION_PAYMENT")} WHERE num = 23`)).toEqual([{ PAY_STATUS: "N" }]);
   });
 
-  it("예전 인트라넷에서 지운 페이먼트: 새 인트라넷에서 고쳐 남기면 줄 상태도 받지 않고, 줄 상태를 남기면 페이먼트도 지우지 않는다 (X-08 덩어리)", async (ctx) => {
+  it("예전 인트라넷에서 지운 페이먼트: 새 인트라넷에서 고쳐 남기면 줄 상태도 받지 않고, 줄 상태를 남기면 페이먼트도 지우지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();
     const { live: lv, stage: st, base: bs } = names;

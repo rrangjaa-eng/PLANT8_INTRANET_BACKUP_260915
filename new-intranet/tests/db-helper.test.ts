@@ -1,7 +1,8 @@
 /**
- * 시험 방법 검사(K6-04·K6-05).
+ * 시험 방법 검사.
  *  - DB 를 쓰는 시험 파일은 모두 공통 도우미(tests/dbUp.ts)로 「DB에 닿는가」를 묻는다. 파일마다 확인 코드를 베끼지 않는다.
  *  - 단언이 하나도 돌지 않은 시험은 실패로 본다(vitest 설정 expect.requireAssertions). 설정이 빠지지 않게 여기서 본다.
+ *  - DB 가 없을 때 시험 안에서 그냥 return 하면 DB 없는 곳에서는 「실패」로 보인다. 건너뛰기는 vitest 의 건너뛰기 함수 한 가지로 한다.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -26,13 +27,17 @@ describe("DB 시험 공통 도우미", () => {
     }
     expect(bad).toEqual([]);
   });
-  it("src·scripts 의 DB 연결은 모두 db.ts connectionOptions 로 만든다(K4-04)", () => {
+  it("src·scripts 의 DB 연결은 모두 db.ts connectionOptions 로 만든다", () => {
     const walk = (d: string): string[] =>
       fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(d, e.name)] : []));
     const bad = [...walk(path.join(process.cwd(), "src")), ...walk(path.join(process.cwd(), "scripts"))]
       .filter((f) => !f.endsWith(path.join("src", "lib", "db.ts")))
       .filter((f) => /\.create(Connection|Pool)\((?!connectionOptions\()/.test(fs.readFileSync(f, "utf8")))
       .map((f) => path.relative(process.cwd(), f));
+    expect(bad).toEqual([]);
+  });
+  it("DB 가 없을 때 시험은 건너뛰기 함수로 건너뛴다(그냥 return 하지 않는다)", () => {
+    const bad = files.filter((f) => /\bit\([^\n]*=> \{\n\s*if \(!up\) return;/.test(code(f)));
     expect(bad).toEqual([]);
   });
   it("단언이 돌지 않은 시험은 실패로 본다(설정)", () => {

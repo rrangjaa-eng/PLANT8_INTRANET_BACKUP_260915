@@ -31,7 +31,7 @@ describe("고를 수 있는 분류 거르기 (pickable)", () => {
   });
 });
 
-describe("새로 저장하는 분류 검사 하나로 (cateChoiceProblem, R-01)", () => {
+describe("새로 저장하는 분류 검사 하나로 (cateChoiceProblem)", () => {
   const c1 = [
     { cate_num: 1, cate_title: "가", stopped: 0 }, { cate_num: 2, cate_title: "나", stopped: 0 },
     { cate_num: CATE1_ETC, cate_title: "기타", stopped: 0 },

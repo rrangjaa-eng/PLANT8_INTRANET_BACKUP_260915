@@ -16,7 +16,7 @@ PROJECT_ID="${1:?PROJECT_ID}"
 BRANCH="${BRANCH:-main}"   # 저장소 기본 브랜치. 그래야 Actions의 「Run workflow」가 보인다
 # 저장소는 이름이 아니라 번호로 묶는다(이름을 바꾸거나 같은 이름으로 다시 만들어도 다른 저장소가 권한을 얻지 못한다)
 REPO_ID=1371057106   # rrangjaa-eng/PLANT8_INTRANET_BACKUP_260915
-# 계정·신원 확인 이름은 deploy/config.env 한 곳(K4-02). 워크플로 로그인 단계도 같은 값을 읽는다
+# 계정·신원 확인 이름은 deploy/config.env 한 곳. 워크플로 로그인 단계도 같은 값을 읽는다
 POOL="$WIF_POOL"; PROVIDER="$WIF_PROVIDER"
 SA_NAME="$DEPLOY_SA_NAME"; SA="$DEPLOY_SA"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -69,7 +69,7 @@ retry gcloud iam service-accounts add-iam-policy-binding "$SA" --role=roles/iam.
   --member="principalSet://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL}/attribute.repository_id/${REPO_ID}" >/dev/null
 
 step "5/5 GitHub가 읽을 배포 설정·워크플로와 맞는지 확인(프로젝트 번호 ${PROJECT_NUMBER})"
-# GitHub Actions는 저장소의 deploy/config.env 에서 프로젝트 값을 읽고(G4-15), 워크플로 파일에는 배포 브랜치만 있다.
+# GitHub Actions는 저장소의 deploy/config.env 에서 프로젝트 값을 읽고, 워크플로 파일에는 배포 브랜치만 있다.
 # Cloud Shell은 new-intranet 폴더만 받아 둔 경우가 많아(sparse) 파일을 폴더가 아니라 git에서 읽는다
 OK=1
 TMP_WF="$(mktemp)"; TMP_CFG="$(mktemp)"

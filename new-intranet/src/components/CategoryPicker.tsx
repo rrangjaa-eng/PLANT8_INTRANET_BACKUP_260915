@@ -9,7 +9,7 @@ type C2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string };
 /**
  * 대·소분류 선택. 대분류 '기타'(43)나 소분류 '기타'(107)·미선택이면 이름을 직접 적는다 (옛 화면 규칙).
  * 한 번 고를 때마다 cate1·cate1_text·cate2·cate2_text 를 정확히 하나씩 보낸다(여러 줄 입력에서 줄이 어긋나지 않게).
- * row: 표 안 여러 줄 입력용(라벨 없이 두 칸). 칸 이름은 「3번째 줄 대분류」처럼 줄을 밝힌다(다른 분야 A-04, LineCells 와 같은 꼴).
+ * row: 표 안 여러 줄 입력용(라벨 없이 두 칸). 칸 이름은 「3번째 줄 대분류」처럼 줄을 밝힌다(LineCells 와 같은 꼴).
  * optional: 고르지 않은 줄 허용
  */
 export function CategoryPicker(props: {

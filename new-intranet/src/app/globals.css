@@ -468,7 +468,7 @@ td.n.plus { color: #1e7a12; }
 }
 /* 대조표 출력 양식: A4 가로.
    가로 쪽 설정은 대조표 화면이 그 화면에만 넣는 @page 규칙(ledger/page.tsx LEDGER_PAGE)으로 한다. 예전엔 이름 붙은 쪽(@page ledger, page: ledger)을 써서
-   그 기능이 없는 브라우저(옛 사파리 등)에서 세로로 찍혔다(다른 분야 X-04). 쪽 크기 지정을 아예 모르는 브라우저는 인쇄 창의 방향(보통 세로)을 쓰므로,
+   그 기능이 없는 브라우저(옛 사파리 등)에서 세로로 찍혔다. 쪽 크기 지정을 아예 모르는 브라우저는 인쇄 창의 방향(보통 세로)을 쓰므로,
    세로 쪽에서도 10칸이 들어가게 아래 「세로로 찍힐 때」 규칙이 글자·칸 너비를 줄인다. */
 @media print {
   .ledger-print { font-size: 9pt; }
@@ -828,8 +828,10 @@ td small, th small { font-size: 11px; }
 .nowrap { white-space: nowrap; }
 .anchor { scroll-margin-top: 8px; }
 tr.picked { background: #fffbe6; }
-/* 조정 줄 (K1-05): 비고 칸 앞의 「조정」 고르기, 페이먼트 칸의 「조정」 표시 */
+/* 조정 줄: 비고 칸 앞의 「조정」 고르기, 페이먼트 칸의 「조정」 표시 */
 .lines-tbl .adjust-remark { display: flex; align-items: center; gap: 3px; }
 .lines-tbl .adjust-pick { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; font-size: 12px; }
 .lines-tbl input.cell.in.need { border-color: #c0392b; background: #fff5f5; }
 .adjust-tag { display: inline-block; padding: 1px 8px; border: 1px solid #b08900; background: #fff8e1; color: #6b5200; font-size: 12px; white-space: nowrap; }
+/* 전환 뒤 예전 인트라넷 입력 안내: 문단과 같은 위아래 여백(안에 「확인함」 양식이 있어 p 대신 div) */
+.old-input{margin:1em 0}

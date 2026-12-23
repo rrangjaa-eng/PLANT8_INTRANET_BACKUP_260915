@@ -55,7 +55,7 @@ export const toInvoices = (raw: RawInvoice[]): Invoice[] =>
 /**
  * 계산서 줄마다 선수금인가: 이월된 프로젝트에서 이월된 해(toYear)보다 앞서 발행한 줄. 금액이 0인 줄은 아니다.
  * 발행일이 없는 줄은 행사한 해(eventYear)에 발행한 것으로 본다. 결과는 raw 와 같은 순서·길이다.
- * 계산서 칸의 「선수금」 표시(components/InvoiceRows)와 선수금 합(advanceOf)이 이 판단 하나를 쓴다(K3-12).
+ * 계산서 칸의 「선수금」 표시(components/InvoiceRows)와 선수금 합(advanceOf)이 이 판단 하나를 쓴다.
  */
 export function advanceFlags(raw: RawInvoice[], toYear: number, eventYear: number | null): boolean[] {
   return raw.map((r) => leadingAmount(r.money) !== 0 && (yearOfDate(r.date) ?? eventYear ?? toYear) < toYear);
@@ -84,7 +84,7 @@ export type CarryGap = {
 };
 
 /**
- * 계산서 덜 발행된 금액과 그 까닭. 프로젝트 수정 화면의 「미발행」과 이월 후보 화면의 「남음·이월 사유」가 이 함수 하나를 쓴다(K1-04).
+ * 계산서 덜 발행된 금액과 그 까닭. 프로젝트 수정 화면의 「미발행」과 이월 후보 화면의 「남음·이월 사유」가 이 함수 하나를 쓴다.
  * 기준(사용자 결정 2026-12-17): 그 해(year, 이월됐으면 이월된 해) 말까지 발행한 계산서만 센다. 해를 모르는 프로젝트는 전체를 센다.
  * 견적금액에서 계산서 합계를 직접 빼지 않는다(tests/no-bypass.test.ts 가 막는다).
  */
@@ -238,7 +238,7 @@ export function salesByBasis(
 }
 
 /**
- * 대조표 합계 줄 (2026-12-17 다른 분야 X-02). 화면 표와 A4 출력이 이 하나를 같이 쓴다.
+ * 대조표 합계 줄. 화면 표와 A4 출력이 이 하나를 같이 쓴다.
  * 칸마다 그 칸에 보이는 줄 값을 더한다(합계 = 줄 합). 회계 원장 칸이 빈 줄은 그 칸과 차이 칸에서 빠지고, 몇 줄 빠졌는지 같이 돌려준다.
  */
 export type LedgerTotals = {

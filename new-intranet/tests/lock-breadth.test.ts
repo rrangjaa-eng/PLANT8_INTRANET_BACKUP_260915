@@ -1,5 +1,5 @@
 /**
- * 잠금이 필요한 만큼만 잡히는가, 잠가 읽은 값이 지금 값인가 (다른 분야 I-09 검토).
+ * 잠금이 필요한 만큼만 잡히는가, 잠가 읽은 값이 지금 값인가.
  *   - 페이먼트 결재·삭제: 잠그기 전에 평범하게 읽은 뒤에도, 잠근 행과 함께 읽는 줄 목록은 그사이 커밋된 지금 값이다(PAYMENT_LOCK_TX)
  *   - 저장이 고른 카드·클라이언트를 잡는 동안 다른 카드·클라이언트 수정은 기다리지 않는다(masters.holdByNum)
  *   - 이름 바꾸기(분류·카드)는 그 이름과 상관없는 줄·프로젝트를 다른 저장이 잡고 있어도 기다리지 않는다(RENAME_TX)
@@ -64,7 +64,7 @@ afterAll(async () => {
   await pool().end();
 });
 
-describe("페이먼트를 잠가 읽은 줄 목록 (다른 분야 I-09 검토)", () => {
+describe("페이먼트를 잠가 읽은 줄 목록", () => {
   /** 트랜잭션 안에서 먼저 평범하게 읽고, 다른 연결이 줄을 바꿔 커밋한 뒤 잠가 읽는다 */
   async function lockAfterChange(opt: { readCommitted?: boolean }) {
     await setPaymentLines(pay, [l1], pool());
@@ -84,7 +84,7 @@ describe("페이먼트를 잠가 읽은 줄 목록 (다른 분야 I-09 검토)",
   });
 });
 
-describe("저장이 고른 카드·클라이언트만 잡는다 (다른 분야 I-09 검토)", () => {
+describe("저장이 고른 카드·클라이언트만 잡는다", () => {
   it("카드 A로 사용을 저장하는 동안 카드 B 수정은 기다리지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const save = holdOpen((c) => holdCard(`${T}-A`, c));
@@ -112,7 +112,7 @@ describe("저장이 고른 카드·클라이언트만 잡는다 (다른 분야 I
   });
 });
 
-describe("이름 바꾸기는 상관없는 줄·프로젝트를 기다리지 않는다 (다른 분야 I-09 검토)", () => {
+describe("이름 바꾸기는 상관없는 줄·프로젝트를 기다리지 않는다", () => {
   it("다른 저장이 줄과 프로젝트를 잠근 동안 다른 분류 이름 바꾸기가 끝난다", async (ctx) => {
     if (!up) return ctx.skip();
     const save = holdOpen(async (c) => {

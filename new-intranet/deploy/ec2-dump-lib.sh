@@ -1,4 +1,4 @@
-# 옛 인트라넷 EC2에서 DB를 덤프하는 방법 한 곳(G4-16). 직접 실행하지 않는다.
+# 옛 인트라넷 EC2에서 DB를 덤프하는 방법 한 곳. 직접 실행하지 않는다.
 # 쓰는 곳: ec2-sync.sh(15분 자동 올리기), ec2-dump-upload.sh(처음 옮길 때), remote-dump.sh(PC에서 ssh로).
 # 세 곳에 이 파일 내용이 그대로 붙어 EC2로 간다(setup-sync.sh·prepare-ec2-upload.sh는 정해 둔 빈칸 자리에 넣고, dump-from-ec2.sh는 앞에 붙여 보낸다).
 # DB 비밀번호는 EC2의 CodeIgniter 설정(database.php)에서만 읽고 화면·파일에 남기지 않는다(임시 접속 파일은 600, 끝나면 지움).

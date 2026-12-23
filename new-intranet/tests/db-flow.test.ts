@@ -171,7 +171,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect((await paymentForLine(proNum, l2))?.num).toBe(payNum);
     expect((await getPayment(payNum))?.com_name).toBe("__t업체");
 
-    // X-01: 화면이 받을 곳을 고른 업체와 줄의 업체가 다르면(그사이 줄 업체가 바뀜) 새 페이먼트·고치기 모두 받지 않는다
+    // 화면이 받을 곳을 고른 업체와 줄의 업체가 다르면(그사이 줄 업체가 바뀜) 새 페이먼트·고치기 모두 받지 않는다
     const draftVer = verOf(await getPayment(payNum), PAYMENT_VER);
     const edit = { existing: await getPayment(payNum), proNum, lineNums: [l1, l2], writer: staff, leaderId: lead.neo_id, actor: staff,
       input: { pay_money: "230,000", tax: "부가세", pay_name: "", pay_phone: "", pay_date: "2026.11.25", pay_account: "", remark: "무대 설치" } };
@@ -186,7 +186,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     await expect(savePayment({ existing: undefined, proNum, lineNums: [l3], writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: "__t미등록업체",
       input: { pay_money: "1,000", tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: "x" } })).rejects.toThrow(/업체등록/);
     await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [l3]);
-    // 조정 줄(K1-05): 마이너스 실행가는 고르지 않아도, 플러스는 「조정」을 고르면 조정 줄로 저장된다. 페이먼트로 올리지 못하고 합계에는 들어간다
+    // 조정 줄: 마이너스 실행가는 고르지 않아도, 플러스는 「조정」을 고르면 조정 줄로 저장된다. 페이먼트로 올리지 못하고 합계에는 들어간다
     const lineSt = async (n: number) => (await one<{ s: string }>("SELECT pay_status s FROM QUOTATION_LINE WHERE num = ?", [n]))?.s;
     const la = await insertLine(proNum, { ...cat, price: 0, qty: 1, days: 1, execute: -30000, company: "__t업체", remark: "환불 받음" }, staff.neo_id, pool());
     const lb = await insertLine(proNum, { ...cat, price: 0, qty: 1, days: 1, execute: 20000, company: "__t업체", remark: "실행가 덜 적음", adjust: true }, staff.neo_id, pool());
@@ -221,7 +221,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     // 두 번 눌러도 요청은 한 번만 기록된다(두 번째는 거절)
     await expect(savePayment({ ...asked, existing: await getPayment(payNum), ver: verOf(await getPayment(payNum), PAYMENT_VER) })).rejects.toThrow(/이미 승인요청|고칠 수 없습니다/);
     expect((await getLines(proNum, [l1]))[0].pay_status).toBe(LINE_STATUS.requested);
-    // X-02: 결재자가 본 뒤 받을 계좌·공급가·세액·지급희망일 사유가 바뀌면 승인을 받지 않는다. 지문이 비어도 받지 않는다
+    // 결재자가 본 뒤 받을 계좌·공급가·세액·지급희망일 사유가 바뀌면 승인을 받지 않는다. 지문이 비어도 받지 않는다
     const seen0 = await seenOf(payNum);
     await savePaymentAccount(payNum, { bank: "신한은행", account: "999-888-7777", holder: "남" });
     expect(await seenOf(payNum)).not.toBe(seen0);
@@ -321,7 +321,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect(await setProjectFlag(proNum, "manager", staff)).toBe(false);
     // 앞 단계(팀장 승인)가 없으면 관리팀 승인은 들어가지 않는다
     expect(await setProjectFlag(proNum, "admin", admin, false, await proSeen())).toBe(false);
-    // X-07: 팀장이 화면을 연 뒤(아직 팀장 승인 전) 직원이 견적 줄을 고치면, 그 화면에서 누른 승인은 받지 않는다. 지문이 비어도 받지 않는다
+    // 팀장이 화면을 연 뒤(아직 팀장 승인 전) 직원이 견적 줄을 고치면, 그 화면에서 누른 승인은 받지 않는다. 지문이 비어도 받지 않는다
     const leaderSaw = await proSeen();
     await updateLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 160000, company: "__t업체", remark: "", adjust: false }, staff.neo_id);
     expect(await proSeen()).not.toBe(leaderSaw);

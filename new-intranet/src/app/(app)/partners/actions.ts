@@ -65,7 +65,7 @@ export async function savePartner(fd: FormData) {
       checkPhone(v.contact_hphone, "휴대폰", cur.contact_hphone);
       // 이름을 바꿔 다른 등록 업체와 같아질 때만 본다 (예전부터 이름이 같던 업체는 그대로 고칠 수 있게)
       if (v.company !== (cur.company ?? "").trim()) await checkSameName(v.company, acc, id);
-      // 업체·계좌·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다 (2026-12-17 다른 분야 I-02·I-03)
+      // 업체·계좌·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다
       const { moved, locked } = await updatePartner(id, str(fd, "_ver", 40), v, acc, async (c, r) =>
         audit(me, { kind: "partner", action: "수정", num: id, title: v.company, before: r.before, after: await getPartner(id, c), note: r.moved || r.locked ? `견적 줄 ${r.moved}건의 업체명도 함께 바꿈` + (r.locked ? `, 승인이 끝난 프로젝트의 줄 ${r.locked}건은 그대로 둠` : "") : undefined }, c));
       const lockedNote = locked ? ` 승인이 끝난 프로젝트의 줄 ${locked}건은 예전 업체명 그대로 두었습니다. 그 줄의 페이먼트를 올리려면 경영관리가 실행가·페이먼트 등록 화면에서 업체명을 고쳐야 합니다.` : "";
