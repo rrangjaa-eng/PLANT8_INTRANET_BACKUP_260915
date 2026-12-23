@@ -25,7 +25,7 @@ describe("requestAmounts", () => {
     expect(r).toEqual({ stale: true, changed: true, refill: true, supply: 800000, amount: undefined, pay: null });
   });
 
-  it("저장 글자는 서버 규칙으로 숫자로 읽어 넘긴다: 「원」「₩」·뒤 메모가 붙은 옛 글자도 읽는다 (K3-09)", () => {
+  it("저장 글자는 서버 규칙으로 숫자로 읽어 넘긴다: 「원」「₩」·뒤 메모가 붙은 옛 글자도 읽는다", () => {
     const old = { ...saved, sumExec: 1_000_000, expectedPay: 1_095_000 };
     expect(requestAmounts({ ...old, payMoney: "1,095,000원" }).pay).toBe(1_095_000);
     expect(requestAmounts({ ...old, payMoney: "₩1,095,000" }).pay).toBe(1_095_000);
@@ -54,7 +54,7 @@ describe("requestAmounts", () => {
     expect(requestAmounts({ ...saved, sumExec: 800000, expectedPay: 880000 })).toMatchObject({ refill: true, supply: 800000, pay: null });
   });
 
-  it("확정 값이 없는 옛 요청서는 금액이 달라도 줄이 「바뀜」인지는 모른다 (인쇄·화면 「실행가 바뀜」을 붙이지 않는다, 다른 분야 X-01)", () => {
+  it("확정 값이 없는 옛 요청서는 금액이 달라도 줄이 「바뀜」인지는 모른다 (인쇄·화면 「실행가 바뀜」을 붙이지 않는다)", () => {
     expect(requestAmounts({ ...saved, editable: false, sumExec: 800000, expectedPay: 880000 })).toMatchObject({ stale: true, changed: false, refill: false });
   });
 
@@ -64,7 +64,7 @@ describe("requestAmounts", () => {
   });
 });
 
-describe("payAmountProblem: 공급가 ± 세액 = 지급 금액 서버 확인 (2026-12-17 G1-06)", () => {
+describe("payAmountProblem: 공급가 ± 세액 = 지급 금액 서버 확인", () => {
   const vat = { name: "부가세", mode: "add", formula: "반올림(공급가 * 10%)" } as const;
   const sub = { name: "원천징수세액(당사자)", mode: "pay", formula: "공급가 * 0.967" } as const;
   const none = { name: "없음", mode: "none", formula: "" } as const;
@@ -80,16 +80,16 @@ describe("payAmountProblem: 공급가 ± 세액 = 지급 금액 서버 확인 (2
     expect(payAmountProblem(sub, 1000000, 33000, 1000000)).toContain("967,000원");
     expect(payAmountProblem(none, 500000, 0, 550000)).toContain("공급가(500,000원)");
   });
-  it("세액이 없는 구분은 세액도 0이어야 한다 (X-06: 예전엔 지급 금액만 봐서 세액 50,000원이 남은 채 저장됐다)", () => {
+  it("세액이 없는 구분은 세액도 0이어야 한다 (예전엔 지급 금액만 봐서 세액 50,000원이 남은 채 저장됐다)", () => {
     expect(payAmountProblem(none, 500000, 50000, 500000)).toContain("세액은 0원");
     expect(payAmountProblem(none, 500000, -1, 500000)).toContain("세액은 0원");
   });
-  it("세금 식을 읽을 수 없으면 계산하지 않고 막는다 (G6-03)", () => {
+  it("세금 식을 읽을 수 없으면 계산하지 않고 막는다", () => {
     expect(payAmountProblem({ name: "깨짐", mode: "add", formula: "공급가 *" }, 1000, 100, 1100)).toContain("읽을 수 없어");
   });
 });
 
-describe("세 금액의 관계는 한 곳에서 (G1-05)", () => {
+describe("세 금액의 관계는 한 곳에서", () => {
   it("지급 금액 = 공급가 ± 세액, 거꾸로 세액도 같은 방향으로 낸다", () => {
     expect(payOf("vat", 1_000_000, 100_000)).toBe(1_100_000);
     expect(payOf("withhold", 1_000_000, 33_000)).toBe(967_000);
@@ -100,7 +100,7 @@ describe("세 금액의 관계는 한 곳에서 (G1-05)", () => {
   });
 });
 
-describe("반려 메일의 금액·날짜 표기 (K3-16)", () => {
+describe("반려 메일의 금액·날짜 표기", () => {
   it("저장 글자 모양과 상관없이 화면과 같은 표기", async () => {
     const { rejectMail } = await import("@/lib/mail");
     const mail = (pay_money: string | null, pay_date: string | null) =>

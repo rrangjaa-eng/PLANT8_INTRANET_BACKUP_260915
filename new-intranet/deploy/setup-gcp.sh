@@ -4,13 +4,13 @@
 # (다시 올리면 새 인트라넷에서 입력한 자료가 사라지고 바꾼 비밀번호가 옛 것으로 돌아간다).
 # 앱만 다시 올릴 때는 --deploy-only, 예전 인트라넷 자료로 다시 바꿀 때는 전환(시스템 설정 > 자료 가져오기·전환, 또는 deploy/cutover.sh).
 # 이미 돌고 있는 DB를 덤프로 다시 덮는 길은 전환 하나뿐이다: 전환은 백업·지문 확인·시험 자료 정리·계좌·비밀번호·구버전 자료를 모두 다룬다.
-# (예전의 REIMPORT=1 다시 올리기는 이 정리를 건너뛰어 없앴다. 재점검 R-03, 사용자 결정 12-17)
+# (예전의 REIMPORT=1 다시 올리기는 이 정리를 건너뛰어 없앴다. , 사용자 결정 12-17)
 #
 #   bash deploy/setup-gcp.sh <PROJECT_ID>                          EC2에서 바로 올린 최신 덤프 사용(prepare-ec2-upload.sh)
 #   bash deploy/setup-gcp.sh <PROJECT_ID> <덤프.sql.gz> <지문.txt>  내려받은 파일이나 gs:// 경로 사용
 #   bash deploy/setup-gcp.sh <PROJECT_ID> --deploy-only            DB는 그대로 두고 권한·배포(7~8단계)만 다시
 #
-# 지역·이름 등은 deploy/config.env 한 곳(G4-15). 바꿀 수 있는 값(환경 변수): TIER(처음 만들 때 DB 크기, 기본 db-g1-small)
+# 지역·이름 등은 deploy/config.env 한 곳. 바꿀 수 있는 값(환경 변수): TIER(처음 만들 때 DB 크기, 기본 db-g1-small)
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"; DUMP="${2:-}"; FP="${3:-}"
 DEPLOY_ONLY=0
@@ -89,7 +89,7 @@ gexists gcloud storage buckets describe "$BUCKET" \
   || gcloud storage buckets create "$BUCKET" --location="$REGION" --uniform-bucket-level-access
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
 gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
-# 덤프는 그대로 실행하지 않고 걸러서(scripts/dumpGuard.ts, 가져오기 작업과 같은 규칙) 올린 것만 가져온다(다른 분야 S-01)
+# 덤프는 그대로 실행하지 않고 걸러서(scripts/dumpGuard.ts, 가져오기 작업과 같은 규칙) 올린 것만 가져온다
 (cd "$APP_DIR" && { [ -d node_modules ] || npm ci --no-audit --no-fund; })
 LOCAL_DUMP=/tmp/source-dump.sql.gz
 if [[ "$DUMP" == gs://* ]]; then gcloud storage cp "$DUMP" "$LOCAL_DUMP" >/dev/null; else cp "$DUMP" "$LOCAL_DUMP"; fi

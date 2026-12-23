@@ -40,7 +40,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const [years, counts, mailLog, renameOpen] = await Promise.all([
     projectYears(thisYear),
     memberCountBySubteam(),
-    // 읽지 못하면 「보낸 메일 없음」과 구분해 화면에 알린다(빈 목록으로 보이지 않게, 2026-12-17 G6-05)
+    // 읽지 못하면 「보낸 메일 없음」과 구분해 화면에 알린다(빈 목록으로 보이지 않게)
     recentMailLog(8).catch((e): null => {
       console.error("[settings] 메일 기록을 읽지 못함", e);
       return null;

@@ -23,7 +23,7 @@ const ceo = m({ neo_id: "boss", neo_team: "경영관리", neo_subteam: "대표",
 const flags = (s: string, writeid = "staff") => ({ writeid, confirm_manager: s[0], confirm_kuckjang: s[1], confirm_admin: s[2], confirm_ceo: s[3] });
 const none = { lines: 0, payments: 0, cards: 0, ledger: 0 };
 
-describe("계산서 (G1-07 · G2-01 · G6-04)", () => {
+describe("계산서", () => {
   it("빈 계산서의 여러 옛 모양은 모두 없음", () => {
     for (const [money, date] of [[null, null], ["", ""], ["[]", "[]"], ['[""]', '[""]'], ['["",""]', '["",""]']]) {
       expect(invoiceItems({ invoice_money: money, invoice_date: date, invoice_price: 0 })).toEqual([]);
@@ -60,7 +60,7 @@ describe("계산서 (G1-07 · G2-01 · G6-04)", () => {
   });
 });
 
-describe("이월 규칙 (G4-09)", () => {
+describe("이월 규칙", () => {
   it("이월은 CARRY_FROM 해부터", () => {
     expect(carryAllowed(CARRY_FROM)).toBe(true);
     expect(carryAllowed(CARRY_FROM - 1)).toBe(false);
@@ -80,7 +80,7 @@ describe("이월 규칙 (G4-09)", () => {
   });
 });
 
-describe("견적 줄 상태 (G1-12·G2-04)", () => {
+describe("견적 줄 상태", () => {
   it("빈 값·옛 '페이먼트'는 페이먼트등록", () => {
     for (const s of [null, "", " ", "페이먼트", "페이먼트등록"]) expect(lineStatusOf({ quo_execute: 0, pay_status: s })).toBe(LINE_STATUS.registered);
     expect(lineStatusOf({ quo_execute: 0, pay_status: " 대표승인 " })).toBe("대표승인");
@@ -92,7 +92,7 @@ describe("견적 줄 상태 (G1-12·G2-04)", () => {
     expect(isCardLine({ quo_execute: 0, pay_status: "", card_num: null })).toBe(false);
     expect(isCardLine({ quo_execute: 0, pay_status: "" })).toBe(false);
   });
-  it("조정 줄 (K1-05): 「조정」으로 저장했거나 아직 안 올린 줄의 실행가가 마이너스. 묶인 줄·법카 줄은 실행가와 상관없이 그 상태", () => {
+  it("조정 줄: 「조정」으로 저장했거나 아직 안 올린 줄의 실행가가 마이너스. 묶인 줄·법카 줄은 실행가와 상관없이 그 상태", () => {
     expect(lineStatusOf({ quo_execute: -1000, pay_status: "" })).toBe(LINE_STATUS.adjust);
     expect(lineStatusOf({ quo_execute: 1000, pay_status: "조정" })).toBe(LINE_STATUS.adjust);
     expect(lineStatusOf({ quo_execute: -1000, pay_status: "임시저장" })).toBe("임시저장");
@@ -105,13 +105,13 @@ describe("견적 줄 상태 (G1-12·G2-04)", () => {
     expect(isOpenLine({ quo_execute: 0, pay_status: "임시저장" })).toBe(false);
   });
   it("SQL 짝은 같은 값을 본다", () => {
-    // lineOpenSql 은 lineStatusSql 위에 선다. 값 비교는 root-cause-a 의 DB 짝 시험(K1-05)
+    // lineOpenSql 은 lineStatusSql 위에 선다. 값 비교는 root-cause-a 의 DB 짝 시험
     expect(lineOpenSql("l.")).toContain("l.card_num IS NULL");
     expect(cardLineSql()).toBe("(card_num IS NOT NULL OR TRIM(COALESCE(pay_status, '')) = '법카사용')");
   });
 });
 
-describe("프로젝트 삭제 (G4-10): 화면 단추와 서버가 같은 함수", () => {
+describe("프로젝트 삭제: 화면 단추와 서버가 같은 함수", () => {
   it("등록한 사람이 승인요청 전에 지운다. 다른 사람·승인요청 뒤는 못 지운다", () => {
     expect(projectDeleteBlock(staff, flags("NNNN"), none)).toBeNull();
     expect(projectDeleteBlock(other, flags("NNNN"), none)).toMatch(/권한/);
@@ -134,7 +134,7 @@ describe("프로젝트 삭제 (G4-10): 화면 단추와 서버가 같은 함수"
   });
 });
 
-describe("저장된 금액 읽기 (G2-06): toInt·won·sqlMoney 같은 규칙", () => {
+describe("저장된 금액 읽기: toInt·won·sqlMoney 같은 규칙", () => {
   it("처음 나오는 숫자 덩어리만", () => {
     expect(toInt("22,629,017(카결 28,999,000)")).toBe(22_629_017);
     expect(won("22,629,017(카결 28,999,000)")).toBe("22,629,017");
@@ -153,7 +153,7 @@ describe("저장된 금액 읽기 (G2-06): toInt·won·sqlMoney 같은 규칙", 
   });
 });
 
-describe("날짜 범위·행사일 (G1-11)", () => {
+describe("날짜 범위·행사일", () => {
   it("화면 날짜 칸 범위와 년도 범위가 같다", () => {
     expect(DATE_RANGE).toEqual({ min: `${YEAR_MIN}-01-01`, max: `${YEAR_MAX}-12-31` });
     expect(yearInRange(YEAR_MIN)).toBe(true);
@@ -170,7 +170,7 @@ describe("날짜 범위·행사일 (G1-11)", () => {
   });
 });
 
-describe("비용 분류 고정 번호 (G3-04)", () => {
+describe("비용 분류 고정 번호", () => {
   it("기타·미선택 소분류는 자유 입력, 고정 분류는 지우지 못한다", () => {
     expect(isFreeCate2(0)).toBe(true);
     expect(isFreeCate2(CATE2_ETC)).toBe(true);
@@ -182,7 +182,7 @@ describe("비용 분류 고정 번호 (G3-04)", () => {
   });
 });
 
-describe("프로젝트 번호 떼기 (G3-02): 가져오기 SQL과 같은 규칙", () => {
+describe("프로젝트 번호 떼기: 가져오기 SQL과 같은 규칙", () => {
   it("다섯 자리 번호와 아무 번호 떼기", () => {
     expect(fiveCode("[26001] 행사")).toBe("26001");
     expect(fiveCode("[123] 행사")).toBe("");
@@ -192,7 +192,7 @@ describe("프로젝트 번호 떼기 (G3-02): 가져오기 SQL과 같은 규칙"
   });
 });
 
-describe("짧은 이름 설정 (G3-05)", () => {
+describe("짧은 이름 설정", () => {
   it("없거나 빈칸이면 P8, 적은 값은 그대로", () => {
     expect(DEFAULTS.siteShort).toBe("P8");
     expect(parseSettings({}).siteShort).toBe("P8");

@@ -1,7 +1,7 @@
 /**
- * 휴대폰 화면의 키보드·화면 읽기 (2026-12-17 다른 분야 A-02·A-03).
- *   A-02: 「검색 조건」 접기는 진짜 단추(button)이고 펼침 상태(aria-expanded)와 접히는 곳(aria-controls)을 알린다.
- *   A-03: 아래 메뉴 「전체」 창은 브라우저 기본 대화창(dialog + showModal)이다: 초점이 창 안으로 가고 뒤 화면이 막힌다.
+ * 휴대폰 화면의 키보드·화면 읽기.
+ *   「검색 조건」 접기는 진짜 단추(button)이고 펼침 상태(aria-expanded)와 접히는 곳(aria-controls)을 알린다.
+ *   아래 메뉴 「전체」 창은 브라우저 기본 대화창(dialog + showModal)이다: 초점이 창 안으로 가고 뒤 화면이 막힌다.
  * 숨긴 체크 상자로 여닫거나 div 로 창을 흉내 내는 꼴이 다시 생기지 않게 화면 코드 전체도 본다.
  */
 import fs from "node:fs";
@@ -16,7 +16,7 @@ const walk = (d: string): string[] =>
   fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.tsx$/.test(e.name) ? [path.join(d, e.name)] : []));
 const files = walk(SRC).map((f) => ({ f: path.relative(SRC, f), s: fs.readFileSync(f, "utf8") }));
 
-describe("검색 조건 접기 (다른 분야 A-02)", () => {
+describe("검색 조건 접기", () => {
   it("진짜 단추이고 펼침 상태와 접히는 곳을 알린다", () => {
     const html = renderToStaticMarkup(createElement(FilterFold, { on: true, children: createElement("form", { className: "filters" }) }));
     const btn = /<button[^>]*class="ff-btn btn"[^>]*>/.exec(html)?.[0] ?? "";
@@ -31,7 +31,7 @@ describe("검색 조건 접기 (다른 분야 A-02)", () => {
   });
 });
 
-describe("아래 메뉴 「전체」 창 (다른 분야 A-03)", () => {
+describe("아래 메뉴 「전체」 창", () => {
   it("dialog 를 showModal 로 연다", () => {
     const tab = files.find((x) => x.f.endsWith("TabBar.tsx"))!.s;
     expect(tab).toMatch(/<dialog[^>]*className="tab-sheet"/);

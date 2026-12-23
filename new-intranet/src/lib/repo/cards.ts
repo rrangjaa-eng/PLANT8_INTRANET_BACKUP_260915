@@ -89,7 +89,7 @@ function where(f: CardFilter, me: Member) {
   }
   // 년도 칸: 사용일의 해. 날짜 기준을 「등록일」로 두어도 년도는 사용일로 본다
   if (f.year && /^\d{4}$/.test(f.year)) (w.push(`${yearOfDateSql("A.used_date")} = ?`), p.push(Number(f.year)));
-  // 팀은 권한과 같은 식으로 견준다(K3-18: 「 기획1팀」·옛 「경영관리」로 적힌 내역도 고른 팀으로 나온다). 고르는 목록도 같은 식
+  // 팀은 권한과 같은 식으로 견준다(「 기획1팀」·옛 「경영관리」로 적힌 내역도 고른 팀으로 나온다). 고르는 목록도 같은 식
   if (f.team) {
     const t = subteamIsSql("A.neo_subteam", f.team);
     (w.push(t.sql), p.push(...t.params));
@@ -110,7 +110,7 @@ function where(f: CardFilter, me: Member) {
 
 /**
  * 사용 내역 지문에 쓰는 칸. updateCardUse 가 저장하는 칸은 모두 여기 있어야 한다.
- * 빠진 것은 저장할 때 다른 칸에서 다시 만드는 칸뿐이다(tests/fresh.test.ts DERIVED). 예전엔 팀·대분류 이름이 빠져 있었다 (2026-12-17 다른 분야 I-01)
+ * 빠진 것은 저장할 때 다른 칸에서 다시 만드는 칸뿐이다(tests/fresh.test.ts DERIVED). 예전엔 팀·대분류 이름이 빠져 있었다
  */
 export const CARD_VER = ["cate1_num", "cate2_num", "cate1_name", "cate2_name", "card_gbn", "gubun", "neo_subteam", "event_num", "used_name", "used_date", "used_reason", "used_remark", "used_money"];
 
@@ -179,8 +179,8 @@ const NO_CATE = { cate1_name: "", cate2_name: "", cate1_align: null, cate2_align
 /**
  * 카드 사용이 붙는(붙어 있던) 프로젝트 행을 잠그고, 그사이 관리팀·대표 승인이 났으면 멈춘다 (
  * 화면에서 확인한 뒤 저장 전에 승인이 나면 승인 끝난 프로젝트의 실행가가 바뀌었다). 번호 순서로 잠가 교착을 피한다.
- * 잠그는 차례(decisions.md 「잠그는 차례」, 다른 분야 I-09): 프로젝트 → 견적 줄 → 페이먼트 → 법인카드 사용. 고치기·지우기는 카드 행을
- * 프로젝트보다 먼저 잠그면 프로젝트를 먼저 잡는 승인·프로젝트 저장과 서로 기다리다 멈췄다(다른 분야 I-09).
+ * 잠그는 차례(decisions.md 「잠그는 차례」): 프로젝트 → 견적 줄 → 페이먼트 → 법인카드 사용. 고치기·지우기는 카드 행을
+ * 프로젝트보다 먼저 잠그면 프로젝트를 먼저 잡는 승인·프로젝트 저장과 서로 기다리다 멈췄다.
  * 그래서 프로젝트를 다 잠근 뒤에 lockCard 로 카드 행을 잠그고, 그 행이 처음 본 행사에 그대로 붙어 있는지 다시 본다.
  */
 async function lockCardProjects<T extends CardOwnerRow & { event_num: number | null }>(

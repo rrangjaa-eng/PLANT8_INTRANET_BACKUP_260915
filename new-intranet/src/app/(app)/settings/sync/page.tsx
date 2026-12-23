@@ -3,13 +3,13 @@ import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { showStamp } from "@/lib/dates";
 import { RENUMBER_FROM_YY } from "@/lib/projectCode";
-import { AFTER_CUTOVER_DAYS, cutoverRef, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, recentSyncLog, syncHealth } from "@/lib/cutover";
+import { AFTER_CUTOVER_DAYS, cutoverRef, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputOpen, recentSyncLog, syncHealth } from "@/lib/cutover";
 import { dumpWhen, sourceSilent } from "@/lib/syncDump";
 import { legacyLabel } from "@/lib/legacyTables";
 import type { CutoverReport, Totals } from "@/lib/afterCutover";
 import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
-import { cancelCutoverAction, requestCutoverAction } from "./actions";
+import { ackOldInputAction, cancelCutoverAction, requestCutoverAction } from "./actions";
 import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
@@ -41,13 +41,13 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
   const pending = cut?.status === "requested" || cut?.status === "running";
   const done = cut?.status === "done";
   const wipes = done || pending ? [] : await cutoverWipeCounts();
-  // 전환은 이 화면에 보인 자료 그대로 한다(G5-02). 보통은 반영된 자료(새 자료가 반영 전이면 예약을 받지 않음),
+  // 전환은 이 화면에 보인 자료 그대로 한다. 보통은 반영된 자료(새 자료가 반영 전이면 예약을 받지 않음),
   // 멈춤에서 다시 예약할 때는 버킷의 가장 새 자료다(cutoverRef 한 곳에서 정한다)
   const shown = state?.imported_ref ?? null;
   const broken = cut?.status === "broken";
   const target = cutoverRef(cut?.status, state);
   const pick = "ref" in target ? target.ref : null;
-  // 예전 서버가 평일 하루 넘게 자료를 보내지 않음(다른 분야 O-02). 전환 뒤에는 오지 않는 것이 정상이라 보지 않는다
+  // 예전 서버가 평일 하루 넘게 자료를 보내지 않음. 전환 뒤에는 오지 않는 것이 정상이라 보지 않는다
   const silent = done ? null : sourceSilent(state?.pending_ref ?? state?.imported_ref);
   const days = daysSinceCutover(cut);
   const report = done ? readReport(cut?.report ?? null) : null;
@@ -75,12 +75,23 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
           </p>
         )}
         {done && !cut?.closed_at && (
-          <p>
+          <div className="old-input">
             {state?.old_input_ref ? (
               <>
-                <span className="chip bad">예전 인트라넷 입력 있음</span> 전환 뒤 예전 인트라넷에 입력이 있었습니다({dumpWhen(state.old_input_ref)} 자료): <b>{state.old_input_note}</b>.
+                {oldInputOpen(state)
+                  ? <span className="chip bad">예전 인트라넷 입력 있음</span>
+                  : <span className="chip warn">확인함</span>} 전환 뒤 예전 인트라넷에 입력이 있었습니다({dumpWhen(state.old_input_ref)} 자료): <b>{state.old_input_note}</b>.
                 이 내용은 이 시스템에 들어오지 않았습니다. <Link href="/settings/sync/after-cutover#old">무엇이 들어왔는지 보기</Link>
                 <br /><small className="muted">입력한 직원에게 이 시스템에 다시 입력하게 하고, 예전 인트라넷은 쓰지 않도록 알려 주세요.</small>
+                {oldInputOpen(state) ? (
+                  <ActionForm action={ackOldInputAction}>
+                    <input type="hidden" name="note" value={state.old_input_note ?? ""} />
+                    <button className="btn">확인함</button>{" "}
+                    <small className="muted">다시 입력하게 했으면 누릅니다. 확인하지 않은 경고가 있으면 {AFTER_CUTOVER_DAYS}일 뒤 정리가 멈춥니다. 그 뒤 새 입력이 들어오면 경고가 다시 보입니다.</small>
+                  </ActionForm>
+                ) : (
+                  <><br /><small className="muted">{state.old_input_ack_by}이(가) {state.old_input_ack_at ? showStamp(state.old_input_ack_at) : ""}에 확인함으로 적었습니다.</small></>
+                )}
               </>
             ) : (
               <><span className="chip yes">예전 인트라넷 입력 없음</span> 전환 뒤 예전 인트라넷에 들어온 입력이 없습니다.</>
@@ -89,7 +100,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             <br />
             <Link href="/settings/sync/after-cutover">전환 뒤 바뀐 것 보기·엑셀</Link>
             {days !== null && <small className="muted"> · 전환한 지 {days}일. {AFTER_CUTOVER_DAYS}일이 지나면 개발 담당이 정리합니다(그때 전환 직후 사진과 예전 인트라넷 자료 사본을 지웁니다).</small>}
-          </p>
+          </div>
         )}
         {!done && (
           <p>

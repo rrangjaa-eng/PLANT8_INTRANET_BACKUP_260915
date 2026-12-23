@@ -17,7 +17,7 @@ import { pageHeld, UNSAVED_ATTR, UNSAVED_EVENT, UNSAVED_RECHECK } from "@/lib/un
  *  5) 뒤로·앞으로 가서 나온 화면의 검색 칸은 그 화면 주소의 조건으로 되돌린다.
  * 저장을 눌렀다고 적던 내용 표시를 바로 지우지 않는다. 저장이 끝나 오류 안내 없이 돌아왔을 때(SENT) 지운다.
  * 오류로 돌아오면 적은 내용은 아직 저장되지 않았으므로 계속 묻고, FormKeeper 가 되살려 채운 폼(REFILLED)도 적던 중으로 센다.
- *  6) 적던 폼이 있거나 서버가 다시 채워 보낸 화면(UnsavedPage)이면 <html> 에 「저장 전」 표시를 달아 인쇄를 막는다 (lib/unsaved, 다른 분야 X-01).
+ *  6) 적던 폼이 있거나 서버가 다시 채워 보낸 화면(UnsavedPage)이면 <html> 에 「저장 전」 표시를 달아 인쇄를 막는다 (lib/unsaved).
  */
 const LEAVE = "저장하지 않은 입력이 있습니다. 이 화면을 떠나면 적은 내용이 사라집니다. 떠날까요?";
 const TEXT_SKIP = new Set(["hidden", "submit", "button", "reset", "checkbox", "radio", "file", "image"]);

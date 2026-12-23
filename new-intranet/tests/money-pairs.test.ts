@@ -1,5 +1,5 @@
 /**
- * 돈·해 계산의 JS 판과 SQL 판이 같은 답을 내는지 (2026-12-17 공통 코드 빈틈 K3-13, K3-14, K3-15, K6-02).
+ * 돈·해 계산의 JS 판과 SQL 판이 같은 답을 내는지 (2026-12-17 공통 코드 빈틈).
  * 앞쪽은 DB 없이 미리보기·서버 계산이 같은지, 뒤쪽은 로컬 DB(옛 덤프를 올린 MySQL 8)의 모든 자료와 끝값으로 두 판을 견준다.
  * DB에 닿지 않으면 DB 시험은 건너뛴다. 만든 자료는 끝에 지운다.
  */
@@ -13,7 +13,7 @@ import { yearOfDate, yearOfDateSql } from "@/lib/dates";
 import { copyProject, getProject } from "@/lib/repo/projects";
 import { intOf } from "@/lib/form";
 
-describe("줄 금액: 미리보기와 서버가 같은 계산 (K3-13)", () => {
+describe("줄 금액: 미리보기와 서버가 같은 계산", () => {
   // 서버(lineActions.amounts)는 countInput 으로 빈칸을 1로 읽은 뒤 intOf 로 검사하고 lineAmounts 로 계산한다
   const server = (price: string, qty: string, days: string) =>
     lineAmounts({ price: intOf(price, "단가"), qty: intOf(countInput(qty) as string, "수량"), days: intOf(countInput(days) as string, "일수") });
@@ -48,7 +48,7 @@ afterAll(async () => {
 });
 
 describe("JS·SQL 짝 (로컬 DB)", () => {
-  it("견적·실행 합계: lineTotals = lineSumSql (DB의 모든 프로젝트, K3-14)", async (ctx) => {
+  it("견적·실행 합계: lineTotals = lineSumSql (DB의 모든 프로젝트)", async (ctx) => {
     if (!up) return ctx.skip();
     const sums = await rows<{ pro_num: number; e: string; x: string }>(
       `SELECT pro_num, ${lineSumSql("quo_expect")} e, ${lineSumSql("quo_execute")} x FROM QUOTATION_LINE GROUP BY pro_num`);
@@ -84,7 +84,7 @@ describe("JS·SQL 짝 (로컬 DB)", () => {
     expect([Number(line?.quo_expect), Number(line?.quo_benefit)]).toEqual([200000, 150000]);
   });
 
-  it("날짜의 해: yearOfDateSql = yearOfDate (끝값·모양별, K3-15)", async (ctx) => {
+  it("날짜의 해: yearOfDateSql = yearOfDate (끝값·모양별)", async (ctx) => {
     if (!up) return ctx.skip();
     const cases = ["2026-12-01", "2026.1.5", " 2026/01/05", "\t2026.01.05", "1985-03-01", "1989.12.31", "1990.01.01", "1999-07-01", "2100-12-31", "2101-01-01",
       "0000-00-00 00:00:00", "2026-12-01 10:00:00", "12월 말", "", "2026", "20261201"];

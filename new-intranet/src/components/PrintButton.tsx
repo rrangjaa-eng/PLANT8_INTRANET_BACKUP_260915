@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { holdPage, PRINT_BLOCKED, UNSAVED_ATTR, UNSAVED_EVENT } from "@/lib/unsaved";
 
-/** 인쇄 단추. 저장하지 않은 고침이 있으면 「저장 뒤 인쇄」로 막힌다(lib/unsaved, 다른 분야 X-01) */
+/** 인쇄 단추. 저장하지 않은 고침이 있으면 「저장 뒤 인쇄」로 막힌다(lib/unsaved) */
 export function PrintButton({ label = "인쇄" }: { label?: string }) {
   const [blocked, setBlocked] = useState(false);
   useEffect(() => {

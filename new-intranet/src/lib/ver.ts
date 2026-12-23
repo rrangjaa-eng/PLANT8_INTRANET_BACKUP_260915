@@ -13,7 +13,7 @@ export function verOf(row: object | null | undefined, keys: string[]): string {
 
 /**
  * 화면이 보낸 지문이 지금 내용과 같은가. 지문이 비어 있으면(화면이 보내지 않음) 같다고 보지 않는다:
- * 예전엔 빈 지문이면 비교를 건너뛰어, 지문 칸이 빠진 화면·요청은 남이 고친 내용을 말없이 덮거나 승인했다 (2026-12-17 X-02).
+ * 예전엔 빈 지문이면 비교를 건너뛰어, 지문 칸이 빠진 화면·요청은 남이 고친 내용을 말없이 덮거나 승인했다.
  * 저장·승인 지문 비교는 모두 이 함수를 쓴다.
  */
 export const sameVer = (sent: string, now: string) => sent !== "" && sent === now;

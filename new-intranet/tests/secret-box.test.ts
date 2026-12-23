@@ -1,5 +1,5 @@
 /**
- * 메일 비밀번호 암호 저장 (src/lib/secretBox.ts · settings.ts, 2026-12-17 사용자 결정 · 다른 분야 S-05).
+ * 메일 비밀번호 암호 저장 (src/lib/secretBox.ts · settings.ts, 2026-12-17 사용자 결정).
  *   - 표에는 「enc1:」 암호로만 남고, 화면·메일은 푼 값을 쓴다
  *   - 규칙 전 평문은 sealStoredSecrets 가 암호로 바꾼다
  *   - SESSION_SECRET 이 바뀌면 예전 값은 「없음」(다시 입력)
@@ -55,9 +55,9 @@ describe("암호 상자", () => {
   });
 });
 
-describe("설정 저장·읽기 (S-05)", () => {
-  it("설정 저장은 표에 암호로 남기고, 읽으면 푼 값이다", async () => {
-    if (!up) return;
+describe("설정 저장·읽기", () => {
+  it("설정 저장은 표에 암호로 남기고, 읽으면 푼 값이다", async (ctx) => {
+    if (!up) return ctx.skip();
     process.env.SESSION_SECRET = KEY_A;
     await exec("DELETE FROM app_setting WHERE k = 'smtpPass'");
     forgetSettings();
@@ -70,8 +70,8 @@ describe("설정 저장·읽기 (S-05)", () => {
     expect(await saveSettings({ smtpPass: "pw-시험" }, ME, undefined, null)).toEqual([]);
   });
 
-  it("규칙 전 평문은 켤 때 암호로 바꾸고, 두 번째는 할 일이 없다", async () => {
-    if (!up) return;
+  it("규칙 전 평문은 켤 때 암호로 바꾸고, 두 번째는 할 일이 없다", async (ctx) => {
+    if (!up) return ctx.skip();
     process.env.SESSION_SECRET = KEY_A;
     await exec("DELETE FROM app_setting WHERE k = 'smtpPass'");
     await exec("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES ('smtpPass', 'old-plain', ?, NULL)", [nowKst()]);
@@ -82,8 +82,8 @@ describe("설정 저장·읽기 (S-05)", () => {
     expect(await sealStoredSecrets()).toBe(0);
   });
 
-  it("세션 비밀값이 바뀌면 메일 비밀번호는 「없음」으로 보인다(다시 입력)", async () => {
-    if (!up) return;
+  it("세션 비밀값이 바뀌면 메일 비밀번호는 「없음」으로 보인다(다시 입력)", async (ctx) => {
+    if (!up) return ctx.skip();
     process.env.SESSION_SECRET = KEY_B;
     expect((await readSettingsNow()).smtpPass).toBe("");
     process.env.SESSION_SECRET = KEY_A;

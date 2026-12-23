@@ -30,7 +30,7 @@ export function LineCates({ cate1, cate2, children }: { cate1: C1[]; cate2: C2[]
 type Vals = { c1: number; t1: string; t2: string; price: string; qty: string; days: string; exe: string; company: string; remark: string; adj: boolean };
 
 /**
- * 비고 칸과 「조정」 고르기 (K1-05 조정 줄: 지급 없이 합계만 바로잡는 줄). 기존 줄 표(LineCells)와 새 줄(NewLineRows)이 함께 쓴다.
+ * 비고 칸과 「조정」 고르기 (조정 줄: 지급 없이 합계만 바로잡는 줄). 기존 줄 표(LineCells)와 새 줄(NewLineRows)이 함께 쓴다.
  * 실행가가 마이너스면 고르지 않아도 조정 줄이라 칸이 켜진 채 잠긴다. 조정 줄은 비고에 사유를 꼭 적는다(서버 rules.adjustReasonProblem 이 막는다).
  * 숨은 칸(prefix_adjust)이 "Y"/"" 를 늘 보내 「일괄 저장」에서 줄마다 하나씩 짝이 맞는다.
  */

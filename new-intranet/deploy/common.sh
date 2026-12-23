@@ -1,4 +1,4 @@
-# deploy/*.sh와 GitHub 자동 배포가 함께 쓰는 값·배포 명령(G4-15). 직접 실행하지 않고 `. deploy/common.sh`로 읽는다.
+# deploy/*.sh와 GitHub 자동 배포가 함께 쓰는 값·배포 명령. 직접 실행하지 않고 `. deploy/common.sh`로 읽는다.
 # 값은 deploy/config.env 한 곳에 있다. 스크립트에 넘긴 PROJECT_ID가 설정과 다르면 멈춘다(다른 프로젝트에 반쯤 배포되지 않게).
 _COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _cfg() { sed -n "s/^$1=\\([^[:space:]]*\\)\$/\\1/p" "$_COMMON_DIR/config.env"; }
@@ -35,7 +35,7 @@ deploy_job() {
     --service-account="$JOB_SA" --max-retries=0 --task-timeout=60m --memory=512Mi --quiet "$@"
 }
 
-# 있는가 묻기(X-13): `gcloud ... describe` 를 돌려 있으면 0, 정말 없으면(NOT_FOUND) 1을 돌려준다.
+# 있는가 묻기: `gcloud ... describe` 를 돌려 있으면 0, 정말 없으면(NOT_FOUND) 1을 돌려준다.
 # 권한·네트워크처럼 조회 자체가 실패하면 「없음」으로 넘겨짚지 않고 멈춘다(없다고 보고 새로 만들면 토큰이 바뀌거나 운영 DB를 덮는다).
 #   예) if gexists gcloud secrets describe intranet-sync-upload-token; then ...
 # 자동 배포(.github/workflows/deploy-intranet.yml)의 작업 조회도 같은 규칙이다.

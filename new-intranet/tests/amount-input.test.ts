@@ -1,5 +1,5 @@
 /**
- * 금액 칸 하나로 (2026-12-17 다른 분야 A-01): 커서가 제자리에 남는가, 다른 화면이 금액 칸을 따로 만들지 않는가.
+ * 금액 칸 하나로: 커서가 제자리에 남는가, 다른 화면이 금액 칸을 따로 만들지 않는가.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -54,7 +54,7 @@ const tsx = (dir: string): string[] =>
     return e.isDirectory() ? tsx(p) : e.name.endsWith(".tsx") ? [p] : [];
   });
 
-describe("금액 칸은 AmountInput 하나 (다른 분야 A-01)", () => {
+describe("금액 칸은 AmountInput 하나", () => {
   const files = tsx(path.join(ROOT, "src")).filter((f) => !f.endsWith(path.join("components", "AmountInput.tsx")));
   it("다른 화면 코드가 입력 중에 쉼표를 다시 넣지 않는다(커서가 튀던 4벌)", () => {
     for (const f of files) {

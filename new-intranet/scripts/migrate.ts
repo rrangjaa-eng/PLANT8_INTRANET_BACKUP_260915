@@ -4,7 +4,7 @@
  *   npm run db:migrate -- --rehash-all       옛 DB를 다시 가져온 뒤: 평문이 남은 모든 직원의 해시를 새로 만든다
  *   npm run db:migrate -- --after-import     덤프를 통째로 올린 뒤(deploy/setup-gcp.sh): 빈 날짜(0000-00-00)를 NULL로 (scripts/syncMerge.ts zeroDatesToNull)
  * 평문 비밀번호 칸은 전환(scripts/sync-job.ts cutoverBody)이 한 번 비운다. 병행 기간에 손으로 비우면 15분 가져오기가 다시 채우고,
- * 전환이 「예전 인트라넷에서 바꾼 비밀번호」를 알아보는 지문도 어긋나 여기서는 비우지 않는다(2026-12-17 다른 분야 C-08).
+ * 전환이 「예전 인트라넷에서 바꾼 비밀번호」를 알아보는 지문도 어긋나 여기서는 비우지 않는다.
  * 비밀번호 값 자체는 바뀌지 않는다(같은 비밀번호로 로그인).
  */
 import { pool } from "../src/lib/db";

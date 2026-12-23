@@ -73,7 +73,7 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   // 년도 "전체"는 all (주소에 년도가 없으면 올해로 보므로 빈 값과 구분한다)
   // 이월된 프로젝트는 이월된 해의 목록·합계에 나온다
   if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`${yearSql(a)} = ?`), p.push(f.gyear));
-  // 국·팀: 권한과 같은 식으로 견준다(K3-18·K2-02: 국은 팀에서 계산, 옛 「경영관리」·앞 빈칸 붙은 팀도 같은 팀)
+  // 국·팀: 권한과 같은 식으로 견준다(국은 팀에서 계산, 옛 「경영관리」·앞 빈칸 붙은 팀도 같은 팀)
   for (const x of [f.team ? deptIsSql(`${a}subteam`, f.team) : null, f.subteam ? subteamIsSql(`${a}subteam`, f.subteam) : null])
     if (x) (w.push(x.sql), p.push(...x.params));
   // 클라이언트: 프로젝트에 적힌 이름·코드, 그리고 「클라이언트 등록」의 지금 이름으로도 찾는다.
@@ -94,7 +94,7 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   // 환불로 합이 음수인 것도 발행한 것이다
   if (f.invoice === "발행") w.push(`${invoiceTotalSql(a)} <> 0`);
   else if (f.invoice === "미발행") w.push(`${invoiceTotalSql(a)} = 0`);
-  // 승인 구분·결재 대기·「팀장 없음」은 rules.ts 의 차례 규칙(projectWaits) 하나로 본다 (K3-03)
+  // 승인 구분·결재 대기·「팀장 없음」은 rules.ts 의 차례 규칙(projectWaits) 하나로 본다
   if (f.confirm === "K" || f.confirm === "A" || f.confirm === "Y") w.push(projectNotYetSql(f.confirm, a));
   const waits = projectWaitsSql(a);
   const leaderNow = leaderIdSql(`${a}subteam`);
@@ -197,7 +197,7 @@ export async function projectTotals(f: ProjectFilter, m: Member, adminOnly: bool
 }
 
 /**
- * 프로젝트 저장(updateProject)이 바꾸는 칸 전부 — 한 목록 (2026-12-17 K2-03).
+ * 프로젝트 저장(updateProject)이 바꾸는 칸 전부 — 한 목록.
  * 지문(PROJECT_VER·PROJECT_BODY)과 팀장 승인 풀기(CONTENT_COLS)가 여기서 만들어져, 저장 칸이 늘면 저절로 따라간다
  * (예전엔 손으로 적은 지문 목록이 행사 종료일·계산서 합계를 빠뜨렸다).
  */
@@ -212,16 +212,15 @@ export const PROJECT_SAVE_COLS: readonly string[] = [...UPDATE_COLS, ...DATE_COL
 /** client_kor 는 저장할 때마다 업체 목록의 지금 이름으로 다시 적혀 내용 변경으로 보지 않는다 (client 코드로 본다) */
 const DERIVED_COLS: readonly string[] = ["client_kor"];
 
-/** 프로젝트 내용 지문에 쓰는 칸 (두 사람이 같은 프로젝트를 고칠 때 덮어쓰기 막기): 저장 칸 전부 + 잠금을 정하는 승인 칸. 잠근 뒤 비교는 fresh.lockFresh (다른 분야 I-01) */
+/** 프로젝트 내용 지문에 쓰는 칸 (두 사람이 같은 프로젝트를 고칠 때 덮어쓰기 막기): 저장 칸 전부 + 잠금을 정하는 승인 칸. 잠근 뒤 비교는 fresh.lockFresh */
 export const PROJECT_VER = [...PROJECT_SAVE_COLS.filter((k) => !DERIVED_COLS.includes(k)), "confirm_admin", "confirm_ceo"];
 
 /**
  * 결재자가 보고 승인하는 프로젝트 내용: 프로젝트 칸(승인 상태 칸은 뺌) + 견적 줄 전부(줄의 페이먼트 진행 상태는 뺌).
- * 승인 단추가 화면을 열 때의 지문(projectSeen)을 보내고, 승인할 때 프로젝트 행을 잠근 뒤 지금 지문과 같을 때만 받는다 (2026-12-17 X-07:
- * 예전엔 팀장이 화면을 연 뒤 직원이 견적을 고쳐도, 아직 팀장 승인이 없던 때라 풀릴 승인이 없어 고친 견적이 그대로 승인됐다).
+ * 승인 단추가 화면을 열 때의 지문(projectSeen)을 보내고, 승인할 때 프로젝트 행을 잠근 뒤 지금 지문과 같을 때만 받는다 (* 예전엔 팀장이 화면을 연 뒤 직원이 견적을 고쳐도, 아직 팀장 승인이 없던 때라 풀릴 승인이 없어 고친 견적이 그대로 승인됐다).
  */
 const PROJECT_BODY = PROJECT_VER.filter((k) => !k.startsWith("confirm_"));
-/** 프로젝트 결재자가 보는 줄 내용: 줄 칸(LINE_BODY) + 조정 줄인가(K1-05: 페이먼트로 올릴 줄인지가 바뀌면 다시 보게) */
+/** 프로젝트 결재자가 보는 줄 내용: 줄 칸(LINE_BODY) + 조정 줄인가(페이먼트로 올릴 줄인지가 바뀌면 다시 보게) */
 const SEEN_LINE = [...LINE_BODY, "line_adjust"];
 export async function projectSeen(projects: ({ pro_num: number; expect_total?: number | string; execute_total?: number | string } & object)[], db: Db = pool()): Promise<Map<number, string>> {
   const out = new Map<number, string>();

@@ -55,12 +55,12 @@ export function requestAmounts(o: {
   const changed = sumExec !== null && !!fixed && Number(fixed.line_sum ?? fixed.supply) !== sumExec;
   const stale = changed || (sumExec !== null && !fixed && Math.abs(toInt(o.payMoney) - o.expectedPay) > 1);
   if (stale && o.editable && sumExec !== null) return { stale, changed, refill: true, supply: sumExec, amount: undefined, pay: null };
-  // 저장된 글자는 여기서(서버 규칙 storedAmount) 숫자로 읽어 넘긴다. 화면 부품은 저장 글자를 다시 읽지 않는다(「1,095,000원」을 못 읽던 K3-09)
+  // 저장된 글자는 여기서(서버 규칙 storedAmount) 숫자로 읽어 넘긴다. 화면 부품은 저장 글자를 다시 읽지 않는다(「1,095,000원」을 못 읽던)
   return { stale, changed, refill: false, supply: fixed ? Number(fixed.supply) : (sumExec ?? 0), amount: fixed ? Number(fixed.tax_amount) : undefined, pay: storedAmount(o.payMoney) };
 }
 
 /**
- * 저장된 페이먼트에서 결재자가 알아야 할 금액 표시. 화면(칩)과 인쇄 문서가 이 하나를 같이 쓴다 (분야 X-01).
+ * 저장된 페이먼트에서 결재자가 알아야 할 금액 표시. 화면(칩)과 인쇄 문서가 이 하나를 같이 쓴다.
  *  - 「실행가 바뀜」: 저장한 뒤 묶인 줄의 실행가가 바뀐 것이 확실한데(changed) 이 사람이 고칠 수 없어 저장된 금액을 그대로 보인다.
  *    (확정 값이 없는 옛 요청서는 바뀌었는지 모르므로 「다름」만 보인다)
  *    (고칠 수 있는 사람은 새 금액으로 다시 채운 화면 = 저장 전이라 인쇄가 막히므로 표시하지 않는다)

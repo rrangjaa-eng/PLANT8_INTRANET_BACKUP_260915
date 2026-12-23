@@ -13,7 +13,7 @@ export { toInt };
 
 /**
  * 수량·일수 칸을 비웠을 때의 뜻: 1로 본다. 입력 칸 미리보기(AmountFields·LineCells·NewLineRows)와 서버 저장(lineActions)이 모두 이 함수로 읽는다.
- * (예전엔 미리보기는 0원, 새 줄 저장은 1, 표에서 고친 줄 저장은 0으로 서로 달랐다. 2026-12-17 K3-13)
+ * (예전엔 미리보기는 0원, 새 줄 저장은 1, 표에서 고친 줄 저장은 0으로 서로 달랐다.)
  */
 export const countInput = (v: unknown): unknown => (v === null || v === undefined || String(v).trim() === "" ? "1" : v);
 
@@ -32,7 +32,7 @@ export function lineAmounts(input: { price: unknown; qty: unknown; days: unknown
 /** 미리보기 칸 하나: 빈칸은 그대로(countInput 이 1로 본다), 읽을 수 없는 글자는 0 (저장은 서버가 막는다) */
 const previewCell = (s: string, neg = false) => (s.trim() === "" ? "" : typedAmount(s, neg) || 0);
 /**
- * 입력 칸 미리보기(AmountFields·LineCells·NewLineRows): 견적가·차익. 계산은 서버 저장과 같은 lineAmounts 하나(수량·일수를 비우면 1로 본다, K3-13).
+ * 입력 칸 미리보기(AmountFields·LineCells·NewLineRows): 견적가·차익. 계산은 서버 저장과 같은 lineAmounts 하나(수량·일수를 비우면 1로 본다).
  * 단가·실행가는 마이너스를 받는다. 시험: tests/money-pairs.test.ts
  */
 export const previewAmounts = (v: { price: string; qty: string; days: string; execute?: string }) =>
@@ -118,7 +118,7 @@ export function projectActions(m: Member, p: ProjectFlags, projectLeaderId: stri
 
 type ProjectStepFlags = Pick<ProjectFlags, "confirm_manager" | "confirm_kuckjang" | "confirm_admin" | "confirm_ceo">;
 /**
- * 프로젝트가 지금 어느 승인을 기다리는가 (2026-12-17 K3-03). 승인 단추(projectActions)·결재 대기·승인 저장(repo/projects setProjectFlag)·
+ * 프로젝트가 지금 어느 승인을 기다리는가. 승인 단추(projectActions)·결재 대기·승인 저장(repo/projects setProjectFlag)·
  * 「팀장 없음」이 모두 이 규칙을 쓴다. SQL 판은 projectWaitsSql. 예전엔 JS 하나와 손으로 적은 SQL 세 벌이었다.
  * 순서: 담당 승인요청 → 팀장 → 관리팀 → 대표. 관리팀은 팀장 승인 뒤에만(페이먼트와 다르다).
  */
@@ -164,7 +164,7 @@ export function canDeleteProject(m: Member, p: ProjectFlags): boolean {
 export const PROJECT_REQUEST_FLAGS = ["confirm_manager", "confirm_admin", "confirm_ceo"] as const;
 /** 승인요청이 올라갔거나 승인된 프로젝트 (담당·관리팀·대표 승인 칸 가운데 하나라도 Y) */
 export const projectRequested = (p: Pick<ProjectFlags, (typeof PROJECT_REQUEST_FLAGS)[number]>) => PROJECT_REQUEST_FLAGS.some((k) => yes(p[k]));
-/** projectRequested 와 같은 규칙의 SQL (K3-07). a: 별칭(점 포함) */
+/** projectRequested 와 같은 규칙의 SQL. a: 별칭(점 포함) */
 export const projectRequestedSql = (a = "") => `(${PROJECT_REQUEST_FLAGS.map((k) => yesSql(`${a}${k}`)).join(" OR ")})`;
 
 /** 프로젝트에 딸린 것의 수 (삭제 판단에 쓴다) */
@@ -187,7 +187,7 @@ export function projectDeleteBlock(m: Member, p: ProjectFlags, n: ProjectChildre
 
 /**
  * SQL 판: 딸린 것 때문에 프로젝트를 지울 수 없는가 (projectDeleteBlock 의 페이먼트·법카·견적 줄 막기와 같은 답. 권한·회계 원장은 부르는 곳이 따로 본다).
- * 화면 삭제·15분 가져오기(예전 인트라넷에서 지운 프로젝트)·전환 정리(새 인트라넷에서 지운 프로젝트)가 같은 규칙으로 지운다(K5-01).
+ * 화면 삭제·15분 가져오기(예전 인트라넷에서 지운 프로젝트)·전환 정리(새 인트라넷에서 지운 프로젝트)가 같은 규칙으로 지운다.
  * p: 프로젝트 줄 별칭. tables: 쓸 표 이름(없는 표는 빼면 그 막기를 보지 않는다). flags: 프로젝트 표에 있는 승인 칸.
  */
 export function projectChildBlockSql(
@@ -220,7 +220,7 @@ export const LINE_STATUS = {
   ceoRejected: "대표반려",
   card: "법카사용",
   /**
-   * 조정 줄(지급 없음): 이미 끝난 페이먼트·비용을 바로잡는 줄 (2026-12-17 사용자 결정 K1-05).
+   * 조정 줄(지급 없음): 이미 끝난 페이먼트·비용을 바로잡는 줄 (2026-12-17 사용자 결정).
    * 예) 실행가를 적게 넣었는데 출금은 맞게 나갔다 → +조정 / 환불·할인 → −조정. 합계·이익에는 들어가고 페이먼트로는 올리지 않는다.
    * 줄 등록·수정 때 「조정」을 고르면 이 상태로 저장한다. 실행가가 마이너스인 줄은 고르지 않아도(옛 자료 포함) 조정 줄이다(lineStatusOf).
    * 사유는 「비고」에 꼭 적는다(adjustReasonProblem).
@@ -237,7 +237,7 @@ type LineState = { pay_status: string | null; card_num?: number | null; quo_exec
 
 /**
  * 줄 상태를 한 모양으로 읽는다. 빈 값(NULL·빈칸)과 예전 인트라넷이 적던 '페이먼트'는 '페이먼트등록'(아직 페이먼트로 올리지 않은 줄)이다.
- * 아직 페이먼트로 올리지 않은 줄 가운데 실행가가 마이너스인 줄은 '조정'이다 (K1-05: 옛 자료·예전 인트라넷에서 온 줄도 같게).
+ * 아직 페이먼트로 올리지 않은 줄 가운데 실행가가 마이너스인 줄은 '조정'이다 (옛 자료·예전 인트라넷에서 온 줄도 같게).
  * 이미 페이먼트에 묶인 줄(임시저장·결재 중·승인)은 실행가와 상관없이 그 상태 그대로다.
  * 줄 상태를 보는 화면·서버는 모두 이 함수(SQL 짝 lineStatusSql, 그 위의 lineOpenSql·cardLineSql)로 본다.
  */
@@ -254,7 +254,7 @@ export const lineStatusSql = (a = "") => {
 };
 /** 법인카드 사용 줄: 상태가 '법카사용'이거나 카드 사용 내역과 이어진 줄 (사용 내역이 지워진 옛 줄도 상태로 안다) */
 export const isCardLine = (l: LineState) => l.card_num != null || lineStatusOf(l) === LINE_STATUS.card;
-/** 조정 줄(지급 없음, K1-05): 합계에는 들어가고 페이먼트로는 올리지 않는다 */
+/** 조정 줄(지급 없음): 합계에는 들어가고 페이먼트로는 올리지 않는다 */
 export const isAdjustLine = (l: LineState) => !isCardLine(l) && lineStatusOf(l) === LINE_STATUS.adjust;
 /** 아직 페이먼트로 올리지 않은 줄 ('페이먼트등록'). 조정 줄은 들지 않는다 */
 export const isOpenLine = (l: LineState) => !isCardLine(l) && lineStatusOf(l) === LINE_STATUS.registered;
@@ -272,7 +272,7 @@ export const lineUnpaidSql = (a = "") => `(${a}card_num IS NULL AND ${lineStatus
  * 아직 페이먼트로 올리지 않은 줄(페이먼트등록·조정)만 이 값으로 바꾼다. 페이먼트에 묶인 줄의 상태는 결재가 정한다.
  */
 export const adjustStatusOf = (picked: boolean, execute: number) => (picked || execute < 0 ? LINE_STATUS.adjust : LINE_STATUS.registered);
-/** 조정 줄의 사유(비고) 검사 (K1-05 사용자 지시: 조정 줄은 사유를 꼭 적는다). "" = 문제없음 */
+/** 조정 줄의 사유(비고) 검사 (사용자 지시: 조정 줄은 사유를 꼭 적는다). "" = 문제없음 */
 export const adjustReasonProblem = (adjust: boolean, remark: string, where = "") =>
   adjust && !remark.trim() ? `${where}조정 줄은 비고에 사유를 적어 주세요 (예: 환불 받음, 실행가를 적게 넣었는데 출금은 맞게 나감).` : "";
 /** isCardLine 의 SQL 짝 */
@@ -282,7 +282,7 @@ export const cardLineSql = (a = "") => `(${a}card_num IS NOT NULL OR TRIM(COALES
 export type LinePay = Pick<PaymentFlags, "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO">;
 
 /**
- * 묶인 페이먼트까지 본 줄의 지금 상태 (2026-12-17 K1-05 독립 검토).
+ * 묶인 페이먼트까지 본 줄의 지금 상태.
  * 「이 줄을 페이먼트로 올렸나」는 두 곳에 적힌다: 줄 상태 칸(pay_status)과 페이먼트의 줄 번호 칸(quo_num).
  * 예전 인트라넷 자료엔 페이먼트(팀장 승인까지 난 것 포함)에 묶였는데 줄 상태가 '페이먼트등록'으로 남은 줄이 있다.
  * 결재·승인요청·반려·지우기가 모두 페이먼트의 줄 번호 칸으로 줄을 찾으므로, 둘이 어긋나면 페이먼트 쪽을 믿는다:
@@ -309,7 +309,7 @@ export function lineEditable(line: LineState, project: Pick<ProjectFlags, "confi
 
 /**
  * 새 줄을 더할 수 있는가. 잠기지 않은 프로젝트는 볼 수 있는 사람 누구나, 관리팀·대표 승인으로 잠긴 프로젝트는 관리팀이 조정 줄만
- * (2026-12-17 사용자 결정 K1-05: 잠긴 뒤에도 관리팀은 조정 줄을 넣는다, 다른 줄은 잠금 유지). 화면(「줄 추가」)과 서버가 함께 쓴다.
+ * (2026-12-17 사용자 결정 : 잠긴 뒤에도 관리팀은 조정 줄을 넣는다, 다른 줄은 잠금 유지). 화면(「줄 추가」)과 서버가 함께 쓴다.
  */
 export const canAddLine = (m: Pick<Member, "neo_subteam" | "neo_manager">, project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">, adjust: boolean) =>
   !projectLocked(project) || (adjust && isAdminTeam(m));
@@ -337,7 +337,7 @@ export type PaymentFlags = {
   /**
    * 이 페이먼트를 지금 팀장 결재할 사람: roles.approverSubteam 의 팀장(작성자가 그 프로젝트를 볼 수 있으면 작성자 팀, 계정이 없어졌거나 다른 팀으로 옮겼으면 프로젝트 담당 팀. 승인요청 stepFor 와 같다).
    * 조회할 때 채운다(repo/payments.ts LEADER_NOW). 없으면 null: 팀장 결재를 할 사람이 없다.
-   * 팀장 결재 칸(REQ_MANAGER_ID)에 남은 예전 팀장은 기록일 뿐 권한이 아니다 (2026-12-17 X-04).
+   * 팀장 결재 칸(REQ_MANAGER_ID)에 남은 예전 팀장은 기록일 뿐 권한이 아니다.
    * 빠뜨리면 팀장 결재가 아무에게도 안 보이므로 늘 채워 넘긴다(선택 칸이 아니다).
    */
   leader_now: string | null;
@@ -355,7 +355,7 @@ export type PaymentAction =
 /**
  * 결재에 올라와 있는가(임시저장·반려 뒤가 아님). 진행 상태(PAY_STATUS)가 Y이거나, 승인 칸(팀장·관리팀·대표) 가운데 하나라도 Y이면 올라온 것이다.
  * 옛 자료엔 진행 상태가 비어 있거나 R인데 승인이 난 건이 있다(팀장만, 관리팀만 승인한 건). 그런 건도 올라온 것으로 보고 남은 결재를 이어 간다
- * (2026-12-17 사용자 결정 K1-01: 관리팀만 승인한 옛 페이먼트는 「올라온 건으로 본다」). 반려는 모든 승인 칸을 N으로 되돌리므로 여기에 걸리지 않는다.
+ * (2026-12-17 사용자 결정 : 관리팀만 승인한 옛 페이먼트는 「올라온 건으로 본다」). 반려는 모든 승인 칸을 N으로 되돌리므로 여기에 걸리지 않는다.
  * SQL 판은 paymentRequestedSql. 결재 차례(paymentWaits)·지급예정일(paymentDueKept)·가져온 뒤 정리(scripts/syncMerge.ts)가 모두 이 규칙을 쓴다.
  */
 export const paymentRequested = (p: Pick<PaymentFlags, "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO">) =>
@@ -364,14 +364,14 @@ export const paymentRequestedSql = (a: string) =>
   `(${yesSql(`${a}PAY_STATUS`)} OR ${yesSql(`${a}REQ_MANAGER`)} OR ${yesSql(`${a}REQ_ADMIN`)} OR ${yesSql(`${a}REQ_CEO`)})`;
 /**
  * 지급예정일을 둘 수 있는 페이먼트 = 결재에 올라와 있는 페이먼트(대표 승인 뒤 포함). 반려(승인 풀림)·임시저장이면 둘 수 없다.
- * 화면 권한(paymentDueEditable)과 가져온 뒤 정리(syncMerge, SQL 짝 paymentRequestedSql)가 같은 뜻을 쓴다 (예전엔 둘이 따로 적혀 한 조합에서 달랐다, K3-05).
+ * 화면 권한(paymentDueEditable)과 가져온 뒤 정리(syncMerge, SQL 짝 paymentRequestedSql)가 같은 뜻을 쓴다 (예전엔 둘이 따로 적혀 한 조합에서 달랐다).
  */
 export const paymentDueKept = paymentRequested;
 export const paymentDueKeptSql = paymentRequestedSql;
 
 /**
  * 페이먼트 진행 상태 칸(PAY_STATUS)의 뜻: 'Y'(올림) · 'R'(반려) · ''(그 밖: 빈 값·N·공백·옛 값 = 아직 올리지 않음).
- * 이 칸을 견주거나 가르는 곳은 모두 이 읽기를 쓴다 (2026-12-17 K1-05 독립 검토: 가져오기가 빈 값 → N 을 「예전 인트라넷에서 바뀜」으로 적었다).
+ * 이 칸을 견주거나 가르는 곳은 모두 이 읽기를 쓴다 (가져오기가 빈 값 → N 을 「예전 인트라넷에서 바뀜」으로 적었다).
  * SQL 짝 payStatusKindSql.
  */
 export const payStatusKind = (v: string | null | undefined): "Y" | "R" | "" => (yes(v) ? "Y" : (v ?? "").trim().toUpperCase() === "R" ? "R" : "");
@@ -399,7 +399,7 @@ export function paymentWaits(p: PayStepFlags) {
 export const paymentStuckNoLeader = (p: PayStepFlags & Pick<PaymentFlags, "leader_now">) => paymentWaits(p).leader && !(p.leader_now ?? "").trim();
 
 /**
- * 「팀장 없음」 안내 문구 한 벌 (K8-01). team 은 결재할 팀: 프로젝트는 담당 팀, 페이먼트는 결재할 팀(roles.approverSubteam = repo approver_team).
+ * 「팀장 없음」 안내 문구 한 벌. team 은 결재할 팀: 프로젝트는 담당 팀, 페이먼트는 결재할 팀(roles.approverSubteam = repo approver_team).
  * 목록 칸 설명·결재 대기·요청서·서버 막음이 모두 이 문구를 쓴다. 「작성자 팀」처럼 짐작한 팀을 말하지 않는다.
  */
 export function noLeaderText(team: string | null | undefined, when: "stuck" | "request", column?: string): string {
@@ -427,7 +427,7 @@ export function paymentWaitsSql(a = "A.") {
 }
 
 /**
- * 페이먼트가 결재의 어느 단계에 있나 (목록 결재 칸·결재 구분 검색·정렬·요청서 담당 칸이 모두 이 하나로 본다, K3-01).
+ * 페이먼트가 결재의 어느 단계에 있나 (목록 결재 칸·결재 구분 검색·정렬·요청서 담당 칸이 모두 이 하나로 본다).
  *  - notRequested: 승인요청 전(임시저장)
  *  - rejected: 반려된 뒤 다시 요청하지 않음 (진행 상태 R, 대소문자·공백 무시)
  *  - open: 결재 중 (paymentWaits 가 다음 차례를 알려 준다)
@@ -498,7 +498,7 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   const w = paymentWaits(p);
 
   // 이 건의 팀장은 늘 지금 팀장(leader_now) 한 사람이다. 승인 전 결재도, 승인 뒤 취소(반려)도 지금 팀장만 한다.
-  // 팀장 결재 칸(REQ_MANAGER_ID)에 적힌 예전 팀장·승인한 사람은 기록이라 권한을 주지 않는다 (2026-12-17 X-04).
+  // 팀장 결재 칸(REQ_MANAGER_ID)에 적힌 예전 팀장·승인한 사람은 기록이라 권한을 주지 않는다.
   // 지금 팀장이 없으면 팀장 결재는 멈춘다: 관리팀 결재 대기에 「팀장 없음」으로 보이고(paymentStuckNoLeader), 직원현황에서 팀장을 지정하면 이어진다.
   const leaderId = (p.leader_now ?? "").trim();
   // 관리팀이 먼저 승인했어도 팀장 차례는 지나가지 않는다: 팀장 승인 전이면 대표 승인 전까지 팀장이 승인·반려한다.
@@ -530,7 +530,7 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   return out;
 }
 
-/** 결재 동작의 화면 이름. 단추·요청서 결재 기록·변경 기록이 모두 이 이름표를 쓴다 (K3-04: 예전엔 다섯 곳에 따로 적었다) */
+/** 결재 동작의 화면 이름. 단추·요청서 결재 기록·변경 기록이 모두 이 이름표를 쓴다 (예전엔 다섯 곳에 따로 적었다) */
 export const PAYMENT_ACTION_LABEL: Record<PaymentAction, string> = {
   leaderApprove: "팀장 승인",
   leaderReject: `${PAY_STEP_NAME.leader} 반려`,
@@ -548,11 +548,11 @@ export const isRejectAction = (a: string): a is RejectAction => (REJECT_ACTIONS 
 export const REJECT_OF: Record<PayStep, RejectAction> = { leader: "leaderReject", admin: "adminReject", ceo: "ceoReset" };
 /** 반려한 단계 이름 (메일·안내 문구). 단계 이름은 PAY_STEP_NAME 한 곳에서 온다 */
 export const REJECT_STEP = Object.fromEntries((Object.keys(REJECT_OF) as PayStep[]).map((s) => [REJECT_OF[s], PAY_STEP_NAME[s]])) as Record<RejectAction, string>;
-/** 반려 이름표 한 벌 (K8-05): 「팀장 반려」처럼 단계를 붙인다. 반려한 단계를 모르는 옛 자료는 「반려」만 */
+/** 반려 이름표 한 벌: 「팀장 반려」처럼 단계를 붙인다. 반려한 단계를 모르는 옛 자료는 「반려」만 */
 export const rejectLabel = (step: PayStep | null | undefined) => (step ? PAYMENT_ACTION_LABEL[REJECT_OF[step]] : "반려");
 
 /**
- * 가져오기가 예전 인트라넷에서 바뀐 결재 칸을 받아 올 때 결재 기록에 남기는 동작 (2026-12-17 K5-03).
+ * 가져오기가 예전 인트라넷에서 바뀐 결재 칸을 받아 올 때 결재 기록에 남기는 동작.
  * 이 기록 앞의 결재자 이름·반려 사유는 지금 결재 상태와 맞는다고 볼 수 없어, 결재란·반려 안내는 이 뒤 기록만 믿는다.
  */
 export const OLD_INTRANET_ACTION = "oldIntranet";
@@ -568,7 +568,7 @@ export function lastRejectOf<T extends { action: string; reason: string | null }
 
 /**
  * 승인 칸 묶음(팀장·관리팀·대표)에서 줄 상태를 정한다. 「방금 누른 동작」이 아니라 「결재가 어디까지 끝났나」로 정해,
- * 팀장 → 관리팀 순이든 관리팀 → 팀장 순이든 같은 처지의 줄은 같은 상태다 (K1-07).
+ * 팀장 → 관리팀 순이든 관리팀 → 팀장 순이든 같은 처지의 줄은 같은 상태다.
  * 대표 승인 → 대표승인, 관리팀 승인(팀장 승인 여부와 상관없이) → 관리팀승인, 팀장만 → 팀장승인, 아무 승인 없음 → 팀장승인요청중.
  */
 export function approvalLineStatus(p: Pick<PaymentFlags, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO">): string {
@@ -614,7 +614,7 @@ const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
  *  - 관리팀·대표가 직원 건을 대신 요청해도 팀장 결재를 건너뛰지 않는다(작성자가 낮다).
  *  - 관리팀이 대표가 쓴 초안을 대신 요청해도 대표 승인까지 끝나지 않는다(누른 사람이 낮다).
  *  - 작성자가 팀장 단계를 자동 통과하는 것은 작성자가 지금 그 팀의 팀장(teamLeaderId, 로그인할 수 있는 사람)일 때뿐이다.
- *    로그인이 막힌 작성자는 어느 단계도 자동 통과하지 않는다 (2026-12-17 X-04 검토: 내려간·막힌 팀장 이름으로 팀장 승인이 적히던 것)
+ *    로그인이 막힌 작성자는 어느 단계도 자동 통과하지 않는다 (내려간·막힌 팀장 이름으로 팀장 승인이 적히던 것)
  *  - 작성자 계정이 없어진 옛 요청서(m 없음)는 어느 단계도 자동 통과하지 않는다.
  */
 export function requestTransition(m: Member | undefined, teamLeaderId: string | null, actor: Member | undefined = m) {
@@ -659,9 +659,9 @@ export function groupPickProblem(companies: readonly (string | null | undefined)
 }
 
 /**
- * 페이먼트에 묶인 견적 줄 번호(quo_num): "2160,2161,2163" → [2160,2161,2163] (2026-12-17 K3-22).
+ * 페이먼트에 묶인 견적 줄 번호(quo_num): "2160,2161,2163" → [2160,2161,2163].
  * 쉼표 사이 앞뒤 공백은 무시하고, 숫자만인 조각(앞 0 허용, 0 제외)만 번호로 본다. 같은 번호는 한 번만.
- * SQL 판은 quoNumHasSql(그 번호가 있나)·firstQuoNumSql(첫 번호). 옛 칸을 다루는 곳(가져오기 비교·연결 표 맞추기·옛 값 정리)만 쓴다: 화면·목록은 연결 표(app_payment_line)로 읽는다 (다른 분야 I-04).
+ * SQL 판은 quoNumHasSql(그 번호가 있나)·firstQuoNumSql(첫 번호). 옛 칸을 다루는 곳(가져오기 비교·연결 표 맞추기·옛 값 정리)만 쓴다: 화면·목록은 연결 표(app_payment_line)로 읽는다.
  */
 export function parseQuoNums(v: string | null | undefined): number[] {
   const out: number[] = [];
@@ -682,8 +682,8 @@ export const quoNumHasSql = (num: string, col: string) => `(LOCATE(CONCAT(',', $
 export const firstQuoNumSql = (col: string) => `CAST(SUBSTRING(REGEXP_SUBSTR(${quoCanonSql(col)}, ',[1-9][0-9]*(?=,)'), 2) AS UNSIGNED)`;
 
 /**
- * 페이먼트에 묶인 줄의 지금 실행가 합계 (2026-12-17 K3-10). 목록·요청서 화면·세금 식 바꾸기 전 적어 두기가 모두 이것을 쓴다.
- * 묶인 번호(페이먼트의 line_nums: 연결 표, 다른 분야 I-04) 가운데 하나라도 그 프로젝트 줄로 찾지 못하면(지워짐) null: 남은 줄로 합계를 내면 금액이 달라 보인다.
+ * 페이먼트에 묶인 줄의 지금 실행가 합계. 목록·요청서 화면·세금 식 바꾸기 전 적어 두기가 모두 이것을 쓴다.
+ * 묶인 번호(페이먼트의 line_nums: 연결 표) 가운데 하나라도 그 프로젝트 줄로 찾지 못하면(지워짐) null: 남은 줄로 합계를 내면 금액이 달라 보인다.
  */
 export function linkedExecSum(
   p: { pro_num: number | string | null; line_nums: readonly number[] },

@@ -1,4 +1,4 @@
--- 페이먼트에서 확정한 공급가·세액(app_payment_amount)이 어느 지급 금액·세금 구분에 맞춘 값인지 함께 적는다 (K2-06).
+-- 페이먼트에서 확정한 공급가·세액(app_payment_amount)이 어느 지급 금액·세금 구분에 맞춘 값인지 함께 적는다.
 -- 가져오기가 예전 인트라넷에서 바뀐 지급 금액·세금 구분을 옛 표(QUOTATION_PAYMENT)에 들이면 이 값과 달라진다.
 -- 그때는 확정한 공급가·세액을 보이지 않고(repo/payments.paymentAmount), 가져온 뒤 정리(scripts/syncMerge.tidyAfterMerge)가 지운다.
 -- 판단은 src/lib/paymentTables.ts amountMatchSql 하나.

@@ -48,7 +48,7 @@ describe("카드번호 바꾸기 (로컬 DB)", () => {
     expect(await gbn(done)).toBe("9901");
   });
 
-  it("K3-21: 「법카사용」 상태로만 적힌 옛 견적 줄·빈칸 붙은 번호도 같은 규칙으로 바꾸고, 건수 세기도 같은 비교를 쓴다", async (ctx) => {
+  it("「법카사용」 상태로만 적힌 옛 견적 줄·빈칸 붙은 번호도 같은 규칙으로 바꾸고, 건수 세기도 같은 비교를 쓴다", async (ctx) => {
     if (!up) return ctx.skip();
     const r = await exec("INSERT INTO fone_project (project_name, confirm_admin, confirm_ceo) VALUES ('__t_card2', 'N', 'N')");
     made.pros.push(r.insertId);

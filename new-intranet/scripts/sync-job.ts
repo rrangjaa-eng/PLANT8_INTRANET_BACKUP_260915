@@ -7,7 +7,7 @@
  *   4) 예전 인트라넷에서 새로 생겼거나 비밀번호가 바뀐 직원만 해시를 다시 만든다
  *   5) 이번 덤프를 다음 회차의 기준(<DB>_aws)으로 올리고 "반영함"으로 적는다
  *   0) 맨 먼저, 구버전(cafe24) 2025·2026 자료의 번호 기록(app_cafe24_row)이 없으면 넣거나 기록한다 (버킷 cafe24/import.sql.keep을 scripts/cafe24.ts로.
- *      기록이 있으면 파일을 읽지 않는다). 3)의 중복 의심 찾기가 이 기록으로 구버전 자료와 새 입력을 가르므로 반드시 합치기 전에 한다(재점검 R-24).
+ *      기록이 있으면 파일을 읽지 않는다). 3)의 중복 의심 찾기가 이 기록으로 구버전 자료와 새 입력을 가르므로 반드시 합치기 전에 한다.
  *      기록을 갖추지 못한 회차는 출처를 보는 일(중복 의심·지운 구버전 프로젝트 기억 정리)을 건너뛴다.
  * 안전장치:
  *   - 이미 반영한 것보다 오래된 덤프로는 되돌리지 않는다
@@ -31,7 +31,7 @@ import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeA
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import {
   AFTER_CUTOVER_DAYS, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, markCutoverRunning, noteCutoverClosed, noteCutoverResult, noteOldInput,
-  noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, recordCutoverDone, takeCutover, type Cutover,
+  noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, oldInputOpen, recordCutoverDone, takeCutover, type Cutover,
 } from "../src/lib/cutover";
 import { dumpWhen, sourceSilent } from "../src/lib/syncDump";
 import { cutoverReport, dbExists as dbExistsIn, diffSummary, diffTables, snapshotLegacy, syncDbs } from "../src/lib/afterCutover";
@@ -51,7 +51,7 @@ const log = (m: string) => console.log(`[sync] ${m}`);
 /** 사람이 봐야 하는 일(경보). 작업 기록에 「[sync] 경고:」로 남아 알림이 이 글자를 찾는다(실패는 「[sync] 실패:」) */
 const warn = (m: string) => console.error(`[sync] 경고: ${m}`);
 // 구버전(cafe24) 자료 파일이 버킷에 없으면 화면 기록에도 드러낸다(작업 기록에만 남으면 빠진 줄 모름)
-// 넣을 때 확인표가 어긋났으면 고칠 때까지 회차마다 드러낸다(재점검 R-02)
+// 넣을 때 확인표가 어긋났으면 고칠 때까지 회차마다 드러낸다
 const cafe24Note = (r: Cafe24Result) =>
   r.state === "none" ? " · 구버전 자료 파일이 버킷에 없어 확인 못 함(deploy/upload-cafe24.sh)" : r.mismatch ? ` · ${r.mismatch}` : "";
 
@@ -148,7 +148,7 @@ async function importDump(project: string, instance: string, uri: GuardedDump, d
 export async function fingerprint(database = process.env.DB_NAME): Promise<string> {
   const file = path.join(__dirname, "..", "deploy", "fingerprint.sql");
   const sql = fs.readFileSync(file, "utf8").replace(/^--.*$/gm, "");
-  // 접속 설정은 db.ts 한 곳(K4-04). 숫자·날짜는 mysql 명령 출력과 같게 글자 그대로 받는다
+  // 접속 설정은 db.ts 한 곳. 숫자·날짜는 mysql 명령 출력과 같게 글자 그대로 받는다
   const c = await mysql.createConnection(connectionOptions({ database, dateStrings: true, supportBigNumbers: true, bigNumberStrings: true }));
   try {
     const out: string[] = [];
@@ -220,7 +220,7 @@ function skip(msg: string) {
 /**
  * 예전 서버가 올린 덤프는 그대로 실행하지 않는다. 받아서 걸러(scripts/dumpGuard.ts: 예전 인트라넷 표의 자료 문장만, DB 이름은 to 로)
  * 다시 올린 것(sync/staged/<to>.sql.gz)만 Cloud SQL 가져오기에 넘긴다. 바꿔 끼우기 전 확인(stageDump)과 전환의 통째 바꾸기(fullReplace)가
- * 모두 이 한 곳을 지난다(다른 분야 빈틈 S-01). 받지 않는 문장이 있으면 그 회차를 통째로 멈춘다(12-17 결정).
+ * 모두 이 한 곳을 지난다. 받지 않는 문장이 있으면 그 회차를 통째로 멈춘다(12-17 결정).
  */
 async function prepareDump(bucket: string, dump: string, from: string, to: string): Promise<GuardedDump> {
   const r = await api(`${STORAGE}/storage/v1/b/${bucket}/o/${encodeURIComponent(dump)}?alt=media`);
@@ -364,7 +364,7 @@ export async function carryPartnerAccounts() {
 
 export type CutoverPick = { go: true; ref: string } | { go: false; msg: string };
 /**
- * 예약한 전환을 어떤 덤프로 할지(G5-02, 12-17 결정: 예전 서버는 바꾸지 않음).
+ * 예약한 전환을 어떤 덤프로 할지(예전 서버는 바꾸지 않음).
  * 예약 화면에 보인 덤프(dumpRef)로만 한다. 시간이 지났다고, 또는 더 새 자료가 있다고 다른 덤프로 바꾸지 않는다.
  *   - 그보다 새 덤프가 올라와 있으면 예약 뒤(또는 화면을 본 뒤) 예전 인트라넷 자료가 바뀐 것이라 아무것도 바꾸지 않고 실패.
  *   - 그 덤프 파일이 버킷(sync/·keep/)에 없으면 실패.
@@ -384,8 +384,9 @@ export function cutoverPick(dumpRef: string | null, d: Pick<Dumps, "all" | "late
  * - 멈춘 전환을 다시 할 때: 적힌 것은 그대로 두고, 없는 직원만 지금 칸으로 채운다(처음 시도가 적기 전에 끊긴 경우 포함).
  * 덤프로 바꾼 뒤에도 비밀번호를 맞추기 전에 없는 직원을 채우고(새 직원은 이 값으로 해시를 만든다), 맞춘 직원은 맞춘 값으로 바로 고친다.
  * 그래서 어디서 끊겨도 다시 할 때 「예전 인트라넷에서 바꾼 비밀번호」를 놓치지 않는다(코덱스 검토 12-17).
- * 아무것도 바꾸기 전에 실패하면 비운다. 끝난 전환에서는 비우지 않는다: 끝맺는 마지막 단계에서 끊기면 다시 하게 되는데 그때 기준이 없으면
- * 칸을 이미 비운 뒤라 채울 값도 없다(지문만 남으므로 그대로 둬도 된다. 다음 전환은 처음 시도 때 비우고 다시 적는다).
+ * 아무것도 바꾸기 전에 실패하면 비운다. 끝난 전환에서는 바로 비우지 않는다: 끝맺는 마지막 단계에서 끊기면 다시 하게 되는데 그때 기준이 없으면
+ * 칸을 이미 비운 뒤라 채울 값도 없다. 소금 없는 지문이라 짧은 비밀번호는 흔한 비밀번호를 대 보면 풀리므로, 한 달 뒤 정리(closeAfterCutover)가
+ * 예전 인트라넷 덤프와 함께 지운다.
  */
 export async function notePasswordsBefore(resuming: boolean) {
   if (!resuming) await clearPasswordNotes();
@@ -417,7 +418,7 @@ let replaced = false;
 async function fullReplace(
   a: { project: string; bucket: string; instance: string; database: string; ref: string; files: DumpFiles; dumps: Dumps; names: ReturnType<typeof syncDbs>; resuming: boolean },
 ): Promise<string> {
-  // 바꾸기 전 검사는 읽기만 한다(X-12). 운영 표에 처음 쓰는 일은 아래 백업 뒤다.
+  // 바꾸기 전 검사는 읽기만 한다. 운영 표에 처음 쓰는 일은 아래 백업 뒤다.
   // 구버전(2025·2026) 자료 파일이 없으면 그 자료가 빠진 채 '끝남'이 되므로, 아무것도 바꾸기 전에 멈춘다
   const cafe24 = await readObject(a.bucket, CAFE24_OBJECT);
   if (cafe24 === null) throw new Error(`구버전(2025·2026) 자료 파일(gs://${a.bucket}/${CAFE24_OBJECT})이 없어 전환을 시작하지 않았습니다`);
@@ -443,7 +444,7 @@ async function fullReplace(
   await keepPartnerAccounts(a.names.base);
   // 바꾸기 전 비밀번호 칸의 지문을 적어 둔다: 바꾼 뒤 달라진 직원은 예전 인트라넷에서 마지막으로 비밀번호를 바꾼 사람이다(notePasswordsBefore 머리말)
   await notePasswordsBefore(a.resuming);
-  // 다시 하는 전환이면 앞 전환 끝에 건 중복·연결 장치를 먼저 뺀다. 덤프가 옛 표를 지우고 다시 만들 때 막히거나 어긋나지 않게 (다른 분야 I-04)
+  // 다시 하는 전환이면 앞 전환 끝에 건 중복·연결 장치를 먼저 뺀다. 덤프가 옛 표를 지우고 다시 만들 때 막히거나 어긋나지 않게
   const dropped = await dropCutoverConstraints(pool());
   if (dropped.length) log(`전환 뒤 장치 뺌(다시 전환): ${dropped.join(", ")}`);
   log(`통째로 바꾸기: gs://${a.bucket}/${a.files.dump}`);
@@ -471,7 +472,7 @@ async function fullReplace(
 }
 
 /**
- * 전환 본체: 덤프로 옛 표를 바꾸고 지문이 맞은 뒤의 DB 일 전부 (2026-12-17 다른 분야 C-07에서 떼어 냄).
+ * 전환 본체: 덤프로 옛 표를 바꾸고 지문이 맞은 뒤의 DB 일 전부 (에서 떼어 냄).
  * 빈 날짜 → 비밀번호 맞추기 → 시험 자료 비우기 → 구버전 자료 → 지웠던 프로젝트·번호 → 업체 계좌 → 옛 값 정리 →
  * 연결 표·전환 뒤 장치 → 평문 비밀번호 비우기 → 전환 사진·대조표 → 변경 기록. 클라우드(버킷·Cloud SQL) 일은 steps 로만 받아
  * tests/cutover-body.test.ts 가 로컬 DB 에서 이 순서 그대로 돌려 본다.
@@ -532,7 +533,7 @@ export async function cutoverBody(
   // 사용 중지한 비용 분류 표시는 남기되, 전환으로 없어진 분류(새 인트라넷에서 시험으로 만든 것)의 표시는 치운다
   const [gone] = await pool().query(cateOffOrphanSql(a.database));
   log(`없어진 비용 분류의 사용 중지 표시 치움: ${(gone as { affectedRows: number }).affectedRows}건`);
-  // 페이먼트에 묶은 견적 줄 표를 옛 칸에서 다시 만들고(위에서 비웠고 줄 번호 모양도 막 맞췄다), 전환 뒤 중복·연결 장치를 건다 (다른 분야 I-04)
+  // 페이먼트에 묶은 견적 줄 표를 옛 칸에서 다시 만들고(위에서 비웠고 줄 번호 모양도 막 맞췄다), 전환 뒤 중복·연결 장치를 건다
   const relinked = await rebuildPaymentLines(pool());
   log(`페이먼트에 묶은 견적 줄: ${relinked}건 다시 만듦`);
   const guard = await ensureCutoverConstraints(pool());
@@ -547,7 +548,7 @@ export async function cutoverBody(
   }${settled.renumbered ? ` 번호가 겹치거나 없던 프로젝트 ${settled.renumbered}건에 새 번호를 붙였습니다(가져오기 기록의 「번호부여」).` : ""} ` +
     `이제 예전 인트라넷 자료는 가져오지 않고, ${AFTER_CUTOVER_DAYS}일 동안 예전 인트라넷에 입력이 들어오는지만 살핍니다.` +
     (guard.problems.length ? `\n[확인 필요] ${guard.problems.join(" ")}` : "");
-  // 전환 직후 옛 표 사진(다른 분야 C-01)과 대조표(다른 분야 C-04). 사진은 모든 정리가 끝난 이 모습이다: 이 뒤로 바뀐 것은 모두 이 시스템에서 바꾼 것
+  // 전환 직후 옛 표 사진과 대조표. 사진은 모든 정리가 끝난 이 모습이다: 이 뒤로 바뀐 것은 모두 이 시스템에서 바꾼 것
   const at = kst(new Date());
   log(`전환 직후 사진: 옛 표 ${await snapshotLegacy(a.database, a.names.snapshot)}개를 ${a.names.snapshot} 에 떴습니다`);
   const notes = [
@@ -584,7 +585,9 @@ async function main() {
 
   const lock = await takeLock();
   if (!lock) {
-    if (process.env.FULL_REPLACE === "1" || process.env.REQUIRE_NEW === "1") throw new Error("앞선 가져오기·전환이 아직 진행 중입니다. 끝난 뒤 다시 실행하세요");
+    // 사람이 일부러 돌린 회차(전환·새 자료 요구·한 달 뒤 정리)는 건너뛰면 「한 것」으로 오해한다. 실패로 끝내 다시 돌리게 한다
+    if (process.env.FULL_REPLACE === "1" || process.env.REQUIRE_NEW === "1" || process.env.CLOSE_ROLLBACK === "1")
+      throw new Error("앞선 가져오기·전환이 아직 진행 중입니다. 끝난 뒤 다시 실행하세요");
     return log("앞선 회차가 아직 진행 중이라 이번 회차는 건너뜁니다");
   }
   try {
@@ -606,7 +609,7 @@ async function work(project: string, bucket: string, instance: string, database:
   const forced = process.env.FULL_REPLACE === "1";
   // 한 달 뒤 정리(deploy/stop-sync.sh 가 이 값을 주고 한 번 돌린다)
   if (process.env.CLOSE_ROLLBACK === "1") return closeAfterCutover(bucket, database, cut);
-  // 전환이 끝났으면 더는 가져오지 않고, 예전 인트라넷에 입력이 들어오는지만 본다(다른 분야 C-02)
+  // 전환이 끝났으면 더는 가져오지 않고, 예전 인트라넷에 입력이 들어오는지만 본다
   if (cut?.status === "done" && !forced) return watchAfterCutover(project, bucket, instance, database, cut);
   // 이미 전환한 뒤에 명령줄로 또 실행하면 전환 뒤 입력한 자료가 통째로 사라진다
   if (cut?.status === "done" && forced && process.env.REDO_CUTOVER !== "1")
@@ -623,18 +626,18 @@ async function work(project: string, bucket: string, instance: string, database:
   const latest = d.latest;
   const last = norm((await readObject(bucket, "state/last-imported.txt")) || "");
   // 화면이 보여 줄 「지금 반영된 예전 인트라넷 자료」와 반영 전인 더 새 자료. 전환이 멈춘 동안에도 적는다:
-  // 멈춘 전환은 이 최신 자료로 다시 예약하므로(X-11) 화면이 지금 버킷의 최신 자료를 알아야 한다
+  // 멈춘 전환은 이 최신 자료로 다시 예약하므로 화면이 지금 버킷의 최신 자료를 알아야 한다
   if (!forced) await noteSyncState(last || null, latest && (!last || latest > last) ? latest : null);
-  // 예전 서버가 평일 하루 넘게 자료를 보내지 않으면 경보(다른 분야 O-02). 화면도 같은 함수로 보인다
+  // 예전 서버가 평일 하루 넘게 자료를 보내지 않으면 경보. 화면도 같은 함수로 보인다
   const silent = forced ? null : sourceSilent(latest);
   if (silent) warn(silent);
   // 반쯤 바뀐 DB에는 바뀐 것만 가져오기를 하지 않는다(다시 예약하면 처음부터 통째로 바꾼다)
   if (stopped && !forced) return log("전환이 중간에 멈춘 상태라 가져오지 않습니다. 화면에서 다시 예약하세요");
 
-  // 구버전 자료 번호 기록을 맨 먼저 갖춘다: 아래 합치기의 중복 의심 찾기가 이 기록으로 구버전 자료와 새 입력을 가른다(R-24).
+  // 구버전 자료 번호 기록을 맨 먼저 갖춘다: 아래 합치기의 중복 의심 찾기가 이 기록으로 구버전 자료와 새 입력을 가른다.
   // 반쯤 바뀐 DB에는 넣지 않는다(전환이 처음부터 다시 넣는다)
   const c24: Cafe24Result = halfway ? { state: "ok", mismatch: null } : await applyCafe24(() => readObject(bucket, CAFE24_OBJECT), log);
-  // 전환은 예약할 때 화면에 보인 자료(dump_ref)로만 한다(G5-02). 그 뒤 자료가 바뀌었으면 아무것도 바꾸지 않고 실패로 끝낸다
+  // 전환은 예약할 때 화면에 보인 자료(dump_ref)로만 한다. 그 뒤 자료가 바뀌었으면 아무것도 바꾸지 않고 실패로 끝낸다
   const taken = forced ? null : await takeCutover();
   // 멈춘 전환을 다시 예약했다가 그 사이 취소했으면(다시 「멈춤」) 반쯤 바뀐 DB이므로 바뀐 것만 가져오기를 하지 않는다
   if (halfway && !taken && !forced) return log("전환이 중간에 멈춘 상태라 가져오지 않습니다. 화면에서 다시 예약하세요");
@@ -666,7 +669,7 @@ async function work(project: string, bucket: string, instance: string, database:
       else await recordCutoverDone(msg);
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
-      // 옛 표를 바꾸기 전에 멈췄으면 떠 둔 업체 계좌도 버린다. 남기면 다음 전환이 그 사이 직원이 고친 계좌 대신 이 옛 사본을 되돌린다(X-10).
+      // 옛 표를 바꾸기 전에 멈췄으면 떠 둔 업체 계좌도 버린다. 남기면 다음 전환이 그 사이 직원이 고친 계좌 대신 이 옛 사본을 되돌린다.
       // 멈춘 전환을 다시 하는 중이면 버리지 않는다: 그 사본은 처음 바꾸기 전에 뜬 것이고, 지금 DB는 반쯤 바뀌어 다시 뜰 수 없다
       if (!replaced && !halfway) {
         await pool().query("DELETE FROM app_partner_account_keep").catch((x) => log(`떠 둔 업체 계좌를 비우지 못함: ${x instanceof Error ? x.message : x}`));
@@ -699,7 +702,7 @@ async function work(project: string, bucket: string, instance: string, database:
 
   const conn = await pool().getConnection();
   try {
-    // 견줄 기준(<DB>_aws)은 지난번에 반영한 덤프(last)와 지문이 같아야 한다(G5-03).
+    // 견줄 기준(<DB>_aws)은 지난번에 반영한 덤프(last)와 지문이 같아야 한다.
     // 없거나, 비었거나, 반쯤 옮겨졌으면 그 덤프로 다시 만든다. 그 덤프가 버킷에 없으면(이틀 넘게 반영 못 함) 멈춘다:
     // 빈 기준·틀린 기준으로 견주면 예전 인트라넷 줄을 모두 「추가」로 보아 이 시스템에서 고친 값을 예전 값으로 덮는다.
     const want = last ? await dumpFingerprint(bucket, d, last) : "";
@@ -779,7 +782,7 @@ async function work(project: string, bucket: string, instance: string, database:
 }
 
 /**
- * 전환 뒤 감시(다른 분야 빈틈 C-02, 12-17 결정: 한 달 동안 예전 서버 보내기를 그대로 두고, 예전 쪽에 입력이 들어오면 경보).
+ * 전환 뒤 감시(한 달 동안 예전 서버 보내기를 그대로 두고, 예전 쪽에 입력이 들어오면 경보).
  * 예전 서버는 자료가 바뀌었을 때만 보낸다(로그인만 해도 보낸다). 새 덤프가 오면 걸러 받아(<DB>_old_input) 전환에 쓴 자료(<DB>_aws_new)와
  * 줄 단위로 견준다. 지문(fp.txt)은 건수·합계라 글자만 고친 것을 놓치므로 쓰지 않는다. 다르면 화면에 적고 작업 기록에 경고를 남긴다.
  * 운영 DB 는 건드리지 않는다(예전 쪽 입력은 사람이 확인해 이 시스템에 다시 입력한다).
@@ -819,9 +822,9 @@ async function watchAfterCutover(project: string, bucket: string, instance: stri
 }
 
 /**
- * 한 달 뒤 정리(다른 분야 V-02·C-01, 12-17 결정). deploy/stop-sync.sh 가 CLOSE_ROLLBACK=1 로 한 번 돌린다.
- * 전환 직후 사진·전환에 쓴 자료·예전 쪽 새 자료 DB를 지우고, 버킷의 예전 인트라넷 덤프(평문 비밀번호가 들어 있다)를 모두 지운다.
- * 전환한 지 30일이 안 됐거나 예전 쪽 입력 경고가 남아 있으면 멈춘다(CLOSE_FORCE=1 이면 그래도 한다: 스크립트가 사람에게 한 번 더 묻고 준다).
+ * 한 달 뒤 정리. deploy/stop-sync.sh 가 CLOSE_ROLLBACK=1 로 한 번 돌린다.
+ * 전환 직후 사진·전환에 쓴 자료·예전 쪽 새 자료 DB와 예전 비밀번호 지문(app_cutover_pass)을 지우고, 버킷의 예전 인트라넷 덤프(평문 비밀번호가 들어 있다)를 모두 지운다.
+ * 전환한 지 30일이 안 됐거나 확인하지 않은 예전 쪽 입력 경고가 있으면 멈춘다(CLOSE_FORCE=1 이면 그래도 한다: 스크립트가 사람에게 한 번 더 묻고 준다).
  */
 const CLOSE_PREFIXES = ["sync/", "keep/", "state/", "migrate/"];
 async function closeAfterCutover(bucket: string, database: string, cut: Cutover | null) {
@@ -830,17 +833,18 @@ async function closeAfterCutover(bucket: string, database: string, cut: Cutover 
   const days = daysSinceCutover(cut) ?? 0;
   if (days < AFTER_CUTOVER_DAYS && !force) throw new Error(`전환한 지 ${days}일입니다. ${AFTER_CUTOVER_DAYS}일이 지난 뒤 정리합니다`);
   const st = await getSyncState();
-  if (st?.old_input_ref && !force)
-    throw new Error(`전환 뒤 예전 인트라넷 입력 경고가 남아 있습니다(${dumpWhen(st.old_input_ref)} 자료: ${st.old_input_note ?? ""}). 확인한 뒤 정리합니다`);
+  if (oldInputOpen(st) && !force)
+    throw new Error(`전환 뒤 예전 인트라넷 입력 경고를 아직 확인하지 않았습니다(${dumpWhen(st!.old_input_ref!)} 자료: ${st!.old_input_note ?? ""}). 설정 → 자동 가져오기 화면에서 「확인함」을 누른 뒤 정리합니다`);
   const names = syncDbs(database);
   for (const n of [names.snapshot, names.stage, names.oldInput, names.base]) await pool().query(`DROP DATABASE IF EXISTS \`${n}\``);
+  await clearPasswordNotes();
   let removed = 0;
   for (const p of CLOSE_PREFIXES) for (const n of await listPrefix(bucket, p)) {
     await deleteObject(bucket, n);
     removed++;
   }
   await noteCutoverClosed();
-  const msg = `전환 뒤 ${days}일 정리: 전환 직후 사진과 예전 인트라넷 자료 사본(DB 4개 이름 ${names.snapshot} 등)을 지우고, 버킷의 예전 인트라넷 덤프 등 ${removed}개 파일(${CLOSE_PREFIXES.join("·")})을 지웠습니다${force ? " (30일 전 또는 경고가 남은 채 사람이 확인하고 정리)" : ""}`;
+  const msg = `전환 뒤 ${days}일 정리: 전환 직후 사진과 예전 인트라넷 자료 사본(DB 4개 이름 ${names.snapshot} 등)·예전 비밀번호 지문을 지우고, 버킷의 예전 인트라넷 덤프 등 ${removed}개 파일(${CLOSE_PREFIXES.join("·")})을 지웠습니다${force ? " (30일 전 또는 경고가 남은 채 사람이 확인하고 정리)" : ""}`;
   await pool().query(
     "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?, 'system', '시스템', 'setting', '수정', NULL, NULL, ?, ?)",
     [kst(new Date()), "전환 뒤 한 달 정리", JSON.stringify({ note: msg })],

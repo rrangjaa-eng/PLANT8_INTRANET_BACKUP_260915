@@ -39,7 +39,7 @@ const calcOf = (r: LedgerRow, year: number): LedgerCalc =>
 const diffCls = (n: number | null) => (n ? (n < 0 ? "n minus" : "n plus") : "n");
 const amt = (n: number | null) => (n === null ? "" : won(Number(n)));
 
-/** 합계 줄 (화면·A4 출력이 같이 쓴다, 다른 분야 X-02). 회계 원장 칸이 빈 줄은 그 칸 합계에서 빠지므로 몇 건인지 적는다 */
+/** 합계 줄 (화면·A4 출력이 같이 쓴다). 회계 원장 칸이 빈 줄은 그 칸 합계에서 빠지므로 몇 건인지 적는다 */
 /**
  * 대조표 화면의 인쇄 쪽 설정: A4 가로. 이 화면이 열려 있을 때만 문서에 들어가므로 이름 붙은 쪽(@page 이름)이 필요 없다.
  * 쪽 크기 지정을 모르는 브라우저는 세로로 찍고, 그때는 globals.css 「세로로 찍힐 때」 규칙이 칸을 맞춘다.
@@ -103,7 +103,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="report has-print ledger">
-      {/* 이 화면을 인쇄할 때만 쪽을 A4 가로로(다른 분야 X-04). 다른 화면(페이먼트 인쇄 등)은 globals.css 의 A4 세로 그대로 */}
+      {/* 이 화면을 인쇄할 때만 쪽을 A4 가로로. 다른 화면(페이먼트 인쇄 등)은 globals.css 의 A4 세로 그대로 */}
       <style>{LEDGER_PAGE}</style>
       {/* 출력 양식 (A4 가로): 화면에서는 보이지 않고 인쇄할 때만 나온다 */}
       <section className="print-doc ledger-print" aria-hidden="true">

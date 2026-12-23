@@ -1,5 +1,5 @@
 /**
- * 저장 서버 동작의 검사를 화면이 아니라 서버 동작 그대로 불러 본다 (2026-12-17 K6-03).
+ * 저장 서버 동작의 검사를 화면이 아니라 서버 동작 그대로 불러 본다.
  * 예전 시험은 저장소 함수(savePayment 등)만 불러, 서버 동작에만 있는 검사(팀장 없음·세금·예금주·세금 설정·조정 줄)는 시험되지 않았다.
  * 로그인은 시험 직원으로 바꿔 끼우고(session), 화면 이동(redirect)은 주소를 담은 오류로 받는다. 로컬 DB에 닿지 않으면 건너뛴다.
  */
@@ -111,7 +111,7 @@ const payForm = (line: number, o: Record<string, string> = {}) => {
   return fd;
 };
 
-describe("페이먼트 저장 서버 검사 (K6-03)", () => {
+describe("페이먼트 저장 서버 검사", () => {
   it("예금주가 비면 저장하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const { savePaymentAction } = await import("@/app/(app)/payments/actions");
@@ -124,14 +124,14 @@ describe("페이먼트 저장 서버 검사 (K6-03)", () => {
     const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id, pool());
     expect((await moved(savePaymentAction(payForm(l, { tax_amount: "10,000", pay_money: "110,000" })))).error).toMatch(/세액이 없어/);
   });
-  it("세금 설정을 읽지 못한 동안은 저장하지 않는다 (K1-06)", async (ctx) => {
+  it("세금 설정을 읽지 못한 동안은 저장하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const { savePaymentAction } = await import("@/app/(app)/payments/actions");
     const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id, pool());
     who.over = { taxRulesBroken: "시험으로 깨뜨림" };
     expect((await moved(savePaymentAction(payForm(l))))).toEqual({ error: expect.stringMatching(/저장할 수 없습니다/) });
   });
-  it("지급 금액이 마이너스면 저장하지 않는다 (돌려받는 돈은 조정 줄로 적는다, K1-05)", async (ctx) => {
+  it("지급 금액이 마이너스면 저장하지 않는다 (돌려받는 돈은 조정 줄로 적는다)", async (ctx) => {
     if (!up) return ctx.skip();
     const { savePaymentAction } = await import("@/app/(app)/payments/actions");
     const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id, pool());
@@ -151,7 +151,7 @@ const rowIn = (o: Record<string, string> = {}) => ({
 });
 const statusOf = async (remark: string) => (await one<{ s: string }>("SELECT pay_status s FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = ? ORDER BY num DESC LIMIT 1", [proNum, remark]))?.s;
 
-describe("조정 줄 서버 검사 (K1-05)", () => {
+describe("조정 줄 서버 검사", () => {
   it("조정 줄은 비고에 사유가 있어야 등록된다. 마이너스 실행가는 고르지 않아도 조정 줄", async (ctx) => {
     if (!up) return ctx.skip();
     const { addLineRow } = await import("@/app/(app)/projects/lineActions");

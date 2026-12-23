@@ -55,7 +55,7 @@ export default async function LinesPage(props: {
   const cardNums = await cardNumsForProject(p.pro_num);
   const cardDel = isMgmt(me) && !projectLocked(p);
   const locked = projectLocked(p);
-  // 잠긴 프로젝트에도 관리팀은 조정 줄을 더할 수 있다 (K1-05). 「줄 추가」로 나오는 새 줄은 「조정」이 켜진 채 고정된다
+  // 잠긴 프로젝트에도 관리팀은 조정 줄을 더할 수 있다. 「줄 추가」로 나오는 새 줄은 「조정」이 켜진 채 고정된다
   const adjustOnly = adjustOnlyAdd(me, p);
   const canAdd = !locked || adjustOnly;
   const base = `/projects/${p.pro_num}/lines`;

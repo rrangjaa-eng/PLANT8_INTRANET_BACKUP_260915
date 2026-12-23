@@ -1,5 +1,5 @@
 /**
- * 기준 자료 지우기와 저장이 겹칠 때 (다른 분야 I-05).
+ * 기준 자료 지우기와 저장이 겹칠 때.
  * 예전엔 「쓰는 곳 세기」와 지우기가 따로라, 센 뒤 지우기 전에 누가 그 분류로 줄을 저장하면 없는 분류를 가리키는 줄이 남았고,
  * 관리팀 둘이 서로를 동시에 지우면 관리팀 계정이 하나도 안 남을 수 있었다.
  * 이제 지우기는 행을 잠근 뒤 같은 연결로 다시 세고(masters.deleteUnused), 저장은 같은 행을 FOR SHARE 로 잡는다.
@@ -62,7 +62,7 @@ const inUse = (n: number) => async (db: Parameters<typeof usageOfCate>[2]) => {
   return used ? `쓰이고 있어 ${used}` : "";
 };
 
-describe("분류 지우기와 줄 저장이 겹칠 때 (다른 분야 I-05)", () => {
+describe("분류 지우기와 줄 저장이 겹칠 때", () => {
   it("저장이 먼저 분류를 잡으면, 지우기는 저장이 끝나길 기다렸다가 새 줄을 세고 멈춘다", async (ctx) => {
     if (!up) return ctx.skip();
     const save = holdOpen(async (c) => {
@@ -104,7 +104,7 @@ describe("분류 지우기와 줄 저장이 겹칠 때 (다른 분야 I-05)", ()
   });
 });
 
-describe("카드·클라이언트 지우기와 저장이 겹칠 때 (다른 분야 I-05)", () => {
+describe("카드·클라이언트 지우기와 저장이 겹칠 때", () => {
   it("카드: 지우기가 먼저면 사용 저장이 멈춘다", async (ctx) => {
     if (!up) return ctx.skip();
     let release!: () => void;
@@ -135,7 +135,7 @@ describe("카드·클라이언트 지우기와 저장이 겹칠 때 (다른 분�
   });
 });
 
-describe("관리팀 둘이 서로를 동시에 지울 때 (다른 분야 I-05)", () => {
+describe("관리팀 둘이 서로를 동시에 지울 때", () => {
   it("하나만 지워지고 관리팀 계정이 하나는 남는다", async (ctx) => {
     if (!up) return ctx.skip();
     const mk = async (id: string) => {

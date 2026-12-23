@@ -12,14 +12,14 @@ const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
 const COLS ="neo_no, neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth, neo_mail";
 
 export const getMemberByNo = (no: number, db: Db = pool()) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_no = ?`, [no], db);
-/** 직원 지문에 쓰는 칸: 수정 화면이 보여 주고 저장하는 칸 전부 (2026-12-17 다른 분야 I-02) */
+/** 직원 지문에 쓰는 칸: 수정 화면이 보여 주고 저장하는 칸 전부 */
 export const MEMBER_VER = ["neo_name", "neo_id", "neo_team", "neo_subteam", "neo_manager", "neo_auth", "neo_mail"];
 export const getMemberById = (id: string) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_id = ?`, [id]);
 
 export const MEMBER_SORT: Record<string, string> = {
   name: sqlText("neo_name"),
   id: sqlText("neo_id"),
-  // 국은 팀에서 계산한다(화면도 teamOfSubteam 으로 보여 준다). 저장된 국 칸으로 정렬하면 화면 값과 순서가 어긋난다(K2-02)
+  // 국은 팀에서 계산한다(화면도 teamOfSubteam 으로 보여 준다). 저장된 국 칸으로 정렬하면 화면 값과 순서가 어긋난다
   team: deptSql("neo_subteam"),
   subteam: roleTeamSql("neo_subteam"),
   role: sqlText("neo_manager"),
@@ -72,7 +72,7 @@ export async function leaderMap(): Promise<Map<string, string>> {
 export const leaderOf = (map: Map<string, string>, subteam: string | null) => map.get(nameKey(leaderKeyForSubteam(subteam))) ?? null;
 
 /**
- * 팀장 값(결재 역할 칸)이 같은 직원 목록(K3-20). 직원현황의 「팀장을 바꾸시겠습니까」 확인 창(teamLeaders)과 저장 때 앞 팀장을
+ * 팀장 값(결재 역할 칸)이 같은 직원 목록. 직원현황의 「팀장을 바꾸시겠습니까」 확인 창(teamLeaders)과 저장 때 앞 팀장을
  * 「팀장아님」으로 바꾸는 일(demoteOtherLeaders)이 이 조건 하나를 쓴다: 따로 두면 창에는 없던 직원(로그인 막힌 직원,
  * 「 기획1팀」처럼 빈칸·대소문자가 다르게 적힌 직원)이 말없이 「팀장아님」이 되거나, 창에 나온 직원이 그대로 팀장으로 남았다.
  * 로그인이 막힌 직원도 넣는다: 나중에 로그인을 풀면 한 팀에 팀장이 둘이 되기 때문이다. 관리팀·대표는 여러 명일 수 있어 뺀다.
@@ -129,7 +129,7 @@ export const LAST_ADMIN = `로그인할 수 있는 ${ADMIN_SUBTEAM} 계정이 �
 const ADMIN_ACTIVE = `${adminTeamSql("neo_subteam")} AND ${activeSql("")}`;
 
 /**
- * 「로그인할 수 있는 관리팀 계정이 하나는 남는다」를 저장 트랜잭션 안에서 지킨다(다른 분야 I-05).
+ * 「로그인할 수 있는 관리팀 계정이 하나는 남는다」를 저장 트랜잭션 안에서 지킨다.
  * 예전에는 세기(트랜잭션 밖)와 지우기·바꾸기 사이에 잠금이 없어, 관리팀 두 명이 서로를 동시에 지우면 둘 다 「한 명 남음」을 보고 지나가 0명이 됐다.
  * 이제 바꾸기 전에 관리팀 계정 줄과 바꿀 줄을 번호 차례로 함께 잠그고(차례가 같아 서로 기다리다 막히지 않는다), 바꾼 뒤 같은 트랜잭션에서 다시 센다.
  * 뒤에 온 저장은 앞 저장이 끝날 때까지 기다렸다가 끝난 뒤의 줄로 센다.
@@ -216,7 +216,7 @@ const stored = (v: Omit<MemberInput, "neo_id">) => {
 
 export type Demoted = { neo_no: number; neo_id: string; neo_name: string };
 
-/** 같은 트랜잭션에서 할 일(변경 기록). 직원·비밀번호·변경 기록이 한 묶음으로 저장된다 (2026-12-17 다른 분야 I-03) */
+/** 같은 트랜잭션에서 할 일(변경 기록). 직원·비밀번호·변경 기록이 한 묶음으로 저장된다 */
 type MemberAlso<R = object> = (c: PoolConnection, r: R & { no: number; demoted: Demoted[] }) => Promise<unknown>;
 
 /** 새 직원. 팀장이면 그 팀의 먼저 있던 팀장을 같은 트랜잭션에서 「팀장아님」으로 바꾸고 돌려준다 */
@@ -237,9 +237,8 @@ export async function insertMember(v: MemberInput, password: string, alsoDo?: Me
 }
 
 /**
- * 직원 수정. 팀장 교체(앞 팀장 「팀장아님」)·로그인 끊기·비밀번호·변경 기록까지 한 트랜잭션으로 한다 (2026-12-17 다른 분야 I-03:
- * 예전엔 비밀번호를 따로 저장해, 직원 정보만 바뀌고 비밀번호는 안 바뀐 채 「저장했습니다」가 나올 수 있었다).
- * seen: 화면을 열 때의 지문(verOf(m, MEMBER_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 (fresh.lockFresh, 다른 분야 I-02)
+ * 직원 수정. 팀장 교체(앞 팀장 「팀장아님」)·로그인 끊기·비밀번호·변경 기록까지 한 트랜잭션으로 한다 (* 예전엔 비밀번호를 따로 저장해, 직원 정보만 바뀌고 비밀번호는 안 바뀐 채 「저장했습니다」가 나올 수 있었다).
+ * seen: 화면을 열 때의 지문(verOf(m, MEMBER_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 (fresh.lockFresh)
  */
 export async function updateMember(
   no: number,
@@ -288,7 +287,7 @@ export async function openWorkByMember(): Promise<Map<string, { pays: number; pr
 }
 
 /**
- * 직원 삭제: 직원 줄·비밀번호·로그인 끊기·변경 기록을 한 트랜잭션으로 (2026-12-17 다른 분야 I-03. 예전엔 세 문장이 따로 돌아
+ * 직원 삭제: 직원 줄·비밀번호·로그인 끊기·변경 기록을 한 트랜잭션으로 (예전엔 세 문장이 따로 돌아
  * 중간에 끊기면 비밀번호만 남거나 로그인이 안 끊긴 채 남았다). 이미 없으면 null
  */
 export async function deleteMember(no: number, alsoDo?: (c: PoolConnection, before: Member) => Promise<unknown>): Promise<Member | null> {
@@ -311,7 +310,7 @@ export const PROFILE_VER = ["neo_name"];
 
 /**
  * 내정보수정: 이름·비밀번호·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다
- * (2026-12-17 다른 분야 C-07 시험을 쓰다 찾음: 직원 저장(다른 분야 I-02·I-03)과 같은 뿌리인데 이 화면만 빠져,
+ * (2026-12-17 시험을 쓰다 찾음: 직원 저장과 같은 뿌리인데 이 화면만 빠져,
  *  비밀번호만 바뀌고 이름·기록은 안 남거나 그사이 직원현황에서 고친 이름을 말없이 덮을 수 있었다)
  */
 export async function saveOwnProfile(
@@ -336,7 +335,7 @@ export async function saveOwnProfile(
  * 돌려주는 값: 바꾼 건수 (직원 · 팀장 역할 · 프로젝트 · 법인카드)
  */
 export async function renameSubteam(from: string, to: string, c: Db): Promise<{ members: number; leaders: number; projects: number; cards: number }> {
-  // 옛 이름과 같은 팀(roles.sameName: 앞뒤 빈칸·탭·대소문자 무시)으로 적힌 곳을 모두 바꾼다. TRIM 은 빈칸만 지워 「\t기획1팀」이 남았다(K3-17)
+  // 옛 이름과 같은 팀(roles.sameName: 앞뒤 빈칸·탭·대소문자 무시)으로 적힌 곳을 모두 바꾼다. TRIM 은 빈칸만 지워 「\t기획1팀」이 남았다
   const n = async (table: string, col: string) =>
     (await exec(`UPDATE ${table} SET ${col} = ? WHERE ${teamNameSql(col)} = ?`, [to, teamName(from)], c)).affectedRows;
   return {

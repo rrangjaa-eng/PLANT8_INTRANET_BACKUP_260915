@@ -66,7 +66,7 @@ export const accountDigits = (s: string) => s.replace(/\D/g, "").length;
 /**
  * 기록에 남기는 계좌: 숫자는 끝 4자리만 두고 나머지는 「*」로 (은행·예금주 글자와 「-」 모양은 그대로).
  * 「하나 340-910058-15104 박현석」 → 「하나 ***-******-*5104 박현석」. 이미 가린 값은 그대로 돌아온다(여러 번 가려도 같다).
- * 2026-12-17 사용자 결정(다른 분야 V-04): 변경 기록에는 계좌번호 끝 4자리만 남긴다.
+ * 2026-12-17 사용자 결정: 변경 기록에는 계좌번호 끝 4자리만 남긴다.
  */
 export function maskAccountNo(s: string): string {
   let keep = 4;
@@ -120,7 +120,7 @@ export const joinAccount = (a: Account) => clean(`${a.bank} ${a.account} ${a.hol
 export const accountComplete = (a: Partial<Account> | null | undefined) => !!(a && a.bank?.trim() && a.account?.trim() && a.holder?.trim());
 
 /**
- * 받을 계좌가 등록 계좌들과 어떻게 다른가 (2026-12-17 사용자 결정, X-05):
+ * 받을 계좌가 등록 계좌들과 어떻게 다른가 (2026-12-17 사용자 결정):
  *  - "same": 은행+계좌번호가 같고 예금주도 같다
  *  - "holder": 은행+계좌번호는 같은데 예금주만 다르다 → 「예금주 다름」
  *  - "differs": 은행+계좌번호가 같은 등록 계좌가 없다 → 「등록 계좌와 다름」

@@ -42,7 +42,7 @@ export function weekdayHoursBetween(from: Date, to: Date): number {
   return ms / 3600_000;
 }
 
-/** 평일 하루(24시간) 넘게 예전 서버 자료가 오지 않으면 「멈춘 것 같음」(다른 분야 빈틈 O-02, 12-17 결정: 공휴일 헛경고는 감수) */
+/** 평일 하루(24시간) 넘게 예전 서버 자료가 오지 않으면 「멈춘 것 같음」(공휴일 헛경고는 감수) */
 export const SOURCE_SILENT_HOURS = 24;
 /**
  * 예전 서버가 멈춘 것 같은가. newestRef = 버킷에 올라온 가장 새 덤프(반영 전 것 포함).

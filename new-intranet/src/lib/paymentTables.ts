@@ -4,7 +4,7 @@
  * 남기면 나중에 같은 번호를 받은 다른 페이먼트에 붙는다. 표를 새로 만들면 여기에 더한다.
  *
  * body: 작성자가 적고 결재자가 보고 승인하는 내용이면 적는다. 이 칸들이 페이먼트를 읽을 때 함께 읽혀(as 이름) 결재 지문(PAYMENT_BODY)에 들어간다.
- *   승인 단추를 누르는 사이 작성자가 이 내용을 고치면 승인을 받지 않는다(2026-12-17 X-02: 예전엔 따로 둔 계좌·공급가·세액·사유가 지문에 빠져 있었다).
+ *   승인 단추를 누르는 사이 작성자가 이 내용을 고치면 승인을 받지 않는다(예전엔 따로 둔 계좌·공급가·세액·사유가 지문에 빠져 있었다).
  *   관리팀이 적는 지급예정일, 계산용 기록처럼 작성자가 적지 않는 것은 body 를 두지 않는다. 표를 더할 때 둘 중 무엇인지 꼭 정한다(tests/payment-body.test.ts).
  */
 export type PaymentTable = { table: string; label: string; body?: { as: string; cols: string[] } };
@@ -14,7 +14,7 @@ export const PAYMENT_TABLES: PaymentTable[] = [
   { table: "app_payment_note", label: "지급희망일 사유", body: { as: "body_reason", cols: ["date_reason"] } },
   { table: "app_payment_amount", label: "페이먼트에서 확정한 공급가·세액", body: { as: "body_amount", cols: ["supply", "tax_amount"] } },
   { table: "app_payment_calc", label: "세금 식을 바꾸기 전 금액" },
-  // 묶은 견적 줄(다른 분야 I-04). 만든 뒤에는 바뀌지 않아 결재 내용(body)에 넣지 않는다. 전환 때 비워도 옛 칸(quo_num)에서 다시 만든다(paymentLines.rebuildPaymentLines)
+  // 묶은 견적 줄. 만든 뒤에는 바뀌지 않아 결재 내용(body)에 넣지 않는다. 전환 때 비워도 옛 칸(quo_num)에서 다시 만든다(paymentLines.rebuildPaymentLines)
   { table: "app_payment_line", label: "페이먼트에 묶은 견적 줄" },
   // 2026-12-17부터 쓰지 않는다(결재 기록 없는 승인은 「예전 인트라넷 승인」으로 표시). 남은 줄을 치우려고 목록에만 둔다. 표는 전환 뒤 지운다
   { table: "app_payment_sign", label: "예전에 굳힌 결재란 이름(쓰지 않음)" },
@@ -28,7 +28,7 @@ export const NATIVE_ID_START = 1_000_000;
  * 출처는 src/lib/origin.ts 로 가른다. 구버전 페이먼트는 전환 때 번호가 새로 매겨질 수 있어 sync-job 이 새 번호로 옮긴다.
  */
 /**
- * 확정한 공급가·세액(app_payment_amount x)이 지금 페이먼트(QUOTATION_PAYMENT q)의 지급 금액·세금 구분에 맞춘 것인가 (K2-06).
+ * 확정한 공급가·세액(app_payment_amount x)이 지금 페이먼트(QUOTATION_PAYMENT q)의 지급 금액·세금 구분에 맞춘 것인가.
  * 저장할 때 그때의 지급 금액·세금 구분을 같이 적는다(repo/payments.savePaymentAmount). 가져오기가 예전 인트라넷에서 바뀐 금액을 들이면 거짓이 된다.
  * 읽기(paymentAmount)는 맞는 것만 쓰고, 가져온 뒤 정리(scripts/syncMerge.tidyAfterMerge)는 맞지 않는 것을 지운다. 판단은 이것 하나.
  */

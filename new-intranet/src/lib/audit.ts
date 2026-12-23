@@ -3,7 +3,7 @@
  * 옛 인트라넷에는 이런 기록이 없어 누가 지웠는지·고쳤는지 알 길이 없었다.
  * 기록을 남기지 못해도 본래 저장은 그대로 끝나게 한다(오류는 서버 로그에만).
  *
- * 남기는 규칙 (2026-12-17 사용자 결정, 다른 분야 B-04·V-03·V-04):
+ * 남기는 규칙 (2026-12-17 사용자 결정):
  *   - 비밀번호 칸은 값을 남기지 않는다(SECRET). 계좌 칸(이름에 account 가 들어간 칸)은 숫자 끝 4자리만 남긴다(maskAccountNo).
  *   - 지운 자료는 잘리지 않게 통째로 남긴다(기록만으로 되살릴 수 있게). 추가·수정은 화면에 보일 만큼(MAX_VALUE)만.
  *   - 계좌가 보이는 화면(업체 목록·업체 수정)을 열거나 페이먼트를 인쇄하면 「열람」으로 남긴다(auditView).
@@ -165,7 +165,7 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
 const VIEW_SAME_MIN = 10;
 
 /**
- * 계좌가 보이는 화면을 열거나 인쇄한 기록(「열람」, 다른 분야 V-03). 1년 보관.
+ * 계좌가 보이는 화면을 열거나 인쇄한 기록(「열람」). 1년 보관.
  * 남기지 못해도 화면은 그대로 보인다(audit 와 같음). 같은 사람·종류·번호·메모가 10분 안에 또 오면 남기지 않는다.
  */
 export async function auditView(actor: Actor, e: { kind: AuditKind; num?: number | null; pro?: number | null; title: string; note?: string }, db: Db = pool()): Promise<boolean> {

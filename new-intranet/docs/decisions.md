@@ -348,3 +348,10 @@
 | 2026-12-17 | 다른 분야 V-04 | 변경 기록에는 계좌번호 끝 4자리만 남긴다(사용자 결정). 가리는 칸은 이름에 account 가 든 칸 전부(새 칸도 저절로). 규칙 전 기록은 표 맞추기의 자료 고치기(schema.DATA_STEPS)가 한 번 가린다 | src/lib/bankAccount.ts, src/lib/audit.ts, src/lib/schema.ts, tests/audit-keep.test.ts |
 | 2026-12-17 | 다른 분야 V-05 | 퇴사자는 지우지 않고 로그인 차단으로 막아 두고, 퇴사자·지운 업체 정보는 변경 기록 보관 기간(5년)을 따른다. 자동 파기 장치는 두지 않고 규칙만 README 「기록 보관·파기 규칙」에 적는다(사용자 결정) | README.md |
 | 2026-12-17 | 다른 분야 S-05 | 메일 비밀번호(smtpPass)는 DB에 암호(AES-256-GCM, 열쇠는 SESSION_SECRET 에서 만듦)로만 저장한다(사용자 결정). 화면은 그대로. 규칙 전 평문은 웹 서버가 켤 때 암호로 바꾼다. 가져오기 작업·DB 백업은 열쇠가 없어 읽지 못한다. SESSION_SECRET 을 바꾸면 예전 값은 「없음」으로 보여 다시 입력한다. 비밀 칸 목록은 settingsRules.SECRET_KEYS 한 곳 | src/lib/secretBox.ts, src/lib/settings.ts, src/instrumentation-node.ts, tests/secret-box.test.ts |
+| 2026-12-23 | 판정 N-01 | 한 달 뒤 정리는 15분 자동 실행을 멈추고 돌고 있는 회차가 없을 때 돈다. 사람이 일부러 돌린 회차(전환·새 자료 요구·정리)는 다른 회차와 겹치면 건너뛰지 않고 실패로 끝난다(건너뛰면 「했다」로 오해한다). 중간에 멈추면 자동 실행을 다시 켠다 | deploy/stop-sync.sh, scripts/sync-job.ts |
+| 2026-12-23 | 판정 N-04 | 전환 뒤 예전 인트라넷 입력 경고는 관리팀이 「확인함」으로 적을 수 있다. 확인할 때 한 줄을 남기고, 그 뒤 새 입력으로 한 줄이 달라지면 다시 「확인 안 함」. 한 달 뒤 정리는 확인하지 않은 경고만 멈춘다(cutover.oldInputOpen) | src/lib/cutover.ts, (app)/settings/sync/actions.ts, (app)/settings/sync/page.tsx, sql/072_old_input_ack.sql, tests/cutover-close.test.ts |
+| 2026-12-23 | 판정 N-05 | 전환의 예전 비밀번호 지문(app_cutover_pass, 소금 없는 SHA-256)은 한 달 뒤 정리가 예전 덤프와 함께 지운다 | scripts/sync-job.ts |
+| 2026-12-23 | 판정 N-03 | 점검 번호는 이 표에만 적는다. 코드 설명글·시험 이름·sql·배포 스크립트에는 번호와 「언제 고쳤나」를 적지 않고 무엇을·왜만 적는다. 코드와 결정은 이 표의 「관련 파일」 칸으로 잇는다(2026-12-17 「번호는 이 표에 있어야 한다」를 바꿈) | tests/decision-numbers.test.ts |
+| 2026-12-23 | 판정 N-06 | DB 가 없을 때 DB 시험은 vitest 건너뛰기로 건너뛴다. 시험 안에서 그냥 return 하면 단언 없음으로 실패한다 | tests/db-helper.test.ts |
+| 2026-12-23 | 판정 N-07 | 지난 변경 기록 지우기는 로그인할 때 그대로 한다. 15분 가져오기 작업은 전환 30일 뒤 없어지므로 그쪽으로 옮기면 보관 기간 지우기가 멈춘다 | src/app/login/actions.ts, src/lib/audit.ts |
+| 2026-12-23 | 판정 N-02 | 전환 30일 정리 뒤 걷어낼 전환 전용 코드와 차례를 docs/after-cutover-cleanup.md 에 정해 둔다 | docs/after-cutover-cleanup.md |

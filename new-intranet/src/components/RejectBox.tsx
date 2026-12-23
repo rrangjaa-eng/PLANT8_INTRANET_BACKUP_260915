@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /**
  * 반려 단추와 사유 창(details.reject). 표의 결재 칸(td.step) 안에서 열면 사유 창을 화면 기준(position: fixed)으로 단추 바로 아래에 띄운다.
- * 표 틀(.tbl-wrap)의 넘침 자르기 밖에 그려지므로 마지막 줄에서 열어도 잘리지 않는다(G7-03: 예전에는 창이 열린 동안 표 아래를 230px 넓혔다).
+ * 표 틀(.tbl-wrap)의 넘침 자르기 밖에 그려지므로 마지막 줄에서 열어도 잘리지 않는다(예전에는 창이 열린 동안 표 아래를 230px 넓혔다).
  * 아래 공간이 모자라면 단추 위로 띄우고, 스크롤·화면 폭이 바뀌면 단추를 따라간다. 휴대폰 폭은 CSS 의 아래쪽 시트가 맡는다.
  */
 export function RejectBox({ children }: { children: ReactNode }) {

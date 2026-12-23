@@ -14,7 +14,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** cur = 고치는 직원의 지금 값: 팀 목록에서 뺀 팀이어도 그대로 두는 것은 허용한다 */
 function read(fd: FormData, st: Settings, cur?: { neo_subteam: string | null }) {
-  // 고르는 칸과 같은 목록(teamChoices)에서 같은 팀(sameName)을 찾아 설정에 적힌 글자로 저장한다(K3-23)
+  // 고르는 칸과 같은 목록(teamChoices)에서 같은 팀(sameName)을 찾아 설정에 적힌 글자로 저장한다
   const keep = cur && sameName(cur.neo_subteam, str(fd, "neo_subteam", 45)) ? [cur.neo_subteam] : [];
   const neo_subteam = choiceOf(teamChoices(allSubteamsOf(st), [...allSubteamsOf(st), ...keep]), str(fd, "neo_subteam", 45));
   if (!neo_subteam) throw new FormError("팀을 골라 주세요.");
@@ -68,8 +68,8 @@ export async function saveMember(fd: FormData) {
       // 자기 계정을 막거나 관리팀에서 빼면 저장하자마자 이 화면에서 쫓겨난다 (자기 계정 삭제를 막는 것과 같은 까닭)
       if (!stays && no === me.neo_no)
         throw new FormError("자기 계정은 로그인을 막거나 관리팀 밖의 팀으로 옮길 수 없습니다. 다른 관리팀 직원에게 부탁해 주세요.");
-      // 「관리팀이 하나는 남는다」는 저장 트랜잭션 안에서 잠근 뒤 센다(updateMember, 다른 분야 I-05)
-      // 직원·비밀번호·팀장 정리·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다 (2026-12-17 다른 분야 I-02·I-03)
+      // 「관리팀이 하나는 남는다」는 저장 트랜잭션 안에서 잠근 뒤 센다(updateMember)
+      // 직원·비밀번호·팀장 정리·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다
       const { demoted } = await updateMember(no, str(fd, "_ver", 40), v, {
         pass: pass || undefined,
         alsoDo: async (c, r) => {
@@ -103,7 +103,7 @@ export async function removeMember(fd: FormData) {
     if (no === me.neo_no) throw new FormError("자기 계정은 삭제할 수 없습니다.");
     const cur = await getMemberByNo(no);
     if (!cur) redirect(withMsg(back, "이미 삭제된 직원입니다."));
-    // 직원 줄·비밀번호·로그인 끊기·변경 기록을 한 트랜잭션으로 (2026-12-17 다른 분야 I-03)
+    // 직원 줄·비밀번호·로그인 끊기·변경 기록을 한 트랜잭션으로
     const gone = await deleteMember(no, (c, m) => audit(me, { kind: "member", action: "삭제", num: no, title: `${m.neo_name} (${m.neo_id})`, before: m }, c));
     if (!gone) redirect(withMsg(back, "이미 삭제된 직원입니다."));
     redirect(withMsg(back, `${cur.neo_name} 직원을 삭제했습니다. 이 직원이 등록한 프로젝트·페이먼트는 그대로 남습니다.`));

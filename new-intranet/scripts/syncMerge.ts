@@ -51,10 +51,10 @@ const UNITS: Record<string, Unit[]> = {
     // 계산서 줄(금액·발행일)과 합계는 함께 움직인다. 따로 받으면 합계만 넘어오고 줄은 비는 프로젝트가 생긴다(운영에서 실제로 생겼다)
     { name: "계산서 칸", cols: ["invoice_money", "invoice_date", "invoice_price"] },
     // 승인 네 단계(담당·팀장·관리팀·대표)는 순서가 있다. 칸마다 따로 받으면 한쪽의 「팀장 승인 풀림」과 다른 쪽의 「관리팀 승인」이 섞여
-    // 「팀장 미승인·관리팀 승인」 같은 있을 수 없는 상태가 생긴다(재점검 R-28·코덱스 X-03)
+    // 「팀장 미승인·관리팀 승인」 같은 있을 수 없는 상태가 생긴다
     { name: "승인 칸", cols: ["confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"] },
     // 행사일 글자(project_date "시작-종료")와 시작일(project_edate)은 저장 때 함께 만든다(repo/projects.projectDates). 칸마다 따로 받으면
-    // 화면(글자)은 2026년 행사인데 검색·이월·번호의 해(시작일)는 2027년으로 갈라질 수 있다(K2-05)
+    // 화면(글자)은 2026년 행사인데 검색·이월·번호의 해(시작일)는 2027년으로 갈라질 수 있다
     { name: "행사일 칸", cols: ["project_date", "project_edate"] },
   ],
 };
@@ -62,7 +62,7 @@ const UNITS: Record<string, Unit[]> = {
  * 표를 넘어 함께 움직여야 하는 것: 페이먼트의 결재와 그 페이먼트가 가리키는 견적 줄의 상태(pay_status).
  * 두 화면 모두 결재를 바꿀 때 줄 상태도 함께 바꾼다. 한쪽 표만 새 인트라넷 값을 두면 「페이먼트는 승인 전인데 줄은 팀장승인」처럼 어긋나므로
  * 페이먼트 한 장과 그 줄들을 한 덩어리로 본다: 덩어리 안 어느 하나라도 새 인트라넷 값을 두면(양쪽 수정, 또는 예전 인트라넷에서 지웠지만
- * 새 인트라넷에서 고쳐 남긴 페이먼트) 그 덩어리의 결재·줄 상태는 하나도 받지 않는다(코덱스 X-08, 검토 뒤 덩어리로 넓힘).
+ * 새 인트라넷에서 고쳐 남긴 페이먼트) 그 덩어리의 결재·줄 상태는 하나도 받지 않는다(검토 뒤 덩어리로 넓힘).
  * 줄 표를 먼저 반영한다(PAIRED_ORDER).
  */
 const LINE_STATUS_COL = "pay_status";
@@ -89,7 +89,7 @@ export type MergeNames = { live: string; base: string; stage: string };
 export type TableResult = { table: string; inserted: number; updated: number; deleted: number; conflicts: number };
 export type MergeResult = {
   tables: TableResult[];
-  /** 반영 트랜잭션이 새 DB를 잠그고 있던 시간(초, 다른 분야 I-06). 가져오기 기록에 남겨 길어지는지 본다 */
+  /** 반영 트랜잭션이 새 DB를 잠그고 있던 시간(초). 가져오기 기록에 남겨 길어지는지 본다 */
   lockedSec: number;
   inserted: number;
   updated: number;
@@ -168,7 +168,7 @@ export async function ensureIdBands(c: PoolConnection, live: string, log: (m: st
 }
 
 /**
- * 예전 인트라넷 자료의 빈 날짜(0000-00-00)를 NULL로 바꾼다(G2-07). 덤프가 들어오는 곳마다 부른다:
+ * 예전 인트라넷 자료의 빈 날짜(0000-00-00)를 NULL로 바꾼다. 덤프가 들어오는 곳마다 부른다:
  * 바뀐 것만 가져오기는 받은 덤프(지문을 맞춰 본 뒤)·기준·새 DB 셋 모두(한쪽만 바꾸면 견줄 때 고친 줄로 보인다),
  * 전환 때 통째로 바꾼 DB, 처음 설치 때 올린 DB(scripts/migrate.ts --after-import).
  * 새 인트라넷은 0000-00-00을 쓰지 않으므로 새 DB에서 바꿔도 새로 입력한 값을 건드리지 않는다.
@@ -215,7 +215,7 @@ const alreadyNewSql = (u: string[], n = "n", l = "l") => u.map((k) => same(`${l}
 const bothSql = (table: string, u: string[], b = "b", n = "n", l = "l") =>
   `((${u.map((k) => changedSql(k, b, n)).join(" OR ")}) AND NOT (${untouchedSql(table, u, b, n, l)}) AND NOT (${alreadyNewSql(u, n, l)}))`;
 /** 쉼표로 이은 번호 목록(페이먼트의 quo_num)에 그 번호가 있는가 */
-const inList = (num: string, list: string) => quoNumHasSql(num, list); // 화면과 같은 읽기 규칙(rules.parseQuoNums 의 SQL 짝, K3-22)
+const inList = (num: string, list: string) => quoNumHasSql(num, list); // 화면과 같은 읽기 규칙(rules.parseQuoNums 의 SQL 짝)
 
 /**
  * 페이먼트 결재 ↔ 견적 줄 상태 덩어리(PAIRED_ORDER 머리말). 두 표가 모두 있고 지난 기준이 있을 때만.
@@ -285,14 +285,14 @@ function pairing(plan: PlanRow[], names: MergeNames) {
 
 /**
  * 출처(구버전 cafe24 자료인가)를 가르는 기록(app_cafe24_row)이 갖춰졌는가. 이것이 false 면 출처를 보는 일
- * (중복 의심 찾기·지운 구버전 프로젝트 기억 정리)을 하지 않는다: 기록이 비면 구버전 자료를 모두 「새 인트라넷에서 만든 것」으로 잘못 본다(재점검 R-24).
+ * (중복 의심 찾기·지운 구버전 프로젝트 기억 정리)을 하지 않는다: 기록이 비면 구버전 자료를 모두 「새 인트라넷에서 만든 것」으로 잘못 본다.
  * 가져오기 작업은 합치기 전에 구버전 자료 기록을 먼저 채우고(scripts/sync-job.ts) 그 결과를 넘긴다.
  */
 export type MergeOpts = { originKnown: boolean };
 
 /**
  * AWS에서 달라진 것을 live에 반영한다. base가 비어 있어도(첫 실행) 돈다: 그때는 stage의 모든 줄을 "추가"로 본다.
- * 옛 자료를 옮기려고 이 연결의 엄격 검사를 끄는데, 끝나면(실패해도) 부르기 전 값으로 되돌린다(다른 분야 I-07).
+ * 옛 자료를 옮기려고 이 연결의 엄격 검사를 끄는데, 끝나면(실패해도) 부르기 전 값으로 되돌린다.
  * 이 연결은 웹과 같은 연결 묶음에서 빌려 온 것이라, 되돌리지 않으면 뒤에 같은 연결로 하는 저장(업체 계좌 맞추기·기록)이
  * 너무 긴 값을 오류 없이 잘라 넣는다.
  */
@@ -353,7 +353,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   }
 
   // 페이먼트 결재와 줄 상태 짝: 줄 표를 먼저 반영한다(pairing 이 줄 표를 반영한 뒤의 값으로도 맞게 판단하도록).
-  // 프로젝트 표는 맨 끝: 예전 인트라넷에서 지운 프로젝트를 지울지는 이번 회차에 줄·페이먼트를 반영한 뒤 남은 것으로 판단한다(K5-01)
+  // 프로젝트 표는 맨 끝: 예전 인트라넷에서 지운 프로젝트를 지울지는 이번 회차에 줄·페이먼트를 반영한 뒤 남은 것으로 판단한다
   const rank = (x: string) => (x === "fone_project" ? PAIRED_ORDER.length + 1 : PAIRED_ORDER.indexOf(x) + 1);
   plan.sort((a, b) => rank(a.table) - rank(b.table) || (a.table < b.table ? -1 : a.table > b.table ? 1 : 0));
   const { hold, gone: holdGone } = pairing(plan, names);
@@ -372,7 +372,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
     out.passwordChanged = r.map((x) => x.neo_id);
   }
 
-  // 반영 트랜잭션은 「읽은 뒤 확정」 격리(READ COMMITTED)로 돈다(다른 분야 I-06).
+  // 반영 트랜잭션은 「읽은 뒤 확정」 격리(READ COMMITTED)로 돈다.
   // 기본(REPEATABLE READ)에서는 새 DB 표를 훑는 UPDATE·INSERT…SELECT 가 훑은 줄과 그 사이 틈을 모두 잠가,
   // 예전 인트라넷에서 바뀐 줄이 몇 개뿐이어도 반영이 끝날 때까지 직원 저장이 기다리다 「다른 사람이 저장 중」으로 막혔다.
   // 이 격리에서는 조건에 맞지 않은 줄의 잠금을 바로 풀고 틈은 잠그지 않아, 실제로 바꾼 줄만 끝까지 잠긴다.
@@ -430,7 +430,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
         if (cmp.length) {
           res.conflicts += await note("삭제안함", `${gone} AND NOT (${ledger}) AND NOT (${rowSame("l", "x")})`, "예전 인트라넷에서는 지워졌지만 새 인트라넷에서 고친 줄이라 남김", `${B} x JOIN ${L} l ON ${on("l", "x")}`);
         }
-        // 프로젝트: 화면 삭제와 같은 규칙(rules.projectChildBlockSql). 새 인트라넷에 페이먼트·법카, 승인요청 뒤 견적 줄이 남아 있으면 지우지 않는다(K5-01)
+        // 프로젝트: 화면 삭제와 같은 규칙(rules.projectChildBlockSql). 새 인트라넷에 페이먼트·법카, 승인요청 뒤 견적 줄이 남아 있으면 지우지 않는다
         const kids = p.table === "fone_project" && p.pk.join() === "pro_num" ? await childTables(c, live, liveTables) : {};
         const children = projectChildBlockSql("l", kids, p.cols);
         if (children !== "0")
@@ -493,7 +493,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
              FROM ${B} b JOIN ${N} n ON ${on("n", "b")} WHERE (${anyChanged}) AND NOT EXISTS (SELECT 1 FROM ${L} l WHERE ${on("l", "b")})`,
             [runAt, p.table],
           );
-          // 가져올 묶음을 바꾸기 전 값으로 먼저 정해 적어 둔다(G5-06). 한 UPDATE 안에서 정하면 MySQL 8.0은 SET 을 왼쪽부터 적용해
+          // 가져올 묶음을 바꾸기 전 값으로 먼저 정해 적어 둔다. 한 UPDATE 안에서 정하면 MySQL 8.0은 SET 을 왼쪽부터 적용해
           // 앞 칸을 바꾼 뒤의 값으로 뒤 칸을 판단한다. 그래서 정하는 일(INSERT)과 바꾸는 일(UPDATE)을 나눈다.
           const TK = t(live, "app_sync_take");
           await c.query(`DELETE FROM ${TK}`);
@@ -564,7 +564,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   return out;
 }
 
-/** 결재 칸이 있는 표: 가져오기가 이 칸을 바꾸면 결재 기록(app_approval_log)에 「예전 인트라넷에서 바뀜」을 남긴다 (K5-03) */
+/** 결재 칸이 있는 표: 가져오기가 이 칸을 바꾸면 결재 기록(app_approval_log)에 「예전 인트라넷에서 바뀜」을 남긴다 */
 const APPROVAL_TABLES = [
   { table: "QUOTATION_PAYMENT", key: "num", target: "payment", cols: ["PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"] },
   { table: "fone_project", key: "pro_num", target: "project", cols: ["confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"] },
@@ -670,7 +670,7 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
   try {
     const cnt = (table: string, col: string, id: number) => (have.has(table) ? count(c, `SELECT COUNT(*) n FROM ${t(db, table)} WHERE ${q(col)} = ${id}`) : Promise.resolve(0));
     const cols = new Set((await columnsOf(c, db, "fone_project")).map((x) => x.name));
-    // 지울 수 있는지는 화면 삭제·15분 가져오기와 같은 규칙 하나(rules.projectChildBlockSql, K5-01)
+    // 지울 수 있는지는 화면 삭제·15분 가져오기와 같은 규칙 하나(rules.projectChildBlockSql)
     const blocked = projectChildBlockSql("p", await childTables(c, db, have), [...cols]);
     const gone = await rowsOf<{ pro_num: number; project_name: string | null; blocked: number }>(
       c,
@@ -728,7 +728,7 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
  *   페이먼트: 업체명·금액이 같고, 지급일이 같음(둘 다 비었으면 같은 프로젝트)
  * 날짜가 둘 다 빈 것끼리 같다고만 보면 매달 같은 금액을 받는 업체처럼 우연히 같은 건까지 걸리므로 하나를 더 견준다(사용자 결정 12-17).
  * 먼저, 새 인트라넷에서 만든 줄이 아닌 것(예전 인트라넷·구버전 자료)에 붙은 중복 의심은 지운다: 그런 줄은 따로 입력한 것이 아니다.
- * (구버전 자료 기록을 채우기 전에 돈 12-17 13:35 회차가 구버전 페이먼트를 새 입력으로 보고 남긴 거짓 경보를 이 규칙으로 치운다. 재점검 R-24)
+ * (구버전 자료 기록을 채우기 전에 돈 12-17 13:35 회차가 구버전 페이먼트를 새 입력으로 보고 남긴 거짓 경보를 이 규칙으로 치운다.)
  */
 /** 날짜 칸(DATE) 판. 빈 날짜는 NULL 이다(zeroDatesToNull) */
 const sameDay = (a: string, b: string, alt: string) => `((${a} = ${b}) OR (${a} IS NULL AND ${b} IS NULL AND ${alt}))`;
@@ -860,7 +860,7 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
        <=> BINARY LEFT(REPLACE(CONCAT(x.bank, x.account_no, x.holder), ' ', ''), CHAR_LENGTH(REPLACE(COALESCE(q.pay_account, ''), ' ', ''))))
        OR COALESCE(q.pay_account, '') = ''`,
   );
-  // 확정한 공급가·세액은 그때의 지급 금액·세금 구분에 맞춘 값이다. 예전 인트라넷에서 지급 금액·세금 구분을 바꿔 들어오면 치운다(K2-06)
+  // 확정한 공급가·세액은 그때의 지급 금액·세금 구분에 맞춘 값이다. 예전 인트라넷에서 지급 금액·세금 구분을 바꿔 들어오면 치운다
   await run(
     "app_payment_amount", "예전 인트라넷에서 지급 금액·세금 구분을 바꾼 요청의 확정 공급가·세액",
     `DELETE x FROM ${t(live, "app_payment_amount")} x JOIN ${Q} q ON q.num = x.pay_num WHERE NOT ${amountMatchSql("x", "q")}`,
@@ -871,7 +871,7 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
   if (have.has("app_member_auth") && have.has("fone_member")) {
     await run("app_member_auth", "없어진 직원의 비밀번호", `DELETE x FROM ${t(live, "app_member_auth")} x LEFT JOIN ${t(live, "fone_member")} m ON m.neo_id = x.neo_id WHERE m.neo_id IS NULL`);
   }
-  // 페이먼트에 묶은 견적 줄 표를 방금 들어온 옛 칸(quo_num)에 맞춘다. 같은 트랜잭션이라 화면이 어긋난 표를 보는 틈이 없다 (다른 분야 I-04)
+  // 페이먼트에 묶은 견적 줄 표를 방금 들어온 옛 칸(quo_num)에 맞춘다. 같은 트랜잭션이라 화면이 어긋난 표를 보는 틈이 없다
   if (have.has("app_payment_line") && have.has("QUOTATION_LINE")) {
     const k = await rebuildPaymentLines(c, live);
     if (k) log(`정리: 페이먼트에 묶은 견적 줄 ${k}건 맞춤`);

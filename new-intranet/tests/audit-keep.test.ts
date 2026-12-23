@@ -1,5 +1,5 @@
 /**
- * 변경 기록 남기는 규칙(src/lib/audit.ts, 2026-12-17 사용자 결정 · 다른 분야 B-04·V-03·V-04).
+ * 변경 기록 남기는 규칙(src/lib/audit.ts, 2026-12-17 사용자 결정).
  *   - 계좌 칸은 끝 4자리만(새 기록·이미 적힌 기록), 지운 자료는 자르지 않음
  *   - 「열람」은 같은 것을 10분 안에 다시 열면 한 줄, 변경 기록 화면 「전체」에서는 빠짐
  *   - 보관: 열람 1년, 나머지 5년
@@ -26,7 +26,7 @@ afterAll(async () => {
   if (up) await clear();
 });
 
-describe("계좌는 끝 4자리만 (V-04)", () => {
+describe("계좌는 끝 4자리만", () => {
   it("숫자 끝 4자리만 두고, 은행·예금주·「-」 모양은 그대로, 두 번 가려도 같다", () => {
     expect(maskAccountNo("하나 340-910058-15104 박현석")).toBe("하나 ***-******-*5104 박현석");
     expect(maskAccountNo("1234")).toBe("1234");
@@ -43,8 +43,8 @@ describe("계좌는 끝 4자리만 (V-04)", () => {
     expect(valuesOf({ body_account: "우리 1005-303-167366", com_name: "시오" })).toEqual({ body_account: "우리 ****-***-**7366", com_name: "시오" });
   });
 
-  it("이미 적힌 기록도 한 번에 가린다", async () => {
-    if (!up) return;
+  it("이미 적힌 기록도 한 번에 가린다", async (ctx) => {
+    if (!up) return ctx.skip();
     const old = JSON.stringify({ changes: { account_number: ["농협 301-1234-5678-91", "농협 301-1234-9999-91"], company: ["가", "나"] }, values: { pay_account: "신한 110-123-456789" } });
     expect(maskDetail(old)).not.toBeNull();
     expect(maskDetail(JSON.stringify({ changes: { company: ["가", "나"] } }))).toBeNull();
@@ -61,9 +61,9 @@ describe("계좌는 끝 4자리만 (V-04)", () => {
   });
 });
 
-describe("지운 자료는 통째로 (B-04)", () => {
-  it("삭제 기록은 500자를 넘어도 자르지 않고, 추가 기록은 화면만큼 자른다", async () => {
-    if (!up) return;
+describe("지운 자료는 통째로", () => {
+  it("삭제 기록은 500자를 넘어도 자르지 않고, 추가 기록은 화면만큼 자른다", async (ctx) => {
+    if (!up) return ctx.skip();
     await clear();
     const long = "설명".repeat(2500);
     await audit(ME, { kind: "project", action: "삭제", title: "긴 프로젝트", before: { description: long, account_number: "12345678" } });
@@ -75,9 +75,9 @@ describe("지운 자료는 통째로 (B-04)", () => {
   });
 });
 
-describe("열람 기록 (V-03)", () => {
-  it("같은 것을 10분 안에 다시 열면 한 줄, 다른 메모면 새 줄", async () => {
-    if (!up) return;
+describe("열람 기록", () => {
+  it("같은 것을 10분 안에 다시 열면 한 줄, 다른 메모면 새 줄", async (ctx) => {
+    if (!up) return ctx.skip();
     await clear();
     expect(await auditView(ME, { kind: "partner", title: "업체 목록", note: "1쪽 · 20곳" })).toBe(true);
     expect(await auditView(ME, { kind: "partner", title: "업체 목록", note: "1쪽 · 20곳" })).toBe(false);
@@ -86,8 +86,8 @@ describe("열람 기록 (V-03)", () => {
     expect((await mine()).map((r) => r.action)).toEqual([VIEW_ACTION, VIEW_ACTION, VIEW_ACTION]);
   });
 
-  it("변경 기록 화면 「전체」에서는 열람·로그인이 빠지고, 작업을 「열람」으로 고르면 보인다", async () => {
-    if (!up) return;
+  it("변경 기록 화면 「전체」에서는 열람·로그인이 빠지고, 작업을 「열람」으로 고르면 보인다", async (ctx) => {
+    if (!up) return ctx.skip();
     const quiet = await listAudit({ actor: ME.neo_id, routineOff: true }, 0, 100);
     expect(quiet.list.filter((r) => r.action === VIEW_ACTION)).toEqual([]);
     const views = await listAudit({ actor: ME.neo_id, action: VIEW_ACTION }, 0, 100);
@@ -95,9 +95,9 @@ describe("열람 기록 (V-03)", () => {
   });
 });
 
-describe("보관 기간 (B-04·V-03)", () => {
-  it(`열람은 ${KEEP.viewYears}년, 나머지는 ${KEEP.otherYears}년이 지나면 지운다`, async () => {
-    if (!up) return;
+describe("보관 기간", () => {
+  it(`열람은 ${KEEP.viewYears}년, 나머지는 ${KEEP.otherYears}년이 지나면 지운다`, async (ctx) => {
+    if (!up) return ctx.skip();
     await clear();
     const ago = async (days: number) => String((await one<{ d: string }>("SELECT DATE_FORMAT(DATE_SUB(?, INTERVAL ? DAY), '%Y-%m-%d %H:%i:%s') d", [nowKst(), days]))!.d);
     const put = async (action: string, days: number, title: string) =>

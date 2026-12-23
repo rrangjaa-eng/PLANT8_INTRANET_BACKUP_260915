@@ -5,7 +5,7 @@
  *   적을 수 있는 것: 숫자와 쉼표. 마이너스를 받는 칸만 맨 앞에 - 하나.
  *   받지 않는 것: 소수점, 글자. 조용히 지우지 않고 적은 그대로 두어 저장 때 알려 준다.
  *     (지우면 "1000000.50"이 100,000,050이 되고 "500만원"이 500이 된다)
- *   전각 글자(한글 입력기가 전각 상태일 때 나오는 「１,０００」「－」「，」)는 읽기 전에 반각으로 바꾼다(halfWidth, 다른 분야 T-01).
+ *   전각 글자(한글 입력기가 전각 상태일 때 나오는 「１,０００」「－」「，」)는 읽기 전에 반각으로 바꾼다(halfWidth).
  *     금액을 읽는 함수는 모두 이 바꾸기를 거친다: 화면(isAmountText·typedAmount·tidyAmount·editAmount)과 서버(readAmount).
  */
 
@@ -13,7 +13,7 @@ const PLAIN = /^[0-9,]*$/;
 const SIGNED = /^-?[0-9,]*$/;
 
 /**
- * 전각 글자를 반각으로 (다른 분야 T-01). 「１２３」→「123」, 「－」→「-」, 「，」→「,」, 전각 띄어쓰기 → 띄어쓰기.
+ * 전각 글자를 반각으로. 「１２３」→「123」, 「－」→「-」, 「，」→「,」, 전각 띄어쓰기 → 띄어쓰기.
  * 글자 수가 바뀌지 않게 한 글자씩 바꾼다(editAmount 의 커서 자리가 어긋나지 않게).
  */
 export const halfWidth = (s: string) =>
@@ -66,7 +66,7 @@ export function tidyAmount(raw: string, neg = false): string {
 }
 
 /**
- * 금액 칸에 한 글자 적거나 지운 뒤의 값과 커서 자리 (분야 A-01). 화면의 금액 칸은 모두 이것 하나로 쉼표를 다시 넣는다(components/AmountInput).
+ * 금액 칸에 한 글자 적거나 지운 뒤의 값과 커서 자리. 화면의 금액 칸은 모두 이것 하나로 쉼표를 다시 넣는다(components/AmountInput).
  *   prev: 바꾸기 전 칸 값, raw·pos: 브라우저가 바꾼 칸 값과 커서 자리.
  *   - 쉼표를 다시 넣어도 커서는 적던 숫자 바로 뒤에 남는다(예전엔 쉼표가 늘거나 줄면 커서가 맨 끝으로 튀었다: 「1,000」 가운데에 5 → 「15,000」 끝)
  *   - 쉼표 하나만 지웠으면 그 옆 숫자를 지운다: 지우기(Backspace)는 앞 숫자, Delete 는 뒤 숫자(예전엔 쉼표가 다시 생겨 아무 일도 안 일어났다).
@@ -114,7 +114,7 @@ export const toInt = (v: unknown): number => storedAmount(v) ?? 0;
 
 /**
  * 저장된 금액 읽기 (toInt·won·sqlMoney 의 공통 규칙). 읽을 수 없으면 null.
- * 저장된 값은 늘 이 함수(서버)로 읽어 숫자로 넘긴다. 입력 칸용 읽기(typedAmount)는 「원」「₩」·뒤 메모가 붙은 옛 글자를 못 읽는다(2026-12-17 K3-09).
+ * 저장된 값은 늘 이 함수(서버)로 읽어 숫자로 넘긴다. 입력 칸용 읽기(typedAmount)는 「원」「₩」·뒤 메모가 붙은 옛 글자를 못 읽는다.
  */
 export function storedAmount(v: unknown): number | null {
   if (typeof v === "number") return Number.isFinite(v) ? Math.trunc(v) : null;

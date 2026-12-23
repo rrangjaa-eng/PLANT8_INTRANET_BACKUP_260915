@@ -6,7 +6,7 @@ import { amountInput, fmtAmount as fmt, isAmountText, tidyAmount, typedAmount } 
 import { AmountInput } from "./AmountInput";
 
 // 페이먼트는 실제로 나가는 돈이라 공급가·세액·지급 금액 모두 0 이상이다. 돌려받거나 바로잡는 금액은 견적 줄의 조정 줄로 적는다
-// (2026-12-17 K1-05. 예전엔 공급가·세액만 마이너스를 받아, 지급 금액(0 이상만)과 어긋난 값을 적으면 저장에서만 막혔다)
+// (예전엔 공급가·세액만 마이너스를 받아, 지급 금액(0 이상만)과 어긋난 값을 적으면 저장에서만 막혔다)
 const num = (s: string) => typedAmount(s, false);
 const tidy = (raw: string) => tidyAmount(raw, false);
 const PLAIN = amountInput(false);
@@ -15,7 +15,7 @@ const PLAIN = amountInput(false);
  * 지급요청서 금액 칸: 공급가 · 세금 구분 · 세액 · 지급 금액.
  * 공급가나 세금 구분을 바꾸면 세액과 지급 금액을 다시 계산한다. 계산식은 시스템 설정의 세금 구분에서 온다(rules).
  * 공급가·세액은 손으로 고칠 수 있고(app_payment_amount), 지급 금액은 늘 「공급가 ± 세액」으로 계산해 보여 주기만 한다.
- * 서버(payAmountProblem)가 그 셈이 맞지 않으면 저장을 막으므로, 지급 금액을 따로 고치게 두면 고쳐도 저장되지 않는 칸이 된다(G1-06).
+ * 서버(payAmountProblem)가 그 셈이 맞지 않으면 저장을 막으므로, 지급 금액을 따로 고치게 두면 고쳐도 저장되지 않는 칸이 된다.
  */
 export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있으면 계산값 대신 보여 준다) */ amount?: number; tax: string; /** 저장된 지급 금액. 서버가 저장 글자를 숫자로 읽어 넘긴다(없으면 null) */ pay: number | null; options: readonly string[]; rules: readonly TaxRule[] }) {
   const first = taxCalcBy(props.rules, props.tax, props.supply);

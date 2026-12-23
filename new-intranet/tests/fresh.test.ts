@@ -1,5 +1,5 @@
 /**
- * 잠그고 다시 확인 (2026-12-17 다른 분야 I-01·I-02)과 한 묶음 저장(다른 분야 I-03)을 지킨다.
+ * 잠그고 다시 확인과 한 묶음 저장을 지킨다.
  *  - 코드 검사: 고치는 저장 함수는 모두 lockFresh(설정은 checkSeen·대조표는 lockLedger)를 거치고,
  *    잠그기 전에 견주던 checkVer 는 다시 생기지 않는다. 저장하는 칸은 지문 칸 목록에 있거나 다른 칸에서 다시 만드는 칸뿐이다.
  *  - DB 시험: 화면을 연 뒤 다른 사람(또는 가져오기)이 고치면 저장이 막히고 아무것도 바뀌지 않는다.
@@ -45,16 +45,16 @@ function filesUnder(dir: string): string[] {
   );
 }
 
-describe("잠그고 다시 확인 — 코드 검사 (다른 분야 I-01·I-02)", () => {
+describe("잠그고 다시 확인 — 코드 검사", () => {
   /** 고치는 저장 함수 → 저장하는 표, 지문 칸, 지문 밖이어도 되는 칸(저장 때 다른 칸에서 다시 만드는 칸) */
   const SAVES = [
-    // 프로젝트는 저장 칸을 한 목록(PROJECT_SAVE_COLS: UPDATE_COLS·DATE_COLS)으로 만들어 SET 을 짠다(K2-03)
+    // 프로젝트는 저장 칸을 한 목록(PROJECT_SAVE_COLS: UPDATE_COLS·DATE_COLS)으로 만들어 SET 을 짠다
     { file: "src/lib/repo/projects.ts", fn: "updateProject", table: "fone_project", ver: PROJECT_VER, derived: ["client_kor"], listed: PROJECT_SAVE_COLS },
     { file: "src/lib/repo/cards.ts", fn: "updateCardUse", table: "CARD_USED", ver: CARD_VER, derived: ["cate1_align", "cate2_align", "neo_team", "writer", "event_tit", "event_date"] },
     { file: "src/lib/repo/masters.ts", fn: "updatePartner", table: "fone_partners", ver: PARTNER_VER, derived: [] },
     { file: "src/lib/repo/masters.ts", fn: "updateClient", table: "fone_client", ver: CLIENT_VER, derived: [] },
     { file: "src/lib/repo/members.ts", fn: "updateMember", table: "fone_member", ver: MEMBER_VER, derived: [] },
-    // 내정보수정(다른 분야 C-07에서 찾음: 이 화면만 지문·트랜잭션이 빠져 있었다)
+    // 내정보수정(에서 찾음: 이 화면만 지문·트랜잭션이 빠져 있었다)
     { file: "src/lib/repo/members.ts", fn: "saveOwnProfile", table: "fone_member", ver: PROFILE_VER, derived: [] },
   ];
 
@@ -204,7 +204,7 @@ describe("잠그고 다시 확인 — 화면을 연 뒤 남이 고치면 저장�
   });
 });
 
-describe("한 묶음 저장 — 뒷일이 실패하면 앞의 저장도 남지 않는다 (다른 분야 I-03, 로컬 DB)", () => {
+describe("한 묶음 저장 — 뒷일이 실패하면 앞의 저장도 남지 않는다 (로컬 DB)", () => {
   const boom = async () => {
     throw new Error("변경 기록 실패");
   };

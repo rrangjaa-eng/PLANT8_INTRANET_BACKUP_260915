@@ -31,18 +31,18 @@ afterAll(async () => {
   await exec("DELETE FROM app_project_code_seq WHERE prefix = '97'");
 });
 
-describe("결재 기록 없는 승인의 결재란 (B-10, G5-07)", () => {
+describe("결재 기록 없는 승인의 결재란", () => {
   it("화면은 읽기만 하고, 승인된 단계만 「예전 인트라넷 승인」, 승인 전 단계는 빈칸이다", async (ctx) => {
     if (!up) return ctx.skip();
     const r = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money, REQ_MANAGER, REQ_ADMIN, REQ_CEO, PAY_STATUS) VALUES (0, '', '1000', 'Y', 'Y', 'N', 'Y')");
     payNum = r.insertId;
     expect(await signers(payNum, { admin: true, ceo: false })).toEqual({ leader: "", admin: OLD_INTRANET_SIGN, ceo: "" });
-    // 팀장 칸도 같은 규칙 (K1-02): 이름 칸이 비면 팀장 결재 칸(REQ_MANAGER_ID)의 사람으로 짐작하지 않고 「예전 인트라넷 승인」
+    // 팀장 칸도 같은 규칙: 이름 칸이 비면 팀장 결재 칸(REQ_MANAGER_ID)의 사람으로 짐작하지 않고 「예전 인트라넷 승인」
     expect(await signers(payNum, { leader: true, admin: true, ceo: false, leaderName: "" })).toEqual({ leader: OLD_INTRANET_SIGN, admin: OLD_INTRANET_SIGN, ceo: "" });
     expect(await signers(payNum, { leader: true, admin: true, ceo: false, leaderName: " 이팀장 " })).toEqual({ leader: "이팀장", admin: OLD_INTRANET_SIGN, ceo: "" });
     expect(await one("SELECT pay_num FROM app_payment_sign WHERE pay_num = ?", [payNum])).toBeUndefined();
   });
-  it("가져오기가 결재 칸을 예전 인트라넷 값으로 바꾼 뒤엔 그 앞 결재자 이름을 쓰지 않는다 (K5-03)", async (ctx) => {
+  it("가져오기가 결재 칸을 예전 인트라넷 값으로 바꾼 뒤엔 그 앞 결재자 이름을 쓰지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const { lastRejectOf } = await import("@/lib/rules");
     const r = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, pay_money, REQ_MANAGER, REQ_ADMIN, REQ_CEO, PAY_STATUS) VALUES (0, '', '1000', 'Y', 'Y', 'N', 'Y')");
@@ -67,7 +67,7 @@ describe("결재 기록 없는 승인의 결재란 (B-10, G5-07)", () => {
   });
 });
 
-describe("손으로 적은 번호 (B-14)", () => {
+describe("손으로 적은 번호", () => {
   it("6자리 손번호 프로젝트를 지워도 발번 기록에 남지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const before = await issuedMax("97");
@@ -95,7 +95,7 @@ describe("반려 메일 꺼 둠 (⑨)", () => {
   });
 });
 
-describe("지급예정일과 자기 건 (B-01 뒤)", () => {
+describe("지급예정일과 자기 건(관리팀 자기 승인 막은 뒤)", () => {
   it("관리팀은 자기 건을 승인하지 못해도 지급예정일은 적을 수 있다", async () => {
     const { paymentActions, paymentDueEditable } = await import("@/lib/rules");
     const me = { neo_no: 0, neo_id: "__t_adm", neo_name: "관리", neo_team: "관리팀", neo_subteam: "관리팀", neo_manager: "", neo_auth: 1, neo_mail: null } as never;
@@ -202,7 +202,7 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
     const { CUTOVER_WIPE } = await import("@/lib/cutover");
     const { nativeSql } = await import("@/lib/origin");
     const w = Object.fromEntries(CUTOVER_WIPE.map((x) => [x.table, x.where ?? ""]));
-    // 새 인트라넷에서 만든 페이먼트 것만 지운다(cafe24 이관분은 번호가 1,000,000대여도 남김: 점검 G3-01)
+    // 새 인트라넷에서 만든 페이먼트 것만 지운다(cafe24 이관분은 번호가 1,000,000대여도 남김: 점검)
     expect(w.app_payment_sign).toBe(nativeSql("QUOTATION_PAYMENT", "pay_num"));
     expect(w.app_payment_calc).toBe(nativeSql("QUOTATION_PAYMENT", "pay_num"));
     expect(w.app_payment_due).toBe("");

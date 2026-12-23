@@ -1,5 +1,5 @@
 /**
- * CSS에 효과 없는 선언(뒤에서 덮이는 앞 선언)이 남지 않게 한다 (2026-12-17 K8-06, G7-04).
+ * CSS에 효과 없는 선언(뒤에서 덮이는 앞 선언)이 남지 않게 한다.
  * 앞 줄을 고쳐도 화면이 그대로라 고칠 사람이 헛수고를 하고, 엉뚱한 곳을 다시 덮어쓰게 된다.
  *
  * 막는 것 (같은 @media 안에서):
@@ -90,7 +90,7 @@ function cssFiles(dir: string): string[] {
   });
 }
 
-describe("CSS 덮어쓰기 (K8-06)", () => {
+describe("CSS 덮어쓰기", () => {
   it("검사가 덮인 선언을 찾는다", () => {
     expect(deadDecls("h1 { font-weight: 700 } th, h1 { font-weight: 600 }")).toHaveLength(1);
     expect(deadDecls(".a, .b { color: red } .a, .b { color: blue }")).toHaveLength(2);

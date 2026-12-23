@@ -43,7 +43,7 @@ describe("목록 년도", () => {
   it("년도 칸: 주소로 고른 해는 목록에 없어도 보여 준다 (엉뚱한 값은 무시)", () => {
     expect(yearList({ yearFrom: null, yearTo: null }, 2026, [], "2021")).toEqual(["2021", "2026", "2027"]);
     expect(yearList({ yearFrom: null, yearTo: null }, 2026, [], "all")).toEqual(["2026", "2027"]);
-    // 받는 해의 범위는 dates.ts 한 곳(1990~2100): 1999년 행사는 날짜로 받으므로 목록에도 나오고, 1985·2101은 빠진다 (K3-15)
+    // 받는 해의 범위는 dates.ts 한 곳(1990~2100): 1999년 행사는 날짜로 받으므로 목록에도 나오고, 1985·2101은 빠진다
     expect(yearList({ yearFrom: null, yearTo: null }, 2026, [1999, 1985, 2101, 20260], "99999")).toEqual(["1999", "2026", "2027"]);
     expect(yearList({ yearFrom: null, yearTo: null }, 2026, [], "1985")).toEqual(["2026", "2027"]);
   });
@@ -88,7 +88,7 @@ describe("세금 계산식", () => {
     expect(taxCalcBy(rules, "기타소득", 123_456).pay).toBe(96_296); // 96,295.68
     for (const t of ["없음", "원천징수세액(Client)", "도우미 세액징수", "", null]) expect(taxCalcBy(rules, t, 50_000)).toEqual({ kind: "none", amount: 0, pay: 50_000 });
   });
-  it("목록에 없는 옛 구분은 처음 설치 때 같은 이름의 식만 쓰고, 이름 글자로 짐작하지 않는다 (G1-04)", () => {
+  it("목록에 없는 옛 구분은 처음 설치 때 같은 이름의 식만 쓰고, 이름 글자로 짐작하지 않는다", () => {
     expect(taxCalcBy([], "부가세", 1000).pay).toBe(1100);
     expect(taxCalcBy([], "원천징수세액(당사자)", 1000).pay).toBe(967);
     // 예전엔 「사업소득」 글자를 보고 3.3%를 뺐다
@@ -132,7 +132,7 @@ describe("세금 계산식", () => {
     expect(old.taxRules[2]).toEqual({ id: "n:특별", name: "특별", mode: "none", formula: "" });
     expect(parseSettings({ taxRules: "{깨짐" }).taxRules).toEqual(DEFAULTS.taxRules);
     expect(parseSettings({ taxRules: JSON.stringify([{ name: "a", mode: "pay", formula: "공급가 *" }]) }).taxRules).toEqual(DEFAULTS.taxRules);
-    // K1-06: 읽지 못한 동안은 페이먼트 저장을 막는다(서버·화면 같은 문구). 정상 설정·설정 없음은 막지 않는다
+    // 읽지 못한 동안은 페이먼트 저장을 막는다(서버·화면 같은 문구). 정상 설정·설정 없음은 막지 않는다
     const broken = parseSettings({ taxRules: "{깨짐" });
     expect(broken.taxRulesBroken).not.toBe("");
     expect(taxSaveBlock(broken)).toContain("저장할 수 없습니다");
@@ -165,7 +165,7 @@ describe("사유 고르기", () => {
   });
 });
 
-describe("세금 식 (점검 B-07·D-11)", () => {
+describe("세금 식 (점검)", () => {
   const vat = { name: "부가세", mode: "add" as TaxMode, formula: "반올림(공급가 * 10%)" };
   const pay = { name: "사업소득", mode: "pay" as TaxMode, formula: "공급가 * 0.967" };
   it("공급가가 음수면 절댓값으로 계산한 뒤 부호를 붙인다", () => {

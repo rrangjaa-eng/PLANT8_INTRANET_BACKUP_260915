@@ -5,7 +5,7 @@ import { amountInput, editAmount, isAmountText, tidyAmount } from "@/lib/money";
 type Rest = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "defaultValue" | "onChange" | "pattern" | "inputMode" | "type">;
 
 /**
- * 화면의 금액 칸은 모두 이것 하나다 (분야 A-01). 예전엔 칸마다 쉼표 넣는 코드가 따로 있어(4벌) 커서가 맨 끝으로 튀었다.
+ * 화면의 금액 칸은 모두 이것 하나다. 예전엔 칸마다 쉼표 넣는 코드가 따로 있어(4벌) 커서가 맨 끝으로 튀었다.
  *   - 적는 대로 세 자리마다 쉼표, 커서는 적던 자리에 남는다(lib/money editAmount)
  *   - 금액으로 읽을 수 없는 글자는 적은 그대로 두고 빨간 테두리(저장은 막힌다)
  *   - neg: 마이너스를 받는 칸(할인·환불)

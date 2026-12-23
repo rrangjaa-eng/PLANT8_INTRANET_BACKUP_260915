@@ -13,7 +13,7 @@ import type { Account } from "../bankAccount";
 import type { PoolConnection } from "mysql2/promise";
 
 /**
- * 다른 자료가 가리키는 기준 자료(분류·클라이언트·카드)를 지우는 하나뿐인 방법 (다른 분야 I-05).
+ * 다른 자료가 가리키는 기준 자료(분류·클라이언트·카드)를 지우는 하나뿐인 방법.
  * 예전엔 「쓰는 곳 세기」와 지우기가 따로 돌아, 센 뒤 지우기 전에 누가 그 분류로 줄을 저장하면 없는 분류를 가리키는 줄이 남았다.
  * 이제 지울 행을 FOR UPDATE 로 잠근 뒤 같은 연결로 다시 세고(why: 남은 곳이 있으면 안내 문구), 없을 때만 지운다.
  * 저장 쪽(resolveCategory·holdCard·holdClient·insertCate2)은 같은 행을 FOR SHARE 로 잡으므로 둘 중 늦은 쪽이 먼저 끝난 쪽을 보고 멈춘다.
@@ -40,7 +40,7 @@ const lockedProject = (key: string) =>
 /**
  * 이름이 글자로 복사돼 있는 곳 하나: 표·이름 칸·프로젝트 번호 칸과 덧붙일 조건.
  * 업체·카드·분류 이름은 줄·카드 내역에 번호 대신 글자로 복사돼 있어(옛 표 구조), 원본 이름을 바꾸면 복사본도 바꿔야 한다.
- * 번호로 잇기는 전환 뒤에 한다(G1-09). 그때까지 바꾸기는 모두 renameCopies 하나로, 같은 잠금 규칙으로 한다.
+ * 번호로 잇기는 전환 뒤에 한다. 그때까지 바꾸기는 모두 renameCopies 하나로, 같은 잠금 규칙으로 한다.
  */
 type CopyAt = { table: string; col: string; pro: string; where?: string; params?: unknown[] };
 
@@ -49,11 +49,11 @@ type CopyAt = { table: string; col: string; pro: string; where?: string; params?
  * 관리팀·대표 승인이 끝난(잠긴) 프로젝트의 것은 그대로 둔다: 승인된 문서는 다시 뽑아도 그때와 같아야 한다.
  * 돌려주는 값: moved = 바꾼 건수, locked = 잠긴 프로젝트라 그대로 둔 건수
  */
-/** 복사된 이름 칸(col)이 이 이름인가: renameCopies 와 건수 세기(cardUseCount)가 같은 비교를 쓴다(K3-21). 앞뒤 빈칸·탭은 무시 */
+/** 복사된 이름 칸(col)이 이 이름인가: renameCopies 와 건수 세기(cardUseCount)가 같은 비교를 쓴다. 앞뒤 빈칸·탭은 무시 */
 const copyIsSql = (col: string) => `${teamNameSql(col)} = ?`;
 
 /**
- * 원본 이름·코드를 바꾸며 복사본도 바꾸는 트랜잭션(updateClient·updatePartner·updateCard·renameCate1·updateCate2)의 격리 수준 (다른 분야 I-09 검토).
+ * 원본 이름·코드를 바꾸며 복사본도 바꾸는 트랜잭션(updateClient·updatePartner·updateCard·renameCate1·updateCate2)의 격리 수준.
  * 복사본 바꾸기는 색인 없는 칸(이름 글자)으로 견적 줄·카드 사용·프로젝트 표를 훑는다. REPEATABLE READ 에서는 훑은 행 전부와
  * 잠긴 프로젝트를 보는 하위 질의의 프로젝트 행까지 잠가, 이름 하나 바꾸는 동안 모든 저장이 기다리고 아무 저장과도 교착이 났다.
  * READ COMMITTED 에서는 조건에 맞는 행만 잠그고(맞지 않는 행은 남이 잠갔어도 기다리지 않는다) 하위 질의는 잠그지 않는다.
@@ -76,7 +76,7 @@ async function renameCopies(from: string, to: string, at: CopyAt[], c: Db): Prom
 }
 
 /**
- * 저장이 고른 기준 자료 행 하나를 FOR SHARE 로 잡는다(holdClient·holdCard, 다른 분야 I-09 검토).
+ * 저장이 고른 기준 자료 행 하나를 FOR SHARE 로 잡는다(holdClient·holdCard).
  * 잠그지 않고 번호를 찾은 뒤 번호(PK)로 잡고 조건을 다시 본다. 예전엔 조건(코드·TRIM(카드번호))으로 바로 잡아 색인 없는 표 전체 행을 잡았고,
  * 그래서 아무 클라이언트·카드 수정이 아무 프로젝트·카드 사용 저장과 서로 기다렸다. 보조 색인으로 잡으면 지우기(deleteUnused: 번호로 잠근 뒤 지움)와
  * 잠그는 차례가 엇갈려 서로 기다리므로, 지우기·수정과 같은 번호(PK)로 잡는다. 그사이 지워졌거나 코드·번호가 바뀌었으면 undefined
@@ -108,7 +108,7 @@ export const clientByName = (name: string) =>
   one<Client>("SELECT * FROM fone_client WHERE REPLACE(partner_name, ' ', '') = ? ORDER BY num ASC LIMIT 1", [name.replace(/\s+/g, "")]);
 export const clientByCode = (code: string) => one<Client>("SELECT * FROM fone_client WHERE partner_id = ? ORDER BY num ASC LIMIT 1", [code]);
 /**
- * 프로젝트를 저장하는 트랜잭션 안에서 고른 클라이언트 행을 FOR SHARE 로 잡고 지금 이름을 돌려준다(다른 분야 I-05).
+ * 프로젝트를 저장하는 트랜잭션 안에서 고른 클라이언트 행을 FOR SHARE 로 잡고 지금 이름을 돌려준다.
  * 저장이 끝날 때까지 클라이언트 지우기(deleteUnused)가 기다리고, 지우기가 먼저 끝났으면 저장을 멈춘다.
  * 프로젝트의 client_kor 는 이 이름으로 적는다(화면 검사 때 읽은 이름이 그사이 바뀌어도 지금 이름으로).
  * keep: 고치는 프로젝트에 이미 적혀 있던 코드(옛 자료에 남은 코드는 그대로 둘 수 있다). 없으면 fallback 이름을 쓴다
@@ -124,7 +124,7 @@ export const CLIENT_VER = ["partner_name", "partner_id"];
 
 /**
  * 옛 화면처럼 수정 때는 이름을 바꾸지 않고 코드만 바꾼다. 프로젝트에 적힌 코드도 같이 바꿔 연결이 끊기지 않게 한다.
- * seen: 화면을 열 때의 지문(verOf(c, CLIENT_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 (fresh.lockFresh, 2026-12-17 다른 분야 I-02)
+ * seen: 화면을 열 때의 지문(verOf(c, CLIENT_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 (fresh.lockFresh)
  */
 export async function updateClient(num: number, seen: string, id: string): Promise<{ moved: number; before: Client }> {
   return tx(async (c) => {
@@ -183,12 +183,12 @@ export const partnersByCompany = (company: string) =>
   rows<Partner>("SELECT * FROM fone_partners WHERE company = ? ORDER BY num ASC", [company]);
 /**
  * 업체 지문에 쓰는 칸. 계좌 세 칸(app_partner_account)은 저장할 때마다 한 줄 칸(account_number)에도 함께 적히고
- * 가져오기도 그 칸을 바꾸므로, account_number 하나로 계좌가 바뀐 것까지 본다 (2026-12-17 다른 분야 I-02)
+ * 가져오기도 그 칸을 바꾸므로, account_number 하나로 계좌가 바뀐 것까지 본다
  */
 export const PARTNER_VER = ["company", "contact_name", "contact_phone", "contact_hphone", "account_number"];
 
 /**
- * 새 업체: 업체·계좌·변경 기록을 한 트랜잭션으로 (2026-12-17 다른 분야 I-03). 예전엔 업체만 생기고 계좌 저장이 끊기면
+ * 새 업체: 업체·계좌·변경 기록을 한 트랜잭션으로. 예전엔 업체만 생기고 계좌 저장이 끊기면
  * 계좌 없는 업체가 남고, 다시 저장하면 「같은 업체가 이미 있다」로 막혔다.
  * alsoDo: 같은 트랜잭션에서 할 일(변경 기록)
  */
@@ -211,10 +211,10 @@ export async function insertPartner(v: PartnerInput, acc: Account, alsoDo?: (c: 
  */
 export async function updatePartner(
   num: number,
-  /** 화면을 열 때의 지문(verOf(p, PARTNER_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 (fresh.lockFresh, 2026-12-17 다른 분야 I-02) */
+  /** 화면을 열 때의 지문(verOf(p, PARTNER_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 (fresh.lockFresh) */
   seen: string,
   v: PartnerInput,
-  /** 계좌 세 칸: 업체 저장과 같은 트랜잭션에서 적는다 (2026-12-17 다른 분야 I-03) */
+  /** 계좌 세 칸: 업체 저장과 같은 트랜잭션에서 적는다 */
   acc: Account,
   /** 같은 트랜잭션에서 할 일(변경 기록). before = 잠가 읽은 저장 전 값 */
   alsoDo?: (c: PoolConnection, r: { before: Partner; moved: number; locked: number }) => Promise<unknown>,
@@ -303,7 +303,7 @@ export async function updateCard(num: number, name: string, cardNum: string): Pr
     await exec("UPDATE fone_card SET card_name = ?, card_num = ? WHERE num = ?", [name, cardNum, num], c);
     const old = (cur?.card_num ?? "").trim();
     if (!old || old === cardNum.trim()) return { moved: 0, locked: 0 };
-    // 법카 줄은 줄 상태 규칙 하나(rules.cardLineSql)로 고른다: 예전엔 card_num 칸만 보아 「법카사용」 상태로만 적힌 옛 줄은 예전 번호로 남았다(K3-21).
+    // 법카 줄은 줄 상태 규칙 하나(rules.cardLineSql)로 고른다: 예전엔 card_num 칸만 보아 「법카사용」 상태로만 적힌 옛 줄은 예전 번호로 남았다.
     // 돌려주는 건수는 사용 내역과 견적 줄을 합친 것이다(줄에서 잠겨 남은 것도 안내에 들어가게)
     return renameCopies(old, cardNum, [
       { table: "CARD_USED", col: "card_gbn", pro: "event_num" },
@@ -312,7 +312,7 @@ export async function updateCard(num: number, name: string, cardNum: string): Pr
   }, CARD_LOCK, RENAME_TX);
 }
 /**
- * 카드 사용을 저장하는 트랜잭션 안에서 고른 카드 행을 FOR SHARE 로 잡는다(분류의 resolveCategory 와 같은 방식, 다른 분야 I-05).
+ * 카드 사용을 저장하는 트랜잭션 안에서 고른 카드 행을 FOR SHARE 로 잡는다(분류의 resolveCategory 와 같은 방식).
  * 저장이 끝날 때까지 카드 지우기(deleteUnused)가 기다리고, 지우기가 먼저 끝났으면 저장을 멈춘다.
  * keep: 고치는 내역에 이미 적혀 있던 카드번호(옛 자료에 남은 번호는 그대로 둘 수 있다)
  */
@@ -493,7 +493,7 @@ async function assertCate2Free(cate1: number, title: string, exceptNum: number, 
 }
 export const insertCate2 = (c1: Cate1, title: string, align: number) =>
   tx(async (c) => {
-    // 위 대분류를 FOR SHARE 로 잡아 대분류 지우기(deleteUnused)와 엇갈리지 않게 한다 (다른 분야 I-05)
+    // 위 대분류를 FOR SHARE 로 잡아 대분류 지우기(deleteUnused)와 엇갈리지 않게 한다
     if (!(await one("SELECT cate_num FROM REPORT_CATEGORY1 WHERE cate_num = ? FOR SHARE", [c1.cate_num], c)))
       throw new FormError("대분류가 그사이 삭제되었습니다. 화면을 새로 불러와 주세요.");
     await assertCate2Free(c1.cate_num, title, 0, c);
@@ -505,7 +505,7 @@ export const insertCate2 = (c1: Cate1, title: string, align: number) =>
 /**
  * 돌려주는 값: 이름이 바뀌어 함께 바꾼 줄·법인카드 내역 건수.
  * 이름 겹침 검사는 추가(insertCate2)와 같은 대분류 잠금(cate2Lock) 안에서 한다: 예전엔 수정만 잠금 없이 검사해
- * 두 사람이 동시에 같은 이름으로 추가·수정하면 둘 다 통과했다(다른 분야 I-05). cate1: 그 소분류의 대분류(소분류의 대분류는 바뀌지 않는다)
+ * 두 사람이 동시에 같은 이름으로 추가·수정하면 둘 다 통과했다. cate1: 그 소분류의 대분류(소분류의 대분류는 바뀌지 않는다)
  */
 export const updateCate2 = (num: number, cate1: number, from: string, title: string, align: number) =>
   tx(async (c) => {
@@ -524,9 +524,9 @@ export async function usageOfCate(level: 1 | 2, num: number, db: Db = pool()): P
 /**
  * 줄에 복사해 둘 분류 이름 (옛 insert_quotation_line 규칙). 저장 트랜잭션 안에서 그 연결(db)로 부른다.
  * 고른 분류 행을 FOR SHARE 로 잡아, 저장이 끝날 때까지 관리 화면의 분류 지우기(deleteUnused)가 기다리게 한다.
- * 화면 검사(cateChoiceNote)와 저장 사이에 분류가 지워졌으면 멈춘다: 예전엔 이름 칸만 비운 채 없는 분류 번호로 저장됐다(다른 분야 I-05).
+ * 화면 검사(cateChoiceNote)와 저장 사이에 분류가 지워졌으면 멈춘다: 예전엔 이름 칸만 비운 채 없는 분류 번호로 저장됐다.
  * keep: 고치는 중인 내역에 이미 적혀 있던 분류. 옛 자료엔 분류표에 없는 번호가 있어 그 짝은 그대로 둘 수 있다(cateChoiceProblem 과 같은 규칙).
- * 잠그는 차례(decisions.md 「잠그는 차례」, 다른 분야 I-09): 프로젝트·줄·페이먼트·카드 사용을 잠근 뒤 맨 마지막에 부른다.
+ * 잠그는 차례(decisions.md 「잠그는 차례」): 프로젝트·줄·페이먼트·카드 사용을 잠근 뒤 맨 마지막에 부른다.
  */
 export async function resolveCategory(
   cate1: number, cate2: number, cate1Text: string, cate2Text: string, db: Db, keep?: { cate1?: number | null; cate2?: number | null },
