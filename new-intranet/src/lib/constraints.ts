@@ -3,7 +3,7 @@
  *
  * 병행 기간에는 예전 인트라넷 자료가 15분마다 들어오고, 예전 표 모양(중복·연결 제약 없음)을 그대로 따라야 해서 걸지 않는다.
  * 전환이 끝나면 새 인트라넷만 쓰므로, 앱 검사가 빠져도 DB가 막도록 건다:
- *   - 직원 아이디 하나에 한 줄(같은 아이디 두 줄이면 비밀번호 하나를 같이 쓴다), 클라이언트 코드 하나에 한 줄
+ *   - 직원 아이디 하나에 한 줄(같은 아이디 두 줄이면 비밀번호 하나를 같이 쓴다), 클라이언트 코드·카드번호 하나에 한 줄, 대분류 안 소분류 이름 하나에 한 줄
  *   - 새 표(app_*)가 가리키는 업체·페이먼트·프로젝트·카드가 없어지면 그 기록도 함께 지워지고(CASCADE),
  *     페이먼트에 묶인 견적 줄은 지울 수 없다(RESTRICT. 지운 줄을 가리키는 페이먼트가 이미 있으면 치우지 않고 알린다:
  *     치우면 그 페이먼트의 실행가 합계가 남은 줄만으로 보이게 된다. rules.linkedExecSum 은 그런 페이먼트의 합계를 「없음」으로 본다)
@@ -16,11 +16,13 @@
  */
 import type { Connection, Pool, PoolConnection } from "mysql2/promise";
 import { PAYMENT_TABLES, RETIRED_PAYMENT_TABLES } from "./paymentTables";
+import { josa } from "./josa";
 
 type Queryable = Pool | PoolConnection | Connection;
 const all = async <T>(c: Queryable, sql: string, params: unknown[] = []) => ((await c.query(sql, params)) as unknown as [T[]])[0];
 
-export type UniqueRule = { kind: "unique"; table: string; name: string; col: string; label: string };
+/** cols: 함께 겹치지 않아야 하는 칸들 (소분류 이름은 대분류 안에서만 겹치지 않으면 된다) */
+export type UniqueRule = { kind: "unique"; table: string; name: string; cols: string[]; label: string };
 export type LinkRule = {
   kind: "fk"; table: string; name: string; col: string; ref: string; refCol: string; onDelete: "CASCADE" | "RESTRICT"; label: string;
   /** 가리키는 곳이 없어진 기록: clean = 지우고 건다(쓰이지 않는 기록), report = 지우지 않고 장치를 미룬 채 알린다(지우면 뜻이 바뀌는 기록) */
@@ -33,8 +35,11 @@ const fk = (table: string, col: string, ref: string, refCol: string, onDelete: L
 });
 
 export const CUTOVER_CONSTRAINTS: ConstraintRule[] = [
-  { kind: "unique", table: "fone_member", name: "uq_member_id", col: "neo_id", label: "직원 아이디" },
-  { kind: "unique", table: "fone_client", name: "uq_client_code", col: "partner_id", label: "클라이언트 코드" },
+  { kind: "unique", table: "fone_member", name: "uq_member_id", cols: ["neo_id"], label: "직원 아이디" },
+  { kind: "unique", table: "fone_client", name: "uq_client_code", cols: ["partner_id"], label: "클라이언트 코드" },
+  // 앱은 같은 카드번호·같은 대분류 안 같은 소분류 이름을 막는다(masters.assertCardNumberFree·소분류 이름 검사). 전환 뒤에는 DB도 막는다
+  { kind: "unique", table: "fone_card", name: "uq_card_num", cols: ["card_num"], label: "카드번호" },
+  { kind: "unique", table: "REPORT_CATEGORY2", name: "uq_cate2_title", cols: ["CATE_NUM", "SUBCATE_TIT"], label: "대분류 안 소분류 이름" },
   fk("app_partner_account", "partner_num", "fone_partners", "num", "CASCADE", "업체에 나눠 둔 계좌"),
   ...PAYMENT_TABLES.map((t) => fk(t.table, "pay_num", "QUOTATION_PAYMENT", "num", "CASCADE", t.label)),
   fk("app_payment_line", "line_num", "QUOTATION_LINE", "num", "RESTRICT", "페이먼트에 묶인 견적 줄", "report"),
@@ -75,15 +80,17 @@ export async function ensureCutoverConstraints(c: Queryable): Promise<Constraint
     if (!tables.has(r.table) || (r.kind === "fk" && !tables.has(r.ref))) continue;
     if (have.has(`${r.table}.${r.name}`)) continue;
     if (r.kind === "unique") {
+      const cols = r.cols.map((x) => `\`${x}\``).join(", ");
+      const v = r.cols.length > 1 ? `CONCAT_WS(' / ', ${cols})` : cols;
       const dup = await all<{ v: string; n: number }>(
         c,
-        `SELECT \`${r.col}\` v, COUNT(*) n FROM \`${r.table}\` WHERE \`${r.col}\` IS NOT NULL GROUP BY \`${r.col}\` HAVING COUNT(*) > 1 ORDER BY \`${r.col}\` LIMIT 20`,
+        `SELECT ${v} v, COUNT(*) n FROM \`${r.table}\` WHERE ${r.cols.map((x) => `\`${x}\` IS NOT NULL`).join(" AND ")} GROUP BY ${cols} HAVING COUNT(*) > 1 ORDER BY ${cols} LIMIT 20`,
       );
       if (dup.length) {
-        out.problems.push(`${r.label}가 겹쳐 「${r.label} 하나에 한 줄」 장치를 걸지 못했습니다: ${dup.map((d) => `「${d.v}」 ${d.n}줄`).join(", ")}. 한 줄만 남도록 고치면 다음 회차에 걸립니다.`);
+        out.problems.push(`${r.label}${josa(r.label, "이가")} 겹쳐 「${r.label} 하나에 한 줄」 장치를 걸지 못했습니다: ${dup.map((d) => `「${d.v}」 ${d.n}줄`).join(", ")}. 한 줄만 남도록 고치면 다음 회차에 걸립니다.`);
         continue;
       }
-      await c.query(`ALTER TABLE \`${r.table}\` ADD UNIQUE KEY \`${r.name}\` (\`${r.col}\`)`);
+      await c.query(`ALTER TABLE \`${r.table}\` ADD UNIQUE KEY \`${r.name}\` (${cols})`);
     } else if (r.orphans === "report") {
       const lost = await all<{ v: string; n: number }>(
         c,

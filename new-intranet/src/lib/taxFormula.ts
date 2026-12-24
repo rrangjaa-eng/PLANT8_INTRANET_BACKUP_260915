@@ -188,10 +188,18 @@ export const DEFAULT_TAX_RULES: TaxRule[] = [
 /**
  * 페이먼트에 적힌 세금 구분 이름 → 계산 규칙. 지금 이름(지운 구분 포함) → 예전 이름 → 처음 설치 때 이름 순으로 찾고,
  * 어디에도 없으면 계산 없음으로 본다.
+ * 처음 설치 때 이름으로 찾았으면 그 구분의 번호(id)로 지금 설정을 다시 찾는다: 관리팀이 그 구분의 이름·식을 바꿨으면 바꾼 식으로 계산한다
+ * (예전엔 처음 설치 때 식을 그대로 써서, 설정에서 고친 세율과 다른 금액이 나올 수 있었다).
  */
 export function findRule(rules: readonly TaxRule[], tax: string | null | undefined): TaxRule {
   const name = taxNameOf(tax);
-  return rules.find((r) => r.name === name) ?? rules.find((r) => r.was?.includes(name)) ?? DEFAULT_TAX_RULES.find((r) => r.name === name) ?? { name, mode: "none", formula: "" };
+  const first = DEFAULT_TAX_RULES.find((r) => r.name === name);
+  return (
+    rules.find((r) => r.name === name) ??
+    rules.find((r) => r.was?.includes(name)) ??
+    (first && rules.find((r) => r.id === first.id)) ??
+    first ?? { name, mode: "none", formula: "" }
+  );
 }
 
 /**
@@ -287,11 +295,12 @@ export function rulesOf(v: unknown): TaxRule[] | null {
     const id = String(o.id ?? "").trim().slice(0, 40) || `n:${name}`;
     out.push({ id, name, mode, formula: mode === "none" ? "" : String(o.formula ?? "").trim(), ...(was.length ? { was } : {}), ...(o.off === true ? { off: true as const } : {}) });
   }
-  // 예전 이름은 지금 쓰는 이름과 겹치지 않고, 한 구분에만 붙는다 (구분마다 10개까지)
+  // 예전 이름은 지금 쓰는 이름과 겹치지 않고, 한 구분에만 붙는다. 개수는 자르지 않는다:
+  // 예전엔 구분마다 10개까지만 남겨, 이름을 여러 번 바꾸면 가장 오래된 이름으로 저장된 페이먼트가 다른 식(처음 설치 때 식·계산 없음)으로 계산됐다
   const taken = new Set(out.map((r) => r.name));
   for (const r of out) {
     if (!r.was) continue;
-    const keep = [...new Set(r.was)].filter((w) => !taken.has(w)).slice(-10);
+    const keep = [...new Set(r.was)].filter((w) => !taken.has(w));
     keep.forEach((w) => taken.add(w));
     if (keep.length) r.was = keep;
     else delete r.was;

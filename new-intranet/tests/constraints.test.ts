@@ -44,6 +44,9 @@ describe("전환 뒤 중복·연결 장치 (로컬 DB 본뜬 시험용 DB)", () 
     if (!up) return ctx.skip();
     await run("INSERT INTO fone_member (neo_no, neo_id, neo_name) VALUES (1, 'kim', '김'), (2, 'kim', '김2'), (3, 'lee', '이')");
     await run("INSERT INTO fone_client (partner_name, partner_id) VALUES ('가', 'A'), ('나', 'B')");
+    // 소분류 이름은 대분류 안에서만 겹치면 안 된다(다른 대분류의 같은 이름은 괜찮다). 카드번호는 겹치지 않음
+    await run("INSERT INTO REPORT_CATEGORY2 (NUM, CATE_NUM, SUBCATE_TIT) VALUES (1, '5', '무대'), (2, '5', '무대'), (3, '6', '무대')");
+    await run("INSERT INTO fone_card (num, card_num) VALUES (1, '1111'), (2, '2222')");
     await run("INSERT INTO fone_partners (num, company) VALUES (10, '업체')");
     await run("INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at) VALUES (10, '은행', '1', '예', '', 1, '', NOW()), (99, '은행', '2', '예', '', 1, '', NOW())");
     await run("INSERT INTO QUOTATION_PAYMENT (num, pro_num, quo_num) VALUES (1, 5, '100,101')");
@@ -54,19 +57,23 @@ describe("전환 뒤 중복·연결 장치 (로컬 DB 본뜬 시험용 DB)", () 
 
     const r = await ensureCutoverConstraints(c!);
     expect(r.problems.join()).toContain("「kim」 2줄");
+    expect(r.problems.join()).toContain("대분류 안 소분류 이름이 겹쳐");
+    expect(r.problems.join()).toContain("「5 / 무대」 2줄");
+    expect(r.added).toContain("fone_card.uq_card_num");
     expect(r.problems.join()).toContain("지워진 견적 줄(101번)");
     expect(r.added).not.toContain("fone_member.uq_member_id");
     expect(r.added).not.toContain("app_payment_line.fk_payment_line_line_num");
     expect(r.added).toContain("fone_client.uq_client_code");
     expect(r.cleaned.join()).toContain("업체에 나눠 둔 계좌 1건");
     expect(await all("SELECT line_num FROM app_payment_line WHERE pay_num = 1 ORDER BY pos")).toEqual([{ line_num: 100 }, { line_num: 101 }]); // 치우지 않는다
-    expect(await missingCutoverConstraints(c!)).toEqual(["fone_member.uq_member_id", "app_payment_line.fk_payment_line_line_num"]);
+    expect(await missingCutoverConstraints(c!)).toEqual(["fone_member.uq_member_id", "REPORT_CATEGORY2.uq_cate2_title", "app_payment_line.fk_payment_line_line_num"]);
 
     await run("UPDATE fone_member SET neo_id = 'kim2' WHERE neo_no = 2");
+    await run("UPDATE REPORT_CATEGORY2 SET SUBCATE_TIT = '무대 설치' WHERE NUM = 2");
     await run("UPDATE QUOTATION_PAYMENT SET quo_num = '100' WHERE num = 1"); // 줄을 다시 고름
     expect(await rebuildPaymentLines(c)).toBe(1);
     const again = await ensureCutoverConstraints(c!);
-    expect(again.added.sort()).toEqual(["app_payment_line.fk_payment_line_line_num", "fone_member.uq_member_id"]);
+    expect(again.added.sort()).toEqual(["REPORT_CATEGORY2.uq_cate2_title", "app_payment_line.fk_payment_line_line_num", "fone_member.uq_member_id"]);
     expect(again.problems).toEqual([]);
     expect(await missingCutoverConstraints(c!)).toEqual([]);
     // 이미 다 걸렸으면 아무것도 하지 않는다
@@ -76,6 +83,8 @@ describe("전환 뒤 중복·연결 장치 (로컬 DB 본뜬 시험용 DB)", () 
   it("걸린 뒤: 같은 아이디는 못 넣고, 업체를 지우면 계좌도 지워지며, 페이먼트에 묶인 줄은 못 지운다", async (ctx) => {
     if (!up) return ctx.skip();
     await expect(run("INSERT INTO fone_member (neo_no, neo_id) VALUES (4, 'lee')")).rejects.toMatchObject({ errno: 1062 });
+    await expect(run("INSERT INTO fone_card (card_num) VALUES ('1111')")).rejects.toMatchObject({ errno: 1062 });
+    await expect(run("INSERT INTO REPORT_CATEGORY2 (CATE_NUM, SUBCATE_TIT) VALUES ('5', '무대')")).rejects.toMatchObject({ errno: 1062 });
     await run("DELETE FROM fone_partners WHERE num = 10");
     expect(await all("SELECT partner_num FROM app_partner_account")).toEqual([]);
     await expect(run("DELETE FROM QUOTATION_LINE WHERE num = 100")).rejects.toMatchObject({ errno: 1451 });

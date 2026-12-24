@@ -27,7 +27,7 @@ export const metadata = { title: "페이먼트" };
 
 /** 결재 칸 하나: 무엇을 보일지는 rules.ts paymentStepShow 한 곳에서 정한다 */
 function Step({ p, step }: { p: PaymentRow; step: PayStep }) {
-  switch (paymentStepShow(p, step, p.line_status)) {
+  switch (paymentStepShow(p, step)) {
     case "approved": return <span className="chip yes">승인</span>;
     // 반려는 반려한 단계의 칸에만 보이므로 칸 머리가 단계를 말해 준다
     case "rejected": return <span className="chip danger">{rejectLabel(null)}</span>;

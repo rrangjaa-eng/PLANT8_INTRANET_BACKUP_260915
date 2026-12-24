@@ -6,6 +6,7 @@
 import { toInt, typedAmount } from "./money";
 import { canSeeProject, CEO_SUBTEAM, isAdminTeam, isCeo, isMgmt, requestLevel, roleOf, roleTeam, sameId, sameName, type Member } from "./roles";
 import { notYesSql, yes, yesSql } from "./flags";
+import { teamNameSql } from "./roleSql";
 import { eventEndIso, kstTodayIso, nextDayIso, showDate, yearOfDate } from "./dates";
 
 /* ───────── 금액 계산 (옛 regist.js sumexe/tobenefit, 서버에서 다시 계산) ───────── */
@@ -288,9 +289,11 @@ export function lineStatusOf(l: LineState): string {
   const base = st === "" || st === "페이먼트" ? LINE_STATUS.registered : st;
   return base === LINE_STATUS.registered && l.card_num == null && Number(l.quo_execute ?? 0) < 0 ? LINE_STATUS.adjust : base;
 }
+/** 줄 상태 칸의 앞뒤 빈칸을 JS trim 과 같은 글자 모음으로 지운 값 (SQL TRIM 은 빈칸만 지워 「조정\t」을 JS 와 다르게 읽었다) */
+const lineStatusRawSql = (a: string) => teamNameSql(`${a}pay_status`);
 /** lineStatusOf 의 SQL 짝 (a: 표 별칭, 예 "l."). 목록 정렬·페이먼트 목록의 줄 상태가 쓴다 */
 export const lineStatusSql = (a = "") => {
-  const st = `TRIM(COALESCE(${a}pay_status, ''))`;
+  const st = lineStatusRawSql(a);
   return `(CASE WHEN ${st} IN ('', '페이먼트', '${LINE_STATUS.registered}') THEN ` +
     `(CASE WHEN ${a}card_num IS NULL AND COALESCE(${a}quo_execute, 0) < 0 THEN '${LINE_STATUS.adjust}' ELSE '${LINE_STATUS.registered}' END) ELSE ${st} END)`;
 };
@@ -304,10 +307,10 @@ export const isOpenLine = (l: LineState) => !isCardLine(l) && lineStatusOf(l) ==
 export const lineOpenSql = (a = "") => `(${a}card_num IS NULL AND ${lineStatusSql(a)} = '${LINE_STATUS.registered}')`;
 /** 「조정」을 골라 저장한 줄인가 (마이너스라서 조정 줄인 것과 다르다: 화면의 「조정」 칸이 켜져 있는 줄). SQL 짝 adjustPickedSql */
 export const adjustPicked = (l: Pick<LineState, "pay_status">) => (l.pay_status ?? "").trim() === LINE_STATUS.adjust;
-export const adjustPickedSql = (a = "") => `(TRIM(COALESCE(${a}pay_status, '')) = '${LINE_STATUS.adjust}')`;
+export const adjustPickedSql = (a = "") => `(${lineStatusRawSql(a)} = '${LINE_STATUS.adjust}')`;
 /** 아직 페이먼트에 묶이지 않은 줄(페이먼트등록·조정). 업체 이름 바꾸기가 따라 고칠 줄 */
 export const isUnpaidLine = (l: LineState) => isOpenLine(l) || isAdjustLine(l);
-/** isUnpaidLine 의 SQL 짝 */
+/** isUnpaidLine 의 SQL 짝. 줄 상태 칸만 본다: 묶인 페이먼트를 모르는 이 판은 줄을 고르는 데 쓰지 않는다(lineFreeSql 을 쓴다, tests/no-bypass) */
 export const lineUnpaidSql = (a = "") => `(${a}card_num IS NULL AND ${lineStatusSql(a)} IN ('${LINE_STATUS.registered}', '${LINE_STATUS.adjust}'))`;
 /**
  * 줄을 저장할 때 적을 상태: 「조정」을 골랐거나 실행가가 마이너스면 '조정', 아니면 '페이먼트등록'.
@@ -318,14 +321,14 @@ export const adjustStatusOf = (picked: boolean, execute: number) => (picked || e
 export const adjustReasonProblem = (adjust: boolean, remark: string, where = "") =>
   adjust && !remark.trim() ? `${where}조정 줄은 비고에 사유를 적어 주세요 (예: 환불 받음, 실행가를 적게 넣었는데 출금은 맞게 나감).` : "";
 /** isCardLine 의 SQL 짝 */
-export const cardLineSql = (a = "") => `(${a}card_num IS NOT NULL OR TRIM(COALESCE(${a}pay_status, '')) = '${LINE_STATUS.card}')`;
+export const cardLineSql = (a = "") => `(${a}card_num IS NOT NULL OR ${lineStatusRawSql(a)} = '${LINE_STATUS.card}')`;
 /**
  * 줄의 업체 칸에 보이는 글자 (SQL). 법인카드 줄은 업체 칸에 카드 번호(card_gbn, 끝 네 자리 등)만 적혀 있어(repo/cards)
  * 그대로 보이면 「7564」 같은 숫자만 남는다 → 「법인카드 7564」. 이미 「법인카드」로 시작하면 그대로 둔다.
  * 줄을 읽을 때(repo/lines LINE_COLS) 한 번 만들어 company_text 로 돌려주고, 화면·인쇄·정렬·업체명 찾기가 모두 이 값을 쓴다.
  */
 export const lineCompanySql = (a = "") => {
-  const c = `TRIM(COALESCE(${a}quo_company, ''))`;
+  const c = teamNameSql(`${a}quo_company`);
   return `(CASE WHEN NOT ${cardLineSql(a)} THEN ${c} WHEN ${c} = '' THEN '법인카드' WHEN ${c} LIKE '법인카드%' THEN ${c} ELSE CONCAT('법인카드 ', ${c}) END)`;
 };
 /**
@@ -334,8 +337,8 @@ export const lineCompanySql = (a = "") => {
  * 사용 내용이 비었거나 사용 내역이 지워졌으면 줄의 비고(「카드사용」) 그대로. 줄을 읽을 때 remark_text 로 돌려준다.
  */
 export const lineRemarkSql = (a = "") => {
-  const own = `TRIM(COALESCE(${a}quo_remark, ''))`;
-  const used = `(SELECT NULLIF(TRIM(cu.used_remark), '') FROM CARD_USED cu WHERE cu.num = ${a}card_num)`;
+  const own = teamNameSql(`${a}quo_remark`);
+  const used = `(SELECT NULLIF(${teamNameSql("cu.used_remark")}, '') FROM CARD_USED cu WHERE cu.num = ${a}card_num)`;
   return `(CASE WHEN ${cardLineSql(a)} THEN COALESCE(${used}, ${own}) ELSE ${own} END)`;
 };
 
@@ -356,6 +359,24 @@ export function lineStateOf(l: LineState, pay: LinePay | null): string {
   if (!pay || isCardLine(l) || (st !== LINE_STATUS.registered && st !== LINE_STATUS.adjust)) return st;
   return paymentRequested(pay) ? approvalLineStatus(pay) : LINE_STATUS.draft;
 }
+
+/**
+ * 이 줄을 담은 페이먼트가 있나 (lineStateOf 의 pay 가 null 이 아닌가)의 SQL 짝. a: 줄 표 별칭(점 포함, 예 "QUOTATION_LINE.").
+ * 줄 상태 칸이 '페이먼트등록'이어도 묶인 옛 줄이 있다. JS 쪽은 repo payments.paymentForLine·linePayments 로 찾아 lineStateOf 에 넘긴다.
+ */
+export const lineBoundSql = (a: string) =>
+  `EXISTS (SELECT 1 FROM app_payment_line BPL JOIN QUOTATION_PAYMENT BP ON BP.num = BPL.pay_num WHERE BPL.line_num = ${a}num AND BP.pro_num = ${a}pro_num)`;
+/**
+ * 아직 아무 페이먼트에도 묶이지 않은 줄(묶인 페이먼트까지 본 상태가 '페이먼트등록'·'조정'). SQL 짝 lineFreeSql.
+ * 여러 줄을 한꺼번에 바꾸는 곳(업체 이름 바꾸기가 따라 고칠 줄, 줄 저장이 상태를 다시 적을 줄)은 이 판단으로만 줄을 고른다.
+ * 예전엔 업체 이름 바꾸기가 줄 상태 칸만 보고(lineUnpaidSql) 페이먼트에 묶인 옛 줄의 업체명까지 바꿔, 페이먼트 업체와 줄 업체가 갈렸다.
+ */
+export const isFreeLine = (l: LineState, pay: LinePay | null) => {
+  const st = lineStateOf(l, pay);
+  return !isCardLine(l) && (st === LINE_STATUS.registered || st === LINE_STATUS.adjust);
+};
+/** isFreeLine 의 SQL 짝 (a: 줄 표 별칭, 점 포함) */
+export const lineFreeSql = (a: string) => `(${lineUnpaidSql(a)} AND NOT ${lineBoundSql(a)})`;
 
 /**
  * 줄 수정은 '페이먼트등록'·'조정'·'임시저장'(승인요청 전)이거나 반려(팀장·관리팀·대표)된 상태이고 프로젝트가 잠기지 않았을 때만.
@@ -436,7 +457,7 @@ export const paymentDueKeptSql = paymentRequestedSql;
  * SQL 짝 payStatusKindSql.
  */
 export const payStatusKind = (v: string | null | undefined): "Y" | "R" | "" => (yes(v) ? "Y" : (v ?? "").trim().toUpperCase() === "R" ? "R" : "");
-export const payStatusKindSql = (col: string) => `(CASE WHEN ${yesSql(col)} THEN 'Y' WHEN UPPER(TRIM(COALESCE(${col}, ''))) = 'R' THEN 'R' ELSE '' END)`;
+export const payStatusKindSql = (col: string) => `(CASE WHEN ${yesSql(col)} THEN 'Y' WHEN UPPER(${teamNameSql(col)}) = 'R' THEN 'R' ELSE '' END)`;
 
 type PayStepFlags = Pick<PaymentFlags, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "PAY_STATUS">;
 
@@ -520,17 +541,29 @@ export type PayStepShow = "approved" | "rejected" | "notRequested" | "waiting" |
 const STEP_COL: Record<PayStep, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO"> = { leader: "REQ_MANAGER", admin: "REQ_ADMIN", ceo: "REQ_CEO" };
 export const PAY_STEP_NAME: Record<PayStep, string> = { leader: "팀장", admin: "관리팀", ceo: "대표" };
 const REJECTED_BY: Record<string, PayStep> = { [LINE_STATUS.leaderRejected]: "leader", [LINE_STATUS.adminRejected]: "admin", [LINE_STATUS.ceoRejected]: "ceo" };
-/** 반려한 단계: 묶인 줄 상태로 안다. 모르면(옛 자료) null */
-export const rejectedStepOf = (lineStatus: string | null | undefined): PayStep | null => REJECTED_BY[(lineStatus ?? "").trim()] ?? null;
+/** 반려 쪽에서 본 반려 근거: 결재 기록의 마지막 동작(last_action)과 묶인 첫 줄의 상태(line_status). repo payments.listPayments 가 함께 읽는다 */
+export type RejectSeen = { last_action?: string | null; line_status?: string | null };
 /**
- * 목록·결재 대기의 결재 칸 하나에 무엇을 보일지. 반려는 반려한 단계의 칸에만(누가 반려했는지는 묶인 줄 상태로 안다, 모르는 옛 자료는 세 칸 모두).
+ * 반려된 페이먼트를 어느 단계가 반려했나. 결재 기록의 마지막 동작이 반려면 그 단계다(새 인트라넷에서 반려한 건: 누른 단계가 기록에 있다).
+ * 결재 기록이 없거나 마지막이 「예전 인트라넷에서 바뀜」인 건만 예전 인트라넷이 묶인 줄에 적은 상태(팀장반려 등)로 안다.
+ * 예전엔 늘 묶인 첫 줄의 상태로만 짐작해, 줄 상태와 결재가 어긋난 옛 자료에서 다른 단계가 반려한 것으로 보였다.
+ */
+export const rejectedStepOf = (p: RejectSeen): PayStep | null => {
+  const a = (p.last_action ?? "").trim();
+  if (isRejectAction(a)) return (Object.keys(REJECT_OF) as PayStep[]).find((s) => REJECT_OF[s] === a) ?? null;
+  // 마지막 기록이 반려가 아닌 다른 새 인트라넷 동작이면 반려한 단계를 모른다(줄 상태로 짐작하지 않는다)
+  if (a && a !== OLD_INTRANET_ACTION) return null;
+  return REJECTED_BY[(p.line_status ?? "").trim()] ?? null;
+};
+/**
+ * 목록·결재 대기의 결재 칸 하나에 무엇을 보일지. 반려는 반려한 단계의 칸에만(누가 반려했는지는 rejectedStepOf, 모르는 옛 자료는 세 칸 모두).
  * 결재 중이면 「대기」, 팀장 차례인데 결재할 지금 팀장이 없으면 「팀장 없음」(paymentStuckNoLeader 와 같은 뜻).
  */
-export function paymentStepShow(p: PayStepFlags & Pick<PaymentFlags, "leader_now">, step: PayStep, lineStatus?: string | null): PayStepShow {
+export function paymentStepShow(p: PayStepFlags & Pick<PaymentFlags, "leader_now"> & RejectSeen, step: PayStep): PayStepShow {
   if (yes(p[STEP_COL[step]])) return "approved";
   const stage = paymentStage(p);
   if (stage === "rejected") {
-    const by = rejectedStepOf(lineStatus);
+    const by = rejectedStepOf(p);
     return !by || by === step ? "rejected" : "notTurn";
   }
   if (stage === "notRequested") return "notRequested";
@@ -571,8 +604,8 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   }
   const writer = sameId(p.pay_wirteid, m.neo_id);
   if (w.open && isAdminTeam(m)) {
-    // 자기 건은 관리팀 승인을 하지 않는다 (팀장 결재를 건너뛰고 스스로 대표 단계로 보내지 못하게). 반려(되돌리기)는 그대로 둔다
-    if (w.admin && !writer) out.push("adminApprove");
+    // 자기 건 규칙은 ownPaymentRule 한 곳: 결재 단추로는 자기 건을 관리팀 승인하지 않는다. 반려(되돌리기)는 그대로 둔다
+    if (w.admin && ownPaymentRule.buttonApproves(m, p)) out.push("adminApprove");
     // 관리팀은 승인 전에도 사유를 적어 반려할 수 있다
     out.push("adminReject");
   }
@@ -669,8 +702,42 @@ export function paymentTransition(
 }
 
 const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
+
 /**
- * 승인요청: 작성자 단계까지 자동 통과 (옛 Preview.php payrequest).
+ * 작성자 자기 페이먼트의 결재 규칙 한 곳: 자기 건은 결재 단추로 승인하지 못하고, 관리팀장 자기 건만 승인요청 때 관리팀 단계를 자동 통과한다(예외, decisions.md).
+ *  - 결재 단추(buttonApproves): 작성자는 올라온 자기 건을 관리팀 승인하지 않는다. 팀장 결재를 건너뛰고 스스로 대표 단계로 보내지 못하게.
+ *  - 예외(autoLevel): 승인요청 때는 작성자 등급까지 자동 통과한다(옛 Preview.php payrequest, 예전 방식 유지).
+ *    관리팀장(requestLevel "admin")이 자기 건을 올리면 팀장·관리팀 단계가 그때 함께 통과되고 대표 결재만 남는다.
+ *    관리팀 직원(팀장 아님)은 직원 등급이라 자동 통과가 없고, 다른 관리팀 사람이 승인한다.
+ *  - 자동 통과한 단계는 결재 기록에 사람이 누른 승인과 다른 동작(AUTO_PASS_ACTION)으로 남는다.
+ * 두 규칙을 paymentActions·requestTransition 이 따로 적지 않고 여기만 본다 (tests/rules: 자기 건 규칙).
+ */
+export const ownPaymentRule = {
+  buttonApproves: (m: Member, p: Pick<PaymentFlags, "pay_wirteid">) => !sameId(p.pay_wirteid, m.neo_id),
+  /**
+   * 승인요청 때 자동 통과할 등급. m 은 작성자, actor 는 버튼을 누른 사람. 둘 중 낮은 등급까지만.
+   *  - 팀장 단계 자동 통과는 작성자가 지금 그 팀의 팀장(teamLeaderId)일 때뿐. 로그인이 막힌 작성자(neo_auth 0)·없어진 작성자는 자동 통과 없음.
+   */
+  autoLevel(m: Member | undefined, teamLeaderId: string | null, actor: Member | undefined = m): (typeof LEVELS)[number] {
+    if (!m || !actor) return "staff";
+    const own = m.neo_auth === 0 ? "staff" : requestLevel(m) === "leader" && !(!!teamLeaderId && sameId(m.neo_id, teamLeaderId)) ? "staff" : requestLevel(m);
+    return LEVELS[Math.min(LEVELS.indexOf(own), sameId(actor.neo_id, m.neo_id) ? 3 : LEVELS.indexOf(requestLevel(actor)))];
+  },
+};
+
+/**
+ * 승인요청 때 자동 통과한 관리팀·대표 단계의 결재 기록 동작. 사람이 누른 승인(adminApprove·ceoApprove)과 다른 동작으로 남긴다.
+ * 예전엔 같은 adminApprove 에 작성자 아이디와 사유 글자 「자동 통과(작성자 단계)」로만 구분해, 기록만 보면 작성자가 자기 건을 관리팀 승인한 것처럼 보였다.
+ * 결재란 이름(repo payments.signers)은 이 기록의 이름을 그 단계 이름으로 쓴다. 이 동작이 생기기 전 기록(adminApprove + 사유 글자)도 그대로 읽힌다.
+ */
+export const AUTO_PASS_ACTION = { admin: "adminAuto", ceo: "ceoAuto" } as const;
+export const AUTO_PASS_LABEL: Record<string, string> = {
+  [AUTO_PASS_ACTION.admin]: "관리팀 자동 통과(작성자 단계)",
+  [AUTO_PASS_ACTION.ceo]: "대표 자동 통과(작성자 단계)",
+};
+
+/**
+ * 승인요청: 작성자 단계까지 자동 통과 (ownPaymentRule.autoLevel).
  * m 은 지급요청서 작성자, actor 는 버튼을 누른 사람. 둘 중 낮은 등급까지만 자동 통과한다.
  *  - 관리팀·대표가 직원 건을 대신 요청해도 팀장 결재를 건너뛰지 않는다(작성자가 낮다).
  *  - 관리팀이 대표가 쓴 초안을 대신 요청해도 대표 승인까지 끝나지 않는다(누른 사람이 낮다).
@@ -679,14 +746,12 @@ const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
  *  - 작성자 계정이 없어진 옛 요청서(m 없음)는 어느 단계도 자동 통과하지 않는다.
  */
 export function requestTransition(m: Member | undefined, teamLeaderId: string | null, actor: Member | undefined = m) {
-  if (!m || !actor) return staffRequest(teamLeaderId);
-  const own = m.neo_auth === 0 ? "staff" : requestLevel(m) === "leader" && !(!!teamLeaderId && sameId(m.neo_id, teamLeaderId)) ? "staff" : requestLevel(m);
-  const lv = LEVELS[Math.min(LEVELS.indexOf(own), sameId(actor.neo_id, m.neo_id) ? 3 : LEVELS.indexOf(requestLevel(actor)))];
+  const lv = ownPaymentRule.autoLevel(m, teamLeaderId, actor);
+  if (!m || lv === "staff") return staffRequest(teamLeaderId);
   const flags =
     lv === "ceo" ? { REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "Y" }
     : lv === "admin" ? { REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" }
     : { REQ_MANAGER: "Y", REQ_ADMIN: "N", REQ_CEO: "N" };
-  if (lv === "staff") return staffRequest(teamLeaderId);
   return { ...flags, REQ_MANAGER_ID: m.neo_id, lineStatus: approvalLineStatus(flags) };
 }
 function staffRequest(teamLeaderId: string | null) {

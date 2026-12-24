@@ -4,6 +4,7 @@
  * 정렬은 주소(sort·dir)에 담아 서버 쿼리에서 한다. 쪽이 나뉜 목록도 전체 자료를 기준으로 정렬되고,
  * 검색·쪽 이동·저장 뒤에도 유지된다.
  */
+import { teamNameSql } from "./roleSql";
 export type SortDir = "asc" | "desc";
 export type Sort = { key: string; dir: SortDir };
 
@@ -56,11 +57,11 @@ export function orderRange<T>(from: T | null, to: T | null, cmp: (a: T, b: T) =>
   return from && to && cmp(from, to) > 0 ? [to, from] : [from, to];
 }
 
-/** 글자 칸: 앞뒤 빈칸을 떼고 빈 글자는 빈 값으로 */
-export const sqlText = (col: string) => `NULLIF(TRIM(${col}), '')`;
+/** 글자 칸: 앞뒤 빈칸(JS trim 과 같은 글자 모음, roleSql.teamNameSql)을 떼고 빈 글자는 빈 값으로 */
+export const sqlText = (col: string) => `NULLIF(${teamNameSql(col)}, '')`;
 /** "2026.09.01" · "2026-09-01" · "2026.09.01-2026.09.03"(기간은 시작일) 글자 칸을 날짜로 */
 export const sqlDate = (col: string) => {
-  const d = `LEFT(REPLACE(REPLACE(TRIM(${col}), '-', '.'), '/', '.'), 10)`;
+  const d = `LEFT(REPLACE(REPLACE(${teamNameSql(col)}, '-', '.'), '/', '.'), 10)`;
   // 날짜 꼴일 때만 읽는다. 빈 칸·잘못 적힌 날짜를 DB 종류·설정에 따라 0000-00-00 으로 읽어 맨 앞에 오는 일이 없게 한다
   return `CASE WHEN ${d} REGEXP '^[0-9]{4}\\\\.[0-9]{1,2}\\\\.[0-9]{1,2}$' THEN STR_TO_DATE(${d}, '%Y.%m.%d') END`;
 };

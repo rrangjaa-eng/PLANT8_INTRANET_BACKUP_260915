@@ -28,6 +28,8 @@ import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
 import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql, projectChildBlockSql, quoNumHasSql } from "../src/lib/rules";
 import { yesSql } from "../src/lib/flags";
+import { cardEventOf } from "../src/lib/cardKinds";
+import { teamNameSql } from "../src/lib/roleSql";
 import { ENTITY_TABLES, isHiddenCol, isLegacyTable, isLocalOnlyCol, OLD_ENTITIES } from "../src/lib/legacyTables";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
@@ -711,7 +713,7 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
     }
     for (const p of planImportedCodes(await importedRows(c, P), droppedNames)) {
       await c.query(`UPDATE ${P} SET project_name = ? WHERE pro_num = ?`, [p.name, p.pro_num]);
-      if (have.has("CARD_USED")) await c.query(`UPDATE ${t(db, "CARD_USED")} SET event_tit = ? WHERE event_num = ?`, [p.name.slice(0, 200), p.pro_num]);
+      if (have.has("CARD_USED")) await c.query(`UPDATE ${t(db, "CARD_USED")} SET event_tit = ? WHERE event_num = ?`, [cardEventOf({ project_name: p.name, project_date: null }).event_tit, p.pro_num]);
       await seq(p.newCode);
       const rest = withoutAnyCode(p.name);
       await note(
@@ -756,7 +758,7 @@ export async function clearFalseDuplicates(c: PoolConnection, live: string): Pro
 
 async function markDuplicates(c: PoolConnection, live: string, stage: string, runAt: string): Promise<number> {
   const log = t(live, "app_sync_log");
-  const strip = (a: string) => `TRIM(REGEXP_REPLACE(COALESCE(${a}, ''), ${ANY_CODE_SQL}, ''))`;
+  const strip = (a: string) => teamNameSql(`REGEXP_REPLACE(COALESCE(${a}, ''), ${ANY_CODE_SQL}, '')`);
   await clearFalseDuplicates(c, live);
   let n = 0;
   const has = async (table: string, col: string) =>

@@ -148,7 +148,11 @@ function taxRulesOf(raw: Record<string, string>): { rules: TaxRule[]; broken: st
     const r = findRule([], n);
     return { ...r, id: r.id ?? `n:${r.name}` };
   });
-  return checkTaxRules(list, false) ? { rules: DEFAULT_TAX_RULES, broken: "" } : { rules: list, broken: "" };
+  // 이름 목록으로 만든 규칙이 검사에 걸리면 조용히 기본값으로 바꾸지 않는다: 저장된 식이 틀렸을 때와 같이 알리고 페이먼트 저장을 막는다(taxSaveBlock)
+  const why = checkTaxRules(list, false);
+  if (!why) return { rules: list, broken: "" };
+  logError("설정", `세금 구분 이름 목록을 읽지 못해 기본값으로 계산함: ${why}`);
+  return { rules: DEFAULT_TAX_RULES, broken: why };
 }
 
 /**
