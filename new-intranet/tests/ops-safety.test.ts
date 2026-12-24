@@ -50,7 +50,7 @@ function fakeGcloud(json: unknown) {
   fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash\ncat "${dir}/json"\n`, { mode: 0o755 });
   return spawnSync("bash", ["-c", `. "${common}"; check_db_protection`], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_ID: "" }, encoding: "utf8" });
 }
-const good = { settings: { deletionProtectionEnabled: true, backupConfiguration: { enabled: true, binaryLogEnabled: true, backupRetentionSettings: { retainedBackups: 30 } } } };
+const good = { settings: { deletionProtectionEnabled: true, backupConfiguration: { enabled: true, binaryLogEnabled: true, transactionLogRetentionDays: 7, backupRetentionSettings: { retainedBackups: 30 } } } };
 
 describe("운영 DB 보호 확인", () => {
   it("다 켜져 있으면 통과", () => {
@@ -66,6 +66,13 @@ describe("운영 DB 보호 확인", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("삭제 보호가 꺼져 있음");
     expect(r.stderr).toMatch(/백업 보관이 \d+개보다 적음/);
+  });
+  it("시각 지정 되살리기 기간이 되살리기 스크립트가 약속한 날수(PITR_DAYS)보다 짧으면 멈춘다", () => {
+    const short = structuredClone(good);
+    short.settings.backupConfiguration.transactionLogRetentionDays = 3;
+    const r = fakeGcloud(short);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/시각 지정 되살리기 기간이 \d+일보다 짧음/);
   });
   it("설정을 읽지 못하면(빈 답) 통과로 넘기지 않는다", () => {
     expect(fakeGcloud({}).status).toBe(1);
@@ -94,6 +101,21 @@ describe("경보 정의", () => {
     const holes = new Set(files.flatMap((f) => [...read(`deploy/alerts/${f}`).matchAll(/__([A-Z_]+?)__/g)].map((m) => m[1])));
     expect([...holes].filter((h) => !installer.includes(`s|__${h}__|`))).toEqual([]);
   });
+  it("자동 가져오기가 한 시간 넘게 성공하지 않으면 알린다", () => {
+    const p = JSON.parse(read("deploy/alerts/sync-stalled.json"));
+    const c = p.conditions[0].conditionAbsent;
+    expect(c.filter).toMatch(/run\.googleapis\.com\/job\/completed_execution_count/);
+    expect(c.filter).toMatch(/result="succeeded"/);
+    expect(c.filter).toContain("__JOB__");
+    expect(c.duration).toBe("3600s");
+  });
+  it("가져오기 작업이 없으면 작업 경보는 만들지 않고, 가져오기를 끝낼 때(stop-sync.sh) 작업 경보도 지운다", () => {
+    expect(installer).toMatch(/HAS_JOB" = 0 \] && grep -q "__JOB__"/);
+    const stop = read("deploy/stop-sync.sh");
+    const at = stop.indexOf('grep -q "__JOB__"');
+    expect(at).toBeGreaterThan(0);
+    expect(stop.slice(at, at + 600)).toMatch(/monitoring policies delete/);
+  });
   it("안내서에 경보마다 할 일이 있다", () => {
     const ops = read("docs/operations.md");
     for (const f of files) {
@@ -104,17 +126,54 @@ describe("경보 정의", () => {
 });
 
 const PROJECT = /^PROJECT_ID=(.+)$/m.exec(read("deploy/config.env"))![1].trim();
-/** 가짜 gcloud(부른 인자를 log 에 적고 늘 성공)로 되살리기 스크립트를 돌린다 */
-function runRestore(args: string[], answer = "", failOn = "") {
+const DB = /^DB=(.+)$/m.exec(read("deploy/config.env"))![1].trim();
+const HOLD = `${DB}_restoring`;
+/**
+ * 가짜 gcloud(부른 인자를 log 에 적는다)로 되살리기 스크립트를 돌린다. Cloud SQL DB 는 dbs 폴더의 파일로 흉내 낸다:
+ * databases create/delete/describe 가 그 파일을 만들고·지우고·본다(없으면 NOT_FOUND). failOn 글자가 든 명령은 실패한다
+ */
+function runRestore(args: string[], answer = "", failOn = "", start: { hold?: boolean; noLive?: boolean } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "restore-"));
   const log = path.join(dir, "log");
+  const dbs = path.join(dir, "dbs");
+  fs.mkdirSync(dbs);
+  if (!start.noLive) fs.writeFileSync(path.join(dbs, DB), "");
+  if (start.hold) fs.writeFileSync(path.join(dbs, HOLD), "");
   const fail = failOn ? `case "$*" in *"${failOn}"*) echo 실패 >&2; exit 1;; esac\n` : "";
-  fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash\necho "$*" >> "${log}"\n${fail}echo op-1\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
+echo "$*" >> "${log}"
+${fail}case "$1 $2 $3" in
+  "sql databases create") touch "${dbs}/$4"; echo op-1; exit 0;;
+  "sql databases delete") [ -e "${dbs}/$4" ] && { rm -f "${dbs}/$4"; exit 0; }; echo "NOT_FOUND: database does not exist" >&2; exit 1;;
+  "sql databases describe") [ -e "${dbs}/$4" ] && exit 0; echo "NOT_FOUND: database does not exist" >&2; exit 1;;
+esac
+case "$*" in
+  *"executions list"*) exit 0;;
+  *"scheduler jobs describe"*"value(state)"*) echo ENABLED; exit 0;;
+esac
+echo op-1
+`, { mode: 0o755 });
   const r = spawnSync("bash", [path.join(root, "deploy/restore-db.sh"), PROJECT, ...args], {
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, input: answer, encoding: "utf8",
   });
-  return { ...r, calls: fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "" };
+  return { ...r, calls: fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "", holdLeft: fs.existsSync(path.join(dbs, HOLD)) };
 }
+
+describe("예전 서버 업로드 통로·15분 실행", () => {
+  it("자동 배포가 웹 트래픽을 옮긴 뒤 업로드 통로도 같은 이미지로 갱신한다(배포 계정이 그 계정으로 실행할 권한을 받는다)", () => {
+    const traffic = workflow.indexOf("update-traffic");
+    const upload = workflow.indexOf("update_upload --image=");
+    expect(traffic).toBeGreaterThan(0);
+    expect(upload).toBeGreaterThan(traffic);
+    expect(read("deploy/setup-github-deploy.sh")).toMatch(/add-iam-policy-binding "\$EC2_SA" --member="serviceAccount:\$SA" --role=roles\/iam\.serviceAccountUser/);
+    expect(read("deploy/common.sh")).toMatch(/update_upload\(\) \{[\s\S]*?--update-env-vars="APP_COMMIT=/);
+  });
+  it("setup-sync.sh 는 되살리기가 안 끝났으면 15분 실행을 켜지 않고, 켜기 실패를 숨기지 않는다", () => {
+    const sh = read("deploy/setup-sync.sh");
+    expect(sh).toMatch(/gexists gcloud sql databases describe "\$HOLD_DB"/);
+    expect(sh).not.toMatch(/scheduler jobs resume[^\n]*\|\| true/);
+  });
+});
 
 describe("DB 되살리기 스크립트", () => {
   it("한국 시간을 UTC로 바르게 바꿔 복제한다(9시간 앞)", () => {
@@ -123,29 +182,83 @@ describe("DB 되살리기 스크립트", () => {
     expect(r.stdout).toContain("2026-12-20T06:00:00Z");
     expect(r.calls).toMatch(/sql instances clone \S+ \S+-at-12201500-r\d{8} --point-in-time=2026-12-20T06:00:00Z --async/);
   });
+  it("연습은 저장을 막지도 가져오기를 멈추지도 않는다", () => {
+    const r = runRestore(["--practice", "2026-12-20 15:00"]);
+    expect(r.calls).not.toMatch(/databases create|scheduler jobs pause/);
+  });
   it("오래 걸리는 작업은 끝까지 기다린다", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n");
     expect(r.status, r.stderr).toBe(0);
     const waits = r.calls.split("\n").filter((l) => l.startsWith("sql operations wait")).length;
-    expect(waits).toBe(5); // 복제·내보내기·백업·DB 만들기·들여오기
+    expect(waits).toBe(6); // 저장 막기 표시·복제·내보내기·백업·DB 만들기·들여오기
   });
-  it("운영 DB는 비운 뒤 들여오고, 끝나면 자동 가져오기를 다시 켜고 버킷 권한을 뗀다", () => {
-    const c = runRestore(["2026-12-20 15:00"], "되살리기\n").calls;
+  it("맨 먼저 저장을 막고 가져오기를 멈춘 뒤 도는 회차를 기다리고, 끝나면 둘 다 푼다(사용자 결정 「되살리는 동안 보기만」)", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n");
+    const c = r.calls;
     const i = (s: string) => c.indexOf(s);
-    expect(i("scheduler jobs pause")).toBeGreaterThan(-1);
-    expect(i("sql databases delete")).toBeLessThan(i("sql databases create"));
-    expect(i("sql databases create")).toBeLessThan(i("sql import sql"));
+    expect(i(`sql databases create ${HOLD}`)).toBeGreaterThan(-1);
+    expect(i(`sql databases create ${HOLD}`)).toBeLessThan(i("sql instances clone"));
+    expect(i("scheduler jobs pause")).toBeLessThan(i("sql instances clone"));
+    expect(i("executions list")).toBeLessThan(i("sql instances clone"));
+    expect(i(`sql databases delete ${DB} `)).toBeLessThan(i(`sql databases create ${DB} `));
+    expect(i(`sql databases create ${DB} `)).toBeLessThan(i("sql import sql"));
     expect(i("scheduler jobs resume")).toBeGreaterThan(i("sql import sql"));
+    expect(i(`sql databases delete ${HOLD}`)).toBeGreaterThan(i("sql import sql"));
+    expect(r.holdLeft).toBe(false);
     expect(c).toContain("remove-iam-policy-binding");
+    expect(r.stdout).not.toContain("직원들에게");
   });
-  it("들여오기가 실패해도 자동 가져오기를 다시 켜고 실패로 끝난다", () => {
+  it("끝날 때 가져오기를 다시 켜지 못해도 저장 막기는 풀고 복제본도 지운 뒤 --release 를 안내한다(정리가 도중에 멈추지 않는다)", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "scheduler jobs resume");
+    expect(r.holdLeft).toBe(false);
+    expect(r.calls).toContain("sql instances delete");
+    expect(r.stdout).toContain("자동 가져오기를 다시 켜지 못했습니다");
+    expect(r.stdout).toContain("--release");
+  });
+  it("가져오기를 멈추지 못하면 운영 DB를 바꾸지 않고 저장 막기를 푼다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "scheduler jobs pause");
+    expect(r.status).not.toBe(0);
+    expect(r.calls).not.toContain("sql instances clone");
+    expect(r.calls).not.toContain(`sql databases delete ${DB} `);
+    expect(r.holdLeft).toBe(false);
+  });
+  it("운영 DB를 비운 뒤 실패하면 저장 막기·가져오기 멈춤을 풀지 않고, 되돌리는 명령과 --release 를 안내한다", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "sql import sql");
     expect(r.status).not.toBe(0);
+    expect(r.calls).not.toContain("scheduler jobs resume");
+    expect(r.holdLeft).toBe(true);
+    expect(r.stdout).toContain("gcloud sql backups restore");
+    expect(r.stdout).toContain(`restore-db.sh ${PROJECT} --release`);
+  });
+  it("운영 DB를 바꾸기 전에 실패하면 저장 막기를 풀고 가져오기를 다시 켠다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "sql instances clone");
+    expect(r.status).not.toBe(0);
     expect(r.calls).toContain("scheduler jobs resume");
+    expect(r.holdLeft).toBe(false);
+    expect(r.calls).not.toMatch(/databases delete \S+ --instance=\S+ --quiet\n[\s\S]*import/);
+    expect(r.stdout).toContain("운영 DB는 바꾸지 않았습니다");
+  });
+  it("앞선 되살리기가 끝나지 않았으면 아무것도 바꾸지 않는다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "", { hold: true });
+    expect(r.status).toBe(1);
+    expect(r.calls).not.toMatch(/clone|import|scheduler jobs pause|databases delete/);
+  });
+  it("--release 는 「풀기」를 적으면 가져오기를 켜고 저장 막기를 푼다. 운영 DB가 없으면 풀지 않는다", () => {
+    const ok = runRestore(["--release"], "풀기\n", "", { hold: true });
+    expect(ok.status, ok.stdout + ok.stderr).toBe(0);
+    expect(ok.calls).toContain("scheduler jobs resume");
+    expect(ok.holdLeft).toBe(false);
+    const no = runRestore(["--release"], "아니\n", "", { hold: true });
+    expect(no.status).toBe(1);
+    expect(no.holdLeft).toBe(true);
+    const gone = runRestore(["--release"], "풀기\n", "", { hold: true, noLive: true });
+    expect(gone.status).toBe(1);
+    expect(gone.holdLeft).toBe(true);
+    expect(gone.calls).not.toContain("scheduler jobs resume");
   });
   it("확인 글자를 안 적으면 아무것도 바꾸지 않는다", () => {
     const r = runRestore(["2026-12-20 15:00"], "아니\n");
     expect(r.status).toBe(1);
-    expect(r.calls).not.toMatch(/clone|import|databases delete/);
+    expect(r.calls).not.toMatch(/clone|import|databases delete|databases create/);
   });
 });

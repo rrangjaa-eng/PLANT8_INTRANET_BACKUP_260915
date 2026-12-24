@@ -60,16 +60,11 @@ if [ "${2:-}" = "--role-only" ]; then
   exit 0
 fi
 
-# 버킷 보관 기간. 옛 비밀번호·계좌가 든 덤프가 기한 없이 남지 않게 한다. 지우는 대상은 폴더(접두어)로만 정한다:
-# 이름 끝(.sql.gz 등)으로 정하면 같은 끝을 가진 다른 파일까지 지워진다. cafe24/(구버전 자료)와 state/(반영 기록)는 지우지 않는다
+# 버킷 보관 기간. 옛 비밀번호·계좌가 든 파일이 기한 없이 남지 않게 한다. 폴더마다 날수는 deploy/bucket-folders.json 한 곳에서 읽는다.
+# 지우는 대상은 폴더(접두어)로만 정한다: 이름 끝(.sql.gz 등)으로 정하면 같은 끝을 가진 다른 파일까지 지워진다
 set_lifecycle() {
-cat > /tmp/lifecycle.json <<'JSON'
-{"rule": [
-  {"action": {"type": "Delete"}, "condition": {"age": 2, "matchesPrefix": ["sync/"]}},
-  {"action": {"type": "Delete"}, "condition": {"age": 1, "matchesPrefix": ["install/"]}},
-  {"action": {"type": "Delete"}, "condition": {"age": 30, "matchesPrefix": ["migrate/"]}}
-]}
-JSON
+jq '{rule: [.folders[] | select(.days != null) | {action: {type: "Delete"}, condition: {age: .days, matchesPrefix: [.prefix]}}]}' \
+  "$HERE/bucket-folders.json" > /tmp/lifecycle.json
 gcloud storage buckets update "$BUCKET" --lifecycle-file=/tmp/lifecycle.json >/dev/null
 }
 # 작업 코드만 다시 올리기(화면 「전환」 같은 새 기능 반영). 토큰·EC2 설치는 건드리지 않아 EC2에 다시 붙여 넣을 것이 없다
@@ -82,7 +77,7 @@ if [ "${2:-}" = "--job-only" ]; then
   exit 0
 fi
 
-step "1/6 API·버킷 보관 기간(sync/ 2일, install/ 1일, 처음 옮길 때 쓴 덤프 migrate/ 30일 뒤 자동 삭제. 마지막으로 반영한 덤프 한 벌은 keep/ 에 남김)"
+step "1/6 API·버킷 보관 기간(폴더마다 며칠 뒤 지울지는 deploy/bucket-folders.json)"
 gcloud services enable cloudscheduler.googleapis.com run.googleapis.com iam.googleapis.com iamcredentials.googleapis.com >/dev/null
 set_lifecycle
 
@@ -126,10 +121,9 @@ step "4/6 동기화 작업·받는 곳 배포(빌드 5~10분)"
 deploy_job --source "$APP_DIR"
 IMAGE="$(gcloud run jobs describe "$JOB" --region="$REGION" --format='value(spec.template.spec.template.spec.containers[0].image)')"
 # 받는 곳: 같은 이미지. EC2는 Google 계정이 없어 공개 주소로 받고, 토큰이 맞을 때만 저장한다
-gcloud run deploy "$UPLOAD_SVC" --image="$IMAGE" --region="$REGION" \
-  --command=node --args=dist/sync-upload.cjs \
-  --set-env-vars="BUCKET=${BUCKET_NAME},TOKEN_SET_AT=$(date +%s)" --set-secrets="UPLOAD_TOKEN=${SECRET_UPLOAD_TOKEN}:latest" \
-  --service-account="$EC2_SA" --allow-unauthenticated --min-instances=0 --max-instances=1 --memory=512Mi --quiet >/dev/null
+# 배포 옵션은 deploy/common.sh deploy_upload 한 곳(자동 배포는 update_upload 로 이미지만 바꾼다)
+deploy_upload --image="$IMAGE" \
+  --set-env-vars="BUCKET=${BUCKET_NAME},TOKEN_SET_AT=$(date +%s),APP_COMMIT=${APP_COMMIT}" --set-secrets="UPLOAD_TOKEN=${SECRET_UPLOAD_TOKEN}:latest" >/dev/null
 UPLOAD_URL="$(gcloud run services describe "$UPLOAD_SVC" --region="$REGION" --format='value(status.url)')"
 [ -n "$UPLOAD_URL" ] || { echo "받는 곳 주소를 얻지 못했습니다."; exit 1; }
 echo "받는 곳: $UPLOAD_URL"
@@ -142,7 +136,16 @@ SCHED_ARGS=(--location="$REGION" --schedule="5-59/15 * * * *" --time-zone=Asia/S
   --http-method=POST --oauth-service-account-email="$JOB_SA")
 if gexists gcloud scheduler jobs describe "$JOB" --location="$REGION"; then
   gcloud scheduler jobs update http "$JOB" "${SCHED_ARGS[@]}" >/dev/null
-  gcloud scheduler jobs resume "$JOB" --location="$REGION" >/dev/null 2>&1 || true
+  # 멈춰 있을 때만 다시 켠다. 켜기가 실패하면 넘어가지 않는다(꺼진 채 「완료」가 나오면 가져오기가 멈춘 줄 모른다).
+  # DB 되살리기가 도중에 멈춰 일부러 꺼 둔 경우(deploy/restore-db.sh 가 만든 되살리는 중 표시 DB)는 켜지 않는다
+  SCHED_STATE="$(gcloud scheduler jobs describe "$JOB" --location="$REGION" --format='value(state)')"
+  if [ "$SCHED_STATE" = PAUSED ]; then
+    if gexists gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE"; then
+      echo "  DB 되살리기가 끝나지 않아(${HOLD_DB}) 15분 실행을 켜지 않습니다. docs/operations.md 「DB 되살리기가 도중에 멈췄을 때」를 보세요."
+    else
+      gcloud scheduler jobs resume "$JOB" --location="$REGION" >/dev/null
+    fi
+  fi
 else
   gcloud scheduler jobs create http "$JOB" "${SCHED_ARGS[@]}" >/dev/null
 fi

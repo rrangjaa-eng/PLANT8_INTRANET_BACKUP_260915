@@ -25,7 +25,6 @@ afterAll(async () => {
   if (!up) return;
   if (payNum) {
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [payNum]);
-    await exec("DELETE FROM app_payment_sign WHERE pay_num = ?", [payNum]);
   }
   if (proNum) await exec("DELETE FROM fone_project WHERE pro_num = ?", [proNum]);
   await exec("DELETE FROM app_project_code_seq WHERE prefix = '97'");
@@ -40,7 +39,6 @@ describe("결재 기록 없는 승인의 결재란", () => {
     // 팀장 칸도 같은 규칙: 이름 칸이 비면 팀장 결재 칸(REQ_MANAGER_ID)의 사람으로 짐작하지 않고 「예전 인트라넷 승인」
     expect(await signers(payNum, { leader: true, admin: true, ceo: false, leaderName: "" })).toEqual({ leader: OLD_INTRANET_SIGN, admin: OLD_INTRANET_SIGN, ceo: "" });
     expect(await signers(payNum, { leader: true, admin: true, ceo: false, leaderName: " 이팀장 " })).toEqual({ leader: "이팀장", admin: OLD_INTRANET_SIGN, ceo: "" });
-    expect(await one("SELECT pay_num FROM app_payment_sign WHERE pay_num = ?", [payNum])).toBeUndefined();
   });
   it("가져오기가 결재 칸을 예전 인트라넷 값으로 바꾼 뒤엔 그 앞 결재자 이름을 쓰지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -198,12 +196,13 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
     expect((await one<{ n: number }>("SELECT COUNT(*) n FROM CARD_USED WHERE event_num = ?", [gone]))?.n).toBe(before?.n);
   });
 
-  it("전환 때 예전 번호의 결재란 이름·세금 식 이전 금액은 남긴다", async () => {
+  it("전환 때 예전 번호의 세금 식 이전 금액은 남긴다", async () => {
     const { CUTOVER_WIPE } = await import("@/lib/cutover");
     const { nativeSql } = await import("@/lib/origin");
     const w = Object.fromEntries(CUTOVER_WIPE.map((x) => [x.table, x.where ?? ""]));
     // 새 인트라넷에서 만든 페이먼트 것만 지운다(cafe24 이관분은 번호가 1,000,000대여도 남김: 점검)
-    expect(w.app_payment_sign).toBe(nativeSql("QUOTATION_PAYMENT", "pay_num"));
+    // 예전에 결재란 이름을 굳혀 두던 표(app_payment_sign)는 쓰지 않아 목록에서 뺐다(12-17 결정, 표는 따로 지운다)
+    expect(w.app_payment_sign).toBeUndefined();
     expect(w.app_payment_calc).toBe(nativeSql("QUOTATION_PAYMENT", "pay_num"));
     expect(w.app_payment_due).toBe("");
   });
