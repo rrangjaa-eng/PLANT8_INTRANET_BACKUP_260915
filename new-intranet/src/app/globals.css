@@ -543,9 +543,18 @@ td.n.plus { color: #1e7a12; }
 @media screen and (min-width: 761px) {
   /* 긴 행사명(밑줄로 이어진 영문)이 칸을 밀어 표가 옆으로 넘치지 않게 */
   .inbox td.wrap.ev { overflow-wrap: anywhere; }
-  /* 업체 칸은 좁게 두고 넘치는 이름은 말줄임표로(전체 이름은 마우스를 올리면 보인다) */
-  .inbox th.co { width: 150px; }
-  .inbox td.co { width: 150px; max-width: 150px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+/* 업체 칸(class co): 이름 길이에 따라 칸이 커지지 않게 좁게 두고 넘치는 이름은 한 줄 말줄임표.
+   화면에서는 전체 이름을 title 로 마우스를 올리면 본다(tests/print-doc 가 co 칸에 title 이 있는지 본다).
+   결재 대기·페이먼트 목록(PayCells)·페이먼트 줄 표·완료보고서 화면과 인쇄가 같은 규칙을 쓴다. 휴대폰 카드는 줄을 바꿔 다 보인다 */
+@media screen and (min-width: 761px), print {
+  table th.co { width: 150px; }
+  table td.co { width: 150px; max-width: 150px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lines-tbl .cell.co { max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+@media print {
+  /* A4 인쇄 문서는 종이 폭이 좁아 업체 칸을 26mm 로(「법인카드 1278」이 한 줄에 든다) */
+  .print-doc table :is(th, td).co { width: 26mm; max-width: 26mm; }
 }
 .inbox section { display: flex; flex-direction: column; gap: 8px; }
 .inbox h2 { margin: 0; scroll-margin-top: 60px; }

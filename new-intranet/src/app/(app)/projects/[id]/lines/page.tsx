@@ -5,7 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { adjustOnlyAdd, adjustPicked, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineRemarkText, lineStateOf, lineTotals, projectLocked, rateText } from "@/lib/rules";
+import { adjustOnlyAdd, adjustPicked, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineCompanyText, lineEditable, lineRemarkText, lineStateOf, lineTotals, projectLocked, rateText } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -178,7 +178,7 @@ export default async function LinesPage(props: {
                               <button className="btn small" type="submit" form={`co-${l.num}`} aria-label={`${l.cate2_name ?? ""} 줄 업체명 저장`}>저장</button>
                             </span>
                           ) : (
-                            <span className="cell ro">{l.quo_company}</span>
+                            <span className="cell ro co" title={lineCompanyText(l) || undefined}>{lineCompanyText(l)}</span>
                           )}
                         </td>
                         <td>{lineRemarkText(l) ? <span className="cell l ro">{lineRemarkText(l)}</span> : adjust ? <span className="cell l ro muted">(사유 없음)</span> : null}</td>

@@ -51,7 +51,7 @@ export function ReportPrint(props: PrintStamp & {
       <h2>견적·실행 내역</h2>
       <table className="rp-lines">
         <thead>
-          <tr><th>대분류</th><th>소분류</th><th>단가</th><th>수량</th><th>일</th><th>최종견적가</th><th>최종실행가</th><th>매출이익</th><th>업체</th><th>비고</th></tr>
+          <tr><th>대분류</th><th>소분류</th><th>단가</th><th>수량</th><th>일</th><th>최종견적가</th><th>최종실행가</th><th>매출이익</th><th className="co">업체</th><th>비고</th></tr>
         </thead>
         <tbody>
           {p.lines.map((l) => (
@@ -59,7 +59,7 @@ export function ReportPrint(props: PrintStamp & {
               <td className="l">{l.cate1}</td><td className="l">{l.cate2}</td>
               <td className="n">{l.price}</td><td className="n">{l.qty}</td><td className="n">{l.day}</td>
               <td className="n">{l.expect}</td><td className="n">{l.execute}</td><td className="n">{l.benefit}</td>
-              <td className="l">{l.company}</td><td className="l">{l.remark}</td>
+              <td className="l co" title={l.company || undefined}>{l.company}</td><td className="l">{l.remark}</td>
             </tr>
           ))}
           {!p.lines.length && <tr><td colSpan={10} className="c">등록된 견적 줄이 없습니다.</td></tr>}

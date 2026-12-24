@@ -128,6 +128,15 @@ describe("완료보고서 인쇄 문서", () => {
     expect(lineRemarkText({ ...card, card_remark: "" })).toBe("카드사용");
     expect(lineRemarkText({ card_num: null, pay_status: "", quo_execute: 1, quo_remark: "현장 결제", card_remark: "무시" })).toBe("현장 결제");
   });
+  it("업체 칸(co)은 이름 길이로 커지지 않고 한 줄 말줄임표, 화면에서는 title 로 전체 이름", () => {
+    expect(css).toMatch(/@media screen and \(min-width: 761px\), print \{\s*table th\.co \{ width: 150px; \}\s*table td\.co \{[^}]*white-space: nowrap; overflow: hidden; text-overflow: ellipsis;/);
+    const files = ["src/components", "src/app"].flatMap((d) => fs.readdirSync(path.join(ROOT, d), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx")).map((f) => path.join(d, f)));
+    let n = 0;
+    for (const f of files)
+      for (const m of src(f).matchAll(/<(td|span) className="[^"]*\bco\b[^"]*"[^>]*>/g)) (n++, expect(m[0], f).toMatch(/title=\{/));
+    expect(n).toBeGreaterThanOrEqual(4);
+    expect(renderToStaticMarkup(createElement(ReportPrint, report))).toContain('<td class="l co" title="법인카드 7564">');
+  });
   it("줄 비고를 보이는 화면은 quo_remark 를 그대로 찍지 않고 lineRemarkText 를 쓴다", () => {
     const files = fs.readdirSync(path.join(ROOT, "src/app"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx"));
     for (const f of files) expect(src(path.join("src/app", f)), f).not.toMatch(/>\{l\.quo_remark\}</);

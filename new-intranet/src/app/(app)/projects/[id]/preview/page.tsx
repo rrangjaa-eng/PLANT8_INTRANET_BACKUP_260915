@@ -45,7 +45,7 @@ export default async function PreviewPage(props: { params: Promise<{ id: string 
       </dl>
       <table className="m-lines">
         <thead>
-          <tr><th>대분류</th><th>소분류</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">최종견적가</th><th className="n">최종실행가</th><th className="n">매출이익</th><th>업체명</th><th>비고</th><th>등록일</th></tr>
+          <tr><th>대분류</th><th>소분류</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">최종견적가</th><th className="n">최종실행가</th><th className="n">매출이익</th><th className="co">업체명</th><th>비고</th><th>등록일</th></tr>
         </thead>
         <tbody>
           {lines.map((l) => (
@@ -53,7 +53,7 @@ export default async function PreviewPage(props: { params: Promise<{ id: string 
               <td className="m-no">{l.cate1_name}</td><td className="m-title">{l.cate2_name}</td>
               <td className="n" data-l="단가">{won(l.quo_price)}</td><td className="n" data-l="수량">{won(l.quo_soo)}</td><td className="n" data-l="일">{won(l.quo_day)}</td>
               <td className="n" data-l="최종견적가">{won(l.quo_expect)}</td><td className="n" data-l="최종실행가">{won(l.quo_execute)}</td><td className="n" data-l="매출이익">{won(lineBenefit(l))}</td>
-              <td data-l="업체명">{l.quo_company}</td><td className="wrap" data-l="비고">{lineRemarkText(l)}</td><td data-l="등록일">{showDate(l.app_date)}</td>
+              <td className="co" data-l="업체명" title={lineCompanyText(l) || undefined}>{lineCompanyText(l)}</td><td className="wrap" data-l="비고">{lineRemarkText(l)}</td><td data-l="등록일">{showDate(l.app_date)}</td>
             </tr>
           ))}
           {!lines.length && <tr><td colSpan={11} className="c muted m-title">등록된 견적 줄이 없습니다.</td></tr>}
