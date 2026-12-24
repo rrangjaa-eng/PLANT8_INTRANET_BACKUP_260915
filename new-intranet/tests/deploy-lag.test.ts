@@ -84,12 +84,22 @@ describe("가져오기 작업의 배포 뒤처짐 확인", () => {
 describe("반영한 덤프(keep/) 보관 날수", () => {
   const t = new Date("2026-12-24T00:00:00Z");
   const names = ["20261214T000000Z", "20261216T120000Z", "20261218T000000Z", "20261223T000000Z"].flatMap((s) => [`keep/${s}.sql.gz`, `keep/${s}.fp.txt`]);
-  it("남기는 날수보다 오래된 것만 지우고, 지금 반영한 것과 모르는 이름은 남긴다", () => {
-    expect(keepToDelete([...names, "keep/메모.txt", "keep/20261201.sql.gz"], "20261223T000000Z", t, 8))
-      .toEqual(["keep/20261214T000000Z.sql.gz", "keep/20261214T000000Z.fp.txt"]);
+  it("남기는 날수보다 오래된 것은 지우되 기간 첫머리에 반영돼 있던 것(기간 앞의 가장 새 것)과 지금 반영한 것·모르는 이름은 남긴다", () => {
+    // 8일 전 = 12-16 00:00. 기간 앞의 덤프는 12-14 하나뿐이고 12-16 00:00 에 반영돼 있던 것이라 남는다
+    expect(keepToDelete([...names, "keep/메모.txt", "keep/20261201.sql.gz"], "20261223T000000Z", t, 8)).toEqual([]);
+    // 5일 전 = 12-19 00:00. 기간 앞: 12-14·12-16·12-18 → 가장 새 12-18 은 남고(12-19 에 반영돼 있던 것) 나머지 지움
+    expect(keepToDelete(names, "20261223T000000Z", t, 5)).toEqual(names.slice(0, 4));
+  });
+  it("덤프가 하루 넘게 안 왔어도 되살릴 수 있는 시각의 기준이 남는다(금요일 덤프가 월요일까지 반영돼 있던 때)", () => {
+    const fri = "20261211T180000Z", mon = "20261214T090000Z";
+    const ks = [fri, mon].flatMap((s) => [`keep/${s}.sql.gz`, `keep/${s}.fp.txt`]);
+    // 지금 12-20 09:00, 8일 = 12-12 09:00 부터. 금요일 덤프는 그 앞이지만 12-12~12-14 사이로 되살리면 그 덤프가 기준이다
+    expect(keepToDelete(ks, mon, new Date("2026-12-20T09:00:00Z"), 8)).toEqual([]);
+    // 월요일 덤프도 기간 앞으로 밀려나면 금요일 것만 지운다
+    expect(keepToDelete(ks, "20261219T000000Z", new Date("2026-12-23T09:00:00Z"), 8)).toEqual([`keep/${fri}.sql.gz`, `keep/${fri}.fp.txt`]);
   });
   it("지금 반영한 것은 오래됐어도 지우지 않는다(예전 인트라넷이 오래 바뀌지 않은 때)", () => {
-    expect(keepToDelete(names, "20261214T000000Z", t, 1)).toEqual(names.slice(2, 6));
+    expect(keepToDelete(names, "20261214T000000Z", t, 1)).toEqual(names.slice(2, 4));
   });
   it("남기는 날수는 DB 를 되살릴 수 있는 날수(PITR_DAYS) + 1 이다", () => {
     const src = fs.readFileSync(path.join(process.cwd(), "scripts/sync-job.ts"), "utf8");

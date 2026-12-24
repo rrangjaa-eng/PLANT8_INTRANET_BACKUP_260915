@@ -204,17 +204,21 @@ function stampDate(stamp: string): Date | null {
   return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])) : null;
 }
 /**
- * keep/ 에서 지울 파일. 지금 반영한 덤프(keepStamp)는 늘 남기고, 나머지는 시각이 (keepDays)일보다 오래된 것만 지운다.
+ * keep/ 에서 지울 파일. 지금 반영한 덤프(keepStamp)와 (keepDays)일 안의 덤프는 남기고, 그보다 오래된 것 가운데 가장 새 것 하나도 남긴다:
+ * 예전 서버는 바뀐 것이 있을 때만 올리므로(주말·연휴) 덤프 시각이 오래돼도 그 기간 첫머리까지 반영된 채였을 수 있다.
+ * 남기는 기준은 「그 덤프가 반영된 채였던 때」이고, 기간 첫머리에 반영돼 있던 것은 기간 앞의 가장 새 덤프다.
  * keepDays 는 DB 를 되살릴 수 있는 날수(PITR_DAYS)+1: 그 안의 어느 시각으로 되살려도 그때 반영한 덤프가 남아 있다.
  * 이름 모양이 다른 파일은 지우지 않는다(누가 왜 둔 것인지 모르는 파일을 이 작업이 지우지 않게)
  */
 export function keepToDelete(keepNames: string[], keepStamp: string, now: Date, keepDays: number): string[] {
   const cut = now.getTime() - keepDays * 86400_000;
+  const stampOf = (n: string) => n.match(/^keep\/(\d{8}T\d{6}Z)\.(?:sql\.gz|fp\.txt)$/)?.[1] ?? null;
+  const old = (s: string) => { const t = stampDate(s); return !!t && t.getTime() < cut; };
+  // 기간 앞의 덤프 가운데 가장 새 것(이름이 시각이라 글자 순서가 시각 순서)
+  const edge = keepNames.map(stampOf).filter((s): s is string => !!s && old(s)).sort().at(-1);
   return keepNames.filter((n) => {
-    const m = n.match(/^keep\/(\d{8}T\d{6}Z)\.(?:sql\.gz|fp\.txt)$/);
-    if (!m || m[1] === keepStamp) return false;
-    const t = stampDate(m[1]);
-    return !!t && t.getTime() < cut;
+    const s = stampOf(n);
+    return !!s && s !== keepStamp && s !== edge && old(s);
   });
 }
 /** keep/ 를 남기는 날수: DB 를 되살릴 수 있는 날수(deploy/config.env PITR_DAYS) + 1. 값이 없으면 멈춘다(짐작한 날수로 지우지 않게) */
@@ -223,17 +227,21 @@ function keepDays(): number {
   if (!Number.isInteger(n) || n < 1) throw new Error(`환경 변수 PITR_DAYS(${process.env.PITR_DAYS})가 1 이상의 정수가 아닙니다`);
   return n + 1;
 }
-/** 반영한 덤프를 keep/ 에 복사해 두고(이미 있으면 그대로), 오래된 keep/ 파일을 지운다(keepToDelete) */
+const stampOfRef = (ref: string) => ref.replace(/^sync\/|\.fp\.txt$/g, "");
+/** 반영한 덤프를 keep/ 에 복사해 둔다(이미 있으면 그대로) */
 async function keepDump(bucket: string, d: Dumps, ref: string) {
   const f = d.all.get(ref);
   if (!f) return;
-  const stamp = ref.replace(/^sync\/|\.fp\.txt$/g, "");
+  const stamp = stampOfRef(ref);
   const want = [`${KEEP}${stamp}.sql.gz`, `${KEEP}${stamp}.fp.txt`];
   if (!want.every((n) => d.keepNames.includes(n))) {
     await copyObject(bucket, f.dump, want[0]);
     await copyObject(bucket, f.fp, want[1]); // 지문을 나중에 복사한다: 지문이 있으면 덤프도 다 복사된 것
   }
-  for (const n of keepToDelete(d.keepNames, stamp, new Date(), keepDays())) await deleteObject(bucket, n);
+}
+/** 오래된 keep/ 파일을 지운다(keepToDelete) */
+async function pruneKeep(bucket: string, d: Dumps, ref: string) {
+  for (const n of keepToDelete(d.keepNames, stampOfRef(ref), new Date(), keepDays())) await deleteObject(bucket, n);
 }
 /**
  * 「이 덤프까지 반영함」을 적는다. 적는 곳은 운영 DB(app_sync_state.imported_ref) 한 곳이다.
@@ -241,8 +249,11 @@ async function keepDump(bucket: string, d: Dumps, ref: string) {
  * DB 에 적으면 되살린 DB 가 자기가 어디까지 반영했는지를 함께 가지고 돌아온다
  */
 async function recordImported(bucket: string, d: Dumps, ref: string) {
+  keepDays(); // 날수 설정이 없으면 반영 기록 전에 멈춘다(기록만 하고 지우기에서 멈추면 설정 빠짐을 늦게 안다)
   await keepDump(bucket, d, ref);
+  // 반영 기록을 먼저 적고 오래된 것을 지운다: 지우기가 실패해도 이미 반영한 것을 다음 회차가 다시 합치지 않게
   await noteSyncState(ref, null);
+  await pruneKeep(bucket, d, ref);
 }
 /** 운영 DB 에 적힌 마지막 반영 덤프(없으면 "") */
 async function importedRef(): Promise<string> {
@@ -631,6 +642,9 @@ async function main() {
     return log("앞선 회차가 아직 진행 중이라 이번 회차는 건너뜁니다");
   }
   try {
+    // DB 를 되살리는 중이면(deploy/restore-db.sh 가 표시 DB 를 만든다) 운영 DB 에 쓰는 일(가져오기·업체 계좌 나눔)을 아무것도 하지 않는다.
+    // 되살리는 중인 DB 에 쓰거나 지우려는 DB 를 붙잡지 않게. 스크립트가 15분 실행도 멈추지만, 손으로 돌린 회차도 여기서 멈춘다
+    if (await restoreHeld(database)) return log("DB를 되살리는 중이라 이번 회차는 아무것도 하지 않습니다");
     // 배포 뒤처짐 확인은 가져오기 성공·실패와 상관없이 먼저 한다(가져오기가 계속 실패하는 까닭이 옛 버전일 수도 있다)
     await checkDeployLag().catch((e) => log(`배포 뒤처짐 확인 중 오류: ${e instanceof Error ? e.message : e}`));
     await work(project, bucket, instance, database);
@@ -667,9 +681,6 @@ export async function checkDeployLag(now = new Date(), get: typeof fetch = fetch
 }
 
 async function work(project: string, bucket: string, instance: string, database: string) {
-  // DB 를 되살리는 중이면(deploy/restore-db.sh 가 표시 DB 를 만든다) 아무것도 하지 않는다. 되살리는 중인 DB 에 쓰거나
-  // 지우려는 DB 를 붙잡지 않게. 스크립트가 15분 실행도 멈추지만, 이미 시작한 회차와 손으로 돌린 회차도 여기서 멈춘다
-  if (await restoreHeld(database)) return log("DB를 되살리는 중이라 이번 회차는 아무것도 하지 않습니다");
   // 새 표(app_*)를 먼저 맞춘다. 아래에서 읽고 쓰는 전환 상태·가져오기 기록 표가 늘 있게 한다
   await applyAppTables(log);
   // 전환이 끝났으면 더는 가져오지 않는다. 예약이 있으면 이번 회차가 전환을 실행한다

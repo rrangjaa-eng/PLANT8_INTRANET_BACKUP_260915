@@ -82,15 +82,24 @@ update_upload() {
 #   예) if gexists gcloud secrets describe intranet-sync-upload-token; then ...
 # 자동 배포(.github/workflows/deploy-intranet.yml)의 작업 조회도 같은 규칙이다.
 gexists() {
-  local out
-  if out="$("$@" 2>&1 >/dev/null)"; then return 0; fi
-  # 권한 오류는 「없거나 권한이 없습니다」처럼 없음 문구를 함께 담기도 하므로 먼저 걸러 멈춘다
-  if ! printf '%s' "$out" | grep -qiE "PERMISSION_DENIED|permission|forbidden|unauthenticated"; then
-    if printf '%s' "$out" | grep -qiE "NOT_FOUND|could not be found|cannot find|does not exist"; then return 1; fi
-  fi
-  printf '%s\n' "$out" >&2
+  local rc=0
+  gtry "$@" || rc=$?
+  [ "$rc" = 0 ] && return 0
+  [ "$rc" = 2 ] && return 1
   echo "확인하지 못했습니다: $*  (권한·네트워크 문제일 수 있습니다. 아무것도 새로 만들지 않고 멈춥니다)" >&2
   exit 1
+}
+# gcloud 명령을 돌려 되었으면 0, 대상이 정말 없으면(NOT_FOUND) 2, 그 밖의 실패(권한·네트워크)는 오류를 보이고 1.
+# 멈추지(exit) 않는다: 끝날 때 정리(trap)처럼 하나가 실패해도 나머지를 마저 해야 하는 곳이 쓴다(gexists 는 이것으로 판정하고 멈춘다)
+gtry() {
+  local out
+  if out="$("$@" 2>&1 >/dev/null)"; then return 0; fi
+  # 권한 오류는 「없거나 권한이 없습니다」처럼 없음 문구를 함께 담기도 하므로 먼저 거른다
+  if ! printf '%s' "$out" | grep -qiE "PERMISSION_DENIED|permission|forbidden|unauthenticated"; then
+    if printf '%s' "$out" | grep -qiE "NOT_FOUND|could not be found|cannot find|does not exist"; then return 2; fi
+  fi
+  printf '%s\n' "$out" >&2
+  return 1
 }
 
 # 운영 DB 보호 설정 확인. 자동 배포와 손 배포가 새 버전을 올리기 전에 부른다.

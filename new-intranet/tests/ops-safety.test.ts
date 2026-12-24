@@ -144,7 +144,7 @@ function runRestore(args: string[], answer = "", failOn = "", start: { hold?: bo
 echo "$*" >> "${log}"
 ${fail}case "$1 $2 $3" in
   "sql databases create") touch "${dbs}/$4"; echo op-1; exit 0;;
-  "sql databases delete") rm -f "${dbs}/$4"; exit 0;;
+  "sql databases delete") [ -e "${dbs}/$4" ] && { rm -f "${dbs}/$4"; exit 0; }; echo "NOT_FOUND: database does not exist" >&2; exit 1;;
   "sql databases describe") [ -e "${dbs}/$4" ] && exit 0; echo "NOT_FOUND: database does not exist" >&2; exit 1;;
 esac
 case "$*" in
@@ -207,6 +207,20 @@ describe("DB 되살리기 스크립트", () => {
     expect(r.holdLeft).toBe(false);
     expect(c).toContain("remove-iam-policy-binding");
     expect(r.stdout).not.toContain("직원들에게");
+  });
+  it("끝날 때 가져오기를 다시 켜지 못해도 저장 막기는 풀고 복제본도 지운 뒤 --release 를 안내한다(정리가 도중에 멈추지 않는다)", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "scheduler jobs resume");
+    expect(r.holdLeft).toBe(false);
+    expect(r.calls).toContain("sql instances delete");
+    expect(r.stdout).toContain("자동 가져오기를 다시 켜지 못했습니다");
+    expect(r.stdout).toContain("--release");
+  });
+  it("가져오기를 멈추지 못하면 운영 DB를 바꾸지 않고 저장 막기를 푼다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "scheduler jobs pause");
+    expect(r.status).not.toBe(0);
+    expect(r.calls).not.toContain("sql instances clone");
+    expect(r.calls).not.toContain(`sql databases delete ${DB} `);
+    expect(r.holdLeft).toBe(false);
   });
   it("운영 DB를 비운 뒤 실패하면 저장 막기·가져오기 멈춤을 풀지 않고, 되돌리는 명령과 --release 를 안내한다", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "sql import sql");

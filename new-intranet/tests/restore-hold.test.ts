@@ -24,8 +24,12 @@ describe("되살리기 표시 이름 규칙", () => {
     expect(create).toBeGreaterThan(0);
     expect(drop).toBeGreaterThan(create);
     const job = read("scripts/sync-job.ts");
-    const work = job.slice(job.indexOf("async function work("));
-    expect(work.slice(0, 400)).toMatch(/if \(await restoreHeld\(database\)\) return/);
+    const main = job.slice(job.indexOf("async function main("), job.indexOf("async function main(") + 1500);
+    // 운영 DB 에 쓰는 일(가져오기 work·업체 계좌 나눔)보다 먼저 본다
+    const at = main.search(/if \(await restoreHeld\(database\)\) return/);
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(main.indexOf("await work("));
+    expect(at).toBeLessThan(main.indexOf("syncPartnerAccounts()"));
   });
 });
 

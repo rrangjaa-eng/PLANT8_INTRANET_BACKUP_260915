@@ -29,15 +29,17 @@ gcloud config set project "$PROJECT_ID" >/dev/null
 # 자동 가져오기 다시 켜기와 저장 막기 풀기. 끝난 되살리기와 --release 가 같은 이 함수를 쓴다.
 # 되살리기 전에 이미 꺼져 있던 자동 가져오기는 켜지 않는다(PAUSED: 이 스크립트가 끈 때만 1, --release 는 되살리기가 끈 것이라 1)
 PAUSED=0
+# 끝날 때 정리(trap)에서도 불리므로 멈추지 않는다(gtry): 조회가 실패해도 나머지 정리를 마저 하고 --release 를 안내한다
 release_hold() {
-  if [ "$PAUSED" = 1 ] && gexists gcloud scheduler jobs describe "$JOB" --location="$REGION"; then
-    gcloud scheduler jobs resume "$JOB" --location="$REGION" >/dev/null && echo "자동 가져오기를 다시 켰습니다." \
-      || { echo "자동 가져오기를 다시 켜지 못했습니다. 다시 실행하세요: bash deploy/restore-db.sh $PROJECT_ID --release"; return 1; }
+  local rc=0 ok=0
+  if [ "$PAUSED" = 1 ]; then
+    gtry gcloud scheduler jobs resume "$JOB" --location="$REGION" --quiet || rc=$?
+    case "$rc" in 0) echo "자동 가져오기를 다시 켰습니다.";; 2) ;; *) ok=1; echo "자동 가져오기를 다시 켜지 못했습니다.";; esac
   fi
-  if gexists gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE"; then
-    gcloud sql databases delete "$HOLD_DB" --instance="$INSTANCE" --quiet >/dev/null && echo "저장 막기를 풀었습니다($HOLD_DB 지움)." \
-      || { echo "저장 막기 표시($HOLD_DB)를 지우지 못했습니다. 다시 실행하세요: bash deploy/restore-db.sh $PROJECT_ID --release"; return 1; }
-  fi
+  rc=0
+  gtry gcloud sql databases delete "$HOLD_DB" --instance="$INSTANCE" --quiet || rc=$?
+  case "$rc" in 0) echo "저장 막기를 풀었습니다($HOLD_DB 지움).";; 2) ;; *) ok=1; echo "저장 막기 표시($HOLD_DB)를 지우지 못했습니다.";; esac
+  [ "$ok" = 0 ] || { echo "다시 실행하세요: bash deploy/restore-db.sh $PROJECT_ID --release"; return 1; }
 }
 
 if [ "$RELEASE" = 1 ]; then
@@ -82,7 +84,7 @@ sqlop() {
 # 끝날 때(성공·실패·중단 모두) 할 일: 복제본에 준 버킷 권한 떼기, 복제본 지우기.
 # 저장 막기·자동 가져오기 멈춤은 운영 DB 를 비우기 전(TOUCHED=0)이거나 끝까지 됐을 때만 푼다.
 # 비운 뒤 실패하면 반쯤 바뀐 DB 에 직원 저장·가져오기가 들어가지 않게 막은 채 두고 할 일을 안내한다
-HELD=0; TOUCHED=0; CLONE_SA=""; BACKUP_NOTE=""
+HELD=0; TOUCHED=0; CLONED=0; CLONE_SA=""; BACKUP_NOTE=""
 cleanup() {
   local rc=$?
   if [ "$HELD" = 1 ]; then
@@ -99,9 +101,11 @@ cleanup() {
   if [ -n "$CLONE_SA" ]; then
     gcloud storage buckets remove-iam-policy-binding "$BUCKET" --member="serviceAccount:${CLONE_SA}" --role=roles/storage.objectAdmin --all >/dev/null 2>&1 || true
   fi
-  if gexists gcloud sql instances describe "$CLONE"; then
+  if [ "$CLONED" = 1 ]; then
     gcloud sql instances patch "$CLONE" --no-deletion-protection --quiet >/dev/null 2>&1 || true
-    gcloud sql instances delete "$CLONE" --quiet >/dev/null && echo "복제본($CLONE)을 지웠습니다."
+    local crc=0
+    gtry gcloud sql instances delete "$CLONE" --quiet || crc=$?
+    case "$crc" in 0) echo "복제본($CLONE)을 지웠습니다.";; 2) ;; *) echo "복제본($CLONE)을 지우지 못했습니다. 요금이 나가므로 콘솔 SQL 에서 지우세요.";; esac
   fi
   if [ "$rc" != 0 ] && [ "$TOUCHED" = 0 ]; then echo "중간에 멈췄습니다(위 오류 참고). 운영 DB는 바꾸지 않았습니다."; fi
 }
@@ -114,21 +118,25 @@ if [ "$PRACTICE" = 0 ]; then
   sqlop gcloud sql databases create "$HOLD_DB" --instance="$INSTANCE"
   if gexists gcloud scheduler jobs describe "$JOB" --location="$REGION" \
     && [ "$(gcloud scheduler jobs describe "$JOB" --location="$REGION" --format='value(state)')" != PAUSED ]; then
-    gcloud scheduler jobs pause "$JOB" --location="$REGION" >/dev/null && PAUSED=1
+    # 멈추지 못하면 되살리지 않는다(아무것도 바꾸기 전이라 저장 막기를 풀고 끝난다)
+    gcloud scheduler jobs pause "$JOB" --location="$REGION" >/dev/null || { echo "자동 가져오기를 멈추지 못해 되살리지 않습니다. 운영 DB는 바꾸지 않았습니다."; exit 1; }
+    PAUSED=1
   fi
   # 이미 돌고 있는 회차(손으로 돌린 것 포함)는 끝날 때까지 기다린다(운영 DB 를 비우는 동안 그 회차가 쓰지 않게)
   if gexists gcloud run jobs describe "$JOB" --region="$REGION"; then
     RUNNING=""
-    for _ in $(seq 1 60); do
+    # 작업 한 회차의 시간 제한(60분, common.sh deploy_job --task-timeout)보다 조금 더 기다린다
+    for _ in $(seq 1 130); do
       RUNNING="$(gcloud run jobs executions list --job="$JOB" --region="$REGION" --filter='NOT status.completionTime:*' --format='value(name)')"
       [ -z "$RUNNING" ] && break
       echo "  돌고 있는 가져오기 회차가 끝나기를 기다립니다: $RUNNING"; sleep 30
     done
-    [ -z "$RUNNING" ] || { echo "가져오기 회차가 30분 넘게 끝나지 않아 멈춥니다. 운영 DB는 바꾸지 않았습니다."; exit 1; }
+    [ -z "$RUNNING" ] || { echo "가져오기 회차가 65분 넘게 끝나지 않아 멈춥니다. 운영 DB는 바꾸지 않았습니다."; exit 1; }
   fi
 fi
 
 step "1 그 시각으로 복제본 만들기(10~20분)"
+CLONED=1   # 만들기를 시작하면 실패해도 반쯤 생겼을 수 있어 끝날 때 지운다
 sqlop gcloud sql instances clone "$INSTANCE" "$CLONE" --point-in-time="$WHEN_UTC"
 echo "복제본 상태: $(gcloud sql instances describe "$CLONE" --format='value(state)')"
 if [ "$PRACTICE" = 1 ]; then
