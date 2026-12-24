@@ -41,6 +41,7 @@ import { dropClient, makeClient } from "./clientFixture";
 import type { Member } from "@/lib/roles";
 import { deleteProject, insertProject } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
+import { editLineCells } from "./lineEdit";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { savePartnerAccount } from "@/lib/repo/accounts";
 import { LINE_STATUS } from "@/lib/rules";
@@ -105,7 +106,7 @@ const payForm = (line: number, o: Record<string, string> = {}) => {
   const fd = new FormData();
   const v: Record<string, string> = {
     pro_num: String(proNum), line: String(line), bank: "KB국민은행", account_no: "111-22-444", holder: "검사업체",
-    pay_money: "100,000", supply: "100,000", tax_amount: "0", tax: "없음", pay_remark: "무대 설치", intent: "save", _payee_company: CO, ...o,
+    pay_money: "100,000", supply: "100,000", tax_amount: "0", tax: "없음", pay_remark: "무대 설치", intent: "save", _payee_company: CO, _line_sum: "100000", ...o,
   };
   for (const [k, x] of Object.entries(v)) fd.set(k, x);
   return fd;
@@ -181,7 +182,7 @@ describe("조정 줄 서버 검사", () => {
     if (!up) return ctx.skip();
     const { saveLineRow } = await import("@/app/(app)/projects/lineActions");
     const { verOf } = await import("@/lib/ver");
-    const { getLine, LINE_VER, updateLineCells } = await import("@/lib/repo/lines");
+    const { getLine, LINE_VER } = await import("@/lib/repo/lines");
     // 예전 인트라넷 자료 모양: 페이먼트에 묶였는데 줄 상태는 '페이먼트등록'
     const l = await insertLine(proNum, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: CO, remark: "__옛묶임" }, staff.neo_id, pool());
     const r0 = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_money, pay_wirteid) VALUES (?, '1,000', ?)", [proNum, staff.neo_id]);
@@ -196,9 +197,9 @@ describe("조정 줄 서버 검사", () => {
     expect(await send({ execute: "900" })).toMatchObject({ ok: true });
     expect((await getLine(l))?.pay_status).toBe(LINE_STATUS.registered);
     // 저장 함수도 묶인 줄의 상태를 조정으로 바꾸지 않는다(마이너스 실행가여도)
-    await updateLineCells(l, { price: 1000, qty: 1, days: 1, execute: -1, company: CO, remark: "__옛묶임", adjust: true }, staff.neo_id);
+    await editLineCells(l, { price: 1000, qty: 1, days: 1, execute: -1, company: CO, remark: "__옛묶임", adjust: true }, staff.neo_id);
     expect((await getLine(l))?.pay_status).toBe(LINE_STATUS.registered);
-    await updateLineCells(l, { price: 1000, qty: 1, days: 1, execute: 900, company: CO, remark: "__옛묶임", adjust: false }, staff.neo_id);
+    await editLineCells(l, { price: 1000, qty: 1, days: 1, execute: 900, company: CO, remark: "__옛묶임", adjust: false }, staff.neo_id);
     // 그 페이먼트에 팀장 승인이 났으면 줄 상태 칸과 상관없이 고칠 수 없다
     await exec("UPDATE QUOTATION_PAYMENT SET PAY_STATUS='Y', REQ_MANAGER='Y' WHERE num = ?", [r0.insertId]);
     expect(await send({ execute: "800" })).toMatchObject({ ok: false, msg: expect.stringMatching(/결재가 진행되어/) });

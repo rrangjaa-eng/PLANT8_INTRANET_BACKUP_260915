@@ -5,7 +5,8 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
-import { dotOf, eventDateOf, parseYmd } from "@/lib/dates";
+import { dotOf, parseYmd } from "@/lib/dates";
+import { cardEventOf } from "@/lib/cardKinds";
 import { MAX_CARD } from "@/lib/money";
 import { isMgmt, sameName, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
@@ -75,9 +76,8 @@ export async function saveCardUse(fd: FormData) {
       neo_subteam: subteam,
       card_gbn: cardGbn,
       event_num: p ? p.pro_num : null,
-      event_tit: p ? (p.project_name ?? "").slice(0, 200) : "",
-      // 행사일 칸은 10자라 시작일만 넣는다 (옛 자료와 같은 형식). 기간 전체를 넣으면 저장이 거부된다.
-      event_date: p ? eventDateOf(p.project_date) : "",
+      // 행사명·행사일 복사본은 cardKinds.cardEventOf 한 곳에서 (행사일은 10자 칸이라 시작일만)
+      ...cardEventOf(p),
       used_date: dotOf(used),
       // 등록자는 실제로 등록한 사람 이름이다 (예전엔 아무 이름이나 적을 수 있었다). 고칠 때는 처음 등록한 사람 이름을 그대로 둔다
       writer: (c?.writer ?? "").trim() || me.neo_name,

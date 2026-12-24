@@ -3,7 +3,7 @@ import { josa } from "../josa";
 import { FormError } from "../form";
 import { yesSql } from "../flags";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
-import { cardLineSql, lineUnpaidSql } from "../rules";
+import { cardLineSql, lineFreeSql } from "../rules";
 import { teamName } from "../roles";
 import { teamNameSql } from "../roleSql";
 import { CATE1_ETC, isFreeCate2 } from "../cateRules";
@@ -77,7 +77,7 @@ async function renameCopies(from: string, to: string, at: CopyAt[], c: Db): Prom
 
 /**
  * 저장이 고른 기준 자료 행 하나를 FOR SHARE 로 잡는다(holdClient·holdCard).
- * 잠그지 않고 번호를 찾은 뒤 번호(PK)로 잡고 조건을 다시 본다. 예전엔 조건(코드·TRIM(카드번호))으로 바로 잡아 색인 없는 표 전체 행을 잡았고,
+ * 잠그지 않고 번호를 찾은 뒤 번호(PK)로 잡고 조건을 다시 본다. 예전엔 조건(코드·앞뒤 빈칸을 뗀 카드번호)으로 바로 잡아 색인 없는 표 전체 행을 잡았고,
  * 그래서 아무 클라이언트·카드 수정이 아무 프로젝트·카드 사용 저장과 서로 기다렸다. 보조 색인으로 잡으면 지우기(deleteUnused: 번호로 잠근 뒤 지움)와
  * 잠그는 차례가 엇갈려 서로 기다리므로, 지우기·수정과 같은 번호(PK)로 잡는다. 그사이 지워졌거나 코드·번호가 바뀌었으면 undefined
  */
@@ -132,14 +132,16 @@ export async function updateClient(num: number, seen: string, id: string): Promi
     await exec("UPDATE fone_client SET partner_id = ? WHERE num = ?", [id, num], c);
     const old = (cur.partner_id ?? "").trim();
     if (!old || old === id) return { moved: 0, before: cur };
-    const others = await one<{ n: number }>("SELECT COUNT(*) n FROM fone_client WHERE partner_id = ? AND num <> ?", [old, num], c);
+    // 코드 비교는 이름 복사본과 같은 copyIsSql(앞뒤 빈칸을 JS trim 과 같게 지움). 예전엔 = 로 견줘 「C01 」처럼 빈칸 붙은 옛 코드의 프로젝트는 연결이 끊겼다.
+    // 코드는 복사본이 아니라 연결 열쇠라 renameCopies 와 달리 잠긴(승인 끝난) 프로젝트도 함께 바꾼다: 안 바꾸면 그 프로젝트는 어느 클라이언트에도 이어지지 않는다
+    const others = await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_client WHERE ${copyIsSql("partner_id")} AND num <> ?`, [old, num], c);
     if (Number(others?.n ?? 0) > 0) return { moved: 0, before: cur }; // 같은 코드를 쓰는 다른 클라이언트가 있으면 프로젝트는 건드리지 않는다
-    const r = await exec("UPDATE fone_project SET client = ? WHERE client = ?", [id, old], c);
+    const r = await exec(`UPDATE fone_project SET client = ? WHERE ${copyIsSql("client")}`, [id, old], c);
     return { moved: r.affectedRows, before: cur };
   }, undefined, RENAME_TX);
 }
 export const clientProjectCount = async (code: string, db: Db = pool()) =>
-  Number((await one<{ n: number }>("SELECT COUNT(*) n FROM fone_project WHERE client = ?", [code], db))?.n ?? 0);
+  Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_project WHERE ${copyIsSql("client")}`, [teamName(code)], db))?.n ?? 0);
 /** why: 아직 쓰는 곳이 있으면 안내 문구 (deleteUnused) */
 export const deleteClient = (num: number, why: InUse) =>
   deleteUnused({ sql: "SELECT num FROM fone_client WHERE num = ?", id: num }, why, (c) => exec("DELETE FROM fone_client WHERE num = ?", [num], c));
@@ -159,8 +161,8 @@ export type PartnerInput = Omit<Partner, "num">;
 export const PARTNER_SORT: Record<string, string> = {
   company: sqlText("P.company"),
   contact: sqlText("P.contact_name"),
-  bank: "(SELECT NULLIF(TRIM(X.bank), '') FROM app_partner_account X WHERE X.partner_num = P.num)",
-  holder: "(SELECT NULLIF(TRIM(X.holder), '') FROM app_partner_account X WHERE X.partner_num = P.num)",
+  bank: `(SELECT ${sqlText("X.bank")} FROM app_partner_account X WHERE X.partner_num = P.num)`,
+  holder: `(SELECT ${sqlText("X.holder")} FROM app_partner_account X WHERE X.partner_num = P.num)`,
 };
 
 /** 업체 찾기: 업체명·담당자·예금주 일부 (예금주는 나눠 둔 표의 값, 아직 못 나눈 옛 자료는 계좌 한 줄에서 찾는다) */
@@ -230,17 +232,37 @@ export async function updatePartner(
     const old = (cur.company ?? "").trim();
     const neo = (v.company ?? "").trim();
     let out = { moved: 0, locked: 0 };
-    const same = old && neo && old !== neo ? await one<{ n: number }>("SELECT COUNT(*) n FROM fone_partners WHERE TRIM(company) = ? AND num <> ?", [old, num], c) : undefined;
-    // 페이먼트를 아직 쓰지 않은 줄만(줄 상태 규칙 lineUnpaidSql: 페이먼트등록·조정 줄). 잠긴 프로젝트의 줄은 renameCopies 가 그대로 둔다. 그 줄은 경영관리가 페이먼트 화면에서 업체명을 고친다
+    const same = old && neo && old !== neo ? await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_partners WHERE ${copyIsSql("company")} AND num <> ?`, [old, num], c) : undefined;
+    // 아직 아무 페이먼트에도 묶이지 않은 줄만(rules.isFreeLine 의 SQL 짝 lineFreeSql: 줄 상태 칸이 '페이먼트등록'으로 남은 묶인 옛 줄은 뺀다).
+    // 잠긴 프로젝트의 줄은 renameCopies 가 그대로 둔다. 묶인 줄·잠긴 줄은 경영관리가 페이먼트 화면에서 업체명을 고친다
     if (same && Number(same.n ?? 0) === 0)
-      out = await renameCopies(old, neo, [{ table: "QUOTATION_LINE", col: "quo_company", pro: "pro_num", where: lineUnpaidSql("QUOTATION_LINE.") }], c);
+      out = await renameCopies(old, neo, [{ table: "QUOTATION_LINE", col: "quo_company", pro: "pro_num", where: lineFreeSql("QUOTATION_LINE.") }], c);
     if (alsoDo) await alsoDo(c, { before: cur, ...out });
     return out;
   }, undefined, RENAME_TX);
 }
-export const partnerLineCount = async (company: string) =>
-  Number((await one<{ n: number }>("SELECT COUNT(*) n FROM QUOTATION_LINE WHERE quo_company = ?", [company]))?.n ?? 0);
-export const deletePartner = (num: number) => exec("DELETE FROM fone_partners WHERE num = ?", [num]);
+/** 이 업체명을 쓰는 견적 줄 수 (이름 비교는 renameCopies 와 같은 copyIsSql: 앞뒤 빈칸을 JS trim 과 같게 지운다) */
+export const partnerLineCount = async (company: string, db: Db = pool()) =>
+  Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM QUOTATION_LINE WHERE ${copyIsSql("quo_company")}`, [teamName(company)], db))?.n ?? 0);
+/**
+ * 업체 삭제: 업체 행을 잠그고, 나눠 둔 계좌(app_partner_account)·업체 행·변경 기록(alsoDo)을 한 트랜잭션으로 지운다.
+ * 예전엔 업체 행만 지우고 계좌는 남겨 두었다가 가져오기(syncPartnerAccounts)가 다른 일로 돌 때에야 치웠고, 변경 기록은 트랜잭션 밖이었다.
+ * 반환: 지운 업체와 그 업체명을 쓰는 견적 줄 수. 그사이 지워졌으면 null.
+ */
+export async function deletePartner(
+  num: number,
+  alsoDo?: (c: PoolConnection, r: { before: Partner; used: number }) => Promise<unknown>,
+): Promise<{ before: Partner; used: number } | null> {
+  return tx(async (c) => {
+    const before = await one<Partner>("SELECT * FROM fone_partners WHERE num = ? FOR UPDATE", [num], c);
+    if (!before) return null;
+    const used = teamName(before.company) ? await partnerLineCount(before.company ?? "", c) : 0;
+    await exec("DELETE FROM app_partner_account WHERE partner_num = ?", [num], c);
+    await exec("DELETE FROM fone_partners WHERE num = ?", [num], c);
+    if (alsoDo) await alsoDo(c, { before, used });
+    return { before, used };
+  });
+}
 
 /* ───── 법인카드 fone_card ───── */
 /** stopped: 사용 중지한 카드면 1 (app_card_off 에 줄이 있다). 중지한 카드는 사용 등록 화면의 카드 선택에서 빠지고, 사용 내역은 그대로 남는다. */
@@ -278,7 +300,7 @@ export async function setCardOff(num: number, on: boolean, by: string): Promise<
  * (옛 표에는 유일 조건을 걸 수 없어(전환 뒤) 동시에 저장하면 둘 다 통과하던 것을 잠금으로 차례로 돌린다).
  */
 export async function cardNumberTaken(cardNum: string, exceptId = 0, db: Db = pool()): Promise<string> {
-  const dup = await one<Card>(`${CARD_SELECT} WHERE TRIM(K.card_num) = ? AND K.num <> ? ORDER BY K.num ASC LIMIT 1`, [cardNum.trim(), exceptId], db);
+  const dup = await one<Card>(`${CARD_SELECT} WHERE ${copyIsSql("K.card_num")} AND K.num <> ? ORDER BY K.num ASC LIMIT 1`, [cardNum.trim(), exceptId], db);
   return dup ? `카드번호 「${cardNum}」${josa(String(cardNum), "은는")} 이미 「${dup.card_name ?? ""}」로 등록되어 있습니다.` : "";
 }
 const CARD_LOCK = { name: "plant8:card-master", busy: () => new FormError("다른 사람이 카드를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
@@ -318,7 +340,7 @@ export async function updateCard(num: number, name: string, cardNum: string): Pr
  */
 export async function holdCard(cardNum: string, c: Db, keep?: string | null) {
   const n = cardNum.trim();
-  const hit = await holdByNum(c, "fone_card", "num", "TRIM(card_num) = ?", [n]);
+  const hit = await holdByNum(c, "fone_card", "num", copyIsSql("card_num"), [n]);
   if (!hit && n !== (keep ?? "").trim()) throw new FormError("고른 카드가 그사이 삭제되었습니다. 화면을 새로 불러와 다른 카드를 골라 주세요.");
 }
 export const cardUseCount = async (cardNum: string, db: Db = pool()) =>
@@ -484,7 +506,7 @@ export const deleteCate1 = (num: number, why: InUse) => deleteCate(1, num, why);
  * 같은 대분류 안 소분류 이름 겹침 검사 하나 (카드번호와 같은 방식: 저장 전 안내 + 저장 트랜잭션 안에서 잠금을 잡고 한 번 더)
  */
 export async function cate2NameTaken(cate1: number, title: string, exceptNum = 0, db: Db = pool()): Promise<boolean> {
-  const r = await one<{ n: number }>("SELECT COUNT(*) n FROM REPORT_CATEGORY2 WHERE CATE_NUM = ? AND TRIM(SUBCATE_TIT) = ? AND NUM <> ?", [String(cate1), title.trim(), exceptNum], db);
+  const r = await one<{ n: number }>(`SELECT COUNT(*) n FROM REPORT_CATEGORY2 WHERE CATE_NUM = ? AND ${copyIsSql("SUBCATE_TIT")} AND NUM <> ?`, [String(cate1), title.trim(), exceptNum], db);
   return Number(r?.n ?? 0) > 0;
 }
 const cate2Lock = (cate1: number) => ({ name: `plant8:cate2:${cate1}`, busy: () => new FormError("다른 사람이 소분류를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") });

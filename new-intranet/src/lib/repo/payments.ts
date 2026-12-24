@@ -3,7 +3,7 @@ import { amountMatchSql, PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, teamName, type Member } from "../roles";
 import { deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
-import { lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
+import { AUTO_PASS_ACTION, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { yes } from "../flags";
 import { LINE_BODY, setLineStatus, type LineRow } from "./lines";
@@ -291,8 +291,10 @@ export async function paymentVisible(m: Member, pay: Seen) {
 /** due_date: 관리팀이 정한 지급예정일("2026-12-10"), 없으면 null */
 export type PaymentRow = Payment & {
   project_name: string | null; project_date: string | null; writer_name: string | null; due_date: string | null;
-  /** 묶인 첫 줄의 상태: 반려된 건에서 누가 반려했는지(팀장반려·관리팀반려·대표반려) 알려 준다 */
+  /** 묶인 첫 줄의 상태. 결재 기록이 없는 예전 인트라넷 반려 건에서 누가 반려했는지(팀장반려 등)의 근거 (rules.rejectedStepOf) */
   line_status: string | null;
+  /** 결재 기록의 마지막 동작: 새 인트라넷에서 반려한 건은 이것으로 반려한 단계를 안다 (rules.rejectedStepOf) */
+  last_action: string | null;
   /** 묶인 줄의 지금 실행가 합계 (줄이 모두 지워졌으면 null). 지급 금액이 실행가와 다른지 가릴 때 쓴다 */
   exec_sum: number | null;
   /** 세금 식을 바꾸기 전에 적어 둔 실행가 기준 지급 금액. 없거나 그 뒤 줄의 실행가가 바뀌었으면 null (지금 식으로 계산) */
@@ -320,8 +322,8 @@ export async function signers(
   let leader = "", admin = "", ceo = "";
   for (const l of list) {
     if (l.action === "leaderApprove") leader = l.actor_name;
-    else if (l.action === "adminApprove") admin = l.actor_name;
-    else if (l.action === "ceoApprove") ceo = l.actor_name;
+    else if (l.action === "adminApprove" || l.action === AUTO_PASS_ACTION.admin) admin = l.actor_name;
+    else if (l.action === "ceoApprove" || l.action === AUTO_PASS_ACTION.ceo) ceo = l.actor_name;
     // 반려·예전 인트라넷에서 바뀜: 그 앞 결재자 이름은 지금 결재와 맞지 않는다
     else if (isRejectAction(l.action) || l.action === OLD_INTRANET_ACTION) (leader = ""), (admin = ""), (ceo = "");
   }
@@ -354,6 +356,7 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
     `SELECT A.*, ${LEADER_NOW}, ${BODY_EXTRA}, ${PAYMENT_LINES_SQL},
        (SELECT ${lineStatusSql("QL.")} FROM app_payment_line PL JOIN QUOTATION_LINE QL ON QL.num = PL.line_num
          WHERE PL.pay_num = A.num AND QL.pro_num = A.pro_num ORDER BY PL.pos LIMIT 1) AS line_status,
+       (SELECT LG.action FROM app_approval_log LG WHERE LG.target = 'payment' AND LG.target_num = A.num ORDER BY LG.id DESC LIMIT 1) AS last_action,
        B.project_name, B.project_date, M.neo_name AS writer_name, DATE_FORMAT(D.due_date, '%Y-%m-%d') AS due_date
      FROM QUOTATION_PAYMENT A
      LEFT JOIN fone_project B ON A.pro_num = B.pro_num
@@ -519,8 +522,9 @@ async function applyRequest(p: Payment, t: RequestStep, actor: Member, c: Db) {
   await logApproval("payment", p.num, p.pro_num, "request", actor, "", c);
   // 자동 통과한 관리팀·대표 단계도 그때의 이름을 남긴다. 인쇄본 결재란이 나중에 담당자가 바뀌어도 달라지지 않는다
   const auto = { ...actor, neo_id: t.REQ_MANAGER_ID ?? actor.neo_id, neo_name: t.managerName ?? actor.neo_name };
-  if (yes(t.REQ_ADMIN)) await logApproval("payment", p.num, p.pro_num, "adminApprove", auto, "자동 통과(작성자 단계)", c);
-  if (yes(t.REQ_CEO)) await logApproval("payment", p.num, p.pro_num, "ceoApprove", auto, "자동 통과(작성자 단계)", c);
+  // 사람이 누른 승인과 다른 동작(rules.AUTO_PASS_ACTION)으로 남긴다
+  if (yes(t.REQ_ADMIN)) await logApproval("payment", p.num, p.pro_num, AUTO_PASS_ACTION.admin, auto, "", c);
+  if (yes(t.REQ_CEO)) await logApproval("payment", p.num, p.pro_num, AUTO_PASS_ACTION.ceo, auto, "", c);
 }
 
 /**

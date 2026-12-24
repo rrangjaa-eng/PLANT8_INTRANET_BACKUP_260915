@@ -27,6 +27,7 @@ import { getLines } from "@/lib/repo/lines";
 import type { Project } from "@/lib/repo/projects";
 import { MAX_BIG, toInt } from "@/lib/money";
 import { yes } from "@/lib/flags";
+import { sameVer } from "@/lib/ver";
 import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
 import { logError } from "@/lib/log";
 
@@ -120,7 +121,8 @@ export async function savePaymentAction(fd: FormData) {
     const lineSum = execSum(await getLines(proNum, lineNums));
     const seenSum = str(fd, "_line_sum", 20);
     const reopen = async (msg: string) => redirect(withMsg(existing ? `/payments/request?num=${existing.num}` : await comingFrom(linesPage), msg));
-    if (seenSum !== "" && seenSum !== String(lineSum)) await reopen(LINES_CHANGED);
+    // 빈 값(화면이 보내지 않음)은 「같음」이 아니다: 지문과 같은 규칙(ver.sameVer). 예전엔 빈 값이면 비교를 건너뛰어 옛 금액으로 저장됐다
+    if (!sameVer(seenSum, String(lineSum))) await reopen(LINES_CHANGED);
 
     const wantRequest = str(fd, "intent") === "request";
     const step = wantRequest ? await stepFor(existing ? existing.pay_wirteid : me.neo_id, p, me) : undefined;
