@@ -43,7 +43,7 @@ export function AmountFields(props: {
     ...(props.withExecute
       ? [
           { label: "실행가", el: <AmountInput name="execute" value={exe} onValue={setExe} neg size={12} aria-label={named("실행가")} /> },
-          { label: "차익", el: <input className="num calc" value={fmtAmount(benefit)} readOnly tabIndex={-1} size={12} aria-label={named("차익")} /> },
+          { label: "매출이익", el: <input className="num calc" value={fmtAmount(benefit)} readOnly tabIndex={-1} size={12} aria-label={named("매출이익")} /> },
         ]
       : []),
   ];

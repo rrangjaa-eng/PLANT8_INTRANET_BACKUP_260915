@@ -15,9 +15,9 @@ export const MAIL_PORTS = [587, 465, 25] as const;
 export const isMailPort = (n: number) => (MAIL_PORTS as readonly number[]).includes(n);
 
 export type Settings = {
-  /** 목록 년도 칸의 첫 해. null = 자료가 있는 해부터 */
+  /** 목록 연도 칸의 첫 해. null = 자료가 있는 해부터 */
   yearFrom: number | null;
-  /** 목록 년도 칸의 마지막 해. null = 내년 */
+  /** 목록 연도 칸의 마지막 해. null = 내년 */
   yearTo: number | null;
   /** 기획실 팀 목록 (대표·관리팀은 고정) */
   teams: string[];
@@ -269,7 +269,7 @@ export function checkTeams(teams: string[]): string {
 }
 
 /**
- * 목록 년도 칸.
+ * 목록 연도 칸.
  *   - 설정의 첫 해~마지막 해는 이어서 나온다. 정하지 않은 쪽은 올해 / 내년. 올해는 항상 들어간다.
  *   - 자료(프로젝트)가 있는 해는 마지막 해보다 뒤라도 나온다 (내후년 행사·이월한 프로젝트를 고를 수 있어야 한다).
  *   - 첫 해를 정하지 않았으면 그보다 앞선 해는 자료가 있는 해만 나온다 (자료 없는 빈 해가 끼지 않게).

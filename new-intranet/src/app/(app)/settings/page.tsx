@@ -26,7 +26,7 @@ import { logError } from "@/lib/log";
 export const metadata = { title: "시스템 설정" };
 
 const SECTIONS = [
-  ["years", "목록 년도"],
+  ["years", "목록 연도"],
   ["teams", "팀 목록"],
   ["payment", "페이먼트"],
   ["mail", "반려 메일"],
@@ -95,18 +95,18 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <ActionForm action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="years" />
           <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.years)} />
-          <label className="label" htmlFor="st-yearFrom">목록 년도 칸 첫 해</label>
+          <label className="label" htmlFor="st-yearFrom">목록 연도 칸 첫 해</label>
           <span>
             <input id="st-yearFrom" name="yearFrom" type="number" min={YEAR_MIN} max={YEAR_MAX} defaultValue={st.yearFrom ?? ""} placeholder="자동" className="w110" />
             <small className="muted"> 비워 두면 프로젝트가 있는 해부터 보여 줍니다. (프로젝트가 없는 해는 건너뜁니다)</small>
           </span>
-          <label className="label" htmlFor="st-yearTo">목록 년도 칸 마지막 해</label>
+          <label className="label" htmlFor="st-yearTo">목록 연도 칸 마지막 해</label>
           <span>
             <input id="st-yearTo" name="yearTo" type="number" min={YEAR_MIN} max={YEAR_MAX} defaultValue={st.yearTo ?? ""} placeholder="자동" className="w110" />
             <small className="muted"> 비워 두면 해마다 저절로 내년까지 늘어납니다. 그 뒤 해라도 프로젝트가 있으면 늘 나옵니다.</small>
           </span>
-          <span className="label">지금 년도 칸</span>
-          <span>{years.join(" · ")} ({years.length}개) · 프로젝트·페이먼트 목록, 회계 원장 대조표, 이월 후보에 쓰입니다. 법인카드 목록의 년도 칸은 사용일 기준이고, 사용 내역이 있는 해가 나옵니다.</span>
+          <span className="label">지금 연도 칸</span>
+          <span>{years.join(" · ")} ({years.length}개) · 프로젝트·페이먼트 목록, 회계 원장 대조표, 이월 후보에 쓰입니다. 법인카드 목록의 연도 칸은 사용일 기준이고, 사용 내역이 있는 해가 나옵니다.</span>
           <span className="label">프로젝트 번호</span>
           <span className="muted">번호 앞 두 자리는 행사 시작일의 해로 자동으로 정해지고, 한 번 받은 번호는 바꿀 수 없습니다. 여기서 따로 정할 것은 없습니다.</span>
           <Save />
@@ -161,7 +161,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             {st.taxRulesBroken && <p className="flash error" role="alert">저장된 세금 구분을 읽지 못해 지금은 기본 세율로 계산하고 있습니다({st.taxRulesBroken}). 아래 목록을 확인해 다시 저장해 주세요.</p>}
             <TaxRulesEditor rules={st.taxRules.filter((r) => !r.off)} />
             <small className="muted taxrules-help">
-              페이먼트의 「세금」 칸에서 고르는 목록입니다. 공급가(줄의 실행가 합계)에서 지급 금액을 어떻게 낼지 구분마다 정합니다.<br />
+              페이먼트의 「세금」 칸에서 고르는 목록입니다. 공급가(항목 실행가 합계)에서 지급 금액을 어떻게 낼지 구분마다 정합니다.<br />
               · 「세액을 더하기」「세액을 빼기」는 식이 세액입니다. 예: <code>반올림(공급가 * 10%)</code><br />
               · 「지급 금액을 식으로」는 식이 곧 지급 금액입니다. 예: <code>공급가 * 0.967</code> (사업소득 3.3% 공제), <code>공급가 * 0.78</code> (기타소득 22% 공제)<br />
               · 쓸 수 있는 것: <code>공급가</code>, 숫자, <code>+ - * /</code>, 괄호, <code>10%</code>, <code>반올림( )</code> <code>올림( )</code> <code>버림( )</code> <code>절사10( )</code>(10원 미만 버림) <code>절사100( )</code> <code>절사1000( )</code>. 아무것도 쓰지 않으면 원 미만은 반올림합니다.<br />
@@ -197,7 +197,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <label className="label" htmlFor="st-mailOn">반려 메일 발송</label>
           <span>
             <select id="st-mailOn" name="mailOn" defaultValue={st.mailOn ? "Y" : "N"}>
-              <option value="Y">켜기 (반려하면 작성자에게 메일)</option>
+              <option value="Y">켜기 (반려하면 등록자에게 메일)</option>
               <option value="N">끄기</option>
             </select>
           </span>
@@ -248,7 +248,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <summary>최근 메일 발송 기록 {mailLog.length}건</summary>
             <div className="tbl-wrap">
               <table>
-                <thead><tr><th>일시</th><th>받는 사람</th><th>제목</th><th>결과</th><th>까닭</th></tr></thead>
+                <thead><tr><th>일시</th><th>받는 사람</th><th>제목</th><th>결과</th><th>실패 원인</th></tr></thead>
                 <tbody>
                   {mailLog.map((l, i) => (
                     <tr key={i}>
@@ -273,7 +273,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <label className="label" htmlFor="st-sessionHours">로그인 유지 시간</label>
           <span>
             <input id="st-sessionHours" name="sessionHours" type="number" min={1} max={720} defaultValue={st.sessionHours} required className="w110" /> 시간
-            <small className="muted"> 로그인한 뒤 이 시간이 지나면 다시 로그인해야 합니다. (기본 24시간, 옛 인트라넷과 같음) 바꾼 값은 다음 로그인부터 적용됩니다.</small>
+            <small className="muted"> 로그인한 뒤 이 시간이 지나면 다시 로그인해야 합니다. (기본 24시간, 예전 인트라넷과 같음) 바꾼 값은 다음 로그인부터 적용됩니다.</small>
           </span>
           <label className="label" htmlFor="st-passMin">비밀번호 최소 글자 수</label>
           <span>
@@ -298,7 +298,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <input id="st-siteShort" name="siteShort" defaultValue={st.siteShort} required maxLength={4} className="w110" />
             <small className="muted"> 왼쪽 메뉴를 좁혔을 때 파란 칸에 나오는 이름</small>
           </span>
-          <span className="label">한 쪽에 보이는 줄 수</span>
+          <span className="label">페이지당 건수</span>
           <span className="inline wrap-row">
             {([
               ["perProjects", "프로젝트", st.perProjects],

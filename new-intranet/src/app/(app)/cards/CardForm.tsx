@@ -1,3 +1,4 @@
+import { josa } from "@/lib/josa";
 import { DateInput } from "@/components/DateInput";
 import Link from "next/link";
 import { canSeeProject, choiceOf, isMgmt, teamChoices, teamName, type Member } from "@/lib/roles";
@@ -33,7 +34,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
     else {
       // 새로 등록하는데 고른 행사가 관리팀 승인이 끝났으면 미리 알려 준다 (다 적고 저장할 때 거절되지 않게)
       // 내가 볼 수 없는 프로젝트면 이름을 드러내지 않는다
-      if (p && projectLocked(p)) lockedNotice = `${canSeeProject(me, p) ? `「${p.project_name ?? ""}」는` : "고른 행사는"} 관리팀 승인이 끝나 법인카드 사용을 더 붙일 수 없습니다. 다른 행사를 고르거나 관리팀에 문의해 주세요.`;
+      if (p && projectLocked(p)) lockedNotice = `${canSeeProject(me, p) ? `「${p.project_name ?? ""}」${josa(p.project_name ?? "", "은는")}` : "고른 프로젝트는"} 관리팀 승인이 끝나 법인카드 사용을 더 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.`;
       selected = undefined;
     }
   }
@@ -54,7 +55,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
         <input type="hidden" name="back" value={back ?? ""} />
         {c ? <input type="hidden" name="_ver" value={verOf(c, CARD_VER)} /> : <Once />}
         <CardKind defaultValue={c ? kindOf(c.gubun) : ""} fixed={!!c}>
-          <label className="wide">행사(프로젝트) *
+          <label className="wide">프로젝트 *
             <ProjectPick
               name="event_num"
               defaultValue={String(selected ?? "")}
@@ -85,7 +86,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
               <input type="radio" name="card_gbn" value={k.card_num ?? ""} defaultChecked={(c?.card_gbn ?? "") === k.card_num} required /> {k.card_name}{k.stopped ? " (사용 중지)" : ""}
             </label>
           ))}
-          {!cards.length && <span className="muted">고를 수 있는 법인카드가 없습니다. 경영관리에 「보유 법인카드」 등록을 요청해 주세요.</span>}
+          {!cards.length && <span className="muted">고를 수 있는 법인카드가 없습니다. 관리팀에 「보유 법인카드」 등록을 요청해 주세요.</span>}
         </fieldset>
         <label>사용일 *<DateInput name="used_date" defaultValue={toIso(c?.used_date)} required {...DATE_RANGE} /></label>
         <label>사용자 *<input name="used_name" defaultValue={c?.used_name ?? ""} required maxLength={45} /></label>
@@ -102,7 +103,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
             ))}
           </tbody>
         </table>
-        <small className="wide muted">취소·환불은 금액 앞에 - 를 붙여 적습니다(예: -50,000).{c ? "" : " 비워 둔 줄은 등록하지 않습니다."}</small>
+        <small className="wide muted">취소·환불은 금액 앞에 - 를 붙여 적습니다(예: -50,000).{c ? "" : " 비워 둔 항목은 등록하지 않습니다."}</small>
         <div className="wide actions">
           <button className="btn primary" type="submit">{c ? "수정" : "등록"}</button>
           <Link className="btn" href={listHref}>목록</Link>

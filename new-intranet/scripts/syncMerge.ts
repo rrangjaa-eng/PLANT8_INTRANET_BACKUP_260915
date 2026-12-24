@@ -345,7 +345,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   for (const table of stageTables) {
     const sc = await columnsOf(c, stage, table);
     const pk = sc.filter((x) => x.pk).map((x) => x.name);
-    if (!pk.length) throw new Error(`${table}: 기본 키가 없어 바뀐 줄을 가려낼 수 없습니다`);
+    if (!pk.length) throw new Error(`${table}: 비교할 번호가 없어 바뀐 건을 가려낼 수 없습니다`);
     if (!liveTables.has(table)) {
       await c.query(`CREATE TABLE ${t(live, table)} LIKE ${t(stage, table)}`);
       log(`${table}: 새 표를 만듦`);
@@ -468,7 +468,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
             "삭제안함",
             `${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND ${children}`,
             isProject
-              ? "예전 인트라넷에서는 지워졌지만 새 인트라넷에 페이먼트·법인카드·리저브 장부 기록이나 승인요청 뒤 견적 줄이 남아 있어 남김"
+              ? "예전 인트라넷에서는 지워졌지만 새 인트라넷에 페이먼트·법인카드·리저브 장부 기록이나 승인요청 뒤 견적 항목이 남아 있어 남김"
               : "예전 인트라넷에서는 지워졌지만 새 인트라넷 리저브 장부 계산서가 이 클라이언트를 가리켜 남김",
             `${B} x JOIN ${L} l ON ${on("l", "x")}`,
   );
@@ -479,8 +479,8 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
             "삭제안함",
             `${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND ${paired}`,
             p.table === PAIRED_ORDER[0]
-              ? "예전 인트라넷에서는 지워졌지만 새 인트라넷에 남는 페이먼트가 이 견적 줄을 가리켜 남김 (페이먼트가 없는 줄을 가리키지 않게)"
-              : "예전 인트라넷에서는 지워졌지만 이 페이먼트의 견적 줄 상태를 새 인트라넷 값으로 두어 남김 (결재와 줄 상태가 어긋나지 않게)",
+              ? "예전 인트라넷에서는 지워졌지만 새 인트라넷에 남는 페이먼트가 이 견적 항목을 가리켜 남김 (페이먼트가 없는 항목을 가리키지 않게)"
+              : "예전 인트라넷에서는 지워졌지만 이 페이먼트의 견적 항목 상태를 새 인트라넷 값으로 두어 남김 (결재와 항목 상태가 어긋나지 않게)",
             `${B} x JOIN ${L} l ON ${on("l", "x")}`,
   );
         // 남길 줄을 먼저 적어 두고 지운다: 견적 줄 규칙은 새 DB의 견적 줄 표를 다시 읽는데, MySQL은 지우는 표를 같은 문장 안에서 읽지 못한다
@@ -496,7 +496,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
               `DELETE z FROM ${kids.line} z JOIN ${B} x ON x.pro_num = z.pro_num JOIN ${L} l ON ${on("l", "x")}
                WHERE ${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND NOT EXISTS (SELECT 1 FROM ${KEEP} k WHERE k.u = -1 AND k.pk = ${pkText("x")})`,
   );
-            if (dropped) log(`fone_project: 예전 인트라넷에서 지운 프로젝트의 견적 줄 ${dropped}건을 함께 지움(승인요청 전)`);
+            if (dropped) log(`fone_project: 예전 인트라넷에서 지운 프로젝트의 견적 항목 ${dropped}건을 함께 지움(승인요청 전)`);
           }
         }
         res.deleted += await affected(
@@ -537,8 +537,8 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
                 c,
                 `INSERT INTO ${t(live, "app_sync_log")} (run_at, kind, tbl, pk, detail) SELECT ?, '양쪽수정', ?, LEFT(${pkText("b")}, 100), ? FROM ${join} WHERE ${takeable} AND ${h}`,
                 [runAt, p.table, p.table === PAIRED_ORDER[0]
-                  ? "줄 상태: 이 줄의 페이먼트 결재를 새 인트라넷 값으로 두어 줄 상태도 받지 않음 (결재와 줄 상태가 어긋나지 않게)"
-                  : `${u.name}: 이 페이먼트의 견적 줄 상태를 새 인트라넷 값으로 두어 결재도 받지 않음 (결재와 줄 상태가 어긋나지 않게)`],
+                  ? "항목 상태: 이 항목의 페이먼트 결재를 새 인트라넷 값으로 두어 항목 상태도 받지 않음 (결재와 항목 상태가 어긋나지 않게)"
+                  : `${u.name}: 이 페이먼트의 견적 항목 상태를 새 인트라넷 값으로 두어 결재도 받지 않음 (결재와 항목 상태가 어긋나지 않게)`],
   );
             await c.query(`INSERT INTO ${TK} (pk, u) SELECT ${pkText("b")}, ? FROM ${join} WHERE ${takeable} AND NOT (${h})`, [i]);
           }
@@ -569,7 +569,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
       out.codeDup = await noteCodeDup(c, live, stage, runAt);
     }
     if (opts.originKnown) out.duplicates = (await markDuplicates(c, live, stage, runAt)) + (await markSameLine(c, live, runAt));
-    else log("구버전(cafe24) 자료 기록을 확인하지 못해 이번 회차는 중복 의심 찾기와 지운 구버전 프로젝트 기억 정리를 건너뜀");
+    else log("cafe24 인트라넷 자료 기록을 확인하지 못해 이번 회차는 중복 의심 찾기와 지운 cafe24 인트라넷 프로젝트 기억 정리를 건너뜀");
     out.tidied = await tidyAfterMerge(c, live, log);
     const marked = await noteApprovalChanges(c, live, approvals, runAt);
     if (marked) log(`결재 상태가 예전 인트라넷에서 바뀐 ${marked}건을 결재 기록에 남김`);
@@ -727,7 +727,7 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
       if (Number(g.blocked)) {
         let reserve = 0;
         for (const r of RESERVE_PROJECT_REFS) reserve += await cnt(r.table, r.col, id);
-        await note("삭제안함", id, `새 인트라넷에서 지웠던 프로젝트지만 예전 인트라넷에 페이먼트 ${pays}건·법인카드 ${cards}건·견적 줄 ${lines}건${reserve ? `, 리저브 장부 기록 ${reserve}건` : ""}이 있어 남김: ${g.project_name ?? ""}`);
+        await note("삭제안함", id, `새 인트라넷에서 지웠던 프로젝트지만 예전 인트라넷에 페이먼트 ${pays}건·법인카드 ${cards}건·견적 항목 ${lines}건${reserve ? `, 리저브 장부 기록 ${reserve}건` : ""}이 있어 남김: ${g.project_name ?? ""}`);
         out.kept++;
         continue;
       }
@@ -848,7 +848,7 @@ async function markSameLine(c: PoolConnection, live: string, runAt: string): Pro
       `INSERT INTO ${t(live, "app_sync_log")} (run_at, kind, tbl, pk, detail)
        SELECT ?, '중복의심', 'QUOTATION_PAYMENT', ?, ? FROM DUAL
        WHERE NOT EXISTS (SELECT 1 FROM ${t(live, "app_sync_log")} g WHERE g.kind = '중복의심' AND g.tbl = 'QUOTATION_PAYMENT' AND g.pk = ?)`,
-      [runAt, String(m.num), `예전 인트라넷 페이먼트 ${hit}번과 같은 견적 줄을 가리킴: ${m.com_name ?? ""}`.slice(0, 500), String(m.num)],
+      [runAt, String(m.num), `예전 인트라넷 페이먼트 ${hit}번과 같은 견적 항목을 가리킴: ${m.com_name ?? ""}`.slice(0, 500), String(m.num)],
   );
   }
   return n;
@@ -911,7 +911,7 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
   // 페이먼트에 묶은 견적 줄 표를 방금 들어온 옛 칸(quo_num)에 맞춘다. 같은 트랜잭션이라 화면이 어긋난 표를 보는 틈이 없다
   if (have.has("app_payment_line") && have.has("QUOTATION_LINE")) {
     const k = await rebuildPaymentLines(c, live);
-    if (k) log(`정리: 페이먼트에 묶은 견적 줄 ${k}건 맞춤`);
+    if (k) log(`정리: 페이먼트에 묶은 견적 항목 ${k}건 맞춤`);
     n += k;
   }
   return n;

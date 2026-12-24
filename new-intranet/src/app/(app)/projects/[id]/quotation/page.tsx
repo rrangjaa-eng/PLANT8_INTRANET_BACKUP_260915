@@ -75,12 +75,12 @@ export default async function QuotationPage(props: {
                 <td className="n">{won(l.quo_expect)}</td><td className="wrap">{l.remark_text}</td><td className="print-drop">{lineStateOf(l, payOf.get(l.num) ?? null)}</td>
               </tr>
             ))}
-            {!lines.length && <tr><td colSpan={8} className="c muted">등록된 견적 줄이 없습니다.</td></tr>}
+            {!lines.length && <tr><td colSpan={8} className="c muted">등록된 견적 항목이 없습니다.</td></tr>}
           </tbody>
           <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n">{won(sum)}</td><td /><td className="print-drop" /></tr></tfoot>
         </table>
       </div>
-      <p className="muted noprint">줄 수정·삭제와 실행가 입력은 실행가·페이먼트 등록 화면에서 합니다.</p>
+      <p className="muted noprint">항목 수정·삭제와 실행가 입력은 실행가·페이먼트 등록 화면에서 합니다.</p>
     </>
   );
 }

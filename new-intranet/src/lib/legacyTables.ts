@@ -17,11 +17,11 @@ export const isLegacyTable = (name: string) => !isAppTable(name) && !LEGACY_SKIP
 /** 화면에 보일 옛 표 이름. 없는 표는 표 이름 그대로 보인다 */
 export const LEGACY_LABEL: Record<string, string> = {
   fone_project: "프로젝트",
-  QUOTATION_LINE: "견적 줄",
+  QUOTATION_LINE: "견적 항목",
   QUOTATION_PAYMENT: "페이먼트",
   CARD_USED: "법인카드 사용",
   fone_member: "직원",
-  fone_partners: "협력업체",
+  fone_partners: "업체",
   fone_client: "클라이언트",
   fone_card: "법인카드",
   fone_team: "팀",
@@ -54,8 +54,8 @@ export const legacyColLabel = (table: string, col: string) => {
 
 /** 전환 대조표에서 합계를 내는 돈 칸과 화면 이름. 페이먼트 금액은 글자 칸("1,650,000")이라 money.sqlMoney 로 읽는다 */
 export const LEGACY_MONEY: Record<string, { col: string; label: string }[]> = {
-  fone_project: [{ col: "project_quotation", label: "견적가" }, { col: "invoice_price", label: "계산서 합계" }],
-  QUOTATION_LINE: [{ col: "quo_expect", label: "견적 금액" }, { col: "quo_execute", label: "실행가" }],
+  fone_project: [{ col: "project_quotation", label: "사전견적" }, { col: "invoice_price", label: "계산서 합계" }],
+  QUOTATION_LINE: [{ col: "quo_expect", label: "견적가" }, { col: "quo_execute", label: "실행가" }],
   QUOTATION_PAYMENT: [{ col: "pay_money", label: "지급 금액" }],
   CARD_USED: [{ col: "used_money", label: "사용 금액" }],
 };

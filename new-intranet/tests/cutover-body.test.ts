@@ -123,7 +123,7 @@ describe("전환 본체", () => {
     expect(cut.snapshot_at).toBeTruthy();
     expect(JSON.parse(cut.report ?? "null")).toBeTruthy();
     const audit = await one<{ title: string; detail: string }>("SELECT title, detail FROM app_audit_log WHERE actor_id = 'system' ORDER BY id DESC LIMIT 1");
-    expect(audit?.title).toBe("전환 실행: 이 줄보다 앞선 기록은 시험 기간의 것");
+    expect(audit?.title).toBe("전환 실행: 이 기록보다 앞선 기록은 시험 기간의 것");
     expect(JSON.parse(audit!.detail).note).toBe(msg);
   });
 
@@ -131,14 +131,14 @@ describe("전환 본체", () => {
     if (!up) return ctx.skip();
     const called: string[] = [];
     await expect(cutoverBody({ database: LIVE, ref: REF, names }, {
-      cafe24: async () => (called.push("cafe24"), { state: "ok", mismatch: "구버전 자료 확인 불일치: 페이먼트 기대 3 실제 2" }),
+      cafe24: async () => (called.push("cafe24"), { state: "ok", mismatch: "cafe24 인트라넷 자료 확인 불일치: 페이먼트 기대 3 실제 2" }),
       recordImported: async () => void called.push("recordImported"),
-    })).rejects.toThrow(/구버전 자료 확인 불일치/);
+    })).rejects.toThrow(/cafe24 인트라넷 자료 확인 불일치/);
     expect(called).toEqual(["cafe24"]);
     await expect(cutoverBody({ database: LIVE, ref: REF, names }, {
       cafe24: async () => ({ state: "none" }),
       recordImported: async () => void called.push("recordImported"),
-    })).rejects.toThrow(/구버전\(2025·2026\) 자료를 넣지 못했습니다/);
+    })).rejects.toThrow(/cafe24 인트라넷\(2025·2026\) 자료를 넣지 못했습니다/);
     expect(called).toEqual(["cafe24"]);
   });
 });

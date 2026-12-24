@@ -65,7 +65,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
     <ActionForm action={saveProject} className="panel form-grid">
       <input type="hidden" name="pro_num" value={p?.pro_num ?? ""} />
       {p ? <input type="hidden" name="_ver" value={verOf(p, PROJECT_VER)} /> : <Once />}
-      {!can && <p className="wide flash error">관리팀·대표 승인이 끝난 프로젝트입니다. 내용은 경영관리만 고칠 수 있습니다.</p>}
+      {!can && <p className="wide flash error">관리팀·대표 승인이 끝난 프로젝트입니다. 내용은 관리팀·대표만 고칠 수 있습니다.</p>}
       <fieldset disabled={!can} className="wide fields">
         <label>클라이언트 *
           <select name="client" defaultValue={clientGone ? "" : p?.client ?? ""} required>
@@ -86,7 +86,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         ) : (
           <label>담당 팀
             <input value={myTeam} readOnly disabled />
-            <small className="muted">{p ? "팀은 경영관리만 바꿀 수 있습니다." : "내 팀으로 등록됩니다."}</small>
+            <small className="muted">{p ? "팀은 관리팀·대표만 바꿀 수 있습니다." : "내 팀으로 등록됩니다."}</small>
           </label>
         )}
         <label>공개 범위
@@ -105,7 +105,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <label>행사 종료일<DateInput name="end_date" defaultValue={end} {...DATE_RANGE} /></label>
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
-        <label>사전견적 금액<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
+        <label>사전견적<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
         <label>PO 여부
           <select name="po_gbn" defaultValue={yes(p?.po_gbn) ? "Y" : "N"}>
             <option value="N">없음</option>
@@ -116,15 +116,15 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <label className="wide">설명<textarea name="description" defaultValue={p?.description ?? ""} rows={4} maxLength={5000} /></label>
         {mgmt && (
           <fieldset className="wide">
-            <legend>계산서 발행 (경영관리만)</legend>
+            <legend>계산서 발행 (관리팀·대표만)</legend>
             {inv?.broken ? <p className="flash error">저장된 계산서 값을 읽을 수 없습니다: 「{inv.raw.slice(0, 200)}」. 아래 칸에 다시 적어 저장해 주세요(저장하면 이 값은 아래 칸 내용으로 바뀝니다).</p> : null}
-            {inv?.fromTotal ? <p className="muted">예전 인트라넷에 줄 없이 합계만 저장된 계산서라 발행일 없는 한 줄로 보였습니다. 발행일을 골라 저장하면 그 줄로 바뀝니다.</p> : null}
+            {inv?.fromTotal ? <p className="muted">예전 인트라넷에 항목 없이 합계만 저장된 계산서라 발행일이 없는 항목 하나로 보여 줍니다. 발행일을 골라 저장하면 그 항목으로 바뀝니다.</p> : null}
             <InvoiceRows rows={invoices} advance={advance} />
             {p && (
               <div className="inline carry-line">
                 <span>계산서 합계 <b>{won(invoiceTotal)}</b></span>
                 <span>견적금액 <b>{won(sums.expect)}</b></span>
-                <span>{sums.expect <= 0 ? "견적 줄 없음" : gap.left > 0 ? <>미발행 <b>{won(gap.left)}</b></> : "발행 완료"}</span>
+                <span>{sums.expect <= 0 ? "견적 항목 없음" : gap.left > 0 ? <>미발행 잔액 <b>{won(gap.left)}</b></> : "발행 완료"}</span>
                 {sums.expect > 0 ? <small className="muted">{projYear ? `${projYear}년 말까지 발행한 계산서 기준(이월 후보와 같음)` : "발행한 계산서 전체 기준"}</small> : null}
                 {carriedTo ? <span className="chip info">{carriedTo}년으로 이월됨</span> : null}
                 {isAdminTeam(me) && carriedTo ? (

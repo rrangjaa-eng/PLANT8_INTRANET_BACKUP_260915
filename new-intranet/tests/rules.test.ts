@@ -229,7 +229,7 @@ describe("지급요청", () => {
     expect(noLeaderText(" 기획2팀 ", "request")).toContain("「기획2팀」에 팀장이 없어 승인요청할 수 없습니다");
     for (const t of [null, "", "  "]) {
       expect(noLeaderText(t, "stuck")).toContain("결재할 팀에");
-      expect(noLeaderText(t, "stuck")).not.toContain("작성자");
+      expect(noLeaderText(t, "stuck")).not.toMatch(/작성자|등록자/);
     }
     expect(noLeaderText(null, "stuck", "결재할 팀")).toContain("「결재할 팀」 칸의 팀에 지금 팀장이 없어");
   });

@@ -87,7 +87,7 @@ function where(f: CardFilter, me: Member) {
     if (from) (w.push(`${col} >= ?`), p.push(dotOf(from)));
     if (to) (w.push(`${col} <= ?`), p.push(dotOf(to)));
   }
-  // 년도 칸: 사용일의 해. 날짜 기준을 「등록일」로 두어도 년도는 사용일로 본다
+  // 연도 칸: 사용일의 해. 날짜 기준을 「등록일」로 두어도 연도는 사용일로 본다
   if (f.year && /^\d{4}$/.test(f.year)) (w.push(`${yearOfDateSql("A.used_date")} = ?`), p.push(Number(f.year)));
   // 팀은 권한과 같은 식으로 견준다(「 기획1팀」·옛 「경영관리」로 적힌 내역도 고른 팀으로 나온다). 고르는 목록도 같은 식
   if (f.team) {
@@ -192,10 +192,10 @@ async function lockCardProjects<T extends CardOwnerRow & { event_num: number | n
   for (const n of [...new Set(nums.map(Number).filter((x) => x > 0))].sort((a, b) => a - b)) {
     const p = await one<CardProject>(`SELECT ${CARD_PROJECT_COLS} FROM fone_project WHERE pro_num = ? FOR UPDATE`, [n], conn);
     // 새로 붙이거나 옮겨 갈 행사가 그사이 지워졌으면 없는 행사에 카드·견적 줄이 생기지 않게 멈춘다
-    if (!p && n === Number(opt.target)) throw new FormError("그사이 행사가 삭제되었습니다. 화면을 새로 불러와 다른 행사를 골라 주세요.");
+    if (!p && n === Number(opt.target)) throw new FormError("그사이 프로젝트가 삭제되었습니다. 화면을 새로 불러와 다른 프로젝트를 골라 주세요.");
     // 지워진 프로젝트에 남은 옛 카드 사용은 그대로 고치고 지울 수 있게 둔다
     if (p && projectLocked(p))
-      throw new FormError("그사이 관리팀·대표 승인이 난 행사라 법인카드 사용을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+      throw new FormError("그사이 관리팀·대표 승인이 난 프로젝트라 법인카드 사용을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
     found.set(n, p);
   }
   if (!opt.owner) return undefined;
@@ -319,7 +319,7 @@ export async function cardTeamOptions(me: Member): Promise<string[]> {
   return list.map((r) => r.t ?? "").filter(Boolean).sort((a, b) => a.localeCompare(b, "ko"));
 }
 
-/** 검색의 「년도」 목록: 내가 볼 수 있는 사용 내역에 사용일이 있는 해와 올해. 지금 고른 해(picked)는 없어도 넣는다 */
+/** 검색의 「연도」 목록: 내가 볼 수 있는 사용 내역에 사용일이 있는 해와 올해. 지금 고른 해(picked)는 없어도 넣는다 */
 export async function cardYearOptions(me: Member, thisYear: number, picked?: string): Promise<string[]> {
   const w = where({}, me);
   const list = await rows<{ y: number | string | null }>(

@@ -58,7 +58,7 @@ const warn = (m: string) => logWarn("sync", m);
 // 구버전(cafe24) 자료 파일이 버킷에 없으면 화면 기록에도 드러낸다(작업 기록에만 남으면 빠진 줄 모름)
 // 넣을 때 확인표가 어긋났으면 고칠 때까지 회차마다 드러낸다
 const cafe24Note = (r: Cafe24Result) =>
-  r.state === "none" ? " · 구버전 자료 파일이 버킷에 없어 확인 못 함(deploy/upload-cafe24.sh)" : r.mismatch ? ` · ${r.mismatch}` : "";
+  r.state === "none" ? " · cafe24 인트라넷 자료 파일이 버킷에 없어 확인 못 함(deploy/upload-cafe24.sh)" : r.mismatch ? ` · ${r.mismatch}` : "";
 
 let tokenCache: { v: string; exp: number } | undefined;
 async function token() {
@@ -281,7 +281,7 @@ async function prepareDump(bucket: string, dump: string, from: string, to: strin
   try {
     sql = safeDump(zlib.gunzipSync(Buffer.from(await r.arrayBuffer())).toString("latin1"), from, to);
   } catch (e) {
-    if (e instanceof DumpRejected) throw new Error(`예전 서버 자료(${dump})에 받지 않는 내용이 있어 이번 회차는 아무것도 가져오지 않았습니다: ${e.message}`);
+    if (e instanceof DumpRejected) throw new Error(`예전 인트라넷 자료(${dump})에 받지 않는 내용이 있어 이번 회차는 아무것도 가져오지 않았습니다: ${e.message}`);
     throw e;
   }
   const staged = `sync/staged/${to}.sql.gz`;
@@ -409,7 +409,7 @@ export async function carryPartnerAccounts() {
     c.release();
   }
   log(
-    `업체 계좌: 이 시스템에서 고친 값은 그대로 둠(예전 칸도 맞춘 곳 ${kept}), 고치지 않은 ${fresh}곳은 예전 인트라넷 값을 따름, 번호는 같고 업체 이름이 달라 붙이지 않은 ${other}곳, 사라진 업체 ${gone}곳 치움`,
+    `업체 계좌: 새 인트라넷에서 고친 값은 그대로 둠(예전 칸도 맞춘 곳 ${kept}), 고치지 않은 ${fresh}곳은 예전 인트라넷 값을 따름, 번호는 같고 업체 이름이 달라 붙이지 않은 ${other}곳, 사라진 업체 ${gone}곳 치움`,
   );
 }
 
@@ -472,12 +472,12 @@ async function fullReplace(
   // 바꾸기 전 검사는 읽기만 한다. 운영 표에 처음 쓰는 일은 아래 백업 뒤다.
   // 구버전(2025·2026) 자료 파일이 없으면 그 자료가 빠진 채 '끝남'이 되므로, 아무것도 바꾸기 전에 멈춘다
   const cafe24 = await readObject(a.bucket, CAFE24_OBJECT);
-  if (cafe24 === null) throw new Error(`구버전(2025·2026) 자료 파일(gs://${a.bucket}/${CAFE24_OBJECT})이 없어 전환을 시작하지 않았습니다`);
+  if (cafe24 === null) throw new Error(`cafe24 인트라넷(2025·2026) 자료 파일(gs://${a.bucket}/${CAFE24_OBJECT})이 없어 전환을 시작하지 않았습니다`);
   checkCafe24(cafe24); // 다른 파일이면 운영 표를 바꾸기 전에 멈춘다
   // 구버전 자료의 번호 기록이 있어야 아래에서 새 인트라넷 자료와 가려 지운다. 기록은 회차 첫머리(work)가 적는다.
   // 멈춘 전환을 다시 하는 때는 앞 회차가 이미 비웠을 수 있다(구버전 페이먼트 기록은 파일 번호로 옮겨 둔 채라 그대로 이어진다)
   if (!a.resuming && !(await cafe24Recorded()))
-    throw new Error("구버전(2025·2026) 자료의 번호 기록이 없어 전환을 시작하지 않았습니다. 자동 가져오기 기록에서 구버전 자료 오류를 먼저 확인해 주세요");
+    throw new Error("cafe24 인트라넷(2025·2026) 자료의 번호 기록이 없어 전환을 시작하지 않았습니다. 자동 가져오기 기록에서 cafe24 인트라넷 자료 오류를 먼저 확인해 주세요");
   // 덤프를 먼저 따로 받아 원본 지문과 견준다. 다르면 운영 DB에는 손대지 않고 멈춘다
   log(`먼저 따로 받아 확인: gs://${a.bucket}/${a.files.dump}`);
   if ((await stageDump(a.project, a.instance, a.bucket, a.files.dump, a.database, a.names.stage)) === "busy")
@@ -564,7 +564,7 @@ export async function cutoverBody(
   // 구버전 자료를 다시 넣는다(번호 기록을 새로 하고, 구버전 페이먼트에 붙은 기록을 새 번호로 옮긴다)
   // 전환 뒤 자료는 마지막 모습이라 확인표가 어긋나면 끝남으로 치지 않는다(다시 예약하면 처음부터 다시 넣고 다시 확인한다)
   const c24 = await steps.cafe24();
-  if (c24.state !== "ok") throw new Error("구버전(2025·2026) 자료를 넣지 못했습니다");
+  if (c24.state !== "ok") throw new Error("cafe24 인트라넷(2025·2026) 자료를 넣지 못했습니다");
   if (c24.mismatch) throw new Error(c24.mismatch);
   // 새 인트라넷에서 지웠던 예전·구버전 프로젝트를 다시 지우고, 번호가 겹치거나 없는 프로젝트(2027년 번호부터)에 새 번호를 붙인다.
   // 가져오기 기록을 비운 뒤에 해야 「예전 번호 → 새 번호」 기록이 남는다. 구버전 자료를 넣은 뒤에 해야 지웠던 구버전 프로젝트도 다시 지운다
@@ -586,7 +586,7 @@ export async function cutoverBody(
   log(`없어진 비용 분류의 사용 중지 표시 치움: ${(gone as { affectedRows: number }).affectedRows}건`);
   // 페이먼트에 묶은 견적 줄 표를 옛 칸에서 다시 만들고(위에서 비웠고 줄 번호 모양도 막 맞췄다), 전환 뒤 중복·연결 장치를 건다
   const relinked = await rebuildPaymentLines(pool());
-  log(`페이먼트에 묶은 견적 줄: ${relinked}건 다시 만듦`);
+  log(`페이먼트에 묶은 견적 항목: ${relinked}건 다시 만듦`);
   const guard = await ensureCutoverConstraints(pool());
   if (guard.cleaned.length) log(`가리키는 곳이 없어진 기록 정리: ${guard.cleaned.join(", ")}`);
   log(`전환 뒤 장치 걸음: ${guard.added.length}개${guard.problems.length ? ` · 확인 필요 ${guard.problems.length}건` : ""}`);
@@ -594,7 +594,7 @@ export async function cutoverBody(
   // 비교 기준은 처음 시도 때 적은 지문(app_cutover_pass)이라, 여기서 비운 뒤 멈춰도 다시 할 때 바뀐 비밀번호를 놓치지 않는다(코덱스 검토 12-17)
   const [wiped] = await pool().query("UPDATE fone_member m JOIN app_member_auth a ON a.neo_id = m.neo_id SET m.neo_pass = '' WHERE m.neo_pass <> ''");
   log(`옛 비밀번호 칸 비움: ${(wiped as { affectedRows: number }).affectedRows}명`);
-  const msg = `${dumpWhen(a.ref)} 시점의 예전 인트라넷 자료(지문 일치)와 구버전 자료만 남겼습니다. 시스템 설정·비밀번호·변경 기록·업체 계좌는 그대로 두었습니다.${
+  const msg = `${dumpWhen(a.ref)} 시점의 예전 인트라넷 자료(지문 일치)와 cafe24 인트라넷 자료만 남겼습니다. 시스템 설정·비밀번호·변경 기록·업체 계좌는 그대로 두었습니다.${
     settled.dropped || settled.kept ? ` 새 인트라넷에서 지웠던 프로젝트 ${settled.dropped}건은 다시 지웠습니다${settled.kept ? `(딸린 자료가 있어 남긴 것 ${settled.kept}건)` : ""}.` : ""
   }${settled.renumbered ? ` 번호가 겹치거나 없던 프로젝트 ${settled.renumbered}건에 새 번호를 붙였습니다(가져오기 기록의 「번호부여」).` : ""} ` +
     `이제 예전 인트라넷 자료는 가져오지 않고, ${AFTER_CUTOVER_DAYS}일 동안 예전 인트라넷에 입력이 들어오는지만 살핍니다.` +
@@ -613,7 +613,7 @@ export async function cutoverBody(
   // 변경 기록은 남기므로, 어디까지가 시험 기간의 기록인지 한 줄 적어 둔다
   await pool().query(
     "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?, 'system', '시스템', 'setting', '수정', NULL, NULL, ?, ?)",
-    [kst(new Date()), "전환 실행: 이 줄보다 앞선 기록은 시험 기간의 것", JSON.stringify({ note: msg })],
+    [kst(new Date()), "전환 실행: 이 기록보다 앞선 기록은 시험 기간의 것", JSON.stringify({ note: msg })],
   );
   log(`끝: ${msg}`);
   return msg;
@@ -756,7 +756,7 @@ export async function work(project: string, bucket: string, instance: string, da
         await clearPasswordNotes().catch((x) => log(`비밀번호 기준을 비우지 못함: ${x instanceof Error ? x.message : x}`)); // 같은 까닭(sql/023)
       }
       const where = replaced
-        ? "자료를 바꾸기 시작한 뒤에 멈췄습니다. 시험으로 입력한 자료가 일부 또는 전부 지워졌고 구버전 자료가 아직 안 들어갔을 수 있습니다. 입력하지 말고 다시 예약해 주세요. 처음부터 다시 합니다(직전 백업 있음)."
+        ? "자료를 바꾸기 시작한 뒤에 멈췄습니다. 시험으로 입력한 자료가 일부 또는 전부 지워졌고 cafe24 인트라넷 자료가 아직 안 들어갔을 수 있습니다. 입력하지 말고 다시 예약해 주세요. 처음부터 다시 합니다(직전 백업 있음)."
         : "아무것도 바뀌지 않았습니다. 다시 예약할 수 있습니다.";
       await finishCutover(false, `전환하지 못했습니다. ${where}\n${m.slice(0, 600)}`, replaced);
       throw e;
@@ -790,7 +790,7 @@ export async function work(project: string, bucket: string, instance: string, da
     if (!want || have !== want) {
       const lastDump = d.all.get(last)?.dump;
       if (!want || !lastDump) {
-        const m = `견줄 기준(지난번 반영한 예전 인트라넷 자료${last ? ` ${last}` : ""})이 ${have ? "덤프와 다르고" : "없고"} 버킷에도 남아 있지 않아 멈춥니다. 기준 없이 견주면 이 시스템에서 고친 값을 예전 값으로 덮습니다. 개발 담당에게 알려 주세요.`;
+        const m = `견줄 기준(지난번 반영한 예전 인트라넷 자료${last ? ` ${last}` : ""})이 ${have ? "덤프와 다르고" : "없고"} 버킷에도 남아 있지 않아 멈춥니다. 기준 없이 견주면 새 인트라넷에서 고친 값을 예전 값으로 덮습니다. 개발 담당에게 알려 주세요.`;
         await writeObject(bucket, "state/last-error.txt", m);
         throw new Error(m);
       }
@@ -842,7 +842,7 @@ export async function work(project: string, bucket: string, instance: string, da
       `예전 인트라넷에서 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}` +
         (r.conflicts ? `, 확인 필요 ${r.conflicts}` : "") + (r.duplicates ? `, 중복 의심 ${r.duplicates}` : "") +
         (r.tidied ? `, 딸린 기록 정리 ${r.tidied}` : "") + (r.codeDup ? `, 번호 겹침·없음 ${r.codeDup}` : "") +
-        (r.differing || r.missing ? ` · 이 시스템에서 고쳐 예전과 다른 줄 ${r.differing}, 지운 줄 ${r.missing}` : " · 예전 인트라넷과 같은 내용"),
+        (r.differing || r.missing ? ` · 새 인트라넷에서 고쳐 예전과 다른 줄 ${r.differing}, 지운 줄 ${r.missing}` : " · 예전 인트라넷과 같은 내용"),
     );
     log(
       `반영: 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}, 비밀번호 ${r.passwordChanged.length}명, 잠근 시간 ${r.lockedSec}초` +

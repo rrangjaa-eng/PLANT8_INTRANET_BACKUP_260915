@@ -18,7 +18,7 @@ export function rememberList(pathname: string, query: string) {
 }
 
 /**
- * 「목록」 단추: 방금 보던 목록의 년도·검색·쪽으로 돌아간다 (예전에는 늘 올해 1쪽으로 갔다).
+ * 「목록」 단추: 방금 보던 목록의 연도·검색·쪽으로 돌아간다 (예전에는 늘 올해 1쪽으로 갔다).
  * 기억해 둔 주소가 없으면(주소를 바로 열었을 때) 조건 없는 목록으로 간다.
  */
 export function ListLink({ base, className, children }: { base: string; className?: string; children: React.ReactNode }) {

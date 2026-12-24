@@ -45,7 +45,7 @@ describe("비켜 가기 금지", () => {
   });
   it("「팀장 없음」 안내는 rules.ts noLeaderText 한 벌로만 쓴다", () => {
     // 팀을 짐작해 「작성자 팀」·「담당 팀(…)에 …팀장이 없어」라고 손으로 적지 않는다
-    expect(hits(/작성자 팀에|팀장이 없어 (승인요청할 수 없|팀장 (승인|결재)에서 멈춰)/, ["src/lib/rules.ts"])).toEqual([]);
+    expect(hits(/(작성자|등록자) 팀에|팀장이 없어 (승인요청할 수 없|팀장 (승인|결재)에서 멈춰)/, ["src/lib/rules.ts"])).toEqual([]);
   });
   it("반려 이름표는 rules.ts(PAYMENT_ACTION_LABEL·rejectLabel) 한 곳, 페이먼트 표 칸은 PayCells 로만 그린다", () => {
     expect(hits(/\} 반려`|["'](팀장|관리팀|대표) 반려["']/, ["src/lib/rules.ts"])).toEqual([]);

@@ -48,7 +48,7 @@ export const EDGE_SPACE = "\\t\\n\\x{0B}\\f\\r\\p{Z}\\x{FEFF}";
 export const nameKey = (v: string | null | undefined) => teamName(v).toLowerCase();
 export const sameName = (a: string | null | undefined, b: string | null | undefined) => nameKey(a) === nameKey(b);
 
-/** 아이디(작성자·등록자·결재자 칸과 로그인 아이디)가 같은 사람인가: 이름과 같은 규칙(SQL 판 roleSql.idIsSql·sameIdSql) */
+/** 아이디(등록자·등록자·결재자 칸과 로그인 아이디)가 같은 사람인가: 이름과 같은 규칙(SQL 판 roleSql.idIsSql·sameIdSql) */
 export const sameId = sameName;
 
 /** 공통 프로젝트 칸(common_project)의 「공통」 값과, 그 판단 하나 (SQL 판 roleSql.commonSql) */
@@ -143,8 +143,8 @@ export function canSeeProject(m: Member, p: { subteam: string | null; common_pro
 }
 
 /**
- * 페이먼트의 팀장 결재를 할 팀: 작성자가 그 프로젝트를 볼 수 있으면 작성자가 지금 속한 팀,
- * 작성자 계정이 없거나 다른 팀으로 옮겨 그 프로젝트를 볼 수 없으면 프로젝트 담당 팀 (2026-12-17 결정).
+ * 페이먼트의 팀장 결재를 할 팀: 등록자가 그 프로젝트를 볼 수 있으면 등록자가 지금 속한 팀,
+ * 등록자 계정이 없거나 다른 팀으로 옮겨 그 프로젝트를 볼 수 없으면 프로젝트 담당 팀 (2026-12-17 결정).
  * repo/payments.ts LEADER_NOW_SQL 과 같은 규칙이다.
  */
 export function approverSubteam(writer: Member | undefined, p: { subteam: string | null; common_project: string | null }) {

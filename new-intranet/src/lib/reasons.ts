@@ -6,7 +6,7 @@
 import { josa } from "./josa";
 export const REASON_ETC = "기타(직접 입력)";
 
-export const DEFAULT_PAY_DATE_REASONS = ["거래처 요청", "계약서에 정한 지급일", "선금·착수금", "행사 전에 지급 필요", "세금계산서 발행일 기준"];
+export const DEFAULT_PAY_DATE_REASONS = ["업체 요청", "계약서에 정한 지급일", "선금·착수금", "행사 전에 지급 필요", "세금계산서 발행일 기준"];
 export const DEFAULT_REJECT_REASONS = ["금액이 견적·계약과 다름", "증빙(세금계산서·견적서) 누락", "계좌 정보 확인 필요", "세부사항 보완 필요", "중복 요청"];
 
 /** 고른 값과 직접 적은 글 → 저장할 사유. 고르지 않았거나 기타인데 글이 없으면 "" */

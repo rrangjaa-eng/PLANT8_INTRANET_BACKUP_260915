@@ -70,7 +70,7 @@ export type PayNote = { label: string; text: string };
 export function payNotes(o: { changed: boolean; refill: boolean; sumExec: number | null; pay: number; expectedPay: number; gap: number }): PayNote[] {
   const out: PayNote[] = [];
   if (o.changed && !o.refill && o.sumExec !== null)
-    out.push({ label: "실행가 바뀜", text: `저장한 뒤 줄 실행가가 바뀌었습니다(지금 합계 ${won(o.sumExec)}). 지급 금액은 바뀌기 전에 저장한 금액입니다.` });
+    out.push({ label: "실행가 바뀜", text: `저장한 뒤 항목 실행가가 바뀌었습니다(지금 합계 ${won(o.sumExec)}). 지급 금액은 바뀌기 전에 저장한 금액입니다.` });
   if (o.gap !== 0) out.push({ label: "실행가와 다름", text: `지급 금액 ${won(o.pay)} · 실행가 기준 ${won(o.expectedPay)} · 차액 ${signedAmount(o.gap)}` });
   return out;
 }

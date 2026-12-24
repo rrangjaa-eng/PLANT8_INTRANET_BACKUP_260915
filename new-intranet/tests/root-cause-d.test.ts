@@ -125,9 +125,9 @@ describe("프로젝트 삭제: 화면 단추와 서버가 같은 함수", () => 
   });
   it("페이먼트·법카가 남으면 못 지우고, 승인요청 뒤에는 줄부터", () => {
     expect(projectDeleteBlock(admin, flags("NNNN"), { ...none, payments: 1 })).toMatch(/페이먼트 1건/);
-    expect(projectDeleteBlock(admin, flags("NNNN"), { ...none, cards: 2 })).toMatch(/법카 2건/);
+    expect(projectDeleteBlock(admin, flags("NNNN"), { ...none, cards: 2 })).toMatch(/법인카드 사용 2건/);
     expect(projectDeleteBlock(admin, flags("NNNN"), { ...none, reserve: 1 })).toMatch(/리저브 장부/);
-    expect(projectDeleteBlock(admin, flags("YNYY"), { ...none, lines: 3 })).toMatch(/견적 줄 3건/);
+    expect(projectDeleteBlock(admin, flags("YNYY"), { ...none, lines: 3 })).toMatch(/견적 항목 3건/);
     expect(projectDeleteBlock(staff, flags("NNNN"), { ...none, lines: 3 })).toBeNull();
   });
   it("승인요청 여부", () => {

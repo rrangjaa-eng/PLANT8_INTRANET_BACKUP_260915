@@ -5,7 +5,7 @@
  * - 이월된 프로젝트는 이월된 해의 목록·합계에 나온다. 번호와 행사일은 그대로다.
  * - 이월된 프로젝트에서 이월된 해보다 앞서 발행한 계산서는 선수금이다.
  * - 비용 쪽 날짜는 시스템이 관리하지 않는다(선급비용은 회계프로그램에서 처리).
- * - 회계 원장 매출은 계산서 발행일 기준. 대조표의 시스템 매출은 계산서 합계, 시스템 비용은 실행가.
+ * - 회계 원장 매출은 계산서 발행일 기준. 대조표의 인트라넷 매출은 계산서 합계, 인트라넷 비용은 실행가.
  */
 
 /** 이월을 쓰기 시작하는 해: 이 해의 프로젝트부터 다음 해로 넘길 수 있다 */
@@ -100,7 +100,7 @@ export type LedgerCalc = {
   own: boolean;
   sysSales: number;
   sysCost: number;
-  /** 회계 원장 − 시스템. 회계 원장 칸이 비어 있으면 null */
+  /** 회계 원장 − 인트라넷. 회계 원장 칸이 비어 있으면 null */
   salesDiff: number | null;
   costDiff: number | null;
   /** 매출 차이가 나는 이유 (계산서 발행일로 자동) */
@@ -111,13 +111,17 @@ const dot = (d: string) => d.replace(/[-/]/g, ".");
 const listOf = (items: Invoice[]) => items.map((i) => `${i.date ? dot(i.date) + " " : ""}${i.amount.toLocaleString("ko-KR")}`).join(" · ");
 const sum = (items: Invoice[]) => items.reduce((s, i) => s + i.amount, 0);
 
+/** 대조표 차이 이유 가운데 관리팀이 꼭 봐야 하는 둘 (화면이 경고 색으로 보인다). 이름은 여기 한 곳 */
+export const REASON_UNEXPLAINED = "원인 미확인 차이";
+export const REASON_ADVANCE_MISSING = "이월 전 발행(선수금) 미반영";
+
 /**
  * 대조표 한 줄. year: 대조표의 해, projYear: 프로젝트가 속한 해(이월됐으면 이월된 해), eventYear: 행사한 해.
  * 매출 차이의 이유:
  *   그 해 프로젝트   — 앞선 해에 발행한 계산서 = 「작년 선발행」(이월된 프로젝트면 선수금이라 차이가 아니다), 뒤 해 발행 = 「다음 해 발행」
  *   다른 해 프로젝트 — 그 해에 발행한 계산서 = 「작년 행사, 올해 발행」 또는 「내년 행사, 올해 선발행」(이월해서 넘긴 것이면 「이월한 프로젝트, 올해 발행(선수금)」)
  *   이월된 프로젝트 — 회계 원장에 선수금(이월 전 발행분)이 빠져 있으면 「이월 전 발행(선수금) 미반영」
- *   그래도 남는 금액 — 「설명 안 된 차이」
+ *   그래도 남는 금액 — 「원인 미확인 차이」
  * 합계 차이가 0이어도 발행 연도별로 따져 맞지 않으면(우연히 상쇄된 경우) 이유를 보여 준다.
  */
 export function ledgerCalc(o: {
@@ -131,7 +135,7 @@ export function ledgerCalc(o: {
   cost: number | null;
 }): LedgerCalc {
   const own = o.projYear === o.year;
-  // 시스템 매출 = 계산서 줄 금액의 합 (invoices.invoiceTotalOf 와 같은 숫자. 줄이 원본)
+  // 인트라넷 매출 = 계산서 항목 금액의 합 (invoices.invoiceTotalOf 와 같은 숫자. 줄이 원본)
   const sysSales = own ? sum(toInvoices(o.invoices)) : 0;
   const sysCost = own ? o.execute : 0;
   const salesDiff = o.sales === null ? null : o.sales - sysSales;
@@ -161,14 +165,14 @@ export function ledgerCalc(o: {
     let rest = o.sales - expected;
     // 이월된 프로젝트: 회계 원장에 올해 발행분만 있고 선수금이 빠진 경우
     if (own && o.carried && before.length && rest === -sum(before)) {
-      reasons.push({ label: "이월 전 발행(선수금) 미반영", detail: listOf(before) });
+      reasons.push({ label: REASON_ADVANCE_MISSING, detail: listOf(before) });
       rest = 0;
     }
     // 합계도 같고 발행 연도별로도 맞으면 적을 이유가 없다
     if (!salesDiff && !rest) reasons.length = 0;
     if (rest) {
       if (undated.length) reasons.push({ label: "발행일 없음", detail: listOf(undated) });
-      reasons.push({ label: "설명 안 된 차이", detail: signedAmount(rest) });
+      reasons.push({ label: REASON_UNEXPLAINED, detail: signedAmount(rest) });
     }
   }
   return { own, sysSales, sysCost, salesDiff, costDiff, reasons };

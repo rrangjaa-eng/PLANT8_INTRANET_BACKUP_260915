@@ -210,7 +210,7 @@ async function afterTables(conn: Queryable, log: (m: string) => void) {
     rowsOf(await q(conn, "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?", [t])).length > 0;
   if (!(await has("QUOTATION_PAYMENT")) || !(await has("QUOTATION_LINE"))) return;
   const fixed = await rebuildPaymentLines(conn);
-  if (fixed) log(`페이먼트에 묶은 견적 줄 맞춤: ${fixed}건`);
+  if (fixed) log(`페이먼트에 묶은 견적 항목 맞춤: ${fixed}건`);
   const done = (await has("app_cutover")) && rowsOf(await q(conn, "SELECT 1 FROM app_cutover WHERE status = 'done'")).length > 0;
   if (!done) return;
   const r = await ensureCutoverConstraints(conn);

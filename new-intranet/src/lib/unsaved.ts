@@ -6,7 +6,7 @@
  * 저장 전 값은 두 가지다.
  *   - 사람이 칸을 고침: InputGuard 가 세는 「적던 폼」(떠날까요 물음과 같은 것)
  *   - 서버가 새 값으로 다시 채워 보낸 화면: 페이지가 <UnsavedPage when> 를 둔다(holdPage)
- *     (예: 페이먼트 줄 실행가·업체가 바뀌어 금액·받을 곳을 다시 채움)
+ *     (예: 페이먼트 줄 실행가·업체가 바뀌어 금액·입금 계좌를 다시 채움)
  * InputGuard 가 둘을 합쳐 <html> 에 UNSAVED_ATTR 를 달고 UNSAVED_EVENT 를 알린다. 인쇄 단추(PrintButton)는 「저장 뒤 인쇄」로 막히고,
  * 브라우저 인쇄(Ctrl+P)도 globals.css 가 인쇄 문서 대신 PRINT_BLOCKED 안내(PrintUnsaved)를 찍는다.
  */

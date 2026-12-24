@@ -76,7 +76,7 @@ async function Part({ part, id }: { part: AfterPart; id: string }) {
                   ))}
                 </tbody>
               </table></div>
-              {d.added + d.changed + d.deleted > d.rows.length && <small className="muted">구분마다 앞 {ROWS}줄만 보입니다. 전부는 엑셀로.</small>}
+              {d.added + d.changed + d.deleted > d.rows.length && <small className="muted">구분마다 앞 {ROWS}건만 보입니다. 전부는 엑셀로.</small>}
             </div>
           ))}
         </>

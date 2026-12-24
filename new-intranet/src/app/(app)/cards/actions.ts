@@ -32,7 +32,7 @@ export async function saveCardUse(fd: FormData) {
     const gubun = c ? kindOf(c.gubun) : rawKind;
     const general = gubun !== "";
     const eventNum = general ? 0 : num(fd, "event_num");
-    if (!general && !eventNum) throw new FormError("행사(프로젝트)를 골라 주세요.");
+    if (!general && !eventNum) throw new FormError("프로젝트를 골라 주세요.");
     const p = general ? null : await projectFor(me, eventNum);
 
     // 팀: 경영관리만 고를 수 있고, 다른 사람은 자기 팀으로 고정
@@ -79,7 +79,7 @@ export async function saveCardUse(fd: FormData) {
       // 행사명·행사일 복사본은 cardKinds.cardEventOf 한 곳에서 (행사일은 10자 칸이라 시작일만)
       ...cardEventOf(p),
       used_date: dotOf(used),
-      // 등록자는 실제로 등록한 사람 이름이다 (예전엔 아무 이름이나 적을 수 있었다). 고칠 때는 처음 등록한 사람 이름을 그대로 둔다
+      // 등록자는 실제로 등록자 이름이다 (예전엔 아무 이름이나 적을 수 있었다). 고칠 때는 처음 등록자 이름을 그대로 둔다
       writer: (c?.writer ?? "").trim() || me.neo_name,
       used_name: usedName,
     };
@@ -91,7 +91,7 @@ export async function saveCardUse(fd: FormData) {
     reasons.forEach((r, i) => {
       const m = moneys[i] ?? "", k = remarks[i] ?? "";
       if (!r && !m && !k) return;
-      const where = reasons.length > 1 ? `${i + 1}번째 줄: ` : "";
+      const where = reasons.length > 1 ? `${i + 1}번째 항목: ` : "";
       if (!r) throw new FormError(`${where}업체를 적어 주세요.`);
       if (!m) throw new FormError(`${where}금액을 적어 주세요.`);
       // 취소·환불은 음수(-)로 적는다
@@ -99,18 +99,18 @@ export async function saveCardUse(fd: FormData) {
       if (money === 0) throw new FormError(`${where}금액이 0입니다. 쓴 금액을 적어 주세요. 취소·환불은 -50,000처럼 앞에 - 를 붙입니다.`);
       items.push({ reason: checkLen(r, 200, `${where}업체`), money, remark: checkLen(k, 1000, `${where}사용 내용`) });
     });
-    if (!items.length) throw new FormError("사용 내역을 한 줄 이상 적어 주세요.");
+    if (!items.length) throw new FormError("사용 내역을 한 건 이상 적어 주세요.");
 
     if (c) {
       const old = c.event_num ? await getProject(c.event_num) : undefined;
-      if (!canEditCardUse(me, c, old ?? null)) throw new FormError("등록한 사람은 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 고칠 수 있습니다.");
-      if (p && c.event_num !== p.pro_num && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 행사로는 옮길 수 없습니다.");
+      if (!canEditCardUse(me, c, old ?? null)) throw new FormError("등록자는 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 고칠 수 있습니다.");
+      if (p && c.event_num !== p.pro_num && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트로는 옮길 수 없습니다.");
       const before = await updateCardUse(c.num, str(fd, "_ver", 40), v, items[0], me);
       await audit(me, { kind: "card", action: "수정", num: c.num, pro: p?.pro_num, title: `${v.card_gbn} · ${items[0].reason}`, before, after: await getCardUse(c.num) });
       redirect(withMsg(safePath(str(fd, "back", 1000), "/cards"), p ? "수정했습니다. 프로젝트 실행가에도 반영됐습니다." : "수정했습니다."));
     }
     if (!p) {
-      if (items.length > 5) throw new FormError("한 번에 다섯 줄까지 등록할 수 있습니다.");
+      if (items.length > 5) throw new FormError("한 번에 다섯 건까지 등록할 수 있습니다.");
       const glist = `/cards?kind=${encodeURIComponent(gubun)}`;
       if (!(await firstTime(fd))) redirect(withMsg(glist, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
       for (const id of await insertCardUses(v, items, me.neo_id)) {
@@ -119,8 +119,8 @@ export async function saveCardUse(fd: FormData) {
       }
       redirect(withMsg(glist, `${gubun} ${items.length}건 등록했습니다. (이 구분만 보는 중)`));
     }
-    if (projectLocked(p)) throw new FormError("관리팀 승인이 끝난 행사에는 법카 사용을 붙일 수 없습니다. 다른 행사를 고르거나 관리팀에 문의해 주세요.");
-    if (items.length > 5) throw new FormError("한 번에 다섯 줄까지 등록할 수 있습니다.");
+    if (projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트에는 법인카드 사용을 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.");
+    if (items.length > 5) throw new FormError("한 번에 다섯 건까지 등록할 수 있습니다.");
     const list = `/cards?event_num=${p.pro_num}`;
     if (!(await firstTime(fd))) redirect(withMsg(list, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const ids = await insertCardUses(v, items, me.neo_id);
@@ -128,7 +128,7 @@ export async function saveCardUse(fd: FormData) {
       const neo = await getCardUse(id);
       await audit(me, { kind: "card", action: "추가", num: id, pro: p.pro_num, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo });
     }
-    redirect(withMsg(list, `${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다. (이 행사에 등록된 내역만 보는 중)`));
+    redirect(withMsg(list, `${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다. (이 프로젝트에 등록된 내역만 보는 중)`));
   }, "/cards");
 }
 
@@ -139,7 +139,7 @@ export async function removeCardUse(fd: FormData) {
     const c = await getCardUse(num(fd, "num"));
     if (!c) redirect(withMsg(back, "이미 삭제된 내역입니다."));
     const p = c.event_num ? await getProject(c.event_num) : undefined;
-    if (!canDeleteCardUse(me, c, p ?? null)) throw new FormError("등록한 사람은 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 지울 수 있습니다.");
+    if (!canDeleteCardUse(me, c, p ?? null)) throw new FormError("등록자는 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 지울 수 있습니다.");
     await deleteCardUse(c.num, me);
     await audit(me, { kind: "card", action: "삭제", num: c.num, pro: c.event_num, title: `${c.card_gbn ?? ""} · ${c.used_reason ?? ""}`, before: c });
     redirect(withMsg(back, c.event_num ? "삭제했습니다. 프로젝트 실행가에서도 뺐습니다." : "삭제했습니다."));

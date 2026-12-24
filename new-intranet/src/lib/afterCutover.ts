@@ -1,6 +1,6 @@
 /**
  * 전환 뒤 한 달.
- *   - 전환 직후 옛 표 사진(<DB>_cutover): 전환 마지막에 뜬다. 「전환 뒤 이 시스템에서 바뀐 것」 = 사진과 지금(운영 DB)의 차이.
+ *   - 전환 직후 옛 표 사진(<DB>_cutover): 전환 마지막에 뜬다. 「전환 뒤 새 인트라넷에서 바뀐 것」 = 사진과 지금(운영 DB)의 차이.
  *     예전 인트라넷으로 되돌아가야 할 때 이 목록(엑셀)을 보고 예전 인트라넷에 다시 입력한다(README 「전환 뒤 되돌리기」).
  *   - 전환에 쓴 예전 인트라넷 자료(<DB>_aws_new, 걸러 받은 덤프 그대로): 전환 뒤에도 남겨 두고, 예전 서버가 새 자료를 보내면
  *     그 자료(<DB>_old_input)와 견준다. 다르면 「전환 뒤 예전 인트라넷에 입력이 있음」(감시).
@@ -107,7 +107,7 @@ export async function diffTables(before: string, after: string, rowLimit: number
     if (!bc.length || !ac.length) {
       if (!bc.length) base.added = await cnt(after);
       else base.deleted = await cnt(before);
-      base.note = !bc.length ? "전환 때는 없던 표" : "지금은 없는 표";
+      base.note = !bc.length ? "전환 때 없던 목록" : "지금은 없는 목록";
       if (base.added || base.deleted) out.push(base);
       continue;
     }
@@ -115,7 +115,7 @@ export async function diffTables(before: string, after: string, rowLimit: number
     const pkB = bc.filter((c) => c.pk).map((c) => c.name);
     if (!pk.length || pk.join() !== pkB.join()) {
       const [x, y] = [await cnt(before), await cnt(after)];
-      base.note = "기본 키가 없어 줄을 맞출 수 없음(건수만)";
+      base.note = "비교할 번호가 없어 건수만 셈";
       if (y > x) base.added = y - x;
       else base.deleted = x - y;
       if (x !== y) out.push(base);
@@ -215,7 +215,7 @@ export type ReportRow = {
   before: Totals;
   /** 전환 뒤 옛 표 전체 */
   after: Totals;
-  /** 전환 뒤 옛 표 가운데 예전 인트라넷에서 온 줄 / 구버전(2025·2026) 자료 줄 (출처를 가를 수 있는 표만) */
+  /** 전환 뒤 옛 표 가운데 예전 인트라넷에서 온 줄 / cafe24 인트라넷(2025·2026) 자료 줄 (출처를 가를 수 있는 표만) */
   afterOld: Totals | null;
   cafe24: Totals | null;
 };
@@ -242,8 +242,8 @@ export async function cutoverReport(before: string, live: string, ref: string, a
   const tablesBefore = new Set(await legacyTablesOf(before, db));
   const tablesLive = new Set(await legacyTablesOf(live, db));
   for (const n of names) {
-    // 출처 가르기: 번호 기록이 있는 표(ORIGIN)는 그 기록으로. 나머지(직원·업체·클라이언트 등 구버전 자료가 「없는 것만 추가」한 표)는
-    // 전환에 쓴 예전 자료에 같은 기본 키가 있는지로 가른다. 전환 직후 옛 표에는 예전 자료와 구버전 자료만 있기 때문이다(시험 입력은 전환이 지운다)
+    // 출처 가르기: 번호 기록이 있는 표(ORIGIN)는 그 기록으로. 나머지(직원·업체·클라이언트 등 cafe24 인트라넷 자료가 「없는 것만 추가」한 표)는
+    // 전환에 쓴 예전 자료에 같은 기본 키가 있는지로 가른다. 전환 직후 옛 표에는 예전 자료와 cafe24 인트라넷 자료만 있기 때문이다(시험 입력은 전환이 지운다)
     const o = ORIGIN[n];
     let split: [string, string] | null = null;
     if (o) split = [awsSql(o.tbl, q(o.col), live), cafe24Sql(o.tbl, q(o.col), live)];
@@ -270,9 +270,9 @@ export async function cutoverReport(before: string, live: string, ref: string, a
 
 /* ───── 설정 화면 「전환 뒤 바뀐 것」과 엑셀이 함께 쓴다 ───── */
 
-/** live = 전환 뒤 이 시스템에서 바뀐 것(전환 직후 사진 → 지금), old = 전환 뒤 예전 인트라넷에 들어온 것(전환에 쓴 자료 → 예전 쪽 가장 새 자료) */
+/** live = 전환 뒤 새 인트라넷에서 바뀐 것(전환 직후 사진 → 지금), old = 전환 뒤 예전 인트라넷에 들어온 것(전환에 쓴 자료 → 예전 쪽 가장 새 자료) */
 export type AfterPart = "live" | "old";
-export const AFTER_PART_LABEL: Record<AfterPart, string> = { live: "전환 뒤 이 시스템에서 바뀐 것", old: "전환 뒤 예전 인트라넷에 들어온 것" };
+export const AFTER_PART_LABEL: Record<AfterPart, string> = { live: "전환 뒤 새 인트라넷에서 바뀐 것", old: "전환 뒤 예전 인트라넷에 들어온 것" };
 export async function afterCutoverDiff(part: AfterPart, rowLimit: number | null): Promise<{ diff: TableDiff[] } | { why: string }> {
   const names = syncDbs(await liveDb());
   const [before, after] = part === "live" ? [names.snapshot, names.live] : [names.stage, names.oldInput];

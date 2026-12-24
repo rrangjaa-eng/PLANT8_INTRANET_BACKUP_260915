@@ -9,6 +9,7 @@ import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, OnceMisuse, holdToken, onceMode, unusedToken, withOnceSlot, writtenToken } from "./once";
 import { FormError, stripMsg, withMsg } from "./form";
 import { logError } from "./log";
+import { anyFieldLabel } from "./auditLabels";
 
 /** 저장 동작이 실패했을 때 돌아갈 곳: 폼이 있던 화면(주소 그대로) */
 export async function comingFrom(fallback: string): Promise<string> {
@@ -27,12 +28,13 @@ type DbErr = { errno?: number; code?: string; sqlMessage?: string };
 
 /**
  * DB가 거부한 까닭을 직원이 알아볼 수 있는 말로. 오류 번호(errno)·연결 오류 코드(code)로만 가르고, DB 원문은 보여 주지 않는다
- * (칸 이름만 원문에서 읽어 붙인다). refilled: 화면을 다시 불러 입력값을 채워 주는 저장인가(run). 표의 줄 저장(reply)은 화면을 그대로 둔다.
+ * (칸 이름만 원문에서 읽어 화면 이름(auditLabels)으로 바꿔 붙인다. 화면 이름이 없는 칸이면 붙이지 않는다). refilled: 화면을 다시 불러 입력값을 채워 주는 저장인가(run). 표의 줄 저장(reply)은 화면을 그대로 둔다.
  */
 export function dbMessage(e: unknown, refilled = true): string {
   const d = (e ?? {}) as DbErr;
   const col = /column '([^']+)'/i.exec(d.sqlMessage ?? "")?.[1];
-  const at = col ? ` (칸: ${col})` : "";
+  const label = col ? anyFieldLabel(col) : null;
+  const at = label ? ` (칸: ${label})` : "";
   switch (d.errno) {
     case 1406:
       return `입력한 글자가 너무 길어 저장하지 못했습니다${at}. 줄여서 다시 저장해 주세요.`;
@@ -50,18 +52,18 @@ export function dbMessage(e: unknown, refilled = true): string {
       return "같은 내용이 이미 등록되어 있습니다.";
     // 전환 뒤 연결 제약(src/lib/constraints.ts): 화면 검사와 저장 사이에 다른 사람이 바꾼 때
     case 1451:
-      return "다른 자료가 이 자료를 쓰고 있어 지우거나 바꾸지 못했습니다(예: 페이먼트에 묶인 견적 줄). 화면을 새로 불러와 확인해 주세요.";
+      return "다른 자료가 이 자료를 쓰고 있어 지우거나 바꾸지 못했습니다(예: 페이먼트에 묶인 견적 항목). 화면을 새로 불러와 확인해 주세요.";
     case 1452:
       return "가리키는 자료가 그사이 지워져 저장하지 못했습니다. 화면을 새로 불러와 다시 골라 주세요.";
     // 운영 DB 가 잠깐 없는 때: DB 되살리기(deploy/restore-db.sh)가 비우고 다시 들여오는 몇 분 동안
     case 1049:
-      return "데이터베이스를 찾지 못해 저장하지 못했습니다. 자료를 되살리는 중이면 끝난 뒤 저절로 풀립니다. 계속되면 관리자에게 알려 주세요.";
+      return "서버에서 자료를 찾지 못해 저장하지 못했습니다. 자료를 되살리는 중이면 끝난 뒤 저절로 풀립니다. 계속되면 관리자에게 알려 주세요.";
   }
   // 한 질의 한도(db.DB_LIMITS.queryMs)를 넘긴 때: 그 연결은 버리고, 트랜잭션은 DB가 되돌린다
   if (d.code === "PROTOCOL_SEQUENCE_TIMEOUT")
-    return `데이터베이스가 너무 오래 답하지 않아 멈췄습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
+    return `서버가 너무 오래 답하지 않아 멈췄습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
   if (["ECONNREFUSED", "PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "ENOENT", "EPIPE"].includes(d.code ?? ""))
-    return `데이터베이스 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
+    return `서버 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
   return "저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요. 계속되면 관리자에게 알려 주세요.";
 }
 
@@ -126,7 +128,7 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
       if (e instanceof OnceMisuse) throw e;
       if (e instanceof DuplicateSubmit) return { ok: true, msg: AGAIN };
       if (e instanceof FormError) return { ok: false, msg: e.message };
-      logError("action", "줄 저장 실패", e);
+      logError("action", "항목 저장 실패", e);
       return { ok: false, msg: dbMessage(e, false) };
     }
   });

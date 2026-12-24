@@ -34,10 +34,10 @@ import { logError } from "@/lib/log";
 const canWrite = (me: Member, p: Payment) => sameId(p.pay_wirteid, me.neo_id) || isMgmt(me);
 
 /**
- * 승인요청 때 어디까지 자동 통과할지는 "지급요청서 작성자"의 등급으로 정한다.
+ * 승인요청 때 어디까지 자동 통과할지는 "지급요청서 등록자"의 등급으로 정한다.
  * 관리팀·대표가 직원이 쓴 건을 대신 요청해도 그 직원 팀의 팀장 결재부터 시작한다.
- * 결재할 팀장은 roles.approverSubteam 의 팀장이다: 작성자가 그 프로젝트를 볼 수 있으면 작성자 팀,
- * 작성자 계정이 없어졌거나 다른 팀으로 옮겨 프로젝트를 볼 수 없으면 프로젝트 담당 팀 (2026-12-17 결정).
+ * 결재할 팀장은 roles.approverSubteam 의 팀장이다: 등록자가 그 프로젝트를 볼 수 있으면 등록자 팀,
+ * 등록자 계정이 없어졌거나 다른 팀으로 옮겨 프로젝트를 볼 수 없으면 프로젝트 담당 팀 (2026-12-17 결정).
  * 결재할 팀장이 없으면 승인요청을 막는다. 다른 팀 팀장에게 보내지 않는다(프로젝트 승인요청과 같은 규칙, 2026-12-17 결정).
  */
 async function stepFor(writerId: string | null, p: Project, actor: Member): Promise<RequestStep> {
@@ -63,12 +63,12 @@ export async function savePaymentAction(fd: FormData) {
     const p = await projectFor(me, proNum);
     const lineNums = existing ? existing.line_nums : [...new Set(all(fd, "line").map(idOf).filter((n) => n > 0))];
     const linesPage = `/projects/${proNum}/lines`;
-    if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 줄을 골라 주세요.", "error"));
+    if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 골라 주세요.", "error"));
 
     if (existing && !paymentEditable(existing)) throw new FormError("승인이 난 페이먼트는 고칠 수 없습니다.");
-    if (existing && !canWrite(me, existing)) throw new FormError("작성자와 경영관리만 고칠 수 있습니다.");
+    if (existing && !canWrite(me, existing)) throw new FormError("등록자와 관리팀·대표만 고칠 수 있습니다.");
     if (!existing && lineNums.join(",").length > QUO_NUM_LEN)
-      throw new FormError(`한 페이먼트에 묶은 줄이 너무 많습니다(${lineNums.length}줄). 줄을 나눠 두 장으로 요청해 주세요.`);
+      throw new FormError(`한 페이먼트에 묶은 항목이 너무 많습니다(${lineNums.length}건). 항목을 나눠 두 장으로 요청해 주세요.`);
 
     const dateRaw = str(fd, "pay_date", 45);
     const date = parseYmd(dateRaw);
@@ -140,7 +140,7 @@ export async function savePaymentAction(fd: FormData) {
       request: step ? () => step : undefined,
       actor: me,
       lineSum,
-      // 받을 곳을 고른 업체·화면을 열 때의 지문: 줄을 잠근 뒤 확인한다(업체가 바뀌었으면 화면을 다시 열어 새 업체 것으로 채운다)
+      // 입금 계좌를 고른 업체·화면을 열 때의 지문: 줄을 잠근 뒤 확인한다(업체가 바뀌었으면 화면을 다시 열어 새 업체 것으로 채운다)
       payeeCompany: str(fd, "_payee_company", 200),
       ver: existing ? str(fd, "_ver", 40) : undefined,
       // 계좌·확정 금액·사유는 페이먼트 저장·승인요청과 한 번에 저장한다(하나라도 실패하면 모두 저장하지 않음)
@@ -176,11 +176,11 @@ const DONE: Record<Exclude<PaymentAction, "delete">, string> = {
   ceoReset: "반려했습니다. 모든 단계의 승인이 풀렸습니다.",
 };
 const MAIL: Record<MailResult, string> = {
-  sent: " 작성자에게 반려 메일을 보냈습니다.",
-  noaddr: " 작성자 메일 주소가 등록되어 있지 않아 메일은 보내지 못했습니다. 작성자에게 직접 알려 주세요.",
-  nosmtp: " 메일 발송 설정이 아직 없어 메일은 보내지 않았습니다. 작성자에게 직접 알려 주세요.",
-  off: " 반려 메일을 꺼 두어 메일은 보내지 않았습니다. 작성자에게 직접 알려 주세요.",
-  failed: " 메일 발송에 실패했습니다. 작성자에게 직접 알려 주세요.",
+  sent: " 등록자에게 반려 메일을 보냈습니다.",
+  noaddr: " 등록자 메일 주소가 등록되어 있지 않아 메일은 보내지 못했습니다. 등록자에게 직접 알려 주세요.",
+  nosmtp: " 메일 발송 설정이 아직 없어 메일은 보내지 않았습니다. 등록자에게 직접 알려 주세요.",
+  off: " 반려 메일을 꺼 두어 메일은 보내지 않았습니다. 등록자에게 직접 알려 주세요.",
+  failed: " 메일 발송에 실패했습니다. 등록자에게 직접 알려 주세요.",
 };
 const already = (p: Payment, a: PaymentAction) =>
   a === "leaderApprove" ? yes(p.REQ_MANAGER) : a === "adminApprove" ? yes(p.REQ_ADMIN) : a === "ceoApprove" ? yes(p.REQ_CEO) : payStatusKind(p.PAY_STATUS) === "R";
@@ -245,11 +245,11 @@ export async function removePayment(fd: FormData) {
     if (!p) redirect(withMsg(after(), "이미 삭제된 페이먼트입니다."));
     if (!(await paymentVisible(me, p))) throw new FormError("볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
     await projectFor(me, p.pro_num);
-    if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 작성자는 어느 단계든 승인이 나기 전까지, 경영관리는 대표 승인 전까지 지울 수 있습니다.");
+    if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 등록자는 어느 단계든 승인이 나기 전까지, 관리팀·대표는 대표 승인 전까지 지울 수 있습니다.");
     const done = await deletePayment(p.num, me);
     if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 지울 수 없습니다.", "error"));
     await audit(me, { kind: "payment", action: "삭제", num: done.num, pro: done.pro_num, title: `P.NO ${done.num} · ${done.com_name ?? ""}`, before: done });
-    redirect(withMsg(after(p.pro_num), "페이먼트를 삭제했습니다. 줄은 다시 '페이먼트등록' 상태가 됐습니다."));
+    redirect(withMsg(after(p.pro_num), "페이먼트를 삭제했습니다. 항목은 다시 '페이먼트등록' 상태가 됐습니다."));
   }, "/payments");
 }
 

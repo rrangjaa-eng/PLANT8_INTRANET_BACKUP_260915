@@ -67,9 +67,9 @@ export async function savePartner(fd: FormData) {
       if (v.company !== (cur.company ?? "").trim()) await checkSameName(v.company, acc, id);
       // 업체·계좌·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다
       const { moved, locked } = await updatePartner(id, str(fd, "_ver", 40), v, acc, async (c, r) =>
-        audit(me, { kind: "partner", action: "수정", num: id, title: v.company, before: r.before, after: await getPartner(id, c), note: r.moved || r.locked ? `견적 줄 ${r.moved}건의 업체명도 함께 바꿈` + (r.locked ? `, 승인이 끝난 프로젝트의 줄 ${r.locked}건은 그대로 둠` : "") : undefined }, c));
-      const lockedNote = locked ? ` 승인이 끝난 프로젝트의 줄 ${locked}건은 예전 업체명 그대로 두었습니다. 그 줄의 페이먼트를 올리려면 경영관리가 실행가·페이먼트 등록 화면에서 업체명을 고쳐야 합니다.` : "";
-      redirect(withMsg(back, (moved ? `저장했습니다. 페이먼트를 올리기 전인 견적 줄 ${moved}건의 업체명도 새 이름으로 바꿨습니다.` : "저장했습니다.") + lockedNote + long));
+        audit(me, { kind: "partner", action: "수정", num: id, title: v.company, before: r.before, after: await getPartner(id, c), note: r.moved || r.locked ? `견적 항목 ${r.moved}건의 업체명도 함께 바꿈` + (r.locked ? `, 승인이 끝난 프로젝트의 항목 ${r.locked}건은 그대로 둠` : "") : undefined }, c));
+      const lockedNote = locked ? ` 승인이 끝난 프로젝트의 항목 ${locked}건은 예전 업체명 그대로 두었습니다. 그 항목의 페이먼트를 올리려면 관리팀·대표가 실행가·페이먼트 등록 화면에서 업체명을 고쳐야 합니다.` : "";
+      redirect(withMsg(back, (moved ? `저장했습니다. 페이먼트를 올리기 전인 견적 항목 ${moved}건의 업체명도 새 이름으로 바꿨습니다.` : "저장했습니다.") + lockedNote + long));
     }
     checkPhone(v.contact_phone, "전화");
     checkPhone(v.contact_hphone, "휴대폰");
@@ -89,6 +89,6 @@ export async function removePartner(fd: FormData) {
       audit(me, { kind: "partner", action: "삭제", num: p.num, title: p.company ?? "", before: p }, c));
     if (!r) redirect(withMsg(back, "이미 삭제된 업체입니다."));
     const used = r.used;
-    redirect(withMsg(back, used ? `삭제했습니다. 이 업체명을 쓰는 견적 줄 ${used}건은 그대로 남지만, 이 업체명으로는 새 페이먼트를 만들 수 없습니다(은행·계좌번호·예금주가 있는 업체등록이 필요합니다).` : "삭제했습니다."));
+    redirect(withMsg(back, used ? `삭제했습니다. 이 업체명을 쓰는 견적 항목 ${used}건은 그대로 남지만, 이 업체명으로는 새 페이먼트를 만들 수 없습니다(은행·계좌번호·예금주가 있는 업체등록이 필요합니다).` : "삭제했습니다."));
   }, "/partners");
 }

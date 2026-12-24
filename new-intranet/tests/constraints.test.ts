@@ -58,11 +58,11 @@ describe("전환 뒤 중복·연결 장치 (로컬 DB 본뜬 시험용 DB)", () 
     expect(await all("SELECT line_num FROM app_payment_line WHERE pay_num = 1 ORDER BY pos")).toEqual([{ line_num: 100 }, { line_num: 101 }]);
 
     const r = await ensureCutoverConstraints(c!);
-    expect(r.problems.join()).toContain("「kim」 2줄");
+    expect(r.problems.join()).toContain("「kim」 2건");
     expect(r.problems.join()).toContain("대분류 안 소분류 이름이 겹쳐");
-    expect(r.problems.join()).toContain("「5 / 무대」 2줄");
+    expect(r.problems.join()).toContain("「5 / 무대」 2건");
     expect(r.added).toContain("fone_card.uq_card_num");
-    expect(r.problems.join()).toContain("지워진 견적 줄(101번)");
+    expect(r.problems.join()).toContain("지워진 견적 항목(101번)");
     expect(r.added).not.toContain("fone_member.uq_member_id");
     expect(r.added).not.toContain("app_payment_line.fk_payment_line_line_num");
     expect(r.added).toContain("fone_client.uq_client_code");

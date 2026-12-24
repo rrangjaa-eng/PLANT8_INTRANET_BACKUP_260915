@@ -12,11 +12,11 @@ import { rowLabel, rowName } from "@/lib/form";
 
 const KEEP = "p8newrows";
 const ADD = "p8:addrow";
-const FULL = `새 줄은 한 번에 ${MAX}줄까지 추가할 수 있습니다. 「일괄 저장」으로 등록한 뒤 다시 추가해 주세요.`;
+const FULL = `새 항목은 한 번에 ${MAX}개까지 추가할 수 있습니다. 「일괄 저장」으로 등록한 뒤 다시 추가해 주세요.`;
 const uuid = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 /** 「줄 추가」 단추: 페이먼트 표 맨 아래에 빈 줄을 하나 더한다 (표 밖 어디에 두어도 된다) */
-export function AddRowButton({ children = "줄 추가" }: { children?: React.ReactNode }) {
+export function AddRowButton({ children = "항목 추가" }: { children?: React.ReactNode }) {
   return <button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(ADD))}>{children}</button>;
 }
 
@@ -159,7 +159,7 @@ function NewRow({ row, form: f, pro, adjustOnly, trRef, onGone, children }: { ro
       if (r.ok) {
         // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
         window.dispatchEvent(new Event("p8:saved"));
-        onGone(); // 등록된 줄은 화면을 다시 불러오면 위 줄들 사이에 나타난다. 다른 줄에 적던 내용은 남는다
+        onGone(); // 등록된 항목은 화면을 다시 불러오면 위 줄들 사이에 나타난다. 다른 항목에 적던 내용은 남는다
         router.refresh();
       } else {
         setNote(r.msg);
@@ -200,7 +200,7 @@ function NewRow({ row, form: f, pro, adjustOnly, trRef, onGone, children }: { ro
           negative={n(v.exe, true) < 0} fixed={adjustOnly} />
       </td>
       <td className="row-actions">
-        <button type="button" className={`btn small row-save${touched ? " primary" : ""}`} onClick={save} disabled={busy} data-unsaved={touched ? f : undefined} title="이 줄만 바로 등록합니다" aria-label={rowLabel(row, "등록")}>
+        <button type="button" className={`btn small row-save${touched ? " primary" : ""}`} onClick={save} disabled={busy} data-unsaved={touched ? f : undefined} title="이 항목만 바로 등록합니다" aria-label={rowLabel(row, "등록")}>
           {busy ? "등록 중" : "등록"}
         </button>
         <button type="button" className="btn small" onClick={onGone} disabled={busy} aria-label={rowLabel(row, "빼기")}>빼기</button>

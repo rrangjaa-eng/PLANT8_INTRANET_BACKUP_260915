@@ -49,6 +49,10 @@ describe("휴대폰: 모든 화면이 한 가지 모양 (균형-01)", () => {
   it("한국어 낱말 가운데서 줄을 바꾸지 않는다", () => {
     expect(phone).toMatch(/\.main\s*\{[^}]*word-break:\s*keep-all/);
   });
+  it("경로 줄 옆 단추(「항목 추가」)는 줄어들어 두 줄로 꺾이지 않는다 (화면 용어 12-24)", () => {
+    // .main .btn 이 휴대폰에서 white-space: normal 이라, 경로 글자와 한 줄에 있으면 단추가 줄어들며 「항목 / 추가」로 꺾였다
+    expect(phone).toMatch(/\.crumbbar > \.btn\s*\{[^}]*flex:\s*none[^}]*white-space:\s*nowrap/);
+  });
 });
 
 describe("금액 「원」은 한 곳에서 (균형-07)", () => {

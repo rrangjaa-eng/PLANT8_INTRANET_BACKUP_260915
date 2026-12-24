@@ -3,9 +3,9 @@
  * 전환 때 모두 이 목록을 쓴다(표를 더할 때 한 곳만 고쳐 목록이 어긋난 적이 있다).
  * 남기면 나중에 같은 번호를 받은 다른 페이먼트에 붙는다. 표를 새로 만들면 여기에 더한다.
  *
- * body: 작성자가 적고 결재자가 보고 승인하는 내용이면 적는다. 이 칸들이 페이먼트를 읽을 때 함께 읽혀(as 이름) 결재 지문(PAYMENT_BODY)에 들어간다.
- *   승인 단추를 누르는 사이 작성자가 이 내용을 고치면 승인을 받지 않는다(예전엔 따로 둔 계좌·공급가·세액·사유가 지문에 빠져 있었다).
- *   관리팀이 적는 지급예정일, 계산용 기록처럼 작성자가 적지 않는 것은 body 를 두지 않는다. 표를 더할 때 둘 중 무엇인지 꼭 정한다(tests/payment-body.test.ts).
+ * body: 등록자가 적고 결재자가 보고 승인하는 내용이면 적는다. 이 칸들이 페이먼트를 읽을 때 함께 읽혀(as 이름) 결재 지문(PAYMENT_BODY)에 들어간다.
+ *   승인 단추를 누르는 사이 등록자가 이 내용을 고치면 승인을 받지 않는다(예전엔 따로 둔 계좌·공급가·세액·사유가 지문에 빠져 있었다).
+ *   관리팀이 적는 지급예정일, 계산용 기록처럼 등록자가 적지 않는 것은 body 를 두지 않는다. 표를 더할 때 둘 중 무엇인지 꼭 정한다(tests/payment-body.test.ts).
  */
 export type PaymentTable = { table: string; label: string; body?: { as: string; cols: string[] } };
 export const PAYMENT_TABLES: PaymentTable[] = [
@@ -15,7 +15,7 @@ export const PAYMENT_TABLES: PaymentTable[] = [
   { table: "app_payment_amount", label: "페이먼트에서 확정한 공급가·세액", body: { as: "body_amount", cols: ["supply", "tax_amount"] } },
   { table: "app_payment_calc", label: "세금 식을 바꾸기 전 금액" },
   // 묶은 견적 줄. 만든 뒤에는 바뀌지 않아 결재 내용(body)에 넣지 않는다. 전환 때 비워도 옛 칸(quo_num)에서 다시 만든다(paymentLines.rebuildPaymentLines)
-  { table: "app_payment_line", label: "페이먼트에 묶은 견적 줄" },
+  { table: "app_payment_line", label: "페이먼트에 묶은 견적 항목" },
 ];
 
 

@@ -19,9 +19,9 @@ export const metadata = { title: "이월 후보" };
 
 type State = "wait" | "carried" | "kept";
 const STATES: { v: string; label: string }[] = [
-  { v: "wait", label: "확인 전" },
+  { v: "wait", label: "미확인" },
   { v: "carried", label: "이월 확정" },
-  { v: "kept", label: "그 해에 둠" }, // 화면에서는 「2026년에 둠」처럼 해 숫자로 보여 준다
+  { v: "kept", label: "이월 안 함" },
   { v: "all", label: "전체" },
 ];
 
@@ -30,7 +30,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
   await requireAdminTeam();
   const q = sp(await searchParams);
   const thisYear = kstYear();
-  // 년도 칸은 프로젝트 목록과 같은 목록을 쓴다(이월을 쓰기 시작한 해부터). 설정의 마지막 해도 같이 따른다
+  // 연도 칸은 프로젝트 목록과 같은 목록을 쓴다(이월을 쓰기 시작한 해부터). 설정의 마지막 해도 같이 따른다
   const picked = Number(q.year) >= CARRY_FROM ? q.year : undefined;
   const years = (await projectYears(thisYear, picked ?? Math.max(CARRY_FROM, thisYear))).map(Number).filter((y) => y >= CARRY_FROM);
   const year = years.includes(Number(q.year)) ? Number(q.year) : Math.max(CARRY_FROM, thisYear);
@@ -62,11 +62,11 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
       <div className="head"><h1>이월 후보 <small className="muted">관리팀만 보임</small></h1></div>
       <Flash q={q} />
       <form className="panel filters" method="get">
-        <label>년도
+        <label>연도
           <select name="year" defaultValue={year}>{years.map((y) => <option key={y}>{y}</option>)}</select>
         </label>
         <label>상태
-          <select name="state" defaultValue={view}>{STATES.map((s) => <option key={s.v} value={s.v}>{s.v === "kept" ? `${year}년에 둠` : s.label}</option>)}</select>
+          <select name="state" defaultValue={view}>{STATES.map((s) => <option key={s.v} value={s.v}>{s.label}</option>)}</select>
         </label>
         <button className="btn primary" type="submit">검색</button>
       </form>
@@ -78,7 +78,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
               <th rowSpan={2}>번호</th><th rowSpan={2}>행사명</th><th rowSpan={2}>행사일</th><th rowSpan={2} className="gold">견적금액</th>
               <th colSpan={2} className="grp">계산서</th><th rowSpan={2}>이월 사유</th><th rowSpan={2} className="gold">이월하면 선수금</th><th rowSpan={2}>확인</th>
             </tr>
-            <tr><th>발행</th><th>남음</th></tr>
+            <tr><th>발행</th><th>미발행 잔액</th></tr>
           </thead>
           <tbody>
             {list.map((x) => (
@@ -95,7 +95,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                   {x.state === "wait" && (
                     <>
                       {act(x, "carry", "이월 확정", `「${x.rest}」${josa(String(x.rest), "을를")} ${year + 1}년으로 이월하시겠습니까?\n${year + 1}년 프로젝트 목록과 합계로 옮겨집니다.`, "btn mini primary")}
-                      {act(x, "keep", `${year}년에 둠`, `「${x.rest}」${josa(String(x.rest), "을를")} ${year}년에 두시겠습니까?`)}
+                      {act(x, "keep", "이월 안 함", `「${x.rest}」${josa(String(x.rest), "을를")} 이월하지 않고 ${year}년 매출로 두시겠습니까?`)}
                     </>
                   )}
                   {x.state === "carried" && (
@@ -106,18 +106,18 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                   )}
                   {x.state === "kept" && (
                     <>
-                      <span className="chip no">{year}년에 둠</span>
-                      {act(x, "unkeep", "다시 확인 전으로", `「${x.rest}」${josa(String(x.rest), "을를")} 다시 확인 전으로 돌리시겠습니까?`)}
+                      <span className="chip no">이월 안 함</span>
+                      {act(x, "unkeep", "미확인으로 되돌리기", `「${x.rest}」${josa(String(x.rest), "을를")} 미확인으로 되돌리시겠습니까?`)}
                     </>
                   )}
                 </td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={9} className="c muted">{view === "all" ? `${year}년에는 이월 후보가 없습니다.` : `${year}년에 「${view === "kept" ? `${year}년에 둠` : STATES.find((s) => s.v === view)?.label}」 상태인 프로젝트가 없습니다. 상태를 「전체」로 바꿔 보세요.`}</td></tr>}
+            {!list.length && <tr><td colSpan={9} className="c muted">{view === "all" ? `${year}년에는 이월 후보가 없습니다.` : `${year}년에 「${STATES.find((s) => s.v === view)?.label}」 상태인 프로젝트가 없습니다. 상태를 「전체」로 바꿔 보세요.`}</td></tr>}
           </tbody>
         </table>
       </div>
-      <p className="muted">{year}년 말 선수금 합계: 이월 확정 {won(sumOf("carried"))}원 · 확인 전 후보를 모두 이월하면 {won(sumOf("carried") + sumOf("wait"))}원</p>
+      <p className="muted">{year}년 말 선수금 합계: 이월 확정 {won(sumOf("carried"))}원 · 미확인 후보를 모두 이월하면 {won(sumOf("carried") + sumOf("wait"))}원</p>
       <p className="muted">계산서는 모두 발행했고 비용만 다음 해에 나오는 프로젝트는 여기에 자동으로 나오지 않습니다. 그 프로젝트의 수정 화면 「계산서 발행」 칸에서 「{year + 1}년으로 이월」을 눌러 주세요.</p>
       <p className="muted">이월 확정을 되돌리려면 행사명을 눌러 수정 화면의 「계산서 발행」 칸에서 「이월 되돌리기」를 눌러 주세요.</p>
     </>

@@ -25,9 +25,9 @@ export async function saveCard(fd: FormData) {
       const cur = await getCard(id);
       if (!cur) redirect(withMsg(back, "이미 삭제된 카드입니다.", "error"));
       const { moved, locked } = await updateCard(id, name, cardNum);
-      const kept = locked ? ` 관리팀·대표 승인이 끝난 프로젝트의 사용 내역·견적 법카 줄 ${locked}건은 예전 번호 그대로 두었습니다.` : "";
-      await audit(me, { kind: "cardMaster", action: "수정", num: id, title: name, before: cur, after: await getCard(id), note: moved || locked ? `사용 내역·견적 법카 줄 ${moved}건의 카드번호도 함께 바꿈` + (locked ? `, 승인이 끝난 프로젝트의 ${locked}건은 그대로 둠` : "") : undefined });
-      redirect(withMsg(back, (moved ? `저장했습니다. 이 카드의 사용 내역·견적 법카 줄 ${moved}건도 새 번호로 바꿨습니다.` : "저장했습니다.") + kept));
+      const kept = locked ? ` 관리팀·대표 승인이 끝난 프로젝트의 사용 내역·견적 법인카드 항목 ${locked}건은 예전 번호 그대로 두었습니다.` : "";
+      await audit(me, { kind: "cardMaster", action: "수정", num: id, title: name, before: cur, after: await getCard(id), note: moved || locked ? `사용 내역·견적 법인카드 항목 ${moved}건의 카드번호도 함께 바꿈` + (locked ? `, 승인이 끝난 프로젝트의 ${locked}건은 그대로 둠` : "") : undefined });
+      redirect(withMsg(back, (moved ? `저장했습니다. 이 카드의 사용 내역·견적 법인카드 항목 ${moved}건도 새 번호로 바꿨습니다.` : "저장했습니다.") + kept));
     }
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
     const made = await insertCard(name, cardNum);
@@ -63,7 +63,7 @@ export async function toggleCard(fd: FormData) {
     const on = fd.get("stop") === "1";
     const name = c.card_name ?? "";
     if (!(await setCardOff(c.num, on, me.neo_id))) redirect(withMsg(back, on ? `「${name}」${josa(String(name), "은는")} 이미 사용 중지되어 있습니다.` : `「${name}」${josa(String(name), "은는")} 이미 사용 중입니다.`));
-    await audit(me, { kind: "cardMaster", action: on ? "사용 중지" : "다시 사용", num: c.num, title: name, note: on ? "사용 등록 화면의 카드 선택에서 뺌(사용 내역은 그대로)" : "사용 등록 화면의 카드 선택에 다시 넣음" });
+    await audit(me, { kind: "cardMaster", action: on ? "사용 중지" : "다시 사용", num: c.num, title: name, note: on ? "사용 등록 화면의 카드 선택에서 제외(사용 내역은 그대로)" : "사용 등록 화면의 카드 선택에 다시 넣음" });
     redirect(withMsg(back, on ? `「${name}」${josa(String(name), "을를")} 사용 중지했습니다. 사용 내역은 그대로 남고, 사용 등록 화면의 카드 선택에서만 빠집니다.` : `「${name}」${josa(String(name), "을를")} 다시 사용할 수 있게 했습니다.`));
   }, "/cards/master");
 }
