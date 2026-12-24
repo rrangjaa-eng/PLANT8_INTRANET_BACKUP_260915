@@ -46,10 +46,10 @@
 | 번호 | 지금(전환까지) | 전환 때 | 전환 뒤 할 일 | 관련 코드 |
 |---|---|---|---|---|
 | G1-03 | 페이먼트 금액은 줄 실행가의 복사본. 요청서를 열 때·저장 직전에 줄이 바뀌었는지 본다 | — | 금액은 승인요청 때만 굳히고, 열 때 다시 채우기·줄 합계 비교를 걷어낸다 | src/lib/payAmount.ts |
-| G1-09 | 업체·카드·분류·클라이언트 이름이 줄·카드 내역에 글자로 복사돼 있어 바꿀 때 복사본도 바꾼다 | — | 번호 칸으로 잇고 이름은 번호로 읽는다. renameCopies·클라이언트 코드 바꾸기·프로젝트 이름 치환을 걷어낸다 | src/lib/repo/masters.ts, src/lib/repo/projects.ts |
+| G1-09 | 업체·카드·분류·클라이언트 이름이 줄·카드 내역에 글자로 복사돼 있어 바꿀 때 복사본도 바꾼다(법카 행사명 복사본은 cardEventOf 한 곳에서 만듦) | — | 번호 칸으로 잇고 이름은 번호로 읽는다. renameCopies·cardEventOf·클라이언트 코드 바꾸기·프로젝트 이름 치환을 걷어낸다 | src/lib/repo/masters.ts, src/lib/repo/projects.ts, src/lib/cardKinds.ts |
 | G1-11 | 행사일은 글자 칸(project_date)을 읽을 때마다 쪼갠다. 시작일 칸(project_edate)이 따로 있다 | 글자를 저장 모양 하나로 | 시작일·끝일 DATE 칸 둘을 원본으로(시작일 칸과 어긋나는 줄 먼저 확인), splitProjectDate 를 걷어낸다 | src/lib/dates.ts |
 | G1-12 | 법카 줄인지를 카드 번호 칸·상태 「법카사용」 두 칸으로 본다 | — | 한 칸으로 합치고 두 칸 조건을 걷어낸다 | src/lib/rules.ts |
-| G1-14 | 묶인 줄은 옛 칸(quo_num 쉼표 글자)과 연결 표 두 벌. 반려 단계는 첫 줄 상태 글자로 안다 | 연결 표를 옛 칸에서 다시 만든다 | 연결 표만 원본으로, quo_num 맞추기를 걷어낸다. 반려 단계는 페이먼트에 적는다 | src/lib/repo/paymentLines.ts, src/lib/rules.ts |
+| G1-14 | 묶인 줄은 옛 칸(quo_num 쉼표 글자)과 연결 표 두 벌(반려 단계는 이미 결재 기록으로 정함) | 연결 표를 옛 칸에서 다시 만든다 | 연결 표만 원본으로, quo_num 맞추기를 걷어낸다 | src/lib/repo/paymentLines.ts |
 | G2-01 | 계산서 「없음」이 NULL·''·[""]·["",""] 여러 모양. 읽을 때 같게 본다 | NULL 한 모양으로 | invoiceEmptySql·readInvoices 가 NULL 만 「없음」으로 보게 줄인다 | src/lib/invoices.ts |
 | G2-02 | 팀·아이디 칸 앞뒤 빈칸을 읽을 때마다 뗀다(teamNameSql) | 빈칸을 지운다 | 칸을 그대로 견주게 줄이고, 팀은 팀 목록 표(번호)로 잇는다 | src/lib/roleSql.ts |
 | G2-03 | 승인 칸 Y·N·빈칸·소문자를 읽을 때 같게 본다 | Y·N 두 값으로 | yes·yesSql 의 빈칸·소문자 맞춤을 걷어낸다 | src/lib/flags.ts |

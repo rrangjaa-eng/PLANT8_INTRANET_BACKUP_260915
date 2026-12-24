@@ -4,6 +4,17 @@
  * DB를 읽지 않는 파일이라 브라우저에서도 쓴다.
  */
 import { teamName } from "./roles";
+import { eventDateOf } from "./dates";
+
+/**
+ * 카드 사용 내역에 함께 적는 행사명·행사일(CARD_USED.event_tit·event_date: 옛 표의 복사본, 전환 전엔 칸을 없앨 수 없다).
+ * 이 값을 적는 곳(카드 사용 등록·수정, 프로젝트 저장, 가져오기의 번호 부여)은 모두 이 함수로 만든다(예전엔 세 곳이 자르는 길이·날짜 꼴을 따로 적었다).
+ * 행사명 칸은 200자, 행사일 칸은 10자라 기간이면 시작일만 넣는다(옛 자료와 같은 꼴).
+ */
+export const cardEventOf = (p: { project_name: string | null; project_date: string | null } | null | undefined) => ({
+  event_tit: (p?.project_name ?? "").slice(0, 200),
+  event_date: p ? eventDateOf(p.project_date) : "",
+});
 
 /** 구분: 빈 값(옛 자료)·「행사관련 사용내역」은 행사 사용, 그 밖(야근식대(일반관리비)·접대비)은 행사 없는 일반 사용 */
 export const CARD_GENERAL = ["일반관리비", "접대비"] as const;

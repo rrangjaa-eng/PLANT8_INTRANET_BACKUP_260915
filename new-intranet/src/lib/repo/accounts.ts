@@ -1,6 +1,7 @@
 import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import { accountComplete, joinAccount, matchAccount, parseAccount, type Account, type AccountMatch } from "../bankAccount";
 import { josa } from "../josa";
+import { teamNameSql } from "../roleSql";
 
 /**
  * 업체·지급요청서의 은행·계좌번호·예금주.
@@ -32,8 +33,9 @@ export async function syncPartnerAccounts(): Promise<number> {
   const now = nowKst();
   let n = 0;
   for (const p of todo) if (await splitIfUnchanged(p.num, p.account_number, now)) n++;
-  // 지워진 업체의 나눈 값은 치운다
-  if (todo.length) await exec("DELETE A FROM app_partner_account A LEFT JOIN fone_partners P ON P.num = A.partner_num WHERE P.num IS NULL");
+  // 가져오기가 지운 업체의 나눈 값은 치운다 (이 시스템의 업체 삭제는 deletePartner 가 같은 트랜잭션에서 지운다).
+  // 지운 업체는 todo 에 나오지 않으므로 todo 와 상관없이 늘 본다
+  await exec("DELETE A FROM app_partner_account A LEFT JOIN fone_partners P ON P.num = A.partner_num WHERE P.num IS NULL");
   return n;
 }
 
@@ -136,7 +138,8 @@ async function partnersByCompany(companies: string[], db: Db = pool()): Promise<
   const out = new Map<string, RegisteredPartner[]>();
   if (!names.length) return out;
   const partners = await rows<{ num: number; company: string; contact_name: string | null; contact_phone: string | null; contact_hphone: string | null }>(
-    `SELECT num, company, contact_name, contact_phone, contact_hphone FROM fone_partners WHERE company IN (${names.map(() => "?").join(",")}) ORDER BY num ASC`,
+    // 앞뒤 빈칸은 JS trim 과 같은 글자로 지우고 견준다(업체명 바꾸기·쓰인 줄 세기의 copyIsSql 과 같은 규칙). 예전엔 원문 그대로 견줘 탭이 붙은 업체는 계좌를 못 찾았다
+    `SELECT num, company, contact_name, contact_phone, contact_hphone FROM fone_partners WHERE ${teamNameSql("company")} IN (${names.map(() => "?").join(",")}) ORDER BY num ASC`,
     names,
     db,
   );

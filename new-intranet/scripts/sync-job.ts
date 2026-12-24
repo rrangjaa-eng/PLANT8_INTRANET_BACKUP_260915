@@ -25,6 +25,7 @@ import { fitOldTables } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
 import { syncPartnerAccounts } from "../src/lib/repo/accounts";
 import { normalizeLegacyValues, normalizeSummary } from "../src/lib/legacyNormalize";
+import { teamNameSql } from "../src/lib/roleSql";
 import { getSettings } from "../src/lib/settings";
 import { allSubteamsOf } from "../src/lib/settingsRules";
 import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeAws, promoteStage, settleImportedProjects, zeroDatesToNull, decodeOldEntities } from "./syncMerge";
@@ -299,11 +300,11 @@ async function tableExists(database: string, table: string) {
   return (x as unknown[]).length > 0;
 }
 /**
- * 같은 업체인가: 번호가 같고 덤프의 업체 이름이 떠 둘 때 이름(com_name) 또는 지난 기준의 이름(base_name)과 같다(앞뒤 공백만 무시).
+ * 같은 업체인가: 번호가 같고 덤프의 업체 이름이 떠 둘 때 이름(com_name) 또는 지난 기준의 이름(base_name)과 같다(앞뒤 빈칸 무시: JS trim 과 같은 글자 모음, roleSql.teamNameSql).
  * base_name 도 보는 까닭: 이 시스템에서 업체 이름만 고쳤으면 덤프에는 예전 이름이 들어와 com_name 과 다르다.
  */
 const SAME_PARTNER =
-  "(TRIM(COALESCE(P.company, '')) = TRIM(COALESCE(K.com_name, '')) OR (K.has_base = 1 AND TRIM(COALESCE(P.company, '')) = TRIM(COALESCE(K.base_name, ''))))";
+  `(${teamNameSql("P.company")} = ${teamNameSql("K.com_name")} OR (K.has_base = 1 AND ${teamNameSql("P.company")} = ${teamNameSql("K.base_name")}))`;
 export async function keepPartnerAccounts(base: string) {
   const [[k]] = (await pool().query("SELECT COUNT(*) n FROM app_partner_account_keep")) as unknown as [{ n: number }[]];
   if (!Number(k.n))

@@ -2,7 +2,7 @@
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { deletePartner, getPartner, insertPartner, partnerLineCount, partnersByCompany, updatePartner } from "@/lib/repo/masters";
+import { deletePartner, getPartner, insertPartner, partnersByCompany, updatePartner } from "@/lib/repo/masters";
 import { FormError, num, safePath, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
@@ -84,11 +84,11 @@ export async function removePartner(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const back = safePath(str(fd, "back", 1000), "/partners");
-    const p = await getPartner(num(fd, "num"));
-    if (!p) redirect(withMsg(back, "이미 삭제된 업체입니다."));
-    const used = p.company ? await partnerLineCount(p.company) : 0;
-    await deletePartner(p.num);
-    await audit(me, { kind: "partner", action: "삭제", num: p.num, title: p.company ?? "", before: p });
+    // 잠금·계좌·업체·변경 기록을 한 트랜잭션으로 (repo masters.deletePartner)
+    const r = await deletePartner(num(fd, "num"), (c, { before: p }) =>
+      audit(me, { kind: "partner", action: "삭제", num: p.num, title: p.company ?? "", before: p }, c));
+    if (!r) redirect(withMsg(back, "이미 삭제된 업체입니다."));
+    const used = r.used;
     redirect(withMsg(back, used ? `삭제했습니다. 이 업체명을 쓰는 견적 줄 ${used}건은 그대로 남지만, 이 업체명으로는 새 페이먼트를 만들 수 없습니다(은행·계좌번호·예금주가 있는 업체등록이 필요합니다).` : "삭제했습니다."));
   }, "/partners");
 }
