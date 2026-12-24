@@ -628,7 +628,8 @@ async function takeLock(): Promise<mysql.Connection | null> {
   return null;
 }
 
-async function main() {
+/** 한 회차(Cloud Run 작업 한 번). tests/sync-job-flow.test.ts 가 가짜 버킷·Cloud SQL API 로 갈래마다 돌려 본다 */
+export async function runOnce() {
   const project = env("PROJECT_ID");
   const bucket = env("BUCKET");
   const instance = env("INSTANCE");
@@ -680,7 +681,7 @@ export async function checkDeployLag(now = new Date(), get: typeof fetch = fetch
   if (lag) warn(lag);
 }
 
-async function work(project: string, bucket: string, instance: string, database: string) {
+export async function work(project: string, bucket: string, instance: string, database: string) {
   // 새 표(app_*)를 먼저 맞춘다. 아래에서 읽고 쓰는 전환 상태·가져오기 기록 표가 늘 있게 한다
   await applyAppTables(log);
   // 전환이 끝났으면 더는 가져오지 않는다. 예약이 있으면 이번 회차가 전환을 실행한다
@@ -936,7 +937,7 @@ async function closeAfterCutover(bucket: string, database: string, cut: Cutover 
 }
 
 if (require.main === module) {
-  main()
+  runOnce()
     .then(() => pool().end())
     .catch(async (e) => {
       logError("sync", "실패", e);

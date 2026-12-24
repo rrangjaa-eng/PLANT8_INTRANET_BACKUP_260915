@@ -18,18 +18,12 @@ describe("되살리기 표시 이름 규칙", () => {
   it("common.sh HOLD_DB 와 같은 이름을 본다", () => {
     expect(read("deploy/common.sh")).toContain(`HOLD_DB="\${DB}${HOLD_SUFFIX}"`);
   });
-  it("restore-db.sh 는 표시를 만든 뒤 운영 DB 를 지우고, 가져오기 작업은 표시를 보면 그 회차에 아무것도 하지 않는다", () => {
+  it("restore-db.sh 는 표시를 만든 뒤 운영 DB 를 지운다", () => {
     const sh = read("deploy/restore-db.sh");
     const create = sh.indexOf('databases create "$HOLD_DB"'), drop = sh.indexOf('databases delete "$DB"');
     expect(create).toBeGreaterThan(0);
     expect(drop).toBeGreaterThan(create);
-    const job = read("scripts/sync-job.ts");
-    const main = job.slice(job.indexOf("async function main("), job.indexOf("async function main(") + 1500);
-    // 운영 DB 에 쓰는 일(가져오기 work·업체 계좌 나눔)보다 먼저 본다
-    const at = main.search(/if \(await restoreHeld\(database\)\) return/);
-    expect(at).toBeGreaterThan(0);
-    expect(at).toBeLessThan(main.indexOf("await work("));
-    expect(at).toBeLessThan(main.indexOf("syncPartnerAccounts()"));
+    // 가져오기 작업이 표시를 보면 그 회차에 운영 DB 에 아무것도 하지 않는지는 tests/sync-job-flow.test.ts 가 실제로 돌려 본다
   });
 });
 
