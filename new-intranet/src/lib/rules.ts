@@ -6,7 +6,7 @@
 import { toInt, typedAmount } from "./money";
 import { canSeeProject, CEO_SUBTEAM, isAdminTeam, isCeo, isMgmt, requestLevel, roleOf, roleTeam, sameId, sameName, type Member } from "./roles";
 import { notYesSql, yes, yesSql } from "./flags";
-import { eventEndIso, kstTodayIso, nextDayIso, showDate } from "./dates";
+import { eventEndIso, kstTodayIso, nextDayIso, showDate, yearOfDate } from "./dates";
 
 /* ───────── 금액 계산 (옛 regist.js sumexe/tobenefit, 서버에서 다시 계산) ───────── */
 
@@ -128,19 +128,24 @@ function mayRequestProject(m: Member, p: ProjectFlags, projectLeaderId: string |
   return sameId(p.writeid, m.neo_id) || (writerGone && (isLeader || isAdminTeam(m)));
 }
 
+/** 승인요청을 아직 못 하는 까닭. text: 저장을 막을 때 띄우는 글, chip: 목록 담당자 칸에 단추 대신 보이는 짧은 표시(휴대폰은 마우스를 올릴 수 없어 표시만으로 알 수 있게) */
+export type RequestWait = { text: string; chip: string };
+
 /**
  * 승인요청을 아직 할 수 없는 까닭. 할 수 있으면 null.
  * 행사가 끝난 다음 날(한국 시간)부터 된다. 기간 행사는 끝일 기준. 행사일이 없거나 읽을 수 없으면 언제 끝났는지 알 수 없어 막고 행사일을 넣으라고 알린다.
  */
-export function projectRequestWait(p: { project_date: string | null }, today = kstTodayIso()): string | null {
+export function projectRequestWait(p: { project_date: string | null }, today = kstTodayIso()): RequestWait | null {
   const end = eventEndIso(p.project_date);
-  if (!end) return "행사일이 없어 승인요청할 수 없습니다. 프로젝트 수정에서 행사일을 넣어 주세요.";
-  if (today <= end) return `행사가 끝난 뒤 승인요청합니다. ${showDate(nextDayIso(end))}부터 할 수 있습니다.`;
-  return null;
+  if (!end) return { text: "행사일이 없어 승인요청할 수 없습니다. 프로젝트 수정에서 행사일을 넣어 주세요.", chip: "행사일 없음" };
+  if (today > end) return null;
+  const from = showDate(nextDayIso(end));
+  /* 표시는 올해면 월.일만(「12.25부터」), 해가 다르면 해까지 */
+  return { text: `행사가 끝난 뒤 승인요청합니다. ${from}부터 할 수 있습니다.`, chip: `${yearOfDate(from) === yearOfDate(today) ? from.slice(5) : from}부터` };
 }
 
-/** 목록에 「행사 뒤」로 알릴 까닭: 승인요청할 사람인데 날짜 때문에만 못 하는 경우. 아니면 null */
-export function projectRequestWaitFor(m: Member, p: ProjectApproveFlags, projectLeaderId: string | null, writerGone = false, today = kstTodayIso()): string | null {
+/** 목록 담당자 칸에 단추 대신 알릴 까닭: 승인요청할 사람인데 날짜 때문에만 못 하는 경우. 아니면 null */
+export function projectRequestWaitFor(m: Member, p: ProjectApproveFlags, projectLeaderId: string | null, writerGone = false, today = kstTodayIso()): RequestWait | null {
   return mayRequestProject(m, p, projectLeaderId, writerGone) ? projectRequestWait(p, today) : null;
 }
 

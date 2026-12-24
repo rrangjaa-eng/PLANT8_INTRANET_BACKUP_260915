@@ -192,7 +192,7 @@ export async function projectApprove(fd: FormData) {
       }
       // 행사가 아직 안 끝났거나 행사일이 없어 승인요청을 못 하는 경우는 그 까닭을 그대로 알린다
       const wait = action === "manager" ? projectRequestWaitFor(me, p, leader, gone) : null;
-      if (wait) throw new FormError(wait);
+      if (wait) throw new FormError(wait.text);
       if (action === "admin" && stuckNoLeader(p, leader))
         throw new FormError(noLeaderText(p.subteam, "stuck"));
       throw new FormError("지금은 이 승인을 할 수 없습니다. 앞 단계 승인이 끝났는지 확인해 주세요.");

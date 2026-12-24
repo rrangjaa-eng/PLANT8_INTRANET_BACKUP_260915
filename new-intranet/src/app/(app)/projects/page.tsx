@@ -220,7 +220,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="n" data-l="견적금액">{won(p.expect_total)}</td>
                   <td className="n" data-l="실행가">{won(p.execute_total)}</td>
                   <td className={isLoss(Number(p.expect_total), Number(p.execute_total)) ? "n loss" : "n"} data-l="수익률">{rateText(Number(p.expect_total), Number(p.execute_total))}</td>
-                  <td className="c m-step m-first" data-l="담당자">{btn("manager") ?? (reqWait ? <span className="chip warn" title={reqWait}>행사 뒤</span> : <Flag v={p.confirm_manager} />)}</td>
+                  <td className="c m-step m-first" data-l="담당자">{btn("manager") ?? (reqWait ? <span className="chip warn" title={reqWait.text}>{reqWait.chip}</span> : <Flag v={p.confirm_manager} />)}</td>
                   <td className="c m-step" data-l="팀장">{btn("leader") ?? (stuckNoLeader(p, leaderOf(leaders, p.subteam)) ? <span className="chip danger" title={noLeaderText(p.subteam, "stuck")}>팀장 없음</span> : <Flag v={p.confirm_kuckjang} />)}</td>
                   <td className="c m-step" data-l="관리팀">{btn("admin") ?? <Flag v={p.confirm_admin} />}</td>
                   <td className="c m-step" data-l="대표">{btn("ceo") ?? btn("ceoCancel") ?? <Flag v={p.confirm_ceo} />}</td>

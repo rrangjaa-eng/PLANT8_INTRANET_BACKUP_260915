@@ -68,23 +68,25 @@ describe("프로젝트 4단 승인", () => {
     // 하루 행사: 행사 당일까지는 못 하고 다음 날부터
     expect(projectActions(staff, flags("NNNN", "staff", "2026.12.24"), "lead", false, today)).toEqual([]);
     expect(projectActions(staff, flags("NNNN", "staff", "2026.12.23"), "lead", false, today)).toEqual(["manager"]);
-    expect(projectRequestWait({ project_date: "2026.12.24" }, today)).toBe("행사가 끝난 뒤 승인요청합니다. 2026.12.25부터 할 수 있습니다.");
+    expect(projectRequestWait({ project_date: "2026.12.24" }, today)).toEqual({ text: "행사가 끝난 뒤 승인요청합니다. 2026.12.25부터 할 수 있습니다.", chip: "12.25부터" });
     // 기간 행사는 끝일 기준 (시작일이 지났어도 끝일 전이면 못 한다). 점·빗금·물결 표기 모두
     expect(projectActions(staff, flags("NNNN", "staff", "2026.12.20-2026.12.24"), "lead", false, today)).toEqual([]);
     expect(projectActions(staff, flags("NNNN", "staff", "2026-12-20 ~ 2026-12-23"), "lead", false, today)).toEqual(["manager"]);
     // 달·해 넘김
-    expect(projectRequestWait({ project_date: "2026.12.31" }, today)).toMatch(/2027\.01\.01부터/);
+    // 해가 바뀌면 목록 표시에도 해까지 (「01.01부터」만으로는 어느 해인지 모름)
+    expect(projectRequestWait({ project_date: "2026.12.31" }, today)).toEqual({ text: "행사가 끝난 뒤 승인요청합니다. 2027.01.01부터 할 수 있습니다.", chip: "2027.01.01부터" });
     // 견적 단계(행사 전)의 새 프로젝트는 요청 단추가 없다
     expect(projectActions(staff, flags("NNNN", "staff", "2027.01.15"), "lead", false, today)).toEqual([]);
     // 행사일이 없거나 읽을 수 없으면 언제 끝났는지 몰라 막고, 행사일을 넣으라고 알린다
     expect(projectActions(staff, flags("NNNN", "staff", null), "lead", false, today)).toEqual([]);
-    expect(projectRequestWait({ project_date: "" }, today)).toMatch(/행사일을 넣어/);
-    expect(projectRequestWait({ project_date: "미정" }, today)).toMatch(/행사일을 넣어/);
+    // 목록에는 「행사일 없음」으로 (날짜를 기다리는 「…부터」와 구분)
+    expect(projectRequestWait({ project_date: "" }, today)).toEqual({ text: "행사일이 없어 승인요청할 수 없습니다. 프로젝트 수정에서 행사일을 넣어 주세요.", chip: "행사일 없음" });
+    expect(projectRequestWait({ project_date: "미정" }, today)?.chip).toBe("행사일 없음");
     // 등록자가 없어져 팀장·관리팀이 대신 요청할 때도 같은 날짜 규칙
     expect(projectActions(admin, flags("NNNN", "gone", "2026.12.30"), "lead", true, today)).toEqual([]);
     expect(projectActions(admin, flags("NNNN", "gone", "2026.12.01"), "lead", true, today)).toEqual(["manager"]);
-    // 「행사 뒤」 알림은 요청할 사람에게만, 날짜 때문에만 막힐 때만
-    expect(projectRequestWaitFor(staff, flags("NNNN", "staff", "2026.12.30"), "lead", false, today)).toMatch(/2026\.12\.31부터/);
+    // 단추 대신 보이는 표시는 요청할 사람에게만, 날짜 때문에만 막힐 때만
+    expect(projectRequestWaitFor(staff, flags("NNNN", "staff", "2026.12.30"), "lead", false, today)?.chip).toBe("12.31부터");
     expect(projectRequestWaitFor(leader, flags("NNNN", "staff", "2026.12.30"), "lead", false, today)).toBeNull();
     expect(projectRequestWaitFor(staff, flags("YNNN", "staff", "2026.12.30"), "lead", false, today)).toBeNull();
     // 요청 뒤 단계(팀장·관리팀·대표)는 행사일과 상관없다
