@@ -452,14 +452,14 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
         if (cmp.length) {
           res.conflicts += await note("삭제안함", `${gone} AND NOT (${ledger}) AND NOT (${rowSame("l", "x")})`, "예전 인트라넷에서는 지워졌지만 새 인트라넷에서 고친 줄이라 남김", `${B} x JOIN ${L} l ON ${on("l", "x")}`);
         }
-        // 프로젝트: 화면 삭제와 같은 규칙(rules.projectChildBlockSql). 새 인트라넷에 페이먼트·법카, 승인요청 뒤 견적 줄이 남아 있으면 지우지 않는다
+        // 프로젝트: 화면 삭제와 같은 규칙(rules.projectChildBlockSql). 새 인트라넷에 페이먼트·법카·리저브 장부 기록, 승인요청 뒤 견적 줄이 남아 있으면 지우지 않는다
         const kids = p.table === "fone_project" && p.pk.join() === "pro_num" ? await childTables(c, live, liveTables) : {};
         const children = projectChildBlockSql("l", kids, p.cols);
         if (children !== "0")
           res.conflicts += await note(
             "삭제안함",
             `${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND ${children}`,
-            "예전 인트라넷에서는 지워졌지만 새 인트라넷에 페이먼트·법인카드나 승인요청 뒤 견적 줄이 남아 있어 남김",
+            "예전 인트라넷에서는 지워졌지만 새 인트라넷에 페이먼트·법인카드·리저브 장부 기록이나 승인요청 뒤 견적 줄이 남아 있어 남김",
             `${B} x JOIN ${L} l ON ${on("l", "x")}`,
   );
         // 페이먼트 덩어리(PAIRED_ORDER 머리말): 덩어리의 남는 쪽을 가리키는 페이먼트·줄은 지우지 않는다(pairing 의 gone)
@@ -668,10 +668,13 @@ async function noteCodeDup(c: PoolConnection, live: string, stage: string, runAt
   return n;
 }
 
-/** 프로젝트에 딸린 표(페이먼트·법카·견적 줄) 가운데 db 에 있고 프로젝트 번호 칸이 있는 것 (rules.projectChildBlockSql 에 넘긴다) */
-async function childTables(c: PoolConnection, db: string, have: Set<string>): Promise<{ payment?: string; card?: string; line?: string }> {
+/** 프로젝트에 딸린 표(페이먼트·법카·견적 줄·리저브 장부) 가운데 db 에 있고 프로젝트 번호 칸이 있는 것 (rules.projectChildBlockSql 에 넘긴다) */
+async function childTables(c: PoolConnection, db: string, have: Set<string>): Promise<Parameters<typeof projectChildBlockSql>[1]> {
   const pick = async (table: string, col: string) => (have.has(table) && (await columnsOf(c, db, table)).some((x) => x.name === col) ? t(db, table) : undefined);
-  return { payment: await pick("QUOTATION_PAYMENT", "pro_num"), card: await pick("CARD_USED", "event_num"), line: await pick("QUOTATION_LINE", "pro_num") };
+  return {
+    payment: await pick("QUOTATION_PAYMENT", "pro_num"), card: await pick("CARD_USED", "event_num"), line: await pick("QUOTATION_LINE", "pro_num"),
+    reserve: await pick("app_reserve", "from_pro_num"), reserveUse: await pick("app_reserve_use", "pro_num"),
+  };
 }
 
 /**
@@ -712,7 +715,8 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
       const id = Number(g.pro_num);
       const pays = await cnt("QUOTATION_PAYMENT", "pro_num", id), cards = await cnt("CARD_USED", "event_num", id), lines = await cnt("QUOTATION_LINE", "pro_num", id);
       if (Number(g.blocked)) {
-        await note("삭제안함", id, `새 인트라넷에서 지웠던 프로젝트지만 예전 인트라넷에 페이먼트 ${pays}건·법인카드 ${cards}건·견적 줄 ${lines}건이 있어 남김: ${g.project_name ?? ""}`);
+        const reserve = (await cnt("app_reserve", "from_pro_num", id)) + (await cnt("app_reserve_use", "pro_num", id));
+        await note("삭제안함", id, `새 인트라넷에서 지웠던 프로젝트지만 예전 인트라넷에 페이먼트 ${pays}건·법인카드 ${cards}건·견적 줄 ${lines}건${reserve ? `, 리저브 장부 기록 ${reserve}건` : ""}이 있어 남김: ${g.project_name ?? ""}`);
         out.kept++;
         continue;
       }

@@ -293,7 +293,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect((await getCardUse(ids[0]))?.writeID).toBe(staff.neo_id);
     expect(await lineSums(proNum)).toEqual({ expect: 300000, execute: 277000 });
     await deleteCardUse(ids[1]);
-    expect(await childCounts(proNum)).toEqual({ lines: 3, payments: 0, cards: 1, ledger: 0 });
+    expect(await childCounts(proNum)).toEqual({ lines: 3, payments: 0, cards: 1, ledger: 0, reserve: 0 });
 
     // 일반관리비: 행사 없이 등록되고 견적 줄을 만들지 않는다. 고치고 지워도 프로젝트 합계는 그대로
     const sumsBefore = await lineSums(proNum);
@@ -304,7 +304,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     await updateCardUse(g, await cver(g), gen, { reason: "야근 식대", money: 9500, remark: "" });
     expect((await getCardUse(g))?.used_money).toBe(9500);
     expect(await lineSums(proNum)).toEqual(sumsBefore);
-    expect(await childCounts(proNum)).toEqual({ lines: 3, payments: 0, cards: 1, ledger: 0 });
+    expect(await childCounts(proNum)).toEqual({ lines: 3, payments: 0, cards: 1, ledger: 0, reserve: 0 });
     await deleteCardUse(g);
     expect(await getCardUse(g)).toBeUndefined();
 

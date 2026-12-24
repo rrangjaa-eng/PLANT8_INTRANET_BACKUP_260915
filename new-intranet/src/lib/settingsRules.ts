@@ -51,6 +51,11 @@ export type Settings = {
   siteName: string;
   /** 좁은 왼쪽 메뉴에 보이는 짧은 이름 */
   siteShort: string;
+  /**
+   * 리저브 메뉴 열림. 일반 설정 묶음(SECTION_KEYS)에 넣지 않는다: 닫기는 남은 돈이 0원일 때만이라
+   * 전용 저장(settings/actions.ts reserveMenuAction)이 설정 잠금 안에서 장부를 센 뒤에만 바꾼다(reserveRules.closeBlock)
+   */
+  reserveOn: boolean;
 };
 
 export { DEFAULT_TAX_RULES };
@@ -83,6 +88,8 @@ export const DEFAULTS: Settings = {
   perAudit: 50,
   siteName: "PLANT8",
   siteShort: "P8",
+  // 12-24 사용자 결정: 리저브 메뉴는 닫힌 채로 배포한다
+  reserveOn: false,
 };
 
 /** 숫자 설정 가운데 빈칸이면 기본값을 쓰는 키. 빈칸은 저장된 값을 지우는 것으로 적는다(-1 같은 표시값을 쓰지 않는다) */
@@ -194,6 +201,7 @@ export function parseSettings(raw: Record<string, string>): Settings {
     perAudit: intIn(s("perAudit"), 5, 200) ?? d.perAudit,
     siteName,
     siteShort: (s("siteShort") ?? "").trim() || d.siteShort,
+    reserveOn: s("reserveOn") === undefined ? d.reserveOn : s("reserveOn") === "Y",
   };
 }
 
