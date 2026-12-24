@@ -50,7 +50,7 @@ describe("바뀐 것만 반영", () => {
     await ensureIdBands(c!, names.live);
     const S = `\`${names.stage}\`.item`, L = `\`${names.live}\`.item`;
     // 예전 인트라넷: 5 추가, 1 이름·금액 수정, 2 금액 수정, 3·4 삭제
-    await run(`INSERT INTO ${S} (num, name, money, d) VALUES (5,'마',500,'0000-00-00')`).catch(() => run(`INSERT INTO ${S} (num, name, money) VALUES (5,'마',500)`));
+    await run(`INSERT INTO ${S} (num, name, money) VALUES (5,'마',500)`);
     await run(`UPDATE ${S} SET name='가2', money=111 WHERE num=1`);
     await run(`UPDATE ${S} SET money=222 WHERE num=2`);
     await run(`DELETE FROM ${S} WHERE num IN (3,4)`);
@@ -87,7 +87,6 @@ describe("바뀐 것만 반영", () => {
     await fresh();
     const S = `\`${names.stage}\`.item`, L = `\`${names.live}\`.item`;
     await run(`UPDATE ${S} SET name='A' WHERE num=1`);
-    await run(`UPDATE ${names.live}.item SET name='a' WHERE num=1`).catch(() => {});
     await run(`UPDATE \`${names.base}\`.item SET name='a' WHERE num=1`);
     await run(`UPDATE ${L} SET name='a' WHERE num=1`); // 대소문자만 바뀐 것도 옮긴다
     await run(`DELETE FROM ${S} WHERE num=2`);

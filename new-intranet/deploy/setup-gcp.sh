@@ -61,9 +61,9 @@ step "2/8 API 켜기"
 gcloud services enable run.googleapis.com sqladmin.googleapis.com secretmanager.googleapis.com \
   artifactregistry.googleapis.com cloudbuild.googleapis.com storage.googleapis.com
 
-step "3/8 Cloud SQL (MySQL 8.0, ${REGION})"
+step "3/8 Cloud SQL (${DB_VERSION}, ${REGION})"
 if ! gexists gcloud sql instances describe "$INSTANCE"; then
-  gcloud sql instances create "$INSTANCE" --database-version=MYSQL_8_0 --region="$REGION" --tier="$TIER" \
+  gcloud sql instances create "$INSTANCE" --database-version="$DB_VERSION" --region="$REGION" --tier="$TIER" \
     --storage-size=10GB --storage-auto-increase --backup-start-time=18:00 --enable-bin-log \
     --database-flags=character_set_server=utf8mb4,default_time_zone=+09:00
 fi

@@ -58,7 +58,7 @@ afterAll(async () => {
     await deleteProject(proNum);
   }
   if (up) for (const n of extra) await deleteProject(n);
-  if (up) await exec("DELETE FROM app_project_code_seq WHERE prefix IN ('98','99')").catch(() => {});
+  if (up) await exec("DELETE FROM app_project_code_seq WHERE prefix IN ('98','99')");
   if (up) await exec("DELETE FROM fone_member WHERE neo_id IN ('__t_staff','__t_lead')");
   if (up) await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company = '__t업체'");
   if (up) await exec("DELETE FROM fone_partners WHERE company = '__t업체'");

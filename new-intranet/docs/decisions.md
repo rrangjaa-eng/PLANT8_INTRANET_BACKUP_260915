@@ -15,6 +15,8 @@
 - **X-xx**: 2026-12-17 재점검 코덱스 검토(X-01~16).
 - **K1~K8-xx**: 2026-12-17 공통 코드로 모은 뒤 빠진 곳 전수조사(K1 업무 규칙·K2 자료 구조·K3 공통 코드·K4 설정·배포·K5 가져오기·전환·K6 시험·K7 문서·K8 화면).
 - **다른 분야 S·I·B·O·P·A·T·X·V·C-xx**: 2026-12-17 다른 분야 빈틈 전수조사(S 보안·I 자료 무결성·B 백업·O 운영·P 성능·A 접근성·T 날짜·X 출력물·V 개인정보·C 전환·인수인계). 앞 점검과 글자가 같으므로 코드·시험에는 늘 「다른 분야」를 붙여 적는다.
+- **판정 N-xx**: 2026-12-23 AI 슬롭 전 분야 판정(N-01~08).
+- **다시 찾기 N·G-xx**: 2026-12-24 증상만 가린 코드 다시 찾기(12-17 G 70건 재판정 + 새 N-01~15). 12-23 「판정 N-xx」와 다른 번호이므로 늘 「다시 찾기」를 붙인다.
 - 시험 이름과 코드 주석에 적는 번호는 이 표에 있는 번호만 쓴다(tests/decision-numbers.test.ts가 본다). 바뀐 결정은 옛 줄을 지우지 않고 ~~취소선~~과 새 번호를 단다.
 - 2026-11-26에 있었던 권한 전수조사와 검색 전수조사는 시험 머리 주석에만 이름이 남아 있었다. 번호는 없었다.
 - **K1~K8-xx**: 2026-12-17 공통 코드로 모은 뒤 빠진 곳 전수조사.
@@ -367,3 +369,19 @@
 | 2026-12-23 | 판정 N-02 | 전환 30일 정리 뒤 걷어낼 전환 전용 코드와 차례를 docs/after-cutover-cleanup.md 에 정해 둔다 | docs/after-cutover-cleanup.md |
 | 2026-12-24 | 결정 | 견적에는 승인이 없다. 프로젝트 승인요청은 프로젝트가 끝났다는 완료 승인 요청이라 행사가 끝난 다음 날(한국 시간, 기간 행사는 끝일 기준)부터 한 번 한다. 행사일이 없으면 막고 행사일을 넣으라고 알린다. 남은 페이먼트·계산서는 막지 않는다. 목록 담당자 칸은 단추 대신 「12.25부터」(해가 다르면 해까지)·「행사일 없음」을 글자로 보인다(휴대폰은 마우스를 올릴 수 없어 표시만으로 알게). 서버·목록 모두 rules.projectRequestWait 하나 | src/lib/rules.ts, src/lib/dates.ts, (app)/projects/actions.ts, (app)/projects/page.tsx, tests/rules.test.ts |
 | 2026-12-24 | 요청 | 페이먼트 화면·인쇄의 균형: 4칸 입력 격자는 위아래 표와 같은 폭(바깥 양식은 한 칸 격자, 폭 상한 없음)이고 결재란도 같은 폭. 인쇄 문서는 목록 인쇄용 표 폭 규칙을 받지 않고, 제목은 꺾지 않으며 결재란은 고정 폭, 줄 명세 합계 줄은 마지막 쪽에 한 번 | src/app/globals.css, tests/print-doc.test.ts, docs/design/checks/2026-12-24-payment-balance.md |
+| 2026-12-24 | 다시 찾기 N-08 | 전환 뒤로 미룬 일은 이 표에 내용이 「전환 뒤로 미룸:」으로 시작하는 줄로 적고, 같은 번호를 docs/after-cutover-cleanup.md 「전환 뒤 바꿀 규칙·자료」 표에도 적는다. 두 곳의 번호가 같은지 시험이 본다(코드 주석·메모에만 두면 전환 뒤에도 읽을 때 맞추기가 남는다) | docs/after-cutover-cleanup.md, tests/decision-numbers.test.ts |
+| 2026-12-24 | G1-09 | 전환 뒤로 미룸: 업체·카드·분류·클라이언트 이름은 줄·카드 내역에 글자로 복사돼 있어, 이름을 바꾸면 renameCopies 가 복사본을 함께 바꾼다(클라이언트 코드·프로젝트 이름은 아직 따로). 옛 표는 예전 인트라넷과 같이 쓰므로 전환 전엔 칸을 못 바꾼다. 전환 뒤 번호 칸으로 잇고 이름은 번호로 읽는다 | src/lib/repo/masters.ts, src/lib/repo/projects.ts |
+| 2026-12-24 | G1-11 | 전환 뒤로 미룸: 행사일은 글자 칸(project_date)이 원본이고 시작일 DATE 칸(project_edate)이 따로 있다. 전환 때 글자를 저장 모양 하나(2026.05.01-2026.05.03)로 맞추고, 전환 뒤 시작일·끝일 DATE 칸 둘을 원본으로 삼아 글자 쪼개기(splitProjectDate)를 걷어낸다. 시작일 칸과 글자의 시작일이 다른 줄은 그때 먼저 확인한다 | src/lib/dates.ts, src/lib/legacyNormalize.ts |
+| 2026-12-24 | G1-12 | 전환 뒤로 미룸: 법카 줄인지를 카드 번호 칸과 줄 상태 「법카사용」 두 칸으로 본다(isCardLine·cardLineSql 한 곳). 예전 인트라넷이 두 칸을 따로 적어 가져오므로 전환까지 둘 다 본다. 전환 뒤 한 칸으로 합친다 | src/lib/rules.ts |
+| 2026-12-24 | G1-14 | 전환 뒤로 미룸: 페이먼트에 묶인 줄은 옛 칸(quo_num 쉼표 글자)과 연결 표(app_payment_line) 두 벌이고 가져올 때마다 맞춘다. 반려한 단계는 묶인 첫 줄 상태 글자로 안다(rejectedStepOf). 전환 뒤 연결 표만 원본으로 하고, 반려 단계는 페이먼트에 적는다 | src/lib/rules.ts, src/lib/repo/payments.ts, src/lib/repo/paymentLines.ts |
+| 2026-12-24 | G2-01 | 전환 뒤로 미룸: 전환 때 계산서 빈 줄(NULL·''·[""]·["",""])을 「없음」 한 모양(NULL)으로 정리한다. 전환 뒤 읽을 때 옛 빈 모양을 맞추는 식(invoiceEmptySql·readInvoices)을 NULL 만 보게 줄인다 | src/lib/invoices.ts, src/lib/legacyNormalize.ts, tests/legacy-normalize.test.ts |
+| 2026-12-24 | G2-02 | 전환 뒤로 미룸: 팀·아이디 칸의 앞뒤 빈칸은 전환 때 정리한다. 전환 뒤 읽을 때마다 빈칸을 떼는 teamNameSql(목록 조건 곳곳)은 칸을 그대로 견주게 줄이고, 팀은 목록 표(팀 번호)로 잇는다 | src/lib/roleSql.ts, src/lib/legacyNormalize.ts |
+| 2026-12-24 | G2-03, G2-08 | 전환 뒤로 미룸: 승인 칸 Y·N·빈칸·소문자와 카드 구분 옛 이름은 전환 때 한 모양으로 정리한다(2026-12-17 결정). 전환 뒤 읽을 때 같게 보던 식(flags.yes·yesSql 의 빈칸·소문자, cardKinds.KIND_ALIAS)을 걷어낸다 | src/lib/flags.ts, src/lib/cardKinds.ts |
+| 2026-12-24 | G2-04 | 전환 뒤로 미룸: 줄 상태 빈 값·「페이먼트」는 전환 때 「페이먼트등록」으로 정리한다. 전환 뒤 lineStatusOf·lineStatusSql 의 빈 값 맞춤을 걷어낸다 | src/lib/rules.ts |
+| 2026-12-24 | G2-06 | 전환 뒤로 미룸: 금액·날짜는 옛 표에 글자로 저장된다. 전환 때 법카 날짜(사용일·행사일)를 저장 모양 하나(2026.05.01)로 정리한다. 전환 뒤 카드 사용일의 모양 맞춤(REPLACE)을 걷어내고, 금액·날짜 칸은 숫자·DATE 칸으로 넓혀 옮긴 뒤 좁힌다(넓히고 좁히기 규칙). 그때까지 글자 금액 읽기는 storedAmount·sqlMoney 가 같은 빈칸 모음을 쓴다 | src/lib/money.ts, src/lib/repo/cards.ts, src/lib/legacyNormalize.ts, tests/money-sql.test.ts |
+| 2026-12-24 | G3-02 | 전환 뒤로 미룸: 프로젝트 번호는 예전 인트라넷처럼 행사명 앞 「[26001]」 글자에 있다(꺼내기는 projectCode 한 곳, 2026-12-10 결정). 전환 뒤 번호 칸을 원본으로 한다 | src/lib/projectCode.ts |
+| 2026-12-24 | G5-07 | 전환 뒤로 미룸: 쓰지 않는 결재란 이름 표(app_payment_sign)는 남은 줄을 페이먼트와 함께 지우려고 페이먼트 딸린 표 목록에 남아 있다. 전환 뒤 목록에서 빼고 표를 지운다(좁히기 sql) | src/lib/paymentTables.ts |
+| 2026-12-24 | 다시 찾기 G2-06 | 저장된 금액 읽기의 SQL 짝(sqlMoney)이 쉼표·보통 빈칸만 떼어 탭·줄바꿈·전각 빈칸이 든 금액을 화면과 다르게 읽었다. JS(storedAmount)와 같은 빈칸 모음(roles.EDGE_SPACE)을 뗀다. 같은 답인지 로컬 DB로 본다 | src/lib/money.ts, tests/money-sql.test.ts |
+| 2026-12-24 | 다시 찾기 G2-01, G2-06, G1-11 | 전환 때 옛 값 정리에 계산서 빈 줄·법카 날짜·행사일 모양을 더한다. 읽는 답은 그대로(시험). 작업 기록 한 줄은 legacyNormalize.normalizeSummary 한 곳에서 만들어, 정리 대상을 늘리면 형식 검사가 이름 빠짐을 잡는다 | src/lib/legacyNormalize.ts, scripts/sync-job.ts, tests/legacy-normalize.test.ts |
+| 2026-12-24 | 다시 찾기 N-12 | 시험 DB 판은 운영과 같아야 한다. 판은 deploy/config.env DB_VERSION 한 곳(처음 설치·시험 막기가 함께 읽는다). 다른 판(MariaDB 등)이면 자동 시험을 시작하지 않고, GitHub 시험 DB 그림이 같은 판인지 시험이 본다 | tests/guard.ts, deploy/config.env, deploy/setup-gcp.sh, tests/db-version.test.ts |
+| 2026-12-24 | 다시 찾기 G6-07 | 시험은 준비·정리에서도 오류를 버리지 않는다(`.catch(() => …)` 금지, 접속 닫기와 DB 없을 때 건너뛰기만 예외). 남은 다섯 곳을 고치고 검사로 막는다 | tests/no-swallow.test.ts, tests/sync-merge.test.ts |

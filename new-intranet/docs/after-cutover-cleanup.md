@@ -35,3 +35,28 @@
 3. scripts/·deploy/ 의 묶음과 그 시험을 걷어낸다. `.github/workflows/deploy-intranet.yml` 의 가져오기 작업 갱신 단계도 함께 뺀다.
 4. README·docs/cutover-day.md 의 전환 절은 「지난 일」로 옮기고, 지금 쓰는 절차만 남긴다.
 5. 시험 전체·빌드·운영 화면을 확인한다.
+
+## 전환 뒤 바꿀 규칙·자료
+
+함께 돌리는 동안 옛 표(`fone_*`·`QUOTATION_*`·`CARD_USED`)는 예전 인트라넷과 같은 모양이어야 해서 칸을 바꿀 수 없다.
+그래서 아래 일은 「읽을 때 맞추기」나 「두 벌을 가져올 때마다 맞추기」로 버티고 있다. 전환 때 옛 값은 한 모양으로 정리되므로(`src/lib/legacyNormalize.ts`),
+전환 뒤에는 맞추는 식을 걷어내고 칸 자체를 바꾼다. 결정은 `docs/decisions.md` 의 「전환 뒤로 미룸:」 줄에 있고, 두 곳의 번호가 같은지 `tests/decision-numbers.test.ts` 가 본다.
+옛 표 칸을 바꾸는 일은 「먼저 넓히고 나중에 좁힌다」(`docs/operations.md`)를 따른다.
+
+| 번호 | 지금(전환까지) | 전환 때 | 전환 뒤 할 일 | 관련 코드 |
+|---|---|---|---|---|
+| G1-03 | 페이먼트 금액은 줄 실행가의 복사본. 요청서를 열 때·저장 직전에 줄이 바뀌었는지 본다 | — | 금액은 승인요청 때만 굳히고, 열 때 다시 채우기·줄 합계 비교를 걷어낸다 | src/lib/payAmount.ts |
+| G1-09 | 업체·카드·분류·클라이언트 이름이 줄·카드 내역에 글자로 복사돼 있어 바꿀 때 복사본도 바꾼다 | — | 번호 칸으로 잇고 이름은 번호로 읽는다. renameCopies·클라이언트 코드 바꾸기·프로젝트 이름 치환을 걷어낸다 | src/lib/repo/masters.ts, src/lib/repo/projects.ts |
+| G1-11 | 행사일은 글자 칸(project_date)을 읽을 때마다 쪼갠다. 시작일 칸(project_edate)이 따로 있다 | 글자를 저장 모양 하나로 | 시작일·끝일 DATE 칸 둘을 원본으로(시작일 칸과 어긋나는 줄 먼저 확인), splitProjectDate 를 걷어낸다 | src/lib/dates.ts |
+| G1-12 | 법카 줄인지를 카드 번호 칸·상태 「법카사용」 두 칸으로 본다 | — | 한 칸으로 합치고 두 칸 조건을 걷어낸다 | src/lib/rules.ts |
+| G1-14 | 묶인 줄은 옛 칸(quo_num 쉼표 글자)과 연결 표 두 벌. 반려 단계는 첫 줄 상태 글자로 안다 | 연결 표를 옛 칸에서 다시 만든다 | 연결 표만 원본으로, quo_num 맞추기를 걷어낸다. 반려 단계는 페이먼트에 적는다 | src/lib/repo/paymentLines.ts, src/lib/rules.ts |
+| G2-01 | 계산서 「없음」이 NULL·''·[""]·["",""] 여러 모양. 읽을 때 같게 본다 | NULL 한 모양으로 | invoiceEmptySql·readInvoices 가 NULL 만 「없음」으로 보게 줄인다 | src/lib/invoices.ts |
+| G2-02 | 팀·아이디 칸 앞뒤 빈칸을 읽을 때마다 뗀다(teamNameSql) | 빈칸을 지운다 | 칸을 그대로 견주게 줄이고, 팀은 팀 목록 표(번호)로 잇는다 | src/lib/roleSql.ts |
+| G2-03 | 승인 칸 Y·N·빈칸·소문자를 읽을 때 같게 본다 | Y·N 두 값으로 | yes·yesSql 의 빈칸·소문자 맞춤을 걷어낸다 | src/lib/flags.ts |
+| G2-04 | 줄 상태 빈 값·「페이먼트」를 「페이먼트등록」으로 읽는다 | 「페이먼트등록」으로 | lineStatusOf·lineStatusSql 의 빈 값 맞춤을 걷어낸다 | src/lib/rules.ts |
+| G2-06 | 금액·날짜를 글자로 저장. 카드 사용일은 모양을 맞춰 견준다 | 법카 날짜를 저장 모양 하나로 | 카드 사용일 REPLACE 를 걷어내고, 금액·날짜 칸을 숫자·DATE 칸으로 옮긴다 | src/lib/money.ts, src/lib/repo/cards.ts |
+| G2-08 | 카드 구분 옛 이름을 읽을 때 지금 이름으로 바꾼다 | 지금 이름으로 | KIND_ALIAS 를 걷어낸다 | src/lib/cardKinds.ts |
+| G3-02 | 프로젝트 번호는 행사명 앞 「[26001]」 글자에서 꺼낸다 | — | 번호 칸을 원본으로 한다 | src/lib/projectCode.ts |
+| G5-07 | 쓰지 않는 결재란 이름 표(app_payment_sign)가 페이먼트 딸린 표 목록에 남아 있다 | — | 목록에서 빼고 표를 지운다(좁히기 sql) | src/lib/paymentTables.ts |
+
+이 표의 일은 위 「차례」 3번(전환 전용 코드 걷어내기)이 끝난 뒤 하나씩 따로 한다. 하나를 끝내면 이 표에서 그 줄을 지우고, 결정 기록의 「전환 뒤로 미룸:」 줄은 ~~취소선~~을 그은 뒤 끝난 줄을 더한다.
