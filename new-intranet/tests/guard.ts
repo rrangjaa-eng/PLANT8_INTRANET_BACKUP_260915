@@ -4,6 +4,7 @@
  */
 import fs from "node:fs";
 import mysql from "mysql2/promise";
+import { connectionOptions, LOOPBACK } from "../src/lib/db";
 
 export default async function guard() {
   if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
@@ -12,10 +13,11 @@ export default async function guard() {
     throw new Error(`자동 시험을 시작하지 않았습니다: ${why}. 시험은 자료를 바꾸므로 로컬 사본 DB에서만 돌립니다.`);
   };
   if (process.env.DB_SOCKET) stop(`DB_SOCKET(${process.env.DB_SOCKET})으로 연결하도록 되어 있습니다`);
-  if (!["127.0.0.1", "localhost", "::1"].includes(host)) stop(`DB_HOST가 이 컴퓨터가 아닙니다(${host})`);
+  if (!LOOPBACK.has(host)) stop(`DB_HOST가 이 컴퓨터가 아닙니다(${host})`);
   let c: mysql.Connection | undefined;
   try {
-    c = await mysql.createConnection({ host, port: Number(process.env.DB_PORT || 3306), user: process.env.DB_USER, password: process.env.DB_PASSWORD, connectTimeout: 3000 });
+    // 시험이 쓰는 접속과 같은 설정으로 붙는다(로그인 방식 등이 달라 여기서만 못 붙고 넘어가면 막기가 빠진 채 시험이 돈다)
+    c = await mysql.createConnection(connectionOptions({ database: undefined, connectTimeout: 3000 }));
   } catch {
     return; // DB가 없으면 DB 시험은 건너뛴다
   }

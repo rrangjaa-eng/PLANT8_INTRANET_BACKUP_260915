@@ -2,7 +2,7 @@
 # 값은 deploy/config.env 한 곳에 있다. 스크립트에 넘긴 PROJECT_ID가 설정과 다르면 멈춘다(다른 프로젝트에 반쯤 배포되지 않게).
 _COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _cfg() { sed -n "s/^$1=\\([^[:space:]]*\\)\$/\\1/p" "$_COMMON_DIR/config.env"; }
-for _k in REGION INSTANCE SERVICE JOB UPLOAD_SVC AR_REPO DB DB_USER DEPLOY_SA_NAME WIF_POOL WIF_PROVIDER JOB_SA_NAME JOB_ROLE EC2_SA_NAME SIGN_SA_NAME SECRET_DB_PASS SECRET_SESSION SECRET_UPLOAD_TOKEN; do
+for _k in REGION INSTANCE SERVICE JOB UPLOAD_SVC AR_REPO DB DB_USER DEPLOY_SA_NAME WIF_POOL WIF_PROVIDER JOB_SA_NAME JOB_ROLE EC2_SA_NAME SIGN_SA_NAME SECRET_DB_PASS SECRET_SESSION SECRET_UPLOAD_TOKEN WEB_SA_NAME BACKUP_DAYS; do
   _v="$(_cfg "$_k")"; [ -n "$_v" ] || { echo "deploy/config.env에 $_k 값이 없습니다." >&2; exit 1; }
   printf -v "$_k" '%s' "$_v"
 done
@@ -15,11 +15,36 @@ CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
 sa_email() { printf '%s@%s.iam.gserviceaccount.com' "$1" "$PROJECT_ID"; }
 JOB_SA="$(sa_email "$JOB_SA_NAME")"; DEPLOY_SA="$(sa_email "$DEPLOY_SA_NAME")"
 EC2_SA="$(sa_email "$EC2_SA_NAME")"; SIGN_SA="$(sa_email "$SIGN_SA_NAME")"
+WEB_SA="$(sa_email "$WEB_SA_NAME")"
+
+# 방금 만든 계정은 1~2분 동안 "없다"고 나올 수 있어 권한 주기를 몇 번 다시 시도한다(설치 스크립트들이 함께 쓴다)
+retry() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "$@" && return 0; echo "  권한이 퍼지는 중이라 10초 뒤 다시 시도 ($i/12)" >&2; sleep 10; done; return 1; }
+
+# 프로젝트 기본 계정(…-compute@). 웹은 이 계정으로 돌지 않는다. 손 배포(--source)의 빌드만 이 계정으로 돈다
+run_default_sa() { printf '%s-compute@developer.gserviceaccount.com' "$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"; }
+
+# 웹 전용 계정 만들기·권한: 웹이 읽는 비밀과 DB 접속만 준다. 여러 번 돌려도 된다.
+# 이미 돌고 있는 서비스가 따로 더 읽는 비밀(손으로 넣은 메일 비밀번호 등)이 있으면 그것도 준다(바꾸자마자 그 비밀을 못 읽어 멈추지 않게)
+web_account() {
+  gexists gcloud iam service-accounts describe "$WEB_SA" --project="$PROJECT_ID" \
+    || gcloud iam service-accounts create "$WEB_SA_NAME" --project="$PROJECT_ID" --display-name="새 인트라넷 웹 서버(비밀 둘·DB 접속만)" >/dev/null
+  local s list=("$SECRET_DB_PASS" "$SECRET_SESSION")
+  if gexists gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION"; then
+    while read -r s; do [ -n "$s" ] && list+=("$s"); done < <(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json \
+      | jq -r '[.spec.template.spec.containers[].env[]? | .valueFrom.secretKeyRef.name // empty] | unique | .[]')
+  fi
+  for s in $(printf '%s\n' "${list[@]}" | sort -u); do
+    retry gcloud secrets add-iam-policy-binding "$s" --project="$PROJECT_ID" --member="serviceAccount:$WEB_SA" --role=roles/secretmanager.secretAccessor >/dev/null
+  done
+  retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$WEB_SA" --role=roles/cloudsql.client --condition=None >/dev/null
+}
 
 # 웹 서비스 배포. 뒤에 붙인 인자로 소스·이미지와 그때만 다른 것(--no-traffic 등)을 준다.
 # --update-* 를 쓴다: 나중에 따로 넣은 설정(메일 SMTP_* 등)이 재배포 때 지워지지 않게
+# 실행 계정은 웹 전용 계정 하나. 프로젝트 기본 계정으로 돌면 프로젝트의 모든 비밀(업로드 열쇠 포함)을 읽을 수 있었다
 deploy_service() {
   gcloud run deploy "$SERVICE" --project="$PROJECT_ID" --region="$REGION" \
+    --service-account="$WEB_SA" \
     --add-cloudsql-instances="$CONN" \
     --update-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
     --update-secrets="SESSION_SECRET=${SECRET_SESSION}:latest,DB_PASSWORD=${SECRET_DB_PASS}:latest" \
@@ -49,4 +74,30 @@ gexists() {
   printf '%s\n' "$out" >&2
   echo "확인하지 못했습니다: $*  (권한·네트워크 문제일 수 있습니다. 아무것도 새로 만들지 않고 멈춥니다)" >&2
   exit 1
+}
+
+# 운영 DB 보호 설정 확인. 자동 배포와 손 배포가 새 버전을 올리기 전에 부른다.
+# 하나라도 꺼져 있으면 무엇이 꺼졌는지 적고 1을 돌려준다(배포는 멈추고 운영은 기존 버전 그대로).
+# 켜기·고치기는 deploy/setup-safety.sh (db_protect). 설정은 처음 만들 때만 들어가던 것을 매번 본다.
+check_db_protection() {
+  local j bad=()
+  j="$(gcloud sql instances describe "$INSTANCE" --project="$PROJECT_ID" --format=json)" \
+    || { echo "DB 설정을 읽지 못했습니다(배포 계정에 Cloud SQL 보기 권한이 있는지: bash deploy/setup-safety.sh)." >&2; return 1; }
+  [ "$(jq -r '.settings.deletionProtectionEnabled // false' <<<"$j")" = true ] || bad+=("삭제 보호가 꺼져 있음")
+  [ "$(jq -r '.settings.backupConfiguration.enabled // false' <<<"$j")" = true ] || bad+=("자동 백업이 꺼져 있음")
+  [ "$(jq -r '.settings.backupConfiguration.binaryLogEnabled // false' <<<"$j")" = true ] || bad+=("시각 지정 되살리기(바이너리 로그)가 꺼져 있음")
+  [ "$(jq -r '.settings.backupConfiguration.backupRetentionSettings.retainedBackups // 0' <<<"$j")" -ge "$BACKUP_DAYS" ] \
+    || bad+=("백업 보관이 ${BACKUP_DAYS}개보다 적음")
+  if [ "${#bad[@]}" -gt 0 ]; then
+    printf '운영 DB 보호 설정이 빠져 있어 배포하지 않습니다: %s\n' "${bad[@]}" >&2
+    echo "Cloud Shell에서 bash deploy/setup-safety.sh <PROJECT_ID> <경보 받을 메일> 을 돌리면 다시 켭니다." >&2
+    return 1
+  fi
+  echo "운영 DB 보호 설정 확인: 삭제 보호·자동 백업 ${BACKUP_DAYS}개·시각 지정 되살리기 켜짐"
+}
+# 운영 DB 보호 설정 켜기. 이미 켜져 있어도 같은 값으로 다시 둔다(DB를 다시 시작하지 않는 설정만)
+db_protect() {
+  gcloud sql instances patch "$INSTANCE" --project="$PROJECT_ID" --quiet \
+    --deletion-protection --retain-backups-on-delete \
+    --backup-start-time=18:00 --retained-backups-count="$BACKUP_DAYS" --retained-transaction-log-days=7
 }

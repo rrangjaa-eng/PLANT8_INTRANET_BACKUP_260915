@@ -1,0 +1,15 @@
+# 부품 갱신 알림(다른 분야 S-03): 보안 문제가 알려진 부품과 GitHub 액션을 고친 판으로 올리는 PR을 GitHub가 열어 준다.
+# 합치기는 평소처럼 사람이 한다(합치면 운영 배포). 자동 배포 검사의 「부품 보안 점검」이 같은 기준으로 막는다.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /new-intranet
+    schedule:
+      interval: weekly
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      timezone: Asia/Seoul

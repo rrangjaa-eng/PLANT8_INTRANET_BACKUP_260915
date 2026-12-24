@@ -113,7 +113,7 @@ SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`(덤프 방법은 같은 
 - 옮기는 DB는 인트라넷 DB(`PLANT8_INTRANET`) 하나입니다. 같은 RDS의 다른 DB(행사 사이트용)는 이 인트라넷이 쓰지 않아 옮기지 않습니다.
 - 위 1~4는 처음 옮길 때만 씁니다. 실제로 넘어가는 날은 아래 「넘어가는 날(전환)」 절차를 따릅니다(다시 돌리면 전환 정리가 빠집니다). 도메인·운영 DB 변경은 담당자 승인 뒤에 합니다.
 - 반려 메일을 보내려면 관리팀 계정으로 「시스템 설정 → 반려 메일」에 메일 서버를 적고 시험 발송으로 확인합니다. 포트는 587·465·25 중에서 고릅니다. (Cloud Run 환경 변수 `SMTP_HOST` 등을 써도 되며, 화면에 적은 값이 먼저입니다) 화면에 적은 메일 비밀번호는 DB에 암호로 저장되고 열쇠는 웹 서버의 `SESSION_SECRET`에서 만듭니다(`src/lib/secretBox.ts`). `SESSION_SECRET`을 바꾸면 메일 비밀번호를 설정 화면에서 다시 입력해야 합니다.
-- 새 표(`app_*`)의 정의는 `sql/` 폴더 한 곳에만 있습니다. 서버가 DB를 처음 쓸 때 한 번 확인해 없는 표를 만들므로 배포 때 따로 할 일이 없습니다. 표를 더할 때는 `sql/`에 파일만 더합니다. 자동 가져오기는 `app_` 표를 새로 만들거나 덮지 않지만, 가져온 뒤 `tidyAfterMerge` 규칙(아래 「가져온 뒤 정리」)대로 없어진 자료에 붙은 값을 치웁니다.
+- 새 표(`app_*`)의 정의는 `sql/` 폴더 한 곳에만 있습니다. 서버가 DB를 처음 쓸 때 한 번 확인해 없는 표를 만들므로 배포 때 따로 할 일이 없습니다. 표를 더할 때는 `sql/`에 파일만 더합니다. 지우기·이름 바꾸기·좁히기는 그 칸을 안 쓰는 코드가 먼저 배포된 다음 배포에서만 합니다(`src/lib/schema.ts` 머리말). 자동 가져오기는 `app_` 표를 새로 만들거나 덮지 않지만, 가져온 뒤 `tidyAfterMerge` 규칙(아래 「가져온 뒤 정리」)대로 없어진 자료에 붙은 값을 치웁니다.
 - 옛 평문 비밀번호 칸은 전환이 끝날 때 자동으로 비웁니다(해시가 만들어진 직원만). 병행 기간에는 손으로 비우지 않습니다: 15분 가져오기가 다시 채우고, 전환이 예전 인트라넷에서 바꾼 비밀번호를 알아보지 못합니다.
 
 ## 넘어가기 전까지 15분마다 자동 가져오기 (바뀐 것만, AWS 설정 변경 없이)
@@ -157,11 +157,12 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
 배포 브랜치 `main`(저장소 기본 브랜치, 2026-12-16 사용자 결정)에 `new-intranet/` 폴더가 바뀐 합침이 들어오면 GitHub Actions(`.github/workflows/deploy-intranet.yml`)가 아래 순서로 돈다. PR에서는 1번(검사와 빌드)만 돈다.
 
 1. 검사: 형식 검사(`npm run typecheck`), 자동 시험, 이미지 빌드. 하나라도 실패하면 배포하지 않는다. 자동 시험은 MySQL 8.0(운영과 같은 판)에 저장소의 옛 인트라넷 백업(`db_backup_260915.sql`, LFS, 캐시해 두고 바뀔 때만 다시 받음)을 올리고 `npm run db:migrate` 뒤 모든 시험을 돌린다. 건너뛴 시험이 하나라도 있으면 실패로 본다.
-2. 새 버전을 Cloud Run에 올리되 접속은 넘기지 않고(`--no-traffic`), 시험 주소(candidate)로 로그인 화면이 열리는지 본다. 안 열리면 멈추고 운영은 기존 버전 그대로다.
+2. 운영 DB의 삭제 보호·자동 백업·보관 개수가 켜져 있는지 본다(`deploy/common.sh` `check_db_protection`, 다른 분야 B-01). 꺼져 있으면 멈춘다. 새 버전을 Cloud Run에 웹 전용 계정으로 올리되 접속은 넘기지 않고(`--no-traffic`), 시험 주소(candidate)로 로그인 화면이 열리는지 본다. 안 열리면 멈추고 운영은 기존 버전 그대로다.
 3. 같은 이미지로 15분 자동 가져오기 작업(`plant8-intranet-sync`)을 갱신한다(작업이 정말 없으면 건너뜀. 묻지 못하면 실패). 실패하면 접속을 넘기지 않아 웹과 가져오기가 같은 버전으로 남는다(코덱스 X-14).
 4. 접속을 새 버전으로 넘긴다.
 
-- 처음 한 번(Cloud Shell): `bash deploy/setup-github-deploy.sh <PROJECT_ID>`. 배포 브랜치를 바꾸면 다시 돌린다(`BRANCH=<브랜치>`를 앞에 붙임, 기본 main). 키 파일 없이(Workload Identity Federation) 이 저장소의 배포 브랜치에서 돈 작업만 배포 전용 계정(`deploy/config.env`의 `DEPLOY_SA_NAME`)을 쓸 수 있게 한다. GitHub에 넣을 값·비밀은 없다. 이 계정은 Cloud Run 올리기와 이미지 올리기만 할 수 있다.
+- 처음 한 번(Cloud Shell): `bash deploy/setup-github-deploy.sh <PROJECT_ID>`. 배포 브랜치를 바꾸면 다시 돌린다(`BRANCH=<브랜치>`를 앞에 붙임, 기본 main). 키 파일 없이(Workload Identity Federation) 이 저장소의 배포 브랜치에서 돈 작업만 배포 전용 계정(`deploy/config.env`의 `DEPLOY_SA_NAME`)을 쓸 수 있게 한다. GitHub에 넣을 값·비밀은 없다. 이 계정은 Cloud Run 올리기·이미지 올리기·DB 설정 보기만 할 수 있다. 다만 웹을 웹 전용 계정(`WEB_SA_NAME`)으로 띄울 수 있어 그 계정이 읽는 비밀 둘(DB 비밀번호·로그인 서명 키)에는 간접으로 닿는다. 업로드 열쇠 같은 나머지 비밀은 못 읽는다(다른 분야 S-02). 이 스크립트는 웹 전용 계정이 있어야 돌므로 먼저 `bash deploy/setup-safety.sh <PROJECT_ID> <경보 받을 메일>` 을 한 번 돌린다.
+- 검사는 운영 부품에 「높음」 이상 알려진 보안 문제가 있으면 멈춘다(`npm audit`, 다른 분야 S-03). 부품 갱신 PR은 GitHub가 연다(`.github/dependabot.yml`).
 - 진행·실패는 GitHub 저장소의 Actions 탭에서 본다. 실패하면 GitHub가 메일로 알린다. 실패한 실행은 그 화면의 「Re-run jobs」로 다시 돌린다.
 - 합쳤는데 배포가 시작되지 않으면(GitHub 처리 지연): Actions > 「새 인트라넷 검사·운영 배포」 > 오른쪽 「Run workflow」 > 브랜치 `main` > Run workflow. main의 지금 코드로 검사부터 다시 한다.
 - 이전 버전으로 되돌리기(새 버전에 문제가 있을 때, Cloud Shell). Cloud Run은 이전 버전(리비전)을 지우지 않고 두므로 접속만 옮긴다:
@@ -170,10 +171,16 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
   gcloud run revisions list --service="$SERVICE" --project="$PROJECT_ID" --region="$REGION" --limit=5   # 맨 위가 지금 버전, 그 아래가 이전 버전
   gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --to-revisions=<이전 리비전 이름>=100
   ```
+  되돌리기 전에 이번 배포에 `sql/` 새 파일이 있었는지 본다(표는 되돌아가지 않는다, `docs/operations.md` 「이전 버전으로 되돌리기」).
   되돌린 뒤에는 고친 코드를 main에 합치면 자동 배포가 다시 최신으로 넘긴다. 가져오기 작업도 되돌리려면 같은 창에서 `gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --image=<이전 리비전의 이미지>`(이미지는 `gcloud run revisions describe <이전 리비전 이름> --project="$PROJECT_ID" --region="$REGION" --format='value(spec.containers[0].image)'`). DB 자료는 되돌리지 않는다.
 - 손으로 하던 `setup-gcp.sh --deploy-only`와 `setup-sync.sh --job-only`는 비상용으로 그대로 쓸 수 있다. 프로젝트·지역·이름·계정·비밀 이름은 `deploy/config.env`, 웹·작업 배포 옵션은 `deploy/common.sh`(`deploy_service`·`deploy_job`) 한 곳에 있고 Cloud Shell 스크립트(`upload-cafe24.sh` 포함)와 워크플로가 함께 읽는다(G4-15·K4-01·K4-02). 바꿀 때는 그 두 파일만 고친다. `tests/deploy-config.test.ts`가 다른 곳에 값을 글자로 적었는지 본다.
 - 자동 배포가 하지 않는 것: DB·권한·비밀 값 만들기, 버킷 보관 기간, EC2 설치, 받는 곳(`plant8-intranet-sync-upload`) 갱신. 이것들은 지금처럼 스크립트로 한다.
 - 끄기: GitHub 저장소 > Actions > 「새 인트라넷 검사·운영 배포」 > 오른쪽 위 … > Disable workflow.
+
+## 운영(장애·복구·경보·계정)
+
+장애 때 볼 것, DB 되살리기(`deploy/restore-db.sh`), 경보·안전장치 켜기(`deploy/setup-safety.sh`), 비밀 바꾸기, 계정 메모는 `docs/operations.md` 한 곳에 있다.
+서버 오류 기록은 `src/lib/log.ts` 의 `logError` 하나로 남긴다(값 빼기, 다른 분야 O-03). 모든 화면은 검색 엔진에서 빠진다(`src/lib/noindex.ts`, 다른 분야 S-06).
 
 ## 넘어가는 날(전환)
 

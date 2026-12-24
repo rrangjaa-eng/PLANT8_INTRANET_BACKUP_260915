@@ -17,6 +17,7 @@ import { ScrollTo } from "@/components/ScrollTo";
 import { ConfirmButton } from "@/components/Confirm";
 import { renameTeamAction, saveSettingsAction, testMailAction } from "./actions";
 import { ActionForm } from "@/components/ActionForm";
+import { logError } from "@/lib/log";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "시스템 설정" };
@@ -42,7 +43,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     memberCountBySubteam(),
     // 읽지 못하면 「보낸 메일 없음」과 구분해 화면에 알린다(빈 목록으로 보이지 않게)
     recentMailLog(8).catch((e): null => {
-      console.error("[settings] 메일 기록을 읽지 못함", e);
+      logError("settings", "메일 기록을 읽지 못함", e);
       return null;
     }),
     cutoverDone(),

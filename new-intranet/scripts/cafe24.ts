@@ -22,6 +22,7 @@ import mysql from "mysql2/promise";
 import { KEEP_OLD_ON_CUTOVER } from "../src/lib/paymentTables";
 import type { OriginTable } from "../src/lib/origin";
 import { connectionOptions } from "../src/lib/db";
+import { logError } from "../src/lib/log";
 import { nowKst } from "../src/lib/dates";
 
 /** 버킷 안 이름(이 한 곳. 셸 스크립트가 이 줄을 그대로 읽으므로 꼴을 바꾸지 않는다). 버킷 보관 기간은 폴더로 정하고 cafe24/는 지우지 않는다.
@@ -201,13 +202,13 @@ const argv = process.argv.slice(2);
 if (argv.includes("--manual")) {
   const file = process.env.CAFE24_SQL;
   if (!file || !fs.existsSync(file)) {
-    console.error(`[cafe24] 자료 파일 경로를 CAFE24_SQL로 주세요(버킷 ${CAFE24_OBJECT}에서 받은 파일). 지금 값: ${file ?? "없음"}`);
+    logError("cafe24", `자료 파일 경로를 CAFE24_SQL로 주세요(버킷 ${CAFE24_OBJECT}에서 받은 파일). 지금 값: ${file ?? "없음"}`);
     process.exit(1);
   }
   applyCafe24(async () => fs.readFileSync(file, "utf8"), console.log, { replaced: argv.includes("--replaced") }).then((r) => {
     if (r.state === "ok" && r.mismatch) process.exit(1);
   }).catch((e) => {
-    console.error(`[cafe24] 실패: ${e instanceof Error ? e.message : e}`);
+    logError("cafe24", "실패", e);
     process.exit(1);
   });
 }

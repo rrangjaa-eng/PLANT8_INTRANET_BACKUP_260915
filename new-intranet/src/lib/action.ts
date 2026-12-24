@@ -8,6 +8,7 @@ import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, OnceMisuse, holdToken, onceMode, unusedToken, withOnceSlot, writtenToken } from "./once";
 import { FormError, stripMsg, withMsg } from "./form";
+import { logError } from "./log";
 
 /** 저장 동작이 실패했을 때 돌아갈 곳: 폼이 있던 화면(주소 그대로) */
 export async function comingFrom(fallback: string): Promise<string> {
@@ -96,7 +97,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       const back = await comingFrom(fallback);
       if (e instanceof DuplicateSubmit) redirect(await againTo(e.token, back));
       if (e instanceof FormError) redirect(withMsg(back, e.message, "error"));
-      console.error("[action]", e);
+      logError("action", "저장 실패", e, { path: back });
       redirect(withMsg(back, dbMessage(e), "error"));
     }
   });
@@ -122,7 +123,7 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
       if (e instanceof OnceMisuse) throw e;
       if (e instanceof DuplicateSubmit) return { ok: true, msg: AGAIN };
       if (e instanceof FormError) return { ok: false, msg: e.message };
-      console.error("[action]", e);
+      logError("action", "줄 저장 실패", e);
       return { ok: false, msg: dbMessage(e, false) };
     }
   });
@@ -145,7 +146,7 @@ async function pruneOnceTokens() {
   try {
     await exec("DELETE FROM app_submit_token WHERE created_at < DATE_SUB(?, INTERVAL 2 DAY)", [nowKst()]);
   } catch (e) {
-    console.error("[once prune]", e);
+    logError("once", "지난 한 번용 표를 지우지 못함", e);
   }
 }
 
@@ -155,7 +156,7 @@ function onceLeftover() {
   if (!t) return;
   const msg = "[once] firstTime 을 불렀지만 만드는 저장이 db.tx 를 쓰지 않아 표가 적히지 않았다";
   if (process.env.NODE_ENV === "test") throw new OnceMisuse(msg);
-  console.error(msg);
+  logError("once", msg);
 }
 
 /** 이번 요청에서 적힌 표에 만든 자료로 가는 주소를 적는다(안내 문구는 뗀다) */
@@ -165,7 +166,7 @@ async function noteMade(url: string) {
   try {
     await exec("UPDATE app_submit_token SET made_url = ? WHERE token = ?", [stripMsg(url).slice(0, 500), t]);
   } catch (e) {
-    console.error("[once made]", e);
+    logError("once", "만든 화면 주소를 적지 못함", e);
   }
 }
 

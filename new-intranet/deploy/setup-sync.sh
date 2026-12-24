@@ -20,8 +20,6 @@ PROJECT_ID="${1:?PROJECT_ID}"
 HERE="$(cd "$(dirname "$0")" && pwd)"; APP_DIR="$(dirname "$HERE")"
 ME="$(gcloud config get-value account 2>/dev/null)"
 step() { echo; echo "■ $*"; }
-# 방금 만든 서비스 계정은 1~2분 동안 "없다"고 나올 수 있어 권한 주기를 몇 번 다시 시도한다
-retry() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "$@" && return 0; echo "  권한이 퍼지는 중이라 10초 뒤 다시 시도 ($i/12)" >&2; sleep 10; done; return 1; }
 
 gcloud config set project "$PROJECT_ID" >/dev/null
 gexists gcloud sql instances describe "$INSTANCE" || { echo "Cloud SQL($INSTANCE)이 없습니다. 먼저 setup-gcp.sh를 실행하세요."; exit 1; }

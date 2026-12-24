@@ -11,6 +11,7 @@ import { verOf } from "./ver";
 import { FormError } from "./form";
 import { TAX_MODE_LABEL } from "./taxFormula";
 import { isSealed, seal, unseal } from "./secretBox";
+import { logError } from "./log";
 
 const TTL_MS = 5000;
 
@@ -27,7 +28,7 @@ async function readRaw(db: Db = pool()): Promise<Record<string, string>> {
       if (!SECRET_KEYS.has(r.k)) return [r.k, r.v];
       const v = unseal(r.v);
       // 열쇠가 없는 곳(가져오기 작업)은 원래 못 읽는 것이라 알리지 않는다
-      if (v === null && process.env.SESSION_SECRET) console.error(`[settings] ${r.k} 암호를 풀지 못했습니다(SESSION_SECRET 이 바뀌었으면 설정 화면에서 다시 입력)`);
+      if (v === null && process.env.SESSION_SECRET) logError("settings", `${r.k} 암호를 풀지 못함(SESSION_SECRET 이 바뀌었으면 설정 화면에서 다시 입력)`);
       return [r.k, v ?? ""];
     }),
   );

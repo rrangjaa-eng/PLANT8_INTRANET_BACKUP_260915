@@ -1,10 +1,12 @@
 import type { NextConfig } from "next";
+import { NOINDEX } from "./src/lib/noindex";
 
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   // 브라우저 보호 설정: 다른 사이트가 이 화면을 자기 화면 안에 끼워 넣지 못하게 하고(가짜 화면 위에 버튼을 겹쳐 누르게 하는 수법),
   // 파일 종류를 추측해 실행하지 않게 하며, 다른 사이트로 나갈 때 주소(프로젝트 번호 등)를 넘기지 않는다.
+  // 검색 엔진이 어떤 화면·파일도 모으지 않게 한다(다른 분야 S-06). 로그인 앞뒤·그림·글꼴 파일까지 모든 주소에 붙는다.
   async headers() {
     return [{
       source: "/:path*",
@@ -13,6 +15,7 @@ const nextConfig: NextConfig = {
         { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
         { key: "X-Content-Type-Options", value: "nosniff" },
         { key: "Referrer-Policy", value: "same-origin" },
+        { key: "X-Robots-Tag", value: NOINDEX },
       ],
     }];
   },

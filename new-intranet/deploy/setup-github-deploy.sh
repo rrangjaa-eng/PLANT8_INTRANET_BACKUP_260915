@@ -7,7 +7,8 @@
 # 권한까지 없애기: gcloud iam service-accounts delete <deploy/config.env 의 DEPLOY_SA_NAME>@<PROJECT_ID>.iam.gserviceaccount.com
 #
 # 만드는 것
-#   - 배포 전용 계정 intranet-github-deploy: Cloud Run 올리기·이미지 올리기만 가능(DB·비밀 값·권한 변경 불가)
+#   - 배포 전용 계정(config.env DEPLOY_SA_NAME): Cloud Run 올리기·이미지 올리기·DB 설정 보기. 자료·권한 변경은 불가.
+#     웹을 웹 전용 계정으로 띄울 수 있으므로 그 계정이 읽는 비밀 둘(DB 비밀번호·로그인 서명 키)까지는 간접으로 닿는다(업로드 열쇠 등 나머지는 못 읽음)
 #   - GitHub 신원 확인(pool github / provider intranet-repo): 이 저장소의 배포 브랜치에서 돈 작업만 위 계정을 쓸 수 있다
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
@@ -22,12 +23,9 @@ SA_NAME="$DEPLOY_SA_NAME"; SA="$DEPLOY_SA"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORKFLOW_PATH=.github/workflows/deploy-intranet.yml
 step() { echo; echo "■ $*"; }
-# 방금 만든 계정은 1~2분 동안 "없다"고 나올 수 있어 권한 주기를 몇 번 다시 시도한다
-retry() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "$@" && return 0; echo "  권한이 퍼지는 중이라 10초 뒤 다시 시도 ($i/12)" >&2; sleep 10; done; return 1; }
 
 gcloud config set project "$PROJECT_ID" >/dev/null
 PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
-RUN_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
 
 step "1/5 API 켜기"
 gcloud services enable iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com \
@@ -44,8 +42,14 @@ gexists gcloud iam service-accounts describe "$SA" \
 retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$SA" --role=roles/run.developer --condition=None >/dev/null
 retry gcloud artifacts repositories add-iam-policy-binding "$AR_REPO" --location="$REGION" \
   --member="serviceAccount:$SA" --role=roles/artifactregistry.writer >/dev/null
-# 서비스와 가져오기 작업이 "실행될 때 쓰는 계정"을 지정해 올릴 수 있게 한다(그 계정의 권한을 직접 쓰는 것은 아니다)
-retry gcloud iam service-accounts add-iam-policy-binding "$RUN_SA" --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser >/dev/null
+# 배포 전에 운영 DB 보호 설정을 확인한다(deploy/common.sh check_db_protection). 설정을 읽기만 하고 자료는 못 본다
+retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$SA" --role=roles/cloudsql.viewer --condition=None >/dev/null
+# 서비스와 가져오기 작업이 "실행될 때 쓰는 계정"을 지정해 올릴 수 있게 한다. 웹은 웹 전용 계정
+gexists gcloud iam service-accounts describe "$WEB_SA" \
+  || { echo "웹 전용 계정이 아직 없습니다. 먼저 bash deploy/setup-safety.sh $PROJECT_ID <경보 받을 메일> 을 실행하세요."; exit 1; }
+retry gcloud iam service-accounts add-iam-policy-binding "$WEB_SA" --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser >/dev/null
+# 예전에는 웹이 프로젝트 기본 계정으로 돌아 그 계정을 쓸 수 있게 했다. 기본 계정은 프로젝트의 모든 비밀을 읽을 수 있어 뗀다
+gcloud iam service-accounts remove-iam-policy-binding "$(run_default_sa)" --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser >/dev/null 2>&1 || true
 if gexists gcloud iam service-accounts describe "$JOB_SA"; then
   retry gcloud iam service-accounts add-iam-policy-binding "$JOB_SA" --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser >/dev/null
 else

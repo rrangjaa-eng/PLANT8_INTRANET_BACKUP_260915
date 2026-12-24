@@ -55,6 +55,10 @@ jobs:
           cache: npm
           cache-dependency-path: new-intranet/package-lock.json
       - run: npm ci --no-audit --no-fund
+      # 운영에 들어가는 부품(dependencies)에 「높음」 이상 알려진 보안 문제가 있으면 멈춘다(다른 분야 S-03).
+      # 막히면 그 부품을 고친 판으로 올린다(npm audit 안내대로). 부품 갱신 알림은 .github/dependabot.yml
+      - name: 부품 보안 점검
+        run: npm audit --omit=dev --audit-level=high
       - name: 형식 검사
         run: npm run typecheck
       # 시험 자료: 저장소의 옛 인트라넷 백업(2026-09-15 덤프, LFS 20MB). 내용이 같으면 캐시에서 꺼내 LFS를 다시 받지 않는다
@@ -127,11 +131,20 @@ jobs:
           docker build -t "$IMAGE" new-intranet
           docker push "$IMAGE"
 
+      # 운영 DB의 삭제 보호·자동 백업·보관 개수가 켜져 있는지 본다(다른 분야 B-01). 꺼져 있으면 새 버전을 올리지 않는다.
+      # 새 버전은 켜질 때 표를 바꾸므로(src/lib/schema.ts) 되살릴 백업이 있는지부터 확인한다
+      - name: 운영 DB 보호 설정 확인
+        run: |
+          . new-intranet/deploy/common.sh
+          check_db_protection
+
       # 새 버전을 올리되 직원 접속은 아직 넘기지 않는다(candidate 라는 시험 주소만 붙인다)
+      # 웹은 웹 전용 계정으로 뜬다(다른 분야 S-02). 그 계정이 없거나 이 배포 계정이 쓸 수 없으면 여기서 멈춘다
       - name: 새 버전 올리기(접속은 아직 기존 버전)
         run: |
           . new-intranet/deploy/common.sh
-          deploy_service --image="$IMAGE" --no-traffic --tag=candidate
+          deploy_service --image="$IMAGE" --no-traffic --tag=candidate \
+            || { echo "새 버전을 올리지 못했습니다. 웹 전용 계정이 없으면 Cloud Shell에서 bash deploy/setup-safety.sh <PROJECT_ID> <메일> 을 먼저 돌리세요."; exit 1; }
 
       - name: 시험 접속(로그인 화면이 열리는지)
         run: |

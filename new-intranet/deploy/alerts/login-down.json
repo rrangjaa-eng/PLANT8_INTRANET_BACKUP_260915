@@ -1,0 +1,17 @@
+{
+  "displayName": "인트라넷: 로그인 화면이 열리지 않음",
+  "documentation": { "mimeType": "text/markdown", "content": "5분마다 두 곳 넘는 지역에서 /login 을 열어 「로그인 하기」 글자를 확인하는데 실패했습니다. docs/operations.md 「화면이 안 열릴 때」를 따라 확인하세요." },
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "로그인 화면 확인 실패",
+    "conditionThreshold": {
+      "filter": "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.label.check_id=\"__CHECK_ID__\" AND resource.type=\"uptime_url\"",
+      "aggregations": [{ "alignmentPeriod": "1200s", "perSeriesAligner": "ALIGN_NEXT_OLDER", "crossSeriesReducer": "REDUCE_COUNT_FALSE", "groupByFields": ["resource.label.*"] }],
+      "comparison": "COMPARISON_GT",
+      "thresholdValue": 1,
+      "duration": "60s",
+      "trigger": { "count": 1 }
+    }
+  }],
+  "alertStrategy": { "autoClose": "86400s" }
+}

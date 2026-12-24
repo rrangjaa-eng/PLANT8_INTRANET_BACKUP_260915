@@ -11,6 +11,7 @@
  */
 import { exec, nowKst, one, rows, type Db, pool } from "./db";
 import { likeOf, orderSql, type Sort } from "./sort";
+import { errorSummary, logError } from "./log";
 import { maskAccountNo } from "./bankAccount";
 
 export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "login";
@@ -143,14 +144,14 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
     );
     return true;
   } catch (err) {
-    console.error("[audit]", err);
+    logError("audit", "변경 기록을 남기지 못함", err);
     // 기록을 남기지 못한 사실만이라도 남긴다 (관리팀이 변경 기록 화면에서 「기록 실패」로 본다)
     try {
       await exec(
         "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?,?,?,?,?,?,?,?,?)",
         [
           nowKst(), (actor.neo_id || "-").slice(0, 45), (actor.neo_name ?? "").slice(0, 45) || null, e.kind, "기록 실패", e.num || null, e.pro || null,
-          (e.title || "").slice(0, 255), JSON.stringify({ note: `「${e.action}」 작업은 처리됐지만 그 내용을 기록하지 못했습니다. (${String((err as Error)?.message ?? err).slice(0, 300)})` }),
+          (e.title || "").slice(0, 255), JSON.stringify({ note: `「${e.action}」 작업은 처리됐지만 그 내용을 기록하지 못했습니다. (${errorSummary(err).slice(0, 300)})` }),
         ],
         db,
       );
@@ -181,7 +182,7 @@ export async function auditView(actor: Actor, e: { kind: AuditKind; num?: number
     if (dup) return false;
     return await audit(actor, { kind: e.kind, action: VIEW_ACTION, num: e.num, pro: e.pro, title: e.title, note: note || undefined }, db);
   } catch (err) {
-    console.error("[auditView]", err);
+    logError("audit", "열람 기록 실패", err);
     return false;
   }
 }

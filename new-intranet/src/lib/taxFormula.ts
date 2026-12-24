@@ -10,6 +10,7 @@
  */
 import { josa } from "./josa";
 import { MAX_BIG } from "./money";
+import { logError } from "./log";
 
 export type TaxMode = "add" | "sub" | "pay" | "none";
 /** 화면 문구용 종류: vat = 세액을 더함, withhold = 세액을 뺌 */
@@ -217,7 +218,7 @@ export function ruleCalc(rule: TaxRule, supply: number): { kind: TaxKind; amount
     raw = Math.round(tidy(evaluate(rule.formula, Math.abs(whole))));
   } catch (e) {
     raw = NaN;
-    console.error(`[세금 계산] 「${rule.name}」 식을 읽지 못해 세금 없이 계산함: ${rule.formula} (${e instanceof Error ? e.message : String(e)})`);
+    logError("세금 계산", `「${rule.name}」 식을 읽지 못해 세금 없이 계산함: ${rule.formula}`, e);
   }
   if (!Number.isFinite(raw)) return { kind: "none", amount: 0, pay: whole, broken: true };
   const amount = sign * raw;

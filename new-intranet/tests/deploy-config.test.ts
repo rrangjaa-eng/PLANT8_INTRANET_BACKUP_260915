@@ -16,7 +16,8 @@ const cfg = read("deploy/config.env")
   .filter((l) => /^[A-Z0-9_]+=/.test(l))
   .map((l) => l.split("=") as [string, string]);
 // 너무 흔한 낱말(github·intranet)은 문장 속 낱말과 가릴 수 없어 뺀다. 그 둘도 쓰는 곳은 config.env 에서 읽는다
-const values = cfg.map(([, v]) => v).filter((v) => !["github", "intranet"].includes(v));
+// 짧은 숫자(백업 보관 개수 30 등)는 시간 제한·재시도 횟수 같은 다른 숫자와 가릴 수 없어 뺀다(프로젝트 번호처럼 긴 숫자는 본다)
+const values = cfg.map(([, v]) => v).filter((v) => !["github", "intranet"].includes(v) && !/^\d{1,5}$/.test(v));
 const shells = fs.readdirSync(path.join(root, "deploy")).filter((f) => f.endsWith(".sh") && f !== "common.sh");
 const cloudShell = shells.filter((f) => /\bgcloud\b/.test(noComments(read(`deploy/${f}`))));
 

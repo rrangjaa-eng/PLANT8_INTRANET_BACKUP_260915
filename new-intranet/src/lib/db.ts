@@ -28,8 +28,9 @@ export function connectionOptions(more: ConnectionOptions = {}): ConnectionOptio
   const miss = missingDbEnv();
   if (miss.length) throw new Error(`DB 접속 설정이 빠졌습니다: ${miss.join(", ")}. 운영에서는 기본값으로 접속하지 않습니다.`);
   const socketPath = process.env.DB_SOCKET || undefined;
+  const host = socketPath ? undefined : process.env.DB_HOST || "127.0.0.1";
   return {
-    host: socketPath ? undefined : process.env.DB_HOST || "127.0.0.1",
+    host,
     port: socketPath ? undefined : Number(process.env.DB_PORT || 3306),
     socketPath,
     user: process.env.DB_USER || "root",
@@ -37,9 +38,16 @@ export function connectionOptions(more: ConnectionOptions = {}): ConnectionOptio
     database: process.env.DB_NAME || "PLANT8_INTRANET",
     charset: "utf8mb4",
     timezone: "+09:00",
+    // MySQL 8 기본 로그인 방식(caching_sha2_password)은 처음 한 번 서버의 공개 열쇠를 받아 비밀번호를 암호로 보낸다.
+    // mysql2 는 그 열쇠를 TLS 없이 받는 것을 막는다(네트워크 중간에서 열쇠를 바꿔치기하면 비밀번호를 알아낼 수 있어서).
+    // 운영 웹·작업은 Cloud SQL 소켓(DB_SOCKET)이라 해당 없음. Cloud Shell 도구는 같은 기계의 Cloud SQL 프록시(127.0.0.1, 프록시가
+    // Cloud SQL까지 암호화), 자동 시험은 같은 기계의 시험 DB라 바꿔치기할 네트워크 중간이 없다 → 같은 기계 접속만 열쇠 받기를 허용
+    ...(host && LOOPBACK.has(host) ? { allowPublicKeyRetrieval: true } : {}),
     ...more,
   };
 }
+/** 같은 기계 주소. 자동 시험의 운영 DB 막기(tests/guard.ts)도 이 목록을 쓴다 */
+export const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 
 /**
  * 연결마다 고정하는 DB 설정. Cloud SQL 기본값에 기대지 않는다.

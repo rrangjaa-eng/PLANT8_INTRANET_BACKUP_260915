@@ -8,6 +8,7 @@ import { DEFAULT_PAY_DATE_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
 import { checkTaxRules, DEFAULT_TAX_RULES, findRule, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
 import { josa } from "./josa";
 import { YEAR_MAX, YEAR_MIN, yearInRange } from "./dates";
+import { logError } from "./log";
 
 /** 메일 서버 포트로 쓸 수 있는 값 (아무 포트로나 접속해 보는 데 쓰이지 않게) */
 export const MAIL_PORTS = [587, 465, 25] as const;
@@ -137,7 +138,7 @@ function taxRulesOf(raw: Record<string, string>): { rules: TaxRule[]; broken: st
       why = "저장된 값을 읽을 수 없습니다.";
     }
     // 관리팀이 바꾼 세율 대신 기본 세율로 금액이 나가지 않게 알린다
-    console.error(`[설정] 세금 구분을 읽지 못해 기본값으로 계산함: ${why}`);
+    logError("설정", `세금 구분을 읽지 못해 기본값으로 계산함: ${why}`);
     return { rules: DEFAULT_TAX_RULES, broken: why };
   }
   const names = listOf(raw.taxOptions);
