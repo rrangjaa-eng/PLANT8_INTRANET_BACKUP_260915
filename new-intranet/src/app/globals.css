@@ -977,8 +977,8 @@ tr.picked { background: #fffbe6; }
 /* 날짜 칸(균형-09, DateInput): 브라우저 표기(07/09/2026) 대신 앱 표기(2026.07.09)를 칸 위에 겹쳐 보인다. 고치는 동안(:focus)만 브라우저 표기 */
 .date-in { position: relative; display: inline-flex; max-width: 100%; }
 label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
-.date-in > input[type=date] { color: transparent; flex: 1 1 auto; }
-.date-in > input[type=date]:focus { color: inherit; }
+.date-in > input[type=date] { color: transparent; -webkit-text-fill-color: transparent; flex: 1 1 auto; } /* 잠긴 양식(fieldset[disabled])의 글자색 규칙은 -webkit-text-fill-color 까지 칠하므로 둘 다 투명으로: 안 그러면 브라우저 날짜 글자가 「2026.12.05」 겹친 글자 밑에 함께 보인다 */
+.date-in > input[type=date]:focus { color: inherit; -webkit-text-fill-color: currentColor; }
 .date-in > .date-show { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); pointer-events: none; white-space: nowrap; font-weight: 400; font-size: inherit; color: var(--fg); font-variant-numeric: tabular-nums; }
 .date-in > .date-show.empty { color: #8a8a8a; }
 .date-in > input[type=date]:focus + .date-show { display: none; }

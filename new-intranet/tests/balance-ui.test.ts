@@ -121,6 +121,12 @@ describe("날짜 칸", () => {
     const bad = TSX.filter((f) => !f.rel.endsWith("DateInput.tsx") && /type=["']date["']/.test(f.src)).map((f) => f.rel);
     expect(bad).toEqual([]);
   });
+  it("브라우저 날짜 글자는 잠긴 양식에서도 투명하다(겹친 「연도.월.일」 표기와 두 벌로 보이지 않게)", () => {
+    const css = read("src/app/globals.css");
+    // 잠긴 양식 규칙이 -webkit-text-fill-color 를 칠하면, color 만 투명으로 둔 날짜 칸은 브라우저 글자가 다시 보인다
+    expect(css).toMatch(/\.date-in > input\[type=date\] \{ color: transparent; -webkit-text-fill-color: transparent;/);
+    expect(css).toMatch(/\.date-in > input\[type=date\]:focus \{ color: inherit; -webkit-text-fill-color: currentColor; \}/);
+  });
 });
 
 describe("견적서 두 표", () => {
