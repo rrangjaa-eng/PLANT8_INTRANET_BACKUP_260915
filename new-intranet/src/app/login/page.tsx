@@ -14,6 +14,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <div className="login">
       <ActionForm action={loginAction}>
+        {/* 회사 이름(균형-18): 예전엔 어느 화면인지 알려 주는 이름이 없었다 */}
+        <h1 className="brand">PLANT8 인트라넷</h1>
         {q.error && <><div className="flash error" role="alert">{q.error}</div><FlashUrl /></>}
         {!q.error && q.expired === "1" && (
           <div className="flash msg" role="status">

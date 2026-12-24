@@ -1,4 +1,4 @@
-import { DATE_RANGE, kstYear, showDate, toIso } from "@/lib/dates";
+import { kstYear } from "@/lib/dates";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
@@ -14,13 +14,11 @@ import { getProject, projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { PaymentButtons } from "@/components/PaymentButtons";
-import { savePayDue } from "./actions";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
-import { ActionForm } from "@/components/ActionForm";
 import { yes } from "@/lib/flags";
-import { PayLeadCells, PayMoneyCell, PayWishCell, PayWriterCell } from "@/components/PayCells";
+import { PayDueCell, PayLeadCells, PayMoneyCell, PayWishCell, PayWriterCell } from "@/components/PayCells";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "페이먼트" };
@@ -84,6 +82,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     dateReasons(list.map((p) => p.num)),
     accountMismatch(list.filter((p) => paymentActions(me, p).some((a) => a.endsWith("Approve")))),
   ]);
+  // 지울 수 있는 줄이 하나도 없으면 「삭제」 칸째 그리지 않는다(균형-06: 직원은 빈 칸만 남아 다른 칸이 좁아졌다)
+  const delCol = list.some((p) => paymentActions(me, p).includes("delete"));
   const filtered = Object.entries(f).some(([k, v]) => v && !(k === "gyear" && v === "all"));
   const mgmt = isMgmt(me);
   const adminTeam = isAdminTeam(me);
@@ -139,47 +139,31 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           <thead>
             <tr>
               <SortTh k="num" ctx={sc}>P.NO</SortTh><SortTh k="project" ctx={sc}>행사명</SortTh><SortTh k="company" ctx={sc}>업체(페이먼트)</SortTh><SortTh k="app" ctx={sc}>등록일</SortTh><SortTh k="pdate" ctx={sc}>행사일</SortTh><SortTh k="money" ctx={sc} className="n">금액</SortTh><SortTh k="paydate" ctx={sc}>지급희망일</SortTh><SortTh k="due" ctx={sc}>지급예정일</SortTh><SortTh k="writer" ctx={sc}>등록자</SortTh>
-              <SortTh k="leader" ctx={sc} className="c">팀장</SortTh><SortTh k="admin" ctx={sc} className="c">관리팀</SortTh><SortTh k="ceo" ctx={sc} className="c">대표</SortTh><th>삭제</th>
+              <SortTh k="leader" ctx={sc} className="c">팀장</SortTh><SortTh k="admin" ctx={sc} className="c">관리팀</SortTh><SortTh k="ceo" ctx={sc} className="c">대표</SortTh>{delCol && <th className="print-drop">삭제</th>}
             </tr>
           </thead>
           <tbody>
             {list.map((p) => {
               const gap = payGap(st.taxRules, p.tax, p.exec_sum, p.pay_money, p.frozen_pay);
+              const canApprove = adminTeam && paymentActions(me, p).includes("adminApprove");
               return (
               <tr key={p.num} className={yes(p.REQ_CEO) ? "done" : undefined}>
                 <PayLeadCells p={p} />
                 <PayMoneyCell p={p} gap={gap} acc={accDiff.get(p.num)} />
                 <PayWishCell p={p} why={why.get(p.num)} />
-                {/* 지급예정일: 관리팀은 승인요청이 올라오면 날짜만 따로 저장할 수 있고(희망일이 미리 들어가 있다), 승인하면 칸의 날짜가 함께 저장된다.
-                    승인 뒤에도 고친다. 다른 사람은 보기만 한다. 칸 하나를 승인 폼(adm-번호)에 묶어 「저장」과 「승인」이 같은 날짜를 보낸다 */}
-                <td className="due" data-l="지급예정일">
-                  {adminTeam && paymentActions(me, p).includes("adminApprove") ? (
-                    <span className="due-edit">
-                      <input type="date" name="due_date" form={`adm-${p.num}`} defaultValue={p.due_date ?? toIso(p.pay_date)} {...DATE_RANGE} aria-label={`P.NO ${p.num} 지급예정일`} />
-                      <button className="btn mini" type="submit" form={`adm-${p.num}`} formAction={savePayDue} aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
-                      {/* 아직 저장하지 않은 날짜(희망일을 미리 넣어 둔 것)는 저장된 날짜와 구분한다 */}
-                      {!p.due_date && <span className="sub due-unsaved">저장 전</span>}
-                    </span>
-                  ) : paymentDueEditable(me, p) ? (
-                    <ActionForm action={savePayDue} className="due-edit">
-                      <input type="hidden" name="num" value={p.num} />
-                      <input type="hidden" name="back" value={back} />
-                      <input type="date" name="due_date" defaultValue={p.due_date ?? ""} {...DATE_RANGE} aria-label={`P.NO ${p.num} 지급예정일`} />
-                      <button className="btn mini" type="submit" aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
-                    </ActionForm>
-                  ) : showDate(p.due_date)}
-                </td>
+                {/* 지급예정일: 관리팀은 승인요청이 올라오면 날짜만 따로 저장할 수 있고(희망일이 미리 들어가 있다), 승인하면 칸의 날짜가 함께 저장된다. 다른 사람은 보기만 한다 */}
+                <PayDueCell p={p} editable={canApprove || paymentDueEditable(me, p)} approveForm={canApprove} back={back} />
                 <PayWriterCell p={p} />
                 {/* 결재 단추는 옛 화면처럼 각 단계 칸 안에 작게 둔다 (누구 결재인지는 칸 머리가 말해 준다) */}
                 <td className="c step m-step m-first" data-l="팀장"><Step p={p} step="leader" />
                   <PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["leaderApprove", "leaderReject"]} /></td>
                 <td className="c step m-step" data-l="관리팀"><Step p={p} step="admin" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["adminApprove", "adminReject"]} approveFormId={`adm-${p.num}`} /></td>
                 <td className="c step m-step" data-l="대표"><Step p={p} step="ceo" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["ceoApprove", "ceoReset"]} /></td>
-                <td className="c m-del"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["delete"]} /></td>
+                {delCol && <td className="c m-del print-drop"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["delete"]} /></td>}
               </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={13} className="c muted m-full">{filtered ? f.gyear === "all" ? "조건에 맞는 페이먼트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 페이먼트가 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 페이먼트가 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={delCol ? 13 : 12} className="c muted m-full">{filtered ? f.gyear === "all" ? "조건에 맞는 페이먼트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 페이먼트가 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 페이먼트가 없습니다."}</td></tr>}
           </tbody>
         </table>
       </div>

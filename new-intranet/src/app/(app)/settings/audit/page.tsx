@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/DateInput";
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, sp } from "@/lib/form";
@@ -77,8 +78,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
             {actors.map((a) => <option key={a.actor_id} value={a.actor_id}>{a.actor_name ? `${a.actor_name} (${a.actor_id})` : a.actor_id}</option>)}
           </select>
         </label>
-        <label>기간 시작<input type="date" name="from" defaultValue={f.from} /></label>
-        <label>기간 끝<input type="date" name="to" defaultValue={f.to} /></label>
+        <label>기간 시작<DateInput name="from" defaultValue={f.from} /></label>
+        <label>기간 끝<DateInput name="to" defaultValue={f.to} /></label>
         <label>검색어<input name="q" defaultValue={f.q} maxLength={100} placeholder="행사명·업체·바뀐 값" /></label>
         {f.pro ? <input type="hidden" name="pro" value={f.pro} /> : null}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}

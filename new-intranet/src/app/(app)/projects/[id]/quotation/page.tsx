@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { QuoteCols } from "@/components/QuoteCols";
 import { PopLink } from "@/components/Pop";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
@@ -54,28 +55,29 @@ export default async function QuotationPage(props: {
       {locked ? (
         <p className="flash error">관리팀·대표 승인이 끝난 프로젝트라 견적을 더할 수 없습니다.</p>
       ) : (
-        <ActionForm action={addQuoteLines} className="panel">
+        <ActionForm action={addQuoteLines} className="quote-entry">
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <Once />
           <QuoteRows cate1={c1} cate2={c2} />
         </ActionForm>
       )}
       <div className="tbl-wrap tbl-cyan">
-        <table>
+        <table className="quote-tbl">
+          <QuoteCols />
           <thead>
-            <tr><SortTh k="cate1" ctx={sc}>대분류</SortTh><SortTh k="cate2" ctx={sc}>소분류</SortTh><SortTh k="price" ctx={sc} className="n">단가</SortTh><SortTh k="qty" ctx={sc} className="n">수량</SortTh><SortTh k="day" ctx={sc} className="n">일</SortTh><SortTh k="expect" ctx={sc} className="n">견적가</SortTh><th>비고</th><SortTh k="status" ctx={sc}>상태</SortTh></tr>
+            <tr><SortTh k="cate1" ctx={sc}>대분류</SortTh><SortTh k="cate2" ctx={sc}>소분류</SortTh><SortTh k="price" ctx={sc} className="n">단가</SortTh><SortTh k="qty" ctx={sc} className="n">수량</SortTh><SortTh k="day" ctx={sc} className="n">일</SortTh><SortTh k="expect" ctx={sc} className="n">견적가</SortTh><th>비고</th><SortTh k="status" ctx={sc} className="print-drop">상태</SortTh></tr>
           </thead>
           <tbody>
             {lines.map((l) => (
               <tr key={l.num}>
                 <td>{l.cate1_name}</td><td>{l.cate2_name}</td>
                 <td className="n">{won(l.quo_price)}</td><td className="n">{won(l.quo_soo)}</td><td className="n">{won(l.quo_day)}</td>
-                <td className="n">{won(l.quo_expect)}</td><td className="wrap">{l.quo_remark}</td><td>{lineStateOf(l, payOf.get(l.num) ?? null)}</td>
+                <td className="n">{won(l.quo_expect)}</td><td className="wrap">{l.quo_remark}</td><td className="print-drop">{lineStateOf(l, payOf.get(l.num) ?? null)}</td>
               </tr>
             ))}
             {!lines.length && <tr><td colSpan={8} className="c muted">등록된 견적 줄이 없습니다.</td></tr>}
           </tbody>
-          <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n">{won(sum)}</td><td colSpan={2} /></tr></tfoot>
+          <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n">{won(sum)}</td><td /><td className="print-drop" /></tr></tfoot>
         </table>
       </div>
       <p className="muted">줄 수정·삭제와 실행가 입력은 실행가·페이먼트 등록 화면에서 합니다.</p>

@@ -73,7 +73,8 @@ export default async function LinesPage(props: {
   return (
     <>
       <datalist id="partner-names">{partnerNames.map((n) => <option key={n} value={n} />)}</datalist>
-      {/* 옛 화면처럼 맨 위 테두리 상자에 거르개 */}
+      {/* 제목이 맨 위, 그 아래 거르개(균형-12: 예전엔 「:::: 대분류 ::::」 거르개가 제목 위에 있었다) */}
+      <h1 className="lines-title">실행가·페이먼트 등록</h1>
       <form className="panel filters lines-filter" method="get">
         <select name="cate1" defaultValue={f.cate1 ?? ""} aria-label="대분류"><option value="">:::::::::: 대분류 ::::::::::</option>{cate1Names.map((n) => <option key={n}>{n}</option>)}</select>
         <select name="cate2" defaultValue={f.cate2 ?? ""} aria-label="소분류"><option value="">:::::::::: 소분류 ::::::::::</option>{cate2Names.map((n) => <option key={n}>{n}</option>)}</select>
@@ -83,7 +84,6 @@ export default async function LinesPage(props: {
         {filtered && <Link className="btn" href={base + qs(sortParams(sort))}>초기화</Link>}
       </form>
 
-      <h1 className="lines-title">실행가·페이먼트 등록</h1>
       <div className="panel crumbbar">
         <span>
           <ListLink base="/projects">홈으로</ListLink> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 실행가·페이먼트 등록
@@ -189,17 +189,17 @@ export default async function LinesPage(props: {
                       {adjust ? (
                         <span className="adjust-tag" title="조정 줄: 지급 없이 합계만 바로잡는 줄이라 페이먼트로 올리지 않습니다">{LINE_STATUS.adjust}</span>
                       ) : card ? (
-                        <Link className="btn small teal pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link>
+                        <Link className="btn small primary pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link>
                       ) : payNum && !canOpenPay.has(payNum) ? (
-                        <span className="btn small teal pay" title={`페이먼트 P.NO ${payNum} (다른 사람이 올린 것)`}>{st}</span>
+                        <span className="btn small primary pay" title={`페이먼트 P.NO ${payNum} (다른 사람이 올린 것)`}>{st}</span>
                       ) : payNum ? (
-                        <PopLink kind="pay" className="btn small teal pay" href={`/payments/request?num=${payNum}`} title={`페이먼트 P.NO ${payNum}`}>{st}</PopLink>
+                        <PopLink kind="pay" className="btn small primary pay" href={`/payments/request?num=${payNum}`} title={`페이먼트 P.NO ${payNum}`}>{st}</PopLink>
                       ) : free ? (
                         <PopLink kind="pay" className="btn small pay" href={`/payments/request?pro_num=${p.pro_num}&line=${l.num}`}>페이먼트등록</PopLink>
                       ) : open ? (
                         <span className="muted" title={fill ? "업체명을 적고 저장하면 페이먼트를 올릴 수 있습니다." : "업체명이 비어 있어 페이먼트를 올릴 수 없습니다. 승인이 끝난 프로젝트라 경영관리만 업체명을 고칠 수 있습니다."}>업체명 없음</span>
                       ) : (
-                        <span className="btn small teal pay" title="이 줄의 페이먼트를 찾을 수 없습니다. 관리팀에 문의해 주세요.">{st}</span>
+                        <span className="btn small primary pay" title="이 줄의 페이먼트를 찾을 수 없습니다. 관리팀에 문의해 주세요.">{st}</span>
                       )}
                     </td>
                   </tr>
@@ -230,13 +230,15 @@ export default async function LinesPage(props: {
         <Once />
       </ActionForm>
 
-      {/* 옛 화면 아래 버튼 줄 */}
+      {/* 아래 버튼 줄(균형-12): 왼쪽은 이 화면에서 하는 일(저장·줄 추가·묶기, 주 버튼), 오른쪽은 다른 화면으로 가는 버튼.
+          예전엔 8개가 회색·남색 섞여 한 줄로 뒤섞여 있었다 */}
       <div className="btnbar">
-        <ListLink className="btn" base="/projects">프로젝트 목록보기</ListLink>
-        {(anyEditable || canAdd) && <button className="btn navy" type="submit" form="bulk" title="표에서 고친 줄과 새로 적은 줄을 모두 저장합니다">일괄 저장</button>}
+        {(anyEditable || canAdd) && <button className="btn primary" type="submit" form="bulk" title="표에서 고친 줄과 새로 적은 줄을 모두 저장합니다">일괄 저장</button>}
         {canAdd && <AddRowButton>{adjustOnly ? "조정 줄 추가" : "줄 추가"}</AddRowButton>}
+        <button className="btn primary" type="submit" form="group" title="체크한 줄을 한 페이먼트로 묶습니다">그룹페이먼트</button>
+        <span className="sp" />
+        <ListLink className="btn" base="/projects">프로젝트 목록보기</ListLink>
         <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
-        <button className="btn navy" type="submit" form="group" title="체크한 줄을 한 페이먼트로 묶습니다">그룹페이먼트</button>
         <Link className="btn" href={`/projects/${p.pro_num}/quotation`}>견적서 작성</Link>
         <Link className="btn" href={`/payments?pro_num=${p.pro_num}`}>요청된 페이먼트</Link>
         <Link className="btn" href={`/cards?event_num=${p.pro_num}`}>등록된 법인카드</Link>
