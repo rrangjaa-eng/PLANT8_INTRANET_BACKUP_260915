@@ -25,6 +25,7 @@ import { lockLineForEdit } from "@/lib/repo/lineLock";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { deletePartner, getPartner, insertPartner, partnerLineCount, PARTNER_VER, updatePartner } from "@/lib/repo/masters";
 import { signers } from "@/lib/repo/payments";
+import { payeesOf } from "@/lib/repo/accounts";
 import { verOf } from "@/lib/ver";
 import { DEFAULT_TAX_RULES, findRule, rulesOf } from "@/lib/taxFormula";
 import { parseSettings } from "@/lib/settingsRules";
@@ -125,6 +126,32 @@ describe("줄 쓰기는 잠근 줄만", () => {
     }
     await expect(tx((c) => lockLineForEdit(seen, c))).resolves.toMatchObject({ num: n });
   });
+  it("「사용 내역 없는 옛 카드 줄」인지는 잠근 줄로 다시 본다: 카드 사용 내역이 있으면 지울 권한이 있어도 막는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await insertLine(proNum, { ...cat, price: 1, qty: 1, days: 1, execute: 1, company: CO, remark: "" }, staff.neo_id, pool());
+    const use = await exec("INSERT INTO CARD_USED (event_num, event_tit) VALUES (?, '__r카드')", [proNum]);
+    try {
+      await exec("UPDATE QUOTATION_LINE SET card_num = ?, pay_status = '법카사용' WHERE num = ?", [use.insertId, n]);
+      const seen = (await getLine(n))!;
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, mayDropOrphanCard: true }))).rejects.toThrow(/고칠 수 없습니다/);
+      await exec("DELETE FROM CARD_USED WHERE num = ?", [use.insertId]);
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, mayDropOrphanCard: true }))).resolves.toMatchObject({ num: n });
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true }))).rejects.toThrow(/고칠 수 없습니다/);
+    } finally {
+      await exec("DELETE FROM CARD_USED WHERE num = ?", [use.insertId]);
+      await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [n]);
+    }
+  });
+});
+
+describe("업체 계좌 찾기도 같은 이름 비교", () => {
+  it("업체명 앞뒤에 탭이 붙어 있어도 받을 곳(계좌)을 찾는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const id = await insertPartner({ company: `${CO}탭`, contact_name: "", contact_phone: "", contact_hphone: "", account_number: "" }, acc);
+    await exec("UPDATE fone_partners SET company = ? WHERE num = ?", [`\t${CO}탭\u3000`, id]);
+    const { payees } = await payeesOf(`${CO}탭`);
+    expect(payees.length).toBeGreaterThan(0);
+  });
 });
 
 describe("SQL 판도 JS trim 과 같은 빈칸을 지운다", () => {
@@ -149,6 +176,8 @@ describe("결재 규칙", () => {
     expect(rejectedStepOf({ last_action: null, line_status: LINE_STATUS.leaderRejected })).toBe("leader");
     expect(rejectedStepOf({ last_action: "oldIntranet", line_status: LINE_STATUS.adminRejected })).toBe("admin");
     expect(rejectedStepOf({})).toBeNull();
+    // 마지막 기록이 반려가 아닌 새 인트라넷 동작이면 줄 상태로 짐작하지 않는다
+    expect(rejectedStepOf({ last_action: "request", line_status: LINE_STATUS.leaderRejected })).toBeNull();
   });
   it("자기 건 규칙 한 곳: 관리팀장은 올릴 때 관리팀 단계까지 자동 통과하고, 올라온 자기 건을 단추로 관리팀 승인하지 않는다", () => {
     expect(ownPaymentRule.autoLevel(admin, null)).toBe("admin");

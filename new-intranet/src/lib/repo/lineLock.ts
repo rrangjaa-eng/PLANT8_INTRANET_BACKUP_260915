@@ -1,7 +1,7 @@
 import { exec, one, tx, type Db } from "../db";
 import { FormError } from "../form";
 import { verOf } from "../ver";
-import { canFixCompany, lineEditable, projectLocked } from "../rules";
+import { canFixCompany, isCardLine, lineEditable, projectLocked } from "../rules";
 import type { Member } from "../roles";
 import { LINE_VER, type Line, type LockedLine } from "./lines";
 import { paymentForLine } from "./payments";
@@ -15,7 +15,11 @@ type ProjectState = Parameters<typeof lineEditable>[1];
  * 프로젝트 승인 상태도 화면에서 읽은 값이 아니라 여기서 잠가 다시 읽는다(예전엔 부른 쪽이 넘긴 값을 믿었다).
  * 잠그는 차례는 프로젝트 → 줄(lockOpenProject 와 같다). 페이먼트 등록도 같은 줄을 FOR UPDATE로 잠그므로 둘 중 하나만 먼저 끝난다.
  */
-export async function lockLineForEdit(line: Line, c: Db, opts: { forDelete?: boolean; orphanCard?: boolean } = {}): Promise<LockedLine> {
+/**
+ * opts.mayDropOrphanCard: 부른 사람이 「사용 내역이 없어진 옛 카드 줄」을 지울 권한이 있음(경영관리). 그 줄이 정말 그런 줄인지는
+ * 여기서 잠근 줄의 카드 번호와 카드 사용 내역으로 다시 본다(예전엔 부른 쪽이 잠그기 전에 판단한 값을 믿었다).
+ */
+export async function lockLineForEdit(line: Line, c: Db, opts: { forDelete?: boolean; mayDropOrphanCard?: boolean } = {}): Promise<LockedLine> {
   const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [line.pro_num], c);
   if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
   const now = await one<Line>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
@@ -23,7 +27,11 @@ export async function lockLineForEdit(line: Line, c: Db, opts: { forDelete?: boo
   if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) throw new FormError("그사이 다른 사람이 줄을 고쳤습니다. 화면을 새로 불러와 확인해 주세요.");
   const pay = (await paymentForLine(line.pro_num, line.num, c)) ?? null;
   // 카드 사용 내역이 없어진 옛 카드 줄은 경영관리가 지운다(lineEditable 은 카드 줄을 늘 막는다). 그래도 잠긴 프로젝트는 안 된다
-  if (opts.orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) throw new FormError("그사이 페이먼트 결재가 진행되었거나 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+  const orphanCard =
+    !!opts.mayDropOrphanCard &&
+    isCardLine(now) &&
+    !(now.card_num && (await one("SELECT num FROM CARD_USED WHERE num = ? FOR SHARE", [now.card_num], c)));
+  if (orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) throw new FormError("그사이 페이먼트 결재가 진행되었거나 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
   if (opts.forDelete && pay) throw new FormError(`그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.`);
   return now as LockedLine;
 }

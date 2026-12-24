@@ -381,7 +381,7 @@ export async function removeLine(fd: FormData) {
     if (pay) throw new FormError(`페이먼트(P.NO ${pay.num})에 묶인 줄입니다. 페이먼트를 먼저 지워 주세요.`);
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
-      await deleteLine(await lockLineForEdit(line, c, { forDelete: true, orphanCard }), c);
+      await deleteLine(await lockLineForEdit(line, c, { forDelete: true, mayDropOrphanCard: isMgmt(me) }), c);
       return reopenLeaderReview(p.pro_num, me, "견적 줄 삭제", c);
     });
     await audit(me, { kind: "line", action: "삭제", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line });

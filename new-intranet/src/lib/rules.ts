@@ -513,7 +513,6 @@ export type PayStepShow = "approved" | "rejected" | "notRequested" | "waiting" |
 const STEP_COL: Record<PayStep, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO"> = { leader: "REQ_MANAGER", admin: "REQ_ADMIN", ceo: "REQ_CEO" };
 export const PAY_STEP_NAME: Record<PayStep, string> = { leader: "팀장", admin: "관리팀", ceo: "대표" };
 const REJECTED_BY: Record<string, PayStep> = { [LINE_STATUS.leaderRejected]: "leader", [LINE_STATUS.adminRejected]: "admin", [LINE_STATUS.ceoRejected]: "ceo" };
-/** 반려한 단계: 묶인 줄 상태로 안다. 모르면(옛 자료) null */
 /** 반려 쪽에서 본 반려 근거: 결재 기록의 마지막 동작(last_action)과 묶인 첫 줄의 상태(line_status). repo payments.listPayments 가 함께 읽는다 */
 export type RejectSeen = { last_action?: string | null; line_status?: string | null };
 /**
@@ -524,6 +523,8 @@ export type RejectSeen = { last_action?: string | null; line_status?: string | n
 export const rejectedStepOf = (p: RejectSeen): PayStep | null => {
   const a = (p.last_action ?? "").trim();
   if (isRejectAction(a)) return (Object.keys(REJECT_OF) as PayStep[]).find((s) => REJECT_OF[s] === a) ?? null;
+  // 마지막 기록이 반려가 아닌 다른 새 인트라넷 동작이면 반려한 단계를 모른다(줄 상태로 짐작하지 않는다)
+  if (a && a !== OLD_INTRANET_ACTION) return null;
   return REJECTED_BY[(p.line_status ?? "").trim()] ?? null;
 };
 /**
