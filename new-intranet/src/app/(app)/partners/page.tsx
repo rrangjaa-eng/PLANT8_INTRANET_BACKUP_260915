@@ -1,3 +1,4 @@
+import { orDash } from "@/components/Dash";
 import { requireUser } from "@/lib/session";
 import { countPartners, getPartner, listPartners, PARTNER_SORT, PARTNER_VER } from "@/lib/repo/masters";
 import { verOf } from "@/lib/action";
@@ -42,34 +43,41 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   const back = "/partners" + qs({ q: q.q, ...sp2, page: page > 1 ? page : undefined });
   return (
     <>
-      <div className="head"><h1>업체등록</h1><span className="muted">{total.toLocaleString()}곳</span></div>
+      <div className="head"><h1>업체등록</h1></div>
       <Flash q={q} />
       <div className="panel">
         <h2>{edit ? "업체 수정" : "새 업체"}</h2>
         <p className="muted mt0 mb8">페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 업체로는 페이먼트를 만들 수 없습니다. 업체명은 견적 줄과 똑같이 적어 주세요.</p>
-        <ActionForm action={savePartner} className="filters">
+        {/* 등록 양식(균형-05): 다른 등록 화면과 같은 4칸 격자, 버튼은 맨 아래 줄에 따로(예전엔 검정 「저장」이 입력칸 사이에 끼어 있었다) */}
+        <ActionForm action={savePartner} className="form-grid">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {edit ? <input type="hidden" name="_ver" value={verOf(edit, PARTNER_VER)} /> : <Once />}
-          <label>업체명<input name="company" defaultValue={edit?.company ?? ""} required maxLength={100} /></label>
-          <label>담당자<input name="contact_name" defaultValue={edit?.contact_name ?? ""} maxLength={100} size={12} /></label>
-          <label>전화<input name="contact_phone" defaultValue={edit?.contact_phone ?? ""} maxLength={100} size={13} /></label>
-          <label>휴대폰<input name="contact_hphone" defaultValue={edit?.contact_hphone ?? ""} maxLength={100} size={13} /></label>
-          <label>은행<input name="bank" list="bank-names" defaultValue={ea?.bank ?? ""} maxLength={30} size={12} placeholder="예: 신한은행" /></label>
-          <label>계좌번호<input name="account_no" defaultValue={ea?.account ?? ""} maxLength={40} size={20} inputMode="numeric" pattern="\s*[0-9][0-9\s\-]*\s*" title="숫자와 - 만 적어 주세요." placeholder="숫자와 - 만" /></label>
-          <label>예금주<input name="holder" defaultValue={ea?.holder ?? ""} maxLength={100} size={16} /></label>
+          <fieldset className="fields">
+            <label className="span2">업체명<input name="company" defaultValue={edit?.company ?? ""} required maxLength={100} /></label>
+            <label>담당자<input name="contact_name" defaultValue={edit?.contact_name ?? ""} maxLength={100} /></label>
+            <label>전화<input name="contact_phone" defaultValue={edit?.contact_phone ?? ""} maxLength={100} /></label>
+            <label>휴대폰<input name="contact_hphone" defaultValue={edit?.contact_hphone ?? ""} maxLength={100} /></label>
+            <label>은행<input name="bank" list="bank-names" defaultValue={ea?.bank ?? ""} maxLength={30} placeholder="예: 신한은행" /></label>
+            <label>계좌번호<input name="account_no" defaultValue={ea?.account ?? ""} maxLength={40} inputMode="numeric" pattern="\s*[0-9][0-9\s\-]*\s*" title="숫자와 - 만 적어 주세요." placeholder="숫자와 - 만" /></label>
+            <label>예금주<input name="holder" defaultValue={ea?.holder ?? ""} maxLength={100} /></label>
+            {edit && ea && !ea.sure && ea.raw && <small className="error wide">예전 계좌 칸 「{ea.raw}」을 자동으로 나눴습니다. 맞는지 확인해 주세요. ({ea.note})</small>}
+          </fieldset>
           <datalist id="bank-names">{BANK_NAMES.map((b) => <option key={b} value={b} />)}</datalist>
-          {edit && ea && !ea.sure && ea.raw && <small className="error wide">예전 계좌 칸 「{ea.raw}」을 자동으로 나눴습니다. 맞는지 확인해 주세요. ({ea.note})</small>}
-          <button className="btn primary" type="submit">저장</button>
-          {edit && <a className="btn" href={back}>취소</a>}
+          <div className="actions">
+            <button className="btn primary" type="submit">저장</button>
+            {edit && <a className="btn" href={back}>취소</a>}
+          </div>
         </ActionForm>
       </div>
-      <form className="filters" method="get">
+      <form className="filters one" method="get">
         <label>찾기<input name="q" defaultValue={q.q ?? ""} placeholder="업체명·담당자·예금주" size={20} maxLength={100} /></label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>
         {q.q && <a className="btn" href={"/partners" + qs(sp2)}>전체 보기</a>}
+        <span className="f-count"><b>{total.toLocaleString()}건</b></span>
       </form>
+      <p className="muted f-count-m">{total.toLocaleString()}건</p>
       <div className="tbl-wrap">
         <table>
           <thead><tr><th>번호</th><SortTh k="company" ctx={sc}>업체명</SortTh><SortTh k="contact" ctx={sc}>담당자</SortTh><th>전화</th><th>휴대폰</th><SortTh k="bank" ctx={sc}>은행</SortTh><th>계좌번호</th><SortTh k="holder" ctx={sc}>예금주</SortTh><th>관리</th></tr></thead>
@@ -78,9 +86,9 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
               <tr key={p.num}>
                 <td>{total - (page - 1) * PER - i}</td>
                 <td>{p.company}</td>
-                <td>{p.contact_name}</td>
-                <td>{p.contact_phone}</td>
-                <td>{p.contact_hphone}</td>
+                <td>{orDash(p.contact_name)}</td>
+                <td>{orDash(p.contact_phone)}</td>
+                <td>{orDash(p.contact_hphone)}</td>
                 {(() => {
                   const a = accs.get(p.num);
                   const miss = (v?: string) => (v ? v : <span className="error">비어 있음</span>);

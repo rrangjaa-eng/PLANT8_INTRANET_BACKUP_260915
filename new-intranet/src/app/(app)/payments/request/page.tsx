@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/DateInput";
 import { QUO_NUM_LEN } from "@/lib/schema";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -286,7 +287,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
               <ActionForm action={savePayDue} className="due-edit">
                 <input type="hidden" name="num" value={existing.num} />
                 <input type="hidden" name="back" value={back} />
-                <label>지급예정일 <input type="date" name="due_date" defaultValue={due} {...DATE_RANGE} /></label>
+                <label>지급예정일 <DateInput name="due_date" defaultValue={due} {...DATE_RANGE} /></label>
                 <button className="btn small" type="submit">지급예정일 저장</button>
               </ActionForm>
             )}

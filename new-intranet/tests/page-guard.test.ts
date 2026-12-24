@@ -15,6 +15,8 @@ import { describe, expect, it } from "vitest";
 type Level = "User" | "Mgmt" | "AdminTeam" | "AdminTeam(안에서)";
 
 const PAGES: Record<string, Level> = {
+  "[...missing]": "User",
+  denied: "User",
   "cards/[num]/edit": "User",
   "cards/master": "Mgmt",
   "cards/new": "User",

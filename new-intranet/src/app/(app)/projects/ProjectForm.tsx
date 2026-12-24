@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/DateInput";
 import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { yes } from "@/lib/flags";
 import { getSettings } from "@/lib/settings";
@@ -98,10 +99,10 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <label className={p ? "span3" : "wide"}>행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
         <small className="wide muted hint">{p ? "프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다." : "프로젝트 번호는 저장할 때 자동으로 매깁니다. 앞 두 자리는 행사 시작일의 해입니다(내년 행사는 내년 번호)."}</small>
         <label>행사 시작일 {oddDate ? "" : "*"}
-          <input type="date" name="start_date" defaultValue={start} required={!oddDate} {...DATE_RANGE} />
+          <DateInput name="start_date" defaultValue={start} required={!oddDate} {...DATE_RANGE} />
           {oddDate && <small className="muted">저장된 행사일: {p?.project_date ? `「${p.project_date}」` : "없음"}. 날짜를 고르면 바뀌고, 비워 두면 그대로 둡니다.</small>}
         </label>
-        <label>행사 종료일<input type="date" name="end_date" defaultValue={end} {...DATE_RANGE} /></label>
+        <label>행사 종료일<DateInput name="end_date" defaultValue={end} {...DATE_RANGE} /></label>
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적 금액<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
