@@ -366,3 +366,4 @@
 | 2026-12-23 | 판정 N-07 | 지난 변경 기록 지우기는 로그인할 때 그대로 한다. 15분 가져오기 작업은 전환 30일 뒤 없어지므로 그쪽으로 옮기면 보관 기간 지우기가 멈춘다 | src/app/login/actions.ts, src/lib/audit.ts |
 | 2026-12-23 | 판정 N-02 | 전환 30일 정리 뒤 걷어낼 전환 전용 코드와 차례를 docs/after-cutover-cleanup.md 에 정해 둔다 | docs/after-cutover-cleanup.md |
 | 2026-12-24 | 결정 | 견적에는 승인이 없다. 프로젝트 승인요청은 프로젝트가 끝났다는 완료 승인 요청이라 행사가 끝난 다음 날(한국 시간, 기간 행사는 끝일 기준)부터 한 번 한다. 행사일이 없으면 막고 행사일을 넣으라고 알린다. 남은 페이먼트·계산서는 막지 않는다. 목록 담당자 칸은 단추 대신 「12.25부터」(해가 다르면 해까지)·「행사일 없음」을 글자로 보인다(휴대폰은 마우스를 올릴 수 없어 표시만으로 알게). 서버·목록 모두 rules.projectRequestWait 하나 | src/lib/rules.ts, src/lib/dates.ts, (app)/projects/actions.ts, (app)/projects/page.tsx, tests/rules.test.ts |
+| 2026-12-24 | 요청 | 페이먼트 화면·인쇄의 균형: 4칸 입력 격자는 위아래 표와 같은 폭(바깥 양식은 한 칸 격자, 폭 상한 없음)이고 결재란도 같은 폭. 인쇄 문서는 목록 인쇄용 표 폭 규칙을 받지 않고, 제목은 꺾지 않으며 결재란은 고정 폭, 줄 명세 합계 줄은 마지막 쪽에 한 번 | src/app/globals.css, tests/print-doc.test.ts, docs/design/checks/2026-12-24-payment-balance.md |
