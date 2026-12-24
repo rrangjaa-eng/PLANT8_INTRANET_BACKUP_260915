@@ -141,7 +141,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                   <td data-l="카드">{cards.find((k) => k.card_num === c.card_gbn)?.card_name ?? c.card_gbn}</td>
                   <td className="nowrap" data-l="등록자">{c.writer}</td><td className="nowrap" data-l="사용자">{c.used_name}</td><td className="nowrap" data-l="행사일">{showDates(c.project_name != null ? eventDateOf(c.project_date) : c.event_date)}</td>
                   <td className="wrap m-full" data-l="행사명">{c.event_num ? <Link href={`/projects/${c.event_num}/lines`}>{c.project_name ?? c.event_tit}</Link> : c.event_tit}</td>
-                  <td className="n m-money">{won(c.used_money)}</td>
+                  <td className="n m-money"><span className="amt">{won(c.used_money)}</span></td>
                   <td className="wrap m-full" data-l="사용 내용">{c.used_remark}</td>
                   {delCol && <td className="m-del print-drop">
                     {canDeleteCardUse(me, c, flags) && (

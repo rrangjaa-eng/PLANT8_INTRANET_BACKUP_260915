@@ -1,10 +1,9 @@
 import Link from "next/link";
 import { projectTone } from "@/components/btnTone";
-import { won } from "@/lib/money";
 import { invoiceTotalOf } from "@/lib/invoices";
-import { DATE_RANGE, projectDateLines, showDate, toIso } from "@/lib/dates";
+import { projectDateLines } from "@/lib/dates";
 import { deptLabel, teamName, type Member } from "@/lib/roles";
-import { isLoss, noLeaderText, paymentDueEditable, rateText, type PaymentAction } from "@/lib/rules";
+import { noLeaderText, paymentDueEditable, type PaymentAction } from "@/lib/rules";
 import { PayDueCell, PayLeadCells, PayMoneyCell, PayWishCell, PayWriterCell, RejectedChip } from "@/components/PayCells";
 import type { getSettings } from "@/lib/settings";
 import { payGap } from "@/lib/payAmount";
@@ -13,6 +12,7 @@ import type { ProjectRow } from "@/lib/repo/projects";
 import { ConfirmButton } from "@/components/Confirm";
 import { PaymentButtons } from "@/components/PaymentButtons";
 import { PopLink } from "@/components/Pop";
+import { ProjectFigureCells } from "@/components/ProjectFigures";
 import { projectApprove } from "../projects/actions";
 import { savePayDue } from "../payments/actions";
 import { MAX, type Inbox, type PayItem, type ProItem } from "./load";
@@ -92,8 +92,6 @@ function ProApprove({ item: { p, action, label, seen } }: { item: ProItem }) {
 export function ProSection({ box }: { box: Inbox }) {
   const { pros, proCount, proMore } = box;
   if (!pros.length) return null;
-  const rate = (p: ProjectRow) => rateText(Number(p.expect_total), Number(p.execute_total));
-  const loss = (p: ProjectRow) => isLoss(Number(p.expect_total), Number(p.execute_total));
   return (
     <section aria-labelledby="inbox-pro">
       <h2 id="inbox-pro">프로젝트 <span className="count">{proCount}건</span></h2>
@@ -113,10 +111,7 @@ export function ProSection({ box }: { box: Inbox }) {
                   <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link></td>
                   <td className="nowrap" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                   <td className="nowrap" data-l="등록자">{writerOf(box, p)}</td>
-                  <td className="n" data-l="계산서">{won(invoiceTotalOf(p))}</td>
-                  <td className="n" data-l="견적금액">{won(p.expect_total)}</td>
-                  <td className="n" data-l="실행가">{won(p.execute_total)}</td>
-                  <td className={loss(p) ? "n loss" : "n"} data-l="수익률">{rate(p)}</td>
+                  <ProjectFigureCells f={{ invoice: invoiceTotalOf(p), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
                   <td className="c m-step m-first"><PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink></td>
                   <td className="c m-step"><ProApprove item={item} /></td>
                 </tr>
