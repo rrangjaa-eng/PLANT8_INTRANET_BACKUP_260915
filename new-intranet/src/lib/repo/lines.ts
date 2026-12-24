@@ -1,5 +1,5 @@
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
-import { adjustStatusOf, cardLineSql, lineAmounts, lineStatusSql, lineSumSql, lineUnpaidSql } from "../rules";
+import { adjustStatusOf, cardLineSql, lineAmounts, lineStatusSql, lineFreeSql, lineSumSql } from "../rules";
 import { resolveCategory } from "./masters";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
@@ -91,17 +91,10 @@ export type LineInput = {
 };
 
 /**
- * 이 줄을 담은 페이먼트가 있나 (a: 줄 표 별칭, 점 포함). 줄 상태 칸이 '페이먼트등록'이어도 묶인 옛 줄이 있다(rules.lineStateOf).
- * JS 쪽은 payments.paymentForLine·linePayments 로 찾는다.
- */
-export const lineBoundSql = (a: string) =>
-  `EXISTS (SELECT 1 FROM app_payment_line BPL JOIN QUOTATION_PAYMENT BP ON BP.num = BPL.pay_num WHERE BPL.line_num = ${a}num AND BP.pro_num = ${a}pro_num)`;
-
-/**
  * 아직 페이먼트로 올리지 않은 줄(페이먼트등록·조정)만 상태를 새 값으로 바꾸는 SET 조각. 페이먼트에 묶인 줄(상태 칸이 '페이먼트등록'으로 남은 옛 줄 포함)·법카 줄의 상태는 그대로 둔다.
  * SET 맨 앞에 둔다(MySQL은 SET을 왼쪽부터 적용하므로 금액 칸을 바꾸기 전 상태로 가린다).
  */
-const OPEN_STATUS_SET = `pay_status = CASE WHEN ${lineUnpaidSql()} AND NOT ${lineBoundSql("QUOTATION_LINE.")} THEN ? ELSE pay_status END`;
+const OPEN_STATUS_SET = `pay_status = CASE WHEN ${lineFreeSql("QUOTATION_LINE.")} THEN ? ELSE pay_status END`;
 
 /** keep: 고치는 줄에 지금 적힌 분류(옛 번호 그대로 두기 허용, masters.resolveCategory) */
 async function values(v: LineInput, db: Db, keep?: { cate1: number | null; cate2: number | null }) {
@@ -125,9 +118,17 @@ export async function insertLine(proNum: number, v: LineInput, writer: string, d
   return r.insertId;
 }
 
-export async function updateLine(num: number, v: LineInput, writer: string, db: Db) {
+declare const LOCKED: unique symbol;
+/**
+ * lineLock.lockLineForEdit 가 같은 트랜잭션에서 잠그고 다시 확인한 줄(프로젝트 승인·페이먼트 결재·지문).
+ * 줄을 고치고 지우는 함수는 줄 번호 대신 이 값을 받는다: 확인을 건너뛴 쓰기는 타입 오류가 난다 (tests/no-bypass: 이 타입으로 바꾸는 곳은 lineLock.ts 하나).
+ */
+export type LockedLine = Line & { readonly [LOCKED]: true };
+
+export async function updateLine(line: LockedLine, v: LineInput, writer: string, db: Db) {
+  const num = line.num;
   // 저장할 때는 늘 계산값(견적가 = 단가×수량×일수, 매출이익 = 견적가 − 실행가). 옛 저장값을 되살리지 않는다
-  const keep = await one<{ cate1: number | null; cate2: number | null }>("SELECT cate1_num cate1, cate2_num cate2 FROM QUOTATION_LINE WHERE num = ?", [num], db);
+  const keep = { cate1: line.cate1_num, cate2: line.cate2_num };
   const { c, a } = await values(v, db, keep);
   await exec(
     `UPDATE QUOTATION_LINE SET ${OPEN_STATUS_SET}, cate1_num=?, cate1_name=?, cate2_num=?, cate2_name=?, quo_price=?, quo_soo=?, quo_day=?,
@@ -142,11 +143,12 @@ export async function updateLine(num: number, v: LineInput, writer: string, db: 
 
 /** 표에서 바로 고치기: 분류는 그대로 두고 금액·업체·비고만 바꾼다 */
 export async function updateLineCells(
-  num: number,
+  line: LockedLine,
   v: { price: number; qty: number; days: number; execute: number; company: string; remark: string; adjust: boolean },
   writer: string,
-  db: Db = pool(),
+  db: Db,
 ) {
+  const num = line.num;
   const a = lineAmounts(v);
   await exec(
     `UPDATE QUOTATION_LINE SET ${OPEN_STATUS_SET}, quo_price=?, quo_soo=?, quo_day=?, quo_expect=?, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark=?, writeID=?
@@ -164,7 +166,7 @@ export const LINE_VER = ["cate1_num", "cate1_name", "cate2_num", "cate2_name", "
  */
 export const LINE_BODY = ["num", "quo_expect", ...LINE_VER.filter((k) => k !== "pay_status")];
 
-export const deleteLine = (num: number, db: Db = pool()) => exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [num], db);
+export const deleteLine = (line: LockedLine, db: Db) => exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [line.num], db);
 
 export async function setLineStatus(proNum: number, nums: number[], status: string, db: Db = pool()) {
   if (!nums.length) return;

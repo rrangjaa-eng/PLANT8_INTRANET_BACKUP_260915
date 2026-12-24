@@ -9,7 +9,7 @@ import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
+import { AUTO_PASS_LABEL, groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, payNotes, requestAmounts } from "@/lib/payAmount";
@@ -42,7 +42,7 @@ import { yes } from "@/lib/flags";
 export const metadata = { title: "페이먼트" };
 
 /** 결재 기록 이름: 승인요청 + 결재 동작 이름표(rules.ts 한 곳) */
-const ACTION: Record<string, string> = { request: "승인요청", ...PAYMENT_ACTION_LABEL, [OLD_INTRANET_ACTION]: OLD_INTRANET_LABEL };
+const ACTION: Record<string, string> = { request: "승인요청", ...PAYMENT_ACTION_LABEL, ...AUTO_PASS_LABEL, [OLD_INTRANET_ACTION]: OLD_INTRANET_LABEL };
 
 
 /** 지급요청서 (옛 preview/paymentwrite 팝업) */

@@ -53,7 +53,7 @@ export function PayWriterCell({ p }: { p: PaymentRow }) {
   return <td className="nowrap" data-l="등록자">{p.writer_name ?? p.pay_wirteid}</td>;
 }
 
-/** 반려 표시: 반려한 단계는 묶인 줄 상태로 안다(rules.rejectedStepOf). 이름표는 rules.rejectLabel 한 곳 */
-export function RejectedChip({ p }: { p: Pick<PaymentRow, "line_status"> }) {
-  return <span className="chip danger">{rejectLabel(rejectedStepOf(p.line_status))}</span>;
+/** 반려 표시: 반려한 단계는 결재 기록(옛 자료는 묶인 줄 상태)으로 안다(rules.rejectedStepOf). 이름표는 rules.rejectLabel 한 곳 */
+export function RejectedChip({ p }: { p: Pick<PaymentRow, "line_status" | "last_action"> }) {
+  return <span className="chip danger">{rejectLabel(rejectedStepOf(p))}</span>;
 }

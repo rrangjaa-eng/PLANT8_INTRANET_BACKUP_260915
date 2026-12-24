@@ -8,7 +8,7 @@ import { tx, type Db } from "@/lib/db";
 import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
 import { isMgmt } from "@/lib/roles";
 import { getCardUse } from "@/lib/repo/cards";
-import { deleteLine, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput } from "@/lib/repo/lines";
+import { deleteLine, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput, type LockedLine } from "@/lib/repo/lines";
 import { linePayments, paymentForLine } from "@/lib/repo/payments";
 import { fixLineCompany, lockLineForEdit } from "@/lib/repo/lineLock";
 import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/projects";
@@ -248,9 +248,9 @@ async function readRow(line: Line, raw: RawCells, pay: LinePay | null): Promise<
 }
 
 /** 바뀐 줄을 저장한다. 분류를 건드리지 않은 줄은 분류 칸을 그대로 둔다 */
-async function writeRow(ch: Change, writer: string, db: Db) {
-  if (ch.cat) await updateLine(ch.line.num, { ...ch.cat, ...ch.v }, writer, db);
-  else await updateLineCells(ch.line.num, ch.v, writer, db);
+async function writeRow(ch: Change, locked: LockedLine, writer: string, db: Db) {
+  if (ch.cat) await updateLine(locked, { ...ch.cat, ...ch.v }, writer, db);
+  else await updateLineCells(locked, ch.v, writer, db);
 }
 
 /** 표에서 바로 고친 여러 줄을 한 번에 저장한다. 바뀐 줄만 저장한다. */
@@ -302,8 +302,9 @@ export async function saveLinesBulk(fd: FormData) {
     const { ids, reopened } = await tx(async (c) => {
       // 잠긴 프로젝트는 고칠 줄이 없고(lineEditable) 관리팀의 조정 줄만 들어온다(canAddLine)
       await lockOpenProject(p.pro_num, c, locked && !changes.length);
-      for (const ch of changes) await lockLineForEdit(ch.line, p, c);
-      for (const ch of changes) await writeRow(ch, me.neo_id, c);
+      const held: LockedLine[] = [];
+      for (const ch of changes) held.push(await lockLineForEdit(ch.line, c));
+      for (const [i, ch] of changes.entries()) await writeRow(ch, held[i], me.neo_id, c);
       const out: number[] = [];
       for (const v of fresh) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
       return { ids: out, reopened: await reopenLeaderReview(p.pro_num, me, "견적 줄 수정", c) };
@@ -339,8 +340,7 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
       return { ok: false, msg: "이 화면을 연 뒤에 다른 사람이 이 줄을 고쳤습니다. 확인하고 「수정」을 한 번 더 누르면 내 내용으로 저장됩니다.", ver: now };
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
-      await lockLineForEdit(line, p, c);
-      await writeRow(ch, me.neo_id, c);
+      await writeRow(ch, await lockLineForEdit(line, c), me.neo_id, c);
       return reopenLeaderReview(p.pro_num, me, "견적 줄 수정", c);
     });
     const after = await getLine(line.num);
@@ -381,8 +381,7 @@ export async function removeLine(fd: FormData) {
     if (pay) throw new FormError(`페이먼트(P.NO ${pay.num})에 묶인 줄입니다. 페이먼트를 먼저 지워 주세요.`);
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
-      await lockLineForEdit(line, p, c, { forDelete: true, orphanCard });
-      await deleteLine(line.num, c);
+      await deleteLine(await lockLineForEdit(line, c, { forDelete: true, orphanCard }), c);
       return reopenLeaderReview(p.pro_num, me, "견적 줄 삭제", c);
     });
     await audit(me, { kind: "line", action: "삭제", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line });

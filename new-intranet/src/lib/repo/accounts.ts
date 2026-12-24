@@ -32,8 +32,9 @@ export async function syncPartnerAccounts(): Promise<number> {
   const now = nowKst();
   let n = 0;
   for (const p of todo) if (await splitIfUnchanged(p.num, p.account_number, now)) n++;
-  // 지워진 업체의 나눈 값은 치운다
-  if (todo.length) await exec("DELETE A FROM app_partner_account A LEFT JOIN fone_partners P ON P.num = A.partner_num WHERE P.num IS NULL");
+  // 가져오기가 지운 업체의 나눈 값은 치운다 (이 시스템의 업체 삭제는 deletePartner 가 같은 트랜잭션에서 지운다).
+  // 지운 업체는 todo 에 나오지 않으므로 todo 와 상관없이 늘 본다
+  await exec("DELETE A FROM app_partner_account A LEFT JOIN fone_partners P ON P.num = A.partner_num WHERE P.num IS NULL");
   return n;
 }
 
