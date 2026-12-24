@@ -19,7 +19,7 @@ import { dumpWhen } from "./syncDump";
  * 전환 때 그대로 남는 것. 리저브 장부는 전환 전부터 실제로 쓰는 장부라 비우지 않는다(12-24 사용자 결정 「장부·현황은 지금부터」).
  * 장부가 가리키는 예전 인트라넷 클라이언트·프로젝트는 번호가 그대로라 전환 뒤에도 이어진다(전환 전에는 새 인트라넷에서만 만든 것을 고르지 못하게 막음).
  */
-export const CUTOVER_KEEP = "시스템 설정, 이 시스템에서 바꾼 비밀번호, 변경 기록, 업체에 나눠 채운 은행·계좌번호·예금주, 리저브 장부";
+export const CUTOVER_KEEP = "시스템 설정, 새 인트라넷에서 바꾼 비밀번호, 변경 기록, 업체에 나눠 채운 은행·계좌번호·예금주, 리저브 장부";
 
 /** broken = 자료를 바꾸기 시작한 뒤 멈춤. 자료가 일부만 바뀌었을 수 있어 다시 예약해 끝낼 때까지 저장을 막는다 */
 export type CutoverStatus = "requested" | "running" | "done" | "failed" | "broken" | "canceled";
@@ -45,7 +45,7 @@ export type Cutover = {
  * (결재 기록은 지급요청서 인쇄본의 결재란 이름에 쓰인다. 번호 발급 기록을 비우면 다음 번호는 남은 프로젝트의 가장 큰 번호 뒤로 이어진다.)
  */
 export const CUTOVER_WIPE: { table: string; label: string; where?: string }[] = [
-  { table: "app_project_carry", label: "이월 확정·그 해에 둠" },
+  { table: "app_project_carry", label: "이월 확정·이월 안 함" },
   { table: "app_ledger", label: "회계 원장 대조표" },
   ...PAYMENT_TABLES.map((t) =>
     KEEP_OLD_ON_CUTOVER.has(t.table) ? { ...t, label: `${t.label}(새 인트라넷에서 만든 페이먼트 것만)`, where: nativeSql("QUOTATION_PAYMENT", "pay_num") } : t,

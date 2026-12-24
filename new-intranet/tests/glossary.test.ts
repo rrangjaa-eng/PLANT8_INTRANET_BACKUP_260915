@@ -1,0 +1,100 @@
+/**
+ * 화면 용어집(src/lib/glossary.ts, 사람이 읽는 표 docs/glossary.md)에서 쓰지 않기로 한 말이 화면 문구에 다시 들어오지 않게 막는다.
+ * 화면 문구 = src·scripts 코드의 글자열과 JSX 글자(주석은 뺀다). 가져오기 작업(scripts)의 안내도 시스템 설정 화면에 보인다.
+ * 계기: 2026-12-24 화면 용어 점검, 사용자 지시 「화면에는 업무 용어를 쓴다」.
+ */
+import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+import { GLOSSARY, RESERVE_OLD_WORDS, RESERVE_TERMS } from "@/lib/glossary";
+import { USE_KINDS } from "@/lib/reserveRules";
+
+const ROOT = path.resolve(__dirname, "..");
+function files(dir: string): string[] {
+  return fs.readdirSync(dir).flatMap((n) => {
+    const p = path.join(dir, n);
+    return fs.statSync(p).isDirectory() ? files(p) : /\.tsx?$/.test(n) ? [p] : [];
+  });
+}
+
+/** 주석을 지운 코드에서 글자열('…' "…" `…`)과 JSX 글자(>…<)만 꺼낸다 */
+export function screenTexts(src: string): string[] {
+  const code = src
+    .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+  const out: string[] = [];
+  const re = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`|>([^<>{}\n]*[가-힣][^<>{}\n]*)</g;
+  for (const m of code.matchAll(re)) {
+    const s = m[1] ?? m[2] ?? m[3] ?? m[4] ?? "";
+    if (/[가-힣]/.test(s)) out.push(s);
+  }
+  return out;
+}
+
+const SOURCES = [...files(path.join(ROOT, "src")), ...files(path.join(ROOT, "scripts"))]
+  .map((f) => ({ rel: path.relative(ROOT, f).split(path.sep).join("/"), src: fs.readFileSync(f, "utf8") }))
+  .filter((f) => f.rel !== "src/lib/glossary.ts");
+
+describe("화면 용어집", () => {
+  it("글자열 꺼내기: 주석은 빼고 글자열·JSX 글자만", () => {
+    expect(screenTexts(`// 견적 줄\nconst a = "견적 항목"; /* 작성자 */ <b>등록자</b> {/* 차익 */}`)).toEqual(["견적 항목", "등록자"]);
+  });
+
+  for (const t of GLOSSARY) {
+    it(`「${t.avoidText}」 대신 「${t.use}」`, () => {
+      const hits = SOURCES.filter((f) => !t.allow?.includes(f.rel)).flatMap((f) =>
+        screenTexts(f.src).filter((s) => t.avoid.test(s)).map((s) => `${f.rel}: ${s.slice(0, 80)}`),
+      );
+      expect(hits).toEqual([]);
+    });
+  }
+
+  it("사람이 읽는 표(docs/glossary.md)에 목록의 말이 모두 있다", () => {
+    const doc = fs.readFileSync(path.join(ROOT, "docs/glossary.md"), "utf8");
+    const missing = GLOSSARY.filter((t) => !doc.includes(t.use) || !doc.includes(t.avoidText)).map((t) => t.use);
+    expect(missing).toEqual([]);
+  });
+});
+
+/** 리저브 쪽은 옛말이 리저브에서만 쓰던 말이라 주석·DB 값까지 본다 */
+const RESERVE_FILES = [
+  ...files(path.join(ROOT, "src/app/(app)/reserve")),
+  path.join(ROOT, "src/lib/reserveRules.ts"),
+  path.join(ROOT, "src/lib/repo/reserve.ts"),
+  path.join(ROOT, "sql/080_reserve.sql"),
+];
+/** 다른 것과 함께 있는 파일에서는 리저브와 닿은 부분만 */
+const RESERVE_PARTS = [
+  { file: "src/lib/auditLabels.ts", pick: (s: string) => s.slice(s.indexOf("reserve: {"), s.indexOf("}", s.indexOf("reserve: {"))) },
+  { file: "src/app/(app)/settings/page.tsx", pick: (s: string) => s.split("\n").filter((l) => /reserve|리저브/.test(l)).join("\n") },
+  { file: "src/app/(app)/settings/actions.ts", pick: (s: string) => s.split("\n").filter((l) => /reserve|리저브/.test(l)).join("\n") },
+  { file: "docs/decisions.md", pick: (s: string) => s.split("\n").filter((l) => l.includes("리저브")).join("\n") },
+];
+
+describe("화면 용어집: 리저브", () => {
+  it("처음 지어낸 말이 리저브 파일에 다시 들어오지 않는다", () => {
+    const hits: string[] = [];
+    for (const f of RESERVE_FILES) {
+      const s = fs.readFileSync(f, "utf8");
+      for (const w of RESERVE_OLD_WORDS) if (s.includes(w)) hits.push(`${path.relative(ROOT, f)}: ${w}`);
+    }
+    for (const { file, pick } of RESERVE_PARTS) {
+      const s = pick(fs.readFileSync(path.join(ROOT, file), "utf8"));
+      for (const w of RESERVE_OLD_WORDS) if (s.includes(w)) hits.push(`${file}: ${w}`);
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it("사용 내역 종류(DB 값)도 업무 용어다", () => {
+    expect([...USE_KINDS]).toEqual(["사용", "환불", "조정"]);
+  });
+
+  it("용어 표의 새 말에는 옛말이 섞이지 않고, 사람이 읽는 표에도 있다", () => {
+    const doc = fs.readFileSync(path.join(ROOT, "docs/glossary.md"), "utf8");
+    for (const [old, term] of RESERVE_TERMS) {
+      for (const w of RESERVE_OLD_WORDS) expect(term.includes(w), `${term} ⊃ ${w}`).toBe(false);
+      expect(doc.includes(`| ${term} | ${old} |`), `docs/glossary.md: ${term}`).toBe(true);
+    }
+  });
+});

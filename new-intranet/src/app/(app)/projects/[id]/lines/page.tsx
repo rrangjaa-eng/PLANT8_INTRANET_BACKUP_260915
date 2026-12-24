@@ -88,14 +88,14 @@ export default async function LinesPage(props: {
         <span>
           <ListLink base="/projects">홈으로</ListLink> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 실행가·페이먼트 등록
         </span>
-        {canAdd && <AddRowButton>{adjustOnly ? "조정 줄 추가" : "줄 추가"}</AddRowButton>}
+        {canAdd && <AddRowButton>{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
       </div>
       <Flash q={q} />
       <CarryNote p={p} />
       <p className="note">
         {locked
-          ? `*관리팀·대표 승인이 끝난 프로젝트라 줄을 더하거나 고칠 수 없습니다. 이미 등록된 줄의 페이먼트는 올릴 수 있습니다. 업체명은 경영관리만 고칠 수 있습니다(페이먼트를 올리기 전인 줄).${adjustOnly ? " 관리팀은 「조정 줄 추가」로 바로잡을 수 있습니다(지급 없음, 비고에 사유)." : ""}`
-          : "*흰 칸(분류·금액·업체명·비고)을 고친 뒤 그 줄의 「수정」을 누르면 그 줄만 바로 저장됩니다. 여러 줄은 아래 「일괄 저장」. 새 줄은 「줄 추가」. 「조정」 줄(실행가 마이너스 포함)은 지급 없이 합계만 바로잡는 줄이라 페이먼트로 올리지 않고, 비고에 사유를 적습니다."}
+          ? `*관리팀·대표 승인이 끝난 프로젝트라 항목을 더하거나 고칠 수 없습니다. 이미 등록된 항목의 페이먼트는 올릴 수 있습니다. 업체명은 관리팀·대표만 고칠 수 있습니다(페이먼트를 올리기 전인 항목).${adjustOnly ? " 관리팀은 「조정 항목 추가」로 바로잡을 수 있습니다(지급 없음, 비고에 사유)." : ""}`
+          : "*흰 칸(분류·금액·업체명·비고)을 고친 뒤 그 항목의 「수정」을 누르면 그 항목만 바로 저장됩니다. 여러 항목은 아래 「일괄 저장」. 새 항목은 「항목 추가」. 「조정」 항목(실행가 마이너스 포함)은 지급 없이 합계만 바로잡는 항목이라 페이먼트로 올리지 않고, 비고에 사유를 적습니다."}
       </p>
 
       <PopForm formId="group" kind="pay" />
@@ -107,7 +107,7 @@ export default async function LinesPage(props: {
             <thead>
               <tr>
                 <th className="c">선택</th><SortTh k="cate1" ctx={sc}>대분류</SortTh><SortTh k="cate2" ctx={sc}>소분류</SortTh><SortTh k="price" ctx={sc}>단가</SortTh><SortTh k="qty" ctx={sc}>수량</SortTh><SortTh k="day" ctx={sc}>일</SortTh>
-                <SortTh k="expect" ctx={sc}>최종견적가</SortTh><SortTh k="execute" ctx={sc}>최종실행가</SortTh><SortTh k="benefit" ctx={sc}>매출이익</SortTh><SortTh k="company" ctx={sc}>업체명</SortTh><th>비고</th><th>수정</th><SortTh k="status" ctx={sc}>페이먼트</SortTh>
+                <SortTh k="expect" ctx={sc}>견적가</SortTh><SortTh k="execute" ctx={sc}>실행가</SortTh><SortTh k="benefit" ctx={sc}>매출이익</SortTh><SortTh k="company" ctx={sc}>업체명</SortTh><th>비고</th><th>수정</th><SortTh k="status" ctx={sc}>페이먼트</SortTh>
               </tr>
             </thead>
             <tbody>
@@ -128,18 +128,18 @@ export default async function LinesPage(props: {
                 const inline = editable;
                 const rowBtns = (
                   <>
-                    {card && cardDel && <DelButton message="이 법카사용 줄을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 지워집니다." form={`delc-${l.num}`} what={`${l.cate2_name ?? l.cate1_name ?? ""} 줄`} />}
+                    {card && cardDel && <DelButton message="이 법인카드 사용 항목을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 지워집니다." form={`delc-${l.num}`} what={`${l.cate2_name ?? l.cate1_name ?? ""} 항목`} />}
                     {editable && (
                       <>
                         {/* 지급요청서에 묶인 줄은 지급요청서를 먼저 지워야 하므로 삭제 버튼을 보이지 않는다 */}
-                        {!payNum && <DelButton message="이 줄을 삭제하시겠습니까?" form={`del-${l.num}`} what={`${l.cate2_name ?? l.cate1_name ?? ""} 줄`} />}
+                        {!payNum && <DelButton message="이 항목을 삭제하시겠습니까?" form={`del-${l.num}`} what={`${l.cate2_name ?? l.cate1_name ?? ""} 항목`} />}
                       </>
                     )}
                   </>
                 );
                 return (
                   <tr key={l.num} className={done ? "done" : undefined}>
-                    <td className="c">{free && <input type="checkbox" name="line" value={l.num} data-co={(l.quo_company ?? "").trim()} aria-label={`${l.cate2_name ?? ""} 줄 선택`} />}</td>
+                    <td className="c">{free && <input type="checkbox" name="line" value={l.num} data-co={(l.quo_company ?? "").trim()} aria-label={`${l.cate2_name ?? ""} 항목 선택`} />}</td>
                     {inline ? (
                       <LineCells
                         key={l.num}
@@ -174,8 +174,8 @@ export default async function LinesPage(props: {
                         <td>
                           {fill ? (
                             <span className="inline">
-                              <input className="cell in" form={`co-${l.num}`} name="company" defaultValue={l.quo_company ?? ""} list="partner-names" maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 경영관리만 업체명을 고칠 수 있습니다" aria-label={`${l.cate2_name ?? ""} 줄 업체명`} />
-                              <button className="btn small" type="submit" form={`co-${l.num}`} aria-label={`${l.cate2_name ?? ""} 줄 업체명 저장`}>저장</button>
+                              <input className="cell in" form={`co-${l.num}`} name="company" defaultValue={l.quo_company ?? ""} list="partner-names" maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다" aria-label={`${l.cate2_name ?? ""} 항목 업체명`} />
+                              <button className="btn small" type="submit" form={`co-${l.num}`} aria-label={`${l.cate2_name ?? ""} 항목 업체명 저장`}>저장</button>
                             </span>
                           ) : (
                             <span className="cell ro co" title={l.company_text || undefined}>{l.company_text}</span>
@@ -187,7 +187,7 @@ export default async function LinesPage(props: {
                     {!inline && <td className="row-actions">{rowBtns}</td>}
                     <td>
                       {adjust ? (
-                        <span className="adjust-tag" title="조정 줄: 지급 없이 합계만 바로잡는 줄이라 페이먼트로 올리지 않습니다">{LINE_STATUS.adjust}</span>
+                        <span className="adjust-tag" title="조정 항목: 지급 없이 합계만 바로잡는 항목이라 페이먼트로 올리지 않습니다">{LINE_STATUS.adjust}</span>
                       ) : card ? (
                         <Link className="btn small primary pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link>
                       ) : payNum && !canOpenPay.has(payNum) ? (
@@ -197,9 +197,9 @@ export default async function LinesPage(props: {
                       ) : free ? (
                         <PopLink kind="pay" className="btn small pay" href={`/payments/request?pro_num=${p.pro_num}&line=${l.num}`}>페이먼트등록</PopLink>
                       ) : open ? (
-                        <span className="muted" title={fill ? "업체명을 적고 저장하면 페이먼트를 올릴 수 있습니다." : "업체명이 비어 있어 페이먼트를 올릴 수 없습니다. 승인이 끝난 프로젝트라 경영관리만 업체명을 고칠 수 있습니다."}>업체명 없음</span>
+                        <span className="muted" title={fill ? "업체명을 적고 저장하면 페이먼트를 올릴 수 있습니다." : "업체명이 비어 있어 페이먼트를 올릴 수 없습니다. 승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다."}>업체명 없음</span>
                       ) : (
-                        <span className="btn small primary pay" title="이 줄의 페이먼트를 찾을 수 없습니다. 관리팀에 문의해 주세요.">{st}</span>
+                        <span className="btn small primary pay" title="이 항목의 페이먼트를 찾을 수 없습니다. 관리팀에 문의해 주세요.">{st}</span>
                       )}
                     </td>
                   </tr>
@@ -207,14 +207,14 @@ export default async function LinesPage(props: {
               })}
               {!lines.length && (
                 <tr><td colSpan={13} className="c muted">
-                  {filtered ? "검색 조건에 맞는 줄이 없습니다. 「초기화」를 눌러 보세요." : locked ? "등록된 줄이 없습니다." : "등록된 줄이 없습니다. 「줄 추가」를 눌러 등록하세요."}
+                  {filtered ? "검색 조건에 맞는 항목이 없습니다. 「초기화」를 눌러 보세요." : locked ? "등록된 항목이 없습니다." : "등록된 항목이 없습니다. 「항목 추가」를 눌러 등록하세요."}
                 </td></tr>
               )}
               {canAdd && <NewLineRows form="bulk" pro={p.pro_num} adjustOnly={adjustOnly} />}
             </tbody>
             <tfoot>
               <tr className="total">
-                <td colSpan={6}>합계{filtered ? " (거른 줄만)" : ""}</td><td className="n">{won(sum.e)}</td><td className="n">{won(sum.x)}</td><td className="n">{won(sum.e - sum.x)}</td>
+                <td colSpan={6}>합계{filtered ? " (검색된 항목만)" : ""}</td><td className="n">{won(sum.e)}</td><td className="n">{won(sum.x)}</td><td className="n">{won(sum.e - sum.x)}</td>
                 <td colSpan={4} className={isLoss(sum.e, sum.x) ? "loss" : undefined}>수익률 {rateText(sum.e, sum.x)}</td>
               </tr>
             </tfoot>
@@ -233,9 +233,9 @@ export default async function LinesPage(props: {
       {/* 아래 버튼 줄(균형-12): 왼쪽은 이 화면에서 하는 일(저장·줄 추가·묶기, 주 버튼), 오른쪽은 다른 화면으로 가는 버튼.
           예전엔 8개가 회색·남색 섞여 한 줄로 뒤섞여 있었다 */}
       <div className="btnbar">
-        {(anyEditable || canAdd) && <button className="btn primary" type="submit" form="bulk" title="표에서 고친 줄과 새로 적은 줄을 모두 저장합니다">일괄 저장</button>}
-        {canAdd && <AddRowButton>{adjustOnly ? "조정 줄 추가" : "줄 추가"}</AddRowButton>}
-        <button className="btn primary" type="submit" form="group" title="체크한 줄을 한 페이먼트로 묶습니다">그룹페이먼트</button>
+        {(anyEditable || canAdd) && <button className="btn primary" type="submit" form="bulk" title="표에서 고친 항목과 새로 적은 항목을 모두 저장합니다">일괄 저장</button>}
+        {canAdd && <AddRowButton>{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
+        <button className="btn primary" type="submit" form="group" title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
         <span className="sp" />
         <ListLink className="btn" base="/projects">프로젝트 목록보기</ListLink>
         <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>

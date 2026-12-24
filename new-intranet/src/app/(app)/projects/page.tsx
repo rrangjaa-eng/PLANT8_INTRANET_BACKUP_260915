@@ -54,7 +54,7 @@ function Flag({ v }: { v: string | null }) {
 /** 삭제 확인 창: 프로젝트와 함께 지워지는 것을 알려 준다 */
 function deleteMessage(p: ProjectRow) {
   const gone = [
-    Number(p.line_n) > 0 && !projectRequested(p) ? `견적 줄 ${p.line_n}건` : "",
+    Number(p.line_n) > 0 && !projectRequested(p) ? `견적 항목 ${p.line_n}건` : "",
     invoiceTotalOf(p) ? `계산서 발행 내역 (합계 ${won(invoiceTotalOf(p))})` : "",
     Number(p.ledger_n) > 0 ? `회계 원장 대조표에 적은 값 ${p.ledger_n}건` : "",
     p.carry_year ? `이월 표시 (${p.carry_year}년)` : "",
@@ -82,8 +82,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const PER = st.perProjects;
   const thisYear = String(kstYear());
   const f: ProjectFilter = {
-    // 주소에 년도가 없으면 올해, "전체"는 all.
-    // 행사일 기간을 넣었으면 년도 칸과 상관없이 모든 해에서 찾는다. 년도 칸도 「전체」로 보여 준다
+    // 주소에 연도가 없으면 올해, "전체"는 all.
+    // 행사일 기간을 넣었으면 연도 칸과 상관없이 모든 해에서 찾는다. 연도 칸도 「전체」로 보여 준다
     gyear: q.start_date || q.end_date ? "all" : q.gyear === undefined ? thisYear : q.gyear === "" ? "all" : q.gyear,
     subteam: q.subteam,
     client: q.client,
@@ -134,7 +134,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       <Flash q={q} />
       <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== thisYear : !!v))}>
       <form className="panel filters one" method="get">
-        <label>년도
+        <label>연도
           <select name="gyear" defaultValue={f.gyear}>
             <option value="all">전체</option>
             {years.map((y) => <option key={y}>{y}</option>)}
@@ -182,7 +182,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           <thead>
             <tr>
               <SortTh k="code" ctx={sc} rowSpan={2} title="프로젝트 번호">번호</SortTh><SortTh k="client" ctx={sc} rowSpan={2}>클라이언트<br /><span className="sub">담당자</span></SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="name" ctx={sc} rowSpan={2}>행사명</SortTh><SortTh k="team" ctx={sc} rowSpan={2}>국 · 팀</SortTh><SortTh k="writer" ctx={sc} rowSpan={2}>등록자</SortTh>
-              <SortTh k="invoice" ctx={sc} rowSpan={2}>계산서</SortTh><SortTh k="quotation" ctx={sc} rowSpan={2} className="gold">사전견적</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="gold">견적금액</SortTh><SortTh k="execute" ctx={sc} rowSpan={2} className="gold">실행가</SortTh><SortTh k="rate" ctx={sc} rowSpan={2} className="gold">수익률</SortTh>
+              <SortTh k="invoice" ctx={sc} rowSpan={2}>계산서</SortTh><SortTh k="quotation" ctx={sc} rowSpan={2} className="gold">사전견적</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="gold">견적금액</SortTh><SortTh k="execute" ctx={sc} rowSpan={2} className="gold">실행금액</SortTh><SortTh k="rate" ctx={sc} rowSpan={2} className="gold">수익률</SortTh>
               <th colSpan={4} className="grp step-all">승인</th><th rowSpan={2} className="step-now">결재 차례</th><th rowSpan={2} className="print-drop">바로가기</th>{delCol && <th rowSpan={2} className="print-drop">삭제</th>}
             </tr>
             <tr>
@@ -206,7 +206,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     <input type="hidden" name="action" value={a} />
                     <input type="hidden" name="back" value={back} />
                     <input type="hidden" name="_seen" value={seen.get(p.pro_num) ?? ""} />
-                    <ConfirmButton message={a === "manager" && proxy ? "등록한 사람이 승인요청할 수 없는 프로젝트입니다. 대신 승인요청하시겠습니까?" : `${ACTION_LABEL[a]} 하시겠습니까?`} className={`btn mini ${projectTone(a)}`} title={ACTION_LABEL[a]}>
+                    <ConfirmButton message={a === "manager" && proxy ? "등록자가 승인요청할 수 없는 프로젝트입니다. 대신 승인요청하시겠습니까?" : `${ACTION_LABEL[a]} 하시겠습니까?`} className={`btn mini ${projectTone(a)}`} title={ACTION_LABEL[a]}>
                       {ACTION_SHORT[a]}
                     </ConfirmButton>
                   </ActionForm>
@@ -237,7 +237,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="c m-step step-all" data-l="관리팀">{step.admin ?? <Flag v={p.confirm_admin} />}</td>
                   <td className="c m-step step-all" data-l="대표">{step.ceo ?? <Flag v={p.confirm_ceo} />}</td>
                   {/* 좁은 PC에서만 보이는 한 칸: 승인 4칸 대신 지금 차례(내 차례면 그 단추, 막힌 까닭이 있으면 그 표시) */}
-                  <td className="c step-now">{now === "done" ? (step.ceo ?? <span className="chip yes">끝남</span>) : (step[now] ?? <span className="chip no">{PROJECT_STEP_LABEL[now]} 차례</span>)}</td>
+                  <td className="c step-now">{now === "done" ? (step.ceo ?? <span className="chip yes">완료</span>) : (step[now] ?? <span className="chip no">{PROJECT_STEP_LABEL[now]} 차례</span>)}</td>
                   <td className="row-actions go m-full print-drop">
                     {/* 바로가기(균형-13): 위 줄 흰 단추 셋, 아래 줄은 가장 자주 쓰는 「실행가·페이먼트 등록」을 주 단추(파랑)로 칸 전체 폭에 */}
                     <div className="go-grid">
@@ -248,7 +248,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                         <input type="hidden" name="pro_num" value={p.pro_num} />
                         <input type="hidden" name="back" value={back} />
                         <Once />
-                        <ConfirmButton message={`「${p.project_name ?? ""}」${josa(String(p.project_name ?? ""), "을를")} 복사하시겠습니까?\n내용과 견적 줄(금액·실행가·업체명 포함)이 새 번호의 프로젝트로 하나 더 만들어집니다.\n승인·계산서·페이먼트·법인카드는 복사하지 않습니다.`} className="btn mini">복사</ConfirmButton>
+                        <ConfirmButton message={`「${p.project_name ?? ""}」${josa(String(p.project_name ?? ""), "을를")} 복사하시겠습니까?\n내용과 견적 항목(금액·실행가·업체명 포함)이 새 번호의 프로젝트로 하나 더 만들어집니다.\n승인·계산서·페이먼트·법인카드는 복사하지 않습니다.`} className="btn mini">복사</ConfirmButton>
                       </ActionForm>
                     </div>
                   </td>
@@ -266,7 +266,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             })}
             {!list.length && (
               <tr><td colSpan={delCol ? 18 : 17} className="c muted m-full">
-                {filtered ? f.gyear === "all" ? "검색 조건에 맞는 프로젝트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "검색 조건에 맞는 프로젝트가 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요."}
+                {filtered ? f.gyear === "all" ? "검색 조건에 맞는 프로젝트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "검색 조건에 맞는 프로젝트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요."}
               </td></tr>
             )}
           </tbody>

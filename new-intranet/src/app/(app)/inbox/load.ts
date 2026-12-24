@@ -69,7 +69,7 @@ export async function loadInbox(me: Member) {
     payCount,
     proCount,
     why: await dateReasons(pays.map((x) => x.p.num)),
-    // 받을 계좌가 업체 등록 계좌와 다른 건
+    // 입금 계좌가 업체 등록 계좌와 다른 건
     accDiff: await accountMismatch(pays.map((x) => x.p)),
     writerName: new Map(writers.map((w) => [w.neo_id, w.neo_name])),
   };

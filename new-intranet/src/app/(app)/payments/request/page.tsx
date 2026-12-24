@@ -62,24 +62,24 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const lineNums = existing
     ? existing.line_nums
     : [...new Set((Array.isArray(raw.line) ? raw.line : [raw.line ?? ""]).map(idOf).filter((n) => n > 0))];
-  if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 줄을 골라 주세요. 줄 왼쪽의 선택 칸을 체크한 뒤 「그룹페이먼트」를 누르거나, 줄 오른쪽의 「페이먼트등록」을 누릅니다.", "error"));
+  if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 골라 주세요. 항목 왼쪽의 선택 칸을 체크한 뒤 「그룹페이먼트」를 누르거나, 항목 오른쪽의 「페이먼트등록」을 누릅니다.", "error"));
   const lines = await getLines(proNum, lineNums);
 
   if (!existing) {
     // 새로 쓸 수 없는 경우는 빈 요청서를 보여 주지 않고 페이먼트 화면으로 돌려보내 까닭을 알려 준다
-    if (lines.length !== lineNums.length) redirect(withMsg(linesPage, "고른 줄을 찾을 수 없습니다. 이미 지워졌을 수 있습니다. 다시 골라 주세요.", "error"));
+    if (lines.length !== lineNums.length) redirect(withMsg(linesPage, "고른 항목을 찾을 수 없습니다. 이미 지워졌을 수 있습니다. 다시 골라 주세요.", "error"));
     for (const l of lines) {
       const made = await paymentForLine(proNum, l.num);
       if (made) {
-        if (lines.length === 1 && (await paymentVisible(me, made))) redirect(withMsg(`/payments/request?num=${made.num}`, "이 줄은 이미 페이먼트가 있어 그 페이먼트를 열었습니다."));
-        if (lines.length === 1) redirect(withMsg(linesPage, `이 줄은 이미 다른 사람이 올린 페이먼트(P.NO ${made.num})가 있습니다.`, "error"));
-        redirect(withMsg(linesPage, `고른 줄 가운데 이미 페이먼트(P.NO ${made.num})가 있는 줄이 있습니다. 그 줄을 빼고 다시 골라 주세요.`, "error"));
+        if (lines.length === 1 && (await paymentVisible(me, made))) redirect(withMsg(`/payments/request?num=${made.num}`, "이 항목은 이미 페이먼트가 있어 그 페이먼트를 열었습니다."));
+        if (lines.length === 1) redirect(withMsg(linesPage, `이 항목은 이미 다른 사람이 올린 페이먼트(P.NO ${made.num})가 있습니다.`, "error"));
+        redirect(withMsg(linesPage, `고른 항목 가운데 이미 페이먼트(P.NO ${made.num})가 있는 항목이 있습니다. 그 항목을 빼고 다시 골라 주세요.`, "error"));
       }
-      if (!isOpenLine(l)) redirect(withMsg(linesPage, `고른 줄 가운데 페이먼트로 올릴 수 없는 줄(${lineStatusOf(l)})이 있습니다.`, "error"));
+      if (!isOpenLine(l)) redirect(withMsg(linesPage, `고른 항목 가운데 페이먼트로 올릴 수 없는 항목(${lineStatusOf(l)})이 있습니다.`, "error"));
     }
     const why = groupPickProblem(lines.map((l) => l.quo_company));
-    if (why) redirect(withMsg(linesPage, why + (projectLocked(p) && lines.some((l) => !(l.quo_company ?? "").trim()) ? " 관리팀·대표 승인이 끝난 프로젝트라 줄을 고칠 수 없습니다." : ""), "error"));
-    if (lineNums.join(",").length > QUO_NUM_LEN) redirect(withMsg(linesPage, `한 페이먼트에 묶은 줄이 너무 많습니다(${lineNums.length}줄). 줄을 나눠 두 장으로 요청해 주세요.`, "error"));
+    if (why) redirect(withMsg(linesPage, why + (projectLocked(p) && lines.some((l) => !(l.quo_company ?? "").trim()) ? " 관리팀·대표 승인이 끝난 프로젝트라 항목을 고칠 수 없습니다." : ""), "error"));
+    if (lineNums.join(",").length > QUO_NUM_LEN) redirect(withMsg(linesPage, `한 페이먼트에 묶은 항목이 너무 많습니다(${lineNums.length}건). 항목을 나눠 두 장으로 요청해 주세요.`, "error"));
   }
 
   const company = existing?.com_name ?? lines[lines.length - 1]?.quo_company ?? "";
@@ -87,20 +87,20 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 저장해 둔 요청서인데 줄의 업체가 그사이 바뀌었으면, 받을 곳도 새 업체 것으로 다시 고르게 한다
   const companyChanged = !!existing && paymentEditable(existing) && lineCompany.length === 1 && !!lineCompany[0] && lineCompany[0] !== (existing.com_name ?? "").trim();
   const payeeOf = companyChanged ? lineCompany[0] : company;
-  // 받을 곳 규칙은 repo/accounts.payeesOf 하나(저장할 때 서버도 같은 함수로 다시 확인한다)
+  // 입금 계좌 규칙은 repo/accounts.payeesOf 하나(저장할 때 서버도 같은 함수로 다시 확인한다)
   const { payees, problem: noPayee } = !existing || companyChanged ? await payeesOf(payeeOf) : { payees: [], problem: null };
   if (!existing && noPayee) redirect(withMsg(linesPage, noPayee, "error"));
   // 같은 이름의 등록 업체가 여럿이어도 계좌가 모두 같으면 고를 필요가 없다
   const distinct = new Set(payees.map((x) => `${x.bank}|${x.account}|${x.holder}`)).size;
   const auto = distinct === 1 ? payees[0] : undefined;
-  // 저장된 받을 곳(업체 이름·계좌). 인쇄본은 늘 이것 하나만 쓴다: 업체가 바뀐 저장 전 화면에서 인쇄해도 「옛 업체 이름 + 새 업체 계좌」가 섞이지 않게
+  // 저장된 입금 계좌(업체 이름·계좌). 인쇄본은 늘 이것 하나만 쓴다: 업체가 바뀐 저장 전 화면에서 인쇄해도 「옛 업체 이름 + 새 업체 계좌」가 섞이지 않게
   const savedAcc = existing ? await paymentAccount(existing.num, existing.pay_account) : undefined;
-  // 입력 칸의 받을 곳: 업체가 바뀌었으면 새 업체(payeeOf)의 등록 계좌, 아니면 저장된 것
+  // 입력 칸의 입금 계좌: 업체가 바뀌었으면 새 업체(payeeOf)의 등록 계좌, 아니면 저장된 것
   const acc = savedAcc && !companyChanged ? savedAcc : { bank: auto?.bank ?? "", account: auto?.account ?? "", holder: auto?.holder ?? "", split: true };
-  // 작성자: 새로 쓰면 나, 저장된 요청서는 작성자 칸의 사람. 작성자 칸이 빈 옛 요청서를 여는 사람으로 채우지 않는다
+  // 등록자: 새로 쓰면 나, 저장된 요청서는 등록자 칸의 사람. 등록자 칸이 빈 옛 요청서를 여는 사람으로 채우지 않는다
   const writerId = (existing?.pay_wirteid ?? "").trim();
   const writer = !existing ? me : writerId ? await getMemberById(writerId) : undefined;
-  const writerName = writer?.neo_name ?? (writerId || "(작성자 기록 없음)");
+  const writerName = writer?.neo_name ?? (writerId || "(등록자 기록 없음)");
   const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num, { leader: yes(existing.REQ_MANAGER), admin: yes(existing.REQ_ADMIN), ceo: yes(existing.REQ_CEO), leaderName: existing.REQ_MANAGER_NAME })]) : [[], { leader: "", admin: "", ceo: "" }];
   const mine = !existing || sameId(existing.pay_wirteid, me.neo_id) || isMgmt(me);
   const editable = paymentEditable(existing ?? null) && mine;
@@ -157,7 +157,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 저장된 지급 금액이 실행가(세금 포함)와 다르면 결재자가 알 수 있게 보여 준다 (표시만 하고 승인은 그대로 받는다)
   const gap = existing && !form.refill && linked !== null ? payGap(taxRules, existing.tax, linked, existing.pay_money, frozenPay) : 0;
   const notes = existing ? payNotes({ changed: form.changed, refill: form.refill, sumExec: linked, pay: printPay, expectedPay, gap }) : [];
-  // 받을 계좌가 업체 등록 계좌와 다르면 결재자가 알 수 있게 크게 보여 준다 (표시만 하고 승인은 막지 않는다)
+  // 입금 계좌가 업체 등록 계좌와 다르면 결재자가 알 수 있게 크게 보여 준다 (표시만 하고 승인은 막지 않는다)
   // 견주는 업체는 입력 칸의 계좌를 가져온 업체(payeeOf): 업체가 바뀐 화면에서 새 업체 계좌를 옛 업체 등록 계좌와 견줘 「다름」이 뜨지 않게
   const regCheck = existing && accountComplete(acc) ? await registeredAccountCheck(payeeOf, acc) : undefined;
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
@@ -181,13 +181,13 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         />
       )}
       {existing && <PrintUnsaved />}
-      {/* 줄의 실행가·업체가 바뀌어 금액·받을 곳을 새로 채운 화면은 저장 전이다: 인쇄를 막는다 */}
+      {/* 줄의 실행가·업체가 바뀌어 금액·입금 계좌를 새로 채운 화면은 저장 전이다: 인쇄를 막는다 */}
       <UnsavedPage when={!!existing && (form.refill || companyChanged)} />
       <div className="head noprint">
         <h1>페이먼트 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">새로 쓰기</small>}</h1>
         <div className="row-actions">
           {/* 인쇄 문서는 저장된 요청서로 만든다. 새로 쓰는 중에는 저장된 것이 없어 단추를 두지 않는다.
-              칸을 고쳤거나 줄 실행가·업체가 바뀌어 다시 채운 화면은 「저장 뒤 인쇄」로 막힌다(→  lib/unsaved) */}
+              칸을 고쳤거나 항목 실행가·업체가 바뀌어 다시 채운 화면은 「저장 뒤 인쇄」로 막힌다(→  lib/unsaved) */}
           {existing && <PrintButton />}
           {existing && <PrintSeen note={notePaymentPrint.bind(null, existing.num)} />}
           <Link className="btn pop-hide" href={linesPage}>실행가·페이먼트 등록</Link>
@@ -203,8 +203,8 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {existing && paymentStuckNoLeader(existing) && <div className="flash error noprint" role="alert">{noLeaderText(existing.approver_team, "stuck")}</div>}
       {existing && editable && (form.refill || companyDiffers) && (
         <div className="flash error noprint" role="alert">
-          {form.refill && <>줄의 실행가가 바뀌어 금액 칸을 새 실행가 합계({won(sumExec)})로 다시 계산해 채웠습니다. 지급 금액 {won(toInt(existing.pay_money))} → {won(expectedPay)}. 아직 저장 전입니다. 금액을 확인하고 {requestable ? "「저장하고 승인요청」(또는 「저장만」)" : "「저장」"}을 눌러야 바뀐 금액으로 올라갑니다.<br /></>}
-          {companyDiffers && <>줄의 업체명({lineCompany.join(", ") || "없음"})이 이 페이먼트의 업체({existing.com_name})와 다릅니다. 저장하면 줄의 업체명으로 맞춰집니다.{companyChanged ? (payees.length ? " 받을 곳(담당자·은행·계좌번호·예금주)을 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : " 새 업체가 「업체등록」에 없거나 계좌가 비어 있어 받을 곳을 비워 두었습니다. 업체등록을 먼저 채워 주세요.") + " 인쇄는 저장한 뒤에 할 수 있습니다." : ""}</>}
+          {form.refill && <>항목의 실행가가 바뀌어 금액 칸을 새 실행가 합계({won(sumExec)})로 다시 계산해 채웠습니다. 지급 금액 {won(toInt(existing.pay_money))} → {won(expectedPay)}. 아직 저장 전입니다. 금액을 확인하고 {requestable ? "「저장하고 승인요청」(또는 「저장만」)" : "「저장」"}을 눌러야 바뀐 금액으로 올라갑니다.<br /></>}
+          {companyDiffers && <>항목의 업체명({lineCompany.join(", ") || "없음"})이 이 페이먼트의 업체({existing.com_name})와 다릅니다. 저장하면 항목의 업체명으로 맞춰집니다.{companyChanged ? (payees.length ? " 담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : " 새 업체가 「업체등록」에 없거나 계좌가 비어 있어 입금 계좌를 비워 두었습니다. 업체등록을 먼저 채워 주세요.") + " 인쇄는 저장한 뒤에 할 수 있습니다." : ""}</>}
         </div>
       )}
       <dl className="meta">
@@ -223,14 +223,14 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           {lines.map((l) => (
             <tr key={l.num}><td className="m-hide">{l.num}</td><td className="m-title">{l.cate1_name} / {l.cate2_name}</td><td className="n" data-l="단가">{won(l.quo_price ?? 0)}</td><td className="n" data-l="수량">{won(l.quo_soo ?? 0)}</td><td className="n" data-l="일">{won(l.quo_day ?? 0)}</td><td className="n" data-l="견적가">{won(l.quo_expect ?? 0)}</td><td className="n" data-l="실행가">{won(l.quo_execute ?? 0)}</td></tr>
           ))}
-          {existing && lines.length !== lineNums.length && <tr><td colSpan={7} className="c error m-title">이 페이먼트에 묶인 줄 가운데 지워진 줄이 있습니다. 페이먼트를 삭제하고 다시 만들어 주세요.</td></tr>}
+          {existing && lines.length !== lineNums.length && <tr><td colSpan={7} className="c error m-title">이 페이먼트에 묶인 항목 가운데 지워진 항목이 있습니다. 페이먼트를 삭제하고 다시 만들어 주세요.</td></tr>}
         </tbody>
         <tfoot><tr className="total"><td colSpan={5} className="m-title">합계</td><td className="n" data-l="견적가">{won(sumExpect)}</td><td className="n" data-l="실행가">{won(sumExec)}</td></tr></tfoot>
       </table>
 
       {regCheck && (regCheck.match === "differs" || regCheck.match === "holder") && (
         <p className="pay-gap noprint" role="alert">
-          <span className="chip danger">{ACCOUNT_DIFF[regCheck.match].label}</span> 받을 계좌 {acc.bank} {acc.account} {acc.holder}
+          <span className="chip danger">{ACCOUNT_DIFF[regCheck.match].label}</span> 입금 계좌 {acc.bank} {acc.account} {acc.holder}
           {regCheck.registered.length
             ? <> · 업체 등록 계좌: {regCheck.registered.map((a) => `${a.bank} ${a.account} ${a.holder}`.trim()).join(" / ")}</>
             : <> · 「{payeeOf}」{josa(String(payeeOf), "은는")} 업체 등록에 확인된 계좌가 없습니다</>}
@@ -246,7 +246,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         {!existing && lineNums.map((n) => <input key={n} type="hidden" name="line" value={n} />)}
         {/* 금액 칸을 채울 때 본 줄 실행가 합계. 저장할 때 그사이 줄이 바뀌었는지 가린다 */}
         <input type="hidden" name="_line_sum" value={sumExec} />
-        {/* 받을 곳을 고른 업체. 저장할 때 그사이 줄의 업체가 바뀌었으면 받지 않고 화면을 다시 열어 새 업체의 받을 곳을 고르게 한다 */}
+        {/* 입금 계좌를 고른 업체. 저장할 때 그사이 줄의 업체가 바뀌었으면 받지 않고 화면을 다시 열어 새 업체의 입금 계좌를 고르게 한다 */}
         <input type="hidden" name="_payee_company" value={payeeOf.trim()} />
         {editable && taxBlocked && <p className="wide error" role="alert">{taxBlocked}</p>}
         <fieldset disabled={!editable} className="wide fields">

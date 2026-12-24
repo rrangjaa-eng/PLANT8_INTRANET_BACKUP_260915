@@ -190,7 +190,7 @@ describe("구버전 자료 출처 기록 (따로 만든 시험 DB)", () => {
     expect(await cafe24Mismatch(c!)).toBeNull();
     await saveCafe24Check(c!, [{ 항목: "페이먼트 건수", 기대: 3, 실제: 2, 판정: "다름" }]);
     const first = await cafe24Mismatch(c!);
-    expect(first).toBe("구버전 자료 확인 불일치: 페이먼트 건수 기대 3 실제 2");
+    expect(first).toBe("cafe24 인트라넷 자료 확인 불일치: 페이먼트 건수 기대 3 실제 2");
     // 다음 회차(기록이 있어 파일을 열지 않음)도 같은 경고
     expect(await cafe24Mismatch(c!)).toBe(first);
     // 다시 넣을 때(전환) 비우고 그때 확인표로 다시 적는다

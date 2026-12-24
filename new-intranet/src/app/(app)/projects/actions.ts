@@ -39,7 +39,7 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     subteam = teamName(cur.subteam);
   } else {
     subteam = teamName(me.neo_subteam);
-    if (!subteam) throw new FormError("내 계정에 소속 팀이 없어 프로젝트를 등록할 수 없습니다. 경영관리에 팀 지정을 요청해 주세요.");
+    if (!subteam) throw new FormError("내 계정에 소속 팀이 없어 프로젝트를 등록할 수 없습니다. 관리팀에 팀 지정을 요청해 주세요.");
   }
   // 국은 늘 팀에서 계산해 적는다. 옛 국 칸 값은 이어 쓰지 않는다(권한은 팀 칸 하나: roles.roleOf)
   const team = teamOfSubteam(subteam);
@@ -75,7 +75,7 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     client_name: text(fd, "client_name", 45, "클라이언트 담당자"),
     team,
     subteam,
-    project_quotation: intOf(fd.get("quotation"), "사전견적 금액", { max: MAX_QUOTATION }),
+    project_quotation: intOf(fd.get("quotation"), "사전견적", { max: MAX_QUOTATION }),
     start_date: start ? dotOf(start) : "",
     end_date: end ? dotOf(end) : "",
     project_place: text(fd, "place", 500, "장소"),
@@ -102,7 +102,7 @@ function readInvoices(fd: FormData): InvoiceItem[] {
   money.forEach((m, i) => {
     const d = dates[i] ?? "";
     if (!m && !d) return;
-    const label = `계산서 ${i + 1}번째 줄`;
+    const label = `계산서 ${i + 1}번째 항목`;
     let amount = "";
     if (m) {
       const hit = splitInvoiceAmount(m);
@@ -118,7 +118,7 @@ function readInvoices(fd: FormData): InvoiceItem[] {
   });
   if (Math.abs(total) > MAX_INVOICE) throw new FormError(`계산서 합계가 너무 큽니다. ${MAX_INVOICE.toLocaleString("ko-KR")}원까지 넣을 수 있습니다.`);
   if (JSON.stringify(out.map((x) => x.money)).length > 500 || JSON.stringify(out.map((x) => x.date)).length > 1000)
-    throw new FormError("계산서 줄이 너무 많거나 메모가 깁니다. 메모를 줄여 주세요.");
+    throw new FormError("계산서 항목이 너무 많거나 메모가 깁니다. 메모를 줄여 주세요.");
   return out;
 }
 
@@ -128,7 +128,7 @@ export async function saveProject(fd: FormData) {
     const proNum = num(fd, "pro_num");
     const cur = proNum ? await projectFor(me, proNum) : undefined;
     if (cur && !canEditProject(me, cur))
-      throw new FormError("관리팀·대표 승인이 끝난 프로젝트는 경영관리만 고칠 수 있습니다. 고쳐야 하면 관리팀에 요청해 주세요.");
+      throw new FormError("관리팀·대표 승인이 끝난 프로젝트는 관리팀·대표만 고칠 수 있습니다. 고쳐야 하면 관리팀에 요청해 주세요.");
     const v = await readProject(fd, me, cur);
     const invoices = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd) : null;
     const year = String(yearOfDate(v.start_date) ?? "all");
@@ -220,8 +220,8 @@ export async function removeProject(fd: FormData) {
     if (why) throw new FormError(why);
     // 잠근 최신 행과 다시 센 수에 같은 규칙을 적용한다: 그사이 승인요청·페이먼트가 생기면 견적 줄까지 지우지 않게
     await deleteProject(proNum, (now, n) => projectDeleteBlock(me, now, n));
-    await audit(me, { kind: "project", action: "삭제", num: proNum, pro: proNum, title: p.project_name ?? "", before: p, note: c.lines ? `견적 줄 ${c.lines}건도 함께 지움` : undefined });
-    redirect(withMsg(back, c.lines ? `삭제했습니다. 견적 줄 ${c.lines}건도 함께 지웠습니다.` : "삭제했습니다."));
+    await audit(me, { kind: "project", action: "삭제", num: proNum, pro: proNum, title: p.project_name ?? "", before: p, note: c.lines ? `견적 항목 ${c.lines}건도 함께 지움` : undefined });
+    redirect(withMsg(back, c.lines ? `삭제했습니다. 견적 항목 ${c.lines}건도 함께 지웠습니다.` : "삭제했습니다."));
   }, "/projects");
 }
 
@@ -233,7 +233,7 @@ export async function copyProjectAction(fd: FormData) {
     const p = await projectFor(me, num(fd, "pro_num"));
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 복사했습니다. 목록에서 새 프로젝트를 확인해 주세요."));
     const made = await copyProject(p, me.neo_id);
-    await audit(me, { kind: "project", action: "복사", num: made.id, pro: made.id, title: (await getProject(made.id))?.project_name ?? "", note: `원본: ${p.project_name ?? ""} (번호 ${p.pro_num}), 견적 줄 ${made.lines}건 복사` });
-    redirect(withMsg(`/projects/${made.id}/edit`, `복사했습니다. 새 번호 [${made.code}], 견적 줄 ${made.lines}건(금액·실행가·업체명 포함). 행사명·행사일을 고쳐 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`));
+    await audit(me, { kind: "project", action: "복사", num: made.id, pro: made.id, title: (await getProject(made.id))?.project_name ?? "", note: `원본: ${p.project_name ?? ""} (번호 ${p.pro_num}), 견적 항목 ${made.lines}건 복사` });
+    redirect(withMsg(`/projects/${made.id}/edit`, `복사했습니다. 새 번호 [${made.code}], 견적 항목 ${made.lines}건(금액·실행가·업체명 포함). 행사명·행사일을 고쳐 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`));
   }, "/projects");
 }

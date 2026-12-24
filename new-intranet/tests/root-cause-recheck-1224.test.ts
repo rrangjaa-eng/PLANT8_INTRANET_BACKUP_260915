@@ -253,7 +253,7 @@ describe("비켜 가기 금지 (12-24 다시 찾기)", () => {
     expect(hits(/as LockedLine\b/, ["src/lib/repo/lineLock.ts"])).toEqual([]);
   });
   it("자동 통과는 사람이 누른 승인 동작에 사유 글자로 숨기지 않는다(rules.AUTO_PASS_ACTION)", () => {
-    expect(hits(/자동 통과\(작성자 단계\)/, ["src/lib/rules.ts"])).toEqual([]);
+    expect(hits(/자동 통과\((작성자|등록자) 단계\)/, ["src/lib/rules.ts"])).toEqual([]);
   });
   it("자기 건 결재 규칙은 rules.ownPaymentRule 한 곳: 결재 단추·승인요청이 작성자 비교를 따로 적지 않는다", () => {
     const src = fs.readFileSync(path.join(ROOT, "src/lib/rules.ts"), "utf8");

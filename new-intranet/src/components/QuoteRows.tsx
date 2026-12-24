@@ -32,9 +32,9 @@ export function QuoteRows({ cate1, cate2 }: { cate1: C1[]; cate2: C2[] }) {
         </table>
       </div>
       <div className="inline">
-        <button className="btn primary" type="submit">적은 줄 모두 등록</button>
-        <button type="button" className="btn" onClick={() => setN((x) => Math.min(NEW_LINE_MAX, x + 5))}>줄 5개 더</button>
-        <small className="muted">대분류와 단가를 적은 줄만 등록됩니다. 수량·일수를 비우면 1로 봅니다.</small>
+        <button className="btn primary" type="submit">적은 항목 모두 등록</button>
+        <button type="button" className="btn" onClick={() => setN((x) => Math.min(NEW_LINE_MAX, x + 5))}>항목 5개 더</button>
+        <small className="muted">대분류와 단가를 적은 항목만 등록됩니다. 수량·일수를 비우면 1로 봅니다.</small>
       </div>
     </>
   );

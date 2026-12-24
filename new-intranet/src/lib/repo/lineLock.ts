@@ -23,8 +23,8 @@ export async function lockLineForEdit(line: LineRow, c: Db, opts: { forDelete?: 
   const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [line.pro_num], c);
   if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
   const now = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
-  if (!now || now.pro_num !== line.pro_num) throw new FormError("그사이 지워진 줄입니다. 화면을 새로 불러와 확인해 주세요.");
-  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) throw new FormError("그사이 다른 사람이 줄을 고쳤습니다. 화면을 새로 불러와 확인해 주세요.");
+  if (!now || now.pro_num !== line.pro_num) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
+  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) throw new FormError("그사이 다른 사람이 항목을 고쳤습니다. 화면을 새로 불러와 확인해 주세요.");
   const pay = (await paymentForLine(line.pro_num, line.num, c)) ?? null;
   // 카드 사용 내역이 없어진 옛 카드 줄은 경영관리가 지운다(lineEditable 은 카드 줄을 늘 막는다). 그래도 잠긴 프로젝트는 안 된다
   const orphanCard =
@@ -45,10 +45,10 @@ export async function fixLineCompany(me: Member, proNum: number, num: number, wa
   return tx(async (c) => {
     const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     const line = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [num], c);
-    if (!p || !line || line.pro_num !== proNum) throw new FormError("그사이 지워진 줄입니다. 화면을 새로 불러와 확인해 주세요.");
-    if (!projectLocked(p)) throw new FormError("그사이 승인이 풀린 프로젝트입니다. 줄 「수정」으로 고쳐 주세요.");
+    if (!p || !line || line.pro_num !== proNum) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
+    if (!projectLocked(p)) throw new FormError("그사이 승인이 풀린 프로젝트입니다. 항목 「수정」으로 고쳐 주세요.");
     if (!canFixCompany(me, line, p) || (await paymentForLine(proNum, num, c)))
-      throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 페이먼트를 올리지 않은 줄에서만 경영관리가 고칠 수 있습니다.");
+      throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 페이먼트를 올리지 않은 항목에서만 관리팀·대표가 고칠 수 있습니다.");
     if ((line.quo_company ?? "").trim() !== was.trim()) return "changed";
     await exec("UPDATE QUOTATION_LINE SET quo_company = ?, writeID = ? WHERE num = ?", [company, me.neo_id, num], c);
     return "ok";

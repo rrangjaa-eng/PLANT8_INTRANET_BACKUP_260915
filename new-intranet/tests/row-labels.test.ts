@@ -17,17 +17,17 @@ const labels = (html: string) => [...html.matchAll(/aria-label="([^"]*)"/g)].map
 const dups = (xs: string[]) => [...new Set(xs.filter((x, i) => xs.indexOf(x) !== i))];
 
 describe("여러 줄 표의 칸 이름", () => {
-  it("줄 이름·칸 이름 꼴은 한 곳: 「3번째 줄 단가」", () => {
-    expect(rowLabel(rowName(2), "단가")).toBe("3번째 줄 단가");
-    expect(rowLabel(rowName(0, "새 "), "실행가")).toBe("새 1번째 줄 실행가");
+  it("줄 이름·칸 이름 꼴은 한 곳: 「3번째 항목 단가」", () => {
+    expect(rowLabel(rowName(2), "단가")).toBe("3번째 항목 단가");
+    expect(rowLabel(rowName(0, "새 "), "실행가")).toBe("새 1번째 항목 실행가");
   });
 
   it("견적 줄 추가(5줄): 칸 이름이 줄마다 다르다", () => {
     const html = renderToStaticMarkup(createElement(QuoteRows, { cate1: [{ cate_num: 1, cate_title: "무대" }], cate2: [] }));
     const xs = labels(html);
-    expect(xs).toContain("1번째 줄 대분류");
-    expect(xs).toContain("5번째 줄 단가");
-    expect(xs).toContain("3번째 줄 비고");
+    expect(xs).toContain("1번째 항목 대분류");
+    expect(xs).toContain("5번째 항목 단가");
+    expect(xs).toContain("3번째 항목 비고");
     expect(dups(xs)).toEqual([]);
   });
 
@@ -38,7 +38,7 @@ describe("여러 줄 표의 칸 이름", () => {
     ];
     const html = renderToStaticMarkup(createElement(TaxRulesEditor, { rules } as never));
     const xs = labels(html);
-    expect(xs).toContain("2번째 줄 계산식");
+    expect(xs).toContain("2번째 항목 계산식");
     expect(dups(xs)).toEqual([]);
   });
 

@@ -11,7 +11,7 @@
  * - 팀·결재 역할(fone_member.neo_subteam·neo_manager, fone_project.subteam, CARD_USED.neo_subteam): 앞뒤 빈칸을 지우고,
  *   같은 팀(roles.sameName)이 설정 팀 목록에 있으면 그 글자로, 옛 「경영관리」 팀은 「관리팀」으로(roles.roleTeam), 결재 역할은 팀장 값 글자로.
  * - 국(fone_member.neo_team, fone_project.team, CARD_USED.neo_team): 팀에서 계산한 값(roles.teamOfSubteam, 결정 161). 팀이 빈 줄은 두지 않는다.
- * - 작성자·결재자 아이디 칸: 앞뒤 빈칸만 지운다(직원 표의 아이디는 로그인 열쇠라 건드리지 않는다).
+ * - 등록자·결재자 아이디 칸: 앞뒤 빈칸만 지운다(직원 표의 아이디는 로그인 열쇠라 건드리지 않는다).
  * - 페이먼트의 줄 번호(QUOTATION_PAYMENT.quo_num): 「 12, 13 ,」 → 「12,13」 (rules.parseQuoNums 와 같은 답).
  * - 계산서 줄(fone_project.invoice_money·invoice_date): 둘 다 빈 모양(NULL·''·[""]·["",""])이면 먼저 둘 다 NULL(invoices.invoiceRecord 가 쓰는 「없음」 한 모양).
  *   그다음 줄 금액 없이 합계만 적힌 옛 자료를 「그 합계 한 줄」로 적는다(invoices.readInvoices 가 읽어 온 줄 그대로,
@@ -67,9 +67,9 @@ export type NormalizeResult = {
 
 /** 전환 작업 기록에 남기는 이름. 정리 대상을 늘리면 여기도 늘린다(빠지면 형식 검사가 멈춘다) */
 const NORMALIZE_LABELS: Record<keyof NormalizeResult, string> = {
-  yn: "승인·PO 칸", payStatus: "페이먼트 상태", cardKind: "법카 구분", lineStatus: "줄 상태", common: "공통 칸",
-  team: "팀", leader: "결재 역할", dept: "국", id: "아이디", quoNum: "줄 번호",
-  invoiceEmpty: "계산서 빈 줄", invoice: "합계만 있던 계산서", cardDate: "법카 날짜", projectDate: "행사일",
+  yn: "승인·PO 칸", payStatus: "페이먼트 상태", cardKind: "법인카드 구분", lineStatus: "항목 상태", common: "공통 칸",
+  team: "팀", leader: "결재 역할", dept: "국", id: "아이디", quoNum: "항목 번호",
+  invoiceEmpty: "계산서 빈 항목", invoice: "합계만 있던 계산서", cardDate: "법인카드 날짜", projectDate: "행사일",
 };
 /** 「옛 값 정리: 승인·PO 칸 3, …」 한 줄 */
 export const normalizeSummary = (r: NormalizeResult) =>

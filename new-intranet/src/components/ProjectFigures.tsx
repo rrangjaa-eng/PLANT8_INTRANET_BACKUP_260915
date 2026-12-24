@@ -20,7 +20,7 @@ export function ProjectFigureCells({ f, gold = false }: { f: ProjectFigures; gol
       <td className={`n ${top}`} data-l="계산서">{won(f.invoice)}</td>
       {three && <td className={`n m-fig3${g}`} data-l="사전견적">{won(f.quotation ?? 0)}</td>}
       <td className={`n ${top}${g}`} data-l="견적금액">{won(f.expect)}</td>
-      <td className={`n m-fig2${g}`} data-l="실행가">{won(f.execute)}</td>
+      <td className={`n m-fig2${g}`} data-l="실행금액">{won(f.execute)}</td>
       <td className={`n m-fig2${g}${isLoss(f.expect, f.execute) ? " loss" : ""}`} data-l="수익률">{rateText(f.expect, f.execute)}</td>
     </>
   );

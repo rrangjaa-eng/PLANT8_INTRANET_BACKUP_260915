@@ -139,3 +139,10 @@ describe("삭제 칸", () => {
     for (const t of ths) expect(t).toMatch(/delCol && <th[^>]*className="print-drop"/);  // 인쇄 땐 버튼 칸이 빠진다(출력 스레드 규칙 .print-drop)
   });
 });
+
+describe("양식 이름 칸 (화면 용어 12-24)", () => {
+  it("이름 칸을 고정 폭으로 두지 않는다: 긴 이름(「비밀번호 최소 글자 수」)이 낱말 가운데서 꺾이지 않게 그 양식의 가장 긴 이름 폭", () => {
+    const css = read("src/app/globals.css").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).toMatch(/(^|\n)\.form \{[^}]*grid-template-columns:\s*minmax\(96px, max-content\) minmax\(0, 1fr\)/);
+  });
+});

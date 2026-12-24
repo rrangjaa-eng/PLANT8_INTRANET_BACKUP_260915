@@ -37,7 +37,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   const accs = await partnerAccounts([...list.map((p) => p.num), ...(edit ? [edit.num] : [])]);
   const ea = edit ? accs.get(edit.num) : undefined;
   // 계좌가 보이는 화면을 연 기록(「열람」): 목록은 무엇을 찾아 몇 쪽을 봤는지, 수정 화면은 어느 업체인지
-  await auditView(me, { kind: "partner", title: "업체 목록", note: `${q.q ? `검색어 「${q.q.slice(0, 100)}」 · ` : ""}${page}쪽 · ${list.length}곳` });
+  await auditView(me, { kind: "partner", title: "업체 목록", note: `${q.q ? `검색어 「${q.q.slice(0, 100)}」 · ` : ""}${page}페이지 · ${list.length}곳` });
   if (edit) await auditView(me, { kind: "partner", num: edit.num, title: edit.company ?? "", note: "업체 수정 화면" });
   // 저장·삭제 뒤에도 보던 검색·쪽으로 돌아온다
   const back = "/partners" + qs({ q: q.q, ...sp2, page: page > 1 ? page : undefined });
@@ -47,7 +47,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
       <Flash q={q} />
       <div className="panel">
         <h2>{edit ? "업체 수정" : "새 업체"}</h2>
-        <p className="muted mt0 mb8">페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 업체로는 페이먼트를 만들 수 없습니다. 업체명은 견적 줄과 똑같이 적어 주세요.</p>
+        <p className="muted mt0 mb8">페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 업체로는 페이먼트를 만들 수 없습니다. 업체명은 견적 항목과 똑같이 적어 주세요.</p>
         {/* 등록 양식(균형-05): 다른 등록 화면과 같은 4칸 격자, 버튼은 맨 아래 줄에 따로(예전엔 검정 「저장」이 입력칸 사이에 끼어 있었다) */}
         <ActionForm action={savePartner} className="form-grid">
           <input type="hidden" name="num" value={edit?.num ?? ""} />

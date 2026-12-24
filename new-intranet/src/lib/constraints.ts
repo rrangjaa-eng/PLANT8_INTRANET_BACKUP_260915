@@ -47,7 +47,7 @@ export const CUTOVER_CONSTRAINTS: ConstraintRule[] = [
   { kind: "unique", table: "REPORT_CATEGORY2", name: "uq_cate2_title", cols: ["CATE_NUM", "SUBCATE_TIT"], label: "대분류 안 소분류 이름" },
   fk("app_partner_account", "partner_num", "fone_partners", "num", "CASCADE", "업체에 나눠 둔 계좌"),
   ...PAYMENT_TABLES.map((t) => fk(t.table, "pay_num", "QUOTATION_PAYMENT", "num", "CASCADE", t.label)),
-  fk("app_payment_line", "line_num", "QUOTATION_LINE", "num", "RESTRICT", "페이먼트에 묶인 견적 줄", "report", { gone: "지워진 견적 줄", fix: "그 페이먼트의 줄을 다시 고르면 다음 회차에 걸립니다." }),
+  fk("app_payment_line", "line_num", "QUOTATION_LINE", "num", "RESTRICT", "페이먼트에 묶인 견적 항목", "report", { gone: "지워진 견적 항목", fix: "그 페이먼트의 항목을 다시 고르면 다음 회차에 걸립니다." }),
   fk("app_project_carry", "pro_num", "fone_project", "pro_num", "CASCADE", "이월 기록"),
   fk("app_ledger", "pro_num", "fone_project", "pro_num", "CASCADE", "회계 원장 대조표"),
   fk("app_card_off", "card_id", "fone_card", "num", "CASCADE", "카드 사용 중지 표시"),
@@ -89,7 +89,7 @@ export async function ensureCutoverConstraints(c: Queryable): Promise<Constraint
         `SELECT ${v} v, COUNT(*) n FROM \`${r.table}\` WHERE ${r.cols.map((x) => `\`${x}\` IS NOT NULL`).join(" AND ")} GROUP BY ${cols} HAVING COUNT(*) > 1 ORDER BY ${cols} LIMIT 20`,
       );
       if (dup.length) {
-        out.problems.push(`${r.label}${josa(r.label, "이가")} 겹쳐 「${r.label} 하나에 한 줄」 장치를 걸지 못했습니다: ${dup.map((d) => `「${d.v}」 ${d.n}줄`).join(", ")}. 한 줄만 남도록 고치면 다음 회차에 걸립니다.`);
+        out.problems.push(`${r.label}${josa(r.label, "이가")} 겹쳐 「${r.label} 하나에 한 건」 장치를 걸지 못했습니다: ${dup.map((d) => `「${d.v}」 ${d.n}건`).join(", ")}. 한 건만 남도록 고치면 다음 회차에 걸립니다.`);
         continue;
       }
       await c.query(`ALTER TABLE \`${r.table}\` ADD UNIQUE KEY \`${r.name}\` (${cols})`);

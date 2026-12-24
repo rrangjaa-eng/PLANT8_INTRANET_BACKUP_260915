@@ -42,7 +42,7 @@ export function weekdayHoursBetween(from: Date, to: Date): number {
   return ms / 3600_000;
 }
 
-/** 평일 하루(24시간) 넘게 예전 서버 자료가 오지 않으면 「멈춘 것 같음」(공휴일 헛경고는 감수) */
+/** 평일 하루(24시간) 넘게 예전 인트라넷 자료가 오지 않으면 「멈춘 것 같음」(공휴일 헛경고는 감수) */
 export const SOURCE_SILENT_HOURS = 24;
 /**
  * 예전 서버가 멈춘 것 같은가. newestRef = 버킷에 올라온 가장 새 덤프(반영 전 것 포함).
@@ -56,5 +56,5 @@ export function sourceSilent(newestRef: string | null | undefined, now: Date = n
   const h = weekdayHoursBetween(at, now);
   if (h < SOURCE_SILENT_HOURS) return null;
   return `예전 인트라넷 서버의 자료가 ${dumpWhen(newestRef!)} 뒤로 오지 않고 있습니다(평일 기준 ${Math.floor(h)}시간). ` +
-    "예전 서버의 자동 보내기가 멈췄을 수 있습니다. 그동안 예전 인트라넷에 입력한 것은 이 시스템에 들어오지 않습니다.";
+    "예전 인트라넷의 자동 보내기가 멈췄을 수 있습니다. 그동안 예전 인트라넷에 입력한 것은 새 인트라넷에 들어오지 않습니다.";
 }

@@ -50,21 +50,21 @@ export default async function PreviewPage(props: { params: Promise<{ id: string 
       </dl>
       <table className="m-lines">
         <thead>
-          <tr><th>대분류</th><th>소분류</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">최종견적가</th><th className="n">최종실행가</th><th className="n">매출이익</th><th className="co">업체명</th><th>비고</th>{dated && <th>등록일</th>}</tr>
+          <tr><th>대분류</th><th>소분류</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="n">실행가</th><th className="n">매출이익</th><th className="co">업체명</th><th>비고</th>{dated && <th>등록일</th>}</tr>
         </thead>
         <tbody>
           {lines.map((l) => (
             <tr key={l.num}>
               <td className="m-no">{l.cate1_name}</td><td className="m-title">{l.cate2_name}</td>
               <td className="n" data-l="단가">{won(l.quo_price)}</td><td className="n" data-l="수량">{won(l.quo_soo)}</td><td className="n" data-l="일">{won(l.quo_day)}</td>
-              <td className="n" data-l="최종견적가">{won(l.quo_expect)}</td><td className="n" data-l="최종실행가">{won(l.quo_execute)}</td><td className="n" data-l="매출이익">{won(lineBenefit(l))}</td>
+              <td className="n" data-l="견적가">{won(l.quo_expect)}</td><td className="n" data-l="실행가">{won(l.quo_execute)}</td><td className="n" data-l="매출이익">{won(lineBenefit(l))}</td>
               <td className="co" data-l="업체명" title={l.company_text || undefined}>{l.company_text}</td><td className="wrap" data-l="비고">{l.remark_text}</td>{dated && <td data-l="등록일">{showDate(l.app_date)}</td>}
             </tr>
           ))}
-          {!lines.length && <tr><td colSpan={dated ? 11 : 10} className="c muted m-title">등록된 견적 줄이 없습니다.</td></tr>}
+          {!lines.length && <tr><td colSpan={dated ? 11 : 10} className="c muted m-title">등록된 견적 항목이 없습니다.</td></tr>}
         </tbody>
         <tfoot>
-          <tr className="total"><td colSpan={5} className="m-title">총합계</td><td className="n" data-l="최종견적가">{won(expect)}</td><td className="n" data-l="최종실행가">{won(execute)}</td><td className="n" data-l="매출이익">{won(expect - execute)}</td><td className="m-note">Vat 별도</td><td colSpan={dated ? 2 : 1} /></tr>
+          <tr className="total"><td colSpan={5} className="m-title">총합계</td><td className="n" data-l="견적금액">{won(expect)}</td><td className="n" data-l="실행금액">{won(execute)}</td><td className="n" data-l="매출이익">{won(expect - execute)}</td><td className="m-note">Vat 별도</td><td colSpan={dated ? 2 : 1} /></tr>
         </tfoot>
       </table>
     </div>

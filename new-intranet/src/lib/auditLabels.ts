@@ -3,7 +3,7 @@ import type { AuditKind } from "./audit";
 
 export const KIND_LABEL: Record<AuditKind, string> = {
   project: "프로젝트",
-  line: "견적 줄",
+  line: "견적 항목",
   payment: "페이먼트",
   card: "법인카드 사용",
   cardMaster: "보유 법인카드",
@@ -20,7 +20,7 @@ export const KIND_LABEL: Record<AuditKind, string> = {
 export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", "승인", "승인취소", "반려", "사용 중지", "다시 사용", "로그인", "로그인 실패", "열람", "기록 실패"] as const;
 
 const COMMON: Record<string, string> = {
-  num: "번호", pro_num: "프로젝트 번호", writeid: "작성자 아이디", writeID: "작성자 아이디", writer: "작성자",
+  num: "번호", pro_num: "프로젝트 번호", writeid: "등록자 아이디", writeID: "등록자 아이디", writer: "등록자",
   cate1_num: "대분류 번호", cate1_name: "대분류", cate1_align: "대분류 순서", cate2_num: "소분류 번호", cate2_name: "소분류", cate2_align: "소분류 순서",
   card_num: "카드번호", card_name: "카드명", neo_team: "국", neo_subteam: "팀",
 };
@@ -28,7 +28,7 @@ const COMMON: Record<string, string> = {
 const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
   project: {
     client: "클라이언트 코드", client_kor: "클라이언트", client_name: "클라이언트 담당자", team: "국", subteam: "팀",
-    project_edate: "행사 시작일", project_quotation: "견적 금액", project_date: "행사일", project_place: "장소", project_target: "대상",
+    project_edate: "행사 시작일", project_quotation: "사전견적", project_date: "행사일", project_place: "장소", project_target: "대상",
     project_name: "행사명", invoice_money: "계산서 금액", invoice_date: "계산서 발행일", invoice_price: "계산서 합계",
     confirm_manager: "승인요청", confirm_kuckjang: "팀장 승인", confirm_admin: "관리팀 승인", confirm_ceo: "대표 승인",
     carry_year: "이월된 해", ledger_sales: "회계 원장 매출", ledger_cost: "회계 원장 비용", ledger_memo: "대조표 비용 메모", project_appdate: "등록일", po_gbn: "PO 구분", po_number: "PO 번호", description: "비고", common_project: "공통 프로젝트",
@@ -38,7 +38,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     quo_company: "업체", quo_remark: "비고", pay_send: "페이먼트 여부", pay_status: "지급 상태",
   },
   payment: {
-    pay_wirteid: "작성자 아이디", paywrite_name: "작성자", quo_num: "견적 줄 번호", com_num: "업체 번호", com_name: "업체",
+    pay_wirteid: "등록자 아이디", paywrite_name: "등록자", quo_num: "견적 항목 번호", com_num: "업체 번호", com_name: "업체",
     pay_money: "지급 금액", pay_name: "업체 담당자", pay_phone: "연락처", pay_date: "지급희망일", pay_account: "계좌", remark: "세부사항",
     attach_file: "첨부", tax: "세금", pay_success: "지급 완료", pay_low_title: "지급 내용",
     REQ_MANAGER: "팀장 결재", REQ_MANAGER_ID: "팀장 아이디", REQ_MANAGER_NAME: "팀장 이름", REQ_KUKJANG: "국장 결재", REQ_KUKJANG_ID: "국장 아이디",
@@ -56,12 +56,12 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     neo_auth: "로그인 허용(1)/차단(0)", neo_manager: "결재 역할",
   },
   setting: {
-    yearFrom: "년도 칸 첫 해", yearTo: "년도 칸 마지막 해",
+    yearFrom: "연도 칸 첫 해", yearTo: "연도 칸 마지막 해",
     teams: "기획실 팀 목록", signAdmin: "결재란 이름(관리팀)", signCeo: "결재란 이름(대표)", taxOptions: "세금 구분", taxRules: "세금 구분·계산식", payDateReasons: "지급희망일 사유 목록", rejectReasons: "반려 사유 목록",
     mailOn: "반려 메일 발송", mailPrefix: "메일 제목 머리말", smtpHost: "메일 서버 주소", smtpPort: "메일 포트", smtpUser: "메일 계정",
     smtpPass: "메일 비밀번호", mailFrom: "보내는 주소", siteUrl: "인트라넷 주소", sessionHours: "로그인 유지 시간",
-    passMin: "비밀번호 최소 글자 수", perProjects: "프로젝트 목록 줄 수", perPayments: "페이먼트 목록 줄 수", perCards: "법인카드 목록 줄 수",
-    perPartners: "업체 목록 줄 수", perAudit: "변경 기록 줄 수", siteName: "화면 이름", siteShort: "짧은 이름", reserveOn: "리저브 메뉴",
+    passMin: "비밀번호 최소 글자 수", perProjects: "프로젝트 목록 페이지당 건수", perPayments: "페이먼트 목록 페이지당 건수", perCards: "법인카드 목록 페이지당 건수",
+    perPartners: "업체 목록 페이지당 건수", perAudit: "변경 기록 페이지당 건수", siteName: "화면 이름", siteShort: "짧은 이름", reserveOn: "리저브 메뉴",
   },
   reserve: {
     client_num: "클라이언트 번호", client: "클라이언트", issue_date: "계산서 발행일", total: "계산서 금액", memo: "메모",
@@ -73,6 +73,16 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
 };
 
 export const fieldLabel = (kind: string, key: string): string => BY_KIND[kind as AuditKind]?.[key] ?? COMMON[key] ?? key;
+
+/**
+ * 종류를 모를 때(저장 실패 안내 lib/action.dbMessage)의 칸 화면 이름: 공통 이름, 없으면 종류마다 처음 찾은 이름.
+ * 모르는 칸이면 null — DB 칸 이름(quo_soo 같은)은 화면에 내보내지 않는다.
+ */
+export function anyFieldLabel(key: string): string | null {
+  if (COMMON[key]) return COMMON[key];
+  for (const m of Object.values(BY_KIND)) if (m?.[key]) return m[key];
+  return null;
+}
 
 export type AuditDetail = { changes?: Record<string, [string, string]>; values?: Record<string, string>; note?: string };
 

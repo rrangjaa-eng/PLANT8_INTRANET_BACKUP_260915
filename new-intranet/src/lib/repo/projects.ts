@@ -72,7 +72,7 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   const a = alias ? alias + "." : "";
   const w: string[] = ["1=1"];
   const p: unknown[] = [];
-  // 년도 "전체"는 all (주소에 년도가 없으면 올해로 보므로 빈 값과 구분한다)
+  // 연도 "전체"는 all (주소에 연도가 없으면 올해로 보므로 빈 값과 구분한다)
   // 이월된 프로젝트는 이월된 해의 목록·합계에 나온다
   if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`${yearSql(a)} = ?`), p.push(f.gyear));
   // 국·팀: 권한과 같은 식으로 견준다(국은 팀에서 계산, 옛 「경영관리」·앞 빈칸 붙은 팀도 같은 팀)
@@ -603,7 +603,7 @@ export async function resetProjectFlags(proNum: number, actor: Member, reason = 
 }
 
 /**
- * 목록 년도 칸 (프로젝트·페이먼트·회계 원장 대조표·이월 후보가 함께 쓴다). 규칙은 settingsRules.yearList.
+ * 목록 연도 칸 (프로젝트·페이먼트·회계 원장 대조표·이월 후보가 함께 쓴다). 규칙은 settingsRules.yearList.
  * 자료가 있는 해 = 프로젝트가 목록에 나오는 해(이월된 해, 행사 시작일의 해, 번호 앞 두 자리 순).
  * picked: 지금 보고 있는 해. 칸에 없어도 넣어 준다.
  */

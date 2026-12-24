@@ -44,8 +44,8 @@ export function AdjustRemark(props: {
     <span className="adjust-remark">
       <input type="hidden" form={props.form} name={`${props.prefix}_adjust`} value={can && on ? "Y" : ""} />
       {can && (
-        <label className="adjust-pick" title={props.negative ? "실행가가 마이너스인 줄은 조정 줄입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 줄만 더할 수 있습니다" : "지급 없이 합계만 바로잡는 줄 (페이먼트로 올리지 않습니다)"}>
-          <input type="checkbox" checked={on} disabled={props.negative || props.fixed} onChange={(e) => props.onAdj(e.target.checked)} aria-label={rowLabel(props.label, "조정 줄로")} />
+        <label className="adjust-pick" title={props.negative ? "실행가가 마이너스인 항목은 조정 항목입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 항목만 더할 수 있습니다" : "지급 없이 합계만 바로잡는 항목 (페이먼트로 올리지 않습니다)"}>
+          <input type="checkbox" checked={on} disabled={props.negative || props.fixed} onChange={(e) => props.onAdj(e.target.checked)} aria-label={rowLabel(props.label, "조정 항목으로")} />
           조정
         </label>
       )}
@@ -157,10 +157,10 @@ export function LineCells(props: Props) {
         // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
         window.dispatchEvent(new Event("p8:saved"));
         setBase({ ver: r.ver ?? base.ver, vals: sent });
-        router.refresh(); // 합계·수익률을 다시 계산해 보여 준다. 다른 줄에 적던 내용은 남는다
+        router.refresh(); // 합계·수익률을 다시 계산해 보여 준다. 다른 항목에 적던 내용은 남는다
       } else if (r.ver) {
         const ver = r.ver;
-        setBase((b) => ({ ...b, ver })); // 다른 사람이 고친 줄: 한 번 더 누르면 내 내용으로 저장
+        setBase((b) => ({ ...b, ver })); // 다른 사람이 고친 항목: 한 번 더 누르면 내 내용으로 저장
       }
     });
   };
@@ -231,7 +231,7 @@ export function LineCells(props: Props) {
           onClick={save}
           disabled={busy}
           data-unsaved={dirty ? f : undefined}
-          title={dirty ? "이 줄에 고친 내용을 바로 저장합니다" : "이 줄만 바로 저장합니다 (고친 내용이 있으면 단추가 남색으로 바뀝니다)"}
+          title={dirty ? "이 항목에 고친 내용을 바로 저장합니다" : "이 항목만 바로 저장합니다 (고친 내용이 있으면 단추가 남색으로 바뀝니다)"}
           aria-label={rowLabel(L, "수정 저장")}
         >
           {busy ? "저장 중" : "수정"}

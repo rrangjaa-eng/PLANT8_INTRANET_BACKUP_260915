@@ -55,14 +55,14 @@ async function decide(fd: FormData, act: string) {
       if (!nowYear) throw new FormError("행사 시작일도 프로젝트 번호도 없어 어느 해 프로젝트인지 알 수 없습니다.");
       if (seenYear && seenYear !== nowYear) redirect(withMsg(back, "그사이 다른 사람이 이 프로젝트를 이월했습니다. 화면을 새로 불러왔습니다."));
       await setKept(p.pro_num, nowYear, me);
-      await audit(me, { kind: "project", action: "수정", num: p.pro_num, pro: p.pro_num, title: name, note: `이월 후보 확인: ${nowYear}년에 둠` });
+      await audit(me, { kind: "project", action: "수정", num: p.pro_num, pro: p.pro_num, title: name, note: `이월 후보 확인: 이월 안 함(${nowYear}년 매출)` });
       redirect(withMsg(back, `${nowYear}년에 두기로 했습니다. (${name})`));
     }
     if (act === "unkeep") {
       if (seenYear && cur?.kept_year !== seenYear) redirect(withMsg(back, "이미 처리되었습니다. 화면을 새로 불러왔습니다."));
       await setKept(p.pro_num, null, me);
-      await audit(me, { kind: "project", action: "수정", num: p.pro_num, pro: p.pro_num, title: name, note: "이월 후보 확인을 취소(다시 확인 전)" });
-      redirect(withMsg(back, `다시 확인 전으로 돌렸습니다. (${name})`));
+      await audit(me, { kind: "project", action: "수정", num: p.pro_num, pro: p.pro_num, title: name, note: "이월 후보 확인을 취소(미확인)" });
+      redirect(withMsg(back, `미확인으로 되돌렸습니다. (${name})`));
     }
     throw new FormError("알 수 없는 동작입니다.");
   }, "/projects/carry");

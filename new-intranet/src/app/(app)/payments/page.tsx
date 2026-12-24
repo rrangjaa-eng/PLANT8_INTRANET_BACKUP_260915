@@ -47,8 +47,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const PER = st.perPayments;
   const thisYear = String(kstYear());
   const f: PaymentFilter = {
-    // 주소에 년도가 없으면 올해(한 프로젝트만 볼 때는 전체), "전체"는 all.
-    // P.NO로 찾을 때는 년도 칸과 상관없이 모든 해에서 찾는다. 년도 칸도 「전체」로 보여 준다
+    // 주소에 연도가 없으면 올해(한 프로젝트만 볼 때는 전체), "전체"는 all.
+    // P.NO로 찾을 때는 연도 칸과 상관없이 모든 해에서 찾는다. 연도 칸도 「전체」로 보여 준다
     gyear: q.search ? "all" : q.gyear === undefined ? (idOf(q.pro_num) ? "all" : thisYear) : q.gyear === "" ? "all" : q.gyear,
     subteam: q.subteam,
     partner: q.partner,
@@ -94,7 +94,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       <Flash q={q} />
       <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== thisYear : k !== "pro_num" && !!v))}>
       <form className="panel filters one" method="get">
-        <label>년도
+        <label>연도
           <select name="gyear" defaultValue={f.gyear}>
             <option value="all">전체</option>
             {years.map((y) => <option key={y}>{y}</option>)}
@@ -163,7 +163,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
               </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={delCol ? 13 : 12} className="c muted m-full">{filtered ? f.gyear === "all" ? "조건에 맞는 페이먼트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 페이먼트가 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 페이먼트가 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={delCol ? 13 : 12} className="c muted m-full">{filtered ? f.gyear === "all" ? "조건에 맞는 페이먼트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 페이먼트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 페이먼트가 없습니다."}</td></tr>}
           </tbody>
         </table>
       </div>

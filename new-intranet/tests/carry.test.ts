@@ -120,7 +120,7 @@ describe("회계 원장 대조표 한 줄", () => {
     // 2027: 회계 원장이 선수금을 매출로 돌려 1억을 잡으면 차이 0
     const same = ledgerCalc({ ...base, year: 2027, projYear: 2027, carried: true, invoices: inv, sales: 100000000, cost: null });
     expect([same.sysSales, same.salesDiff, same.reasons.length]).toEqual([100000000, 0, 0]);
-    // 2027: 회계 원장에 올해 발행분 3천만만 있으면 선수금 7천만이 설명 안 된 차이로 남는다
+    // 2027: 회계 원장에 올해 발행분 3천만만 있으면 선수금 7천만이 원인 미확인 차이로 남는다
     const part = ledgerCalc({ ...base, year: 2027, projYear: 2027, carried: true, invoices: inv, sales: 30000000, cost: null });
     expect(part.salesDiff).toBe(-70000000);
     expect(part.reasons).toEqual([{ label: "이월 전 발행(선수금) 미반영", detail: "2026.12.20 70,000,000" }]);
@@ -130,7 +130,7 @@ describe("회계 원장 대조표 한 줄", () => {
     const inv = [{ money: "12,210,000", date: "2025-12-24" }, { money: "20,000,000", date: "2026-02-10" }];
     const c = ledgerCalc({ ...base, invoices: inv, sales: 32210000, cost: null });
     expect(c.salesDiff).toBe(0);
-    expect(c.reasons).toEqual([{ label: "작년 선발행", detail: "2025.12.24 12,210,000" }, { label: "설명 안 된 차이", detail: "+12,210,000" }]);
+    expect(c.reasons).toEqual([{ label: "작년 선발행", detail: "2025.12.24 12,210,000" }, { label: "원인 미확인 차이", detail: "+12,210,000" }]);
   });
 
   it("그 해 말까지 발행한 계산서만 센다", () => {
@@ -139,11 +139,11 @@ describe("회계 원장 대조표 한 줄", () => {
     expect(issuedThrough(inv, 2027, 2026)).toBe(101000000);
   });
 
-  it("다음 해 발행, 발행일 없음, 설명 안 된 차이", () => {
+  it("다음 해 발행, 발행일 없음, 원인 미확인 차이", () => {
     const next = ledgerCalc({ ...base, invoices: [{ money: "10,000,000", date: "2026-11-01" }, { money: "5,000,000", date: "2027-01-05" }], sales: 10000000, cost: null });
     expect(next.reasons).toEqual([{ label: "다음 해 발행", detail: "2027.01.05 5,000,000" }]);
     const odd = ledgerCalc({ ...base, invoices: [{ money: "10,000,000", date: "" }], sales: 7000000, cost: null });
-    expect(odd.reasons.map((r) => r.label)).toEqual(["발행일 없음", "설명 안 된 차이"]);
+    expect(odd.reasons.map((r) => r.label)).toEqual(["발행일 없음", "원인 미확인 차이"]);
     expect(odd.reasons[1].detail).toBe("−3,000,000");
   });
 });

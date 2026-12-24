@@ -98,7 +98,7 @@ export function ProSection({ box }: { box: Inbox }) {
       <div className="tbl-wrap m-cards">
         <table>
           <thead>
-            <tr><th>번호</th><th>클라이언트<span className="sub">담당자</span></th><th>행사일</th><th>행사명</th><th>국 · 팀</th><th>등록자</th><th className="n">계산서</th><th className="n">견적금액</th><th className="n">실행가</th><th className="n">수익률</th><th className="c">완료보고서</th><th className="c">승인</th></tr>
+            <tr><th>번호</th><th>클라이언트<span className="sub">담당자</span></th><th>행사일</th><th>행사명</th><th>국 · 팀</th><th>등록자</th><th className="n">계산서</th><th className="n">견적금액</th><th className="n">실행금액</th><th className="n">수익률</th><th className="c">완료보고서</th><th className="c">승인</th></tr>
           </thead>
           <tbody>
             {pros.map((item) => {

@@ -29,7 +29,7 @@ function readReport(raw: string | null): CutoverReport | null {
     return null;
   }
 }
-const STATUS: Record<string, string> = { requested: "예약됨 (다음 자동 가져오기 때 시작)", running: "진행 중 (자료를 바꾸는 중이니 입력하지 마세요)", done: "끝남", failed: "실패 (아무것도 바뀌지 않음)", broken: "멈춤 (자료가 일부만 바뀌었을 수 있어 저장을 막아 둠. 다시 예약하세요)", canceled: "취소됨" };
+const STATUS: Record<string, string> = { requested: "예약됨 (다음 자동 가져오기 때 시작)", running: "진행 중 (자료를 바꾸는 중이니 입력하지 마세요)", done: "완료", failed: "실패 (아무것도 바뀌지 않음)", broken: "멈춤 (자료가 일부만 바뀌었을 수 있어 저장을 막아 둠. 다시 예약하세요)", canceled: "취소됨" };
 
 export default async function SyncPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdminTeam();
@@ -65,13 +65,13 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
           {done
             ? cut?.closed_at
               ? `전환 뒤 ${AFTER_CUTOVER_DAYS}일 정리를 마쳤습니다(${showStamp(cut.closed_at)}). 예전 인트라넷 자료는 더 받지 않습니다.`
-              : `전환이 끝나 예전 인트라넷 자료는 더는 가져오지 않습니다. 전환 뒤 ${AFTER_CUTOVER_DAYS}일 동안은 15분마다 예전 인트라넷에 입력이 들어왔는지만 살핍니다(이 시스템 자료는 바꾸지 않습니다).`
-            : "15분마다 예전 인트라넷에서 추가·수정·삭제된 것만 가져옵니다. 이 시스템에서 입력한 자료와 구버전(2025·2026) 자료는 지우지 않습니다."}
+              : `전환이 끝나 예전 인트라넷 자료는 더는 가져오지 않습니다. 전환 뒤 ${AFTER_CUTOVER_DAYS}일 동안은 15분마다 예전 인트라넷에 입력이 들어왔는지만 살핍니다(새 인트라넷 자료는 바꾸지 않습니다).`
+            : "15분마다 예전 인트라넷에서 추가·수정·삭제된 것만 가져옵니다. 새 인트라넷에서 입력한 자료와 cafe24 인트라넷(2025·2026) 자료는 지우지 않습니다."}
         </p>
         {silent && (
           <p>
             <span className="chip bad">멈춘 것 같음</span> {silent}
-            <br /><small className="muted">평일(월~금) 하루 넘게 예전 서버 자료가 오지 않으면 보입니다. 공휴일에는 아무도 쓰지 않아 잘못 보일 수 있습니다. 평일인데 보이면 개발 담당에게 알려 주세요.</small>
+            <br /><small className="muted">평일(월~금) 하루 넘게 예전 인트라넷 자료가 오지 않으면 보입니다. 공휴일에는 아무도 쓰지 않아 잘못 보일 수 있습니다. 평일인데 보이면 개발 담당에게 알려 주세요.</small>
           </p>
         )}
         {done && !cut?.closed_at && (
@@ -81,8 +81,8 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                 {oldInputOpen(state)
                   ? <span className="chip bad">예전 인트라넷 입력 있음</span>
                   : <span className="chip warn">확인함</span>} 전환 뒤 예전 인트라넷에 입력이 있었습니다({dumpWhen(state.old_input_ref)} 자료): <b>{state.old_input_note}</b>.
-                이 내용은 이 시스템에 들어오지 않았습니다. <Link href="/settings/sync/after-cutover#old">무엇이 들어왔는지 보기</Link>
-                <br /><small className="muted">입력한 직원에게 이 시스템에 다시 입력하게 하고, 예전 인트라넷은 쓰지 않도록 알려 주세요.</small>
+                이 내용은 새 인트라넷에 들어오지 않았습니다. <Link href="/settings/sync/after-cutover#old">무엇이 들어왔는지 보기</Link>
+                <br /><small className="muted">입력한 직원에게 새 인트라넷에 다시 입력하게 하고, 예전 인트라넷은 쓰지 않도록 알려 주세요.</small>
                 {oldInputOpen(state) ? (
                   <ActionForm action={ackOldInputAction}>
                     <input type="hidden" name="note" value={state.old_input_note ?? ""} />
@@ -170,17 +170,17 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
         {cut?.message && <p className={`${cut.status === "failed" || cut.status === "broken" ? "chip bad" : "muted"} prewrap`}>{cut.message}</p>}
         {done ? (
           <>
-            <p>이 시스템은 이제 예전 인트라넷 자료와 구버전 자료로 운영 중입니다. 다시 전환할 수 없습니다.</p>
+            <p>새 인트라넷은 이제 예전 인트라넷 자료와 cafe24 인트라넷 자료로 운영 중입니다. 다시 전환할 수 없습니다.</p>
             <h3>전환 대조표</h3>
             {report ? (
               <>
                 <p className="muted">
-                  전환에 쓴 예전 인트라넷 자료({dumpWhen(report.ref)})와 전환 직후({showStamp(report.at)}) 이 시스템의 건수·금액입니다.
-                  「전환 뒤: 예전 자료」가 「예전 인트라넷」과 다르면 그 까닭이 아래 설명에 있어야 합니다.
-                  프로젝트·견적 줄·페이먼트·법인카드 사용은 구버전 번호 기록으로, 나머지는 예전 자료에 같은 번호가 있는지로 가릅니다.
+                  전환에 쓴 예전 인트라넷 자료({dumpWhen(report.ref)})와 전환 직후({showStamp(report.at)}) 새 인트라넷의 건수·금액입니다.
+                  「전환 뒤: 예전 자료」가 「예전 인트라넷」과 다르면 그 원인이 아래 설명에 있어야 합니다.
+                  프로젝트·견적 항목·페이먼트·법인카드 사용은 cafe24 인트라넷 번호 기록으로, 나머지는 예전 자료에 같은 번호가 있는지로 가릅니다.
                 </p>
                 <div className="tbl-wrap"><table>
-                  <thead><tr><th>자료</th><th>예전 인트라넷</th><th>전환 뒤: 예전 자료</th><th>전환 뒤: 구버전 자료</th><th>전환 뒤 합계</th></tr></thead>
+                  <thead><tr><th>자료</th><th>예전 인트라넷</th><th>전환 뒤: 예전 자료</th><th>전환 뒤: cafe24 자료</th><th>전환 뒤 합계</th></tr></thead>
                   <tbody>
                     {report.rows.map((r) => (
                       <tr key={r.table}>
@@ -203,7 +203,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
           <ActionForm action={cancelCutoverAction}>
             <p className="muted">
               {cut?.status === "running"
-                ? "자료를 바꾸는 중입니다. 보통 20분 안에 끝납니다. 이 화면을 새로 고쳐 「끝남」이 되면 입력을 시작하세요. 그동안은 저장이 막혀 있습니다."
+                ? "자료를 바꾸는 중입니다. 보통 20분 안에 끝납니다. 이 화면을 새로 고쳐 「완료」가 되면 입력을 시작하세요. 그동안은 저장이 막혀 있습니다."
                 : <><b>{cut?.dump_ref ? dumpWhen(cut.dump_ref) : "-"}</b> 예전 인트라넷 자료로 다음 자동 가져오기(매시 5·20·35·50분) 때 바꿉니다. 그 사이 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「실패」로 끝납니다. 시작되기 전에는 취소할 수 있습니다. 예약한 뒤로는 저장이 막혀 있습니다.</>}
             </p>
             {cut?.status === "requested" && <ConfirmButton className="btn" message="전환 예약을 취소할까요?">예약 취소</ConfirmButton>}
@@ -211,23 +211,23 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
         ) : (
           <ActionForm action={requestCutoverAction}>
             <p>
-              이 시스템을 예전 인트라넷 대신 쓰기 시작하는 날 누릅니다. 실행되면 <b>지금까지 이 시스템에서 시험 삼아 입력·수정한 자료가 모두 사라지고</b>,
-              예전 인트라넷의 마지막 자료와 구버전(2025·2026) 자료만 남습니다. 그 뒤로는 예전 인트라넷 자료를 가져오지 않고, {AFTER_CUTOVER_DAYS}일 동안 예전 인트라넷에 입력이 들어오는지만 살핍니다. <b>시험 자료는 되돌릴 수 없습니다</b>(실행 직전에 백업은 만들어 둡니다). 전환 직후 모습은 {AFTER_CUTOVER_DAYS}일 동안 남겨 「전환 뒤 바뀐 것」을 엑셀로 받을 수 있습니다.
+              새 인트라넷을 예전 인트라넷 대신 쓰기 시작하는 날 누릅니다. 실행되면 <b>지금까지 새 인트라넷에서 시험 삼아 입력·수정한 자료가 모두 사라지고</b>,
+              예전 인트라넷의 마지막 자료와 cafe24 인트라넷(2025·2026) 자료만 남습니다. 그 뒤로는 예전 인트라넷 자료를 가져오지 않고, {AFTER_CUTOVER_DAYS}일 동안 예전 인트라넷에 입력이 들어오는지만 살핍니다. <b>시험 자료는 되돌릴 수 없습니다</b>(실행 직전에 백업은 만들어 둡니다). 전환 직후 모습은 {AFTER_CUTOVER_DAYS}일 동안 남겨 「전환 뒤 바뀐 것」을 엑셀로 받을 수 있습니다.
             </p>
             <ol>
-              <li>먼저 예전 인트라넷 입력과 이 시스템 입력을 모두 멈추고 <b>20분 이상</b> 기다립니다. (마지막 입력까지 자동으로 넘어오는 시간)</li>
+              <li>먼저 예전 인트라넷 입력과 새 인트라넷 입력을 모두 멈추고 <b>20분 이상</b> 기다립니다. (마지막 입력까지 자동으로 넘어오는 시간)</li>
               <li>
                 아래 <b>반영된 예전 인트라넷 자료</b> 시각이 예전 인트라넷에서 <b>마지막으로 입력한 시각보다 뒤</b>인지 봅니다. 뒤면 마지막 입력까지 들어 있습니다.
                 앞이면 아직 넘어오지 않은 것이니 15분 뒤 화면을 새로 고쳐 다시 봅니다.
                 <br /><small className="muted">예) 마지막 입력 14:02 → 「2026.12.20 14:15」면 들어 있음, 「2026.12.20 13:45」면 아직 안 넘어옴</small>
               </li>
-              <li>아래 표를 확인하고, 확인 칸에 「전환」이라고 적은 뒤 단추를 누릅니다. 다음 자동 가져오기(매시 5·20·35·50분) 때 <b>이 화면에 보인 그 자료로</b> 바꿉니다. 예약 뒤 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「실패」로 끝납니다. 이 화면에서 상태가 「끝남」이 되면 입력을 시작합니다. 예약한 때부터 끝날 때까지 이 시스템은 저장을 받지 않습니다(로그인과 조회는 됩니다).</li>
+              <li>아래 표를 확인하고, 확인 칸에 「전환」이라고 적은 뒤 단추를 누릅니다. 다음 자동 가져오기(매시 5·20·35·50분) 때 <b>이 화면에 보인 그 자료로</b> 바꿉니다. 예약 뒤 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「실패」로 끝납니다. 이 화면에서 상태가 「완료」가 되면 입력을 시작합니다. 예약한 때부터 끝날 때까지 새 인트라넷은 저장을 받지 않습니다(로그인과 조회는 됩니다).</li>
             </ol>
             <div className="tbl-wrap"><table>
               <thead><tr><th className="w150">전환하면</th><th>무엇이</th></tr></thead>
               <tbody>
                 <tr><td><span className="chip yes">그대로 남음</span></td><td>{CUTOVER_KEEP}</td></tr>
-                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td>프로젝트, 견적 줄, 페이먼트, 법인카드 사용, 직원, 협력업체, 클라이언트, 법인카드, 비용 분류. 이 시스템에서 시험으로 새로 만들거나 고친 것은 사라집니다(새로 만든 비용 분류 포함). 이 시스템에서 지운 예전 프로젝트는 다시 지워지고, {2000 + RENUMBER_FROM_YY}년 번호부터 겹치거나 빠진 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
+                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td>프로젝트, 견적 항목, 페이먼트, 법인카드 사용, 직원, 업체, 클라이언트, 법인카드, 비용 분류. 새 인트라넷에서 시험으로 새로 만들거나 고친 것은 사라집니다(새로 만든 비용 분류 포함). 새 인트라넷에서 지운 예전 프로젝트는 다시 지워지고, {2000 + RENUMBER_FROM_YY}년 번호부터 겹치거나 빠진 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
                 <tr>
                   <td><span className="chip bad">모두 지워짐</span></td>
                   <td>

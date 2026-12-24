@@ -195,7 +195,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect((await lineSums(proNum)).execute).toBe(230000 - 30000 + 20000);
     for (const n of [la, lb])
       await expect(savePayment({ existing: undefined, proNum, lineNums: [n], writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: "__t업체",
-        input: { pay_money: "1", tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: "x" } })).rejects.toThrow(/조정 줄/);
+        input: { pay_money: "1", tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: "x" } })).rejects.toThrow(/조정 항목/);
     // 「조정」을 풀면 다시 올릴 수 있는 줄, 마이너스로 고치면 다시 조정 줄
     await editLineCells(lb, { price: 0, qty: 1, days: 1, execute: 20000, company: "__t업체", remark: "x", adjust: false }, staff.neo_id);
     expect(await lineSt(lb)).toBe("페이먼트등록");
@@ -358,7 +358,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     // 견적 줄을 고칠 때도 같은 함수로 푼다
     await tx(async (c) => {
       await lockOpenProject(proNum, c);
-      expect(await reopenLeaderReview(proNum, staff, "견적 줄 수정", c)).toBe(true);
+      expect(await reopenLeaderReview(proNum, staff, "견적 항목 수정", c)).toBe(true);
     });
     expect(await setProjectFlag(proNum, "leader", lead, false, await proSeen())).toBe(true);
     await setProjectFlag(proNum, "admin", admin, false, await proSeen());

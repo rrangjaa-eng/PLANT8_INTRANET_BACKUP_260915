@@ -149,7 +149,8 @@ tfoot td.g { background: var(--total-gold); }
 /* 직원·내정보·설정 양식: 입력 칸이 화면 끝까지 늘어나지 않게 */
 /* 둘째 칸은 상자 끝까지(균형-19): 예전엔 둘째 칸이 340px에서 끝나 「전체 폭」 줄(세금 구분 표)도 448px 안에 갇혀,
    표만 따로 화면 폭으로 계산(100vw - 250px)하다 보니 상자와 끝이 맞지 않았다. 입력 칸 하나하나는 340px·글 상자는 520px까지 */
-.form { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px 12px; align-items: center; }
+/* 이름 칸은 그 양식의 가장 긴 이름 폭(96px 고정이라 「비밀번호 최소 글자 / 수」「목록 연도 칸 마지막 / 해」처럼 낱말이 꺾였다) */
+.form { display: grid; grid-template-columns: minmax(96px, max-content) minmax(0, 1fr); gap: 6px 12px; align-items: center; }
 .form > :not(.full) > input:not([type=checkbox]):not([type=radio]), .form > input:not([type=checkbox]):not([type=radio]), .form > select, .form > :not(.full) > select { max-width: 340px; width: 100%; }
 .form textarea { width: 100%; max-width: 520px; }
 .form > .full { grid-column: 1 / -1; }
@@ -659,6 +660,8 @@ td.n.plus { color: #1e7a12; }
   /* 옆으로 미는 표 안의 단추는 줄 높이를 지나치게 키우지 않게 한 단계 작게 */
   :is(.tbl-wrap:not(.m-cards), .taxrules) td .btn:is(*, .small, .mini) { min-height: 36px; padding: 4px 10px; font-size: 14px; white-space: nowrap; }
   html:not([data-pop]) .m-page .btn.pop-only { display: none; }
+  /* 경로 줄(홈으로 > 행사명 > …) 옆 단추(「항목 추가」·「조정 항목 추가」)는 줄어들며 두 줄로 꺾이지 않는다. 좁으면 경로 글자가 꺾인다 */
+  .crumbbar > .btn { flex: none; white-space: nowrap; }
   .main .head { gap: 8px; }
   /* 양식(직원·내정보·설정): 이름표 칸 96px + 입력 칸을 나란히 두면 휴대폰에선 입력 칸이 좁아져 이름표 위·입력 칸 아래 한 줄씩 */
   .form { grid-template-columns: minmax(0, 1fr); gap: 4px; }

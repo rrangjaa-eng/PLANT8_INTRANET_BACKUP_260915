@@ -32,8 +32,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const PER = (await getSettings()).perCards;
   const thisYear = kstYear();
   const f: CardFilter = {
-    // 년도(사용일 기준): 처음 열면 올해, 「전체」는 all.
-    // 한 행사의 내역만 보거나 기간을 넣었으면 년도 칸과 상관없이 모든 해에서 찾는다 (프로젝트·페이먼트 목록과 같게)
+    // 연도(사용일 기준): 처음 열면 올해, 「전체」는 all.
+    // 한 행사의 내역만 보거나 기간을 넣었으면 연도 칸과 상관없이 모든 해에서 찾는다 (프로젝트·페이먼트 목록과 같게)
     year: idOf(q.event_num) || toIso(q.start_date) || toIso(q.end_date) ? "all" : q.year === undefined ? String(thisYear) : /^\d{4}$/.test(q.year) ? q.year : "all",
     event_num: idOf(q.event_num) ? String(idOf(q.event_num)) : undefined,
     team: q.team,
@@ -81,7 +81,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       <Flash q={q} />
       <FilterFold on={filtered}>
       <form className="panel filters one" method="get">
-        <label>년도<select name="year" defaultValue={f.year}><option value="all">전체</option>{years.map((y) => <option key={y}>{y}</option>)}</select></label>
+        <label>연도<select name="year" defaultValue={f.year}><option value="all">전체</option>{years.map((y) => <option key={y}>{y}</option>)}</select></label>
         <label>구분<select name="kind" defaultValue={f.kind ?? ""}><option value="">전체</option><option value="event">{CARD_EVENT_LABEL}</option>{CARD_GENERAL.map((k) => <option key={k}>{k}</option>)}</select></label>
         <label>사용한 팀<select name="team" defaultValue={choiceOf(teamOptions, f.team)}><option value="">전체</option>{teamOptions.map((t) => <option key={t}>{t}</option>)}</select></label>
         <label>날짜 기준<select name="date_type" defaultValue={f.date_type ?? "used_date"}><option value="used_date">사용일</option><option value="app_date">등록일</option></select></label>
@@ -104,7 +104,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <div className="stat f-count-m"><span>사용 금액 합계</span><b>{won(money)}</b></div>
         {f.event_num && (
           <div className="stat">
-            <span>행사</span>
+            <span>프로젝트</span>
             <b>{event?.project_name ?? `#${f.event_num}`}만 보는 중 <Link href="/cards">전체 보기</Link></b>
           </div>
         )}

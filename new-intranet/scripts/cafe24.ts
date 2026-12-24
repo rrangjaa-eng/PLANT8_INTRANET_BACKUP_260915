@@ -34,7 +34,7 @@ export const CAFE24_SHA256 = "047ba549693100333554fccbf6eaa45a1488ac5e386f854d54
 
 export function checkCafe24(sql: string) {
   const got = crypto.createHash("sha256").update(sql, "utf8").digest("hex");
-  if (got !== CAFE24_SHA256) throw new Error(`구버전 자료 파일(${CAFE24_OBJECT})의 내용 지문이 다릅니다(${got.slice(0, 12)}…). deploy/upload-cafe24.sh로 다시 올려 주세요`);
+  if (got !== CAFE24_SHA256) throw new Error(`cafe24 인트라넷 자료 파일(${CAFE24_OBJECT})의 내용 지문이 다릅니다(${got.slice(0, 12)}…). deploy/upload-cafe24.sh로 다시 올려 주세요`);
 }
 
 export type Check = { 항목: string; 기대: string | number; 실제: string | number; 판정: string };
@@ -89,9 +89,9 @@ export async function recordCafe24(c: mysql.Connection, inserted: boolean) {
     )) as [{ d: string; n: number }[], unknown];
     const d = Number(best[0]?.d ?? 0);
     if (!best.length || Number(best[0].n) * 2 < total)
-      throw new Error(`구버전 자료 ${u.tbl}: 들어 있는 줄의 번호를 찾지 못했습니다(파일 ${total}줄 중 맞는 줄 ${best[0]?.n ?? 0}). 기록하지 않고 멈춥니다`);
+      throw new Error(`cafe24 인트라넷 자료 ${u.tbl}: 들어 있는 줄의 번호를 찾지 못했습니다(파일 ${total}줄 중 맞는 줄 ${best[0]?.n ?? 0}). 기록하지 않고 멈춥니다`);
     const wrong = await num(c, `SELECT COUNT(*) n FROM ${u.temp} c JOIN ${u.tbl} t ON t.num = ? + c.k WHERE NOT (${u.same})`, [d]);
-    if (wrong) throw new Error(`구버전 자료 ${u.tbl}: 번호 ${d}+파일번호 자리에 다른 자료가 ${wrong}줄 있습니다. 기록하지 않고 멈춥니다`);
+    if (wrong) throw new Error(`cafe24 인트라넷 자료 ${u.tbl}: 번호 ${d}+파일번호 자리에 다른 자료가 ${wrong}줄 있습니다. 기록하지 않고 멈춥니다`);
     await c.query(`INSERT IGNORE INTO app_cafe24_row (tbl, k, num) SELECT ?, c.k, t.num FROM ${u.temp} c JOIN ${u.tbl} t ON t.num = ? + c.k`, [u.tbl, d]);
   }
 }
@@ -125,7 +125,7 @@ export async function restoreCafe24Keep(c: mysql.Connection) {
 export type Cafe24Result = { state: "none" } | { state: "ok"; mismatch: string | null };
 
 const mismatchText = (rows: { item: string; expected: string | null; actual: string | null }[]) =>
-  rows.length ? `구버전 자료 확인 불일치: ${rows.map((x) => `${x.item} 기대 ${x.expected ?? ""} 실제 ${x.actual ?? ""}`).join(" / ")}` : null;
+  rows.length ? `cafe24 인트라넷 자료 확인 불일치: ${rows.map((x) => `${x.item} 기대 ${x.expected ?? ""} 실제 ${x.actual ?? ""}`).join(" / ")}` : null;
 
 /** 넣을 때 확인표에서 어긋난 항목을 적는다(전에 적은 것은 지운다). 넣은 트랜잭션 안에서 부른다 */
 export async function saveCafe24Check(c: mysql.Connection, bad: Check[]) {
@@ -156,12 +156,12 @@ export async function applyCafe24(
   try {
     if (!opts.replaced && (await cafe24Recorded(c))) {
       const mismatch = await cafe24Mismatch(c);
-      log(`구버전 자료: 이미 넣고 번호를 기록해 두어 건너뜁니다${mismatch ? ` (넣을 때 ${mismatch})` : ""}`);
+      log(`cafe24 인트라넷 자료: 이미 넣고 번호를 기록해 두어 건너뜁니다${mismatch ? ` (넣을 때 ${mismatch})` : ""}`);
       return { state: "ok", mismatch };
     }
     const sql = await load();
     if (sql === null) {
-      log(`구버전 자료 파일(${CAFE24_OBJECT})이 없어 건너뜁니다`);
+      log(`cafe24 인트라넷 자료 파일(${CAFE24_OBJECT})이 없어 건너뜁니다`);
       return { state: "none" };
     }
     checkCafe24(sql);
@@ -172,10 +172,10 @@ export async function applyCafe24(
     const result = String(sets.at(-2)?.[0]?.["결과"] ?? "");
     const checks = (sets.at(-1) ?? []) as unknown as Check[];
     const bad = checks.filter((x) => x.판정 !== "일치");
-    log(`구버전 자료: ${result || "(결과 없음)"} (확인 ${checks.length}항목 중 다름 ${bad.length})`);
+    log(`cafe24 인트라넷 자료: ${result || "(결과 없음)"} (확인 ${checks.length}항목 중 다름 ${bad.length})`);
     // 파일이 깨졌거나 다른 파일이면 결과·확인표가 비어 나온다. 그때 「통과」로 치지 않는다
-    if (!result || !checks.length) throw new Error("구버전 자료 파일의 결과·확인표를 읽지 못했습니다. 파일이 맞는지 확인해 주세요");
-    if (result.startsWith("멈춤")) throw new Error(`구버전 자료 ${result}`);
+    if (!result || !checks.length) throw new Error("cafe24 인트라넷 자료 파일의 결과·확인표를 읽지 못했습니다. 파일이 맞는지 확인해 주세요");
+    if (result.startsWith("멈춤")) throw new Error(`cafe24 인트라넷 자료 ${result}`);
     const inserted = result.startsWith("넣었습니다");
     await c.beginTransaction();
     await recordCafe24(c, inserted);
@@ -186,9 +186,9 @@ export async function applyCafe24(
     // 방금 넣은 구버전 페이먼트의 묶은 견적 줄 표 (paymentLines.ts)
     const relinked = await rebuildPaymentLines(c);
     await c.commit();
-    if (relinked) log(`구버전 자료: 페이먼트에 묶은 견적 줄 ${relinked}건 맞춤`);
-    log(`구버전 자료 번호 기록: ${(await num(c, "SELECT COUNT(*) n FROM app_cafe24_row")).toLocaleString("en-US")}줄`);
-    if (bad.length && !inserted) log(`구버전 자료(이미 들어 있던 것) 확인표와 다른 항목: ${bad.map((x) => `${x.항목} 기대 ${x.기대} 실제 ${x.실제}`).join(" / ")}`);
+    if (relinked) log(`cafe24 인트라넷 자료: 페이먼트에 묶은 견적 항목 ${relinked}건 맞춤`);
+    log(`cafe24 인트라넷 자료 번호 기록: ${(await num(c, "SELECT COUNT(*) n FROM app_cafe24_row")).toLocaleString("en-US")}줄`);
+    if (bad.length && !inserted) log(`cafe24 인트라넷 자료(이미 들어 있던 것) 확인표와 다른 항목: ${bad.map((x) => `${x.항목} 기대 ${x.기대} 실제 ${x.실제}`).join(" / ")}`);
     const mismatch = inserted ? await cafe24Mismatch(c) : null;
     if (mismatch) log(mismatch);
     return { state: "ok", mismatch };

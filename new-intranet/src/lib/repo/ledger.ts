@@ -89,7 +89,7 @@ export const ledgerSig = (v: LedgerValue | undefined): string =>
 export async function lockLedger(year: number, proNum: number, was: string, label: string, db: Db): Promise<LedgerValue | undefined> {
   const now = await one<LedgerValue>("SELECT sales, cost, memo FROM app_ledger WHERE year = ? AND pro_num = ? FOR UPDATE", [year, proNum], db);
   if (ledgerSig(now) !== was)
-    throw new FormError(`${label}: 이 화면을 연 뒤에 다른 사람이 고쳤습니다. 아무 줄도 저장하지 않았습니다. 화면을 새로 불러와 다시 적어 주세요.`);
+    throw new FormError(`${label}: 이 화면을 연 뒤에 다른 사람이 고쳤습니다. 아무것도 저장하지 않았습니다. 화면을 새로 불러와 다시 적어 주세요.`);
   return now;
 }
 

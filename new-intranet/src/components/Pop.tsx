@@ -71,7 +71,7 @@ export function PopForm({ formId, kind }: { formId: string; kind: PopKind }) {
       const picked = all.filter((x) => x.checked);
       // 묶음 규칙은 서버와 같은 함수(rules.ts groupPickProblem)로 본다
       const why = !all.length
-        ? "묶어서 페이먼트로 올릴 수 있는 줄이 없습니다. 표 맨 왼쪽 「선택」 칸에 체크 상자가 있는 줄만 묶을 수 있습니다."
+        ? "묶어서 페이먼트로 올릴 수 있는 항목이 없습니다. 표 맨 왼쪽 「선택」 칸에 체크 상자가 있는 항목만 묶을 수 있습니다."
         : groupPickProblem(picked.map((x) => x.dataset.co));
       if (why) {
         e.preventDefault();

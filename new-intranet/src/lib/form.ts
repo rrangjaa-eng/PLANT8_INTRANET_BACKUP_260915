@@ -6,7 +6,7 @@ import { MAX_BIG, readAmount } from "./money";
  *   rowName(2) → "3번째", rowName(0, "새 ") → "새 1번째" / rowLabel("3번째", "단가") → "3번째 줄 단가"
  */
 export const rowName = (i: number, pre = "") => `${pre}${i + 1}번째`;
-export const rowLabel = (row: string, what: string) => `${row} 줄 ${what}`;
+export const rowLabel = (row: string, what: string) => `${row} 항목 ${what}`;
 
 export const str = (fd: FormData, k: string, max = 1000) => String(fd.get(k) ?? "").trim().slice(0, max);
 /** 번호(ID)용: 숫자가 아니면 0 */

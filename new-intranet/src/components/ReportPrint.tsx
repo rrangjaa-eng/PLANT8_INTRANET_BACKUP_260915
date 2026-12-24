@@ -37,7 +37,7 @@ export function ReportPrint(props: PrintStamp & {
   const dash = (v: string) => (v.trim() ? v : "-");
   return (
     <section className="print-doc report-print" aria-hidden="true">
-      <PrintHead title="완료보고서" sub={`${p.code ? `${p.code} · ` : ""}견적 ${p.lines.length}줄`} site={p.site} printed={p.printed} unit="원" />
+      <PrintHead title="완료보고서" sub={`${p.code ? `${p.code} · ` : ""}견적 ${p.lines.length}건`} site={p.site} printed={p.printed} unit="원" />
 
       <table className="pd-info">
         <colgroup><col className="k" /><col /><col className="k" /><col /></colgroup>
@@ -51,7 +51,7 @@ export function ReportPrint(props: PrintStamp & {
       <h2>견적·실행 내역</h2>
       <table className="rp-lines">
         <thead>
-          <tr><th>대분류</th><th>소분류</th><th>단가</th><th>수량</th><th>일</th><th>최종견적가</th><th>최종실행가</th><th>매출이익</th><th className="co">업체</th><th>비고</th></tr>
+          <tr><th>대분류</th><th>소분류</th><th>단가</th><th>수량</th><th>일</th><th>견적가</th><th>실행가</th><th>매출이익</th><th className="co">업체</th><th>비고</th></tr>
         </thead>
         <tbody>
           {p.lines.map((l) => (
@@ -62,7 +62,7 @@ export function ReportPrint(props: PrintStamp & {
               <td className="l co" title={l.company || undefined}>{l.company}</td><td className="l">{l.remark}</td>
             </tr>
           ))}
-          {!p.lines.length && <tr><td colSpan={10} className="c">등록된 견적 줄이 없습니다.</td></tr>}
+          {!p.lines.length && <tr><td colSpan={10} className="c">등록된 견적 항목이 없습니다.</td></tr>}
         </tbody>
         <tfoot>
           <tr><td colSpan={5}>총합계 (부가세 별도)</td><td className="n">{p.sumExpect}</td><td className="n">{p.sumExecute}</td><td className="n">{p.sumBenefit}</td><td colSpan={2}>이익률 {p.rate}</td></tr>

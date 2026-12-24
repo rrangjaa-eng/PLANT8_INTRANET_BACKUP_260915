@@ -220,13 +220,13 @@ export type ProjectChildren = { lines: number; payments: number; cards: number; 
  * 지울 수 있으면 견적 줄은 함께 지운다(승인요청 전이라 줄만 있는 프로젝트). 승인요청 뒤에는 줄을 먼저 지워야 한다.
  */
 export function projectDeleteBlock(m: Member, p: ProjectFlags, n: ProjectChildren): string | null {
-  if (!canDeleteProject(m, p)) return "삭제할 권한이 없습니다. 등록한 사람이 승인요청 전에만 지울 수 있습니다.";
+  if (!canDeleteProject(m, p)) return "삭제할 권한이 없습니다. 등록자가 승인요청 전에만 지울 수 있습니다.";
   // 관리팀이 적은 회계 원장 대조표가 함께 지워지므로, 적힌 프로젝트는 관리팀만 지운다
   if (n.ledger > 0 && !isAdminTeam(m)) return "회계 원장 대조표에 적힌 프로젝트입니다. 지우면 대조표 값도 함께 지워지므로 관리팀만 삭제할 수 있습니다.";
-  if (n.payments || n.cards) return `페이먼트 ${n.payments}건, 법카 ${n.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`;
+  if (n.payments || n.cards) return `페이먼트 ${n.payments}건, 법인카드 사용 ${n.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`;
   if (n.reserve) return `리저브 장부에 이 행사를 적은 기록 ${n.reserve}건이 있어 삭제할 수 없습니다. 관리팀이 리저브 현황에서 먼저 고쳐야 합니다.`;
   // 승인요청이 올라갔거나 승인된 프로젝트는 줄을 먼저 정리해야 한다 (승인된 견적이 한 번에 사라지지 않게)
-  if (n.lines && projectRequested(p)) return `승인요청했거나 승인된 프로젝트입니다. 견적 줄 ${n.lines}건을 먼저 지운 뒤 삭제해 주세요.`;
+  if (n.lines && projectRequested(p)) return `승인요청했거나 승인된 프로젝트입니다. 견적 항목 ${n.lines}건을 먼저 지운 뒤 삭제해 주세요.`;
   return null;
 }
 
@@ -322,7 +322,7 @@ export const lineUnpaidSql = (a = "") => `(${a}card_num IS NULL AND ${lineStatus
 export const adjustStatusOf = (picked: boolean, execute: number) => (picked || execute < 0 ? LINE_STATUS.adjust : LINE_STATUS.registered);
 /** 조정 줄의 사유(비고) 검사 (사용자 지시: 조정 줄은 사유를 꼭 적는다). "" = 문제없음 */
 export const adjustReasonProblem = (adjust: boolean, remark: string, where = "") =>
-  adjust && !remark.trim() ? `${where}조정 줄은 비고에 사유를 적어 주세요 (예: 환불 받음, 실행가를 적게 넣었는데 출금은 맞게 나감).` : "";
+  adjust && !remark.trim() ? `${where}조정 항목은 비고에 사유를 적어 주세요 (예: 환불 받음, 실행가를 적게 넣었는데 출금은 맞게 나감).` : "";
 /** isCardLine 의 SQL 짝 */
 export const cardLineSql = (a = "") => `(${a}card_num IS NOT NULL OR ${lineStatusRawSql(a)} = '${LINE_STATUS.card}')`;
 /**
@@ -420,7 +420,7 @@ export type PaymentFlags = {
   REQ_CEO: string | null;
   PAY_STATUS: string | null;
   /**
-   * 이 페이먼트를 지금 팀장 결재할 사람: roles.approverSubteam 의 팀장(작성자가 그 프로젝트를 볼 수 있으면 작성자 팀, 계정이 없어졌거나 다른 팀으로 옮겼으면 프로젝트 담당 팀. 승인요청 stepFor 와 같다).
+   * 이 페이먼트를 지금 팀장 결재할 사람: roles.approverSubteam 의 팀장(등록자가 그 프로젝트를 볼 수 있으면 등록자 팀, 계정이 없어졌거나 다른 팀으로 옮겼으면 프로젝트 담당 팀. 승인요청 stepFor 와 같다).
    * 조회할 때 채운다(repo/payments.ts LEADER_NOW). 없으면 null: 팀장 결재를 할 사람이 없다.
    * 팀장 결재 칸(REQ_MANAGER_ID)에 남은 예전 팀장은 기록일 뿐 권한이 아니다.
    * 빠뜨리면 팀장 결재가 아무에게도 안 보이므로 늘 채워 넘긴다(선택 칸이 아니다).
@@ -485,7 +485,7 @@ export const paymentStuckNoLeader = (p: PayStepFlags & Pick<PaymentFlags, "leade
 
 /**
  * 「팀장 없음」 안내 문구 한 벌. team 은 결재할 팀: 프로젝트는 담당 팀, 페이먼트는 결재할 팀(roles.approverSubteam = repo approver_team).
- * 목록 칸 설명·결재 대기·요청서·서버 막음이 모두 이 문구를 쓴다. 「작성자 팀」처럼 짐작한 팀을 말하지 않는다.
+ * 목록 칸 설명·결재 대기·요청서·서버 막음이 모두 이 문구를 쓴다. 「등록자 팀」처럼 짐작한 팀을 말하지 않는다.
  */
 export function noLeaderText(team: string | null | undefined, when: "stuck" | "request", column?: string): string {
   const t = (team ?? "").trim();
@@ -637,7 +637,7 @@ export const PAYMENT_ACTION_LABEL: Record<PaymentAction, string> = {
   ceoReset: `${PAY_STEP_NAME.ceo} 반려`,
   delete: "삭제",
 };
-/** 반려 동작: 사유를 받고, 모든 승인을 풀고, 결재란을 비우고, 작성자에게 메일을 보낸다 */
+/** 반려 동작: 사유를 받고, 모든 승인을 풀고, 결재란을 비우고, 등록자에게 메일을 보낸다 */
 export const REJECT_ACTIONS = ["leaderReject", "adminReject", "ceoReset"] as const;
 export type RejectAction = (typeof REJECT_ACTIONS)[number];
 export const isRejectAction = (a: string): a is RejectAction => (REJECT_ACTIONS as readonly string[]).includes(a);
@@ -688,7 +688,7 @@ const APPROVE_SET: Record<"leaderApprove" | "adminApprove" | "ceoApprove", "REQ_
 
 /**
  * 각 결재 동작이 바꾸는 값. now 는 동작 전 승인 칸이다: 승인 뒤 줄 상태는 바뀐 승인 칸 묶음(approvalLineStatus)으로 정한다.
- * 반려는 어느 단계든 모든 승인을 함께 푼다. 작성자가 고쳐서 처음부터 다시 올린다.
+ * 반려는 어느 단계든 모든 승인을 함께 푼다. 등록자가 고쳐서 처음부터 다시 올린다.
  */
 export function paymentTransition(
   action: Exclude<PaymentAction, "delete">,
@@ -707,9 +707,9 @@ export function paymentTransition(
 const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
 
 /**
- * 작성자 자기 페이먼트의 결재 규칙 한 곳: 자기 건은 결재 단추로 승인하지 못하고, 관리팀장 자기 건만 승인요청 때 관리팀 단계를 자동 통과한다(예외, decisions.md).
- *  - 결재 단추(buttonApproves): 작성자는 올라온 자기 건을 관리팀 승인하지 않는다. 팀장 결재를 건너뛰고 스스로 대표 단계로 보내지 못하게.
- *  - 예외(autoLevel): 승인요청 때는 작성자 등급까지 자동 통과한다(옛 Preview.php payrequest, 예전 방식 유지).
+ * 등록자 자기 페이먼트의 결재 규칙 한 곳: 자기 건은 결재 단추로 승인하지 못하고, 관리팀장 자기 건만 승인요청 때 관리팀 단계를 자동 통과한다(예외, decisions.md).
+ *  - 결재 단추(buttonApproves): 등록자는 올라온 자기 건을 관리팀 승인하지 않는다. 팀장 결재를 건너뛰고 스스로 대표 단계로 보내지 못하게.
+ *  - 예외(autoLevel): 승인요청 때는 등록자 등급까지 자동 통과한다(옛 Preview.php payrequest, 예전 방식 유지).
  *    관리팀장(requestLevel "admin")이 자기 건을 올리면 팀장·관리팀 단계가 그때 함께 통과되고 대표 결재만 남는다.
  *    관리팀 직원(팀장 아님)은 직원 등급이라 자동 통과가 없고, 다른 관리팀 사람이 승인한다.
  *  - 자동 통과한 단계는 결재 기록에 사람이 누른 승인과 다른 동작(AUTO_PASS_ACTION)으로 남는다.
@@ -718,8 +718,8 @@ const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
 export const ownPaymentRule = {
   buttonApproves: (m: Member, p: Pick<PaymentFlags, "pay_wirteid">) => !sameId(p.pay_wirteid, m.neo_id),
   /**
-   * 승인요청 때 자동 통과할 등급. m 은 작성자, actor 는 버튼을 누른 사람. 둘 중 낮은 등급까지만.
-   *  - 팀장 단계 자동 통과는 작성자가 지금 그 팀의 팀장(teamLeaderId)일 때뿐. 로그인이 막힌 작성자(neo_auth 0)·없어진 작성자는 자동 통과 없음.
+   * 승인요청 때 자동 통과할 등급. m 은 등록자, actor 는 버튼을 누른 사람. 둘 중 낮은 등급까지만.
+   *  - 팀장 단계 자동 통과는 등록자가 지금 그 팀의 팀장(teamLeaderId)일 때뿐. 로그인이 막힌 등록자(neo_auth 0)·없어진 등록자는 자동 통과 없음.
    */
   autoLevel(m: Member | undefined, teamLeaderId: string | null, actor: Member | undefined = m): (typeof LEVELS)[number] {
     if (!m || !actor) return "staff";
@@ -735,18 +735,18 @@ export const ownPaymentRule = {
  */
 export const AUTO_PASS_ACTION = { admin: "adminAuto", ceo: "ceoAuto" } as const;
 export const AUTO_PASS_LABEL: Record<string, string> = {
-  [AUTO_PASS_ACTION.admin]: "관리팀 자동 통과(작성자 단계)",
-  [AUTO_PASS_ACTION.ceo]: "대표 자동 통과(작성자 단계)",
+  [AUTO_PASS_ACTION.admin]: "관리팀 자동 통과(등록자 단계)",
+  [AUTO_PASS_ACTION.ceo]: "대표 자동 통과(등록자 단계)",
 };
 
 /**
- * 승인요청: 작성자 단계까지 자동 통과 (ownPaymentRule.autoLevel).
- * m 은 지급요청서 작성자, actor 는 버튼을 누른 사람. 둘 중 낮은 등급까지만 자동 통과한다.
- *  - 관리팀·대표가 직원 건을 대신 요청해도 팀장 결재를 건너뛰지 않는다(작성자가 낮다).
+ * 승인요청: 등록자 단계까지 자동 통과 (ownPaymentRule.autoLevel).
+ * m 은 지급요청서 등록자, actor 는 버튼을 누른 사람. 둘 중 낮은 등급까지만 자동 통과한다.
+ *  - 관리팀·대표가 직원 건을 대신 요청해도 팀장 결재를 건너뛰지 않는다(등록자가 낮다).
  *  - 관리팀이 대표가 쓴 초안을 대신 요청해도 대표 승인까지 끝나지 않는다(누른 사람이 낮다).
- *  - 작성자가 팀장 단계를 자동 통과하는 것은 작성자가 지금 그 팀의 팀장(teamLeaderId, 로그인할 수 있는 사람)일 때뿐이다.
- *    로그인이 막힌 작성자는 어느 단계도 자동 통과하지 않는다 (내려간·막힌 팀장 이름으로 팀장 승인이 적히던 것)
- *  - 작성자 계정이 없어진 옛 요청서(m 없음)는 어느 단계도 자동 통과하지 않는다.
+ *  - 등록자가 팀장 단계를 자동 통과하는 것은 등록자가 지금 그 팀의 팀장(teamLeaderId, 로그인할 수 있는 사람)일 때뿐이다.
+ *    로그인이 막힌 등록자는 어느 단계도 자동 통과하지 않는다 (내려간·막힌 팀장 이름으로 팀장 승인이 적히던 것)
+ *  - 등록자 계정이 없어진 옛 요청서(m 없음)는 어느 단계도 자동 통과하지 않는다.
  */
 export function requestTransition(m: Member | undefined, teamLeaderId: string | null, actor: Member | undefined = m) {
   const lv = ownPaymentRule.autoLevel(m, teamLeaderId, actor);
@@ -779,11 +779,11 @@ export const PAY_COMPANY_MAX = 45;
  */
 export function groupPickProblem(companies: readonly (string | null | undefined)[]): string {
   if (!companies.length)
-    return "묶을 줄을 먼저 골라 주세요. 표 맨 왼쪽 「선택」 칸을 체크한 뒤 「그룹페이먼트」를 누릅니다. 한 줄만 올릴 때는 그 줄 오른쪽의 「페이먼트등록」을 누릅니다.";
+    return "묶을 항목을 먼저 골라 주세요. 표 맨 왼쪽 「선택」 칸을 체크한 뒤 「그룹페이먼트」를 누릅니다. 한 항목만 올릴 때는 그 항목 오른쪽의 「페이먼트등록」을 누릅니다.";
   const names = [...new Set(companies.map((c) => (c ?? "").trim()))];
-  if (names.includes("")) return "업체명이 비어 있는 줄은 페이먼트를 올릴 수 없습니다. 표에서 업체명을 적고 저장한 뒤 다시 눌러 주세요.";
-  if (names.length > 1) return `「그룹페이먼트」는 업체명이 같은 줄끼리만 할 수 있습니다. 고른 줄의 업체: ${names.join(", ")}`;
-  if (names[0].length > PAY_COMPANY_MAX) return `업체명이 ${names[0].length}자입니다. 페이먼트에는 ${PAY_COMPANY_MAX}자까지 들어갑니다. 줄의 업체명을 줄여 주세요.`;
+  if (names.includes("")) return "업체명이 비어 있는 항목은 페이먼트를 올릴 수 없습니다. 표에서 업체명을 적고 저장한 뒤 다시 눌러 주세요.";
+  if (names.length > 1) return `「그룹페이먼트」는 업체명이 같은 항목끼리만 할 수 있습니다. 고른 항목의 업체: ${names.join(", ")}`;
+  if (names[0].length > PAY_COMPANY_MAX) return `업체명이 ${names[0].length}자입니다. 페이먼트에는 ${PAY_COMPANY_MAX}자까지 들어갑니다. 항목의 업체명을 줄여 주세요.`;
   return "";
 }
 
@@ -834,7 +834,7 @@ export function linkedExecSum(
 /* ───────── 법인카드 ───────── */
 
 /**
- * 법인카드 사용 삭제: 등록한 사람은 프로젝트 승인요청 전까지,
+ * 법인카드 사용 삭제: 등록자는 프로젝트 승인요청 전까지,
  * 경영관리(관리팀·대표)는 남이 등록한 것도 관리팀 승인 전까지(고치기와 같은 잠금) 지울 수 있다.
  */
 type CardOwner = { writeID: string | null; neo_subteam: string | null };

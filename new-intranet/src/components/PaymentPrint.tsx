@@ -86,7 +86,7 @@ export function PaymentPrint(props: PrintStamp & {
         </tbody>
       </table>
 
-      <h2>지급 대상 줄</h2>
+      <h2>지급 항목</h2>
       <table className="pd-lines">
         <thead><tr><th>번호</th><th>항목</th><th>단가</th><th>수량</th><th>일</th><th>견적가</th><th>실행가</th></tr></thead>
         <tbody>

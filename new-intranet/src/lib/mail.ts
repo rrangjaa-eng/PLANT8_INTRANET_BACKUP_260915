@@ -116,7 +116,7 @@ export async function sendRejectMail(p: Payment, step: string, actorName: string
   // 꺼 두었으면 기록도 남기지 않는다 (꺼 둔 동안 「안 보냄」 줄이 쌓이지 않게)
   if (!s.mailOn) return "off";
   if (!to) {
-    await logMail(p.num, null, subject, "skipped", "작성자 메일 주소가 비어 있음");
+    await logMail(p.num, null, subject, "skipped", "등록자 메일 주소가 비어 있음");
     return "noaddr";
   }
   if (!smtpConfig(s)) {

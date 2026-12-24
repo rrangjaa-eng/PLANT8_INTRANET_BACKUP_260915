@@ -25,7 +25,7 @@ export function InvoiceRows({ rows, advance = [] }: {
         </div>
       ))}
       <div className="inline">
-        <button type="button" className="btn small" onClick={() => setN((x) => x + 1)}>계산서 줄 추가</button>
+        <button type="button" className="btn small" onClick={() => setN((x) => x + 1)}>계산서 항목 추가</button>
         <small className="muted">금액 뒤에 (카결 28,999,000)처럼 메모를 붙일 수 있습니다. 합계에는 맨 앞 숫자만 들어갑니다.</small>
       </div>
     </>

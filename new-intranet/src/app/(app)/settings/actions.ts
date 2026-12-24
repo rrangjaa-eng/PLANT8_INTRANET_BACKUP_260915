@@ -118,18 +118,18 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
       return {
         siteName,
         siteShort,
-        perProjects: per("perProjects", "프로젝트 목록 한 쪽 개수"),
-        perPayments: per("perPayments", "페이먼트 목록 한 쪽 개수"),
-        perCards: per("perCards", "법인카드 목록 한 쪽 개수"),
-        perPartners: per("perPartners", "업체 목록 한 쪽 개수"),
-        perAudit: per("perAudit", "변경 기록 한 쪽 개수"),
+        perProjects: per("perProjects", "프로젝트 목록 페이지당 건수"),
+        perPayments: per("perPayments", "페이먼트 목록 페이지당 건수"),
+        perCards: per("perCards", "법인카드 목록 페이지당 건수"),
+        perPartners: per("perPartners", "업체 목록 페이지당 건수"),
+        perAudit: per("perAudit", "변경 기록 페이지당 건수"),
       };
     }
   }
 }
 
 const NAME: Record<Section, string> = {
-  years: "목록 년도",
+  years: "목록 연도",
   teams: "팀 목록",
   payment: "페이먼트",
   mail: "반려 메일",
@@ -169,7 +169,7 @@ export async function testMailAction(fd: FormData) {
       redirect(
         r.ok
           ? to("mail", `${addr} 로 시험 메일을 보냈습니다. 받은편지함(스팸함 포함)을 확인해 주세요.`)
-          : to("mail", `시험 메일을 보내지 못했습니다. 메일 서버가 알려 준 까닭: ${r.error}`, "error"),
+          : to("mail", `시험 메일을 보내지 못했습니다. 실패 원인: ${r.error}`, "error"),
       );
     });
   }, "/settings");

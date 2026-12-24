@@ -44,7 +44,7 @@ export type Payment = {
   approver_team: string | null;
   /**
    * 옛 표 밖에 따로 둔 페이먼트 내용(BODY_EXTRA 로 채운다). 결재 지문(PAYMENT_BODY)에 넣으려고 페이먼트를 읽을 때 늘 함께 읽는다.
-   * body_account: 받을 계좌 「은행·계좌번호·예금주」(app_payment_account, 옛 칸 pay_account 는 45자에서 잘린다),
+   * body_account: 입금 계좌 「은행·계좌번호·예금주」(app_payment_account, 옛 칸 pay_account 는 45자에서 잘린다),
    * body_amount: 확정한 「공급가·세액」(app_payment_amount), body_reason: 지급희망일 사유(app_payment_note). 없으면 null.
    */
   body_account: string | null;
@@ -56,13 +56,13 @@ export type Payment = {
 
 /**
  * 지금 팀장 결재할 사람의 아이디 (팀장 찾기 규칙은 roleSql.leaderIdSql 하나: members.leaderIdForSubteam 과 같은 답).
- * 결재할 팀은 roles.approverSubteam 과 같다: 작성자가 그 프로젝트를 볼 수 있으면(또는 프로젝트가 없으면) 작성자가 지금 속한 팀,
- * 작성자 계정이 없어졌거나 다른 팀으로 옮겨 프로젝트를 볼 수 없으면 프로젝트 담당 팀 (2026-12-17 결정).
+ * 결재할 팀은 roles.approverSubteam 과 같다: 등록자가 그 프로젝트를 볼 수 있으면(또는 프로젝트가 없으면) 등록자가 지금 속한 팀,
+ * 등록자 계정이 없어졌거나 다른 팀으로 옮겨 프로젝트를 볼 수 없으면 프로젝트 담당 팀 (2026-12-17 결정).
  * 그 팀이 비었거나 팀장이 없으면 없음(NULL). 팀장 결재 칸(REQ_MANAGER_ID)은 보지 않는다.
  * 승인요청 때 팀장을 정하는 payments/actions.ts stepFor 와 같은 규칙이다.
  */
 /**
- * 결재할 팀 (roles.approverSubteam 의 SQL 판): 작성자가 그 프로젝트를 볼 수 있으면 작성자 팀, 계정이 없어졌거나 팀을 옮겨 못 보면 프로젝트 담당 팀.
+ * 결재할 팀 (roles.approverSubteam 의 SQL 판): 등록자가 그 프로젝트를 볼 수 있으면 등록자 팀, 계정이 없어졌거나 팀을 옮겨 못 보면 프로젝트 담당 팀.
  * 지금 팀장(LEADER_NOW_SQL)과 「팀장 없음」 안내의 팀 이름(approver_team)이 모두 이 식 하나에서 나온다.
  */
 const APPROVER_TEAM_SQL = `(CASE WHEN EXISTS (SELECT 1 FROM fone_member W0 WHERE ${sameIdSql("W0.neo_id", "A.pay_wirteid")})
@@ -122,8 +122,8 @@ export async function lockPaymentWithLines(num: number, c: Db): Promise<Payment 
 }
 
 /**
- * 결재자가 보고 승인하는 내용의 지문에 쓰는 칸: 승인 버튼을 누르는 사이 작성자가 고쳤으면 승인을 받지 않는다.
- * 화면·인쇄에 보이는 지급 정보 전부다: 옛 표의 칸에 더해 따로 둔 받을 계좌(잘리지 않은 값)·공급가·세액·지급희망일 사유(body_*).
+ * 결재자가 보고 승인하는 내용의 지문에 쓰는 칸: 승인 버튼을 누르는 사이 등록자가 고쳤으면 승인을 받지 않는다.
+ * 화면·인쇄에 보이는 지급 정보 전부다: 옛 표의 칸에 더해 따로 둔 입금 계좌(잘리지 않은 값)·공급가·세액·지급희망일 사유(body_*).
  * 페이먼트에 내용을 더 붙이면(새 app_payment_* 표) paymentTables.ts 에 body 로 적으면 여기에 저절로 들어간다 (tests/payment-body.test.ts 가 확인한다).
  */
 export const PAYMENT_BODY = ["pay_money", "tax", "pay_name", "pay_phone", "pay_date", "pay_account", "remark", "com_name", "line_nums", "body_lines", ...BODY_TABLES.map((t) => t.body!.as)];
@@ -179,7 +179,7 @@ function where(f: PaymentFilter, m: Member) {
   for (const x of [f.team ? deptIsSql("B.subteam", f.team) : null, f.subteam ? subteamIsSql("B.subteam", f.subteam) : null])
     if (x) (w.push(x.sql), p.push(...x.params));
   if (f.partner) (w.push(looseSql("A.com_name")), p.push(looseOf(f.partner)));
-  // 등록자: 지급요청서를 쓴 사람(목록의 「등록자」 칸과 같은 사람). 프로젝트를 등록한 사람은 보지 않는다
+  // 등록자: 지급요청서를 쓴 사람(목록의 「등록자」 칸과 같은 사람). 프로젝트를 등록자는 보지 않는다
   if (f.writer) {
     const x = idIsSql("A.pay_wirteid", f.writer);
     (w.push(x.sql), p.push(...x.params));
@@ -264,7 +264,7 @@ export function canSeePayment(m: Member, pay: Seen, writerSubteam: string | null
   return !!team && sameName(roleTeam(writerSubteam), team);
 }
 
-/** 작성자의 지금 팀 */
+/** 등록자의 지금 팀 */
 export async function writerSubteam(pay: Pick<Payment, "pay_wirteid">) {
   if (!pay.pay_wirteid) return null;
   const x = idIsSql("neo_id", pay.pay_wirteid);
@@ -387,12 +387,12 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
 }
 
 /**
- * 화면을 연 뒤(또는 저장 직전 확인한 뒤)에 묶인 줄이 바뀌었다(실행가 또는 업체). 적던 값으로 다시 채우면 옛 금액·옛 업체의 받을 곳이 되므로
+ * 화면을 연 뒤(또는 저장 직전 확인한 뒤)에 묶인 줄이 바뀌었다(실행가 또는 업체). 적던 값으로 다시 채우면 옛 금액·옛 업체의 입금 계좌가 되므로
  * 오류로 돌려보내지 않고 화면을 다시 열어 새 줄로 채워 보여 줘야 한다. 메시지가 안내 문구다.
  */
 export class LinesChanged extends FormError {}
-export const LINES_CHANGED = "이 화면을 연 뒤에 줄의 실행가가 바뀌었습니다. 새 실행가로 금액을 다시 채웠으니 확인하고 다시 저장해 주세요.";
-export const PAYEE_CHANGED = "이 화면을 연 뒤에 줄의 업체가 바뀌었습니다. 받을 곳(담당자·은행·계좌번호·예금주)을 새 업체 것으로 다시 채웠으니 확인하고 다시 저장해 주세요.";
+export const LINES_CHANGED = "이 화면을 연 뒤에 항목의 실행가가 바뀌었습니다. 새 실행가로 금액을 다시 채웠으니 확인하고 다시 저장해 주세요.";
+export const PAYEE_CHANGED = "이 화면을 연 뒤에 항목의 업체가 바뀌었습니다. 담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 다시 채웠으니 확인하고 다시 저장해 주세요.";
 
 export type PaymentInput = {
   pay_money: string;
@@ -432,8 +432,8 @@ export async function savePayment(opts: {
   /** 같은 트랜잭션 안에서 함께 저장할 것(계좌·확정 금액·사유 등). 승인요청 전에 부른다 */
   alsoSave?: (id: number, c: Db) => Promise<void>;
   /**
-   * 화면이 받을 곳(담당자·계좌)을 고른 업체. 줄을 잠근 뒤 줄의 업체와 같을 때만 저장한다(다르면 LinesChanged(PAYEE_CHANGED)).
-   * 새 페이먼트와 업체가 바뀐 페이먼트는 그 업체에 받을 곳(확인된 등록 계좌)이 있어야 한다(accounts.payeesOf, 화면과 같은 규칙).
+   * 화면이 입금 계좌(담당자·계좌)을 고른 업체. 줄을 잠근 뒤 줄의 업체와 같을 때만 저장한다(다르면 LinesChanged(PAYEE_CHANGED)).
+   * 새 페이먼트와 업체가 바뀐 페이먼트는 그 업체에 입금 계좌(확인된 등록 계좌)이 있어야 한다(accounts.payeesOf, 화면과 같은 규칙).
    */
   payeeCompany: string;
   /** 고칠 때: 화면을 열 때의 지문(verOf(p, PAYMENT_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 */
@@ -443,7 +443,7 @@ export async function savePayment(opts: {
   return tx(async (c) => {
     const lines = await lockLines(proNum, lineNums, c);
     if (!lines.length || lines.length !== lineNums.length)
-      throw new FormError("페이먼트로 올릴 줄을 찾을 수 없습니다. 그사이 줄이 지워졌을 수 있습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.");
+      throw new FormError("페이먼트로 올릴 항목을 찾을 수 없습니다. 그사이 항목이 지워졌을 수 있습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.");
     if (opts.lineSum !== undefined && execSum(lines) !== opts.lineSum) throw new LinesChanged(LINES_CHANGED);
     const why = groupPickProblem(lines.map((l) => l.quo_company));
     if (why) throw new FormError(why);
@@ -453,7 +453,7 @@ export async function savePayment(opts: {
     if (existing && !cur) throw new FormError("페이먼트가 그사이 삭제되었습니다.");
     if (cur && !paymentEditable(cur)) throw new FormError("그사이 승인이 나서 페이먼트를 고칠 수 없습니다.");
     if (cur && !sameVer(opts.ver ?? "", verOf(cur, PAYMENT_VER))) throw new FormError(STALE_SAVE);
-    // 받을 곳을 새로 정하는 때(새 페이먼트, 업체가 바뀐 페이먼트)에는 그 업체에 확인된 등록 계좌가 있어야 한다
+    // 입금 계좌를 새로 정하는 때(새 페이먼트, 업체가 바뀐 페이먼트)에는 그 업체에 확인된 등록 계좌가 있어야 한다
     if (!cur || company !== (cur.com_name ?? "").trim()) {
       const { problem } = await payeesOf(company, c);
       if (problem) throw new FormError(problem);
@@ -470,10 +470,10 @@ export async function savePayment(opts: {
       id = existing.num;
     } else {
       for (const l of lines) {
-        if (lineStatusOf(l) === LINE_STATUS.adjust) throw new FormError(`${l.num}번 줄은 조정 줄(지급 없음)이라 페이먼트로 올리지 않습니다.`);
-        if (!isOpenLine(l)) throw new FormError(`${l.num}번 줄은 이미 페이먼트 결재 중입니다(${lineStatusOf(l)}). 실행가·페이먼트 등록 화면에서 다시 확인해 주세요.`);
+        if (lineStatusOf(l) === LINE_STATUS.adjust) throw new FormError(`${l.num}번 항목은 조정 항목(지급 없음)이라 페이먼트로 올리지 않습니다.`);
+        if (!isOpenLine(l)) throw new FormError(`${l.num}번 항목은 이미 페이먼트 결재 중입니다(${lineStatusOf(l)}). 실행가·페이먼트 등록 화면에서 다시 확인해 주세요.`);
         const dup = await paymentForLine(proNum, l.num, c);
-        if (dup) throw new FormError(`${l.num}번 줄은 이미 페이먼트(P.NO ${dup.num})가 있습니다.`);
+        if (dup) throw new FormError(`${l.num}번 항목은 이미 페이먼트(P.NO ${dup.num})가 있습니다.`);
       }
       const r = await exec(
         `INSERT INTO QUOTATION_PAYMENT (pro_num, pay_wirteid, paywrite_name, pay_money, pay_name, pay_phone, pay_date, pay_account,
@@ -506,7 +506,7 @@ export type RequestStep = {
   REQ_ADMIN: string;
   REQ_CEO: string;
   lineStatus: string;
-  /** 작성자 단계까지 자동 통과할 때 팀장 칸에 적을 이름 */
+  /** 등록자 단계까지 자동 통과할 때 팀장 칸에 적을 이름 */
   managerName?: string;
 };
 
@@ -562,7 +562,7 @@ export async function applyPaymentAction(
     const t = paymentTransition(action, p);
     // 승인: 결재자가 화면에서 본 내용 그대로일 때만 받는다
     if (!t.needsReason && !sameVer(seen, verOf(p, PAYMENT_BODY)))
-      throw new FormError("이 화면을 연 뒤에 작성자가 페이먼트 내용을 고쳤습니다. 화면을 새로 불러왔으니 내용을 다시 확인하고 승인해 주세요.");
+      throw new FormError("이 화면을 연 뒤에 등록자가 페이먼트 내용을 고쳤습니다. 화면을 새로 불러왔으니 내용을 다시 확인하고 승인해 주세요.");
     const keys = Object.keys(t.set) as (keyof typeof t.set)[];
     if (keys.length) {
       await exec(
