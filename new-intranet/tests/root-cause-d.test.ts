@@ -1,4 +1,5 @@
 /** 땜빵 근원 수정 D 묶음(12-17): 한 곳으로 모은 규칙들 (DB 없이 도는 순수 함수) */
+import { teamNameSql } from "@/lib/roleSql";
 import { describe, expect, it } from "vitest";
 import { hasInvoiceSql, invoiceEmptySql, invoiceItems, invoiceRecord, readInvoices } from "@/lib/invoices";
 import { carryAllowed, carryReleased, carryUndoTo, CARRY_FROM } from "@/lib/carryRules";
@@ -107,7 +108,7 @@ describe("견적 줄 상태", () => {
   it("SQL 짝은 같은 값을 본다", () => {
     // lineOpenSql 은 lineStatusSql 위에 선다. 값 비교는 root-cause-a 의 DB 짝 시험
     expect(lineOpenSql("l.")).toContain("l.card_num IS NULL");
-    expect(cardLineSql()).toBe("(card_num IS NOT NULL OR TRIM(COALESCE(pay_status, '')) = '법카사용')");
+    expect(cardLineSql()).toBe(`(card_num IS NOT NULL OR ${teamNameSql("pay_status")} = '법카사용')`);
   });
 });
 

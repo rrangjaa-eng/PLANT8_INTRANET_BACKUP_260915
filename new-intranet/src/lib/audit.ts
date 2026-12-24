@@ -10,7 +10,7 @@
  *   - 보관: 열람은 1년, 그 밖의 기록은 5년. 지난 것은 로그인할 때 지운다(pruneAudit, KEEP).
  */
 import { exec, nowKst, one, rows, type Db, pool } from "./db";
-import { likeOf, orderSql, type Sort } from "./sort";
+import { likeOf, orderSql, sqlText, type Sort } from "./sort";
 import { errorSummary, logError } from "./log";
 import { maskAccountNo } from "./bankAccount";
 
@@ -234,9 +234,9 @@ function where(f: AuditFilter) {
 
 export const AUDIT_SORT: Record<string, string> = {
   at: "id",
-  actor: "COALESCE(NULLIF(TRIM(actor_name), ''), actor_id)",
+  actor: `COALESCE(${sqlText("actor_name")}, actor_id)`,
   kind: "kind",
-  action: "NULLIF(TRIM(action), '')",
+  action: sqlText("action"),
 };
 
 /** kindOrder: 종류를 화면 이름(한글) 차례로 정렬하려고 넘기는 종류 코드 목록 */

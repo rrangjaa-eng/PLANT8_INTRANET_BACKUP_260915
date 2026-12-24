@@ -1,13 +1,14 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { commonValue, isAdminTeam, isCeo, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS } from "../reserveRules";
-import { adjustPickedSql, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectRequestWait, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
+import { adjustPickedSql, AUTO_PASS_LABEL, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectRequestWait, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
 import { audit } from "../audit";
 import { yearList } from "../settingsRules";
-import { cmpYmd, parseYmd, dotOf, isoOf, eventDateOf } from "../dates";
+import { cmpYmd, parseYmd, dotOf, isoOf } from "../dates";
+import { cardEventOf } from "../cardKinds";
 import { FormError } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
 import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
@@ -141,7 +142,7 @@ export const PROJECT_SORT: Record<string, string> = {
   code: `CAST(NULLIF(REGEXP_REPLACE(REGEXP_SUBSTR(p.project_name, ${CODE_RE}), '[^0-9]', ''), '') AS UNSIGNED)`,
   client: `${sqlText("p.client_kor")} ;; ${sqlText("p.client_name")}`,
   date: sqlDate("p.project_date"),
-  name: `NULLIF(TRIM(REGEXP_REPLACE(COALESCE(p.project_name, ''), ${CODE_RE}, '')), '')`,
+  name: `NULLIF(${teamNameSql(`REGEXP_REPLACE(COALESCE(p.project_name, ''), ${CODE_RE}, '')`)}, '')`,
   team: `NULLIF(${roleTeamSql("p.subteam")}, '') ;; ${deptSql("p.subteam")}`,
   writer: `COALESCE((SELECT MIN(w.neo_name) FROM fone_member w WHERE ${sameIdSql("w.neo_id", "p.writeid")}), ${sqlText("p.writeid")})`,
   invoice: invoiceTotalSql("p."),
@@ -410,11 +411,9 @@ export async function updateProject(
     await exec(`UPDATE fone_project SET ${UPDATE_COLS.map((k) => `${k}=?`).join(", ")} WHERE pro_num = ?`, [...UPDATE_COLS.map((k) => set[k]), proNum], c);
     if (d) await exec(`UPDATE fone_project SET ${DATE_COLS.map((k) => `${k} = ?`).join(", ")} WHERE pro_num = ?`, [...DATE_COLS.map((k) => d[k]), proNum], c);
     const after = await getProject(proNum, c);
-    await exec("UPDATE CARD_USED SET event_tit = ?, event_date = ? WHERE event_num = ?", [
-      (after?.project_name ?? "").slice(0, 200),
-      eventDateOf(after?.project_date ?? null),
-      proNum,
-    ], c);
+    // 카드 사용 내역의 행사명·행사일 복사본도 같은 트랜잭션에서 (값은 cardKinds.cardEventOf 한 곳)
+    const ev = cardEventOf(after);
+    await exec("UPDATE CARD_USED SET event_tit = ?, event_date = ? WHERE event_num = ?", [ev.event_tit, ev.event_date, proNum], c);
     if (invoices) await updateInvoices(proNum, invoices, c);
     if (alsoDo) await alsoDo(c);
     // 팀장이 본 내용(계산서 말고)이 바뀌었으면 팀장 승인을 푼다
@@ -657,6 +656,7 @@ const APPROVAL_STEP: Record<string, { action: string; label: string }> = {
   reopen: { action: "승인취소", label: "팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풂" },
   request: { action: "승인요청", label: "지급 승인요청" },
   [OLD_INTRANET_ACTION]: { action: "가져오기", label: OLD_INTRANET_LABEL },
+  ...Object.fromEntries(Object.entries(AUTO_PASS_LABEL).map(([a, label]) => [a, { action: "승인", label }])),
   // 페이먼트 결재 동작: 이름은 rules.ts 이름표, 반려 여부는 isRejectAction 한 곳에서
   ...Object.fromEntries(
     (Object.keys(PAYMENT_ACTION_LABEL) as PaymentAction[])
