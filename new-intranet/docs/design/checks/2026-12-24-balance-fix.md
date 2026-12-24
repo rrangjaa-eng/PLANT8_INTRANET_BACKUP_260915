@@ -21,3 +21,4 @@
 - [x] 인쇄: 목록의 바로가기·삭제 칸에 print-drop(출력 스레드 규칙으로 빠짐) — 근거: tests/balance-ui.test.ts 「삭제 칸」.
 - [x] 권한 없는 화면 /denied, 없는 주소도 메뉴 틀 안에서 — 근거: tests/page-guard.test.ts 표에 더함, denied·missing 캡처.
 - [x] 안내 문구 새로 늘리지 않음(권한 없음 안내 한 줄만) — 근거: 변경 화면 검토.
+- [x] 결재 끝난 줄(대표 승인 줄)의 빨강 글자 링크 규칙이 버튼 모양 링크(견적·완료보고서)까지 칠하던 것: 규칙을 `a:not(.btn)`으로 좁히고 버튼마다 덮던 예외(`.lines-tbl tr.done .pay.primary`, `.crumbbar a.btn`) 삭제 — 근거: tests/balance-ui.test.ts 「결재 끝난 줄」, 실측 done 줄 견적·완료보고서 글자 rgb(31,45,58)(전엔 rgb(163,36,8)).

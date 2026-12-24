@@ -41,6 +41,19 @@ describe("버튼 색 네 가지", () => {
   });
 });
 
+describe("결재 끝난 줄", () => {
+  it("빨강 링크 규칙이 버튼 모양 링크에 닿지 않는다(버튼마다 예외를 덮지 않는다)", () => {
+    const css = read("src/app/globals.css");
+    expect(css).toMatch(/tr\.done td a:not\(\.btn\) \{ color:/);
+    expect(css).not.toMatch(/tr\.done td a \{/);
+    const rest = css.replaceAll(":not(.btn)", "");
+    expect(rest).not.toMatch(/tr\.done [^{]*\.btn[^{]*\{[^}]*color/);
+    expect(rest).not.toMatch(/tr\.done [^{]*\.pay\.[a-z]+[^{]*\{[^}]*color/);
+    // 같은 뿌리: 글자 링크 색 규칙이 버튼까지 칠하고 「a.btn」으로 되덮는 짝을 두지 않는다
+    expect(rest).not.toMatch(/ a\.btn[^{]*\{[^}]*color/);
+  });
+});
+
 describe("날짜 칸", () => {
   it("type=\"date\" 칸은 DateInput 안에만 있다", () => {
     const bad = TSX.filter((f) => !f.rel.endsWith("DateInput.tsx") && /type=["']date["']/.test(f.src)).map((f) => f.rel);

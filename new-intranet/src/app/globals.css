@@ -117,7 +117,8 @@ td.l, th.l { text-align: left; }
 td.wrap { text-align: left; min-width: 90px; }
 td.nowrap { white-space: nowrap; }
 tr.done td { background: var(--done-row); color: #222; }
-tr.done td a { color: #a32408; }
+/* 결재 끝난 줄의 글자 링크(행사명 등)만 빨강. 버튼 모양 링크(.btn)는 버튼 색을 그대로 쓴다: 예전엔 「견적」·「완료보고서」 글자까지 빨갛게 칠하고 페이먼트 줄 버튼 하나만 예외로 덮었다 */
+tr.done td a:not(.btn) { color: #a32408; }
 tr.total td { background: var(--total); font-weight: 400; }
 tr.total td.g { background: var(--total-gold); }
 tfoot td { background: var(--total); }
@@ -227,17 +228,15 @@ table.sign th, table.sign td { min-width: 110px; text-align: center; }
 .lines-filter label.inline { display: flex; flex-direction: row; align-items: center; gap: 4px; font-size: 12px; color: var(--fg); }
 h1.lines-title { font-size: 16px; margin: 0; }
 .crumbbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 4px 4px 6px; font-size: 12px; }
-.crumbbar a { color: var(--link); }
+.crumbbar a:not(.btn) { color: var(--link); }
 .note { margin: 0; text-align: right; font-size: 12px; color: #333; }
 .lines-tbl .cell { display: block; min-height: 24px; line-height: 16px; padding: 3px 4px; background: #fff; border: 1px solid #ccc; color: #222; text-align: left; }
 .lines-tbl .cell.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lines-tbl .cell.calc { background: #eee; }
 .lines-tbl tr.done td { color: #222; }
-.lines-tbl tr.done .pay.primary { color: #fff; }
 .btnbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .btnbar > .sp { flex: 1; }
 .filters h2.wide { flex-basis: 100%; margin: 0; font-size: 13px; }
-.crumbbar a.btn { color: #000; }
 .lines-tbl th { white-space: nowrap; }
 .lines-tbl .cell.l { min-width: 64px; }
 
