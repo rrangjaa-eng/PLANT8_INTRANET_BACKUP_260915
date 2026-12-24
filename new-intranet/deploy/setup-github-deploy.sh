@@ -16,7 +16,7 @@ PROJECT_ID="${1:?PROJECT_ID}"
 . "$(dirname "$0")/common.sh"
 BRANCH="${BRANCH:-main}"   # 저장소 기본 브랜치. 그래야 Actions의 「Run workflow」가 보인다
 # 저장소는 이름이 아니라 번호로 묶는다(이름을 바꾸거나 같은 이름으로 다시 만들어도 다른 저장소가 권한을 얻지 못한다)
-REPO_ID=1371057106   # rrangjaa-eng/PLANT8_INTRANET_BACKUP_260915
+REPO_ID=1371057106   # config.env CODE_REPO 저장소의 번호(이름이 바뀌어도 그대로라 이름 대신 씀)
 # 계정·신원 확인 이름은 deploy/config.env 한 곳. 워크플로 로그인 단계도 같은 값을 읽는다
 POOL="$WIF_POOL"; PROVIDER="$WIF_PROVIDER"
 SA_NAME="$DEPLOY_SA_NAME"; SA="$DEPLOY_SA"
@@ -54,6 +54,12 @@ if gexists gcloud iam service-accounts describe "$JOB_SA"; then
   retry gcloud iam service-accounts add-iam-policy-binding "$JOB_SA" --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser >/dev/null
 else
   echo "  자동 가져오기 작업 계정이 없어 그 권한은 건너뜁니다(작업 갱신도 자동 배포에서 건너뜀)."
+fi
+# 예전 서버 덤프 받는 곳(sync-upload)도 자동 배포가 같은 이미지로 갱신한다. 그 서비스는 받는 곳 계정(sync/ 쓰기만)으로 돈다
+if gexists gcloud iam service-accounts describe "$EC2_SA"; then
+  retry gcloud iam service-accounts add-iam-policy-binding "$EC2_SA" --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser >/dev/null
+else
+  echo "  받는 곳 계정이 없어 그 권한은 건너뜁니다(받는 곳 갱신도 자동 배포에서 건너뜀)."
 fi
 
 step "4/5 GitHub 신원 확인(이 저장소의 ${BRANCH} 브랜치만 허용)"

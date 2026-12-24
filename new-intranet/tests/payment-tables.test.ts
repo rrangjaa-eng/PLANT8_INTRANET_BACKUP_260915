@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { PAYMENT_TABLES } from "@/lib/paymentTables";
+import { PAYMENT_TABLES, RETIRED_PAYMENT_TABLES } from "@/lib/paymentTables";
 import { CUTOVER_WIPE } from "@/lib/cutover";
 
 describe("페이먼트에 붙는 표 목록", () => {
@@ -16,7 +16,19 @@ describe("페이먼트에 붙는 표 목록", () => {
         if (/\bpay_num\b[^,\n]*PRIMARY KEY/.test(m[2]) || /PRIMARY KEY\s*\(\s*pay_num\b/.test(m[2])) found.push(m[1]);
     }
     expect(found.length).toBeGreaterThan(0);
-    expect(PAYMENT_TABLES.map((x) => x.table).sort()).toEqual([...new Set(found)].sort());
+    expect(PAYMENT_TABLES.map((x) => x.table).sort()).toEqual([...new Set(found)].filter((t) => !RETIRED_PAYMENT_TABLES.includes(t)).sort());
+  });
+  it("지울 차례인 표는 목록에 없고, 앱 코드 어디에서도 쓰지 않는다", () => {
+    const listed = PAYMENT_TABLES.map((x) => x.table);
+    const hits: string[] = [];
+    const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? walk(path.join(d, e.name)) : /\.(ts|tsx)$/.test(e.name) ? [path.join(d, e.name)] : []);
+    const files = [...walk(path.join(__dirname, "..", "src")), ...walk(path.join(__dirname, "..", "scripts"))].filter((f) => !f.endsWith(path.join("lib", "paymentTables.ts")));
+    for (const t of RETIRED_PAYMENT_TABLES) {
+      expect(listed).not.toContain(t);
+      for (const f of files) if (fs.readFileSync(f, "utf8").includes(t)) hits.push(`${path.relative(path.join(__dirname, ".."), f)}: ${t}`);
+    }
+    expect(hits).toEqual([]);
   });
   it("전환 때 비우는 목록에 모두 들어 있다", () => {
     const wipe = CUTOVER_WIPE.map((x) => x.table);

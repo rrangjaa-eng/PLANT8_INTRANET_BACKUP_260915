@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import mysql from "mysql2/promise";
 import { connectionOptions, pool } from "@/lib/db";
+import { RETIRED_PAYMENT_TABLES } from "@/lib/paymentTables";
 import { CUTOVER_CONSTRAINTS, dropCutoverConstraints, ensureCutoverConstraints, missingCutoverConstraints } from "@/lib/constraints";
 import { rebuildPaymentLines } from "@/lib/repo/paymentLines";
 
@@ -24,7 +25,7 @@ beforeAll(async () => {
   await admin.query(`CREATE DATABASE \`${SCRATCH}\``);
   // 운영과 같은 칸 모양(글자셋·숫자 형)으로: 연결 제약은 양쪽 칸 모양이 다르면 걸리지 않는다
   const need = new Set(CUTOVER_CONSTRAINTS.flatMap((r) => (r.kind === "fk" ? [r.table, r.ref] : [r.table])));
-  for (const t of need) await admin.query(`CREATE TABLE \`${SCRATCH}\`.\`${t}\` LIKE \`${live}\`.\`${t}\``);
+  for (const t of [...need, ...RETIRED_PAYMENT_TABLES]) await admin.query(`CREATE TABLE \`${SCRATCH}\`.\`${t}\` LIKE \`${live}\`.\`${t}\``);
   await admin.end();
   c = await mysql.createConnection(connectionOptions({ database: SCRATCH }));
 });
@@ -96,8 +97,13 @@ describe("전환 뒤 중복·연결 장치 (로컬 DB 본뜬 시험용 DB)", () 
 
   it("다시 전환하기 전에는 모두 뺀다", async (ctx) => {
     if (!up) return ctx.skip();
+    // 예전 판이 지울 차례인 표에 걸어 둔 장치도 뺀다(남으면 옛 표를 갈아 끼울 때 페이먼트 표를 지우지 못한다)
+    for (const t of RETIRED_PAYMENT_TABLES)
+      await run(`ALTER TABLE \`${t}\` ADD CONSTRAINT \`fk_${t.replace(/^app_/, "")}_pay_num\` FOREIGN KEY (pay_num) REFERENCES QUOTATION_PAYMENT (num) ON DELETE CASCADE`);
     const dropped = await dropCutoverConstraints(c!);
-    expect(dropped.length).toBe(CUTOVER_CONSTRAINTS.length);
+    expect(dropped.length).toBe(CUTOVER_CONSTRAINTS.length + RETIRED_PAYMENT_TABLES.length);
+    const left = await all<{ n: string }>("SELECT CONSTRAINT_NAME n FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND CONSTRAINT_TYPE = 'FOREIGN KEY'");
+    expect(left).toEqual([]);
     expect((await missingCutoverConstraints(c!)).length).toBe(CUTOVER_CONSTRAINTS.length);
     await run("INSERT INTO fone_member (neo_no, neo_id) VALUES (5, 'lee')"); // 빼면 예전처럼 들어간다
   });

@@ -170,6 +170,19 @@ jobs:
       - name: 직원 접속을 새 버전으로 넘기기
         run: gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --to-latest --quiet
 
+      # 예전 서버 덤프 받는 곳도 같은 이미지로 맞춘다(웹·가져오기·받는 곳이 늘 같은 버전, 받는 곳만 옛 코드로 남지 않게).
+      # 이미지·버전 표시만 바꾸고 토큰·버킷 설정은 그대로다(deploy/common.sh update_upload). 전환 한 달 뒤 지운 뒤에는 건너뛴다.
+      # 이 배포 계정이 받는 곳 계정을 쓸 권한이 없으면 실패한다: Cloud Shell 에서 bash deploy/setup-github-deploy.sh <PROJECT_ID> 를 다시 한 번
+      - name: 예전 서버 덤프 받는 곳 갱신
+        run: |
+          . new-intranet/deploy/common.sh
+          if gexists gcloud run services describe "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION"; then
+            update_upload --image="$IMAGE" \
+              || { echo "받는 곳을 갱신하지 못했습니다(웹·가져오기는 새 버전으로 넘어감). Cloud Shell 에서 bash deploy/setup-github-deploy.sh <PROJECT_ID> 를 다시 돌린 뒤 Run workflow 로 다시 배포하세요."; exit 1; }
+          else
+            echo "받는 곳($UPLOAD_SVC)이 없어 건너뜁니다."
+          fi
+
       - name: 결과
         run: |
           URL="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format='value(status.url)')"

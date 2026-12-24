@@ -13,8 +13,9 @@
  * - 국(fone_member.neo_team, fone_project.team, CARD_USED.neo_team): 팀에서 계산한 값(roles.teamOfSubteam, 결정 161). 팀이 빈 줄은 두지 않는다.
  * - 작성자·결재자 아이디 칸: 앞뒤 빈칸만 지운다(직원 표의 아이디는 로그인 열쇠라 건드리지 않는다).
  * - 페이먼트의 줄 번호(QUOTATION_PAYMENT.quo_num): 「 12, 13 ,」 → 「12,13」 (rules.parseQuoNums 와 같은 답).
- * - 계산서 줄(fone_project.invoice_money·invoice_date): 둘 다 빈 모양(NULL·''·[""]·["",""])이면 둘 다 NULL(invoices.invoiceRecord 가 쓰는 「없음」 한 모양).
- *   합계 칸(invoice_price)은 두므로 줄 없이 합계만 남은 옛 자료는 그대로 「합계 한 줄」로 읽힌다(invoices.readInvoices 와 같은 답). 읽을 수 없는 글자는 두고 알린다.
+ * - 계산서 줄(fone_project.invoice_money·invoice_date): 둘 다 빈 모양(NULL·''·[""]·["",""])이면 먼저 둘 다 NULL(invoices.invoiceRecord 가 쓰는 「없음」 한 모양).
+ *   그다음 줄 금액 없이 합계만 적힌 옛 자료를 「그 합계 한 줄」로 적는다(invoices.readInvoices 가 읽어 온 줄 그대로,
+ *   12-17 결정 「계산서는 줄이 원본」). 합계 숫자는 그대로다. 읽을 수 없는(JSON 아닌) 값은 원문을 지우지 않게 두고 관리팀 화면에 원문이 보인다.
  * - 법인카드 날짜(CARD_USED.used_date·event_date): 「2026-05-01」·「2026/5/1」 → 「2026.05.01」(카드 저장이 쓰는 dates.dotOf 모양). 날짜로 못 읽는 값은 둔다.
  * - 프로젝트 행사일(fone_project.project_date): 「2026-5-1 ~ 2026-5-3」 → 「2026.05.01-2026.05.03」, 하루면 「2026.05.01」(프로젝트 저장 projects.projectDates 모양).
  *   시작일을 못 읽는 값은 둔다. 시작일 칸(project_edate)은 건드리지 않는다(번호·중복 판단이 그 칸을 본다).
@@ -30,7 +31,7 @@ import { teamNameSql } from "./roleSql";
 import { COMMON, ROLE_ADMIN, ROLE_CEO, roleTeam, sameName, teamName, teamOfSubteam, TEAM_ONLY } from "./roles";
 import { LINE_STATUS, parseQuoNums } from "./rules";
 import { dotOf, parseYmd, splitProjectDate } from "./dates";
-import { invoiceEmptySql } from "./invoices";
+import { invoiceEmptySql, invoiceRecord, invoiceTotalEmptySql, readInvoices, type InvoiceSource } from "./invoices";
 
 export const YN_COLUMNS = {
   fone_project: ["confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo", "po_gbn"],
@@ -61,14 +62,14 @@ export const CARD_DATE_COLUMNS = [
 export type NormalizeResult = {
   yn: number; payStatus: number; cardKind: number;
   lineStatus: number; common: number; team: number; leader: number; dept: number; id: number; quoNum: number;
-  invoice: number; cardDate: number; projectDate: number;
+  invoiceEmpty: number; invoice: number; cardDate: number; projectDate: number;
 };
 
 /** 전환 작업 기록에 남기는 이름. 정리 대상을 늘리면 여기도 늘린다(빠지면 형식 검사가 멈춘다) */
 const NORMALIZE_LABELS: Record<keyof NormalizeResult, string> = {
   yn: "승인·PO 칸", payStatus: "페이먼트 상태", cardKind: "법카 구분", lineStatus: "줄 상태", common: "공통 칸",
   team: "팀", leader: "결재 역할", dept: "국", id: "아이디", quoNum: "줄 번호",
-  invoice: "계산서 빈 줄", cardDate: "법카 날짜", projectDate: "행사일",
+  invoiceEmpty: "계산서 빈 줄", invoice: "합계만 있던 계산서", cardDate: "법카 날짜", projectDate: "행사일",
 };
 /** 「옛 값 정리: 승인·PO 칸 3, …」 한 줄 */
 export const normalizeSummary = (r: NormalizeResult) =>
@@ -167,16 +168,30 @@ export async function normalizeLegacyValues(db: Db = pool(), teams: readonly str
 
   const quoNum = await remap("QUOTATION_PAYMENT", "quo_num", (v) => parseQuoNums(v).join(","), db);
 
-  // 계산서: 금액·발행일 줄이 둘 다 빈 모양이면 「없음」 한 모양(NULL·NULL). 합계 칸은 두어 읽는 답이 같다
-  const invoice = (await exec(
+  // 계산서 ①: 금액·발행일 줄이 둘 다 빈 모양이면 「없음」 한 모양(NULL·NULL). 합계 칸은 두어 읽는 답이 같다
+  const invoiceEmpty = (await exec(
     `UPDATE fone_project SET invoice_money = NULL, invoice_date = NULL
       WHERE (invoice_money IS NOT NULL OR invoice_date IS NOT NULL) AND ${invoiceEmptySql("invoice_money")} AND ${invoiceEmptySql("invoice_date")}`,
     [], db,
   )).affectedRows;
 
+  // 계산서 ②: 합계만 있는 계산서 → 그 합계 한 줄. 줄 금액이 빈 모양(NULL·[]·[""] 등, invoiceEmptySql)이고 합계가 0 이 아닌 것만
+  let invoice = 0;
+  const totalOnly = await rows<InvoiceSource & { pro_num: number }>(
+    `SELECT pro_num, invoice_money, invoice_date, invoice_price FROM fone_project
+      WHERE ${invoiceEmptySql("invoice_money")} AND NOT ${invoiceTotalEmptySql("invoice_price")}`, [], db);
+  for (const p of totalOnly) {
+    // 발행일 칸을 읽을 수 없으면 원문을 지우게 되므로 손대지 않는다(화면은 원문을 그대로 보여 준다)
+    const read = readInvoices(p);
+    if (read.broken) continue;
+    const r = invoiceRecord(read.items);
+    invoice += (await exec("UPDATE fone_project SET invoice_money = ?, invoice_date = ?, invoice_price = ? WHERE pro_num = ?",
+      [r.invoice_money, r.invoice_date, r.invoice_price, p.pro_num], db)).affectedRows;
+  }
+
   let cardDate = 0;
   for (const [table, col] of CARD_DATE_COLUMNS) cardDate += await remap(table, col, dotDate, db);
   const projectDate = await remap("fone_project", "project_date", canonicalProjectDate, db);
 
-  return { yn, payStatus, cardKind, lineStatus, common, team, leader, dept, id, quoNum, invoice, cardDate, projectDate };
+  return { yn, payStatus, cardKind, lineStatus, common, team, leader, dept, id, quoNum, invoiceEmpty, invoice, cardDate, projectDate };
 }

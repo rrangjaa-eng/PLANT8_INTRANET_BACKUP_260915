@@ -16,15 +16,21 @@ export const PAYMENT_TABLES: PaymentTable[] = [
   { table: "app_payment_calc", label: "세금 식을 바꾸기 전 금액" },
   // 묶은 견적 줄. 만든 뒤에는 바뀌지 않아 결재 내용(body)에 넣지 않는다. 전환 때 비워도 옛 칸(quo_num)에서 다시 만든다(paymentLines.rebuildPaymentLines)
   { table: "app_payment_line", label: "페이먼트에 묶은 견적 줄" },
-  // 2026-12-17부터 쓰지 않는다(결재 기록 없는 승인은 「예전 인트라넷 승인」으로 표시). 남은 줄을 치우려고 목록에만 둔다. 표는 전환 뒤 지운다
-  { table: "app_payment_sign", label: "예전에 굳힌 결재란 이름(쓰지 않음)" },
 ];
+
+/**
+ * 코드가 더는 쓰지 않아 지울 차례인 표. 표가 DB 에 남아 있는 동안에도 위 목록에 넣지 않고(지우기·전환이 손대지 않음),
+ * 목록 검사(tests/payment-tables·payment-body)는 이 표를 빼고 본다. 코드가 쓰지 않게 된 판이 배포된 뒤 「-- 좁히기:」 sql 로 지우고 여기서도 뺀다.
+ * tests/payment-tables.test.ts 가 src·scripts 에서 이 표 이름을 쓰는 곳이 없는지 본다.
+ *  - app_payment_sign: 예전 승인 건의 결재란 이름을 굳혀 두던 표. 결재 기록 없는 단계는 「예전 인트라넷 승인」으로 적게 돼 쓰지 않는다
+ */
+export const RETIRED_PAYMENT_TABLES: readonly string[] = ["app_payment_sign"];
 
 /** 새 인트라넷·구버전 자료가 쓰는 페이먼트·프로젝트 번호의 시작. 그 아래는 예전 인트라넷(AWS) 번호라 전환 뒤에도 같은 건이다 */
 export const NATIVE_ID_START = 1_000_000;
 /**
  * 예전 인트라넷·구버전(cafe24) 페이먼트에도 맞는 기록이라 전환 때 새 인트라넷에서 만든 페이먼트 것만 지우는 표:
- * 세금 식을 바꾸기 전 금액·굳힌 결재란 이름은 예전 건의 것도 그대로 맞다.
+ * 세금 식을 바꾸기 전 금액은 예전 건의 것도 그대로 맞다.
  * 출처는 src/lib/origin.ts 로 가른다. 구버전 페이먼트는 전환 때 번호가 새로 매겨질 수 있어 sync-job 이 새 번호로 옮긴다.
  */
 /**
@@ -35,4 +41,4 @@ export const NATIVE_ID_START = 1_000_000;
 export const amountMatchSql = (x: string, q: string) =>
   `(BINARY ${x}.pay_money <=> BINARY ${q}.pay_money AND BINARY ${x}.tax <=> BINARY ${q}.tax)`;
 
-export const KEEP_OLD_ON_CUTOVER = new Set(["app_payment_calc", "app_payment_sign"]);
+export const KEEP_OLD_ON_CUTOVER = new Set(["app_payment_calc"]);
