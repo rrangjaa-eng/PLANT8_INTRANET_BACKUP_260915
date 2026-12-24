@@ -9,8 +9,9 @@
  */
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { one, pool, type Db } from "./db";
-import { isHiddenCol, isLegacyTable, isLocalOnlyCol, LEGACY_MONEY, legacyLabel } from "./legacyTables";
-import { sqlMoney } from "./money";
+import { isHiddenCol, isLegacyTable, isLocalOnlyCol, isMoneyCol, LEGACY_MONEY, legacyColLabel, legacyLabel } from "./legacyTables";
+import { sqlMoney, won } from "./money";
+import { showStamp } from "./dates";
 import { awsSql, cafe24Sql, type OriginTable } from "./origin";
 
 /** 가져오기·전환이 쓰는 DB 이름(한 곳). live = 운영 DB */
@@ -163,23 +164,45 @@ export function diffSummary(d: TableDiff[]): string {
     .join(", ");
 }
 
-/** 「전환 뒤 바뀐 것」 엑셀(CSV). 줄마다 표·구분·번호·바뀐 칸과 전환 직후 값·지금 값. 엑셀이 한글을 바로 읽게 BOM을 붙인다 */
+/**
+ * 엑셀 칸 하나로: 화면과 같은 표기(금액 쉼표·날짜 점), 앞 0이 있거나 긴 숫자 글자(계좌·전화)는 글자로 남게.
+ * 수식처럼 보이는 글자(=·+·-·@ 로 시작)는 앞에 ' 를 붙여 막되, 숫자(음수 포함)에는 붙이지 않는다(「'-281680」처럼 보였다).
+ */
+export function csvCell(table: string, col: string, v: Cell): string {
+  let s = v ?? "";
+  if (s && isMoneyCol(table, col) && /^-?[\d,]+(\.\d+)?$/.test(s.trim())) s = won(s);
+  else if (/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$/.test(s)) s = showStamp(s);
+  // 엑셀은 앞 0을 지우고 12자리가 넘는 숫자를 1.2E+13 으로 바꾼다: ="…" 로 적어 글자 그대로 보이게
+  if (/^\d+$/.test(s) && ((s.length > 1 && s.startsWith("0")) || s.length >= 12)) return `="${s}"`;
+  const num = /^-?[\d,]+(\.\d+)?$/.test(s);
+  const safe = !num && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/**
+ * 「전환 뒤 바뀐 것」 엑셀(CSV). 엑셀이 한글을 바로 읽게 BOM을 붙인다.
+ * 자료(표)마다 한 덩어리: 제목 줄 → 머리 줄(구분·번호·바뀐 칸·칸 한글 이름들) → 한 건에 한 줄(수정은 전환 직후·지금 두 줄).
+ * 예전에는 칸 하나가 한 줄이라 한 건이 20~30줄로 흩어졌고, 칸 이름이 DB 이름이었다. 예전 인트라넷에 다시 입력할 때 화면처럼 읽힌다.
+ */
 export function diffCsv(d: TableDiff[]): string {
-  const esc = (v: unknown) => {
-    const s = v === null || v === undefined ? "" : String(v);
-    // 엑셀이 =·+·-·@ 로 시작하는 칸을 수식으로 읽지 않게 앞에 ' 를 붙인다
-    const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-    return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-  };
-  const lines = [["자료", "구분", "번호", "칸", "전환 직후 값", "지금 값"].map(esc).join(",")];
+  const line = (cells: string[]) => cells.join(",");
+  const plain = (v: string) => csvCell("", "", v);
+  const out: string[] = [];
   for (const x of d) {
-    if (x.note) lines.push([x.label, "알림", "", "", x.note, `추가 ${x.added} · 삭제 ${x.deleted}`].map(esc).join(","));
+    if (out.length) out.push("");
+    const counts = [["추가", x.added], ["수정", x.changed], ["삭제", x.deleted]].filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(" ·");
+    out.push(line([plain(x.label), plain(counts), plain(x.note ?? "")]));
+    if (!x.rows.length) continue;
+    const cols = x.columns;
+    out.push(line(["구분", "번호", "바뀐 칸", ...cols.map((c) => legacyColLabel(x.table, c))].map(plain)));
+    const row = (kind: string, r: RowDiff, vals: Record<string, Cell> | null) =>
+      line([plain(kind), plain(r.key), plain(r.cols.map((c) => legacyColLabel(x.table, c)).join(",")), ...cols.map((c) => csvCell(x.table, c, vals?.[c] ?? null))]);
     for (const r of x.rows) {
-      const cols = r.kind === "수정" ? r.cols : x.columns;
-      for (const c of cols) lines.push([x.label, r.kind, r.key, c, r.before?.[c] ?? "", r.after?.[c] ?? ""].map(esc).join(","));
+      if (r.kind === "수정") out.push(row("수정 (전환 직후)", r, r.before), row("수정 (지금)", r, r.after));
+      else out.push(row(r.kind, r, r.kind === "추가" ? r.after : r.before));
     }
   }
-  return "\uFEFF" + lines.join("\r\n") + "\r\n";
+  return "\uFEFF" + out.join("\r\n") + "\r\n";
 }
 
 /* ───── 전환 대조표 ───── */

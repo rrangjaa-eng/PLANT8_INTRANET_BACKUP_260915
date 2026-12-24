@@ -8,7 +8,7 @@ import { dbUp } from "./dbUp";
 import type { PoolConnection } from "mysql2/promise";
 import { pool } from "@/lib/db";
 import { createTableSql } from "@/lib/schema";
-import { clearFalseDuplicates, ensureIdBands, mergeAws, NATIVE_ID_START, promoteStage, settleImportedProjects, zeroDatesToNull } from "../scripts/syncMerge";
+import { clearFalseDuplicates, decodeOldEntities, ensureIdBands, mergeAws, NATIVE_ID_START, promoteStage, settleImportedProjects, zeroDatesToNull } from "../scripts/syncMerge";
 
 const names = { live: "__t_sync_live", base: "__t_sync_base", stage: "__t_sync_new" };
 let c: PoolConnection | undefined;
@@ -641,5 +641,29 @@ describe("출처·중복 의심·묶음 (사용자 결정 12-17)", () => {
     await run(`INSERT INTO ${T(lv, "app_cafe24_row")} (tbl, k, num) VALUES ('QUOTATION_PAYMENT', 9, ${N + 9})`);
     expect(await clearFalseDuplicates(c!, lv)).toBe(1);
     expect(await logs()).toEqual([{ tbl: "QUOTATION_PAYMENT", pk: String(N + 8) }]);
+  });
+});
+
+describe("예전 인트라넷이 바꿔 적은 기호 되돌리기 ", () => {
+  it("옛 표 글자 칸의 &gt;·&lt; 만 되돌리고, 비밀번호 칸·다른 표·&nbsp; 는 그대로 둔다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const d = names.stage;
+    await run(`DROP DATABASE IF EXISTS \`${d}\``);
+    await run(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
+    await run(`CREATE TABLE \`${d}\`.fone_project (pro_num INT PRIMARY KEY, description TEXT, project_name VARCHAR(100))`);
+    await run(`CREATE TABLE \`${d}\`.fone_member (num INT PRIMARY KEY, neo_pass VARCHAR(100), name VARCHAR(50))`);
+    await run(`CREATE TABLE \`${d}\`.board_free (num INT PRIMARY KEY, content TEXT)`);
+    await run(`INSERT INTO \`${d}\`.fone_project VALUES (1, '------&gt; 차액', '&lt;!-- 행사'), (2, 'a&amp;b&nbsp;', '그대로')`);
+    await run(`INSERT INTO \`${d}\`.fone_member VALUES (1, 'x&gt;y', '&gt;이름')`);
+    await run(`INSERT INTO \`${d}\`.board_free VALUES (1, '<p>&gt;</p>')`);
+    expect(await decodeOldEntities(c!, d)).toBe(3);
+    expect(await all(`SELECT description, project_name FROM \`${d}\`.fone_project ORDER BY pro_num`)).toEqual([
+      { description: "------> 차액", project_name: "<!-- 행사" },
+      { description: "a&amp;b&nbsp;", project_name: "그대로" },
+    ]);
+    expect(await all(`SELECT neo_pass, name FROM \`${d}\`.fone_member`)).toEqual([{ neo_pass: "x&gt;y", name: ">이름" }]);
+    expect(await all(`SELECT content FROM \`${d}\`.board_free`)).toEqual([{ content: "<p>&gt;</p>" }]);
+    // 두 번 돌려도 더 바뀌지 않는다
+    expect(await decodeOldEntities(c!, d)).toBe(0);
   });
 });

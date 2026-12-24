@@ -4,6 +4,7 @@ import { CategoryPicker } from "./CategoryPicker";
 import { AmountFields } from "./AmountFields";
 import { NEW_LINE_MAX } from "@/lib/rules";
 import { rowLabel, rowName } from "@/lib/form";
+import { QuoteCols } from "./QuoteCols";
 
 type C1 = { cate_num: number; cate_title: string };
 type C2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string };
@@ -14,14 +15,14 @@ export function QuoteRows({ cate1, cate2 }: { cate1: C1[]; cate2: C2[] }) {
   return (
     <>
       <div className="tbl-wrap tbl-cyan entry-tbl">
-        <table>
+        <table className="quote-tbl">
+          <QuoteCols entry />
           <thead>
-            <tr><th>#</th><th>대분류</th><th>소분류</th><th>단가</th><th>수량</th><th>일</th><th>견적가</th><th>비고</th></tr>
+            <tr><th>대분류</th><th>소분류</th><th>단가</th><th>수량</th><th>일</th><th>견적가</th><th>비고</th></tr>
           </thead>
           <tbody>
             {Array.from({ length: n }, (_, i) => (
               <tr key={i}>
-                <td className="c">{i + 1}</td>
                 <CategoryPicker cate1={cate1} cate2={cate2} idPrefix={`q${i}`} row={rowName(i)} optional />
                 <AmountFields withExecute={false} row={rowName(i)} optional />
                 <td><input name="remark" maxLength={500} aria-label={rowLabel(rowName(i), "비고")} /></td>
