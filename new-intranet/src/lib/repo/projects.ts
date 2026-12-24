@@ -1,6 +1,6 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { commonValue, isAdminTeam, isCeo, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
-import { adjustPickedSql, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
+import { adjustPickedSql, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectRequestWait, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -521,16 +521,19 @@ const BEFORE: Record<keyof typeof FLAG, string> = {
  * 프로젝트 승인 한 단계. seen: 승인 단추가 보낸 지문(projectSeen). 팀장·관리팀·대표 승인은 프로젝트 행을 잠근 뒤(견적 줄을 고칠 때도 이 행을 잠근다)
  * 지금 내용이 결재자가 본 것과 같을 때만 받는다. 승인요청(manager)은 담당자 자신의 내용이라 보지 않는다.
  * 다만 팀장이 담당자라 승인요청과 함께 팀장 승인까지 하는 때(alsoLeader)는 팀장 승인이므로 본다.
+ * 승인요청은 잠근 행의 지금 행사일로 「행사가 끝났나」(rules.projectRequestWait)를 다시 본다. 화면을 연 뒤 다른 창에서 행사일을 미래로 고쳐도 끝나기 전 요청이 서지 않게.
  */
 export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, alsoLeader = false, seen = ""): Promise<boolean> {
   return tx(async (c) => {
     const col = FLAG[step];
-    if (step !== "manager" || alsoLeader) {
-      const cur = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
-      if (!cur) return false;
-      if (!sameVer(seen, (await projectSeen([cur], c)).get(proNum) ?? ""))
-        throw new FormError("이 화면을 연 뒤에 프로젝트 내용이나 견적이 바뀌었습니다. 화면을 새로 불러왔으니 바뀐 내용을 확인하고 다시 승인해 주세요.");
+    const cur = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
+    if (!cur) return false;
+    if (step === "manager") {
+      const wait = projectRequestWait(cur);
+      if (wait) throw new FormError(wait);
     }
+    if ((step !== "manager" || alsoLeader) && !sameVer(seen, (await projectSeen([cur], c)).get(proNum) ?? ""))
+      throw new FormError("이 화면을 연 뒤에 프로젝트 내용이나 견적이 바뀌었습니다. 화면을 새로 불러왔으니 바뀐 내용을 확인하고 다시 승인해 주세요.");
     // 앞 단계가 그대로일 때만 (대표 승인 취소·내용 수정으로 앞 단계가 풀린 순간에 들어온 승인은 받지 않는다)
     const r = await exec(`UPDATE fone_project SET ${col} = 'Y' WHERE pro_num = ? AND ${notYesSql(col)} ${BEFORE[step]}`, [proNum], c);
     if (!r.affectedRows) return false;

@@ -317,6 +317,12 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect((await projectSeen([{ ...row, expect_total: sums.expect + 1, execute_total: sums.execute }])).get(proNum)).toBe("");
     // 팀장이 담당자라 승인요청과 함께 팀장 승인까지 할 때도 본 내용 지문을 본다
     await expect(setProjectFlag(proNum, "manager", lead, true, "")).rejects.toThrow(/견적이 바뀌었습니다/);
+    // 승인요청은 잠근 행의 지금 행사일을 본다: 화면을 연 뒤 행사일이 미래(읽는 해 범위 1990~2100 안)로 바뀌었거나 비었으면 저장하지 않는다
+    await exec("UPDATE fone_project SET project_date = '2099.01.01' WHERE pro_num = ?", [proNum]);
+    await expect(setProjectFlag(proNum, "manager", staff)).rejects.toThrow(/2099\.01\.02부터/);
+    await exec("UPDATE fone_project SET project_date = '' WHERE pro_num = ?", [proNum]);
+    await expect(setProjectFlag(proNum, "manager", staff)).rejects.toThrow(/행사일이 없어/);
+    await exec("UPDATE fone_project SET project_date = '2026.11.20-2026.11.21' WHERE pro_num = ?", [proNum]);
     expect(await setProjectFlag(proNum, "manager", staff)).toBe(true);
     expect(await setProjectFlag(proNum, "manager", staff)).toBe(false);
     // 앞 단계(팀장 승인)가 없으면 관리팀 승인은 들어가지 않는다
