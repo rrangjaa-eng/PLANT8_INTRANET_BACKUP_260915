@@ -120,7 +120,7 @@ describe("구버전 자료 출처 기록 (따로 만든 시험 DB)", () => {
     await exec(`CREATE DATABASE ${T} DEFAULT CHARACTER SET utf8mb4`);
     c = await mysql.createConnection(connectionOptions({ database: T, multipleStatements: true }));
     const { createTableSql } = await import("@/lib/schema");
-    for (const t of ["app_cafe24_row", "app_cafe24_check", "app_payment_calc", "app_payment_sign"]) await c.query(createTableSql(t, T));
+    for (const t of ["app_cafe24_row", "app_cafe24_check", "app_payment_calc"]) await c.query(createTableSql(t, T));
     await c.query(`
       CREATE TABLE fone_project (pro_num INT PRIMARY KEY, project_name VARCHAR(50));
       CREATE TABLE QUOTATION_PAYMENT (num INT PRIMARY KEY, pro_num INT, app_date DATETIME);
@@ -163,7 +163,7 @@ describe("구버전 자료 출처 기록 (따로 만든 시험 DB)", () => {
   it("옛 표를 바꿔 구버전 자료가 다른 번호로 다시 들어와도, 구버전 페이먼트에 붙은 기록은 새 번호로 옮겨진다", async (ctx) => {
     if (!up) return ctx.skip();
     const { recordCafe24, parkCafe24Keep, restoreCafe24Keep } = await import("../scripts/cafe24");
-    await c!.query("INSERT INTO app_payment_calc VALUES (1000012, 1, 2, NOW()), (1000020, 3, 4, NOW()), (300, 5, 6, NOW()); INSERT INTO app_payment_sign VALUES (1000012, '관', '대', NOW())");
+    await c!.query("INSERT INTO app_payment_calc VALUES (1000012, 1, 2, NOW()), (1000020, 3, 4, NOW()), (300, 5, 6, NOW())");
     await parkCafe24Keep(c!);
     expect(await nums("SELECT COUNT(*) n FROM app_cafe24_row")).toEqual([0]);
     expect(await nums("SELECT pay_num n FROM app_payment_calc ORDER BY pay_num")).toEqual([-2, 300, 1000020]);
@@ -171,7 +171,6 @@ describe("구버전 자료 출처 기록 (따로 만든 시험 DB)", () => {
     await recordCafe24(c!, true);
     await restoreCafe24Keep(c!);
     expect(await nums("SELECT pay_num n FROM app_payment_calc ORDER BY pay_num")).toEqual([300, 1000020, 1000102]);
-    expect(await nums("SELECT pay_num n FROM app_payment_sign")).toEqual([1000102]);
   });
 
   it("기록 없이 이미 들어 있으면 자료와 견주어 번호를 찾고, 그 자리에 다른 자료가 있으면 기록하지 않고 멈춘다", async (ctx) => {

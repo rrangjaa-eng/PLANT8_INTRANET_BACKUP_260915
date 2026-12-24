@@ -93,7 +93,11 @@ if [ -z "$CHECK" ]; then
 fi
 [ -n "$CHECK" ] || { echo "로그인 화면 확인을 만들지 못했습니다."; exit 1; }
 POLICIES="$(gcloud monitoring policies list --format=json)"
+# 가져오기 작업이 없으면(전환 한 달 뒤 deploy/stop-sync.sh 로 지움) 그 작업을 보는 경보는 만들지 않는다(「멈춤」 경보가 늘 울린다)
+HAS_JOB=0
+gexists gcloud run jobs describe "$JOB" --region="$REGION" && HAS_JOB=1
 for f in "$HERE"/alerts/*.json; do
+  if [ "$HAS_JOB" = 0 ] && grep -q "__JOB__" "$f"; then echo "  건너뜀(가져오기 작업 없음): $(jq -r .displayName "$f")"; continue; fi
   body="$(sed -e "s|__PROJECT_ID__|${PROJECT_ID}|g" -e "s|__INSTANCE__|${INSTANCE}|g" -e "s|__SERVICE__|${SERVICE}|g" \
     -e "s|__UPLOAD_SVC__|${UPLOAD_SVC}|g" -e "s|__JOB__|${JOB}|g" -e "s|__CHECK_ID__|${CHECK##*/}|g" "$f" \
     | jq --argjson ch "$CH_JSON" '.notificationChannels = $ch')"

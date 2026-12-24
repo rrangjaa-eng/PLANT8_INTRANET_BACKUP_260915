@@ -2,7 +2,7 @@
 # 값은 deploy/config.env 한 곳에 있다. 스크립트에 넘긴 PROJECT_ID가 설정과 다르면 멈춘다(다른 프로젝트에 반쯤 배포되지 않게).
 _COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _cfg() { sed -n "s/^$1=\\([^[:space:]]*\\)\$/\\1/p" "$_COMMON_DIR/config.env"; }
-for _k in REGION INSTANCE SERVICE JOB UPLOAD_SVC AR_REPO DB DB_USER DEPLOY_SA_NAME WIF_POOL WIF_PROVIDER JOB_SA_NAME JOB_ROLE EC2_SA_NAME SIGN_SA_NAME SECRET_DB_PASS SECRET_SESSION SECRET_UPLOAD_TOKEN WEB_SA_NAME BACKUP_DAYS; do
+for _k in REGION INSTANCE SERVICE JOB UPLOAD_SVC AR_REPO DB DB_USER DEPLOY_SA_NAME WIF_POOL WIF_PROVIDER JOB_SA_NAME JOB_ROLE EC2_SA_NAME SIGN_SA_NAME SECRET_DB_PASS SECRET_SESSION SECRET_UPLOAD_TOKEN WEB_SA_NAME BACKUP_DAYS PITR_DAYS CODE_REPO; do
   _v="$(_cfg "$_k")"; [ -n "$_v" ] || { echo "deploy/config.env에 $_k 값이 없습니다." >&2; exit 1; }
   printf -v "$_k" '%s' "$_v"
 done
@@ -16,6 +16,12 @@ sa_email() { printf '%s@%s.iam.gserviceaccount.com' "$1" "$PROJECT_ID"; }
 JOB_SA="$(sa_email "$JOB_SA_NAME")"; DEPLOY_SA="$(sa_email "$DEPLOY_SA_NAME")"
 EC2_SA="$(sa_email "$EC2_SA_NAME")"; SIGN_SA="$(sa_email "$SIGN_SA_NAME")"
 WEB_SA="$(sa_email "$WEB_SA_NAME")"
+# 되살리는 동안 직원 화면을 '보기만'으로 막는 표시: 운영 DB 와 같은 인스턴스의 빈 DB 하나(운영 DB 를 지우고 다시 만들어도 남는다).
+# 웹(src/lib/cutover.ts savesBlocked)과 가져오기 작업이 이 DB 가 있으면 저장·가져오기를 하지 않는다. 이름 규칙은 src/lib/restoreHold.ts 와 같다
+HOLD_DB="${DB}_restoring"
+# 올리는 코드의 커밋. 웹·가져오기 작업·받는 곳에 APP_COMMIT 으로 넣어 화면과 「운영이 main 보다 뒤처졌나」 확인이 쓴다.
+# 자동 배포는 GitHub 가 받은 커밋, Cloud Shell 손 배포는 받아 둔 코드의 커밋이다
+APP_COMMIT="${APP_COMMIT:-$(git -C "$_COMMON_DIR" rev-parse HEAD 2>/dev/null || echo unknown)}"
 
 # 방금 만든 계정은 1~2분 동안 "없다"고 나올 수 있어 권한 주기를 몇 번 다시 시도한다(설치 스크립트들이 함께 쓴다)
 retry() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "$@" && return 0; echo "  권한이 퍼지는 중이라 10초 뒤 다시 시도 ($i/12)" >&2; sleep 10; done; return 1; }
@@ -46,7 +52,7 @@ deploy_service() {
   gcloud run deploy "$SERVICE" --project="$PROJECT_ID" --region="$REGION" \
     --service-account="$WEB_SA" \
     --add-cloudsql-instances="$CONN" \
-    --update-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
+    --update-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB},APP_COMMIT=${APP_COMMIT}" \
     --update-secrets="SESSION_SECRET=${SECRET_SESSION}:latest,DB_PASSWORD=${SECRET_DB_PASS}:latest" \
     --min-instances=0 --max-instances=2 --memory=512Mi --quiet "$@"
 }
@@ -55,9 +61,20 @@ deploy_job() {
   gcloud run jobs deploy "$JOB" --project="$PROJECT_ID" --region="$REGION" \
     --command=node --args=dist/sync-job.cjs \
     --set-cloudsql-instances="$CONN" \
-    --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${BUCKET_NAME},INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
+    --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${BUCKET_NAME},INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB},PITR_DAYS=${PITR_DAYS},CODE_REPO=${CODE_REPO},APP_COMMIT=${APP_COMMIT}" \
     --set-secrets="DB_PASSWORD=${SECRET_DB_PASS}:latest" \
     --service-account="$JOB_SA" --max-retries=0 --task-timeout=60m --memory=512Mi --quiet "$@"
+}
+
+# 예전 서버 덤프 받는 곳(업로드 통로) 배포. 처음 만들 때·토큰을 바꿀 때는 setup-sync.sh 가 뒤에 --set-env-vars·--set-secrets 등을 더해 부르고,
+# 자동 배포는 이미지와 커밋만 바꾼다(update_upload). 코드가 바뀌어도 받는 곳만 옛 버전으로 남지 않게 둘 다 여기 한 곳을 쓴다
+deploy_upload() {
+  gcloud run deploy "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION" \
+    --command=node --args=dist/sync-upload.cjs \
+    --service-account="$EC2_SA" --allow-unauthenticated --min-instances=0 --max-instances=1 --memory=512Mi --quiet "$@"
+}
+update_upload() {
+  gcloud run services update "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION" --update-env-vars="APP_COMMIT=${APP_COMMIT}" --quiet "$@"
 }
 
 # 있는가 묻기: `gcloud ... describe` 를 돌려 있으면 0, 정말 없으면(NOT_FOUND) 1을 돌려준다.
@@ -65,15 +82,24 @@ deploy_job() {
 #   예) if gexists gcloud secrets describe intranet-sync-upload-token; then ...
 # 자동 배포(.github/workflows/deploy-intranet.yml)의 작업 조회도 같은 규칙이다.
 gexists() {
-  local out
-  if out="$("$@" 2>&1 >/dev/null)"; then return 0; fi
-  # 권한 오류는 「없거나 권한이 없습니다」처럼 없음 문구를 함께 담기도 하므로 먼저 걸러 멈춘다
-  if ! printf '%s' "$out" | grep -qiE "PERMISSION_DENIED|permission|forbidden|unauthenticated"; then
-    if printf '%s' "$out" | grep -qiE "NOT_FOUND|could not be found|cannot find|does not exist"; then return 1; fi
-  fi
-  printf '%s\n' "$out" >&2
+  local rc=0
+  gtry "$@" || rc=$?
+  [ "$rc" = 0 ] && return 0
+  [ "$rc" = 2 ] && return 1
   echo "확인하지 못했습니다: $*  (권한·네트워크 문제일 수 있습니다. 아무것도 새로 만들지 않고 멈춥니다)" >&2
   exit 1
+}
+# gcloud 명령을 돌려 되었으면 0, 대상이 정말 없으면(NOT_FOUND) 2, 그 밖의 실패(권한·네트워크)는 오류를 보이고 1.
+# 멈추지(exit) 않는다: 끝날 때 정리(trap)처럼 하나가 실패해도 나머지를 마저 해야 하는 곳이 쓴다(gexists 는 이것으로 판정하고 멈춘다)
+gtry() {
+  local out
+  if out="$("$@" 2>&1 >/dev/null)"; then return 0; fi
+  # 권한 오류는 「없거나 권한이 없습니다」처럼 없음 문구를 함께 담기도 하므로 먼저 거른다
+  if ! printf '%s' "$out" | grep -qiE "PERMISSION_DENIED|permission|forbidden|unauthenticated"; then
+    if printf '%s' "$out" | grep -qiE "NOT_FOUND|could not be found|cannot find|does not exist"; then return 2; fi
+  fi
+  printf '%s\n' "$out" >&2
+  return 1
 }
 
 # 운영 DB 보호 설정 확인. 자동 배포와 손 배포가 새 버전을 올리기 전에 부른다.
@@ -88,16 +114,19 @@ check_db_protection() {
   [ "$(jq -r '.settings.backupConfiguration.binaryLogEnabled // false' <<<"$j")" = true ] || bad+=("시각 지정 되살리기(바이너리 로그)가 꺼져 있음")
   [ "$(jq -r '.settings.backupConfiguration.backupRetentionSettings.retainedBackups // 0' <<<"$j")" -ge "$BACKUP_DAYS" ] \
     || bad+=("백업 보관이 ${BACKUP_DAYS}개보다 적음")
+  # 되살리기 스크립트·안내서가 약속한 「최근 ${PITR_DAYS}일 안 아무 시각」이 실제로 되는지(되살릴 날에야 모자란 것을 알지 않게)
+  [ "$(jq -r '.settings.backupConfiguration.transactionLogRetentionDays // 0' <<<"$j")" -ge "$PITR_DAYS" ] \
+    || bad+=("시각 지정 되살리기 기간이 ${PITR_DAYS}일보다 짧음")
   if [ "${#bad[@]}" -gt 0 ]; then
     printf '운영 DB 보호 설정이 빠져 있어 배포하지 않습니다: %s\n' "${bad[@]}" >&2
     echo "Cloud Shell에서 bash deploy/setup-safety.sh <PROJECT_ID> <경보 받을 메일> 을 돌리면 다시 켭니다." >&2
     return 1
   fi
-  echo "운영 DB 보호 설정 확인: 삭제 보호·자동 백업 ${BACKUP_DAYS}개·시각 지정 되살리기 켜짐"
+  echo "운영 DB 보호 설정 확인: 삭제 보호·자동 백업 ${BACKUP_DAYS}개·시각 지정 되살리기 ${PITR_DAYS}일 켜짐"
 }
 # 운영 DB 보호 설정 켜기. 이미 켜져 있어도 같은 값으로 다시 둔다(DB를 다시 시작하지 않는 설정만)
 db_protect() {
   gcloud sql instances patch "$INSTANCE" --project="$PROJECT_ID" --quiet \
     --deletion-protection --retain-backups-on-delete \
-    --backup-start-time=18:00 --retained-backups-count="$BACKUP_DAYS" --retained-transaction-log-days=7
+    --backup-start-time=18:00 --retained-backups-count="$BACKUP_DAYS" --retained-transaction-log-days="$PITR_DAYS"
 }

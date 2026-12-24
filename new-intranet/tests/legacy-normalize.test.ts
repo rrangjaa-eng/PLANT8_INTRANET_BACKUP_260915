@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { one, pool } from "@/lib/db";
 import { yes } from "@/lib/flags";
+import { readInvoices } from "@/lib/invoices";
 import { normalizeLegacyValues } from "@/lib/legacyNormalize";
 import { kindOf } from "@/lib/repo/cards";
 import { canSeeProject, isCommon, roleOf, teamOfSubteam, type Member } from "@/lib/roles";
@@ -47,6 +48,35 @@ describe("전환 때 옛 값 정리 (로컬 DB)", () => {
       expect(kindOf(g)).toBe(kindOf(before.g));
 
       expect(await normalizeLegacyValues(c)).toMatchObject({ yn: 0, payStatus: 0, cardKind: 0 });
+    } finally {
+      await c.rollback();
+      c.release();
+    }
+  });
+
+  it("줄 없이 합계만 있는 계산서는 그 합계 한 줄로 적고(합계·화면 답은 그대로), 두 번째엔 0건", async (ctx) => {
+    if (!up) return ctx.skip();
+    const c = await pool().getConnection();
+    try {
+      await c.beginTransaction();
+      const q = async <T,>(sql: string, p: unknown[] = []) => ((await c.query(sql, p))[0] as T[]);
+      const pros = await q<{ pro_num: number }>("SELECT pro_num FROM fone_project ORDER BY pro_num LIMIT 2");
+      if (pros.length < 2) return ctx.skip();
+      const [a, b] = pros.map((p) => p.pro_num);
+      await c.query("UPDATE fone_project SET invoice_money=?, invoice_date=?, invoice_price=? WHERE pro_num=?", ["[]", '["2026-03-02"]', 1703790, a]);
+      await c.query("UPDATE fone_project SET invoice_money=NULL, invoice_date=NULL, invoice_price=0 WHERE pro_num=?", [b]);
+      const of = async (n: number) => (await q<{ invoice_money: string | null; invoice_date: string | null; invoice_price: number }>(
+        "SELECT invoice_money, invoice_date, invoice_price FROM fone_project WHERE pro_num=?", [n]))[0];
+      const before = readInvoices(await of(a));
+      expect(before.fromTotal).toBe(true);
+
+      const r = await normalizeLegacyValues(c);
+      expect(r.invoice).toBeGreaterThanOrEqual(1);
+      const after = await of(a);
+      expect(after).toMatchObject({ invoice_money: '["1,703,790"]', invoice_date: '["2026-03-02"]', invoice_price: 1703790 });
+      expect(readInvoices(after)).toMatchObject({ items: before.items, fromTotal: false });
+      expect(await of(b)).toEqual({ invoice_money: null, invoice_date: null, invoice_price: 0 });
+      expect((await normalizeLegacyValues(c)).invoice).toBe(0);
     } finally {
       await c.rollback();
       c.release();

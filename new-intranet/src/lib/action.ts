@@ -53,6 +53,9 @@ export function dbMessage(e: unknown, refilled = true): string {
       return "다른 자료가 이 자료를 쓰고 있어 지우거나 바꾸지 못했습니다(예: 페이먼트에 묶인 견적 줄). 화면을 새로 불러와 확인해 주세요.";
     case 1452:
       return "가리키는 자료가 그사이 지워져 저장하지 못했습니다. 화면을 새로 불러와 다시 골라 주세요.";
+    // 운영 DB 가 잠깐 없는 때: DB 되살리기(deploy/restore-db.sh)가 비우고 다시 들여오는 몇 분 동안
+    case 1049:
+      return "데이터베이스를 찾지 못해 저장하지 못했습니다. 자료를 되살리는 중이면 끝난 뒤 저절로 풀립니다. 계속되면 관리자에게 알려 주세요.";
   }
   // 한 질의 한도(db.DB_LIMITS.queryMs)를 넘긴 때: 그 연결은 버리고, 트랜잭션은 DB가 되돌린다
   if (d.code === "PROTOCOL_SEQUENCE_TIMEOUT")

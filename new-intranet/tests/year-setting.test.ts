@@ -185,7 +185,6 @@ beforeAll(async () => {
 afterAll(async () => {
   if (up) {
     const del = async (sql: string, ids: number[]) => { if (ids.length) await exec(`${sql} (${ids.map(() => "?").join(",")})`, ids); };
-    await del("DELETE FROM app_payment_sign WHERE pay_num IN", made.pays);
     await del("DELETE FROM QUOTATION_PAYMENT WHERE num IN", made.pays);
     await del("DELETE FROM QUOTATION_LINE WHERE num IN", made.lines);
     await del("DELETE FROM CARD_USED WHERE num IN", made.cards);

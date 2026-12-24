@@ -88,6 +88,14 @@ remove "스케줄러" gcloud scheduler jobs describe "$JOB" --location="$REGION"
 PAUSED=0
 running_now
 remove "동기화 작업" gcloud run jobs describe "$JOB" --region="$REGION" -- gcloud run jobs delete "$JOB" --region="$REGION" --quiet
+# 가져오기 작업을 보는 경보(deploy/alerts 에서 작업 이름 빈칸을 쓰는 것)도 지운다. 「멈춤」 경보는 작업이 없으면 늘 울린다
+for f in "$(dirname "$0")"/alerts/*.json; do
+  grep -q "__JOB__" "$f" || continue
+  title="$(jq -r .displayName "$f")"
+  for p in $(gcloud monitoring policies list --filter="displayName=\"$title\"" --format='value(name)'); do
+    gcloud monitoring policies delete "$p" --quiet >/dev/null && echo "  경보 지움: $title" || { echo "  경보를 지우지 못함: $title"; FAIL=1; }
+  done
+done
 
 echo "■ 2/3 받는 곳·업로드 토큰·계정 삭제(EC2에 남은 토큰은 이 순간부터 쓸모없음)"
 remove "받는 곳" gcloud run services describe "$UPLOAD_SVC" --region="$REGION" -- gcloud run services delete "$UPLOAD_SVC" --region="$REGION" --quiet
@@ -105,4 +113,4 @@ echo "■ 3/3 옛 EC2 브라우저 터미널에 아래 한 줄을 붙여 넣어 
 echo "-----"
 echo "sudo rm -rf /etc/cron.d/plant8-intranet-sync /usr/local/sbin/plant8-intranet-sync /etc/plant8-intranet-sync /var/lib/plant8-intranet-sync && echo 삭제완료"
 echo "-----"
-echo "버킷의 예전 인트라넷 덤프(sync/·keep/·migrate/·state/)는 0단계에서 지웠습니다. 0단계와 2단계 사이에 예전 서버가 하나 더 올렸으면 sync/ 보관 규칙이 이틀 뒤 지웁니다. 구버전 자료 파일(cafe24/)은 남깁니다."
+echo "버킷의 예전 인트라넷 덤프($(jq -r '[.folders[] | select(.close) | .prefix] | join("·")' "$(dirname "$0")/bucket-folders.json"))는 0단계에서 지웠습니다. 0단계와 2단계 사이에 예전 서버가 하나 더 올렸으면 sync/ 보관 규칙이 이틀 뒤 지웁니다. 구버전 자료 파일(cafe24/)은 남깁니다."

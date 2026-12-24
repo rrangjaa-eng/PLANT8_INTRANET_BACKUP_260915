@@ -40,6 +40,9 @@ import { DumpRejected, safeDump } from "./dumpGuard";
 import { errorSummary, logError, logWarn } from "../src/lib/log";
 import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import { dropCutoverConstraints, ensureCutoverConstraints } from "../src/lib/constraints";
+import { restoreHeld } from "../src/lib/restoreHold";
+import bucketFolders from "../deploy/bucket-folders.json";
+import { deployLag, type Compare } from "../src/lib/deployLag";
 
 const env = (k: string) => {
   const v = process.env[k];
@@ -169,8 +172,10 @@ const norm = (s: string) => s.replace(/\r/g, "").trim();
  * 버킷의 예전 인트라넷 덤프 목록. 덤프는 지문 파일 이름 sync/<시각>.fp.txt 로 가리키고(→ src/lib/syncDump.ts),
  * 실제 파일은 sync/ 또는 keep/ 에 있다.
  *   sync/: 예전 서버가 바뀐 것이 있을 때만 올린다. 버킷이 이틀 뒤 지운다.
- *   keep/: 마지막으로 반영한 덤프 한 벌을 이 작업이 복사해 둔다(지우는 규칙 없음). 예전 인트라넷이 이틀 넘게 바뀌지 않아
- *          sync/ 가 비어도 견줄 기준을 다시 만들고, 예약한 그 자료로 전환할 수 있게(예전 서버는 바꾸지 않는다, 12-17 결정).
+ *   keep/: 반영한 덤프를 이 작업이 복사해 둔다. 가장 새 것 하나는 늘, 나머지는 최근 PITR_DAYS+1일 것만 남긴다(keepToDelete).
+ *          예전 인트라넷이 이틀 넘게 바뀌지 않아 sync/ 가 비어도 견줄 기준을 다시 만들고, 예약한 그 자료로 전환할 수 있게(예전 서버는 바꾸지 않는다, 12-17 결정).
+ *          운영 DB 를 며칠 전 시각으로 되살리면(deploy/restore-db.sh) 그 DB 에 적힌 「반영한 자료」가 그때 것으로 돌아가므로,
+ *          그 덤프도 남아 있어야 견줄 기준을 그 자료로 다시 만든다(그러지 않으면 되살린 뒤 첫 회차가 기준 없음으로 멈춘다).
  * sql.gz 와 fp.txt 가 둘 다 있는 것만 덤프로 본다. 같은 덤프가 두 곳에 있으면 sync/ 것을 쓴다.
  */
 const KEEP = "keep/";
@@ -194,22 +199,66 @@ async function dumpFingerprint(bucket: string, d: Dumps, ref: string): Promise<s
   const f = d.all.get(ref);
   return f ? norm((await readObject(bucket, f.fp)) || "") : "";
 }
-/** 반영한 덤프를 keep/ 에 한 벌만 남긴다(이미 있으면 그대로). 다른 keep/ 파일은 지운다 */
+/** 덤프 이름의 시각(20261125T094029Z)을 Date 로. 모양이 다르면 null */
+function stampDate(stamp: string): Date | null {
+  const m = stamp.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
+  return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])) : null;
+}
+/**
+ * keep/ 에서 지울 파일. 지금 반영한 덤프(keepStamp)와 (keepDays)일 안의 덤프는 남기고, 그보다 오래된 것 가운데 가장 새 것 하나도 남긴다:
+ * 예전 서버는 바뀐 것이 있을 때만 올리므로(주말·연휴) 덤프 시각이 오래돼도 그 기간 첫머리까지 반영된 채였을 수 있다.
+ * 남기는 기준은 「그 덤프가 반영된 채였던 때」이고, 기간 첫머리에 반영돼 있던 것은 기간 앞의 가장 새 덤프다.
+ * keepDays 는 DB 를 되살릴 수 있는 날수(PITR_DAYS)+1: 그 안의 어느 시각으로 되살려도 그때 반영한 덤프가 남아 있다.
+ * 이름 모양이 다른 파일은 지우지 않는다(누가 왜 둔 것인지 모르는 파일을 이 작업이 지우지 않게)
+ */
+export function keepToDelete(keepNames: string[], keepStamp: string, now: Date, keepDays: number): string[] {
+  const cut = now.getTime() - keepDays * 86400_000;
+  const stampOf = (n: string) => n.match(/^keep\/(\d{8}T\d{6}Z)\.(?:sql\.gz|fp\.txt)$/)?.[1] ?? null;
+  const old = (s: string) => { const t = stampDate(s); return !!t && t.getTime() < cut; };
+  // 기간 앞의 덤프 가운데 가장 새 것(이름이 시각이라 글자 순서가 시각 순서)
+  const edge = keepNames.map(stampOf).filter((s): s is string => !!s && old(s)).sort().at(-1);
+  return keepNames.filter((n) => {
+    const s = stampOf(n);
+    return !!s && s !== keepStamp && s !== edge && old(s);
+  });
+}
+/** keep/ 를 남기는 날수: DB 를 되살릴 수 있는 날수(deploy/config.env PITR_DAYS) + 1. 값이 없으면 멈춘다(짐작한 날수로 지우지 않게) */
+function keepDays(): number {
+  const n = Number(env("PITR_DAYS"));
+  if (!Number.isInteger(n) || n < 1) throw new Error(`환경 변수 PITR_DAYS(${process.env.PITR_DAYS})가 1 이상의 정수가 아닙니다`);
+  return n + 1;
+}
+const stampOfRef = (ref: string) => ref.replace(/^sync\/|\.fp\.txt$/g, "");
+/** 반영한 덤프를 keep/ 에 복사해 둔다(이미 있으면 그대로) */
 async function keepDump(bucket: string, d: Dumps, ref: string) {
   const f = d.all.get(ref);
   if (!f) return;
-  const stamp = ref.replace(/^sync\/|\.fp\.txt$/g, "");
+  const stamp = stampOfRef(ref);
   const want = [`${KEEP}${stamp}.sql.gz`, `${KEEP}${stamp}.fp.txt`];
   if (!want.every((n) => d.keepNames.includes(n))) {
     await copyObject(bucket, f.dump, want[0]);
     await copyObject(bucket, f.fp, want[1]); // 지문을 나중에 복사한다: 지문이 있으면 덤프도 다 복사된 것
   }
-  for (const n of d.keepNames) if (!want.includes(n)) await deleteObject(bucket, n);
 }
+/** 오래된 keep/ 파일을 지운다(keepToDelete) */
+async function pruneKeep(bucket: string, d: Dumps, ref: string) {
+  for (const n of keepToDelete(d.keepNames, stampOfRef(ref), new Date(), keepDays())) await deleteObject(bucket, n);
+}
+/**
+ * 「이 덤프까지 반영함」을 적는다. 적는 곳은 운영 DB(app_sync_state.imported_ref) 한 곳이다.
+ * 버킷에 따로 적으면 DB 를 되살렸을 때 두 기록이 어긋나(DB 는 그때 자료, 버킷은 지금 자료) 되살린 뒤 들어온 변경을 건너뛴다.
+ * DB 에 적으면 되살린 DB 가 자기가 어디까지 반영했는지를 함께 가지고 돌아온다
+ */
 async function recordImported(bucket: string, d: Dumps, ref: string) {
+  keepDays(); // 날수 설정이 없으면 반영 기록 전에 멈춘다(기록만 하고 지우기에서 멈추면 설정 빠짐을 늦게 안다)
   await keepDump(bucket, d, ref);
-  await writeObject(bucket, "state/last-imported.txt", ref);
-  await writeObject(bucket, "state/last-ok.txt", `${ref}\n${new Date().toISOString()}`);
+  // 반영 기록을 먼저 적고 오래된 것을 지운다: 지우기가 실패해도 이미 반영한 것을 다음 회차가 다시 합치지 않게
+  await noteSyncState(ref, null);
+  await pruneKeep(bucket, d, ref);
+}
+/** 운영 DB 에 적힌 마지막 반영 덤프(없으면 "") */
+async function importedRef(): Promise<string> {
+  return norm((await getSyncState())?.imported_ref || "");
 }
 
 const kst = (d: Date) => nowKst(d);
@@ -532,7 +581,7 @@ export async function cutoverBody(
   // 전환 때만 한다(가져오기 중엔 옛 승인을 막게 된다). 팀 이름은 설정의 팀 목록 글자로 맞춘다
   const nv = await normalizeLegacyValues(pool(), allSubteamsOf(await getSettings()));
   log(`옛 값 정리: 승인·PO 칸 ${nv.yn}칸, 페이먼트 상태 ${nv.payStatus}건, 법카 구분 ${nv.cardKind}건, 줄 상태 ${nv.lineStatus}줄, 공통 칸 ${nv.common}건, ` +
-    `팀 ${nv.team}칸, 결재 역할 ${nv.leader}명, 국 ${nv.dept}칸, 아이디 ${nv.id}칸, 줄 번호 ${nv.quoNum}건`);
+    `팀 ${nv.team}칸, 결재 역할 ${nv.leader}명, 국 ${nv.dept}칸, 아이디 ${nv.id}칸, 줄 번호 ${nv.quoNum}건, 합계만 있던 계산서 ${nv.invoice}건`);
   // 사용 중지한 비용 분류 표시는 남기되, 전환으로 없어진 분류(새 인트라넷에서 시험으로 만든 것)의 표시는 치운다
   const [gone] = await pool().query(cateOffOrphanSql(a.database));
   log(`없어진 비용 분류의 사용 중지 표시 치움: ${(gone as { affectedRows: number }).affectedRows}건`);
@@ -594,6 +643,11 @@ async function main() {
     return log("앞선 회차가 아직 진행 중이라 이번 회차는 건너뜁니다");
   }
   try {
+    // DB 를 되살리는 중이면(deploy/restore-db.sh 가 표시 DB 를 만든다) 운영 DB 에 쓰는 일(가져오기·업체 계좌 나눔)을 아무것도 하지 않는다.
+    // 되살리는 중인 DB 에 쓰거나 지우려는 DB 를 붙잡지 않게. 스크립트가 15분 실행도 멈추지만, 손으로 돌린 회차도 여기서 멈춘다
+    if (await restoreHeld(database)) return log("DB를 되살리는 중이라 이번 회차는 아무것도 하지 않습니다");
+    // 배포 뒤처짐 확인은 가져오기 성공·실패와 상관없이 먼저 한다(가져오기가 계속 실패하는 까닭이 옛 버전일 수도 있다)
+    await checkDeployLag().catch((e) => log(`배포 뒤처짐 확인 중 오류: ${e instanceof Error ? e.message : e}`));
     await work(project, bucket, instance, database);
     // 가져온 업체 계좌(예전 한 칸)를 은행·계좌번호·예금주로 나눠 적는 곳은 여기 한 곳이다(화면은 읽기만 한다, accounts.ts 머리말).
     // 바꾼 것만 다루므로 가져올 것이 없던 회차에도 돌려 둔다(전환 뒤 첫 회차 포함)
@@ -602,6 +656,29 @@ async function main() {
   } finally {
     await lock.end().catch(() => {});
   }
+}
+
+/**
+ * 운영 버전이 main 보다 뒤처졌는지 한 시간에 한 번 본다(src/lib/deployLag.ts). 매시 첫 회차(5분)에만 묻는다.
+ * GitHub 에 닿지 못하거나 한도에 걸리면(403·429·5xx) 기록만 남긴다(경고하면 GitHub 사정으로 경보가 잦아진다).
+ * 404 는 저장소 이름(deploy/config.env CODE_REPO)이나 운영 커밋이 GitHub 에 없는 것이라 설정을 고쳐야 해 경고한다
+ */
+export async function checkDeployLag(now = new Date(), get: typeof fetch = fetch) {
+  if (now.getUTCMinutes() >= 15) return;
+  const repo = process.env.CODE_REPO;
+  const commit = process.env.APP_COMMIT;
+  if (!repo || !commit || commit === "unknown") return log("운영 커밋(APP_COMMIT)·저장소(CODE_REPO)를 몰라 배포 뒤처짐을 보지 않았습니다");
+  const url = `${process.env.GITHUB_API_BASE || "https://api.github.com"}/repos/${repo}/compare/${commit}...main`;
+  let r: Response;
+  try {
+    r = await get(url, { headers: { Accept: "application/vnd.github+json", "User-Agent": "intranet-sync" }, signal: AbortSignal.timeout(15_000) });
+  } catch (e) {
+    return log(`배포 뒤처짐을 보지 못했습니다(GitHub 접속 실패: ${e instanceof Error ? e.message : e})`);
+  }
+  if (r.status === 404) return warn(`배포 뒤처짐을 볼 수 없습니다: GitHub 에 저장소(${repo}) 또는 운영 커밋(${commit.slice(0, 7)})이 없습니다. deploy/config.env CODE_REPO 를 확인하세요`);
+  if (!r.ok) return log(`배포 뒤처짐을 보지 못했습니다(GitHub 답 ${r.status})`);
+  const lag = deployLag((await r.json()) as Compare, commit, now);
+  if (lag) warn(lag);
 }
 
 async function work(project: string, bucket: string, instance: string, database: string) {
@@ -627,7 +704,7 @@ async function work(project: string, bucket: string, instance: string, database:
   const halfway = stopped || (cut?.status === "requested" && cut.from_broken === 1);
   const d = await listDumps(bucket);
   const latest = d.latest;
-  const last = norm((await readObject(bucket, "state/last-imported.txt")) || "");
+  const last = await importedRef();
   // 화면이 보여 줄 「지금 반영된 예전 인트라넷 자료」와 반영 전인 더 새 자료. 전환이 멈춘 동안에도 적는다:
   // 멈춘 전환은 이 최신 자료로 다시 예약하므로 화면이 지금 버킷의 최신 자료를 알아야 한다
   if (!forced) await noteSyncState(last || null, latest && (!last || latest > last) ? latest : null);
@@ -782,7 +859,6 @@ async function work(project: string, bucket: string, instance: string, database:
   }
   // 반영과 기준 올리기가 모두 끝난 뒤에만 "반영함"으로 적는다 (중간에 실패하면 다음 회차가 다시 한다)
   await recordImported(bucket, d, ref);
-  await noteSyncState(ref, null);
   // 덤프 이름의 시각(UTC, 20261125T094029Z)을 한국 시간으로 바꿔 알린다
   log(`${dumpWhen(ref)} 시점 예전 인트라넷까지 반영했습니다 [${ref.replace(/^sync\/|\.fp\.txt$/g, "")}]`);
   await noteSyncCheck(`${dumpWhen(ref)} 자료까지 반영함${cafe24Note(c24)}`);
@@ -798,7 +874,7 @@ async function watchAfterCutover(project: string, bucket: string, instance: stri
   if (cut.closed_at) return log("전환 뒤 한 달 정리를 마쳐 아무것도 하지 않습니다");
   const names = syncDbs(database);
   const d = await listDumps(bucket);
-  const base = cut.dump_ref || norm((await readObject(bucket, "state/last-imported.txt")) || "");
+  const base = cut.dump_ref || (await importedRef());
   if (!base) throw new Error("전환에 쓴 예전 인트라넷 자료를 알 수 없어 전환 뒤 감시를 하지 못했습니다");
   const newest = d.latest && d.latest > base ? d.latest : null;
   await noteSyncState(base, newest);
@@ -833,7 +909,8 @@ async function watchAfterCutover(project: string, bucket: string, instance: stri
  * 전환 직후 사진·전환에 쓴 자료·예전 쪽 새 자료 DB와 예전 비밀번호 지문(app_cutover_pass)을 지우고, 버킷의 예전 인트라넷 덤프(평문 비밀번호가 들어 있다)를 모두 지운다.
  * 전환한 지 30일이 안 됐거나 확인하지 않은 예전 쪽 입력 경고가 있으면 멈춘다(CLOSE_FORCE=1 이면 그래도 한다: 스크립트가 사람에게 한 번 더 묻고 준다).
  */
-const CLOSE_PREFIXES = ["sync/", "keep/", "state/", "migrate/"];
+/** 한 달 뒤 정리가 지우는 버킷 폴더. 폴더 목록·보관 규칙 한 곳(deploy/bucket-folders.json)의 close 표시를 따른다 */
+const CLOSE_PREFIXES = bucketFolders.folders.filter((f) => f.close).map((f) => f.prefix);
 async function closeAfterCutover(bucket: string, database: string, cut: Cutover | null) {
   if (cut?.status !== "done") throw new Error("전환이 끝나지 않아 정리하지 않았습니다(정리는 전환 한 달 뒤에 합니다)");
   const force = process.env.CLOSE_FORCE === "1";

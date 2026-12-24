@@ -9,6 +9,7 @@
  *   바뀜   = 프로젝트·견적 줄·지급요청·법인카드·직원·업체·클라이언트·비용 분류는 예전 인트라넷의 마지막 자료로
  *            (그 뒤 새 인트라넷에서 지웠던 예전 프로젝트를 다시 지우고, 2027년 번호부터 겹치거나 없는 번호에 새 번호를 붙인다)
  */
+import { HOLD_EXISTS_SQL, RESTORE_HOLD_MSG } from "./restoreHold";
 import { exec, one, rows, type Db, pool, nowKst } from "./db";
 import { nativeSql } from "./origin";
 import { KEEP_OLD_ON_CUTOVER, PAYMENT_TABLES } from "./paymentTables";
@@ -149,7 +150,10 @@ export async function requestCutover(by: { neo_id: string; neo_name?: string | n
  * 막을 까닭이 없으면 null. DB가 흔들려 상태를 모르면 오류를 올린다(저장을 받지 않는다).
  */
 export async function savesBlocked(): Promise<string | null> {
-  const st = (await one<{ status: string }>("SELECT status FROM app_cutover WHERE id = 1"))?.status;
+  // 전환 상태와 DB 되살리기 표시(src/lib/restoreHold.ts)를 한 번에 묻는다(저장마다 도는 검사라 왕복 한 번)
+  const r = await one<{ status: string | null; held: number }>(`SELECT (SELECT status FROM app_cutover WHERE id = 1) status, ${HOLD_EXISTS_SQL} held`);
+  if (Number(r?.held) === 1) return RESTORE_HOLD_MSG;
+  const st = r?.status;
   if (st === "running") return "지금 예전 인트라넷 자료로 바꾸는 전환이 진행 중이라 저장할 수 없습니다. 전환이 끝난 뒤 다시 저장해 주세요.";
   if (st === "broken") return "전환이 중간에 멈춰 자료가 일부만 바뀌었을 수 있어 저장할 수 없습니다. 관리팀이 시스템 설정 > 자료 가져오기·전환에서 다시 예약해 끝내야 합니다.";
   if (st === "requested") return "전환이 예약되어 있어 저장할 수 없습니다. 지금 저장하면 전환 때 사라집니다. 전환이 끝난 뒤 다시 저장해 주세요.";
