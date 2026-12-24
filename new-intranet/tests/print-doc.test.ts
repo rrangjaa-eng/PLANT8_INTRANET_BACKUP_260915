@@ -46,3 +46,29 @@ describe("대조표 가로 인쇄", () => {
     expect(m?.[1]).toMatch(/col\.c-n \{ width: /);
   });
 });
+
+/** @media print 블록들의 본문만 이어 붙인다(인쇄 문서 규칙이 여러 블록에 흩어져 있다) */
+const printCss = [...css.matchAll(/@media print \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
+
+describe("페이먼트 인쇄본의 균형", () => {
+  it("목록 인쇄용 표 폭 규칙이 인쇄 문서에 닿지 않는다(결재란이 종이 폭으로 늘어나 제목을 밀어냈다)", () => {
+    const rule = /\.report table:not\(([^)]*)\) \{[^}]*width:/.exec(printCss);
+    expect(rule?.[1]).toContain(".print-doc *");
+  });
+  it("제목과 결재란이 한 줄에 놓이고 제목은 꺾이지 않는다", () => {
+    expect(printCss).toMatch(/\.pd-title h1 \{[^}]*white-space: nowrap/);
+    expect(printCss).toMatch(/table\.pd-sign \{[^}]*width: \d+pt/);
+  });
+  it("줄 명세의 합계 줄은 마지막 쪽에 한 번만 찍힌다", () => {
+    expect(printCss).toMatch(/\.pd-lines tfoot \{ display: table-row-group; \}/);
+  });
+});
+
+describe("입력 양식이 위아래 표와 같은 폭을 쓴다", () => {
+  it("4칸 격자를 품은 양식은 한 칸짜리 바깥 격자이고, 4칸 격자에 폭 상한이 없다", () => {
+    expect(css).toMatch(/\.form-grid:has\(> fieldset\.fields\) \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+    const fields = /\.form-grid fieldset\.fields \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(fields).toContain("repeat(4, minmax(0, 1fr))");
+    expect(fields).not.toMatch(/max-width/);
+  });
+});
