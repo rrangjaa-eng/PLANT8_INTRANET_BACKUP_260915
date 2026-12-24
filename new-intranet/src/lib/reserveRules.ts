@@ -67,6 +67,15 @@ export function checkUse(u: { kind: string; amount: number; proNum: number | nul
   return "";
 }
 
+/** 쓴 기록을 지울 때: 남은 기록만으로 남은 돈이 0 밑이면 안 된다(늘려 준 조정을 지우는 경우). 문제가 없으면 "" */
+export function checkUseRemoval(amount: number, rest: readonly ReserveUse[]): string {
+  const left = reserveLeft(amount, rest);
+  return left < 0 ? `이 기록을 지우면 남은 돈이 ${left.toLocaleString("ko-KR")}원이 됩니다. 다른 쓴 기록을 먼저 고쳐 주세요.` : "";
+}
+
+/** 계산서의 마지막 봉투는 따로 지우지 않는다 */
+export const LAST_RESERVE = "계산서의 마지막 봉투라 따로 지울 수 없습니다. 잘못 등록한 계산서면 계산서 화면에서 계산서를 지워 주세요.";
+
 /** 봉투 금액을 고칠 때: 이미 쓴 돈(예정 포함)보다 작게 줄일 수 없다. 문제가 없으면 "" */
 export function checkAmountEdit(next: number, uses: readonly ReserveUse[]): string {
   const out = uses.reduce((s, u) => s + n(u.amount), 0);
@@ -102,6 +111,9 @@ export const PROJECT_NATIVE_WAIT =
  * 리저브 장부에서 프로젝트를 가리키는 칸(나온 행사 · 사용한 행사 · 옮겨 적은 예전 리저브 계산서). 이 목록 한 곳을
  * 프로젝트 지우기 막기(repo/projects.childCounts·목록), SQL 판(rules.projectChildBlockSql), 15분 가져오기·전환 정리(syncMerge)가 같이 쓴다.
  */
+/** 리저브 장부가 클라이언트(fone_client.num)를 가리키는 칸. 화면 삭제·15분 가져오기 삭제·전환 뒤 제약이 이 목록 하나를 본다 */
+export const RESERVE_CLIENT_REFS = [{ table: "app_reserve_bill", col: "client_num" }] as const;
+
 export const RESERVE_PROJECT_REFS = [
   { table: "app_reserve", col: "from_pro_num" },
   { table: "app_reserve_use", col: "pro_num" },

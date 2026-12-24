@@ -47,6 +47,9 @@ describe("전환 뒤 중복·연결 장치 (로컬 DB 본뜬 시험용 DB)", () 
     await run("INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at) VALUES (10, '은행', '1', '예', '', 1, '', NOW()), (99, '은행', '2', '예', '', 1, '', NOW())");
     await run("INSERT INTO QUOTATION_PAYMENT (num, pro_num, quo_num) VALUES (1, 5, '100,101')");
     await run("INSERT INTO QUOTATION_LINE (num, pro_num) VALUES (100, 5)");
+    // 리저브 장부: 행사 칸이 비어 있는(NULL) 기록은 「가리키는 곳이 없어진 기록」이 아니다
+    await run("INSERT INTO app_reserve_bill (id, client_num, issue_date, total, moved_from, created_at, updated_at) SELECT 1, MIN(num), '2026-12-24', 100, NULL, NOW(), NOW() FROM fone_client");
+    await run("INSERT INTO app_reserve (bill_id, amount, from_pro_num, created_at, updated_at) VALUES (1, 100, NULL, NOW(), NOW())");
     // 101번 줄은 지워졌다: 연결 표엔 옛 칸 그대로 잇는다(빼면 합계가 남은 줄만으로 보인다)
     expect(await rebuildPaymentLines(c)).toBe(1);
     expect(await all("SELECT line_num FROM app_payment_line WHERE pay_num = 1 ORDER BY pos")).toEqual([{ line_num: 100 }, { line_num: 101 }]);
@@ -57,6 +60,9 @@ describe("전환 뒤 중복·연결 장치 (로컬 DB 본뜬 시험용 DB)", () 
     expect(r.added).not.toContain("fone_member.uq_member_id");
     expect(r.added).not.toContain("app_payment_line.fk_payment_line_line_num");
     expect(r.added).toContain("fone_client.uq_client_code");
+    expect(r.added).toContain("app_reserve.fk_reserve_from_pro_num");
+    expect(r.added).toContain("app_reserve_bill.fk_reserve_bill_moved_from");
+    expect(r.added).toContain("app_reserve_bill.fk_reserve_bill_client_num");
     expect(r.cleaned.join()).toContain("업체에 나눠 둔 계좌 1건");
     expect(await all("SELECT line_num FROM app_payment_line WHERE pay_num = 1 ORDER BY pos")).toEqual([{ line_num: 100 }, { line_num: 101 }]); // 치우지 않는다
     expect(await missingCutoverConstraints(c!)).toEqual(["fone_member.uq_member_id", "app_payment_line.fk_payment_line_line_num"]);

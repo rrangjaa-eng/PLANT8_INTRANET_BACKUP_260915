@@ -6,8 +6,8 @@ import { getSettings } from "@/lib/settings";
 import { idOf, sp } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
 import { showDate, showStamp } from "@/lib/dates";
-import { statusOf, USE_KINDS } from "@/lib/reserveRules";
-import { getReserve, listUses, projectChoices } from "@/lib/repo/reserve";
+import { LAST_RESERVE, statusOf, USE_KINDS } from "@/lib/reserveRules";
+import { getReserve, listReserves, listUses, projectChoices, reserveVer } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ActionForm } from "@/components/ActionForm";
@@ -32,7 +32,7 @@ export default async function ReservePage({ params, searchParams }: { params: Pr
   const q = sp(await searchParams);
   const r = id ? await getReserve(id) : undefined;
   if (!r) notFound();
-  const [uses, projects] = await Promise.all([listUses({ reserve: id }), admin ? projectChoices() : Promise.resolve([])]);
+  const [uses, projects, siblings] = await Promise.all([listUses({ reserve: id }), admin ? projectChoices() : Promise.resolve([]), listReserves({ bill: r.bill_id })]);
   const back = `/reserve/${id}`;
   return (
     <>
@@ -116,6 +116,7 @@ export default async function ReservePage({ params, searchParams }: { params: Pr
             <h2>봉투 고치기</h2>
             <ActionForm action={saveReserve} className="form-grid">
               <input type="hidden" name="id" value={id} />
+              <input type="hidden" name="_ver" value={reserveVer(r)} />
               <input type="hidden" name="bill_id" value={r.bill_id} />
               <input type="hidden" name="back" value={back} />
               <fieldset className="fields">
@@ -128,12 +129,14 @@ export default async function ReservePage({ params, searchParams }: { params: Pr
               </fieldset>
               <div className="actions"><button className="btn primary" type="submit">저장</button></div>
             </ActionForm>
-            {r.use_n === 0 && (
-              <ActionForm action={removeReserve} className="actions">
-                <input type="hidden" name="id" value={id} />
-                <DelButton label message="이 봉투를 삭제하시겠습니까?" what="리저브 봉투" />
-              </ActionForm>
-            )}
+            {r.use_n === 0 && (siblings.length > 1
+              ? (
+                <ActionForm action={removeReserve} className="actions">
+                  <input type="hidden" name="id" value={id} />
+                  <DelButton label message="이 봉투를 삭제하시겠습니까?" what="리저브 봉투" />
+                </ActionForm>
+              )
+              : <p className="muted">{LAST_RESERVE}</p>)}
           </div>
         </>
       )}

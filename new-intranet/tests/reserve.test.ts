@@ -13,12 +13,13 @@ import { NATIVE_ID_START } from "@/lib/paymentTables";
 import { childCounts } from "@/lib/repo/projects";
 import { projectChildBlockSql } from "@/lib/rules";
 import {
-  checkAmountEdit, checkSplit, RESERVE_PROJECT_REFS, checkUse, closeBlock, clientKeptOnCutover, plannedOf, RESERVE_CLOSED, reserveLeft, reserveStatus,
+  checkAmountEdit, checkSplit, checkUseRemoval, LAST_RESERVE, RESERVE_PROJECT_REFS, checkUse, closeBlock, clientKeptOnCutover, plannedOf, RESERVE_CLOSED, reserveLeft, reserveStatus,
 } from "@/lib/reserveRules";
 import {
-  addReserve, addUse, clientSums, deleteBill, deleteReserve, deleteUse, getReserve, insertBill, ledgerTotals, listReserves, projectSums,
-  reserveBillsOfClient, setUseState, updateReserve,
+  addReserve, addUse, billVer, clientSums, deleteBill, deleteReserve, deleteUse, getBill, getReserve, insertBill, ledgerTotals, listReserves, projectSums,
+  reserveBillsOfClient, reserveVer, setUseState, updateBill, updateReserve,
 } from "@/lib/repo/reserve";
+import { STALE_SAVE } from "@/lib/ver";
 
 describe("리저브 규칙 (DB 없음)", () => {
   const uses = [
@@ -56,6 +57,11 @@ describe("리저브 규칙 (DB 없음)", () => {
     expect(checkAmountEdit(4_000_000, uses)).toBe("");
     expect(checkAmountEdit(3_400_000, uses)).toContain("이미 쓴 돈");
     expect(checkAmountEdit(0, [])).toContain("0보다");
+  });
+  it("쓴 기록 지우기: 늘려 준 조정(마이너스)을 지워 남은 돈이 0 밑이 되면 막는다", () => {
+    // 봉투 1,000,000 · 조정 −500,000 · 사용 1,400,000 에서 조정을 지우면 남은 돈 −400,000
+    expect(checkUseRemoval(1_000_000, [{ kind: "사용", amount: 1_400_000, state: "확정" }])).toContain("-400,000원");
+    expect(checkUseRemoval(1_000_000, [{ kind: "사용", amount: 900_000, state: "확정" }])).toBe("");
   });
   it("메뉴 닫기: 남은 돈도 사용 예정도 없을 때만 닫힌다", () => {
     expect(closeBlock({ left: 0, leftCount: 0, planned: 0, plannedCount: 0 })).toBe("");
@@ -171,7 +177,12 @@ describe("리저브 장부 (로컬 DB)", () => {
     const big = (await listReserves({ bill: id })).find((r) => r.po_no === "PO-1")!;
     await expect(deleteReserve(big.id, noop)).rejects.toThrow("쓴 기록");
     await expect(deleteBill(id, noop)).rejects.toThrow("쓴 기록");
-    await expect(updateReserve(big.id, { po_no: "PO-1", amount: 2_000_000, from_pro_num: proA, memo: "" }, noop)).rejects.toThrow("이미 쓴 돈");
+    await expect(updateReserve(big.id, reserveVer(big), { po_no: "PO-1", amount: 2_000_000, from_pro_num: proA, memo: "" }, noop)).rejects.toThrow("이미 쓴 돈");
+    // 화면을 연 뒤 누가 고쳤으면(지문이 다르면) 저장하지 않는다
+    await expect(updateReserve(big.id, "0000000000000000", { po_no: "PO-1", amount: big.amount, from_pro_num: proA, memo: "x" }, noop)).rejects.toThrow(STALE_SAVE);
+    const bill = (await getBill(id))!;
+    await expect(updateBill(id, "0000000000000000", { client_num: bill.client_num, issue_date: bill.issue_date, total: bill.total, memo: "x", moved_from: null }, noop)).rejects.toThrow(STALE_SAVE);
+    await updateBill(id, billVer(bill), { client_num: bill.client_num, issue_date: bill.issue_date, total: bill.total, memo: bill.memo, moved_from: bill.moved.pro_num }, noop);
     // 프로젝트·클라이언트 지우기 막기에 쓰는 수
     expect((await childCounts(proA)).reserve).toBeGreaterThanOrEqual(1);
     expect((await childCounts(proB)).reserve).toBeGreaterThanOrEqual(1);
@@ -189,6 +200,10 @@ describe("리저브 장부 (로컬 DB)", () => {
       const list = await pool().query("SELECT id FROM app_reserve_use WHERE reserve_id = ?", [r.id]);
       for (const u of list[0] as { id: number }[]) expect(await deleteUse(u.id, noop)).not.toBeNull();
     }
+    // 계산서의 마지막 봉투는 따로 지우지 않는다(계산서째 지운다)
+    const left = await listReserves({ bill: id });
+    for (const r of left.slice(1)) expect(await deleteReserve(r.id, noop)).not.toBeNull();
+    await expect(deleteReserve(left[0].id, noop)).rejects.toThrow(LAST_RESERVE);
     expect(await deleteBill(id, noop)).toBe(true);
     expect(await listReserves({ bill: id })).toEqual([]);
   });

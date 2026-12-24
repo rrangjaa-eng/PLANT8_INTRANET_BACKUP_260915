@@ -26,7 +26,7 @@ import { awsSql, cafe24Sql, nativeSql } from "../src/lib/origin";
 import { nowKst, yearOfDateSql } from "../src/lib/dates";
 import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
-import { RESERVE_PROJECT_REFS } from "../src/lib/reserveRules";
+import { RESERVE_CLIENT_REFS, RESERVE_PROJECT_REFS } from "../src/lib/reserveRules";
 import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql, projectChildBlockSql, quoNumHasSql } from "../src/lib/rules";
 import { yesSql } from "../src/lib/flags";
 import { ENTITY_TABLES, isHiddenCol, isLegacyTable, isLocalOnlyCol, OLD_ENTITIES } from "../src/lib/legacyTables";
@@ -454,13 +454,20 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
           res.conflicts += await note("삭제안함", `${gone} AND NOT (${ledger}) AND NOT (${rowSame("l", "x")})`, "예전 인트라넷에서는 지워졌지만 새 인트라넷에서 고친 줄이라 남김", `${B} x JOIN ${L} l ON ${on("l", "x")}`);
         }
         // 프로젝트: 화면 삭제와 같은 규칙(rules.projectChildBlockSql). 새 인트라넷에 페이먼트·법카·리저브 장부 기록, 승인요청 뒤 견적 줄이 남아 있으면 지우지 않는다
-        const kids = p.table === "fone_project" && p.pk.join() === "pro_num" ? await childTables(c, live, liveTables) : {};
-        const children = projectChildBlockSql("l", kids, p.cols);
+        // 클라이언트: 화면 삭제처럼 리저브 장부 계산서가 가리키면 지우지 않는다(reserveRules.RESERVE_CLIENT_REFS)
+        const isProject = p.table === "fone_project" && p.pk.join() === "pro_num";
+        const kids = isProject ? await childTables(c, live, liveTables) : {};
+        const children = isProject ? projectChildBlockSql("l", kids, p.cols) : p.table === "fone_client" && p.pk.join() === "num" ? await clientRefSql(c, live, liveTables) : "0";
+        // 지울 후보 줄을 먼저 잠그고 나서 딸린 기록을 본다. 화면 저장(리저브 장부 등)은 고른 프로젝트·클라이언트 줄을 FOR SHARE 로 잠근 채 적으므로,
+        // 이 잠금이 그 저장이 끝나기를 기다린 뒤 다음 문장(새로 읽음, READ COMMITTED)이 방금 적힌 기록까지 보고 남긴다. 반대로 이 잠금이 먼저면 저장 쪽이 기다렸다가 「없는 행사」로 막힌다
+        if (children !== "0") await c.query(`SELECT 1 FROM ${L} l JOIN ${B} x ON ${on("l", "x")} WHERE ${gone} FOR UPDATE OF l`);
         if (children !== "0")
           res.conflicts += await note(
             "삭제안함",
             `${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND ${children}`,
-            "예전 인트라넷에서는 지워졌지만 새 인트라넷에 페이먼트·법인카드·리저브 장부 기록이나 승인요청 뒤 견적 줄이 남아 있어 남김",
+            isProject
+              ? "예전 인트라넷에서는 지워졌지만 새 인트라넷에 페이먼트·법인카드·리저브 장부 기록이나 승인요청 뒤 견적 줄이 남아 있어 남김"
+              : "예전 인트라넷에서는 지워졌지만 새 인트라넷 리저브 장부 계산서가 이 클라이언트를 가리켜 남김",
             `${B} x JOIN ${L} l ON ${on("l", "x")}`,
   );
         // 페이먼트 덩어리(PAIRED_ORDER 머리말): 덩어리의 남는 쪽을 가리키는 페이먼트·줄은 지우지 않는다(pairing 의 gone)
@@ -676,6 +683,13 @@ async function childTables(c: PoolConnection, db: string, have: Set<string>): Pr
     payment: await pick("QUOTATION_PAYMENT", "pro_num"), card: await pick("CARD_USED", "event_num"), line: await pick("QUOTATION_LINE", "pro_num"),
     reserves: await reservesOf(c, db, have),
   };
+}
+
+/** 리저브 장부가 클라이언트(l.num)를 가리키는지 (reserveRules.RESERVE_CLIENT_REFS 가운데 db 에 있는 칸만). 없으면 "0" */
+async function clientRefSql(c: PoolConnection, db: string, have: Set<string>): Promise<string> {
+  const out: string[] = [];
+  for (const r of RESERVE_CLIENT_REFS) if (have.has(r.table) && (await columnsOf(c, db, r.table)).some((x) => x.name === r.col)) out.push(`EXISTS (SELECT 1 FROM ${t(db, r.table)} z WHERE z.${q(r.col)} = l.num)`);
+  return out.length ? `(${out.join(" OR ")})` : "0";
 }
 
 /** 리저브 장부의 프로젝트 칸(reserveRules.RESERVE_PROJECT_REFS) 가운데 db 에 있는 것 */

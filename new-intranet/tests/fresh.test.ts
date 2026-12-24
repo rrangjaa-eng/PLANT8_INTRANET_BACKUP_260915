@@ -14,6 +14,7 @@ import { STALE_SAVE, verOf } from "@/lib/ver";
 import { CLIENT_VER, getClient, getPartner, insertPartner, PARTNER_VER, updateClient, updatePartner } from "@/lib/repo/masters";
 import { PROJECT_SAVE_COLS, PROJECT_VER } from "@/lib/repo/projects";
 import { CARD_VER } from "@/lib/repo/cards";
+import { BILL_VER, RESERVE_VER } from "@/lib/repo/reserve";
 import { deleteMember, getMemberByNo, insertMember, MEMBER_VER, PROFILE_VER, updateMember } from "@/lib/repo/members";
 import { getSettings, readSettingsNow, saveSettings, settingsVer } from "@/lib/settings";
 import { SECTION_KEYS } from "@/lib/settingsRules";
@@ -56,6 +57,8 @@ describe("잠그고 다시 확인 — 코드 검사", () => {
     { file: "src/lib/repo/members.ts", fn: "updateMember", table: "fone_member", ver: MEMBER_VER, derived: [] },
     // 내정보수정(에서 찾음: 이 화면만 지문·트랜잭션이 빠져 있었다)
     { file: "src/lib/repo/members.ts", fn: "saveOwnProfile", table: "fone_member", ver: PROFILE_VER, derived: [] },
+    { file: "src/lib/repo/reserve.ts", fn: "updateBill", table: "app_reserve_bill", ver: [...BILL_VER] as string[], derived: ["updated_at"] },
+    { file: "src/lib/repo/reserve.ts", fn: "updateReserve", table: "app_reserve", ver: [...RESERVE_VER] as string[], derived: ["updated_at"] },
   ];
 
   it.each(SAVES)("$fn 은 줄을 잠근 뒤 지문을 견주고(lockFresh), 저장하는 칸은 모두 지문 칸이다", ({ file, fn, table, ver, derived, ...x }) => {
@@ -89,6 +92,8 @@ describe("잠그고 다시 확인 — 코드 검사", () => {
   it("수정 화면은 모두 지문(_ver)을 보낸다", () => {
     for (const p of ["partners", "clients", "members", "settings", "profile"]) expect(read(`src/app/(app)/${p}/page.tsx`), p).toMatch(/name="_ver"/);
     expect(read("src/app/(app)/ledger/page.tsx")).toMatch(/ledgerSig\(/);
+    expect(read("src/app/(app)/reserve/bill/[id]/page.tsx")).toMatch(/name="_ver" value=\{billVer\(/);
+    expect(read("src/app/(app)/reserve/[id]/page.tsx")).toMatch(/name="_ver" value=\{reserveVer\(/);
   });
 });
 

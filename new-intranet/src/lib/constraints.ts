@@ -16,7 +16,7 @@
  */
 import type { Connection, Pool, PoolConnection } from "mysql2/promise";
 import { PAYMENT_TABLES } from "./paymentTables";
-import { RESERVE_PROJECT_REFS } from "./reserveRules";
+import { RESERVE_CLIENT_REFS, RESERVE_PROJECT_REFS } from "./reserveRules";
 
 type Queryable = Pool | PoolConnection | Connection;
 const all = async <T>(c: Queryable, sql: string, params: unknown[] = []) => ((await c.query(sql, params)) as unknown as [T[]])[0];
@@ -26,25 +26,29 @@ export type LinkRule = {
   kind: "fk"; table: string; name: string; col: string; ref: string; refCol: string; onDelete: "CASCADE" | "RESTRICT"; label: string;
   /** 가리키는 곳이 없어진 기록: clean = 지우고 건다(쓰이지 않는 기록), report = 지우지 않고 장치를 미룬 채 알린다(지우면 뜻이 바뀌는 기록) */
   orphans: "clean" | "report";
+  /** report 일 때 알림에 쓰는 말: 없어진 것의 이름(「지워진 견적 줄」)과 어떻게 고치면 걸리는지 */
+  report?: { gone: string; fix: string };
 };
 export type ConstraintRule = UniqueRule | LinkRule;
 
-const fk = (table: string, col: string, ref: string, refCol: string, onDelete: LinkRule["onDelete"], label: string, orphans: LinkRule["orphans"] = "clean"): LinkRule => ({
-  kind: "fk", table, col, ref, refCol, onDelete, label, orphans, name: `fk_${table.replace(/^app_/, "")}_${col}`.slice(0, 64),
+const fk = (table: string, col: string, ref: string, refCol: string, onDelete: LinkRule["onDelete"], label: string, orphans: LinkRule["orphans"] = "clean", report?: LinkRule["report"]): LinkRule => ({
+  kind: "fk", table, col, ref, refCol, onDelete, label, orphans, report, name: `fk_${table.replace(/^app_/, "")}_${col}`.slice(0, 64),
 });
+
+const reserveOrphan = (gone: string) => ({ gone, fix: "리저브 현황(관리팀)에서 그 기록의 클라이언트·행사를 다시 고르면 다음 회차에 걸립니다." });
 
 export const CUTOVER_CONSTRAINTS: ConstraintRule[] = [
   { kind: "unique", table: "fone_member", name: "uq_member_id", col: "neo_id", label: "직원 아이디" },
   { kind: "unique", table: "fone_client", name: "uq_client_code", col: "partner_id", label: "클라이언트 코드" },
   fk("app_partner_account", "partner_num", "fone_partners", "num", "CASCADE", "업체에 나눠 둔 계좌"),
   ...PAYMENT_TABLES.map((t) => fk(t.table, "pay_num", "QUOTATION_PAYMENT", "num", "CASCADE", t.label)),
-  fk("app_payment_line", "line_num", "QUOTATION_LINE", "num", "RESTRICT", "페이먼트에 묶인 견적 줄", "report"),
+  fk("app_payment_line", "line_num", "QUOTATION_LINE", "num", "RESTRICT", "페이먼트에 묶인 견적 줄", "report", { gone: "지워진 견적 줄", fix: "그 페이먼트의 줄을 다시 고르면 다음 회차에 걸립니다." }),
   fk("app_project_carry", "pro_num", "fone_project", "pro_num", "CASCADE", "이월 기록"),
   fk("app_ledger", "pro_num", "fone_project", "pro_num", "CASCADE", "회계 원장 대조표"),
   fk("app_card_off", "card_id", "fone_card", "num", "CASCADE", "카드 사용 중지 표시"),
   // 리저브 장부는 돈 기록이라 가리키는 클라이언트·프로젝트가 없어져도 지우지 않는다(RESTRICT · report). 화면 삭제는 repo 쪽이 먼저 막는다
-  fk("app_reserve_bill", "client_num", "fone_client", "num", "RESTRICT", "리저브 계산서의 클라이언트", "report"),
-  ...RESERVE_PROJECT_REFS.map((r) => fk(r.table, r.col, "fone_project", "pro_num", "RESTRICT", `리저브 장부의 행사(${r.table}.${r.col})`, "report")),
+  ...RESERVE_CLIENT_REFS.map((r) => fk(r.table, r.col, "fone_client", "num", "RESTRICT", "리저브 계산서의 클라이언트", "report", reserveOrphan("지워진 클라이언트"))),
+  ...RESERVE_PROJECT_REFS.map((r) => fk(r.table, r.col, "fone_project", "pro_num", "RESTRICT", `리저브 장부의 행사(${r.table}.${r.col})`, "report", reserveOrphan("지워진 프로젝트"))),
 ];
 
 async function tablesOf(c: Queryable): Promise<Set<string>> {
@@ -85,10 +89,10 @@ export async function ensureCutoverConstraints(c: Queryable): Promise<Constraint
     } else if (r.orphans === "report") {
       const lost = await all<{ v: string; n: number }>(
         c,
-        `SELECT x.\`${r.col}\` v, COUNT(*) n FROM \`${r.table}\` x LEFT JOIN \`${r.ref}\` p ON p.\`${r.refCol}\` = x.\`${r.col}\` WHERE p.\`${r.refCol}\` IS NULL GROUP BY x.\`${r.col}\` ORDER BY x.\`${r.col}\` LIMIT 20`,
+        `SELECT x.\`${r.col}\` v, COUNT(*) n FROM \`${r.table}\` x LEFT JOIN \`${r.ref}\` p ON p.\`${r.refCol}\` = x.\`${r.col}\` WHERE x.\`${r.col}\` IS NOT NULL AND p.\`${r.refCol}\` IS NULL GROUP BY x.\`${r.col}\` ORDER BY x.\`${r.col}\` LIMIT 20`,
       );
       if (lost.length) {
-        out.problems.push(`${r.label}: 지워진 견적 줄(${lost.map((d) => `${d.v}번`).join(", ")})을 가리키는 페이먼트가 있어 「묶인 줄은 못 지움」 장치를 걸지 못했습니다. 그 페이먼트의 줄을 다시 고르면 다음 회차에 걸립니다.`);
+        out.problems.push(`${r.label}: ${r.report?.gone ?? `지워진 ${r.ref}`}(${lost.map((d) => `${d.v}번`).join(", ")})을 가리키는 기록이 있어 「가리키는 곳은 못 지움」 장치를 걸지 못했습니다. ${r.report?.fix ?? ""}`.trim());
         continue;
       }
       await c.query(
@@ -96,7 +100,7 @@ export async function ensureCutoverConstraints(c: Queryable): Promise<Constraint
       );
     } else {
       const [res] = (await c.query(
-        `DELETE x FROM \`${r.table}\` x LEFT JOIN \`${r.ref}\` p ON p.\`${r.refCol}\` = x.\`${r.col}\` WHERE p.\`${r.refCol}\` IS NULL`,
+        `DELETE x FROM \`${r.table}\` x LEFT JOIN \`${r.ref}\` p ON p.\`${r.refCol}\` = x.\`${r.col}\` WHERE x.\`${r.col}\` IS NOT NULL AND p.\`${r.refCol}\` IS NULL`,
       )) as unknown as [{ affectedRows: number }];
       if (res.affectedRows) out.cleaned.push(`${r.label} ${res.affectedRows}건(가리키던 곳이 없어짐)`);
       await c.query(

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
-import { isAdminTeam } from "@/lib/roles";
+import { canSeeProject, isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { qs, sp, idOf } from "@/lib/form";
 import { won } from "@/lib/money";
@@ -115,7 +115,11 @@ async function EachTab({ client, me }: { client: number; me: Awaited<ReturnType<
 }
 
 async function ProjectTab({ me }: { me: Awaited<ReturnType<typeof requireUser>> }) {
-  const list = await projectSums();
+  // 볼 수 없는 행사(다른 팀)는 행사별 금액도 보이지 않게 한 줄로 합친다(프로젝트 목록과 같은 규칙 roles.canSeeProject)
+  const all = await projectSums();
+  const list = all.filter((p) => p.gone || canSeeProject(me, p));
+  const hidden = all.filter((p) => !p.gone && !canSeeProject(me, p));
+  const sum = (k: "from_amount" | "from_n" | "used_planned" | "used_done") => hidden.reduce((s, p) => s + p[k], 0);
   return (
     <div className="tbl-wrap">
       <table>
@@ -129,7 +133,15 @@ async function ProjectTab({ me }: { me: Awaited<ReturnType<typeof requireUser>> 
               <td className="n">{p.used_done ? won(p.used_done) : "-"}</td>
             </tr>
           ))}
-          {!list.length && <tr><td colSpan={4} className="c muted">리저브와 이어진 행사가 없습니다.</td></tr>}
+          {hidden.length > 0 && (
+            <tr>
+              <td className="muted">다른 팀 행사 {hidden.length}건</td>
+              <td className="n">{sum("from_amount") ? `${won(sum("from_amount"))} (${sum("from_n")}건)` : "-"}</td>
+              <td className="n">{sum("used_planned") ? won(sum("used_planned")) : "-"}</td>
+              <td className="n">{sum("used_done") ? won(sum("used_done")) : "-"}</td>
+            </tr>
+          )}
+          {!all.length && <tr><td colSpan={4} className="c muted">리저브와 이어진 행사가 없습니다.</td></tr>}
         </tbody>
       </table>
     </div>

@@ -57,7 +57,7 @@ export async function editBill(fd: FormData) {
     const id = num(fd, "id");
     const back = backTo(fd, `/reserve/bill/${id}`);
     const b = billOf(fd);
-    await updateBill(id, b, async (c, before) => {
+    await updateBill(id, str(fd, "_ver", 40), b, async (c, before) => {
       await audit(me, { kind: "reserve", action: "수정", num: id, title: "리저브 계산서", before: { client_num: before.client_num, issue_date: before.issue_date, total: before.total, memo: before.memo, moved_from: before.moved.pro_num }, after: b }, c);
     });
     redirect(withMsg(back, "저장했습니다."));
@@ -83,7 +83,7 @@ export async function saveReserve(fd: FormData) {
     const back = backTo(fd, id ? `/reserve/${id}` : `/reserve/bill/${billId}`);
     const r = reserveOf(fd);
     if (id) {
-      await updateReserve(id, r, async (c, before) => {
+      await updateReserve(id, str(fd, "_ver", 40), r, async (c, before) => {
         await audit(me, { kind: "reserve", action: "수정", num: id, title: `리저브 봉투 ${r.po_no}`.trim(), before: { po_no: before.po_no, amount: before.amount, from_pro_num: before.from_pro_num, memo: before.memo }, after: r }, c);
       });
       redirect(withMsg(back, "저장했습니다."));

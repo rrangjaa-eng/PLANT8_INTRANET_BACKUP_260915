@@ -8,7 +8,7 @@ import { won } from "@/lib/money";
 import { showDate } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
 import { statusOf } from "@/lib/reserveRules";
-import { clientChoices, getBill, listReserves, manualReserveLines, projectChoices } from "@/lib/repo/reserve";
+import { billVer, clientChoices, getBill, listReserves, manualReserveLines, projectChoices } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ActionForm } from "@/components/ActionForm";
@@ -92,6 +92,7 @@ export default async function ReserveBillPage({ params, searchParams }: { params
             <h2>계산서 고치기</h2>
             <ActionForm action={editBill} className="form-grid">
               <input type="hidden" name="id" value={id} />
+              <input type="hidden" name="_ver" value={billVer(b)} />
               <input type="hidden" name="back" value={back} />
               <fieldset className="fields">
                 <label className="span2">클라이언트
