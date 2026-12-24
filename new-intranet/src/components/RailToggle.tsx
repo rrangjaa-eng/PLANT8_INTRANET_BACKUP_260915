@@ -1,13 +1,14 @@
 "use client";
 import { useEffect, useRef } from "react";
+import { BREAKPOINTS, PC_MIN_QUERY } from "@/lib/breakpoints";
 
 /**
  * 이 폭보다 좁은 PC 화면(휴대폰 폭 760px 초과)에서는, 메뉴를 직접 고른 적 없는 사람에게 왼쪽 메뉴를 아이콘만 남기고 접는다.
  * 기준은 가장 넓은 표인 프로젝트 목록(17칸, 바로가기 132px·승인 칸 54px)이 펼친 메뉴(168px) 옆에 다 들어가는 가장 좁은 폭이다
  * (실측 12-24: 펼친 메뉴로 1440px 0px 넘침, 1366px 76px 넘침 → 접으면 118px가 생겨 1280~1439px 모두 0px).
  */
-export const RAIL_FOLD_BELOW = 1440;
-const FOLD_QUERY = `(min-width: 761px) and (max-width: ${RAIL_FOLD_BELOW - 1}px)`;
+export const RAIL_FOLD_BELOW = BREAKPOINTS.railFoldBelow;
+const FOLD_QUERY = `${PC_MIN_QUERY} and (max-width: ${RAIL_FOLD_BELOW - 1}px)`;
 
 /** 옛 인트라넷의 ☰ 단추: 왼쪽 메뉴를 아이콘만 남기고 접거나 다시 편다. 고른 상태는 쿠키에 남아 다음 화면에서도 그대로다. */
 export function RailToggle({ chosen }: { chosen: boolean }) {

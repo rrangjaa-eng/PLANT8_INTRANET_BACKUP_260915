@@ -27,7 +27,16 @@
   --warn-soft: #fbf0dc;
   --font: "Pretendard Variable", Pretendard, "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif;
   --mono: ui-monospace, Consolas, monospace;
+  /* 크기: 여러 규칙이 같이 맞춰야 하는 길이는 여기 한 곳(한 곳만 고치면 짝이 어긋나던 숫자) */
+  --top-h: 50px;          /* 위 파란 바 높이(틀 줄 높이·로고 줄 높이·☰ 단추 높이가 같이 따름). 휴대폰은 48px */
+  --rail-wide: 168px;     /* 펼친 왼쪽 메뉴 폭 */
+  --rail-mini: 50px;      /* 접힌 왼쪽 메뉴 폭(아이콘에 올리면 이름이 이 폭 옆에 나온다) */
+  --co-w: 150px;          /* 업체 칸 폭(화면). A4 인쇄 문서는 26mm */
+  --touch: 44px;          /* 휴대폰 손가락으로 누르는 단추·입력 칸 최소 높이 */
+  --tab-h: 56px;          /* 휴대폰 아래쪽 메뉴 높이(「전체」 목록이 그 위에 뜬다) */
 }
+/* 화면 폭 기준(760·900·1100·1280·1300·1440px)은 @media 가 변수를 못 써 숫자로 적는다.
+   값과 뜻은 src/lib/breakpoints.ts 한 곳이고, tests/breakpoints.test.ts 가 여기 숫자가 그 값과 같은지 검사한다. */
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 12px; line-height: 18px; }
@@ -36,17 +45,17 @@ a:hover { text-decoration: underline; }
 h1 { font-size: 16px; margin: 0; }
 h2 { font-size: 14px; margin: 0 0 8px; }
 
-/* 틀: 위 50px 파란 바, 왼쪽 어두운 메뉴(168px, ☰로 50px까지 접힘) */
-.shell { --rail: 168px; display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: 50px 1fr; min-height: 100vh; }
-.shell[data-rail="mini"] { --rail: 50px; }
-.topbar { grid-column: 1 / -1; display: grid; grid-template-columns: var(--rail) 1fr; height: 50px; }
-.topbar .logo { background: var(--top-logo); color: #fff; font-size: 20px; font-weight: 700; line-height: 50px; text-align: center; letter-spacing: .5px; }
+/* 틀: 위 파란 바(--top-h), 왼쪽 어두운 메뉴(--rail-wide, ☰로 --rail-mini까지 접힘) */
+.shell { --rail: var(--rail-wide); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: var(--top-h) 1fr; min-height: 100vh; }
+.shell[data-rail="mini"] { --rail: var(--rail-mini); }
+.topbar { grid-column: 1 / -1; display: grid; grid-template-columns: var(--rail) 1fr; height: var(--top-h); }
+.topbar .logo { background: var(--top-logo); color: #fff; font-size: 20px; font-weight: 700; line-height: var(--top-h); text-align: center; letter-spacing: .5px; }
 .topbar .logo:hover { text-decoration: none; }
 .topbar .logo .short { display: none; }
 .shell[data-rail="mini"] .topbar .logo .full { display: none; }
 .shell[data-rail="mini"] .topbar .logo .short { display: inline; }
 .topbar .bar { background: var(--top); color: #fff; display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 0 16px 0 0; font-size: 12px; }
-.topbar .bar .rail-toggle { margin-right: auto; height: 50px; width: 46px; padding: 0; display: grid; place-items: center; }
+.topbar .bar .rail-toggle { margin-right: auto; height: var(--top-h); width: 46px; padding: 0; display: grid; place-items: center; }
 .topbar .bar .rail-toggle:hover { background: rgba(0,0,0,.12); text-decoration: none; }
 .topbar .bar .rail-toggle svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .topbar .bar button { background: none; border: 0; color: #fff; cursor: pointer; font: inherit; padding: 4px 6px; }
@@ -66,7 +75,7 @@ h2 { font-size: 14px; margin: 0 0 8px; }
 .shell[data-rail="mini"] .nav .menu .label { display: none; }
 /* 접은 상태에서 아이콘에 올리면 옛 인트라넷처럼 이름이 옆으로 나온다 */
 .shell[data-rail="mini"] .nav .menu li:hover .label,
-.shell[data-rail="mini"] .nav .menu a:focus-visible .label { position: absolute; left: 50px; top: 0; z-index: 30; height: 100%; display: flex; align-items: center; padding: 0 14px; white-space: nowrap; background: var(--nav-on); color: #fff; border-radius: 0 3px 3px 0; box-shadow: 2px 1px 4px rgba(0,0,0,.25); }
+.shell[data-rail="mini"] .nav .menu a:focus-visible .label { position: absolute; left: var(--rail-mini); top: 0; z-index: 30; height: 100%; display: flex; align-items: center; padding: 0 14px; white-space: nowrap; background: var(--nav-on); color: #fff; border-radius: 0 3px 3px 0; box-shadow: 2px 1px 4px rgba(0,0,0,.25); }
 .nav .menu svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; flex: none; }
 .avatar { border-radius: 50%; flex: none; }
 .main { padding: 15px; min-width: 0; }
@@ -588,9 +597,9 @@ td.n.plus { color: #1e7a12; }
    화면에서는 전체 이름을 title 로 마우스를 올리면 본다(tests/print-doc 가 co 칸에 title 이 있는지 본다).
    결재 대기·페이먼트 목록(PayCells)·페이먼트 줄 표·완료보고서 화면과 인쇄가 같은 규칙을 쓴다. 휴대폰 카드는 줄을 바꿔 다 보인다 */
 @media screen and (min-width: 761px), print {
-  table th.co { width: 150px; }
-  table td.co { width: 150px; max-width: 150px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .lines-tbl .cell.co { max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  table th.co { width: var(--co-w); }
+  table td.co { width: var(--co-w); max-width: var(--co-w); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lines-tbl .cell.co { max-width: var(--co-w); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 @media print {
   /* A4 인쇄 문서는 종이 폭이 좁아 업체 칸을 26mm 로(「법인카드 1278」이 한 줄에 든다) */
@@ -608,21 +617,22 @@ td.n.plus { color: #1e7a12; }
 @media screen and (max-width: 760px) {
   /* ── 틀: 위 띠 한 줄, 왼쪽 메뉴 대신 아래쪽 메뉴 ── */
   .shell, .shell[data-rail="mini"] { display: block; }
-  .topbar { display: flex; height: 48px; position: sticky; top: 0; z-index: 40; }
-  .topbar .logo { padding: 0 14px; font-size: 17px; line-height: 48px; }
+  :root { --top-h: 48px; }
+  .topbar { display: flex; height: var(--top-h); position: sticky; top: 0; z-index: 40; }
+  .topbar .logo { padding: 0 14px; font-size: 17px; line-height: var(--top-h); }
   .topbar .bar { flex: 1; padding-right: 6px; }
-  .topbar .bar button { min-height: 44px; padding: 0 10px; font-size: 14px; }
+  .topbar .bar button { min-height: var(--touch); padding: 0 10px; font-size: 14px; }
   .nav { display: none; }
-  .main { padding: 10px 10px calc(76px + env(safe-area-inset-bottom)); }
+  .main { padding: 10px 10px calc(var(--tab-h) + 20px + env(safe-area-inset-bottom)); } /* 아래쪽 메뉴에 마지막 줄이 가리지 않게 */
   .tabbar { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: #fff; border-top: 1px solid #cfd4d8; padding-bottom: env(safe-area-inset-bottom); }
-  .tabbar a, .tabbar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 56px; margin: 0; padding: 6px 2px; border: 0; background: none; font: inherit; font-size: 11px; line-height: 14px; color: #5c5c5c; cursor: pointer; white-space: nowrap; }
+  .tabbar a, .tabbar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: var(--tab-h); margin: 0; padding: 6px 2px; border: 0; background: none; font: inherit; font-size: 11px; line-height: 14px; color: #5c5c5c; cursor: pointer; white-space: nowrap; }
   .tabbar a:hover { text-decoration: none; }
   .tabbar svg, .tab-sheet svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
   .tabbar .on { color: var(--top-logo); font-weight: 700; }
   /* 「전체」 창은 브라우저 대화창(dialog): 화면 전체를 덮는 투명한 판 위에 메뉴 목록만 아래쪽에 띄운다. 어두운 바탕은 ::backdrop */
   .tab-sheet[open] { display: block; position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; }
   .tab-sheet::backdrop { background: rgba(0,0,0,.4); }
-  .tab-sheet ul { position: absolute; left: 0; right: 0; bottom: calc(56px + env(safe-area-inset-bottom)); max-height: 70vh; overflow-y: auto; list-style: none; margin: 0; padding: 8px 0; background: #fff; border-radius: 14px 14px 0 0; box-shadow: 0 -4px 20px rgba(0,0,0,.2); }
+  .tab-sheet ul { position: absolute; left: 0; right: 0; bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); max-height: 70vh; overflow-y: auto; list-style: none; margin: 0; padding: 8px 0; background: #fff; border-radius: 14px 14px 0 0; box-shadow: 0 -4px 20px rgba(0,0,0,.2); }
   .tab-sheet a { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 18px; font-size: 15px; color: var(--fg); }
   .tab-sheet a:hover { text-decoration: none; }
   .tab-sheet li.on a { color: var(--top-logo); font-weight: 700; }
@@ -641,10 +651,10 @@ td.n.plus { color: #1e7a12; }
   .main .flash { border-radius: 8px; font-size: 14px; padding: 10px 12px; }
   .main .panel { border-radius: 10px; padding: 12px; }
   /* 입력 칸은 늘 담긴 상자 폭 안에서(설정 화면 입력 칸이 상자 밖으로 70px 나가 화면이 옆으로 밀렸다, 균형-19). 표 칸 안 입력은 표 규칙이 따로 정한다 */
-  .main :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select):not(td *), .m-page :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select) { font-size: 16px; height: 44px; padding: 6px 10px; border-radius: 6px; max-width: 100%; }
+  .main :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select):not(td *), .m-page :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select) { font-size: 16px; height: var(--touch); padding: 6px 10px; border-radius: 6px; max-width: 100%; }
   .main textarea { font-size: 16px; padding: 8px 10px; border-radius: 6px; max-width: 100%; }
   .main input:is([type=checkbox], [type=radio]):not(td *), .m-page input:is([type=checkbox], [type=radio]) { width: 20px; height: 20px; flex: none; }
-  .main .btn, .main .btn.small, .main .btn.mini { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 0; padding: 8px 14px; font-size: 15px; line-height: 20px; border-radius: 6px; white-space: normal; text-align: center; }
+  .main .btn, .main .btn.small, .main .btn.mini { display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch); min-width: 0; padding: 8px 14px; font-size: 15px; line-height: 20px; border-radius: 6px; white-space: normal; text-align: center; }
   /* 옆으로 미는 표 안의 단추는 줄 높이를 지나치게 키우지 않게 한 단계 작게 */
   :is(.tbl-wrap:not(.m-cards), .taxrules) td .btn:is(*, .small, .mini) { min-height: 36px; padding: 4px 10px; font-size: 14px; white-space: nowrap; }
   html:not([data-pop]) .m-page .btn.pop-only { display: none; }
@@ -754,7 +764,7 @@ td.n.plus { color: #1e7a12; }
   .m-cards td.m-step .sub { display: block; margin: 0; }
   .m-cards tbody tr > td.due:has(input) { grid-column: 1 / -1; }
   .m-cards td.due .due-edit { gap: 8px; }
-  .m-cards td.due input[type=date] { flex: 1; width: auto; height: 44px; font-size: 16px; padding: 6px 10px; }
+  .m-cards td.due input[type=date] { flex: 1; width: auto; height: var(--touch); font-size: 16px; padding: 6px 10px; }
   /* 바로가기 단추 4개를 한 줄에 */
   .m-cards tbody tr > td.row-actions.go { order: 2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: auto; min-width: 0; }
   .m-cards td.row-actions.go > .go-grid { display: contents; }
@@ -825,7 +835,7 @@ td.row-actions > .row-toast { display: block; margin: 0; }
 @media print { .row-toast { display: none; } }
 /* 휴대폰 폭: 아래쪽 메뉴에 가리지 않게 그 위에, 화면 폭에 맞춰 띄운다 */
 @media (max-width: 760px) {
-  .row-toast { left: 16px; right: 16px; transform: none; max-width: none; bottom: calc(68px + env(safe-area-inset-bottom)); }
+  .row-toast { left: 16px; right: 16px; transform: none; max-width: none; bottom: calc(var(--tab-h) + 12px + env(safe-area-inset-bottom)); }
   /* 페이먼트 화면 위 거르기의 업체명 칸이 화면보다 5px 넓어 쪽이 가로로 밀리던 것 */
   .lines-filter label.inline { max-width: 100%; flex-wrap: nowrap; }
   .lines-filter label.inline input { min-width: 0; flex: 1 1 auto; }

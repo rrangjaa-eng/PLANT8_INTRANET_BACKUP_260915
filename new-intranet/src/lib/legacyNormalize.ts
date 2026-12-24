@@ -13,11 +13,16 @@
  * - 국(fone_member.neo_team, fone_project.team, CARD_USED.neo_team): 팀에서 계산한 값(roles.teamOfSubteam, 결정 161). 팀이 빈 줄은 두지 않는다.
  * - 작성자·결재자 아이디 칸: 앞뒤 빈칸만 지운다(직원 표의 아이디는 로그인 열쇠라 건드리지 않는다).
  * - 페이먼트의 줄 번호(QUOTATION_PAYMENT.quo_num): 「 12, 13 ,」 → 「12,13」 (rules.parseQuoNums 와 같은 답).
- * - 계산서(fone_project.invoice_*): 줄 금액 없이 합계만 적힌 옛 자료를 「그 합계 한 줄」로 적는다(invoices.readInvoices 가 읽어 온 줄 그대로,
+ * - 계산서 줄(fone_project.invoice_money·invoice_date): 둘 다 빈 모양(NULL·''·[""]·["",""])이면 먼저 둘 다 NULL(invoices.invoiceRecord 가 쓰는 「없음」 한 모양).
+ *   그다음 줄 금액 없이 합계만 적힌 옛 자료를 「그 합계 한 줄」로 적는다(invoices.readInvoices 가 읽어 온 줄 그대로,
  *   12-17 결정 「계산서는 줄이 원본」). 합계 숫자는 그대로다. 읽을 수 없는(JSON 아닌) 값은 원문을 지우지 않게 두고 관리팀 화면에 원문이 보인다.
- * 정리 뒤에도 읽는 규칙(yes·kindOf·lineStatusOf·isCommon·roleOf·parseQuoNums)의 답은 그대로다(tests/legacy-normalize.test.ts).
+ * - 법인카드 날짜(CARD_USED.used_date·event_date): 「2026-05-01」·「2026/5/1」 → 「2026.05.01」(카드 저장이 쓰는 dates.dotOf 모양). 날짜로 못 읽는 값은 둔다.
+ * - 프로젝트 행사일(fone_project.project_date): 「2026-5-1 ~ 2026-5-3」 → 「2026.05.01-2026.05.03」, 하루면 「2026.05.01」(프로젝트 저장 projects.projectDates 모양).
+ *   시작일을 못 읽는 값은 둔다. 시작일 칸(project_edate)은 건드리지 않는다(번호·중복 판단이 그 칸을 본다).
+ * 정리 뒤에도 읽는 규칙(yes·kindOf·lineStatusOf·isCommon·roleOf·parseQuoNums·readInvoices·parseYmd·splitProjectDate)의 답은 그대로다(tests/legacy-normalize.test.ts).
  * 전환 전(가져오기 중)에는 부르지 않는다: 옛 표 값을 바꾸면 가져오기가 「새 인트라넷에서 고친 줄」로 보고 예전 인트라넷 승인을 막는다.
  * 몇 번 불러도 같은 결과다(이미 맞는 줄은 건드리지 않는다).
+ * 전환 뒤 읽을 때 맞추던 식을 걷어내는 차례는 docs/after-cutover-cleanup.md 「전환 뒤 바꿀 규칙·자료」에 있다.
  */
 import { exec, pool, rows, type Db } from "./db";
 import { yesSql } from "./flags";
@@ -25,6 +30,7 @@ import { KIND_ALIAS } from "./cardKinds";
 import { teamNameSql } from "./roleSql";
 import { COMMON, ROLE_ADMIN, ROLE_CEO, roleTeam, sameName, teamName, teamOfSubteam, TEAM_ONLY } from "./roles";
 import { LINE_STATUS, parseQuoNums } from "./rules";
+import { dotOf, parseYmd, splitProjectDate } from "./dates";
 import { invoiceEmptySql, invoiceRecord, invoiceTotalEmptySql, readInvoices, type InvoiceSource } from "./invoices";
 
 export const YN_COLUMNS = {
@@ -47,10 +53,41 @@ export const ID_COLUMNS = [
   ["CARD_USED", "writeID"],
 ] as const;
 
+/** 날짜 칸 [표, 칸] (법인카드 날짜는 dotOf 한 모양으로) */
+export const CARD_DATE_COLUMNS = [
+  ["CARD_USED", "used_date"],
+  ["CARD_USED", "event_date"],
+] as const;
+
 export type NormalizeResult = {
   yn: number; payStatus: number; cardKind: number;
-  lineStatus: number; common: number; team: number; leader: number; dept: number; id: number; quoNum: number; invoice: number;
+  lineStatus: number; common: number; team: number; leader: number; dept: number; id: number; quoNum: number;
+  invoiceEmpty: number; invoice: number; cardDate: number; projectDate: number;
 };
+
+/** 전환 작업 기록에 남기는 이름. 정리 대상을 늘리면 여기도 늘린다(빠지면 형식 검사가 멈춘다) */
+const NORMALIZE_LABELS: Record<keyof NormalizeResult, string> = {
+  yn: "승인·PO 칸", payStatus: "페이먼트 상태", cardKind: "법카 구분", lineStatus: "줄 상태", common: "공통 칸",
+  team: "팀", leader: "결재 역할", dept: "국", id: "아이디", quoNum: "줄 번호",
+  invoiceEmpty: "계산서 빈 줄", invoice: "합계만 있던 계산서", cardDate: "법카 날짜", projectDate: "행사일",
+};
+/** 「옛 값 정리: 승인·PO 칸 3, …」 한 줄 */
+export const normalizeSummary = (r: NormalizeResult) =>
+  `옛 값 정리: ${(Object.keys(NORMALIZE_LABELS) as (keyof NormalizeResult)[]).map((k) => `${NORMALIZE_LABELS[k]} ${r[k]}`).join(", ")}`;
+
+/** 날짜 글자 → dotOf 모양. 못 읽으면 그대로 */
+const dotDate = (v: string) => {
+  const d = parseYmd(v.trim());
+  return d ? dotOf(d) : v;
+};
+/** 행사일 글자 → projects.projectDates 의 project_date 모양. 시작일을 못 읽으면 그대로 */
+export function canonicalProjectDate(v: string): string {
+  const { start, end } = splitProjectDate(v);
+  const s = parseYmd(start);
+  if (!s) return v;
+  const e = parseYmd(end);
+  return e ? `${dotOf(s)}-${dotOf(e)}` : dotOf(s);
+}
 
 /** 한 칸을 Y/N 으로: 이미 정확히 'Y'·'N' 인 줄은 건드리지 않는다(BINARY: 'y' 도 고친다) */
 const ynSql = (table: string, col: string) =>
@@ -131,7 +168,14 @@ export async function normalizeLegacyValues(db: Db = pool(), teams: readonly str
 
   const quoNum = await remap("QUOTATION_PAYMENT", "quo_num", (v) => parseQuoNums(v).join(","), db);
 
-  // 합계만 있는 계산서 → 그 합계 한 줄. 줄 금액이 빈 모양(NULL·[]·[""] 등, invoiceEmptySql)이고 합계가 0 이 아닌 것만
+  // 계산서 ①: 금액·발행일 줄이 둘 다 빈 모양이면 「없음」 한 모양(NULL·NULL). 합계 칸은 두어 읽는 답이 같다
+  const invoiceEmpty = (await exec(
+    `UPDATE fone_project SET invoice_money = NULL, invoice_date = NULL
+      WHERE (invoice_money IS NOT NULL OR invoice_date IS NOT NULL) AND ${invoiceEmptySql("invoice_money")} AND ${invoiceEmptySql("invoice_date")}`,
+    [], db,
+  )).affectedRows;
+
+  // 계산서 ②: 합계만 있는 계산서 → 그 합계 한 줄. 줄 금액이 빈 모양(NULL·[]·[""] 등, invoiceEmptySql)이고 합계가 0 이 아닌 것만
   let invoice = 0;
   const totalOnly = await rows<InvoiceSource & { pro_num: number }>(
     `SELECT pro_num, invoice_money, invoice_date, invoice_price FROM fone_project
@@ -145,5 +189,9 @@ export async function normalizeLegacyValues(db: Db = pool(), teams: readonly str
       [r.invoice_money, r.invoice_date, r.invoice_price, p.pro_num], db)).affectedRows;
   }
 
-  return { yn, payStatus, cardKind, lineStatus, common, team, leader, dept, id, quoNum, invoice };
+  let cardDate = 0;
+  for (const [table, col] of CARD_DATE_COLUMNS) cardDate += await remap(table, col, dotDate, db);
+  const projectDate = await remap("fone_project", "project_date", canonicalProjectDate, db);
+
+  return { yn, payStatus, cardKind, lineStatus, common, team, leader, dept, id, quoNum, invoiceEmpty, invoice, cardDate, projectDate };
 }

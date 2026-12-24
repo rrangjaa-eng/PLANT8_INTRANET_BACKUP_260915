@@ -50,21 +50,10 @@ describe("확인함 저장", () => {
   });
 });
 
-describe("정리 차례 — 코드 검사", () => {
-  const job = read("scripts/sync-job.ts");
+// 정리 회차의 동작(겹치면 실패, 확인 안 한 경고만 막음, 비밀번호 지문·사본·버킷 덤프 지움)은
+// tests/sync-job-flow.test.ts 가 가짜 버킷·Cloud SQL 로 실제로 돌려 본다. 여기서는 셸 스크립트의 차례만 본다.
+describe("정리 스크립트 — 차례 검사", () => {
   const stop = read("deploy/stop-sync.sh");
-
-  it("정리 회차는 다른 회차와 겹치면 건너뛰지 않고 실패로 끝난다", () => {
-    const busy = job.slice(job.indexOf("if (!lock) {"), job.indexOf("return log(\"앞선 회차가 아직 진행 중"));
-    expect(busy).toContain('process.env.CLOSE_ROLLBACK === "1"');
-    expect(busy).toContain("throw new Error");
-  });
-
-  it("정리는 확인하지 않은 경고만 막고, 예전 비밀번호 지문도 지운다", () => {
-    const close = job.slice(job.indexOf("async function closeAfterCutover"));
-    expect(close).toContain("oldInputOpen(st)");
-    expect(close).toContain("await clearPasswordNotes()");
-  });
 
   it("스크립트는 자동 실행을 멈추고 돌고 있는 회차를 본 뒤 정리를 돌리고, 멈출 때는 다시 켠다", () => {
     const pause = stop.indexOf("gcloud scheduler jobs pause");

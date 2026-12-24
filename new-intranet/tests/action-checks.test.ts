@@ -75,7 +75,7 @@ afterAll(async () => {
   if (up && proNum) {
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [proNum]);
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum]);
-    await exec("DELETE FROM app_audit_log WHERE pro_num = ?", [proNum]).catch(() => {});
+    await exec("DELETE FROM app_audit_log WHERE pro_num = ?", [proNum]);
     await deleteProject(proNum);
   }
   if (up) {

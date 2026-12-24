@@ -1,4 +1,5 @@
 "use client";
+import { PHONE_QUERY } from "@/lib/breakpoints";
 import { useEffect, useRef } from "react";
 
 /**
@@ -9,7 +10,7 @@ import { useEffect, useRef } from "react";
 export function WidthHint() {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (ref.current) ref.current.value = window.matchMedia("(max-width: 760px)").matches ? "1" : "0";
+    if (ref.current) ref.current.value = window.matchMedia(PHONE_QUERY).matches ? "1" : "0";
   }, []);
   return <input ref={ref} type="hidden" name="narrow" defaultValue="" />;
 }

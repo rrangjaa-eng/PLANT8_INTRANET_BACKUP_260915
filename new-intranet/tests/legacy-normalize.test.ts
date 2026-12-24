@@ -11,6 +11,7 @@ import { normalizeLegacyValues } from "@/lib/legacyNormalize";
 import { kindOf } from "@/lib/repo/cards";
 import { canSeeProject, isCommon, roleOf, teamOfSubteam, type Member } from "@/lib/roles";
 import { lineStatusOf, parseQuoNums } from "@/lib/rules";
+import { eventEndIso, parseYmd, projectDateLines } from "@/lib/dates";
 
 describe("전환 때 옛 값 정리 (로컬 DB)", () => {
   let up = false;
@@ -128,6 +129,49 @@ describe("전환 때 옛 값 정리 (로컬 DB)", () => {
 
       // 두 번째엔 바뀌는 것이 없다 (실제 옛 자료 전체에서도)
       expect(Object.values(await normalizeLegacyValues(c, TEAMS)).every((n) => n === 0)).toBe(true);
+    } finally {
+      await c.rollback();
+      c.release();
+    }
+  }, 60_000);
+  it("계산서 빈 줄은 「없음」 한 모양, 법카 날짜·행사일은 저장 모양으로 — 읽는 답(readInvoices·parseYmd·행사일)은 그대로, 두 번째엔 0건", async (ctx) => {
+    if (!up) return ctx.skip();
+    const c = await pool().getConnection();
+    try {
+      await c.beginTransaction();
+      const q = async <T,>(sql: string, p: unknown[] = []) => ((await c.query(sql, p))[0] as T[]);
+      const pros = await q<{ pro_num: number }>("SELECT pro_num FROM fone_project ORDER BY pro_num LIMIT 4");
+      const card = (await q<{ num: number }>("SELECT num FROM CARD_USED ORDER BY num LIMIT 1"))[0];
+      if (pros.length < 4 || !card) return ctx.skip();
+      const [a, b, d, e] = pros.map((p) => p.pro_num);
+      // a: 빈 줄 모양, b: 줄 없이 합계만, d: 읽을 수 없는 글자(두고 알림), e: 발행일만 있고 금액 줄은 빈 모양(합계 500,000)
+      await c.query("UPDATE fone_project SET invoice_money=?, invoice_date=?, invoice_price=0, project_date=? WHERE pro_num=?", ['[""]', '["",""]', "2026-5-1 ~ 2026-5-3", a]);
+      await c.query("UPDATE fone_project SET invoice_money=?, invoice_date=?, invoice_price=?, project_date=? WHERE pro_num=?", [" ", '[""]', 1100000, " 2026/05/09 ", b]);
+      await c.query("UPDATE fone_project SET invoice_money=?, invoice_date=NULL, project_date=? WHERE pro_num=?", ["[깨짐", "미정", d]);
+      await c.query("UPDATE fone_project SET invoice_money=?, invoice_date=?, invoice_price=? WHERE pro_num=?", ['[""]', '["2026.01.02"]', 500000, e]);
+      await c.query("UPDATE CARD_USED SET used_date=?, event_date=? WHERE num=?", ["2026-5-1", "2026/12/03", card.num]);
+      type Row = { pro_num: number; invoice_money: string | null; invoice_date: string | null; invoice_price: number; project_date: string | null };
+      const proOf = async () => q<Row>("SELECT pro_num, invoice_money, invoice_date, invoice_price, project_date FROM fone_project WHERE pro_num IN (?) ORDER BY pro_num", [[a, b, d, e]]);
+      const cardOf = async () => (await q<{ used_date: string; event_date: string }>("SELECT used_date, event_date FROM CARD_USED WHERE num=?", [card.num]))[0];
+      const answers = async () => ({
+        inv: (await proOf()).map((p) => { const r = readInvoices(p); return { items: r.items, broken: r.broken }; }),
+        when: (await proOf()).map((p) => [projectDateLines(p.project_date), eventEndIso(p.project_date)]),
+        card: Object.values(await cardOf()).map((v) => parseYmd(v)),
+      });
+      const before = await answers();
+
+      const r = await normalizeLegacyValues(c);
+      expect(r.invoiceEmpty).toBeGreaterThanOrEqual(2);
+      expect(r.cardDate).toBeGreaterThanOrEqual(2);
+      expect(r.projectDate).toBeGreaterThanOrEqual(2);
+      expect(await answers()).toEqual(before);
+      const rows = await proOf();
+      // a: 빈 모양 → 「없음」(NULL). b·e: 줄 없이 합계만 → 빈 모양 정리 뒤 「그 합계 한 줄」(발행일은 있던 그대로). d: 못 읽는 글자는 둔다
+      expect(rows.map((p) => [p.invoice_money, p.invoice_date])).toEqual([[null, null], ['["1,100,000"]', '[""]'], ["[깨짐", null], ['["500,000"]', '["2026.01.02"]']]);
+      expect(rows.map((p) => p.project_date).slice(0, 3)).toEqual(["2026.05.01-2026.05.03", "2026.05.09", "미정"]);
+      expect(await cardOf()).toEqual({ used_date: "2026.05.01", event_date: "2026.12.03" });
+
+      expect(Object.values(await normalizeLegacyValues(c)).every((n) => n === 0)).toBe(true);
     } finally {
       await c.rollback();
       c.release();

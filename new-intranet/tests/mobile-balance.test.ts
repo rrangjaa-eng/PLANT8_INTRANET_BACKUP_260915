@@ -36,8 +36,8 @@ const phone = phoneRules();
 
 describe("휴대폰: 모든 화면이 한 가지 모양 (균형-01)", () => {
   it("단추·입력 칸 크기는 .main 전체에 걸고 .m-page 에만 걸지 않는다", () => {
-    expect(phone).toMatch(/\.main \.btn[^{]*\{[^}]*min-height:\s*44px/);
-    expect(phone).toMatch(/\.main :is\(input[^{]*\{[^}]*height:\s*44px[^}]*max-width:\s*100%/);
+    expect(phone).toMatch(/\.main \.btn[^{]*\{[^}]*min-height:\s*var\(--touch\)/);
+    expect(phone).toMatch(/\.main :is\(input[^{]*\{[^}]*height:\s*var\(--touch\)[^}]*max-width:\s*100%/);
     // 예전 꼴: 크기 규칙이 .m-page 로만 시작
     expect(phone).not.toMatch(/(^|\n)\s*\.m-page \.btn, \.m-page \.btn\.small/);
     expect(phone).not.toMatch(/\.m-page \.pager/);
