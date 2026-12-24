@@ -4,6 +4,7 @@ import { afterCutoverDiff, AFTER_PART_LABEL, type AfterPart, type RowDiff, type 
 import { getCutover, getSyncState } from "@/lib/cutover";
 import { showStamp } from "@/lib/dates";
 import { dumpWhen } from "@/lib/syncDump";
+import { legacyColLabel } from "@/lib/legacyTables";
 
 /** 브라우저 탭 이름 */
 export const metadata = { title: "전환 뒤 바뀐 것" };
@@ -12,20 +13,20 @@ export const dynamic = "force-dynamic";
 /** 표마다 화면에 보일 줄 수(나머지는 엑셀로) */
 const ROWS = 50;
 
-/** 추가·삭제 줄은 값이 있는 칸을 앞에서 몇 개만 한 줄로 */
-const brief = (r: Record<string, string | null> | null) =>
+/** 추가·삭제 줄은 값이 있는 칸을 앞에서 몇 개만 한 줄로. 칸 이름은 엑셀과 같은 한글 이름(legacyColLabel) */
+const brief = (table: string, r: Record<string, string | null> | null) =>
   Object.entries(r ?? {})
     .filter(([, v]) => v !== null && v !== "")
     .slice(0, 6)
-    .map(([k, v]) => `${k}=${String(v).slice(0, 40)}`)
+    .map(([k, v]) => `${legacyColLabel(table, k)}=${String(v).slice(0, 40)}`)
     .join(" · ");
-function Change({ r }: { r: RowDiff }) {
-  if (r.kind !== "수정") return <>{brief(r.after ?? r.before)}</>;
+function Change({ table, r }: { table: string; r: RowDiff }) {
+  if (r.kind !== "수정") return <>{brief(table, r.after ?? r.before)}</>;
   return (
     <>
       {r.cols.map((c) => (
         <div key={c}>
-          <b>{c}</b>: {r.before?.[c] ?? "(빈칸)"} → {r.after?.[c] ?? "(빈칸)"}
+          <b>{legacyColLabel(table, c)}</b>: {r.before?.[c] ?? "(빈칸)"} → {r.after?.[c] ?? "(빈칸)"}
         </div>
       ))}
     </>
@@ -70,7 +71,7 @@ async function Part({ part, id }: { part: AfterPart; id: string }) {
                     <tr key={`${x.kind}-${x.key}`}>
                       <td><span className={`chip ${x.kind === "삭제" ? "bad" : x.kind === "추가" ? "yes" : "warn"}`}>{x.kind}</span></td>
                       <td>{x.key}</td>
-                      <td className="prewrap"><Change r={x} /></td>
+                      <td className="prewrap"><Change table={d.table} r={x} /></td>
                     </tr>
                   ))}
                 </tbody>

@@ -9,8 +9,8 @@ import { pool } from "@/lib/db";
 import { createTableSql } from "@/lib/schema";
 import { sourceSilent, weekdayHoursBetween } from "@/lib/syncDump";
 import { daysSinceCutover } from "@/lib/cutover";
-import { cutoverReport, diffCsv, diffSummary, diffTables, HIDDEN, snapshotLegacy, syncDbs } from "@/lib/afterCutover";
-import { isAppTable, isLegacyTable } from "@/lib/legacyTables";
+import { csvCell, cutoverReport, diffCsv, diffSummary, diffTables, HIDDEN, snapshotLegacy, syncDbs } from "@/lib/afterCutover";
+import { isAppTable, isLegacyTable, legacyColLabel } from "@/lib/legacyTables";
 
 const kst = (s: string) => new Date(`${s}+09:00`);
 
@@ -40,6 +40,28 @@ describe("옛 표 규칙 한 곳", () => {
   it("app_ 표와 옛 로그인 세션은 옛 업무 표가 아니다", () => {
     expect([isLegacyTable("fone_project"), isLegacyTable("app_cutover"), isLegacyTable("APP_x"), isLegacyTable("ci_sessions")]).toEqual([true, false, false, false]);
     expect(isAppTable("App_member_auth")).toBe(true);
+  });
+});
+
+describe("「전환 뒤 바뀐 것」 엑셀 칸 표기", () => {
+  it("음수 금액은 숫자 그대로(작은따옴표 없이), 금액 칸은 쉼표, 날짜는 화면 표기", () => {
+    expect(csvCell("QUOTATION_PAYMENT", "pay_money", "-281680")).toBe('"-281,680"');
+    expect(csvCell("QUOTATION_LINE", "quo_execute", "-43120")).toBe('"-43,120"');
+    expect(csvCell("x", "c", "-5")).toBe("-5");
+    expect(csvCell("fone_project", "project_appdate", "2026-07-09 13:05:00")).toBe("2026.07.09 13:05");
+  });
+  it("앞 0이 있거나 긴 숫자 글자(계좌·전화)는 글자로 남는다", () => {
+    expect(csvCell("fone_partners", "account_number", "01012345678")).toBe('="01012345678"');
+    expect(csvCell("fone_partners", "account_number", "123456789012")).toBe('="123456789012"');
+    expect(csvCell("fone_partners", "account_number", "110-123-456789")).toBe("110-123-456789");
+  });
+  it("수식처럼 보이는 글자는 여전히 막는다", () => {
+    expect(csvCell("x", "c", "=1+1")).toBe("'=1+1");
+    expect(csvCell("x", "c", "-a")).toBe("'-a");
+    expect(csvCell("x", "c", "@x")).toBe("'@x");
+  });
+  it("칸 이름은 변경 기록과 같은 한글 이름(없는 칸은 DB 이름)", () => {
+    expect([legacyColLabel("QUOTATION_PAYMENT", "pay_money"), legacyColLabel("fone_project", "project_name"), legacyColLabel("zz", "c")]).toEqual(["지급 금액", "행사명", "c"]);
   });
 });
 
@@ -97,13 +119,17 @@ describe("전환 직후 사진과 「전환 뒤 바뀐 것」", () => {
     expect((await diffTables(dbs.snapshot, live, 0)).every((x) => x.rows.length === 0)).toBe(true);
     // 엑셀: BOM, 수식처럼 보이는 값 막기, 비밀번호 가림
     const csv = diffCsv(d);
-    expect(csv.startsWith("\uFEFF자료,구분,번호,칸,전환 직후 값,지금 값\r\n")).toBe(true);
-    expect(csv).toContain("페이먼트,삭제,10,pay_money,\"1,650,000\",");
+    // 자료마다 한 덩어리, 칸 이름은 한글, 한 건이 한 줄(수정은 전환 직후·지금 두 줄)
+    expect(csv.startsWith("\uFEFF페이먼트,삭제 1,\r\n구분,번호,바뀐 칸,번호,프로젝트 번호,지급 금액\r\n삭제,10,,10,1,\"1,650,000\"\r\n")).toBe(true);
+    expect(csv).toContain("\r\n수정 (전환 직후),1,행사명,1,가 행사,1,000,500\r\n".replace("1,000", "\"1,000\""));
+    expect(csv).toContain("\r\n수정 (지금),1,행사명,1,가 행사(수정),");
+    expect(csv).not.toContain("pay_money");
     expect(csv).not.toContain("oldpass");
     expect(csv).not.toContain("newpass");
     const f = diffCsv([{ table: "x", label: "x", added: 1, changed: 0, deleted: 0, note: null, columns: ["c"], rows: [{ kind: "추가", key: "1", cols: [], before: null, after: { c: "=HYPERLINK(1)" } }] }]);
     expect(f).toContain(",'=HYPERLINK(1)\r\n");
   });
+
 });
 
 describe("전환 대조표", () => {
