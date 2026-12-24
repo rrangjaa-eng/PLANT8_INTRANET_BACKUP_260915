@@ -530,7 +530,7 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
     if (!cur) return false;
     if (step === "manager") {
       const wait = projectRequestWait(cur);
-      if (wait) throw new FormError(wait);
+      if (wait) throw new FormError(wait.text);
     }
     if ((step !== "manager" || alsoLeader) && !sameVer(seen, (await projectSeen([cur], c)).get(proNum) ?? ""))
       throw new FormError("이 화면을 연 뒤에 프로젝트 내용이나 견적이 바뀌었습니다. 화면을 새로 불러왔으니 바뀐 내용을 확인하고 다시 승인해 주세요.");
