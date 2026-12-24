@@ -4,7 +4,7 @@ import { PrintFoot, PrintHead, type PrintStamp } from "./PrintHead";
  * 완료보고서 인쇄용 문서. 페이먼트·대조표처럼 화면 표를 그대로 찍지 않고 A4 세로 문서로 따로 짠다.
  *   - 합계는 마지막 쪽에 한 번만(쪽마다 되풀이되면 1쪽만 본 사람이 거기서 끝난 줄 안다).
  *   - 빈 「등록일」 칸은 넣지 않고(사용자 결정), 칸 폭은 글자에 맞춰 영어 낱말을 가운데서 자르지 않는다(globals.css .rp-lines).
- *   - 법인카드 줄의 업체 칸은 카드 번호만 있어 「법인카드 7564」로 적는다(rules.lineCompanyText).
+ *   - 법인카드 줄의 업체 칸은 카드 번호만 있어 「법인카드 7564」로 적는다(줄을 읽을 때 만든 company_text, rules.lineCompanySql).
  */
 export type ReportPrintLine = {
   num: number;

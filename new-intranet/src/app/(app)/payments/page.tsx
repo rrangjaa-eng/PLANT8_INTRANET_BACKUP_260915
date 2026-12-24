@@ -138,7 +138,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         <table>
           <thead>
             <tr>
-              <SortTh k="num" ctx={sc}>P.NO</SortTh><SortTh k="project" ctx={sc}>행사명</SortTh><SortTh k="company" ctx={sc}>업체(페이먼트)</SortTh><SortTh k="app" ctx={sc}>등록일</SortTh><SortTh k="pdate" ctx={sc}>행사일</SortTh><SortTh k="money" ctx={sc} className="n">금액</SortTh><SortTh k="paydate" ctx={sc}>지급희망일</SortTh><SortTh k="due" ctx={sc}>지급예정일</SortTh><SortTh k="writer" ctx={sc}>등록자</SortTh>
+              <SortTh k="num" ctx={sc}>P.NO</SortTh><SortTh k="project" ctx={sc}>행사명</SortTh><SortTh k="company" ctx={sc} className="co">업체(페이먼트)</SortTh><SortTh k="app" ctx={sc}>등록일</SortTh><SortTh k="pdate" ctx={sc}>행사일</SortTh><SortTh k="money" ctx={sc} className="n">금액</SortTh><SortTh k="paydate" ctx={sc}>지급희망일</SortTh><SortTh k="due" ctx={sc}>지급예정일</SortTh><SortTh k="writer" ctx={sc}>등록자</SortTh>
               <SortTh k="leader" ctx={sc} className="c">팀장</SortTh><SortTh k="admin" ctx={sc} className="c">관리팀</SortTh><SortTh k="ceo" ctx={sc} className="c">대표</SortTh><th>삭제</th>
             </tr>
           </thead>

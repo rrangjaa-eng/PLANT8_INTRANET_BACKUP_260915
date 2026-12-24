@@ -12,7 +12,6 @@ import { describe, expect, it } from "vitest";
 import { PaymentPrint } from "@/components/PaymentPrint";
 import { ReportPrint } from "@/components/ReportPrint";
 import { PrintButton } from "@/components/PrintButton";
-import { lineCompanyText, lineRemarkText } from "@/lib/rules";
 
 const ROOT = path.resolve(__dirname, "..");
 const css = fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -118,16 +117,6 @@ describe("완료보고서 인쇄 문서", () => {
     expect(printCss).toMatch(/\.print-doc table\.rp-lines \{[^}]*table-layout: auto/);
     expect(printCss).not.toMatch(/\.rp-lines col\./);
   });
-  it("법인카드 줄의 업체 칸은 「법인카드 끝번호」", () => {
-    expect(lineCompanyText({ card_num: 3, pay_status: "법카사용", quo_execute: 1, quo_company: "7564" })).toBe("법인카드 7564");
-    expect(lineCompanyText({ card_num: null, pay_status: "", quo_execute: 1, quo_company: " 가업체 " })).toBe("가업체");
-  });
-  it("법인카드 줄의 비고는 고정 글자 「카드사용」 대신 직원이 적은 사용 내용", () => {
-    const card = { card_num: 3, pay_status: "법카사용", quo_execute: 1, quo_remark: "카드사용" };
-    expect(lineRemarkText({ ...card, card_remark: " 목걸이명찰 " })).toBe("목걸이명찰");
-    expect(lineRemarkText({ ...card, card_remark: "" })).toBe("카드사용");
-    expect(lineRemarkText({ card_num: null, pay_status: "", quo_execute: 1, quo_remark: "현장 결제", card_remark: "무시" })).toBe("현장 결제");
-  });
   it("업체 칸(co)은 이름 길이로 커지지 않고 한 줄 말줄임표, 화면에서는 title 로 전체 이름", () => {
     expect(css).toMatch(/@media screen and \(min-width: 761px\), print \{\s*table th\.co \{ width: 150px; \}\s*table td\.co \{[^}]*white-space: nowrap; overflow: hidden; text-overflow: ellipsis;/);
     const files = ["src/components", "src/app"].flatMap((d) => fs.readdirSync(path.join(ROOT, d), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx")).map((f) => path.join(d, f)));
@@ -135,12 +124,29 @@ describe("완료보고서 인쇄 문서", () => {
     for (const f of files)
       for (const m of src(f).matchAll(/<(td|span) className="[^"]*\bco\b[^"]*"[^>]*>/g)) (n++, expect(m[0], f).toMatch(/title=\{/));
     expect(n).toBeGreaterThanOrEqual(4);
+    // 업체 칸(PayLeadCells 의 td.co)을 쓰는 표는 머리 칸에도 co 를 붙여 폭이 같다
+    for (const f of ["src/app/(app)/payments/page.tsx", "src/app/(app)/inbox/parts.tsx"]) {
+      const t = src(f);
+      const heads = [...t.matchAll(/<(?:th|SortTh)\b[^>]*>업체\(페이먼트\)/g)].map((m) => m[0]);
+      expect(heads.length, f).toBeGreaterThan(0);
+      for (const h of heads) expect(h, f).toMatch(/className="co"/);
+    }
     expect(renderToStaticMarkup(createElement(ReportPrint, report))).toContain('<td class="l co" title="법인카드 7564">');
   });
-  it("줄 비고를 보이는 화면은 quo_remark 를 그대로 찍지 않고 lineRemarkText 를 쓴다", () => {
-    const files = fs.readdirSync(path.join(ROOT, "src/app"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx"));
-    for (const f of files) expect(src(path.join("src/app", f)), f).not.toMatch(/>\{l\.quo_remark\}</);
-    expect(src("src/lib/repo/lines.ts")).toMatch(/SELECT c\.used_remark FROM CARD_USED c WHERE c\.num = l\.card_num\) AS card_remark/);
+  it("화면·인쇄는 줄의 업체·비고 저장값을 글자로 찍지 않고, 줄을 읽을 때 만든 company_text·remark_text 를 쓴다", () => {
+    const files = ["src/components", "src/app"].flatMap((d) => fs.readdirSync(path.join(ROOT, d), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx")).map((f) => path.join(d, f)));
+    for (const f of files) {
+      const t = src(f);
+      // 입력 칸 기본값(defaultValue)·숨은 값(value)·부품에 넘기는 입력값(company=·remark=)은 저장값 그대로가 맞다
+      expect(t, f).not.toMatch(/>\{\s*\(?\s*\w+\.quo_(company|remark)\b/);
+      expect(t, f).not.toMatch(/(title|company|remark): \w+\.quo_(company|remark)\b/);
+      expect(t, f).not.toMatch(/title=\{\w+\.quo_(company|remark)/);
+    }
+    const lines = src("src/lib/repo/lines.ts");
+    expect(lines).toMatch(/const LINE_COLS = `l\.\*, \$\{lineCompanySql\("l\."\)\} AS company_text, \$\{lineRemarkSql\("l\."\)\} AS remark_text`/);
+    expect(lines).toMatch(/company: sqlText\(lineCompanySql\(\)\)/);
+    // 화면에 내는 줄을 읽는 곳은 모두 LINE_COLS 로 (SELECT * 는 잠그고 다시 보는 LineRow 만)
+    expect(lines).not.toMatch(/rows<Line>\(`SELECT \*|one<Line>\("SELECT \*/);
   });
 });
 

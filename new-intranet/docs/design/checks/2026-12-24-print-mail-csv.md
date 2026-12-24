@@ -20,3 +20,4 @@
 - [x] 안내 문구 추가 없음(꼬리말 설명은 대조표에 있던 문장을 옮김), 단추 위치·순서 그대로 — 근거: 각 page.tsx diff.
 - [x] 캡처: /mnt/project-files/new-intranet/print-mail-csv-1224/ — 근거: Playwright A4 PDF(로컬 9월 백업 자료).
 - [x] 업체 칸 한 줄 말줄임표(공통 class co, 화면은 title 로 전체 이름), 법인카드 줄 비고는 직원이 적은 사용 내용 — 근거: company-ellipsis-report-screen.png·company-ellipsis-lines-screen.png·report-238.pdf, tests/print-doc.
+- [x] 보이는 업체·비고 글자는 줄을 읽을 때 한 번(company_text·remark_text): 견적서·완료보고서 화면·인쇄·페이먼트 줄 표가 같은 값, 업체 정렬·업체명 찾기도 그 값 — 근거: tests/sort 「견적 줄: 보이는 업체·비고 글자…」(저장값 정렬로 되돌리면 실패 확인), tests/print-doc 정적 검사, 다시 찍은 report-238·quote-238.

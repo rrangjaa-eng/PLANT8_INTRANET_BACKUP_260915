@@ -287,25 +287,6 @@ export const lineStatusSql = (a = "") => {
 };
 /** 법인카드 사용 줄: 상태가 '법카사용'이거나 카드 사용 내역과 이어진 줄 (사용 내역이 지워진 옛 줄도 상태로 안다) */
 export const isCardLine = (l: LineState) => l.card_num != null || lineStatusOf(l) === LINE_STATUS.card;
-/**
- * 줄의 업체 칸을 사람이 읽는 글자로. 법인카드 줄은 업체 칸에 카드 번호(card_gbn, 끝 네 자리 등)만 적혀 있어(repo/cards)
- * 그대로 찍으면 「7564」 같은 숫자만 남는다 → 「법인카드 7564」. 이미 「법인카드」로 시작하면 그대로 둔다.
- */
-export function lineCompanyText(l: LineState & { quo_company: string | null }): string {
-  const c = (l.quo_company ?? "").trim();
-  if (!isCardLine(l)) return c;
-  return !c ? "법인카드" : c.startsWith("법인카드") ? c : `법인카드 ${c}`;
-}
-/**
- * 줄의 비고 칸을 사람이 읽는 글자로. 법인카드 줄은 카드 사용을 등록할 때 비고 칸에 「카드사용」을 고정으로 적는다
- * (예전 인트라넷 Card_m·repo/cards 같음). 직원이 적은 내용은 그 사용 내역의 「사용 내용」에 있으니 그것을 보인다.
- * 사용 내용이 비었으면 줄의 비고(「카드사용」) 그대로.
- */
-export function lineRemarkText(l: LineState & { quo_remark: string | null; card_remark?: string | null }): string {
-  const own = (l.quo_remark ?? "").trim();
-  if (!isCardLine(l)) return own;
-  return (l.card_remark ?? "").trim() || own;
-}
 /** 조정 줄(지급 없음): 합계에는 들어가고 페이먼트로는 올리지 않는다 */
 export const isAdjustLine = (l: LineState) => !isCardLine(l) && lineStatusOf(l) === LINE_STATUS.adjust;
 /** 아직 페이먼트로 올리지 않은 줄 ('페이먼트등록'). 조정 줄은 들지 않는다 */
@@ -329,6 +310,25 @@ export const adjustReasonProblem = (adjust: boolean, remark: string, where = "")
   adjust && !remark.trim() ? `${where}조정 줄은 비고에 사유를 적어 주세요 (예: 환불 받음, 실행가를 적게 넣었는데 출금은 맞게 나감).` : "";
 /** isCardLine 의 SQL 짝 */
 export const cardLineSql = (a = "") => `(${a}card_num IS NOT NULL OR TRIM(COALESCE(${a}pay_status, '')) = '${LINE_STATUS.card}')`;
+/**
+ * 줄의 업체 칸에 보이는 글자 (SQL). 법인카드 줄은 업체 칸에 카드 번호(card_gbn, 끝 네 자리 등)만 적혀 있어(repo/cards)
+ * 그대로 보이면 「7564」 같은 숫자만 남는다 → 「법인카드 7564」. 이미 「법인카드」로 시작하면 그대로 둔다.
+ * 줄을 읽을 때(repo/lines LINE_COLS) 한 번 만들어 company_text 로 돌려주고, 화면·인쇄·정렬·업체명 찾기가 모두 이 값을 쓴다.
+ */
+export const lineCompanySql = (a = "") => {
+  const c = `TRIM(COALESCE(${a}quo_company, ''))`;
+  return `(CASE WHEN NOT ${cardLineSql(a)} THEN ${c} WHEN ${c} = '' THEN '법인카드' WHEN ${c} LIKE '법인카드%' THEN ${c} ELSE CONCAT('법인카드 ', ${c}) END)`;
+};
+/**
+ * 줄의 비고 칸에 보이는 글자 (SQL). 법인카드 줄은 카드 사용을 등록할 때 비고 칸에 「카드사용」을 고정으로 적는다
+ * (예전 인트라넷 Card_m·repo/cards 같음). 직원이 적은 내용은 그 사용 내역의 「사용 내용」(CARD_USED.used_remark)에 있으니 그것을 보인다.
+ * 사용 내용이 비었거나 사용 내역이 지워졌으면 줄의 비고(「카드사용」) 그대로. 줄을 읽을 때 remark_text 로 돌려준다.
+ */
+export const lineRemarkSql = (a = "") => {
+  const own = `TRIM(COALESCE(${a}quo_remark, ''))`;
+  const used = `(SELECT NULLIF(TRIM(cu.used_remark), '') FROM CARD_USED cu WHERE cu.num = ${a}card_num)`;
+  return `(CASE WHEN ${cardLineSql(a)} THEN COALESCE(${used}, ${own}) ELSE ${own} END)`;
+};
 
 /** 줄을 담은 페이먼트의 결재 칸 (lineStateOf·lineEditable 이 본다) */
 export type LinePay = Pick<PaymentFlags, "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO">;
