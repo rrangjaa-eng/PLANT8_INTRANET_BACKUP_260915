@@ -480,7 +480,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
             `${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND ${paired}`,
             p.table === PAIRED_ORDER[0]
               ? "예전 인트라넷에서는 지워졌지만 새 인트라넷에 남는 페이먼트가 이 견적 항목을 가리켜 남김 (페이먼트가 없는 항목을 가리키지 않게)"
-              : "예전 인트라넷에서는 지워졌지만 이 페이먼트의 견적 항목 상태를 새 인트라넷 값으로 두어 남김 (결재와 줄 상태가 어긋나지 않게)",
+              : "예전 인트라넷에서는 지워졌지만 이 페이먼트의 견적 항목 상태를 새 인트라넷 값으로 두어 남김 (결재와 항목 상태가 어긋나지 않게)",
             `${B} x JOIN ${L} l ON ${on("l", "x")}`,
   );
         // 남길 줄을 먼저 적어 두고 지운다: 견적 줄 규칙은 새 DB의 견적 줄 표를 다시 읽는데, MySQL은 지우는 표를 같은 문장 안에서 읽지 못한다
@@ -537,8 +537,8 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
                 c,
                 `INSERT INTO ${t(live, "app_sync_log")} (run_at, kind, tbl, pk, detail) SELECT ?, '양쪽수정', ?, LEFT(${pkText("b")}, 100), ? FROM ${join} WHERE ${takeable} AND ${h}`,
                 [runAt, p.table, p.table === PAIRED_ORDER[0]
-                  ? "줄 상태: 이 항목의 페이먼트 결재를 새 인트라넷 값으로 두어 줄 상태도 받지 않음 (결재와 줄 상태가 어긋나지 않게)"
-                  : `${u.name}: 이 페이먼트의 견적 항목 상태를 새 인트라넷 값으로 두어 결재도 받지 않음 (결재와 줄 상태가 어긋나지 않게)`],
+                  ? "항목 상태: 이 항목의 페이먼트 결재를 새 인트라넷 값으로 두어 항목 상태도 받지 않음 (결재와 항목 상태가 어긋나지 않게)"
+                  : `${u.name}: 이 페이먼트의 견적 항목 상태를 새 인트라넷 값으로 두어 결재도 받지 않음 (결재와 항목 상태가 어긋나지 않게)`],
   );
             await c.query(`INSERT INTO ${TK} (pk, u) SELECT ${pkText("b")}, ? FROM ${join} WHERE ${takeable} AND NOT (${h})`, [i]);
           }

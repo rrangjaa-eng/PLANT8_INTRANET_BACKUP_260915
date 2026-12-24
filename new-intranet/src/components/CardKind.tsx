@@ -19,7 +19,7 @@ export function CardKind({ defaultValue, fixed, children }: { defaultValue: stri
           {CARD_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
         </select>
         {fixed && <input type="hidden" name="gubun" value={kind} />}
-        {general && <small className="muted">행사 없이 등록됩니다. 프로젝트 실행가에는 들어가지 않습니다.</small>}
+        {general && <small className="muted">프로젝트 없이 등록됩니다. 프로젝트 실행가에는 들어가지 않습니다.</small>}
       </label>
       <fieldset className="wide form-grid event-only" disabled={general} hidden={general}>{children}</fieldset>
     </>

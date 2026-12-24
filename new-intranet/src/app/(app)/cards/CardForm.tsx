@@ -1,3 +1,4 @@
+import { josa } from "@/lib/josa";
 import { DateInput } from "@/components/DateInput";
 import Link from "next/link";
 import { canSeeProject, choiceOf, isMgmt, teamChoices, teamName, type Member } from "@/lib/roles";
@@ -33,7 +34,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
     else {
       // 새로 등록하는데 고른 행사가 관리팀 승인이 끝났으면 미리 알려 준다 (다 적고 저장할 때 거절되지 않게)
       // 내가 볼 수 없는 프로젝트면 이름을 드러내지 않는다
-      if (p && projectLocked(p)) lockedNotice = `${canSeeProject(me, p) ? `「${p.project_name ?? ""}」는` : "고른 프로젝트는"} 관리팀 승인이 끝나 법인카드 사용을 더 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.`;
+      if (p && projectLocked(p)) lockedNotice = `${canSeeProject(me, p) ? `「${p.project_name ?? ""}」${josa(p.project_name ?? "", "은는")}` : "고른 프로젝트는"} 관리팀 승인이 끝나 법인카드 사용을 더 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.`;
       selected = undefined;
     }
   }

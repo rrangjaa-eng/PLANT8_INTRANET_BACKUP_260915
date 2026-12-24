@@ -432,8 +432,8 @@ export async function savePayment(opts: {
   /** 같은 트랜잭션 안에서 함께 저장할 것(계좌·확정 금액·사유 등). 승인요청 전에 부른다 */
   alsoSave?: (id: number, c: Db) => Promise<void>;
   /**
-   * 화면이 입금 계좌(담당자·계좌)을 고른 업체. 줄을 잠근 뒤 줄의 업체와 같을 때만 저장한다(다르면 LinesChanged(PAYEE_CHANGED)).
-   * 새 페이먼트와 업체가 바뀐 페이먼트는 그 업체에 입금 계좌(확인된 등록 계좌)이 있어야 한다(accounts.payeesOf, 화면과 같은 규칙).
+   * 화면이 입금 계좌(담당자·계좌)를 고른 업체. 줄을 잠근 뒤 줄의 업체와 같을 때만 저장한다(다르면 LinesChanged(PAYEE_CHANGED)).
+   * 새 페이먼트와 업체가 바뀐 페이먼트는 그 업체에 입금 계좌(확인된 등록 계좌)가 있어야 한다(accounts.payeesOf, 화면과 같은 규칙).
    */
   payeeCompany: string;
   /** 고칠 때: 화면을 열 때의 지문(verOf(p, PAYMENT_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 */

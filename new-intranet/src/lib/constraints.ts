@@ -37,7 +37,7 @@ const fk = (table: string, col: string, ref: string, refCol: string, onDelete: L
   kind: "fk", table, col, ref, refCol, onDelete, label, orphans, report, name: `fk_${table.replace(/^app_/, "")}_${col}`.slice(0, 64),
 });
 
-const reserveOrphan = (gone: string) => ({ gone, fix: "리저브 현황(관리팀)에서 그 기록의 클라이언트·행사를 다시 고르면 다음 회차에 걸립니다." });
+const reserveOrphan = (gone: string) => ({ gone, fix: "리저브 현황(관리팀)에서 그 기록의 클라이언트·프로젝트를 다시 고르면 다음 회차에 걸립니다." });
 
 export const CUTOVER_CONSTRAINTS: ConstraintRule[] = [
   { kind: "unique", table: "fone_member", name: "uq_member_id", cols: ["neo_id"], label: "직원 아이디" },
@@ -53,7 +53,7 @@ export const CUTOVER_CONSTRAINTS: ConstraintRule[] = [
   fk("app_card_off", "card_id", "fone_card", "num", "CASCADE", "카드 사용 중지 표시"),
   // 리저브 장부는 돈 기록이라 가리키는 클라이언트·프로젝트가 없어져도 지우지 않는다(RESTRICT · report). 화면 삭제는 repo 쪽이 먼저 막는다
   ...RESERVE_CLIENT_REFS.map((r) => fk(r.table, r.col, "fone_client", "num", "RESTRICT", "리저브 계산서의 클라이언트", "report", reserveOrphan("지워진 클라이언트"))),
-  ...RESERVE_PROJECT_REFS.map((r) => fk(r.table, r.col, "fone_project", "pro_num", "RESTRICT", `리저브 장부의 행사(${r.table}.${r.col})`, "report", reserveOrphan("지워진 프로젝트"))),
+  ...RESERVE_PROJECT_REFS.map((r) => fk(r.table, r.col, "fone_project", "pro_num", "RESTRICT", `리저브 장부의 프로젝트(${r.table}.${r.col})`, "report", reserveOrphan("지워진 프로젝트"))),
 ];
 
 async function tablesOf(c: Queryable): Promise<Set<string>> {

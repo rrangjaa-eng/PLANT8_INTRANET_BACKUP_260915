@@ -118,13 +118,13 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
           <fieldset className="wide">
             <legend>계산서 발행 (관리팀·대표만)</legend>
             {inv?.broken ? <p className="flash error">저장된 계산서 값을 읽을 수 없습니다: 「{inv.raw.slice(0, 200)}」. 아래 칸에 다시 적어 저장해 주세요(저장하면 이 값은 아래 칸 내용으로 바뀝니다).</p> : null}
-            {inv?.fromTotal ? <p className="muted">예전 인트라넷에 항목 없이 합계만 저장된 계산서라 발행일 없는 한 항목으로 보였습니다. 발행일을 골라 저장하면 그 항목으로 바뀝니다.</p> : null}
+            {inv?.fromTotal ? <p className="muted">예전 인트라넷에 항목 없이 합계만 저장된 계산서라 발행일이 없는 항목 하나로 보여 줍니다. 발행일을 골라 저장하면 그 항목으로 바뀝니다.</p> : null}
             <InvoiceRows rows={invoices} advance={advance} />
             {p && (
               <div className="inline carry-line">
                 <span>계산서 합계 <b>{won(invoiceTotal)}</b></span>
                 <span>견적금액 <b>{won(sums.expect)}</b></span>
-                <span>{sums.expect <= 0 ? "견적 항목 없음" : gap.left > 0 ? <>미발행 <b>{won(gap.left)}</b></> : "발행 완료"}</span>
+                <span>{sums.expect <= 0 ? "견적 항목 없음" : gap.left > 0 ? <>미발행 잔액 <b>{won(gap.left)}</b></> : "발행 완료"}</span>
                 {sums.expect > 0 ? <small className="muted">{projYear ? `${projYear}년 말까지 발행한 계산서 기준(이월 후보와 같음)` : "발행한 계산서 전체 기준"}</small> : null}
                 {carriedTo ? <span className="chip info">{carriedTo}년으로 이월됨</span> : null}
                 {isAdminTeam(me) && carriedTo ? (

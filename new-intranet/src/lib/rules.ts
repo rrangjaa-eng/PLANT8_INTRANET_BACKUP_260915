@@ -224,7 +224,7 @@ export function projectDeleteBlock(m: Member, p: ProjectFlags, n: ProjectChildre
   // 관리팀이 적은 회계 원장 대조표가 함께 지워지므로, 적힌 프로젝트는 관리팀만 지운다
   if (n.ledger > 0 && !isAdminTeam(m)) return "회계 원장 대조표에 적힌 프로젝트입니다. 지우면 대조표 값도 함께 지워지므로 관리팀만 삭제할 수 있습니다.";
   if (n.payments || n.cards) return `페이먼트 ${n.payments}건, 법인카드 사용 ${n.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`;
-  if (n.reserve) return `리저브 장부에 이 행사를 적은 기록 ${n.reserve}건이 있어 삭제할 수 없습니다. 관리팀이 리저브 현황에서 먼저 고쳐야 합니다.`;
+  if (n.reserve) return `리저브 장부에 이 프로젝트를 적은 기록 ${n.reserve}건이 있어 삭제할 수 없습니다. 관리팀이 리저브 현황에서 먼저 고쳐야 합니다.`;
   // 승인요청이 올라갔거나 승인된 프로젝트는 줄을 먼저 정리해야 한다 (승인된 견적이 한 번에 사라지지 않게)
   if (n.lines && projectRequested(p)) return `승인요청했거나 승인된 프로젝트입니다. 견적 항목 ${n.lines}건을 먼저 지운 뒤 삭제해 주세요.`;
   return null;

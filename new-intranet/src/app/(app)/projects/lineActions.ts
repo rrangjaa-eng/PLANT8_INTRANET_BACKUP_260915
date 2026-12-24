@@ -99,7 +99,7 @@ export async function addQuoteLines(fd: FormData) {
     });
     for (const id of ids) {
       const neo = await getLine(id);
-      await audit(me, { kind: "line", action: "추가", num: id, pro: p.pro_num, title: lineTitle(neo), after: neo, note: "사전 견적 항목" });
+      await audit(me, { kind: "line", action: "추가", num: id, pro: p.pro_num, title: lineTitle(neo), after: neo, note: "사전견적 항목" });
     }
     redirect(withMsg(back, `견적 항목 ${list.length}건을 등록했습니다.${reopened ? REOPEN_NOTE : ""}`));
   }, "/projects");
