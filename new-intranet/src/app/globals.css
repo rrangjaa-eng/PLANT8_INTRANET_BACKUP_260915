@@ -308,7 +308,7 @@ td.row-actions.go .go-grid .btn { width: 100%; min-width: 0; padding: 0 3px; whi
 .row-actions.tight { display: flex; gap: 2px; justify-content: center; flex-wrap: nowrap; margin-top: 1px; }
 td.step { position: relative; white-space: nowrap; }
 /* 프로젝트 목록 승인 네 칸은 같은 폭(균형-14). 「2027.01.01부터」는 날짜·부터 두 줄로 꺾는다 */
-@media screen and (min-width: 761px) { .m-projects td.m-step { width: 56px; min-width: 56px; max-width: 56px; white-space: normal; padding-left: 3px; padding-right: 3px; } }
+@media screen and (min-width: 761px) { .m-projects td.m-step { width: 54px; min-width: 54px; max-width: 54px; white-space: normal; padding-left: 3px; padding-right: 3px; } }
 /* 결재 칸(균형-02): 상태 글자와 버튼을 늘 한 줄에 둔다. 예전엔 버튼 묶음이 블록이라 상태 글자가 있는 줄만 버튼이 아래로 내려가
    줄 높이가 26px·48px로 들쭉날쭉했다. 상태는 글자(초록·회색), 버튼은 파랑·빨강 테두리라 모양으로 갈린다.
    휴대폰 카드(.m-cards)는 칸 안에서 위아래로 쌓으므로 PC 폭에서만 */

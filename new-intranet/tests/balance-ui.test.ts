@@ -54,6 +54,17 @@ describe("결재 끝난 줄", () => {
   });
 });
 
+describe("좁은 PC 왼쪽 메뉴", () => {
+  it("직접 고르지 않았으면 1440px 미만에서 접히고, 창 크기를 바꿔도 따라간다", () => {
+    const src = read("src/components/RailToggle.tsx");
+    expect(src).toMatch(/export const RAIL_FOLD_BELOW = 1440;/);
+    expect(src).toMatch(/matchMedia\(FOLD_QUERY\)/);
+    expect(src).toMatch(/addEventListener\("change"/);
+    expect(src).not.toMatch(/innerWidth/);
+    expect(read("src/app/globals.css")).toMatch(/\.m-projects td\.m-step \{ width: 54px;/);
+  });
+});
+
 describe("날짜 칸", () => {
   it("type=\"date\" 칸은 DateInput 안에만 있다", () => {
     const bad = TSX.filter((f) => !f.rel.endsWith("DateInput.tsx") && /type=["']date["']/.test(f.src)).map((f) => f.rel);
