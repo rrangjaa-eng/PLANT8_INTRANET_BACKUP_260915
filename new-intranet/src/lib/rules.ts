@@ -6,6 +6,7 @@
 import { toInt, typedAmount } from "./money";
 import { canSeeProject, CEO_SUBTEAM, isAdminTeam, isCeo, isMgmt, requestLevel, roleOf, roleTeam, sameId, sameName, type Member } from "./roles";
 import { notYesSql, yes, yesSql } from "./flags";
+import { eventEndIso, kstTodayIso, nextDayIso, showDate } from "./dates";
 
 /* ───────── 금액 계산 (옛 regist.js sumexe/tobenefit, 서버에서 다시 계산) ───────── */
 
@@ -92,6 +93,8 @@ export type ProjectFlags = {
   confirm_admin: string | null;
   confirm_ceo: string | null;
 };
+/** 승인 단추를 고를 때 보는 프로젝트 칸: 승인 칸 + 행사일(시작-끝 글자. 승인요청을 행사가 끝난 뒤로 미루는 데 쓴다) */
+export type ProjectApproveFlags = ProjectFlags & { project_date: string | null };
 
 export type ProjectAction = "manager" | "leader" | "admin" | "ceo" | "ceoCancel";
 
@@ -101,19 +104,44 @@ export type ProjectAction = "manager" | "leader" | "admin" | "ceo" | "ceoCancel"
  * 담당 팀에 팀장이 없으면 팀장 단계에서 멈춘다: 관리팀이 건너뛰어 승인할 수 없고, 직원현황에서 팀장을 지정해야 이어진다
  * (페이먼트가 팀장 없이는 올라가지 않는 것과 같게 맞춤). 승인요청을 막는 것은 projectApprove 가 한다.
  * writerGone: 등록자가 차단됐거나 이 프로젝트를 볼 수 없게 된 경우. 이때만 담당 팀 팀장·관리팀이 대신 승인요청한다.
+ * 승인요청은 프로젝트가 끝났다는 완료 승인 요청이라 행사가 끝난 다음 날부터만 된다(projectRequestWait). 견적에는 따로 승인이 없다.
+ * today: 한국 시간 오늘 "YYYY-MM-DD" (시험에서 날짜를 고정할 때만 넘긴다).
  */
-export function projectActions(m: Member, p: ProjectFlags, projectLeaderId: string | null, writerGone = false): ProjectAction[] {
+export function projectActions(m: Member, p: ProjectApproveFlags, projectLeaderId: string | null, writerGone = false, today = kstTodayIso()): ProjectAction[] {
   const out: ProjectAction[] = [];
   const w = projectWaits(p);
   // 관리팀인지는 다른 화면과 같은 기준(roles.isAdminTeam: 팀 칸이 「관리팀」 또는 「경영관리」)으로 본다
   const adminTeam = isAdminTeam(m);
   const isLeader = !!projectLeaderId && sameId(projectLeaderId, m.neo_id);
-  if (!yes(p.confirm_manager) && (sameId(p.writeid, m.neo_id) || (writerGone && (isLeader || adminTeam)))) out.push("manager");
+  if (mayRequestProject(m, p, projectLeaderId, writerGone) && !projectRequestWait(p, today)) out.push("manager");
   if (isLeader && w.leader) out.push("leader");
   if (adminTeam && w.admin) out.push("admin");
   if (isCeo(m) && w.ceo) out.push("ceo");
   if (isCeo(m) && yes(p.confirm_ceo) && yes(p.confirm_admin)) out.push("ceoCancel");
   return out;
+}
+
+/** 이 사람이 이 프로젝트를 승인요청하는 사람인가 (날짜는 보지 않는다): 아직 요청 전이고, 등록자 또는 등록자가 없어진 건의 담당 팀 팀장·관리팀 */
+function mayRequestProject(m: Member, p: ProjectFlags, projectLeaderId: string | null, writerGone: boolean): boolean {
+  if (yes(p.confirm_manager)) return false;
+  const isLeader = !!projectLeaderId && sameId(projectLeaderId, m.neo_id);
+  return sameId(p.writeid, m.neo_id) || (writerGone && (isLeader || isAdminTeam(m)));
+}
+
+/**
+ * 승인요청을 아직 할 수 없는 까닭. 할 수 있으면 null.
+ * 행사가 끝난 다음 날(한국 시간)부터 된다. 기간 행사는 끝일 기준. 행사일이 없거나 읽을 수 없으면 언제 끝났는지 알 수 없어 막고 행사일을 넣으라고 알린다.
+ */
+export function projectRequestWait(p: { project_date: string | null }, today = kstTodayIso()): string | null {
+  const end = eventEndIso(p.project_date);
+  if (!end) return "행사일이 없어 승인요청할 수 없습니다. 프로젝트 수정에서 행사일을 넣어 주세요.";
+  if (today <= end) return `행사가 끝난 뒤 승인요청합니다. ${showDate(nextDayIso(end))}부터 할 수 있습니다.`;
+  return null;
+}
+
+/** 목록에 「행사 뒤」로 알릴 까닭: 승인요청할 사람인데 날짜 때문에만 못 하는 경우. 아니면 null */
+export function projectRequestWaitFor(m: Member, p: ProjectApproveFlags, projectLeaderId: string | null, writerGone = false, today = kstTodayIso()): string | null {
+  return mayRequestProject(m, p, projectLeaderId, writerGone) ? projectRequestWait(p, today) : null;
 }
 
 type ProjectStepFlags = Pick<ProjectFlags, "confirm_manager" | "confirm_kuckjang" | "confirm_admin" | "confirm_ceo">;

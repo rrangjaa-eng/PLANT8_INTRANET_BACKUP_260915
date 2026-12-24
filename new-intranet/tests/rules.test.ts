@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canDeleteCardUse, canDeleteProject, canEditCardUse, canSeeCardUse, canEditProject, lineAmounts, lineEditable, lineStateOf, LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentStuckNoLeader,
-  paymentRequestable, paymentTransition, profitRate, rateText, isLoss, projectActions, requestTransition, stuckNoLeader,
+  paymentRequestable, paymentTransition, profitRate, rateText, isLoss, projectActions, projectRequestWait, projectRequestWaitFor, requestTransition, stuckNoLeader,
 } from "@/lib/rules";
 import { canSeeProject, requestLevel, type Member } from "@/lib/roles";
 import { composeName, nextCode, shownName, splitCode, yearPrefix } from "@/lib/projectCode";
@@ -13,8 +13,9 @@ const staff = m({ neo_id: "staff" });
 const leader = m({ neo_id: "lead", neo_manager: "기획1팀" });
 const admin = m({ neo_id: "adm", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin" });
 const ceo = m({ neo_id: "boss", neo_team: "경영관리", neo_subteam: "대표", neo_manager: "ceo" });
-const flags = (s: string, writeid = "staff") => ({
-  writeid, confirm_manager: s[0], confirm_kuckjang: s[1], confirm_admin: s[2], confirm_ceo: s[3],
+// 행사일은 지난 날로 둔다: 승인요청은 행사가 끝난 뒤에만 되므로(행사일 시험은 아래 「완료 승인 요청 시점」)
+const flags = (s: string, writeid = "staff", project_date: string | null = "2020.01.01") => ({
+  writeid, confirm_manager: s[0], confirm_kuckjang: s[1], confirm_admin: s[2], confirm_ceo: s[3], project_date,
 });
 
 describe("금액 계산", () => {
@@ -61,6 +62,33 @@ describe("프로젝트 4단 승인", () => {
     expect(projectActions(admin, flags("YYNN"), "lead")).toEqual(["admin"]);
     // 관리팀 승인 뒤에는 팀장 승인 버튼이 남지 않는다
     expect(projectActions(leader, flags("YNYN"), "lead")).toEqual([]);
+  });
+  it("완료 승인 요청 시점: 견적엔 승인이 없고, 행사가 끝난 다음 날부터 한 번 요청한다", () => {
+    const today = "2026-12-24";
+    // 하루 행사: 행사 당일까지는 못 하고 다음 날부터
+    expect(projectActions(staff, flags("NNNN", "staff", "2026.12.24"), "lead", false, today)).toEqual([]);
+    expect(projectActions(staff, flags("NNNN", "staff", "2026.12.23"), "lead", false, today)).toEqual(["manager"]);
+    expect(projectRequestWait({ project_date: "2026.12.24" }, today)).toBe("행사가 끝난 뒤 승인요청합니다. 2026.12.25부터 할 수 있습니다.");
+    // 기간 행사는 끝일 기준 (시작일이 지났어도 끝일 전이면 못 한다). 점·빗금·물결 표기 모두
+    expect(projectActions(staff, flags("NNNN", "staff", "2026.12.20-2026.12.24"), "lead", false, today)).toEqual([]);
+    expect(projectActions(staff, flags("NNNN", "staff", "2026-12-20 ~ 2026-12-23"), "lead", false, today)).toEqual(["manager"]);
+    // 달·해 넘김
+    expect(projectRequestWait({ project_date: "2026.12.31" }, today)).toMatch(/2027\.01\.01부터/);
+    // 견적 단계(행사 전)의 새 프로젝트는 요청 단추가 없다
+    expect(projectActions(staff, flags("NNNN", "staff", "2027.01.15"), "lead", false, today)).toEqual([]);
+    // 행사일이 없거나 읽을 수 없으면 언제 끝났는지 몰라 막고, 행사일을 넣으라고 알린다
+    expect(projectActions(staff, flags("NNNN", "staff", null), "lead", false, today)).toEqual([]);
+    expect(projectRequestWait({ project_date: "" }, today)).toMatch(/행사일을 넣어/);
+    expect(projectRequestWait({ project_date: "미정" }, today)).toMatch(/행사일을 넣어/);
+    // 등록자가 없어져 팀장·관리팀이 대신 요청할 때도 같은 날짜 규칙
+    expect(projectActions(admin, flags("NNNN", "gone", "2026.12.30"), "lead", true, today)).toEqual([]);
+    expect(projectActions(admin, flags("NNNN", "gone", "2026.12.01"), "lead", true, today)).toEqual(["manager"]);
+    // 「행사 뒤」 알림은 요청할 사람에게만, 날짜 때문에만 막힐 때만
+    expect(projectRequestWaitFor(staff, flags("NNNN", "staff", "2026.12.30"), "lead", false, today)).toMatch(/2026\.12\.31부터/);
+    expect(projectRequestWaitFor(leader, flags("NNNN", "staff", "2026.12.30"), "lead", false, today)).toBeNull();
+    expect(projectRequestWaitFor(staff, flags("YNNN", "staff", "2026.12.30"), "lead", false, today)).toBeNull();
+    // 요청 뒤 단계(팀장·관리팀·대표)는 행사일과 상관없다
+    expect(projectActions(leader, flags("YNNN", "staff", "2027.01.15"), "lead", false, today)).toEqual(["leader"]);
   });
   it("관리팀·대표 승인이 끝난 프로젝트는 경영관리만 고친다", () => {
     expect(canEditProject(staff, { confirm_admin: "N", confirm_ceo: "N" })).toBe(true);
