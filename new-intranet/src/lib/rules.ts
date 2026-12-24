@@ -211,7 +211,7 @@ export const projectRequested = (p: Pick<ProjectFlags, (typeof PROJECT_REQUEST_F
 export const projectRequestedSql = (a = "") => `(${PROJECT_REQUEST_FLAGS.map((k) => yesSql(`${a}${k}`)).join(" OR ")})`;
 
 /** 프로젝트에 딸린 것의 수 (삭제 판단에 쓴다) */
-/** reserve: 리저브 장부에서 이 프로젝트를 가리키는 기록 수(나온 행사 + 사용 + 옮겨 적은 예전 리저브 계산서). 장부는 전환 때 비우지 않아, 지우면 가리킬 곳이 없어진다 */
+/** reserve: 리저브 장부에서 이 프로젝트를 가리키는 기록 수(발생 행사 + 사용 + 이관 원본 행사). 장부는 전환 때 비우지 않아, 지우면 가리킬 곳이 없어진다 */
 export type ProjectChildren = { lines: number; payments: number; cards: number; ledger: number; reserve: number };
 
 /**

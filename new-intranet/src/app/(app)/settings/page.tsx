@@ -317,7 +317,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="reserve">
         <p>
           지금 <b>{st.reserveOn ? "열림" : "닫힘"}</b>
-          {st.reserveOn && <> · 남은 돈 {won(reserveT.left)}원 · 사용 예정 {reserveT.plannedCount}건</>}
+          {st.reserveOn && <> · 잔액 {won(reserveT.left)}원 · 사용 예정 {reserveT.plannedCount}건</>}
         </p>
         <ActionForm action={reserveMenuAction} className="form">
           <input type="hidden" name="on" value={st.reserveOn ? "N" : "Y"} />

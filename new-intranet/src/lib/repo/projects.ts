@@ -125,7 +125,7 @@ export type ProjectRow = Project & { expect_total: number; execute_total: number
 export const childrenOf = (r: Pick<ProjectRow, "line_n" | "pay_n" | "card_n" | "ledger_n" | "reserve_n">): ProjectChildren =>
   ({ lines: Number(r.line_n ?? 0), payments: Number(r.pay_n ?? 0), cards: Number(r.card_n ?? 0), ledger: Number(r.ledger_n ?? 0), reserve: Number(r.reserve_n ?? 0) });
 
-/** 리저브 장부에서 프로젝트를 가리키는 기록 수(나온 행사 + 사용 + 옮겨 적은 예전 리저브 계산서). 목록(SQL)과 삭제 직전 다시 세기(childCounts)가 같은 표·칸을 본다 */
+/** 리저브 장부에서 프로젝트를 가리키는 기록 수(발생 행사 + 사용 + 이관 원본 행사). 목록(SQL)과 삭제 직전 다시 세기(childCounts)가 같은 표·칸을 본다 */
 const reserveRefSql = (p: string) => `(${RESERVE_PROJECT_REFS.map((r) => `(SELECT COUNT(*) FROM ${r.table} z WHERE z.${r.col} = ${p}.pro_num)`).join(" + ")})`;
 
 /** 등록자가 차단됐거나 이 프로젝트를 볼 수 없게 됐는가 (roles.canSeeProject 와 같은 조건) */

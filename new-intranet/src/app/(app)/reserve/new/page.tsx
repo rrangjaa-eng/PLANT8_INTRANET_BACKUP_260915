@@ -17,8 +17,8 @@ import { ReserveClosed } from "../parts";
 export const metadata = { title: "리저브 계산서 등록" };
 
 /**
- * 계산서 1장 + 첫 봉투(PO 하나). 봉투를 더 나누려면 등록 뒤 계산서 화면에서 「봉투 더하기」.
- * 섞인 계산서는 아직 쓸 행사를 모르는 몫만 봉투로 적는다(정해진 행사 몫은 지금처럼 그 프로젝트 계산서 칸에).
+ * 계산서 1장 + 첫 PO별 리저브(PO 하나). PO별 리저브를 더 나누려면 등록 뒤 계산서 화면에서 「PO별 리저브 추가」.
+ * 섞인 계산서는 아직 쓸 프로젝트를 모르는 몫만 PO별 리저브로 적는다(정해진 프로젝트 몫은 지금처럼 그 프로젝트 계산서 칸에).
  */
 export default async function NewReserveBill({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdminTeam();
@@ -45,20 +45,20 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
           </label>
           <label>발행일<DateInput name="issue_date" required defaultValue={from?.items[0]?.date || kstTodayIso()} /></label>
           <label>계산서 금액<MoneyInput name="total" required defaultValue={fromSum || ""} /></label>
-          <label className="span2">옮겨 적은 예전 리저브 행사
+          <label className="span2">이관 원본 프로젝트
             <select name="moved_from" defaultValue={from ? String(from.pro_num) : ""}>
               <option value="">없음(새로 받은 리저브)</option>
               {manual.map((m) => <option key={m.pro_num} value={m.pro_num ?? ""}>{shownName(m.project_name)}</option>)}
             </select>
           </label>
-          <label className="span2">메모<input name="bill_memo" maxLength={300} placeholder="섞인 계산서면 전체 금액·정해진 행사 몫" /></label>
+          <label className="span2">메모<input name="bill_memo" maxLength={300} placeholder="섞인 계산서면 전체 금액·정해진 프로젝트 몫" /></label>
         </fieldset>
         <fieldset className="fields">
-          <legend>첫 봉투 (PO 하나)</legend>
+          <legend>첫 PO별 리저브</legend>
           <label>PO 번호<input name="po_no" maxLength={60} /></label>
-          <label>봉투 금액<MoneyInput name="amount" required defaultValue={fromSum || ""} /></label>
-          <label className="span2">나온 행사(쓰고 남은 돈이면)
-            <ProjectPick name="from_pro_num" options={projects} defaultValue="" empty="없음(처음부터 미리 낸 돈)" />
+          <label>배정액<MoneyInput name="amount" required defaultValue={fromSum || ""} /></label>
+          <label className="span2">발생 프로젝트(잔액 전환분이면)
+            <ProjectPick name="from_pro_num" options={projects} defaultValue="" empty="없음(선결제분)" />
           </label>
           <label className="span2">메모<input name="memo" maxLength={300} /></label>
         </fieldset>

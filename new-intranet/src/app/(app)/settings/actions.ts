@@ -209,7 +209,7 @@ export async function renameTeamAction(fd: FormData) {
 }
 
 /**
- * 리저브 메뉴 열기·닫기(12-24 사용자 결정). 일반 설정 묶음과 따로 저장한다: 닫기는 남은 돈이 0원이고 사용 예정이 없을 때만이라,
+ * 리저브 메뉴 열기·닫기(12-24 사용자 결정). 일반 설정 묶음과 따로 저장한다: 닫기는 잔액이 0원이고 사용 예정이 없을 때만이라,
  * 설정 잠금을 잡은 뒤 장부를 다시 세서 막는다(리저브 쓰기도 같은 잠금이라 세는 사이에 새 기록이 끼어들지 않는다).
  */
 export async function reserveMenuAction(fd: FormData) {

@@ -65,9 +65,9 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
   },
   reserve: {
     client_num: "클라이언트 번호", client: "클라이언트", issue_date: "계산서 발행일", total: "계산서 금액", memo: "메모",
-    bill_id: "계산서 번호", po_no: "PO 번호", amount: "금액", moved_from: "옮겨 적은 예전 리저브 행사",
-    from_pro_num: "나온 행사 번호", from_project: "나온 행사",
-    reserve_id: "봉투 번호", kind: "기록 종류", project: "행사", state: "상태", basis: "근거",
+    bill_id: "계산서 번호", po_no: "PO 번호", amount: "금액", moved_from: "이관 원본 프로젝트",
+    from_pro_num: "발생 프로젝트 번호", from_project: "발생 프로젝트",
+    reserve_id: "PO별 리저브 번호", kind: "종류", project: "프로젝트", state: "상태", basis: "근거",
   },
   category: { cate_num: "대분류 번호", cate_title: "대분류 이름", NUM: "번호", CATE_NUM: "대분류 번호", CATE_TIT: "대분류", SUBCATE_TIT: "소분류 이름", SUBCATE_ALIGN: "순서", CATE_DIVISION: "구분" },
 };

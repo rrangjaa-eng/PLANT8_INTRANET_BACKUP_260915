@@ -44,7 +44,7 @@ export async function removeClient(fd: FormData) {
     const gone = !(await deleteClient(c.num, async (db) => {
       const used = c.partner_id ? await clientProjectCount(c.partner_id, db) : 0;
       if (used) return `「${c.partner_name ?? ""}」${josa(String(c.partner_name ?? ""), "은는")} 프로젝트 ${used}건에 쓰이고 있어 삭제할 수 없습니다. 지우면 그 프로젝트를 고칠 때 클라이언트를 다시 골라야 합니다.`;
-      // 리저브 장부는 클라이언트를 번호로 가리키고 전환 때도 비우지 않는다: 지우면 그 클라이언트의 남은 돈을 볼 곳이 없어진다
+      // 리저브 장부는 클라이언트를 번호로 가리키고 전환 때도 비우지 않는다: 지우면 그 클라이언트의 잔액을 볼 곳이 없어진다
       const bills = await reserveBillsOfClient(c.num, db);
       return bills ? `「${c.partner_name ?? ""}」${josa(String(c.partner_name ?? ""), "은는")} 리저브 장부 계산서 ${bills}장에 적혀 있어 삭제할 수 없습니다.` : "";
     }));
