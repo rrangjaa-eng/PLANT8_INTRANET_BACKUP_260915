@@ -66,7 +66,7 @@ jobs:
         id: lfs
         working-directory: .
         run: echo "oid=$(git lfs ls-files -l -I db_backup_260915.sql | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: backup
         with:
           path: db_backup_260915.sql
