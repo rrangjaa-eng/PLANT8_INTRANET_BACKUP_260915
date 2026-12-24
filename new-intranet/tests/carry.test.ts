@@ -160,7 +160,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (up) await dropClient("__tc");
   if (up) {
-    if (pay) await deletePayment(pay, admin).catch(() => {});
+    if (pay) await deletePayment(pay, admin);
     if (pro) {
       await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [pro]);
       await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);

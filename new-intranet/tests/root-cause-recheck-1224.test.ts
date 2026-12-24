@@ -56,10 +56,10 @@ afterAll(async () => {
       await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum]);
       await deleteProject(proNum);
     }
-    await exec("DELETE FROM app_project_code_seq WHERE prefix = '96'").catch(() => {});
+    await exec("DELETE FROM app_project_code_seq WHERE prefix = '96'");
     await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE '__r%'");
     await exec("DELETE FROM fone_partners WHERE company LIKE '__r%'");
-    await exec("DELETE FROM app_audit_log WHERE title LIKE '__r%'").catch(() => {});
+    await exec("DELETE FROM app_audit_log WHERE title LIKE '__r%'");
     await dropClient("__r");
   }
   await pool().end();

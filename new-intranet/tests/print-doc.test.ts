@@ -118,7 +118,7 @@ describe("완료보고서 인쇄 문서", () => {
     expect(printCss).not.toMatch(/\.rp-lines col\./);
   });
   it("업체 칸(co)은 이름 길이로 커지지 않고 한 줄 말줄임표, 화면에서는 title 로 전체 이름", () => {
-    expect(css).toMatch(/@media screen and \(min-width: 761px\), print \{\s*table th\.co \{ width: 150px; \}\s*table td\.co \{[^}]*white-space: nowrap; overflow: hidden; text-overflow: ellipsis;/);
+    expect(css).toMatch(/@media screen and \(min-width: 761px\), print \{\s*table th\.co \{ width: var\(--co-w\); \}\s*table td\.co \{[^}]*white-space: nowrap; overflow: hidden; text-overflow: ellipsis;/);
     const files = ["src/components", "src/app"].flatMap((d) => fs.readdirSync(path.join(ROOT, d), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx")).map((f) => path.join(d, f)));
     let n = 0;
     for (const f of files)

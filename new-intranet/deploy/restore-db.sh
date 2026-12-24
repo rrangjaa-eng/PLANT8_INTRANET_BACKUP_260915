@@ -145,6 +145,8 @@ if [ "$PRACTICE" = 1 ]; then
 fi
 
 step "2 복제본 자료를 파일로 내보내기"
+# 이 파일엔 평문 비밀번호·계좌가 든다. 버킷이 restore/ 를 일주일 뒤 지우게 보관 규칙을 먼저 맞춘다(손으로 setup-sync.sh 를 다시 돌리지 않아도 되게)
+set_lifecycle || echo "  (버킷 보관 기간을 맞추지 못했습니다. 되살리기는 계속합니다. 끝난 뒤 restore/ 의 파일을 지우세요)"
 OBJ="$BUCKET/restore/${CLONE}.sql.gz"
 CLONE_SA="$(gcloud sql instances describe "$CLONE" --format='value(serviceAccountEmailAddress)')"
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${CLONE_SA}" --role=roles/storage.objectAdmin --condition=None >/dev/null

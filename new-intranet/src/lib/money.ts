@@ -9,6 +9,11 @@
  *     금액을 읽는 함수는 모두 이 바꾸기를 거친다: 화면(isAmountText·typedAmount·tidyAmount·editAmount)과 서버(readAmount).
  */
 
+import { EDGE_SPACE } from "./roles";
+
+/** 저장된 금액에서 떼는 글자(쉼표·빈칸)의 SQL 정규식 모음. SQL 글자 안에 들어가므로 역슬래시를 두 겹으로 */
+const MONEY_STRIP_SQL = `[,${EDGE_SPACE}]`.replace(/\\/g, "\\\\");
+
 const PLAIN = /^[0-9,]*$/;
 const SIGNED = /^-?[0-9,]*$/;
 
@@ -124,8 +129,12 @@ export function storedAmount(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** storedAmount 의 SQL 짝: "1,650,000" 같은 글자 금액을 숫자로. 처음 나오는 숫자 덩어리만 읽는다 (읽을 수 없으면 NULL) */
-export const sqlMoney = (col: string) => `CAST(REGEXP_SUBSTR(REPLACE(REPLACE(COALESCE(${col}, ''), ',', ''), ' ', ''), '-?[0-9]+') AS SIGNED)`;
+/**
+ * storedAmount 의 SQL 짝: "1,650,000" 같은 글자 금액을 숫자로. 처음 나오는 숫자 덩어리만 읽는다 (읽을 수 없으면 NULL).
+ * 떼는 글자는 storedAmount 의 [,\s] 와 같은 모음이다(쉼표와 JS \s = roles.EDGE_SPACE: 탭·줄바꿈·전각 빈칸 포함).
+ * 예전엔 쉼표와 보통 빈칸만 떼어 「1\t000」이 화면에선 1,000, 목록 합계·정렬에선 1로 읽혔다. 같은 답인지는 tests/money-sql.test.ts 가 로컬 DB로 본다.
+ */
+export const sqlMoney = (col: string) => `CAST(REGEXP_SUBSTR(REGEXP_REPLACE(COALESCE(${col}, ''), '${MONEY_STRIP_SQL}', ''), '-?[0-9]+') AS SIGNED)`;
 
 /**
  * 계산서 금액 칸: 맨 앞 숫자와 뒤에 붙은 메모를 나눈다. 예) 22,629,017(카결 28,999,000)

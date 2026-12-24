@@ -102,3 +102,30 @@ describe("README는 규칙을 다시 적지 않고 기록·코드를 가리킨�
     expect(readme.match(/(?:표|파일|시험)[^\n。.]{0,20}?\d+\s*개/g) ?? []).toEqual([]);
   });
 });
+
+describe("전환 뒤로 미룬 일은 결정 기록과 전환 뒤 정리 문서 두 곳에 같은 번호로 있다", () => {
+  const cleanup = fs.readFileSync(path.join(ROOT, "docs/after-cutover-cleanup.md"), "utf8");
+  // 결정 기록: 내용 칸이 「전환 뒤로 미룸」으로 시작하는 줄(취소선 그은 줄은 끝난 일)의 출처 칸 번호
+  const deferred = new Set<string>();
+  for (const line of DECISIONS.split("\n")) {
+    if (!line.startsWith("| 20")) continue;
+    const cells = line.split("|").map((c) => c.trim());
+    if (cells[3]?.startsWith("전환 뒤로 미룸")) for (const n of numbersIn(cells[2] ?? "")) deferred.add(n);
+  }
+  // 정리 문서: 「전환 뒤 바꿀 규칙·자료」 절 표의 첫 칸 번호
+  const section = cleanup.slice(cleanup.indexOf("## 전환 뒤 바꿀 규칙·자료"));
+  const listed = new Set<string>();
+  for (const line of section.split("\n").slice(1)) {
+    if (line.startsWith("## ")) break;
+    if (line.startsWith("| ")) for (const n of numbersIn(line.split("|")[1] ?? "")) listed.add(n);
+  }
+
+  it("절이 있고 비어 있지 않다", () => {
+    expect(cleanup).toContain("## 전환 뒤 바꿀 규칙·자료");
+    expect(deferred.size).toBeGreaterThan(0);
+  });
+  it("결정 기록에만 있거나 정리 문서에만 있는 번호가 없다", () => {
+    expect({ 결정에만: [...deferred].filter((n) => !listed.has(n)).sort(), 정리에만: [...listed].filter((n) => !deferred.has(n)).sort() })
+      .toEqual({ 결정에만: [], 정리에만: [] });
+  });
+});
