@@ -200,7 +200,7 @@ function NewRow({ row, form: f, pro, adjustOnly, trRef, onGone, children }: { ro
           negative={n(v.exe, true) < 0} fixed={adjustOnly} />
       </td>
       <td className="row-actions">
-        <button type="button" className={`btn small row-save${touched ? " navy" : ""}`} onClick={save} disabled={busy} data-unsaved={touched ? f : undefined} title="이 줄만 바로 등록합니다" aria-label={rowLabel(row, "등록")}>
+        <button type="button" className={`btn small row-save${touched ? " primary" : ""}`} onClick={save} disabled={busy} data-unsaved={touched ? f : undefined} title="이 줄만 바로 등록합니다" aria-label={rowLabel(row, "등록")}>
           {busy ? "등록 중" : "등록"}
         </button>
         <button type="button" className="btn small" onClick={onGone} disabled={busy} aria-label={rowLabel(row, "빼기")}>빼기</button>

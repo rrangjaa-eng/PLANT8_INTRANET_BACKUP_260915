@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/DateInput";
 import Link from "next/link";
 import { canSeeProject, choiceOf, isMgmt, teamChoices, teamName, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
@@ -86,7 +87,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
           ))}
           {!cards.length && <span className="muted">고를 수 있는 법인카드가 없습니다. 경영관리에 「보유 법인카드」 등록을 요청해 주세요.</span>}
         </fieldset>
-        <label>사용일 *<input type="date" name="used_date" defaultValue={toIso(c?.used_date)} required {...DATE_RANGE} /></label>
+        <label>사용일 *<DateInput name="used_date" defaultValue={toIso(c?.used_date)} required {...DATE_RANGE} /></label>
         <label>사용자 *<input name="used_name" defaultValue={c?.used_name ?? ""} required maxLength={45} /></label>
         <table className="wide entry">
           <thead><tr><th>#</th><th>업체</th><th className="n">금액</th><th>사용 내용</th></tr></thead>

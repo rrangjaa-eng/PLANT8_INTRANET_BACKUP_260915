@@ -1,3 +1,5 @@
+import { DateInput } from "@/components/DateInput";
+import { PAY_APPROVE_TONE } from "./btnTone";
 import { DATE_RANGE } from "@/lib/dates";
 import { isRejectAction, PAYMENT_ACTION_LABEL, paymentActions, type PaymentAction } from "@/lib/rules";
 import type { Member } from "@/lib/roles";
@@ -41,7 +43,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
           </ActionForm>
         ) : isRejectAction(a) ? (
           <RejectBox key={a}>
-            <summary className={`${size} ${compact ? "line-danger" : "danger"}`} title={full(a)}>{name(a)}</summary>
+            <summary className={`${size} danger`} title={full(a)}>{name(a)}</summary>
             <ActionForm action={decidePayment}>
               <input type="hidden" name="num" value={p.num} />
               <input type="hidden" name="action" value={a} />
@@ -58,11 +60,11 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             <input type="hidden" name="_seen" value={verOf(p, PAYMENT_BODY)} />
             {a === "adminApprove" && dueDefault !== undefined ? (
               <>
-                <label>지급예정일{dueSaved ? null : <span className="due-unsaved">저장 전</span>} <input type="date" name="due_date" defaultValue={dueDefault} {...DATE_RANGE} /></label>
+                <label>지급예정일{dueSaved ? null : <span className="due-unsaved">저장 전</span>} <DateInput name="due_date" defaultValue={dueDefault} {...DATE_RANGE} /></label>
                 <button className={size} type="submit" formAction={savePayDue}>지급예정일 저장</button>
               </>
             ) : null}
-            <ConfirmButton message={`${LABEL[a]} 하시겠습니까?`} className={`${size} ok`} title={LABEL[a]}>{name(a)}</ConfirmButton>
+            <ConfirmButton message={`${LABEL[a]} 하시겠습니까?`} className={`${size} ${PAY_APPROVE_TONE}`} title={LABEL[a]}>{name(a)}</ConfirmButton>
           </ActionForm>
         ),
       )}

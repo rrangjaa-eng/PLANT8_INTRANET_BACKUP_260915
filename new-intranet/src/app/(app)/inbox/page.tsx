@@ -38,7 +38,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       {nothing && (
         <div className="panel inbox-empty">
           <p>지금 결재할 것이 없습니다.</p>
-          <div className="row-actions"><Link className="btn" href="/projects">프로젝트 보기</Link><Link className="btn" href="/payments">페이먼트 보기</Link></div>
+          <div className="row-actions"><Link className="btn primary" href="/projects">프로젝트 보기</Link><Link className="btn" href="/payments">페이먼트 보기</Link></div>
         </div>
       )}
       <PaySection me={me} st={st} box={box} />

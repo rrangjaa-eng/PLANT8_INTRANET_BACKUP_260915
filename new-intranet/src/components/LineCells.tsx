@@ -227,7 +227,7 @@ export function LineCells(props: Props) {
       <td className="row-actions">
         <button
           type="button"
-          className={`btn small row-save${dirty ? " navy" : ""}`}
+          className={`btn small row-save${dirty ? " primary" : ""}`}
           onClick={save}
           disabled={busy}
           data-unsaved={dirty ? f : undefined}
