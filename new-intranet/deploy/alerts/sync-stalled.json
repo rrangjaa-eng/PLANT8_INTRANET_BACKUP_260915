@@ -1,0 +1,15 @@
+{
+  "displayName": "인트라넷: 자동 가져오기 멈춤",
+  "documentation": { "mimeType": "text/markdown", "content": "15분 자동 가져오기가 1시간 넘게 한 번도 끝까지 돌지 않았습니다(실패 경보는 돌다가 실패해야 오므로, 아예 돌지 않으면 이 경보만 옵니다). docs/operations.md 「자동 가져오기가 1시간 넘게 돌지 않을 때」를 따르세요." },
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "가져오기 작업이 1시간 동안 성공한 회차 없음",
+    "conditionAbsent": {
+      "filter": "metric.type=\"run.googleapis.com/job/completed_execution_count\" AND resource.type=\"cloud_run_job\" AND resource.label.job_name=\"__JOB__\" AND metric.label.result=\"succeeded\"",
+      "aggregations": [{ "alignmentPeriod": "900s", "perSeriesAligner": "ALIGN_SUM", "crossSeriesReducer": "REDUCE_SUM" }],
+      "duration": "3600s",
+      "trigger": { "count": 1 }
+    }
+  }],
+  "alertStrategy": { "autoClose": "86400s" }
+}

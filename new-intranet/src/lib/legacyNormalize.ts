@@ -13,6 +13,8 @@
  * - 국(fone_member.neo_team, fone_project.team, CARD_USED.neo_team): 팀에서 계산한 값(roles.teamOfSubteam, 결정 161). 팀이 빈 줄은 두지 않는다.
  * - 작성자·결재자 아이디 칸: 앞뒤 빈칸만 지운다(직원 표의 아이디는 로그인 열쇠라 건드리지 않는다).
  * - 페이먼트의 줄 번호(QUOTATION_PAYMENT.quo_num): 「 12, 13 ,」 → 「12,13」 (rules.parseQuoNums 와 같은 답).
+ * - 계산서(fone_project.invoice_*): 줄 금액 없이 합계만 적힌 옛 자료를 「그 합계 한 줄」로 적는다(invoices.readInvoices 가 읽어 온 줄 그대로,
+ *   12-17 결정 「계산서는 줄이 원본」). 합계 숫자는 그대로다. 읽을 수 없는(JSON 아닌) 값은 원문을 지우지 않게 두고 관리팀 화면에 원문이 보인다.
  * 정리 뒤에도 읽는 규칙(yes·kindOf·lineStatusOf·isCommon·roleOf·parseQuoNums)의 답은 그대로다(tests/legacy-normalize.test.ts).
  * 전환 전(가져오기 중)에는 부르지 않는다: 옛 표 값을 바꾸면 가져오기가 「새 인트라넷에서 고친 줄」로 보고 예전 인트라넷 승인을 막는다.
  * 몇 번 불러도 같은 결과다(이미 맞는 줄은 건드리지 않는다).
@@ -23,6 +25,7 @@ import { KIND_ALIAS } from "./cardKinds";
 import { teamNameSql } from "./roleSql";
 import { COMMON, ROLE_ADMIN, ROLE_CEO, roleTeam, sameName, teamName, teamOfSubteam, TEAM_ONLY } from "./roles";
 import { LINE_STATUS, parseQuoNums } from "./rules";
+import { invoiceEmptySql, invoiceRecord, invoiceTotalEmptySql, readInvoices, type InvoiceSource } from "./invoices";
 
 export const YN_COLUMNS = {
   fone_project: ["confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo", "po_gbn"],
@@ -46,7 +49,7 @@ export const ID_COLUMNS = [
 
 export type NormalizeResult = {
   yn: number; payStatus: number; cardKind: number;
-  lineStatus: number; common: number; team: number; leader: number; dept: number; id: number; quoNum: number;
+  lineStatus: number; common: number; team: number; leader: number; dept: number; id: number; quoNum: number; invoice: number;
 };
 
 /** 한 칸을 Y/N 으로: 이미 정확히 'Y'·'N' 인 줄은 건드리지 않는다(BINARY: 'y' 도 고친다) */
@@ -128,5 +131,19 @@ export async function normalizeLegacyValues(db: Db = pool(), teams: readonly str
 
   const quoNum = await remap("QUOTATION_PAYMENT", "quo_num", (v) => parseQuoNums(v).join(","), db);
 
-  return { yn, payStatus, cardKind, lineStatus, common, team, leader, dept, id, quoNum };
+  // 합계만 있는 계산서 → 그 합계 한 줄. 줄 금액이 빈 모양(NULL·[]·[""] 등, invoiceEmptySql)이고 합계가 0 이 아닌 것만
+  let invoice = 0;
+  const totalOnly = await rows<InvoiceSource & { pro_num: number }>(
+    `SELECT pro_num, invoice_money, invoice_date, invoice_price FROM fone_project
+      WHERE ${invoiceEmptySql("invoice_money")} AND NOT ${invoiceTotalEmptySql("invoice_price")}`, [], db);
+  for (const p of totalOnly) {
+    // 발행일 칸을 읽을 수 없으면 원문을 지우게 되므로 손대지 않는다(화면은 원문을 그대로 보여 준다)
+    const read = readInvoices(p);
+    if (read.broken) continue;
+    const r = invoiceRecord(read.items);
+    invoice += (await exec("UPDATE fone_project SET invoice_money = ?, invoice_date = ?, invoice_price = ? WHERE pro_num = ?",
+      [r.invoice_money, r.invoice_date, r.invoice_price, p.pro_num], db)).affectedRows;
+  }
+
+  return { yn, payStatus, cardKind, lineStatus, common, team, leader, dept, id, quoNum, invoice };
 }

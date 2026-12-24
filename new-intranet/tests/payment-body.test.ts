@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 
 import { one, pool, rows } from "@/lib/db";
-import { PAYMENT_TABLES } from "@/lib/paymentTables";
+import { PAYMENT_TABLES, RETIRED_PAYMENT_TABLES } from "@/lib/paymentTables";
 import { PAYMENT_BODY, PAYMENT_VER } from "@/lib/repo/payments";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 
@@ -34,7 +34,7 @@ describe("결재 지문에 들어가는 페이먼트 내용", () => {
     const inDb = (await rows<{ t: string }>(
       "SELECT table_name AS t FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE 'app\\_payment\\_%'",
     )).map((r) => r.t);
-    const listed = new Set(PAYMENT_TABLES.map((x) => x.table));
+    const listed = new Set([...PAYMENT_TABLES.map((x) => x.table), ...RETIRED_PAYMENT_TABLES]);
     expect(inDb.filter((t) => !listed.has(t))).toEqual([]);
     // body 로 적은 칸이 실제 표에 있다 (이름이 틀리면 페이먼트를 읽을 때 SQL 오류가 난다)
     for (const t of PAYMENT_TABLES.filter((x) => x.body)) {

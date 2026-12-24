@@ -15,6 +15,8 @@
 - **X-xx**: 2026-12-17 재점검 코덱스 검토(X-01~16).
 - **K1~K8-xx**: 2026-12-17 공통 코드로 모은 뒤 빠진 곳 전수조사(K1 업무 규칙·K2 자료 구조·K3 공통 코드·K4 설정·배포·K5 가져오기·전환·K6 시험·K7 문서·K8 화면).
 - **다른 분야 S·I·B·O·P·A·T·X·V·C-xx**: 2026-12-17 다른 분야 빈틈 전수조사(S 보안·I 자료 무결성·B 백업·O 운영·P 성능·A 접근성·T 날짜·X 출력물·V 개인정보·C 전환·인수인계). 앞 점검과 글자가 같으므로 코드·시험에는 늘 「다른 분야」를 붙여 적는다.
+- **판정 N-xx**: 2026-12-23 AI 슬롭 전 분야 판정(N-01~08).
+- **다시 찾기 N·G-xx**: 2026-12-24 증상만 가린 코드 다시 찾기(12-17 G 70건 재판정 + 새 N-01~15). 12-23 「판정 N-xx」와 다른 번호이므로 늘 「다시 찾기」를 붙인다.
 - 시험 이름과 코드 주석에 적는 번호는 이 표에 있는 번호만 쓴다(tests/decision-numbers.test.ts가 본다). 바뀐 결정은 옛 줄을 지우지 않고 ~~취소선~~과 새 번호를 단다.
 - 2026-11-26에 있었던 권한 전수조사와 검색 전수조사는 시험 머리 주석에만 이름이 남아 있었다. 번호는 없었다.
 - **K1~K8-xx**: 2026-12-17 공통 코드로 모은 뒤 빠진 곳 전수조사.
@@ -367,3 +369,13 @@
 | 2026-12-23 | 판정 N-02 | 전환 30일 정리 뒤 걷어낼 전환 전용 코드와 차례를 docs/after-cutover-cleanup.md 에 정해 둔다 | docs/after-cutover-cleanup.md |
 | 2026-12-24 | 결정 | 견적에는 승인이 없다. 프로젝트 승인요청은 프로젝트가 끝났다는 완료 승인 요청이라 행사가 끝난 다음 날(한국 시간, 기간 행사는 끝일 기준)부터 한 번 한다. 행사일이 없으면 막고 행사일을 넣으라고 알린다. 남은 페이먼트·계산서는 막지 않는다. 목록 담당자 칸은 단추 대신 「12.25부터」(해가 다르면 해까지)·「행사일 없음」을 글자로 보인다(휴대폰은 마우스를 올릴 수 없어 표시만으로 알게). 서버·목록 모두 rules.projectRequestWait 하나 | src/lib/rules.ts, src/lib/dates.ts, (app)/projects/actions.ts, (app)/projects/page.tsx, tests/rules.test.ts |
 | 2026-12-24 | 요청 | 페이먼트 화면·인쇄의 균형: 4칸 입력 격자는 위아래 표와 같은 폭(바깥 양식은 한 칸 격자, 폭 상한 없음)이고 결재란도 같은 폭. 인쇄 문서는 목록 인쇄용 표 폭 규칙을 받지 않고, 제목은 꺾지 않으며 결재란은 고정 폭, 줄 명세 합계 줄은 마지막 쪽에 한 번 | src/app/globals.css, tests/print-doc.test.ts, docs/design/checks/2026-12-24-payment-balance.md |
+| 2026-12-24 | 다시 찾기 N-02 | 「예전 인트라넷 덤프를 어디까지 반영했나」는 운영 DB(app_sync_state.imported_ref) 한 곳에 적는다. 버킷 state/last-imported.txt·last-ok.txt 는 없앤다(DB 를 되살리면 버킷 기록과 어긋나 되살린 뒤 들어온 예전 쪽 변경을 건너뛰었다). 반영한 덤프는 keep/ 에 가장 새 것과 최근 PITR_DAYS+1일 것을 남겨, 되살린 시각의 기준을 다시 만들 수 있게 한다 | scripts/sync-job.ts, deploy/bucket-folders.json, tests/deploy-lag.test.ts |
+| 2026-12-24 | 다시 찾기 N-03, 결정 | DB 되살리는 동안 직원 화면은 보기만(저장 막기, 끝나면 저절로 풂, 따로 알리지 않음, 사용자 결정 21:52 KST). 표시는 운영 DB 밖의 빈 DB `<DB>_restoring`(되살리기가 운영 DB 를 지우고 다시 만들어도 남게). 표시가 있으면 웹 저장 검사가 안내를 돌려주고 가져오기 회차는 아무것도 하지 않는다. 운영 DB 를 지운 뒤 실패하면 막기·가져오기 멈춤을 풀지 않고 되돌리는 명령과 --release 를 안내한다 | deploy/restore-db.sh, src/lib/restoreHold.ts, src/lib/cutover.ts, deploy/setup-sync.sh, tests/restore-hold.test.ts, tests/ops-safety.test.ts |
+| 2026-12-24 | 다시 찾기 N-04 | 가져오기가 멈췄는지는 작업 밖에서 본다: Cloud Run 작업의 성공 회차가 한 시간 없으면 경보(「자동 가져오기 멈춤」). 15분 실행 다시 켜기 실패를 숨기지 않는다. 가져오기를 끝낼 때(stop-sync.sh) 작업 경보도 지운다 | deploy/alerts/sync-stalled.json, deploy/setup-safety.sh, deploy/stop-sync.sh, deploy/setup-sync.sh |
+| 2026-12-24 | 다시 찾기 N-05 | 업로드 통로가 토큰을 달고 온 요청을 거절하면 오류로 남겨 서버 오류 경보가 알린다(토큰 없는 요청은 기록만). 받는 곳도 자동 배포가 같은 이미지로 갱신한다(배포 계정이 업로드 계정으로 실행할 권한을 받음) | scripts/sync-upload.ts, deploy/common.sh, deploy/setup-github-deploy.sh, .github/workflows/deploy-intranet.yml, tests/upload-reject.test.ts |
+| 2026-12-24 | 다시 찾기 N-06 | 배포가 돌지 않은 것을 알아챈다: 가져오기 작업이 한 시간에 한 번 GitHub 에 운영 커밋(APP_COMMIT) 뒤로 main 에 들어온 배포 대상을 묻고, 90분 넘게 배포되지 않았으면 경고. 저장소 이름은 config.env CODE_REPO 한 곳. GitHub 결제 문제로 Actions 가 멈춘 때의 할 일을 안내서에 적는다. 설정 화면의 버전 표시는 화면 변경이라 넣지 않았다 | src/lib/deployLag.ts, scripts/sync-job.ts, deploy/common.sh, deploy/config.env, docs/operations.md, tests/deploy-lag.test.ts |
+| 2026-12-24 | 다시 찾기 N-13 | 버킷 폴더와 보관 기간은 deploy/bucket-folders.json 한 곳. 버킷 보관 규칙·전환 한 달 뒤 정리·정리 안내가 이 목록에서 나온다. 되살리기 내보내기(restore/)는 7일 뒤 지운다. 스크립트·작업이 목록에 없는 폴더를 쓰면 시험이 실패한다 | deploy/bucket-folders.json, deploy/setup-sync.sh, scripts/sync-job.ts, tests/bucket-folders.test.ts |
+| 2026-12-24 | 다시 찾기 N-14 | 「7일 시각 지정 되살리기」(config.env PITR_DAYS)를 배포 전 DB 보호 확인이 본다. 모자라면 배포를 멈춘다 | deploy/common.sh, deploy/config.env, tests/ops-safety.test.ts |
+| 2026-12-24 | 다시 찾기 G1-07 | 가져오기 회차마다 계산서 빈 줄을 되채우던 단계를 없앤다(원인인 칸별 가져오기는 2026-12-03 세 칸 묶음으로 고쳤다). 줄 없이 합계만 있는 옛 자료는 전환 때 옛 값 정리가 그 합계 한 줄로 적는다(발행일 칸을 읽을 수 없는 것은 원문을 지우지 않게 그대로). 그때까지 화면은 합계를 한 줄로 읽는다 | scripts/syncMerge.ts, src/lib/legacyNormalize.ts, tests/sync-merge.test.ts, tests/legacy-normalize.test.ts |
+| 2026-12-24 | 다시 찾기 G5-07 | 쓰지 않는 결재란 이름 표(app_payment_sign)를 페이먼트 딸린 표 목록에서 지금 뺀다(가져오기·전환·지우기가 더는 옮기지 않음). 표는 이 판이 배포된 뒤 좁히기 sql 로 지운다. 그때까지 「지울 차례인 표」(RETIRED_PAYMENT_TABLES)에 적어 목록 검사가 빼고 보고, 앱 코드가 이름을 다시 쓰면 시험이 실패한다 | src/lib/paymentTables.ts, tests/payment-tables.test.ts, tests/payment-body.test.ts |
+| 2026-12-24 | 다시 찾기 G1-02 | 전환 때 계좌 다시 붙이기(번호+업체 이름이 같을 때만)는 그대로 둔다. 옛 표(예전 인트라넷과 같이 씀)에 업체 번호 칸을 더할 수 없어 전환 전에는 짐작 없이 고칠 방법이 없다. 전환 뒤 번호로 잇는 일과 함께 한다 | scripts/sync-job.ts |

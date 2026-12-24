@@ -41,7 +41,14 @@ export function handler(bucket: string, expected: string) {
     try {
       const url = new URL(req.url || "/", "http://x");
       if (req.method !== "POST" || url.pathname !== "/upload") return send(404, "not found");
-      if (!authorized(req.headers.authorization, expected)) return send(401, "unauthorized");
+      if (!authorized(req.headers.authorization, expected)) {
+        // 토큰을 달고 왔는데 틀리면 예전 서버의 토큰이 이 서비스와 어긋난 것이다(토큰을 바꾸고 EC2 에 다시 붙여 넣지 않은 때 등).
+        // 그대로 두면 예전 인트라넷 자료가 더는 오지 않는데 아무도 모른다 → 오류로 남겨 서버 오류 경보(deploy/alerts/server-errors.json)가 알린다.
+        // 토큰 없이 온 것은 주소를 훑는 낯선 요청이라 오류로 남기지 않는다(경보가 잦아져 진짜 경보를 덮지 않게). 받은 토큰 글자는 적지 않는다
+        if ((req.headers.authorization || "").trim()) logError("upload", "토큰이 맞지 않아 올리기를 거절함(예전 서버의 업로드 토큰이 바뀌었는지 docs/operations.md 「예전 서버 자료가 안 올 때」)");
+        else console.log("토큰 없는 올리기 요청을 거절함");
+        return send(401, "unauthorized");
+      }
       const name = url.searchParams.get("name") || "";
       if (!NAME.test(name)) return send(400, "bad name");
       const chunks: Buffer[] = [];

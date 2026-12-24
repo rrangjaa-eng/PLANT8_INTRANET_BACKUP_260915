@@ -523,20 +523,6 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
           res.updated += taking;
         }
       }
-      // 계산서 합계만 넘어오고 줄은 빈 프로젝트를 되채운다: 합계가 예전 인트라넷과 같고 새 인트라넷 줄만 비어 있을 때만
-      if (p.table === "fone_project" && ["invoice_money", "invoice_date", "invoice_price"].every((k) => p.cols.includes(k))) {
-        const E = EMPTYISH.fone_project;
-        const healed = await affected(
-          c,
-          `UPDATE ${L} l JOIN ${N} n ON ${on("n", "l")} SET l.invoice_money = n.invoice_money, l.invoice_date = n.invoice_date
-           WHERE ${E.invoice_money("l.invoice_money")} AND NOT ${E.invoice_price("l.invoice_price")} AND l.invoice_price = n.invoice_price
-             AND NOT ${E.invoice_money("n.invoice_money")}`,
-        );
-        if (healed) {
-          res.updated += healed;
-          log(`fone_project: 계산서 줄이 비어 있던 ${healed}건을 예전 인트라넷 줄로 채움`);
-        }
-      }
       // 반영 뒤 견주기: AWS 줄이 live에 그대로 있는가
       out.missing += await count(c, `SELECT COUNT(*) n FROM ${N} x WHERE NOT EXISTS (SELECT 1 FROM ${L} l WHERE ${on("l", "x")})`);
       if (cmp.length) out.differing += await count(c, `SELECT COUNT(*) n FROM ${N} x JOIN ${L} l ON ${on("l", "x")} WHERE NOT (${rowSame("l", "x")})`);

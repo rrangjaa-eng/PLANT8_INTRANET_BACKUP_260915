@@ -293,7 +293,7 @@ describe("바뀐 것만 반영", () => {
     ]);
   });
   // 운영에서 실제로 생긴 일: 새 인트라넷에서 빈 계산서로 저장한 뒤 예전 인트라넷에서 계산서를 넣으면 합계만 넘어오고 줄은 비었다
-  it("계산서 줄·발행일·합계는 함께 받고, 줄만 빈 프로젝트는 되채운다", async (ctx) => {
+  it("계산서 줄·발행일·합계는 함께 받고, 회차마다 되채우는 일은 하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const T = (d: string) => `\`${d}\`.fone_project`;
     const row = (n: number, m: string | null, d: string | null, p: number) => [n, m, d, p];
@@ -309,7 +309,9 @@ describe("바뀐 것만 반영", () => {
     const full = ['["1,703,790"]', '["2026.11.25"]', 1703790] as const;
     // 1: 새 인트라넷이 빈 계산서를 [] 로 다시 적음(예전 값은 NULL) → 예전 인트라넷에서 넣은 계산서를 통째로 받는다
     // 2: 예전 값이 [""] 인 경우도 같다
-    // 3: 이미 합계만 넘어와 줄이 빈 프로젝트(지금 운영 26272 모양) → 줄을 되채운다
+    // 3: 새 인트라넷 쪽만 줄이 빈 프로젝트 → 예전 인트라넷이 바꾸지 않았으니 건드리지 않는다.
+    //    예전엔 회차마다 「되채우기」를 했지만, 세 칸을 함께 받게 고친 뒤(위 1·2)로는 이런 줄이 새로 생기지 않는다(12-03 운영 26272 는 그 뒤 첫 회차가 채움).
+    //    줄 없이 합계만 있는 예전 인트라넷 자료는 전환 때 한 번 「합계 한 줄」로 적는다(src/lib/legacyNormalize.ts)
     // 4: 새 인트라넷에서 실제로 계산서를 넣었고 예전 인트라넷도 다른 값으로 고침 → 새 인트라넷 값을 지키고 기록한다
     // 5: 줄이 비고 합계가 예전 인트라넷과 다르면 건드리지 않는다
     await put(names.base, [row(1, null, null, 0), row(2, '[""]', '[""]', 0), row(3, ...full), row(4, null, null, 0), row(5, ...full)]);
@@ -323,7 +325,7 @@ describe("바뀐 것만 반영", () => {
     expect(got).toEqual([
       { pro_num: 1, ...f },
       { pro_num: 2, ...f },
-      { pro_num: 3, ...f },
+      { pro_num: 3, invoice_money: "[]", invoice_date: "[]", invoice_price: 1703790 },
       { pro_num: 4, invoice_money: '["500"]', invoice_date: '["2026.12.01"]', invoice_price: 500 },
       { pro_num: 5, invoice_money: "[]", invoice_date: "[]", invoice_price: 999 },
     ]);
@@ -331,7 +333,7 @@ describe("바뀐 것만 반영", () => {
     expect(await all(`SELECT kind, pk FROM \`${names.live}\`.app_sync_log ORDER BY pk`)).toEqual([{ kind: "양쪽수정", pk: "4" }]);
     // 한 번 더 돌려도 그대로
     await mergeAws(c!, names, { originKnown: true });
-    expect((await all<{ n: number }>(`SELECT COUNT(*) n FROM ${T(names.live)} l JOIN ${T(names.stage)} n USING (pro_num) WHERE l.pro_num IN (1,2,3) AND NOT (l.invoice_money <=> n.invoice_money AND l.invoice_price <=> n.invoice_price)`))[0].n).toBe(0);
+    expect((await all<{ n: number }>(`SELECT COUNT(*) n FROM ${T(names.live)} l JOIN ${T(names.stage)} n USING (pro_num) WHERE l.pro_num IN (1,2) AND NOT (l.invoice_money <=> n.invoice_money AND l.invoice_price <=> n.invoice_price)`))[0].n).toBe(0);
   });
 });
 
