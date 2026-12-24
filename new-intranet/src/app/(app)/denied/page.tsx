@@ -19,7 +19,7 @@ export default async function DeniedPage({ searchParams }: { searchParams: Promi
   return (
     <div className="oops">
       <h1>볼 수 없는 화면입니다</h1>
-      <p>{WHO[q.to ?? ""] ?? "이 계정으로는 볼 수 없는 화면입니다."} 필요하면 관리팀에 요청해 주세요.</p>
+      <p>{(q.to && Object.hasOwn(WHO, q.to) ? WHO[q.to] : null) ?? "이 계정으로는 볼 수 없는 화면입니다."} 필요하면 관리팀에 요청해 주세요.</p>
       <div className="row-actions"><a className="btn primary" href="/projects">프로젝트 목록으로</a></div>
     </div>
   );
