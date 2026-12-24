@@ -9,6 +9,7 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import { projectStepNow } from "@/lib/rules";
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -62,6 +63,54 @@ describe("좁은 PC 왼쪽 메뉴", () => {
     expect(src).toMatch(/addEventListener\("change"/);
     expect(src).not.toMatch(/innerWidth/);
     expect(read("src/app/globals.css")).toMatch(/\.m-projects td\.m-step \{ width: 54px;/);
+  });
+});
+
+describe("좁은 PC 규칙", () => {
+  it("좁은 화면 규칙이 줄이는 값을, 그 뒤에 오는 기본 규칙이 다시 덮지 않는다", () => {
+    const css = read("src/app/globals.css").replace(/\/\*[\s\S]*?\*\//g, "");
+    // 맨 바깥 규칙과 「좁은 PC」 @media 안 규칙을 위치와 함께 모은다
+    type R = { sel: string; props: string[]; at: number };
+    const top: R[] = [];
+    const narrow: R[] = [];
+    const props = (body: string) => body.split(";").map((d) => d.split(":")[0].trim()).filter(Boolean);
+    let i = 0;
+    while (i < css.length) {
+      const open = css.indexOf("{", i);
+      if (open < 0) break;
+      const head = css.slice(i, open).trim();
+      if (head.startsWith("@media")) {
+        let depth = 1, j = open + 1;
+        while (depth && j < css.length) { if (css[j] === "{") depth++; else if (css[j] === "}") depth--; j++; }
+        if (/min-width: 761px\) and \(max-width: \d+px\)/.test(head)) {
+          for (const m of css.slice(open + 1, j - 1).matchAll(/([^{}]+)\{([^}]*)\}/g)) narrow.push({ sel: m[1].trim(), props: props(m[2]), at: open });
+        }
+        i = j;
+      } else {
+        const close = css.indexOf("}", open);
+        top.push({ sel: head, props: props(css.slice(open + 1, close)), at: open });
+        i = close + 1;
+      }
+    }
+    const late = narrow.flatMap((n) => top.filter((t) => t.at > n.at && t.sel === n.sel && t.props.some((p) => n.props.includes(p))).map((t) => `${t.sel} (${n.props.join(",")})`));
+    expect(late).toEqual([]);
+  });
+});
+
+describe("좁은 PC 결재 차례 한 칸", () => {
+  it("지금 차례는 승인 순서(담당자→팀장→관리팀→대표)를 따른다", () => {
+    const f = (m: string, k: string, a: string, c: string) => ({ confirm_manager: m, confirm_kuckjang: k, confirm_admin: a, confirm_ceo: c });
+    expect(projectStepNow(f("N", "N", "N", "N"))).toBe("manager");
+    expect(projectStepNow(f("Y", "N", "N", "N"))).toBe("leader");
+    expect(projectStepNow(f("Y", "Y", "N", "N"))).toBe("admin");
+    expect(projectStepNow(f("Y", "Y", "Y", "N"))).toBe("ceo");
+    expect(projectStepNow(f("Y", "Y", "Y", "Y"))).toBe("done");
+  });
+  it("승인 4칸과 결재 차례 칸은 같은 내용(step)을 쓰고, 좁은 PC(1280px 미만)에서만 바뀐다", () => {
+    const page = read("src/app/(app)/projects/page.tsx");
+    expect(page.match(/className="c m-step[^"]*step-all"/g)?.length).toBe(4);
+    expect(page).toMatch(/className="c step-now"/);
+    expect(read("src/app/globals.css")).toMatch(/min-width: 761px\) and \(max-width: 1279px\) \{\n  \.m-projects \.step-all \{ display: none; \}/);
   });
 });
 

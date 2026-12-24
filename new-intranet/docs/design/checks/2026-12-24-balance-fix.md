@@ -14,7 +14,7 @@
 ## 고친 것
 - [x] 버튼 4가지, 승인 색은 components/btnTone.ts 한 곳 — 근거: tests/balance-ui.test.ts 「버튼 색 네 가지」, 21화면 캡처(/tmp 검사, 결과 /mnt/project-files/new-intranet/balance-1224/fixed/).
 - [x] 바로가기: 위 줄 견적·완료보고서·복사(글자 폭대로), 아래 줄 「실행가·페이먼트 등록」 파랑 전체 폭, 휴대폰도 같은 배치 — 근거: projects-shortcut-pc.png·projects-shortcut-phone.png.
-- [x] 1280~1440px에서 프로젝트 표가 상자 안에 듦: 승인 칸 54px·바로가기 132px, 메뉴를 직접 고르지 않은 사람은 1440px 미만에서 왼쪽 메뉴가 자동으로 접힘(RailToggle RAIL_FOLD_BELOW, 창 크기를 바꿔도 따라감, 직접 고른 선택이 먼저) — 근거: 실측 1280·1366·1400·1440px 넘침 0px(전엔 1366px 76px), 검사 proj-1280·proj-1366. 1093px(1366 화면 125% 확대)은 메뉴를 접어도 155px 넘침(남김, 사용자에게 보고).
+- [x] 1280~1440px에서 프로젝트 표가 상자 안에 듦: 승인 칸 54px·바로가기 132px, 메뉴를 직접 고르지 않은 사람은 1440px 미만에서 왼쪽 메뉴가 자동으로 접힘(RailToggle RAIL_FOLD_BELOW, 창 크기를 바꿔도 따라감, 직접 고른 선택이 먼저) — 근거: 실측 1280·1366·1400·1440px 넘침 0px(전엔 1366px 76px), 검사 proj-1280·proj-1366. 1280px 미만(예: 1366 화면 125% 확대 = 1093px)에서는 승인 4칸 대신 「결재 차례」 한 칸(사용자 결정 12-24, 내 차례면 그 단추·막힌 까닭 표시, 4칸과 같은 내용을 씀, 지금 차례는 rules.projectStepNow 한 곳). 행사명 칸 기본 폭 규칙이 좁은 화면 규칙보다 뒤에 있어 좁은 값이 덮이던 순서 오류도 바로잡고 시험으로 막음 — 근거: 실측 대표·팀장·직원 1093·1200·1279px 넘침 0px, 글자 넘침 0, tests/balance-ui.test.ts.
 - [x] 모든 화면 검사에 「글자가 버튼 밖」「버튼이 칸 밖」「표 가로 밀림」 추가, 21화면 통과 — 근거: shoot 결과(1093px 프로젝트 표만 남음).
 - [x] 견적서 두 표 QuoteCols 한 곳, 입력 표 비고가 아래 비고+상태 폭 — 근거: tests/balance-ui.test.ts, quo 캡처 오른쪽 끝선 검사 통과.
 - [x] 날짜 칸 DateInput 한 부품(「연도.월.일」), 빈 값 orDash 한 곳, 삭제 칸 delCol — 근거: tests/balance-ui.test.ts.
