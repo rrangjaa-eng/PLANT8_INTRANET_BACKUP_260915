@@ -43,6 +43,25 @@ afterAll(async () => {
   c?.release();
 });
 
+describe("리저브 장부가 가리키는 클라이언트", () => {
+  it("예전 인트라넷에서 지워져도 리저브 계산서가 가리키면 지우지 않고 적어 둔다(화면 삭제 막기와 같은 규칙)", async (ctx) => {
+    if (!up) return ctx.skip();
+    for (const d of Object.values(names)) {
+      await run(`DROP DATABASE IF EXISTS \`${d}\``);
+      await run(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
+      await run(`CREATE TABLE \`${d}\`.fone_client (num INT NOT NULL AUTO_INCREMENT PRIMARY KEY, partner_name VARCHAR(50)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+      await run(`INSERT INTO \`${d}\`.fone_client VALUES (1,'가'),(2,'나'),(3,'다')`);
+    }
+    await appTables(names.live);
+    await run(`CREATE TABLE \`${names.live}\`.app_reserve_bill (id INT NOT NULL PRIMARY KEY, client_num INT NOT NULL) ENGINE=InnoDB`);
+    await run(`INSERT INTO \`${names.live}\`.app_reserve_bill VALUES (1, 2)`);
+    await run(`DELETE FROM \`${names.stage}\`.fone_client WHERE num IN (2, 3)`);
+    await mergeAws(c!, names, { originKnown: true });
+    expect(await all(`SELECT num FROM \`${names.live}\`.fone_client ORDER BY num`)).toEqual([{ num: 1 }, { num: 2 }]);
+    expect(await all(`SELECT kind, pk FROM \`${names.live}\`.app_sync_log ORDER BY id`)).toEqual([{ kind: "삭제안함", pk: "2" }]);
+  });
+});
+
 describe("바뀐 것만 반영", () => {
   it("추가·수정·삭제를 옮기고, 새 인트라넷 자료와 양쪽 수정은 지킨다", async (ctx) => {
     if (!up) return ctx.skip();

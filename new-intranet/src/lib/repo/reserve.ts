@@ -1,0 +1,402 @@
+/**
+ * 리저브 장부 읽기·쓰기. 규칙은 lib/reserveRules.ts, 표는 sql/080_reserve.sql.
+ * 쓰기는 모두 설정 잠금 안에서 한다(settings.inSettingsLock): 메뉴 닫기가 잔액을 세는 동안 새 기록이 끼어들지 않고,
+ * 같은 PO별 리저브를 두 사람이 동시에 지정해도 차례로 돌아 잔액을 넘지 않는다. 잠근 뒤 지금 값으로 다시 검사한다.
+ */
+import type { PoolConnection } from "mysql2/promise";
+import { exec, nowKst, one, pool, rows, type Db } from "../db";
+import type { Member } from "../roles";
+import { FormError } from "../form";
+import { inSettingsLock } from "../settings";
+import { nativeSql, originOf } from "../origin";
+import { invoiceItems } from "../invoices";
+import { leadingAmount } from "../money";
+import { lockFresh } from "../fresh";
+import { verOf } from "../ver";
+import {
+  checkAmountEdit, checkSplit, checkUse, checkUseRemoval, LAST_RESERVE, CLIENT_NATIVE_WAIT, clientKeptOnCutover, PROJECT_NATIVE_WAIT, RESERVE_CLIENT_REFS, RESERVE_CLOSED, reserveLeft, reserveLeftSql,
+  reserveWordSql, type ReserveUse, type UseKind, type UseState,
+} from "../reserveRules";
+import { cutoverDone } from "../cutover";
+
+export type ProjectRef = { pro_num: number | null; project_name: string | null; subteam: string | null; common_project: string | null; gone: number };
+export type Bill = {
+  id: number; client_num: number; client_name: string | null; client_gone: number; issue_date: string; total: number; memo: string;
+  by_name: string; created_at: string; reserved: number;
+} & { moved: ProjectRef };
+export type Reserve = {
+  id: number; bill_id: number; po_no: string; amount: number; memo: string; from_pro_num: number | null; by_name: string; created_at: string;
+  client_num: number; client_name: string | null; issue_date: string; used: number; planned: number; planned_n: number; left: number; use_n: number;
+} & { from: ProjectRef };
+export type Use = { id: number; reserve_id: number; kind: UseKind; amount: number; state: UseState; basis: string; by_name: string; created_at: string } & { project: ProjectRef };
+
+const num = (v: unknown) => Math.trunc(Number(v ?? 0)) || 0;
+const day = (col: string) => `DATE_FORMAT(${col}, '%Y-%m-%d')`;
+
+/** 고치기 화면의 지문 칸(fresh.lockFresh). 잠그고 읽는 칸(…_FRESH_COLS)과 화면이 지문을 만드는 값(billVer·reserveVer)이 같은 모양이어야 한다 */
+export const BILL_VER = ["client_num", "issue_date", "total", "memo", "moved_from"] as const;
+const BILL_FRESH_COLS = `client_num, ${day("issue_date")} issue_date, total, memo, moved_from`;
+export const billVer = (b: Bill) => verOf({ client_num: b.client_num, issue_date: b.issue_date, total: b.total, memo: b.memo, moved_from: b.moved.pro_num }, [...BILL_VER]);
+export const RESERVE_VER = ["po_no", "amount", "from_pro_num", "memo"] as const;
+const RESERVE_FRESH_COLS = "bill_id, po_no, amount, from_pro_num, memo";
+export const reserveVer = (r: Reserve) => verOf({ po_no: r.po_no, amount: r.amount, from_pro_num: r.from_pro_num, memo: r.memo }, [...RESERVE_VER]);
+const stamp = (col: string) => `DATE_FORMAT(${col}, '%Y-%m-%d %H:%i')`;
+
+/** 프로젝트 칸 묶음: 삭제된 프로젝트도 번호는 남긴다(gone=1) */
+const projCols = (col: string, p: string) =>
+  `${col} AS ${p}_pro_num, ${p}.project_name AS ${p}_name, ${p}.subteam AS ${p}_subteam, ${p}.common_project AS ${p}_common, (${col} IS NOT NULL AND ${p}.pro_num IS NULL) AS ${p}_gone`;
+const projOf = (r: Record<string, unknown>, p: string): ProjectRef => ({
+  pro_num: r[`${p}_pro_num`] === null || r[`${p}_pro_num`] === undefined ? null : num(r[`${p}_pro_num`]),
+  project_name: (r[`${p}_name`] as string | null) ?? null,
+  subteam: (r[`${p}_subteam`] as string | null) ?? null,
+  common_project: (r[`${p}_common`] as string | null) ?? null,
+  gone: num(r[`${p}_gone`]),
+});
+
+const PLANNED = "(SELECT COALESCE(SUM(u.amount), 0) FROM app_reserve_use u WHERE u.reserve_id = r.id AND u.kind = '사용' AND u.state = '예정')";
+const RESERVE_SQL = `
+  SELECT r.id, r.bill_id, r.po_no, r.amount, r.memo, r.from_pro_num, r.by_name, ${stamp("r.created_at")} created_at,
+         b.client_num, c.partner_name client_name, ${day("b.issue_date")} issue_date,
+         (r.amount - ${reserveLeftSql("r")}) used, ${PLANNED} planned,
+         (SELECT COUNT(*) FROM app_reserve_use u WHERE u.reserve_id = r.id AND u.kind = '사용' AND u.state = '예정') planned_n,
+         ${reserveLeftSql("r")} AS left_amt, (SELECT COUNT(*) FROM app_reserve_use u WHERE u.reserve_id = r.id) use_n,
+         ${projCols("r.from_pro_num", "f")}
+  FROM app_reserve r JOIN app_reserve_bill b ON b.id = r.bill_id
+  LEFT JOIN fone_client c ON c.num = b.client_num
+  LEFT JOIN fone_project f ON f.pro_num = r.from_pro_num`;
+const reserveOf = (r: Record<string, unknown>): Reserve => ({
+  id: num(r.id), bill_id: num(r.bill_id), po_no: String(r.po_no ?? ""), amount: num(r.amount), memo: String(r.memo ?? ""),
+  from_pro_num: r.from_pro_num === null ? null : num(r.from_pro_num), by_name: String(r.by_name ?? ""), created_at: String(r.created_at ?? ""),
+  client_num: num(r.client_num), client_name: (r.client_name as string | null) ?? null, issue_date: String(r.issue_date ?? ""),
+  used: num(r.used), planned: num(r.planned), planned_n: num(r.planned_n), left: num(r.left_amt), use_n: num(r.use_n), from: projOf(r, "f"),
+});
+
+/** PO별 리저브 목록. client: 그 클라이언트만, bill: 그 계산서만 */
+export async function listReserves(f: { client?: number; bill?: number } = {}, db: Db = pool()): Promise<Reserve[]> {
+  const w: string[] = [], p: unknown[] = [];
+  if (f.client) (w.push("b.client_num = ?"), p.push(f.client));
+  if (f.bill) (w.push("r.bill_id = ?"), p.push(f.bill));
+  const list = await rows<Record<string, unknown>>(`${RESERVE_SQL}${w.length ? ` WHERE ${w.join(" AND ")}` : ""} ORDER BY b.issue_date DESC, r.id DESC`, p, db);
+  return list.map(reserveOf);
+}
+export async function getReserve(id: number, db: Db = pool()): Promise<Reserve | undefined> {
+  const r = await one<Record<string, unknown>>(`${RESERVE_SQL} WHERE r.id = ?`, [id], db);
+  return r ? reserveOf(r) : undefined;
+}
+
+const BILL_SQL = `
+  SELECT b.id, b.client_num, c.partner_name client_name, (c.num IS NULL) client_gone, ${day("b.issue_date")} issue_date, b.total, b.memo, b.by_name,
+         ${stamp("b.created_at")} created_at, (SELECT COALESCE(SUM(r.amount), 0) FROM app_reserve r WHERE r.bill_id = b.id) reserved,
+         ${projCols("b.moved_from", "m")}
+  FROM app_reserve_bill b LEFT JOIN fone_client c ON c.num = b.client_num LEFT JOIN fone_project m ON m.pro_num = b.moved_from`;
+const billOf = (r: Record<string, unknown>): Bill => ({
+  id: num(r.id), client_num: num(r.client_num), client_name: (r.client_name as string | null) ?? null, client_gone: num(r.client_gone),
+  issue_date: String(r.issue_date ?? ""), total: num(r.total), memo: String(r.memo ?? ""), by_name: String(r.by_name ?? ""),
+  created_at: String(r.created_at ?? ""), reserved: num(r.reserved), moved: projOf(r, "m"),
+});
+export async function getBill(id: number, db: Db = pool()): Promise<Bill | undefined> {
+  const r = await one<Record<string, unknown>>(`${BILL_SQL} WHERE b.id = ?`, [id], db);
+  return r ? billOf(r) : undefined;
+}
+
+const USE_SQL = `
+  SELECT u.id, u.reserve_id, u.kind, u.amount, u.state, u.basis, u.by_name, ${stamp("u.created_at")} created_at, ${projCols("u.pro_num", "p")}
+  FROM app_reserve_use u LEFT JOIN fone_project p ON p.pro_num = u.pro_num`;
+const useOf = (r: Record<string, unknown>): Use => ({
+  id: num(r.id), reserve_id: num(r.reserve_id), kind: r.kind as UseKind, amount: num(r.amount), state: r.state as UseState,
+  basis: String(r.basis ?? ""), by_name: String(r.by_name ?? ""), created_at: String(r.created_at ?? ""), project: projOf(r, "p"),
+});
+export async function listUses(f: { reserve?: number; project?: number } = {}, db: Db = pool()): Promise<Use[]> {
+  const w: string[] = [], p: unknown[] = [];
+  if (f.reserve) (w.push("u.reserve_id = ?"), p.push(f.reserve));
+  if (f.project) (w.push("u.pro_num = ?"), p.push(f.project));
+  return (await rows<Record<string, unknown>>(`${USE_SQL}${w.length ? ` WHERE ${w.join(" AND ")}` : ""} ORDER BY u.created_at, u.id`, p, db)).map(useOf);
+}
+
+/** 클라이언트별(지갑): PO별 리저브에서 매번 센다 */
+export type ClientSum = { client_num: number; client_name: string | null; n: number; amount: number; used: number; planned: number; left: number };
+export async function clientSums(db: Db = pool()): Promise<ClientSum[]> {
+  const list = await rows<Record<string, unknown>>(
+    `SELECT b.client_num, MAX(c.partner_name) client_name, COUNT(*) n, SUM(r.amount) amount, SUM(r.amount - ${reserveLeftSql("r")}) used,
+            SUM(${PLANNED}) planned, SUM(${reserveLeftSql("r")}) left_amt
+     FROM app_reserve r JOIN app_reserve_bill b ON b.id = r.bill_id LEFT JOIN fone_client c ON c.num = b.client_num
+     GROUP BY b.client_num ORDER BY left_amt DESC, client_name`,
+    [], db,
+  );
+  return list.map((r) => ({
+    client_num: num(r.client_num), client_name: (r.client_name as string | null) ?? null, n: num(r.n), amount: num(r.amount),
+    used: num(r.used), planned: num(r.planned), left: num(r.left_amt),
+  }));
+}
+
+/** 프로젝트별: 이 프로젝트에서 리저브 전환액(발생 프로젝트)과 지정되어 사용액(사용). 둘 다 기록에서 센다 */
+export type ProjectSum = ProjectRef & { from_amount: number; from_n: number; used_planned: number; used_done: number };
+export async function projectSums(db: Db = pool()): Promise<ProjectSum[]> {
+  const list = await rows<Record<string, unknown>>(
+    `SELECT x.pro, SUM(x.from_amount) from_amount, SUM(x.from_n) from_n, SUM(x.planned) used_planned, SUM(x.done) used_done,
+            MAX(p.project_name) p_name, MAX(p.subteam) p_subteam, MAX(p.common_project) p_common, (MAX(p.pro_num) IS NULL) p_gone
+     FROM (
+       SELECT r.from_pro_num pro, r.amount from_amount, 1 from_n, 0 planned, 0 done FROM app_reserve r WHERE r.from_pro_num IS NOT NULL
+       UNION ALL
+       SELECT u.pro_num, 0, 0, IF(u.state = '예정', u.amount, 0), IF(u.state = '확정', u.amount, 0) FROM app_reserve_use u WHERE u.kind = '사용'
+     ) x LEFT JOIN fone_project p ON p.pro_num = x.pro
+     GROUP BY x.pro ORDER BY x.pro DESC`,
+    [], db,
+  );
+  return list.map((r) => ({
+    ...projOf({ ...r, p_pro_num: r.pro }, "p"), from_amount: num(r.from_amount), from_n: num(r.from_n), used_planned: num(r.used_planned), used_done: num(r.used_done),
+  }));
+}
+
+/** 장부 전체 잔액·사용 예정 (메뉴 닫기 검사·현황 머리) */
+export async function ledgerTotals(db: Db = pool()): Promise<{ left: number; leftCount: number; planned: number; plannedCount: number }> {
+  const r = await one<Record<string, unknown>>(
+    `SELECT COALESCE(SUM(GREATEST(${reserveLeftSql("r")}, 0)), 0) left_amt, COALESCE(SUM(${reserveLeftSql("r")} > 0), 0) left_n,
+            (SELECT COALESCE(SUM(u.amount), 0) FROM app_reserve_use u WHERE u.kind = '사용' AND u.state = '예정') planned,
+            (SELECT COUNT(*) FROM app_reserve_use u WHERE u.kind = '사용' AND u.state = '예정') planned_n
+     FROM app_reserve r`,
+    [], db,
+  );
+  return { left: num(r?.left_amt), leftCount: num(r?.left_n), planned: num(r?.planned), plannedCount: num(r?.planned_n) };
+}
+
+/** 가리키는 클라이언트·프로젝트가 없어진 기록 수 (예전 인트라넷에서 지워져 들어온 경우. 관리팀이 고친다) */
+export async function orphanCounts(db: Db = pool()): Promise<{ bills: number; fromGone: number; usesGone: number }> {
+  const r = await one<Record<string, unknown>>(
+    `SELECT (SELECT COUNT(*) FROM app_reserve_bill b LEFT JOIN fone_client c ON c.num = b.client_num LEFT JOIN fone_project p ON p.pro_num = b.moved_from
+             WHERE c.num IS NULL OR (b.moved_from IS NOT NULL AND p.pro_num IS NULL)) bills,
+            (SELECT COUNT(*) FROM app_reserve r LEFT JOIN fone_project p ON p.pro_num = r.from_pro_num WHERE r.from_pro_num IS NOT NULL AND p.pro_num IS NULL) from_gone,
+            (SELECT COUNT(*) FROM app_reserve_use u LEFT JOIN fone_project p ON p.pro_num = u.pro_num WHERE u.pro_num IS NOT NULL AND p.pro_num IS NULL) uses_gone`,
+    [], db,
+  );
+  return { bills: num(r?.bills), fromGone: num(r?.from_gone), usesGone: num(r?.uses_gone) };
+}
+
+/**
+ * 기존 수기 입력분 찾기(12-24 결정 「장부에 이관만」): 2026년 이후 번호의 프로젝트 가운데 행사명에 Reserve·리저브가 든 것과 계산서 줄.
+ * 2025 프로젝트는 건드리지 않기로 해서 뺀다. 이관했는지는 계산서의 moved_from(이관한 예전 프로젝트)으로 본다.
+ */
+export type ManualLine = ProjectRef & { client: string | null; items: { money: string; date: string; amount: number }[]; moved: number; moved_n: number };
+export async function manualReserveLines(db: Db = pool()): Promise<ManualLine[]> {
+  const list = await rows<Record<string, unknown>>(
+    `SELECT p.pro_num, p.project_name, p.subteam, p.common_project, p.client_kor, p.invoice_money, p.invoice_date, p.invoice_price,
+            (SELECT COALESCE(SUM(b.total), 0) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved,
+            (SELECT COUNT(*) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved_n
+     FROM fone_project p
+     WHERE ${reserveWordSql("p.project_name")} AND p.project_name REGEXP '^\\\\[(2[6-9]|[3-9][0-9])[0-9]{3}'
+     ORDER BY p.project_name, p.pro_num`,
+    [], db,
+  );
+  return list.map((r) => ({
+    pro_num: num(r.pro_num), project_name: (r.project_name as string | null) ?? null, subteam: (r.subteam as string | null) ?? null,
+    common_project: (r.common_project as string | null) ?? null, gone: 0, client: (r.client_kor as string | null) ?? null,
+    items: invoiceItems(r as never).map((i) => ({ ...i, amount: leadingAmount(i.money) })),
+    moved: num(r.moved), moved_n: num(r.moved_n),
+  }));
+}
+
+/** 클라이언트 지우기 막기에 쓰는 수 (그 트랜잭션에서 FOR SHARE 로) */
+export async function reserveBillsOfClient(clientNum: number, db: Db): Promise<number> {
+  let n = 0;
+  for (const r of RESERVE_CLIENT_REFS) n += num((await one<{ n: number }>(`SELECT COUNT(*) n FROM ${r.table} WHERE ${r.col} = ? FOR SHARE`, [clientNum], db))?.n);
+  return n;
+}
+/* ───── 쓰기 (관리팀) ───── */
+
+type Who = Pick<Member, "neo_id" | "neo_name">;
+/** 쓰기 틀: 설정 잠금 + 메뉴 열림 확인 */
+const write = <T>(fn: (c: PoolConnection) => Promise<T>) =>
+  inSettingsLock(async (c, cur) => {
+    if (!cur.reserveOn) throw new FormError(RESERVE_CLOSED);
+    return fn(c);
+  });
+
+/** 전환 전이면 새 인트라넷에서만 만든 클라이언트·프로젝트를 막는다(전환 때 없어짐) */
+async function checkClient(clientNum: number, c: Db) {
+  if (!(await one("SELECT num FROM fone_client WHERE num = ? FOR SHARE", [clientNum], c))) throw new FormError("고른 클라이언트가 없습니다. 화면을 새로 불러와 다시 골라 주세요.");
+  if (!(await cutoverDone(c)) && !clientKeptOnCutover(clientNum)) throw new FormError(CLIENT_NATIVE_WAIT);
+}
+async function checkProject(proNum: number, c: Db, label: string) {
+  if (!(await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR SHARE", [proNum], c))) throw new FormError(`${label}가 없습니다. 이미 삭제되었을 수 있습니다.`);
+  if (!(await cutoverDone(c)) && (await originOf("fone_project", proNum, c)) === "native") throw new FormError(PROJECT_NATIVE_WAIT);
+}
+
+export type ReserveInput = { po_no: string; amount: number; from_pro_num: number | null; memo: string };
+/** moved_from: 기존 수기 입력분이 있는 예전 리저브 프로젝트의 계산서 줄을 이관한 것이면 그 프로젝트 */
+export type BillInput = { client_num: number; issue_date: string; total: number; memo: string; moved_from: number | null };
+
+/** 계산서 1장과 그 첫 PO별 리저브(들)를 한 번에 */
+export async function insertBill(me: Who, b: BillInput, reserves: ReserveInput[], alsoDo: (c: PoolConnection, billId: number, ids: number[]) => Promise<unknown>): Promise<number> {
+  return write(async (c) => {
+    await checkClient(b.client_num, c);
+    if (b.moved_from) await checkProject(b.moved_from, c, "이관 원본 프로젝트");
+    const why = checkSplit(b.total, reserves.map((r) => r.amount));
+    if (why) throw new FormError(why);
+    const now = nowKst();
+    const made = await exec(
+      "INSERT INTO app_reserve_bill (client_num, issue_date, total, memo, moved_from, by_id, by_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+      [b.client_num, b.issue_date, b.total, b.memo, b.moved_from, me.neo_id, me.neo_name ?? "", now, now], c,
+    );
+    const ids: number[] = [];
+    for (const r of reserves) ids.push(await addReserveIn(c, me, made.insertId, r, now));
+    await alsoDo(c, made.insertId, ids);
+    return made.insertId;
+  });
+}
+
+async function addReserveIn(c: PoolConnection, me: Who, billId: number, r: ReserveInput, now: string): Promise<number> {
+  if (r.from_pro_num) await checkProject(r.from_pro_num, c, "발생 프로젝트");
+  const x = await exec(
+    "INSERT INTO app_reserve (bill_id, po_no, amount, from_pro_num, memo, by_id, by_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+    [billId, r.po_no, r.amount, r.from_pro_num, r.memo, me.neo_id, me.neo_name ?? "", now, now], c,
+  );
+  return x.insertId;
+}
+
+/** 같은 계산서에 PO별 리저브 추가 */
+export async function addReserve(me: Who, billId: number, r: ReserveInput, alsoDo: (c: PoolConnection, id: number) => Promise<unknown>): Promise<number> {
+  return write(async (c) => {
+    const b = await one<{ total: number }>("SELECT total FROM app_reserve_bill WHERE id = ? FOR UPDATE", [billId], c);
+    if (!b) throw new FormError("이미 지운 계산서입니다.");
+    const have = await rows<{ amount: number }>("SELECT amount FROM app_reserve WHERE bill_id = ?", [billId], c);
+    const why = checkSplit(num(b.total), [...have.map((x) => num(x.amount)), r.amount]);
+    if (why) throw new FormError(why);
+    const id = await addReserveIn(c, me, billId, r, nowKst());
+    await alsoDo(c, id);
+    return id;
+  });
+}
+
+/** 계산서 수정: 배정액 합보다 작게 줄일 수 없다 */
+export async function updateBill(id: number, seen: string, b: BillInput, alsoDo: (c: PoolConnection, before: Bill) => Promise<unknown>): Promise<void> {
+  await write(async (c) => {
+    await lockFresh(c, { table: "app_reserve_bill", key: "id", id, seen, keys: BILL_VER, gone: "이미 지운 계산서입니다.", cols: BILL_FRESH_COLS });
+    const before = (await getBill(id, c))!;
+    if (b.client_num !== before.client_num) await checkClient(b.client_num, c);
+    if (b.moved_from && b.moved_from !== before.moved.pro_num) await checkProject(b.moved_from, c, "이관 원본 프로젝트");
+    const have = await rows<{ amount: number }>("SELECT amount FROM app_reserve WHERE bill_id = ? FOR UPDATE", [id], c);
+    const why = checkSplit(b.total, have.map((x) => num(x.amount)));
+    if (why) throw new FormError(why);
+    await exec("UPDATE app_reserve_bill SET client_num = ?, issue_date = ?, total = ?, memo = ?, moved_from = ?, updated_at = ? WHERE id = ?", [b.client_num, b.issue_date, b.total, b.memo, b.moved_from, nowKst(), id], c);
+    await alsoDo(c, before);
+  });
+}
+
+/** 계산서 지우기(입금이 안 되어 취소 등): PO별 리저브에 사용 내역이 하나도 없을 때만. PO별 리저브도 함께 지운다 */
+export async function deleteBill(id: number, alsoDo: (c: PoolConnection, before: Bill, reserves: Reserve[]) => Promise<unknown>): Promise<boolean> {
+  return write(async (c) => {
+    if (!(await one("SELECT id FROM app_reserve_bill WHERE id = ? FOR UPDATE", [id], c))) return false;
+    const before = (await getBill(id, c))!;
+    const list = await listReserves({ bill: id }, c);
+    const used = await one<{ n: number }>("SELECT COUNT(*) n FROM app_reserve_use u JOIN app_reserve r ON r.id = u.reserve_id WHERE r.bill_id = ? FOR UPDATE", [id], c);
+    if (num(used?.n)) throw new FormError(`이 계산서의 PO별 리저브에 사용 내역 ${num(used?.n)}건이 있어 지울 수 없습니다. 사용 내역을 먼저 지우거나, 환불한 금액이면 「환불」로 등록해 주세요.`);
+    await exec("DELETE FROM app_reserve WHERE bill_id = ?", [id], c);
+    await exec("DELETE FROM app_reserve_bill WHERE id = ?", [id], c);
+    await alsoDo(c, before, list);
+    return true;
+  });
+}
+
+/** PO별 리저브 수정(PO·금액·발생 프로젝트·메모): 금액은 이미 사용액(예정 포함)보다, 계산서 금액 안에서 */
+export async function updateReserve(id: number, seen: string, r: ReserveInput, alsoDo: (c: PoolConnection, before: Reserve) => Promise<unknown>): Promise<void> {
+  await write(async (c) => {
+    const row = await lockFresh<{ bill_id: number }>(c, { table: "app_reserve", key: "id", id, seen, keys: RESERVE_VER, gone: "이미 지운 PO별 리저브입니다.", cols: RESERVE_FRESH_COLS });
+    const before = (await getReserve(id, c))!;
+    const uses = await rows<ReserveUse>("SELECT kind, amount, state FROM app_reserve_use WHERE reserve_id = ? FOR UPDATE", [id], c);
+    const why = checkAmountEdit(r.amount, uses);
+    if (why) throw new FormError(why);
+    const b = await one<{ total: number }>("SELECT total FROM app_reserve_bill WHERE id = ? FOR UPDATE", [row.bill_id], c);
+    const others = await rows<{ amount: number }>("SELECT amount FROM app_reserve WHERE bill_id = ? AND id <> ?", [row.bill_id, id], c);
+    const split = checkSplit(num(b?.total), [...others.map((x) => num(x.amount)), r.amount]);
+    if (split) throw new FormError(split);
+    if (r.from_pro_num && r.from_pro_num !== before.from_pro_num) await checkProject(r.from_pro_num, c, "발생 프로젝트");
+    await exec("UPDATE app_reserve SET po_no = ?, amount = ?, from_pro_num = ?, memo = ?, updated_at = ? WHERE id = ?", [r.po_no, r.amount, r.from_pro_num, r.memo, nowKst(), id], c);
+    await alsoDo(c, before);
+  });
+}
+
+/** PO별 리저브 지우기: 사용 내역이 없을 때만 */
+export async function deleteReserve(id: number, alsoDo: (c: PoolConnection, before: Reserve) => Promise<unknown>): Promise<Reserve | null> {
+  return write(async (c) => {
+    if (!(await one("SELECT id FROM app_reserve WHERE id = ? FOR UPDATE", [id], c))) return null;
+    const before = (await getReserve(id, c))!;
+    const used = await one<{ n: number }>("SELECT COUNT(*) n FROM app_reserve_use WHERE reserve_id = ? FOR UPDATE", [id], c);
+    if (num(used?.n)) throw new FormError(`사용 내역 ${num(used?.n)}건이 있어 지울 수 없습니다. 사용 내역을 먼저 지워 주세요.`);
+    // 계산서에는 PO별 리저브가 늘 하나 이상 있다(현황 목록이 PO별 리저브로 계산서를 찾는다). 마지막 PO별 리저브면 계산서째 지운다
+    const left = await one<{ n: number }>("SELECT COUNT(*) n FROM app_reserve WHERE bill_id = ? FOR UPDATE", [before.bill_id], c);
+    if (num(left?.n) <= 1) throw new FormError(LAST_RESERVE);
+    await exec("DELETE FROM app_reserve WHERE id = ?", [id], c);
+    await alsoDo(c, before);
+    return before;
+  });
+}
+
+export type UseInput = { kind: UseKind; amount: number; pro_num: number | null; state: UseState; basis: string };
+
+/** 사용 내역 더하기: 잠근 뒤 지금 잔액으로 다시 검사한다 */
+export async function addUse(me: Who, reserveId: number, u: UseInput, alsoDo: (c: PoolConnection, id: number) => Promise<unknown>): Promise<number> {
+  return write(async (c) => {
+    const r = await one<{ amount: number }>("SELECT amount FROM app_reserve WHERE id = ? FOR UPDATE", [reserveId], c);
+    if (!r) throw new FormError("이미 지운 PO별 리저브입니다.");
+    const uses = await rows<ReserveUse>("SELECT kind, amount, state FROM app_reserve_use WHERE reserve_id = ?", [reserveId], c);
+    const why = checkUse({ kind: u.kind, amount: u.amount, proNum: u.pro_num }, reserveLeft(r.amount, uses));
+    if (why) throw new FormError(why);
+    if (u.pro_num) await checkProject(u.pro_num, c, "사용 프로젝트");
+    const now = nowKst();
+    const x = await exec(
+      "INSERT INTO app_reserve_use (reserve_id, kind, pro_num, amount, state, basis, by_id, by_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+      [reserveId, u.kind, u.pro_num, u.amount, u.kind === "사용" ? u.state : "확정", u.basis, me.neo_id, me.neo_name ?? "", now, now], c,
+    );
+    await alsoDo(c, x.insertId);
+    return x.insertId;
+  });
+}
+
+/** 사용 예정 ↔ 확정. 1단계에는 완료 승인과 이어지지 않아 관리팀이 직접 바꾼다(2단계에서 대표 완료 승인 때 확정으로) */
+export async function setUseState(id: number, state: UseState, alsoDo: (c: PoolConnection, before: Use) => Promise<unknown>): Promise<boolean> {
+  return write(async (c) => {
+    const cur = await one<{ kind: string; state: string }>("SELECT kind, state FROM app_reserve_use WHERE id = ? FOR UPDATE", [id], c);
+    if (!cur) throw new FormError("이미 지운 사용 내역입니다.");
+    if (cur.kind !== "사용") throw new FormError("예정·확정은 「사용」 내역에만 있습니다.");
+    if (cur.state === state) return false;
+    const before = await getUse(id, c);
+    await exec("UPDATE app_reserve_use SET state = ?, updated_at = ? WHERE id = ?", [state, nowKst(), id], c);
+    await alsoDo(c, before);
+    return true;
+  });
+}
+
+const getUse = async (id: number, c: Db) => (await rows<Record<string, unknown>>(`${USE_SQL} WHERE u.id = ?`, [id], c)).map(useOf)[0];
+
+/** 사용 내역 지우기(잘못 적은 것). 잔액이 다시 늘어난다 */
+export async function deleteUse(id: number, alsoDo: (c: PoolConnection, before: Use) => Promise<unknown>): Promise<Use | null> {
+  return write(async (c) => {
+    const u = await one<{ reserve_id: number }>("SELECT reserve_id FROM app_reserve_use WHERE id = ?", [id], c);
+    if (!u) return null;
+    // PO별 리저브를 먼저 잠근다(사용 내역 더하기와 같은 차례). 늘려 준 조정(음수)을 지우면 잔액이 줄어 0 밑으로 갈 수 있다
+    const r = await one<{ amount: number }>("SELECT amount FROM app_reserve WHERE id = ? FOR UPDATE", [u.reserve_id], c);
+    if (!r || !(await one("SELECT id FROM app_reserve_use WHERE id = ? FOR UPDATE", [id], c))) return null;
+    const before = await getUse(id, c);
+    const rest = await rows<ReserveUse>("SELECT kind, amount, state FROM app_reserve_use WHERE reserve_id = ? AND id <> ?", [u.reserve_id, id], c);
+    const why = checkUseRemoval(num(r.amount), rest);
+    if (why) throw new FormError(why);
+    await exec("DELETE FROM app_reserve_use WHERE id = ?", [id], c);
+    await alsoDo(c, before);
+    return before;
+  });
+}
+
+/** 고르는 칸: 클라이언트(전환 전이면 예전 인트라넷 것만) */
+export async function clientChoices(): Promise<{ num: number; name: string }[]> {
+  const done = await cutoverDone();
+  const list = await rows<{ num: number; partner_name: string | null; partner_id: string | null }>("SELECT num, partner_name, partner_id FROM fone_client ORDER BY partner_name, num");
+  return list.filter((c) => done || clientKeptOnCutover(num(c.num))).map((c) => ({ num: num(c.num), name: `${c.partner_name ?? ""}${c.partner_id ? ` (${c.partner_id})` : ""}` }));
+}
+/** 고르는 칸: 프로젝트(전환 전이면 새 인트라넷에서만 만든 것은 뺀다). 최근 것부터 */
+export async function projectChoices(): Promise<{ value: string; label: string }[]> {
+  const done = await cutoverDone();
+  const list = await rows<{ pro_num: number; project_name: string | null; client_kor: string | null }>(
+    `SELECT pro_num, project_name, client_kor FROM fone_project ${done ? "" : `WHERE NOT ${nativeSql("fone_project", "pro_num")}`} ORDER BY project_name DESC, pro_num DESC LIMIT 3000`,
+  );
+  return list.map((p) => ({ value: String(p.pro_num), label: `${p.project_name ?? `#${p.pro_num}`}${p.client_kor ? ` · ${p.client_kor}` : ""}` }));
+}

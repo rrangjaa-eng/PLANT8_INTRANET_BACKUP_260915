@@ -15,7 +15,10 @@ import { REASON_ETC } from "@/lib/reasons";
 import { TaxRulesEditor } from "@/components/TaxRulesEditor";
 import { ScrollTo } from "@/components/ScrollTo";
 import { ConfirmButton } from "@/components/Confirm";
-import { renameTeamAction, saveSettingsAction, testMailAction } from "./actions";
+import { renameTeamAction, reserveMenuAction, saveSettingsAction, testMailAction } from "./actions";
+import { closeBlock } from "@/lib/reserveRules";
+import { ledgerTotals } from "@/lib/repo/reserve";
+import { won } from "@/lib/money";
 import { ActionForm } from "@/components/ActionForm";
 import { logError } from "@/lib/log";
 
@@ -29,6 +32,7 @@ const SECTIONS = [
   ["mail", "반려 메일"],
   ["login", "로그인·비밀번호"],
   ["screen", "화면"],
+  ["reserve", "리저브 메뉴"],
 ] as const;
 
 const MAIL_STATUS: Record<string, string> = { sent: "보냄", failed: "실패", skipped: "안 보냄" };
@@ -38,7 +42,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const q = sp(await searchParams);
   const st = await readSettingsNow();
   const thisYear = kstYear();
-  const [years, counts, mailLog, renameOpen] = await Promise.all([
+  const [years, counts, mailLog, renameOpen, reserveT] = await Promise.all([
     projectYears(thisYear),
     memberCountBySubteam(),
     // 읽지 못하면 「보낸 메일 없음」과 구분해 화면에 알린다(빈 목록으로 보이지 않게)
@@ -47,7 +51,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       return null;
     }),
     cutoverDone(),
+    ledgerTotals(),
   ]);
+  const reserveBlock = closeBlock(reserveT);
   const smtp = smtpConfig(st);
   const inSec = (id: string) => q.sec === id;
   const known = SECTIONS.some(([id]) => id === q.sec);
@@ -305,6 +311,21 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             ))}
           </span>
           <Save />
+        </ActionForm>
+      </Section>
+
+      <Section id="reserve">
+        <p>
+          지금 <b>{st.reserveOn ? "열림" : "닫힘"}</b>
+          {st.reserveOn && <> · 잔액 {won(reserveT.left)}원 · 사용 예정 {reserveT.plannedCount}건</>}
+        </p>
+        <ActionForm action={reserveMenuAction} className="form">
+          <input type="hidden" name="on" value={st.reserveOn ? "N" : "Y"} />
+          {st.reserveOn
+            ? reserveBlock
+              ? <><button className="btn" type="submit" disabled>메뉴 닫기</button><small className="muted full">{reserveBlock}</small></>
+              : <ConfirmButton className="btn" message={"리저브 메뉴를 닫으시겠습니까?\n왼쪽 메뉴와 리저브 화면이 모두 숨겨집니다. 적어 둔 기록은 그대로 남고, 다시 열면 그대로 보입니다."}>메뉴 닫기</ConfirmButton>
+            : <button className="btn primary" type="submit">메뉴 열기</button>}
         </ActionForm>
       </Section>
     </>

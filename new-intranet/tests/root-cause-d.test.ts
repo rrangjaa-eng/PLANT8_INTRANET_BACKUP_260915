@@ -22,7 +22,7 @@ const other = m({ neo_id: "other" });
 const admin = m({ neo_id: "adm", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin" });
 const ceo = m({ neo_id: "boss", neo_team: "경영관리", neo_subteam: "대표", neo_manager: "ceo" });
 const flags = (s: string, writeid = "staff") => ({ writeid, confirm_manager: s[0], confirm_kuckjang: s[1], confirm_admin: s[2], confirm_ceo: s[3] });
-const none = { lines: 0, payments: 0, cards: 0, ledger: 0 };
+const none = { lines: 0, payments: 0, cards: 0, ledger: 0, reserve: 0 };
 
 describe("계산서", () => {
   it("빈 계산서의 여러 옛 모양은 모두 없음", () => {
@@ -126,6 +126,7 @@ describe("프로젝트 삭제: 화면 단추와 서버가 같은 함수", () => 
   it("페이먼트·법카가 남으면 못 지우고, 승인요청 뒤에는 줄부터", () => {
     expect(projectDeleteBlock(admin, flags("NNNN"), { ...none, payments: 1 })).toMatch(/페이먼트 1건/);
     expect(projectDeleteBlock(admin, flags("NNNN"), { ...none, cards: 2 })).toMatch(/법카 2건/);
+    expect(projectDeleteBlock(admin, flags("NNNN"), { ...none, reserve: 1 })).toMatch(/리저브 장부/);
     expect(projectDeleteBlock(admin, flags("YNYY"), { ...none, lines: 3 })).toMatch(/견적 줄 3건/);
     expect(projectDeleteBlock(staff, flags("NNNN"), { ...none, lines: 3 })).toBeNull();
   });

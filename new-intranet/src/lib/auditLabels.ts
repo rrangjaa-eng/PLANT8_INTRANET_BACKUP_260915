@@ -12,6 +12,7 @@ export const KIND_LABEL: Record<AuditKind, string> = {
   member: "직원",
   setting: "시스템 설정",
   category: "비용 분류",
+  reserve: "리저브",
   login: "로그인",
 };
 
@@ -60,7 +61,13 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     mailOn: "반려 메일 발송", mailPrefix: "메일 제목 머리말", smtpHost: "메일 서버 주소", smtpPort: "메일 포트", smtpUser: "메일 계정",
     smtpPass: "메일 비밀번호", mailFrom: "보내는 주소", siteUrl: "인트라넷 주소", sessionHours: "로그인 유지 시간",
     passMin: "비밀번호 최소 글자 수", perProjects: "프로젝트 목록 줄 수", perPayments: "페이먼트 목록 줄 수", perCards: "법인카드 목록 줄 수",
-    perPartners: "업체 목록 줄 수", perAudit: "변경 기록 줄 수", siteName: "화면 이름", siteShort: "짧은 이름",
+    perPartners: "업체 목록 줄 수", perAudit: "변경 기록 줄 수", siteName: "화면 이름", siteShort: "짧은 이름", reserveOn: "리저브 메뉴",
+  },
+  reserve: {
+    client_num: "클라이언트 번호", client: "클라이언트", issue_date: "계산서 발행일", total: "계산서 금액", memo: "메모",
+    bill_id: "계산서 번호", po_no: "PO 번호", amount: "금액", moved_from: "이관 원본 프로젝트",
+    from_pro_num: "발생 프로젝트 번호", from_project: "발생 프로젝트",
+    reserve_id: "PO별 리저브 번호", kind: "종류", project: "프로젝트", state: "상태", basis: "근거",
   },
   category: { cate_num: "대분류 번호", cate_title: "대분류 이름", NUM: "번호", CATE_NUM: "대분류 번호", CATE_TIT: "대분류", SUBCATE_TIT: "소분류 이름", SUBCATE_ALIGN: "순서", CATE_DIVISION: "구분" },
 };

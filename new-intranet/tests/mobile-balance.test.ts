@@ -105,3 +105,10 @@ describe("프로젝트 금액 칸은 부품 하나 (균형-28)", () => {
     expect(phone).toMatch(/td\.m-fig2\s*\{\s*grid-column:\s*span 6/);
   });
 });
+
+describe("보기 탭(.seg-tabs)은 좁은 폭에서도 탭 이름이 한 줄", () => {
+  it("탭 이름은 줄바꿈하지 않고, 모자라면 탭 줄을 옆으로 민다", () => {
+    expect(css).toMatch(/\.seg-tabs a \{[^}]*flex:\s*none[^}]*white-space:\s*nowrap/);
+    expect(css).toMatch(/\.seg-tabs \{[^}]*overflow-x:\s*auto/);
+  });
+});

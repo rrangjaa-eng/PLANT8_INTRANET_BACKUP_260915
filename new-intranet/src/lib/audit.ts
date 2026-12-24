@@ -14,7 +14,7 @@ import { likeOf, orderSql, sqlText, type Sort } from "./sort";
 import { errorSummary, logError } from "./log";
 import { maskAccountNo } from "./bankAccount";
 
-export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "login";
+export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "reserve" | "login";
 type Actor = { neo_id: string; neo_name?: string | null };
 type RowLike = object | null | undefined;
 

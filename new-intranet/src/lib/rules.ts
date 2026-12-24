@@ -211,7 +211,8 @@ export const projectRequested = (p: Pick<ProjectFlags, (typeof PROJECT_REQUEST_F
 export const projectRequestedSql = (a = "") => `(${PROJECT_REQUEST_FLAGS.map((k) => yesSql(`${a}${k}`)).join(" OR ")})`;
 
 /** 프로젝트에 딸린 것의 수 (삭제 판단에 쓴다) */
-export type ProjectChildren = { lines: number; payments: number; cards: number; ledger: number };
+/** reserve: 리저브 장부에서 이 프로젝트를 가리키는 기록 수(발생 행사 + 사용 + 이관 원본 행사). 장부는 전환 때 비우지 않아, 지우면 가리킬 곳이 없어진다 */
+export type ProjectChildren = { lines: number; payments: number; cards: number; ledger: number; reserve: number };
 
 /**
  * 프로젝트를 지울 수 없는 까닭. 지울 수 있으면 null.
@@ -223,24 +224,26 @@ export function projectDeleteBlock(m: Member, p: ProjectFlags, n: ProjectChildre
   // 관리팀이 적은 회계 원장 대조표가 함께 지워지므로, 적힌 프로젝트는 관리팀만 지운다
   if (n.ledger > 0 && !isAdminTeam(m)) return "회계 원장 대조표에 적힌 프로젝트입니다. 지우면 대조표 값도 함께 지워지므로 관리팀만 삭제할 수 있습니다.";
   if (n.payments || n.cards) return `페이먼트 ${n.payments}건, 법카 ${n.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`;
+  if (n.reserve) return `리저브 장부에 이 행사를 적은 기록 ${n.reserve}건이 있어 삭제할 수 없습니다. 관리팀이 리저브 현황에서 먼저 고쳐야 합니다.`;
   // 승인요청이 올라갔거나 승인된 프로젝트는 줄을 먼저 정리해야 한다 (승인된 견적이 한 번에 사라지지 않게)
   if (n.lines && projectRequested(p)) return `승인요청했거나 승인된 프로젝트입니다. 견적 줄 ${n.lines}건을 먼저 지운 뒤 삭제해 주세요.`;
   return null;
 }
 
 /**
- * SQL 판: 딸린 것 때문에 프로젝트를 지울 수 없는가 (projectDeleteBlock 의 페이먼트·법카·견적 줄 막기와 같은 답. 권한·회계 원장은 부르는 곳이 따로 본다).
+ * SQL 판: 딸린 것 때문에 프로젝트를 지울 수 없는가 (projectDeleteBlock 의 페이먼트·법카·리저브·견적 줄 막기와 같은 답. 권한·회계 원장은 부르는 곳이 따로 본다).
  * 화면 삭제·15분 가져오기(예전 인트라넷에서 지운 프로젝트)·전환 정리(새 인트라넷에서 지운 프로젝트)가 같은 규칙으로 지운다.
  * p: 프로젝트 줄 별칭. tables: 쓸 표 이름(없는 표는 빼면 그 막기를 보지 않는다). flags: 프로젝트 표에 있는 승인 칸.
  */
 export function projectChildBlockSql(
   p: string,
-  tables: { payment?: string; card?: string; line?: string },
+  tables: { payment?: string; card?: string; line?: string; /** 리저브 장부의 프로젝트 칸(reserveRules.RESERVE_PROJECT_REFS, table 은 쓸 표 이름) */ reserves?: readonly { table: string; col: string }[] },
   flags: readonly string[] = PROJECT_REQUEST_FLAGS,
 ): string {
   const parts: string[] = [];
   if (tables.payment) parts.push(`EXISTS (SELECT 1 FROM ${tables.payment} z WHERE z.pro_num = ${p}.pro_num)`);
   if (tables.card) parts.push(`EXISTS (SELECT 1 FROM ${tables.card} z WHERE z.event_num = ${p}.pro_num)`);
+  for (const r of tables.reserves ?? []) parts.push(`EXISTS (SELECT 1 FROM ${r.table} z WHERE z.${r.col} = ${p}.pro_num)`);
   const asked = PROJECT_REQUEST_FLAGS.filter((k) => flags.includes(k)).map((k) => yesSql(`${p}.${k}`));
   if (tables.line && asked.length) parts.push(`(EXISTS (SELECT 1 FROM ${tables.line} z WHERE z.pro_num = ${p}.pro_num) AND (${asked.join(" OR ")}))`);
   return parts.length ? `(${parts.join(" OR ")})` : "0";

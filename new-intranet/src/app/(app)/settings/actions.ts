@@ -15,6 +15,8 @@ import { cutoverDone } from "@/lib/cutover";
 import { freezePayCalcs, paymentTaxNames } from "@/lib/repo/payments";
 import type { Db } from "@/lib/db";
 import { sendTestMail, smtpConfig } from "@/lib/mail";
+import { closeBlock } from "@/lib/reserveRules";
+import { ledgerTotals } from "@/lib/repo/reserve";
 
 const SECTIONS = Object.keys(SECTION_KEYS) as SettingsSection[];
 type Section = SettingsSection;
@@ -202,6 +204,24 @@ export async function renameTeamAction(fd: FormData) {
         await audit(me, { kind: "setting", action: "수정", title: `팀 이름 바꾸기: ${from} → ${next}`, note: `직원 ${n.members}명, 팀장 ${n.leaders}명, 프로젝트 ${n.projects}건, 법인카드 ${n.cards}건에 적힌 팀 이름을 함께 바꿨습니다.` }, c);
       }, null);
       redirect(to("teams", `「${from}」 팀 이름을 「${next}」(으)로 바꿨습니다. 직원 ${n.members}명, 프로젝트 ${n.projects}건, 법인카드 ${n.cards}건에 적힌 이름도 함께 바꿨습니다.`));
+    });
+  }, "/settings");
+}
+
+/**
+ * 리저브 메뉴 열기·닫기(12-24 사용자 결정). 일반 설정 묶음과 따로 저장한다: 닫기는 잔액이 0원이고 사용 예정이 없을 때만이라,
+ * 설정 잠금을 잡은 뒤 장부를 다시 세서 막는다(리저브 쓰기도 같은 잠금이라 세는 사이에 새 기록이 끼어들지 않는다).
+ */
+export async function reserveMenuAction(fd: FormData) {
+  return run(fd, async () => {
+    const me = await requireAdminTeam();
+    await inSection("reserve", async () => {
+      const on = fd.get("on") === "Y";
+      const changed = await saveSettings({ reserveOn: on }, me, on ? undefined : async (c) => {
+        const why = closeBlock(await ledgerTotals(c));
+        if (why) throw new FormError(why);
+      }, null);
+      redirect(to("reserve", !changed.length ? (on ? "이미 열려 있습니다." : "이미 닫혀 있습니다.") : on ? "리저브 메뉴를 열었습니다. 왼쪽 메뉴에 「리저브 현황」이 보입니다." : "리저브 메뉴를 닫았습니다. 적어 둔 기록은 그대로 남아 있고, 다시 열면 그대로 보입니다."));
     });
   }, "/settings");
 }

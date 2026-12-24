@@ -23,7 +23,7 @@ function Avatar({ size }: { size: number }) {
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const me = await requireUser();
   const mgmt = isMgmt(me);
-  const { siteName, siteShort } = await getSettings();
+  const { siteName, siteShort, reserveOn } = await getSettings();
   const railCookie = (await cookies()).get("rail")?.value;
   const rail = railCookie === "mini" ? "mini" : "wide";
   const items = [
@@ -36,6 +36,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     ...(isAdminTeam(me) ? [{ href: "/projects/carry", label: "이월 후보", icon: "forward" as const }] : []),
     ...(mgmt ? [{ href: "/ledger", label: "회계 원장 대조표", icon: "table" as const }] : []),
     ...(mgmt ? [{ href: "/cards/master", label: "보유 법인카드", icon: "plus" as const }] : []),
+    // 리저브 현황은 관리팀이 시스템 설정에서 메뉴를 열었을 때만(12-24 사용자 결정). 1단계는 관리팀이 적고 나머지는 보기만
+    ...(reserveOn ? [{ href: "/reserve", label: "리저브 현황", icon: "wallet" as const }] : []),
     { href: "/clients", label: "클라이언트 등록", icon: "user" as const },
     { href: "/partners", label: "업체등록", icon: "building" as const },
     // 「직원현황」은 관리팀 계정만

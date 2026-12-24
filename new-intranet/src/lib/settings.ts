@@ -2,6 +2,7 @@
  * 시스템 설정 읽기·저장. 값은 app_setting 표에 글자로 두고, 없는 키는 기본값을 쓴다.
  * 화면마다 읽으므로 몇 초 동안은 기억해 둔 값을 쓴다(저장하면 바로 지운다).
  */
+import type { PoolConnection } from "mysql2/promise";
 import { exec, nowKst, rows, tx, type Db, pool } from "./db";
 import type { Member } from "./roles";
 import { audit } from "./audit";
@@ -132,4 +133,12 @@ export async function saveSettings(
   }, SETTINGS_LOCK);
   forgetSettings();
   return changed;
+}
+
+/**
+ * 설정 잠금 안에서 지금 설정(기억해 둔 값이 아닌 DB 값)을 읽고 한 트랜잭션으로 일한다.
+ * 리저브 쓰기가 쓴다: 메뉴 닫기(saveSettings 도 같은 잠금)와 차례로 돌아, 닫기가 남은 돈을 센 뒤에 새 기록이 끼어들지 않는다.
+ */
+export async function inSettingsLock<T>(fn: (c: PoolConnection, cur: Settings) => Promise<T>): Promise<T> {
+  return tx(async (c) => fn(c, parseSettings(await readRaw(c))), SETTINGS_LOCK);
 }

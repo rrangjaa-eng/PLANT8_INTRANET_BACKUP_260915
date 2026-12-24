@@ -1,5 +1,6 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { commonValue, isAdminTeam, isCeo, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
+import { RESERVE_PROJECT_REFS } from "../reserveRules";
 import { adjustPickedSql, AUTO_PASS_LABEL, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectRequestWait, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
@@ -118,11 +119,14 @@ function where(f: ProjectFilter, m: Member, alias = "") {
 
 /** carry_year: 이월된 해(이월되지 않았으면 null) */
 export type ProjectRow = Project & { expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number;
-  /** 페이먼트·법인카드 사용 건수 (삭제 단추를 서버와 같은 규칙으로 보이게) */ pay_n: number; card_n: number };
+  /** 페이먼트·법인카드 사용 건수, 리저브 장부 기록 수 (삭제 단추를 서버와 같은 규칙으로 보이게) */ pay_n: number; card_n: number; reserve_n: number };
 
 /** 목록 줄의 딸린 것 수를 삭제 규칙(rules.projectDeleteBlock)이 받는 모양으로 */
-export const childrenOf = (r: Pick<ProjectRow, "line_n" | "pay_n" | "card_n" | "ledger_n">): ProjectChildren =>
-  ({ lines: Number(r.line_n ?? 0), payments: Number(r.pay_n ?? 0), cards: Number(r.card_n ?? 0), ledger: Number(r.ledger_n ?? 0) });
+export const childrenOf = (r: Pick<ProjectRow, "line_n" | "pay_n" | "card_n" | "ledger_n" | "reserve_n">): ProjectChildren =>
+  ({ lines: Number(r.line_n ?? 0), payments: Number(r.pay_n ?? 0), cards: Number(r.card_n ?? 0), ledger: Number(r.ledger_n ?? 0), reserve: Number(r.reserve_n ?? 0) });
+
+/** 리저브 장부에서 프로젝트를 가리키는 기록 수(발생 행사 + 사용 + 이관 원본 행사). 목록(SQL)과 삭제 직전 다시 세기(childCounts)가 같은 표·칸을 본다 */
+const reserveRefSql = (p: string) => `(${RESERVE_PROJECT_REFS.map((r) => `(SELECT COUNT(*) FROM ${r.table} z WHERE z.${r.col} = ${p}.pro_num)`).join(" + ")})`;
 
 /** 등록자가 차단됐거나 이 프로젝트를 볼 수 없게 됐는가 (roles.canSeeProject 와 같은 조건) */
 const WRITER_GONE = `NOT EXISTS (SELECT 1 FROM fone_member w WHERE ${sameIdSql("w.neo_id", "p.writeid")} AND ${activeSql("w.")}
@@ -159,7 +163,7 @@ export async function listProjects(f: ProjectFilter, m: Member, offset: number, 
   const list = await rows<ProjectRow>(
     `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year,
        ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n, COALESCE(s.line_n, 0) AS line_n,
-       COALESCE(pq.n, 0) AS pay_n, COALESCE(cu.n, 0) AS card_n
+       COALESCE(pq.n, 0) AS pay_n, COALESCE(cu.n, 0) AS card_n, ${reserveRefSql("p")} AS reserve_n
      FROM fone_project p
      LEFT JOIN (SELECT pro_num, ${lineSumSql("quo_expect")} expect_total, ${lineSumSql("quo_execute")} execute_total, COUNT(*) line_n
                 FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
@@ -465,11 +469,14 @@ export async function updateInvoices(proNum: number, items: InvoiceItem[], db: D
 export async function childCounts(proNum: number, db?: Db): Promise<ProjectChildren> {
   const n = async (table: string, col: string) =>
     Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM ${table} WHERE ${col} = ?${db ? " FOR SHARE" : ""}`, [proNum], db))?.n ?? 0);
+  let reserve = 0;
+  for (const r of RESERVE_PROJECT_REFS) reserve += await n(r.table, r.col);
   return {
     lines: await n("QUOTATION_LINE", "pro_num"),
     payments: await n("QUOTATION_PAYMENT", "pro_num"),
     cards: await n("CARD_USED", "event_num"),
     ledger: await n("app_ledger", "pro_num"),
+    reserve,
   };
 }
 
