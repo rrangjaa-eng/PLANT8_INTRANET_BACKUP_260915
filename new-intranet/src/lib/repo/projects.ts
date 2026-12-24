@@ -1,5 +1,6 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { commonValue, isAdminTeam, isCeo, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
+import { RESERVE_PROJECT_REFS } from "../reserveRules";
 import { adjustPickedSql, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectRequestWait, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
@@ -123,9 +124,8 @@ export type ProjectRow = Project & { expect_total: number; execute_total: number
 export const childrenOf = (r: Pick<ProjectRow, "line_n" | "pay_n" | "card_n" | "ledger_n" | "reserve_n">): ProjectChildren =>
   ({ lines: Number(r.line_n ?? 0), payments: Number(r.pay_n ?? 0), cards: Number(r.card_n ?? 0), ledger: Number(r.ledger_n ?? 0), reserve: Number(r.reserve_n ?? 0) });
 
-/** 리저브 장부에서 프로젝트를 가리키는 기록 수(나온 행사 + 사용). 목록(SQL)과 삭제 직전 다시 세기(childCounts)가 같은 표·칸을 본다 */
-const RESERVE_REFS = [["app_reserve", "from_pro_num"], ["app_reserve_use", "pro_num"]] as const;
-const reserveRefSql = (p: string) => `(${RESERVE_REFS.map(([t, col]) => `(SELECT COUNT(*) FROM ${t} z WHERE z.${col} = ${p}.pro_num)`).join(" + ")})`;
+/** 리저브 장부에서 프로젝트를 가리키는 기록 수(나온 행사 + 사용 + 옮겨 적은 예전 리저브 계산서). 목록(SQL)과 삭제 직전 다시 세기(childCounts)가 같은 표·칸을 본다 */
+const reserveRefSql = (p: string) => `(${RESERVE_PROJECT_REFS.map((r) => `(SELECT COUNT(*) FROM ${r.table} z WHERE z.${r.col} = ${p}.pro_num)`).join(" + ")})`;
 
 /** 등록자가 차단됐거나 이 프로젝트를 볼 수 없게 됐는가 (roles.canSeeProject 와 같은 조건) */
 const WRITER_GONE = `NOT EXISTS (SELECT 1 FROM fone_member w WHERE ${sameIdSql("w.neo_id", "p.writeid")} AND ${activeSql("w.")}
@@ -471,7 +471,7 @@ export async function childCounts(proNum: number, db?: Db): Promise<ProjectChild
   const n = async (table: string, col: string) =>
     Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM ${table} WHERE ${col} = ?${db ? " FOR SHARE" : ""}`, [proNum], db))?.n ?? 0);
   let reserve = 0;
-  for (const [t, col] of RESERVE_REFS) reserve += await n(t, col);
+  for (const r of RESERVE_PROJECT_REFS) reserve += await n(r.table, r.col);
   return {
     lines: await n("QUOTATION_LINE", "pro_num"),
     payments: await n("QUOTATION_PAYMENT", "pro_num"),

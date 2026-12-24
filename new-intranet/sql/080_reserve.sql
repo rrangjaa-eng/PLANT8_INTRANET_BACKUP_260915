@@ -11,11 +11,13 @@ CREATE TABLE IF NOT EXISTS app_reserve_bill (
   issue_date  DATE         NOT NULL,               -- 계산서 발행일
   total       BIGINT       NOT NULL,               -- 계산서 전체 금액(프로젝트 계산서 칸과 같은 기준)
   memo        VARCHAR(300) NOT NULL DEFAULT '',
+  moved_from  INT          NULL,                   -- 손으로 적은 예전 리저브 프로젝트(fone_project.pro_num)의 계산서 줄을 옮겨 적은 것이면 그 프로젝트(12-24 결정 「장부에 옮겨 적기만」)
   by_id       VARCHAR(45)  NOT NULL DEFAULT '',
   by_name     VARCHAR(45)  NOT NULL DEFAULT '',
   created_at  DATETIME     NOT NULL,
   updated_at  DATETIME     NOT NULL,
   KEY idx_client (client_num),
+  KEY idx_moved (moved_from),
   CONSTRAINT chk_reserve_bill_total CHECK (total > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

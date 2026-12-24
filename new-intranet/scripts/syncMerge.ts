@@ -26,6 +26,7 @@ import { awsSql, cafe24Sql, nativeSql } from "../src/lib/origin";
 import { nowKst, yearOfDateSql } from "../src/lib/dates";
 import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
+import { RESERVE_PROJECT_REFS } from "../src/lib/reserveRules";
 import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql, projectChildBlockSql, quoNumHasSql } from "../src/lib/rules";
 import { yesSql } from "../src/lib/flags";
 import { ENTITY_TABLES, isHiddenCol, isLegacyTable, isLocalOnlyCol, OLD_ENTITIES } from "../src/lib/legacyTables";
@@ -673,8 +674,15 @@ async function childTables(c: PoolConnection, db: string, have: Set<string>): Pr
   const pick = async (table: string, col: string) => (have.has(table) && (await columnsOf(c, db, table)).some((x) => x.name === col) ? t(db, table) : undefined);
   return {
     payment: await pick("QUOTATION_PAYMENT", "pro_num"), card: await pick("CARD_USED", "event_num"), line: await pick("QUOTATION_LINE", "pro_num"),
-    reserve: await pick("app_reserve", "from_pro_num"), reserveUse: await pick("app_reserve_use", "pro_num"),
+    reserves: await reservesOf(c, db, have),
   };
+}
+
+/** 리저브 장부의 프로젝트 칸(reserveRules.RESERVE_PROJECT_REFS) 가운데 db 에 있는 것 */
+async function reservesOf(c: PoolConnection, db: string, have: Set<string>): Promise<{ table: string; col: string }[]> {
+  const out: { table: string; col: string }[] = [];
+  for (const r of RESERVE_PROJECT_REFS) if (have.has(r.table) && (await columnsOf(c, db, r.table)).some((x) => x.name === r.col)) out.push({ table: t(db, r.table), col: r.col });
+  return out;
 }
 
 /**
@@ -715,7 +723,8 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
       const id = Number(g.pro_num);
       const pays = await cnt("QUOTATION_PAYMENT", "pro_num", id), cards = await cnt("CARD_USED", "event_num", id), lines = await cnt("QUOTATION_LINE", "pro_num", id);
       if (Number(g.blocked)) {
-        const reserve = (await cnt("app_reserve", "from_pro_num", id)) + (await cnt("app_reserve_use", "pro_num", id));
+        let reserve = 0;
+        for (const r of RESERVE_PROJECT_REFS) reserve += await cnt(r.table, r.col, id);
         await note("삭제안함", id, `새 인트라넷에서 지웠던 프로젝트지만 예전 인트라넷에 페이먼트 ${pays}건·법인카드 ${cards}건·견적 줄 ${lines}건${reserve ? `, 리저브 장부 기록 ${reserve}건` : ""}이 있어 남김: ${g.project_name ?? ""}`);
         out.kept++;
         continue;

@@ -38,12 +38,10 @@ export const plannedOf = (uses: readonly ReserveUse[]) => uses.filter((u) => u.k
 export const reserveLeftSql = (r: string, db?: string) =>
   `(${r}.amount - COALESCE((SELECT SUM(u.amount) FROM ${db ? `\`${db}\`.` : ""}app_reserve_use u WHERE u.reserve_id = ${r}.id), 0))`;
 
-/** 봉투 상태(화면 글자). 남은 돈이 있으면 늘 지정 대기다 */
-export function reserveStatus(amount: number | string, uses: readonly ReserveUse[]): "지정 대기" | "남은 몫 지정 대기" | "다 씀" {
-  const left = reserveLeft(amount, uses);
-  if (left <= 0) return "다 씀";
-  return uses.length ? "남은 몫 지정 대기" : "지정 대기";
-}
+export type ReserveStatus = "지정 대기" | "남은 몫 지정 대기" | "다 씀";
+/** 봉투 상태(화면 글자). 남은 돈이 있으면 늘 지정 대기다. left: 남은 돈, useCount: 쓴 기록 수 */
+export const statusOf = (left: number, useCount: number): ReserveStatus => (left <= 0 ? "다 씀" : useCount ? "남은 몫 지정 대기" : "지정 대기");
+export const reserveStatus = (amount: number | string, uses: readonly ReserveUse[]): ReserveStatus => statusOf(reserveLeft(amount, uses), uses.length);
 
 /** 계산서 1장 나눔 검사: 봉투 금액 합이 계산서 금액을 넘지 않는다. 문제가 없으면 "" */
 export function checkSplit(total: number, reserves: readonly number[]): string {
@@ -69,12 +67,12 @@ export function checkUse(u: { kind: string; amount: number; proNum: number | nul
   return "";
 }
 
-/** 봉투 금액을 고칠 때: 이미 나간 돈보다 작게 줄일 수 없다. 문제가 없으면 "" */
+/** 봉투 금액을 고칠 때: 이미 쓴 돈(예정 포함)보다 작게 줄일 수 없다. 문제가 없으면 "" */
 export function checkAmountEdit(next: number, uses: readonly ReserveUse[]): string {
   const out = uses.reduce((s, u) => s + n(u.amount), 0);
   if (next <= 0) return "금액은 0보다 커야 합니다.";
   if (next > RESERVE_MAX) return "금액이 너무 큽니다.";
-  if (next < out) return `이미 나간 돈(${out.toLocaleString("ko-KR")}원)보다 작게 줄일 수 없습니다. 쓴 기록을 먼저 고쳐 주세요.`;
+  if (next < out) return `이미 쓴 돈(예정 포함) ${out.toLocaleString("ko-KR")}원보다 작게 줄일 수 없습니다. 쓴 기록을 먼저 고쳐 주세요.`;
   return "";
 }
 
@@ -99,6 +97,16 @@ export const CLIENT_NATIVE_WAIT =
   "새 인트라넷에서만 만든 클라이언트는 전환 때 없어지므로, 전환 전에는 리저브에 고를 수 없습니다. 예전 인트라넷에 같은 클라이언트를 등록해 15분 뒤 넘어오면 그것을 골라 주세요.";
 export const PROJECT_NATIVE_WAIT =
   "새 인트라넷에서만 만든 프로젝트는 전환 때 없어지므로, 전환 전에는 리저브에 고를 수 없습니다. 예전 인트라넷의 프로젝트를 골라 주세요.";
+
+/**
+ * 리저브 장부에서 프로젝트를 가리키는 칸(나온 행사 · 사용한 행사 · 옮겨 적은 예전 리저브 계산서). 이 목록 한 곳을
+ * 프로젝트 지우기 막기(repo/projects.childCounts·목록), SQL 판(rules.projectChildBlockSql), 15분 가져오기·전환 정리(syncMerge)가 같이 쓴다.
+ */
+export const RESERVE_PROJECT_REFS = [
+  { table: "app_reserve", col: "from_pro_num" },
+  { table: "app_reserve_use", col: "pro_num" },
+  { table: "app_reserve_bill", col: "moved_from" },
+] as const;
 
 /** 손으로 적은 예전 리저브 줄을 찾는 말(행사명에 이 말이 든 프로젝트). 대소문자는 가리지 않는다 */
 export const RESERVE_WORDS = ["reserve", "리저브"] as const;

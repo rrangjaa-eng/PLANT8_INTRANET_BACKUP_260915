@@ -13,7 +13,7 @@ import { NATIVE_ID_START } from "@/lib/paymentTables";
 import { childCounts } from "@/lib/repo/projects";
 import { projectChildBlockSql } from "@/lib/rules";
 import {
-  checkAmountEdit, checkSplit, checkUse, closeBlock, clientKeptOnCutover, plannedOf, RESERVE_CLOSED, reserveLeft, reserveStatus, CLIENT_NATIVE_WAIT,
+  checkAmountEdit, checkSplit, RESERVE_PROJECT_REFS, checkUse, closeBlock, clientKeptOnCutover, plannedOf, RESERVE_CLOSED, reserveLeft, reserveStatus,
 } from "@/lib/reserveRules";
 import {
   addReserve, addUse, clientSums, deleteBill, deleteReserve, deleteUse, getReserve, insertBill, ledgerTotals, listReserves, projectSums,
@@ -52,9 +52,9 @@ describe("리저브 규칙 (DB 없음)", () => {
     expect(checkUse({ kind: "조정", amount: 101, proNum: null }, 100)).toContain("남은 돈");
     expect(checkUse({ kind: "나눔", amount: 1, proNum: null }, 100)).toContain("종류");
   });
-  it("봉투 금액 고치기: 이미 나간 돈보다 작게 못 줄인다", () => {
+  it("봉투 금액 고치기: 이미 쓴 돈보다 작게 못 줄인다", () => {
     expect(checkAmountEdit(4_000_000, uses)).toBe("");
-    expect(checkAmountEdit(3_400_000, uses)).toContain("이미 나간 돈");
+    expect(checkAmountEdit(3_400_000, uses)).toContain("이미 쓴 돈");
     expect(checkAmountEdit(0, [])).toContain("0보다");
   });
   it("메뉴 닫기: 남은 돈도 사용 예정도 없을 때만 닫힌다", () => {
@@ -71,13 +71,14 @@ describe("리저브 규칙 (DB 없음)", () => {
 
 const ME = { neo_id: "__t_reserve", neo_name: "시험관리" };
 const CODE = "__t_reserve_c";
-const NATIVE_CLIENT = NATIVE_ID_START + 987_654;
 const noop = async () => undefined;
 let up = false;
 let clientNum = 0;
 let proA = 0;
 let proB = 0;
 let wasOn = false;
+/** 시험 전에 장부에 이미 있던 합계(같은 DB를 화면 확인에도 쓰므로 0이라고 가정하지 않는다) */
+let before: Awaited<ReturnType<typeof ledgerTotals>> | null = null;
 const bills: number[] = [];
 
 beforeAll(async () => {
@@ -85,10 +86,9 @@ beforeAll(async () => {
   if (!up) return;
   await applySchema(pool());
   wasOn = (await readSettingsNow()).reserveOn;
+  before = await ledgerTotals();
   await makeClient(CODE, "__시험리저브클라이언트");
   clientNum = Number((await one<{ num: number }>("SELECT num FROM fone_client WHERE partner_id = ?", [CODE]))?.num);
-  await exec("DELETE FROM fone_client WHERE num = ?", [NATIVE_CLIENT]);
-  await exec("INSERT INTO fone_client (num, partner_name, partner_id) VALUES (?, '__시험새클라이언트', '__t_reserve_n')", [NATIVE_CLIENT]);
   // 사용할 행사: 예전 인트라넷에서 넘어온(번호가 작은) 프로젝트 둘. 읽기만 하고 고치지 않는다
   const ps = await pool().query(`SELECT pro_num FROM fone_project WHERE pro_num < ${NATIVE_ID_START} ORDER BY pro_num LIMIT 2`);
   const got = ps[0] as { pro_num: number }[];
@@ -105,7 +105,6 @@ afterAll(async () => {
     await saveSettings({ reserveOn: wasOn }, ME, undefined, null);
     await exec("DELETE FROM app_audit_log WHERE actor_id = ?", [ME.neo_id]);
     await dropClient(CODE);
-    await exec("DELETE FROM fone_client WHERE num = ?", [NATIVE_CLIENT]);
   }
   await pool().end();
 });
@@ -117,13 +116,13 @@ describe("리저브 장부 (로컬 DB)", () => {
     if (!up) return ctx.skip();
     await setOn(false);
     expect((await getSettings()).reserveOn).toBe(false);
-    await expect(insertBill(ME, { client_num: clientNum, issue_date: "2026-12-01", total: 1000, memo: "" }, [], noop)).rejects.toThrow(RESERVE_CLOSED);
+    await expect(insertBill(ME, { client_num: clientNum, issue_date: "2026-12-01", total: 1000, memo: "", moved_from: null }, [], noop)).rejects.toThrow(RESERVE_CLOSED);
   });
 
   it("계산서 1장 + 봉투 둘, 사용·확정·돌려줌을 적으면 SQL과 JS가 같은 남은 돈을 센다", async (ctx) => {
     if (!up) return ctx.skip();
     await setOn(true);
-    const id = await insertBill(ME, { client_num: clientNum, issue_date: "2026-12-01", total: 10_000_000, memo: "섞인 계산서 미정 몫" }, [
+    const id = await insertBill(ME, { client_num: clientNum, issue_date: "2026-12-01", total: 10_000_000, memo: "섞인 계산서 미정 몫", moved_from: null }, [
       { po_no: "PO-1", amount: 6_000_000, from_pro_num: proA, memo: "" },
       { po_no: "PO-2", amount: 3_000_000, from_pro_num: null, memo: "" },
     ], noop);
@@ -166,18 +165,18 @@ describe("리저브 장부 (로컬 DB)", () => {
     expect(closeBlock(t)).toContain("닫을 수 없습니다");
   });
 
-  it("쓴 기록이 있는 봉투·계산서는 못 지우고, 봉투 금액은 나간 돈보다 작게 못 줄인다", async (ctx) => {
+  it("쓴 기록이 있는 봉투·계산서는 못 지우고, 봉투 금액은 쓴 돈보다 작게 못 줄인다", async (ctx) => {
     if (!up) return ctx.skip();
     const id = bills[0];
     const big = (await listReserves({ bill: id })).find((r) => r.po_no === "PO-1")!;
     await expect(deleteReserve(big.id, noop)).rejects.toThrow("쓴 기록");
     await expect(deleteBill(id, noop)).rejects.toThrow("쓴 기록");
-    await expect(updateReserve(big.id, { po_no: "PO-1", amount: 2_000_000, from_pro_num: proA, memo: "" }, noop)).rejects.toThrow("이미 나간 돈");
+    await expect(updateReserve(big.id, { po_no: "PO-1", amount: 2_000_000, from_pro_num: proA, memo: "" }, noop)).rejects.toThrow("이미 쓴 돈");
     // 프로젝트·클라이언트 지우기 막기에 쓰는 수
     expect((await childCounts(proA)).reserve).toBeGreaterThanOrEqual(1);
     expect((await childCounts(proB)).reserve).toBeGreaterThanOrEqual(1);
     // 15분 가져오기·전환 정리가 쓰는 SQL 판도 같은 답(리저브가 가리키는 프로젝트는 지우지 않음)
-    const sql = projectChildBlockSql("p", { reserve: "app_reserve", reserveUse: "app_reserve_use" });
+    const sql = projectChildBlockSql("p", { reserves: RESERVE_PROJECT_REFS });
     const got = await pool().query(`SELECT p.pro_num, ${sql} blocked FROM fone_project p WHERE p.pro_num IN (?, ?)`, [proA, proB]);
     expect((got[0] as { blocked: number }[]).map((r) => Number(r.blocked))).toEqual([1, 1]);
     expect(await reserveBillsOfClient(clientNum, pool())).toBe(1);
@@ -194,14 +193,11 @@ describe("리저브 장부 (로컬 DB)", () => {
     expect(await listReserves({ bill: id })).toEqual([]);
   });
 
-  it("전환 전에는 새 인트라넷에서만 만든 클라이언트를 고를 수 없다(전환 때 없어짐)", async (ctx) => {
-    if (!up) return ctx.skip();
-    await expect(insertBill(ME, { client_num: NATIVE_CLIENT, issue_date: "2026-12-01", total: 1000, memo: "" }, [], noop)).rejects.toThrow(CLIENT_NATIVE_WAIT);
-  });
-
-  it("장부를 다 비우면 메뉴를 닫을 수 있다", async (ctx) => {
+  it("시험 기록을 다 지우면 장부 합계가 시험 전으로 돌아오고, 비어 있으면 메뉴를 닫을 수 있다", async (ctx) => {
     if (!up) return ctx.skip();
     expect((await clientSums()).find((c) => c.client_num === clientNum)).toBeUndefined();
-    expect(closeBlock(await ledgerTotals())).toBe("");
+    const now = await ledgerTotals();
+    expect(now).toEqual(before);
+    if (now.left === 0 && now.plannedCount === 0) expect(closeBlock(now)).toBe("");
   });
 });

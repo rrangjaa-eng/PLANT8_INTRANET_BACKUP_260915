@@ -16,6 +16,7 @@
  */
 import type { Connection, Pool, PoolConnection } from "mysql2/promise";
 import { PAYMENT_TABLES } from "./paymentTables";
+import { RESERVE_PROJECT_REFS } from "./reserveRules";
 
 type Queryable = Pool | PoolConnection | Connection;
 const all = async <T>(c: Queryable, sql: string, params: unknown[] = []) => ((await c.query(sql, params)) as unknown as [T[]])[0];
@@ -41,6 +42,9 @@ export const CUTOVER_CONSTRAINTS: ConstraintRule[] = [
   fk("app_project_carry", "pro_num", "fone_project", "pro_num", "CASCADE", "이월 기록"),
   fk("app_ledger", "pro_num", "fone_project", "pro_num", "CASCADE", "회계 원장 대조표"),
   fk("app_card_off", "card_id", "fone_card", "num", "CASCADE", "카드 사용 중지 표시"),
+  // 리저브 장부는 돈 기록이라 가리키는 클라이언트·프로젝트가 없어져도 지우지 않는다(RESTRICT · report). 화면 삭제는 repo 쪽이 먼저 막는다
+  fk("app_reserve_bill", "client_num", "fone_client", "num", "RESTRICT", "리저브 계산서의 클라이언트", "report"),
+  ...RESERVE_PROJECT_REFS.map((r) => fk(r.table, r.col, "fone_project", "pro_num", "RESTRICT", `리저브 장부의 행사(${r.table}.${r.col})`, "report")),
 ];
 
 async function tablesOf(c: Queryable): Promise<Set<string>> {

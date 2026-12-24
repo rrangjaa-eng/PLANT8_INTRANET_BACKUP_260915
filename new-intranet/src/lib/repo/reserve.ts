@@ -21,7 +21,7 @@ export type ProjectRef = { pro_num: number | null; project_name: string | null; 
 export type Bill = {
   id: number; client_num: number; client_name: string | null; client_gone: number; issue_date: string; total: number; memo: string;
   by_name: string; created_at: string; reserved: number;
-};
+} & { moved: ProjectRef };
 export type Reserve = {
   id: number; bill_id: number; po_no: string; amount: number; memo: string; from_pro_num: number | null; by_name: string; created_at: string;
   client_num: number; client_name: string | null; issue_date: string; used: number; planned: number; planned_n: number; left: number; use_n: number;
@@ -76,12 +76,13 @@ export async function getReserve(id: number, db: Db = pool()): Promise<Reserve |
 
 const BILL_SQL = `
   SELECT b.id, b.client_num, c.partner_name client_name, (c.num IS NULL) client_gone, ${day("b.issue_date")} issue_date, b.total, b.memo, b.by_name,
-         ${stamp("b.created_at")} created_at, (SELECT COALESCE(SUM(r.amount), 0) FROM app_reserve r WHERE r.bill_id = b.id) reserved
-  FROM app_reserve_bill b LEFT JOIN fone_client c ON c.num = b.client_num`;
+         ${stamp("b.created_at")} created_at, (SELECT COALESCE(SUM(r.amount), 0) FROM app_reserve r WHERE r.bill_id = b.id) reserved,
+         ${projCols("b.moved_from", "m")}
+  FROM app_reserve_bill b LEFT JOIN fone_client c ON c.num = b.client_num LEFT JOIN fone_project m ON m.pro_num = b.moved_from`;
 const billOf = (r: Record<string, unknown>): Bill => ({
   id: num(r.id), client_num: num(r.client_num), client_name: (r.client_name as string | null) ?? null, client_gone: num(r.client_gone),
   issue_date: String(r.issue_date ?? ""), total: num(r.total), memo: String(r.memo ?? ""), by_name: String(r.by_name ?? ""),
-  created_at: String(r.created_at ?? ""), reserved: num(r.reserved),
+  created_at: String(r.created_at ?? ""), reserved: num(r.reserved), moved: projOf(r, "m"),
 });
 export async function getBill(id: number, db: Db = pool()): Promise<Bill | undefined> {
   const r = await one<Record<string, unknown>>(`${BILL_SQL} WHERE b.id = ?`, [id], db);
@@ -152,7 +153,8 @@ export async function ledgerTotals(db: Db = pool()): Promise<{ left: number; lef
 /** 가리키는 클라이언트·프로젝트가 없어진 기록 수 (예전 인트라넷에서 지워져 들어온 경우. 관리팀이 고친다) */
 export async function orphanCounts(db: Db = pool()): Promise<{ bills: number; fromGone: number; usesGone: number }> {
   const r = await one<Record<string, unknown>>(
-    `SELECT (SELECT COUNT(*) FROM app_reserve_bill b LEFT JOIN fone_client c ON c.num = b.client_num WHERE c.num IS NULL) bills,
+    `SELECT (SELECT COUNT(*) FROM app_reserve_bill b LEFT JOIN fone_client c ON c.num = b.client_num LEFT JOIN fone_project p ON p.pro_num = b.moved_from
+             WHERE c.num IS NULL OR (b.moved_from IS NOT NULL AND p.pro_num IS NULL)) bills,
             (SELECT COUNT(*) FROM app_reserve r LEFT JOIN fone_project p ON p.pro_num = r.from_pro_num WHERE r.from_pro_num IS NOT NULL AND p.pro_num IS NULL) from_gone,
             (SELECT COUNT(*) FROM app_reserve_use u LEFT JOIN fone_project p ON p.pro_num = u.pro_num WHERE u.pro_num IS NOT NULL AND p.pro_num IS NULL) uses_gone`,
     [], db,
@@ -162,14 +164,14 @@ export async function orphanCounts(db: Db = pool()): Promise<{ bills: number; fr
 
 /**
  * 손으로 적은 예전 리저브 줄 찾기(12-24 결정 「장부에 옮겨 적기만」): 2026년 이후 번호의 프로젝트 가운데 행사명에 Reserve·리저브가 든 것과 계산서 줄.
- * 2025 프로젝트는 건드리지 않기로 해서 뺀다. 옮겨 적었는지는 저장하지 않고, 그 프로젝트를 가리키는 장부 기록(나온 행사·사용)으로 본다.
+ * 2025 프로젝트는 건드리지 않기로 해서 뺀다. 옮겨 적었는지는 계산서의 moved_from(옮겨 적은 예전 프로젝트)으로 본다.
  */
-export type ManualLine = ProjectRef & { client: string | null; items: { money: string; date: string; amount: number }[]; noted_from: number; noted_use: number };
+export type ManualLine = ProjectRef & { client: string | null; items: { money: string; date: string; amount: number }[]; moved: number; moved_n: number };
 export async function manualReserveLines(db: Db = pool()): Promise<ManualLine[]> {
   const list = await rows<Record<string, unknown>>(
     `SELECT p.pro_num, p.project_name, p.subteam, p.common_project, p.client_kor, p.invoice_money, p.invoice_date, p.invoice_price,
-            (SELECT COALESCE(SUM(r.amount), 0) FROM app_reserve r WHERE r.from_pro_num = p.pro_num) noted_from,
-            (SELECT COALESCE(SUM(u.amount), 0) FROM app_reserve_use u WHERE u.pro_num = p.pro_num AND u.kind = '사용') noted_use
+            (SELECT COALESCE(SUM(b.total), 0) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved,
+            (SELECT COUNT(*) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved_n
      FROM fone_project p
      WHERE ${reserveWordSql("p.project_name")} AND p.project_name REGEXP '^\\\\[(2[6-9]|[3-9][0-9])[0-9]{3}'
      ORDER BY p.project_name, p.pro_num`,
@@ -179,7 +181,7 @@ export async function manualReserveLines(db: Db = pool()): Promise<ManualLine[]>
     pro_num: num(r.pro_num), project_name: (r.project_name as string | null) ?? null, subteam: (r.subteam as string | null) ?? null,
     common_project: (r.common_project as string | null) ?? null, gone: 0, client: (r.client_kor as string | null) ?? null,
     items: invoiceItems(r as never).map((i) => ({ ...i, amount: leadingAmount(i.money) })),
-    noted_from: num(r.noted_from), noted_use: num(r.noted_use),
+    moved: num(r.moved), moved_n: num(r.moved_n),
   }));
 }
 
@@ -207,18 +209,20 @@ async function checkProject(proNum: number, c: Db, label: string) {
 }
 
 export type ReserveInput = { po_no: string; amount: number; from_pro_num: number | null; memo: string };
-export type BillInput = { client_num: number; issue_date: string; total: number; memo: string };
+/** moved_from: 손으로 적은 예전 리저브 프로젝트의 계산서 줄을 옮겨 적은 것이면 그 프로젝트 */
+export type BillInput = { client_num: number; issue_date: string; total: number; memo: string; moved_from: number | null };
 
 /** 계산서 1장과 그 첫 봉투(들)를 한 번에 */
 export async function insertBill(me: Who, b: BillInput, reserves: ReserveInput[], alsoDo: (c: PoolConnection, billId: number, ids: number[]) => Promise<unknown>): Promise<number> {
   return write(async (c) => {
     await checkClient(b.client_num, c);
+    if (b.moved_from) await checkProject(b.moved_from, c, "옮겨 적은 예전 리저브 행사");
     const why = checkSplit(b.total, reserves.map((r) => r.amount));
     if (why) throw new FormError(why);
     const now = nowKst();
     const made = await exec(
-      "INSERT INTO app_reserve_bill (client_num, issue_date, total, memo, by_id, by_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
-      [b.client_num, b.issue_date, b.total, b.memo, me.neo_id, me.neo_name ?? "", now, now], c,
+      "INSERT INTO app_reserve_bill (client_num, issue_date, total, memo, moved_from, by_id, by_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+      [b.client_num, b.issue_date, b.total, b.memo, b.moved_from, me.neo_id, me.neo_name ?? "", now, now], c,
     );
     const ids: number[] = [];
     for (const r of reserves) ids.push(await addReserveIn(c, me, made.insertId, r, now));
@@ -256,10 +260,11 @@ export async function updateBill(id: number, b: BillInput, alsoDo: (c: PoolConne
     if (!(await one("SELECT id FROM app_reserve_bill WHERE id = ? FOR UPDATE", [id], c))) throw new FormError("이미 지운 계산서입니다.");
     const before = (await getBill(id, c))!;
     if (b.client_num !== before.client_num) await checkClient(b.client_num, c);
+    if (b.moved_from && b.moved_from !== before.moved.pro_num) await checkProject(b.moved_from, c, "옮겨 적은 예전 리저브 행사");
     const have = await rows<{ amount: number }>("SELECT amount FROM app_reserve WHERE bill_id = ? FOR UPDATE", [id], c);
     const why = checkSplit(b.total, have.map((x) => num(x.amount)));
     if (why) throw new FormError(why);
-    await exec("UPDATE app_reserve_bill SET client_num = ?, issue_date = ?, total = ?, memo = ?, updated_at = ? WHERE id = ?", [b.client_num, b.issue_date, b.total, b.memo, nowKst(), id], c);
+    await exec("UPDATE app_reserve_bill SET client_num = ?, issue_date = ?, total = ?, memo = ?, moved_from = ?, updated_at = ? WHERE id = ?", [b.client_num, b.issue_date, b.total, b.memo, b.moved_from, nowKst(), id], c);
     await alsoDo(c, before);
   });
 }
@@ -279,7 +284,7 @@ export async function deleteBill(id: number, alsoDo: (c: PoolConnection, before:
   });
 }
 
-/** 봉투 고치기(PO·금액·나온 행사·메모): 금액은 이미 나간 돈보다, 계산서 금액 안에서 */
+/** 봉투 고치기(PO·금액·나온 행사·메모): 금액은 이미 쓴 돈(예정 포함)보다, 계산서 금액 안에서 */
 export async function updateReserve(id: number, r: ReserveInput, alsoDo: (c: PoolConnection, before: Reserve) => Promise<unknown>): Promise<void> {
   await write(async (c) => {
     const row = await one<{ bill_id: number }>("SELECT bill_id FROM app_reserve WHERE id = ? FOR UPDATE", [id], c);

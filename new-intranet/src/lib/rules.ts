@@ -210,7 +210,7 @@ export const projectRequested = (p: Pick<ProjectFlags, (typeof PROJECT_REQUEST_F
 export const projectRequestedSql = (a = "") => `(${PROJECT_REQUEST_FLAGS.map((k) => yesSql(`${a}${k}`)).join(" OR ")})`;
 
 /** 프로젝트에 딸린 것의 수 (삭제 판단에 쓴다) */
-/** reserve: 리저브 장부에서 이 프로젝트를 가리키는 기록 수(나온 행사 + 사용). 장부는 전환 때 비우지 않아, 지우면 가리킬 곳이 없어진다 */
+/** reserve: 리저브 장부에서 이 프로젝트를 가리키는 기록 수(나온 행사 + 사용 + 옮겨 적은 예전 리저브 계산서). 장부는 전환 때 비우지 않아, 지우면 가리킬 곳이 없어진다 */
 export type ProjectChildren = { lines: number; payments: number; cards: number; ledger: number; reserve: number };
 
 /**
@@ -236,14 +236,13 @@ export function projectDeleteBlock(m: Member, p: ProjectFlags, n: ProjectChildre
  */
 export function projectChildBlockSql(
   p: string,
-  tables: { payment?: string; card?: string; line?: string; reserve?: string; reserveUse?: string },
+  tables: { payment?: string; card?: string; line?: string; /** 리저브 장부의 프로젝트 칸(reserveRules.RESERVE_PROJECT_REFS, table 은 쓸 표 이름) */ reserves?: readonly { table: string; col: string }[] },
   flags: readonly string[] = PROJECT_REQUEST_FLAGS,
 ): string {
   const parts: string[] = [];
   if (tables.payment) parts.push(`EXISTS (SELECT 1 FROM ${tables.payment} z WHERE z.pro_num = ${p}.pro_num)`);
   if (tables.card) parts.push(`EXISTS (SELECT 1 FROM ${tables.card} z WHERE z.event_num = ${p}.pro_num)`);
-  if (tables.reserve) parts.push(`EXISTS (SELECT 1 FROM ${tables.reserve} z WHERE z.from_pro_num = ${p}.pro_num)`);
-  if (tables.reserveUse) parts.push(`EXISTS (SELECT 1 FROM ${tables.reserveUse} z WHERE z.pro_num = ${p}.pro_num)`);
+  for (const r of tables.reserves ?? []) parts.push(`EXISTS (SELECT 1 FROM ${r.table} z WHERE z.${r.col} = ${p}.pro_num)`);
   const asked = PROJECT_REQUEST_FLAGS.filter((k) => flags.includes(k)).map((k) => yesSql(`${p}.${k}`));
   if (tables.line && asked.length) parts.push(`(EXISTS (SELECT 1 FROM ${tables.line} z WHERE z.pro_num = ${p}.pro_num) AND (${asked.join(" OR ")}))`);
   return parts.length ? `(${parts.join(" OR ")})` : "0";

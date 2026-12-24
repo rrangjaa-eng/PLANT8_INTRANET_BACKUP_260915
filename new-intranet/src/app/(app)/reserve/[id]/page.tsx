@@ -1,0 +1,142 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireUser } from "@/lib/session";
+import { isAdminTeam } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
+import { idOf, sp } from "@/lib/form";
+import { signedAmount, won } from "@/lib/money";
+import { showDate, showStamp } from "@/lib/dates";
+import { statusOf, USE_KINDS } from "@/lib/reserveRules";
+import { getReserve, listUses, projectChoices } from "@/lib/repo/reserve";
+import { Flash } from "@/components/Flash";
+import { Once } from "@/components/Once";
+import { ActionForm } from "@/components/ActionForm";
+import { MoneyInput } from "@/components/AmountInput";
+import { ProjectPick } from "@/components/ProjectPick";
+import { DelButton } from "@/components/DelButton";
+import { removeReserve, removeUse, saveReserve, saveUse, toggleUse } from "../actions";
+import { ProjName, ReserveClosed } from "../parts";
+
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
+export const metadata = { title: "리저브 봉투" };
+
+/**
+ * 봉투 한 건(PO 하나): 쓴 기록과 남은 돈. 관리팀은 행사에 지정(사용 예정)·확정·돌려줌·조정을 적는다.
+ * 1단계의 사용 기록은 장부 전용이다: 매출은 지금처럼 그 프로젝트 계산서 칸이 센다.
+ */
+export default async function ReservePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const me = await requireUser();
+  const admin = isAdminTeam(me);
+  if (!(await getSettings()).reserveOn) return <ReserveClosed admin={admin} />;
+  const id = idOf((await params).id);
+  const q = sp(await searchParams);
+  const r = id ? await getReserve(id) : undefined;
+  if (!r) notFound();
+  const [uses, projects] = await Promise.all([listUses({ reserve: id }), admin ? projectChoices() : Promise.resolve([])]);
+  const back = `/reserve/${id}`;
+  return (
+    <>
+      <div className="head">
+        <h1>리저브 봉투 · {r.po_no || "(PO 없음)"}</h1>
+        <div className="row-actions"><Link className="btn" href={`/reserve/bill/${r.bill_id}`}>계산서로</Link></div>
+      </div>
+      <Flash q={q} />
+      <div className="stats">
+        <span className="stat"><span>클라이언트</span><b>{r.client_name ?? `없어진 클라이언트(#${r.client_num})`}</b></span>
+        <span className="stat"><span>발행일</span><b>{showDate(r.issue_date)}</b></span>
+        <span className="stat"><span>나온 행사</span><b><ProjName p={r.from} me={me} /></b></span>
+        <span className="stat"><span>봉투 금액</span><b>{won(r.amount)}원</b></span>
+        <span className="stat"><span>사용 예정</span><b>{won(r.planned)}원</b></span>
+        <span className="stat"><span>남은 돈</span><b>{won(r.left)}원</b> · {statusOf(r.left, r.use_n)}</span>
+      </div>
+      {r.memo && <p className="muted">메모: {r.memo}</p>}
+
+      <div className="tbl-wrap">
+        <table>
+          <thead><tr><th>적은 때</th><th>종류</th><th>행사</th><th className="n">금액</th><th>예정·확정</th><th>근거</th><th>적은 사람</th>{admin && <th>관리</th>}</tr></thead>
+          <tbody>
+            {uses.map((u) => (
+              <tr key={u.id}>
+                <td>{showStamp(u.created_at)}</td>
+                <td>{u.kind}</td>
+                <td><ProjName p={u.project} me={me} /></td>
+                <td className="n">{u.kind === "조정" ? signedAmount(u.amount) : won(u.amount)}</td>
+                <td>{u.state}</td>
+                <td className="wrap">{u.basis}</td>
+                <td>{u.by_name}</td>
+                {admin && (
+                  <td className="row-actions">
+                    {u.kind === "사용" && (
+                      <ActionForm action={toggleUse}>
+                        <input type="hidden" name="id" value={u.id} />
+                        <input type="hidden" name="back" value={back} />
+                        <input type="hidden" name="state" value={u.state === "예정" ? "확정" : "예정"} />
+                        <button className="btn mini" type="submit">{u.state === "예정" ? "확정" : "예정으로"}</button>
+                      </ActionForm>
+                    )}
+                    <ActionForm action={removeUse}>
+                      <input type="hidden" name="id" value={u.id} />
+                      <input type="hidden" name="back" value={back} />
+                      <DelButton message={`이 ${u.kind} 기록(${won(Math.abs(u.amount))}원)을 지우시겠습니까?\n남은 돈이 그만큼 다시 늘어납니다.`} what={`${u.kind} 기록`} />
+                    </ActionForm>
+                  </td>
+                )}
+              </tr>
+            ))}
+            {!uses.length && <tr><td colSpan={admin ? 8 : 7} className="c muted">쓴 기록이 없습니다. 남은 돈 전부 지정 대기입니다.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      {admin && (
+        <>
+          <div className="panel">
+            <h2>쓴 기록 적기</h2>
+            <ActionForm action={saveUse} className="form-grid">
+              <Once />
+              <input type="hidden" name="reserve_id" value={id} />
+              <input type="hidden" name="back" value={back} />
+              <fieldset className="fields">
+                <label>종류
+                  <select name="kind" defaultValue="사용">{USE_KINDS.map((k) => <option key={k}>{k}</option>)}</select>
+                </label>
+                <label>금액<MoneyInput name="use_amount" required allowNegative defaultValue={r.left > 0 ? r.left : ""} /></label>
+                <label>예정·확정(사용만)
+                  <select name="state" defaultValue="예정"><option>예정</option><option>확정</option></select>
+                </label>
+                <label className="span2">사용한 행사(사용만)
+                  <ProjectPick name="pro_num" options={projects} defaultValue="" empty="행사 고르기" />
+                </label>
+                <label className="span2">근거<input name="basis" maxLength={300} placeholder="클라이언트 메일 날짜 등" /></label>
+              </fieldset>
+              <div className="actions"><button className="btn primary" type="submit">적기</button></div>
+            </ActionForm>
+          </div>
+          <div className="panel">
+            <h2>봉투 고치기</h2>
+            <ActionForm action={saveReserve} className="form-grid">
+              <input type="hidden" name="id" value={id} />
+              <input type="hidden" name="bill_id" value={r.bill_id} />
+              <input type="hidden" name="back" value={back} />
+              <fieldset className="fields">
+                <label>PO 번호<input name="po_no" maxLength={60} defaultValue={r.po_no} /></label>
+                <label>봉투 금액<MoneyInput name="amount" required defaultValue={r.amount} /></label>
+                <label className="span2">나온 행사(쓰고 남은 돈이면)
+                  <ProjectPick name="from_pro_num" options={r.from.pro_num !== null && !projects.some((p) => p.value === String(r.from.pro_num)) ? [{ value: String(r.from.pro_num), label: `#${r.from.pro_num}` }, ...projects] : projects} defaultValue={r.from.pro_num === null ? "" : String(r.from.pro_num)} empty="없음(처음부터 미리 낸 돈)" />
+                </label>
+                <label className="span2">메모<input name="memo" maxLength={300} defaultValue={r.memo} /></label>
+              </fieldset>
+              <div className="actions"><button className="btn primary" type="submit">저장</button></div>
+            </ActionForm>
+            {r.use_n === 0 && (
+              <ActionForm action={removeReserve} className="actions">
+                <input type="hidden" name="id" value={id} />
+                <DelButton label message="이 봉투를 삭제하시겠습니까?" what="리저브 봉투" />
+              </ActionForm>
+            )}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
