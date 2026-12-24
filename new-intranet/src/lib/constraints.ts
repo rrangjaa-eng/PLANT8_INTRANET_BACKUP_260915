@@ -15,7 +15,7 @@
  * tests/constraints.test.ts 가 로컬 DB에서 걸고 빼고, 겹침을 알리는지 본다.
  */
 import type { Connection, Pool, PoolConnection } from "mysql2/promise";
-import { PAYMENT_TABLES, RETIRED_PAYMENT_TABLES } from "./paymentTables";
+import { PAYMENT_TABLES } from "./paymentTables";
 import { josa } from "./josa";
 
 type Queryable = Pool | PoolConnection | Connection;
@@ -47,12 +47,6 @@ export const CUTOVER_CONSTRAINTS: ConstraintRule[] = [
   fk("app_ledger", "pro_num", "fone_project", "pro_num", "CASCADE", "회계 원장 대조표"),
   fk("app_card_off", "card_id", "fone_card", "num", "CASCADE", "카드 사용 중지 표시"),
 ];
-
-/**
- * 지울 차례인 표(paymentTables.RETIRED_PAYMENT_TABLES)에 예전 판이 걸어 둔 장치. 새로 걸지는 않고, 다시 전환할 때 빼기만 한다
- * (남겨 두면 옛 표를 덤프로 갈아 끼울 때 그 표가 가리키는 QUOTATION_PAYMENT 를 지우지 못해 전환이 도중에 멈춘다)
- */
-const RETIRED_CONSTRAINTS: LinkRule[] = RETIRED_PAYMENT_TABLES.map((t) => fk(t, "pay_num", "QUOTATION_PAYMENT", "num", "CASCADE", t));
 
 async function tablesOf(c: Queryable): Promise<Set<string>> {
   return new Set((await all<{ t: string }>(c, "SELECT TABLE_NAME t FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()")).map((r) => r.t));
@@ -121,7 +115,7 @@ export async function ensureCutoverConstraints(c: Queryable): Promise<Constraint
 export async function dropCutoverConstraints(c: Queryable): Promise<string[]> {
   const have = await present(c);
   const out: string[] = [];
-  for (const r of [...CUTOVER_CONSTRAINTS, ...RETIRED_CONSTRAINTS]) {
+  for (const r of CUTOVER_CONSTRAINTS) {
     if (!have.has(`${r.table}.${r.name}`)) continue;
     await c.query(r.kind === "unique" ? `ALTER TABLE \`${r.table}\` DROP INDEX \`${r.name}\`` : `ALTER TABLE \`${r.table}\` DROP FOREIGN KEY \`${r.name}\``);
     out.push(`${r.table}.${r.name}`);
