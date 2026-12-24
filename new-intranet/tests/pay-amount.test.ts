@@ -107,6 +107,20 @@ describe("반려 메일의 금액·날짜 표기", () => {
       rejectMail({ payment: { num: 7, com_name: "가", pay_money, pay_date }, projectName: "행사", step: "adminReject", actorName: "관리", reason: "확인", writerName: "작성" }).text;
     expect(mail("1,100,000원", "2026-12-24")).toContain("- 금액: 1,100,000원\n- 지급희망일: 2026.12.24");
     expect(mail("1100000", "2026.1.5")).toContain("- 금액: 1,100,000원\n- 지급희망일: 2026.01.05");
-    expect(mail("미정", "")).toContain("- 금액: 미정\n- 지급희망일: \n");
+    expect(mail("미정", "")).toContain("- 금액: 미정\n- 반려한 사람:");
+  });
+  it("빈 값 줄은 빼고, 여러 줄 사유는 들여 쓰고, 바로가기·보낸 곳 줄을 단다", async () => {
+    const { rejectMail } = await import("@/lib/mail");
+    const text = rejectMail({
+      payment: { num: 7, com_name: "", pay_money: "1100000", pay_date: null }, projectName: " ", step: "adminReject",
+      actorName: "관리", reason: "금액 확인\r\n계좌 확인  ", writerName: "", siteUrl: "https://a.run.app/", siteName: "PLANT8",
+    }).text;
+    expect(text.startsWith("안녕하세요,\n")).toBe(true);
+    expect(text).not.toMatch(/- (업체|프로젝트|지급희망일): \n/);
+    expect(text).not.toMatch(/: $/m);
+    expect(text).toContain("- 반려 사유: 금액 확인\n  계좌 확인\n");
+    expect(text).toContain("바로가기: https://a.run.app/payments/request?num=7");
+    expect(text.trimEnd().endsWith("PLANT8에서 자동으로 보낸 메일입니다.")).toBe(true);
+    expect(text).not.toMatch(/ {2}\S.*단계에서/);
   });
 });

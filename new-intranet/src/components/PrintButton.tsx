@@ -2,8 +2,11 @@
 import { useEffect, useState } from "react";
 import { holdPage, PRINT_BLOCKED, UNSAVED_ATTR, UNSAVED_EVENT } from "@/lib/unsaved";
 
-/** 인쇄 단추. 저장하지 않은 고침이 있으면 「저장 뒤 인쇄」로 막힌다(lib/unsaved) */
-export function PrintButton({ label = "인쇄" }: { label?: string }) {
+/**
+ * 인쇄 단추. 저장하지 않은 고침이 있으면 「저장 뒤 인쇄」로 막힌다(lib/unsaved).
+ * off: 찍을 것이 없을 때 그 까닭. 주면 단추를 흐리게 하고 까닭을 단추 풍선 글에 보인다(0건 대조표가 빈 표 한 장으로 나갔다)
+ */
+export function PrintButton({ label = "인쇄", off }: { label?: string; off?: string }) {
   const [blocked, setBlocked] = useState(false);
   useEffect(() => {
     const read = () => setBlocked(document.documentElement.hasAttribute(UNSAVED_ATTR));
@@ -12,7 +15,7 @@ export function PrintButton({ label = "인쇄" }: { label?: string }) {
     return () => window.removeEventListener(UNSAVED_EVENT, read);
   }, []);
   return (
-    <button type="button" className="btn" disabled={blocked} title={blocked ? PRINT_BLOCKED : undefined} onClick={() => window.print()}>
+    <button type="button" className="btn" disabled={blocked || !!off} title={off ?? (blocked ? PRINT_BLOCKED : undefined)} onClick={() => window.print()}>
       {blocked ? "저장 뒤 인쇄" : label}
     </button>
   );
