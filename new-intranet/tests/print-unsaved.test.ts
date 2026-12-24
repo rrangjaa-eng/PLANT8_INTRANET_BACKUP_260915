@@ -24,7 +24,7 @@ describe("인쇄 문서가 있는 화면", () => {
   const usesPrint = pages.filter((f) => f.s.includes(`className="print-doc`) || printers.some((c) => f.s.includes(`<${path.basename(c, ".tsx")}`)));
 
   it("인쇄 문서를 쓰는 화면이 있다 (시험이 비어 통과하지 않게)", () => {
-    expect(usesPrint.map((f) => f.p).sort()).toEqual(["app/(app)/ledger/page.tsx", "app/(app)/payments/request/page.tsx"]);
+    expect(usesPrint.map((f) => f.p).sort()).toEqual(["app/(app)/ledger/page.tsx", "app/(app)/payments/request/page.tsx", "app/(app)/projects/[id]/preview/page.tsx"]);
   });
   it.each(usesPrint.map((f) => [f.p, f.s]))("%s: 저장 전 Ctrl+P 안내(PrintUnsaved)를 함께 둔다", (_p, s) => {
     expect(s).toContain("<PrintUnsaved />");

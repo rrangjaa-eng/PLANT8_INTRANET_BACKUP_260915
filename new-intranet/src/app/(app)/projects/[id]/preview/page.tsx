@@ -1,14 +1,17 @@
 import { requireUser } from "@/lib/session";
-import { showDate, showDates } from "@/lib/dates";
+import { showDate, showDates, kstTodayDot } from "@/lib/dates";
 import { projectFor } from "@/lib/guards";
 import { idOf } from "@/lib/form";
 import { won } from "@/lib/money";
 import { listLines } from "@/lib/repo/lines";
-import { lineBenefit, lineTotals } from "@/lib/rules";
-import { PrintButton } from "@/components/PrintButton";
+import { lineBenefit, lineCompanyText, lineTotals, rateText } from "@/lib/rules";
+import { PrintButton, PrintUnsaved } from "@/components/PrintButton";
 import { PopClose } from "@/components/Pop";
 import Link from "next/link";
 import { ListLink } from "@/components/ListLink";
+import { ReportPrint } from "@/components/ReportPrint";
+import { getSettings } from "@/lib/settings";
+import { listCode } from "@/lib/projectCode";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "완료보고서" };
@@ -18,10 +21,20 @@ export default async function PreviewPage(props: { params: Promise<{ id: string 
   const me = await requireUser();
   const { id } = await props.params;
   const p = await projectFor(me, idOf(id));
-  const lines = await listLines(p.pro_num);
+  const [lines, st] = await Promise.all([listLines(p.pro_num), getSettings()]);
   const { expect, execute } = lineTotals(lines);
   return (
-    <div className="report m-page">
+    <div className="report has-print m-page">
+      <PrintUnsaved />
+      <ReportPrint
+        site={st.siteName} printed={kstTodayDot()} code={listCode(p.project_name).code} project={p.project_name ?? ""} target={p.project_target ?? ""}
+        eventDate={showDates(p.project_date)} place={p.project_place ?? ""} client={p.client_kor ?? ""}
+        lines={lines.map((l) => ({
+          num: l.num, cate1: l.cate1_name ?? "", cate2: l.cate2_name ?? "", price: won(l.quo_price), qty: won(l.quo_soo), day: won(l.quo_day),
+          expect: won(l.quo_expect), execute: won(l.quo_execute), benefit: won(lineBenefit(l)), company: lineCompanyText(l), remark: l.quo_remark ?? "",
+        }))}
+        sumExpect={won(expect)} sumExecute={won(execute)} sumBenefit={won(expect - execute)} rate={rateText(expect, execute)}
+      />
       <div className="noprint row-actions"><PrintButton /><ListLink className="btn pop-hide" base="/projects">프로젝트 목록</ListLink><PopClose /></div>
       <h1 className="c">완료보고서</h1>
       <dl className="meta">

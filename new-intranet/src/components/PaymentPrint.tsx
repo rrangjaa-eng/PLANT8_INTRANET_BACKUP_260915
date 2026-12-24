@@ -3,10 +3,12 @@
  * 화면의 입력 양식을 그대로 찍지 않고 A4 한 장짜리 문서로 따로 짠다. 화면에서는 보이지 않고 인쇄할 때만 나온다.
  * 순서: 제목·결재란 → (금액 표시: 실행가 바뀜·다름) → 행사 → 지급 내용(지급 금액 강조, 지급희망일·지급예정일) → 입금 계좌 → 줄 명세 → 세부사항.
  */
+import { PrintFoot, PrintHead, type PrintStamp } from "./PrintHead";
+
 export type PrintLine = { num: number; name: string; price: string; qty: string; day: string; expect: string; execute: string };
 export type PrintSign = { title: string; name: string; state: string };
 
-export function PaymentPrint(props: {
+export function PaymentPrint(props: PrintStamp & {
   no: number;
   registered: string;
   client: string;
@@ -40,19 +42,15 @@ export function PaymentPrint(props: {
   const dash = (v: string) => (v.trim() ? v : "-");
   return (
     <section className="print-doc" aria-hidden="true">
-      <header className="pd-head">
-        <div className="pd-title">
-          <h1>페이먼트</h1>
-          <p>P.NO {p.no} · 등록일 {dash(p.registered)}</p>
-        </div>
+      <PrintHead title="페이먼트" sub={`P.NO ${p.no} · 등록일 ${dash(p.registered)}`} site={p.site} printed={p.printed}>
         <table className="pd-sign">
           <thead><tr>{p.signs.map((s) => <th key={s.title}>{s.title}</th>)}</tr></thead>
           <tbody>
-            <tr className="who">{p.signs.map((s) => <td key={s.title}>{s.name || " "}</td>)}</tr>
-            <tr className="state">{p.signs.map((s) => <td key={s.title}>{s.state || " "}</td>)}</tr>
+            <tr className="who">{p.signs.map((s) => <td key={s.title}>{s.name || " "}</td>)}</tr>
+            <tr className="state">{p.signs.map((s) => <td key={s.title}>{s.state || " "}</td>)}</tr>
           </tbody>
         </table>
-      </header>
+      </PrintHead>
 
       {!!p.notes?.length && (
         <ul className="pd-notes">{p.notes.map((n) => <li key={n.label}><b>{n.label}</b> {n.text}</li>)}</ul>
@@ -101,6 +99,7 @@ export function PaymentPrint(props: {
 
       <h2>세부사항</h2>
       <div className="pd-remark">{p.remark.trim() || "-"}</div>
+      <PrintFoot site={p.site} printed={p.printed} />
     </section>
   );
 }

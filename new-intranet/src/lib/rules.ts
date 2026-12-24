@@ -287,6 +287,15 @@ export const lineStatusSql = (a = "") => {
 };
 /** 법인카드 사용 줄: 상태가 '법카사용'이거나 카드 사용 내역과 이어진 줄 (사용 내역이 지워진 옛 줄도 상태로 안다) */
 export const isCardLine = (l: LineState) => l.card_num != null || lineStatusOf(l) === LINE_STATUS.card;
+/**
+ * 줄의 업체 칸을 사람이 읽는 글자로. 법인카드 줄은 업체 칸에 카드 번호(card_gbn, 끝 네 자리 등)만 적혀 있어(repo/cards)
+ * 그대로 찍으면 「7564」 같은 숫자만 남는다 → 「법인카드 7564」. 이미 「법인카드」로 시작하면 그대로 둔다.
+ */
+export function lineCompanyText(l: LineState & { quo_company: string | null }): string {
+  const c = (l.quo_company ?? "").trim();
+  if (!isCardLine(l)) return c;
+  return !c ? "법인카드" : c.startsWith("법인카드") ? c : `법인카드 ${c}`;
+}
 /** 조정 줄(지급 없음): 합계에는 들어가고 페이먼트로는 올리지 않는다 */
 export const isAdjustLine = (l: LineState) => !isCardLine(l) && lineStatusOf(l) === LINE_STATUS.adjust;
 /** 아직 페이먼트로 올리지 않은 줄 ('페이먼트등록'). 조정 줄은 들지 않는다 */
