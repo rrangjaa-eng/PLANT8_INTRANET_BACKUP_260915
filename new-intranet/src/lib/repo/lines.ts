@@ -23,6 +23,8 @@ export type Line = {
   card_num: number | null;
   writeID: string | null;
   pay_status: string | null;
+  /** 법인카드 줄이면 그 사용 내역의 「사용 내용」(CARD_USED.used_remark). 줄의 비고 칸은 「카드사용」 고정 글자라 화면 비고는 이것을 쓴다(rules.lineRemarkText) */
+  card_remark?: string | null;
 };
 
 export type LineFilter = { cate1?: string; cate2?: string; company?: string };
@@ -43,6 +45,9 @@ export const LINE_SORT: Record<string, string> = {
   status: lineStatusSql(),
 };
 
+/** 줄 + 법인카드 줄의 사용 내용. 하위 질의라 WHERE·ORDER 의 칸 이름은 그대로 줄 표를 가리킨다 */
+const LINE_COLS = "l.*, (SELECT c.used_remark FROM CARD_USED c WHERE c.num = l.card_num) AS card_remark";
+
 export async function listLines(proNum: number, f: LineFilter = {}, sort?: Sort) {
   const w = ["pro_num = ?"];
   const p: unknown[] = [proNum];
@@ -55,7 +60,7 @@ export async function listLines(proNum: number, f: LineFilter = {}, sort?: Sort)
     else (w.push("cate2_name = ?"), p.push(f.cate2));
   }
   if (f.company) (w.push(looseSql("quo_company")), p.push(looseOf(f.company)));
-  return rows<Line>(`SELECT * FROM QUOTATION_LINE WHERE ${w.join(" AND ")} ORDER BY ${orderSql(sort, LINE_SORT, "num ASC")}`, p);
+  return rows<Line>(`SELECT ${LINE_COLS} FROM QUOTATION_LINE l WHERE ${w.join(" AND ")} ORDER BY ${orderSql(sort, LINE_SORT, "num ASC")}`, p);
 }
 
 export const getLine = (num: number, db: Db = pool()) => one<Line>("SELECT * FROM QUOTATION_LINE WHERE num = ?", [num], db);

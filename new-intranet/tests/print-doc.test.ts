@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { PaymentPrint } from "@/components/PaymentPrint";
 import { ReportPrint } from "@/components/ReportPrint";
 import { PrintButton } from "@/components/PrintButton";
-import { lineCompanyText } from "@/lib/rules";
+import { lineCompanyText, lineRemarkText } from "@/lib/rules";
 
 const ROOT = path.resolve(__dirname, "..");
 const css = fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -121,6 +121,17 @@ describe("완료보고서 인쇄 문서", () => {
   it("법인카드 줄의 업체 칸은 「법인카드 끝번호」", () => {
     expect(lineCompanyText({ card_num: 3, pay_status: "법카사용", quo_execute: 1, quo_company: "7564" })).toBe("법인카드 7564");
     expect(lineCompanyText({ card_num: null, pay_status: "", quo_execute: 1, quo_company: " 가업체 " })).toBe("가업체");
+  });
+  it("법인카드 줄의 비고는 고정 글자 「카드사용」 대신 직원이 적은 사용 내용", () => {
+    const card = { card_num: 3, pay_status: "법카사용", quo_execute: 1, quo_remark: "카드사용" };
+    expect(lineRemarkText({ ...card, card_remark: " 목걸이명찰 " })).toBe("목걸이명찰");
+    expect(lineRemarkText({ ...card, card_remark: "" })).toBe("카드사용");
+    expect(lineRemarkText({ card_num: null, pay_status: "", quo_execute: 1, quo_remark: "현장 결제", card_remark: "무시" })).toBe("현장 결제");
+  });
+  it("줄 비고를 보이는 화면은 quo_remark 를 그대로 찍지 않고 lineRemarkText 를 쓴다", () => {
+    const files = fs.readdirSync(path.join(ROOT, "src/app"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx"));
+    for (const f of files) expect(src(path.join("src/app", f)), f).not.toMatch(/>\{l\.quo_remark\}</);
+    expect(src("src/lib/repo/lines.ts")).toMatch(/SELECT c\.used_remark FROM CARD_USED c WHERE c\.num = l\.card_num\) AS card_remark/);
   });
 });
 

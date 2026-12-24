@@ -296,6 +296,16 @@ export function lineCompanyText(l: LineState & { quo_company: string | null }): 
   if (!isCardLine(l)) return c;
   return !c ? "법인카드" : c.startsWith("법인카드") ? c : `법인카드 ${c}`;
 }
+/**
+ * 줄의 비고 칸을 사람이 읽는 글자로. 법인카드 줄은 카드 사용을 등록할 때 비고 칸에 「카드사용」을 고정으로 적는다
+ * (예전 인트라넷 Card_m·repo/cards 같음). 직원이 적은 내용은 그 사용 내역의 「사용 내용」에 있으니 그것을 보인다.
+ * 사용 내용이 비었으면 줄의 비고(「카드사용」) 그대로.
+ */
+export function lineRemarkText(l: LineState & { quo_remark: string | null; card_remark?: string | null }): string {
+  const own = (l.quo_remark ?? "").trim();
+  if (!isCardLine(l)) return own;
+  return (l.card_remark ?? "").trim() || own;
+}
 /** 조정 줄(지급 없음): 합계에는 들어가고 페이먼트로는 올리지 않는다 */
 export const isAdjustLine = (l: LineState) => !isCardLine(l) && lineStatusOf(l) === LINE_STATUS.adjust;
 /** 아직 페이먼트로 올리지 않은 줄 ('페이먼트등록'). 조정 줄은 들지 않는다 */

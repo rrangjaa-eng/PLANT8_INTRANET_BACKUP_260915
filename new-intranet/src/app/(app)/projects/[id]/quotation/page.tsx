@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { idOf, sp } from "@/lib/form";
 import { won } from "@/lib/money";
-import { lineStateOf, lineTotals, projectLocked } from "@/lib/rules";
+import { lineRemarkText, lineStateOf, lineTotals, projectLocked } from "@/lib/rules";
 import { linePayments } from "@/lib/repo/payments";
 import { LINE_SORT, listLines } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
@@ -70,7 +70,7 @@ export default async function QuotationPage(props: {
               <tr key={l.num}>
                 <td>{l.cate1_name}</td><td>{l.cate2_name}</td>
                 <td className="n">{won(l.quo_price)}</td><td className="n">{won(l.quo_soo)}</td><td className="n">{won(l.quo_day)}</td>
-                <td className="n">{won(l.quo_expect)}</td><td className="wrap">{l.quo_remark}</td><td className="print-drop">{lineStateOf(l, payOf.get(l.num) ?? null)}</td>
+                <td className="n">{won(l.quo_expect)}</td><td className="wrap">{lineRemarkText(l)}</td><td className="print-drop">{lineStateOf(l, payOf.get(l.num) ?? null)}</td>
               </tr>
             ))}
             {!lines.length && <tr><td colSpan={8} className="c muted">등록된 견적 줄이 없습니다.</td></tr>}
