@@ -1,16 +1,34 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+
+/**
+ * 이 폭보다 좁은 PC 화면(휴대폰 폭 760px 초과)에서는, 메뉴를 직접 고른 적 없는 사람에게 왼쪽 메뉴를 아이콘만 남기고 접는다.
+ * 기준은 가장 넓은 표인 프로젝트 목록(17칸, 바로가기 132px·승인 칸 54px)이 펼친 메뉴(168px) 옆에 다 들어가는 가장 좁은 폭이다
+ * (실측 12-24: 펼친 메뉴로 1440px 0px 넘침, 1366px 76px 넘침 → 접으면 118px가 생겨 1280~1439px 모두 0px).
+ */
+export const RAIL_FOLD_BELOW = 1440;
+const FOLD_QUERY = `(min-width: 761px) and (max-width: ${RAIL_FOLD_BELOW - 1}px)`;
 
 /** 옛 인트라넷의 ☰ 단추: 왼쪽 메뉴를 아이콘만 남기고 접거나 다시 편다. 고른 상태는 쿠키에 남아 다음 화면에서도 그대로다. */
 export function RailToggle({ chosen }: { chosen: boolean }) {
-  // 한 번도 고르지 않은 사람은 화면이 좁을 때(1300px 미만) 접힌 상태로 시작한다. 직접 고른 뒤에는 그 선택을 따른다.
+  // 직접 고른 선택(쿠키, 또는 이 화면에서 방금 누른 것)이 자동 접힘보다 먼저다.
+  const picked = useRef(chosen);
   useEffect(() => {
-    const shell = document.querySelector<HTMLElement>(".shell");
-    if (!chosen && shell && window.innerWidth < 1300 && window.innerWidth > 760) shell.dataset.rail = "mini";
-  }, [chosen]);
+    if (picked.current) return;
+    const mq = window.matchMedia(FOLD_QUERY);
+    const apply = () => {
+      const shell = document.querySelector<HTMLElement>(".shell");
+      if (!picked.current && shell) shell.dataset.rail = mq.matches ? "mini" : "wide";
+    };
+    apply();
+    // 창 크기를 바꾸거나 확대 비율을 바꿔도 따라간다(처음 연 순간만 보던 예전 방식은 창을 줄이면 표가 밀렸다).
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, []);
   function toggle() {
     const shell = document.querySelector<HTMLElement>(".shell");
     if (!shell) return;
+    picked.current = true;
     const mini = shell.dataset.rail !== "mini";
     shell.dataset.rail = mini ? "mini" : "wide";
     document.cookie = `rail=${mini ? "mini" : "wide"}; path=/; max-age=31536000; samesite=lax`;

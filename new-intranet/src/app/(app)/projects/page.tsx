@@ -1,4 +1,7 @@
+import { DateInput } from "@/components/DateInput";
+import { projectTone } from "@/components/btnTone";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { listCode, shownName } from "@/lib/projectCode";
 import { PopLink } from "@/components/Pop";
 import { kstYear, projectDateLines } from "@/lib/dates";
@@ -9,7 +12,7 @@ import { won } from "@/lib/money";
 import { invoiceTotalOf } from "@/lib/invoices";
 import { deptLabel, isAdminTeam, isMgmt, sameId, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { noLeaderText, projectDeleteBlock, projectRequested, projectActions, projectRequestWaitFor, stuckNoLeader, type ProjectAction } from "@/lib/rules";
+import { noLeaderText, projectDeleteBlock, projectRequested, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_STEP_LABEL, stuckNoLeader, type ProjectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
 import { childrenOf, listProjects, PROJECT_SORT, projectSeen, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
@@ -41,6 +44,9 @@ const ACTION_LABEL: Record<ProjectAction, string> = {
   ceoCancel: "승인취소",
 };
 
+/** 「2027.01.01부터」를 날짜 / 부터 두 줄로: 승인 네 칸을 같은 폭으로 두려고(균형-14, 예전엔 이 글자 때문에 담당자 칸만 90px) */
+const waitLines = (chip: string) => (chip.endsWith("부터") ? <>{chip.slice(0, -2)}<wbr />부터</> : chip);
+
 function Flag({ v }: { v: string | null }) {
   return yes(v) ? <span className="chip yes">승인</span> : <span className="chip no">미승인</span>;
 }
@@ -56,12 +62,15 @@ function deleteMessage(p: ProjectRow) {
   return `「${p.project_name ?? ""}」${josa(String(p.project_name ?? ""), "을를")} 삭제하시겠습니까?` + (gone.length ? `\n\n함께 지워집니다:\n· ${gone.join("\n· ")}\n\n지운 뒤에는 되돌릴 수 없습니다.` : "");
 }
 
-function TotalRow({ label, t }: { label: string; t: Totals }) {
+function TotalRow({ label, t, tail }: { label: string; t: Totals; tail: number }) {
   return (
     <tr className="total">
       <td colSpan={6} className="l m-title">{label}</td>
       <ProjectFigureCells f={t} gold />
-      <td colSpan={6} />
+      <td colSpan={4} className="step-all" />
+      <td className="step-now" />
+      {/* 바로가기·삭제 칸 자리: 인쇄 때는 버튼 칸이 빠지므로 같이 뺀다(print-drop) */}
+      <td colSpan={tail - 4} className="print-drop" />
     </tr>
   );
 }
@@ -100,6 +109,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   ]);
   // 승인 단추가 보낼 「본 내용」 지문 (프로젝트 + 견적 줄). 승인할 때 지금 내용과 같아야 받는다
   const seen = await projectSeen(list);
+  // 지울 수 있는 줄이 하나도 없으면 「삭제」 칸째 그리지 않는다(균형-06)
+  const delCol = list.some((p) => !projectDeleteBlock(me, p, childrenOf(p)));
   // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 프로젝트에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다)
   const withPicked = (xs: string[], v?: string) => (v && !xs.includes(v) ? [...xs, v] : xs);
   const writerOpts = f.writer && !opt.writers.some((w) => sameId(w.neo_id, f.writer)) ? [...opt.writers, { neo_id: f.writer, neo_name: writers.find((w) => sameId(w.neo_id, f.writer))?.neo_name ?? f.writer }] : opt.writers;
@@ -155,8 +166,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             <option value="Y">대표 미승인</option>
           </select>
         </label>
-        <label>행사일 시작<input type="date" name="start_date" defaultValue={f.start_date ?? ""} /></label>
-        <label>행사일 끝<input type="date" name="end_date" defaultValue={f.end_date ?? ""} /></label>
+        <label>행사일 시작<DateInput name="start_date" defaultValue={f.start_date ?? ""} /></label>
+        <label>행사일 끝<DateInput name="end_date" defaultValue={f.end_date ?? ""} /></label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/projects">초기화</Link>
@@ -172,15 +183,15 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             <tr>
               <SortTh k="code" ctx={sc} rowSpan={2} title="프로젝트 번호">번호</SortTh><SortTh k="client" ctx={sc} rowSpan={2}>클라이언트<br /><span className="sub">담당자</span></SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="name" ctx={sc} rowSpan={2}>행사명</SortTh><SortTh k="team" ctx={sc} rowSpan={2}>국 · 팀</SortTh><SortTh k="writer" ctx={sc} rowSpan={2}>등록자</SortTh>
               <SortTh k="invoice" ctx={sc} rowSpan={2}>계산서</SortTh><SortTh k="quotation" ctx={sc} rowSpan={2} className="gold">사전견적</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="gold">견적금액</SortTh><SortTh k="execute" ctx={sc} rowSpan={2} className="gold">실행가</SortTh><SortTh k="rate" ctx={sc} rowSpan={2} className="gold">수익률</SortTh>
-              <th colSpan={4} className="grp">승인</th><th rowSpan={2}>바로가기</th><th rowSpan={2}>삭제</th>
+              <th colSpan={4} className="grp step-all">승인</th><th rowSpan={2} className="step-now">결재 차례</th><th rowSpan={2} className="print-drop">바로가기</th>{delCol && <th rowSpan={2} className="print-drop">삭제</th>}
             </tr>
             <tr>
-              <SortTh k="manager" ctx={sc}>담당자</SortTh><SortTh k="leader" ctx={sc}>팀장</SortTh><SortTh k="admin" ctx={sc}>관리팀</SortTh><SortTh k="ceo" ctx={sc}>대표</SortTh>
+              <SortTh k="manager" ctx={sc} className="step-all">담당자</SortTh><SortTh k="leader" ctx={sc} className="step-all">팀장</SortTh><SortTh k="admin" ctx={sc} className="step-all">관리팀</SortTh><SortTh k="ceo" ctx={sc} className="step-all">대표</SortTh>
             </tr>
           </thead>
           <tbody>
-            <TotalRow label={mgmt ? "Total" : "Total (내 팀·공통 프로젝트)"} t={all} />
-            <TotalRow label={mgmt ? "최종완료건(관리팀 승인)" : "최종완료건(관리팀 승인, 내 팀·공통)"} t={admin} />
+            <TotalRow label={mgmt ? "Total" : "Total (내 팀·공통 프로젝트)"} t={all} tail={delCol ? 6 : 5} />
+            <TotalRow label={mgmt ? "최종완료건(관리팀 승인)" : "최종완료건(관리팀 승인, 내 팀·공통)"} t={admin} tail={delCol ? 6 : 5} />
             {list.map((p) => {
               /* 맨 앞 칸은 순번 대신 프로젝트 번호. 번호는 번호 칸과 행사명 앞 [번호] 두 곳에 보인다 (옛 3자리 번호도 인식) */
               const { code } = listCode(p.project_name);
@@ -195,11 +206,19 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     <input type="hidden" name="action" value={a} />
                     <input type="hidden" name="back" value={back} />
                     <input type="hidden" name="_seen" value={seen.get(p.pro_num) ?? ""} />
-                    <ConfirmButton message={a === "manager" && proxy ? "등록한 사람이 승인요청할 수 없는 프로젝트입니다. 대신 승인요청하시겠습니까?" : `${ACTION_LABEL[a]} 하시겠습니까?`} className={a === "ceoCancel" ? "btn mini line-danger" : "btn mini ok"} title={ACTION_LABEL[a]}>
+                    <ConfirmButton message={a === "manager" && proxy ? "등록한 사람이 승인요청할 수 없는 프로젝트입니다. 대신 승인요청하시겠습니까?" : `${ACTION_LABEL[a]} 하시겠습니까?`} className={`btn mini ${projectTone(a)}`} title={ACTION_LABEL[a]}>
                       {ACTION_SHORT[a]}
                     </ConfirmButton>
                   </ActionForm>
                 ) : null;
+              /* 승인 칸마다 승인·미승인 대신 보일 것(내 단추, 또는 막힌 까닭). 없으면 null → 승인 표시. 4칸과 「결재 차례」 한 칸이 같이 쓴다 */
+              const step: Record<ProjectStep, ReactNode | null> = {
+                manager: btn("manager") ?? (reqWait ? <span className="chip warn" title={reqWait.text}>{waitLines(reqWait.chip)}</span> : null),
+                leader: btn("leader") ?? (stuckNoLeader(p, leaderOf(leaders, p.subteam)) ? <span className="chip danger" title={noLeaderText(p.subteam, "stuck")}>팀장 없음</span> : null),
+                admin: btn("admin"),
+                ceo: btn("ceo") ?? btn("ceoCancel"),
+              };
+              const now = projectStepNow(p);
               return (
                 <tr key={p.pro_num} className={yes(p.confirm_ceo) ? "done" : ""}>
                   <td className="nowrap code m-no" data-l="번호">{code || "-"}</td>
@@ -213,22 +232,27 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="nowrap" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                   <td className="nowrap" data-l="등록자" title={p.writeid ?? undefined}>{writerName.get(p.writeid ?? "") ?? p.writeid}</td>
                   <ProjectFigureCells f={{ invoice: invoiceTotalOf(p), quotation: Number(p.project_quotation ?? 0), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
-                  <td className="c m-step m-first" data-l="담당자">{btn("manager") ?? (reqWait ? <span className="chip warn" title={reqWait.text}>{reqWait.chip}</span> : <Flag v={p.confirm_manager} />)}</td>
-                  <td className="c m-step" data-l="팀장">{btn("leader") ?? (stuckNoLeader(p, leaderOf(leaders, p.subteam)) ? <span className="chip danger" title={noLeaderText(p.subteam, "stuck")}>팀장 없음</span> : <Flag v={p.confirm_kuckjang} />)}</td>
-                  <td className="c m-step" data-l="관리팀">{btn("admin") ?? <Flag v={p.confirm_admin} />}</td>
-                  <td className="c m-step" data-l="대표">{btn("ceo") ?? btn("ceoCancel") ?? <Flag v={p.confirm_ceo} />}</td>
-                  <td className="row-actions go m-full">
-                    <Link className="btn mini primary" href={`/projects/${p.pro_num}/quotation`} title="견적등록">견적</Link>
-                    <Link className="btn mini primary" href={`/projects/${p.pro_num}/lines`} >실행가·페이먼트 등록</Link>
-                    <PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
-                    <ActionForm action={copyProjectAction} data-nokeep>
-                      <input type="hidden" name="pro_num" value={p.pro_num} />
-                      <input type="hidden" name="back" value={back} />
-                      <Once />
-                      <ConfirmButton message={`「${p.project_name ?? ""}」${josa(String(p.project_name ?? ""), "을를")} 복사하시겠습니까?\n내용과 견적 줄(금액·실행가·업체명 포함)이 새 번호의 프로젝트로 하나 더 만들어집니다.\n승인·계산서·페이먼트·법인카드는 복사하지 않습니다.`} className="btn mini">복사</ConfirmButton>
-                    </ActionForm>
+                  <td className="c m-step m-first step-all" data-l="담당자">{step.manager ?? <Flag v={p.confirm_manager} />}</td>
+                  <td className="c m-step step-all" data-l="팀장">{step.leader ?? <Flag v={p.confirm_kuckjang} />}</td>
+                  <td className="c m-step step-all" data-l="관리팀">{step.admin ?? <Flag v={p.confirm_admin} />}</td>
+                  <td className="c m-step step-all" data-l="대표">{step.ceo ?? <Flag v={p.confirm_ceo} />}</td>
+                  {/* 좁은 PC에서만 보이는 한 칸: 승인 4칸 대신 지금 차례(내 차례면 그 단추, 막힌 까닭이 있으면 그 표시) */}
+                  <td className="c step-now">{now === "done" ? (step.ceo ?? <span className="chip yes">끝남</span>) : (step[now] ?? <span className="chip no">{PROJECT_STEP_LABEL[now]} 차례</span>)}</td>
+                  <td className="row-actions go m-full print-drop">
+                    {/* 바로가기(균형-13): 위 줄 흰 단추 셋, 아래 줄은 가장 자주 쓰는 「실행가·페이먼트 등록」을 주 단추(파랑)로 칸 전체 폭에 */}
+                    <div className="go-grid">
+                      <Link className="btn mini" href={`/projects/${p.pro_num}/quotation`} title="견적등록">견적</Link>
+                      <Link className="btn mini wide primary" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link>
+                      <PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
+                      <ActionForm action={copyProjectAction} data-nokeep>
+                        <input type="hidden" name="pro_num" value={p.pro_num} />
+                        <input type="hidden" name="back" value={back} />
+                        <Once />
+                        <ConfirmButton message={`「${p.project_name ?? ""}」${josa(String(p.project_name ?? ""), "을를")} 복사하시겠습니까?\n내용과 견적 줄(금액·실행가·업체명 포함)이 새 번호의 프로젝트로 하나 더 만들어집니다.\n승인·계산서·페이먼트·법인카드는 복사하지 않습니다.`} className="btn mini">복사</ConfirmButton>
+                      </ActionForm>
+                    </div>
                   </td>
-                  <td className="m-del">
+                  {delCol && <td className="m-del print-drop">
                     {!projectDeleteBlock(me, p, childrenOf(p)) && (
                       <ActionForm action={removeProject}>
                         <input type="hidden" name="pro_num" value={p.pro_num} />
@@ -236,12 +260,12 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                         <DelButton message={deleteMessage(p)} what={p.project_name ?? "프로젝트"} />
                       </ActionForm>
                     )}
-                  </td>
+                  </td>}
                 </tr>
               );
             })}
             {!list.length && (
-              <tr><td colSpan={17} className="c muted m-full">
+              <tr><td colSpan={delCol ? 18 : 17} className="c muted m-full">
                 {filtered ? f.gyear === "all" ? "검색 조건에 맞는 프로젝트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "검색 조건에 맞는 프로젝트가 없습니다. 년도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요."}
               </td></tr>
             )}

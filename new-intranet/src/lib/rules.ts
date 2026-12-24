@@ -161,6 +161,15 @@ export function projectWaits(p: ProjectStepFlags) {
   const adm = yes(p.confirm_admin);
   return { leader: mgr && !kj && !adm, admin: mgr && kj && !adm, ceo: adm && !yes(p.confirm_ceo) };
 }
+/** 프로젝트 승인 단계 이름(목록의 승인 칸 머리와 같은 글자) */
+export const PROJECT_STEP_LABEL = { manager: "담당자", leader: "팀장", admin: "관리팀", ceo: "대표" } as const;
+export type ProjectStep = keyof typeof PROJECT_STEP_LABEL;
+/** 지금 누구 차례인가: 승인요청 전이면 담당자, 그다음은 projectWaits 와 같은 순서. 다 끝났으면 "done". 좁은 PC 목록의 「결재 차례」 한 칸이 쓴다. */
+export function projectStepNow(p: ProjectStepFlags): ProjectStep | "done" {
+  if (!yes(p.confirm_manager)) return "manager";
+  const w = projectWaits(p);
+  return w.leader ? "leader" : w.admin ? "admin" : w.ceo ? "ceo" : "done";
+}
 /** projectWaits 와 같은 규칙의 SQL 조건. a: 프로젝트 표 별칭(점 포함) */
 export function projectWaitsSql(a = "") {
   const y = (c: string) => yesSql(`${a}${c}`);

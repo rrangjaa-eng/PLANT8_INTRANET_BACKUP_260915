@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { QuoteCols } from "@/components/QuoteCols";
 import { PopLink } from "@/components/Pop";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
@@ -54,14 +55,15 @@ export default async function QuotationPage(props: {
       {locked ? (
         <p className="flash error">관리팀·대표 승인이 끝난 프로젝트라 견적을 더할 수 없습니다.</p>
       ) : (
-        <ActionForm action={addQuoteLines} className="panel noprint">
+        <ActionForm action={addQuoteLines} className="panel noprint quote-entry">
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <Once />
           <QuoteRows cate1={c1} cate2={c2} />
         </ActionForm>
       )}
       <div className="tbl-wrap tbl-cyan quote-list">
-        <table>
+        <table className="quote-tbl">
+          <QuoteCols />
           <thead>
             <tr><SortTh k="cate1" ctx={sc}>대분류</SortTh><SortTh k="cate2" ctx={sc}>소분류</SortTh><SortTh k="price" ctx={sc} className="n">단가</SortTh><SortTh k="qty" ctx={sc} className="n">수량</SortTh><SortTh k="day" ctx={sc} className="n">일</SortTh><SortTh k="expect" ctx={sc} className="n">견적가</SortTh><th>비고</th><SortTh k="status" ctx={sc} className="print-drop">상태</SortTh></tr>
           </thead>

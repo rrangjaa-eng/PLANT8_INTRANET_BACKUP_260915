@@ -72,13 +72,13 @@ export async function requireUser(): Promise<Member> {
 
 export async function requireMgmt(): Promise<Member> {
   const m = await requireUser();
-  if (!isMgmt(m)) redirect("/projects?error=" + encodeURIComponent("경영관리만 쓸 수 있는 메뉴입니다."));
+  if (!isMgmt(m)) redirect("/denied?to=mgmt");
   return m;
 }
 
 /** 시스템 설정·변경 기록: 관리팀 계정만 (대표 포함 다른 사람은 볼 수 없다) */
 export async function requireAdminTeam(): Promise<Member> {
   const m = await requireUser();
-  if (!isAdminTeam(m)) redirect("/projects?error=" + encodeURIComponent("관리팀만 쓸 수 있는 메뉴입니다."));
+  if (!isAdminTeam(m)) redirect("/denied?to=admin");
   return m;
 }

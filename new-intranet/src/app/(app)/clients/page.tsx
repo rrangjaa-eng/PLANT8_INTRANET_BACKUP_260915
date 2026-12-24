@@ -30,33 +30,39 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
       <Flash q={q} />
       <div className="panel">
         <h2>{edit ? "클라이언트 수정" : "새 클라이언트"}</h2>
-        <ActionForm action={saveClient} className="filters">
+        <ActionForm action={saveClient} className="form-grid">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {edit ? <input type="hidden" name="_ver" value={verOf(edit, CLIENT_VER)} /> : <Once />}
-          <label>클라이언트명<input name="partner_name" defaultValue={edit?.partner_name ?? ""} readOnly={!!edit} required maxLength={45} /></label>
-          <label>코드<input name="partner_id" defaultValue={edit?.partner_id ?? ""} required maxLength={45} /></label>
-          <button className="btn primary" type="submit">저장</button>
-          {edit && <a className="btn" href={back}>취소</a>}
-          {edit && <small className="muted">코드를 바꾸면 이 클라이언트로 등록된 프로젝트도 새 코드로 함께 바뀝니다.</small>}
+          <fieldset className="fields">
+            <label className="span2">클라이언트명<input name="partner_name" defaultValue={edit?.partner_name ?? ""} readOnly={!!edit} required maxLength={45} /></label>
+            <label>코드<input name="partner_id" defaultValue={edit?.partner_id ?? ""} required maxLength={45} /></label>
+            {edit && <small className="muted wide">코드를 바꾸면 이 클라이언트로 등록된 프로젝트도 새 코드로 함께 바뀝니다.</small>}
+          </fieldset>
+          <div className="actions">
+            <button className="btn primary" type="submit">저장</button>
+            {edit && <a className="btn" href={back}>취소</a>}
+          </div>
         </ActionForm>
       </div>
-      <form className="filters" method="get">
+      <form className="filters one" method="get">
         <label>찾기<input name="q" defaultValue={q.q ?? ""} placeholder="이름 또는 코드" maxLength={45} /></label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>
         {q.q && <a className="btn" href={"/clients" + qs(sortParams(sort))}>전체 보기</a>}
+        <span className="f-count"><b>{list.length.toLocaleString()}건</b></span>
       </form>
+      <p className="muted f-count-m">{list.length.toLocaleString()}건</p>
       <div className="tbl-wrap">
         <table>
-          <thead><tr><th>번호</th><SortTh k="name" ctx={sc}>클라이언트명</SortTh><SortTh k="code" ctx={sc}>코드</SortTh><SortTh k="projects" ctx={sc} className="n">프로젝트</SortTh><th>관리</th></tr></thead>
+          <thead><tr><th>번호</th><SortTh k="name" ctx={sc}>클라이언트명</SortTh><SortTh k="code" ctx={sc}>코드</SortTh><SortTh k="projects" ctx={sc} className="c">프로젝트</SortTh><th>관리</th></tr></thead>
           <tbody>
             {list.map((c, i) => (
               <tr key={c.num}>
                 <td>{list.length - i}</td>
                 <td>{c.partner_name}</td>
                 <td>{c.partner_id}</td>
-                <td className="n">{c.projects}</td>
+                <td className="c">{c.projects}</td>
                 <td className="row-actions">
                   <a className="btn mini" href={"/clients" + qs({ ...keep, edit: c.num })} aria-label={`${c.partner_name ?? ""} 수정`}>수정</a>
                   <ActionForm action={removeClient}>

@@ -113,7 +113,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.teams)} />
           <label className="label" htmlFor="st-teams">{PLAN_TEAM} 팀</label>
           <span>
-            <textarea id="st-teams" name="teams" rows={Math.max(5, st.teams.length + 1)} defaultValue={st.teams.join("\n")} className="w260" required />
+            <textarea id="st-teams" name="teams" rows={Math.max(5, st.teams.length + 1)} defaultValue={st.teams.join("\n")} required />
             <br />
             <small className="muted">한 줄에 한 팀씩 적습니다. 적은 순서대로 고르는 칸에 나옵니다. {MGMT_SUBTEAMS.join("·")}은 고정이라 적지 않습니다.</small>
           </span>
@@ -165,13 +165,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </div>
           <label className="label" htmlFor="st-payDateReasons">지급희망일 사유</label>
           <span>
-            <textarea id="st-payDateReasons" name="payDateReasons" rows={Math.max(4, st.payDateReasons.length + 1)} defaultValue={st.payDateReasons.join("\n")} className="w260" />
+            <textarea id="st-payDateReasons" name="payDateReasons" rows={Math.max(4, st.payDateReasons.length + 1)} defaultValue={st.payDateReasons.join("\n")} />
             <br />
             <small className="muted">페이먼트에 지급희망일을 적으면 이 목록에서 사유를 골라야 저장됩니다. 한 줄에 하나씩. 「{REASON_ETC}」은 끝에 늘 들어 있어 적지 않습니다.</small>
           </span>
           <label className="label" htmlFor="st-rejectReasons">반려 사유</label>
           <span>
-            <textarea id="st-rejectReasons" name="rejectReasons" rows={Math.max(4, st.rejectReasons.length + 1)} defaultValue={st.rejectReasons.join("\n")} className="w260" />
+            <textarea id="st-rejectReasons" name="rejectReasons" rows={Math.max(4, st.rejectReasons.length + 1)} defaultValue={st.rejectReasons.join("\n")} />
             <br />
             <small className="muted">페이먼트를 반려할 때 이 목록에서 고릅니다. 한 줄에 하나씩. 「{REASON_ETC}」은 끝에 늘 들어 있습니다. 목록을 바꿔도 이미 남은 사유는 그대로 보입니다.</small>
           </span>
