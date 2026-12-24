@@ -1,7 +1,7 @@
 /**
  * 버킷 폴더와 보관 규칙 한 곳(deploy/bucket-folders.json).
  *  - 배포 스크립트·가져오기 작업·업로드 서비스가 쓰는 버킷 폴더는 모두 목록에 있다(새 폴더를 쓰고 보관 규칙을 빠뜨리지 않게).
- *  - 버킷 보관 규칙(setup-sync.sh set_lifecycle)과 전환 한 달 뒤 정리(sync-job.ts)가 이 목록에서 나온다.
+ *  - 버킷 보관 규칙(common.sh set_lifecycle, setup-sync.sh·restore-db.sh 가 부름)과 전환 한 달 뒤 정리(sync-job.ts)가 이 목록에서 나온다.
  * 예전에는 보관 규칙이 setup-sync.sh 에 글자로 있었고, 되살리기가 쓰는 restore/ 는 규칙이 없어 평문 비밀번호가 든 파일이 버킷에 남았다.
  */
 import { execFileSync } from "node:child_process";
@@ -44,7 +44,11 @@ describe("버킷 폴더 한 곳", () => {
   });
 
   it("버킷 보관 규칙은 이 목록에서 만든다(restore/ 도 일주일 뒤 지움)", () => {
-    const sh = read("deploy/setup-sync.sh");
+    for (const f of ["deploy/setup-sync.sh", "deploy/restore-db.sh"]) expect(read(f)).toMatch(/^\s*set_lifecycle\b/m);
+    // restore/ 파일을 만들기(gcloud sql export) 전에 맞춘다
+    const rs = read("deploy/restore-db.sh");
+    expect(rs.search(/^\s*set_lifecycle\b/m)).toBeLessThan(rs.indexOf("gcloud sql export"));
+    const sh = read("deploy/common.sh");
     const body = sh.slice(sh.indexOf("set_lifecycle() {"), sh.indexOf("\n}", sh.indexOf("set_lifecycle() {")));
     expect(body).toContain("bucket-folders.json");
     expect(body).not.toMatch(/matchesPrefix":\s*\["/); // 글자로 적은 폴더 없음

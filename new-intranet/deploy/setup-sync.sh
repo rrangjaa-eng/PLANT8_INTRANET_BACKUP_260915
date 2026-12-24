@@ -60,13 +60,6 @@ if [ "${2:-}" = "--role-only" ]; then
   exit 0
 fi
 
-# 버킷 보관 기간. 옛 비밀번호·계좌가 든 파일이 기한 없이 남지 않게 한다. 폴더마다 날수는 deploy/bucket-folders.json 한 곳에서 읽는다.
-# 지우는 대상은 폴더(접두어)로만 정한다: 이름 끝(.sql.gz 등)으로 정하면 같은 끝을 가진 다른 파일까지 지워진다
-set_lifecycle() {
-jq '{rule: [.folders[] | select(.days != null) | {action: {type: "Delete"}, condition: {age: .days, matchesPrefix: [.prefix]}}]}' \
-  "$HERE/bucket-folders.json" > /tmp/lifecycle.json
-gcloud storage buckets update "$BUCKET" --lifecycle-file=/tmp/lifecycle.json >/dev/null
-}
 # 작업 코드만 다시 올리기(화면 「전환」 같은 새 기능 반영). 토큰·EC2 설치는 건드리지 않아 EC2에 다시 붙여 넣을 것이 없다
 if [ "${2:-}" = "--job-only" ]; then
   gexists gcloud run jobs describe "$JOB" --region="$REGION" || { echo "작업($JOB)이 아직 없습니다. --job-only 없이 먼저 실행하세요."; exit 1; }

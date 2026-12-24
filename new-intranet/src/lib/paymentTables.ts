@@ -18,13 +18,6 @@ export const PAYMENT_TABLES: PaymentTable[] = [
   { table: "app_payment_line", label: "페이먼트에 묶은 견적 줄" },
 ];
 
-/**
- * 코드가 더는 쓰지 않아 지울 차례인 표. 표가 DB 에 남아 있는 동안에도 위 목록에 넣지 않고(지우기·전환이 손대지 않음),
- * 목록 검사(tests/payment-tables·payment-body)는 이 표를 빼고 본다. 코드가 쓰지 않게 된 판이 배포된 뒤 「-- 좁히기:」 sql 로 지우고 여기서도 뺀다.
- * tests/payment-tables.test.ts 가 src·scripts 에서 이 표 이름을 쓰는 곳이 없는지 본다.
- *  - app_payment_sign: 예전 승인 건의 결재란 이름을 굳혀 두던 표. 결재 기록 없는 단계는 「예전 인트라넷 승인」으로 적게 돼 쓰지 않는다
- */
-export const RETIRED_PAYMENT_TABLES: readonly string[] = ["app_payment_sign"];
 
 /** 새 인트라넷·구버전 자료가 쓰는 페이먼트·프로젝트 번호의 시작. 그 아래는 예전 인트라넷(AWS) 번호라 전환 뒤에도 같은 건이다 */
 export const NATIVE_ID_START = 1_000_000;

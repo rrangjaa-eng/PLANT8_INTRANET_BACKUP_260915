@@ -2,13 +2,21 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { PAYMENT_TABLES, RETIRED_PAYMENT_TABLES } from "@/lib/paymentTables";
+import { PAYMENT_TABLES } from "@/lib/paymentTables";
 import { CUTOVER_WIPE } from "@/lib/cutover";
+
+/** sql/ 에서 「DROP TABLE」로 지운 새 인트라넷 표(만든 파일은 운영에 돈 기록이라 남아 있다) */
+function droppedTables(): string[] {
+  const dir = path.join(__dirname, "..", "sql");
+  return fs.readdirSync(dir).filter((x) => x.endsWith(".sql"))
+    .flatMap((f) => [...fs.readFileSync(path.join(dir, f), "utf8").replace(/^\s*--.*$/gm, "").matchAll(/DROP TABLE (?:IF EXISTS )?`?(app_\w+)`?/g)].map((m) => m[1]));
+}
 
 describe("페이먼트에 붙는 표 목록", () => {
   it("sql/ 에서 pay_num 을 기본 키로 쓰는 표가 빠짐없이 들어 있다", () => {
     const dir = path.join(__dirname, "..", "sql");
     const found: string[] = [];
+    const dropped = droppedTables();
     for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".sql"))) {
       const sql = fs.readFileSync(path.join(dir, f), "utf8");
       for (const m of sql.matchAll(/CREATE TABLE IF NOT EXISTS (app_\w+)\s*\(([\s\S]*?)\)\s*ENGINE/g))
@@ -16,15 +24,17 @@ describe("페이먼트에 붙는 표 목록", () => {
         if (/\bpay_num\b[^,\n]*PRIMARY KEY/.test(m[2]) || /PRIMARY KEY\s*\(\s*pay_num\b/.test(m[2])) found.push(m[1]);
     }
     expect(found.length).toBeGreaterThan(0);
-    expect(PAYMENT_TABLES.map((x) => x.table).sort()).toEqual([...new Set(found)].filter((t) => !RETIRED_PAYMENT_TABLES.includes(t)).sort());
+    expect(PAYMENT_TABLES.map((x) => x.table).sort()).toEqual([...new Set(found)].filter((t) => !dropped.includes(t)).sort());
   });
-  it("지울 차례인 표는 목록에 없고, 앱 코드 어디에서도 쓰지 않는다", () => {
+  it("뒤 sql 에서 지운 표는 목록에 없고, 앱 코드 어디에서도 쓰지 않는다", () => {
     const listed = PAYMENT_TABLES.map((x) => x.table);
     const hits: string[] = [];
     const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
       e.isDirectory() ? walk(path.join(d, e.name)) : /\.(ts|tsx)$/.test(e.name) ? [path.join(d, e.name)] : []);
     const files = [...walk(path.join(__dirname, "..", "src")), ...walk(path.join(__dirname, "..", "scripts"))].filter((f) => !f.endsWith(path.join("lib", "paymentTables.ts")));
-    for (const t of RETIRED_PAYMENT_TABLES) {
+    const dropped = droppedTables();
+    expect(dropped).toContain("app_payment_sign");
+    for (const t of dropped) {
       expect(listed).not.toContain(t);
       for (const f of files) if (fs.readFileSync(f, "utf8").includes(t)) hits.push(`${path.relative(path.join(__dirname, ".."), f)}: ${t}`);
     }
