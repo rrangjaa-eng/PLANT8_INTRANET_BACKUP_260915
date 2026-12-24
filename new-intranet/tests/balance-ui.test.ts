@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { projectStepNow } from "@/lib/rules";
+import { BREAKPOINTS } from "@/lib/breakpoints";
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -58,7 +59,8 @@ describe("결재 끝난 줄", () => {
 describe("좁은 PC 왼쪽 메뉴", () => {
   it("직접 고르지 않았으면 1440px 미만에서 접히고, 창 크기를 바꿔도 따라간다", () => {
     const src = read("src/components/RailToggle.tsx");
-    expect(src).toMatch(/export const RAIL_FOLD_BELOW = 1440;/);
+    expect(src).toMatch(/export const RAIL_FOLD_BELOW = BREAKPOINTS\.railFoldBelow;/);
+    expect(BREAKPOINTS.railFoldBelow).toBe(1440);
     expect(src).toMatch(/matchMedia\(FOLD_QUERY\)/);
     expect(src).toMatch(/addEventListener\("change"/);
     expect(src).not.toMatch(/innerWidth/);

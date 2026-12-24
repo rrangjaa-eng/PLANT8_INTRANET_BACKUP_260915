@@ -1,0 +1,65 @@
+/**
+ * 화면 폭 기준은 src/lib/breakpoints.ts 한 곳. CSS @media 는 변수를 못 쓰므로 숫자를 적되,
+ * 그 숫자가 기준 값과 같은지, 화면 코드가 폭 숫자를 따로 적지 않는지 여기서 막는다
+ * (예전: 휴대폰 폭 760 이 CSS 25곳·화면 코드 4곳에 따로 적혀, 한 곳만 바꾸면 카드 모양과 새 창 열기가 어긋날 수 있었다).
+ */
+import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+import { BREAKPOINTS, PHONE_QUERY, PC_MIN_QUERY } from "@/lib/breakpoints";
+
+const ROOT = path.resolve(__dirname, "..");
+const read = (f: string) => fs.readFileSync(path.join(ROOT, f), "utf8");
+const css = read("src/app/globals.css");
+const B = BREAKPOINTS;
+
+/** @media 머리에 나오는 폭 조건 [min|max, 숫자] */
+export function mediaWidths(text: string): { kind: "min" | "max"; px: number; head: string }[] {
+  const out: { kind: "min" | "max"; px: number; head: string }[] = [];
+  for (const m of text.matchAll(/@media[^{]*/g))
+    for (const w of m[0].matchAll(/(min|max)-width:\s*(\d+)px/g)) out.push({ kind: w[1] as "min" | "max", px: Number(w[2]), head: m[0].trim() });
+  return out;
+}
+
+describe("화면 폭 기준 한 곳", () => {
+  it("globals.css 의 @media 폭 숫자는 모두 breakpoints.ts 값에서 나온다", () => {
+    const maxOk = new Set<number>([B.phoneMax, B.formTwoColMax, B.narrowPcMax, B.tightPcMax, B.stepOneBelow - 1, B.railFoldBelow - 1]);
+    const minOk = new Set<number>([B.phoneMax + 1]);
+    const ws = mediaWidths(css);
+    expect(ws.length).toBeGreaterThan(20);
+    const bad = ws.filter((w) => !(w.kind === "max" ? maxOk : minOk).has(w.px)).map((w) => w.head);
+    expect(bad).toEqual([]);
+  });
+  it("검사기가 어긋난 숫자를 잡는다", () => {
+    expect(mediaWidths("@media (max-width: 768px) { a { b: c } }")).toEqual([{ kind: "max", px: 768, head: "@media (max-width: 768px)" }]);
+  });
+  it("matchMedia 조건은 breakpoints.ts 에서 만든다", () => {
+    expect(PHONE_QUERY).toBe("(max-width: 760px)");
+    expect(PC_MIN_QUERY).toBe("(min-width: 761px)");
+  });
+  it("화면 코드(.ts·.tsx)는 폭 숫자를 직접 적지 않는다", () => {
+    const files = ["src"].flatMap((d) =>
+      fs.readdirSync(path.join(ROOT, d), { recursive: true, encoding: "utf8" }).filter((f) => /\.(ts|tsx)$/.test(f)).map((f) => path.join(d, f)),
+    );
+    const bad = files
+      .filter((f) => !f.endsWith(path.join("lib", "breakpoints.ts")))
+      .filter((f) => /(min|max)-width:\s*\d+px/.test(read(f).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")));
+    expect(bad).toEqual([]);
+  });
+});
+
+describe("함께 맞춰야 하는 길이는 변수 한 곳", () => {
+  it("위 바 높이·메뉴 폭·업체 칸 폭·손가락 높이·아래쪽 메뉴 높이는 :root 변수로만 쓴다", () => {
+    const root = css.slice(css.indexOf(":root {"), css.indexOf("}", css.indexOf(":root {")));
+    for (const v of ["--top-h: 50px", "--rail-wide: 168px", "--rail-mini: 50px", "--co-w: 150px", "--touch: 44px", "--tab-h: 56px"]) expect(root).toContain(v);
+    const body = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    // 예전 꼴: 틀 높이·메뉴 폭을 숫자로 따로 적음
+    expect(body).not.toMatch(/grid-template-rows:\s*\d+px/);
+    expect(body).not.toMatch(/--rail:\s*\d+px/);
+    expect(body).not.toMatch(/\.topbar[^{]*\{[^}]*(height|line-height):\s*\d+px/);
+    expect(body).not.toMatch(/\.co \{[^}]*width:\s*\d+px/);
+    // 아래쪽 메뉴 위에 띄우거나 비워 두는 자리는 메뉴 높이(--tab-h)에서 잰다
+    expect(body).not.toMatch(/bottom:\s*calc\(\d+px \+ env\(safe-area-inset-bottom\)\)/);
+    expect(body).not.toMatch(/\.main \{[^}]*calc\(\d+px \+ env\(safe-area-inset-bottom\)\)/);
+  });
+});

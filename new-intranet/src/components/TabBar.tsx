@@ -1,4 +1,5 @@
 "use client";
+import { PHONE_QUERY } from "@/lib/breakpoints";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -26,7 +27,7 @@ export function TabBar({ tabs, more }: { tabs: Item[]; more: Item[] }) {
     else if (!open && d.open) d.close();
     if (!open) return;
     // 창을 연 채 PC 폭으로 넓히면 창이 CSS로 숨겨져도 뒤 화면이 막힌 채 남으므로 닫는다
-    const mq = window.matchMedia("(max-width: 760px)");
+    const mq = window.matchMedia(PHONE_QUERY);
     const onWide = () => { if (!mq.matches) setOpen(false); };
     mq.addEventListener("change", onWide);
     return () => mq.removeEventListener("change", onWide);
