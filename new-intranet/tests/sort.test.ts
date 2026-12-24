@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 
-import { exec, one } from "@/lib/db";
+import { exec, one, rows } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { nextSort, orderSql, parseSort, sortParams, type Sort } from "@/lib/sort";
 import { listProjects, PROJECT_SORT } from "@/lib/repo/projects";
@@ -13,7 +13,7 @@ import { listPayments, PAYMENT_SORT } from "@/lib/repo/payments";
 import { CARD_SORT, listCardUses } from "@/lib/repo/cards";
 import { CARD_MASTER_SORT, CLIENT_SORT, listCards, listClients, listPartners, PARTNER_SORT } from "@/lib/repo/masters";
 import { listMembers, MEMBER_SORT } from "@/lib/repo/members";
-import { LINE_SORT, listLines } from "@/lib/repo/lines";
+import { getLines, LINE_SORT, listLines } from "@/lib/repo/lines";
 import { AUDIT_SORT, listAudit } from "@/lib/audit";
 import { syncPartnerAccounts } from "@/lib/repo/accounts";
 import { won } from "@/lib/money";
@@ -106,6 +106,47 @@ describe("목록 정렬 (로컬 DB)", () => {
           expect(got, `${name} ${key} ${dir}`).toEqual(base);
         }
     }
+  });
+
+  // 보이는 업체·비고 글자는 줄을 읽을 때 한 번 만든다. 기대값은 공통 함수 없이 줄 표·카드 사용 내역을 따로 읽어 손으로 만든다
+  it("견적 줄: 보이는 업체·비고 글자(법인카드 줄은 「법인카드 끝번호」·사용 내용)를 읽을 때 만들고, 업체 정렬·찾기도 그 글자를 따른다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = (await one<{ n: number }>(
+      `SELECT pro_num n FROM QUOTATION_LINE GROUP BY pro_num
+        HAVING SUM(card_num IS NOT NULL) > 0 AND SUM(card_num IS NULL AND TRIM(COALESCE(quo_company, '')) <> '') > 0 ORDER BY COUNT(*) DESC LIMIT 1`))?.n;
+    if (!pro) return ctx.skip();
+    const raw = await rows<{ num: number; quo_company: string | null; quo_remark: string | null; card_num: number | null; pay_status: string | null; used: string | null }>(
+      `SELECT l.num, l.quo_company, l.quo_remark, l.card_num, l.pay_status, c.used_remark used
+         FROM QUOTATION_LINE l LEFT JOIN CARD_USED c ON c.num = l.card_num WHERE l.pro_num = ?`, [pro]);
+    const want = new Map(raw.map((r) => {
+      const card = r.card_num != null || (r.pay_status ?? "").trim() === "법카사용";
+      const co = (r.quo_company ?? "").trim();
+      const company = !card ? co : !co ? "법인카드" : co.startsWith("법인카드") ? co : `법인카드 ${co}`;
+      const remark = card && (r.used ?? "").trim() ? (r.used ?? "").trim() : (r.quo_remark ?? "").trim();
+      return [r.num, { company, remark }];
+    }));
+    const got = await listLines(pro);
+    expect(got.length).toBe(raw.length);
+    for (const l of got) expect({ company: l.company_text, remark: l.remark_text }, `줄 ${l.num}`).toEqual(want.get(l.num));
+    const card = got.find((l) => l.card_num != null)!;
+    expect(card.company_text.startsWith("법인카드")).toBe(true);
+    for (const l of await getLines(pro, got.map((x) => x.num))) expect(l.company_text).toBe(want.get(l.num)!.company);
+    // 업체 정렬: 보이는 글자의 차례(DB 비교 규칙으로 앞뒤를 견준다). 저장값(카드 번호 숫자)으로 정렬하면 카드 줄이 맨 앞에 몰려 어긋난다
+    const cmpDb = async (a: string, b: string) =>
+      Number((await one<{ c: number }>("SELECT STRCMP(CONVERT(? USING utf8mb3) COLLATE utf8mb3_general_ci, CONVERT(? USING utf8mb3) COLLATE utf8mb3_general_ci) c", [a, b]))!.c);
+    for (const dir of dirs) {
+      const vals = (await listLines(pro, {}, { key: "company", dir })).map((l) => l.company_text || null);
+      const firstBlank = vals.findIndex((v) => v === null);
+      if (firstBlank >= 0) expect(vals.slice(firstBlank).every((v) => v === null)).toBe(true);
+      const filled = (firstBlank < 0 ? vals : vals.slice(0, firstBlank)) as string[];
+      for (let i = 1; i < filled.length; i++) {
+        const c = await cmpDb(filled[i - 1], filled[i]);
+        expect(dir === "asc" ? c <= 0 : c >= 0, `${dir} ${filled[i - 1]} / ${filled[i]}`).toBe(true);
+      }
+    }
+    // 업체명 찾기: 화면에 보이는 「법인카드」로 찾으면 카드 줄이 나온다
+    const found = await listLines(pro, { company: "법인카드" });
+    expect(found.map((l) => l.num).sort()).toEqual(got.filter((l) => l.company_text.replace(/\s/g, "").includes("법인카드")).map((l) => l.num).sort());
   });
 
   it("프로젝트: 번호·행사일·금액·수익률·승인 칸의 차례가 화면 값과 맞다", async (ctx) => {

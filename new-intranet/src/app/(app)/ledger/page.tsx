@@ -7,6 +7,7 @@ import { signedAmount, won } from "@/lib/money";
 import { kstTodayDot, kstYear, showDates } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
+import { PrintFoot, PrintHead } from "@/components/PrintHead";
 import { baseYearOf, ledgerCalc, ledgerTotals, salesByBasis, type LedgerCalc, type LedgerTotals } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { findForLedger, LEDGER_FIND_MAX, ledgerSig, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
@@ -107,10 +108,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
       <style>{LEDGER_PAGE}</style>
       {/* 출력 양식 (A4 가로): 화면에서는 보이지 않고 인쇄할 때만 나온다 */}
       <section className="print-doc ledger-print" aria-hidden="true">
-        <header className="lp-head">
-          <div><h1>회계 원장 대조표</h1><p>{year}년 · {lines.length}건{search ? ` · 행사명 「${search}」` : ""}</p></div>
-          <p className="lp-meta">{st.siteName}<br />출력일 {today}<br />단위: 원</p>
-        </header>
+        <PrintHead title="회계 원장 대조표" sub={`${year}년 · ${lines.length}건${search ? ` · 행사명 「${search}」` : ""}`} site={st.siteName} printed={today} unit="원" />
         <table>
           <colgroup><col className="c-code" /><col className="c-name" /><col className="c-date" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col /></colgroup>
           {head}
@@ -127,13 +125,13 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           </tbody>
           {lines.length > 0 && <TotalRow t={total} print />}
         </table>
-        <p className="lp-foot">시스템 금액은 인트라넷에 기록된 계산서 합계와 실행가, 회계 원장 금액은 관리팀이 입력한 값입니다.</p>
+        <PrintFoot site={st.siteName} printed={today} note="시스템 금액은 인트라넷에 기록된 계산서 합계와 실행가, 회계 원장 금액은 관리팀이 입력한 값입니다." />
       </section>
       <PrintUnsaved />
 
       <div className="head">
         <h1>회계 원장 대조표</h1>
-        <div className="row-actions"><PrintButton label="출력" /></div>
+        <div className="row-actions"><PrintButton label="출력" off={lines.length ? undefined : "대조표에 적은 프로젝트가 없어 출력할 것이 없습니다"} /></div>
       </div>
       {tabs}
       <Flash q={q} />

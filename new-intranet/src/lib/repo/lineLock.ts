@@ -3,7 +3,7 @@ import { FormError } from "../form";
 import { verOf } from "../ver";
 import { canFixCompany, lineEditable, projectLocked } from "../rules";
 import type { Member } from "../roles";
-import { LINE_VER, type Line } from "./lines";
+import { LINE_VER, type LineRow } from "./lines";
 import { paymentForLine } from "./payments";
 
 type ProjectState = Parameters<typeof lineEditable>[1];
@@ -13,8 +13,8 @@ type ProjectState = Parameters<typeof lineEditable>[1];
  * 화면에서 확인한 뒤 잠그기 전 사이에 페이먼트가 올라가거나 다른 사람이 고쳤으면 멈춘다.
  * 페이먼트 등록도 같은 줄을 FOR UPDATE로 잠그므로 둘 중 하나만 먼저 끝난다.
  */
-export async function lockLineForEdit(line: Line, p: ProjectState, c: Db, opts: { forDelete?: boolean; orphanCard?: boolean } = {}): Promise<Line> {
-  const now = await one<Line>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
+export async function lockLineForEdit(line: LineRow, p: ProjectState, c: Db, opts: { forDelete?: boolean; orphanCard?: boolean } = {}): Promise<LineRow> {
+  const now = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
   if (!now || now.pro_num !== line.pro_num) throw new FormError("그사이 지워진 줄입니다. 화면을 새로 불러와 확인해 주세요.");
   if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) throw new FormError("그사이 다른 사람이 줄을 고쳤습니다. 화면을 새로 불러와 확인해 주세요.");
   const pay = (await paymentForLine(line.pro_num, line.num, c)) ?? null;
@@ -31,7 +31,7 @@ export async function lockLineForEdit(line: Line, p: ProjectState, c: Db, opts: 
 export async function fixLineCompany(me: Member, proNum: number, num: number, was: string, company: string): Promise<"ok" | "changed"> {
   return tx(async (c) => {
     const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
-    const line = await one<Line>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [num], c);
+    const line = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [num], c);
     if (!p || !line || line.pro_num !== proNum) throw new FormError("그사이 지워진 줄입니다. 화면을 새로 불러와 확인해 주세요.");
     if (!projectLocked(p)) throw new FormError("그사이 승인이 풀린 프로젝트입니다. 줄 「수정」으로 고쳐 주세요.");
     if (!canFixCompany(me, line, p) || (await paymentForLine(proNum, num, c)))
