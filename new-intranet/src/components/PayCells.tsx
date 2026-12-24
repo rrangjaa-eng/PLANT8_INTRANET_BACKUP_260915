@@ -31,12 +31,12 @@ export function PayLeadCells({ p }: { p: PaymentRow }) {
   );
 }
 
-/** 금액 칸: 지급 금액, 실행가와 다르면 그 차이, 받을 계좌가 등록 계좌와 다르면 그 표시. gap 은 payAmount.payGap 의 답 */
+/** 금액 칸: 지급 금액(휴대폰 카드의 「원」은 늘 .amt 뒤에 붙는다: 표시가 붙든 말든 한 곳에서. 예전엔 표시가 붙으면 「원」이 빠졌다, 균형-07), 실행가와 다르면 그 차이, 받을 계좌가 등록 계좌와 다르면 그 표시. gap 은 payAmount.payGap 의 답 */
 export function PayMoneyCell({ p, gap = 0, acc }: { p: PaymentRow; gap?: number; acc?: AccountMatch | null }) {
   const money = won(p.pay_money) || p.pay_money;
   return (
     <td className="n m-money">
-      {gap ? <span className="amt">{money}</span> : money}
+      <span className="amt">{money}</span>
       {gap ? <span className="sub gap" title="지급 금액이 묶인 줄의 실행가(세금 포함)와 다릅니다">실행가와 다름 {signedAmount(gap)}</span> : null}
       <AccountDiff kind={acc} />
     </td>

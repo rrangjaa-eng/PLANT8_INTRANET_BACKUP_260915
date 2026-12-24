@@ -142,6 +142,7 @@ tfoot td.g { background: var(--total-gold); }
 .pager a, .pager span { padding: 4px 10px; }
 .pager a { border: 1px solid var(--line); }
 .pager span.cur { background: var(--top); color: #fff; font-weight: 700; }
+.pager .mo { display: none; } /* 휴대폰 폭 전용 쪽 번호·화살표(Pager) */
 /* 요약 숫자: 옛 화면엔 카드가 없어 한 줄 글자로만 */
 .stats { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; }
 .stat span { color: var(--muted); margin-right: 4px; }
@@ -578,23 +579,45 @@ td.n.plus { color: #1e7a12; }
   .login input { font-size: 16px; height: 46px; }
   .login button { height: 48px; }
 
-  /* ── 휴대폰용 화면(.m-page): 글자·입력 칸·단추를 손가락 크기로 ── */
+  /* ── 휴대폰의 모든 화면: 글자·입력 칸·단추를 손가락 크기로 (균형-01) ──
+     예전엔 이 규칙이 .m-page(목록·결재 화면)에만 걸려 설정·업체·회계 원장·견적서 같은 화면은 PC의 작은 각진 단추·12px 글자 그대로였다.
+     휴대폰에서 두 가지 디자인이 섞이지 않게 .main 안 전체에 건다. 화면 고유 배치(카드·결재 줄)만 아래 .m-page 규칙에 둔다. */
   .box:has(.m-page) { background: none; box-shadow: none; padding: 0 0 8px; }
-  .m-page { font-size: 14px; line-height: 20px; }
-  .m-page h1 { font-size: 18px; line-height: 26px; }
-  .m-page h2 { font-size: 15px; line-height: 22px; }
+  .main > .box { border-radius: 10px; font-size: 14px; line-height: 20px; }
+  .main h1 { font-size: 18px; line-height: 26px; }
+  .main h2 { font-size: 15px; line-height: 22px; }
   .m-page .muted, .m-page p { margin: 0; }
-  .m-page .flash { border-radius: 8px; font-size: 14px; padding: 10px 12px; }
-  .m-page .panel { border-radius: 10px; padding: 12px; }
-  .m-page input:not([type=checkbox]):not([type=radio]):not([type=hidden]), .m-page select { font-size: 16px; height: 44px; padding: 6px 10px; border-radius: 6px; max-width: 100%; }
-  .m-page textarea { font-size: 16px; padding: 8px 10px; border-radius: 6px; }
-  .m-page input[type=checkbox], .m-page input[type=radio] { width: 20px; height: 20px; flex: none; }
-  .m-page .btn, .m-page .btn.small, .m-page .btn.mini { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 0; padding: 8px 14px; font-size: 15px; line-height: 20px; border-radius: 6px; }
+  .main .flash { border-radius: 8px; font-size: 14px; padding: 10px 12px; }
+  .main .panel { border-radius: 10px; padding: 12px; }
+  /* 입력 칸은 늘 담긴 상자 폭 안에서(설정 화면 입력 칸이 상자 밖으로 70px 나가 화면이 옆으로 밀렸다, 균형-19). 표 칸 안 입력은 표 규칙이 따로 정한다 */
+  .main :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select):not(td *), .m-page :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select) { font-size: 16px; height: 44px; padding: 6px 10px; border-radius: 6px; max-width: 100%; }
+  .main textarea { font-size: 16px; padding: 8px 10px; border-radius: 6px; max-width: 100%; }
+  .main input:is([type=checkbox], [type=radio]):not(td *), .m-page input:is([type=checkbox], [type=radio]) { width: 20px; height: 20px; flex: none; }
+  .main .btn, .main .btn.small, .main .btn.mini { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 0; padding: 8px 14px; font-size: 15px; line-height: 20px; border-radius: 6px; white-space: normal; text-align: center; }
+  /* 옆으로 미는 표 안의 단추는 줄 높이를 지나치게 키우지 않게 한 단계 작게 */
+  :is(.tbl-wrap:not(.m-cards), .taxrules) td .btn:is(*, .small, .mini) { min-height: 36px; padding: 4px 10px; font-size: 14px; white-space: nowrap; }
   html:not([data-pop]) .m-page .btn.pop-only { display: none; }
-  .m-page .head { gap: 8px; }
-  .m-page .pager { gap: 4px; }
-  .m-page .pager a, .m-page .pager span { min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; font-size: 14px; border-radius: 6px; background: #fff; }
-  .m-page .stats { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 14px; gap: 6px 16px; }
+  .main .head { gap: 8px; }
+  /* 양식(직원·내정보·설정): 이름표 칸 96px + 입력 칸을 나란히 두면 휴대폰에선 입력 칸이 좁아져 이름표 위·입력 칸 아래 한 줄씩 */
+  .form { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .form > .label:not(:first-child) { margin-top: 8px; }
+  /* 쪽 번호: 현재 쪽 둘레 다섯 쪽만 한 줄에(Pager 가 .far·.pc·.mo 를 붙인다), 현재 쪽은 색칠한 칸 (균형-21) */
+  .pager { gap: 4px; flex-wrap: nowrap; }
+  .pager .pc, .pager .far { display: none; }
+  .pager .mo { display: inline-flex; }
+  .pager a, .pager span { min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; font-size: 14px; border-radius: 6px; }
+  .pager a { background: #fff; }
+  .pager span.cur { background: var(--top); color: #fff; }
+  .main .stats { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 14px; gap: 6px 16px; }
+  /* 한국어는 낱말 가운데서 줄을 바꾸지 않는다(「주세/요」처럼 한두 글자만 떨어지던 것, 균형-01) */
+  .main { word-break: keep-all; overflow-wrap: break-word; }
+  /* 카드로 바뀌지 않는 표(업체·직원·회계 원장·설정·견적서·실행가 등): 옆으로 밀어 보는 한 가지 방식.
+     칸 글자는 한 줄로 두어 「010-/6788-/1997」처럼 세로로 쪼개지지 않게, 긴 글 칸(.wrap)만 적당한 폭에서 줄을 바꾼다 */
+  :is(.tbl-wrap:not(.m-cards), .taxrules) table { font-size: 13px; line-height: 18px; }
+  :is(.tbl-wrap:not(.m-cards), .taxrules) :is(th, td) { white-space: nowrap; }
+  :is(.tbl-wrap:not(.m-cards), .taxrules) td.wrap { white-space: normal; min-width: 12em; }
+
+  /* ── 휴대폰용 화면(.m-page)의 고유 배치 ── */
   /* 단추 묶음: 화면 폭을 나눠 쓰고, 한 줄에 다 못 들어가면 아래로 */
   .m-page div.row-actions:not(.tight) { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
   .m-page div.row-actions:not(.tight) > * { flex: 1 1 110px; display: flex; }
@@ -644,22 +667,30 @@ td.n.plus { color: #1e7a12; }
   :is(.m-cards, .m-lines) tbody tr:hover > td { background-image: none; }
   :is(.m-cards, .m-lines) tr.total > td.g { background: none; }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td:empty, :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-hide { display: none; }
+  /* 반 칸짜리 이름표 칸은 값이 없어도 자리를 지킨다: 빠지면 뒤 칸이 앞으로 당겨져 「등록자」가 카드마다 왼쪽·오른쪽을 오갔다(균형-07) */
+  :is(.m-cards, .m-lines) tbody tr > td[data-l]:empty:not(.m-full, .m-note, .m-hide) { display: block; }
+  :is(.m-cards, .m-lines) tbody tr > td[data-l]:empty:not(.m-full, .m-note, .m-hide)::after { content: "—"; color: var(--muted); }
   :is(.m-cards, .m-lines) td[data-l]::before { content: attr(data-l); display: block; font-size: 11px; line-height: 15px; font-weight: 400; color: var(--muted); }
   :is(.m-cards, .m-lines) td .sub { display: inline; margin-left: 6px; font-size: 12px; }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-no { order: -4; color: var(--muted); font-size: 13px; font-weight: 400; }
   :is(.m-cards, .m-lines) td.m-no[data-l]::before { display: inline; content: attr(data-l) " "; font-size: 13px; }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-money { order: -3; text-align: right; font-size: 17px; line-height: 22px; font-weight: 700; white-space: nowrap; }
-  :is(.m-cards, .m-lines) td.m-money::after { content: "원"; margin-left: 1px; font-size: 13px; font-weight: 400; }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-date { order: -3; text-align: right; color: var(--muted); font-size: 13px; }
   /* 휴대폰 카드에서는 행사일 기간을 예전처럼 한 줄에 둔다 */
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-date.dates > span { display: inline-block; }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-title { order: -2; grid-column: 1 / -1; font-size: 16px; line-height: 22px; font-weight: 600; }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-title .sub { display: block; margin: 2px 0 0; font-weight: 400; }
+  /* 카드 제목은 누를 수 있든 없든 같은 글자색. 누를 수 있으면 끝에 「›」 (법인카드 가게 이름이 역할마다 빨강·검정으로 달랐다, 균형-27) */
+  :is(.m-cards, .m-lines) td.m-title a { color: inherit; }
+  :is(.m-cards, .m-lines) td.m-title a::after { content: " ›"; color: var(--muted); font-weight: 400; }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td:is(.m-sub, .m-client) { order: -1; grid-column: 1 / -1; }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-full { grid-column: 1 / -1; }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-note { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
-  .m-lines :is(tbody, tfoot) tr > td[data-l], .m-cards tr.total > td[data-l] { grid-column: span 4; }
-  .m-lines :is(tbody, tfoot) tr > td.n, .m-cards tr.total > td.n { font-variant-numeric: tabular-nums; }
+  .m-lines :is(tbody, tfoot) tr > td[data-l] { grid-column: span 4; }
+  .m-lines :is(tbody, tfoot) tr > td.n, .m-cards td.n { font-variant-numeric: tabular-nums; }
+  /* 프로젝트 금액(ProjectFigureCells): 합계 상자·목록 카드·결재 대기 카드가 같은 배치. 앞 세 칸은 셋씩, 뒤 두 칸은 둘씩 → 빈 자리 없음 (균형-28) */
+  .m-cards tr > td.m-fig3 { grid-column: span 4; }
+  .m-cards tr > td.m-fig2 { grid-column: span 6; }
   /* 결재 단계 칸: 한 줄에 나란히(지급요청 3칸, 프로젝트 4칸), 단추는 칸 폭에 맞춰 크게 */
   .m-cards tbody tr > td.m-step { order: 1; grid-column: span 4; padding-top: 8px; border-top: 1px solid #e6e6e6; white-space: normal; }
   .m-projects tbody tr > td.m-step { grid-column: span 3; }
@@ -782,7 +813,7 @@ td.loss, dd.loss, .loss { color: var(--bad-text); font-weight: 600; }
 td .sub.gap { color: var(--bad-text); white-space: nowrap; }
 .pay-gap { margin: 0; padding: 6px 10px; background: var(--bad-soft); color: var(--fg); }
 @media (max-width: 760px) {
-  :is(.m-cards, .m-lines) td.m-money:has(.gap)::after { content: none; }
+  /* 「원」은 금액 글자(.amt) 뒤 한 곳에서만 붙인다. 예전엔 칸 끝에 붙이고 표시가 있으면 빼서, 「등록 계좌와 다름」이 붙은 카드만 「원」이 없었다(균형-07) */
   :is(.m-cards, .m-lines) td.m-money .amt::after { content: "원"; margin-left: 1px; font-size: 13px; font-weight: 400; }
   :is(.m-cards, .m-lines) td.m-money .gap { display: block; font-size: 12px; line-height: 16px; font-weight: 600; white-space: normal; }
 }

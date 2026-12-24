@@ -9,12 +9,13 @@ import { won } from "@/lib/money";
 import { invoiceTotalOf } from "@/lib/invoices";
 import { deptLabel, isAdminTeam, isMgmt, sameId, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { isLoss, noLeaderText, projectDeleteBlock, projectRequested, rateText, projectActions, projectRequestWaitFor, stuckNoLeader, type ProjectAction } from "@/lib/rules";
+import { noLeaderText, projectDeleteBlock, projectRequested, projectActions, projectRequestWaitFor, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
 import { childrenOf, listProjects, PROJECT_SORT, projectSeen, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
+import { ProjectFigureCells } from "@/components/ProjectFigures";
 import { ConfirmButton } from "@/components/Confirm";
 import { Once } from "@/components/Once";
 import { copyProjectAction, projectApprove, removeProject } from "./actions";
@@ -59,11 +60,7 @@ function TotalRow({ label, t }: { label: string; t: Totals }) {
   return (
     <tr className="total">
       <td colSpan={6} className="l m-title">{label}</td>
-      <td className="n" data-l="계산서">{won(t.invoice)}</td>
-      <td className="n g" data-l="사전견적">{won(t.quotation)}</td>
-      <td className="n g" data-l="견적금액">{won(t.expect)}</td>
-      <td className="n g" data-l="실행가">{won(t.execute)}</td>
-      <td className={isLoss(t.expect, t.execute) ? "n g loss" : "n g"} data-l="수익률">{rateText(t.expect, t.execute)}</td>
+      <ProjectFigureCells f={t} gold />
       <td colSpan={6} />
     </tr>
   );
@@ -205,7 +202,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                 ) : null;
               return (
                 <tr key={p.pro_num} className={yes(p.confirm_ceo) ? "done" : ""}>
-                  <td className="nowrap code m-no">{code || "-"}</td>
+                  <td className="nowrap code m-no" data-l="번호">{code || "-"}</td>
                   <td className="m-client"><b className="cl">{p.client_kor}</b>{p.client_name ? <span className="sub">{p.client_name}</span> : null}</td>
                   <td className="dates m-date">{projectDateLines(p.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
                   <td className="wrap name m-title">
@@ -215,11 +212,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   </td>
                   <td className="nowrap" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                   <td className="nowrap" data-l="등록자" title={p.writeid ?? undefined}>{writerName.get(p.writeid ?? "") ?? p.writeid}</td>
-                  <td className="n" data-l="계산서">{won(invoiceTotalOf(p))}</td>
-                  <td className="n" data-l="사전견적">{won(p.project_quotation ?? 0)}</td>
-                  <td className="n" data-l="견적금액">{won(p.expect_total)}</td>
-                  <td className="n" data-l="실행가">{won(p.execute_total)}</td>
-                  <td className={isLoss(Number(p.expect_total), Number(p.execute_total)) ? "n loss" : "n"} data-l="수익률">{rateText(Number(p.expect_total), Number(p.execute_total))}</td>
+                  <ProjectFigureCells f={{ invoice: invoiceTotalOf(p), quotation: Number(p.project_quotation ?? 0), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
                   <td className="c m-step m-first" data-l="담당자">{btn("manager") ?? (reqWait ? <span className="chip warn" title={reqWait.text}>{reqWait.chip}</span> : <Flag v={p.confirm_manager} />)}</td>
                   <td className="c m-step" data-l="팀장">{btn("leader") ?? (stuckNoLeader(p, leaderOf(leaders, p.subteam)) ? <span className="chip danger" title={noLeaderText(p.subteam, "stuck")}>팀장 없음</span> : <Flag v={p.confirm_kuckjang} />)}</td>
                   <td className="c m-step" data-l="관리팀">{btn("admin") ?? <Flag v={p.confirm_admin} />}</td>
