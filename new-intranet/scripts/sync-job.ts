@@ -28,7 +28,7 @@ import { normalizeLegacyValues } from "../src/lib/legacyNormalize";
 import { teamNameSql } from "../src/lib/roleSql";
 import { getSettings } from "../src/lib/settings";
 import { allSubteamsOf } from "../src/lib/settingsRules";
-import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeAws, promoteStage, settleImportedProjects, zeroDatesToNull } from "./syncMerge";
+import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeAws, promoteStage, settleImportedProjects, zeroDatesToNull, decodeOldEntities } from "./syncMerge";
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import {
   AFTER_CUTOVER_DAYS, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, markCutoverRunning, noteCutoverClosed, noteCutoverResult, noteOldInput,
@@ -475,7 +475,7 @@ async function fullReplace(
 
 /**
  * 전환 본체: 덤프로 옛 표를 바꾸고 지문이 맞은 뒤의 DB 일 전부 (에서 떼어 냄).
- * 빈 날짜 → 비밀번호 맞추기 → 시험 자료 비우기 → 구버전 자료 → 지웠던 프로젝트·번호 → 업체 계좌 → 옛 값 정리 →
+ * 빈 날짜·바꿔 적은 기호 → 비밀번호 맞추기 → 시험 자료 비우기 → 구버전 자료 → 지웠던 프로젝트·번호 → 업체 계좌 → 옛 값 정리 →
  * 연결 표·전환 뒤 장치 → 평문 비밀번호 비우기 → 전환 사진·대조표 → 변경 기록. 클라우드(버킷·Cloud SQL) 일은 steps 로만 받아
  * tests/cutover-body.test.ts 가 로컬 DB 에서 이 순서 그대로 돌려 본다.
  */
@@ -486,6 +486,7 @@ export async function cutoverBody(
   const zc = await pool().getConnection();
   try {
     log(`빈 날짜(0000-00-00)를 NULL로 바꿈: ${await zeroDatesToNull(zc, a.database)}칸`);
+    log(`예전 인트라넷이 바꿔 적은 기호(&gt; 등)를 되돌림: ${await decodeOldEntities(zc, a.database)}칸`);
   } finally {
     zc.release();
   }
@@ -747,6 +748,10 @@ async function work(project: string, bucket: string, instance: string, database:
     let zero = 0;
     for (const d of [names.stage, names.base, names.live]) zero += await zeroDatesToNull(conn, d);
     if (zero) log(`빈 날짜(0000-00-00) ${zero}칸을 NULL로 바꿈`);
+    // 예전 인트라넷이 바꿔 적은 기호(&gt; 등)도 세 DB 모두 같이 되돌린 뒤 견준다
+    let ent = 0;
+    for (const d of [names.stage, names.base, names.live]) ent += await decodeOldEntities(conn, d);
+    if (ent) log(`예전 인트라넷이 바꿔 적은 기호(&gt; 등) ${ent}칸을 원래 글자로 되돌림`);
     await ensureIdBands(conn, names.live, log);
     // 구버전 자료 기록을 갖추지 못했으면(파일 없음) 출처를 보는 일은 건너뛴다. 기록이 비면 구버전 자료를 모두 새 입력으로 본다
     const r = await mergeAws(conn, names, { originKnown: c24.state === "ok" && (await cafe24Recorded()) }, log);

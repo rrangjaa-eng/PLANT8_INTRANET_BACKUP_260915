@@ -3,7 +3,7 @@ import { FormError } from "../form";
 import { verOf } from "../ver";
 import { canFixCompany, isCardLine, lineEditable, projectLocked } from "../rules";
 import type { Member } from "../roles";
-import { LINE_VER, type Line, type LockedLine } from "./lines";
+import { LINE_VER, type LineRow, type LockedLine } from "./lines";
 import { paymentForLine } from "./payments";
 
 type ProjectState = Parameters<typeof lineEditable>[1];
@@ -19,10 +19,10 @@ type ProjectState = Parameters<typeof lineEditable>[1];
  * opts.mayDropOrphanCard: 부른 사람이 「사용 내역이 없어진 옛 카드 줄」을 지울 권한이 있음(경영관리). 그 줄이 정말 그런 줄인지는
  * 여기서 잠근 줄의 카드 번호와 카드 사용 내역으로 다시 본다(예전엔 부른 쪽이 잠그기 전에 판단한 값을 믿었다).
  */
-export async function lockLineForEdit(line: Line, c: Db, opts: { forDelete?: boolean; mayDropOrphanCard?: boolean } = {}): Promise<LockedLine> {
+export async function lockLineForEdit(line: LineRow, c: Db, opts: { forDelete?: boolean; mayDropOrphanCard?: boolean } = {}): Promise<LockedLine> {
   const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [line.pro_num], c);
   if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
-  const now = await one<Line>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
+  const now = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
   if (!now || now.pro_num !== line.pro_num) throw new FormError("그사이 지워진 줄입니다. 화면을 새로 불러와 확인해 주세요.");
   if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) throw new FormError("그사이 다른 사람이 줄을 고쳤습니다. 화면을 새로 불러와 확인해 주세요.");
   const pay = (await paymentForLine(line.pro_num, line.num, c)) ?? null;
@@ -44,7 +44,7 @@ export async function lockLineForEdit(line: Line, c: Db, opts: { forDelete?: boo
 export async function fixLineCompany(me: Member, proNum: number, num: number, was: string, company: string): Promise<"ok" | "changed"> {
   return tx(async (c) => {
     const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
-    const line = await one<Line>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [num], c);
+    const line = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [num], c);
     if (!p || !line || line.pro_num !== proNum) throw new FormError("그사이 지워진 줄입니다. 화면을 새로 불러와 확인해 주세요.");
     if (!projectLocked(p)) throw new FormError("그사이 승인이 풀린 프로젝트입니다. 줄 「수정」으로 고쳐 주세요.");
     if (!canFixCompany(me, line, p) || (await paymentForLine(proNum, num, c)))

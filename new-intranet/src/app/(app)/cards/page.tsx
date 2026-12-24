@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/DateInput";
 import Link from "next/link";
 import { canSeeProject, choiceOf, teamChoices } from "@/lib/roles";
 import { eventDateOf, kstYear, showDates, toIso } from "@/lib/dates";
@@ -67,6 +68,10 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const filtered = Object.entries(f).some(([k, v]) => (k === "year" ? v !== String(thisYear) : v && v !== "used_date"));
   const teamOptions = teamChoices([], [...teams, f.team]); // 같은 팀(대소문자·빈칸만 다름)은 한 번만
   const eventLocked = !!event && projectLocked(event);
+  /** 사용 내역에 묶인 프로젝트의 승인 상태(고치기·지우기 권한을 가른다) */
+  const flagsOf = (c: (typeof list)[number]) => (c.project_num != null ? { writeid: null, subteam: c.project_subteam, common_project: c.project_common, confirm_manager: c.confirm_manager, confirm_kuckjang: c.confirm_kuckjang, confirm_admin: c.confirm_admin, confirm_ceo: c.confirm_ceo } : null);
+  // 지울 수 있는 줄이 하나도 없으면 「삭제」 칸째 그리지 않는다(균형-06)
+  const delCol = list.some((c) => canDeleteCardUse(me, c, flagsOf(c)));
   return (
     <div className="m-page">
       <div className="head">
@@ -80,8 +85,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <label>구분<select name="kind" defaultValue={f.kind ?? ""}><option value="">전체</option><option value="event">{CARD_EVENT_LABEL}</option>{CARD_GENERAL.map((k) => <option key={k}>{k}</option>)}</select></label>
         <label>사용한 팀<select name="team" defaultValue={choiceOf(teamOptions, f.team)}><option value="">전체</option>{teamOptions.map((t) => <option key={t}>{t}</option>)}</select></label>
         <label>날짜 기준<select name="date_type" defaultValue={f.date_type ?? "used_date"}><option value="used_date">사용일</option><option value="app_date">등록일</option></select></label>
-        <label>기간 시작<input type="date" name="start_date" defaultValue={f.start_date ?? ""} /></label>
-        <label>기간 끝<input type="date" name="end_date" defaultValue={f.end_date ?? ""} /></label>
+        <label>기간 시작<DateInput name="start_date" defaultValue={f.start_date ?? ""} /></label>
+        <label>기간 끝<DateInput name="end_date" defaultValue={f.end_date ?? ""} /></label>
         <label>행사명<input name="search" defaultValue={f.search ?? ""} size={14} maxLength={100} /></label>
         <label>업체·사용 내용<input name="text" defaultValue={f.text ?? ""} size={14} maxLength={100} /></label>
         <label>사용자<select name="user" defaultValue={f.user ?? ""}><option value="">전체</option>{[...new Set([...users, f.user ?? ""].filter(Boolean))].map((u) => <option key={u}>{u}</option>)}</select></label>
@@ -120,12 +125,12 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
               <SortTh k="event" ctx={sc}>행사명</SortTh>
               <SortTh k="money" ctx={sc} className="n">금액</SortTh>
               <th>사용 내용</th>
-              <th>삭제</th>
+              {delCol && <th className="print-drop">삭제</th>}
             </tr>
           </thead>
           <tbody>
             {list.map((c, i) => {
-              const flags = c.project_num != null ? { writeid: null, subteam: c.project_subteam, common_project: c.project_common, confirm_manager: c.confirm_manager, confirm_kuckjang: c.confirm_kuckjang, confirm_admin: c.confirm_admin, confirm_ceo: c.confirm_ceo } : null;
+              const flags = flagsOf(c);
               const canEdit = canEditCardUse(me, c, flags);
               return (
                 <tr key={c.num}>
@@ -138,7 +143,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                   <td className="wrap m-full" data-l="행사명">{c.event_num ? <Link href={`/projects/${c.event_num}/lines`}>{c.project_name ?? c.event_tit}</Link> : c.event_tit}</td>
                   <td className="n m-money"><span className="amt">{won(c.used_money)}</span></td>
                   <td className="wrap m-full" data-l="사용 내용">{c.used_remark}</td>
-                  <td className="m-del">
+                  {delCol && <td className="m-del print-drop">
                     {canDeleteCardUse(me, c, flags) && (
                       <ActionForm action={removeCardUse}>
                         <input type="hidden" name="num" value={c.num} />
@@ -146,11 +151,11 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                         <DelButton message={c.event_num ? "삭제하시겠습니까? 프로젝트 실행가에서도 빠집니다." : "삭제하시겠습니까?"} what={`${c.used_reason ?? ""} 사용 내역`.trim()} />
                       </ActionForm>
                     )}
-                  </td>
+                  </td>}
                 </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={13} className="c muted m-full">{filtered ? "조건에 맞는 사용 내역이 없습니다. 「초기화」를 눌러 조건을 지워 보세요." : "등록된 사용 내역이 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={delCol ? 13 : 12} className="c muted m-full">{filtered ? "조건에 맞는 사용 내역이 없습니다. 「초기화」를 눌러 조건을 지워 보세요." : "등록된 사용 내역이 없습니다."}</td></tr>}
           </tbody>
         </table>
       </div>

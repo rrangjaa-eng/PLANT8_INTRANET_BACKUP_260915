@@ -6,7 +6,7 @@ import { deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTea
 import { AUTO_PASS_ACTION, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { yes } from "../flags";
-import { LINE_BODY, setLineStatus, type Line } from "./lines";
+import { LINE_BODY, setLineStatus, type LineRow } from "./lines";
 import { PAYMENT_LINES_SQL, payHasLineSql, setPaymentLines } from "./paymentLines";
 import { logApproval, toFilterOptions, type FilterOptions } from "./projects";
 import { yearSql } from "./extraTables";
@@ -405,13 +405,13 @@ export type PaymentInput = {
 };
 
 /** 줄의 실행가 합계 */
-export const execSum = (lines: Pick<Line, "quo_execute">[]) => lines.reduce((s, l) => s + Number(l.quo_execute ?? 0), 0);
+export const execSum = (lines: Pick<LineRow, "quo_execute">[]) => lines.reduce((s, l) => s + Number(l.quo_execute ?? 0), 0);
 
 const inList = (nums: number[]) => nums.map(() => "?").join(",");
 
 /** 줄을 잠그고 읽는다. 같은 줄로 두 사람이 동시에 지급요청서를 만들지 못하게 하는 자물쇠. */
 const lockLines = (proNum: number, nums: number[], db: Db) =>
-  rows<Line>(`SELECT * FROM QUOTATION_LINE WHERE pro_num = ? AND num IN (${inList(nums)}) ORDER BY num ASC FOR UPDATE`, [proNum, ...nums], db);
+  rows<LineRow>(`SELECT * FROM QUOTATION_LINE WHERE pro_num = ? AND num IN (${inList(nums)}) ORDER BY num ASC FOR UPDATE`, [proNum, ...nums], db);
 
 /**
  * 지급요청서 저장 (옛 poppaymentsubmit). 새로 만들면 줄은 '임시저장'.

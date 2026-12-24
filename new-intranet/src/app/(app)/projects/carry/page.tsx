@@ -94,7 +94,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                 <td className="row-actions">
                   {x.state === "wait" && (
                     <>
-                      {act(x, "carry", "이월 확정", `「${x.rest}」${josa(String(x.rest), "을를")} ${year + 1}년으로 이월하시겠습니까?\n${year + 1}년 프로젝트 목록과 합계로 옮겨집니다.`, "btn mini ok")}
+                      {act(x, "carry", "이월 확정", `「${x.rest}」${josa(String(x.rest), "을를")} ${year + 1}년으로 이월하시겠습니까?\n${year + 1}년 프로젝트 목록과 합계로 옮겨집니다.`, "btn mini primary")}
                       {act(x, "keep", `${year}년에 둠`, `「${x.rest}」${josa(String(x.rest), "을를")} ${year}년에 두시겠습니까?`)}
                     </>
                   )}

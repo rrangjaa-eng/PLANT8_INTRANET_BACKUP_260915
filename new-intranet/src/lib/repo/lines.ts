@@ -1,9 +1,10 @@
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
-import { adjustStatusOf, cardLineSql, lineAmounts, lineStatusSql, lineFreeSql, lineSumSql } from "../rules";
+import { adjustStatusOf, cardLineSql, lineAmounts, lineCompanySql, lineFreeSql, lineRemarkSql, lineStatusSql, lineSumSql } from "../rules";
 import { resolveCategory } from "./masters";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
-export type Line = {
+/** 줄 표에 저장된 칸 그대로 (잠그고 다시 읽는 곳·쓰기가 쓴다) */
+export type LineRow = {
   num: number;
   pro_num: number;
   cate1_num: number | null;
@@ -25,6 +26,12 @@ export type Line = {
   pay_status: string | null;
 };
 
+/**
+ * 화면에 내는 줄: 저장된 칸 + 사람이 읽는 업체·비고 글자. 줄을 읽는 함수(listLines·getLine·getLines)가 LINE_COLS 로 한 번 만든다.
+ * 화면·인쇄는 quo_company·quo_remark 를 직접 보이지 않고 이 두 칸을 보인다(입력 칸의 기본값만 저장값).
+ */
+export type Line = LineRow & { company_text: string; remark_text: string };
+
 export type LineFilter = { cate1?: string; cate2?: string; company?: string };
 
 /** 페이먼트·견적 표 머리글 정렬 */
@@ -38,10 +45,14 @@ export const LINE_SORT: Record<string, string> = {
   execute: "COALESCE(quo_execute, 0)",
   // 매출이익은 화면 어디서나 견적가 − 실행가로 보인다 (lineBenefit). 정렬도 같은 값으로
   benefit: "(COALESCE(quo_expect, 0) - COALESCE(quo_execute, 0))",
-  company: sqlText("quo_company"),
+  // 화면에 보이는 업체 글자(법인카드 줄은 「법인카드 7564」)와 같은 값으로 정렬한다
+  company: sqlText(lineCompanySql()),
   // 화면에 보이는 상태(조정 줄 포함)와 같은 값으로 정렬한다
   status: lineStatusSql(),
 };
+
+/** 줄을 읽는 칸: 저장된 칸 + 보이는 업체·비고 글자. 비고의 하위 질의는 별칭 cu 라 WHERE·ORDER 의 칸 이름은 그대로 줄 표를 가리킨다 */
+const LINE_COLS = `l.*, ${lineCompanySql("l.")} AS company_text, ${lineRemarkSql("l.")} AS remark_text`;
 
 export async function listLines(proNum: number, f: LineFilter = {}, sort?: Sort) {
   const w = ["pro_num = ?"];
@@ -54,15 +65,15 @@ export async function listLines(proNum: number, f: LineFilter = {}, sort?: Sort)
     if (/^\d+$/.test(f.cate2)) (w.push("cate2_num = ?"), p.push(Number(f.cate2)));
     else (w.push("cate2_name = ?"), p.push(f.cate2));
   }
-  if (f.company) (w.push(looseSql("quo_company")), p.push(looseOf(f.company)));
-  return rows<Line>(`SELECT * FROM QUOTATION_LINE WHERE ${w.join(" AND ")} ORDER BY ${orderSql(sort, LINE_SORT, "num ASC")}`, p);
+  if (f.company) (w.push(looseSql(lineCompanySql())), p.push(looseOf(f.company)));
+  return rows<Line>(`SELECT ${LINE_COLS} FROM QUOTATION_LINE l WHERE ${w.join(" AND ")} ORDER BY ${orderSql(sort, LINE_SORT, "num ASC")}`, p);
 }
 
-export const getLine = (num: number, db: Db = pool()) => one<Line>("SELECT * FROM QUOTATION_LINE WHERE num = ?", [num], db);
+export const getLine = (num: number, db: Db = pool()) => one<Line>(`SELECT ${LINE_COLS} FROM QUOTATION_LINE l WHERE num = ?`, [num], db);
 
 export const getLines = (proNum: number, nums: number[], db: Db = pool()) =>
   nums.length
-    ? rows<Line>(`SELECT * FROM QUOTATION_LINE WHERE pro_num = ? AND num IN (${nums.map(() => "?").join(",")}) ORDER BY num ASC`, [
+    ? rows<Line>(`SELECT ${LINE_COLS} FROM QUOTATION_LINE l WHERE pro_num = ? AND num IN (${nums.map(() => "?").join(",")}) ORDER BY num ASC`, [
         proNum,
         ...nums,
       ], db)
@@ -123,7 +134,7 @@ declare const LOCKED: unique symbol;
  * lineLock.lockLineForEdit 가 같은 트랜잭션에서 잠그고 다시 확인한 줄(프로젝트 승인·페이먼트 결재·지문).
  * 줄을 고치고 지우는 함수는 줄 번호 대신 이 값을 받는다: 확인을 건너뛴 쓰기는 타입 오류가 난다 (tests/no-bypass: 이 타입으로 바꾸는 곳은 lineLock.ts 하나).
  */
-export type LockedLine = Line & { readonly [LOCKED]: true };
+export type LockedLine = LineRow & { readonly [LOCKED]: true };
 
 export async function updateLine(line: LockedLine, v: LineInput, writer: string, db: Db) {
   const num = line.num;

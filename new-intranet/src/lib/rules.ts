@@ -162,6 +162,15 @@ export function projectWaits(p: ProjectStepFlags) {
   const adm = yes(p.confirm_admin);
   return { leader: mgr && !kj && !adm, admin: mgr && kj && !adm, ceo: adm && !yes(p.confirm_ceo) };
 }
+/** 프로젝트 승인 단계 이름(목록의 승인 칸 머리와 같은 글자) */
+export const PROJECT_STEP_LABEL = { manager: "담당자", leader: "팀장", admin: "관리팀", ceo: "대표" } as const;
+export type ProjectStep = keyof typeof PROJECT_STEP_LABEL;
+/** 지금 누구 차례인가: 승인요청 전이면 담당자, 그다음은 projectWaits 와 같은 순서. 다 끝났으면 "done". 좁은 PC 목록의 「결재 차례」 한 칸이 쓴다. */
+export function projectStepNow(p: ProjectStepFlags): ProjectStep | "done" {
+  if (!yes(p.confirm_manager)) return "manager";
+  const w = projectWaits(p);
+  return w.leader ? "leader" : w.admin ? "admin" : w.ceo ? "ceo" : "done";
+}
 /** projectWaits 와 같은 규칙의 SQL 조건. a: 프로젝트 표 별칭(점 포함) */
 export function projectWaitsSql(a = "") {
   const y = (c: string) => yesSql(`${a}${c}`);
@@ -313,6 +322,25 @@ export const adjustReasonProblem = (adjust: boolean, remark: string, where = "")
   adjust && !remark.trim() ? `${where}조정 줄은 비고에 사유를 적어 주세요 (예: 환불 받음, 실행가를 적게 넣었는데 출금은 맞게 나감).` : "";
 /** isCardLine 의 SQL 짝 */
 export const cardLineSql = (a = "") => `(${a}card_num IS NOT NULL OR ${lineStatusRawSql(a)} = '${LINE_STATUS.card}')`;
+/**
+ * 줄의 업체 칸에 보이는 글자 (SQL). 법인카드 줄은 업체 칸에 카드 번호(card_gbn, 끝 네 자리 등)만 적혀 있어(repo/cards)
+ * 그대로 보이면 「7564」 같은 숫자만 남는다 → 「법인카드 7564」. 이미 「법인카드」로 시작하면 그대로 둔다.
+ * 줄을 읽을 때(repo/lines LINE_COLS) 한 번 만들어 company_text 로 돌려주고, 화면·인쇄·정렬·업체명 찾기가 모두 이 값을 쓴다.
+ */
+export const lineCompanySql = (a = "") => {
+  const c = teamNameSql(`${a}quo_company`);
+  return `(CASE WHEN NOT ${cardLineSql(a)} THEN ${c} WHEN ${c} = '' THEN '법인카드' WHEN ${c} LIKE '법인카드%' THEN ${c} ELSE CONCAT('법인카드 ', ${c}) END)`;
+};
+/**
+ * 줄의 비고 칸에 보이는 글자 (SQL). 법인카드 줄은 카드 사용을 등록할 때 비고 칸에 「카드사용」을 고정으로 적는다
+ * (예전 인트라넷 Card_m·repo/cards 같음). 직원이 적은 내용은 그 사용 내역의 「사용 내용」(CARD_USED.used_remark)에 있으니 그것을 보인다.
+ * 사용 내용이 비었거나 사용 내역이 지워졌으면 줄의 비고(「카드사용」) 그대로. 줄을 읽을 때 remark_text 로 돌려준다.
+ */
+export const lineRemarkSql = (a = "") => {
+  const own = teamNameSql(`${a}quo_remark`);
+  const used = `(SELECT NULLIF(${teamNameSql("cu.used_remark")}, '') FROM CARD_USED cu WHERE cu.num = ${a}card_num)`;
+  return `(CASE WHEN ${cardLineSql(a)} THEN COALESCE(${used}, ${own}) ELSE ${own} END)`;
+};
 
 /** 줄을 담은 페이먼트의 결재 칸 (lineStateOf·lineEditable 이 본다) */
 export type LinePay = Pick<PaymentFlags, "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO">;
