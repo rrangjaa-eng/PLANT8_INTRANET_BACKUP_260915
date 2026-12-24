@@ -97,6 +97,17 @@ export function projectDateLines(v: string | null | undefined): string[] {
   const { start, end } = splitProjectDate(v);
   return end ? [`${showDates(start)}-`, showDates(end)] : [showDates(start)];
 }
+/** 행사가 끝나는 날 "YYYY-MM-DD": 기간이면 끝일, 하루면 그날. 읽을 수 없으면 null */
+export function eventEndIso(v: string | null | undefined): string | null {
+  const { start, end } = splitProjectDate(v);
+  const d = parseYmd(end) ?? parseYmd(start);
+  return d ? isoOf(d) : null;
+}
+/** "YYYY-MM-DD" 다음 날 (달·해 넘김 포함) */
+export function nextDayIso(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
 /** 법인카드 표에 복사해 두는 행사일: 시작일 10자 (옛 자료와 같은 형식, 칸이 CHAR(10)) */
 export const eventDateOf = (projectDate: string | null | undefined) => toDot(splitProjectDate(projectDate).start);
 
@@ -112,6 +123,10 @@ export function nowKst(d: Date = new Date()): string {
 /** 한국 시간 기준 올해 */
 export function kstYear(d: Date = new Date()): number {
   return kstShift(d).getUTCFullYear();
+}
+/** 한국 시간 기준 오늘 "2026-12-16" (날짜끼리 글자로 견줄 때) */
+export function kstTodayIso(d: Date = new Date()): string {
+  return nowKst(d).slice(0, 10);
 }
 /** 한국 시간 기준 오늘, 옛 형식 "2026.12.16" */
 export function kstTodayDot(d: Date = new Date()): string {

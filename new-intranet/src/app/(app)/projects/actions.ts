@@ -10,7 +10,7 @@ import { commonValue, isAdminTeam, isMgmt, sameId, sameName, teamName, teamOfSub
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { canEditProject, noLeaderText, projectActions, projectDeleteBlock, stuckNoLeader, type ProjectAction } from "@/lib/rules";
+import { canEditProject, noLeaderText, projectActions, projectDeleteBlock, projectRequestWaitFor, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
   childCounts, copyProject, deleteProject, getProject, insertProject, REOPEN_NOTE, resetProjectFlags, setProjectFlag, updateProject, writerGone,
@@ -185,10 +185,14 @@ export async function projectApprove(fd: FormData) {
     const back = safePath(str(fd, "back", 1000), "/projects");
     const p = await projectFor(me, proNum);
     const leader = await leaderIdForSubteam(p.subteam);
-    if (!projectActions(me, p, leader, await writerGone(proNum)).includes(action)) {
+    const gone = await writerGone(proNum);
+    if (!projectActions(me, p, leader, gone).includes(action)) {
       if (action in STEP || action === "ceoCancel") {
         if (already(p, action)) redirect(withMsg(back, "이미 처리된 승인입니다. 화면을 새로 불러왔습니다."));
       }
+      // 행사가 아직 안 끝났거나 행사일이 없어 승인요청을 못 하는 경우는 그 까닭을 그대로 알린다
+      const wait = action === "manager" ? projectRequestWaitFor(me, p, leader, gone) : null;
+      if (wait) throw new FormError(wait);
       if (action === "admin" && stuckNoLeader(p, leader))
         throw new FormError(noLeaderText(p.subteam, "stuck"));
       throw new FormError("지금은 이 승인을 할 수 없습니다. 앞 단계 승인이 끝났는지 확인해 주세요.");
