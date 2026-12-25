@@ -133,7 +133,8 @@ export async function toggleUse(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
     const id = num(fd, "id");
-    const back = backTo(fd, "/reserve");
+    // 돌아갈 곳은 그 PO별 리저브 화면(이 버튼이 있는 곳). 기준을 「/reserve」로 두면 「/reserve/7」은 기준 밖이라 늘 현황으로 튕겼다
+    const back = backTo(fd, `/reserve/${num(fd, "reserve_id")}`);
     const state: UseState = fd.get("state") === "확정" ? "확정" : "예정";
     const changed = await setUseState(id, state, async (c, before) => {
       await audit(me, { kind: "reserve", action: "수정", num: id, pro: before.project.pro_num, title: "리저브 사용", before: { state: before.state }, after: { state } }, c);
@@ -146,7 +147,8 @@ export async function removeUse(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
     const id = num(fd, "id");
-    const back = backTo(fd, "/reserve");
+    // 돌아갈 곳은 그 PO별 리저브 화면(이 버튼이 있는 곳). 기준을 「/reserve」로 두면 「/reserve/7」은 기준 밖이라 늘 현황으로 튕겼다
+    const back = backTo(fd, `/reserve/${num(fd, "reserve_id")}`);
     const gone = await deleteUse(id, async (c, before) => {
       await audit(me, { kind: "reserve", action: "삭제", num: id, pro: before.project.pro_num, title: `리저브 ${before.kind}`, before: { reserve_id: before.reserve_id, kind: before.kind, pro_num: before.project.pro_num, amount: before.amount, state: before.state, basis: before.basis } }, c);
     });

@@ -70,6 +70,7 @@ export default async function ReservePage({ params, searchParams }: { params: Pr
                       <ActionForm action={toggleUse}>
                         <input type="hidden" name="id" value={u.id} />
                         <input type="hidden" name="back" value={back} />
+                        <input type="hidden" name="reserve_id" value={id} />
                         <input type="hidden" name="state" value={u.state === "예정" ? "확정" : "예정"} />
                         <button className="btn mini" type="submit">{u.state === "예정" ? "확정" : "예정으로"}</button>
                       </ActionForm>
@@ -77,6 +78,7 @@ export default async function ReservePage({ params, searchParams }: { params: Pr
                     <ActionForm action={removeUse}>
                       <input type="hidden" name="id" value={u.id} />
                       <input type="hidden" name="back" value={back} />
+                      <input type="hidden" name="reserve_id" value={id} />
                       <DelButton message={`이 ${u.kind} 내역(${won(Math.abs(u.amount))}원)을 지우시겠습니까?\n잔액이 그만큼 다시 늘어납니다.`} what={`${u.kind} 내역`} />
                     </ActionForm>
                   </td>
