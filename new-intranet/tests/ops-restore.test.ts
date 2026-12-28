@@ -1,6 +1,6 @@
 /** DB 되살리기 스크립트(deploy/restore-db.sh)를 가짜 gcloud 로 돌림 */
 import { describe, expect, it } from "vitest";
-import { DB, HOLD, LOCK, PROJECT, rotate, runRestore } from "./opsFakes";
+import { DB, HOLD, LOCK, PROJECT, restoreState, runRestore } from "./opsFakes";
 
 describe("DB 되살리기 스크립트", () => {
   it("한국 시간을 UTC로 바르게 바꿔 복제한다(9시간 앞)", () => {
@@ -17,7 +17,8 @@ describe("DB 되살리기 스크립트", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n");
     expect(r.status, r.stderr).toBe(0);
     const waits = r.calls.split("\n").filter((l) => l.startsWith("sql operations wait")).length;
-    expect(waits).toBe(15); // 저장 막기 표시·복제·내보내기·백업·변경 기록 내보내기·메일 비밀번호 내보내기·DB 만들기·들여오기·메일 비밀번호 넣기 셋·다시 넣기 셋(임시 표·받은 기록·넣기)·사람별 건수
+    expect(waits).toBe(r.calls.split("\n").filter((l) => l.startsWith("sql ") && l.includes("--async")).length);
+    expect(waits).toBeGreaterThan(10);
   });
   it("맨 먼저 저장을 막고 가져오기를 멈춘 뒤 도는 회차를 기다리고, 끝나면 둘 다 푼다(사용자 결정 「되살리는 동안 보기만」)", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n");
@@ -54,34 +55,130 @@ describe("DB 되살리기 스크립트", () => {
     expect(r.status).not.toBe(0);
     expect(r.calls).not.toContain("scheduler jobs resume");
     expect(r.holdLeft).toBe(true);
-    expect(r.stdout).toContain("gcloud sql backups restore");
-    expect(r.stdout).toContain(`restore-db.sh ${PROJECT} --release`);
+    expect(r.state).toMatch(/^stage=wiped\nsched=ENABLED\nstopped=1\n/);
+    // 자료가 다 들어오지 않았으면 풀라고 안내하지 않는다: 같은 명령을 다시 하거나 백업으로 되돌린다(둘 다 이 스크립트로)
+    expect(r.stdout).toContain(`restore-db.sh ${PROJECT} "2026-12-20 15:00"`);
+    expect(r.stdout).toContain(`restore-db.sh ${PROJECT} --backup 777`);
+    expect(r.stdout).not.toMatch(/--release|gcloud sql backups restore/);
   });
   it("운영 DB를 바꾸기 전에 실패하면 저장 막기를 풀고 가져오기를 다시 켠다", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "sql instances clone");
     expect(r.status).not.toBe(0);
     expect(r.calls).toContain("scheduler jobs resume");
     expect(r.holdLeft).toBe(false);
-    expect(r.calls).not.toMatch(/databases delete \S+ --instance=\S+ --quiet\n[\s\S]*import/);
+    expect(r.calls).not.toContain(`sql databases delete ${DB} `);
     expect(r.stdout).toContain("운영 DB는 바꾸지 않았습니다");
   });
-  it("앞선 되살리기가 끝나지 않았으면 아무것도 바꾸지 않는다", () => {
-    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "", { hold: true });
-    expect(r.status).toBe(1);
-    expect(r.calls).not.toMatch(/clone|import|scheduler jobs pause|databases delete/);
+  const again = { hold: true, lock: "restore-1-1" };
+  it("비운 뒤 멈춘 되살리기는 풀지 않고 같은 명령으로 다시 한다. 백업·사라질 입력 목록은 처음 받아 둔 것을 쓴다(지금 운영 DB 는 반쯤 바뀐 것)", () => {
+    for (const noLive of [false, true]) {
+      const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "", { ...again, noLive, state: restoreState("wiped") });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.calls).not.toMatch(/backups create|FROM app_audit_log UNION|FROM app_setting WHERE/);
+      expect(r.calls).toContain("sql import csv plant8-intranet-db gs://b/restore/first-lost.csv");
+      expect([r.holdLeft, r.lock, r.state]).toEqual([false, "", ""]);
+    }
+    // 다시 하다 비우기 전에 멈춰도 저장 막기를 풀지 않는다
+    const bad = runRestore(["2026-12-20 15:00"], "되살리기\n", "sql instances clone", { ...again, state: restoreState("wiped") });
+    expect([bad.status, bad.holdLeft]).toEqual([1, true]);
+    expect(bad.state).toContain("stage=wiped");
+    expect(bad.lock).toMatch(/^restore-/);
   });
-  it("--release 는 「풀기」를 적으면 가져오기를 켜고 저장 막기를 푼다. 운영 DB가 없으면 풀지 않는다", () => {
-    const ok = runRestore(["--release"], "풀기\n", "", { hold: true });
+  it("비우기 전에 멈춘 것을 다시 하면 백업·변경 기록을 새로 받는다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "", { ...again, state: restoreState("before", { files: "", backup: "" }) });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls).toMatch(/backups create[\s\S]*FROM app_audit_log UNION/);
+    expect(r.holdLeft).toBe(false);
+  });
+  it("--release 는 자료가 다 들어온 되살리기만 뒷일을 이어서 끝내고 푼다. 반쯤 들어온 DB 는 풀지 않는다", () => {
+    const ok = runRestore(["--release"], "풀기\n", "", { ...again, state: restoreState("data-in") });
     expect(ok.status, ok.stdout + ok.stderr).toBe(0);
-    expect(ok.calls).toContain("scheduler jobs resume");
-    expect(ok.holdLeft).toBe(false);
-    const no = runRestore(["--release"], "아니\n", "", { hold: true });
-    expect(no.status).toBe(1);
-    expect(no.holdLeft).toBe(true);
-    const gone = runRestore(["--release"], "풀기\n", "", { hold: true, noLive: true });
-    expect(gone.status).toBe(1);
-    expect(gone.holdLeft).toBe(true);
-    expect(gone.calls).not.toContain("scheduler jobs resume");
+    expect(ok.calls).toMatch(/migrate\.cjs --after-restore[\s\S]*first-mail\.csv[\s\S]*first-lost\.csv[\s\S]*scheduler jobs resume/);
+    expect([ok.holdLeft, ok.lock, ok.state]).toEqual([false, "", ""]);
+    const ready = runRestore(["--release"], "풀기\n", "", { ...again, state: restoreState("ready") });
+    expect(ready.status).toBe(0);
+    expect(ready.calls).not.toContain("sql import");
+    expect(ready.holdLeft).toBe(false);
+    expect(runRestore(["--release"], "아니\n", "", { ...again, state: restoreState("data-in") }).holdLeft).toBe(true);
+    const half = runRestore(["--release"], "풀기\n", "", { ...again, state: restoreState("wiped") });
+    expect([half.status, half.holdLeft, half.lock]).toEqual([1, true, "restore-1-1"]);
+    expect(half.calls).not.toContain("scheduler jobs resume");
+    // 어디까지 했는지 모르면(기록이 없거나 못 읽음) 풀지도 덮지도 않는다
+    for (const args of [["--release"], ["2026-12-20 15:00"]])
+      for (const bad of [runRestore(args, "풀기\n", "", again), runRestore(args, "풀기\n", "storage cat", { ...again, state: restoreState("data-in") })]) {
+        expect([bad.status, bad.holdLeft, bad.lock]).toEqual([1, true, "restore-1-1"]);
+        expect(bad.calls).not.toMatch(/databases (create|delete)|clone/);
+      }
+  });
+  it("도는 중인 되살리기는 이어받지 않는다: Cloud SQL 작업이 돌거나, 확인을 묻는 사이 잠금이 바뀌면 그만둔다", () => {
+    const busy = runRestore(["--release"], "풀기\n", "", { ...again, state: restoreState("data-in"), sqlBusy: true });
+    expect([busy.status, busy.holdLeft, busy.lock]).toEqual([1, true, "restore-1-1"]);
+    const moved = runRestore(["--release"], "풀기\n", "", { ...again, state: restoreState("data-in"), steal: "sql operations list" });
+    expect([moved.status, moved.holdLeft, moved.lock]).toEqual([1, true, "restore-9-9"]);
+    expect(runRestore(["--release"], "아니\n", "", { ...again, state: restoreState("data-in", { stopped: "0" }) }).stdout).toContain("정말 닫혔는지");
+  });
+  it("다른 창이 이어받으면 앞선 창은 다음 일을 하지 않고, 저장 막기·기록·남의 잠금을 건드리지 않는다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "", { steal: `sql databases create ${DB} ` });
+    expect(r.status).not.toBe(0);
+    expect(r.calls).not.toContain("sql import sql");
+    expect([r.holdLeft, r.lock]).toEqual([true, "restore-9-9"]);
+    expect(r.state).toMatch(/^stage=wiped\nsched=ENABLED\nstopped=0/);
+  });
+  it("원래 꺼져 있던 자동 가져오기는 끝나도, 멈춘 뒤 --release 해도 켜지 않는다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "", { sched: "PAUSED" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls).not.toMatch(/scheduler jobs (pause|resume)/);
+    const rel = runRestore(["--release"], "풀기\n", "", { ...again, state: restoreState("data-in", { sched: "PAUSED" }) });
+    expect(rel.holdLeft).toBe(false);
+    expect(rel.calls).not.toContain("scheduler jobs resume");
+  });
+  it("저장 막기 표시를 지우지 못하면 끝났다고 하지 않고 운영 잠금도 놓지 않는다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", `databases delete ${HOLD}`);
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).not.toContain("완료:");
+    expect(r.lock).toMatch(/^restore-/);
+    expect(r.state).toContain("stage=ready");
+  });
+  it("비운다는 기록을 적지 못하면 비우지 않는다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", `storage cp - gs://${PROJECT}-intranet-migrate/state`);
+    expect(r.stderr).toContain("되살리기 기록을 적지 못했습니다");
+    expect(r.status).not.toBe(0);
+    expect(r.calls).not.toContain(`sql databases delete ${DB} `);
+    expect(r.holdLeft).toBe(false);
+    expect(runRestore(["2026-12-20 15:00"], "되살리기\n").stages).toEqual(["before", "wiped", "data-in", "ready"]);
+  });
+  it("이미 시작한 저장이 끝난 뒤에 백업하고 변경 기록을 받는다. 끝나지 않으면 되살리지 않는다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "", { saves: ["2", "1", "0"] });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls.match(/FROM app_save_running/g)).toHaveLength(3);
+    expect(r.calls.lastIndexOf("FROM app_save_running")).toBeLessThan(r.calls.indexOf("backups create"));
+    expect(r.calls.indexOf(`databases create ${HOLD}`)).toBeLessThan(r.calls.indexOf("FROM app_save_running"));
+    const stuck = runRestore(["2026-12-20 15:00"], "되살리기\n", "", { saves: Array(40).fill("1") });
+    expect([stuck.status, stuck.holdLeft]).toEqual([1, false]);
+    expect(stuck.calls).not.toContain(`sql databases delete ${DB} `);
+    expect(runRestore(["2026-12-20 15:00"], "되살리기\n", "FROM app_save_running").stdout).toContain("6분 기다립니다");
+  });
+  it("백업 번호로도 같은 길을 간다: 운영에 바로 덮지 않고 복제본에 되살려 쓴다", () => {
+    const r = runRestore(["--backup", "123"], "되살리기\n");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls).toMatch(/sql backups restore 123 --restore-instance=\S+-at-12010305-r\d{8} --backup-instance=\S+/);
+    expect(r.calls).not.toContain("--point-in-time");
+    expect(r.calls).toContain("backups create");
+    expect(r.stdout).toContain("8일보다 전 자료");
+    expect(runRestore(["--practice", "--backup", "123"]).calls).not.toMatch(/databases create|backups create/);
+  });
+  it("지금 웹 버전이 표를 맞추지 못하면 아무것도 막거나 지우기 전에 멈춘다. 맞추는 파일이 없으면 성공으로 넘기지 않는다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "grep -q after-restore dist/migrate.cjs");
+    expect(r.status).not.toBe(0);
+    expect(r.calls).not.toMatch(/databases (create|delete)|clone/);
+    expect([r.lock, r.state]).toEqual(["", ""]);
+    expect(runRestore(["2026-12-20 15:00"], "되살리기\n").calls).toContain("^@^-c@exec node dist/migrate.cjs --after-restore ");
+  });
+  it("사라진 입력은 실제 가장 이른 날짜부터 찾으라 하고, 직원 계정에 한 일을 먼저 알린다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n");
+    expect(r.stdout).toMatch(/홍길동: 3건\n {2}김: 1건/);
+    expect(r.stdout).toContain("2026-12-21 수정: 이, 신입");
+    expect(r.stdout).toMatch(/할 일: 먼저 위 직원 계정[^\n]*\n할 일: [^\n]*기간 시작을 2026-12-19로/);
   });
   it("변경 기록 파일을 확인하지 못하면 「사라진 입력 없음」으로 넘기지 않고 운영 DB 를 지우기 전에 멈춘다", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "storage objects describe");
@@ -93,7 +190,8 @@ describe("DB 되살리기 스크립트", () => {
   it("변경 기록을 다시 넣다 실패해도 되살리기는 끝나고 파일 위치를 알린다", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "--table=app_audit_restore_tmp");
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toMatch(/다시 넣지 못했습니다.*-lost\.csv/);
+    expect(r.stdout).toMatch(/할 일: 사라진 입력을 변경 기록에 넣지 못했습니다.*-lost\.csv/);
+    expect(r.stdout).not.toContain("기간 시작을");
     expect(r.holdLeft).toBe(false);
   });
   it("메일 보내는 곳은 되살린 것 대신 지금 것을 둔다: 운영 DB 를 지우기 전에 받고, 넣지 못하면 다시 적을 곳을 알린다", () => {
@@ -124,26 +222,28 @@ describe("DB 되살리기 스크립트", () => {
     expect(runRestore(["2026-12-20 15:00"], "되살리기\n", "sql instances clone").lock).toBe("");
     const half = runRestore(["2026-12-20 15:00"], "되살리기\n", "sql import sql");
     expect(half.lock).toMatch(/^restore-/);
-    expect(runRestore(["--release"], "풀기\n", "", { hold: true, lock: half.lock }).lock).toBe("");
-    const other = runRestore(["--release"], "풀기\n", "", { hold: true, lock: "deploy-1-1" });
+    expect(runRestore(["--release"], "풀기\n", "", { hold: true, lock: half.lock, state: half.state }).lock).toBe(half.lock);
+    expect(runRestore(["2026-12-20 15:00"], "되살리기\n", "", { hold: true, lock: half.lock, state: half.state }).lock).toBe("");
+    const other = runRestore(["--release"], "풀기\n", "", { hold: true, lock: "deploy-1-1", state: half.state });
     expect(other.status).toBe(1);
     expect(other.holdLeft).toBe(true);
     expect(other.lock).toBe("deploy-1-1");
   });
   it("저장 막기를 풀기 전에 되살린 자료의 표를 지금 버전에 맞춘다. 맞추지 못하면 풀지 않고, --release 가 다시 맞춘다", () => {
     const ok = runRestore(["2026-12-20 15:00"], "되살리기\n");
-    const mig = ok.calls.indexOf("-migrate --project"), open = ok.calls.indexOf(`databases delete ${HOLD}`);
+    const mig = ok.calls.indexOf("--after-restore "), open = ok.calls.indexOf(`databases delete ${HOLD}`);
     expect(ok.calls).toMatch(/run jobs deploy \S+-migrate .*--image=img-serving .*DB_PASSWORD=\S+:5 .*--execute-now --wait/);
-    expect(mig).toBeGreaterThan(ok.calls.lastIndexOf("sql import"));
+    expect(mig).toBeGreaterThan(ok.calls.indexOf("sql import sql"));
+    expect(mig).toBeLessThan(ok.calls.indexOf("sql import csv"));
     expect(mig).toBeLessThan(open);
     expect(ok.calls).toMatch(/run jobs delete \S+-migrate/);
-    const bad = runRestore(["2026-12-20 15:00"], "되살리기\n", "-migrate --project");
+    const bad = runRestore(["2026-12-20 15:00"], "되살리기\n", "--after-restore ");
     expect(bad.status).not.toBe(0);
     expect(bad.holdLeft).toBe(true);
     expect(bad.lock).toMatch(/^restore-/);
-    const still = runRestore(["--release"], "풀기\n", "-migrate --project", { hold: true, lock: bad.lock });
+    const still = runRestore(["--release"], "풀기\n", "--after-restore ", { hold: true, lock: bad.lock, state: bad.state });
     expect([still.status, still.holdLeft]).toEqual([1, true]);
-    expect(runRestore(["--release"], "풀기\n", "", { hold: true, lock: still.lock }).holdLeft).toBe(false);
+    expect(runRestore(["--release"], "풀기\n", "", { hold: true, lock: still.lock, state: still.state }).holdLeft).toBe(false);
   });
   it("확인 글자를 안 적으면 아무것도 바꾸지 않는다", () => {
     const r = runRestore(["2026-12-20 15:00"], "아니\n");
