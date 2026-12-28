@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AwaitingBadge } from "./Awaiting";
 
 export const ICON: Record<string, string> = {
   check: "M3 10.5l4.5 4.5L17 5.5",
@@ -34,6 +35,7 @@ export function NavLinks({ items }: { items: { href: string; label: string; icon
           <Link href={i.href} aria-current={i.href === cur ? "page" : undefined}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON[i.icon]} /></svg>
             <span className="label">{i.label}</span>
+            {i.href === "/inbox" ? <AwaitingBadge /> : null}
           </Link>
         </li>
       ))}

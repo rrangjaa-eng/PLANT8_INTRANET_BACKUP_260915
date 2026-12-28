@@ -11,6 +11,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { payByLine, paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
+import { writerOptions } from "@/lib/repo/members";
 import { listPartners, pickableCates } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { CarryNote } from "@/components/CarryNote";
@@ -39,14 +40,18 @@ export default async function LinesPage(props: {
   const p = await projectFor(me, idOf(id));
   const f = { cate1: q.cate1, cate2: q.cate2, company: q.company };
   const sort = parseSort(q, LINE_SORT);
-  const [lines, used, payments, { c1, c2 }, partners] = await Promise.all([
+  const [lines, used, payments, { c1, c2 }, partners, writers] = await Promise.all([
     listLines(p.pro_num, f, sort),
     usedCategories(p.pro_num),
     paymentsForProject(p.pro_num),
     // 사용 중지한 분류는 고르는 칸에서 뺀다. 이미 그 분류가 적힌 줄은 저장된 이름 그대로 보인다(LineCells)
     pickableCates(),
     listPartners("", 0, 5000),
+    writerOptions(),
   ]);
+  const names = new Map(writers.map((w) => [w.neo_id, w.neo_name]));
+  /** 페이먼트를 올린 사람 이름: 누구에게 물어볼지 알게 */
+  const payWriter = new Map(payments.map((x) => [x.num, names.get((x.pay_wirteid ?? "").trim())]));
   // 줄을 담은 페이먼트. 묶였는지는 줄 상태 칸이 아니라 이것으로 본다(lineStateOf)
   const payOf = payByLine(payments);
   const payFor = (l: { num: number }) => payOf.get(l.num) ?? null;
@@ -191,7 +196,7 @@ export default async function LinesPage(props: {
                       ) : card ? (
                         <Link className="btn small primary pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link>
                       ) : payNum && !canOpenPay.has(payNum) ? (
-                        <span className="btn small primary pay" title={`페이먼트 P.NO ${payNum} (다른 사람이 올린 것)`}>{st}</span>
+                        <span className="btn small primary pay" title={`페이먼트 P.NO ${payNum} (${payWriter.get(payNum) ?? "다른 사람"} 님이 올린 것)`}>{st}</span>
                       ) : payNum ? (
                         <PopLink kind="pay" className="btn small primary pay" href={`/payments/request?num=${payNum}`} title={`페이먼트 P.NO ${payNum}`}>{st}</PopLink>
                       ) : free ? (

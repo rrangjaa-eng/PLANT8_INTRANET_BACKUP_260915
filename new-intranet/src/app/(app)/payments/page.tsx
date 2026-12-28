@@ -4,13 +4,15 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp } from "@/lib/form";
 import { canSeeProject, isAdminTeam, isMgmt, sameId } from "@/lib/roles";
-import { noLeaderText, rejectLabel, paymentActions, paymentDueEditable, paymentStepShow, type PayStep } from "@/lib/rules";
+import { noLeaderText, rejectLabel, paymentActions, paymentDueEditable, paymentStepShow, type PaymentAction, type PayStep } from "@/lib/rules";
 import { getSettings } from "@/lib/settings";
 import { payGap } from "@/lib/payAmount";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
 import { listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
 import { getProject, projectYears } from "@/lib/repo/projects";
+import { dueChanges } from "@/lib/repo/paymentSigns";
+import { writerOptions } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { PaymentButtons } from "@/components/PaymentButtons";
@@ -18,6 +20,13 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
 import { yes } from "@/lib/flags";
+import { won } from "@/lib/money";
+import { WaitingChip } from "@/components/Turn";
+import { ActionForm } from "@/components/ActionForm";
+import { DateInput } from "@/components/DateInput";
+import { DATE_RANGE } from "@/lib/dates";
+import { PickAll } from "@/components/PickAll";
+import { savePayDues } from "./actions";
 import { PayDueCell, PayLeadCells, PayMoneyCell, PayWishCell, PayWriterCell } from "@/components/PayCells";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
@@ -26,7 +35,7 @@ export const metadata = { title: "페이먼트" };
 
 
 /** 결재 칸 하나: 무엇을 보일지는 rules.ts paymentStepShow 한 곳에서 정한다 */
-function Step({ p, step }: { p: PaymentRow; step: PayStep }) {
+function Step({ p, step, names }: { p: PaymentRow; step: PayStep; names: ReadonlyMap<string, string> }) {
   switch (paymentStepShow(p, step)) {
     case "approved": return <span className="chip yes">승인</span>;
     // 반려는 반려한 단계의 칸에만 보이므로 칸 머리가 단계를 말해 준다
@@ -35,9 +44,12 @@ function Step({ p, step }: { p: PaymentRow; step: PayStep }) {
     case "notRequested": return <span className="chip no">요청 전</span>;
     // 결재할 지금 팀장이 없으면 대기가 아니라 멈춘 것이다 (프로젝트 목록의 「팀장 없음」과 같다)
     case "noLeader": return <span className="chip danger" title={noLeaderText(p.approver_team, "stuck")}>팀장 없음</span>;
-    case "waiting": return <span className="chip no">대기</span>;
+    case "waiting": return <WaitingChip p={p} names={names} />;
   }
 }
+
+/** 맨 끝 칸의 단추: 올린 사람이 요청을 거두거나 지운다 */
+const END: PaymentAction[] = ["requestCancel", "delete"];
 
 /** 지급요청 목록 (옛 payment/index) */
 export default async function PaymentsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -46,10 +58,12 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const st = await getSettings();
   const PER = st.perPayments;
   const thisYear = String(kstYear());
+  // 처음 화면: 올해 것과, 해와 상관없이 결재나 지급이 안 끝난 것. 1월에 열어도 지난해 행사의 안 보낸 건이 보인다 (여러 명이 쓸 때 보고서 23번)
+  const firstYear = `${thisYear}+`;
   const f: PaymentFilter = {
-    // 주소에 연도가 없으면 올해(한 프로젝트만 볼 때는 전체), "전체"는 all.
+    // 주소에 연도가 없으면 처음 화면(한 프로젝트만 볼 때는 전체), "전체"는 all. 지급예정일 기간을 넣었으면 연도 칸과 상관없이 찾는다
     // P.NO로 찾을 때는 연도 칸과 상관없이 모든 해에서 찾는다. 연도 칸도 「전체」로 보여 준다
-    gyear: q.search ? "all" : q.gyear === undefined ? (idOf(q.pro_num) ? "all" : thisYear) : q.gyear === "" ? "all" : q.gyear,
+    gyear: q.search || q.due_from || q.due_to ? "all" : q.gyear === undefined ? (idOf(q.pro_num) ? "all" : firstYear) : q.gyear === "" ? "all" : q.gyear,
     subteam: q.subteam,
     partner: q.partner,
     writer: q.writer,
@@ -57,14 +71,17 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     project: q.project,
     pro_num: idOf(q.pro_num) ? String(idOf(q.pro_num)) : undefined,
     confirm: q.confirm,
+    due_from: q.due_from,
+    due_to: q.due_to,
   };
   const sort = parseSort(q, PAYMENT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
-  const [{ list, total }, opt, years, onlyRaw] = await Promise.all([
+  const [{ list, total, sum }, opt, years, onlyRaw, members] = await Promise.all([
     listPayments(f, me, (page - 1) * PER, PER, sort),
     paymentFilterOptions(me),
-    projectYears(Number(thisYear), f.gyear),
+    projectYears(Number(thisYear), f.gyear?.replace("+", "")),
     f.pro_num ? getProject(Number(f.pro_num)) : undefined,
+    writerOptions(),
   ]);
   // 「프로젝트 #362만 보는 중」의 362는 안에서 쓰는 번호라 프로젝트 번호([26234])와 헷갈린다. 볼 수 있는 프로젝트면 행사명을 보여 준다
   const onlyName = onlyRaw && canSeeProject(me, onlyRaw) ? (onlyRaw.project_name ?? "").trim() : "";
@@ -78,12 +95,18 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   if (page > lastPage) redirect("/payments" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/payments" + qs({ ...params, page });
   // 등록 계좌와 다름: 이 목록에서 바로 결재할 수 있는 건만 견준다 (끝난 옛 건까지 표시하면 경고가 묻힌다)
-  const [why, accDiff] = await Promise.all([
+  const [why, accDiff, moved] = await Promise.all([
     dateReasons(list.map((p) => p.num)),
     accountMismatch(list.filter((p) => paymentActions(me, p).some((a) => a.endsWith("Approve")))),
+    dueChanges(list),
   ]);
+  const names = new Map(members.map((w) => [w.neo_id, w.neo_name]));
+  /** 관리팀: 고른 건의 지급예정일을 한 번에 저장하는 폼 (지급예정일을 고칠 수 있는 줄이 있을 때만) */
+  const DUES = "due-many";
+  const duesOn = list.some((p) => paymentDueEditable(me, p));
+  const sumText = `합계 ${won(sum)}원`;
   // 지울 수 있는 줄이 하나도 없으면 「삭제」 칸째 그리지 않는다(균형-06: 직원은 빈 칸만 남아 다른 칸이 좁아졌다)
-  const delCol = list.some((p) => paymentActions(me, p).includes("delete"));
+  const delCol = list.some((p) => paymentActions(me, p).some((a) => END.includes(a)));
   const filtered = Object.entries(f).some(([k, v]) => v && !(k === "gyear" && v === "all"));
   const mgmt = isMgmt(me);
   const adminTeam = isAdminTeam(me);
@@ -92,11 +115,12 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     <div className="m-page">
       <div className="head"><h1>페이먼트</h1></div>
       <Flash q={q} />
-      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== thisYear : k !== "pro_num" && !!v))}>
+      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== firstYear : k !== "pro_num" && !!v))}>
       <form className="panel filters one" method="get">
         <label>연도
           <select name="gyear" defaultValue={f.gyear}>
             <option value="all">전체</option>
+            <option value={firstYear}>{thisYear} + 안 끝난 건</option>
             {years.map((y) => <option key={y}>{y}</option>)}
           </select>
         </label>
@@ -118,6 +142,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           <select name="confirm" defaultValue={f.confirm ?? ""}>
             <option value="">전체</option>
             <option value="N">요청 전</option>
+            <option value="O">결재 중 전체</option>
             <option value="K">팀장 결재 대기</option>
             <option value="A">관리팀 결재 대기</option>
             <option value="Y">대표 결재 대기</option>
@@ -125,21 +150,31 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
             <option value="R">반려</option>
           </select>
         </label>
+        <label>지급예정일 시작<DateInput name="due_from" defaultValue={f.due_from ?? ""} /></label>
+        <label>지급예정일 끝<DateInput name="due_to" defaultValue={f.due_to ?? ""} /></label>
         {f.pro_num && <input type="hidden" name="pro_num" value={f.pro_num} />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/payments">초기화</Link>
-        <span className="f-count"><b>{total.toLocaleString()}건</b></span>
+        <span className="f-count"><b>{total.toLocaleString()}건</b><span>{sumText}</span></span>
       </form>
       </FilterFold>
       {/* 건수는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 줄에 보인다 */}
-      <p className={f.pro_num ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건{f.pro_num ? " · " : null}</span>{f.pro_num ? <>{onlyName ? <>「{onlyName}」 프로젝트</> : "한 프로젝트"}만 보는 중 <Link href="/payments">전체 보기</Link></> : null}</p>
+      <p className={f.pro_num ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건 · {sumText}{f.pro_num ? " · " : null}</span>{f.pro_num ? <>{onlyName ? <>「{onlyName}」 프로젝트</> : "한 프로젝트"}만 보는 중 <Link href="/payments">전체 보기</Link></> : null}</p>
+      {duesOn && (
+        <ActionForm action={savePayDues} id={DUES} className="due-many noprint">
+          <input type="hidden" name="back" value={back} />
+          <PickAll form={DUES} name="pick" />
+          <label>지급예정일 <DateInput name="due_date" required {...DATE_RANGE} /></label>
+          <button className="btn small" type="submit">고른 건 한 번에 저장</button>
+        </ActionForm>
+      )}
       <div className="tbl-wrap m-cards m-payments">
         <table>
           <thead>
             <tr>
               <SortTh k="num" ctx={sc}>P.NO</SortTh><SortTh k="project" ctx={sc}>행사명</SortTh><SortTh k="company" ctx={sc} className="co">업체(페이먼트)</SortTh><SortTh k="app" ctx={sc}>등록일</SortTh><SortTh k="pdate" ctx={sc}>행사일</SortTh><SortTh k="money" ctx={sc} className="n">금액</SortTh><SortTh k="paydate" ctx={sc}>지급희망일</SortTh><SortTh k="due" ctx={sc}>지급예정일</SortTh><SortTh k="writer" ctx={sc}>등록자</SortTh>
-              <SortTh k="leader" ctx={sc} className="c">팀장</SortTh><SortTh k="admin" ctx={sc} className="c">관리팀</SortTh><SortTh k="ceo" ctx={sc} className="c">대표</SortTh>{delCol && <th className="print-drop">삭제</th>}
+              <SortTh k="leader" ctx={sc} className="c">팀장</SortTh><SortTh k="admin" ctx={sc} className="c">관리팀</SortTh><SortTh k="ceo" ctx={sc} className="c">대표</SortTh>{delCol && <th className="print-drop">취소·삭제</th>}
             </tr>
           </thead>
           <tbody>
@@ -152,14 +187,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 <PayMoneyCell p={p} gap={gap} acc={accDiff.get(p.num)} />
                 <PayWishCell p={p} why={why.get(p.num)} />
                 {/* 지급예정일: 관리팀은 승인요청이 올라오면 날짜만 따로 저장할 수 있고(희망일이 미리 들어가 있다), 승인하면 칸의 날짜가 함께 저장된다. 다른 사람은 보기만 한다 */}
-                <PayDueCell p={p} editable={canApprove || paymentDueEditable(me, p)} approveForm={canApprove} back={back} />
+                <PayDueCell p={p} editable={canApprove || paymentDueEditable(me, p)} approveForm={canApprove} back={back} moved={moved.get(p.num)} pickForm={paymentDueEditable(me, p) ? DUES : undefined} />
                 <PayWriterCell p={p} />
                 {/* 결재 단추는 옛 화면처럼 각 단계 칸 안에 작게 둔다 (누구 결재인지는 칸 머리가 말해 준다) */}
-                <td className="c step m-step m-first" data-l="팀장"><Step p={p} step="leader" />
+                <td className="c step m-step m-first" data-l="팀장"><Step p={p} step="leader" names={names} />
                   <PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["leaderApprove", "leaderReject"]} /></td>
-                <td className="c step m-step" data-l="관리팀"><Step p={p} step="admin" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["adminApprove", "adminReject"]} approveFormId={`adm-${p.num}`} /></td>
-                <td className="c step m-step" data-l="대표"><Step p={p} step="ceo" /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["ceoApprove", "ceoReset"]} /></td>
-                {delCol && <td className="c m-del print-drop"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["delete"]} /></td>}
+                <td className="c step m-step" data-l="관리팀"><Step p={p} step="admin" names={names} /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["adminApprove", "adminReject"]} approveFormId={`adm-${p.num}`} /></td>
+                <td className="c step m-step" data-l="대표"><Step p={p} step="ceo" names={names} /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["ceoApprove", "ceoReset"]} /></td>
+                {delCol && <td className="c m-del print-drop"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={END} /></td>}
               </tr>
               );
             })}

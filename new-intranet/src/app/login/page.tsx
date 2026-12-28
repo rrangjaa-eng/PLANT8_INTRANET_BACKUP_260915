@@ -10,7 +10,8 @@ import { FlashUrl } from "@/components/FlashUrl";
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = sp(await searchParams);
   const next = safePath(q.next, "");
-  if (await currentUser()) redirect(next || (await homePath()));
+  const me = await currentUser();
+  if (me) redirect(next || (await homePath(me)));
   return (
     <div className="login">
       <ActionForm action={loginAction}>

@@ -49,6 +49,7 @@ const PAGES: Record<string, Level> = {
 
 /** 내려받기 등 화면 밖 주소(route.ts)의 동작(GET·POST …)도 화면과 같이 스스로 막아야 한다 */
 const ROUTES: Record<string, Level> = {
+  "inbox/count GET": "User",
   "settings/sync/after-cutover/csv GET": "AdminTeam",
 };
 

@@ -985,3 +985,23 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .date-in > input[type=date]:disabled + .date-show { color: #555; }
 @media print { .date-in > .date-show.empty { display: none; } }
 @media (max-width: 760px) { .date-in > .date-show { font-size: 16px; left: 10px; } }
+
+/* ── 여러 명이 함께 쓸 때 보이는 것 (12-28) ── */
+/* 메뉴 「결재 대기」 옆 건수. 접힌 메뉴와 휴대폰 아래쪽 메뉴에서는 그림 오른쪽 위에 겹쳐 보인다 */
+.menu-n { flex: none; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--bad-text); color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+.menu a .menu-n { margin-left: auto; }
+.tabbar a { position: relative; }
+.tabbar .menu-n { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 18px; padding: 0 5px; line-height: 18px; }
+/* 목록의 「대기」: 누르면 누구 차례인지 */
+details.turn { display: inline-block; }
+details.turn > summary { cursor: pointer; list-style: none; text-decoration: underline dotted; text-underline-offset: 3px; }
+details.turn > summary::-webkit-details-marker { display: none; }
+details.turn[open] > summary { font-weight: 600; }
+.reject-what { margin: 0 0 6px; font-weight: 700; }
+.due-moved { display: block; color: var(--bad-text); font-size: 12px; }
+.copy-state { margin-left: 6px; color: var(--muted); }
+.due-many { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; }
+.due-many label { display: inline-flex; align-items: center; gap: 6px; }
+.pre { white-space: pre-wrap; }
+.tbl-diff td { white-space: normal; overflow-wrap: anywhere; }
+@media print { .menu-n, .due-moved { display: none; } }

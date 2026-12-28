@@ -6,6 +6,7 @@ import { NavLinks } from "@/components/NavLinks";
 import { getSettings } from "@/lib/settings";
 import { RailToggle } from "@/components/RailToggle";
 import { TabBar } from "@/components/TabBar";
+import { AwaitingCount } from "@/components/Awaiting";
 import { logoutAction } from "../login/actions";
 import { ActionForm } from "@/components/ActionForm";
 
@@ -54,6 +55,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ];
   const more = items.filter((i) => !tabs.some((t) => t.href === i.href));
   return (
+    <AwaitingCount>
     <div className="shell" data-rail={rail}>
       {/* 키보드로 쓸 때 메뉴를 건너뛰고 본문으로 바로 간다 */}
       <a className="skip" href="#main">본문 바로가기</a>
@@ -80,5 +82,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </main>
       <TabBar tabs={tabs} more={more} />
     </div>
+    </AwaitingCount>
   );
 }

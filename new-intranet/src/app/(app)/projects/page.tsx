@@ -1,5 +1,5 @@
 import { DateInput } from "@/components/DateInput";
-import { projectTone } from "@/components/btnTone";
+import { ProjectApprove } from "@/components/ProjectApprove";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { listCode, shownName } from "@/lib/projectCode";
@@ -12,7 +12,7 @@ import { won } from "@/lib/money";
 import { invoiceTotalOf } from "@/lib/invoices";
 import { deptLabel, isAdminTeam, isMgmt, sameId, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { noLeaderText, projectDeleteBlock, projectRequested, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_STEP_LABEL, stuckNoLeader, type ProjectAction, type ProjectStep } from "@/lib/rules";
+import { noLeaderText, projectDeleteBlock, projectRequested, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
 import { childrenOf, listProjects, PROJECT_SORT, projectSeen, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
@@ -21,7 +21,7 @@ import { Pager } from "@/components/Pager";
 import { ProjectFigureCells } from "@/components/ProjectFigures";
 import { ConfirmButton } from "@/components/Confirm";
 import { Once } from "@/components/Once";
-import { copyProjectAction, projectApprove, removeProject } from "./actions";
+import { copyProjectAction, removeProject } from "./actions";
 import { DelButton } from "@/components/DelButton";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -33,16 +33,6 @@ import { yes } from "@/lib/flags";
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "프로젝트" };
 
-
-/** 목록 칸 안의 짧은 이름: 누구 승인인지는 칸 머리가 말해 준다 */
-const ACTION_SHORT: Record<ProjectAction, string> = { manager: "요청", leader: "승인", admin: "승인", ceo: "승인", ceoCancel: "취소" };
-const ACTION_LABEL: Record<ProjectAction, string> = {
-  manager: "승인요청",
-  leader: "팀장 승인",
-  admin: "관리팀 승인",
-  ceo: "대표 승인",
-  ceoCancel: "승인취소",
-};
 
 /** 「2027.01.01부터」를 날짜 / 부터 두 줄로: 승인 네 칸을 같은 폭으로 두려고(균형-14, 예전엔 이 글자 때문에 담당자 칸만 90px) */
 const waitLines = (chip: string) => (chip.endsWith("부터") ? <>{chip.slice(0, -2)}<wbr />부터</> : chip);
@@ -161,9 +151,11 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <label>승인 구분
           <select name="confirm" defaultValue={f.confirm ?? ""}>
             <option value="">전체</option>
+            <option value="E">행사 끝남, 요청 전</option>
             <option value="K">팀장 미승인</option>
             <option value="A">관리팀 미승인</option>
             <option value="Y">대표 미승인</option>
+            <option value="R">반려</option>
           </select>
         </label>
         <label>행사일 시작<DateInput name="start_date" defaultValue={f.start_date ?? ""} /></label>
@@ -199,24 +191,19 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               const acts = projectActions(me, p, leaderOf(leaders, p.subteam), gone);
               const reqWait = projectRequestWaitFor(me, p, leaderOf(leaders, p.subteam), gone);
               const proxy = gone && !sameId(p.writeid, me.neo_id);
-              const btn = (a: ProjectAction) =>
-                acts.includes(a) ? (
-                  <ActionForm action={projectApprove}>
-                    <input type="hidden" name="pro_num" value={p.pro_num} />
-                    <input type="hidden" name="action" value={a} />
-                    <input type="hidden" name="back" value={back} />
-                    <input type="hidden" name="_seen" value={seen.get(p.pro_num) ?? ""} />
-                    <ConfirmButton message={a === "manager" && proxy ? "등록자가 승인요청할 수 없는 프로젝트입니다. 대신 승인요청하시겠습니까?" : `${ACTION_LABEL[a]} 하시겠습니까?`} className={`btn mini ${projectTone(a)}`} title={ACTION_LABEL[a]}>
-                      {ACTION_SHORT[a]}
-                    </ConfirmButton>
-                  </ActionForm>
-                ) : null;
+              const btn = (...as: ProjectAction[]) => {
+                const show = as.filter((a) => acts.includes(a));
+                return show.length ? <div className="row-actions tight">{show.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen.get(p.pro_num) ?? ""} back={back} reasons={st.rejectReasons} proxy={a === "manager" && proxy} />)}</div> : null;
+              };
+              /* 반려되어 돌아왔으면 담당자 칸에 누가 왜 돌려보냈는지 */
+              const returned = projectReturned(p) ? <span className="chip danger" title={`${p.last_actor ?? ""} · ${p.last_reason ?? ""}`}>{PROJECT_REJECT_LABEL[p.last_action as ProjectRejectAction]}</span> : null;
+              const request = btn("manager");
               /* 승인 칸마다 승인·미승인 대신 보일 것(내 단추, 또는 막힌 까닭). 없으면 null → 승인 표시. 4칸과 「결재 차례」 한 칸이 같이 쓴다 */
               const step: Record<ProjectStep, ReactNode | null> = {
-                manager: btn("manager") ?? (reqWait ? <span className="chip warn" title={reqWait.text}>{waitLines(reqWait.chip)}</span> : null),
-                leader: btn("leader") ?? (stuckNoLeader(p, leaderOf(leaders, p.subteam)) ? <span className="chip danger" title={noLeaderText(p.subteam, "stuck")}>팀장 없음</span> : null),
-                admin: btn("admin"),
-                ceo: btn("ceo") ?? btn("ceoCancel"),
+                manager: returned && request ? <>{returned}{request}</> : request ?? returned ?? (reqWait ? <span className="chip warn" title={reqWait.text}>{waitLines(reqWait.chip)}</span> : null),
+                leader: btn("leader", "leaderReject") ?? (stuckNoLeader(p, leaderOf(leaders, p.subteam)) ? <span className="chip danger" title={noLeaderText(p.subteam, "stuck")}>팀장 없음</span> : null),
+                admin: btn("admin", "adminReject"),
+                ceo: btn("ceo", "ceoReject", "ceoCancel"),
               };
               const now = projectStepNow(p);
               return (

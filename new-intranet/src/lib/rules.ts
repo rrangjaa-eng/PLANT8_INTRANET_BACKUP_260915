@@ -115,7 +115,7 @@ export const PROJECT_REJECT_LABEL: Record<ProjectRejectAction, string> = {
 };
 /**
  * 반려되어 담당자에게 돌아와 있는 프로젝트인가: 아직 다시 요청하지 않았고(승인 칸이 모두 비어 있고) 결재 기록의 마지막 동작이 반려다.
- * SQL 짝은 repo/projects 의 PROJECT_RETURNED_SQL.
+ * SQL 짝은 repo/projects 의 projectReturnedSql.
  */
 export const projectReturned = (p: ProjectStepFlags & { last_action?: string | null }): boolean =>
   !yes(p.confirm_manager) && !yes(p.confirm_admin) && !yes(p.confirm_ceo) && isProjectReject((p.last_action ?? "").trim());
@@ -502,6 +502,12 @@ export function paymentWaits(p: PayStepFlags) {
   const requested = paymentRequested(p);
   const open = requested && !ceo;
   return { requested, open, leader: open && !mgr, admin: open && !adm, ceo: open && mgr && adm };
+}
+
+/** 결재 중인 페이먼트가 지금 기다리는 단계(팀장 → 관리팀 → 대표). 결재 중이 아니면 null. 프로젝트의 projectStepNow 와 같은 뜻 */
+export function paymentStepNow(p: PayStepFlags): PayStep | null {
+  const w = paymentWaits(p);
+  return w.leader ? "leader" : w.admin ? "admin" : w.ceo ? "ceo" : null;
 }
 
 /** 팀장 결재를 기다리는데 결재할 지금 팀장이 없다(팀장이 내려갔거나 팀을 옮김). 관리팀 결재 대기에 「팀장 없음」으로 알린다. 프로젝트 stuckNoLeader 와 같은 뜻 */

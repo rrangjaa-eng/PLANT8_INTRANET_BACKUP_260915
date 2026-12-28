@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ICON } from "./NavLinks";
+import { AwaitingBadge } from "./Awaiting";
 
 type Item = { href: string; label: string; icon: keyof typeof ICON };
 
@@ -56,6 +57,7 @@ export function TabBar({ tabs, more }: { tabs: Item[]; more: Item[] }) {
           <Link key={i.href} href={i.href} className={!open && i.href === cur ? "on" : undefined} aria-current={i.href === cur ? "page" : undefined}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON[i.icon]} /></svg>
             <span>{i.label}</span>
+            {i.href === "/inbox" ? <AwaitingBadge /> : null}
           </Link>
         ))}
         {more.length > 0 && (

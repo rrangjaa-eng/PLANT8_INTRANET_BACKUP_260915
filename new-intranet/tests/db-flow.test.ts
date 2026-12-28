@@ -11,7 +11,7 @@ import type { Member } from "@/lib/roles";
 import { LINE_STATUS, lineEditable, requestTransition } from "@/lib/rules";
 import { requestAmounts } from "@/lib/payAmount";
 import { nextCode } from "@/lib/projectCode";
-import { childCounts, codePrefixFor, deleteProject, getProject, insertProject, issuedMax, lockOpenProject, maxCodeForYear, projectSeen, PROJECT_VER, reopenLeaderReview, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
+import { childCounts, codePrefixFor, deleteProject, getProject, insertProject, issuedMax, lockOpenProject, maxCodeForYear, projectSeen, PROJECT_VER, rejectProject, reopenLeaderReview, setProjectFlag, updateProject } from "@/lib/repo/projects";
 import { getLines, insertLine, lineSums } from "@/lib/repo/lines";
 import { editLineCells } from "./lineEdit";
 import { applyPaymentAction, PAYMENT_BODY, PAYMENT_VER, PAYEE_CHANGED, deletePayment, execSum, getPayment, LinesChanged, paymentAmount, paymentForLine, savePayment, savePaymentAmount } from "@/lib/repo/payments";
@@ -367,7 +367,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     await expect(tx((c) => lockOpenProject(proNum, c))).rejects.toThrow(/관리팀·대표 승인/);
     expect(await tx((c) => reopenLeaderReview(proNum, staff, "x", c))).toBe(false);
     await setProjectFlag(proNum, "ceo", admin, false, await proSeen());
-    expect(await resetProjectFlags(proNum, admin)).toBe(true);
+    expect(await rejectProject(proNum, "ceoCancel", admin, "정산 다시")).toBe(true);
     expect((await getProject(proNum))?.confirm_manager).toBe("N");
   });
 });
