@@ -10,7 +10,7 @@ import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso, kstTodayDot } from "@/lib/dates";
 import { isAdminTeam, isCeo, isMgmt, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, payoutPassed, payoutPassedText, projectLocked, toInt } from "@/lib/rules";
+import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, groupPickProblem, isOpenLine, isRejectAction, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, payoutPassed, payoutPassedText, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, payNotes, requestAmounts } from "@/lib/payAmount";
@@ -337,7 +337,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           {isCeo(me) && payoutPassed(existing) && <p className="muted noprint">{payoutPassedText(existing.due_date)}</p>}
           {log.length > 0 && (
             <ul className="log">
-              {log.map((l, i) => <li key={i}>{showStamp(l.created_at)} · {l.actor_name} · {ACTION[l.action] ?? l.action}{l.reason ? ` · 사유: ${l.reason}` : ""}</li>)}
+              {log.map((l, i) => <li key={i}>{showStamp(l.created_at)} · {l.actor_name} · {ACTION[l.action] ?? l.action}{l.reason ? (isRejectAction(l.action) ? ` · 사유: ${l.reason}` : ` · ${l.reason}`) : ""}</li>)}
             </ul>
           )}
         </div>

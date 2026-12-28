@@ -19,7 +19,7 @@ export function PickAll({ form, name, rows }: { form: string; name: string; rows
   useEffect(() => {
     count();
     const changed = (e: Event) => { if ((e.target as HTMLInputElement).name === name) count(); };
-    const later = () => setTimeout(count, 0); // reset 은 칸을 비우기 전에 알린다
+    const later = () => queueMicrotask(count); // reset 은 칸을 비우기 직전에 알린다: 비운 바로 뒤에 센다
     document.addEventListener("change", changed);
     document.addEventListener("reset", later);
     window.addEventListener(REFILLED, later);

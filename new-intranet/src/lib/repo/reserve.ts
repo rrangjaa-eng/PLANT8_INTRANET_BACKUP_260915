@@ -228,8 +228,10 @@ export type BillInput = { client_num: number; issue_date: string; total: number;
 /** 계산서 1장과 그 첫 PO별 리저브(들)를 한 번에 */
 export async function insertBill(me: Who, b: BillInput, reserves: ReserveInput[], alsoDo: (c: PoolConnection, billId: number, ids: number[]) => Promise<unknown>): Promise<number> {
   return write(async (c) => {
-    await checkClient(b.client_num, c);
+    // 잠그는 차례는 프로젝트(번호 순) → 클라이언트: 프로젝트 저장(holdClient)·15분 가져오기와 같은 차례라야 서로 기다리지 않는다
     if (b.moved_from) await checkProject(b.moved_from, c, "이관 원본 프로젝트");
+    for (const n of [...new Set(reserves.map((r) => r.from_pro_num ?? 0))].filter((n) => n > 0).sort((x, y) => x - y)) await checkProject(n, c, "발생 프로젝트");
+    await checkClient(b.client_num, c);
     const why = checkSplit(b.total, reserves.map((r) => r.amount));
     if (why) throw new FormError(why);
     const now = nowKst();
@@ -272,8 +274,8 @@ export async function updateBill(id: number, seen: string, b: BillInput, alsoDo:
   await write(async (c) => {
     await lockFresh(c, { table: "app_reserve_bill", key: "id", id, seen, keys: BILL_VER, gone: "이미 지운 계산서입니다.", cols: BILL_FRESH_COLS });
     const before = (await getBill(id, c))!;
-    if (b.client_num !== before.client_num) await checkClient(b.client_num, c);
     if (b.moved_from && b.moved_from !== before.moved.pro_num) await checkProject(b.moved_from, c, "이관 원본 프로젝트");
+    if (b.client_num !== before.client_num) await checkClient(b.client_num, c);
     const have = await rows<{ amount: number }>("SELECT amount FROM app_reserve WHERE bill_id = ? FOR UPDATE", [id], c);
     const why = checkSplit(b.total, have.map((x) => num(x.amount)));
     if (why) throw new FormError(why);
