@@ -10,7 +10,7 @@ import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptG
 import { goneText } from "./GoneOption";
 import { askOneMore } from "./oneMore";
 import { giveOnce } from "./OnceField";
-import { because, dropLeft, forgetLeft, hasLeft, leave, LeftOver, ownLeft, type Left, type Why } from "./leftOver";
+import { because, dropLeft, expireLeft, forgetLeft, hasLeft, leave, LeftOver, ownLeft, type Left, type Why } from "./leftOver";
 import { forgetValues } from "./sendOnce";
 import { readTab, whoNow, writeTab } from "./tabStore";
 import { clashNoteName, clashText, mergeMine, savedNow, takeName } from "@/lib/mergeMine";
@@ -19,7 +19,7 @@ import { sameField } from "@/lib/sameSaved";
 import { isStaleVersion, STALE_MSG } from "@/lib/staleVersion";
 import { newOnceToken } from "@/lib/onceToken";
 import { withoutFlash } from "@/lib/flashParams";
-import { baseAfter, findForm, identOf, oldTexts, ordOf, type FormMark } from "@/lib/keepForm";
+import { baseAfter, findForm, identOf, inTime, MAX_AGE, oldTexts, ordOf, type FormMark } from "@/lib/keepForm";
 
 /**
  * 모든 화면에 깔리는 보이지 않는 도우미.
@@ -49,7 +49,7 @@ type Field = [key: string, value: string, checked: boolean | null, orig?: string
  * 적어 두는 꼴의 판 번호. Rec·Field 나 부품이 맡기는 값(keepGroup 의 orig·mine·open)의 꼴을 바꾸면 하나 올린다.
  * 배포 전 화면이 적어 둔 것을 새 화면이 읽으면 꼴이 달라 되채우기 전체가 멈췄다(3차 검토 8). 판이 다르면 채우지 않고, 적던 글(Pack.texts)만 알린다(5차 검토 12).
  */
-const FMT = 6;
+const FMT = 7;
 /** 폼 하나에 적던 것 */
 type Rec = {
   path: string; fields: Field[];
@@ -64,6 +64,7 @@ type Rec = {
    * 첫 전송이 실패했으면 그 표는 저장과 함께 되돌아가 다시 쓸 수 있다(lib/once.ts).
    */
   once?: string;
+  /** 다른 화면에 두고 떠난 때(KEY_AWAY 에 둔 것만). 기한을 폼마다 센다 */ left?: number;
   /** 누른 저장 단추의 이름·값·글자: 하나 더 등록하겠다고 하면 같은 단추로 다시 보낸다 */ by?: [name: string, value: string, text: string];
 };
 /** 이 창에 보관하는 한 벌. fmt·at·path·who·texts 의 꼴은 판이 바뀌어도 그대로 둔다: 다른 판이 읽어 글이라도 알린다(lib/keepForm.oldTexts) */
@@ -79,7 +80,6 @@ const KEY = "p8keep";
 const KEY_LOGIN = "p8keep-login";
 /** 다른 화면으로 옮겨 두고 온 것(Pack.others). 그 화면으로 돌아오면 채운다 */
 const KEY_AWAY = "p8keep-away";
-const MAX_AGE = 2 * 60 * 60 * 1000;
 
 const load = (k: string) => readTab(k) as Pack | null;
 /** 그대로 채워도 되는 것인가: 판이 같고 두 시간이 지나지 않았다 */
@@ -468,17 +468,23 @@ function leaveOf(rec: Rec, why: "form" | "away") {
   const slot = slotOf(rec), texts = textsOf(rec);
   if (why === "form" || !texts.length) return leave(slot, because("form", texts));
   leave(slot, because("away", texts.map((t) => (rec.title ? `[${rec.title}] ${t}` : t))).map((x) => ({ ...x, slot })));
+  const now = Date.now();
+  const others = [...awayOf(rec.who).filter((r) => slotOf(r) !== slot), { ...rec, left: now }];
+  store(KEY_AWAY, { fmt: FMT, at: now, path: rec.path, who: rec.who, texts: [], main: null, others });
+}
+/** 이 사람이 다른 화면에 두고 온 것 가운데 아직 채워도 되는 것 */
+function awayOf(who?: string): Rec[] {
   const p = load(KEY_AWAY);
-  const before = p && !stale(p) && p.who === rec.who ? p.others.filter((r) => slotOf(r) !== slot) : [];
-  store(KEY_AWAY, { fmt: FMT, at: Date.now(), path: rec.path, who: rec.who, texts: [], main: null, others: [...before, rec] });
+  return p && !stale(p) && p.who === who ? inTime(p.others, Date.now()) : [];
 }
 /** 적던 화면이 아닌가. 업체·리저브처럼 고치는 대상이나 새 양식을 주소 조건(edit=번호·new=1)으로 여는 화면은 경로가 같아도 다른 화면일 수 있다 */
 const elsewhere = (r: Rec) => r.path !== location.pathname || (r.query !== undefined && r.query !== withoutFlash(location.search.slice(1)) && !formOf(r));
 /** 두고 왔던 폼이 있는 화면으로 돌아왔다: 채울 것을 꺼내고 그 안내를 지운다. 안내를 닫았거나 다른 사람이 적던 것, 오래된 것은 버린다 */
 function takeAway(who: string): Rec[] {
   const p = load(KEY_AWAY);
+  const all = awayOf(who).filter((r) => hasLeft(slotOf(r)));
+  expireLeft(all.map(slotOf)); // 기한이 지난 것은 「다시 열면 채웁니다」라고 하지 않는다
   if (!p) return [];
-  const all = stale(p) || p.who !== who ? [] : p.others.filter((r) => hasLeft(slotOf(r)));
   const here = all.filter((r) => r.path === location.pathname && formOf(r));
   const rest = all.filter((r) => !here.includes(r));
   store(KEY_AWAY, rest.length ? { ...p, others: rest } : null);

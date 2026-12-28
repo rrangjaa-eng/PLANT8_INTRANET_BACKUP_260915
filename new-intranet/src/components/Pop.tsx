@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { groupPickProblem } from "@/lib/rules";
 import { AWAITING_CHANGED } from "./Awaiting";
 import { listen } from "./formDom";
-import { clearLeft, leave, leftNow } from "./leftOver";
+import { clearLeft, leaveFromPop, leftNow } from "./leftOver";
 import { Toast } from "./Toast";
 
 /**
@@ -183,7 +183,7 @@ export function PopBridge() {
     const onBack = (e: Event) => {
       const b = JSON.parse((e as CustomEvent<string>).detail) as Back;
       setNote(b.error ? { tone: "error", text: b.error } : { tone: "msg", text: b.msg });
-      leave({}, b.left);
+      leaveFromPop(b.left);
       onClosed(e);
     };
     const onHide = () => { if (POP.test(window.name)) tellOpener(POP_CLOSED); };

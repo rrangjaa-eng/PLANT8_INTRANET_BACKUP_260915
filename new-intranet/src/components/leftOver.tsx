@@ -19,6 +19,7 @@ const WHY = {
   option: "고른 것이 그사이 목록에서 빠졌습니다.",
   old: "화면이 새 버전으로 바뀌었거나 적은 지 두 시간이 지나 다시 채우지 않았습니다.",
   away: "다른 화면에서 적던 것이라 여기에는 넣지 않았습니다. 두 시간 안에 그 화면을 다시 열면 채웁니다.",
+  pop: "팝업에서 적던 것이라 여기에는 넣지 않았습니다.",
 };
 /** 다시 채우지 못한 까닭. 까닭마다 글이 하나다 */
 export type Why = keyof typeof WHY;
@@ -84,6 +85,12 @@ export function ownLeft(who: string) {
     /* 읽을 수 없는 것은 버린다 */
   }
 }
+/** 다시 채울 것(slots)에 없는 폼의 글은 기한이 지난 것으로 바꿔 적는다 */
+export function expireLeft(slots: string[]) {
+  for (const [by, items] of [...left]) leave(by, items.map((x) => (x.slot && !slots.includes(x.slot) ? { why: "old", text: x.text } : x)));
+}
+/** 닫힌 팝업이 넘긴 글(left). 채울 것은 팝업과 함께 사라졌으므로 「다시 열면 채웁니다」라고 약속하지 않는다 */
+export const leaveFromPop = (left: readonly Left[]) => leave({}, left.map((x) => (x.why === "away" ? { why: "pop", text: x.text } : x)));
 /** 지금 남아 있는 것 (팝업이 닫히며 원래 창에 넘긴다) */
 export const leftNow = () => list;
 
