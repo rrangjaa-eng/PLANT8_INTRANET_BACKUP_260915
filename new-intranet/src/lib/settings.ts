@@ -93,6 +93,7 @@ export async function saveSettings(
   const changed: string[] = [];
   // 여러 칸을 한 번에 저장한다: 중간에 실패하면 하나도 바뀌지 않는다
   await tx(async (c) => {
+    changed.length = 0; // 교착으로 tx 가 다시 하면 처음부터 다시 센다
     const raw = await readRaw(c);
     const cur = parseSettings(raw);
     if (seen) checkSeen(seen.ver, sectionSnap(cur, seen.keys), seen.keys);
