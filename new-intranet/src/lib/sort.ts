@@ -52,6 +52,16 @@ export const likeOf = (v: string) => `%${v.trim().replace(/[\\%_]/g, "\\$&")}%`;
 export const looseSql = (col: string) => `REPLACE(COALESCE(${col}, ''), ' ', '') LIKE ?`;
 export const looseOf = (v: string) => `%${v.replace(/\s+/g, "").replace(/[\\%_]/g, "\\$&")}%`;
 
+/** 조건 한 토막: SQL 과 그 자리의 값 */
+export type Cond = { sql: string; params: unknown[] };
+/** 띄어쓰기를 무시하고 찾는 조건 한 토막 (looseSql 과 looseOf 의 짝) */
+export const looseIs = (col: string, v: string): Cond => ({ sql: looseSql(col), params: [looseOf(v)] });
+/** 하나라도 맞으면 (목록마다 「찾는 말」 any 조건). null 은 찾지 않는 칸 */
+export function anyOf(list: (Cond | null)[]): Cond {
+  const on = list.filter((c): c is Cond => !!c);
+  return on.length ? { sql: `(${on.map((c) => c.sql).join(" OR ")})`, params: on.flatMap((c) => c.params) } : { sql: "1=0", params: [] };
+}
+
 /** 시작일·종료일을 거꾸로 넣었으면 바꿔서 돌려준다 (한 건도 안 나오는 대신 그 기간을 찾는다) */
 export function orderRange<T>(from: T | null, to: T | null, cmp: (a: T, b: T) => number): [T | null, T | null] {
   return from && to && cmp(from, to) > 0 ? [to, from] : [from, to];

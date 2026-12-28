@@ -14,6 +14,7 @@ import { payByLine, paymentsForProject, visiblePaymentNums } from "@/lib/repo/pa
 import { listPartners, pickableCates } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
+import { LastEdit } from "@/components/LastEdit";
 import { CarryNote } from "@/components/CarryNote";
 import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
 import { LineCates, LineCells } from "@/components/LineCells";
@@ -94,6 +95,7 @@ export default async function LinesPage(props: {
       <Flash q={q} />
       <SyncDropNote refs={[{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트" }, ...lines.map((l) => ({ tbl: "QUOTATION_LINE", pk: l.num, what: `견적 항목 [${lineTitle(l)}]` }))]} />
       <CarryNote p={p} />
+      <LastEdit of="lines" num={p.pro_num} />
       <p className="note">
         {locked
           ? `*관리팀·대표 승인이 끝난 프로젝트라 항목을 더하거나 고칠 수 없습니다. 이미 등록된 항목의 페이먼트는 올릴 수 있습니다. 업체명은 관리팀·대표만 고칠 수 있습니다(페이먼트를 올리기 전인 항목).${adjustOnly ? " 관리팀은 「조정 항목 추가」로 바로잡을 수 있습니다(지급 없음, 비고에 사유)." : ""}`

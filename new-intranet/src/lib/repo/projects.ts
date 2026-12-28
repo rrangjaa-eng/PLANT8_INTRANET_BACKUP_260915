@@ -11,7 +11,7 @@ import { cmpYmd, parseYmd, dotOf, isoOf } from "../dates";
 import { cardEventOf } from "../cardKinds";
 import { FormError } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
-import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
+import { anyOf, likeOf, looseIs, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 import { invoiceRecord, invoiceTotalSql, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
@@ -66,6 +66,8 @@ export type ProjectFilter = {
   noLeader?: boolean;
   start_date?: string;
   end_date?: string;
+  /** 찾는 말 하나로: 행사명(앞의 [번호] 포함)·클라이언트 가운데 하나라도 맞는 건 (전체 찾기 /search) */
+  any?: string;
 };
 
 /** 옛 get_projectlist의 검색 조건 + 경영관리 아닌 사람의 조회 범위 */
@@ -81,16 +83,21 @@ function where(f: ProjectFilter, m: Member, alias = "") {
     if (x) (w.push(x.sql), p.push(...x.params));
   // 클라이언트: 프로젝트에 적힌 이름·코드, 그리고 「클라이언트 등록」의 지금 이름으로도 찾는다.
   // 프로젝트에는 등록 당시 이름이 남아 있어(snowflake / 스노우플레이크) 이름만 보면 같은 클라이언트의 절반이 빠졌다.
-  if (f.client) {
-    const c = looseOf(f.client);
-    w.push(`(${looseSql(`${a}client_kor`)} OR ${looseSql(`${a}client`)} OR ${a}client IN (SELECT fc.partner_id FROM fone_client fc WHERE ${looseSql("fc.partner_name")}))`);
-    p.push(c, c, c);
-  }
+  const clientIs = (v: string) => ({
+    sql: `(${looseSql(`${a}client_kor`)} OR ${looseSql(`${a}client`)} OR ${a}client IN (SELECT fc.partner_id FROM fone_client fc WHERE ${looseSql("fc.partner_name")}))`,
+    params: [looseOf(v), looseOf(v), looseOf(v)],
+  });
+  const nameIs = (v: string) => looseIs(`${a}project_name`, v);
+  for (const x of [f.client ? clientIs(f.client) : null, f.any ? anyOf([nameIs(f.any), clientIs(f.any)]) : null])
+    if (x) (w.push(x.sql), p.push(...x.params));
   if (f.writer) {
     const x = idIsSql(`${a}writeid`, f.writer);
     (w.push(x.sql), p.push(...x.params));
   }
-  if (f.search) (w.push(looseSql(`${a}project_name`)), p.push(looseOf(f.search)));
+  if (f.search) {
+    const x = nameIs(f.search);
+    (w.push(x.sql), p.push(...x.params));
+  }
   // PO번호도 일부만 적어도 찾는다 ("22481695" 로 "KA-22481695" 를 찾는다)
   if (f.po_number) (w.push(`${a}po_number LIKE ?`), p.push(likeOf(f.po_number)));
   // 계산서 합계는 줄 금액의 합 (invoices.invoiceTotalSql — 화면에 보이는 숫자와 같은 규칙)

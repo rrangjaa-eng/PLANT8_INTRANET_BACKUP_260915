@@ -1002,3 +1002,8 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .date-in > input[type=date]:disabled + .date-show { color: #555; }
 @media print { .date-in > .date-show.empty { display: none; } }
 @media (max-width: 760px) { .date-in > .date-show { font-size: 16px; left: 10px; } }
+
+/* 전체 찾기 칸(SearchBox): 위 띠와 찾기 화면이 같이 쓴다 */
+.search-box { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.search-box input[type=search] { flex: 0 1 260px; min-width: 0; }
+.search-box .btn { flex: none; }
