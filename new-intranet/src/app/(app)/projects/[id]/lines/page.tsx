@@ -10,7 +10,7 @@ import { LINE_SORT, LINE_VER, lineTitle, listLines, usedCategories } from "@/lib
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
-import { payByLine, paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
+import { madeBy, payByLine, paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
 import { listPartners, pickableCates } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
@@ -53,6 +53,8 @@ export default async function LinesPage(props: {
   const payOf = payByLine(payments);
   const payFor = (l: { num: number }) => payOf.get(l.num) ?? null;
   const canOpenPay = visiblePaymentNums(me, payments);
+  /** 내가 열 수 없는 페이먼트를 올린 사람: 누구에게 물어볼지 알게 */
+  const madeByOf = new Map(await Promise.all(payments.filter((x) => !canOpenPay.has(x.num)).map(async (x) => [x.num, await madeBy(x)] as const)));
   // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
   const cardNums = await cardNumsForProject(p.pro_num);
   const cardDel = isMgmt(me) && !projectLocked(p);
@@ -195,7 +197,7 @@ export default async function LinesPage(props: {
                       ) : card ? (
                         <Link className="btn small primary pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link>
                       ) : payNum && !canOpenPay.has(payNum) ? (
-                        <span className="btn small primary pay" title={`페이먼트 P.NO ${payNum} (다른 사람이 올린 것)`}>{st}</span>
+                        <><span className="btn small primary pay">{st}</span><span className="sub">{madeByOf.get(payNum)}</span></>
                       ) : payNum ? (
                         <PopLink kind="pay" className="btn small primary pay" href={`/payments/request?num=${payNum}`} title={`페이먼트 P.NO ${payNum}`}>{st}</PopLink>
                       ) : free ? (

@@ -50,6 +50,7 @@ const PAGES: Record<string, Level> = {
 
 /** 내려받기 등 화면 밖 주소(route.ts)의 동작(GET·POST …)도 화면과 같이 스스로 막아야 한다 */
 const ROUTES: Record<string, Level> = {
+  "inbox/count GET": "User",
   "settings/sync/after-cutover/csv GET": "AdminTeam",
   "site-notes GET": "User(401)",
   "manual GET": "User(307)",
@@ -76,6 +77,7 @@ const ACTIONS: Record<string, Level> = {
   "payments/actions removePayment": "User",
   "payments/actions notePaymentPrint": "User", // 인쇄 열람 기록(볼 수 있는 페이먼트만)
   "payments/actions savePayDue": "AdminTeam(안에서)", // 지급예정일은 관리팀만
+  "payments/actions savePayDues": "AdminTeam(안에서)", // 여러 건 한 번에도 관리팀만
   "profile/actions saveProfile": "AdminTeam",
   "projects/actions saveProject": "User",
   "projects/actions projectApprove": "User",

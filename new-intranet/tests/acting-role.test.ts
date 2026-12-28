@@ -146,7 +146,7 @@ describe("프로젝트 승인요청은 지금 담당 팀의 팀장을 본다", (
     const me = await who(ME);
     const seen = (await projectSeen([(await getProject(pro))!])).get(pro) ?? "";
     await exec("UPDATE fone_member SET neo_manager = '' WHERE neo_id = ?", [LEAD]);
-    await expect(as(me, () => setProjectFlag(pro, "manager", me, false, seen))).rejects.toThrow(/팀장/);
+    await expect(as(me, () => setProjectFlag(pro, "manager", me, seen))).rejects.toThrow(/팀장/);
     expect((await getProject(pro))!.confirm_manager).not.toBe("Y");
   });
 });

@@ -1,37 +1,52 @@
-import { isAdminTeam, type Member } from "@/lib/roles";
-import { paymentActions, paymentStuckNoLeader, projectActions, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
+import { isAdminTeam, nameKey, type Member } from "@/lib/roles";
+import { isRejectAction, paymentActions, paymentStuckNoLeader, projectActions, projectReturned, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
+import type { Sort } from "@/lib/sort";
 import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
-import { listPayments, type PaymentRow } from "@/lib/repo/payments";
-import { listProjects, projectSeen, type ProjectRow } from "@/lib/repo/projects";
+import { dueChanges } from "@/lib/repo/paymentSigns";
+import { listPayments, PAYMENT_SORT, QUEUE_ORDER, type PaymentRow } from "@/lib/repo/payments";
+import { listProjects, PROJECT_QUEUE_ORDER, PROJECT_SORT, projectSeen, type ProjectRow } from "@/lib/repo/projects";
+
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** 한 단계에서 한 번에 보여 주는 건수. 넘으면 목록 화면으로 안내한다 */
 export const MAX = 100;
 
-/** 결재 대기에 보일 프로젝트 승인 단추와 이름 (승인요청·대표 승인 취소는 대기함에 두지 않는다) */
-const PRO_LABEL = { leader: "팀장 승인", admin: "관리팀 승인", ceo: "대표 승인" } as const satisfies Partial<Record<ProjectAction, string>>;
-const PRO_ORDER = ["leader", "admin", "ceo"] as const;
+/** 결재 대기에 보일 프로젝트 단추: 승인과 그 단계의 반려 (승인요청·대표 승인 취소는 대기함에 두지 않는다) */
+const PRO_SHOW: readonly ProjectAction[] = ["leader", "leaderReject", "admin", "adminReject", "ceo", "ceoReject"];
+
+/** 표 두 개가 주소의 sort 하나를 같이 쓰므로 프로젝트 표의 칸 이름에는 앞에 pro- 를 붙인다 */
+export const PRO_KEY = "pro-";
+export const INBOX_SORT: Record<string, unknown> = { ...PAYMENT_SORT, ...Object.fromEntries(Object.keys(PROJECT_SORT).map((k) => [PRO_KEY + k, 1])) };
 
 export type PayItem = { p: PaymentRow; show: readonly PaymentAction[] };
 /** seen: 승인 단추가 보낼 「본 내용」 지문(repo/projects.projectSeen) */
-export type ProItem = { p: ProjectRow; action: ProjectAction; label: string; seen: string };
+export type ProItem = { p: ProjectRow; acts: ProjectAction[]; seen: string };
 
 /**
  * 결재 대기에 보일 것을 모은다. 누가 무엇을 결재할 수 있는지는 목록 화면과 같은 규칙(rules.ts paymentActions·projectActions)으로 정한다.
  * 여기서 새로 정하는 권한은 없다.
  */
-export async function loadInbox(me: Member) {
+export async function loadInbox(me: Member, sort?: Sort) {
   const adminTeam = isAdminTeam(me);
   const none = { list: [] as ProjectRow[], total: 0 };
+  const proSort = sort?.key.startsWith(PRO_KEY) ? { ...sort, key: sort.key.slice(PRO_KEY.length) } : undefined;
 
-  const [payList, proList, returned, leaders, stuckPayList, stuckList] = await Promise.all([
+  const [payList, proList, returned, returnedPros, inFlight, proByTeam, proByCeo, leaders, stuckPayList, stuckList] = await Promise.all([
     // 어느 단계든 지금 내가 승인할 수 있는 페이먼트 (한 건은 한 번만, 건수도 SQL 한 번)
-    listPayments({ awaitsMe: true, gyear: "all" }, me, 0, MAX),
+    // 순서는 팀장 승인이 끝난 것, 그 안에서 오래 기다린 것부터: 100건이 넘어도 오래된 건이 빠지지 않는다
+    listPayments({ awaitsMe: true, gyear: "all" }, me, 0, MAX, proSort ? undefined : sort, QUEUE_ORDER),
     // 프로젝트도 같은 방식: 어느 단계든 지금 내 차례인 것 (rules.projectWaits)
-    listProjects({ awaitsMe: true, gyear: "all" }, me, 0, MAX),
+    listProjects({ awaitsMe: true, gyear: "all" }, me, 0, MAX, proSort, PROJECT_QUEUE_ORDER),
     // 반려되어 돌아온 내 지급요청: 고쳐서 다시 올려야 하는 것
     listPayments({ confirm: "R", writer: me.neo_id }, me, 0, MAX),
+    listProjects({ confirm: "R", writer: me.neo_id, gyear: "all" }, me, 0, MAX),
+    // 내가 올려 결재 중인 페이먼트: 지금 누구 차례인지 보고, 필요하면 요청을 취소한다
+    listPayments({ confirm: "O", writer: me.neo_id, gyear: "all" }, me, 0, MAX, undefined, QUEUE_ORDER),
+    // 내가 올려 결재 중인 프로젝트. 목록의 「승인 구분」 두 가지(팀장·관리팀 대기, 대표 대기)는 겹치지 않고 합하면 결재 중 전부다
+    listProjects({ confirm: "A", writer: me.neo_id, gyear: "all" }, me, 0, MAX, undefined, PROJECT_QUEUE_ORDER),
+    listProjects({ confirm: "Y", writer: me.neo_id, gyear: "all" }, me, 0, MAX, undefined, PROJECT_QUEUE_ORDER),
     leaderMap(),
     // 관리팀에게만: 결재할 지금 팀장이 없어 팀장 결재에서 멈춘 페이먼트(팀장이 내려갔거나 팀을 옮김). 프로젝트의 「팀장 없음」과 같다
     adminTeam ? listPayments({ noLeader: true, gyear: "all" }, me, 0, MAX) : Promise.resolve({ list: [] as PaymentRow[], total: 0 }),
@@ -40,19 +55,22 @@ export async function loadInbox(me: Member) {
   ]);
   const stuckPays = stuckPayList.list.filter(paymentStuckNoLeader);
   // 한 건의 단추는 그 건에서 내가 할 수 있는 결재 전부(rules.ts paymentActions). 두 단계에 함께 걸린 건(관리팀 팀장이 쓴 건 등)도 단추가 모두 붙는다
-  const pays: PayItem[] = payList.list.map((p) => ({ p, show: paymentActions(me, p).filter((a) => a !== "delete") }));
-  const payMore = payList.total > payList.list.length;
-  // 프로젝트는 한 번에 한 단계만 기다리므로 단추도 하나 (projectActions 가 고른 것)
+  const pays: PayItem[] = payList.list.map((p) => ({ p, show: paymentActions(me, p).filter((a) => a.endsWith("Approve") || isRejectAction(a)) }));
+  // 프로젝트는 한 번에 한 단계만 기다리므로 단추도 그 단계의 승인·반려 한 벌 (projectActions 가 고른 것)
   const pros: ProItem[] = [];
   for (const p of proList.list) {
     const can = projectActions(me, p, leaderOf(leaders, p.subteam), Number(p.writer_gone) === 1);
-    const action = PRO_ORDER.find((a) => can.includes(a));
-    if (action) pros.push({ p, action, label: PRO_LABEL[action], seen: "" });
+    const acts = can.filter((a) => PRO_SHOW.includes(a));
+    if (acts.length) pros.push({ p, acts, seen: "" });
   }
-  const proMore = proList.total > proList.list.length;
   const seen = await projectSeen(pros.map((x) => x.p));
   for (const x of pros) x.seen = seen.get(x.p.pro_num) ?? "";
   const stuck = stuckList.list.filter((p) => stuckNoLeader(p, leaderOf(leaders, p.subteam)));
+  /** 아이디 → 이름: 지금 직원과, 삭제된 등록자(기록에 남은 이름, 불편-30) */
+  const wrote = [...pros.map((x) => x.p), ...stuck].map((p) => p.writeid ?? "").filter((id) => id.trim());
+  const people = await personNames(wrote);
+  const writerName = new Map([...people.values()].map((p) => [p.neo_id, p.name]));
+  for (const id of wrote) writerName.set(id, people.get(nameKey(id))!.name);
   // 100건(MAX)이 넘으면 화면엔 100건까지만 그리고, 건수는 SQL 건수 그대로 보인다 (예전엔 넘칠 때 전부 다시 읽어 셌다)
   const payCount = payList.total;
   const proCount = proList.total;
@@ -60,18 +78,27 @@ export async function loadInbox(me: Member) {
     adminTeam,
     pays,
     pros,
-    stuck,
-    stuckPays,
+    // 건수(total)는 SQL 건수 그대로: 100건이 넘어도 줄지 않는다
+    stuck: { list: stuck, total: stuckList.total },
+    stuckPays: { list: stuckPays, total: stuckPayList.total },
     returned,
-    payMore,
-    proMore,
+    returnedPros: { list: returnedPros.list.filter(projectReturned), total: returnedPros.total },
+    inFlight,
+    // 두 묶음을 다시 오래 기다린 차례(PROJECT_QUEUE_ORDER)로. 요청한 때를 모르는 옛 건이 맨 앞
+    inFlightPros: {
+      list: [...proByTeam.list, ...proByCeo.list].sort((a, b) => cmp(a.requested_at ?? "", b.requested_at ?? "") || a.pro_num - b.pro_num).slice(0, MAX),
+      total: proByTeam.total + proByCeo.total,
+    },
+    leaders,
+    dueMoved: await dueChanges(inFlight.list),
+    /** 결재할 페이먼트의 금액 합계 (화면에 보이는 100건이 아니라 전부) */
+    paySum: payList.sum,
     payCount,
     proCount,
     why: await dateReasons(pays.map((x) => x.p.num)),
     // 입금 계좌가 업체 등록 계좌와 다른 건
     accDiff: await accountMismatch(pays.map((x) => x.p)),
-    /** 아이디(nameKey) → 등록자 이름 */
-    people: await personNames([...pros.map((x) => x.p), ...stuck].map((p) => p.writeid)),
+    writerName,
   };
 }
 export type Inbox = Awaited<ReturnType<typeof loadInbox>>;

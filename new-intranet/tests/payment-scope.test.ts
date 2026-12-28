@@ -4,12 +4,12 @@ import { dbUp } from "./dbUp";
 
 // 다른 DB 테스트와 같이 로컬 접속 정보를 읽는다 (없으면 접속이 거부되어 실패했다)
 import { exec, one, pool, rows, tx } from "@/lib/db";
-import { ACTOR_CHANGED, audit } from "@/lib/audit";
+import { ACTOR_CHANGED } from "@/lib/audit";
 import { listCardUses } from "@/lib/repo/cards";
 import { isMgmt, roleOf, sameId, type Member } from "@/lib/roles";
 import { applyPaymentAction, canSeePayment, deletePayment, getPayment, listPayments, PAYMENT_BODY, PAYMENT_VER, saveDueChecked, savePayment, visiblePaymentNums } from "@/lib/repo/payments";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
-import { getProject, projectSeen, resetProjectFlags, setProjectFlag } from "@/lib/repo/projects";
+import { getProject, projectSeen, rejectProject, setProjectFlag } from "@/lib/repo/projects";
 import { renameSubteam } from "@/lib/repo/members";
 import { paymentActions } from "@/lib/rules";
 import { verOf } from "@/lib/ver";
@@ -22,8 +22,8 @@ const m = (o: Partial<Member>): Member => ({
 afterAll(async () => { await pool().end(); });
 
 describe("페이먼트 열람 범위 (규칙)", () => {
-  // 승인요청이 올라와 팀장 결재를 기다리는 건. 프로젝트 담당 팀은 기획1팀, 지금 팀장은 bear
-  const pay = { pay_wirteid: "kim", REQ_MANAGER_ID: "bear", PAY_STATUS: "Y", REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", leader_now: "bear", see_team: "기획1팀", pro_team: "기획1팀" };
+  // 승인요청이 올라와 팀장 결재를 기다리는 건. 전사 공통 프로젝트이고 담당 팀은 기획1팀, 지금 팀장은 bear
+  const pay = { pay_wirteid: "kim", REQ_MANAGER_ID: "bear", PAY_STATUS: "Y", REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", leader_now: "bear", see_team: "기획1팀", pro_team: "기획1팀", pro_common: "common", due_date: null, last_action: null };
   it("경영관리는 전부", () => expect(canSeePayment(m({ neo_team: "경영관리", neo_subteam: "관리팀", neo_id: "x" }), { ...pay, pro_team: "기획2팀" })).toBe(true));
   it("일반 직원은 자기가 올린 것만, 다른 팀으로 옮겨도 자기 것은 보인다", () => {
     expect(canSeePayment(m({ neo_id: "kim" }), pay)).toBe(true);
@@ -40,6 +40,12 @@ describe("페이먼트 열람 범위 (규칙)", () => {
     expect(canSeePayment(boss2, common)).toBe(true);
     expect(canSeePayment(boss1, common)).toBe(true);
     expect(canSeePayment(m({ neo_id: "bear", neo_manager: "기획2팀", neo_subteam: "기획2팀" }), pay)).toBe(true);
+    // 공통이 풀려 결재한 팀이 프로젝트를 볼 수 없으면 페이먼트도 열리지 않는다(목록·화면과 같게). 담당 팀장과 등록자는 그대로 본다
+    const closed = { ...common, pro_common: "team" };
+    expect(canSeePayment(boss2, closed)).toBe(false);
+    expect(canSeePayment(boss1, closed)).toBe(true);
+    expect(canSeePayment(m({ neo_id: "kim", neo_subteam: "기획2팀" }), closed)).toBe(true);
+    expect([...visiblePaymentNums(boss2, [{ ...common, num: 1 }, { ...closed, num: 2 }])]).toEqual([1]);
   });
   // 결재 칸(REQ_MANAGER_ID)에 내 이름이 남아 있어도 권한이 아니다. 지금 팀장(leader_now)만 결재·열람한다
   it("예전 팀장: 팀장 결재 칸에 이름이 남아 있어도 보이지 않는다", () => {
@@ -422,8 +428,8 @@ describe("결재한 팀·저장하는 순간의 자격·변경 기록 묶음 (20
   const who = async (k: Who) => (await one<Member>("SELECT * FROM fone_member WHERE neo_id = ?", [IDS[k]]))!;
   const clean = async () => {
     for (const { pro_num: n } of await rows<{ pro_num: number }>("SELECT pro_num FROM fone_project WHERE project_name = '__t결재'")) {
-      for (const t of ["app_payment_team", "app_payment_due", "app_payment_line"]) await exec(`DELETE FROM ${t} WHERE pay_num IN (SELECT num FROM QUOTATION_PAYMENT WHERE pro_num = ?)`, [n]);
-      if (pay) for (const t of ["app_payment_team", "app_payment_due", "app_payment_line"]) await exec(`DELETE FROM ${t} WHERE pay_num = ?`, [pay]);
+      for (const t of ["app_payment_team", "app_payment_due", "app_payment_reject", "app_payment_line"]) await exec(`DELETE FROM ${t} WHERE pay_num IN (SELECT num FROM QUOTATION_PAYMENT WHERE pro_num = ?)`, [n]);
+      if (pay) for (const t of ["app_payment_team", "app_payment_due", "app_payment_reject", "app_payment_line"]) await exec(`DELETE FROM ${t} WHERE pay_num = ?`, [pay]);
       for (const t of ["app_approval_log", "app_audit_log", "QUOTATION_PAYMENT", "QUOTATION_LINE", "fone_project"]) await exec(`DELETE FROM ${t} WHERE pro_num = ?`, [n]);
     }
     await exec("DELETE FROM app_audit_log WHERE actor_id IN (?)", [Object.values(IDS)]);
@@ -461,6 +467,7 @@ describe("결재한 팀·저장하는 순간의 자격·변경 기록 묶음 (20
       payments: await of("SELECT * FROM QUOTATION_PAYMENT WHERE pro_num = ? ORDER BY num", pro),
       team: await of("SELECT * FROM app_payment_team WHERE pay_num = ?", pay),
       due: await of("SELECT * FROM app_payment_due WHERE pay_num = ?", pay),
+      rejected: await of("SELECT * FROM app_payment_reject WHERE pay_num = ?", pay),
       bound: await of("SELECT * FROM app_payment_line WHERE pay_num = ?", pay),
       approvals: await of("SELECT action, actor_id FROM app_approval_log WHERE pro_num = ? ORDER BY id", pro),
       audits: await of("SELECT action, actor_id, detail FROM app_audit_log WHERE pro_num = ? ORDER BY id", pro),
@@ -477,7 +484,6 @@ describe("결재한 팀·저장하는 순간의 자격·변경 기록 묶음 (20
         return savePayment({
           existing, proNum: pro, lineNums: [line], writer: me, leaderId: null, actor: me, payeeCompany: CO, ver,
           input: { pay_money: "1,000", tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: "고침" },
-          alsoDo: (c, r) => audit(me, { kind: "payment", action: "수정", num: r.after.num, pro, title: "시험", before: r.before, after: r.after }, c),
         });
       },
       done: async () => (await getPayment(pay))?.remark, want: "고침",
@@ -502,13 +508,13 @@ describe("결재한 팀·저장하는 순간의 자격·변경 기록 묶음 (20
       name: "프로젝트 승인(setProjectFlag)", by: "admin",
       ready: () => exec("UPDATE fone_project SET confirm_manager = 'Y', confirm_kuckjang = 'Y' WHERE pro_num = ?", [pro]),
       seen: async () => (await projectSeen([(await getProject(pro))!])).get(pro) ?? "",
-      run: (me, seen) => setProjectFlag(pro, "admin", me, false, seen),
+      run: (me, seen) => setProjectFlag(pro, "admin", me, seen),
       done: async () => (await getProject(pro))?.confirm_admin, want: "Y",
     },
     {
-      name: "대표 승인 취소(resetProjectFlags)", by: "ceo",
+      name: "대표 승인 취소(rejectProject)", by: "ceo",
       ready: () => exec("UPDATE fone_project SET confirm_manager = 'Y', confirm_kuckjang = 'Y', confirm_admin = 'Y', confirm_ceo = 'Y' WHERE pro_num = ?", [pro]),
-      seen: async () => "", run: (me) => resetProjectFlags(pro, me),
+      seen: async () => "", run: (me) => rejectProject(pro, "ceoCancel", me, "시험"),
       done: async () => (await getProject(pro))?.confirm_ceo, want: "N",
     },
   ];

@@ -221,6 +221,19 @@ async function checkProject(proNum: number, c: Db, label: string) {
   if (!(await cutoverDone(c)) && (await originOf("fone_project", proNum, c)) === "native") throw new FormError(PROJECT_NATIVE_WAIT);
 }
 
+type Ref = [proNum: number | null | undefined, label: string];
+/**
+ * 새로 적을 프로젝트(번호 순) → 클라이언트를 잠그고 고를 수 있는지 본다. 장부를 적는 다섯 함수가 모두 계산서·PO별 리저브 행을 잠그기 전에 부른다:
+ * 프로젝트 지우기(projects.childCounts)·클라이언트 지우기·15분 가져오기는 프로젝트·클라이언트부터 잠그고 장부를 보므로, 거꾸로 잠그면 서로 기다린다.
+ * 이미 적혀 있던 것을 그대로 두는 저장은 부르는 쪽이 뺀다(지워진 프로젝트를 가리키는 옛 기록도 고칠 수 있게).
+ */
+async function lockRefs(c: Db, projects: Ref[], clientNum?: number) {
+  const byNum = new Map<number, string>();
+  for (const [n, label] of projects) if (n && !byNum.has(n)) byNum.set(n, label);
+  for (const [n, label] of [...byNum].sort(([x], [y]) => x - y)) await checkProject(n, c, label);
+  if (clientNum !== undefined) await checkClient(clientNum, c);
+}
+
 export type ReserveInput = { po_no: string; amount: number; from_pro_num: number | null; memo: string };
 /** moved_from: 기존 수기 입력분이 있는 예전 리저브 프로젝트의 계산서 줄을 이관한 것이면 그 프로젝트 */
 export type BillInput = { client_num: number; issue_date: string; total: number; memo: string; moved_from: number | null };
@@ -228,8 +241,7 @@ export type BillInput = { client_num: number; issue_date: string; total: number;
 /** 계산서 1장과 그 첫 PO별 리저브(들)를 한 번에 */
 export async function insertBill(me: Who, b: BillInput, reserves: ReserveInput[], alsoDo: (c: PoolConnection, billId: number, ids: number[]) => Promise<unknown>): Promise<number> {
   return write(async (c) => {
-    await checkClient(b.client_num, c);
-    if (b.moved_from) await checkProject(b.moved_from, c, "이관 원본 프로젝트");
+    await lockRefs(c, [[b.moved_from, "이관 원본 프로젝트"], ...reserves.map((r): Ref => [r.from_pro_num, "발생 프로젝트"])], b.client_num);
     const why = checkSplit(b.total, reserves.map((r) => r.amount));
     if (why) throw new FormError(why);
     const now = nowKst();
@@ -245,7 +257,6 @@ export async function insertBill(me: Who, b: BillInput, reserves: ReserveInput[]
 }
 
 async function addReserveIn(c: PoolConnection, me: Who, billId: number, r: ReserveInput, now: string): Promise<number> {
-  if (r.from_pro_num) await checkProject(r.from_pro_num, c, "발생 프로젝트");
   const x = await exec(
     "INSERT INTO app_reserve (bill_id, po_no, amount, from_pro_num, memo, by_id, by_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
     [billId, r.po_no, r.amount, r.from_pro_num, r.memo, me.neo_id, me.neo_name ?? "", now, now], c,
@@ -256,6 +267,7 @@ async function addReserveIn(c: PoolConnection, me: Who, billId: number, r: Reser
 /** 같은 계산서에 PO별 리저브 추가 */
 export async function addReserve(me: Who, billId: number, r: ReserveInput, alsoDo: (c: PoolConnection, id: number) => Promise<unknown>): Promise<number> {
   return write(async (c) => {
+    await lockRefs(c, [[r.from_pro_num, "발생 프로젝트"]]);
     const b = await one<{ total: number }>("SELECT total FROM app_reserve_bill WHERE id = ? FOR UPDATE", [billId], c);
     if (!b) throw new FormError("이미 지운 계산서입니다.");
     const have = await rows<{ amount: number }>("SELECT amount FROM app_reserve WHERE bill_id = ?", [billId], c);
@@ -270,10 +282,11 @@ export async function addReserve(me: Who, billId: number, r: ReserveInput, alsoD
 /** 계산서 수정: 배정액 합보다 작게 줄일 수 없다 */
 export async function updateBill(id: number, seen: string, b: BillInput, alsoDo: (c: PoolConnection, before: Bill) => Promise<unknown>): Promise<void> {
   await write(async (c) => {
+    // 무엇이 바뀌는지는 잠그지 않고 먼저 읽는다(장부를 고치는 저장은 리저브 잠금 안에서 한 번에 하나라 그사이 바뀌지 않는다)
+    const was = await getBill(id, c);
+    await lockRefs(c, [[b.moved_from !== was?.moved.pro_num ? b.moved_from : null, "이관 원본 프로젝트"]], b.client_num !== was?.client_num ? b.client_num : undefined);
     await lockFresh(c, { table: "app_reserve_bill", key: "id", id, seen, keys: BILL_VER, gone: "이미 지운 계산서입니다.", cols: BILL_FRESH_COLS });
     const before = (await getBill(id, c))!;
-    if (b.client_num !== before.client_num) await checkClient(b.client_num, c);
-    if (b.moved_from && b.moved_from !== before.moved.pro_num) await checkProject(b.moved_from, c, "이관 원본 프로젝트");
     const have = await rows<{ amount: number }>("SELECT amount FROM app_reserve WHERE bill_id = ? FOR UPDATE", [id], c);
     const why = checkSplit(b.total, have.map((x) => num(x.amount)));
     if (why) throw new FormError(why);
@@ -300,6 +313,9 @@ export async function deleteBill(id: number, alsoDo: (c: PoolConnection, before:
 /** PO별 리저브 수정(PO·금액·발생 프로젝트·메모): 금액은 이미 사용액(예정 포함)보다, 계산서 금액 안에서 */
 export async function updateReserve(id: number, seen: string, r: ReserveInput, alsoDo: (c: PoolConnection, before: Reserve) => Promise<unknown>): Promise<void> {
   await write(async (c) => {
+    // updateBill 과 같게: 새로 고른 발생 프로젝트부터 잠근다
+    const was = await getReserve(id, c);
+    await lockRefs(c, [[r.from_pro_num !== was?.from_pro_num ? r.from_pro_num : null, "발생 프로젝트"]]);
     const row = await lockFresh<{ bill_id: number }>(c, { table: "app_reserve", key: "id", id, seen, keys: RESERVE_VER, gone: "이미 지운 PO별 리저브입니다.", cols: RESERVE_FRESH_COLS });
     const before = (await getReserve(id, c))!;
     const uses = await rows<ReserveUse>("SELECT kind, amount, state FROM app_reserve_use WHERE reserve_id = ? FOR UPDATE", [id], c);
@@ -309,7 +325,6 @@ export async function updateReserve(id: number, seen: string, r: ReserveInput, a
     const others = await rows<{ amount: number }>("SELECT amount FROM app_reserve WHERE bill_id = ? AND id <> ?", [row.bill_id, id], c);
     const split = checkSplit(num(b?.total), [...others.map((x) => num(x.amount)), r.amount]);
     if (split) throw new FormError(split);
-    if (r.from_pro_num && r.from_pro_num !== before.from_pro_num) await checkProject(r.from_pro_num, c, "발생 프로젝트");
     await exec("UPDATE app_reserve SET po_no = ?, amount = ?, from_pro_num = ?, memo = ?, updated_at = ? WHERE id = ?", [r.po_no, r.amount, r.from_pro_num, r.memo, nowKst(), id], c);
     await alsoDo(c, before);
   });
@@ -336,12 +351,12 @@ export type UseInput = { kind: UseKind; amount: number; pro_num: number | null; 
 /** 사용 내역 더하기: 잠근 뒤 지금 잔액으로 다시 검사한다 */
 export async function addUse(me: Who, reserveId: number, u: UseInput, alsoDo: (c: PoolConnection, id: number) => Promise<unknown>): Promise<number> {
   return write(async (c) => {
+    await lockRefs(c, [[u.pro_num, "사용 프로젝트"]]);
     const r = await one<{ amount: number }>("SELECT amount FROM app_reserve WHERE id = ? FOR UPDATE", [reserveId], c);
     if (!r) throw new FormError("이미 지운 PO별 리저브입니다.");
     const uses = await rows<ReserveUse>("SELECT kind, amount, state FROM app_reserve_use WHERE reserve_id = ?", [reserveId], c);
     const why = checkUse({ kind: u.kind, amount: u.amount, proNum: u.pro_num }, reserveLeft(r.amount, uses));
     if (why) throw new FormError(why);
-    if (u.pro_num) await checkProject(u.pro_num, c, "사용 프로젝트");
     const now = nowKst();
     const x = await exec(
       "INSERT INTO app_reserve_use (reserve_id, kind, pro_num, amount, state, basis, by_id, by_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",

@@ -150,6 +150,15 @@ export async function saveSettings(
   return changed;
 }
 
+/**
+ * 세금 구분 설정 줄을 잡고 지금 값을 읽는다(트랜잭션 안에서). 페이먼트 저장은 SHARE, 계산을 바꾸는 설정 저장은 UPDATE 로 잡아 서로 끝나기를 기다린다:
+ * 바꾸기 전 식으로 확인한 페이먼트가 바뀐 뒤에 저장되지 않고, 바꾸기 전 금액 적기(freezePayCalcs)가 저장 중인 페이먼트를 빠뜨리지 않는다.
+ */
+export async function lockTaxRules(c: Db, how: "SHARE" | "UPDATE"): Promise<Settings["taxRules"]> {
+  await one(`SELECT k FROM app_setting WHERE k = 'taxRules' FOR ${how}`, [], c);
+  return parseSettings(await readRaw(c)).taxRules;
+}
+
 /** 리저브 쓰기끼리 차례로 돌게 하는 잠금(같은 PO별 리저브를 두 사람이 동시에 지정해도 잔액을 넘지 않게) */
 const RESERVE_LOCK = { name: "plant8_reserve", busy: () => new FormError("다른 사람이 리저브를 저장하는 중입니다. 잠시 뒤 다시 저장해 주세요.") };
 const RESERVE_SWITCH = "SELECT v FROM app_setting WHERE k = 'reserveOn'";

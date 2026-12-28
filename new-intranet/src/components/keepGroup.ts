@@ -23,7 +23,7 @@ const live = new Set<{ readonly now: KeepGroup }>();
 /** 덩어리를 등록한다. 그릴 때마다 최신 값을 보게 한다 */
 export function useKeepGroup(g: KeepGroup) {
   const ref = useRef(g);
-  useLayoutEffect(() => { ref.current = g; });
+  useLayoutEffect(() => { ref.current = g; }, [g]);
   useLayoutEffect(() => {
     const it = { get now() { return ref.current; } };
     live.add(it);

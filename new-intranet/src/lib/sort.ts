@@ -77,3 +77,14 @@ export const sqlDate = (col: string) => {
 };
 /** 글자 금액을 숫자로 (규칙은 money.ts 의 storedAmount 와 한 곳) */
 export { sqlMoney } from "./money";
+
+/**
+ * 행사가 끝나는 날(DATE, 못 읽으면 NULL). dates.eventEndIso 의 SQL 짝: 기간이면 끝일, 하루면 그날. 두 판이 같은 답인지 tests/multi-user-queue.test.ts 가 본다.
+ * 모양이 맞는 값만 날짜로 바꾼다(날짜가 아닌 글자를 바꾸다 나는 경고·오류를 만들지 않게).
+ */
+export const eventEndSql = (col: string) => {
+  const D = "[0-9]{4}[./-][0-9]{1,2}[./-][0-9]{1,2}";
+  const v = teamNameSql(col);
+  const day = (re: string) => `STR_TO_DATE(REGEXP_REPLACE(REGEXP_SUBSTR(${v}, '${re}'), '[/-]', '.'), '%Y.%m.%d')`;
+  return `CASE WHEN ${v} REGEXP '^${D}([[:space:]]*[-~][[:space:]]*${D})?$' THEN COALESCE(${day(`${D}$`)}, ${day(`^${D}`)}) END`;
+};
