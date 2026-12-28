@@ -9,7 +9,7 @@ import { pool } from "@/lib/db";
 import { createTableSql } from "@/lib/schema";
 import { sourceSilent, weekdayHoursBetween } from "@/lib/syncDump";
 import { daysSinceCutover } from "@/lib/cutover";
-import { csvCell, cutoverReport, diffCsv, diffSummary, diffTables, HIDDEN, snapshotLegacy, syncDbs } from "@/lib/afterCutover";
+import { csvCell, cutoverReport, diffCsv, diffFingerprint, diffSummary, diffTables, HIDDEN, snapshotLegacy, syncDbs } from "@/lib/afterCutover";
 import { isAppTable, isLegacyTable, legacyColLabel } from "@/lib/legacyTables";
 
 const kst = (s: string) => new Date(`${s}+09:00`);
@@ -129,7 +129,63 @@ describe("전환 직후 사진과 「전환 뒤 바뀐 것」", () => {
     const f = diffCsv([{ table: "x", label: "x", added: 1, changed: 0, deleted: 0, note: null, columns: ["c"], rows: [{ kind: "추가", key: "1", cols: [], before: null, after: { c: "=HYPERLINK(1)" } }] }]);
     expect(f).toContain(",'=HYPERLINK(1)\r\n");
   });
+});
 
+describe("바뀐 줄 전체의 지문(확인함·경고가 새 입력을 가리는 값)", () => {
+  const seen = async () => {
+    const d = await diffTables(dbs.stage, live, null);
+    return { d, sum: diffSummary(d), fp: diffFingerprint(d) };
+  };
+  it("건수 한 줄이 같아도 같은 건을 다시 고치면 달라지고, 로그인만 하면 그대로다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await fresh();
+    expect((await seen()).fp).toBeNull();
+    await run(`UPDATE \`${live}\`.fone_project SET project_name='한 번' WHERE pro_num=1`);
+    await run(`INSERT INTO \`${live}\`.fone_member VALUES (9,'new','',NULL)`);
+    const a = await seen();
+    expect((await seen()).fp).toBe(a.fp);
+    await run(`UPDATE \`${live}\`.fone_member SET enter_date='2026-12-20 09:00:00'`);
+    expect((await seen()).fp).toBe(a.fp);
+    await run(`UPDATE \`${live}\`.fone_project SET project_name='두 번' WHERE pro_num=1`);
+    const b = await seen();
+    expect([b.sum, b.fp === a.fp]).toEqual([a.sum, false]);
+  });
+  it("가린 칸(비밀번호)만 다시 바뀌어도 달라지고, 값은 결과와 엑셀 어디에도 없다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await fresh();
+    await run(`UPDATE \`${live}\`.fone_member SET neo_pass='first-pw' WHERE neo_no=1`);
+    const a = await seen();
+    await run(`UPDATE \`${live}\`.fone_member SET neo_pass='second-pw' WHERE neo_no=1`);
+    const b = await seen();
+    expect([b.sum, b.fp === a.fp]).toEqual([a.sum, false]);
+    expect(JSON.stringify(b.d) + diffCsv(b.d)).not.toContain("second-pw");
+    expect(diffCsv(b.d)).not.toContain(b.d[0].rows[0].seal!);
+  });
+  it("번호 없는 목록과 한쪽에만 있는 목록도 건수가 같은 채 내용만 바뀐 것을 잡는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await fresh();
+    for (const d of [live, dbs.stage]) {
+      await run(`CREATE TABLE \`${d}\`.zz_nokey (a VARCHAR(20), b INT NULL)`);
+      await run(`INSERT INTO \`${d}\`.zz_nokey VALUES ('가',1),('가',1),('나',NULL)`);
+    }
+    expect((await seen()).fp).toBeNull();
+    await run(`UPDATE \`${live}\`.zz_nokey SET b=5 WHERE a='나'`);
+    const a = await seen();
+    expect(a.d.map((x) => [x.table, x.added, x.changed, x.deleted])).toEqual([["zz_nokey", 1, 0, 1]]);
+    expect((await diffTables(dbs.stage, live, 0)).map((x) => [x.added, x.deleted, x.rows.length])).toEqual([[1, 1, 0]]);
+    await run(`UPDATE \`${live}\`.zz_nokey SET b=6 WHERE a='나'`);
+    const b = await seen();
+    expect([b.sum, b.fp === a.fp]).toEqual([a.sum, false]);
+    // 똑같은 줄 두 개 가운데 하나만 지워도 안다
+    await run(`DELETE FROM \`${live}\`.zz_nokey WHERE a='가' LIMIT 1`);
+    expect((await seen()).d.map((x) => [x.added, x.deleted])).toEqual([[1, 2]]);
+    await run(`DROP TABLE \`${dbs.stage}\`.zz_nokey`);
+    const c = await seen();
+    expect(c.d[0]).toMatchObject({ added: 2, deleted: 0, note: "전환 때 없던 목록" });
+    await run(`UPDATE \`${live}\`.zz_nokey SET b=7 WHERE a='나'`);
+    const e = await seen();
+    expect([e.sum, e.fp === c.fp]).toEqual([c.sum, false]);
+  });
 });
 
 describe("전환 대조표", () => {

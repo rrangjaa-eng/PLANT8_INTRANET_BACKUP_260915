@@ -2,8 +2,7 @@
  * 변경 기록은 저장과 같은 트랜잭션에서, 저장한 바로 그 모습으로 남긴다 (결정 2026-12-28 동시-16, 다른 분야 점검의 「기록은 같은 트랜잭션」 결정을 넓힘).
  * 예전엔 프로젝트·법인카드 사용·보유 법인카드·클라이언트·분류의 「바뀐 뒤」 값을 저장 트랜잭션이 끝난 뒤 다시 읽어,
  * 그 틈에 다른 사람(또는 15분 가져오기)이 고친 값이 내 기록에 적히거나, 저장은 됐는데 기록만 빠질 수 있었다.
- * 코드 검사: 화면 동작(src/app)의 audit(…) 가운데 DB 에서 다시 읽은 값(await getX(…), 방금 읽은 neo)을 적는 것은
- * 모두 트랜잭션 연결(c·conn)을 넘긴다.
+ * 코드 검사: 화면 동작(src/app)의 audit(…)은 모두 트랜잭션 연결(c·conn·db)을 넘긴다. 로그인 화면만 뺀다(기록과 묶을 본 저장이 없다).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -30,15 +29,11 @@ function auditCalls(src: string): string[] {
 
 describe("변경 기록은 저장과 같은 트랜잭션에서 (동시-16)", () => {
   const files = walk(path.join(ROOT, "src", "app"));
-  it("다시 읽은 값을 적는 변경 기록은 모두 트랜잭션 연결을 넘긴다", () => {
-    const bad: string[] = [];
-    for (const f of files) {
-      const src = fs.readFileSync(f, "utf8");
-      for (const a of auditCalls(src)) {
-        const reads = /await get\w+\(/.test(a) || /\bafter: neo\b/.test(a);
-        if (reads && !/,\s*(c|conn)\s*$/.test(a)) bad.push(`${path.relative(ROOT, f)}: audit(${a.slice(0, 80)}…`);
-      }
-    }
+  it("변경 기록은 모두 트랜잭션 연결을 넘긴다(로그인 화면만 예외)", () => {
+    const login = path.join(ROOT, "src", "app", "login") + path.sep;
+    const calls = files.filter((f) => !f.startsWith(login)).flatMap((f) => auditCalls(fs.readFileSync(f, "utf8")).map((a) => ({ f, a })));
+    expect(calls.length).toBeGreaterThan(30);
+    const bad = calls.filter(({ a }) => !/,\s*(c|conn|db),?\s*$/.test(a)).map(({ f, a }) => `${path.relative(ROOT, f)}: audit(${a.slice(0, 80)}…`);
     expect(bad).toEqual([]);
   });
   it("트랜잭션 밖에서 방금 저장한 줄을 다시 읽어 기록하지 않는다", () => {

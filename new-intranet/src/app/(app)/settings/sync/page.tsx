@@ -3,7 +3,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { showStamp } from "@/lib/dates";
 import { RENUMBER_FROM_YY } from "@/lib/projectCode";
-import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_QUIET_MIN, cutoverRef, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputOpen, recentSyncLog, syncFailing, syncHealth } from "@/lib/cutover";
+import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_QUIET_MIN, cutoverRef, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputWatch, recentSyncLog, syncFailing, syncHealth } from "@/lib/cutover";
 import { dumpWhen, sourceSilent } from "@/lib/syncDump";
 import { legacyLabel } from "@/lib/legacyTables";
 import type { CutoverReport, Totals } from "@/lib/afterCutover";
@@ -37,6 +37,8 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
   const q = sp(await searchParams);
   const [cut, log, health, state] = await Promise.all([getCutover(), recentSyncLog(200), syncHealth(), getSyncState()]);
   const failing = syncFailing(health);
+  // 전환 뒤 예전 인트라넷 비교가 어떤지는 한 달 뒤 정리와 같은 함수로 본다
+  const watch = oldInputWatch(state, health);
   const runs = log.filter((r) => r.kind === "실행").slice(0, 10);
   const notes = log.filter((r) => r.kind !== "실행").slice(0, 100);
   const pending = cut?.status === "requested" || cut?.status === "running";
@@ -79,16 +81,29 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
         )}
         {done && !cut?.closed_at && (
           <div className="old-input">
+            {watch.compare === "failed" && health.failed && (
+              <p>
+                <span className="chip bad">비교 실패</span> {showStamp(health.failed.run_at)} <span className="prewrap">{health.failed.detail}</span>
+                <br /><small className="muted">실패한 뒤로 예전 인트라넷에 들어온 입력은 아직 알 수 없습니다. 다음 회차에 저절로 다시 비교합니다. 계속되면 시스템 담당에게 이 글자를 그대로 알려 주세요.</small>
+              </p>
+            )}
+            {watch.compare === "pending" && (
+              <p>
+                <span className="chip warn">확인 중</span> {state?.pending_ref ? `예전 인트라넷에서 온 새 자료(${dumpWhen(state.pending_ref)})를 아직 비교하지 못했습니다.` : "전환 뒤 아직 한 번도 비교하지 않았습니다."} 다음 자동 가져오기(매시 5·20·35·50분) 뒤에 화면을 새로 고쳐 확인하세요.
+              </p>
+            )}
             {state?.old_input_ref ? (
               <>
-                {oldInputOpen(state)
+                {watch.open
                   ? <span className="chip bad">예전 인트라넷 입력 있음</span>
                   : <span className="chip warn">확인함</span>} 전환 뒤 예전 인트라넷에 입력이 있었습니다({dumpWhen(state.old_input_ref)} 자료): <b>{state.old_input_note}</b>.
                 이 내용은 새 인트라넷에 들어오지 않았습니다. <Link href="/settings/sync/after-cutover#old">무엇이 들어왔는지 보기</Link>
                 <br /><small className="muted">입력한 직원에게 새 인트라넷에 다시 입력하게 하고, 예전 인트라넷은 쓰지 않도록 알려 주세요.</small>
-                {oldInputOpen(state) ? (
+                {watch.open && !state.old_input_fp ? (
+                  <><br /><small className="muted">다음 자동 가져오기(매시 5·20·35·50분) 뒤에 화면을 새로 고치면 「확인함」 단추가 보입니다.</small></>
+                ) : watch.open ? (
                   <ActionForm action={ackOldInputAction}>
-                    <input type="hidden" name="note" value={state.old_input_note ?? ""} />
+                    <input type="hidden" name="fp" value={state.old_input_fp ?? ""} />
                     <button className="btn">확인함</button>{" "}
                     <small className="muted">다시 입력하게 했으면 누릅니다. 확인하지 않은 경고가 있으면 {AFTER_CUTOVER_DAYS}일 뒤 정리가 멈춥니다. 그 뒤 새 입력이 들어오면 경고가 다시 보입니다.</small>
                   </ActionForm>
@@ -96,10 +111,10 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                   <><br /><small className="muted">{state.old_input_ack_by}이(가) {state.old_input_ack_at ? showStamp(state.old_input_ack_at) : ""}에 확인함으로 적었습니다.</small></>
                 )}
               </>
-            ) : (
+            ) : watch.compare === "done" && (
               <><span className="chip yes">예전 인트라넷 입력 없음</span> 전환 뒤 예전 인트라넷에 들어온 입력이 없습니다.</>
             )}
-            {state && <> <span className="muted">(마지막으로 살펴본 때 {showStamp(state.checked_at)})</span></>}
+            {health.checked && <> <span className="muted">(마지막으로 비교를 마친 때 {showStamp(health.checked.run_at)})</span></>}
             <br />
             <Link href="/settings/sync/after-cutover">전환 뒤 바뀐 것 보기·엑셀</Link>
             {days !== null && <small className="muted"> · 전환한 지 {days}일. {AFTER_CUTOVER_DAYS}일이 지나면 시스템 담당이 정리합니다(그때 전환 직후 사진과 예전 인트라넷 자료 사본을 지웁니다).</small>}

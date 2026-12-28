@@ -58,9 +58,10 @@ vi.mock("@/lib/settings", async (orig) => {
 import { exec, one, pool, rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
 import { dropClient, makeClient } from "./clientFixture";
+import { ACTOR_CHANGED } from "@/lib/audit";
 import { ADMIN_SUBTEAM, type Member } from "@/lib/roles";
 import { adminTeamSql, activeSql } from "@/lib/roleSql";
-import { getMemberById, insertMember, MEMBER_VER, passwordMatches, PROFILE_VER } from "@/lib/repo/members";
+import { deleteMember, getMemberById, insertMember, MEMBER_VER, passwordMatches, PROFILE_VER, updateMember } from "@/lib/repo/members";
 import { verOf } from "@/lib/ver";
 import { deleteProject, insertProject } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
@@ -241,20 +242,40 @@ describe("직원 추가·수정·삭제", () => {
       const block = { neo_no: String(other.neo_no), _ver: verOf(other, MEMBER_VER), neo_name: "다른관리", neo_id: other.neo_id, neo_subteam: ADMIN_SUBTEAM, neo_auth: "0" };
       expect((await save(block)).msg).toMatch(/저장했습니다/);
       await exec("UPDATE fone_member SET neo_auth = 1 WHERE neo_no = ?", [other.neo_no]);
-      // 내가 막혀 other 하나만 남았을 때(막히기 전에 연 화면에서 요청을 보냄): other 를 막거나 옮기거나 지우면 아무도 남지 않는다
+      // 내가 막혔으면(막히기 전에 연 화면에서 요청을 보냄) 저장하는 순간의 자격으로 보아 아무것도 고치지 못한다
       await exec("UPDATE fone_member SET neo_auth = 0 WHERE neo_no = ?", [me.neo_no]);
       const last = await memberOf(other.neo_id);
       const base = { neo_no: String(last.neo_no), _ver: verOf(last, MEMBER_VER), neo_name: "다른관리", neo_id: last.neo_id };
-      expect((await save({ ...base, neo_subteam: "기획1팀" })).error).toMatch(/하나도 남지 않게/);
-      expect((await save({ ...base, neo_subteam: ADMIN_SUBTEAM, neo_auth: "0" })).error).toMatch(/하나도 남지 않게/);
-      expect((await remove(last.neo_no)).error).toMatch(/하나도 남지 않게/);
-      expect(await memberOf(other.neo_id)).toMatchObject({ neo_subteam: ADMIN_SUBTEAM, neo_auth: 1 });
+      expect((await save({ ...base, neo_name: "막힌내가고침", neo_subteam: ADMIN_SUBTEAM })).error).toBe(ACTOR_CHANGED);
+      expect((await save({ neo_name: "새직원", neo_id: `${P}staff`, neo_subteam: "기획1팀", neo_pass: "new-member-1" })).error).toBe(ACTOR_CHANGED);
+      expect((await remove(last.neo_no)).error).toBe(ACTOR_CHANGED);
+      expect(await getMemberById(`${P}staff`)).toBeUndefined();
+      // other 하나만 남았을 때 other 를 막거나 옮기거나 지우면 아무도 남지 않는다: 저장하는 사람과 상관없이 저장 함수가 막는다
+      const v = { neo_name: "다른관리", neo_team: "", neo_subteam: ADMIN_SUBTEAM, neo_manager: "", neo_auth: 1, neo_mail: "" };
+      await expect(updateMember(last.neo_no, base._ver, { ...v, neo_subteam: "기획1팀" })).rejects.toThrow(/하나도 남지 않게/);
+      await expect(updateMember(last.neo_no, base._ver, { ...v, neo_auth: 0 })).rejects.toThrow(/하나도 남지 않게/);
+      await expect(deleteMember(last.neo_no)).rejects.toThrow(/하나도 남지 않게/);
+      expect(await memberOf(other.neo_id)).toMatchObject({ neo_name: "다른관리", neo_subteam: ADMIN_SUBTEAM, neo_auth: 1 });
       // 이름만 고치는 것은 된다(관리팀으로 남으므로)
-      expect((await save({ ...base, neo_name: "다른관리2", neo_subteam: ADMIN_SUBTEAM })).msg).toMatch(/저장했습니다/);
+      await updateMember(last.neo_no, base._ver, { ...v, neo_name: "다른관리2" });
+      expect((await memberOf(other.neo_id)).neo_name).toBe("다른관리2");
     } finally {
       for (const o of others) await exec("UPDATE fone_member SET neo_auth = ? WHERE neo_no = ?", [o.neo_auth, o.neo_no]);
       await exec("UPDATE fone_member SET neo_auth = 1 WHERE neo_no = ?", [me.neo_no]);
     }
+  });
+  it("화면을 연 뒤 다른 사람이 정한 팀장은 말없이 바꾸지 않고, 새로 불러온 화면(지금 팀장을 보임)에서는 바꾼다", async (ctx) => {
+    if (!up) return ctx.skip();
+    // 진짜 팀의 팀장을 건드리지 않게 시험 팀에 둔다: 목록에 없는 팀이어도 지금 팀 그대로 두는 저장은 된다
+    const [lead, a] = [await addMember(`${P}lead`, "먼저팀장", TEAM, TEAM), await addMember(`${P}staff`, "팀원", TEAM)];
+    const base = { neo_no: String(a.neo_no), _ver: verOf(a, MEMBER_VER), neo_name: "팀원", neo_id: a.neo_id, neo_subteam: TEAM, neo_leader: "Y" };
+    for (const _leaders of [undefined, "{}", "깨진 글자", JSON.stringify({ [TEAM]: [a.neo_no] })])
+      expect((await save({ ...base, ...(_leaders === undefined ? {} : { _leaders }) })).error, String(_leaders)).toMatch(/팀장이 먼저팀장 님으로 바뀌었습니다/);
+    expect([(await memberOf(lead.neo_id)).neo_manager, (await memberOf(a.neo_id)).neo_manager]).toEqual([TEAM, ""]);
+    expect((await save({ ...base, _leaders: JSON.stringify({ [TEAM]: [lead.neo_no] }) })).msg).toMatch(/먼저팀장 님은 「팀장아님」이 됐습니다/);
+    expect([(await memberOf(lead.neo_id)).neo_manager, (await memberOf(a.neo_id)).neo_manager]).toEqual(["", TEAM]);
+    for (const m of [lead, a]) await exec("DELETE FROM fone_member WHERE neo_no = ?", [m.neo_no]);
+    await exec("DELETE FROM app_session_cut WHERE neo_id IN (?, ?)", [lead.neo_id, a.neo_id]);
   });
   it("삭제: 직원 줄·비밀번호가 함께 지워지고 변경 기록이 남는다. 두 번 눌러도 한 번만", async (ctx) => {
     if (!up) return ctx.skip();

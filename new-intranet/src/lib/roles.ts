@@ -152,7 +152,8 @@ export function canSeeProject(m: Member, p: { subteam: string | null; common_pro
 /**
  * 페이먼트의 팀장 결재를 할 팀: 등록자가 그 프로젝트를 볼 수 있으면 등록자가 지금 속한 팀,
  * 등록자 계정이 없거나 다른 팀으로 옮겨 그 프로젝트를 볼 수 없으면 프로젝트 담당 팀 (2026-12-17 결정).
- * repo/payments.ts LEADER_NOW_SQL 과 같은 규칙이다.
+ * 팀장 승인이 나기 전까지의 규칙이다(repo/payments.ts APPROVER_TEAM_SQL 이 SQL 판). 승인이 난 뒤에는 등록자가 팀을 옮겨도
+ * 그때 적어 둔 결재한 팀(app_payment_team)으로 본다(repo/payments.ts SEE_TEAM_SQL).
  */
 export function approverSubteam(writer: Member | undefined, p: { subteam: string | null; common_project: string | null }) {
   return writer && canSeeProject(writer, p) ? writer.neo_subteam : p.subteam;

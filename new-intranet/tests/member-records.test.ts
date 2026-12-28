@@ -13,18 +13,22 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/lib/session", () => ({ currentUser: async () => user.now, requireUser: async () => user.now, requireAdminTeam: async () => user.now }));
 
-import { ACTOR_GONE, audit, type AuditKind } from "@/lib/audit";
+import { ACTOR_GONE, audit, LOGIN_FAIL, LOGIN_LOCKED, type AuditKind } from "@/lib/audit";
 import { exec, one, pool, tx } from "@/lib/db";
 import { rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
-import type { Member } from "@/lib/roles";
+import { ADMIN_SUBTEAM, CEO_SUBTEAM, keepsSeat, ROLE_CEO, type Member } from "@/lib/roles";
+import { activeSql, ceoTeamSql } from "@/lib/roleSql";
 import { verOf } from "@/lib/ver";
 import {
   deleteMember, getMemberById, HAS_RECORDS, idsWithRecords, insertMember, leaderIdForSubteam, leaderSeat, MEMBER_VER, NEEDS_NEXT, NEXT_LATER,
   personLabels, personNames, updateMember, USED_ID, WORK_BY_ID, type MemberInput,
+  DUP_ID, ONLY_CEO, ONLY_LEADER, passwordMatches, PROFILE_VER, renameSubteam, saveOwnProfile, setPassword, teamLeaders,
 } from "@/lib/repo/members";
 import { GET as manual } from "@/app/(app)/manual/route";
 import ProfilePage from "@/app/(app)/profile/page";
+import MembersPage from "@/app/(app)/members/page";
+import { LeaderSave } from "@/components/LeaderSave";
 
 const up = await dbUp();
 const P = "__mr_";
@@ -39,7 +43,29 @@ const wipe = async () => {
   await exec("DELETE FROM app_audit_log WHERE LEFT(actor_id, 5) = ?", [P]);
   for (const t of ["fone_member", "app_member_auth", "app_session_cut"]) await exec(`DELETE FROM ${t} WHERE LEFT(neo_id, 5) = ?`, [P]);
 };
+/** 「내 정보」 보기 화면의 팀장 칸 */
+const myLeader = async (id: string) => {
+  user.now = await get(id);
+  const { type, props } = ((await ProfilePage({ searchParams: Promise.resolve({}) })) as { type: (p: unknown) => Promise<React.ReactElement>; props: unknown });
+  return /팀장<\/span><span>(.*?)<\/span>/.exec(renderToStaticMarkup(await type(props)))?.[1];
+};
+/** 직원 현황 목록에서 그 직원의 줄 */
+const listRow = (html: string, id: string) => html.split("<tr>").find((r) => r.includes(`<td>${P}${id}</td>`)) ?? "";
+/** 시험하는 동안 원래 있던 대표들을 잠깐 막는다: 시험 직원만 로그인할 수 있는 대표가 되게 */
+async function onlyMyCeos(fn: () => Promise<void>) {
+  const others = await rows<{ neo_no: number; neo_auth: number | null }>(`SELECT neo_no, neo_auth FROM fone_member WHERE ${ceoTeamSql("neo_subteam")} AND ${activeSql("")} AND LEFT(neo_id, 5) <> ?`, [P]);
+  try {
+    for (const o of others) await exec("UPDATE fone_member SET neo_auth = 0 WHERE neo_no = ?", [o.neo_no]);
+    await fn();
+  } finally {
+    for (const o of others) await exec("UPDATE fone_member SET neo_auth = ? WHERE neo_no = ?", [o.neo_auth, o.neo_no]);
+  }
+}
 const did = (id: string, kind: AuditKind, action: string, name = "그때이름") => audit({ neo_id: P + id, neo_name: name }, { kind, action, num: 1, title: "시험" });
+
+afterAll(async () => {
+  if (up) await pool().end();
+});
 
 describe("같은 이름의 직원(불편-35)", () => {
   const p = (neo_id: string, neo_name: string, neo_subteam: string | null) => ({ neo_id, neo_name, neo_subteam });
@@ -55,10 +81,7 @@ describe("같은 이름의 직원(불편-35)", () => {
 describe.skipIf(!up)("직원 기록과 팀장 자리 (DB)", () => {
   beforeAll(wipe);
   beforeEach(wipe);
-  afterAll(async () => {
-    await wipe();
-    await pool().end();
-  });
+  afterAll(wipe);
 
   it("일한 기록이 있는 직원은 삭제되지 않고, 로그인·열람만 한 직원은 삭제된다(불편-30)", async () => {
     await insertMember(v("work"), "Passw0rd!");
@@ -171,6 +194,153 @@ describe.skipIf(!up)("직원 기록과 팀장 자리 (DB)", () => {
     const html = renderToStaticMarkup(await type(props));
     for (const s of [TEAM, "이름lead", "a@example.com"]) expect(html).toContain(s);
     for (const s of ["lead@example.com", `${P}lead`, "<input", "<form"]) expect(html).not.toContain(s);
+  });
+});
+
+describe.skipIf(!up)("동시 저장·화면이 본 값·대표 자리 (DB)", () => {
+  beforeEach(wipe);
+  afterAll(wipe);
+
+  it("같은 새 아이디를 두 사람이 동시에 등록하면 한 명만 등록되고, 비밀번호는 등록된 사람 것이다", async () => {
+    const r = await Promise.allSettled([
+      insertMember(v("twin", { neo_name: "하나" }), "first-pass-1"),
+      insertMember(v("twin", { neo_name: "둘", neo_id: `${P}TWIN` }), "second-pass-2"), // 대소문자만 달라도 같은 아이디
+    ]);
+    expect(r.map((x) => x.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect((r.find((x) => x.status === "rejected") as PromiseRejectedResult).reason.message).toBe(DUP_ID);
+    const list = await rows<{ neo_id: string; neo_name: string }>("SELECT neo_id, neo_name FROM fone_member WHERE LOWER(neo_id) = ?", [`${P}twin`]);
+    expect(list.map((x) => x.neo_name)).toEqual([r[0].status === "fulfilled" ? "하나" : "둘"]);
+    expect(await passwordMatches(list[0].neo_id, r[0].status === "fulfilled" ? "first-pass-1" : "second-pass-2")).toBe(true);
+  });
+
+  it("화면에 보인 팀장이 아니면 「팀장아님」으로 바꾸지 않는다: 옮겨 가는 팀·다음 팀장을 정하는 팀·새 직원 모두", async () => {
+    const T2 = "__mr시험2팀";
+    await insertMember(v("lead", { neo_manager: TEAM }), "Passw0rd!");
+    await insertMember(v("a"), "Passw0rd!");
+    await insertMember(v("lead2", { neo_subteam: T2, neo_manager: T2 }), "Passw0rd!");
+    // 팀장 값만 남고 로그인이 막힌 옛 자료: 자리는 lead 하나지만, 다음 팀장을 정하면 이 사람도 「팀장아님」이 된다
+    await insertMember(v("old"), "Passw0rd!");
+    await exec("UPDATE fone_member SET neo_manager = ?, neo_auth = 0 WHERE neo_id = ?", [TEAM, `${P}old`]);
+    const no = Object.fromEntries(await Promise.all(["lead", "a", "lead2", "old"].map(async (x) => [x, Number((await get(x)).neo_no)])));
+    const lead = await get("lead");
+    const move = (shown: Record<string, number[]>) =>
+      updateMember(lead.neo_no, verOf(lead as never, MEMBER_VER), { ...v("lead"), neo_subteam: T2, neo_manager: T2 }, { next: no.a, shown });
+    const mgr = async () => Promise.all(["lead", "a", "lead2", "old"].map(async (x) => (await get(x)).neo_manager));
+    await expect(move({ [TEAM]: [no.lead, no.old] })).rejects.toThrow(`${T2} 팀장이 이름lead2 님으로`); // 새 팀의 팀장을 못 봄
+    await expect(move({ [T2]: [no.lead2], [TEAM]: [no.lead] })).rejects.toThrow(`${TEAM} 팀장이 이름old 님으로`); // 비우는 팀에서 바뀔 사람을 못 봄
+    await expect(insertMember(v("new", { neo_manager: TEAM }), "Passw0rd!", undefined, { shown: { [TEAM]: [no.lead] } })).rejects.toThrow("이름old");
+    expect(await getMemberById(`${P}new`)).toBeUndefined();
+    expect(await mgr()).toEqual([TEAM, "", T2, TEAM]); // 막힌 저장은 아무것도 바꾸지 않는다
+    // 화면이 보내는 목록(teamLeaders) 그대로면 저장된다
+    const shown = Object.fromEntries(Object.entries(await teamLeaders()).map(([k, l]) => [k, l.map((x) => x.no)]));
+    await move(shown);
+    expect(await mgr()).toEqual([T2, TEAM, "", ""]);
+  });
+
+  it("「저장」 단추는 확인 창에 쓰는 팀장 목록의 번호를 그대로 보낸다", () => {
+    const html = renderToStaticMarkup(LeaderSave({ edit: true, selfNo: 1, leaders: { 가팀: [{ no: 7, name: "김" }, { no: 9, name: "이" }] } }));
+    const sent = /name="_leaders" value="([^"]*)"/.exec(html)![1].replaceAll("&quot;", '"');
+    expect(JSON.parse(sent)).toEqual({ 가팀: [7, 9] });
+  });
+
+  it("대표는 「팀장아님」으로 바꿔도 자리가 비지 않고, 마지막 대표가 떠날 때만 자리가 빈다", async () => {
+    expect(keepsSeat(ROLE_CEO, { subteam: CEO_SUBTEAM, leader: false, allowed: true })).toBe(true);
+    expect(keepsSeat(ROLE_CEO, { subteam: CEO_SUBTEAM, leader: true, allowed: false })).toBe(false);
+    expect(keepsSeat(TEAM, { subteam: TEAM, leader: false, allowed: true })).toBe(false);
+    await onlyMyCeos(async () => {
+      await insertMember(v("ceo", { neo_subteam: CEO_SUBTEAM, neo_manager: ROLE_CEO }), "Passw0rd!");
+      const ceo = async (o: Partial<MemberInput>, gapSeen?: boolean) => {
+        const m = await get("ceo");
+        return updateMember(m.neo_no, verOf(m as never, MEMBER_VER), { ...v("ceo"), neo_subteam: CEO_SUBTEAM, ...o }, { gapSeen });
+      };
+      // 「팀장아님」: 자리가 비지 않으므로 안내를 보지 않은 저장도 된다. 그래도 대표 자리는 이 사람 하나다
+      await ceo({ neo_manager: "" }, false);
+      expect(await leaderSeat(await get("ceo"))).toMatchObject({ key: ROLE_CEO, next: [] });
+      await expect(deleteMember((await get("ceo")).neo_no)).rejects.toThrow(ONLY_CEO);
+      // 다른 대표가 있으면(「팀장」 표시가 없어도) 떠날 수 있다
+      await insertMember(v("ceo2", { neo_subteam: CEO_SUBTEAM }), "Passw0rd!");
+      expect(await leaderSeat(await get("ceo"))).toBeNull();
+      // 화면을 연 뒤 그 대표가 떠나 마지막이 됐으면, 결재가 멈춘다는 안내를 본 저장일 때만 비운다
+      await exec("UPDATE fone_member SET neo_auth = 0 WHERE neo_id = ?", [`${P}ceo2`]);
+      await expect(ceo({ neo_subteam: TEAM }, false)).rejects.toThrow("마지막 대표");
+      expect((await get("ceo")).neo_subteam).toBe(CEO_SUBTEAM);
+      await ceo({ neo_subteam: TEAM }, true);
+      expect((await get("ceo")).neo_subteam).toBe(TEAM);
+    });
+  });
+
+  it("로그인에 실패한 기록만 있는 아이디는 지운 뒤 다시 등록할 수 있다", async () => {
+    await insertMember(v("fail"), "Passw0rd!");
+    await did("fail", "login", LOGIN_FAIL);
+    await did("fail", "login", LOGIN_LOCKED);
+    await deleteMember((await get("fail")).neo_no);
+    await did("fail", "login", LOGIN_FAIL);
+    await insertMember(v("fail", { neo_name: "다시" }), "Passw0rd!");
+    expect((await get("fail")).neo_name).toBe("다시");
+    // 한 번이라도 로그인했으면 다시 쓸 수 없다
+    await did("fail", "login", "로그인");
+    await deleteMember((await get("fail")).neo_no);
+    await expect(insertMember(v("fail"), "Passw0rd!")).rejects.toThrow(USED_ID);
+  });
+
+  it("직원 현황: 혼자 팀장(대표)인 직원과 내 계정에는 삭제 단추가 없고, 대표는 「팀장」 표시가 없어도 결재 역할이 보인다", async () => {
+    await onlyMyCeos(async () => {
+      await insertMember(v("lead", { neo_manager: TEAM }), "Passw0rd!");
+      await insertMember(v("a"), "Passw0rd!");
+      await insertMember(v("ceo", { neo_subteam: CEO_SUBTEAM }), "Passw0rd!");
+      await insertMember(v("adm", { neo_subteam: ADMIN_SUBTEAM }), "Passw0rd!");
+      user.now = await get("adm");
+      const html = renderToStaticMarkup(await MembersPage({ searchParams: Promise.resolve({}) }));
+      const del = (id: string) => listRow(html, id).includes(`aria-label="이름${id} 삭제"`);
+      expect(["lead", "a", "ceo", "adm"].map((x) => [x, listRow(html, x) !== "", del(x)])).toEqual([["lead", true, false], ["a", true, true], ["ceo", true, false], ["adm", true, false]]);
+      expect(listRow(html, "lead")).toContain("다른 팀장을 정한 뒤 삭제");
+      expect(listRow(html, "ceo")).toContain("다른 대표를 정한 뒤 삭제");
+      expect(listRow(html, "ceo")).toContain("대표 (팀장아님)");
+    });
+    await expect(deleteMember((await get("lead")).neo_no)).rejects.toThrow(ONLY_LEADER); // 서버 검사는 그대로
+  });
+
+  it("팀장이 둘인 옛 자료: 「내 정보」의 팀장은 결재가 실제로 가는 한 명이고, 그 사람에게만 「본인」이다", async () => {
+    await insertMember(v("lead", { neo_manager: TEAM }), "Passw0rd!");
+    await insertMember(v("lead2"), "Passw0rd!");
+    await insertMember(v("a"), "Passw0rd!");
+    await exec("UPDATE fone_member SET neo_manager = ? WHERE neo_id = ?", [TEAM, `${P}lead2`]);
+    expect(await leaderIdForSubteam(TEAM)).toBe(`${P}lead`);
+    expect([await myLeader("lead"), await myLeader("lead2"), await myLeader("a")]).toEqual(["본인", "이름lead", "이름lead"]);
+  });
+
+  it("내 비밀번호를 바꾸는 사이 관리팀이 새 비밀번호를 정했으면, 옛 비밀번호로 덮지 못한다", async () => {
+    await insertMember(v("me"), "old-pass-1");
+    const me = await get("me");
+    let mine!: Promise<unknown>;
+    await tx(async (c) => {
+      await setPassword(me.neo_id, "admin-pass-2", c);
+      mine = saveOwnProfile(me.neo_no, verOf(me as never, PROFILE_VER), "바뀐이름", { pass: { current: "old-pass-1", next: "mine-pass-3" } }).then(() => null, (e: Error) => e.message);
+      await new Promise((r) => setTimeout(r, 500));
+    });
+    expect(await mine).toBe("지금 비밀번호가 맞지 않습니다.");
+    expect(await passwordMatches(me.neo_id, "admin-pass-2")).toBe(true);
+    expect((await get("me")).neo_name).toBe("이름me");
+  });
+
+  it("팀 이름을 바꾸는 동안 온 직원 저장은 기다렸다가 바뀐 팀 목록으로 보고, 목록에 없는 팀으로는 저장하지 않는다", async () => {
+    await insertMember(v("adm", { neo_subteam: ADMIN_SUBTEAM }), "Passw0rd!");
+    const by = await get("adm");
+    const teams = () => rows("SELECT k, v FROM app_setting WHERE k = 'teams'");
+    const was = await teams();
+    let add!: Promise<unknown>;
+    let done = false;
+    await tx(async (c) => {
+      await renameSubteam("__mr없는팀", "__mr없는팀2", c);
+      add = insertMember(v("late", { neo_subteam: ADMIN_SUBTEAM }), "Passw0rd!", undefined, { by }).then(() => null, (e: Error) => e).finally(() => (done = true));
+      await new Promise((r) => setTimeout(r, 600));
+      expect(done).toBe(false);
+    }, undefined, { readCommitted: true });
+    expect(await add).toBeNull();
+    expect(await teams()).toEqual(was); // 줄을 잠그려고 넣은 것이 남지 않는다
+    await expect(insertMember(v("gone"), "Passw0rd!", undefined, { by })).rejects.toThrow("팀 목록이 바뀌어");
+    const late = await get("late");
+    await expect(updateMember(late.neo_no, verOf(late as never, MEMBER_VER), v("late"), { by })).rejects.toThrow("팀 목록이 바뀌어");
   });
 });
 

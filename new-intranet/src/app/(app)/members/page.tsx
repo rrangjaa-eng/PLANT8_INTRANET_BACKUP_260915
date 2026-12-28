@@ -10,7 +10,7 @@ import { showStamp } from "@/lib/dates";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, qs, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
-import { choiceOf, deptLabel, managerLabel, MGMT_SUBTEAMS, nameKey, roleOf, teamChoices } from "@/lib/roles";
+import { choiceOf, deptLabel, isCeo, leaderKeyForSubteam, managerLabel, MGMT_SUBTEAMS, nameKey, roleOf, teamChoices } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { Flash } from "@/components/Flash";
@@ -22,7 +22,7 @@ import { ActionForm } from "@/components/ActionForm";
 export const metadata = { title: "직원 현황" };
 
 export default async function MembersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireAdminTeam(); // 관리팀 계정만 (대표 계정이 팀·비밀번호를 바꿔 관리팀 전용 화면에 들어갈 수 있었다)
+  const me = await requireAdminTeam(); // 관리팀 계정만 (대표 계정이 팀·비밀번호를 바꿔 관리팀 전용 화면에 들어갈 수 있었다)
   const q = sp(await searchParams);
   const sort = parseSort(q, MEMBER_SORT);
   const list = await listMembers(sort);
@@ -36,6 +36,8 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const ALL_SUBTEAMS = teamChoices(allSubteamsOf(st), [...allSubteamsOf(st), edit?.neo_subteam]);
   // 업무 기록이 있는 직원은 삭제 단추 없이 로그인 차단만(불편-30)
   const recorded = await idsWithRecords();
+  // 자기 계정도 서버가 삭제를 막으므로 단추를 두지 않는다(마지막 관리팀 계정은 늘 지금 보는 사람 자신이다)
+  recorded.add(nameKey(me.neo_id));
   // 혼자 팀장(대표)인 직원도 삭제할 수 없다. 저장할 때 보는 것과 같은 판단(leaderSeat)으로 단추를 미리 뺀다
   const onlyLeader = new Set<number>();
   for (const m of list) if (!recorded.has(nameKey(m.neo_id)) && (await leaderSeat(m))) onlyLeader.add(Number(m.neo_no));
@@ -111,7 +113,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <td>{m.neo_id}</td>
                 <td>{deptLabel(m.neo_subteam)}</td>
                 <td>{m.neo_subteam}</td>
-                <td>{roleOf(m).leader && Number(m.neo_auth) !== 0 ? managerLabel(m.neo_manager) : <span className="muted">-</span>}</td>
+                <td>{Number(m.neo_auth) !== 0 && (roleOf(m).leader || isCeo(m)) ? managerLabel(leaderKeyForSubteam(m.neo_subteam)) + (roleOf(m).leader ? "" : " (팀장아님)") : <span className="muted">-</span>}</td>
                 <td>{m.neo_mail || <span className="chip warn">없음</span>}</td>
                 <td>
                   {Number(m.neo_auth) === 0 ? <span className="chip bad">차단</span> : <span className="chip ok">허용</span>}
@@ -128,7 +130,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                   )}
                   <a className="btn mini" href={"/members" + qs({ ...keep, edit: m.neo_no })} aria-label={`${m.neo_name} 수정`}>수정</a>
                   {onlyLeader.has(Number(m.neo_no)) ? (
-                    <small className="muted">다른 팀장을 정한 뒤 삭제</small>
+                    <small className="muted">다른 {isCeo(m) ? "대표를" : "팀장을"} 정한 뒤 삭제</small>
                   ) : !recorded.has(nameKey(m.neo_id)) && (
                     <ActionForm action={removeMember}>
                       <input type="hidden" name="neo_no" value={m.neo_no} />

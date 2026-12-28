@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
-import { exec, one, pool } from "@/lib/db";
+import { exec, one, pool, tx } from "@/lib/db";
 import { insertMember, LOGIN_LOCK_AT, lockedLogins, setPassword, unlockLogin, verifyLogin } from "@/lib/repo/members";
 
 const ID = "__t_lock";
@@ -55,9 +55,12 @@ describe("로그인 실패 잠금 (로컬 DB)", () => {
 
   it("여러 기기에서 동시에 틀려도 횟수가 빠지지 않고 꼭 잠긴다", async (ctx) => {
     if (!up) return ctx.skip();
-    await Promise.all(Array.from({ length: 8 }, () => verifyLogin(ID, "wrong")));
+    // 잠그는 수만큼만 동시에: 더 보내면 잠긴 뒤에 읽은 요청은 비밀번호를 견주지 않고 세지도 않아(verifyLogin) 셈이 때마다 다르다.
+    // 정확히 이 수면 하나라도 빠질 때 잠기지 않는다
+    const r = await Promise.all(Array.from({ length: LOGIN_LOCK_AT }, () => verifyLogin(ID, "wrong")));
+    expect(r.every((x) => !x.ok)).toBe(true);
     const s = await state();
-    expect(s?.fail_count).toBe(8);
+    expect(s?.fail_count).toBe(LOGIN_LOCK_AT);
     expect(s?.locked_at).not.toBeNull();
   });
 
@@ -67,6 +70,30 @@ describe("로그인 실패 잠금 (로컬 DB)", () => {
     await setPassword(ID, "new-pass-22");
     expect(await state()).toMatchObject({ fail_count: 0, locked_at: null });
     expect((await verifyLogin(ID, "new-pass-22")).ok).toBe(true);
+  });
+
+  it("비밀번호를 견주는 사이 비밀번호가 바뀌면 옛 비밀번호로 들어오지 못한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    let login!: ReturnType<typeof verifyLogin>;
+    await tx(async (c) => {
+      await setPassword(ID, "new-pass-33", c);
+      login = verifyLogin(ID, "new-pass-22"); // 아직 저장되지 않은 새 비밀번호는 안 보이므로 옛 것과 견준다
+      await new Promise((r) => setTimeout(r, 800));
+    });
+    expect(await login).toEqual({ ok: false, locked: false });
+    expect((await verifyLogin(ID, "new-pass-33")).ok).toBe(true);
+  });
+
+  it("비밀번호를 견주는 사이 로그인이 차단되면 들이지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    let login!: ReturnType<typeof verifyLogin>;
+    await tx(async (c) => {
+      await exec("UPDATE fone_member SET neo_auth = 0 WHERE neo_id = ?", [ID], c);
+      login = verifyLogin(ID, "new-pass-33");
+      await new Promise((r) => setTimeout(r, 800));
+    });
+    expect(await login).toEqual({ ok: false, locked: false });
+    await exec("UPDATE fone_member SET neo_auth = 1 WHERE neo_id = ?", [ID]);
   });
 
   it("없는 아이디는 셀 곳이 없어 잠김으로 답하지 않는다(아이디가 있는지 드러내지 않음)", async (ctx) => {

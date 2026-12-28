@@ -19,7 +19,7 @@ import { connectionOptions, pool } from "@/lib/db";
 import { syncDbs } from "@/lib/afterCutover";
 import { isLegacyTable } from "@/lib/legacyTables";
 import { HOLD_SUFFIX } from "@/lib/restoreHold";
-import { ackOldInput, getCutover, getSyncState, oldInputOpen, syncHealth } from "@/lib/cutover";
+import { ackOldInput, getCutover, getSyncState, oldInputOpen, oldInputWatch, syncHealth } from "@/lib/cutover";
 import { applyAppTables } from "../scripts/dbSetup";
 
 type Job = typeof import("../scripts/sync-job");
@@ -90,6 +90,17 @@ const B = "20261221T010000Z";
 const C = "20261222T010000Z";
 const D = "20261223T010000Z";
 const E = "20261224T010000Z";
+const E2 = "20261224T020000Z";
+const E3 = "20261224T030000Z";
+const watched = async () => oldInputWatch(await getSyncState(), await syncHealth());
+const close = async () => {
+  process.env.CLOSE_ROLLBACK = "1";
+  try {
+    return await work();
+  } finally {
+    delete process.env.CLOSE_ROLLBACK;
+  }
+};
 
 describe("가져오기 한 회차 — 갈래마다 실제로", () => {
   it("버킷에 덤프가 없으면 아무것도 하지 않고, 넘어가는 날 실행(REQUIRE_NEW)이면 실패로 끝난다", async (ctx) => {
@@ -190,24 +201,78 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
     const st = await getSyncState();
     expect(st?.old_input_ref).toBe(ref(E));
     expect(oldInputOpen(st)).toBe(true);
+    expect((await watched()).compare).toBe("done");
+  });
+
+  it("확인한 뒤 같은 건을 다시 고친 입력은 건수 한 줄이 같아도 다시 경고가 된다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const a = (await getSyncState())!;
+    expect(await ackOldInput(a.old_input_fp!, "시험")).toBe(true);
+    await q(`UPDATE \`${ORIGIN}\`.fone_client SET partner_name = CONCAT(partner_name, ' 다시') ORDER BY num LIMIT 1`);
+    await upload(E2);
+    await work();
+    const b = (await getSyncState())!;
+    expect(b.old_input_note).toBe(a.old_input_note);
+    expect(b.old_input_ref).toBe(ref(E2));
+    expect(oldInputOpen(b)).toBe(true);
+  });
+
+  it("지문이 생기기 전에 적은 경고는 새 덤프가 없어도 다음 회차가 지문을 채워 확인할 수 있게 한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const a = (await getSyncState())!;
+    await q("UPDATE app_sync_state SET old_input_fp = NULL WHERE id = 1");
+    const calls = fake.calls.length;
+    await work();
+    expect(fake.calls.length).toBe(calls); // 다시 받지 않고 받아 둔 자료로
+    expect(await getSyncState()).toMatchObject({ old_input_fp: a.old_input_fp, old_input_ref: a.old_input_ref, old_watched_ref: a.old_watched_ref });
+  });
+
+  it("새 덤프를 견주지 못했으면(미룸·실패·버킷에서 지워짐) 비교를 마친 것으로 치지 않고 정리도 멈춘다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const a = (await getSyncState())!;
+    await q("UPDATE app_cutover SET finished_at = NOW() - INTERVAL 31 DAY WHERE id = 1");
+    // 마지막 회차 뒤에 온 덤프: 정리가 버킷을 다시 보고 멈춘다
+    await upload(E3);
+    await expect(close()).rejects.toThrow("아직 비교하지 않아");
+    fake.busy = true;
+    try {
+      await work();
+    } finally {
+      fake.busy = false;
+    }
+    expect((await watched()).compare).toBe("pending");
+    await expect(close()).rejects.toThrow("아직 비교하지 않아");
+    // 견주기 전에 버킷이 지웠다: 「입력 없음」으로 돌아가지 않고 실패로 드러난다
+    for (const k of keys(`sync/${E3}`)) fake.objects.delete(k);
+    const err = await work().catch((e: unknown) => e);
+    expect(String(err)).toContain("버킷에 없어");
+    await job.noteRunFail(err);
+    expect((await watched()).compare).toBe("failed");
+    await expect(close()).rejects.toThrow("비교가 실패한 채라");
+    // 다시 오면 비교를 마친다. 바뀐 것이 없는 덤프라 지문은 그대로
+    await upload(E3);
+    await work();
+    expect((await watched()).compare).toBe("done");
+    expect(await getSyncState()).toMatchObject({ old_watched_ref: ref(E3), old_input_fp: a.old_input_fp });
+    await q("UPDATE app_cutover SET finished_at = NOW() WHERE id = 1");
   });
 
   describe("한 달 뒤 정리(CLOSE_ROLLBACK)", () => {
-    const close = async () => {
-      process.env.CLOSE_ROLLBACK = "1";
-      try {
-        return await work();
-      } finally {
-        delete process.env.CLOSE_ROLLBACK;
-      }
-    };
     it("30일이 안 됐거나 확인하지 않은 경고가 있으면 멈추고, 확인한 뒤에는 사본·지문·버킷 덤프를 지운다", async (ctx) => {
       if (!up) return ctx.skip();
       await expect(close()).rejects.toThrow("30일이 지난 뒤");
       await q("UPDATE app_cutover SET finished_at = NOW() - INTERVAL 31 DAY WHERE id = 1");
       await expect(close()).rejects.toThrow("확인하지 않았습니다");
+      // 멈춘 정리는 비교 실패로 적지 않는다(적으면 확인한 뒤 다시 돌린 정리도 막힌다)
+      process.env.CLOSE_ROLLBACK = "1";
+      try {
+        await job.noteRunFail(new Error("정리 멈춤"));
+      } finally {
+        delete process.env.CLOSE_ROLLBACK;
+      }
+      expect((await watched()).compare).toBe("done");
       await q("INSERT INTO app_cutover_pass (neo_id, pass_sha) VALUES ('__flow', SHA2('x', 256))");
-      expect(await ackOldInput((await getSyncState())!.old_input_note!, "시험")).toBe(true);
+      expect(await ackOldInput((await getSyncState())!.old_input_fp!, "시험")).toBe(true);
       await close();
       const [dbs] = await admin!.query("SELECT SCHEMA_NAME n FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN (?)", [[names.snapshot, names.stage, names.oldInput, names.base]]);
       expect(dbs).toEqual([]);

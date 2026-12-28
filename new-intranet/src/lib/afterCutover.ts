@@ -7,6 +7,7 @@
  *   - 한 달 뒤 정리(가져오기 작업 CLOSE_ROLLBACK=1)가 이 DB들을 지운다.
  * 견주기는 diffTables 한 곳이다(두 쓰임이 같은 규칙: 기본 키로 줄을 맞추고, 칸 값은 글자 대소문자·끝 공백까지 구분).
  */
+import crypto from "node:crypto";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { one, pool, type Db } from "./db";
 import { isHiddenCol, isLegacyTable, isLocalOnlyCol, isMoneyCol, LEGACY_MONEY, legacyColLabel, legacyLabel } from "./legacyTables";
@@ -75,26 +76,27 @@ export async function snapshotLegacy(live: string, snapshot: string, db: Db = po
 
 export type DiffKind = "추가" | "수정" | "삭제";
 export type Cell = string | null;
-export type RowDiff = { kind: DiffKind; key: string; cols: string[]; before: Record<string, Cell> | null; after: Record<string, Cell> | null };
+export type RowDiff = { kind: DiffKind; key: string; cols: string[]; before: Record<string, Cell> | null; after: Record<string, Cell> | null; /** 가린 칸 값의 지문. 견주기에만 쓰고 화면·엑셀·기록에 내보내지 않는다 */ seal?: string };
 export type TableDiff = {
   table: string;
   label: string;
   added: number;
   changed: number;
   deleted: number;
-  /** 기본 키가 없거나 두 DB의 기본 키가 달라 줄을 맞출 수 없는 표(건수만 견준다) */
+  /** 기본 키로 줄을 맞출 수 없는 표에 붙는 설명(기본 키가 없거나 다름, 한쪽 DB에만 있음). 이때는 줄 내용 전체로 견준다 */
   note: string | null;
   columns: string[];
   rows: RowDiff[];
 };
 /** 값을 가린 칸에 보이는 글자 */
 export const HIDDEN = "(가림)";
-const cell = (table: string, col: string, v: unknown): Cell =>
-  v === null || v === undefined ? null : isHiddenCol(table, col) ? HIDDEN : Buffer.isBuffer(v) ? v.toString("hex") : String(v);
+const raw = (v: unknown): Cell => (v === null || v === undefined ? null : Buffer.isBuffer(v) ? v.toString("hex") : String(v));
+const cell = (table: string, col: string, v: unknown): Cell => (raw(v) !== null && isHiddenCol(table, col) ? HIDDEN : raw(v));
 
 /**
  * before DB와 after DB의 옛 표를 기본 키로 맞춰 견준다. rowLimit = 표마다 돌려줄 줄 수(null 이면 모두, 0 이면 건수만).
  * 어느 한쪽에만 있는 표는 그 표의 줄이 모두 추가(또는 삭제)된 것으로 센다.
+ * 기본 키로 맞출 수 없는 표는 내용이 똑같은 줄끼리 짝지어, 짝 없는 줄을 추가·삭제로 센다(건수만 세면 건수가 같을 때 고친 것을 놓친다).
  */
 export async function diffTables(before: string, after: string, rowLimit: number | null = 0, db: Db = pool()): Promise<TableDiff[]> {
   const names = [...new Set([...(await legacyTablesOf(before, db)), ...(await legacyTablesOf(after, db))])].sort();
@@ -103,22 +105,47 @@ export async function diffTables(before: string, after: string, rowLimit: number
     const bc = await columnsOf(before, n, db);
     const ac = await columnsOf(after, n, db);
     const base: TableDiff = { table: n, label: legacyLabel(n), added: 0, changed: 0, deleted: 0, note: null, columns: (ac.length ? ac : bc).map((c) => c.name), rows: [] };
-    const cnt = async (dbName: string) => Number((await list<{ n: number }>(db, `SELECT COUNT(*) n FROM ${t(dbName, n)}`))[0]?.n ?? 0);
-    if (!bc.length || !ac.length) {
-      if (!bc.length) base.added = await cnt(after);
-      else base.deleted = await cnt(before);
-      base.note = !bc.length ? "전환 때 없던 목록" : "지금은 없는 목록";
-      if (base.added || base.deleted) out.push(base);
-      continue;
-    }
     const pk = ac.filter((c) => c.pk).map((c) => c.name);
     const pkB = bc.filter((c) => c.pk).map((c) => c.name);
+    // 가린 칸(비밀번호)만 바뀐 것도 지문이 달라지게 줄마다 값의 지문을 붙인다. 짧은 비밀번호를 대 보아 풀지 못하게 그 목록의 가린 값 전체를 열쇠로 쓴다
+    const hidden = (ac.length ? ac : bc).map((c) => c.name).filter((c) => isHiddenCol(n, c));
+    let key = "";
+    if (hidden.length && rowLimit !== 0) {
+      const [from, cols] = bc.length ? [before, bc] : [after, ac];
+      const has = hidden.filter((c) => cols.some((x) => x.name === c));
+      const vals = has.length ? await list<Record<string, unknown>>(db, `SELECT ${has.map(q).join(", ")} FROM ${t(from, n)}`) : [];
+      key = JSON.stringify(vals.map((r) => JSON.stringify(has.map((c) => raw(r[c])))).sort());
+    }
+    const seal = (r: Record<string, unknown>, p: string) =>
+      hidden.length ? { seal: crypto.createHmac("sha256", key).update(JSON.stringify(hidden.map((c) => raw(r[`${p}${c}`])))).digest("hex") } : {};
     if (!pk.length || pk.join() !== pkB.join()) {
-      const [x, y] = [await cnt(before), await cnt(after)];
-      base.note = "비교할 번호가 없어 건수만 셈";
-      if (y > x) base.added = y - x;
-      else base.deleted = x - y;
-      if (x !== y) out.push(base);
+      base.note = !bc.length ? "전환 때 없던 목록" : !ac.length ? "지금은 없는 목록" : "번호가 없는 목록이라 고친 건은 삭제 1·추가 1로 셈";
+      const same = (ac.length ? ac : bc).map((c) => c.name).filter((c) => !isLocalOnlyCol(n, c) && (!ac.length || !bc.length || bc.some((b) => b.name === c)));
+      const read = async (dbName: string, has: boolean) =>
+        (has ? await list<Record<string, unknown>>(db, `SELECT * FROM ${t(dbName, n)}`) : [])
+          .map((r) => ({ r, sig: JSON.stringify(same.map((c) => raw(r[c]))) }))
+          .sort((x, y) => (x.sig < y.sig ? -1 : x.sig > y.sig ? 1 : 0));
+      const [bRows, aRows] = [await read(before, !!bc.length), await read(after, !!ac.length)];
+      /** a 의 줄 가운데 b 에 짝이 없는 줄(같은 내용이 여러 번이면 남는 만큼) */
+      const unpaired = (a: typeof aRows, b: typeof aRows) => {
+        const left = new Map<string, number>();
+        for (const x of b) left.set(x.sig, (left.get(x.sig) ?? 0) + 1);
+        return a.filter(({ sig }) => {
+          const k = left.get(sig) ?? 0;
+          if (k) left.set(sig, k - 1);
+          return !k;
+        });
+      };
+      const [plus, minus] = [unpaired(aRows, bRows), unpaired(bRows, aRows)];
+      base.added = plus.length;
+      base.deleted = minus.length;
+      if (!plus.length && !minus.length) continue;
+      const lim = rowLimit === null ? undefined : rowLimit && Math.max(1, Math.floor(rowLimit));
+      const vals = (r: Record<string, unknown>) => Object.fromEntries(Object.keys(r).map((c) => [c, cell(n, c, r[c])]));
+      const keyOf = (r: Record<string, unknown>) => (ac.length ? pk : pkB).map((k) => String(r[k] ?? "")).join("·");
+      for (const { r } of plus.slice(0, lim)) base.rows.push({ kind: "추가", key: keyOf(r), cols: [], before: null, after: vals(r), ...seal(r, "") });
+      for (const { r } of minus.slice(0, lim)) base.rows.push({ kind: "삭제", key: keyOf(r), cols: [], before: vals(r), after: null, ...seal(r, "") });
+      out.push(base);
       continue;
     }
     const common = ac.map((c) => c.name).filter((c) => bc.some((b) => b.name === c));
@@ -141,16 +168,16 @@ export async function diffTables(before: string, after: string, rowLimit: number
       const aCols = ac.map((c) => c.name);
       const sel = (cols: string[], alias: string, p: string) => cols.map((c) => `${alias}.${q(c)} AS ${q(p + c)}`).join(", ");
       for (const r of await list<Record<string, unknown>>(db, `SELECT ${sel(aCols, "a", "a:")} ${missing(after, before)}${order}${lim}`))
-        base.rows.push({ kind: "추가", key: keyOf(r, "a:"), cols: [], before: null, after: pick(r, aCols, "a:") });
+        base.rows.push({ kind: "추가", key: keyOf(r, "a:"), cols: [], before: null, after: pick(r, aCols, "a:"), ...seal(r, "a:") });
       for (const r of await list<Record<string, unknown>>(db, `SELECT ${sel(aCols, "a", "a:")}, ${sel(bCols, "b", "b:")} ${changedFrom}${order}${lim}`)) {
         const cols = cmp.filter((c) => {
           const [x, y] = [r[`b:${c}`], r[`a:${c}`]];
           return !(x === y || (x != null && y != null && String(x) === String(y)));
         });
-        base.rows.push({ kind: "수정", key: keyOf(r, "a:"), cols, before: pick(r, bCols, "b:"), after: pick(r, aCols, "a:") });
+        base.rows.push({ kind: "수정", key: keyOf(r, "a:"), cols, before: pick(r, bCols, "b:"), after: pick(r, aCols, "a:"), ...seal(r, "a:") });
       }
       for (const r of await list<Record<string, unknown>>(db, `SELECT ${sel(bCols, "a", "b:")} ${missing(before, after)}${order}${lim}`))
-        base.rows.push({ kind: "삭제", key: keyOf(r, "b:"), cols: [], before: pick(r, bCols, "b:"), after: null });
+        base.rows.push({ kind: "삭제", key: keyOf(r, "b:"), cols: [], before: pick(r, bCols, "b:"), after: null, ...seal(r, "b:") });
     }
     out.push(base);
   }
@@ -162,6 +189,18 @@ export function diffSummary(d: TableDiff[]): string {
     .filter((x) => x.added + x.changed + x.deleted)
     .map((x) => `${x.label} ${[["추가", x.added], ["수정", x.changed], ["삭제", x.deleted]].filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join("·")}`)
     .join(", ");
+}
+/**
+ * 바뀐 줄 전체의 지문(바뀐 것이 없으면 null). diffTables(…, null)의 결과로 부른다: 줄이 잘렸으면 뒤쪽 차이를 놓친다.
+ * 「확인함」과 경고가 새 입력을 이것으로 가린다. 건수 한 줄(diffSummary)은 같은 건을 다시 고치면 같다.
+ * 로그인만 해도 바뀌는 칸은 넣지 않고, 가린 칸은 줄의 seal 로 넣는다
+ */
+export function diffFingerprint(d: TableDiff[]): string | null {
+  const hit = d.filter((x) => x.added + x.changed + x.deleted);
+  if (!hit.length) return null;
+  const vals = (table: string, r: Record<string, Cell> | null) => Object.entries(r ?? {}).filter(([c]) => !isLocalOnlyCol(table, c));
+  const body = hit.map((x) => [x.table, x.added, x.changed, x.deleted, x.rows.map((r) => [r.kind, r.key, vals(x.table, r.after ?? r.before), r.seal ?? ""])]);
+  return crypto.createHash("sha256").update(JSON.stringify(body)).digest("hex");
 }
 
 /**

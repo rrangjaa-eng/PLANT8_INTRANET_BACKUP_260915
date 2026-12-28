@@ -1,11 +1,12 @@
 import bcrypt from "bcryptjs";
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { FormError } from "../form";
-import { LOGIN_FAIL, LOGIN_LOCKED } from "../audit";
-import { ADMIN_SUBTEAM, isCeo, keepsSeat, leaderKeyForSubteam, nameKey, roleOf, ROLE_ADMIN, ROLE_CEO, roleTeam, sameName, teamName, teamOfSubteam, type Member } from "../roles";
+import { holdActorRole, LOGIN_FAIL, LOGIN_LOCKED } from "../audit";
+import { ADMIN_SUBTEAM, CEO_SUBTEAM, isCeo, keepsSeat, leaderKeyForSubteam, nameKey, roleOf, ROLE_ADMIN, ROLE_CEO, roleTeam, sameName, teamName, teamOfSubteam, type Member } from "../roles";
 import { activeSql, adminTeamSql, deptSql, idIsSql, roleTeamSql, teamNameSql } from "../roleSql";
 import { orderSql, sqlText, type Sort } from "../sort";
 import { lockFresh } from "../fresh";
+import { allSubteamsOf, parseSettings } from "../settingsRules";
 import type { PoolConnection } from "mysql2/promise";
 
 const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
@@ -83,6 +84,9 @@ const idWasUsed = async (id: string, c: Db) =>
   !!(await one("SELECT 1 FROM app_session_cut WHERE neo_id = ?", [id.trim()], c)) || (await idHasRecords(id, c, true));
 export const USED_ID = "예전에 다른 직원이 쓰던 아이디입니다. 그 직원이 남긴 기록이 새 직원 것으로 보이지 않도록 다시 쓸 수 없습니다. 다른 아이디를 적어 주세요.";
 export const DUP_ID = "이미 있는 아이디입니다. 다른 아이디를 적어 주세요.";
+/** 혼자 팀장(대표)인 직원을 삭제하려 할 때. 대표는 「팀장」 표시가 아니라 팀이 「대표」인 사람이라 정하는 곳이 다르다 */
+export const ONLY_LEADER = "지금 팀장인 직원은 삭제할 수 없습니다. 먼저 다른 직원을 팀장으로 정해 주세요.";
+export const ONLY_CEO = "로그인할 수 있는 대표가 이 직원뿐이라 삭제할 수 없습니다. 먼저 다른 직원의 팀을 「대표」로 바꿔 주세요.";
 export const HAS_RECORDS = "이 직원이 남긴 기록이 있어 삭제할 수 없습니다. 「수정」에서 로그인을 「차단」으로 바꿔 주세요. 기록과 이름은 그대로 남습니다.";
 
 /** 직원 이름. label 은 고르는 칸에 쓰는 이름: 같은 이름의 직원이 있을 때만 팀을 붙인다(불편-35) */
@@ -214,6 +218,8 @@ export async function leaderSeat(m: Pick<Member, "neo_no" | "neo_subteam" | "neo
 }
 /** 다음 팀장을 정하지 않고 저장한다는 뜻의 값 */
 export const NEXT_LATER = "later";
+/** 이어받을 직원이 없는 자리를 비우는데, 화면이 그것을 알리지 않았을 때(화면을 연 뒤 다른 대표·팀장이 자리를 비워 이 직원이 마지막이 됐다) */
+export const LAST_SEAT = (team: string) => `그사이 이 직원이 ${sameName(team, CEO_SUBTEAM) ? "마지막 대표" : `${team}의 마지막 팀장`}가 됐습니다. 저장하면 새로 정할 때까지 결재가 멈춥니다. 화면을 새로 불러왔으니 확인하고 다시 저장해 주세요.`;
 export const NEEDS_NEXT = "이 직원은 지금 팀장입니다. 결재를 이어받을 「다음 팀장」을 골라 주세요.";
 
 /** 지금 직원이 있는 팀 (팀 선택 칸에 실제로 있는 팀만 보이게) */
@@ -227,9 +233,33 @@ export async function activeSubteams(): Promise<string[]> {
   return out;
 }
 
+/*
+ * 직원의 팀은 팀 목록(설정 teams)에 있는 이름이어야 한다. 화면은 목록을 저장 앞에서 읽으므로, 그 틈에 팀 이름을 바꾸거나 빼면
+ * 직원이 없어진 이름의 팀에 남아 팀장 결재가 끊긴다. 직원 저장은 팀 목록 줄을 함께 잡고(holdTeamList), 팀 이름 바꾸기는 혼자 잡는다(lockTeamList).
+ * 잡는 차례는 늘 팀 목록 → 직원 줄(차례가 같아 서로 기다리다 막히지 않는다).
+ */
+const TEAM_LIST = "SELECT v FROM app_setting WHERE k = 'teams'";
+/** 지금 팀 목록(대표·관리팀 포함)을 읽고, 저장이 끝날 때까지 바뀌지 않게 한다 */
+async function holdTeamList(c: Db): Promise<string[]> {
+  const r = await one<{ v: string }>(`${TEAM_LIST} FOR SHARE`, [], c);
+  return allSubteamsOf(parseSettings(r ? { teams: r.v } : {}));
+}
+/** 팀 목록을 바꾸는 저장이 직원을 세거나 고치기 전에 부른다: 진행 중인 직원 저장이 끝나기를 기다리고, 새 직원 저장은 기다리게 */
+export async function lockTeamList(c: Db) {
+  if (await one(`${TEAM_LIST} FOR UPDATE`, [], c)) return;
+  // 한 번도 저장하지 않은 설정이라 잠글 줄이 없다: 넣었다 지우면 이 트랜잭션이 끝날 때까지 그 자리가 잠긴다
+  await exec("INSERT INTO app_setting (k, v, updated_at) VALUES ('teams', '', ?)", [nowKst()], c);
+  await exec("DELETE FROM app_setting WHERE k = 'teams'", [], c);
+}
+/** was: 고치는 직원의 지금 팀. 목록에서 뺀 팀이어도 그대로 두는 것은 된다 */
+function assertTeamListed(list: string[], team: string, was?: string | null) {
+  if (list.some((t) => sameName(t, team)) || (teamName(was) && sameName(was, team))) return;
+  throw new FormError(`그사이 팀 목록이 바뀌어 「${team}」 팀이 없습니다. 화면을 새로 불러왔으니 팀을 다시 골라 주세요.`);
+}
+
 /** 팀별 직원 수 (로그인이 막힌 직원 포함): 시스템 설정에서 직원이 있는 팀을 빼지 못하게 할 때. 찾을 때는 get(nameKey(팀)) */
-export async function memberCountBySubteam(): Promise<Map<string, number>> {
-  const list = await rows<{ t: string | null; r: string | null }>("SELECT neo_subteam t, neo_manager r FROM fone_member");
+export async function memberCountBySubteam(db: Db = pool()): Promise<Map<string, number>> {
+  const list = await rows<{ t: string | null; r: string | null }>("SELECT neo_subteam t, neo_manager r FROM fone_member", [], db);
   const m = new Map<string, number>();
   for (const x of list)
     for (const k of new Set([nameKey(roleTeam(x.t)), nameKey(x.r)])) if (k) m.set(k, (m.get(k) ?? 0) + 1);
@@ -260,8 +290,9 @@ async function assertAdminLeft(c: PoolConnection) {
  * 옛 인트라넷은 비밀번호 대소문자를 가리지 않았다. Caps Lock을 켠 채 치던 직원이 막히지 않도록
  * 그대로 · 전부 소문자 · 전부 대문자 · 대소문자 뒤집기(Caps Lock) 네 가지를 차례로 맞춰 본다.
  */
-export async function passwordMatches(id: string, password: string): Promise<boolean> {
-  const auth = await one<{ pass_hash: string }>("SELECT pass_hash FROM app_member_auth WHERE neo_id = ?", [id]);
+export async function passwordMatches(id: string, password: string, db: Db = pool()): Promise<boolean> {
+  // 트랜잭션 안이면 저장이 끝날 때까지 비밀번호 줄을 잡는다(FOR UPDATE)
+  const auth = await one<{ pass_hash: string }>(`SELECT pass_hash FROM app_member_auth WHERE neo_id = ?${"getConnection" in db ? "" : " FOR UPDATE"}`, [id], db);
   return !!auth && (await hashMatches(password, auth.pass_hash));
 }
 async function hashMatches(password: string, hash: string): Promise<boolean> {
@@ -298,12 +329,16 @@ export async function verifyLogin(id: string, password: string): Promise<LoginRe
     const now = await one<{ locked_at: string | null }>("SELECT locked_at FROM app_member_auth WHERE neo_id = ?", [m.neo_id]);
     return { ok: false, locked: !!now?.locked_at };
   }
-  // 맞혔으면 셈을 0으로. 그 사이 다른 기기의 실패로 잠겼으면 이 로그인도 들이지 않는다(잠금이 늘 이긴다)
-  const reset = await exec("UPDATE app_member_auth SET fail_count = 0 WHERE neo_id = ? AND locked_at IS NULL", [m.neo_id]);
-  if (!reset.affectedRows) return { ok: false, locked: true };
-  if (Number(m.neo_auth) === 0) return { ok: false, locked: false };
-  // 옛 시스템처럼 마지막 로그인 시각을 enter_date에 남긴다
-  await exec("UPDATE fone_member SET enter_date = ? WHERE neo_no = ?", [nowKst(), m.neo_no]);
+  // 맞혔으면 셈을 0으로. 그 사이 다른 기기의 실패로 잠겼으면 이 로그인도 들이지 않는다(잠금이 늘 이긴다).
+  // 견주는 사이 비밀번호가 바뀌었어도 들이지 않는다: 옛 비밀번호로 방금 받은 로그인은 로그인 끊기(cutSessions)보다 늦어 끊기지 않는다
+  const reset = await exec("UPDATE app_member_auth SET fail_count = 0 WHERE neo_id = ? AND locked_at IS NULL AND pass_hash = ?", [m.neo_id, auth.pass_hash]);
+  if (!reset.affectedRows) {
+    const now = await one<{ locked_at: string | null }>("SELECT locked_at FROM app_member_auth WHERE neo_id = ?", [m.neo_id]);
+    return { ok: false, locked: !!now?.locked_at };
+  }
+  // 옛 시스템처럼 마지막 로그인 시각을 enter_date에 남긴다. 지금 로그인할 수 있는 직원일 때만(견주는 사이 차단·삭제됐으면 들이지 않는다)
+  const entered = await exec(`UPDATE fone_member SET enter_date = ? WHERE neo_no = ? AND ${activeSql("")}`, [nowKst(), m.neo_no]);
+  if (!entered.affectedRows) return { ok: false, locked: false };
   return { ok: true, member: m };
 }
 
@@ -314,8 +349,9 @@ export async function lockedLogins(): Promise<Map<string, string>> {
 }
 
 /** 로그인 잠금을 푼다(관리팀). 풀린 게 있었으면 true. 변경 기록은 alsoDo 로 같은 트랜잭션에 */
-export async function unlockLogin(neoId: string, alsoDo?: (c: PoolConnection) => Promise<unknown>): Promise<boolean> {
+export async function unlockLogin(neoId: string, alsoDo?: (c: PoolConnection) => Promise<unknown>, by?: Member): Promise<boolean> {
   return tx(async (c) => {
+    if (by) await holdActorRole(by, c);
     const r = await exec("UPDATE app_member_auth SET fail_count = 0, locked_at = NULL WHERE neo_id = ? AND locked_at IS NOT NULL", [neoId], c);
     if (!r.affectedRows) return false;
     if (alsoDo) await alsoDo(c);
@@ -381,10 +417,21 @@ type MemberAlso<R = object> = (c: PoolConnection, r: R & { no: number; demoted: 
 
 /** 직원 등록은 하나씩: 옛 직원 표에는 아이디 유일 조건이 없어, 같은 아이디를 동시에 등록하면 둘 다 「없는 아이디」로 보고 직원이 둘이 되고 비밀번호는 뒤의 것이 덮었다 */
 const NEW_ID_LOCK = { name: "plant8:member-new", busy: () => new FormError("다른 사람이 직원을 등록하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
-/** 새 직원. 팀장이면 그 팀의 먼저 있던 팀장을 같은 트랜잭션에서 「팀장아님」으로 바꾸고 돌려준다. shown: 확인 창에 보인 팀장(demoteOtherLeaders) */
-export async function insertMember(v: MemberInput, password: string, alsoDo?: MemberAlso, shown?: ShownLeaders): Promise<{ no: number; demoted: Demoted[] }> {
+/**
+ * 화면에서 온 직원 저장이 함께 넘기는 것. 화면이 없는 저장(복구 명령)은 넘기지 않는다.
+ * by: 저장하는 사람. 넘기면 저장하는 순간에도 관리팀이고 로그인할 수 있는지(audit.holdActorRole), 고른 팀이 지금 팀 목록에 있는지 본다.
+ * shown: 확인 창에 보인 팀장(demoteOtherLeaders)
+ */
+type FromScreen = { by?: Member; shown?: ShownLeaders };
+/** 새 직원. 팀장이면 그 팀의 먼저 있던 팀장을 같은 트랜잭션에서 「팀장아님」으로 바꾸고 돌려준다 */
+export async function insertMember(v: MemberInput, password: string, alsoDo?: MemberAlso, { by, shown }: FromScreen = {}): Promise<{ no: number; demoted: Demoted[] }> {
   const w = stored(v);
   return tx(async (c) => {
+    if (by) {
+      const teams = await holdTeamList(c);
+      await holdActorRole(by, c);
+      assertTeamListed(teams, w.neo_subteam);
+    }
     const same = idIsSql("neo_id", v.neo_id);
     if (await one(`SELECT 1 FROM fone_member WHERE ${same.sql} LIMIT 1`, same.params, c)) throw new FormError(DUP_ID);
     if (await idWasUsed(v.neo_id, c)) throw new FormError(USED_ID);
@@ -409,12 +456,15 @@ export async function updateMember(
   no: number,
   seen: string,
   v: Omit<MemberInput, "neo_id">,
-  opts: { pass?: string; /** 팀장이 자리를 비울 때 이어받을 직원 번호, 또는 NEXT_LATER */ next?: number | typeof NEXT_LATER; /** 확인 창에 보인 팀장 */ shown?: ShownLeaders; alsoDo?: MemberAlso<{ before: Member; next?: NextLeader }> } = {},
+  opts: { pass?: string; /** 팀장이 자리를 비울 때 이어받을 직원 번호, 또는 NEXT_LATER */ next?: number | typeof NEXT_LATER; /** 「저장하면 결재가 멈춥니다」 안내(LeaderGap)를 보고 눌렀는가 */ gapSeen?: boolean; alsoDo?: MemberAlso<{ before: Member; next?: NextLeader }> } & FromScreen = {},
 ): Promise<{ demoted: Demoted[]; before: Member; next?: NextLeader }> {
   const w = stored(v);
   return tx(async (c) => {
+    const teams = opts.by ? await holdTeamList(c) : null;
     await lockAdmins(no, c);
+    if (opts.by) await holdActorRole(opts.by, c);
     const before = await lockFresh<Member>(c, { table: "fone_member", key: "neo_no", id: no, seen, keys: MEMBER_VER, gone: "그사이 삭제된 직원입니다.", cols: COLS });
+    if (teams) assertTeamListed(teams, w.neo_subteam, before.neo_subteam);
     const seat = await leaderSeat(before, c);
     await exec(
       `UPDATE fone_member SET neo_name = ?, neo_mail = ?, neo_team = ?, neo_subteam = ?, neo_manager = ?, neo_auth = ?
@@ -429,6 +479,8 @@ export async function updateMember(
     const demoted = w.neo_auth === 0 ? [] : await demoteOtherLeaders(w.neo_manager, { no, name: w.neo_name }, c, opts.shown);
     // 팀장 자리가 비면 다음 팀장을 같은 저장에서 정한다(따로 하면 그 사이 결재가 멈춘다)
     const stays = !!seat && keepsSeat(seat.key, { subteam: w.neo_subteam, leader: roleOf(w).leader, allowed: w.neo_auth !== 0 });
+    // 이어받을 직원이 없으면 저장은 되지만, 결재가 멈춘다는 안내를 본 저장일 때만
+    if (seat && !stays && !seat.next.length && opts.gapSeen === false) throw new FormError(LAST_SEAT(seat.team));
     let next: NextLeader | undefined;
     if (seat?.next.length && !stays) {
       if (!opts.next) throw new FormError(NEEDS_NEXT);
@@ -449,13 +501,14 @@ export async function updateMember(
  * 직원 삭제: 직원 줄·비밀번호·로그인 끊기·변경 기록을 한 트랜잭션으로 (예전엔 세 문장이 따로 돌아
  * 중간에 끊기면 비밀번호만 남거나 로그인이 안 끊긴 채 남았다). 이미 없으면 null
  */
-export async function deleteMember(no: number, alsoDo?: (c: PoolConnection, before: Member) => Promise<unknown>): Promise<Member | null> {
+export async function deleteMember(no: number, alsoDo?: (c: PoolConnection, before: Member) => Promise<unknown>, by?: Member): Promise<Member | null> {
   return tx(async (c) => {
     await lockAdmins(no, c);
+    if (by) await holdActorRole(by, c);
     const m = await one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_no = ? FOR UPDATE`, [no], c);
     if (!m) return null;
     if (await idHasRecords(m.neo_id, c)) throw new FormError(HAS_RECORDS);
-    if (await leaderSeat(m, c)) throw new FormError("지금 팀장(대표)인 직원은 삭제할 수 없습니다. 먼저 다른 직원을 팀장으로 정해 주세요.");
+    if (await leaderSeat(m, c)) throw new FormError(isCeo(m) ? ONLY_CEO : ONLY_LEADER);
     await exec("DELETE FROM app_member_auth WHERE neo_id = ?", [m.neo_id], c);
     // 로그인한 적이 있으면 끊은 줄을 남긴다: 예전 로그인이 통하지 않고, 그 아이디를 다른 사람이 다시 쓰지 못한다(idWasUsed).
     // 한 번도 쓰지 않은 아이디(잘못 등록함)는 줄까지 지워 다시 등록할 수 있게 한다
@@ -481,12 +534,15 @@ export async function saveOwnProfile(
   no: number,
   seen: string,
   name: string,
-  opts: { pass?: string; alsoDo?: (c: PoolConnection, before: Member) => Promise<unknown> } = {},
+  /** current: 비밀번호를 바꿀 때 적은 지금 비밀번호. 잠근 뒤 견준다: 저장 앞에서 견주면 그 틈에 관리팀이 정한 새 비밀번호를 옛 비밀번호로 덮는다 */
+  opts: { pass?: { current: string; next: string }; by?: Member; alsoDo?: (c: PoolConnection, before: Member) => Promise<unknown> } = {},
 ): Promise<Member> {
   return tx(async (c) => {
     const before = await lockFresh<Member>(c, { table: "fone_member", key: "neo_no", id: no, seen, keys: PROFILE_VER, gone: "그사이 삭제된 계정입니다.", cols: COLS });
+    if (opts.by) await holdActorRole(opts.by, c);
+    if (opts.pass && !(await passwordMatches(before.neo_id, opts.pass.current, c))) throw new FormError("지금 비밀번호가 맞지 않습니다.");
     await exec("UPDATE fone_member SET neo_name = ? WHERE neo_no = ?", [name, no], c);
-    if (opts.pass) await setPassword(before.neo_id, opts.pass, c);
+    if (opts.pass) await setPassword(before.neo_id, opts.pass.next, c);
     if (opts.alsoDo) await opts.alsoDo(c, before);
     return before;
   });
@@ -502,6 +558,7 @@ export async function renameSubteam(from: string, to: string, c: Db): Promise<{ 
   // 옛 이름과 같은 팀(roles.sameName: 앞뒤 빈칸·탭·대소문자 무시)으로 적힌 곳을 모두 바꾼다. TRIM 은 빈칸만 지워 「\t기획1팀」이 남았다
   const n = async (table: string, col: string) =>
     (await exec(`UPDATE ${table} SET ${col} = ? WHERE ${teamNameSql(col)} = ?`, [to, teamName(from)], c)).affectedRows;
+  await lockTeamList(c);
   await n("app_payment_team", "team");
   return {
     members: await n("fone_member", "neo_subteam"),

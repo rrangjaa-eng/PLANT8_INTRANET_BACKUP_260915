@@ -84,7 +84,9 @@ export async function saveMember(fd: FormData) {
       const { demoted, next } = await updateMember(no, str(fd, "_ver", 40), v, {
         next: picked === NEXT_LATER ? NEXT_LATER : Number(picked) || undefined,
         pass: pass || undefined,
+        by: me,
         shown: shownLeaders(fd),
+        gapSeen: fd.get("_gap") === "Y",
         alsoDo: async (c, r) => {
           await audit(me, { kind: "member", action: "수정", num: no, title: `${v.neo_name} (${cur.neo_id})`, before: r.before, after: await getMemberByNo(no, c), note: pass ? "비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined }, c);
           await auditDemoted(me, r.demoted, c);
@@ -102,7 +104,7 @@ export async function saveMember(fd: FormData) {
     const { demoted } = await insertMember(v, pass, async (c, r) => {
       await audit(me, { kind: "member", action: "추가", num: r.no, title: `${v.neo_name} (${v.neo_id})`, after: v }, c);
       await auditDemoted(me, r.demoted, c);
-    }, shownLeaders(fd));
+    }, { by: me, shown: shownLeaders(fd) });
     const was = noteDemoted(demoted);
     redirect(withMsg(back, `${v.neo_name} 직원을 등록했습니다.${was}`));
   }, "/members");
@@ -117,7 +119,7 @@ export async function removeMember(fd: FormData) {
     const cur = await getMemberByNo(no);
     if (!cur) redirect(withMsg(back, "이미 삭제된 직원입니다."));
     // 직원 줄·비밀번호·로그인 끊기·변경 기록을 한 트랜잭션으로
-    const gone = await deleteMember(no, (c, m) => audit(me, { kind: "member", action: "삭제", num: no, title: `${m.neo_name} (${m.neo_id})`, before: m }, c));
+    const gone = await deleteMember(no, (c, m) => audit(me, { kind: "member", action: "삭제", num: no, title: `${m.neo_name} (${m.neo_id})`, before: m }, c), me);
     if (!gone) redirect(withMsg(back, "이미 삭제된 직원입니다."));
     redirect(withMsg(back, `${cur.neo_name} 직원을 삭제했습니다.`));
   }, "/members");
@@ -134,7 +136,7 @@ export async function unlockLoginAction(fd: FormData) {
     const cur = await getMemberByNo(num(fd, "neo_no"));
     if (!cur) redirect(withMsg(back, "이미 삭제된 직원입니다.", "error"));
     const done = await unlockLogin(cur.neo_id, (c) =>
-      audit(me, { kind: "member", action: "잠금 풀기", num: cur.neo_no, title: `${cur.neo_name} (${cur.neo_id})`, note: "비밀번호를 연달아 틀려 잠긴 로그인을 풀었습니다." }, c));
+      audit(me, { kind: "member", action: "잠금 풀기", num: cur.neo_no, title: `${cur.neo_name} (${cur.neo_id})`, note: "비밀번호를 연달아 틀려 잠긴 로그인을 풀었습니다." }, c), me);
     redirect(withMsg(back, done ? `${cur.neo_name} 직원의 로그인 잠금을 풀었습니다. 지금 비밀번호로 다시 로그인할 수 있습니다.` : `${cur.neo_name} 직원은 이미 잠겨 있지 않습니다.`));
   }, "/members");
 }

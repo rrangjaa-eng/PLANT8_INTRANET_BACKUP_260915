@@ -420,9 +420,10 @@ export type PaymentFlags = {
   REQ_CEO: string | null;
   PAY_STATUS: string | null;
   /**
-   * 이 페이먼트를 지금 팀장 결재할 사람: roles.approverSubteam 의 팀장(등록자가 그 프로젝트를 볼 수 있으면 등록자 팀, 계정이 없어졌거나 다른 팀으로 옮겼으면 프로젝트 담당 팀. 승인요청 stepFor 와 같다).
-   * 조회할 때 채운다(repo/payments.ts LEADER_NOW). 없으면 null: 팀장 결재를 할 사람이 없다.
-   * 팀장 결재 칸(REQ_MANAGER_ID)에 남은 예전 팀장은 기록일 뿐 권한이 아니다.
+   * 이 페이먼트를 지금 팀장 결재할(승인한 뒤에는 취소할) 사람. 팀장 승인 전: roles.approverSubteam 의 팀장(등록자가 그 프로젝트를 볼 수 있으면 등록자 팀, 계정이 없어졌거나 다른 팀으로 옮겨 못 보면 프로젝트 담당 팀. 승인요청 stepFor 와 같다).
+   * 팀장 승인 뒤: 결재한 팀(app_payment_team)의 지금 팀장. 등록자가 팀을 옮겨도 바뀌지 않는다. 적어 둔 팀이 없는 옛 건은 승인한 사람(REQ_MANAGER_ID)이 지금도 이끄는 팀.
+   * 조회할 때 채운다(repo/payments.ts LEADER_NOW_SQL). 없으면 null: 팀장 결재·취소를 할 사람이 없다.
+   * 팀장 결재 칸(REQ_MANAGER_ID)에 이름이 남았다는 것만으로는 권한이 없다: 그 팀의 지금 팀장이어야 한다.
    * 빠뜨리면 팀장 결재가 아무에게도 안 보이므로 늘 채워 넘긴다(선택 칸이 아니다).
    */
   leader_now: string | null;
@@ -594,8 +595,8 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   const ceo = yes(p.REQ_CEO);
   const w = paymentWaits(p);
 
-  // 이 건의 팀장은 늘 지금 팀장(leader_now) 한 사람이다. 승인 전 결재도, 승인 뒤 취소(반려)도 지금 팀장만 한다.
-  // 팀장 결재 칸(REQ_MANAGER_ID)에 적힌 예전 팀장·승인한 사람은 기록이라 권한을 주지 않는다.
+  // 이 건의 팀장은 늘 지금 팀장(leader_now) 한 사람이다. 승인 전에는 결재할 팀의 지금 팀장이 결재하고, 승인 뒤에는 결재한 팀의 지금 팀장이 취소(반려)한다.
+  // 팀장 결재 칸(REQ_MANAGER_ID)에 적혀 있어도 지금 그 팀의 팀장이 아니면 권한을 주지 않는다.
   // 지금 팀장이 없으면 팀장 결재는 멈춘다: 관리팀 결재 대기에 「팀장 없음」으로 보이고(paymentStuckNoLeader), 직원 현황에서 팀장을 지정하면 이어진다.
   const leaderId = (p.leader_now ?? "").trim();
   // 관리팀이 먼저 승인했어도 팀장 차례는 지나가지 않는다: 팀장 승인 전이면 대표 승인 전까지 팀장이 승인·반려한다.
