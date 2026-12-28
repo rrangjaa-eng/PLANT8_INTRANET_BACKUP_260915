@@ -420,6 +420,8 @@ export async function updateProject(
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
     const code = listCode(cur?.project_name).code;
     const name = composeName(code, listCode(v.project_name).rest);
+    // 잠그는 차례: 법인카드 내역 → 클라이언트. 아래에서 행사명을 고칠 카드 줄을 먼저 번호 순으로 잡는다(가져오기와 서로 기다리지 않게)
+    await rows("SELECT num FROM CARD_USED WHERE event_num = ? ORDER BY num FOR UPDATE", [proNum], c);
     const clientKor = await holdClient(v.client, c, { code: cur.client, name: cur.client_kor });
     const set: Record<(typeof UPDATE_COLS)[number], unknown> = {
       client: v.client, client_kor: clientKor, client_name: v.client_name, team: teamOfSubteam(v.subteam), subteam: v.subteam, project_quotation: v.project_quotation,
@@ -460,6 +462,9 @@ export async function copyProject(
     const prefix = codePrefixFor(edate ? isoOf(edate) : null, at);
     const code = nextCode(prefix, await issuedMax(prefix, conn));
     await markIssued(code, conn);
+    // 잠그는 차례: 견적 항목 → 클라이언트. 아래에서 복사하며 읽을 원본 항목을 먼저 번호 순으로 잡는다
+    // (num 만 읽으면 프로젝트 번호 색인만 잡고 항목 줄은 잡지 않는다)
+    await rows("SELECT num, app_date FROM QUOTATION_LINE WHERE pro_num = ? ORDER BY num FOR SHARE", [src.pro_num], conn);
     const clientKor = await holdClient(src.client ?? "", conn, { code: src.client, name: src.client_kor });
     const r = await exec(
       INSERT_SQL,
@@ -593,16 +598,19 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
  * 견적 줄을 고치기 전에 프로젝트 행을 잠그고 승인 상태를 다시 본다. 화면에서 본 뒤 그사이 관리팀·대표 승인이 났으면 고치지 않는다.
  * 같은 트랜잭션 안에서 부른다. 관리팀 승인(setProjectFlag)은 이 잠금이 풀린 뒤에 돌아, 고친 내용을 보지 못한 채 승인되지 않는다.
  * allowLocked: 잠긴 프로젝트에 관리팀이 조정 줄을 더할 때(rules.canAddLine 으로 이미 가린 경우). 행은 잠그되 승인 상태로 막지 않는다.
+ * 돌려주는 값: 잠근 뒤의 지금 승인이 끝나 있는가(그사이 대표가 승인을 취소했을 수 있어, 기록의 메모는 이것으로 적는다)
  */
-export async function lockOpenProject(proNum: number, db: Db, allowLocked = false): Promise<void> {
+export async function lockOpenProject(proNum: number, db: Db, allowLocked = false): Promise<boolean> {
   const p = await one<{ confirm_admin: string | null; confirm_ceo: string | null }>(
     "SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE",
     [proNum],
     db,
   );
   if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
-  if (!allowLocked && (yes(p.confirm_admin) || yes(p.confirm_ceo)))
+  const locked = projectLocked(p);
+  if (!allowLocked && locked)
     throw new FormError("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+  return locked;
 }
 
 /**
@@ -702,6 +710,9 @@ const APPROVAL_STEP: Record<string, { action: string; label: string }> = {
       .map((a) => [a, { action: isRejectAction(a) ? "반려" : "승인", label: PAYMENT_ACTION_LABEL[a] }]),
   ),
 };
+
+/** 변경 기록에서 결재로 남는 작업 이름(승인요청·승인·반려·승인취소). 내용을 저장한 기록과 가를 때 쓴다(repo/lastEdit) */
+export const APPROVAL_ACTIONS = [...new Set(Object.entries(APPROVAL_STEP).filter(([k]) => k !== OLD_INTRANET_ACTION).map(([, x]) => x.action))];
 
 export const approvalLog = (target: "project" | "payment", num: number) =>
   rows<{ action: string; actor_id: string; actor_name: string; reason: string | null; created_at: string }>(

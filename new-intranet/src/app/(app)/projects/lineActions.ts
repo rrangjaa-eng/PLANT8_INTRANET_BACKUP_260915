@@ -139,7 +139,7 @@ async function readNew(raw: RawNew, where: string): Promise<LineInput> {
   }, where);
 }
 
-/** 변경 기록은 저장과 같은 트랜잭션(c) 안에서 적는다: 밖에서 다시 읽으면 그사이 남이 저장한 값이 내 기록에 섞인다(동시-16) */
+/** 변경 기록은 저장과 같은 트랜잭션(c) 안에서 적는다: 밖에서 다시 읽으면 그사이 남이 저장한 값이 내 기록에 섞인다(동시-16). locked: 잠근 뒤의 승인 상태(lockOpenProject) */
 async function auditNew(me: Awaited<ReturnType<typeof requireUser>>, proNum: number, ids: number[], locked: boolean, c: Db) {
   for (const id of ids) {
     const made = await getLine(id, c);
@@ -168,10 +168,10 @@ export async function addLineRow(input: { pro_num: number; once: string } & Reco
     fd.set("_once", String(input?.once ?? ""));
     if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
     const { reopened } = await tx(async (c) => {
-      await lockOpenProject(p.pro_num, c, locked);
+      const still = await lockOpenProject(p.pro_num, c, locked);
       const id = await insertLine(p.pro_num, v, me.neo_id, c);
       const reopened = await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c);
-      await auditNew(me, p.pro_num, [id], locked, c);
+      await auditNew(me, p.pro_num, [id], still, c);
       return { reopened };
     });
     return { ok: true, msg: "등록했습니다." + (reopened ? REOPEN_NOTE : "") };
@@ -315,7 +315,7 @@ export async function saveLinesBulk(fd: FormData) {
     if (fresh.length && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const { reopened } = await tx(async (c) => {
       // 잠긴 프로젝트는 고칠 줄이 없고(lineEditable) 관리팀의 조정 줄만 들어온다(canAddLine)
-      await lockOpenProject(p.pro_num, c, locked && !changes.length);
+      const still = await lockOpenProject(p.pro_num, c, locked && !changes.length);
       const held = await lockLinesForEdit(changes.map((ch) => ch.line), c);
       for (const ch of changes) await writeRow(ch, held.get(Number(ch.line.num))!, me.neo_id, c);
       const out: number[] = [];
@@ -323,7 +323,7 @@ export async function saveLinesBulk(fd: FormData) {
       const reopened = await reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c);
       for (const ch of changes)
         await audit(me, { kind: "line", action: "수정", num: ch.line.num, pro: p.pro_num, title: lineTitle(ch.line), before: ch.line, after: await getLine(ch.line.num, c) }, c);
-      await auditNew(me, p.pro_num, out, locked, c);
+      await auditNew(me, p.pro_num, out, still, c);
       return { reopened };
     });
     const done = [changes.length ? `${changes.length}건을 저장했습니다.` : "", fresh.length ? `새 항목 ${fresh.length}건을 등록했습니다.` : ""].filter(Boolean).join(" ");

@@ -14,7 +14,7 @@ import { syncDbs } from "@/lib/afterCutover";
 import { isLegacyTable } from "@/lib/legacyTables";
 import { CUTOVER_WIPE } from "@/lib/cutover";
 import { applyAppTables } from "../scripts/dbSetup";
-import { cutoverBody } from "../scripts/sync-job";
+import { cutoverBody, finishCutoverDone, keepPartnerAccounts } from "../scripts/sync-job";
 
 // 복사해 올 곳(로컬 DB)은 지금 설정의 DB, 시험은 새로 만든 DB 에서 (pool 은 처음 쓸 때 DB 이름을 읽는다)
 const SRC = process.env.DB_NAME || "PLANT8_INTRANET";
@@ -46,7 +46,8 @@ beforeAll(async () => {
       await admin.query(`INSERT INTO \`${d}\`.\`${n}\` SELECT * FROM \`${SRC}\`.\`${n}\``);
     }
   }
-  await admin.query(`CREATE TABLE \`${names.base}\`.x (a INT)`);
+  await admin.query(`CREATE TABLE \`${names.base}\`.fone_partners LIKE \`${SRC}\`.fone_partners`);
+  await admin.query(`INSERT INTO \`${names.base}\`.fone_partners SELECT * FROM \`${SRC}\`.fone_partners`);
   await applyAppTables(() => undefined);
 });
 afterAll(async () => {
@@ -56,6 +57,26 @@ afterAll(async () => {
 });
 
 describe("전환 본체", () => {
+  it("업체 계좌를 되살린 뒤에 멈추면, 다시 할 때 쓸 떠 둔 계좌와 지난 기준이 남아 있다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await q("INSERT INTO fone_partners (company, account_number) VALUES ('__cb_partner', '국민 1 가')");
+    const num = (await one<{ num: number }>("SELECT num FROM fone_partners WHERE company = '__cb_partner'"))!.num;
+    await q("INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at) VALUES (?, '국민', '1', '가', '국민 1 가', 1, '', NOW())", [num]);
+    await keepPartnerAccounts(names.base, false);
+    await q("RENAME TABLE app_cate_off TO __cb_cate_off"); // 계좌 되살리기 바로 뒤 단계(없어진 분류 표시 치우기)에서 멈추게
+    try {
+      await expect(cutoverBody({ database: LIVE, ref: REF, names }, {
+        cafe24: async () => ({ state: "ok", mismatch: null }),
+        recordImported: async () => undefined,
+      })).rejects.toThrow(/app_cate_off/);
+    } finally {
+      await q("RENAME TABLE __cb_cate_off TO app_cate_off");
+    }
+    expect((await q("SELECT 1 x FROM app_partner_account_keep WHERE partner_num = ?", [num])).length).toBe(1);
+    expect((await q("SELECT 1 x FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'fone_partners'", [names.base])).length).toBe(1);
+    await q("DELETE FROM fone_partners WHERE num = ?", [num]);
+  });
+
   it("비밀번호·시험 자료·옛 값·페이먼트 줄·전환 뒤 장치·사진·대조표·기록을 한 번에 끝낸다", async (ctx) => {
     if (!up) return ctx.skip();
     // 시험 기간의 모습: 예약된 전환, 시험 입력(회계 원장 대조표), 비어 버린 페이먼트 줄 표
@@ -105,8 +126,13 @@ describe("전환 본체", () => {
     for (const { table, where } of CUTOVER_WIPE)
       if (table !== "app_payment_line" && (await one(`SELECT 1 x FROM \`${table}\`${where ? ` WHERE ${where}` : ""} LIMIT 1`))) left.push(table);
     expect(left).toEqual([]);
-    const dbs = (await q<{ d: string }>("SELECT SCHEMA_NAME d FROM information_schema.SCHEMATA")).map((x) => x.d);
-    expect(dbs).not.toContain(names.base);
+    // 다시 할 때 업체 계좌를 가리는 데 쓰는 지난 기준은 「완료」로 적을 때까지 남고, 적은 뒤 지운다
+    const dbs = async () => (await q<{ d: string }>("SELECT SCHEMA_NAME d FROM information_schema.SCHEMATA")).map((x) => x.d);
+    expect(await dbs()).toContain(names.base);
+    await finishCutoverDone(msg, true, names.base);
+    expect((await one<{ status: string }>("SELECT status FROM app_cutover WHERE id = 1"))!.status).toBe("done");
+    expect(await dbs()).not.toContain(names.base);
+    expect(await q("SELECT 1 FROM app_partner_account_keep LIMIT 1")).toEqual([]);
 
     // 페이먼트에 묶은 견적 줄을 옛 칸에서 다시 만들고, 전환 뒤 장치(중복 막기·연결)를 걸었다
     const [{ n: src }] = await q<{ n: number }>(`SELECT COUNT(*) n FROM \`${SRC}\`.app_payment_line`);

@@ -43,7 +43,7 @@ close_state() {
   if ! grep -qiE "permission|forbidden|unauthenticated|403" <<<"$out" && grep -qiE "NOT_FOUND|not found|no such object|does not exist|matched no objects" <<<"$out"; then echo no; else echo unknown; fi
 }
 # 아직 돌고 있는(또는 확인할 수 없는) 회차가 있는가. 기다리다 끊겨도 정리 작업은 계속 돌 수 있다
-maybe_running() { local r; r="$(gcloud run jobs executions list --job="$JOB" --region="$REGION" --filter='status.completionTime=null' --format='value(name)' 2>/dev/null)" || return 0; [ -n "$r" ]; }
+maybe_running() { local r; r="$(running_execs 2>/dev/null)" || return 0; [ -n "$r" ]; }
 
 # 끝까지 가지 못하고 멈출 때(오류·중단 포함) 멈춰 둔 것을 되살릴지 정한다.
 #   PAUSED·CLOSED = 이 스크립트가 스케줄러를 멈춤·올리는 통로를 막음, STARTED = 정리 작업을 돌리기 시작함, KEEP = 지우기 시작한 뒤라 되살리면 안 됨
@@ -76,7 +76,7 @@ on_exit() {
 trap on_exit EXIT
 stop_here() { exit 1; }
 running_now() {
-  if ! RUNNING="$(gcloud run jobs executions list --job="$JOB" --region="$REGION" --filter='status.completionTime=null' --format='value(name)' 2>"$ERR_FILE")"; then
+  if ! RUNNING="$(running_execs 2>"$ERR_FILE")"; then
     if grep -qiE "NOT_FOUND|not found|does not exist|Cannot find" "$ERR_FILE"; then RUNNING=""
     else
       echo "  동기화 작업이 지금 실행 중인지 확인하지 못했습니다(권한·네트워크 문제일 수 있습니다). 지우지 않고 멈춥니다."; sed 's/^/    /' "$ERR_FILE"; stop_here
@@ -123,6 +123,18 @@ close_upload() {
   echo "  예전 서버의 올리는 통로를 막았습니다. 올라오던 것이 끝나도록 5분 기다립니다."
   sleep 300   # 받는 곳 한 요청의 시간 제한(Cloud Run 기본값 300초, common.sh deploy_upload 는 따로 정하지 않음)
 }
+# 정리 작업이 지우는 것(예전 자료 사본 DB·버킷 폴더) 가운데 남은 것을 줄마다 하나씩. 보지 못하면 실패. DB 이름 끝은 src/lib/afterCutover.ts syncDbs 와 같다
+CLOSE_DBS="_aws _aws_new _cutover _old_input _old_input_new"
+close_left() {
+  local dbs s p rc
+  dbs="$(gcloud sql databases list --instance="$INSTANCE" --format='value(name)')" || return 1
+  for s in $CLOSE_DBS; do if grep -qx "$DB$s" <<<"$dbs"; then echo "DB $DB$s"; fi; done
+  while read -r p; do
+    rc=0; gtry gcloud storage ls "$BUCKET/$p" || rc=$?
+    case "$rc" in 0) echo "버킷 $p" ;; 2) ;; *) return 1 ;; esac
+  done < <(jq -r '.folders[] | select(.close) | .prefix' "$(dirname "$0")/bucket-folders.json")
+}
+CLEANED="올리는 통로를 막은 뒤 0단계에서 지웠습니다"
 run_close() { STARTED=1; gcloud run jobs execute "$JOB" --region="$REGION" --wait --update-env-vars="$1"; }
 if gexists gcloud run jobs describe "$JOB" --region="$REGION"; then
   running_now
@@ -140,7 +152,15 @@ if gexists gcloud run jobs describe "$JOB" --region="$REGION"; then
   fi
   KEEP=1   # 다 지웠다. 이 뒤에 멈추면 자동 실행·통로를 되살리지 않고 다시 실행하게 한다
 else
-  echo "  동기화 작업이 없어 건너뜁니다(이미 정리했거나 처음부터 없음)."
+  # 작업이 없다고 정리가 끝난 것은 아니다(누가 콘솔에서 작업만 먼저 지웠을 수 있다). 지울 것이 남았는지 실제로 본다
+  LEFT="$(close_left)" || { echo "  동기화 작업이 없는데, 정리할 자료가 남았는지 확인하지 못했습니다(권한·네트워크 문제일 수 있습니다). 멈춥니다."; stop_here; }
+  if [ -n "$LEFT" ]; then
+    echo "  동기화 작업이 없는데 정리할 자료(예전 비밀번호가 들어 있을 수 있음)가 남아 있습니다: $(paste -sd, - <<<"$LEFT")"
+    echo "  정리는 그 작업이 합니다. bash deploy/setup-sync.sh $PROJECT_ID 로 작업을 다시 만든 뒤(끝에 나오는 예전 서버 명령은 쓰지 않음) 이 스크립트를 다시 실행하세요."
+    stop_here
+  fi
+  CLEANED="앞서 지워져 남아 있지 않은 것을 확인했습니다"
+  echo "  동기화 작업도, 정리할 자료(사본 DB·버킷 덤프)도 이미 없습니다."
 fi
 
 echo "■ 1/3 스케줄러·동기화 작업 삭제"
@@ -153,7 +173,9 @@ remove "동기화 작업" gcloud run jobs describe "$JOB" --region="$REGION" -- 
 for f in "$(dirname "$0")"/alerts/*.json; do
   grep -q "__JOB__" "$f" || continue
   title="$(jq -r .displayName "$f")"
-  for p in $(gcloud monitoring policies list --filter="displayName=\"$title\"" --format='value(name)'); do
+  # 목록을 못 봤으면 「0개」로 치지 않는다(남은 「멈춤」 경보가 계속 메일을 보낸다)
+  found="$(gcloud monitoring policies list --filter="displayName=\"$title\"" --format='value(name)')" || { echo "  경보를 확인하지 못함: $title"; FAIL=1; continue; }
+  for p in $found; do
     gcloud monitoring policies delete "$p" --quiet >/dev/null && echo "  경보 지움: $title" || { echo "  경보를 지우지 못함: $title"; FAIL=1; }
   done
 done
@@ -172,4 +194,4 @@ fi
 
 echo "■ 3/3 끝. 예전 서버(EC2)에서는 할 일이 없습니다(예전 서버는 바꾸지 않습니다)."
 echo "예전 서버의 15분 보내기는 그대로 돌지만, 받는 곳과 토큰이 없어져 아무것도 들어오지 않습니다."
-echo "버킷의 예전 인트라넷 덤프($(jq -r '[.folders[] | select(.close) | .prefix] | join("·")' "$(dirname "$0")/bucket-folders.json"))는 올리는 통로를 막은 뒤 0단계에서 지웠습니다. cafe24 인트라넷 자료 파일(cafe24/)은 남깁니다."
+echo "버킷의 예전 인트라넷 덤프($(jq -r '[.folders[] | select(.close) | .prefix] | join("·")' "$(dirname "$0")/bucket-folders.json"))는 $CLEANED. cafe24 인트라넷 자료 파일(cafe24/)은 남깁니다."

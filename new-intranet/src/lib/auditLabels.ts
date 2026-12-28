@@ -22,7 +22,7 @@ export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", 
 const COMMON: Record<string, string> = {
   num: "번호", pro_num: "프로젝트 번호", writeid: "등록자 아이디", writeID: "등록자 아이디", writer: "등록자",
   cate1_num: "대분류 번호", cate1_name: "대분류", cate1_align: "대분류 순서", cate2_num: "소분류 번호", cate2_name: "소분류", cate2_align: "소분류 순서",
-  card_num: "카드번호", card_name: "카드명", neo_team: "국", neo_subteam: "팀",
+  card_num: "카드번호", card_name: "카드명", neo_team: "국", neo_subteam: "팀", stopped: "사용 중지(1)/사용 중(0)",
 };
 
 const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
@@ -31,7 +31,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     project_edate: "행사 시작일", project_quotation: "사전견적", project_date: "행사일", project_place: "장소", project_target: "규모",
     project_name: "행사명", invoice_money: "계산서 금액", invoice_date: "계산서 발행일", invoice_price: "계산서 합계",
     confirm_manager: "승인요청", confirm_kuckjang: "팀장 승인", confirm_admin: "관리팀 승인", confirm_ceo: "대표 승인",
-    carry_year: "이월된 해", ledger_sales: "회계 원장 매출", ledger_cost: "회계 원장 비용", ledger_memo: "대조표 비용 메모", project_appdate: "등록일", po_gbn: "PO 구분", po_number: "PO 번호", description: "비고", common_project: "공통 프로젝트",
+    carry_year: "이월된 해", kept_year: "이월 안 함으로 정한 해", ledger_sales: "회계 원장 매출", ledger_cost: "회계 원장 비용", ledger_memo: "대조표 비용 메모", project_appdate: "등록일", po_gbn: "PO 구분", po_number: "PO 번호", description: "비고", common_project: "공통 프로젝트",
   },
   line: {
     quo_price: "단가", quo_soo: "수량", quo_day: "일수", quo_expect: "견적가", quo_execute: "실행가", quo_benefit: "매출이익",

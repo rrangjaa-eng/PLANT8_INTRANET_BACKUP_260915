@@ -18,7 +18,7 @@ import {
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
 import { listCode, splitCode } from "@/lib/projectCode";
-import { getCarry, setCarry, type Carry } from "@/lib/repo/carry";
+import { carryState, getCarry, setCarry, type Carry } from "@/lib/repo/carry";
 import { baseYearOf, carryReleased } from "@/lib/carryRules";
 import { yes } from "@/lib/flags";
 
@@ -151,7 +151,7 @@ export async function saveProject(fd: FormData) {
         if (uncarry) await setCarry(cur.pro_num, null, me, c);
         await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: r.before, after: r.after }, c);
         if (carry?.to_year && uncarry)
-          await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: { carry_year: carry.to_year }, after: { carry_year: "" }, note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry.to_year}년)을 지움` }, c);
+          await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: carryState(carry), after: carryState(), note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry.to_year}년)을 지움` }, c);
       });
       const note = reopened ? REOPEN_NOTE : "";
       if (carry?.to_year && uncarry) {

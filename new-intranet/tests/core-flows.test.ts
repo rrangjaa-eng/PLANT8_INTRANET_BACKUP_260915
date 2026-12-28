@@ -255,7 +255,7 @@ describe("직원 추가·수정·삭제", () => {
       const last = await memberOf(other.neo_id);
       const base = { neo_no: String(last.neo_no), _ver: verOf(last, MEMBER_VER), neo_name: "다른관리", neo_id: last.neo_id };
       expect((await save({ ...base, neo_name: "막힌내가고침", neo_subteam: ADMIN_SUBTEAM })).error).toBe(ACTOR_CHANGED);
-      expect((await save({ neo_name: "새직원", neo_id: `${P}staff`, neo_subteam: "기획1팀", neo_pass: "new-member-1" })).error).toBe(ACTOR_CHANGED);
+      expect((await save({ neo_name: "새직원", neo_id: `${P}staff`, neo_subteam: "기획1팀", neo_pass: "new-member-1" })).error).toContain(ACTOR_CHANGED); // 비밀번호를 보낸 저장이라 「비밀번호는 다시 적어 주세요」가 뒤에 붙는다
       expect((await remove(last.neo_no)).error).toBe(ACTOR_CHANGED);
       expect(await getMemberById(`${P}staff`)).toBeUndefined();
       // other 하나만 남았을 때 other 를 막거나 옮기거나 지우면 아무도 남지 않는다: 저장하는 사람과 상관없이 저장 함수가 막는다

@@ -61,11 +61,11 @@ bash deploy/setup-safety.sh "$PROJECT_ID" 경보받을메일@예시.com
 3. 콘솔 → Cloud Run → 작업(`JOB`) → 실행 기록에 최근 실행이 없거나 시작하자마자 끝나면, `bash deploy/setup-sync.sh "$PROJECT_ID" --job-only` 로 작업을 다시 올린다(EC2는 그대로).
 4. 결제 문제면 콘솔 위쪽에 결제 안내가 뜬다.
 
-## 예전 서버 자료가 안 올 때
+## 예전 인트라넷 자료가 안 올 때
 
 서버 오류 경보에 `[upload] 토큰이 맞지 않아 올리기를 거절함` 이 있으면 예전 서버(EC2)에 붙여 둔 업로드 토큰이 받는 곳과 어긋난 것이다.
 그대로 두면 예전 인트라넷 자료가 더는 오지 않는다(가져오기는 「바뀐 것 없음」으로 남는다).
-1. 최근에 `ROTATE_TOKEN=1 bash deploy/setup-sync.sh …` 로 토큰을 바꿨다면 그때 나온 EC2 명령을 EC2 브라우저 터미널에 다시 붙여 넣는다(`bash deploy/show-ec2-command.sh "$PROJECT_ID"` 로 다시 볼 수 있다).
+1. 최근에 `ROTATE_TOKEN=1 bash deploy/setup-sync.sh …` 로 토큰을 바꿨다면 그때 나온 EC2 명령을 EC2 브라우저 터미널에 다시 붙여 넣는다(만든 뒤 2시간 안이면 `bash deploy/show-ec2-command.sh "$PROJECT_ID"` 로 다시 볼 수 있다. 지났거나 도중에 끊겼으면 `bash deploy/setup-sync.sh "$PROJECT_ID"` 를 그냥 다시 돌린다: 새 토큰으로 올라온 것이 없으면 토큰은 그대로 두고 명령을 다시 만들어 붙여 넣으라고 안내한다). 붙여 넣은 명령은 한 번 꼭 올려 보고, 못 올리면 「완료」 대신 실패로 끝난다.
 2. 바꾼 적이 없는데 계속 나오면 누가 토큰을 짐작해 올리려는 것일 수 있다. `ROTATE_TOKEN=1 bash deploy/setup-sync.sh "$PROJECT_ID"` 로 토큰을 바꾸고 EC2 명령을 다시 붙여 넣는다.
 토큰 없이 온 낯선 요청은 오류로 남기지 않는다(경보가 잦아지지 않게).
 

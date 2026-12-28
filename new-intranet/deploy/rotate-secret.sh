@@ -177,7 +177,7 @@ db)
     job_db_ver "$NEW" || { echo "자동 가져오기를 새 판으로 옮기지 못했습니다(예전 비밀번호가 아직 통해 가져오기는 계속됨). 원인을 본 뒤 같은 명령을 다시 돌리세요."; exit 1; }
     # 이미 돌던 회차는 예전 비밀번호를 쥐고 있다. 끝날 때까지 기다린 뒤 막는다(한 회차 최대 60분)
     for _ in $(seq 1 390); do
-      RUNNING="$(gcloud run jobs executions list --job="$JOB" --project="$PROJECT_ID" --region="$REGION" --filter='NOT status.completionTime:*' --format='value(name)')"
+      RUNNING="$(running_execs)"
       [ -n "$RUNNING" ] || break
       sleep "$STEP_SEC"
     done

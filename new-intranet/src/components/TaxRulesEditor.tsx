@@ -1,5 +1,5 @@
 "use client";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
 import { fmtAmount } from "@/lib/money";
@@ -35,6 +35,15 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
       return out;
     });
   const clean = cleanOf(rows);
+  // 「삭제」 단추는 줄과 함께 사라진다: 키보드 자리를 그 자리에 올라온 줄의 첫 칸, 마지막 줄이었으면 「구분 더하기」로 옮긴다
+  const refocus = useRef<number | null>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const i = refocus.current;
+    if (i === null) return;
+    refocus.current = null;
+    (box.current?.querySelectorAll("tbody tr")[i]?.querySelector("input") ?? add.current)?.focus();
+  }, [rows, box]);
 
   return (
     <div className="taxrules" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as React.Ref<HTMLDivElement>}>
@@ -69,7 +78,7 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
                 <td className="c nowrap">
                   <button type="button" className="btn small" disabled={i === 0} onClick={() => move(i, -1)} aria-label={rowLabel(rowName(i), "위로")}>▲</button>{" "}
                   <button type="button" className="btn small" disabled={i === rows.length - 1} onClick={() => move(i, 1)} aria-label={rowLabel(rowName(i), "아래로")}>▼</button>{" "}
-                  <button type="button" className="btn small" disabled={rows.length <= 1} onClick={() => setRows((list) => list.filter((x) => x.key !== r.key))} aria-label={rowLabel(rowName(i), "삭제")}>삭제</button>
+                  <button type="button" className="btn small" disabled={rows.length <= 1} onClick={() => { refocus.current = i; setRows((list) => list.filter((x) => x.key !== r.key)); }} aria-label={rowLabel(rowName(i), "삭제")}>삭제</button>
                 </td>
               </tr>
             );
@@ -77,7 +86,7 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
         </tbody>
       </table>
       {clash && <ClashNote label="세금 구분" other={clash.map((r) => `${r.name} — ${TAX_MODE_LABEL[r.mode]}${r.mode === "none" ? "" : ` ${r.formula}`}`).join(", ")} onTake={take} />}
-      <button type="button" className="btn small" disabled={rows.length >= 20}
+      <button ref={add} type="button" className="btn small" disabled={rows.length >= 20}
         onClick={() => { const key = next.current++; setRows((list) => [...list, { name: "", mode: "none", formula: "", key }]); }}>
         구분 더하기
       </button>

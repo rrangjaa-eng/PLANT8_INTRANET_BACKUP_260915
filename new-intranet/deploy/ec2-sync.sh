@@ -8,7 +8,10 @@ ETC=/etc/plant8-intranet-sync
 STATE=/var/lib/plant8-intranet-sync
 LOG=/var/log/plant8-intranet-sync.log
 exec 9>/run/plant8-intranet-sync.lock
-flock -n 9 || exit 0   # 앞 회차가 아직 돌고 있으면 건너뜀
+# SYNC_FORCE=1(설치 스크립트가 줌): 올리기가 되는지 확인하는 회차. 건너뛰지 않고, 올리지 못하면 실패로 끝난다
+FORCE="${SYNC_FORCE:-0}"
+if [ "$FORCE" = 1 ]; then flock -w 600 9 || { echo "앞 회차가 10분 넘게 끝나지 않아 올리지 못했습니다"; exit 4; }
+else flock -n 9 || exit 0; fi   # 앞 회차가 아직 돌고 있으면 건너뜀
 mkdir -p "$STATE"
 # 기록이 1MB를 넘으면 뒷부분만 남긴다
 if [ -f "$LOG" ] && [ "$(stat -c %s "$LOG")" -gt 1048576 ]; then tail -n 2000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"; fi
@@ -30,13 +33,14 @@ ec2_dump "$WORK/my.cnf" "$DB_NAME" "$WORK/err" > "$WORK/dump.sql.gz" \
 gzip -t "$WORK/dump.sql.gz"
 fp > "$WORK/fp2.txt"
 if ! cmp -s "$WORK/fp1.txt" "$WORK/fp2.txt"; then
+  [ "$FORCE" != 1 ] || { say "덤프하는 동안 입력이 있어 올리지 못했습니다"; exit 4; }
   say "덤프하는 동안 입력이 있어 이번 회차는 건너뜀(다음 회차에 다시)"; exit 0
 fi
 
 # 바뀐 것이 없으면 올리지 않는다. 새 인트라넷은 마지막으로 반영한 덤프를 버킷 keep/ 에 따로 남겨 두므로,
 # 며칠 동안 바뀐 것이 없어 sync/ 덤프가 지워져도 이어서 가져오고 전환할 수 있다(scripts/sync-job.ts keepDump)
 SUM="$(sha256sum "$WORK/dump.sql.gz" | cut -d' ' -f1)"
-if [ "$SUM" = "$(cat "$STATE/last.sha256" 2>/dev/null || true)" ]; then
+if [ "$FORCE" != 1 ] && [ "$SUM" = "$(cat "$STATE/last.sha256" 2>/dev/null || true)" ]; then
   say "변경 없음"; exit 0
 fi
 

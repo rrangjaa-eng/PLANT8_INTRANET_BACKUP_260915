@@ -6,7 +6,7 @@ import { deleteMember, insertMember, unlockLogin, updateMember, getMemberByNo, N
 import type { Db } from "@/lib/db";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
-import { choiceOf, isAdminTeam, leaderKeyForSubteam, sameName, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
+import { canLogin, choiceOf, isAdminTeam, leaderKeyForSubteam, sameName, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf, type Settings } from "@/lib/settingsRules";
 
@@ -137,8 +137,11 @@ export async function unlockLoginAction(fd: FormData) {
     const me = await requireAdminTeam();
     const cur = await getMemberByNo(num(fd, "neo_no"));
     if (!cur) redirect(withMsg(back, "이미 삭제된 직원입니다.", "error"));
-    const done = await unlockLogin(cur.neo_id, (c, who = cur) =>
-      audit(me, { kind: "member", action: "잠금 풀기", num: who.neo_no, title: `${who.neo_name} (${who.neo_id})`, note: "비밀번호를 연달아 틀려 잠긴 로그인을 풀었습니다." }, c), me);
-    redirect(withMsg(back, done ? `${cur.neo_name} 직원의 로그인 잠금을 풀었습니다. 지금 비밀번호로 다시 로그인할 수 있습니다.` : `${cur.neo_name} 직원은 이미 잠겨 있지 않습니다.`));
+    let blocked = false;
+    const done = await unlockLogin(cur.neo_id, (c, who = cur) => {
+      blocked = !canLogin(who);
+      return audit(me, { kind: "member", action: "잠금 풀기", num: who.neo_no, title: `${who.neo_name} (${who.neo_id})`, note: "비밀번호를 연달아 틀려 잠긴 로그인을 풀었습니다." }, c);
+    }, me);
+    redirect(withMsg(back, done ? `${cur.neo_name} 직원의 로그인 잠금을 풀었습니다. ${blocked ? "로그인이 「차단」된 계정이라, 「수정」에서 「허용」으로 바꿔야 로그인할 수 있습니다." : "지금 비밀번호로 다시 로그인할 수 있습니다."}` : `${cur.neo_name} 직원은 이미 잠겨 있지 않습니다.`));
   }, "/members");
 }

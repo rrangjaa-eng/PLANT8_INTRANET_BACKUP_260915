@@ -3,9 +3,10 @@
  * 그 건을 저장한 기록만 본다: 업체명·분류·팀 이름을 원본에서 바꿔 이 화면의 글자가 함께 바뀐 것은 원본의 기록에만 남는다(그래서 글도 「마지막 저장」이다).
  * 부르는 화면이 그 건을 볼 수 있는지 먼저 확인한 뒤에 부른다. 바뀐 값은 읽지 않는다.
  */
-import { LIVE_SAVES, LOST_ACTION, ledgerNote, SYSTEM_ACTOR, type AuditKind } from "../audit";
+import { LIVE_SAVES, LOST_ACTION, ledgerNote, movedOut, SYSTEM_ACTOR, type AuditKind } from "../audit";
 import { KIND_LABEL } from "../auditLabels";
 import { rows, pool, type Db } from "../db";
+import { APPROVAL_ACTIONS } from "./projects";
 
 /**
  * 화면마다 보는 기록. lines(실행가 화면)는 프로젝트에 딸린 견적 항목 기록이라 지운 항목도 나온다.
@@ -24,9 +25,8 @@ const NOT_LEDGER = "COALESCE(detail, '') NOT LIKE ?";
 const LEDGER_LIKE = `%"note":"${ledgerNote("____")}%`;
 /** 전환하면 업무 자료를 예전 인트라넷 것으로 바꾸고 변경 기록만 남긴다. 그 앞 기록은 시험 기간의 것이라 같은 번호의 다른 자료에 붙을 수 있다 */
 const AFTER_CUTOVER = "created_at >= COALESCE((SELECT finished_at FROM app_cutover WHERE id = 1 AND status = 'done'), '1000-01-01')";
-
-/** 법인카드 사용을 다른 프로젝트로 옮긴 기록은 옮겨 간 쪽 번호로 남는다. 떠난 프로젝트는 바뀐 칸의 전 값으로 찾는다(audit.diffRows 의 [전, 후]) */
-const MOVED_OUT = { sql: "kind = 'card' AND detail LIKE ?", param: (num: number) => `%"event_num":["${num}",%` };
+/** 결재와 자동 승인 풀림은 내용을 저장한 것이 아니다(불편-37: 내용을 마지막으로 저장한 사람). 누가 결재했는지는 화면의 승인 기록에 있다 */
+const NOT_APPROVAL = `action NOT IN (${APPROVAL_ACTIONS.map(() => "?").join(", ")})`;
 
 export type LastEdit = { who: string; at: string; what: string };
 
@@ -35,14 +35,19 @@ export async function lastEdit(of: LastEditOf, num: number, db: Db = pool()): Pr
   const { kinds, col } = OF[of];
   const last = (where: string, params: unknown[]) => rows<{ id: number; created_at: string; actor_id: string; actor_name: string | null; kind: AuditKind; action: string }>(
     `SELECT id, created_at, actor_id, actor_name, kind, action FROM app_audit_log
-      WHERE ${where} AND ${LIVE_SAVES.sql} AND ${NOT_LEDGER} AND ${AFTER_CUTOVER}
+      WHERE ${where} AND ${LIVE_SAVES.sql} AND ${NOT_LEDGER} AND ${NOT_APPROVAL} AND ${AFTER_CUTOVER}
       ORDER BY id DESC LIMIT 1`,
-    [...params, ...LIVE_SAVES.params, LEDGER_LIKE],
+    [...params, ...LIVE_SAVES.params, LEDGER_LIKE, ...APPROVAL_ACTIONS],
     db,
   );
   const found = await last(`${col} = ? AND kind IN (${kinds.map(() => "?").join(", ")})`, [num, ...kinds]);
   // 한 질의에 「또는」으로 묶으면 프로젝트 번호 색인을 쓰지 못한다
-  if (of === "lines") found.push(...(await last(MOVED_OUT.sql, [MOVED_OUT.param(num)])));
+  if (of === "lines") {
+    const left = movedOut(num, ["card"]);
+    found.push(...(await last(left.sql, left.params)));
+    // 프로젝트를 복사하면 견적 항목이 함께 생기지만 기록은 프로젝트 「복사」 한 건이다
+    found.push(...(await last("kind = 'project' AND action = '복사' AND target_num = ?", [num])));
+  }
   const r = found.sort((a, b) => Number(b.id) - Number(a.id))[0];
   if (!r) return null;
   return {

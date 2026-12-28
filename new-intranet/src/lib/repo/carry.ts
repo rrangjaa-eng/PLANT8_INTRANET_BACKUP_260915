@@ -7,6 +7,9 @@ import { lineSumSql } from "../rules";
 /** 프로젝트 이월. 규칙은 lib/carryRules.ts */
 export type Carry = { pro_num: number; to_year: number | null; kept_year: number | null; by_name: string; updated_at: string };
 
+/** 변경 기록에 적는 이월 값. 이월을 정하면 「이월 안 함」도 함께 지워지므로(setCarry) 늘 두 칸을 함께 적는다 */
+export const carryState = (c?: Pick<Carry, "to_year" | "kept_year">) => ({ carry_year: c?.to_year ?? "", kept_year: c?.kept_year ?? "" });
+
 export async function getCarry(proNum: number, db: Db = pool()): Promise<Carry | undefined> {
   return one<Carry>("SELECT pro_num, to_year, kept_year, by_name, updated_at FROM app_project_carry WHERE pro_num = ?", [proNum], db);
 }

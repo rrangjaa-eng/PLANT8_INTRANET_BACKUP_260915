@@ -5,16 +5,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { PoolConnection } from "mysql2/promise";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { dropPayments } from "./dropPayments";
 import { exec, one, pool, tx } from "@/lib/db";
-import { ACTOR_CHANGED, ACTOR_GONE } from "@/lib/actorRole";
+import { ACTOR_CHANGED, ACTOR_GONE, holdActing } from "@/lib/actorRole";
 import { noteActing, withOnceSlot } from "@/lib/once";
 import type { Member } from "@/lib/roles";
 import { verOf } from "@/lib/ver";
-import { holdMembersInOrder, holdTeams, insertMember, renameSubteam } from "@/lib/repo/members";
-import { getProject, PROJECT_VER, setProjectFlag, projectSeen, updateProject } from "@/lib/repo/projects";
+import { deleteMember, holdMembersInOrder, holdTeams, insertMember, lockTeamList, renameSubteam } from "@/lib/repo/members";
+import { copyProject, getProject, PROJECT_VER, setProjectFlag, projectSeen, updateProject } from "@/lib/repo/projects";
 
 const [ME, LEAD] = ["__t_act_me", "__t_act_lead"];
 const NEW = "__t_act_new";
@@ -109,6 +109,27 @@ describe("팀 목록 → 직원 → 프로젝트 차례", () => {
     const by = await who(LEAD);
     await keepsOrder(() => insertMember({ neo_id: NEW, neo_name: "시험", neo_team: "", neo_subteam: "관리팀", neo_manager: "", neo_auth: 1, neo_mail: "" }, "Passw0rd!", undefined, { by }));
   });
+  it("팀 이름 바꾸기도 누른 사람과 바꿀 직원을 번호 순서로 잡는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    // 누른 사람(ME)은 관리팀이라 이름이 바뀌지 않는다. 바꿀 직원(LEAD)보다 번호가 빠르다
+    await exec("UPDATE fone_member SET neo_subteam = '관리팀' WHERE neo_id = ?", [ME]);
+    const by = await who(ME);
+    await keepsOrder(() => as(by, () => tx(async (c) => { await renameSubteam(A, B, c); await holdActing(c); }, undefined, { readCommitted: true, actorLater: true })));
+    expect((await who(LEAD)).neo_subteam).toBe(B);
+  });
+  it("직원 삭제는 팀 목록을 먼저 기다린다(직원 줄을 쥔 채 팀 이름 바꾸기를 기다리지 않는다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [me, lead] = [await who(ME), await who(LEAD)];
+    await exec("UPDATE fone_member SET neo_manager = '' WHERE neo_no = ?", [lead.neo_no]);
+    let run!: Promise<unknown>;
+    await tx(async (c) => {
+      await lockTeamList(c);
+      run = deleteMember(lead.neo_no, undefined, me).then((m) => m?.neo_id, (e: Error) => e.message);
+      await new Promise((r) => setTimeout(r, 400));
+      expect(await one("SELECT 1 FROM fone_member WHERE neo_no = ? FOR UPDATE NOWAIT", [lead.neo_no], c)).toBeTruthy();
+    }, undefined, { readCommitted: true });
+    expect(await run).toBe(LEAD);
+  });
   it("프로젝트를 고치는 사이 그 팀이 목록에서 빠지면 없는 팀으로 저장되지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const me = await who(ME);
@@ -137,6 +158,45 @@ describe("팀 목록 → 직원 → 프로젝트 차례", () => {
     await rename;
     expect(await save).toBe(ACTOR_CHANGED); // 이름이 바뀐 팀은 화면을 새로 불러와야 한다
     expect((await getProject(pro))!.subteam).toBe(B);
+  });
+});
+
+describe("견적 항목·법인카드 → 클라이언트 차례", () => {
+  const CO = "__t_act_co";
+  let client = 0;
+  beforeEach(async () => {
+    if (!up) return;
+    client = (await exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [CO, CO])).insertId;
+    await exec("UPDATE fone_project SET client = ? WHERE pro_num = ?", [CO, pro]);
+  });
+  afterEach(async () => {
+    if (!up) return;
+    await exec("DELETE FROM fone_client WHERE partner_id = ?", [CO]);
+    await exec("DELETE FROM CARD_USED WHERE used_remark = ?", [CO]);
+    await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [CO]);
+  });
+  /** 가져오기처럼 table 의 줄을 먼저 쥔 쪽이 뒤이어 클라이언트를 잡을 수 있어야 한다: 저장이 클라이언트를 먼저 쥐고 기다리면 서로 막힌다 */
+  const clientFree = async (table: string, num: number, start: () => Promise<unknown>) => {
+    let run!: Promise<unknown>;
+    await tx(async (c) => {
+      await exec(`SELECT 1 FROM ${table} WHERE num = ? FOR UPDATE`, [num], c);
+      run = start().then(() => "끝", (e: Error) => e.message);
+      await new Promise((r) => setTimeout(r, 400));
+      await exec("SELECT 1 FROM fone_client WHERE num = ? FOR UPDATE NOWAIT", [client], c);
+    });
+    expect(await run).toBe("끝");
+  };
+  it("프로젝트 수정은 그 행사의 법인카드 내역을 클라이언트보다 먼저 잡는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const card = (await exec("INSERT INTO CARD_USED (event_num, used_remark) VALUES (?, ?)", [pro, CO])).insertId;
+    const p = (await getProject(pro))!;
+    await clientFree("CARD_USED", card, () => updateProject(pro, verOf(p, PROJECT_VER), { ...p, project_place: "시험" } as never, null));
+  });
+  it("프로젝트 복사는 원본 견적 항목을 클라이언트보다 먼저 잡는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const line = (await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_remark, app_date) VALUES (?, ?, '2026-12-01 00:00:00')", [pro, CO])).insertId;
+    const src = (await getProject(pro))!;
+    await clientFree("QUOTATION_LINE", line, () => copyProject(src, ME));
   });
 });
 

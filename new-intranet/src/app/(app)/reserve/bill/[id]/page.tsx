@@ -80,7 +80,7 @@ export default async function ReserveBillPage({ params, searchParams }: { params
                   <label>PO 번호<input name="po_no" maxLength={60} /></label>
                   <label>배정액<MoneyInput name="amount" required defaultValue={rest} /></label>
                   <label className="span2">발생 프로젝트(잔액 전환분이면)
-                    <ProjectPick name="from_pro_num" options={projects} defaultValue="" empty="없음(선결제분)" />
+                    <ProjectPick name="from_pro_num" label="발생 프로젝트" options={projects} defaultValue="" empty="없음(선결제분)" />
                   </label>
                   <label className="span2">메모<input name="memo" maxLength={300} /></label>
                 </fieldset>
