@@ -28,6 +28,8 @@ LOCK_ID="${LOCK_ID:-}"
 LOST_MARK="[되살리기로 사라짐] "
 # 비밀번호를 바꾼 변경 기록의 메모(lost_who_query). 글자는 src/lib/audit.ts PASS_CHANGED_NOTE 와 같다
 PASS_NOTE="비밀번호를 바꿨습니다(값은 남기지 않음)."
+# 메모를 한 값으로 맞추기 전의 복구 명령(recover-admin.ts)이 남긴 글. 이미 적힌 기록은 그대로이므로 함께 찾는다
+PASS_NOTE_OLD="비밀번호를 새로 정함(값은 남기지 않음)."
 # 그 기록을 받아 두는 임시 표와 다시 넣는 SQL(restore-db.sh finish 가 되살린 DB 에서 돌린다).
 # 기록은 번호(id)까지 그대로 받아 그 번호로 다시 넣는다. 번호가 같은 기록인지로 견주므로 같은 초·같은 내용의 기록이 여럿이어도 건수가 맞고,
 # 여러 번 되살리거나 도중에 멈춰 다시 돌려도 같은 기록이 두 번 들어가지 않는다
@@ -113,7 +115,7 @@ SELECT '계정', w.title, w.what, w.at FROM (
          CASE $(printf "$after" neo_auth neo_auth) WHEN '1' THEN '로그인 허용' WHEN '0' THEN '로그인 차단' END,
          CONCAT('팀 ', $(printf "$after" neo_subteam neo_subteam)),
          CONCAT('결재 역할 ', $(printf "$after" neo_manager neo_manager)),
-         CASE WHEN JSON_EXTRACT(m.d, '\$.note') LIKE '%${PASS_NOTE}%' THEN '비밀번호 바꿈' END), ',', ' ') what
+         CASE WHEN JSON_EXTRACT(m.d, '\$.note') LIKE '%${PASS_NOTE}%' OR JSON_EXTRACT(m.d, '\$.note') LIKE '%${PASS_NOTE_OLD}%' THEN '비밀번호 바꿈' END), ',', ' ') what
     FROM (SELECT t.title, t.action, DATE_FORMAT(t.created_at, '%Y-%m-%d %H:%i') at, CASE WHEN JSON_VALID(t.detail) THEN t.detail END d
             FROM ${LOST_TABLE} t WHERE t.lost = 1 AND t.kind = 'member') m) w
  WHERE w.what <> ''
