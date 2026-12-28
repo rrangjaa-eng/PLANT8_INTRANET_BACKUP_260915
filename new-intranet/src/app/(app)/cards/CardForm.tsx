@@ -62,7 +62,8 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
           {returned.returned_by}님이 「{c?.event_tit}」 프로젝트에서 「{CARD_RETURN}」으로 돌려보낸 내역입니다. 맞는 프로젝트를 골라 「수정」을 눌러 주세요. 프로젝트 없이 쓴 것이면 이 내역을 삭제하고 일반관리비·접대비로 새로 등록해 주세요.
         </div>
       )}
-      <ActionForm ver={c ? verOf(c, CARD_VER) : undefined} action={saveCardUse} className="panel form-grid">
+      {/* data-keep: 새로 쓰는 양식은 어느 프로젝트에서 연 것인지까지 같아야 적던 것을 다시 채운다 */}
+      <ActionForm data-keep={c ? undefined : `card-new:${eventNum ?? ""}`} ver={c ? verOf(c, CARD_VER) : undefined} action={saveCardUse} className="panel form-grid">
         <input type="hidden" name="num" value={c?.num ?? ""} />
         <input type="hidden" name="back" value={back} />
         {!c && <Once />}

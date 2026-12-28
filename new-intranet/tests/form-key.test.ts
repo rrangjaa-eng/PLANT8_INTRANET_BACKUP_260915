@@ -16,7 +16,7 @@ it("지문(_ver)을 보내는 폼은 key 로 칸을 새로 만든다", () => {
       if (!p.endsWith(".tsx")) continue;
       const s = fs.readFileSync(p, "utf8");
       // 지문 칸을 그리는 곳은 ActionForm 하나이고, 거기서는 key 와 함께다
-      if (s.includes('name="_ver"') && !(f.name === "ActionForm.tsx" && /<form [^>]*key=\{ver\}/.test(s))) bad.push(path.relative(path.join(__dirname, "../src"), p));
+      if (s.includes('name="_ver"') && !(f.name === "ActionForm.tsx" && /<form [^>]*key=\{round === undefined \? ver : `\$\{ver \?\? ""\}\/\$\{round\}`\}/.test(s))) bad.push(path.relative(path.join(__dirname, "../src"), p));
     }
   };
   walk(path.join(__dirname, "../src"));

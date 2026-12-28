@@ -77,10 +77,11 @@ export function PayDueCell({ p, editable, approveForm, back, moved, pickForm }: 
   if (!editable) return <td className="due" data-l="지급예정일">{orDash(showDate(p.due_date))}{note}</td>;
   const form = approveForm ? `adm-${p.num}` : `due-${p.num}`;
   const pick = `pick-${p.num}`;
+  // 고른 표시는 그때 본 승인요청 차례·날짜에 딸린 것이다: 바뀌면 새 칸으로 그려 고르지 않은 채로 시작한다(되채우기는 data-of 로 가린다)
   return (
     <td className="due" data-l="지급예정일">
       <span className="due-edit">
-        {pickForm ? <label className="pick"><input type="checkbox" id={pick} name="pick" value={p.num} form={pickForm} aria-label={`P.NO ${p.num} 고르기`} title="여러 건을 골라 지급예정일을 한 번에 저장" data-paid={paidOut(p) ? "" : undefined} /></label> : null}
+        {pickForm ? <label className="pick"><input key={dueSeenOf(p)} type="checkbox" id={pick} name="pick" value={p.num} data-of={dueSeenOf(p)} form={pickForm} aria-label={`P.NO ${p.num} 고르기`} title="여러 건을 골라 지급예정일을 한 번에 저장" data-paid={paidOut(p) ? "" : undefined} /></label> : null}
         {!approveForm && (
           <ActionForm id={form} action={savePayDue} data-keep={dueKeep(p.num)}>
             <input type="hidden" name="num" value={p.num} />

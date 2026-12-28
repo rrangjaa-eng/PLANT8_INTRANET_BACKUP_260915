@@ -39,6 +39,15 @@ describe("보내는 동안과 보낸 뒤의 화면", () => {
   });
 });
 
+describe("승인요청 차례가 바뀐 결재 폼", () => {
+  it("폼이 새로 서서 부품이 쥔 반려 사유도 남지 않는다. 같은 차례면 그대로 둔다", () => {
+    const key = (p: object) => mount(ActionForm, p).all()[0].key;
+    expect(key({ round: 3 })).not.toBe(key({ round: 5 }));
+    expect(key({ round: 3 })).toBe(key({ round: 3 }));
+    expect(key({ ver: "v" })).toBe("v");
+  });
+});
+
 describe("묶음의 「그 값으로」", () => {
   afterEach(() => vi.unstubAllGlobals());
   it("누르면 묶음 표시(box) 바로 뒤의 첫 칸으로 초점을 옮기고, 그 칸이 안내를 가리킨다", () => {

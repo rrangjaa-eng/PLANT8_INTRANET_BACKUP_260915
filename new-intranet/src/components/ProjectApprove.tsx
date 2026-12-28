@@ -1,7 +1,6 @@
 import { projectApprove } from "@/app/(app)/projects/actions";
 import { josa } from "@/lib/josa";
 import { isProjectReject, PROJECT_REJECT_LABEL, type ProjectAction } from "@/lib/rules";
-import { ROUND_FIELD } from "@/lib/round";
 import { projectReasonName } from "@/lib/repo/projects";
 import { ActionForm } from "./ActionForm";
 import { projectTone } from "./btnTone";
@@ -26,7 +25,6 @@ export function ProjectApprove({ p, a, seen, back, reasons, proxy }: {
     <>
       <input type="hidden" name="pro_num" value={p.pro_num} />
       <input type="hidden" name="action" value={a} />
-      <input type="hidden" name={ROUND_FIELD} value={p.round} />
       <input type="hidden" name="back" value={back} />
     </>
   );
@@ -34,7 +32,7 @@ export function ProjectApprove({ p, a, seen, back, reasons, proxy }: {
     return (
       <RejectBox>
         <summary className={`btn mini ${projectTone(a)}`} title={label}>{SHORT(a)}</summary>
-        <ActionForm action={projectApprove}>
+        <ActionForm round={p.round} action={projectApprove}>
           {fields}
           <p className="reject-what">{name}</p>
           <ReasonPick name="reason_pick" textName="reason" options={reasons} required label={projectReasonName(a)} textLabel="사유 직접 입력" maxLength={1000} />
@@ -43,7 +41,7 @@ export function ProjectApprove({ p, a, seen, back, reasons, proxy }: {
       </RejectBox>
     );
   return (
-    <ActionForm action={projectApprove}>
+    <ActionForm round={p.round} action={projectApprove}>
       {fields}
       <input type="hidden" name="_seen" value={seen} />
       <ConfirmButton message={proxy ? `등록자가 승인요청할 수 없는 프로젝트입니다. ${what}대신 승인요청하시겠습니까?` : `${what}${label} 하시겠습니까?`} className={`btn mini ${projectTone(a)}`} title={label}>{SHORT(a)}</ConfirmButton>

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type ComponentProps, type RefObject } from "react";
 import { useFormStatus } from "react-dom";
+import { ROUND_FIELD } from "@/lib/round";
 import { isEl } from "./formDom";
 
 /** 저장 폼의 전송이 끝났다는 알림(폼을 함께 보낸다) */
@@ -22,14 +23,17 @@ export const REFILLED = "p8:refilled";
  *   다른 사람이 먼저 저장해 「다시 저장」으로 돌아오면 지문이 바뀌므로, 폼 안 칸이 모두 서버의 새 값으로 다시 서고
  *   (손으로 고친 칸·useState 로 값을 들고 있는 칸 모두) 그 위에 FormKeeper 가 내가 고친 칸만 다시 채운다.
  *   지문을 보내는 곳은 여기 하나다(tests/fresh.test.ts 가 name="_ver" 를 직접 쓰는 화면이 없는지 본다).
+ * round: 결재 폼이 본 승인요청 차례(lib/round). 숨은 칸 _round 로 보내고, 차례가 바뀌면 폼을 새로 그린다: 앞 요청에 적던 반려 사유가 다시 올라온 요청에 남지 않게.
+ *   되채울 폼을 찾는 이름표에도 들어가(lib/formMatch.FORM_KEYS) 다른 차례의 폼에는 되채우지 않는다. 보내는 곳은 여기 하나다(tests/form-match.test.ts).
  */
-export function ActionForm({ children, ver, ...props }: Omit<ComponentProps<"form">, "ref"> & { ver?: string }) {
+export function ActionForm({ children, ver, round, ...props }: Omit<ComponentProps<"form">, "ref"> & { ver?: string; round?: number }) {
   const ref = useRef<HTMLFormElement>(null);
   const [turn, setTurn] = useState(0);
   return (
-    <form ref={ref} key={ver} {...props}>
+    <form ref={ref} key={round === undefined ? ver : `${ver ?? ""}/${round}`} {...props}>
       <Busy form={ref} turn={turn} look={() => setTurn(turn + 1)} />
       {ver !== undefined && <input type="hidden" name="_ver" value={ver} />}
+      {round !== undefined && <input type="hidden" name={ROUND_FIELD} value={round} />}
       {children}
     </form>
   );
