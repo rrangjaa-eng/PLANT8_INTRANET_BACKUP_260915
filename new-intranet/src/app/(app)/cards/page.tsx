@@ -11,6 +11,7 @@ import { CARD_EVENT_LABEL } from "@/lib/cardKinds";
 import { CARD_GENERAL, CARD_SORT, cardTeamOptions, cardUserOptions, cardYearOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
 import { getProject } from "@/lib/repo/projects";
+import { GoneOption } from "@/components/GoneOption";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { getSettings } from "@/lib/settings";
@@ -83,14 +84,14 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       <form className="panel filters one" method="get">
         <label>연도<select name="year" defaultValue={f.year}><option value="all">전체</option>{years.map((y) => <option key={y}>{y}</option>)}</select></label>
         <label>구분<select name="kind" defaultValue={f.kind ?? ""}><option value="">전체</option><option value="event">{CARD_EVENT_LABEL}</option>{CARD_GENERAL.map((k) => <option key={k}>{k}</option>)}</select></label>
-        <label>사용한 팀<select name="team" defaultValue={choiceOf(teamOptions, f.team)}><option value="">전체</option>{teamOptions.map((t) => <option key={t}>{t}</option>)}</select></label>
+        <label>사용한 팀<select name="team" defaultValue={choiceOf(teamOptions, f.team) || (f.team ?? "")}><option value="">전체</option>{!choiceOf(teamOptions, f.team) && <GoneOption value={f.team ?? ""} list={teamOptions} name={f.team ?? ""} saved />}{teamOptions.map((t) => <option key={t}>{t}</option>)}</select></label>
         <label>날짜 기준<select name="date_type" defaultValue={f.date_type ?? "used_date"}><option value="used_date">사용일</option><option value="app_date">등록일</option></select></label>
         <label>기간 시작<DateInput name="start_date" defaultValue={f.start_date ?? ""} /></label>
         <label>기간 끝<DateInput name="end_date" defaultValue={f.end_date ?? ""} /></label>
         <label>행사명<input name="search" defaultValue={f.search ?? ""} size={14} maxLength={100} /></label>
         <label>업체·사용 내용<input name="text" defaultValue={f.text ?? ""} size={14} maxLength={100} /></label>
         <label>사용자<select name="user" defaultValue={f.user ?? ""}><option value="">전체</option>{[...new Set([...users, f.user ?? ""].filter(Boolean))].map((u) => <option key={u}>{u}</option>)}</select></label>
-        <label>카드<select name="card" defaultValue={f.card ?? ""}><option value="">전체</option>{cards.map((c) => <option key={c.num} value={c.card_num ?? ""}>{c.card_name}{c.stopped ? " (사용 중지)" : ""}</option>)}</select></label>
+        <label>카드<select name="card" defaultValue={f.card ?? ""}><option value="">전체</option><GoneOption value={f.card ?? ""} list={cards.map((c) => c.card_num ?? "")} name={f.card ?? ""} saved />{cards.map((c) => <option key={c.num} value={c.card_num ?? ""}>{c.card_name}{c.stopped ? " (사용 중지)" : ""}</option>)}</select></label>
         {f.event_num && <input type="hidden" name="event_num" value={f.event_num} />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>

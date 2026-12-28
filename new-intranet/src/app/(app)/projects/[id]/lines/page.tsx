@@ -12,6 +12,7 @@ import { parseSort, sortParams } from "@/lib/sort";
 
 import { payByLine, paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
 import { listPartners, pickableCates } from "@/lib/repo/masters";
+import { GoneOption } from "@/components/GoneOption";
 import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
 import { CarryNote } from "@/components/CarryNote";
@@ -68,8 +69,8 @@ export default async function LinesPage(props: {
   const sc: SortCtx = { base, params: f, sort };
   const t = lineTotals(lines);
   const sum = { e: t.expect, x: t.execute };
-  const cate1Names = [...new Set(used.map((u) => u.cate1_name).filter(Boolean))];
-  const cate2Names = [...new Set(used.map((u) => u.cate2_name).filter(Boolean))];
+  const cate1Names = [...new Set(used.map((u) => u.cate1_name ?? "").filter(Boolean))];
+  const cate2Names = [...new Set(used.map((u) => u.cate2_name ?? "").filter(Boolean))];
   const partnerNames = [...new Set(partners.map((x) => x.company ?? "").filter(Boolean))];
   const anyEditable = all.some((l) => lineEditable(l, p, payFor(l)));
 
@@ -79,8 +80,8 @@ export default async function LinesPage(props: {
       {/* 제목이 맨 위, 그 아래 거르개(균형-12: 예전엔 「:::: 대분류 ::::」 거르개가 제목 위에 있었다) */}
       <h1 className="lines-title">실행가·페이먼트 등록</h1>
       <form className="panel filters lines-filter" method="get">
-        <select name="cate1" defaultValue={f.cate1 ?? ""} aria-label="대분류"><option value="">:::::::::: 대분류 ::::::::::</option>{cate1Names.map((n) => <option key={n}>{n}</option>)}</select>
-        <select name="cate2" defaultValue={f.cate2 ?? ""} aria-label="소분류"><option value="">:::::::::: 소분류 ::::::::::</option>{cate2Names.map((n) => <option key={n}>{n}</option>)}</select>
+        <select name="cate1" defaultValue={f.cate1 ?? ""} aria-label="대분류"><option value="">:::::::::: 대분류 ::::::::::</option><GoneOption value={f.cate1 ?? ""} list={cate1Names} name={f.cate1 ?? ""} saved />{cate1Names.map((n) => <option key={n}>{n}</option>)}</select>
+        <select name="cate2" defaultValue={f.cate2 ?? ""} aria-label="소분류"><option value="">:::::::::: 소분류 ::::::::::</option><GoneOption value={f.cate2 ?? ""} list={cate2Names} name={f.cate2 ?? ""} saved />{cate2Names.map((n) => <option key={n}>{n}</option>)}</select>
         <label className="inline"><b>업체명:</b><input name="company" defaultValue={f.company ?? ""} size={24} /></label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>
