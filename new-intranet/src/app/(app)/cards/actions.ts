@@ -16,7 +16,7 @@ import { kindOf, deleteCardUse, getCardUse, insertCardUses, updateCardUse, type 
 import { cateChoiceNote, stoppedCardNote } from "@/lib/repo/masters";
 import { CATE1_ETC } from "@/lib/cateRules";
 import { activeSubteams } from "@/lib/repo/members";
-import { teamGate } from "@/lib/repo/teamGate";
+import { TEAM_GONE, teamGate } from "@/lib/repo/teamGate";
 import { getProject } from "@/lib/repo/projects";
 import { josa } from "@/lib/josa";
 
@@ -46,7 +46,8 @@ export async function saveCardUse(fd: FormData) {
       // 고를 수 있는 팀: 시스템 설정의 팀 목록과 지금 직원이 있는 팀 (고치는 내역의 지금 팀은 목록에서 빠졌어도 그대로 둘 수 있다).
       // 고르는 칸(CardForm teamChoices)과 같은 규칙: 같은 팀(sameName)이면 받는다
       const allowed = [...(await activeSubteams()), ...allSubteamsOf(await getSettings()), c?.neo_subteam];
-      if (!subteam || !allowed.some((t) => sameName(t, subteam))) throw new FormError("사용한 팀을 골라 주세요.");
+      if (!subteam) throw new FormError("사용한 팀을 골라 주세요.");
+      if (!allowed.some((t) => sameName(t, subteam))) throw new FormError(TEAM_GONE); // 골랐는데 목록에 없으면 그사이 없어진 팀이다
     } else {
       // 고칠 때는 처음 적힌 팀 그대로, 새로 쓸 때는 내 팀
       subteam = teamName(c ? c.neo_subteam : me.neo_subteam);

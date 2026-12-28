@@ -1,0 +1,150 @@
+/**
+ * 화면의 폼·고르는 칸이 모두 같은 규칙을 지키는가(결정 2026-12-28 동시-12). 화면마다 따로 고치면 새로 만든 폼 하나가 빠진다.
+ * 새 폼·새 고르는 칸이 규칙을 빠뜨리면 여기서 실패한다. 예외에는 까닭을 적고, 쓰지 않게 된 예외도 실패한다.
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const src = (p: string) => readFileSync(p, "utf8");
+const files = (readdirSync("src", { recursive: true }) as string[]).filter((f) => f.endsWith(".tsx")).map((f) => `src/${f}`).sort();
+const tsx = new Map(files.map((f) => [f, src(f)]));
+
+/** 여는 태그의 끝(중괄호 밖의 >) */
+function openEnd(s: string, at: number): number {
+  let deep = 0;
+  for (let i = at; i < s.length; i++) {
+    if (s[i] === "{") deep++;
+    else if (s[i] === "}") deep--;
+    else if (s[i] === ">" && !deep) return i;
+  }
+  return s.length;
+}
+type Tag = { file: string; open: string; body: string };
+function tags(name: string, close = `</${name}>`): Tag[] {
+  return [...tsx].flatMap(([file, s]) => [...s.matchAll(new RegExp(`<${name}(?=[\\s>])`, "g"))].flatMap((m) => {
+    const end = openEnd(s, m.index);
+    const shut = s.indexOf(close, end);
+    // 주석 안의 <form …> 은 닫는 태그가 없거나 줄이 * 로 시작한다
+    const line = s.slice(s.lastIndexOf("\n", m.index) + 1, m.index);
+    if (/^\s*(\*|\/\/)/.test(line)) return [];
+    return [{ file, open: s.slice(m.index, end + 1), body: s[end - 1] === "/" || shut < 0 ? "" : s.slice(end + 1, shut) }];
+  }));
+}
+const attr = (t: Tag, a: string) => new RegExp(`\\b${a}="([^"]*)"`).exec(t.open)?.[1];
+const attrCode = (t: Tag, a: string) => new RegExp(`\\b${a}=\\{([\\w.]+)`).exec(t.open)?.[1];
+/** 규칙에 어긋난 것이 예외와 똑같아야 한다: 새로 어긋난 것도, 없어진 예외도 실패 */
+const same = (bad: string[], except: Record<string, string>) => expect([...new Set(bad)].sort()).toEqual(Object.keys(except).sort());
+
+describe("고르는 칸", () => {
+  const selects = tags("select").map((t) => ({ ...t, key: `${t.file.replace(/^src\/(app\/\(app\)\/|components\/)?/, "")} ${attr(t, "name") ?? attrCode(t, "value") ?? ""}` }));
+  it("자료에서 온 목록에는 고른 값이 빠졌을 때의 선택지를 둔다: 첫 선택지가 말없이 저장되거나 다른 조건으로 찾지 않게", () => {
+    expect(selects.length).toBeGreaterThan(35);
+    same(selects.filter((t) => t.body.includes(".map(") && !/<GoneOption|withPicked\(/.test(t.body)).map((t) => t.key), SELECT_EXCEPT);
+  });
+  it("되채울 때와 새로 읽힌 목록에서 빠졌을 때, 두 길 모두 FormKeeper 가 그 값의 선택지를 붙인다", () => {
+    const fk = src("src/components/FormKeeper.tsx");
+    const part = (name: string) => fk.slice(fk.indexOf(`function ${name}(`), fk.indexOf("\n}\n", fk.indexOf(`function ${name}(`)));
+    expect(part("restoreOnce")).toContain("addGone(");
+    expect(part("keepPicks")).toContain("addGone(");
+    expect(part("settle")).toContain("keepPicks(");
+    expect(part("addGone")).toContain("goneText(");
+  });
+});
+const SELECT_EXCEPT: Record<string, string> = {
+  "CardKind.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
+  "TaxRulesEditor.tsx r.mode": "코드에 적힌 정해진 목록이라 빠지지 않는다",
+  "cards/page.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
+  "projects/carry/page.tsx state": "코드에 적힌 정해진 목록이라 빠지지 않는다",
+  "reserve/[id]/page.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
+  "settings/audit/page.tsx action": "코드에 적힌 정해진 목록이라 빠지지 않는다",
+  "settings/audit/page.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
+  "settings/page.tsx smtpPort": "코드에 적힌 정해진 목록이라 빠지지 않는다. 저장된 포트가 목록에 없으면 옆에 알린다",
+  "PayeeFields.tsx picked": "값을 쥐지 않고 지금 계좌 칸에서 찾아 보인다",
+  "ProjectPick.tsx picked": "FormKeeper 가 붙인다(addGone). 저장된 프로젝트는 CardForm 이 목록에 더한다",
+  "cards/CardForm.tsx neo_subteam": "저장된 팀은 teamChoices 가 더하고, 고르던 팀은 FormKeeper 가 붙인다",
+  "projects/ProjectForm.tsx subteam": "저장된 팀은 teamChoices 가 더하고, 고르던 팀은 FormKeeper 가 붙인다",
+  "cards/page.tsx team": "고른 팀을 teamChoices 가 목록에 더한다",
+  "cards/page.tsx user": "고른 사람을 목록에 더한다",
+  "payments/page.tsx writer": "고른 사람을 목록에 더한다(writerOpts)",
+  "projects/page.tsx writer": "고른 사람을 목록에 더한다(writerOpts)",
+  "cards/page.tsx year": "고른 해를 목록에 더한다",
+  "ledger/page.tsx year": "projectYears 가 고른 해를 목록에 더한다",
+  "payments/page.tsx gyear": "projectYears 가 고른 해를 목록에 더한다",
+  "projects/page.tsx gyear": "projectYears 가 고른 해를 목록에 더한다",
+  "projects/carry/page.tsx year": "projectYears 가 고른 해를 목록에 더한다",
+  "reserve/bill/[id]/page.tsx client_num": "저장된 값은 화면이 선택지로 더하고, 고르던 값은 FormKeeper 가 붙인다",
+  "reserve/bill/[id]/page.tsx moved_from": "저장된 값은 화면이 선택지로 더하고, 고르던 값은 FormKeeper 가 붙인다",
+  "reserve/new/page.tsx client_num": "새로 등록하는 폼이라 저장된 값이 없다. 고르던 값은 FormKeeper 가 붙인다",
+  "reserve/new/page.tsx moved_from": "새로 등록하는 폼이라 저장된 값이 없다. 고르던 값은 FormKeeper 가 붙인다",
+  "settings/page.tsx from": "고르고 바로 실행하는 폼이라 저장된 값이 없다. 고르던 값은 FormKeeper 가 붙인다",
+};
+
+describe("폼", () => {
+  const forms = tags("ActionForm").map((t) => ({ ...t, key: `${t.file.replace(/^src\/(app\/\(app\)\/|components\/)?/, "")} ${attrCode(t, "action")}` }));
+  it("날것 <form> 은 찾기(GET)에만 쓴다: 저장 폼은 ActionForm 이라야 되채우기·「저장 안 함」·중복 저장 막기가 붙는다", () => {
+    same(tags("form").filter((t) => !/method="get"/.test(t.open)).map((t) => t.file), { "src/components/ActionForm.tsx": "ActionForm 자신" });
+  });
+  it("저장된 값을 보이는 폼은 그 값의 지문(ver)을 준다: 남이 고친 뒤에도 옛 값이 남지 않게", () => {
+    expect(forms.length).toBeGreaterThan(50);
+    same(forms.filter((t) => !/\bver=/.test(t.open) && !t.body.includes("<Once") && /default(Value|Checked)=/.test(t.body)).map((t) => t.key), VER_EXCEPT);
+  });
+  it("새로 등록하는 폼은 한 번만 저장되는 표(Once)를 둔다", () => {
+    same(forms.filter((t) => !t.body.includes("<Once") && /^(add|save(Bill|Use|Reserve|Project|CardUse|Card|Partner|Client|Member|PaymentAction)$)/.test(attrCode(t, "action") ?? "")).map((t) => t.key), ONCE_EXCEPT);
+  });
+});
+const VER_EXCEPT: Record<string, string> = {
+  "settings/page.tsx renameTeamAction": "빈칸에서 고르고 바로 실행한다. 저장된 값을 보이지 않는다",
+  "settings/page.tsx testMailAction": "시험 메일을 받을 주소만 적는다. 저장하지 않는다",
+};
+const ONCE_EXCEPT: Record<string, string> = {
+  "reserve/[id]/page.tsx saveReserve": "이미 있는 리저브를 고치는 폼이다(ver 가 있다)",
+};
+
+describe("폼 없이 부르는 저장", () => {
+  it("줄 저장을 바로 부르는 부품은 적던 것을 스스로 지킨다(되채우기 덩어리·로그인 화면으로 옮김·새 버전)", () => {
+    const direct = files.filter((f) => /await \w+\((?:[^()]|\([^()]*\))*\)/.test(tsx.get(f)!) && /^"use client"/.test(tsx.get(f)!) && /from "@\/app\/.*[aA]ctions"/.test(tsx.get(f)!));
+    expect(direct).toEqual(expect.arrayContaining(["src/components/LineCells.tsx", "src/components/NewLineRows.tsx"]));
+    same(direct.filter((f) => !["movedAway(", "reloadIfOld(", "useKeepGroup("].every((w) => tsx.get(f)!.includes(w))), {});
+  });
+});
+
+describe("함께 정하는 칸", () => {
+  it("한쪽만 다른 사람 값으로 바뀌면 아무도 정하지 않은 것이 되는 칸은 같은 묶음(data-together)이다", () => {
+    const set = (f: string, n: string) => tags("(?:input|select)").concat(tags("DateInput")).find((t) => t.file.endsWith(f) && attr(t, "name") === n)?.open.match(/data-together="(\w+)"/)?.[1];
+    for (const n of ["start_date", "end_date"]) expect(set("projects/ProjectForm.tsx", n), n).toBe("event");
+    for (const n of ["yearFrom", "yearTo"]) expect(set("settings/page.tsx", n), n).toBe("years");
+    for (const n of ["smtpHost", "smtpPort", "smtpUser"]) expect(set("settings/page.tsx", n), n).toBe("smtp");
+    expect(src("src/components/FormKeeper.tsx")).toMatch(/togetherClash\(form, /);
+  });
+});
+
+describe("못 채운 글(leftOver)", () => {
+  const lo = src("src/components/leftOver.tsx"), fk = src("src/components/FormKeeper.tsx");
+  it("글마다 까닭을 준다: 까닭 없이 글만 남기는 길이 없다", () => {
+    for (const why of ["gone", "form", "locked", "base", "option", "old"]) expect(lo, why).toMatch(new RegExp(`\\b${why}: "`));
+    for (const f of files.filter((x) => x !== "src/components/leftOver.tsx"))
+      for (const m of tsx.get(f)!.matchAll(/\bleave\(([^;]*)\);/g)) expect(m[1], f).toMatch(/because\(|left|leaveOf/);
+  });
+  it("자리는 되채우기마다 따로다: 같은 폼의 다음 되채우기나 화면 이동이 앞 글을 지우지 않는다(5차 검토 24)", () => {
+    expect(fk).not.toMatch(/leave\(rec,/);
+    expect(fk).toMatch(/leave\(decided, /);
+  });
+  it("다른 사람이 로그인하면 앞 사람의 글을 버린다", () => {
+    expect(fk).toContain("ownLeft(whoNow())");
+    expect(lo).toMatch(/who/);
+  });
+});
+
+describe("안내", () => {
+  it("되채운 폼을 펼치는 곳은 FormKeeper 하나다", () => {
+    expect(src("src/components/RejectBox.tsx")).not.toMatch(/addEventListener\("p8:|setOpen\(true\)/);
+    expect(src("src/components/FormKeeper.tsx")).toMatch(/\bunfold\(form\)/);
+  });
+  it("새 항목이 여럿이면 어느 항목의 안내인지 적는다", () => {
+    expect(src("src/components/LineCells.tsx")).toContain("${note.row} 항목: ");
+    expect(src("src/components/NewLineRows.tsx")).toContain("{ ok, msg, row }");
+  });
+  it("고른 팀이 그사이 없어졌으면 「골라 주세요」가 아니라 없어졌다고 알린다", () => {
+    for (const f of ["projects", "cards", "members"]) expect(src(`src/app/(app)/${f}/actions.ts`), f).toContain("TEAM_GONE");
+  });
+});

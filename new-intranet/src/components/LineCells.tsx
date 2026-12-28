@@ -4,7 +4,7 @@ import { ClashNote } from "./ClashNote";
 import { useKeepGroup, useKeptValue, useSettled } from "./keepGroup";
 import { GoneOption } from "./GoneOption";
 import { movedAway, reloadIfOld } from "./FormKeeper";
-import { leave } from "./leftOver";
+import { because, leave } from "./leftOver";
 import { Toast } from "./Toast";
 import { useRouter } from "next/navigation";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
@@ -50,7 +50,8 @@ export function useFormBusy(form: string): boolean {
   return busy;
 }
 
-type Said = { ok: boolean; msg: string } | null;
+/** row: 아직 등록하지 않은 항목의 이름(「새 2번째」). 여러 항목이 함께 틀려 안내가 쌓일 때 어느 것인지 앞에 적는다. 등록된 항목은 서버가 글에 이름을 적어 준다 */
+type Said = { ok: boolean; msg: string; row?: string } | null;
 /**
  * 줄이 표에 알리는 것. say: 줄 저장 결과 안내(그 줄이 화면에서 빠져도 남는다: 새 줄은 등록되면 빠지므로, 줄이 안내를 쥐면 팀장 승인이 풀렸다는 말이 함께 사라졌다. 5차 검토 67).
  * show: 검색 조건에 맞지 않아도 보일 항목(5차 검토 69)
@@ -67,7 +68,7 @@ function LineNote({ note, onClose }: { note: NonNullable<Said>; onClose: () => v
     const t = setTimeout(() => close.current(), note.msg.length > 20 ? 12000 : 2500);
     return () => clearTimeout(t);
   }, [note]);
-  return <Toast tone={note.ok ? "msg" : "error"} onClose={note.ok ? undefined : onClose}>{note.msg}</Toast>;
+  return <Toast tone={note.ok ? "msg" : "error"} onClose={note.ok ? undefined : onClose}>{note.row ? `${note.row} 항목: ` : ""}{note.msg}</Toast>;
 }
 
 /**
@@ -233,7 +234,7 @@ export function LineCells(props: Props) {
   const tell = () => tellRow(title, base.vals, v, cateName);
   useEffect(() => {
     if (!adjLost) return;
-    leave(`line:${props.num}:adjust`, [`「${title}」 항목: ${adjLost} (페이먼트에 묶여 바꿀 수 없습니다)`]);
+    leave(`line:${props.num}:adjust`, because("locked", [`「${title}」 항목: ${adjLost}`]));
     setAdjLost("");
   }, [adjLost, props.num, title]);
   // 빠진 줄은 저장하지 않은 줄이 아니다: 「떠날까요?」 물음을 다시 센다
@@ -284,7 +285,7 @@ export function LineCells(props: Props) {
       } catch (e) {
         if (reloadIfOld(e)) return;
         if (movedAway(e)) return; // 로그인 화면이나 목록으로 옮겨 가는 중: 적던 것은 FormKeeper 가 되채우거나 알린다
-        r = { ok: false, msg: "저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
+        r = { ok: false, msg: `「${title}」 항목: 저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.` };
       }
       setNote({ ok: r.ok, msg: r.msg });
       if (r.ok) {

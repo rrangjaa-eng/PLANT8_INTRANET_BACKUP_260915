@@ -157,9 +157,12 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
   const setV = (fn: (o: Vals) => Vals) => setKept((k) => ({ ...k, v: fn(k.v) }));
   const tell = useRef(onVals);
   useLayoutEffect(() => { tell.current(kept); }, [kept]);
-  const { say, show } = useContext(LineBoard);
+  const { said, say, show } = useContext(LineBoard);
   const tok = kept.once;
-  const setNote = useCallback((msg: string | null, ok = false) => say(`new:${tok}`, msg === null ? null : { ok, msg }), [say, tok]);
+  const setNote = useCallback((msg: string | null, ok = false) => say(`new:${tok}`, msg === null ? null : ok ? { ok, msg } : { ok, msg, row }), [say, tok, row]);
+  // 앞 항목을 빼거나 등록하면 차례가 바뀐다: 떠 있는 안내의 이름도 따라간다
+  const bad = said.get(`new:${tok}`);
+  useEffect(() => { if (bad?.row && bad.row !== row) setNote(bad.msg); }, [bad, row, setNote]);
   const [busy, start] = useTransition();
   const touched = newLineTouched(v);
 
