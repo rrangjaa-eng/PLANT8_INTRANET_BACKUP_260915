@@ -8,7 +8,7 @@ import { idOf, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso, kstTodayDot } from "@/lib/dates";
-import { canSeeProject, isAdminTeam, isMgmt, sameId } from "@/lib/roles";
+import { canSeeProject, isAdminTeam, isMgmt, nameKey, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
 import { AUTO_PASS_LABEL, groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
@@ -20,7 +20,7 @@ import { accountComplete, paymentAccount, payeesOf, registeredAccountCheck } fro
 import { getLines } from "@/lib/repo/lines";
 import { canSeePayment, execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_HIDDEN, PAYMENT_VER, paymentAmount, paymentForLine, signers } from "@/lib/repo/payments";
 import { approvalLog } from "@/lib/repo/projects";
-import { getMemberById } from "@/lib/repo/members";
+import { getMemberById, personNames } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
 import { PaymentButtons } from "@/components/PaymentButtons";
@@ -102,7 +102,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 등록자: 새로 쓰면 나, 저장된 요청서는 등록자 칸의 사람. 등록자 칸이 빈 옛 요청서를 여는 사람으로 채우지 않는다
   const writerId = (existing?.pay_wirteid ?? "").trim();
   const writer = !existing ? me : writerId ? await getMemberById(writerId) : undefined;
-  const writerName = writer?.neo_name ?? (writerId || "(등록자 기록 없음)");
+  const writerName = writer?.neo_name ?? (writerId ? (await personNames([writerId])).get(nameKey(writerId))!.name : "(등록자 기록 없음)");
   const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num, { leader: yes(existing.REQ_MANAGER), admin: yes(existing.REQ_ADMIN), ceo: yes(existing.REQ_CEO), leaderName: existing.REQ_MANAGER_NAME })]) : [[], { leader: "", admin: "", ceo: "" }];
   const mine = !existing || sameId(existing.pay_wirteid, me.neo_id) || isMgmt(me);
   const editable = paymentEditable(existing ?? null) && mine;

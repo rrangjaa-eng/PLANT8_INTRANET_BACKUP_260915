@@ -1,5 +1,6 @@
 "use client";
-import { leaderKeyForSubteam, nameKey } from "@/lib/roles";
+import { useEffect, useRef, useState } from "react";
+import { leaderKeyForSubteam, nameKey, sameName } from "@/lib/roles";
 
 /**
  * 직원현황의 「저장」 단추. 팀장으로 지정하려는 팀에 이미 다른 팀장이 있으면 바꿀지 먼저 묻는다.
@@ -7,7 +8,7 @@ import { leaderKeyForSubteam, nameKey } from "@/lib/roles";
  * leaders: 팀장 값(nameKey) → 그 값이 적힌 직원(repo/members.teamLeaders: 저장 때 「팀장아님」으로 바뀌는 사람과 같은 목록, 관리팀·대표 제외).
  * selfNo: 고치고 있는 직원 번호(새 직원이면 0).
  */
-export function LeaderSave({ leaders, selfNo }: { leaders: Record<string, { no: number; name: string }[]>; selfNo: number }) {
+export function LeaderSave({ leaders, selfNo, edit }: { edit: boolean; leaders: Record<string, { no: number; name: string }[]>; selfNo: number }) {
   return (
     <button
       className="btn primary"
@@ -24,7 +25,52 @@ export function LeaderSave({ leaders, selfNo }: { leaders: Record<string, { no: 
         if (!window.confirm(`${team} 팀장은 지금 ${names} 님입니다.\n이 직원으로 바꾸시겠습니까?\n\n저장하면 ${names} 님은 「팀장아님」이 됩니다.`)) e.preventDefault();
       }}
     >
-      저장
+      {edit ? "저장" : "등록"}
     </button>
+  );
+}
+
+/**
+ * 지금 팀장인 직원을 차단·팀 옮김·팀장아님으로 바꾸려 하면, 저장하기 전에 멈출 결재 건수를 보이고 다음 팀장을 고르게 한다(불편-31).
+ * 예전에는 저장한 뒤에야 결재 대기에 「팀장 없음」 건이 쌓였다. 서버도 같은 것을 지킨다(repo/members.updateMember 의 NEEDS_NEXT).
+ */
+export function LeaderGap({ seat, waits }: { seat: { key: string; team: string; next: { no: number; name: string }[] }; waits: { pays: number; projects: number } }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    const f = ref.current?.closest("form");
+    if (!f) return;
+    const look = () => {
+      const fd = new FormData(f);
+      const stays = fd.get("neo_leader") === "Y" && fd.get("neo_auth") !== "0" && sameName(leaderKeyForSubteam(String(fd.get("neo_subteam") ?? "")), seat.key);
+      setLeaving(!stays);
+    };
+    look();
+    f.addEventListener("change", look);
+    return () => f.removeEventListener("change", look);
+  }, [seat.key]);
+  const n = [waits.pays ? `페이먼트 ${waits.pays}건` : "", waits.projects ? `프로젝트 ${waits.projects}건` : ""].filter(Boolean).join(", ");
+  return (
+    <>
+      <span ref={ref} hidden />
+      {leaving && (
+        <div className="full flash block-note" role="status">
+          <p className="m0">
+            {n ? `이 직원의 승인을 기다리는 ${n}이 있습니다.` : "지금 이 직원의 승인을 기다리는 건은 없습니다."}{" "}
+            {seat.next.length ? "다음 팀장을 고르면 새 팀장이 이어서 결재합니다." : `${seat.team}에 이어받을 직원이 없습니다. 저장하면 새로 정할 때까지 결재가 멈춥니다.`}
+          </p>
+          {seat.next.length > 0 && (
+            <label className="inline mt12">
+              다음 {seat.team} 팀장
+              <select name="neo_next" required defaultValue="">
+                <option value="" disabled>선택</option>
+                {seat.next.map((x) => <option key={x.no} value={x.no}>{x.name}</option>)}
+                <option value="later">나중에 정함 (그때까지 결재가 멈춤)</option>
+              </select>
+            </label>
+          )}
+        </div>
+      )}
+    </>
   );
 }

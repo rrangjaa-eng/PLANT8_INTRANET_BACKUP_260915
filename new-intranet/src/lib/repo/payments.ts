@@ -2,13 +2,14 @@ import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { amountMatchSql, PAYMENT_TABLES } from "../paymentTables";
 import { amountIs } from "../money";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
-import { canSeeProject, isAdminTeam, isCeo, isMgmt, roleOf, roleTeam, sameId, sameName, type Member } from "../roles";
+import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, type Member } from "../roles";
 import { deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { AUTO_PASS_ACTION, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { yes } from "../flags";
 import { LINE_BODY, setLineStatus, type LineRow } from "./lines";
 import { PAYMENT_LINES_SQL, payHasLineSql, setPaymentLines } from "./paymentLines";
+import { personNames } from "./members";
 import { logApproval, toFilterOptions, type FilterOptions } from "./projects";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
@@ -378,6 +379,12 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
   }
   // 묶인 줄이 하나라도 지워졌으면 합계를 내지 않는다(rules.linkedExecSum, 요청서 화면·적어 두기와 같은 규칙)
   list.forEach((p, i) => (p.exec_sum = linkedExecSum(p, picked[i].flatMap((n) => byNum.get(n) ?? []))));
+  // 삭제된 직원이 올린 건은 기록에 남은 이름으로(불편-30)
+  const gone = list.filter((p) => !p.writer_name && p.pay_wirteid);
+  if (gone.length) {
+    const people = await personNames(gone.map((p) => p.pay_wirteid));
+    for (const p of gone) p.writer_name = people.get(nameKey(p.pay_wirteid))?.name ?? null;
+  }
   const frozen = await frozenCalcs(list.map((p) => p.num));
   for (const p of list) p.project_open = canSeeProject(m, { subteam: p.pro_team, common_project: p.common_project });
   for (const p of list) p.frozen_pay = frozenPayOf(frozen.get(Number(p.num)), p.exec_sum);
@@ -706,7 +713,7 @@ export const recentMailLog = (limit = 10) =>
 export async function paymentFilterOptions(m: Member): Promise<FilterOptions> {
   const w = where({}, m);
   return toFilterOptions(await rows(
-    `SELECT DISTINCT ${teamNameSql("A.pay_wirteid")} writer, M.neo_name name, IF(B.pro_num IS NULL, NULL, ${deptSql("B.subteam")}) team, ${roleTeamSql("B.subteam")} subteam
-     FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num LEFT JOIN fone_member M ON ${sameIdSql("M.neo_id", "A.pay_wirteid")}
+    `SELECT DISTINCT ${teamNameSql("A.pay_wirteid")} writer, IF(B.pro_num IS NULL, NULL, ${deptSql("B.subteam")}) team, ${roleTeamSql("B.subteam")} subteam
+     FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num
      WHERE ${w.sql}`, w.params));
 }

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { projectTone } from "@/components/btnTone";
 import { invoiceTotalOf } from "@/lib/invoices";
 import { projectDateLines } from "@/lib/dates";
-import { deptLabel, teamName, type Member } from "@/lib/roles";
+import { deptLabel, nameKey, teamName, type Member } from "@/lib/roles";
 import { noLeaderText, paymentDueEditable, type PaymentAction } from "@/lib/rules";
 import { PayDueCell, PayLeadCells, PayMoneyCell, PayWishCell, PayWriterCell, RejectedChip } from "@/components/PayCells";
 import type { getSettings } from "@/lib/settings";
@@ -29,7 +29,7 @@ export const BACK = "/inbox";
 /** 행사일을 프로젝트 목록처럼 시작일·끝일 두 줄로 */
 const dateLines = (v: string | null | undefined) => projectDateLines(v).map((d, i) => <span key={i}>{d}</span>);
 const codeOf = (name: string | null | undefined) => listCode(name).code;
-const writerOf = (box: Inbox, p: ProjectRow) => box.writerName.get(p.writeid ?? "") ?? p.writeid;
+const writerOf = (box: Inbox, p: ProjectRow) => box.people.get(nameKey(p.writeid))?.name;
 
 
 type Ctx = { me: Member; st: Awaited<ReturnType<typeof getSettings>>; box: Inbox };

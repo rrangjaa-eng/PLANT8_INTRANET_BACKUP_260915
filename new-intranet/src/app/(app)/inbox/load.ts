@@ -1,6 +1,6 @@
 import { isAdminTeam, type Member } from "@/lib/roles";
 import { paymentActions, paymentStuckNoLeader, projectActions, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
-import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
+import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
 import { listPayments, type PaymentRow } from "@/lib/repo/payments";
@@ -25,7 +25,7 @@ export async function loadInbox(me: Member) {
   const adminTeam = isAdminTeam(me);
   const none = { list: [] as ProjectRow[], total: 0 };
 
-  const [payList, proList, returned, leaders, writers, stuckPayList, stuckList] = await Promise.all([
+  const [payList, proList, returned, leaders, stuckPayList, stuckList] = await Promise.all([
     // 어느 단계든 지금 내가 승인할 수 있는 페이먼트 (한 건은 한 번만, 건수도 SQL 한 번)
     listPayments({ awaitsMe: true, gyear: "all" }, me, 0, MAX),
     // 프로젝트도 같은 방식: 어느 단계든 지금 내 차례인 것 (rules.projectWaits)
@@ -33,7 +33,6 @@ export async function loadInbox(me: Member) {
     // 반려되어 돌아온 내 지급요청: 고쳐서 다시 올려야 하는 것
     listPayments({ confirm: "R", writer: me.neo_id }, me, 0, MAX),
     leaderMap(),
-    writerOptions(),
     // 관리팀에게만: 결재할 지금 팀장이 없어 팀장 결재에서 멈춘 페이먼트(팀장이 내려갔거나 팀을 옮김). 프로젝트의 「팀장 없음」과 같다
     adminTeam ? listPayments({ noLeader: true, gyear: "all" }, me, 0, MAX) : Promise.resolve({ list: [] as PaymentRow[], total: 0 }),
     // 관리팀에게만: 담당 팀에 팀장이 없어 팀장 승인에서 멈춘 프로젝트. 직원현황에서 팀장을 지정해야 이어진다
@@ -71,7 +70,8 @@ export async function loadInbox(me: Member) {
     why: await dateReasons(pays.map((x) => x.p.num)),
     // 입금 계좌가 업체 등록 계좌와 다른 건
     accDiff: await accountMismatch(pays.map((x) => x.p)),
-    writerName: new Map(writers.map((w) => [w.neo_id, w.neo_name])),
+    /** 아이디(nameKey) → 등록자 이름 */
+    people: await personNames([...pros.map((x) => x.p), ...stuck].map((p) => p.writeid)),
   };
 }
 export type Inbox = Awaited<ReturnType<typeof loadInbox>>;

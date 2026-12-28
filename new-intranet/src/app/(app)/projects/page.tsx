@@ -10,10 +10,10 @@ import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { invoiceTotalOf } from "@/lib/invoices";
-import { deptLabel, isAdminTeam, isCeo, isMgmt, roleOf, sameId, teamName, teamOfSubteam } from "@/lib/roles";
+import { deptLabel, isAdminTeam, isCeo, isMgmt, nameKey, roleOf, sameId, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { noLeaderText, projectDeleteBlock, projectRequested, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_STEP_LABEL, stuckNoLeader, type ProjectAction, type ProjectStep } from "@/lib/rules";
-import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
+import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
 import { childrenOf, listProjects, PROJECT_SORT, projectSeen, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
@@ -102,11 +102,10 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   };
   const sort = parseSort(q, PROJECT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
-  const [{ list, total }, all, admin, writers, clients, leaders, years, opt] = await Promise.all([
+  const [{ list, total }, all, admin, clients, leaders, years, opt] = await Promise.all([
     listProjects(f, me, (page - 1) * PER, PER, sort),
     projectTotals(f, me, false),
     projectTotals(f, me, true),
-    writerOptions(),
     listClients(),
     leaderMap(),
     projectYears(Number(thisYear), f.gyear),
@@ -118,8 +117,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const delCol = list.some((p) => !projectDeleteBlock(me, p, childrenOf(p)));
   // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 프로젝트에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다)
   const withPicked = (xs: string[], v?: string) => (v && !xs.includes(v) ? [...xs, v] : xs);
-  const writerOpts = f.writer && !opt.writers.some((w) => sameId(w.neo_id, f.writer)) ? [...opt.writers, { neo_id: f.writer, neo_name: writers.find((w) => sameId(w.neo_id, f.writer))?.neo_name ?? f.writer }] : opt.writers;
-  const writerName = new Map(writers.map((w) => [w.neo_id, w.neo_name]));
+  const people = await personNames([...list.map((p) => p.writeid), f.writer]);
+  const writerOpts = f.writer && !opt.writers.some((w) => sameId(w.neo_id, f.writer)) ? [...opt.writers, { neo_id: f.writer, neo_name: people.get(nameKey(f.writer))?.label ?? f.writer }] : opt.writers;
   const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, awaitsMe: "", view: turn ? "turn" : "", gyear: f.gyear ?? "", ...sortParams(sort) }).map(([k, v]) => [k, String(v ?? "")]));
   const sc: SortCtx = { base: "/projects", params, sort };
   // 줄을 지우거나 검색을 바꿔 쪽 수가 줄었으면 마지막 쪽으로 보낸다 (빈 쪽이 보이지 않게)
@@ -237,7 +236,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     {p.po_number ? <span className="sub">PO {p.po_number}</span> : null}
                   </td>
                   <td className="nowrap" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
-                  <td className="nowrap" data-l="등록자" title={p.writeid ?? undefined}>{writerName.get(p.writeid ?? "") ?? p.writeid}</td>
+                  <td className="nowrap" data-l="등록자" title={p.writeid ?? undefined}>{people.get(nameKey(p.writeid))?.name}</td>
                   <ProjectFigureCells f={{ invoice: invoiceTotalOf(p), quotation: Number(p.project_quotation ?? 0), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
                   <td className="c m-step m-first step-all" data-l="담당자">{step.manager ?? <Flag v={p.confirm_manager} />}</td>
                   <td className="c m-step step-all" data-l="팀장">{step.leader ?? <Flag v={p.confirm_kuckjang} />}</td>

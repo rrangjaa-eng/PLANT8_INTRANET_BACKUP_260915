@@ -1,5 +1,5 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
-import { commonValue, isAdminTeam, isCeo, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
+import { commonValue, isAdminTeam, isCeo, isMgmt, nameKey, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS } from "../reserveRules";
 import { adjustPickedSql, AUTO_PASS_LABEL, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectRequestWait, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
@@ -19,6 +19,7 @@ import { sameVer, verJoin, verOf } from "../ver";
 import { lockFresh } from "../fresh";
 import { LINE_BODY, LINE_VER } from "./lines";
 import { holdClient } from "./masters";
+import { personNames } from "./members";
 
 
 export type Project = {
@@ -695,12 +696,13 @@ export async function openProjectsFor(m: Member) {
 
 export type FilterOptions = { writers: { neo_id: string; neo_name: string }[]; teams: string[]; subteams: string[] };
 
-/** 고르는 목록을 만든다: 값이 빈 것은 빼고 가나다순. 등록자는 직원 이름으로(없어진 계정은 아이디 그대로) */
-export function toFilterOptions(list: { writer: string | null; name: string | null; team: string | null; subteam: string | null }[]): FilterOptions {
+/** 고르는 목록을 만든다: 값이 빈 것은 빼고 가나다순. 등록자는 직원 이름으로(personNames: 삭제된 직원도 그때 이름, 같은 이름이면 팀을 붙임) */
+export async function toFilterOptions(list: { writer: string | null; team: string | null; subteam: string | null }[]): Promise<FilterOptions> {
+  const people = await personNames(list.map((r) => r.writer));
   const names = new Map<string, string>();
   for (const r of list) {
-    const id = (r.writer ?? "").trim();
-    if (id && !names.has(id)) names.set(id, (r.name ?? "").trim() || id);
+    const p = people.get(nameKey(r.writer));
+    if (p && !names.has(p.neo_id)) names.set(p.neo_id, p.label);
   }
   const uniq = (xs: (string | null)[]) => [...new Set(xs.map((x) => (x ?? "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
   return {
@@ -717,6 +719,6 @@ export function toFilterOptions(list: { writer: string | null; name: string | nu
 export async function projectFilterOptions(m: Member): Promise<FilterOptions> {
   const w = where({ gyear: "all" }, m, "p");
   return toFilterOptions(await rows(
-    `SELECT DISTINCT ${teamNameSql("p.writeid")} writer, W.neo_name name, ${deptSql("p.subteam")} team, ${roleTeamSql("p.subteam")} subteam
-     FROM fone_project p LEFT JOIN fone_member W ON ${sameIdSql("W.neo_id", "p.writeid")} WHERE ${w.sql}`, w.params));
+    `SELECT DISTINCT ${teamNameSql("p.writeid")} writer, ${deptSql("p.subteam")} team, ${roleTeamSql("p.subteam")} subteam
+     FROM fone_project p WHERE ${w.sql}`, w.params));
 }
