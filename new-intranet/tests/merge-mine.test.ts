@@ -118,7 +118,7 @@ describe("새 줄에 적은 것이 있는가(newLineTouched)", () => {
 });
 
 describe("일괄 저장을 받지 못한 까닭(bulkProblem)", () => {
-  const none = { gone: [], locked: [], card: [], stuck: [], stale: [], bad: [], rest: true };
+  const none = { gone: [], locked: [], card: [], stuck: [], stale: [], bad: [], rest: true, p: { confirm_admin: "Y", confirm_ceo: "N" } };
   it("남이 고친 항목과 지운 항목이 함께 있으면 둘 다 알린다", () => {
     const m = bulkProblem({ ...none, gone: ["「가」"], stale: ["「나」"] })!;
     expect(m).toContain("「가」 항목은 그사이 지워졌습니다");
@@ -133,7 +133,7 @@ describe("일괄 저장을 받지 못한 까닭(bulkProblem)", () => {
   });
   it("프로젝트 승인으로 막힌 것과 페이먼트 결재로 막힌 것을 가려 적고, 다시 채운 것이 없으면 「나머지」를 말하지 않는다(5차 검토 66)", () => {
     const m = bulkProblem({ ...none, locked: ["「가」"], stuck: ["「나」"] })!;
-    expect(m).toMatch(/「가」 항목은 그사이 프로젝트의 관리팀·대표 승인이 나서/);
+    expect(m).toMatch(/「가」 항목은 그사이 관리팀 승인이 끝난 프로젝트가 되어 고칠 수 없습니다/);
     expect(m).toMatch(/「나」 항목은 그사이 페이먼트 결재가 진행되어/);
     expect(m).toContain("나머지 항목은");
     expect(bulkProblem({ ...none, gone: ["「가」"], rest: false })).not.toContain("나머지");

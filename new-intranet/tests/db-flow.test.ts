@@ -387,7 +387,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     await setProjectFlag(proNum, "admin", admin, await proSeen());
     expect((await getProject(proNum))?.confirm_admin).toBe("Y");
     // 관리팀 승인 뒤에는 줄을 고치지 못하고, 승인도 풀리지 않는다
-    await expect(tx((c) => lockOpenProject(proNum, staff, c))).rejects.toThrow(/관리팀·대표 승인/);
+    await expect(tx((c) => lockOpenProject(proNum, staff, c))).rejects.toThrow(/그사이 관리팀 승인이 끝난/);
     // 화면을 연 뒤 담당 팀이 바뀌어 볼 수 없게 된 사람의 견적 저장은 잠근 뒤 막는다(항목 추가·수정·순서·복사·삭제가 모두 이 함수를 지난다)
     await expect(tx((c) => lockOpenProject(proNum, { ...staff, neo_subteam: "__t다른팀", neo_manager: "" }, c, true))).rejects.toThrow(/권한이 없습니다/);
     expect(await tx((c) => reopenLeaderReview(proNum, staff, "x", c))).toBe(false);

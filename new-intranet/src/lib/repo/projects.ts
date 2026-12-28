@@ -15,7 +15,7 @@ import { anyOf, eventEndSql, likeOf, looseIs, looseOf, looseSql, orderRange, ord
 import { invoiceRecord, invoiceTotalOf, invoiceTotalSql, readInvoices, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
-import { busyText, sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
+import { busyText, nowLocked, sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
 import { poOf, samePo } from "../po";
 import { josa } from "../josa";
 import { won } from "../money";
@@ -773,7 +773,7 @@ export async function lockOpenProject(proNum: number, me: Member, db: Db, allowL
   const p = await lockSeenProject(proNum, me, db);
   const locked = projectLocked(p);
   if (!allowLocked && locked)
-    throw new StaleForm("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+    throw new StaleForm(`${nowLocked(p)} 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
   return locked;
 }
 

@@ -129,7 +129,7 @@ describe("줄 쓰기는 잠근 줄만", () => {
     const seen = (await getLine(n))!;
     await exec("UPDATE fone_project SET confirm_admin = 'Y' WHERE pro_num = ?", [proNum]);
     try {
-      await expect(tx((c) => lockLineForEdit(seen, c))).rejects.toThrow(/승인이 나서/);
+      await expect(tx((c) => lockLineForEdit(seen, c))).rejects.toThrow(/승인이 끝난 프로젝트가 되어/);
     } finally {
       await exec("UPDATE fone_project SET confirm_admin = 'N' WHERE pro_num = ?", [proNum]);
     }

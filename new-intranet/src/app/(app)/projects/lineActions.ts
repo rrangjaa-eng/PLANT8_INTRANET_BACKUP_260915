@@ -387,7 +387,7 @@ export async function saveLinesBulk(fd: FormData) {
     }
     // 화면에 다시 채워지는 것: 고칠 수 있는 항목과, 더할 수 있는 새 항목
     const more = canAddLine(me, p, true) && news.some(newTouched);
-    const problem = bulkProblem({ gone, locked: sealed, card, stuck, stale, bad, rest: more || fine > 0 });
+    const problem = bulkProblem({ gone, locked: sealed, card, stuck, stale, bad, rest: more || fine > 0, p });
     if (problem) throw new FormError(problem);
     // 표 안에서 「줄 추가」로 적은 새 줄: 아무것도 적지 않은 줄은 건너뛴다. 한 줄이라도 잘못되면 하나도 저장·등록하지 않는다
     const fresh: { v: LineInput; once: string; sig: string; where: string }[] = [];

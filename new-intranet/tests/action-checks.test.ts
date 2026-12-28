@@ -693,19 +693,27 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
   it("프로젝트 승인으로 막힌 줄은 페이먼트 결재라고 하지 않는다(5차 검토 66)", async (ctx) => {
     if (!up) return ctx.skip();
     const { saveLineRow, removeLine } = await import("@/app/(app)/projects/lineActions");
+    const { lockLinesForEdit } = await import("@/lib/repo/lineLock");
+    const { lockOpenProject } = await import("@/lib/repo/projects");
+    const { tx } = await import("@/lib/db");
     const a = await line("__승인막힘");
-    await exec("UPDATE fone_project SET confirm_admin = 'Y' WHERE pro_num = ?", [proNum]);
-    try {
+    // 안내에는 실제로 승인한 쪽만 적는다(재-17)
+    for (const [adminOk, ceoOk, who] of [["Y", "N", "관리팀"], ["N", "Y", "대표"], ["Y", "Y", "관리팀·대표"]]) try {
+      await exec("UPDATE fone_project SET confirm_admin = ?, confirm_ceo = ? WHERE pro_num = ?", [adminOk, ceoOk, proNum]);
+      const told = new RegExp(`그사이 ${who} 승인이 끝난 프로젝트가 되어`);
       const b = await bulk({ l: [a.row({ remark: "x" })] });
-      expect(b.error).toMatch(/프로젝트의 관리팀·대표 승인이 나서/);
+      expect(b.error).toMatch(told);
+      // 화면 검사를 지난 뒤 승인이 난 저장도 같은 말로 알린다
+      await expect(tx((c) => lockLinesForEdit([a.l], c))).rejects.toThrow(told);
+      await expect(tx((c) => lockOpenProject(proNum, staff, c))).rejects.toThrow(told);
       expect(b.error).not.toMatch(/페이먼트 결재|나머지/);
-      expect(await saveLineRow({ ...a.row({ remark: "x" }), pro_num: proNum, num: a.l.num } as never)).toMatchObject({ ok: false, msg: expect.stringMatching(/관리팀·대표 승인이 나서/) });
+      expect(await saveLineRow({ ...a.row({ remark: "x" }), pro_num: proNum, num: a.l.num } as never)).toMatchObject({ ok: false, msg: expect.stringMatching(told) });
       const fd = new FormData();
       fd.set("pro_num", String(proNum));
       fd.set("num", String(a.l.num));
-      expect((await moved(removeLine(fd))).error).toMatch(/관리팀·대표 승인이 나서/);
+      expect((await moved(removeLine(fd))).error).toMatch(told);
     } finally {
-      await exec("UPDATE fone_project SET confirm_admin = 'N' WHERE pro_num = ?", [proNum]);
+      await exec("UPDATE fone_project SET confirm_admin = 'N', confirm_ceo = 'N' WHERE pro_num = ?", [proNum]);
     }
   });
   it("삭제하는 사이 다른 사람이 고쳤으면 「한 번 더 저장」이 아니라 삭제에 맞는 말로 알린다(5차 검토 70)", async (ctx) => {
@@ -751,7 +759,7 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
       // 고쳐서 다시 보냈으면 저장된 것처럼 알리지 않는다. 줄마다 지금 고칠 수 있는지를 새로 본다
       const changed = await bulk({ ...sent, l: [a.row({ remark: "__다시보냄3" })] });
       expect(changed.msg).toBeUndefined();
-      expect(changed.error).toMatch(/승인이 나서/);
+      expect(changed.error).toMatch(/관리팀 승인이 끝난/);
     } finally {
       await exec("UPDATE fone_project SET confirm_admin = 'N' WHERE pro_num = ?", [proNum]);
     }

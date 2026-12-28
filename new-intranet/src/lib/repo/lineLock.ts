@@ -1,6 +1,6 @@
 import { exec, one, pool, rows, tx, type Db } from "../db";
 import { FormError, StaleForm } from "../form";
-import { bulkProblem, OFF_WHY, sameVer, STALE_DELETE, STALE_SAVE, verOf, type OffWhy } from "../ver";
+import { bulkProblem, offWhyText, sameVer, STALE_DELETE, STALE_SAVE, verOf, type OffWhy } from "../ver";
 import { canFixCompany, isCardLine, lineEditable, projectLocked } from "../rules";
 import type { Member } from "../roles";
 import { getLine, LINE_DELETE_VER, LINE_VER, lineTitle, type Line, type LineRow, type LockedLine } from "./lines";
@@ -22,7 +22,7 @@ export const GONE_LINE = "그사이 지워진 항목입니다. 화면을 새로 
 /** 고칠 수 없는 항목(lineEditable 이 거짓)의 까닭 */
 export const offWhy = (p: ProjectState, line: Parameters<typeof isCardLine>[0]): OffWhy => (projectLocked(p) ? "locked" : isCardLine(line) ? "card" : "stuck");
 /** 항목 하나를 고치거나 지울 수 없다는 안내 */
-export const offMsg = (p: ProjectState, line: Parameters<typeof isCardLine>[0], verb: "고칠" | "지울") => `${OFF_WHY[offWhy(p, line)]} ${verb} 수 없습니다. 화면을 새로 불러와 확인해 주세요.`;
+export const offMsg = (p: ProjectState, line: Parameters<typeof isCardLine>[0], verb: "고칠" | "지울") => `${offWhyText(offWhy(p, line), p)} ${verb} 수 없습니다. 화면을 새로 불러와 확인해 주세요.`;
 
 /**
  * 견적 줄을 고치거나 지우기 직전의 잠금·재확인. 줄을 바꾸는 쓰기(lines.updateLine·updateLineCells·deleteLine)는
@@ -44,7 +44,7 @@ export async function lockLineForEdit(line: LineRow, c: Db, opts: LockOpts = {})
 /** seen: 화면을 열 때의 지문(verOf(l, LINE_DELETE_VER)). 지울 때는 꼭 받는다: 저장 앞에서 다시 읽은 것과만 견주면, 화면을 연 뒤 다른 사람이 고친 항목을 확인 없이 지운다 */
 type LockOpts = { forDelete?: false; mayDropOrphanCard?: false } | { forDelete: true; seen: string; mayDropOrphanCard?: boolean };
 /** 줄을 잠그고 고쳐도 되는지 본다. 안 되면 까닭을 돌려준다: 여러 줄을 함께 저장할 때는 하나에서 멈추지 않고 모두 모아 알려야 한다 */
-async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: LockedLine } | { why: "gone" | "stale" | OffWhy; msg: string }> {
+async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: LockedLine } | { why: "gone" | "stale" | OffWhy; msg: string; p?: ProjectState }> {
   const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [line.pro_num], c);
   if (!p) throw new StaleForm("그사이 지워진 프로젝트입니다.");
   // 지울 때는 몇 번째 항목이었는지도 읽으므로(lineOrder.linePos) 프로젝트의 항목을 모두 번호 순으로 잠근다
@@ -56,7 +56,7 @@ async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: L
   const orphanCard =
     !!opts.mayDropOrphanCard &&
     (await isOrphanCardLine(now, c, true));
-  if (orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) return { why: offWhy(p, now), msg: offMsg(p, now, opts.forDelete ? "지울" : "고칠") };
+  if (orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) return { why: offWhy(p, now), msg: offMsg(p, now, opts.forDelete ? "지울" : "고칠"), p };
   if (opts.forDelete && pay) return { why: "stuck", msg: `그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.` };
   // 고칠 수 있는 줄인지 먼저 본 뒤에 지문을 본다: 승인요청도 지문(상태)을 바꾸므로, 지문을 먼저 보면 더는 고칠 수 없는 줄에 「다시 채웠으니 한 번 더 저장」이라고 알렸다(3차 검토 4)
   if (!sameVer(opts.forDelete ? opts.seen : verOf(line, LINE_VER), verOf(now, opts.forDelete ? LINE_DELETE_VER : LINE_VER))) return { why: "stale", msg: opts.forDelete ? STALE_DELETE : STALE_SAVE };
@@ -77,12 +77,16 @@ export async function lockLinesForEdit(lines: LineRow[], c: Db, more = false): P
   if (lines.length)
     await rows(`SELECT num FROM QUOTATION_LINE WHERE num IN (${lines.map(() => "?").join(", ")}) ORDER BY num FOR UPDATE`, lines.map((l) => l.num), c);
   const off = { gone: [] as string[], locked: [] as string[], card: [] as string[], stuck: [] as string[], stale: [] as string[] };
+  let p: ProjectState | undefined; // 못 고치게 된 항목의 프로젝트(잠가 읽은 승인 상태). 한 번에 저장하는 줄은 모두 한 프로젝트다
   for (const line of [...lines].sort((a, b) => Number(a.num) - Number(b.num))) {
     const r = await holdLine(line, c, {});
     if ("held" in r) held.set(Number(line.num), r.held);
-    else off[r.why].push(`「${lineTitle(line)}」`);
+    else {
+      off[r.why].push(`「${lineTitle(line)}」`);
+      p ??= r.p;
+    }
   }
-  const problem = bulkProblem({ ...off, bad: [], rest: more || held.size > 0 });
+  const problem = bulkProblem({ ...off, bad: [], rest: more || held.size > 0, p });
   if (problem) throw new FormError(problem);
   return held;
 }
