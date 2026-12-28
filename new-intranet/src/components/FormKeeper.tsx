@@ -559,6 +559,8 @@ export function markRetry() {
   const p = was && !stale(was) && was.path === location.pathname ? was : pack(null);
   if (p && !p.retry) store(KEY, { ...p, retry: true });
 }
+/** 부른 저장 동작이 다른 화면(로그인·목록)으로 옮기라고 했다: Next 는 답을 주지 않고 이 오류로 알리며 화면을 옮긴다. 저장 실패·끊김으로 다루지 않는다 */
+export const movedAway = (e: unknown) => String((e as { digest?: unknown } | null)?.digest ?? "").startsWith("NEXT_REDIRECT");
 /**
  * 새 버전이 배포된 뒤 옛 화면에서 줄을 저장했다(서버가 그 저장 동작을 모른다): 적던 것을 보관하고 화면을 새로 연다. 그런 오류였으면 true.
  * 예전엔 새로 고칠 때까지 「인터넷 연결을 확인하고」만 되풀이됐다(5차 검토 12).

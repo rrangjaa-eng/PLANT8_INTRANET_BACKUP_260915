@@ -16,7 +16,7 @@ import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
 import { CarryNote } from "@/components/CarryNote";
 import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
-import { LineBody, LineCates, LineCells, LineRow, WhenShown } from "@/components/LineCells";
+import { CompanyFix, LineBody, LineCates, LineCells, LineRow, WhenShown } from "@/components/LineCells";
 import { fixCompany, removeLine, saveLinesBulk } from "../../lineActions";
 import { DelButton } from "@/components/DelButton";
 import { isMgmt } from "@/lib/roles";
@@ -91,10 +91,10 @@ export default async function LinesPage(props: {
         <span>
           <ListLink base="/projects">홈으로</ListLink> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 실행가·페이먼트 등록
         </span>
-        {canAdd && <AddRowButton>{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
+        {canAdd && <AddRowButton form="bulk">{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
       </div>
       <Flash q={q} />
-      <SyncDropNote refs={[{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트" }, ...[...lineTitles(lines)].map(([pk, t]) => ({ tbl: "QUOTATION_LINE", pk, what: `견적 항목 [${t}]` }))]} />
+      <SyncDropNote refs={[{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트" }, ...[...lineTitles(all)].map(([pk, t]) => ({ tbl: "QUOTATION_LINE", pk, what: `견적 항목 [${t}]${match && !match.has(pk) ? "(검색 조건 밖)" : ""}` }))]} />
       <CarryNote p={p} />
       <p className="note">
         {locked
@@ -114,7 +114,7 @@ export default async function LinesPage(props: {
                 <SortTh k="expect" ctx={sc}>견적가</SortTh><SortTh k="execute" ctx={sc}>실행가</SortTh><SortTh k="benefit" ctx={sc}>매출이익</SortTh><SortTh k="company" ctx={sc}>업체명</SortTh><th>비고</th><th>수정</th><SortTh k="status" ctx={sc}>페이먼트</SortTh>
               </tr>
             </thead>
-            <LineBody form="bulk">
+            <LineBody form="bulk" show={idOf(q.showline)}>
               {all.map((l) => {
                 const out = !!match && !match.has(l.num);
                 const pay = payFor(l);
@@ -180,10 +180,7 @@ export default async function LinesPage(props: {
                         <td><span className="cell n calc">{won(lineBenefit(l))}</span></td>
                         <td>
                           {fill ? (
-                            <span className="inline">
-                              <input className="cell in" form={`co-${l.num}`} name="company" defaultValue={l.quo_company ?? ""} list="partner-names" maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다" aria-label={`${l.cate2_name ?? ""} 항목 업체명`} />
-                              <button className="btn small" type="submit" form={`co-${l.num}`} aria-label={`${l.cate2_name ?? ""} 항목 업체명 저장`}>저장</button>
-                            </span>
+                            <CompanyFix num={l.num} company={l.quo_company ?? ""} label={l.cate2_name ?? ""} />
                           ) : (
                             <span className="cell ro co" title={l.company_text || undefined}>{l.company_text}</span>
                           )}
@@ -243,7 +240,7 @@ export default async function LinesPage(props: {
           예전엔 8개가 회색·남색 섞여 한 줄로 뒤섞여 있었다 */}
       <div className="btnbar">
         {(anyEditable || canAdd) && <button className="btn primary" type="submit" form="bulk" title="표에서 고친 항목과 새로 적은 항목을 모두 저장합니다">일괄 저장</button>}
-        {canAdd && <AddRowButton>{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
+        {canAdd && <AddRowButton form="bulk">{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
         <button className="btn primary" type="submit" form="group" title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
         <span className="sp" />
         <ListLink className="btn" base="/projects">프로젝트 목록보기</ListLink>
@@ -262,7 +259,7 @@ export default async function LinesPage(props: {
         </ActionForm>
       ))}
       {lines.filter((l) => !payOf.has(l.num) && canFixCompany(me, l, p)).map((l) => (
-        <ActionForm key={`co${l.num}`} id={`co-${l.num}`} action={fixCompany} hidden data-nokeep>
+        <ActionForm key={`co${l.num}`} id={`co-${l.num}`} action={fixCompany} hidden>
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="num" value={l.num} />
           <input type="hidden" name="was" value={l.quo_company ?? ""} />

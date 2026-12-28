@@ -133,10 +133,10 @@ describe("줄 쓰기는 잠근 줄만", () => {
     try {
       await exec("UPDATE QUOTATION_LINE SET card_num = ?, pay_status = '법카사용' WHERE num = ?", [use.insertId, n]);
       const seen = (await getLine(n))!;
-      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, mayDropOrphanCard: true }))).rejects.toThrow(/고칠 수 없습니다/);
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, mayDropOrphanCard: true }))).rejects.toThrow(/법인카드 사용 항목이라 지울 수 없습니다/);
       await exec("DELETE FROM CARD_USED WHERE num = ?", [use.insertId]);
       await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, mayDropOrphanCard: true }))).resolves.toMatchObject({ num: n });
-      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true }))).rejects.toThrow(/고칠 수 없습니다/);
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true }))).rejects.toThrow(/법인카드 사용 항목이라 지울 수 없습니다/);
     } finally {
       await exec("DELETE FROM CARD_USED WHERE num = ?", [use.insertId]);
       await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [n]);
