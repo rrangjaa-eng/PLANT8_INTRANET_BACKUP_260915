@@ -37,11 +37,16 @@ else { ${drop}; say({}, 200); }
 `, { mode: 0o755 });
 export const lockFile = (dir: string) => JSON.stringify(path.join(dir, "lock"));
 export const fakeLockCurl = (dir: string, swapTo = "") => fakeCurl(dir, `fs.existsSync(${lockFile(dir)}) ? fs.readFileSync(${lockFile(dir)}, "utf8").trim() : ""`, `fs.rmSync(${lockFile(dir)})`, swapTo && `fs.writeFileSync(${lockFile(dir)}, ${JSON.stringify(swapTo)});`);
+/** state: 되살리기 기록(버킷 state/restore.txt)의 앞선 내용, sqlBusy: 도는 Cloud SQL 작업이 있음, sched: 자동 가져오기 상태, saves: 진행 중 저장 건수를 물을 때마다의 답, steal: 그 글자가 든 명령 때 다른 창이 잠금을 이어받음 */
+export type RestoreStart = { hold?: boolean; noLive?: boolean; lock?: string; state?: string; sqlBusy?: boolean; sched?: string; saves?: string[]; steal?: string };
+/** 앞선 되살리기가 남긴 기록 한 벌 */
+export const restoreState = (stage: string, o: Record<string, string> = {}) =>
+  Object.entries({ stage, sched: "ENABLED", stopped: "1", run: "restore-1-1", files: "gs://b/restore/first", backup: "777", what: '"2026-12-20 15:00"', ...o }).map(([k, v]) => `${k}=${v}\n`).join("");
 /**
  * 가짜 gcloud(부른 인자를 log 에 적는다)로 되살리기 스크립트를 돌린다. Cloud SQL DB 는 dbs 폴더의 파일로 흉내 낸다:
  * databases create/delete/describe 가 그 파일을 만들고·지우고·본다(없으면 NOT_FOUND). failOn 글자가 든 명령은 실패한다
  */
-export function runRestore(args: string[], answer = "", failOn = "", start: { hold?: boolean; noLive?: boolean; lock?: string } = {}) {
+export function runRestore(args: string[], answer = "", failOn = "", start: RestoreStart = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "restore-"));
   const log = path.join(dir, "log");
   const dbs = path.join(dir, "dbs");
@@ -49,18 +54,32 @@ export function runRestore(args: string[], answer = "", failOn = "", start: { ho
   if (!start.noLive) fs.writeFileSync(path.join(dbs, DB), "");
   if (start.hold) fs.writeFileSync(path.join(dbs, HOLD), "");
   if (start.lock) fs.writeFileSync(path.join(dir, "lock"), start.lock);
+  const state = path.join(dir, "state"), saves = path.join(dir, "saves");
+  if (start.state) fs.writeFileSync(state, start.state);
+  fs.writeFileSync(saves, (start.saves ?? ["0"]).map((x) => `${x}\n`).join(""));
+  const steal = start.steal ? `case "$*" in *"${start.steal}"*) echo restore-9-9 > "${dir}/lock";; esac\n` : "";
   const fail = failOn ? `case "$*" in *"${failOn}"*) echo 실패 >&2; exit 1;; esac\n` : "";
   fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
 echo "$*" >> "${log}"
-[ "$1 $2 $3" != "storage cp -" ] || cat >/dev/null
-${fail}${fakeLock(dir)}case "$1 $2 $3" in
+[ "$1 $2 $3" != "storage cp -" ] || cat > "${dir}/in"
+${steal}${fail}${fakeLock(dir)}case "$*" in
+  "storage cp - "*/state/restore.txt) cp "${dir}/in" "${state}"; cat "${dir}/in" >> "${dir}/states"; exit 0;;
+  "storage cat "*/state/restore.txt) [ -e "${state}" ] && { cat "${state}"; exit 0; }; echo "ERROR: The following URLs matched no objects or files" >&2; exit 1;;
+  "storage rm "*/state/restore.txt) rm -f "${state}"; exit 0;;
+  "storage cat "*-saves-*) head -1 "${saves}"; sed -i 1d "${saves}"; exit 0;;
+  "storage cat "*-lost-who.csv) printf '"사람","홍길동","3","2026-12-19"\\n"사람","김","1","2026-12-20"\\n"계정","이, 신입","수정","2026-12-21"\\n"끝","","",""\\n'; exit 0;;
+  "sql operations list"*) ${start.sqlBusy ? "echo op-9" : ":"}; exit 0;;
+  "sql backups list"*) echo 777; exit 0;;
+  "sql backups describe"*) printf 'SUCCESSFUL\\t2026-11-30T18:05:00.123Z\\n'; exit 0;;
+esac
+case "$1 $2 $3" in
   "sql databases create") touch "${dbs}/$4"; echo op-1; exit 0;;
   "sql databases delete") [ -e "${dbs}/$4" ] && { rm -f "${dbs}/$4"; exit 0; }; echo "NOT_FOUND: database does not exist" >&2; exit 1;;
   "sql databases describe") [ -e "${dbs}/$4" ] && exit 0; echo "NOT_FOUND: database does not exist" >&2; exit 1;;
 esac
 case "$*" in
   *"executions list"*) exit 0;;
-  *"scheduler jobs describe"*"value(state)"*) echo ENABLED; exit 0;;
+  *"scheduler jobs describe"*"value(state)"*) echo ${start.sched ?? "ENABLED"}; exit 0;;
   "run services describe"*) echo '{"status":{"traffic":[{"revisionName":"r-1","percent":100}]}}'; exit 0;;
   "run revisions describe"*) echo '${JSON.stringify({ spec: { containers: [{ image: "img-serving", env: [ref("DB_PASSWORD", "5")] }] } })}'; exit 0;;
 esac
@@ -68,9 +87,10 @@ echo op-1
 `, { mode: 0o755 });
   fakeLockCurl(dir);
   const r = spawnSync("bash", [path.join(root, "deploy/restore-db.sh"), PROJECT, ...args], {
-    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, READ_WAIT_SEC: "0" }, input: answer, encoding: "utf8",
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, READ_WAIT_SEC: "0", SAVE_WAIT_SEC: "0", SAVE_BLIND_SEC: "0" }, input: answer, encoding: "utf8",
   });
-  return { ...r, calls: fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "", holdLeft: fs.existsSync(path.join(dbs, HOLD)), lock: fs.existsSync(path.join(dir, "lock")) ? fs.readFileSync(path.join(dir, "lock"), "utf8").trim() : "" };
+  const opt = (f: string) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "");
+  return { ...r, state: opt(state), stages: [...opt(path.join(dir, "states")).matchAll(/^stage=(.*)$/gm)].map((m) => m[1]), calls: fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "", holdLeft: fs.existsSync(path.join(dbs, HOLD)), lock: fs.existsSync(path.join(dir, "lock")) ? fs.readFileSync(path.join(dir, "lock"), "utf8").trim() : "" };
 }
 
 // 비밀 판 고정: 배포가 「:latest」로 두면 서버마다 켜질 때 다른 판을 읽을 수 있다(로그인 서명 키면 무작위 로그아웃)

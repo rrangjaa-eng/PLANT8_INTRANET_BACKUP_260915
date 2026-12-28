@@ -24,32 +24,60 @@ LOCK_JOB="${SERVICE}-lock"
 LOCK_ID="${LOCK_ID:-}"
 # 되살리기로 사라진 입력의 변경 기록을 되살린 DB 에 다시 넣을 때 제목 앞에 붙이는 표시(restore-db.sh). 글자는 src/lib/restoreHold.ts RESTORE_LOST_MARK 와 같다
 LOST_MARK="[되살리기로 사라짐] "
-# 그 기록을 받아 두는 임시 표와 다시 넣는 SQL(restore-db.sh 5단계가 되살린 DB 에서 돌린다). 두 번 돌려도 같은 기록이 두 번 들어가지 않는다
+# 그 기록을 받아 두는 임시 표와 다시 넣는 SQL(restore-db.sh finish 가 되살린 DB 에서 돌린다).
+# 기록은 번호(id)까지 그대로 받아 그 번호로 다시 넣는다. 번호가 같은 기록인지로 견주므로 같은 초·같은 내용의 기록이 여럿이어도 건수가 맞고,
+# 여러 번 되살리거나 도중에 멈춰 다시 돌려도 같은 기록이 두 번 들어가지 않는다
 LOST_TABLE=app_audit_restore_tmp
+LOST_COLS="id,created_at,actor_id,actor_name,kind,action,target_num,pro_num,title,detail"
+# 맨 끝의 표시 줄(action = 표시)은 기록이 하나도 없어도 파일이 늘 생기게 하고, 파일이 끝까지 왔는지도 알려 준다
+lost_query() { printf "SELECT %s FROM app_audit_log UNION ALL SELECT 9000000000000000000,'2000-01-01 00:00:00','system',NULL,'login','표시',NULL,NULL,'',NULL" "$LOST_COLS"; }
+# lost = 이번 되살리기로 사라진 입력, here = 1 이미 있음 · 2 그 번호를 다른 기록이 씀, gone = 딸린 프로젝트가 되살린 자료에 없음
 lost_table_sql() {
   cat <<SQL
 DROP TABLE IF EXISTS ${LOST_TABLE};
 CREATE TABLE ${LOST_TABLE} LIKE app_audit_log;
+ALTER TABLE ${LOST_TABLE} ADD COLUMN lost TINYINT NOT NULL DEFAULT 0, ADD COLUMN here TINYINT NOT NULL DEFAULT 0, ADD COLUMN gone TINYINT NOT NULL DEFAULT 0;
 SQL
 }
-# 표시는 어느 쪽에 붙어 있어도 떼고 견준다: 앞선 되살리기가 표시한 기록을 두 번째 되살리기가 그 전 시각으로 되돌리면, 되살린 DB 에는 표시 없는 원래 기록(살아 있는 입력)이 있다
-_lost_title() { printf "CASE WHEN %s LIKE '%s%%' THEN %s ELSE LEFT(CONCAT('%s', %s), 255) END" "$1" "$LOST_MARK" "$1" "$LOST_MARK" "$1"; }
+#   lost_sql <1 = 메일 보내는 곳을 지금 것으로 두었음, 0 = 못 두었음>
+# 표시를 붙이지 않는 것: 로그인·열람, 앞선 되살리기가 이미 표시한 것(그때의 손실이다), 지금 것으로 둔 메일 보내는 곳만 바꾼 설정 기록(그 변경은 살아 있다).
+# 사라진 프로젝트의 번호는 되살린 뒤 새 프로젝트가 다시 받는다. 그대로 두면 그 기록이 새 프로젝트의 것으로 보이므로 연결을 끊고 번호는 글로 남긴다
 lost_sql() {
+  local same="a.created_at = t.created_at AND a.actor_id = t.actor_id AND a.kind = t.kind AND a.action = t.action"
+  local cols="actor_id, actor_name, kind, action, target_num, pro_num, title, detail"
+  local put="t.actor_id, t.actor_name, t.kind, t.action, IF(t.gone = 1 AND t.kind = 'project', NULL, t.target_num), IF(t.gone = 1, NULL, t.pro_num),
+       IF(t.lost = 1, LEFT(CONCAT('${LOST_MARK}', t.title), 255), t.title),
+       CASE WHEN t.gone = 0 THEN t.detail
+            WHEN t.detail IS NULL THEN JSON_OBJECT('note', CONCAT('되살린 자료에 없는 프로젝트입니다(원래 번호 ', t.pro_num, ').'))
+            WHEN JSON_VALID(t.detail) THEN JSON_SET(t.detail, '\$.note', CONCAT_WS(' ', JSON_UNQUOTE(JSON_EXTRACT(t.detail, '\$.note')), CONCAT('되살린 자료에 없는 프로젝트입니다(원래 번호 ', t.pro_num, ').')))
+            ELSE t.detail END"
   cat <<SQL
-INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail)
-SELECT t.created_at, t.actor_id, t.actor_name, t.kind, t.action, t.target_num, t.pro_num,
-       CASE WHEN t.kind = 'login' OR t.action = '열람' THEN t.title ELSE $(_lost_title t.title) END, t.detail
-  FROM ${LOST_TABLE} t
- WHERE t.action <> '표시'
-   AND NOT EXISTS (
-     SELECT 1 FROM app_audit_log a
-      WHERE a.created_at = t.created_at AND a.actor_id = t.actor_id AND a.kind = t.kind AND a.action = t.action
-        AND a.target_num <=> t.target_num AND a.pro_num <=> t.pro_num AND a.detail <=> t.detail
-        AND $(_lost_title a.title) = $(_lost_title t.title))
- ORDER BY t.created_at, t.id;
-DROP TABLE ${LOST_TABLE};
+START TRANSACTION;
+INSERT INTO ${LOST_TABLE} (created_at, actor_id, kind, action, title) SELECT NULL, '', '', '', '' FROM (SELECT 1 one) o WHERE NOT EXISTS (SELECT 1 FROM ${LOST_TABLE} x WHERE x.action = '표시');
+DELETE FROM ${LOST_TABLE} WHERE action = '표시';
+UPDATE ${LOST_TABLE} t SET
+  t.lost = t.kind <> 'login' AND t.action <> '열람' AND t.title NOT LIKE '${LOST_MARK}%'
+    AND NOT ($1 = 1 AND t.kind = 'setting' AND CASE WHEN JSON_VALID(t.detail) THEN COALESCE(JSON_CONTAINS('["${KEEP_SETTINGS// /\",\"}"]', JSON_KEYS(t.detail, '\$.changes')), 0) ELSE 0 END)
+    AND NOT EXISTS (SELECT 1 FROM app_audit_log a WHERE a.id = t.id AND ${same} AND a.title NOT LIKE '${LOST_MARK}%'),
+  t.gone = t.pro_num IS NOT NULL AND NOT EXISTS (SELECT 1 FROM fone_project p WHERE p.pro_num = t.pro_num);
+UPDATE ${LOST_TABLE} t SET t.here = CASE
+  WHEN EXISTS (SELECT 1 FROM app_audit_log a WHERE a.id = t.id AND ${same}) THEN 1
+  WHEN NOT EXISTS (SELECT 1 FROM app_audit_log a WHERE a.id = t.id) THEN 0
+  WHEN EXISTS (SELECT 1 FROM app_audit_log a WHERE ${same} AND a.title = IF(t.lost = 1, LEFT(CONCAT('${LOST_MARK}', t.title), 255), t.title)) THEN 1
+  ELSE 2 END;
+INSERT INTO app_audit_log (id, created_at, ${cols})
+SELECT t.id, t.created_at, ${put}
+  FROM ${LOST_TABLE} t WHERE t.here = 0 ORDER BY t.id;
+INSERT INTO app_audit_log (created_at, ${cols})
+SELECT t.created_at, ${put}
+  FROM ${LOST_TABLE} t WHERE t.here = 2 ORDER BY t.id;
+COMMIT;
 SQL
 }
+# 이번에 사라진 입력만: 사람마다 건수와 가장 이른 날짜, 그리고 직원 계정에 한 일(비밀번호·차단·권한: 되돌아가면 막은 계정이 다시 열린다)
+lost_who_query() { printf "SELECT '사람', COALESCE(MAX(actor_name), actor_id), COUNT(*), DATE_FORMAT(MIN(created_at), '%%Y-%%m-%%d') FROM %s WHERE lost = 1 AND actor_id <> 'system' GROUP BY actor_id UNION ALL SELECT '계정', title, action, DATE_FORMAT(created_at, '%%Y-%%m-%%d') FROM %s WHERE lost = 1 AND kind = 'member' UNION ALL SELECT '끝', '', '', ''" "$LOST_TABLE" "$LOST_TABLE"; }
+# 지금 살아 있는 저장 건수. 진행 중 표와 「도중에 꺼진 것으로 보는 때」는 src/lib/saveGate.ts(SAVE_MAX_MIN)와 같다. 시각은 앱과 같이 한국 시간으로 준다
+saves_query() { printf "SELECT COUNT(*) FROM app_save_running WHERE started_at >= '%s'" "$(TZ=Asia/Seoul date -d '-6 min' '+%Y-%m-%d %H:%M:%S')"; }
 # 되살려도 지금 것을 그대로 두는 설정: 시스템 설정의 메일 보내는 곳(서버·포트·계정·비밀번호·보내는 주소) 한 벌.
 # 비밀번호는 로그인 서명 키로 잠겨 있어, 되살릴 시각 뒤에 키를 바꿨으면 그때의 값은 아무도 풀 수 없다. 비밀번호만 지금 것으로 두면
 # 그때의 서버·계정과 짝이 맞지 않으므로 한 벌을 함께 둔다. 이름은 src/lib/settingsRules.ts MAIL_LINK_KEYS 와 같다
@@ -65,12 +93,15 @@ DROP TABLE IF EXISTS ${KEEP_TABLE};
 CREATE TABLE ${KEEP_TABLE} LIKE app_setting;
 SQL
 }
-# 지금 비워 둔 것·없던 것도 그대로여야 하므로 되살린 한 벌을 먼저 지우고 넣는다. 표시 줄이 오지 않았으면 지우지 않는다
+# 지금 비워 둔 것·없던 것도 그대로여야 하므로 되살린 한 벌을 지우고 넣는다. 지우기와 넣기는 함께 확정한다(하나라도 실패하면 되살린 한 벌 그대로).
+# 표시 줄이 오지 않았으면(파일이 끝까지 오지 않음) 첫 문장이 오류로 끝나 아무것도 바꾸지 않는다
 keep_sql() {
   cat <<SQL
-DELETE FROM app_setting WHERE k IN ($(_keep_in)) AND EXISTS (SELECT 1 FROM ${KEEP_TABLE} t WHERE t.k = '_none');
-INSERT INTO app_setting (${KEEP_COLS}) SELECT ${KEEP_COLS} FROM ${KEEP_TABLE} t WHERE t.k <> '_none'
-  ON DUPLICATE KEY UPDATE v = t.v, updated_at = t.updated_at, updated_by = t.updated_by;
+START TRANSACTION;
+INSERT INTO ${KEEP_TABLE} (k, v, updated_at) SELECT NULL, '', '2000-01-01 00:00:00' FROM (SELECT 1 one) o WHERE NOT EXISTS (SELECT 1 FROM ${KEEP_TABLE} x WHERE x.k = '_none');
+DELETE FROM app_setting WHERE k IN ($(_keep_in));
+INSERT INTO app_setting (${KEEP_COLS}) SELECT ${KEEP_COLS} FROM ${KEEP_TABLE} t WHERE t.k <> '_none';
+COMMIT;
 DROP TABLE ${KEEP_TABLE};
 SQL
 }
@@ -356,22 +387,25 @@ deploy_job() {
 # 직원 접속을 가장 새 버전으로 넘긴다. 넘기기 바로 앞에 잠금을 다시 본다(시험 접속·빌드 사이 잠금이 풀렸으면 넘기지 않는다)
 shift_traffic() { locked gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --to-latest --quiet; }
 
-# 운영 DB 의 표를 지금 직원 접속을 받는 버전에 맞춘다(scripts/migrate.ts). 되살린 자료는 그 시각의 표 모양이라, 그 뒤 배포가 더한 표·칸이 없다.
-# 이미 켜져 있는 웹 서버는 표를 다시 맞추지 않으므로 저장 막기를 풀기 전에 여기서 맞춘다. 웹과 같은 이미지로 한 번 도는 작업을 만들어 돌리고 지운다
-migrate_db() {
+# 지금 직원 접속을 받는 버전의 이미지로 명령 한 줄을 운영 DB 에 붙여 한 번 돌리고 지운다. 그 명령이 실패하면 실패
+_web_once() {
   local json rev img d job="${SERVICE}-migrate" rc=0
-  json="$(web_json)" && rev="$(_serving_rev "$json")" && [ -n "$rev" ] || { echo "운영 웹 버전을 읽지 못해 표를 맞추지 못했습니다." >&2; return 1; }
+  json="$(web_json)" && rev="$(_serving_rev "$json")" && [ -n "$rev" ] || { echo "운영 웹 버전을 읽지 못했습니다." >&2; return 1; }
   img="$(gcloud run revisions describe "$rev" --project="$PROJECT_ID" --region="$REGION" --format=json | jq -er '.spec.containers[0].image')" \
     && d="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" || return 1
-  # 이 기능이 생기기 전 버전으로 되돌려 둔 때는 맞추는 파일이 없다: 그 버전은 켤 때 스스로 맞춘다
   locked gcloud run jobs deploy "$job" --project="$PROJECT_ID" --region="$REGION" --image="$img" \
-    --command=sh --args='^@^-c@if [ -f dist/migrate.cjs ]; then exec node dist/migrate.cjs; fi' \
+    --command=sh --args="^@^-c@$1" \
     --set-cloudsql-instances="$CONN" --set-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
     --set-secrets="DB_PASSWORD=${SECRET_DB_PASS}:${d}" --service-account="$WEB_SA" --max-retries=0 --task-timeout=30m --memory=512Mi \
     --quiet --execute-now --wait >/dev/null || rc=1
   gtry gcloud run jobs delete "$job" --project="$PROJECT_ID" --region="$REGION" --quiet || true
   return "$rc"
 }
+# 운영 DB 의 표를 지금 직원 접속을 받는 버전에 맞추고, 되살린 뒤 할 일을 한다(scripts/migrate.ts --after-restore). 되살린 자료는 그 시각의 표 모양이라
+# 그 뒤 배포가 더한 표·칸이 없고, 이미 켜져 있는 웹 서버는 표를 다시 맞추지 않으므로 저장 막기를 풀기 전에 여기서 맞춘다
+migrate_db() { _web_once "exec node dist/migrate.cjs --after-restore"; }
+# 그 버전에 이 기능이 들어 있나. 없으면(예전 버전으로 되돌려 둠) 되살려도 표를 맞추지 못하므로 운영 DB 를 바꾸기 전에 본다
+migrate_ready() { _web_once "grep -q after-restore dist/migrate.cjs"; }
 
 # 예전 서버 덤프 받는 곳(업로드 통로) 배포. 처음 만들 때·토큰을 바꿀 때는 setup-sync.sh 가 뒤에 --set-env-vars·--set-secrets 등을 더해 부르고,
 # 자동 배포는 이미지와 커밋만 바꾼다(update_upload). 코드가 바뀌어도 받는 곳만 옛 버전으로 남지 않게 둘 다 여기 한 곳을 쓴다

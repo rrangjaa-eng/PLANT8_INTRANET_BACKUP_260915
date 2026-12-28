@@ -47,7 +47,7 @@ describe("버킷 폴더 한 곳", () => {
     for (const f of ["deploy/setup-sync.sh", "deploy/restore-db.sh"]) expect(read(f)).toMatch(/^\s*set_lifecycle\b/m);
     // restore/ 파일을 만들기(gcloud sql export) 전에 맞춘다
     const rs = read("deploy/restore-db.sh");
-    expect(rs.search(/^\s*set_lifecycle\b/m)).toBeLessThan(rs.indexOf("gcloud sql export"));
+    expect(rs.search(/^\s*set_lifecycle\b/m)).toBeLessThan(rs.indexOf('gcloud sql export sql "$CLONE"'));
     const sh = read("deploy/common.sh");
     const body = sh.slice(sh.indexOf("set_lifecycle() {"), sh.indexOf("\n}", sh.indexOf("set_lifecycle() {")));
     expect(body).toContain("bucket-folders.json");
