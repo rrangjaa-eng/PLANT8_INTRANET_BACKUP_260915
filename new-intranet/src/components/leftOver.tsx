@@ -11,7 +11,7 @@ import { Toast } from "./Toast";
 /** gone: 넣을 칸이 없어졌다, old: 보관한 것이 옛 버전 꼴이거나 오래됐다 */
 export type Why = "gone" | "old";
 const WHY: Record<Why, string> = {
-  gone: "그사이 자료가 지워졌거나 잠겨 넣을 칸이 없습니다.",
+  gone: "지금 화면에 넣을 칸이 없습니다(그사이 지워졌거나 잠겼거나, 목록의 다른 쪽으로 넘어갔습니다).",
   old: "화면이 새 버전으로 바뀌었거나 적은 지 두 시간이 지나 다시 채우지 않았습니다.",
 };
 type Left = { why: Why; texts: readonly string[] };

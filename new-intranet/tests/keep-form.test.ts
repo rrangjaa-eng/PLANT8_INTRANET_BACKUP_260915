@@ -83,6 +83,19 @@ describe("다시 채우기 — 코드 검사", () => {
   it("답을 못 받은 저장을 「저장되지 않았다」고 단정하지 않는다(5차 검토 55)", () => {
     expect(src("src/app/error.tsx")).not.toMatch(/저장은 되지 않았/);
   });
+  it("비밀번호는 칸 이름만 적고 값은 보관하지 않는다. 비워진 칸에는 말을 붙인다(5차 검토 15)", () => {
+    const k = src("src/components/FormKeeper.tsx");
+    expect(k).toMatch(/SKIP = new Set\(\[[^\]]*"password"/);
+    expect(k).toMatch(/pass\.push\(\[el\.name, labelOf\(el\)\]\)/);
+    expect(k).toMatch(/notePass\(el\)/);
+  });
+  it("못 채운 내용은 글이 같아도 합치지 않는다(5차 검토 63), 칸 이름은 for 로 이은 이름표까지 본다(5차 검토 64)", () => {
+    expect(src("src/components/leftOver.tsx")).not.toMatch(/new Set\(\[\.\.\.left/);
+    expect(src("src/components/FormKeeper.tsx")).toMatch(/el\.labels/);
+  });
+  it("휴대폰 맨 위 띠의 이름은 한 줄이고 넘치면 「…」다: 길면 본문 위로 흘렀다(5차 검토 90)", () => {
+    expect(src("src/app/globals.css")).toMatch(/line-height: var\(--top-h\); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;/);
+  });
   it("저장하지 않은 폼 모음은 창에 하나다: 화면 조건이 바뀔 때 새로 만들면 되채운 폼이 빠졌다(5차 검토 16)", () => {
     expect(src("src/components/dirtyForms.ts")).toMatch(/^const dirty = new Set<HTMLFormElement>\(\);/m);
     expect(src("src/components/InputGuard.tsx")).not.toMatch(/new Set<HTMLFormElement>|DirtyForms/);

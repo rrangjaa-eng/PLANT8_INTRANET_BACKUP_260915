@@ -638,8 +638,10 @@ td.n.plus { color: #1e7a12; }
   .shell, .shell[data-rail="mini"] { display: block; }
   :root { --top-h: 48px; }
   .topbar { display: flex; height: var(--top-h); position: sticky; top: 0; z-index: 40; }
-  .topbar .logo { padding: 0 14px; font-size: 17px; line-height: var(--top-h); }
-  .topbar .bar { flex: 1; padding-right: 6px; }
+  /* 긴 화면 이름은 한 줄로 두고 넘치면 「…」: 줄이 바뀌면 띠 아래로 흘러 본문을 가리고, 로그아웃 단추도 눌렸다(5차 검토 90) */
+  .topbar .logo { padding: 0 14px; font-size: 17px; line-height: var(--top-h); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar .bar { flex: 1 0 auto; gap: 4px; padding-right: 6px; }
+  .topbar .bar .all-out { width: min-content; min-width: 104px; }
   .topbar .bar button { min-height: var(--touch); padding: 0 10px; font-size: 14px; line-height: 1.25; word-break: keep-all; } /* 좁은 휴대폰에선 띄어쓰기에서만 줄을 바꾼다 */
   .nav { display: none; }
   .main { padding: 10px 10px calc(var(--tab-h) + 20px + env(safe-area-inset-bottom)); } /* 아래쪽 메뉴에 마지막 줄이 가리지 않게 */

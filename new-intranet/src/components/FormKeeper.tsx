@@ -8,6 +8,7 @@ import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { clearLeft, leave, LeftOver, type Why } from "./leftOver";
 import { clashNoteName, clashText, mergeMine, savedNow, takeName } from "@/lib/mergeMine";
+import { showDate } from "@/lib/dates";
 import { sameField } from "@/lib/sameSaved";
 import { baseAfter, findForm, identOf, oldTexts, ordOf, type FormMark } from "@/lib/keepForm";
 
@@ -224,7 +225,7 @@ function shown(el: El, type: string, v: string | boolean): string {
   if (typeof v === "boolean") return v ? "체크함" : "체크 안 함";
   if (type === "radio") return radios(el).find((r) => r.value === v)?.closest("label")?.textContent?.trim() || v;
   if (el instanceof HTMLSelectElement) return Array.from(el.options).find((o) => o.value === v)?.text.trim() ?? v;
-  return v;
+  return type === "date" ? showDate(v) : v;
 }
 
 let notes = 0;
