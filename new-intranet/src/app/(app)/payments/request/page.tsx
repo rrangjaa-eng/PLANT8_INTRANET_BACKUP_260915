@@ -257,7 +257,8 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           <span className="gap" />
           <label className="wide">세부사항 *<textarea name="pay_remark" defaultValue={v.remark} required rows={4} maxLength={2000} placeholder="무엇에 대한 지급인지 적어 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
         </fieldset>
-        <PayFiles target={existing ? `pay=${existing.num}` : `pro=${proNum}${lineNums.map((n) => `&line=${n}`).join("")}`} pay={existing?.num} files={files} canAdd={mine} canEdit={editable} />
+        <PayFiles target={existing ? `pay=${existing.num}` : `pro=${proNum}${lineNums.map((n) => `&line=${n}`).join("")}`} pay={existing?.num} files={files} canAdd={mine} canEdit={editable}
+          approving={!!existing && paymentActions(me, existing).some((a) => a.endsWith("Approve"))} />
         {editable && !taxBlocked && (
           <div className="wide actions noprint">
             {requestable ? (

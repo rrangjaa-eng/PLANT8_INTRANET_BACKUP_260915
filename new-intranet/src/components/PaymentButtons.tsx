@@ -11,6 +11,7 @@ import { DelButton } from "./DelButton";
 import { ReasonPick } from "./ReasonPick";
 import { RejectBox } from "./RejectBox";
 import { ActionForm } from "@/components/ActionForm";
+import { FilesHold } from "./FilesHold";
 
 const LABEL = PAYMENT_ACTION_LABEL;
 /** 목록 칸 안에서 쓰는 짧은 이름: 누구 결재인지는 칸 머리(팀장·관리팀·대표)가 말해 준다 */
@@ -58,6 +59,8 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             <input type="hidden" name="action" value={a} />
             <input type="hidden" name="back" value={back} />
             <input type="hidden" name="_seen" value={verOf(p, PAYMENT_BODY)} />
+            {/* 목록에는 증빙 칸이 없어 두지 않는다 */}
+            {!compact && <FilesHold />}
             {a === "adminApprove" && dueDefault !== undefined ? (
               <>
                 <label>지급예정일{dueSaved ? null : <span className="due-unsaved">저장 전</span>} <DateInput name="due_date" defaultValue={dueDefault} {...DATE_RANGE} /></label>

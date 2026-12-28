@@ -994,6 +994,8 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .pf p { margin: 0; }
 .pf-shot { display: none; }
 .pf-hold { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; opacity: 0; overflow: hidden; left: 50%; bottom: 0; pointer-events: none; }
+/* 안내 말풍선이 승인 단추 곁에 뜨게 */
+.row-actions form:has(> .pf-hold) { position: relative; }
 .pf-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px; }
 .pf-list li { display: flex; gap: 8px; border: 1px solid var(--line); background: #fff; padding: 6px; min-width: 0; }
 .pf-list li.bad { border-color: var(--bad-text); }

@@ -10,15 +10,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { callFiles, shrinkImage } from "@/lib/fileClient";
 import { FILE_ACCEPT, FILE_KEEP_YEARS, FILE_KINDS, MAX_FILE_BYTES, MAX_FILE_MB, maxFiles, showBytes, TOO_BIG, tooMany, type FileView, type FilesReply } from "@/lib/fileKinds";
+import { filesHold } from "@/lib/filesHold";
 import { FileViewer } from "./FileViewer";
 
+const STALE = "증빙이 바뀌었습니다. 승인하려면 화면을 새로 불러와 내용을 확인해 주세요.";
 type Job = { key: number; file: File; name: string; error?: string };
 const pasted = (i: number) => {
   const d = new Date(), z = (n: number) => String(n).padStart(2, "0");
   return `붙여넣은 그림 ${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}${i ? `-${i + 1}` : ""}.png`;
 };
 
-export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 곳: "pay=12" 또는 "pro=3&line=4&line=5" */ target: string; pay?: number; files: FileView[]; canAdd: boolean; /** 제외·종류 바꾸기 */ canEdit: boolean }) {
+export function PayFiles({ target, pay, files, canAdd, canEdit, approving }: { /** 올릴 곳: "pay=12" 또는 "pro=3&line=4&line=5" */ target: string; pay?: number; files: FileView[]; canAdd: boolean; /** 제외·종류 바꾸기 */ canEdit: boolean; /** 이 화면에 승인 단추가 있는가 */ approving?: boolean }) {
   const router = useRouter();
   const [list, setList] = useState(files);
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -27,6 +29,8 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
   const [view, setView] = useState<number>();
   const [over, setOver] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** 화면을 연 뒤 여기서 증빙을 바꿨는가. 승인 단추의 결재 지문은 화면을 새로 불러와야 맞는다 */
+  const [touched, setTouched] = useState(false);
   const max = maxFiles(!!pay);
   const running = useRef(false);
   // 올리기·제외·종류 바꾸기는 하나씩 차례로 한다: 답(목록 전체)이 뒤바뀐 차례로 와서 옛 목록이 새 목록을 덮지 않게
@@ -43,7 +47,10 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
 
   // 서버가 화면을 다시 그리면 그 목록을 따른다
   const from = JSON.stringify(files);
-  useEffect(() => setList(JSON.parse(from) as FileView[]), [from]);
+  useEffect(() => {
+    setList(JSON.parse(from) as FileView[]);
+    setTouched(false);
+  }, [from]);
 
   const busy = jobs.some((j) => !j.error);
   const wait = busy || saving;
@@ -51,8 +58,11 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
 
   // 올리거나 제외·종류를 바꾸는 중이거나 못 올린 파일이 있으면 페이먼트를 저장하지 않는다(증빙이 빠진 채 올라가지 않게). 브라우저가 이 말을 단추 곁에 띄운다
   useEffect(() => {
-    hold.current?.setCustomValidity(busy ? "증빙을 올리는 중입니다. 다 올라간 뒤 저장해 주세요." : saving ? "증빙을 바꾸는 중입니다. 잠시 뒤 저장해 주세요." : failed ? "올리지 못한 증빙이 있습니다. 다시 올리거나 지운 뒤 저장해 주세요." : "");
-  }, [busy, saving, failed]);
+    const why = busy ? "증빙을 올리는 중입니다. 다 올라간 뒤 다시 눌러 주세요." : saving ? "증빙을 바꾸는 중입니다. 잠시 뒤 다시 눌러 주세요." : failed ? "올리지 못한 증빙이 있습니다. 다시 올리거나 지운 뒤 눌러 주세요." : "";
+    hold.current?.setCustomValidity(why);
+    filesHold.set(why || (touched ? STALE : ""));
+  }, [busy, saving, failed, touched]);
+  useEffect(() => () => filesHold.set(""), []);
   useEffect(() => {
     if (!wait) return;
     const stay = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -75,7 +85,8 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
         setList(r.files);
         setSay(`${job.name} 첨부했습니다.`);
         setJobs((x) => x.filter((j) => j.key !== job.key));
-        if (!canEdit) router.refresh();
+        if (canEdit) setTouched(true);
+        else router.refresh();
       } else setJobs((x) => x.map((j) => (j.key === job.key ? { ...j, error: r.msg || "첨부하지 못했습니다." } : j)));
     });
   }, [jobs, target, canEdit, router, inTurn]);
@@ -132,7 +143,7 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
     setSaving(true);
     const r = await inTurn(() => callFiles(`/files/${id}${q}`, { method }));
     setSaving(false);
-    if (r.ok && r.files) (setList(r.files), setSay(done));
+    if (r.ok && r.files) (setList(r.files), setSay(done), setTouched(true));
     else setErr(r.msg || "저장하지 못했습니다. 다시 눌러 주세요.");
   };
   const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -158,6 +169,9 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
       </div>
       {canAdd && !canEdit && <small className="muted">승인이 난 페이먼트라 증빙을 추가만 할 수 있고, 추가한 파일에는 「승인 뒤 추가」로 표시됩니다.</small>}
       {err && <p className="error" role="alert">{err}</p>}
+      {approving && touched && !wait && (
+        <p className="pay-gap" role="status">{STALE} <button type="button" className="btn small" onClick={() => window.location.reload()}>새로 불러오기</button></p>
+      )}
       {(list.length > 0 || jobs.length > 0) && (
         <ul className="pf-list">
           {list.map((f) => (

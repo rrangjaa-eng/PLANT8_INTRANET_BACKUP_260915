@@ -45,6 +45,7 @@ const viewOf = (f: FileRow): FileView => ({
 const NO_PAY = "페이먼트를 찾을 수 없습니다. 그사이 삭제되었을 수 있습니다.";
 const NO_FILE = "첨부 파일을 찾을 수 없습니다. 그사이 제외되었을 수 있습니다.";
 const NO_LINES = "파일을 첨부할 항목을 찾을 수 없습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.";
+const UNKNOWN = "확인할 수 없음";
 const NOT_YOURS = "등록자와 관리팀·대표만 파일을 첨부하거나 제외할 수 있습니다.";
 const LOCKED = "승인이 난 페이먼트의 증빙은 제외하거나 바꿀 수 없습니다. 추가만 할 수 있습니다.";
 
@@ -80,7 +81,7 @@ export async function viewPayment(me: Member, num: number): Promise<{ files: Fil
   return {
     files,
     facts: {
-      num, company: p.com_name ?? "", project: project.project_name ?? "", supply: won(a.supply), tax: taxNameOf(p.tax), taxAmount: a.taxAmount, pay: won(a.pay),
+      num, company: p.com_name ?? "", project: project.project_name ?? "", supply: a.known.supply ? won(a.supply) : UNKNOWN, tax: taxNameOf(p.tax), taxAmount: a.known.tax ? a.taxAmount || "0" : UNKNOWN, pay: won(a.pay),
       bank: acc.bank, account: acc.account || (p.pay_account ?? ""), holder: acc.holder, remark: p.remark ?? "",
     },
   };

@@ -82,7 +82,7 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
               <dt>행사명</dt><dd>{facts.project}</dd>
               <dt>업체</dt><dd>{facts.company}</dd>
               <dt>공급가</dt><dd className="amt">{facts.supply}</dd>
-              <dt>세액</dt><dd className="amt">{facts.taxAmount || "0"} <span className="muted">{facts.tax}</span></dd>
+              <dt>세액</dt><dd className="amt">{facts.taxAmount} <span className="muted">{facts.tax}</span></dd>
               <dt>지급 금액</dt><dd className="amt big">{facts.pay}</dd>
               <dt>입금 계좌</dt><dd>{facts.bank}<br />{facts.account}<br />{facts.holder}</dd>
               <dt>세부사항</dt><dd className="prewrap">{facts.remark}</dd>

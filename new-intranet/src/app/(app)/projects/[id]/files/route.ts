@@ -23,7 +23,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!files.length) return plain("받을 증빙이 없습니다.", 404);
   const names = uniqueNames(files.map((f) => `P.NO ${f.pay} ${safe(f.company)}`.trim() + `/${f.kind}_${f.name}`));
   const entries: ZipEntry[] = files.map((f, i) => ({
-    name: names[i], bytes: f.bytes, crc32: f.crc32,
+    name: names[i], bytes: f.gone ? 0 : f.bytes, crc32: f.crc32,
     open: async () => (f.gone || !f.key ? null : ((await openFile(f.key)) as unknown as AsyncIterable<Uint8Array> | null)),
   }));
   // 받기 시작한 뒤에는 안내할 수 없으므로 먼저 크기를 본다
