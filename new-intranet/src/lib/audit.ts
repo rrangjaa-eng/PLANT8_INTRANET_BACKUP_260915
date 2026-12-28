@@ -9,7 +9,7 @@
  *   - 계좌가 보이는 화면(업체 목록·업체 수정)을 열거나 페이먼트를 인쇄하면 「열람」으로 남긴다(auditView).
  *   - 보관: 열람은 1년, 그 밖의 기록은 5년. 지난 것은 로그인할 때 지운다(pruneAudit, KEEP).
  */
-import { exec, nowKst, one, rows, type Db, pool } from "./db";
+import { exec, nowKst, one, rows, txGone, type Db, pool } from "./db";
 import { likeOf, orderSql, sqlText, type Sort } from "./sort";
 import { errorSummary, logError } from "./log";
 import { maskAccountNo } from "./bankAccount";
@@ -144,6 +144,8 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
     );
     return true;
   } catch (err) {
+    // 본 저장의 트랜잭션까지 되돌려진 오류를 삼키면 저장이 사라졌는데 저장됐다고 알린다: 다시 던져 db.tx 가 다시 하거나 알리게 한다
+    if (db !== pool() && txGone(err)) throw err;
     logError("audit", "변경 기록을 남기지 못함", err);
     // 기록을 남기지 못한 사실만이라도 남긴다 (관리팀이 변경 기록 화면에서 「기록 실패」로 본다)
     try {
@@ -155,7 +157,8 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
         ],
         db,
       );
-    } catch {
+    } catch (e) {
+      if (db !== pool() && txGone(e)) throw e;
       /* DB가 아예 닿지 않는 경우: 서버 로그에만 남는다 */
     }
     return false;

@@ -12,7 +12,7 @@ import { BLANK, tellRow, type Vals } from "@/lib/lineMerge";
 import { NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 import { rowLabel, rowName } from "@/lib/form";
-import { newToken as uuid } from "@/lib/onceToken";
+import { newOnceToken as uuid } from "@/lib/onceToken";
 
 const ADD = "p8:addrow";
 const FULL = `새 항목은 한 번에 ${MAX}개까지 추가할 수 있습니다. 「일괄 저장」으로 등록한 뒤 다시 추가해 주세요.`;

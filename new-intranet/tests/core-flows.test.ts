@@ -55,7 +55,7 @@ vi.mock("@/lib/settings", async (orig) => {
   return { ...real, getSettings: async () => ({ ...DEFAULTS, ...who.over }) };
 });
 
-import { newToken } from "@/lib/onceToken";
+import { newOnceToken as newToken } from "@/lib/onceToken";
 import { exec, one, pool, rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
 import { dropClient, makeClient } from "./clientFixture";

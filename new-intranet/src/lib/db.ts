@@ -1,6 +1,6 @@
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { nowKst } from "./dates";
-import { DuplicateSubmit, giveBack, takeToken, tokenWritten } from "./once";
+import { DuplicateSubmit, giveBack, heldSig, keptResult, MADE_SQL, madeParams, takeToken, tokenWritten } from "./once";
 import { logWarn } from "./log";
 
 declare global {
@@ -237,13 +237,15 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
       // 두 번 눌림 방지 표는 만드는 저장과 같은 트랜잭션에 적는다(once.ts). 같은 표가 먼저 커밋됐으면 멈춘다
       if (once) {
         try {
-          await conn.query("INSERT INTO app_submit_token (token, created_at) VALUES (?, ?)", [once, nowKst()]);
+          await conn.query("INSERT INTO app_submit_token (token, created_at, body_sig) VALUES (?, ?, ?)", [once, nowKst(), heldSig() ?? null]);
         } catch (e) {
           if ((e as { errno?: number }).errno === 1062) throw new DuplicateSubmit(once);
           throw e;
         }
       }
       const out = await fn(conn);
+      const made = once && keptResult();
+      if (made) await conn.query(MADE_SQL, [...madeParams(made), once]);
       await conn.commit();
       if (once) tokenWritten(once);
       return out;
@@ -267,6 +269,15 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
     if (!broken) conn.release();
   }
 }
+
+/**
+ * DB 가 트랜잭션을 이미 통째로 되돌린 오류인가(교착, 연결 끊김). 이런 오류를 삼키고 이어 가면 앞의 저장은 사라졌는데 저장됐다고 알린다(5차 검토 49).
+ * 트랜잭션 안에서 오류를 삼키는 곳(변경 기록 등)은 이것이면 다시 던진다.
+ */
+export const txGone = (e: unknown) => {
+  const d = (e ?? {}) as { errno?: number; fatal?: boolean };
+  return d.errno === 1213 || d.fatal === true;
+};
 
 /** 한국 시간 "YYYY-MM-DD HH:MM:SS" — 계산은 dates.ts 한 곳 */
 export { nowKst } from "./dates";

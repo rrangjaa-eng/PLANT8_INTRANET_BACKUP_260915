@@ -55,7 +55,8 @@ export const CUTOVER_WIPE: { table: string; label: string; where?: string }[] = 
   { table: "app_mail_log", label: "반려 메일 기록" },
   { table: "app_sync_log", label: "자료 가져오기 기록" },
   { table: "app_project_code_seq", label: "프로젝트 번호 발급 기록" },
-  { table: "app_submit_token", label: "두 번 눌림 방지 표" },
+  // 리저브는 전환 뒤에도 남으므로 그 표도 남긴다: 지우면 전환 앞뒤로 같은 리저브 등록이 두 번 들어간다(5차 검토 58)
+  { table: "app_submit_token", label: "두 번 눌림 방지 표", where: "made_url IS NULL OR made_url NOT LIKE '/reserve%'" },
 ];
 /** 전환하면 비워질 건수 (예약 화면에 보여 준다) */
 export async function cutoverWipeCounts(): Promise<{ label: string; n: number }[]> {

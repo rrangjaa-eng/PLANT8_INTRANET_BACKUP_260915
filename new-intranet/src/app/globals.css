@@ -842,17 +842,18 @@ td.n.plus { color: #1e7a12; }
 .lines-tbl td.row-actions { white-space: nowrap; }
 .lines-tbl .row-save[disabled] { opacity: .55; cursor: default; }
 /* 줄 저장 결과 안내: 표를 밀지 않게 화면 아래 가운데에 잠깐 띄운다 */
-.row-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; max-width: min(640px, calc(100vw - 32px)); white-space: normal; border: 1px solid currentColor; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-size: 13px; line-height: 19px; }
-td.row-actions > .row-toast { display: block; margin: 0; }
+.toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; display: flex; flex-direction: column; gap: 8px; width: max-content; max-width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; pointer-events: none; }
+.toasts > .row-toast { pointer-events: auto; }
+.row-toast { display: block; margin: 0; white-space: normal; border: 1px solid currentColor; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-size: 13px; line-height: 19px; }
 /* 다시 채우지 못한 내용 (components/leftOver): 옮겨 적을 때까지 닫지 않으므로 길면 안에서 넘겨 본다 */
 .left-over { max-height: 45vh; overflow: auto; user-select: text; }
 .left-over ul { margin: 6px 0; padding-left: 18px; }
 .left-over li { overflow-wrap: break-word; }
 .row-toast-x { margin-left: 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; padding: 0 2px; }
-@media print { .row-toast { display: none; } }
+@media print { .toasts { display: none; } }
 /* 휴대폰 폭: 아래쪽 메뉴에 가리지 않게 그 위에, 화면 폭에 맞춰 띄운다 */
 @media (max-width: 760px) {
-  .row-toast { left: 16px; right: 16px; transform: none; max-width: none; bottom: calc(var(--tab-h) + 12px + env(safe-area-inset-bottom)); }
+  .toasts { left: 16px; right: 16px; transform: none; width: auto; max-width: none; bottom: calc(var(--tab-h) + 12px + env(safe-area-inset-bottom)); }
   /* 페이먼트 화면 위 거르기의 업체명 칸이 화면보다 5px 넓어 쪽이 가로로 밀리던 것 */
   .lines-filter label.inline { max-width: 100%; flex-wrap: nowrap; }
   .lines-filter label.inline input { min-width: 0; flex: 1 1 auto; }

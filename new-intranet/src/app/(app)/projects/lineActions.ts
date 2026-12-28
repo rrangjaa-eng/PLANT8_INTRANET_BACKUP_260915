@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, rowName, safePath, str, withMsg } from "@/lib/form";
-import { claimRow, firstTime, pruneOnceTokens, reply, run, sameVer, STALE_ROW, STALE_SAVE, verOf, type Reply } from "@/lib/action";
+import { bodySig, CHANGED, claimRow, firstTime, noteRow, pruneOnceTokens, reply, run, sameVer, STALE_ROW, STALE_SAVE, verOf, type Reply } from "@/lib/action";
 import { bulkProblem } from "@/lib/ver";
 import { tx, type Db } from "@/lib/db";
 import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
@@ -175,13 +175,16 @@ export async function addLineRow(input: { pro_num: number; once: string; odd?: s
     await pruneOnceTokens();
     const done = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c, locked);
-      if (!(await claimRow(String(input?.once ?? ""), c))) return null;
+      const once = String(input?.once ?? "");
+      const claim = await claimRow(once, c, bodySig(v));
+      if (!claim.first) return { again: claim };
       const id = await insertLine(p.pro_num, v, me.neo_id, c);
+      await noteRow(once, id, c);
       const reopened = await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c);
       await auditNew(me, p.pro_num, [id], locked, c);
       return { reopened };
     });
-    if (!done) return picked(input?.odd) ? { ok: false, msg: ODD_ADD, stale: true } : { ok: true, msg: "이미 등록되었습니다." };
+    if (done.again) return done.again.same ? { ok: true, msg: "이미 등록되었습니다." } : { ok: false, msg: CHANGED, stale: true };
     return { ok: true, msg: "등록했습니다." + (done.reopened ? REOPEN_NOTE : "") };
   });
 }
@@ -337,8 +340,12 @@ export async function saveLinesBulk(fd: FormData) {
       for (const ch of changes) await writeRow(ch, held.get(Number(ch.line.num))!, me.neo_id, c);
       const out: number[] = [];
       for (const { v, once, odd, where } of fresh) {
-        if (await claimRow(once, c)) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
-        else if (odd) throw new FormError(where + ODD_ADD);
+        const claim = await claimRow(once, c, bodySig(v));
+        if (claim.first) {
+          const id = await insertLine(p.pro_num, v, me.neo_id, c);
+          await noteRow(once, id, c);
+          out.push(id);
+        } else if (!claim.same) throw new FormError(where + CHANGED);
       }
       const reopened = changes.length || out.length ? await reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c) : false;
       for (const ch of changes)
