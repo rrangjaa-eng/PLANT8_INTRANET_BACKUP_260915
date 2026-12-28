@@ -10,7 +10,7 @@ import { isMgmt } from "@/lib/roles";
 import { getCardUse } from "@/lib/repo/cards";
 import { deleteLine, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput, type LockedLine } from "@/lib/repo/lines";
 import { linePayments, paymentForLine } from "@/lib/repo/payments";
-import { fixLineCompany, lockLineForEdit } from "@/lib/repo/lineLock";
+import { fixLineCompany, lockLineForEdit, lockLinesForEdit } from "@/lib/repo/lineLock";
 import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/projects";
 import { CATE1_ETC, CATE2_NONE, isFreeCate2 } from "@/lib/cateRules";
 import { cateChoiceNote, findCate2ByName } from "@/lib/repo/masters";
@@ -302,9 +302,8 @@ export async function saveLinesBulk(fd: FormData) {
     const { ids, reopened } = await tx(async (c) => {
       // 잠긴 프로젝트는 고칠 줄이 없고(lineEditable) 관리팀의 조정 줄만 들어온다(canAddLine)
       await lockOpenProject(p.pro_num, c, locked && !changes.length);
-      const held: LockedLine[] = [];
-      for (const ch of changes) held.push(await lockLineForEdit(ch.line, c));
-      for (const [i, ch] of changes.entries()) await writeRow(ch, held[i], me.neo_id, c);
+      const held = await lockLinesForEdit(changes.map((ch) => ch.line), c);
+      for (const ch of changes) await writeRow(ch, held.get(Number(ch.line.num))!, me.neo_id, c);
       const out: number[] = [];
       for (const v of fresh) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
       return { ids: out, reopened: await reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c) };

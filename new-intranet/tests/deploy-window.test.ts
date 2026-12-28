@@ -66,8 +66,70 @@ describe("셸·설정·워크플로가 같은 규칙", () => {
     expect(workflow).toMatch(/check:[\s\S]*?needs: gate\n\s*if: \$\{\{ !cancelled\(\) && \(github\.event_name == 'pull_request' \|\| needs\.gate\.outputs\.go == 'true'\) \}\}/);
     expect(workflow).toMatch(/deploy:[\s\S]*?needs: \[gate, check\][\s\S]*?if: [^\n]*needs\.gate\.outputs\.go == 'true'/);
   });
-  it("정해진 배포는 운영 버전에 이미 다 들어 있으면 건너뛴다(배포 대상 경로는 워크플로 paths 와 같음)", () => {
-    expect(workflow).toMatch(/serving_commit\)[\s\S]*?git diff --quiet "\$RUN" "\$GITHUB_SHA" -- new-intranet \.github\/workflows\/deploy-intranet\.yml/);
+  it("관문(정해진 배포)과 배포 작업(차례가 온 뒤)이 같은 판정을 쓰고, 건너뛰면 배포 작업의 뒤 단계가 하나도 돌지 않는다", () => {
+    expect(workflow.match(/deploy_skip "\$GITHUB_EVENT_NAME" "\$GITHUB_SHA"/g)?.length).toBe(2);
+    const deploy = workflow.slice(workflow.indexOf("\n  deploy:"));
+    expect(deploy).toMatch(/concurrency:\n\s*group: \S+\n\s*cancel-in-progress: false\n\s*queue: max\n/);
+    expect(deploy).toMatch(/uses: actions\/checkout@v4\n\s*with:\n\s*fetch-depth: 0/);
+    const after = deploy.slice(deploy.indexOf("id: turn")).split(/\n {6}- /).slice(1);
+    expect(after.length).toBeGreaterThan(5);
+    expect(after.filter((s) => !/\n {8}if: [^\n]*steps\.turn\.outputs\.go == 'true'/.test(s)).map((s) => s.split("\n")[0])).toEqual([]);
+  });
+});
+
+describe("이미 올라간 것·되돌린 것을 다시 올리지 않기(deploy_skip)", () => {
+  // 커밋 넷: 처음 → 앱1 → 문서(앱 안 바뀜) → 앱2
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "skip-"));
+  const git = (...a: string[]) => spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" }).stdout.trim();
+  const put = (f: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), text);
+    git("add", "-A");
+    git("commit", "-qm", f);
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "-q");
+  for (const f of ["common.sh", "config.env"]) {
+    fs.mkdirSync(path.join(repo, "new-intranet/deploy"), { recursive: true });
+    fs.copyFileSync(path.join(process.cwd(), "deploy", f), path.join(repo, "new-intranet/deploy", f));
+  }
+  const base = put("new-intranet/a.ts", "0"), app1 = put("new-intranet/a.ts", "1"), doc = put("README.md", "글"), app2 = put("new-intranet/a.ts", "2");
+  /** serving: 직원 접속을 받는 버전의 커밋, latest: 가장 새로 만든 버전의 커밋 */
+  function skip(ev: string, sha: string, serving: string, latest = serving) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skipbin-"));
+    const rev = (c: string) => JSON.stringify({ spec: { containers: [{ env: [{ name: "APP_COMMIT", value: c }] }] } });
+    fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
+case "$*" in
+  "run services describe"*latestCreatedRevisionName*) echo r-latest ;;
+  "run services describe"*) echo '{"status":{"traffic":[{"revisionName":"r-serving","percent":100}]}}' ;;
+  "run revisions describe r-serving"*) echo '${rev(serving)}' ;;
+  "run revisions describe r-latest"*) echo '${rev(latest)}' ;;
+esac
+`, { mode: 0o755 });
+    const r = spawnSync("bash", ["-c", `. "${repo}/new-intranet/deploy/common.sh"; deploy_skip "$1" "$2"`, "_", ev, sha], {
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_ID: "" }, encoding: "utf8",
+    });
+    expect(r.status, r.stderr).toBe(0);
+    return r.stdout.trim();
+  }
+  it("기다리는 사이 더 새 버전이 올라갔으면 어떤 배포든 건너뛴다", () => {
+    for (const ev of ["push", "schedule", "workflow_dispatch"]) expect(skip(ev, app1, app2)).toContain("이미 더 새 버전");
+  });
+  it("운영이 옛 버전이면 올린다", () => {
+    for (const ev of ["push", "schedule", "workflow_dispatch"]) expect(skip(ev, app2, app1)).toBe("");
+  });
+  it("정해진 배포는 배포 대상이 같으면(문서만 바뀜) 건너뛰고, 손으로 돌린 것은 같은 커밋이라도 올린다", () => {
+    expect(skip("schedule", doc, app1)).toContain("이미 다 들어 있어");
+    expect(skip("workflow_dispatch", app1, app1)).toBe("");
+  });
+  it("올려 봤지만 접속을 받지 않는 것(시험 접속 실패·되돌림)은 정해진 배포가 저절로 다시 올리지 않는다. 손으로 돌리거나 고친 것을 합치면 올린다", () => {
+    expect(skip("schedule", app1, base, app1)).toContain("직원 접속을 받고 있지 않습니다");
+    expect(skip("schedule", doc, base, app1)).toContain("직원 접속을 받고 있지 않습니다");
+    expect(skip("workflow_dispatch", app1, base, app1)).toBe("");
+    expect(skip("schedule", app2, base, app1)).toBe("");
+  });
+  it("운영 커밋을 모르면 올린다", () => {
+    expect(skip("schedule", app2, "unknown")).toBe("");
   });
 });
 

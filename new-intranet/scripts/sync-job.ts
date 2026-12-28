@@ -43,6 +43,7 @@ import { dropCutoverConstraints, ensureCutoverConstraints } from "../src/lib/con
 import { restoreHeld } from "../src/lib/restoreHold";
 import { SLOW } from "../src/lib/slow";
 import bucketFolders from "../deploy/bucket-folders.json";
+import { URGENT_LABEL } from "../src/lib/deployWindow";
 import { deployLag, type Compare } from "../src/lib/deployLag";
 
 const env = (k: string) => {
@@ -669,16 +670,26 @@ export async function checkDeployLag(now = new Date(), get: typeof fetch = fetch
   const repo = process.env.CODE_REPO;
   const commit = process.env.APP_COMMIT;
   if (!repo || !commit || commit === "unknown") return log("운영 커밋(APP_COMMIT)·저장소(CODE_REPO)를 몰라 배포 뒤처짐을 보지 않았습니다");
-  const url = `${process.env.GITHUB_API_BASE || "https://api.github.com"}/repos/${repo}/compare/${commit}...main`;
+  const base = `${process.env.GITHUB_API_BASE || "https://api.github.com"}/repos/${repo}`;
+  const headers = { Accept: "application/vnd.github+json", "User-Agent": "intranet-sync" };
   let r: Response;
   try {
-    r = await get(url, { headers: { Accept: "application/vnd.github+json", "User-Agent": "intranet-sync" }, signal: AbortSignal.timeout(15_000) });
+    r = await get(`${base}/compare/${commit}...main`, { headers, signal: AbortSignal.timeout(15_000) });
   } catch (e) {
     return log(`배포 뒤처짐을 보지 못했습니다(GitHub 접속 실패: ${e instanceof Error ? e.message : e})`);
   }
   if (r.status === 404) return warn(`배포 뒤처짐을 볼 수 없습니다: GitHub 에 저장소(${repo}) 또는 운영 커밋(${commit.slice(0, 7)})이 없습니다. deploy/config.env CODE_REPO 를 확인하세요`);
   if (!r.ok) return log(`배포 뒤처짐을 보지 못했습니다(GitHub 답 ${r.status})`);
-  const lag = deployLag((await r.json()) as Compare, commit, now);
+  // 커밋마다 더 묻다가 실패하면(한도 등) 이번 시간은 기록만 남기고 넘어간다(runOnce 가 받는다)
+  const more = async <T>(p: string) => {
+    const x = await get(`${base}/commits/${p}`, { headers, signal: AbortSignal.timeout(15_000) });
+    if (!x.ok) throw new Error(`GitHub 답 ${x.status}`);
+    return (await x.json()) as T;
+  };
+  const lag = await deployLag((await r.json()) as Compare, commit, now, {
+    files: async (sha) => ((await more<{ files?: { filename: string }[] }>(sha)).files ?? []).map((f) => f.filename),
+    urgent: async (sha) => (await more<{ labels?: { name: string }[] }[]>(`${sha}/pulls`)).some((p) => p.labels?.some((l) => l.name === URGENT_LABEL)),
+  });
   if (lag) warn(lag);
 }
 

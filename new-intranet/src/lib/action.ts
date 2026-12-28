@@ -3,7 +3,7 @@ import { savesBlocked } from "./cutover";
 import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { exec, nowKst, one } from "./db";
+import { DB_LIMITS, exec, nowKst, one } from "./db";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, OnceMisuse, holdToken, onceMode, unusedToken, withOnceSlot, writtenToken } from "./once";
@@ -46,9 +46,11 @@ export function dbMessage(e: unknown, refilled = true): string {
       return /date|time/i.test(d.sqlMessage ?? "")
         ? `날짜를 읽을 수 없어 저장하지 못했습니다${at}. 달력에 있는 날짜로 다시 넣어 주세요.`
         : `저장할 수 없는 글자나 값이 들어 있습니다${at}. 이모지 같은 그림 글자를 지우고 다시 저장해 주세요.`;
+    // 1205: 다른 사람의 저장이 끝나기를 15초(db.DB_LIMITS.lockWaitSec) 기다렸지만 끝나지 않음. 1213: 교착을 한 번 다시 했는데도 또 교착(db.tx)
     case 1205:
+      return `다른 사람(또는 15분마다 도는 예전 인트라넷 자료 가져오기)이 같은 자료를 저장하고 있어 ${DB_LIMITS.lockWaitSec}초를 기다렸지만 끝나지 않았습니다. 저장되지 않았으니 잠시 뒤 다시 저장해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
     case 1213:
-      return "다른 사람이 같은 자료를 저장하는 중이었습니다. 잠시 뒤 다시 저장해 주세요.";
+      return `다른 사람이 같은 자료를 동시에 저장해 두 번 시도했지만 겹쳤습니다. 저장되지 않았으니 잠시 뒤 다시 저장해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
     case 1062:
       return "같은 내용이 이미 등록되어 있습니다.";
     // 전환 뒤 연결 제약(src/lib/constraints.ts): 화면 검사와 저장 사이에 다른 사람이 바꾼 때
@@ -61,6 +63,9 @@ export function dbMessage(e: unknown, refilled = true): string {
       return "서버에서 자료를 찾지 못해 저장하지 못했습니다. 자료를 되살리는 중이면 끝난 뒤 저절로 풀립니다. 계속되면 관리자에게 알려 주세요.";
   }
   // 한 질의 한도(db.DB_LIMITS.queryMs)를 넘긴 때: 그 연결은 버리고, 트랜잭션은 DB가 되돌린다
+  // 연결 묶음이 한도(db.DB_LIMITS.acquireMs)까지 다 쓰이고 있던 때(db.takeConn)
+  if (d.code === "POOL_WAIT_TIMEOUT")
+    return `지금 서버에 일이 몰려 ${DB_LIMITS.acquireMs / 1000}초 안에 처리하지 못했습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
   if (d.code === "PROTOCOL_SEQUENCE_TIMEOUT")
     return `서버가 너무 오래 답하지 않아 멈췄습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
   if (["ECONNREFUSED", "PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "ENOENT", "EPIPE"].includes(d.code ?? ""))

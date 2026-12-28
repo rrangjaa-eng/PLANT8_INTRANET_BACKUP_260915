@@ -9,6 +9,8 @@
 export const SLOW = {
   /** 저장 한 번(서버 액션 run·reply)이 이보다 오래 걸리면 남긴다. 화면이 멈춘 듯 보이기 시작하는 시간 */
   saveMs: 5_000,
+  /** DB 연결 하나를 이보다 오래 기다리면 남긴다(db.takeConn. 기다리는 한도는 db.DB_LIMITS.acquireMs) */
+  acquireMs: 2_000,
   /** 15분 가져오기 합치기가 직원 저장과 겹치는 표를 이보다 오래 잠그면 남긴다(그동안 저장이 기다린다. 잠금 대기 한도는 db.DB_LIMITS.lockWaitSec) */
   syncLockSec: 5,
 } as const;
