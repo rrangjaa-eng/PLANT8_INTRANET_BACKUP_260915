@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { withoutFlash } from "@/lib/flashParams";
 import { REFILLED, SENT } from "./ActionForm";
+import { EDITED } from "./keepGroup";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { pageHeld, UNSAVED_ATTR, UNSAVED_EVENT, UNSAVED_RECHECK } from "@/lib/unsaved";
 
@@ -45,7 +46,10 @@ type NavEvent = Event & { navigationType: string; destination: { sameDocument: b
 
 let first = true;
 
-/** 적던 폼 모음. 바뀔 때마다 「저장 전」 표시(인쇄 막기)를 맞춘다 */
+/**
+ * 적던 폼 모음. 바뀔 때마다 「저장 전」 표시(인쇄 막기)를 맞추고, 폼마다 data-dirty 를 단다
+ * (시스템 설정처럼 폼이 여럿인 화면이 어느 묶음을 저장하지 않았는지 보인다, 불편-117).
+ */
 class DirtyForms extends Set<HTMLFormElement> {
   sync() {
     for (const f of this) if (!f.isConnected) super.delete(f);
@@ -55,9 +59,11 @@ class DirtyForms extends Set<HTMLFormElement> {
     html.toggleAttribute(UNSAVED_ATTR, on);
     window.dispatchEvent(new Event(UNSAVED_EVENT));
   }
-  add(f: HTMLFormElement) { super.add(f); this.sync(); return this; }
-  delete(f: HTMLFormElement) { const had = super.delete(f); this.sync(); return had; }
-  clear() { super.clear(); this.sync(); }
+  add(f: HTMLFormElement) { f.dataset.dirty = "1"; super.add(f); this.sync(); return this; }
+  delete(f: HTMLFormElement) { delete f.dataset.dirty; const had = super.delete(f); this.sync(); return had; }
+  /** 폼에 단 표시만 뗀다 */
+  unmark() { for (const f of this) delete f.dataset.dirty; }
+  clear() { this.unmark(); super.clear(); this.sync(); }
 }
 
 export function InputGuard() {
@@ -184,7 +190,7 @@ export function InputGuard() {
       e.returnValue = "";
     };
 
-    return listen([
+    const off = listen([
       [window, "keydown", onKey, true],
       [window, "input", onInput, true],
       [window, "change", onInput, true],
@@ -193,12 +199,17 @@ export function InputGuard() {
       [window, "p8:saved", onSaved],
       [window, SENT, onSent],
       [window, REFILLED, onRefilled],
+      [window, EDITED, onRefilled],
       [window, UNSAVED_RECHECK, () => dirty.sync()],
       [document, "click", onClick, true],
       [window, "beforeunload", onUnload],
       [nv, "navigate", onTraverse],
       [window, "pageshow", onShow],
     ]);
+    return () => {
+      off();
+      dirty.unmark();
+    };
     // 화면(주소에서 안내 칸을 뺀 것)이 바뀌면 새로 센다. 저장 뒤 같은 화면으로 돌아오면 저장된 폼만 빠지고(onSent) 다른 폼의 적던 내용은 그대로 센다
   }, [pathname, page, router]);
 

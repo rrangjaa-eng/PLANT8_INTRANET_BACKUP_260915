@@ -1,5 +1,5 @@
 "use client";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { mergeMine } from "@/lib/mergeMine";
 
 /**
@@ -31,6 +31,9 @@ export function useKeepGroup(g: KeepGroup) {
   }, []);
 }
 
+/** 부품이 쥔 값이 연 때와 달라졌다는 알림(폼을 함께 보낸다). 줄 삭제·순서 바꾸기처럼 단추로 고치면 input 이벤트가 없어 떠날까요 보호가 몰랐다 */
+export const EDITED = "p8:edited";
+
 /**
  * 한 덩어리로 합치는 값(계산서 줄·분류·세금 구분 표)을 쥔다. 연 때의 값·내 값·겹친 다른 사람 값을 다루는 규칙은 여기 하나다.
  * now: 지금 저장된 값(서버가 그려 준 것). load: 화면에 넣을 때 꼴을 바꿔야 하면(빈 줄 채우기 등).
@@ -42,6 +45,12 @@ export function useKeptValue<T, S extends T = T>(key: string, now: T, same: (a: 
   const [val, setVal] = useState<S>(() => load(now));
   const [other, setOther] = useState<{ v: T } | null>(null);
   const clash = other && !same(val, other.v) ? other.v : null;
+  useEffect(() => {
+    const form = box.current?.closest("form");
+    if (form && !same(val, orig)) window.dispatchEvent(new CustomEvent<HTMLFormElement>(EDITED, { detail: form }));
+    // 값이 바뀐 때만 알린다(저장이 끝나 표시를 지운 뒤 다시 달지 않게)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [val]);
   useKeepGroup({
     key,
     form: () => box.current?.closest("form") ?? null,

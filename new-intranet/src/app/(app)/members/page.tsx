@@ -49,7 +49,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   };
   const noMail = list.filter((m) => !m.neo_mail).length;
   return (
-    <>
+    <div className="m-page">
       <div className="head">
         <h1>직원현황</h1>
         {!showForm && <a className="btn primary" href={"/members" + qs({ ...keep, new: 1 })}>직원 등록</a>}
@@ -95,24 +95,24 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           </ActionForm>
         </div>
       )}
-      <div className="tbl-wrap">
+      <div className="tbl-wrap m-cards">
         <table>
           <thead><tr><SortTh k="name" ctx={sc}>이름</SortTh><SortTh k="id" ctx={sc}>아이디</SortTh><SortTh k="team" ctx={sc}>국</SortTh><SortTh k="subteam" ctx={sc}>팀</SortTh><SortTh k="role" ctx={sc}>결재 역할</SortTh><SortTh k="mail" ctx={sc}>메일</SortTh><SortTh k="auth" ctx={sc}>로그인</SortTh><SortTh k="enter" ctx={sc}>마지막 로그인</SortTh><th>관리</th></tr></thead>
           <tbody>
             {list.map((m) => (
               <tr key={m.neo_no}>
-                <td>{m.neo_name}</td>
-                <td>{m.neo_id}</td>
-                <td>{deptLabel(m.neo_subteam)}</td>
-                <td>{m.neo_subteam}</td>
-                <td>{roleOf(m).leader ? managerLabel(m.neo_manager) : <span className="muted">-</span>}</td>
-                <td>{m.neo_mail || <span className="chip warn">없음</span>}</td>
-                <td>
-                  {Number(m.neo_auth) === 0 ? <span className="chip bad">차단</span> : <span className="chip ok">허용</span>}
+                <td className="m-title">{m.neo_name}</td>
+                <td className="m-no" data-l="아이디">{m.neo_id}</td>
+                <td data-l="국">{deptLabel(m.neo_subteam)}</td>
+                <td data-l="팀">{m.neo_subteam}</td>
+                <td data-l="결재 역할">{roleOf(m).leader ? managerLabel(m.neo_manager) : <span className="muted">-</span>}</td>
+                <td data-l="메일">{m.neo_mail || <span className="chip warn">없음</span>}</td>
+                <td className="m-date">
+                  <span className="m-only">로그인 </span>{Number(m.neo_auth) === 0 ? <span className="chip bad">차단</span> : <span className="chip ok">허용</span>}
                   {locked.has(m.neo_id) && <> <span className="chip bad" title={`${showStamp(locked.get(m.neo_id)!)} 비밀번호를 5번 연달아 틀려 잠김`}>잠김</span></>}
                 </td>
-                <td>{m.enter_date ? showStamp(String(m.enter_date)) : <span className="muted">없음</span>}</td>
-                <td className="row-actions">
+                <td data-l="마지막 로그인">{m.enter_date ? showStamp(String(m.enter_date)) : <span className="muted">없음</span>}</td>
+                <td className="row-actions m-acts">
                   {locked.has(m.neo_id) && (
                     <ActionForm action={unlockLoginAction}>
                       <input type="hidden" name="neo_no" value={m.neo_no} />
@@ -129,10 +129,10 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 </td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={9} className="c muted">등록된 직원이 없습니다.</td></tr>}
+            {!list.length && <tr><td colSpan={9} className="c muted m-full">등록된 직원이 없습니다.</td></tr>}
           </tbody>
         </table>
       </div>
-    </>
+    </div>
   );
 }

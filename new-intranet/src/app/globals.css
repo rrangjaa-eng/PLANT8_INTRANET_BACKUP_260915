@@ -1011,3 +1011,11 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .date-in > input[type=date]:disabled + .date-show { color: #555; }
 @media print { .date-in > .date-show.empty { display: none; } }
 @media (max-width: 760px) { .date-in > .date-show { font-size: 16px; left: 10px; } }
+
+/* ───── 관리팀 화면(직원현황·보유 법인카드·시스템 설정) ───── */
+/* 시스템 설정: 고치고 저장하지 않은 묶음의 제목과 그 폼의 저장 단추 옆에만 「저장 안 됨」 (폼 표시 data-dirty 는 InputGuard) */
+.unsaved-mark { display: none; }
+.set-sec:has(form[data-dirty]) > h2 .unsaved-mark, form[data-dirty] .unsaved-mark { display: inline; font-size: 12px; font-weight: 600; }
+/* 휴대폰 카드에서만 보이는 짧은 이름표 */
+.m-only { display: none; }
+@media (max-width: 760px) { .m-only { display: inline; } }

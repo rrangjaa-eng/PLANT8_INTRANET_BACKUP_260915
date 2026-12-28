@@ -59,9 +59,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const known = SECTIONS.some(([id]) => id === q.sec);
   // 완료·오류 문구는 저장한 묶음 바로 위에 보여 준다 (긴 화면에서 찾아 올라가지 않게)
   const flashAt = (id: string) => (inSec(id) ? <Flash q={q} /> : null);
+  // 고치고 저장하지 않은 묶음 표시(불편-117). 어느 폼을 고쳤는지는 InputGuard 가 폼에 data-dirty 로 달고, 보일지는 globals.css 가 정한다
+  const unsaved = <span className="chip warn unsaved-mark">저장 안 됨</span>;
   const Section = ({ id, children }: { id: string; children: React.ReactNode }) => (
-    <section className="panel anchor" id={id}>
-      <h2>{SECTIONS.find(([k]) => k === id)?.[1]}</h2>
+    <section className="panel anchor set-sec" id={id}>
+      <h2>{SECTIONS.find(([k]) => k === id)?.[1]} {unsaved}</h2>
       {flashAt(id)}
       {children}
     </section>
@@ -69,6 +71,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const Save = () => (
     <div className="full inline">
       <button className="btn primary" type="submit">이 묶음 저장</button>
+      {unsaved}
     </div>
   );
 
@@ -85,7 +88,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {!known && <Flash q={q} />}
       {known && (q.msg || q.error) && <ScrollTo id={q.sec} />}
       <p className="muted">
-        관리팀만 볼 수 있는 화면입니다. 묶음마다 따로 저장하며, 저장하면 바로 적용됩니다. 누가 무엇을 바꿨는지는 「변경 기록」에 남습니다.
+        관리팀만 볼 수 있는 화면입니다. 묶음마다 따로 저장하며, 저장하면 바로 적용됩니다. 고치고 아직 저장하지 않은 묶음에는 「저장 안 됨」이 붙습니다. 누가 무엇을 바꿨는지는 「변경 기록」에 남습니다.
       </p>
       <nav className="inline wrap-row mb10" aria-label="설정 묶음">
         {SECTIONS.map(([id, label]) => <a key={id} className="btn small" href={`#${id}`}>{label}</a>)}
@@ -230,7 +233,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </span>
           <Save />
         </ActionForm>
-        <ActionForm action={testMailAction} className="form" style={{ marginTop: 12 }}>
+        <ActionForm action={testMailAction} data-nodirty="" className="form" style={{ marginTop: 12 }}>
           <label className="label" htmlFor="st-to">시험 발송</label>
           <span className="inline">
             <input id="st-to" name="to" type="email" defaultValue={me.neo_mail ?? ""} required maxLength={200} placeholder="받을 메일 주소" />
