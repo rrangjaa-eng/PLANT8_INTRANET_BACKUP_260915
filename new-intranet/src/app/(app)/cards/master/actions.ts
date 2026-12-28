@@ -31,7 +31,7 @@ export async function saveCard(fd: FormData) {
       redirect(withMsg(back, (moved ? `저장했습니다. 이 카드의 사용 내역·견적 법인카드 항목 ${moved}건도 새 번호로 바꿨습니다.` : "저장했습니다.") + kept));
     }
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
-    const made = await insertCard(name, cardNum, (c, id) => audit(me, { kind: "cardMaster", action: "추가", num: id, title: name, after: { card_name: name, card_num: cardNum } }, c));
+    await insertCard(name, cardNum, (c, id) => audit(me, { kind: "cardMaster", action: "추가", num: id, title: name, after: { card_name: name, card_num: cardNum } }, c));
     redirect(withMsg(back, "등록했습니다."));
   }, "/cards/master");
 }

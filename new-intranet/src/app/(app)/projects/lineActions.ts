@@ -89,7 +89,7 @@ export async function addQuoteLines(fd: FormData) {
       if (note) throw new FormError(`${list.length > 1 ? `${rowName(i)} 항목: ` : ""}${note}`);
     }
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    const { ids, reopened } = await tx(async (c) => {
+    const { reopened } = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
       const out: number[] = [];
       for (const v of list) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
@@ -166,12 +166,12 @@ export async function addLineRow(input: { pro_num: number; once: string } & Reco
     const fd = new FormData();
     fd.set("_once", String(input?.once ?? ""));
     if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
-    const { id, reopened } = await tx(async (c) => {
+    const { reopened } = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c, locked);
       const id = await insertLine(p.pro_num, v, me.neo_id, c);
       const reopened = await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c);
       await auditNew(me, p.pro_num, [id], locked, c);
-      return { id, reopened };
+      return { reopened };
     });
     return { ok: true, msg: "등록했습니다." + (reopened ? REOPEN_NOTE : "") };
   });
@@ -300,7 +300,7 @@ export async function saveLinesBulk(fd: FormData) {
     if (fresh.some((v) => !canAddLine(me, p, isAdjustInput(v)))) throw new FormError(LOCKED_ADD);
     if (!changes.length && !fresh.length) redirect(withMsg(back, "바뀐 내용이 없습니다."));
     if (fresh.length && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    const { ids, reopened } = await tx(async (c) => {
+    const { reopened } = await tx(async (c) => {
       // 잠긴 프로젝트는 고칠 줄이 없고(lineEditable) 관리팀의 조정 줄만 들어온다(canAddLine)
       await lockOpenProject(p.pro_num, c, locked && !changes.length);
       const held: LockedLine[] = [];
@@ -309,10 +309,10 @@ export async function saveLinesBulk(fd: FormData) {
       const out: number[] = [];
       for (const v of fresh) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
       const reopened = await reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c);
-      for (const [i, ch] of changes.entries())
+      for (const ch of changes)
         await audit(me, { kind: "line", action: "수정", num: ch.line.num, pro: p.pro_num, title: lineTitle(ch.line), before: ch.line, after: await getLine(ch.line.num, c) }, c);
       await auditNew(me, p.pro_num, out, locked, c);
-      return { ids: out, reopened };
+      return { reopened };
     });
     const done = [changes.length ? `${changes.length}건을 저장했습니다.` : "", fresh.length ? `새 항목 ${fresh.length}건을 등록했습니다.` : ""].filter(Boolean).join(" ");
     redirect(withMsg(back, done + (reopened ? REOPEN_NOTE : "") + (await boundNote(p.pro_num, changes.map((c) => c.line.num)))));

@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
-import { typedAmount, fmtAmount } from "@/lib/money";
+import { fmtAmount } from "@/lib/money";
 import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
@@ -253,8 +253,8 @@ export function LineCells(props: Props) {
         {note && (
           <span className={`row-toast flash ${note.ok ? "msg" : "error"}`} role={note.ok ? "status" : "alert"}>
             {note.msg}
-            {!note.ok && clashList.length > 0 && <ul className="clash-list">{clashList.map((t) => <li key={t}>{t}</li>)}</ul>}
             {!note.ok && <button type="button" className="row-toast-x" onClick={() => setNote(null)} aria-label="안내 닫기">×</button>}
+            {!note.ok && clashList.length > 0 && <ul className="clash-list">{clashList.map((t) => <li key={t}>{t}</li>)}</ul>}
           </span>
         )}
       </td>
