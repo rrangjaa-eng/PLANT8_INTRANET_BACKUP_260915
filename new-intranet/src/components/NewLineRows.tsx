@@ -144,7 +144,6 @@ function NewRow({ init, row, form: f, pro, adjustOnly, trRef, isGone, onGone }: 
         price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
         adjust: adj ? "Y" : "",
       }));
-      if (!r) return;
       if (r.ok) window.dispatchEvent(new Event("p8:saved")); // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
       const how = "how" in r ? r.how : undefined;
       if (how === "not") setOnce(newUuid());

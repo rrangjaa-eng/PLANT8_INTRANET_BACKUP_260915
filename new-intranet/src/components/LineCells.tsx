@@ -6,6 +6,7 @@ import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { BLANK, KEYS, mergeRow, openClash, sameVals, takeOther, type Clash, type Key, type Vals } from "@/lib/lineMerge";
 import { mergeMine } from "@/lib/mergeMine";
 import { STALE_MSG, isNotRun, isStaleVersion } from "@/lib/staleVersion";
@@ -118,14 +119,17 @@ type Told = { ok: boolean; msg: string; unknown?: true; how?: Outcome };
 /**
  * 항목 하나 저장(수정·등록·업체명 저장)을 보내고 결과를 안다. 셋이 이 함수 하나를 쓴다.
  * 답을 못 받았으면 실패로 짐작하지 않고 서버에 물어 정한다(Sending.outcome). 서버가 이 저장을 돌리지 않은 것이 확실할 때만 묻지 않는다.
- * null: 로그인이 풀려 로그인 화면으로 옮겨 가는 중
  */
-export async function sendOne<R extends Told>(s: Sending, button: string, call: () => Promise<R | undefined>): Promise<R | Told | null> {
+export async function sendOne<R extends Told>(s: Sending, button: string, call: () => Promise<R>): Promise<R | Told> {
   let r: R | Told | undefined;
   try {
     r = await call();
-    if (!r) return s.away(), null;
   } catch (e) {
+    // 로그인이 풀리면 답이 아니라 「로그인 화면으로 옮기라」가 던져진다. 다시 던져야 화면이 옮겨 간다
+    if (isRedirectError(e)) {
+      s.away();
+      throw e;
+    }
     if (isStaleVersion(e)) markStaleRows(); // 새로고침 뒤 이 화면의 항목에 적던 내용을 다시 채운다
     r = isNotRun(e) ? { ok: false, msg: STALE_MSG } : undefined;
   }
@@ -174,8 +178,8 @@ export function LineCells(props: Props) {
    * 저장된 내용이 now 로 바뀌었다(다른 사람이 고침·저장이 거절됨·되살림): 내가 고친 칸만 남기고 나머지는 새 값으로 바꾼다. 지문만 바꾸면 남이 고친 칸을 옛 값으로 덮는다.
    * told: 겹침을 이미 알렸다(한 번 더 누르면 저장된다). 아니면 옛 지문을 두어 저장할 때 알린다
    */
-  const rebase = (from: { ver: string; vals: Vals }, mine: Vals, before: Clash, now: Vals, latest: string, told: boolean) => {
-    const m = mergeRow(from.vals, mine, now, before);
+  const rebase = (from: Pick<KeptLine, "ver" | "base">, mine: Vals, before: Clash, now: Vals, latest: string, told: boolean) => {
+    const m = mergeRow(from.base, mine, now, before);
     setBase({ ver: m.clash.length && !told ? from.ver : latest, latest, vals: now });
     setV(m.vals);
     setClash(m.clash);
@@ -185,7 +189,7 @@ export function LineCells(props: Props) {
   // 화면을 다시 불러와 줄 내용이 바뀌어 왔을 때
   if (props.ver !== seen) {
     setSeen(props.ver);
-    if (props.ver !== base.latest || !dirty) rebase({ ver, vals: base.vals }, v, open, props.vals, props.ver, false);
+    if (props.ver !== base.latest || !dirty) rebase({ ver, base: base.vals }, v, open, props.vals, props.ver, false);
   }
 
   // 저장하지 않은 줄이 없어지면 「떠날까요?」 물음(InputGuard)을 푼다
@@ -209,13 +213,12 @@ export function LineCells(props: Props) {
     if (!s) return;
     notify(null);
     start(async () => {
-      const r: (Told & { ver?: string; now?: Vals }) | null = await sendOne(s, "수정", () => saveLineRow({
+      const r: Told & { ver?: string; now?: Vals } = await sendOne(s, "수정", () => saveLineRow({
         pro_num: props.pro, num: props.num, ver, once,
         cate1: String(v.c1), cate1_text: v.t1, cate2_text: v.t2,
         price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
         adjust: props.canAdjust && (v.adj || n(v.exe, true) < 0) ? "Y" : "",
       }));
-      if (!r) return;
       if (r.ok) {
         const vals = r.now ?? v, latest = r.ver ?? base.latest;
         setBase({ ver: latest, latest, vals });
@@ -225,7 +228,7 @@ export function LineCells(props: Props) {
         window.dispatchEvent(new Event("p8:saved"));
         notify({ ok: true, msg: r.msg, name: L });
       } else if (r.now && r.ver) {
-        const left = rebase({ ver, vals: base.vals }, v, open, r.now, r.ver, true);
+        const left = rebase({ ver, base: base.vals }, v, open, r.now, r.ver, true);
         notify(left ? { ok: false, msg: r.msg, name: L } : { ok: true, msg: "다른 사람이 이미 같은 내용으로 고쳐 두었습니다.", name: L });
       } else notify({ ok: false, msg: r.msg, name: L });
       s.done();
@@ -360,8 +363,7 @@ export function CompanyCell({ form, pro, num, name, company }: { form: string; p
     if (!s) return;
     notify(null);
     start(async () => {
-      const r: (Told & { now?: string }) | null = await sendOne(s, "저장", () => saveCompany({ pro_num: pro, num, was: base, company: v, once }));
-      if (!r) return;
+      const r: Told & { now?: string } = await sendOne(s, "저장", () => saveCompany({ pro_num: pro, num, was: base, company: v, once }));
       if (r.ok) {
         setBase(v);
         setClash(false);

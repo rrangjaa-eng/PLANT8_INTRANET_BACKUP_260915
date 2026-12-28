@@ -41,6 +41,9 @@ describe("옛 화면 저장 알아보기", () => {
     expect(cells).toMatch(/if \(isStaleVersion\(e\)\) markStaleRows\(\)/); // 적던 내용을 새로고침 너머로 넘긴다(tests/row-keep.test.ts)
     // 돌지 않은 것이 확실할 때만 「다시 저장」을 안내하고, 나머지는 저장됐는지 서버에 묻는다. 수정·등록·업체명 저장이 이 길 하나를 쓴다
     expect(cells).toMatch(/isNotRun\(e\) \? \{ ok: false, msg: STALE_MSG \} : undefined/);
+    // 로그인이 풀리면 이동이 오류로 던져진다: 삼키면 로그인 화면으로 가지 못하고 연결 오류로 알린다
+    expect(next("client/components/router-reducer/reducers/server-action-reducer.js")).toMatch(/reject\(\(0, _redirect\.getRedirectError\)/);
+    expect(cells).toMatch(/if \(isRedirectError\(e\)\) \{\s*s\.away\(\);\s*throw e;/);
     expect(cells.match(/await sendOne\(/g)).toHaveLength(2);
     expect(src("src/components/NewLineRows.tsx").match(/await sendOne\(/g)).toHaveLength(1);
     // 오류 화면은 적던 내용 다시 채우기 표시를 그대로 남긴다(FormKeeper)

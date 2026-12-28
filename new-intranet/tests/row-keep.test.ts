@@ -542,6 +542,9 @@ describe("표의 칸을 되살리는 곳은 rowKeep 하나다", () => {
     expect(page).toMatch(/<NewLineRows key=\{adjustOnly \? /);
     expect(src("components/LineCells.tsx")).toMatch(/<input type="checkbox" form=\{props\.form\}/);
   });
+  it("되살린 항목은 고치기 전 내용(base)에서 합친다: 적은 값에서 합치면 고친 것이 없는 것으로 보고 버린다", () => {
+    expect(src("components/LineCells.tsx")).toMatch(/const rebase = \(from: Pick<KeptLine, "ver" \| "base">[\s\S]*mergeRow\(from\.base, mine, now, before\)/);
+  });
   it("표의 폼(「일괄 저장」)에 보이는 칸은 표 안에만 있다: 여기 칸을 더하면 되살릴 곳이 없다", () => {
     const form = page.slice(page.indexOf('<ActionForm id="bulk"'), page.indexOf("</ActionForm>", page.indexOf('<ActionForm id="bulk"')));
     expect([...form.matchAll(/<(input|select|textarea)\b[^>]*>/g)].filter((m) => !m[0].includes('type="hidden"'))).toEqual([]);
