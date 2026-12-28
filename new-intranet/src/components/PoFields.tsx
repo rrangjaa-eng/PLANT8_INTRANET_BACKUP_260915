@@ -1,11 +1,12 @@
 "use client";
 import { useRef } from "react";
+import { yes } from "@/lib/flags";
 import { poOf, type Po } from "@/lib/po";
 import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
 
 const same = (a: Po, b: Po) => a.po_gbn === b.po_gbn && a.po_number.trim() === b.po_number.trim();
-const say = (v: Po) => (v.po_gbn === "Y" ? `있음 ${v.po_number}`.trim() : "없음");
+const say = (v: Po) => (yes(v.po_gbn) ? `있음 ${v.po_number}`.trim() : "없음");
 
 /**
  * PO 여부·PO 번호 두 칸. 번호를 적으면 여부가 저절로 「있음」이 되고(lib/po), 「없음」을 고르면 번호를 비운다.
@@ -21,8 +22,8 @@ export function PoFields({ saved }: { saved: Po }) {
         <select name="po_gbn" value={val.po_gbn} onChange={(e) => {
           if (e.target.value === "N") {
             if (val.po_number.trim()) last.current = val.po_number;
-            setVal({ po_gbn: "N", po_number: "" });
-          } else setVal({ po_gbn: "Y", po_number: val.po_number.trim() ? val.po_number : last.current });
+            setVal(poOf("N", ""));
+          } else setVal(poOf("Y", val.po_number.trim() ? val.po_number : last.current));
         }}>
           <option value="N">없음</option>
           <option value="Y">있음</option>
