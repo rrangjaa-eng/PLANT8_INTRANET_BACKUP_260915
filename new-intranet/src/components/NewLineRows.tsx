@@ -1,7 +1,8 @@
 "use client";
 import { useContext, useEffect, useRef, useState, useTransition } from "react";
 import { fmtAmount } from "@/lib/money";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
+import { SENT } from "./ActionForm";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
@@ -10,9 +11,8 @@ import { NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 import { rowLabel, rowName } from "@/lib/form";
 import { STALE_MSG, isStaleVersion } from "@/lib/staleVersion";
-import { markStaleRows, takeNews, type KeptNew, type Vals } from "@/lib/rowKeep";
+import { markStaleRows, takeNews, watchLeft, type KeptNew, type Vals } from "@/lib/rowKeep";
 
-const KEEP = "p8newrows";
 const ADD = "p8:addrow";
 const FULL = `새 항목은 한 번에 ${MAX}개까지 추가할 수 있습니다. 「일괄 저장」으로 등록한 뒤 다시 추가해 주세요.`;
 const uuid = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
@@ -42,7 +42,6 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
   const next = useRef(0);
   const focus = useRef(false);
   const last = useRef<HTMLTableRowElement>(null);
-  const query = useSearchParams().toString();
 
   useEffect(() => {
     const add = () => {
@@ -55,56 +54,42 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
     return () => window.removeEventListener(ADD, add);
   }, []);
 
-  // 「일괄 저장」 뒤: 저장됐으면 새 줄을 비우고, 오류로 되돌아왔으면 적던 줄 수만큼 다시 만든다 (칸 내용은 FormKeeper 가 채운다)
+  // 「일괄 저장」이 끝났는데 표가 그대로 떠 있으면 등록된 새 항목을 비운다(오류 안내가 떠 있으면 저장되지 않은 것이다)
   useEffect(() => {
-    const q = new URLSearchParams(query);
-    let kept = 0;
-    try {
-      kept = Number(sessionStorage.getItem(KEEP) ?? 0);
-      if (q.has("msg") || q.has("error")) sessionStorage.removeItem(KEEP);
-    } catch {
-      /* 저장 공간을 못 쓰는 브라우저에서는 줄 수를 되살리지 못한다 */
-    }
-    if (q.has("msg")) setRows([]);
-    else if (q.has("error") && kept > 0 && kept <= MAX) {
-      const base = next.current;
-      next.current += MAX;
-      setRows((r) => (r.length >= kept ? r : [...r, ...Array.from({ length: kept - r.length }, (_, k) => base + k)]));
-    }
-  }, [query]);
+    const done = (e: Event) => {
+      if ((e as CustomEvent<HTMLFormElement>).detail.getAttribute("id") !== form) return;
+      if (!document.querySelector('[data-flash="error"]:not([hidden])')) setRows([]);
+    };
+    window.addEventListener(SENT, done);
+    return () => window.removeEventListener(SENT, done);
+  }, [form]);
 
-  // 새 버전이 나와 새로고침했으면 적던 새 줄을 내용까지 다시 만든다(lib/rowKeep.ts). 위 효과보다 뒤에 있어야 주소에 남은 안내(msg)가 지우지 않는다
+  // 저장되지 않고 돌아왔으면 적던 새 항목을 내용까지 다시 만든다(lib/rowKeep.ts). 몇 개인지도 적어 둔 항목이 정한다.
+  // 저장됐는지 서버가 뒤늦게 답하면 그때 채운다. 자리(30개)가 모자라거나 이 화면에서 뜻이 달라지는 것은 표 아래 알림에 남는다
   const refill = useRef(new Map<number, KeptNew>());
   useEffect(() => {
-    const news = takeNews(MAX);
-    if (!news.length) return;
-    try {
-      sessionStorage.removeItem(KEEP);
-    } catch {
-      /* 위와 같다 */
-    }
-    const ids = news.map((k) => {
-      const id = next.current++;
-      refill.current.set(id, k);
-      return id;
-    });
-    setRows((r) => [...r, ...ids]);
-  }, []);
-
-  // 「일괄 저장」을 누를 때 새 줄 수를 적어 둔다
-  useEffect(() => {
-    const onSubmit = (e: Event) => {
-      if (!(e.target instanceof HTMLFormElement) || e.target.id !== form) return;
-      try {
-        if (rows.length) sessionStorage.setItem(KEEP, String(rows.length));
-        else sessionStorage.removeItem(KEEP);
-      } catch {
-        /* 위와 같다 */
-      }
+    let on = false;
+    const run = () => {
+      if (on) return;
+      on = true;
+      const { news, token } = takeNews(MAX - count.current, adjustOnly);
+      on = false;
+      if (!news.length) return;
+      const ids = news.map((k) => {
+        const id = next.current++;
+        refill.current.set(id, k);
+        return id;
+      });
+      count.current += ids.length;
+      setRows((r) => [...r, ...ids]);
+      // 보낸 표로 되돌린다: 묻고 난 뒤 늦게라도 저장됐으면 서버가 같은 표를 알아보고 두 번 등록하지 않는다
+      const f = document.getElementById(form);
+      const once = f instanceof HTMLFormElement ? f.elements.namedItem("_once") : null;
+      if (token && once instanceof HTMLInputElement) once.value = token;
     };
-    window.addEventListener("submit", onSubmit, true);
-    return () => window.removeEventListener("submit", onSubmit, true);
-  }, [form, rows.length]);
+    run();
+    return watchLeft(run);
+  }, [form, adjustOnly]);
 
   // 한도 안내는 12초 뒤, 또는 줄이 빠지거나 등록되어 30줄 아래로 내려가면 치운다
   const room = rows.length < MAX;
@@ -152,7 +137,9 @@ function NewRow({ init, row, form: f, pro, adjustOnly, trRef, onGone, children }
   const [note, setNote] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const touched = touchedOf(v);
-  useRowKeep(f, () => (changedOf(v) ? { fresh: { vals: v, once, sent: sent ?? undefined } } : null), () => !!init);
+  /** 등록하면 조정 항목이 되나. 등록·되살리기가 같은 값을 쓴다 */
+  const adj = adjustOnly || v.adj || n(v.exe, true) < 0;
+  useRowKeep(f, () => (changedOf(v) ? { fresh: { vals: v, once, sent: sent ?? undefined, adj, adjustOnly } } : null), () => !!init);
 
   const set = (k: Exclude<keyof Vals, "c1">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
@@ -170,7 +157,7 @@ function NewRow({ init, row, form: f, pro, adjustOnly, trRef, onGone, children }
           pro_num: pro, once: tok,
           cate1: String(v.c1), cate1_text: v.t1, cate2_text: v.t2,
           price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
-          adjust: adjustOnly || v.adj || n(v.exe, true) < 0 ? "Y" : "",
+          adjust: adj ? "Y" : "",
         });
       } catch (e) {
         // 응답만 끊겼을 수 있다(서버는 이미 등록). 같은 표를 그대로 두어 다시 눌러도 두 번 등록되지 않게 한다.
@@ -196,7 +183,7 @@ function NewRow({ init, row, form: f, pro, adjustOnly, trRef, onGone, children }
   const { expect, benefit } = previewAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.exe });
   const etc1 = v.c1 === ETC1;
   return (
-    <tr ref={trRef} className="new-row">
+    <tr ref={trRef} className="new-row" data-keep-own="">
       <td className="c" />
       <td className="pick">
         <select className="cell in" form={f} name="n_cate1" value={v.c1} aria-label={rowLabel(row, "대분류")} onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), t1: "", t2: "" }))}>

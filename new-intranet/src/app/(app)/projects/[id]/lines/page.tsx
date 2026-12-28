@@ -139,7 +139,7 @@ export default async function LinesPage(props: {
                   </>
                 );
                 return (
-                  <tr key={l.num} className={done ? "done" : undefined}>
+                  <tr key={l.num} className={done ? "done" : undefined} data-keep-own={inline ? "" : undefined}>
                     <td className="c">{free && <input type="checkbox" name="line" value={l.num} data-co={(l.quo_company ?? "").trim()} aria-label={`${l.cate2_name ?? ""} 항목 선택`} />}</td>
                     {inline ? (
                       <LineCells
@@ -223,7 +223,7 @@ export default async function LinesPage(props: {
         </div>
         </LineCates>
       </form>
-      <KeptRowsNote filtered={filtered} />
+      <KeptRowsNote filtered={filtered} canAdd={canAdd} adjustOnly={adjustOnly} />
 
       {/* 표 안의 흰 칸은 이 폼에 속한다 (form 속성) */}
       <ActionForm id="bulk" action={saveLinesBulk}>

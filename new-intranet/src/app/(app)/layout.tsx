@@ -58,7 +58,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ];
   const more = items.filter((i) => !tabs.some((t) => t.href === i.href));
   return (
-    <div className="shell" data-rail={rail}>
+    // data-who: 지금 로그인한 사람. 브라우저에 적어 둔 입력을 다른 사람 화면에 채우지 않게 견준다(lib/who.ts)
+    <div className="shell" data-rail={rail} data-who={me.neo_no}>
       {/* 키보드로 쓸 때 메뉴를 건너뛰고 본문으로 바로 간다 */}
       <a className="skip" href="#main">본문 바로가기</a>
       <header className="topbar">

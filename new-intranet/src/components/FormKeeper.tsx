@@ -4,6 +4,8 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
 import { REFILLED } from "./ActionForm";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
+import { clearRows, dropOthers } from "@/lib/rowKeep";
+import { whoNow } from "@/lib/who";
 
 /**
  * 모든 화면에 깔리는 보이지 않는 도우미.
@@ -12,10 +14,13 @@ import { isEl, isFilter, isGet, listen, type El } from "./formDom";
  *     (두 번 전송을 막는 곳은 셋이고 맡은 길이 다르다: 폼 전송은 여기, 표의 줄 「수정」「등록」은 그 단추가 저장 중에 잠기고,
  *      그래도 두 번 도착한 등록은 서버가 한 번용 표(Once)로 한 번만 받는다.)
  *  3) 검색 상자의 선택 칸을 바꾸면 바로 검색한다.
+ * 페이먼트 표의 칸(data-keep-own)은 여기서 적어 두지도 채우지도 않는다. 되살리는 길은 lib/rowKeep.ts 하나다.
+ * 적던 사람(who)도 함께 적어, 다른 사람이 로그인하면 채우지 않고 지운다. 로그아웃해도 지운다.
  */
 type Field = [name: string, index: number, value: string, checked: boolean | null];
 type Rec = {
   path: string; /** 폼 이름(id). 있으면 이 폼만 채운다: 같은 모양 폼이 항목마다 있는 표에서 그사이 항목이 늘거나 줄면 차례(idx)가 밀린다 */ id?: string; idx: number; sig: string; fields: Field[]; at: number; viaLogin?: boolean;
+  /** 적던 사람(로그인한 직원 번호). 로그인 화면처럼 모르는 화면에서는 없음 */ who?: string;
   /** 저장 중 연결이 끊겨 오류 화면이 떴다: 「다시 시도」로 화면이 돌아오면 채운다 */ retry?: boolean;
   /**
    * 보낼 때의 두 번 눌림 방지 표(Once). 화면을 다시 그리면 표가 새로 생기므로, 다시 채울 때 보낸 표로 되돌린다:
@@ -55,6 +60,7 @@ function each(form: HTMLFormElement, fn: (el: El, index: number, type: string) =
   const count: Record<string, number> = {};
   for (const el of Array.from(form.elements)) {
     if (!isEl(el) || !el.name || el.name.startsWith("$") || el.name.startsWith("_")) continue;
+    if (el.closest("[data-keep-own]")) continue; // 페이먼트 표의 칸은 lib/rowKeep.ts 가 맡는다
     const i = (count[el.name] = (count[el.name] ?? -1) + 1);
     fn(el, i, el instanceof HTMLInputElement ? el.type : "");
   }
@@ -86,7 +92,7 @@ function snapshot(form: HTMLFormElement): Rec {
     else fields.push([el.name, i, el.value, null]);
   });
   const once = onceInput(form)?.value || undefined;
-  return { path: location.pathname, id: idOf(form), idx: posts().indexOf(form), sig: sigOf(form), fields, at: Date.now(), once, marks: marks(form).map(({ el, index }) => [el.name, index, el.value]) };
+  return { path: location.pathname, who: whoNow() || undefined, id: idOf(form), idx: posts().indexOf(form), sig: sigOf(form), fields, at: Date.now(), once, marks: marks(form).map(({ el, index }) => [el.name, index, el.value]) };
 }
 
 const onceInput = (form: HTMLFormElement) => {
@@ -189,23 +195,6 @@ export function markStale() {
   if (rec && rec.path === location.pathname) store(KEY, { ...rec, retry: true, stale: true });
 }
 
-const isRows = (rec: Rec) => rec.fields.some(([name]) => /^[ln]_/.test(name));
-/** 방금 보낸 것이 페이먼트 표의 「일괄 저장」이면 그 한 번용 표(Once). 저장됐는지 서버에 물을 때 쓴다 */
-export function rowsToken(): string | undefined {
-  const rec = load(KEY);
-  return rec?.path === location.pathname && isRows(rec) ? rec.once : undefined;
-}
-
-/**
- * 오류 화면이 부른다: 페이먼트 표의 줄은 rowKeep 이 고치던 것만, 고치기 전 지문과 함께 되살리기로 했다. 여기서도 채우면
- * 고치지 않은 줄까지 옛 값으로 바뀌어 그사이 다른 사람이 고친 것을 덮는다. 표의 줄 칸(l_…·n_…)을 가진 폼(「일괄 저장」)의 것만 버린다:
- * 같은 화면의 다른 폼(승인 끝난 항목의 업체명 「저장」)에 적던 것은 여기서 채워야 한다
- */
-export function dropKept() {
-  const rec = load(KEY);
-  if (rec?.path === location.pathname && isRows(rec)) store(KEY, null);
-}
-
 export function FormKeeper() {
   const pathname = usePathname();
   const search = useSearchParams();
@@ -225,8 +214,8 @@ export function FormKeeper() {
       form.dataset.busy = "1";
       if (form.dataset.nokeep !== undefined) return;
       const rec = snapshot(form);
-      if (!rec.fields.length) return;
-      store(location.pathname === "/login" ? KEY_LOGIN : KEY, rec);
+      // 적어 둘 칸이 없는 폼이어도 앞서 보낸 폼의 것은 치운다: 마지막에 보낸 것만 되살린다
+      store(location.pathname === "/login" ? KEY_LOGIN : KEY, rec.fields.length ? rec : null);
     };
     const onChange = (e: Event) => {
       const el = e.target;
@@ -250,10 +239,21 @@ export function FormKeeper() {
       const mine = load(KEY_LOGIN);
       if (mine && hasErr) restore(mine);
       store(KEY_LOGIN, null);
+      // 돌아갈 곳도 만료·오류 안내도 없는 로그인 화면은 로그아웃한 것이다: 적어 둔 것을 모두 지운다. 로그인이 풀린 것이면 남겨 같은 사람에게 되살린다
+      if (!query) {
+        store(KEY, null);
+        clearRows();
+      }
       const rec = load(KEY);
       if (rec && !rec.viaLogin) store(KEY, { ...rec, viaLogin: true });
     } else {
-      const rec = load(KEY);
+      dropOthers();
+      let rec = load(KEY);
+      const who = whoNow();
+      if (rec?.who && who && rec.who !== who) {
+        store(KEY, null);
+        rec = null;
+      }
       if (rec) {
         // 저장하는 순간 연결이 끊기면 폼 대신 오류 화면이 뜬다(오류 화면이 retry 표시를 남긴다). 그때는 적던 내용을 버리지 않고 두었다가 「다시 시도」로 폼이 돌아오면 채운다
         const waiting = !!rec.retry && pathname === rec.path && !posts().some((f) => sigOf(f) === rec.sig);

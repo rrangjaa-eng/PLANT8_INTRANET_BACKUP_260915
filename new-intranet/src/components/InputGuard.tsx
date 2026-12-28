@@ -126,7 +126,11 @@ export function InputGuard() {
     const onSubmit = (e: SubmitEvent) => {
       const form = e.target;
       if (!(form instanceof HTMLFormElement)) return;
-      if (!isGet(form)) rememberSent(); // 새 버전 탓에 저장이 안 되면 오류 화면이 표에 적던 줄을 되살리게 한다(lib/rowKeep.ts)
+      if (!isGet(form)) {
+        // 표에 적던 것을 보내기 전에 적어 둔다: 저장되지 않고 돌아오면 되살린다(lib/rowKeep.ts)
+        const once = form.elements.namedItem("_once");
+        rememberSent({ id: form.getAttribute("id") ?? "", token: once instanceof HTMLInputElement ? once.value : undefined });
+      }
       // 검색(목록 위 조건 칸)은 지금 기록을 바꿔치기해 뒤로가기에 남기지 않는다
       if (e.defaultPrevented || !isFilter(form) || form.hasAttribute("action")) return;
       e.preventDefault();
@@ -139,8 +143,8 @@ export function InputGuard() {
     const onSaved = () => clearFlash("[data-flash]");
     // 저장 폼의 전송이 끝남: 오류 안내가 떠 있으면 저장되지 않은 것이니 그대로 두고, 아니면 저장된 것이니 지운다
     const onSent = (e: Event) => {
-      forgetSent();
       const form = (e as CustomEvent<HTMLFormElement>).detail;
+      if (form.isConnected) forgetSent();
       if (!document.querySelector('[data-flash="error"]:not([hidden])')) dirty.delete(form);
     };
     const onRefilled = (e: Event) => {
