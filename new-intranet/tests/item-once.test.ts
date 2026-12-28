@@ -49,6 +49,7 @@ vi.mock("@/lib/repo/payments", async (orig) => {
 });
 
 import { STALE_ROW, verOf } from "@/lib/action";
+import { STALE_DELETE, STALE_SAVE } from "@/lib/ver";
 import { exec, pool, rows } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { getLine, LINE_DELETE_VER, LINE_VER } from "@/lib/repo/lines";
@@ -165,8 +166,8 @@ describe("새 항목은 한 번만 등록된다", () => {
   });
   it("표 모양이 아니면 저장하지 않는다(두 번 보낸 것을 가를 수 없다)", async (ctx) => {
     if (!up) return ctx.skip();
-    expect((await row("0.123", "모양")).ok).toBe(false);
-    expect((await bulk(uuid(), [{ once: "0.123", name: "모양" }])).error).toBeTruthy();
+    expect(await row("0.123", "모양")).toMatchObject({ ok: false, msg: expect.stringMatching(/^저장 확인 표시가 빠져/) });
+    expect((await bulk(uuid(), [{ once: "0.123", name: "모양" }])).error).toMatch(/^저장 확인 표시가 빠져/);
     expect(await count("모양")).toBe(0);
   });
   it("수량만 적은 새 항목을 말없이 빼지 않고, 빠진 칸을 알리며 함께 보낸 것도 저장하지 않는다", async (ctx) => {
@@ -203,7 +204,7 @@ describe("새 항목은 한 번만 등록된다", () => {
     expect((await row(t, "바", { price: "글자" })).ok).toBe(false);
     expect((await row(t, "바")).ok).toBe(true);
   });
-  it("이미 있는 항목만 고친 「일괄 저장」의 답이 끊겨 다시 보내도 「다른 사람이 고쳤다」고 하지 않고 저장됐다고 답한다", async (ctx) => {
+  it("이미 있는 항목만 고친 「일괄 저장」의 답이 끊겨 다시 보내도 「내용이 바뀌었다」고 거절하지 않고 저장됐다고 답한다", async (ctx) => {
     if (!up) return ctx.skip();
     await row(uuid(), "사");
     const f = uuid(), cells = await edit("사", "사고침");
@@ -264,8 +265,8 @@ describe("다른 사람이 그사이 고친 항목", () => {
       return went(removeLine, fd);
     };
     await send(l, "삭제", { company: "남이 고침" });
-    expect((await del(l.del)).error).toBeTruthy();
-    expect((await del()).error).toBeTruthy();
+    expect((await del(l.del)).error).toBe(STALE_DELETE);
+    expect((await del()).error).toBe(STALE_DELETE);
     expect(await getLine(l.num)).toBeTruthy();
     expect((await del(verOf(await getLine(l.num), LINE_DELETE_VER))).msg).toMatch(/삭제했습니다/);
   });
@@ -281,7 +282,7 @@ describe("다른 사람이 그사이 고친 항목", () => {
       return went(fixCompany, fd);
     };
     try {
-      expect((await go("")).error).toBeTruthy();
+      expect((await go("")).error).toBe(STALE_SAVE);
       expect((await getLine(l.num))?.quo_company).toBe("남업체");
       expect((await go("남업체")).msg).toMatch(/업체명을 저장했습니다/);
       expect((await getLine(l.num))?.quo_company).toBe("내업체");
