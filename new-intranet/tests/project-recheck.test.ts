@@ -348,7 +348,7 @@ describe("프로젝트 삭제는 목록에서 본 내용일 때만", () => {
 });
 
 describe("법인카드 사용은 지금 볼 수 있는 프로젝트에만 붙인다", () => {
-  const v = (event_num: number) => ({ ...cat, gubun: "", neo_team: "기획실", neo_subteam: T, card_gbn: CARD, event_num, event_tit: "t", event_date: "t", used_date: "2026.01.05", writer: staff.neo_name, used_name: staff.neo_name });
+  const v = (event_num: number) => ({ ...cat, gubun: "", neo_team: "기획실", neo_subteam: T, card_gbn: CARD, event_num, event_tit: "t", event_date: "t", used_date: "2026.01.05", used_name: staff.neo_name });
   const item = { used_date: "2026.12.01", used_name: "x", reason: "식대", money: 1000, remark: "" };
   const gone = /담당 팀이나 공통 여부가 바뀌어/;
   const move = (n: number) => exec("UPDATE fone_project SET subteam = '__r다른팀' WHERE pro_num = ?", [n]);

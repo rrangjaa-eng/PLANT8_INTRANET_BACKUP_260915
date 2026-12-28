@@ -1029,7 +1029,7 @@ export async function usageOfCate(level: 1 | 2, num: number, db: Db = pool()): P
  * 화면 검사(cateChoiceNote)와 저장 사이에 분류가 지워지거나 사용 중지됐으면 멈춘다: 잠근 행으로 같은 규칙(cateChoiceProblem)을 다시 본다.
  * 중지 여부도 잠가 읽는다(트랜잭션 처음의 사진이 아니라 지금 값).
  * keep: 고치는 중인 내역에 이미 적혀 있던 분류. 옛 자료엔 분류표에 없는 번호가 있어 그 짝은 그대로 둘 수 있다(cateChoiceProblem 과 같은 규칙).
- * 잠그는 차례(decisions.md 「잠그는 차례」): 프로젝트·줄·페이먼트·카드 사용을 잠근 뒤 맨 마지막에 부른다.
+ * 잠그는 차례의 끝쪽(참조 자료)이라 고칠 줄을 모두 잠근 뒤에 부른다. 차례는 db.ts 의 tx 주석.
  */
 export async function resolveCategory(
   cate1: number, cate2: number, cate1Text: string, cate2Text: string, db: Db, keep?: { cate1?: number | null; cate2?: number | null },

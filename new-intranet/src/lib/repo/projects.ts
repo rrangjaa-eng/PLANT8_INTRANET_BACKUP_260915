@@ -483,7 +483,7 @@ export async function updateProject(
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
     const code = listCode(cur?.project_name).code;
     const name = composeName(code, listCode(v.project_name).rest);
-    // 잠그는 차례: 법인카드 내역 → 클라이언트. 아래에서 행사명을 고칠 카드 줄을 먼저 번호 순으로 잡는다(가져오기와 서로 기다리지 않게)
+    // 아래에서 행사명을 고칠 법인카드 사용 줄을 클라이언트보다 먼저 번호 순으로 잡는다(차례는 db.ts 의 tx 주석)
     await rows("SELECT num FROM CARD_USED WHERE event_num = ? ORDER BY num FOR UPDATE", [proNum], c);
     const clientKor = await holdClient(v.client, c, { code: cur.client, name: cur.client_kor });
     const set: Record<(typeof UPDATE_COLS)[number], unknown> = {
@@ -547,7 +547,7 @@ export async function copyProject(
     const prefix = codePrefixFor(d.project_edate, at);
     const code = nextCode(prefix, await issuedMax(prefix, conn));
     await markIssued(code, conn);
-    // 잠그는 차례: 견적 항목 → 클라이언트. 아래에서 복사하며 읽을 원본 항목을 먼저 번호 순으로 잡는다
+    // 아래에서 복사하며 읽을 원본 항목을 클라이언트보다 먼저 번호 순으로 잡는다(차례는 db.ts 의 tx 주석)
     // (num 만 읽으면 프로젝트 번호 색인만 잡고 항목 줄은 잡지 않는다)
     await rows("SELECT num, app_date FROM QUOTATION_LINE WHERE pro_num = ? ORDER BY num FOR SHARE", [src.pro_num], conn);
     const clientKor = await holdClient(src.client ?? "", conn, { code: src.client, name: src.client_kor });

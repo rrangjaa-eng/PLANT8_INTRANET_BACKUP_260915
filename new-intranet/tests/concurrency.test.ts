@@ -263,7 +263,7 @@ describe("법인카드 항목의 순서", () => {
       await exec("INSERT INTO fone_card (card_name, card_num) VALUES (?, ?)", [T, T]);
       const cat = await one<{ cate1: number; cate2: number }>("SELECT a.cate_num cate1, b.NUM cate2 FROM REPORT_CATEGORY2 b JOIN REPORT_CATEGORY1 a ON a.cate_num = b.CATE_NUM LIMIT 1");
       if (!cat) return ctx.skip();
-      const v = (event_num: number) => ({ ...cat, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: T, event_num, writer: "x" });
+      const v = (event_num: number) => ({ ...cat, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: T, event_num });
       const me: Member = { neo_no: 0, neo_id: "x", neo_name: "시험", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
       const item = { used_date: "2026.11.20", used_name: "x", reason: "식대", money: 1000, remark: "" };
       const [card] = await insertCardUses(v(a), [item], me);

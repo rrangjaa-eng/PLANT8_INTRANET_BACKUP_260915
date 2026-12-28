@@ -137,8 +137,7 @@ export const getPayments = async (nums: number[], db: Db = pool()) =>
 const lockPayment = (num: number, db: Db) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ? FOR UPDATE`, [num], db);
 
 /**
- * 결재·삭제처럼 페이먼트와 그 줄을 함께 바꿀 때 잠그는 차례: 프로젝트 → 줄 → 페이먼트.
- * 잠금 차례는 어디서나 프로젝트 → 견적 줄 → 페이먼트 → 법인카드 사용이다(decisions.md 「잠그는 차례」).
+ * 결재·삭제처럼 페이먼트와 그 줄을 함께 바꿀 때의 잠금. 차례는 db.ts 의 tx 주석.
  * 저장(savePayment)은 줄부터 잠그는데 결재는 페이먼트부터 잠가, 같은 페이먼트를 동시에 저장·승인하면 드물게 서로 기다리다 「다시 시도」로 끝났다.
  * 줄 목록을 먼저 (잠그지 않고) 읽어 그 줄을 잠근 뒤 페이먼트를 잠그고, 그사이 묶인 줄이 바뀌었으면 모두 풀고 처음부터 다시 한다(withLockedPayment).
  */
@@ -622,7 +621,7 @@ export async function savePayment(opts: {
 }): Promise<number> {
   const { existing, proNum, lineNums, input, writer, leaderId, actor } = opts;
   return tx(async (c) => {
-    // 세금 구분 설정을 가장 먼저 잡는다(설정 저장은 설정 → 직원 → 페이먼트 차례로 잠근다)
+    // 세금 구분의 문을 가장 먼저 잡는다(차례는 db.ts 의 tx 주석)
     if (opts.taxRules && taxCalcChanged(opts.taxRules, await lockTaxRules(c, "SHARE"), [input.tax])) throw new LinesChanged(TAX_CHANGED);
     // 승인요청이면 등록자 줄도 앞에서 잡는다(누른 사람과 함께 번호 순서로). 결재할 팀은 등록자의 지금 팀에서 나오는데, 뒤에서 잡으면 옮기는 중인 등록자의
     // 옛 팀을 읽고 단계는 새 팀으로 정해 결재와 무관한 팀이 적혔고, 직원 저장과 잠그는 차례(직원 → 프로젝트)도 엇갈렸다

@@ -29,7 +29,7 @@ export const offMsg = (p: ProjectState, line: Parameters<typeof isCardLine>[0], 
  * 이 함수가 돌려준 잠근 줄(LockedLine)만 받는다: 타입이 강제하므로 이 확인을 건너뛴 쓰기는 만들 수 없다.
  * 화면에서 확인한 뒤 잠그기 전 사이에 프로젝트 승인이 나거나 페이먼트가 올라가거나 다른 사람이 고쳤으면 멈춘다.
  * 프로젝트 승인 상태도 화면에서 읽은 값이 아니라 여기서 잠가 다시 읽는다(예전엔 부른 쪽이 넘긴 값을 믿었다).
- * 잠그는 차례는 프로젝트 → 줄(lockOpenProject 와 같다). 페이먼트 등록도 같은 줄을 FOR UPDATE로 잠그므로 둘 중 하나만 먼저 끝난다.
+ * 차례는 db.ts 의 tx 주석. 페이먼트 등록도 같은 줄을 FOR UPDATE로 잠그므로 둘 중 하나만 먼저 끝난다.
  */
 /**
  * opts.mayDropOrphanCard: 부른 사람이 「사용 내역과 짝이 끊긴 옛 카드 줄」(isOrphanCardLine)을 지울 권한이 있음(경영관리). 그 줄이 정말 그런 줄인지는
@@ -64,7 +64,7 @@ async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: L
 }
 
 /**
- * 여러 줄을 한 트랜잭션에서 잠글 때는 이것만 쓴다: 줄 번호 순으로 잠근다(decisions.md 「잠그는 차례」의 「같은 종류는 번호 순」).
+ * 여러 줄을 한 트랜잭션에서 잠글 때는 이것만 쓴다: 줄 번호 순으로 잠근다.
  * 화면에 보이는 순서로 잠그면, 같은 줄을 번호 순으로 잠그는 페이먼트 저장(payments.lockLines)과 서로 상대가 쥔 줄을 기다리다
  * 교착이 났다. 돌려주는 값은 줄 번호 → 잠가 읽은 줄.
  * 못 고치는 줄이 있으면 전부 확인한 뒤 모아서 알린다(ver.bulkProblem): 첫 줄에서 멈추면 함께 지워진 다른 줄에 적은 내용이 말없이 사라진다(2차 검토 12).

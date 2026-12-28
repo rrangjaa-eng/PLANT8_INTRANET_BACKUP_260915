@@ -230,7 +230,6 @@ export type CardUseInput = {
   card_gbn: string;
   /** 행사명·행사일 복사본은 받지 않는다: 저장할 때 잠근 프로젝트에서 만든다(lockCardProjects → cardEventOf) */
   event_num: number | null;
-  writer: string; // 등록자 이름
 };
 
 /** 영수증 한 장: 사용일(점 형식)·사용자·업체·금액·사용 내용. 한 번에 등록해도 영수증마다 쓴 날과 쓴 사람이 다르다 */
@@ -249,9 +248,9 @@ const NO_CATE = { cate1_name: "", cate2_name: "", cate1_align: null, cate2_align
 /**
  * 카드 사용이 붙는(붙어 있던) 프로젝트 행을 잠그고, 그사이 관리팀·대표 승인이 났으면 멈춘다 (
  * 화면에서 확인한 뒤 저장 전에 승인이 나면 승인 끝난 프로젝트의 실행가가 바뀌었다). 번호 순서로 잠가 교착을 피한다.
- * 잠그는 차례(decisions.md 「잠그는 차례」): 프로젝트 → 견적 줄 → 페이먼트 → 법인카드 사용. 고치기·지우기는 카드 행을
+ * 차례는 db.ts 의 tx 주석. 고치기·지우기는 카드 행을
  * 프로젝트보다 먼저 잠그면 프로젝트를 먼저 잡는 승인·프로젝트 저장과 서로 기다리다 멈췄다.
- * 그래서 프로젝트를 다 잠근 뒤에 lockCard 로 카드 행을 잠그고, 그 행이 처음 본 행사에 그대로 붙어 있는지 다시 본다.
+ * 그래서 프로젝트를 다 잠근 뒤에 lockCard 로 딸린 견적 항목과 카드 행을 잠그고, 그 행이 처음 본 행사에 그대로 붙어 있는지 다시 본다.
  * target: 저장한 뒤 카드가 붙어 있을 프로젝트. 화면에서 본 규칙(있는지, 내가 볼 수 있는지)을 잠근 행에 다시 적용하고, 잠근 행을 돌려준다.
  * 행사명·행사일 복사본은 이 행으로 만든다(예전엔 잠그기 전에 읽은 값을 적어, 그사이 바뀐 프로젝트 이름·행사일을 옛 값으로 되돌렸다)
  */
@@ -321,6 +320,17 @@ const holdCardLines = async (num: number, pros: (number | null | undefined)[], c
   const at = [...new Set(pros.map(Number).filter((n) => n > 0))];
   return at.length ? rows<LineRow>(`SELECT * FROM QUOTATION_LINE WHERE card_num = ? AND pro_num IN (${at.map(() => "?").join(", ")}) ORDER BY num FOR UPDATE`, [num, ...at], conn) : [];
 };
+/** 카드 사용을 고치기 전의 잠금(수정·삭제·「내 행사 아님」): 딸린 견적 항목부터 잠그고 카드 행을 잠근다. 차례는 db.ts 의 tx 주석. lines: 잠근 항목 */
+function cardWithLines(num: number, pros: (number | null | undefined)[], conn: Db) {
+  let held: LineRow[] = [];
+  return {
+    lines: () => held,
+    lockCard: async () => {
+      held = await holdCardLines(num, pros, conn);
+      return one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
+    },
+  };
+}
 /**
  * 견적에서 빠지는(지우거나 다른 프로젝트로 옮기는) 항목은 페이먼트에 묶여 있지 않아야 한다. 견적 화면의 삭제(lineLock)와 같은 규칙:
  * 옛 자료엔 카드 항목이 묶인 페이먼트가 있고, 그대로 지우면 그 페이먼트가 없는 항목을 가리킨다
@@ -339,6 +349,7 @@ async function dropLines(lines: LineRow[], conn: Db) {
 
 /** alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). 받는 것은 새 내역 번호들과 함께 바뀐 것(CardResult) */
 export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Member, alsoDo?: (c: PoolConnection, ids: number[], r: CardResult) => Promise<unknown>) {
+  // 등록자 이름은 직원 줄을 잡은 뒤의 me.neo_name 을 적는다(holdActing 이 지금 이름으로 고쳐 둔다): 변경 기록의 이름과 같게
   const writerId = me.neo_id;
   const general = v.gubun !== "";
   const now = nowKst();
@@ -348,7 +359,7 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Mem
     const { target } = general ? {} : await lockCardProjects([v.event_num], conn, { target: { num: v.event_num, me } });
     await listed(v.neo_subteam);
     const ev = cardEventOf(target);
-    // 분류·카드는 잠그는 차례의 맨 끝(참조 자료)에 잡는다
+    // 분류·보유 카드는 고칠 줄을 모두 잠근 뒤에 잡는다(차례는 db.ts 의 tx 주석)
     const c = general ? NO_CATE : await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text, conn);
     await holdCard(v.card_gbn, conn);
     const ids: number[] = [];
@@ -360,7 +371,7 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Mem
          VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?,?)`,
         [
           general ? null : v.cate1, c.cate1_name, c.cate1_align, general ? null : v.cate2, c.cate2_name, c.cate2_align, teamOfSubteam(v.neo_subteam), v.neo_subteam, v.card_gbn,
-          v.gubun, v.writer, writerId, v.event_num, ev.event_tit, ev.event_date, it.used_name, it.used_date, it.reason, it.remark, it.money, now,
+          v.gubun, me.neo_name, writerId, v.event_num, ev.event_tit, ev.event_date, it.used_name, it.used_date, it.reason, it.remark, it.money, now,
         ],
         conn,
       );
@@ -403,7 +414,7 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
     await holdActing(conn);
     const peek = await peekCardEvent(num, conn);
     if (peek === undefined) throw new FormError("그사이 삭제된 내역입니다.");
-    const lockCard = () => one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
+    const { lines, lockCard } = cardWithLines(num, [peek, v.event_num], conn);
     // me 가 없으면(관리 쪽 호출) 같은 차례로 잠그되 등록자 검사만 건너뛴다
     const { card, target } = await lockCardProjects([peek, general ? null : v.event_num], conn, {
       target: { num: general ? null : v.event_num, me },
@@ -419,10 +430,10 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
     await holdCard(v.card_gbn, conn, old.card_gbn);
     await exec(
       `UPDATE CARD_USED SET cate1_num=?, cate1_name=?, cate1_align=?, cate2_num=?, cate2_name=?, cate2_align=?, neo_team=?, neo_subteam=?,
-         card_gbn=?, writer=?, event_num=?, event_tit=?, event_date=?, used_name=?, used_date=?, used_reason=?, used_remark=?,
+         card_gbn=?, event_num=?, event_tit=?, event_date=?, used_name=?, used_date=?, used_reason=?, used_remark=?,
          used_money=? WHERE num = ?`,
       [
-        general ? null : v.cate1, c.cate1_name, c.cate1_align, general ? null : v.cate2, c.cate2_name, c.cate2_align, teamOfSubteam(v.neo_subteam), v.neo_subteam, v.card_gbn, v.writer,
+        general ? null : v.cate1, c.cate1_name, c.cate1_align, general ? null : v.cate2, c.cate2_name, c.cate2_align, teamOfSubteam(v.neo_subteam), v.neo_subteam, v.card_gbn,
         v.event_num, ev.event_tit, ev.event_date, it.used_name, it.used_date, it.reason, it.remark, it.money, num,
       ],
       conn,
@@ -430,7 +441,7 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
     // 행사에 붙은 카드 사용은 늘 견적 항목 하나와 짝이다. 「내 행사 아님」으로 떼면서 지운 항목은 새 프로젝트에 다시 만들고,
     // 두 프로젝트에 하나씩 있던 옛 자료면 같은 사용이 두 번 더해지지 않게 나머지를 지운다. 행사 없는 사용(일반관리비·접대비)에 남은 옛 항목도 지운다
     const at = [old.event_num, v.event_num];
-    const was = await holdCardLines(num, at, conn);
+    const was = lines().filter((l) => at.some((n) => Number(n) === Number(l.pro_num)));
     const line = general ? undefined : was.find((l) => Number(l.pro_num) === v.event_num) ?? was[0];
     if (line) {
       if (Number(line.pro_num) !== v.event_num) {
@@ -463,17 +474,12 @@ export async function deleteCardUse(num: number, seen: string, me?: Member, also
   return tx(async (conn) => {
     const peek = await peekCardEvent(num, conn);
     if (peek === undefined) return false; // 이미 지워짐
-    let lines: LineRow[] = [];
-    const lockCard = async () => {
-      // 잠그는 차례대로 딸린 견적 항목부터 잠근다
-      lines = await holdCardLines(num, [peek], conn);
-      return one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
-    };
+    const { lines, lockCard } = cardWithLines(num, [peek], conn);
     const before = (await lockCardProjects([peek], conn, { owner: { me, lockCard } })).card;
     if (!before) return false; // 잠금을 기다리는 사이 지워짐
     // 지울 수 있는 내역인지 본 뒤에 지문을 본다(fresh.lockFresh 의 open 과 같은 차례)
     if (!sameVer(seen, (await cardDeleteSeen([before], conn)).get(Number(num)) ?? "")) throw new FormError(STALE_DELETE);
-    const was = lines.filter((l) => Number(l.pro_num) === Number(before.event_num));
+    const was = lines().filter((l) => Number(l.pro_num) === Number(before.event_num));
     await dropLines(was, conn);
     // 잠그고 확인한 항목만 지운다. 그 뒤 끼어든 항목이 있으면 함께 되돌린다(projects.deleteProject 와 같다)
     if ((await holdCardLines(num, [before.event_num], conn)).length) throw new FormError(STALE_DELETE);
@@ -500,14 +506,15 @@ export async function returnCardUse(num: number, proNum: number, me: Member, als
     const moved = () => new FormError("그사이 이 프로젝트에서 빠졌거나 삭제된 내역입니다. 화면을 새로 불러와 확인해 주세요.");
     if (Number(await peekCardEvent(num, conn)) !== proNum) throw moved();
     let before: CardUse | undefined;
+    const { lines, lockCard } = cardWithLines(num, [proNum], conn);
     await lockCardProjects([proNum], conn, { target: { num: proNum }, owner: { lockCard: async () => {
-      before = await one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
+      before = await lockCard();
       if (!before || Number(before.event_num) !== proNum) throw moved();
       return before;
     } } });
     const p = await one<CardProject>(`SELECT ${CARD_PROJECT_COLS} FROM fone_project WHERE pro_num = ?`, [proNum], conn);
     if (!canReturnCardUse(me, before!, p ?? null)) throw new FormError("프로젝트 등록자만 관리팀·대표 승인 전까지 「내 행사 아님」으로 돌려보낼 수 있습니다.");
-    const was = await holdCardLines(num, [proNum], conn);
+    const was = lines();
     await dropLines(was, conn);
     await exec("UPDATE CARD_USED SET event_num = NULL WHERE num = ?", [num], conn);
     // 행사 없는 사용(일반관리비·접대비)에 프로젝트 번호가 남아 있던 옛 자료는 떼면 끝이다: 다시 고를 프로젝트가 없다

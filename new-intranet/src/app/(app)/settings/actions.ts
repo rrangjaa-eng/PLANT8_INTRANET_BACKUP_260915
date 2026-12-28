@@ -1,6 +1,7 @@
 "use server";
 import { kstTodayIso, parseYmd, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
 import { redirect } from "next/navigation";
+import { holdActing } from "@/lib/actorRole";
 import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
@@ -172,9 +173,11 @@ export async function saveSettingsAction(fd: FormData) {
         // 세금 구분의 계산이 바뀌면, 바꾸기 전 식으로 계산한 금액을 먼저 적어 둔다 (이미 올린 페이먼트의 표시·금액이 달라지지 않게).
         // 설정 저장과 한 트랜잭션: 적어 두기만 되고 설정이 안 바뀌거나, 설정만 바뀌고 적어 두기가 빠지는 반쪽 저장이 없다.
         // 바뀌었는지는 페이먼트에 실제로 적힌 세금 구분 이름마다 바꾸기 전·후 계산을 견줘 정한다(이름만 바뀌면 예전 이름으로 같은 식을 찾으므로 적어 두지 않는다.)
-        // 설정 줄을 먼저 잡는다: 저장 중인 페이먼트가 끝난 뒤에 읽고, 새 저장은 이 설정 저장이 끝날 때까지 기다린다
-        if (patch.taxRules) await lockTaxRules(c, "UPDATE");
-        if (patch.taxRules && taxCalcChanged(cur.taxRules, patch.taxRules, await paymentTaxNames(c))) await freezePayCalcs(cur.taxRules, c);
+        // 세금 구분의 문을 먼저 잡는다: 저장 중인 페이먼트가 끝난 뒤에 읽고, 새 저장은 이 설정 저장이 끝날 때까지 기다린다
+        if (!patch.taxRules) return;
+        await lockTaxRules(c, "UPDATE");
+        await holdActing(c); // 페이먼트를 잠그기 전에 누른 사람부터(차례는 db.ts 의 tx 주석)
+        if (taxCalcChanged(cur.taxRules, patch.taxRules, await paymentTaxNames(c))) await freezePayCalcs(cur.taxRules, c);
       }, { keys: SECTION_KEYS[sec], ver: str(fd, "_ver", 40) });
       redirect(to(sec, changed.length ? `「${NAME[sec]}」 설정을 저장했습니다. ${WHEN[sec] ?? "지금부터 적용됩니다."}` : "바뀐 내용이 없습니다."));
     });
@@ -236,7 +239,7 @@ export async function renameTeamAction(fd: FormData) {
 
 /**
  * 리저브 메뉴 열기·닫기(12-24 사용자 결정). 일반 설정 묶음과 따로 저장한다: 닫기는 잔액이 0원이고 사용 예정이 없을 때만이라,
- * 메뉴 열림 줄을 잡은 뒤 장부를 다시 세서 막는다(settings.holdReserveSwitch: 리저브 쓰기도 같은 줄을 잡아 세는 사이에 새 기록이 끼어들지 않는다).
+ * 메뉴 열림의 문을 잡은 뒤 장부를 다시 세서 막는다(settings.holdReserveSwitch: 리저브 쓰기도 같은 문을 잡아 세는 사이에 새 기록이 끼어들지 않는다).
  */
 export async function reserveMenuAction(fd: FormData) {
   return run(fd, async () => {

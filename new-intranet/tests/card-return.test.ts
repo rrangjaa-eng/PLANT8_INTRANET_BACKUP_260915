@@ -77,7 +77,7 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     for (const n of ["가", "나"])
       pros.push((await exec("INSERT INTO fone_project (project_name, writeid, subteam, common_project, project_date) VALUES (?, ?, ?, 'common', '2026.11.20')", [`${T}${n}`, owner.neo_id, `__t팀${n}`])).insertId);
     const c = (await one<{ cate1: string; cate2: number }>("SELECT CATE_NUM cate1, NUM cate2 FROM REPORT_CATEGORY2 B WHERE EXISTS (SELECT 1 FROM REPORT_CATEGORY1 A WHERE A.cate_num = B.CATE_NUM) LIMIT 1"))!;
-    v = { cate1: Number(c.cate1), cate2: Number(c.cate2), cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "__t팀나", card_gbn: T, event_num: pros[0], writer: user.neo_name };
+    v = { cate1: Number(c.cate1), cate2: Number(c.cate2), cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "__t팀나", card_gbn: T, event_num: pros[0] };
   });
   afterAll(async () => { if (up) await cleanup(); await pool().end(); });
 
