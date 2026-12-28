@@ -899,14 +899,15 @@ html { scroll-padding-bottom: var(--dock-h, 0px); }
 .lines-tbl select.cell.in:focus { background: #fffbe6; }
 
 /* ───────── 프로젝트·페이먼트·법인카드 목록: 검색 조건과 건수를 한 줄에 ─────────
-   PC 폭에서만. 칸은 창 폭에 맞춰 줄어들고 다음 줄로 넘어가지 않는다. 휴대폰 폭(760px 이하)은 예전처럼 접는 검색 조건 + 아래 줄 건수. */
+   PC 폭에서만. 칸은 자리에 맞춰 줄어들고, 가장 좁게 줄여도 다 못 들어갈 때만 다음 줄로 넘어간다. 휴대폰 폭(760px 이하)은 예전처럼 접는 검색 조건 + 아래 줄 건수.
+   줄 바꿈을 아예 막았을 때는 왼쪽 메뉴를 펼친 좁은 창에서 줄이 화면 밖으로 나갔다. 자리는 창 폭만이 아니라 메뉴와 칸 수에도 달려 있어 창 폭 숫자로 가르지 않는다. */
 @media (min-width: 761px) {
-  form.filters.one { flex-wrap: nowrap; gap: 6px; }
-  /* 좁아지면 글자 칸부터 줄이고(적어도 60px), 고르는 칸·날짜 칸은 글자가 잘리지 않게 마지막에 줄인다.
-     어느 칸도 이름표 글자보다 좁아지지 않는다(min-content): 「행사명·장소·업체명」이 옆 칸 이름 위로 넘어갔다 */
-  form.filters.one > label { flex: 0 1 auto; min-width: min-content; white-space: nowrap; }
-  form.filters.one > label:has(> .date-in) { min-width: 4.6em; }
-  form.filters.one > label:has(> input:not([type=date])) { flex-shrink: 1000; }
+  form.filters.one { gap: 6px; }
+  /* 가장 좁은 폭(min-content)에서 시작해 원래 폭(max-content)까지 넓힌다. 고르는 칸·날짜 칸이 먼저 제 폭을 찾고 글자 칸(적어도 60px)은 남는 자리를 쓴다.
+     어느 칸도 이름표 글자보다 좁아지지 않는다: 「행사명·장소·업체명」이 옆 칸 이름 위로 넘어갔다 */
+  form.filters.one > label { flex: 1000 1 min-content; min-width: min-content; max-width: max-content; white-space: nowrap; }
+  form.filters.one > label:has(> .date-in), form.filters.one > label:has(> select) { min-width: 4.6em; }
+  form.filters.one > label:has(> input:not([type=date])) { flex-grow: 1; }
   form.filters.one > label > input:not([type=date]) { min-width: 60px; }
   form.filters.one > label > input, form.filters.one > label > select { width: 100%; }
   form.filters.one > label > select { padding-left: 3px; padding-right: 0; }

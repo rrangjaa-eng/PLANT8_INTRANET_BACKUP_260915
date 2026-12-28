@@ -44,3 +44,9 @@ describe("이미 지워진 리저브는 적은 값보다 먼저 알린다", () =
     expect(b.indexOf(need)).toBeLessThan(b.indexOf(check));
   });
 });
+
+it("목록 검색 줄은 다 못 들어갈 때 다음 줄로 넘어간다: 줄 바꿈을 막으면 메뉴를 펼친 좁은 창에서 화면 밖으로 나간다", () => {
+  const own = [...src("src/app/globals.css").matchAll(/^ *form\.filters\.one(?: > label)? \{([^}]*)\}/gm)].map((m) => m[1]).join(" ");
+  expect(own).toContain("min-width: min-content");
+  expect(own).not.toContain("flex-wrap: nowrap");
+});
