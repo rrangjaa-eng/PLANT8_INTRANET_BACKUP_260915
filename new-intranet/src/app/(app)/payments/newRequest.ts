@@ -1,7 +1,7 @@
 import "server-only";
 import { withMsg } from "@/lib/form";
 import { sameId, type Member } from "@/lib/roles";
-import { groupPickProblem, isOpenLine, lineStatusOf, projectLocked } from "@/lib/rules";
+import { groupPickProblem, isOpenLine, lineStatusOf, lockedProject, projectLocked } from "@/lib/rules";
 import { QUO_NUM_LEN } from "@/lib/schema";
 import type { getLines } from "@/lib/repo/lines";
 import { payeesOf } from "@/lib/repo/accounts";
@@ -37,7 +37,7 @@ export async function newRequestStop(o: {
     if (!isOpenLine(l)) return toLines(`고른 항목 가운데 페이먼트로 올릴 수 없는 항목(${lineStatusOf(l)})이 있습니다.`);
   }
   const why = groupPickProblem(lines.map((l) => l.quo_company));
-  if (why) return toLines(why + (projectLocked(o.project) && lines.some((l) => !(l.quo_company ?? "").trim()) ? " 관리팀·대표 승인이 끝난 프로젝트라 항목을 고칠 수 없습니다." : ""));
+  if (why) return toLines(why + (projectLocked(o.project) && lines.some((l) => !(l.quo_company ?? "").trim()) ? ` ${lockedProject(o.project)}라 항목을 고칠 수 없습니다.` : ""));
   if (lineNums.join(",").length > QUO_NUM_LEN) return toLines(`한 페이먼트에 묶은 항목이 너무 많습니다(${lineNums.length}건). 항목을 나눠 두 장으로 요청해 주세요.`);
   const { problem } = await payeesOf(lines[lines.length - 1]?.quo_company ?? "");
   return problem ? toLines(problem) : null;

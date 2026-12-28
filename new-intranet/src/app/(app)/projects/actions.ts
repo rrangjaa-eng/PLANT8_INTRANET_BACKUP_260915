@@ -12,7 +12,7 @@ import { canSeeProject, commonValue, isAdminTeam, isMgmt, sameName, teamName, te
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { canEditProject, isProjectReject, noLeaderText, projectDeleteBlock, projectReturned, projectStateReason, projectWaits, stuckNoLeader, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
+import { canEditProject, isProjectReject, lockedProject, noLeaderText, projectDeleteBlock, projectReturned, projectStateReason, projectWaits, stuckNoLeader, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import { TEAM_GONE } from "@/lib/repo/teamGate";
 import {
@@ -141,7 +141,7 @@ export async function saveProject(fd: FormData) {
     if (!proNum && !(await firstTime(fd))) redirect(withMsg("/projects", "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const cur = proNum ? await projectFor(me, proNum) : undefined;
     if (cur && !canEditProject(me, cur))
-      throw new FormError("관리팀·대표 승인이 끝난 프로젝트는 관리팀·대표만 고칠 수 있습니다. 고쳐야 하면 관리팀에 요청해 주세요.");
+      throw new FormError(`${lockedProject(cur)}는 관리팀·대표만 고칠 수 있습니다. 고쳐야 하면 관리팀에 요청해 주세요.`);
     const v = await readProject(fd, me, cur);
     const invoices = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd) : null;
     const year = String(yearOfDate(v.start_date) ?? "all");

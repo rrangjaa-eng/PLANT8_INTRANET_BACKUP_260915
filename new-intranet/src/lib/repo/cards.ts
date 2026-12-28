@@ -7,7 +7,7 @@ import { sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
 import { canSeeProject, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
 import { activeSql, idIsSql, roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { CARD_GENERAL, cardEventOf, KIND_ALIAS, kindOf } from "../cardKinds";
-import { canEditCardUse, canReturnCardUse, canSeeCardUse, LINE_STATUS, projectLocked, lineAmounts, lineTotals, type CardProject } from "../rules";
+import { canReturnCardUse, canSeeCardUse, cardUseBlock, LINE_STATUS, lockedProject, projectLocked, lineAmounts, lineTotals, type CardProject } from "../rules";
 import { keepCateNames, LINE_DELETE_VER, type LineRow } from "./lines";
 import { dropOrder } from "./lineOrder";
 import { copyIsSql, holdCard, resolveCategory } from "./masters";
@@ -271,7 +271,7 @@ async function lockCardProjects<T extends CardOwnerRow & { event_num: number | n
       throw new FormError(NOT_SEEN);
     // 지워진 프로젝트에 남은 옛 카드 사용은 지우거나 다른 프로젝트로 옮길 수 있게 둔다
     if (p && projectLocked(p))
-      throw new FormError("그사이 관리팀·대표 승인이 난 프로젝트라 법인카드 사용을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+      throw new FormError(`그사이 ${lockedProject(p)}라 법인카드 사용을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
     found.set(n, p);
   }
   const target = found.get(Number(opt.target?.num));
@@ -283,10 +283,8 @@ async function lockCardProjects<T extends CardOwnerRow & { event_num: number | n
   if (old !== null && !found.has(old)) throw new FormError("그사이 내역이 바뀌어 고치거나 지울 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
   // 원래 행사에서 그사이 승인요청이 올라갔으면 등록한 직원은 더 고치거나 지울 수 없다(화면에서 확인한 규칙을 잠근 행에 다시 적용).
   // 행사 없는 내역(일반관리비·접대비)도 잠근 카드 행으로 한 번 더 본다(그사이 사용 팀이 「대표」로 바뀐 경우)
-  if (opt.owner.me && !canEditCardUse(opt.owner.me, card, old === null ? null : (found.get(old) ?? null)))
-    throw new FormError(old === null
-      ? "그사이 내역이 바뀌어 고치거나 지울 수 없습니다. 화면을 새로 불러와 확인해 주세요."
-      : "그사이 프로젝트 승인요청이 올라가 이 내역을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+  const block = opt.owner.me && cardUseBlock(opt.owner.me, card, old === null ? null : (found.get(old) ?? null), "고치거나 지울");
+  if (block) throw new FormError(`${block} 화면을 새로 불러와 확인해 주세요.`);
   return { card, target };
 }
 

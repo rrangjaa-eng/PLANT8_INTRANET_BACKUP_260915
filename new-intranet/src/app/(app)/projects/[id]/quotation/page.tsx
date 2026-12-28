@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { idOf, sp } from "@/lib/form";
 import { won } from "@/lib/money";
-import { lineEditable, lineStateOf, lineTotals, projectLocked } from "@/lib/rules";
+import { lineEditable, lineStateOf, lineTotals, lockedProject, projectLocked } from "@/lib/rules";
 import { linePayments } from "@/lib/repo/payments";
 import { LINE_SORT, listLines } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
@@ -57,7 +57,7 @@ export default async function QuotationPage(props: {
       <Flash q={q} />
       <CarryNote p={p} />
       {locked ? (
-        <p className="flash error">관리팀·대표 승인이 끝난 프로젝트라 견적을 더할 수 없습니다.</p>
+        <p className="flash error">{lockedProject(p)}라 견적을 더할 수 없습니다.</p>
       ) : (
         <ActionForm action={addQuoteLines} className="panel noprint quote-entry">
           <input type="hidden" name="pro_num" value={p.pro_num} />

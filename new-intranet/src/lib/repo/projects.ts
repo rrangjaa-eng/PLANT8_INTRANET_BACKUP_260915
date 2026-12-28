@@ -1,7 +1,7 @@
 import { exec, nowKst, one, rows, snapshot, tx, type Db, pool } from "../db";
 import { canSeeProject, commonValue, isAdminTeam, isCeo, isMgmt, nameKey, sameId, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS } from "../reserveRules";
-import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
+import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, lineStatusSql, lockedProject, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -477,7 +477,7 @@ export async function updateProject(
     await holdActing(c);
     const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 지워진 프로젝트입니다.", open: (p) => {
       // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다
-      if (actor && !isMgmt(actor) && projectLocked(p)) throw new FormError("그사이 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+      if (actor && !isMgmt(actor) && projectLocked(p)) throw new FormError(`그사이 ${lockedProject(p)}라 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
     } });
     await listed(v.subteam, cur.subteam);
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다

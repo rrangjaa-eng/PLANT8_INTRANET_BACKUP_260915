@@ -866,7 +866,7 @@ describe("승인으로 잠긴 자료는 「다시 저장」이 아니라 잠겼�
       project_place: "딴곳", project_target: "", project_name: p.project_name ?? "", po_gbn: "N", po_number: "", description: "", common_project: "team" };
     await exec("UPDATE fone_project SET confirm_admin = 'Y', project_place = '남이' WHERE pro_num = ?", [proNum]);
     try {
-      await expect(updateProject(proNum, verOf(p, PROJECT_VER), v, null, staff)).rejects.toThrow(/승인이 나서 고칠 수 없습니다/);
+      await expect(updateProject(proNum, verOf(p, PROJECT_VER), v, null, staff)).rejects.toThrow(/관리팀 승인이 끝난 프로젝트라 고칠 수 없습니다/);
     } finally {
       await exec("UPDATE fone_project SET confirm_admin = 'N', project_place = '' WHERE pro_num = ?", [proNum]);
     }
