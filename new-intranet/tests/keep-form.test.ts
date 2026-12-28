@@ -57,8 +57,8 @@ describe("다시 채우기 — 코드 검사", () => {
     expect(src("src/components/NewLineRows.tsx")).toMatch(/inert=\{busy/);
   });
   it("폼을 보내지 않는 줄 저장(「수정」「등록」)과 줄 삭제는 보내기 전에 표에 적던 것을 보관한다: 로그인이 풀려도 남게(5차 검토 3)", () => {
-    expect(src("src/components/LineCells.tsx")).toMatch(/const release = holdForm\(props\.form\);[\s\S]*await saveLineRow\([\s\S]*if \(!r\) return;[^\n]*\n\s*release\(\);/);
-    expect(src("src/components/NewLineRows.tsx")).toMatch(/const release = holdForm\(f\);[\s\S]*await addLineRow\([\s\S]*if \(!r\) return;[^\n]*\n\s*release\(\);/);
+    expect(src("src/components/LineCells.tsx")).toMatch(/const release = holdForm\(props\.form\);[\s\S]*await saveLineRow\([\s\S]*if \(movedAway\(e\)\) return;[\s\S]*release\(\);/);
+    expect(src("src/components/NewLineRows.tsx")).toMatch(/const release = holdForm\(f\);[\s\S]*await addLineRow\([\s\S]*if \(movedAway\(e\)\) return;[^\n]*\n\s*release\(\);/);
     const page = src("src/app/(app)/projects/[id]/lines/page.tsx");
     const del = [...page.matchAll(/<ActionForm[^\n]*removeLine[^\n]*/g)].map((m) => m[0]);
     expect(del.length).toBeGreaterThan(1);
@@ -66,7 +66,8 @@ describe("다시 채우기 — 코드 검사", () => {
   });
   it("삭제를 보냈다는 것만으로 지운 줄로 치지 않는다: 완료 안내로 돌아왔을 때만(5차 검토 10)", () => {
     expect(src("src/components/FormKeeper.tsx")).toMatch(/if \(hasMsg\)[^\n]*!isDropping\(g\.key\)/);
-    expect(src("src/components/leftOver.tsx")).toMatch(/dropped = [^\n]*has\("msg"\)/);
+    expect(src("src/components/leftOver.tsx")).toMatch(/dropped = [^\n]*isDropping\(key\) && [^\n]*has\("msg"\)/);
+    expect(src("src/components/keepGroup.ts")).toMatch(/!dropped\(key\)/);
   });
   it("「일괄 저장」이 가 있는 동안 항목 추가 단추도 잠근다: 더한 줄이 되채우기에 밀려 사라지지 않게(5차 검토 7)", () => {
     expect(src("src/components/NewLineRows.tsx")).toMatch(/disabled=\{busy\} onClick=\{\(\) => window\.dispatchEvent\(new Event\(ADD\)\)\}/);

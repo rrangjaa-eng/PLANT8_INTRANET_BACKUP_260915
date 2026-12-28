@@ -62,6 +62,7 @@ export function useVanished(key: string, tell: () => string) {
     return () => {
       const text = ref.current();
       // 주소는 이 화면을 걷어 낸 뒤에 바뀌므로 걷기가 끝난 다음 본다. 다른 화면으로 옮긴 것이면 「떠날까요?」에 답한 것이다
+      // 내가 지운 줄이면 남기지 않는다. 그 표시를 FormKeeper 가 먼저 치웠을 수도 있어, 그때 남긴 글은 FormKeeper 가 뒤따라 지운다
       if (text) queueMicrotask(() => location.pathname === path && !dropped(key) && leave(key, [text]));
     };
   }, [key]);

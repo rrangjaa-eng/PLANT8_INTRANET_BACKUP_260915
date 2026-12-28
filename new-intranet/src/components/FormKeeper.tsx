@@ -388,6 +388,8 @@ export function markRetry() {
   if (rec && rec.path === location.pathname && !rec.retry) store(KEY, { ...rec, retry: true });
 }
 
+/** 부른 저장 동작이 다른 화면(로그인·목록)으로 옮기라고 했다: Next 는 답을 주지 않고 이 오류로 알리며 화면을 옮긴다. 저장 실패·끊김으로 다루지 않는다 */
+export const movedAway = (e: unknown) => String((e as { digest?: unknown } | null)?.digest ?? "").startsWith("NEXT_REDIRECT");
 /** 답을 기다리는 보관(holdForm)들 */
 const holds = new WeakMap<HTMLFormElement, Set<object>>();
 /**
@@ -513,9 +515,14 @@ export function FormKeeper() {
     if (saved) {
       touched.delete(saved);
       clearClash(saved);
-      // 저장된 줄이 저장과 함께 화면에서 빠졌으면(승인 등) 적던 것을 잃은 것이 아니다
-      lastGroups.forEach((k) => leave(k, []));
       window.dispatchEvent(new CustomEvent<HTMLFormElement>(FORM_SAVED, { detail: saved }));
+    }
+
+    // 저장된 줄이 저장과 함께 화면에서 빠졌거나(승인 등) 내가 지운 줄이면 적던 것을 잃은 것이 아니다. 화면이 통째로 새로 서서 보낸 폼까지 갈렸어도 같다.
+    // 빠진 줄이 글을 남기는 것(useVanished)이 걷기가 끝난 다음이라 그 뒤에 치운다
+    if (how === "saved" && sent) {
+      const keys = [...lastGroups, sent.dataset.drops ?? ""];
+      queueMicrotask(() => keys.forEach((k) => leave(k, [])));
     }
 
     if (pathname === "/login") {

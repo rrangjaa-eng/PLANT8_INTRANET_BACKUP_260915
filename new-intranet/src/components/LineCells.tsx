@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { ClashNote } from "./ClashNote";
 import { useKeepGroup, useKeptValue, useSettled, useVanished } from "./keepGroup";
 import { GoneOption } from "./GoneOption";
-import { holdForm } from "./FormKeeper";
+import { holdForm, movedAway } from "./FormKeeper";
 import { listen } from "./formDom";
 import { leave } from "./leftOver";
 import { Toast } from "./Toast";
@@ -286,10 +286,10 @@ export function LineCells(props: Props) {
           price: sent.price, qty: sent.qty, days: sent.days, execute: sent.exe, company: sent.company, remark: sent.remark,
           adjust: props.canAdjust && isAdjust(sent) ? "Y" : "",
         });
-      } catch {
+      } catch (e) {
+        if (movedAway(e)) return; // 로그인이 풀리거나 볼 권한이 없어져 옮겨 가는 중: 보관(holdForm)해 둔 것을 돌아와서 채우거나 알린다
         r = { ok: false, msg: "저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
       }
-      if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중: 보관(holdForm)해 둔 것을 돌아와서 채운다
       release();
       setNote({ ok: r.ok, msg: r.msg });
       if (r.ok) {
