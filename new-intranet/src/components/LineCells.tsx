@@ -118,8 +118,8 @@ export function LineCells(props: Props) {
   const [clash, setClash] = useState<Clash>([]);
 
   /** 내가 적던 것(mine, 연 때의 값 orig)을 지금 저장된 내용(now) 위에 합친다(동시-12) */
-  const merge = (orig: Vals, mine: Vals, now: Vals) => {
-    const m = mergeRow(orig, mine, now, clash);
+  const merge = (orig: Vals, mine: Vals, now: Vals, before: Clash) => {
+    const m = mergeRow(orig, mine, now, before);
     setV(m.vals);
     setClash(m.clash);
   };
@@ -129,16 +129,16 @@ export function LineCells(props: Props) {
     setSeen(props.ver);
     const now = valsOf(props);
     setBase({ ver: props.ver, vals: now });
-    merge(base.vals, v, now);
+    merge(base.vals, v, now, openClash(clash, v, base.vals));
   }
 
   // 「일괄 저장」이 거절되거나 로그인이 풀렸다 돌아왔을 때: 줄 번호로 찾아 이 줄에 적던 것만 돌려받는다(차례로 찾으면 줄이 지워졌을 때 옆 줄에 들어간다)
   useKeepGroup({
     key: `line:${props.num}`,
     form: () => document.getElementById(props.form) as HTMLFormElement | null,
-    get: () => (dirty ? { orig: base.vals, mine: v } : null),
-    put: (orig, mine) => {
-      merge(orig as Vals, mine as Vals, base.vals);
+    get: () => (dirty ? { orig: base.vals, mine: v, open: openClash(clash, v, base.vals) } : null),
+    put: (orig, mine, before) => {
+      merge(orig as Vals, mine as Vals, base.vals, (before as Clash) ?? []);
       return true;
     },
   });

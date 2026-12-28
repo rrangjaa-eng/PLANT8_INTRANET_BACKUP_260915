@@ -1,8 +1,7 @@
 "use client";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { ClashNote } from "./ClashNote";
-import { useKeepGroup } from "./keepGroup";
-import { mergeMine } from "@/lib/mergeMine";
+import { useKeptValue } from "./keepGroup";
 import { fmtAmount } from "@/lib/money";
 import { rowLabel, rowName } from "@/lib/form";
 import { checkFormula, FORMULA_MAX, ruleCalc, TAX_MODE_LABEL, type TaxMode, type TaxRule } from "@/lib/taxFormula";
@@ -23,28 +22,9 @@ const same = (a: TaxRule[], b: TaxRule[]) => JSON.stringify(cleanOf(a)) === JSON
  * props.rules 에는 지운 구분(off)을 넣지 않는다.
  */
 export function TaxRulesEditor(props: { rules: TaxRule[] }) {
-  const [rows, setRows] = useState<Row[]>(() => props.rules.map((r, i) => ({ ...r, key: i })));
-  const [nextKey, setNextKey] = useState(props.rules.length);
-  const [orig, setOrig] = useState<TaxRule[]>(props.rules);
-  const [other, setOther] = useState<TaxRule[] | null>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const load = (list: TaxRule[]) => {
-    setRows(list.map((r, i) => ({ ...r, key: nextKey + i })));
-    setNextKey(nextKey + list.length);
-  };
-  useKeepGroup({
-    key: "taxRules",
-    form: () => box.current?.closest("form") ?? null,
-    get: () => (same(rows, orig) ? null : { orig, mine: rows }),
-    put: (o, m) => {
-      const r = mergeMine(o as TaxRule[], m as TaxRule[], props.rules, same);
-      setOrig(props.rules);
-      load(r.value);
-      setOther(r.clash ?? null);
-      return true;
-    },
-  });
-  const clash = other && !same(rows, other) ? other : null;
+  const next = useRef(0);
+  const keyed = (list: TaxRule[]): Row[] => list.map((r) => ({ ...r, key: next.current++ }));
+  const { box, val: rows, setVal: setRows, clash, take } = useKeptValue<TaxRule[], Row[]>("taxRules", props.rules, same, keyed);
   const set = (key: number, patch: Partial<TaxRule>) => setRows((list) => list.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const move = (i: number, d: number) =>
     setRows((list) => {
@@ -57,7 +37,7 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
   const clean = cleanOf(rows);
 
   return (
-    <div className="taxrules" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box}>
+    <div className="taxrules" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as React.Ref<HTMLDivElement>}>
       <input type="hidden" name="taxRules" value={JSON.stringify(clean)} />
       <table className="tbl-cyan">
         <thead>
@@ -96,9 +76,9 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
           })}
         </tbody>
       </table>
-      {clash && <ClashNote label="세금 구분" other={clash.map((r) => `${r.name} — ${TAX_MODE_LABEL[r.mode]}${r.mode === "none" ? "" : ` ${r.formula}`}`).join(", ")} onTake={() => load(clash)} />}
+      {clash && <ClashNote label="세금 구분" other={clash.map((r) => `${r.name} — ${TAX_MODE_LABEL[r.mode]}${r.mode === "none" ? "" : ` ${r.formula}`}`).join(", ")} onTake={take} />}
       <button type="button" className="btn small" disabled={rows.length >= 20}
-        onClick={() => { setRows((list) => [...list, { name: "", mode: "none", formula: "", key: nextKey }]); setNextKey(nextKey + 1); }}>
+        onClick={() => { const key = next.current++; setRows((list) => [...list, { name: "", mode: "none", formula: "", key }]); }}>
         구분 더하기
       </button>
     </div>

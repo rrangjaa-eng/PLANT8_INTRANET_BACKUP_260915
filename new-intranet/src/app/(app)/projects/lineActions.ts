@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, rowName, safePath, str, withMsg } from "@/lib/form";
 import { firstTime, reply, run, sameVer, STALE_ROW, STALE_SAVE, verOf, type Reply } from "@/lib/action";
+import { bulkProblem } from "@/lib/ver";
 import { tx, type Db } from "@/lib/db";
 import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
 import { isMgmt } from "@/lib/roles";
@@ -270,21 +271,33 @@ export async function saveLinesBulk(fd: FormData) {
     const withAdjust = adj.length === nums.length;
     const changes: Change[] = [];
     const payOf = await linePayments(p.pro_num);
+    // 그사이 달라진 항목은 하나만 찾고 멈추지 않고 모두 모아 알린다: 지워진 항목은 돌아온 표에서 사라지므로, 다른 항목 이야기만 하면 거기 적은 내용이 말없이 없어진다
+    const gone: string[] = [], stuck: string[] = [], stale: string[] = [], bad: string[] = [];
     for (let i = 0; i < nums.length; i++) {
       const line = nums[i] ? await getLine(nums[i]) : undefined;
-      if (!line || line.pro_num !== p.pro_num) throw new FormError("그사이 지워진 항목이 있습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
-      const where = whereOf(line);
-      const ch = await readRow(line, {
-        cate1: withCate ? c1[i] : undefined, cate1_text: t1[i], cate2_text: t2[i],
-        price: price[i], qty: qty[i], days: days[i], execute: exe[i], company: company[i] ?? "", remark: remark[i] ?? "",
-        adjust: withAdjust ? adj[i] : undefined,
-      }, payOf.get(line.num) ?? null);
+      if (!line || line.pro_num !== p.pro_num) {
+        gone.push(`「${t2[i]?.trim() || company[i]?.trim() || "이름 없는 항목"}」`);
+        continue;
+      }
+      let ch: Change | null = null;
+      try {
+        ch = await readRow(line, {
+          cate1: withCate ? c1[i] : undefined, cate1_text: t1[i], cate2_text: t2[i],
+          price: price[i], qty: qty[i], days: days[i], execute: exe[i], company: company[i] ?? "", remark: remark[i] ?? "",
+          adjust: withAdjust ? adj[i] : undefined,
+        }, payOf.get(line.num) ?? null);
+      } catch (e) {
+        if (!(e instanceof FormError)) throw e;
+        bad.push(e.message);
+        continue;
+      }
       if (!ch) continue;
-      if (!lineEditable(line, p, payOf.get(line.num) ?? null)) throw new FormError(`${where}그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
-      if (!sameVer(ver[i] ?? "", verOf(line, LINE_VER)))
-        throw new FormError(`${where}${STALE_SAVE}`);
+      if (!lineEditable(line, p, payOf.get(line.num) ?? null)) stuck.push(`「${lineTitle(line)}」`);
+      else if (!sameVer(ver[i] ?? "", verOf(line, LINE_VER))) stale.push(`「${lineTitle(line)}」`);
       changes.push(ch);
     }
+    const problem = bulkProblem({ gone, stuck, stale, bad });
+    if (problem) throw new FormError(problem);
     // 표 안에서 「줄 추가」로 적은 새 줄: 아무것도 적지 않은 줄은 건너뛴다. 한 줄이라도 잘못되면 하나도 저장·등록하지 않는다
     const nc1 = all(fd, "n_cate1"), nt1 = all(fd, "n_cate1_text"), nt2 = all(fd, "n_cate2_text"), nprice = all(fd, "n_price"), nqty = all(fd, "n_qty");
     const ndays = all(fd, "n_days"), nexe = all(fd, "n_execute"), nco = all(fd, "n_company"), nrm = all(fd, "n_remark"), nadj = all(fd, "n_adjust");

@@ -1,5 +1,5 @@
 # 여러 명이 함께 고칠 때 문제(12-28, 동시-12·13·14·16~20·22) — 점검표
-화면: src/app/(app)/cards/CardForm.tsx, src/app/(app)/cards/master/page.tsx, src/app/(app)/clients/page.tsx, src/app/(app)/layout.tsx, src/app/(app)/members/page.tsx, src/app/(app)/partners/page.tsx, src/app/(app)/payments/request/page.tsx, src/app/(app)/profile/page.tsx, src/app/(app)/projects/ProjectForm.tsx, src/app/(app)/projects/[id]/edit/page.tsx, src/app/(app)/projects/[id]/lines/page.tsx, src/app/(app)/reserve/[id]/page.tsx, src/app/(app)/reserve/bill/[id]/page.tsx, src/app/(app)/settings/audit/page.tsx, src/app/(app)/settings/categories/page.tsx, src/app/(app)/settings/page.tsx, src/app/globals.css, src/components/ActionForm.tsx, src/components/FormKeeper.tsx, src/components/LineCells.tsx, src/components/Pop.tsx, src/components/SyncDropNote.tsx
+화면: src/app/(app)/cards/CardForm.tsx, src/app/(app)/cards/master/page.tsx, src/app/(app)/clients/page.tsx, src/app/(app)/layout.tsx, src/app/(app)/members/page.tsx, src/app/(app)/partners/page.tsx, src/app/(app)/payments/request/page.tsx, src/app/(app)/profile/page.tsx, src/app/(app)/projects/ProjectForm.tsx, src/app/(app)/projects/[id]/edit/page.tsx, src/app/(app)/projects/[id]/lines/page.tsx, src/app/(app)/reserve/[id]/page.tsx, src/app/(app)/reserve/bill/[id]/page.tsx, src/app/(app)/settings/audit/page.tsx, src/app/(app)/settings/categories/page.tsx, src/app/(app)/settings/page.tsx, src/app/globals.css, src/components/ActionForm.tsx, src/components/FormKeeper.tsx, src/components/LineCells.tsx, src/components/Pop.tsx, src/components/SyncDropNote.tsx, src/app/(app)/ledger/page.tsx, src/components/PayDueField.tsx, src/components/PayCells.tsx, src/components/PaymentButtons.tsx, src/components/InvoiceRows.tsx, src/components/CategoryPicker.tsx, src/components/TaxRulesEditor.tsx, src/components/NewLineRows.tsx, src/components/ClashNote.tsx, src/components/keepGroup.ts
 기준: 10명 동시 이용 점검 보고서 https://claude.ai/artifact/RFGzdJYrui9LxWCWcDxC92 , 사용자 카드 결정(12-28): 내가 고친 칸만 채우기 / 계정 잠금(관리팀이 풀기) / 단추만 더하기 / 그 건 화면에 띠로 알리기.
 있던 모양(.flash, .btn.mini, 위쪽 막대 단추, 경고 색)만 씀. 새 색·글꼴 없음.
 확인: 로컬 앱(MySQL 8.0)에서 두 사람으로 나눠 로그인해 실제로 누름. 캡처 /mnt/project-files/new-intranet/concurrency-edit-1228/
@@ -18,3 +18,14 @@
 - [x] 예전 인트라넷 수정 띠: 있을 때만 보임, 칸은 화면 이름으로 — 근거: sync-drop.png.
 - [x] 팝업: 다른 건은 다른 창, 같은 건은 다시 불러오지 않고 앞으로 — 근거: 완료보고서 두 건을 번갈아 열어 첫 창이 그대로인 것 확인.
 - [x] 색으로만 알리지 않음(다른 사람 값을 글로 함께 보임) — 근거: 양식은 칸 아래 글, 표는 알림 목록과 title.
+
+## 1차 검토 뒤 다시 확인한 것 (두 사람으로 나눠 로그인해 누름)
+- [x] 업체 수정: 연달아 두 번 거절되고, 이어 다른 까닭(짧은 계좌번호)으로 거절돼도 내 값과 노란 표시가 남음. 「그 값으로」를 누르면 표시가 없어짐 — 근거: 02-222 유지, 표시 1곳 → 0곳 실측.
+- [x] 법인카드: 대분류·소분류를 한 덩어리로, 사용 카드(하나만 고르는 칸)는 고른 카드 이름으로 알림 — 근거: clash-card.png.
+- [x] 계산서: 두 줄을 한 덩어리로 견주고 다른 사람 값을 금액(발행일)로 적음 — 근거: clash-invoice.png.
+- [x] 세금 구분 표: 거절돼도 적던 표가 남고 겹친 표시가 보임 — 근거: clash-tax.png.
+- [x] 실행가·페이먼트 등록 표 「일괄 저장」: 겹친 칸(수량·비고) 바로 옆·아래에 다른 사람 값, 좁은 수량 칸 안에서 줄바꿈되어 다른 칸을 밀지 않음. 새 줄은 「조정」까지 남음. 지워진 항목은 이름을 적어 알림 — 근거: clash-lines-table.png.
+- [x] 분류 관리: 이름 칸이 폼 바깥에 있어도 겹친 표시가 붙음 — 근거: clash-category.png.
+- [x] 지급예정일(목록·지급요청서): 먼저 바꾼 날짜를 알리고, 내가 고른 날짜를 남김. 한 번 더 누르면 저장 — 근거: P.NO 1389 로 실제로 누름.
+- [x] 팝업: 새 페이먼트를 저장한 창에서, 목록의 같은 페이먼트를 누르면 창이 하나 더 열리지 않음 — 근거: 새로 열린 창 0개.
+- [x] 휴대폰 폭 360px: 실행가·페이먼트 등록, 설정, 법인카드 수정, 프로젝트 수정, 페이먼트, 결재 대기, 분류 관리에서 가로 밀림 없음 — 근거: 화면 너비 360/360 실측.
