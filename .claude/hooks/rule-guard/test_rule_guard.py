@@ -1,6 +1,8 @@
 """python3 .claude/hooks/rule-guard/test_rule_guard.py — 훅을 실제로 띄워 막힘·통과를 본다."""
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -180,6 +182,22 @@ class Guard(unittest.TestCase):
             self.assertEqual((done.returncode, done.stdout), (0, ""), stdin)
         self.state.write_text("폴더가 아님")
         self.assertIsNone(self.bash(f"codex exec {OK} 검토"))
+
+    def test_install_command_runs_only_in_cloud(self):
+        """README에 적은 연결 명령을 그대로 돌린다: 클라우드면 프로젝트 밖에서도 막고, PC에서는 쉰다."""
+        block = re.search(r"```json\n(.*?)```", Path(GUARD).with_name("README.md").read_text(encoding="utf-8"), re.S)
+        command = json.loads(block[1])["hooks"][0]["command"]
+        plugin = self.parent / "plugin"
+        (plugin / "hooks").mkdir(parents=True)
+        shutil.copy(GUARD, plugin / "hooks")
+        stdin = json.dumps({"tool_name": "Bash", "tool_input": {"command": "codex exec 작업"}, "cwd": str(self.repo)})
+        base = {k: v for k, v in self.env.items() if k not in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_PROJECTS_SESSION")}
+        for extra, blocks in (
+            ({"CLAUDE_CODE_REMOTE": "true"}, True), ({"CLAUDE_CODE_REMOTE": "true", "CLAUDE_CODE_PROJECTS_SESSION": "1"}, True),
+            ({}, False), ({"CLAUDE_CODE_REMOTE": "false"}, False), ({"CLAUDE_CODE_REMOTE": "true", "CLAUDE_PLUGIN_ROOT": "/없음"}, False),
+        ):
+            done = subprocess.run(["sh", "-c", command], input=stdin, capture_output=True, text=True, env={**base, "CLAUDE_PLUGIN_ROOT": str(plugin), **extra})
+            self.assertEqual((done.returncode, '"deny"' in done.stdout), (0, blocks), extra)
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@
 
 ## 설치
 
-클라우드 프로젝트 스레드는 저장소의 `.claude/settings.json` 훅을 읽지 않는다([공식 문서](https://code.claude.com/docs/en/settings#settings-in-cloud-sessions), 2026-12-28 직접 확인). 그래서 계정 플러그인 한 곳에만 건다. 새 스레드마다 저절로 적용되고, 그 플러그인을 켠 모든 프로젝트에 함께 적용된다. 이미 열린 스레드에는 적용되지 않을 수 있다.
+클라우드 프로젝트 스레드는 저장소의 `.claude/settings.json` 훅을 읽지 않는다([공식 문서](https://code.claude.com/docs/en/settings#settings-in-cloud-sessions), 2026-12-28 직접 확인). 그래서 계정 플러그인 한 곳에만 건다. 그 플러그인이 켜진 새 클라우드 작업이면 프로젝트 스레드든 claude.ai/code에서 바로 연 것이든 모두 적용된다(사용자 결정 2026-12-29). 클라우드는 `CLAUDE_CODE_REMOTE=true`로 가리므로 사용자 PC에서 도는 작업에서는 쉰다. 이미 열린 작업에는 적용되지 않을 수 있다. 질문 카드 검사는 카드 도구가 있는 프로젝트 스레드에서만 할 일이 있다.
 
 1. `rule_guard.py`를 플러그인의 `hooks/`에 넣는다.
 2. 플러그인의 `hooks/hooks.json` `PreToolUse`에 더한다.
@@ -27,7 +27,7 @@
 ```json
 {
   "matcher": "Bash|Agent|Task|mcp__hearthbot__request_decision|mcp__hearthbot__ask_decision",
-  "hooks": [{ "type": "command", "command": "[ \"$CLAUDE_CODE_PROJECTS_SESSION\" = 1 ] || exit 0; python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/rule_guard.py\" || true", "timeout": 10 }]
+  "hooks": [{ "type": "command", "command": "[ \"$CLAUDE_CODE_REMOTE\" = true ] || exit 0; python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/rule_guard.py\" || true", "timeout": 10 }]
 }
 ```
 
