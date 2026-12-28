@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useEffect, useState, useTransition } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useState, useTransition } from "react";
 import { ClashNote } from "./ClashNote";
 import { useKeepGroup } from "./keepGroup";
 import { useRouter } from "next/navigation";
@@ -30,6 +30,34 @@ export function LineCates({ cate1, cate2, children }: { cate1: C1[]; cate2: C2[]
   );
 }
 
+
+/**
+ * 표의 몸통. 「일괄 저장」이 가 있는 동안은 칸을 만지지 못하게 한다: 그때 적은 것은 보낸 저장에 들지 않았는데, 저장이 끝나면 저장된 줄로 정리되어 사라졌다(2차 검토 13).
+ * 가고 있는지는 폼의 data-busy(FormKeeper·ActionForm 이 달고 뗀다)를 본다.
+ */
+export function LineBody({ form, children }: { form: string; children: React.ReactNode }) {
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const f = document.getElementById(form);
+    if (!f) return;
+    const see = () => setBusy(f.dataset.busy === "1");
+    const o = new MutationObserver(see);
+    o.observe(f, { attributes: true, attributeFilter: ["data-busy"] });
+    see();
+    return () => o.disconnect();
+  }, [form]);
+  return <tbody inert={busy} aria-busy={busy || undefined}>{children}</tbody>;
+}
+
+const Hold = createContext<(on: boolean) => void>(() => {});
+/**
+ * 표에서 바로 고치는 줄. out: 지금 검색 조건에 맞지 않는 줄이다. 화면에서 숨기되, 적던 내용이나 안내가 있으면 보인다.
+ * 예전엔 서버가 조건에 맞는 줄만 그려, 고치던 줄의 업체명·분류를 다른 사람이 바꾸면 줄째로 없어지며 적던 내용이 말없이 사라졌다(2차 검토 5).
+ */
+export function LineRow({ out, className, children }: { out: boolean; className?: string; children: React.ReactNode }) {
+  const [held, hold] = useState(false);
+  return <Hold.Provider value={hold}><tr className={className} hidden={out && !held} data-keep-own="">{children}</tr></Hold.Provider>;
+}
 
 /**
  * 비고 칸과 「조정」 고르기 (조정 줄: 지급 없이 합계만 바로잡는 줄). 기존 줄 표(LineCells)와 새 줄(NewLineRows)이 함께 쓴다.
@@ -88,6 +116,8 @@ type Props = {
   adjust: boolean;
   /** 조정 줄로 바꿀 수 있는 줄인가 (페이먼트에 묶인 줄은 못 바꾼다) */
   canAdjust: boolean;
+  /** 검색 조건에 맞지 않는 줄 (LineRow) */
+  out: boolean;
   /** 줄 왼쪽 칸(선택 체크) 뒤, 분류 칸 앞에는 아무것도 없다. 저장 칸에 함께 놓을 단추(삭제) */
   children?: React.ReactNode;
 };
@@ -154,6 +184,10 @@ export function LineCells(props: Props) {
     if (!dirty) window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: props.form }));
   }, [dirty, props.form]);
 
+  const held = dirty || note !== null;
+  const hold = useContext(Hold);
+  useLayoutEffect(() => hold(held), [hold, held]);
+
   const set = (k: Exclude<keyof Vals, "c1">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
 
@@ -194,7 +228,7 @@ export function LineCells(props: Props) {
   const clashNote = (k: Key) => {
     if (!open.includes(k)) return null;
     const x = KEYS.find((y) => y.k === k)!;
-    return <ClashNote label={rowLabel(L, x.label)} other={x.show(base.vals, cateName)} onTake={() => setV((o) => takeOther(k, o, base.vals))} />;
+    return <ClashNote label={rowLabel(L, x.label)} other={x.show(base.vals, cateName)} onTake={() => { setV((o) => takeOther(k, o, base.vals)); setClash((c) => c.filter((y) => y !== k)); }} />;
   };
   const { expect, benefit } = previewAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.exe });
   const f = props.form;
@@ -204,11 +238,13 @@ export function LineCells(props: Props) {
   const keptGone = kept1 > 0 && !cates.c1.some((c) => c.cate_num === kept1);
   const name1 = etc1 ? v.t1 : cates.c1.find((c) => c.cate_num === v.c1)?.cate_title ?? props.cate1Name;
   const L = `${name1} ${v.t2}`.trim() || "이";
+  if (props.out && !held) return null; // 숨은 줄은 칸도 두지 않는다(보이지 않는 칸의 형식 오류가 저장을 막지 않게)
   return (
     <>
       <td className="pick">
         <input type="hidden" form={f} name="l_num" value={props.num} />
         <input type="hidden" form={f} name="l_ver" value={base.ver} />
+        <input type="hidden" form={f} name="l_dirty" value={dirty ? "Y" : ""} />
         <select
           className="cell in"
           form={f}
@@ -246,6 +282,7 @@ export function LineCells(props: Props) {
           {...mark("cate")}
         />
         {clashNote("cate")}
+        {props.out && <small className="muted">검색 조건에 맞지 않는 항목입니다. 적던 내용이 있어 함께 보입니다.</small>}
       </td>
       <td><AmountInput className="cell n in" form={f} name="l_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(L, "단가")} {...mark("price")} />{clashNote("price")}</td>
       <td className="few"><AmountInput className="cell n in" form={f} name="l_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(L, "수량")} {...mark("qty")} />{clashNote("qty")}</td>

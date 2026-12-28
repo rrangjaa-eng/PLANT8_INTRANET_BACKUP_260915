@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useKeepGroup } from "./keepGroup";
 import { CategoryPicker } from "./CategoryPicker";
 import { AmountFields } from "./AmountFields";
 import { NEW_LINE_MAX } from "@/lib/rules";
@@ -9,12 +10,27 @@ import { QuoteCols } from "./QuoteCols";
 type C1 = { cate_num: number; cate_title: string };
 type C2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string };
 
+/** 처음 보이는 줄 수 */
+const FIRST = 5;
+
 /** 견적 줄을 표로 여러 줄 한 번에 적는다 (옛 화면의 엑셀식 입력). 비워 둔 줄은 저장하지 않는다. */
 export function QuoteRows({ cate1, cate2 }: { cate1: C1[]; cate2: C2[] }) {
-  const [n, setN] = useState(5);
+  const [n, setN] = useState(FIRST);
+  const box = useRef<HTMLDivElement>(null);
+  // 줄 수도 되돌려 받는다: 저장이 거절되거나 로그인이 풀렸다 돌아오면 줄이 다시 5개라 6번째부터 적던 것이 들어갈 칸이 없었다(2차 검토 14).
+  // 줄이 생기면 칸 값은 FormKeeper 가 이어서 채운다
+  useKeepGroup({
+    key: "quote-rows",
+    form: () => box.current?.closest("form") ?? null,
+    get: () => (n > FIRST ? { orig: FIRST, mine: n } : null),
+    put: (_orig, mine) => {
+      setN((x) => Math.min(NEW_LINE_MAX, Math.max(x, Number(mine) || 0)));
+      return false;
+    },
+  });
   return (
     <>
-      <div className="tbl-wrap tbl-cyan entry-tbl">
+      <div className="tbl-wrap tbl-cyan entry-tbl" ref={box}>
         <table className="quote-tbl">
           <QuoteCols entry />
           <thead>

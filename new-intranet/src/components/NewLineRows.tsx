@@ -3,6 +3,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, useTransition
 import { fmtAmount } from "@/lib/money";
 import { useRouter } from "next/navigation";
 import { FORM_SAVED, useKeepGroup } from "./keepGroup";
+import { listen } from "./formDom";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
@@ -22,6 +23,14 @@ export function AddRowButton({ children = "항목 추가" }: { children?: React.
 }
 
 const BLANK: Vals = { c1: 0, t1: "", t2: "", price: "", qty: "1", days: "1", exe: "", company: "", remark: "", adj: false };
+/**
+ * 두 번 등록 막기: 새 줄마다 한 번용 표(once)를 하나 갖고, 줄의 「등록」과 「일괄 저장」이 같은 표를 보낸다(서버 action.claimRow 가 한 번만 받는다).
+ * sent: 이 줄을 마지막으로 보낸 값과 그때의 표. 값이 그대로면 응답이 끊겨 다시 보내도 같은 표를 쓰고, 고쳤으면 새 표를 쓴다(같은 표면 고친 값이 「이미 등록」으로 버려진다).
+ * 저장이 거절되거나 로그인이 풀렸다 돌아와도 표를 함께 되돌려 받는다.
+ */
+type Kept = { v: Vals; once: string; sent: { key: string; tok: string } | null };
+const tokenOf = (k: Kept) => (k.sent && k.sent.key === JSON.stringify(k.v) ? k.sent.tok : k.once);
+const markSent = (k: Kept): Kept => ({ ...k, once: uuid(), sent: { key: JSON.stringify(k.v), tok: tokenOf(k) } });
 const touchedOf = (v: Vals) => !!(v.c1 || v.t1.trim() || v.t2.trim() || v.price.trim() || v.exe.trim() || v.company.trim() || v.remark.trim());
 
 /**
@@ -32,9 +41,11 @@ const touchedOf = (v: Vals) => !!(v.c1 || v.t1.trim() || v.t2.trim() || v.price.
 /** adjustOnly: 관리팀·대표 승인으로 잠긴 프로젝트에 관리팀이 더하는 줄. 조정 줄만 더할 수 있어 「조정」이 켜진 채 고정된다 */
 export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; pro: number; adjustOnly?: boolean }) {
   // init: 되돌려 받은 줄의 처음 값(없으면 빈 줄)
-  const [rows, setRows] = useState<{ id: number; init?: Vals }[]>([]);
-  /** 줄마다 지금 적힌 값 (NewRow 가 적는다) */
-  const typed = useRef(new Map<number, Vals>());
+  const [rows, setRows] = useState<{ id: number; init?: Kept }[]>([]);
+  /** 줄마다 지금 적힌 값과 표 (NewRow 가 적는다) */
+  const typed = useRef(new Map<number, Kept>());
+  /** 「일괄 저장」으로 보낸 줄들 */
+  const gone = useRef(new Set<number>());
   // 30줄이 찬 뒤 「줄 추가」를 누른 횟수: 0 이면 안내가 없다. 다시 누르면 숫자가 바뀌어 안내 시간이 새로 시작된다
   const [full, setFull] = useState(0);
   const count = useRef(0);
@@ -54,24 +65,28 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
     return () => window.removeEventListener(ADD, add);
   }, []);
 
-  // 「일괄 저장」이 끝나면 새 줄을 비운다. 다른 단추(줄 삭제 등)의 완료 안내에는 비우지 않는다
+  // 「일괄 저장」이 끝나면 그때 보낸 새 줄만 뺀다(보낸 뒤 더한 줄은 저장되지 않았다). 다른 단추(줄 삭제 등)의 완료 안내에는 빼지 않는다
   useEffect(() => {
-    const done = (e: Event) => (e as CustomEvent<HTMLFormElement>).detail.getAttribute("id") === form && setRows([]);
-    window.addEventListener(FORM_SAVED, done);
-    return () => window.removeEventListener(FORM_SAVED, done);
+    const sending = (e: Event) => {
+      if ((e.target as Element).getAttribute("id") === form) gone.current = new Set(typed.current.keys());
+    };
+    const done = (e: Event) => {
+      if ((e as CustomEvent<HTMLFormElement>).detail.getAttribute("id") === form) setRows((r) => r.filter((x) => !gone.current.has(x.id)));
+    };
+    return listen([[window, "submit", sending, true], [window, FORM_SAVED, done]]);
   }, [form]);
 
   // 저장이 거절되거나 로그인이 풀렸다 돌아오면 적던 새 줄을 통째로 다시 만든다(줄 수·「조정」까지)
   useKeepGroup({
     key: "new-lines",
     form: () => document.getElementById(form) as HTMLFormElement | null,
-    get: () => (rows.length ? { orig: [], mine: rows.map((r) => typed.current.get(r.id) ?? BLANK) } : null),
+    get: () => (rows.length ? { orig: [], mine: rows.flatMap((r) => typed.current.get(r.id) ?? []) } : null),
     put: (_orig, mine) => {
       const base = next.current;
-      const list = (mine as Vals[]).slice(0, MAX);
+      const list = (mine as Kept[]).slice(0, MAX);
       next.current += list.length;
       setRows(list.map((init, k) => ({ id: base + k, init })));
-      return list.some(touchedOf);
+      return list.some((x) => touchedOf(x.v));
     },
   });
 
@@ -111,16 +126,17 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
   );
 }
 
-function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, children }: { row: string; init?: Vals; onVals: (v: Vals | null) => void; form: string; pro: number; adjustOnly: boolean; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void; children?: React.ReactNode }) {
+function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, children }: { row: string; init?: Kept; onVals: (v: Kept | null) => void; form: string; pro: number; adjustOnly: boolean; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void; children?: React.ReactNode }) {
   const router = useRouter();
   const cates = useContext(Cates);
-  const [v, setV] = useState<Vals>(init ?? BLANK);
+  const [kept, setKept] = useState<Kept>(() => init ?? { v: BLANK, once: uuid(), sent: null });
+  const { v } = kept;
+  const setV = (fn: (o: Vals) => Vals) => setKept((k) => ({ ...k, v: fn(k.v) }));
   const tell = useRef(onVals);
-  useLayoutEffect(() => { tell.current(v); }, [v]);
+  useLayoutEffect(() => { tell.current(kept); }, [kept]);
+  // 「일괄 저장」으로 보낼 때도 보낸 값과 표를 적어 둔다
+  useEffect(() => listen([[window, "submit", (e: Event) => (e.target as Element).getAttribute("id") === f && setKept(markSent), true]]), [f]);
   useLayoutEffect(() => () => tell.current(null), []);
-  const [once, setOnce] = useState(uuid);
-  /** 이 표(once)로 마지막에 보낸 값. 응답이 끊긴 뒤 값을 고쳐 다시 보내면 새 표를 쓴다(같은 표면 고친 값이 「이미 등록」으로 버려진다) */
-  const [sent, setSent] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const touched = touchedOf(v);
@@ -130,10 +146,8 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, ch
 
   const save = () => {
     if (busy) return;
-    const key = JSON.stringify(v);
-    const tok = sent !== null && sent !== key ? uuid() : once;
-    if (tok !== once) setOnce(tok);
-    setSent(key);
+    const tok = tokenOf(kept);
+    setKept(markSent);
     start(async () => {
       let r;
       try {
@@ -155,9 +169,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, ch
         onGone(); // 등록된 항목은 화면을 다시 불러오면 위 줄들 사이에 나타난다. 다른 항목에 적던 내용은 남는다
         router.refresh();
       } else {
-        setNote(r.msg);
-        setOnce(uuid());
-        setSent(null);
+        setNote(r.msg); // 저장이 되돌려지면 표도 되돌아가 같은 표로 다시 등록할 수 있다
       }
     });
   };
@@ -166,7 +178,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, ch
   const etc1 = v.c1 === ETC1;
   return (
     <tr ref={trRef} className="new-row" data-keep-own="">
-      <td className="c" />
+      <td className="c"><input type="hidden" form={f} name="n_once" value={tokenOf(kept)} /></td>
       <td className="pick">
         <select className="cell in" form={f} name="n_cate1" value={v.c1} aria-label={rowLabel(row, "대분류")} onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), t1: "", t2: "" }))}>
           <option value={0}>대분류 선택</option>
