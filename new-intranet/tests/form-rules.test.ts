@@ -103,7 +103,9 @@ const ONCE_EXCEPT: Record<string, string> = {
 describe("폼 없이 부르는 저장", () => {
   it("줄 저장을 바로 부르는 부품은 적던 것을 스스로 지킨다(되채우기 덩어리·로그인 화면으로 옮김·새 버전)", () => {
     const direct = files.filter((f) => /await \w+\((?:[^()]|\([^()]*\))*\)/.test(tsx.get(f)!) && /^"use client"/.test(tsx.get(f)!) && /from "@\/app\/.*[aA]ctions"/.test(tsx.get(f)!));
-    expect(direct).toEqual(expect.arrayContaining(["src/components/LineCells.tsx", "src/components/NewLineRows.tsx"]));
+    // 견적 항목의 수정·등록은 useRowAct 로 보낸다: 옮겨 감과 새 버전은 거기서, 적던 것은 줄이 되채우기 덩어리로 지킨다
+    for (const f of ["src/components/LineCells.tsx", "src/components/NewLineRows.tsx"]) for (const w of ["useRowAct(", "useKeepGroup("]) expect(src(f), f).toContain(w);
+    for (const w of ["movedAway(", "reloadIfOld("]) expect(src("src/components/RowToasts.tsx")).toContain(w);
     same(direct.filter((f) => !["movedAway(", "reloadIfOld(", "useKeepGroup("].every((w) => tsx.get(f)!.includes(w))), {});
   });
 });
@@ -111,7 +113,10 @@ describe("폼 없이 부르는 저장", () => {
 describe("함께 정하는 칸", () => {
   it("한쪽만 다른 사람 값으로 바뀌면 아무도 정하지 않은 것이 되는 칸은 같은 묶음(data-together)이다", () => {
     const set = (f: string, n: string) => tags("(?:input|select)").concat(tags("DateInput")).find((t) => t.file.endsWith(f) && attr(t, "name") === n)?.open.match(/data-together="(\w+)"/)?.[1];
-    for (const n of ["start_date", "end_date"]) expect(set("projects/ProjectForm.tsx", n), n).toBe("event");
+    // 행사 시작일·종료일은 한 값(val)으로 들고 있어 함께 채우고 함께 겹친다
+    const pairs = src("src/components/ProjectPairs.tsx");
+    for (const k of ["start", "end"]) expect(pairs, k).toMatch(new RegExp(`name="${k}_date" value=\\{val\\.${k}\\}`));
+    expect(src("src/app/(app)/projects/ProjectForm.tsx")).toContain("<EventDates ");
     for (const n of ["yearFrom", "yearTo"]) expect(set("settings/page.tsx", n), n).toBe("years");
     for (const n of ["smtpHost", "smtpPort", "smtpUser"]) expect(set("settings/page.tsx", n), n).toBe("smtp");
     expect(src("src/components/FormKeeper.tsx")).toMatch(/togetherClash\(form, /);
@@ -141,8 +146,10 @@ describe("안내", () => {
     expect(src("src/components/FormKeeper.tsx")).toMatch(/\bunfold\(form\)/);
   });
   it("새 항목이 여럿이면 어느 항목의 안내인지 적는다", () => {
-    expect(src("src/components/LineCells.tsx")).toContain("${note.row} 항목: ");
-    expect(src("src/components/NewLineRows.tsx")).toContain("{ ok, msg, row }");
+    const s = src("src/components/NewLineRows.tsx");
+    expect(s).toContain("const who = `${row} 항목: `");
+    expect(s).toContain("msg: who + r.msg");
+    expect(s).toContain("renameToast(named.current, who)");
   });
   it("고른 팀이 그사이 없어졌으면 「골라 주세요」가 아니라 없어졌다고 알린다", () => {
     for (const f of ["projects", "cards", "members"]) expect(src(`src/app/(app)/${f}/actions.ts`), f).toContain("TEAM_GONE");

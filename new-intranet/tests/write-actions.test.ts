@@ -18,6 +18,8 @@ type Kind = "make" | "edit" | "make+edit" | "delete" | "toggle" | "approve" | "o
 const ACTIONS: Record<string, Kind> = {
   "projects/lineActions addQuoteLines": "make", "projects/lineActions addLineRow": "make", "projects/lineActions saveLinesBulk": "make+edit",
   "projects/lineActions saveLineRow": "edit", "projects/lineActions fixCompany": "edit", "projects/lineActions removeLine": "delete",
+  "projects/lineActions copyLine": "make",
+  "projects/lineActions moveLine": "other", // 고치는 값이 없다. 화면이 본 옆 항목(beside)이 그대로 있을 때만 옮긴다
   "projects/actions saveProject": "make+edit", "projects/actions projectApprove": "approve", "projects/actions removeProject": "delete", "projects/actions copyProjectAction": "make",
   "projects/carryActions carryDecide": "edit",
   "payments/actions savePaymentAction": "make+edit", "payments/actions decidePayment": "approve", "payments/actions removePayment": "delete", "payments/actions savePayDue": "edit",
@@ -25,7 +27,7 @@ const ACTIONS: Record<string, Kind> = {
   "cards/actions saveCardUse": "make+edit", "cards/actions removeCardUse": "delete",
   "cards/master/actions saveCard": "make+edit", "cards/master/actions removeCard": "delete", "cards/master/actions toggleCard": "toggle",
   "partners/actions savePartner": "make+edit", "partners/actions removePartner": "delete",
-  "clients/actions saveClient": "make+edit", "clients/actions removeClient": "delete",
+  "clients/actions saveClient": "make+edit", "clients/actions registerClient": "make", "clients/actions removeClient": "delete",
   "ledger/actions addLedger": "make", "ledger/actions saveLedgerAll": "edit", "ledger/actions removeLedger": "delete",
   "reserve/actions saveBill": "make", "reserve/actions editBill": "edit", "reserve/actions removeBill": "delete", "reserve/actions saveReserve": "make+edit",
   "reserve/actions removeReserve": "delete", "reserve/actions saveUse": "make", "reserve/actions toggleUse": "toggle", "reserve/actions removeUse": "delete",
@@ -47,7 +49,7 @@ const LATE_TOKEN: Record<string, string> = {
 };
 const NO_VER: Record<string, string> = {
   "payments/actions removePayment": "PR 93",
-  "cards/actions removeCardUse": "PR 92", "cards/master/actions removeCard": "PR 92", "partners/actions removePartner": "PR 92", "clients/actions removeClient": "PR 92",
+  "cards/master/actions removeCard": "PR 92", "partners/actions removePartner": "PR 92", "clients/actions removeClient": "PR 92",
   "settings/categories/actions removeCate1": "PR 92", "settings/categories/actions removeCate2": "PR 92",
 };
 const NOT_SAVED_MSG: Record<string, string> = {
@@ -116,6 +118,8 @@ describe("쓰기 동작 전수 검사", () => {
     const bad = of("delete").filter((k) => !(k in NO_VER)).filter((k) => {
       const b = bodyOf(k);
       if (/STALE_DELETE/.test(b)) return false;
+      // 견적 항목은 잠그는 곳(lineLock)이 지울 때의 지문을 견준다
+      if (/lockLineForEdit\(.*forDelete: true, seen: /.test(b)) return !/opts\.forDelete \? STALE_DELETE/.test(read("lib/repo/lineLock.ts"));
       const fn = /\b(delete[A-Z]\w*)\(/.exec(b)?.[1];
       const at = fn ? repo.search(new RegExp(`export (?:async function|const) ${fn}\\b`)) : -1;
       return at < 0 || !/STALE_DELETE/.test(repo.slice(at, repo.indexOf("\n}\n", at)));

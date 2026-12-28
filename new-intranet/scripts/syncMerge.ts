@@ -345,6 +345,21 @@ function pairing(plan: PlanRow[], names: MergeNames) {
 type Key = (string | number)[];
 /** 줄(별칭 a)이 이 번호들 가운데 하나인가 */
 const pkIn = (p: PlanRow, a: string, pks: Key[]) => ({ sql: `(${p.pk.map((k) => `${a}.${q(k)}`).join(", ")}) IN (${pks.map(() => `(${p.pk.map(() => "?").join(", ")})`).join(", ")})`, params: pks.flat() });
+/**
+ * 이 번호들의 새 DB 줄(별칭 l)만 기본 키로 하나씩 찾아 잠그거나 지운다. run 에는 「번호 표 → 새 DB 표」로 이은 FROM 절을 준다.
+ * 번호를 IN 목록으로 주면 MySQL이 표를 처음부터 훑기도 한다(번호가 표의 큰 몫이면. FORCE INDEX 로도 기본 키를 끝까지 훑는다). 그러면 상관없는 줄을 고치는 직원 저장까지 기다린다.
+ * 임시 표는 새 DB 표의 기본 키 칸을 그대로 본떠(글자 비교 방식까지) 번호 순으로 읽힌다.
+ */
+async function byKeys<T>(c: PoolConnection, table: string, pk: string[], keys: Key[], run: (from: string) => Promise<T>): Promise<T> {
+  const cols = pk.map(q).join(", ");
+  await c.query("DROP TEMPORARY TABLE IF EXISTS tmp_sync_key");
+  await c.query(`CREATE TEMPORARY TABLE tmp_sync_key (PRIMARY KEY (${cols})) SELECT ${cols} FROM ${table} WHERE 0`);
+  for (let i = 0; i < keys.length; i += 1000)
+    await c.query(`INSERT IGNORE INTO tmp_sync_key (${cols}) VALUES ?`, [keys.slice(i, i + 1000)]);
+  const out = await run(`tmp_sync_key k STRAIGHT_JOIN ${table} l FORCE INDEX (PRIMARY) ON ${pk.map((x) => `l.${q(x)} = k.${q(x)}`).join(" AND ")}`);
+  await c.query("DROP TEMPORARY TABLE tmp_sync_key");
+  return out;
+}
 const chunks = (pks: Key[]) => Array.from({ length: Math.ceil(pks.length / 200) }, (_, i) => pks.slice(i * 200, i * 200 + 200));
 /**
  * 출처(구버전 cafe24 자료인가)를 가르는 기록(app_cafe24_row)이 갖춰졌는가. 이것이 false 면 출처를 보는 일
@@ -457,7 +472,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
  *    기다리는 동안 직원이 묶은 항목을 바꿨을 수 있어, 잠근 뒤 덩어리를 다시 읽어 늘어난 것이 없을 때까지 되풀이한다.
  *  - 예전 인트라넷에서 지운 프로젝트는 새 DB에 남은 견적 줄도 모두 잠근다. 페이먼트 저장은 줄을 잠그고 올리므로, 줄을 잠근 뒤에 봐야
  *    방금 올린 페이먼트를 보고 프로젝트와 줄을 남긴다.
- *  - 바꾸고 지우는 문장도 정해 둔 번호로만 새 DB 줄을 찾는다: 조건으로 훑으면 상관없는 줄까지 잠그며 기다린다.
+ *  - 바꾸고 지우는 문장도 정해 둔 번호로만 새 DB 줄을 찾는다(byKeys): 조건으로 훑으면 상관없는 줄까지 잠그며 기다린다.
  *  - 순서는 직원 저장과 같다: 프로젝트 → 견적 줄 → 페이먼트 → 법인카드 사용 → 나머지, 같은 표 안에서는 번호 순.
  * 돌려주는 값: 표마다 잠근 줄의 번호와 실제로 잠긴 줄 수.
  */
@@ -524,14 +539,7 @@ async function lockCandidates(c: PoolConnection, names: MergeNames, plan: PlanRo
     for (const p of order) {
       const have = done.get(p.table)!;
       const left = want.get(p.table)!.filter((k) => !have.has(k.join("\u0000")));
-      const pk = p.pk.map(q).join(", ");
-      left.sort((a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; return 0; });
-      for (let i = 0; i < left.length; i += 1000) {
-        const part = left.slice(i, i + 1000);
-        const one = `(${p.pk.map(() => "?").join(", ")})`;
-        // 기본 키로만 찾게 한다: 표를 훑으면 후보가 아닌 줄의 직원 잠금까지 기다린다
-        rows += (await rowsOf(c, `SELECT 1 FROM ${t(names.live, p.table)} FORCE INDEX (PRIMARY) WHERE (${pk}) IN (${part.map(() => one).join(", ")}) ORDER BY ${pk} FOR UPDATE`, part.flat())).length;
-      }
+      if (left.length) rows += await byKeys(c, t(names.live, p.table), p.pk, left, async (from) => (await rowsOf(c, `SELECT 1 FROM ${from} FOR UPDATE OF l`)).length);
       for (const k of left) have.add(k.join("\u0000"));
       if (left.length && (p.table === LN || p.table === PY)) more = true;
     }
@@ -588,7 +596,7 @@ async function applyMerge(c: PoolConnection, names: MergeNames, opts: MergeOpts,
           for (const part of chunks(await pick(`${N} x JOIN ${L} l ON ${on("l", "x")}`, clash))) {
             const w = pkIn(p, "x", part);
             await c.query(`UPDATE ${N} x STRAIGHT_JOIN ${L} l ON ${on("l", "x")} SET ${cmp.map((k) => `l.${q(k)} = x.${q(k)}`).join(", ")} WHERE ${w.sql}`, w.params);
-            if (ordered) await c.query(`DELETE FROM ${t(live, "app_line_order")} WHERE num IN (?)`, [part.flat()]);
+            if (ordered) await byKeys(c, t(live, "app_line_order"), ["num"], part, (from) => c.query(`DELETE l FROM ${from}`));
           }
           res.conflicts += n;
           res.updated += n;
@@ -648,13 +656,13 @@ async function applyMerge(c: PoolConnection, names: MergeNames, opts: MergeOpts,
           `${B} x JOIN ${L} l ON ${on("l", "x")}`,
           `${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND NOT (${children}) AND NOT (${paired})`,
         );
+        // 지울 프로젝트에 남은 견적 줄(승인요청 전)은 화면 삭제처럼 함께 지운다(rules.projectDeleteBlock)
         let dropped = 0;
-        for (const part of chunks(dropping)) {
-          // 지울 프로젝트에 남은 견적 줄(승인요청 전)은 화면 삭제처럼 함께 지운다(rules.projectDeleteBlock)
-          if (kids.line) dropped += await affected(c, `DELETE FROM ${kids.line} WHERE pro_num IN (?)`, [part.flat()]);
-          const w = pkIn(p, "l", part);
-          res.deleted += await affected(c, `DELETE l FROM ${L} l WHERE ${w.sql}`, w.params);
+        if (kids.line && dropping.length) {
+          const nums = await rowsOf<{ num: number }>(c, `SELECT num FROM ${kids.line} WHERE pro_num IN (?)`, [dropping.flat()]);
+          dropped = await byKeys(c, kids.line, ["num"], nums.map((x) => [x.num]), (from) => affected(c, `DELETE l FROM ${from}`));
         }
+        if (dropping.length) res.deleted += await byKeys(c, L, p.pk, dropping, (from) => affected(c, `DELETE l FROM ${from}`));
         if (dropped) log(`fone_project: 예전 인트라넷에서 지운 프로젝트의 견적 항목 ${dropped}건을 함께 지움(승인요청 전)`);
         // AWS에서 고쳐진 줄: 칸 단위로 (묶음에 든 칸은 묶음 단위로)
         if (cmp.length) {

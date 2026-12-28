@@ -23,9 +23,9 @@ describe("지워진 자료의 화면으로 되돌리지 않는다", () => {
 });
 
 it("줄 안내는 대화창에 가려 있는 동안 사라지지 않는다", () => {
-  const s = src("src/components/LineCells.tsx");
+  const s = src("src/components/RowToasts.tsx");
   expect(s).toContain('document.querySelector("dialog[open]")');
-  expect(s).toContain('addEventListener("close", start, true)');
+  expect(s).toContain('addEventListener("close", wait, true)');
 });
 
 it("새 버전 때문에 화면을 새로 열면 저장되지 않았다고 알린다", () => {

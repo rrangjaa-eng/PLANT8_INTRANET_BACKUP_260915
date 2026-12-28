@@ -29,9 +29,10 @@ export async function registerClient(fd: FormData): Promise<ClientReply> {
   let name = "", code = "";
   const r = await reply([...fd.values()], async () => {
     const me = await requireUser();
+    const first = await firstTime(fd);
     name = text(fd, "partner_name", 45, "클라이언트명");
     code = text(fd, "partner_id", 45, "코드");
-    if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
+    if (!first) return { ok: true, msg: "이미 등록되었습니다." };
     needClient(0, name, code);
     await addClient(me, name, code);
     return { ok: true, msg: "등록했습니다." };
