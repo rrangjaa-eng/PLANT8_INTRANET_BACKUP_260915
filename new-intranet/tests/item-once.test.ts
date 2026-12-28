@@ -262,7 +262,7 @@ describe("다른 사람이 그사이 고친 항목", () => {
       return went(removeLine, fd);
     };
     const { ver } = await send(l, "삭제", { company: "남이 고침" });
-    expect((await del(l.ver)).error).toMatch(/다른 사람이 이 항목을 고쳐/);
+    expect((await del(l.ver)).error).toMatch(/다른 사람이 이 내용을 고쳐 삭제하지 않았습니다/);
     expect((await del()).error).toBeTruthy();
     expect(await getLine(l.num)).toBeTruthy();
     expect((await del(ver)).msg).toMatch(/삭제했습니다/);

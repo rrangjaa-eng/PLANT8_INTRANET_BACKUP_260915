@@ -41,6 +41,9 @@ export default async function LinesPage(props: {
   const p = await projectFor(me, idOf(id));
   const f = { cate1: q.cate1, cate2: q.cate2, company: q.company };
   const sort = parseSort(q, LINE_SORT);
+  // 법인카드 삭제 단추에 싣는 지문은 표에 보일 항목보다 먼저 읽는다: 그사이 카드 사용이 고쳐지면 화면은 새 값·지문은 옛 것이라 삭제가 막힌다.
+  // 나중에 읽으면 화면에는 옛 금액이 보이는데 지문은 새 금액이라, 보지 못한 수정까지 지워진다
+  const cardVers = await cardVersForProject(p.pro_num);
   const [lines, used, payments, { c1, c2 }, partners] = await Promise.all([
     listLines(p.pro_num, f, sort),
     usedCategories(p.pro_num),
@@ -54,7 +57,6 @@ export default async function LinesPage(props: {
   const payFor = (l: { num: number }) => payOf.get(l.num) ?? null;
   const canOpenPay = await visiblePaymentNums(me, payments);
   // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
-  const cardVers = await cardVersForProject(p.pro_num);
   const cardDel = isMgmt(me) && !projectLocked(p);
   const locked = projectLocked(p);
   // 잠긴 프로젝트에도 관리팀은 조정 줄을 더할 수 있다. 「줄 추가」로 나오는 새 줄은 「조정」이 켜진 채 고정된다

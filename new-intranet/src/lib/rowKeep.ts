@@ -21,8 +21,9 @@ export type { Vals };
 /**
  * name: 저장된 대분류·소분류 이름(표에 자리가 없을 때 어느 항목인지 알린다). open: 다른 사람과 겹쳐 아직 정하지 않은 칸.
  * told: 저장이 거절되어 돌아온 것이다(새 지문을 써야 한 번 더 눌러 저장된다). own: 승인 뒤 업체명만 고치는 칸이라 「일괄 저장」에 들지 않는다
+ * cate: 분류를 바꿨으면 바꾼 대분류·소분류 이름(번호만으로는 표에 자리가 없을 때 무엇으로 바꿨는지 알릴 수 없다)
  */
-export type KeptLine = { num: number; ver: string; name: string; base: Vals; vals: Vals; open?: Clash; told?: boolean; own?: boolean };
+export type KeptLine = { num: number; ver: string; name: string; base: Vals; vals: Vals; open?: Clash; told?: boolean; own?: boolean; cate?: string };
 /**
  * once: 이 항목의 한 번용 표. 「등록」과 「일괄 저장」이 같은 표를 보낸다. name: 고른 대분류 이름
  * adj: 적던 때 조정 항목이었나(고른 것·마이너스 실행가·조정만 더하는 화면 모두). adjustOnly: 조정 항목만 더할 수 있는 화면(승인으로 잠긴 프로젝트)에서 적었나
@@ -80,6 +81,9 @@ let atTable = false;
 let tablePath = "";
 let tableNo = 0;
 let lock: object | null = null;
+/** 앞서 보낸 저장이 어떻게 됐는지 모르는 동안의 잠금: 표가 열릴 때 잡고(arrive) 모두 알아 되살린 뒤 놓는다(askPending).
+ * 그 전에 표를 고치거나 보내면, 이번에 보내지 않은 되살린 항목까지 이번 저장의 완료 처리로 비워진다 */
+const CHECKING = {};
 const lockWatchers = new Set<() => void>();
 const setLock = (to: object | null) => {
   if (lock === to) return;
@@ -87,6 +91,8 @@ const setLock = (to: object | null) => {
   lockWatchers.forEach((f) => f());
 };
 export const tableLocked = () => lock !== null;
+/** 앞서 보낸 저장을 확인하느라 잠겼나(방금 보낸 저장을 기다리는 것과 안내가 다르다) */
+export const tableChecking = () => lock === CHECKING;
 export function watchLock(f: () => void): () => void {
   lockWatchers.add(f);
   return () => void lockWatchers.delete(f);
@@ -365,6 +371,7 @@ export function sentGone() {
 /** 이 저장에 든 항목인가 */
 const inLine = (s: Sent, l: KeptLine) => s.token !== undefined && (s.one ? "num" in s.one && s.one.num === l.num : !l.own);
 const inNews = (s: Sent, k: KeptNew) => s.token !== undefined && (!s.one || ("once" in s.one && s.one.once === k.once));
+const sentCount = (s: Sent) => s.lines.filter((l) => inLine(s, l)).length + s.news.filter((k) => inNews(s, k)).length;
 /**
  * 보낸 것이 어떻게 됐는지 알았다. 저장된 항목만 버리고, 함께 적던 나머지는 모두 되살릴 것으로 둔다.
  * 표가 아닌 폼을 보냈으면(token 없음) 그 일이 됐든 안 됐든 표에 적던 것은 저장되지 않았다. 그 폼으로 지운 항목에 적던 것만 버린다
@@ -389,7 +396,6 @@ export function arrive(flash: "msg" | "error" | null) {
   atTable = true;
   refreshing = false;
   tablePath = location.pathname;
-  setLock(null);
   const rec = here();
   const s = live?.path === location.pathname ? rec?.sent.find((x) => x.id === live!.id) : undefined;
   live = null;
@@ -398,6 +404,7 @@ export function arrive(flash: "msg" | "error" | null) {
     if (s.token === undefined) settle(rec, s, "not");
     else if (flash === "msg") settle(rec, s, "saved");
   }
+  setLock(rec?.sent.length ? CHECKING : null);
   took();
 }
 
@@ -450,19 +457,24 @@ export async function askPending(): Promise<{ ids: Set<string>; saved: number; b
   const out = { ids: new Set<string>(), saved: 0, back: 0 };
   await Promise.all([...(here()?.sent ?? [])].map(async (s) => {
     if (s.id === live?.id) return;
-    const how = await outcomeOf(s);
+    // 그 저장에 든 항목이 없으면(승인 뒤 업체명만 적던 채로 「일괄 저장」) 결과와 상관없이 모두 되살린다. 묻다가 답을 못 받으면 알릴 것도 없이 표만 잠긴다
+    const n = sentCount(s);
+    const how = n ? await outcomeOf(s) : "not";
     // 묻는 사이 로그아웃했거나 다른 사람이 로그인했거나 다른 곳에서 정했으면 없다
     const rec = load()[path];
     if (!how || !rec?.sent.includes(s)) return;
-    const n = s.lines.filter((l) => inLine(s, l)).length + s.news.filter((k) => inNews(s, k)).length;
     if (how === "saved") (out.ids.add(s.id), (out.saved += n));
     else if (how === "not" && !s.flash) out.back += n;
     settle(rec, s, how);
   }));
   took();
+  // 모두 알았고 되살리기도 끝났다(took 이 알려 항목마다 채웠다). 하나라도 모르면 잠근 채 두고 다시 묻는다
+  if (lock === CHECKING && !here()?.sent.length) setLock(null);
   return out;
 }
 
+/** 표에 떠 있지만 이 화면에서 같은 뜻으로 저장할 수 없게 된 항목(예: 페이먼트에 묶여 「조정」을 바꿀 수 없음): 적던 것을 표에서 빼고 아래에서 알린다. 되살릴 때(takeLine 의 ok)와 같은 처리다 */
+export const keepLine = (form: string, line: KeptLine) => stash([{ form, line }]);
 /** 이 항목에 적던 내용(있으면 꺼내 간다). ok: 지금 화면에서도 같은 뜻으로 채울 수 있나. 아니면 남겨 알린다 */
 export function takeLine(num: number, ok: (k: KeptLine) => boolean = () => true): KeptLine | null {
   const rec = here();
@@ -490,7 +502,7 @@ export const leftRows = (): Now => ({ lines: [...(here()?.lines ?? [])], news: [
 export const busyLine = (num: number) => rowsNow().some((r) => r.line?.num === num);
 /** 보냈는데 저장됐는지 아직 모르는 항목 수(방금 보내 답을 기다리는 것은 뺀다) */
 export const pendingCount = () =>
-  (here()?.sent ?? []).filter((s) => s.id !== live?.id || retry).reduce((n, s) => n + s.lines.filter((l) => inLine(s, l)).length + s.news.filter((k) => inNews(s, k)).length, 0);
+  (here()?.sent ?? []).filter((s) => s.id !== live?.id || retry).reduce((n, s) => n + sentCount(s), 0);
 /** 확인하지 못한 것을 다시 묻는다: 그 자리에서 보낸 항목 */
 export const askAgain = () => retry?.();
 export function watchLeft(f: () => void): () => void {

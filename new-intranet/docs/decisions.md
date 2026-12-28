@@ -464,3 +464,5 @@
 | 2026-12-29 | 동시-09 | 전환 때 남길 두 번 눌림 방지 표는 저장과 함께 적은 표시(kept)로 정한다. 저장 뒤에 따로 적는 화면 주소로 짐작하지 않는다 | sql/082_submit_token_kept.sql, src/lib/once.ts |
 | 2026-12-29 | 동시-09 | 한 달 뒤 정리는 올리기를 먼저 막고 받던 것이 끝나기를 기다린 뒤 마지막 자료를 본다. 본 뒤 더 들어온 것이 있으면 지우지 않는다. 멈추면 올리기를 다시 연다 | deploy/stop-sync.sh, scripts/sync-job.ts |
 | 2026-12-29 | 동시-10 | 074 부터의 sql 파일은 도중에 끊겼다 처음부터 다시 돌아도 되게 쓴다 | tests/schema-rerun.test.ts, sql/081_old_input_sig.sql |
+| 2026-12-29 | 동시-08 | 삭제 지문에는 함께 지워지는 것의 내용이 모두 든다: 프로젝트는 견적 항목·이월·원장(건수가 아니라 내용), 보유 카드·대분류·소분류는 사용 중지, 페이먼트는 지급예정일. 지문은 화면 값과 같은 조회나 그보다 먼저 읽는다. 이월·사용 중지 저장도 삭제와 같은 행을 잠근다. 삭제 함수에 지우는 표를 더하면 시험이 지문 칸을 묻는다 | src/lib/repo/projects.ts, src/lib/repo/masters.ts, src/lib/repo/carry.ts, tests/stale-delete.test.ts |
+| 2026-12-29 | 동시-08 | 페이먼트 표를 열었을 때 앞서 보낸 저장의 결과를 모르면, 확인해 되살릴 때까지 표를 잠근다. 답을 못 받으면 잠근 채 「다시 확인」을 보인다. 고치는 사이 페이먼트에 묶여 「조정」을 저장할 수 없게 된 줄은 표에서 빼고 표 아래에서 알린다 | src/lib/rowKeep.ts, src/components/TableLock.tsx, src/components/LineCells.tsx |

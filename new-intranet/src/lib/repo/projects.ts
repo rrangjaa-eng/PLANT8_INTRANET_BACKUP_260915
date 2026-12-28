@@ -17,7 +17,7 @@ import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
 import { sameVer, verJoin, verOf } from "../ver";
 import { lockFresh } from "../fresh";
-import { LINE_BODY, LINE_VER } from "./lines";
+import { LINE_BODY, LINE_VER, rowSetSig } from "./lines";
 import { holdClient } from "./masters";
 
 
@@ -158,12 +158,21 @@ export const PROJECT_SORT: Record<string, string> = {
   ceo: `CASE WHEN ${yesSql("p.confirm_ceo")} THEN 1 ELSE 0 END`,
 };
 
+/**
+ * 프로젝트를 지울 때 함께 지워지는 것(deleteProject 의 DELETE)의 내용: 견적 항목·이월·회계 원장 대조표. 건수만 보면 금액만 고친 것을 모르고 지운다.
+ * 목록이 화면 값과 같은 질의에서 읽어 삭제 단추에 싣고, 지울 때 잠근 뒤 같은 식으로 다시 읽는다.
+ */
+const DELETE_SIG = `CONCAT_WS('/',
+  (SELECT ${rowSetSig([...LINE_BODY, "quo_benefit", "card_num", "pay_status"].map((k) => `dl.${k}`))} FROM QUOTATION_LINE dl WHERE dl.pro_num = p.pro_num),
+  (SELECT ${rowSetSig(["dc.to_year", "dc.kept_year"])} FROM app_project_carry dc WHERE dc.pro_num = p.pro_num AND (dc.to_year IS NOT NULL OR dc.kept_year IS NOT NULL)),
+  (SELECT ${rowSetSig(["dg.year", "dg.sales", "dg.cost", "dg.memo"])} FROM app_ledger dg WHERE dg.pro_num = p.pro_num)) AS delete_sig`;
+
 export async function listProjects(f: ProjectFilter, m: Member, offset: number, limit: number, sort?: Sort) {
   const w = where(f, m, "p");
   const list = await rows<ProjectRow>(
     `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year,
        ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n, COALESCE(s.line_n, 0) AS line_n,
-       COALESCE(pq.n, 0) AS pay_n, COALESCE(cu.n, 0) AS card_n, ${reserveRefSql("p")} AS reserve_n
+       COALESCE(pq.n, 0) AS pay_n, COALESCE(cu.n, 0) AS card_n, ${reserveRefSql("p")} AS reserve_n, ${DELETE_SIG}
      FROM fone_project p
      LEFT JOIN (SELECT pro_num, ${lineSumSql("quo_expect")} expect_total, ${lineSumSql("quo_execute")} execute_total, COUNT(*) line_n
                 FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
@@ -224,8 +233,8 @@ export const PROJECT_VER = [...PROJECT_SAVE_COLS.filter((k) => !DERIVED_COLS.inc
  * 결재자가 보고 승인하는 프로젝트 내용: 프로젝트 칸(승인 상태 칸은 뺌) + 견적 줄 전부(줄의 페이먼트 진행 상태는 뺌).
  * 승인 단추가 화면을 열 때의 지문(projectSeen)을 보내고, 승인할 때 프로젝트 행을 잠근 뒤 지금 지문과 같을 때만 받는다 (* 예전엔 팀장이 화면을 연 뒤 직원이 견적을 고쳐도, 아직 팀장 승인이 없던 때라 풀릴 승인이 없어 고친 견적이 그대로 승인됐다).
  */
-/** 삭제할 때 견주는 칸: 저장 내용과, 함께 지워지는 견적 항목 건수(목록의 line_n). 확인 창이 이 건수를 말한다 */
-export const PROJECT_DELETE_VER = [...PROJECT_VER, "line_n"];
+/** 삭제할 때 견주는 칸: 저장 내용과 목록에 보인 승인, 함께 지워지는 것 전부의 내용(DELETE_SIG) */
+export const PROJECT_DELETE_VER = [...PROJECT_VER, "confirm_manager", "confirm_kuckjang", "delete_sig"];
 const PROJECT_BODY = PROJECT_VER.filter((k) => !k.startsWith("confirm_"));
 /** 프로젝트 결재자가 보는 줄 내용: 줄 칸(LINE_BODY) + 조정 줄인가(페이먼트로 올릴 줄인지가 바뀌면 다시 보게) */
 const SEEN_LINE = [...LINE_BODY, "line_adjust"];
@@ -486,14 +495,17 @@ export async function childCounts(proNum: number, db?: Db): Promise<ProjectChild
  * 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다.
  * 지급요청·법인카드가 하나도 없는 프로젝트의 견적 줄은 함께 지운다 (잘못 만든 복사본을 줄 하나씩 지우지 않게).
  */
-export const deleteProject = async (proNum: number, guard?: (p: Project, n: ProjectChildren) => string | null) => {
+export const deleteProject = async (proNum: number, guard?: (p: Project & { delete_sig: string }, n: ProjectChildren) => string | null) => {
   return tx(async (c) => {
+    // 프로젝트 행부터 잠그고 함께 지울 것도 잠근 뒤에 읽는다. 잠그지 않는 첫 읽기가 이 트랜잭션의 사진을 정하므로 그 전에 모두 잠근다
     if (guard) await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
-    const cur = await getProject(proNum, c);
-    if (guard) {
+    const n = guard && (await childCounts(proNum, c));
+    if (guard) await rows("SELECT pro_num FROM app_project_carry WHERE pro_num = ? FOR UPDATE", [proNum], c);
+    const cur = await one<Project & { delete_sig: string }>(`SELECT p.*, ${DELETE_SIG} FROM fone_project p WHERE p.pro_num = ?`, [proNum], c);
+    if (guard && n) {
       // 화면에서 확인한 뒤 지우기 전 사이에 승인요청·페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 세고 같은 규칙으로 본다)
       if (!cur) throw new FormError("이미 삭제된 프로젝트입니다.");
-      const why = guard(cur, await childCounts(proNum, c));
+      const why = guard(cur, n);
       if (why) throw new FormError(`그사이 바뀌어 삭제하지 않았습니다. ${why}`);
     }
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum], c);

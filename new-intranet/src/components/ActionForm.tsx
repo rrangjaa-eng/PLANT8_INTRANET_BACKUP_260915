@@ -7,6 +7,8 @@ import { sentGone } from "@/lib/rowKeep";
 export const SENT = "p8:sent";
 /** 적던 내용을 되살려 채운 폼이라는 알림(FormKeeper 가 보낸다): 아직 저장되지 않은 내용이다 */
 export const REFILLED = "p8:refilled";
+/** 표(페이먼트)의 줄에 적던 것이 생기거나 없어졌다는 알림(폼의 id 를 보낸다): InputGuard 가 저장하지 않은 줄을 다시 센다 */
+export const ROWS = "p8:rows";
 
 /**
  * 저장 동작(서버 액션)을 보내는 폼. 모든 저장 폼은 <form action={…}> 대신 이것을 쓴다.

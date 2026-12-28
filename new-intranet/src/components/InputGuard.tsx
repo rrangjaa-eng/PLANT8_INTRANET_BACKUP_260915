@@ -2,7 +2,7 @@
 import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { withoutFlash } from "@/lib/flashParams";
-import { REFILLED, SENT } from "./ActionForm";
+import { REFILLED, ROWS, SENT } from "./ActionForm";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { forgetSent, keepOnLeave, leaveRows, rememberSent, rowsKept } from "@/lib/rowKeep";
 import { pageHeld, UNSAVED_ATTR, UNSAVED_EVENT, UNSAVED_RECHECK } from "@/lib/unsaved";
@@ -147,21 +147,23 @@ export function InputGuard() {
       location.replace(location.pathname + "?" + q.toString());
     };
     const onSaved = () => clearFlash("[data-flash]");
+    // 표에 저장하지 않은 줄이 남아 있으면 적던 중, 하나도 없으면 떠나도 되는 폼이다. 줄 「수정」은 폼을 보내지 않고 저장하고, 저장 뒤 남은 것을 되살려 채우기도 한다
+    const unsavedRows = (form: HTMLFormElement) => !!document.querySelector(`[data-unsaved="${form.getAttribute("id") ?? ""}"]`);
+    const onRows = (e: Event) => {
+      const form = document.getElementById((e as CustomEvent<string>).detail);
+      if (!(form instanceof HTMLFormElement)) return;
+      if (unsavedRows(form)) dirty.add(form);
+      else dirty.delete(form);
+    };
     // 저장 폼의 전송이 끝남: 오류 안내가 떠 있으면 저장되지 않은 것이니 그대로 두고, 아니면 저장된 것이니 지운다
     const onSent = (e: Event) => {
       const form = (e as CustomEvent<HTMLFormElement>).detail;
       if (form.isConnected) forgetSent();
-      if (!document.querySelector('[data-flash="error"]:not([hidden])')) dirty.delete(form);
+      if (!document.querySelector('[data-flash="error"]:not([hidden])') && !unsavedRows(form)) dirty.delete(form);
     };
     const onRefilled = (e: Event) => {
       const form = (e as CustomEvent<HTMLFormElement>).detail;
       if (guarded(form) && form.dataset.nodirty === undefined) dirty.add(form);
-    };
-    // 표의 줄 「수정」은 폼을 보내지 않고 저장한다: 저장하지 않은 줄이 하나도 남지 않으면 그 폼은 떠나도 된다
-    const onRowClean = (e: Event) => {
-      const id = (e as CustomEvent<string>).detail;
-      const form = id ? document.getElementById(id) : null;
-      if (form instanceof HTMLFormElement && !document.querySelector(`[data-unsaved="${id}"]`)) dirty.delete(form);
     };
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -212,7 +214,7 @@ export function InputGuard() {
       [window, "input", onInput, true],
       [window, "change", onInput, true],
       [window, "submit", onSubmit, true],
-      [window, "p8:rowclean", onRowClean],
+      [window, ROWS, onRows],
       [window, "p8:saved", onSaved],
       [window, SENT, onSent],
       [window, REFILLED, onRefilled],

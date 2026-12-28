@@ -7,13 +7,13 @@ import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
-import { BLANK, KEYS, mergeRow, openClash, sameVals, takeOther, type Clash, type Key, type Vals } from "@/lib/lineMerge";
+import { adjustFits, BLANK, KEYS, mergeRow, openClash, sameVals, takeOther, type Clash, type Key, type Vals } from "@/lib/lineMerge";
 import { mergeMine } from "@/lib/mergeMine";
 import { STALE_MSG, isNotRun, isStaleVersion } from "@/lib/staleVersion";
-import { markStaleRows, newUuid, refreshTable, sendRow, takeLine, watchLeft, watchRow, type KeptLine, type KeptNew, type Outcome, type Sending } from "@/lib/rowKeep";
+import { keepLine, markStaleRows, newUuid, refreshTable, sendRow, takeLine, watchLeft, watchRow, type KeptLine, type KeptNew, type Outcome, type Sending } from "@/lib/rowKeep";
 import { notify } from "@/lib/rowNotice";
 import { ClashNote } from "./ClashNote";
-import { REFILLED } from "./ActionForm";
+import { ROWS } from "./ActionForm";
 
 /** 겹친 칸 표시와, 그 칸을 설명하는 안내(ClashNote)의 id */
 type Mark = { "data-clash"?: string; "aria-describedby"?: string };
@@ -77,13 +77,12 @@ export function AdjustRemark(props: {
 
 /**
  * 줄에 적던 내용을 새로고침 너머로 넘기기(lib/rowKeep.ts). 기존 줄과 새 줄이 함께 쓴다.
- * now: 지금 적힌 것(적던 것이 없으면 null). refill: 화면이 열릴 때와 되살릴 것이 새로 확인될 때(저장됐는지 서버가 답함) 적어 둔 것이 있으면 채우고 true.
+ * now: 지금 적힌 것(적던 것이 없으면 null). refill: 화면이 열릴 때와 되살릴 것이 새로 확인될 때(저장됐는지 서버가 답함) 적어 둔 것이 있으면 채운다.
  * 그사이 이미 적기 시작한 항목은 덮지 않는다(적어 둔 것은 표 아래 알림에 남는다)
  */
-export function useRowKeep(form: string, now: () => { line?: KeptLine; fresh?: KeptNew } | null, refill: () => boolean) {
+export function useRowKeep(form: string, now: () => { line?: KeptLine; fresh?: KeptNew } | null, refill: () => void) {
   const cur = useRef(now);
   cur.current = now;
-  const [refilled, setRefilled] = useState(false);
   const get = useRef(() => {
     const r = cur.current();
     return r && { form, ...r };
@@ -96,7 +95,7 @@ export function useRowKeep(form: string, now: () => { line?: KeptLine; fresh?: K
   const run = useRef((first?: boolean) => {
     if (on.current || (first !== true && cur.current())) return;
     on.current = true;
-    if (fill.current()) setRefilled(true);
+    fill.current();
     on.current = false;
   });
   useEffect(() => {
@@ -108,11 +107,11 @@ export function useRowKeep(form: string, now: () => { line?: KeptLine; fresh?: K
   useEffect(() => {
     if (idle) run.current();
   }, [idle]);
-  // 되살린 내용은 아직 저장되지 않았다: 떠날까요 물음(InputGuard)이 이 폼을 적던 중으로 센다
+  // 적기 시작했거나(되살린 것도) 저장돼 없어질 때마다 떠날까요 물음(InputGuard)이 저장하지 않은 줄을 다시 센다.
+  // 예전엔 되살린 것을 처음 한 번만 알려, 저장한 뒤 남은 것을 또 채우면 묻지 않고 떠났다
   useEffect(() => {
-    const el = refilled ? document.getElementById(form) : null;
-    if (el instanceof HTMLFormElement) window.dispatchEvent(new CustomEvent<HTMLFormElement>(REFILLED, { detail: el }));
-  }, [refilled, form]);
+    window.dispatchEvent(new CustomEvent(ROWS, { detail: form }));
+  }, [idle, form]);
 }
 
 type Told = { ok: boolean; msg: string; unknown?: true; how?: Outcome };
@@ -192,17 +191,30 @@ export function LineCells(props: Props) {
     if (props.ver !== base.latest || !dirty) rebase({ ver, base: base.vals }, v, open, props.vals, props.ver, false);
   }
 
-  // 저장하지 않은 줄이 없어지면 「떠날까요?」 물음(InputGuard)을 푼다
-  useEffect(() => {
-    if (!dirty) window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: props.form }));
-  }, [dirty, props.form]);
-
   const cateName = (c: number) => cates.c1.find((x) => x.cate_num === c)?.cate_title ?? props.cate1Name;
-  useRowKeep(props.form, () => (dirty ? { line: { num: props.num, ver, name: KEYS[0].show(base.vals, cateName), base: base.vals, vals: v, ...(open.length ? { open } : {}) } } : null), () => {
-    // 그사이 페이먼트에 묶여 「조정」을 바꿀 수 없게 됐으면 채우지 않는다: 저장해도 조정이 말없이 빠진다. 고치지 않은 조정이 달라진 것은 새 값을 따른다
-    const k = takeLine(props.num, (x) => props.canAdjust || x.vals.adj === x.base.adj || x.vals.adj === props.vals.adj);
-    return !!k && !sameVals(k.vals, props.vals) && rebase(k, k.vals, k.open ?? [], props.vals, props.ver, !!k.told);
+  const cateText = (x: Vals) => KEYS[0].show(x, cateName);
+  const draft = (): KeptLine => ({ num: props.num, ver, name: cateText(base.vals), base: base.vals, vals: v, ...(open.length ? { open } : {}), ...(KEYS[0].same(base.vals, v) ? {} : { cate: cateText(v) }) });
+  useRowKeep(props.form, () => (dirty ? { line: draft() } : null), () => {
+    // 고치지 않은 조정이 달라진 것은 새 값을 따른다
+    const k = takeLine(props.num, (x) => adjustFits(props.canAdjust, x.base, x.vals, props.vals));
+    if (k && !sameVals(k.vals, props.vals)) rebase(k, k.vals, k.open ?? [], props.vals, props.ver, !!k.told);
   });
+  // 고치는 사이 다른 사람이 페이먼트에 묶어 고른 「조정」을 저장할 수 없게 됐다: 되살릴 때와 같이 표에서 빼고 표 아래에서 알린다
+  const stuck = !adjustFits(props.canAdjust, base.vals, v, props.vals);
+  const out = useRef<KeptLine | null>(null);
+  useEffect(() => {
+    if (stuck) {
+      out.current = draft();
+      setBase({ ver: props.ver, latest: props.ver, vals: props.vals });
+      setV(props.vals);
+      setClash([]);
+    } else if (out.current) {
+      // 칸을 비운 뒤에 알린다: 먼저 알리면 「지금 이 항목에 다른 내용을 적고 있다」로 읽힌다
+      keepLine(props.form, out.current);
+      out.current = null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stuck]);
 
   const set = (k: Exclude<keyof Vals, "c1">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
@@ -348,13 +360,10 @@ export function CompanyCell({ form, pro, num, name, company }: { form: string; p
     setSeen(company);
     rebase(base, v, open, company);
   }
-  useEffect(() => {
-    if (!dirty) window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: form }));
-  }, [dirty, form]);
   useRowKeep(form, () => (dirty ? { line: { num, ver: "", name, own: true, base: { ...BLANK, company: base }, vals: { ...BLANK, company: v }, ...(open ? { open: ["company"] } : {}) } } : null), () => {
     // 승인 전에 다른 칸까지 고치던 것이면 채우지 않는다: 업체명만 저장되고 나머지가 말없이 빠진다
     const k = takeLine(num, (x) => KEYS.every((y) => y.k === "company" || y.same(x.base, x.vals)));
-    return !!k && rebase(k.base.company, k.vals.company, !!k.open?.length, company);
+    if (k) rebase(k.base.company, k.vals.company, !!k.open?.length, company);
   });
   const L = name || "이";
   const save = () => {

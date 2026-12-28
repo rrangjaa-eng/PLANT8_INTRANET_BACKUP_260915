@@ -82,5 +82,11 @@ export const takeOther = (k: Key, mine: Vals, now: Vals): Vals => keyOf(k).take(
 /** 아직 보여 줄 겹침: 내가 그 값과 같게 고쳤으면 겹친 것이 아니다 */
 export const openClash = (clash: Clash, mine: Vals, now: Vals): Clash => clash.filter((k) => !keyOf(k).same(mine, now));
 
+/**
+ * 적던 줄을 이 화면에서 같은 뜻으로 저장할 수 있나. 페이먼트에 묶여 「조정」을 바꿀 수 없는데(can 이 false) 내가 조정을 바꿔 둔 줄이면 아니다:
+ * 화면은 그 칸을 숨기고 빈 값을 보내 조정이 말없이 빠진다. 되살릴 때와 표를 새로 불러와 합칠 때(LineCells)가 함께 쓴다
+ */
+export const adjustFits = (can: boolean, base: Vals, mine: Vals, now: Vals) => can || mine.adj === base.adj || mine.adj === now.adj;
+
 /** 줄의 모든 칸이 같은가 (칸 묶음 비교를 그대로 모아 쓴다 — 고친 칸 판단과 합치기가 다른 기준을 쓰지 않게) */
 export const sameVals = (a: Vals, b: Vals) => KEYS.every((x) => x.same(a, b));
