@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/session";
 import { CLIENT_VER, clientByCode, clientByName, clientProjectCount, deleteClient, getClient, insertClient, similarClients, updateClient } from "@/lib/repo/masters";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, reply, run, type Reply } from "@/lib/action";
+import { keepResult } from "@/lib/once";
 import { checkSeen } from "@/lib/fresh";
 import type { Db } from "@/lib/db";
 import type { Member } from "@/lib/roles";
@@ -38,8 +39,12 @@ const takenCheck = (name: string, code: string, ok: string, cur?: { num: number;
   const left = similarLeft(await similarClients(name, id, c), ok);
   if (left.length) throw new FormError(similar(left.map((x) => x.name)));
 };
-const addClient = (me: Member, name: string, code: string, check: (c: Db) => Promise<unknown>) =>
-  insertClient(name, code, (c, id) => audit(me, { kind: "client", action: "추가", num: id, title: name, after: { partner_name: name, partner_id: code } }, c), check);
+/** done: 같은 트랜잭션의 끝에서 할 일(첫 결과 남기기) */
+const addClient = (me: Member, name: string, code: string, check: (c: Db) => Promise<unknown>, done: () => unknown) =>
+  insertClient(name, code, async (c, id) => {
+    await audit(me, { kind: "client", action: "추가", num: id, title: name, after: { partner_name: name, partner_id: code } }, c);
+    done();
+  }, check);
 
 export type ClientReply = Reply & {
   /** 고를 클라이언트: 방금 등록한 것, 또는 이름·코드가 모두 같아 이미 있던 것 */ pick?: ClientItem;
@@ -63,7 +68,7 @@ export async function registerClient(fd: FormData): Promise<ClientReply> {
     name = text(fd, "partner_name", 45, "클라이언트명");
     code = text(fd, "partner_id", 45, "코드");
     needClient(name, code);
-    await addClient(me, name, code, takenCheck(name, code, similarOk(fd), undefined, similarInAsk));
+    await addClient(me, name, code, takenCheck(name, code, similarOk(fd), undefined, similarInAsk), () => keepResult("등록했습니다."));
     return { ok: true, msg: "등록했습니다." };
   });
   if (!name || !code) return r;
@@ -101,7 +106,7 @@ export async function saveClient(fd: FormData) {
       const did = [named ? `새 이름으로 ${named}건` : "", moved ? `새 코드로 ${moved}건` : ""].filter(Boolean).join(", ");
       redirect(withMsg(back, "저장했습니다." + (did ? ` 이 클라이언트의 프로젝트도 ${did} 바꿨습니다.` : "") + (locked ? ` 관리팀·대표 승인이 끝난 프로젝트 ${locked}건은 예전 이름 그대로 두었습니다.` : "")));
     }
-    await addClient(me, name, code, check);
+    await addClient(me, name, code, check, () => keepResult("등록했습니다.", back));
     redirect(withMsg(back, "등록했습니다."));
   }, "/clients");
 }

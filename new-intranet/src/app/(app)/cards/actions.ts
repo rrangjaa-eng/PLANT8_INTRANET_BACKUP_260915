@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, backOf, checkLen, FormError, idOf, intOf, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
+import { keepResult } from "@/lib/once";
 import { dotOf, parseYmd } from "@/lib/dates";
 import { CARD_ITEM_MAX, CARD_RETURN, CARD_USER_ETC, cardUserName } from "@/lib/cardKinds";
 import { MAX_CARD } from "@/lib/money";
@@ -145,15 +146,16 @@ export async function saveCardUse(fd: FormData) {
     }
     if (p && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트에는 법인카드 사용을 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.");
     if (items.length > CARD_ITEM_MAX) throw new FormError(`한 번에 ${CARD_ITEM_MAX}건까지 등록할 수 있습니다.`);
+    let said = "";
     await insertCardUses(v, items, me, async (conn, ids, r) => {
-      note = r.reopened ? REOPEN_NOTE : "";
       await auditLines(me, r, conn);
       for (const id of ids) {
         const neo = await getCardUse(id, conn);
         await audit(me, { kind: "card", action: "추가", num: id, pro: p?.pro_num, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo, note: general ? gubun : undefined }, conn);
       }
+      said = keepResult((p ? `「${p.project_name ?? ""}」에 ${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${items.length}건 등록했습니다.`) + (r.reopened ? REOPEN_NOTE : ""), back);
     });
-    redirect(withMsg(back, (p ? `「${p.project_name ?? ""}」에 ${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${items.length}건 등록했습니다.`) + note));
+    redirect(withMsg(back, said));
   }, "/cards");
 }
 
@@ -188,13 +190,13 @@ export async function returnCard(fd: FormData) {
     // 같은 전송이 늦게 다시 오면, 그사이 등록자가 이 프로젝트에 다시 붙인 내역을 또 빼지 않게 한 번만 받는다
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 프로젝트에서 뺐습니다."));
     const pro = num(fd, "pro_num");
-    let note = "";
-    const { before: c, cut, received } = await returnCardUse(num(fd, "num"), pro, me, async (conn, before, r) => {
-      note = r.reopened ? REOPEN_NOTE : "";
+    let said = "";
+    await returnCardUse(num(fd, "num"), pro, me, async (conn, before, r) => {
       await auditLines(me, r, conn);
       await audit(me, { kind: "card", action: CARD_RETURN, num: before.num, pro, title: `${before.card_gbn ?? ""} · ${before.used_reason ?? ""}`, before, after: await getCardUse(before.num, conn) }, conn);
+      const to = r.received ? `프로젝트에서 빼고 ${before.writer || "등록자"}님에게 돌려보냈습니다.` : "프로젝트에서 뺐습니다. 등록자가 지금은 이 내역을 볼 수 없어 관리팀이 프로젝트를 다시 골라야 합니다.";
+      said = keepResult(`${to}${r.was.length ? " 프로젝트 실행가에서도 뺐습니다." : ""}${r.reopened ? REOPEN_NOTE : ""}`, back);
     });
-    const to = received ? `프로젝트에서 빼고 ${c.writer || "등록자"}님에게 돌려보냈습니다.` : "프로젝트에서 뺐습니다. 등록자가 지금은 이 내역을 볼 수 없어 관리팀이 프로젝트를 다시 골라야 합니다.";
-    redirect(withMsg(back, `${to}${cut ? " 프로젝트 실행가에서도 뺐습니다." : ""}${note}`));
+    redirect(withMsg(back, said));
   }, "/cards");
 }

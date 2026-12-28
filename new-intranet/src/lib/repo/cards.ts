@@ -493,11 +493,10 @@ export const getCardReturn = (num: number, db: Db = pool()) => one<CardReturn>("
 /**
  * 「내 행사 아님」: 프로젝트에서 떼고(견적 항목 삭제, 행사 번호 비움) 붙인 사람이 다시 고르도록 표시를 남긴다. 떼기 전 행사명은 내역에 그대로 남는다.
  * proNum: 화면에서 본 프로젝트. 그사이 다른 프로젝트로 옮겨졌거나 이미 떼어졌으면 멈춘다.
- * alsoDo: 같은 트랜잭션에서 할 일(변경 기록). before 는 떼기 전 모습
- * 돌려주는 값: 떼기 전 모습, 실행가에서 뺀 항목이 있었는지(cut), 등록한 사람이 「돌아온 내역」에서 볼 수 있는지(received)
+ * alsoDo: 같은 트랜잭션에서 할 일(변경 기록·결과 안내). before 는 떼기 전 모습, received 는 등록한 사람이 「돌아온 내역」에서 볼 수 있는지
  */
-export async function returnCardUse(num: number, proNum: number, me: Member, alsoDo?: AlsoDo): Promise<{ before: CardUse; cut: boolean; received: boolean }> {
-  return tx(async (conn) => {
+export async function returnCardUse(num: number, proNum: number, me: Member, alsoDo?: AlsoDo<CardResult & { received: boolean }>): Promise<void> {
+  await tx(async (conn) => {
     const moved = () => new FormError("그사이 이 프로젝트에서 빠졌거나 삭제된 내역입니다. 화면을 새로 불러와 확인해 주세요.");
     if (Number(await peekCardEvent(num, conn)) !== proNum) throw moved();
     let before: CardUse | undefined;
@@ -516,8 +515,7 @@ export async function returnCardUse(num: number, proNum: number, me: Member, als
       await exec("REPLACE INTO app_card_return (card_use_num, pro_num, returned_at, returned_by) VALUES (?, ?, ?, ?)",
         [num, proNum, nowKst(), me.neo_name], conn);
     // 「내 행사 아님」으로 빠져 실행가가 줄어도 팀장 승인은 둔다(2026-12-29 사용자 결정): 다음 결재자인 관리팀이 줄어든 금액을 본다
-    if (alsoDo) await alsoDo(conn, before!, { reopened: false, was, now: [] });
-    return { before: before!, cut: was.length > 0, received: await canReceive(before!, conn) };
+    if (alsoDo) await alsoDo(conn, before!, { reopened: false, was, now: [], received: await canReceive(before!, conn) });
   }, undefined, { readCommitted: true });
 }
 

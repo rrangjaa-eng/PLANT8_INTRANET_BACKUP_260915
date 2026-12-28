@@ -404,6 +404,14 @@ describe("새로 등록하는 저장은 겹침·사용 중지 검사보다 먼�
 
 describe("두 번 눌림 방지 표를 받는 동작", () => {
   // 서버만 표를 받게 바꾸고 화면에 넣지 않으면 그 단추는 늘 「저장 확인 표시가 빠져」로 막힌다(법인카드 목록의 「내 행사 아님」이 그랬다)
+  // 저장 뒤 따로 적으면(action.noteMade) 그 사이 끊기거나 동시에 온 같은 전송이 첫 저장의 안내(풀린 승인·빈 계좌 등)를 듣지 못한다. 행동은 tests/first-result.test.ts
+  it("표를 받는 저장은 모두 첫 결과를 저장과 같은 트랜잭션에 남긴다(keepResult)", () => {
+    const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+    const acts = walk(path.resolve(__dirname, "../src/app")).filter((f) => f.endsWith(".ts")).flatMap((f) =>
+      fs.readFileSync(f, "utf8").split(/^export async function /m).slice(1).filter((x) => x.includes("firstTime(")));
+    expect(acts.length).toBeGreaterThan(10);
+    expect(acts.filter((x) => !x.includes("keepResult(")).map((x) => x.match(/^\w+/)![0])).toEqual([]);
+  });
   it("그 동작을 부르는 화면은 모두 표를 함께 보낸다: 폼은 <Once />, 물음 창은 useAsk, 단추는 once 값", () => {
     const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
     const files = walk(path.resolve(__dirname, "../src"));

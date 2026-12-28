@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { all, backOf, FormError, idOf, intOf, num, qs, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
+import { keepResult } from "@/lib/once";
 import { tx, type Db } from "@/lib/db";
 import { isAdminTeam, type Member } from "@/lib/roles";
 import { audit, ledgerNote } from "@/lib/audit";
@@ -66,8 +67,11 @@ export async function addLedger(fd: FormData) {
     const year = yearOf(fd);
     const proNum = num(fd, "pro_num");
     const v = { sales: amount(fd.get("sales"), "회계 원장 매출"), cost: amount(fd.get("cost"), "회계 원장 비용"), memo: text(fd, "memo", 300, "비용 메모") };
-    await tx((c) => saveOne(me, year, proNum, v, "추가하려는 프로젝트", c, "", ADDED_FIRST));
-    redirect(withMsg(back, "대조표에 추가했습니다."));
+    const said = await tx(async (c) => {
+      await saveOne(me, year, proNum, v, "추가하려는 프로젝트", c, "", ADDED_FIRST);
+      return keepResult("대조표에 추가했습니다.", back);
+    });
+    redirect(withMsg(back, said));
   }, "/ledger");
 }
 
