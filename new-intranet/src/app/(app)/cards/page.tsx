@@ -18,6 +18,7 @@ import { removeCardUse } from "./actions";
 import { DelButton } from "@/components/DelButton";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
+import { ListTabs } from "@/components/ListTabs";
 import { FilterFold } from "@/components/FilterFold";
 import { ActionForm } from "@/components/ActionForm";
 
@@ -44,6 +45,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
     text: q.text,
     user: q.user,
     card: q.card,
+    money: q.money,
+    mine: q.view === "mine" || undefined,
     kind: q.kind === "event" || (CARD_GENERAL as readonly string[]).includes(q.kind ?? "") ? q.kind : undefined,
   };
   const sort = parseSort(q, CARD_SORT);
@@ -60,12 +63,12 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   if (eventRaw && !canSeeProject(me, eventRaw)) redirect(withMsg("/cards", "이 프로젝트를 볼 권한이 없습니다.", "error"));
   // 볼 수 없는 프로젝트는 이름도 보여 주지 않는다
   const event = eventRaw && canSeeProject(me, eventRaw) ? eventRaw : undefined;
-  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, ...sortParams(sort) }).map(([k, v]) => [k, v ?? ""]));
+  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, mine: "", view: f.mine ? "mine" : "", ...sortParams(sort) }).map(([k, v]) => [k, v ?? ""]));
   const sc: SortCtx = { base: "/cards", params, sort };
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/cards" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/cards" + qs({ ...params, page });
-  const filtered = Object.entries(f).some(([k, v]) => (k === "year" ? v !== String(thisYear) : v && v !== "used_date"));
+  const filtered = Object.entries(f).some(([k, v]) => (k === "mine" ? false : k === "year" ? v !== String(thisYear) : v && v !== "used_date"));
   const teamOptions = teamChoices([], [...teams, f.team]); // 같은 팀(대소문자·빈칸만 다름)은 한 번만
   const eventLocked = !!event && projectLocked(event);
   /** 사용 내역에 묶인 프로젝트의 승인 상태(고치기·지우기 권한을 가른다) */
@@ -79,6 +82,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <Link className="btn primary" href={`/cards/new${f.event_num && !eventLocked ? `?event_num=${f.event_num}` : ""}`}>사용 등록</Link>
       </div>
       <Flash q={q} />
+      <ListTabs base="/cards" view={f.mine ? "mine" : "all"} year={{ year: q.year && f.year !== String(thisYear) ? f.year : undefined }} mine={{ view: "mine" }} />
       <FilterFold on={filtered}>
       <form className="panel filters one" method="get">
         <label>연도<select name="year" defaultValue={f.year}><option value="all">전체</option>{years.map((y) => <option key={y}>{y}</option>)}</select></label>
@@ -89,8 +93,10 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <label>기간 끝<DateInput name="end_date" defaultValue={f.end_date ?? ""} /></label>
         <label>행사명<input name="search" defaultValue={f.search ?? ""} size={14} maxLength={100} /></label>
         <label>업체·사용 내용<input name="text" defaultValue={f.text ?? ""} size={14} maxLength={100} /></label>
+        <label>금액<input name="money" defaultValue={f.money ?? ""} size={10} maxLength={20} inputMode="numeric" pattern="[0-9０-９,，\-－\s]*원?" title="숫자와 쉼표만 적어 주세요. 적은 금액과 똑같은 건을 찾습니다." /></label>
         <label>사용자<select name="user" defaultValue={f.user ?? ""}><option value="">전체</option>{[...new Set([...users, f.user ?? ""].filter(Boolean))].map((u) => <option key={u}>{u}</option>)}</select></label>
         <label>카드<select name="card" defaultValue={f.card ?? ""}><option value="">전체</option>{cards.map((c) => <option key={c.num} value={c.card_num ?? ""}>{c.card_name}{c.stopped ? " (사용 중지)" : ""}</option>)}</select></label>
+        {f.mine && <input type="hidden" name="view" value="mine" />}
         {f.event_num && <input type="hidden" name="event_num" value={f.event_num} />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>

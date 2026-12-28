@@ -1,5 +1,6 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { amountMatchSql, PAYMENT_TABLES } from "../paymentTables";
+import { amountIs } from "../money";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { canSeeProject, isAdminTeam, isCeo, isMgmt, roleOf, roleTeam, sameId, sameName, type Member } from "../roles";
 import { deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
@@ -166,6 +167,10 @@ export type PaymentFilter = {
   project?: string;
   pro_num?: string;
   confirm?: string; // K | A | Y
+  /** 지급 금액(적은 그대로, 쉼표 있어도 됨)이 똑같은 건 */
+  money?: string;
+  /** 「내 차례」: 지금 내가 결재할 건(awaitsMe)과, 반려되어 내가 고쳐 다시 올릴 건. 결재 대기 화면에 모이는 것과 같다 */
+  myTurn?: boolean;
   /** 결재 대기: confirm 단계의 승인을 지금 내가 누를 수 있는 건만 (rules.ts paymentActions 와 같은 규칙) */
   mine?: boolean;
   /** 팀장 결재를 기다리는데 결재할 지금 팀장이 없는 건만 (rules.ts paymentStuckNoLeader 와 같은 규칙). 관리팀 결재 대기의 「팀장 없음」 */
@@ -193,6 +198,8 @@ function where(f: PaymentFilter, m: Member) {
   else if (f.search) w.push("1=0");
   if (f.project) (w.push(looseSql("B.project_name")), p.push(looseOf(f.project)));
   if (f.pro_num && /^\d{1,9}$/.test(f.pro_num)) (w.push("A.pro_num = ?"), p.push(Number(f.pro_num)));
+  const amount = amountIs(sqlMoney("A.pay_money"), f.money);
+  if (amount) (w.push(amount.sql), p.push(...amount.params));
   // 결재 구분: 지금 그 단계에서 기다리는 건만 (요청 전·반려 건이 섞이지 않게). 단추와 같은 규칙(rules.ts paymentWaits)
   const waits = paymentWaitsSql("A.");
   const stage = paymentStageSql("A.");
@@ -208,7 +215,7 @@ function where(f: PaymentFilter, m: Member) {
     }
     else w.push("1=0");
   }
-  if (f.awaitsMe) {
+  if (f.awaitsMe || f.myTurn) {
     // rules.ts paymentActions 의 승인 단추와 같은 규칙: 팀장 승인은 지금 팀장, 관리팀 승인은 자기 건이 아닐 때, 대표 승인은 대표
     const any: string[] = [`(${waits.leader} AND ${LEADER_NOW_SQL} = ?)`];
     p.push(m.neo_id);
@@ -217,6 +224,10 @@ function where(f: PaymentFilter, m: Member) {
       (any.push(`(${waits.admin} AND NOT ${own.sql})`), p.push(...own.params));
     }
     if (isCeo(m)) any.push(waits.ceo);
+    if (f.myTurn) {
+      const own = idIsSql("A.pay_wirteid", m.neo_id);
+      (any.push(`(${stage.rejected} AND ${own.sql})`), p.push(...own.params));
+    }
     w.push(`(${any.join(" OR ")})`);
   }
   if (f.noLeader) w.push(`(${waits.leader} AND ${LEADER_NOW_SQL} IS NULL)`);

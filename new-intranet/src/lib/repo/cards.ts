@@ -2,10 +2,11 @@ import { exec, nowKst, one, rows, tx, type Db } from "../db";
 import { FormError } from "../form";
 import { lockFresh } from "../fresh";
 import { isMgmt, teamOfSubteam, type Member } from "../roles";
-import { roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
+import { idIsSql, roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { CARD_GENERAL, KIND_ALIAS } from "../cardKinds";
 import { canEditCardUse, LINE_STATUS, projectLocked, lineAmounts, type CardProject } from "../rules";
 import { holdCard, resolveCategory } from "./masters";
+import { amountIs } from "../money";
 import { cmpYmd, dotOf, isoOf, parseYmd, yearInRange, yearOfDateSql } from "../dates";
 import { looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 
@@ -54,6 +55,10 @@ export type CardFilter = {
   /** 사용자 이름 */
   user?: string;
   card?: string;
+  /** 사용 금액(적은 그대로, 쉼표 있어도 됨)이 똑같은 내역 */
+  money?: string;
+  /** 내 것: 내가 등록했거나 사용자가 나인 내역 */
+  mine?: boolean;
 };
 
 export type CardRow = CardUse & {
@@ -100,6 +105,12 @@ function where(f: CardFilter, me: Member) {
   if (f.text) (w.push(`(${looseSql("A.used_reason")} OR ${looseSql("A.used_remark")})`), p.push(looseOf(f.text), looseOf(f.text)));
   if (f.user) (w.push(`${teamNameSql("A.used_name")} = ?`), p.push(f.user.trim()));
   if (f.card) (w.push("A.card_gbn = ?"), p.push(f.card));
+  const amount = amountIs("A.used_money", f.money);
+  if (amount) (w.push(amount.sql), p.push(...amount.params));
+  if (f.mine) {
+    const own = idIsSql("A.writeID", me.neo_id);
+    (w.push(`(${own.sql} OR ${teamNameSql("A.used_name")} = ?)`), p.push(...own.params, me.neo_name.trim()));
+  }
   if (f.kind === "event") w.push(`${kindSql("A.gubun")} = ''`);
   else if (f.kind && (CARD_GENERAL as readonly string[]).includes(f.kind)) (w.push(`${kindSql("A.gubun")} = ?`), p.push(f.kind));
   // 열람 범위: 규칙은 rules.canSeeCardUse 하나, SQL 판은 roleSql.seeCardWhere (목록·검색 칸 목록이 모두 이 where 를 쓴다)

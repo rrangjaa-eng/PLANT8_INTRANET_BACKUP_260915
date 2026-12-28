@@ -16,6 +16,7 @@ import { Pager } from "@/components/Pager";
 import { PaymentButtons } from "@/components/PaymentButtons";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
+import { ListTabs } from "@/components/ListTabs";
 import { FilterFold } from "@/components/FilterFold";
 import { yes } from "@/lib/flags";
 import { PayDueCell, PayLeadCells, PayMoneyCell, PayWishCell, PayWriterCell } from "@/components/PayCells";
@@ -46,10 +47,12 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const st = await getSettings();
   const PER = st.perPayments;
   const thisYear = String(kstYear());
+  // 「내 차례」: 결재 대기 화면에 모이는 것과 같은 건을 목록 표로 본다
+  const turn = q.view === "turn";
   const f: PaymentFilter = {
     // 주소에 연도가 없으면 올해(한 프로젝트만 볼 때는 전체), "전체"는 all.
     // P.NO로 찾을 때는 연도 칸과 상관없이 모든 해에서 찾는다. 연도 칸도 「전체」로 보여 준다
-    gyear: q.search ? "all" : q.gyear === undefined ? (idOf(q.pro_num) ? "all" : thisYear) : q.gyear === "" ? "all" : q.gyear,
+    gyear: q.search ? "all" : q.gyear === undefined ? (turn || idOf(q.pro_num) ? "all" : thisYear) : q.gyear === "" ? "all" : q.gyear,
     subteam: q.subteam,
     partner: q.partner,
     writer: q.writer,
@@ -57,6 +60,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     project: q.project,
     pro_num: idOf(q.pro_num) ? String(idOf(q.pro_num)) : undefined,
     confirm: q.confirm,
+    money: q.money,
+    myTurn: turn || undefined,
   };
   const sort = parseSort(q, PAYMENT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
@@ -71,7 +76,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 지급요청에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다)
   const withPicked = (xs: string[], v?: string) => (v && !xs.includes(v) ? [...xs, v] : xs);
   const writerOpts = f.writer && !opt.writers.some((w) => sameId(w.neo_id, f.writer)) ? [...opt.writers, { neo_id: f.writer, neo_name: f.writer }] : opt.writers;
-  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, ...sortParams(sort) }).map(([k, v]) => [k, typeof v === "string" ? v : ""]));
+  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, view: turn ? "turn" : "", ...sortParams(sort) }).map(([k, v]) => [k, typeof v === "string" ? v : ""]));
   const sc: SortCtx = { base: "/payments", params, sort };
   // 삭제·검색으로 쪽 수가 줄었으면 마지막 쪽으로 (빈 쪽이 보이지 않게)
   const lastPage = Math.max(1, Math.ceil(total / PER));
@@ -92,7 +97,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     <div className="m-page">
       <div className="head"><h1>페이먼트</h1></div>
       <Flash q={q} />
-      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== thisYear : k !== "pro_num" && !!v))}>
+      <ListTabs base="/payments" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: q.gyear && f.gyear !== thisYear ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn />
+      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== (turn ? "all" : thisYear) : k !== "myTurn" && k !== "pro_num" && !!v))}>
       <form className="panel filters one" method="get">
         <label>연도
           <select name="gyear" defaultValue={f.gyear}>
@@ -114,6 +120,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         </label>
         <label>P.NO<input name="search" defaultValue={f.search ?? ""} size={6} inputMode="numeric" maxLength={12} /></label>
         <label>행사명<input name="project" defaultValue={f.project ?? ""} size={14} maxLength={100} /></label>
+        <label>금액<input name="money" defaultValue={f.money ?? ""} size={10} maxLength={20} inputMode="numeric" pattern="[0-9０-９,，\-－\s]*원?" title="숫자와 쉼표만 적어 주세요. 적은 금액과 똑같은 건을 찾습니다." /></label>
         <label>결재 구분
           <select name="confirm" defaultValue={f.confirm ?? ""}>
             <option value="">전체</option>
@@ -125,6 +132,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
             <option value="R">반려</option>
           </select>
         </label>
+        {turn && <input type="hidden" name="view" value="turn" />}
         {f.pro_num && <input type="hidden" name="pro_num" value={f.pro_num} />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
@@ -163,7 +171,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
               </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={delCol ? 13 : 12} className="c muted m-full">{filtered ? f.gyear === "all" ? "조건에 맞는 페이먼트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 페이먼트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 페이먼트가 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={delCol ? 13 : 12} className="c muted m-full">{turn && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "myTurn") ? "지금 내 차례인 페이먼트가 없습니다." : filtered ? f.gyear === "all" ? "조건에 맞는 페이먼트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 페이먼트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 페이먼트가 없습니다."}</td></tr>}
           </tbody>
         </table>
       </div>

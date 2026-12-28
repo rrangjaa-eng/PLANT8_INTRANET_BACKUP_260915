@@ -10,7 +10,7 @@ import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { invoiceTotalOf } from "@/lib/invoices";
-import { deptLabel, isAdminTeam, isMgmt, sameId, teamName, teamOfSubteam } from "@/lib/roles";
+import { deptLabel, isAdminTeam, isCeo, isMgmt, roleOf, sameId, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { noLeaderText, projectDeleteBlock, projectRequested, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_STEP_LABEL, stuckNoLeader, type ProjectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
@@ -25,6 +25,7 @@ import { copyProjectAction, projectApprove, removeProject } from "./actions";
 import { DelButton } from "@/components/DelButton";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
+import { ListTabs } from "@/components/ListTabs";
 import { FilterFold } from "@/components/FilterFold";
 import { josa } from "@/lib/josa";
 import { ActionForm } from "@/components/ActionForm";
@@ -81,10 +82,13 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const st = await getSettings();
   const PER = st.perProjects;
   const thisYear = String(kstYear());
+  // 「내 차례」: 결재 대기 화면의 프로젝트와 같은 건을 목록 표로 본다. 승인하는 사람(팀장·관리팀·대표)에게만 있다
+  const approver = isAdminTeam(me) || isCeo(me) || roleOf(me).level === "leader";
+  const turn = approver && q.view === "turn";
   const f: ProjectFilter = {
     // 주소에 연도가 없으면 올해, "전체"는 all.
     // 행사일 기간을 넣었으면 연도 칸과 상관없이 모든 해에서 찾는다. 연도 칸도 「전체」로 보여 준다
-    gyear: q.start_date || q.end_date ? "all" : q.gyear === undefined ? thisYear : q.gyear === "" ? "all" : q.gyear,
+    gyear: q.start_date || q.end_date ? "all" : q.gyear === undefined ? (turn ? "all" : thisYear) : q.gyear === "" ? "all" : q.gyear,
     subteam: q.subteam,
     client: q.client,
     writer: q.writer,
@@ -94,6 +98,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     confirm: q.confirm,
     start_date: q.start_date,
     end_date: q.end_date,
+    awaitsMe: turn || undefined,
   };
   const sort = parseSort(q, PROJECT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
@@ -115,7 +120,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const withPicked = (xs: string[], v?: string) => (v && !xs.includes(v) ? [...xs, v] : xs);
   const writerOpts = f.writer && !opt.writers.some((w) => sameId(w.neo_id, f.writer)) ? [...opt.writers, { neo_id: f.writer, neo_name: writers.find((w) => sameId(w.neo_id, f.writer))?.neo_name ?? f.writer }] : opt.writers;
   const writerName = new Map(writers.map((w) => [w.neo_id, w.neo_name]));
-  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, gyear: f.gyear ?? "", ...sortParams(sort) }).map(([k, v]) => [k, String(v ?? "")]));
+  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, awaitsMe: "", view: turn ? "turn" : "", gyear: f.gyear ?? "", ...sortParams(sort) }).map(([k, v]) => [k, String(v ?? "")]));
   const sc: SortCtx = { base: "/projects", params, sort };
   // 줄을 지우거나 검색을 바꿔 쪽 수가 줄었으면 마지막 쪽으로 보낸다 (빈 쪽이 보이지 않게)
   const lastPage = Math.max(1, Math.ceil(total / PER));
@@ -132,7 +137,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <Link className="btn primary" href="/projects/new">프로젝트 등록</Link>
       </div>
       <Flash q={q} />
-      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== thisYear : !!v))}>
+      <ListTabs base="/projects" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: q.gyear && f.gyear !== thisYear ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn={approver} />
+      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== (turn ? "all" : thisYear) : k !== "awaitsMe" && !!v))}>
       <form className="panel filters one" method="get">
         <label>연도
           <select name="gyear" defaultValue={f.gyear}>
@@ -168,6 +174,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </label>
         <label>행사일 시작<DateInput name="start_date" defaultValue={f.start_date ?? ""} /></label>
         <label>행사일 끝<DateInput name="end_date" defaultValue={f.end_date ?? ""} /></label>
+        {turn && <input type="hidden" name="view" value="turn" />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/projects">초기화</Link>
@@ -266,7 +273,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             })}
             {!list.length && (
               <tr><td colSpan={delCol ? 18 : 17} className="c muted m-full">
-                {filtered ? f.gyear === "all" ? "검색 조건에 맞는 프로젝트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "검색 조건에 맞는 프로젝트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요."}
+                {turn && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "awaitsMe") ? "지금 내 차례인 프로젝트가 없습니다." : filtered ? f.gyear === "all" ? "검색 조건에 맞는 프로젝트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "검색 조건에 맞는 프로젝트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요."}
               </td></tr>
             )}
           </tbody>
