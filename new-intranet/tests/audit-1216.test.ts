@@ -106,18 +106,18 @@ describe("지급예정일과 자기 건(관리팀 자기 승인 막은 뒤)", ()
 describe("검토 12-16 반영 (로컬 DB)", () => {
   it("멈춘 전환을 다시 예약했다가 취소하면 다시 멈춤으로 돌아가 저장을 계속 막는다", async (ctx) => {
     if (!up) return ctx.skip();
-    const { cancelCutover, getCutover } = await import("@/lib/cutover");
+    const { cancelCutover, cutoverSeen, getCutover } = await import("@/lib/cutover");
     const saved = await one<Record<string, unknown>>("SELECT * FROM app_cutover WHERE id = 1");
     try {
       await exec("INSERT INTO app_cutover (id, status, message) VALUES (1, 'broken', '시험 멈춤') AS n ON DUPLICATE KEY UPDATE status = n.status, message = n.message");
       expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
       expect((await getCutover())?.status).toBe("requested");
-      expect(await cancelCutover()).toBe(true);
+      expect(await cancelCutover(cutoverSeen(await getCutover()))).toBeNull();
       expect((await getCutover())?.status).toBe("broken");
       // 멈춤이 아니던 예약은 취소하면 「취소」
       await exec("UPDATE app_cutover SET status = 'failed', message = NULL WHERE id = 1");
       expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
-      expect(await cancelCutover()).toBe(true);
+      expect(await cancelCutover(cutoverSeen(await getCutover()))).toBeNull();
       expect((await getCutover())?.status).toBe("canceled");
     } finally {
       await exec("DELETE FROM app_cutover WHERE id = 1");

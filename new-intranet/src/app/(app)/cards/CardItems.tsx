@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { DateInput } from "@/components/DateInput";
 import { AmountInput } from "@/components/AmountInput";
 import { ClashNote } from "@/components/ClashNote";
+import { GoneOption } from "@/components/GoneOption";
 import { useKeepGroup, useKeptValue } from "@/components/keepGroup";
 import { CARD_ITEM_MAX, CARD_USER_ETC } from "@/lib/cardKinds";
 import { DATE_RANGE } from "@/lib/dates";
@@ -21,6 +22,7 @@ function UserFields({ v, onSet, names, must, row }: { v: User; onSet: (part: Par
     <>
       <select name="used_name" value={v.pick} onChange={(e) => onSet({ pick: e.target.value })} required={must} aria-label={rowLabel(row, "사용자")} style={{ width: "100%" }}>
         <option value="">고르기</option>
+        <GoneOption value={v.pick} list={[...names, CARD_USER_ETC]} name={v.pick} />
         {names.map((n) => <option key={n} value={n}>{n}</option>)}
         <option value={CARD_USER_ETC}>{CARD_USER_ETC}</option>
       </select>

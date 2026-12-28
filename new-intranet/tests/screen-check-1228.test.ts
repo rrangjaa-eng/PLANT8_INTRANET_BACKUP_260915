@@ -1,0 +1,37 @@
+/** 5차 고침 뒤 화면 확인에서 나온 것이 되풀이되지 않게 본다 */
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { FormError, GoneForm, StaleForm } from "@/lib/form";
+import { STALE_ROW, STALE_SAVE } from "@/lib/ver";
+
+const src = (f: string) => readFileSync(f, "utf8");
+
+describe("지워진 자료의 화면으로 되돌리지 않는다", () => {
+  const e = new GoneForm("없는 자료입니다.", "/reserve/7", "/reserve?tab=each");
+  it("그 자료의 화면에서 온 저장만 목록으로 보낸다", () => {
+    expect(e.backFrom("/reserve/7")).toBe("/reserve?tab=each");
+    expect(e.backFrom("/reserve/7?a=1#x")).toBe("/reserve?tab=each");
+    expect(e.backFrom("/reserve/bill/3")).toBe("/reserve/bill/3");
+    expect(e.backFrom("/reserve/70")).toBe("/reserve/70");
+    expect(e).toBeInstanceOf(StaleForm);
+    expect(e).toBeInstanceOf(FormError);
+  });
+  it("run 이 그 규칙을 쓰고, 상세 화면이 목록으로 옮기는 리저브 저장은 모두 GoneForm 을 던진다", () => {
+    expect(src("src/lib/action.ts")).toMatch(/e instanceof GoneForm \? e\.backFrom\(back\)/);
+    expect(src("src/lib/repo/reserve.ts")).not.toMatch(/"이미 지운 (계산서|PO별 리저브)입니다\."/);
+  });
+});
+
+it("줄 안내는 대화창에 가려 있는 동안 사라지지 않는다", () => {
+  const s = src("src/components/LineCells.tsx");
+  expect(s).toContain('document.querySelector("dialog[open]")');
+  expect(s).toContain('addEventListener("close", start, true)');
+});
+
+it("새 버전 때문에 화면을 새로 열면 저장되지 않았다고 알린다", () => {
+  expect(src("src/components/FormKeeper.tsx")).toMatch(/새 버전으로 바뀌어 저장하지 못했습니다/);
+});
+
+it("겹친 칸이 없을 수도 있으므로 노란 칸이 있다고 잘라 말하지 않는다", () => {
+  for (const m of [STALE_SAVE, STALE_ROW]) expect(m).toContain("같은 칸을 고쳤으면");
+});

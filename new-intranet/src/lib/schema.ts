@@ -104,21 +104,61 @@ export function addedColumns(stmt: string): { table: string; cols: { name: strin
   const cols = splitTop(m[2]).map((add) => ({ name: /^ADD\s+COLUMN\s+`?(\w+)`?\s/i.exec(add)?.[1] ?? "", add }));
   return cols.every((c) => c.name) ? { table: m[1], cols } : null;
 }
+type Added = { name: string; add: string; /** 색인이면 그 칸들과 중복 막기 여부 */ index?: { cols: string[]; unique: boolean } };
+/** 칸·색인 더하기만 하는 문장이면 표와, 더하는 것마다 이름과 토막. 색인 모양(칸 앞부분만·내림차순·글자 색인 등)을 견줄 수 없거나 다른 일이 섞였으면 null */
+export function addedParts(stmt: string): { table: string; parts: Added[] } | null {
+  const m = /^ALTER TABLE\s+`?(\w+)`?\s+([\s\S]+)$/i.exec(stmt.replace(/^\s*--.*$/gm, "").trim());
+  if (!m) return null;
+  const parts: Added[] = [];
+  for (const add of splitTop(m[2])) {
+    const ix = /^ADD\s+(UNIQUE\s+)?(?:KEY|INDEX)\s+`?(\w+)`?\s*\(((?:\s*`?\w+`?\s*,)*\s*`?\w+`?\s*)\)$/i.exec(add) ?? /^ADD\s+(UNIQUE)\s+`?(?!KEY\b|INDEX\b)(\w+)`?\s*\(((?:\s*`?\w+`?\s*,)*\s*`?\w+`?\s*)\)$/i.exec(add);
+    const col = /^ADD\s+COLUMN\s+`?(\w+)`?\s/i.exec(add);
+    if (ix) parts.push({ name: ix[2], add, index: { unique: !!ix[1], cols: ix[3].split(",").map((c) => c.replace(/[`\s]/g, "").toLowerCase()) } });
+    else if (col) parts.push({ name: col[1], add });
+    else return null;
+  }
+  return { table: m[1], parts };
+}
 /**
- * 표 바꾸기는 문장마다 바로 굳고(되돌릴 수 없음) 실행 기록은 그 뒤에 적는다. 그래서 칸은 있는데 기록이 없는 DB 가 생긴다
- * (그 사이에 서버가 끊김, 같은 칸을 더하던 파일이 다른 이름·다른 묶음으로 이미 돎). 그대로 다시 돌리면 「이미 있는 칸」(1060)으로 매번 멈춘다.
- * MySQL 은 한 칸이라도 있으면 문장 전체를 물리므로, 칸 더하기만 하는 문장이면 지금 없는 칸만 골라 더한다.
+ * 표 바꾸기는 문장마다 바로 굳고(되돌릴 수 없음) 실행 기록은 그 뒤에 적는다. 그래서 칸·색인은 있는데 기록이 없는 DB 가 생긴다
+ * (그 사이에 서버가 끊김, 같은 칸을 더하던 파일이 다른 이름·다른 묶음으로 이미 돎). 그대로 다시 돌리면 「이미 있는 칸」(1060)·「이미 있는 색인」(1061)으로 매번 멈춘다.
+ * MySQL 은 하나라도 있으면 문장 전체를 물리므로, 더하기만 하는 문장이면 지금 없는 것만 골라 더한다.
+ * 색인은 이름만 같고 칸·차례·중복 막기가 다르면 다른 색인이므로 그대로 멈춘다.
  * 돌려주는 값: 이렇게 끝냈으면 true, 이 까닭의 오류가 아니면 false(그대로 멈춘다).
  */
 async function addMissing(run: (sql: string, params?: unknown[]) => Promise<unknown>, stmt: string, e: unknown): Promise<boolean> {
-  if ((e as { errno?: number })?.errno !== 1060) return false;
-  const add = addedColumns(stmt);
+  if (![1060, 1061].includes((e as { errno?: number })?.errno ?? 0)) return false;
+  const add = addedParts(stmt);
   if (!add) return false;
+  const ixs = new Map<string, { cols: string[]; unique: boolean }>();
+  for (const r of rowsOf(await run("SELECT INDEX_NAME n, COLUMN_NAME c, NON_UNIQUE nu, SUB_PART sp, COLLATION o FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY INDEX_NAME, SEQ_IN_INDEX", [add.table]))) {
+    const k = String(r.n).toLowerCase(), was = ixs.get(k) ?? { cols: [], unique: Number(r.nu) === 0 };
+    was.cols.push(`${String(r.c).toLowerCase()}${r.sp == null ? "" : `(${r.sp})`}${r.o === "D" ? " desc" : ""}`);
+    ixs.set(k, was);
+  }
+  const same = (p: Added) => {
+    const was = ixs.get(p.name.toLowerCase());
+    return !was || (was.unique === p.index!.unique && was.cols.join() === p.index!.cols.join());
+  };
+  if (add.parts.some((p) => p.index && !same(p))) return false;
   const have = new Set(rowsOf(await run("SELECT COLUMN_NAME c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?", [add.table])).map((r) => String(r.c).toLowerCase()));
-  const missing = add.cols.filter((c) => !have.has(c.name.toLowerCase()));
+  const missing = add.parts.filter((p) => !(p.index ? ixs : have).has(p.name.toLowerCase()));
   if (missing.length) await run(`ALTER TABLE \`${add.table}\` ${missing.map((c) => c.add).join(", ")}`);
   return true;
 }
+
+/**
+ * 이름 바꾸기·옮기기처럼 「없으면 더함」으로는 이어지지 않는 파일: 도중에 끊긴 모습이면 처음 모습으로 돌려놓고 파일을 처음부터 다시 돌린다.
+ * 이미 합쳐진 sql 파일은 고칠 수 없어 여기에 둔다. 기록(app_migration)이 없는 파일에만 부르므로 끝난 DB 에는 닿지 않는다.
+ */
+const BEFORE_FILE: Record<string, (run: (sql: string) => Promise<unknown>) => Promise<void>> = {
+  // 옛 표를 …_old 로 옮긴 뒤 끊기면, 다시 돌 때 옛 표가 없는 것으로 보고 떠 둔 업체 계좌를 옮기지 않았다
+  "020_partner_account_keep.sql": async (run) => {
+    if (!rowsOf(await run("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_partner_account_keep_old'")).length) return;
+    await run("DROP TABLE IF EXISTS app_partner_account_keep");
+    await run("RENAME TABLE app_partner_account_keep_old TO app_partner_account_keep");
+  },
+};
 
 type Queryable = Pool | PoolConnection | Connection;
 const rowsOf = (out: unknown) => ((out as [unknown[]])?.[0] ?? []) as Record<string, unknown>[];
@@ -153,12 +193,13 @@ export async function applySchema(db: Queryable, log: (m: string) => void = () =
       const ran: string[] = [];
       for (const f of files) {
         if (f.file === LEDGER_FILE || done.has(f.file)) continue;
+        await BEFORE_FILE[f.file]?.(run);
         for (const stmt of f.statements) {
           try {
             await run(stmt);
           } catch (e) {
             if (!(await addMissing(run, stmt, e))) throw e;
-            log(`이미 있는 칸은 두고 없는 칸만 더함: ${f.file}`);
+            log(`이미 있는 칸·색인은 두고 없는 것만 더함: ${f.file}`);
           }
         }
         await run("INSERT INTO app_migration (file, applied_at) VALUES (?, ?)", [f.file, nowKst()]);

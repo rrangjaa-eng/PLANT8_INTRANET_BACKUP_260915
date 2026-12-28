@@ -15,6 +15,8 @@ const who = vi.hoisted(() => ({
   me: null as unknown,
   over: {} as Record<string, unknown>,
   started: [] as number[],
+  /** 이 기기 로그인을 이어 주지 못했을 때 저장 안내 뒤에 붙는 말 */
+  resumeSays: "",
   /** 메일 서버 흉내: 보낸 편지를 모은다. fail 이 있으면 그 까닭으로 실패한다 */
   smtp: { sent: [] as { opts: Record<string, unknown>; mail: Record<string, unknown> }[], fail: "" },
 }));
@@ -47,6 +49,10 @@ vi.mock("@/lib/session", () => ({
   requireAdminTeam: async () => who.me,
   currentUser: async () => who.me,
   startSession: async (no: number) => void who.started.push(no),
+  resumeSession: async (no: number) => {
+    who.started.push(no);
+    return who.resumeSays;
+  },
 }));
 vi.mock("@/lib/settings", async (orig) => {
   const real = await orig<typeof import("@/lib/settings")>();
@@ -111,6 +117,7 @@ beforeEach(() => {
   who.me = me;
   who.over = {};
   who.started = [];
+  who.resumeSays = "";
   who.smtp = { sent: [], fail: "" };
 });
 
@@ -201,6 +208,18 @@ describe("직원 추가·수정·삭제", () => {
     expect((await auditOf(`${P}new`)).map((x) => x.action)).toEqual(["추가"]);
     expect((await auditOf(`${P}new`))[0].detail).not.toMatch(/new-member-1/);
     expect((await save({ neo_name: "또직원", neo_id: `${P}new`, neo_subteam: "기획2팀", neo_pass: "new-member-2" })).error).toMatch(/이미 있는 아이디/);
+  });
+  it("추가: 이미 저장된 전송을 다시 보내면 「이미 있는 아이디」가 아니라 첫 결과로 답하고, 두 번 등록하지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const v = { neo_name: "두번직원", neo_id: `${P}recnew`, neo_subteam: "기획1팀", neo_pass: "twice-pass-1", _once: newToken() };
+    const first = await save(v);
+    expect(first.msg).toMatch(/등록했습니다/);
+    const again = await save(v);
+    expect(again.error).toBeUndefined();
+    expect(again.msg).toContain("등록했습니다");
+    expect((await auditOf(v.neo_id)).length).toBe(1);
+    expect((await remove((await memberOf(v.neo_id)).neo_no)).error).toBeUndefined();
+    await exec("DELETE FROM app_audit_log WHERE kind = 'member' AND title LIKE ?", [`%(${v.neo_id})`]);
   });
   it("수정: 화면을 연 뒤 바뀌었으면 덮지 않는다. 비밀번호를 바꾸면 그 직원의 로그인이 끊긴다", async (ctx) => {
     if (!up) return ctx.skip();

@@ -9,7 +9,7 @@ import { audit } from "../audit";
 import { yearList } from "../settingsRules";
 import { cmpYmd, parseYmd, dotOf, isoOf } from "../dates";
 import { cardEventOf } from "../cardKinds";
-import { FormError } from "../form";
+import { FormError, StaleForm } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
 import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 import { invoiceRecord, invoiceTotalSql, type InvoiceItem } from "../invoices";
@@ -613,9 +613,9 @@ export async function lockOpenProject(proNum: number, db: Db, allowLocked = fals
     [proNum],
     db,
   );
-  if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
+  if (!p) throw new StaleForm("그사이 지워진 프로젝트입니다.");
   if (!allowLocked && (yes(p.confirm_admin) || yes(p.confirm_ceo)))
-    throw new FormError("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+    throw new StaleForm("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
 }
 
 /**

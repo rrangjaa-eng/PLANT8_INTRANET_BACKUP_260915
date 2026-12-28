@@ -5,7 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { adjustOnlyAdd, adjustPicked, canFixCompany, canReturnCardUse, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, projectLocked, rateText } from "@/lib/rules";
+import { adjustOnlyAdd, adjustPicked, canEditProject, canFixCompany, canReturnCardUse, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, projectLocked, rateText } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, lineTitles, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -14,6 +14,8 @@ import { payByLine, paymentsForProject, visiblePaymentNums } from "@/lib/repo/pa
 import { pickablePartnerNames, pickableCates } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
+import { lineDropFix, projectDropFix } from "@/lib/syncDrop";
+import { offWhy } from "@/lib/repo/lineLock";
 import { CarryNote } from "@/components/CarryNote";
 import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
 import { CompanyFix, LineBody, LineCates, LineCells, LineRow, WhenShown } from "@/components/LineCells";
@@ -80,6 +82,8 @@ export default async function LinesPage(props: {
   const names = (list: (string | null | undefined)[]) => [...new Set(list.map((n) => (n ?? "").trim()).filter(Boolean))];
   const cate1Names = names([...used.map((u) => u.cate1_name), f.cate1]);
   const cate2Names = names([...used.map((u) => u.cate2_name), f.cate2]);
+  /** 예전 인트라넷 수정 띠: 항목마다 지금 고칠 수 있는지 */
+  const fixOf = new Map(all.map((l) => [l.num, lineDropFix(lineEditable(l, p, payFor(l)) ? null : offWhy(p, l))]));
   const anyEditable = all.some((l) => lineEditable(l, p, payFor(l)));
 
   return (
@@ -103,7 +107,7 @@ export default async function LinesPage(props: {
         {canAdd && <AddRowButton form="bulk">{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
       </div>
       <Flash q={q} />
-      <SyncDropNote refs={[{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트" }, ...[...lineTitles(all)].map(([pk, t]) => ({ tbl: "QUOTATION_LINE", pk, what: `견적 항목 [${t}]${match && !match.has(pk) ? "(검색 조건 밖)" : ""}` }))]} />
+      <SyncDropNote refs={[{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트", ...projectDropFix({ can: canEditProject(me, p), here: false, invoice: isMgmt(me) }) }, ...[...lineTitles(all)].map(([pk, t]) => ({ tbl: "QUOTATION_LINE", pk, what: `견적 항목 [${t}]${match && !match.has(pk) ? "(검색 조건 밖)" : ""}`, fix: fixOf.get(pk) ?? "" }))]} />
       <CarryNote p={p} />
       <p className="note">
         {locked
@@ -242,8 +246,9 @@ export default async function LinesPage(props: {
       </form>
 
       {/* 표 안의 흰 칸은 이 폼에 속한다 (form 속성) */}
-      {/* 두 번 등록 막기는 새 줄마다 제 표(n_once)로 한다. 고친 줄은 줄마다 지문(l_ver)이 막는다 */}
+      {/* 새 줄은 줄마다 제 표(n_once)로 두 번 등록을, 고친 줄은 줄마다 지문(l_ver)으로 덮어쓰기를 막는다. 전송 전체의 표는 응답이 끊긴 뒤 다시 누른 사람에게 첫 저장의 결과를 알린다 */}
       <ActionForm id="bulk" action={saveLinesBulk}>
+        <Once />
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <input type="hidden" name="back" value={back} />
       </ActionForm>

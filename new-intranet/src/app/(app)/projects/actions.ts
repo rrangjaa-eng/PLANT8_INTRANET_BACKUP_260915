@@ -12,7 +12,7 @@ import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject, noLeaderText, projectActions, projectDeleteBlock, projectRequestWaitFor, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
-import { teamGate } from "@/lib/repo/teamGate";
+import { TEAM_GONE, teamGate } from "@/lib/repo/teamGate";
 import {
   childCounts, copyProject, deleteProject, insertProject, REOPEN_NOTE, resetProjectFlags, setProjectFlag, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
@@ -35,7 +35,8 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     subteam = teamName(str(fd, "subteam", 45));
     // 고를 수 있는 팀은 고르는 칸(ProjectForm teamChoices)과 같은 규칙: 같은 팀(sameName)이면 글자 모양이 달라도 받는다
     const allowed = [...(await activeSubteams()), ...allSubteamsOf(await getSettings()), cur?.subteam];
-    if (!subteam || !allowed.some((t) => sameName(t, subteam))) throw new FormError("담당 팀을 골라 주세요.");
+    if (!subteam) throw new FormError("담당 팀을 골라 주세요.");
+    if (!allowed.some((t) => sameName(t, subteam))) throw new FormError(TEAM_GONE); // 골랐는데 목록에 없으면 그사이 없어진 팀이다
   } else if (cur) {
     subteam = teamName(cur.subteam);
   } else {

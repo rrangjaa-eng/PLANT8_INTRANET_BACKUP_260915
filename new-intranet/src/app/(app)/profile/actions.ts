@@ -1,7 +1,7 @@
 "use server";
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
-import { requireAdminTeam, startSession } from "@/lib/session";
+import { requireAdminTeam, resumeSession } from "@/lib/session";
 import { passwordMatches, saveOwnProfile } from "@/lib/repo/members";
 import { FormError, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
@@ -33,7 +33,7 @@ export async function saveProfile(fd: FormData) {
       alsoDo: (c, before) => audit(me, { kind: "member", action: "수정", num: me.neo_no, title: `${name} (${me.neo_id})`, before: { neo_name: before.neo_name }, after: { neo_name: name }, note: changing ? "본인이 비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined }, c),
     });
     // 다른 기기의 로그인은 끊기고, 지금 이 기기는 새로 로그인한 것으로 이어 준다
-    if (since) await startSession(me.neo_no, since);
-    redirect(withMsg("/profile", changing ? "저장했습니다. 비밀번호를 바꿨습니다." : "저장했습니다."));
+    const relogin = since ? await resumeSession(me.neo_no, since) : "";
+    redirect(withMsg("/profile", (changing ? "저장했습니다. 비밀번호를 바꿨습니다." : "저장했습니다.") + relogin));
   }, "/profile");
 }
