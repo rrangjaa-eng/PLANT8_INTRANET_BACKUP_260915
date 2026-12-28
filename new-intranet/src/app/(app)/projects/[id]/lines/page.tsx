@@ -39,7 +39,7 @@ export default async function LinesPage(props: {
   const { id } = await props.params;
   const q = sp(await props.searchParams);
   const p = await projectFor(me, idOf(id));
-  const f = { cate1: q.cate1, cate2: q.cate2, company: q.company };
+  const f = { cate1: q.cate1?.trim(), cate2: q.cate2?.trim(), company: q.company };
   const sort = parseSort(q, LINE_SORT);
   const filtered = !!(f.cate1 || f.cate2 || f.company);
   // 표는 모든 항목으로 그리고 조건에 맞지 않는 항목은 숨긴다(LineRow): 적던 항목이 남의 수정으로 조건에서 빠져도 적은 내용이 남게
@@ -75,8 +75,10 @@ export default async function LinesPage(props: {
   const sc: SortCtx = { base, params: f, sort };
   const t = lineTotals(lines);
   const sum = { e: t.expect, x: t.execute };
-  const cate1Names = [...new Set(used.map((u) => u.cate1_name).filter(Boolean))];
-  const cate2Names = [...new Set(used.map((u) => u.cate2_name).filter(Boolean))];
+  // 옛 이름에 붙은 앞뒤 빈칸은 떼고(거르기도 그렇게 견준다), 지금 고른 이름은 그 분류의 항목이 다 바뀌어 없어져도 목록에 남긴다
+  const names = (list: (string | null | undefined)[]) => [...new Set(list.map((n) => (n ?? "").trim()).filter(Boolean))];
+  const cate1Names = names([...used.map((u) => u.cate1_name), f.cate1]);
+  const cate2Names = names([...used.map((u) => u.cate2_name), f.cate2]);
   const anyEditable = all.some((l) => lineEditable(l, p, payFor(l)));
 
   return (
@@ -85,8 +87,8 @@ export default async function LinesPage(props: {
       {/* 제목이 맨 위, 그 아래 거르개(균형-12: 예전엔 「:::: 대분류 ::::」 거르개가 제목 위에 있었다) */}
       <h1 className="lines-title">실행가·페이먼트 등록</h1>
       <form className="panel filters lines-filter" method="get">
-        <select name="cate1" defaultValue={f.cate1 ?? ""} aria-label="대분류"><option value="">:::::::::: 대분류 ::::::::::</option>{cate1Names.map((n) => <option key={n}>{n}</option>)}</select>
-        <select name="cate2" defaultValue={f.cate2 ?? ""} aria-label="소분류"><option value="">:::::::::: 소분류 ::::::::::</option>{cate2Names.map((n) => <option key={n}>{n}</option>)}</select>
+        <select name="cate1" defaultValue={f.cate1 ?? ""} aria-label="대분류"><option value="">:::::::::: 대분류 ::::::::::</option>{cate1Names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
+        <select name="cate2" defaultValue={f.cate2 ?? ""} aria-label="소분류"><option value="">:::::::::: 소분류 ::::::::::</option>{cate2Names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
         <label className="inline"><b>업체명:</b><input name="company" defaultValue={f.company ?? ""} size={24} /></label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>
@@ -139,7 +141,7 @@ export default async function LinesPage(props: {
                 const inline = editable;
                 const rowBtns = (
                   <>
-                    {card && cardDel && <DelButton message="이 법인카드 사용 항목을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 지워집니다." form={`delc-${l.num}`} what={`${l.cate2_name ?? l.cate1_name ?? ""} 항목`} />}
+                    {card && cardDel && <DelButton message={cardUses.has(Number(l.card_num)) ? "이 법인카드 사용 항목을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 지워집니다." : "법인카드 사용 내역과 이어지지 않은 옛 항목이라 이 견적에서만 지워집니다. 삭제하시겠습니까?"} form={`delc-${l.num}`} what={`${l.cate2_name ?? l.cate1_name ?? ""} 항목`} />}
                     {editable && (
                       <>
                         {/* 지급요청서에 묶인 줄은 지급요청서를 먼저 지워야 하므로 삭제 버튼을 보이지 않는다 */}
@@ -187,7 +189,7 @@ export default async function LinesPage(props: {
                         <td>
                           {fill ? (
                             <span className="inline">
-                              <input className="cell in" form={`co-${l.num}`} name="company" defaultValue={l.quo_company ?? ""} list="partner-names" maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다" aria-label={`${l.cate2_name ?? ""} 항목 업체명`} />
+                              <input className="cell in" form={`co-${l.num}`} name="company" defaultValue={l.quo_company ?? ""} list="partner-names" maxLength={500} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다" aria-label={`${l.cate2_name ?? ""} 항목 업체명`} />
                               <button className="btn small" type="submit" form={`co-${l.num}`} aria-label={`${l.cate2_name ?? ""} 항목 업체명 저장`}>저장</button>
                             </span>
                           ) : (
@@ -203,7 +205,7 @@ export default async function LinesPage(props: {
                         <span className="adjust-tag" title="조정 항목: 지급 없이 합계만 바로잡는 항목이라 페이먼트로 올리지 않습니다">{LINE_STATUS.adjust}</span>
                       ) : card ? (
                         <>
-                          <Link className="btn small primary pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link>
+                          {cardUses.has(Number(l.card_num)) ? <Link className="btn small primary pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link> : <span className="muted" title="이 항목과 이어진 법인카드 사용 내역이 없습니다">{st}</span>}
                           {canReturn(l) && <ConfirmButton className="btn small pay" form={`retc-${l.num}`} message={CARD_RETURN_ASK} title="다른 사람이 잘못 붙인 법인카드 사용이면 붙인 사람에게 돌려보냅니다">{CARD_RETURN}</ConfirmButton>}
                         </>
                       ) : payNum && !canOpenPay.has(payNum) ? (
@@ -264,7 +266,7 @@ export default async function LinesPage(props: {
 
 
       {all.filter((l) => lineEditable(l, p, null) && !payOf.has(l.num)).map((l) => (
-        <ActionForm key={l.num} id={`del-${l.num}`} action={removeLine} hidden data-nokeep data-drops={`line:${l.num}`}>
+        <ActionForm key={l.num} id={`del-${l.num}`} ver={verOf(l, LINE_VER)} action={removeLine} hidden data-nokeep data-drops={`line:${l.num}`}>
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="num" value={l.num} />
           <input type="hidden" name="back" value={back} />
@@ -288,7 +290,7 @@ export default async function LinesPage(props: {
       {cardDel && lines.filter(isCardLine).map((l) => {
         const use = l.card_num ? cardUses.get(Number(l.card_num)) : undefined;
         return (
-          <ActionForm key={`c${l.num}`} id={`delc-${l.num}`} ver={use && verOf(use, CARD_VER)} action={use ? removeCardUse : removeLine} hidden data-nokeep>
+          <ActionForm key={`c${l.num}`} id={`delc-${l.num}`} ver={use ? verOf(use, CARD_VER) : verOf(l, LINE_VER)} action={use ? removeCardUse : removeLine} hidden data-nokeep>
             {use ? <input type="hidden" name="num" value={l.card_num ?? ""} /> : <><input type="hidden" name="pro_num" value={p.pro_num} /><input type="hidden" name="num" value={l.num} /></>}
             <input type="hidden" name="back" value={back} />
           </ActionForm>

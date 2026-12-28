@@ -362,9 +362,12 @@ export async function paymentCounts(companies: string[], m: Member): Promise<(co
   const got = new Map<string, number>();
   if (names.length) {
     const w = where({}, m);
-    for (const r of await rows<{ k: string; n: number }>(
-      `SELECT LOWER(${teamNameSql("A.com_name")}) k, COUNT(*) n FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num
-       WHERE ${w.sql} AND ${teamNameSql("A.com_name")} IN (${names.map(() => "?").join(",")}) GROUP BY k`, [...w.params, ...names])) got.set(r.k, Number(r.n));
+    // 같은 이름인지는 DB 가 정한다(Café·Cafe 처럼 DB 만 같다고 보는 이름이 있어, 묶은 뒤 화면 쪽에서 다시 찾으면 0건이 된다)
+    const same = `${teamNameSql("A.com_name")} = ?`;
+    const r = await one<Record<string, number>>(
+      `SELECT ${names.map((_, i) => `SUM(${same}) n${i}`).join(", ")} FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num
+       WHERE ${w.sql} AND ${teamNameSql("A.com_name")} IN (${names.map(() => "?").join(",")})`, [...names, ...w.params, ...names]);
+    names.forEach((n, i) => got.set(n, Number(r?.[`n${i}`] ?? 0)));
   }
   return (c) => got.get(key(c)) ?? 0;
 }

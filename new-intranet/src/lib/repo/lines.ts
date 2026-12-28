@@ -1,6 +1,8 @@
 import { won } from "../money";
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
 import { adjustStatusOf, cardLineSql, lineAmounts, lineCompanySql, lineFreeSql, lineRemarkSql, lineStatusSql, lineSumSql } from "../rules";
+import { isFreeCate2 } from "../cateRules";
+import { teamNameSql } from "../roleSql";
 import { holdPartner, resolveCategory } from "./masters";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
@@ -71,14 +73,9 @@ const LINE_COLS = `l.*, ${lineCompanySql("l.")} AS company_text, ${lineRemarkSql
 export async function listLines(proNum: number, f: LineFilter = {}, sort?: Sort) {
   const w = ["pro_num = ?"];
   const p: unknown[] = [proNum];
-  if (f.cate1) {
-    if (/^\d+$/.test(f.cate1)) (w.push("cate1_num = ?"), p.push(Number(f.cate1)));
-    else (w.push("cate1_name = ?"), p.push(f.cate1));
-  }
-  if (f.cate2) {
-    if (/^\d+$/.test(f.cate2)) (w.push("cate2_num = ?"), p.push(Number(f.cate2)));
-    else (w.push("cate2_name = ?"), p.push(f.cate2));
-  }
+  // 고르는 칸(usedCategories)은 이름이므로 이름으로만 거른다: 숫자를 번호로 보면 「2026」처럼 숫자로 적은 분류 이름이 다른 분류로 걸러진다
+  if (f.cate1) (w.push(`${teamNameSql("cate1_name")} = ?`), p.push(f.cate1));
+  if (f.cate2) (w.push(`${teamNameSql("cate2_name")} = ?`), p.push(f.cate2));
   if (f.company) (w.push(looseSql(lineCompanySql())), p.push(looseOf(f.company)));
   return rows<Line>(`SELECT ${LINE_COLS} FROM QUOTATION_LINE l WHERE ${w.join(" AND ")} ORDER BY ${orderSql(sort, LINE_SORT, "num ASC")}`, p);
 }
@@ -129,6 +126,18 @@ async function values(v: LineInput, db: Db, keep?: { cate1: number | null; cate2
   return { c, a };
 }
 
+/**
+ * 분류표에서 없어진 분류를 그대로 둔 채 다른 칸만 고치면, 이름을 찾을 곳이 없어 적혀 있던 분류 이름이 지워졌다. 그대로 둔 분류는 적혀 있던 이름을 지킨다.
+ * 견적 항목과 법인카드 사용(repo/cards)이 함께 쓴다.
+ */
+export function keepCateNames<T extends { cate1_name: string; cate2_name: string }>(
+  c: T, v: { cate1: number; cate2: number }, old: Pick<LineRow, "cate1_num" | "cate1_name" | "cate2_num" | "cate2_name">,
+): T {
+  const same1 = v.cate1 === Number(old.cate1_num ?? 0);
+  const same2 = same1 && v.cate2 === Number(old.cate2_num ?? 0) && !isFreeCate2(v.cate2);
+  return { ...c, cate1_name: c.cate1_name || (same1 ? old.cate1_name ?? "" : ""), cate2_name: c.cate2_name || (same2 ? old.cate2_name ?? "" : "") };
+}
+
 export async function insertLine(proNum: number, v: LineInput, writer: string, db: Db): Promise<number> {
   const { c, a } = await values(v, db);
   const r = await exec(
@@ -155,7 +164,8 @@ export async function updateLine(line: LockedLine, v: LineInput, writer: string,
   const num = line.num;
   // 저장할 때는 늘 계산값(견적가 = 단가×수량×일수, 매출이익 = 견적가 − 실행가). 옛 저장값을 되살리지 않는다
   const keep = { cate1: line.cate1_num, cate2: line.cate2_num, company: line.quo_company };
-  const { c, a } = await values(v, db, keep);
+  const { c: found, a } = await values(v, db, keep);
+  const c = keepCateNames(found, v, line);
   await exec(
     `UPDATE QUOTATION_LINE SET ${OPEN_STATUS_SET}, cate1_num=?, cate1_name=?, cate2_num=?, cate2_name=?, quo_price=?, quo_soo=?, quo_day=?,
        quo_expect=?, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark=?, writeID=? WHERE num = ?`,

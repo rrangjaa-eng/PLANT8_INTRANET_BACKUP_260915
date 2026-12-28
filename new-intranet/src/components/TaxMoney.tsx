@@ -54,7 +54,7 @@ export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있�
     <>
       <input type="hidden" ref={box as Ref<HTMLInputElement>} />
       <label {...own}>공급가
-        <AmountInput name="supply" value={supply} maxLength={20} onValue={(v) => recalc(v, tax)} />
+        <AmountInput name="supply" value={supply} onValue={(v) => recalc(v, tax)} />
       </label>
       <label {...own}>세금
         <select name="tax" value={tax} onChange={(e) => recalc(supply, e.target.value)}>
@@ -64,11 +64,11 @@ export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있�
       </label>
       <label {...own}>{/* 이름은 늘 「세액」으로 두고 더하는지 빼는지만 괄호로 알린다 (세금 구분마다 이름이 바뀌어 다른 칸처럼 보였다) */}
       {kind === "withhold" ? "세액 (뺄 금액)" : kind === "vat" ? "세액 (더할 금액)" : "세액"}
-        <AmountInput name="tax_amount" value={kind === "none" ? "" : amount} disabled={kind === "none"} maxLength={20}
+        <AmountInput name="tax_amount" value={kind === "none" ? "" : amount} disabled={kind === "none"}
           placeholder={kind === "none" ? "자동 계산 없음" : undefined} onValue={(v) => setVal({ ...val, amount: v })} />
       </label>
       <label data-keep-own="">지급 금액 *
-        <input className={valid(pay) ? "num" : "num bad"} name="pay_money" value={pay} required readOnly tabIndex={-1} maxLength={20} {...PLAIN} />
+        <input className={valid(pay) ? "num" : "num bad"} name="pay_money" value={pay} required readOnly tabIndex={-1} {...PLAIN} />
         <small className="muted">{kind === "none" ? "공급가 그대로" : <span title={rule.formula}>공급가 {kind === "vat" ? "+" : "−"} {tax} 세액</span>} · 자동 계산{kind === "none" ? "" : " (세액을 고치면 따라 바뀜)"}</small>
         {savedPay !== null && payNow !== null && payNow !== savedPay && <small className="error">저장된 지급 금액은 {fmt(savedPay)}원입니다. 저장하면 위 금액으로 바뀝니다.</small>}
       </label>

@@ -1,7 +1,7 @@
 "use client";
 import { ClashNote } from "./ClashNote";
 import { GoneOption } from "./GoneOption";
-import { useKeptValue } from "./keepGroup";
+import { inLocked, useKeptValue } from "./keepGroup";
 import { rowLabel } from "@/lib/form";
 import { CATE1_ETC as ETC1, CATE2_NONE as NONE2, isFreeCate2 } from "@/lib/cateRules";
 
@@ -38,7 +38,8 @@ export function CategoryPicker(props: {
   const say = (x: Val) => [name1(x), name2(x)].filter(Boolean).join(" · ");
   const { box, val, setVal, clash, take } = useKeptValue<Val>({
     key: `cate:${props.idPrefix ?? "cat"}`, now, same,
-    tell: (x) => `${props.row !== undefined ? rowLabel(props.row, "대분류·소분류") : "대분류·소분류"}: ${say(x) || "(빈칸)"}`,
+    // 구분을 일반관리비·접대비로 바꾸면 분류 칸이 묶음째 꺼진다(CardKind). 내가 숨긴 칸이라 「다시 넣지 못했다」고 알리지 않는다
+    tell: (x): string => inLocked(box.current) ? "" : `${props.row !== undefined ? rowLabel(props.row, "대분류·소분류") : "대분류·소분류"}: ${say(x) || "(빈칸)"}`,
   });
   const { c1, t1, c2, t2 } = val;
   const subs = props.cate2.filter((x) => Number(x.CATE_NUM) === c1);

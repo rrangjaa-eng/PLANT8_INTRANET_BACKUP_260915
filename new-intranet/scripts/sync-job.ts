@@ -28,7 +28,7 @@ import { normalizeLegacyValues, normalizeSummary } from "../src/lib/legacyNormal
 import { teamNameSql } from "../src/lib/roleSql";
 import { getSettings } from "../src/lib/settings";
 import { allSubteamsOf } from "../src/lib/settingsRules";
-import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeAws, promoteStage, settleImportedProjects, zeroDatesToNull, decodeOldEntities } from "./syncMerge";
+import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeAws, promoteStage, settleImportedProjects, splitBizNames, zeroDatesToNull, decodeOldEntities } from "./syncMerge";
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import {
   AFTER_CUTOVER_DAYS, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, markCutoverRunning, noteCutoverClosed, noteCutoverResult, noteOldInput,
@@ -336,9 +336,11 @@ async function backup(project: string, instance: string) {
  * 전환 때 업체의 은행·계좌번호·예금주(app_partner_account) 다루기 (이 시스템에서 고친 계좌는 가져간다).
  * 떠 두는 표 app_partner_account_keep 은 sql/020 마이그레이션으로 늘 있고 평소에는 비어 있다(실행 중에 표를 만들거나 바꾸지 않는다).
  * keepPartnerAccounts: 옛 표를 바꾸기 전에 나눈 값과 그때의 업체 이름·옛 계좌 칸(live_raw)을 떠 두고,
- *   마지막 가져오기 기준(<DB>_aws)의 옛 칸 값(base_raw)을 함께 적는다. 이미 떠 둔 줄이 있으면(앞선 전환이 끝나지 못함) 그것을 쓴다.
- * carryPartnerAccounts: 옛 표와 구버전 자료를 다시 넣은 뒤에 부른다. 한 트랜잭션.
- *  - 이 시스템에서 고친 계좌(떠 둔 raw 가 기준과 다름, 또는 기준에 없는 업체)만 되살리고 예전 한 칸도 그 값으로 맞춘다.
+ *   마지막 가져오기 기준(<DB>_aws)의 옛 칸 값(base_raw)을 함께 적는다.
+ *   떠 둔 것은 전환이 끝날 때까지 지우지도 고치지도 않는다(clearPartnerKeep). 멈춘 전환을 다시 하면 처음 떠 둔 그것을 그대로 쓴다:
+ *   그때 DB 는 이미 덤프로 바뀌었고 기준도 지워져, 다시 뜨면 예전 계좌를 「이 시스템에서 고친 계좌」로 잘못 보아 새 계좌를 덮는다.
+ * carryPartnerAccounts: 옛 표와 구버전 자료를 다시 넣은 뒤에 부른다. 한 트랜잭션. 떠 둔 것은 읽기만 하므로 몇 번 불러도 같다.
+ *  - 이 시스템에서 고친 계좌(EDITED)만 되살리고 예전 한 칸도 그 값으로 맞춘다.
  *  - 업체 번호가 같고 이름이 떠 둘 때 이름 또는 지난 기준 이름과 같을 때만 붙인다. 번호가 다른 업체에 다시 쓰였으면 붙이지 않고, 그 번호에 남은 나눈 값도 치워 덤프 값으로 다시 나누게 한다.
  *  - 고치지 않은 계좌는 되살리지 않는다. 예전 인트라넷에서 그 뒤에 바뀌었으면 덤프 값이 더 새것이고,
  *    나눈 값은 이 작업 회차 끝(main)에서 덤프 값으로 다시 나눈다(accounts.ts syncPartnerAccounts).
@@ -351,45 +353,52 @@ async function tableExists(database: string, table: string) {
 /**
  * 같은 업체인가: 번호가 같고 덤프의 업체 이름이 떠 둘 때 이름(com_name) 또는 지난 기준의 이름(base_name)과 같다(앞뒤 빈칸 무시: JS trim 과 같은 글자 모음, roleSql.teamNameSql).
  * base_name 도 보는 까닭: 이 시스템에서 업체 이름만 고쳤으면 덤프에는 예전 이름이 들어와 com_name 과 다르다.
+ * 이름이 비면 같은 업체인지 알 수 없으므로 다른 업체로 본다(떠 둘 때 업체가 없던 기록은 com_name 이 '' 다).
  */
 const SAME_PARTNER =
-  `(${teamNameSql("P.company")} = ${teamNameSql("K.com_name")} OR (K.has_base = 1 AND ${teamNameSql("P.company")} = ${teamNameSql("K.base_name")}))`;
-export async function keepPartnerAccounts(base: string) {
-  const [[k]] = (await pool().query("SELECT COUNT(*) n FROM app_partner_account_keep")) as unknown as [{ n: number }[]];
-  if (!Number(k.n))
-    await pool().query(
+  `(${teamNameSql("P.company")} <> '' AND (${teamNameSql("P.company")} = ${teamNameSql("K.com_name")} OR (K.has_base = 1 AND ${teamNameSql("P.company")} = ${teamNameSql("K.base_name")})))`;
+/** 두 계좌 글자가 같은가. 가져오기(syncMerge.same)처럼 대소문자까지 가린다: 예금주를 ABC → abc 로 고친 것도 고친 것이다 */
+const sameRaw = (a: string, b: string) => `(BINARY COALESCE(${a}, '') = BINARY COALESCE(${b}, ''))`;
+/** 떠 둔 줄(K)이 이 시스템에서 고친 계좌인가: 나눈 값이 바꾸기 전 계좌 칸과 같고(낡지 않음), 그 값이 지난 가져오기 기준과 다르거나 기준에 없는 업체 */
+const EDITED = `(K.has_live = 1 AND ${sameRaw("K.raw", "K.live_raw")} AND NOT (K.has_base = 1 AND ${sameRaw("K.raw", "K.base_raw")}))`;
+/** 떠 둔 것이 있는가 */
+async function partnerKept(): Promise<boolean> {
+  const [r] = await pool().query("SELECT EXISTS (SELECT 1 FROM app_partner_account_keep) OR EXISTS (SELECT 1 FROM app_partner_info WHERE com_name IS NOT NULL) k");
+  return Number((r as { k: number }[])[0].k) === 1;
+}
+/** resuming: 멈춘 전환을 다시 하는 중. 아니면 남아 있는 것은 지난 전환 것이라 버리고 새로 뜬다. 한 트랜잭션이라 반만 뜬 채 남지 않는다 */
+export async function keepPartnerAccounts(base: string, resuming: boolean) {
+  if (resuming && (await partnerKept())) return;
+  const hasBase = await tableExists(base, "fone_partners");
+  await tx(async (c) => {
+    await clearPartnerKeep(c);
+    await c.query(
       `INSERT INTO app_partner_account_keep (partner_num, com_name, bank, account_no, holder, raw, sure, note, updated_at, live_raw, has_live)
        SELECT A.partner_num, P.company, A.bank, A.account_no, A.holder, A.raw, A.sure, A.note, A.updated_at, P.account_number, P.num IS NOT NULL
        FROM app_partner_account A LEFT JOIN fone_partners P ON P.num = A.partner_num`,
     );
-  if (await tableExists(base, "fone_partners"))
-    await pool().query(
-      `UPDATE app_partner_account_keep K JOIN \`${base}\`.fone_partners B ON B.num = K.partner_num
-       SET K.base_raw = B.account_number, K.base_name = B.company, K.has_base = 1 WHERE K.has_base = 0`,
+    // 업체의 사업자등록번호·사용 중지(app_partner_info)는 이 시스템에만 있는 값이라 표를 그대로 두고, 바꾸기 전 이름만 적어 둔다(업체가 없으면 '')
+    await c.query("UPDATE app_partner_info K LEFT JOIN fone_partners P ON P.num = K.partner_num SET K.com_name = COALESCE(P.company, '')");
+    if (!hasBase) return;
+    await c.query(
+      `UPDATE app_partner_account_keep K JOIN \`${base}\`.fone_partners B ON B.num = K.partner_num SET K.base_raw = B.account_number, K.base_name = B.company, K.has_base = 1`,
     );
-  // 업체의 사업자등록번호·사용 중지(app_partner_info)는 이 시스템에만 있는 값이라 표를 그대로 두고, 바꾸기 전 이름만 적어 둔다.
-  // 이미 적혀 있으면(앞선 전환이 끝나지 못함) 그 이름을 그대로 쓴다: 그사이 옛 표는 덤프 이름으로 바뀌었을 수 있다
-  await pool().query("UPDATE app_partner_info K JOIN fone_partners P ON P.num = K.partner_num SET K.com_name = COALESCE(P.company, '') WHERE K.com_name IS NULL");
-  if (await tableExists(base, "fone_partners"))
-    await pool().query(
-      `UPDATE app_partner_info K JOIN \`${base}\`.fone_partners B ON B.num = K.partner_num SET K.base_name = B.company, K.has_base = 1 WHERE K.has_base = 0`,
-    );
+    await c.query(`UPDATE app_partner_info K JOIN \`${base}\`.fone_partners B ON B.num = K.partner_num SET K.base_name = B.company, K.has_base = 1`);
+  });
 }
-/** 업체 정보에 적어 둔 바꾸기 전 이름을 비운다: 전환이 끝났거나, 옛 표를 바꾸기 전에 멈췄을 때 */
-const clearInfoNames = "UPDATE app_partner_info SET com_name = NULL, base_name = NULL, has_base = 0 WHERE com_name IS NOT NULL OR has_base = 1";
+/** 떠 둔 것을 비운다: 전환이 끝났거나, 옛 표를 바꾸기 전에 멈췄을 때. 멈춘 전환을 다시 할 때 쓰므로 그 밖에는 비우지 않는다 */
+export async function clearPartnerKeep(c: Db = pool()) {
+  await c.query("DELETE FROM app_partner_account_keep");
+  await c.query("UPDATE app_partner_info SET com_name = NULL, base_name = NULL, has_base = 0 WHERE com_name IS NOT NULL OR has_base = 1");
+}
 export async function carryPartnerAccounts() {
   const c = await pool().getConnection();
   const n = (x: unknown) => (x as { affectedRows: number }).affectedRows;
   let kept = 0, fresh = 0, other = 0, gone = 0, infoGone = 0;
   try {
     await c.beginTransaction();
-    // 이 시스템에서 고치지 않은 계좌는 덤프 값을 따른다.
-    // 고친 것 = 나눈 값이 바꾸기 전 계좌 칸과 같고(낡지 않음) 그 값이 지난 가져오기 기준과 다름
-    const [drop] = await c.query(
-      `DELETE FROM app_partner_account_keep WHERE has_base = 1
-         AND (COALESCE(raw, '') = COALESCE(base_raw, '') OR (has_live = 1 AND NOT (COALESCE(raw, '') <=> COALESCE(live_raw, ''))))`,
-    );
-    fresh = n(drop);
+    const [un] = await c.query(`SELECT COUNT(*) n FROM app_partner_account_keep K WHERE NOT ${EDITED}`);
+    fresh = Number((un as { n: number }[])[0].n);
     // 번호는 같은데 다른 업체가 된 곳: 붙이지 않고, 남아 있던 나눈 값도 치운다
     const [mis] = await c.query(
       `DELETE A FROM app_partner_account A JOIN app_partner_account_keep K ON K.partner_num = A.partner_num
@@ -399,21 +408,19 @@ export async function carryPartnerAccounts() {
     await c.query(
       `REPLACE INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at)
        SELECT K.partner_num, K.bank, K.account_no, K.holder, K.raw, K.sure, K.note, K.updated_at
-       FROM app_partner_account_keep K JOIN fone_partners P ON P.num = K.partner_num AND ${SAME_PARTNER}`,
+       FROM app_partner_account_keep K JOIN fone_partners P ON P.num = K.partner_num AND ${SAME_PARTNER} WHERE ${EDITED}`,
     );
     const [set] = await c.query(
       `UPDATE fone_partners P JOIN app_partner_account_keep K ON K.partner_num = P.num AND ${SAME_PARTNER}
        SET P.account_number = K.raw
-       WHERE K.raw IS NOT NULL AND NOT (COALESCE(K.raw, '') <=> COALESCE(P.account_number, ''))`,
+       WHERE ${EDITED} AND K.raw IS NOT NULL AND NOT ${sameRaw("K.raw", "P.account_number")}`,
     );
     kept = n(set);
-    await c.query("DELETE FROM app_partner_account_keep");
     // 사업자등록번호·사용 중지: 없어진 업체와, 번호는 같은데 다른 업체가 된 곳에는 남기지 않는다
     const [info] = await c.query(
       `DELETE K FROM app_partner_info K LEFT JOIN fone_partners P ON P.num = K.partner_num WHERE P.num IS NULL OR (K.com_name IS NOT NULL AND NOT (${SAME_PARTNER}))`,
     );
     infoGone = n(info);
-    await c.query(clearInfoNames);
     const [g] = await c.query("DELETE A FROM app_partner_account A LEFT JOIN fone_partners P ON P.num = A.partner_num WHERE P.num IS NULL");
     gone = n(g);
     await c.commit();
@@ -478,6 +485,54 @@ export async function passwordsChangedSince(): Promise<{ neo_id: string; neo_pas
   return r as { neo_id: string; neo_pass: string }[];
 }
 
+/** 받은 덤프 DB 에 어느 덤프인지 적어 둔다(기준으로 올릴 때 함께 옮겨진다). 지문은 건수·합계라 업체 이름·계좌처럼 글자만 다른 덤프를 가리지 못한다 */
+async function markDump(database: string, ref: string) {
+  await pool().query(`DROP TABLE IF EXISTS \`${database}\`.app_dump_ref`);
+  await pool().query(`CREATE TABLE \`${database}\`.app_dump_ref (ref VARCHAR(100) NOT NULL PRIMARY KEY)`);
+  await pool().query(`INSERT INTO \`${database}\`.app_dump_ref VALUES (?)`, [ref]);
+}
+async function dumpMark(database: string): Promise<string | null> {
+  if (!(await tableExists(database, "app_dump_ref"))) return null; // 이 표시가 생기기 전에 만든 기준
+  const [r] = await pool().query(`SELECT ref FROM \`${database}\`.app_dump_ref`);
+  return (r as { ref: string }[])[0]?.ref ?? null;
+}
+/**
+ * 견줄 기준(<DB>_aws)은 지난번에 반영한 덤프(last)여야 한다(지문과 적어 둔 덤프 이름). DB 를 되살리면 기준만 더 새것이거나 없을 수 있다.
+ * 없거나, 비었거나, 반쯤 옮겨졌거나, 다른 덤프면 그 덤프로 다시 만든다. 그 덤프가 버킷에 없으면(이틀 넘게 반영 못 함) 멈춘다:
+ * 빈 기준·틀린 기준으로 견주면 예전 인트라넷 줄을 모두 「추가」로 보아 이 시스템에서 고친 값을 예전 값으로 덮는다.
+ * 바뀐 것만 가져오기와 전환(업체 계좌·이름 견주기)이 모두 쓴다. Cloud SQL 이 바쁘면 false.
+ */
+async function ensureBase(a: { project: string; bucket: string; instance: string; database: string; dumps: Dumps; names: ReturnType<typeof syncDbs> }, last: string): Promise<boolean> {
+  const { bucket, dumps: d, names } = a;
+  const conn = await pool().getConnection();
+  try {
+    const want = last ? await dumpFingerprint(bucket, d, last) : "";
+    const have = (await dbExists(conn, names.base)) ? norm(await fingerprint(names.base).catch(() => "")) : "";
+    const mark = have ? await dumpMark(names.base) : null;
+    if (want && have === want && (mark === null || mark === last)) return true;
+    const lastDump = d.all.get(last)?.dump;
+    if (!want || !lastDump) {
+      const m = `견줄 기준(지난번 반영한 예전 인트라넷 자료${last ? ` ${last}` : ""})이 ${have ? "덤프와 다르고" : "없고"} 버킷에도 남아 있지 않아 멈춥니다. 기준 없이 견주면 새 인트라넷에서 고친 값을 예전 값으로 덮습니다. 개발 담당에게 알려 주세요.`;
+      await writeObject(bucket, "state/last-error.txt", m);
+      throw new Error(m);
+    }
+    log(`견줄 기준이 ${have ? "지난번 덤프와 달라" : "없어"} 지난번 덤프(${last})로 다시 만듭니다`);
+    // 다른 이름으로 다 받고 지문을 맞춰 본 뒤 한꺼번에 기준으로 옮긴다(받다가 끊기면 기준이 반쯤 빈 채 남지 않게)
+    if ((await stageDump(a.project, a.instance, bucket, lastDump, a.database, names.stage)) === "busy") {
+      await conn.query(`DROP DATABASE IF EXISTS \`${names.stage}\``);
+      return false;
+    }
+    const got = norm(await fingerprint(names.stage));
+    if (got !== want) throw new Error(`지난번 덤프를 다시 받았지만 지문이 다릅니다 ${last}\n[원본]\n${want}\n[받은 덤프]\n${got}`);
+    await decodeOldEntities(conn, names.stage); // 운영 DB 와 같은 글자로 견주게(바뀐 것만 가져오기는 뒤에서 한 번 더 해도 같다)
+    await markDump(names.stage, last);
+    await promoteStage(conn, names);
+    return true;
+  } finally {
+    conn.release();
+  }
+}
+
 /** 전환이 옛 표를 이미 갈아 끼웠는지 (실패했을 때 안내를 다르게 한다) */
 let replaced = false;
 
@@ -493,6 +548,9 @@ async function fullReplace(
   // 멈춘 전환을 다시 하는 때는 앞 회차가 이미 비웠을 수 있다(구버전 페이먼트 기록은 파일 번호로 옮겨 둔 채라 그대로 이어진다)
   if (!a.resuming && !(await cafe24Recorded()))
     throw new Error("cafe24 인트라넷(2025·2026) 자료의 번호 기록이 없어 전환을 시작하지 않았습니다. 자동 가져오기 기록에서 cafe24 인트라넷 자료 오류를 먼저 확인해 주세요");
+  // 업체 이름·계좌를 견줄 기준부터 맞춘다. 이미 떠 둔 것이 있으면(멈춘 전환을 다시 함) 그것을 쓰므로 기준을 보지 않는다
+  const last = await importedRef();
+  if (last && !(a.resuming && (await partnerKept())) && !(await ensureBase(a, last))) throw new Error("Cloud SQL에서 다른 작업이 진행 중입니다. 잠시 뒤 다시 실행하세요");
   // 덤프를 먼저 따로 받아 원본 지문과 견준다. 다르면 운영 DB에는 손대지 않고 멈춘다
   log(`먼저 따로 받아 확인: gs://${a.bucket}/${a.files.dump}`);
   if ((await stageDump(a.project, a.instance, a.bucket, a.files.dump, a.database, a.names.stage)) === "busy")
@@ -507,7 +565,7 @@ async function fullReplace(
   log("바꾸기 전 백업을 만듭니다");
   await backup(a.project, a.instance);
   // 업체 계좌 나눈 값은 바꾸는 동안 화면이 다시 나눠 덮을 수 있어 먼저 따로 떠 둔다
-  await keepPartnerAccounts(a.names.base);
+  await keepPartnerAccounts(a.names.base, a.resuming);
   // 바꾸기 전 비밀번호 칸의 지문을 적어 둔다: 바꾼 뒤 달라진 직원은 예전 인트라넷에서 마지막으로 비밀번호를 바꾼 사람이다(notePasswordsBefore 머리말)
   await notePasswordsBefore(a.resuming);
   // 다시 하는 전환이면 앞 전환 끝에 건 중복·연결 장치를 먼저 뺀다. 덤프가 옛 표를 지우고 다시 만들 때 막히거나 어긋나지 않게
@@ -603,6 +661,8 @@ export async function cutoverBody(
   const relinked = await rebuildPaymentLines(pool());
   log(`페이먼트에 묶은 견적 항목: ${relinked}건 다시 만듦`);
   const guard = await ensureCutoverConstraints(pool());
+  // 이 시스템에서 이름을 맞춰 둔 등록이 예전 이름으로 돌아와 한 사업자등록번호에 업체명이 둘이 될 수 있다. 어느 이름이 맞는지는 사람이 정한다
+  guard.problems.push(...(await splitBizNames(pool(), a.database)).map((x) => x.detail));
   if (guard.cleaned.length) log(`가리키는 곳이 없어진 기록 정리: ${guard.cleaned.join(", ")}`);
   log(`전환 뒤 장치 걸음: ${guard.added.length}개${guard.problems.length ? ` · 확인 필요 ${guard.problems.length}건` : ""}`);
   // 전환 뒤에는 옛 글자 그대로의 비밀번호를 쓸 일이 없으므로 비운다 (해시가 만들어진 직원만).
@@ -621,7 +681,7 @@ export async function cutoverBody(
     settled.dropped ? `새 인트라넷에서 지웠던 프로젝트 ${settled.dropped}건을 다시 지움` : "",
     settled.kept ? `지웠던 프로젝트 가운데 딸린 자료가 있어 남긴 것 ${settled.kept}건` : "",
     settled.renumbered ? `번호가 겹치거나 없던 프로젝트 ${settled.renumbered}건에 새 번호` : "",
-    ...guard.problems.map((x) => `확인 필요(전환 뒤 장치): ${x}`),
+    ...guard.problems.map((x) => `확인 필요: ${x}`),
   ].filter(Boolean);
   const report = await cutoverReport(a.names.stage, a.database, a.ref, at, notes);
   await noteCutoverResult(a.ref, at, JSON.stringify(report));
@@ -762,13 +822,14 @@ export async function work(project: string, bucket: string, instance: string, da
       const msg = await fullReplace({ project, bucket, instance, database, ref, files: d.all.get(ref)!, dumps: d, names, resuming: halfway });
       if (taken) await finishCutover(true, msg);
       else await recordCutoverDone(msg);
+      // 전환은 끝났으므로 여기서 막혀도 실패로 적지 않는다(다음 전환은 어차피 새로 뜬다)
+      await clearPartnerKeep().catch((x) => log(`떠 둔 업체 계좌·이름을 비우지 못함: ${x instanceof Error ? x.message : x}`));
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
       // 옛 표를 바꾸기 전에 멈췄으면 떠 둔 업체 계좌도 버린다. 남기면 다음 전환이 그 사이 직원이 고친 계좌 대신 이 옛 사본을 되돌린다.
       // 멈춘 전환을 다시 하는 중이면 버리지 않는다: 그 사본은 처음 바꾸기 전에 뜬 것이고, 지금 DB는 반쯤 바뀌어 다시 뜰 수 없다
       if (!replaced && !halfway) {
-        await pool().query("DELETE FROM app_partner_account_keep").catch((x) => log(`떠 둔 업체 계좌를 비우지 못함: ${x instanceof Error ? x.message : x}`));
-        await pool().query(clearInfoNames).catch((x) => log(`업체 정보에 적어 둔 이름을 비우지 못함: ${x instanceof Error ? x.message : x}`));
+        await clearPartnerKeep().catch((x) => log(`떠 둔 업체 계좌·이름을 비우지 못함: ${x instanceof Error ? x.message : x}`));
         await clearPasswordNotes().catch((x) => log(`비밀번호 기준을 비우지 못함: ${x instanceof Error ? x.message : x}`)); // 같은 까닭(sql/023)
       }
       const where = replaced
@@ -798,28 +859,7 @@ export async function work(project: string, bucket: string, instance: string, da
 
   const conn = await pool().getConnection();
   try {
-    // 견줄 기준(<DB>_aws)은 지난번에 반영한 덤프(last)와 지문이 같아야 한다.
-    // 없거나, 비었거나, 반쯤 옮겨졌으면 그 덤프로 다시 만든다. 그 덤프가 버킷에 없으면(이틀 넘게 반영 못 함) 멈춘다:
-    // 빈 기준·틀린 기준으로 견주면 예전 인트라넷 줄을 모두 「추가」로 보아 이 시스템에서 고친 값을 예전 값으로 덮는다.
-    const want = last ? await dumpFingerprint(bucket, d, last) : "";
-    const have = (await dbExists(conn, names.base)) ? norm(await fingerprint(names.base).catch(() => "")) : "";
-    if (!want || have !== want) {
-      const lastDump = d.all.get(last)?.dump;
-      if (!want || !lastDump) {
-        const m = `견줄 기준(지난번 반영한 예전 인트라넷 자료${last ? ` ${last}` : ""})이 ${have ? "덤프와 다르고" : "없고"} 버킷에도 남아 있지 않아 멈춥니다. 기준 없이 견주면 새 인트라넷에서 고친 값을 예전 값으로 덮습니다. 개발 담당에게 알려 주세요.`;
-        await writeObject(bucket, "state/last-error.txt", m);
-        throw new Error(m);
-      }
-      log(`견줄 기준이 ${have ? "지난번 덤프와 달라" : "없어"} 지난번 덤프(${last})로 다시 만듭니다`);
-      // 다른 이름으로 다 받고 지문을 맞춰 본 뒤 한꺼번에 기준으로 옮긴다(받다가 끊기면 기준이 반쯤 빈 채 남지 않게)
-      if ((await stageDump(project, instance, bucket, lastDump, database, names.stage)) === "busy") {
-        await conn.query(`DROP DATABASE IF EXISTS \`${names.stage}\``);
-        return skip("Cloud SQL에서 다른 작업이 진행 중이라 다음 회차로 미룹니다");
-      }
-      const got = norm(await fingerprint(names.stage));
-      if (got !== want) throw new Error(`지난번 덤프를 다시 받았지만 지문이 다릅니다 ${last}\n[원본]\n${want}\n[받은 덤프]\n${got}`);
-      await promoteStage(conn, names);
-    }
+    if (!(await ensureBase({ project, bucket, instance, database, dumps: d, names }, last))) return skip("Cloud SQL에서 다른 작업이 진행 중이라 다음 회차로 미룹니다");
     const dump = d.all.get(ref)!.dump;
     log(`받기: gs://${bucket}/${dump}`);
     const t0 = Date.now();
@@ -853,6 +893,7 @@ export async function work(project: string, bucket: string, instance: string, da
       const pass = (m as { neo_pass: string | null }[])[0]?.neo_pass;
       if (pass) await setPassword(id, pass);
     }
+    await markDump(names.stage, ref);
     await promoteStage(conn, names);
     await noteSyncRun(
       `예전 인트라넷에서 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}` +

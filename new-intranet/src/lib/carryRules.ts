@@ -16,6 +16,14 @@
 export const carrySeen = (c: { to_year: number | null; kept_year: number | null; by_name: string | null; updated_at: string | null } | null | undefined): string =>
   [c?.to_year, c?.kept_year, c?.by_name, c?.updated_at].map((x) => x || "").join("|");
 
+/**
+ * 이월 후보 화면이 보여 준 판단 근거(견적금액·그 해 말까지 발행한 계산서·이월하면 선수금)의 지문.
+ * 「이월 확정」「이월 안 함」 단추와 함께 보내고, 프로젝트를 잠근 뒤 지금 금액과 견준다:
+ * 이월 상태만 견주면, 화면을 연 뒤 계산서가 모두 발행돼 후보가 아니게 된 프로젝트도 옛 화면에서 이월됐다(5차 검토 50).
+ */
+export const carryBasis = (expect: number, raw: RawInvoice[], year: number, eventYear: number | null): string =>
+  [expect, issuedThrough(raw, year, eventYear), advanceOf(raw, year + 1, eventYear)].join("|");
+
 /** 이월을 쓰기 시작하는 해: 이 해의 프로젝트부터 다음 해로 넘길 수 있다 */
 export const CARRY_FROM = 2026;
 

@@ -58,4 +58,4 @@ export function cardUserName(pick: string, typed: string, names: readonly string
 
 /** 프로젝트 등록자가 잘못 붙은 법인카드 사용을 돌려보내는 단추 (프로젝트 화면과 법인카드 목록이 같은 말을 쓴다) */
 export const CARD_RETURN = "내 행사 아님";
-export const CARD_RETURN_ASK = "이 법인카드 사용을 내 프로젝트에서 빼고 등록자에게 돌려보내시겠습니까? 프로젝트 실행가에서도 빠집니다.";
+export const CARD_RETURN_ASK = "이 법인카드 사용을 내 프로젝트에서 빼고 등록자에게 돌려보내시겠습니까? 프로젝트 실행가에 들어 있는 금액도 함께 빠집니다.";

@@ -28,7 +28,7 @@ import { listPayments, paymentCounts } from "@/lib/repo/payments";
 import { deleteProject, insertProject, listProjects, projectScope } from "@/lib/repo/projects";
 import { removePartner, savePartner, togglePartner } from "@/app/(app)/partners/actions";
 import { saveClient } from "@/app/(app)/clients/actions";
-import { SIMILAR_OK } from "@/lib/partnerRules";
+import { SIMILAR_OK, similarMark } from "@/lib/partnerRules";
 
 const admin: Member = { neo_no: 0, neo_id: "__pc_admin", neo_name: "업체시험", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
 const CO = "__pc가나다라";
@@ -50,6 +50,8 @@ async function send(act: (fd: FormData) => Promise<unknown>, v: Record<string, s
   throw new Error("이동하지 않음");
 }
 const numOf = async (company: string) => Number((await one<{ num: number }>("SELECT num FROM fone_partners WHERE company = ? ORDER BY num DESC LIMIT 1", [company]))?.num ?? 0);
+/** 지금 내용의 지문으로 지운다 */
+const drop = async (n: number) => deletePartner(n, verOf(await getPartner(n), PARTNER_VER));
 const acc = (no: string) => ({ bank: "신한은행", account_no: no, holder: "예금" });
 const clean = async () => {
   await exec("DELETE FROM QUOTATION_PAYMENT WHERE pay_wirteid = '__pc_admin'");
@@ -94,7 +96,7 @@ describe("업체 등록", () => {
     if (!up) return ctx.skip();
     expect((await send(savePartner, { company: "__pc전혀다른곳", biz_no: BIZ })).error).toContain(`이미 「${CO}」`);
     expect((await send(savePartner, { company: CO, biz_no: BIZ, ...acc("110-999-111222") })).msg).toContain("등록했습니다");
-    await deletePartner(await numOf(CO));
+    await drop(await numOf(CO));
   });
   it("같은 사업자의 다른 계좌 등록은 이름이 함께 바뀌고, 한 번호가 두 업체명에 남지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -108,7 +110,7 @@ describe("업체 등록", () => {
     expect(r.msg).toContain("다른 계좌 등록 1건의 업체명도 함께");
     const left = await rows<{ num: number; company: string }>("SELECT P.num, P.company FROM fone_partners P JOIN app_partner_info I ON I.partner_num = P.num WHERE I.biz_no = ?", [no]);
     expect(left.map((x) => x.company)).toEqual([neo, neo]);
-    for (const x of left) await deletePartner(x.num);
+    for (const x of left) await drop(x.num);
   });
   it("함께 이름이 바뀌는 다른 계좌 등록도 그 이름에 이미 있는 계좌와 겹치면 막고, 계좌만 바꿔 겹치는 것도 막는다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -130,7 +132,7 @@ describe("업체 등록", () => {
     await savePartnerAccount(first, { bank: "", account: "", holder: "" });
     expect((await save({ company: neo })).error).toContain("모두 적혀 있지 않아");
     expect((await save({ contact_name: "담당" })).msg).toContain("저장했습니다");
-    for (const x of await rows<{ num: number }>("SELECT num FROM fone_partners WHERE company IN (?, ?)", [ko, neo])) await deletePartner(x.num);
+    for (const x of await rows<{ num: number }>("SELECT num FROM fone_partners WHERE company IN (?, ?)", [ko, neo])) await drop(x.num);
   });
   it("비슷한 이름이 있으면 멈추고, 그 업체를 보고 확인했을 때만 등록한다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -138,8 +140,8 @@ describe("업체 등록", () => {
     const v = { company: `(주)${CO} `, no_biz: "1" };
     expect((await send(savePartner, v)).error).toContain(`「${CO}」`);
     expect((await send(savePartner, { ...v, [SIMILAR_OK]: "1" })).error).toContain("비슷한 이름의 업체");
-    expect((await send(savePartner, { ...v, [SIMILAR_OK]: String(first) })).msg).toContain("등록했습니다");
-    await deletePartner(await numOf(`(주)${CO}`));
+    expect((await send(savePartner, { ...v, [SIMILAR_OK]: similarMark([{ num: first, name: CO }]) })).msg).toContain("등록했습니다");
+    await drop(await numOf(`(주)${CO}`));
   });
   it("계좌번호·사업자등록번호는 - 를 어떻게 적어도 찾고, 업체명 검색은 번호까지 걸리지 않는다", async (ctx) => {
     if (!up) return ctx.skip();

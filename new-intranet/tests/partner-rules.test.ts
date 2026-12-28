@@ -1,7 +1,7 @@
 /** 비슷한 업체명·사업자등록번호 규칙 */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { nameKey, readBizNo, showBizNo, SIMILAR_OK, similarLeft, similarName, similarOk } from "../src/lib/partnerRules";
+import { nameKey, readBizNo, showBizNo, SIMILAR_OK, similarLeft, similarMark, similarName, similarOk } from "../src/lib/partnerRules";
 
 describe("비슷한 업체명", () => {
   it("법인 표시·띄어쓰기·전각·대소문자는 다른 업체로 보지 않는다", () => {
@@ -35,9 +35,9 @@ describe("사업자등록번호", () => {
 
 describe("비슷한 곳 확인 표시", () => {
   it("비슷한 곳이 아주 많아도 뒤쪽 번호가 잘리지 않는다", () => {
-    const hits = Array.from({ length: 2000 }, (_, i) => ({ num: 100000 + i }));
+    const hits = Array.from({ length: 2000 }, (_, i) => ({ num: 100000 + i, name: `업체${i}` }));
     const fd = new FormData();
-    fd.set(SIMILAR_OK, hits.map((h) => h.num).join(","));
+    fd.set(SIMILAR_OK, similarMark(hits));
     expect(similarLeft(hits, similarOk(fd))).toEqual([]);
   });
 });

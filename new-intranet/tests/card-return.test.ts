@@ -14,6 +14,8 @@ import { verOf } from "@/lib/ver";
 import { CARD_VER, cardUserNames, cardUsesForProject, deleteCardUse, getCardReturn, getCardUse, insertCardUses, lastCardOf, listCardUses, returnCardUse, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
 
 const T = "__t_ret";
+/** LIKE 에서 「_」는 아무 글자 하나라, 그대로 쓰면 이름이 비슷한 남의 자료까지 지운다 */
+const LIKE_T = `${T.replace(/_/g, "\\_")}%`;
 const base: Member = { neo_no: 0, neo_id: "", neo_name: "", neo_team: "기획실", neo_subteam: "__t팀가", neo_manager: "", neo_auth: 1, neo_mail: null };
 const owner: Member = { ...base, neo_id: `${T}_owner`, neo_name: "프로젝트등록자" };
 const user: Member = { ...base, neo_id: `${T}_user`, neo_name: "카드등록자", neo_subteam: "__t팀나" };
@@ -55,11 +57,11 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
   const item = { used_date: "2026.11.20", used_name: "카드등록자", reason: "식대", money: 30000, remark: "" };
   const lines = (n: number) => rows<{ pro_num: number; e: number; w: string }>("SELECT pro_num, quo_execute e, writeID w FROM QUOTATION_LINE WHERE card_num = ?", [n]);
   const cleanup = async () => {
-    await exec("DELETE L FROM QUOTATION_LINE L JOIN CARD_USED C ON C.num = L.card_num WHERE C.writeID LIKE ?", [`${T}%`]);
-    await exec("DELETE L FROM QUOTATION_LINE L JOIN fone_project P ON P.pro_num = L.pro_num WHERE P.writeid LIKE ?", [`${T}%`]);
-    await exec("DELETE R FROM app_card_return R JOIN CARD_USED C ON C.num = R.card_use_num WHERE C.writeID LIKE ?", [`${T}%`]);
-    await exec("DELETE FROM CARD_USED WHERE writeID LIKE ?", [`${T}%`]);
-    await exec("DELETE FROM fone_project WHERE writeid LIKE ?", [`${T}%`]);
+    await exec("DELETE L FROM QUOTATION_LINE L JOIN CARD_USED C ON C.num = L.card_num WHERE C.writeID LIKE ?", [LIKE_T]);
+    await exec("DELETE L FROM QUOTATION_LINE L JOIN fone_project P ON P.pro_num = L.pro_num WHERE P.writeid LIKE ?", [LIKE_T]);
+    await exec("DELETE R FROM app_card_return R JOIN CARD_USED C ON C.num = R.card_use_num WHERE C.writeID LIKE ?", [LIKE_T]);
+    await exec("DELETE FROM CARD_USED WHERE writeID LIKE ?", [LIKE_T]);
+    await exec("DELETE FROM fone_project WHERE writeid LIKE ?", [LIKE_T]);
     await exec("DELETE FROM fone_card WHERE card_num = ?", [T]);
   };
   beforeAll(async () => {
@@ -125,38 +127,49 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     expect(await lines(b)).toHaveLength(1);
   });
 
-  it("팀장 승인 뒤 카드 사용을 붙이고·고치고·옮기고·지우고·돌려보내면 팀장 승인이 풀린다. 메모만 고치면 그대로다", async (ctx) => {
+  it("팀장 승인은 직원이 프로젝트에 새로 붙여 실행가가 바뀐 때만 풀린다(사용자 결정 2026-12-28)", async (ctx) => {
     if (!up) return ctx.skip();
     const admin: Member = { ...base, neo_id: `${T}_admin`, neo_name: "관리", neo_team: "관리팀", neo_subteam: "관리팀", neo_manager: "관리팀" };
     const approve = () => exec(`UPDATE fone_project SET confirm_manager = 'Y', confirm_kuckjang = 'Y', confirm_admin = 'N', confirm_ceo = 'N' WHERE pro_num IN (?, ?)`, pros);
     const leader = async () => (await rows<{ k: string }>("SELECT confirm_kuckjang k FROM fone_project WHERE pro_num IN (?, ?) ORDER BY pro_num", pros)).map((r) => r.k).join("");
     let told = false;
-    const note = async (_c: unknown, _b: unknown, reopened: boolean) => { told = reopened; };
+    const note = async (_c: unknown, _b: unknown, r: { reopened: boolean }) => { told = r.reopened; };
+    const to1 = { ...v, event_num: pros[1] };
+    // 직원의 새 등록만 푼다
     await approve();
     const [n] = await insertCardUses(v, [item], user, note);
     expect([await leader(), told]).toEqual(["NY", true]);
+    // 관리팀: 등록·금액 수정·다른 프로젝트로 옮기기·삭제 모두 그대로
     await approve();
-    await updateCardUse(n, await ver(n), v, { ...item, remark: "메모" }, admin, note);
+    const [m] = await insertCardUses(v, [item], admin, note);
     expect([await leader(), told]).toEqual(["YY", false]);
     await updateCardUse(n, await ver(n), v, { ...item, money: 31000 }, admin, note);
-    expect([await leader(), told]).toEqual(["NY", true]);
-    // 항목이 지워져 있던 내역은 메모만 고쳐도 항목이 다시 생겨 실행가가 는다
-    await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [n]);
-    await approve();
-    await updateCardUse(n, await ver(n), v, { ...item, money: 31000, remark: "메모2" }, admin, note);
-    expect([(await lines(n)).length, await leader(), told]).toEqual([1, "NY", true]);
-    await approve();
-    await updateCardUse(n, await ver(n), { ...v, event_num: pros[1] }, { ...item, money: 31000 }, admin, note);
-    expect([await leader(), told]).toEqual(["NN", true]);
-    await approve();
-    await returnCardUse(n, pros[1], owner, note);
-    expect([await leader(), told]).toEqual(["YN", true]);
-    const [m] = await insertCardUses(v, [item], user);
-    await approve();
+    expect([await leader(), told]).toEqual(["YY", false]);
+    await updateCardUse(n, await ver(n), to1, { ...item, money: 31000 }, admin, note);
+    expect([(await lines(n)).map((l) => l.pro_num), await leader(), told]).toEqual([[pros[1]], "YY", false]);
     expect(await deleteCardUse(m, await ver(m), admin, note)).toBe(true);
+    expect([await leader(), told]).toEqual(["YY", false]);
+    // 「내 행사 아님」으로 빠질 때도 그대로, 돌려받은 직원이 다른 프로젝트에 다시 붙이면 붙은 쪽만 풀린다
+    await returnCardUse(n, pros[1], owner, note);
+    expect([await leader(), told]).toEqual(["YY", false]);
+    await updateCardUse(n, await ver(n), v, { ...item, money: 31000 }, user, note);
     expect([await leader(), told]).toEqual(["NY", true]);
     const log = await rows<{ reason: string }>("SELECT reason FROM app_approval_log WHERE target = 'project' AND pro_num IN (?, ?) AND action = 'reopen' ORDER BY id", pros);
-    expect(new Set(log.map((l) => l.reason))).toEqual(new Set(["법인카드 사용 추가", "법인카드 사용 수정", "법인카드 사용 내 행사 아님", "법인카드 사용 삭제"]));
+    expect(log.map((l) => l.reason)).toEqual(["법인카드 사용 추가", "법인카드 사용 수정"]);
+    await exec("DELETE FROM app_approval_log WHERE pro_num IN (?, ?)", pros);
+    await deleteCardUse(n, await ver(n));
+  });
+
+  it("직원이 아직 승인요청 전인 프로젝트에서 팀장 승인된 프로젝트로 옮기면 붙은 쪽만, 실행가가 그대로면 아무것도 풀지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const k = async () => (await rows<{ k: string }>("SELECT confirm_kuckjang k FROM fone_project WHERE pro_num IN (?, ?) ORDER BY pro_num", pros)).map((r) => r.k).join("");
+    await exec("UPDATE fone_project SET confirm_manager = 'N', confirm_kuckjang = 'N', confirm_admin = 'N', confirm_ceo = 'N' WHERE pro_num = ?", [pros[0]]);
+    await exec("UPDATE fone_project SET confirm_manager = 'Y', confirm_kuckjang = 'Y', confirm_admin = 'N', confirm_ceo = 'N' WHERE pro_num = ?", [pros[1]]);
+    const [n] = await insertCardUses(v, [item], user);
+    await updateCardUse(n, await ver(n), v, { ...item, reason: "이름만" }, user);
+    expect(await k()).toBe("NY");
+    await updateCardUse(n, await ver(n), { ...v, event_num: pros[1] }, item, user);
+    expect(await k()).toBe("NN");
     await exec("DELETE FROM app_approval_log WHERE pro_num IN (?, ?)", pros);
     await deleteCardUse(n, await ver(n));
   });
@@ -165,7 +178,7 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     if (!up) return ctx.skip();
     const leader = async () => (await one<{ k: string }>("SELECT confirm_kuckjang k FROM fone_project WHERE pro_num = ?", [pros[1]]))?.k;
     let told = true;
-    const note = async (_c: unknown, _b: unknown, reopened: boolean) => { told = reopened; };
+    const note = async (_c: unknown, _b: unknown, r: { reopened: boolean }) => { told = r.reopened; };
     const ids = await insertCardUses({ ...v, event_num: pros[1] }, [item, item], user);
     await exec("DELETE FROM QUOTATION_LINE WHERE card_num IN (?, ?)", ids);
     await exec("UPDATE fone_project SET confirm_manager = 'Y', confirm_kuckjang = 'Y', confirm_admin = 'N', confirm_ceo = 'N' WHERE pro_num = ?", [pros[1]]);
@@ -177,14 +190,14 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     await deleteCardUse(ids[0], await ver(ids[0]));
   });
 
-  it("항목이 없던 프로젝트에서 옮기면, 견적이 그대로인 원래 프로젝트의 팀장 승인은 두고 새 프로젝트만 푼다", async (ctx) => {
+  it("항목이 없던 프로젝트에서 옮기면, 관리팀이 옮긴 것이라 두 프로젝트의 팀장 승인을 그대로 두고 새 프로젝트에 항목이 생긴다", async (ctx) => {
     if (!up) return ctx.skip();
     const [n] = await insertCardUses({ ...v, event_num: pros[1] }, [item], user);
     await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [n]);
     await exec("UPDATE fone_project SET confirm_manager = 'Y', confirm_kuckjang = 'Y', confirm_admin = 'N', confirm_ceo = 'N' WHERE pro_num IN (?, ?)", pros);
     await updateCardUse(n, verOf(await getCardUse(n), CARD_VER), v, item, { ...base, neo_id: `${T}_admin`, neo_team: "관리팀", neo_subteam: "관리팀", neo_manager: "관리팀" });
     const k = async (p: number) => (await one<{ k: string }>("SELECT confirm_kuckjang k FROM fone_project WHERE pro_num = ?", [p]))?.k;
-    expect([(await k(pros[0])) === "Y", await k(pros[1])]).toEqual([false, "Y"]);
+    expect([await k(pros[0]), await k(pros[1]), (await lines(n)).map((l) => l.pro_num)]).toEqual(["Y", "Y", [pros[0]]]);
     await exec("UPDATE fone_project SET confirm_manager = 'N', confirm_kuckjang = 'N' WHERE pro_num IN (?, ?)", pros);
     await exec("DELETE FROM app_approval_log WHERE pro_num IN (?, ?)", pros);
     await deleteCardUse(n, await ver(n));
@@ -254,7 +267,7 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
 
     let seen = await ver(n);
     const stale = async (at: number | null) => {
-      await expect(deleteCardUse(n, seen, admin)).rejects.toThrow("바뀌어 삭제하지 않았습니다");
+      await expect(deleteCardUse(n, seen, admin)).rejects.toThrow("그래서 지우지 않았습니다");
       expect((await getCardUse(n))?.event_num).toBe(at);
       expect((await lines(n)).map((l) => l.pro_num)).toEqual(at === null ? [] : [at]);
       seen = await ver(n);
@@ -267,7 +280,7 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     await stale(pros[0]);
     await updateCardUse(n, seen, v, { ...item, money: 31000 }, user);
     await stale(pros[0]);
-    await expect(deleteCardUse(n, "", admin)).rejects.toThrow("바뀌어 삭제하지 않았습니다");
+    await expect(deleteCardUse(n, "", admin)).rejects.toThrow("그래서 지우지 않았습니다");
     expect(await deleteCardUse(n, seen, admin)).toBe(true);
     expect(await deleteCardUse(n, seen, admin)).toBe(false);
   });
@@ -336,7 +349,7 @@ describe("등록 화면", async () => {
   });
   it("법인카드 사용을 지우는 단추는 모두 화면이 보여 준 지문을 보낸다", () => {
     expect(read("page.tsx")).toMatch(/<ActionForm ver=\{verOf\(c, CARD_VER\)\} action=\{removeCardUse\}/);
-    expect(read("../projects/[id]/lines/page.tsx")).toMatch(/ver=\{use && verOf\(use, CARD_VER\)\} action=\{use \? removeCardUse/);
+    expect(read("../projects/[id]/lines/page.tsx")).toMatch(/ver=\{use \? verOf\(use, CARD_VER\) : verOf\(l, LINE_VER\)\} action=\{use \? removeCardUse/);
     expect(read("actions.ts")).toMatch(/deleteCardUse\(c\.num, str\(fd, "_ver"/);
   });
   it("사용일·사용자 칸은 줄 부품에만 있다", () => {

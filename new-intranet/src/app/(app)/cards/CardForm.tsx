@@ -17,6 +17,7 @@ import { cardUserNames, getCardReturn, kindOf, lastCardOf } from "@/lib/repo/car
 import { CARD_RETURN, cardUserPick } from "@/lib/cardKinds";
 import { tidyAmount } from "@/lib/money";
 import { CardItems, type CardRowVals } from "./CardItems";
+import { CardPick } from "./CardPick";
 import { Once } from "@/components/Once";
 import { saveCardUse } from "./actions";
 import { ActionForm } from "@/components/ActionForm";
@@ -49,7 +50,10 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
   const first: CardRowVals = c
     ? { date: toIso(c.used_date) || "", ...cardUserPick(c.used_name, names), reason: c.used_reason ?? "", money: tidyAmount(String(c.used_money ?? "").split(".")[0], true), remark: c.used_remark ?? "" }
     : { date: "", ...cardUserPick(me.neo_name, names), reason: "", money: "", remark: "" };
-  const cardNow = c ? c.card_gbn : lastCard;
+  const cardNow = ((c ? c.card_gbn : lastCard) ?? "").trim();
+  const cardChoices = cards.map((k) => ({ value: (k.card_num ?? "").trim(), label: `${k.card_name ?? ""}${k.stopped ? " (사용 중지)" : ""}` }));
+  // 고치는 내역의 카드가 「보유 법인카드」에 없어도(지워졌거나 번호가 바뀜) 저장된 카드를 보여 준다. 없으면 아무것도 고르지 않은 것처럼 보여 다른 카드로 바꾸게 된다
+  if (c && cardNow && !cardChoices.some((k) => k.value === cardNow)) cardChoices.push({ value: cardNow, label: `${cardNow} (보유 법인카드에 없음)` });
   return (
     <>
       {lockedNotice && <div className="flash error" role="alert">{lockedNotice}</div>}
@@ -80,22 +84,14 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
           <label>사용한 팀 *
             <select name="neo_subteam" defaultValue={choiceOf(teamOptions, teamNow)} required>
               <option value="">선택</option>
-              {teamOptions.map((t) => <option key={t}>{t}</option>)}
+              {teamOptions.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
           </label>
         ) : (
           <label>사용한 팀<input value={teamName(teamNow)} readOnly disabled /></label>
         )}
-        <label>등록자<input value={(c?.writer ?? "").trim() || me.neo_name} readOnly disabled /></label>
-        <fieldset className="wide">
-          <legend>사용 카드 *</legend>
-          {cards.map((k) => (
-            <label key={k.num} className="inline">
-              <input type="radio" name="card_gbn" value={k.card_num ?? ""} defaultChecked={cardNow === k.card_num} required /> {k.card_name}{k.stopped ? " (사용 중지)" : ""}
-            </label>
-          ))}
-          {!cards.length && <span className="muted">고를 수 있는 법인카드가 없습니다. 관리팀에 「보유 법인카드」 등록을 요청해 주세요.</span>}
-        </fieldset>
+        <label>등록자<input value={c ? (c.writer ?? "").trim() || "(적혀 있지 않음)" : me.neo_name} readOnly disabled /></label>
+        <CardPick cards={cardChoices} now={cardNow} add={!c} />
         <CardItems first={first} names={names} add={!c} />
         <small className="wide muted">취소·환불은 금액 앞에 - 를 붙여 적습니다(예: -50,000).</small>
         <div className="wide actions">

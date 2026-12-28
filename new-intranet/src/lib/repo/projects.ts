@@ -84,7 +84,7 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   // 프로젝트에는 등록 당시 이름이 남아 있어(snowflake / 스노우플레이크) 이름만 보면 같은 클라이언트의 절반이 빠졌다.
   if (f.client) {
     const c = looseOf(f.client);
-    w.push(`(${looseSql(`${a}client_kor`)} OR ${looseSql(`${a}client`)} OR ${a}client IN (SELECT fc.partner_id FROM fone_client fc WHERE ${looseSql("fc.partner_name")}))`);
+    w.push(`(${looseSql(`${a}client_kor`)} OR ${looseSql(`${a}client`)} OR ${teamNameSql(`${a}client`)} IN (SELECT ${teamNameSql("fc.partner_id")} FROM fone_client fc WHERE ${teamNameSql("fc.partner_id")} <> '' AND ${looseSql("fc.partner_name")}))`);
     p.push(c, c, c);
   }
   if (f.client_id) (w.push(`${teamNameSql(`${a}client`)} = ?`), p.push(teamName(f.client_id)));

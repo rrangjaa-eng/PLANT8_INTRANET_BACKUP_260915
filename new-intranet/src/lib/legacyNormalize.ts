@@ -18,7 +18,7 @@
  *   12-17 결정 「계산서는 줄이 원본」). 합계 숫자는 그대로다. 읽을 수 없는(JSON 아닌) 값은 원문을 지우지 않게 두고 관리팀 화면에 원문이 보인다.
  * - 법인카드 날짜(CARD_USED.used_date·event_date): 「2026-05-01」·「2026/5/1」 → 「2026.05.01」(카드 저장이 쓰는 dates.dotOf 모양). 날짜로 못 읽는 값은 둔다.
  * - 프로젝트 행사일(fone_project.project_date): 「2026-5-1 ~ 2026-5-3」 → 「2026.05.01-2026.05.03」, 하루면 「2026.05.01」(프로젝트 저장 projects.projectDates 모양).
- *   시작일을 못 읽는 값은 둔다. 시작일 칸(project_edate)은 건드리지 않는다(번호·중복 판단이 그 칸을 본다).
+ *   시작일이나 종료일을 못 읽는 값은 원문 그대로 둔다. 시작일 칸(project_edate)은 건드리지 않는다(번호·중복 판단이 그 칸을 본다).
  * 정리 뒤에도 읽는 규칙(yes·kindOf·lineStatusOf·isCommon·roleOf·parseQuoNums·readInvoices·parseYmd·splitProjectDate)의 답은 그대로다(tests/legacy-normalize.test.ts).
  * 전환 전(가져오기 중)에는 부르지 않는다: 옛 표 값을 바꾸면 가져오기가 「새 인트라넷에서 고친 줄」로 보고 예전 인트라넷 승인을 막는다.
  * 몇 번 불러도 같은 결과다(이미 맞는 줄은 건드리지 않는다).
@@ -80,12 +80,13 @@ const dotDate = (v: string) => {
   const d = parseYmd(v.trim());
   return d ? dotOf(d) : v;
 };
-/** 행사일 글자 → projects.projectDates 의 project_date 모양. 시작일을 못 읽으면 그대로 */
+/** 행사일 글자 → projects.projectDates 의 project_date 모양. 시작일이나 종료일을 못 읽으면 그대로: 시작일만 남기면 잘못 적힌 종료일(2026.02.30)이 말없이 사라져 고칠 근거가 없어진다 */
 export function canonicalProjectDate(v: string): string {
   const { start, end } = splitProjectDate(v);
   const s = parseYmd(start);
   if (!s) return v;
   const e = parseYmd(end);
+  if (end && !e) return v;
   return e ? `${dotOf(s)}-${dotOf(e)}` : dotOf(s);
 }
 

@@ -17,6 +17,8 @@ import { getPayment, lockPaymentWithLines, PAYMENT_LOCK_TX } from "@/lib/repo/pa
 import { CARD_MASTER_VER, CATE1_VER, CLIENT_VER, getCard, getCate1, getClient, holdCard, holdClient, insertCard, insertCate1, renameCate1, resolveCategory, updateCard, updateClient } from "@/lib/repo/masters";
 
 const T = "__t_breadth";
+/** LIKE 에서 「_」는 아무 글자 하나라, 그대로 쓰면 이름이 비슷한 남의 자료까지 지운다 */
+const LIKE_T = `${T.replace(/_/g, "\\_")}%`;
 const PRO = 990917;
 let up = false;
 let pay = 0, l1 = 0, l2 = 0, cardA = 0, cardB = 0, clientB = 0, cate = 0;
@@ -59,8 +61,8 @@ afterAll(async () => {
   await exec("DELETE FROM app_payment_line WHERE pay_num = ?", [pay]);
   await exec("DELETE FROM QUOTATION_PAYMENT WHERE remark = ?", [T]);
   await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
-  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [LIKE_T]);
+  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [LIKE_T]);
   await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_num = ?", [cate]);
   await pool().end();
 });

@@ -1,6 +1,6 @@
-import { exec, one, pool, tx, type Db } from "../db";
+import { exec, one, pool, rows, tx, type Db } from "../db";
 import { FormError } from "../form";
-import { bulkProblem, STALE_SAVE, verOf } from "../ver";
+import { bulkProblem, STALE_DELETE, STALE_SAVE, verOf } from "../ver";
 import { canFixCompany, isCardLine, lineEditable, projectLocked } from "../rules";
 import type { Member } from "../roles";
 import { LINE_VER, lineTitle, type LineRow, type LockedLine } from "./lines";
@@ -9,7 +9,7 @@ import { paymentForLine } from "./payments";
 
 /**
  * 카드 사용 내역과 짝이 끊긴 옛 카드 줄: 내역이 지워졌거나, 그 내역이 지금 다른 프로젝트에 붙어 있다(또는 아무 프로젝트에도 없다).
- * 법인카드 화면에서 고치고 지우는 것은 내역이 붙은 프로젝트의 줄뿐이라(cards.cardLineAt), 이런 줄은 견적 화면에서 경영관리가 지운다.
+ * 법인카드 화면에서 고치고 지우는 것은 내역이 붙은 프로젝트의 줄뿐이라(cards.holdCardLines), 이런 줄은 견적 화면에서 경영관리가 지운다.
  */
 export const isOrphanCardLine = async (line: Pick<LineRow, "card_num" | "pro_num" | "pay_status" | "quo_execute">, db: Db = pool(), hold = false): Promise<boolean> =>
   isCardLine(line) && !(line.card_num && (await one(`SELECT num FROM CARD_USED WHERE num = ? AND event_num = ?${hold ? " FOR SHARE" : ""}`, [line.card_num, line.pro_num], db)));
@@ -48,7 +48,7 @@ async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: L
   if (orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) return { why: "stuck", msg: "그사이 페이먼트 결재가 진행되었거나 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요." };
   if (opts.forDelete && pay) return { why: "stuck", msg: `그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.` };
   // 고칠 수 있는 줄인지 먼저 본 뒤에 지문을 본다: 승인요청도 지문(상태)을 바꾸므로, 지문을 먼저 보면 더는 고칠 수 없는 줄에 「다시 채웠으니 한 번 더 저장」이라고 알렸다(3차 검토 4)
-  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) return { why: "stale", msg: STALE_SAVE };
+  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) return { why: "stale", msg: opts.forDelete ? STALE_DELETE : STALE_SAVE };
   return { held: now as LockedLine };
 }
 
@@ -60,6 +60,10 @@ async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: L
  */
 export async function lockLinesForEdit(lines: LineRow[], c: Db): Promise<Map<number, LockedLine>> {
   const held = new Map<number, LockedLine>();
+  // 줄을 모두 잠근 뒤에 페이먼트를 본다: 잠그지 않는 첫 조회가 그 순간의 모습을 고정하므로(REPEATABLE READ), 줄마다 잠그고 보기를 되풀이하면
+  // 둘째 줄부터는 그사이 묶인 페이먼트를 보지 못한다. 줄을 묶는 쪽도 그 줄을 잠그므로 다 잠근 뒤에는 바뀌지 않는다
+  if (lines.length)
+    await rows(`SELECT num FROM QUOTATION_LINE WHERE num IN (${lines.map(() => "?").join(", ")}) ORDER BY num FOR UPDATE`, lines.map((l) => l.num), c);
   const off = { gone: [] as string[], stuck: [] as string[], stale: [] as string[] };
   for (const line of [...lines].sort((a, b) => Number(a.num) - Number(b.num))) {
     const r = await holdLine(line, c, {});
@@ -78,8 +82,8 @@ export async function lockLinesForEdit(lines: LineRow[], c: Db): Promise<Map<num
  */
 export async function fixLineCompany(
   me: Member, proNum: number, num: number, was: string, company: string,
-  /** 같은 트랜잭션 안에서 함께 할 일(변경 기록) */
-  alsoDo?: (c: Db) => Promise<void>,
+  /** 같은 트랜잭션 안에서 함께 할 일(변경 기록). before 는 잠근 뒤 읽은 고치기 전 줄 */
+  alsoDo?: (c: Db, before: LineRow) => Promise<void>,
 ): Promise<"ok" | "changed"> {
   return tx(async (c) => {
     const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
@@ -91,7 +95,7 @@ export async function fixLineCompany(
     if ((line.quo_company ?? "").trim() !== was.trim()) return "changed";
     await holdPartner(company, c, line.quo_company);
     await exec("UPDATE QUOTATION_LINE SET quo_company = ?, writeID = ? WHERE num = ?", [company, me.neo_id, num], c);
-    if (alsoDo) await alsoDo(c);
+    if (alsoDo) await alsoDo(c, line);
     return "ok";
   });
 }

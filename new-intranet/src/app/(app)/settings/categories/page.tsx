@@ -69,7 +69,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                     </ActionForm>
                   )}
                   {!isFixedCate1(c.cate_num) && (
-                    <ActionForm action={removeCate1}>
+                    <ActionForm ver={verOf(c, CATE1_VER)} action={removeCate1}>
                       <input type="hidden" name="num" value={c.cate_num} />
                       <DelButton message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 지우시겠습니까?`} what={`대분류 ${c.cate_title}`} />
                     </ActionForm>
@@ -139,7 +139,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                                 ? <button className="btn small" type="submit" aria-label={`소분류 ${x.SUBCATE_TIT} 다시 사용`}>다시 사용</button>
                                 : <ConfirmButton className="btn small" message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 사용 중지하시겠습니까?\n이미 적은 항목은 그대로 남고, 새로 고르는 칸에서만 빠집니다.`}>사용 중지</ConfirmButton>}
                             </ActionForm>
-                            <ActionForm action={removeCate2}>
+                            <ActionForm ver={verOf(x, CATE2_VER)} action={removeCate2}>
                               <input type="hidden" name="num" value={x.NUM} />
                               <DelButton message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 지우시겠습니까?`} what={`소분류 ${x.SUBCATE_TIT}`} />
                             </ActionForm>

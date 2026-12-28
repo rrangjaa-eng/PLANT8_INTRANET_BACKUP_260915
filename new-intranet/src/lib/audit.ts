@@ -4,7 +4,7 @@
  * 기록을 남기지 못해도 본래 저장은 그대로 끝나게 한다(오류는 서버 로그에만).
  *
  * 남기는 규칙 (2026-12-17 사용자 결정):
- *   - 비밀번호 칸은 값을 남기지 않는다(SECRET). 계좌 칸(이름에 account 가 들어간 칸)은 숫자 끝 4자리만 남긴다(maskAccountNo).
+ *   - 비밀번호 칸은 값을 남기지 않는다(SECRET). 계좌 칸(이름에 account 가 들어간 칸)은 숫자 끝 4자리만 남긴다(maskAccountNo). 열람 기록의 메모에는 업체 검색어가 들어가므로 그 안의 긴 숫자도 가린다(maskNumbersIn).
  *   - 지운 자료는 잘리지 않게 통째로 남긴다(기록만으로 되살릴 수 있게). 추가·수정은 화면에 보일 만큼(MAX_VALUE)만.
  *   - 계좌가 보이는 화면(업체 목록·업체 수정)을 열거나 페이먼트를 인쇄하면 「열람」으로 남긴다(auditView).
  *   - 보관: 열람은 1년, 그 밖의 기록은 5년. 지난 것은 로그인할 때 지운다(pruneAudit, KEEP).
@@ -12,7 +12,8 @@
 import { exec, nowKst, one, rows, txGone, type Db, pool } from "./db";
 import { likeOf, orderSql, sqlText, type Sort } from "./sort";
 import { errorSummary, logError } from "./log";
-import { maskAccountNo } from "./bankAccount";
+import { parseDetail } from "./auditLabels";
+import { maskAccountNo, maskNumbersIn } from "./bankAccount";
 
 export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "reserve" | "login";
 type Actor = { neo_id: string; neo_name?: string | null };
@@ -107,6 +108,19 @@ export async function maskStoredAccounts(c: Raw): Promise<number> {
   }
 }
 
+/** 이미 적힌 열람 기록의 메모(업체 검색어)에 남은 계좌번호를 가린다. 돌려주는 값 = 고친 건수. 표 맞추기(schema DATA_STEPS)가 한 번만 부른다 */
+export async function maskStoredViewNotes(c: Raw): Promise<number> {
+  const [list] = (await c.query("SELECT id, detail FROM app_audit_log WHERE action = ? AND detail LIKE '%검색어%'", [VIEW_ACTION])) as [{ id: number; detail: string }[]];
+  let fixed = 0;
+  for (const r of list) {
+    const { note } = parseDetail(r.detail);
+    if (!note || maskNumbersIn(note) === note) continue;
+    await c.query("UPDATE app_audit_log SET detail = ? WHERE id = ?", [JSON.stringify({ note: maskNumbersIn(note) }), r.id]);
+    fixed++;
+  }
+  return fixed;
+}
+
 export type AuditEntry = {
   kind: AuditKind;
   action: string;
@@ -175,7 +189,7 @@ const VIEW_SAME_MIN = 10;
 export async function auditView(actor: Actor, e: { kind: AuditKind; num?: number | null; pro?: number | null; title: string; note?: string }, db: Db = pool()): Promise<boolean> {
   try {
     const now = nowKst();
-    const note = (e.note ?? "").slice(0, 1000);
+    const note = maskNumbersIn((e.note ?? "").slice(0, 1000));
     const dup = await one(
       `SELECT 1 FROM app_audit_log WHERE actor_id = ? AND action = ? AND kind = ? AND target_num <=> ? AND created_at >= DATE_SUB(?, INTERVAL ${VIEW_SAME_MIN} MINUTE)
          AND detail <=> ? LIMIT 1`,

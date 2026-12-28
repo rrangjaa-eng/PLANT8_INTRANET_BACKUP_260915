@@ -11,6 +11,9 @@ const CORP = /주식회사|유한회사|유한책임회사|합자회사|합명�
 export const nameKey = (name: string) =>
   halfWidth(name).replace(CORP, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
+/** 빈칸·대소문자만 빼고 같은 이름인가를 볼 때의 이름. 클라이언트는 이것이 같으면 같은 클라이언트라 새로 등록하지 않는다 */
+export const flatName = (name: string | null | undefined) => (name ?? "").replace(/\s+/g, "").toLowerCase();
+
 /** 글자 하나를 넣거나 빼거나 바꾸면 같아지는가 */
 function oneApart(a: string, b: string): boolean {
   if (Math.abs(a.length - b.length) > 1) return false;
@@ -50,14 +53,15 @@ export function readBizNo(raw: string): string | null {
 /** 화면에 보이는 꼴: 123-45-67891 */
 export const showBizNo = (v: string | null | undefined) => (v && /^\d{10}$/.test(v) ? `${v.slice(0, 3)}-${v.slice(3, 5)}-${v.slice(5)}` : v ?? "");
 
-/** 「위와 다른 업체입니다」 표시 칸의 이름. 값은 화면이 보여 준 비슷한 곳의 번호들(쉼표) */
+/** 「위와 다른 업체입니다」 표시 칸의 이름. 값은 similarMark */
 export const SIMILAR_OK = "similar_ok";
+/** 표시 칸의 값: 화면이 보여 준 곳의 번호와 이름. 번호만 담으면 그사이 그곳의 이름이 바뀌어도 바뀐 이름을 못 본 채 통과했다 */
+export const similarMark = (hits: { num: number; name: string }[]) => JSON.stringify(hits.map((h) => [h.num, h.name.trim()]));
 /** 저장 폼에 담겨 온 확인 표시. 길이를 자르지 않는다: 비슷한 곳이 많으면 뒤쪽 번호가 잘려, 표시해도 계속 다시 물었다 */
 export const similarOk = (fd: FormData) => String(fd.get(SIMILAR_OK) ?? "");
-/** 비슷한 곳 가운데 저장하는 사람이 아직 보고 확인하지 않은 것 */
-export function similarLeft<T extends { num: number }>(hits: T[], ok: string): T[] {
-  const seen = new Set(ok.split(",").map(Number));
-  return hits.filter((h) => !seen.has(h.num));
+/** 비슷한 곳 가운데 저장하는 사람이 아직 보고 확인하지 않은 것(번호와 지금 이름이 모두 본 것과 같아야 확인한 것) */
+export function similarLeft<T extends { num: number } & ({ name: string } | { company: string })>(hits: T[], ok: string): T[] {
+  return hits.filter((h) => !ok.includes(similarMark([{ num: h.num, name: "name" in h ? h.name : h.company }]).slice(1, -1)));
 }
 /** 아직 확인하지 않은 비슷한 이름이 있을 때의 안내 */
 export const similarNote = (names: string[], what: string) => {

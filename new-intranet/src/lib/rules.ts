@@ -337,11 +337,12 @@ export const lineCompanySql = (a = "") => {
 /**
  * 줄의 비고 칸에 보이는 글자 (SQL). 법인카드 줄은 카드 사용을 등록할 때 비고 칸에 「카드사용」을 고정으로 적는다
  * (예전 인트라넷 Card_m·repo/cards 같음). 직원이 적은 내용은 그 사용 내역의 「사용 내용」(CARD_USED.used_remark)에 있으니 그것을 보인다.
+ * 사용 내역이 이 프로젝트에 붙어 있을 때만 읽는다(다른 프로젝트로 옮겨 간 내역의 사용 내용이 남은 옛 줄에 보이지 않게).
  * 사용 내용이 비었거나 사용 내역이 지워졌으면 줄의 비고(「카드사용」) 그대로. 줄을 읽을 때 remark_text 로 돌려준다.
  */
 export const lineRemarkSql = (a = "") => {
   const own = teamNameSql(`${a}quo_remark`);
-  const used = `(SELECT NULLIF(${teamNameSql("cu.used_remark")}, '') FROM CARD_USED cu WHERE cu.num = ${a}card_num)`;
+  const used = `(SELECT NULLIF(${teamNameSql("cu.used_remark")}, '') FROM CARD_USED cu WHERE cu.num = ${a}card_num AND cu.event_num = ${a}pro_num)`;
   return `(CASE WHEN ${cardLineSql(a)} THEN COALESCE(${used}, ${own}) ELSE ${own} END)`;
 };
 

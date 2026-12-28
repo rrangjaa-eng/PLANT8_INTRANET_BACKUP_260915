@@ -32,7 +32,7 @@ export function ProjectPick({ name, options, defaultValue, required, empty }: {
         aria-label="행사명이나 번호로 찾기"
         maxLength={100}
       />
-      <select name={name} value={picked} onChange={(e) => setPicked(e.target.value)} required={required}>
+      <select name={name} value={picked} onChange={(e) => setPicked(e.target.value)} required={required} aria-label="프로젝트 고르기">
         <option value="">{w ? (hits ? `맞는 프로젝트 ${hits}개 중에서 고르기` : "맞는 프로젝트가 없습니다") : empty}</option>
         {shown.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>

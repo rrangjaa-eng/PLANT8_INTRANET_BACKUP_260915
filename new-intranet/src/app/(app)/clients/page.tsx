@@ -44,14 +44,14 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
           <fieldset className="fields">
-            <SimilarNameInput label="클라이언트명" name="partner_name" defaultValue={edit?.partner_name ?? ""} maxLength={45} what="클라이언트"
-              others={names.filter((n) => n.num !== edit?.num)} />
+            <SimilarNameInput label="클라이언트명" name="partner_name" defaultValue={edit?.partner_name ?? ""} maxLength={45} what="클라이언트" unique
+              others={names.filter((n) => n.num !== edit?.num).map((n) => ({ num: n.num, name: n.name, note: n.code ? `코드 ${n.code}` : "코드 없음" }))} />
             <label>코드<input name="partner_id" defaultValue={edit?.partner_id ?? ""} required maxLength={45} />
               <small className="muted">영문 약칭으로, 다른 클라이언트와 겹치지 않게 적습니다. 예: Samsung_SDS</small></label>
             {rename && <small className="muted wide">{rename.shared
               ? "같은 코드를 쓰는 다른 클라이언트가 있어, 여기서 이름이나 코드를 바꿔도 프로젝트에 적힌 것은 바뀌지 않습니다."
               : rename.open + rename.locked
-                ? `이름을 바꾸면 이 클라이언트의 프로젝트 ${rename.open}건도 새 이름으로 바뀝니다.${rename.locked ? ` 관리팀·대표 승인이 끝난 ${rename.locked}건은 예전 이름 그대로 둡니다.` : ""} 코드를 바꾸면 ${rename.open + rename.locked}건 모두 새 코드로 바뀝니다.`
+                ? `이 클라이언트의 프로젝트는 ${rename.open + rename.locked}건입니다.${rename.open ? ` 이름을 바꾸면 ${rename.locked ? `관리팀·대표 승인이 끝나지 않은 ${rename.open}건은` : "모두"} 새 이름으로 맞춥니다.` : ""}${rename.locked ? ` 승인이 끝난 ${rename.locked}건은 적힌 이름 그대로 둡니다.` : ""} 코드를 바꾸면 ${rename.open + rename.locked}건 모두 새 코드로 바뀝니다.`
                 : "이 클라이언트로 등록된 프로젝트가 없습니다."}</small>}
           </fieldset>
           <div className="actions">
@@ -80,7 +80,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                 <td className="c" data-l="프로젝트">{Number(c.projects) ? <a href={"/projects" + qs({ client_id: c.partner_id ?? "", gyear: "all" })} aria-label={`${c.partner_name ?? ""} 프로젝트 ${c.projects}건 보기`}>{Number(c.projects).toLocaleString()}건</a> : orDash("")}</td>
                 <td className="row-actions m-acts">
                   <a className="btn mini" href={"/clients" + qs({ ...keep, edit: c.num })} aria-label={`${c.partner_name ?? ""} 수정`}>수정</a>
-                  <ActionForm action={removeClient}>
+                  <ActionForm ver={verOf(c, CLIENT_VER)} action={removeClient}>
                     <input type="hidden" name="num" value={c.num} />
                     <input type="hidden" name="back" value={backOf(c.num, true)} />
                     <DelButton message={`「${c.partner_name ?? ""}」 클라이언트를 삭제하시겠습니까?`} what={c.partner_name ?? "클라이언트"} />

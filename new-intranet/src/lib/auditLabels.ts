@@ -17,7 +17,7 @@ export const KIND_LABEL: Record<AuditKind, string> = {
 };
 
 /** 검색 칸에 보여 줄 작업 이름 */
-export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", "승인", "승인취소", "반려", "사용 중지", "다시 사용", "로그인", "로그인 실패", "로그인 잠김", "잠금 풀기", "모든 기기 로그아웃", "열람", "기록 실패"] as const;
+export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", "승인", "승인취소", "반려", "사용 중지", "다시 사용", "내 행사 아님", "로그인", "로그인 실패", "로그인 잠김", "잠금 풀기", "모든 기기 로그아웃", "열람", "기록 실패"] as const;
 
 const COMMON: Record<string, string> = {
   num: "번호", pro_num: "프로젝트 번호", writeid: "등록자 아이디", writeID: "등록자 아이디", writer: "등록자",
@@ -31,11 +31,13 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     project_edate: "행사 시작일", project_quotation: "사전견적", project_date: "행사일", project_place: "장소", project_target: "대상",
     project_name: "행사명", invoice_money: "계산서 금액", invoice_date: "계산서 발행일", invoice_price: "계산서 합계",
     confirm_manager: "승인요청", confirm_kuckjang: "팀장 승인", confirm_admin: "관리팀 승인", confirm_ceo: "대표 승인",
-    carry_year: "이월된 해", ledger_sales: "회계 원장 매출", ledger_cost: "회계 원장 비용", ledger_memo: "대조표 비용 메모", project_appdate: "등록일", po_gbn: "PO 구분", po_number: "PO 번호", description: "비고", common_project: "공통 프로젝트",
+    carry_year: "이월된 해", kept_year: "「이월 안 함」으로 정한 해", ledger_sales: "회계 원장 매출", ledger_cost: "회계 원장 비용", ledger_memo: "대조표 비용 메모", project_appdate: "등록일", po_gbn: "PO 구분", po_number: "PO 번호", description: "비고", common_project: "공통 프로젝트",
   },
   line: {
     quo_price: "단가", quo_soo: "수량", quo_day: "일수", quo_expect: "견적가", quo_execute: "실행가", quo_benefit: "매출이익",
     quo_company: "업체", quo_remark: "비고", pay_send: "페이먼트 여부", pay_status: "지급 상태",
+    // 견적 항목의 card_num 은 카드번호가 아니라 딸린 법인카드 사용 내역의 번호다. _text 는 화면에 보이는 글(repo/lines LINE_COLS)
+    card_num: "법인카드 사용 번호", company_text: "화면에 보이는 업체", remark_text: "화면에 보이는 비고",
   },
   payment: {
     pay_wirteid: "등록자 아이디", paywrite_name: "등록자", quo_num: "견적 항목 번호", com_num: "업체 번호", com_name: "업체",
@@ -47,8 +49,9 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
   },
   card: {
     card_gbn: "카드", gubun: "구분", event_num: "프로젝트 번호", event_tit: "행사명", event_date: "행사일",
-    used_name: "사용자", used_date: "사용일", used_reason: "사용 내역", used_remark: "비고", used_money: "금액", used_use: "용도", sep_date: "정산일",
+    used_name: "사용자", used_date: "사용일", used_reason: "업체", used_remark: "사용 내용", used_money: "금액", used_use: "용도", sep_date: "정산일",
   },
+  cardMaster: { stopped: "사용 중지" },
   client: { partner_name: "클라이언트 이름", partner_id: "클라이언트 코드" },
   partner: { company: "업체명", contact_name: "담당자", contact_phone: "전화", contact_hphone: "휴대전화", account_number: "계좌", bank: "은행", account_no: "계좌번호", holder: "예금주", biz_no: "사업자등록번호", no_biz: "사업자 아님", stopped: "사용 중지" },
   member: {
@@ -69,7 +72,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     from_pro_num: "발생 프로젝트 번호", from_project: "발생 프로젝트",
     reserve_id: "PO별 리저브 번호", kind: "종류", project: "프로젝트", state: "상태", basis: "근거",
   },
-  category: { cate_num: "대분류 번호", cate_title: "대분류 이름", NUM: "번호", CATE_NUM: "대분류 번호", CATE_TIT: "대분류", SUBCATE_TIT: "소분류 이름", SUBCATE_ALIGN: "순서", CATE_DIVISION: "구분" },
+  category: { cate_num: "대분류 번호", cate_title: "대분류 이름", NUM: "번호", CATE_NUM: "대분류 번호", CATE_TIT: "대분류", SUBCATE_TIT: "소분류 이름", SUBCATE_ALIGN: "순서", CATE_DIVISION: "구분", stopped: "사용 중지" },
 };
 
 export const fieldLabel = (kind: string, key: string): string => BY_KIND[kind as AuditKind]?.[key] ?? COMMON[key] ?? key;

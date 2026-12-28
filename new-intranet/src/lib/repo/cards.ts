@@ -2,14 +2,16 @@ import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
 import type { PoolConnection } from "mysql2/promise";
 import { FormError } from "../form";
 import { checkSeen } from "../fresh";
-import { sameVer, verOf } from "../ver";
-import { canSeeProject, isMgmt, teamOfSubteam, type Member } from "../roles";
+import { STALE_DELETE } from "../ver";
+import { canSeeProject, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
 import { activeSql, idIsSql, roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
-import { CARD_GENERAL, CARD_RETURN, cardEventOf, KIND_ALIAS } from "../cardKinds";
-import { canEditCardUse, canReturnCardUse, LINE_STATUS, projectLocked, lineAmounts, type CardProject } from "../rules";
-import { holdCard, resolveCategory } from "./masters";
+import { CARD_GENERAL, CARD_RETURN, cardEventOf, KIND_ALIAS, kindOf } from "../cardKinds";
+import { canEditCardUse, canReturnCardUse, canSeeCardUse, LINE_STATUS, projectLocked, lineAmounts, lineTotals, type CardProject } from "../rules";
+import { keepCateNames, type LineRow } from "./lines";
+import { copyIsSql, holdCard, resolveCategory } from "./masters";
+import { paymentForLine } from "./payments";
 import { reopenLeaderReview } from "./projects";
-import { cmpYmd, dotOf, isoOf, parseYmd, yearInRange, yearOfDateSql } from "../dates";
+import { cmpYmd, isoOf, parseYmd, yearInRange, yearOfDateSql } from "../dates";
 import { looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 
 export type CardUse = {
@@ -84,7 +86,7 @@ export type CardRow = CardUse & {
 
 /**
  * 사용일은 옛 자료가 "2026.09.01"(점), 한동안의 새 자료가 "2026-09-01"(줄표)로 섞여 있어
- * 점 형식으로 맞춰 비교한다. 행사 번호로 들어온 경우에도 다른 검색 조건을 함께 건다.
+ * 날짜로 읽어 비교한다. 행사 번호로 들어온 경우에도 다른 검색 조건을 함께 건다.
  */
 function where(f: CardFilter, me: Member) {
   const w = ["1=1"];
@@ -95,9 +97,10 @@ function where(f: CardFilter, me: Member) {
     if (from) (w.push("A.app_date >= ?"), p.push(isoOf(from)));
     if (to) (w.push("A.app_date <= ?"), p.push(`${isoOf(to)} 23:59:59`));
   } else {
-    const col = "REPLACE(REPLACE(A.used_date, '-', '.'), '/', '.')";
-    if (from) (w.push(`${col} >= ?`), p.push(dotOf(from)));
-    if (to) (w.push(`${col} <= ?`), p.push(dotOf(to)));
+    // 날짜로 읽어 견준다: 글자로 견주면 「2026/5/1」처럼 한 자리로 적힌 옛 사용일이 빠진다
+    const col = sqlDate("A.used_date");
+    if (from) (w.push(`${col} >= ?`), p.push(isoOf(from)));
+    if (to) (w.push(`${col} <= ?`), p.push(isoOf(to)));
   }
   // 연도 칸: 사용일의 해. 날짜 기준을 「등록일」로 두어도 연도는 사용일로 본다
   if (f.year && /^\d{4}$/.test(f.year)) (w.push(`${yearOfDateSql("A.used_date")} = ?`), p.push(Number(f.year)));
@@ -112,7 +115,7 @@ function where(f: CardFilter, me: Member) {
   if (f.text) (w.push(`(${looseSql("A.used_reason")} OR ${looseSql("A.used_remark")})`), p.push(looseOf(f.text), looseOf(f.text)));
   if (f.user) (w.push(`${teamNameSql("A.used_name")} = ?`), p.push(f.user.trim()));
   if (f.writer) (w.push(`${teamNameSql("A.writer")} = ?`), p.push(f.writer.trim()));
-  if (f.card) (w.push("A.card_gbn = ?"), p.push(f.card));
+  if (f.card) (w.push(copyIsSql("A.card_gbn")), p.push(teamName(f.card)));
   if (f.kind === "event") w.push(`${kindSql("A.gubun")} = ''`);
   else if (f.kind && (CARD_GENERAL as readonly string[]).includes(f.kind)) (w.push(`${kindSql("A.gubun")} = ?`), p.push(f.kind));
   if (f.returned === "1") {
@@ -140,7 +143,7 @@ export const CARD_SORT: Record<string, string> = {
   cate: `${sqlText("A.cate1_name")} ;; ${sqlText("A.cate2_name")}`,
   used: sqlDate("A.used_date"),
   company: sqlText("A.used_reason"),
-  card: `COALESCE((SELECT MIN(K.card_name) FROM fone_card K WHERE K.card_num = A.card_gbn), ${sqlText("A.card_gbn")})`,
+  card: `COALESCE((SELECT MIN(K.card_name) FROM fone_card K WHERE ${teamNameSql("K.card_num")} = ${teamNameSql("A.card_gbn")}), ${sqlText("A.card_gbn")})`,
   writer: sqlText("A.writer"),
   user: sqlText("A.used_name"),
   // 화면에 보이는 값(프로젝트의 지금 행사일·이름, 없으면 복사해 둔 값)으로 정렬한다
@@ -164,6 +167,12 @@ export async function listCardUses(f: CardFilter, me: Member, offset: number, li
     w.params,
   );
   return { list, total: Number(agg?.n ?? 0), money: Number(agg?.total ?? 0) };
+}
+
+/** 프로젝트를 다시 골라야 하는 「돌아온 내역」 건수 (목록 위 안내) */
+export async function countReturned(me: Member): Promise<number> {
+  const w = where({ returned: "1" }, me);
+  return Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`, w.params))?.n ?? 0);
 }
 
 export const getCardUse = (num: number, db: Db = pool()) => one<CardUse>("SELECT * FROM CARD_USED WHERE num = ?", [num], db);
@@ -208,7 +217,7 @@ const NO_CATE = { cate1_name: "", cate2_name: "", cate1_align: null, cate2_align
 async function lockCardProjects<T extends CardOwnerRow & { event_num: number | null }>(
   nums: (number | null | undefined)[],
   conn: Db,
-  opt: { target?: { num: number | null; me?: Member }; owner?: { me?: Member; lockCard: () => Promise<T> } } = {},
+  opt: { target?: { num: number | null; me?: Member }; owner?: { me?: Member; lockCard: () => Promise<T | undefined> } } = {},
 ): Promise<{ card?: T; target?: LockedProject }> {
   const found = new Map<number, LockedProject | undefined>();
   for (const n of [...new Set(nums.map(Number).filter((x) => x > 0))].sort((a, b) => a - b)) {
@@ -227,6 +236,7 @@ async function lockCardProjects<T extends CardOwnerRow & { event_num: number | n
   const target = found.get(Number(opt.target?.num));
   if (!opt.owner) return { target };
   const card = await opt.owner.lockCard();
+  if (!card) return { target }; // 카드 행을 기다리는 사이 지워졌다
   const old = Number(card.event_num) > 0 ? Number(card.event_num) : null;
   // 카드 행을 잠그기 전에 다른 사람이 행사를 옮겼으면 잠근 프로젝트가 맞지 않는다
   if (old !== null && !found.has(old)) throw new FormError("그사이 내역이 바뀌어 고치거나 지울 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
@@ -246,45 +256,47 @@ async function peekCardEvent(num: number, conn: Db): Promise<number | null | und
 }
 
 /**
- * 프로젝트에 붙은 카드 사용이 바뀌면 실행가가 바뀐다. 견적 항목을 고칠 때와 같이 팀장 승인을 푼다(projects.reopenLeaderReview, 결정 「고치면 승인 풀림」).
- * 카드 사용을 붙이고·고치고·옮기고·지우고·돌려보내는 저장이 모두 이것을 부른다. 하나라도 풀었으면 true
+ * 카드 사용으로 실행가가 바뀌었을 때 팀장 승인을 푸는 규칙(사용자 결정 2026-12-28)은 여기 하나다: 직원이 프로젝트에 새로 붙였을 때만 푼다.
+ *  - 관리팀·대표가 등록·수정·삭제하면 그대로 둔다: 바로 다음 결재자라 이미 아는 금액이고, 풀면 카드 금액을 넣을 때마다 팀장이 다시 승인해야 한다.
+ *  - 직원이 수정으로 다른 프로젝트에 붙이면(돌려받은 것을 다시 붙임 포함) 붙은 프로젝트는 새 등록과 같다. 떼어 낸 프로젝트는 풀지 않는다.
+ *  - 실행가 합계(before → after)가 그대로면 풀지 않는다(업체·카드·분류 이름만 바뀐 때).
+ * 견적 화면에서 항목을 직접 고치는 것은 이 규칙이 아니라 projects.reopenLeaderReview 를 바로 부른다(누가 고치든 풀림).
  */
-async function reopenForCard(nums: (number | null | undefined)[], me: Member, what: string, conn: Db): Promise<boolean> {
-  let reopened = false;
-  for (const n of [...new Set(nums.map(Number).filter((x) => x > 0))].sort((a, b) => a - b))
-    if (await reopenLeaderReview(n, me, `법인카드 ${what}`, conn)) reopened = true;
-  return reopened;
-}
+const reopenForCard = async (proNum: number | null, me: Member, what: string, before: number, after: number, conn: Db): Promise<boolean> =>
+  !!proNum && before !== after && !isMgmt(me) && (await reopenLeaderReview(proNum, me, `법인카드 ${what}`, conn));
+
+/** 저장이 함께 바꾼 것: 팀장 승인을 풀었는지, 카드 사용에 딸린 견적 항목의 저장 앞(was)·뒤(now) */
+export type CardResult = { reopened: boolean; was: LineRow[]; now: LineRow[] };
+type AlsoDo<R = CardResult> = (c: PoolConnection, before: CardUse, r: R) => Promise<unknown>;
+const executeAt = (lines: LineRow[], proNum: number | null) =>
+  lineTotals(lines.filter((l) => Number(l.pro_num) === Number(proNum))).execute;
+
 /**
- * 카드 사용에 딸린 견적 항목: 카드 번호와 함께, 카드가 붙은(그래서 잠근) 프로젝트 안의 것만. 카드의 항목을 읽고·고치고·지우는 곳은 모두 이것으로 고른다.
+ * 카드 사용에 딸린 견적 항목을 잠가 읽는다: 카드 번호와 함께, 카드가 붙은(그래서 잠근) 프로젝트 안의 것만. 카드의 항목을 고치고·지우는 곳은 모두 이것으로 고른다.
  * 카드 번호만으로 고르면, 옛 자료가 어긋나 다른 프로젝트에 같은 번호의 항목이 있을 때 잠그지도 승인을 보지도 않은 그 프로젝트의 실행가가 바뀐다.
  * 다른 프로젝트에 남은 항목은 그대로 두고, 그 견적 화면에서 관리팀이 지운다(lineLock.isOrphanCardLine).
  */
-const cardLineAt = (num: number, pros: (number | null | undefined)[]) => {
+const holdCardLines = async (num: number, pros: (number | null | undefined)[], conn: Db): Promise<LineRow[]> => {
   const at = [...new Set(pros.map(Number).filter((n) => n > 0))];
-  return { sql: `card_num = ? AND pro_num IN (${at.length ? at.map(() => "?").join(", ") : "NULL"})`, params: [num, ...at] };
+  return at.length ? rows<LineRow>(`SELECT * FROM QUOTATION_LINE WHERE card_num = ? AND pro_num IN (${at.map(() => "?").join(", ")}) ORDER BY num FOR UPDATE`, [num, ...at], conn) : [];
 };
 /**
- * 카드 사용에 딸린 견적 항목의 지금 모습(프로젝트마다 따로). 저장 앞뒤가 같은 프로젝트는(사용일·메모만 고침, 떼어 낼 항목이 없던 옛 프로젝트) 내용이 바뀌지 않았다.
- * 카드 내역의 칸끼리 견주지 않는다: 항목이 없던 내역은 메모만 고쳐도 항목이 다시 생겨 실행가가 늘고, 옛 자료엔 항목과 카드 금액이 다른 것도 있다
+ * 견적에서 빠지는(지우거나 다른 프로젝트로 옮기는) 항목은 페이먼트에 묶여 있지 않아야 한다. 견적 화면의 삭제(lineLock)와 같은 규칙:
+ * 옛 자료엔 카드 항목이 묶인 페이먼트가 있고, 그대로 지우면 그 페이먼트가 없는 항목을 가리킨다
  */
-const cardLineState = async (at: ReturnType<typeof cardLineAt>, conn: Db) => {
-  const by = new Map<number, string>();
-  for (const r of await rows<{ pro_num: number }>(
-    `SELECT pro_num, COALESCE(cate1_num, 0) c1, COALESCE(cate2_num, 0) c2, COALESCE(cate1_name, '') n1, COALESCE(cate2_name, '') n2,
-            COALESCE(quo_expect, 0) + 0 e, COALESCE(quo_execute, 0) + 0 x, COALESCE(quo_company, '') co FROM QUOTATION_LINE WHERE ${at.sql} ORDER BY num`, at.params, conn))
-    by.set(Number(r.pro_num), (by.get(Number(r.pro_num)) ?? "") + JSON.stringify(r));
-  return by;
-};
+async function mustBeFree(lines: LineRow[], conn: Db) {
+  for (const l of lines) {
+    const pay = await paymentForLine(l.pro_num, l.num, conn);
+    if (pay) throw new FormError(`이 법인카드 사용의 견적 항목이 페이먼트(P.NO ${pay.num})에 묶여 있어 프로젝트에서 뺄 수 없습니다. 페이먼트를 먼저 지워 주세요.`);
+  }
+}
+async function dropLines(lines: LineRow[], conn: Db) {
+  await mustBeFree(lines, conn);
+  if (lines.length) await exec(`DELETE FROM QUOTATION_LINE WHERE num IN (${lines.map(() => "?").join(", ")})`, lines.map((l) => l.num), conn);
+}
 
-/** 카드 사용에 딸린 견적 항목 지우기. 돌려주는 값: 지운 것이 있는지. 없으면 실행가가 그대로라 팀장 승인을 풀지 않는다 */
-const dropCardLines = async (num: number, proNum: number | null, conn: Db) => {
-  const at = cardLineAt(num, [proNum]);
-  return (await exec(`DELETE FROM QUOTATION_LINE WHERE ${at.sql}`, at.params, conn)).affectedRows > 0;
-};
-
-/** alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). 받는 것은 새 내역 번호들과 팀장 승인을 풀었는지 */
-export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Member, alsoDo?: (c: PoolConnection, ids: number[], reopened: boolean) => Promise<unknown>) {
+/** alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). 받는 것은 새 내역 번호들과 함께 바뀐 것(CardResult) */
+export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Member, alsoDo?: (c: PoolConnection, ids: number[], r: CardResult) => Promise<unknown>) {
   const writerId = me.neo_id;
   const general = v.gubun !== "";
   const now = nowKst();
@@ -311,8 +323,12 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Mem
       if (general) continue; // 일반관리비·접대비는 프로젝트 견적 줄을 만들지 않는다
       await insertCardLine(r.insertId, writerId, v, c, it.money, conn);
     }
-    const reopened = !general && (await reopenForCard([v.event_num], me, "사용 추가", conn));
-    if (alsoDo) await alsoDo(conn, ids, reopened);
+    const reopened = !general && (await reopenForCard(v.event_num, me, "사용 추가", 0, items.reduce((a, it) => a + it.money, 0), conn));
+    if (alsoDo) {
+      const now: LineRow[] = [];
+      for (const id of ids) now.push(...(await holdCardLines(id, [v.event_num], conn)));
+      await alsoDo(conn, ids, { reopened, was: [], now });
+    }
     return ids;
   });
 }
@@ -334,27 +350,24 @@ const cardLineBenefit = (money: number) => lineAmounts({ price: 0, qty: 0, days:
  * seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.checkSeen)
  * alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). before 는 잠근 뒤 읽은 저장 전 모습
  */
-export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member, alsoDo?: (c: PoolConnection, before: CardUse, reopened: boolean) => Promise<unknown>): Promise<CardUse> {
+export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member, alsoDo?: AlsoDo): Promise<CardUse> {
   const general = v.gubun !== "";
   // READ COMMITTED: 줄 표를 card_num 으로 고치는 UPDATE 가 다른 프로젝트의 줄 추가·줄 저장까지 막지 않게(deleteCardUse 도 같다)
   return tx(async (conn) => {
     const peek = await peekCardEvent(num, conn);
     if (peek === undefined) throw new FormError("그사이 삭제된 내역입니다.");
-    const lockCard = async () => {
-      const r = await one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
-      if (!r) throw new FormError("그사이 삭제된 내역입니다.");
-      return r;
-    };
+    const lockCard = () => one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
     // me 가 없으면(관리 쪽 호출) 같은 차례로 잠그되 등록자 검사만 건너뛴다
     const { card, target } = await lockCardProjects([peek, general ? null : v.event_num], conn, {
       target: { num: general ? null : v.event_num, me },
       owner: { me, lockCard },
     });
-    const old = card!;
+    if (!card) throw new FormError("그사이 삭제된 내역입니다.");
+    const old = card;
     // 고칠 수 있는 내역인지(lockCardProjects) 본 뒤에 지문을 본다(fresh.lockFresh 의 open 과 같은 차례)
     checkSeen(seen, old, CARD_VER);
     const ev = cardEventOf(target);
-    const c = general ? NO_CATE : await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text, conn, { cate1: old.cate1_num, cate2: old.cate2_num });
+    const c = general ? NO_CATE : keepCateNames(await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text, conn, { cate1: old.cate1_num, cate2: old.cate2_num }), v, old);
     await holdCard(v.card_gbn, conn, old.card_gbn);
     await exec(
       `UPDATE CARD_USED SET cate1_num=?, cate1_name=?, cate1_align=?, cate2_num=?, cate2_name=?, cate2_align=?, neo_team=?, neo_subteam=?,
@@ -366,28 +379,25 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
       ],
       conn,
     );
-    let reopened = false;
-    if (!general) {
-      const at = cardLineAt(num, [old.event_num, v.event_num]);
-      const was = await cardLineState(at, conn);
-      // 행사에 붙은 카드 사용은 늘 견적 항목 하나와 짝이다. 「내 행사 아님」으로 떼면서 지운 항목은 새 프로젝트에 다시 만든다
-      const line = await one<{ num: number }>(`SELECT num FROM QUOTATION_LINE WHERE ${at.sql} ORDER BY num LIMIT 1`, at.params, conn);
-      if (line) {
-        await exec(
-          `UPDATE QUOTATION_LINE SET pro_num=?, cate1_num=?, cate2_num=?, cate1_name=?, cate2_name=?, quo_price=0, quo_soo=0, quo_day=0,
-             quo_expect=0, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark='카드사용', pay_status=? WHERE num = ?`,
-          [v.event_num, v.cate1, v.cate2, c.cate1_name, c.cate2_name, it.money, cardLineBenefit(it.money), v.card_gbn, LINE_STATUS.card, line.num],
-          conn,
-        );
-        // 짝은 하나뿐이다: 두 프로젝트에 하나씩 있던 옛 자료면 옮긴 뒤 같은 사용이 두 번 더해지지 않게 나머지를 지운다
-        await exec(`DELETE FROM QUOTATION_LINE WHERE ${at.sql} AND num <> ?`, [...at.params, line.num], conn);
-      } else await insertCardLine(num, old.writeID, v, c, it.money, conn);
-      await exec("DELETE FROM app_card_return WHERE card_use_num = ?", [num], conn);
-      // 견적이 정말 바뀐 프로젝트만 팀장 승인을 푼다
-      const now = await cardLineState(at, conn);
-      if (me) reopened = await reopenForCard([old.event_num, v.event_num].filter((n) => was.get(Number(n)) !== now.get(Number(n))), me, "사용 수정", conn);
-    }
-    if (alsoDo) await alsoDo(conn, old, reopened);
+    // 행사에 붙은 카드 사용은 늘 견적 항목 하나와 짝이다. 「내 행사 아님」으로 떼면서 지운 항목은 새 프로젝트에 다시 만들고,
+    // 두 프로젝트에 하나씩 있던 옛 자료면 같은 사용이 두 번 더해지지 않게 나머지를 지운다. 행사 없는 사용(일반관리비·접대비)에 남은 옛 항목도 지운다
+    const at = [old.event_num, v.event_num];
+    const was = await holdCardLines(num, at, conn);
+    const line = general ? undefined : was.find((l) => Number(l.pro_num) === v.event_num) ?? was[0];
+    if (line) {
+      if (Number(line.pro_num) !== v.event_num) await mustBeFree([line], conn);
+      await exec(
+        `UPDATE QUOTATION_LINE SET pro_num=?, cate1_num=?, cate2_num=?, cate1_name=?, cate2_name=?, quo_price=0, quo_soo=0, quo_day=0,
+           quo_expect=0, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark='카드사용', pay_status=? WHERE num = ?`,
+        [v.event_num, v.cate1, v.cate2, c.cate1_name, c.cate2_name, it.money, cardLineBenefit(it.money), v.card_gbn, LINE_STATUS.card, line.num],
+        conn,
+      );
+    } else if (!general) await insertCardLine(num, old.writeID, v, c, it.money, conn);
+    await dropLines(was.filter((l) => l !== line), conn);
+    await exec("DELETE FROM app_card_return WHERE card_use_num = ?", [num], conn);
+    const now = await holdCardLines(num, at, conn);
+    const reopened = !!me && (await reopenForCard(v.event_num, me, "사용 수정", executeAt(was, v.event_num), executeAt(now, v.event_num), conn));
+    if (alsoDo) await alsoDo(conn, old, { reopened, was, now });
     return old;
   }, undefined, { readCommitted: true });
 }
@@ -398,24 +408,21 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
  * seen: 지우기 단추가 있던 화면이 보여 준 지문(verOf(c, CARD_VER)). 그사이 다른 프로젝트로 옮겨졌거나 돌려보내졌거나 고쳐졌으면 멈춘다
  * (예전엔 번호만 보내, 옛 화면에서 지우면 다른 프로젝트로 옮겨 간 내역이 지워졌다)
  */
-export async function deleteCardUse(num: number, seen: string, me?: Member, alsoDo?: (c: PoolConnection, before: CardUse, reopened: boolean) => Promise<unknown>): Promise<boolean> {
+export async function deleteCardUse(num: number, seen: string, me?: Member, alsoDo?: AlsoDo<CardResult & { returned?: CardReturn }>): Promise<boolean> {
   return tx(async (conn) => {
     const peek = await peekCardEvent(num, conn);
     if (peek === undefined) return false; // 이미 지워짐
-    const lockCard = async () => {
-      const r = await one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
-      if (!r) throw new FormError("그사이 삭제된 내역입니다.");
-      return r;
-    };
-    const before = (await lockCardProjects([peek], conn, { owner: { me, lockCard } })).card!;
-    // 지울 수 있는 내역인지 본 뒤에 지문을 본다. 고치는 저장의 안내(STALE_SAVE)는 「내가 고친 칸을 다시 채웠다」는 말이라 지우기에는 따로 적는다
-    if (!sameVer(seen, verOf(before, CARD_VER)))
-      throw new FormError("이 화면을 연 뒤에 이 법인카드 사용 내역이 바뀌어 삭제하지 않았습니다. 화면을 새로 불러와 지금 내용과 프로젝트를 확인한 뒤 다시 삭제해 주세요.");
-    const cut = await dropCardLines(num, before.event_num, conn);
+    const lockCard = () => one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
+    const before = (await lockCardProjects([peek], conn, { owner: { me, lockCard } })).card;
+    if (!before) return false; // 잠금을 기다리는 사이 지워짐
+    checkSeen(seen, before, CARD_VER, STALE_DELETE);
+    const was = await holdCardLines(num, [before.event_num], conn);
+    await dropLines(was, conn);
+    const returned = await getCardReturn(num, conn);
     await exec("DELETE FROM app_card_return WHERE card_use_num = ?", [num], conn);
     await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn);
-    const reopened = !!me && cut && (await reopenForCard([before.event_num], me, "사용 삭제", conn));
-    if (alsoDo) await alsoDo(conn, before, reopened);
+    // 팀장 승인은 풀지 않는다: 승인요청 뒤에는 관리팀·대표만 지울 수 있다(reopenForCard 의 규칙)
+    if (alsoDo) await alsoDo(conn, before, { reopened: false, was, now: [], returned });
     return true;
   }, undefined, { readCommitted: true });
 }
@@ -428,8 +435,9 @@ export const getCardReturn = (num: number, db: Db = pool()) => one<CardReturn>("
  * 「내 행사 아님」: 프로젝트에서 떼고(견적 항목 삭제, 행사 번호 비움) 붙인 사람이 다시 고르도록 표시를 남긴다. 떼기 전 행사명은 내역에 그대로 남는다.
  * proNum: 화면에서 본 프로젝트. 그사이 다른 프로젝트로 옮겨졌거나 이미 떼어졌으면 멈춘다.
  * alsoDo: 같은 트랜잭션에서 할 일(변경 기록). before 는 떼기 전 모습
+ * 돌려주는 값: 떼기 전 모습, 실행가에서 뺀 항목이 있었는지(cut), 등록한 사람이 「돌아온 내역」에서 볼 수 있는지(received)
  */
-export async function returnCardUse(num: number, proNum: number, me: Member, alsoDo?: (c: PoolConnection, before: CardUse, reopened: boolean) => Promise<unknown>): Promise<CardUse> {
+export async function returnCardUse(num: number, proNum: number, me: Member, alsoDo?: AlsoDo): Promise<{ before: CardUse; cut: boolean; received: boolean }> {
   return tx(async (conn) => {
     const moved = () => new FormError("그사이 이 프로젝트에서 빠졌거나 삭제된 내역입니다. 화면을 새로 불러와 확인해 주세요.");
     if (Number(await peekCardEvent(num, conn)) !== proNum) throw moved();
@@ -441,14 +449,25 @@ export async function returnCardUse(num: number, proNum: number, me: Member, als
     } } });
     const p = await one<CardProject>(`SELECT ${CARD_PROJECT_COLS} FROM fone_project WHERE pro_num = ?`, [proNum], conn);
     if (!canReturnCardUse(me, before!, p ?? null)) throw new FormError("프로젝트 등록자만 관리팀·대표 승인 전까지 「내 행사 아님」으로 돌려보낼 수 있습니다.");
-    const cut = await dropCardLines(num, proNum, conn);
+    const was = await holdCardLines(num, [proNum], conn);
+    await dropLines(was, conn);
     await exec("UPDATE CARD_USED SET event_num = NULL WHERE num = ?", [num], conn);
-    await exec("REPLACE INTO app_card_return (card_use_num, pro_num, returned_at, returned_by) VALUES (?, ?, ?, ?)",
-      [num, proNum, nowKst(), me.neo_name], conn);
-    const reopened = cut && (await reopenForCard([proNum], me, `사용 ${CARD_RETURN}`, conn));
-    if (alsoDo) await alsoDo(conn, before!, reopened);
-    return before!;
+    // 행사 없는 사용(일반관리비·접대비)에 프로젝트 번호가 남아 있던 옛 자료는 떼면 끝이다: 다시 고를 프로젝트가 없다
+    if (!kindOf(before!.gubun))
+      await exec("REPLACE INTO app_card_return (card_use_num, pro_num, returned_at, returned_by) VALUES (?, ?, ?, ?)",
+        [num, proNum, nowKst(), me.neo_name], conn);
+    // 「내 행사 아님」으로 빠져 실행가가 줄어도 팀장 승인은 둔다(2026-12-29 사용자 결정): 다음 결재자인 관리팀이 줄어든 금액을 본다
+    if (alsoDo) await alsoDo(conn, before!, { reopened: false, was, now: [] });
+    return { before: before!, cut: was.length > 0, received: await canReceive(before!, conn) };
   }, undefined, { readCommitted: true });
+}
+
+/** 등록한 사람이 지금 로그인할 수 있고, 프로젝트에서 빠진 이 내역을 볼 수 있는가(퇴사했거나 등록자가 빈 옛 내역은 관리팀만 본다) */
+async function canReceive(c: CardUse, conn: Db): Promise<boolean> {
+  if (!teamName(c.writeID)) return false;
+  const who = idIsSql("M.neo_id", c.writeID!);
+  const m = await one<Member>(`SELECT neo_no, neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth, neo_mail FROM fone_member M WHERE ${who.sql} AND ${activeSql("M.")} LIMIT 1`, who.params, conn);
+  return !!m && canSeeCardUse(m, c, null);
 }
 
 /** 「사용자」 칸에서 고르는 이름: 로그인할 수 있는 직원 */

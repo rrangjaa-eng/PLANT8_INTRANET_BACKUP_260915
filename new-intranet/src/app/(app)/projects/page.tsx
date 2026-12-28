@@ -10,7 +10,7 @@ import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { invoiceTotalOf } from "@/lib/invoices";
-import { deptLabel, isAdminTeam, isMgmt, sameId, teamName, teamOfSubteam } from "@/lib/roles";
+import { deptLabel, isAdminTeam, isMgmt, sameId, sameName, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { noLeaderText, projectDeleteBlock, projectRequested, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_STEP_LABEL, stuckNoLeader, type ProjectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
@@ -177,7 +177,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       </form>
       </FilterFold>
       {/* 건수는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 줄에 보인다 */}
-      <p className={f.client_id ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건{f.client_id ? " · " : null}</span>{f.client_id ? <>클라이언트 「{clients.find((c) => teamName(c.partner_id) === teamName(f.client_id))?.partner_name ?? f.client_id}」만 보는 중 <Link href="/projects">전체 보기</Link></> : null}</p>
+      <p className={f.client_id ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건{f.client_id ? " · " : null}</span>{f.client_id ? <>클라이언트 「{clients.filter((c) => sameName(c.partner_id, f.client_id)).map((c) => c.partner_name).join(", ") || f.client_id}」만 보는 중 <Link href="/projects">전체 보기</Link></> : null}</p>
 
       <div className="tbl-wrap m-cards m-projects">
         <table>

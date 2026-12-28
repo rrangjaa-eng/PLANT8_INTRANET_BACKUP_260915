@@ -12,7 +12,7 @@ process.env.DB_NAME = LIVE;
 import type { PoolConnection } from "mysql2/promise";
 import { connectionOptions, pool } from "@/lib/db";
 import { createTableSql } from "@/lib/schema";
-import { carryPartnerAccounts, keepPartnerAccounts, clearPasswordNotes, notePasswordApplied, notePasswordsBefore, notePasswordsMissing, passwordsChangedSince } from "../scripts/sync-job";
+import { carryPartnerAccounts, clearPartnerKeep, keepPartnerAccounts, clearPasswordNotes, notePasswordApplied, notePasswordsBefore, notePasswordsMissing, passwordsChangedSince } from "../scripts/sync-job";
 
 let c: PoolConnection | undefined;
 let up = false;
@@ -55,14 +55,15 @@ describe("전환 때 업체 계좌", () => {
     await run(`INSERT INTO \`${LIVE}\`.app_partner_info (partner_num, biz_no, off_at, updated_at) VALUES
       (1,'1234567891',NULL,NOW()),(5,'2208162517',NULL,NOW()),(6,'',NOW(),NOW()),(7,'1018192937',NULL,NOW()),(1000001,'',NOW(),NOW())`);
 
-    await keepPartnerAccounts(BASE);
+    await keepPartnerAccounts(BASE, false);
     // 앞선 전환이 끝나지 못해 다시 하더라도 처음 떠 둔 값을 쓴다(그 사이 화면이 덤프 값으로 다시 나눴어도)
     await run(`UPDATE \`${LIVE}\`.app_partner_account SET bank='덤프', raw='덤프 0 가' WHERE partner_num = 1`);
-    await keepPartnerAccounts(BASE);
+    await keepPartnerAccounts(BASE, true);
     // 통째로 바꾸기: 예전 인트라넷에서 그 뒤 2의 계좌가 바뀌었고, 5번은 지워졌다가 다른 업체가 같은 번호를 받았고, 1000001은 cafe24 자료로 다시 들어온다
     await run(`DELETE FROM \`${LIVE}\`.fone_partners`);
     await run(`INSERT INTO \`${LIVE}\`.fone_partners VALUES (1,'가','국민 111 가'),(2,'나','기업 777 나'),(3,'다','우리 333 다'),(4,'마','부산 444 마'),(5,'다른 업체','수협 321 사'),(6,'아','국민 600 아'),(1000001,'라','하나 555 라')`);
     await carryPartnerAccounts();
+    await clearPartnerKeep(); // 전환이 끝나면(work) 비운다
 
     const [p] = await run(`SELECT num, account_number a FROM \`${LIVE}\`.fone_partners ORDER BY num`);
     expect(p).toEqual([

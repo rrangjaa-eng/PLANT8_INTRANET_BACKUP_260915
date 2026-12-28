@@ -1,17 +1,25 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { REFILLED } from "./ActionForm";
-import { readBizNo, SIMILAR_OK, similarName } from "@/lib/partnerRules";
+import { flatName, readBizNo, SIMILAR_OK, similarMark, similarName } from "@/lib/partnerRules";
+
+/** 적은 이름(now)과 견줘, 이미 있어 저장되지 않는 곳(taken)이나 다른 곳인지 물을 비슷한 곳(hits)을 고른다 */
+export function nameHits<T extends { name: string }>(others: T[], now: string, unique: boolean): { taken?: T; hits: T[] } {
+  const taken = unique && now ? others.find((o) => flatName(o.name) === flatName(now)) : undefined;
+  return { taken, hits: taken || !now ? [] : others.filter((o) => o.name.trim() !== now && similarName(o.name, now)) };
+}
 
 /**
  * 이름 칸. 적는 동안 비슷한 이름으로 이미 등록된 곳을 보여 주고, 다른 곳이 맞는지 표시를 받는다.
- * 표시 칸의 값에 본 곳의 번호를 담아 보내므로, 그사이 남이 비슷한 이름을 새로 등록했으면 서버가 다시 묻는다(partnerRules.similarLeft).
- * 이름이 똑같은 곳은 여기서 묻지 않는다: 저장이 따로 막거나(클라이언트) 다른 계좌의 등록으로 받는다(업체).
+ * 표시 칸의 값에 본 곳의 번호와 이름을 담아 보내므로, 그곳 이름이 바뀌었거나 그사이 남이 비슷한 이름을 새로 등록했으면 서버가 다시 묻는다(partnerRules.similarLeft).
+ * 이름이 똑같은 곳은 묻지 않는다: 다른 계좌의 등록으로 받거나(업체), 저장이 막으므로 이미 있다고 알린다(unique, 클라이언트).
  */
-export function SimilarNameInput({ label, name, defaultValue, maxLength, what, others, bizNo, note, noteApart }: {
+export function SimilarNameInput({ label, name, defaultValue, maxLength, what, unique = false, others, bizNo, note, noteApart }: {
   label: string; name: string; defaultValue: string; maxLength: number;
   /** 「업체」·「클라이언트」 */
   what: string;
+  /** 빈칸만 다른 이름도 같은 곳으로 보아 저장이 막는가(masters.clientByName). 다른 곳이라고 표시해도 저장되지 않으므로 묻지 않는다 */
+  unique?: boolean;
   /** 고치는 것 자신은 뺀 목록 */
   others: { num: number; name: string; note?: string; along?: boolean }[];
   /**
@@ -42,18 +50,23 @@ export function SimilarNameInput({ label, name, defaultValue, maxLength, what, o
     };
   }, [bizNo]);
   const now = typed.trim();
-  const hits = now && now !== defaultValue.trim() ? others.filter((o) => !(o.along && sameBiz) && o.name.trim() !== now && similarName(o.name, now)) : [];
-  const ids = [...new Set(hits.map((h) => h.num))].join(",");
-  const names = [...new Map(hits.map((h) => [h.name.trim(), h])).values()];
+  const near = now !== defaultValue.trim() ? others.filter((o) => !(o.along && sameBiz)) : [];
+  const { taken, hits } = nameHits(near, now, unique);
+  const mark = similarMark(hits);
   const tell = sameBiz ? note : noteApart ?? note;
   return (
     <>
       <label className="span2">{label}<input ref={box} name={name} defaultValue={defaultValue} required maxLength={maxLength} /></label>
+      {taken && (
+        <div className="wide note-box" role="status">
+          이미 등록된 {what}입니다: <b>{taken.name}</b>{taken.note && ` (${taken.note})`}. 목록에서 찾아 써 주세요.
+        </div>
+      )}
       {hits.length > 0 && (
         <div className="wide note-box" role="status">
-          {/* 표시는 보인 것 전부를 확인했다는 뜻이므로 몇 곳이든 모두 보인다 */}
-          비슷한 이름의 {what}가 이미 {names.length}곳 있습니다: <span className="similar-list">{names.map((h, i) => <span key={h.num}>{i > 0 && ", "}<b>{h.name}</b>{h.note && ` (${h.note})`}</span>)}</span>
-          <label className="inline"><input key={ids} type="checkbox" name={SIMILAR_OK} value={ids} required /> 위와 다른 {what}입니다</label>
+          {/* 표시는 보인 것 전부를 확인했다는 뜻이므로 이름이 같은 등록도 하나씩, 몇 곳이든 모두 보인다 */}
+          비슷한 이름의 {what}가 이미 {hits.length}곳 있습니다: <span className="similar-list">{hits.map((h, i) => <span key={h.num}>{i > 0 && ", "}<b>{h.name}</b>{h.note && ` (${h.note})`}</span>)}</span>
+          <label className="inline">{/* 적은 이름이나 비슷한 곳이 바뀌면 다시 표시하게 새 칸으로 그린다 */}<input key={now + mark} type="checkbox" name={SIMILAR_OK} value={mark} required /> 위와 다른 {what}입니다</label>
         </div>
       )}
       {tell && <small className="muted wide">{tell}</small>}

@@ -68,7 +68,7 @@ export const likeOf = (v: string) => `%${v.trim().replace(/[\\%_]/g, "\\$&")}%`;
  * 띄어쓰기를 무시하고 찾기: "LGCNS" 로 "LG CNS" 를, "LG CNS" 로 "LGCNS" 를 찾는다.
  * 조건은 looseSql(칸), 값은 looseOf(검색어)로 짝지어 쓴다.
  */
-export const looseSql = (col: string) => `REPLACE(COALESCE(${col}, ''), ' ', '') LIKE ?`;
+export const looseSql = (col: string) => `REGEXP_REPLACE(COALESCE(${col}, ''), '\\\\s', '') LIKE ?`;
 export const looseOf = (v: string) => `%${v.replace(/\s+/g, "").replace(/[\\%_]/g, "\\$&")}%`;
 
 /** looseSql·looseOf 의 JS 짝: 띄어쓰기·대소문자를 무시하고 text 안에 q 가 있는가. q 가 비면 늘 맞다 */

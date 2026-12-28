@@ -1,5 +1,5 @@
 import { DateInput } from "@/components/DateInput";
-import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
+import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, sameName, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { yes } from "@/lib/flags";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
@@ -53,7 +53,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const gap = carryGap(sums.expect, inv?.items ?? [], projYear, eventYear);
   // 줄마다 선수금 표시: 선수금 합(advanceOf, 위 이월 안내)과 같은 판단
   const advance = carriedTo && inv ? advanceFlags(inv.items, carriedTo, eventYear) : [];
-  const clientGone = !!p?.client && !clients.some((c) => c.partner_id === p.client);
+  const client = clients.find((c) => sameName(c.partner_id, p?.client));
+  const clientGone = !!teamName(p?.client) && !client;
   return (
     <>
     {/* 이월 단추는 따로 둔 폼으로 보낸다: 수정 폼 안의 제출 단추가 되면 Enter 키가 「수정」 대신 이월을 누르게 된다 */}
@@ -69,7 +70,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
       {!p && <Once />}
       {!can && <p className="wide flash error">관리팀·대표 승인이 끝난 프로젝트입니다. 내용은 관리팀·대표만 고칠 수 있습니다.</p>}
       <fieldset disabled={!can} className="wide fields">
-        <ClientFields client={clientGone ? "" : p?.client ?? ""} name={p?.client_name ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined}
+        <ClientFields client={client?.partner_id ?? ""} name={p?.client_name ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined}
           clients={clients.map((c) => ({ code: c.partner_id ?? "", label: c.partner_name ?? "" }))} />
         {mgmt ? (
           <label>담당 팀 *

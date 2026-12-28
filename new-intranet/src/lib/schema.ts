@@ -5,7 +5,7 @@ import type { Connection, Pool, PoolConnection } from "mysql2/promise";
 import { rebuildPaymentLines } from "./repo/paymentLines";
 import { ensureCutoverConstraints } from "./constraints";
 import { nowKst } from "./dates";
-import { maskStoredAccounts } from "./audit";
+import { maskStoredAccounts, maskStoredViewNotes } from "./audit";
 
 /**
  * 새 표(app_*) 만들기·바꾸기(마이그레이션). 정의는 sql/ 폴더 한 곳에만 둔다.
@@ -38,6 +38,11 @@ export const DATA_STEPS: { name: string; run: (c: Queryable, log: (m: string) =>
     // 2026-12-17 사용자 결정: 이미 적힌 변경 기록의 계좌번호도 끝 4자리만 남긴다
     name: "data/2026-12-17-audit-mask-accounts",
     run: async (c, log) => log(`변경 기록 계좌 가림: ${await maskStoredAccounts(c)}건`),
+  },
+  {
+    // 같은 결정: 업체 검색어로 적은 계좌번호가 열람 기록에 통째로 남던 것
+    name: "data/2026-12-28-audit-mask-view-notes",
+    run: async (c, log) => log(`열람 기록 검색어의 계좌 가림: ${await maskStoredViewNotes(c)}건`),
   },
 ];
 

@@ -34,16 +34,21 @@ async function inSection<T>(sec: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/** 숫자 칸의 글자 전부. 앞부분만 잘라 읽으면 「00000000012」가 1로 저장된다: 길면 자르지 않고 intOf 가 알린다 */
+const digits = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
+/** 한 줄에 하나씩 적는 목록. 길면 자르지 않고 알린다: 예전엔 2,000~3,000자 뒤가 말없이 빠지거나 마지막 줄이 중간까지만 저장됐다 */
+const listOf = (fd: FormData, k: string, label: string) => linesOf(text(fd, k, 5000, label));
+
 /** 빈칸이면 null(자동), 아니면 범위 안의 해 */
 function yearOf(fd: FormData, k: string, label: string): number | null {
-  const v = str(fd, k, 10);
+  const v = digits(fd, k);
   if (!v) return null;
   return intOf(v, label, { min: YEAR_MIN, max: YEAR_MAX });
 }
 
 /** 빈칸이면 null(기본값으로 돌림), 아니면 범위 안의 수 */
 function intOrDefault(fd: FormData, k: string, label: string, min: number, max: number): number | null {
-  const v = str(fd, k, 10);
+  const v = digits(fd, k);
   return v ? intOf(v, label, { min, max }) : null;
 }
 
@@ -56,7 +61,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
       return { yearFrom, yearTo };
     }
     case "teams": {
-      const teams = linesOf(str(fd, "teams", 2000));
+      const teams = listOf(fd, "teams", "팀 목록");
       const bad = checkTeams(teams);
       if (bad) throw new FormError(bad);
       const counts = await memberCountBySubteam();
@@ -77,8 +82,8 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
       const taxRules = mergeTaxRules(cur.taxRules, inputs);
       const bad = checkTaxRules(taxRules);
       if (bad) throw new FormError(bad);
-      const payDateReasons = linesOf(str(fd, "payDateReasons", 3000));
-      const rejectReasons = linesOf(str(fd, "rejectReasons", 3000));
+      const payDateReasons = listOf(fd, "payDateReasons", "지급희망일 사유");
+      const rejectReasons = listOf(fd, "rejectReasons", "반려 사유");
       const badReason = checkReasons(payDateReasons, "지급희망일 사유") || checkReasons(rejectReasons, "반려 사유");
       if (badReason) throw new FormError(badReason);
       return { taxRules, payDateReasons, rejectReasons };
@@ -86,7 +91,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
     case "mail": {
       const smtpHost = text(fd, "smtpHost", 200, "메일 서버 주소");
       if (smtpHost && !/^[A-Za-z0-9.-]+$/.test(smtpHost)) throw new FormError("메일 서버 주소는 smtp.gmail.com 처럼 영문·숫자·점만 적어 주세요. (https:// 나 포트 번호는 빼고)");
-      const smtpPort = intOf(str(fd, "smtpPort", 10) || "587", "포트", { min: 1, max: 65535 });
+      const smtpPort = intOf(digits(fd, "smtpPort") || "587", "포트", { min: 1, max: 65535 });
       if (!isMailPort(smtpPort)) throw new FormError(`포트는 ${MAIL_PORTS.join("·")} 가운데 하나를 골라 주세요.`);
       const smtpUser = text(fd, "smtpUser", 200, "메일 계정");
       const mailFrom = text(fd, "mailFrom", 200, "보내는 주소");

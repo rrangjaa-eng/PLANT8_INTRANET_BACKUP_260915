@@ -12,10 +12,13 @@ import { exec, one, pool, rows, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { adminTeamSql, activeSql } from "@/lib/roleSql";
 import { ADMIN_SUBTEAM } from "@/lib/roles";
-import { deleteCard, deleteCate2, deleteClient, holdCard, holdClient, holdPartner, insertCard, insertCate1, insertCate2, resolveCategory, setCardOff, setCateOff, setPartnerOff, usageOfCate } from "@/lib/repo/masters";
+import { verOf } from "@/lib/ver";
+import { CARD_MASTER_VER, CATE2_VER, CLIENT_VER, deleteCard, deleteCate2, deleteClient, getCard, getCate2, getClient, holdCard, holdClient, holdPartner, insertCard, insertCate1, insertCate2, resolveCategory, setCardOff, setCateOff, setPartnerOff, usageOfCate } from "@/lib/repo/masters";
 import { deleteMember, insertMember, LAST_ADMIN } from "@/lib/repo/members";
 
 const T = "__t_race";
+/** LIKE 에서 「_」는 아무 글자 하나라, 그대로 쓰면 이름이 비슷한 남의 자료까지 지운다 */
+const LIKE_T = `${T.replace(/_/g, "\\_")}%`;
 let up = false;
 let c1 = 0, c2 = 0, card = 0, client = 0;
 const madeMembers: number[] = [];
@@ -47,14 +50,14 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!up) return;
   await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
-  await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ?", [LIKE_T]);
+  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [LIKE_T]);
   await exec("DELETE FROM app_cate_off WHERE cate_id IN (?, ?)", [c1, c2]);
-  await exec("DELETE FROM app_card_off WHERE card_id IN (SELECT num FROM fone_card WHERE card_name LIKE ?)", [`${T}%`]);
-  await exec("DELETE FROM app_partner_info WHERE partner_num IN (SELECT num FROM fone_partners WHERE company LIKE ?)", [`${T}%`]);
-  await exec("DELETE FROM fone_partners WHERE company LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM app_card_off WHERE card_id IN (SELECT num FROM fone_card WHERE card_name LIKE ?)", [LIKE_T]);
+  await exec("DELETE FROM app_partner_info WHERE partner_num IN (SELECT num FROM fone_partners WHERE company LIKE ?)", [LIKE_T]);
+  await exec("DELETE FROM fone_partners WHERE company LIKE ?", [LIKE_T]);
+  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [LIKE_T]);
+  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [LIKE_T]);
   for (const n of madeMembers) await exec("DELETE FROM fone_member WHERE neo_no = ?", [n]);
   await pool().end();
 });
@@ -74,7 +77,7 @@ describe("분류 지우기와 줄 저장이 겹칠 때", () => {
       await lineWith(c2, c);
     });
     await save.started;
-    const del = deleteCate2(c2, inUse(c2)).then(() => "지움", (e: Error) => e.message);
+    const del = deleteCate2(c2, verOf(await getCate2(c2), CATE2_VER), inUse(c2)).then(() => "지움", (e: Error) => e.message);
     await wait(300);
     save.release();
     await save.done;
@@ -88,7 +91,7 @@ describe("분류 지우기와 줄 저장이 겹칠 때", () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const extra = (await insertCate2({ cate_num: c1, cate_title: `${T}대` } as never, `${T}소2`, 2)).insertId;
-    const del = deleteCate2(extra, async () => (await gate, ""));
+    const del = deleteCate2(extra, verOf(await getCate2(extra), CATE2_VER), async () => (await gate, ""));
     await wait(200);
     const save = tx(async (c) => {
       await resolveCategory(c1, extra, "", "", c);
@@ -113,7 +116,7 @@ describe("카드·클라이언트 지우기와 저장이 겹칠 때", () => {
     if (!up) return ctx.skip();
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    const del = deleteCard(card, async () => (await gate, ""));
+    const del = deleteCard(card, verOf(await getCard(card), CARD_MASTER_VER), async () => (await gate, ""));
     await wait(200);
     const save = tx((c) => holdCard(`${T}-0001`, c)).then(() => "저장됨", (e: Error) => e.message);
     await wait(300);
@@ -127,7 +130,7 @@ describe("카드·클라이언트 지우기와 저장이 겹칠 때", () => {
     let counted = -1;
     const save = holdOpen((c) => holdClient(`${T}C`, c));
     expect(await save.started).toBe(`${T}고객`);
-    const del = deleteClient(client, async (db) => {
+    const del = deleteClient(client, verOf(await getClient(client), CLIENT_VER), async (db) => {
       counted = Number((await one<{ n: number }>("SELECT COUNT(*) n FROM fone_client WHERE num = ?", [client], db))?.n);
       return "쓰는 곳 있음";
     }).then(() => "지움", (e: Error) => e.message);
@@ -144,12 +147,13 @@ describe("지우기의 세기와 기록", () => {
     if (!up) return ctx.skip();
     const id = (await exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [`${T}지금이름`, `${T}Z`])).insertId;
     const seen: (string | null)[] = [];
+    const ver = verOf(await getClient(id), CLIENT_VER);
     const why = async (_c: unknown, now: { partner_name: string | null }) => (seen.push(now.partner_name), "");
-    await expect(deleteClient(id, why, async () => { throw new Error("기록 실패"); })).rejects.toThrow("기록 실패");
+    await expect(deleteClient(id, ver, why, async () => { throw new Error("기록 실패"); })).rejects.toThrow("기록 실패");
     expect(await one("SELECT num FROM fone_client WHERE num = ?", [id])).toBeTruthy();
-    expect(await deleteClient(id, why, async (_c, before) => seen.push(before.partner_name))).toBe(true);
+    expect(await deleteClient(id, ver, why, async (_c, before) => seen.push(before.partner_name))).toBe(true);
     expect(seen).toEqual([`${T}지금이름`, `${T}지금이름`, `${T}지금이름`]);
-    expect(await deleteClient(id, why)).toBe(false);
+    expect(await deleteClient(id, ver, why)).toBe(false);
   });
 });
 
@@ -185,7 +189,7 @@ describe("사용 중지와 저장이 겹칠 때", () => {
     if (!up) return ctx.skip();
     const co = `${T}업체`;
     const n = (await exec("INSERT INTO fone_partners (company) VALUES (?)", [co])).insertId;
-    await both((on, also) => setPartnerOff(n, on, "t", also), (c) => holdPartner(co, c), (c) => holdPartner(co, c, ` ${co}`));
+    await both((on, also) => setPartnerOff(n, on, "t", also).then((r) => r.done), (c) => holdPartner(co, c), (c) => holdPartner(co, c, ` ${co}`));
     await exec("INSERT INTO fone_partners (company) VALUES (?)", [co]);
     await setPartnerOff(n, true, "t");
     await expect(tx((c) => holdPartner(co, c))).resolves.toBeUndefined();

@@ -70,7 +70,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
                       ? <button className="btn mini" type="submit">다시 사용</button>
                       : <ConfirmButton className="btn mini" message={`「${c.card_name ?? ""}」 카드를 사용 중지하시겠습니까?\n사용 내역은 그대로 남고, 사용 등록 화면의 카드 선택에서만 빠집니다.`}>사용 중지</ConfirmButton>}
                   </ActionForm>
-                  <ActionForm action={removeCard}>
+                  <ActionForm ver={verOf(c, CARD_MASTER_VER)} action={removeCard}>
                     <input type="hidden" name="num" value={c.num} />
                     <input type="hidden" name="back" value={backOf(c.num, true)} />
                     <DelButton message={`「${c.card_name ?? ""}」 카드를 삭제하시겠습니까?`} what={c.card_name ?? "카드"} />

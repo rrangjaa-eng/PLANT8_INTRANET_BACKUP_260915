@@ -1,6 +1,6 @@
 import { orDash } from "@/components/Dash";
 import { requireUser } from "@/lib/session";
-import { countPartners, getPartner, listPartners, PARTNER_SORT, PARTNER_VER, partnerNames, partnerRenamePreview, type PartnerFilter } from "@/lib/repo/masters";
+import { countPartners, listPartners, PARTNER_SORT, PARTNER_VER, partnerNames, partnerRenamePreview, partnerWithAcc, type PartnerFilter } from "@/lib/repo/masters";
 import { verOf } from "@/lib/action";
 import { redirect } from "next/navigation";
 import { idOf, qs, rowBack, sp } from "@/lib/form";
@@ -17,7 +17,7 @@ import { showBizNo } from "@/lib/partnerRules";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
-import { partnerAccounts } from "@/lib/repo/accounts";
+import { PAY_COMPANY_MAX } from "@/lib/rules";
 import { BANK_NAMES } from "@/lib/bankAccount";
 import { ActionForm } from "@/components/ActionForm";
 import { PartnerAccount } from "@/components/AccountFields";
@@ -48,16 +48,15 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   const sc: SortCtx = { base: "/partners", params: { q: q.q, noacc }, sort };
   const [list, total] = await Promise.all([listPartners(f, (page - 1) * PER, PER, sort), countPartners(f)]);
   const lastPage = Math.max(1, Math.ceil(total / PER));
-  if (page > lastPage) redirect("/partners" + qs({ q: q.q, noacc, ...sp2, page: lastPage, msg: q.msg, error: q.error }));
-  const edit = idOf(q.edit) ? await getPartner(idOf(q.edit)) : undefined;
+  if (page > lastPage) redirect("/partners" + qs({ q: q.q, noacc, ...sp2, page: lastPage, new: q.new, edit: q.edit, msg: q.msg, error: q.error }));
+  const edit = idOf(q.edit) ? await partnerWithAcc(idOf(q.edit)) : undefined;
   const showForm = !!edit || q.new === "1";
   const [names, rename, pays] = await Promise.all([
     showForm ? partnerNames() : [],
     edit ? partnerRenamePreview(edit) : undefined,
     paymentCounts(list.map((p) => p.company ?? ""), me),
   ]);
-  const accs = await partnerAccounts([...list.map((p) => p.num), ...(edit ? [edit.num] : [])]);
-  const ea = edit ? accs.get(edit.num) : undefined;
+  const ea = edit?.acc;
   // 계좌가 보이는 화면을 연 기록(「열람」): 목록은 무엇을 찾아 몇 쪽을 봤는지, 수정 화면은 어느 업체인지
   await auditView(me, { kind: "partner", title: "업체 목록", note: `${q.q ? `검색어 「${q.q.slice(0, 100)}」 · ` : ""}${noacc ? "입금 계좌 없는 업체만 · " : ""}${page}페이지 · ${list.length}곳` });
   if (edit) await auditView(me, { kind: "partner", num: edit.num, title: edit.company ?? "", note: "업체 수정 화면" });
@@ -74,14 +73,14 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
       <Flash q={q} />
       {showForm && <div className="panel">
         <h2>{edit ? "업체 수정" : "새 업체"}</h2>
-        <p className="muted mt0 mb8">페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 업체로는 페이먼트를 만들 수 없습니다. 업체명은 견적 항목과 똑같이 적어 주세요.</p>
+        <p className="muted mt0 mb8">페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 계좌로는 페이먼트를 만들 수 없습니다. 업체명은 견적 항목과 똑같이 적어 주세요.</p>
         {/* 등록 양식(균형-05): 다른 등록 화면과 같은 4칸 격자, 버튼은 맨 아래 줄에 따로(예전엔 검정 「저장」이 입력칸 사이에 끼어 있었다) */}
         <ActionForm ver={edit ? verOf(edit, PARTNER_VER) : undefined} action={savePartner} className="form-grid">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
           <fieldset className="fields">
-            <SimilarNameInput label="업체명" name="company" defaultValue={edit?.company ?? ""} maxLength={100} what="업체" bizNo={edit?.biz_no ?? ""}
+            <SimilarNameInput label="업체명" name="company" defaultValue={edit?.company ?? ""} maxLength={Math.max(PAY_COMPANY_MAX, (edit?.company ?? "").length)} what="업체" bizNo={edit?.biz_no ?? ""}
               others={names.filter((n) => n.num !== edit?.num).map((n) => ({ num: n.num, name: n.company, note: Number(n.stopped) ? "사용 중지" : undefined, along: rename?.accounts.includes(n.num) || undefined }))}
               note={rename && renameNote(rename)} noteApart={rename && renameNote(rename.apart)} />
             <label>사업자등록번호<input name="biz_no" defaultValue={showBizNo(edit?.biz_no)} maxLength={20} inputMode="numeric" placeholder="예: 123-45-67891" /></label>
@@ -108,7 +107,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
         <span className="f-count"><b>{total.toLocaleString()}건</b></span>
       </form>
       <p className="muted f-count-m">{total.toLocaleString()}건</p>
-      <p className="muted">더 쓰지 않는 업체는 「사용 중지」를 누르면 새 견적 항목에서 고를 수 없습니다. 이미 적힌 견적 항목과 페이먼트는 그대로 남고, 「다시 사용」으로 되돌릴 수 있습니다. 견적 항목이나 페이먼트에 쓰인 업체는 삭제할 수 없습니다.</p>
+      <p className="muted">더 쓰지 않는 업체는 「사용 중지」를 누르면 새 견적 항목에서 고를 수 없습니다. 이미 적힌 견적 항목과 페이먼트는 그대로 남고, 「다시 사용」으로 되돌릴 수 있습니다. 견적 항목이나 페이먼트에 쓰인 업체는 삭제할 수 없습니다(같은 업체명의 다른 등록에 쓸 수 있는 계좌가 남으면 삭제할 수 있습니다).</p>
       <div className="tbl-wrap m-cards">
         <table>
           <thead><tr><th>번호</th><SortTh k="company" ctx={sc}>업체명</SortTh><SortTh k="contact" ctx={sc}>담당자</SortTh><th>전화</th><th>휴대폰</th><SortTh k="bank" ctx={sc}>은행</SortTh><th>계좌번호</th><SortTh k="holder" ctx={sc}>예금주</SortTh><th>사업자등록번호</th><th className="c">페이먼트</th><th>관리</th></tr></thead>
@@ -121,13 +120,13 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                 <td data-l="전화">{orDash(p.contact_phone)}</td>
                 <td data-l="휴대폰">{orDash(p.contact_hphone)}</td>
                 {(() => {
-                  const a = accs.get(p.num);
+                  const a = p.acc;
                   const miss = (v?: string) => (v ? v : <span className="error">비어 있음</span>);
                   return (
                     <>
-                      <td className="nowrap" data-l="은행">{miss(a?.bank)}</td>
-                      <td className="nowrap" data-l="계좌번호">{miss(a?.account)}</td>
-                      <td className="wrap" data-l="예금주" title={a && !a.sure && a.raw ? `예전 계좌 칸: ${a.raw} (${a.note})` : undefined}>{miss(a?.holder)}{a && !a.sure && a.raw && a.bank && a.account && a.holder ? <span className="sub error">확인 필요</span> : null}</td>
+                      <td className="nowrap" data-l="은행">{miss(a.bank)}</td>
+                      <td className="nowrap" data-l="계좌번호">{miss(a.account)}</td>
+                      <td className="wrap" data-l="예금주" title={!a.sure && a.raw ? `예전 계좌 칸: ${a.raw} (${a.note})` : undefined}>{miss(a.holder)}{!a.sure && a.raw && a.bank && a.account && a.holder ? <span className="sub error">확인 필요</span> : null}</td>
                     </>
                   );
                 })()}
@@ -141,9 +140,9 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                     <input type="hidden" name="stop" value={Number(p.stopped) ? "0" : "1"} />
                     {Number(p.stopped)
                       ? <button className="btn mini" type="submit">다시 사용</button>
-                      : <ConfirmButton className="btn mini" message={`「${p.company ?? ""}」 업체를 사용 중지하시겠습니까?\n이미 적힌 견적 항목과 페이먼트는 그대로 남고, 새 견적 항목에서만 고를 수 없게 됩니다.`}>사용 중지</ConfirmButton>}
+                      : <ConfirmButton className="btn mini" message={`「${p.company ?? ""}」 업체를 사용 중지하시겠습니까?\n이미 적힌 견적 항목과 페이먼트는 그대로 남고, 새 견적 항목에서만 고를 수 없게 됩니다.\n같은 업체명의 다른 등록이 사용 중이면 계속 고를 수 있습니다.`}>사용 중지</ConfirmButton>}
                   </ActionForm>
-                  <ActionForm action={removePartner}>
+                  <ActionForm ver={verOf(p, PARTNER_VER)} action={removePartner}>
                     <input type="hidden" name="num" value={p.num} />
                     <input type="hidden" name="back" value={backOf(p.num, true)} />
                     <DelButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} what={p.company ?? "업체"} />

@@ -166,6 +166,7 @@ tfoot td.g { background: var(--total-gold); }
 .pager .mo { display: none; } /* 휴대폰 폭 전용 쪽 번호·화살표(Pager) */
 /* 요약 숫자: 옛 화면엔 카드가 없어 한 줄 글자로만 */
 .stats { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; }
+.stat { overflow-wrap: anywhere; } /* 띄어쓰기 없는 긴 행사명이 휴대폰 화면 폭을 넓히지 않게 */
 .stat span { color: var(--muted); margin-right: 4px; }
 .stat b { font-variant-numeric: tabular-nums; }
 
@@ -800,8 +801,9 @@ td.n.plus { color: #1e7a12; }
   .m-cards td.m-acts > .btn, .m-cards td.m-acts > form > .btn { flex: 1 1 130px; }
   .m-cards td.m-acts > form:has(> .del) { flex: none; margin-left: auto; }
   .m-cards td.m-del .row-actions.tight { justify-content: flex-end; }
-  .m-cards td.m-del .del { min-height: 36px; padding: 0 6px; gap: 4px; font-size: 13px; color: #777; }
-  .m-cards td.m-del .del .sr { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
+  .m-cards :is(td.m-del, td.m-acts, .memo-row) .del { min-height: 36px; padding: 0 6px; gap: 4px; font-size: 13px; color: #777; }
+  .m-cards :is(td.m-acts, .memo-row) .del { min-height: var(--touch); } /* 옆의 단추·입력 칸과 같은 높이 */
+  .m-cards :is(td.m-del, td.m-acts, .memo-row) .del .sr { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
 
   /* 대조표 카드: 적는 칸은 카드 폭에 맞추고, 저장 단추는 아래쪽 메뉴 바로 위에 붙는다 */
   .m-cards :is(.ledger-tbl, .ledger-find) td input:not([type=hidden]) { width: 100%; height: var(--touch); font-size: 16px; padding: 6px 10px; }

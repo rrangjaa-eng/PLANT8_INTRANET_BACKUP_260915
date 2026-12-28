@@ -1,6 +1,7 @@
 import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import { accountComplete, joinAccount, matchAccount, parseAccount, type Account, type AccountMatch } from "../bankAccount";
 import { josa } from "../josa";
+import { teamName } from "../roles";
 import { teamNameSql } from "../roleSql";
 
 /**
@@ -15,8 +16,11 @@ import { teamNameSql } from "../roleSql";
  */
 export type PartnerAccount = Account & { partner_num: number; raw: string | null; sure: number; note: string };
 
-/** 나눠 둔 값(a: app_partner_account)이 지금 옛 칸(p: fone_partners)과 맞는가. 나눠 둔 값을 읽는 SQL 은 모두 이 조건을 단다(낡은 값으로 찾거나 거르지 않게) */
-export const accountFreshSql = (a: string, p: string) => `(COALESCE(${a}.raw, '') <=> COALESCE(${p}.account_number, ''))`;
+/**
+ * 나눠 둔 값(a: app_partner_account)이 지금 옛 칸(p: fone_partners)과 맞는가. 나눠 둔 값을 읽는 SQL 은 모두 이 조건을 단다(낡은 값으로 찾거나 거르지 않게).
+ * 글자 그대로(BINARY) 견준다: 정렬 규칙으로 견주면 영문 예금주의 대소문자만 바뀐 것을 같다고 보아 다시 나누지 않았다
+ */
+export const accountFreshSql = (a: string, p: string) => `(BINARY COALESCE(${a}.raw, '') = BINARY COALESCE(${p}.account_number, ''))`;
 
 /** 옛 한 칸을 나눈 값(저장할 칸 길이에 맞춤). 가져오기가 적을 때와 화면이 읽을 때 같은 값이 되게 이 함수만 쓴다 */
 function splitOf(raw: string | null) {
@@ -54,7 +58,7 @@ export async function splitIfUnchanged(partnerNum: number, readRaw: string | nul
      SELECT * FROM (
        SELECT P.num, ? bank, ? account_no, ? holder, ? raw, ? sure, ? note, ? updated_at
        FROM fone_partners P LEFT JOIN app_partner_account A ON A.partner_num = P.num
-       WHERE P.num = ? AND COALESCE(P.account_number, '') <=> ?
+       WHERE P.num = ? AND BINARY COALESCE(P.account_number, '') = BINARY ?
          AND (A.partner_num IS NULL OR NOT ${accountFreshSql("A", "P")})
      ) AS x
      ON DUPLICATE KEY UPDATE bank=x.bank, account_no=x.account_no, holder=x.holder, raw=x.raw, sure=x.sure, note=x.note, updated_at=x.updated_at`,
@@ -64,29 +68,32 @@ export async function splitIfUnchanged(partnerNum: number, readRaw: string | nul
   return r.affectedRows > 0;
 }
 
+type AccRow = { num: number; account_number: string | null; a_bank: string | null; a_no: string | null; a_holder: string | null; a_raw: string | null; a_sure: number | null; a_note: string | null; a_fresh: number | null };
 /**
- * 업체들의 은행·계좌번호·예금주. 나눠 둔 값이 지금 옛 칸과 같으면 그것을, 아직 나누지 않았거나 그 뒤 예전 인트라넷이 옛 칸을 바꿨으면
- * 지금 옛 칸을 같은 규칙(parseAccount)으로 나눠 보여 준다(DB에 쓰지 않는다. 다음 가져오기가 같은 값으로 나눠 적는다).
+ * 업체 행(별칭 p)과 그 계좌를 한 문장으로 읽는 조각: accCols 를 SELECT 에, accJoin 을 FROM 뒤에 붙이고, 읽은 행은 splitAcc 로 가른다.
+ * 업체와 계좌를 따로 읽으면 그 사이 저장된 것과 섞여, 바뀌기 전 업체에 바뀐 뒤 계좌가 붙었다(5차 검토 48).
  */
+export const accCols = (p: string) =>
+  `${p}.num, ${p}.account_number, PA.bank a_bank, PA.account_no a_no, PA.holder a_holder, PA.raw a_raw, PA.sure a_sure, PA.note a_note, ${accountFreshSql("PA", p)} a_fresh`;
+export const accJoin = (p: string) => `LEFT JOIN app_partner_account PA ON PA.partner_num = ${p}.num`;
+/**
+ * 나눠 둔 값이 지금 옛 칸과 같으면 그것을, 아직 나누지 않았거나 그 뒤 예전 인트라넷이 옛 칸을 바꿨으면
+ * 지금 옛 칸을 같은 규칙(parseAccount)으로 나눠 준다(DB에 쓰지 않는다. 다음 가져오기가 같은 값으로 나눠 적는다). row 는 계좌 칸을 뺀 업체 행
+ */
+export function splitAcc<T extends object>(r: T & AccRow): { row: T; acc: PartnerAccount } {
+  const { a_bank, a_no, a_holder, a_raw, a_sure, a_note, a_fresh, ...row } = r;
+  const partner_num = Number(r.num);
+  if (a_bank !== null && Number(a_fresh) === 1)
+    return { row: row as unknown as T, acc: { partner_num, bank: a_bank, account: a_no ?? "", holder: a_holder ?? "", raw: a_raw, sure: Number(a_sure ?? 0), note: a_note ?? "" } };
+  const x = splitOf(r.account_number);
+  return { row: row as unknown as T, acc: { partner_num, bank: x.bank, account: x.account_no, holder: x.holder, raw: r.account_number ?? "", sure: x.sure, note: x.note } };
+}
+
+/** 업체들의 은행·계좌번호·예금주 (splitAcc) */
 export async function partnerAccounts(nums: number[], db: Db = pool()): Promise<Map<number, PartnerAccount>> {
   if (!nums.length) return new Map();
-  const list = await rows<{ num: number; account_number: string | null; bank: string | null; account_no: string | null; holder: string | null; raw: string | null; sure: number | null; note: string | null; fresh: number | null }>(
-    `SELECT P.num, P.account_number, A.bank, A.account_no, A.holder, A.raw, A.sure, A.note,
-            ${accountFreshSql("A", "P")} AS fresh
-     FROM fone_partners P LEFT JOIN app_partner_account A ON A.partner_num = P.num
-     WHERE P.num IN (${nums.map(() => "?").join(",")})`,
-    nums,
-    db,
-  );
-  return new Map(
-    list.map((r) => {
-      const n = Number(r.num);
-      if (r.bank !== null && Number(r.fresh) === 1)
-        return [n, { partner_num: n, bank: r.bank, account: r.account_no ?? "", holder: r.holder ?? "", raw: r.raw, sure: Number(r.sure ?? 0), note: r.note ?? "" }];
-      const x = splitOf(r.account_number);
-      return [n, { partner_num: n, bank: x.bank, account: x.account_no, holder: x.holder, raw: r.account_number ?? "", sure: x.sure, note: x.note }];
-    }),
-  );
+  const list = await rows<AccRow>(`SELECT ${accCols("P")} FROM fone_partners P ${accJoin("P")} WHERE P.num IN (${nums.map(() => "?").join(",")})`, nums, db);
+  return new Map(list.map((r) => [Number(r.num), splitAcc(r).acc]));
 }
 
 /**
@@ -143,29 +150,28 @@ export type Payee = Account & { num: number; name: string; phone: string };
 export const usableAccount = (a: Pick<PartnerAccount, "bank" | "account" | "holder" | "sure"> | undefined): boolean =>
   !!a && Number(a.sure) === 1 && accountComplete(a);
 
-/** 업체 이름은 SQL 처럼 대소문자·앞뒤 빈칸을 가리지 않는 열쇠로 묶는다 */
-const companyKey = (c: string | null | undefined) => (c ?? "").trim().toLowerCase();
+type RegisteredPartner = { num: number; name: string; phone: string; stopped: boolean; acc: PartnerAccount };
 
-type RegisteredPartner = { num: number; company: string; name: string; phone: string; stopped: boolean; acc: PartnerAccount | undefined };
-
-/** 업체들(이름)의 등록 업체와 그 계좌(나눈 값), 업체 번호 순. 입금 계좌·계좌 비교가 같이 쓰는 하나뿐인 읽기 */
+/**
+ * 업체들(이름)의 등록 업체와 그 계좌(나눈 값), 업체 번호 순. 입금 계좌·계좌 비교가 같이 쓰는 하나뿐인 읽기.
+ * 열쇠는 넘긴 이름(teamName). 어느 이름과 같은 업체인지는 DB 가 정한다: JS 에서 다시 견주면 DB 는 같다고 찾은 「Café」·「Cafe」를 다르다고 보아 계좌를 못 찾았다.
+ * 앞뒤 빈칸은 JS trim 과 같은 글자로 지우고 견준다(업체명 바꾸기·쓰인 줄 세기의 copyIsSql 과 같은 규칙)
+ */
 async function partnersByCompany(companies: string[], db: Db = pool()): Promise<Map<string, RegisteredPartner[]>> {
-  const names = [...new Set(companies.map((c) => c.trim()).filter(Boolean))];
+  const names = [...new Set(companies.map(teamName).filter(Boolean))];
   const out = new Map<string, RegisteredPartner[]>();
   if (!names.length) return out;
-  const partners = await rows<{ num: number; company: string; contact_name: string | null; contact_phone: string | null; contact_hphone: string | null; stopped: number }>(
-    // 앞뒤 빈칸은 JS trim 과 같은 글자로 지우고 견준다(업체명 바꾸기·쓰인 줄 세기의 copyIsSql 과 같은 규칙). 예전엔 원문 그대로 견줘 탭이 붙은 업체는 계좌를 못 찾았다
-    `SELECT num, company, contact_name, contact_phone, contact_hphone,
-       EXISTS (SELECT 1 FROM app_partner_info I WHERE I.partner_num = fone_partners.num AND I.off_at IS NOT NULL) AS stopped
-     FROM fone_partners WHERE ${teamNameSql("company")} IN (${names.map(() => "?").join(",")}) ORDER BY num ASC`,
-    names,
+  const list = await rows<AccRow & { hits: string; contact_name: string | null; contact_phone: string | null; contact_hphone: string | null; stopped: number }>(
+    `SELECT CONCAT_WS(',', ${names.map((_, i) => `IF(P.k = ?, ${i}, NULL)`).join(", ")}) hits, P.contact_name, P.contact_phone, P.contact_hphone, ${accCols("P")},
+       EXISTS (SELECT 1 FROM app_partner_info I WHERE I.partner_num = P.num AND I.off_at IS NOT NULL) AS stopped
+     FROM (SELECT ${teamNameSql("company")} k, fone_partners.* FROM fone_partners) P ${accJoin("P")}
+     WHERE P.k IN (${names.map(() => "?").join(",")}) ORDER BY P.num ASC`,
+    [...names, ...names],
     db,
   );
-  const accs = await partnerAccounts(partners.map((x) => Number(x.num)), db);
-  for (const x of partners) {
-    const k = companyKey(x.company);
-    if (!out.has(k)) out.set(k, []);
-    out.get(k)!.push({ num: Number(x.num), company: x.company, name: x.contact_name ?? "", phone: x.contact_phone || x.contact_hphone || "", stopped: !!Number(x.stopped), acc: accs.get(Number(x.num)) });
+  for (const r of list) {
+    const x = { num: Number(r.num), name: r.contact_name ?? "", phone: r.contact_phone || r.contact_hphone || "", stopped: !!Number(r.stopped), acc: splitAcc(r).acc };
+    for (const i of r.hits.split(",").map(Number)) out.set(names[i], [...(out.get(names[i]) ?? []), x]);
   }
   return out;
 }
@@ -174,7 +180,7 @@ async function partnersByCompany(companies: string[], db: Db = pool()): Promise<
 async function registeredAccounts(companies: string[]): Promise<Map<string, Account[]>> {
   const out = new Map<string, Account[]>();
   for (const [k, list] of await partnersByCompany(companies))
-    out.set(k, list.filter((x) => usableAccount(x.acc)).map((x) => ({ bank: x.acc!.bank, account: x.acc!.account, holder: x.acc!.holder })));
+    out.set(k, list.filter((x) => usableAccount(x.acc)).map((x) => ({ bank: x.acc.bank, account: x.acc.account, holder: x.acc.holder })));
   return out;
 }
 
@@ -186,15 +192,17 @@ async function registeredAccounts(companies: string[]): Promise<Map<string, Acco
  */
 export async function payeesOf(company: string, db: Db = pool()): Promise<{ payees: Payee[]; problem: string | null }> {
   const co = company.trim();
-  const all = (await partnersByCompany([co], db)).get(companyKey(co)) ?? [];
-  // 사용 중지한 등록의 계좌는 고르지 못하게 한다. 그 이름의 등록이 모두 사용 중지면 이미 적힌 항목이라 그 계좌로 낼 수 있게 둔다
-  const live = all.filter((x) => !x.stopped);
-  const partners = live.length ? live : all;
-  const payees = partners
-    .filter((x) => usableAccount(x.acc))
-    .map((x) => ({ num: x.num, name: x.name, phone: x.phone, bank: x.acc!.bank, account: x.acc!.account, holder: x.acc!.holder }));
+  const partners = (await partnersByCompany([co], db)).get(co) ?? [];
+  const live = partners.filter((x) => !x.stopped);
+  const waits = (x: RegisteredPartner) => !x.acc.sure && accountComplete(x.acc);
+  // 사용 중인 등록의 계좌를 먼저 쓴다. 사용 중인 등록에 계좌가 없을 때만 사용 중지한 등록의 계좌로 낼 수 있게 둔다(이미 적힌 항목은 그대로 지급한다).
+  // 예전엔 사용 중인 등록이 하나라도 있으면 그 계좌가 비어 있어도 중지한 등록의 계좌를 버려 페이먼트를 만들 수 없었다.
+  // 사용 중인 등록에 확인만 남은 계좌가 있으면 중지한 계좌를 내밀지 않고 확인부터 하게 한다
+  const now = live.filter((x) => usableAccount(x.acc));
+  const from = now.length || live.some(waits) ? now : partners.filter((x) => usableAccount(x.acc));
+  const payees = from.map((x) => ({ num: x.num, name: x.name, phone: x.phone, bank: x.acc.bank, account: x.acc.account, holder: x.acc.holder }));
   if (payees.length) return { payees, problem: null };
-  const unsure = partners.some((x) => x.acc && !x.acc.sure && accountComplete(x.acc));
+  const unsure = partners.some(waits);
   const problem = !co
     ? "항목에 업체명이 없어 입금 계좌를 정할 수 없습니다. 항목의 업체명을 먼저 적어 주세요."
     : unsure
@@ -205,12 +213,16 @@ export async function payeesOf(company: string, db: Db = pool()): Promise<{ paye
   return { payees, problem };
 }
 
+/** 이 이름의 등록 가운데 num 말고 입금 계좌로 쓸 수 있는(usableAccount) 등록이 있는가 (업체 삭제가 마지막 계좌를 지우지 않게) */
+export const otherUsable = async (company: string, num: number, db: Db): Promise<boolean> =>
+  ((await partnersByCompany([company], db)).get(teamName(company)) ?? []).some((x) => x.num !== num && usableAccount(x.acc));
+
 /**
  * 페이먼트의 입금 계좌를 그 업체 등록 계좌(usableAccount)와 견준다 (결재 화면의 「등록 계좌와 다름」「예금주 다름」, 판단은 bankAccount.matchAccount).
  * 등록 업체가 없거나 확인된 계좌가 없으면 registered 가 비어 있고 match 는 "differs"다.
  */
 export async function registeredAccountCheck(company: string, acc: Account): Promise<{ registered: Account[]; match: AccountMatch | null }> {
-  const registered = (await registeredAccounts([company])).get(companyKey(company)) ?? [];
+  const registered = (await registeredAccounts([company])).get(teamName(company)) ?? [];
   return { registered, match: matchAccount(acc, registered) };
 }
 
@@ -230,7 +242,7 @@ export async function accountMismatch(pays: { num: number; com_name: string | nu
   const reg = await registeredAccounts(list.map((p) => p.com_name ?? ""));
   for (const p of list) {
     const acc = payAcc.get(Number(p.num)) ?? parseAccount(p.pay_account);
-    const m = matchAccount(acc, reg.get(companyKey(p.com_name)) ?? []);
+    const m = matchAccount(acc, reg.get(teamName(p.com_name)) ?? []);
     if (m === "differs" || m === "holder") out.set(Number(p.num), m);
   }
   return out;

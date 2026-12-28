@@ -3,6 +3,8 @@ import { FormError } from "../form";
 import type { Member } from "../roles";
 import { baseYearSql, yearSql } from "./extraTables";
 import { lineSumSql } from "../rules";
+import { parseDetail } from "../auditLabels";
+import type { InvoiceSource } from "../invoices";
 import { showDate } from "../dates";
 
 /** 프로젝트 이월. 규칙은 lib/carryRules.ts */
@@ -11,6 +13,9 @@ export type Carry = { pro_num: number; to_year: number | null; kept_year: number
 export async function getCarry(proNum: number, db: Db = pool()): Promise<Carry | undefined> {
   return one<Carry>("SELECT pro_num, to_year, kept_year, by_name, updated_at FROM app_project_carry WHERE pro_num = ?", [proNum], db);
 }
+
+/** 변경 기록에 적는 이월 상태. 이월·되돌리기는 「이월 안 함」도 함께 지우므로 늘 두 칸을 함께 적는다 */
+export const carryLog = (c: Carry | undefined) => ({ carry_year: c?.to_year ?? "", kept_year: c?.kept_year ?? "" });
 
 type Decision = { to_year: number | null; kept_year: number | null; by_name: string | null; updated_at: string | null };
 
@@ -33,13 +38,18 @@ export async function projectYearOf(proNum: number, db: Db = pool()): Promise<nu
  */
 export async function withCarry<T>(
   proNum: number,
-  fn: (c: Db, now: { carry: Carry | undefined; year: number | null; project_edate: string | null; project_name: string | null }) => Promise<T>,
+  fn: (c: Db, now: { carry: Carry | undefined; year: number | null; project_edate: string | null; project_name: string | null } & InvoiceSource) => Promise<T>,
 ): Promise<T> {
   return tx(async (c) => {
-    const p = await one<{ project_edate: string | null; project_name: string | null }>("SELECT project_edate, project_name FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
+    const p = await one<{ project_edate: string | null; project_name: string | null } & InvoiceSource>("SELECT project_edate, project_name, invoice_money, invoice_date, invoice_price FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
     return fn(c, { ...p, carry: await getCarry(proNum, c), year: await projectYearOf(proNum, c) });
   });
+}
+
+/** 견적금액 합계 (이월 후보 화면의 expect_total 과 같은 식) */
+export async function expectTotal(proNum: number, db: Db): Promise<number> {
+  return Number((await one<{ n: number }>(`SELECT ${lineSumSql("quo_expect")} n FROM QUOTATION_LINE WHERE pro_num = ?`, [proNum], db))?.n ?? 0);
 }
 
 /** 이월 확정(toYear) 또는 되돌리기(null). 「그 해에 둠」 표시는 함께 지운다 */
@@ -86,13 +96,31 @@ export type CarryRow = {
 export async function listCarry(year: number): Promise<CarryRow[]> {
   return rows<CarryRow>(
     `SELECT p.pro_num, p.project_name, p.project_date, p.project_edate, p.invoice_money, p.invoice_date, p.invoice_price,
-            COALESCE(s.expect_total, 0) AS expect_total, c.to_year, c.kept_year, c.by_name, c.updated_at
+            COALESCE((SELECT ${lineSumSql("quo_expect", "l.")} FROM QUOTATION_LINE l WHERE l.pro_num = p.pro_num), 0) AS expect_total, c.to_year, c.kept_year, c.by_name, c.updated_at
      FROM fone_project p
-     LEFT JOIN (SELECT pro_num, ${lineSumSql("quo_expect")} expect_total FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
      LEFT JOIN app_project_carry c ON c.pro_num = p.pro_num
-     WHERE (COALESCE(c.to_year, ${baseYearSql("p.")}) = ? AND (COALESCE(s.expect_total, 0) > 0 OR c.kept_year = ?))
-        OR (c.to_year > ? AND ${baseYearSql("p.")} <= ?)
+     WHERE COALESCE(c.to_year, ${baseYearSql("p.")}) = ? OR (c.to_year > ? AND ${baseYearSql("p.")} <= ?)
+     HAVING expect_total > 0 OR kept_year = ? OR to_year > ?
      ORDER BY p.project_edate ASC, p.pro_num ASC`,
-    [year, year, year, year],
+    [year, year, year, year, year],
   );
+}
+
+/**
+ * 그 해(year)에서 다음 해로 이월을 확정한 사람과 때. 표(app_project_carry)에는 마지막에 정한 사람만 있어,
+ * 다음 해에 다른 사람이 「이월 안 함」을 하거나 한 해 더 넘기면 앞 해 화면의 확정자가 그 사람으로 바뀌었다(5차 검토 85). 그래서 변경 기록에서 읽는다.
+ */
+export async function carriedBy(proNums: number[], year: number): Promise<Map<number, { by_name: string; updated_at: string }>> {
+  const out = new Map<number, { by_name: string; updated_at: string }>();
+  if (!proNums.length) return out;
+  const list = await rows<{ pro_num: number; actor_id: string; actor_name: string | null; created_at: string; detail: string }>(
+    `SELECT pro_num, actor_id, actor_name, created_at, detail FROM app_audit_log WHERE pro_num IN (${proNums.map(() => "?").join(",")}) AND kind = 'project' AND detail LIKE '%"carry_year"%' ORDER BY id`,
+    proNums,
+  );
+  for (const r of list) {
+    const [from, to] = parseDetail(r.detail).changes?.carry_year ?? [];
+    // 되돌리기(2028 → 2027)도 2027 로 바뀌므로, 앞으로 넘긴 것만 확정이다
+    if (Number(to) === year + 1 && Number(from) < year + 1) out.set(Number(r.pro_num), { by_name: r.actor_name || r.actor_id, updated_at: r.created_at });
+  }
+  return out;
 }

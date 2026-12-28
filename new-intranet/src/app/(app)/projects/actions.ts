@@ -18,7 +18,7 @@ import {
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
 import { listCode, splitCode } from "@/lib/projectCode";
-import { getCarry, setCarry, type Carry } from "@/lib/repo/carry";
+import { carryLog, getCarry, setCarry, type Carry } from "@/lib/repo/carry";
 import { baseYearOf, carryReleased } from "@/lib/carryRules";
 import { yes } from "@/lib/flags";
 
@@ -97,6 +97,8 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
 function readInvoices(fd: FormData): InvoiceItem[] {
   const money = all(fd, "invoice_money");
   const dates = all(fd, "invoice_date");
+  // 칸 수가 어긋난 전송은 발행일이 다른 줄에 붙으므로 저장하지 않는다
+  if (dates.length !== money.length) throw new FormError("계산서 입력 칸이 어긋났습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
   const out: InvoiceItem[] = [];
   let total = 0;
   money.forEach((m, i) => {
@@ -152,8 +154,8 @@ export async function saveProject(fd: FormData) {
           throw new FormError(`${carry?.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry?.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
         if (uncarry) await setCarry(cur.pro_num, null, me, c);
         await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: r.before, after: r.after }, c);
-        if (carry?.to_year && uncarry)
-          await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: { carry_year: carry.to_year }, after: { carry_year: "" }, note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry.to_year}년)을 지움` }, c);
+        if (uncarry)
+          await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: carryLog(carry), after: carryLog(undefined), note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry?.to_year}년)을 지움` }, c);
       });
       const note = reopened ? REOPEN_NOTE : "";
       if (carry?.to_year && uncarry) {

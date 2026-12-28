@@ -146,7 +146,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               {notes.map((r) => (
                 <tr key={r.id}>
                   <td>{showStamp(r.run_at)}</td>
-                  <td><span className={`chip ${["중복의심", "번호중복", "번호부여"].includes(r.kind) ? "warn" : "bad"}`}>{r.kind}</span></td>
+                  <td><span className={`chip ${["중복의심", "번호중복", "번호부여", "업체명다름"].includes(r.kind) ? "warn" : "bad"}`}>{r.kind}</span></td>
                   <td>{legacyLabel(r.tbl)}</td>
                   <td>{r.tbl === "fone_project" ? <Link href={`/projects/${r.pk}/edit`}>{r.pk}</Link> : r.pk}</td>
                   <td>{r.detail}</td>

@@ -107,8 +107,10 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
   const sort = parseSort(q, LEDGER_SORT);
   const lines: Line[] = sortList(rows.map((r) => ({ r, c: calcOf(r, year), ...listCode(r.project_name) })), sort, LEDGER_SORT);
   const total = ledgerTotals(lines.map((l) => ({ c: l.c, sales: l.r.sales, cost: l.r.cost })));
-  const sc: SortCtx = { base: "/ledger", params: { year, search }, sort };
-  const back = "/ledger" + qs({ year, search, ...sortParams(sort) });
+  const sc: SortCtx = { base: "/ledger", params: { year, search, find }, sort };
+  // 저장·추가·제외 뒤에도, 찾기를 열고 닫을 때도 보던 화면(검색·정렬·찾기)을 지킨다: 찾기가 닫히면 다른 줄에 적던 금액이 사라졌다
+  const view = { year, search, ...sortParams(sort) };
+  const back = "/ledger" + qs({ ...view, find });
   const today = kstTodayDot();
   // 두 줄 머리글: 화면은 누르면 정렬되고, 출력은 글자만(링크·화살표 없이)
   const th = (k: string, label: React.ReactNode, p: { rowSpan?: number; className?: string } = {}, print = false) =>
@@ -167,6 +169,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           <select name="year" defaultValue={String(year)}>{years.map((y) => <option key={y}>{y}</option>)}</select>
         </label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
+        {find && <input type="hidden" name="find" value={find} />}
         <label>행사명<input name="search" defaultValue={search} size={16} maxLength={100} /></label>
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/ledger">초기화</Link>
@@ -177,9 +180,11 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
         <div className="panel">
           <form className="filters" method="get">
             <input type="hidden" name="year" value={year} />
+            {search && <input type="hidden" name="search" value={search} />}
+            {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
             <label>대조표에 추가할 프로젝트 찾기<input name="find" defaultValue={find} size={24} maxLength={100} placeholder="행사명이나 번호 일부" required /></label>
             <button className="btn" type="submit">찾기</button>
-            {find && <Link className="btn" href={"/ledger" + qs({ year })}>닫기</Link>}
+            {find && <Link className="btn" href={"/ledger" + qs(view)}>닫기</Link>}
           </form>
           {find && (
             <div className="tbl-wrap m-cards">
@@ -188,7 +193,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                 <tbody>
                   {found.slice(0, LEDGER_FIND_MAX).map((r) => {
                     const c = calcOf(r, year);
-                    const { code, rest } = listCode(r.project_name);
+                    const { code } = listCode(r.project_name);
+                    const name = shownName(r.project_name);
                     const id = `add-${r.pro_num}`;
                     return (
                       <tr key={r.pro_num}>
@@ -196,15 +202,16 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                         <td className="wrap name m-title">{shownName(r.project_name)}{!c.own && r.proj_year ? <span className="sub">{r.proj_year}년 프로젝트</span> : null}</td>
                         <td className="nowrap m-date">{showDates(r.project_date)}</td>
                         <td className="n" data-l="인트라넷 매출">{won(c.sysSales)}</td><td className="n" data-l="인트라넷 비용">{won(c.sysCost)}</td>
-                        <td data-l="회계 원장 매출"><MoneyInput name="sales" form={id} allowNegative size={13} aria-label={`${rest} 회계 원장 매출`} /></td>
-                        <td data-l="회계 원장 비용"><MoneyInput name="cost" form={id} allowNegative size={13} aria-label={`${rest} 회계 원장 비용`} /></td>
-                        <td className="m-full" data-l="비용 메모"><input name="memo" form={id} maxLength={300} size={16} aria-label={`${rest} 비용 메모`} /></td>
+                        <td data-l="회계 원장 매출"><MoneyInput name="sales" form={id} allowNegative size={13} aria-label={`${name} 회계 원장 매출`} /></td>
+                        <td data-l="회계 원장 비용"><MoneyInput name="cost" form={id} allowNegative size={13} aria-label={`${name} 회계 원장 비용`} /></td>
+                        <td className="m-full" data-l="비용 메모"><input name="memo" form={id} maxLength={300} size={16} aria-label={`${name} 비용 메모`} /></td>
                         <td className="m-acts">
                           <ActionForm id={id} action={addLedger}>
                             <Once />
                             <input type="hidden" name="year" value={year} />
                             <input type="hidden" name="pro_num" value={r.pro_num} />
-                            <button className="btn mini primary" type="submit">추가</button>
+                            <input type="hidden" name="back" value={back} />
+                            <button className="btn mini primary" type="submit" aria-label={`${name} 대조표에 추가`}>추가</button>
                           </ActionForm>
                         </td>
                       </tr>
@@ -236,22 +243,22 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                 <td className="wrap name m-title"><Link href={`/projects/${l.r.pro_num}/edit`}>{shownName(l.r.project_name)}</Link></td>
                 <td className="nowrap m-date">{showDates(l.r.project_date)}</td>
                 <td className="n" data-l="인트라넷 매출"><Sys v={l.c.sysSales} l={l} /></td>
-                <td className="n" data-l="회계 원장 매출">{canEdit ? <><input type="hidden" name="pro" value={l.r.pro_num} form="ledger-all" /><input type="hidden" name={`was_${l.r.pro_num}`} value={ledgerSig(l.r)} form="ledger-all" /><MoneyInput name={`sales_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.sales} allowNegative size={13} aria-label={`${l.rest} 회계 원장 매출`} /></> : amt(l.r.sales)}</td>
+                <td className="n" data-l="회계 원장 매출">{canEdit ? <><input type="hidden" name="pro" value={l.r.pro_num} form="ledger-all" /><input type="hidden" name={`was_${l.r.pro_num}`} value={ledgerSig(l.r)} form="ledger-all" /><MoneyInput name={`sales_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.sales} allowNegative size={13} aria-label={`${shownName(l.r.project_name)} 회계 원장 매출`} /></> : amt(l.r.sales)}</td>
                 <td className={`${diffCls(l.c.salesDiff)} m-full`} data-l="매출 차이">{l.c.salesDiff === null ? "" : signedAmount(l.c.salesDiff)}</td>
                 <td className="n" data-l="인트라넷 비용"><Sys v={l.c.sysCost} l={l} /></td>
-                <td className="n" data-l="회계 원장 비용">{canEdit ? <MoneyInput name={`cost_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.cost} allowNegative size={13} aria-label={`${l.rest} 회계 원장 비용`} /> : amt(l.r.cost)}</td>
+                <td className="n" data-l="회계 원장 비용">{canEdit ? <MoneyInput name={`cost_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.cost} allowNegative size={13} aria-label={`${shownName(l.r.project_name)} 회계 원장 비용`} /> : amt(l.r.cost)}</td>
                 <td className={`${diffCls(l.c.costDiff)} m-full`} data-l="비용 차이">{l.c.costDiff === null ? "" : signedAmount(l.c.costDiff)}</td>
                 <td className="wrap why m-full" data-l="차이가 나는 이유">
                   {l.c.reasons.map((x, i) => <div key={i} className="reason"><span className={x.label === REASON_UNEXPLAINED || x.label === REASON_ADVANCE_MISSING ? "chip warn" : "chip info"}>{x.label}</span> {x.detail}</div>)}
                   {canEdit ? (
                     <div className="memo-row">
-                      <input name={`memo_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.memo} maxLength={300} placeholder="비용 차이 메모" aria-label={`${l.rest} 비용 메모`} />
+                      <input name={`memo_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.memo} maxLength={300} placeholder="비용 차이 메모" aria-label={`${shownName(l.r.project_name)} 비용 메모`} />
                       <ActionForm action={removeLedger}>
                         <input type="hidden" name="year" value={year} />
                         <input type="hidden" name="pro_num" value={l.r.pro_num} />
                         <input type="hidden" name="was" value={ledgerSig(l.r)} />
                         <input type="hidden" name="back" value={back} />
-                        <DelButton message={`「${l.rest}」${josa(String(l.rest), "을를")} ${year}년 대조표에서 제외하시겠습니까?\n적어 둔 회계 원장 금액만 지워지고 프로젝트 기록은 그대로입니다.`} />
+                        <DelButton what={`${shownName(l.r.project_name)} 대조표에서`} message={`「${l.rest}」${josa(String(l.rest), "을를")} ${year}년 대조표에서 제외하시겠습니까?\n적어 둔 회계 원장 금액만 지워지고 프로젝트 기록은 그대로입니다.`} />
                       </ActionForm>
                     </div>
                   ) : l.r.memo ? <span className="sub">비용 메모: {l.r.memo}</span> : null}

@@ -9,9 +9,10 @@ import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
 import { canDeleteCardUse, canEditCardUse, canReturnCardUse, projectLocked } from "@/lib/rules";
 import { CARD_EVENT_LABEL, CARD_RETURN, CARD_RETURN_ASK } from "@/lib/cardKinds";
-import { CARD_GENERAL, CARD_SORT, CARD_VER, cardTeamOptions, cardUserOptions, cardWriterOptions, cardYearOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
+import { CARD_GENERAL, CARD_SORT, CARD_VER, cardTeamOptions, cardUserOptions, cardWriterOptions, cardYearOptions, kindOf, countReturned, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
 import { getProject } from "@/lib/repo/projects";
+import { GoneOption } from "@/components/GoneOption";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { getSettings } from "@/lib/settings";
@@ -46,7 +47,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
     text: q.text,
     user: q.user,
     writer: q.writer,
-    card: q.card,
+    card: q.card?.trim(),
     returned: q.returned === "1" ? "1" : undefined,
     kind: q.kind === "event" || (CARD_GENERAL as readonly string[]).includes(q.kind ?? "") ? q.kind : undefined,
   };
@@ -60,7 +61,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
     cardWriterOptions(me),
     cardYearOptions(me, thisYear, f.year === "all" ? undefined : f.year),
     f.event_num ? getProject(Number(f.event_num)) : undefined,
-    listCardUses({ returned: "1" }, me, 0, 1),
+    f.returned ? 0 : countReturned(me),
   ]);
   // 볼 수 없는 프로젝트 번호로 들어오면 「#번호만 보는 중」처럼 그 번호가 있는 듯 보이지 않게, 권한 안내와 함께 전체 목록으로 보낸다
   if (eventRaw && !canSeeProject(me, eventRaw)) redirect(withMsg("/cards", "이 프로젝트를 볼 권한이 없습니다.", "error"));
@@ -71,7 +72,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/cards" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/cards" + qs({ ...params, page });
-  const filtered = Object.entries(f).some(([k, v]) => (k === "year" ? v !== String(thisYear) : v && v !== "used_date"));
+  const filtered = Object.entries(f).some(([k, v]) => (k === "year" ? v !== String(thisYear) : k !== "date_type" && v));
+  const yearOnly = f.year === String(thisYear); // 처음 연 그대로 올해만 보는 중
   const teamOptions = teamChoices([], [...teams, f.team]); // 같은 팀(대소문자·빈칸만 다름)은 한 번만
   const eventLocked = !!event && projectLocked(event);
   /** 사용 내역에 묶인 프로젝트의 승인 상태(고치기·지우기 권한을 가른다) */
@@ -85,22 +87,22 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <Link className="btn primary" href={`/cards/new${qs({ event_num: eventLocked ? undefined : f.event_num, back })}`}>사용 등록</Link>
       </div>
       <Flash q={q} />
-      {waiting.total > 0 && !f.returned && (
-        <div className="flash" role="status">프로젝트를 다시 골라야 하는 법인카드 사용이 {waiting.total}건 있습니다. 프로젝트 등록자가 「{CARD_RETURN}」으로 돌려보냈습니다. <Link href="/cards?returned=1">돌아온 내역 보기</Link></div>
+      {waiting > 0 && (
+        <div className="flash" role="status">프로젝트를 다시 골라야 하는 법인카드 사용이 {waiting}건 있습니다. 프로젝트 등록자가 「{CARD_RETURN}」으로 돌려보냈습니다. <Link href="/cards?returned=1">돌아온 내역 보기</Link></div>
       )}
       <FilterFold on={filtered}>
       <form className="panel filters one" method="get">
-        <label>연도<select name="year" defaultValue={f.year}><option value="all">전체</option>{years.map((y) => <option key={y}>{y}</option>)}</select></label>
-        <label>구분<select name="kind" defaultValue={f.kind ?? ""}><option value="">전체</option><option value="event">{CARD_EVENT_LABEL}</option>{CARD_GENERAL.map((k) => <option key={k}>{k}</option>)}</select></label>
-        <label>사용한 팀<select name="team" defaultValue={choiceOf(teamOptions, f.team)}><option value="">전체</option>{teamOptions.map((t) => <option key={t}>{t}</option>)}</select></label>
+        <label>연도<select name="year" defaultValue={f.year}><option value="all">전체</option>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select></label>
+        <label>구분<select name="kind" defaultValue={f.kind ?? ""}><option value="">전체</option><option value="event">{CARD_EVENT_LABEL}</option>{CARD_GENERAL.map((k) => <option key={k} value={k}>{k}</option>)}</select></label>
+        <label>사용한 팀<select name="team" defaultValue={choiceOf(teamOptions, f.team)}><option value="">전체</option>{teamOptions.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
         <label>날짜 기준<select name="date_type" defaultValue={f.date_type ?? "used_date"}><option value="used_date">사용일</option><option value="app_date">등록일</option></select></label>
         <label>기간 시작<DateInput name="start_date" defaultValue={f.start_date ?? ""} /></label>
         <label>기간 끝<DateInput name="end_date" defaultValue={f.end_date ?? ""} /></label>
         <label>행사명<input name="search" defaultValue={f.search ?? ""} size={14} maxLength={100} /></label>
         <label>업체·사용 내용<input name="text" defaultValue={f.text ?? ""} size={14} maxLength={100} /></label>
-        <label>사용자<select name="user" defaultValue={f.user ?? ""}><option value="">전체</option>{[...new Set([...users, f.user ?? ""].filter(Boolean))].map((u) => <option key={u}>{u}</option>)}</select></label>
-        <label>등록자<select name="writer" defaultValue={f.writer ?? ""}><option value="">전체</option>{[...new Set([...writers, f.writer ?? ""].filter(Boolean))].map((u) => <option key={u}>{u}</option>)}</select></label>
-        <label>카드<select name="card" defaultValue={f.card ?? ""}><option value="">전체</option>{cards.map((c) => <option key={c.num} value={c.card_num ?? ""}>{c.card_name}{c.stopped ? " (사용 중지)" : ""}</option>)}</select></label>
+        <label>사용자<select name="user" defaultValue={f.user ?? ""}><option value="">전체</option>{[...new Set([...users, f.user ?? ""].filter(Boolean))].map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
+        <label>등록자<select name="writer" defaultValue={f.writer ?? ""}><option value="">전체</option>{[...new Set([...writers, f.writer ?? ""].filter(Boolean))].map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
+        <label>카드<select name="card" defaultValue={f.card ?? ""}><option value="">전체</option><GoneOption value={f.card ?? ""} list={cards.map((c) => (c.card_num ?? "").trim())} name={`${f.card} (보유 법인카드에 없음)`} saved />{cards.map((c) => <option key={c.num} value={(c.card_num ?? "").trim()}>{c.card_name}{c.stopped ? " (사용 중지)" : ""}</option>)}</select></label>
         {f.event_num && <input type="hidden" name="event_num" value={f.event_num} />}
         {f.returned && <input type="hidden" name="returned" value="1" />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
@@ -155,9 +157,9 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                   <td className="nowrap m-no">{kindOf(c.gubun) ? <span className="chip info">{kindOf(c.gubun)}</span> : "행사"}</td>
                   <td data-l="분류">{c.cate1_name}{c.cate2_name ? <span className="sub">{c.cate2_name}</span> : null}</td><td className="nowrap" data-l="사용일">{showDates(c.used_date)}</td>
                   <td className="wrap m-title">{canEdit ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>
-                  <td data-l="카드">{cards.find((k) => k.card_num === c.card_gbn)?.card_name ?? c.card_gbn}</td>
+                  <td data-l="카드">{cards.find((k) => (k.card_num ?? "").trim() === (c.card_gbn ?? "").trim())?.card_name ?? c.card_gbn}</td>
                   <td className="nowrap" data-l="등록자">{c.writer}</td><td className="nowrap" data-l="사용자">{c.used_name}</td><td className="nowrap" data-l="행사일">{showDates(c.project_name != null ? eventDateOf(c.project_date) : c.event_date)}</td>
-                  <td className="wrap m-full" data-l="행사명">{c.event_num ? <Link href={`/projects/${c.event_num}/lines`}>{c.project_name ?? c.event_tit}</Link> : c.event_tit}
+                  <td className="wrap m-full" data-l="행사명">{c.project_num ? <Link href={`/projects/${c.project_num}/lines`}>{c.project_name ?? c.event_tit}</Link> : c.event_tit}
                     {canReturnCardUse(me, c, flags) && (
                       <ActionForm action={returnCard} className="print-drop">
                         <input type="hidden" name="num" value={c.num} />
@@ -175,14 +177,14 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                       <ActionForm ver={verOf(c, CARD_VER)} action={removeCardUse}>
                         <input type="hidden" name="num" value={c.num} />
                         <input type="hidden" name="back" value={back} />
-                        <DelButton message={c.event_num ? "삭제하시겠습니까? 프로젝트 실행가에서도 빠집니다." : "삭제하시겠습니까?"} what={`${c.used_reason ?? ""} 사용 내역`.trim()} />
+                        <DelButton message={c.event_num ? "삭제하시겠습니까? 프로젝트 실행가에 들어 있는 금액도 함께 빠집니다." : "삭제하시겠습니까?"} what={`${c.used_reason ?? ""} 사용 내역`.trim()} />
                       </ActionForm>
                     )}
                   </td>}
                 </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={delCol ? 13 : 12} className="c muted m-full">{filtered ? "조건에 맞는 사용 내역이 없습니다. 「초기화」를 눌러 조건을 지워 보세요." : "등록된 사용 내역이 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={delCol ? 13 : 12} className="c muted m-full">{filtered ? `조건에 맞는 사용 내역이 없습니다. ${yearOnly ? "올해 사용일만 찾았습니다. 연도를 「전체」로 바꾸거나 " : ""}「초기화」를 눌러 조건을 지워 보세요.` : "올해 사용한 내역이 없습니다. 지난해 내역은 연도를 「전체」로 바꿔 검색해 주세요."}</td></tr>}
           </tbody>
         </table>
       </div>

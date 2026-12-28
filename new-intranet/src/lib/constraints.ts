@@ -18,12 +18,17 @@ import type { Connection, Pool, PoolConnection } from "mysql2/promise";
 import { PAYMENT_TABLES } from "./paymentTables";
 import { RESERVE_CLIENT_REFS, RESERVE_PROJECT_REFS } from "./reserveRules";
 import { josa } from "./josa";
+import { teamNameSql } from "./roleSql";
 
 type Queryable = Pool | PoolConnection | Connection;
 const all = async <T>(c: Queryable, sql: string, params: unknown[] = []) => ((await c.query(sql, params)) as unknown as [T[]])[0];
 
-/** cols: 함께 겹치지 않아야 하는 칸들 (소분류 이름은 대분류 안에서만 겹치지 않으면 된다) */
-export type UniqueRule = { kind: "unique"; table: string; name: string; cols: string[]; label: string };
+/**
+ * cols: 함께 겹치지 않아야 하는 칸들 (소분류 이름은 대분류 안에서만 겹치지 않으면 된다).
+ * 겹치는지는 화면이 같은 것으로 보는 규칙(앞뒤 빈칸·탭 무시)으로 센다. DB 의 고유 장치는 탭이 붙은 값을 다른 값으로 보아 그대로 걸린다.
+ * num: 글자로 적힌 번호 칸(「07」과 「7」은 같은 대분류)
+ */
+export type UniqueRule = { kind: "unique"; table: string; name: string; cols: string[]; num?: string; label: string };
 export type LinkRule = {
   kind: "fk"; table: string; name: string; col: string; ref: string; refCol: string; onDelete: "CASCADE" | "RESTRICT"; label: string;
   /** 가리키는 곳이 없어진 기록: clean = 지우고 건다(쓰이지 않는 기록), report = 지우지 않고 장치를 미룬 채 알린다(지우면 뜻이 바뀌는 기록) */
@@ -44,7 +49,7 @@ export const CUTOVER_CONSTRAINTS: ConstraintRule[] = [
   { kind: "unique", table: "fone_client", name: "uq_client_code", cols: ["partner_id"], label: "클라이언트 코드" },
   // 앱은 같은 카드번호·같은 대분류 안 같은 소분류 이름을 막는다(masters.assertCardNumberFree·소분류 이름 검사). 전환 뒤에는 DB도 막는다
   { kind: "unique", table: "fone_card", name: "uq_card_num", cols: ["card_num"], label: "카드번호" },
-  { kind: "unique", table: "REPORT_CATEGORY2", name: "uq_cate2_title", cols: ["CATE_NUM", "SUBCATE_TIT"], label: "대분류 안 소분류 이름" },
+  { kind: "unique", table: "REPORT_CATEGORY2", name: "uq_cate2_title", cols: ["CATE_NUM", "SUBCATE_TIT"], num: "CATE_NUM", label: "대분류 안 소분류 이름" },
   fk("app_partner_account", "partner_num", "fone_partners", "num", "CASCADE", "업체에 나눠 둔 계좌"),
   fk("app_partner_info", "partner_num", "fone_partners", "num", "CASCADE", "업체 사업자등록번호·사용 중지"),
   fk("app_card_return", "card_use_num", "CARD_USED", "num", "CASCADE", "프로젝트에서 떼어 낸 법인카드 표시"),
@@ -85,10 +90,11 @@ export async function ensureCutoverConstraints(c: Queryable): Promise<Constraint
     if (have.has(`${r.table}.${r.name}`)) continue;
     if (r.kind === "unique") {
       const cols = r.cols.map((x) => `\`${x}\``).join(", ");
-      const v = r.cols.length > 1 ? `CONCAT_WS(' / ', ${cols})` : cols;
+      const key = r.cols.map((x, i) => `${x === r.num ? `CAST(${teamNameSql(`\`${x}\``)} AS SIGNED)` : teamNameSql(`\`${x}\``)} k${i}`).join(", ");
+      const ks = r.cols.map((_, i) => `k${i}`).join(", ");
       const dup = await all<{ v: string; n: number }>(
         c,
-        `SELECT ${v} v, COUNT(*) n FROM \`${r.table}\` WHERE ${r.cols.map((x) => `\`${x}\` IS NOT NULL`).join(" AND ")} GROUP BY ${cols} HAVING COUNT(*) > 1 ORDER BY ${cols} LIMIT 20`,
+        `SELECT CONCAT_WS(' / ', ${ks}) v, COUNT(*) n FROM (SELECT ${key} FROM \`${r.table}\` WHERE ${r.cols.map((x) => `\`${x}\` IS NOT NULL`).join(" AND ")}) x GROUP BY ${ks} HAVING COUNT(*) > 1 ORDER BY ${ks} LIMIT 20`,
       );
       if (dup.length) {
         out.problems.push(`${r.label}${josa(r.label, "이가")} 겹쳐 「${r.label} 하나에 한 건」 장치를 걸지 못했습니다: ${dup.map((d) => `「${d.v}」 ${d.n}건`).join(", ")}. 한 건만 남도록 고치면 다음 회차에 걸립니다.`);

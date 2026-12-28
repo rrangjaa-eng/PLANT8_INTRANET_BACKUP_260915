@@ -101,18 +101,19 @@ describe("업체 삭제는 한 트랜잭션", () => {
     const id = await insertPartner({ company: `${CO}삭제`, contact_name: "", contact_phone: "", contact_hphone: "", account_number: "" }, acc);
     await insertLine(proNum, { ...cat, price: 1, qty: 1, days: 1, execute: 1, company: `${CO}삭제\t`, remark: "" }, staff.neo_id, pool());
     await exec("UPDATE QUOTATION_LINE SET quo_company = ? WHERE pro_num = ? AND quo_company = ?", [`${CO}삭제\t`, proNum, `${CO}삭제`]);
+    const seen = verOf(await getPartner(id), PARTNER_VER);
     expect(await partnerLineCount(`${CO}삭제`)).toBe(1);
     expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_partner_account WHERE partner_num = ?", [id]))?.n)).toBe(1);
     // 견적 항목에 쓰인 업체는 지우지 않는다. 항목이 없어지면 지울 수 있다
-    await expect(deletePartner(id)).rejects.toThrow("견적 항목 1건에 쓰이고 있어");
+    await expect(deletePartner(id, seen)).rejects.toThrow("견적 항목 1건에 쓰이고 있어");
     expect(await getPartner(id)).toBeTruthy();
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ? AND quo_company = ?", [proNum, `${CO}삭제\t`]);
-    await expect(deletePartner(id, async () => { throw new Error("기록 실패"); })).rejects.toThrow("기록 실패");
+    await expect(deletePartner(id, seen, async () => { throw new Error("기록 실패"); })).rejects.toThrow("기록 실패");
     expect(await getPartner(id)).toBeTruthy();
-    expect(await deletePartner(id)).toBeTruthy();
+    expect(await deletePartner(id, seen)).toBeTruthy();
     expect(await getPartner(id)).toBeUndefined();
     expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_partner_account WHERE partner_num = ?", [id]))?.n)).toBe(0);
-    expect(await deletePartner(id)).toBeNull();
+    expect(await deletePartner(id, seen)).toBeNull();
   });
 });
 
