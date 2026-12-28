@@ -9,7 +9,7 @@ import type { Member } from "./roles";
 import { audit } from "./audit";
 import { encodeSetting, NUMBER_DEFAULT_KEYS, parseSettings, SECRET_KEYS, sectionSnap, type Settings, type SettingsPatch } from "./settingsRules";
 import { checkSeen } from "./fresh";
-import { verOf } from "./ver";
+import { busyText, verOf } from "./ver";
 import { FormError } from "./form";
 import { TAX_MODE_LABEL } from "./taxFormula";
 import { keyMarks, needsReseal, opensNow, seal, secretMark, unseal } from "./secretBox";
@@ -105,7 +105,7 @@ const snapOf = (st: Settings, keys: readonly (keyof Settings)[]) =>
 export const settingsVer = (st: Settings, keys: readonly (keyof Settings)[]) => verOf(snapOf(st, keys), [...keys]);
 
 /** 설정 저장끼리 차례로 돌게 하는 잠금 이름 (설정은 키마다 한 줄이라, 없는 키까지 함께 잠그려고 이름 잠금을 쓴다) */
-const SETTINGS_LOCK = { name: "plant8_settings", busy: () => new FormError("다른 사람이 설정을 저장하는 중입니다. 잠시 뒤 다시 저장해 주세요.") };
+const SETTINGS_LOCK = { name: "plant8_settings", busy: () => new FormError(busyText("설정 저장")) };
 
 /**
  * 바뀐 값만 저장하고 변경 기록(app_audit_log)을 남긴다. 돌려주는 값 = 실제로 바뀐 키.
@@ -184,13 +184,13 @@ export async function lockTaxRules(c: Db, how: "SHARE" | "UPDATE"): Promise<Sett
 }
 
 /** 리저브 쓰기끼리 차례로 돌게 하는 잠금(같은 PO별 리저브를 두 사람이 동시에 지정해도 잔액을 넘지 않게) */
-const RESERVE_LOCK = { name: "plant8_reserve", busy: () => new FormError("다른 사람이 리저브를 저장하는 중입니다. 잠시 뒤 다시 저장해 주세요.") };
+const RESERVE_LOCK = { name: "plant8_reserve", busy: () => new FormError(busyText("리저브 저장")) };
 const RESERVE_SWITCH = "SELECT v FROM app_setting WHERE k = 'reserveOn'";
 
 /**
  * 리저브 쓰기 틀: 리저브 잠금 안에서, 메뉴 열림 설정 줄을 FOR SHARE 로 잡고 지금 열려 있는지 알려 준다.
  * 메뉴 닫기(holdReserveSwitch)는 같은 줄을 FOR UPDATE 로 잡은 뒤 잔액을 세므로, 쓰기와 닫기는 서로 끝나기를 기다린다.
- * 예전에는 설정 잠금을 함께 써서, 리저브 저장이 다른 설정 저장을 기다리다 「다른 사람이 설정을 저장하는 중」으로 막혔다.
+ * 예전에는 설정 잠금을 함께 써서, 리저브 저장이 다른 설정 저장을 기다리다 설정 저장이 끝나지 않았다는 안내로 막혔다.
  */
 export async function inReserveLock<T>(fn: (c: PoolConnection, open: boolean) => Promise<T>): Promise<T> {
   return tx(async (c) => {

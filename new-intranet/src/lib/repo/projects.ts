@@ -15,7 +15,7 @@ import { anyOf, eventEndSql, likeOf, looseIs, looseOf, looseSql, orderRange, ord
 import { invoiceRecord, invoiceTotalOf, invoiceTotalSql, readInvoices, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
-import { sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
+import { busyText, sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
 import { poOf, samePo } from "../po";
 import { josa } from "../josa";
 import { won } from "../money";
@@ -413,7 +413,7 @@ const INSERT_SQL = `INSERT INTO fone_project (writeid, client, client_kor, clien
 /** 번호 잠금 안에서 일을 한다. 두 사람이 동시에 등록해도 번호가 겹치지 않는다. */
 export const CODE_LOCK = {
   name: "plant8_project_code",
-  busy: () => new FormError("다른 사람이 프로젝트를 등록하는 중이라 번호를 정하지 못했습니다. 잠시 뒤 다시 저장해 주세요."),
+  busy: () => new FormError(busyText("프로젝트 등록")),
 };
 /**
  * READ COMMITTED: 번호 잠금·원본 잠금을 얻은 뒤 커밋된 자료를 읽는다(그사이 사용 중지한 분류를 복사 안내에서 빠뜨리지 않게).

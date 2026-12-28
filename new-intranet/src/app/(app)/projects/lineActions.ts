@@ -323,7 +323,7 @@ export async function saveLinesBulk(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const back = backOf(fd, `/projects/${num(fd, "pro_num")}/lines`);
-    // 이미 저장된 전송인지부터 본다: 응답이 끊긴 뒤 다시 누르면 앞 저장이 지문을 바꿔 놓아 「다른 사람이 고쳤다」고 거절했다
+    // 이미 저장된 전송인지부터 본다: 응답이 끊긴 뒤 다시 누르면 앞 저장이 지문을 바꿔 놓아 「내용이 바뀌었다」고 거절했다
     if (!(await firstTime(fd, { rows: true }))) redirect(withMsg(back, "이미 저장되었습니다. 저장이 두 번 전송되어 한 번만 저장했습니다."));
     const p = await projectFor(me, num(fd, "pro_num"));
     const nc1 = all(fd, "n_cate1"), nt1 = all(fd, "n_cate1_text"), nt2 = all(fd, "n_cate2_text"), nprice = all(fd, "n_price"), nqty = all(fd, "n_qty");

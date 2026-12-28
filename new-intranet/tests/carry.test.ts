@@ -325,9 +325,9 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     const old = dueSeenOf({ round: (await getPay(pay))!.round, due_date: "2099-12-07" });
     // 옛 화면(저장된 날짜 12-07)에서 칸을 안 고치고 누르면 새 날짜를 두고, 고쳤으면 저장하지 않는다 (1차 검토 6)
     expect(await saveDueChecked(pay, { iso: "2099-12-07", seen: old, shown: "2099-12-07" }, admin)).toEqual({ before: "2099-12-11", after: "2099-12-11", kept: true });
-    await expect(saveDueChecked(pay, { iso: "2099-12-20", seen: old, shown: "2099-12-07" }, admin)).rejects.toThrow(/다른 사람이 지급예정일/);
+    await expect(saveDueChecked(pay, { iso: "2099-12-20", seen: old, shown: "2099-12-07" }, admin)).rejects.toThrow(/그사이 지급예정일이 .*바뀌었습니다/);
     await exec("UPDATE QUOTATION_PAYMENT SET REQ_ADMIN = 'N' WHERE num = ?", [pay]);
-    await expect(applyPaymentAction(pay, "adminApprove", admin, "", await seenOf(pay), { iso: "2099-12-20", seen: old, shown: "2099-12-07" })).rejects.toThrow(/다른 사람이 지급예정일/);
+    await expect(applyPaymentAction(pay, "adminApprove", admin, "", await seenOf(pay), { iso: "2099-12-20", seen: old, shown: "2099-12-07" })).rejects.toThrow(/그사이 지급예정일이 .*바뀌었습니다/);
     expect((await getPay(pay))?.REQ_ADMIN).toBe("N"); // 승인도 함께 되돌려진다
     expect((await applyPaymentAction(pay, "adminApprove", admin, "", await seenOf(pay), { iso: "2099-12-07", seen: old, shown: "2099-12-07" }))?.dueAfter).toBe("2099-12-11");
     expect(await dueOf(pay)).toBe("2099-12-11");

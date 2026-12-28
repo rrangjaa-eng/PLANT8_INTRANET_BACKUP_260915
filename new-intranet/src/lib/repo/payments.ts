@@ -162,7 +162,7 @@ export async function lockPaymentWithLines(num: number, me: Member, c: Db): Prom
 /** 잠그는 사이 묶인 줄이 바뀌었다: 트랜잭션을 되돌리고 처음부터 다시 할 때 */
 export class LinesMoved extends FormError {
   constructor() {
-    super("다른 사람이 이 페이먼트를 고치는 중입니다. 잠시 뒤 다시 눌러 주세요.");
+    super("이 페이먼트에 묶인 견적 항목이 그사이 바뀌어 처리하지 못했습니다. 잠시 뒤 다시 눌러 주세요.");
   }
 }
 /** 페이먼트와 그 줄을 잠그고 fn 을 한다. 누른 사람의 자격(직원 줄)을 맨 먼저 잡으므로 fn 이 도는 동안 바뀌지 않는다(actorRole.holdRole). 잠그는 사이 묶인 줄이 바뀌었으면 세 번까지 새 트랜잭션으로 다시 한다 */

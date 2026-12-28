@@ -208,7 +208,7 @@ describe("등록·수정 화면에서 보낸 것", () => {
     const n = (await one<{ num: number }>("SELECT num FROM CARD_USED WHERE event_num = ?", [pro]))!.num;
     expect(await say(removeCardUse, admin, { num: n, _ver: await delVer(n) })).toContain("실행가에서도 뺐습니다");
     expect((await logs("line")).map((l) => [l.action, l.pro_num])).toEqual([["추가", pro], ["삭제", pro]]);
-    expect(await say(removeCardUse, admin, { num: n, _ver: "x" })).toBe("그사이 다른 사람이 이미 삭제한 내역입니다.");
+    expect(await say(removeCardUse, admin, { num: n, _ver: "x" })).toBe("이미 삭제된 내역입니다.");
   });
 
   it("다른 프로젝트로 옮기면 두 프로젝트에 항목 기록이 남고, 관리팀이 옮긴 것은 팀장 승인을 풀었다고 하지 않는다", async (ctx) => {
@@ -235,7 +235,7 @@ describe("등록·수정 화면에서 보낸 것", () => {
     const [n] = await insertCardUses(v, [item], staff);
     const seen = await ver(n);
     await updateCardUse(n, seen, v, { ...item, money: 7 }, admin);
-    expect(await say(saveCardUse, staff, cardForm({ num: n, _ver: seen, card_gbn: "없는카드" }))).toContain("다른 사람이 같은 내용을 고쳤습니다");
+    expect(await say(saveCardUse, staff, cardForm({ num: n, _ver: seen, card_gbn: "없는카드" }))).toContain("이 화면을 연 뒤에 내용이 바뀌었습니다");
   });
 
   it("그사이 사용 중지한 카드로는 새로 등록하지 못하고, 그 카드로 적힌 내역은 그대로 고칠 수 있다", async (ctx) => {

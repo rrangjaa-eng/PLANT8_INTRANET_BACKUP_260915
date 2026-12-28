@@ -636,7 +636,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
 
   // 반영 트랜잭션은 「읽은 뒤 확정」 격리(READ COMMITTED)로 돈다.
   // 기본(REPEATABLE READ)에서는 새 DB 표를 훑는 UPDATE·INSERT…SELECT 가 훑은 줄과 그 사이 틈을 모두 잠가,
-  // 예전 인트라넷에서 바뀐 줄이 몇 개뿐이어도 반영이 끝날 때까지 직원 저장이 기다리다 「다른 사람이 저장 중」으로 막혔다.
+  // 예전 인트라넷에서 바뀐 줄이 몇 개뿐이어도 반영이 끝날 때까지 직원 저장이 기다리다 잠금을 못 얻어 막혔다.
   // 이 격리에서는 조건에 맞지 않은 줄의 잠금을 바로 풀고 틈은 잠그지 않아, 실제로 바꾼 줄만 끝까지 잠긴다.
   // 다음 한 트랜잭션에만 걸리는 설정이라 이 연결의 뒤 작업에는 남지 않는다.
   await c.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");

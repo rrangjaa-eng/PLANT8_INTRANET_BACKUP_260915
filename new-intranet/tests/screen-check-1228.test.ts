@@ -36,7 +36,7 @@ it("새 버전 때문에 저장되지 않았으면 다시 저장하라고 알리
 });
 
 it("겹친 칸이 없을 수도 있으므로 노란 칸이 있다고 잘라 말하지 않는다", () => {
-  for (const m of [STALE_SAVE, STALE_ROW]) expect(m).toContain("같은 칸을 고쳤으면");
+  for (const m of [STALE_SAVE, STALE_ROW]) expect(m).toContain("그사이 다르게 바뀌었으면");
 });
 
 describe("이미 지워진 리저브는 적은 값보다 먼저 알린다", () => {

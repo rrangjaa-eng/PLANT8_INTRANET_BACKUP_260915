@@ -6,6 +6,7 @@ import { RENUMBER_FROM_YY } from "@/lib/projectCode";
 import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_QUIET_MIN, cutoverRef, cutoverSeen, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputWatch, recentSyncLog, syncFailing, syncHealth } from "@/lib/cutover";
 import { dumpWhen, sourceSilent } from "@/lib/syncDump";
 import { legacyLabel } from "@/lib/legacyTables";
+import { josa } from "@/lib/josa";
 import type { CutoverReport, Totals } from "@/lib/afterCutover";
 import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
@@ -108,7 +109,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                     <small className="muted">다시 입력하게 했으면 누릅니다. 확인하지 않은 경고가 있으면 {AFTER_CUTOVER_DAYS}일 뒤 정리가 멈춥니다. 그 뒤 새 입력이 들어오면 경고가 다시 보입니다.</small>
                   </ActionForm>
                 ) : (
-                  <><br /><small className="muted">{state.old_input_ack_by}이(가) {state.old_input_ack_at ? showStamp(state.old_input_ack_at) : ""}에 확인함으로 적었습니다.</small></>
+                  <><br /><small className="muted">{state.old_input_ack_by}{josa(state.old_input_ack_by ?? "", "이가")} {state.old_input_ack_at ? showStamp(state.old_input_ack_at) : ""}에 확인함으로 적었습니다.</small></>
                 )}
               </>
             ) : watch.compare === "done" && (

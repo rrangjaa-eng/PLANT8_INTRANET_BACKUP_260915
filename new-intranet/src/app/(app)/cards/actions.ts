@@ -22,8 +22,8 @@ import { activeSubteams } from "@/lib/repo/members";
 import { TEAM_GONE } from "@/lib/repo/teamGate";
 import { getProject, REOPEN_NOTE } from "@/lib/repo/projects";
 
-/** 지우려는 내역을 다른 사람이 먼저 지웠다 */
-const GONE = "그사이 다른 사람이 이미 삭제한 내역입니다.";
+/** 고치거나 지우려는 내역이 이미 지워졌다(누가 지웠는지는 모른다) */
+const GONE = "이미 삭제된 내역입니다.";
 
 /**
  * 카드 사용에 딸린 견적 항목이 생기거나 빠지거나 금액이 바뀐 것을 견적 항목의 변경 기록으로도 남긴다(같은 트랜잭션 conn).
@@ -50,7 +50,7 @@ export async function saveCardUse(fd: FormData) {
     // 두 번째 전송인지 가장 먼저 본다: 첫 전송 뒤 프로젝트가 다른 팀으로 넘어갔거나 카드·분류가 사용 중지됐어도 등록된 것은 등록됐다고 알린다
     if (!cardNum && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const c = cardNum ? await getCardUse(cardNum) : undefined;
-    if (cardNum && !c) redirect(withMsg(back, "그사이 다른 사람이 이미 삭제한 내역입니다.", "error"));
+    if (cardNum && !c) redirect(withMsg(back, GONE, "error"));
     // 고칠 수 있는지를 적은 값보다 먼저 본다: 그사이 승인된 내역에 「금액을 적어 주세요」라고 하면 고쳐도 저장되지 않는 칸을 고치게 된다(4차 검토 7)
     const block = c && cardUseBlock(me, c, (c.event_num ? await getProject(c.event_num) : undefined) ?? null, "고칠");
     if (block) throw new FormError(block);
