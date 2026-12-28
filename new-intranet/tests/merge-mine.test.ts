@@ -18,7 +18,18 @@ describe("칸 하나 합치기", () => {
   });
   it("둘이 다르게 고친 칸은 내 값을 두고 다른 사람 값을 함께 돌려준다", () => {
     expect(mergeMine("100", "200", "300")).toEqual({ value: "200", clash: "300" });
-    expect(clashText("")).toBe("지금 저장된 값: (빈칸)");
+    expect(clashText("")).toBe("새로 불러온 값: (빈칸)");
+  });
+  it("답을 못 받은 등록(sent)은 손대지 않은 칸도 보낸 값을 두고, 새 기본값이 다르면 겹침으로 알린다(사-03)", () => {
+    const sent = (orig: string, mine: string, now: string, open = false) => mergeMine(orig, mine, now, Object.is, open, orig, now, true);
+    expect(sent("5", "5", "5")).toEqual({ value: "5" });
+    expect(sent("5", "5", "6")).toEqual({ value: "5", clash: "6" });
+    expect(sent("5", "9", "5")).toEqual({ value: "9" });
+    expect(sent("5", "9", "6")).toEqual({ value: "9", clash: "6" });
+    expect(sent("5", "9", "9")).toEqual({ value: "9" });
+    // 저장된 값(빈칸)과 넣어 주는 값(잔액)이 다른 칸은 넣어 주는 값끼리 견준다
+    expect(mergeMine("", "1000", "", Object.is, false, "1000", "700", true)).toEqual({ value: "1000", clash: "700" });
+    expect(mergeMine("", "1000", "", Object.is, false, "1000", "700")).toEqual({ value: "700" });
   });
   it("같음 비교를 바꿀 수 있다(앞뒤 빈칸 무시 등)", () => {
     expect(mergeMine("a", " a ", "b", (x, y) => x.trim() === y.trim())).toEqual({ value: "b" });

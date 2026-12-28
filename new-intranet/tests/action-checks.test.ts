@@ -45,10 +45,10 @@ import { deleteProject, getProject, insertProject, projectDeleteSeen } from "@/l
 import { getLine, insertLine, LINE_DELETE_VER } from "@/lib/repo/lines";
 import { verOf } from "@/lib/ver";
 import { dueSeenOf } from "@/lib/round";
-import { getPayment } from "@/lib/repo/payments";
+import { getPayment, PAYMENT_VER } from "@/lib/repo/payments";
 import { editLineCells } from "./lineEdit";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
-import { savePartnerAccount } from "@/lib/repo/accounts";
+import { payeesOf, payeesVer, savePartnerAccount } from "@/lib/repo/accounts";
 import { LINE_STATUS } from "@/lib/rules";
 
 const staff: Member = { neo_no: 0, neo_id: "__a_staff", neo_name: "검사직원", neo_team: "기획실", neo_subteam: "__a검사팀", neo_manager: "", neo_auth: 1, neo_mail: null };
@@ -58,6 +58,8 @@ const cat = { cate1: 43, cate2: 1000, cate1_text: "검사대분류", cate2_text:
 
 let up = false;
 let proNum = 0;
+/** 화면이 본 업체 등록 계좌의 지문 */
+let seen = "";
 beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
@@ -71,6 +73,7 @@ beforeAll(async () => {
   await exec("DELETE FROM fone_partners WHERE company = ?", [CO]);
   const r = await exec("INSERT INTO fone_partners (company, contact_name) VALUES (?, '담당')", [CO]);
   await savePartnerAccount(Number((r as { insertId: number }).insertId), { bank: "KB국민은행", account: "111-22-444", holder: "검사업체" });
+  seen = payeesVer((await payeesOf(CO)).payees);
   await makeClient("__a", "검사고객");
   proNum = (await insertProject(
     { client: "__a", client_kor: "검사고객", client_name: "", team: "기획실", subteam: "__a검사팀", project_quotation: 0, start_date: "2026.12.20", end_date: "",
@@ -119,7 +122,7 @@ const payForm = (line: number, o: Record<string, string> = {}) => {
   const fd = new FormData();
   const v: Record<string, string> = {
     pro_num: String(proNum), line: String(line), bank: "KB국민은행", account_no: "111-22-444", holder: "검사업체",
-    pay_money: "100,000", supply: "100,000", tax_amount: "0", tax: "없음", pay_remark: "무대 설치", intent: "save", _payee_company: CO, _line_sum: "100000", _once: crypto.randomUUID(), ...o,
+    pay_money: "100,000", supply: "100,000", tax_amount: "0", tax: "없음", pay_remark: "무대 설치", intent: "save", _payee_company: CO, _payee_seen: seen, _line_sum: "100000", _once: crypto.randomUUID(), ...o,
   };
   for (const [k, x] of Object.entries(v)) fd.set(k, x);
   return fd;
@@ -219,6 +222,26 @@ describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
     expect(b).toEqual({ error: expect.stringMatching(/업체가 바뀌었습니다/), msg: undefined });
     expect(b.error).not.toMatch(/채웠/); // 계좌가 여럿이면 채우지 않는다
     expect(await payOf(l)).toBe(0);
+  });
+  it("오래 열어 둔 화면의 옛 등록 계좌는 저장하지 않는다. 새 화면에서 사람이 다른 계좌를 적는 것은 막지 않는다(사-03)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { savePaymentAction } = await act();
+    const l = await newLine();
+    const no = (await one<{ num: number }>("SELECT num FROM fone_partners WHERE company = ?", [CO]))!.num;
+    const reg = (account: string) => savePartnerAccount(Number(no), { bank: "KB국민은행", account, holder: "검사업체" });
+    try {
+      await reg("999-88-777");
+      for (const v of [seen, ""]) expect((await moved(savePaymentAction(payForm(l, { _payee_seen: v })))).error).toMatch(/등록 계좌가 바뀌었습니다/);
+      expect(await payOf(l)).toBe(0);
+      const fresh = payeesVer((await payeesOf(CO)).payees);
+      expect((await moved(savePaymentAction(payForm(l, { _payee_seen: fresh, account_no: "555-66-777" })))).error).toBeUndefined();
+      const num = await payOf(l);
+      expect((await getPayment(num))!.pay_account).toContain("555-66-777");
+      // 이미 저장한 페이먼트를 고칠 때는 등록 계좌를 보지 않는다
+      expect((await moved(savePaymentAction(payForm(l, { num: String(num), _ver: verOf(await getPayment(num), PAYMENT_VER), _payee_seen: "", pay_remark: "고침" })))).error).toBeUndefined();
+    } finally {
+      await reg("111-22-444");
+    }
   });
   it("같은 등록이 다시 오면 그사이 실행가가 바뀌었어도 먼저 저장된 페이먼트로 보낸다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -1017,7 +1040,6 @@ describe("손대지 않은 읽을 수 없는 날짜는 원문을 지킨다(점�
   it("지급희망일: 다른 칸만 고치면 날짜 원문과 사유가 그대로, 날짜를 고르면 바뀌고, 저장된 값이 아닌 글은 받지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const { savePaymentAction } = await import("@/app/(app)/payments/actions");
-    const { PAYMENT_VER } = await import("@/lib/repo/payments");
     const { dateReasonOf, saveDateReason } = await import("@/lib/repo/paymentNotes");
     const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id, pool());
     await moved(savePaymentAction(payForm(l)));

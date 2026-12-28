@@ -140,6 +140,18 @@ describe("답을 못 받은 등록을 되채우는 폼 (삼-03)", () => {
     }
     expect(seen).toBe(files.reduce((n, f) => n + (tsx.get(f)!.match(/<Once \/>/g) ?? []).length, 0));
   });
+  it("값을 쥔 부품은 모두 겹침을 보인다: 보낸 값과 새 기본값이 다른 것을 말없이 두지 않는다(사-03)", () => {
+    const users = files.filter((f) => /\b(?:useKeptValue|useKeptAccount)[<(]/.test(tsx.get(f)!) && !/keepGroup/.test(f));
+    expect(users).toContain("src/components/StartMoney.tsx");
+    expect(users.filter((f) => !/<ClashNote\b/.test(tsx.get(f)!))).toEqual([]);
+    for (const f of users) for (const m of tsx.get(f)!.matchAll(/const (\{[^}]*\}) = useKeptValue/g)) expect(m[1], f).toMatch(/\bclash\b.*\btake\b/);
+  });
+  it("등록이 다시 왔는지 가리려고 화면의 기본값을 따로 숨겨 보내지 않는다: 보낸 값 되돌리기 하나로 한다(사-02)", () => {
+    expect(files.filter((f) => /_auto_|autoField/.test(tsx.get(f)!))).toEqual([]);
+    const act = src("src/lib/action.ts");
+    expect(act).not.toMatch(/_auto_|autoField/);
+    expect(act.match(/&free=1/g), "저장된 것 없음은 읽어 확인하는 freeNote 한 곳만 알린다(사-04)").toHaveLength(1);
+  });
   it("값을 쥔 부품은 useKeptValue 를 쓴다(보낸 값 그대로 담고 되돌리는 일을 맡는다). 직접 맡는 곳은 화면이 바꿔 넣는 기본값이 없거나 늘 되돌리는 곳뿐이다", () => {
     expect(files.filter((f) => /\buseKeepGroup\(\{/.test(tsx.get(f)!)).sort()).toEqual([
       "src/app/(app)/cards/CardItems.tsx", // 새로 쓸 때 줄을 늘 통째로 되돌린다

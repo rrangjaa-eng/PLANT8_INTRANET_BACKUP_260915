@@ -6,6 +6,7 @@ import { teamNameSql } from "../roleSql";
 import { parts } from "./paymentAudit";
 import type { Payment } from "./payments";
 import { PAY_CONTACT_MAX } from "../rules";
+import { verOf } from "../ver";
 
 /**
  * 업체·지급요청서의 은행·계좌번호·예금주.
@@ -150,6 +151,9 @@ export async function savePaymentAccount(payNum: number, a: Account, db: Db = po
 /** 지급입금 계좌 한 건: 등록 업체의 담당자·연락처와 계좌 */
 /** cut: 업체 등록의 담당자·연락처가 페이먼트 칸보다 길어 앞부분만 담았다 */
 export type Payee = Account & { num: number; name: string; phone: string; cut: boolean };
+/** 화면이 본 등록 계좌의 지문. 저장할 때 지금 것과 견준다(payments.savePayment). 사람이 적은 계좌가 아니라 업체 등록이 바뀌었는지만 본다 */
+export const payeesVer = (payees: Payee[]) =>
+  verOf({ list: JSON.stringify(payees.map((x) => [x.bank, x.account, x.holder].join("\n")).sort()) }, ["list"]);
 
 /**
  * 「업체 등록 계좌」의 뜻은 이 함수 하나로 정한다(사용자 결정): 은행·계좌번호·예금주가 모두 있고

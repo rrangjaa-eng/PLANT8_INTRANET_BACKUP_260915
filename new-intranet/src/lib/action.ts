@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 import { savesBlocked } from "./cutover";
-import { enterSave } from "./saveGate";
+import { enterSave, othersSaving } from "./saveGate";
 import { fromOldData, OLD_DATA } from "./dataEpoch";
 import { currentUser } from "./session";
 import { RESTORE_HOLD_MSG, restoreHeld } from "./restoreHold";
@@ -11,7 +11,7 @@ import { connLost, DB_LIMITS, exec, isUndone, nowKst, one, type Db } from "./db"
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, keptResult, madeParams, savedState, tokenUsed, unusedToken, withOnceSlot, writtenToken } from "./once";
-import { autoField, FormError, GoneForm, StaleForm, stripMsg, withMsg } from "./form";
+import { FormError, GoneForm, StaleForm, stripMsg, withMsg } from "./form";
 import { logError, logSlow } from "./log";
 import { isOnceToken, newOnceToken } from "./onceToken";
 import { SLOW, secText } from "./slow";
@@ -34,6 +34,9 @@ export async function comingFrom(fallback: string): Promise<string> {
 /** 화면을 다시 불러 입력값을 채워 주는 저장이 실패했을 때 붙이는 말 */
 const REFILL_NOTE = " 입력한 내용은 화면에 다시 채워 두었습니다.";
 type DbErr = { errno?: number; code?: string; sqlMessage?: string };
+
+/** 보내던 도중 끊겨 저장됐는지 모르는 오류인가. 되돌려진 것을 아는 저장(db.isUndone)은 아니다 */
+const cutOff = (e: unknown) => connLost(e) && !isUndone(e);
 
 /**
  * DB가 거부한 까닭을 직원이 알아볼 수 있는 말로. 오류 번호(errno)·연결 오류 코드(code)로만 가르고, DB 원문은 보여 주지 않는다
@@ -82,7 +85,7 @@ export function dbMessage(e: unknown, refilled = true): string {
   if (d.code === "PROTOCOL_SEQUENCE_TIMEOUT")
     return `서버가 너무 오래 답하지 않아 멈췄습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
   // 보내던 도중 끊겼으면 저장됐는지 모른다. 되돌려진 것을 아는 저장(db.isUndone)과 처음부터 닿지 못한 것은 저장되지 않았다
-  if (connLost(e) && !isUndone(e))
+  if (cutOff(e))
     return `서버 연결이 잠깐 끊겨 저장됐는지 확인하지 못했습니다. 저장됐는지 먼저 보고, 되지 않았으면 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
   if (connLost(e) || ["ECONNREFUSED", "ENOENT"].includes(d.code ?? ""))
     return `서버 연결이 잠깐 끊겼습니다. 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
@@ -112,10 +115,19 @@ export async function timed<T>(what: string, fn: (done: (o: Outcome) => void) =>
 const outcomeOf = (url: string): Outcome => (/[?&]error=/.test(url) || /^\/(login|denied)\b/.test(url) ? "거절" : "됨");
 
 /**
- * 거절하며 폼으로 돌려보낼 때: 보낸 표로 저장된 것이 없음을 확인했으면 주소에 알린다(free). 답이 끊긴 앞 전송도 없었다는 뜻이라, 화면은 손대지 않은 칸을 새 기본값으로 바꿔도 된다(FormKeeper).
- * 알리지 않는 때: 표를 확인하기 전에 멈췄거나(저장 막힘), 저장하는 순간 끊겨 저장됐는지 모른다
+ * 거절하며 폼으로 돌려보낼 때: 보낸 표로 저장된 것이 없음을 지금 읽어 확인했으면 주소에 알린다(free). 답이 끊긴 앞 전송도 없었다는 뜻이라, 화면은 손대지 않은 칸을 새 기본값으로 바꿔도 된다(FormKeeper).
+ * 표를 맡긴 것(firstTime)만으로는 알 수 없다: 저장된 표인지 읽다가 실패해도 맡긴 채로 남는다. 앞 전송이 아직 저장하는 중일 수 있어 진행 중인 저장을 먼저 보고
+ * (누구의 것인지는 가리지 않는다) 그다음 표를 본다. 읽지 못했거나 그 표를 적는 중이면(NOWAIT) 알리지 않는다: 화면은 보낸 값을 두고 달라진 것을 보인다
  */
-const freeNote = (e: unknown) => (unusedToken() && (e instanceof FormError || isUndone(e) || (!connLost(e) && (e as DbErr | null)?.code !== "COMMIT_UNKNOWN")) ? "&free=1" : "");
+async function freeNote(e: unknown): Promise<string> {
+  const t = unusedToken();
+  if (!t || cutOff(e) || (e as DbErr | null)?.code === "COMMIT_UNKNOWN") return "";
+  try {
+    return !(await othersSaving()) && !(await one("SELECT token FROM app_submit_token WHERE token = ? FOR SHARE NOWAIT", [t])) ? "&free=1" : "";
+  } catch {
+    return "";
+  }
+}
 
 /** 저장하는 직원. 로그인하지 않았으면 null(그 저장은 뒤에서 requireUser 가 돌려보낸다). DB 오류는 올린다: 누가 저장하는지 모른 채 저장하지 않는다 */
 async function saver() {
@@ -223,9 +235,9 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       // 비밀번호는 브라우저에 보관하지 않아 다시 채워지지 않는다. 적었던 사람에게만 알린다(빈칸으로 다시 저장하면 바꾸지 않고 끝난다)
       const pass = fd && !back.startsWith("/login") && [...SKIP].some((k) => fd.get(k)) ? " 비밀번호는 다시 채워지지 않으니 한 번 더 적어 주세요." : "";
       // 그 자료가 없어져 다른 화면으로 돌아가면 비밀번호를 다시 적을 칸도 없다
-      if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e instanceof GoneForm ? e.message : e.message + pass, "error") + freeNote(e));
+      if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e instanceof GoneForm ? e.message : e.message + pass, "error") + (await freeNote(e)));
       logError("action", "저장 실패", e, { path: back });
-      redirect(withMsg(back, dbMessage(e) + pass, "error") + freeNote(e));
+      redirect(withMsg(back, dbMessage(e) + pass, "error") + (await freeNote(e)));
     } finally {
       await leave?.();
     }
@@ -401,10 +413,10 @@ export async function firstTime(fd: FormData, opts: { rows?: boolean; kept?: boo
 
 /**
  * 등록 폼에서 사람이 적고 고른 것. 첫 전송과 같은지는 이것으로 견준다: 사람이 고치지 않았는데 화면이 바꾼 값까지 견주면 「하나 더 등록할까요?」를 물어 두 번 등록하게 된다.
- * 빼는 것: 숨은 확인값(_·$ 로 시작), 돌아갈 주소(back). 화면이 세어 넣은 값(form.autoField)은 넣은 그대로면 값 대신 「그대로」로 본다. 사람이 고쳤으면 그 값을 본다.
+ * 빼는 것: 숨은 확인값(_·$ 로 시작), 돌아갈 주소(back). 화면이 미리 넣은 값(오늘 날짜·다음 순서)은 되채우기(FormKeeper)가 보낸 값 그대로 돌려 놓으므로 따로 가리지 않는다.
  */
 const typedOf = (fd: FormData) =>
-  [...fd.entries()].filter(([k]) => !/^[_$]/.test(k) && k !== "back").map(([k, v]) => [k, typeof v !== "string" ? v.name : v === fd.get(autoField(k)) ? null : v]);
+  [...fd.entries()].filter(([k]) => !/^[_$]/.test(k) && k !== "back").map(([k, v]) => [k, typeof v !== "string" ? v.name : v]);
 
 /** 보낸 내용의 지문. 비밀번호가 든 폼도 있으므로 서버 열쇠로 만든다(지문만 보고 맞혀 볼 수 없게) */
 export const bodySig = (v: unknown) => createHmac("sha256", process.env.SESSION_SECRET ?? "").update(JSON.stringify(v)).digest("hex").slice(0, 16);

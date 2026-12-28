@@ -14,7 +14,7 @@ import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, payNotes, requestAmounts } from "@/lib/payAmount";
 import { PayDateReason } from "@/components/PayDateReason";
 import { parts } from "@/lib/repo/paymentAudit";
-import { accountComplete, paymentAccount, payeesOf, registeredAccountCheck } from "@/lib/repo/accounts";
+import { accountComplete, paymentAccount, payeesOf, payeesVer, registeredAccountCheck } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
 import { accountEdits, dueChanges, sameMoneyOf, SIGN } from "@/lib/repo/paymentSigns";
 import { changedSinceReject } from "@/lib/repo/paymentReject";
@@ -307,6 +307,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
         <input type="hidden" name="_line_sum" value={sumExec} />
         {/* 입금 계좌를 고른 업체. 저장할 때 그사이 줄의 업체가 바뀌었으면 받지 않고 화면을 다시 열어 새 업체의 입금 계좌를 고르게 한다 */}
         <input type="hidden" name="_payee_company" value={payeeOf.trim()} />
+        <input type="hidden" name="_payee_seen" value={payeesVer(payees)} />
         {editable && taxBlocked && <p className="wide error" role="alert">{taxBlocked}</p>}
         <fieldset disabled={!editable} className="wide fields">
           <TaxMoney of={String(sumExec)} supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} locked={!editable} />

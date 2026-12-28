@@ -14,11 +14,11 @@ import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import { claimRow, firstTime, noteRow, newOnce, reply, run } from "@/lib/action";
 import { isOnceToken as isToken, newOnceToken as newToken } from "@/lib/onceToken";
-import { autoField, FormError } from "@/lib/form";
-import { DuplicateSubmit, keepResult } from "@/lib/once";
+import { FormError } from "@/lib/form";
+import { DuplicateSubmit, holdToken, keepResult } from "@/lib/once";
 import { movedAway } from "@/components/FormKeeper";
 import { sendDone, sendToken, sentValues } from "@/components/sendOnce";
-import { exec, one, pool, rows, tx } from "@/lib/db";
+import { exec, nowKst, one, pool, PoolBusy, rows, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 
 const OLD = "00000000-0000-4000-8000-0000000000aa";
@@ -401,6 +401,39 @@ describe("두 번 눌림 방지 표", () => {
     expect(await hits(t)).toBe(1);
   });
 
+  it("저장된 것이 없음을 읽어 확인하지 못했거나 앞 전송이 아직 저장하는 중이면 free 를 알리지 않는다(사-04)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const stop = (t: string, e: Error = new FormError("거절")) => urlOf(run(form(t), async () => { await firstTime(form(t)); throw e; }));
+    // 저장된 표인지 읽는 순간 연결을 기다리다 한도를 넘겼다: 표는 맡긴 채이고, 실은 저장돼 있다
+    const saved = fresh();
+    await exec("INSERT INTO app_submit_token (token, created_at) VALUES (?, '2099-01-01 00:00:00')", [saved]);
+    const busy = await urlOf(run(form(saved), async () => { holdToken(saved, "s"); throw new PoolBusy(); }));
+    expect(busy).toMatch(/error=(?!.*free=)/);
+    // 같은 표의 앞 전송이 표를 적고 아직 확정하지 않았다
+    const t = fresh(), c = await pool().getConnection();
+    try {
+      await c.beginTransaction();
+      await c.query("INSERT INTO app_submit_token (token, created_at) VALUES (?, '2099-01-01 00:00:00')", [t]);
+      // 표를 보는 데(firstTime)는 확정 전이라 보이지 않는다
+      expect(await stop(t)).toMatch(/error=(?!.*free=)/);
+      await c.rollback();
+      expect(await stop(t)).toContain("free=1");
+    } finally {
+      await c.rollback();
+      c.release();
+    }
+    // 앞 전송이 관문만 지나고 아직 표를 적지 않았다. 오래된 표시는 세지 않는다
+    const id = fresh();
+    try {
+      await exec("INSERT INTO app_save_running (id, started_at) VALUES (?, ?)", [id, nowKst()]);
+      expect(await stop(t)).toMatch(/error=(?!.*free=)/);
+      await exec("UPDATE app_save_running SET started_at = '2020-01-01 00:00:00' WHERE id = ?", [id]);
+      expect(await stop(t)).toContain("free=1");
+    } finally {
+      await exec("DELETE FROM app_save_running WHERE id = ?", [id]);
+    }
+  });
+
   it("고쳐서 다시 보낸 것은 묻고 「예」면 새 표로 하나 더 등록된다. 묻지 않고는 몇 번을 눌러도 등록되지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const t = fresh(), other = fresh();
@@ -421,7 +454,7 @@ describe("두 번 눌림 방지 표", () => {
     expect(decodeURIComponent(await urlOf(save(t, "나", true)))).toMatch(/;\/things\/8\?error=(?!.*again=)/);
   });
 
-  it("사람이 고치지 않은 것(돌아갈 주소, 화면이 세어 넣은 순서)만 달라졌으면 묻지 않는다. 사람이 고친 순서는 다른 내용이다", async (ctx) => {
+  it("사람이 고치지 않은 것(돌아갈 주소)만 달라졌으면 묻지 않는다. 순서가 다르면 다른 내용이다", async (ctx) => {
     if (!up) return ctx.skip();
     const save = (t: string, v: Record<string, string>) => {
       const fd = form(t);
@@ -432,15 +465,12 @@ describe("두 번 눌림 방지 표", () => {
         redirect("/things/8?msg=ok");
       });
     };
-    const auto = fresh(), typed = fresh(), A = autoField("align");
-    await urlOf(save(auto, { title: "가", back: "/cards?year=2026", align: "5", [A]: "5" }));
-    expect(decodeURIComponent(await urlOf(save(auto, { title: "가", back: "/cards", align: "6", [A]: "6" })))).toContain("/things/8?msg=이미 저장되었습니다");
-    for (const v of [{ align: "9" }, { align: "" }, { title: "나" }]) expect(await urlOf(save(auto, { title: "가", align: "6", [A]: "6", ...v })), JSON.stringify(v)).toContain("again=1");
-    await urlOf(save(typed, { title: "가", align: "9", [A]: "5" }));
-    expect(await urlOf(save(typed, { title: "가", align: "9", [A]: "10" }))).not.toContain("again=1");
-    expect(await urlOf(save(typed, { title: "가", align: "10", [A]: "10" }))).toContain("again=1");
-    expect([await hits(auto), await hits(typed)]).toEqual([1, 1]);
-    expect(fs.readFileSync(path.resolve(__dirname, "../src/app/(app)/settings/categories/page.tsx"), "utf8")).toMatch(/name=\{autoField\("align"\)\} value=\{nextAlign\}/);
+    const t = fresh();
+    await urlOf(save(t, { title: "가", back: "/cards?year=2026", align: "5" }));
+    // 되채우기가 보낸 순서(5)를 돌려 놓는다(tests/form-keeper-run). 새 화면의 다음 순서를 따로 보내지 않는다(사-02)
+    expect(decodeURIComponent(await urlOf(save(t, { title: "가", back: "/cards", align: "5" })))).toContain("/things/8?msg=이미 저장되었습니다");
+    for (const v of [{ align: "9" }, { align: "" }, { title: "나" }]) expect(await urlOf(save(t, { title: "가", align: "5", ...v })), JSON.stringify(v)).toContain("again=1");
+    expect(await hits(t)).toBe(1);
   });
 
   it("표를 맡기고 트랜잭션 없이 저장하면 시험에서 멈춘다(표가 적히지 않아 두 번 저장을 못 막는 실수)", async (ctx) => {

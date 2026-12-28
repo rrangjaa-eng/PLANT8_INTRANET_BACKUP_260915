@@ -3,6 +3,7 @@
  * 두 칸은 늘 한 사람이 정한 한 쌍이어야 한다: 따로 채우면 아무도 정하지 않은 짝이 저장됐다. 부품을 실제로 움직여 본다(runHooks).
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement, type Ref } from "react";
 
 vi.mock("react", async (real) => ({ ...(await real<typeof import("react")>()), ...(await import("./runHooks")).hooks }));
 vi.mock("@/app/(app)/clients/actions", () => ({ registerClient: async () => ({}) }));
@@ -13,6 +14,7 @@ import { EDITED, FORM_SAVED, groupsOf, keptOf } from "@/components/keepGroup";
 import { EventDates, PoFields } from "@/components/ProjectPairs";
 import { TaxRulesEditor } from "@/components/TaxRulesEditor";
 import { AmountInput } from "@/components/AmountInput";
+import { useKeptAccount } from "@/components/AccountFields";
 import { StartMoney } from "@/components/StartMoney";
 import type { TaxRule } from "@/lib/taxFormula";
 import type { Po } from "@/lib/po";
@@ -162,6 +164,48 @@ describe("화면이 미리 넣은 금액 (삼-03)", () => {
     const b = open(StartMoney, at(200));
     b.refill(k);
     expect(now(b)).toBe("200");
+  });
+});
+
+describe("답을 못 받은 등록의 기본값이 그사이 바뀜 (사-03·12)", () => {
+  const at = (start: number) => ({ name: "price", label: "금액", start });
+  const now = (x: { all: () => { type: unknown; props: Record<string, any> }[] }) => x.all().find((e) => e.type === AmountInput)!.props.value;
+  const sent = (x: { form: HTMLFormElement }) => JSON.parse(JSON.stringify(keptOf(groupsOf(x.form)[0].it, true)));
+  const back = (x: { form: HTMLFormElement }, k: ReturnType<typeof sent>, unknown: boolean) => groupsOf(x.form)[0].g.put(k.orig, k.mine, k.open, unknown);
+  it("보낸 잔액을 두고 새 잔액을 알린다. 「그 값으로」면 새 잔액이다", () => {
+    const k = sent(open(StartMoney, at(1000)));
+    const same = open(StartMoney, at(1000));
+    back(same, k, true);
+    expect(same.clash()).toBeUndefined();
+    same.update(at(700));
+    expect([now(same), same.clash()?.other]).toEqual(["1,000", "700"]);
+    const b = open(StartMoney, at(700));
+    back(b, k, true);
+    expect([now(b), b.clash()?.other]).toEqual(["1,000", "700"]);
+    b.clash()!.onTake();
+    expect([now(b), b.clash()]).toEqual(["700", undefined]);
+  });
+  it("한 번 되채운 뒤 저장된 것이 없다고 확인되면 손대지 않은 금액은 새 잔액, 고친 금액은 그대로다", () => {
+    for (const typed of [false, true]) {
+      const b = open(StartMoney, at(700));
+      back(b, sent(open(StartMoney, at(1000))), true);
+      if (typed) b.all().find((e) => e.type === AmountInput)!.props.onValue("300");
+      const again = sent(b);
+      for (const c of [b, open(StartMoney, at(700))]) {
+        back(c, again, false);
+        expect(now(c), String(typed)).toBe(typed ? "300" : "700");
+      }
+    }
+  });
+  it("업체의 등록 계좌가 바뀌었으면 보낸 계좌를 두고 새 계좌를 알린다", () => {
+    let k!: ReturnType<typeof useKeptAccount>;
+    const Box = (p: { account: string }) => ((k = useKeptAccount({ bank: "신한은행", account: p.account, holder: "가" }, "가업체")), createElement("input", { ref: k.box as Ref<HTMLInputElement> }));
+    const was = sent(open(Box, { account: "110-1" }));
+    const b = open(Box, { account: "999-9" });
+    back(b, was, true);
+    expect([k.val.account, k.clash?.account]).toEqual(["110-1", "999-9"]);
+    back(b, sent(b), false);
+    expect([k.val.account, k.clash]).toEqual(["999-9", null]);
   });
 });
 

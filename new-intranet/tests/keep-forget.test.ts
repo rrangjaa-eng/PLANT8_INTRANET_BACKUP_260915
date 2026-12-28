@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const src = (f: string) => readFileSync(`src/${f}`, "utf8");
 const PAGE = "/projects/1/lines";
-const pack = (o: object = {}) => ({ fmt: 7, at: Date.now(), path: PAGE, who: "10", texts: ["비고: 가"], main: null, others: [], ...o });
+/** 적어 두는 꼴의 지금 판(FormKeeper) */
+const FMT = Number(/const FMT = (\d+);/.exec(src("components/FormKeeper.tsx"))![1]);
+const pack = (o: object = {}) => ({ fmt: FMT, at: Date.now(), path: PAGE, who: "10", texts: ["비고: 가"], main: null, others: [], ...o });
 let box: Record<string, string>;
 let full = false;
 beforeEach(() => {

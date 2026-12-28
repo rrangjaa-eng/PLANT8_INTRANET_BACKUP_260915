@@ -1,7 +1,7 @@
 import { verOf } from "@/lib/ver";
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
-import { autoField, idOf, sp } from "@/lib/form";
+import { idOf, sp } from "@/lib/form";
 import { CATE1_VER, CATE2_VER, categoryUsage, listCate1, listCate2 } from "@/lib/repo/masters";
 import { isFixedCate1, isFixedCate2 } from "@/lib/cateRules";
 import { Flash } from "@/components/Flash";
@@ -99,7 +99,6 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                 <Once />
                 <input type="hidden" name="c1" value={sel.cate_num} />
                 <label>새 소분류 이름<input name="title" required maxLength={45} className="minw260" /></label>
-                <input type="hidden" name={autoField("align")} value={nextAlign} />
                 <label>순서<input name="align" type="number" min={0} max={9999} defaultValue={nextAlign} className="w80" /></label>
                 <button className="btn primary" type="submit">소분류 등록</button>
               </ActionForm>

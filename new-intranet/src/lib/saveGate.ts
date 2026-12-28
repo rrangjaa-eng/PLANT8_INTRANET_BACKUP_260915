@@ -9,7 +9,7 @@
  */
 import { exec, one, nowKst, pool, type Db } from "./db";
 import { logError } from "./log";
-import { holdGate, inOnceSlot, OnceMisuse } from "./once";
+import { gate, holdGate, inOnceSlot, OnceMisuse } from "./once";
 import { newOnceToken } from "./onceToken";
 import { HOLD_EXISTS_SQL } from "./restoreHold";
 
@@ -48,6 +48,10 @@ export async function enterSave(who?: { neo_id: string; neo_name?: string | null
     }
   return leave;
 }
+
+/** 이 저장 말고 진행 중인 저장이 있는가. 오래 새로 적히지 않은 표시(SAVE_MAX_MIN)는 서버가 꺼져 남은 것이라 세지 않는다 */
+export const othersSaving = async (): Promise<boolean> =>
+  !!(await one("SELECT 1 FROM app_save_running WHERE id <> ? AND started_at >= DATE_SUB(?, INTERVAL ? MINUTE) LIMIT 1", [gate()?.id ?? "", nowKst(), SAVE_MAX_MIN]));
 
 /**
  * 이미 시작한 저장이 모두 끝날 때까지 기다린다. limitMs 안에 끝나지 않으면 false.
