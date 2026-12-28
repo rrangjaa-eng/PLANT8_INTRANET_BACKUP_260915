@@ -18,10 +18,12 @@ const WHY = {
   base: "적은 뒤에 업체나 실행가 등이 바뀌었거나 승인요청이 다시 올라왔습니다. 예전 것에 맞춰 적은 내용이라 넣지 않았습니다.",
   option: "고른 것이 그사이 목록에서 빠졌습니다.",
   old: "화면이 새 버전으로 바뀌었거나 적은 지 두 시간이 지나 다시 채우지 않았습니다.",
+  away: "다른 화면에서 적던 것이라 여기에는 넣지 않았습니다. 두 시간 안에 그 화면을 다시 열면 채웁니다.",
 };
 /** 다시 채우지 못한 까닭. 까닭마다 글이 하나다 */
 export type Why = keyof typeof WHY;
-export type Left = { why: Why; text: string };
+/** slot: 어느 폼에 적던 것인가. 그 화면으로 돌아와 채우면 이 글만 지운다(why 가 away 일 때) */
+export type Left = { why: Why; text: string; slot?: string };
 const left = new Map<unknown, readonly Left[]>();
 const hear = new Set<() => void>();
 let list: readonly Left[] = [];
@@ -49,6 +51,12 @@ export function leave(by: unknown, items: readonly Left[]) {
   if (items.length) left.set(by, items);
   else left.delete(by);
   changed();
+}
+/** 그 폼의 글이 아직 떠 있는가. 닫았으면 옮겨 적었거나 필요 없는 것이다 */
+export const hasLeft = (slot: string) => list.some((x) => x.slot === slot);
+/** 그 폼의 글을 지운다 */
+export function dropLeft(slot: string) {
+  for (const [by, items] of [...left]) leave(by, items.filter((x) => x.slot !== slot));
 }
 export function clearLeft() {
   if (!left.size) return;

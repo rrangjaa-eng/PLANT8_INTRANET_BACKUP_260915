@@ -133,9 +133,14 @@ describe("함께 정하는 칸", () => {
 describe("못 채운 글(leftOver)", () => {
   const lo = src("src/components/leftOver.tsx"), fk = src("src/components/FormKeeper.tsx");
   it("글마다 까닭을 준다: 까닭 없이 글만 남기는 길이 없다", () => {
-    for (const why of ["gone", "form", "locked", "base", "option", "old"]) expect(lo, why).toMatch(new RegExp(`\\b${why}: "`));
+    for (const why of ["gone", "form", "locked", "base", "option", "old", "away"]) expect(lo, why).toMatch(new RegExp(`\\b${why}: "`));
     for (const f of files.filter((x) => x !== "src/components/leftOver.tsx"))
       for (const m of tsx.get(f)!.matchAll(/\bleave\(([^;]*)\);/g)) expect(m[1], f).toMatch(/because\(|left|leaveOf/);
+  });
+  it("다른 화면으로 옮겼을 뿐이면 지워졌거나 잠겼다고 하지 않는다. 그 화면으로 돌아오면 다시 채우고 안내를 지운다", () => {
+    expect(fk).toMatch(/leaveOf\(r, hasErr \? "form" : "away"\)/); // 오류로 돌아온 것만 지워졌거나 볼 수 없게 된 것이다
+    expect(fk).toMatch(/leaveOf\(recOf\(h\), hasErr \? "form" : "away"\)/);
+    expect(fk).toMatch(/const came = takeAway\(who\);/);
   });
   it("자리는 되채우기마다 따로다: 같은 폼의 다음 되채우기나 화면 이동이 앞 글을 지우지 않는다(5차 검토 24)", () => {
     expect(fk).not.toMatch(/leave\(rec,/);

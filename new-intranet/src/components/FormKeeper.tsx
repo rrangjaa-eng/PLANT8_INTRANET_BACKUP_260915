@@ -9,13 +9,14 @@ import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { goneText } from "./GoneOption";
 import { giveOnce } from "./OnceField";
-import { because, forgetLeft, leave, LeftOver, ownLeft, type Left, type Why } from "./leftOver";
+import { because, dropLeft, forgetLeft, hasLeft, leave, LeftOver, ownLeft, type Left, type Why } from "./leftOver";
 import { forgetValues } from "./sendOnce";
 import { readTab, whoNow, writeTab } from "./tabStore";
 import { clashNoteName, clashText, mergeMine, savedNow, takeName } from "@/lib/mergeMine";
 import { showDate } from "@/lib/dates";
 import { sameField } from "@/lib/sameSaved";
 import { isStaleVersion, STALE_MSG } from "@/lib/staleVersion";
+import { withoutFlash } from "@/lib/flashParams";
 import { baseAfter, findForm, identOf, oldTexts, ordOf, type FormMark } from "@/lib/keepForm";
 
 /**
@@ -50,6 +51,7 @@ const FMT = 6;
 /** 폼 하나에 적던 것 */
 type Rec = {
   path: string; fields: Field[];
+  /** 적던 화면의 주소 조건과 이름. 채우는 데는 쓰지 않고, 다른 화면으로 옮긴 것인지 가리고 어디서 적던 것인지 말할 때 쓴다 */ query?: string; title?: string;
   /** 어느 폼이었나 (lib/keepForm) */ mark: FormMark & { ord: number };
   /** 부품이 덩어리째 맡긴 값 (keepGroup) */ groups: KeptGroup[];
   /** 적던 사람(로그인한 직원 번호). 로그인 화면처럼 모르는 화면에서는 없음 */ who?: string;
@@ -72,6 +74,8 @@ type Pack = {
 
 const KEY = "p8keep";
 const KEY_LOGIN = "p8keep-login";
+/** 다른 화면으로 옮겨 두고 온 것(Pack.others). 그 화면으로 돌아오면 채운다 */
+const KEY_AWAY = "p8keep-away";
 const MAX_AGE = 2 * 60 * 60 * 1000;
 
 const load = (k: string) => readTab(k) as Pack | null;
@@ -190,7 +194,7 @@ function snapshot(form: HTMLFormElement): Rec {
   const { ident, names } = marks[at];
   const once = onceInput(form)?.value || undefined;
   const who = whoNow() || undefined;
-  return { path: location.pathname, mark: { ident, names, ord: ordOf(marks, at) }, fields, groups, pass, once, who };
+  return { path: location.pathname, query: withoutFlash(location.search.slice(1)), title: document.title.split(" · ")[0], mark: { ident, names, ord: ordOf(marks, at) }, fields, groups, pass, once, who };
 }
 
 const onceInput = (form: HTMLFormElement) => {
@@ -450,8 +454,32 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
 const passText = (label: string) => `${label}: 비밀번호는 보관하지 않습니다`;
 /** 적던 것 전부(고친 것만)를 글로 */
 const textsOf = (rec: Rec) => [...rec.fields.flatMap((f) => f[5] ?? []), ...rec.pass.map(([, l]) => passText(l)), ...rec.groups.map((g) => g.text)].filter(Boolean);
-/** 적던 폼을 두고 다른 화면으로 돌아왔다: 적던 것을 모두 글로 남긴다. 한 폼을 두 길(held·보관한 것)이 함께 부르므로 폼마다 자리가 하나다. 식별 칸이 없는 폼이 여럿일 수 있어 칸 이름까지 넣어 가린다(5차 검토 63) */
-const leaveOf = (rec: Rec) => leave(`form:${rec.mark.ident}|${rec.mark.names.join()}#${rec.mark.ord}`, because("form", textsOf(rec)));
+/** 한 폼을 두 길(held·보관한 것)이 함께 부르므로 폼마다 자리가 하나다. 식별 칸이 없는 폼이 여럿일 수 있어 칸 이름까지 넣어 가린다(5차 검토 63) */
+const slotOf = (rec: Rec) => `form:${rec.path}|${rec.mark.ident}|${rec.mark.names.join()}#${rec.mark.ord}`;
+/**
+ * 적던 폼을 두고 다른 화면에 왔다: 적던 것을 모두 글로 남긴다.
+ * form: 저장이 거절되며 다른 화면으로 돌아왔다(그 자료가 지워졌거나 볼 수 없게 됐다). away: 옮겨 왔을 뿐이다. 어디서 적던 것인지 말하고, 돌아가면 채우게 둔다(takeAway).
+ * 예전엔 옮겨 왔을 뿐인데도 지워졌거나 잠겼다고 했다.
+ */
+function leaveOf(rec: Rec, why: "form" | "away") {
+  const slot = slotOf(rec), texts = textsOf(rec);
+  if (why === "form" || !texts.length) return leave(slot, because("form", texts));
+  leave(slot, because("away", texts.map((t) => (rec.title ? `[${rec.title}] ${t}` : t))).map((x) => ({ ...x, slot })));
+  const p = load(KEY_AWAY);
+  const before = p && !stale(p) && p.who === rec.who ? p.others.filter((r) => slotOf(r) !== slot) : [];
+  store(KEY_AWAY, { fmt: FMT, at: Date.now(), path: rec.path, who: rec.who, texts: [], main: null, others: [...before, rec] });
+}
+/** 두고 왔던 폼이 있는 화면으로 돌아왔다: 채울 것을 꺼내고 그 안내를 지운다. 안내를 닫았거나 다른 사람이 적던 것, 오래된 것은 버린다 */
+function takeAway(who: string): Rec[] {
+  const p = load(KEY_AWAY);
+  if (!p) return [];
+  const all = stale(p) || p.who !== who ? [] : p.others.filter((r) => hasLeft(slotOf(r)));
+  const here = all.filter((r) => r.path === location.pathname && formOf(r));
+  const rest = all.filter((r) => !here.includes(r));
+  store(KEY_AWAY, rest.length ? { ...p, others: rest } : null);
+  here.forEach((r) => dropLeft(slotOf(r)));
+  return here;
+}
 
 type Marked = Pick<HTMLElement, "dataset">;
 /**
@@ -655,6 +683,7 @@ export function forgetKept() {
   sentRec = null;
   store(KEY, null);
   store(KEY_LOGIN, null);
+  store(KEY_AWAY, null);
   forgetValues();
   forgetLeft();
 }
@@ -802,7 +831,7 @@ export function FormKeeper() {
         if (others.length && !load(KEY)) store(KEY, { fmt: FMT, at: Date.now(), path: others[0].path, who: others[0].who, texts: others.flatMap(textsOf), main: null, others });
       } else if (from !== "/login" && (hasErr || (how === "saved" && sent && sent.dataset.nokeep === undefined))) {
         // 그 자료가 지워졌거나 볼 수 없게 되어 다른 화면으로 돌아왔다. 또는 함께 적던 다른 폼을 두고 저장한 폼만 끝났다
-        held.forEach((h) => h.rec.path === from && leaveOf(recOf(h)));
+        held.forEach((h) => h.rec.path === from && leaveOf(recOf(h), hasErr ? "form" : "away"));
       }
       held.clear();
     }
@@ -831,13 +860,23 @@ export function FormKeeper() {
       if (stale(p)) leave("old", because("old", oldTexts(p, who)));
       else {
         const recs = [p.main, ...(back ? p.others : [])].filter((r) => r !== null);
-        if (pathname !== p.path) recs.forEach((r) => leaveOf(r)); // 그 자료가 지워져 다른 화면으로 돌아왔다
-        else {
-          restoring = true;
-          markBase();
-          recs.forEach((r) => restore(r));
+        // 업체·리저브처럼 고치는 대상을 주소 조건(edit=번호)으로 여는 화면은 경로가 같아도 다른 건일 수 있다
+        const movedFrom = (r: Rec) => pathname !== r.path || (!hasErr && r.query !== undefined && r.query !== withoutFlash(query) && !formOf(r));
+        for (const r of recs) {
+          if (movedFrom(r)) leaveOf(r, hasErr ? "form" : "away");
+          else {
+            restoring = true;
+            markBase();
+            restore(r);
+          }
         }
       }
+    }
+    const came = takeAway(who);
+    if (came.length) {
+      restoring = true;
+      markBase();
+      came.forEach((r) => restore(r));
     }
     // 저장이 끝났거나 다른 화면이면 지금 값을 새 기준값으로 적는다. 안내만 주소에서 뗀 것이면 두고, 새로 생긴 칸만 적는다(lib/keepForm)
     if (!restoring) markBase(how !== "keep");

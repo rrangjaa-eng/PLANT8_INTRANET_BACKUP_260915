@@ -30,7 +30,7 @@ describe("적어 둔 것을 버린다", () => {
     const { forgetKept } = await import("@/components/FormKeeper");
     const { sendToken, sentValues } = await import("@/components/sendOnce");
     const t = sendToken("copy:1", { name: "적던 이름" });
-    Object.assign(box, { p8keep: JSON.stringify(pack()), "p8keep-login": JSON.stringify(pack({ path: "/login" })), p8left: JSON.stringify({ who: "10", pop: false, list: [{ why: "gone", text: "비고: 가" }] }) });
+    Object.assign(box, { p8keep: JSON.stringify(pack()), "p8keep-away": JSON.stringify(pack({ path: "/projects/2/edit" })), "p8keep-login": JSON.stringify(pack({ path: "/login" })), p8left: JSON.stringify({ who: "10", pop: false, list: [{ why: "gone", text: "비고: 가" }] }) });
     forgetKept();
     expect(Object.keys(box)).toEqual(["p8once"]);
     expect(box.p8once).not.toContain("적던 이름");
@@ -56,6 +56,24 @@ describe("적어 둔 것을 버린다", () => {
     expect(rest.indexOf("store(KEY, null);")).toBeLessThan(rest.indexOf("p.who !== who")); // 화면 주소와 상관없이 먼저 지운다
     expect(rest).toMatch(/if \(p && !\(who && p\.who !== who\) &&/);
     expect(src("app/(app)/layout.tsx")).toMatch(/data-who=\{me\.neo_no\}/);
+  });
+});
+
+describe("다른 화면에서 적던 것이라는 안내", () => {
+  const note = (slot: string, text: string) => ({ why: "away" as const, text, slot });
+  it("그 화면에서 다시 채우면 그 폼의 글만 지운다. 새로 읽은 화면에서도 어느 폼의 글인지 안다", async () => {
+    let lo = await import("@/components/leftOver");
+    lo.ownLeft("10");
+    lo.leave("a", [note("a", "장소: 가")]);
+    lo.leave("b", [note("b", "비고: 나")]);
+    vi.resetModules();
+    lo = await import("@/components/leftOver");
+    lo.ownLeft("10");
+    expect([lo.hasLeft("a"), lo.hasLeft("b"), lo.hasLeft("c")]).toEqual([true, true, false]);
+    lo.dropLeft("a");
+    expect(lo.leftNow().map((x) => x.text)).toEqual(["비고: 나"]);
+    lo.clearLeft(); // 닫았다: 돌아가도 다시 채우지 않는다
+    expect(lo.hasLeft("b")).toBe(false);
   });
 });
 

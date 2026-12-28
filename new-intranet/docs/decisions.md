@@ -732,3 +732,4 @@
 | 2026-12-29 | 검토 반영 | 답이 끊긴 줄 저장은 바로 그 줄의 답을 받거나 그 화면을 떠날 때까지 「저장됐는지 모르는 것」이다. 예전엔 다른 줄이 저장되면 함께 풀려, 새로고침하면 끊긴 줄에 적던 것이 사라졌다 | src/components/FormKeeper.tsx, src/components/RowToasts.tsx, src/components/useAsk.ts, tests/keep-forget.test.ts |
 | 2026-12-29 | 검토 반영 | 누른 단추가 사라지거나 꺼지면 초점을 옮긴다: 보통 칸의 「그 값으로」는 그 칸, 세금 구분 ▲▼ 는 옮긴 줄의 같은 단추(맨 끝이면 반대쪽), 세금 구분 「그 값으로」는 첫 칸 | src/components/FormKeeper.tsx, src/components/TaxRulesEditor.tsx, tests/label-focus.test.ts, tests/pair-refill.test.ts |
 | 2026-12-29 | 검토 반영 | 로그인 칸에 적은 것은 적던 내용으로 담지 않는다. 로그인에 실패했을 때 아이디를 되채우는 것은 그대로다 | src/components/FormKeeper.tsx, tests/keep-forget.test.ts |
+| 2026-12-29 | 검토 반영 | 다른 화면으로 옮겨 와 채우지 못한 것은 「지워졌거나 잠겼다」가 아니라 「다른 화면에서 적던 것」이라고 알리고 화면 이름을 붙인다. 두 시간 안에 그 화면으로 돌아오면 다시 채우고 안내를 지운다. 안내를 닫았으면 채우지 않는다 | src/components/FormKeeper.tsx, src/components/leftOver.tsx, tests/form-rules.test.ts, tests/keep-forget.test.ts |
