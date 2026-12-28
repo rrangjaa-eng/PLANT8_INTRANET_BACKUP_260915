@@ -10,7 +10,7 @@ import { isMgmt } from "@/lib/roles";
 import { getCardUse } from "@/lib/repo/cards";
 import { deleteLine, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput, type LockedLine } from "@/lib/repo/lines";
 import { linePayments, paymentForLine } from "@/lib/repo/payments";
-import { CompanyMoved, fixLineCompany, lockLineForEdit, lockLinesForEdit } from "@/lib/repo/lineLock";
+import { fixLineCompany, lockLineForEdit, lockLinesForEdit } from "@/lib/repo/lineLock";
 import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/projects";
 import { CATE1_ETC, CATE2_NONE, isFreeCate2 } from "@/lib/cateRules";
 import { cateChoiceNote, findCate2ByName } from "@/lib/repo/masters";
@@ -117,7 +117,6 @@ async function boundNote(proNum: number, nums: number[]): Promise<string> {
   if (!hit.size) return "";
   return ` 이 항목이 묶인 페이먼트(P.NO ${[...hit].join(", ")})를 열면 금액 칸이 새 실행가로 다시 채워집니다. 확인하고 저장(승인요청)해야 요청 금액이 바뀝니다.`;
 }
-
 
 /** 새 줄 하나에 적은 값 (페이먼트 표 안의 새 줄). 소분류는 한 칸: 그 대분류의 소분류 이름과 같으면 그 소분류, 아니면 직접 적은 이름 */
 type RawNew = { cate1: unknown; cate1_text: unknown; cate2_text: unknown; price: unknown; qty: unknown; days: unknown; execute: unknown; company: unknown; remark: unknown; adjust: unknown };
@@ -374,14 +373,11 @@ export async function saveCompany(input: { pro_num: number; num: number; was: st
     const company = checkLen(String(input?.company ?? "").trim(), 45, "업체명");
     if (!company) throw new FormError("업체명을 적어 주세요.");
     if (company === (line.quo_company ?? "").trim()) return { ok: true, msg: "바뀐 내용이 없습니다." };
+    const was = String(input?.was ?? ""), now = line.quo_company ?? "";
+    if (was.trim() !== now.trim()) return { ok: false, msg: "그사이 다른 사람이 업체명을 고쳤습니다. 칸 아래 값을 확인하고 「저장」을 한 번 더 누르면 내 내용으로 저장됩니다.", now };
     await holdOnce(input?.once);
-    try {
-      const after = await fixLineCompany(me, p.pro_num, line.num, String(input?.was ?? ""), company);
-      await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line, after, note: "승인이 끝난 프로젝트의 업체명만 고침" });
-    } catch (e) {
-      if (e instanceof CompanyMoved) return { ok: false, msg: "그사이 다른 사람이 업체명을 고쳤습니다. 칸 아래 값을 확인하고 「저장」을 한 번 더 누르면 내 내용으로 저장됩니다.", now: e.now };
-      throw e;
-    }
+    const after = await fixLineCompany(me, p.pro_num, line.num, was, company);
+    await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line, after, note: "승인이 끝난 프로젝트의 업체명만 고침" });
     return { ok: true, msg: "업체명을 저장했습니다." };
   });
 }

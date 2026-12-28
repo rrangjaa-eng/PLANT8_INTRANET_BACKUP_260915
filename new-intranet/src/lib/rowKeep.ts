@@ -184,7 +184,7 @@ export function watchRow(get: () => Row | null): () => void {
   watched.add(get);
   return () => {
     watched.delete(get);
-    const row = atTable ? get() : null;
+    const row = atTable || refreshing ? get() : null;
     if (!row) return;
     const was = tableNo, path = tablePath, waiting = live !== null, broken = refreshing && !live;
     queueMicrotask(() => {
@@ -385,6 +385,7 @@ function settle(rec: Rec, s: Sent, how: Outcome) {
 /** 표가 있는 화면이 (다시) 열렸다. flash: 함께 온 안내. 이 창에서 방금 보낸 것이면 그 안내가 결과다. 오류 안내면 정말 저장되지 않았는지 askPending 이 묻는다(답만 끊긴 것일 수 있다) */
 export function arrive(flash: "msg" | "error" | null) {
   atTable = true;
+  refreshing = false;
   tablePath = location.pathname;
   setLock(null);
   const rec = here();
@@ -411,10 +412,14 @@ export async function sentFailed(notRun: boolean): Promise<boolean> {
   const rec = failed?.path === location.pathname ? here() : undefined;
   const s = rec?.sent.find((x) => x.id === failed!.id);
   if (!rec || !s) return false;
-  if (!notRun) return (await askPending()).ids.has(s.id);
-  settle(rec, s, "not");
-  took();
-  return false;
+  const how = notRun ? "not" : await outcomeOf(s);
+  // 묻는 사이 로그아웃했거나 앞서 부른 것이 이미 정했으면 다시 정하지 않는다
+  const cur = load()[failed!.path];
+  if (how && cur?.sent.includes(s)) {
+    settle(cur, s, how);
+    took();
+  }
+  return how === "saved";
 }
 
 /** 서버에 묻는다. 답을 못 받으면 null */

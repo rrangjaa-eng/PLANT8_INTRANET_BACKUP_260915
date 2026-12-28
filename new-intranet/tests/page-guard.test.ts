@@ -51,7 +51,7 @@ const PAGES: Record<string, Level> = {
 const ROUTES: Record<string, Level> = {
   "settings/sync/after-cutover/csv GET": "AdminTeam",
   "save-block GET": "User(401)",
-  "submit-check GET": "User(401)",
+  "submit-check POST": "User(401)",
 };
 
 const ACTIONS: Record<string, Level> = {
@@ -84,7 +84,7 @@ const ACTIONS: Record<string, Level> = {
   "projects/lineActions addLineRow": "User",
   "projects/lineActions saveLinesBulk": "User",
   "projects/lineActions saveLineRow": "User",
-  "projects/lineActions fixCompany": "User",
+  "projects/lineActions saveCompany": "User",
   "projects/lineActions removeLine": "User",
   "reserve/actions saveBill": "AdminTeam",
   "reserve/actions editBill": "AdminTeam",

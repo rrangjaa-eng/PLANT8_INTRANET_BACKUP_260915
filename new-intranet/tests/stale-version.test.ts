@@ -37,10 +37,12 @@ describe("옛 화면 저장 알아보기", () => {
     expect(STALE_MSG).toBe("새 버전이 나왔습니다. 새로고침 뒤 다시 저장해 주세요.");
     const src = (f: string) => fs.readFileSync(path.join(process.cwd(), f), "utf8");
     for (const f of ["src/app/error.tsx", "src/app/global-error.tsx"]) expect(src(f)).toMatch(/isStaleVersion\(error\)/);
-    for (const f of ["src/components/LineCells.tsx", "src/components/NewLineRows.tsx"]) {
-      expect(src(f)).toMatch(/isStaleVersion\(e\) \? STALE_MSG/);
-      expect(src(f)).toMatch(/if \(isStaleVersion\(e\)\) markStaleRows\(\)/); // 적던 내용을 새로고침 너머로 넘긴다(tests/row-keep.test.ts)
-    }
+    const cells = src("src/components/LineCells.tsx");
+    expect(cells).toMatch(/if \(isStaleVersion\(e\)\) markStaleRows\(\)/); // 적던 내용을 새로고침 너머로 넘긴다(tests/row-keep.test.ts)
+    // 돌지 않은 것이 확실할 때만 「다시 저장」을 안내하고, 나머지는 저장됐는지 서버에 묻는다. 수정·등록·업체명 저장이 이 길 하나를 쓴다
+    expect(cells).toMatch(/isNotRun\(e\) \? \{ ok: false, msg: STALE_MSG \} : undefined/);
+    expect(cells.match(/await sendOne\(/g)).toHaveLength(2);
+    expect(src("src/components/NewLineRows.tsx").match(/await sendOne\(/g)).toHaveLength(1);
     // 오류 화면은 적던 내용 다시 채우기 표시를 그대로 남긴다(FormKeeper)
     expect(src("src/app/error.tsx")).toContain("useEffect(markRetry, [])");
   });

@@ -47,19 +47,11 @@ export async function lockLinesForEdit(lines: LineRow[], c: Db): Promise<Map<num
   return held;
 }
 
-/** 그사이 다른 사람이 업체명을 고쳤다. now: 지금 저장된 업체명 */
-export class CompanyMoved extends Error {
-  constructor(public now: string) {
-    super("그사이 다른 사람이 업체명을 고침");
-  }
-}
-
 /**
  * 승인이 끝난 프로젝트의 줄에서 경영관리가 업체명만 고친다. 프로젝트·줄을 잠근 한 트랜잭션에서
  * 승인 상태·줄 상태·페이먼트 여부·화면에서 본 업체명(was)을 다시 보고 고친다.
- * 고친 뒤의 줄을 돌려준다. 그사이 다른 사람이 업체명을 고쳤으면 CompanyMoved(던져야 한 번용 표도 함께 되돌아간다), 고칠 수 없는 줄이면 FormError.
+ * 고친 뒤의 줄을 돌려준다. 그사이 다른 사람이 업체명을 고쳤거나 고칠 수 없는 줄이면 FormError(던져야 한 번용 표도 함께 되돌아간다).
  */
-
 export async function fixLineCompany(me: Member, proNum: number, num: number, was: string, company: string): Promise<Line> {
   return tx(async (c) => {
     const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
@@ -68,7 +60,7 @@ export async function fixLineCompany(me: Member, proNum: number, num: number, wa
     if (!projectLocked(p)) throw new FormError("그사이 승인이 풀린 프로젝트입니다. 항목 「수정」으로 고쳐 주세요.");
     if (!canFixCompany(me, line, p) || (await paymentForLine(proNum, num, c)))
       throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 페이먼트를 올리지 않은 항목에서만 관리팀·대표가 고칠 수 있습니다.");
-    if ((line.quo_company ?? "").trim() !== was.trim()) throw new CompanyMoved(line.quo_company ?? "");
+    if ((line.quo_company ?? "").trim() !== was.trim()) throw new FormError("방금 다른 사람이 업체명을 고쳐 저장하지 않았습니다. 「저장」을 다시 누르면 그 업체명을 보여 드립니다.");
     await exec("UPDATE QUOTATION_LINE SET quo_company = ?, writeID = ? WHERE num = ?", [company, me.neo_id, num], c);
     return (await getLine(num, c))!;
   });

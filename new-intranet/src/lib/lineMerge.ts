@@ -1,6 +1,6 @@
 /**
  * 페이먼트 표 줄(components/LineCells)의 칸 묶음과 다시 저장 충돌 때 합치기 (결정 2026-12-28 동시-12, lib/mergeMine 과 같은 규칙).
- * 화면 부품과 떼어 두어 시험(tests/merge-mine.test.ts)이 바로 부른다.
+ * 화면 부품과 떼어 두어 시험(tests/line-merge.test.ts)이 바로 부른다.
  */
 import { fmtAmount, typedAmount } from "@/lib/money";
 import { adjustPicked, countInput } from "@/lib/rules";
