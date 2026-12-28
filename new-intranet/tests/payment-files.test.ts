@@ -296,6 +296,12 @@ describe("페이먼트에 붙이고 빼기", () => {
     }
   });
 
+  it("한 페이먼트에 담을 수 없이 많은 항목 묶음에는 저장할 수 없으므로 첨부도 받지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const t = { pro, lines: await addLines(256 / 2) };
+    await expect(addFile(me, t, { name: "a.pdf", kind: "기타", data: PDF })).rejects.toThrow("너무 많습니다");
+  });
+
   it("저장 전 파일도 여러 기기에서 함께 올려 한도를 넘지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const t = { pro, lines: await addLines(2) };

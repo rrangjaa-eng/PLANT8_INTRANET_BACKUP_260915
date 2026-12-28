@@ -18,6 +18,7 @@ import { audit, SYSTEM } from "../audit";
 import { logError } from "../log";
 import { kstYear } from "../dates";
 import { storedAmount, won } from "../money";
+import { QUO_NUM_LEN } from "../schema";
 import { getSettings } from "../settings";
 import { savesBlocked } from "../cutover";
 import { taxNameOf } from "../taxFormula";
@@ -111,6 +112,7 @@ export async function projectFiles(me: Member, project: Project): Promise<{ pay:
 async function linesOpen(t: { pro: number; lines: number[] }, found: (LineState & { num: number; quo_company: string | null })[], db?: Db) {
   if (found.length !== t.lines.length) throw new FormError(NO_LINES);
   if (await anyPaymentFor(t.pro, t.lines, db)) throw new FormError("그사이 이 항목의 페이먼트가 만들어졌습니다. 그 페이먼트를 열어 첨부해 주세요.");
+  if (t.lines.join(",").length > QUO_NUM_LEN) throw new FormError(`한 페이먼트에 묶은 항목이 너무 많습니다(${t.lines.length}건). 항목을 나눠 다시 골라 주세요.`);
   const shut = found.find((l) => !isOpenLine(l));
   if (shut) throw new FormError(`그사이 고른 항목이 페이먼트로 올릴 수 없는 상태(${lineStatusOf(shut)})로 바뀌어 첨부하지 않았습니다. 실행가·페이먼트 등록 화면에서 확인해 주세요.`);
   const why = groupPickProblem(found.map((l) => l.quo_company));

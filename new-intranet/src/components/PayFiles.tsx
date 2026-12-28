@@ -13,6 +13,7 @@ import { FILE_ACCEPT, FILE_KEEP_YEARS, FILE_KINDS, filesSeen, MAX_FILE_MB, maxFi
 import { filesHold, holdLabel } from "@/lib/filesHold";
 import { josa } from "@/lib/josa";
 import { holdLeave } from "@/lib/unsaved";
+import { uuid } from "@/lib/uuid";
 import { FileViewer } from "./FileViewer";
 
 const STALE = "증빙이 바뀌었습니다. 승인하려면 화면을 새로 불러와 내용을 확인해 주세요.";
@@ -206,7 +207,7 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
     setErr(roomMsg(!!pay, canEdit, room, all.length));
     const put = all.slice(0, Math.max(0, room)).map((file, i) => ({ file, name: how === "paste" && /^image\.\w+$/.test(file.name) ? pasted(i) : file.name }));
     if (!put.length || (how !== "pick" && !canEdit && !window.confirm(askAdd(put.map((f) => f.name))))) return;
-    setJobs((x) => [...x, ...put.map((f) => ({ ...f, key: ++seq.current, token: crypto.randomUUID(), lateOk: !canEdit }))]);
+    setJobs((x) => [...x, ...put.map((f) => ({ ...f, key: ++seq.current, token: uuid(), lateOk: !canEdit }))]);
   };
   const addRef = useRef(add);
   addRef.current = add;

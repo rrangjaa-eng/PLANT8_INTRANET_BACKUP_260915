@@ -1,4 +1,6 @@
 /** 증빙 칸의 브라우저 쪽 규칙: 답을 못 받은 것 가르기·읽지 못하는 파일·한도 안내·떠날까요 물음 */
+import { webcrypto } from "node:crypto";
+import { uuid } from "@/lib/uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { askAdd, bigMsg, callFiles, cancelFile, CANCELLED, failedJob, fullMsg, roomMsg, sendFile, UNREADABLE } from "@/lib/fileClient";
 import { BAD_TYPE, FILE_NAME_HEADER, FILE_TOKEN, HEIC_TYPE, MAX_FILE_BYTES, TOO_BIG } from "@/lib/fileKinds";
@@ -56,6 +58,15 @@ describe("callFiles: 됐는지 모르는 것과 안 된 것", () => {
     const p = callFiles("/files", undefined, 1000);
     await vi.advanceTimersByTimeAsync(1000);
     expect(await p).toMatchObject({ unknown: true, msg: expect.stringContaining("너무 늦어") });
+  });
+});
+
+describe("올리기 번호", () => {
+  it("randomUUID 가 없는 오래된 휴대폰에서도 서버가 받는 꼴이고 겹치지 않는다", () => {
+    vi.stubGlobal("crypto", { getRandomValues: (b: Uint8Array) => webcrypto.getRandomValues(b) });
+    const all = Array.from({ length: 200 }, uuid);
+    for (const x of all) expect(x).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(new Set(all).size).toBe(200);
   });
 });
 

@@ -1,4 +1,5 @@
 "use client";
+import { uuid } from "@/lib/uuid";
 import { useContext, useEffect, useRef, useState, useTransition } from "react";
 import { fmtAmount } from "@/lib/money";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -13,7 +14,6 @@ import { rowLabel, rowName } from "@/lib/form";
 const KEEP = "p8newrows";
 const ADD = "p8:addrow";
 const FULL = `새 항목은 한 번에 ${MAX}개까지 추가할 수 있습니다. 「일괄 저장」으로 등록한 뒤 다시 추가해 주세요.`;
-const uuid = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 /** 「줄 추가」 단추: 페이먼트 표 맨 아래에 빈 줄을 하나 더한다 (표 밖 어디에 두어도 된다) */
 export function AddRowButton({ children = "항목 추가" }: { children?: React.ReactNode }) {
