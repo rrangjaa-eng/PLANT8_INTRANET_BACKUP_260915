@@ -16,8 +16,8 @@ it("전환 상태를 적는 문장은 한 곳에만 있고, 읽은 상태를 조
     .flatMap((f) => (fs.readFileSync(f, "utf8").match(WRITE) ?? []).map((s) => `${f}: ${s.replace(/\s+/g, " ").trim()}`))
     .sort();
   expect(found).toEqual([
-    // 한 달 정리를 마친 때를 되살린 자료에 다시 적는다: 끝난 전환이고 비어 있을 때만
-    "deploy/common.sh: UPDATE app_cutover SET closed_at = '$1' WHERE id = 1 AND status = 'done' AND closed_at IS NULL",
+    // 한 달 정리를 마친 때를 되살린 자료에 다시 적는다: 정리한 그 전환(끝난 때가 같음)이고 비어 있을 때만
+    "deploy/common.sh: UPDATE app_cutover SET closed_at = '$2' WHERE id = 1 AND status = 'done' AND finished_at = '$1' AND closed_at IS NULL",
     // 처음 한 번 도는 옮기기
     expect.stringMatching(/^sql\/018_cutover_from_broken\.sql: UPDATE app_cutover SET from_broken = 1/),
     // 줄이 없을 때만 만든다
