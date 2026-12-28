@@ -67,7 +67,7 @@ describe("배포·비밀 바꾸기·되살리기가 겹치지 않게(운영 잠�
         bad.push(`${f}:${i + 1}`);
       });
     expect(bad).toEqual([]);
-    expect(workflow).toMatch(/common\.sh\n\s+shift_traffic\n/);
+    expect(workflow).toMatch(/common\.sh\n\s+if deploy_called_off; then exit 0; fi\n\s+shift_traffic\n/);
     expect(workflow).not.toMatch(/--to-latest/);
   });
   it("관리팀 계정 복구는 잠금을 쥐고, 가장 새 판이 아니라 운영 웹이 쓰는 판의 DB 비밀번호를 읽는다. 처음 설치 말고는 어디서도 가장 새 판을 읽지 않는다", () => {

@@ -449,10 +449,10 @@ latest_commit() {
   rev_commit "$rev"
 }
 
-# 이 커밋을 운영에 올리지 않아도 되는 까닭(한 줄). 올려야 하면 빈 값. 관문(배포 시각 확인)과 배포 작업이 차례를 얻은 바로 뒤, 두 번 부른다:
+# 이 커밋을 운영에 올리지 않아도 되는 까닭(한 줄). 올려야 하면 빈 값. 관문(배포 시각 확인), 배포 작업이 차례를 얻은 바로 뒤, 새 버전을 다 만든 뒤(deploy_called_off)에 부른다:
 # 배포는 한 번에 하나씩 돌지만 먼저 시작한 쪽이 먼저 끝난다는 보장이 없어, 기다리는 사이 더 새 커밋이 올라갔을 수 있다.
 # 운영 버전이나 main 을 끝내 읽지 못하면 실패한다(배포를 멈춤): 모르는 채 올리면 더 새 버전을 옛 코드로 덮을 수 있다
-#   deploy_skip <이벤트> <올리려는 커밋>   (저장소 커밋 기록이 있는 폴더에서)
+#   deploy_skip <이벤트> <올리려는 커밋> [again]   (저장소 커밋 기록이 있는 폴더에서)   again = 이 배포가 새 버전을 이미 올려 둔 뒤 다시 봄
 deploy_skip() {
   local ev="$1" sha="$2" run new main at root c paths=(new-intranet .github/workflows/deploy-intranet.yml)
   root="$(git -C "$_COMMON_DIR" rev-parse --show-toplevel)"
@@ -489,12 +489,23 @@ deploy_skip() {
   if [ -n "$at" ] && [ "$(git -C "$root" log -1 --first-parent --format=%ct "$sha" -- "${paths[@]}")" -le "$at" ]; then
     printf '이전 버전으로 되돌리기(%s) 전에 합쳐진 코드라 저절로 올리지 않습니다. 고친 코드를 합치면 자동으로 올라가고, 그대로 올리려면 Run workflow.' "$(TZ=Asia/Seoul date -d "@$at" '+%m월 %d일 %H:%M')"; return
   fi
-  [ "$ev" = schedule ] || return 0
+  [ "$ev" = schedule ] && [ "${3:-}" != again ] || return 0
   # 이미 올려 본 코드인데 접속을 받지 않는다 = 시험 접속에서 멈췄거나 배포가 도중에 끊겼다. 정해진 배포가 문제 있는 버전을 날마다 저절로 다시 올리지 않는다
   new="$(tryread latest_commit)" || { echo "가장 새로 만든 버전을 확인하지 못해 배포하지 않습니다(운영은 그대로). 잠시 뒤 Run workflow 로 다시 돌리세요." >&2; return 1; }
   if _known "$new" && [ "$new" != "$run" ] && _same "$new" "$sha"; then
     printf '이미 올려 본 버전(%s)인데 직원 접속을 받고 있지 않습니다(시험 접속 실패 또는 배포가 도중에 멈춤). 저절로 다시 올리지 않습니다. 앞선 실행의 기록을 본 뒤 다시 올리려면 Run workflow.' "${new:0:7}"
   fi
+}
+
+# 자동 배포가 가져오기 작업이나 직원 접속을 바꾸기 바로 앞에 부른다: 빌드하고 시험하는 몇 분 사이 main 에서 이 커밋이 취소됐으면 0(바꾸지 않고 알림), 그대로면 1.
+# 취소한 커밋은 운영과 같은 코드라 배포를 건너뛰므로, 여기서 넘기면 취소한 코드가 운영에 남는다. 읽지 못하면 멈춘다(운영은 기존 버전 그대로)
+deploy_called_off() {
+  local why
+  why="$(deploy_skip "$GITHUB_EVENT_NAME" "$GITHUB_SHA" again)" || exit 1
+  [ -n "$why" ] || return 1
+  echo "$why"
+  printf '### 배포를 멈춤\n새 버전을 만들었지만 직원 접속을 넘기지 않았습니다(운영은 기존 버전 그대로). %s\n' "$why" >> "$GITHUB_STEP_SUMMARY"
+  echo "CALLED_OFF=1" >> "$GITHUB_ENV"
 }
 
 # 버킷 보관 기간. 옛 비밀번호·계좌가 든 파일이 기한 없이 남지 않게 한다. 그 폴더에 파일을 만드는 스크립트(setup-sync.sh·restore-db.sh)가 만들기 전에 부른다. 폴더마다 날수는 deploy/bucket-folders.json 한 곳에서 읽는다.
