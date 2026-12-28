@@ -185,7 +185,7 @@ const MAIL: Record<MailResult, string> = {
   failed: " 메일 발송에 실패했습니다. 등록자에게 직접 알려 주세요.",
 };
 const already = (p: Payment, a: PaymentAction) =>
-  a === "leaderApprove" ? yes(p.REQ_MANAGER) : a === "adminApprove" ? yes(p.REQ_ADMIN) : a === "ceoApprove" ? yes(p.REQ_CEO) : a === "requestCancel" ? !yes(p.PAY_STATUS) : payStatusKind(p.PAY_STATUS) === "R";
+  a === "leaderApprove" ? yes(p.REQ_MANAGER) : a === "adminApprove" ? yes(p.REQ_ADMIN) : a === "ceoApprove" ? yes(p.REQ_CEO) : a === "requestCancel" ? payStatusKind(p.PAY_STATUS) === "" : payStatusKind(p.PAY_STATUS) === "R";
 /** 처리 안내 끝에 붙이는 이름: 여러 건을 잇달아 처리할 때 방금 것이 무엇인지 알게 */
 const nameOf = (p: Payment) => ` (P.NO ${p.num} · ${p.com_name ?? ""} · ${won(p.pay_money ?? "")}원)`;
 

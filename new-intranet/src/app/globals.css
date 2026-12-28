@@ -990,6 +990,7 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 /* 메뉴 「결재 대기」 옆 건수. 접힌 메뉴와 휴대폰 아래쪽 메뉴에서는 그림 오른쪽 위에 겹쳐 보인다 */
 .menu-n { flex: none; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--bad-text); color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
 .menu a .menu-n { margin-left: auto; }
+.shell[data-rail="mini"] .menu a .menu-n { position: absolute; top: 3px; right: 3px; min-width: 16px; padding: 0 4px; font-size: 11px; line-height: 16px; }
 .tabbar a { position: relative; }
 .tabbar .menu-n { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 18px; padding: 0 5px; line-height: 18px; }
 /* 목록의 「대기」: 누르면 누구 차례인지 */

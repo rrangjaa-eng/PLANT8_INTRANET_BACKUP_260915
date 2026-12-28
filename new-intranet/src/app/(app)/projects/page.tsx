@@ -151,7 +151,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <label>승인 구분
           <select name="confirm" defaultValue={f.confirm ?? ""}>
             <option value="">전체</option>
-            <option value="E">행사 끝남, 요청 전</option>
+            <option value="E">행사 종료, 요청 전</option>
             <option value="K">팀장 미승인</option>
             <option value="A">관리팀 미승인</option>
             <option value="Y">대표 미승인</option>

@@ -40,26 +40,26 @@ describe("프로젝트 4단 승인", () => {
   it("담당 → 팀장 → 관리팀 → 대표 순서", () => {
     expect(projectActions(staff, flags("NNNN"), "lead")).toEqual(["manager"]);
     expect(projectActions(leader, flags("NNNN"), "lead")).toEqual([]);
-    expect(projectActions(leader, flags("YNNN"), "lead")).toEqual(["leader"]);
+    expect(projectActions(leader, flags("YNNN"), "lead")).toEqual(["leader", "leaderReject"]);
     // 담당 팀에 팀장이 없으면 관리팀이 건너뛰어 승인하지 못하고 팀장 단계에서 멈춘다
     expect(projectActions(admin, flags("YNNN"), null)).toEqual([]);
     expect(stuckNoLeader(flags("YNNN"), null)).toBe(true);
     expect(stuckNoLeader(flags("YNNN"), "lead")).toBe(false);
     expect(stuckNoLeader(flags("NNNN"), null)).toBe(false);
     expect(stuckNoLeader(flags("YYNN"), null)).toBe(false);
-    expect(projectActions(admin, flags("YYNN"), null)).toEqual(["admin"]);
+    expect(projectActions(admin, flags("YYNN"), null)).toEqual(["admin", "adminReject"]);
     // 팀 칸이 「경영관리」인 관리팀 계정도 다른 화면과 같이 관리팀 승인을 한다
-    expect(projectActions(m({ neo_id: "adm2", neo_team: "경영관리", neo_subteam: "경영관리", neo_manager: "admin" }), flags("YYNN"), "lead")).toEqual(["admin"]);
+    expect(projectActions(m({ neo_id: "adm2", neo_team: "경영관리", neo_subteam: "경영관리", neo_manager: "admin" }), flags("YYNN"), "lead")).toEqual(["admin", "adminReject"]);
     expect(projectActions(admin, flags("NNNN"), null)).toEqual([]);
     expect(projectActions(ceo, flags("YYNN"), null)).toEqual([]);
-    expect(projectActions(ceo, flags("YYYN"), null)).toEqual(["ceo"]);
+    expect(projectActions(ceo, flags("YYYN"), null)).toEqual(["ceo", "ceoReject"]);
     expect(projectActions(ceo, flags("YYYY"), null)).toEqual(["ceoCancel"]);
   });
   it("공통 프로젝트라도 담당 팀 팀장만 팀장 승인, 팀장 승인 전에는 관리팀 승인 불가", () => {
     const other = m({ neo_id: "lead2", neo_subteam: "기획2팀", neo_manager: "기획2팀" });
     expect(projectActions(other, flags("YNNN"), "lead")).toEqual([]);
     expect(projectActions(admin, flags("YNNN"), "lead")).toEqual([]);
-    expect(projectActions(admin, flags("YYNN"), "lead")).toEqual(["admin"]);
+    expect(projectActions(admin, flags("YYNN"), "lead")).toEqual(["admin", "adminReject"]);
     // 관리팀 승인 뒤에는 팀장 승인 버튼이 남지 않는다
     expect(projectActions(leader, flags("YNYN"), "lead")).toEqual([]);
   });
@@ -90,7 +90,7 @@ describe("프로젝트 4단 승인", () => {
     expect(projectRequestWaitFor(leader, flags("NNNN", "staff", "2026.12.30"), "lead", false, today)).toBeNull();
     expect(projectRequestWaitFor(staff, flags("YNNN", "staff", "2026.12.30"), "lead", false, today)).toBeNull();
     // 요청 뒤 단계(팀장·관리팀·대표)는 행사일과 상관없다
-    expect(projectActions(leader, flags("YNNN", "staff", "2027.01.15"), "lead", false, today)).toEqual(["leader"]);
+    expect(projectActions(leader, flags("YNNN", "staff", "2027.01.15"), "lead", false, today)).toEqual(["leader", "leaderReject"]);
   });
   it("관리팀·대표 승인이 끝난 프로젝트는 경영관리만 고친다", () => {
     expect(canEditProject(staff, { confirm_admin: "N", confirm_ceo: "N" })).toBe(true);
@@ -172,7 +172,8 @@ describe("지급요청", () => {
     expect(requestTransition(staff, "lead")).toMatchObject({ REQ_MANAGER: "N", REQ_MANAGER_ID: "lead", lineStatus: "팀장승인요청중" });
     expect(requestTransition(leader, "lead")).toMatchObject({ REQ_MANAGER: "Y", REQ_ADMIN: "N", lineStatus: "팀장승인" });
     expect(requestTransition(admin, null)).toMatchObject({ REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" });
-    expect(requestTransition(ceo, null)).toMatchObject({ REQ_CEO: "Y", lineStatus: "대표승인" });
+    // 대표 자기 건도 관리팀 확인을 거친다(2026-12-28 결정): 팀장 단계만 통과
+    expect(requestTransition(ceo, null)).toMatchObject({ REQ_MANAGER: "Y", REQ_ADMIN: "N", REQ_CEO: "N", lineStatus: "팀장승인" });
     // 팀장 역할이 남아 있어도 지금 팀장이 아니거나(다른 사람이 팀장) 로그인이 막혔으면 팀장 단계를 자동 통과하지 않는다
     expect(requestTransition(leader, "other")).toMatchObject({ REQ_MANAGER: "N", REQ_MANAGER_ID: "other" });
     expect(requestTransition(leader, null)).toMatchObject({ REQ_MANAGER: "N", REQ_MANAGER_ID: null });
@@ -188,7 +189,7 @@ describe("지급요청", () => {
     expect(paymentActions(ceo, pay({ REQ_MANAGER: "Y", REQ_ADMIN: "Y" }))).toEqual(["ceoApprove", "ceoReset", "delete"]);
     expect(paymentActions(ceo, pay({ REQ_ADMIN: "Y" }))).toEqual(["ceoReset", "delete"]);
     expect(paymentActions(ceo, pay({ REQ_ADMIN: "Y", REQ_CEO: "Y" }))).toEqual(["ceoReset"]);
-    expect(paymentActions(staff, pay({}))).toEqual(["delete"]);
+    expect(paymentActions(staff, pay({}))).toEqual(["requestCancel", "delete"]);
     expect(paymentActions(staff, pay({ REQ_MANAGER: "Y" }))).toEqual([]);
   });
   it("관리팀이 팀장보다 먼저 승인한 건: 작성자는 지울 수 없고, 팀장 단추는 대표 승인 전까지 남는다", () => {
@@ -234,10 +235,11 @@ describe("지급요청", () => {
     expect(noLeaderText(null, "stuck", "결재할 팀")).toContain("「결재할 팀」 칸의 팀에 지금 팀장이 없어");
   });
   it("대신 승인요청하면 작성자와 누른 사람 중 낮은 등급까지만 자동 통과", () => {
-    expect(requestTransition(ceo, null, admin)).toMatchObject({ REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" });
+    // 대표 건은 누가 올려도 관리팀 확인이 남는다
+    expect(requestTransition(ceo, null, admin)).toMatchObject({ REQ_MANAGER: "Y", REQ_ADMIN: "N", REQ_CEO: "N" });
     expect(requestTransition(staff, "lead", ceo)).toMatchObject({ REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" });
     expect(requestTransition(admin, null, ceo)).toMatchObject({ REQ_ADMIN: "Y", REQ_CEO: "N" });
-    expect(requestTransition(ceo, null, ceo)).toMatchObject({ REQ_CEO: "Y" });
+    expect(requestTransition(ceo, null, ceo)).toMatchObject({ REQ_MANAGER: "Y", REQ_ADMIN: "N", REQ_CEO: "N" });
   });
   it("승인요청 전·반려 뒤 재요청 전에는 결재 버튼 없이 삭제만", () => {
     expect(paymentActions(leader, pay({ PAY_STATUS: null }))).toEqual([]);
@@ -289,7 +291,7 @@ describe("지급요청", () => {
   });
   it("관리팀 직원은 자기 건을 관리팀 승인하지 못한다 (반려·삭제는 그대로)", () => {
     const admStaff = m({ neo_id: "admstaff", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "" });
-    expect(paymentActions(admStaff, pay({ pay_wirteid: "admstaff", REQ_MANAGER_ID: "adm" }))).toEqual(["adminReject", "delete"]);
+    expect(paymentActions(admStaff, pay({ pay_wirteid: "admstaff", REQ_MANAGER_ID: "adm" }))).toEqual(["adminReject", "requestCancel", "delete"]);
     expect(paymentActions(admStaff, pay({ pay_wirteid: "admstaff", REQ_MANAGER: "Y", REQ_MANAGER_ID: "adm" }))).toEqual(["adminReject", "delete"]);
     // 남의 건은 그대로 승인한다
     expect(paymentActions(admStaff, pay({}))).toEqual(["adminApprove", "adminReject", "delete"]);

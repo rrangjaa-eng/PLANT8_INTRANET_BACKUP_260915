@@ -55,8 +55,8 @@ function PayRow({ me, st, box, sc, item: { p, show }, mixed }: Sorted & { item: 
       <PayWriterCell p={p} team />
       <td className="c step m-step m-first">
         {mixed ? <span className="sub">{stepName(show)}</span> : null}
-        {/* 관리팀은 팀장보다 먼저 승인할 수도 있어 팀장이 이미 본 건인지 적는다 (위쪽에 모인 것이 「팀장 승인 끝남」) */}
-        {show.includes("adminApprove") ? <span className="sub">{yes(p.REQ_MANAGER) ? "팀장 승인 끝남" : "팀장 승인 전"}</span> : null}
+        {/* 관리팀은 팀장보다 먼저 승인할 수도 있어 팀장이 이미 본 건인지 적는다 (위쪽에 모인 것이 「팀장 승인 완료」) */}
+        {show.includes("adminApprove") ? <span className="sub">{yes(p.REQ_MANAGER) ? "팀장 승인 완료" : "팀장 승인 전"}</span> : null}
         <PaymentButtons me={me} p={p} back={backOf(sc)} reasons={st.rejectReasons} compact only={[...show]} approveFormId={`adm-${p.num}`} />
       </td>
     </tr>
