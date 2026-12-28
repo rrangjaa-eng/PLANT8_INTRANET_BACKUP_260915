@@ -8,7 +8,7 @@
 # 시각은 한국 시간이다. 되살릴 수 있는 범위는 최근 PITR_DAYS(deploy/config.env)일 안의 아무 시각(시각 지정 되살리기, deploy/common.sh db_protect).
 # 실제 되살리기 순서: 저장 막기 표시(빈 DB <DB>_restoring)를 만들고 15분 자동 가져오기 멈춤(도는 회차가 끝날 때까지 기다림)
 #   → 그 시각으로 복제본 만들기 → 복제본 자료를 파일로 내보내기 → 지금 운영 DB를 백업(되돌릴 길)
-#   → 운영 DB를 비우고 파일을 들여오기 → 표시를 지우고 자동 가져오기 다시 켬 → 복제본 지움.
+#   → 운영 DB를 비우고 파일을 들여오기 → 웹을 새로 켜서 표를 지금 코드에 맞추기 → 표시를 지우고 자동 가져오기 다시 켬 → 복제본 지움.
 # 표시 DB 가 있는 동안 웹은 모든 저장을 막고 「자료를 되살리는 중」을 보인다(src/lib/restoreHold.ts, 12-24 사용자 결정 「되살리는 동안 보기만」).
 # 직원에게 따로 알릴 필요가 없다. 끝나면 저절로 풀린다.
 # 운영 DB 를 비우기 전에 실패하면 표시를 지우고 가져오기를 다시 켠다(운영 DB 는 그대로). 비운 뒤에 실패하면 반쯤 바뀐 DB 에
@@ -44,12 +44,22 @@ release_hold() {
   [ "$ok" = 0 ] || { echo "다시 실행하세요: bash deploy/restore-db.sh $PROJECT_ID --release"; return 1; }
 }
 
+# 웹을 새로 켜서 되살린 DB 에 지금 코드의 표 바꾸기(sql/)를 돌린다. 저장 막기를 풀기 전에 부른다.
+# 되살린 자료는 표 모양도 그 시각 것이다. 켜져 있는 웹은 표 바꾸기를 다시 하지 않아, 그대로 풀면 그 뒤 배포가 더한 칸을 찾다 로그인부터 오류가 난다.
+# 새로 켜지지 못하면(표 바꾸기 실패) 이 명령이 실패로 끝나고 저장 막기를 풀지 않는다
+refresh_schema() {
+  gcloud run services update "$SERVICE" --region="$REGION" --update-env-vars="SCHEMA_REFRESHED_AT=$(date +%s)" --quiet >/dev/null \
+    || { echo "웹을 새로 켜지 못했습니다(되살린 자료의 표를 지금 코드에 맞추지 못함). 콘솔 Cloud Run 기록의 [schema] 줄을 보세요. 저장 막기는 풀지 않았습니다."; return 1; }
+  echo "웹을 새로 켜서 표를 지금 코드에 맞췄습니다."
+}
+
 if [ "$RELEASE" = 1 ]; then
   # 운영 DB 가 없으면(비운 뒤 들여오기 전에 멈춤) 풀지 않는다: 풀면 웹·가져오기가 빈 DB 에 표를 새로 만든다
   gexists gcloud sql databases describe "$DB" --instance="$INSTANCE" \
     || { echo "운영 DB($DB)가 없습니다. 먼저 백업으로 되돌리세요(docs/operations.md 「DB 되살리기가 도중에 멈췄을 때」). 아무것도 바꾸지 않았습니다."; exit 1; }
   echo "운영 DB 자료를 확인했나요(백업으로 되돌렸거나 되살리기를 다시 끝까지 했나요)? 저장 막기를 풀려면 풀기 라고 적고 Enter:"
   read -r OK; [ "$OK" = "풀기" ] || { echo "멈췄습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
+  refresh_schema || exit 1
   # 도중에 멈춘 되살리기가 끈 자동 가져오기다
   PAUSED=1
   release_hold
@@ -230,6 +240,8 @@ if put_back; then
 else
   echo "변경 기록에 다시 넣지 못했습니다. 사라진 입력 목록 파일: $LOST (일주일 뒤 저절로 지워짐, 되살린 시각 한 시간 전 기록부터 들어 있음)"
 fi
+step "5 웹을 새로 켜서 표를 지금 코드에 맞추기"
+refresh_schema
 
 echo
 echo "완료: 운영 DB 자료를 $WHEN_KST 시점으로 되살렸습니다. 그 시각 뒤 입력은 위 5단계 안내대로 변경 기록에서 찾아 다시 넣습니다. 저장 막기는 곧 풀립니다. 인트라넷에 로그인해 그 시각 자료가 보이는지 확인하세요."

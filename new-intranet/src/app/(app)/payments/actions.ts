@@ -30,6 +30,7 @@ import { yes } from "@/lib/flags";
 import { sameVer } from "@/lib/ver";
 import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
 import { logError } from "@/lib/log";
+import type { DueAsk } from "@/lib/payDue";
 
 const canWrite = (me: Member, p: Payment) => sameId(p.pay_wirteid, me.neo_id) || isMgmt(me);
 
@@ -184,6 +185,14 @@ const MAIL: Record<MailResult, string> = {
 const already = (p: Payment, a: PaymentAction) =>
   a === "leaderApprove" ? yes(p.REQ_MANAGER) : a === "adminApprove" ? yes(p.REQ_ADMIN) : a === "ceoApprove" ? yes(p.REQ_CEO) : payStatusKind(p.PAY_STATUS) === "R";
 
+/** 화면의 지급예정일 칸(components/PayDueField): 날짜와, 화면을 그릴 때 저장돼 있던·미리 넣어 준 날짜 */
+function readDue(fd: FormData): DueAsk {
+  const raw = str(fd, "due_date", 20);
+  const due = parseYmd(raw);
+  if (raw && !due) throw new FormError("지급예정일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
+  return { iso: due ? isoOf(due) : "", seen: str(fd, "_due_seen", 20), shown: fd.has("_due_shown") ? str(fd, "_due_shown", 20) : undefined };
+}
+
 export async function decidePayment(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
@@ -200,26 +209,23 @@ export async function decidePayment(fd: FormData) {
     if (needsReason && !reason) throw new FormError(reasonPick ? "반려 사유를 적어 주세요." : "반려 사유를 골라 주세요.");
     // 관리팀 승인 때 함께 보내는 지급예정일. 칸이 있는 화면에서 승인하면 칸의 값이 그대로 지급예정일이 된다
     // (비워서 승인하면 미리 저장해 둔 날짜도 지운다). 칸이 없는 승인은 저장해 둔 날짜를 건드리지 않는다.
-    const withDue = action === "adminApprove" && fd.has("due_date");
-    const dueRaw = withDue ? str(fd, "due_date", 20) : "";
-    const due = parseYmd(dueRaw);
-    if (dueRaw && !due) throw new FormError("지급예정일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
+    const due = action === "adminApprove" && fd.has("due_date") ? readDue(fd) : undefined;
     const stale = "이미 처리된 결재입니다. 화면을 새로 불러왔습니다.";
     if (!paymentActions(me, p).includes(action)) {
       if (already(p, action)) redirect(withMsg(back, stale));
       throw new FormError("지금은 이 결재를 할 수 없습니다. 앞 단계 결재가 끝났는지 확인해 주세요.");
     }
-    const after = withDue ? (due ? isoOf(due) : "") : undefined;
     // 결재자가 본 내용의 지문. 비어 있으면 승인을 받지 않는다(applyPaymentAction 이 잠근 뒤 지금 내용과 견준다)
-    const done = await applyPaymentAction(p.num, action, me, reason, str(fd, "_seen", 40), after);
+    const done = await applyPaymentAction(p.num, action, me, reason, str(fd, "_seen", 40), due);
     if (!done) redirect(withMsg(back, stale));
     let dueMsg = "";
-    if (withDue) {
+    if (due) {
       const before = done.dueBefore ?? "";
+      const after = done.dueAfter ?? "";
       if (before !== after) {
         await audit(me, { kind: "payment", action: "수정", num: done.num, pro: done.pro_num, title: `P.NO ${done.num} · ${done.com_name ?? ""}`, before: { pay_due: showDate(before) }, after: { pay_due: showDate(after) } });
       }
-      if (due) dueMsg = ` 지급예정일 ${dotOf(due)}.`;
+      if (after) dueMsg = ` 지급예정일 ${showDate(after)}.`;
     }
     let mail = "";
     if (needsReason) {
@@ -262,14 +268,13 @@ export async function savePayDue(fd: FormData) {
     if (!isAdminTeam(me)) throw new FormError("지급예정일은 관리팀만 정할 수 있습니다.");
     const p = await getPayment(num(fd, "num"));
     if (!p) redirect(withMsg(back.startsWith("/payments/request") ? "/payments" : back, "페이먼트가 이미 삭제되었습니다.", "error"));
-    const raw = str(fd, "due_date", 20);
-    const due = parseYmd(raw);
-    if (raw && !due) throw new FormError("지급예정일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
+    const ask = readDue(fd);
     const no = "지급예정일은 승인요청이 올라온 뒤부터 저장할 수 있습니다. 화면을 새로 불러왔습니다.";
     if (!paymentDueEditable(me, p)) throw new FormError(no);
-    const after = due ? isoOf(due) : "";
-    const saved = await saveDueChecked(p.num, after, me);
+    const saved = await saveDueChecked(p.num, ask, me);
     if (!saved) throw new FormError(no);
+    const { after } = saved;
+    if (saved.kept) redirect(withMsg(back, `그사이 다른 사람이 지급예정일을 ${after ? `${showDate(after)}(으)로 저장해` : "지워"} 그대로 두었습니다. (P.NO ${p.num})`));
     if (saved.before === after) redirect(withMsg(back, after ? `지급예정일이 그대로입니다: ${showDate(after)} (P.NO ${p.num})` : "지급예정일이 그대로입니다."));
     await audit(me, { kind: "payment", action: "수정", num: p.num, pro: p.pro_num, title: `P.NO ${p.num} · ${p.com_name ?? ""}`, before: { pay_due: showDate(saved.before) }, after: { pay_due: showDate(after) } });
     redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`));

@@ -1,4 +1,4 @@
-import { getMemberByNo, listMembers, MEMBER_SORT, MEMBER_VER, openWorkByMember, teamLeaders } from "@/lib/repo/members";
+import { getMemberByNo, listMembers, lockedLogins, MEMBER_SORT, MEMBER_VER, openWorkByMember, teamLeaders } from "@/lib/repo/members";
 import { verOf } from "@/lib/action";
 import { LeaderSave } from "@/components/LeaderSave";
 import { SortTh, type SortCtx } from "@/components/SortTh";
@@ -12,7 +12,7 @@ import { choiceOf, deptLabel, managerLabel, MGMT_SUBTEAMS, roleOf, teamChoices }
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { Flash } from "@/components/Flash";
-import { removeMember, saveMember } from "./actions";
+import { removeMember, saveMember, unlockLoginAction } from "./actions";
 import { DelButton } from "@/components/DelButton";
 import { ActionForm } from "@/components/ActionForm";
 
@@ -33,6 +33,8 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   // 팀 목록에서 뺀 팀인 직원을 고칠 때는 지금 값도 고를 수 있게 둔다
   const ALL_SUBTEAMS = teamChoices(allSubteamsOf(st), [...allSubteamsOf(st), edit?.neo_subteam]);
   const open = await openWorkByMember();
+  // 비밀번호를 5번 연달아 틀려 잠긴 계정(동시-22): 아이디 → 잠긴 때
+  const locked = await lockedLogins();
   // 팀장을 지정할 때 그 팀에 이미 팀장이 있으면 바꿀지 묻는다 (한 팀에 팀장은 한 명)
   const leaders = showForm ? await teamLeaders() : {};
   /** 삭제 확인 글: 끝나지 않은 일이 몇 건인지, 되살릴 수 없다는 것, 퇴사자는 로그인 차단이 안전하다는 것 */
@@ -57,10 +59,10 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       {showForm && (
         <div className="panel">
           <h2>{edit ? `${edit.neo_name} 수정` : "새 직원"}</h2>
-          <ActionForm action={saveMember} className="form">
+          <ActionForm ver={edit ? verOf(edit, MEMBER_VER) : undefined} action={saveMember} className="form">
             <input type="hidden" name="neo_no" value={edit?.neo_no ?? ""} />
             <input type="hidden" name="back" value={back} />
-            {edit ? <input type="hidden" name="_ver" value={verOf(edit, MEMBER_VER)} /> : <Once />}
+            {!edit && <Once />}
             <label className="label" htmlFor="mb-name">이름</label><input id="mb-name" name="neo_name" defaultValue={edit?.neo_name ?? ""} required maxLength={45} />
             <label className="label" htmlFor="mb-id">아이디</label><input id="mb-id" name="neo_id" defaultValue={edit?.neo_id ?? ""} readOnly={!!edit} required={!edit} maxLength={45} pattern="[A-Za-z0-9._\-]+" title="영문·숫자와 . _ - 만" autoComplete="off" />
             <label className="label" htmlFor="mb-pass">비밀번호</label><input id="mb-pass" name="neo_pass" type="password" autoComplete="new-password" placeholder={edit ? `바꿀 때만 입력 (${st.passMin}자 이상)` : `${st.passMin}자 이상`} required={!edit} minLength={st.passMin} />
@@ -105,9 +107,19 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <td>{m.neo_subteam}</td>
                 <td>{roleOf(m).leader ? managerLabel(m.neo_manager) : <span className="muted">-</span>}</td>
                 <td>{m.neo_mail || <span className="chip warn">없음</span>}</td>
-                <td>{Number(m.neo_auth) === 0 ? <span className="chip bad">차단</span> : <span className="chip ok">허용</span>}</td>
+                <td>
+                  {Number(m.neo_auth) === 0 ? <span className="chip bad">차단</span> : <span className="chip ok">허용</span>}
+                  {locked.has(m.neo_id) && <> <span className="chip bad" title={`${showStamp(locked.get(m.neo_id)!)} 비밀번호를 5번 연달아 틀려 잠김`}>잠김</span></>}
+                </td>
                 <td>{m.enter_date ? showStamp(String(m.enter_date)) : <span className="muted">없음</span>}</td>
                 <td className="row-actions">
+                  {locked.has(m.neo_id) && (
+                    <ActionForm action={unlockLoginAction}>
+                      <input type="hidden" name="neo_no" value={m.neo_no} />
+                      <input type="hidden" name="back" value={back} />
+                      <button className="btn mini" aria-label={`${m.neo_name} 로그인 잠금 풀기`}>잠금 풀기</button>
+                    </ActionForm>
+                  )}
                   <a className="btn mini" href={"/members" + qs({ ...keep, edit: m.neo_no })} aria-label={`${m.neo_name} 수정`}>수정</a>
                   <ActionForm action={removeMember}>
                     <input type="hidden" name="neo_no" value={m.neo_no} />

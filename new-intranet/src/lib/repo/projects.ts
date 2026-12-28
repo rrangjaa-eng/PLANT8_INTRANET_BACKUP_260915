@@ -357,6 +357,8 @@ export async function insertProject(
   writer: string,
   invoices: InvoiceItem[] | null = null,
   at: string = nowKst(),
+  /** 같은 트랜잭션에서 할 일(변경 기록, 동시-16). neo: 방금 저장한 모습 */
+  alsoDo?: (c: Db, neo: Project | undefined) => Promise<unknown>,
 ): Promise<{ id: number; code: string }> {
   const d = projectDates(v.start_date, v.end_date);
   return withCodeLock(async (conn) => {
@@ -375,6 +377,7 @@ export async function insertProject(
       conn,
     );
     if (invoices) await updateInvoices(r.insertId, invoices, conn);
+    if (alsoDo) await alsoDo(conn, await getProject(r.insertId, conn));
     return { id: r.insertId, code };
   });
 }
@@ -390,8 +393,8 @@ export async function updateProject(
   v: ProjectInput,
   invoices: InvoiceItem[] | null = null,
   actor?: Member,
-  /** 같은 트랜잭션 안에서 함께 할 일 (이월 표시 지우기 등) */
-  alsoDo?: (c: Db) => Promise<void>,
+  /** 같은 트랜잭션 안에서 함께 할 일 (이월 표시 지우기·변경 기록 등). before·after: 잠근 뒤 읽은 저장 전·후 모습 */
+  alsoDo?: (c: Db, r: { before: Project; after: Project | undefined }) => Promise<void>,
 ): Promise<{ reopened: boolean; before: Project }> {
   const d = projectDates(v.start_date, v.end_date);
   return tx(async (c) => {
@@ -410,12 +413,13 @@ export async function updateProject(
     };
     await exec(`UPDATE fone_project SET ${UPDATE_COLS.map((k) => `${k}=?`).join(", ")} WHERE pro_num = ?`, [...UPDATE_COLS.map((k) => set[k]), proNum], c);
     if (d) await exec(`UPDATE fone_project SET ${DATE_COLS.map((k) => `${k} = ?`).join(", ")} WHERE pro_num = ?`, [...DATE_COLS.map((k) => d[k]), proNum], c);
+    // 계산서까지 다 적은 뒤에 저장 후 모습을 읽는다: 예전엔 계산서를 나중에 적어 변경 기록에 새 발행일·금액이 빠졌다(1차 검토 12)
+    if (invoices) await updateInvoices(proNum, invoices, c);
     const after = await getProject(proNum, c);
     // 카드 사용 내역의 행사명·행사일 복사본도 같은 트랜잭션에서 (값은 cardKinds.cardEventOf 한 곳)
     const ev = cardEventOf(after);
     await exec("UPDATE CARD_USED SET event_tit = ?, event_date = ? WHERE event_num = ?", [ev.event_tit, ev.event_date, proNum], c);
-    if (invoices) await updateInvoices(proNum, invoices, c);
-    if (alsoDo) await alsoDo(c);
+    if (alsoDo) await alsoDo(c, { before: cur, after });
     // 팀장이 본 내용(계산서 말고)이 바뀌었으면 팀장 승인을 푼다
     const changed = !!cur && !!after && CONTENT_COLS.some((k) => String(cur[k] ?? "").trim() !== String(after[k] ?? "").trim());
     return { reopened: changed && !!actor && (await reopenLeaderReview(proNum, actor, "프로젝트 내용 수정", c)), before: cur };
@@ -429,7 +433,13 @@ const CONTENT_COLS = [...UPDATE_COLS, ...DATE_COLS].filter((k) => !DERIVED_COLS.
  * 프로젝트 복사 (옛 get_project_copy): 내용과 견적 줄을 새 프로젝트로 복사한다.
  * 새 번호를 받고, 승인·계산서는 비우며, 줄은 모두 '페이먼트등록' 상태로 시작한다. 법인카드 줄은 복사하지 않는다.
  */
-export async function copyProject(src: Project, writer: string, at: string = nowKst()): Promise<{ id: number; code: string; lines: number }> {
+export async function copyProject(
+  src: Project,
+  writer: string,
+  at: string = nowKst(),
+  /** 같은 트랜잭션에서 할 일(변경 기록, 동시-16) */
+  alsoDo?: (c: Db, r: { id: number; code: string; lines: number; name: string }) => Promise<unknown>,
+): Promise<{ id: number; code: string; lines: number }> {
   return withCodeLock(async (conn) => {
     const edate = parseYmd((src.project_edate ?? "").slice(0, 10));
     const prefix = codePrefixFor(edate ? isoOf(edate) : null, at);
@@ -455,7 +465,9 @@ export async function copyProject(src: Project, writer: string, at: string = now
       [r.insertId, writer, at, LINE_STATUS.registered, src.pro_num],
       conn,
     );
-    return { id: r.insertId, code, lines: c.affectedRows };
+    const out = { id: r.insertId, code, lines: c.affectedRows };
+    if (alsoDo) await alsoDo(conn, { ...out, name: composeName(code, listCode(src.project_name).rest) });
+    return out;
   });
 }
 

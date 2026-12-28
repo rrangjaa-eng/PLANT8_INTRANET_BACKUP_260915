@@ -10,6 +10,8 @@ import { groupPickProblem } from "@/lib/rules";
  *  - 팝업 창은 이름이 p8pop_ 로 시작한다. 그 창에서는 왼쪽 메뉴·위쪽 띠를 숨기고 「닫기」를 보여 준다(layout 의 머리 스크립트 + CSS).
  *  - 팝업을 닫으면 원래 화면을 새로 읽어 상태(임시저장·승인 등)가 바로 보인다.
  *  - 브라우저가 팝업을 막으면 같은 창에서 연다(아무 일도 안 일어나는 것보다 낫다).
+ *  - 창 이름은 건마다 다르다(결정 2026-12-28 동시-18): 예전엔 종류마다 하나(p8pop_pay)라, 페이먼트 두 건을 차례로 열면
+ *    뒤 건이 앞 창을 덮어 앞 창에 적던 내용이 말없이 사라졌다. 같은 건을 다시 누르면 이미 열린 그 창을 앞으로 가져온다(다시 읽지 않음).
  */
 const SIZE = { pay: "width=1000,height=1000", report: "width=1200,height=1000" } as const;
 export type PopKind = keyof typeof SIZE;
@@ -17,8 +19,28 @@ const POP = /^p8pop_/;
 /** 팝업 안에서 보여도 되는 화면 */
 const POP_PAGE = /^\/payments\/request$|^\/projects\/\d+\/preview$/;
 
-function openPop(url: string, kind: PopKind) {
-  return window.open(url, `p8pop_${kind}`, `${SIZE[kind]},scrollbars=yes,resizable=yes`);
+/** 건마다 다른 창 이름: p8pop_<종류>_<건 열쇠의 짧은 지문>. 열쇠는 링크 주소, 묶음 페이먼트는 고른 줄 번호들 */
+export function popName(kind: PopKind, key: string): string {
+  let h = 0x811c9dc5; // FNV-1a 32비트: 같은 열쇠는 늘 같은 이름
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193) >>> 0;
+  return `p8pop_${kind}_${h.toString(36)}`;
+}
+
+/**
+ * 그 건의 창을 연다. 이미 열려 있으면(같은 건을 다시 누름) 다시 읽지 않고 그 창을 돌려준다(fresh=false): 적던 내용이 그대로 남는다.
+ * url 이 없으면(양식을 보낼 창) 빈 창만 연다.
+ */
+function openPop(kind: PopKind, key: string, url?: string): { w: Window; fresh: boolean } | null {
+  const w = window.open("", popName(kind, key), `${SIZE[kind]},scrollbars=yes,resizable=yes`);
+  if (!w) return null;
+  let blank = true;
+  try {
+    blank = w.location.href === "about:blank";
+  } catch {
+    blank = true;
+  }
+  if (blank && url) w.location.href = url;
+  return { w, fresh: blank };
 }
 
 function watch(w: Window, done: () => void) {
@@ -42,11 +64,11 @@ export function PopLink({ href, kind, className, title, children }: { href: stri
         if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
         if (POP.test(window.name)) return; // 팝업 안에서는 그 창에서 그대로 연다
         if (window.matchMedia(PHONE_QUERY).matches) return; // 휴대폰 폭에서는 새 창 없이 이 화면에서 연다(뒤로 가기로 돌아온다)
-        const w = openPop(href, kind);
-        if (!w) return; // 팝업이 막히면 같은 창에서 연다
+        const o = openPop(kind, href, href);
+        if (!o) return; // 팝업이 막히면 같은 창에서 연다
         e.preventDefault();
-        w.focus();
-        watch(w, () => router.refresh());
+        o.w.focus();
+        if (o.fresh) watch(o.w, () => router.refresh());
       }}
     >
       {children}
@@ -84,15 +106,33 @@ export function PopForm({ formId, kind }: { formId: string; kind: PopKind }) {
       form.removeAttribute("target");
       if (POP.test(window.name)) return;
       if (window.matchMedia(PHONE_QUERY).matches) return; // 휴대폰 폭에서는 새 창 없이 이 화면에서 연다
-      const w = openPop("about:blank", kind);
-      if (!w) return; // 팝업이 막히면 같은 창에서 연다
-      form.target = `p8pop_${kind}`;
-      watch(w, () => router.refresh());
+      // 같은 줄들을 고른 묶음은 같은 창: 이미 열려 있으면 다시 보내지 않고 그 창을 앞으로 가져온다
+      const key = `${form.action}?${picked.map((x) => x.value).sort().join(",")}`;
+      const o = openPop(kind, key);
+      if (!o) return; // 팝업이 막히면 같은 창에서 연다
+      if (!o.fresh) {
+        e.preventDefault();
+        o.w.focus();
+        return;
+      }
+      form.target = popName(kind, key);
+      watch(o.w, () => router.refresh());
     };
     form.addEventListener("submit", onSubmit);
     return () => form.removeEventListener("submit", onSubmit);
   }, [formId, kind, router]);
   return <div ref={box}>{warn && <div className="flash error" role="alert">{warn}</div>}</div>;
+}
+
+/**
+ * 팝업 안의 건이 정해지면(새 페이먼트를 저장해 번호가 생김) 창 이름을 그 건의 이름으로 바꾼다. href 는 다른 화면이 그 건을 여는 링크 주소와 같다.
+ * 예전엔 처음 연 줄의 이름이 남아, 목록에서 같은 페이먼트를 누르면 창이 하나 더 열려 같은 건을 두 창에서 고쳤다(1차 검토 18).
+ */
+export function PopIdentity({ kind, href }: { kind: PopKind; href: string }) {
+  useEffect(() => {
+    if (POP.test(window.name)) window.name = popName(kind, href);
+  }, [kind, href]);
+  return null;
 }
 
 /** 팝업에서만 보이는 닫기 단추 */

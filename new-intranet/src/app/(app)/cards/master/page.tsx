@@ -1,4 +1,5 @@
-import { CARD_MASTER_SORT, getCard, listCards } from "@/lib/repo/masters";
+import { CARD_MASTER_SORT, CARD_MASTER_VER, getCard, listCards } from "@/lib/repo/masters";
+import { verOf } from "@/lib/action";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
@@ -28,7 +29,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
       <div className="head"><h1>보유 법인카드</h1></div>
       <Flash q={q} />
       <div className="panel">
-        <ActionForm action={saveCard} className="filters">
+        <ActionForm ver={edit ? verOf(edit, CARD_MASTER_VER) : undefined} action={saveCard} className="filters">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}

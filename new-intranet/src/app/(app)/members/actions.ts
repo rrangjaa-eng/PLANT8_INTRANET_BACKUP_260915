@@ -2,7 +2,7 @@
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireAdminTeam, startSession } from "@/lib/session";
-import { deleteMember, getMemberById, insertMember, updateMember, getMemberByNo, type Demoted } from "@/lib/repo/members";
+import { deleteMember, getMemberById, insertMember, unlockLogin, updateMember, getMemberByNo, type Demoted } from "@/lib/repo/members";
 import type { Db } from "@/lib/db";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
@@ -107,5 +107,21 @@ export async function removeMember(fd: FormData) {
     const gone = await deleteMember(no, (c, m) => audit(me, { kind: "member", action: "삭제", num: no, title: `${m.neo_name} (${m.neo_id})`, before: m }, c));
     if (!gone) redirect(withMsg(back, "이미 삭제된 직원입니다."));
     redirect(withMsg(back, `${cur.neo_name} 직원을 삭제했습니다. 이 직원이 등록한 프로젝트·페이먼트는 그대로 남습니다.`));
+  }, "/members");
+}
+
+/**
+ * 로그인 잠금 풀기 (결정 2026-12-28 동시-22). 비밀번호를 5번 연달아 틀려 잠긴 계정을 관리팀이 푼다.
+ * 비밀번호는 그대로다(잊었으면 「수정」에서 새 비밀번호를 정하면 함께 풀린다).
+ */
+export async function unlockLoginAction(fd: FormData) {
+  return run(fd, async () => {
+    const back = backTo(fd, "/members");
+    const me = await requireAdminTeam();
+    const cur = await getMemberByNo(num(fd, "neo_no"));
+    if (!cur) redirect(withMsg(back, "이미 삭제된 직원입니다.", "error"));
+    const done = await unlockLogin(cur.neo_id, (c) =>
+      audit(me, { kind: "member", action: "잠금 풀기", num: cur.neo_no, title: `${cur.neo_name} (${cur.neo_id})`, note: "비밀번호를 연달아 틀려 잠긴 로그인을 풀었습니다." }, c));
+    redirect(withMsg(back, done ? `${cur.neo_name} 직원의 로그인 잠금을 풀었습니다. 지금 비밀번호로 다시 로그인할 수 있습니다.` : `${cur.neo_name} 직원은 이미 잠겨 있지 않습니다.`));
   }, "/members");
 }
