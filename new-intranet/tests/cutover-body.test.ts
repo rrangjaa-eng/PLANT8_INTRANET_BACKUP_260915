@@ -67,7 +67,6 @@ describe("전환 본체", () => {
     try {
       await expect(cutoverBody({ database: LIVE, ref: REF, names }, {
         cafe24: async () => ({ state: "ok", mismatch: null }),
-        recordImported: async () => undefined,
       })).rejects.toThrow(/app_cate_off/);
     } finally {
       await q("RENAME TABLE __cb_cate_off TO app_cate_off");
@@ -110,11 +109,9 @@ describe("전환 본체", () => {
     const called: string[] = [];
     const msg = await cutoverBody({ database: LIVE, ref: REF, names }, {
       cafe24: async () => (called.push("cafe24"), { state: "ok", mismatch: null }),
-      recordImported: async () => void called.push("recordImported"),
     });
 
-    // 순서: 구버전 자료를 넣은 뒤에 가져오기 기록을 적는다
-    expect(called).toEqual(["cafe24", "recordImported"]);
+    expect(called).toEqual(["cafe24"]);
     expect(msg).toMatch(/^2026\.12\.17 10:02 \(한국 시간\) 시점의 예전 인트라넷 자료/);
     expect(msg).toMatch(/30일 동안 예전 인트라넷에 입력이 들어오는지만 살핍니다/);
 
@@ -141,8 +138,11 @@ describe("전환 본체", () => {
     // 다시 할 때 업체 계좌를 가리는 데 쓰는 지난 기준은 「완료」로 적을 때까지 남고, 적은 뒤 지운다
     const dbs = async () => (await q<{ d: string }>("SELECT SCHEMA_NAME d FROM information_schema.SCHEMATA")).map((x) => x.d);
     expect(await dbs()).toContain(names.base);
-    await finishCutoverDone(msg, true, names.base);
-    expect((await one<{ status: string }>("SELECT status FROM app_cutover WHERE id = 1"))!.status).toBe("done");
+    // 순서: 「완료」로 적은 뒤에 가져오기 기록을 적는다. 그 기록이 실패해도 완료는 그대로고 지난 기준은 지운다
+    const status = async () => (await one<{ status: string }>("SELECT status FROM app_cutover WHERE id = 1"))!.status;
+    let at = "";
+    await finishCutoverDone(msg, true, names.base, async () => { at = await status(); throw new Error("시험"); });
+    expect([at, await status()]).toEqual(["done", "done"]);
     expect(await dbs()).not.toContain(names.base);
     expect(await q("SELECT 1 FROM app_partner_account_keep LIMIT 1")).toEqual([]);
 
@@ -165,17 +165,15 @@ describe("전환 본체", () => {
     expect(JSON.parse(audit!.detail).note).toBe(msg);
   });
 
-  it("구버전 자료 확인표가 어긋나면 끝남으로 치지 않고, 가져오기 기록도 적지 않는다", async (ctx) => {
+  it("구버전 자료 확인표가 어긋나면 끝남으로 치지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const called: string[] = [];
     await expect(cutoverBody({ database: LIVE, ref: REF, names }, {
       cafe24: async () => (called.push("cafe24"), { state: "ok", mismatch: "cafe24 인트라넷 자료 확인 불일치: 페이먼트 기대 3 실제 2" }),
-      recordImported: async () => void called.push("recordImported"),
     })).rejects.toThrow(/cafe24 인트라넷 자료 확인 불일치/);
     expect(called).toEqual(["cafe24"]);
     await expect(cutoverBody({ database: LIVE, ref: REF, names }, {
       cafe24: async () => ({ state: "none" }),
-      recordImported: async () => void called.push("recordImported"),
     })).rejects.toThrow(/cafe24 인트라넷\(2025·2026\) 자료를 넣지 못했습니다/);
     expect(called).toEqual(["cafe24"]);
   });

@@ -256,18 +256,11 @@ async function pruneKeep(bucket: string, d: Dumps, ref: string) {
   for (const n of keepToDelete(d.keepNames, stampOfRef(ref), new Date(), keepDays())) await deleteObject(bucket, n);
 }
 /**
- * 「이 덤프까지 반영함」을 적는다. 적는 곳은 운영 DB(app_sync_state.imported_ref) 한 곳이다.
+ * 운영 DB 에 적힌 마지막 반영 덤프(없으면 ""). 적는 곳은 app_sync_state.imported_ref 한 곳이다.
  * 버킷에 따로 적으면 DB 를 되살렸을 때 두 기록이 어긋나(DB 는 그때 자료, 버킷은 지금 자료) 되살린 뒤 들어온 변경을 건너뛴다.
- * DB 에 적으면 되살린 DB 가 자기가 어디까지 반영했는지를 함께 가지고 돌아온다
+ * DB 에 적으면 되살린 DB 가 자기가 어디까지 반영했는지를 함께 가지고 돌아온다.
+ * 전환은 「완료」로 적은 뒤에만 올린다(finishCutoverDone): 도중에 올리면 멈춘 전환을 다시 할 때 마지막 가져오기가 무엇이었는지 알 수 없다
  */
-async function recordImported(bucket: string, d: Dumps, ref: string) {
-  keepDays(); // 날수 설정이 없으면 반영 기록 전에 멈춘다(기록만 하고 지우기에서 멈추면 설정 빠짐을 늦게 안다)
-  await keepDump(bucket, d, ref);
-  // 반영 기록을 먼저 적고 오래된 것을 지운다: 지우기가 실패해도 이미 반영한 것을 다음 회차가 다시 합치지 않게
-  await noteSyncState(ref, null);
-  await pruneKeep(bucket, d, ref);
-}
-/** 운영 DB 에 적힌 마지막 반영 덤프(없으면 "") */
 async function importedRef(): Promise<string> {
   return norm((await getSyncState())?.imported_ref || "");
 }
@@ -499,10 +492,12 @@ export async function carryPartnerAccounts() {
 /**
  * 전환을 「완료」로 적고, 그 뒤에야 다시 할 때 쓰는 것(떠 둔 업체 계좌·지난 기준 DB)을 지운다.
  * 지우기가 실패해도 전환은 끝난 것이라 경고만 남긴다(한 달 뒤 정리가 다시 지운다).
+ * imported: 바꾼 덤프를 「반영함」으로 적는 일. 실패해도 다음 회차의 감시가 전환에 쓴 덤프로 다시 적는다(seeOldDumps)
  */
-export async function finishCutoverDone(msg: string, byScreen: boolean, base: string) {
+export async function finishCutoverDone(msg: string, byScreen: boolean, base: string, imported: () => Promise<void> = async () => {}) {
   if (byScreen) await finishCutover(true, msg);
   else await recordCutoverDone(msg);
+  await imported().catch((e) => warn(`전환은 끝났지만 반영한 자료를 적거나 오래된 덤프를 지우지 못했습니다(다음 회차가 다시 적습니다): ${errorSummary(e)}`));
   try {
     await clearPartnerKeep();
     await pool().query(`DROP DATABASE IF EXISTS \`${base}\``);
@@ -565,10 +560,16 @@ export async function passwordsChangedSince(): Promise<{ neo_id: string; neo_pas
  * ids 가운데 마지막 가져오기(견줄 기준 base 의 덤프) 뒤에 이 시스템에서도 비밀번호를 바꾼 직원. 양쪽에서 바꿨으면 이 시스템의 것을 둔다(가져오기·전환이 함께 쓰는 규칙).
  * 비밀번호를 적은 때가 그 덤프보다 뒤라도 다음은 직원이 바꾼 것이 아니다: 지금 해시가 기준의 비밀번호와 맞음(가져오기·설치가 맞춘 것),
  * 전환 지문(app_cutover_pass)이 기준과 다름(멈춘 앞 시도가 이미 맞춘 것).
+ * 기준이 없으면 「바꾼 직원 없음」이 아니라 알 수 없는 것이라 멈춘다. 해시가 아직 없는 새 직원만이면 가릴 것이 없다
  */
 export async function ownPasswords(c: Db, base: string, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
   const since = dumpTimeKst(await dumpRefOf(base, c));
-  if (!since || !ids.length) return new Set();
+  if (!since) {
+    const [has] = await c.query("SELECT 1 FROM app_member_auth WHERE neo_id IN (?) LIMIT 1", [ids]);
+    if ((has as unknown[]).length) throw new Error(noPassBase(base));
+    return new Set();
+  }
   const [r] = await c.query(
     `SELECT a.neo_id, a.pass_hash, b.neo_pass FROM app_member_auth a
        LEFT JOIN \`${base}\`.fone_member b ON b.neo_id = a.neo_id
@@ -583,18 +584,37 @@ export async function ownPasswords(c: Db, base: string, ids: string[]): Promise<
   return own;
 }
 
+const noPassBase = (base: string) =>
+  `직원 비밀번호를 어느 쪽에서 바꿨는지 가릴 지난 기준(${base})이 없어 전환하지 않았습니다. 그대로 바꾸면 새 인트라넷에서 바꾼 비밀번호가 예전 것으로 돌아갈 수 있습니다. 시스템 담당에게 알려 주세요`;
+/**
+ * 가져온 적이 없어 지난 기준이 원래 없는 전환: 예전 쪽 비밀번호가 바뀐 직원이 있으면 옛 표를 바꾸기 전에 멈춘다(ownPasswords 가 가릴 수 없다).
+ * 새 직원이나 비밀번호가 그대로인 직원뿐이면 맞출 것이 없으므로 막지 않는다. 읽기만 한다
+ */
+async function checkPasswordBase(names: ReturnType<typeof syncDbs>, resuming: boolean) {
+  if (await dumpRefOf(names.base)) return;
+  // 멈춘 전환을 다시 하는 때는 적어 둔 지문이 먼저다(칸은 이미 덤프 값이거나 비어 있다)
+  const [r] = await pool().query(
+    `SELECT 1 FROM \`${names.stage}\`.fone_member s JOIN app_member_auth a ON a.neo_id = s.neo_id
+       LEFT JOIN fone_member m ON m.neo_id = s.neo_id LEFT JOIN app_cutover_pass p ON p.neo_id = s.neo_id AND ?
+      WHERE s.neo_pass <> '' AND SHA2(s.neo_pass, 256) <> COALESCE(p.pass_sha, SHA2(NULLIF(m.neo_pass, ''), 256)) LIMIT 1`,
+    [resuming],
+  );
+  if ((r as unknown[]).length) throw new Error(noPassBase(names.base));
+}
+
 /** 전환이 옛 표를 이미 갈아 끼웠는지 (실패했을 때 안내를 다르게 한다) */
 let replaced = false;
 
 /**
  * 전환이 쓸 두 자료를 갖춘다: 마지막으로 반영한 덤프(last → base)와 바꿀 덤프(ref → stage). 업무 자료는 건드리지 않는다. 갖추지 못하면 던진다.
- * 업체 이름·계좌 가운데 「새 인트라넷에서 고친 것」은 마지막으로 반영한 덤프와 견주어 가린다. 그 기준이 없거나 다른 덤프면(DB 를 되살린 직후 등) 고친 것으로 잘못 보아
- * 예전 인트라넷에서 바꾼 계좌를 옛 값으로 덮으므로, 아무것도 바꾸기 전에 갖춘다. 멈춘 전환을 다시 하고(resuming) 이미 떠 둔 것이 있으면 그것을 쓰므로 보지 않는다
+ * 업체 이름·계좌·직원 비밀번호 가운데 「새 인트라넷에서 고친 것」은 마지막으로 반영한 덤프와 견주어 가린다. 그 기준이 없거나 다른 덤프면(DB 를 되살린 직후 등)
+ * 예전 인트라넷에서 바꾼 계좌를 옛 값으로 덮거나 새 인트라넷에서 바꾼 비밀번호를 예전 것으로 되돌리므로, 아무것도 바꾸기 전에 갖춘다.
+ * 멈춘 전환을 다시 할 때도(resuming) 갖춘다: 떠 둔 업체 계좌는 비밀번호를 가려 주지 않는다
  */
 export async function cutoverSources(x: DumpCtx, ref: string, last: string, resuming = false) {
   const names = syncDbs(x.database);
   const busy = "Cloud SQL에서 다른 작업이 진행 중입니다. 잠시 뒤 다시 실행하세요";
-  if (last && !(resuming && (await partnerKept()))) {
+  if (last) {
     if ((await ensureDump(x, last, names.base, BASE_NAME)) === "busy") throw new Error(busy);
     // 운영 DB 와 같은 글자로 견주게 한다(바뀐 것만 가져오기도 세 DB 를 이렇게 맞춘다. 여러 번 해도 같다)
     const c = await pool().getConnection();
@@ -606,6 +626,7 @@ export async function cutoverSources(x: DumpCtx, ref: string, last: string, resu
   }
   await checkPartnerBase(names.base, resuming);
   if ((await receiveDump(x, ref, names.stage)) === "busy") throw new Error(busy);
+  await checkPasswordBase(names, resuming);
 }
 
 async function fullReplace(
@@ -623,6 +644,9 @@ async function fullReplace(
   // 견줄 기준을 맞추고, 덤프를 먼저 따로 받아 원본 지문과 견준다. 다르면 운영 DB에는 손대지 않고 멈춘다
   log(`먼저 따로 받아 확인: gs://${a.bucket}/${a.files.dump}`);
   await cutoverSources(a, a.ref, a.last, a.resuming);
+  // 실패할 수 있는 버킷 일은 바꾸기 전에 한다(날수 설정 확인, 이 덤프 한 벌 남기기)
+  keepDays();
+  await keepDump(a.bucket, a.dumps, a.ref);
   log("바꾸기 전 백업을 만듭니다");
   await backup(a.project, a.instance);
   // 업체 계좌 나눈 값은 바꾸는 동안 화면이 다시 나눠 덮을 수 있어 먼저 따로 떠 둔다
@@ -646,7 +670,6 @@ async function fullReplace(
   log("지문 일치: 새 DB의 옛 표가 예전 인트라넷과 같습니다");
   return cutoverBody(a, {
     cafe24: () => applyCafe24(async () => cafe24, log, { replaced: true }),
-    recordImported: () => recordImported(a.bucket, a.dumps, a.ref),
   });
 }
 
@@ -658,7 +681,7 @@ async function fullReplace(
  */
 export async function cutoverBody(
   a: { database: string; ref: string; names: ReturnType<typeof syncDbs> },
-  steps: { cafe24: () => Promise<Cafe24Result>; recordImported: () => Promise<void> },
+  steps: { cafe24: () => Promise<Cafe24Result> },
 ): Promise<string> {
   const zc = await pool().getConnection();
   try {
@@ -715,7 +738,6 @@ export async function cutoverBody(
   } finally {
     settle.release();
   }
-  await steps.recordImported();
   await carryPartnerAccounts();
   // 옛 표에 섞인 값(승인·PO 칸 빈칸, 카드 구분 옛 이름, 줄 상태, 공통 칸, 팀·국·아이디 빈칸, 줄 번호·계산서 빈 줄·날짜 모양)을 한 모양으로.
   // 전환 때만 한다(가져오기 중엔 옛 승인을 막게 된다). 팀 이름은 설정의 팀 목록 글자로 맞춘다
@@ -948,7 +970,10 @@ export async function work(project: string, bucket: string, instance: string, da
       const schemaLock = await takeLock(MIGRATE_LOCK, MIGRATE_WAIT_SEC);
       if (!schemaLock) throw new Error("다른 곳에서 표를 맞추는 중입니다. 잠시 뒤 다시 하세요");
       const msg = await fullReplace({ project, bucket, instance, database, ref, last, files: d.all.get(ref)!, dumps: d, names, resuming: halfway }).finally(() => dropLock(schemaLock, MIGRATE_LOCK));
-      await finishCutoverDone(msg, !!taken, names.base);
+      await finishCutoverDone(msg, !!taken, names.base, async () => {
+        await noteSyncState(ref, null);
+        await pruneKeep(bucket, d, ref);
+      });
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
       // 옛 표를 바꾸기 전에 멈췄으면 떠 둔 업체 계좌도 버린다. 남기면 다음 전환이 그 사이 직원이 고친 계좌 대신 이 옛 사본을 되돌린다.
