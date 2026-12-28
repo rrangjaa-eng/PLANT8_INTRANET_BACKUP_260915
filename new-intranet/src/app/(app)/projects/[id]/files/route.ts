@@ -10,7 +10,7 @@ import { disposition, plain } from "@/lib/fileHttp";
 import { FILE_KEEP_YEARS } from "@/lib/fileKinds";
 import { openFile } from "@/lib/fileStore";
 import { projectFiles } from "@/lib/repo/paymentFiles";
-import { uniqueNames, zipStream, type ZipEntry } from "@/lib/zip";
+import { uniqueNames, zipFits, zipStream, type ZipEntry } from "@/lib/zip";
 
 export const dynamic = "force-dynamic";
 /** 폴더·파일 이름에 쓸 수 없는 글자를 뺀다(끝의 점·빈칸도 윈도우가 받지 않는다) */
@@ -24,8 +24,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const names = uniqueNames(files.map((f) => `P.NO ${f.pay} ${safe(f.company)}`.trim() + `/${f.kind}_${f.name}`));
   const entries: ZipEntry[] = files.map((f, i) => ({
     name: names[i], bytes: f.bytes, crc32: f.crc32,
-    open: async () => (f.gone ? null : ((await openFile(f.key)) as unknown as AsyncIterable<Uint8Array> | null)),
+    open: async () => (f.gone || !f.key ? null : ((await openFile(f.key)) as unknown as AsyncIterable<Uint8Array> | null)),
   }));
+  // 받기 시작한 뒤에는 안내할 수 없으므로 먼저 크기를 본다
+  if (!zipFits(entries)) return plain("증빙이 너무 많아 한 번에 받을 수 없습니다(압축 파일 한 개는 4GB까지). 페이먼트 화면에서 나눠 받아 주세요.", 400);
   const missing = (list: string[]): ZipEntry | null => {
     if (!list.length) return null;
     // 메모장이 한글을 바로 읽게 BOM 을 붙인다

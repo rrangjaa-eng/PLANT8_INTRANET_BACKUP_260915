@@ -36,6 +36,10 @@ const central = (e: ZipEntry, name: Buffer, at: number) => {
   return Buffer.concat([b, name]);
 };
 
+/** 이 형식(ZIP64 아님)에 다 들어가는가: 파일 수와 전체 크기. 마지막 안내 글의 자리를 남긴다 */
+export const zipFits = (list: Pick<ZipEntry, "name" | "bytes">[]) =>
+  list.length < 0xffff && list.reduce((n, e) => n + e.bytes + 76 + 3 * Buffer.byteLength(e.name), 100_000) <= ZIP_MAX;
+
 /** last: 다 돈 뒤 마지막에 붙일 파일(빠진 파일 안내). 없으면 null */
 export async function* zipStream(list: ZipEntry[], last: (missing: string[]) => ZipEntry | null): AsyncGenerator<Uint8Array> {
   const dir: Buffer[] = [], missing: string[] = [];

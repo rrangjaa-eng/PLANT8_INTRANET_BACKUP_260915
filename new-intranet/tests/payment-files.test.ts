@@ -15,10 +15,10 @@ import type { Member } from "@/lib/roles";
 import { cleanFileName, FILE_KEEP_YEARS, guessKind, isHeic, MAX_DRAFT_FILES, MAX_FILE_BYTES, MAX_FILES, sniffMime, UNLINKED_KEEP_DAYS } from "@/lib/fileKinds";
 import { shrinkSize } from "@/lib/fileClient";
 import { bodyWithin, disposition } from "@/lib/fileHttp";
-import { uniqueNames, zipStream, type ZipEntry } from "@/lib/zip";
+import { uniqueNames, zipFits, zipStream, type ZipEntry } from "@/lib/zip";
 import { addFile, attachDrafts, draftKey, filesOfDraft, filesOfPayment, projectFiles, pruneFiles, setFileKind, takeOffFile, viewPayment, visibleFile } from "@/lib/repo/paymentFiles";
 import { CUTOVER_WIPE, wipeSql } from "@/lib/cutover";
-import { deletePayment, getPayment, lockLines, PAYMENT_BODY, PAYMENT_LOCK_TX, PAYMENT_VER } from "@/lib/repo/payments";
+import { deletePayment, getPayment, lockLines, lockPayment, PAYMENT_BODY, PAYMENT_LOCK_TX, PAYMENT_VER } from "@/lib/repo/payments";
 import { getProject } from "@/lib/repo/projects";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { openFile } from "@/lib/fileStore";
@@ -94,6 +94,12 @@ describe("증빙 한 번에 받기 zip", () => {
   });
   it("내용이 기록한 크기와 다르면 온전한 것처럼 끝내지 않는다", async () => {
     await expect(async () => { for await (const _ of zipStream([{ ...entry("a", PDF), bytes: PDF.length + 1 }], () => null)); }).rejects.toThrow("크기");
+  });
+  it("담을 수 없는 크기·개수는 받기 전에 안다", () => {
+    const e = (bytes: number) => ({ name: "a.pdf", bytes });
+    expect(zipFits([e(10)])).toBe(true);
+    expect(zipFits(Array.from({ length: 410 }, () => e(10 * 1024 * 1024)))).toBe(false);
+    expect(zipFits(Array.from({ length: 0xffff }, () => e(1)))).toBe(false);
   });
   it("같은 이름은 번호를 붙인다", () => expect(uniqueNames(["a/x.pdf", "a/X.pdf", "a/x.pdf", "b/x.pdf"])).toEqual(["a/x.pdf", "a/X (2).pdf", "a/x (3).pdf", "b/x.pdf"]));
 });
@@ -286,6 +292,32 @@ describe("페이먼트에 붙이고 빼기", () => {
     expect((await filesOfPayment(keep))[0]).toMatchObject({ id: old.id, gone: true });
     await expect(visibleFile(me, old.id)).rejects.toThrow("보관 기간");
     expect(await pruneFiles()).toBe(0);
+  });
+
+  it("승인과 겹치지 않게 페이먼트를 잠근 뒤 지우고, 못 지운 파일이 다른 파일을 막지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pay = await newPay(lines[3]);
+    const [a] = await put(me, pay), b = (await put(me, pay, "b.pdf"))[1];
+    await exec(`UPDATE app_file SET uploaded_at = DATE_SUB(uploaded_at, INTERVAL ${FILE_KEEP_YEARS} YEAR) WHERE id IN (?,?)`, [a.id, b.id]);
+    const keyOf = async (id: number) => (await one<{ obj_key: string | null }>("SELECT obj_key FROM app_file WHERE id = ?", [id]))!.obj_key;
+    const ka = (await keyOf(a.id))!, kb = (await keyOf(b.id))!;
+    // 지울 수 없는 파일: 같은 이름의 폴더
+    fs.rmSync(path.join(dir, ka)); fs.mkdirSync(path.join(dir, ka));
+    let done = false, run!: Promise<number>;
+    await tx(async (c) => {
+      await lockPayment(pay, c); // 승인이 쥔 자물쇠
+      run = pruneFiles().finally(() => { done = true; });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(done).toBe(false);
+      expect(fs.existsSync(path.join(dir, kb))).toBe(true); // 승인이 끝나기 전에는 지우지 않는다
+    }, undefined, PAYMENT_LOCK_TX);
+    expect(await run).toBe(1);
+    expect(await keyOf(a.id)).toBe(ka); // 남아서 다음에 다시 한다. 그래도 열 수는 없다
+    expect(await keyOf(b.id)).toBeNull();
+    expect((await filesOfPayment(pay)).map((x) => x.gone)).toEqual([true, true]);
+    fs.rmSync(path.join(dir, ka), { recursive: true });
+    expect(await pruneFiles()).toBe(1);
+    expect(await keyOf(a.id)).toBeNull();
   });
 
   it("운영처럼 버킷에 두고, 버킷이 안 되면 붙지 않는다", async (ctx) => {
