@@ -63,9 +63,10 @@ describe("gcloud --filter", () => {
     [/sql backups list/, [{ description: "되살리기 전 restore-1-1" }], [{ description: "되살리기 전 restore-2-2" }, {}]],
     [/monitoring policies list/, [{ displayName: "인트라넷: 가" }], [{ displayName: "인트라넷: 나" }, {}]],
   ];
-  const lib = "/opt/google-cloud-sdk";
+  // 깔린 곳은 컴퓨터마다 다르다(GitHub 검사는 /usr/lib, Cloud Shell 은 또 다름): gcloud 에게 묻고, gcloud 가 쓰는 파이썬으로 돌린다
+  const [lib, python] = (spawnSync("gcloud", ["info", "--format=value(installation.sdk_root,basic.python_location)"], { encoding: "utf8" }).stdout ?? "").trim().split("\t");
   const evaluate = (cases: { filter: string; rows: unknown[] }[]) => {
-    const r = spawnSync("python3", ["-I", "-c", `
+    const r = spawnSync(python, ["-I", "-c", `
 import sys, json
 sys.path[:0] = [sys.argv[1] + "/lib", sys.argv[1] + "/lib/third_party"]
 from googlecloudsdk.core.resource import resource_filter
