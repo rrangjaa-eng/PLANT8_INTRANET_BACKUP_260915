@@ -53,7 +53,7 @@ class Guard(unittest.TestCase):
             "codex exec 검토해", "codex exec -m gpt-x 검토해", "codex exec --effort medium 검토해", "codex exec -m gpt-x --effort high 검토",
             "codex exec -m gpt-x -c model_reasoning_effort=\"xhigh\" 검토", "codex review --base main", "codex -m gpt-x exec 검토",
             "cd app && timeout 900 codex exec -m gpt-x 검토 > out.txt 2>&1", "for i in 1 2; do (X=1 codex exec 검토 &) ; done",
-            "git status # 확인\ncodex exec 검토", "codex exec - <<'E'\n내용 --effort medium -m x\nE", "codex exec \\\n -m gpt-x 검토", "codex exec -m gpt-x -- --effort medium",
+            "git status # 확인\ncodex exec 검토", "codex exec - <<'E'\n내용 --effort medium -m x\nE", "codex exec \\\n -m gpt-x 검토", "cat > a.md <<'E'\nit's\nE\ncodex exec 검토", "codex exec -m gpt-x -- --effort medium",
             "codex exec \"$(cat p.txt)\"", "codex exec -- \"$PROMPT\"", "codex exec 작업 # -m gpt-x --effort medium", f"codex exec {OK} 하나 && codex exec 둘",
         ):
             self.assertIn("코덱스 실행을 멈췄", self.bash(command) or "", command)
@@ -66,7 +66,7 @@ class Guard(unittest.TestCase):
             "codex --version", "codex debug models", "codex login --device-auth", "codex exec --help", "codex debug exec",
             "codex exec review --help", "codex exec --json --help", f"codex exec {OK} 작업 # --effort high 말고", f"codex exec {OK} '#1 고치기' # it's",
             # 실행이 아니라 글
-            "git commit -m 'codex exec --effort high 막기'", "grep -rn 'codex exec' .", "echo codex exec", "cat > a.md <<'E'\ncodex exec 검토\nE", "echo '따옴표 안 닫힘; codex exec",
+            "git commit -m 'codex exec --effort high 막기'", "grep -rn 'codex exec' .", "echo codex exec", "cat > a.md <<'E'\ncodex exec 검토\nE", "cat <<E\nE\ntrue", f"cat <<A > a; cat <<'B'\nit's\nA\ncodex exec\nB\ncodex exec {OK} 작업", "echo '따옴표 안 닫힘; codex exec",
         ):
             self.assertIsNone(self.bash(command), command)
 
@@ -84,9 +84,12 @@ class Guard(unittest.TestCase):
         for passed in (self.bash(f"codex exec {OK} 그림"), self.call("Agent", {"description": "재검토 지적 수정"}), self.call("Agent", {"description": "프리뷰"}), self.call("Agent", {"description": "Live preview"})):
             self.assertIsNone(passed)
         for command in (f"git diff > review.patch && codex exec {OK} 문서화", f"git status -- review.md; codex exec {OK} -o /tmp/review.md 문서화",
+                        f"codex exec {OK} --output-last-message=review.md 문서화", f"codex exec {OK} -oreview.md 문서화",
+                        f"codex exec {OK} - <<'E'\n문서화\nE\ncat review.md", f"cat review.md; codex exec {OK} 문서화",
                         f"git commit -qm '{CAUSE}' && codex exec {OK} 검토"):  # 다른 명령의 낱말, 앞에서 커밋이 바뀌는 명령
             self.assertIsNone(self.bash(command), command)
-        self.assertIsNotNone(self.bash(f"codex exec {OK} - < review.txt"))
+        for command in (f"codex exec {OK} - < review.txt", f"echo 검토 | codex exec {OK} -", f"git checkout -- a; {review}"):
+            self.assertIsNotNone(self.bash(command), command)
         self.commit("같은 원인: <근원> / 찾아본 곳 <화면·파일>")  # 안내 예시 그대로
         self.assertIsNotNone(self.bash(review))
         self.commit(f"더함\n\n{CAUSE}")
@@ -99,6 +102,11 @@ class Guard(unittest.TestCase):
         next(p for p in self.state.iterdir() if p.read_text()).write_text("없는커밋")
         self.commit("고침")
         self.assertEqual(self.hook("{}").stdout, "")
+
+    def test_blocked_is_not_a_review(self):
+        self.assertIsNotNone(self.bash(f"codex exec {OK} 검토 && codex exec 문서화"))
+        self.commit("고침")
+        self.assertIsNone(self.bash(f"codex exec {OK} 검토"))
 
     def test_two_folders(self):
         review = f"codex exec {OK} 검토"
@@ -139,6 +147,18 @@ class Guard(unittest.TestCase):
         self.git("checkout", "-q", "claude/x")
         self.git("merge", "-q", "-m", "main 합침", "base")
         self.assertIsNone(self.bash(review))  # main을 받기만 한 것은 고친 것이 아니다
+        self.git("checkout", "-qb", "fix2")
+        change("g", "고침4")
+        self.git("checkout", "-q", "claude/x")
+        self.git("merge", "-q", "--no-ff", "-m", CAUSE, "fix2")
+        self.assertIsNone(self.bash(review))  # 합친 커밋 자체에 적은 줄
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.git("branch", "-m", "base", "main")
+        self.git("checkout", "-q", "main")
+        change("h", "로컬 main 새 커밋")
+        self.git("checkout", "-q", "claude/x")
+        self.git("merge", "-q", "--no-ff", "-m", "main 합침", "main")
+        self.assertIsNone(self.bash(review))
         change("f", "같은 원인: <button> 타입 누락 / 찾아본 곳 폼")
         self.assertIsNone(self.bash(review))
 
