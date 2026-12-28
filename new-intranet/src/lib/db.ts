@@ -1,7 +1,7 @@
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { nowKst } from "./dates";
-import { DuplicateSubmit, giveBack, takeToken, tokenWritten } from "./once";
-import { logSlow, logWarn } from "./log";
+import { DuplicateSubmit, gate, giveBack, takeToken, tokenWritten } from "./once";
+import { errorSummary, logSlow, logWarn } from "./log";
 import { SLOW, secText } from "./slow";
 
 declare global {
@@ -80,6 +80,24 @@ export class PoolBusy extends Error {
   }
 }
 
+/** 오래 걸린 저장의 진행 중 표시가 이미 치워졌다(saveGate.waitSavesDone). 그사이 전환이 시작됐을 수 있어 저장하지 않는다. 화면 문구는 action.dbMessage */
+export class SaveExpired extends Error {
+  code = "SAVE_EXPIRED";
+  constructor() {
+    super("저장이 너무 오래 걸려 진행 중 표시가 치워짐");
+  }
+}
+/** 진행 중 표시를 새로 적는 간격. 질의 한도(30초)를 더해도 saveGate.SAVE_MAX_MIN 보다 훨씬 짧다 */
+const GATE_TOUCH_MS = 60_000;
+/** 관문을 지난 저장이 오래 걸리면 진행 중 표시를 새로 적는다. 연결을 받을 때마다와 확정 직전에 부른다(보통 저장은 1분 안에 끝나 아무것도 하지 않는다) */
+async function keepGate(c: PoolConnection) {
+  const g = gate();
+  if (!g || Date.now() - g.at < GATE_TOUCH_MS) return;
+  const [r] = await c.query<ResultSetHeader>({ sql: "UPDATE app_save_running SET started_at = ? WHERE id = ?", timeout: DB_LIMITS.queryMs }, [nowKst(), g.id]);
+  if (!r.affectedRows) throw new SaveExpired();
+  g.at = Date.now();
+}
+
 function createPool(): Pool {
   const p = mysql.createPool({ ...connectionOptions({ dateStrings: true, decimalNumbers: true, connectTimeout: DB_LIMITS.connectMs }), connectionLimit: POOL_SIZE });
   // 새 연결마다 한 번. 같은 연결의 다음 질의보다 먼저 돈다(연결 안의 명령은 차례로 돈다).
@@ -109,7 +127,9 @@ export async function takeConn(p: Pool = pool(), limitMs: number = DB_LIMITS.acq
   const started = Date.now();
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let received = false;
   const got = p.getConnection().then((c) => {
+    received = true;
     if (timedOut) c.release();
     return c;
   });
@@ -124,10 +144,18 @@ export async function takeConn(p: Pool = pool(), limitMs: number = DB_LIMITS.acq
       }),
     ]);
     const waited = Date.now() - started;
-    if (waited >= SLOW.acquireMs) logSlow("db", `DB 연결을 ${secText(waited)} 기다림(연결 ${POOL_SIZE}개가 모두 쓰이는 중이었음)`);
+    if (waited >= SLOW.acquireMs) logSlow("db", `DB 연결을 받는 데 ${secText(waited)} 걸림(연결 ${POOL_SIZE}개가 모두 쓰이는 중이었거나 새 연결이 늦음)`);
+    try {
+      await keepGate(c);
+    } catch (e) {
+      c.release();
+      throw e;
+    }
     return c;
   } catch (e) {
-    if (e instanceof PoolBusy) logSlow("db", `DB 연결을 ${secText(limitMs)} 기다리다 멈춤(연결 ${POOL_SIZE}개가 모두 쓰이는 중)`);
+    const waited = Date.now() - started;
+    if (e instanceof PoolBusy) logSlow("db", `DB 연결을 ${secText(limitMs)} 기다리다 멈춤(연결 ${POOL_SIZE}개가 모두 쓰이는 중이거나 새 연결이 늦음)`);
+    else if (!received && waited >= SLOW.acquireMs) logSlow("db", `DB 연결을 ${secText(waited)} 기다렸지만 받지 못함(${errorSummary(e)})`);
     got.catch(() => undefined); // 늦게 실패한 연결 받기가 처리 안 된 오류로 남지 않게
     throw e;
   } finally {
@@ -243,6 +271,7 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
         }
       }
       const out = await fn(conn);
+      await keepGate(conn);
       await conn.commit();
       if (once) tokenWritten(once);
       return out;

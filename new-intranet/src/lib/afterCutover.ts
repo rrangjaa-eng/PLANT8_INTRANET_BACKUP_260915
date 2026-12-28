@@ -7,6 +7,7 @@
  *   - 한 달 뒤 정리(가져오기 작업 CLOSE_ROLLBACK=1)가 이 DB들을 지운다.
  * 견주기는 diffTables 한 곳이다(두 쓰임이 같은 규칙: 기본 키로 줄을 맞추고, 칸 값은 글자 대소문자·끝 공백까지 구분).
  */
+import { createHash } from "node:crypto";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { one, pool, type Db } from "./db";
 import { isHiddenCol, isLegacyTable, isLocalOnlyCol, isMoneyCol, LEGACY_MONEY, legacyColLabel, legacyLabel } from "./legacyTables";
@@ -156,6 +157,19 @@ export async function diffTables(before: string, after: string, rowLimit: number
   }
   return out;
 }
+/**
+ * 무엇이 달라졌는지의 지문(diffTables 를 rowLimit null 로 부른 결과). 건수가 같아도 다른 줄·다른 값이면 달라진다.
+ * 로그인만 해도 바뀌는 칸은 넣지 않는다. 달라진 것이 없으면 빈 글자
+ */
+export function diffSig(d: TableDiff[]): string {
+  if (!d.length) return "";
+  const what = d.map((x) => [
+    x.table, x.added, x.changed, x.deleted,
+    x.rows.map((r) => [r.kind, r.key, (r.kind === "추가" ? x.columns.filter((c) => !isLocalOnlyCol(x.table, c)) : r.cols).map((c) => [c, r.after?.[c] ?? null])]),
+  ]);
+  return createHash("sha256").update(JSON.stringify(what)).digest("hex");
+}
+
 /** 「프로젝트 추가 1·수정 2, 페이먼트 추가 1」 같은 한 줄(바뀐 것이 없으면 "") */
 export function diffSummary(d: TableDiff[]): string {
   return d

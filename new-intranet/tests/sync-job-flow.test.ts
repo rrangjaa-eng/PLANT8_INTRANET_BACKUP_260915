@@ -90,6 +90,7 @@ const B = "20261221T010000Z";
 const C = "20261222T010000Z";
 const D = "20261223T010000Z";
 const E = "20261224T010000Z";
+const F = "20261224T020000Z";
 
 describe("가져오기 한 회차 — 갈래마다 실제로", () => {
   it("버킷에 덤프가 없으면 아무것도 하지 않고, 넘어가는 날 실행(REQUIRE_NEW)이면 실패로 끝난다", async (ctx) => {
@@ -206,8 +207,17 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
       await expect(close()).rejects.toThrow("30일이 지난 뒤");
       await q("UPDATE app_cutover SET finished_at = NOW() - INTERVAL 31 DAY WHERE id = 1");
       await expect(close()).rejects.toThrow("확인하지 않았습니다");
+      // 확인한 뒤 같은 건을 또 고친 자료가 아직 견주지 않은 채 올라와 있으면, 정리가 먼저 살펴보고(건수는 같아도) 다시 멈춘다
+      expect(await ackOldInput((await getSyncState())!.old_input_sig!, "시험")).toBe(true);
+      await q(`UPDATE \`${ORIGIN}\`.fone_client SET partner_name = CONCAT(partner_name, ' 또 고침') ORDER BY num LIMIT 1`);
+      await upload(F);
+      const note = (await getSyncState())!.old_input_note;
+      fake.busy = true;
+      await expect(close()).rejects.toThrow("아직 살펴보지 못해").finally(() => (fake.busy = false));
+      await expect(close()).rejects.toThrow("확인하지 않았습니다");
+      expect((await getSyncState())!.old_input_note).toBe(note);
       await q("INSERT INTO app_cutover_pass (neo_id, pass_sha) VALUES ('__flow', SHA2('x', 256))");
-      expect(await ackOldInput((await getSyncState())!.old_input_note!, "시험")).toBe(true);
+      expect(await ackOldInput((await getSyncState())!.old_input_sig!, "시험")).toBe(true);
       await close();
       const [dbs] = await admin!.query("SELECT SCHEMA_NAME n FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN (?)", [[names.snapshot, names.stage, names.oldInput, names.base]]);
       expect(dbs).toEqual([]);
@@ -219,6 +229,14 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
       await upload(E);
       await expect(work()).resolves.toBeUndefined();
     });
+  });
+
+  it("확인하지 않은 입력 경고는 한국 시간 오전 9시 첫 회차에 한 번 다시 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const st = { ...(await getSyncState())!, old_input_ref: ref(E), old_input_note: "페이먼트 수정 1", old_input_sig: "a", old_input_ack_sig: null };
+    const at = (hm: string) => new Date(`2026-12-28T${hm}:00Z`);
+    expect(job.remindOldInput(st, at("00:05"))).toContain("페이먼트 수정 1");
+    expect([job.remindOldInput(st, at("00:20")), job.remindOldInput(st, at("09:05")), job.remindOldInput({ ...st, old_input_ack_sig: "a" }, at("00:05"))]).toEqual([null, null, null]);
   });
 
   describe("한 번에 한 회차(runOnce)", () => {
@@ -246,7 +264,10 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
       const objs = keys("");
       try {
         await expect(job.runOnce()).resolves.toBeUndefined();
+        process.env.CLOSE_ROLLBACK = "1"; // 사람이 돌린 회차는 한 것으로 오해하지 않게 실패로 끝난다
+        await expect(job.runOnce()).rejects.toThrow("되살리는 중");
       } finally {
+        delete process.env.CLOSE_ROLLBACK;
         await admin!.query(`DROP DATABASE \`${LIVE}${HOLD_SUFFIX}\``);
       }
       expect(fake.calls.length).toBe(calls);

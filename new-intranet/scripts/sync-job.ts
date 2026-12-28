@@ -21,7 +21,7 @@ import zlib from "node:zlib";
 import mysql from "mysql2/promise";
 import { connectionOptions, pool, nowKst, tx, type Db } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
-import { fitOldTables } from "../src/lib/schema";
+import { fitOldTables, MIGRATE_LOCK, MIGRATE_WAIT_SEC } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
 import { syncPartnerAccounts } from "../src/lib/repo/accounts";
 import { normalizeLegacyValues, normalizeSummary } from "../src/lib/legacyNormalize";
@@ -32,15 +32,15 @@ import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeA
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import {
   AFTER_CUTOVER_DAYS, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, markCutoverRunning, settleSaves, noteCutoverClosed, noteCutoverResult, noteOldInput,
-  noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, oldInputOpen, recordCutoverDone, takeCutover, type Cutover,
+  noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, oldInputOpen, recordCutoverDone, takeCutover, type Cutover, type SyncState,
 } from "../src/lib/cutover";
 import { dumpWhen, sourceSilent } from "../src/lib/syncDump";
-import { cutoverReport, dbExists as dbExistsIn, diffSummary, diffTables, snapshotLegacy, syncDbs } from "../src/lib/afterCutover";
+import { cutoverReport, dbExists as dbExistsIn, diffSig, diffSummary, diffTables, snapshotLegacy, syncDbs } from "../src/lib/afterCutover";
 import { DumpRejected, safeDump } from "./dumpGuard";
 import { errorSummary, logError, logWarn } from "../src/lib/log";
 import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import { dropCutoverConstraints, ensureCutoverConstraints } from "../src/lib/constraints";
-import { restoreHeld } from "../src/lib/restoreHold";
+import { restoreHeld, restoreHeldNoDb } from "../src/lib/restoreHold";
 import bucketFolders from "../deploy/bucket-folders.json";
 import { URGENT_LABEL } from "../src/lib/deployWindow";
 import { deployLag, PR_FILES, type ChangedFile, type Compare } from "../src/lib/deployLag";
@@ -621,9 +621,11 @@ export async function cutoverBody(
 }
 
 /** 한 번에 한 회차만: DB에 이름표 잠금을 걸고 끝날 때까지 쥔다. 못 걸면 앞 회차가 아직 도는 중이다 */
-async function takeLock(): Promise<mysql.Connection | null> {
+const SYNC_LOCK = "plant8_intranet_sync";
+/** 이름표 잠금을 따로 연 연결로 쥔다(연결을 닫으면 풀린다). waitSec 안에 못 쥐면 null */
+async function takeLock(name: string, waitSec: number): Promise<mysql.Connection | null> {
   const c = await mysql.createConnection(connectionOptions({ database: undefined }));
-  const [r] = await c.query("SELECT GET_LOCK('plant8_intranet_sync', 0) ok");
+  const [r] = await c.query("SELECT GET_LOCK(?, ?) ok", [name, waitSec]);
   if (Number((r as { ok: number | null }[])[0]?.ok) === 1) return c;
   await c.end().catch(() => {});
   return null;
@@ -636,17 +638,20 @@ export async function runOnce() {
   const instance = env("INSTANCE");
   const database = env("DB_NAME");
 
-  const lock = await takeLock();
+  // 사람이 일부러 돌린 회차(전환·새 자료 요구·한 달 뒤 정리)는 건너뛰면 「한 것」으로 오해한다. 실패로 끝내 다시 돌리게 한다
+  const manual = process.env.FULL_REPLACE === "1" || process.env.REQUIRE_NEW === "1" || process.env.CLOSE_ROLLBACK === "1";
+  const lock = await takeLock(SYNC_LOCK, 0);
   if (!lock) {
-    // 사람이 일부러 돌린 회차(전환·새 자료 요구·한 달 뒤 정리)는 건너뛰면 「한 것」으로 오해한다. 실패로 끝내 다시 돌리게 한다
-    if (process.env.FULL_REPLACE === "1" || process.env.REQUIRE_NEW === "1" || process.env.CLOSE_ROLLBACK === "1")
-      throw new Error("앞선 가져오기·전환이 아직 진행 중입니다. 끝난 뒤 다시 실행하세요");
+    if (manual) throw new Error("앞선 가져오기·전환이 아직 진행 중입니다. 끝난 뒤 다시 실행하세요");
     return log("앞선 회차가 아직 진행 중이라 이번 회차는 건너뜁니다");
   }
   try {
     // DB 를 되살리는 중이면(deploy/restore-db.sh 가 표시 DB 를 만든다) 운영 DB 에 쓰는 일(가져오기·업체 계좌 나눔)을 아무것도 하지 않는다.
     // 되살리는 중인 DB 에 쓰거나 지우려는 DB 를 붙잡지 않게. 스크립트가 15분 실행도 멈추지만, 손으로 돌린 회차도 여기서 멈춘다
-    if (await restoreHeld(database)) return log("DB를 되살리는 중이라 이번 회차는 아무것도 하지 않습니다");
+    if (await restoreHeld(database)) {
+      if (manual) throw new Error("DB를 되살리는 중이라 아무것도 하지 않았습니다. 되살리기가 끝난 뒤 다시 실행하세요");
+      return log("DB를 되살리는 중이라 이번 회차는 아무것도 하지 않습니다");
+    }
     // 배포 뒤처짐 확인은 가져오기 성공·실패와 상관없이 먼저 한다(가져오기가 계속 실패하는 까닭이 옛 버전일 수도 있다)
     await checkDeployLag().catch((e) => log(`배포 뒤처짐 확인 중 오류: ${e instanceof Error ? e.message : e}`));
     await work(project, bucket, instance, database);
@@ -697,12 +702,12 @@ export async function checkDeployLag(now = new Date(), get: typeof fetch = fetch
 
 export async function work(project: string, bucket: string, instance: string, database: string) {
   // 새 표(app_*)를 먼저 맞춘다. 아래에서 읽고 쓰는 전환 상태·가져오기 기록 표가 늘 있게 한다
-  await applyAppTables(log);
+  await applyAppTables(log, { job: true });
   // 전환이 끝났으면 더는 가져오지 않는다. 예약이 있으면 이번 회차가 전환을 실행한다
   const cut = await getCutover();
   const forced = process.env.FULL_REPLACE === "1";
   // 한 달 뒤 정리(deploy/stop-sync.sh 가 이 값을 주고 한 번 돌린다)
-  if (process.env.CLOSE_ROLLBACK === "1") return closeAfterCutover(bucket, database, cut);
+  if (process.env.CLOSE_ROLLBACK === "1") return closeAfterCutover(project, bucket, instance, database, cut);
   // 전환이 끝났으면 더는 가져오지 않고, 예전 인트라넷에 입력이 들어오는지만 본다
   if (cut?.status === "done" && !forced) return watchAfterCutover(project, bucket, instance, database, cut);
   // 이미 전환한 뒤에 명령줄로 또 실행하면 전환 뒤 입력한 자료가 통째로 사라진다
@@ -759,7 +764,10 @@ export async function work(project: string, bucket: string, instance: string, da
     try {
       if (forced) await markCutoverRunning(); // 그동안 화면이 저장을 받지 않게
       await settleSaves();
-      const msg = await fullReplace({ project, bucket, instance, database, ref, files: d.all.get(ref)!, dumps: d, names, resuming: halfway });
+      // 옛 표를 갈아 끼우는 동안 새로 켜지는 서버가 표 맞추기(schema.applySchema)를 하지 못하게 같은 잠금을 쥔다
+      const schemaLock = await takeLock(MIGRATE_LOCK, MIGRATE_WAIT_SEC);
+      if (!schemaLock) throw new Error("다른 곳에서 표를 맞추는 중입니다. 잠시 뒤 다시 하세요");
+      const msg = await fullReplace({ project, bucket, instance, database, ref, files: d.all.get(ref)!, dumps: d, names, resuming: halfway }).finally(() => schemaLock.end().catch(() => {}));
       if (taken) await finishCutover(true, msg);
       else await recordCutoverDone(msg);
     } catch (e) {
@@ -885,6 +893,14 @@ export async function work(project: string, bucket: string, instance: string, da
  * 줄 단위로 견준다. 지문(fp.txt)은 건수·합계라 글자만 고친 것을 놓치므로 쓰지 않는다. 다르면 화면에 적고 작업 기록에 경고를 남긴다.
  * 운영 DB 는 건드리지 않는다(예전 쪽 입력은 사람이 확인해 이 시스템에 다시 입력한다).
  */
+/**
+ * 확인하지 않은 예전 인트라넷 입력 경고를 하루 한 번(한국 시간 오전 9시 첫 회차) 다시 남긴다. 그 밖에는 null.
+ * 경보 메일은 몇 시간에 한 통이라, 다른 경고 메일에 묻혀 처음 한 번을 놓치면 아무도 모른 채 한 달 뒤 정리까지 간다
+ */
+export function remindOldInput(st: SyncState | null, now = new Date()): string | null {
+  if (!oldInputOpen(st) || now.getUTCHours() !== 0 || now.getUTCMinutes() >= 15) return null;
+  return `전환 뒤 예전 인트라넷에 들어온 입력을 아직 확인하지 않았습니다(${dumpWhen(st!.old_input_ref!)} 자료): ${st!.old_input_note ?? ""}. 시스템 설정 > 자료 가져오기·전환에서 보고 「확인함」을 눌러 주세요`;
+}
 async function watchAfterCutover(project: string, bucket: string, instance: string, database: string, cut: Cutover) {
   if (cut.closed_at) return log("전환 뒤 한 달 정리를 마쳐 아무것도 하지 않습니다");
   const names = syncDbs(database);
@@ -898,6 +914,8 @@ async function watchAfterCutover(project: string, bucket: string, instance: stri
   if (!newest || st?.old_watched_ref === newest) {
     const m = st?.old_input_ref ? `전환 뒤 예전 인트라넷 입력 있음 (${dumpWhen(st.old_input_ref)} 자료)` : "전환 뒤 예전 인트라넷 입력 없음 (감시 중)";
     log(m);
+    const again = remindOldInput(st);
+    if (again) warn(again);
     return noteSyncCheck(m);
   }
   // 전환에 쓴 자료가 없으면(지워졌거나 이 기능 전에 전환함) keep/ 의 그 덤프로 다시 받는다
@@ -908,14 +926,15 @@ async function watchAfterCutover(project: string, bucket: string, instance: stri
   }
   if ((await stageDump(project, instance, bucket, d.all.get(newest)!.dump, database, names.oldInput)) === "busy")
     return log("Cloud SQL에서 다른 작업이 진행 중이라 다음 회차에 봅니다");
-  const summary = diffSummary(await diffTables(names.stage, names.oldInput));
-  await noteOldInput(newest, summary ? newest : null, summary || null);
+  const diff = await diffTables(names.stage, names.oldInput, null);
+  const summary = diffSummary(diff), sig = diffSig(diff);
+  await noteOldInput(newest, summary ? newest : null, summary || null, summary ? sig : null);
   if (!summary) {
     log(`전환 뒤 예전 인트라넷 입력 없음 (${dumpWhen(newest)} 자료까지 봄)`);
     return noteSyncCheck(`전환 뒤 예전 인트라넷 입력 없음 (${dumpWhen(newest)} 자료까지 봄)`);
   }
-  // 경고는 새로 들어온 입력이 있을 때만(로그인만 해서 온 덤프는 요약이 같다). 화면에는 계속 보인다
-  if (summary !== st?.old_input_note) warn(`전환 뒤 예전 인트라넷에 입력이 있습니다(${dumpWhen(newest)} 자료): ${summary}. 이 내용은 새 인트라넷에 들어오지 않았습니다`);
+  // 경고는 새로 들어온 입력이 있을 때만(로그인만 해서 온 덤프는 내용 지문이 같다). 화면에는 계속 보인다
+  if (sig !== st?.old_input_sig) warn(`전환 뒤 예전 인트라넷에 입력이 있습니다(${dumpWhen(newest)} 자료): ${summary}. 이 내용은 새 인트라넷에 들어오지 않았습니다`);
   await noteSyncCheck(`전환 뒤 예전 인트라넷 입력 있음 (${dumpWhen(newest)} 자료)`);
 }
 
@@ -926,14 +945,18 @@ async function watchAfterCutover(project: string, bucket: string, instance: stri
  */
 /** 한 달 뒤 정리가 지우는 버킷 폴더. 폴더 목록·보관 규칙 한 곳(deploy/bucket-folders.json)의 close 표시를 따른다 */
 const CLOSE_PREFIXES = bucketFolders.folders.filter((f) => f.close).map((f) => f.prefix);
-async function closeAfterCutover(bucket: string, database: string, cut: Cutover | null) {
+async function closeAfterCutover(project: string, bucket: string, instance: string, database: string, cut: Cutover | null) {
   if (cut?.status !== "done") throw new Error("전환이 끝나지 않아 정리하지 않았습니다(정리는 전환 한 달 뒤에 합니다)");
   const force = process.env.CLOSE_FORCE === "1";
   const days = daysSinceCutover(cut) ?? 0;
   if (days < AFTER_CUTOVER_DAYS && !force) throw new Error(`전환한 지 ${days}일입니다. ${AFTER_CUTOVER_DAYS}일이 지난 뒤 정리합니다`);
+  // 정리하면 예전 서버가 보낸 자료도 지운다. 아직 견주지 않은 마지막 자료에 입력이 있으면 아무도 모르게 사라지므로 먼저 본다
+  if (!force && !cut.closed_at) await watchAfterCutover(project, bucket, instance, database, cut);
   const st = await getSyncState();
+  if (!force && !cut.closed_at && st?.pending_ref && st.old_watched_ref !== st.pending_ref)
+    throw new Error("예전 인트라넷의 마지막 자료를 아직 살펴보지 못해 정리하지 않았습니다(Cloud SQL이 다른 작업 중). 잠시 뒤 다시 실행하세요");
   if (oldInputOpen(st) && !force)
-    throw new Error(`전환 뒤 예전 인트라넷 입력 경고를 아직 확인하지 않았습니다(${dumpWhen(st!.old_input_ref!)} 자료: ${st!.old_input_note ?? ""}). 설정 → 자동 가져오기 화면에서 「확인함」을 누른 뒤 정리합니다`);
+    throw new Error(`전환 뒤 예전 인트라넷 입력 경고를 아직 확인하지 않았습니다(${dumpWhen(st!.old_input_ref!)} 자료: ${st!.old_input_note ?? ""}). 시스템 설정 > 자료 가져오기·전환에서 「확인함」을 누른 뒤 정리합니다`);
   const names = syncDbs(database);
   for (const n of [names.snapshot, names.stage, names.oldInput, names.base]) await pool().query(`DROP DATABASE IF EXISTS \`${n}\``);
   await clearPasswordNotes();
@@ -957,7 +980,8 @@ if (require.main === module) {
     .catch(async (e) => {
       logError("sync", "실패", e);
       // 실패 기록마저 못 남기면 화면에는 지난 성공만 보이므로, 그 사실도 작업 기록(Cloud Logging)에 따로 남긴다
-      await noteSyncFail(errorSummary(e)).catch((x) => logError("sync", "실패 기록을 남기지 못함", x));
+      // 되살리는 중이면 운영 DB 에 적지 않는다(다시 들어오는 표와 부딪히거나 지워진다). 작업 기록에는 위에서 남겼다
+      if (!(await restoreHeldNoDb().catch(() => false))) await noteSyncFail(errorSummary(e)).catch((x) => logError("sync", "실패 기록을 남기지 못함", x));
       await pool().end().catch(() => {});
       process.exit(1);
     });

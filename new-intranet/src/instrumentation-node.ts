@@ -6,29 +6,15 @@
  * 표 맞추기는 되살리기가 끝날 때 스크립트가(deploy/restore-db.sh migrate_db), 전환은 가져오기 작업이 한다.
  */
 import { pool } from "./lib/db";
-import { applySchema, pendingSchema } from "./lib/schema";
+import { applySchema } from "./lib/schema";
 import { restoreHeldNoDb } from "./lib/restoreHold";
-import { getCutover } from "./lib/cutover";
 import { logError } from "./lib/log";
 import { SECRETS_OK, lockedOutSecrets, sealStoredSecrets } from "./lib/settings";
 
-/** 자료를 통째로 바꾸는 중이면 그 까닭. 전환 중인데 이 버전이 더할 표가 있으면(새 배포) 오류: 표 없이 새 버전이 뜨지 않게 멈춘다 */
-async function replacing(): Promise<string | null> {
-  if (await restoreHeldNoDb()) return "DB 되살리는 중";
-  // 처음 켜는 DB 에는 전환 표가 아직 없다
-  const st = await getCutover().then((c) => c?.status, (e) => {
-    if ((e as { errno?: number }).errno === 1146) return undefined;
-    throw e;
-  });
-  if (st !== "running") return null;
-  if ((await pendingSchema(pool())).length) throw new Error("전환이 진행 중이라 표를 바꿀 수 없습니다. 전환이 끝난 뒤 다시 배포하세요");
-  return "전환 중";
-}
-
 export async function applySchemaOnStart() {
   try {
-    const why = await replacing();
-    if (why) return console.log(`[schema] ${why}이라 표 맞추기를 건너뜁니다`);
+    // 되살리는 동안에는 운영 DB 가 잠깐 없어 잠금·상태를 물을 수 없다. 전환 중인지는 applySchema 가 잠금을 쥔 뒤에 본다
+    if (await restoreHeldNoDb()) return console.log("[schema] DB 되살리는 중이라 표 맞추기를 건너뜁니다");
     await applySchema(pool(), (m) => console.log(`[schema] ${m}`));
   } catch (e) {
     logError("schema", "표 만들기·바꾸기에 실패해 서버를 멈춥니다", e);
