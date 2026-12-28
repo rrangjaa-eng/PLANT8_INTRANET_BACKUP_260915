@@ -160,20 +160,10 @@ def repos_in(folder):
 
 
 def written_repos(text, near):
-    """「검토 저장소:」 줄에 적힌 저장소들. 찾지 못한 것은 None. 괄호 속은 덧붙인 말로 보고 뺀다."""
-
-    def find(name):
-        if name[:1] in {"/", "~", "$"}:
-            return root_of(full(name)) or root_of(full(name.split()[0]))
-        # 있는 저장소 이름 가운데 그 이름으로 시작하는 가장 긴 것(대소문자까지 같은 것이 먼저)
-        fits = [known for known in near if re.match(re.escape(known) + r"(?![A-Za-z0-9_.-])", name, re.I)]
-        return near[max(fits, key=lambda known: (len(known), name.startswith(known)))] if fits else None
-
-    repos = []
-    for line in REPO_LINE.findall(text):
-        names = [part.strip(" \t\r*`\"'.") for part in re.sub(r"\(.*", "", line).split(",")]
-        repos += [find(name) for name in [*filter(None, names)] or [""] if not name.startswith("없음")]
-    return repos
+    """「검토 저장소:」 줄에 적힌 저장소들. 줄에 이름(또는 절대 경로)만 있어야 읽고, 다른 말이 섞이면 None."""
+    names = [line.strip(" \t\r*`\"'.") for line in REPO_LINE.findall(text)]
+    lower = {name.lower(): path for name, path in near.items()}
+    return [near.get(name) or lower.get(name.lower()) or (root_of(full(name)) if name[:1] in {"/", "~", "$"} else None) for name in names if name != "없음"]
 
 
 def find_repos(folder, text, agent):
@@ -193,7 +183,7 @@ def find_repos(folder, text, agent):
         return list(near.values()), None
     return [], (
         f"검토를 멈췄습니다. 저장소가 여럿이라({', '.join(sorted(near)[:5])}) 어느 저장소의 검토인지 알 수 없습니다. "
-        "지시문에 아래 줄을 넣고 다시 실행하세요(여러 저장소면 한 줄씩, 저장소와 상관없으면 「검토 저장소: 없음」).\n검토 저장소: <폴더 이름>"
+        "지시문에 아래 줄을 이름만 적어 넣고 다시 실행하세요(다른 말은 붙이지 않고, 여러 저장소면 한 줄씩, 저장소와 상관없으면 「검토 저장소: 없음」).\n검토 저장소: <폴더 이름>"
     )
 
 
