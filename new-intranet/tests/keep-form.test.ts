@@ -56,6 +56,24 @@ describe("다시 채우기 — 코드 검사", () => {
   it("새 줄을 등록하는 동안 그 줄의 칸을 잠근다: 등록 중에 고친 것이 말없이 사라지지 않게", () => {
     expect(src("src/components/NewLineRows.tsx")).toMatch(/inert=\{busy/);
   });
+  it("폼을 보내지 않는 줄 저장(「수정」「등록」)과 줄 삭제는 보내기 전에 표에 적던 것을 보관한다: 로그인이 풀려도 남게(5차 검토 3)", () => {
+    expect(src("src/components/LineCells.tsx")).toMatch(/const release = holdForm\(props\.form\);[\s\S]*await saveLineRow\([\s\S]*if \(!r\) return;[^\n]*\n\s*release\(\);/);
+    expect(src("src/components/NewLineRows.tsx")).toMatch(/const release = holdForm\(f\);[\s\S]*await addLineRow\([\s\S]*if \(!r\) return;[^\n]*\n\s*release\(\);/);
+    const page = src("src/app/(app)/projects/[id]/lines/page.tsx");
+    const del = [...page.matchAll(/<ActionForm[^\n]*removeLine[^\n]*/g)].map((m) => m[0]);
+    expect(del.length).toBeGreaterThan(1);
+    expect(del.filter((x) => !x.includes('data-holds="bulk"'))).toEqual([]);
+  });
+  it("삭제를 보냈다는 것만으로 지운 줄로 치지 않는다: 완료 안내로 돌아왔을 때만(5차 검토 10)", () => {
+    expect(src("src/components/FormKeeper.tsx")).toMatch(/if \(hasMsg\)[^\n]*!isDropping\(g\.key\)/);
+    expect(src("src/components/leftOver.tsx")).toMatch(/dropped = [^\n]*has\("msg"\)/);
+  });
+  it("「일괄 저장」이 가 있는 동안 항목 추가 단추도 잠근다: 더한 줄이 되채우기에 밀려 사라지지 않게(5차 검토 7)", () => {
+    expect(src("src/components/NewLineRows.tsx")).toMatch(/disabled=\{busy\} onClick=\{\(\) => window\.dispatchEvent\(new Event\(ADD\)\)\}/);
+  });
+  it("표의 줄 안내는 Toast 로 쌓는다: 같은 자리에 겹쳐 가리지 않게(5차 검토 65)", () => {
+    for (const f of ["LineCells", "NewLineRows"]) expect(src(`src/components/${f}.tsx`), f).not.toMatch(/row-toast/);
+  });
   it("잠긴 칸(fieldset disabled 안까지)에는 채우지 않고, 채우지 못한 내용은 화면에 남긴다", () => {
     const k = src("src/components/FormKeeper.tsx");
     expect(k).toMatch(/matches\(":disabled"\)/);
@@ -68,6 +86,6 @@ describe("다시 채우기 — 코드 검사", () => {
     expect(users.filter((f) => !/\btell\b/.test(src(`src/components/${f}`)))).toEqual([]);
   });
   it("쥔 값을 고르는 칸은 목록에서 빠진 값도 선택지로 둔다(GoneOption): 첫 선택지가 말없이 저장되지 않게", () => {
-    for (const f of ["CategoryPicker", "ReasonPick", "TaxMoney", "ProjectPairs"]) expect(src(`src/components/${f}.tsx`), f).toMatch(/<GoneOption /);
+    for (const f of ["LineCells", "NewLineRows", "CategoryPicker", "ReasonPick", "TaxMoney", "ProjectPairs"]) expect(src(`src/components/${f}.tsx`), f).toMatch(/<GoneOption /);
   });
 });

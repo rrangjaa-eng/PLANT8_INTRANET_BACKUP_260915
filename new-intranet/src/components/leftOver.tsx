@@ -25,10 +25,14 @@ export function clearLeft() {
   [...left.keys()].forEach((k) => leave(k, []));
 }
 
-/** 지금 보낸 삭제가 지우는 덩어리의 이름(삭제 폼의 data-drops). 내가 지운 줄에 적던 것은 알리지 않는다 */
+/**
+ * 지금 보낸 삭제가 지우는 덩어리의 이름(삭제 폼의 data-drops). 내가 지운 줄에 적던 것은 알리지 않는다.
+ * 보낸 것만으로 지운 줄로 치지 않고 완료 안내(msg)로 돌아왔을 때만 그렇게 본다: 그사이 결재가 진행돼 삭제가 거절됐는데도 적던 것이 말없이 사라졌다(5차 검토 10).
+ */
 let dropping = "";
 export const setDropping = (key: string) => { dropping = key; };
 export const isDropping = (key: string) => key === dropping;
+export const dropped = (key: string) => isDropping(key) && new URLSearchParams(location.search).has("msg");
 
 export function LeftOver() {
   const texts = useSyncExternalStore((f) => { hear.add(f); return () => { hear.delete(f); }; }, () => list, () => NONE);

@@ -1,12 +1,17 @@
 import { exec, one, tx, type Db } from "../db";
 import { FormError } from "../form";
-import { bulkProblem, STALE_SAVE, verOf } from "../ver";
+import { bulkProblem, OFF_WHY, STALE_DELETE, STALE_SAVE, verOf, type OffWhy } from "../ver";
 import { canFixCompany, isCardLine, lineEditable, projectLocked } from "../rules";
 import type { Member } from "../roles";
 import { LINE_VER, lineTitle, type LineRow, type LockedLine } from "./lines";
 import { paymentForLine } from "./payments";
 
 type ProjectState = Parameters<typeof lineEditable>[1];
+
+/** 고칠 수 없는 항목(lineEditable 이 거짓)의 까닭 */
+export const offWhy = (p: ProjectState): OffWhy => (projectLocked(p) ? "locked" : "stuck");
+/** 항목 하나를 고치거나 지울 수 없다는 안내 */
+export const offMsg = (p: ProjectState, verb: "고칠" | "지울") => `그사이 ${OFF_WHY[offWhy(p)]} ${verb} 수 없습니다. 화면을 새로 불러와 확인해 주세요.`;
 
 /**
  * 견적 줄을 고치거나 지우기 직전의 잠금·재확인. 줄을 바꾸는 쓰기(lines.updateLine·updateLineCells·deleteLine)는
@@ -27,7 +32,7 @@ export async function lockLineForEdit(line: LineRow, c: Db, opts: LockOpts = {})
 
 type LockOpts = { forDelete?: boolean; mayDropOrphanCard?: boolean };
 /** 줄을 잠그고 고쳐도 되는지 본다. 안 되면 까닭을 돌려준다: 여러 줄을 함께 저장할 때는 하나에서 멈추지 않고 모두 모아 알려야 한다 */
-async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: LockedLine } | { why: "gone" | "stuck" | "stale"; msg: string }> {
+async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: LockedLine } | { why: "gone" | "stale" | OffWhy; msg: string }> {
   const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [line.pro_num], c);
   if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
   const now = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
@@ -38,10 +43,10 @@ async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: L
     !!opts.mayDropOrphanCard &&
     isCardLine(now) &&
     !(now.card_num && (await one("SELECT num FROM CARD_USED WHERE num = ? FOR SHARE", [now.card_num], c)));
-  if (orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) return { why: "stuck", msg: "그사이 페이먼트 결재가 진행되었거나 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요." };
+  if (orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) return { why: offWhy(p), msg: offMsg(p, opts.forDelete ? "지울" : "고칠") };
   if (opts.forDelete && pay) return { why: "stuck", msg: `그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.` };
   // 고칠 수 있는 줄인지 먼저 본 뒤에 지문을 본다: 승인요청도 지문(상태)을 바꾸므로, 지문을 먼저 보면 더는 고칠 수 없는 줄에 「다시 채웠으니 한 번 더 저장」이라고 알렸다(3차 검토 4)
-  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) return { why: "stale", msg: STALE_SAVE };
+  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) return { why: "stale", msg: opts.forDelete ? STALE_DELETE : STALE_SAVE };
   return { held: now as LockedLine };
 }
 
@@ -50,16 +55,17 @@ async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: L
  * 화면에 보이는 순서로 잠그면, 같은 줄을 번호 순으로 잠그는 페이먼트 저장(payments.lockLines)과 서로 상대가 쥔 줄을 기다리다
  * 교착이 났다. 돌려주는 값은 줄 번호 → 잠가 읽은 줄.
  * 못 고치는 줄이 있으면 전부 확인한 뒤 모아서 알린다(ver.bulkProblem): 첫 줄에서 멈추면 함께 지워진 다른 줄에 적은 내용이 말없이 사라진다(2차 검토 12).
+ * more: 이 줄들 말고 함께 보낸 것(새 항목)이 있는가. 안내 글(ver.bulkProblem 의 rest)이 본다.
  */
-export async function lockLinesForEdit(lines: LineRow[], c: Db): Promise<Map<number, LockedLine>> {
+export async function lockLinesForEdit(lines: LineRow[], c: Db, more = false): Promise<Map<number, LockedLine>> {
   const held = new Map<number, LockedLine>();
-  const off = { gone: [] as string[], stuck: [] as string[], stale: [] as string[] };
+  const off = { gone: [] as string[], locked: [] as string[], stuck: [] as string[], stale: [] as string[] };
   for (const line of [...lines].sort((a, b) => Number(a.num) - Number(b.num))) {
     const r = await holdLine(line, c, {});
     if ("held" in r) held.set(Number(line.num), r.held);
     else off[r.why].push(`「${lineTitle(line)}」`);
   }
-  const problem = bulkProblem({ ...off, bad: [] });
+  const problem = bulkProblem({ ...off, bad: [], rest: more || held.size > 0 });
   if (problem) throw new FormError(problem);
   return held;
 }

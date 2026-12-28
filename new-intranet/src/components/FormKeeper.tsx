@@ -35,7 +35,7 @@ type Field = [name: string, index: number, value: string, checked: boolean | nul
  * 적어 두는 꼴의 판 번호. Rec·Field 나 부품이 맡기는 값(keepGroup 의 orig·mine·open)의 꼴을 바꾸면 하나 올린다.
  * 배포 전 화면이 적어 둔 것을 새 화면이 읽으면 꼴이 달라 되채우기 전체가 멈췄다(3차 검토 8). 판이 다르면 채우지 않는다.
  */
-const FMT = 4;
+const FMT = 5;
 type Rec = {
   fmt: number;
   path: string; fields: Field[]; at: number; viaLogin?: boolean;
@@ -152,7 +152,7 @@ function snapshot(form: HTMLFormElement): Rec {
     fields.push([el.name, i, typeof v === "string" ? v : el.value, typeof v === "boolean" ? v : null, orig, clashes.has(el), text]);
   });
   const groups = groupsOf(form).flatMap(({ g }) => {
-    const x = isDropping(g.key) ? null : g.get();
+    const x = g.get();
     return x ? [{ key: g.key, ...x, text: g.tell() }] : [];
   });
   const forms = posts();
@@ -388,6 +388,41 @@ export function markRetry() {
   if (rec && rec.path === location.pathname && !rec.retry) store(KEY, { ...rec, retry: true });
 }
 
+/** 답을 기다리는 보관(holdForm)들 */
+const holds = new WeakMap<HTMLFormElement, Set<object>>();
+/**
+ * 폼을 보내지 않고 서버로 보내는 저장(표의 줄 「수정」「등록」)이나 다른 폼(줄 삭제)이 가기 직전에, 이 폼(id)에 적던 것을 보관한다.
+ * 보관이 폼 전송 때만 있어, 로그인이 풀리거나 볼 권한이 없어져 다른 화면으로 옮겨지면 표에 적던 것이 모두 사라졌다(5차 검토 3).
+ * 돌려주는 함수는 답이 와서 화면이 그대로일 때 부른다(옮겨 가는 중이면 부르지 않는다: 그 화면에서 FormKeeper 가 되채우거나 알린다).
+ */
+export function holdForm(id: string): () => void {
+  const form = document.getElementById(id);
+  if (!(form instanceof HTMLFormElement)) return () => {};
+  const set = holds.get(form) ?? new Set<object>();
+  holds.set(form, set);
+  const me = {};
+  set.add(me);
+  let mine = 0;
+  const keep = () => {
+    const rec = snapshot(form);
+    mine = rec.at;
+    store(KEY, rec);
+  };
+  keep();
+  // 기다리는 동안 다른 줄에 더 적은 것까지. 그사이 폼을 보냈으면 그 보관을 덮지 않는다
+  const off = listen([[window, "input", () => queueMicrotask(() => {
+    if (!form.isConnected) off();
+    else if (load(KEY)?.at === mine) keep();
+  })]]);
+  return () => {
+    off();
+    set.delete(me);
+    if (load(KEY)?.at !== mine) return;
+    if (set.size) keep(); // 다른 줄의 답을 아직 기다린다
+    else store(KEY, null);
+  };
+}
+
 export function FormKeeper() {
   const pathname = usePathname();
   const search = useSearchParams();
@@ -473,10 +508,7 @@ export function FormKeeper() {
     // 칸이 화면에서 빠졌으면 거기 붙은 겹친 표시도 잊는다
     clashes.forEach((off, el) => !el.isConnected && off());
     const sent = lastSent;
-    if (how !== "keep") {
-      lastSent = null;
-      setDropping("");
-    }
+    if (how !== "keep") lastSent = null;
     const saved = how === "saved" && sent?.isConnected ? sent : null;
     if (saved) {
       touched.delete(saved);
@@ -517,12 +549,15 @@ export function FormKeeper() {
       // 함께 적고 있던 다른 폼: 새로 그려진 칸에만 다시 채운다
       const rest = [...others.values()];
       others.clear();
+      // 내가 지운 줄은 되채우지도, 못 채웠다고 알리지도 않는다. 삭제가 거절됐으면 다른 줄과 같다
+      if (hasMsg) for (const { rec: r } of rest) r.groups = r.groups.filter((g) => !isDropping(g.key));
       const back = rest.filter((x) => x.rec.path === pathname && (!x.rec.who || !who || x.rec.who === who));
       if (back.length) markBase();
       back.forEach((x) => restore(x.rec, x.other));
       // 저장이 끝났거나 다른 화면이면 지금 값을 새 기준값으로 적는다. 안내만 주소에서 뗀 것이면 두고, 새로 생긴 칸만 적는다(lib/keepForm)
       if (!restoring) markBase(how !== "keep");
     }
+    if (how !== "keep") setDropping("");
   }, [pathname, query]);
 
   return <LeftOver />;

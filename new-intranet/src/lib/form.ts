@@ -1,3 +1,4 @@
+import { FLASH_KEYS } from "./flashParams";
 import { MAX_BIG, readAmount } from "./money";
 
 /**
@@ -67,8 +68,7 @@ export function qs(params: Record<string, string | number | undefined | null>) {
 export function stripMsg(path: string): string {
   const [p, q = ""] = path.split("#")[0].split("?");
   const u = new URLSearchParams(q);
-  u.delete("msg");
-  u.delete("error");
+  for (const k of FLASH_KEYS) u.delete(k);
   const s = u.toString();
   return s ? `${p}?${s}` : p;
 }

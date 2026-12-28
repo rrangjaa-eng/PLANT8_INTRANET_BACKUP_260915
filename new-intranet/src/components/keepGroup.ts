@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { listen } from "./formDom";
 import { mergeMine } from "@/lib/mergeMine";
 import { REFILLED } from "./ActionForm";
-import { isDropping, leave } from "./leftOver";
+import { dropped, leave } from "./leftOver";
 
 /**
  * 여러 칸이 한 덩어리인 입력(표의 줄, 계산서 줄, 분류, 세금 구분 표). 칸을 하나씩 이름·차례로 견주면 줄이 지워지거나 늘었을 때
@@ -60,9 +60,9 @@ export function useVanished(key: string, tell: () => string) {
   useLayoutEffect(() => {
     const path = location.pathname;
     return () => {
-      const text = isDropping(key) ? "" : ref.current();
+      const text = ref.current();
       // 주소는 이 화면을 걷어 낸 뒤에 바뀌므로 걷기가 끝난 다음 본다. 다른 화면으로 옮긴 것이면 「떠날까요?」에 답한 것이다
-      if (text) queueMicrotask(() => location.pathname === path && leave(key, [text]));
+      if (text) queueMicrotask(() => location.pathname === path && !dropped(key) && leave(key, [text]));
     };
   }, [key]);
 }

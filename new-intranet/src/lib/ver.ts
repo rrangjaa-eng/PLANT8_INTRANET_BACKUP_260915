@@ -37,16 +37,22 @@ export const verJoin = (parts: string[]) => createHash("sha1").update(parts.join
 /** 안내에 적는 항목 이름들. 많으면 앞의 다섯만 */
 const namesOf = (names: string[]) => names.slice(0, 5).join(", ") + (names.length > 5 ? ` 외 ${names.length - 5}건` : "");
 
+/** 항목을 고치거나 지울 수 없게 된 까닭. locked: 프로젝트가 승인됨, stuck: 묶인 페이먼트의 결재가 진행됨. 둘을 가리지 않아 프로젝트 승인으로 막힌 때도 페이먼트 결재라고 알렸다(5차 검토 66) */
+export type OffWhy = "locked" | "stuck";
+export const OFF_WHY: Record<OffWhy, string> = { locked: "프로젝트의 관리팀·대표 승인이 나서", stuck: "페이먼트 결재가 진행되어" };
+
 /**
- * 「일괄 저장」을 받지 못하는 까닭을 한 번에 모아 적는다(없으면 null). gone: 지워짐, stuck: 결재가 진행됨, stale: 남이 고침, bad: 잘못 적음.
+ * 「일괄 저장」을 받지 못하는 까닭을 한 번에 모아 적는다(없으면 null). gone: 지워짐, locked·stuck: 위 OffWhy, stale: 남이 고침, bad: 잘못 적음.
  * 지워지거나 결재가 진행된 항목은 돌아온 표에 고칠 칸이 없다: 다른 까닭만 알리면 거기 적은 내용이 말없이 사라진다.
+ * rest: 그 밖에 함께 보낸 항목이 있어 화면에 다시 채워지는가. 없는데 「나머지 항목은 다시 채웠다」고 하지 않는다(5차 검토 66).
  */
-export function bulkProblem({ gone, stuck, stale, bad }: { gone: string[]; stuck: string[]; stale: string[]; bad: string[] }): string | null {
-  if (!gone.length && !stuck.length && !stale.length && !bad.length) return null;
+export function bulkProblem({ gone, locked, stuck, stale, bad, rest }: { gone: string[]; stale: string[]; bad: string[]; rest: boolean } & Record<OffWhy, string[]>): string | null {
+  if (!gone.length && !locked.length && !stuck.length && !stale.length && !bad.length) return null;
   return [
     gone.length ? `${namesOf(gone)} 항목은 그사이 다른 사람이 지웠습니다. 그 항목에 적은 내용은 저장되지 않습니다.` : "",
-    stuck.length ? `${namesOf(stuck)} 항목은 그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 그 항목에 적은 내용은 저장되지 않습니다.` : "",
+    ...([["locked", locked], ["stuck", stuck]] as const).map(([why, names]) =>
+      names.length ? `${namesOf(names)} 항목은 그사이 ${OFF_WHY[why]} 고칠 수 없습니다. 그 항목에 적은 내용은 저장되지 않습니다.` : ""),
     bad[0] ?? "",
-    stale.length ? `${namesOf(stale)} 항목: ${STALE_SAVE}` : bad.length ? "" : "나머지 항목은 적은 내용을 다시 채웠습니다. 확인하고 한 번 더 저장해 주세요.",
+    stale.length ? `${namesOf(stale)} 항목: ${STALE_SAVE}` : bad.length || !rest ? "" : "나머지 항목은 적은 내용을 다시 채웠습니다. 확인하고 한 번 더 저장해 주세요.",
   ].filter(Boolean).join(" ");
 }

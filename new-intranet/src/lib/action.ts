@@ -125,6 +125,8 @@ export type Reply = {
   stale?: boolean;
   /** 만든 자료의 화면 주소(안내 문구 포함). 화면이 그리로 옮긴다 */
   href?: string;
+  /** 안내가 가리키는 견적 항목 번호: 검색 조건에 맞지 않아도 표에 보인다(components/LineCells 의 LineBody) */
+  line?: number;
 };
 export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
   return withOnceSlot("reply", async () => {
