@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useContext, useEffect, useRef, useState, useTransition } from "react";
 import { fmtAmount } from "@/lib/money";
-import { SENT } from "./ActionForm";
+import { ROWS, SENT } from "./ActionForm";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
@@ -97,10 +97,14 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
     }
     if (refocus.current) {
       refocus.current = false;
-      if (document.activeElement === document.body) document.querySelector<HTMLElement>("tr.new-row select, [data-add-row]")?.focus({ preventScroll: true });
+      if (document.activeElement === document.body) {
+        // 한 번에 찾으면 문서에서 앞에 있는 「항목 추가」가 늘 이긴다
+        const to = document.querySelector<HTMLElement>("tr.new-row select") ?? document.querySelector<HTMLElement>("[data-add-row]");
+        to?.focus({ preventScroll: true });
+      }
     }
-    // 새 줄이 등록되거나 빠져 저장하지 않은 줄이 남지 않으면 「떠날까요?」 물음(InputGuard)을 푼다
-    window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: form }));
+    // 새 줄이 생기거나(되살림) 빠지면 저장하지 않은 줄을 다시 센다(InputGuard)
+    window.dispatchEvent(new CustomEvent(ROWS, { detail: form }));
   }, [rows, form]);
 
   return (
@@ -127,7 +131,7 @@ function NewRow({ init, row, form: f, pro, adjustOnly, trRef, isGone, onGone }: 
   /** 등록하면 조정 항목이 되나. 등록·되살리기가 같은 값을 쓴다 */
   const adj = adjustOnly || v.adj || n(v.exe, true) < 0;
   const draft: KeptNew = { vals: v, once, name: v.c1 && v.c1 !== ETC1 ? cates.c1.find((c) => c.cate_num === v.c1)?.cate_title ?? "" : "", adj, adjustOnly };
-  useRowKeep(f, () => (touched && !isGone() ? { fresh: draft } : null), () => !!init);
+  useRowKeep(f, () => (touched && !isGone() ? { fresh: draft } : null), () => {});
 
   const set = (k: Exclude<keyof Vals, "c1">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);

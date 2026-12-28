@@ -1,4 +1,5 @@
-import { exec, nowKst, one, pool, rows, type Db } from "../db";
+import { exec, nowKst, one, rows, tx, type Db } from "../db";
+import { FormError } from "../form";
 import type { Member } from "../roles";
 import { baseYearSql, yearSql } from "./extraTables";
 import { lineSumSql } from "../rules";
@@ -16,8 +17,15 @@ export async function projectYearOf(proNum: number): Promise<number | null> {
   return r?.y ? Number(r.y) : null;
 }
 
+/** 이월을 적기 전에 프로젝트 행을 잠근다(삭제와 같은 행): 지우는 중에 바뀌거나, 지워진 프로젝트에 이월이 남지 않게 */
+const holdProject = async (proNum: number, c: Db) => {
+  if (!(await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c))) throw new FormError("그사이 삭제된 프로젝트입니다.");
+};
+
 /** 이월 확정(toYear) 또는 되돌리기(null). 「그 해에 둠」 표시는 함께 지운다 */
-export async function setCarry(proNum: number, toYear: number | null, actor: Member, db: Db = pool()) {
+export async function setCarry(proNum: number, toYear: number | null, actor: Member, db?: Db): Promise<void> {
+  if (!db) return tx((c) => setCarry(proNum, toYear, actor, c));
+  await holdProject(proNum, db);
   await exec(
     `INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?,?,NULL,?,?,?) AS new_row
      ON DUPLICATE KEY UPDATE to_year = new_row.to_year, kept_year = NULL, by_id = new_row.by_id, by_name = new_row.by_name, updated_at = new_row.updated_at`,
@@ -28,11 +36,15 @@ export async function setCarry(proNum: number, toYear: number | null, actor: Mem
 
 /** 이월 후보에서 「그 해에 둠」(year) 또는 다시 후보로(null) */
 export async function setKept(proNum: number, year: number | null, actor: Member) {
-  await exec(
-    `INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?,NULL,?,?,?,?) AS new_row
-     ON DUPLICATE KEY UPDATE kept_year = new_row.kept_year, by_id = new_row.by_id, by_name = new_row.by_name, updated_at = new_row.updated_at`,
-    [proNum, year, actor.neo_id, actor.neo_name, nowKst()],
-  );
+  await tx(async (c) => {
+    await holdProject(proNum, c);
+    await exec(
+      `INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?,NULL,?,?,?,?) AS new_row
+       ON DUPLICATE KEY UPDATE kept_year = new_row.kept_year, by_id = new_row.by_id, by_name = new_row.by_name, updated_at = new_row.updated_at`,
+      [proNum, year, actor.neo_id, actor.neo_name, nowKst()],
+      c,
+    );
+  });
 }
 
 export type CarryRow = {

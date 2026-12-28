@@ -5,15 +5,16 @@ import { KEYS } from "@/lib/lineMerge";
 import { arrive, askAgain, askPending, busyLine, closeTable, dropLeft, fitsNew, leftRows, onRefresh, pendingCount, refreshed, watchLeft, watchLock, type KeptLine, type KeptNew } from "@/lib/rowKeep";
 import { NEW_LINE_MAX } from "@/lib/rules";
 import { listen } from "./formDom";
+import { ROWS } from "./ActionForm";
 import { TableLock } from "./TableLock";
 
 const newText = ({ vals: v, name, adj }: KeptNew) =>
   ["새 항목", [v.t1 || name, v.t2].filter(Boolean).join(" ") || "분류 없음", v.price && `단가 ${v.price}`, `수량 ${v.qty || "없음"}`, `일 ${v.days || "없음"}`, v.exe && `실행가 ${v.exe}`, v.company && `업체명 ${v.company}`, v.remark && `비고 ${v.remark}`, adj && "조정"]
     .filter(Boolean).join(" · ");
 /** 기존 항목: 어느 항목인지(저장된 분류·단가·업체명)와 고친 칸만 */
-const lineText = ({ name, base, vals, own }: KeptLine) =>
+const lineText = ({ name, base, vals, own, cate }: KeptLine) =>
   `${[name || "분류 없음", !own && base.price && `단가 ${base.price}`, base.company].filter(Boolean).join(" · ")} → 고친 내용: ` +
-  KEYS.filter((x) => !x.same(base, vals)).map((x) => (x.k === "cate" ? `소분류 ${vals.t2 || "없음"}` : `${x.label} ${x.show(vals) || "(빈칸)"}`)).join(" · ");
+  KEYS.filter((x) => !x.same(base, vals)).map((x) => (x.k === "cate" ? `대분류·소분류 ${cate || [vals.t1, vals.t2].filter(Boolean).join(" · ") || "없음"}` : `${x.label} ${x.show(vals) || "(빈칸)"}`)).join(" · ");
 const flashNow = () => (document.querySelector('[data-flash="error"]') ? "error" : document.querySelector('[data-flash="msg"]') ? "msg" : null);
 type Left = { text: string; why: string };
 
@@ -67,7 +68,7 @@ export function KeptRowsNote({ form, filtered, canAdd, adjustOnly }: { form: str
     setOlds(r.news.filter((k) => k.old).map(newText));
     setUnknown(pendingCount());
     // 적던 항목이 표에서 사라졌으면 떠날까요 물음도 다시 센다
-    window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: form }));
+    window.dispatchEvent(new CustomEvent(ROWS, { detail: form }));
   };
   useEffect(() => read.current(), [filtered, canAdd, adjustOnly]);
 

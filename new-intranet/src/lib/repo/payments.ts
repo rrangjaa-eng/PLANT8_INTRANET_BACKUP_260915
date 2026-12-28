@@ -6,7 +6,7 @@ import { deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTea
 import { AUTO_PASS_ACTION, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { yes } from "../flags";
-import { LINE_BODY, setLineStatus, type LineRow } from "./lines";
+import { LINE_BODY, rowSetSig, setLineStatus, type LineRow } from "./lines";
 import { PAYMENT_LINES_SQL, payHasLineSql, setPaymentLines } from "./paymentLines";
 import { logApproval, toFilterOptions, type FilterOptions } from "./projects";
 import { yearSql } from "./extraTables";
@@ -79,15 +79,15 @@ const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now, ${APPROVER_TEAM_SQL} AS app
 const BODY_TABLES = PAYMENT_TABLES.filter((t) => t.body);
 /**
  * 묶인 견적 줄의 지금 내용(lines.LINE_BODY) 지문. 결재자가 본 뒤 가져오기 등으로 줄 실행가·업체가 바뀌면 승인을 받지 않는다.
- * 줄 수가 많아도 잘리지 않게 줄마다 해시해 더한다(GROUP_CONCAT 은 길이 한도에서 잘린다). 칸마다 따로 적는다(JSON 배열).
  */
-const LINE_FP = `JSON_ARRAY(${LINE_BODY.map((c) => `BL.${c}`).join(", ")})`;
-const BODY_LINES = `(SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(${LINE_FP})), 0), ':', COALESCE(BIT_XOR(CAST(CONV(LEFT(SHA1(${LINE_FP}), 15), 16, 10) AS UNSIGNED)), 0))
+const BODY_LINES = `(SELECT ${rowSetSig(LINE_BODY.map((c) => `BL.${c}`))}
    FROM app_payment_line BPL JOIN QUOTATION_LINE BL ON BL.num = BPL.line_num WHERE BPL.pay_num = A.num AND BL.pro_num = A.pro_num) AS body_lines`;
 const BODY_EXTRA = [
   ...BODY_TABLES.map((t) =>
     `(SELECT JSON_ARRAY(${t.body!.cols.map((c) => `BX.${c}`).join(", ")}) FROM ${t.table} BX WHERE BX.pay_num = A.num) AS ${t.body!.as}`),
   BODY_LINES,
+  // 관리팀이 적는 지급예정일: 결재 내용(PAYMENT_BODY)에는 넣지 않고 삭제할 때만 견준다(PAYMENT_DELETE_VER)
+  "(SELECT DATE_FORMAT(BD.due_date, '%Y-%m-%d') FROM app_payment_due BD WHERE BD.pay_num = A.num) AS due_seen",
 ].join(",\n  ");
 const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW}, ${BODY_EXTRA}, ${PAYMENT_LINES_SQL} FROM QUOTATION_PAYMENT A`;
 
@@ -130,6 +130,8 @@ export const PAYMENT_BODY = ["pay_money", "tax", "pay_name", "pay_phone", "pay_d
 
 /** 지급요청서 저장 때 「그사이 남이 고쳤나」 지문에 쓰는 칸: 결재자가 보는 내용 전부 + 결재 상태 */
 export const PAYMENT_VER = [...PAYMENT_BODY, "PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"];
+/** 삭제할 때 견주는 칸: 함께 지워지는 지급예정일까지 */
+export const PAYMENT_DELETE_VER = [...PAYMENT_VER, "due_seen"];
 
 /** 이 줄을 담은 지급요청. 옛 코드는 LIKE '%번호%'라 21이 2160에도 걸렸다. 연결 표(app_payment_line)의 색인으로 정확히 찾는다 */
 export async function paymentForLine(proNum: number, lineNum: number, db: Db = pool()): Promise<Payment | undefined> {

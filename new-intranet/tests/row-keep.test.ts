@@ -45,6 +45,7 @@ const open = async () => {
 const vals = (over: Partial<Vals> = {}): Vals => ({ c1: 1, t1: "", t2: "무대", price: "1,000", qty: "1", days: "1", exe: "", company: "", remark: "", adj: false, ...over });
 const fresh = (t2: string, over: Partial<KeptNew> = {}): KeptNew => ({ vals: vals({ t2 }), once: t2, name: "", adj: false, adjustOnly: false, ...over });
 const tick = () => new Promise((go) => setTimeout(go));
+const src = (f: string) => fs.readFileSync(path.join(process.cwd(), "src", f), "utf8");
 const bulk = { id: "bulk", token: "보낸표" };
 const line = (num: number, remark: string) => ({ num, ver: `v${num}`, name: "행사 무대", base: vals(), vals: vals({ remark }) });
 
@@ -524,8 +525,169 @@ describe("적던 내용은 적은 사람에게만", () => {
   });
 });
 
+/**
+ * 표가 다시 열렸을 때의 상태(앞서 보낸 저장) × 그 뒤의 일. 앞 저장을 모르는 동안에는 표를 고치거나 또 보낼 수 없다:
+ * 그 사이 새로 보낸 저장의 완료 처리가, 그 저장에 들지 않은 되살린 항목까지 비웠다.
+ */
+describe("앞서 보낸 저장을 모르는 동안에는 표를 잠가 둔다", () => {
+  type Answer = "됨" | "안 됨" | "모름" | "하루 지남";
+  const before = async (n = 1) => {
+    const a = await open();
+    a.arrive(null);
+    a.watchRow(() => ({ form: "bulk", line: line(7, "적던 것") }));
+    a.rememberSent({ id: "bulk", token: "표1" });
+    for (let i = 2; i <= n; i++) {
+      // 같은 화면에서 앞의 것이 정해지지 않은 채 하나 더 남은 자료
+      const all = JSON.parse(box.p8rows);
+      all["/projects/1/lines"].sent.push({ ...all["/projects/1/lines"].sent[0], id: `더${i}`, token: `표${i}`, lines: [line(7 + i, "둘째")] });
+      box.p8rows = JSON.stringify(all);
+    }
+  };
+  /** 새로고침한 화면. filled: 화면의 줄이 되살린 것을 채운 때 표가 잠겨 있었나 */
+  const reopen = async () => {
+    const b = await open();
+    const filled: boolean[] = [];
+    b.watchLeft(() => { if (b.takeLine(7)) filled.push(b.tableLocked()); });
+    b.arrive(null);
+    return { b, filled };
+  };
+  const cases: [Answer, { locked: boolean; back: number; left: number }][] = [
+    ["됨", { locked: false, back: 0, left: 0 }],
+    ["안 됨", { locked: false, back: 1, left: 0 }],
+    ["모름", { locked: true, back: 0, left: 1 }],
+    ["하루 지남", { locked: false, back: 1, left: 0 }],
+  ];
+  it.each(cases)("답이 「%s」", async (answer, want) => {
+    await before();
+    if (answer === "하루 지남") {
+      const all = JSON.parse(box.p8rows);
+      all["/projects/1/lines"].sent[0].at -= 25 * 3600_000;
+      box.p8rows = JSON.stringify(all);
+    }
+    saved = answer === "모름" ? null : answer === "됨" ? ["표1"] : [];
+    const { b, filled } = await reopen();
+    // 답이 오기 전: 일괄 저장·항목 삭제·항목 저장·등록 어느 것도 보내지 않는다
+    expect([b.tableLocked(), b.tableChecking()]).toEqual([true, true]);
+    expect(b.rememberSent({ id: "bulk", token: "표9" })).toBe(false);
+    expect(b.rememberSent({ id: "del-7" })).toBe(false);
+    expect(b.sendRow("표9", { num: 7 })).toBeNull();
+    expect(b.sendRow("표9", { once: "새것" })).toBeNull();
+    await b.askPending();
+    expect(b.tableLocked()).toBe(want.locked);
+    expect(filled).toEqual(Array(want.back).fill(true)); // 채운 뒤에 풀린다
+    expect(b.pendingCount()).toBe(want.left);
+    expect(b.rememberSent({ id: "bulk", token: "표9" })).toBe(!want.locked);
+  });
+  it("모르면 잠근 채 두고, 다시 물어 답을 들으면 되살린 뒤 푼다", async () => {
+    await before();
+    saved = null;
+    const { b, filled } = await reopen();
+    await b.askPending();
+    expect(b.tableLocked()).toBe(true);
+    saved = [];
+    await b.askPending();
+    expect([b.tableLocked(), filled]).toEqual([false, [true]]);
+  });
+  it("여럿이면 모두 알 때까지 잠근다", async () => {
+    await before(2);
+    const { b } = await reopen();
+    vi.stubGlobal("fetch", async (_: string, o: { body: string }) => { if (o.body === "표2") throw new TypeError("끊김"); return Response.json({ saved: true }); });
+    await b.askPending();
+    expect([b.tableLocked(), b.pendingCount()]).toEqual([true, 1]);
+    vi.stubGlobal("fetch", async () => Response.json({ saved: true }));
+    await b.askPending();
+    expect([b.tableLocked(), b.pendingCount()]).toEqual([false, 0]);
+  });
+  it("그 저장에 든 항목이 없으면(업체명만 적던 채로 일괄 저장·항목 삭제) 서버가 답하지 않아도 되살리고 푼다: 알릴 것 없이 표만 잠기지 않게", async () => {
+    for (const form of [bulk, { id: "del-3" }]) {
+      box = {};
+      const a = await open();
+      a.arrive(null);
+      a.watchRow(() => ({ form: "bulk", line: { ...line(7, "x"), own: true } }));
+      a.rememberSent(form);
+      saved = null;
+      const { b, filled } = await reopen();
+      await b.askPending();
+      expect([b.tableLocked(), filled], form.id).toEqual([false, [true]]);
+    }
+  });
+  it("오류 안내로 돌아온 화면도 묻는 동안 잠그고, 완료 안내나 보낸 것이 없는 화면은 잠그지 않는다", async () => {
+    for (const [flash, locked] of [["error", true], ["msg", false]] as const) {
+      box = {};
+      const a = await open();
+      a.arrive(null);
+      expect(a.tableLocked()).toBe(false);
+      a.watchRow(() => ({ form: "bulk", line: line(7, "적던 것") }));
+      a.rememberSent(bulk);
+      expect(a.tableChecking()).toBe(false); // 방금 보낸 것을 기다리는 잠금
+      a.arrive(flash);
+      expect([a.tableLocked(), a.tableChecking()], flash).toEqual([locked, locked]);
+      await a.askPending();
+      expect(a.tableLocked(), flash).toBe(false);
+    }
+  });
+  it("화면을 떠나거나 로그아웃하면 풀고, 돌아오면 다시 확인한다", async () => {
+    await before();
+    saved = null;
+    const { b } = await reopen();
+    await b.askPending();
+    b.closeTable();
+    expect(b.tableLocked()).toBe(false);
+    b.arrive(null);
+    expect(b.tableChecking()).toBe(true);
+    b.clearRows();
+    expect(b.tableLocked()).toBe(false);
+  });
+  it("예전 판이 남긴 자료(새 항목 수만 적은 p8newrows, 모르는 모양의 p8rows)는 되살리지도 잠그지도 않는다", async () => {
+    box = { p8newrows: "3", p8rows: JSON.stringify({ "/projects/1/lines": { who: "10", at: Date.now(), lines: [line(7, "옛")], news: [], sent: { id: "x" } } }) };
+    const b = await open();
+    b.arrive(null);
+    expect([b.tableLocked(), b.takeLine(7), b.takeNews(30, false)]).toEqual([false, null, []]);
+    expect(box.p8newrows).toBe("3");
+  });
+});
+
+describe("표를 새로 불러왔을 때", () => {
+  it("「조정」을 바꿔 둔 줄이 그사이 페이먼트에 묶이면 채울 수 없다: 되살릴 때와 합칠 때가 같은 규칙을 쓴다", async () => {
+    const { adjustFits } = await import("@/lib/lineMerge");
+    const v = (adj: boolean) => vals({ adj });
+    // [바꿀 수 있나, 고치기 전, 내가 적은 것, 지금 값]
+    expect(adjustFits(true, v(false), v(true), v(false))).toBe(true);
+    expect(adjustFits(false, v(false), v(true), v(false))).toBe(false);
+    expect(adjustFits(false, v(true), v(false), v(true))).toBe(false);
+    expect(adjustFits(false, v(false), v(true), v(true))).toBe(true);
+    expect(adjustFits(false, v(false), v(false), v(true))).toBe(true);
+    const s = src("components/LineCells.tsx");
+    expect(s.match(/adjustFits\(props\.canAdjust/g)).toHaveLength(2);
+    expect(s).toContain("keepLine(props.form, out.current)");
+  });
+  it("채울 수 없게 된 줄은 남겨 알리고, 바꿀 수 있게 되면 다시 채운다", async () => {
+    const a = await open();
+    a.arrive(null);
+    let told = 0;
+    a.watchLeft(() => told++);
+    a.keepLine("bulk", { ...line(7, "비고"), vals: vals({ adj: true, remark: "비고" }) });
+    expect(told).toBe(1);
+    expect(a.takeLine(7, () => false)).toBeNull();
+    expect(a.leftRows().lines).toHaveLength(1);
+    expect(a.takeLine(7)?.vals).toMatchObject({ adj: true, remark: "비고" });
+  });
+  it("떠날까요 물음은 줄에 적던 것이 생기고 없어질 때마다 다시 센다(처음 되살린 때만이 아니다)", () => {
+    const keep = src("components/LineCells.tsx");
+    expect(keep).toMatch(/new CustomEvent\(ROWS, \{ detail: form \}\)\);\s+\}, \[idle, form\]\)/);
+    expect(keep).not.toContain("REFILLED");
+    const guard = src("components/InputGuard.tsx");
+    expect(guard).toContain("if (unsavedRows(form)) dirty.add(form);");
+    expect(guard).toContain("&& !unsavedRows(form)) dirty.delete(form);");
+  });
+  it("아래 알림은 바꾼 대분류와 직접 적은 이름을 알리고, 초점은 새 항목이 먼저다", () => {
+    expect(src("components/LineCells.tsx")).toContain("{ cate: cateText(v) }");
+    expect(src("components/KeptRowsNote.tsx")).toContain("대분류·소분류 ${cate ||");
+    expect(src("components/NewLineRows.tsx")).toMatch(/querySelector<HTMLElement>\("tr\.new-row select"\) \?\? document/);
+  });
+});
+
 describe("표의 칸을 되살리는 곳은 rowKeep 하나다", () => {
-  const src = (f: string) => fs.readFileSync(path.join(process.cwd(), "src", f), "utf8");
   const page = src("app/(app)/projects/[id]/lines/page.tsx");
   it("FormKeeper 는 표의 칸을 적지도 채우지도 않는다: 폼 칸을 읽는 곳이 하나이고, 표의 고치는 줄에는 모두 표시가 있다", () => {
     const fk = src("components/FormKeeper.tsx");

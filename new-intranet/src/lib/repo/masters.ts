@@ -290,10 +290,14 @@ export async function stoppedCardNote(cardNum: string, keep?: string | null): Pr
 }
 /** 사용 중지(on=true)·다시 사용(on=false). 이미 그 상태면 false. */
 export async function setCardOff(num: number, on: boolean, by: string): Promise<boolean> {
-  const r = on
-    ? await exec("INSERT IGNORE INTO app_card_off (card_id, off_at, off_by) VALUES (?, ?, ?)", [num, nowKst(), by])
-    : await exec("DELETE FROM app_card_off WHERE card_id = ?", [num]);
-  return r.affectedRows > 0;
+  return tx(async (c) => {
+    // 삭제(deleteUnused)와 같은 카드 행을 잠근다: 지우는 중에 상태가 바뀌거나, 지운 카드에 중지 표시가 남지 않게
+    if (!(await one("SELECT num FROM fone_card WHERE num = ? FOR UPDATE", [num], c))) return false;
+    const r = on
+      ? await exec("INSERT IGNORE INTO app_card_off (card_id, off_at, off_by) VALUES (?, ?, ?)", [num, nowKst(), by], c)
+      : await exec("DELETE FROM app_card_off WHERE card_id = ?", [num], c);
+    return r.affectedRows > 0;
+  });
 }
 /**
  * 카드번호 겹침 검사 하나. 화면 저장 전에 한 번(바로 안내), 저장 트랜잭션 안에서 잠금을 잡고 한 번 더 부른다
@@ -303,8 +307,8 @@ export async function cardNumberTaken(cardNum: string, exceptId = 0, db: Db = po
   const dup = await one<Card>(`${CARD_SELECT} WHERE ${copyIsSql("K.card_num")} AND K.num <> ? ORDER BY K.num ASC LIMIT 1`, [cardNum.trim(), exceptId], db);
   return dup ? `카드번호 「${cardNum}」${josa(String(cardNum), "은는")} 이미 「${dup.card_name ?? ""}」로 등록되어 있습니다.` : "";
 }
-/** 카드 지문에 쓰는 칸 */
-export const CARD_MASTER_VER = ["card_name", "card_num"];
+/** 카드 삭제 지문에 쓰는 칸. 사용 중지 표시(app_card_off)도 함께 지워진다 */
+export const CARD_MASTER_VER = ["card_name", "card_num", "stopped"];
 const CARD_LOCK = { name: "plant8:card-master", busy: () => new FormError("다른 사람이 카드를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
 async function assertCardNumberFree(cardNum: string, exceptId: number, c: Db) {
   const note = await cardNumberTaken(cardNum, exceptId, c);
@@ -359,9 +363,9 @@ export const deleteCard = (num: number, why: InUse) =>
 export type Cate1 = { cate_num: number; cate_title: string; stopped: number };
 export type Cate2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string; SUBCATE_ALIGN: number | null; stopped: number };
 
-/** 분류 지문에 쓰는 칸 */
-export const CATE1_VER = ["cate_title"];
-export const CATE2_VER = ["SUBCATE_TIT", "SUBCATE_ALIGN"];
+/** 분류 삭제 지문에 쓰는 칸. 사용 중지 표시(app_cate_off)도 함께 지워진다 */
+export const CATE1_VER = ["cate_title", "stopped"];
+export const CATE2_VER = ["SUBCATE_TIT", "SUBCATE_ALIGN", "stopped"];
 const CATE1_SELECT = "SELECT C.cate_num, C.cate_title, (O.cate_id IS NOT NULL) AS stopped FROM REPORT_CATEGORY1 C LEFT JOIN app_cate_off O ON O.level = 1 AND O.cate_id = C.cate_num";
 const CATE2_SELECT = "SELECT C.NUM, C.CATE_NUM, C.SUBCATE_TIT, C.SUBCATE_ALIGN, (O.cate_id IS NOT NULL) AS stopped FROM REPORT_CATEGORY2 C LEFT JOIN app_cate_off O ON O.level = 2 AND O.cate_id = C.NUM";
 /** 중지한 것까지 모두(설정 화면용). 새로 고르는 칸은 pickableCates() 를 쓴다 */
@@ -448,10 +452,15 @@ export async function findCate2ByName(cate1: number, name: string, keep?: { cate
 }
 /** 사용 중지(on=true)·다시 사용(on=false). level 1 = 대분류, 2 = 소분류. 이미 그 상태면 false. */
 export async function setCateOff(level: 1 | 2, num: number, on: boolean, by: string): Promise<boolean> {
-  const r = on
-    ? await exec("INSERT IGNORE INTO app_cate_off (level, cate_id, off_at, off_by) VALUES (?, ?, ?, ?)", [level, num, nowKst(), by])
-    : await exec("DELETE FROM app_cate_off WHERE level = ? AND cate_id = ?", [level, num]);
-  return r.affectedRows > 0;
+  const t = CATE_ROW[level];
+  return tx(async (c) => {
+    // 삭제(deleteUnused)와 같은 분류 행을 잠근다 (setCardOff 와 같은 까닭)
+    if (!(await one(`SELECT ${t.key} FROM ${t.table} WHERE ${t.key} = ? FOR UPDATE`, [num], c))) return false;
+    const r = on
+      ? await exec("INSERT IGNORE INTO app_cate_off (level, cate_id, off_at, off_by) VALUES (?, ?, ?, ?)", [level, num, nowKst(), by], c)
+      : await exec("DELETE FROM app_cate_off WHERE level = ? AND cate_id = ?", [level, num], c);
+    return r.affectedRows > 0;
+  });
 }
 
 /* ───── 비용 분류 관리 (시스템 설정 → 비용 분류) ─────
