@@ -12,7 +12,7 @@ from pathlib import Path
 STATE = Path(os.environ.get("RULE_GUARD_HOME") or Path.home() / ".claude" / "rule-guard")
 MIN_CONTEXT = 80  # 카드 설명의 최소 글자 수(빈칸 빼고)
 REVIEW = r"(?:검토|(?<!프)리뷰|(?<![a-z])(?:re-?)?review)"
-REPO_LINE = re.compile(r"^[ \t>*-]*검토 저장소:[ \t*`\"']*([^\s`\"'*,]+)", re.M)
+REPO_LINE = re.compile(r"^[ \t>*-]*검토 저장소:(.*)", re.M)
 SAME_CAUSE = re.compile(r"^[ \t]*같은 원인:[ \t]*(?!<근원>)\S.{4,}", re.M)
 
 
@@ -69,6 +69,8 @@ def codex_runs(command):
             if words[:1] in (["cd"], ["pushd"]) and len(args) == 1:
                 pushed += [folder] if words[0] == "pushd" else []
                 folder, last = last if args[0] == "-" else os.path.join(folder, full(args[0])), folder
+            elif words == ["pushd"] and pushed:
+                folder, last, pushed[-1] = pushed[-1], folder, folder
             elif words[:1] == ["popd"] and pushed:
                 folder, last = pushed.pop(), folder
             elif words[:1] == ["git"] and MOVES_HEAD & set(args) and not ({"checkout", "reset"} & set(args) and "--" in args):
@@ -146,14 +148,30 @@ def git(folder, *args):
     return done.stdout.strip() if done.returncode == 0 else None
 
 
-def root_of(path):
-    """경로가 든 저장소의 맨 위 폴더. 없으면 None"""
-    path = Path(os.path.abspath(path))
-    return next((up for up in (path, *path.parents) if os.path.exists(up / ".git")), None)  # 너무 긴 경로도 없는 것으로 본다
+def root_of(folder):
+    """폴더가 든 저장소의 맨 위 폴더. 없으면 None"""
+    top = git(folder, "rev-parse", "--show-toplevel")
+    return Path(top) if top else None
 
 
 def repos_in(folder):
-    return [path.parent for path in Path(folder).glob("[!.]*/.git")]
+    found = [path for path in Path(folder).glob("[!.]*/.git") if path.is_file() or (path / "HEAD").exists()]
+    return {path.parent.name: path.parent for path in found}
+
+
+def written_repos(text, near):
+    """「검토 저장소:」 줄에 적힌 저장소들. 찾지 못한 것은 None"""
+    lower, repos = {name.lower(): path for name, path in near.items()}, []
+    for line in REPO_LINE.findall(text):
+        whole = line.strip(" \t\r*`\"'.,")
+        if whole in near or whole[:1] in {"/", "~", "$"} and root_of(full(whole)):
+            names = [whole]
+        else:  # 이름 뒤에 덧붙인 글은 떼고, 쉼표로 여럿 적은 것은 나눈다
+            names = [re.split(r"[\s*`\"']", part.strip(" \t*`\"'"))[0].rstrip(".") for part in whole.split(",")]
+        for name in names:
+            if not name.startswith("없음"):
+                repos.append(near.get(name) or lower.get(name.lower()) or (root_of(full(name)) if name[:1] in {"/", "~", "$"} else None))
+    return repos
 
 
 def find_repos(folder, text, agent):
@@ -161,18 +179,17 @@ def find_repos(folder, text, agent):
     if not os.path.isdir(folder):
         return [], None
     here = root_of(folder)
-    near = {path.name.lower(): path for path in repos_in(here.parent if here else folder)}
-    written = [name.rstrip(".,") for name in REPO_LINE.findall(text)]
-    if written:
-        found = [near.get(name.lower()) or (root_of(full(name)) if name[0] in "/~$" else None) for name in written if name != "없음"]
-        if all(found):
-            return found, None
+    near = repos_in(here.parent if here else folder)
+    if REPO_LINE.search(text):
+        repos = written_repos(text, near)
+        if all(repos):
+            return repos, None
     elif here and (len(near) < 2 or not agent):  # 코덱스는 그 폴더를 검토하지만, 에이전트는 어디에 서 있든 다른 저장소를 볼 수 있다
         return [here], None
     elif len(near) < 2 or not agent and re.search(r"\$[A-Za-z_{(]|<< ", text):  # 변수·파일로 넘긴 글은 읽을 수 없다
         return list(near.values()), None
     return [], (
-        f"검토를 멈췄습니다. 저장소가 여럿이라({', '.join(sorted(path.name for path in near.values())[:5])}) 어느 저장소의 검토인지 알 수 없습니다. "
+        f"검토를 멈췄습니다. 저장소가 여럿이라({', '.join(sorted(near)[:5])}) 어느 저장소의 검토인지 알 수 없습니다. "
         "지시문에 아래 줄을 넣고 다시 실행하세요(여러 저장소면 한 줄씩, 저장소와 상관없으면 「검토 저장소: 없음」).\n검토 저장소: <폴더 이름>"
     )
 

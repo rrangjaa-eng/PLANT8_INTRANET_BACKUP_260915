@@ -135,12 +135,14 @@ class Guard(unittest.TestCase):
         """저장소가 둘 이상이면 「검토 저장소:」 줄로 정한다. app에만 기록 없는 커밋이 있다."""
         other, codex = self.add_repo("CEO_REPORT"), f"codex exec {OK}"
         app, ceo = "검토 저장소: app", "검토 저장소: CEO_REPORT"
+        self.add_repo("app mobile"), self.add_repo("app2"), self.add_repo("App")
+        (self.parent / ".git").mkdir()  # 빈 .git 은 저장소가 아니다
         self.assertIsNone(self.agent("검토", app))
         self.commit("고침")
         for cwd in (self.parent, self.repo, other):
-            for prompt in (app, f"고친 곳을 봐줘\n- **검토 저장소: `APP`**\n{other}/a.md 참고", f"검토 저장소: {self.repo}", f"{ceo}\n{app}"):
+            for prompt in (app, f"고친 곳을 봐줘\n- **검토 저장소: `app`**\n{other}/a.md 참고", f"검토 저장소: {self.repo}", f"{ceo}\n{app}", f"{ceo}, app", f"{app} (claude/x 브랜치)"):
                 self.assertIn("app 저장소의 지난 검토", self.agent("재검토", prompt, cwd) or "", (cwd, prompt))
-            for prompt in (ceo, f"{ceo}\napp/src/a.ts 와 {self.repo} 를 참고해", "검토 저장소: 없음\napp 제품 이름을 봐줘"):
+            for prompt in (ceo, "검토 저장소: app mobile", f"검토 저장소: '{self.parent}/app mobile'", "검토 저장소: APP2", "검토 저장소: 없음(문서)", f"{ceo}\napp/src/a.ts 와 {self.repo} 를 참고해", "검토 저장소: 없음\napp 제품 이름을 봐줘"):
                 self.assertIsNone(self.agent("검토", prompt, cwd), (cwd, prompt))
         self.assertIn("app 저장소의", self.agent("재검토", f"검토 저장소: {self.repo}", "/usr") or "")
         self.assertIn("app 저장소의", self.bash(f"{codex} '{app}\n변경 검토'", self.parent) or "")
@@ -168,8 +170,11 @@ class Guard(unittest.TestCase):
         self.assertIsNone(self.bash(f"{codex} 검토"))
         self.commit("고침")
         self.env["HOME"] = str(self.parent)
+        (self.repo / "src").mkdir()
+        (self.parent / "link").symlink_to(self.repo / "src")
         for command, cwd in (
             (f"cd ~/app && {codex} 검토", "/usr"), (f"cd $HOME/app; {codex} 검토", "/usr"), (f'cd "${{HOME}}/app" && {codex} 검토', "/usr"), (f"{codex} -C ~/app 검토", "/usr"),
+            (f"cd link && {codex} 검토", self.parent), (f"{codex} -C link 검토", self.parent), (f"pushd app && pushd ../CEO_REPORT && pushd && {codex} 검토", self.parent),
             (f"pushd app && {codex} 검토", self.parent), (f"pushd ../CEO_REPORT && popd && {codex} 검토", self.repo), (f"cd ../CEO_REPORT; cd -; {codex} 검토", self.repo),
         ):
             self.assertIn("app 저장소의 지난 검토", self.bash(command, cwd) or "", command)
