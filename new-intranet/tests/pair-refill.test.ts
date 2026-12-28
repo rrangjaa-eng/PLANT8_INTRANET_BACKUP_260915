@@ -11,6 +11,8 @@ import { ClashNote } from "@/components/ClashNote";
 import { DateInput } from "@/components/DateInput";
 import { EDITED, FORM_SAVED, groupsOf, keptOf } from "@/components/keepGroup";
 import { EventDates, PoFields } from "@/components/ProjectPairs";
+import { TaxRulesEditor } from "@/components/TaxRulesEditor";
+import type { TaxRule } from "@/lib/taxFormula";
 import type { Po } from "@/lib/po";
 import { mount } from "./runHooks";
 
@@ -134,5 +136,41 @@ describe("행사 시작·종료일 다시 채우기", () => {
     a.update({ start: "2027-04-01", end: "2027-04-02" });
     expect(datesNow(a)).toEqual(["2027-04-01", "2027-04-02"]);
     expect(a.clash()).toBeUndefined();
+  });
+});
+
+describe("세금 구분 표의 키보드 자리", () => {
+  type Btn = { type: unknown; props: Record<string, any> };
+  function table(names: string[]) {
+    const at: string[] = [];
+    let draw: () => Btn[] = () => [];
+    const buttons = () => draw().filter((e) => e.type === "button" && /(위로|아래로|삭제)$/.test(e.props["aria-label"] ?? ""));
+    const dom = {
+      closest: () => null,
+      querySelectorAll: () => names.map((_, i) => ({
+        querySelector: () => ({ focus: () => at.push(`${i}:칸`) }),
+        querySelectorAll: () => buttons().slice(i * 3, i * 3 + 3).map((b, k) => ({ disabled: b.props.disabled, focus: () => at.push(`${i}:${"▲▼"[k]}`) })),
+      })),
+    };
+    const on = mount(TaxRulesEditor, { rules: names.map((name): TaxRule => ({ id: name, name, mode: "none", formula: "" })) }, dom);
+    draw = on.all as () => Btn[];
+    return { ...on, at, press: (row: number, k: 0 | 1) => buttons()[row * 3 + k].props.onClick() };
+  }
+  it("▲▼ 로 옮기면 옮긴 줄의 같은 단추에 있고, 맨 끝에 닿아 꺼졌으면 반대쪽 단추에 있다", () => {
+    const a = table(["가", "나", "다"]);
+    a.press(2, 0);
+    a.press(1, 0);
+    a.press(0, 1);
+    a.press(1, 1);
+    expect(a.at).toEqual(["1:▲", "0:▼", "1:▼", "2:▲"]);
+  });
+  it("「그 값으로」로 표가 통째로 바뀌면 첫 칸에 있다", () => {
+    const a = table(["가", "나"]);
+    const rule = (name: string): TaxRule => ({ id: name, name, mode: "none", formula: "" });
+    a.press(0, 1);
+    a.update({ rules: [rule("가"), rule("다")] });
+    a.at.length = 0;
+    a.part(ClashNote)!.props.onTake();
+    expect(a.at).toEqual(["0:칸"]);
   });
 });

@@ -276,6 +276,8 @@ function markClash(el: El, type: string, other: string | boolean) {
   btn.addEventListener("click", () => {
     put(el, type, other);
     off();
+    // 단추가 이 안내와 함께 사라진다: 초점을 그 칸에 둔다(ClashNote 와 같다)
+    (type === "radio" ? radios(el).find((r) => r.checked) ?? el : el).focus();
     if (el.form) edited(el.form);
   });
   note.append(btn);

@@ -25,19 +25,31 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
   const keyed = (list: TaxRule[]): Row[] => list.map((r) => ({ ...r, key: next.current++ }));
   const { box, val: rows, setVal: setRows, clash, take } = useKeptValue<TaxRule[], Row[]>({ key: "taxRules", now: props.rules, same: sameTaxRules, load: keyed, tell: (v) => `세금 구분: ${cleanOf(v).map((r) => (r.formula ? `${r.name} (${r.formula})` : r.name)).join(", ")}` });
   const set = (key: number, patch: Partial<TaxRule>) => setRows((list) => list.map((r) => (r.key === key ? { ...r, ...patch } : r)));
-  const move = (i: number, d: number) =>
+  const move = (i: number, d: -1 | 1) => {
+    const j = i + d;
+    if (j < 0 || j >= rows.length) return;
+    moved.current = { at: j, d };
     setRows((list) => {
-      const j = i + d;
-      if (j < 0 || j >= list.length) return list;
       const out = [...list];
       [out[i], out[j]] = [out[j], out[i]];
       return out;
     });
+  };
   const clean = cleanOf(rows);
   // 「삭제」 단추는 줄과 함께 사라진다: 키보드 자리를 그 자리에 올라온 줄의 첫 칸, 마지막 줄이었으면 「구분 더하기」로 옮긴다
   const refocus = useRef<number | null>(null);
+  // ▲▼ 로 옮긴 줄: 누른 단추에 그대로 두어 이어서 누르게 한다. 맨 끝에 닿아 꺼졌으면 반대쪽 단추(LineMove 와 같다)
+  const moved = useRef<{ at: number; d: -1 | 1 } | null>(null);
   const add = useRef<HTMLButtonElement>(null);
   useEffect(() => {
+    const m = moved.current;
+    moved.current = null;
+    if (m) {
+      const [up, down] = box.current?.querySelectorAll("tbody tr")[m.at]?.querySelectorAll("button") ?? [];
+      const [a, b] = m.d < 0 ? [up, down] : [down, up];
+      (a?.disabled ? b : a)?.focus();
+      return;
+    }
     const i = refocus.current;
     if (i === null) return;
     refocus.current = null;
@@ -84,7 +96,7 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
           })}
         </tbody>
       </table>
-      {clash && <ClashNote label="세금 구분" other={clash.map((r) => `${r.name} — ${TAX_MODE_LABEL[r.mode]}${r.mode === "none" ? "" : ` ${r.formula}`}`).join(", ")} onTake={take} />}
+      {clash && <ClashNote label="세금 구분" other={clash.map((r) => `${r.name} — ${TAX_MODE_LABEL[r.mode]}${r.mode === "none" ? "" : ` ${r.formula}`}`).join(", ")} onTake={() => { refocus.current = 0; take(); }} />}
       <button ref={add} type="button" className="btn small" disabled={rows.length >= 20}
         onClick={() => { const key = next.current++; setRows((list) => [...list, { name: "", mode: "none", formula: "", key }]); }}>
         구분 더하기

@@ -87,7 +87,10 @@ describe("이름표 하나에 보이는 칸은 하나", () => {
   });
 });
 
-describe("줄을 지운 뒤 키보드 자리", () => {
+describe("누른 단추가 사라진 뒤 키보드 자리", () => {
+  it("보통 칸의 「그 값으로」도 그 칸(고르는 단추면 고른 것)으로 옮긴다", () => {
+    expect(fs.readFileSync(path.join(SRC, "components/FormKeeper.tsx"), "utf8")).toMatch(/put\(el, type, other\);\s*off\(\);\s*(?:\/\/[^\n]*\s*)?\(type === "radio" \? radios\(el\)\.find\(\(r\) => r\.checked\) \?\? el : el\)\.focus\(\);/);
+  });
   it("세금 구분 「삭제」는 다음 줄 첫 칸, 없으면 「구분 더하기」로 옮긴다", () => {
     const s = fs.readFileSync(path.join(SRC, "components/TaxRulesEditor.tsx"), "utf8");
     expect(s).toMatch(/refocus\.current = i;\s*setRows\(\(list\) => list\.filter/);

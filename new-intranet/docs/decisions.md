@@ -730,3 +730,4 @@
 | 2026-12-29 | 검토 반영 | 화면 폭에 따라 같은 폼을 두 벌 그려 하나만 보이는 화면(프로젝트 목록의 승인 칸)에서는 보이는 폼에 되채운다. 예전엔 첫째 폼에 채워 좁은 화면에서는 적던 반려 사유가 숨은 쪽에 들어갔다 | src/lib/keepForm.ts, src/components/FormKeeper.tsx, tests/keep-form.test.ts |
 | 2026-12-29 | 검토 반영 | 검색해 보는 표에서 항목을 복사하면 복사본이 조건에 맞지 않아도 보인다(새 항목 등록과 같다). 숨은 줄은 「복사한 항목 보기」가 아직 없는 줄로 보고, 보이게 되면 옮긴다 | src/components/LineOrder.tsx, src/components/LineCells.tsx, src/components/rowArrival.ts, tests/row-arrival.test.ts |
 | 2026-12-29 | 검토 반영 | 답이 끊긴 줄 저장은 바로 그 줄의 답을 받거나 그 화면을 떠날 때까지 「저장됐는지 모르는 것」이다. 예전엔 다른 줄이 저장되면 함께 풀려, 새로고침하면 끊긴 줄에 적던 것이 사라졌다 | src/components/FormKeeper.tsx, src/components/RowToasts.tsx, src/components/useAsk.ts, tests/keep-forget.test.ts |
+| 2026-12-29 | 검토 반영 | 누른 단추가 사라지거나 꺼지면 초점을 옮긴다: 보통 칸의 「그 값으로」는 그 칸, 세금 구분 ▲▼ 는 옮긴 줄의 같은 단추(맨 끝이면 반대쪽), 세금 구분 「그 값으로」는 첫 칸 | src/components/FormKeeper.tsx, src/components/TaxRulesEditor.tsx, tests/label-focus.test.ts, tests/pair-refill.test.ts |
