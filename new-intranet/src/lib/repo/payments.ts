@@ -52,6 +52,8 @@ export type Payment = {
   body_reason: string | null;
   /** 묶인 견적 줄의 지금 내용 지문(BODY_LINES) */
   body_lines: string | null;
+  /** 붙은 증빙 파일의 지문 「개수:값」(paymentTables 의 app_payment_file) */
+  body_files: string | null;
 };
 
 /**
@@ -85,7 +87,7 @@ const LINE_FP = `JSON_ARRAY(${LINE_BODY.map((c) => `BL.${c}`).join(", ")})`;
 const BODY_LINES = `(SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(${LINE_FP})), 0), ':', COALESCE(BIT_XOR(CAST(CONV(LEFT(SHA1(${LINE_FP}), 15), 16, 10) AS UNSIGNED)), 0))
    FROM app_payment_line BPL JOIN QUOTATION_LINE BL ON BL.num = BPL.line_num WHERE BPL.pay_num = A.num AND BL.pro_num = A.pro_num) AS body_lines`;
 const BODY_EXTRA = [
-  ...BODY_TABLES.map((t) =>
+  ...BODY_TABLES.map((t) => t.body!.sql ? `${t.body!.sql} AS ${t.body!.as}` :
     `(SELECT JSON_ARRAY(${t.body!.cols.map((c) => `BX.${c}`).join(", ")}) FROM ${t.table} BX WHERE BX.pay_num = A.num) AS ${t.body!.as}`),
   BODY_LINES,
 ].join(",\n  ");
@@ -93,7 +95,7 @@ const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW}, ${BODY_EXTRA}, ${PAYMENT_LINE
 
 export const getPayment = (num: number, db: Db = pool()) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ?`, [num], db);
 /** 고치기 전에 잠그고 읽는다 (트랜잭션 안에서) */
-const lockPayment = (num: number, db: Db) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ? FOR UPDATE`, [num], db);
+export const lockPayment = (num: number, db: Db) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ? FOR UPDATE`, [num], db);
 
 /**
  * 결재·삭제처럼 페이먼트와 그 줄을 함께 바꿀 때 잠그는 차례: 줄 → 페이먼트.
@@ -128,8 +130,9 @@ export async function lockPaymentWithLines(num: number, c: Db): Promise<Payment 
  */
 export const PAYMENT_BODY = ["pay_money", "tax", "pay_name", "pay_phone", "pay_date", "pay_account", "remark", "com_name", "line_nums", "body_lines", ...BODY_TABLES.map((t) => t.body!.as)];
 
-/** 지급요청서 저장 때 「그사이 남이 고쳤나」 지문에 쓰는 칸: 결재자가 보는 내용 전부 + 결재 상태 */
-export const PAYMENT_VER = [...PAYMENT_BODY, "PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"];
+/** 페이먼트 저장 때 「그사이 남이 고쳤나」 지문에 쓰는 칸: 결재자가 보는 내용(저장 단추와 따로 저장되는 증빙 파일은 뺀다) + 결재 상태 */
+const APART = new Set(BODY_TABLES.filter((t) => t.body!.savedApart).map((t) => t.body!.as));
+export const PAYMENT_VER = [...PAYMENT_BODY.filter((k) => !APART.has(k)), "PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"];
 
 /** 이 줄을 담은 지급요청. 옛 코드는 LIKE '%번호%'라 21이 2160에도 걸렸다. 연결 표(app_payment_line)의 색인으로 정확히 찾는다 */
 export async function paymentForLine(proNum: number, lineNum: number, db: Db = pool()): Promise<Payment | undefined> {
@@ -290,6 +293,8 @@ export async function paymentVisible(m: Member, pay: Seen) {
 
 /** due_date: 관리팀이 정한 지급예정일("2026-12-10"), 없으면 null */
 export type PaymentRow = Payment & {
+  /** 붙은 증빙 파일 수 */
+  file_n: number;
   project_name: string | null; project_date: string | null; writer_name: string | null; due_date: string | null;
   /** 묶인 첫 줄의 상태. 결재 기록이 없는 예전 인트라넷 반려 건에서 누가 반려했는지(팀장반려 등)의 근거 (rules.rejectedStepOf) */
   line_status: string | null;
@@ -357,6 +362,7 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
        (SELECT ${lineStatusSql("QL.")} FROM app_payment_line PL JOIN QUOTATION_LINE QL ON QL.num = PL.line_num
          WHERE PL.pay_num = A.num AND QL.pro_num = A.pro_num ORDER BY PL.pos LIMIT 1) AS line_status,
        (SELECT LG.action FROM app_approval_log LG WHERE LG.target = 'payment' AND LG.target_num = A.num ORDER BY LG.id DESC LIMIT 1) AS last_action,
+       (SELECT COUNT(*) FROM app_payment_file PF WHERE PF.pay_num = A.num) AS file_n,
        B.project_name, B.project_date, M.neo_name AS writer_name, DATE_FORMAT(D.due_date, '%Y-%m-%d') AS due_date
      FROM QUOTATION_PAYMENT A
      LEFT JOIN fone_project B ON A.pro_num = B.pro_num
@@ -407,7 +413,7 @@ export type PaymentInput = {
 /** 줄의 실행가 합계 */
 export const execSum = (lines: Pick<LineRow, "quo_execute">[]) => lines.reduce((s, l) => s + Number(l.quo_execute ?? 0), 0);
 
-const inList = (nums: number[]) => nums.map(() => "?").join(",");
+export const inList = (nums: number[]) => nums.map(() => "?").join(",");
 
 /** 줄을 잠그고 읽는다. 같은 줄로 두 사람이 동시에 지급요청서를 만들지 못하게 하는 자물쇠. */
 const lockLines = (proNum: number, nums: number[], db: Db) =>

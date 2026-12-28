@@ -118,7 +118,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
  * run 과 같은 검사를 하되, 실패해도 다른 줄에 적던 내용이 남도록 화면을 다시 불러오지 않는다.
  */
 export type Reply = { ok: boolean; msg: string; ver?: string };
-export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
+export async function reply<T extends Reply = Reply>(values: unknown[], fn: () => Promise<T>): Promise<T | Reply> {
   return withOnceSlot("reply", async () => {
     try {
       const blocked = await savesBlocked();

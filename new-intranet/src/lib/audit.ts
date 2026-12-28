@@ -20,8 +20,8 @@ type RowLike = object | null | undefined;
 
 /** 값을 남기지 않는 칸 (비밀번호) */
 const SECRET = new Set(["neo_pass", "pass_hash", "smtpPass", "pass"]);
-/** 전후 비교에서 빼는 칸: 저장할 때마다 바뀌는 시각 등 */
-const NOISE = new Set(["app_date", "modi_date", "enter_date", "updated_at", "write_date", "wdate"]);
+/** 전후 비교에서 빼는 칸: 저장할 때마다 바뀌는 시각, 사람이 읽을 수 없는 지문(묶인 항목·증빙 파일. 증빙은 올리고 뺄 때 따로 남긴다) 등 */
+const NOISE = new Set(["body_lines", "body_files", "app_date", "modi_date", "enter_date", "updated_at", "write_date", "wdate"]);
 const MAX_VALUE = 500;
 /** 계좌 칸: 업체 account_number, 페이먼트 pay_account·body_account, 나눈 계좌 account_no 등. 새 칸도 이름에 account 가 있으면 저절로 가린다 */
 export const isAccountKey = (k: string) => /account/i.test(k);

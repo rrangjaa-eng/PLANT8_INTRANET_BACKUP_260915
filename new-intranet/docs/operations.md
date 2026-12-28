@@ -73,7 +73,7 @@ bash deploy/setup-safety.sh "$PROJECT_ID" 경보받을메일@예시.com
 「[sync] 경고: 운영 버전 … main 보다 뒤처짐」을 남긴다(가져오기 경고 경보로 온다, `src/lib/deployLag.ts`).
 1. GitHub → Actions → 「새 인트라넷 검사·운영 배포」에서 마지막 실행을 본다.
    - 실행이 없거나 「시작 못 함」: GitHub 결제(Actions 사용 한도)가 막힌 것이다. 이때는 「Run workflow」를 눌러도 돌지 않는다. GitHub → Settings → Billing 에서 결제를 고친 뒤 「Run workflow」 → main.
-   - 빨간 X: 그 단계 기록을 본다. 「운영 DB 보호 설정」이면 맨 위 「처음 한 번: 안전장치 켜기」를 다시, 「받는 곳 갱신」이면 `bash deploy/setup-github-deploy.sh "$PROJECT_ID"` 를 다시 돌린 뒤 「Run workflow」.
+   - 빨간 X: 그 단계 기록을 본다. 「운영 DB 보호 설정」이면 맨 위 「처음 한 번: 안전장치 켜기」를 다시, 「첨부 파일 버킷 확인」이면 `bash deploy/setup-files.sh "$PROJECT_ID"` 를 돌린 뒤 「Run workflow」, 「받는 곳 갱신」이면 `bash deploy/setup-github-deploy.sh "$PROJECT_ID"` 를 다시 돌린 뒤 「Run workflow」.
 2. 결제를 바로 고칠 수 없으면 Cloud Shell에서 손으로 배포한다: README 「자동 배포」 절의 손 배포 두 줄(`setup-gcp.sh --deploy-only`, `setup-sync.sh --job-only`).
 3. 「GitHub 에 저장소 … 또는 운영 커밋이 없습니다」면 `deploy/config.env`의 `CODE_REPO`(저장소 이름)가 맞는지 본다. 손 배포를 main에 없는 가지에서 했으면 main 으로 다시 배포한다.
 
@@ -118,6 +118,38 @@ bash deploy/restore-db.sh "$PROJECT_ID" "2026-12-20 15:00"              # 실제
 1. 되살리기 전으로 되돌린다: 스크립트가 보인 `gcloud sql backups restore <번호> --restore-instance=…` (「되살리기 전 …」 백업). 또는 원인을 고친 뒤 같은 시각으로 되살리기를 다시 한다(표시가 남아 있으면 스크립트가 멈추므로 먼저 2번).
 2. 인트라넷에 로그인해 자료를 확인한 뒤 `bash deploy/restore-db.sh "$PROJECT_ID" --release` → 「풀기」. 저장 막기를 풀고 자동 가져오기를 다시 켠다. 운영 DB가 없으면 풀지 않는다.
 `setup-sync.sh` 를 다시 돌려도 표시가 있는 동안은 자동 가져오기를 켜지 않는다.
+
+## 첨부 파일 보관
+
+페이먼트에 붙인 PDF·사진은 DB가 아니라 전용 버킷 `<프로젝트>-<FILE_BUCKET_SUFFIX>`(콘솔 → Cloud Storage → 버킷)의 `pay/<연>/` 아래에 있다. DB에는 파일 이름과 위치만 있다.
+인터넷에 공개되지 않게 막혀 있고, 웹 전용 계정만 이 버킷에서 읽고 쓰고 지운다. DB 덤프가 있는 가져오기 버킷(`…-intranet-migrate`)과는 따로다.
+
+**설치(처음 한 번).** 이 기능이 든 버전을 배포하기 전에 돌린다. 여러 번 돌려도 된다.
+
+```bash
+bash deploy/setup-files.sh "$PROJECT_ID"
+```
+
+배포는 새 버전을 올리기 전에 이 버킷을 확인하고(`check_file_bucket`), 준비가 안 됐으면 멈춘다(운영은 기존 버전 그대로). 그때도 위 명령을 돌린 뒤 GitHub → Actions → 「Run workflow」 → main.
+
+**언제 지워지나**
+
+| 무엇 | 언제 |
+|---|---|
+| 페이먼트에 붙어 있는 파일 | 올린 날부터 7년이 되면 앱이 지운다(2026-12-28 사용자 결정). 앱이 못 지운 것은 버킷이 `FILE_DELETE_DAYS`(지금 2617)일에 지운다 |
+| 화면에서 지웠거나 페이먼트에서 떨어진 파일 | 35일 뒤 앱이 지운다. DB 자동 백업(30일)보다 길게 두어, DB를 되살려도 파일이 남아 있다 |
+| 버킷에서 지워진 파일 | `FILE_SOFT_DELETE_DAYS`(지금 30)일 동안 아래 명령으로 되살릴 수 있다. 그 뒤로는 되살릴 수 없다 |
+
+**버킷에서 지워진 파일 되살리기.** 화면에서 지운 지 35일이 안 된 파일은 버킷에 그대로 있으므로 이 명령이 필요 없다.
+
+```bash
+gcloud storage ls --soft-deleted --long "gs://$FILE_BUCKET/pay/**"   # 지워진 파일 목록
+gcloud storage restore "gs://$FILE_BUCKET/pay/<연>/<파일 이름>"          # 그 파일을 제자리에 되살린다
+```
+
+파일만 돌아온다. 페이먼트와의 연결은 DB에 있으므로, DB에 연결 기록이 없으면 화면에는 나오지 않는다. 내용만 필요하면 버킷 화면에서 그 파일을 내려받는다.
+
+**DB를 되살린 뒤 할 일: 없다.** 되살린 시각에 붙어 있던 파일은 버킷에 남아 있어 다시 연결되고, 지우기 예정에서도 저절로 빠진다.
 
 ## DB 비밀번호·로그인 서명 키 바꾸기
 

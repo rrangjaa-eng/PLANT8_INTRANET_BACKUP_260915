@@ -12,8 +12,8 @@ import { isAdminTeam, isMgmt, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
 import { AUTO_PASS_LABEL, groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
-import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
-import { payGap, payNotes, requestAmounts } from "@/lib/payAmount";
+import { taxCalcBy, taxNameOf } from "@/lib/taxFormula";
+import { payGap, payNotes, requestAmounts, savedAmounts } from "@/lib/payAmount";
 import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
 import { accountComplete, paymentAccount, payeesOf, registeredAccountCheck } from "@/lib/repo/accounts";
@@ -147,13 +147,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const expectedPay = frozenPay ?? taxCalcBy(taxRules, existing?.tax, linked ?? sumExec).pay;
   // 저장할 때 확정한 공급가·세액이 있으면 화면과 인쇄본이 그 값을 쓴다
   const fixed = existing ? await paymentAmount(existing.num) : undefined;
-  const supply = fixed ? Number(fixed.supply) : sumExec;
+  const { supply, taxAmount: printTax, pay: printPay } = savedAmounts({ rules: taxRules, tax: existing?.tax ?? null, payMoney: existing?.pay_money ?? null, fixed, sumExec, linked });
   // 저장한 뒤에 줄의 실행가가 바뀌었으면, 고칠 수 있는 사람에게는 금액 칸을 새 실행가로 다시 계산해 채운다 (인쇄본은 저장된 금액 그대로)
   const form = requestAmounts({ exists: !!existing, editable, payMoney: existing?.pay_money ?? null, fixed, sumExec: linked, expectedPay });
-  // 옛 요청서(확정 값 없음)의 인쇄 세액은 세금 구분의 더하기·빼기 방향대로 공급가(실행가 합계)와 지급 금액에서 거꾸로 낸다 (두 금액이 모두 있을 때만)
-  const printPay = existing ? toInt(existing.pay_money) : 0;
-  const oldTax = existing && !fixed && linked !== null && linked > 0 && printPay > 0 ? taxAmountOf(taxCalcBy(taxRules, existing.tax, 0).kind, linked, printPay) : 0;
-  const printTax = fixed ? (Number(fixed.tax_amount) ? won(Number(fixed.tax_amount)) : "") : oldTax ? won(oldTax) : "";
   // 저장된 지급 금액이 실행가(세금 포함)와 다르면 결재자가 알 수 있게 보여 준다 (표시만 하고 승인은 그대로 받는다)
   const gap = existing && !form.refill && linked !== null ? payGap(taxRules, existing.tax, linked, existing.pay_money, frozenPay) : 0;
   const notes = existing ? payNotes({ changed: form.changed, refill: form.refill, sumExec: linked, pay: printPay, expectedPay, gap }) : [];

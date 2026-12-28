@@ -138,6 +138,13 @@ jobs:
           . new-intranet/deploy/common.sh
           check_db_protection
 
+      # 첨부 파일을 둘 버킷이 있고 공개 차단·보관 기간이 맞는지 본다. 준비가 안 됐으면 새 버전을 올리지 않는다(운영은 기존 버전 그대로)
+      # 멈추면 Cloud Shell 에서 bash deploy/setup-files.sh <PROJECT_ID> 를 돌린 뒤 Run workflow 로 다시 배포한다
+      - name: 첨부 파일 버킷 확인
+        run: |
+          . new-intranet/deploy/common.sh
+          check_file_bucket
+
       # 새 버전을 올리되 직원 접속은 아직 넘기지 않는다(candidate 라는 시험 주소만 붙인다)
       # 웹은 웹 전용 계정으로 뜬다(다른 분야 S-02). 그 계정이 없거나 이 배포 계정이 쓸 수 없으면 여기서 멈춘다
       - name: 새 버전 올리기(접속은 아직 기존 버전)

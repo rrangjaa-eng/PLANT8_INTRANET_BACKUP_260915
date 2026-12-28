@@ -43,15 +43,14 @@ import { dropCutoverConstraints, ensureCutoverConstraints } from "../src/lib/con
 import { restoreHeld } from "../src/lib/restoreHold";
 import bucketFolders from "../deploy/bucket-folders.json";
 import { deployLag, type Compare } from "../src/lib/deployLag";
+import { gcpFetch, objectUrl, storageBase, uploadUrl } from "../src/lib/gcp";
 
 const env = (k: string) => {
   const v = process.env[k];
   if (!v) throw new Error(`환경 변수 ${k}가 없습니다`);
   return v;
 };
-const STORAGE = process.env.STORAGE_BASE || "https://storage.googleapis.com";
 const SQLADMIN = process.env.SQLADMIN_BASE || "https://sqladmin.googleapis.com";
-const METADATA = process.env.METADATA_BASE || "http://metadata.google.internal";
 const log = (m: string) => console.log(`[sync] ${m}`);
 /** 사람이 봐야 하는 일(경보). logWarn 이 「[sync] 경고:」로 남기고 deploy/alerts/sync-warning.json 이 이 글자를 찾는다(실패는 logError 「[sync] 실패:」) */
 const warn = (m: string) => logWarn("sync", m);
@@ -60,30 +59,13 @@ const warn = (m: string) => logWarn("sync", m);
 const cafe24Note = (r: Cafe24Result) =>
   r.state === "none" ? " · cafe24 인트라넷 자료 파일이 버킷에 없어 확인 못 함(deploy/upload-cafe24.sh)" : r.mismatch ? ` · ${r.mismatch}` : "";
 
-let tokenCache: { v: string; exp: number } | undefined;
-async function token() {
-  if (process.env.GCP_TOKEN) return process.env.GCP_TOKEN;
-  if (tokenCache && tokenCache.exp > Date.now() + 60_000) return tokenCache.v;
-  const r = await fetch(`${METADATA}/computeMetadata/v1/instance/service-accounts/default/token`, {
-    headers: { "Metadata-Flavor": "Google" },
-  });
-  if (!r.ok) throw new Error(`토큰 실패 ${r.status}`);
-  const j = (await r.json()) as { access_token: string; expires_in: number };
-  tokenCache = { v: j.access_token, exp: Date.now() + j.expires_in * 1000 };
-  return j.access_token;
-}
-
-async function api(url: string, init: RequestInit = {}) {
-  return fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${await token()}` } });
-}
-
 async function listPrefix(bucket: string, prefix: string): Promise<string[]> {
   const names: string[] = [];
   let page = "";
   do {
     const q = new URLSearchParams({ prefix, fields: "items(name),nextPageToken" });
     if (page) q.set("pageToken", page);
-    const r = await api(`${STORAGE}/storage/v1/b/${bucket}/o?${q}`);
+    const r = await gcpFetch(`${storageBase()}/storage/v1/b/${bucket}/o?${q}`);
     if (!r.ok) throw new Error(`버킷 목록 실패 ${r.status} ${await r.text()}`);
     const j = (await r.json()) as { items?: { name: string }[]; nextPageToken?: string };
     names.push(...(j.items || []).map((i) => i.name));
@@ -93,14 +75,14 @@ async function listPrefix(bucket: string, prefix: string): Promise<string[]> {
 }
 
 async function readObject(bucket: string, name: string): Promise<string | null> {
-  const r = await api(`${STORAGE}/storage/v1/b/${bucket}/o/${encodeURIComponent(name)}?alt=media`);
+  const r = await gcpFetch(`${objectUrl(bucket, name)}?alt=media`);
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`읽기 실패 ${name} ${r.status}`);
   return r.text();
 }
 
 async function writeObject(bucket: string, name: string, body: string) {
-  const r = await api(`${STORAGE}/upload/storage/v1/b/${bucket}/o?uploadType=media&name=${encodeURIComponent(name)}`, {
+  const r = await gcpFetch(uploadUrl(bucket, name), {
     method: "POST",
     headers: { "Content-Type": "text/plain; charset=utf-8" },
     body,
@@ -113,7 +95,7 @@ async function copyObject(bucket: string, from: string, to: string) {
   let rewriteToken = "";
   for (;;) {
     const q = rewriteToken ? `?rewriteToken=${encodeURIComponent(rewriteToken)}` : "";
-    const r = await api(`${STORAGE}/storage/v1/b/${bucket}/o/${encodeURIComponent(from)}/rewriteTo/b/${bucket}/o/${encodeURIComponent(to)}${q}`, { method: "POST" });
+    const r = await gcpFetch(`${objectUrl(bucket, from)}/rewriteTo/b/${bucket}/o/${encodeURIComponent(to)}${q}`, { method: "POST" });
     if (!r.ok) throw new Error(`복사 실패 ${from} → ${to} ${r.status} ${await r.text()}`);
     const j = (await r.json()) as { done: boolean; rewriteToken?: string };
     if (j.done) return;
@@ -121,14 +103,14 @@ async function copyObject(bucket: string, from: string, to: string) {
   }
 }
 async function deleteObject(bucket: string, name: string) {
-  const r = await api(`${STORAGE}/storage/v1/b/${bucket}/o/${encodeURIComponent(name)}`, { method: "DELETE" });
+  const r = await gcpFetch(objectUrl(bucket, name), { method: "DELETE" });
   if (!r.ok && r.status !== 404) throw new Error(`지우기 실패 ${name} ${r.status}`);
 }
 
 /** 걸러 다시 올린 덤프의 주소. prepareDump 만 만든다: 가져오기(importDump)는 이것만 받으므로 거르지 않은 덤프를 실행할 길이 없다 */
 type GuardedDump = string & { readonly __guarded: unique symbol };
 async function importDump(project: string, instance: string, uri: GuardedDump, database: string) {
-  const r = await api(`${SQLADMIN}/v1/projects/${project}/instances/${instance}/import`, {
+  const r = await gcpFetch(`${SQLADMIN}/v1/projects/${project}/instances/${instance}/import`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ importContext: { fileType: "SQL", uri, database } }),
@@ -139,7 +121,7 @@ async function importDump(project: string, instance: string, uri: GuardedDump, d
   const op = JSON.parse(body) as { name: string };
   for (let i = 0; i < 180; i++) {
     await new Promise((res) => setTimeout(res, Number(process.env.POLL_MS || 5000)));
-    const s = await api(`${SQLADMIN}/v1/projects/${project}/operations/${op.name}`);
+    const s = await gcpFetch(`${SQLADMIN}/v1/projects/${project}/operations/${op.name}`);
     const j = (await s.json()) as { status: string; error?: { errors?: { message: string }[] } };
     if (j.status === "DONE") {
       if (j.error) throw new Error(`가져오기 실패: ${(j.error.errors || []).map((e) => e.message).join("; ")}`);
@@ -274,7 +256,7 @@ function skip(msg: string) {
  * 모두 이 한 곳을 지난다. 받지 않는 문장이 있으면 그 회차를 통째로 멈춘다(12-17 결정).
  */
 async function prepareDump(bucket: string, dump: string, from: string, to: string): Promise<GuardedDump> {
-  const r = await api(`${STORAGE}/storage/v1/b/${bucket}/o/${encodeURIComponent(dump)}?alt=media`);
+  const r = await gcpFetch(`${objectUrl(bucket, dump)}?alt=media`);
   if (!r.ok) throw new Error(`덤프 읽기 실패 ${dump} ${r.status}`);
   // latin1로 풀면 바이트가 그대로 보존된다(한글 자료를 건드리지 않는다)
   let sql: string;
@@ -285,7 +267,7 @@ async function prepareDump(bucket: string, dump: string, from: string, to: strin
     throw e;
   }
   const staged = `sync/staged/${to}.sql.gz`;
-  const up = await api(`${STORAGE}/upload/storage/v1/b/${bucket}/o?uploadType=media&name=${encodeURIComponent(staged)}`, {
+  const up = await gcpFetch(uploadUrl(bucket, staged), {
     method: "POST",
     headers: { "Content-Type": "application/gzip" },
     body: new Uint8Array(zlib.gzipSync(Buffer.from(sql, "latin1"))),
@@ -304,7 +286,7 @@ async function stageDump(project: string, instance: string, bucket: string, dump
 
 /** Cloud SQL 백업을 하나 만들고 끝날 때까지 기다린다 */
 async function backup(project: string, instance: string) {
-  const r = await api(`${SQLADMIN}/v1/projects/${project}/instances/${instance}/backupRuns`, {
+  const r = await gcpFetch(`${SQLADMIN}/v1/projects/${project}/instances/${instance}/backupRuns`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ description: `전환 전 자동 백업 ${kst(new Date())}` }),
@@ -314,7 +296,7 @@ async function backup(project: string, instance: string) {
   const op = JSON.parse(body) as { name: string };
   for (let i = 0; i < 120; i++) {
     await new Promise((res) => setTimeout(res, Number(process.env.POLL_MS || 5000)));
-    const st = await api(`${SQLADMIN}/v1/projects/${project}/operations/${op.name}`);
+    const st = await gcpFetch(`${SQLADMIN}/v1/projects/${project}/operations/${op.name}`);
     const j = (await st.json()) as { status: string; error?: { errors?: { message: string }[] } };
     if (j.status === "DONE") {
       if (j.error) throw new Error(`백업 실패: ${(j.error.errors || []).map((e) => e.message).join("; ")}`);

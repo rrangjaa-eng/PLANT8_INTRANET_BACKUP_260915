@@ -30,8 +30,8 @@ import { yes } from "@/lib/flags";
 import { sameVer } from "@/lib/ver";
 import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
 import { logError } from "@/lib/log";
+import { attachDrafts, canWritePayment } from "@/lib/repo/paymentFiles";
 
-const canWrite = (me: Member, p: Payment) => sameId(p.pay_wirteid, me.neo_id) || isMgmt(me);
 
 /**
  * 승인요청 때 어디까지 자동 통과할지는 "지급요청서 등록자"의 등급으로 정한다.
@@ -66,7 +66,7 @@ export async function savePaymentAction(fd: FormData) {
     if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 골라 주세요.", "error"));
 
     if (existing && !paymentEditable(existing)) throw new FormError("승인이 난 페이먼트는 고칠 수 없습니다.");
-    if (existing && !canWrite(me, existing)) throw new FormError("등록자와 관리팀·대표만 고칠 수 있습니다.");
+    if (existing && !canWritePayment(me, existing)) throw new FormError("등록자와 관리팀·대표만 고칠 수 있습니다.");
     if (!existing && lineNums.join(",").length > QUO_NUM_LEN)
       throw new FormError(`한 페이먼트에 묶은 항목이 너무 많습니다(${lineNums.length}건). 항목을 나눠 두 장으로 요청해 주세요.`);
 
@@ -130,6 +130,7 @@ export async function savePaymentAction(fd: FormData) {
       const made = await paymentForLine(proNum, lineNums[0]);
       redirect(withMsg(made ? `/payments/request?num=${made.num}` : linesPage, "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다."));
     }
+    let attached = 0;
     const id = await savePayment({
       existing,
       proNum,
@@ -150,6 +151,8 @@ export async function savePaymentAction(fd: FormData) {
         // 다시 저장한 페이먼트는 지금 세금 식으로 본다 (식을 바꾸기 전에 적어 둔 금액은 버린다)
         await dropFrozenCalc(id, c);
         if (dateReason !== prevReason) await saveDateReason(id, dateReason, c);
+        // 저장하기 전에 올려 둔 증빙을 이 페이먼트에 붙인다
+        if (!existing) attached = await attachDrafts(me, proNum, lineNums, id, c);
       },
     }).catch(async (e) => {
       if (e instanceof LinesChanged) await reopen(e.message);
@@ -160,7 +163,7 @@ export async function savePaymentAction(fd: FormData) {
       kind: "payment", action: existing ? "수정" : "추가", num: id, pro: proNum,
       title: `P.NO ${id} · ${saved?.com_name ?? ""} · ${p.project_name ?? ""}`,
       ...(existing ? { before: existing, after: saved } : { after: saved }),
-      note: dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : undefined,
+      note: [dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : "", attached ? `증빙 ${attached}개` : ""].filter(Boolean).join(" · ") || undefined,
     });
     const waiting = !!existing && yes(existing.PAY_STATUS);
     redirect(withMsg(`/payments/request?num=${id}`, wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 페이먼트라 결재자는 고친 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다."));

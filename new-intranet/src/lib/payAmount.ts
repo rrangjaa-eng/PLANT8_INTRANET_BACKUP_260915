@@ -1,5 +1,5 @@
 import { signedAmount, storedAmount, toInt, won } from "./money";
-import { taxCalcBy, type TaxRule } from "./taxFormula";
+import { taxAmountOf, taxCalcBy, type TaxRule } from "./taxFormula";
 
 /**
  * 지급 금액이 실행가와 다른가 (다르면 표시만 하고 승인은 그대로 받는다).
@@ -73,4 +73,15 @@ export function payNotes(o: { changed: boolean; refill: boolean; sumExec: number
     out.push({ label: "실행가 바뀜", text: `저장한 뒤 항목 실행가가 바뀌었습니다(지금 합계 ${won(o.sumExec)}). 지급 금액은 바뀌기 전에 저장한 금액입니다.` });
   if (o.gap !== 0) out.push({ label: "실행가와 다름", text: `지급 금액 ${won(o.pay)} · 실행가 기준 ${won(o.expectedPay)} · 차액 ${signedAmount(o.gap)}` });
   return out;
+}
+
+/**
+ * 저장된 페이먼트의 공급가·세액(인쇄본·증빙 바로 보기가 함께 쓴다). 저장할 때 확정한 값이 있으면 그 값,
+ * 확정 값이 없는 옛 페이먼트는 공급가를 실행가 합계로, 세액은 세금 구분의 더하기·빼기 방향대로 공급가와 지급 금액에서 거꾸로 낸다(두 금액이 모두 있을 때만).
+ */
+export function savedAmounts(o: { rules: readonly TaxRule[]; tax: string | null; payMoney: string | null; fixed?: SavedAmount; /** 보이는 줄의 실행가 합계 */ sumExec: number; /** 묶인 줄 전부의 합계. 지워진 줄이 있으면 null */ linked: number | null }): { supply: number; taxAmount: string; pay: number } {
+  const pay = toInt(o.payMoney);
+  if (o.fixed) return { supply: Number(o.fixed.supply), taxAmount: Number(o.fixed.tax_amount) ? won(Number(o.fixed.tax_amount)) : "", pay };
+  const old = o.linked !== null && o.linked > 0 && pay > 0 ? taxAmountOf(taxCalcBy(o.rules, o.tax, 0).kind, o.linked, pay) : 0;
+  return { supply: o.sumExec, taxAmount: old ? won(old) : "", pay };
 }

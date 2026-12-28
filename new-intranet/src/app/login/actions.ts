@@ -7,6 +7,7 @@ import { qs, safePath, str } from "@/lib/form";
 import { run } from "@/lib/action";
 import { homePath } from "@/lib/device";
 import { logError } from "@/lib/log";
+import { pruneFiles } from "@/lib/repo/paymentFiles";
 
 export async function loginAction(fd: FormData) {
   return run(fd, async () => {
@@ -29,6 +30,7 @@ export async function loginAction(fd: FormData) {
     await audit(m, { kind: "login", action: "로그인", num: m.neo_no, title: `${m.neo_name} (${m.neo_id})` });
     // 보관 기간이 지난 변경 기록을 지운다(열람 1년·나머지 5년, lib/audit KEEP). 못 지워도 로그인은 그대로
     await pruneAudit().catch((e) => logError("audit", "지난 변경 기록을 지우지 못함", e));
+    await pruneFiles().catch((e) => logError("files", "지난 첨부 파일을 지우지 못함", e));
     // 첫 화면은 화면 모양과 같은 기준(폭 760px)으로: 좁으면 결재 대기, 넓으면 프로젝트 목록. 폭을 모르면 기기 종류로 정한다
     const narrow = str(fd, "narrow", 1);
     redirect(next || (narrow === "1" ? "/inbox" : narrow === "0" ? "/projects" : await homePath()));
