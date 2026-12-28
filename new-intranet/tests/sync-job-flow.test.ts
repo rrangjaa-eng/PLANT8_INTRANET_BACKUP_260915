@@ -16,7 +16,7 @@ const ORIGIN = "__t_flow_src"; // 예전 인트라넷 쪽 DB(덤프를 뜨는 �
 process.env.DB_NAME = LIVE;
 
 import { connectionOptions, pool } from "@/lib/db";
-import { afterCutoverDiff, dumpRefOf, OLD_APART, syncDbs } from "@/lib/afterCutover";
+import { afterCutoverDiff, copyDbs, dumpRefOf, moveTemp, OLD_APART, syncDbs } from "@/lib/afterCutover";
 import { isLegacyTable } from "@/lib/legacyTables";
 import { HOLD_SUFFIX, RESTORE_HOLD_MSG } from "@/lib/restoreHold";
 import { ackOldInput, cancelCutover, getCutover, getSyncState, oldInputOpen, oldInputWatch, requestCutover, syncHealth } from "@/lib/cutover";
@@ -28,7 +28,7 @@ let fake: FakeGcp;
 let admin: mysql.Connection | undefined;
 let up = false;
 const names = syncDbs(LIVE);
-const ALL = [names.live, names.base, names.stage, names.snapshot, names.oldInput, names.recv, ORIGIN, `${LIVE}${HOLD_SUFFIX}`];
+const ALL = [names.live, ...copyDbs(names.live), ORIGIN, `${LIVE}${HOLD_SUFFIX}`];
 const ENV = { PROJECT_ID: "p", BUCKET: "b", INSTANCE: "i", PITR_DAYS: "7", GCP_TOKEN: "t", POLL_MS: "1" };
 const q = async <T = Record<string, unknown>>(sql: string, p: unknown[] = []) => (await pool().query(sql, p))[0] as T[];
 const work = () => job.work(ENV.PROJECT_ID, ENV.BUCKET, ENV.INSTANCE, LIVE);
@@ -401,6 +401,8 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
       await expect(close()).rejects.toThrow("올라오는 중");
       fake.objects.delete(`sync/${E5}.sql.gz`);
       expect(fake.objects.has(job.CLOSE_MARK)).toBe(false); // 여기까지는 아무것도 지우지 않았다
+      // 표를 옮기다 끊겨 남은 임시 DB 와 옛 버전이 쓰던 DB(예전 비밀번호가 들어 있다)도 함께 지워야 한다
+      for (const d of [moveTemp(names.oldInput), `${names.live}_old_input_new`]) await admin!.query(`CREATE DATABASE IF NOT EXISTS \`${d}\``);
       expect(keys("keep/").length).toBeGreaterThan(0);
       // 지우는 도중에 새 파일이 오면 그 파일은 두고 「도중에 멈춤」으로 끝나며 시작 표시가 남는다
       const del = fake.objects.delete.bind(fake.objects);
@@ -422,7 +424,7 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
       fake.objects.delete(`sync/${E5}.sql.gz`);
       await close();
       expect(fake.objects.has(job.CLOSE_MARK)).toBe(false);
-      const [dbs] = await admin!.query("SELECT SCHEMA_NAME n FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN (?)", [[names.snapshot, names.stage, names.oldInput, names.recv, names.base]]);
+      const [dbs] = await admin!.query("SELECT SCHEMA_NAME n FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN (?)", [copyDbs(names.live)]);
       expect(dbs).toEqual([]);
       expect(await q("SELECT neo_id FROM app_cutover_pass")).toEqual([]);
       expect(keys("sync/")).toEqual([]);

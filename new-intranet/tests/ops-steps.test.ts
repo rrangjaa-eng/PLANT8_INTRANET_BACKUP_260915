@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { syncDbs } from "@/lib/afterCutover";
+import { copyDbs, moveTemp, syncDbs } from "@/lib/afterCutover";
 import { describe, expect, it } from "vitest";
 import { HOLD, ROTATE, UPLOAD, fakeLock, fakeLockCurl } from "./opsFakes";
 
@@ -420,11 +420,16 @@ describe("권한을 뗐는지(setup-safety.sh·setup-github-deploy.sh)", () => {
 });
 
 describe("한 달 뒤 정리가 보는 사본 DB 이름", () => {
-  it("작업이 지우는 DB(src/lib/afterCutover.ts syncDbs)를 stop-sync.sh 도 모두 안다", () => {
+  it("작업이 지우는 DB(src/lib/afterCutover.ts copyDbs)를 stop-sync.sh 도 모두 안다", () => {
     const m = /CLOSE_DBS="([^"]+)"/.exec(read("deploy/stop-sync.sh"));
     const { live, ...copies } = syncDbs("X");
     expect(live).toBe("X");
-    expect(m?.[1].split(" ").map((s) => `X${s}`).sort()).toEqual(Object.values(copies).sort());
+    const all = copyDbs("X");
+    expect(m?.[1].split(" ").map((s) => `X${s}`).sort()).toEqual([...all].sort());
+    // 표를 옮기는 동안의 임시 이름(syncMerge.moveDb)과 옛 버전이 쓰던 이름까지
+    for (const n of Object.values(copies)) expect(all).toEqual(expect.arrayContaining([n, moveTemp(n)]));
+    expect(all).toContain("X_old_input_new");
+    expect(all).not.toContain("X");
   });
 });
 

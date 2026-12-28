@@ -11,7 +11,7 @@
  */
 import { exec, nowKst, pool } from "../src/lib/db";
 import { getCutover } from "../src/lib/cutover";
-import { liveDb, syncDbs } from "../src/lib/afterCutover";
+import { copyDbs, liveDb, syncDbs } from "../src/lib/afterCutover";
 import { cutAllSessions } from "../src/lib/repo/members";
 
 export const RESTORED_CANCEL = "DB를 되살려 그때의 전환 예약이 돌아왔기에 취소했습니다. 전환하려면 다시 예약하세요.";
@@ -26,7 +26,8 @@ export async function afterRestore(log: (m: string) => void = console.log) {
     await exec("UPDATE app_cutover SET status = ?, finished_at = ?, message = ? WHERE id = 1", [half ? "broken" : "canceled", nowKst(), half ? RESTORED_BROKEN : RESTORED_CANCEL]);
     log(`되살린 뒤: ${half ? RESTORED_BROKEN : RESTORED_CANCEL}`);
   }
-  const names = syncDbs(await liveDb());
-  for (const n of [names.base, names.stage]) await pool().query(`DROP DATABASE IF EXISTS \`${n}\``);
+  // 전환 직후 사진과 비교를 마친 예전 쪽 자료는 남긴다: 되살린 뒤에도 화면이 보고, 감시가 다시 견줄 때 쓴다(sync-job.ts seeOldDumps)
+  const live = await liveDb(), { snapshot, oldInput } = syncDbs(live);
+  for (const n of copyDbs(live, [snapshot, oldInput])) await pool().query(`DROP DATABASE IF EXISTS \`${n}\``);
   log("되살린 뒤: 가져오기의 견줄 기준을 비움(다음 회차가 그때 반영한 자료로 다시 만듦)");
 }

@@ -133,8 +133,8 @@ close_upload() {
   echo "  예전 서버의 올리는 통로를 막았습니다. 올라오던 것이 끝나도록 5분 기다립니다."
   sleep 300   # 받는 곳 한 요청의 시간 제한(Cloud Run 기본값 300초, common.sh deploy_upload 는 따로 정하지 않음)
 }
-# 정리 작업이 지우는 것(예전 자료 사본 DB·버킷 폴더) 가운데 남은 것을 줄마다 하나씩. 보지 못하면 실패. DB 이름 끝은 src/lib/afterCutover.ts syncDbs 와 같다
-CLOSE_DBS="_aws _aws_new _cutover _old_input _recv"
+# 정리 작업이 지우는 것(예전 자료 사본 DB·버킷 폴더) 가운데 남은 것을 줄마다 하나씩. 보지 못하면 실패. DB 이름 끝은 src/lib/afterCutover.ts copyDbs 와 같다
+CLOSE_DBS="_aws _aws_old _aws_new _aws_new_old _cutover _cutover_old _old_input _old_input_old _recv _recv_old _old_input_new"
 close_left() {
   local dbs s p rc
   dbs="$(db_names)" || return 1

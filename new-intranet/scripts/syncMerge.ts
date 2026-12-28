@@ -37,6 +37,7 @@ import { showBizNo } from "../src/lib/partnerRules";
 import { samePoSql } from "../src/lib/po";
 import { cardEventOf } from "../src/lib/cardKinds";
 import { teamNameSql } from "../src/lib/roleSql";
+import { moveTemp } from "../src/lib/afterCutover";
 import { nameLocksOf, withNameLocks } from "./syncNameLock";
 import { CUTOVER_CONSTRAINTS } from "../src/lib/constraints";
 import { logWarn } from "../src/lib/log";
@@ -1362,7 +1363,7 @@ export const cateOffOrphanSql = (db: string) => `DELETE x FROM ${cateOffFrom(db)
  * 온전히 받았다는 표시(afterCutover.markDump)도 표라서 함께 옮겨진다.
  */
 export async function moveDb(c: PoolConnection, from: string, to: string) {
-  const old = `${to}_old`;
+  const old = moveTemp(to);
   await c.query(`CREATE DATABASE IF NOT EXISTS ${q(to)} DEFAULT CHARACTER SET utf8mb4`);
   await c.query(`DROP DATABASE IF EXISTS ${q(old)}`);
   await c.query(`CREATE DATABASE ${q(old)} DEFAULT CHARACTER SET utf8mb4`);

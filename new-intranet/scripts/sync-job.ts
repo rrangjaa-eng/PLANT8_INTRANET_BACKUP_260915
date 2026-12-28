@@ -35,7 +35,7 @@ import {
   noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, oldInputWatch, recordCutoverDone, remindOldInput, syncHealth, takeCutover, type Cutover,
 } from "../src/lib/cutover";
 import { dumpRefAt, dumpWhen, sourceSilent } from "../src/lib/syncDump";
-import { cutoverReport, dumpRefOf, markDump, snapshotLegacy, syncDbs, watchDiff } from "../src/lib/afterCutover";
+import { copyDbs, cutoverReport, dumpRefOf, markDump, snapshotLegacy, syncDbs, watchDiff } from "../src/lib/afterCutover";
 import { DumpRejected, safeDump } from "./dumpGuard";
 import { errorSummary, logError, logWarn } from "../src/lib/log";
 import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
@@ -1149,7 +1149,7 @@ async function closeAfterCutover(project: string, bucket: string, instance: stri
   } else files = await listAll();
   await writeObject(bucket, CLOSE_MARK, `${kst(new Date())} 정리 시작`);
   try {
-    for (const n of [names.snapshot, names.stage, names.oldInput, names.recv, names.base]) await pool().query(`DROP DATABASE IF EXISTS \`${n}\``);
+    for (const n of copyDbs(database)) await pool().query(`DROP DATABASE IF EXISTS \`${n}\``);
     await clearPasswordNotes();
     await clearPartnerKeep(); // 완료 뒤 지우지 못하고 남았으면(finishCutoverDone)
     for (const n of files) await deleteObject(bucket, n);

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, one, pool, rows } from "@/lib/db";
 import { getCutover, type Cutover } from "@/lib/cutover";
-import { liveDb, syncDbs } from "@/lib/afterCutover";
+import { copyDbs, liveDb, syncDbs } from "@/lib/afterCutover";
 import { cutSessions, getSessionMember } from "@/lib/repo/members";
 import { oldTablesWhole, pendingSchema } from "@/lib/schema";
 import { afterRestore, RESTORED_BROKEN, RESTORED_CANCEL } from "../scripts/afterRestore";
@@ -87,8 +87,17 @@ describe("되살린 뒤 하던 일 끊기 (로컬 DB)", () => {
 
   it("가져오기의 견줄 기준과 전환에 쓴 자료를 지워 다음 회차가 다시 만들게 한다", async (ctx) => {
     if (!up || had.length) return ctx.skip();
-    for (const n of [base, stage]) await exec(`CREATE DATABASE \`${n}\``);
-    await afterRestore(() => undefined);
-    expect(await made()).toEqual([]);
+    // 표를 옮기다 끊긴 임시 DB 도 지운다(예전 비밀번호·계좌가 들어 있을 수 있다). 전환 직후 사진과 예전 쪽 새 자료는 남긴다
+    const live = await liveDb(), { snapshot, oldInput } = syncDbs(live), all = copyDbs(live);
+    const there = async () => (await rows<{ n: string }>("SELECT SCHEMA_NAME n FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN (?)", [all])).map((r) => r.n);
+    if ((await there()).length) return ctx.skip();
+    try {
+      for (const n of all) await exec(`CREATE DATABASE \`${n}\``);
+      await afterRestore(() => undefined);
+      expect(await made()).toEqual([]);
+      expect((await there()).sort()).toEqual([snapshot, oldInput].sort());
+    } finally {
+      for (const n of all) await exec(`DROP DATABASE IF EXISTS \`${n}\``);
+    }
   });
 });
