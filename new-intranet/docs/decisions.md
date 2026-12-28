@@ -453,3 +453,24 @@
 | 2026-12-28 | 점검 | 「계좌 바뀜」은 계좌를 고친 것뿐 아니라, 전부터 지급하던 업체명으로 업체를 새로 등록하거나 다른 업체의 이름을 바꾼 것도 알린다. 처음 거래하는 업체의 등록은 알리지 않는다 | src/lib/repo/paymentSigns.ts |
 | 2026-12-28 | 점검 | 돌아갈 주소(safePath)는 글자 모양이 아니라 브라우저가 읽은 결과로 앱 안쪽인지 본다. useEffect 는 언제 도는지 늘 적는다(tests/client-effects.test.ts) | src/lib/form.ts, src/components/PickAll.tsx |
 | 2026-12-28 | 점검 | 큰 화면을 처음 열 때 화면 전체가 지워졌다 다시 그려지던 것은 Next 15 안의 React 오류(418)다. React 19.3 의 공식 고침을 빌드할 때 넣고, Next 를 올려 이미 고쳐졌으면 뺀다 | scripts/reactReplayFix.cjs, next.config.ts |
+| 2026-12-28 | 요청(카드) | 대표 승인이 끝났는데 지급예정일이 비어 있으면 대표는 반려할 수 없다. 이미 보냈는지 알 수 없으므로 관리팀이 날짜(이미 보냈으면 보낸 날)를 먼저 적는다 | src/lib/rules.ts(payoutPassed) |
+| 2026-12-28 | 점검 | 승인·반려·요청 취소는 화면이 본 승인요청 차례(round: 마지막 승인요청 기록 번호)를 함께 보내고 잠근 뒤 견준다. 요청이 거둬졌다 다시 올라오면 상태만으로는 구분되지 않아 옛 화면에서 누른 결재가 새 요청에 들어갔다 | src/lib/round.ts, src/lib/repo/payments.ts, src/lib/repo/projects.ts |
+| 2026-12-28 | 점검 | 누가 무엇을 할 수 있는지는 화면을 열 때의 직원 정보가 아니라, 잠근 뒤 다시 읽은 역할·팀으로 정한다(projects.actingMember). 결재·저장·이월이 모두 이것을 쓴다 | src/lib/repo/projects.ts |
+| 2026-12-28 | 점검 | 잠그는 차례는 세금 구분 설정 → 프로젝트 → 견적 줄 → 페이먼트다(settings.lockTaxRules). 리저브 저장도 같다. 페이먼트를 잠그는 사이 프로젝트나 묶인 견적 줄이 달라졌으면 처음부터 다시 하고, 세 번까지만 한다 | src/lib/settings.ts, src/lib/repo/payments.ts, src/lib/repo/reserve.ts |
+| 2026-12-28 | 점검 | 변경 기록은 그 저장과 같은 트랜잭션에 남긴다(페이먼트 저장·삭제, 프로젝트 등록·저장·삭제, 이월). 트랜잭션 안에서 기록이 교착(1213)을 만나면 삼키지 않고 올려 저장 전체를 다시 한다. 삼키면 앞의 저장이 되돌려진 채 저장됐다고 보였다 | src/lib/audit.ts, src/lib/repo/paymentAudit.ts, src/app/(app)/projects/actions.ts, src/app/(app)/projects/carryActions.ts |
+| 2026-12-28 | 점검 | 이월은 판단과 저장을 프로젝트를 잠근 한 트랜잭션에서 한다 | src/app/(app)/projects/carryActions.ts, src/lib/repo/carry.ts |
+| 2026-12-28 | 점검 | 법인카드 사용에서 고르는 프로젝트에는 관리팀이나 대표가 승인한 프로젝트를 넣지 않는다. 골라도 저장이 막힌다 | src/lib/repo/projects.ts(openProjectsFor) |
+| 2026-12-28 | 점검 | 페이먼트·프로젝트 삭제는 화면이 본 내용의 지문을 함께 보내고 잠근 뒤 견준다. 그사이 바뀌었으면 지우지 않는다 | src/lib/repo/payments.ts, src/lib/repo/projects.ts |
+| 2026-12-28 | 점검 | 지급예정일 저장은 화면이 본 날짜(_due_seen)와 지금 날짜를 잠근 뒤 견준다. 그사이 다른 사람이 바꿨으면 덮어쓰지 않고 지금 날짜를 알린다. 여러 건 저장은 한 트랜잭션이고, 저장하지 못한 건은 까닭과 번호를 알린다 | src/lib/repo/payments.ts(saveDuesChecked) |
+| 2026-12-28 | 점검 | 지급예정일 칸에 미리 넣는 지급희망일은 오늘이거나 앞으로 올 날짜만이다(지난 날짜로 승인하면 그 순간 지급한 것으로 본다). 날짜가 이미 된 건을 승인하거나 여러 건을 한 번에 저장할 때는 지급한 것으로 본다고 알리고 확인을 받는다 | src/lib/rules.ts(duePrefill), src/app/(app)/payments/DuesButton.tsx |
+| 2026-12-28 | 점검 | 지급예정일이 바뀐 표시는 최근 7일의 처음 날짜와 지금 날짜를 견준다. 처음 날짜로 돌아왔으면 보이지 않고, 반려·요청 취소로 지워져 있는 동안도 보이지 않는다 | src/lib/repo/paymentSigns.ts(dueChanges) |
+| 2026-12-28 | 점검 | 대표 승인이 끝났는데 지급예정일이 없는 페이먼트는 날짜를 적을 때까지 목록의 처음 화면에 남긴다. 예전 인트라넷에서 승인한 건은 이미 보낸 옛 건이 대부분이라 최근 60일 것만 남긴다 | src/lib/repo/payments.ts(NO_DUE_DAYS) |
+| 2026-12-28 | 점검 | 「계좌 바뀜」「같은 업체·금액」「반려 뒤 바뀜」은 요청서를 열지 않고 승인할 수 있는 목록에도 보인다. 요청서와 같은 함수로 읽는다 | src/lib/repo/paymentSigns.ts(listSigns), src/app/(app)/inbox/parts.tsx |
+| 2026-12-28 | 점검 | 「같은 업체·금액」은 최근 1년에 만들었거나 승인요청한 페이먼트만 센다. 매달 같은 금액을 내는 업체의 옛 건이 쌓이면 표시가 뜻을 잃는다 | src/lib/repo/paymentSigns.ts(sameMoneyNums) |
+| 2026-12-28 | 점검 | 「반려 뒤 바뀐 것」은 묶인 견적 줄의 업체·단가·수량·일까지 칸마다 견준다. 예전 사본에 없던 칸은 그때 값을 모르므로 견주지 않는다 | src/lib/repo/paymentReject.ts |
+| 2026-12-28 | 점검 | 옛 한 칸 계좌를 은행·계좌번호·예금주로 확실히 나눌 수 없으면 짐작한 번호 대신 적힌 원문을 보이고 복사 단추를 두지 않는다 | src/lib/repo/accounts.ts |
+| 2026-12-28 | 점검 | 목록과 그 합계·건수는 같은 트랜잭션에서 읽는다. 프로젝트가 없어진 페이먼트는 목록·합계·건수에서 모두 뺀다. 승인요청 기록이 없는 옛 건은 요청한 날을 짐작해 적지 않고 「-」로 둔다 | src/lib/repo/payments.ts, src/lib/repo/projects.ts |
+| 2026-12-28 | 점검 | 저장이 되돌아왔을 때 적던 값은 같은 건·같은 동작의 폼에만 다시 채운다(formMatch). 칸 이름과 놓인 순번으로만 찾으면, 그사이 목록이 바뀌었을 때 다른 건에 들어갔다. 그 건이 화면에 없으면 채우지 않는다 | src/lib/formMatch.ts, src/components/FormKeeper.tsx |
+| 2026-12-28 | 점검 | 같은 화면에서 다른 건으로 옮기거나 새 내용으로 다시 그릴 때, 폼은 건과 내용의 지문을 key 로 받아 새로 그린다. key 가 없으면 앞 건에 적힌 값이 칸에 남았다. 지문(_ver)을 보내는 폼은 모두 key 를 둔다(tests/form-key.test.ts) | src/app/(app)/payments/request/page.tsx, src/app/(app)/projects/ProjectForm.tsx |
+| 2026-12-28 | 점검 | 15분 가져오기는 예전 인트라넷에서 달라진 줄만 잠그고 앞뒤를 견준다. 예전 인트라넷에서 업체를 등록하거나 업체명·계좌를 바꾼 것도 변경 기록에 남긴다. 지급희망일이 바뀌면 그 날짜의 사유를 치우고, 대표 본인 건의 내용이 바뀌면 대표가 따로 승인한다 | scripts/syncMerge.ts |
+| 2026-12-28 | 점검 | 전환 뒤 새로 만드는 번호는 변경 기록에 나온 번호보다 위에서 시작한다. 시험 때 만든 업체의 번호를 다른 업체가 받으면 그 업체의 기록으로 보인다 | scripts/syncMerge.ts, scripts/sync-job.ts |
