@@ -5,6 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { all, backOf, checkLen, FormError, StaleForm, idOf, INT_MAX, intOf, num, rowName, str, withMsg } from "@/lib/form";
 import { bodySig, CHANGED, claimRow, firstTime, noteRow, pruneOnceTokens, reply, run, sameVer, STALE_ROW, STALE_SAVE, usedRow, verOf, type Reply, type UsedRow } from "@/lib/action";
 import { dropToken, keepResult } from "@/lib/once";
+import { logError } from "@/lib/log";
 import { bulkProblem } from "@/lib/ver";
 import { nowKst, pool, tx, type Db } from "@/lib/db";
 import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
@@ -559,7 +560,9 @@ export async function copyLine(input: { pro_num: number; num: number; once: stri
     }, undefined, { readCommitted: true });
   });
   // 다시 온 전송: 복사한 항목이 그사이 지워졌으면 없는 줄로 가는 링크를 주지 않는다
-  if (!r.num || (await getLine(r.num))) return r;
+  // 저장은 이미 끝났으니, 있는지 보지 못했으면 저장 결과를 그대로 알린다
+  const here = !r.num || (await getLine(r.num).catch((e) => (logError("action", "복사한 항목이 남아 있는지 보지 못함", e), true)));
+  if (here) return r;
   return { ...r, num: undefined, msg: `${r.msg} 복사한 항목은 그 뒤 지워졌습니다.` };
 }
 

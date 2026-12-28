@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { nowKst } from "./dates";
 import { holdActing } from "./actorRole";
-import { DuplicateSubmit, gate, giveBack, heldSig, keptResult, MADE_SQL, madeParams, takeToken, tokenKept, tokenWritten } from "./once";
+import { DuplicateSubmit, gate, giveBack, heldSig, keptResult, MADE_SQL, madeParams, noteSaved, noteTxFailed, takeToken, tokenKept, tokenWritten } from "./once";
 import { errorSummary, logSlow, logWarn, scrubDbError } from "./log";
 import { SLOW, secText } from "./slow";
 import { newOnceToken } from "./onceToken";
@@ -196,7 +196,14 @@ export async function one<T>(sql: string, params: unknown[] = [], db: Db = pool(
 
 export async function exec(sql: string, params: unknown[] = [], db: Db = pool()): Promise<ResultSetHeader> {
   const [r] = await onDb(db, (c) => c.query<ResultSetHeader>({ sql, timeout: DB_LIMITS.queryMs }, params));
+  if (r.affectedRows) wrote.add(db);
   return r;
+}
+/** 무엇인가 적은 연결. tx 가 커밋한 뒤 업무 자료를 저장했는지 가른다(once.noteSaved) */
+const wrote = new WeakSet<Db>();
+/** 잠그려고만 적는 문장(값은 바꾸지 않음, 예: repo/teamGate.ts). exec 로 적으면 아무것도 바꾸지 않은 저장도 저장된 것으로 센다 */
+export async function execLock(sql: string, params: unknown[], c: Db): Promise<void> {
+  await onDb(c, (x) => x.query({ sql, timeout: DB_LIMITS.queryMs }, params));
 }
 
 /**
@@ -234,8 +241,9 @@ async function localTurn(name: string, limitMs: number, busy: () => Error): Prom
  *   업체·클라이언트·카드 이름을 바꾸는 저장은 그 원본 줄을 먼저 잡고 쓰인 줄을 고친다. 이때 생기는 교착은 tx 가 한 번 다시 한다.
  * actorLater: 저장하는 사람의 자격을 여는 순간 보지 않고 fn 안에서 직접 본다(actorRole.holdActing·holdRole).
  * 직원 줄을 고치거나 팀 목록을 잡는 저장만 쓴다: 그 저장은 잠그는 차례(팀 목록 → 직원)를 지켜야 서로 기다리다 막히지 않는다
+ * notSave: 직원이 저장한 것이 아니다(로그인의 실패 횟수·기록). 뒤이은 일이 실패해도 「저장했습니다」라고 답하지 않는다
  */
-type TxOpt = { readCommitted?: boolean; actorLater?: boolean };
+type TxOpt = { readCommitted?: boolean; actorLater?: boolean; notSave?: boolean };
 /**
  * 여러 표를 함께 바꾸는 작업은 한 트랜잭션으로 묶는다. 시작할 때 저장하는 사람의 자격이 그대로인지 먼저 본다(actorRole.holdActing).
  * lock 을 주면 그 이름의 잠금을 잡은 채로 한다 — 두 사람이 동시에 해도 차례로 돈다. 같은 서버 안에서는 연결 없이 줄을 서고(localTurn),
@@ -249,8 +257,9 @@ type TxOpt = { readCommitted?: boolean; actorLater?: boolean };
  */
 export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { name: string; busy: () => Error }, opt: TxOpt = {}): Promise<T> {
   const deadline = Date.now() + DB_LIMITS.nameLockSec * 1000;
-  const leave = lock ? await localTurn(lock.name, DB_LIMITS.nameLockSec * 1000, lock.busy) : undefined;
+  let leave: (() => void) | undefined;
   try {
+    if (lock) leave = await localTurn(lock.name, DB_LIMITS.nameLockSec * 1000, lock.busy);
     try {
       return await txOn(fn, lock, opt, deadline);
     } catch (e) {
@@ -260,6 +269,9 @@ export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { n
       logWarn("db", "교착으로 되돌려진 저장을 한 번 다시 함");
       return await txOn(fn, lock, opt, Math.max(deadline, Date.now() + 1000));
     }
+  } catch (e) {
+    noteTxFailed();
+    throw e;
   } finally {
     leave?.();
   }
@@ -302,6 +314,7 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
     }
     const once = takeToken();
     const attempt = newOnceToken();
+    wrote.delete(conn);
     try {
       if (opt.readCommitted) await conn.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
       await conn.beginTransaction();
@@ -324,6 +337,7 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
         conn.destroy();
       }
       if (once) tokenWritten(once);
+      if (once || (wrote.has(conn) && !opt.notSave)) noteSaved();
       return out;
     } catch (e) {
       if (once && !(e instanceof DuplicateSubmit)) giveBack(once);

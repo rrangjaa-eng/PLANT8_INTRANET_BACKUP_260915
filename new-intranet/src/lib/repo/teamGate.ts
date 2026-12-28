@@ -6,7 +6,7 @@
  * 잠그는 줄은 app_setting 의 GATE 한 줄이다(값은 쓰지 않는다). 팀 목록 줄(teams)은 한 번도 저장하지 않았으면 없어서 잡을 수 없다.
  */
 import type { PoolConnection } from "mysql2/promise";
-import { exec, nowKst, one, type Db } from "../db";
+import { execLock, nowKst, one, type Db } from "../db";
 import { FormError } from "../form";
 import { sameName, teamName } from "../roles";
 import { activeSql, teamNameSql } from "../roleSql";
@@ -19,7 +19,7 @@ const GATE = "teamsGate";
  * 이미 있는 줄은 INSERT IGNORE 가 함께 잠금(S)으로, ON DUPLICATE KEY UPDATE 가 혼자 잠금(X)으로 잡는다. 값은 바꾸지 않는다.
  */
 const hold = (c: Db, how: "함께" | "혼자") =>
-  exec(`INSERT ${how === "함께" ? "IGNORE " : ""}INTO app_setting (k, v, updated_at, updated_by) VALUES (?, '', ?, '')${how === "혼자" ? " ON DUPLICATE KEY UPDATE k = VALUES(k)" : ""}`, [GATE, nowKst()], c);
+  execLock(`INSERT ${how === "함께" ? "IGNORE " : ""}INTO app_setting (k, v, updated_at, updated_by) VALUES (?, '', ?, '')${how === "혼자" ? " ON DUPLICATE KEY UPDATE k = VALUES(k)" : ""}`, [GATE, nowKst()], c);
 
 /** 팀 목록을 바꾸는 저장이 맨 앞에서 부른다 */
 export const holdTeams = (c: Db) => hold(c, "혼자");

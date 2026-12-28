@@ -402,6 +402,66 @@ describe("새로 등록하는 저장은 겹침·사용 중지 검사보다 먼�
     });
 });
 
+/**
+ * 저장됐는지는 표가 아니라 업무 내용을 적은 트랜잭션이 커밋됐는지로 안다(once.noteSaved). 고치기·결재에는 표가 없어,
+ * 저장한 뒤 안내를 만들다 실패하면 저장하지 못했다고 알렸다(모은 검토 13)
+ */
+describe("저장한 뒤의 일이 실패했을 때의 답", () => {
+  const write = (t: string) => tx((c) => exec(`INSERT INTO ${HIT} (token) VALUES (?)`, [t], c));
+  const boom = () => { throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }); };
+  /** 화면을 옮기는 저장(run)과 그 자리 저장(reply)의 답을 같은 모양으로 */
+  const both = async (fn: () => Promise<unknown>) => {
+    const url = decodeURIComponent(await urlOf(run(null, async () => { await fn(); redirect("/things"); }, "/things")));
+    const r = await reply([], async () => { await fn(); return { ok: true, msg: "됨" }; });
+    return [{ ok: !url.includes("error="), msg: url }, r];
+  };
+  it("표 없는 저장(고치기·결재)도 저장된 것은 저장됐다고 답한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    for (const r of await both(async () => { await write(fresh()); boom(); })) {
+      expect(r.ok).toBe(true);
+      expect(r.msg).toMatch(/저장했습니다\. 다만 저장한 뒤 처리에서 오류가 났습니다\. 화면을 새로 불러와/);
+      expect(r.msg).not.toMatch(/다시 등록하지/);
+    }
+    // 저장한 뒤 까닭이 있는 거절(FormError)이 나도 저장되지 않은 것처럼 알리지 않는다
+    for (const r of await both(async () => { await write(fresh()); throw new FormError("볼 수 없는 자료입니다."); })) expect(r.msg).toMatch(/저장했습니다\. 다만 .*볼 수 없는 자료입니다/);
+  });
+  it("아무것도 저장하지 않은 트랜잭션 뒤의 오류는 저장됐다고 하지 않는다: 읽기만, 바뀐 것 없음, 잠그기만, 되돌려짐", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { holdTeams, keepTeams } = await import("@/lib/repo/teamGate");
+    const nothing: (() => Promise<unknown>)[] = [
+      async () => undefined,
+      () => tx((c) => one("SELECT 1", [], c)),
+      () => tx((c) => exec(`DELETE FROM ${HIT} WHERE token = 'none'`, [], c)),
+      () => tx(holdTeams),
+      () => tx(keepTeams),
+      () => tx(async (c) => { await exec(`INSERT INTO ${HIT} (token) VALUES ('back')`, [], c); throw new Error("되돌림"); }).catch(() => undefined),
+    ];
+    for (const [i, no] of nothing.entries())
+      for (const r of await both(async () => { await no(); boom(); })) {
+        expect(r.ok, `${i}`).toBe(false);
+        expect(r.msg, `${i}`).not.toMatch(/저장했습니다|일부만/);
+      }
+  });
+  it("앞의 것만 저장되고 뒤의 저장이 되돌려졌으면 저장했다고도 저장되지 않았다고도 하지 않고, 일부만 저장됐을 수 있다고 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const later: (() => Promise<unknown>)[] = [
+      () => tx(async (c) => { await exec(`INSERT INTO ${HIT} (token) VALUES ('뒤')`, [], c); boom(); }),
+      () => tx(async () => { throw new FormError("그사이 승인이 났습니다."); }),
+      () => tx(async () => undefined, { name: "x", busy: () => new FormError("바쁨") }).then(() => tx(async () => boom())),
+    ];
+    for (const more of later)
+      for (const r of await both(async () => { await write(fresh()); await more(); })) {
+        expect(r.ok).toBe(false);
+        expect(r.msg).toMatch(/일부만 저장되었을 수 있습니다/);
+        expect(r.msg).not.toMatch(/저장했습니다|저장되지 않았으니/);
+      }
+    // 표가 있는 저장도 같다
+    const t = fresh();
+    expect(await reply([], async () => { await firstTime(form(t)); await write(t); await tx(async () => boom()); return { ok: true, msg: "됨" }; }))
+      .toMatchObject({ ok: false, msg: expect.stringMatching(/일부만/) });
+  });
+});
+
 describe("두 번 눌림 방지 표를 받는 동작", () => {
   // 서버만 표를 받게 바꾸고 화면에 넣지 않으면 그 단추는 늘 「저장 확인 표시가 빠져」로 막힌다(법인카드 목록의 「내 행사 아님」이 그랬다)
   // 저장 뒤 따로 적으면(action.noteMade) 그 사이 끊기거나 동시에 온 같은 전송이 첫 저장의 안내(풀린 승인·빈 계좌 등)를 듣지 못한다. 행동은 tests/first-result.test.ts

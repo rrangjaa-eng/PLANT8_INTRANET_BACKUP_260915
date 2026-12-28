@@ -15,7 +15,7 @@ class Moved extends Error {
     super(`redirect ${url}`);
   }
 }
-const at = vi.hoisted(() => ({ started: [] as number[], me: null as unknown }));
+const at = vi.hoisted(() => ({ started: [] as number[], me: null as unknown, noCookie: false }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-p8-path": "/here" }), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("next/navigation", () => ({
@@ -31,7 +31,10 @@ vi.mock("@/lib/session", () => ({
   requireUser: async () => at.me,
   requireAdminTeam: async () => at.me,
   currentUser: async () => at.me,
-  startSession: async (no: number) => void at.started.push(no),
+  startSession: async (no: number) => {
+    if (at.noCookie) throw new Error("로그인을 내주지 못함");
+    at.started.push(no);
+  },
   endSession: async () => undefined,
 }));
 
@@ -80,6 +83,7 @@ beforeEach(async () => {
   await exec("DELETE FROM app_cutover");
   await mark(HOLD_SUFFIX, false);
   at.started = [];
+  at.noCookie = false;
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -134,6 +138,16 @@ describe("전환 예약·취소는 화면이 본 그 예약에만 (로컬 DB)", 
     await expect(cancelCutover(seen, fail)).rejects.toThrow("기록 실패");
     expect((await getCutover())?.status).toBe("requested");
     expect(await cancelCutover(seen)).toBeNull();
+  });
+});
+
+describe("로그인 (로컬 DB)", () => {
+  it("비밀번호를 확인한 뒤 로그인을 내주지 못했을 때 「저장했습니다」라고 하지 않는다: 로그인 기록은 직원이 저장한 것이 아니다", async (ctx) => {
+    if (!up) return ctx.skip();
+    at.noCookie = true;
+    const url = await moved(loginAction(fd({ id: ID, pass: PASS })));
+    expect(url).toContain("error=");
+    expect(url).not.toMatch(/저장했습니다|일부만/);
   });
 });
 

@@ -10,7 +10,7 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { connLost, DB_LIMITS, exec, isUndone, nowKst, one, type Db } from "./db";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
-import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, keptResult, madeParams, tokenUsed, unusedToken, withOnceSlot, writtenToken } from "./once";
+import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, keptResult, madeParams, savedState, tokenUsed, unusedToken, withOnceSlot, writtenToken } from "./once";
 import { FormError, GoneForm, StaleForm, stripMsg, withMsg } from "./form";
 import { logError, logSlow } from "./log";
 import { isOnceToken, newOnceToken } from "./onceToken";
@@ -150,11 +150,19 @@ async function enter(): Promise<() => Promise<void>> {
   throw new FormError("지금 저장할 수 없습니다. 잠시 뒤 다시 저장해 주세요.");
 }
 
-/** 저장은 끝났는데(한 번용 표가 확정됨) 뒤이은 일(안내 만들기 등)이 실패했다. 「저장 안 됨」으로 알리면 다시 저장해 두 번 등록된다. 저장과 함께 맡긴 결과(once.keepResult)가 있으면 이어 붙인다 */
-const savedBut = () => {
+/**
+ * 저장은 끝났는데 뒤이은 일(안내 만들기 등)이 실패했거나(all), 앞의 것만 저장되고 뒤의 저장이 실패했다(part). 아무것도 저장하지 않았으면 null.
+ * 「저장 안 됨」으로 알리면 다시 저장해 두 번 등록되거나, 이미 끝난 결재를 다시 누른다. 저장과 함께 맡긴 결과(once.keepResult)가 있으면 이어 붙인다
+ */
+function savedBut(e: unknown): { ok: boolean; msg: string } | null {
+  const state = savedState();
+  if (!state) return null;
+  const why = e instanceof FormError ? ` 까닭: ${e.message}` : "";
+  if (state === "part") return { ok: false, msg: `일부만 저장되었을 수 있습니다. 이어서 저장하다 오류가 났습니다. 화면을 새로 불러와 어디까지 저장됐는지 확인하고, 저장되지 않은 것만 다시 해 주세요.${why}` };
   const made = keptResult()?.msg;
-  return `저장했습니다. 다만 저장한 뒤 처리에서 오류가 났습니다. 다시 등록하지 말고 목록에서 확인해 주세요.${made ? ` 저장 결과: ${made}` : ""}`;
-};
+  const look = writtenToken() ? "다시 등록하지 말고 목록에서 확인해 주세요." : "화면을 새로 불러와 저장된 내용을 확인해 주세요.";
+  return { ok: true, msg: `저장했습니다. 다만 저장한 뒤 처리에서 오류가 났습니다. ${look}${why}${made ? ` 저장 결과: ${made}` : ""}` };
+}
 
 /**
  * 저장 동작 감싸개. 입력 오류(FormError)·DB 오류가 나도 영어 오류 화면 대신
@@ -191,6 +199,11 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       if (e instanceof OnceMisuse) throw e;
       // 저장이 실패하면 한 번용 표도 그 트랜잭션과 함께 되돌아갔다(once.ts). 같은 화면에서 고쳐 다시 누를 수 있다
       const back = await comingFrom(fallback);
+      const saved = savedBut(e);
+      if (saved) {
+        logError("action", "저장한 뒤 처리 실패", e, { path: back });
+        redirect(withMsg(keptResult()?.url ?? back, saved.msg, saved.ok ? "msg" : "error"));
+      }
       if (e instanceof DuplicateSubmit || e instanceof FormError) done("거절");
       if (e instanceof DuplicateSubmit) {
         const to = await againTo(e.token, back).catch((err) => {
@@ -205,9 +218,8 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       const pass = fd && !back.startsWith("/login") && [...SKIP].some((k) => fd.get(k)) ? " 비밀번호는 다시 채워지지 않으니 한 번 더 적어 주세요." : "";
       // 그 자료가 없어져 다른 화면으로 돌아가면 비밀번호를 다시 적을 칸도 없다
       if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e instanceof GoneForm ? e.message : e.message + pass, "error"));
-      const saved = !!writtenToken();
-      logError("action", saved ? "저장한 뒤 처리 실패" : "저장 실패", e, { path: back });
-      redirect(saved ? withMsg(keptResult()?.url ?? back, savedBut()) : withMsg(back, dbMessage(e) + pass, "error"));
+      logError("action", "저장 실패", e, { path: back });
+      redirect(withMsg(back, dbMessage(e) + pass, "error"));
     } finally {
       await leave?.();
     }
@@ -251,6 +263,12 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
     } catch (e) {
       unstable_rethrow(e);
       if (e instanceof OnceMisuse) throw e;
+      const saved = savedBut(e);
+      if (saved) {
+        logError("action", "항목을 저장한 뒤 처리 실패", e, { path: await comingFrom("") });
+        const made = keptResult();
+        return settle({ ...saved, href: made?.url, num: made?.num });
+      }
       if (e instanceof DuplicateSubmit || e instanceof FormError) done("거절");
       if (e instanceof DuplicateSubmit)
         return againReply(e.token).catch((err) => {
@@ -258,11 +276,8 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
           return { ok: false, msg: AGAIN_UNREAD };
         });
       if (e instanceof FormError) return settle({ ok: false, msg: e.message, ...(e instanceof StaleForm ? { stale: true } : {}) });
-      const saved = !!writtenToken();
-      logError("action", saved ? "항목을 저장한 뒤 처리 실패" : "항목 저장 실패", e, { path: await comingFrom("") });
-      if (!saved) return settle({ ok: false, msg: dbMessage(e, false) });
-      const made = keptResult();
-      return settle({ ok: true, msg: savedBut(), href: made?.url, num: made?.num });
+      logError("action", "항목 저장 실패", e, { path: await comingFrom("") });
+      return settle({ ok: false, msg: dbMessage(e, false) });
     } finally {
       await leave?.();
     }
