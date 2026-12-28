@@ -113,7 +113,7 @@ export async function saveCardUse(fd: FormData) {
       if (items.length > 5) throw new FormError("한 번에 다섯 건까지 등록할 수 있습니다.");
       const glist = `/cards?kind=${encodeURIComponent(gubun)}`;
       if (!(await firstTime(fd))) redirect(withMsg(glist, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-      for (const id of await insertCardUses(v, items, me.neo_id)) {
+      for (const id of await insertCardUses(v, items, me.neo_id, me)) {
         const neo = await getCardUse(id);
         await audit(me, { kind: "card", action: "추가", num: id, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo, note: gubun });
       }
@@ -123,7 +123,7 @@ export async function saveCardUse(fd: FormData) {
     if (items.length > 5) throw new FormError("한 번에 다섯 건까지 등록할 수 있습니다.");
     const list = `/cards?event_num=${p.pro_num}`;
     if (!(await firstTime(fd))) redirect(withMsg(list, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    const ids = await insertCardUses(v, items, me.neo_id);
+    const ids = await insertCardUses(v, items, me.neo_id, me);
     for (const id of ids) {
       const neo = await getCardUse(id);
       await audit(me, { kind: "card", action: "추가", num: id, pro: p.pro_num, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo });

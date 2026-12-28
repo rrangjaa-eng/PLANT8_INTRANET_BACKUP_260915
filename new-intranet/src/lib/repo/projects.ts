@@ -1,7 +1,7 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
-import { canSeeProject, commonValue, isAdminTeam, isCeo, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
+import { canSeeProject, commonValue, isAdminTeam, isCeo, isMgmt, sameId, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS } from "../reserveRules";
-import { adjustPickedSql, AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, projectActions, REQUEST_AGAIN, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
+import { adjustPickedSql, AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, REQUEST_AGAIN, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -149,8 +149,8 @@ const reserveRefSql = (p: string) => `(${RESERVE_PROJECT_REFS.map((r) => `(SELEC
 const WRITER_GONE = `NOT EXISTS (SELECT 1 FROM fone_member w WHERE ${sameIdSql("w.neo_id", "p.writeid")} AND ${activeSql("w.")}
   AND ${memberSeesProjectSql("w.", "p.")})`;
 
-export const writerGone = async (proNum: number) =>
-  Number((await one<{ g: number }>(`SELECT ${WRITER_GONE} AS g FROM fone_project p WHERE p.pro_num = ?`, [proNum]))?.g ?? 0) === 1;
+export const writerGone = async (proNum: number, db: Db = pool()) =>
+  Number((await one<{ g: number }>(`SELECT ${WRITER_GONE} AS g FROM fone_project p WHERE p.pro_num = ?`, [proNum], db))?.g ?? 0) === 1;
 
 /** 행사명 앞의 [번호] (목록 번호 칸과 같은 규칙: 숫자 3자리 이상) */
 const CODE_RE = LIST_CODE_SQL;
@@ -511,16 +511,17 @@ export async function childCounts(proNum: number, db?: Db): Promise<ProjectChild
 
 /**
  * 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다.
+ * guard: 잠근 지금 값·딸린 것 수·지금 내용 지문(projectSeen)을 받아 지우면 안 되는 까닭을 돌려준다.
  * 지급요청·법인카드가 하나도 없는 프로젝트의 견적 줄은 함께 지운다 (잘못 만든 복사본을 줄 하나씩 지우지 않게).
  */
-export const deleteProject = async (proNum: number, guard?: (p: Project, n: ProjectChildren) => string | null) => {
+export const deleteProject = async (proNum: number, guard?: (p: Project, n: ProjectChildren, seenNow: string) => string | null) => {
   return tx(async (c) => {
     if (guard) await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     const cur = await getProject(proNum, c);
     if (guard) {
       // 화면에서 확인한 뒤 지우기 전 사이에 승인요청·페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 세고 같은 규칙으로 본다)
       if (!cur) throw new FormError("이미 삭제된 프로젝트입니다.");
-      const why = guard(cur, await childCounts(proNum, c));
+      const why = guard(cur, await childCounts(proNum, c), (await projectSeen([cur], c)).get(proNum) ?? "");
       if (why) throw new FormError(`그사이 바뀌어 삭제하지 않았습니다. ${why}`);
     }
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum], c);
@@ -551,40 +552,32 @@ export async function lockSeenProject(proNum: number, me: Member, c: Db): Promis
 export const NOT_SEEN = "그사이 프로젝트의 담당 팀이나 공통 여부가 바뀌어 권한이 없습니다. 목록을 새로 불러와 확인해 주세요.";
 
 const FLAG = { manager: "confirm_manager", leader: "confirm_kuckjang", admin: "confirm_admin", ceo: "confirm_ceo" } as const;
-/** 각 승인이 서려면 앞 단계가 어떠해야 하는가 (rules.projectActions 와 같은 조건) */
 const WAITS = projectWaitsSql();
-const BEFORE: Record<keyof typeof FLAG, string> = {
-  manager: "",
-  leader: `AND ${WAITS.leader}`,
-  admin: `AND ${WAITS.admin}`,
-  ceo: `AND ${WAITS.ceo}`,
-};
 
 /**
- * 승인 한 단계. 이미 누가 눌러 처리된 단계면 false (두 번 눌러도 기록이 두 번 남지 않는다).
- * alsoLeader: 승인요청한 담당자가 그 팀 팀장이면 팀장 승인까지 한 번에 끝낸다.
+ * 프로젝트 승인 한 단계. 프로젝트 행을 잠근 뒤 지금 담당 팀의 팀장·등록자로 승인 단추와 같은 규칙(rules.projectActions)을 다시 본다(rejectProject 와 같다).
+ * 그사이 차례가 바뀌었거나 이미 처리됐으면 false (두 번 눌러도 기록이 두 번 남지 않는다).
+ * 승인요청한 사람이 지금 그 팀 팀장이면 팀장 승인까지 한 번에 끝낸다.
+ * seen: 승인 단추가 보낸 지문(projectSeen). 팀장·관리팀·대표 승인은(견적 줄을 고칠 때도 이 행을 잠근다) 지금 내용이 결재자가 본 것과 같을 때만 받는다.
+ * 승인요청은 담당자 자신의 내용이라 보지 않지만, 팀장 승인까지 함께 하는 때는 팀장 승인이므로 본다.
  */
-/**
- * 프로젝트 승인 한 단계. seen: 승인 단추가 보낸 지문(projectSeen). 팀장·관리팀·대표 승인은 프로젝트 행을 잠근 뒤(견적 줄을 고칠 때도 이 행을 잠근다)
- * 지금 내용이 결재자가 본 것과 같을 때만 받는다. 승인요청(manager)은 담당자 자신의 내용이라 보지 않는다.
- * 다만 팀장이 담당자라 승인요청과 함께 팀장 승인까지 하는 때(alsoLeader)는 팀장 승인이므로 본다.
- * 승인요청은 잠근 행의 지금 행사일로 「행사가 끝났나」(rules.projectRequestWait)를 다시 본다. 화면을 연 뒤 다른 창에서 행사일을 미래로 고쳐도 끝나기 전 요청이 서지 않게.
- */
-export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, alsoLeader = false, seen = ""): Promise<boolean> {
+export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, seen = ""): Promise<boolean> {
   return tx(async (c) => {
-    const col = FLAG[step];
-    const cur = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
-    if (!cur) return false;
-    if (!canSeeProject(actor, cur)) throw new FormError(NOT_SEEN);
+    const cur = await lockSeenProject(proNum, actor, c);
+    const leader = await leaderIdForSubteam(cur.subteam, c);
+    const gone = await writerGone(proNum, c);
     if (step === "manager") {
-      const wait = projectRequestWait(cur);
+      // 행사가 아직 안 끝났거나 행사일이 없어 승인요청을 못 하는 경우는 그 까닭을 그대로 알린다
+      const wait = projectRequestWaitFor(actor, cur, leader, gone);
       if (wait) throw new FormError(wait.text);
     }
+    if (!projectActions(actor, cur, leader, gone).includes(step)) return false;
+    // 팀장이 없는 팀은 승인요청부터 막는다 (페이먼트와 같게)
+    if (step === "manager" && !leader) throw new FormError(noLeaderText(cur.subteam, "request"));
+    const alsoLeader = step === "manager" && sameId(leader, actor.neo_id);
     if ((step !== "manager" || alsoLeader) && !sameVer(seen, (await projectSeen([cur], c)).get(proNum) ?? ""))
       throw new FormError("이 화면을 연 뒤에 프로젝트 내용이나 견적이 바뀌었습니다. 화면을 새로 불러왔으니 바뀐 내용을 확인하고 다시 승인해 주세요.");
-    // 앞 단계가 그대로일 때만 (대표 승인 취소·내용 수정으로 앞 단계가 풀린 순간에 들어온 승인은 받지 않는다)
-    const r = await exec(`UPDATE fone_project SET ${col} = 'Y' WHERE pro_num = ? AND ${notYesSql(col)} ${BEFORE[step]}`, [proNum], c);
-    if (!r.affectedRows) return false;
+    await exec(`UPDATE fone_project SET ${FLAG[step]} = 'Y' WHERE pro_num = ?`, [proNum], c);
     await logApproval("project", proNum, proNum, step, actor, "", c);
     if (alsoLeader) {
       await exec("UPDATE fone_project SET confirm_kuckjang = 'Y' WHERE pro_num = ?", [proNum], c);
@@ -626,13 +619,14 @@ export async function reopenLeaderReview(proNum: number, actor: Member, what: st
 /** 팀장 승인을 풀었을 때 저장 완료 문구 뒤에 붙이는 안내 */
 export const REOPEN_NOTE = " 팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풀었습니다. 팀장이 다시 승인해야 관리팀으로 넘어갑니다.";
 
-/** 반려·승인 취소를 받는 때: 그 단계의 차례일 때(rules.projectActions 와 같은 조건), 대표 승인 취소는 대표 승인이 난 뒤 */
-const REJECT_WHEN: Record<ProjectRejectAction, string> = {
-  leaderReject: WAITS.leader,
-  adminReject: WAITS.admin,
-  ceoReject: WAITS.ceo,
-  ceoCancel: yesSql("confirm_ceo"),
-};
+/** 반려·승인 취소 때 적는 사유의 이름: 고르는 칸(ProjectApprove)과 비었을 때의 안내(projectApprove)가 함께 쓴다 */
+export const projectReasonName = (a: ProjectRejectAction) => (a === "ceoCancel" ? "취소 사유" : "반려 사유");
+/** 반려·승인 취소 뒤의 안내: 누가 다시 승인요청하는지까지(등록자가 할 수 없게 됐으면 rules.projectActions 처럼 담당 팀 팀장·관리팀) */
+export const projectRejectedText = (a: ProjectRejectAction, writerGone: boolean) =>
+  (a === "ceoCancel" ? "승인을 취소했습니다. " : "반려했습니다. ") +
+  (writerGone ? "등록자가 승인요청할 수 없는 프로젝트라 담당 팀 팀장이나 관리팀이 고쳐 다시 승인요청합니다."
+    : a === "ceoCancel" ? "담당자 승인요청부터 다시 진행합니다." : "담당자가 고쳐 다시 승인요청합니다.");
+
 /**
  * 프로젝트 반려·대표 승인 취소: 승인 칸을 모두 풀어 담당자 승인요청부터 다시 하게 한다. 사유는 결재 기록에 남아 목록·수정 화면·결재 대기에 보인다.
  * 그사이 차례가 바뀌었으면 아무것도 바꾸지 않고 false. 승인과 달리 본 내용이 그대로인지는 보지 않는다(페이먼트 반려와 같다).
@@ -642,12 +636,7 @@ export async function rejectProject(proNum: number, action: ProjectRejectAction,
     // 담당 팀이 그사이 바뀌었으면 팀장도 바뀐다: 잠근 값으로 팀장을 다시 찾아 같은 규칙으로 본다
     const p = await lockSeenProject(proNum, actor, c);
     if (!projectActions(actor, p, await leaderIdForSubteam(p.subteam, c)).includes(action)) return false;
-    const r = await exec(
-      `UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ? AND ${REJECT_WHEN[action]}`,
-      [proNum],
-      c,
-    );
-    if (!r.affectedRows) return false;
+    await exec("UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ?", [proNum], c);
     await logApproval("project", proNum, proNum, action, actor, reason, c);
     return true;
   });

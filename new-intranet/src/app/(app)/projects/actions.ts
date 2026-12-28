@@ -6,14 +6,14 @@ import { all, checkLen, FormError, intOf, num, qs, safePath, str, text, withMsg 
 import { firstTime, run } from "@/lib/action";
 import { cmpYmd, dotOf, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
 import { MAX_INVOICE, MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
-import { canSeeProject, commonValue, isAdminTeam, isMgmt, sameId, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
+import { canSeeProject, commonValue, isAdminTeam, isMgmt, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { canEditProject, isProjectReject, noLeaderText, projectActions, projectDeleteBlock, projectRequestWaitFor, stuckNoLeader, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
+import { canEditProject, isProjectReject, noLeaderText, projectDeleteBlock, projectStateReason, projectWaits, stuckNoLeader, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  childCounts, copyProject, deleteProject, getProject, insertProject, NOT_SEEN, REOPEN_NOTE, rejectProject, setProjectFlag, updateProject, writerGone,
+  approvalLog, childCounts, copyProject, deleteProject, getProject, insertProject, NOT_SEEN, projectReasonName, projectRejectedText, REOPEN_NOTE, rejectProject, setProjectFlag, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
@@ -21,6 +21,7 @@ import { listCode, splitCode } from "@/lib/projectCode";
 import { getCarry, setCarry } from "@/lib/repo/carry";
 import { baseYearOf, carryReleased } from "@/lib/carryRules";
 import { yes } from "@/lib/flags";
+import { sameVer } from "@/lib/ver";
 import { resolveReason } from "@/lib/reasons";
 
 async function readProject(fd: FormData, me: Member, cur: Project | undefined): Promise<ProjectInput> {
@@ -185,35 +186,26 @@ export async function projectApprove(fd: FormData) {
     const action = str(fd, "action") as ProjectAction;
     const back = safePath(str(fd, "back", 1000), "/projects");
     const p = await projectFor(me, proNum);
-    const leader = await leaderIdForSubteam(p.subteam);
-    const gone = await writerGone(proNum);
-    if (!projectActions(me, p, leader, gone).includes(action)) {
-      if (action in STEP || isProjectReject(action)) {
-        if (already(p, action)) redirect(withMsg(back, "이미 처리된 승인입니다. 화면을 새로 불러왔습니다."));
-      }
-      // 행사가 아직 안 끝났거나 행사일이 없어 승인요청을 못 하는 경우는 그 까닭을 그대로 알린다
-      const wait = action === "manager" ? projectRequestWaitFor(me, p, leader, gone) : null;
-      if (wait) throw new FormError(wait.text);
-      if (action === "admin" && stuckNoLeader(p, leader))
-        throw new FormError(noLeaderText(p.subteam, "stuck"));
-      throw new FormError("지금은 이 승인을 할 수 없습니다. 앞 단계 승인이 끝났는지 확인해 주세요.");
-    }
-    // 팀장이 없는 팀은 승인요청부터 막는다 (페이먼트와 같게)
-    if (action === "manager" && !leader)
-      throw new FormError(noLeaderText(p.subteam, "request"));
-    // 반려·승인 취소: 사유는 페이먼트 반려와 같은 목록에서 고른다
-    const pick = str(fd, "reason_pick", 80);
-    const reason = isProjectReject(action) ? resolveReason(pick, text(fd, "reason", 1000, "반려 사유"), (await getSettings()).rejectReasons) : "";
-    if (isProjectReject(action) && !reason) throw new FormError(pick ? "반려 사유를 적어 주세요." : "반려 사유를 골라 주세요.");
     const name = `(${p.project_name ?? ""})`;
-    const ok =
-      isProjectReject(action)
-        ? await rejectProject(proNum, action, me, reason)
-        : await setProjectFlag(proNum, STEP[action], me, action === "manager" && sameId(leader, me.neo_id), str(fd, "_seen", 40));
-    if (!ok) redirect(withMsg(back, "이미 처리됐거나 그사이 앞 단계 승인이 바뀌었습니다. 화면을 새로 불러왔습니다."));
-    redirect(withMsg(back, action === "ceoCancel" ? `승인을 취소했습니다. 담당자 승인요청부터 다시 진행합니다. ${name}`
-      : isProjectReject(action) ? `반려했습니다. 담당자가 고쳐 다시 승인요청합니다. ${name}`
-      : action === "manager" ? `승인요청했습니다. ${name}` : `승인했습니다. ${name}`));
+    // 할 수 있는 승인인지(차례·지금 팀장·행사일·팀장 없음)는 저장하는 함수가 프로젝트를 잠그고 본다. 못 했으면 지금 상태를 그대로 알린다
+    let ok: boolean;
+    if (isProjectReject(action)) {
+      // 반려·승인 취소: 사유는 페이먼트 반려와 같은 목록에서 고른다
+      const what = projectReasonName(action);
+      const pick = str(fd, "reason_pick", 80);
+      const reason = resolveReason(pick, text(fd, "reason", 1000, what), (await getSettings()).rejectReasons);
+      if (!reason) throw new FormError(pick ? `${what}를 적어 주세요.` : `${what}를 골라 주세요.`);
+      ok = await rejectProject(proNum, action, me, reason);
+    } else ok = await setProjectFlag(proNum, STEP[action], me, str(fd, "_seen", 40));
+    if (!ok) {
+      const now = await projectFor(me, proNum);
+      if (action === "admin" && stuckNoLeader(now, await leaderIdForSubteam(now.subteam))) throw new FormError(noLeaderText(now.subteam, "stuck"));
+      const why = projectStateReason({ ...now, last_action: (await approvalLog("project", proNum)).at(-1)?.action });
+      // 차례는 맞는데 못 했으면 그사이 담당이 바뀐 것(팀장이 바뀜, 등록자가 아님)
+      const denied = action === "manager" ? !yes(now.confirm_manager) : projectWaits(now)[action.replace("Reject", "") as "leader" | "admin" | "ceo"];
+      redirect(withMsg(back, `${why}${denied ? " 지금 이 단계를 맡은 사람만 할 수 있습니다." : ""} 화면을 새로 불러왔습니다. ${name}`, already(now, action) ? "msg" : "error"));
+    }
+    redirect(withMsg(back, `${isProjectReject(action) ? projectRejectedText(action, await writerGone(proNum)) : action === "manager" ? "승인요청했습니다." : "승인했습니다."} ${name}`));
   }, "/projects");
 }
 
@@ -227,7 +219,10 @@ export async function removeProject(fd: FormData) {
     const why = projectDeleteBlock(me, p, c);
     if (why) throw new FormError(why);
     // 잠근 최신 행과 다시 센 수에 같은 규칙을 적용한다: 그사이 승인요청·페이먼트가 생기면 견적 줄까지 지우지 않게
-    await deleteProject(proNum, (now, n) => (canSeeProject(me, now) ? projectDeleteBlock(me, now, n) : NOT_SEEN));
+    // 목록에서 본 내용·견적(확인 창에 보인 건수)과 다르면 지우지 않는다
+    const seen = str(fd, "_seen", 40);
+    await deleteProject(proNum, (now, n, seenNow) =>
+      !canSeeProject(me, now) ? NOT_SEEN : projectDeleteBlock(me, now, n) ?? (sameVer(seen, seenNow) ? null : "목록을 연 뒤에 프로젝트 내용이나 견적이 바뀌었습니다. 바뀐 내용을 확인하고 다시 삭제해 주세요."));
     await audit(me, { kind: "project", action: "삭제", num: proNum, pro: proNum, title: p.project_name ?? "", before: p, note: c.lines ? `견적 항목 ${c.lines}건도 함께 지움` : undefined });
     redirect(withMsg(back, c.lines ? `삭제했습니다. 견적 항목 ${c.lines}건도 함께 지웠습니다.` : "삭제했습니다."));
   }, "/projects");

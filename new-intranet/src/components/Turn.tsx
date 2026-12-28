@@ -1,6 +1,7 @@
 import { dayCount } from "@/lib/dates";
 import { paymentStepNow } from "@/lib/rules";
 import { requestedAt, type PaymentRow } from "@/lib/repo/payments";
+import { FloatDetails } from "./RejectBox";
 
 /** 기다린 날: 「5일째」. 읽을 수 없으면 빈 글 */
 export const daysText = (from: string | null | undefined) => {
@@ -25,9 +26,9 @@ export function turnText(p: PaymentRow, names: ReadonlyMap<string, string>): str
 /** 목록 결재 칸의 「대기」: 누르면 지금 누구 차례인지 펼쳐 보인다. 목록에 팀장 이름을 늘 적지 않기로 한 결정(PR 30)은 그대로다 */
 export function WaitingChip({ p, names }: { p: PaymentRow; names: ReadonlyMap<string, string> }) {
   return (
-    <details className="turn">
+    <FloatDetails className="turn">
       <summary className="chip no" title="누르면 지금 누구 차례인지 보입니다">대기</summary>
       <span className="sub">{turnText(p, names)}</span>
-    </details>
+    </FloatDetails>
   );
 }

@@ -1,7 +1,9 @@
-import { exec, nowKst, one, pool, type Db } from "../db";
+import { exec, one, pool, rows, type Db } from "../db";
 import { showDate } from "../dates";
 import { won } from "../money";
+import { lastRejectOf } from "../rules";
 import { getLines } from "./lines";
+import { parts } from "./paymentAudit";
 import type { Payment } from "./payments";
 
 /**
@@ -13,12 +15,6 @@ const SNAP_LABEL: Record<string, string> = {
   name: "업체 담당자", phone: "연락처", account: "입금 계좌", date: "지급희망일", reason: "지급희망일 사유", remark: "세부사항",
 };
 type Snap = { v: Record<string, string>; lines: Record<string, { name: string; execute: string }> };
-
-/** JSON_ARRAY 로 읽은 칸(body_*): 드라이버가 배열로 풀어 주기도, 글자로 주기도 한다 */
-const parts = (v: unknown): string[] => {
-  const a = typeof v === "string" ? (JSON.parse(v) as unknown) : v;
-  return Array.isArray(a) ? a.map((x) => String(x ?? "").trim()) : [];
-};
 
 async function snapOf(p: Payment, db: Db): Promise<Snap> {
   const [supply = "", taxAmount = ""] = parts(p.body_amount);
@@ -35,17 +31,25 @@ async function snapOf(p: Payment, db: Db): Promise<Snap> {
   };
 }
 
-/** 반려하는 트랜잭션 안에서 그때 내용을 적어 둔다 (전에 적은 것은 바꾼다) */
+/** 반려하는 트랜잭션 안에서, 반려 기록을 남긴 바로 뒤에 그때 내용을 적어 둔다 (전에 적은 것은 바꾼다). rejected_at 은 그 반려 기록의 때와 같다: 어느 반려의 사본인지 이것으로 안다 */
 export async function keepRejected(p: Payment, db: Db) {
-  await exec("REPLACE INTO app_payment_reject (pay_num, snap, rejected_at) VALUES (?,?,?)", [p.num, JSON.stringify(await snapOf(p, db)), nowKst()], db);
+  await exec(
+    `REPLACE INTO app_payment_reject (pay_num, snap, rejected_at)
+     SELECT target_num, ?, created_at FROM app_approval_log WHERE target = 'payment' AND target_num = ? ORDER BY id DESC LIMIT 1`,
+    [JSON.stringify(await snapOf(p, db)), p.num],
+    db,
+  );
 }
 export const dropRejected = (num: number, db: Db) => exec("DELETE FROM app_payment_reject WHERE pay_num = ?", [num], db);
 
 export type Changed = { label: string; before: string; after: string };
-/** 마지막 반려 때와 지금이 다른 칸. 반려한 적이 없으면 null, 바뀐 것이 없으면 빈 배열 */
+/** 마지막 반려 때와 지금이 다른 칸. 반려한 적이 없거나, 사본이 마지막 반려(반려 안내와 같은 규칙: rules.lastRejectOf)의 것이 아니면 null. 바뀐 것이 없으면 빈 배열 */
 export async function changedSinceReject(p: Payment, db: Db = pool()): Promise<Changed[] | null> {
-  const r = await one<{ snap: string }>("SELECT snap FROM app_payment_reject WHERE pay_num = ?", [p.num], db);
+  const r = await one<{ snap: string; rejected_at: string }>("SELECT snap, rejected_at FROM app_payment_reject WHERE pay_num = ?", [p.num], db);
   if (!r) return null;
+  const log = await rows<{ action: string; reason: string | null; created_at: string }>(
+    "SELECT action, reason, created_at FROM app_approval_log WHERE target = 'payment' AND target_num = ? ORDER BY id ASC", [p.num], db);
+  if (String(lastRejectOf(log)?.created_at) !== String(r.rejected_at)) return null;
   const was = JSON.parse(r.snap) as Snap;
   const now = await snapOf(p, db);
   const out: Changed[] = [];

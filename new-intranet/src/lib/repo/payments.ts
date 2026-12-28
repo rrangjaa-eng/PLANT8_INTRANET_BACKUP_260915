@@ -1,10 +1,10 @@
-import { addDaysIso, cmpYmd, isoOf, kstTodayIso, parseYmd } from "../dates";
+import { addDaysIso, cmpYmd, isoOf, kstTodayIso, parseYmd, showDate } from "../dates";
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { amountMatchSql, PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderRange, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, teamName, type Member } from "../roles";
 import { deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
-import { AUTO_PASS_ACTION, CEO_OWN_REQUEST, REQUEST_AGAIN, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, ownPaymentRule, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStage, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
+import { AUTO_PASS_ACTION, CEO_OWN_REQUEST, finishesPayment, PAYMENT_ACTION_LABEL, REQUEST_AGAIN, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, ownPaymentRule, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStage, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { yes, yesSql } from "../flags";
 import { LINE_BODY, setLineStatus, type LineRow } from "./lines";
@@ -15,6 +15,7 @@ import { saveDue } from "./paymentDue";
 import { taxCalcBy, type TaxRule } from "../taxFormula";
 import { sameVer, STALE_SAVE, verOf } from "../ver";
 import { payeesOf } from "./accounts";
+import { auditDue, auditPayment } from "./paymentAudit";
 import { dropRejected, keepRejected } from "./paymentReject";
 import { getMemberById } from "./members";
 
@@ -22,6 +23,8 @@ export type Payment = {
   num: number;
   pro_num: number;
   pay_wirteid: string | null;
+  /** 처음 저장할 때의 등록자 이름(계정이 없어져도 남는다) */
+  paywrite_name: string | null;
   /**
    * 묶은 견적 줄 번호(순서대로). app_payment_line 에서 읽는다(PAYMENT_LINES_SQL). 옛 칸 quo_num 은 읽지 않는다(paymentLines.ts 머리말)
    */
@@ -97,7 +100,7 @@ const BODY_EXTRA = [
   BODY_LINES,
 ].join(",\n  ");
 const DUE_DATE = "(SELECT DATE_FORMAT(DU.due_date, '%Y-%m-%d') FROM app_payment_due DU WHERE DU.pay_num = A.num)";
-/** 목록 줄에는 따로 둔 내용이 없다(null). 이 사람이 승인할 수 있는 줄에만 뒤에 채운다 (listPayments) */
+/** 목록 줄에는 따로 둔 내용이 없다(null). 이 사람이 승인하거나 지울 수 있는 줄에만 뒤에 채운다 (listPayments) */
 const BODY_KEYS = [...BODY_TABLES.map((t) => t.body!.as), "body_lines"] as const;
 /** 결재 기록의 마지막 동작 */
 const LAST_ACTION = "(SELECT LG.action FROM app_approval_log LG WHERE LG.target = 'payment' AND LG.target_num = A.num ORDER BY LG.id DESC LIMIT 1) AS last_action";
@@ -113,7 +116,7 @@ const lockPayment = (num: number, db: Db) => one<Payment>(`${PAYMENT_SELECT} WHE
  * 결재·삭제처럼 페이먼트와 그 줄을 함께 바꿀 때 잠그는 차례: 프로젝트 → 줄 → 페이먼트.
  * 잠금 차례는 어디서나 프로젝트 → 견적 줄 → 페이먼트 → 법인카드 사용이다(decisions.md 「잠그는 차례」).
  * 저장(savePayment)은 줄부터 잠그는데 결재는 페이먼트부터 잠가, 같은 페이먼트를 동시에 저장·승인하면 드물게 서로 기다리다 「다시 시도」로 끝났다.
- * 줄 목록을 먼저 (잠그지 않고) 읽어 그 줄을 잠근 뒤 페이먼트를 잠그고, 그사이 묶인 줄이 바뀌었으면 다시 한다.
+ * 줄 목록을 먼저 (잠그지 않고) 읽어 그 줄을 잠근 뒤 페이먼트를 잠그고, 그사이 묶인 줄이 바뀌었으면 모두 풀고 처음부터 다시 한다(withLockedPayment).
  */
 /**
  * 페이먼트를 잠가 읽는(lockPayment·lockPaymentWithLines) 트랜잭션은 모두 이 격리 수준으로 연다. 결재·삭제는 잠그기 전에 줄 목록을 평범하게 읽으므로
@@ -123,17 +126,32 @@ const lockPayment = (num: number, db: Db) => one<Payment>(`${PAYMENT_SELECT} WHE
 export const PAYMENT_LOCK_TX = { readCommitted: true };
 
 export async function lockPaymentWithLines(num: number, me: Member, c: Db): Promise<Payment | undefined> {
-  // 다음 회차의 기준은 잠가 읽은 행(p)이다
-  let peek = await getPayment(num, c);
-  for (let i = 0; i < 3; i++) {
-    if (!peek) return undefined;
-    await lockSeenProject(peek.pro_num, me, c);
-    if (peek.line_nums.length) await lockLines(peek.pro_num, peek.line_nums, c);
-    const p = await lockPayment(num, c);
-    if (!p || (p.pro_num === peek.pro_num && p.line_nums.join(",") === peek.line_nums.join(","))) return p;
-    peek = p;
+  const peek = await getPayment(num, c);
+  if (!peek) return undefined;
+  await lockSeenProject(peek.pro_num, me, c);
+  if (peek.line_nums.length) await lockLines(peek.pro_num, peek.line_nums, c);
+  const p = await lockPayment(num, c);
+  // 페이먼트를 잡은 채 다른 프로젝트·줄을 새로 잠그면 차례가 거꾸로 되어 서로 기다린다: 트랜잭션째 다시 한다
+  if (p && (p.pro_num !== peek.pro_num || p.line_nums.join(",") !== peek.line_nums.join(","))) throw new LinesMoved();
+  return p;
+}
+/** 잠그는 사이 묶인 줄이 바뀌었다: 트랜잭션을 되돌리고 처음부터 다시 할 때 */
+export class LinesMoved extends FormError {
+  constructor() {
+    super("다른 사람이 이 페이먼트를 고치는 중입니다. 잠시 뒤 다시 눌러 주세요.");
   }
-  throw new FormError("다른 사람이 이 페이먼트를 고치는 중입니다. 잠시 뒤 다시 눌러 주세요.");
+}
+/** 페이먼트와 그 줄을 잠그고 fn 을 한다. 잠그는 사이 묶인 줄이 바뀌었으면 세 번까지 새 트랜잭션으로 다시 한다 */
+async function withLockedPayment<T>(num: number, me: Member, fn: (p: Payment, c: Db) => Promise<T | null>): Promise<T | null> {
+  for (let i = 1; ; i++)
+    try {
+      return await tx(async (c) => {
+        const p = await lockPaymentWithLines(num, me, c);
+        return p ? fn(p, c) : null;
+      }, undefined, PAYMENT_LOCK_TX);
+    } catch (e) {
+      if (!(e instanceof LinesMoved) || i === 3) throw e;
+    }
 }
 
 /**
@@ -192,17 +210,17 @@ export type PaymentFilter = {
 
 /**
  * 결재나 지급이 안 끝난 페이먼트: 대표 승인 전이거나, 승인은 끝났는데 지급예정일이 오늘 이후이거나,
- * 지급예정일을 아직 안 적은 채 최근(NO_DUE_DAYS)에 결재된 것. 예전 인트라넷의 옛 건은 지급예정일이 없으므로 결재 기록이 최근인 것만 본다.
+ * 지급예정일을 아직 안 적은 채 최근(NO_DUE_DAYS)에 결재된 것. 결재 기록이 없는 예전 인트라넷 건은 등록일로 본다.
  * JS 짝: paymentUnfinished
  */
 const NO_DUE_DAYS = 60;
 const unfinishedSql = () => `(NOT ${paymentStageSql("A.").done}
   OR EXISTS (SELECT 1 FROM app_payment_due DU2 WHERE DU2.pay_num = A.num AND DU2.due_date >= ?)
   OR (NOT EXISTS (SELECT 1 FROM app_payment_due DU3 WHERE DU3.pay_num = A.num)
-      AND EXISTS (SELECT 1 FROM app_approval_log LU WHERE LU.target = 'payment' AND LU.target_num = A.num AND LU.created_at >= ?)))`;
+      AND COALESCE((SELECT MAX(LU.created_at) FROM app_approval_log LU WHERE LU.target = 'payment' AND LU.target_num = A.num), A.app_date) >= ?))`;
 const unfinishedParams = (today = kstTodayIso()) => [today, addDaysIso(today, -NO_DUE_DAYS)];
-export const paymentUnfinished = (p: Pick<PaymentRow, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "PAY_STATUS" | "due_date" | "last_at">, today = kstTodayIso()) =>
-  paymentStage(p) !== "done" || (p.due_date ? p.due_date >= today : !!p.last_at && p.last_at >= addDaysIso(today, -NO_DUE_DAYS));
+export const paymentUnfinished = (p: Pick<PaymentRow, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "PAY_STATUS" | "due_date" | "last_at" | "app_date">, today = kstTodayIso()) =>
+  paymentStage(p) !== "done" || (p.due_date ? p.due_date >= today : (p.last_at ?? p.app_date ?? "") >= addDaysIso(today, -NO_DUE_DAYS));
 
 function where(f: PaymentFilter, m: Member) {
   const w = ["1=1"];
@@ -424,9 +442,9 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
      WHERE ${w.sql} ORDER BY ${orderSql(sort, PAYMENT_SORT, order)} LIMIT ?, ?`,
     [...w.params, offset, limit],
   );
-  // 따로 둔 내용(결재 지문)은 이 사람이 승인할 수 있는 줄만 읽는다. 승인 단추가 없는 줄은 쓰지 않는데 모든 줄마다 하위 질의 넷을 돌렸다(보고서 65번)
+  // 따로 둔 내용(지문)은 지문을 보내는 단추(승인·삭제)가 있는 줄만 읽는다. 쓰지 않는데 모든 줄마다 하위 질의 넷을 돌렸다(보고서 65번)
   for (const p of list) for (const k of BODY_KEYS) (p as Record<string, unknown>)[k] = null;
-  const mine = list.filter((p) => paymentActions(m, p).some((a) => a.endsWith("Approve"))).map((p) => p.num);
+  const mine = list.filter((p) => paymentActions(m, p).some((a) => a === "delete" || a.endsWith("Approve"))).map((p) => p.num);
   if (mine.length) {
     const body = new Map((await rows<Payment>(`SELECT A.num, ${BODY_EXTRA} FROM QUOTATION_PAYMENT A WHERE A.num IN (${inList(mine)})`, mine)).map((r) => [Number(r.num), r]));
     for (const p of list) Object.assign(p, body.get(Number(p.num)));
@@ -522,7 +540,7 @@ export async function savePayment(opts: {
 }): Promise<number> {
   const { existing, proNum, lineNums, input, writer, leaderId, actor } = opts;
   return tx(async (c) => {
-    await lockSeenProject(proNum, actor, c);
+    const project = await lockSeenProject(proNum, actor, c);
     const lines = await lockLines(proNum, lineNums, c);
     if (!lines.length || lines.length !== lineNums.length)
       throw new FormError("페이먼트로 올릴 항목을 찾을 수 없습니다. 그사이 항목이 지워졌을 수 있습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.");
@@ -553,9 +571,10 @@ export async function savePayment(opts: {
     } else {
       for (const l of lines) {
         if (lineStatusOf(l) === LINE_STATUS.adjust) throw new FormError(`${l.num}번 항목은 조정 항목(지급 없음)이라 페이먼트로 올리지 않습니다.`);
-        if (!isOpenLine(l)) throw new FormError(`${l.num}번 항목은 이미 페이먼트 결재 중입니다(${lineStatusOf(l)}). 실행가·페이먼트 등록 화면에서 다시 확인해 주세요.`);
+        // 누가 올렸는지 알 수 있는 까닭(이미 있는 페이먼트)을 상태만 아는 까닭보다 먼저 본다
         const dup = await paymentForLine(proNum, l.num, c);
-        if (dup) throw new FormError(`${l.num}번 항목은 이미 페이먼트(P.NO ${dup.num})가 있습니다.`);
+        if (dup) throw new FormError(`${l.num}번 항목은 이미 페이먼트가 있습니다(${await madeBy(dup, c)}).`);
+        if (!isOpenLine(l)) throw new FormError(`${l.num}번 항목은 이미 페이먼트 결재 중입니다(${lineStatusOf(l)}). 실행가·페이먼트 등록 화면에서 다시 확인해 주세요.`);
       }
       const r = await exec(
         `INSERT INTO QUOTATION_PAYMENT (pro_num, pay_wirteid, paywrite_name, pay_money, pay_name, pay_phone, pay_date, pay_account,
@@ -573,8 +592,10 @@ export async function savePayment(opts: {
       id = r.insertId;
     }
     if (opts.alsoSave) await opts.alsoSave(id, c);
+    const fresh = (await getPayment(id, c))!;
+    // 승인요청 전에 적는다: 결재 상태가 바뀐 것은 승인요청 기록(applyRequest)이 따로 남긴다
+    await auditPayment(actor, cur, fresh, c, project.project_name);
     if (opts.request) {
-      const fresh = (await getPayment(id, c))!;
       if (!paymentRequestable(fresh)) throw new FormError("이미 승인요청한 페이먼트입니다.");
       await applyRequest(fresh, opts.request(fresh), actor, c);
     }
@@ -612,20 +633,65 @@ async function applyRequest(p: Payment, t: RequestStep, actor: Member, c: Db) {
   if (t.ceoOwn) await logApproval("payment", p.num, p.pro_num, CEO_OWN_REQUEST, actor, "", c);
 }
 
+/** 「김○○ 님이 올린 P.NO 12」: 이미 있는 페이먼트를 알리는 말. 계정이 없어졌으면 페이먼트에 적힌 등록자 이름, 그것도 없으면 번호만 */
+export async function madeBy(p: Pick<Payment, "num" | "pay_wirteid" | "paywrite_name">, c: Db = pool()): Promise<string> {
+  const name = ((await getMemberById((p.pay_wirteid ?? "").trim(), c))?.neo_name ?? "").trim() || (p.paywrite_name ?? "").trim();
+  return `${name ? `${name} 님이 올린 ` : ""}P.NO ${p.num}`;
+}
+
+/**
+ * 잠근 페이먼트(p)의 지급예정일을 적고 같은 트랜잭션에 기록한다. 한 건 저장·관리팀 승인·여러 건 저장이 모두 이것으로 적는다.
+ * seen: 화면이 본 저장된 날짜("" = 없음). 그사이 다른 사람이 다른 날짜로 바꿨으면 적지 않고 moved. undefined 면 견주지 않는다(화면 없이 부를 때).
+ */
+async function putDue(p: Payment, iso: string, actor: Member, seen: string | undefined, c: Db): Promise<{ before: string; moved: boolean }> {
+  const before = p.due_date ?? "";
+  if (before === iso) return { before, moved: false };
+  if (seen !== undefined && seen !== before) return { before, moved: true };
+  await saveDue(p.num, iso, actor, c);
+  await auditDue(actor, p, before, iso, c);
+  return { before, moved: false };
+}
+const dueMoved = (now: string) =>
+  new FormError(`이 화면을 연 뒤에 다른 사람이 지급예정일을 바꿔 저장하지 않았습니다. 지금 지급예정일은 ${now ? showDate(now) : "비어 있음"}입니다. 확인하고 다시 눌러 주세요.`);
+
 /**
  * 지급예정일만 따로 저장. 지급요청서를 잠근 뒤 지금도 저장할 수 있는 상태인지 다시 본다
  * (그사이 반려·삭제됐으면 저장하지 않는다. 반려는 날짜를 지우므로 뒤늦은 저장이 날짜를 되살리면 안 된다).
  * 돌려주는 값: 바꾸기 전 날짜. 저장할 수 없으면 null.
  */
-export async function saveDueChecked(num: number, iso: string, actor: Member): Promise<{ before: string } | null> {
+export async function saveDueChecked(num: number, iso: string, actor: Member, seen?: string): Promise<{ before: string } | null> {
   return tx(async (c) => {
     const p = await lockPayment(num, c);
     if (!p || !paymentDueEditable(actor, p)) return null;
-    const before = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [num], c))?.d ?? "";
-    if (before !== iso) await saveDue(num, iso, actor, c);
-    return { before };
+    const r = await putDue(p, iso, actor, seen, c);
+    if (r.moved) throw dueMoved(r.before);
+    return { before: r.before };
   }, undefined, PAYMENT_LOCK_TX);
 }
+
+export type DuesSaved = {
+  saved: number[]; /** 이미 그 날짜 */ same: number[]; /** 그사이 다른 사람이 바꿈(지금 날짜) */ moved: { num: number; now: string }[];
+  /** 승인요청 전이거나 반려됨 */ closed: number[]; /** 삭제됨 */ gone: number[];
+};
+/** 여러 건의 지급예정일을 한 트랜잭션으로 저장한다(중간에 오류가 나면 하나도 저장하지 않는다). 번호 순으로 잠근다. 저장할 수 없는 건은 건너뛰고 알린다 */
+export async function saveDuesChecked(picks: { num: number; seen: string }[], iso: string, actor: Member): Promise<DuesSaved> {
+  return tx(async (c) => {
+    const out: DuesSaved = { saved: [], same: [], moved: [], closed: [], gone: [] };
+    for (const { num, seen } of [...picks].sort((a, b) => a.num - b.num)) {
+      const p = await lockPayment(num, c);
+      if (!p) out.gone.push(num);
+      else if (!paymentDueEditable(actor, p)) out.closed.push(num);
+      else {
+        const r = await putDue(p, iso, actor, seen, c);
+        if (r.moved) out.moved.push({ num, now: r.before });
+        else (r.before === iso ? out.same : out.saved).push(num);
+      }
+    }
+    return out;
+  }, undefined, PAYMENT_LOCK_TX);
+}
+
+const bodyMoved = (what: string) => new FormError(`이 화면을 연 뒤에 페이먼트나 묶인 항목의 내용이 바뀌었습니다. 화면을 새로 불러왔으니 내용을 다시 확인하고 ${what}해 주세요.`);
 
 /**
  * 결재 한 단계. 잠근 뒤 지금 상태에서 그 결재가 가능한지 다시 확인한다.
@@ -640,15 +706,15 @@ export async function applyPaymentAction(
   seen: string,
   /** 관리팀 승인과 함께 적는 지급예정일("2026-12-10", 빈 값이면 지움). undefined면 건드리지 않는다. 승인과 같은 트랜잭션에서 저장한다 */
   due?: string,
+  /** 화면이 본 저장된 지급예정일 (putDue) */
+  dueSeen?: string,
 ): Promise<(Payment & { dueBefore?: string; ceoPassed?: boolean }) | null> {
-  return tx(async (c) => {
-    const p = await lockPaymentWithLines(num, actor, c);
-    if (!p || !paymentActions(actor, p).includes(action)) return null;
+  return withLockedPayment(num, actor, async (p, c) => {
+    if (!paymentActions(actor, p).includes(action)) return null;
     const t = paymentTransition(action, p);
     const undo = t.needsReason || action === "requestCancel";
     // 승인: 결재자가 화면에서 본 내용 그대로일 때만 받는다
-    if (!undo && !sameVer(seen, verOf(p, PAYMENT_BODY)))
-      throw new FormError("이 화면을 연 뒤에 등록자가 페이먼트 내용을 고쳤습니다. 화면을 새로 불러왔으니 내용을 다시 확인하고 승인해 주세요.");
+    if (!undo && !sameVer(seen, verOf(p, PAYMENT_BODY))) throw bodyMoved("승인");
     const keys = Object.keys(t.set) as (keyof typeof t.set)[];
     if (keys.length) {
       await exec(
@@ -664,19 +730,22 @@ export async function applyPaymentAction(
     if (ceoPassed) await exec("UPDATE QUOTATION_PAYMENT SET REQ_CEO = 'Y' WHERE num = ?", [p.num], c);
     await setLineStatus(p.pro_num, p.line_nums, ceoPassed ? LINE_STATUS.ceo : t.lineStatus, c);
     // 반려·요청 취소면 결재가 처음부터 다시 시작되므로 관리팀이 적어 둔 지급예정일도 지운다
-    if (undo) await exec("DELETE FROM app_payment_due WHERE pay_num = ?", [p.num], c);
-    // 반려할 때의 내용을 남겨 다시 올라왔을 때 바뀐 것을 보인다. 결재가 끝나면 지운다
+    if (undo && p.due_date) {
+      await saveDue(p.num, "", actor, c);
+      await auditDue(actor, p, p.due_date, "", c, `${PAYMENT_ACTION_LABEL[action]}로 지급예정일을 지움`);
+    }
+    await logApproval("payment", p.num, p.pro_num, action, actor, reason, c);
+    // 반려할 때의 내용을 남겨 다시 올라왔을 때 바뀐 것을 보인다(방금 적은 반려 기록에 맞춘다). 결재가 끝나면 지운다
     if (t.needsReason) await keepRejected(p, c);
     else if (action === "ceoApprove" || ceoPassed) await dropRejected(p.num, c);
-    await logApproval("payment", p.num, p.pro_num, action, actor, reason, c);
     if (ceoPassed) await logApproval("payment", p.num, p.pro_num, AUTO_PASS_ACTION.ceo, ceoPassed, "", c);
     if (action === "adminApprove" && due !== undefined) {
-      const dueBefore = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [p.num], c))?.d ?? "";
-      if (dueBefore !== due) await saveDue(p.num, due, actor, c);
-      return { ...p, dueBefore, ceoPassed: !!ceoPassed };
+      const r = await putDue(p, due, actor, dueSeen, c);
+      if (r.moved) throw dueMoved(r.before);
+      return { ...p, dueBefore: r.before, ceoPassed: !!ceoPassed };
     }
     return { ...p, ceoPassed: !!ceoPassed };
-  }, undefined, PAYMENT_LOCK_TX);
+  });
 }
 
 /**
@@ -684,23 +753,25 @@ export async function applyPaymentAction(
  * 요청할 때 적어 둔 기록(CEO_OWN_REQUEST)이 마지막 기록일 때만이다: 그 뒤 반려·취소·재요청·예전 인트라넷 변경이 있으면 새 요청으로 본다.
  */
 async function ceoWriterOf(p: Payment, c: Db): Promise<Member | undefined> {
-  if (p.last_action !== CEO_OWN_REQUEST || !yes(p.REQ_MANAGER)) return undefined;
+  if (!finishesPayment("adminApprove", p)) return undefined;
   const writer = await getMemberById((p.pay_wirteid ?? "").trim(), c);
   return ownPaymentRule.ceoAfterAdmin(writer, writer) ? writer : undefined;
 }
 
-export async function deletePayment(num: number, actor: Member): Promise<Payment | null> {
-  return tx(async (c) => {
-    const p = await lockPaymentWithLines(num, actor, c);
-    if (!p || !paymentActions(actor, p).includes("delete")) return null;
+/** seen: 지우는 사람이 화면에서 본 내용의 지문(verOf(p, PAYMENT_BODY)). 그사이 바뀌었으면 지우지 않는다. undefined 면 견주지 않는다(화면 없이 부를 때) */
+export async function deletePayment(num: number, actor: Member, seen?: string): Promise<Payment | null> {
+  return withLockedPayment(num, actor, async (p, c) => {
+    if (!paymentActions(actor, p).includes("delete")) return null;
+    if (seen !== undefined && !sameVer(seen, verOf(p, PAYMENT_BODY))) throw bodyMoved("삭제");
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [p.num], c);
     // 이 번호에 붙여 둔 기록도 함께 지운다 (남으면 나중에 같은 번호의 다른 건에 붙는다)
     for (const { table } of PAYMENT_TABLES) await exec(`DELETE FROM ${table} WHERE pay_num = ?`, [p.num], c);
     // 묶였던 줄을 다시 「페이먼트등록」으로 (법인카드 줄은 setLineStatus 가 늘 뺀다)
     await setLineStatus(p.pro_num, p.line_nums, LINE_STATUS.registered, c);
     await logApproval("payment", p.num, p.pro_num, "delete", actor, "", c);
+    await auditPayment(actor, p, undefined, c);
     return p;
-  }, undefined, PAYMENT_LOCK_TX);
+  });
 }
 
 /**

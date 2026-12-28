@@ -172,7 +172,7 @@ describe("리저브 장부 (로컬 DB)", () => {
       await me.beginTransaction();
       await me.query("SELECT 1 FROM fone_project WHERE pro_num = ? FOR UPDATE", [lo]);
       const saving = insertBill(ME, { client_num: clientNum, issue_date: "2026-12-02", total: 1000, memo: "", moved_from: hi }, [{ po_no: "PO-L", amount: 1000, from_pro_num: lo, memo: "" }], noop);
-      saving.catch(() => {});
+      saving.catch((e) => e); // 아래에서 결과를 단언한다. 기다리는 사이 「처리 안 된 거절」로 멈추지 않게만 한다
       await new Promise((r) => setTimeout(r, 800));
       // 작은 번호를 기다리는 동안 큰 번호는 아직 잡지 않았다. 잡고 있으면 NOWAIT 가 바로 실패한다
       await expect(me.query("SELECT 1 FROM fone_project WHERE pro_num = ? FOR UPDATE NOWAIT", [hi])).resolves.toBeTruthy();
@@ -184,6 +184,46 @@ describe("리저브 장부 (로컬 DB)", () => {
       await me.rollback();
       me.release();
     }
+  });
+
+  it("PO별 리저브 추가·계산서 수정·PO별 리저브 수정·사용 등록도 프로젝트부터 잠근다: 프로젝트를 기다리는 동안 장부 행을 잡고 있지 않다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const id = await insertBill(ME, { client_num: clientNum, issue_date: "2026-12-03", total: 1000, memo: "", moved_from: null }, [{ po_no: "PO-O", amount: 500, from_pro_num: null, memo: "" }], noop);
+    bills.push(id);
+    const [r] = await listReserves({ bill: id });
+    const b = (await getBill(id))!;
+    const writes: [string, () => Promise<unknown>][] = [
+      ["addReserve", () => addReserve(ME, id, { po_no: "PO-O2", amount: 100, from_pro_num: proA, memo: "" }, noop)],
+      ["updateBill", () => updateBill(id, billVer(b), { client_num: b.client_num, issue_date: b.issue_date, total: b.total, memo: b.memo, moved_from: proA }, noop)],
+      ["updateReserve", () => updateReserve(r.id, reserveVer(r), { po_no: r.po_no, amount: r.amount, from_pro_num: proA, memo: "" }, noop)],
+      ["addUse", () => addUse(ME, r.id, { kind: "사용", amount: 100, pro_num: proA, state: "예정", basis: "" }, noop)],
+    ];
+    const me = await pool().getConnection();
+    try {
+      for (const [name, run] of writes) {
+        await me.beginTransaction();
+        await me.query("SELECT 1 FROM fone_project WHERE pro_num = ? FOR UPDATE", [proA]);
+        let done = false;
+        const saving = run().finally(() => (done = true));
+        saving.catch((e) => e); // 아래에서 결과를 단언한다. 기다리는 사이 「처리 안 된 거절」로 멈추지 않게만 한다
+        await new Promise((x) => setTimeout(x, 600));
+        expect(done, `${name}: 프로젝트를 기다린다`).toBe(false);
+        // 프로젝트 지우기(childCounts)가 하듯 프로젝트를 쥔 채 장부를 본다. 저장이 장부 행을 쥐고 있으면 NOWAIT 가 바로 실패한다
+        for (const [t, n] of [["app_reserve_bill", id], ["app_reserve", r.id]] as const)
+          await expect(me.query(`SELECT 1 FROM ${t} WHERE id = ? FOR UPDATE NOWAIT`, [n]), `${name} ${t}`).resolves.toBeTruthy();
+        await me.commit();
+        await saving;
+      }
+    } finally {
+      await me.rollback();
+      me.release();
+    }
+    const now = await listReserves({ bill: id });
+    expect((await getBill(id))!.moved.pro_num).toBe(proA);
+    expect(now.find((x) => x.id === r.id)).toMatchObject({ from_pro_num: proA, planned: 100 });
+    expect(now).toHaveLength(2);
+    await exec("DELETE FROM app_reserve_use WHERE reserve_id = ?", [r.id]);
+    expect(await deleteBill(id, noop)).toBe(true);
   });
 
   it("잔액이나 사용 예정이 있으면 메뉴를 닫을 수 없다", async (ctx) => {

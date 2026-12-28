@@ -2,12 +2,13 @@ import { DateInput } from "@/components/DateInput";
 import { PAY_APPROVE_TONE } from "./btnTone";
 import { DATE_RANGE, showDate } from "@/lib/dates";
 import { won } from "@/lib/money";
-import { isRejectAction, PAYMENT_ACTION_LABEL, paymentActions, type PaymentAction } from "@/lib/rules";
+import { finishesPayment, isRejectAction, PAYMENT_ACTION_LABEL, paymentActions, type PaymentAction } from "@/lib/rules";
 import type { Member } from "@/lib/roles";
 import { PAYMENT_BODY, type Payment } from "@/lib/repo/payments";
 import { verOf } from "@/lib/action";
 import { ConfirmButton } from "./Confirm";
 import { decidePayment, removePayment, savePayDue } from "@/app/(app)/payments/actions";
+import { ApproveButton } from "@/app/(app)/payments/ApproveButton";
 import { DelButton } from "./DelButton";
 import { ReasonPick } from "./ReasonPick";
 import { RejectBox } from "./RejectBox";
@@ -43,6 +44,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
           <ActionForm key={a} action={removePayment}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="back" value={back} />
+            <input type="hidden" name="_seen" value={verOf(p, PAYMENT_BODY)} />
             <DelButton message={`${what} 삭제하시겠습니까?`} label={!compact} what={compact ? `P.NO ${p.num} 페이먼트` : undefined} />
           </ActionForm>
         ) : isRejectAction(a) ? (
@@ -73,11 +75,11 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             <input type="hidden" name="_seen" value={verOf(p, PAYMENT_BODY)} />
             {a === "adminApprove" && dueDefault !== undefined ? (
               <>
-                <label>지급예정일{dueSaved || !dueDefault ? null : <span className="due-unsaved">저장 전</span>} <DateInput name="due_date" defaultValue={dueDefault} {...DATE_RANGE} /></label>
+                <label>지급예정일{dueSaved || !dueDefault ? null : <span className="due-unsaved">저장 전</span>} <DateInput name="due_date" defaultValue={dueDefault} seen={{ name: "_due_seen", value: p.due_date ?? "" }} {...DATE_RANGE} /></label>
                 <button className={size} type="submit" formAction={savePayDue}>지급예정일 저장</button>
               </>
             ) : null}
-            <ConfirmButton message={`${what} ${LABEL[a]} 하시겠습니까?`} className={`${size} ${PAY_APPROVE_TONE}`} title={LABEL[a]}>{name(a)}</ConfirmButton>
+            <ApproveButton message={`${what} ${LABEL[a]} 하시겠습니까?`} finishes={finishesPayment(a, p)} due={p.due_date} className={`${size} ${PAY_APPROVE_TONE}`} title={LABEL[a]}>{name(a)}</ApproveButton>
           </ActionForm>
         ),
       )}

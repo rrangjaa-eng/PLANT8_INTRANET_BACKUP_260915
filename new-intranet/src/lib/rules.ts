@@ -7,7 +7,7 @@ import { toInt, typedAmount } from "./money";
 import { canSeeProject, CEO_SUBTEAM, isAdminTeam, isCeo, isMgmt, requestLevel, roleOf, roleTeam, sameId, sameName, type Member } from "./roles";
 import { notYesSql, yes, yesSql } from "./flags";
 import { teamNameSql } from "./roleSql";
-import { eventEndIso, kstTodayIso, nextDayIso, showDate, yearOfDate } from "./dates";
+import { eventEndIso, kstTodayIso, nextDayIso, showDate, toIso, yearOfDate } from "./dates";
 
 /* ───────── 금액 계산 (옛 regist.js sumexe/tobenefit, 서버에서 다시 계산) ───────── */
 
@@ -139,7 +139,8 @@ export function projectActions(m: Member, p: ProjectApproveFlags, projectLeaderI
   if (isLeader && w.leader) out.push("leader", "leaderReject");
   if (adminTeam && w.admin) out.push("admin", "adminReject");
   if (isCeo(m) && w.ceo) out.push("ceo", "ceoReject");
-  if (isCeo(m) && yes(p.confirm_ceo) && yes(p.confirm_admin)) out.push("ceoCancel");
+  // 대표 승인이 나 있으면 앞 단계 칸이 어떻든(옛 자료) 취소할 수 있다
+  if (isCeo(m) && yes(p.confirm_ceo)) out.push("ceoCancel");
   return out;
 }
 
@@ -191,6 +192,19 @@ export function projectStepNow(p: ProjectStepFlags): ProjectStep | "done" {
   if (!yes(p.confirm_manager)) return "manager";
   const w = projectWaits(p);
   return w.leader ? "leader" : w.admin ? "admin" : w.ceo ? "ceo" : "done";
+}
+/**
+ * 누른 결재를 지금 할 수 없는 까닭: 프로젝트의 지금 상태를 말로. 화면을 연 사이 상태가 바뀐 때의 안내는 모두 이것을 쓴다(페이먼트는 paymentStateReason).
+ * last_action 을 함께 주면 반려되어 돌아온 것도 가린다.
+ */
+export function projectStateReason(p: ProjectStepFlags & { last_action?: string | null }): string {
+  if (yes(p.confirm_ceo)) return "이미 대표 승인까지 끝난 프로젝트입니다.";
+  const w = projectWaits(p);
+  const step = w.leader ? "leader" : w.admin ? "admin" : w.ceo ? "ceo" : null;
+  if (step) return `지금은 ${PROJECT_STEP_LABEL[step]} 승인을 기다리는 프로젝트입니다.`;
+  const last = (p.last_action ?? "").trim();
+  if (projectReturned(p) && isProjectReject(last)) return `「${PROJECT_REJECT_LABEL[last]}」로 담당자에게 돌아간 프로젝트입니다. 다시 승인요청하면 결재할 수 있습니다.`;
+  return "아직 승인요청 전인 프로젝트입니다.";
 }
 /** projectWaits 와 같은 규칙의 SQL 조건. a: 프로젝트 표 별칭(점 포함) */
 export function projectWaitsSql(a = "") {
@@ -569,6 +583,21 @@ export function paymentStageSql(a = "A."): Record<PaymentStage, string> {
   };
 }
 
+/**
+ * 누른 결재를 지금 할 수 없는 까닭: 페이먼트의 지금 상태를 말로. 화면을 연 사이 거둬들이거나 반려되거나 앞 단계가 풀린 때의 안내는
+ * 모두 이것을 쓴다(프로젝트는 projectStateReason).
+ */
+export function paymentStateReason(p: PayStepFlags & Pick<PaymentFlags, "last_action">): string {
+  const stage = paymentStage(p);
+  if (stage === "done") return "이미 대표 승인까지 끝난 페이먼트입니다.";
+  if (stage === "rejected") return "이미 반려된 페이먼트입니다. 등록자가 다시 승인요청하면 결재할 수 있습니다.";
+  if (stage === "notRequested")
+    return p.last_action === "requestCancel" ? "등록자가 승인요청을 취소한 페이먼트입니다. 다시 승인요청하면 결재할 수 있습니다." : "아직 승인요청 전인 페이먼트입니다.";
+  const w = paymentWaits(p);
+  const who = (["leader", "admin", "ceo"] as const).filter((s) => w[s]).map((s) => PAY_STEP_NAME[s]);
+  return `지금은 ${who.join("·")} 승인을 기다리는 페이먼트입니다.`;
+}
+
 /** 결재 칸(팀장·관리팀·대표) 하나의 표시 상태 */
 export type PayStep = "leader" | "admin" | "ceo";
 /** notTurn: 반려된 건에서 반려하지 않은 단계의 칸 */
@@ -626,6 +655,20 @@ export function paymentDueEditable(m: Member, p: PayStepFlags) {
  */
 export const payoutPassed = (p: Pick<PaymentFlags, "REQ_CEO" | "due_date">, today = kstTodayIso()): boolean =>
   yes(p.REQ_CEO) && !!p.due_date && p.due_date <= today;
+/** 지급예정일 칸에 미리 넣을 날짜: 저장해 둔 것, 없으면 지급희망일. 지난 지급희망일은 넣지 않는다(그대로 승인하면 지급한 것으로 본다: payoutPassed) */
+export function duePrefill(p: { due_date: string | null; pay_date: string | null }, today = kstTodayIso()): string {
+  if (p.due_date) return p.due_date;
+  const wish = toIso(p.pay_date);
+  return wish >= today ? wish : "";
+}
+/** 이 승인으로 결재가 모두 끝나는가: 대표 승인, 또는 대표가 직접 올린 건의 관리팀 승인(ownPaymentRule.ceoAfterAdmin) */
+export const finishesPayment = (a: PaymentAction, p: Pick<PaymentFlags, "REQ_MANAGER" | "last_action">): boolean =>
+  a === "ceoApprove" || (a === "adminApprove" && p.last_action === CEO_OWN_REQUEST && yes(p.REQ_MANAGER));
+/** 결재를 끝내는 승인을 물을 때 덧붙이는 말: 지급예정일이 이미 되었으면 승인하는 순간 지급한 것으로 본다(payoutPassed). 막지는 않는다 */
+export const paidOnApproveText = (due: string | null, today = kstTodayIso()): string =>
+  payoutPassed({ REQ_CEO: "Y", due_date: due }, today)
+    ? `\n지급예정일(${showDate(due)})이 이미 되어, 승인하면 지급한 것으로 보고 대표가 반려할 수 없습니다. 아직 지급하지 않았다면 관리팀이 지급예정일을 뒤로 고칠 수 있습니다.`
+    : "";
 /** 반려를 막은 까닭(결재 칸 안내와 서버 막음이 함께 쓴다) */
 export const payoutPassedText = (due: string | null) =>
   `지급예정일(${showDate(due)})이 되어 지급한 것으로 보므로 반려할 수 없습니다. 아직 지급하지 않았다면 관리팀이 지급예정일을 뒤로 고친 뒤 반려합니다.`;

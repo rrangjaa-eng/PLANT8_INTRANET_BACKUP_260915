@@ -6,7 +6,7 @@ import { yes } from "@/lib/flags";
 import { invoiceTotalOf } from "@/lib/invoices";
 import { projectDateLines, showDate } from "@/lib/dates";
 import { deptLabel, teamName, type Member } from "@/lib/roles";
-import { noLeaderText, paymentDueEditable, PROJECT_REJECT_LABEL, type PaymentAction, type ProjectRejectAction } from "@/lib/rules";
+import { noLeaderText, paymentDueEditable, PROJECT_REJECT_LABEL, type PaymentAction, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
 import { PayDueCell, PayLeadCells, PayMoneyCell, PayWishCell, PayWriterCell, RejectedChip } from "@/components/PayCells";
 import type { getSettings } from "@/lib/settings";
 import { payGap } from "@/lib/payAmount";
@@ -40,7 +40,13 @@ type Ctx = { me: Member; st: Awaited<ReturnType<typeof getSettings>>; box: Inbox
 type Sorted = Ctx & { sc: SortCtx };
 
 /** 단계 이름: 서로 다른 단계의 건이 함께 올라와 있을 때만 단추 위에 적는다 (보통은 한 단계뿐이라 칸 머리 「결재」로 충분하다) */
-const stepName = (show: readonly PaymentAction[]) => (show.includes("leaderApprove") ? "팀장" : show.includes("adminApprove") ? "관리팀" : "대표");
+const stepName = (show: readonly (PaymentAction | ProjectAction)[]) => (show.some((a) => a.startsWith("leader")) ? "팀장" : show.some((a) => a.startsWith("admin")) ? "관리팀" : "대표");
+
+/** 100건이 넘어 다 못 보일 때: 나머지를 찾을 목록 주소. 해와 상관없이, 기다리는 단계가 하나면 그 단계로 거른다 */
+const STEP_FILTER: Record<ReturnType<typeof stepName>, string> = { 팀장: "K", 관리팀: "A", 대표: "Y" };
+const restHref = (base: string, steps: ReadonlySet<ReturnType<typeof stepName>>) => base + qs({ gyear: "all", confirm: steps.size === 1 ? STEP_FILTER[[...steps][0]] : undefined });
+/** 「오래 기다린 것부터」는 머리글 정렬을 고르지 않았을 때만 맞는 말이다 */
+const moreText = (sorted: boolean) => `${sorted ? "" : "오래 기다린 것부터 "}한 번에 ${MAX}건까지만 보입니다. 나머지는 `;
 
 /** 페이먼트 한 줄: 칸과 부품은 페이먼트 목록과 같다 */
 function PayRow({ me, st, box, sc, item: { p, show }, mixed }: Sorted & { item: PayItem; mixed: boolean }) {
@@ -53,11 +59,12 @@ function PayRow({ me, st, box, sc, item: { p, show }, mixed }: Sorted & { item: 
       <PayWishCell p={p} why={box.why.get(p.num)} />
       <PayDueCell p={p} editable={paymentDueEditable(me, p)} approveForm={show.includes("adminApprove")} back={backOf(sc)} />
       <PayWriterCell p={p} team />
-      <td className="c step m-step m-first">
+      <td className="c step m-step m-first" data-l="결재">
         {mixed ? <span className="sub">{stepName(show)}</span> : null}
         {/* 관리팀은 팀장보다 먼저 승인할 수도 있어 팀장이 이미 본 건인지 적는다 (위쪽에 모인 것이 「팀장 승인 완료」) */}
         {show.includes("adminApprove") ? <span className="sub">{yes(p.REQ_MANAGER) ? "팀장 승인 완료" : "팀장 승인 전"}</span> : null}
         <PaymentButtons me={me} p={p} back={backOf(sc)} reasons={st.rejectReasons} compact only={[...show]} approveFormId={`adm-${p.num}`} />
+        <span className="printonly">{mixed ? "대기" : `${stepName(show)} 대기`}</span>
       </td>
     </tr>
   );
@@ -66,7 +73,9 @@ function PayRow({ me, st, box, sc, item: { p, show }, mixed }: Sorted & { item: 
 export function PaySection(c: Sorted) {
   const { pays, payCount, payMore, paySum } = c.box;
   if (!pays.length) return null;
-  const mixed = new Set(pays.map((x) => stepName(x.show))).size > 1;
+  const steps = new Set(pays.map((x) => stepName(x.show)));
+  const mixed = steps.size > 1;
+  const sorted = !!c.sc.sort && !c.sc.sort.key.startsWith(PRO_KEY);
   return (
     <section aria-labelledby="inbox-pay">
       <h2 id="inbox-pay">페이먼트 <span className="count">{payCount}건 · 합계 {won(paySum)}원</span></h2>
@@ -78,7 +87,7 @@ export function PaySection(c: Sorted) {
           <tbody>{pays.map((item) => <PayRow key={item.p.num} {...c} item={item} mixed={mixed} />)}</tbody>
         </table>
       </div>
-      {payMore && <p className="muted">오래 기다린 것부터 한 번에 {MAX}건까지만 보입니다. 나머지는 <Link href="/payments">페이먼트 목록</Link>의 「결재 구분」으로 찾아 주세요.</p>}
+      {payMore && <p className="muted">{moreText(sorted)}<Link href={restHref("/payments", steps)}>페이먼트 목록</Link>의 「결재 구분」으로 찾아 주세요.</p>}
     </section>
   );
 }
@@ -89,13 +98,14 @@ const ProTh = ({ k, ...p }: Parameters<typeof SortTh>[0]) => <SortTh k={PRO_KEY 
 export function ProSection({ st, box, sc }: Sorted) {
   const { pros, proCount, proMore } = box;
   if (!pros.length) return null;
+  const steps = new Set(pros.map((x) => stepName(x.acts)));
   return (
     <section aria-labelledby="inbox-pro">
       <h2 id="inbox-pro">프로젝트 <span className="count">{proCount}건</span></h2>
       <div className="tbl-wrap m-cards">
         <table>
           <thead>
-            <tr><ProTh k="code" ctx={sc}>번호</ProTh><ProTh k="client" ctx={sc}>클라이언트<span className="sub">담당자</span></ProTh><ProTh k="date" ctx={sc}>행사일</ProTh><ProTh k="name" ctx={sc}>행사명</ProTh><ProTh k="req" ctx={sc}>승인요청</ProTh><ProTh k="team" ctx={sc}>국 · 팀</ProTh><ProTh k="writer" ctx={sc}>등록자</ProTh><ProTh k="invoice" ctx={sc} className="n">계산서</ProTh><ProTh k="expect" ctx={sc} className="n">견적금액</ProTh><ProTh k="execute" ctx={sc} className="n">실행금액</ProTh><ProTh k="rate" ctx={sc} className="n">수익률</ProTh><th className="c">완료보고서</th><th className="c">승인</th></tr>
+            <tr><ProTh k="code" ctx={sc}>번호</ProTh><ProTh k="client" ctx={sc}>클라이언트<span className="sub">담당자</span></ProTh><ProTh k="date" ctx={sc}>행사일</ProTh><ProTh k="name" ctx={sc}>행사명</ProTh><ProTh k="req" ctx={sc}>승인요청</ProTh><ProTh k="team" ctx={sc}>국 · 팀</ProTh><ProTh k="writer" ctx={sc}>등록자</ProTh><ProTh k="invoice" ctx={sc} className="n">계산서</ProTh><ProTh k="expect" ctx={sc} className="n">견적금액</ProTh><ProTh k="execute" ctx={sc} className="n">실행금액</ProTh><ProTh k="rate" ctx={sc} className="n">수익률</ProTh><th className="c print-drop">완료보고서</th><th className="c">승인</th></tr>
           </thead>
           <tbody>
             {pros.map(({ p, acts, seen }: ProItem) => {
@@ -109,15 +119,15 @@ export function ProSection({ st, box, sc }: Sorted) {
                   <td className="nowrap" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                   <td className="nowrap" data-l="등록자">{writerOf(box, p)}</td>
                   <ProjectFigureCells f={{ invoice: invoiceTotalOf(p), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
-                  <td className="c m-step m-first"><PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink></td>
-                  <td className="c step m-step"><div className="row-actions tight">{acts.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen} back={backOf(sc)} reasons={st.rejectReasons} />)}</div></td>
+                  <td className="c m-step m-first print-drop"><PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink></td>
+                  <td className="c step m-step"><div className="row-actions tight">{acts.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen} back={backOf(sc)} reasons={st.rejectReasons} />)}</div><span className="printonly">{stepName(acts)} 대기</span></td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      {proMore && <p className="muted">오래 기다린 것부터 한 번에 {MAX}건까지만 보입니다. 나머지는 <Link href="/projects">프로젝트 목록</Link>의 「승인 구분」으로 찾아 주세요.</p>}
+      {proMore && <p className="muted">{moreText(!!sc.sort?.key.startsWith(PRO_KEY))}<Link href={restHref("/projects", steps)}>프로젝트 목록</Link>의 「승인 구분」으로 찾아 주세요.</p>}
     </section>
   );
 }
@@ -250,7 +260,7 @@ export function InFlightSection({ me, st, box }: Ctx) {
                 <PayLeadCells p={p} waiting />
                 <PayMoneyCell p={p} />
                 <PayDueCell p={p} editable={false} approveForm={false} back={BACK} moved={box.dueMoved.get(p.num)} />
-                <td className="c step m-step">
+                <td className="c step m-step m-first" data-l="지금 차례">
                   <span>{turnText(p, box.writerName)}</span>
                   <PaymentButtons me={me} p={p} back={BACK} reasons={st.rejectReasons} compact only={["requestCancel"]} />
                 </td>

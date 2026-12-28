@@ -7,19 +7,19 @@ import { comingFrom, firstTime, run } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { approverSubteam, isAdminTeam, isCeo, isMgmt, sameId, type Member } from "@/lib/roles";
 import {
-  noLeaderText, isRejectAction, paymentActions, payoutPassed, payoutPassedText, paymentDueEditable, paymentEditable, payStatusKind, requestTransition,
+  noLeaderText, isRejectAction, paymentActions, paymentStage, paymentStateReason, payoutPassed, payoutPassedText, paymentDueEditable, paymentEditable, payStatusKind, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, deletePayment, dropFrozenCalc, execSum, getPayment, getPayments, LINES_CHANGED, LinesChanged, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
+  applyPaymentAction, deletePayment, dropFrozenCalc, execSum, getPayment, LINES_CHANGED, LinesChanged, paymentForLine, paymentVisible, saveDueChecked, saveDuesChecked, savePayment, savePaymentAmount, visiblePaymentNums, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
-import { auditDue } from "@/lib/repo/paymentSigns";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
 import { taxSaveBlock } from "@/lib/settingsRules";
 import { QUO_NUM_LEN } from "@/lib/schema";
-import { audit, auditView } from "@/lib/audit";
+import { auditView } from "@/lib/audit";
+import { josa } from "@/lib/josa";
 import { resolveReason } from "@/lib/reasons";
 import { dateReasonOf, saveDateReason } from "@/lib/repo/paymentNotes";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
@@ -156,13 +156,6 @@ export async function savePaymentAction(fd: FormData) {
       if (e instanceof LinesChanged) await reopen(e.message);
       throw e;
     });
-    const saved = await getPayment(id);
-    await audit(me, {
-      kind: "payment", action: existing ? "수정" : "추가", num: id, pro: proNum,
-      title: `P.NO ${id} · ${saved?.com_name ?? ""} · ${p.project_name ?? ""}`,
-      ...(existing ? { before: existing, after: saved } : { after: saved }),
-      note: dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : undefined,
-    });
     const waiting = !!existing && yes(existing.PAY_STATUS);
     redirect(withMsg(`/payments/request?num=${id}`, wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 페이먼트라 결재자는 고친 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다."));
   }, "/payments");
@@ -189,6 +182,26 @@ const already = (p: Payment, a: PaymentAction) =>
 /** 처리 안내 끝에 붙이는 이름: 여러 건을 잇달아 처리할 때 방금 것이 무엇인지 알게 */
 const nameOf = (p: Payment) => ` (P.NO ${p.num} · ${p.com_name ?? ""} · ${won(p.pay_money ?? "")}원)`;
 
+/** 누른 결재를 지금 할 수 없는 까닭. 상태를 말하는 글은 rules.paymentStateReason 하나이고, 상태로는 알 수 없는 두 가지만 여기서 더한다 */
+function refusal(me: Member, p: Payment, a: PaymentAction): string {
+  if (a === "ceoReset" && isCeo(me) && payoutPassed(p)) return payoutPassedText(p.due_date);
+  if (a === "requestCancel" && paymentStage(p) === "open")
+    return sameId(p.pay_wirteid, me.neo_id)
+      ? "다른 사람이 이미 승인해 요청을 취소할 수 없습니다. 고칠 것이 있으면 결재자에게 반려를 부탁해 주세요."
+      : "본인이 올린 페이먼트만 요청을 취소할 수 있습니다.";
+  return `${paymentStateReason(p)} 화면을 새로 불러왔습니다.`;
+}
+
+/**
+ * 처리한 뒤 돌아갈 화면. 요청서 화면이면 지금도 볼 수 있는지 다시 본다: 등록자가 팀을 옮긴 건은 결재가 끝나는 순간 팀장이 볼 수 없게 되어,
+ * 승인은 됐는데 오류 화면이 떴다. 볼 수 없으면 결재 대기로 간다.
+ */
+async function landing(me: Member, back: string, num: number): Promise<string> {
+  if (!back.startsWith("/payments/request")) return back;
+  const p = await getPayment(num);
+  return p && (await visiblePaymentNums(me, [p])).size ? back : "/inbox";
+}
+
 export async function decidePayment(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
@@ -210,28 +223,18 @@ export async function decidePayment(fd: FormData) {
     const dueRaw = withDue ? str(fd, "due_date", 20) : "";
     const due = parseYmd(dueRaw);
     if (dueRaw && !due) throw new FormError("지급예정일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
-    const stale = "이미 처리된 결재입니다. 화면을 새로 불러왔습니다.";
-    if (!paymentActions(me, p).includes(action)) {
-      if (already(p, action)) redirect(withMsg(back, stale));
-      if (action === "ceoReset" && isCeo(me) && payoutPassed(p)) throw new FormError(payoutPassedText(p.due_date));
-      if (action === "requestCancel") throw new FormError("요청을 취소할 수 없습니다. 이미 다른 사람이 승인했거나 본인이 올린 페이먼트가 아닙니다. 고칠 것이 있으면 결재자에게 반려를 부탁해 주세요.");
-      throw new FormError("지금은 이 결재를 할 수 없습니다. 앞 단계 결재가 끝났는지 확인해 주세요.");
-    }
+    // 이미 그렇게 처리돼 있으면(두 번 누름 등) 안내로, 아니면 오류로 까닭을 알린다
+    const refuse = async (now: Payment) => redirect(withMsg(await landing(me, back, now.num), refusal(me, now, action), already(now, action) ? undefined : "error"));
+    if (!paymentActions(me, p).includes(action)) await refuse(p);
     const after = withDue ? (due ? isoOf(due) : "") : undefined;
     // 결재자가 본 내용의 지문. 비어 있으면 승인을 받지 않는다(applyPaymentAction 이 잠근 뒤 지금 내용과 견준다)
-    const done = await applyPaymentAction(p.num, action, me, reason, str(fd, "_seen", 40), after);
-    // 화면을 연 사이 지급예정일이 들어갔을 수도 있다
-    if (!done && action === "ceoReset" && isCeo(me)) {
+    const done = await applyPaymentAction(p.num, action, me, reason, str(fd, "_seen", 40), after, str(fd, "_due_seen", 20));
+    if (!done) {
       const now = await getPayment(p.num);
-      if (now && payoutPassed(now)) throw new FormError(payoutPassedText(now.due_date));
+      if (now) await refuse(now);
+      redirect(withMsg(back.startsWith("/payments/request") ? "/payments" : back, "페이먼트가 이미 삭제되었습니다.", "error"));
     }
-    if (!done) redirect(withMsg(back, stale));
-    let dueMsg = "";
-    if (withDue) {
-      const before = done.dueBefore ?? "";
-      if (before !== after) await auditDue(me, done, before, after ?? "");
-      if (due) dueMsg = ` 지급예정일 ${dotOf(due)}.`;
-    }
+    const dueMsg = due ? ` 지급예정일 ${dotOf(due)}.` : "";
     let mail = "";
     if (needsReason) {
       try {
@@ -241,7 +244,7 @@ export async function decidePayment(fd: FormData) {
         mail = MAIL.failed;
       }
     }
-    redirect(withMsg(back, DONE[action] + (done.ceoPassed ? " 대표가 올린 페이먼트라 결재가 모두 끝났습니다." : "") + dueMsg + mail + nameOf(done)));
+    redirect(withMsg(await landing(me, back, done.num), DONE[action] + (done.ceoPassed ? " 대표가 올린 페이먼트라 결재가 모두 끝났습니다." : "") + dueMsg + mail + nameOf(done)));
   }, "/payments");
 }
 
@@ -255,9 +258,8 @@ export async function removePayment(fd: FormData) {
     if (!(await paymentVisible(me, p))) throw new FormError("볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
     await projectFor(me, p.pro_num);
     if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 등록자는 어느 단계든 승인이 나기 전까지, 관리팀·대표는 대표 승인 전까지 지울 수 있습니다.");
-    const done = await deletePayment(p.num, me);
+    const done = await deletePayment(p.num, me, str(fd, "_seen", 40));
     if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 지울 수 없습니다.", "error"));
-    await audit(me, { kind: "payment", action: "삭제", num: done.num, pro: done.pro_num, title: `P.NO ${done.num} · ${done.com_name ?? ""}`, before: done });
     redirect(withMsg(after(p.pro_num), "페이먼트를 삭제했습니다. 항목은 다시 '페이먼트등록' 상태가 됐습니다."));
   }, "/payments");
 }
@@ -279,17 +281,16 @@ export async function savePayDue(fd: FormData) {
     const no = "지급예정일은 승인요청이 올라온 뒤부터 저장할 수 있습니다. 화면을 새로 불러왔습니다.";
     if (!paymentDueEditable(me, p)) throw new FormError(no);
     const after = due ? isoOf(due) : "";
-    const saved = await saveDueChecked(p.num, after, me);
+    const saved = await saveDueChecked(p.num, after, me, str(fd, "_due_seen", 20));
     if (!saved) throw new FormError(no);
     if (saved.before === after) redirect(withMsg(back, after ? `지급예정일이 그대로입니다: ${showDate(after)} (P.NO ${p.num})` : "지급예정일이 그대로입니다."));
-    await auditDue(me, p, saved.before, after);
     redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`));
   }, "/payments");
 }
 
 /**
  * 고른 페이먼트 여러 건의 지급예정일을 같은 날로 저장 (관리팀만, 페이먼트 목록). 한 건 저장과 같은 규칙·기록이다.
- * 그사이 저장할 수 없게 된 건(반려·삭제)은 건너뛰고 몇 건인지 알린다. 비운 날짜로는 저장하지 않는다(여러 건을 한꺼번에 지우는 실수를 막는다).
+ * 그사이 저장할 수 없게 된 건(반려·삭제, 다른 사람이 날짜를 바꿈)은 건너뛰고 번호를 알린다. 비운 날짜로는 저장하지 않는다(여러 건을 한꺼번에 지우는 실수를 막는다).
  */
 export async function savePayDues(fd: FormData) {
   return run(fd, async () => {
@@ -301,18 +302,16 @@ export async function savePayDues(fd: FormData) {
     const due = parseYmd(str(fd, "due_date", 20));
     if (!due) throw new FormError("넣을 지급예정일을 골라 주세요.");
     const after = isoOf(due);
-    let saved = 0, same = 0;
-    const missed: number[] = [];
-    for (const p of await getPayments(nums)) {
-      const r = await saveDueChecked(p.num, after, me);
-      if (!r) missed.push(p.num);
-      else if (r.before === after) same++;
-      else {
-        saved++;
-        await auditDue(me, p, r.before, after);
-      }
-    }
-    redirect(withMsg(back, `지급예정일을 ${showDate(after)}로 ${saved}건 저장했습니다.` + (same ? ` ${same}건은 이미 그 날짜입니다.` : "") + (missed.length ? ` 저장하지 못한 페이먼트(승인요청 전이거나 반려됨): P.NO ${missed.join(", ")}` : "")));
+    const r = await saveDuesChecked(nums.map((n) => ({ num: n, seen: str(fd, `_due_seen_${n}`, 20) })), after, me);
+    const day = showDate(after);
+    const skipped = [
+      r.moved.length ? `그사이 다른 사람이 날짜를 바꿈: ${r.moved.map((x) => `P.NO ${x.num}(지금 ${x.now ? showDate(x.now) : "비어 있음"})`).join(", ")}` : "",
+      r.closed.length ? `승인요청 전이거나 반려됨: P.NO ${r.closed.join(", ")}` : "",
+      r.gone.length ? `삭제됨: P.NO ${r.gone.join(", ")}` : "",
+    ].filter(Boolean);
+    const msg = (r.saved.length ? `지급예정일을 ${day}${josa(day, "으로")} ${r.saved.length}건 저장했습니다.` : "저장한 지급예정일이 없습니다.")
+      + (r.same.length ? ` ${r.same.length}건은 이미 그 날짜입니다.` : "") + (skipped.length ? ` 저장하지 못한 페이먼트 — ${skipped.join(" / ")}` : "");
+    redirect(withMsg(back, msg, r.saved.length ? undefined : "error"));
   }, "/payments");
 }
 

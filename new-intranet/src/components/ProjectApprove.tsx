@@ -1,6 +1,7 @@
 import { projectApprove } from "@/app/(app)/projects/actions";
 import { josa } from "@/lib/josa";
 import { isProjectReject, PROJECT_REJECT_LABEL, type ProjectAction } from "@/lib/rules";
+import { projectReasonName } from "@/lib/repo/projects";
 import { ActionForm } from "./ActionForm";
 import { projectTone } from "./btnTone";
 import { ConfirmButton } from "./Confirm";
@@ -34,7 +35,7 @@ export function ProjectApprove({ p, a, seen, back, reasons, proxy }: {
         <ActionForm action={projectApprove}>
           {fields}
           <p className="reject-what">{name}</p>
-          <ReasonPick name="reason_pick" textName="reason" options={reasons} required label={a === "ceoCancel" ? "취소 사유" : "반려 사유"} textLabel="사유 직접 입력" maxLength={1000} />
+          <ReasonPick name="reason_pick" textName="reason" options={reasons} required label={projectReasonName(a)} textLabel="사유 직접 입력" maxLength={1000} />
           <button className="btn small danger" type="submit">{label} 보내기</button>
         </ActionForm>
       </RejectBox>

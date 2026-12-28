@@ -1,6 +1,7 @@
 import { one, pool, rows, type Db } from "../db";
 import { addDaysIso, kstTodayIso, showDate } from "../dates";
-import { audit, isAccountKey } from "../audit";
+import { isAccountKey } from "../audit";
+import { parseDetail } from "../auditLabels";
 import { sqlMoney, toInt } from "../money";
 import { sameName, teamName, type Member } from "../roles";
 import { teamNameSql } from "../roleSql";
@@ -19,13 +20,9 @@ export const ACCOUNT_NOTE_DAYS = 30;
 /* ───── 변경 기록에서 읽는 것 ───── */
 
 type Logged = { target_num: number; actor_name: string | null; actor_id: string; created_at: string; action: string; detail: string | null };
-const changesOf = (detail: string | null): Record<string, [string, string]> => {
-  try {
-    return (JSON.parse(detail ?? "{}") as { changes?: Record<string, [string, string]> }).changes ?? {};
-  } catch {
-    return {}; // 잘린 옛 기록: 읽을 수 없으면 보이지 않는다
-  }
-};
+// 잘린 옛 기록은 빈 것으로 읽는다(parseDetail): 읽을 수 없으면 보이지 않는다
+const changesOf = (detail: string | null): Record<string, [string, string]> => parseDetail(detail).changes ?? {};
+const noteOf = (detail: string | null) => parseDetail(detail).note;
 const recentEdits = (kind: "payment" | "partner", nums: number[], days: number, today: string, db: Db, added = false) =>
   rows<Logged>(
     `SELECT target_num, actor_name, actor_id, created_at, action, detail FROM app_audit_log
@@ -34,26 +31,29 @@ const recentEdits = (kind: "payment" | "partner", nums: number[], days: number, 
     db,
   );
 
-/** 지급예정일을 바꾼 기록. 저장(savePayDue)·관리팀 승인·여러 건 저장이 모두 이 모양으로 적고, 아래 dueChanges 가 이것을 읽는다 */
-export const auditDue = (me: Member, p: Pick<Payment, "num" | "pro_num" | "com_name">, before: string, after: string, db: Db = pool()) =>
-  audit(me, { kind: "payment", action: "수정", num: p.num, pro: p.pro_num, title: `P.NO ${p.num} · ${p.com_name ?? ""}`, before: { pay_due: showDate(before) }, after: { pay_due: showDate(after) } }, db);
+/** 지급예정일을 바꾼 기록을 적는 곳은 paymentAudit 하나 */
+export { auditDue } from "./paymentAudit";
 
+/** before: 보이는 기간의 처음 날짜 */
 export type DueChange = { before: string; after: string; at: string };
 /**
- * 최근에(DUE_NOTE_DAYS) 바뀐 지급예정일: 페이먼트 번호 → 전·후. 처음 적은 것(전이 빈 값)은 바뀐 것이 아니다.
- * 지금 날짜와 맞지 않는 기록(그 뒤 반려돼 지워짐)은 뺀다.
+ * 최근(DUE_NOTE_DAYS)에 바뀐 지급예정일: 페이먼트 번호 → 그 기간의 처음 날짜·지금 날짜. 여러 번 바뀌었어도 처음과 지금만 견준다:
+ * 되돌아왔으면 바뀐 것이 아니고, 지웠다 다시 적은 것(반려 뒤 다시 올라온 건 포함)은 한 번 바뀐 것이다. 처음 적은 것(전이 빈 값)은 바뀐 것이 아니다.
+ * 마지막 기록이 지금 날짜와 맞지 않으면 뺀다. 반려·요청 취소로 지워져 비어 있는 동안도 뺀다.
  */
 export async function dueChanges(pays: { num: number; due_date: string | null }[], today = kstTodayIso(), db: Db = pool()): Promise<Map<number, DueChange>> {
   const out = new Map<number, DueChange>();
   if (!pays.length) return out;
   const now = new Map(pays.map((p) => [Number(p.num), showDate(p.due_date)]));
-  const seen = new Set<number>();
-  for (const l of await recentEdits("payment", pays.map((p) => p.num), DUE_NOTE_DAYS, today, db)) {
+  const cleared = new Set<number>();
+  for (const l of (await recentEdits("payment", pays.map((p) => p.num), DUE_NOTE_DAYS, today, db)).reverse()) {
     const n = Number(l.target_num), c = changesOf(l.detail).pay_due;
-    if (!c || seen.has(n)) continue;
-    seen.add(n); // 가장 새 기록 하나만 본다
-    if (c[0] && c[1] === now.get(n)) out.set(n, { before: c[0], after: c[1], at: l.created_at });
+    if (!c) continue;
+    out.set(n, { before: out.get(n)?.before || c[0] || c[1], after: c[1], at: l.created_at });
+    if (!c[1] && noteOf(l.detail)) cleared.add(n);
+    else cleared.delete(n);
   }
+  for (const [n, x] of out) if (x.after !== now.get(n) || x.before === x.after || cleared.has(n)) out.delete(n);
   return out;
 }
 

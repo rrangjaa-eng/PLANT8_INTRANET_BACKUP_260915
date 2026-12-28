@@ -3,6 +3,7 @@ import { PHONE_QUERY } from "@/lib/breakpoints";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { groupPickProblem } from "@/lib/rules";
+import { AWAITING_CHANGED } from "./Awaiting";
 
 /**
  * 예전 인트라넷처럼 완료보고서·지급요청서를 작은 새 창(팝업)으로 연다.
@@ -21,11 +22,13 @@ function openPop(url: string, kind: PopKind) {
   return window.open(url, `p8pop_${kind}`, `${SIZE[kind]},scrollbars=yes,resizable=yes`);
 }
 
-function watch(w: Window, done: () => void) {
+/** 팝업이 닫히면 원래 화면과 메뉴의 결재 대기 건수를 함께 새로 읽는다 */
+function refreshWhenClosed(w: Window, router: { refresh: () => void }) {
   const t = window.setInterval(() => {
     if (w.closed) {
       window.clearInterval(t);
-      done();
+      router.refresh();
+      window.dispatchEvent(new Event(AWAITING_CHANGED));
     }
   }, 500);
 }
@@ -46,7 +49,7 @@ export function PopLink({ href, kind, className, title, children }: { href: stri
         if (!w) return; // 팝업이 막히면 같은 창에서 연다
         e.preventDefault();
         w.focus();
-        watch(w, () => router.refresh());
+        refreshWhenClosed(w, router);
       }}
     >
       {children}
@@ -87,7 +90,7 @@ export function PopForm({ formId, kind }: { formId: string; kind: PopKind }) {
       const w = openPop("about:blank", kind);
       if (!w) return; // 팝업이 막히면 같은 창에서 연다
       form.target = `p8pop_${kind}`;
-      watch(w, () => router.refresh());
+      refreshWhenClosed(w, router);
     };
     form.addEventListener("submit", onSubmit);
     return () => form.removeEventListener("submit", onSubmit);

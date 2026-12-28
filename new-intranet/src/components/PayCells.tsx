@@ -1,9 +1,9 @@
 import { DateInput } from "@/components/DateInput";
 import Link from "next/link";
 import { signedAmount, won } from "@/lib/money";
-import { DATE_RANGE, projectDateLines, showDate, showDates, toIso } from "@/lib/dates";
+import { DATE_RANGE, projectDateLines, showDate, showDates } from "@/lib/dates";
 import type { AccountMatch } from "@/lib/bankAccount";
-import { rejectLabel, rejectedStepOf } from "@/lib/rules";
+import { duePrefill, rejectLabel, rejectedStepOf } from "@/lib/rules";
 import { shownName } from "@/lib/projectCode";
 import { requestedAt, type PaymentRow } from "@/lib/repo/payments";
 import type { DueChange } from "@/lib/repo/paymentSigns";
@@ -71,26 +71,28 @@ export function PayDueCell({ p, editable, approveForm, back, moved, pickForm }: 
   const note = moved ? <DueMoved c={moved} /> : null;
   if (!editable) return <td className="due" data-l="지급예정일">{orDash(showDate(p.due_date))}{note}</td>;
   const form = approveForm ? `adm-${p.num}` : `due-${p.num}`;
+  const prefill = duePrefill(p), pick = `pick-${p.num}`;
   return (
     <td className="due" data-l="지급예정일">
       <span className="due-edit">
-        {pickForm ? <input type="checkbox" name="pick" value={p.num} form={pickForm} aria-label={`P.NO ${p.num} 고르기`} title="여러 건을 골라 지급예정일을 한 번에 저장" /> : null}
+        {pickForm ? <input type="checkbox" id={pick} name="pick" value={p.num} form={pickForm} aria-label={`P.NO ${p.num} 고르기`} title="여러 건을 골라 지급예정일을 한 번에 저장" /> : null}
         {!approveForm && (
           <ActionForm id={form} action={savePayDue}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="back" value={back} />
           </ActionForm>
         )}
-        <DateInput name="due_date" form={form} defaultValue={p.due_date ?? toIso(p.pay_date)} {...DATE_RANGE} aria-label={`P.NO ${p.num} 지급예정일`} />
+        <DateInput name="due_date" form={form} defaultValue={prefill} {...DATE_RANGE}
+          seen={{ name: "_due_seen", value: p.due_date ?? "" }} bulk={pickForm ? { pick, name: `_due_seen_${p.num}`, form: pickForm } : undefined} aria-label={`P.NO ${p.num} 지급예정일`} />
         <button className="btn mini" type="submit" form={form} formAction={savePayDue} aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
-        {!p.due_date && !!toIso(p.pay_date) && <span className="sub due-unsaved">저장 전</span>}
+        {!p.due_date && !!prefill && <span className="sub due-unsaved">저장 전</span>}
       </span>
       {note}
     </td>
   );
 }
 
-/** 「10일에서 20일로 바뀜」: 담당자가 업체에 옛 날짜로 답하지 않게 며칠 동안 보인다 (여러 명이 쓸 때 보고서 25번) */
+/** 지금 날짜 옆의 「2026.12.10에서 바뀜」(며칠 사이의 처음 날짜): 담당자가 업체에 옛 날짜로 답하지 않게 며칠 동안 보인다 (여러 명이 쓸 때 보고서 25번) */
 export function DueMoved({ c }: { c: DueChange }) {
   return <span className="sub due-moved" title={`${showDate(c.at)}에 바뀜`}>{c.before}에서 바뀜</span>;
 }

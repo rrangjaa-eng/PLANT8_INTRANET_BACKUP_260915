@@ -10,7 +10,7 @@ import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso, kstTodayDot } from "@/lib/dates";
 import { isAdminTeam, isCeo, isMgmt, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, groupPickProblem, isOpenLine, isRejectAction, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, payoutPassed, payoutPassedText, projectLocked, toInt } from "@/lib/rules";
+import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, duePrefill, groupPickProblem, isOpenLine, isRejectAction, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, payoutPassed, payoutPassedText, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, payNotes, requestAmounts } from "@/lib/payAmount";
@@ -22,7 +22,7 @@ import { accountEdited, dueChanges, sameMoneyOf } from "@/lib/repo/paymentSigns"
 import { changedSinceReject } from "@/lib/repo/paymentReject";
 import { CopyButton } from "@/components/CopyButton";
 import { DueMoved } from "@/components/PayCells";
-import { execSum, frozenCalcs, frozenPayOf, nextAwaiting, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
+import { execSum, frozenCalcs, frozenPayOf, nextAwaiting, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers, madeBy } from "@/lib/repo/payments";
 import { approvalLog } from "@/lib/repo/projects";
 import { getMemberById } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
@@ -76,8 +76,8 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       const made = await paymentForLine(proNum, l.num);
       if (made) {
         if (lines.length === 1 && (await paymentVisible(me, made))) redirect(withMsg(`/payments/request?num=${made.num}`, "이 항목은 이미 페이먼트가 있어 그 페이먼트를 열었습니다."));
-        if (lines.length === 1) redirect(withMsg(linesPage, `이 항목은 이미 ${(await getMemberById((made.pay_wirteid ?? "").trim()))?.neo_name ?? "다른 사람"} 님이 올린 페이먼트(P.NO ${made.num})가 있습니다.`, "error"));
-        redirect(withMsg(linesPage, `고른 항목 가운데 이미 페이먼트(P.NO ${made.num})가 있는 항목이 있습니다. 그 항목을 빼고 다시 골라 주세요.`, "error"));
+        const by = await madeBy(made);
+        redirect(withMsg(linesPage, lines.length === 1 ? `이 항목은 이미 페이먼트가 있습니다(${by}).` : `고른 항목 가운데 이미 페이먼트가 있는 항목이 있습니다(${by}). 그 항목을 빼고 다시 골라 주세요.`, "error"));
       }
       if (!isOpenLine(l)) redirect(withMsg(linesPage, `고른 항목 가운데 페이먼트로 올릴 수 없는 항목(${lineStatusOf(l)})이 있습니다.`, "error"));
     }
@@ -324,12 +324,12 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
             </tr></tbody>
           </table>
           <div className="row-actions noprint">
-            <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueDefault={adminTeam ? due || toIso(existing.pay_date) : undefined} dueSaved={!!due} />
+            <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueDefault={adminTeam ? duePrefill(existing) : undefined} dueSaved={!!due} />
             {paymentDueEditable(me, existing) && !paymentActions(me, existing).includes("adminApprove") && (
               <ActionForm action={savePayDue} className="due-edit">
                 <input type="hidden" name="num" value={existing.num} />
                 <input type="hidden" name="back" value={back} />
-                <label>지급예정일 <DateInput name="due_date" defaultValue={due} {...DATE_RANGE} /></label>
+                <label>지급예정일 <DateInput name="due_date" defaultValue={due} seen={{ name: "_due_seen", value: due }} {...DATE_RANGE} /></label>
                 <button className="btn small" type="submit">지급예정일 저장</button>
               </ActionForm>
             )}

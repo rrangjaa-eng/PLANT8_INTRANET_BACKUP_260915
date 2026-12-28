@@ -244,6 +244,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                       <ActionForm action={removeProject}>
                         <input type="hidden" name="pro_num" value={p.pro_num} />
                         <input type="hidden" name="back" value={back} />
+                        <input type="hidden" name="_seen" value={seen.get(p.pro_num) ?? ""} />
                         <DelButton message={deleteMessage(p)} what={p.project_name ?? "프로젝트"} />
                       </ActionForm>
                     )}

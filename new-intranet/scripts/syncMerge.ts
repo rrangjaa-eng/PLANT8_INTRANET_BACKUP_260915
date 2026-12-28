@@ -31,6 +31,7 @@ import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql,
 import { yesSql } from "../src/lib/flags";
 import { cardEventOf } from "../src/lib/cardKinds";
 import { teamNameSql } from "../src/lib/roleSql";
+import { diffRows, valuesOf } from "../src/lib/audit";
 import { ENTITY_TABLES, isHiddenCol, isLegacyTable, isLocalOnlyCol, OLD_ENTITIES } from "../src/lib/legacyTables";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
@@ -320,11 +321,18 @@ export type MergeOpts = { originKnown: boolean };
  * 옛 자료를 옮기려고 이 연결의 엄격 검사를 끄는데, 끝나면(실패해도) 부르기 전 값으로 되돌린다.
  * 이 연결은 웹과 같은 연결 묶음에서 빌려 온 것이라, 되돌리지 않으면 뒤에 같은 연결로 하는 저장(업체 계좌 맞추기·기록)이
  * 너무 긴 값을 오류 없이 잘라 넣는다.
+ * 교착(1213)으로 DB가 되돌린 반영은 화면 저장(db.tx)처럼 한 번만 처음부터 다시 한다. 건수는 mergeAwsBody 가 새로 세므로 겹쳐 쌓이지 않는다.
  */
 export async function mergeAws(c: PoolConnection, names: MergeNames, opts: MergeOpts, log: (m: string) => void = () => {}): Promise<MergeResult> {
   const [[{ mode }]] = (await c.query("SELECT @@SESSION.sql_mode mode")) as unknown as [{ mode: string }[]];
   try {
-    return await mergeAwsBody(c, names, opts, log);
+    try {
+      return await mergeAwsBody(c, names, opts, log);
+    } catch (e) {
+      if ((e as { errno?: number }).errno !== 1213) throw e;
+      log("직원 저장과 서로 기다려(교착) 되돌려진 반영을 처음부터 한 번 다시 함");
+      return await mergeAwsBody(c, names, opts, log);
+    }
   } finally {
     await c.query("SET SESSION sql_mode = ?", [mode]);
   }
@@ -429,6 +437,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
           [runAt, kind, p.table, detail],
   );
       // AWS에서 새로 생긴 줄
+      const partners = p.table === "fone_partners" && p.hasBase && liveTables.has("app_audit_log") ? await lockPartners(c, names, p) : null;
       const isNew = p.hasBase ? `NOT EXISTS (SELECT 1 FROM ${B} b WHERE ${on("b", "x")})` : "1";
       // 같은 번호가 live에 이미 있고 내용이 다르면 AWS 것으로 바꾼다
       if (cmp.length) {
@@ -559,6 +568,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
           res.updated += taking;
         }
       }
+      if (partners) await auditPartners(c, live, partners, runAt);
       // 반영 뒤 견주기: AWS 줄이 live에 그대로 있는가
       out.missing += await count(c, `SELECT COUNT(*) n FROM ${N} x WHERE NOT EXISTS (SELECT 1 FROM ${L} l WHERE ${on("l", "x")})`);
       if (cmp.length) out.differing += await count(c, `SELECT COUNT(*) n FROM ${N} x JOIN ${L} l ON ${on("l", "x")} WHERE NOT (${rowSame("l", "x")})`);
@@ -574,9 +584,9 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
     }
     if (opts.originKnown) out.duplicates = (await markDuplicates(c, live, stage, runAt)) + (await markSameLine(c, live, runAt));
     else log("cafe24 인트라넷 자료 기록을 확인하지 못해 이번 회차는 중복 의심 찾기와 지운 cafe24 인트라넷 프로젝트 기억 정리를 건너뜀");
-    out.tidied = await tidyAfterMerge(c, live, log);
     const marked = await noteApprovalChanges(c, live, approvals, runAt);
     if (marked) log(`결재 상태가 예전 인트라넷에서 바뀐 ${marked}건을 결재 기록에 남김`);
+    out.tidied = await tidyAfterMerge(c, live, log); // 방금 남긴 결재 기록까지 보고 정리한다
     await c.commit();
   } catch (e) {
     await c.rollback();
@@ -586,25 +596,60 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   return out;
 }
 
+/** 지난 기준과 이번 덤프가 다른 줄(추가·수정·삭제)마다 select 를 읽는다. 별칭 a = 달라진 줄, l = 새 DB의 같은 번호 줄(없으면 NULL) */
+async function changedRows<T>(c: PoolConnection, { live, base, stage }: MergeNames, p: PlanRow, select: string): Promise<T[]> {
+  const B = t(base, p.table), N = t(stage, p.table);
+  const on = (x: string) => p.pk.map((k) => `a.${q(k)} = ${x}.${q(k)}`).join(" AND ");
+  const equal = cmpOf(p).map((k) => same(`a.${q(k)}`, `b.${q(k)}`)).join(" AND ") || "1";
+  const out: T[] = [];
+  for (const [from, to] of [[N, B], [B, N]])
+    out.push(...(await rowsOf<T>(c, `SELECT DISTINCT ${select} FROM ${from} a LEFT JOIN ${to} b ON ${on("b")} LEFT JOIN ${t(live, p.table)} l ON ${on("l")} WHERE b.${q(p.pk[0])} IS NULL OR NOT (${equal})`)));
+  return out;
+}
+
 /**
- * 이번 회차에 건드릴 프로젝트 번호(작은 번호부터): 프로젝트 번호 칸이 있는 표에서 지난 기준과 이번 덤프가 다른 줄(추가·수정·삭제)의 프로젝트.
+ * 이번 회차에 건드릴 프로젝트 번호(작은 번호부터): 프로젝트 번호 칸이 있는 표에서 달라진 줄(changedRows)의 프로젝트.
+ * 새 인트라넷에서 다른 프로젝트로 옮긴 줄(법인카드 내역 등)도 있으므로 새 DB에서 지금 붙어 있는 프로젝트도 넣는다.
  * 기준이 없는 표는 처음 옮기는 때(화면 저장이 없는 때)라 세지 않는다.
  */
-async function touchedProjects(c: PoolConnection, { base, stage }: MergeNames, plan: PlanRow[]): Promise<number[]> {
+async function touchedProjects(c: PoolConnection, names: MergeNames, plan: PlanRow[]): Promise<number[]> {
   const out = new Set<number>();
   for (const p of plan) {
     const col = p.table === "CARD_USED" ? "event_num" : "pro_num";
     if (!p.hasBase || !p.cols.includes(col)) continue;
-    const B = t(base, p.table), N = t(stage, p.table);
-    const on = p.pk.map((k) => `a.${q(k)} = b.${q(k)}`).join(" AND ");
-    const differs = [...new Set([...cmpOf(p), ...(p.pk.includes(col) ? [] : [col])])].map((k) => same(`a.${q(k)}`, `b.${q(k)}`)).join(" AND ") || "1";
-    for (const [from, to] of [[N, B], [B, N]])
-      for (const r of await rowsOf<{ n: number }>(c, `SELECT DISTINCT a.${q(col)} n FROM ${from} a LEFT JOIN ${to} b ON ${on} WHERE b.${q(p.pk[0])} IS NULL OR NOT (${differs})`))
-        if (Number(r.n) > 0) out.add(Number(r.n));
+    for (const r of await changedRows<{ n: number | null; now: number | null }>(c, names, p, `a.${q(col)} n, l.${q(col)} now`))
+      for (const n of [r.n, r.now]) if (Number(n) > 0) out.add(Number(n));
   }
   return [...out].sort((a, b) => a - b);
 }
 
+/**
+ * 예전 인트라넷에서 업체를 새로 등록하거나 업체명·계좌를 바꾼 것을 변경 기록에 남긴다. 모양은 화면의 업체 저장과 같고(계좌는 끝 4자리만),
+ * 결재 화면의 「계좌가 바뀜」(repo/paymentSigns.accountEdited)이 이 기록을 읽는다. 연락처만 바뀐 것은 남기지 않는다.
+ * lockPartners: 달라진 업체를 잠그고 반영 전 값을 읽는다(그 사이 직원이 고친 것을 예전 인트라넷이 바꾼 것으로 적지 않게).
+ */
+type PartnerRow = { num: number; company: string | null; account_number: string | null };
+type PartnerSnap = { nums: number[]; before: Map<number, PartnerRow> };
+const partnerRows = async (c: PoolConnection, live: string, nums: number[], lock = "") =>
+  new Map((nums.length ? await rowsOf<PartnerRow>(c, `SELECT * FROM ${t(live, "fone_partners")} WHERE num IN (?) ORDER BY num ${lock}`, [nums]) : []).map((x) => [Number(x.num), x]));
+async function lockPartners(c: PoolConnection, names: MergeNames, p: PlanRow): Promise<PartnerSnap> {
+  const nums = [...new Set((await changedRows<{ num: number }>(c, names, p, "a.num")).map((x) => Number(x.num)))];
+  return { nums, before: await partnerRows(c, names.live, nums, "FOR UPDATE") };
+}
+async function auditPartners(c: PoolConnection, live: string, { nums, before }: PartnerSnap, runAt: string) {
+  for (const [num, now] of await partnerRows(c, live, nums)) {
+    const was = before.get(num);
+    const changes = was && diffRows(was, now);
+    if (changes && !changes.company && !changes.account_number) continue;
+    await c.query(
+      `INSERT INTO ${t(live, "app_audit_log")} (created_at, actor_id, actor_name, kind, action, target_num, title, detail) VALUES (?, '-', ?, 'partner', ?, ?, ?, ?)`,
+      [runAt, OLD_INTRANET_NAME, was ? "수정" : "추가", num, (now.company ?? "").slice(0, 255), JSON.stringify(changes ? { changes } : { values: valuesOf({ ...now, num: null }) })],
+    );
+  }
+}
+
+/** 결재 기록·변경 기록에 사람 이름 대신 적는 이름 */
+const OLD_INTRANET_NAME = "예전 인트라넷";
 /** 결재 칸이 있는 표: 가져오기가 이 칸을 바꾸면 결재 기록(app_approval_log)에 「예전 인트라넷에서 바뀜」을 남긴다 */
 const APPROVAL_TABLES = [
   { table: "QUOTATION_PAYMENT", key: "num", target: "payment", cols: ["PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"] },
@@ -628,17 +673,20 @@ async function snapshotApprovals(c: PoolConnection, live: string, plan: PlanRow[
 }
 /**
  * 반영 뒤 결재 칸이 바뀐 줄(전부터 있던 줄)마다 결재 기록을 하나 남긴다. 결재란·반려 안내는 이 뒤 기록만 믿는다.
- * 첫 칸(PAY_STATUS·confirm_manager)이 요청으로 켜졌으면 사유에 「승인요청」을 적는다: 며칠째 기다리는지(REQUEST_LOG·PROJECT_REQUESTED_SQL)가 옛 요청일부터 세지 않게.
+ * 다시 승인요청한 것이면 사유에 「승인요청」을 적는다: 며칠째 기다리는지(REQUEST_LOG·PROJECT_REQUESTED_SQL)가 옛 요청일부터 세지 않게.
+ * 다시 요청한 것 = 첫 칸(PAY_STATUS·confirm_manager)이 켜졌거나, 첫 칸은 켜진 채인데 뒤 승인 칸이 풀림(두 회차 사이에 반려하고 다시 올림).
+ * 한계: 두 덤프의 끝 모습만 견준다. 승인만 취소하고 다시 올리지 않은 것도 다시 요청으로 보고, 승인 전에 반려됐다 다시 올라온 것은 칸이 그대로라 알 수 없다.
  */
 async function noteApprovalChanges(c: PoolConnection, live: string, snaps: ApprovalSnap, runAt: string): Promise<number> {
-  const on = (f: string) => `(SUBSTRING_INDEX(${f}, '|', 1) IN ('Y', '1'))`;
+  const on = (f: string, i = 1) => `(SUBSTRING_INDEX(SUBSTRING_INDEX(${f}, '|', ${i}), '|', -1) IN ('Y', '1'))`;
   let n = 0;
   for (const s of snaps) {
+    const undone = [2, 3, 4].map((i) => `(${on("b.f", i)} AND NOT ${on(s.flags, i)})`).join(" OR ");
     n += await affected(
       c,
       `INSERT INTO ${t(live, "app_approval_log")} (target, target_num, pro_num, action, actor_id, actor_name, reason, created_at)
-       SELECT ?, x.${q(s.key)}, x.pro_num, ?, '', '예전 인트라넷', IF(${on("b.f")} = 0 AND ${on(s.flags)} = 1, ?, NULL), ? FROM ${t(live, s.table)} x JOIN ${s.tmp} b ON b.k = x.${q(s.key)} WHERE b.f <> ${s.flags}`,
-      [s.target, OLD_INTRANET_ACTION, REQUEST_AGAIN, runAt],
+       SELECT ?, x.${q(s.key)}, x.pro_num, ?, '', ?, IF(${on(s.flags)} AND (NOT ${on("b.f")} OR ${undone}), ?, NULL), ? FROM ${t(live, s.table)} x JOIN ${s.tmp} b ON b.k = x.${q(s.key)} WHERE b.f <> ${s.flags}`,
+      [s.target, OLD_INTRANET_ACTION, OLD_INTRANET_NAME, REQUEST_AGAIN, runAt],
   );
     await c.query(`DROP TEMPORARY TABLE IF EXISTS ${s.tmp}`);
   }
@@ -885,6 +933,7 @@ async function markSameLine(c: PoolConnection, live: string, runAt: string): Pro
  * 가져온 뒤 정리: 새 인트라넷이 따로 적어 둔 기록(app_*)을 옛 표의 지금 모습에 맞춘다. 화면에서 같은 일을 할 때 적용하는 규칙과 같다.
  *   - 프로젝트·지급요청이 없어졌으면 거기에 붙은 이월·지급예정일·나눠 둔 계좌·사유·확정 금액을 치운다(번호가 다시 쓰여 다른 건에 붙지 않게)
  *   - 관리팀 승인이 풀린(반려된) 요청의 지급예정일을 치운다
+ *   - 반려한 뒤 결재가 예전 인트라넷에서 바뀐 요청의 「반려할 때의 내용」을 치운다(「반려 뒤 바뀐 것」이 지난 반려와 견주지 않게)
  *   - 행사 종료일이 이월한 해 이후로 바뀐 프로젝트의 이월을 푼다
  *   - 예전 인트라넷에서 계좌를 정정한 요청서는 나눠 둔 계좌를 치운다(인쇄본에 이전 계좌가 찍히지 않게).
  *     옛 칸은 45자에서 잘리므로 빈칸을 빼고 앞부분이 같은지로 본다
@@ -917,6 +966,13 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
     "app_payment_due", "반려되었거나 승인요청 전인 요청의 지급예정일",
     `DELETE x FROM ${t(live, "app_payment_due")} x JOIN ${Q} q ON q.num = x.pay_num WHERE NOT ${paymentDueKeptSql("q.")}`,
   );
+  if (have.has("app_approval_log")) {
+    await run(
+      "app_payment_reject", "반려한 뒤 예전 인트라넷에서 결재가 바뀐 요청의 반려할 때 내용",
+      `DELETE x FROM ${t(live, "app_payment_reject")} x WHERE EXISTS (SELECT 1 FROM ${t(live, "app_approval_log")} g
+       WHERE g.target = 'payment' AND g.target_num = x.pay_num AND g.action = '${OLD_INTRANET_ACTION}' AND g.created_at > x.rejected_at)`,
+    );
+  }
   await run(
     "app_payment_account", "예전 인트라넷에서 계좌를 정정한 요청의 나눠 둔 계좌",
     `DELETE x FROM ${t(live, "app_payment_account")} x JOIN ${Q} q ON q.num = x.pay_num

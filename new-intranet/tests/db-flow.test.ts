@@ -226,8 +226,8 @@ describe("업무 흐름 (로컬 DB)", () => {
     const seen0 = await seenOf(payNum);
     await savePaymentAccount(payNum, { bank: "신한은행", account: "999-888-7777", holder: "남" });
     expect(await seenOf(payNum)).not.toBe(seen0);
-    await expect(applyPaymentAction(payNum, "leaderApprove", lead, "", seen0)).rejects.toThrow(/고쳤습니다/);
-    await expect(applyPaymentAction(payNum, "leaderApprove", lead, "", "")).rejects.toThrow(/고쳤습니다/);
+    await expect(applyPaymentAction(payNum, "leaderApprove", lead, "", seen0)).rejects.toThrow(/바뀌었습니다/);
+    await expect(applyPaymentAction(payNum, "leaderApprove", lead, "", "")).rejects.toThrow(/바뀌었습니다/);
     const seen1 = await seenOf(payNum);
     await savePaymentAmount(payNum, 230000, 23000, 230000);
     expect(await seenOf(payNum)).not.toBe(seen1);
@@ -317,7 +317,9 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect((await projectSeen([{ ...row, expect_total: sums.expect, execute_total: sums.execute }])).get(proNum)).toBe(await proSeen());
     expect((await projectSeen([{ ...row, expect_total: sums.expect + 1, execute_total: sums.execute }])).get(proNum)).toBe("");
     // 팀장이 담당자라 승인요청과 함께 팀장 승인까지 할 때도 본 내용 지문을 본다
-    await expect(setProjectFlag(proNum, "manager", lead, true, "")).rejects.toThrow(/견적이 바뀌었습니다/);
+    await exec("UPDATE fone_project SET writeid = ? WHERE pro_num = ?", [lead.neo_id, proNum]);
+    await expect(setProjectFlag(proNum, "manager", lead, "")).rejects.toThrow(/견적이 바뀌었습니다/);
+    await exec("UPDATE fone_project SET writeid = ? WHERE pro_num = ?", [staff.neo_id, proNum]);
     // 승인요청은 잠근 행의 지금 행사일을 본다: 화면을 연 뒤 행사일이 미래(읽는 해 범위 1990~2100 안)로 바뀌었거나 비었으면 저장하지 않는다
     await exec("UPDATE fone_project SET project_date = '2099.01.01' WHERE pro_num = ?", [proNum]);
     await expect(setProjectFlag(proNum, "manager", staff)).rejects.toThrow(/2099\.01\.02부터/);
@@ -327,20 +329,20 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect(await setProjectFlag(proNum, "manager", staff)).toBe(true);
     expect(await setProjectFlag(proNum, "manager", staff)).toBe(false);
     // 앞 단계(팀장 승인)가 없으면 관리팀 승인은 들어가지 않는다
-    expect(await setProjectFlag(proNum, "admin", admin, false, await proSeen())).toBe(false);
+    expect(await setProjectFlag(proNum, "admin", admin, await proSeen())).toBe(false);
     // 팀장이 화면을 연 뒤(아직 팀장 승인 전) 직원이 견적 줄을 고치면, 그 화면에서 누른 승인은 받지 않는다. 지문이 비어도 받지 않는다
     const leaderSaw = await proSeen();
     await editLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 160000, company: "__t업체", remark: "", adjust: false }, staff.neo_id);
     expect(await proSeen()).not.toBe(leaderSaw);
-    await expect(setProjectFlag(proNum, "leader", lead, false, leaderSaw)).rejects.toThrow(/견적이 바뀌었습니다/);
-    await expect(setProjectFlag(proNum, "leader", lead, false, "")).rejects.toThrow(/견적이 바뀌었습니다/);
+    await expect(setProjectFlag(proNum, "leader", lead, leaderSaw)).rejects.toThrow(/견적이 바뀌었습니다/);
+    await expect(setProjectFlag(proNum, "leader", lead, "")).rejects.toThrow(/견적이 바뀌었습니다/);
     expect((await getProject(proNum))?.confirm_kuckjang).not.toBe("Y");
     // 줄의 페이먼트 진행 상태만 바뀐 것은 결재 내용이 아니라 지문이 그대로다
     const before = await proSeen();
     await exec("UPDATE QUOTATION_LINE SET pay_status = ? WHERE num = ?", [LINE_STATUS.draft, l1]);
     expect(await proSeen()).toBe(before);
     await exec("UPDATE QUOTATION_LINE SET pay_status = ? WHERE num = ?", [LINE_STATUS.registered, l1]);
-    expect(await setProjectFlag(proNum, "leader", lead, false, await proSeen())).toBe(true);
+    expect(await setProjectFlag(proNum, "leader", lead, await proSeen())).toBe(true);
     // 팀장 승인 뒤 내용을 고치면 팀장 승인이 풀린다(승인요청은 그대로). 계산서만 바꾸면 그대로
     const cur = (await getProject(proNum))!;
     const input = {
@@ -353,21 +355,21 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect((await updateProject(proNum, await pver(proNum), { ...input, project_place: "코엑스" }, null, staff)).reopened).toBe(true);
     expect((await getProject(proNum))?.confirm_kuckjang).toBe("N");
     expect((await getProject(proNum))?.confirm_manager).toBe("Y");
-    expect(await setProjectFlag(proNum, "admin", admin, false, await proSeen())).toBe(false);
-    expect(await setProjectFlag(proNum, "leader", lead, false, await proSeen())).toBe(true);
+    expect(await setProjectFlag(proNum, "admin", admin, await proSeen())).toBe(false);
+    expect(await setProjectFlag(proNum, "leader", lead, await proSeen())).toBe(true);
     // 견적 줄을 고칠 때도 같은 함수로 푼다
     await tx(async (c) => {
       await lockOpenProject(proNum, staff, c);
       expect(await reopenLeaderReview(proNum, staff, "견적 항목 수정", c)).toBe(true);
     });
-    expect(await setProjectFlag(proNum, "leader", lead, false, await proSeen())).toBe(true);
-    await setProjectFlag(proNum, "admin", admin, false, await proSeen());
+    expect(await setProjectFlag(proNum, "leader", lead, await proSeen())).toBe(true);
+    await setProjectFlag(proNum, "admin", admin, await proSeen());
     expect((await getProject(proNum))?.confirm_admin).toBe("Y");
     // 관리팀 승인 뒤에는 줄을 고치지 못하고, 승인도 풀리지 않는다
     await expect(tx((c) => lockOpenProject(proNum, staff, c))).rejects.toThrow(/관리팀·대표 승인/);
     expect(await tx((c) => reopenLeaderReview(proNum, staff, "x", c))).toBe(false);
     const boss = { ...admin, neo_team: "대표", neo_subteam: "대표", neo_manager: "ceo" };
-    await setProjectFlag(proNum, "ceo", boss, false, await proSeen());
+    await setProjectFlag(proNum, "ceo", boss, await proSeen());
     expect(await rejectProject(proNum, "ceoCancel", boss, "정산 다시")).toBe(true);
     expect((await getProject(proNum))?.confirm_manager).toBe("N");
   });
