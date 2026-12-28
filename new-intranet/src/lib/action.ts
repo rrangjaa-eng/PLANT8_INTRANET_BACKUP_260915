@@ -3,7 +3,7 @@ import { savesBlocked } from "./cutover";
 import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { DB_LIMITS, exec, nowKst, one } from "./db";
+import { DB_LIMITS, exec, nowKst, one, rows } from "./db";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, OnceMisuse, holdToken, onceMode, unusedToken, withOnceSlot, writtenToken } from "./once";
@@ -202,8 +202,12 @@ async function againTo(token: string, back: string) {
 }
 
 const TOKEN = /^[0-9a-f-]{36}$/;
-/** 이 표로 보낸 저장이 끝났나(표는 저장과 같은 트랜잭션에 적힌다) */
-export const onceSaved = async (token: string) => TOKEN.test(token) && !!(await one("SELECT 1 FROM app_submit_token WHERE token = ?", [token]));
+/** 이 표들 가운데 저장이 끝난 것(표는 저장과 같은 트랜잭션에 적힌다. 폼의 표와 새 항목의 표 모두) */
+export async function onceSaved(tokens: string[]): Promise<string[]> {
+  const ask = tokens.filter((t) => TOKEN.test(t)).slice(0, 200);
+  if (!ask.length) return [];
+  return (await rows<{ token: string }>(`SELECT token FROM app_submit_token WHERE token IN (${ask.map(() => "?").join(",")})`, ask)).map((r) => r.token);
+}
 
 /**
  * 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 저장에 쓰였으면 false(두 번째 전송).

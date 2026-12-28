@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, type ComponentProps, type RefObject } from "react";
 import { useFormStatus } from "react-dom";
+import { sentGone } from "@/lib/rowKeep";
 
 /** 저장 폼의 전송이 끝났다는 알림(폼을 함께 보낸다) */
 export const SENT = "p8:sent";
@@ -38,5 +39,7 @@ function Busy({ form }: { form: RefObject<HTMLFormElement | null> }) {
     }
     was.current = pending;
   }, [pending, form]);
+  // 답을 기다리던 폼이 화면에서 사라지면 위 알림이 오지 않는다: 페이먼트 표의 잠금이 남지 않게 알린다
+  useEffect(() => () => void (was.current && sentGone()), []);
   return null;
 }

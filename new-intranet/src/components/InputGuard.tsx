@@ -129,7 +129,13 @@ export function InputGuard() {
       if (!isGet(form)) {
         // 표에 적던 것을 보내기 전에 적어 둔다: 저장되지 않고 돌아오면 되살린다(lib/rowKeep.ts)
         const once = form.elements.namedItem("_once");
-        rememberSent({ id: form.getAttribute("id") ?? "", token: once instanceof HTMLInputElement ? once.value : undefined });
+        if (!rememberSent({ id: form.getAttribute("id") ?? "", token: once instanceof HTMLInputElement ? once.value : undefined })) {
+          // 이 화면에서 앞서 보낸 저장의 답을 기다리는 중이다(TableLock 이 알린다). 보내지 않으므로 FormKeeper 가 단 「보내는 중」 표시도 뗀다
+          delete form.dataset.busy;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
       }
       // 검색(목록 위 조건 칸)은 지금 기록을 바꿔치기해 뒤로가기에 남기지 않는다
       if (e.defaultPrevented || !isFilter(form) || form.hasAttribute("action")) return;

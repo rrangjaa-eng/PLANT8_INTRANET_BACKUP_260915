@@ -843,6 +843,10 @@ td.n.plus { color: #1e7a12; }
 .row-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; max-width: min(640px, calc(100vw - 32px)); white-space: normal; border: 1px solid currentColor; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-size: 13px; line-height: 19px; }
 td.row-actions > .row-toast { display: block; margin: 0; }
 .row-toast-x { margin-left: 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; padding: 0 2px; }
+/* 보낸 저장의 답을 기다리는 동안 표·저장·항목 추가를 잠근다(components/TableLock.tsx). 금방 끝나는 저장에는 깜빡이지 않게 늦게 흐려진다 */
+[data-table-lock][inert] { opacity: .6; transition: opacity .2s .4s; }
+.table-lock { animation: table-lock-in .2s .4s both; }
+@keyframes table-lock-in { from { opacity: 0; } }
 @media print { .row-toast { display: none; } }
 /* 휴대폰 폭: 아래쪽 메뉴에 가리지 않게 그 위에, 화면 폭에 맞춰 띄운다 */
 @media (max-width: 760px) {

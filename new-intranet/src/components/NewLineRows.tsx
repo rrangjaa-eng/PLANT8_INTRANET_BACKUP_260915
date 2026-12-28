@@ -11,7 +11,7 @@ import { NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 import { rowLabel, rowName } from "@/lib/form";
 import { STALE_MSG, isStaleVersion } from "@/lib/staleVersion";
-import { markStaleRows, takeNews, watchLeft, type KeptNew, type Vals } from "@/lib/rowKeep";
+import { lockTable, markStaleRows, tableLocked, takeNews, valsKey, watchLeft, type KeptNew, type Vals } from "@/lib/rowKeep";
 
 const ADD = "p8:addrow";
 const FULL = `새 항목은 한 번에 ${MAX}개까지 추가할 수 있습니다. 「일괄 저장」으로 등록한 뒤 다시 추가해 주세요.`;
@@ -19,7 +19,7 @@ const uuid = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.
 
 /** 「줄 추가」 단추: 페이먼트 표 맨 아래에 빈 줄을 하나 더한다 (표 밖 어디에 두어도 된다) */
 export function AddRowButton({ children = "항목 추가" }: { children?: React.ReactNode }) {
-  return <button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(ADD))}>{children}</button>;
+  return <button type="button" className="btn" data-table-lock="" onClick={() => window.dispatchEvent(new Event(ADD))}>{children}</button>;
 }
 
 const BLANK: Vals = { c1: 0, t1: "", t2: "", price: "", qty: "1", days: "1", exe: "", company: "", remark: "", adj: false };
@@ -45,6 +45,7 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
 
   useEffect(() => {
     const add = () => {
+      if (tableLocked()) return; // 보낸 저장의 답을 기다리는 중: 지금 더한 항목은 저장이 끝날 때 함께 비워진다
       if (count.current >= MAX) return setFull((k) => k + 1);
       focus.current = true;
       const id = next.current++;
@@ -72,7 +73,7 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
     const run = () => {
       if (on) return;
       on = true;
-      const { news, token } = takeNews(MAX - count.current, adjustOnly);
+      const news = takeNews(MAX - count.current, adjustOnly);
       on = false;
       if (!news.length) return;
       const ids = news.map((k) => {
@@ -82,14 +83,10 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
       });
       count.current += ids.length;
       setRows((r) => [...r, ...ids]);
-      // 보낸 표로 되돌린다: 묻고 난 뒤 늦게라도 저장됐으면 서버가 같은 표를 알아보고 두 번 등록하지 않는다
-      const f = document.getElementById(form);
-      const once = f instanceof HTMLFormElement ? f.elements.namedItem("_once") : null;
-      if (token && once instanceof HTMLInputElement) once.value = token;
     };
     run();
     return watchLeft(run);
-  }, [form, adjustOnly]);
+  }, [adjustOnly]);
 
   // 한도 안내는 12초 뒤, 또는 줄이 빠지거나 등록되어 30줄 아래로 내려가면 치운다
   const room = rows.length < MAX;
@@ -132,7 +129,7 @@ function NewRow({ init, row, form: f, pro, adjustOnly, trRef, onGone, children }
   const cates = useContext(Cates);
   const [v, setV] = useState<Vals>(init?.vals ?? BLANK);
   const [once, setOnce] = useState(() => init?.once ?? uuid());
-  /** 이 표(once)로 마지막에 보낸 값. 응답이 끊긴 뒤 값을 고쳐 다시 보내면 새 표를 쓴다(같은 표면 고친 값이 「이미 등록」으로 버려진다) */
+  /** 이 항목의 표(once)로 처음 보낸 값. 표는 바꾸지 않는다: 답이 끊긴 뒤 고쳐 다시 보내도 서버가 이미 등록된 항목임을 알고, 고친 값이 저장되지 않았을 수 있다고 답한다 */
   const [sent, setSent] = useState<string | null>(init?.sent ?? null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, start] = useTransition();
@@ -144,17 +141,16 @@ function NewRow({ init, row, form: f, pro, adjustOnly, trRef, onGone, children }
   const set = (k: Exclude<keyof Vals, "c1">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
 
+  const changed = sent !== null && sent !== valsKey(v);
   const save = () => {
-    if (busy) return;
-    const key = JSON.stringify(v);
-    const tok = sent !== null && sent !== key ? uuid() : once;
-    if (tok !== once) setOnce(tok);
-    setSent(key);
+    const free = lockTable(); // 이 화면에서 저장은 한 번에 하나만 보낸다
+    if (!free) return;
+    setSent((was) => was ?? valsKey(v));
     start(async () => {
       let r;
       try {
         r = await addLineRow({
-          pro_num: pro, once: tok,
+          pro_num: pro, once, changed: changed ? "Y" : "",
           cate1: String(v.c1), cate1_text: v.t1, cate2_text: v.t2,
           price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
           adjust: adj ? "Y" : "",
@@ -165,6 +161,8 @@ function NewRow({ init, row, form: f, pro, adjustOnly, trRef, onGone, children }
         if (isStaleVersion(e)) markStaleRows();
         setNote(isStaleVersion(e) ? STALE_MSG : "응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 등록됐으면 한 번만 들어갑니다.");
         return;
+      } finally {
+        free();
       }
       if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
       if (r.ok) {
@@ -174,8 +172,12 @@ function NewRow({ init, row, form: f, pro, adjustOnly, trRef, onGone, children }
         router.refresh();
       } else {
         setNote(r.msg);
-        setOnce(uuid());
-        setSent(null);
+        if (r.dup) {
+          // 앞서 보낸 것이 이미 등록됐다: 등록된 항목을 표에 보이고, 여기 남은 것은 따로 하나 더 등록할 때만 쓰는 새 항목이 된다
+          setOnce(uuid());
+          setSent(null);
+          router.refresh();
+        }
       }
     });
   };
@@ -184,7 +186,10 @@ function NewRow({ init, row, form: f, pro, adjustOnly, trRef, onGone, children }
   const etc1 = v.c1 === ETC1;
   return (
     <tr ref={trRef} className="new-row" data-keep-own="">
-      <td className="c" />
+      <td className="c">
+        <input type="hidden" form={f} name="n_once" value={once} />
+        <input type="hidden" form={f} name="n_changed" value={changed ? "Y" : ""} />
+      </td>
       <td className="pick">
         <select className="cell in" form={f} name="n_cate1" value={v.c1} aria-label={rowLabel(row, "대분류")} onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), t1: "", t2: "" }))}>
           <option value={0}>대분류 선택</option>

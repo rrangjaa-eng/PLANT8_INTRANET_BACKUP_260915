@@ -9,7 +9,7 @@ import { AmountInput } from "./AmountInput";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
 import { KEYS, mergeRow, openClash, sameVals, takeOther, type Clash, type Key, type Vals } from "@/lib/lineMerge";
 import { STALE_MSG, isStaleVersion } from "@/lib/staleVersion";
-import { markStaleRows, takeLine, watchLeft, watchRow, type KeptLine, type KeptNew } from "@/lib/rowKeep";
+import { lockTable, markStaleRows, takeLine, watchLeft, watchRow, type KeptLine, type KeptNew } from "@/lib/rowKeep";
 import { ClashNote } from "./ClashNote";
 import { REFILLED } from "./ActionForm";
 
@@ -190,7 +190,8 @@ export function LineCells(props: Props) {
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
 
   const save = () => {
-    if (busy) return;
+    const free = lockTable(); // 이 화면에서 저장은 한 번에 하나만 보낸다
+    if (!free) return;
     const sent = v;
     start(async () => {
       let r;
@@ -204,6 +205,8 @@ export function LineCells(props: Props) {
       } catch (e) {
         if (isStaleVersion(e)) markStaleRows(); // 새로고침 뒤 이 화면의 줄에 적던 내용을 다시 채운다
         r = { ok: false, msg: isStaleVersion(e) ? STALE_MSG : "저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
+      } finally {
+        free();
       }
       if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
       setNote({ ok: r.ok, msg: r.msg });

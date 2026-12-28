@@ -10,20 +10,21 @@ import { MARK } from "@/components/FormKeeper";
 
 let box: Record<string, string> = {};
 const page = { pathname: "/projects/1/lines" };
-/** 지금 로그인한 직원 번호("" = 로그인·오류 화면처럼 모름), 저장됐는지 묻는 주소의 답(null = 답을 못 받음) */
+/** 지금 로그인한 직원 번호("" = 로그인·오류 화면처럼 모름), 저장이 끝난 표들(null = 답을 못 받음) */
 let who = "10";
-let saved: boolean | null = false;
-let asked: string[] = [];
+let saved: string[] | null = [];
+let asked: string[][] = [];
 beforeEach(() => {
   box = {};
   who = "10";
-  saved = false;
+  saved = [];
   asked = [];
   vi.stubGlobal("document", { querySelector: (q: string) => (q === "[data-who]" && who ? { dataset: { who } } : null) });
   vi.stubGlobal("fetch", async (u: string) => {
-    asked.push(u);
+    const tokens = new URL(u, "http://x").searchParams.getAll("token");
+    asked.push(tokens);
     if (saved === null) throw new TypeError("Failed to fetch");
-    return Response.json({ saved });
+    return Response.json({ saved: tokens.filter((t) => saved!.includes(t)) });
   });
   page.pathname = "/projects/1/lines";
   vi.stubGlobal("location", page);
@@ -36,6 +37,8 @@ const open = async () => {
 };
 const vals = (over: Partial<Vals> = {}): Vals => ({ c1: 1, t1: "", t2: "무대", price: "1,000", qty: "1", days: "1", exe: "", company: "", remark: "", adj: false, ...over });
 const fresh = (t2: string, over: Partial<KeptNew> = {}): KeptNew => ({ vals: vals({ t2 }), once: t2, adj: false, adjustOnly: false, ...over });
+/** 그 값 그대로 보낸 적이 있다는 표시 */
+const sentOf = (t2: string) => JSON.stringify(vals({ t2 }));
 const bulk = { id: "bulk", token: "보낸표" };
 const line = (num: number, remark: string) => ({ num, ver: `v${num}`, base: vals(), vals: vals({ remark }) });
 
@@ -53,8 +56,8 @@ describe("새 버전이 나와 저장이 안 됐을 때 줄에 적던 내용", (
     expect(b.takeLine(8)).toBeNull();
     expect(b.takeLine(7)).toEqual(line(7, "더 적음")); // 고치기 전 내용·지문도 함께(그사이 남이 고쳤으면 겹침으로 알린다)
     expect(b.takeLine(7)).toBeNull();
-    expect(b.takeNews(30, false)).toEqual({ news: [fresh("새것")], token: undefined });
-    expect(b.takeNews(30, false).news).toEqual([]);
+    expect(b.takeNews(30, false)).toEqual([fresh("새것")]);
+    expect(b.takeNews(30, false)).toEqual([]);
     expect((await open()).takeLine(7)).toBeNull(); // 다시 새로고침하면 되살리지 않는다
   });
   it("보내지 않았고 새 버전 탓도 아니면 적어 두지 않는다", async () => {
@@ -125,10 +128,10 @@ describe("새 버전이 나와 저장이 안 됐을 때 줄에 적던 내용", (
   });
   it("새 항목은 자리가 있는 만큼만 꺼내 가고 나머지는 남는다", async () => {
     const a = await open();
-    for (const t of ["가", "나", "다"]) a.watchRow(() => ({ form: "bulk", fresh: fresh(t, { sent: t }) }));
+    for (const t of ["가", "나", "다"]) a.watchRow(() => ({ form: "bulk", fresh: fresh(t) }));
     a.markStaleRows();
     const b = await open();
-    expect(b.takeNews(2, false).news.map((n) => n.sent)).toEqual(["가", "나"]); // 앞서 보낸 값도 넘겨, 고쳐 다시 보내면 새 표를 쓴다
+    expect(b.takeNews(2, false).map((n) => n.once)).toEqual(["가", "나"]);
     expect(b.leftRows().news.map((n) => n.once)).toEqual(["다"]);
   });
   it("모두 적어 두었을 때만 「떠날까요?」를 묻지 않는다", async () => {
@@ -159,22 +162,22 @@ describe("보낸 것은 저장됐는지 알 때까지 되살리지도 버리지�
     expect(b.takeLine(7)).toBeNull();
     expect(b.pendingRows()).toHaveLength(1);
     await b.askPending(); // 답을 못 받음
-    expect(asked).toEqual(["/submit-check?token=" + encodeURIComponent("보낸표")]);
-    expect(b.takeNews(30, false).news).toEqual([]);
+    expect(asked).toEqual([["보낸표", "새것"]]); // 폼의 표와 새 항목마다의 표
+    expect(b.takeNews(30, false)).toEqual([]);
     const c = await open();
     expect(c.pendingRows()).toHaveLength(1);
-    saved = false;
+    saved = [];
     let told = 0;
     c.watchLeft(() => told++);
     await c.askPending();
     expect(told).toBeGreaterThan(0); // 이미 떠 있는 표가 이때 채운다
     expect(c.takeLine(7)).toEqual(line(7, "x")); // 처음 지문 그대로
-    expect(c.takeNews(30, false)).toEqual({ news: [fresh("새것")], token: "보낸표" }); // 늦게 저장됐어도 같은 표라 두 번 등록되지 않는다
+    expect(c.takeNews(30, false)).toEqual([fresh("새것", { sent: sentOf("새것") })]); // 같은 표를 그대로 써, 늦게 저장됐어도 서버가 알아본다
     expect(box).toEqual({});
   });
   it("저장된 것으로 확인되면 버린다", async () => {
     await send();
-    saved = true;
+    saved = ["보낸표"];
     const b = await open();
     expect((await b.askPending()).size).toBe(1);
     expect(b.leftRows()).toEqual({ lines: [], news: [] });
@@ -186,21 +189,82 @@ describe("보낸 것은 저장됐는지 알 때까지 되살리지도 버리지�
     b.arrive("msg");
     expect(b.pendingRows()).toHaveLength(1);
   });
-  it("완료 안내로 돌아오면 버리고, 오류로 돌아오면 이미 알린 것으로 되살린다. 서버에 묻지 않는다", async () => {
+  it("완료 안내로 돌아오면 묻지 않고 버린다. 오류로 돌아오면 정말 저장되지 않았는지 물은 뒤 이미 알린 것으로 되살린다", async () => {
     const a = await send();
     a.arrive("msg");
     expect(a.leftRows()).toEqual({ lines: [], news: [] });
+    expect(asked).toEqual([]);
     const b = await send();
     b.arrive("error");
+    expect(b.takeLine(7)).toBeNull();
+    await b.askPending();
     expect(b.takeLine(7)).toEqual({ ...line(7, "x"), told: true });
-    expect(b.takeNews(30, false)).toEqual({ news: [fresh("새것")], token: undefined });
-    expect(asked).toEqual([]);
+    expect(b.takeNews(30, false)).toEqual([fresh("새것", { sent: sentOf("새것") })]);
+    const c = await send();
+    c.arrive("error"); // 저장은 끝났는데 그 뒤의 일이 실패해 오류로 답했다
+    saved = ["보낸표", "새것"];
+    expect((await c.askPending()).size).toBe(1); // 표를 새로 불러온다
+    expect(c.leftRows()).toEqual({ lines: [], news: [] });
+    expect(c.pendingRows()).toEqual([]);
+  });
+  it("「등록」의 답을 못 받은 새 항목은 어떤 폼이 끝나 표가 새로 그려져도, 등록됐는지 묻고 나서 정한다", async () => {
+    const go = async (over: Partial<KeptNew>, form: { id: string; token?: string }, flash: "msg" | "error") => {
+      const a = await open();
+      const off = a.watchRow(() => ({ form: "bulk", fresh: fresh("새것", over) }));
+      a.rememberSent(form);
+      off();
+      a.arrive(flash);
+      expect(a.takeNews(30, false)).toEqual([]);
+      await a.askPending();
+      return a;
+    };
+    const del = { id: "del-9" };
+    saved = ["새것"];
+    expect((await go({ sent: sentOf("새것") }, del, "msg")).leftRows().news).toEqual([]); // 이미 등록됨
+    expect(asked).toEqual([["새것"]]);
+    const edited = { sent: sentOf("새것"), vals: vals({ t2: "새것", remark: "고침" }) };
+    for (const [form, flash] of [[del, "msg"], [bulk, "error"]] as const) {
+      const b = await go(edited, form, flash);
+      expect(b.takeNews(30, false)).toEqual([]);
+      expect(b.leftRows().news).toEqual([fresh("새것", { ...edited, dup: true })]); // 고친 내용은 버리지 않고 알린다
+      b.dropLeft();
+      expect(b.leftRows().news).toHaveLength(1);
+      b.dropLeft(true);
+      expect(box).toEqual({});
+    }
+    // 돌아온 안내가 맞으면(이번 저장은 정말 안 됐다) 표를 새로 불러와 그 안내를 지우지 않는다
+    const c = await open();
+    const off = c.watchRow(() => ({ form: "bulk", fresh: fresh("새것", edited) }));
+    c.rememberSent(bulk);
+    off();
+    c.arrive("error");
+    expect((await c.askPending()).size).toBe(0);
+    c.dropLeft(true);
+    saved = [];
+    expect((await go(edited, del, "msg")).takeNews(30, false)).toEqual([fresh("새것", edited)]);
+  });
+  it("「등록」의 답을 못 받은 채 옛 화면을 떠났으면, 새로 연 화면이 물어 정할 때까지 채우지 않고 알린다", async () => {
+    const a = await open();
+    a.watchRow(() => ({ form: "bulk", fresh: fresh("새것", { sent: sentOf("새것") }) }));
+    a.markStaleRows();
+    const b = await open();
+    b.arrive(null);
+    expect(b.takeNews(30, false)).toEqual([]);
+    expect(b.leftRows().news).toEqual([]);
+    expect(b.pendingRows()).toHaveLength(1);
+    b.dropLeft();
+    saved = null;
+    await b.askPending();
+    expect(b.pendingRows()).toHaveLength(1);
+    saved = [];
+    await b.askPending();
+    expect(b.takeNews(30, false)).toHaveLength(1);
   });
   it("표가 아닌 폼을 보냈으면 그 일이 됐어도 적던 것은 되살리고, 그 폼으로 지운 항목만 버린다", async () => {
     const a = await send({ id: "del-9" });
     a.arrive("msg");
     expect(a.takeLine(7)).toEqual(line(7, "x"));
-    expect(a.takeNews(30, false).news).toHaveLength(1);
+    expect(a.takeNews(30, false)).toHaveLength(1);
     const b = await send({ id: "del-7" });
     b.arrive("msg");
     expect(b.leftRows().lines).toEqual([]);
@@ -220,7 +284,9 @@ describe("보낸 것은 저장됐는지 알 때까지 되살리지도 버리지�
     who = ""; // 오류 화면에는 로그인한 사람 표시가 없다
     expect(await b.sentFailed(false)).toBe(false); // 아직 처리 중일 수 있다
     expect(b.pendingRows()).toHaveLength(1);
-    saved = true;
+    saved = ["새것"];
+    expect(await b.sentFailed(false)).toBe(false); // 새 항목 하나가 앞서 등록된 것만으로는 이번 저장이 끝난 것이 아니다
+    saved = ["보낸표"];
     expect(await Promise.all([b.sentFailed(false), b.sentFailed(false)])).toEqual([true, true]);
     expect(box).toEqual({});
   });
@@ -249,7 +315,76 @@ describe("보낸 것은 저장됐는지 알 때까지 되살리지도 버리지�
     a.keepOnLeave();
     const b = await open();
     await b.askPending();
-    expect(b.takeNews(30, false).news).toHaveLength(1);
+    expect(b.takeNews(30, false)).toHaveLength(1);
+  });
+});
+
+describe("페이먼트 표에서 저장은 한 번에 하나만 보낸다", () => {
+  const table = async () => {
+    const a = await open();
+    a.arrive(null);
+    return a;
+  };
+  it("답을 기다리는 동안 다른 폼도, 항목 하나 저장도 보내지 않는다. 답이 오면 푼다", async () => {
+    const a = await table();
+    let told = 0;
+    a.watchLock(() => told++);
+    expect(a.rememberSent(bulk)).toBe(true);
+    expect(a.tableLocked()).toBe(true);
+    expect(a.rememberSent({ id: "del-9" })).toBe(false);
+    expect(a.lockTable()).toBeNull();
+    a.arrive("error");
+    expect(a.tableLocked()).toBe(false);
+    expect(told).toBe(2);
+    const free = a.lockTable()!;
+    expect(a.rememberSent(bulk)).toBe(false);
+    free();
+    expect(a.rememberSent(bulk)).toBe(true);
+    free(); // 늦게 온 놓기가 남의 잠금을 풀지 않는다
+    expect(a.tableLocked()).toBe(true);
+  });
+  it("막힌 폼은 이미 보낸 것의 결과를 가로채지 않는다", async () => {
+    const a = await table();
+    const off = a.watchRow(() => ({ form: "bulk", line: line(7, "x") }));
+    a.rememberSent(bulk);
+    a.rememberSent({ id: "del-9" });
+    off();
+    a.arrive("msg");
+    expect(a.leftRows().lines).toEqual([]);
+  });
+  it("표가 그대로 남거나, 오류 화면이 뜨거나, 화면을 떠나거나, 보낸 폼이 사라져도 잠긴 채 남지 않는다", async () => {
+    for (const end of ["forgetSent", "closeTable", "clearRows", "sentGone", "sentFailed"] as const) {
+      const a = await table();
+      a.rememberSent(bulk);
+      await a[end](true);
+      await Promise.resolve();
+      expect(a.tableLocked(), end).toBe(false);
+    }
+    const b = await table();
+    b.rememberSent(bulk);
+    b.sentGone();
+    b.arrive("error"); // 새로 그려진 표에서 곧바로 보낸 것은 앞 폼이 풀지 않는다
+    b.rememberSent({ id: "del-9" });
+    await Promise.resolve();
+    expect(b.tableLocked()).toBe(true);
+  });
+  it("표가 없는 화면의 폼은 막지 않는다", async () => {
+    const a = await open();
+    expect(a.rememberSent({ id: "x" })).toBe(true);
+    expect(a.rememberSent({ id: "y" })).toBe(true);
+    expect(a.lockTable()).not.toBeNull();
+  });
+  it("보내지 못한 폼은 서버로도 가지 않고, 표·저장·항목 추가 단추가 함께 잠긴다", () => {
+    const read = (f: string) => fs.readFileSync(path.join(process.cwd(), "src", f), "utf8");
+    expect(read("components/InputGuard.tsx")).toMatch(/if \(!rememberSent\([\s\S]{0,400}?preventDefault\(\);\s*e\.stopImmediatePropagation\(\);/);
+    const page = read("app/(app)/projects/[id]/lines/page.tsx");
+    expect(page).toMatch(/lines-tbl" data-table-lock=""/);
+    expect(page).toMatch(/form="bulk" data-table-lock=""/);
+    expect(page).toMatch(/<ActionForm id="bulk" action=\{saveLinesBulk\} data-nokeep>/); // FormKeeper 가 앞서 보낸 표(_once)를 되돌리지 않게
+    const news = read("components/NewLineRows.tsx");
+    expect(news).toMatch(/className="btn" data-table-lock=""/);
+    expect(news).toMatch(/name="n_once" value=\{once\}/);
+    for (const f of ["components/NewLineRows.tsx", "components/LineCells.tsx"]) expect(read(f)).toMatch(/const free = lockTable\(\);[\s\S]*finally \{\s*free\(\);/);
   });
 });
 
@@ -262,13 +397,13 @@ describe("새 항목은 적던 때의 뜻 그대로만 되살린다", () => {
   };
   it("그사이 잠겨 조정 항목만 더할 수 있게 됐으면 보통 항목은 채우지 않고 남긴다", async () => {
     const b = await keep(fresh("보통"), fresh("조정", { adj: true }));
-    expect(b.takeNews(30, true).news.map((k) => k.once)).toEqual(["조정"]);
+    expect(b.takeNews(30, true).map((k) => k.once)).toEqual(["조정"]);
     expect(b.leftRows().news.map((k) => k.once)).toEqual(["보통"]);
-    expect(b.takeNews(30, false).news.map((k) => k.once)).toEqual(["보통"]); // 잠금이 풀리면 채운다
+    expect(b.takeNews(30, false).map((k) => k.once)).toEqual(["보통"]); // 잠금이 풀리면 채운다
   });
   it("조정 항목만 더하는 화면에서 적은 것은 보통 화면에서도 조정 항목으로 채운다", async () => {
     const b = await keep(fresh("가", { adj: true, adjustOnly: true }));
-    expect(b.takeNews(30, false).news[0].vals.adj).toBe(true);
+    expect(b.takeNews(30, false)[0].vals.adj).toBe(true);
   });
 });
 

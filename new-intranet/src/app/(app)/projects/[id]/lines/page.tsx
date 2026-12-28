@@ -103,7 +103,7 @@ export default async function LinesPage(props: {
       <form method="get" action="/payments/request" id="group">
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <LineCates cate1={c1} cate2={c2}>
-        <div className="tbl-wrap tbl-cyan lines-tbl">
+        <div className="tbl-wrap tbl-cyan lines-tbl" data-table-lock="">
           <table>
             <thead>
               <tr>
@@ -225,8 +225,8 @@ export default async function LinesPage(props: {
       </form>
       <KeptRowsNote filtered={filtered} canAdd={canAdd} adjustOnly={adjustOnly} />
 
-      {/* 표 안의 흰 칸은 이 폼에 속한다 (form 속성) */}
-      <ActionForm id="bulk" action={saveLinesBulk}>
+      {/* 표 안의 흰 칸은 이 폼에 속한다 (form 속성). 되살리기는 rowKeep 이 맡으므로 FormKeeper 는 적지 않는다: 앞서 보낸 표(Once)까지 되돌리면 다음 저장이 「이미 저장됨」으로 버려진다 */}
+      <ActionForm id="bulk" action={saveLinesBulk} data-nokeep>
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <input type="hidden" name="back" value={back} />
         <Once />
@@ -235,7 +235,7 @@ export default async function LinesPage(props: {
       {/* 아래 버튼 줄(균형-12): 왼쪽은 이 화면에서 하는 일(저장·줄 추가·묶기, 주 버튼), 오른쪽은 다른 화면으로 가는 버튼.
           예전엔 8개가 회색·남색 섞여 한 줄로 뒤섞여 있었다 */}
       <div className="btnbar">
-        {(anyEditable || canAdd) && <button className="btn primary" type="submit" form="bulk" title="표에서 고친 항목과 새로 적은 항목을 모두 저장합니다">일괄 저장</button>}
+        {(anyEditable || canAdd) && <button className="btn primary" type="submit" form="bulk" data-table-lock="" title="표에서 고친 항목과 새로 적은 항목을 모두 저장합니다">일괄 저장</button>}
         {canAdd && <AddRowButton>{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
         <button className="btn primary" type="submit" form="group" title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
         <span className="sp" />
