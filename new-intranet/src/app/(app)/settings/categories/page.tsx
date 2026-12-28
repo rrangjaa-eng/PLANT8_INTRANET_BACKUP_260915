@@ -42,7 +42,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
         <ActionForm action={addCate1} className="filters">
           <Once />
           <label>새 대분류 이름<input name="title" required maxLength={45} /></label>
-          <button className="btn primary" type="submit">대분류 추가</button>
+          <button className="btn primary" type="submit">대분류 등록</button>
         </ActionForm>
       </div>
       <div className="tbl-wrap">
@@ -100,7 +100,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                 <input type="hidden" name="c1" value={sel.cate_num} />
                 <label>새 소분류 이름<input name="title" required maxLength={45} className="minw260" /></label>
                 <label>순서<input name="align" type="number" min={0} max={9999} defaultValue={nextAlign} className="w80" /></label>
-                <button className="btn primary" type="submit">소분류 추가</button>
+                <button className="btn primary" type="submit">소분류 등록</button>
               </ActionForm>
               {twice.size > 0 && (
                 <p className="muted">

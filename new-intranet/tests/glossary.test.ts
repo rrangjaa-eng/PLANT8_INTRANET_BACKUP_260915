@@ -52,7 +52,7 @@ describe("화면 용어집", () => {
 
   it("양식의 저장 단추 이름은 새로 만들 때 「등록」, 고칠 때 「저장」(불편-125. 표의 항목마다 있는 「수정」은 제출 단추가 아니라 그대로)", () => {
     const hits = SOURCES.filter((f) => f.rel.startsWith("src/app/")).flatMap((f) =>
-      [...f.src.matchAll(/<button\b[^>]*type="submit"[^>]*>([^<\n]*)<\/button>/g)].filter((m) => /(^|")수정("|$)/.test(m[1].trim())).map((m) => `${f.rel}: ${m[1]}`),
+      [...f.src.matchAll(/<button\b[^>]*type="submit"[^>]*>([^<\n]*)<\/button>/g)].filter((m) => /(^|")수정("|$)|추가("|$)/.test(m[1].trim())).map((m) => `${f.rel}: ${m[1]}`),
     );
     expect(hits).toEqual([]);
   });

@@ -176,7 +176,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                             <Once />
                             <input type="hidden" name="year" value={year} />
                             <input type="hidden" name="pro_num" value={r.pro_num} />
-                            <button className="btn mini primary" type="submit">추가</button>
+                            <button className="btn mini primary" type="submit">등록</button>
                           </ActionForm>
                         </td>
                       </tr>

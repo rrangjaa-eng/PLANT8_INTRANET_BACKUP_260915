@@ -25,6 +25,8 @@ export async function comingFrom(fallback: string): Promise<string> {
   }
 }
 
+/** 화면을 다시 불러 입력값을 채워 주는 저장이 실패했을 때 붙이는 말 */
+const REFILL_NOTE = " 입력한 내용은 화면에 다시 채워 두었습니다.";
 type DbErr = { errno?: number; code?: string; sqlMessage?: string };
 
 /**
@@ -48,9 +50,9 @@ export function dbMessage(e: unknown, refilled = true): string {
         : `저장할 수 없는 글자나 값이 들어 있습니다${at}. 이모지 같은 그림 글자를 지우고 다시 저장해 주세요.`;
     // 1205: 다른 사람의 저장이 끝나기를 15초(db.DB_LIMITS.lockWaitSec) 기다렸지만 끝나지 않음. 1213: 교착을 한 번 다시 했는데도 또 교착(db.tx)
     case 1205:
-      return `다른 사람(또는 15분마다 도는 예전 인트라넷 자료 가져오기)이 같은 자료를 저장하고 있어 ${DB_LIMITS.lockWaitSec}초를 기다렸지만 끝나지 않았습니다. 저장되지 않았으니 잠시 뒤 다시 저장해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
+      return `다른 사람(또는 15분마다 도는 예전 인트라넷 자료 가져오기)이 같은 자료를 저장하고 있어 ${DB_LIMITS.lockWaitSec}초를 기다렸지만 끝나지 않았습니다. 저장되지 않았으니 잠시 뒤 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
     case 1213:
-      return `다른 사람이 같은 자료를 동시에 저장해 두 번 시도했지만 겹쳤습니다. 저장되지 않았으니 잠시 뒤 다시 저장해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
+      return `다른 사람이 같은 자료를 동시에 저장해 두 번 시도했지만 겹쳤습니다. 저장되지 않았으니 잠시 뒤 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
     case 1062:
       return "같은 내용이 이미 등록되어 있습니다.";
     // 전환 뒤 연결 제약(src/lib/constraints.ts): 화면 검사와 저장 사이에 다른 사람이 바꾼 때
@@ -65,11 +67,11 @@ export function dbMessage(e: unknown, refilled = true): string {
   // 한 질의 한도(db.DB_LIMITS.queryMs)를 넘긴 때: 그 연결은 버리고, 트랜잭션은 DB가 되돌린다
   // 연결 묶음이 한도(db.DB_LIMITS.acquireMs)까지 다 쓰이고 있던 때(db.takeConn)
   if (d.code === "POOL_WAIT_TIMEOUT")
-    return `지금 서버에 일이 몰려 ${DB_LIMITS.acquireMs / 1000}초 안에 처리하지 못했습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
+    return `지금 서버에 일이 몰려 ${DB_LIMITS.acquireMs / 1000}초 안에 처리하지 못했습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
   if (d.code === "PROTOCOL_SEQUENCE_TIMEOUT")
-    return `서버가 너무 오래 답하지 않아 멈췄습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
+    return `서버가 너무 오래 답하지 않아 멈췄습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
   if (["ECONNREFUSED", "PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "ENOENT", "EPIPE"].includes(d.code ?? ""))
-    return `서버 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
+    return `서버 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
   return "저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요. 계속되면 관리팀에 알려 주세요.";
 }
 
@@ -121,9 +123,11 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       // 저장이 실패하면 한 번용 표도 그 트랜잭션과 함께 되돌아갔다(once.ts). 같은 화면에서 고쳐 다시 누를 수 있다
       const back = await comingFrom(fallback);
       if (e instanceof DuplicateSubmit) redirect(await againTo(e.token, back));
-      if (e instanceof FormError) redirect(withMsg(back, e.message, "error"));
+      // 비밀번호는 브라우저에 보관하지 않아 다시 채워지지 않는다. 적었던 사람에게만 알린다(빈칸으로 다시 저장하면 바꾸지 않고 끝난다)
+      const pass = fd && !back.startsWith("/login") && [...SKIP].some((k) => fd.get(k)) ? " 비밀번호는 다시 채워지지 않으니 한 번 더 적어 주세요." : "";
+      if (e instanceof FormError) redirect(withMsg(back, e.message + pass, "error"));
       logError("action", "저장 실패", e, { path: back });
-      redirect(withMsg(back, dbMessage(e), "error"));
+      redirect(withMsg(back, dbMessage(e) + pass, "error"));
     }
   }));
 }

@@ -71,7 +71,7 @@ export default async function ReserveBillPage({ params, searchParams }: { params
         <>
           {rest > 0 && (
             <div className="panel">
-              <h2>PO별 리저브 추가</h2>
+              <h2>PO별 리저브 등록</h2>
               <ActionForm action={saveReserve} className="form-grid">
                 <Once />
                 <input type="hidden" name="bill_id" value={id} />
@@ -84,7 +84,7 @@ export default async function ReserveBillPage({ params, searchParams }: { params
                   </label>
                   <label className="span2">메모<input name="memo" maxLength={300} /></label>
                 </fieldset>
-                <div className="actions"><button className="btn primary" type="submit">PO별 리저브 추가</button></div>
+                <div className="actions"><button className="btn primary" type="submit">PO별 리저브 등록</button></div>
               </ActionForm>
             </div>
           )}
