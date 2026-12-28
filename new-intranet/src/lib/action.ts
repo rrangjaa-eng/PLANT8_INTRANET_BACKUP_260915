@@ -221,9 +221,11 @@ async function againReply(token: string): Promise<Reply> {
  * 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 저장에 쓰였으면 첫 저장의 결과(만든 화면·안내 글)로 답하고 끝낸다(run 은 그 화면으로 옮기고 reply 는 답의 href·msg).
  * 첫 저장이 이제 막 끝나 결과를 아직 모르면 false. 보낸 내용이 첫 전송과 다르면 저장된 것처럼 알리지 않고 고친 내용은 저장되지 않았다고 알린다(5차 검토 51).
  * 화면에는 <Once />를 넣고, 겹침·사용 중지 같은 검사보다 먼저 부른다: 거꾸로면 방금 내가 등록한 것과 겹친다고 잘못 알린다.
+ * rows: 이미 있는 줄까지 함께 보내는 표(「일괄 저장」). 첫 저장으로 화면의 줄이 늘고 바뀌어, 사람이 고치지 않아도 다시 보낸 내용이 첫 전송과 다르다.
+ *   그래서 다르면 거절하지 않고 새 저장으로 본다. 두 번 저장은 줄마다 막는다(고친 줄은 지문, 새 줄은 claimRow).
  * 표는 그 요청의 첫 db.tx 가 저장과 함께 적는다(once.ts): 저장이 실패하면 표도 되돌아가고, 동시에 두 번 오면 늦은 쪽이 멈춘다.
  */
-export async function firstTime(fd: FormData): Promise<boolean> {
+export async function firstTime(fd: FormData, opts: { rows?: boolean } = {}): Promise<boolean> {
   const t = String(fd.get("_once") ?? "");
   if (!isOnceToken(t)) throw new FormError(NO_TOKEN);
   const sig = bodySig([...fd.entries()].filter(([k]) => !k.startsWith("_") && !k.startsWith("$")).map(([k, v]) => [k, typeof v === "string" ? v : v.name]));
@@ -231,6 +233,10 @@ export async function firstTime(fd: FormData): Promise<boolean> {
   holdToken(t, sig);
   const hit = await madeOf(t);
   if (!hit) return true;
+  if (opts.rows && isChanged(hit)) {
+    dropToken();
+    return true;
+  }
   if (isChanged(hit) || hit.made_url || hit.made_msg) throw new DuplicateSubmit(t);
   dropToken();
   return false;

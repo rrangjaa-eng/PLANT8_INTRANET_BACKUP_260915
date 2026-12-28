@@ -487,12 +487,34 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
       const again = await bulk(sent);
       expect(again.error).toBeUndefined();
       expect(again.msg).toMatch(/이미 저장되었습니다.*1건을 저장했습니다. 새 항목 1건을 등록/);
-      // 고쳐서 다시 보냈으면 저장된 것처럼 알리지 않는다
-      expect((await bulk({ ...sent, l: [a.row({ remark: "__다시보냄3" })] })).error).toMatch(/처음 보낸 내용은 이미 저장/);
+      // 고쳐서 다시 보냈으면 저장된 것처럼 알리지 않는다. 줄마다 지금 고칠 수 있는지를 새로 본다
+      const changed = await bulk({ ...sent, l: [a.row({ remark: "__다시보냄3" })] });
+      expect(changed.msg).toBeUndefined();
+      expect(changed.error).toMatch(/승인이 나서/);
     } finally {
       await exec("UPDATE fone_project SET confirm_admin = 'N' WHERE pro_num = ?", [proNum]);
     }
     expect([await count("__다시보냄2"), await count("__다시보냄3"), await count("__다시보냄새")]).toEqual([1, 0, 1]);
+  });
+  it("「일괄 저장」 응답이 끊겨 「다시 시도」로 새로 연 화면에서 다시 누르면, 표의 줄이 달라졌어도 고쳐 보냈다고 거절하지 않고 두 번 넣지도 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const a = await line("__새로연화면");
+    const n = rowIn({ remark: "__새로연화면새", execute: "100" }) as unknown as Record<string, string>;
+    const once = crypto.randomUUID();
+    expect((await bulk({ l: [a.row({ remark: "__새로연화면2" })], n: [n], once })).msg).toMatch(/1건을 저장했습니다. 새 항목 1건을 등록/);
+    // 새로 연 화면: 저장된 줄은 손대지 않은 줄로, 방금 등록된 줄도 표의 한 줄로 온다. 새 줄과 표는 되채워진다
+    const { getLine, LINE_VER } = await import("@/lib/repo/lines");
+    const { verOf } = await import("@/lib/ver");
+    const made = (await one<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__새로연화면새'", [proNum]))!.num;
+    const now = async (num: number, remark: string) => a.row({ num: String(num), ver: verOf((await getLine(num))!, LINE_VER), remark, dirty: "N" });
+    const l = [await now(a.l.num, "__새로연화면2"), await now(made, "__새로연화면새")];
+    const again = await bulk({ l, n: [n], once });
+    expect(again.error).toBeUndefined();
+    expect(again.msg).toMatch(/이미 등록되어 있어 두 번 넣지 않았습니다/);
+    // 새로 적은 줄을 함께 보내면 그 줄은 등록된다
+    const more = rowIn({ remark: "__새로연화면더", execute: "100" }) as unknown as Record<string, string>;
+    expect((await bulk({ l, n: [n, more], once })).msg).toMatch(/새 항목 1건을 등록했습니다. 새 항목 1건은 이미 등록/);
+    expect([await count("__새로연화면새"), await count("__새로연화면더")]).toEqual([1, 1]);
   });
   it("「일괄 저장」의 결과 안내(페이먼트 금액·풀린 승인)는 저장과 함께 표에 적힌다(5차 검토 56)", async (ctx) => {
     if (!up) return ctx.skip();
