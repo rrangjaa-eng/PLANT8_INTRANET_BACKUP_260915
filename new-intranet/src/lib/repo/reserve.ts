@@ -228,9 +228,11 @@ export type BillInput = { client_num: number; issue_date: string; total: number;
 /** 계산서 1장과 그 첫 PO별 리저브(들)를 한 번에 */
 export async function insertBill(me: Who, b: BillInput, reserves: ReserveInput[], alsoDo: (c: PoolConnection, billId: number, ids: number[]) => Promise<unknown>): Promise<number> {
   return write(async (c) => {
-    // 잠그는 차례는 프로젝트(번호 순) → 클라이언트: 프로젝트 저장(holdClient)·15분 가져오기와 같은 차례라야 서로 기다리지 않는다
-    if (b.moved_from) await checkProject(b.moved_from, c, "이관 원본 프로젝트");
-    for (const n of [...new Set(reserves.map((r) => r.from_pro_num ?? 0))].filter((n) => n > 0).sort((x, y) => x - y)) await checkProject(n, c, "발생 프로젝트");
+    // 잠그는 차례는 프로젝트(이관 원본·발생을 한데 모아 번호 순) → 클라이언트: 프로젝트 저장(holdClient)·15분 가져오기와 같은 차례라야 서로 기다리지 않는다
+    const pros = new Map<number, string>();
+    if (b.moved_from) pros.set(b.moved_from, "이관 원본 프로젝트");
+    for (const r of reserves) if (r.from_pro_num && !pros.has(r.from_pro_num)) pros.set(r.from_pro_num, "발생 프로젝트");
+    for (const [n, label] of [...pros].sort(([x], [y]) => x - y)) await checkProject(n, c, label);
     await checkClient(b.client_num, c);
     const why = checkSplit(b.total, reserves.map((r) => r.amount));
     if (why) throw new FormError(why);

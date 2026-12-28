@@ -164,6 +164,28 @@ describe("리저브 장부 (로컬 DB)", () => {
     expect((await getReserve(big.id))!.planned).toBe(0);
   });
 
+  it("이관 원본의 번호가 발생 프로젝트보다 커도 번호가 작은 프로젝트부터 잠근다(15분 가져오기와 서로 기다리지 않게)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [lo, hi] = [proA, proB].sort((x, y) => x - y);
+    const me = await pool().getConnection();
+    try {
+      await me.beginTransaction();
+      await me.query("SELECT 1 FROM fone_project WHERE pro_num = ? FOR UPDATE", [lo]);
+      const saving = insertBill(ME, { client_num: clientNum, issue_date: "2026-12-02", total: 1000, memo: "", moved_from: hi }, [{ po_no: "PO-L", amount: 1000, from_pro_num: lo, memo: "" }], noop);
+      saving.catch(() => {});
+      await new Promise((r) => setTimeout(r, 800));
+      // 작은 번호를 기다리는 동안 큰 번호는 아직 잡지 않았다. 잡고 있으면 NOWAIT 가 바로 실패한다
+      await expect(me.query("SELECT 1 FROM fone_project WHERE pro_num = ? FOR UPDATE NOWAIT", [hi])).resolves.toBeTruthy();
+      await me.commit();
+      const id = await saving;
+      bills.push(id);
+      await deleteBill(id, noop);
+    } finally {
+      await me.rollback();
+      me.release();
+    }
+  });
+
   it("잔액이나 사용 예정이 있으면 메뉴를 닫을 수 없다", async (ctx) => {
     if (!up) return ctx.skip();
     const t = await ledgerTotals();

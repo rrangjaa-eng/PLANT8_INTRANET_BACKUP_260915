@@ -452,3 +452,4 @@
 | 2026-12-28 | 점검 | 15분 가져오기 반영은 건드릴 프로젝트를 번호 순으로 먼저 잠근다(프로젝트 → 줄 → 페이먼트). 예전 인트라넷에서 승인요청된 것은 결재 기록 사유에 「승인요청」을 적어 며칠째인지를 그때부터 센다 | scripts/syncMerge.ts, src/lib/repo/payments.ts, src/lib/repo/projects.ts |
 | 2026-12-28 | 점검 | 「계좌 바뀜」은 계좌를 고친 것뿐 아니라, 전부터 지급하던 업체명으로 업체를 새로 등록하거나 다른 업체의 이름을 바꾼 것도 알린다. 처음 거래하는 업체의 등록은 알리지 않는다 | src/lib/repo/paymentSigns.ts |
 | 2026-12-28 | 점검 | 돌아갈 주소(safePath)는 글자 모양이 아니라 브라우저가 읽은 결과로 앱 안쪽인지 본다. useEffect 는 언제 도는지 늘 적는다(tests/client-effects.test.ts) | src/lib/form.ts, src/components/PickAll.tsx |
+| 2026-12-28 | 점검 | 큰 화면을 처음 열 때 화면 전체가 지워졌다 다시 그려지던 것은 Next 15 안의 React 오류(418)다. React 19.3 의 공식 고침을 빌드할 때 넣고, Next 를 올려 이미 고쳐졌으면 뺀다 | scripts/reactReplayFix.cjs, next.config.ts |
