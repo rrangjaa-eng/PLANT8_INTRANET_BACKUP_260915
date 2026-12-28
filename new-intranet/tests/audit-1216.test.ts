@@ -188,7 +188,7 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
     const before = await one<{ n: number }>("SELECT COUNT(*) n FROM CARD_USED WHERE event_num = ?", [gone]);
     await expect(
       insertCardUses(
-        { gubun: "", cate1: 0, cate2: 0, cate1_text: "", cate2_text: "", neo_team: "", neo_subteam: "", card_gbn: "시험", event_num: gone, event_tit: "", event_date: "", writer: "시험" },
+        { gubun: "", cate1: 0, cate2: 0, cate1_text: "", cate2_text: "", neo_team: "", neo_subteam: "", card_gbn: "시험", event_num: gone, writer: "시험" },
         [{ used_date: "2026.12.16", used_name: "시험", reason: "시험", money: 1000, remark: "" }],
         { neo_no: 0, neo_id: "__t", neo_name: "시험", neo_team: "", neo_subteam: "", neo_manager: "", neo_auth: 1, neo_mail: null },
       ),

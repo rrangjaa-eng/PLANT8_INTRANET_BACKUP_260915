@@ -98,7 +98,7 @@ export async function usablePartnerSql(p: string, db: Db = pool()): Promise<{ sq
     `SELECT P.num FROM fone_partners P LEFT JOIN app_partner_account A ON A.partner_num = P.num
      WHERE COALESCE(P.account_number, '') <> '' AND (A.partner_num IS NULL OR NOT ${accountFreshSql("A", "P")})`, [], db);
   const nums = [...(await partnerAccounts(stale.map((r) => Number(r.num)), db)).values()].filter(usableAccount).map((x) => x.partner_num);
-  const kept = `EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = ${p}.num AND ${accountFreshSql("X", p)} AND X.sure = 1 AND TRIM(X.bank) <> '' AND TRIM(X.account_no) <> '' AND TRIM(X.holder) <> '')`;
+  const kept = `EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = ${p}.num AND ${accountFreshSql("X", p)} AND X.sure = 1 AND ${teamNameSql("X.bank")} <> '' AND ${teamNameSql("X.account_no")} <> '' AND ${teamNameSql("X.holder")} <> '')`;
   return nums.length ? { sql: `(${kept} OR ${p}.num IN (${nums.map(() => "?").join(",")}))`, params: nums } : { sql: kept, params: [] };
 }
 

@@ -4,7 +4,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
 import { REFILLED, SENT } from "./ActionForm";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
-import { FORM_SAVED, groupsOf } from "./keepGroup";
+import { EDITED, FORM_SAVED, groupsOf } from "./keepGroup";
 import { clashText, mergeMine } from "@/lib/mergeMine";
 import { baseAfter, findForm, identOf, ordOf, type FormMark } from "@/lib/keepForm";
 
@@ -16,6 +16,7 @@ import { baseAfter, findForm, identOf, ordOf, type FormMark } from "@/lib/keepFo
  *      그래도 두 번 도착한 등록은 서버가 한 번용 표(Once)로 한 번만 받는다.)
  *  3) 검색 상자의 선택 칸을 바꾸면 바로 검색한다.
  *  4) 한 폼을 보내고 돌아올 때, 같은 화면의 다른 폼에 적던 내용도 지킨다(아래 others).
+ *  5) 한 폼이 저장 중이면 같은 화면의 다른 저장 폼은 끝날 때까지 기다린다(아래 sendingOf).
  *
  * 다시 채울 때는 내가 고친 칸만 채운다(사용자 결정 2026-12-28, 동시-12). 칸마다 화면을 열 때의 값(orig)을 함께 적어 두었다가,
  * 돌아온 화면의 지금 값과 견준다(lib/mergeMine). 여러 칸이 한 덩어리인 입력은 그 부품이 덩어리째 합친다(keepGroup). 예전엔 모든 칸을 내 화면 값으로 되돌려, 남이 먼저 고쳐 거절된 저장을
@@ -280,6 +281,27 @@ function restoreOnce(rec: Rec, decided: Decided): { missing: number } {
   return { missing };
 }
 
+type Marked = Pick<HTMLElement, "dataset">;
+/**
+ * 지금 저장 중인 폼. 저장은 한 화면에서 한 번에 하나만 보낸다.
+ * 돌아온 화면이 「어느 폼의 답인지」는 주소의 msg·error 뿐이라 알 수 없고, 그래서 보낸 폼(lastSent)·함께 있던 폼(others)·보관(KEY)은 자리가 하나다.
+ * 예전엔 막기를 폼마다 따로 해, 앞 저장이 끝나기 전에 다른 묶음을 저장하면 그 자리를 덮어써 앞 폼에 적은 내용을 잃거나 다른 폼에 답을 붙였다.
+ * Next 도 저장을 하나씩 차례로 보내므로(app-router-instance) 기다려도 늦어지지 않는다.
+ * 따로 적어 두지 않고 화면에 있는 폼의 표시(data-busy="1")를 그때그때 본다: 폼이 화면에서 떨어지거나(저장 뒤 화면 이동·오류 화면)
+ * ActionForm 이 전송이 끝나 표시를 떼면 저절로 풀린다.
+ */
+export const sendingOf = <T extends Marked>(forms: T[]): T | undefined => forms.find((f) => f.dataset.busy === "1");
+/** 보내는 폼에 저장 중 표시를, 나머지에는 기다림 표시("wait")를 단다. 모양은 같다(CSS form[data-busy]: 저장 단추가 흐려지고 눌리지 않음) */
+export function markSending<T extends Marked>(form: T, forms: T[]) {
+  for (const f of forms) f.dataset.busy = "wait";
+  form.dataset.busy = "1";
+}
+/** 저장 중인 폼이 없으면 기다리던 폼을 푼다 */
+export function freeWaiting(forms: Marked[]) {
+  if (sendingOf(forms)) return;
+  for (const f of forms) if (f.dataset.busy === "wait") delete f.dataset.busy;
+}
+
 /** 마지막으로 보낸 저장 폼: 완료 안내로 돌아오면 이 폼이 저장된 것이다 */
 let lastSent: HTMLFormElement | null = null;
 
@@ -355,25 +377,37 @@ export function FormKeeper() {
       const form = e.target;
       if (!(form instanceof HTMLFormElement)) return;
       if (isGet(form)) return;
-      if (form.dataset.busy === "1") {
+      if (sendingOf(posts())) {
         e.preventDefault();
         e.stopImmediatePropagation();
         return;
       }
       // 전송이 끝나면 ActionForm 이 실제 전송 상태(useFormStatus)를 보고 뗀다. 화면이 바뀌면 아래에서 모두 뗀다
-      form.dataset.busy = "1";
+      markSending(form, posts());
       lastSent = form;
-      if (form.dataset.nokeep !== undefined) return;
+      // data-nokeep(줄 삭제 등)은 「이 폼의 칸은 되채우지 않는다」는 뜻이다. 함께 있던 다른 폼은 똑같이 지킨다
       holdOthers(form);
-      const rec: Rec = { ...snapshot(form), others: others.size ? [...others.values()] : undefined };
+      const own = snapshot(form);
+      if (form.dataset.nokeep !== undefined) own.fields = own.groups = [];
+      const rec: Rec = { ...own, others: others.size ? [...others.values()] : undefined };
       if (!rec.fields.length && !rec.groups.length && !rec.others) return;
       store(location.pathname === "/login" ? KEY_LOGIN : KEY, rec);
     };
     const onTouch = (e: Event) => {
       if (!e.isTrusted || !isEl(e.target) || !e.target.form || isGet(e.target.form)) return;
-      touched.add(e.target.form);
-      // 저장이 끝나기를 기다리며 다른 폼에 더 적은 것까지 지킨다
-      if (!returned && lastSent && lastSent !== e.target.form && e.target.form.dataset.nokeep === undefined) others.set(e.target.form, snapshot(e.target.form));
+      // 글자 칸은 적을 때마다 input 이 온다. change 는 칸을 떠날 때 오는데, 적던 채로 화면이 새로 붙으면 폼이 떼어지는 도중에 와서
+      // 이미 사라진 부품(keepGroup)의 값을 빈 것으로 덮어썼다
+      if (e.type === "change" && !(e.target instanceof HTMLSelectElement || e.target.type === "checkbox" || e.target.type === "radio")) return;
+      onEdit(e.target.form);
+    };
+    const onEdit = (form: HTMLFormElement) => {
+      touched.add(form);
+      // 저장이 끝나기를 기다리며 다른 폼에 더 적은 것까지 지킨다. 로그인·오류 화면을 거쳐 올 때를 위해 보관한 것에도 더한다
+      if (returned || !lastSent || lastSent === form || form.dataset.nokeep !== undefined) return;
+      others.set(form, snapshot(form));
+      const key = location.pathname === "/login" ? KEY_LOGIN : KEY;
+      const rec = load(key) ?? { ...snapshot(lastSent), fields: [], groups: [] };
+      store(key, { ...rec, others: [...others.values()] });
     };
     const onHand = (e: Event) => {
       if (e.isTrusted && returned) others.clear();
@@ -385,6 +419,7 @@ export function FormKeeper() {
     };
     // 늦게 생기는 칸(줄 추가·고르면 열리는 칸)도 처음 보일 때 기준값을 적는다. 되채우기의 감시보다 먼저 만들어 먼저 불린다
     const seenObs = new MutationObserver(() => {
+      freeWaiting(posts()); // 저장 중이던 폼이 화면에서 떨어졌다(화면 이동·오류 화면)
       markBase();
       reviveOthers();
     });
@@ -394,9 +429,15 @@ export function FormKeeper() {
       [window, "submit", onSubmit, true],
       [window, "pointerdown", onHand, true],
       [window, "keydown", onHand, true],
-      [window, SENT, () => (returned = true)],
-      [window, "input", onTouch, true],
-      [window, "change", onTouch, true],
+      [window, SENT, () => {
+        returned = true;
+        freeWaiting(posts());
+      }],
+      // 값을 쥔 부품이 새 값을 받은 뒤에 적도록 마지막(bubble)에 듣는다. 먼저 들으면 마지막 한 번 고친 것이 빠진다
+      [window, "input", onTouch],
+      [window, "change", onTouch],
+      // 줄 삭제·순서 바꾸기처럼 단추로 고친 것(input 이벤트가 없다)
+      [window, EDITED, (e: CustomEvent<HTMLFormElement>) => onEdit(e.detail)],
       [window, "change", onChange],
       // 기준값을 아직 못 적은 칸을 사용자가 처음 건드리기 직전에 적는다(감시가 놓친 칸 대비)
       [window, "focusin", () => markBase(), true],
@@ -408,7 +449,6 @@ export function FormKeeper() {
   }, []);
 
   useEffect(() => {
-    document.querySelectorAll<HTMLFormElement>("form[data-busy]").forEach((f) => delete f.dataset.busy);
     rememberList(pathname, query);
     const q = new URLSearchParams(query);
     const hasErr = q.has("error");
@@ -416,6 +456,9 @@ export function FormKeeper() {
 
     const how = baseAfter(was.current, { path: pathname, query });
     was.current = { path: pathname, query };
+    // 앞 저장의 안내를 주소에서 떼는 사이(FlashUrl) 다음 저장을 눌렀다: 저장의 답이 온 것이 아니므로 저장 중 표시와 방금 적어 둔 것을 지우지 않는다
+    if (how === "keep" && !hasErr && sendingOf(posts())) return;
+    document.querySelectorAll<HTMLFormElement>("form[data-busy]").forEach((f) => delete f.dataset.busy);
     const sent = lastSent;
     if (how !== "keep") {
       lastSent = null;

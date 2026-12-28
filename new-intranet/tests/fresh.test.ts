@@ -134,7 +134,8 @@ async function cleanup() {
   await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [`${T}%`]);
   await exec("DELETE FROM app_member_auth WHERE neo_id LIKE ?", [`${T}%`]);
   await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM app_ledger WHERE year = 2098 AND pro_num = 987654");
+  await exec("DELETE G FROM app_ledger G JOIN fone_project P ON P.pro_num = G.pro_num WHERE P.project_name = ?", [`${T}대조표`]);
+  await exec("DELETE FROM fone_project WHERE project_name = ?", [`${T}대조표`]);
 }
 
 beforeAll(async () => {
@@ -253,14 +254,20 @@ describe("잠그고 다시 확인 — 화면을 연 뒤 남이 고치면 저장�
 
   it("대조표: 화면이 본 값과 지금 값이 다르면 멈추고, 없던 줄은 빈 지문으로 본다", async (ctx) => {
     if (!up) return ctx.skip();
-    await expect(tx((c) => lockLedger(2098, 987654, "", "[시험]", c))).resolves.toBeUndefined();
-    await saveLedger(2098, 987654, { sales: 100, cost: 50, memo: "a|b" }, { ...mem, neo_no: 0, neo_id: T, neo_mail: null });
-    const was = ledgerSig(await getLedger(2098, 987654));
+    // 없는 프로젝트의 대조표 줄은 잠글 수도 넣을 수도 없다
+    await expect(tx((c) => lockLedger(2098, 987654321, "", "[시험]", c))).rejects.toThrow("이미 삭제되었을 수 있습니다");
+    const pro = Number((await exec("INSERT INTO fone_project (project_name) VALUES (?)", [`${T}대조표`])).insertId);
+    ctx.onTestFinished(async () => {
+      await deleteLedger(2098, pro);
+      await exec("DELETE FROM fone_project WHERE pro_num = ?", [pro]);
+    });
+    await expect(tx((c) => lockLedger(2098, pro, "", "[시험]", c))).resolves.toEqual({ before: undefined, title: `${T}대조표` });
+    await saveLedger(2098, pro, { sales: 100, cost: 50, memo: "a|b" }, { ...mem, neo_no: 0, neo_id: T, neo_mail: null });
+    const was = ledgerSig(await getLedger(2098, pro));
     // 메모에 | 가 있어도 다른 값과 지문이 겹치지 않는다
     expect(ledgerSig({ sales: 100, cost: 50, memo: "a|b" })).not.toBe(ledgerSig({ sales: 100, cost: null, memo: "50|a|b" }));
-    await exec("UPDATE app_ledger SET memo = '남이 고침' WHERE year = 2098 AND pro_num = 987654");
-    await expect(tx((c) => lockLedger(2098, 987654, was, "[시험]", c))).rejects.toThrow("다른 사람이 고쳤습니다");
-    await deleteLedger(2098, 987654);
+    await exec("UPDATE app_ledger SET memo = '남이 고침' WHERE year = 2098 AND pro_num = ?", [pro]);
+    await expect(tx((c) => lockLedger(2098, pro, was, "[시험]", c))).rejects.toThrow("다른 사람이 고쳤습니다");
   });
 });
 

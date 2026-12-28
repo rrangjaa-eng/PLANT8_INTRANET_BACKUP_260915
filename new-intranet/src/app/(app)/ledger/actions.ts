@@ -7,7 +7,6 @@ import { firstTime, run } from "@/lib/action";
 import { tx, type Db } from "@/lib/db";
 import { isAdminTeam, type Member } from "@/lib/roles";
 import { audit } from "@/lib/audit";
-import { getProject } from "@/lib/repo/projects";
 import { deleteLedger, getLedger, ledgerSig, lockLedger, saveLedger, type LedgerValue } from "@/lib/repo/ledger";
 import { MAX_LEDGER } from "@/lib/money";
 
@@ -40,15 +39,14 @@ const shown = (v: LedgerValue | undefined) => ({
  * was = 화면이 처음 보여 준 값의 지문(ledgerSig). 넣기는 「아직 없음」(빈 글자)으로 본다(그사이 다른 사람이 같은 프로젝트를 넣었으면 덮지 않는다)
  */
 async function saveOne(me: Member, year: number, proNum: number, v: LedgerValue, label: string, db: Db, was: string): Promise<boolean> {
-  const p = await getProject(proNum, db);
-  if (!p) throw new FormError(`${label}: 프로젝트를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.`);
   if (v.sales === null && v.cost === null)
     throw new FormError(`${label}: 회계 원장 매출이나 비용을 적어 주세요. 대조표에서 제외하려면 그 프로젝트의 휴지통을 누릅니다.`);
-  const before = await lockLedger(year, proNum, was, label, db);
+  // 프로젝트가 있는지와 행사명은 잠근 뒤의 것만 쓴다
+  const { before, title } = await lockLedger(year, proNum, was, label, db);
   if (ledgerSig(before) === ledgerSig(v)) return false;
   await saveLedger(year, proNum, v, me, db);
   await audit(me, {
-    kind: "project", action: before ? "수정" : "추가", num: proNum, pro: proNum, title: p.project_name ?? "",
+    kind: "project", action: before ? "수정" : "추가", num: proNum, pro: proNum, title,
     before: shown(before), after: shown(v), note: `${year}년 회계 원장 대조표`,
   }, db);
   return true;
@@ -110,10 +108,9 @@ export async function removeLedger(fd: FormData) {
     if (!(await getLedger(year, proNum))) redirect(withMsg(back, "이미 대조표에서 뺀 프로젝트입니다."));
     // 잠그고 다시 확인: 화면을 연 뒤 그 줄이 고쳐졌으면 빼지 않는다. 빼기와 변경 기록은 한 트랜잭션
     await tx(async (c) => {
-      const before = await lockLedger(year, proNum, str(fd, "was", 40), "제외할 프로젝트", c);
+      const { before, title } = await lockLedger(year, proNum, str(fd, "was", 40), "제외할 프로젝트", c);
       await deleteLedger(year, proNum, c);
-      const p = await getProject(proNum, c);
-      await audit(me, { kind: "project", action: "수정", num: proNum, pro: proNum, title: p?.project_name ?? "", before: shown(before), after: shown(undefined), note: `${year}년 회계 원장 대조표에서 제외 (프로젝트 기록은 그대로)` }, c);
+      await audit(me, { kind: "project", action: "수정", num: proNum, pro: proNum, title, before: shown(before), after: shown(undefined), note: `${year}년 회계 원장 대조표에서 제외 (프로젝트 기록은 그대로)` }, c);
     });
     redirect(withMsg(back, "대조표에서 뺐습니다. 프로젝트 기록은 그대로입니다."));
   }, "/ledger");

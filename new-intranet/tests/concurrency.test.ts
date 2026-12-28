@@ -211,7 +211,7 @@ describe("두 사람이 같은 것을 함께 지울 때", () => {
   it("이미 지워진 법인카드 내역을 지우면 false(지운 것 없음)를 돌려준다", async (ctx) => {
     if (!up) return ctx.skip();
     const gone = Number((await one<{ n: number }>("SELECT COALESCE(MAX(num), 0) + 1000 n FROM CARD_USED"))?.n);
-    expect(await deleteCardUse(gone)).toBe(false);
+    expect(await deleteCardUse(gone, "")).toBe(false);
   });
 });
 

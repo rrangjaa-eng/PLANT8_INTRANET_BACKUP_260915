@@ -6,9 +6,10 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
+import { verOf } from "@/lib/action";
 import { canDeleteCardUse, canEditCardUse, canReturnCardUse, projectLocked } from "@/lib/rules";
 import { CARD_EVENT_LABEL, CARD_RETURN, CARD_RETURN_ASK } from "@/lib/cardKinds";
-import { CARD_GENERAL, CARD_SORT, cardTeamOptions, cardUserOptions, cardWriterOptions, cardYearOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
+import { CARD_GENERAL, CARD_SORT, CARD_VER, cardTeamOptions, cardUserOptions, cardWriterOptions, cardYearOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
 import { getProject } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
@@ -171,7 +172,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                   <td className="wrap m-full" data-l="사용 내용">{c.used_remark}</td>
                   {delCol && <td className="m-del print-drop">
                     {canDeleteCardUse(me, c, flags) && (
-                      <ActionForm action={removeCardUse}>
+                      <ActionForm ver={verOf(c, CARD_VER)} action={removeCardUse}>
                         <input type="hidden" name="num" value={c.num} />
                         <input type="hidden" name="back" value={back} />
                         <DelButton message={c.event_num ? "삭제하시겠습니까? 프로젝트 실행가에서도 빠집니다." : "삭제하시겠습니까?"} what={`${c.used_reason ?? ""} 사용 내역`.trim()} />

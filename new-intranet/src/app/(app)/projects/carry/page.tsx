@@ -6,7 +6,7 @@ import { won } from "@/lib/money";
 import { eventDateOf, kstYear, showDate, showDates } from "@/lib/dates";
 import { advanceOf, baseYearOf, CARRY_FROM, carryGap, carryUndoTo } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
-import { listCarry, type CarryRow } from "@/lib/repo/carry";
+import { carryVer, listCarry, type CarryRow } from "@/lib/repo/carry";
 import { projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
@@ -60,7 +60,9 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
     const expect = Number(r.expect_total ?? 0);
     const gap = carryGap(expect, inv, year, eventYear);
     return { r, state: stateOf(r), total: gap.issued, expect, left: gap.left, reason: gap.reason, eventYear, advance: advanceOf(inv, year + 1, eventYear), ...listCode(r.project_name) };
-  }).filter((x) => x.state === "carried" || x.left > 0);
+  })
+    // 이미 정한 것(이월 확정·이월 안 함)은 계산서를 모두 발행한 뒤에도 남긴다: 빠지면 「미확인으로 되돌리기」를 누를 곳이 없다
+    .filter((x) => x.state !== "wait" || x.left > 0);
   const search = (q.search ?? "").trim().slice(0, 100);
   const sort = parseSort(q, CARRY_SORT);
   const list = sortList(all.filter((x) => (view === "all" || x.state === view) && looseHas(x.r.project_name, search)), sort, CARRY_SORT);
@@ -69,7 +71,8 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
   const sumOf = (s: State) => all.filter((x) => x.state === s).reduce((a, x) => a + x.advance, 0);
   const back = "/projects/carry" + qs(params);
   const act = (x: (typeof all)[number], a: string, label: string, message: string, cls = "btn mini", from = year) => (
-    <ActionForm action={carryDecide}>
+    // 지문: 이 화면이 보여 준 결정. 그사이 다른 사람이 정했으면 저장이 멈춘다(carryActions)
+    <ActionForm action={carryDecide} ver={carryVer(x.r)}>
       <input type="hidden" name="pro_num" value={x.r.pro_num} />
       <input type="hidden" name="carry_act" value={a} />
       <input type="hidden" name="from_year" value={from} />
@@ -124,7 +127,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                 <td className="n" data-l="견적금액">{won(x.expect)}</td>
                 <td className="n" data-l="계산서 발행">{won(x.total)}</td>
                 <td className="n" data-l="미발행 잔액">{won(Math.max(0, x.left))}</td>
-                <td data-l="이월 사유">{x.reason || "관리팀이 직접 이월"}</td>
+                <td data-l="이월 사유">{x.reason || (x.state === "kept" ? "-" : "관리팀이 직접 이월")}</td>
                 <td className="n" data-l="이월하면 선수금">{won(x.advance)}</td>
                 <td className="row-actions m-acts">
                   {x.state === "wait" && (

@@ -6,7 +6,7 @@ import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { dotOf, parseYmd } from "@/lib/dates";
-import { CARD_ITEM_MAX, CARD_RETURN, CARD_USER_ETC, cardEventOf, cardUserName } from "@/lib/cardKinds";
+import { CARD_ITEM_MAX, CARD_RETURN, CARD_USER_ETC, cardUserName } from "@/lib/cardKinds";
 import { MAX_CARD } from "@/lib/money";
 import { isMgmt, sameName, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
@@ -75,8 +75,6 @@ export async function saveCardUse(fd: FormData) {
       neo_subteam: subteam,
       card_gbn: cardGbn,
       event_num: p ? p.pro_num : null,
-      // 행사명·행사일 복사본은 cardKinds.cardEventOf 한 곳에서 (행사일은 10자 칸이라 시작일만)
-      ...cardEventOf(p),
       // 등록자는 실제로 등록자 이름이다 (예전엔 아무 이름이나 적을 수 있었다). 고칠 때는 처음 등록자 이름을 그대로 둔다
       writer: (c?.writer ?? "").trim() || me.neo_name,
     };
@@ -139,7 +137,7 @@ export async function removeCardUse(fd: FormData) {
     if (!canDeleteCardUse(me, c, p ?? null)) throw new FormError("등록자는 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 지울 수 있습니다.");
     let note = "";
     // 변경 기록은 지우기와 같은 트랜잭션에서, 지운 바로 그 모습으로
-    const done = await deleteCardUse(c.num, me, async (conn, before, reopened) => {
+    const done = await deleteCardUse(c.num, str(fd, "_ver", 40), me, async (conn, before, reopened) => {
       note = reopened ? REOPEN_NOTE : "";
       await audit(me, { kind: "card", action: "삭제", num: before.num, pro: before.event_num, title: `${before.card_gbn ?? ""} · ${before.used_reason ?? ""}`, before }, conn);
     });

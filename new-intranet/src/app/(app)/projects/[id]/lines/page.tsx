@@ -23,7 +23,7 @@ import { DelButton } from "@/components/DelButton";
 import { ConfirmButton } from "@/components/Confirm";
 import { CARD_RETURN, CARD_RETURN_ASK } from "@/lib/cardKinds";
 import { isMgmt } from "@/lib/roles";
-import { cardWritersForProject } from "@/lib/repo/cards";
+import { CARD_VER, cardUsesForProject } from "@/lib/repo/cards";
 import { removeCardUse, returnCard } from "../../../cards/actions";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
@@ -55,9 +55,12 @@ export default async function LinesPage(props: {
   const payFor = (l: { num: number }) => payOf.get(l.num) ?? null;
   const canOpenPay = await visiblePaymentNums(me, payments);
   // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
-  const cardNums = await cardWritersForProject(p.pro_num);
+  const cardUses = await cardUsesForProject(p.pro_num);
   /** 다른 사람이 내 프로젝트에 붙인 법인카드 사용: 「내 행사 아님」으로 떼어 돌려보낼 수 있다 */
-  const canReturn = (l: { card_num: number | null }) => cardNums.has(Number(l.card_num)) && canReturnCardUse(me, { writeID: cardNums.get(Number(l.card_num)) ?? null }, p);
+  const canReturn = (l: { card_num: number | null }) => {
+    const use = cardUses.get(Number(l.card_num));
+    return !!use && canReturnCardUse(me, use, p);
+  };
   const cardDel = isMgmt(me) && !projectLocked(p);
   const locked = projectLocked(p);
   // 잠긴 프로젝트에도 관리팀은 조정 줄을 더할 수 있다. 「줄 추가」로 나오는 새 줄은 「조정」이 켜진 채 고정된다
@@ -276,10 +279,10 @@ export default async function LinesPage(props: {
         </ActionForm>
       ))}
       {cardDel && lines.filter(isCardLine).map((l) => {
-        const linked = !!l.card_num && cardNums.has(Number(l.card_num));
+        const use = l.card_num ? cardUses.get(Number(l.card_num)) : undefined;
         return (
-          <ActionForm key={`c${l.num}`} id={`delc-${l.num}`} action={linked ? removeCardUse : removeLine} hidden data-nokeep>
-            {linked ? <input type="hidden" name="num" value={l.card_num ?? ""} /> : <><input type="hidden" name="pro_num" value={p.pro_num} /><input type="hidden" name="num" value={l.num} /></>}
+          <ActionForm key={`c${l.num}`} id={`delc-${l.num}`} ver={use && verOf(use, CARD_VER)} action={use ? removeCardUse : removeLine} hidden data-nokeep>
+            {use ? <input type="hidden" name="num" value={l.card_num ?? ""} /> : <><input type="hidden" name="pro_num" value={p.pro_num} /><input type="hidden" name="num" value={l.num} /></>}
             <input type="hidden" name="back" value={back} />
           </ActionForm>
         );
