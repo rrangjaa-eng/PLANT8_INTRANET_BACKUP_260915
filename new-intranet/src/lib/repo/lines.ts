@@ -31,6 +31,9 @@ export type LineRow = {
  * 화면·인쇄는 quo_company·quo_remark 를 직접 보이지 않고 이 두 칸을 보인다(입력 칸의 기본값만 저장값).
  */
 export type Line = LineRow & { company_text: string; remark_text: string };
+/** 줄을 사람이 알아보는 이름: 「대분류 / 소분류 / 업체」 (변경 기록 제목·예전 인트라넷 수정 띠가 같이 쓴다) */
+export const lineTitle = (l: Pick<Line, "cate1_name" | "cate2_name" | "quo_company"> | undefined) =>
+  [l?.cate1_name, l?.cate2_name, l?.quo_company].map((x) => (x ?? "").trim()).filter(Boolean).join(" / ") || "견적 항목";
 
 export type LineFilter = { cate1?: string; cate2?: string; company?: string };
 

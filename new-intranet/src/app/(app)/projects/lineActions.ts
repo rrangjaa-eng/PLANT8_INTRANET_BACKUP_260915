@@ -3,12 +3,12 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, rowName, safePath, str, withMsg } from "@/lib/form";
-import { firstTime, reply, run, sameVer, verOf, type Reply } from "@/lib/action";
+import { firstTime, reply, run, sameVer, STALE_ROW, STALE_SAVE, verOf, type Reply } from "@/lib/action";
 import { tx, type Db } from "@/lib/db";
 import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
 import { isMgmt } from "@/lib/roles";
 import { getCardUse } from "@/lib/repo/cards";
-import { deleteLine, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput, type LockedLine } from "@/lib/repo/lines";
+import { deleteLine, getLine, insertLine, LINE_VER, lineTitle, updateLine, updateLineCells, type Line, type LineInput, type LockedLine } from "@/lib/repo/lines";
 import { linePayments, paymentForLine } from "@/lib/repo/payments";
 import { fixLineCompany, lockLineForEdit, lockLinesForEdit } from "@/lib/repo/lineLock";
 import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/projects";
@@ -17,8 +17,6 @@ import { cateChoiceNote, findCate2ByName } from "@/lib/repo/masters";
 import { audit } from "@/lib/audit";
 import { MAX_LINE } from "@/lib/money";
 
-const lineTitle = (l: Pick<Line, "cate1_name" | "cate2_name" | "quo_company"> | undefined) =>
-  [l?.cate1_name, l?.cate2_name, l?.quo_company].map((x) => (x ?? "").trim()).filter(Boolean).join(" / ") || "견적 항목";
 
 /** 한 줄 금액의 위 끝: 100억 원 미만 (자릿수를 잘못 적은 값이 그대로 저장되지 않게. 지금까지 가장 큰 줄은 1억 원 안쪽) */
 const MAX_AMOUNT = MAX_LINE;
@@ -91,16 +89,17 @@ export async function addQuoteLines(fd: FormData) {
       if (note) throw new FormError(`${list.length > 1 ? `${rowName(i)} 항목: ` : ""}${note}`);
     }
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    const { ids, reopened } = await tx(async (c) => {
+    const { reopened } = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
       const out: number[] = [];
       for (const v of list) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
+      // 변경 기록은 같은 트랜잭션에서(동시-16)
+      for (const id of out) {
+        const neo = await getLine(id, c);
+        await audit(me, { kind: "line", action: "추가", num: id, pro: p.pro_num, title: lineTitle(neo), after: neo, note: "사전견적 항목" }, c);
+      }
       return { ids: out, reopened: await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c) };
     });
-    for (const id of ids) {
-      const neo = await getLine(id);
-      await audit(me, { kind: "line", action: "추가", num: id, pro: p.pro_num, title: lineTitle(neo), after: neo, note: "사전견적 항목" });
-    }
     redirect(withMsg(back, `견적 항목 ${list.length}건을 등록했습니다.${reopened ? REOPEN_NOTE : ""}`));
   }, "/projects");
 }
@@ -139,10 +138,11 @@ async function readNew(raw: RawNew, where: string): Promise<LineInput> {
   }, where);
 }
 
-async function auditNew(me: Awaited<ReturnType<typeof requireUser>>, proNum: number, ids: number[], locked = false) {
+/** 변경 기록은 저장과 같은 트랜잭션(c) 안에서 적는다: 밖에서 다시 읽으면 그사이 남이 저장한 값이 내 기록에 섞인다(동시-16) */
+async function auditNew(me: Awaited<ReturnType<typeof requireUser>>, proNum: number, ids: number[], locked: boolean, c: Db) {
   for (const id of ids) {
-    const made = await getLine(id);
-    await audit(me, { kind: "line", action: "추가", num: id, pro: proNum, title: lineTitle(made), after: made, ...(locked ? { note: "승인이 끝난 프로젝트에 관리팀이 조정 항목 추가" } : {}) });
+    const made = await getLine(id, c);
+    await audit(me, { kind: "line", action: "추가", num: id, pro: proNum, title: lineTitle(made), after: made, ...(locked ? { note: "승인이 끝난 프로젝트에 관리팀이 조정 항목 추가" } : {}) }, c);
   }
 }
 
@@ -166,12 +166,13 @@ export async function addLineRow(input: { pro_num: number; once: string } & Reco
     const fd = new FormData();
     fd.set("_once", String(input?.once ?? ""));
     if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
-    const { id, reopened } = await tx(async (c) => {
+    const { reopened } = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c, locked);
       const id = await insertLine(p.pro_num, v, me.neo_id, c);
-      return { id, reopened: await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c) };
+      const reopened = await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c);
+      await auditNew(me, p.pro_num, [id], locked, c);
+      return { reopened };
     });
-    await auditNew(me, p.pro_num, [id], locked);
     return { ok: true, msg: "등록했습니다." + (reopened ? REOPEN_NOTE : "") };
   });
 }
@@ -281,7 +282,7 @@ export async function saveLinesBulk(fd: FormData) {
       if (!ch) continue;
       if (!lineEditable(line, p, payOf.get(line.num) ?? null)) throw new FormError(`${where}그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
       if (!sameVer(ver[i] ?? "", verOf(line, LINE_VER)))
-        throw new FormError(`${where}이 화면을 연 뒤에 다른 사람이 고쳤습니다. 내가 적던 내용은 다시 채워 두었습니다. 확인하고 한 번 더 저장하면 내 내용으로 저장됩니다.`);
+        throw new FormError(`${where}${STALE_SAVE}`);
       changes.push(ch);
     }
     // 표 안에서 「줄 추가」로 적은 새 줄: 아무것도 적지 않은 줄은 건너뛴다. 한 줄이라도 잘못되면 하나도 저장·등록하지 않는다
@@ -299,18 +300,19 @@ export async function saveLinesBulk(fd: FormData) {
     if (fresh.some((v) => !canAddLine(me, p, isAdjustInput(v)))) throw new FormError(LOCKED_ADD);
     if (!changes.length && !fresh.length) redirect(withMsg(back, "바뀐 내용이 없습니다."));
     if (fresh.length && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    const { ids, reopened } = await tx(async (c) => {
+    const { reopened } = await tx(async (c) => {
       // 잠긴 프로젝트는 고칠 줄이 없고(lineEditable) 관리팀의 조정 줄만 들어온다(canAddLine)
       await lockOpenProject(p.pro_num, c, locked && !changes.length);
       const held = await lockLinesForEdit(changes.map((ch) => ch.line), c);
       for (const ch of changes) await writeRow(ch, held.get(Number(ch.line.num))!, me.neo_id, c);
       const out: number[] = [];
       for (const v of fresh) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
-      return { ids: out, reopened: await reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c) };
+      const reopened = await reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c);
+      for (const ch of changes)
+        await audit(me, { kind: "line", action: "수정", num: ch.line.num, pro: p.pro_num, title: lineTitle(ch.line), before: ch.line, after: await getLine(ch.line.num, c) }, c);
+      await auditNew(me, p.pro_num, out, locked, c);
+      return { reopened };
     });
-    for (const ch of changes)
-      await audit(me, { kind: "line", action: "수정", num: ch.line.num, pro: p.pro_num, title: lineTitle(ch.line), before: ch.line, after: await getLine(ch.line.num) });
-    await auditNew(me, p.pro_num, ids, locked);
     const done = [changes.length ? `${changes.length}건을 저장했습니다.` : "", fresh.length ? `새 항목 ${fresh.length}건을 등록했습니다.` : ""].filter(Boolean).join(" ");
     redirect(withMsg(back, done + (reopened ? REOPEN_NOTE : "") + (await boundNote(p.pro_num, changes.map((c) => c.line.num)))));
   }, "/projects");
@@ -336,14 +338,22 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
     if (!lineEditable(line, p, pay)) throw new FormError("그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
     const sent = String(input?.ver ?? "");
     if (!sameVer(sent, now))
-      return { ok: false, msg: "이 화면을 연 뒤에 다른 사람이 이 항목을 고쳤습니다. 확인하고 「수정」을 한 번 더 누르면 내 내용으로 저장됩니다.", ver: now };
-    const reopened = await tx(async (c) => {
+      return { ok: false, msg: STALE_ROW, ver: now };
+    const done = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
-      await writeRow(ch, await lockLineForEdit(line, c), me.neo_id, c);
-      return reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c);
+      const held = await lockLineForEdit(line, c);
+      await writeRow(ch, held, me.neo_id, c);
+      const reopened = await reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c);
+      const after = await getLine(line.num, c);
+      await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line, after }, c);
+      return { reopened, after };
+    }).catch((e) => {
+      // 잠근 뒤 다시 보니 그사이 누가 고쳤다(lineLock): 줄을 새로 받아 내가 고친 칸만 남기도록 줄 저장 안내로 돌려준다
+      if (e instanceof FormError && e.message === STALE_SAVE) return null;
+      throw e;
     });
-    const after = await getLine(line.num);
-    await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line, after });
+    if (done === null) return { ok: false, msg: STALE_ROW };
+    const { reopened, after } = done;
     return { ok: true, msg: "저장했습니다." + (reopened ? REOPEN_NOTE : "") + (await boundNote(p.pro_num, [line.num])), ver: verOf(after, LINE_VER) };
   });
 }
@@ -359,8 +369,10 @@ export async function fixCompany(fd: FormData) {
     const company = checkLen(String(fd.get("company") ?? "").trim(), 45, "업체명");
     if (!company) throw new FormError("업체명을 적어 주세요.");
     if (company === (line.quo_company ?? "").trim()) redirect(withMsg(back, "바뀐 내용이 없습니다."));
-    if ((await fixLineCompany(me, p.pro_num, line.num, String(fd.get("was") ?? ""), company)) === "changed") redirect(withMsg(back, "그사이 다른 사람이 업체명을 고쳤습니다. 화면을 새로 불러왔습니다."));
-    await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line, after: await getLine(line.num), note: "승인이 끝난 프로젝트의 업체명만 고침" });
+    const r = await fixLineCompany(me, p.pro_num, line.num, String(fd.get("was") ?? ""), company, async (c) => {
+      await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line, after: await getLine(line.num, c), note: "승인이 끝난 프로젝트의 업체명만 고침" }, c);
+    });
+    if (r === "changed") redirect(withMsg(back, "그사이 다른 사람이 업체명을 고쳤습니다. 화면을 새로 불러왔습니다."));
     redirect(withMsg(back, "업체명을 저장했습니다."));
   }, "/projects");
 }

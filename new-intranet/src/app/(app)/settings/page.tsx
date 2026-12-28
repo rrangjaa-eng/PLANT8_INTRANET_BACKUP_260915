@@ -92,9 +92,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </nav>
 
       <Section id="years">
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.years)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="years" />
-          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.years)} />
           <label className="label" htmlFor="st-yearFrom">목록 연도 칸 첫 해</label>
           <span>
             <input id="st-yearFrom" name="yearFrom" type="number" min={YEAR_MIN} max={YEAR_MAX} defaultValue={st.yearFrom ?? ""} placeholder="자동" className="w110" />
@@ -114,9 +113,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </Section>
 
       <Section id="teams">
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.teams)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="teams" />
-          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.teams)} />
           <label className="label" htmlFor="st-teams">{PLAN_TEAM} 팀</label>
           <span>
             <textarea id="st-teams" name="teams" rows={Math.max(5, st.teams.length + 1)} defaultValue={st.teams.join("\n")} required />
@@ -153,9 +151,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </Section>
 
       <Section id="payment">
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.payment)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="payment" />
-          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.payment)} />
           <div className="full">
             <b>세금 구분과 계산식</b>
             {st.taxRulesBroken && <p className="flash error" role="alert">저장된 세금 구분을 읽지 못해 지금은 기본 세율로 계산하고 있습니다({st.taxRulesBroken}). 아래 목록을 확인해 다시 저장해 주세요.</p>}
@@ -191,9 +188,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             ? `지금 상태: 메일 서버 ${smtp.host}:${smtp.port} (${smtp.source}에서 읽음), 보내는 주소 ${smtp.from || "없음"}${st.mailOn ? "" : " · 발송은 꺼져 있음"}`
             : "지금 상태: 메일 서버가 정해지지 않아 반려 메일이 나가지 않습니다. 아래 칸을 채우고 저장한 뒤 시험 발송으로 확인해 주세요."}
         </p>
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.mail)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="mail" />
-          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.mail)} />
           <label className="label" htmlFor="st-mailOn">반려 메일 발송</label>
           <span>
             <select id="st-mailOn" name="mailOn" defaultValue={st.mailOn ? "Y" : "N"}>
@@ -267,9 +263,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </Section>
 
       <Section id="login">
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.login)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="login" />
-          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.login)} />
           <label className="label" htmlFor="st-sessionHours">로그인 유지 시간</label>
           <span>
             <input id="st-sessionHours" name="sessionHours" type="number" min={1} max={720} defaultValue={st.sessionHours} required className="w110" /> 시간
@@ -285,9 +280,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </Section>
 
       <Section id="screen">
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.screen)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="screen" />
-          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.screen)} />
           <label className="label" htmlFor="st-siteName">화면 이름</label>
           <span>
             <input id="st-siteName" name="siteName" defaultValue={st.siteName} required maxLength={20} />

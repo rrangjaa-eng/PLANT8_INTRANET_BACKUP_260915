@@ -14,12 +14,18 @@ export const REFILLED = "p8:refilled";
  *   - 전송이 끝나면(저장 뒤 화면 이동·오류 안내로 돌아옴): 여기서 data-busy 를 뗀다. 10초 넘게 걸리는 저장도 끝날 때까지 막힌다.
  * 전송이 끝나면 「p8:sent」를 알린다: 떠날까요 보호(InputGuard)가 저장이 됐는지 보고 적던 내용 표시를 지울지 정한다.
  * 화면에 아무것도 더 그리지 않는다(폼 안 칸 배치가 그대로다).
+ *
+ * ver: 고치는 화면의 지문(verOf …). 숨은 칸 _ver 로 보내고, 지문이 바뀌면 폼을 새로 그린다(결정 2026-12-28 동시-12).
+ *   다른 사람이 먼저 저장해 「다시 저장」으로 돌아오면 지문이 바뀌므로, 폼 안 칸이 모두 서버의 새 값으로 다시 서고
+ *   (손으로 고친 칸·useState 로 값을 들고 있는 칸 모두) 그 위에 FormKeeper 가 내가 고친 칸만 다시 채운다.
+ *   지문을 보내는 곳은 여기 하나다(tests/fresh.test.ts 가 name="_ver" 를 직접 쓰는 화면이 없는지 본다).
  */
-export function ActionForm({ children, ...props }: Omit<ComponentProps<"form">, "ref">) {
+export function ActionForm({ children, ver, ...props }: Omit<ComponentProps<"form">, "ref"> & { ver?: string }) {
   const ref = useRef<HTMLFormElement>(null);
   return (
-    <form ref={ref} {...props}>
+    <form ref={ref} key={ver} {...props}>
       <Busy form={ref} />
+      {ver !== undefined && <input type="hidden" name="_ver" value={ver} />}
       {children}
     </form>
   );

@@ -6,7 +6,7 @@ import { NavLinks } from "@/components/NavLinks";
 import { getSettings } from "@/lib/settings";
 import { RailToggle } from "@/components/RailToggle";
 import { TabBar } from "@/components/TabBar";
-import { logoutAction } from "../login/actions";
+import { logoutAction, logoutAllAction } from "../login/actions";
 import { ActionForm } from "@/components/ActionForm";
 
 function Avatar({ size }: { size: number }) {
@@ -54,7 +54,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ];
   const more = items.filter((i) => !tabs.some((t) => t.href === i.href));
   return (
-    <div className="shell" data-rail={rail}>
+    // data-who: 지금 로그인한 사람. 입력 보관(FormKeeper)이 다른 사람이 적던 내용을 이 사람 화면에 채우지 않게 견준다(동시-19)
+    <div className="shell" data-rail={rail} data-who={me.neo_no}>
       {/* 키보드로 쓸 때 메뉴를 건너뛰고 본문으로 바로 간다 */}
       <a className="skip" href="#main">본문 바로가기</a>
       <header className="topbar">
@@ -65,6 +66,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Avatar size={25} />
           <ActionForm action={logoutAction}>
             <button type="submit">로그아웃</button>
+          </ActionForm>
+          {/* 다른 PC·휴대폰에 켜 둔 로그인까지 모두 끊는다(동시-20). 동시 로그인 자체는 그대로 둔다 */}
+          <ActionForm action={logoutAllAction}>
+            <button type="submit" className="all-out" title="다른 PC·휴대폰에 켜 둔 로그인까지 모두 끊습니다">모든 기기에서 로그아웃</button>
           </ActionForm>
         </div>
       </header>

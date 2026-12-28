@@ -22,6 +22,7 @@ import { execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_VER, paymentAmou
 import { approvalLog } from "@/lib/repo/projects";
 import { getMemberById } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
+import { SyncDropNote } from "@/components/SyncDropNote";
 import { PaymentButtons } from "@/components/PaymentButtons";
 import { PrintButton, PrintUnsaved, UnsavedPage } from "@/components/PrintButton";
 import { PrintSeen } from "@/components/PrintSeen";
@@ -197,6 +198,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       </div>
       <h1 className="printonly c">페이먼트{existing ? ` (P.NO ${existing.num})` : ""}</h1>
       <Flash q={q} />
+      {existing && <SyncDropNote refs={[{ tbl: "QUOTATION_PAYMENT", pk: existing.num, what: `이 페이먼트(P.NO ${existing.num})` }]} />}
       {rejected && lastReject && (
         <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}<br />내용을 고친 뒤 「저장하고 승인요청」을 누르면 다시 결재가 시작됩니다.</div>
       )}
@@ -239,10 +241,10 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {notes.map((n) => (
         <p key={n.label} className="pay-gap noprint" role="note"><span className="chip danger">{n.label}</span> {n.text}</p>
       ))}
-      <ActionForm action={savePaymentAction} className="panel form-grid">
+      <ActionForm ver={existing ? verOf(existing, PAYMENT_VER) : undefined} action={savePaymentAction} className="panel form-grid">
         <input type="hidden" name="num" value={existing?.num ?? ""} />
         <input type="hidden" name="pro_num" value={p.pro_num} />
-        {existing ? <input type="hidden" name="_ver" value={verOf(existing, PAYMENT_VER)} /> : <Once />}
+        {!existing && <Once />}
         {!existing && lineNums.map((n) => <input key={n} type="hidden" name="line" value={n} />)}
         {/* 금액 칸을 채울 때 본 줄 실행가 합계. 저장할 때 그사이 줄이 바뀌었는지 가린다 */}
         <input type="hidden" name="_line_sum" value={sumExec} />

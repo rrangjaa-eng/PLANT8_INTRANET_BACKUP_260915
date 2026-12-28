@@ -16,6 +16,7 @@
 - **K1~K8-xx**: 2026-12-17 공통 코드로 모은 뒤 빠진 곳 전수조사(K1 업무 규칙·K2 자료 구조·K3 공통 코드·K4 설정·배포·K5 가져오기·전환·K6 시험·K7 문서·K8 화면).
 - **다른 분야 S·I·B·O·P·A·T·X·V·C-xx**: 2026-12-17 다른 분야 빈틈 전수조사(S 보안·I 자료 무결성·B 백업·O 운영·P 성능·A 접근성·T 날짜·X 출력물·V 개인정보·C 전환·인수인계). 앞 점검과 글자가 같으므로 코드·시험에는 늘 「다른 분야」를 붙여 적는다.
 - **판정 N-xx**: 2026-12-23 AI 슬롭 전 분야 판정(N-01~08).
+- **동시-xx**: 2026-12-28 직원 10명 동시 이용 점검(동시-01~26). 화면·코드 설명글에 적을 땐 「동시-12」처럼 붙여 적는다.
 - **다시 찾기 N·G-xx**: 2026-12-24 증상만 가린 코드 다시 찾기(12-17 G 70건 재판정 + 새 N-01~15). 12-23 「판정 N-xx」와 다른 번호이므로 늘 「다시 찾기」를 붙인다.
 - 시험 이름과 코드 주석에 적는 번호는 이 표에 있는 번호만 쓴다(tests/decision-numbers.test.ts가 본다). 바뀐 결정은 옛 줄을 지우지 않고 ~~취소선~~과 새 번호를 단다.
 - **동시-xx**: 2026-12-28 직원 10명 동시 이용 점검(동시-01~26).
@@ -434,3 +435,11 @@
 | 2026-12-28 | 동시-07 | 회계 원장 대조표 줄은 프로젝트 행을 먼저 잠근다(없는 줄만 잠그면 둘 다 빈자리를 잡고 교착). 여러 줄 저장은 프로젝트 번호 순 | src/lib/repo/ledger.ts, (app)/ledger/actions.ts |
 | 2026-12-28 | 동시-02·11 | 페이먼트 줄 표 맞추기(rebuildPaymentLines)는 잠그지 않고 어긋난 페이먼트를 고른 뒤 그 페이먼트와 줄만 잠가 고친다(두 표 전체를 잠그던 것 없앰, 15분 가져오기 중 페이먼트 저장이 15초 뒤 실패하던 원인). 트랜잭션 밖(서버 시작)에서는 페이먼트마다 한 트랜잭션 | src/lib/repo/paymentLines.ts, src/lib/schema.ts |
 | 2026-12-28 | 동시-15 | 이미 지워진 법인카드 내역을 지우면 「그사이 다른 사람이 이미 삭제한 내역입니다」(변경 기록 남기지 않음) | src/lib/repo/cards.ts, (app)/cards/actions.ts |
+| 2026-12-28 | 동시-12, 결정 | 다시 저장 충돌(남이 먼저 저장해 거절됨) 때 「내가 고친 칸만 채우기」(사용자 결정): 내가 안 고친 칸은 남이 저장한 새 값, 나만 고친 칸은 내 값, 둘이 다르게 고친 칸은 내 값을 두고 노랗게 칠해 다른 사람 값을 함께 보이고 「그 값으로」 단추를 둔다. 예전엔 화면의 모든 칸을 내 값으로 되돌려 그대로 저장하면 남이 고친 칸이 옛 값으로 돌아갔다. 규칙은 lib/mergeMine 한 곳(폼·페이먼트 표 줄 공통). 수정 화면은 지문을 ActionForm 의 ver 로 보내 지문이 바뀌면 폼을 새 값으로 다시 그린다(숨은 _ver 를 화면마다 적지 않는다) | src/lib/mergeMine.ts, src/lib/lineMerge.ts, src/components/FormKeeper.tsx, src/components/ActionForm.tsx, src/components/LineCells.tsx, tests/merge-mine.test.ts, tests/fresh.test.ts |
+| 2026-12-28 | 동시-13·14 | 비용 분류(대분류·소분류) 이름 바꾸기와 보유 법인카드 수정도 다른 수정처럼 잠근 뒤 화면 지문을 견준다. 바꾸기 전 이름은 잠근 행에서 읽는다(예전엔 잠그기 전에 읽어, 그사이 바뀐 이름으로 줄·카드 내역을 찾지 못할 수 있었다). 대분류 추가·이름 바꾸기는 대분류 잠금 안에서 이름 겹침을 본다 | src/lib/repo/masters.ts, (app)/settings/categories/actions.ts, (app)/cards/master/actions.ts, tests/fresh.test.ts |
+| 2026-12-28 | 동시-16 | 변경 기록의 「바꾼 뒤」 값은 저장한 트랜잭션 안에서 읽는다(다른 분야 I-03 를 프로젝트·복사·이월·카드 사용·견적 줄·클라이언트·카드·분류 저장까지 넓힘). 저장 함수는 alsoDo(c, …)로 같은 연결을 넘긴다. 시험이 트랜잭션 밖에서 다시 읽어 기록하는 코드를 찾는다 | tests/audit-in-tx.test.ts, src/lib/repo/projects.ts, src/lib/repo/cards.ts, src/lib/repo/masters.ts |
+| 2026-12-28 | 동시-17, 결정 | 예전 인트라넷에서 고친 칸이 새 인트라넷에서도 고쳐져 가져오기가 버리면(남기는 값은 그대로 새 인트라넷 값), 그 건의 프로젝트 수정·실행가·페이먼트 화면 위에 띠로 알린다. 최근 7일, 모든 직원에게, 메일 없음(사용자 결정). 기록은 가져오기의 「양쪽수정」 기록을 그대로 쓴다 | src/lib/syncDrop.ts, src/lib/cutover.ts(syncDropsFor), src/components/SyncDropNote.tsx, tests/sync-drop.test.ts |
+| 2026-12-28 | 동시-18 | 팝업 창 이름은 종류+문서마다 다르다(예전엔 종류마다 하나라 다른 문서를 열면 적던 창이 바뀌었다). 같은 문서 창이 이미 열려 있으면 다시 불러오지 않고 앞으로 가져온다 | src/components/Pop.tsx, tests/pop-name.test.ts |
+| 2026-12-28 | 동시-19 | 공용 PC에서 적던 내용 되살리기는 적은 사람(직원 번호)이 지금 로그인한 사람과 같을 때만 채운다 | src/components/FormKeeper.tsx, (app)/layout.tsx |
+| 2026-12-28 | 동시-20, 결정 | 위쪽 로그아웃 옆에 「모든 기기에서 로그아웃」 단추를 둔다. 비밀번호를 바꿀 때와 같은 로그인 끊기(cutSessions)를 쓴다. 동시 로그인은 그대로 둔다(사용자 결정) | src/app/login/actions.ts, (app)/layout.tsx, tests/login-lock.test.ts |
+| 2026-12-28 | 동시-22, 결정 | 2026-12-16 「로그인은 손대지 않음」을 바꾼다(사용자 결정): 같은 아이디로 비밀번호를 5번 연달아 틀리면 계정이 잠기고, 관리팀이 직원현황 「잠금 풀기」로 푼다. 맞히면 셈은 0, 새 비밀번호를 정하면(직원 수정·내정보수정·복구 명령) 잠금도 풀린다. 잠기지 않은 실패는 아이디가 있든 없든 같은 글로 답한다. 동시에 여러 번 틀려도 한 문장 UPDATE 로 세어 빠지지 않는다 | sql/081_login_lock.sql, src/lib/repo/members.ts, src/app/login/actions.ts, (app)/members/actions.ts, (app)/members/page.tsx, tests/login-lock.test.ts |

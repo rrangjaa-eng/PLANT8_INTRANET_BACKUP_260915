@@ -11,6 +11,7 @@
  */
 import { HOLD_EXISTS_SQL, RESTORE_HOLD_MSG } from "./restoreHold";
 import { exec, one, rows, type Db, pool, nowKst } from "./db";
+import { SYNC_DROP_DAYS, SYNC_DROP_KIND } from "./syncDrop";
 import { nativeSql } from "./origin";
 import { KEEP_OLD_ON_CUTOVER, PAYMENT_TABLES } from "./paymentTables";
 import { dumpWhen } from "./syncDump";
@@ -317,3 +318,17 @@ export function daysSinceCutover(cut: Pick<Cutover, "status" | "finished_at"> | 
 }
 /** 전환 뒤 감시·되돌리기 자료를 두는 기간(12-17 결정) */
 export const AFTER_CUTOVER_DAYS = 30;
+
+/* ───── 버린 예전 인트라넷 수정 (동시-17, lib/syncDrop) ───── */
+export type SyncDrop = { run_at: string; tbl: string; pk: string; detail: string };
+/** 이 건들(표·번호)에 최근 SYNC_DROP_DAYS 일 동안 남은 「양쪽수정」 기록. 새것부터 */
+export async function syncDropsFor(refs: { tbl: string; pk: string | number }[], db: Db = pool()): Promise<SyncDrop[]> {
+  if (!refs.length) return [];
+  const where = refs.map(() => "(tbl = ? AND pk = ?)").join(" OR ");
+  return rows<SyncDrop>(
+    `SELECT DATE_FORMAT(run_at, '%Y-%m-%d %H:%i') run_at, tbl, pk, detail FROM app_sync_log
+     WHERE kind = ? AND run_at >= DATE_SUB(?, INTERVAL ${SYNC_DROP_DAYS} DAY) AND (${where}) ORDER BY id DESC LIMIT 50`,
+    [SYNC_DROP_KIND, now(), ...refs.flatMap((r) => [r.tbl, String(r.pk)])],
+    db,
+  );
+}

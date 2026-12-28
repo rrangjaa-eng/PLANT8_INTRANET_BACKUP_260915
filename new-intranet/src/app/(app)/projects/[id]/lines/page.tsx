@@ -6,13 +6,14 @@ import { idOf, qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
 import { adjustOnlyAdd, adjustPicked, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, projectLocked, rateText } from "@/lib/rules";
-import { LINE_SORT, LINE_VER, listLines, usedCategories } from "@/lib/repo/lines";
+import { LINE_SORT, LINE_VER, lineTitle, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { payByLine, paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
 import { listPartners, pickableCates } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
+import { SyncDropNote } from "@/components/SyncDropNote";
 import { CarryNote } from "@/components/CarryNote";
 import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
 import { LineCates, LineCells } from "@/components/LineCells";
@@ -91,6 +92,7 @@ export default async function LinesPage(props: {
         {canAdd && <AddRowButton>{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
       </div>
       <Flash q={q} />
+      <SyncDropNote refs={[{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트" }, ...lines.map((l) => ({ tbl: "QUOTATION_LINE", pk: l.num, what: `견적 항목 [${lineTitle(l)}]` }))]} />
       <CarryNote p={p} />
       <p className="note">
         {locked

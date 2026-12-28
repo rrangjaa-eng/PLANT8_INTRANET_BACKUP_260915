@@ -208,4 +208,4 @@ export async function firstTime(fd: FormData): Promise<boolean> {
 /* ───── 두 사람이 같은 자료를 고칠 때 나중 저장이 앞사람 것을 말없이 덮는 것 막기 ───── */
 
 // 저장 때 견주기는 잠근 뒤에만 한다(fresh.lockFresh). 잠그기 전에 견주던 checkVer 는 없앴다
-export { sameVer, STALE_SAVE, verOf } from "./ver";
+export { sameVer, STALE_ROW, STALE_SAVE, verOf } from "./ver";
