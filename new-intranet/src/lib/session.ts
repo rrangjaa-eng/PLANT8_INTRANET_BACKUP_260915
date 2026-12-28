@@ -8,6 +8,7 @@ import type { Member } from "./roles";
 import { isAdminTeam, isMgmt } from "./roles";
 import { qs, safePath, stripMsg } from "./form";
 import { getSettings } from "./settings";
+import { SESSION_COOKIE_EXTRA, sessionEnd } from "./sessionEnd";
 
 const COOKIE = "p8_session";
 
@@ -30,7 +31,9 @@ export async function startSession(neoNo: number) {
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: MAX_AGE,
+    // 쿠키는 로그인 유지 시간보다 오래 둔다. 로그인이 통하는 기간은 토큰의 만료(위 setExpirationTime)가 서버에서 정한다.
+    // 둘이 같으면 시간이 지난 순간 브라우저가 쿠키를 먼저 지워, 「시간이 지나 다시 로그인」을 알려 줄 근거가 없었다(2026-12-28)
+    maxAge: MAX_AGE + SESSION_COOKIE_EXTRA,
   });
 }
 
@@ -68,9 +71,9 @@ export const currentUser = cache(async (): Promise<Member | null> => {
 export async function requireUser(): Promise<Member> {
   const m = await currentUser();
   if (!m) {
-    const had = !!(await cookies()).get(COOKIE)?.value;
+    const token = (await cookies()).get(COOKIE)?.value;
     const here = safePath(stripMsg((await headers()).get("x-p8-path") ?? ""), "");
-    redirect("/login" + qs({ next: here === "/projects" ? "" : here, expired: had ? "1" : "" }));
+    redirect("/login" + qs({ next: here === "/projects" ? "" : here, expired: token ? await sessionEnd(token, secret()) : "" }));
   }
   return m;
 }

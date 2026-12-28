@@ -190,7 +190,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             </tr>
           </thead>
           <tbody>
-            <TotalRow label={mgmt ? "Total" : "Total (내 팀·공통 프로젝트)"} t={all} tail={delCol ? 6 : 5} />
+            <TotalRow label={mgmt ? "합계" : "합계 (내 팀·공통 프로젝트)"} t={all} tail={delCol ? 6 : 5} />
             <TotalRow label={mgmt ? "최종완료건(관리팀 승인)" : "최종완료건(관리팀 승인, 내 팀·공통)"} t={admin} tail={delCol ? 6 : 5} />
             {list.map((p) => {
               /* 맨 앞 칸은 순번 대신 프로젝트 번호. 번호는 번호 칸과 행사명 앞 [번호] 두 곳에 보인다 (옛 3자리 번호도 인식) */

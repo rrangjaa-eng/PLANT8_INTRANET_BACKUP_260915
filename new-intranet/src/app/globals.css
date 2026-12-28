@@ -177,6 +177,12 @@ tfoot td.g { background: var(--total-gold); }
 .login button { height: 42px; border: 0; border-radius: 3px; background: var(--top); color: #fff; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
 .login button:hover { background: #25638a; }
 .login .flash { margin-bottom: 12px; }
+/* 비밀번호 칸 안 오른쪽의 「보기」: 로그인 단추 모양을 물려받지 않는 글자 단추 */
+.login .pass-box { position: relative; display: flex; margin-bottom: 18px; }
+.login .pass-box input { flex: 1; min-width: 0; margin-bottom: 0; padding-right: 66px; }
+.login .pass-show { position: absolute; right: 0; top: 0; height: 100%; min-width: 60px; padding: 0 12px; background: none; color: var(--top); font-size: 13px; font-weight: 400; }
+.login .pass-show:hover { background: none; text-decoration: underline; }
+.login .help { margin: 14px 0 0; text-align: center; font-size: 13px; line-height: 20px; color: #555; word-break: keep-all; }
 
 details.reject { display: inline-block; }
 details.reject[open] { display: block; }

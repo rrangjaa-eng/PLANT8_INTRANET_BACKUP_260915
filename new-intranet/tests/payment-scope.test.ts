@@ -14,30 +14,37 @@ const m = (o: Partial<Member>): Member => ({
 // DB 연결은 파일의 모든 시험이 끝난 뒤에 닫는다(먼저 닫으면 뒤 시험이 DB 없음으로 건너뛴다)
 afterAll(async () => { await pool().end(); });
 
-describe("지급요청 열람 범위 (규칙)", () => {
-  // 승인요청이 올라와 팀장 결재를 기다리는 건. 작성자 kim 의 지금 팀장은 bear
-  const pay = { pay_wirteid: "kim", REQ_MANAGER_ID: "bear", PAY_STATUS: "Y", REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", leader_now: "bear" };
-  it("경영관리는 전부", () => expect(canSeePayment(m({ neo_team: "경영관리", neo_subteam: "관리팀", neo_id: "x" }), pay, "기획2팀")).toBe(true));
-  it("일반 직원은 자기가 올린 것만", () => {
-    expect(canSeePayment(m({ neo_id: "kim" }), pay, "기획1팀")).toBe(true);
-    expect(canSeePayment(m({ neo_id: "lee" }), pay, "기획1팀")).toBe(false);
+describe("페이먼트 열람 범위 (규칙)", () => {
+  // 승인요청이 올라와 팀장 결재를 기다리는 건. 프로젝트 담당 팀은 기획1팀, 지금 팀장은 bear
+  const pay = { pay_wirteid: "kim", REQ_MANAGER_ID: "bear", PAY_STATUS: "Y", REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", leader_now: "bear", approver_team: "기획1팀", pro_team: "기획1팀" };
+  it("경영관리는 전부", () => expect(canSeePayment(m({ neo_team: "경영관리", neo_subteam: "관리팀", neo_id: "x" }), { ...pay, pro_team: "기획2팀" })).toBe(true));
+  it("일반 직원은 자기가 올린 것만, 다른 팀으로 옮겨도 자기 것은 보인다", () => {
+    expect(canSeePayment(m({ neo_id: "kim" }), pay)).toBe(true);
+    expect(canSeePayment(m({ neo_id: "KIM ", neo_subteam: "기획2팀" }), pay)).toBe(true);
+    expect(canSeePayment(m({ neo_id: "lee" }), pay)).toBe(false);
   });
-  it("팀장은 자기 팀원이 올린 것과 자기 결재를 기다리는 것", () => {
-    expect(canSeePayment(m({ neo_id: "boss", neo_manager: "기획1팀" }), pay, "기획1팀")).toBe(true);
-    expect(canSeePayment(m({ neo_id: "boss2", neo_manager: "기획2팀", neo_subteam: "기획2팀" }), pay, "기획1팀")).toBe(false);
-    expect(canSeePayment(m({ neo_id: "bear", neo_manager: "기획2팀", neo_subteam: "기획2팀" }), pay, "기획1팀")).toBe(true);
+  it("팀장은 자기 팀 프로젝트의 것, 자기 팀이 결재할 것, 자기 결재를 기다리는 것", () => {
+    const boss1 = m({ neo_id: "boss", neo_manager: "기획1팀" });
+    const boss2 = m({ neo_id: "boss2", neo_manager: "기획2팀", neo_subteam: "기획2팀" });
+    expect(canSeePayment(boss1, pay)).toBe(true);
+    expect(canSeePayment(boss2, pay)).toBe(false);
+    // 전사 공통 프로젝트에 기획2팀 직원이 올린 건: 결재할 팀(기획2팀)의 팀장과 프로젝트 담당 팀장 둘 다
+    const common = { ...pay, REQ_MANAGER: "Y", REQ_ADMIN: "Y", approver_team: "기획2팀" };
+    expect(canSeePayment(boss2, common)).toBe(true);
+    expect(canSeePayment(boss1, common)).toBe(true);
+    expect(canSeePayment(m({ neo_id: "bear", neo_manager: "기획2팀", neo_subteam: "기획2팀" }), pay)).toBe(true);
   });
   // 결재 칸(REQ_MANAGER_ID)에 내 이름이 남아 있어도 권한이 아니다. 지금 팀장(leader_now)만 결재·열람한다
   it("예전 팀장: 팀장 결재 칸에 이름이 남아 있어도 보이지 않는다", () => {
     const old = m({ neo_id: "bear", neo_manager: "", neo_subteam: "기획2팀" }); // 지금은 직원
     for (const leader_now of ["helen", null]) {
-      expect(canSeePayment(old, { ...pay, leader_now }, "기획1팀")).toBe(false); // 팀장 결재 전
-      expect(canSeePayment(old, { ...pay, REQ_MANAGER: "Y", leader_now }, "기획1팀")).toBe(false); // 내가 승인했고 관리팀 승인 전
-      expect(canSeePayment(old, { ...pay, REQ_MANAGER: "Y", REQ_ADMIN: "Y", leader_now }, "기획1팀")).toBe(false);
-      expect(canSeePayment(old, { ...pay, PAY_STATUS: "R", leader_now }, "기획1팀")).toBe(false);
+      expect(canSeePayment(old, { ...pay, leader_now })).toBe(false); // 팀장 결재 전
+      expect(canSeePayment(old, { ...pay, REQ_MANAGER: "Y", leader_now })).toBe(false); // 내가 승인했고 관리팀 승인 전
+      expect(canSeePayment(old, { ...pay, REQ_MANAGER: "Y", REQ_ADMIN: "Y", leader_now })).toBe(false);
+      expect(canSeePayment(old, { ...pay, PAY_STATUS: "R", leader_now })).toBe(false);
     }
     // 지금 팀장은 예전 팀장이 승인한 건도 관리팀 승인 전이면 보고 취소할 수 있다
-    expect(canSeePayment(m({ neo_id: "helen", neo_manager: "기획3팀", neo_subteam: "기획3팀" }), { ...pay, REQ_MANAGER: "Y", leader_now: "helen" }, "기획1팀")).toBe(true);
+    expect(canSeePayment(m({ neo_id: "helen", neo_manager: "기획3팀", neo_subteam: "기획3팀" }), { ...pay, REQ_MANAGER: "Y", leader_now: "helen" })).toBe(true);
   });
 });
 
@@ -68,7 +75,7 @@ describe("지급요청 열람 범위 (로컬 DB)", () => {
     for (const me of members) {
       const { list, total } = await listPayments({}, me, 0, 100000);
       expect(list.length).toBe(total);
-      const vis = await visiblePaymentNums(me, list);
+      const vis = visiblePaymentNums(me, list);
       expect(vis.size).toBe(list.length); // 목록에 나온 건 모두 열 수 있다
       // 권한 판단은 roles.ts 를 그대로 쓴다(저장된 국 칸·결재 역할 칸을 시험이 따로 견주던 복사본을 없앰)
       if (isMgmt(me) || roleOf(me).leader) continue;
@@ -77,6 +84,38 @@ describe("지급요청 열람 범위 (로컬 DB)", () => {
       staffChecked++;
     }
     expect(staffChecked).toBeGreaterThan(0); // 위 확인이 한 번도 안 돌고 통과하지 않게
+  });
+
+  it("직원이 팀을 옮기면: 본인 것은 계속 보이고, 지난 건은 프로젝트 담당 팀 팀장에게 남고, 새 팀장에게는 보이지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const ids = ["__t_mv", "__t_mvA", "__t_mvB"];
+    const clean = () => exec(`DELETE FROM fone_member WHERE neo_id IN (${ids.map(() => "?").join(",")})`, ids);
+    await clean();
+    const add = (id: string, team: string, mgr: string) =>
+      exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, '시험', '기획실', ?, ?, 1)", [id, team, mgr]);
+    await add("__t_mv", "__t팀B", ""); // 팀A에서 팀B로 옮긴 직원
+    await add("__t_mvA", "__t팀A", "__t팀A");
+    await add("__t_mvB", "__t팀B", "__t팀B");
+    const pro = (await exec("INSERT INTO fone_project (project_name, subteam, common_project) VALUES ('__t29', '__t팀A', 'team')")).insertId;
+    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid, PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '', '__t29', '1000', '__t_mv', 'Y', 'Y', 'Y', 'Y')", [pro])).insertId;
+    try {
+      const seen = async (id: string) => {
+        const me = (await one<Member>("SELECT * FROM fone_member WHERE neo_id = ?", [id]))!;
+        const { list } = await listPayments({}, me, 0, 1000);
+        const row = list.find((x) => Number(x.num) === pay);
+        expect(visiblePaymentNums(me, list).size).toBe(list.length);
+        const { getPayment } = await import("@/lib/repo/payments");
+        expect(canSeePayment(me, (await getPayment(pay))!)).toBe(!!row); // 한 건 판단 = 목록
+        return row;
+      };
+      expect((await seen("__t_mv"))?.project_open).toBe(false); // 본인 페이먼트는 보이지만 프로젝트는 열 수 없다
+      expect((await seen("__t_mvA"))?.project_open).toBe(true);
+      expect(await seen("__t_mvB")).toBeUndefined();
+    } finally {
+      await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [pay]);
+      await exec("DELETE FROM fone_project WHERE pro_num = ?", [pro]);
+      await clean();
+    }
   });
 
   it("작성자 아이디가 「 kim」처럼 빈칸·대소문자가 다르게 적힌 옛 페이먼트도 본인 목록·한 건 판단에 같이 나온다", async (ctx) => {
@@ -90,7 +129,7 @@ describe("지급요청 열람 범위 (로컬 DB)", () => {
       const me = (await one<Member>("SELECT * FROM fone_member WHERE neo_id = ?", [ID]))!;
       const { list } = await listPayments({}, me, 0, 1000);
       expect(list.map((p) => Number(p.num))).toContain(pay);
-      expect((await visiblePaymentNums(me, list)).has(pay)).toBe(true);
+      expect((visiblePaymentNums(me, list)).has(pay)).toBe(true);
       // 작성자 검색 칸도 같은 비교
       expect((await listPayments({ writer: ID }, m({ neo_id: "manage", neo_team: "경영관리", neo_subteam: "관리팀" }), 0, 1000)).list.map((p) => Number(p.num))).toContain(pay);
     } finally {
@@ -222,7 +261,7 @@ describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 D
       const leader = (await rows<Member>("SELECT * FROM fone_member WHERE neo_id = ? ORDER BY neo_no LIMIT 1", [projLeader]))[0];
       const mine = (await listPayments({ confirm: "K", mine: true, gyear: "all" }, leader, 0, 1000000)).list.filter((p) => p.pay_wirteid === "__t_noleader");
       expect(mine.length).toBeGreaterThan(0);
-      expect([...(await visiblePaymentNums(leader, mine))].length).toBe(mine.length);
+      expect([...(visiblePaymentNums(leader, mine))].length).toBe(mine.length);
     }
   });
   it("프로젝트 결재 대기(awaitsMe)·「팀장 없음」 SQL = 승인 단추 규칙(projectActions·stuckNoLeader)", async (ctx) => {

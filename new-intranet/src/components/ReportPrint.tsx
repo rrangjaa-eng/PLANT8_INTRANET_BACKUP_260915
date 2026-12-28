@@ -44,7 +44,7 @@ export function ReportPrint(props: PrintStamp & {
         <tbody>
           <tr><th>행사명</th><td colSpan={3} className="strong">{dash(p.project)}</td></tr>
           <tr><th>클라이언트</th><td>{dash(p.client)}</td><th>행사일</th><td>{dash(p.eventDate)}</td></tr>
-          <tr><th>장소</th><td>{dash(p.place)}</td><th>대상</th><td>{dash(p.target)}</td></tr>
+          <tr><th>장소</th><td>{dash(p.place)}</td><th>규모</th><td>{dash(p.target)}</td></tr>
         </tbody>
       </table>
 
@@ -65,7 +65,7 @@ export function ReportPrint(props: PrintStamp & {
           {!p.lines.length && <tr><td colSpan={10} className="c">등록된 견적 항목이 없습니다.</td></tr>}
         </tbody>
         <tfoot>
-          <tr><td colSpan={5}>총합계 (부가세 별도)</td><td className="n">{p.sumExpect}</td><td className="n">{p.sumExecute}</td><td className="n">{p.sumBenefit}</td><td colSpan={2}>이익률 {p.rate}</td></tr>
+          <tr><td colSpan={5}>총합계 (부가세 별도)</td><td className="n">{p.sumExpect}</td><td className="n">{p.sumExecute}</td><td className="n">{p.sumBenefit}</td><td colSpan={2}>수익률 {p.rate}</td></tr>
         </tfoot>
       </table>
       <PrintFoot site={p.site} printed={p.printed} />

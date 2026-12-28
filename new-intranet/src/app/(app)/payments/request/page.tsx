@@ -3,12 +3,12 @@ import { QUO_NUM_LEN } from "@/lib/schema";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { projectFor } from "@/lib/guards";
+import { projectFor, projectOfPayment } from "@/lib/guards";
 import { idOf, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso, kstTodayDot } from "@/lib/dates";
-import { isAdminTeam, isMgmt, sameId } from "@/lib/roles";
+import { canSeeProject, isAdminTeam, isMgmt, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
 import { AUTO_PASS_LABEL, groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
@@ -18,7 +18,7 @@ import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
 import { accountComplete, paymentAccount, payeesOf, registeredAccountCheck } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
-import { execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
+import { canSeePayment, execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_HIDDEN, PAYMENT_VER, paymentAmount, paymentForLine, signers } from "@/lib/repo/payments";
 import { approvalLog } from "@/lib/repo/projects";
 import { getMemberById } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
@@ -55,9 +55,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const payNum = idOf(first(raw.num));
   const existing = payNum ? await getPayment(payNum) : undefined;
   if (first(raw.num) && !existing) redirect(withMsg("/payments", "페이먼트를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.", "error"));
-  if (existing && !(await paymentVisible(me, existing))) redirect(withMsg("/payments", "볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.", "error"));
-  const proNum = existing?.pro_num ?? idOf(first(raw.pro_num));
-  const p = await projectFor(me, proNum);
+  if (existing && !canSeePayment(me, existing)) redirect(withMsg("/payments", PAYMENT_HIDDEN, "error"));
+  const p = existing ? await projectOfPayment(me, existing) : await projectFor(me, idOf(first(raw.pro_num)));
+  const proNum = p.pro_num;
   const linesPage = `/projects/${proNum}/lines`;
   const lineNums = existing
     ? existing.line_nums
@@ -71,7 +71,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
     for (const l of lines) {
       const made = await paymentForLine(proNum, l.num);
       if (made) {
-        if (lines.length === 1 && (await paymentVisible(me, made))) redirect(withMsg(`/payments/request?num=${made.num}`, "이 항목은 이미 페이먼트가 있어 그 페이먼트를 열었습니다."));
+        if (lines.length === 1 && canSeePayment(me, made)) redirect(withMsg(`/payments/request?num=${made.num}`, "이 항목은 이미 페이먼트가 있어 그 페이먼트를 열었습니다."));
         if (lines.length === 1) redirect(withMsg(linesPage, `이 항목은 이미 다른 사람이 올린 페이먼트(P.NO ${made.num})가 있습니다.`, "error"));
         redirect(withMsg(linesPage, `고른 항목 가운데 이미 페이먼트(P.NO ${made.num})가 있는 항목이 있습니다. 그 항목을 빼고 다시 골라 주세요.`, "error"));
       }
@@ -190,7 +190,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
               칸을 고쳤거나 항목 실행가·업체가 바뀌어 다시 채운 화면은 「저장 뒤 인쇄」로 막힌다(→  lib/unsaved) */}
           {existing && <PrintButton />}
           {existing && <PrintSeen note={notePaymentPrint.bind(null, existing.num)} />}
-          <Link className="btn pop-hide" href={linesPage}>실행가·페이먼트 등록</Link>
+          {canSeeProject(me, p) && <Link className="btn pop-hide" href={linesPage}>실행가·페이먼트 등록</Link>}
           <ListLink className="btn pop-hide" base="/payments">페이먼트 목록</ListLink>
           <PopClose />
         </div>

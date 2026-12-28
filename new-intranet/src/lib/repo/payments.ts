@@ -1,7 +1,7 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { amountMatchSql, PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
-import { isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, teamName, type Member } from "../roles";
+import { canSeeProject, isAdminTeam, isCeo, isMgmt, roleOf, roleTeam, sameId, sameName, type Member } from "../roles";
 import { deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { AUTO_PASS_ACTION, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
@@ -42,6 +42,8 @@ export type Payment = {
   leader_now: string | null;
   /** 결재할 팀 이름 (APPROVER_TEAM_SQL, = roles.approverSubteam). 「팀장 없음」 안내가 이 팀을 말한다 */
   approver_team: string | null;
+  /** 프로젝트 담당 팀 (열람 범위: 팀장은 자기 팀이 맡은 프로젝트의 페이먼트를 본다) */
+  pro_team: string | null;
   /**
    * 옛 표 밖에 따로 둔 페이먼트 내용(BODY_EXTRA 로 채운다). 결재 지문(PAYMENT_BODY)에 넣으려고 페이먼트를 읽을 때 늘 함께 읽는다.
    * body_account: 입금 계좌 「은행·계좌번호·예금주」(app_payment_account, 옛 칸 pay_account 는 45자에서 잘린다),
@@ -71,7 +73,8 @@ const APPROVER_TEAM_SQL = `(CASE WHEN EXISTS (SELECT 1 FROM fone_member W0 WHERE
         WHERE ${sameIdSql("W.neo_id", "A.pay_wirteid")} ORDER BY W.neo_no ASC LIMIT 1)
   ELSE (SELECT WP.subteam FROM fone_project WP WHERE WP.pro_num = A.pro_num LIMIT 1) END)`;
 const LEADER_NOW_SQL = leaderIdSql(APPROVER_TEAM_SQL);
-const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now, ${APPROVER_TEAM_SQL} AS approver_team`;
+const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now, ${APPROVER_TEAM_SQL} AS approver_team,
+  (SELECT TP.subteam FROM fone_project TP WHERE TP.pro_num = A.pro_num LIMIT 1) AS pro_team`;
 /**
  * 따로 둔 페이먼트 내용(paymentTables 의 body). 페이먼트를 읽을 때 늘 함께 읽어 결재 지문에 넣는다.
  * 칸마다 따로 적는다(JSON 배열, verOf 와 같은 방식): 구분 글자로 이어 붙이면 값 안에 그 글자를 넣어 다른 내용을 같은 지문으로 만들 수 있다.
@@ -223,17 +226,15 @@ function where(f: PaymentFilter, m: Member) {
   else if (f.confirm === "R") w.push(stage.rejected);
   else if (f.confirm === "N") w.push(stage.notRequested);
   if (!isMgmt(m)) {
+    // canSeePayment 의 SQL 판. 프로젝트가 없는 건은 상세가 열리지 않으므로 목록에도 넣지 않는다
     const see = seeProjectWhere("B.", m)!;
-    // 프로젝트가 없는 건은 상세가 열리지 않으므로 목록에도 넣지 않는다(빈 팀 직원은 NULL 이 빈 값으로 맞아 보였다)
-    w.push(`(B.pro_num IS NOT NULL AND ${see.sql})`);
-    p.push(...see.params);
-    // 열람 범위: 본인이 올린 것, 팀장은 자기 팀원이 올린 것, 그리고 내 결재를 기다리는 것
-    // 「내 결재를 기다리는 것」은 지금 내가 팀장 결재(승인·반려)를 할 수 있는 건만이다.
-    // 결재가 끝난 건은 팀장 결재 칸에 내 이름이 남아 있어도 보이지 않는다 (예전에 팀장이었던 직원에게 남의 요청서가 계속 보였다).
-    const team = leaderTeam(m);
     const own = idIsSql("A.pay_wirteid", m.neo_id);
-    if (team) (w.push(`(${own.sql} OR ${AWAITS_ME} OR (SELECT ${roleTeamSql("W.neo_subteam")} FROM fone_member W WHERE ${sameIdSql("W.neo_id", "A.pay_wirteid")} ORDER BY W.neo_no ASC LIMIT 1) = ?)`), p.push(...own.params, m.neo_id, team));
-    else (w.push(`(${own.sql} OR ${AWAITS_ME})`), p.push(...own.params, m.neo_id));
+    const others = [AWAITS_ME];
+    const othersP: unknown[] = [m.neo_id];
+    const team = leaderTeam(m);
+    if (team) (others.push(`${roleTeamSql("B.subteam")} = ?`, `${roleTeamSql(APPROVER_TEAM_SQL)} = ?`), othersP.push(team, team));
+    w.push(`(B.pro_num IS NOT NULL AND (${own.sql} OR (${see.sql} AND (${others.join(" OR ")}))))`);
+    p.push(...own.params, ...see.params, ...othersP);
   }
   return { sql: w.join(" AND "), params: p };
 }
@@ -251,42 +252,29 @@ function leaderTeam(m: Member) {
   return r.level === "leader" ? r.team : "";
 }
 
-type Seen = Pick<Payment, "pay_wirteid" | "REQ_MANAGER_ID" | "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "leader_now">;
+type Seen = Pick<Payment, "pay_wirteid" | "REQ_MANAGER_ID" | "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "leader_now" | "approver_team" | "pro_team">;
 
-/** 이 사람이 이 지급요청서를 볼 수 있는가 (목록과 같은 규칙. 프로젝트 열람 여부는 따로 projectFor 로 본다) */
-export function canSeePayment(m: Member, pay: Seen, writerSubteam: string | null | undefined) {
+/** 볼 수 없는 페이먼트를 열었을 때의 안내 (canSeePayment 의 규칙을 말로) */
+export const PAYMENT_HIDDEN = "볼 수 없는 페이먼트입니다. 본인이 올린 것과, 팀장은 자기 팀 프로젝트의 것만 볼 수 있습니다.";
+
+/**
+ * 이 사람이 이 페이먼트를 볼 수 있는가 (목록 where 와 같은 규칙, 한 건 판단은 이 함수 하나).
+ *  - 본인이 올린 것은 늘 보인다. 다른 팀으로 옮겨 그 프로젝트를 볼 수 없게 된 뒤에도 반려를 확인하고 고칠 수 있어야 한다.
+ *  - 팀장은 자기 팀이 맡은 프로젝트의 것과, 자기 팀이 결재할 것(approver_team: 전사 공통 프로젝트에 팀원이 올린 것).
+ *    등록자가 「지금 속한」 팀으로 가르지 않는다: 직원이 팀을 옮기면 지난 건이 새 팀장에게 보이고 원래 팀장에게서 사라졌다(2026-12-28).
+ *  - 지금 내가 팀장 결재(승인·반려)를 할 수 있는 것.
+ */
+export function canSeePayment(m: Member, pay: Seen) {
   if (isMgmt(m)) return true;
-  const id = m.neo_id.trim();
-  if (sameId(pay.pay_wirteid, id)) return true;
-  // 내 결재를 기다리는 것: 지금 내가 팀장 결재(승인·반려)를 할 수 있는 건만
+  if (sameId(pay.pay_wirteid, m.neo_id.trim())) return true;
   if (paymentActions(m, pay).some((a) => a === "leaderApprove" || a === "leaderReject")) return true;
   const team = leaderTeam(m);
-  return !!team && sameName(roleTeam(writerSubteam), team);
+  return !!team && [pay.pro_team, pay.approver_team].some((t) => sameName(roleTeam(t), team));
 }
 
-/** 등록자의 지금 팀 */
-export async function writerSubteam(pay: Pick<Payment, "pay_wirteid">) {
-  if (!pay.pay_wirteid) return null;
-  const x = idIsSql("neo_id", pay.pay_wirteid);
-  return (await one<{ s: string | null }>(`SELECT neo_subteam s FROM fone_member WHERE ${x.sql} ORDER BY neo_no ASC LIMIT 1`, x.params))?.s ?? null;
-}
-
-/** 여러 지급요청서 가운데 이 사람이 열어 볼 수 있는 번호 */
-export async function visiblePaymentNums(m: Member, list: (Seen & Pick<Payment, "num">)[]) {
-  if (isMgmt(m)) return new Set(list.map((x) => x.num));
-  // 아이디는 sameId 규칙(앞뒤 빈칸·대소문자 무시)으로 묶는다: writerSubteam 과 같은 사람을 찾게
-  const ids = [...new Set(list.map((x) => teamName(x.pay_wirteid)).filter(Boolean))];
-  const teams = new Map<string, string | null>();
-  if (ids.length && leaderTeam(m))
-    for (const r of await rows<{ neo_id: string; s: string | null }>(
-      `SELECT neo_id, neo_subteam s FROM fone_member WHERE ${teamNameSql("neo_id")} IN (${ids.map(() => "?").join(",")}) ORDER BY neo_no ASC`, ids))
-      if (!teams.has(nameKey(r.neo_id))) teams.set(nameKey(r.neo_id), r.s);
-  return new Set(list.filter((x) => canSeePayment(m, x, teams.get(nameKey(x.pay_wirteid)) ?? null)).map((x) => x.num));
-}
-
-export async function paymentVisible(m: Member, pay: Seen) {
-  return canSeePayment(m, pay, isMgmt(m) ? null : await writerSubteam(pay));
-}
+/** 여러 페이먼트 가운데 이 사람이 열어 볼 수 있는 번호 */
+export const visiblePaymentNums = (m: Member, list: (Seen & Pick<Payment, "num">)[]) =>
+  new Set(list.filter((x) => canSeePayment(m, x)).map((x) => x.num));
 
 /** due_date: 관리팀이 정한 지급예정일("2026-12-10"), 없으면 null */
 export type PaymentRow = Payment & {
@@ -299,6 +287,8 @@ export type PaymentRow = Payment & {
   exec_sum: number | null;
   /** 세금 식을 바꾸기 전에 적어 둔 실행가 기준 지급 금액. 없거나 그 뒤 줄의 실행가가 바뀌었으면 null (지금 식으로 계산) */
   frozen_pay: number | null;
+  /** 보는 사람이 이 건의 프로젝트도 열 수 있는가 (팀을 옮긴 등록자는 본인 페이먼트만 볼 수 있다: 행사명에 링크를 걸지 않는다) */
+  project_open: boolean;
 };
 
 /** 예전 인트라넷에서 승인돼 결재 기록(승인자 이름)이 없는 단계의 결재란 글자. 누가 승인했는지 모르므로 사람 이름을 짐작하지 않는다 (2026-12-17 결정) */
@@ -352,12 +342,12 @@ export const PAYMENT_SORT: Record<string, string> = {
 
 export async function listPayments(f: PaymentFilter, m: Member, offset: number, limit: number, sort?: Sort) {
   const w = where(f, m);
-  const list = await rows<PaymentRow>(
+  const list = await rows<PaymentRow & { common_project: string | null }>(
     `SELECT A.*, ${LEADER_NOW}, ${BODY_EXTRA}, ${PAYMENT_LINES_SQL},
        (SELECT ${lineStatusSql("QL.")} FROM app_payment_line PL JOIN QUOTATION_LINE QL ON QL.num = PL.line_num
          WHERE PL.pay_num = A.num AND QL.pro_num = A.pro_num ORDER BY PL.pos LIMIT 1) AS line_status,
        (SELECT LG.action FROM app_approval_log LG WHERE LG.target = 'payment' AND LG.target_num = A.num ORDER BY LG.id DESC LIMIT 1) AS last_action,
-       B.project_name, B.project_date, M.neo_name AS writer_name, DATE_FORMAT(D.due_date, '%Y-%m-%d') AS due_date
+       B.project_name, B.project_date, B.common_project, M.neo_name AS writer_name, DATE_FORMAT(D.due_date, '%Y-%m-%d') AS due_date
      FROM QUOTATION_PAYMENT A
      LEFT JOIN fone_project B ON A.pro_num = B.pro_num
      LEFT JOIN fone_member M ON ${sameIdSql("M.neo_id", "A.pay_wirteid")}
@@ -377,6 +367,7 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
   // 묶인 줄이 하나라도 지워졌으면 합계를 내지 않는다(rules.linkedExecSum, 요청서 화면·적어 두기와 같은 규칙)
   list.forEach((p, i) => (p.exec_sum = linkedExecSum(p, picked[i].flatMap((n) => byNum.get(n) ?? []))));
   const frozen = await frozenCalcs(list.map((p) => p.num));
+  for (const p of list) p.project_open = canSeeProject(m, { subteam: p.pro_team, common_project: p.common_project });
   for (const p of list) p.frozen_pay = frozenPayOf(frozen.get(Number(p.num)), p.exec_sum);
   const total =
     (await one<{ n: number }>(

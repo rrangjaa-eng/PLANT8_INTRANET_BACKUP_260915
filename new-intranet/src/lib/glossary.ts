@@ -17,7 +17,7 @@ export type Term = {
   avoid: RegExp;
   /** 사람이 읽는 쓰지 않을 말 */
   avoidText: string;
-  /** 이 말이 그대로 나와도 되는 파일(src/ 아래 경로, 까닭과 함께) */
+  /** 이 말이 그대로 나와도 되는 파일(new-intranet 아래 경로, 까닭은 why 에) */
   allow?: string[];
   why: string;
 };
@@ -61,6 +61,10 @@ export const GLOSSARY: Term[] = [
   { use: "완료 (전환·결재)", avoid: /끝남/, avoidText: "끝남", why: "풀어 쓴 말." },
   { use: "페이지 · 페이지당 건수", avoid: /쪽 이동|한 쪽|\d쪽|\}쪽/, avoidText: "쪽·한 쪽 개수", why: "웹 화면에서는 「페이지」." },
   { use: "실패 원인 · 원인", avoid: /까닭/, avoidText: "까닭", why: "다른 화면은 모두 「사유」「원인」." },
+  { use: "수익률", avoid: /이익률/, avoidText: "이익률", why: "같은 숫자가 화면에서는 수익률, 완료보고서 인쇄에서는 이익률이었다." },
+  { use: "부가세 별도", avoid: /\bvat\b\s*(별도|포함)/i, avoidText: "Vat 별도", why: "완료보고서에만 영어로 남아 있었다. 다른 화면은 「부가세」." },
+  { use: "합계", avoid: /\bTotal\b/, avoidText: "Total", why: "프로젝트 목록에만 영어로 남아 있었다." },
+  { use: "규모 (프로젝트의 참석 규모)", avoid: /^대상$/, avoidText: "대상", allow: ["src/app/(app)/settings/audit/page.tsx"], why: "등록 화면의 「규모」가 인쇄물과 변경 기록에서는 「대상」이었다. 변경 기록 표의 「대상」은 무엇을 바꿨는지라 다른 뜻." },
   { use: "서버", avoid: /데이터베이스|기본 키/, avoidText: "데이터베이스·기본 키", why: "직원에게는 「서버」가 익숙하고 「기본 키」는 DB 용어." },
 ];
 

@@ -1,18 +1,18 @@
 "use server";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { projectFor } from "@/lib/guards";
+import { projectFor, projectOfPayment } from "@/lib/guards";
 import { all, FormError, idOf, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
 import { comingFrom, firstTime, run } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
-import { approverSubteam, isAdminTeam, isMgmt, sameId, type Member } from "@/lib/roles";
+import { approverSubteam, canSeeProject, isAdminTeam, isMgmt, sameId, type Member } from "@/lib/roles";
 import {
   noLeaderText, isRejectAction, paymentActions, paymentDueEditable, paymentEditable, payStatusKind, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, deletePayment, dropFrozenCalc, execSum, getPayment, LINES_CHANGED, LinesChanged, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
+  applyPaymentAction, canSeePayment, deletePayment, dropFrozenCalc, execSum, getPayment, LINES_CHANGED, LinesChanged, paymentForLine, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
@@ -58,9 +58,8 @@ export async function savePaymentAction(fd: FormData) {
     const payNum = num(fd, "num");
     const existing = payNum ? await getPayment(payNum) : undefined;
     if (payNum && !existing) redirect(withMsg("/payments", "페이먼트가 이미 삭제되었습니다.", "error"));
-    if (existing && !(await paymentVisible(me, existing))) throw new FormError("볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
-    const proNum = existing?.pro_num ?? num(fd, "pro_num");
-    const p = await projectFor(me, proNum);
+    const p = existing ? await projectOfPayment(me, existing) : await projectFor(me, num(fd, "pro_num"));
+    const proNum = p.pro_num;
     const lineNums = existing ? existing.line_nums : [...new Set(all(fd, "line").map(idOf).filter((n) => n > 0))];
     const linesPage = `/projects/${proNum}/lines`;
     if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 골라 주세요.", "error"));
@@ -191,8 +190,7 @@ export async function decidePayment(fd: FormData) {
     const back = safePath(str(fd, "back", 1000), "/payments");
     const p = await getPayment(num(fd, "num"));
     if (!p) redirect(withMsg(back.startsWith("/payments/request") ? "/payments" : back, "페이먼트가 이미 삭제되었습니다.", "error"));
-    if (!(await paymentVisible(me, p))) throw new FormError("볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
-    await projectFor(me, p.pro_num);
+    await projectOfPayment(me, p);
     const action = str(fd, "action") as PaymentAction;
     if (action === "delete" || !(action in DONE)) throw new FormError("알 수 없는 결재입니다.");
     const needsReason = isRejectAction(action);
@@ -241,10 +239,10 @@ export async function removePayment(fd: FormData) {
     const me = await requireUser();
     const back = safePath(str(fd, "back", 1000), "/payments");
     const p = await getPayment(num(fd, "num"));
-    const after = (proNum?: number) => (back.startsWith("/payments/request") ? (proNum ? `/projects/${proNum}/lines` : "/payments") : back);
+    let linesOpen = false; // 팀을 옮긴 등록자는 본인 페이먼트만 볼 수 있어, 지운 뒤 프로젝트 화면으로 보내면 「권한이 없습니다」가 나온다
+    const after = (proNum?: number) => (back.startsWith("/payments/request") ? (proNum && linesOpen ? `/projects/${proNum}/lines` : "/payments") : back);
     if (!p) redirect(withMsg(after(), "이미 삭제된 페이먼트입니다."));
-    if (!(await paymentVisible(me, p))) throw new FormError("볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
-    await projectFor(me, p.pro_num);
+    linesOpen = canSeeProject(me, await projectOfPayment(me, p));
     if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 등록자는 어느 단계든 승인이 나기 전까지, 관리팀·대표는 대표 승인 전까지 지울 수 있습니다.");
     const done = await deletePayment(p.num, me);
     if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 지울 수 없습니다.", "error"));
@@ -285,6 +283,6 @@ export async function savePayDue(fd: FormData) {
 export async function notePaymentPrint(payNum: number) {
   const me = await requireUser();
   const p = Number.isInteger(payNum) && payNum > 0 ? await getPayment(payNum) : undefined;
-  if (!p || !(await paymentVisible(me, p))) return;
+  if (!p || !canSeePayment(me, p)) return;
   await auditView(me, { kind: "payment", num: p.num, pro: p.pro_num, title: `P.NO ${p.num} · ${p.com_name ?? ""}`, note: "인쇄" });
 }

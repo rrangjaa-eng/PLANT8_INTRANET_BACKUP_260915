@@ -64,7 +64,7 @@ export default async function PreviewPage(props: { params: Promise<{ id: string 
           {!lines.length && <tr><td colSpan={dated ? 11 : 10} className="c muted m-title">등록된 견적 항목이 없습니다.</td></tr>}
         </tbody>
         <tfoot>
-          <tr className="total"><td colSpan={5} className="m-title">총합계</td><td className="n" data-l="견적금액">{won(expect)}</td><td className="n" data-l="실행금액">{won(execute)}</td><td className="n" data-l="매출이익">{won(expect - execute)}</td><td className="m-note">Vat 별도</td><td colSpan={dated ? 2 : 1} /></tr>
+          <tr className="total"><td colSpan={5} className="m-title">총합계</td><td className="n" data-l="견적금액">{won(expect)}</td><td className="n" data-l="실행금액">{won(execute)}</td><td className="n" data-l="매출이익">{won(expect - execute)}</td><td className="m-note">부가세 별도</td><td colSpan={dated ? 2 : 1} /></tr>
         </tfoot>
       </table>
     </div>
