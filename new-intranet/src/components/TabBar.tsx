@@ -14,7 +14,14 @@ type Item = { href: string; label: string; icon: keyof typeof ICON };
  * 「전체」 창은 브라우저 기본 대화창(dialog, showModal)이다: 열면 초점이 창 안 첫 메뉴로 가고, 창 뒤 화면은 눌리거나
  * 읽히지 않으며, Esc 로 닫히고, 닫으면 초점이 「전체」 단추로 돌아온다. 예전엔 div 라 키보드·화면 읽기 초점이 창 뒤에 남았다.
  */
-export function TabBar({ tabs, more, who }: { tabs: Item[]; more: Item[]; /** 「김○○, 기획1팀, 팀장」 */ who: string }) {
+export function TabBar({ tabs, more, who, children }: {
+  tabs: Item[];
+  more: Item[];
+  /** 「김○○, 기획1팀, 팀장」 */
+  who: string;
+  /** 「전체」 맨 아래 단추(모든 기기에서 로그아웃). 위 띠에 두면 좁은 폭에서 이름이 잘린다 */
+  children?: React.ReactNode;
+}) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const dlg = useRef<HTMLDialogElement>(null);
@@ -59,6 +66,7 @@ export function TabBar({ tabs, more, who }: { tabs: Item[]; more: Item[]; /** �
               사용설명서
             </a>
           </li>
+          {children && <li className="act">{children}</li>}
         </ul>
       </dialog>
       <nav className="tabbar" aria-label="아래쪽 메뉴">

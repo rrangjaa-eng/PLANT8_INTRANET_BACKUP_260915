@@ -65,6 +65,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // 위 띠의 전체 찾기 칸이 휴대폰에는 없어 「전체」 메뉴에 둔다
   const more = [{ href: "/search", label: "전체 찾기", icon: "search" as const }, ...items.filter((i) => !tabs.some((t) => t.href === i.href))];
   const who = whoLabel(me);
+  // 다른 PC·휴대폰에 켜 둔 로그인까지 모두 끊는다(동시-20). 동시 로그인 자체는 그대로 둔다
+  const logoutAll = (
+    <ActionForm action={logoutAllAction}>
+      <button type="submit" className="all-out" title="다른 PC·휴대폰에 켜 둔 로그인까지 모두 끊습니다">모든 기기에서 로그아웃</button>
+    </ActionForm>
+  );
   return (
     // data-who: 지금 로그인한 사람. 입력 보관(FormKeeper)이 다른 사람이 적던 내용을 이 사람 화면에 채우지 않게 견준다(동시-19)
     <div className="shell" data-rail={rail} data-big={big ? "1" : undefined} data-who={me.neo_no}>
@@ -82,10 +88,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <ActionForm action={logoutAction}>
             <button type="submit">로그아웃</button>
           </ActionForm>
-          {/* 다른 PC·휴대폰에 켜 둔 로그인까지 모두 끊는다(동시-20). 동시 로그인 자체는 그대로 둔다 */}
-          <ActionForm action={logoutAllAction}>
-            <button type="submit" className="all-out" title="다른 PC·휴대폰에 켜 둔 로그인까지 모두 끊습니다">모든 기기에서 로그아웃</button>
-          </ActionForm>
+          {/* 휴대폰은 자리가 좁아 「전체」 메뉴 맨 아래에 둔다 */}
+          <div className="all-out-bar">{logoutAll}</div>
         </div>
       </header>
       <nav className="nav" aria-label="메뉴">
@@ -102,7 +106,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <main className="main" id="main" tabIndex={-1}>
         <SiteNotes initial={notes}><div className="box">{children}</div></SiteNotes>
       </main>
-      <TabBar tabs={tabs} more={more} who={who} />
+      <TabBar tabs={tabs} more={more} who={who}>{logoutAll}</TabBar>
     </div>
   );
 }
