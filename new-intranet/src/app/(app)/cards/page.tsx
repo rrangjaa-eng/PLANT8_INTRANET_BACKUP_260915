@@ -16,6 +16,7 @@ import { GoneOption } from "@/components/GoneOption";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { getSettings } from "@/lib/settings";
+import { Once } from "@/components/Once";
 import { removeCardUse, returnCard } from "./actions";
 import { DelButton } from "@/components/DelButton";
 import { ConfirmButton } from "@/components/Confirm";
@@ -162,6 +163,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                   <td className="wrap m-full" data-l="행사명">{c.project_num ? <Link href={`/projects/${c.project_num}/lines`}>{c.project_name ?? c.event_tit}</Link> : c.event_tit}
                     {canReturnCardUse(me, c, flags) && (
                       <ActionForm action={returnCard} className="print-drop">
+                        <Once />
                         <input type="hidden" name="num" value={c.num} />
                         <input type="hidden" name="pro_num" value={c.event_num ?? ""} />
                         <input type="hidden" name="back" value={back} />

@@ -157,6 +157,33 @@ describe("새로 등록하는 저장은 겹침·사용 중지 검사보다 먼�
     });
 });
 
+describe("두 번 눌림 방지 표를 받는 동작", () => {
+  // 서버만 표를 받게 바꾸고 화면에 넣지 않으면 그 단추는 늘 「저장 확인 표시가 빠져」로 막힌다(법인카드 목록의 「내 행사 아님」이 그랬다)
+  it("그 동작을 부르는 화면의 폼에는 모두 <Once />가 있다", () => {
+    const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+    const files = walk(path.resolve(__dirname, "../src"));
+    const need = files.filter((f) => /ctions\.ts$/.test(f)).flatMap((f) =>
+      fs.readFileSync(f, "utf8").split(/^export async function /m).slice(1).filter((x) => x.includes("firstTime(fd)")).map((x) => x.match(/^\w+/)![0]));
+    expect(need).toContain("returnCard");
+    // 만들기와 고치기를 함께 하는 동작을 고치기로만 부르는 폼(고칠 번호를 보낸다)
+    const editOnly = ["saveReserve reserve/[id]/page.tsx"];
+    const used = new Set<string>(), missing: string[] = [];
+    for (const f of files.filter((x) => x.endsWith(".tsx"))) {
+      const src = fs.readFileSync(f, "utf8");
+      for (const m of src.matchAll(/action=\{([^}]*)\}/g)) {
+        const name = need.find((k) => new RegExp(`\\b${k}\\b`).test(m[1]));
+        if (!name) continue;
+        used.add(name);
+        const body = src.slice(m.index).split(/<\/(?:ActionForm|form)>/)[0];
+        const at = `${name} ${path.relative(path.join(__dirname, "../src/app/(app)"), f)}`;
+        if (!body.includes("<Once />") && !(editOnly.includes(at) && body.includes('name="id"'))) missing.push(at);
+      }
+    }
+    expect(missing).toEqual([]);
+    expect(need.filter((k) => !used.has(k))).toEqual([]);
+  });
+});
+
 describe("표의 모양", () => {
   it("화면과 서버가 만드는 표는 받는 쪽이 아는 모양이다", () => {
     for (const t of [newToken(), newOnce(), randomUUID()]) expect(isToken(t), t).toBe(true);
