@@ -11,7 +11,7 @@ from pathlib import Path
 
 STATE = Path(os.environ.get("RULE_GUARD_HOME") or Path.home() / ".claude" / "rule-guard")
 MIN_CONTEXT = 80  # 카드 설명의 최소 글자 수(빈칸 빼고)
-REVIEW = r"(?:검토|(?<!프)리뷰|(?<![a-z])(?:re-?)?review)"
+REVIEW = r"검토|(?<!프)리뷰|(?<!p)review"  # 프리뷰·preview 는 뺀다
 REPO_LINE = re.compile(r"^[ \t>*-]*검토 저장소:(.*)", re.M)
 NOT_REVIEW = "코드 검토가 아니거나 저장소와 상관없는 일이면 「검토 저장소: 없음」이라고 적으면 지나갑니다."
 SAME_CAUSE = re.compile(r"^[ \t]*같은 원인:[ \t]*(?!<근원>)\S.{4,}", re.M)
@@ -176,13 +176,13 @@ def find_repos(folder, text, agent):
     line, repos = REPO_LINE.search(text), written_repos(text, near)
     if line and all(repos):
         return repos, None
-    if not near:
+    if not line and not near:
         return [], None
     if not line and not agent:  # 코덱스는 줄이 없으면 도는 저장소를 검토하는 것으로 본다. 변수·파일로 넘긴 글은 읽을 수 없다
         if here or len(near) < 2 or re.search(r"\$[A-Za-z_{(]|<< ", text):
             return [here] if here else list(near.values()), None
     return [], (
-        f"「검토」라는 말이 있는데 어느 저장소의 검토인지, 검토가 맞는지 알 수 없어 멈췄습니다(저장소: {', '.join(sorted(near)[:5])}). "
+        f"「검토」라는 말이 있는데 어느 저장소의 검토인지, 검토가 맞는지 알 수 없어 멈췄습니다(저장소: {', '.join(sorted(near)[:5]) or '가까이에 없음'}). "
         "지시문에 아래 줄을 이름만 적어 넣고 다시 실행하세요(다른 말은 붙이지 않고, 여러 저장소면 한 줄씩). "
         f"{NOT_REVIEW}\n검토 저장소: <폴더 이름>"
     )
@@ -242,8 +242,7 @@ def decide(event):
         return check_card(given)
     if tool in {"Agent", "Task"}:
         kind, title, prompt = (str(given.get(key) or "") for key in ("subagent_type", "description", "prompt"))
-        maybe = "reviewer" in kind.lower() or re.search(REVIEW, f"{kind}\n{title}\n{prompt}", re.I)
-        return check_reviews([(here, prompt, True)]) if maybe else None
+        return check_reviews([(here, prompt, True)]) if re.search(REVIEW, f"{kind}\n{title}\n{prompt}", re.I) else None
     if tool == "Bash" and "codex" in given["command"]:
         runs = codex_runs(given["command"])
         wrong = next(filter(None, (check_codex(args) for args, _, _ in runs)), None)
