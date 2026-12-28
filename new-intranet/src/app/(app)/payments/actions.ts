@@ -6,6 +6,8 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, FormError, idOf, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
+import { keepResult } from "@/lib/once";
+import { approvalLog } from "@/lib/repo/projects";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { approverSubteam, isAdminTeam, isMgmt, sameId, type Member } from "@/lib/roles";
 import {
@@ -60,12 +62,19 @@ export async function savePaymentAction(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const payNum = num(fd, "num");
+    const picked = [...new Set(all(fd, "line").map(idOf).filter((n) => n > 0))];
+    // 같은 등록이 다시 온 것인지는 다른 검사보다 먼저 본다: 방금 내가 올린 것 때문에 막혔다고 알리지 않게
+    if (!payNum && !(await firstTime(fd))) {
+      const pro = num(fd, "pro_num");
+      const made = picked.length ? await paymentForLine(pro, picked[0]) : undefined;
+      redirect(withMsg(made ? `/payments/request?num=${made.num}` : `/projects/${pro}/lines`, "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다."));
+    }
     const existing = payNum ? await getPayment(payNum) : undefined;
     if (payNum && !existing) redirect(withMsg("/payments", "페이먼트가 이미 삭제되었습니다.", "error"));
     if (existing && !(await paymentVisible(me, existing))) throw new FormError("볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
     const proNum = existing?.pro_num ?? num(fd, "pro_num");
     const p = await projectFor(me, proNum);
-    const lineNums = existing ? existing.line_nums : [...new Set(all(fd, "line").map(idOf).filter((n) => n > 0))];
+    const lineNums = existing ? existing.line_nums : picked;
     const linesPage = `/projects/${proNum}/lines`;
     if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 골라 주세요.", "error"));
 
@@ -73,12 +82,6 @@ export async function savePaymentAction(fd: FormData) {
     if (existing && !canWrite(me, existing)) throw new FormError("등록자와 관리팀·대표만 고칠 수 있습니다.");
     if (!existing && lineNums.join(",").length > QUO_NUM_LEN)
       throw new FormError(`한 페이먼트에 묶은 항목이 너무 많습니다(${lineNums.length}건). 항목을 나눠 두 장으로 요청해 주세요.`);
-
-    // 같은 등록이 다시 온 것인지는 다른 검사보다 먼저 본다: 방금 내가 올린 것 때문에 막혔다고 알리지 않게
-    if (!existing && !(await firstTime(fd))) {
-      const made = await paymentForLine(proNum, lineNums[0]);
-      redirect(withMsg(made ? `/payments/request?num=${made.num}` : linesPage, "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다."));
-    }
 
     // 새로 쓸 수 없게 됐으면(다른 사람이 먼저 만듦·업체가 바뀜) 쓰던 요청서를 거치지 않고 갈 곳으로 바로 보낸다
     const stopNew = async () => {
@@ -141,6 +144,8 @@ export async function savePaymentAction(fd: FormData) {
 
     const wantRequest = str(fd, "intent") === "request";
     const step = wantRequest ? await stepFor(existing ? existing.pay_wirteid : me.neo_id, p, me) : undefined;
+    const waiting = !!existing && yes(existing.PAY_STATUS);
+    const said = wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 페이먼트라 결재자는 고친 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다.";
     const id = await savePayment({
       existing,
       proNum,
@@ -162,19 +167,22 @@ export async function savePaymentAction(fd: FormData) {
         await dropFrozenCalc(id, c);
         if (dateReason !== prevReason) await saveDateReason(id, dateReason, c);
       },
-      onSaved: ({ before, after }, c) => audit(me, {
-        kind: "payment", action: before ? "수정" : "추가", num: after.num, pro: proNum,
-        title: `P.NO ${after.num} · ${after.com_name ?? ""} · ${p.project_name ?? ""}`,
-        before, after,
-        note: dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : undefined,
-      }, c),
+      onSaved: async ({ before, after }, c) => {
+        await audit(me, {
+          kind: "payment", action: before ? "수정" : "추가", num: after.num, pro: proNum,
+          title: `P.NO ${after.num} · ${after.com_name ?? ""} · ${p.project_name ?? ""}`,
+          before, after,
+          note: dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : undefined,
+        }, c);
+        // 새로 만든 페이먼트로 가는 길을 저장과 함께 적는다: 다시 보낸 사람도 그 페이먼트를 본다
+        if (!before) keepResult(said, `/payments/request?num=${after.num}`);
+      },
     }).catch(async (e) => {
       // 줄을 잠근 뒤에야 다른 사람이 먼저 만든 것을 알았다
       if (e instanceof FormError) await stopNew();
       throw e;
     });
-    const waiting = !!existing && yes(existing.PAY_STATUS);
-    redirect(withMsg(`/payments/request?num=${id}`, wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 페이먼트라 결재자는 고친 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다."));
+    redirect(withMsg(`/payments/request?num=${id}`, said));
   }, "/payments");
 }
 
@@ -227,10 +235,20 @@ export async function decidePayment(fd: FormData) {
     // 관리팀 승인 때 함께 보내는 지급예정일. 칸이 있는 화면에서 승인하면 칸의 값이 그대로 지급예정일이 된다
     // (비워서 승인하면 미리 저장해 둔 날짜도 지운다). 칸이 없는 승인은 저장해 둔 날짜를 건드리지 않는다.
     const due = action === "adminApprove" && fd.has("due_date") ? readDue(fd) : undefined;
-    // 다른 사람이 먼저 처리했다. 함께 보낸 날짜를 내가 고쳤으면 오류로 돌려보내 그 날짜를 화면에 남긴다(완료 안내로 보내면 저장된 줄 알고 버린다)
+    // 이 결재를 저장하지 않았다. 같은 결재가 이미 끝났고 잃는 것이 없을 때만 완료 안내로 보낸다. 함께 보낸 날짜·반려 사유가 저장되지 않았거나
+    // 그사이 다른 결재(반려 등)로 바뀌었으면 오류로 돌려보낸다(완료 안내로 보내면 승인·반려한 줄 알고 적던 것을 버린다)
     const late = async () => {
       const lost = due ? dueLateText(await dueOf(p.num), due) : "";
       if (lost) throw new FormError(lost);
+      const now = await getPayment(p.num);
+      if (!now) throw new FormError("그사이 페이먼트가 삭제되어 결재하지 않았습니다.");
+      if (!already(now, action)) throw new FormError("그사이 결재 상태가 바뀌어 저장하지 않았습니다. 화면을 새로 불러왔으니 확인하고 다시 눌러 주세요.");
+      if (needsReason) {
+        // 내가 보낸 같은 반려가 두 번 전송된 것이면 이미 저장돼 있다
+        const last = (await approvalLog("payment", p.num)).at(-1);
+        if (!last || !sameId(last.actor_id, me.neo_id) || (last.reason ?? "") !== reason)
+          throw new FormError("그사이 다른 사람이 먼저 반려했습니다. 내가 고른 반려 사유는 저장하지 않았습니다.");
+      }
       return redirect(withMsg(back, "이미 처리된 결재입니다. 화면을 새로 불러왔습니다."));
     };
     if (!paymentActions(me, p).includes(action)) {

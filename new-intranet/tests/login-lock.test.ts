@@ -88,7 +88,8 @@ describe("로그인 화면 글과 모든 기기 로그아웃 (코드 검사)", (
   it("모든 기기에서 로그아웃은 로그인한 사람의 로그인을 모두 끊고 기록을 남긴다", () => {
     const body = src.slice(src.indexOf("export async function logoutAllAction"));
     expect(body).toMatch(/requireUser\(\)/);
-    expect(body).toMatch(/cutSessions\(me\.neo_id\)/);
+    // 끊기와 기록은 한 트랜잭션에서
+    expect(body).toMatch(/tx\(async \(c\) => \{\s*await cutSessions\(me\.neo_id, c\);\s*await audit\([^;]*, c\);/);
     expect(body).toMatch(/모든 기기 로그아웃/);
     expect(fs.readFileSync(path.resolve(__dirname, "../src/app/(app)/layout.tsx"), "utf8")).toMatch(/action=\{logoutAllAction\}/);
   });

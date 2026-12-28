@@ -85,6 +85,7 @@ const LEDGER_VER = ["sales", "cost", "memo"];
 export const ledgerSig = (v: LedgerValue | undefined): string =>
   v ? verOf({ sales: v.sales === null ? null : Number(v.sales), cost: v.cost === null ? null : Number(v.cost), memo: v.memo ?? "" }, LEDGER_VER) : "";
 
+const LEDGER_STALE = "이 화면을 연 뒤에 다른 사람이 고쳤습니다. 아무것도 저장하지 않았습니다. 화면을 새로 불러와 다시 적어 주세요.";
 /**
  * 잠그고 다시 확인: 줄을 잠가 읽고, 화면이 본 지문(was)과 다르면 멈춘다. 저장 전 값을 돌려준다.
  * 먼저 프로젝트 행을 잠근다(잠그는 차례: 프로젝트 → 그 밖). 아직 없는 대조표 줄만 잠그면 두 사람이 같은 빈자리를 함께 잠근 뒤
@@ -92,12 +93,12 @@ export const ledgerSig = (v: LedgerValue | undefined): string =>
  * 있는 행(프로젝트)을 먼저 잡으면 늦은 사람은 기다렸다가 먼저 넣은 줄을 보고 바로 「다른 사람이 고쳤습니다」로 멈춘다.
  * 여러 줄을 한 번에 저장할 때는 프로젝트 번호 순으로 부른다(ledger/actions.ts).
  */
-export async function lockLedger(year: number, proNum: number, was: string, label: string, db: Db): Promise<LedgerValue | undefined> {
+export async function lockLedger(year: number, proNum: number, was: string, label: string, db: Db, stale = LEDGER_STALE): Promise<LedgerValue | undefined> {
   // 프로젝트가 없으면 잡을 행도 없다(넣기·고치기는 그 전에 프로젝트가 있는지 본다. 빼기는 지워진 프로젝트의 줄도 뺄 수 있게 둔다)
   await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], db);
   const now = await one<LedgerValue>("SELECT sales, cost, memo FROM app_ledger WHERE year = ? AND pro_num = ? FOR UPDATE", [year, proNum], db);
   if (ledgerSig(now) !== was)
-    throw new FormError(`${label}: 이 화면을 연 뒤에 다른 사람이 고쳤습니다. 아무것도 저장하지 않았습니다. 화면을 새로 불러와 다시 적어 주세요.`);
+    throw new FormError(`${label}: ${stale}`);
   return now;
 }
 

@@ -8,6 +8,7 @@ import type { Member } from "./roles";
 import { isAdminTeam, isMgmt } from "./roles";
 import { qs, safePath, stripMsg } from "./form";
 import { getSettings } from "./settings";
+import { logError } from "./log";
 
 const COOKIE = "p8_session";
 
@@ -33,6 +34,20 @@ export async function startSession(neoNo: number, since: number) {
     path: "/",
     maxAge: MAX_AGE,
   });
+}
+
+/**
+ * 비밀번호를 바꾼 저장이 끝난 뒤 이 기기의 로그인을 이어 준다. 저장은 이미 끝났으므로 여기서 실패해도 저장 실패로 알리지 않는다(5차 검토 56과 같은 뿌리).
+ * 돌려주는 값: 저장 안내 뒤에 붙일 말(이어 주었으면 빈 글)
+ */
+export async function resumeSession(neoNo: number, since: number): Promise<string> {
+  try {
+    await startSession(neoNo, since);
+    return "";
+  } catch (e) {
+    logError("login", "비밀번호를 바꾼 기기의 로그인을 이어 주지 못함", e);
+    return " 이 기기는 새 비밀번호로 다시 로그인해 주세요.";
+  }
 }
 
 export async function endSession() {

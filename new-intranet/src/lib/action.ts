@@ -8,7 +8,7 @@ import { DB_LIMITS, exec, nowKst, one, type Db } from "./db";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, madeParams, unusedToken, withOnceSlot, writtenToken } from "./once";
-import { FormError, stripMsg, withMsg } from "./form";
+import { FormError, StaleForm, stripMsg, withMsg } from "./form";
 import { logError } from "./log";
 import { isOnceToken, newOnceToken } from "./onceToken";
 import { anyFieldLabel } from "./auditLabels";
@@ -98,9 +98,9 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       return out;
     } catch (e) {
       if (isRedirectError(e)) {
-        onceLeftover();
         // 만든 뒤 옮겨 가는 주소를 표에 적어 둔다: 같은 표가 다시 오면 그 화면으로 보낸다(firstTime)
         const url = getURLFromRedirectError(e), q = new URLSearchParams(url.split("#")[0].split("?")[1] ?? "");
+        if (!q.has("error")) onceLeftover(); // 거절하고 보낼 때는 저장하지 않았으므로 표가 남는 것이 맞다
         await noteMade(url, q.get("msg") ?? q.get("error") ?? "");
       }
       unstable_rethrow(e);
@@ -121,7 +121,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
  */
 export type Reply = {
   ok: boolean; msg: string; ver?: string;
-  /** 다른 사람이 먼저 고쳐 받지 않았다: 화면이 새 내용을 받아 와야 한다. 저장 앞에서 알았든 잠근 뒤에 알았든 늘 단다 */
+  /** 화면이 옛것이라 받지 않았다(남이 고침·지움·승인): 화면이 새 내용을 받아 와야 한다. 저장 앞에서 알았든 잠근 뒤에 알았든 늘 단다(form.StaleForm) */
   stale?: boolean;
   /** 만든 자료의 화면 주소(안내 문구 포함). 화면이 그리로 옮긴다 */
   href?: string;
@@ -143,7 +143,7 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
       unstable_rethrow(e);
       if (e instanceof OnceMisuse) throw e;
       if (e instanceof DuplicateSubmit) return againReply(e.token);
-      if (e instanceof FormError) return { ok: false, msg: e.message };
+      if (e instanceof FormError) return { ok: false, msg: e.message, ...(e instanceof StaleForm ? { stale: true } : {}) };
       logError("action", "항목 저장 실패", e);
       return { ok: false, msg: dbMessage(e, false) };
     }
@@ -221,9 +221,11 @@ async function againReply(token: string): Promise<Reply> {
  * 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 저장에 쓰였으면 첫 저장의 결과(만든 화면·안내 글)로 답하고 끝낸다(run 은 그 화면으로 옮기고 reply 는 답의 href·msg).
  * 첫 저장이 이제 막 끝나 결과를 아직 모르면 false. 보낸 내용이 첫 전송과 다르면 저장된 것처럼 알리지 않고 고친 내용은 저장되지 않았다고 알린다(5차 검토 51).
  * 화면에는 <Once />를 넣고, 겹침·사용 중지 같은 검사보다 먼저 부른다: 거꾸로면 방금 내가 등록한 것과 겹친다고 잘못 알린다.
+ * rows: 이미 있는 줄까지 함께 보내는 표(「일괄 저장」). 첫 저장으로 화면의 줄이 늘고 바뀌어, 사람이 고치지 않아도 다시 보낸 내용이 첫 전송과 다르다.
+ *   그래서 다르면 거절하지 않고 새 저장으로 본다. 두 번 저장은 줄마다 막는다(고친 줄은 지문, 새 줄은 claimRow).
  * 표는 그 요청의 첫 db.tx 가 저장과 함께 적는다(once.ts): 저장이 실패하면 표도 되돌아가고, 동시에 두 번 오면 늦은 쪽이 멈춘다.
  */
-export async function firstTime(fd: FormData): Promise<boolean> {
+export async function firstTime(fd: FormData, opts: { rows?: boolean } = {}): Promise<boolean> {
   const t = String(fd.get("_once") ?? "");
   if (!isOnceToken(t)) throw new FormError(NO_TOKEN);
   const sig = bodySig([...fd.entries()].filter(([k]) => !k.startsWith("_") && !k.startsWith("$")).map(([k, v]) => [k, typeof v === "string" ? v : v.name]));
@@ -231,6 +233,10 @@ export async function firstTime(fd: FormData): Promise<boolean> {
   holdToken(t, sig);
   const hit = await madeOf(t);
   if (!hit) return true;
+  if (opts.rows && isChanged(hit)) {
+    dropToken();
+    return true;
+  }
   if (isChanged(hit) || hit.made_url || hit.made_msg) throw new DuplicateSubmit(t);
   dropToken();
   return false;
@@ -253,6 +259,12 @@ export async function claimRow(token: string, c: Db, sig: string): Promise<{ fir
   if (r.affectedRows > 0) return { first: true, same: true, ref: null };
   const was = await one<{ body_sig: string | null; made_ref: string | null }>("SELECT body_sig, made_ref FROM app_submit_token WHERE token = ? FOR SHARE", [token], c);
   return { first: false, same: !was?.body_sig || was.body_sig === sig, ref: was?.made_ref ?? null };
+}
+/** 이 줄의 표가 이미 쓰였으면 그 결과(claimRow 와 같은 뜻), 처음이면 null. 적은 값·잠김을 검사하기 전에 묻는다: 이미 등록된 줄을 그 뒤 바뀐 규칙으로 거절하지 않게(firstTime 과 같은 까닭) */
+export async function usedRow(token: string, sig: string): Promise<{ same: boolean; ref: string | null } | null> {
+  if (!isOnceToken(token)) throw new FormError(NO_TOKEN);
+  const was = await one<{ body_sig: string | null; made_ref: string | null }>("SELECT body_sig, made_ref FROM app_submit_token WHERE token = ?", [token]);
+  return was ? { same: !was.body_sig || was.body_sig === sig, ref: was.made_ref } : null;
 }
 /** claimRow 로 받은 줄이 만든 자료를 표에 적는다(같은 트랜잭션에서) */
 export const noteRow = (token: string, ref: string | number, c: Db) => exec("UPDATE app_submit_token SET made_ref = ? WHERE token = ?", [String(ref), token], c);
