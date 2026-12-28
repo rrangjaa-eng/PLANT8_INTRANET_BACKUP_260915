@@ -182,7 +182,7 @@ describe("가져오는 사이의 직원 저장", () => {
       get(o, k) {
         if (k === "query")
           return async (sql: string, ...a: unknown[]) => {
-            if (/^UPDATE .*fone_project/s.test(sql) && left-- > 0) throw Object.assign(new Error("Deadlock found"), { errno: 1213 });
+            if (/^UPDATE .*fone_project/s.test(sql) && left && left--) throw Object.assign(new Error("Deadlock found"), { errno: 1213 });
             return (o.query as (...x: unknown[]) => unknown)(sql, ...a);
           };
         const v = Reflect.get(o, k);
