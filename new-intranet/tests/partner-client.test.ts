@@ -54,7 +54,7 @@ const clean = async () => {
   await exec("DELETE A FROM app_partner_info A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE '\\_\\_pc%'");
   await exec("DELETE FROM fone_partners WHERE company LIKE '\\_\\_pc%'");
   await exec("DELETE FROM fone_client WHERE partner_id LIKE '\\_\\_pc%'");
-  await exec("DELETE FROM app_audit_log WHERE actor_id = '__pc_admin'").catch(() => undefined);
+  await exec("DELETE FROM app_audit_log WHERE actor_id = '__pc_admin'");
 };
 
 let up = false;

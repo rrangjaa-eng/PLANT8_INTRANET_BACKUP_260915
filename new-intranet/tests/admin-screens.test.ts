@@ -1,8 +1,8 @@
-/** 관리팀 화면: 등록 양식 접기, 휴대폰 카드 이름표, 시스템 설정 「저장 안 됨」 표시(불편-89·113·117) */
+/** 관리팀 화면: 등록 양식 접기, 휴대폰 카드 이름표, 시스템 설정 「저장 안 됨」 표시 */
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { baseAfter } from "@/lib/keepForm";
-import { withoutFlash } from "@/lib/flashParams";
+import { listCond, withoutFlash } from "@/lib/flashParams";
 
 const read = (p: string) => fs.readFileSync(p, "utf8");
 const APP = "src/app/(app)/";
@@ -45,5 +45,17 @@ describe("시스템 설정 「저장 안 됨」", () => {
     expect(s.match(/\{unsaved\}/g)).toHaveLength(2);
     // 시험 발송 주소는 저장하는 값이 아니다
     expect(s).toMatch(/action=\{testMailAction\} data-nodirty=""/);
+  });
+});
+
+describe("목록 조건을 바꾸는 링크", () => {
+  it("페이지·정렬·안내만 다르면 같은 조건, 돌아온 내역·한 행사만 보기는 다른 조건", () => {
+    expect(listCond("?year=2026&page=3&sort=price&dir=asc&msg=x")).toBe(listCond("?year=2026"));
+    expect(listCond("?returned=1")).not.toBe(listCond(""));
+    expect(listCond("?event_num=230")).not.toBe(listCond("?year=2026"));
+  });
+  it("첫 화면의 기준값은 서버가 보낸 값으로 적는다(켜지기 전에 적은 글자를 기준값으로 적지 않는다)", () => {
+    const src = read("src/components/FormKeeper.tsx");
+    expect(src).toMatch(/seenObs\.observe\([^\n]*\n\s*markServed\(\);/);
   });
 });

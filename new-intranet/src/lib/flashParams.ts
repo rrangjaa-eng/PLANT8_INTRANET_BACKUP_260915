@@ -10,3 +10,10 @@ export function withoutFlash(query: string): string {
   for (const k of FLASH_KEYS) q.delete(k);
   return q.toString();
 }
+
+/** 주소에서 목록의 조건만(페이지·정렬·안내를 뺀 것). 다르면 검색 칸의 값도 달라야 한다 */
+export function listCond(query: string): string {
+  const q = new URLSearchParams(withoutFlash(query));
+  for (const k of ["page", "sort", "dir"]) q.delete(k);
+  return q.toString();
+}

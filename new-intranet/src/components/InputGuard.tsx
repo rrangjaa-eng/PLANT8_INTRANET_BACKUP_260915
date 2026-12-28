@@ -1,7 +1,7 @@
 "use client";
 import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { withoutFlash } from "@/lib/flashParams";
+import { listCond, withoutFlash } from "@/lib/flashParams";
 import { REFILLED, SENT } from "./ActionForm";
 import { EDITED } from "./keepGroup";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
@@ -42,20 +42,13 @@ function resetFilters() {
   document.querySelectorAll<HTMLFormElement>("form.filters").forEach((f) => isFilter(f) && f.reset());
 }
 
-/** 주소에서 목록 조건만(쪽·정렬·안내를 뺀 것) */
-const condOf = (query: string) => {
-  const q = new URLSearchParams(withoutFlash(query));
-  for (const k of ["page", "sort", "dir"]) q.delete(k);
-  return q.toString();
-};
-
 type NavEvent = Event & { navigationType: string; destination: { sameDocument: boolean } };
 
 let first = true;
 
 /**
  * 적던 폼 모음. 바뀔 때마다 「저장 전」 표시(인쇄 막기)를 맞추고, 폼마다 data-dirty 를 단다
- * (시스템 설정처럼 폼이 여럿인 화면이 어느 묶음을 저장하지 않았는지 보인다, 불편-117).
+ * (시스템 설정처럼 폼이 여럿인 화면이 어느 묶음을 저장하지 않았는지 보인다).
  */
 class DirtyForms extends Set<HTMLFormElement> {
   sync() {
@@ -168,7 +161,7 @@ export function InputGuard() {
       const sortLink = !!a.closest("th.sortable");
       const resetLink = !sortLink && isFilter(a.closest("form")) && url.pathname === location.pathname;
       // 검색 칸 밖에서 같은 목록의 조건을 바꾸는 링크(「전체 보기」·「돌아온 내역 보기」)
-      const condLink = !sortLink && !resetLink && url.pathname === location.pathname && condOf(url.search) !== condOf(location.search) && [...document.forms].some(isFilter);
+      const condLink = !sortLink && !resetLink && url.pathname === location.pathname && listCond(url.search) !== listCond(location.search) && [...document.forms].some(isFilter);
       if (!leaveOk()) {
         e.preventDefault();
         e.stopImmediatePropagation();

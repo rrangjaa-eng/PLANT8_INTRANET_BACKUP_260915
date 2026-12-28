@@ -59,7 +59,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const known = SECTIONS.some(([id]) => id === q.sec);
   // 완료·오류 문구는 저장한 묶음 바로 위에 보여 준다 (긴 화면에서 찾아 올라가지 않게)
   const flashAt = (id: string) => (inSec(id) ? <Flash q={q} /> : null);
-  // 고치고 저장하지 않은 묶음 표시(불편-117). 어느 폼을 고쳤는지는 InputGuard 가 폼에 data-dirty 로 달고, 보일지는 globals.css 가 정한다
+  // 고치고 저장하지 않은 묶음 표시. 어느 폼을 고쳤는지는 InputGuard 가 폼에 data-dirty 로 달고, 보일지는 globals.css 가 정한다
   const unsaved = <span className="chip warn unsaved-mark">저장 안 됨</span>;
   const Section = ({ id, children }: { id: string; children: React.ReactNode }) => (
     <section className="panel anchor set-sec" id={id}>
