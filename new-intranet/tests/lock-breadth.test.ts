@@ -15,6 +15,7 @@ import type { Member } from "@/lib/roles";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { getPayment, lockPaymentWithLines, PAYMENT_LOCK_TX } from "@/lib/repo/payments";
 import { CLIENT_VER, getClient, holdCard, holdClient, insertCard, insertCate1, renameCate1, updateCard, updateClient } from "@/lib/repo/masters";
+import { likeStart } from "./likeStart";
 
 const T = "__t_breadth";
 const admin = { neo_id: `${T}_a`, neo_name: "관리", neo_team: "경영관리", neo_subteam: "경영관리", neo_manager: "팀장아님" } as Member;
@@ -66,8 +67,8 @@ afterAll(async () => {
   await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [pay]);
   await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?, ?)", [l1, l2]);
   await exec("DELETE FROM fone_project WHERE pro_num = ?", [PRO]);
-  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [likeStart(T)]);
   await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_num = ?", [cate]);
   await pool().end();
 });

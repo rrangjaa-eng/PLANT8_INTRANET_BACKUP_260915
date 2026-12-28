@@ -68,6 +68,7 @@ import { savePartnerAccount } from "@/lib/repo/accounts";
 import { getPayment, savePayment } from "@/lib/repo/payments";
 import { requestTransition } from "@/lib/rules";
 import { DEFAULT_REJECT_REASONS } from "@/lib/reasons";
+import { likeText } from "./likeStart";
 
 const P = "__c_";
 const IDS = [`${P}me`, `${P}other`, `${P}new`, `${P}staff`, `${P}lead`, `${P}rec`, `${P}recnew`];
@@ -85,7 +86,7 @@ const cutOf = async (id: string) => (await one<{ t: number }>("SELECT cut_at t F
 
 async function clean() {
   const marks = IDS.map(() => "?").join(",");
-  await exec(`DELETE FROM app_audit_log WHERE kind = 'member' AND (${IDS.map(() => "title LIKE ?").join(" OR ")})`, IDS.map((i) => `%(${i})`));
+  await exec(`DELETE FROM app_audit_log WHERE kind = 'member' AND (${IDS.map(() => "title LIKE ?").join(" OR ")})`, IDS.map((i) => `%(${likeText(i)})`));
   await exec(`DELETE FROM app_member_auth WHERE neo_id IN (${marks})`, IDS);
   await exec(`DELETE FROM app_session_cut WHERE neo_id IN (${marks})`, IDS);
   await exec(`DELETE FROM fone_member WHERE neo_id IN (${marks})`, IDS);

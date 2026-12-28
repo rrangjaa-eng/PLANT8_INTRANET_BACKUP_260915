@@ -6,6 +6,7 @@ import { exec, one, pool, rows } from "@/lib/db";
 import { listCardUses } from "@/lib/repo/cards";
 import { isMgmt, roleOf, sameId, type Member } from "@/lib/roles";
 import { canSeePayment, listPayments, visiblePaymentNums } from "@/lib/repo/payments";
+import { likeStart } from "./likeStart";
 
 const m = (o: Partial<Member>): Member => ({
   neo_no: 1, neo_id: "u", neo_name: "사람", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null, ...o,
@@ -106,7 +107,7 @@ describe("법인카드 열람 범위 (사용자 결정 2026-11-25, 로컬 DB)", 
   const MARK = "__t_scope_card";
   let up = false;
   beforeAll(async () => { up = await dbUp(); });
-  afterAll(async () => { if (up) await exec("DELETE FROM CARD_USED WHERE used_reason LIKE ?", [`${MARK.replace(/_/g, "\\_")}%`]); });
+  afterAll(async () => { if (up) await exec("DELETE FROM CARD_USED WHERE used_reason LIKE ?", [likeStart(MARK)]); });
   it("행사 없는 내역: 같은 팀·등록한 본인·경영관리, 「대표」 팀 내역은 경영관리만", async (ctx) => {
     if (!up) return ctx.skip();
     const add = (tag: string, subteam: string, writer: string) =>

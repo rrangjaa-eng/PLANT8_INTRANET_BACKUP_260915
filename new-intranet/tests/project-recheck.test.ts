@@ -41,6 +41,7 @@ import { insertLine } from "@/lib/repo/lines";
 import { CARD_VER, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 import { verOf } from "@/lib/ver";
 import { projectApprove, removeProject } from "@/app/(app)/projects/actions";
+import { likeStart } from "./likeStart";
 
 const T = "__r검사팀", CARD = "__r0000";
 const staff = { neo_no: 0, neo_id: "__r_staff", neo_name: "알직원", neo_team: "기획실", neo_subteam: T, neo_manager: "", neo_auth: 1, neo_mail: null } as Member;
@@ -52,7 +53,7 @@ const cat = { cate1: 43, cate2: 1000, cate1_text: "__r분류", cate2_text: "__r�
 
 let up = false;
 let pro = 0, other = 0;
-const dropMembers = () => exec("DELETE FROM fone_member WHERE neo_id LIKE '\\_\\_r\\_%'");
+const dropMembers = () => exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [likeStart("__r_")]);
 const make = async () =>
   (await insertProject({ client: "__r", client_kor: "알고객", client_name: "", team: "기획실", subteam: T, project_quotation: 0, start_date: "2026.01.05", end_date: "", project_place: "", project_target: "",
     project_name: "__알행사", po_gbn: "N", po_number: "", description: "", common_project: "team" }, staff.neo_id, [], "2026-01-01 10:00:00")).id;

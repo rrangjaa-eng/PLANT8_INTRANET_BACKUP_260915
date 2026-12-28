@@ -29,6 +29,7 @@ import { payeesOf } from "@/lib/repo/accounts";
 import { verOf } from "@/lib/ver";
 import { DEFAULT_TAX_RULES, findRule, rulesOf } from "@/lib/taxFormula";
 import { parseSettings } from "@/lib/settingsRules";
+import { likeStart } from "./likeStart";
 
 const staff: Member = { neo_no: 0, neo_id: "__r_staff", neo_name: "다시직원", neo_team: "기획실", neo_subteam: "__r결재팀", neo_manager: "", neo_auth: 1, neo_mail: null };
 const CO = "__r업체";
@@ -57,9 +58,9 @@ afterAll(async () => {
       await deleteProject(proNum);
     }
     await exec("DELETE FROM app_project_code_seq WHERE prefix = '96'");
-    await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE '__r%'");
-    await exec("DELETE FROM fone_partners WHERE company LIKE '__r%'");
-    await exec("DELETE FROM app_audit_log WHERE title LIKE '__r%'");
+    await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ?", [likeStart("__r")]);
+    await exec("DELETE FROM fone_partners WHERE company LIKE ?", [likeStart("__r")]);
+    await exec("DELETE FROM app_audit_log WHERE title LIKE ?", [likeStart("__r")]);
     await dropClient("__r");
   }
   await pool().end();

@@ -14,6 +14,7 @@ import { adminTeamSql, activeSql } from "@/lib/roleSql";
 import { ADMIN_SUBTEAM } from "@/lib/roles";
 import { deleteCard, deleteCate2, deleteClient, holdCard, holdClient, insertCard, insertCate1, insertCate2, resolveCategory, usageOfCate } from "@/lib/repo/masters";
 import { deleteMember, insertMember, LAST_ADMIN } from "@/lib/repo/members";
+import { likeStart } from "./likeStart";
 
 const T = "__t_race";
 let up = false;
@@ -47,10 +48,10 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!up) return;
   await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
-  await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [likeStart(T)]);
   for (const n of madeMembers) await exec("DELETE FROM fone_member WHERE neo_no = ?", [n]);
   await pool().end();
 });

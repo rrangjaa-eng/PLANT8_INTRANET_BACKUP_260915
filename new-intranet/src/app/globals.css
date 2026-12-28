@@ -922,6 +922,7 @@ td small, th small { font-size: 11px; }
   input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea { font-size: 16px !important; }
   .main input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.cell), .main select:not(.cell) { min-height: 34px; }
   .lines-tbl input.cell.in, .entry-tbl td input, table.entry td input { height: 32px; }
+  .lines-tbl td.pick select.cell.in { height: 34px; }
   .lines-tbl input.cell.n.in, .entry-tbl input.num { min-width: 96px; }
   .lines-tbl input.cell.in:not(.n) { min-width: 110px; }
   td.due input[type=date] { width: 150px; height: 32px; }
