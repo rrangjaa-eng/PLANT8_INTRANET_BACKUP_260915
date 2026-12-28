@@ -720,10 +720,11 @@ const lastRequest = (proNum: number, c: Db) =>
  * 평범하게 읽으면 아직 커밋되지 않은 이름 바꾸기를 못 보고 승인한 뒤 줄이 바뀌었다.
  * round: 화면이 본 승인요청 차례(lib/round.ts). 승인요청 단추는 앞 차례를 볼 일이 없어 견주지 않는다.
  */
-export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, seen = "", round?: string): Promise<boolean> {
+export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, seen = "", round?: string, onLock?: (p: Project) => void): Promise<boolean> {
   return tx(async (c) => {
     await holdActorRole(actor, c);
     const cur = await lockSeenProject(proNum, actor, c);
+    onLock?.(cur);
     const leader = await leaderIdForSubteam(cur.subteam, c);
     const gone = await writerGone(proNum, c);
     if (step === "manager") {
@@ -804,11 +805,12 @@ export const projectRejectedText = (a: ProjectRejectAction, writerGone: boolean)
  * 그사이 차례가 바뀌었으면 아무것도 바꾸지 않고 false. 승인과 달리 본 내용이 그대로인지는 보지 않고(페이먼트 반려와 같다),
  * 화면이 본 그 승인요청인지(round, lib/round.ts)만 본다.
  */
-export async function rejectProject(proNum: number, action: ProjectRejectAction, actor: Member, reason: string, round?: string): Promise<boolean> {
+export async function rejectProject(proNum: number, action: ProjectRejectAction, actor: Member, reason: string, round?: string, onLock?: (p: Project) => void): Promise<boolean> {
   return tx(async (c) => {
     await holdActorRole(actor, c);
     // 담당 팀이 그사이 바뀌었으면 팀장도 바뀐다: 잠근 값으로 팀장을 다시 찾아 같은 규칙으로 본다
     const p = await lockSeenProject(proNum, actor, c);
+    onLock?.(p);
     if (!projectActions(actor, p, await leaderIdForSubteam(p.subteam, c)).includes(action)) return false;
     checkRound(round, (await lastRequest(proNum, c))?.id ?? 0);
     await exec("UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ?", [proNum], c);

@@ -131,7 +131,7 @@ export async function saveCardUse(fd: FormData) {
       items.push({ used_date: dotOf(used), used_name: usedName, reason: checkLen(r, 200, `${where}업체`), money, remark: checkLen(k, 1000, `${where}사용 내용`) });
     });
     if (!items.length) throw new FormError("사용 내역을 한 건 이상 적어 주세요.");
-    let note = "";
+    let note = "", event = "";
 
     if (c) {
       if (p && c.event_num !== p.pro_num && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트로는 옮길 수 없습니다.");
@@ -146,6 +146,7 @@ export async function saveCardUse(fd: FormData) {
     if (p && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트에는 법인카드 사용을 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.");
     if (items.length > CARD_ITEM_MAX) throw new FormError(`한 번에 ${CARD_ITEM_MAX}건까지 등록할 수 있습니다.`);
     await insertCardUses(v, items, me, async (conn, ids, r) => {
+      if (p) event = (await getProject(p.pro_num, conn))?.project_name ?? ""; // 잠근 뒤의 이름
       note = r.reopened ? REOPEN_NOTE : "";
       await auditLines(me, r, conn);
       for (const id of ids) {
@@ -153,7 +154,7 @@ export async function saveCardUse(fd: FormData) {
         await audit(me, { kind: "card", action: "추가", num: id, pro: p?.pro_num, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo, note: general ? gubun : undefined }, conn);
       }
     });
-    redirect(withMsg(back, (p ? `「${p.project_name ?? ""}」에 ${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${items.length}건 등록했습니다.`) + note));
+    redirect(withMsg(back, (p ? `「${event}」에 ${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${items.length}건 등록했습니다.`) + note));
   }, "/cards");
 }
 
