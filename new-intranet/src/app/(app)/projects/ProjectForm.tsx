@@ -121,8 +121,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
                 {isAdminTeam(me) && carriedTo ? (
                   <ConfirmButton message={`이월을 되돌리시겠습니까?\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="undo">이월 되돌리기</ConfirmButton>
                 ) : null}
-                {/* 이미 이월한 프로젝트도 다시 넘길 수 있다: 계산서를 모두 발행하면 이월 후보에 나오지 않아 이 단추가 유일한 길이다(사용자 결정 2026-12-29) */}
-                {isAdminTeam(me) && carryAllowed(projYear) ? (
+                {isAdminTeam(me) && !carriedTo && carryAllowed(projYear) ? (
                   <ConfirmButton message={`이 프로젝트를 ${projYear + 1}년으로 이월하시겠습니까?\n${projYear + 1}년 프로젝트 목록과 합계로 옮겨지고, 그 전에 발행한 계산서는 선수금으로 표시됩니다.\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="carry">{projYear + 1}년으로 이월</ConfirmButton>
                 ) : null}
               </div>

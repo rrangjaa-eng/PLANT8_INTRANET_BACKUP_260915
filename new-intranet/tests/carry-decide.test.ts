@@ -2,7 +2,6 @@
  * 이월 결정(carryDecide)과 회계 원장 대조표 저장(addLedger·saveLedgerAll)을 서버 동작 그대로 불러,
  * 낡은 화면에서 누른 것과 그사이 지워진 프로젝트를 본다. 로컬 DB에 닿지 않으면 건너뛴다.
  */
-import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 class Moved extends Error {
@@ -151,24 +150,6 @@ describe("이월 결정: 낡은 화면이 남의 결정을 덮지 않는다 (로
     await setCarry(pro, 2027, first);
     expect((await press(second, "undo", 2027, carried)).error).toContain("관리하나");
     expect((await getCarry(pro))?.to_year).toBe(2027);
-  });
-
-  it("이미 이월한 프로젝트를 계산서가 모두 발행됐어도 한 해 더 이월하고, 한 해씩 되돌린다 (사용자 결정 2026-12-29)", async (ctx) => {
-    if (!up) return ctx.skip();
-    await exec("UPDATE fone_project SET invoice_money = '1000', invoice_date = '2027-03-01', invoice_price = 1000 WHERE pro_num = ?", [pro]);
-    await press(first, "carry", 2026, await see());
-    const ver = await see();
-    expect((await press(first, "carry", 2027, ver)).msg).toContain("2028년으로 이월했습니다");
-    // 같은 화면에서 한 번 더 눌러도 2029년으로 넘어가지 않는다
-    expect((await press(second, "carry", 2027, ver)).msg).toMatch(/^이미 /);
-    expect(await getCarry(pro)).toMatchObject({ to_year: 2028, by_name: "관리하나" });
-    expect((await press(first, "undo", 2028, await see())).msg).toContain("2027년");
-    expect((await getCarry(pro))?.to_year).toBe(2027);
-  });
-
-  it("수정 화면의 이월 단추는 이미 이월한 프로젝트에도 나온다", () => {
-    const s = readFileSync("src/app/(app)/projects/ProjectForm.tsx", "utf8");
-    expect(s).toContain("{isAdminTeam(me) && carryAllowed(projYear) ? (");
   });
 
   it("후보 화면의 지문이나 해가 빠진 전송은 받지 않는다", async (ctx) => {
