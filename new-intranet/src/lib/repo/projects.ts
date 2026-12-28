@@ -5,7 +5,7 @@ import { adjustPickedSql, AUTO_PASS_LABEL, cardLineSql, lineExpectSql, lineStatu
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
-import { audit } from "../audit";
+import { audit, holdActorRole } from "../audit";
 import { yearList } from "../settingsRules";
 import { cmpYmd, parseYmd, dotOf, isoOf } from "../dates";
 import { cardEventOf } from "../cardKinds";
@@ -504,14 +504,17 @@ export async function childCounts(proNum: number, db?: Db): Promise<ProjectChild
  * 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다.
  * 지급요청·법인카드가 하나도 없는 프로젝트의 견적 줄은 함께 지운다 (잘못 만든 복사본을 줄 하나씩 지우지 않게).
  */
-export const deleteProject = async (proNum: number, guard?: (p: Project, n: ProjectChildren) => string | null) => {
+export const deleteProject = async (proNum: number, guard?: (p: Project, n: ProjectChildren) => string | null, alsoDo?: (c: Db, before: Project, lines: number) => Promise<unknown>) => {
   return tx(async (c) => {
     if (guard) await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     const cur = await getProject(proNum, c);
+    let lines = 0;
     if (guard) {
       // 화면에서 확인한 뒤 지우기 전 사이에 승인요청·페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 세고 같은 규칙으로 본다)
       if (!cur) throw new FormError("이미 삭제된 프로젝트입니다.");
-      const why = guard(cur, await childCounts(proNum, c));
+      const kids = await childCounts(proNum, c);
+      lines = kids.lines;
+      const why = guard(cur, kids);
       if (why) throw new FormError(`그사이 바뀌어 삭제하지 않았습니다. ${why}`);
     }
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum], c);
@@ -525,7 +528,9 @@ export const deleteProject = async (proNum: number, guard?: (p: Project, n: Proj
     // 예전 인트라넷·구버전 자료의 프로젝트는 지웠다고 여기서 적는다(적는 곳은 여기 한 곳). 전환 때 통째로 다시 들어와도 다시 지운다
     if (cur && (await originOf("fone_project", proNum, c)) !== "native")
       await exec("INSERT IGNORE INTO app_project_gone (pro_num, project_name, noted_at) VALUES (?, LEFT(?, 500), ?)", [proNum, cur.project_name ?? "", nowKst()], c);
-    return exec("DELETE FROM fone_project WHERE pro_num = ?", [proNum], c);
+    const r = await exec("DELETE FROM fone_project WHERE pro_num = ?", [proNum], c);
+    if (cur && alsoDo) await alsoDo(c, cur, lines);
+    return r;
   });
 };
 
@@ -551,6 +556,7 @@ const BEFORE: Record<keyof typeof FLAG, string> = {
  */
 export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, alsoLeader = false, seen = ""): Promise<boolean> {
   return tx(async (c) => {
+    await holdActorRole(actor, c);
     const col = FLAG[step];
     const cur = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     if (!cur) return false;
@@ -611,6 +617,7 @@ export const REOPEN_NOTE = " 팀장 승인 뒤 내용이 바뀌어 팀장 승인
 
 export async function resetProjectFlags(proNum: number, actor: Member, reason = ""): Promise<boolean> {
   return tx(async (c) => {
+    await holdActorRole(actor, c);
     const r = await exec(
       `UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ? AND ${yesSql("confirm_ceo")}`,
       [proNum],

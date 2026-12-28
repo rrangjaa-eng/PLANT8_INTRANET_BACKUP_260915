@@ -36,6 +36,9 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const ALL_SUBTEAMS = teamChoices(allSubteamsOf(st), [...allSubteamsOf(st), edit?.neo_subteam]);
   // 업무 기록이 있는 직원은 삭제 단추 없이 로그인 차단만(불편-30)
   const recorded = await idsWithRecords();
+  // 혼자 팀장(대표)인 직원도 삭제할 수 없다. 저장할 때 보는 것과 같은 판단(leaderSeat)으로 단추를 미리 뺀다
+  const onlyLeader = new Set<number>();
+  for (const m of list) if (!recorded.has(nameKey(m.neo_id)) && (await leaderSeat(m))) onlyLeader.add(Number(m.neo_no));
   // 비밀번호를 5번 연달아 틀려 잠긴 계정(동시-22): 아이디 → 잠긴 때
   const locked = await lockedLogins();
   // 팀장을 지정할 때 그 팀에 이미 팀장이 있으면 바꿀지 묻는다 (한 팀에 팀장은 한 명)
@@ -124,7 +127,9 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                     </ActionForm>
                   )}
                   <a className="btn mini" href={"/members" + qs({ ...keep, edit: m.neo_no })} aria-label={`${m.neo_name} 수정`}>수정</a>
-                  {!recorded.has(nameKey(m.neo_id)) && (
+                  {onlyLeader.has(Number(m.neo_no)) ? (
+                    <small className="muted">다른 팀장을 정한 뒤 삭제</small>
+                  ) : !recorded.has(nameKey(m.neo_id)) && (
                     <ActionForm action={removeMember}>
                       <input type="hidden" name="neo_no" value={m.neo_no} />
                       <input type="hidden" name="back" value={back} />

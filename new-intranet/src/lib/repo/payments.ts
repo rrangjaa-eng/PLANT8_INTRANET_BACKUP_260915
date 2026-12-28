@@ -6,7 +6,8 @@ import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, s
 import { activeSql, deptIsSql, deptSql, idIsSql, isLeaderSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { AUTO_PASS_ACTION, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
-import { holdActor } from "../audit";
+import { showDate } from "../dates";
+import { audit, holdActorRole } from "../audit";
 import { yes, yesSql } from "../flags";
 import { LINE_BODY, setLineStatus, type LineRow } from "./lines";
 import { PAYMENT_LINES_SQL, payHasLineSql, setPaymentLines } from "./paymentLines";
@@ -63,22 +64,14 @@ export type Payment = {
 };
 
 /**
- * 지금 팀장 결재할 사람의 아이디 (팀장 찾기 규칙은 roleSql.leaderIdSql 하나: members.leaderIdForSubteam 과 같은 답).
- * 결재할 팀은 roles.approverSubteam 과 같다: 등록자가 그 프로젝트를 볼 수 있으면(또는 프로젝트가 없으면) 등록자가 지금 속한 팀,
- * 등록자 계정이 없어졌거나 다른 팀으로 옮겨 프로젝트를 볼 수 없으면 프로젝트 담당 팀 (2026-12-17 결정).
- * 그 팀이 비었거나 팀장이 없으면 없음(NULL). 팀장 결재 칸(REQ_MANAGER_ID)은 보지 않는다.
- * 승인요청 때 팀장을 정하는 payments/actions.ts stepFor 와 같은 규칙이다.
- */
-/**
- * 결재할 팀 (roles.approverSubteam 의 SQL 판): 등록자가 그 프로젝트를 볼 수 있으면 등록자 팀, 계정이 없어졌거나 팀을 옮겨 못 보면 프로젝트 담당 팀.
- * 지금 팀장(LEADER_NOW_SQL)과 「팀장 없음」 안내의 팀 이름(approver_team)이 모두 이 식 하나에서 나온다.
+ * 결재할 팀 (roles.approverSubteam 의 SQL 판, 2026-12-17 결정): 등록자가 그 프로젝트를 볼 수 있으면(또는 프로젝트가 없으면) 등록자가 지금 속한 팀,
+ * 계정이 없어졌거나 팀을 옮겨 못 보면 프로젝트 담당 팀. 승인요청 때 팀장을 정하는 payments/actions.ts stepFor 와 같은 규칙이다.
  */
 const APPROVER_TEAM_SQL = `(CASE WHEN EXISTS (SELECT 1 FROM fone_member W0 WHERE ${sameIdSql("W0.neo_id", "A.pay_wirteid")})
   THEN (SELECT CASE WHEN WP.pro_num IS NULL OR ${memberSeesProjectSql("W.", "WP.")} THEN W.neo_subteam ELSE WP.subteam END
         FROM fone_member W LEFT JOIN fone_project WP ON WP.pro_num = A.pro_num
         WHERE ${sameIdSql("W.neo_id", "A.pay_wirteid")} ORDER BY W.neo_no ASC LIMIT 1)
   ELSE (SELECT WP.subteam FROM fone_project WP WHERE WP.pro_num = A.pro_num LIMIT 1) END)`;
-const LEADER_NOW_SQL = leaderIdSql(APPROVER_TEAM_SQL);
 /**
  * 결재한 팀으로서 이 건을 볼 수 있는 팀. 결재할 팀(APPROVER_TEAM_SQL)은 등록자가 「지금」 속한 팀이라 등록자가 옮기면 바뀐다.
  * 그래서 팀장 승인이 난 건은 그때 적어 둔 팀(app_payment_team)으로 본다. 적어 둔 것이 없는 건(예전 인트라넷에서 승인)은
@@ -88,6 +81,12 @@ const SEE_TEAM_SQL = `(CASE WHEN ${yesSql("A.REQ_MANAGER")} THEN COALESCE(
     (SELECT PT.team FROM app_payment_team PT WHERE PT.pay_num = A.num),
     (SELECT LM.neo_subteam FROM fone_member LM WHERE ${sameIdSql("LM.neo_id", "A.REQ_MANAGER_ID")} AND ${activeSql("LM.")} AND ${isLeaderSql("LM.")} ORDER BY LM.neo_no ASC LIMIT 1))
   ELSE ${APPROVER_TEAM_SQL} END)`;
+/**
+ * 지금 팀장 결재할(승인한 뒤에는 취소할) 사람의 아이디. 팀장 찾기 규칙은 roleSql.leaderIdSql 하나(members.leaderIdForSubteam 과 같은 답).
+ * 팀은 「보는 팀」(SEE_TEAM_SQL)과 같은 하나다: 승인 뒤에도 등록자의 지금 팀으로 찾으면, 등록자가 팀을 옮긴 순간 결재한 팀장은 취소를 못 하고
+ * 결재하지 않은 새 팀의 팀장이 취소할 수 있었다. 그 팀이 비었거나 팀장이 없으면 없음(NULL). 팀장 결재 칸(REQ_MANAGER_ID)의 사람은 보지 않는다.
+ */
+const LEADER_NOW_SQL = leaderIdSql(SEE_TEAM_SQL);
 const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now, ${APPROVER_TEAM_SQL} AS approver_team, ${SEE_TEAM_SQL} AS see_team,
   (SELECT TP.subteam FROM fone_project TP WHERE TP.pro_num = A.pro_num LIMIT 1) AS pro_team`;
 /**
@@ -461,7 +460,8 @@ export async function savePayment(opts: {
   input: PaymentInput;
   writer: Member;
   leaderId: string | null;
-  request?: (p: Payment) => RequestStep;
+  /** 승인요청 단계를 정한다. 같은 트랜잭션에서 지금 등록자·프로젝트·팀장을 읽어 정하도록 연결을 준다 */
+  request?: (p: Payment, c: Db) => RequestStep | Promise<RequestStep>;
   actor: Member;
   /** 금액을 정할 때 본 줄 실행가 합계. 주면 줄을 잠근 뒤 지금 합계와 같을 때만 저장한다 (옛 금액으로 올라가는 것을 막는다) */
   lineSum?: number;
@@ -474,10 +474,12 @@ export async function savePayment(opts: {
   payeeCompany: string;
   /** 고칠 때: 화면을 열 때의 지문(verOf(p, PAYMENT_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 */
   ver?: string;
+  /** 다 저장한 뒤 같은 트랜잭션에서 할 일(변경 기록). before: 잠가 읽은 고치기 전 내용(새 페이먼트면 없음), after: 저장한 내용 */
+  alsoDo?: (c: Db, r: { before?: Payment; after: Payment }) => Promise<unknown>;
 }): Promise<number> {
   const { existing, proNum, lineNums, input, writer, leaderId, actor } = opts;
   return tx(async (c) => {
-    await holdActor(actor, c); // 변경 기록을 저장 뒤에 따로 남기므로 여기서 잡는다
+    await holdActorRole(actor, c);
     const lines = await lockLines(proNum, lineNums, c);
     if (!lines.length || lines.length !== lineNums.length)
       throw new FormError("페이먼트로 올릴 항목을 찾을 수 없습니다. 그사이 항목이 지워졌을 수 있습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.");
@@ -531,8 +533,9 @@ export async function savePayment(opts: {
     if (opts.request) {
       const fresh = (await getPayment(id, c))!;
       if (!paymentRequestable(fresh)) throw new FormError("이미 승인요청한 페이먼트입니다.");
-      await applyRequest(fresh, opts.request(fresh), actor, c);
+      await applyRequest(fresh, await opts.request(fresh, c), actor, c);
     }
+    if (opts.alsoDo) await opts.alsoDo(c, { before: cur, after: (await getPayment(id, c))! });
     return id;
   }, undefined, PAYMENT_LOCK_TX);
 }
@@ -577,6 +580,13 @@ async function applyRequest(p: Payment, t: RequestStep, actor: Member, c: Db) {
   if (yes(t.REQ_CEO)) await logApproval("payment", p.num, p.pro_num, AUTO_PASS_ACTION.ceo, auto, "", c);
 }
 
+/** 지급예정일을 저장하고 변경 기록을 남긴다(바뀌었을 때만). 따로 저장할 때와 관리팀 승인 때 함께 쓴다 */
+async function writeDue(p: Payment, before: string, after: string, actor: Member, c: Db) {
+  if (before === after) return;
+  await saveDue(p.num, after, actor, c);
+  await audit(actor, { kind: "payment", action: "수정", num: p.num, pro: p.pro_num, title: `P.NO ${p.num} · ${p.com_name ?? ""}`, before: { pay_due: showDate(before) }, after: { pay_due: showDate(after) } }, c);
+}
+
 /**
  * 지급예정일만 따로 저장. 지급요청서를 잠근 뒤 지금도 저장할 수 있는 상태인지 다시 본다
  * (그사이 반려·삭제됐으면 저장하지 않는다. 반려는 날짜를 지우므로 뒤늦은 저장이 날짜를 되살리면 안 된다).
@@ -584,11 +594,12 @@ async function applyRequest(p: Payment, t: RequestStep, actor: Member, c: Db) {
  */
 export async function saveDueChecked(num: number, ask: DueAsk, actor: Member): Promise<{ before: string; after: string; kept: boolean } | null> {
   return tx(async (c) => {
+    await holdActorRole(actor, c);
     const p = await lockPayment(num, c);
     if (!p || !paymentDueEditable(actor, p)) return null;
     const before = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [num], c))?.d ?? "";
     const to = decideDue(before, ask);
-    if (before !== to.iso) await saveDue(num, to.iso, actor, c);
+    await writeDue(p, before, to.iso, actor, c);
     return { before, after: to.iso, kept: to.kept };
   }, undefined, PAYMENT_LOCK_TX);
 }
@@ -608,6 +619,7 @@ export async function applyPaymentAction(
   due?: DueAsk,
 ): Promise<(Payment & { dueBefore?: string; dueAfter?: string }) | null> {
   return tx(async (c) => {
+    await holdActorRole(actor, c);
     const p = await lockPaymentWithLines(num, c);
     if (!p || !paymentActions(actor, p).includes(action)) return null;
     const t = paymentTransition(action, p);
@@ -633,7 +645,7 @@ export async function applyPaymentAction(
     if (action === "adminApprove" && due !== undefined) {
       const dueBefore = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [p.num], c))?.d ?? "";
       const to = decideDue(dueBefore, due);
-      if (dueBefore !== to.iso) await saveDue(p.num, to.iso, actor, c);
+      await writeDue(p, dueBefore, to.iso, actor, c);
       return { ...p, dueBefore, dueAfter: to.iso };
     }
     return p;
@@ -642,6 +654,7 @@ export async function applyPaymentAction(
 
 export async function deletePayment(num: number, actor: Member): Promise<Payment | null> {
   return tx(async (c) => {
+    await holdActorRole(actor, c);
     const p = await lockPaymentWithLines(num, c);
     if (!p || !paymentActions(actor, p).includes("delete")) return null;
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [p.num], c);
@@ -650,6 +663,7 @@ export async function deletePayment(num: number, actor: Member): Promise<Payment
     // 묶였던 줄을 다시 「페이먼트등록」으로 (법인카드 줄은 setLineStatus 가 늘 뺀다)
     await setLineStatus(p.pro_num, p.line_nums, LINE_STATUS.registered, c);
     await logApproval("payment", p.num, p.pro_num, "delete", actor, "", c);
+    await audit(actor, { kind: "payment", action: "삭제", num: p.num, pro: p.pro_num, title: `P.NO ${p.num} · ${p.com_name ?? ""}`, before: p }, c);
     return p;
   }, undefined, PAYMENT_LOCK_TX);
 }

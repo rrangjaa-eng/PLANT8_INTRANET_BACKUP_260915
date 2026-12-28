@@ -1,5 +1,5 @@
 "use server";
-import { audit, pruneAudit } from "@/lib/audit";
+import { audit, LOGIN_FAIL, LOGIN_LOCKED, pruneAudit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { cutSessions, getMemberById, LOGIN_LOCK_AT, verifyLogin } from "@/lib/repo/members";
 import { endSession, requireUser, startSession } from "@/lib/session";
@@ -29,7 +29,7 @@ export async function loginAction(fd: FormData) {
       await audit(
         known ? known : { neo_id: "-" },
         {
-          kind: "login", action: r.locked ? "로그인 잠김" : "로그인 실패", num: known?.neo_no,
+          kind: "login", action: r.locked ? LOGIN_LOCKED : LOGIN_FAIL, num: known?.neo_no,
           title: known ? `${known.neo_name} (${known.neo_id})` : "등록되지 않은 아이디",
           note: `${r.locked ? `비밀번호를 ${LOGIN_LOCK_AT}번 연달아 틀려 잠긴 계정` : known ? "비밀번호가 맞지 않거나 로그인이 막힌 계정" : "없는 아이디로 로그인 시도"} (${device})`,
         },

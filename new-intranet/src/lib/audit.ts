@@ -10,6 +10,7 @@
  *   - 보관: 열람은 1년, 그 밖의 기록은 5년. 지난 것은 로그인할 때 지운다(pruneAudit, KEEP).
  */
 import { exec, nowKst, one, rows, type Db, pool } from "./db";
+import { roleOf, type Member } from "./roles";
 import { FormError } from "./form";
 import { likeOf, orderSql, sqlText, type Sort } from "./sort";
 import { errorSummary, logError } from "./log";
@@ -28,6 +29,9 @@ const MAX_VALUE = 500;
 export const isAccountKey = (k: string) => /account/i.test(k);
 /** 열람 기록 이름 */
 export const VIEW_ACTION = "열람";
+/** 로그인하지 못한 기록의 작업 이름: 비밀번호를 틀림 / 잠긴 계정. 그 아이디를 쓴 적이 있다는 뜻이 아니다(members.idWasUsed) */
+export const LOGIN_FAIL = "로그인 실패";
+export const LOGIN_LOCKED = "로그인 잠김";
 /** 자료 가져오기·전환 작업(scripts/sync-job.ts)이 적은 기록의 actor_id */
 export const SYSTEM_ACTOR = "system";
 /** 작업은 처리됐지만 내용을 기록하지 못했을 때의 작업 이름 */
@@ -135,8 +139,26 @@ export const ACTOR_GONE = "그사이 삭제된 계정이라 저장하지 않았�
  * 트랜잭션 밖(pool)이나 직원이 아닌 작업(가져오기)은 잡지 않는다.
  */
 export async function holdActor(actor: Actor, db: Db) {
-  if (!actor.neo_no || "getConnection" in db) return;
-  if (!(await one("SELECT 1 FROM fone_member WHERE neo_no = ? FOR SHARE", [actor.neo_no], db))) throw new FormError(ACTOR_GONE);
+  await actorNow(actor, db);
+}
+async function actorNow(actor: Actor, db: Db) {
+  if (!actor.neo_no || "getConnection" in db) return undefined;
+  const now = await one<Pick<Member, "neo_subteam" | "neo_manager" | "neo_auth">>("SELECT neo_subteam, neo_manager, neo_auth FROM fone_member WHERE neo_no = ? FOR SHARE", [actor.neo_no], db);
+  if (!now) throw new FormError(ACTOR_GONE);
+  return now;
+}
+
+/** 저장하는 사이 관리팀이 이 직원의 팀·결재 역할을 바꾸거나 로그인을 막았을 때 */
+export const ACTOR_CHANGED = "그사이 내 팀이나 결재 역할이 바뀌어 저장하지 않았습니다. 화면을 새로 불러와 확인한 뒤 다시 해 주세요.";
+/**
+ * 결재·승인요청처럼 「누구인가」로 할 수 있는 일이 갈리는 저장의 시작에서 부른다. 줄을 잡아 두는 것(holdActor)에 더해,
+ * 화면을 열 때 읽은 자격(팀·결재 역할·로그인 허용)이 지금도 같은지 본다: 권한 판단은 로그인할 때가 아니라 저장하는 순간의 자격으로 한다.
+ */
+export async function holdActorRole(actor: Member, db: Db) {
+  const now = await actorNow(actor, db);
+  if (!now) return;
+  const [a, b] = [roleOf(actor), roleOf(now)];
+  if (a.team !== b.team || a.level !== b.level || Number(now.neo_auth ?? 1) === 0) throw new FormError(ACTOR_CHANGED);
 }
 
 /**
@@ -166,6 +188,8 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
     );
     return true;
   } catch (err) {
+    // 교착이면 DB가 본 저장까지 이미 되돌렸다: 삼키면 저장되지 않은 것을 「저장했습니다」로 알리게 된다. tx 가 한 번 다시 하게 올린다
+    if (!("getConnection" in db) && (err as { errno?: number }).errno === 1213) throw err;
     logError("audit", "변경 기록을 남기지 못함", err);
     // 기록을 남기지 못한 사실만이라도 남긴다 (관리팀이 변경 기록 화면에서 「기록 실패」로 본다)
     try {

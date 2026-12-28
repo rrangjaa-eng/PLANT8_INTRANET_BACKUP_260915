@@ -2,7 +2,7 @@
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireAdminTeam, startSession } from "@/lib/session";
-import { deleteMember, getMemberById, insertMember, unlockLogin, updateMember, getMemberByNo, NEXT_LATER, type Demoted } from "@/lib/repo/members";
+import { deleteMember, insertMember, unlockLogin, updateMember, getMemberByNo, NEXT_LATER, type Demoted, type ShownLeaders } from "@/lib/repo/members";
 import type { Db } from "@/lib/db";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
@@ -50,6 +50,17 @@ async function auditDemoted(me: Member, demoted: Demoted[], c: Db) {
 const noteDemoted = (demoted: Demoted[]): string =>
   demoted.map((o) => ` ${o.key} 팀장이 ${o.to} 님으로 바뀌어, ${o.neo_name} 님은 「팀장아님」이 됐습니다.`).join("");
 
+/** 화면이 확인 창에 보인 팀장(LeaderSave 의 숨은 칸). 못 읽으면 「보인 팀장 없음」: 바뀔 팀장이 있으면 다시 확인하게 한다 */
+function shownLeaders(fd: FormData): ShownLeaders {
+  try {
+    const x: unknown = JSON.parse(str(fd, "_leaders", 20_000) || "{}");
+    if (!x || typeof x !== "object") return {};
+    return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, Array.isArray(v) ? v.map(Number) : []]));
+  } catch {
+    return {};
+  }
+}
+
 export async function saveMember(fd: FormData) {
   return run(fd, async () => {
     const back = backTo(fd, "/members");
@@ -73,6 +84,7 @@ export async function saveMember(fd: FormData) {
       const { demoted, next } = await updateMember(no, str(fd, "_ver", 40), v, {
         next: picked === NEXT_LATER ? NEXT_LATER : Number(picked) || undefined,
         pass: pass || undefined,
+        shown: shownLeaders(fd),
         alsoDo: async (c, r) => {
           await audit(me, { kind: "member", action: "수정", num: no, title: `${v.neo_name} (${cur.neo_id})`, before: r.before, after: await getMemberByNo(no, c), note: pass ? "비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined }, c);
           await auditDemoted(me, r.demoted, c);
@@ -87,11 +99,10 @@ export async function saveMember(fd: FormData) {
     if (!v.neo_id || !pass) throw new FormError("새 직원은 아이디와 비밀번호가 필요합니다.");
     if (!/^[A-Za-z0-9._-]+$/.test(v.neo_id)) throw new FormError("아이디는 영문·숫자와 . _ - 만 쓸 수 있습니다.");
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
-    if (await getMemberById(v.neo_id)) throw new FormError("이미 있는 아이디입니다. 다른 아이디를 적어 주세요.");
     const { demoted } = await insertMember(v, pass, async (c, r) => {
       await audit(me, { kind: "member", action: "추가", num: r.no, title: `${v.neo_name} (${v.neo_id})`, after: v }, c);
       await auditDemoted(me, r.demoted, c);
-    });
+    }, shownLeaders(fd));
     const was = noteDemoted(demoted);
     redirect(withMsg(back, `${v.neo_name} 직원을 등록했습니다.${was}`));
   }, "/members");

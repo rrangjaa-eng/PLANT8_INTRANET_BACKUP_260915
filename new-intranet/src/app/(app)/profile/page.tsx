@@ -39,9 +39,9 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
 
 /** 보기만 하는 「내 정보」: 내 팀, 내 팀장, 메일 주소 */
 async function MyInfo({ me, q }: { me: Member; q: Record<string, string> }) {
-  const { team, leader, level } = roleOf(me);
+  const { team } = roleOf(me);
   // 팀장은 결재가 실제로 가는 사람과 같은 곳(leadersByKey)에서 찾는다. 팀장이 둘이면 번호가 빠른 사람이 결재한다
-  const lead = team && level !== "ceo" ? (await leadersByKey()).get(nameKey(leaderKeyForSubteam(team)))?.[0]?.name : "";
+  const lead = team ? (await leadersByKey()).get(nameKey(leaderKeyForSubteam(team)))?.[0] : undefined;
   return (
     <>
       <div className="head"><h1>내 정보</h1></div>
@@ -52,7 +52,7 @@ async function MyInfo({ me, q }: { me: Member; q: Record<string, string> }) {
           <span className="label">아이디</span><span>{me.neo_id}</span>
           <span className="label">팀</span><span>{team || <span className="muted">없음</span>}</span>
           <span className="label">팀장</span>
-          <span>{leader ? "본인" : lead || <span className="muted">없음</span>}</span>
+          <span>{lead?.no === me.neo_no ? "본인" : lead?.name || <span className="muted">없음</span>}</span>
           <span className="label">메일 주소</span>
           <span>{me.neo_mail || <span className="chip warn">없음 · 페이먼트가 반려되어도 메일을 받지 못합니다.</span>}</span>
         </div>

@@ -225,8 +225,8 @@ export async function removeProject(fd: FormData) {
     const why = projectDeleteBlock(me, p, c);
     if (why) throw new FormError(why);
     // 잠근 최신 행과 다시 센 수에 같은 규칙을 적용한다: 그사이 승인요청·페이먼트가 생기면 견적 줄까지 지우지 않게
-    await deleteProject(proNum, (now, n) => projectDeleteBlock(me, now, n));
-    await audit(me, { kind: "project", action: "삭제", num: proNum, pro: proNum, title: p.project_name ?? "", before: p, note: c.lines ? `견적 항목 ${c.lines}건도 함께 지움` : undefined });
+    await deleteProject(proNum, (now, n) => projectDeleteBlock(me, now, n), (db, before, lines) =>
+      audit(me, { kind: "project", action: "삭제", num: proNum, pro: proNum, title: before.project_name ?? "", before, note: lines ? `견적 항목 ${lines}건도 함께 지움` : undefined }, db));
     redirect(withMsg(back, c.lines ? `삭제했습니다. 견적 항목 ${c.lines}건도 함께 지웠습니다.` : "삭제했습니다."));
   }, "/projects");
 }

@@ -46,9 +46,8 @@ export async function removeCard(fd: FormData) {
     const gone = !(await deleteCard(c.num, async (db) => {
       const used = c.card_num ? await cardUseCount(c.card_num, db) : 0;
       return used ? `「${c.card_name ?? ""}」${josa(String(c.card_name ?? ""), "은는")} 사용 내역 ${used}건에 쓰이고 있어 삭제할 수 없습니다.${c.stopped ? " 이미 사용 중지한 카드라 사용 등록 화면의 카드 선택에는 나오지 않습니다." : " 더 쓰지 않는 카드면 「사용 중지」를 눌러 주세요. 사용 내역은 그대로 남고 사용 등록 화면의 카드 선택에서만 빠집니다."}` : "";
-    }));
+    }, (db) => audit(me, { kind: "cardMaster", action: "삭제", num: c.num, title: c.card_name ?? "", before: { card_name: c.card_name, card_num: c.card_num } }, db)));
     if (gone) redirect(withMsg(back, "이미 삭제된 카드입니다."));
-    await audit(me, { kind: "cardMaster", action: "삭제", num: c.num, title: c.card_name ?? "", before: { card_name: c.card_name, card_num: c.card_num } });
     redirect(withMsg(back, "삭제했습니다."));
   }, "/cards/master");
 }
@@ -62,8 +61,9 @@ export async function toggleCard(fd: FormData) {
     if (!c) redirect(withMsg(back, "이미 삭제된 카드입니다.", "error"));
     const on = fd.get("stop") === "1";
     const name = c.card_name ?? "";
-    if (!(await setCardOff(c.num, on, me.neo_id))) redirect(withMsg(back, on ? `「${name}」${josa(String(name), "은는")} 이미 사용 중지되어 있습니다.` : `「${name}」${josa(String(name), "은는")} 이미 사용 중입니다.`));
-    await audit(me, { kind: "cardMaster", action: on ? "사용 중지" : "다시 사용", num: c.num, title: name, note: on ? "사용 등록 화면의 카드 선택에서 제외(사용 내역은 그대로)" : "사용 등록 화면의 카드 선택에 다시 넣음" });
+    const changed = await setCardOff(c.num, on, me.neo_id, (db) =>
+      audit(me, { kind: "cardMaster", action: on ? "사용 중지" : "다시 사용", num: c.num, title: name, note: on ? "사용 등록 화면의 카드 선택에서 제외(사용 내역은 그대로)" : "사용 등록 화면의 카드 선택에 다시 넣음" }, db));
+    if (!changed) redirect(withMsg(back, on ? `「${name}」${josa(String(name), "은는")} 이미 사용 중지되어 있습니다.` : `「${name}」${josa(String(name), "은는")} 이미 사용 중입니다.`));
     redirect(withMsg(back, on ? `「${name}」${josa(String(name), "을를")} 사용 중지했습니다. 사용 내역은 그대로 남고, 사용 등록 화면의 카드 선택에서만 빠집니다.` : `「${name}」${josa(String(name), "을를")} 다시 사용할 수 있게 했습니다.`));
   }, "/cards/master");
 }

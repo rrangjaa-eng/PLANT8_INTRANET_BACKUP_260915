@@ -20,12 +20,15 @@ import type { PoolConnection } from "mysql2/promise";
  * 세기가 잠금을 얻은 뒤 커밋된 자료를 보도록 READ COMMITTED 로 연다. 돌려주는 값: 지웠으면 true, 그사이 이미 지워졌으면 false
  */
 export type InUse = (c: Db) => Promise<string>;
-async function deleteUnused(lock: { sql: string; id: unknown }, why: InUse, del: (c: Db) => Promise<unknown>): Promise<boolean> {
+/** 같은 트랜잭션에서 할 일(변경 기록). 직원 아이디를 적는 저장은 모두 이렇게 묶는다: 저장이 끝난 뒤 따로 적으면 그 사이 직원이 삭제될 수 있다(audit.holdActor) */
+type Also = (c: PoolConnection) => Promise<unknown>;
+async function deleteUnused(lock: { sql: string; id: unknown }, why: InUse, del: (c: Db) => Promise<unknown>, alsoDo?: Also): Promise<boolean> {
   return tx(async (c) => {
     if (!(await one(`${lock.sql} FOR UPDATE`, [lock.id], c))) return false;
     const note = await why(c);
     if (note) throw new FormError(note);
     await del(c);
+    if (alsoDo) await alsoDo(c);
     return true;
   }, undefined, { readCommitted: true });
 }
@@ -158,8 +161,8 @@ async function moveClientCode(cur: Client, num: number, id: string, c: Db): Prom
 export const clientProjectCount = async (code: string, db: Db = pool()) =>
   Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_project WHERE ${copyIsSql("client")}`, [teamName(code)], db))?.n ?? 0);
 /** why: 아직 쓰는 곳이 있으면 안내 문구 (deleteUnused) */
-export const deleteClient = (num: number, why: InUse) =>
-  deleteUnused({ sql: "SELECT num FROM fone_client WHERE num = ?", id: num }, why, (c) => exec("DELETE FROM fone_client WHERE num = ?", [num], c));
+export const deleteClient = (num: number, why: InUse, alsoDo?: Also) =>
+  deleteUnused({ sql: "SELECT num FROM fone_client WHERE num = ?", id: num }, why, (c) => exec("DELETE FROM fone_client WHERE num = ?", [num], c), alsoDo);
 
 /* ───── 업체 fone_partners ───── */
 export type Partner = {
@@ -305,11 +308,15 @@ export async function stoppedCardNote(cardNum: string, keep?: string | null): Pr
   return `「${name}」${josa(name, "은는")} 사용 중지한 카드입니다. 다른 카드를 골라 주세요.`;
 }
 /** 사용 중지(on=true)·다시 사용(on=false). 이미 그 상태면 false. */
-export async function setCardOff(num: number, on: boolean, by: string): Promise<boolean> {
-  const r = on
-    ? await exec("INSERT IGNORE INTO app_card_off (card_id, off_at, off_by) VALUES (?, ?, ?)", [num, nowKst(), by])
-    : await exec("DELETE FROM app_card_off WHERE card_id = ?", [num]);
-  return r.affectedRows > 0;
+export async function setCardOff(num: number, on: boolean, by: string, alsoDo?: Also): Promise<boolean> {
+  return tx(async (c) => {
+    const r = on
+      ? await exec("INSERT IGNORE INTO app_card_off (card_id, off_at, off_by) VALUES (?, ?, ?)", [num, nowKst(), by], c)
+      : await exec("DELETE FROM app_card_off WHERE card_id = ?", [num], c);
+    if (!r.affectedRows) return false;
+    if (alsoDo) await alsoDo(c);
+    return true;
+  });
 }
 /**
  * 카드번호 겹침 검사 하나. 화면 저장 전에 한 번(바로 안내), 저장 트랜잭션 안에서 잠금을 잡고 한 번 더 부른다
@@ -376,11 +383,11 @@ export async function holdCard(cardNum: string, c: Db, keep?: string | null) {
 export const cardUseCount = async (cardNum: string, db: Db = pool()) =>
   Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM CARD_USED WHERE ${copyIsSql("card_gbn")}`, [teamName(cardNum)], db))?.n ?? 0);
 /** why: 아직 쓰는 곳이 있으면 안내 문구 (deleteUnused) */
-export const deleteCard = (num: number, why: InUse) =>
+export const deleteCard = (num: number, why: InUse, alsoDo?: Also) =>
   deleteUnused({ sql: "SELECT num FROM fone_card WHERE num = ?", id: num }, why, async (c) => {
     await exec("DELETE FROM app_card_off WHERE card_id = ?", [num], c);
     await exec("DELETE FROM fone_card WHERE num = ?", [num], c);
-  });
+  }, alsoDo);
 
 /* ───── 비용 분류 REPORT_CATEGORY1/2 ───── */
 /** stopped: 사용 중지한 분류면 1 (app_cate_off 에 줄이 있다). 소분류의 stopped 는 그 소분류만 따로 중지한 것이고, 대분류를 중지하면 그 아래 소분류는 모두 함께 고를 수 없다. */
@@ -472,11 +479,15 @@ export async function findCate2ByName(cate1: number, name: string, keep?: { cate
   return { note: shown ? stop2Note(all1, shown) : "" };
 }
 /** 사용 중지(on=true)·다시 사용(on=false). level 1 = 대분류, 2 = 소분류. 이미 그 상태면 false. */
-export async function setCateOff(level: 1 | 2, num: number, on: boolean, by: string): Promise<boolean> {
-  const r = on
-    ? await exec("INSERT IGNORE INTO app_cate_off (level, cate_id, off_at, off_by) VALUES (?, ?, ?, ?)", [level, num, nowKst(), by])
-    : await exec("DELETE FROM app_cate_off WHERE level = ? AND cate_id = ?", [level, num]);
-  return r.affectedRows > 0;
+export async function setCateOff(level: 1 | 2, num: number, on: boolean, by: string, alsoDo?: Also): Promise<boolean> {
+  return tx(async (c) => {
+    const r = on
+      ? await exec("INSERT IGNORE INTO app_cate_off (level, cate_id, off_at, off_by) VALUES (?, ?, ?, ?)", [level, num, nowKst(), by], c)
+      : await exec("DELETE FROM app_cate_off WHERE level = ? AND cate_id = ?", [level, num], c);
+    if (!r.affectedRows) return false;
+    if (alsoDo) await alsoDo(c);
+    return true;
+  });
 }
 
 /* ───── 비용 분류 관리 (시스템 설정 → 비용 분류) ─────
@@ -557,14 +568,14 @@ export const cate2CountOf = async (cate1: number, db: Db = pool()) =>
   Number((await one<{ n: number }>("SELECT COUNT(*) n FROM REPORT_CATEGORY2 WHERE CATE_NUM = ?", [String(cate1)], db))?.n ?? 0);
 const CATE_ROW = { 1: { table: "REPORT_CATEGORY1", key: "cate_num" }, 2: { table: "REPORT_CATEGORY2", key: "NUM" } } as const;
 /** why: 아직 쓰는 곳(소분류·줄·카드 내역)이 있으면 안내 문구 (deleteUnused) */
-const deleteCate = (level: 1 | 2, num: number, why: InUse) => {
+const deleteCate = (level: 1 | 2, num: number, why: InUse, alsoDo?: Also) => {
   const t = CATE_ROW[level];
   return deleteUnused({ sql: `SELECT ${t.key} FROM ${t.table} WHERE ${t.key} = ?`, id: num }, why, async (c) => {
     await exec("DELETE FROM app_cate_off WHERE level = ? AND cate_id = ?", [level, num], c);
     await exec(`DELETE FROM ${t.table} WHERE ${t.key} = ?`, [num], c);
-  });
+  }, alsoDo);
 };
-export const deleteCate1 = (num: number, why: InUse) => deleteCate(1, num, why);
+export const deleteCate1 = (num: number, why: InUse, alsoDo?: Also) => deleteCate(1, num, why, alsoDo);
 /**
  * 같은 대분류 안 소분류 이름 겹침 검사 하나 (카드번호와 같은 방식: 저장 전 안내 + 저장 트랜잭션 안에서 잠금을 잡고 한 번 더)
  */
@@ -576,7 +587,7 @@ const cate2Lock = (cate1: number) => ({ name: `plant8:cate2:${cate1}`, busy: () 
 async function assertCate2Free(cate1: number, title: string, exceptNum: number, c: Db) {
   if (await cate2NameTaken(cate1, title, exceptNum, c)) throw new FormError(`같은 대분류에 소분류 「${title}」${josa(String(title), "이가")} 이미 있습니다.`);
 }
-export const insertCate2 = (c1: Cate1, title: string, align: number) =>
+export const insertCate2 = (c1: Cate1, title: string, align: number, alsoDo?: (c: PoolConnection, id: number) => Promise<unknown>) =>
   tx(async (c) => {
     // 위 대분류를 FOR SHARE 로 잡아 대분류 지우기(deleteUnused)와 엇갈리지 않게 한다
     // 복사해 적을 대분류 이름도 이때 읽은 값이다: 화면이 읽어 둔 이름을 적으면 그사이 바뀐 이름 대신 옛 이름이 남았다(1차 검토 15)
@@ -584,9 +595,11 @@ export const insertCate2 = (c1: Cate1, title: string, align: number) =>
     if (!now)
       throw new FormError("대분류가 그사이 삭제되었습니다. 화면을 새로 불러와 주세요.");
     await assertCate2Free(c1.cate_num, title, 0, c);
-    return exec("INSERT INTO REPORT_CATEGORY2 (CATE_TIT, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN, CATE_DIVISION) VALUES (?, ?, ?, ?, 'other')", [
+    const r = await exec("INSERT INTO REPORT_CATEGORY2 (CATE_TIT, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN, CATE_DIVISION) VALUES (?, ?, ?, ?, 'other')", [
       now.cate_title, String(c1.cate_num), title, align,
     ], c);
+    if (alsoDo) await alsoDo(c, r.insertId);
+    return r;
   }, cate2Lock(c1.cate_num));
 /** 돌려주는 값: 이름이 바뀌어 함께 바꾼 줄·법인카드 내역 건수 */
 /**
@@ -613,7 +626,7 @@ export const updateCate2 = (
     if (alsoDo) await alsoDo(c, { before, moved });
     return { moved, before, same: false };
   }, cate2Lock(cate1), RENAME_TX);
-export const deleteCate2 = (num: number, why: InUse) => deleteCate(2, num, why);
+export const deleteCate2 = (num: number, why: InUse, alsoDo?: Also) => deleteCate(2, num, why, alsoDo);
 export async function usageOfCate(level: 1 | 2, num: number, db: Db = pool()): Promise<number> {
   const col = level === 1 ? "cate1_num" : "cate2_num";
   let n = 0;

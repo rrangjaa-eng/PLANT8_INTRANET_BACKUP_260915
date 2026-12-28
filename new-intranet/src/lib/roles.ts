@@ -102,6 +102,13 @@ export function leaderKeyForSubteam(subteam: string | null | undefined): string 
   return t;
 }
 
+/**
+ * 이렇게 저장해도 결재하던 자리(팀장 값 key)를 그대로 지키는가. 직원 현황의 안내(LeaderGap)와 저장(repo/members.updateMember)이 함께 쓴다.
+ * 대표 승인은 「팀장」 표시가 아니라 팀이 대표인 사람이 한다(isCeo): 「팀장아님」으로 바꿔도 자리는 비지 않는다.
+ */
+export const keepsSeat = (key: string, v: { subteam: string | null | undefined; leader: boolean; allowed: boolean }) =>
+  v.allowed && sameName(leaderKeyForSubteam(v.subteam), key) && (v.leader || sameName(key, ROLE_CEO));
+
 /** 지급요청을 올릴 때 본인 단계까지 자동 통과시키는 등급 */
 export type RequestLevel = "ceo" | "admin" | "leader" | "staff";
 

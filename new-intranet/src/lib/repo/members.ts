@@ -1,7 +1,8 @@
 import bcrypt from "bcryptjs";
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { FormError } from "../form";
-import { ADMIN_SUBTEAM, leaderKeyForSubteam, nameKey, roleOf, ROLE_ADMIN, ROLE_CEO, roleTeam, sameName, teamName, teamOfSubteam, type Member } from "../roles";
+import { LOGIN_FAIL, LOGIN_LOCKED } from "../audit";
+import { ADMIN_SUBTEAM, isCeo, keepsSeat, leaderKeyForSubteam, nameKey, roleOf, ROLE_ADMIN, ROLE_CEO, roleTeam, sameName, teamName, teamOfSubteam, type Member } from "../roles";
 import { activeSql, adminTeamSql, deptSql, idIsSql, roleTeamSql, teamNameSql } from "../roleSql";
 import { orderSql, sqlText, type Sort } from "../sort";
 import { lockFresh } from "../fresh";
@@ -13,7 +14,8 @@ const COLS ="neo_no, neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_a
 export const getMemberByNo = (no: number, db: Db = pool()) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_no = ?`, [no], db);
 /** 직원 지문에 쓰는 칸: 수정 화면이 보여 주고 저장하는 칸 전부 */
 export const MEMBER_VER = ["neo_name", "neo_id", "neo_team", "neo_subteam", "neo_manager", "neo_auth", "neo_mail"];
-export const getMemberById = (id: string) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_id = ?`, [id]);
+/** hold: 저장이 끝날 때까지 그 직원 줄을 잡아 둔다(트랜잭션 연결일 때만). 읽은 팀·역할이 저장하는 사이 바뀌지 않게 */
+export const getMemberById = (id: string, db: Db = pool(), hold = false) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_id = ?${hold ? " FOR SHARE" : ""}`, [id], db);
 
 export const MEMBER_SORT: Record<string, string> = {
   name: sqlText("neo_name"),
@@ -63,13 +65,15 @@ export async function idsWithRecords(): Promise<Set<string>> {
   );
   return new Set(list.map((r) => nameKey(r.id)).filter(Boolean));
 }
+/** 로그인하지 못한 기록만 뺀 것: 비밀번호를 틀렸거나 잠긴 기록은 그 아이디를 쓴 것이 아니다 */
+const USED_SQL = `NOT (kind = 'login' AND action IN ('${LOGIN_FAIL}', '${LOGIN_LOCKED}'))`;
 /** 한 아이디로 남은 기록이 있는가. logins: 로그인한 기록까지 본다(한 번이라도 쓴 아이디인가) */
 async function idHasRecords(id: string, c: Db, logins = false): Promise<boolean> {
   for (const [t, col] of WORK_BY_ID) {
     const x = idIsSql(col, id);
     if (await one(`SELECT 1 FROM ${t} WHERE ${x.sql} LIMIT 1`, x.params, c)) return true;
   }
-  return !!(await one(`SELECT 1 FROM app_audit_log WHERE actor_id = ?${logins ? "" : ` AND ${DID_SQL}`} LIMIT 1`, [id.trim()], c));
+  return !!(await one(`SELECT 1 FROM app_audit_log WHERE actor_id = ? AND ${logins ? USED_SQL : DID_SQL} LIMIT 1`, [id.trim()], c));
 }
 /**
  * 한 번이라도 쓴 아이디인가. 기록(로그인 포함)이 있거나, 로그인을 끊은 줄(app_session_cut)이 남아 있으면 쓴 아이디다.
@@ -78,6 +82,7 @@ async function idHasRecords(id: string, c: Db, logins = false): Promise<boolean>
 const idWasUsed = async (id: string, c: Db) =>
   !!(await one("SELECT 1 FROM app_session_cut WHERE neo_id = ?", [id.trim()], c)) || (await idHasRecords(id, c, true));
 export const USED_ID = "예전에 다른 직원이 쓰던 아이디입니다. 그 직원이 남긴 기록이 새 직원 것으로 보이지 않도록 다시 쓸 수 없습니다. 다른 아이디를 적어 주세요.";
+export const DUP_ID = "이미 있는 아이디입니다. 다른 아이디를 적어 주세요.";
 export const HAS_RECORDS = "이 직원이 남긴 기록이 있어 삭제할 수 없습니다. 「수정」에서 로그인을 「차단」으로 바꿔 주세요. 기록과 이름은 그대로 남습니다.";
 
 /** 직원 이름. label 은 고르는 칸에 쓰는 이름: 같은 이름의 직원이 있을 때만 팀을 붙인다(불편-35) */
@@ -168,14 +173,20 @@ export async function teamLeaders(): Promise<Record<string, { no: number; name: 
   return out;
 }
 
+/** 화면이 확인 창에 보인 팀장: 팀장 값(nameKey) → 직원 번호들. 저장이 실제로 바꿀 사람과 견준다 */
+export type ShownLeaders = Record<string, number[]>;
 /**
  * 한 팀에 팀장은 한 명: 그 팀의 팀장 값이 적힌 다른 직원을 「팀장아님」으로 바꾸고 그 직원들을 돌려준다(대상 = teamLeaders 와 같은 조건).
  * 직원 저장과 같은 트랜잭션(c)에서 부른다(따로 하면 동시에 저장할 때 팀장이 둘이 될 수 있다).
  */
-async function demoteOtherLeaders(key: string, heir: { no: number; name: string }, c: Db): Promise<Demoted[]> {
+async function demoteOtherLeaders(key: string, heir: { no: number; name: string }, c: Db, shown?: ShownLeaders): Promise<Demoted[]> {
   if (!teamName(key) || multiLeader(key)) return [];
   const others = await rows<{ neo_no: number; neo_id: string; neo_name: string }>(
     `SELECT neo_no, neo_id, neo_name FROM fone_member WHERE ${claimSql} AND neo_no <> ? FOR UPDATE`, [teamName(key), heir.no], c);
+  // 확인 창에 없던 팀장이면 바꾸지 않는다: 화면을 연 뒤 다른 관리팀 직원이 정한 팀장을, 물어보지도 않고 「팀장아님」으로 되돌리게 된다
+  const unseen = shown ? others.filter((o) => !(shown[nameKey(key)] ?? []).includes(Number(o.neo_no))) : [];
+  if (unseen.length)
+    throw new FormError(`그사이 ${teamName(key)} 팀장이 ${unseen.map((o) => (o.neo_name ?? "").trim()).join(", ")} 님으로 바뀌었습니다. 화면을 새로 불러왔으니 확인하고 다시 저장해 주세요.`);
   if (others.length) await exec(`UPDATE fone_member SET neo_manager = '' WHERE ${claimSql} AND neo_no <> ?`, [teamName(key), heir.no], c);
   return others.map((o) => ({ ...o, key: teamName(key), to: heir.name }));
 }
@@ -187,13 +198,17 @@ async function demoteOtherLeaders(key: string, heir: { no: number; name: string 
 export type LeaderSeat = { key: string; team: string; next: { no: number; name: string; /** 고르는 칸의 이름: 같은 이름이 있으면 팀·아이디를 붙인다 */ label: string }[] };
 export async function leaderSeat(m: Pick<Member, "neo_no" | "neo_subteam" | "neo_manager" | "neo_auth">, db: Db = pool()): Promise<LeaderSeat | null> {
   const r = roleOf(m);
-  if (!r.leader || Number(m.neo_auth ?? 1) === 0) return null;
+  const ceo = isCeo(m);
+  if (!(r.leader || ceo) || Number(m.neo_auth ?? 1) === 0) return null;
   const key = leaderKeyForSubteam(m.neo_subteam);
+  // 대표 승인은 「팀장」 표시와 상관없이 팀이 대표인 사람이 한다(roles.isCeo): 로그인할 수 있는 대표가 또 있는지로 본다
+  if (ceo) {
+    const other = await one(`SELECT 1 FROM fone_member WHERE ${activeSql("")} AND ${roleTeamSql("neo_subteam")} = ? AND neo_no <> ? LIMIT 1`, [r.team, m.neo_no], db);
+    return other ? null : { key, team: r.team, next: [] };
+  }
   if (sameName(key, ROLE_ADMIN)) return null; // 관리팀은 누구나 승인하고, 마지막 한 명은 따로 지킨다(assertAdminLeft)
   if ((await leadersByKey(db)).get(nameKey(key))?.some((l) => l.no !== Number(m.neo_no))) return null;
-  const next = sameName(key, ROLE_CEO)
-    ? []
-    : await rows<Pick<Member, "neo_no" | "neo_id" | "neo_name" | "neo_subteam">>(
+  const next = await rows<Pick<Member, "neo_no" | "neo_id" | "neo_name" | "neo_subteam">>(
         `SELECT neo_no, neo_id, neo_name, neo_subteam FROM fone_member WHERE ${activeSql("")} AND ${roleTeamSql("neo_subteam")} = ? AND neo_no <> ? ORDER BY neo_name`, [r.team, m.neo_no], db);
   return { key, team: r.team, next: personLabels(next).map((x, i) => ({ no: Number(next[i].neo_no), name: x.name, label: x.label })) };
 }
@@ -364,10 +379,14 @@ export type Demoted = { neo_no: number; neo_id: string; neo_name: string; key: s
 /** 같은 트랜잭션에서 할 일(변경 기록). 직원·비밀번호·변경 기록이 한 묶음으로 저장된다 */
 type MemberAlso<R = object> = (c: PoolConnection, r: R & { no: number; demoted: Demoted[] }) => Promise<unknown>;
 
-/** 새 직원. 팀장이면 그 팀의 먼저 있던 팀장을 같은 트랜잭션에서 「팀장아님」으로 바꾸고 돌려준다 */
-export async function insertMember(v: MemberInput, password: string, alsoDo?: MemberAlso): Promise<{ no: number; demoted: Demoted[] }> {
+/** 직원 등록은 하나씩: 옛 직원 표에는 아이디 유일 조건이 없어, 같은 아이디를 동시에 등록하면 둘 다 「없는 아이디」로 보고 직원이 둘이 되고 비밀번호는 뒤의 것이 덮었다 */
+const NEW_ID_LOCK = { name: "plant8:member-new", busy: () => new FormError("다른 사람이 직원을 등록하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
+/** 새 직원. 팀장이면 그 팀의 먼저 있던 팀장을 같은 트랜잭션에서 「팀장아님」으로 바꾸고 돌려준다. shown: 확인 창에 보인 팀장(demoteOtherLeaders) */
+export async function insertMember(v: MemberInput, password: string, alsoDo?: MemberAlso, shown?: ShownLeaders): Promise<{ no: number; demoted: Demoted[] }> {
   const w = stored(v);
   return tx(async (c) => {
+    const same = idIsSql("neo_id", v.neo_id);
+    if (await one(`SELECT 1 FROM fone_member WHERE ${same.sql} LIMIT 1`, same.params, c)) throw new FormError(DUP_ID);
     if (await idWasUsed(v.neo_id, c)) throw new FormError(USED_ID);
     const r = await exec(
       `INSERT INTO fone_member (neo_id, neo_pass, neo_name, neo_mail, neo_team, neo_subteam, neo_manager, neo_auth, enter_date)
@@ -376,10 +395,10 @@ export async function insertMember(v: MemberInput, password: string, alsoDo?: Me
       c,
     );
     await setPassword(v.neo_id, password, c);
-    const demoted = w.neo_auth === 0 ? [] : await demoteOtherLeaders(w.neo_manager, { no: r.insertId, name: w.neo_name }, c);
+    const demoted = w.neo_auth === 0 ? [] : await demoteOtherLeaders(w.neo_manager, { no: r.insertId, name: w.neo_name }, c, shown);
     if (alsoDo) await alsoDo(c, { no: r.insertId, demoted });
     return { no: r.insertId, demoted };
-  });
+  }, NEW_ID_LOCK);
 }
 
 /**
@@ -390,7 +409,7 @@ export async function updateMember(
   no: number,
   seen: string,
   v: Omit<MemberInput, "neo_id">,
-  opts: { pass?: string; /** 팀장이 자리를 비울 때 이어받을 직원 번호, 또는 NEXT_LATER */ next?: number | typeof NEXT_LATER; alsoDo?: MemberAlso<{ before: Member; next?: NextLeader }> } = {},
+  opts: { pass?: string; /** 팀장이 자리를 비울 때 이어받을 직원 번호, 또는 NEXT_LATER */ next?: number | typeof NEXT_LATER; /** 확인 창에 보인 팀장 */ shown?: ShownLeaders; alsoDo?: MemberAlso<{ before: Member; next?: NextLeader }> } = {},
 ): Promise<{ demoted: Demoted[]; before: Member; next?: NextLeader }> {
   const w = stored(v);
   return tx(async (c) => {
@@ -407,16 +426,16 @@ export async function updateMember(
     // 로그인을 막으면 받아 둔 로그인도 끊는다 (나중에 풀어도 예전 기기가 되살아나지 않게)
     if (w.neo_auth === 0) await cutSessions(before.neo_id, c);
     await assertAdminLeft(c);
-    const demoted = w.neo_auth === 0 ? [] : await demoteOtherLeaders(w.neo_manager, { no, name: w.neo_name }, c);
+    const demoted = w.neo_auth === 0 ? [] : await demoteOtherLeaders(w.neo_manager, { no, name: w.neo_name }, c, opts.shown);
     // 팀장 자리가 비면 다음 팀장을 같은 저장에서 정한다(따로 하면 그 사이 결재가 멈춘다)
-    const stays = roleOf(w).leader && sameName(leaderKeyForSubteam(w.neo_subteam), seat?.key);
+    const stays = !!seat && keepsSeat(seat.key, { subteam: w.neo_subteam, leader: roleOf(w).leader, allowed: w.neo_auth !== 0 });
     let next: NextLeader | undefined;
     if (seat?.next.length && !stays) {
       if (!opts.next) throw new FormError(NEEDS_NEXT);
       if (opts.next !== NEXT_LATER) {
         const n = seat.next.find((x) => x.no === opts.next);
         if (!n) throw new FormError(`고른 직원은 지금 ${seat.team}에서 로그인할 수 있는 직원이 아닙니다. 화면을 새로 고쳐 다음 팀장을 다시 골라 주세요.`);
-        demoted.push(...(await demoteOtherLeaders(seat.key, n, c)));
+        demoted.push(...(await demoteOtherLeaders(seat.key, n, c, opts.shown)));
         await exec("UPDATE fone_member SET neo_manager = ? WHERE neo_no = ?", [seat.key, n.no], c);
         next = { ...(await getMemberByNo(n.no, c))!, key: seat.key };
       }
