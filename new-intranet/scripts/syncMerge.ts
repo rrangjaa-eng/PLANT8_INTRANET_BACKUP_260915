@@ -19,7 +19,8 @@
  *   잠그기 전에 끝난 저장은 위 규칙(양쪽수정이면 새 인트라넷 값)을 따르고, 뒤에 온 저장은 반영이 끝나기를 기다렸다가 바뀐 값을 보고 멈추거나 저장한다.
  * live에만 있는 줄(새 인트라넷에서 입력, 구버전 cafe24 자료)은 건드리지 않는다.
  * live의 app_ 표(app_sync_log·app_project_gone·app_cafe24_row)는 만들지 않는다: 가져오기 작업이 시작할 때 sql/ 마이그레이션으로 이미 만들어 둔다.
- * 한 트랜잭션으로 반영하고, 끝난 뒤 stage를 base로 한꺼번에(RENAME TABLE 한 문장) 올린다. 중간에 끊기면 기준은 옛 것 그대로라 다음 회차가 같은 반영을 다시 한다.
+ * 한 트랜잭션으로 반영하고(「여기까지 반영함」과 비밀번호도 같은 트랜잭션, MergeOpts.beforeCommit), 끝난 뒤 stage를 base로 한꺼번에(RENAME TABLE 한 문장) 올린다.
+ * 확정한 뒤 끊기면 기준만 옛 것으로 남는다: 같은 덤프는 다시 반영하지 않고, 다음 새 덤프 때 반영한 덤프로 기준을 다시 만든다(sync-job.ts ensureDump).
  */
 import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
@@ -508,7 +509,11 @@ async function lockTouched(c: PoolConnection, names: MergeNames, plan: PlanRow[]
  * (중복 의심 찾기·지운 구버전 프로젝트 기억 정리)을 하지 않는다: 기록이 비면 구버전 자료를 모두 「새 인트라넷에서 만든 것」으로 잘못 본다.
  * 가져오기 작업은 합치기 전에 구버전 자료 기록을 먼저 채우고(scripts/sync-job.ts) 그 결과를 넘긴다.
  */
-export type MergeOpts = { originKnown: boolean };
+export type MergeOpts = {
+  originKnown: boolean;
+  /** 자료 반영과 함께 확정할 일(직원 비밀번호·「여기까지 반영함」). 확정 직전에 같은 연결로 부르고, 실패하면 반영도 함께 되돌린다 */
+  beforeCommit?: (c: PoolConnection, r: MergeResult) => Promise<void>;
+};
 
 /**
  * AWS에서 달라진 것을 live에 반영한다. base가 비어 있어도(첫 실행) 돈다: 그때는 stage의 모든 줄을 "추가"로 본다.
@@ -828,6 +833,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
     const teams = liveTables.has("app_payment_team") ? await dropStaleTeams(c, live, snaps) : 0;
     if (teams) log(`결재자·승인 상태가 예전 인트라넷에서 바뀐 페이먼트 ${teams}건의 결재 팀 기록을 지움`);
     out.tidied += teams;
+    await opts.beforeCommit?.(c, out);
     await c.commit();
   } catch (e) {
     await c.rollback();

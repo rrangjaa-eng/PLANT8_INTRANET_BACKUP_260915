@@ -4,8 +4,8 @@
  *   2) 덤프를 받는 DB(<DB>_recv)에 올려 원본 지문과 대조하고(다르면 실패), 맞으면 온전함 표시를 적어 <DB>_aws_new 로 옮긴다(receiveDump)
  *   3) 지난번 덤프(<DB>_aws)와 견주어(이 기준이 지난번 덤프를 온전히 받은 것이 아니면 그 덤프로 다시 만들고, 버킷에 없으면 멈춘다) 예전 인트라넷에서 추가·수정·삭제된 줄만 새 DB에 옮긴다 (scripts/syncMerge.ts)
  *      새 인트라넷에서 입력한 자료와 구버전(cafe24) 자료는 지우지 않는다
- *   4) 예전 인트라넷에서 새로 생겼거나 비밀번호가 바뀐 직원만 해시를 다시 만든다
- *   5) 이번 덤프를 다음 회차의 기준(<DB>_aws)으로 올리고 "반영함"으로 적는다
+ *   4) 예전 인트라넷에서 새로 생겼거나 비밀번호가 바뀐 직원만 해시를 다시 만들고, 이 덤프를 "반영함"으로 적는다. 3)과 한 트랜잭션이라 함께 들어가거나 함께 되돌아간다
+ *   5) 이번 덤프를 다음 회차의 기준(<DB>_aws)으로 올린다
  *   0) 맨 먼저, 구버전(cafe24) 2025·2026 자료의 번호 기록(app_cafe24_row)이 없으면 넣거나 기록한다 (버킷 cafe24/import.sql.keep을 scripts/cafe24.ts로.
  *      기록이 있으면 파일을 읽지 않는다). 3)의 중복 의심 찾기가 이 기록으로 구버전 자료와 새 입력을 가르므로 반드시 합치기 전에 한다.
  *      기록을 갖추지 못한 회차는 출처를 보는 일(중복 의심·지운 구버전 프로젝트 기억 정리)을 건너뛴다.
@@ -21,7 +21,7 @@ import zlib from "node:zlib";
 import mysql from "mysql2/promise";
 import { connectionOptions, pool, nowKst, tx, type Db } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
-import { fitOldTables, MIGRATE_LOCK, MIGRATE_WAIT_SEC } from "../src/lib/schema";
+import { fitOldTables, MIGRATE_LOCK, MIGRATE_WAIT_SEC, oldTablesWhole } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
 import { syncPartnerAccounts } from "../src/lib/repo/accounts";
 import { normalizeLegacyValues, normalizeSummary } from "../src/lib/legacyNormalize";
@@ -237,7 +237,7 @@ function keepDays(): number {
   return n + 1;
 }
 const stampOfRef = (ref: string) => ref.replace(/^sync\/|\.fp\.txt$/g, "");
-/** 반영한 덤프를 keep/ 에 복사해 둔다(이미 있으면 그대로) */
+/** 반영하는 덤프를 keep/ 에 복사해 둔다(이미 있으면 그대로) */
 async function keepDump(bucket: string, d: Dumps, ref: string) {
   const f = d.all.get(ref);
   if (!f) return;
@@ -780,9 +780,12 @@ export async function runOnce() {
     await checkDeployLag().catch((e) => log(`배포 뒤처짐 확인 중 오류: ${e instanceof Error ? e.message : e}`));
     await work(project, bucket, instance, database);
     // 가져온 업체 계좌(예전 한 칸)를 은행·계좌번호·예금주로 나눠 적는 곳은 여기 한 곳이다(화면은 읽기만 한다, accounts.ts 머리말).
-    // 바꾼 것만 다루므로 가져올 것이 없던 회차에도 돌려 둔다(전환 뒤 첫 회차 포함)
-    const split = await syncPartnerAccounts();
-    if (split) log(`업체 계좌 나눔: ${split}곳`);
+    // 바꾼 것만 다루므로 가져올 것이 없던 회차에도 돌려 둔다(전환 뒤 첫 회차 포함).
+    // 전환이 중간에 멈춰 옛 표가 온전하지 않으면 하지 않는다(scripts/migrate.ts 와 같은 판단): 비어 있는 업체 표를 보고 계좌를 지운다
+    if (await oldTablesWhole(pool())) {
+      const split = await syncPartnerAccounts();
+      if (split) log(`업체 계좌 나눔: ${split}곳`);
+    }
   } finally {
     await dropLock(lock, SYNC_LOCK);
   }
@@ -973,13 +976,19 @@ export async function work(project: string, bucket: string, instance: string, da
     if (ent) log(`예전 인트라넷이 바꿔 적은 기호(&gt; 등) ${ent}칸을 원래 글자로 되돌림`);
     await ensureIdBands(conn, names.live, log);
     // 구버전 자료 기록을 갖추지 못했으면(파일 없음) 출처를 보는 일은 건너뛴다. 기록이 비면 구버전 자료를 모두 새 입력으로 본다
-    const r = await mergeAws(conn, names, { originKnown: c24.state === "ok" && (await cafe24Recorded()) }, log);
-    for (const id of r.passwordChanged) {
-      const [m] = await conn.query("SELECT neo_pass FROM fone_member WHERE neo_id = ? LIMIT 1", [id]);
-      const pass = (m as { neo_pass: string | null }[])[0]?.neo_pass;
-      if (pass) await setPassword(id, pass);
-    }
-    await promoteStage(conn, names);
+    const originKnown = c24.state === "ok" && (await cafe24Recorded());
+    // 실패할 수 있는 버킷 복사는 반영하기 전에 한다. 반영한 뒤에 실패할 수 있는 일은 다음 회차가 다시 해도 되는 것만 남긴다
+    keepDays(); // 날수 설정이 없으면 반영하기 전에 멈춘다
+    await keepDump(bucket, d, ref);
+    // 비밀번호와 「여기까지 반영함」은 자료와 한 번에 확정한다: 따로 적다가 실패하면 다음 회차가 같은 덤프를 다시 반영해 그사이 직원이 고친 것을 되돌린다
+    const r = await mergeAws(conn, names, { originKnown, beforeCommit: async (c, m) => {
+      for (const id of m.passwordChanged) {
+        const [who] = await c.query("SELECT neo_pass FROM fone_member WHERE neo_id = ? LIMIT 1", [id]);
+        const pass = (who as { neo_pass: string | null }[])[0]?.neo_pass;
+        if (pass) await setPassword(id, pass, c);
+      }
+      await noteSyncState(ref, null, c);
+    } }, log);
     await noteSyncRun(
       `예전 인트라넷에서 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}` +
         (r.conflicts ? `, 확인 필요 ${r.conflicts}` : "") + (r.duplicates ? `, 중복 의심 ${r.duplicates}` : "") +
@@ -996,11 +1005,12 @@ export async function work(project: string, bucket: string, instance: string, da
         ? `예전 인트라넷 줄 가운데 새 인트라넷에서 고쳐 내용이 다른 줄 ${r.differing}, 지워서 없는 줄 ${r.missing}`
         : "예전 인트라넷의 모든 줄이 새 DB에 같은 내용으로 있습니다",
     );
+    // 여기서 실패하면 기준만 뒤처진다: 다음 새 덤프 때 반영한 덤프(ref)로 다시 만든다(ensureDump)
+    await promoteStage(conn, names);
   } finally {
     conn.release();
   }
-  // 반영과 기준 올리기가 모두 끝난 뒤에만 "반영함"으로 적는다 (중간에 실패하면 다음 회차가 다시 한다)
-  await recordImported(bucket, d, ref);
+  await pruneKeep(bucket, d, ref);
   // 덤프 이름의 시각(UTC, 20261125T094029Z)을 한국 시간으로 바꿔 알린다
   log(`${dumpWhen(ref)} 시점 예전 인트라넷까지 반영했습니다 [${ref.replace(/^sync\/|\.fp\.txt$/g, "")}]`);
   await noteSyncCheck(`${dumpWhen(ref)} 자료까지 반영함${cafe24Note(c24)}`);

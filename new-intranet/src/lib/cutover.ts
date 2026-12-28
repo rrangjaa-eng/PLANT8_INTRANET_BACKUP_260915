@@ -445,11 +445,12 @@ export async function noteOldInputTold(at = new Date()) {
   await exec("UPDATE app_sync_state SET old_input_told_at = ? WHERE id = 1", [nowKst(at)]);
 }
 /** 가져오기 작업이 회차마다 적는다(바뀐 것이 없어도, 실패해도: 실패하면 새 덤프가 반영 전으로 남는다) */
-export async function noteSyncState(importedRef: string | null, pendingRef: string | null) {
+export async function noteSyncState(importedRef: string | null, pendingRef: string | null, db: Db = pool()) {
   await exec(
     `INSERT INTO app_sync_state (id, imported_ref, pending_ref, checked_at) VALUES (1, ?, ?, ?) AS n
      ON DUPLICATE KEY UPDATE imported_ref = n.imported_ref, pending_ref = n.pending_ref, checked_at = n.checked_at`,
     [importedRef, pendingRef, now()],
+    db,
   );
 }
 
