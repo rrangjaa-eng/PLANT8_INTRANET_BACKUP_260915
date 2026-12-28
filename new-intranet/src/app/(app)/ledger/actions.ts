@@ -55,7 +55,7 @@ async function saveOne(me: Member, year: number, proNum: number, v: LedgerValue,
 }
 
 /** 넣기가 늦었을 때: 그 줄은 찾기 결과에서 빠져 적은 금액을 되채울 칸이 없다 */
-const ADDED_FIRST = "그사이 다른 사람이 이미 대조표에 추가했습니다. 지금 적은 금액은 저장되지 않았습니다. 대조표에 있는 금액을 확인하고 다르면 거기서 고쳐 주세요.";
+const ADDED_FIRST = "이미 대조표에 추가된 프로젝트입니다. 지금 적은 금액은 저장되지 않았습니다. 대조표에 있는 금액을 확인하고 다르면 거기서 고쳐 주세요.";
 
 /** 대조표에 프로젝트 넣기 (찾기 결과의 한 줄) */
 export async function addLedger(fd: FormData) {
@@ -80,7 +80,7 @@ function clashMsg(clash: LedgerClash[]): string {
   const names = (kind: LedgerClash["kind"]) => clash.filter((x) => x.kind === kind).map((x) => `「${x.title}」`).join(", ");
   const gone = names("gone"), stale = names("stale");
   return [
-    gone && `${gone}: 그사이 다른 사람이 대조표에서 제외했거나 프로젝트를 지웠습니다. 거기에 적은 내용은 저장되지 않습니다.`,
+    gone && `${gone}: 그사이 대조표에서 제외되었거나 프로젝트가 지워졌습니다. 거기에 적은 내용은 저장되지 않습니다.`,
     stale ? `${stale}: ${STALE_SAVE}` : "아직 아무것도 저장하지 않았습니다. 나머지 프로젝트는 적은 내용을 다시 채웠습니다. 확인하고 한 번 더 저장해 주세요.",
   ].filter(Boolean).join(" ");
 }

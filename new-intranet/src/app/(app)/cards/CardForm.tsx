@@ -3,7 +3,7 @@ import Link from "next/link";
 import { canSeeProject, choiceOf, isMgmt, teamChoices, teamName, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { projectLocked } from "@/lib/rules";
+import { lockedProject, projectLocked } from "@/lib/rules";
 import { CARD_VER, type CardUse } from "@/lib/repo/cards";
 import { pickableCards, pickableCates } from "@/lib/repo/masters";
 import { activeSubteams } from "@/lib/repo/members";
@@ -35,9 +35,9 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
     const p = await getProject(selected);
     if (p && c) open.unshift(p); // 수정 중인 내역의 행사는 목록에 없어도 보여 준다
     else {
-      // 새로 등록하는데 고른 행사가 관리팀 승인이 끝났으면 미리 알려 준다 (다 적고 저장할 때 거절되지 않게)
+      // 새로 등록하는데 고른 행사가 잠겼으면 미리 알려 준다 (다 적고 저장할 때 거절되지 않게)
       // 내가 볼 수 없는 프로젝트면 이름을 드러내지 않는다
-      if (p && projectLocked(p)) lockedNotice = `${canSeeProject(me, p) ? `「${p.project_name ?? ""}」${josa(p.project_name ?? "", "은는")}` : "고른 프로젝트는"} 관리팀 승인이 끝나 법인카드 사용을 더 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.`;
+      if (p && projectLocked(p)) lockedNotice = `${canSeeProject(me, p) ? `「${p.project_name ?? ""}」${josa(p.project_name ?? "", "은는")}` : "고른 프로젝트는"} ${lockedProject(p)}라 법인카드 사용을 더 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.`;
       selected = undefined;
     }
   }
@@ -72,7 +72,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
               name="event_num"
               defaultValue={String(selected ?? "")}
               required
-              empty="관리팀 승인 전 프로젝트에서 고르기"
+              empty="승인이 끝나지 않은 프로젝트에서 고르기"
               options={open.map((p) => ({ value: String(p.pro_num), label: `${p.project_name} (${eventDateOf(p.project_date) || "행사일 없음"})` }))}
             />
           </label>

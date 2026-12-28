@@ -2,7 +2,7 @@ import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, sameName
 import { poOf } from "@/lib/po";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { canEditProject } from "@/lib/rules";
+import { canEditProject, lockedProject } from "@/lib/rules";
 import { PROJECT_VER, type Project } from "@/lib/repo/projects";
 import { activeSubteams } from "@/lib/repo/members";
 import { listCode } from "@/lib/projectCode";
@@ -68,7 +68,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
     <ActionForm ver={p ? verOf(p, PROJECT_VER) : undefined} action={saveProject} className="panel form-grid">
       <input type="hidden" name="pro_num" value={p?.pro_num ?? ""} />
       {!p && <Once />}
-      {!can && <p className="wide flash error">관리팀·대표 승인이 끝난 프로젝트입니다. 내용은 관리팀·대표만 고칠 수 있습니다.</p>}
+      {!can && <p className="wide flash error">{lockedProject(p)}입니다. 내용은 관리팀·대표만 고칠 수 있습니다.</p>}
       <fieldset disabled={!can} className="wide fields">
         <ClientFields client={client?.partner_id ?? ""} name={p?.client_name ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined} locked={!can}
           clients={clients.map((c) => ({ code: c.partner_id ?? "", name: c.partner_name ?? "" }))} />

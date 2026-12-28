@@ -26,8 +26,7 @@ import type { Member } from "@/lib/roles";
 import { verOf } from "@/lib/ver";
 
 const T = "__t_concurrency";
-const PRO = 990928;
-const OTHER = 990929;
+let PRO = 0, OTHER = 0;
 let up = false;
 let payA = 0, payB = 0, l1 = 0, l2 = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -51,6 +50,9 @@ beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
   await applySchema(pool());
+  const project = async () => (await exec("INSERT INTO fone_project (project_name, confirm_admin, confirm_ceo) VALUES (?, 'N', 'N')", [T])).insertId;
+  PRO = await project();
+  OTHER = await project();
   const line = async () =>
     (await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_remark, quo_company, cate1_name, app_date) VALUES (?, ?, '업체', '분류', '2026-12-28 00:00:00')", [PRO, T])).insertId;
   l1 = await line();
@@ -68,6 +70,7 @@ afterAll(async () => {
   await exec("DELETE FROM app_payment_line WHERE pay_num IN (?, ?)", [payA, payB]);
   await exec("DELETE FROM QUOTATION_PAYMENT WHERE remark = ?", [T]);
   await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
+  await exec("DELETE FROM fone_project WHERE pro_num IN (?, ?)", [PRO, OTHER]);
   await exec(`DROP TABLE IF EXISTS ${T}`);
 });
 

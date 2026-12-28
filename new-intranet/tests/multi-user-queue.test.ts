@@ -350,8 +350,8 @@ describe("결재 흐름 (로컬 DB)", () => {
     const [seenA, seenB] = [dueSeenOf((await getPayment(a))!), dueSeenOf((await getPayment(b))!)];
     await putDue(a, "2031-05-10");
     const old = { num: String(a), back: "/payments", due_date: "2031-05-20", _due_seen: seenA, _due_shown: "" };
-    expect(await call(savePayDue, admin, old)).toMatch(/error=.*다른 사람이 지급예정일을 2031\.05\.10\(으\)로 바꿨습니다.*2031\.05\.20/);
-    expect(await call(decidePayment, admin, { ...old, action: "adminApprove", _seen: await seenOf(a), _round: await roundOf(a) })).toMatch(/error=.*다른 사람이 지급예정일을 2031\.05\.10\(으\)로 바꿨습니다/);
+    expect(await call(savePayDue, admin, old)).toMatch(/error=.*그사이 지급예정일이 2031\.05\.10로 바뀌었습니다.*2031\.05\.20/);
+    expect(await call(decidePayment, admin, { ...old, action: "adminApprove", _seen: await seenOf(a), _round: await roundOf(a) })).toMatch(/error=.*그사이 지급예정일이 2031\.05\.10로 바뀌었습니다/);
     expect(await getPayment(a)).toMatchObject({ due_date: "2031-05-10", REQ_ADMIN: "N" });
     // 여러 건: 바뀐 건만 건너뛰고 번호와 지금 날짜를 알린다
     const many = await call(savePayDues, admin, { pick: [String(a), String(b)], due_date: "2031-05-20", back: "/payments", [`_due_seen_${a}`]: seenA, [`_due_seen_${b}`]: seenB });

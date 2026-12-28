@@ -12,7 +12,7 @@ import { MAX_CARD } from "@/lib/money";
 import { isMgmt, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
+import { cardUseBlock, lockedProject, projectLocked } from "@/lib/rules";
 import { CARD_VER, cardUserNames, kindOf, deleteCardUse, getCardUse, insertCardUses, returnCardUse, updateCardUse, type CardItem, type CardResult, type CardUseInput } from "@/lib/repo/cards";
 import { lineTitle } from "@/lib/repo/lines";
 import { checkSeen } from "@/lib/fresh";
@@ -23,8 +23,8 @@ import { activeSubteams } from "@/lib/repo/members";
 import { TEAM_GONE } from "@/lib/repo/teamGate";
 import { getProject, REOPEN_NOTE } from "@/lib/repo/projects";
 
-/** 지우려는 내역을 다른 사람이 먼저 지웠다 */
-const GONE = "그사이 다른 사람이 이미 삭제한 내역입니다.";
+/** 고치거나 지우려는 내역이 이미 지워졌다(누가 지웠는지는 모른다) */
+const GONE = "이미 삭제된 내역입니다.";
 
 /**
  * 카드 사용에 딸린 견적 항목이 생기거나 빠지거나 금액이 바뀐 것을 견적 항목의 변경 기록으로도 남긴다(같은 트랜잭션 conn).
@@ -51,10 +51,10 @@ export async function saveCardUse(fd: FormData) {
     // 두 번째 전송인지 가장 먼저 본다: 첫 전송 뒤 프로젝트가 다른 팀으로 넘어갔거나 카드·분류가 사용 중지됐어도 등록된 것은 등록됐다고 알린다
     if (!cardNum && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const c = cardNum ? await getCardUse(cardNum) : undefined;
-    if (cardNum && !c) redirect(withMsg(back, "그사이 다른 사람이 이미 삭제한 내역입니다.", "error"));
+    if (cardNum && !c) redirect(withMsg(back, GONE, "error"));
     // 고칠 수 있는지를 적은 값보다 먼저 본다: 그사이 승인된 내역에 「금액을 적어 주세요」라고 하면 고쳐도 저장되지 않는 칸을 고치게 된다(4차 검토 7)
-    if (c && !canEditCardUse(me, c, (c.event_num ? await getProject(c.event_num) : undefined) ?? null))
-      throw new FormError("등록자는 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 고칠 수 있습니다.");
+    const block = c && cardUseBlock(me, c, (c.event_num ? await getProject(c.event_num) : undefined) ?? null, "고칠");
+    if (block) throw new FormError(block);
     // 그사이 남이 고쳤는지도 적은 값보다 먼저 본다: 옛 화면의 값(그새 중지된 카드 등)으로 거절하면 남이 고친 것을 모른다(5차 검토 80). 저장할 때 잠근 뒤 다시 본다
     if (c) checkSeen(str(fd, "_ver", 40), c, CARD_VER);
     // 구분: 새로 쓸 때는 고른 값, 고칠 때는 처음 등록한 구분 그대로 (구분을 바꾸면 행사 실행가에 붙은 줄이 어긋난다)
@@ -130,10 +130,10 @@ export async function saveCardUse(fd: FormData) {
       items.push({ used_date: dotOf(used), used_name: usedName, reason: checkLen(r, 200, `${where}업체`), money, remark: checkLen(k, 1000, `${where}사용 내용`) });
     });
     if (!items.length) throw new FormError("사용 내역을 한 건 이상 적어 주세요.");
-    let note = "";
+    let note = "", event = "";
 
     if (c) {
-      if (p && c.event_num !== p.pro_num && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트로는 옮길 수 없습니다.");
+      if (p && c.event_num !== p.pro_num && projectLocked(p)) throw new FormError(`${lockedProject(p)}로는 옮길 수 없습니다.`);
       // 변경 기록은 저장과 같은 트랜잭션에서, 저장한 바로 그 모습으로(동시-16: 예전엔 트랜잭션 밖에서 다시 읽어 그사이 남이 고친 값이 적힐 수 있었다)
       await updateCardUse(c.num, str(fd, "_ver", 40), v, items[0], me, async (conn, before, r) => {
         note = r.reopened ? REOPEN_NOTE : "";
@@ -142,16 +142,17 @@ export async function saveCardUse(fd: FormData) {
       });
       redirect(withMsg(back, (p ? "수정했습니다. 프로젝트 실행가에도 반영됐습니다." : "수정했습니다.") + note));
     }
-    if (p && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트에는 법인카드 사용을 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.");
+    if (p && projectLocked(p)) throw new FormError(`${lockedProject(p)}에는 법인카드 사용을 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.`);
     if (items.length > CARD_ITEM_MAX) throw new FormError(`한 번에 ${CARD_ITEM_MAX}건까지 등록할 수 있습니다.`);
     let said = "";
     await insertCardUses(v, items, me, async (conn, ids, r) => {
+      if (p) event = (await getProject(p.pro_num, conn))?.project_name ?? ""; // 잠근 뒤의 이름
       await auditLines(me, r, conn);
       for (const id of ids) {
         const neo = await getCardUse(id, conn);
         await audit(me, { kind: "card", action: "추가", num: id, pro: p?.pro_num, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo, note: general ? gubun : undefined }, conn);
       }
-      said = keepResult((p ? `「${p.project_name ?? ""}」에 ${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${items.length}건 등록했습니다.`) + (r.reopened ? REOPEN_NOTE : ""), back);
+      said = keepResult((p ? `「${event}」에 ${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${items.length}건 등록했습니다.`) + (r.reopened ? REOPEN_NOTE : ""), back);
     });
     redirect(withMsg(back, said));
   }, "/cards");
@@ -164,7 +165,8 @@ export async function removeCardUse(fd: FormData) {
     const c = await getCardUse(num(fd, "num"));
     if (!c) redirect(withMsg(back, GONE));
     const p = c.event_num ? await getProject(c.event_num) : undefined;
-    if (!canDeleteCardUse(me, c, p ?? null)) throw new FormError("등록자는 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 지울 수 있습니다.");
+    const block = cardUseBlock(me, c, p ?? null, "지울");
+    if (block) throw new FormError(block);
     let note = "", cut = false;
     // 변경 기록은 지우기와 같은 트랜잭션에서, 지운 바로 그 모습으로
     const done = await deleteCardUse(c.num, str(fd, "_ver", 40), me, async (conn, before, r) => {

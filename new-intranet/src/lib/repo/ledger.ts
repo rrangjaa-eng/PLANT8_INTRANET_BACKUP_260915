@@ -97,8 +97,8 @@ export class LedgerClash extends StaleForm {
  * 프로젝트가 그사이 지워졌으면 멈춘다: 예전엔 잠그기 전에 읽은 프로젝트만 믿어, 삭제와 겹치면 주인 없는 대조표 줄이 생겼다
  * (프로젝트를 지우면 대조표 줄도 함께 지우므로, 지워진 프로젝트의 줄을 따로 뺄 일은 없다).
  * 먼저 프로젝트 행을 잠근다. 아직 없는 대조표 줄만 잠그면 두 사람이 같은 빈자리를 함께 잠근 뒤
- * 둘 다 넣으려다 서로 막혔다(늦은 사람이 「다른 사람이 저장 중」을 본 뒤 다시 눌러 「다른 사람이 고쳤습니다」를 봄).
- * 있는 행(프로젝트)을 먼저 잡으면 늦은 사람은 기다렸다가 먼저 넣은 줄을 보고 바로 「다른 사람이 고쳤습니다」로 멈춘다.
+ * 둘 다 넣으려다 서로 막혔다(늦은 사람이 「저장이 끝나지 않았습니다」를 본 뒤 다시 눌러 「내용이 바뀌었습니다」를 봄).
+ * 있는 행(프로젝트)을 먼저 잡으면 늦은 사람은 기다렸다가 먼저 넣은 줄을 보고 바로 「내용이 바뀌었습니다」로 멈춘다.
  * 여러 줄을 한 번에 저장할 때는 프로젝트 번호 순으로 부른다(ledger/actions.ts).
  * stale: 값이 바뀌었을 때의 글(넣기·빼기는 저장과 달리 되채우는 칸이 없으므로 따로 준다)
  */
@@ -108,7 +108,7 @@ export async function lockLedger(year: number, proNum: number, was: string, labe
   const now = await one<LedgerValue>("SELECT sales, cost, memo FROM app_ledger WHERE year = ? AND pro_num = ? FOR UPDATE", [year, proNum], db);
   const title = p.project_name ?? "";
   if (ledgerSig(now) !== was) {
-    if (!now) throw new LedgerClash("gone", title, `「${title}」: 그사이 다른 사람이 대조표에서 제외했습니다.`);
+    if (!now) throw new LedgerClash("gone", title, `「${title}」: 그사이 대조표에서 제외되었습니다.`);
     throw new LedgerClash("stale", title, `「${title}」: ${stale}`);
   }
   return { before: now, title };

@@ -254,10 +254,10 @@ describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
     if (!up) return ctx.skip();
     const old = async (n: number) => ({ due_date: "2099-12-28", _due_seen: await seenAt(n, "2099-12-28"), _due_shown: "2099-12-28" });
     const a = await waiting();
-    expect((await decide(a, await old(a))).msg).toMatch(/관리팀 승인했습니다.*다른 사람이 지급예정일을 지워/);
+    expect((await decide(a, await old(a))).msg).toMatch(/관리팀 승인했습니다.*그사이 지급예정일이 지워져/);
     expect(await dueNow(a)).toBe("");
     const b = await waiting("2099-12-30");
-    expect((await decide(b, await old(b))).msg).toMatch(/관리팀 승인했습니다.*2099\.12\.30\(으\)로 저장해/);
+    expect((await decide(b, await old(b))).msg).toMatch(/관리팀 승인했습니다.*2099\.12\.30로 바뀌어/);
     expect(await dueNow(b)).toBe("2099-12-30");
   });
   it("남이 먼저 승인했으면 내가 고친 지급예정일은 오류로 알리고, 고치지 않았으면 이미 처리됐다고만 알린다", async (ctx) => {
@@ -837,7 +837,7 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [d.l.num]);
     const mine = a.row({ remark: "__묶음가2" });
     const both = await bulk({ l: [mine, b.row({ execute: "2000" }), d.row({ execute: "2000" })] });
-    expect(both.error).toMatch(/지웠습니다/);
+    expect(both.error).toMatch(/지워졌습니다/);
     expect(both.error).toMatch(/한 번 더 저장|다시 채/);
     expect(await count("__묶음가2")).toBe(0);
     expect((await bulk({ l: [mine, b.row({ dirty: "N" }), d.row({ dirty: "N" })] })).msg).toMatch(/1건을 저장/);
@@ -851,7 +851,7 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [a.l.num]);
     await exec("UPDATE QUOTATION_LINE SET pay_status = ?, quo_company = '바뀜' WHERE num = ?", [LINE_STATUS.requested, b.l.num]);
     const err = await tx((c) => lockLinesForEdit([a.l, b.l], c)).then(() => "", (e) => String(e.message));
-    expect(err).toMatch(/지웠습니다.*결재가 진행되어/);
+    expect(err).toMatch(/지워졌습니다.*결재가 진행되어/);
     await expect(tx((c) => lockLineForEdit(b.l, c))).rejects.toThrow(/결재가 진행/);
     await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [b.l.num]);
   });
@@ -867,7 +867,7 @@ describe("승인으로 잠긴 자료는 「다시 저장」이 아니라 잠겼�
       project_place: "딴곳", project_target: "", project_name: p.project_name ?? "", po_gbn: "N", po_number: "", description: "", common_project: "team" };
     await exec("UPDATE fone_project SET confirm_admin = 'Y', project_place = '남이' WHERE pro_num = ?", [proNum]);
     try {
-      await expect(updateProject(proNum, verOf(p, PROJECT_VER), v, null, staff)).rejects.toThrow(/승인이 나서 고칠 수 없습니다/);
+      await expect(updateProject(proNum, verOf(p, PROJECT_VER), v, null, staff)).rejects.toThrow(/관리팀 승인이 끝난 프로젝트라 고칠 수 없습니다/);
     } finally {
       await exec("UPDATE fone_project SET confirm_admin = 'N', project_place = '' WHERE pro_num = ?", [proNum]);
     }

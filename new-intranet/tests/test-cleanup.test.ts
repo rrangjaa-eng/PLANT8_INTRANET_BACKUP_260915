@@ -15,4 +15,14 @@ describe("시험 자료 지우기", () => {
       readFileSync(join(__dirname, f), "utf8").split("\n").flatMap((line, i) => (/DELETE\b.*\bLIKE\b/.test(line) && !/likeStart\(|likeText\(/.test(line) ? [`${f}:${i + 1}`] : [])));
     expect(bad).toEqual([]);
   });
+
+  it("프로젝트를 정해 둔 번호로 만들거나 지우지 않는다(만든 번호 insertId 를 쓴다)", () => {
+    const bad = readdirSync(__dirname).filter((f) => f.endsWith(".test.ts") && f !== "test-cleanup.test.ts").flatMap((f) => {
+      const src = readFileSync(join(__dirname, f), "utf8");
+      const fixed = [...src.matchAll(/\bconst (\w+) = \d+;/g)].map((m) => m[1]);
+      const byFixed = new RegExp(`\\[(?:${["\\d{4,}", ...fixed].join("|")})\\b`);
+      return src.split("\n").flatMap((line, i) => (/(DELETE FROM|INSERT INTO) fone_project\b.*\bpro_num\b/.test(line) && byFixed.test(line) ? [`${f}:${i + 1}`] : []));
+    });
+    expect(bad).toEqual([]);
+  });
 });

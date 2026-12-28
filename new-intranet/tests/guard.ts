@@ -23,6 +23,12 @@ export function dbVersionProblem(version: string, want = expectedDbVersion()): s
   return null;
 }
 
+/** 이 DB 를 쓰는 시험이 나 하나인가. 연결이 살아 있는 동안 쥔다(시험이 갑자기 죽어도 연결과 함께 풀린다). 포트가 다른 DB 는 서버가 달라 함께 돌 수 있다 */
+export async function holdTestDb(c: mysql.Connection, db: string): Promise<boolean> {
+  const [r] = await c.query("SELECT GET_LOCK(SHA1(CONCAT('plant8:test:', ?)), 0) ok", [db]);
+  return Number((r as { ok: number | null }[])[0].ok) === 1;
+}
+
 export default async function guard() {
   if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
   const host = process.env.DB_HOST || "127.0.0.1";
@@ -38,6 +44,8 @@ export default async function guard() {
   } catch {
     return; // DB가 없으면 DB 시험은 건너뛴다
   }
+  const conn = c;
+  let held = false;
   try {
     // 이 컴퓨터로 이어 놓은 Cloud SQL(프록시)도 막는다
     const [r] = await c.query("SELECT @@version v, @@hostname h");
@@ -45,7 +53,13 @@ export default async function guard() {
     if (/google/i.test(v) || process.env.CLOUD_SQL_CONNECTION_NAME) stop(`연결된 DB가 Cloud SQL입니다(${v}, ${h})`);
     const wrong = dbVersionProblem(v);
     if (wrong) throw new Error(`자동 시험을 시작하지 않았습니다: ${wrong}. 운영과 같은 판으로 시험해야 운영에서 다르게 도는 SQL 을 미리 잡습니다(README 「검증」).`);
+    // 한 줄짜리 표(app_setting·app_cutover)를 서로 덮어 엉뚱하게 실패하므로 한 DB 에는 한 벌만 돌린다
+    const db = String(connectionOptions().database);
+    held = await holdTestDb(conn, db);
+    if (!held) throw new Error(`자동 시험을 시작하지 않았습니다: 같은 DB(${db}, 포트 ${connectionOptions().port})에서 다른 시험이 돌고 있습니다. 끝난 뒤 다시 돌리거나 다른 포트의 DB 로 돌려 주세요.`);
   } finally {
-    await c.end().catch(() => {});
+    if (!held) await conn.end().catch(() => {});
   }
+  conn.on("error", () => {}); // 시험 도중 연결이 끊겨도 시험을 죽이지 않는다
+  return () => conn.end().catch(() => {});
 }

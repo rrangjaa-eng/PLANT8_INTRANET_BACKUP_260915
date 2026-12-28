@@ -14,6 +14,7 @@ import { holdTeams } from "@/lib/repo/teamGate";
 import { nameKey, sameName } from "@/lib/roles";
 import { audit } from "@/lib/audit";
 import { cutoverDone } from "@/lib/cutover";
+import { josa } from "@/lib/josa";
 import { freezePayCalcs, paymentTaxNames } from "@/lib/repo/payments";
 import type { Db } from "@/lib/db";
 import { sendTestMail, smtpConfig } from "@/lib/mail";
@@ -232,7 +233,7 @@ export async function renameTeamAction(fd: FormData) {
         n = await renameSubteam(from, next, c);
         await audit(me, { kind: "setting", action: "수정", title: `팀 이름 바꾸기: ${from} → ${next}`, note: `직원 ${n.members}명, 팀장 ${n.leaders}명, 프로젝트 ${n.projects}건, 페이먼트의 결재한 팀 ${n.payments}건, 법인카드 ${n.cards}건에 적힌 팀 이름을 함께 바꿨습니다.` }, c);
       }, null);
-      redirect(to("teams", `「${from}」 팀 이름을 「${next}」(으)로 바꿨습니다. 직원 ${n.members}명, 프로젝트 ${n.projects}건, 페이먼트의 결재한 팀 ${n.payments}건, 법인카드 ${n.cards}건에 적힌 이름도 함께 바꿨습니다.`));
+      redirect(to("teams", `「${from}」 팀 이름을 「${next}」${josa(next, "으로")} 바꿨습니다. 직원 ${n.members}명, 프로젝트 ${n.projects}건, 페이먼트의 결재한 팀 ${n.payments}건, 법인카드 ${n.cards}건에 적힌 이름도 함께 바꿨습니다.`));
     });
   }, "/settings");
 }

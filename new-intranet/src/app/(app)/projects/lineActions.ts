@@ -8,7 +8,7 @@ import { dropToken, keepResult } from "@/lib/once";
 import { logError } from "@/lib/log";
 import { bulkProblem } from "@/lib/ver";
 import { nowKst, pool, tx, type Db } from "@/lib/db";
-import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
+import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, lockedProject, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
 import { isMgmt } from "@/lib/roles";
 import { copyLines, copyStopNote, deleteLine, getLine, insertLine, LINE_VER, lineTitle, updateLine, updateLineCells, type Line, type LineInput, type LockedLine } from "@/lib/repo/lines";
 import { linePayments, paymentForLine } from "@/lib/repo/payments";
@@ -74,7 +74,7 @@ export async function addQuoteLines(fd: FormData) {
     const back = `/projects/${num(fd, "pro_num")}/quotation`;
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const p = await projectFor(me, num(fd, "pro_num"));
-    if (projectLocked(p)) throw new FormError("관리팀·대표 승인이 끝난 프로젝트는 견적을 바꿀 수 없습니다.");
+    if (projectLocked(p)) throw new FormError(`${lockedProject(p)}는 견적을 바꿀 수 없습니다.`);
     const c1 = all(fd, "cate1"), c2 = all(fd, "cate2"), t1 = all(fd, "cate1_text"), t2 = all(fd, "cate2_text");
     const price = all(fd, "price"), qty = all(fd, "qty"), days = all(fd, "days"), remark = all(fd, "remark");
     // 칸 수가 어긋나면 다른 줄의 금액·분류가 섞인다(saveLinesBulk 와 같은 규칙)
@@ -175,11 +175,12 @@ async function auditNew(me: Awaited<ReturnType<typeof requireUser>>, proNum: num
 
 /** 새 줄이 조정 줄로 저장되는가 (고른 「조정」 또는 마이너스 실행가) */
 const isAdjustInput = (v: LineInput) => adjustStatusOf(!!v.adjust, Number(v.execute ?? 0)) === LINE_STATUS.adjust;
-const LOCKED_ADD = "관리팀·대표 승인이 끝난 프로젝트에는 항목을 더할 수 없습니다. 이미 끝난 지급을 바로잡는 조정 항목은 관리팀이 넣을 수 있습니다.";
+type Locked = Parameters<typeof lockedProject>[0];
+const lockedAdd = (p: Locked) => `${lockedProject(p)}에는 항목을 더할 수 없습니다. 이미 끝난 지급을 바로잡는 조정 항목은 관리팀이 넣을 수 있습니다.`;
 
 /** 잠긴 프로젝트에 이 사람이 조정 줄조차 더할 수 없으면 적은 값을 검사하기 전에 알린다: 고쳐도 저장할 수 없는 값을 고치라고 하지 않는다(4차 검토 7) */
 const mustAdd = (me: Awaited<ReturnType<typeof requireUser>>, p: Parameters<typeof canAddLine>[1]) => {
-  if (!canAddLine(me, p, true)) throw new StaleForm(LOCKED_ADD);
+  if (!canAddLine(me, p, true)) throw new StaleForm(lockedAdd(p));
 };
 /**
  * 앞서 보낸 등록이 이미 들어갔는데(응답만 끊김) 그 뒤에 고쳐 다시 보냈다: 고친 값을 말없이 버리지도, 한 줄 더 만들지도 않는다(4차 검토 2).
@@ -226,7 +227,7 @@ export async function addLineRow(input: { pro_num: number; once: string } & Reco
     mustAdd(me, p);
     const v = await readNew(raw, "");
     const locked = projectLocked(p);
-    if (!canAddLine(me, p, isAdjustInput(v))) throw new StaleForm(LOCKED_ADD);
+    if (!canAddLine(me, p, isAdjustInput(v))) throw new StaleForm(lockedAdd(p));
     await pruneOnceTokens();
     const done = await tx(async (c) => {
       const still = await lockOpenProject(p.pro_num, me, c, locked);
@@ -329,7 +330,7 @@ export async function saveLinesBulk(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const back = backOf(fd, `/projects/${num(fd, "pro_num")}/lines`);
-    // 이미 저장된 전송인지부터 본다: 응답이 끊긴 뒤 다시 누르면 앞 저장이 지문을 바꿔 놓아 「다른 사람이 고쳤다」고 거절했다
+    // 이미 저장된 전송인지부터 본다: 응답이 끊긴 뒤 다시 누르면 앞 저장이 지문을 바꿔 놓아 「내용이 바뀌었다」고 거절했다
     if (!(await firstTime(fd, { rows: true }))) redirect(withMsg(back, "이미 저장되었습니다. 저장이 두 번 전송되어 한 번만 저장했습니다."));
     const p = await projectFor(me, num(fd, "pro_num"));
     const nc1 = all(fd, "n_cate1"), nt1 = all(fd, "n_cate1_text"), nt2 = all(fd, "n_cate2_text"), nprice = all(fd, "n_price"), nqty = all(fd, "n_qty");
@@ -408,7 +409,7 @@ export async function saveLinesBulk(fd: FormData) {
     }
     const againNote = (list: UsedRow[]) => (list.length ? `새 항목 ${list.length}건은 이미 등록되어 있어 두 번 넣지 않았습니다.${firstNote(list.map((u) => u.made))}` : "");
     const locked = projectLocked(p);
-    if (fresh.some(({ v }) => !canAddLine(me, p, isAdjustInput(v)))) throw new StaleForm(LOCKED_ADD);
+    if (fresh.some(({ v }) => !canAddLine(me, p, isAdjustInput(v)))) throw new StaleForm(lockedAdd(p));
     if (!changes.length && !fresh.length) {
       dropToken(); // 저장할 것이 없어 표를 쓰지 않는다
       redirect(withMsg(back, againNote(known) || "바뀐 내용이 없습니다."));
@@ -497,7 +498,7 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
   });
 }
 
-const LOCKED_ORDER = "관리팀·대표 승인이 끝난 프로젝트는 항목의 순서를 바꾸거나 복사할 수 없습니다.";
+const lockedOrder = (p: Locked) => `${lockedProject(p)}는 항목의 순서를 바꾸거나 복사할 수 없습니다.`;
 
 /**
  * 항목을 한 칸 위나 아래로 옮긴다. 바꾼 순서는 실행가·견적서·완료보고서 화면과 인쇄에 똑같이 쓰인다(lineOrder.ts).
@@ -508,7 +509,7 @@ export async function moveLine(input: { pro_num: number; num: number; by: number
   return reply([], async () => {
     const me = await requireUser();
     const p = await projectFor(me, idOf(input?.pro_num));
-    if (projectLocked(p)) throw new StaleForm(LOCKED_ORDER);
+    if (projectLocked(p)) throw new StaleForm(lockedOrder(p));
     const line = await getLine(idOf(input?.num));
     if (!line || line.pro_num !== p.pro_num) throw new StaleForm(GONE_LINE);
     const by = Number(input?.by) < 0 ? -1 : 1;
@@ -541,7 +542,7 @@ export async function copyLine(input: { pro_num: number; num: number; once: stri
     fd.set("num", String(idOf(input?.num)));
     if (!(await firstTime(fd))) return { ok: true, msg: "이미 복사되었습니다. 두 번 전송되어 한 번만 복사했습니다." };
     const p = await projectFor(me, idOf(input?.pro_num));
-    if (projectLocked(p)) throw new StaleForm(LOCKED_ORDER);
+    if (projectLocked(p)) throw new StaleForm(lockedOrder(p));
     const line = await getLine(idOf(input?.num));
     if (!line || line.pro_num !== p.pro_num) throw new StaleForm(GONE_LINE);
     if (isCardLine(line)) throw new FormError("법인카드 항목은 복사할 수 없습니다. 법인카드 사용 내역에서 등록해 주세요.");

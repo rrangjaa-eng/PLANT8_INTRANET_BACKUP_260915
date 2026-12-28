@@ -40,7 +40,8 @@ import { approvalLog, approvalStepLabel, deleteProject, getProject, insertProjec
 import { insertLine } from "@/lib/repo/lines";
 import { CARD_VER, cardDeleteSeen, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 import { verOf } from "@/lib/ver";
-import { projectApprove, removeProject } from "@/app/(app)/projects/actions";
+import { PROJECT_VER } from "@/lib/repo/projects";
+import { projectApprove, removeProject, saveProject } from "@/app/(app)/projects/actions";
 import { likeStart } from "./likeStart";
 
 const T = "__r검사팀", CARD = "__r0000";
@@ -117,6 +118,37 @@ async function call(action: (fd: FormData) => Promise<unknown>, me: Member, v: R
 const approve = async (me: Member, action: ProjectAction, v: Record<string, string> = {}) =>
   call(projectApprove, me, { pro_num: String(pro), action, back: "/projects", _seen: await seenOf(pro), [ROUND_FIELD]: await roundOf(pro), ...v });
 const why = { reason_pick: DEFAULT_REJECT_REASONS[0] };
+
+describe("안내와 기록에는 저장한 뒤의 프로젝트 이름을 적는다", () => {
+  const nameOf = async () => (await getProject(pro))!.project_name!;
+  it("이름을 바꿔 저장하면 안내 글과 변경 기록 제목이 새 이름이다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const p = (await getProject(pro))!;
+    try {
+      const r = await call(saveProject, staff, { pro_num: String(pro), _ver: verOf(p, PROJECT_VER), client: "__r", projectname: "__알새이름", start_date: "2026-01-05", end_date: "", po_gbn: "N", common_project: "team" });
+      expect(await nameOf()).toContain("__알새이름");
+      expect(r.msg).toBe(`프로젝트를 수정했습니다. (${await nameOf()})`);
+      expect((await one<{ t: string }>("SELECT title t FROM app_audit_log WHERE kind = 'project' AND action = '수정' AND target_num = ? ORDER BY id DESC LIMIT 1", [pro]))?.t).toBe(await nameOf());
+    } finally {
+      await exec("UPDATE fone_project SET project_name = ? WHERE pro_num = ?", [p.project_name, pro]);
+    }
+  });
+  it("승인요청을 누른 순간 남이 이름을 바꿨으면 안내는 바뀐 이름이다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const was = await nameOf(), neo = `${was} 바뀜`;
+    let going!: ReturnType<typeof approve>;
+    try {
+      await tx(async (c) => {
+        await exec("UPDATE fone_project SET project_name = ? WHERE pro_num = ?", [neo, pro], c);
+        going = approve(staff, "manager");
+        await new Promise((r) => setTimeout(r, 500)); // 옛 이름을 읽고 줄 잠금을 기다리게
+      });
+      expect((await going).msg).toBe(`승인요청했습니다. (${neo})`);
+    } finally {
+      await exec("UPDATE fone_project SET project_name = ? WHERE pro_num = ?", [was, pro]);
+    }
+  });
+});
 
 describe("프로젝트 승인은 잠근 뒤 지금 규칙으로 다시 본다", () => {
   it("팀장이 바뀌었으면 앞 팀장의 승인은 서지 않고, 앞 팀장이 올린 요청에 팀장 승인이 따라붙지 않는다", async (ctx) => {

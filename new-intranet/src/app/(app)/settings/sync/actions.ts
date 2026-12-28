@@ -47,7 +47,7 @@ export async function ackOldInputAction(fd: FormData) {
     const me = await requireAdminTeam();
     const r = await ackOldInput(str(fd, "ref"), () => `${me.neo_name} (${me.neo_id})`, (c, note) =>
       audit(me, { kind: "setting", action: "수정", title: "전환 뒤 예전 인트라넷 입력 확인함", note }, c));
-    if (r === "already") redirect(withMsg(PAGE, "다른 사람이 먼저 「확인함」으로 적었습니다. 처음 확인한 사람과 시각을 그대로 둡니다."));
+    if (r === "already") redirect(withMsg(PAGE, "이미 「확인함」으로 적혀 있습니다. 처음 확인한 사람과 시각을 그대로 둡니다."));
     if (r === "waiting") redirect(withMsg(PAGE, "예전 인트라넷 비교를 아직 마치지 못해 확인함으로 적지 않았습니다. 다음 자동 가져오기 뒤에 내용을 보고 다시 눌러 주세요.", "error"));
     if (r === "changed") redirect(withMsg(PAGE, "그사이 예전 인트라넷에 입력이 바뀌어 경고 내용이 달라졌습니다. 새로 보이는 내용을 보고 다시 확인해 주세요.", "error"));
     redirect(withMsg(PAGE, "확인함으로 적었습니다. 이 뒤 새 입력이 들어오면 경고가 다시 보입니다."));

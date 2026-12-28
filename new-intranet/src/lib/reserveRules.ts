@@ -77,8 +77,8 @@ export function checkUseRemoval(amount: number, rest: readonly ReserveUse[]): st
 export const removalEffect = (amount: number) => (amount < 0 ? { will: "줄어듭니다", done: "줄었습니다" } : { will: "늘어납니다", done: "늘었습니다" });
 
 /** 화면을 연 뒤 등록할 대상(PO별 리저브·계산서)이 다른 것으로 바뀌었을 때 */
-export const TARGET_CHANGED = "이 화면을 연 뒤에 다른 사람이 이 리저브의 PO 번호나 클라이언트를 바꿨습니다. 그래서 아직 등록하지 않았습니다. 바뀐 내용을 확인하고, 맞으면 한 번 더 등록해 주세요.";
-export const BILL_CHANGED = "이 화면을 연 뒤에 다른 사람이 이 계산서의 클라이언트나 발행일을 바꿨습니다. 그래서 아직 등록하지 않았습니다. 바뀐 내용을 확인하고, 맞으면 한 번 더 등록해 주세요.";
+export const TARGET_CHANGED = "이 화면을 연 뒤에 이 리저브의 PO 번호나 클라이언트가 바뀌었습니다. 그래서 아직 등록하지 않았습니다. 바뀐 내용을 확인하고, 맞으면 한 번 더 등록해 주세요.";
+export const BILL_CHANGED = "이 화면을 연 뒤에 이 계산서의 클라이언트나 발행일이 바뀌었습니다. 그래서 아직 등록하지 않았습니다. 바뀐 내용을 확인하고, 맞으면 한 번 더 등록해 주세요.";
 /** 이미 지워진 화면 주소로 왔을 때(목록으로 보내며 알린다) */
 export const RESERVE_GONE = "삭제되었거나 없는 PO별 리저브입니다.";
 export const BILL_GONE = "삭제되었거나 없는 리저브 계산서입니다.";

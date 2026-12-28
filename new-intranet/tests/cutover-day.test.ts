@@ -43,6 +43,9 @@ describe("전환 점검표의 화면 글자", () => {
   it("점검표가 가리키는 다른 문서의 절이 실제로 있다", () => {
     for (const [h, f] of Object.entries(HEADINGS)) expect(read(f), `${f}: ${h}`).toMatch(new RegExp(`^#+ ${h.replace(/[()]/g, "\\$&")}$`, "m"));
   });
+  it("절 이름은 큰따옴표가 아니라 「 」로 적는다(큰따옴표면 위 시험이 보지 못한다)", () => {
+    expect(doc.match(/"[^"\n]+" ?절/g) ?? []).toEqual([]);
+  });
   it("README 전환 절의 「 」 글자도 모두 그 화면에 있다", () => {
     const readme = read("README.md");
     const from = readme.indexOf("## 넘어가는 날(전환)");

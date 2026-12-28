@@ -1,7 +1,7 @@
 import { exec, nowKst, one, rows, snapshot, tx, type Db, pool } from "../db";
 import { canSeeProject, commonValue, isAdminTeam, isCeo, isMgmt, nameKey, sameId, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS } from "../reserveRules";
-import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
+import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, lineStatusSql, lockedProject, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -15,7 +15,7 @@ import { anyOf, eventEndSql, likeOf, looseIs, looseOf, looseSql, orderRange, ord
 import { invoiceRecord, invoiceTotalOf, invoiceTotalSql, readInvoices, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
-import { sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
+import { busyText, sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
 import { poOf, samePo } from "../po";
 import { josa } from "../josa";
 import { won } from "../money";
@@ -413,7 +413,7 @@ const INSERT_SQL = `INSERT INTO fone_project (writeid, client, client_kor, clien
 /** 번호 잠금 안에서 일을 한다. 두 사람이 동시에 등록해도 번호가 겹치지 않는다. */
 export const CODE_LOCK = {
   name: "plant8_project_code",
-  busy: () => new FormError("다른 사람이 프로젝트를 등록하는 중이라 번호를 정하지 못했습니다. 잠시 뒤 다시 저장해 주세요."),
+  busy: () => new FormError(busyText("프로젝트 등록")),
 };
 /**
  * READ COMMITTED: 번호 잠금·원본 잠금을 얻은 뒤 커밋된 자료를 읽는다(그사이 사용 중지한 분류를 복사 안내에서 빠뜨리지 않게).
@@ -477,7 +477,7 @@ export async function updateProject(
     await holdActing(c);
     const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 지워진 프로젝트입니다.", open: (p) => {
       // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다
-      if (actor && !isMgmt(actor) && projectLocked(p)) throw new FormError("그사이 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+      if (actor && !isMgmt(actor) && projectLocked(p)) throw new FormError(`그사이 ${lockedProject(p)}라 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
     } });
     await listed(v.subteam, cur.subteam);
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
@@ -725,10 +725,11 @@ const lastRequest = (proNum: number, c: Db) =>
  * 평범하게 읽으면 아직 커밋되지 않은 이름 바꾸기를 못 보고 승인한 뒤 줄이 바뀌었다.
  * round: 화면이 본 승인요청 차례(lib/round.ts). 승인요청 단추는 앞 차례를 볼 일이 없어 견주지 않는다.
  */
-export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, seen = "", round?: string): Promise<boolean> {
+export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, seen = "", round?: string, onLock?: (p: Project) => void): Promise<boolean> {
   return tx(async (c) => {
     await holdActorRole(actor, c);
     const cur = await lockSeenProject(proNum, actor, c);
+    onLock?.(cur);
     const leader = await leaderIdForSubteam(cur.subteam, c);
     const gone = await writerGone(proNum, c);
     if (step === "manager") {
@@ -809,11 +810,12 @@ export const projectRejectedText = (a: ProjectRejectAction, writerGone: boolean)
  * 그사이 차례가 바뀌었으면 아무것도 바꾸지 않고 false. 승인과 달리 본 내용이 그대로인지는 보지 않고(페이먼트 반려와 같다),
  * 화면이 본 그 승인요청인지(round, lib/round.ts)만 본다.
  */
-export async function rejectProject(proNum: number, action: ProjectRejectAction, actor: Member, reason: string, round?: string): Promise<boolean> {
+export async function rejectProject(proNum: number, action: ProjectRejectAction, actor: Member, reason: string, round?: string, onLock?: (p: Project) => void): Promise<boolean> {
   return tx(async (c) => {
     await holdActorRole(actor, c);
     // 담당 팀이 그사이 바뀌었으면 팀장도 바뀐다: 잠근 값으로 팀장을 다시 찾아 같은 규칙으로 본다
     const p = await lockSeenProject(proNum, actor, c);
+    onLock?.(p);
     if (!projectActions(actor, p, await leaderIdForSubteam(p.subteam, c)).includes(action)) return false;
     checkRound(round, (await lastRequest(proNum, c))?.id ?? 0);
     await exec("UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ?", [proNum], c);

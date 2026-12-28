@@ -286,6 +286,9 @@ export function projectChildBlockSql(
 
 /** 관리팀·대표 승인이 나면 실행 견적이 잠긴다 */
 export const projectLocked = (p: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) => yes(p.confirm_admin) || yes(p.confirm_ceo);
+/** 왜 잠겼나: 잠긴 프로젝트를 부르는 말. 막는 안내는 모두 이것으로 적는다. p 를 모르는 곳(일반 설명)은 비워 부른다 */
+export const lockedProject = (p?: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) =>
+  `${p ? [yes(p.confirm_admin) && "관리팀", yes(p.confirm_ceo) && "대표"].filter(Boolean).join("·") : "관리팀이나 대표"} 승인이 끝난 프로젝트`;
 
 /* ───────── 견적 줄 ───────── */
 
@@ -986,12 +989,12 @@ export function canSeeCardUse(m: Member, c: CardOwner, p: Pick<CardProject, "sub
 }
 
 export function canDeleteCardUse(m: Member, c: CardOwner, p: CardProject | null) {
-  return cardUseOpen(m, c, p);
+  return cardUseBlock(m, c, p, "고칠") === null;
 }
 
 /** 법인카드 사용 수정: 지우기와 같은 잠금 (예전엔 등록자가 승인요청 뒤에도 금액·프로젝트를 고칠 수 있었다) */
 export function canEditCardUse(m: Member, c: CardOwner, p: CardProject | null) {
-  return cardUseOpen(m, c, p);
+  return cardUseBlock(m, c, p, "고칠") === null;
 }
 
 /**
@@ -1002,12 +1005,14 @@ export function canReturnCardUse(m: Member, c: Pick<CardOwner, "writeID">, p: Pi
   return !!p && !projectLocked(p) && sameId(p.writeid, m.neo_id) && !sameId(c.writeID, m.neo_id);
 }
 
-function cardUseOpen(m: Member, c: CardOwner, p: CardProject | null) {
-  if (isMgmt(m)) return !(p && projectLocked(p));
+/** 법인카드 사용 내역을 고치거나 지울 수 없는 까닭, 할 수 있으면 null. 막는 규칙과 그 안내 글이 여기 하나다 */
+export function cardUseBlock(m: Member, c: CardOwner, p: CardProject | null, verb: "고칠" | "지울" | "고치거나 지울"): string | null {
   // 목록에서 안 보이는 내역은 등록한 본인도 다루지 않는다 (열람 규칙 하나: canSeeCardUse)
-  if (!canSeeCardUse(m, c, p)) return false;
-  if (p && (yes(p.confirm_manager) || yes(p.confirm_kuckjang) || yes(p.confirm_admin) || yes(p.confirm_ceo))) return false;
-  return sameId(c.writeID, m.neo_id);
+  if (!canSeeCardUse(m, c, p)) return `지금은 볼 수 없는 내역이라 ${verb} 수 없습니다.`;
+  if (!isMgmt(m) && !sameId(c.writeID, m.neo_id)) return `등록자와 관리팀·대표만 ${verb} 수 있습니다.`;
+  if (p && projectLocked(p)) return `${lockedProject(p)}의 내역이라 ${verb} 수 없습니다.`;
+  if (!isMgmt(m) && p && (yes(p.confirm_manager) || yes(p.confirm_kuckjang))) return `프로젝트를 승인요청한 뒤라 ${verb} 수 없습니다. 바꿔야 하면 관리팀에 요청해 주세요.`;
+  return null;
 }
 
 /** 저장이 팀장 승인을 풀었을 때 결과 글 뒤에 붙이는 말. 화면은 이 말만 떼어 닫을 때까지 남긴다(Flash·RowToasts) */

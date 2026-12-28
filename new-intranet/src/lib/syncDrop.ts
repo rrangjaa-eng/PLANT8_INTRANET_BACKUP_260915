@@ -7,6 +7,7 @@
 import { anyFieldLabel } from "./auditLabels";
 import { showStamp } from "./dates";
 import { josa } from "./josa";
+import { lockedProject } from "./rules";
 
 export const SYNC_DROP_DAYS = 7;
 export const SYNC_DROP_KIND = "양쪽수정";
@@ -45,14 +46,14 @@ export const FIX_ASK = "승인·지급 상태처럼 직접 적지 않는 칸은 
 export function projectDropFix(o: { can: boolean; here: boolean; invoice: boolean }): Pick<DropRef, "fix" | "fixInvoice"> {
   const edit = o.here ? FIX_HERE : `프로젝트 내용은 ${IF_OLD} 프로젝트 수정 화면에서 다시 고쳐 저장해 주세요.`;
   return {
-    fix: o.can ? edit : `승인이 끝난 프로젝트의 내용은 관리팀이 고칩니다. ${IF_OLD} 관리팀에 알려 주세요.`,
+    fix: o.can ? edit : `${lockedProject()}의 내용은 관리팀·대표가 고칩니다. ${IF_OLD} 관리팀에 알려 주세요.`,
     fixInvoice: o.invoice ? edit : `계산서는 관리팀이 고칩니다. ${IF_OLD} 관리팀에 알려 주세요.`,
   };
 }
 /** 견적 항목. why: 고칠 수 없는 까닭(lineLock.offWhy), 고칠 수 있으면 null */
 export const lineDropFix = (why: "locked" | "card" | "stuck" | null): string =>
   why === null ? FIX_HERE
-  : why === "locked" ? `승인이 끝난 프로젝트의 항목은 고칠 수 없습니다. ${IF_OLD} 관리팀이 「조정 항목 추가」로 바로잡습니다.`
+  : why === "locked" ? `${lockedProject()}의 항목은 고칠 수 없습니다. ${IF_OLD} 관리팀이 「조정 항목 추가」로 바로잡습니다.`
   : why === "card" ? `법인카드로 쓴 항목은 ${IF_OLD} 법인카드 화면에서 그 사용 내역을 고쳐 주세요.`
   : `페이먼트 결재 중인 항목은 ${IF_OLD} 그 페이먼트가 반려된 뒤 고칠 수 있습니다.`;
 /** 페이먼트. open: 아직 고칠 수 있는 단계인가(paymentEditable), mine: 이 사람이 고칠 수 있는 건인가 */

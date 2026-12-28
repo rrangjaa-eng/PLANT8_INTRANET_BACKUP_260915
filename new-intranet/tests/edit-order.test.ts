@@ -57,7 +57,7 @@ describe("고치는 저장이 보는 차례", () => {
       if (!up) return ctx.skip();
       const num = await pick();
       expect(num).toBeTruthy();
-      expect(await say(act, { ...bad, num: num!, _ver: "옛지문" })).toContain("다른 사람이 같은 내용을 고쳤습니다");
+      expect(await say(act, { ...bad, num: num!, _ver: "옛지문" })).toContain("이 화면을 연 뒤에 내용이 바뀌었습니다");
       expect(await say(act, { ...bad, num: 987654321, _ver: "옛지문" })).toContain("이미 삭제된");
     });
 });

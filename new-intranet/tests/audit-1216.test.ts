@@ -13,6 +13,7 @@ import { OLD_INTRANET_SIGN, signers } from "@/lib/repo/payments";
 import { deleteProject, getProject, issuedMax, projectDeleteSeen, type DeletedProject } from "@/lib/repo/projects";
 import { sendRejectMail } from "@/lib/mail";
 import { DEFAULTS } from "@/lib/settingsRules";
+import { STALE_DELETE } from "@/lib/ver";
 
 let up = false;
 let payNum = 0;
@@ -175,7 +176,7 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
       const seen = (await projectDeleteSeen([(await getProject(id))!])).get(id)!.ver;
       // 화면을 연 뒤 누가 대조표에 적었으면(함께 지워지는 값) 지우지 않는다
       await exec("INSERT INTO app_ledger (pro_num, year, sales, cost, memo, by_id, by_name, updated_at) VALUES (?, 2026, 500, NULL, '', '__t', '시험', '2026-12-28 00:00:00')", [id]);
-      await expect(deleteProject(id, { guard: () => null, seen })).rejects.toThrow("다른 사람이");
+      await expect(deleteProject(id, { guard: () => null, seen })).rejects.toThrow(STALE_DELETE);
       expect(await one("SELECT pro_num FROM app_ledger WHERE pro_num = ?", [id])).toBeTruthy();
       const now = (await projectDeleteSeen([(await getProject(id))!])).get(id)!.ver;
       let kept: DeletedProject | undefined;

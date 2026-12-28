@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  canDeleteCardUse, canDeleteProject, canEditCardUse, canSeeCardUse, canEditProject, lineAmounts, lineEditable, lineStateOf, LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentStuckNoLeader,
+  canDeleteCardUse, canDeleteProject, canEditCardUse, cardUseBlock, lockedProject, canSeeCardUse, canEditProject, lineAmounts, lineEditable, lineStateOf, LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentStuckNoLeader,
   paymentRequestable, paymentTransition, profitRate, rateText, isLoss, projectActions, projectRequestWait, projectRequestWaitFor, requestTransition, stuckNoLeader,
 } from "@/lib/rules";
 import { canSeeProject, requestLevel, type Member } from "@/lib/roles";
@@ -325,6 +325,23 @@ describe("지급요청", () => {
     expect(linkedExecSum({ pro_num: 7, line_nums: [1, 4] }, lines)).toBeNull();
     expect(linkedExecSum({ pro_num: 7, line_nums: [1, 3] }, lines)).toBeNull();
     expect(linkedExecSum({ pro_num: 7, line_nums: [] }, lines)).toBeNull();
+  });
+});
+
+describe("막힌 까닭의 글은 한 곳에서 만든다(lockedProject·cardUseBlock)", () => {
+  const cp = (s: string) => ({ ...flags(s), subteam: "기획1팀", common_project: "team" });
+  const mine = { writeID: "staff", neo_subteam: "기획1팀" };
+  it("누가 승인해 잠겼는지 있는 그대로 말한다", () => {
+    expect(["YYYN", "YYNY", "YYYY"].map((s) => lockedProject(flags(s)))).toEqual(["관리팀 승인이 끝난 프로젝트", "대표 승인이 끝난 프로젝트", "관리팀·대표 승인이 끝난 프로젝트"]);
+    expect(lockedProject()).toBe("관리팀이나 대표 승인이 끝난 프로젝트");
+  });
+  it("법인카드 내역: 관리팀만 승인 · 대표만 승인 · 승인요청만 · 권한 없음", () => {
+    expect(cardUseBlock(admin, mine, cp("YYYN"), "고칠")).toBe("관리팀 승인이 끝난 프로젝트의 내역이라 고칠 수 없습니다.");
+    expect(cardUseBlock(staff, mine, cp("YYNY"), "지울")).toBe("대표 승인이 끝난 프로젝트의 내역이라 지울 수 없습니다.");
+    expect(cardUseBlock(staff, mine, cp("YNNN"), "고칠")).toBe("프로젝트를 승인요청한 뒤라 고칠 수 없습니다. 바꿔야 하면 관리팀에 요청해 주세요.");
+    expect(cardUseBlock(leader, mine, cp("NNNN"), "고칠")).toBe("등록자와 관리팀·대표만 고칠 수 있습니다.");
+    expect(cardUseBlock(staff, { ...mine, neo_subteam: "대표" }, null, "고칠")).toBe("지금은 볼 수 없는 내역이라 고칠 수 없습니다.");
+    expect([cardUseBlock(staff, mine, cp("NNNN"), "고칠"), cardUseBlock(admin, mine, cp("YYNN"), "지울")]).toEqual([null, null]);
   });
 });
 

@@ -8,7 +8,7 @@ import { actingMember } from "../once";
 import { activeSql, adminTeamSql, deptSql, hasIdSql, idIsSql, roleTeamSql, teamNameSql } from "../roleSql";
 import { orderSql, sqlText, type Sort } from "../sort";
 import { checkSeen, lockFresh } from "../fresh";
-import { STALE_DELETE } from "../ver";
+import { busyText, STALE_DELETE } from "../ver";
 import { holdTeams, teamGate } from "./teamGate";
 import type { PoolConnection } from "mysql2/promise";
 
@@ -512,7 +512,7 @@ export type Demoted = { neo_no: number; neo_id: string; neo_name: string; key: s
 type MemberAlso<R = object> = (c: PoolConnection, r: R & { no: number; demoted: Demoted[] }) => Promise<unknown>;
 
 /** 직원 등록은 하나씩: 옛 직원 표에는 아이디 유일 조건이 없어, 같은 아이디를 동시에 등록하면 둘 다 「없는 아이디」로 보고 직원이 둘이 되고 비밀번호는 뒤의 것이 덮었다 */
-export const MEMBER_LOCK = { name: "plant8:member-new", busy: () => new FormError("다른 사람이 직원을 등록하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
+export const MEMBER_LOCK = { name: "plant8:member-new", busy: () => new FormError(busyText("직원 등록")) };
 /**
  * 화면에서 온 직원 저장이 함께 넘기는 것. 화면이 없는 저장(복구 명령)은 넘기지 않는다.
  * by: 저장하는 사람. 넘기면 저장하는 순간에도 관리팀이고 로그인할 수 있는지(audit.holdActorRole), 고른 팀이 지금 팀 목록에 있는지 본다.
