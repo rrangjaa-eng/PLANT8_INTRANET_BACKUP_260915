@@ -16,7 +16,7 @@ import { verOf } from "@/lib/ver";
 import type { Member } from "@/lib/roles";
 import { cleanFileName, FILE_KEEP_YEARS, guessKind, isHeic, MAX_DRAFT_FILES, MAX_FILE_BYTES, MAX_FILES, RESTORE_DAYS, filesSeen, sniffMime, UNLINKED_KEEP_DAYS } from "@/lib/fileKinds";
 import { shrinkSize } from "@/lib/fileClient";
-import { bodyWithin, disposition } from "@/lib/fileHttp";
+import { disposition, withBody } from "@/lib/fileHttp";
 import { uniqueNames, zipFits, zipStream, type ZipEntry } from "@/lib/zip";
 import { addFile, attachDrafts, cancelUpload, checkFilesSeen, draftKey, LateAsk, filesOfDraft, filesOfPayment, projectFiles, pruneFiles, pruneSoon, setFileKind, takeOffFile, viewPayment, visibleFile } from "@/lib/repo/paymentFiles";
 import { CUTOVER_CONSTRAINTS } from "@/lib/constraints";
@@ -60,8 +60,21 @@ describe("파일 규칙", () => {
   });
   it("크기를 속여 보내도 한도에서 멈춘다", async () => {
     const big = new ReadableStream<Uint8Array>({ pull(c) { c.enqueue(new Uint8Array(1024 * 1024)); } });
-    await expect(bodyWithin(new Request("http://x", { method: "POST", body: big, duplex: "half" } as RequestInit), 3_000_000)).rejects.toThrow("MB까지");
+    await expect(withBody(new Request("http://x", { method: "POST", body: big, duplex: "half" } as RequestInit), async () => 0, 3_000_000)).rejects.toThrow("MB까지");
     expect(MAX_FILE_BYTES).toBeLessThan(32 * 1024 * 1024); // Cloud Run 요청 한도
+  });
+  it("큰 파일이 한꺼번에 몰리면 메모리를 넘기 전에 잠시 뒤 다시 하라고 하고, 끝나면 자리를 돌려준다", async () => {
+    const send = (fn: (d: Uint8Array) => Promise<unknown>) => withBody(new Request("http://x", { method: "POST", body: PDF, headers: { "content-length": String(MAX_FILE_BYTES) } }), fn);
+    let free!: () => void, full = 0;
+    const wait = new Promise<void>((r) => { free = r; });
+    const all = Array.from({ length: 30 }, () => send(async (d) => { expect(Buffer.from(d)).toEqual(PDF); await wait; }).catch((e) => { expect(e).toBeInstanceOf(BusyError); full++; }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(30 - full).toBe(12);
+    free();
+    await Promise.all(all);
+    await expect(Promise.all(Array.from({ length: 12 }, () => send(async () => 1)))).resolves.toHaveLength(12);
+    await expect(send(async () => { throw new Error("보관함 오류"); })).rejects.toThrow("보관함 오류");
+    await expect(Promise.all(Array.from({ length: 12 }, () => send(async () => 1)))).resolves.toHaveLength(12);
   });
   it("내려받는 이름에 따옴표·줄바꿈이 머리글을 깨지 않는다", () => {
     const d = disposition("attachment", `증"빙'\r\n(1).pdf`);
@@ -265,6 +278,22 @@ describe("페이먼트에 붙이고 빼기", () => {
     }, undefined, PAYMENT_LOCK_TX);
     expect(await sent).toContain("페이먼트가 만들어졌습니다");
     expect(await keys()).toHaveLength(n);
+  });
+
+  it("올리는 사이 항목이 페이먼트로 올릴 수 없게 바뀌면(조정·업체 다름), 다시 볼 수 없는 곳에 붙이지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    for (const [set, why] of [["pay_status = '조정'", "올릴 수 없는 상태(조정)"], ["quo_company = '다른업체'", "업체명이 같은 항목끼리만"], ["quo_company = ''", "업체명이 비어 있는"]]) {
+      const t = { pro, lines: await addLines(2) };
+      let sent!: Promise<unknown>;
+      await tx(async (c) => {
+        await lockLines(pro, t.lines, c);
+        sent = addFile(me, t, { name: "a.pdf", kind: "기타", data: PDF }).then(() => "붙음", (e: Error) => e.message);
+        await new Promise((r) => setTimeout(r, 300));
+        await exec(`UPDATE QUOTATION_LINE SET ${set} WHERE num = ?`, [t.lines[0]], c);
+      }, undefined, PAYMENT_LOCK_TX);
+      expect(await sent).toContain(why);
+      expect(await filesOfDraft(me, pro, t.lines)).toEqual([]);
+    }
   });
 
   it("저장 전 파일도 여러 기기에서 함께 올려 한도를 넘지 않는다", async (ctx) => {

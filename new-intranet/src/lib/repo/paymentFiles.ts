@@ -13,7 +13,7 @@ import { crc32 } from "node:zlib";
 import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
 import { BusyError, FormError } from "../form";
 import { canSeeProject, isMgmt, sameId, type Member } from "../roles";
-import { linkedExecSum, paymentEditable } from "../rules";
+import { groupPickProblem, isOpenLine, lineStatusOf, linkedExecSum, paymentEditable, type LineState } from "../rules";
 import { audit, SYSTEM } from "../audit";
 import { logError } from "../log";
 import { kstYear } from "../dates";
@@ -107,10 +107,14 @@ export async function projectFiles(me: Member, project: Project): Promise<{ pay:
   }));
 }
 
-/** 저장 전 파일을 둘 수 있는 항목인가: 항목이 모두 있고 아직 페이먼트가 없다 */
-async function linesOpen(t: { pro: number; lines: number[] }, found: { num: number }[], db?: Db) {
+/** 저장 전 파일을 둘 수 있는 항목인가: 페이먼트 등록 화면이 열리고 저장(savePayment)이 받는 항목과 같은 규칙. 어긋나면 올린 파일을 다시 볼 화면이 없다 */
+async function linesOpen(t: { pro: number; lines: number[] }, found: (LineState & { num: number; quo_company: string | null })[], db?: Db) {
   if (found.length !== t.lines.length) throw new FormError(NO_LINES);
   if (await anyPaymentFor(t.pro, t.lines, db)) throw new FormError("그사이 이 항목의 페이먼트가 만들어졌습니다. 그 페이먼트를 열어 첨부해 주세요.");
+  const shut = found.find((l) => !isOpenLine(l));
+  if (shut) throw new FormError(`그사이 고른 항목이 페이먼트로 올릴 수 없는 상태(${lineStatusOf(shut)})로 바뀌어 첨부하지 않았습니다. 실행가·페이먼트 등록 화면에서 확인해 주세요.`);
+  const why = groupPickProblem(found.map((l) => l.quo_company));
+  if (why) throw new FormError(`첨부하지 않았습니다. ${why}`);
 }
 
 /** 올릴 수 있는가. 본문을 받기 전에 먼저 본다(권한 없는 사람이 큰 파일을 보내 서버를 붙잡지 못하게) */

@@ -279,7 +279,7 @@ export const NEW_LINE_MAX = 30;
 
 export const REJECTED_LINE: string[] = [LINE_STATUS.leaderRejected, LINE_STATUS.adminRejected, LINE_STATUS.ceoRejected];
 
-type LineState = { pay_status: string | null; card_num?: number | null; quo_execute: number | string | null };
+export type LineState = { pay_status: string | null; card_num?: number | null; quo_execute: number | string | null };
 
 /**
  * 줄 상태를 한 모양으로 읽는다. 빈 값(NULL·빈칸)과 예전 인트라넷이 적던 '페이먼트'는 '페이먼트등록'(아직 페이먼트로 올리지 않은 줄)이다.

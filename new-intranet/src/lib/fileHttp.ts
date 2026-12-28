@@ -1,6 +1,6 @@
 /** 첨부 파일 주소(/files …)가 함께 쓰는 응답·검사 */
 import "server-only";
-import { FormError, idOf } from "./form";
+import { BusyError, FormError, idOf } from "./form";
 import { reply, type Reply } from "./action";
 import { logError } from "./log";
 import { FILE_HEADER, FILE_NAME_HEADER, MAX_FILE_BYTES, TOO_BIG } from "./fileKinds";
@@ -42,18 +42,36 @@ export function targetOf(q: URLSearchParams): Target {
   return { pro: idOf(q.get("pro")), lines: [...new Set(q.getAll("line").map(idOf).filter((n) => n > 0))] };
 }
 
-/** 본문을 한도까지만 읽는다. 크기를 속여 보내도(머리글 없음·거짓) 한도를 넘는 순간 멈춘다 */
-export async function bodyWithin(req: Request, max = MAX_FILE_BYTES): Promise<Uint8Array> {
-  if (Number(req.headers.get("content-length") ?? 0) > max) throw new FormError(TOO_BIG);
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  if (req.body)
-    for await (const c of req.body as unknown as AsyncIterable<Uint8Array>) {
-      size += c.length;
-      if (size > max) throw new FormError(TOO_BIG);
-      parts.push(c);
-    }
-  return Buffer.concat(parts);
+/** 한 서버가 함께 들고 있을 올리기 본문의 합계. 웹 서버 메모리(deploy/common.sh 512MB)에서 화면이 쓸 몫을 남긴 만큼이다 */
+const HOLD_BYTES = 120 * 1024 * 1024;
+let holding = 0;
+const HOLD_FULL = "지금 증빙을 올리는 사람이 많아 받지 못했습니다. 잠시 뒤 다시 눌러 주세요.";
+
+/**
+ * 본문을 한도까지만 읽어 fn 에 넘긴다. 크기를 속여 보내도(머리글 없음·거짓) 한도를 넘는 순간 멈춘다.
+ * 읽기 전에 그 크기만큼 자리를 잡고 fn 이 끝나면(보관함에 다 둔 뒤) 놓는다: 큰 파일이 한꺼번에 몰려 서버가 메모리 부족으로 꺼지면 남이 저장하던 것까지 끊긴다.
+ */
+export async function withBody<T>(req: Request, fn: (data: Uint8Array) => Promise<T>, max = MAX_FILE_BYTES): Promise<T> {
+  const said = Number(req.headers.get("content-length") || NaN);
+  if (said > max) throw new FormError(TOO_BIG);
+  // 크기를 말하지 않았으면 한도만큼. 말했으면 그만큼만 받는다
+  const room = said >= 0 ? said : max;
+  if (holding + room > HOLD_BYTES) throw new BusyError(HOLD_FULL);
+  holding += room;
+  try {
+    // 조각을 모았다가 다시 붙이면 두 배를 쓴다: 처음부터 한 자리에 받는다
+    const buf = new Uint8Array(room);
+    let size = 0;
+    if (req.body)
+      for await (const c of req.body as unknown as AsyncIterable<Uint8Array>) {
+        if (size + c.length > room) throw new FormError(TOO_BIG);
+        buf.set(c, size);
+        size += c.length;
+      }
+    return await fn(buf.subarray(0, size));
+  } finally {
+    holding -= room;
+  }
 }
 
 export const disposition = (how: "inline" | "attachment", name: string) =>

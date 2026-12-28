@@ -137,7 +137,8 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
       const r = await cancelFile(j.token);
       const at = r.attached && alive.current ? await read() : r;
       if (!alive.current) return;
-      if (!at.ok && (at.again || r.attached)) return mark({ checking: false, error: `취소되었는지 확인하지 못해 지우지 않았습니다. ${at.msg ?? ""}`.trim() });
+      // 거절이든 끊김이든 「취소됐다」는 답을 받은 때만 지운다
+      if (!at.ok) return mark({ checking: false, error: `취소되었는지 확인하지 못해 지우지 않았습니다. ${at.msg ?? ""}`.trim() });
       if (r.attached) setErr(tooLate(j.name));
       else setSay(`${j.name}${josa(j.name, "을를")} 취소했습니다.`);
     }

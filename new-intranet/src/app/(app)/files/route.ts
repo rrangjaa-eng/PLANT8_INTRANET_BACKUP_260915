@@ -1,7 +1,7 @@
 /** 페이먼트 증빙: 목록(GET. ?pay= 이면 지급 내용도), 올리기(POST, 본문이 파일 하나, 이름·올리기 번호는 머리글. ?late=1 은 승인 뒤라 뺄 수 없음을 안다는 뜻), 올리기 취소(DELETE, 올리기 번호로). 규칙은 lib/repo/paymentFiles */
 import { requireUser } from "@/lib/session";
 import { FormError } from "@/lib/form";
-import { bodyWithin, change, nameOf, read, targetOf } from "@/lib/fileHttp";
+import { change, nameOf, read, targetOf, withBody } from "@/lib/fileHttp";
 import { FILE_TOKEN, type FilesReply, guessKind, isFileKind } from "@/lib/fileKinds";
 import { addFile, cancelUpload, checkTarget, ClosedAsk, filesAt, LateAsk } from "@/lib/repo/paymentFiles";
 
@@ -29,7 +29,7 @@ export async function POST(req: Request) {
     const kind = q.get("kind") || guessKind(name);
     if (!isFileKind(kind)) throw new FormError("증빙 종류를 다시 골라 주세요.");
     try {
-      return { ok: true, msg: "", files: await addFile(me, t, { name, kind, data: await bodyWithin(req), token, lateOk: q.get("late") === "1" }) };
+      return { ok: true, msg: "", files: await withBody(req, (data) => addFile(me, t, { name, kind, data, token, lateOk: q.get("late") === "1" })) };
     } catch (e) {
       if (e instanceof ClosedAsk) return { ok: false, msg: e.message, closed: true };
       if (e instanceof LateAsk) return { ok: false, msg: e.message, late: true };
