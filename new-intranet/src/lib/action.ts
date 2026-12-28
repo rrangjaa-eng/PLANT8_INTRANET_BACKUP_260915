@@ -8,7 +8,7 @@ import { DB_LIMITS, exec, nowKst, one, type Db } from "./db";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, madeParams, unusedToken, withOnceSlot, writtenToken } from "./once";
-import { FormError, StaleForm, stripMsg, withMsg } from "./form";
+import { FormError, GoneForm, StaleForm, stripMsg, withMsg } from "./form";
 import { logError } from "./log";
 import { isOnceToken, newOnceToken } from "./onceToken";
 import { anyFieldLabel } from "./auditLabels";
@@ -108,7 +108,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       // 저장이 실패하면 한 번용 표도 그 트랜잭션과 함께 되돌아갔다(once.ts). 같은 화면에서 고쳐 다시 누를 수 있다
       const back = await comingFrom(fallback);
       if (e instanceof DuplicateSubmit) redirect(await againTo(e.token, back));
-      if (e instanceof FormError) redirect(withMsg(back, e.message, "error"));
+      if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e.message, "error"));
       logError("action", "저장 실패", e, { path: back });
       redirect(withMsg(back, dbMessage(e), "error"));
     }

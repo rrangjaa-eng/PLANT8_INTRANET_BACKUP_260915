@@ -65,8 +65,18 @@ function LineNote({ note, onClose }: { note: NonNullable<Said>; onClose: () => v
   useLayoutEffect(() => { close.current = onClose; });
   useEffect(() => {
     if (!note.ok) return;
-    const t = setTimeout(() => close.current(), note.msg.length > 20 ? 12000 : 2500);
-    return () => clearTimeout(t);
+    // 휴대폰 「전체」 메뉴 같은 대화창이 열려 있으면 안내가 그 뒤에 가려 있다: 닫힌 뒤부터 다시 잰다(5차 화면 확인)
+    let t = 0;
+    const start = () => {
+      window.clearTimeout(t);
+      t = window.setTimeout(() => { if (!document.querySelector("dialog[open]")) close.current(); }, note.msg.length > 20 ? 12000 : 2500);
+    };
+    start();
+    document.addEventListener("close", start, true); // 대화창의 close 는 위로 올라오지 않아 내려가는 길에서 듣는다
+    return () => {
+      window.clearTimeout(t);
+      document.removeEventListener("close", start, true);
+    };
   }, [note]);
   return <Toast tone={note.ok ? "msg" : "error"} onClose={note.ok ? undefined : onClose}>{note.row ? `${note.row} 항목: ` : ""}{note.msg}</Toast>;
 }

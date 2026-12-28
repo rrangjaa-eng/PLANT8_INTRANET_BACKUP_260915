@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { unstable_isUnrecognizedActionError, usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
 import { SENT } from "./ActionForm";
@@ -7,6 +7,7 @@ import { DROPPED, markDirty, unmarkDirty } from "./dirtyForms";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { goneText } from "./GoneOption";
+import { Toast } from "./Toast";
 import { because, leave, LeftOver, ownLeft, type Left, type Why } from "./leftOver";
 import { clashNoteName, clashText, mergeMine, savedNow, takeName } from "@/lib/mergeMine";
 import { showDate } from "@/lib/dates";
@@ -66,6 +67,8 @@ type Pack = {
 
 const KEY = "p8keep";
 const KEY_LOGIN = "p8keep-login";
+/** 새 버전 때문에 화면을 새로 열었다(reloadIfOld): 저장되지 않았다고 알린다 */
+const KEY_OLD = "p8reopened";
 const MAX_AGE = 2 * 60 * 60 * 1000;
 
 const load = (k: string): Pack | null => {
@@ -631,6 +634,11 @@ export const movedAway = (e: unknown) => String((e as { digest?: unknown } | nul
 export function reloadIfOld(e: unknown): boolean {
   if (!unstable_isUnrecognizedActionError(e)) return false;
   markRetry();
+  try {
+    sessionStorage.setItem(KEY_OLD, "1");
+  } catch {
+    /* 저장 공간을 못 쓰는 브라우저에서는 안내 없이 새로 연다 */
+  }
   unmarkDirty();
   location.reload();
   return true;
@@ -641,6 +649,17 @@ export function FormKeeper() {
   const search = useSearchParams();
   const query = search.toString();
   const was = useRef<{ path: string; query: string } | null>(null);
+  const [reopened, setReopened] = useState(false);
+  // 새 버전 때문에 화면을 새로 열었으면(reloadIfOld) 방금 누른 것은 저장되지 않았다고 알린다. 말없이 새로 열려 저장된 줄 알았다(5차 화면 확인)
+  useEffect(() => {
+    try {
+      if (!sessionStorage.getItem(KEY_OLD)) return;
+      sessionStorage.removeItem(KEY_OLD);
+      setReopened(true);
+    } catch {
+      /* 저장 공간을 못 쓰는 브라우저 */
+    }
+  }, []);
 
   useEffect(() => {
     const onSubmit = (e: Event) => {
@@ -792,5 +811,10 @@ export function FormKeeper() {
     settleSoon();
   }, [pathname, query]);
 
-  return <LeftOver hide={pathname === "/login"} />;
+  return (
+    <>
+      <LeftOver hide={pathname === "/login"} />
+      {reopened && <Toast tone="error" onClose={() => setReopened(false)}>시스템이 새 버전으로 바뀌어 저장하지 못했습니다. 적던 내용을 확인하고 한 번 더 저장해 주세요.</Toast>}
+    </>
+  );
 }

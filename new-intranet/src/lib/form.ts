@@ -28,6 +28,18 @@ export class FormError extends Error {}
  * 화면을 옮기지 않는 저장(action.reply)은 답에 stale 을 달아 화면이 새 내용을 받아 오게 한다. run 은 어차피 화면을 다시 그린다.
  */
 export class StaleForm extends FormError {}
+/**
+ * 고치던 자료 자체가 지워졌다. page(그 자료의 화면)에서 온 저장이면 run 이 처음부터 to(목록)로 보낸다.
+ * 지워진 화면으로 되돌리면 그 화면이 다시 목록으로 옮겨, 두 번 옮기는 사이 적던 내용을 알리지 못했다(5차 검토 81).
+ */
+export class GoneForm extends StaleForm {
+  constructor(msg: string, readonly page: string, readonly to: string) {
+    super(msg);
+  }
+  backFrom(back: string) {
+    return back.split(/[?#]/)[0] === this.page ? this.to : back;
+  }
+}
 
 /** 글자 칸: DB 칸 길이를 넘으면 잘라 버리지 않고 알려 준다. */
 export function text(fd: FormData, k: string, max: number, label: string): string {
