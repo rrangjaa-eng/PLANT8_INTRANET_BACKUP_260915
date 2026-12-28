@@ -59,9 +59,10 @@ describe("로그인 실패 잠금 (로컬 DB)", () => {
 
   it("여러 기기에서 동시에 틀려도 횟수가 빠지지 않고 꼭 잠긴다", async (ctx) => {
     if (!up) return ctx.skip();
-    await Promise.all(Array.from({ length: 8 }, () => verifyLogin(ID, "wrong")));
+    // 꼭 잠기는 횟수만큼 한꺼번에: 더 많이 보내면 먼저 끝난 다섯 번이 잠근 뒤 들어온 것은 규칙대로 세지 않아 횟수가 그때그때 다르다
+    await Promise.all(Array.from({ length: LOGIN_LOCK_AT }, () => verifyLogin(ID, "wrong")));
     const s = await state();
-    expect(s?.fail_count).toBe(8);
+    expect(s?.fail_count).toBe(LOGIN_LOCK_AT);
     expect(s?.locked_at).not.toBeNull();
   });
 
