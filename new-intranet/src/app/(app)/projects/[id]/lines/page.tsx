@@ -6,7 +6,7 @@ import { idOf, qs, rowName, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
 import { adjustOnlyAdd, adjustPicked, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, PAY_COMPANY_MAX, projectLocked, rateText } from "@/lib/rules";
-import { LINE_SORT, LINE_VER, lineTitles, listLines, usedCategories } from "@/lib/repo/lines";
+import { LINE_DELETE_VER, LINE_SORT, LINE_VER, lineTitles, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
@@ -20,7 +20,7 @@ import { LineBody, LineCates, LineCells, LineRow, WhenShown } from "@/components
 import { fixCompany, removeLine, saveLinesBulk } from "../../lineActions";
 import { DelButton } from "@/components/DelButton";
 import { isMgmt } from "@/lib/roles";
-import { cardNumsForProject } from "@/lib/repo/cards";
+import { cardDeleteSeen, cardsForProject } from "@/lib/repo/cards";
 import { removeCardUse } from "../../../cards/actions";
 import { Why } from "@/components/Why";
 import { HashRow } from "@/components/HashRow";
@@ -80,8 +80,8 @@ export default async function LinesPage(props: {
   const unknown = await unknownPartners(todoNames.filter((n) => n.length <= PAY_COMPANY_MAX));
   const canOpenPay = await visiblePaymentNums(me, payments);
   // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
-  const cardNums = await cardNumsForProject(p.pro_num);
   const cardDel = isMgmt(me) && !projectLocked(p);
+  const cardVer = cardDel ? await cardDeleteSeen(await cardsForProject(p.pro_num), undefined, all.filter((l) => l.card_num)) : new Map<number, string>();
   const locked = projectLocked(p);
   // 잠긴 프로젝트에도 관리팀은 조정 줄을 더할 수 있다. 「줄 추가」로 나오는 새 줄은 「조정」이 켜진 채 고정된다
   const adjustOnly = adjustOnlyAdd(me, p);
@@ -103,7 +103,7 @@ export default async function LinesPage(props: {
   return (
     <>
       <PartnerNames />
-      <HashRow />
+      <HashRow rows={all.map((l) => l.num).join()} />
       {/* 제목이 맨 위, 그 아래 거르개(균형-12: 예전엔 「:::: 대분류 ::::」 거르개가 제목 위에 있었다) */}
       <h1 className="lines-title">실행가·페이먼트 등록</h1>
       <form className="panel filters lines-filter" method="get">
@@ -304,7 +304,7 @@ export default async function LinesPage(props: {
 
 
       {all.filter((l) => lineEditable(l, p, null) && !payOf.has(l.num)).map((l) => (
-        <ActionForm key={l.num} id={`del-${l.num}`} action={removeLine} ver={verOf(l, LINE_VER)} hidden data-nokeep data-drops={`line:${l.num}`}>
+        <ActionForm key={l.num} id={`del-${l.num}`} action={removeLine} ver={verOf(l, LINE_DELETE_VER)} hidden data-nokeep data-drops={`line:${l.num}`}>
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="num" value={l.num} />
           <input type="hidden" name="back" value={back} />
@@ -319,9 +319,9 @@ export default async function LinesPage(props: {
         </ActionForm>
       ))}
       {cardDel && lines.filter(isCardLine).map((l) => {
-        const linked = !!l.card_num && cardNums.has(Number(l.card_num));
+        const linked = !!l.card_num && cardVer.has(Number(l.card_num));
         return (
-          <ActionForm key={`c${l.num}`} id={`delc-${l.num}`} action={linked ? removeCardUse : removeLine} ver={linked ? undefined : verOf(l, LINE_VER)} hidden data-nokeep>
+          <ActionForm key={`c${l.num}`} id={`delc-${l.num}`} action={linked ? removeCardUse : removeLine} ver={linked ? cardVer.get(Number(l.card_num)) ?? "" : verOf(l, LINE_DELETE_VER)} hidden data-nokeep>
             {linked ? <input type="hidden" name="num" value={l.card_num ?? ""} /> : <><input type="hidden" name="pro_num" value={p.pro_num} /><input type="hidden" name="num" value={l.num} /></>}
             <input type="hidden" name="back" value={back} />
           </ActionForm>

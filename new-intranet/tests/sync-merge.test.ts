@@ -263,7 +263,7 @@ describe("바뀐 것만 반영", () => {
       { kind: "삭제안함", pk: "34" },
     ]);
   });
-  it("묶음은 바꾸기 전 값으로 판단한다: 여러 칸을 함께 받고, 새 인트라넷이 이미 같은 값으로 고친 칸이 있어도 받는다 (점검)", async (ctx) => {
+  it("묶음은 바꾸기 전 값으로 판단한다: 여러 칸을 함께 받고, 새 인트라넷이 묶음의 한 칸이라도 고쳤으면(그 칸이 예전 인트라넷과 같아도) 통째로 둔다 (점검)", async (ctx) => {
     if (!up) return ctx.skip();
     const D = (d: string) => `\`${d}\`.QUOTATION_LINE`;
     for (const d of Object.values(names)) {
@@ -281,10 +281,10 @@ describe("바뀐 것만 반영", () => {
     const r = await mergeAws(c!, names, { originKnown: true });
     expect(await all(`SELECT num, quo_price, quo_soo, quo_expect, quo_benefit FROM ${D(names.live)} ORDER BY num`)).toEqual([
       { num: 1, quo_price: 100, quo_soo: 2, quo_expect: 200, quo_benefit: 150 },
-      { num: 2, quo_price: 100, quo_soo: 2, quo_expect: 200, quo_benefit: 150 },
+      { num: 2, quo_price: 100, quo_soo: 2, quo_expect: 100, quo_benefit: 50 },
       { num: 3, quo_price: 300, quo_soo: 1, quo_expect: 100, quo_benefit: 50 },
     ]);
-    expect({ u: r.updated, c: r.conflicts }).toEqual({ u: 2, c: 1 });
+    expect({ u: r.updated, c: r.conflicts }).toEqual({ u: 1, c: 2 });
     expect(await all(`SELECT COUNT(*) n FROM \`${names.live}\`.app_sync_take`)).toEqual([{ n: 0 }]);
   });
   it("빈 날짜(0000-00-00)는 세 DB 모두 NULL로 맞춘 뒤 견준다 (점검)", async (ctx) => {
@@ -458,13 +458,14 @@ describe("새 인트라넷에서 지운 프로젝트와 번호 겹침 (사용자
     expect(project_name.replace(/^\[\d+\] /, "") + cut).toBe(long);
   });
 
-  it("전환 전 안내도 여섯 자리 번호를 「번호가 없음」으로 적지 않고, 전에 그렇게 적은 안내는 치운다", async (ctx) => {
+  it("전환 전 안내도 여섯 자리 번호를 「번호가 없음」으로 적지 않고, 전에 적은 기록은 지우지 않는다(정말 번호가 없던 때의 기록일 수 있다)", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();
     for (const d of Object.values(names)) await run(`UPDATE ${T(d)} SET project_name = '[270002] 여섯 자리' WHERE pro_num = 32`);
     await run(`INSERT INTO ${T(names.live, "app_sync_log")} (run_at, kind, tbl, pk, detail) VALUES (NOW(), '번호중복', 'fone_project', '32', '번호가 없음. 전환 때 새 번호를 붙임: 여섯 자리')`);
     await mergeAws(c!, names, { originKnown: true });
-    expect(await all(`SELECT detail FROM ${T(names.live, "app_sync_log")} WHERE kind = '번호중복' AND pk = '32'`)).toEqual([
+    expect(await all(`SELECT detail FROM ${T(names.live, "app_sync_log")} WHERE kind = '번호중복' AND pk = '32' ORDER BY id`)).toEqual([
+      { detail: "번호가 없음. 전환 때 새 번호를 붙임: 여섯 자리" },
       { detail: "[270002] 번호가 다섯 자리가 아님. 전환 때 새 번호를 붙임: 여섯 자리" },
     ]);
   });

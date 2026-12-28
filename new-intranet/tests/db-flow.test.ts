@@ -353,6 +353,13 @@ describe("업무 흐름 (로컬 DB)", () => {
       expect(r.after?.invoice_money).toBe(JSON.stringify(["1"]));
     })).reopened).toBe(false);
     expect((await getProject(proNum))?.confirm_kuckjang).toBe("Y");
+    // 옛 「없음·KA-1」이 저장하면서 「있음·KA-1」로 적히는 것은 같은 PO 라 팀장 승인이 그대로다. 번호가 정말 바뀌면 풀린다
+    await exec("UPDATE fone_project SET po_gbn = 'N', po_number = 'KA-1' WHERE pro_num = ?", [proNum]);
+    expect((await updateProject(proNum, await pver(proNum), { ...input, po_gbn: "Y", po_number: "KA-1" }, null, staff)).reopened).toBe(false);
+    expect(await getProject(proNum)).toMatchObject({ po_gbn: "Y", po_number: "KA-1", confirm_kuckjang: "Y" });
+    expect((await updateProject(proNum, await pver(proNum), { ...input, po_gbn: "Y", po_number: "KA-2" }, null, staff)).reopened).toBe(true);
+    expect((await getProject(proNum))?.confirm_kuckjang).toBe("N");
+    await exec("UPDATE fone_project SET po_gbn = 'N', po_number = '', confirm_kuckjang = 'Y' WHERE pro_num = ?", [proNum]);
     expect((await updateProject(proNum, await pver(proNum), { ...input, project_place: "코엑스" }, null, staff, async (_c, r) => {
       // 저절로 풀린 팀장 승인도 변경 기록에 남는다 (3차 검토 10)
       expect([r.before.confirm_kuckjang, r.after?.confirm_kuckjang]).toEqual(["Y", "N"]);

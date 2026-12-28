@@ -172,12 +172,12 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
     try {
       await expect(deleteProject(id, { guard: (p) => (p.confirm_manager === "Y" ? "승인요청됨" : null), seen: "" })).rejects.toThrow("승인요청됨");
       expect(await one("SELECT pro_num FROM fone_project WHERE pro_num = ?", [id])).toBeTruthy();
-      const seen = (await projectDeleteSeen([(await getProject(id))!])).get(id)!;
+      const seen = (await projectDeleteSeen([(await getProject(id))!])).get(id)!.ver;
       // 화면을 연 뒤 누가 대조표에 적었으면(함께 지워지는 값) 지우지 않는다
       await exec("INSERT INTO app_ledger (pro_num, year, sales, cost, memo, by_id, by_name, updated_at) VALUES (?, 2026, 500, NULL, '', '__t', '시험', '2026-12-28 00:00:00')", [id]);
       await expect(deleteProject(id, { guard: () => null, seen })).rejects.toThrow("다른 사람이");
       expect(await one("SELECT pro_num FROM app_ledger WHERE pro_num = ?", [id])).toBeTruthy();
-      const now = (await projectDeleteSeen([(await getProject(id))!])).get(id)!;
+      const now = (await projectDeleteSeen([(await getProject(id))!])).get(id)!.ver;
       let kept: DeletedProject | undefined;
       await deleteProject(id, { guard: () => null, seen: now }, async (_c, b) => void (kept = b));
       // 변경 기록으로 되살릴 수 있게 딸린 값까지 받는다

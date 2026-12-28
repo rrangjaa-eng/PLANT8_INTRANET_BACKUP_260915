@@ -9,13 +9,12 @@ import { kstYear, projectDateLines } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
-import { won } from "@/lib/money";
 import { invoiceTotalOf } from "@/lib/invoices";
 import { deptLabel, isAdminTeam, isCommon, isMgmt, sameId, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { noLeaderText, projectDeleteBlock, projectRequested, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_STEP_LABEL, stuckNoLeader, type ProjectAction, type ProjectStep } from "@/lib/rules";
+import { noLeaderText, projectDeleteBlock, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_STEP_LABEL, stuckNoLeader, type ProjectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
-import { childrenOf, listProjects, PROJECT_SORT, projectDeleteSeen, projectSeen, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
+import { childrenOf, listProjects, PROJECT_SORT, projectDeleteMessage, projectDeleteSeen, projectSeen, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type ProjectFilter, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { RenumberNote } from "@/components/RenumberNote";
@@ -29,7 +28,6 @@ import { DelButton } from "@/components/DelButton";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
-import { josa } from "@/lib/josa";
 import { CopyProject } from "@/components/CopyProject";
 import { ActionForm } from "@/components/ActionForm";
 import { yes } from "@/lib/flags";
@@ -53,17 +51,6 @@ const waitLines = (chip: string) => (chip.endsWith("부터") ? <>{chip.slice(0, 
 
 function Flag({ v }: { v: string | null }) {
   return yes(v) ? <span className="chip yes">승인</span> : <span className="chip no">미승인</span>;
-}
-
-/** 삭제 확인 창: 프로젝트와 함께 지워지는 것을 알려 준다 */
-function deleteMessage(p: ProjectRow) {
-  const gone = [
-    Number(p.line_n) > 0 && !projectRequested(p) ? `견적 항목 ${p.line_n}건` : "",
-    invoiceTotalOf(p) ? `계산서 발행 내역 (합계 ${won(invoiceTotalOf(p))})` : "",
-    Number(p.ledger_n) > 0 ? `회계 원장 대조표에 적은 값 ${p.ledger_n}건` : "",
-    p.carry_year ? `이월 표시 (${p.carry_year}년)` : "",
-  ].filter(Boolean);
-  return `「${p.project_name ?? ""}」${josa(String(p.project_name ?? ""), "을를")} 삭제하시겠습니까?` + (gone.length ? `\n\n함께 지워집니다:\n· ${gone.join("\n· ")}\n\n지운 뒤에는 되돌릴 수 없습니다.` : "");
 }
 
 function TotalRow({ label, t, tail }: { label: string; t: Totals; tail: number }) {
@@ -115,8 +102,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   // 승인 단추가 보낼 「본 내용」 지문 (프로젝트 + 견적 줄). 승인할 때 지금 내용과 같아야 받는다
   const seen = await projectSeen(list);
   const canDel = list.filter((p) => !projectDeleteBlock(me, p, childrenOf(p)));
-  // 삭제 단추가 보낼 지문: 함께 지워지는 계산서·견적·이월·대조표까지
-  const delVer = await projectDeleteSeen(canDel);
+  // 삭제 확인창의 글과 단추가 보낼 지문: 함께 지워지는 것을 한 번 읽어 둘 다 만든다
+  const toDelete = await projectDeleteSeen(canDel);
   // 지울 수 있는 줄이 하나도 없으면 「삭제」 칸째 그리지 않는다(균형-06)
   const delCol = canDel.length > 0;
   // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 프로젝트에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다)
@@ -202,6 +189,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             <TotalRow label={mgmt ? "Total" : "Total (내 팀·공통 프로젝트)"} t={all} tail={delCol ? 6 : 5} />
             <TotalRow label={mgmt ? "최종완료건(관리팀 승인)" : "최종완료건(관리팀 승인, 내 팀·공통)"} t={admin} tail={delCol ? 6 : 5} />
             {list.map((p) => {
+              const del = toDelete.get(p.pro_num);
               /* 맨 앞 칸은 순번 대신 프로젝트 번호. 번호는 번호 칸과 행사명 앞 [번호] 두 곳에 보인다 (옛 3자리 번호도 인식) */
               const { code } = listCode(p.project_name);
                             const gone = Number(p.writer_gone) === 1;
@@ -258,11 +246,11 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     </div>
                   </td>
                   {delCol && <td className="m-del print-drop">
-                    {delVer.has(p.pro_num) && (
-                      <ActionForm action={removeProject} ver={delVer.get(p.pro_num) ?? ""}>
+                    {del && (
+                      <ActionForm action={removeProject} ver={del.ver}>
                         <input type="hidden" name="pro_num" value={p.pro_num} />
                         <input type="hidden" name="back" value={back} />
-                        <DelButton message={deleteMessage(p)} what={p.project_name ?? "프로젝트"} />
+                        <DelButton message={projectDeleteMessage(del)} what={p.project_name ?? "프로젝트"} />
                       </ActionForm>
                     )}
                   </td>}

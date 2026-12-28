@@ -12,13 +12,16 @@ import { cardEventOf } from "../cardKinds";
 import { FormError, StaleError } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
 import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
-import { invoiceRecord, invoiceTotalSql, type InvoiceItem } from "../invoices";
+import { invoiceRecord, invoiceTotalOf, invoiceTotalSql, readInvoices, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
 import { sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
 import { poOf, samePo } from "../po";
+import { josa } from "../josa";
+import { won } from "../money";
 import { lockFresh } from "../fresh";
-import { copyLines, LINE_BODY, LINE_VER, listLines, type Line } from "./lines";
+import { copyLines, LINE_BODY, LINE_DELETE_VER, linesOf, type Line } from "./lines";
+import { lockProjectLines } from "./lineOrder";
 import type { Carry } from "./carry";
 import { holdClient } from "./masters";
 
@@ -530,20 +533,48 @@ async function sidesOf(nums: number[], db: Db): Promise<Map<number, ProjectSide>
   for (const g of await rows<ProjectSide["ledger"][number] & { pro_num: number }>("SELECT pro_num, year, sales, cost, memo FROM app_ledger WHERE pro_num IN (?) ORDER BY pro_num, year", [nums], db)) out.get(Number(g.pro_num))!.ledger.push(g);
   return out;
 }
+/** 삭제 지문에 쓰는 프로젝트 칸: 저장 칸 전부 + 승인 네 칸(승인 지문 PROJECT_BODY 에는 승인 칸이 없다) */
+const PROJECT_DELETE_VER = [...PROJECT_SAVE_COLS, "confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"];
+
+/** 지우기 전 모습: 확인창에 알리고, 변경 기록만으로 되살릴 수 있게 딸린 값까지 */
+export type DeletedProject = { project: Project; side: ProjectSide; /** 보이던 차례대로 */ lines: Line[] };
+
 /**
- * 삭제 단추가 보내는 지문: 지우면 함께 없어지는 것 전부(프로젝트 칸·계산서·견적 항목·이월·대조표).
- * 예전엔 「지울 수 있는가」만 다시 보아, 화면을 연 뒤 다른 사람이 더한 계산서나 고친 견적이 확인 없이 함께 지워졌다.
+ * 지우면 함께 없어지는 것 전부와 그 지문(ver). 확인창(projectDeleteMessage)·삭제 단추의 지문·지울 때의 확인·변경 기록이 모두 이 읽기 하나를 쓴다.
+ * 예전엔 확인창은 목록을 읽은 값으로, 지문은 나중에 따로 읽은 값으로 만들어, 그 사이 늘어난 항목이 안내 없이 지워졌다.
+ * 지문은 승인용(projectSeen)을 빌려 쓰지 않는다: 승인 상태·항목 순서·카드 연결은 승인에는 상관없지만 지우면 함께 없어진다.
  */
-export async function projectDeleteSeen(projects: Parameters<typeof projectSeen>[0], db: Db = pool()): Promise<Map<number, string>> {
-  const [seen, sides] = [await projectSeen(projects, db), await sidesOf(projects.map((p) => Number(p.pro_num)), db)];
-  return new Map([...seen].map(([num, v]) => {
-    const s = sides.get(num)!;
-    return [num, v && verJoin([v, verOf(s.carry, ["to_year", "kept_year"]), ...s.ledger.map((g) => verOf(g, ["year", "sales", "cost", "memo"]))])];
+export async function projectDeleteSeen(projects: (Project & { expect_total?: unknown; execute_total?: unknown })[], db: Db = pool()): Promise<Map<number, DeletedProject & { ver: string }>> {
+  const nums = projects.map((p) => Number(p.pro_num));
+  if (!nums.length) return new Map();
+  const sides = await sidesOf(nums, db);
+  const lines = await linesOf(nums, db);
+  return new Map(projects.map((project) => {
+    const num = Number(project.pro_num);
+    const side = sides.get(num)!, own = lines.filter((l) => Number(l.pro_num) === num);
+    // 목록에 보인 견적·실행 합계와 다르면 그사이 항목이 바뀐 것이다: 빈 지문을 내주어 새로 본 뒤 지우게 한다(projectSeen 과 같다)
+    const same = (shown: unknown, k: "quo_expect" | "quo_execute") => shown === undefined || Number(shown) === own.reduce((n, l) => n + Number(l[k] ?? 0), 0);
+    const ver = same(project.expect_total, "quo_expect") && same(project.execute_total, "quo_execute")
+      ? verJoin([verOf(project, PROJECT_DELETE_VER), verOf(side.carry, ["to_year", "kept_year"]), ...side.ledger.map((g) => verOf(g, ["year", "sales", "cost", "memo"])), ...own.map((l) => verOf(l, LINE_DELETE_VER))])
+      : "";
+    return [num, { ver, project, side, lines: own }];
   }));
 }
 
-/** 지우기 전 모습: 변경 기록만으로 되살릴 수 있게 딸린 값까지 */
-export type DeletedProject = { project: Project; side: ProjectSide; /** 보이던 차례대로 */ lines: Line[] };
+/** 삭제 확인창의 글: 프로젝트와 함께 지워지는 것을 빠짐없이 알린다 */
+export function projectDeleteMessage({ project, side, lines }: DeletedProject): string {
+  const inv = readInvoices(project);
+  const name = project.project_name ?? "";
+  const gone = [
+    lines.length ? `견적 항목 ${lines.length}건` : "",
+    // 합계가 0이거나 발행일만 적힌 계산서도 지워진다: 합계가 아니라 적힌 것이 있는지로 본다
+    inv.items.length ? `계산서 발행 내역 ${inv.items.length}건 (합계 ${won(invoiceTotalOf(project))})` : inv.broken ? "계산서 발행 내역 (읽을 수 없는 값)" : "",
+    side.ledger.length ? `회계 원장 대조표에 적은 값 ${side.ledger.length}건` : "",
+    side.carry?.to_year ? `이월 표시 (${side.carry.to_year}년)` : "",
+    side.carry?.kept_year ? `「이월 안 함」 표시 (${side.carry.kept_year}년)` : "",
+  ].filter(Boolean);
+  return `「${name}」${josa(name, "을를")} 삭제하시겠습니까?` + (gone.length ? `\n\n함께 지워집니다:\n· ${gone.join("\n· ")}\n\n지운 뒤에는 되돌릴 수 없습니다.` : "");
+}
 
 /**
  * 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다.
@@ -558,18 +589,18 @@ export const deleteProject = async (
 ) => {
   return tx(async (c) => {
     await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
-    // 항목도 번호 순으로 잠근다(잠그는 차례: 프로젝트 → 항목). 지울 항목과 기록에 남길 항목이 같아야 한다
-    await rows("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? ORDER BY num FOR UPDATE", [proNum], c);
+    const nums = await lockProjectLines(proNum, c);
     const cur = await getProject(proNum, c);
+    const now = cur && (await projectDeleteSeen([cur], c)).get(proNum)!;
     if (check) {
       // 화면에서 확인한 뒤 지우기 전 사이에 승인요청·페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 세고 같은 규칙으로 본다)
-      if (!cur) throw new FormError("이미 삭제된 프로젝트입니다.");
-      const why = check.guard(cur, await childCounts(proNum, c));
+      if (!now) throw new FormError("이미 삭제된 프로젝트입니다.");
+      const why = check.guard(now.project, await childCounts(proNum, c));
       if (why) throw new FormError(`그사이 바뀌어 삭제하지 않았습니다. ${why}`);
-      if (!sameVer(check.seen, (await projectDeleteSeen([cur], c)).get(proNum) ?? "")) throw new FormError(STALE_DELETE);
+      if (!sameVer(check.seen, now.ver)) throw new FormError(STALE_DELETE);
     }
-    const before = gone && cur ? { project: cur, side: (await sidesOf([proNum], c)).get(proNum)!, lines: await listLines(proNum, {}, undefined, c) } : undefined;
-    await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum], c);
+    // 잠그고 확인한 항목만 번호로 지운다: 프로젝트 번호로 지우면, 확인한 뒤 가져오기가 넣은 항목까지 기록 없이 지워진다
+    if (nums.length) await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ? AND num IN (?)", [proNum, nums], c);
     await exec("DELETE FROM app_line_order WHERE pro_num = ?", [proNum], c);
     // 자동 번호 꼴(YY+3자리, 999를 넘긴 해의 그 뒤 번호)만 발번 기록에 남긴다. 손으로 적은 6자리 번호를 남기면
     // 다음 자동 번호가 그 번호 뒤로 뛴다
@@ -581,8 +612,10 @@ export const deleteProject = async (
     // 예전 인트라넷·구버전 자료의 프로젝트는 지웠다고 여기서 적는다(적는 곳은 여기 한 곳). 전환 때 통째로 다시 들어와도 다시 지운다
     if (cur && (await originOf("fone_project", proNum, c)) !== "native")
       await exec("INSERT IGNORE INTO app_project_gone (pro_num, project_name, noted_at) VALUES (?, LEFT(?, 500), ?)", [proNum, cur.project_name ?? "", nowKst()], c);
+    // 확인한 뒤 들어온 것이 남아 있으면 모두 되돌린다. 가져오기는 프로젝트를 잠그지 않고 넣으므로, 그대로 지우면 주인 없는 항목·페이먼트가 남는다
+    if (check && Object.values(await childCounts(proNum, c)).some((n) => n > 0)) throw new FormError(STALE_DELETE);
     const r = await exec("DELETE FROM fone_project WHERE pro_num = ?", [proNum], c);
-    if (before) await gone!(c, before);
+    if (gone && now) await gone(c, now);
     return r;
   }, undefined, { readCommitted: true });
 };

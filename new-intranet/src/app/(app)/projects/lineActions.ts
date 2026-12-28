@@ -97,7 +97,9 @@ export async function addQuoteLines(fd: FormData) {
     const msg = await tx(async (c) => {
       await lockOpenProject(p.pro_num, me, c);
       const out: number[] = [];
-      for (const { v } of list) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
+      // 위에서 본 뒤 그사이 분류가 중지·삭제됐으면 insertLine 이 멈춘다: 몇 번째 항목인지 붙여 알린다
+      for (const { v, where } of list)
+        out.push(await insertLine(p.pro_num, v, me.neo_id, c).catch((e) => { throw e instanceof FormError ? new FormError(`${where}${e.message}`) : e; }));
       // 변경 기록은 같은 트랜잭션에서(동시-16)
       for (const id of out) {
         const neo = await getLine(id, c);
@@ -441,13 +443,13 @@ export async function moveLine(input: { pro_num: number; num: number; by: number
       await lockOpenProject(p.pro_num, me, c);
       const moved = await moveBeside(p.pro_num, line.num, by, idOf(input?.beside), c);
       if (!moved) throw new StaleError("그사이 항목이 지워져 순서를 바꾸지 않았습니다. 화면에 새로 불러온 순서를 확인하고 다시 눌러 주세요.");
-      if (moved.from === moved.to) return { ok: true, msg: "" };
+      if (moved.from === moved.to) return { ok: true, msg: "", moved };
       // 기록에는 잠근 뒤의 항목 이름을 적는다: 잠금을 기다리는 사이 다른 사람이 고쳤을 수 있다
       const [now, beside] = [await getLine(line.num, c), await getLine(idOf(input?.beside), c)];
       const at = `「${lineTitle(beside)}」 바로 ${side}(${moved.to}번째)`;
       await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(now), note: `항목 순서를 ${moved.from}번째에서 ${at}로 옮김` }, c);
       // 그사이 다른 사람이 순서를 바꿔 한 칸보다 많이 옮겨졌으면 어디에 놓였는지 알린다
-      return { ok: true, msg: Math.abs(moved.to - moved.from) === 1 ? "" : `그사이 순서가 바뀌어 있어 ${at}에 놓았습니다.` };
+      return { ok: true, msg: Math.abs(moved.to - moved.from) === 1 ? "" : `그사이 순서가 바뀌어 있어 ${at}에 놓았습니다.`, moved };
     }, undefined, { readCommitted: true });
   });
 }
@@ -457,7 +459,7 @@ export async function moveLine(input: { pro_num: number; num: number; by: number
  * sorted: 표를 정렬해 보는 중이라 복사본이 바로 아래에 보이지 않을 수 있다(안내 글만 달라진다)
  */
 export async function copyLine(input: { pro_num: number; num: number; once: string; sorted?: boolean }): Promise<Reply> {
-  return reply([], async () => {
+  const r = await reply([], async () => {
     const me = await requireUser();
     const fd = new FormData();
     fd.set("_once", String(input?.once ?? ""));
@@ -479,10 +481,13 @@ export async function copyLine(input: { pro_num: number; num: number; once: stri
       const neo = await getLine(made.firstId, c);
       const re = await reopenLeaderReview(p.pro_num, me, "견적 항목 복사", c);
       await audit(me, { kind: "line", action: "복사", num: made.firstId, pro: p.pro_num, title: lineTitle(neo), after: neo, note: `항목 ${line.num}번을 복사해 ${at}번째에 놓음` }, c);
-      const msg = await keepResult((input?.sorted ? "복사했습니다. 기본 순서에서는 원본 바로 아래에 있습니다." : "바로 아래에 복사했습니다.") + (re ? REOPEN_NOTE : ""));
+      const msg = await keepResult((input?.sorted ? "복사했습니다. 기본 순서에서는 원본 바로 아래에 있습니다." : "바로 아래에 복사했습니다.") + (re ? REOPEN_NOTE : ""), undefined, made.firstId);
       return { ok: true, msg, num: made.firstId };
     }, undefined, { readCommitted: true });
   });
+  // 다시 온 전송: 복사한 항목이 그사이 지워졌으면 없는 줄로 가는 링크를 주지 않는다
+  if (!r.num || (await getLine(r.num))) return r;
+  return { ...r, num: undefined, msg: `${r.msg} 복사한 항목은 그 뒤 지워졌습니다.` };
 }
 
 /** 승인이 끝난 프로젝트의 줄에서 경영관리가 업체명만 고친다 (비어 있거나 업체 등록의 이름과 달라 지급요청을 올릴 수 없을 때) */

@@ -13,7 +13,9 @@ import { redirect } from "next/navigation";
 import { claimRow, firstTime, noteRow, newOnce, reply, run } from "@/lib/action";
 import { isOnceToken as isToken, newOnceToken as newToken } from "@/lib/onceToken";
 import { FormError } from "@/lib/form";
-import { keepResult } from "@/lib/once";
+import { DuplicateSubmit, keepResult } from "@/lib/once";
+import { leaving } from "@/components/keepDirect";
+import { sendDone, sendToken, sentValues } from "@/components/sendOnce";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 
@@ -66,7 +68,7 @@ afterAll(async () => {
 
 describe("저장을 마쳤다는 DB 의 답이 끊겼을 때", () => {
   /** really: 끊기기 전에 저장이 끝났는가. held: 표가 있는 저장인가 */
-  const cut = (t: string, really: boolean, held = true) =>
+  const cut = (t: string, really: boolean, held = true, before?: () => Promise<unknown>) =>
     reply([], async () => {
       if (held && !(await firstTime(form(t)))) return { ok: true, msg: "이미" };
       await tx(async (c) => {
@@ -75,6 +77,7 @@ describe("저장을 마쳤다는 DB 의 답이 끊겼을 때", () => {
         c.commit = async () => {
           c.commit = real;
           await (really ? real() : c.rollback());
+          await before?.();
           throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET", fatal: true });
         };
       });
@@ -89,15 +92,143 @@ describe("저장을 마쳤다는 DB 의 답이 끊겼을 때", () => {
   it("저장되지 않았으면 그렇게 알리고, 같은 표로 다시 저장할 수 있다", async (ctx) => {
     if (!up) return ctx.skip();
     const t = fresh();
-    expect((await cut(t, false)).ok).toBe(false);
+    const r = await cut(t, false);
+    expect(r.ok).toBe(false);
+    // 저장되지 않은 것을 확인했다: 「확인하지 못했다」고 알리지 않고, 표가 쓰인 것으로도 답하지 않는다
+    expect(r.msg).toMatch(/서버 연결이 잠깐 끊겼습니다/);
+    expect(r.settled).toBeUndefined();
     expect(await addRow(t)).toMatchObject({ ok: true, msg: "등록" });
+    expect(await hits(t)).toBe(1);
+  });
+  /** 저장됐는지 확인하는 연결이 한 번 실패하게 */
+  const blind = async () => void vi.spyOn(pool(), "getConnection").mockRejectedValueOnce(Object.assign(new Error("끊김"), { code: "ECONNREFUSED" }));
+  it.each([["저장됨", true], ["되돌려짐", false]])("확인하는 질의까지 실패하면 모른다고 알리고, 같은 표로 다시 보내면 한 번만 저장된다(%s)", async (_n, really) => {
+    if (!up) return expect(up).toBe(false);
+    const t = fresh();
+    const r = await cut(t, really, true, blind);
+    expect(r).toMatchObject({ ok: false, msg: expect.stringContaining("확인하지 못했습니다") });
+    expect(r.settled).toBeUndefined();
+    expect(await addRow(t)).toMatchObject({ ok: true, settled: true });
+    expect(await hits(t)).toBe(1);
+  });
+  it("되돌려진 사이 같은 표의 다른 전송이 저장했으면, 되돌려진 제 결과가 아니라 저장된 쪽의 결과로 답한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const t = fresh();
+    const other = () => reply([], async () => {
+      await firstTime(form(t));
+      const msg = await tx(async (c) => {
+        await exec(`INSERT INTO ${HIT} (token) VALUES (?)`, [t], c);
+        return keepResult("다른 전송이 저장", undefined, 42);
+      });
+      return { ok: true, msg, num: 42 };
+    });
+    const r = await cut(t, false, true, other);
+    expect(r).toMatchObject({ ok: true, settled: true, num: 42, msg: expect.stringContaining("첫 저장 결과: 다른 전송이 저장") });
+    // 저장된 쪽이 적은 결과를 되돌려진 쪽이 덮지 않는다
+    expect(await one("SELECT made_msg, made_ref FROM app_submit_token WHERE token = ?", [t])).toEqual({ made_msg: "다른 전송이 저장", made_ref: "42" });
     expect(await hits(t)).toBe(1);
   });
   it("확인할 표가 없는 저장은 저장 안 됐다고 단정하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const r = await cut(fresh(), true, false);
-    expect(r).toMatchObject({ ok: false, unsure: true });
-    expect(r.msg).toMatch(/확인/);
+    expect(r.ok).toBe(false);
+    expect(r.settled).toBeUndefined();
+    expect(r.msg).toMatch(/저장됐는지 확인하지 못했습니다/);
+  });
+});
+
+describe("답이 끊긴 뒤 다시 보내기: 첫 전송이 어떻게 됐든, 다시 보낸 것이 어떻게 끝나든 한 번만 저장된다", () => {
+  const KIND = "copy:t";
+  const boom = (code: string) => Object.assign(new Error(code), { code });
+  type How = { name?: string; stop?: "거절" | "표 보기 전 오류" | "로그인"; gate?: Promise<void>; undo?: boolean };
+  const send = (t: string, o: How = {}) => {
+    const fd = form(t);
+    fd.set("name", o.name ?? "가");
+    return reply([], async () => {
+      if (o.stop === "로그인") redirect("/login");
+      if (o.stop === "표 보기 전 오류") throw boom("POOL_WAIT_TIMEOUT");
+      if (!(await firstTime(fd))) return { ok: true, msg: "이미" };
+      if (o.stop === "거절") throw new FormError("사유를 적어 주세요");
+      const msg = await tx(async (c) => {
+        await exec(`INSERT INTO ${HIT} (token) VALUES (?)`, [t], c);
+        await o.gate;
+        if (o.undo) throw boom("ECONNRESET");
+        return keepResult("복사했습니다.", undefined, 7);
+      });
+      return { ok: true, msg, num: 7 };
+    });
+  };
+  /** 화면(useAsk·LineCopy)이 하는 일: 표를 받아 보내고, 답이 오면 알린다 */
+  const click = async (o: How = {}) => {
+    const t = sendToken(KIND, { name: o.name ?? "가" });
+    made.push(t);
+    let r: Awaited<ReturnType<typeof send>> | null = null;
+    try {
+      r = await send(t, o);
+    } catch (e) {
+      if (!leaving(e)) throw e;
+    }
+    if (r) sendDone(t, r);
+    return { t, r };
+  };
+  let was: string | undefined;
+  const blocked = async (on: boolean) => {
+    if (on) was = (await one<{ status: string }>("SELECT status FROM app_cutover WHERE id = 1"))?.status;
+    if (on) await exec("INSERT INTO app_cutover (id, status) VALUES (1, 'requested') ON DUPLICATE KEY UPDATE status = 'requested'");
+    else if (was) await exec("UPDATE app_cutover SET status = ? WHERE id = 1", [was]);
+    else await exec("DELETE FROM app_cutover WHERE id = 1");
+  };
+  const FIRST = ["저장됨", "되돌려짐", "처리 중"] as const;
+  const AGAIN = ["같은 내용", "고친 내용", "거절", "저장 막힘", "표 보기 전 오류", "로그인"] as const;
+  it.each(FIRST.flatMap((f) => AGAIN.map((a) => [f, a] as const)))("첫 전송 %s × 다시 보냄 %s", async (first, again) => {
+    if (!up) return expect(up).toBe(false);
+    const t = sendToken(KIND, { name: "가" }); // 첫 전송: 답이 오지 않으므로 화면은 아무것도 버리지 않는다
+    made.push(t);
+    let open = () => {};
+    const gate = first === "처리 중" ? new Promise<void>((r) => (open = r)) : undefined;
+    const sent = send(t, { gate, undo: first === "되돌려짐" });
+    if (gate) await new Promise((r) => setTimeout(r, 100));
+    else await sent;
+
+    if (again === "저장 막힘") await blocked(true);
+    const second = click(again === "고친 내용" ? { name: "나" } : again === "같은 내용" || again === "저장 막힘" ? {} : { stop: again });
+    if (gate && (again === "같은 내용" || again === "고친 내용")) {
+      await new Promise((r) => setTimeout(r, 100));
+      open();
+    }
+    const { t: t2, r } = await second.finally(() => (again === "저장 막힘" ? blocked(false) : undefined));
+    expect(t2).toBe(t);
+    const saved = first !== "되돌려짐";
+    if (again === "고친 내용" && saved) expect(r).toMatchObject({ ok: false, settled: true, msg: expect.stringContaining("두 번 등록되지 않게") });
+    else if (again === "같은 내용" || again === "고친 내용") expect(r).toMatchObject({ ok: true, settled: true, num: 7 });
+    else if (again === "거절" && first === "저장됨") expect(r).toMatchObject({ ok: true, settled: true, num: 7 }); // 이미 저장됐으면 검사보다 먼저 안다
+    else {
+      if (again === "로그인") expect(r).toBeNull();
+      else expect(r!.ok).toBe(false);
+      expect(r?.settled).toBeUndefined();
+      expect(sentValues(KIND)).toEqual({ name: "가" });
+      open();
+      await sent;
+      // 한 번 더 누른다: 같은 표라 둘이 되지 않는다
+      const last = await click();
+      expect(last.t).toBe(t);
+      expect(last.r).toMatchObject({ ok: true, settled: true, num: 7 });
+    }
+    await sent;
+    expect(await hits(t)).toBe(1);
+    expect(sentValues(KIND)).toBeNull();
+  });
+  it("이미 저장된 표인데 첫 저장의 결과를 읽다 실패하면, 확인됐다고 답하지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const t = fresh();
+    await send(t);
+    const r = await reply([], async () => {
+      vi.spyOn(pool(), "getConnection").mockRejectedValueOnce(Object.assign(boom("ECONNREFUSED")));
+      throw new DuplicateSubmit(t);
+    });
+    expect(r).toMatchObject({ ok: false, msg: expect.stringMatching(/서버 연결이 잠깐 끊겼습니다/) });
+    expect(r.settled).toBeUndefined();
+    expect(await send(t)).toMatchObject({ ok: true, settled: true, num: 7 });
   });
 });
 
@@ -106,7 +237,7 @@ describe("두 번 눌림 방지 표", () => {
     if (!up) return ctx.skip();
     await exec("INSERT INTO app_submit_token (token, created_at) VALUES (?, '2020-01-01 00:00:00')", [OLD]);
     const t = fresh();
-    expect(await addRow(t)).toEqual({ ok: true, msg: "등록" });
+    expect(await addRow(t)).toEqual({ ok: true, msg: "등록", settled: true });
     expect(await rows("SELECT token FROM app_submit_token WHERE token = ?", [OLD])).toHaveLength(0);
     expect(await rows("SELECT token FROM app_submit_token WHERE token = ?", [t])).toHaveLength(1);
     expect(await addRow(t)).toMatchObject({ ok: true, msg: expect.stringMatching(/이미 저장되었습니다.*첫 저장 결과: 등록/) });
@@ -118,7 +249,7 @@ describe("두 번 눌림 방지 표", () => {
     const t = fresh();
     expect(await addRow(t, true)).toEqual({ ok: false, msg: "그사이 승인이 났습니다" });
     expect(await rows("SELECT token FROM app_submit_token WHERE token = ?", [t])).toHaveLength(0);
-    expect(await addRow(t)).toEqual({ ok: true, msg: "등록" });
+    expect(await addRow(t)).toEqual({ ok: true, msg: "등록", settled: true });
     expect(await hits(t)).toBe(1);
   });
 

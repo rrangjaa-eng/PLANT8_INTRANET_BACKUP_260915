@@ -30,4 +30,22 @@ describe("가져온 프로젝트 번호 정리", () => {
   it("새 인트라넷 등록분 같은 다른 이름의 번호 뒤로 이어 붙인다", () => {
     expect(planImportedCodes([row(1, "[27001] 가"), row(2, "[27001] 나")], ["[27009] 새 인트라넷"]).map((p) => p.newCode)).toEqual(["27010"]);
   });
+  it("그해 999번까지 찬 뒤의 긴 번호는 정상 번호다: 그대로 두고, 겹침과 다음 번호에도 센다", () => {
+    const rows = [row(1, "[27999] 가"), row(2, "[271000] 나"), row(3, "[271000] 다"), row(4, "번호 없음"), row(5, "[270002] 잘못 적음")];
+    const plan = planImportedCodes(rows);
+    expect(plan.map((p) => [p.pro_num, p.oldCode, p.newCode, p.holder])).toEqual([[3, "271000", "271001", 2], [4, "", "271002", null], [5, "270002", "271003", null]]);
+    // 붙인 뒤 다시 돌려도 바뀌지 않는다
+    expect(planImportedCodes(rows.map((r) => ({ ...r, name: plan.find((p) => p.pro_num === r.pro_num)?.name ?? r.name })))).toEqual([]);
+  });
+  it("번호 없는 프로젝트가 천 건이 넘어도 두 번째에는 아무것도 바꾸지 않는다", () => {
+    const rows = Array.from({ length: 1005 }, (_, i) => row(i + 1, `행사 ${i + 1}`));
+    const plan = planImportedCodes(rows);
+    expect(plan.at(-1)!.newCode).toBe("271005");
+    expect(planImportedCodes(plan.map((p) => row(p.pro_num, p.name)))).toEqual([]);
+  });
+  it("그해 999번이 없으면 긴 번호는 잘못 적은 손번호다. 다른 해의 999번은 보지 않고, 함께 받은 이름(지운 프로젝트)의 999번은 본다", () => {
+    const rows = [row(1, "[271000] 가"), row(2, "[28999] 다른 해", 2028)];
+    expect(planImportedCodes(rows).map((p) => p.newCode)).toEqual(["27001"]);
+    expect(planImportedCodes(rows, ["[27999] 지운 것"])).toEqual([]);
+  });
 });

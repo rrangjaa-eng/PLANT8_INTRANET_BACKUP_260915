@@ -145,7 +145,7 @@ export async function removeCardUse(fd: FormData) {
     if (!c) redirect(withMsg(back, "이미 삭제된 내역입니다."));
     const p = c.event_num ? await getProject(c.event_num) : undefined;
     if (!canDeleteCardUse(me, c, p ?? null)) throw new FormError("등록자는 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 지울 수 있습니다.");
-    const done = await deleteCardUse(c.num, me, (db, now) =>
+    const done = await deleteCardUse(c.num, { me, seen: str(fd, "_ver", 40) }, (db, now) =>
       audit(me, { kind: "card", action: "삭제", num: now.num, pro: now.event_num, title: `${now.card_gbn ?? ""} · ${now.used_reason ?? ""}`, before: now }, db));
     if (!done) redirect(withMsg(back, "그사이 다른 사람이 이미 삭제한 내역입니다."));
     redirect(withMsg(back, c.event_num ? "삭제했습니다. 프로젝트 실행가에서도 뺐습니다." : "삭제했습니다."));

@@ -25,3 +25,17 @@ export function nextToast(prev: Toast, r: { ok: boolean; msg: string; href?: str
   }
   return { ok: r.ok, msg, notes, href: r.href, quiet: r.quiet };
 }
+
+/** 항목을 옮긴 결과. from·to: 옮기기 전·후 몇 번째인가(1부터). 같으면 이미 그쪽에 있어 옮기지 않았다 */
+export type Moved = { from: number; to: number };
+
+/**
+ * 순서를 옮긴 저장의 안내. 서버가 답한 실제 자리만 쓴다: 화면이 보던 자리에서 한 칸 더해 짐작하면, 다른 사람이 먼저 옮긴 때 틀린 자리를 알렸다.
+ * 한 칸 옮긴 것은 눈에 보이므로 화면 읽기에만 알리고, 옮기지 않은 것은 눈에도 보인다
+ */
+export function moveNote(label: string, by: -1 | 1, r: { ok: boolean; msg: string; moved?: Moved }): { ok: boolean; msg: string; quiet?: boolean } {
+  if (!r.ok || r.msg || !r.moved) return r;
+  const { from, to } = r.moved;
+  if (from === to) return { ok: true, msg: `${label} 항목은 이미 ${by < 0 ? "위" : "아래"}로 옮겨져 있어 그대로 두었습니다. 지금 ${to}번째입니다.` };
+  return { ok: true, msg: `${label} 항목을 ${to}번째로 옮겼습니다.`, quiet: true };
+}

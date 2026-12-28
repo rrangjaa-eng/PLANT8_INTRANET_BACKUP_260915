@@ -22,7 +22,7 @@ export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", 
 const COMMON: Record<string, string> = {
   num: "번호", pro_num: "프로젝트 번호", writeid: "등록자 아이디", writeID: "등록자 아이디", writer: "등록자",
   cate1_num: "대분류 번호", cate1_name: "대분류", cate1_align: "대분류 순서", cate2_num: "소분류 번호", cate2_name: "소분류", cate2_align: "소분류 순서",
-  card_num: "카드번호", card_name: "카드명", neo_team: "국", neo_subteam: "팀",
+  card_num: "카드번호", card_name: "카드명", neo_team: "국", neo_subteam: "팀", app_date: "등록 시각",
 };
 
 const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
@@ -53,7 +53,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
   partner: { company: "업체명", contact_name: "담당자", contact_phone: "전화", contact_hphone: "휴대전화", account_number: "계좌", bank: "은행", account_no: "계좌번호", holder: "예금주" },
   member: {
     neo_no: "직원 번호", neo_id: "아이디", neo_name: "이름", neo_mail: "메일", neo_group: "그룹", neo_position: "직위",
-    neo_auth: "로그인 허용(1)/차단(0)", neo_manager: "결재 역할",
+    neo_auth: "로그인 허용(1)/차단(0)", neo_manager: "결재 역할", enter_date: "마지막 로그인",
   },
   setting: {
     yearFrom: "연도 칸 첫 해", yearTo: "연도 칸 마지막 해",

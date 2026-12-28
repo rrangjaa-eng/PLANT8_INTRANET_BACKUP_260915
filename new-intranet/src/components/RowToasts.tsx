@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import type { Reply } from "@/lib/action";
 import { nextToast, NO_TOAST, type Toast } from "@/lib/lineNotes";
 import { keepBefore, leaving } from "./keepDirect";
+import { rowAt } from "./rowArrival";
 
 /**
  * 실행가 화면의 결과 안내는 모두 여기 하나에 뜬다(항목 이동·복사·수정·등록·한 번에 더할 수 있는 수).
@@ -92,7 +93,11 @@ export function RowToasts({ reopen, children }: { reopen: string; children?: Rea
   // 잘된 결과 한 줄은 잠시 뒤 스스로 사라진다. 오류와 꼭 볼 안내는 닫을 때까지 남는다
   useEffect(() => {
     if (!toast.ok || !toast.msg) return;
-    const t = setTimeout(() => hush(), toast.msg.length > 20 || toast.href ? 12000 : 2500);
+    const { href } = toast;
+    let t: ReturnType<typeof setTimeout>;
+    // 링크가 가리키는 줄이 아직 화면에 없으면(새 내용을 받는 중) 링크를 치우지 않고 더 기다린다
+    const wait = () => { t = setTimeout(() => (href && !rowAt(href) ? wait() : hush()), toast.msg.length > 20 || href ? 12000 : 2500); };
+    wait();
     return () => clearTimeout(t);
   }, [toast]);
 

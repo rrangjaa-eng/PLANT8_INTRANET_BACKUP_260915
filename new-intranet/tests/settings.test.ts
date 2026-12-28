@@ -69,6 +69,11 @@ describe("변경 기록", () => {
   it("추가·삭제 내용에는 비밀번호와 빈 칸이 없다", () => {
     expect(valuesOf({ neo_id: "kim", neo_pass: "secret", neo_mail: "" })).toEqual({ neo_id: "kim" });
   });
+  it("지운 자료는 원문 그대로: 앞뒤 빈칸·등록 시각을 남기고, 빈 글자와 값 없음을 구분한다", () => {
+    const row = { quo_remark: " 앞뒤 빈칸 ", quo_company: "", card_num: null, app_date: "2026-01-02 03:04:05", neo_pass: "secret", company_text: "보이는 글자", pay_account: " 1111-2222" };
+    expect(valuesOf(row, true)).toEqual({ quo_remark: " 앞뒤 빈칸 ", quo_company: "", app_date: "2026-01-02 03:04:05", pay_account: " ****-2222" });
+    expect(fieldLabel("line", "app_date")).toBe("등록 시각");
+  });
   it("칸 이름을 한글로, 깨진 내용은 빈 기록으로", () => {
     expect(fieldLabel("project", "project_name")).toBe("행사명");
     expect(fieldLabel("project", "모르는칸")).toBe("모르는칸");

@@ -97,6 +97,15 @@ describe("항목 순서", () => {
     expect(all).toMatchObject({ count: 4, noReason: bad });
     await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?) OR (pro_num = ? AND writeID = '__copy')", [bad, pro]);
   });
+  it("수량·일수가 빈 항목은 1로 적고, 견적가·매출이익도 그 값으로 다시 계산한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    for (const [soo, day, expect_] of [[null, 3, 3000], [2, null, 2000], [null, null, 1000]] as const) {
+      const src = await add("빈수량", { quo_soo: soo, quo_day: day, quo_expect: 7, quo_benefit: 7 });
+      const r = await tx((c) => copyLines({ pro, num: src }, pro, "__t", "2026-12-28 00:00:00", c));
+      expect(await getLine(r.firstId)).toMatchObject({ quo_soo: soo ?? 1, quo_day: day ?? 1, quo_expect: expect_, quo_benefit: expect_ - 500 });
+      await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?)", [[src, r.firstId]]);
+    }
+  });
   it("프로젝트를 복사하면 바꾼 순서대로, 새 행사일의 해로 번호가 붙고 PO는 빈다", async (ctx) => {
     if (!up) return ctx.skip();
     await exec("UPDATE fone_project SET po_gbn = 'Y', po_number = 'KA-1' WHERE pro_num = ?", [pro]);

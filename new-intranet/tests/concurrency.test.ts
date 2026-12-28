@@ -225,7 +225,7 @@ describe("법인카드 항목의 순서", () => {
       for (const n of [1, 2]) pros.push((await exec("INSERT INTO fone_project (project_name, subteam) VALUES (?, '기획1팀')", [`${T}${n}`])).insertId);
       const [a, b] = pros;
       await exec("INSERT INTO fone_card (card_name, card_num) VALUES (?, ?)", [T, T]);
-      const cat = await one<{ cate1: number; cate2: number }>("SELECT b.CATE_NUM cate1, b.NUM cate2 FROM REPORT_CATEGORY2 b JOIN REPORT_CATEGORY1 a ON a.cate_num = b.CATE_NUM LIMIT 1");
+      const cat = await one<{ cate1: number; cate2: number }>("SELECT a.cate_num cate1, b.NUM cate2 FROM REPORT_CATEGORY2 b JOIN REPORT_CATEGORY1 a ON a.cate_num = b.CATE_NUM LIMIT 1");
       if (!cat) return ctx.skip();
       const v = (event_num: number) => ({ ...cat, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: T, event_num, event_tit: "t", event_date: "t", used_date: "2026.11.20", writer: "x", used_name: "x" });
       const item = { reason: "식대", money: 1000, remark: "" };

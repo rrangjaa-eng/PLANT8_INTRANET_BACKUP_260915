@@ -32,7 +32,8 @@ export const VIEW_ACTION = "열람";
 /** 보관 기간(년). 열람만 1년, 나머지 기록은 5년 */
 export const KEEP = { viewYears: 1, otherYears: 5 } as const;
 
-const full = (v: unknown): string => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v)).trim();
+const text = (v: unknown): string => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+const full = (v: unknown): string => text(v).trim();
 const cut = (s: string) => (s.length > MAX_VALUE ? s.slice(0, MAX_VALUE) + "…" : s);
 /** 기록에 적을 값: 계좌 칸은 끝 4자리만 */
 const safe = (k: string, s: string) => (isAccountKey(k) ? maskAccountNo(s) : s);
@@ -56,13 +57,21 @@ export function diffRows(before: RowLike, after: RowLike): Record<string, [strin
   return out;
 }
 
-/** 값이 있는 칸만: { 칸: 값 } (추가·삭제 때 그 자료의 내용). whole: 자르지 않는다(지운 자료) */
+/**
+ * 값이 있는 칸만: { 칸: 값 } (추가·삭제 때 그 자료의 내용).
+ * whole: 지운 자료는 원문 그대로 남긴다. 자르거나 앞뒤 빈칸을 지우지 않고, 등록 시각도 남기고, 빈 글자("")는 값 없음(NULL)과 구분되게 남긴다
+ */
 export function valuesOf(row: RowLike, whole = false): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries((row ?? {}) as Record<string, unknown>)) {
-    if (SECRET.has(k) || NOISE.has(k) || SHOWN.has(k)) continue;
+    if (SECRET.has(k) || SHOWN.has(k)) continue;
+    if (whole) {
+      if (v !== null && v !== undefined) out[k] = safe(k, text(v));
+      continue;
+    }
+    if (NOISE.has(k)) continue;
     const s = safe(k, full(v));
-    if (s) out[k] = whole ? s : cut(s);
+    if (s) out[k] = cut(s);
   }
   return out;
 }
@@ -134,7 +143,8 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
       detail = { changes };
     } else if (e.after) detail = { values: valuesOf(e.after) };
     else if (e.before) detail = { values: valuesOf(e.before, true) };
-    if (e.note) detail = { ...(detail ?? {}), note: e.note.slice(0, 1000) };
+    // 함께 지운 것·제외한 것의 번호 목록이 들어가므로 자르지 않는다(detail 은 MEDIUMTEXT). 예전엔 1,000자에서 잘려 뒤쪽 번호가 사라졌다
+    if (e.note) detail = { ...(detail ?? {}), note: e.note };
     await exec(
       `INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail)
        VALUES (?,?,?,?,?,?,?,?,?)`,

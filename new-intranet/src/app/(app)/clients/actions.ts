@@ -41,7 +41,7 @@ export async function registerClient(fd: FormData): Promise<ClientReply> {
   // 다른 사람이 막 등록했거나, 앞서 등록되고 답만 끊긴 것일 수 있다
   const taken = await clientsLike(name, code).catch(() => []);
   const pick = taken.find((c) => c.name === name && c.code === code);
-  return pick ? { ok: true, msg: "이미 등록된 클라이언트입니다.", pick } : { ...r, taken };
+  return pick ? { ok: true, msg: "이미 등록된 클라이언트입니다.", settled: true, pick } : { ...r, taken };
 }
 /** 이름이나 코드가 같은 클라이언트(겹침 검사와 같은 기준). 프로젝트의 클라이언트는 코드로 고르므로 코드가 있는 것만 */
 async function clientsLike(name: string, code: string): Promise<ClientItem[]> {

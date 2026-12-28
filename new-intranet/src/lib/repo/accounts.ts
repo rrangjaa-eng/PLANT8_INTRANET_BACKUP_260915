@@ -134,26 +134,30 @@ export const usableAccount = (a: Pick<PartnerAccount, "bank" | "account" | "hold
  */
 export const companyInSql = (n: number) => `${teamNameSql("company")} IN (${Array(n).fill("?").join(",")})`;
 
-/** 업체 이름은 SQL 처럼 대소문자·앞뒤 빈칸을 가리지 않는 열쇠로 묶는다 */
-const companyKey = (c: string | null | undefined) => (c ?? "").trim().toLowerCase();
-
 type RegisteredPartner = { num: number; company: string; name: string; phone: string; acc: PartnerAccount | undefined };
 
-/** 업체들(이름)의 등록 업체와 그 계좌(나눈 값), 업체 번호 순. 입금 계좌·계좌 비교가 같이 쓰는 하나뿐인 읽기 */
+/**
+ * 업체들(이름)의 등록 업체와 그 계좌(나눈 값), 업체 번호 순. 입금 계좌·계좌 비교가 같이 쓰는 하나뿐인 읽기.
+ * 열쇠는 물어본 이름(trim)이고, 어느 이름이 어느 업체인지는 SQL(companyInSql)이 견준 답 그대로다.
+ * JS 에서 다시 묶으면 답이 어긋난다: SQL 은 「Café」와 「Cafe」를 같다고 보는데 소문자로만 맞춘 열쇠는 다르다고 봤다.
+ */
 async function partnersByCompany(companies: string[], db: Db = pool()): Promise<Map<string, RegisteredPartner[]>> {
   const names = [...new Set(companies.map((c) => c.trim()).filter(Boolean))];
   const out = new Map<string, RegisteredPartner[]>();
   if (!names.length) return out;
-  const partners = await rows<{ num: number; company: string; contact_name: string | null; contact_phone: string | null; contact_hphone: string | null }>(
-    `SELECT num, company, contact_name, contact_phone, contact_hphone FROM fone_partners WHERE ${companyInSql(names.length)} ORDER BY num ASC`,
-    names,
+  const partners = await rows<{ num: number; company: string; contact_name: string | null; contact_phone: string | null; contact_hphone: string | null; hits: string }>(
+    `SELECT /*+ NO_MERGE(p) */ p.*, CONCAT_WS(',', ${names.map((_, i) => `IF(p.co = ?, ${i}, NULL)`).join(", ")}) hits
+     FROM (SELECT num, company, contact_name, contact_phone, contact_hphone, ${teamNameSql("company")} co FROM fone_partners WHERE ${companyInSql(names.length)}) p ORDER BY p.num ASC`,
+    [...names, ...names],
     db,
   );
   const accs = await partnerAccounts(partners.map((x) => Number(x.num)), db);
   for (const x of partners) {
-    const k = companyKey(x.company);
-    if (!out.has(k)) out.set(k, []);
-    out.get(k)!.push({ num: Number(x.num), company: x.company, name: x.contact_name ?? "", phone: x.contact_phone || x.contact_hphone || "", acc: accs.get(Number(x.num)) });
+    const partner = { num: Number(x.num), company: x.company, name: x.contact_name ?? "", phone: x.contact_phone || x.contact_hphone || "", acc: accs.get(Number(x.num)) };
+    for (const i of x.hits.split(",")) {
+      const k = names[Number(i)];
+      out.set(k, [...(out.get(k) ?? []), partner]);
+    }
   }
   return out;
 }
@@ -162,7 +166,7 @@ async function partnersByCompany(companies: string[], db: Db = pool()): Promise<
 export async function unregisteredCompanies(names: string[]): Promise<string[]> {
   const list = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
   const known = await partnersByCompany(list);
-  return list.filter((n) => !known.has(companyKey(n)));
+  return list.filter((n) => !known.has(n));
 }
 
 /** 업체들(이름)의 등록 계좌(usableAccount 인 것만) */
@@ -181,7 +185,7 @@ async function registeredAccounts(companies: string[]): Promise<Map<string, Acco
  */
 export async function payeesOf(company: string, db: Db = pool()): Promise<{ payees: Payee[]; problem: string | null }> {
   const co = company.trim();
-  const partners = (await partnersByCompany([co], db)).get(companyKey(co)) ?? [];
+  const partners = (await partnersByCompany([co], db)).get(co) ?? [];
   const payees = partners
     .filter((x) => usableAccount(x.acc))
     .map((x) => ({ num: x.num, name: x.name, phone: x.phone, bank: x.acc!.bank, account: x.acc!.account, holder: x.acc!.holder }));
@@ -202,7 +206,7 @@ export async function payeesOf(company: string, db: Db = pool()): Promise<{ paye
  * 등록 업체가 없거나 확인된 계좌가 없으면 registered 가 비어 있고 match 는 "differs"다.
  */
 export async function registeredAccountCheck(company: string, acc: Account): Promise<{ registered: Account[]; match: AccountMatch | null }> {
-  const registered = (await registeredAccounts([company])).get(companyKey(company)) ?? [];
+  const registered = (await registeredAccounts([company])).get(company.trim()) ?? [];
   return { registered, match: matchAccount(acc, registered) };
 }
 
@@ -222,7 +226,7 @@ export async function accountMismatch(pays: { num: number; com_name: string | nu
   const reg = await registeredAccounts(list.map((p) => p.com_name ?? ""));
   for (const p of list) {
     const acc = payAcc.get(Number(p.num)) ?? parseAccount(p.pay_account);
-    const m = matchAccount(acc, reg.get(companyKey(p.com_name)) ?? []);
+    const m = matchAccount(acc, reg.get((p.com_name ?? "").trim()) ?? []);
     if (m === "differs" || m === "holder") out.set(Number(p.num), m);
   }
   return out;

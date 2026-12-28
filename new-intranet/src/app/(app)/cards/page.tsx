@@ -8,7 +8,7 @@ import { idOf, qs, sp, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
 import { CARD_EVENT_LABEL } from "@/lib/cardKinds";
-import { CARD_GENERAL, CARD_SORT, cardTeamOptions, cardUserOptions, cardYearOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
+import { CARD_GENERAL, CARD_SORT, cardDeleteSeen, cardTeamOptions, cardUserOptions, cardYearOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
 import { getProject } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
@@ -71,7 +71,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   /** 사용 내역에 묶인 프로젝트의 승인 상태(고치기·지우기 권한을 가른다) */
   const flagsOf = (c: (typeof list)[number]) => (c.project_num != null ? { writeid: null, subteam: c.project_subteam, common_project: c.project_common, confirm_manager: c.confirm_manager, confirm_kuckjang: c.confirm_kuckjang, confirm_admin: c.confirm_admin, confirm_ceo: c.confirm_ceo } : null);
   // 지울 수 있는 줄이 하나도 없으면 「삭제」 칸째 그리지 않는다(균형-06)
-  const delCol = list.some((c) => canDeleteCardUse(me, c, flagsOf(c)));
+  const delVer = await cardDeleteSeen(list.filter((c) => canDeleteCardUse(me, c, flagsOf(c))));
+  const delCol = delVer.size > 0;
   return (
     <div className="m-page">
       <div className="head">
@@ -144,8 +145,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                   <td className="n m-money"><span className="amt">{won(c.used_money)}</span></td>
                   <td className="wrap m-full" data-l="사용 내용">{c.used_remark}</td>
                   {delCol && <td className="m-del print-drop">
-                    {canDeleteCardUse(me, c, flags) && (
-                      <ActionForm action={removeCardUse}>
+                    {delVer.has(c.num) && (
+                      <ActionForm action={removeCardUse} ver={delVer.get(c.num) ?? ""}>
                         <input type="hidden" name="num" value={c.num} />
                         <input type="hidden" name="back" value={back} />
                         <DelButton message={c.event_num ? "삭제하시겠습니까? 프로젝트 실행가에서도 빠집니다." : "삭제하시겠습니까?"} what={`${c.used_reason ?? ""} 사용 내역`.trim()} />

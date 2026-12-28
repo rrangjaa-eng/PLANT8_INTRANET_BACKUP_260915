@@ -92,6 +92,17 @@ export function splitProjectDate(v: string | null | undefined): { start: string;
   if (m) return { start: m[1], end: m[2] };
   return { start: t, end: "" };
 }
+/**
+ * SQL: 행사일 글자(또는 시작일 하나)를 견줄 때 쓰는 모양. 구분 기호·0 채움·빈칸만 다른 날짜가 같아진다(legacyNormalize.canonicalProjectDate 가 고치는 모양과 같다).
+ * 날짜나 기간으로 읽을 수 없는 글자는 원문 그대로다
+ */
+export const projectDateKeySql = (col: string) => {
+  const v = `COALESCE(${col}, '')`;
+  const flat = `REPLACE(REGEXP_REPLACE(${v}, '[[:space:]]+', ''), '~', '-')`;
+  const ymd = "[0-9]{4}[./-][0-9]{1,2}[./-][0-9]{1,2}";
+  const dots = `REGEXP_REPLACE(${flat}, '([0-9]{4})[./-]([0-9]{1,2})[./-]([0-9]{1,2})', '$1.$2.$3')`;
+  return `(CASE WHEN ${flat} REGEXP '^${ymd}(-${ymd})?$' THEN REGEXP_REPLACE(${dots}, '[.]([0-9])(?![0-9])', '.0$1') ELSE ${v} END)`;
+};
 /** 화면에 보일 행사일 줄: 기간이면 ["2026.05.01-", "2026.05.03"], 아니면 한 줄 */
 export function projectDateLines(v: string | null | undefined): string[] {
   const { start, end } = splitProjectDate(v);

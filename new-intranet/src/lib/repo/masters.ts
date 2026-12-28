@@ -339,13 +339,14 @@ export async function stoppedCardNote(cardNum: string, keep?: string | null): Pr
   if ((await pickableCards(keep)).some((c) => (c.card_num ?? "").trim() === n)) return "";
   const off = (await listCards()).find((c) => (c.card_num ?? "").trim() === n);
   if (!off) return "사용한 카드를 골라 주세요.";
-  const name = String(off.card_name ?? n);
-  return `「${name}」${josa(name, "은는")} 사용 중지한 카드입니다. 다른 카드를 골라 주세요.`;
+  return STOP_CARD(String(off.card_name ?? n));
 }
+const STOP_CARD = (name: string) => `「${name}」${josa(name, "은는")} 사용 중지한 카드입니다. 다른 카드를 골라 주세요.`;
 /** 사용 중지(on=true)·다시 사용(on=false). 이미 그 상태면 false. */
 export async function setCardOff(num: number, on: boolean, by: string, alsoDo?: OffDo): Promise<boolean> {
   return tx(async (c) => {
-    const now = await one<{ name: string | null }>("SELECT card_name name FROM fone_card WHERE num = ? FOR SHARE", [num], c);
+    // FOR UPDATE 인 까닭은 setCateOff 와 같다(저장은 holdCard)
+    const now = await one<{ name: string | null }>("SELECT card_name name FROM fone_card WHERE num = ? FOR UPDATE", [num], c);
     if (!now) throw new FormError("그사이 삭제된 카드입니다.");
     const r = on
       ? await exec("INSERT IGNORE INTO app_card_off (card_id, off_at, off_by) VALUES (?, ?, ?)", [num, nowKst(), by], c)
@@ -410,13 +411,15 @@ export async function updateCard(
 }
 /**
  * 카드 사용을 저장하는 트랜잭션 안에서 고른 카드 행을 FOR SHARE 로 잡는다(분류의 resolveCategory 와 같은 방식).
- * 저장이 끝날 때까지 카드 지우기(deleteUnused)가 기다리고, 지우기가 먼저 끝났으면 저장을 멈춘다.
+ * 저장이 끝날 때까지 카드 지우기(deleteUnused)·사용 중지(setCardOff)가 기다리고, 그쪽이 먼저 끝났으면 저장을 멈춘다.
  * keep: 고치는 내역에 이미 적혀 있던 카드번호(옛 자료에 남은 번호는 그대로 둘 수 있다)
  */
 export async function holdCard(cardNum: string, c: Db, keep?: string | null) {
   const n = cardNum.trim();
-  const hit = await holdByNum(c, "fone_card", "num", copyIsSql("card_num"), [n]);
-  if (!hit && n !== (keep ?? "").trim()) throw new FormError("고른 카드가 그사이 삭제되었습니다. 화면을 새로 불러와 다른 카드를 골라 주세요.");
+  const hit = await holdByNum<{ num: number; card_name: string | null }>(c, "fone_card", "num, card_name", copyIsSql("card_num"), [n]);
+  if (n === (keep ?? "").trim()) return;
+  if (hit && (await one("SELECT card_id FROM app_card_off WHERE card_id = ? FOR SHARE", [hit.num], c))) throw new FormError(STOP_CARD(hit.card_name ?? n));
+  if (!hit) throw new FormError("고른 카드가 그사이 삭제되었습니다. 화면을 새로 불러와 다른 카드를 골라 주세요.");
 }
 export const cardUseCount = async (cardNum: string, db: Db = pool()) =>
   Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM CARD_USED WHERE ${copyIsSql("card_gbn")}`, [teamName(cardNum)], db))?.n ?? 0);
@@ -521,7 +524,8 @@ export async function findCate2ByName(cate1: number, name: string, keep?: { cate
 export async function setCateOff(level: 1 | 2, num: number, on: boolean, by: string, alsoDo?: OffDo): Promise<boolean> {
   return tx(async (c) => {
     const now = await one<{ name: string | null }>(
-      level === 1 ? "SELECT cate_title name FROM REPORT_CATEGORY1 WHERE cate_num = ? FOR SHARE" : "SELECT SUBCATE_TIT name FROM REPORT_CATEGORY2 WHERE NUM = ? FOR SHARE", [num], c);
+      // 저장(resolveCategory)이 이 행을 FOR SHARE 로 잡고 중지됐는지 본다: 중지도 FOR SHARE 로 잡으면 둘이 함께 지나가 중지한 분류가 저장된다
+      level === 1 ? "SELECT cate_title name FROM REPORT_CATEGORY1 WHERE cate_num = ? FOR UPDATE" : "SELECT SUBCATE_TIT name FROM REPORT_CATEGORY2 WHERE NUM = ? FOR UPDATE", [num], c);
     if (!now) throw new FormError("그사이 삭제된 분류입니다. 화면을 새로 불러와 주세요.");
     const r = on
       ? await exec("INSERT IGNORE INTO app_cate_off (level, cate_id, off_at, off_by) VALUES (?, ?, ?, ?)", [level, num, nowKst(), by], c)
@@ -684,21 +688,22 @@ export async function usageOfCate(level: 1 | 2, num: number, db: Db = pool()): P
 /**
  * 줄에 복사해 둘 분류 이름 (옛 insert_quotation_line 규칙). 저장 트랜잭션 안에서 그 연결(db)로 부른다.
  * 고른 분류 행을 FOR SHARE 로 잡아, 저장이 끝날 때까지 관리 화면의 분류 지우기(deleteUnused)가 기다리게 한다.
- * 화면 검사(cateChoiceNote)와 저장 사이에 분류가 지워졌으면 멈춘다: 예전엔 이름 칸만 비운 채 없는 분류 번호로 저장됐다.
- * keep: 고치는 중인 내역에 이미 적혀 있던 분류. 옛 자료엔 분류표에 없는 번호가 있어 그 짝은 그대로 둘 수 있다(cateChoiceProblem 과 같은 규칙).
+ * 화면 검사(cateChoiceNote)와 저장 사이에 분류가 지워지거나 사용 중지됐으면 멈춘다: 잡은 행을 화면 검사와 같은 규칙(cateChoiceProblem)으로 다시 본다.
+ * 예전엔 지워졌는지만 다시 보아, 그 사이 사용 중지한 분류가 새 항목에 들어갔다. 중지 여부도 잠가 읽는다(트랜잭션 처음의 사진이 아니라 지금 값).
+ * keep: 고치는 중인 내역에 이미 적혀 있던 분류. 옛 자료엔 분류표에 없는 번호가 있어 그 짝은 그대로 둘 수 있다.
  * 잠그는 차례(decisions.md 「잠그는 차례」): 프로젝트·줄·페이먼트·카드 사용을 잠근 뒤 맨 마지막에 부른다.
  */
 export async function resolveCategory(
   cate1: number, cate2: number, cate1Text: string, cate2Text: string, db: Db, keep?: { cate1?: number | null; cate2?: number | null },
 ) {
-  const c1 = await one<{ cate_title: string }>("SELECT cate_title FROM REPORT_CATEGORY1 WHERE cate_num = ? FOR SHARE", [cate1], db);
+  const off = async (level: 1 | 2, id: number) => ((await one("SELECT cate_id FROM app_cate_off WHERE level = ? AND cate_id = ? FOR SHARE", [level, id], db)) ? 1 : 0);
+  const c1 = await one<Omit<Cate1, "stopped">>("SELECT cate_num, cate_title FROM REPORT_CATEGORY1 WHERE cate_num = ? FOR SHARE", [cate1], db);
   const free2 = isFreeCate2(cate2);
   const c2 = free2 && !cate2
     ? undefined
-    : await one<{ SUBCATE_TIT: string; SUBCATE_ALIGN: number }>("SELECT SUBCATE_TIT, SUBCATE_ALIGN FROM REPORT_CATEGORY2 WHERE NUM = ? FOR SHARE", [cate2], db);
-  const keep1 = !!cate1 && cate1 === Number(keep?.cate1 ?? 0);
-  if (!c1 && !keep1) throw new FormError(GONE("대분류"));
-  if (!c2 && !free2 && !(keep1 && cate2 === Number(keep?.cate2 ?? 0))) throw new FormError(GONE("소분류"));
+    : await one<Omit<Cate2, "stopped">>("SELECT NUM, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN FROM REPORT_CATEGORY2 WHERE NUM = ? FOR SHARE", [cate2], db);
+  const problem = cateChoiceProblem(c1 ? [{ ...c1, stopped: await off(1, cate1) }] : [], c2 ? [{ ...c2, stopped: await off(2, cate2) }] : [], cate1, cate2, keep);
+  if (problem) throw new FormError(problem);
   let cate1_name = c1?.cate_title ?? "";
   let cate2_name = c2?.SUBCATE_TIT ?? "";
   if (cate1 === CATE1_ETC) {

@@ -3,14 +3,15 @@ import { createHmac } from "node:crypto";
 import { savesBlocked } from "./cutover";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { CommitUnknown, DB_LIMITS, exec, nowKst, one, type Db } from "./db";
+import { DB_LIMITS, exec, nowKst, one, type Db } from "./db";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
-import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, madeParams, unusedToken, withOnceSlot, writtenToken } from "./once";
+import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, madeParams, tokenUsed, unusedToken, withOnceSlot, writtenToken } from "./once";
 import { FormError, StaleError, stripMsg, withMsg } from "./form";
 import { logError } from "./log";
 import { isOnceToken, newOnceToken } from "./onceToken";
 import { anyFieldLabel } from "./auditLabels";
+import type { Moved } from "./lineNotes";
 
 /** 저장 동작이 실패했을 때 돌아갈 곳: 폼이 있던 화면(주소 그대로) */
 export async function comingFrom(fallback: string): Promise<string> {
@@ -110,7 +111,13 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       if (e instanceof OnceMisuse) throw e;
       // 저장이 실패하면 한 번용 표도 그 트랜잭션과 함께 되돌아갔다(once.ts). 같은 화면에서 고쳐 다시 누를 수 있다
       const back = await comingFrom(fallback);
-      if (e instanceof DuplicateSubmit) redirect(await againTo(e.token, back));
+      if (e instanceof DuplicateSubmit) {
+        const to = await againTo(e.token, back).catch((err) => {
+          logError("once", "첫 저장의 결과를 읽지 못함", err, { path: back });
+          return withMsg(back, dbMessage(err), "error");
+        });
+        redirect(to);
+      }
       if (e instanceof FormError) redirect(withMsg(back, e.message, "error"));
       logError("action", "저장 실패", e, { path: back });
       redirect(withMsg(back, dbMessage(e), "error"));
@@ -128,10 +135,15 @@ export type Reply = {
   stale?: boolean;
   /** 만든 자료의 화면 주소(안내 문구 포함). 화면이 그리로 옮긴다 */
   href?: string;
-  /** 저장됐는지 모른다(db.CommitUnknown): 화면은 같은 한 번용 표를 그대로 쥐고 있다가 다시 보낸다 */
-  unsure?: boolean;
-  /** 만든 자료의 번호(복사한 항목으로 가는 링크) */
+  /**
+   * 보낸 한 번용 표로 저장된 것을 확인했다. 화면은 이때만 표를 버린다(sendOnce). 없으면(거절·저장 막힘·DB 오류) 이번에 저장하지 않았다는 뜻일 뿐,
+   * 답이 끊긴 앞 전송이 저장됐는지·아직 처리 중인지는 모르므로 같은 표로 다시 보내야 한다. reply 한 곳이 단다
+   */
+  settled?: boolean;
+  /** 만든 자료의 번호(복사한 항목으로 가는 링크). 다시 온 전송에도 첫 저장의 것을 돌려준다 */
   num?: number;
+  /** 항목의 순서를 옮긴 저장: 옮기기 전·후 몇 번째인가(1부터). 같으면 이미 그쪽에 있어 옮기지 않았다 */
+  moved?: Moved;
 };
 export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
   return withOnceSlot("reply", async () => {
@@ -142,18 +154,23 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
         throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
       const out = await fn();
       onceLeftover();
-      if (out.ok) await noteMade(out.href, out.msg);
-      return out;
+      if (out.ok) await noteMade(out.href, out.msg, out.num);
+      return settle(out);
     } catch (e) {
       unstable_rethrow(e);
       if (e instanceof OnceMisuse) throw e;
-      if (e instanceof DuplicateSubmit) return againReply(e.token);
-      if (e instanceof FormError) return { ok: false, msg: e.message, ...(e instanceof StaleError ? { stale: true } : {}) };
+      if (e instanceof DuplicateSubmit)
+        return againReply(e.token).catch((err) => {
+          logError("once", "첫 저장의 결과를 읽지 못함", err);
+          return { ok: false, msg: dbMessage(err, false) };
+        });
+      if (e instanceof FormError) return settle({ ok: false, msg: e.message, ...(e instanceof StaleError ? { stale: true } : {}) });
       logError("action", "항목 저장 실패", e);
-      return { ok: false, msg: dbMessage(e, false), ...(e instanceof CommitUnknown ? { unsure: true } : {}) };
+      return settle({ ok: false, msg: dbMessage(e, false) });
     }
   });
 }
+const settle = (r: Reply): Reply => (tokenUsed() ? { ...r, settled: true } : r);
 
 /* ───── 같은 등록이 두 번 들어오는 것 막기 (연타·두 번 전송) ───── */
 
@@ -192,17 +209,17 @@ function onceLeftover() {
 }
 
 /** 이번 요청에서 적힌 표에 첫 저장의 결과를 적는다(저장과 함께 적어야 하는 것은 once.keepResult): 만든 자료로 가는 주소와 안내 글(번호·빠진 것 등은 다시 보낸 사람에게도 알려야 한다) */
-async function noteMade(url: string | undefined, msg: string) {
+async function noteMade(url: string | undefined, msg: string, num?: number) {
   const t = writtenToken();
   if (!t || (url && !url.startsWith("/"))) return;
   try {
-    await exec(MADE_SQL, [...madeParams({ msg, url }), t]);
+    await exec(MADE_SQL, [...madeParams({ msg, url, num }), t]);
   } catch (e) {
     logError("once", "첫 저장의 결과를 적지 못함", e);
   }
 }
-type Made = { made_url: string | null; made_msg: string | null; body_sig: string | null };
-const madeOf = (token: string) => one<Made>("SELECT made_url, made_msg, body_sig FROM app_submit_token WHERE token = ?", [token]);
+type Made = { made_url: string | null; made_msg: string | null; body_sig: string | null; made_ref: string | null };
+const madeOf = (token: string) => one<Made>("SELECT made_url, made_msg, body_sig, made_ref FROM app_submit_token WHERE token = ?", [token]);
 /** 첫 전송과 보낸 내용이 다른가. 예전 줄(지문 없음)은 모르므로 같다고 본다: 그때의 안내(AGAIN)가 「고친 내용이 있으면 다시 고쳐 달라」고 함께 적는다 */
 const isChanged = (m: Made | undefined) => !!m?.body_sig && !!heldSig() && m.body_sig !== heldSig();
 /** 같은 표가 다시 왔을 때의 안내. 첫 저장의 안내 글을 알면 이어 붙인다 */
@@ -219,7 +236,7 @@ async function againTo(token: string, back: string) {
 /** againTo 의 그 자리 저장(reply) 판 */
 async function againReply(token: string): Promise<Reply> {
   const m = await madeOf(token), msg = againMsg(m), changed = isChanged(m);
-  return { ok: !changed, msg, href: m?.made_url ? withMsg(m.made_url, msg, changed ? "error" : "msg") : undefined };
+  return { ok: !changed, msg, settled: true, href: m?.made_url ? withMsg(m.made_url, msg, changed ? "error" : "msg") : undefined, num: Number(m?.made_ref) || undefined };
 }
 
 /**
