@@ -79,7 +79,8 @@ describe("셸·설정·워크플로가 같은 규칙", () => {
     expect(deploy).toMatch(/uses: actions\/checkout@v4\n\s*with:\n\s*fetch-depth: 0/);
     const after = deploy.slice(deploy.indexOf("id: turn")).split(/\n {6}- /).slice(1);
     expect(after.length).toBeGreaterThan(5);
-    expect(after.filter((s) => !/\n {8}if: [^\n]*steps\.turn\.outputs\.go == 'true'/.test(s)).map((s) => s.split("\n")[0])).toEqual([]);
+    // 「운영 잠금 풀기」만 다르다: 건너뛸 때도 이미 얻은 잠금을 풀어야 한다(tests/ops-safety.test.ts)
+    expect(after.filter((s) => !s.startsWith("name: 운영 잠금 풀기")).filter((s) => !/\n {8}if: [^\n]*steps\.turn\.outputs\.go == 'true'/.test(s)).map((s) => s.split("\n")[0])).toEqual([]);
   });
 });
 
