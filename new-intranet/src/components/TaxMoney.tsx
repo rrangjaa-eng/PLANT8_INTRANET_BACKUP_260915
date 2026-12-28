@@ -93,7 +93,7 @@ function EditMoney(props: Props) {
         <small className="muted">{kind === "none" ? "공급가 그대로" : <span title={rule.formula}>공급가 {kind === "vat" ? "+" : "−"} {tax} 세액</span>} · 자동 계산{kind === "none" ? "" : " (세액을 고치면 따라 바뀜)"}</small>
         {savedPay !== null && payNow !== null && payNow !== savedPay && <small className="error">저장된 지급 금액은 {fmt(savedPay)}원입니다. 저장하면 위 금액으로 바뀝니다.</small>}
       </label>
-      {clash && <div className="wide"><ClashNote label="공급가·세금·세액" other={say(clash)} onTake={take} /></div>}
+      {clash && <div className="wide"><ClashNote box={box} label="공급가·세금·세액" other={say(clash)} onTake={take} /></div>}
     </>
   );
 }

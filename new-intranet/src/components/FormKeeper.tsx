@@ -269,6 +269,8 @@ function markClash(el: El, type: string, other: string | boolean) {
   btn.type = "button";
   btn.className = "btn small";
   btn.textContent = "그 값으로";
+  // 폼 밖에 둔 칸이면 단추도 그 폼에 잇는다: 보내는 동안 칸과 함께 잠긴다(ActionForm)
+  if (el.hasAttribute("form")) btn.setAttribute("form", el.getAttribute("form")!);
   btn.setAttribute("aria-label", takeName(label));
   // 다른 사람 값과 같게 적고 칸을 떠났으면 정한 것이다(keepGroup.useSettled 와 같은 규칙)
   const settled = () => { if (sameField(valueOf(el, type), other, el.name)) off(); };

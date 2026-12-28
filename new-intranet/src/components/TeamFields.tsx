@@ -33,7 +33,7 @@ export function TeamFields({ teams, ...now }: TeamPick & { teams: string[] }) {
         </select>
         <small className="muted"> 고른 팀의 팀장이 됩니다. {MGMT_SUBTEAMS.join("·")}은 「팀장」이면 자기 건이 그 단계까지 바로 넘어갑니다.</small>
       </span>
-      {clash && <div className="full"><ClashNote label="팀·팀장 여부" other={say(clash)} onTake={take} /></div>}
+      {clash && <div className="full"><ClashNote box={box} label="팀·팀장 여부" other={say(clash)} onTake={take} /></div>}
     </>
   );
 }

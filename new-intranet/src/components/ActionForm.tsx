@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, type ComponentProps, type RefObject } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type RefObject } from "react";
 import { useFormStatus } from "react-dom";
 import { isEl } from "./formDom";
 
@@ -14,7 +14,7 @@ export const REFILLED = "p8:refilled";
  *   - 누르는 순간: FormKeeper 가 폼에 data-busy 를 달아 두 번째 누름을 막는다(React 가 상태를 바꾸기 전의 빠른 두 번 누름까지).
  *   - 전송이 끝나면(저장 뒤 화면 이동·오류 안내로 돌아옴): 여기서 data-busy 를 뗀다. 10초 넘게 걸리는 저장도 끝날 때까지 막힌다.
  * 보내는 동안은 폼 안을 만지지 못하게 한다(inert): 그때 적은 것은 보낸 자료에 들지 않았는데, 저장이 끝나면 저장된 것으로 정리되어 사라졌다(견적 등록 표).
- * 표 안의 칸처럼 폼 밖에 두고 form 속성으로 이은 칸도 함께 잠근다. disabled 로 잠그면 보낼 자료에서 빠지므로 쓰지 않는다.
+ * 표 안의 칸처럼 폼 밖에 두고 form 속성으로 이은 칸과, 그 칸의 값을 바꾸는 단추(「그 값으로」)도 함께 잠근다. disabled 로 잠그면 보낼 자료에서 빠지므로 쓰지 않는다.
  * 전송이 끝나면 「p8:sent」를 알린다: 떠날까요 보호(InputGuard)가 저장이 됐는지 보고 적던 내용 표시를 지울지 정한다.
  * 화면에 아무것도 더 그리지 않는다(폼 안 칸 배치가 그대로다).
  *
@@ -25,39 +25,56 @@ export const REFILLED = "p8:refilled";
  */
 export function ActionForm({ children, ver, ...props }: Omit<ComponentProps<"form">, "ref"> & { ver?: string }) {
   const ref = useRef<HTMLFormElement>(null);
+  const [turn, setTurn] = useState(0);
   return (
     <form ref={ref} key={ver} {...props}>
-      <Busy form={ref} />
+      <Busy form={ref} turn={turn} look={() => setTurn(turn + 1)} />
       {ver !== undefined && <input type="hidden" name="_ver" value={ver} />}
       {children}
     </form>
   );
 }
 
-function Busy({ form }: { form: RefObject<HTMLFormElement | null> }) {
+/**
+ * React 는 보내는 동안 폼 안의 부품 하나만 다시 그려져도(값을 쥔 칸이 바뀌거나 칸을 떠날 때) 전송이 끝났다고 잘못 알린다(useFormStatus 의 pending 이 false).
+ * 그 말만 믿고 풀면, 겹친 칸이 있는 폼은 누르자마자 풀려 보낸 값과 화면이 달라졌다(두 번 누름도 막지 못했다).
+ * 그래서 끝났다는 말을 들으면 폼을 한 번 다시 그려(look) 바른 상태를 읽고, 그때도 끝난 것이면 푼다. turn: 다시 그린 차례
+ */
+function Busy({ form, turn, look }: { form: RefObject<HTMLFormElement | null>; turn: number; look: () => void }) {
   const { pending } = useFormStatus();
-  const was = useRef(false), from = useRef<HTMLElement | null>(null);
+  const from = useRef<HTMLElement | null>(null);
+  /** 이 전송 때문에 잠근 폼 밖 칸들. 보내는 중이 아니면 null */
+  const out = useRef<HTMLElement[] | null>(null);
+  /** 여기까지의 차례에서 들은 「끝났다」는 아직 확인하지 않은 것이다 */
+  const known = useRef(0);
   useEffect(() => {
     const f = form.current;
     if (!f) return;
     if (pending) {
+      known.current = turn;
+      if (out.current) return;
       f.dataset.busy = "1";
       const at = document.activeElement;
       const fields = Array.from(f.elements);
       from.current = at instanceof HTMLElement && (f.contains(at) || fields.includes(at)) ? at : null;
       f.inert = true; // 보낼 자료는 이미 모았다
-      const out = fields.filter((el) => isEl(el) && !f.contains(el) && !el.inert) as HTMLElement[];
-      for (const el of out) el.inert = true;
-      was.current = true;
-      return () => { for (const el of out) el.inert = false; }; // 전송이 끝나거나 폼이 화면에서 빠질 때
-    } else if (was.current) {
+      out.current = (fields as HTMLButtonElement[]).filter((el) => (isEl(el) || el.type === "button") && !f.contains(el) && !el.inert);
+      for (const el of out.current) el.inert = true;
+    } else if (out.current) {
+      if (turn <= known.current) return look();
+      known.current = turn;
+      free(out);
       delete f.dataset.busy;
       f.inert = false;
       // 잠그느라 빠진 초점을 있던 칸으로 돌려놓는다(다른 곳으로 옮겨 가 있으면 그대로)
       if (from.current?.isConnected && document.activeElement === document.body) from.current.focus({ preventScroll: true });
       window.dispatchEvent(new CustomEvent<HTMLFormElement>(SENT, { detail: f }));
     }
-    was.current = pending;
-  }, [pending, form]);
+  }, [pending, turn, form]);
+  useEffect(() => () => free(out), []); // 보내는 중에 폼이 화면에서 빠질 때
   return null;
 }
+const free = (out: { current: HTMLElement[] | null }) => {
+  for (const el of out.current ?? []) el.inert = false;
+  out.current = null;
+};
