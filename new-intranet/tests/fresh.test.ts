@@ -124,6 +124,8 @@ const T = "__t_fresh";
 const acc = { bank: "KB국민은행", account: "111-22-333", holder: "티업체" };
 const mem = { neo_name: "시험직원", neo_id: `${T}_m`, neo_team: "기획실", neo_subteam: "__t신선팀", neo_manager: "", neo_auth: 1, neo_mail: "" };
 const actor = { neo_id: T, neo_name: "시험" };
+/** 직원 화면이 보내는 지문 */
+const mver = async (no: number) => verOf(await getMemberByNo(no), MEMBER_VER);
 let perAuditBefore: string | undefined;
 
 async function cleanup() {
@@ -268,7 +270,7 @@ describe("잠그고 다시 확인 — 화면을 연 뒤 남이 고치면 저장�
     await expect(updateMember(no, seen, { ...mem, neo_name: "바꿈" }, { pass: "second-pass-2" })).rejects.toThrow(STALE_SAVE);
     expect((await getMemberByNo(no))?.neo_name).toBe("시험직원");
     expect((await one<{ pass_hash: string }>("SELECT pass_hash FROM app_member_auth WHERE neo_id = ?", [mem.neo_id]))?.pass_hash).toBe(hash);
-    await deleteMember(no);
+    await deleteMember(no, await mver(no));
   });
 
   it("설정: 다른 사람이 같은 묶음을 먼저 저장했으면 막히고, 다른 묶음은 막히지 않는다", async (ctx) => {
@@ -328,19 +330,19 @@ describe("한 묶음 저장 — 뒷일이 실패하면 앞의 저장도 남지 �
     await expect(updateMember(no, seen, { ...m2, neo_name: "바꿈" }, { pass: "second-pass-2", alsoDo: boom })).rejects.toThrow("변경 기록 실패");
     expect((await getMemberByNo(no))?.neo_name).toBe("시험직원");
     expect((await one<{ pass_hash: string }>("SELECT pass_hash FROM app_member_auth WHERE neo_id = ?", [m2.neo_id]))?.pass_hash).toBe(hash);
-    await deleteMember(no);
+    await deleteMember(no, await mver(no));
   });
 
   it("직원 삭제: 변경 기록이 실패하면 직원·비밀번호가 남는다. 성공하면 셋 다 지워진다", async (ctx) => {
     if (!up) return ctx.skip();
     const m3 = { ...mem, neo_id: `${T}_m3` };
     const { no } = await insertMember(m3, "first-pass-1");
-    await expect(deleteMember(no, boom)).rejects.toThrow("변경 기록 실패");
+    await expect(deleteMember(no, await mver(no), boom)).rejects.toThrow("변경 기록 실패");
     expect(await getMemberByNo(no)).toBeTruthy();
     expect(await one("SELECT neo_id FROM app_member_auth WHERE neo_id = ?", [m3.neo_id])).toBeTruthy();
-    expect((await deleteMember(no))?.neo_id).toBe(m3.neo_id);
+    expect((await deleteMember(no, await mver(no)))?.neo_id).toBe(m3.neo_id);
     expect(await getMemberByNo(no)).toBeUndefined();
     expect(await one("SELECT neo_id FROM app_member_auth WHERE neo_id = ?", [m3.neo_id])).toBeUndefined();
-    expect(await deleteMember(no)).toBeNull();
+    expect(await deleteMember(no, "")).toBeNull();
   });
 });

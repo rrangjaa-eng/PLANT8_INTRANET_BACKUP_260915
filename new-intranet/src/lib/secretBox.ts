@@ -9,11 +9,11 @@ import crypto from "node:crypto";
 
 const PREFIX = "enc1:";
 
-function key(): Buffer {
+function key(use = "app_setting secret v1"): Buffer {
   const s = process.env.SESSION_SECRET;
   if (!s || s.length < 32) throw new Error("SESSION_SECRET 환경변수(32자 이상)가 필요합니다.");
   // 로그인 서명과 같은 값을 그대로 쓰지 않고, 쓰임새 이름을 붙여 따로 만든 열쇠
-  return Buffer.from(crypto.hkdfSync("sha256", s, "plant8", "app_setting secret v1", 32));
+  return Buffer.from(crypto.hkdfSync("sha256", s, "plant8", use, 32));
 }
 
 export const isSealed = (v: string) => v.startsWith(PREFIX);
@@ -38,3 +38,6 @@ export function unseal(stored: string): string | null {
     return null;
   }
 }
+
+/** 비밀 값이 바뀌었는지만 가리는 표시(화면 지문용). 서버 열쇠로 만들어, 이 표시만 보고 값을 맞혀 볼 수 없다 */
+export const secretMark = (plain: string) => (plain ? crypto.createHmac("sha256", key("app_setting secret mark v1")).update(plain).digest("hex").slice(0, 16) : "");

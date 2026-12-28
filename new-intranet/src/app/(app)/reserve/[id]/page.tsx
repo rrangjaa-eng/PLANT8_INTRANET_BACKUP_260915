@@ -1,17 +1,18 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { idOf, sp } from "@/lib/form";
+import { idOf, sp, withMsg } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
 import { showDate, showStamp } from "@/lib/dates";
-import { LAST_RESERVE, statusOf, USE_KINDS } from "@/lib/reserveRules";
-import { getReserve, listReserves, listUses, projectChoices, reserveVer } from "@/lib/repo/reserve";
+import { LAST_RESERVE, removalEffect, RESERVE_GONE, statusOf, USE_KINDS } from "@/lib/reserveRules";
+import { getReserve, listReserves, listUses, projectChoices, reserveTargetVer, reserveVer, verOfUse } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ActionForm } from "@/components/ActionForm";
 import { MoneyInput } from "@/components/AmountInput";
+import { StartMoney } from "@/components/StartMoney";
 import { ProjectPick } from "@/components/ProjectPick";
 import { DelButton } from "@/components/DelButton";
 import { removeReserve, removeUse, saveReserve, saveUse, toggleUse } from "../actions";
@@ -31,7 +32,8 @@ export default async function ReservePage({ params, searchParams }: { params: Pr
   const id = idOf((await params).id);
   const q = sp(await searchParams);
   const r = id ? await getReserve(id) : undefined;
-  if (!r) notFound();
+  // 다른 사람이 지운 리저브면 까닭 없는 「없는 주소」 대신 목록에서 알린다(5차 검토 81)
+  if (!r) redirect(withMsg("/reserve?tab=each", RESERVE_GONE, "error"));
   const [uses, projects, siblings] = await Promise.all([listUses({ reserve: id }), admin ? projectChoices() : Promise.resolve([]), listReserves({ bill: r.bill_id })]);
   const back = `/reserve/${id}`;
   return (
@@ -75,11 +77,11 @@ export default async function ReservePage({ params, searchParams }: { params: Pr
                         <button className="btn mini" type="submit">{u.state === "예정" ? "확정" : "예정으로"}</button>
                       </ActionForm>
                     )}
-                    <ActionForm action={removeUse}>
+                    <ActionForm ver={verOfUse(u)} action={removeUse}>
                       <input type="hidden" name="id" value={u.id} />
                       <input type="hidden" name="back" value={back} />
                       <input type="hidden" name="reserve_id" value={id} />
-                      <DelButton message={`이 ${u.kind} 내역(${won(Math.abs(u.amount))}원)을 지우시겠습니까?\n잔액이 그만큼 다시 늘어납니다.`} what={`${u.kind} 내역`} />
+                      <DelButton message={`이 ${u.kind} 내역(${u.kind === "조정" ? signedAmount(u.amount) : won(u.amount)}원)을 지우시겠습니까?\n잔액이 그만큼 ${removalEffect(u.amount).will}.`} what={`${u.kind} 내역`} />
                     </ActionForm>
                   </td>
                 )}
@@ -94,7 +96,7 @@ export default async function ReservePage({ params, searchParams }: { params: Pr
         <>
           <div className="panel">
             <h2>사용 내역 등록</h2>
-            <ActionForm action={saveUse} className="form-grid">
+            <ActionForm ver={reserveTargetVer(r)} action={saveUse} className="form-grid">
               <Once />
               <input type="hidden" name="reserve_id" value={id} />
               <input type="hidden" name="back" value={back} />
@@ -102,7 +104,7 @@ export default async function ReservePage({ params, searchParams }: { params: Pr
                 <label>종류
                   <select name="kind" defaultValue="사용">{USE_KINDS.map((k) => <option key={k}>{k}</option>)}</select>
                 </label>
-                <label>금액<MoneyInput name="use_amount" required allowNegative defaultValue={r.left > 0 ? r.left : ""} /></label>
+                <StartMoney name="use_amount" label="금액" start={r.left > 0 ? r.left : ""} neg />
                 <label>예정·확정(사용만)
                   <select name="state" defaultValue="예정"><option>예정</option><option>확정</option></select>
                 </label>
@@ -132,7 +134,7 @@ export default async function ReservePage({ params, searchParams }: { params: Pr
             </ActionForm>
             {r.use_n === 0 && (siblings.length > 1
               ? (
-                <ActionForm action={removeReserve} className="actions">
+                <ActionForm ver={reserveVer(r)} action={removeReserve} className="actions">
                   <input type="hidden" name="id" value={id} />
                   <DelButton label message="이 PO별 리저브를 삭제하시겠습니까?" what="PO별 리저브" />
                 </ActionForm>

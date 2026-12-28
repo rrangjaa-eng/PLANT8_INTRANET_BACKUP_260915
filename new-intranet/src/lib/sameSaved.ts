@@ -8,6 +8,7 @@ import { splitInvoiceAmount, typedAmount } from "./money";
 import { listCode } from "./projectCode";
 import { reasonShown, type Reason } from "./reasons";
 import { linesOf } from "./textLines";
+import { sameName } from "./roles";
 
 export const sameText = (a: string, b: string) => a.trim() === b.trim();
 /** 금액: 쉼표·빈칸(0) 차이는 같은 값. 숫자로 읽을 수 없는 글은 글자가 같을 때만 같다 */
@@ -64,3 +65,7 @@ export type Po = { gbn: string; no: string };
 export const samePo = (a: Po, b: Po) => a.gbn === b.gbn && (a.gbn !== "Y" || sameText(a.no, b.no));
 export type ClientPick = { client: string; name: string };
 export const sameClient = (a: ClientPick, b: ClientPick) => a.client === b.client && sameText(a.name, b.name);
+
+export type TeamPick = { team: string; leader: string };
+/** 팀장 여부는 고른 팀의 팀장이라는 뜻이라(저장 값 = 그 팀의 팀장) 팀과 함께 견준다 */
+export const sameTeamPick = (a: TeamPick, b: TeamPick) => sameName(a.team, b.team) && a.leader === b.leader;
