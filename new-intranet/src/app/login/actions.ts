@@ -5,7 +5,9 @@ import { cutSessions, getMemberById, LOGIN_LOCK_AT, verifyLogin } from "@/lib/re
 import { endSession, requireUser, startSession } from "@/lib/session";
 import { qs, safePath, str } from "@/lib/form";
 import { run } from "@/lib/action";
+import { headers } from "next/headers";
 import { homePath } from "@/lib/device";
+import { deviceName } from "@/lib/deviceName";
 import { logError } from "@/lib/log";
 
 const WRONG_MSG = `아이디 또는 비밀번호가 맞지 않습니다. 같은 아이디로 ${LOGIN_LOCK_AT}번 연달아 틀리면 계정이 잠깁니다.`;
@@ -18,6 +20,8 @@ export async function loginAction(fd: FormData) {
     const next = safePath(str(fd, "next", 1000), "");
     const back = (error: string) => "/login" + qs({ next, error });
     if (!id || !pass) redirect(back("아이디와 비밀번호를 입력해 주세요."));
+    // 어느 기기에서 로그인했는지 기록에 함께 남긴다(불편-34)
+    const device = `기기: ${deviceName((await headers()).get("user-agent"))}`;
     const known = await getMemberById(id);
     const r = await verifyLogin(id, pass);
     if (!r.ok) {
@@ -27,7 +31,7 @@ export async function loginAction(fd: FormData) {
         {
           kind: "login", action: r.locked ? "로그인 잠김" : "로그인 실패", num: known?.neo_no,
           title: known ? `${known.neo_name} (${known.neo_id})` : "등록되지 않은 아이디",
-          note: r.locked ? `비밀번호를 ${LOGIN_LOCK_AT}번 연달아 틀려 잠긴 계정` : known ? "비밀번호가 맞지 않거나 로그인이 막힌 계정" : "없는 아이디로 로그인 시도",
+          note: `${r.locked ? `비밀번호를 ${LOGIN_LOCK_AT}번 연달아 틀려 잠긴 계정` : known ? "비밀번호가 맞지 않거나 로그인이 막힌 계정" : "없는 아이디로 로그인 시도"} (${device})`,
         },
       );
       // 잠기지 않은 실패는 아이디가 있는지 없는지 드러내지 않는 같은 글로 답한다
@@ -35,7 +39,7 @@ export async function loginAction(fd: FormData) {
     }
     const m = r.member;
     await startSession(m.neo_no);
-    await audit(m, { kind: "login", action: "로그인", num: m.neo_no, title: `${m.neo_name} (${m.neo_id})` });
+    await audit(m, { kind: "login", action: "로그인", num: m.neo_no, title: `${m.neo_name} (${m.neo_id})`, note: device });
     // 보관 기간이 지난 변경 기록을 지운다(열람 1년·나머지 5년, lib/audit KEEP). 못 지워도 로그인은 그대로
     await pruneAudit().catch((e) => logError("audit", "지난 변경 기록을 지우지 못함", e));
     // 첫 화면은 화면 모양과 같은 기준(폭 760px)으로: 좁으면 결재 대기, 넓으면 프로젝트 목록. 폭을 모르면 기기 종류로 정한다

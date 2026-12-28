@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
-import { kstYear, showStamp, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
+import { DATE_RANGE, kstTodayIso, kstYear, showStamp, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
 import { readSettingsNow, settingsVer } from "@/lib/settings";
 import { smtpConfig } from "@/lib/mail";
 import { isMailPort, MAIL_PORTS, SECTION_KEYS, TEAM_RENAME_WAIT } from "@/lib/settingsRules";
@@ -19,6 +19,7 @@ import { renameTeamAction, reserveMenuAction, saveSettingsAction, testMailAction
 import { closeBlock } from "@/lib/reserveRules";
 import { ledgerTotals } from "@/lib/repo/reserve";
 import { won } from "@/lib/money";
+import { DateInput } from "@/components/DateInput";
 import { ActionForm } from "@/components/ActionForm";
 import { logError } from "@/lib/log";
 
@@ -26,6 +27,7 @@ import { logError } from "@/lib/log";
 export const metadata = { title: "시스템 설정" };
 
 const SECTIONS = [
+  ["notice", "공지"],
   ["years", "목록 연도"],
   ["teams", "팀 목록"],
   ["payment", "페이먼트"],
@@ -90,6 +92,24 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <nav className="inline wrap-row mb10" aria-label="설정 묶음">
         {SECTIONS.map(([id, label]) => <a key={id} className="btn small" href={`#${id}`}>{label}</a>)}
       </nav>
+
+      <Section id="notice">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.notice)} action={saveSettingsAction} className="form">
+          <input type="hidden" name="section" value="notice" />
+          <label className="label" htmlFor="st-notice">공지</label>
+          <span>
+            <textarea id="st-notice" name="notice" rows={3} maxLength={300} defaultValue={st.notice} placeholder="예: 이번 달 마감은 25일입니다." />
+            <small className="muted">모든 직원의 모든 화면 맨 위에 보입니다. 열어 둔 화면에도 1분 안에 나옵니다. 비우고 저장하면 사라집니다.</small>
+          </span>
+          <label className="label" htmlFor="st-noticeUntil">공지 종료일</label>
+          <span>
+            <DateInput id="st-noticeUntil" name="noticeUntil" defaultValue={st.noticeUntil} min={DATE_RANGE.min} max={DATE_RANGE.max} />
+            <small className="muted"> 이날까지 보입니다. 비워 두면 지울 때까지 보입니다.</small>
+            {st.notice && st.noticeUntil && st.noticeUntil < kstTodayIso() && <small className="chip warn"> 종료일이 지나 지금은 보이지 않습니다.</small>}
+          </span>
+          <Save />
+        </ActionForm>
+      </Section>
 
       <Section id="years">
         <ActionForm ver={settingsVer(st, SECTION_KEYS.years)} action={saveSettingsAction} className="form">

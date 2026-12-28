@@ -1,0 +1,110 @@
+/** 모든 화면의 안내(저장 막힘·시험 기간·관리팀 공지·예전 인트라넷 자료 시각): 묻는 주소(site-notes)와 틀이 같은 한 곳(lib/siteNotes)을 쓴다 */
+import fs from "node:fs";
+import path from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const user = vi.hoisted(() => ({ now: null as object | null }));
+const state = vi.hoisted(() => ({ blocked: null as string | null, done: false, sync: null as object | null, settings: { notice: "", noticeUntil: "" } }));
+vi.mock("@/lib/session", () => ({ currentUser: async () => user.now }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/settings", () => ({ getSettings: async () => state.settings }));
+vi.mock("@/lib/cutover", () => ({
+  savesBlocked: async () => state.blocked,
+  cutoverDone: async () => state.done,
+  getSyncState: async () => state.sync,
+  syncHealth: async () => ({ checked: null, failed: null }),
+  syncFailing: () => false,
+}));
+import { GET } from "@/app/(app)/site-notes/route";
+import { forgetSiteNotes } from "@/lib/siteNotes";
+import { noticeText, sourceNote, SYNC_LATE_MIN, TRIAL_NOTE } from "@/lib/siteNotesText";
+import { deviceName } from "@/lib/deviceName";
+import { whoLabel } from "@/lib/roles";
+
+const src = (f: string) => fs.readFileSync(path.join(process.cwd(), f), "utf8");
+
+describe("모든 화면의 안내", () => {
+  beforeEach(() => {
+    user.now = { neo_num: 1 };
+    Object.assign(state, { blocked: null, done: false, sync: null, settings: { notice: "", noticeUntil: "" } });
+    forgetSiteNotes();
+  });
+  it("로그인한 사람에게 지금 막힌 까닭을 그대로 주고, 풀리면 null(남겨 두지 않는다). 브라우저에도 남기지 않는다", async () => {
+    state.blocked = "전환이 예약되어 있어 저장할 수 없습니다.";
+    const r = await GET();
+    expect((await r.json()).blocked).toBe(state.blocked);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    state.blocked = null;
+    expect((await (await GET()).json()).blocked).toBeNull();
+  });
+  it("로그인하지 않았으면 아무것도 주지 않는다", async () => {
+    user.now = null;
+    state.blocked = "막힘";
+    const r = await GET();
+    expect(r.status).toBe(401);
+    expect(await r.json()).toEqual({});
+  });
+  it("전환 전에는 시험 기간 안내가 있고, 전환이 끝나면 시험 기간 안내와 예전 인트라넷 자료 줄이 저절로 사라진다(불편-7·48)", async () => {
+    state.sync = { imported_ref: "sync/20261228T051500Z.fp.txt", pending_ref: null, checked_at: "2026-12-28 14:20:00" };
+    let j = await (await GET()).json();
+    expect(j.trial).toBe(TRIAL_NOTE);
+    expect(j.source.text).toContain("14:15까지");
+    state.done = true;
+    forgetSiteNotes();
+    j = await (await GET()).json();
+    expect([j.trial, j.source]).toEqual([null, null]);
+  });
+  it("틀은 처음 값만 그리지 않고 다시 묻는 안내를 쓴다", () => {
+    expect(src("src/app/(app)/layout.tsx")).toContain("<SiteNotes initial={notes}>");
+    expect(src("src/components/SiteNotes.tsx")).toMatch(/fetch\("\/site-notes"/);
+  });
+});
+
+describe("관리팀 공지(불편-119)", () => {
+  it("종료일 그날까지 보이고, 비워 두면 지울 때까지 보인다", () => {
+    const n = { notice: "이번 달 마감은 25일입니다.", noticeUntil: "2026-12-25" };
+    expect(noticeText(n, "2026-12-25")).toBe(n.notice);
+    expect(noticeText(n, "2026-12-26")).toBeNull();
+    expect(noticeText({ ...n, noticeUntil: "" }, "2030-01-01")).toBe(n.notice);
+    expect(noticeText({ notice: "", noticeUntil: "" }, "2026-12-25")).toBeNull();
+  });
+});
+
+describe("예전 인트라넷 자료 시각(불편-47)", () => {
+  // 2026-12-28(월) 14:15 한국 시간에 뜬 자료
+  const s = { imported_ref: "sync/20261228T051500Z.fp.txt", pending_ref: null, checked_at: "2026-12-28 14:20:00" };
+  const at = (kst: string) => new Date(`${kst.replace(" ", "T")}+09:00`);
+  it("오늘이면 시각만, 다른 날이면 날짜도", () => {
+    expect(sourceNote(s, false, at("2026-12-28 14:30:00"))).toMatchObject({ bad: false, text: expect.stringMatching(/^예전 인트라넷 자료 14:15까지/) });
+    expect(sourceNote({ ...s, checked_at: "2026-12-29 09:00:00" }, false, at("2026-12-29 09:05:00"))?.text).toMatch(/^예전 인트라넷 자료 2026\.12\.28 14:15까지/);
+  });
+  it("실패·작업이 돌지 않음·예전 인트라넷이 보내지 않음이면 글이 바뀐다", () => {
+    expect(sourceNote(s, true, at("2026-12-28 14:30:00"))?.bad).toBe(true);
+    expect(sourceNote(s, false, new Date(at("2026-12-28 14:20:00").getTime() + (SYNC_LATE_MIN + 1) * 60_000))?.bad).toBe(true);
+    expect(sourceNote({ ...s, checked_at: "2026-12-30 14:20:00" }, false, at("2026-12-30 14:25:00"))?.bad).toBe(true);
+  });
+  it("반영한 자료가 아직 없으면 보이지 않는다", () => {
+    expect(sourceNote({ ...s, imported_ref: null }, false)).toBeNull();
+    expect(sourceNote(null, false)).toBeNull();
+  });
+});
+
+describe("누구로·어느 기기에서 (불편-34·122)", () => {
+  const m = (neo_subteam: string, neo_manager = "") => whoLabel({ neo_name: "김하나", neo_subteam, neo_manager });
+  it("이름, 팀, 자격", () => {
+    expect(m("기획1팀", "기획1팀")).toBe("김하나, 기획1팀, 팀장");
+    expect(m("기획1팀")).toBe("김하나, 기획1팀, 직원");
+    expect(m("기획1팀", "기획2팀")).toBe("김하나, 기획1팀, 직원"); // 다른 팀 팀장 값은 권한이 없다
+    expect(m("관리팀", "admin")).toBe("김하나, 관리팀, 팀장");
+    expect(m("대표", "ceo")).toBe("김하나, 대표");
+    expect(m("대표")).toBe("김하나, 대표 팀, 직원");
+    expect(m("")).toBe("김하나, 팀 없음, 직원");
+  });
+  it("기기 이름은 정해 둔 말로만(보낸 글자를 그대로 남기지 않는다)", () => {
+    expect(deviceName("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 Edg/140.0")).toBe("윈도우 PC · 엣지");
+    expect(deviceName("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1")).toBe("아이폰 · 사파리");
+    expect(deviceName("Mozilla/5.0 (Linux; Android 15; SM-S921N) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/27.0 Chrome/125.0 Mobile Safari/537.36")).toBe("안드로이드 휴대폰 · 삼성 인터넷");
+    expect(deviceName("<script>alert(1)</script>")).toBe("알 수 없는 기기");
+    expect(deviceName(null)).toBe("알 수 없는 기기");
+  });
+});

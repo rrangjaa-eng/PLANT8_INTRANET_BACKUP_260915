@@ -7,7 +7,7 @@ import { COMMON, MGMT_SUBTEAMS, MGMT_TEAM, nameKey, PLAN_TEAM, ROLE_ADMIN, ROLE_
 import { DEFAULT_PAY_DATE_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
 import { checkTaxRules, DEFAULT_TAX_RULES, findRule, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
 import { josa } from "./josa";
-import { YEAR_MAX, YEAR_MIN, yearInRange } from "./dates";
+import { toIso, YEAR_MAX, YEAR_MIN, yearInRange } from "./dates";
 import { logError } from "./log";
 
 /** 메일 서버 포트로 쓸 수 있는 값 (아무 포트로나 접속해 보는 데 쓰이지 않게) */
@@ -49,6 +49,10 @@ export type Settings = {
   /** 변경 기록 한 쪽 줄 수 */
   perAudit: number;
   siteName: string;
+  /** 모든 화면 위에 보이는 관리팀 공지. "" = 없음 */
+  notice: string;
+  /** 공지를 보일 마지막 날(2026-12-31). "" = 지울 때까지 */
+  noticeUntil: string;
   /** 좁은 왼쪽 메뉴에 보이는 짧은 이름 */
   siteShort: string;
   /**
@@ -88,6 +92,8 @@ export const DEFAULTS: Settings = {
   perAudit: 50,
   siteName: "PLANT8",
   siteShort: "P8",
+  notice: "",
+  noticeUntil: "",
   // 12-24 사용자 결정: 리저브 메뉴는 닫힌 채로 배포한다
   reserveOn: false,
 };
@@ -204,6 +210,8 @@ export function parseSettings(raw: Record<string, string>): Settings {
     perPartners: intIn(s("perPartners"), 5, 200) ?? d.perPartners,
     perAudit: intIn(s("perAudit"), 5, 200) ?? d.perAudit,
     siteName,
+    notice: (s("notice") ?? "").trim(),
+    noticeUntil: toIso(s("noticeUntil")),
     siteShort: (s("siteShort") ?? "").trim() || d.siteShort,
     reserveOn: s("reserveOn") === undefined ? d.reserveOn : s("reserveOn") === "Y",
   };
@@ -215,6 +223,7 @@ export function parseSettings(raw: Record<string, string>): Settings {
  * 저장(settings/actions.ts)은 묶음이 돌려준 칸이 이 목록 밖이면 멈춘다: 확인 칸과 저장 칸이 늘 같은 목록이다.
  */
 export const SECTION_KEYS = {
+  notice: ["notice", "noticeUntil"],
   years: ["yearFrom", "yearTo"],
   teams: ["teams"],
   payment: ["taxRules", "payDateReasons", "rejectReasons"],

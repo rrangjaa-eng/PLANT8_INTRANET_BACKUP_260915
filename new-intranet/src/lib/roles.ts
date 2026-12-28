@@ -151,6 +151,14 @@ export function approverSubteam(writer: Member | undefined, p: { subteam: string
   return writer && canSeeProject(writer, p) ? writer.neo_subteam : p.subteam;
 }
 
+/** 화면 위에 보이는 「김○○, 기획1팀, 팀장」: 지금 어떤 자격으로 보고 있는지(불편-122). 권한과 같은 roleOf 로 만든다 */
+export function whoLabel(m: Pick<Member, "neo_name" | "neo_subteam" | "neo_manager">): string {
+  const { team, leader, level } = roleOf(m);
+  const place = team || "팀 없음";
+  // 대표 팀의 대표 본인은 「대표」 한 번만
+  return [teamName(m.neo_name), ...(level === "ceo" ? [CEO_SUBTEAM] : [isCeo(m) ? `${CEO_SUBTEAM} 팀` : place, leader ? "팀장" : "직원"])].join(", ");
+}
+
 export function managerLabel(v: string | null): string {
   const t = teamName(v);
   if (!t) return "팀장아님";

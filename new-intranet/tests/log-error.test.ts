@@ -5,7 +5,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { errorSummary, logError, logRequestError, logWarn } from "../src/lib/log";
+import { inspect } from "node:util";
+import { errorSummary, logError, logRequestError, logWarn, scrubDbError } from "../src/lib/log";
 
 /** mysql2 가 실제로 던지는 오류 모양: 메시지·sqlMessage 에 값, sql 에 값을 채운 문장 */
 function dbError() {
@@ -36,6 +37,20 @@ describe("오류 기록에서 실제 값 빼기", () => {
     expect(j).toMatchObject({ severity: "ERROR", path: "/partners/12" });
     expect(j.message).toBe("[action] 저장 실패: DB 오류 ER_DUP_ENTRY(1062) app_partner_account.uq_acct");
     expect(j.stack).toMatch(/log-error\.test/);
+  });
+  it("DB 를 부르는 곳이 던지는 오류에는 값이 없다: 오류 객체를 통째로 찍어도(Next) 문장·값이 나오지 않고, 칸 이름 안내는 그대로", () => {
+    const e = scrubDbError(dbError());
+    for (const v of SECRETS) {
+      expect(inspect(e)).not.toContain(v);
+      expect(e.message + e.stack).not.toContain(v);
+    }
+    expect(e).toMatchObject({ code: "ER_DUP_ENTRY", errno: 1062 });
+    expect(errorSummary(e)).toBe("DB 오류 ER_DUP_ENTRY(1062) app_partner_account.uq_acct");
+    expect(e.stack).toMatch(/log-error\.test/);
+    const db = fs.readFileSync(path.resolve(__dirname, "../src/lib/db.ts"), "utf8");
+    expect(db.match(/throw scrubDbError\(e\)/g)?.length).toBe(2);
+    const plain = new Error("행사명을 입력해 주세요.");
+    expect(scrubDbError(plain).message).toBe("행사명을 입력해 주세요.");
   });
   it("경고는 WARNING 한 줄로, 경보가 찾는 「[tag] 경고:」 글자로 남긴다", () => {
     const out: string[] = [];

@@ -3,7 +3,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { showStamp } from "@/lib/dates";
 import { RENUMBER_FROM_YY } from "@/lib/projectCode";
-import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_QUIET_MIN, cutoverRef, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputOpen, recentSyncLog, syncHealth } from "@/lib/cutover";
+import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_QUIET_MIN, cutoverRef, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputOpen, recentSyncLog, syncFailing, syncHealth } from "@/lib/cutover";
 import { dumpWhen, sourceSilent } from "@/lib/syncDump";
 import { legacyLabel } from "@/lib/legacyTables";
 import type { CutoverReport, Totals } from "@/lib/afterCutover";
@@ -36,7 +36,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
   await requireAdminTeam();
   const q = sp(await searchParams);
   const [cut, log, health, state] = await Promise.all([getCutover(), recentSyncLog(200), syncHealth(), getSyncState()]);
-  const failing = health.failed && (!health.checked || health.failed.run_at > health.checked.run_at);
+  const failing = syncFailing(health);
   const runs = log.filter((r) => r.kind === "실행").slice(0, 10);
   const notes = log.filter((r) => r.kind !== "실행").slice(0, 100);
   const pending = cut?.status === "requested" || cut?.status === "running";

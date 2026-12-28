@@ -26,6 +26,25 @@ export function errorSummary(e: unknown): string {
   return typeof e === "string" ? e : "알 수 없는 오류";
 }
 
+/**
+ * DB 오류에서 값을 떼어 낸다. DB 를 부르는 곳(lib/db rows·one·exec·tx)이 던지기 전에 거친다.
+ * 우리 기록(logError)만 값을 빼면 모자란다: 화면을 그리다 난 오류는 Next 가 오류 객체를 통째로 찍어(메시지·호출 위치·보이는 속성)
+ * 계좌번호·예금주가 든 저장 문장이 서버 기록에 남았다. 그래서 오류 객체 자체에 값을 남기지 않는다.
+ * 저장 실패 안내(lib/action.dbMessage)가 칸 이름을 읽는 sqlMessage 는 찍히지 않는 속성으로만 둔다.
+ */
+export function scrubDbError<E>(e: E): E {
+  if (!isDb(e)) return e;
+  const sum = errorSummary(e);
+  const frames = (e.stack ?? "").split("\n").filter((l) => /^\s+at /.test(l));
+  const o = e as Error & DbLike & { sql?: unknown };
+  const raw = o.sqlMessage;
+  delete o.sql;
+  if (raw !== undefined) Object.defineProperty(o, "sqlMessage", { value: raw, enumerable: false, configurable: true, writable: true });
+  Object.defineProperty(o, "message", { value: sum, enumerable: false, configurable: true, writable: true });
+  Object.defineProperty(o, "stack", { value: [`Error: ${sum}`, ...frames].join("\n"), enumerable: false, configurable: true, writable: true });
+  return e;
+}
+
 /** 오류 객체에서 호출 위치만(첫 줄 = 메시지는 값이 들 수 있어 뺀다) */
 function where(e: unknown): string | undefined {
   if (!(e instanceof Error) || !e.stack) return undefined;

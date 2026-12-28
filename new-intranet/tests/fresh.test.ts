@@ -108,7 +108,7 @@ describe("잠그고 다시 확인 — 코드 검사", () => {
       "reserve/[id]/page.tsx": /ver=\{reserveVer\(/,
     };
     for (const [p, re] of Object.entries(pages)) expect(read(`src/app/(app)/${p}`), p).toMatch(re);
-    expect(read("src/app/(app)/settings/page.tsx").match(/ver=\{settingsVer\(st, SECTION_KEYS\.\w+\)\} action=\{saveSettingsAction\}/g)?.length).toBe(6);
+    expect(read("src/app/(app)/settings/page.tsx").match(/ver=\{settingsVer\(st, SECTION_KEYS\.\w+\)\} action=\{saveSettingsAction\}/g)?.length).toBe(Object.keys(SECTION_KEYS).length);
     expect(read("src/app/(app)/ledger/page.tsx")).toMatch(/ledgerSig\(/);
     // 숨은 지문 칸을 직접 그리는 곳은 ActionForm 하나뿐이다(직접 그리면 지문이 바뀌어도 폼이 새로 서지 않는다)
     const raw = filesUnder(path.join(ROOT, "src")).filter((f) => /name="_ver"/.test(fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))).map((f) => path.relative(ROOT, f));

@@ -251,6 +251,9 @@ export async function syncHealth(): Promise<SyncHealth> {
   return { checked: (await last("확인")) ?? null, failed: (await last("실패")) ?? null };
 }
 
+/** 마지막 가져오기가 실패했고 그 뒤 성공한 적이 없나(「자료 가져오기·전환」 화면과 모든 화면 아래 안내가 같이 쓴다) */
+export const syncFailing = (h: SyncHealth): boolean => !!h.failed && (!h.checked || h.failed.run_at > h.checked.run_at);
+
 /* ───── 지금 반영된 예전 인트라넷 자료 (app_sync_state, sql/050) ───── */
 
 /**

@@ -3,7 +3,8 @@ import { PHONE_QUERY } from "@/lib/breakpoints";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ICON } from "./NavLinks";
+import { ICON } from "@/lib/icons";
+import { LinkWait } from "./LinkWait";
 
 type Item = { href: string; label: string; icon: keyof typeof ICON };
 
@@ -13,7 +14,7 @@ type Item = { href: string; label: string; icon: keyof typeof ICON };
  * 「전체」 창은 브라우저 기본 대화창(dialog, showModal)이다: 열면 초점이 창 안 첫 메뉴로 가고, 창 뒤 화면은 눌리거나
  * 읽히지 않으며, Esc 로 닫히고, 닫으면 초점이 「전체」 단추로 돌아온다. 예전엔 div 라 키보드·화면 읽기 초점이 창 뒤에 남았다.
  */
-export function TabBar({ tabs, more }: { tabs: Item[]; more: Item[] }) {
+export function TabBar({ tabs, more, who }: { tabs: Item[]; more: Item[]; /** 「김○○, 기획1팀, 팀장」 */ who: string }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const dlg = useRef<HTMLDialogElement>(null);
@@ -41,14 +42,23 @@ export function TabBar({ tabs, more }: { tabs: Item[]; more: Item[] }) {
       {/* 창 밖(어두운 곳)을 누르면 닫는다: 그 자리를 누르면 대화창 자신이 눌린다. Esc 등으로 닫히면 onClose 가 상태를 맞춘다 */}
       <dialog ref={dlg} className="tab-sheet" aria-label="전체 메뉴" onClose={() => setOpen(false)} onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
         <ul>
+          <li className="who">{who}</li>
           {more.map((i) => (
             <li key={i.href} className={i.href === cur ? "on" : undefined}>
               <Link href={i.href} aria-current={i.href === cur ? "page" : undefined}>
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON[i.icon]} /></svg>
                 {i.label}
+                <LinkWait />
               </Link>
             </li>
           ))}
+          {/* 사용설명서는 PDF 라 새 탭으로 연다 */}
+          <li>
+            <a href="/manual" target="_blank" rel="noopener">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON.book} /></svg>
+              사용설명서
+            </a>
+          </li>
         </ul>
       </dialog>
       <nav className="tabbar" aria-label="아래쪽 메뉴">
@@ -56,6 +66,7 @@ export function TabBar({ tabs, more }: { tabs: Item[]; more: Item[] }) {
           <Link key={i.href} href={i.href} className={!open && i.href === cur ? "on" : undefined} aria-current={i.href === cur ? "page" : undefined}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON[i.icon]} /></svg>
             <span>{i.label}</span>
+            <LinkWait />
           </Link>
         ))}
         {more.length > 0 && (

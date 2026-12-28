@@ -1,7 +1,7 @@
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { nowKst } from "./dates";
 import { DuplicateSubmit, giveBack, takeToken, tokenWritten } from "./once";
-import { logSlow, logWarn } from "./log";
+import { logSlow, logWarn, scrubDbError } from "./log";
 import { SLOW, secText } from "./slow";
 
 declare global {
@@ -137,10 +137,12 @@ export async function takeConn(p: Pool = pool(), limitMs: number = DB_LIMITS.acq
 
 /** 연결 묶음(pool)으로 부른 질의도 연결 받기 한도를 지킨다. 트랜잭션 연결을 넘기면 그 연결로 바로 */
 async function onDb<T>(db: Db, run: (c: Db) => Promise<T>): Promise<T> {
-  if (!("getConnection" in db)) return run(db);
+  // 오류에 붙은 저장 문장·값은 여기서 떼고 던진다(log.scrubDbError)
+  const clean = (c: Db) => run(c).catch((e: unknown) => { throw scrubDbError(e); });
+  if (!("getConnection" in db)) return clean(db);
   const c = await takeConn(db);
   try {
-    return await run(c);
+    return await clean(c);
   } finally {
     c.release();
   }
@@ -253,7 +255,7 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
         broken = true;
         conn.destroy(); // 이름 잠금(GET_LOCK)도 연결과 함께 풀린다
       });
-      throw e;
+      throw scrubDbError(e);
     }
   } finally {
     // 잠금 풀기가 실패한 연결을 묶음에 돌려보내면 그 연결이 이름 잠금을 쥔 채 남아 같은 잠금의 저장이 모두 막힌다 → 버려서 함께 푼다

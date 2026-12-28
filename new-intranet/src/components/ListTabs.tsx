@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { qs } from "@/lib/form";
+import { LinkWait } from "./LinkWait";
 
 export type ListView = "all" | "mine" | "turn";
 
@@ -10,7 +11,7 @@ export type ListView = "all" | "mine" | "turn";
  */
 export function ListTabs({ base, view, year, mine, turn = false }: { base: string; view: ListView; year: Record<string, string | undefined>; mine: Record<string, string>; turn?: boolean }) {
   const tab = (v: ListView, label: string, params: Record<string, string | undefined>) => (
-    <Link href={base + qs(params)} aria-current={view === v ? "page" : undefined}>{label}</Link>
+    <Link href={base + qs(params)} aria-current={view === v ? "page" : undefined}>{label}<LinkWait /></Link>
   );
   return (
     <nav className="seg-tabs" aria-label="보기">

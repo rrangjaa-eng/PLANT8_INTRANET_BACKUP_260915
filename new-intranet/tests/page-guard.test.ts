@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
  *   User: 로그인한 직원 누구나(권한은 업무 규칙이 따로 본다) · Mgmt: 경영관리(관리팀·대표) · AdminTeam: 관리팀 계정만
  *   AdminTeam(안에서): 로그인 확인 뒤 같은 동작 안에서 관리팀이 아니면 오류 문구로 막는다(입력 칸 아래 안내를 보이려고)
  */
-type Level = "User" | "Mgmt" | "AdminTeam" | "AdminTeam(안에서)" | "User(401)";
+type Level = "User" | "Mgmt" | "AdminTeam" | "AdminTeam(안에서)" | "User(401)" | "User(307)";
 
 const PAGES: Record<string, Level> = {
   "[...missing]": "User",
@@ -28,7 +28,7 @@ const PAGES: Record<string, Level> = {
   partners: "User",
   payments: "User",
   "payments/request": "User",
-  profile: "AdminTeam",
+  profile: "User", // 자기 것 보기는 모두, 고치기(saveProfile)는 관리팀(12-28 결정)
   "projects/[id]/edit": "User",
   "projects/[id]/lines": "User",
   "projects/[id]/preview": "User",
@@ -51,7 +51,8 @@ const PAGES: Record<string, Level> = {
 /** 내려받기 등 화면 밖 주소(route.ts)의 동작(GET·POST …)도 화면과 같이 스스로 막아야 한다 */
 const ROUTES: Record<string, Level> = {
   "settings/sync/after-cutover/csv GET": "AdminTeam",
-  "save-block GET": "User(401)",
+  "site-notes GET": "User(401)",
+  "manual GET": "User(307)",
 };
 
 const ACTIONS: Record<string, Level> = {
@@ -122,6 +123,8 @@ function levelOf(body: string, helpers: Record<string, string> = {}): Level | nu
   const req = [...all.matchAll(/(?:await|return) require(User|Mgmt|AdminTeam)\(\)/g)].map((m) => m[1] as "User" | "Mgmt" | "AdminTeam");
   // 화면이 아니라 화면 코드가 부르는 주소: 로그인 화면으로 넘기지 않고 401 로 답한다
   if (/if \(!\(await currentUser\(\)\)\) return Response\.json\(\{\}, \{ status: 401/.test(all)) return "User(401)";
+  // 새 탭으로 여는 주소(사용설명서): 로그인 화면으로 보낸다
+  if (/if \(!me\) return new Response\(null, \{ status: 307, headers: \{ Location: "\/login/.test(all) && /const me = await currentUser\(\);/.test(all)) return "User(307)";
   if (!req.length) return null;
   if (req.includes("AdminTeam")) return "AdminTeam";
   if (req.includes("Mgmt")) return "Mgmt";

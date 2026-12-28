@@ -1,5 +1,5 @@
 "use server";
-import { YEAR_MAX, YEAR_MIN } from "@/lib/dates";
+import { kstTodayIso, parseYmd, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, str, text, withMsg } from "@/lib/form";
@@ -49,6 +49,13 @@ function intOrDefault(fd: FormData, k: string, label: string, min: number, max: 
 
 async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<SettingsPatch> {
   switch (sec) {
+    case "notice": {
+      const notice = text(fd, "notice", 300, "공지");
+      const noticeUntil = str(fd, "noticeUntil", 10);
+      if (noticeUntil && !parseYmd(noticeUntil)) throw new FormError("공지 종료일을 확인해 주세요.");
+      if (notice && noticeUntil && noticeUntil < kstTodayIso()) throw new FormError("공지 종료일이 지난 날입니다. 오늘이나 그 뒤 날짜로 적어 주세요.");
+      return { notice, noticeUntil: notice ? noticeUntil : "" };
+    }
     case "years": {
       const yearFrom = yearOf(fd, "yearFrom", "첫 해");
       const yearTo = yearOf(fd, "yearTo", "마지막 해");
@@ -129,6 +136,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
 }
 
 const NAME: Record<Section, string> = {
+  notice: "공지",
   years: "목록 연도",
   teams: "팀 목록",
   payment: "페이먼트",
