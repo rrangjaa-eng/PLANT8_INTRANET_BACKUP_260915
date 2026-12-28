@@ -16,7 +16,7 @@ export async function SyncDropNote({ refs }: { refs: { tbl: string; pk: string |
       <ul>
         {lines.map((l) => <li key={l}>{l}</li>)}
       </ul>
-      <small>예전 인트라넷 값이 맞으면 이 화면에서 다시 고쳐 저장해 주세요.</small>
+      <small>예전 인트라넷 값이 맞으면 그 자료를 고치는 화면에서 다시 고쳐 저장해 주세요. 직접 고칠 수 없으면 관리팀에 말해 주세요.</small>
     </div>
   );
 }

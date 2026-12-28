@@ -1,6 +1,6 @@
 import { SignJWT } from "jose";
 import { describe, expect, it } from "vitest";
-import { sessionEnd, sessionEndText } from "@/lib/sessionEnd";
+import { sessionEnd, sessionEndText, sessionValid } from "@/lib/sessionEnd";
 
 const key = new TextEncoder().encode("k".repeat(32));
 const token = (iat: number, exp: number, k = key) =>
@@ -20,5 +20,20 @@ describe("로그인이 풀린 까닭 안내", () => {
   });
   it("주소에 적힌 모르는 값은 화면에 나오지 않는다", () => {
     for (const v of [undefined, "", "1a", "<b>", "99999"]) expect(sessionEndText(v)).toBe("");
+  });
+});
+
+describe("로그인 끊기 판 번호", () => {
+  it("로그인할 때의 번호와 지금 번호가 같을 때만 통한다(시각은 보지 않는다)", () => {
+    expect(sessionValid({ iat: 100, cut: 0 }, null)).toBe(true);
+    expect(sessionValid({ iat: 100, cut: 100 }, 100)).toBe(true);
+    expect(sessionValid({ iat: 100, cut: 0 }, 100)).toBe(false); // 끊은 그 1초 안에 먼저 한 로그인
+    expect(sessionValid({ iat: 100, cut: 100 }, 101)).toBe(false);
+  });
+  it("번호가 없는 쿠키(배포 전 로그인)는 받은 시각으로 견주어 그대로 통한다", () => {
+    expect(sessionValid({ iat: 100 }, null)).toBe(true);
+    expect(sessionValid({ iat: 100 }, 100)).toBe(true);
+    expect(sessionValid({ iat: 99 }, 100)).toBe(false);
+    expect(sessionValid({}, 100)).toBe(false);
   });
 });

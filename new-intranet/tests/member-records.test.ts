@@ -23,7 +23,7 @@ import { verOf } from "@/lib/ver";
 import {
   deleteMember, getMemberById, HAS_RECORDS, idsWithRecords, insertMember, leaderIdForSubteam, leaderSeat, MEMBER_VER, NEEDS_NEXT, NEXT_LATER,
   personLabels, personNames, updateMember, USED_ID, WORK_BY_ID, type MemberInput,
-  DUP_ID, ONLY_CEO, ONLY_LEADER, passwordMatches, PROFILE_VER, renameSubteam, saveOwnProfile, setPassword, teamLeaders,
+  DUP_ID, ONLY_CEO, ONLY_LEADER, passwordMatches, PROFILE_VER, renameSubteam, saveOwnProfile, setPassword, soleLead, teamLeaders, verifyLogin,
 } from "@/lib/repo/members";
 import { GET as manual } from "@/app/(app)/manual/route";
 import ProfilePage from "@/app/(app)/profile/page";
@@ -267,6 +267,36 @@ describe.skipIf(!up)("동시 저장·화면이 본 값·대표 자리 (DB)", () 
       await ceo({ neo_subteam: TEAM }, true);
       expect((await get("ceo")).neo_subteam).toBe(TEAM);
     });
+  });
+
+  it("관리팀·대표 팀의 하나뿐인 「팀장」을 알아낸다(승인은 이어지지만 그 팀 건의 팀장 결재를 받을 사람이 없어진다)", async () => {
+    await onlyMyCeos(async () => {
+      await insertMember(v("ceo", { neo_subteam: CEO_SUBTEAM, neo_manager: ROLE_CEO }), "Passw0rd!");
+      await insertMember(v("ceo2", { neo_subteam: CEO_SUBTEAM }), "Passw0rd!");
+      expect([await leaderSeat(await get("ceo")), await soleLead(await get("ceo")), await soleLead(await get("ceo2"))]).toEqual([null, CEO_SUBTEAM, null]);
+      await exec("UPDATE fone_member SET neo_manager = ? WHERE neo_id = ?", [ROLE_CEO, `${P}ceo2`]);
+      expect(await soleLead(await get("ceo"))).toBeNull();
+    });
+    await insertMember(v("lead", { neo_manager: TEAM }), "Passw0rd!");
+    expect(await soleLead(await get("lead"))).toBeNull(); // 기획 팀은 leaderSeat 이 본다
+  });
+
+  it("옛 자료: 로그인 칸이 빈 직원은 로그인되고 직원 현황에 「허용」으로, 아이디가 없는 직원은 이름표·팀장·후임에서 빠진다", async () => {
+    await insertMember(v("adm", { neo_subteam: ADMIN_SUBTEAM }), "Passw0rd!");
+    await insertMember(v("lead", { neo_manager: TEAM }), "Passw0rd!");
+    await exec("UPDATE fone_member SET neo_auth = NULL WHERE neo_id = ?", [`${P}lead`]);
+    const none = (await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (NULL, '아이디없음', '', ?, ?, 1)", [TEAM, TEAM])).insertId;
+    try {
+      expect((await verifyLogin(`${P}lead`, "Passw0rd!")).ok).toBe(true);
+      user.now = await get("adm");
+      expect(listRow(renderToStaticMarkup(await MembersPage({ searchParams: Promise.resolve({}) })), "lead")).toContain("허용");
+      expect([...(await personNames([])).values()].some((p) => p.name === "아이디없음")).toBe(false);
+      expect(await leaderSeat(await get("lead"))).toMatchObject({ key: TEAM, next: [] });
+      await exec("UPDATE fone_member SET neo_manager = '' WHERE neo_id = ?", [`${P}lead`]);
+      expect(await leaderIdForSubteam(TEAM)).toBeNull();
+    } finally {
+      await exec("DELETE FROM fone_member WHERE neo_no = ?", [none]);
+    }
   });
 
   it("로그인에 실패한 기록만 있는 아이디는 지운 뒤 다시 등록할 수 있다", async () => {

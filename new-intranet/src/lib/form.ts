@@ -8,7 +8,14 @@ import { MAX_BIG, readAmount } from "./money";
 export const rowName = (i: number, pre = "") => `${pre}${i + 1}번째`;
 export const rowLabel = (row: string, what: string) => `${row} 항목 ${what}`;
 
-export const str = (fd: FormData, k: string, max = 1000) => String(fd.get(k) ?? "").trim().slice(0, max);
+/** 돌아갈 주소를 담는 칸. 중간에서 자르면 끝의 검색어가 깨지거나 뒤의 조건이 빠진 다른 화면으로 돌아간다(한글 한 글자가 주소에서는 9자라 1,000자를 쉽게 넘는다) */
+const PATH_KEYS = new Set(["back", "next"]);
+/** 받는 주소의 한도. 이보다 길면 자르지 않고 버린다(부르는 쪽이 정한 기본 화면으로 간다) */
+export const PATH_MAX = 4000;
+export const str = (fd: FormData, k: string, max = 1000) => {
+  const v = String(fd.get(k) ?? "").trim();
+  return PATH_KEYS.has(k) ? (v.length > PATH_MAX ? "" : v) : v.slice(0, max);
+};
 /** 번호(ID)용: 숫자가 아니면 0 */
 export const num = (fd: FormData, k: string) => idOf(fd.get(k));
 export const all = (fd: FormData, k: string) => fd.getAll(k).map((v) => String(v ?? "").trim());
@@ -87,6 +94,6 @@ export function safePath(v: string | null | undefined, fallback: string): string
 
 /** 저장·삭제 뒤 돌아갈 목록 주소: 폼의 back 값이 그 목록(base)의 주소일 때만 쓴다 (보던 정렬·검색을 유지) */
 export function backTo(fd: FormData, base: string): string {
-  const v = safePath(String(fd.get("back") ?? "").slice(0, 1000), base);
+  const v = safePath(str(fd, "back"), base);
   return v === base || v.startsWith(base + "?") ? v : base;
 }

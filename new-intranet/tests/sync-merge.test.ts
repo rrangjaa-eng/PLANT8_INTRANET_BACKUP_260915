@@ -562,6 +562,50 @@ describe("출처·중복 의심·묶음 (사용자 결정 12-17)", () => {
     await mergeAws(c!, names, { originKnown: true });
     expect((await all(`SELECT id FROM ${T(lv, "app_approval_log")}`)).length).toBe(1);
   });
+  it("가져오기가 결재자·승인 상태를 바꾼 페이먼트만 「팀장 결재를 한 팀」 기록을 지운다(승인 상태가 같아도 승인한 사람이 바뀌면 지움)", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const { live: lv, stage: st } = names;
+    for (const d of Object.values(names)) {
+      await run(`ALTER TABLE ${T(d, "QUOTATION_PAYMENT")} ADD REQ_MANAGER_ID VARCHAR(45)`);
+      await run(`UPDATE ${T(d, "QUOTATION_PAYMENT")} SET PAY_STATUS='Y', REQ_MANAGER='Y', REQ_MANAGER_ID='kim'`);
+    }
+    await run(createTableSql("app_payment_team", lv));
+    await run(`INSERT INTO ${T(lv, "app_payment_team")} VALUES (20,'옛팀',NOW()),(21,'옛팀',NOW()),(22,'옛팀',NOW())`);
+    await run(`UPDATE ${T(st, "QUOTATION_PAYMENT")} SET REQ_MANAGER_ID='lee' WHERE num = 20`); // 반려 뒤 다른 팀장이 다시 승인
+    await run(`UPDATE ${T(st, "QUOTATION_PAYMENT")} SET REQ_MANAGER='N', PAY_STATUS='R' WHERE num = 21`); // 반려
+    await run(`UPDATE ${T(st, "QUOTATION_PAYMENT")} SET com_name='병2' WHERE num = 22`); // 결재와 상관없는 수정
+    await mergeAws(c!, names, { originKnown: true });
+    expect(await all(`SELECT pay_num FROM ${T(lv, "app_payment_team")} ORDER BY pay_num`)).toEqual([{ pay_num: 22 }]);
+    expect(await all(`SELECT com_name n FROM ${T(lv, "QUOTATION_PAYMENT")} WHERE num = 22`)).toEqual([{ n: "병2" }]);
+  });
+  it("바뀔 프로젝트를 견적 항목보다 먼저 잠근다: 프로젝트를 잡은 저장이 있으면 견적 항목을 잡지 않고 기다려 교착이 없다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const { live: lv, stage: st } = names;
+    await run(`UPDATE ${T(st, "fone_project")} SET client='새사' WHERE pro_num = 10`);
+    await run(`UPDATE ${T(st, "QUOTATION_LINE")} SET quo_price=999 WHERE num = 1`);
+    const save = await pool().getConnection();
+    try {
+      await save.query("SET SESSION innodb_lock_wait_timeout = 3");
+      await save.beginTransaction();
+      await save.query(`SELECT * FROM ${T(lv, "fone_project")} WHERE pro_num = 10 FOR UPDATE`);
+      // 기다리는 동안 난 오류도 받아 두었다가 아래에서 단언한다
+      const merging = mergeAws(c!, names, { originKnown: true }).then(() => null, (e: unknown) => e);
+      await new Promise((ok) => setTimeout(ok, 700));
+      // 화면 저장의 다음 차례: 견적 항목. 가져오기가 이미 잡고 있으면 서로 기다린다
+      await save.query(`UPDATE ${T(lv, "QUOTATION_LINE")} SET quo_soo=2 WHERE num = 2`);
+      await save.query(`SELECT * FROM ${T(lv, "QUOTATION_LINE")} WHERE num = 1 FOR UPDATE`);
+      await save.commit();
+      expect(await merging).toBeNull();
+    } finally {
+      await save.rollback();
+      await save.query("SET SESSION innodb_lock_wait_timeout = DEFAULT");
+      save.release();
+    }
+    expect(await all(`SELECT client FROM ${T(lv, "fone_project")} WHERE pro_num = 10`)).toEqual([{ client: "새사" }]);
+    expect(await all(`SELECT quo_price p FROM ${T(lv, "QUOTATION_LINE")} WHERE num = 1`)).toEqual([{ p: 999 }]);
+  });
   it("진행 상태가 빈 값 → N 으로만 바뀐 것은 결재가 바뀐 것이 아니다: 받되 「예전 인트라넷에서 바뀜」을 남기지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();

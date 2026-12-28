@@ -82,7 +82,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <Link className="btn primary" href={`/cards/new${f.event_num && !eventLocked ? `?event_num=${f.event_num}` : ""}`}>사용 등록</Link>
       </div>
       <Flash q={q} />
-      <ListTabs base="/cards" view={f.mine ? "mine" : "all"} year={{ year: q.year && f.year !== String(thisYear) ? f.year : undefined }} mine={{ view: "mine" }} />
+      <ListTabs base="/cards" view={f.mine ? "mine" : "all"} year={{ year: f.year !== String(thisYear) ? f.year : undefined }} mine={{ view: "mine" }} />
       <FilterFold on={filtered}>
       <form className="panel filters one" method="get">
         <label>연도<select name="year" defaultValue={f.year}><option value="all">전체</option>{years.map((y) => <option key={y}>{y}</option>)}</select></label>

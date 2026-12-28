@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { CEO_SUBTEAM, keepsSeat, leaderKeyForSubteam, nameKey, ROLE_CEO, sameName } from "@/lib/roles";
+import { keepsSeat, leaderKeyForSubteam, nameKey, noLeadText, roleTeam, sameName } from "@/lib/roles";
 
 /**
  * 직원 현황의 「저장」 단추. 팀장으로 지정하려는 팀에 이미 다른 팀장이 있으면 바꿀지 먼저 묻는다.
@@ -37,36 +37,38 @@ export function LeaderSave({ leaders, selfNo, edit }: { edit: boolean; leaders: 
 /**
  * 지금 팀장인 직원을 차단·팀 옮김·팀장아님으로 바꾸려 하면, 저장하기 전에 멈출 결재 건수를 보이고 다음 팀장을 고르게 한다(불편-31).
  * 예전에는 저장한 뒤에야 결재 대기에 「팀장 없음」 건이 쌓였다. 서버도 같은 것을 지킨다(repo/members.updateMember 의 NEEDS_NEXT).
+ * seat 이 없으면 비울 자리가 없다(다른 팀장·대표가 있거나 관리팀). lead: 관리팀·대표 팀의 하나뿐인 「팀장」이면 그 팀(members.soleLead).
  */
-export function LeaderGap({ seat, waits }: { seat: { key: string; team: string; next: { no: number; label: string }[] }; waits: { pays: number; projects: number } }) {
+export function LeaderGap({ seat, waits, lead }: { seat: { key: string; team: string; next: { no: number; label: string }[] } | null; waits: { pays: number; projects: number } | null; lead: string | null }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [leaving, setLeaving] = useState(false);
-  /** 대표가 자리는 지키면서 「팀장아님」이 됨: 대표 승인은 그대로지만 대표 팀 건의 팀장 결재를 할 사람이 없다 */
+  /** 자리는 비지 않지만 그 팀의 「팀장」이 없어짐: 관리팀·대표 승인은 그대로지만 그 팀 건의 팀장 결재를 할 사람이 없다 */
   const [noLead, setNoLead] = useState(false);
   useEffect(() => {
     const f = ref.current?.closest("form");
     if (!f) return;
     const look = () => {
       const fd = new FormData(f);
-      const leader = fd.get("neo_leader") === "Y";
-      const stays = keepsSeat(seat.key, { subteam: String(fd.get("neo_subteam") ?? ""), leader, allowed: fd.get("neo_auth") !== "0" });
+      const team = String(fd.get("neo_subteam") ?? "");
+      const [leader, allowed] = [fd.get("neo_leader") === "Y", fd.get("neo_auth") !== "0"];
+      const stays = !seat || keepsSeat(seat.key, { subteam: team, leader, allowed });
       setLeaving(!stays);
-      setNoLead(stays && !leader && sameName(seat.key, ROLE_CEO));
+      setNoLead(stays && !!lead && !(leader && allowed && sameName(roleTeam(team), lead)));
     };
     look();
     f.addEventListener("change", look);
     return () => f.removeEventListener("change", look);
-  }, [seat.key]);
-  const n = [waits.pays ? `페이먼트 ${waits.pays}건` : "", waits.projects ? `프로젝트 ${waits.projects}건` : ""].filter(Boolean).join(", ");
+  }, [seat, lead]);
+  const n = [waits?.pays ? `페이먼트 ${waits.pays}건` : "", waits?.projects ? `프로젝트 ${waits.projects}건` : ""].filter(Boolean).join(", ");
   return (
     <>
       <span ref={ref} hidden />
-      {noLead && (
+      {noLead && lead && (
         <div className="full flash block-note" role="status">
-          <p className="m0">대표 승인은 그대로 할 수 있습니다. 다만 「{CEO_SUBTEAM}」 팀에 팀장 결재를 할 사람이 없어져, 담당 팀이 「{CEO_SUBTEAM}」인 프로젝트와 그 페이먼트는 승인요청할 수 없게 됩니다.</p>
+          <p className="m0">{noLeadText(lead)}</p>
         </div>
       )}
-      {leaving && (
+      {leaving && seat && (
         <div className="full flash block-note" role="status">
           {/* 이 안내를 보고 누른 저장이라는 표시. 이어받을 직원이 없는 자리는 이것이 있을 때만 비운다(updateMember 의 gapSeen) */}
           <input type="hidden" name="_gap" value="Y" />

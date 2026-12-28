@@ -1,10 +1,11 @@
 /**
- * 그 건을 마지막으로 고친 사람과 시각(불편-37). 변경 기록(app_audit_log)에서 읽는다.
+ * 그 건을 마지막으로 저장한 사람과 시각(불편-37). 변경 기록(app_audit_log)에서 읽는다.
+ * 그 건을 저장한 기록만 본다: 업체명·분류·팀 이름을 원본에서 바꿔 이 화면의 글자가 함께 바뀐 것은 원본의 기록에만 남는다(그래서 글도 「마지막 저장」이다).
  * 부르는 화면이 그 건을 볼 수 있는지 먼저 확인한 뒤에 부른다. 바뀐 값은 읽지 않는다.
  */
-import { LOST_ACTION, ledgerNote, SAVES_ONLY, SYSTEM_ACTOR, type AuditKind } from "../audit";
+import { LIVE_SAVES, LOST_ACTION, ledgerNote, SYSTEM_ACTOR, type AuditKind } from "../audit";
 import { KIND_LABEL } from "../auditLabels";
-import { one, pool, type Db } from "../db";
+import { rows, pool, type Db } from "../db";
 
 /**
  * 화면마다 보는 기록. lines(실행가 화면)는 프로젝트에 딸린 견적 항목 기록이라 지운 항목도 나온다.
@@ -24,18 +25,25 @@ const LEDGER_LIKE = `%"note":"${ledgerNote("____")}%`;
 /** 전환하면 업무 자료를 예전 인트라넷 것으로 바꾸고 변경 기록만 남긴다. 그 앞 기록은 시험 기간의 것이라 같은 번호의 다른 자료에 붙을 수 있다 */
 const AFTER_CUTOVER = "created_at >= COALESCE((SELECT finished_at FROM app_cutover WHERE id = 1 AND status = 'done'), '1000-01-01')";
 
+/** 법인카드 사용을 다른 프로젝트로 옮긴 기록은 옮겨 간 쪽 번호로 남는다. 떠난 프로젝트는 바뀐 칸의 전 값으로 찾는다(audit.diffRows 의 [전, 후]) */
+const MOVED_OUT = { sql: "kind = 'card' AND detail LIKE ?", param: (num: number) => `%"event_num":["${num}",%` };
+
 export type LastEdit = { who: string; at: string; what: string };
 
 /** 기록이 없으면(예전 인트라넷에서만 고친 건 등) null */
 export async function lastEdit(of: LastEditOf, num: number, db: Db = pool()): Promise<LastEdit | null> {
   const { kinds, col } = OF[of];
-  const r = await one<{ created_at: string; actor_id: string; actor_name: string | null; kind: AuditKind; action: string }>(
-    `SELECT created_at, actor_id, actor_name, kind, action FROM app_audit_log
-      WHERE ${col} = ? AND kind IN (${kinds.map(() => "?").join(", ")}) AND ${SAVES_ONLY.sql} AND ${NOT_LEDGER} AND ${AFTER_CUTOVER}
+  const last = (where: string, params: unknown[]) => rows<{ id: number; created_at: string; actor_id: string; actor_name: string | null; kind: AuditKind; action: string }>(
+    `SELECT id, created_at, actor_id, actor_name, kind, action FROM app_audit_log
+      WHERE ${where} AND ${LIVE_SAVES.sql} AND ${NOT_LEDGER} AND ${AFTER_CUTOVER}
       ORDER BY id DESC LIMIT 1`,
-    [num, ...kinds, ...SAVES_ONLY.params, LEDGER_LIKE],
+    [...params, ...LIVE_SAVES.params, LEDGER_LIKE],
     db,
   );
+  const found = await last(`${col} = ? AND kind IN (${kinds.map(() => "?").join(", ")})`, [num, ...kinds]);
+  // 한 질의에 「또는」으로 묶으면 프로젝트 번호 색인을 쓰지 못한다
+  if (of === "lines") found.push(...(await last(MOVED_OUT.sql, [MOVED_OUT.param(num)])));
+  const r = found.sort((a, b) => Number(b.id) - Number(a.id))[0];
   if (!r) return null;
   return {
     who: r.actor_id === SYSTEM_ACTOR ? "예전 인트라넷 자료 가져오기" : r.actor_name || r.actor_id,

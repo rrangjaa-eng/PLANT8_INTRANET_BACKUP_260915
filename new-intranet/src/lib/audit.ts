@@ -14,7 +14,9 @@ import type { Member } from "./roles";
 import { holdMemberRow, holdRole } from "./actorRole";
 import { likeOf, orderSql, sqlText, type Sort } from "./sort";
 import { errorSummary, logError } from "./log";
+import { isDerived } from "./auditLabels";
 import { maskAccountNo } from "./bankAccount";
+import { RESTORE_LOST_MARK } from "./restoreHold";
 
 export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "reserve" | "login";
 type Actor = { neo_id: string; neo_name?: string | null; neo_no?: number };
@@ -148,6 +150,10 @@ export const holdActorRole = async (actor: Member, db: Db) => {
   if (!("getConnection" in db)) await holdRole(actor, db);
 };
 
+/** 교착이면 DB가 본 저장까지 이미 되돌렸다: 삼키면 저장되지 않은 것을 「저장했습니다」로 알리게 된다. tx 가 한 번 다시 하게 올린다 */
+function throwIfUndone(err: unknown, db: Db) {
+  if (!("getConnection" in db) && (err as { errno?: number }).errno === 1213) throw err;
+}
 /**
  * 기록 한 건. 수정인데 바뀐 칸이 없으면 남기지 않는다(false).
  * db 를 넘기면 그 트랜잭션 안에서 쓴다(본 작업이 취소되면 기록도 함께 취소).
@@ -157,12 +163,14 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
   await holdActor(actor, db);
   try {
     let detail: Record<string, unknown> | null = null;
+    // 화면에 보이려고 읽을 때 만든 칸(isDerived)은 적지 않는다: 저장하지 않은 값이 「바뀐 칸」으로 남고, 바뀐 것이 없는 저장도 기록된다
+    const own = (row: object) => Object.fromEntries(Object.entries(row).filter(([k]) => !isDerived(e.kind, k)));
     if (e.before && e.after) {
-      const changes = diffRows(e.before, e.after);
+      const changes = diffRows(own(e.before), own(e.after));
       if (!Object.keys(changes).length && !e.note) return false;
       detail = { changes };
-    } else if (e.after) detail = { values: valuesOf(e.after) };
-    else if (e.before) detail = { values: valuesOf(e.before, true) };
+    } else if (e.after) detail = { values: valuesOf(own(e.after)) };
+    else if (e.before) detail = { values: valuesOf(own(e.before), true) };
     if (e.note) detail = { ...(detail ?? {}), note: e.note.slice(0, 1000) };
     await exec(
       `INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail)
@@ -175,8 +183,7 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
     );
     return true;
   } catch (err) {
-    // 교착이면 DB가 본 저장까지 이미 되돌렸다: 삼키면 저장되지 않은 것을 「저장했습니다」로 알리게 된다. tx 가 한 번 다시 하게 올린다
-    if (!("getConnection" in db) && (err as { errno?: number }).errno === 1213) throw err;
+    throwIfUndone(err, db);
     logError("audit", "변경 기록을 남기지 못함", err);
     // 기록을 남기지 못한 사실만이라도 남긴다 (관리팀이 변경 기록 화면에서 「기록 실패」로 본다)
     try {
@@ -188,7 +195,8 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
         ],
         db,
       );
-    } catch {
+    } catch (again) {
+      throwIfUndone(again, db);
       /* DB가 아예 닿지 않는 경우: 서버 로그에만 남는다 */
     }
     return false;
@@ -251,6 +259,9 @@ export type AuditFilter = { kind?: string; action?: string; actor?: string; q?: 
 /** 로그인·열람이 아닌 기록(저장한 일)만 고르는 조건과 값. 변경 기록 화면의 「전체」와 recentEditors·lastEdit 가 함께 쓴다 */
 export const SAVES_ONLY = { sql: "kind <> 'login' AND action <> ?", params: [VIEW_ACTION] } as const;
 
+/** 지금 자료에 실제로 남아 있는 저장만 고르는 조건. DB 되살리기로 사라진 저장(restoreHold.RESTORE_LOST_MARK 로 다시 넣은 기록)을 더 뺀다. 변경 기록 화면은 쓰지 않는다(거기서는 보여야 한다) */
+export const LIVE_SAVES = { sql: `${SAVES_ONLY.sql} AND title NOT LIKE ?`, params: [...SAVES_ONLY.params, `${RESTORE_LOST_MARK}%`] } as const;
+
 function where(f: AuditFilter) {
   const w: string[] = ["1=1"];
   const p: unknown[] = [];
@@ -286,22 +297,26 @@ export async function listAudit(f: AuditFilter, offset: number, limit: number, s
 }
 
 /**
- * 최근 몇 분 안에 무언가를 저장한 사람(이름 차례). 로그인·열람과 가져오기 작업(system)은 빼고 저장(추가·수정·삭제·결재 등)만 센다.
+ * 최근 몇 분 안에 무언가를 저장한 사람(이름 차례). 로그인·열람, 되살리기로 사라진 저장, 가져오기 작업(system)은 빼고 저장(추가·수정·삭제·결재 등)만 센다.
  * 전환 예약 화면이 「지금 예약하면 이 사람들의 저장이 막힌다」를 보이는 데 쓴다(예약 전 「입력 멈추고 20분 기다리기」를 지켰는지).
  */
-export async function recentEditors(minutes: number): Promise<string[]> {
-  const list = await rows<{ name: string }>(
-    `SELECT COALESCE(MAX(actor_name), actor_id) name FROM app_audit_log
-      WHERE created_at >= DATE_SUB(?, INTERVAL ? MINUTE) AND ${SAVES_ONLY.sql} AND actor_id <> ?
-      GROUP BY actor_id ORDER BY name`,
-    [nowKst(), minutes, ...SAVES_ONLY.params, SYSTEM_ACTOR],
+export async function recentEditors(minutes: number): Promise<{ id: string; name: string }[]> {
+  const list = await rows<{ id: string; name: string }>(
+    `SELECT actor_id id, COALESCE(actor_name, actor_id) name FROM (${lastNames(`created_at >= DATE_SUB(?, INTERVAL ? MINUTE) AND ${LIVE_SAVES.sql} AND actor_id <> ?`)}) t ORDER BY name, id`,
+    [nowKst(), minutes, ...LIVE_SAVES.params, SYSTEM_ACTOR],
   );
-  return list.map((r) => r.name);
+  // 이름이 같은 사람은 아이디를 붙여 가린다
+  return list.map((r) => (list.some((x) => x.id !== r.id && x.name === r.name) ? { ...r, name: `${r.name}(${r.id})` } : r));
 }
+/** 사람마다 가장 최근 기록에 적힌 이름 한 줄(이름을 바꿨으면 바꾼 이름). where 는 기록을 고르는 조건 */
+const lastNames = (where: string) =>
+  `SELECT actor_id, actor_name FROM (
+     SELECT actor_id, actor_name, ROW_NUMBER() OVER (PARTITION BY actor_id ORDER BY created_at DESC, id DESC) rn FROM app_audit_log WHERE ${where}
+   ) n WHERE rn = 1`;
 
 /** 기록에 나온 사람 (검색 칸) */
 export async function auditActors(): Promise<{ actor_id: string; actor_name: string | null }[]> {
-  return rows("SELECT actor_id, MAX(actor_name) actor_name FROM app_audit_log GROUP BY actor_id ORDER BY actor_name");
+  return rows(`${lastNames("1 = 1")} ORDER BY actor_name`);
 }
 
 /** 「이 프로젝트 기록만」 안내에 쓸 프로젝트 이름. 지워진 프로젝트면 null */

@@ -16,6 +16,7 @@
 # 운영 DB 이름·주소가 그대로라 웹·가져오기 설정을 바꿀 일이 없다. 그 시각 뒤에 들어온 입력은 사라진다(백업에는 남는다).
 # 무엇이 사라졌는지는 비우기 전에 그 시각 뒤 변경 기록(app_audit_log)을 따로 받아 두었다가, 되살린 DB 의 변경 기록에 제목 앞
 # 「[되살리기로 사라짐]」을 붙여 다시 넣는다. 관리팀은 변경 기록 화면에서 그 시각부터 보면 누가 무엇을 다시 넣어야 하는지 안다(지운 자료·추가한 값이 기록에 있다).
+# 직원 로그인 차단·비밀번호·권한도 그 시각 것으로 돌아간다. 그 목록을 끝에 따로 보여 주고 관리팀이 직원 현황에서 다시 맞춘다(5-2).
 # 가져오기 기준(「어디까지 반영했나」)은 운영 DB 안(app_sync_state)에 있어 DB 와 함께 그 시각으로 돌아간다. 가져오기 작업이 그때 반영한
 # 덤프(버킷 keep/ 에 PITR_DAYS+1일 남김)로 견줄 기준을 다시 만들어 그 뒤 예전 인트라넷 변경을 다시 가져온다(scripts/sync-job.ts).
 set -euo pipefail
@@ -161,7 +162,8 @@ fi
 
 step "2 복제본 자료를 파일로 내보내기"
 # 이 파일엔 평문 비밀번호·계좌가 든다. 버킷이 restore/ 를 일주일 뒤 지우게 보관 규칙을 먼저 맞춘다(손으로 setup-sync.sh 를 다시 돌리지 않아도 되게)
-set_lifecycle || echo "  (버킷 보관 기간을 맞추지 못했습니다. 되살리기는 계속합니다. 끝난 뒤 restore/ 의 파일을 지우세요)"
+KEPT="일주일 뒤 저절로 지워짐"
+set_lifecycle || { KEPT="저절로 지워지지 않을 수 있으니 다 쓴 뒤 손으로 지우세요"; echo "  (버킷 보관 기간을 맞추지 못했습니다. 되살리기는 계속합니다. 끝난 뒤 $BUCKET/restore/ 의 파일을 지우세요)"; }
 OBJ="$BUCKET/restore/${CLONE}.sql.gz"
 CLONE_SA="$(gcloud sql instances describe "$CLONE" --format='value(serviceAccountEmailAddress)')"
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${CLONE_SA}" --role=roles/storage.objectAdmin --condition=None >/dev/null
@@ -221,29 +223,46 @@ fi
 
 step "5 사라진 입력의 변경 기록 다시 넣기"
 # 자료는 이미 되살렸다. 여기서 실패해도 되살리기는 끝난 것으로 보고(저장 막기는 푼다) 파일 위치만 알린다
-LOST_WHO="$BUCKET/restore/${CLONE}-lost-who.csv"
+LOST_LIST="$BUCKET/restore/${CLONE}-lost-list.csv"; LIST=""
 put_back() {
   sqlop gcloud sql import sql "$INSTANCE" "$LOST_TABLE_SQL" --database="$DB" &&
-  sqlop gcloud sql import csv "$INSTANCE" "$LOST" --database="$DB" --table="$LOST_TABLE" --columns="$LOST_COLS" "${CSV_OPTS[@]}" &&
+  sqlop gcloud sql import csv "$INSTANCE" "$LOST" --database="$DB" --table="$LOST_TABLE" --columns="$LOST_COLS" "${CSV_OPTS[@]}" || return 1
+  # 안내 목록은 다시 넣기 전에 뽑는다: 넣고 나면 이번에 사라진 것과 앞선 되살리기 때 표시한 것이 섞인다. 못 뽑아도 다시 넣기는 한다
+  if sqlop gcloud sql export csv "$INSTANCE" "$LOST_LIST" --database="$DB" "${CSV_OPTS[@]}" --query="$(lost_list_sql)"; then
+    LIST="$(gcloud storage cat "$LOST_LIST" | tr -d '"\\')" || LIST=""
+  fi
   sqlop gcloud sql import sql "$INSTANCE" "$LOST_SQL" --database="$DB"
 }
+# 되돌아간 직원 로그인·비밀번호·권한. 자동으로 다시 걸지 않는다: 되살린 까닭이 잘못 막은 일일 수 있고, 팀장 자리·마지막 관리팀 확인(직원 현황 저장)을 건너뛰면 아무도 못 들어갈 수 있다
+access_todo() {
+  if ! grep -q '^Z$' <<<"$LIST"; then
+    echo "직원 로그인·비밀번호·권한도 $WHEN_KST 모습으로 돌아갔습니다. 바뀐 목록은 보이지 못했습니다. 변경 기록에서 기간을 ${LOST_FROM%% *}부터, 종류를 「직원」으로 두고 확인하세요."
+  elif grep -q '^A' <<<"$LIST"; then
+    echo "직원 로그인·비밀번호·권한도 $WHEN_KST 모습으로 돌아갔습니다. 아래 일은 없던 일이 되었습니다(막은 사람이 다시 로그인할 수 있음):"
+    sed -n 's/^A/  /p' <<<"$LIST" | sort
+    echo "관리팀이 직원 현황에서 로그인 차단·팀·팀장을 다시 맞추세요. 차단부터 합니다. 비밀번호를 바꾼 사람은 예전 비밀번호로 돌아갔으니 새로 정하고, 모든 기기 로그아웃을 한 사람은 다시 누르게 하세요."
+  else
+    echo "그 시각 뒤 직원 로그인·비밀번호·권한을 바꾼 기록은 없습니다."
+  fi
+}
 if put_back; then
-  echo "변경 기록에 다시 넣었습니다. 인트라넷 → 변경 기록에서 기간을 $(TZ=Asia/Seoul date -d "@$WHEN_SEC" +%Y-%m-%d)부터로 두고 「${LOST_MARK}」 줄을 보면 누가 무엇을 다시 넣어야 하는지 압니다."
-  if sqlop gcloud sql export csv "$INSTANCE" "$LOST_WHO" --database="$DB" "${CSV_OPTS[@]}" \
-      --query="SELECT COALESCE(MAX(actor_name), actor_id), COUNT(*) FROM app_audit_log WHERE created_at >= '${LOST_FROM}' AND title LIKE '${LOST_MARK}%' AND actor_id <> 'system' GROUP BY actor_id UNION ALL SELECT '(끝)', 0" \
-    && WHO="$(gcloud storage cat "$LOST_WHO")"; then
+  echo "변경 기록에 다시 넣었습니다. 인트라넷 → 변경 기록에서 기간을 ${LOST_FROM%% *}부터로 두고 「${LOST_MARK}」 줄을 보면 누가 무엇을 다시 넣어야 하는지 압니다."
+  if grep -q '^Z$' <<<"$LIST"; then
     echo "사라진 입력을 한 사람과 건수:"
-    printf '%s\n' "$WHO" | tr -d '"' | grep -v '^(끝),' | sed 's/^/  /; s/,/: /' || echo "  없음"
+    if grep -q '^W' <<<"$LIST"; then sed -n 's/^W/  /p' <<<"$LIST"; else echo "  없음"; fi
   else
     echo "사람별 건수는 보이지 못했습니다. 변경 기록 화면에서 보세요."
   fi
 else
-  echo "변경 기록에 다시 넣지 못했습니다. 사라진 입력 목록 파일: $LOST (일주일 뒤 저절로 지워짐, 되살린 시각 한 시간 전 기록부터 들어 있음)"
+  echo "변경 기록에 다시 넣지 못했습니다. 사라진 입력 목록 파일: $LOST (${KEPT}, 되살린 시각 한 시간 전 기록부터 들어 있음)"
 fi
+step "5-2 직원 로그인·비밀번호·권한 다시 맞추기(관리팀이 할 일)"
+access_todo
 step "5 웹을 새로 켜서 표를 지금 코드에 맞추기"
 refresh_schema
 
 echo
 echo "완료: 운영 DB 자료를 $WHEN_KST 시점으로 되살렸습니다. 그 시각 뒤 입력은 위 5단계 안내대로 변경 기록에서 찾아 다시 넣습니다. 저장 막기는 곧 풀립니다. 인트라넷에 로그인해 그 시각 자료가 보이는지 확인하세요."
 [ -z "${SEC_NOTE:-}" ] || echo "할 일: $SEC_NOTE"
-echo "다음 가져오기 회차가 그때 반영한 예전 인트라넷 자료로 기준을 다시 만들고 그 뒤 변경을 다시 가져옵니다(시스템 설정 > 자료 가져오기·전환에서 확인)."
+grep -q '^Z$' <<<"$LIST" && ! grep -q '^A' <<<"$LIST" || echo "할 일: 직원 로그인 차단·비밀번호·권한을 다시 맞추세요(위 5-2 안내). 막았던 사람이 지금 다시 로그인할 수 있습니다."
+echo "예전 인트라넷 자료: 되살린 시각이 전환 전이면 다음 가져오기 회차가 그 뒤 변경을 다시 가져옵니다. 전환 뒤면 가져오지 않고 비교만 다시 합니다. 한 달 뒤 정리까지 끝났으면 자동 가져오기가 없어 할 일이 없습니다(시스템 설정 > 자료 가져오기·전환에서 확인)."

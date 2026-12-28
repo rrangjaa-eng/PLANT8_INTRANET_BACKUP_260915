@@ -8,5 +8,11 @@ import { useLinkStatus } from "next/link";
  */
 export function LinkWait() {
   const { pending } = useLinkStatus();
-  return pending ? <span className="link-wait" role="status" aria-label="불러오는 중" /> : null;
+  // 읽어 주는 자리(role=status)는 늘 두고 글만 바꾼다: 자리째 새로 생기면 읽지 않는 화면 읽기 프로그램이 있다
+  return (
+    <>
+      <span className="sr" role="status">{pending ? "불러오는 중" : ""}</span>
+      {pending && <span className="link-wait" aria-hidden="true" />}
+    </>
+  );
 }

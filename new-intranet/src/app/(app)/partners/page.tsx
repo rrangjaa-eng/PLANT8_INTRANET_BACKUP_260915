@@ -14,7 +14,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { partnerAccounts } from "@/lib/repo/accounts";
-import { BANK_NAMES } from "@/lib/bankAccount";
+import { BANK_NAMES, maskAccountNo } from "@/lib/bankAccount";
 import { ActionForm } from "@/components/ActionForm";
 import { auditView } from "@/lib/audit";
 
@@ -36,8 +36,8 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   const edit = idOf(q.edit) ? await getPartner(idOf(q.edit)) : undefined;
   const accs = await partnerAccounts([...list.map((p) => p.num), ...(edit ? [edit.num] : [])]);
   const ea = edit ? accs.get(edit.num) : undefined;
-  // 계좌가 보이는 화면을 연 기록(「열람」): 목록은 무엇을 찾아 몇 쪽을 봤는지, 수정 화면은 어느 업체인지
-  await auditView(me, { kind: "partner", title: "업체 목록", note: `${q.q ? `검색어 「${q.q.slice(0, 100)}」 · ` : ""}${page}페이지 · ${list.length}곳` });
+  // 계좌가 보이는 화면을 연 기록(「열람」): 목록은 무엇을 찾아(계좌번호로 찾기도 하므로 숫자는 끝 4자리만) 몇 쪽을 봤는지, 수정 화면은 어느 업체인지
+  await auditView(me, { kind: "partner", title: "업체 목록", note: `${q.q ? `검색어 「${maskAccountNo(q.q).slice(0, 100)}」 · ` : ""}${page}페이지 · ${list.length}곳` });
   if (edit) await auditView(me, { kind: "partner", num: edit.num, title: edit.company ?? "", note: "업체 수정 화면" });
   // 저장·삭제 뒤에도 보던 검색·쪽으로 돌아온다
   const back = "/partners" + qs({ q: q.q, ...sp2, page: page > 1 ? page : undefined });

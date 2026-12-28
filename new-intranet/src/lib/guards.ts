@@ -1,7 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { getProject, type Project } from "./repo/projects";
-import { canSeePayment, PAYMENT_HIDDEN, type Payment } from "./repo/payments";
+import { canSeePayment, type Payment } from "./repo/payments";
 import { canSeeProject, sameId, type Member } from "./roles";
 import { FormError, withMsg } from "./form";
 
@@ -12,6 +12,9 @@ export async function projectFor(me: Member, proNum: number): Promise<Project> {
   if (!canSeeProject(me, p)) redirect(withMsg("/projects", "이 프로젝트를 볼 권한이 없습니다.", "error"));
   return p;
 }
+
+/** 볼 수 없는 페이먼트를 열었을 때의 안내 (repo/payments.canSeePayment 의 규칙을 말로) */
+export const PAYMENT_HIDDEN = "볼 수 없는 페이먼트입니다. 본인이 올린 것만 볼 수 있고, 팀장은 자기 팀이 맡은 프로젝트의 것과 자기 팀이 결재할 것·결재한 것도 볼 수 있습니다.";
 
 /**
  * 이미 올린 페이먼트의 프로젝트. 본인이 올린 페이먼트는 다른 팀으로 옮겨 그 프로젝트를 볼 수 없게 됐어도 열고 고칠 수 있다

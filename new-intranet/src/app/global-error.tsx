@@ -1,8 +1,12 @@
 "use client";
+import { useEffect } from "react";
+import { markRetry } from "@/components/FormKeeper";
 import { ErrorRef } from "@/components/ErrorRef";
 import { STALE_DO, STALE_TITLE, isStaleVersion } from "@/lib/staleVersion";
 /** 맨 바깥 화면(layout)까지 깨졌을 때. 안내 글은 app/error.tsx 와 같은 규칙(lib/staleVersion.ts) */
 export default function GlobalError({ error }: { error: Error & { digest?: string }; reset: () => void }) {
+  // 저장하던 중이었다면 적던 내용에 「다시 시도 뒤 채우기」 표시를 남긴다(app/error.tsx 와 같음)
+  useEffect(markRetry, []);
   const stale = isStaleVersion(error);
   return (
     <html lang="ko">

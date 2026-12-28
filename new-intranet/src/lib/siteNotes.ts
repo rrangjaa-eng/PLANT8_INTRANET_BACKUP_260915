@@ -12,7 +12,7 @@ let kept: { at: number; value: Promise<SourceNote | null> } | null = null;
 
 async function readSource(): Promise<SourceNote | null> {
   const [state, health] = await Promise.all([getSyncState(), syncHealth()]);
-  return sourceNote(state, syncFailing(health));
+  return sourceNote(state, syncFailing(health), new Date(), health.checked?.run_at ?? null);
 }
 /** 시험이 값을 바꾼 뒤 바로 다시 읽게 */
 export const forgetSiteNotes = () => { kept = null; };
@@ -22,14 +22,16 @@ export async function siteNotes(): Promise<SiteNotes> {
   const [blocked, st, old] = await Promise.all([savesBlocked(), getSettings(), oldIntranet()]);
   return { blocked, trial: old.trial, notice: noticeText(st, kstTodayIso()), source: old.source };
 }
-/** 전환 전에만 보이는 두 안내. 못 읽어도 화면은 열린다(저장은 savesBlocked 가 따로 막는다) */
+/** 전환 전에만 보이는 두 안내. 못 읽어도 화면은 열린다(저장은 savesBlocked 가 따로 막는다). 자료 시각만 못 읽었으면 시험 기간 안내는 그대로 보인다 */
 async function oldIntranet(): Promise<Pick<SiteNotes, "trial" | "source">> {
+  let trial: string | null = null;
   try {
-    if (await cutoverDone()) return { trial: null, source: null };
-    return { trial: TRIAL_NOTE, source: await keptSource() };
+    if (await cutoverDone()) return { trial, source: null };
+    trial = TRIAL_NOTE;
+    return { trial, source: await keptSource() };
   } catch (e) {
     logError("안내", "예전 인트라넷 자료 상태를 읽지 못함", e);
-    return { trial: null, source: null };
+    return { trial, source: null };
   }
 }
 function keptSource(): Promise<SourceNote | null> {

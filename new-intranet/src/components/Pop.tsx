@@ -16,8 +16,11 @@ import { groupPickProblem } from "@/lib/rules";
 const SIZE = { pay: "width=1000,height=1000", report: "width=1200,height=1000" } as const;
 export type PopKind = keyof typeof SIZE;
 const POP = /^p8pop_/;
-/** 팝업 안에서 보여도 되는 화면 */
-const POP_PAGE = /^\/payments\/request$|^\/projects\/\d+\/preview$/;
+/**
+ * 팝업 안에서 보여도 되는 화면. 로그인도 이 창에서 마친다: 저장하다 로그인이 풀리면 적던 내용은 이 창의 보관함(sessionStorage)에만 있어,
+ * 예전처럼 로그인 화면을 원래 창으로 넘기고 닫으면 다시 채울 수 없었다. 로그인하면 하던 화면(next)으로 이 창에서 돌아온다
+ */
+export const POP_PAGE = /^\/payments\/request$|^\/projects\/\d+\/preview$|^\/login$/;
 
 /** 건마다 다른 창 이름: p8pop_<종류>_<건 열쇠의 짧은 지문>. 열쇠는 링크 주소, 묶음 페이먼트는 고른 줄 번호들 */
 export function popName(kind: PopKind, key: string): string {

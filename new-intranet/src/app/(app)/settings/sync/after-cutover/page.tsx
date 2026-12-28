@@ -43,7 +43,7 @@ async function Part({ part, id, unsure }: { part: AfterPart; id: string; unsure?
         <h2>{AFTER_PART_LABEL[part]}</h2>
         {diff.length > 0 && <a className="btn" href={`/settings/sync/after-cutover/csv?part=${part}`}>엑셀로 받기</a>}
       </div>
-      {unsure && <p><span className="chip warn">{unsure}</span> 아래 내용은 빠졌거나 다를 수 있습니다. 「자료 가져오기·전환」 화면에서 비교를 마친 때를 확인하세요.</p>}
+      {unsure && <p><span className="chip warn">{unsure}</span> 아래 내용은 마지막으로 비교를 마친 자료의 것이라, 그 뒤 예전 인트라넷에 들어온 입력은 빠져 있습니다. 「자료 가져오기·전환」 화면에서 비교를 마친 때를 확인하세요.</p>}
       {"why" in r ? (
         <p className="muted">{r.why}</p>
       ) : diff.length === 0 ? (

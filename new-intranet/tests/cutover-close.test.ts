@@ -6,7 +6,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, one } from "@/lib/db";
-import { ackOldInput, cancelCutover, getCutover, getSyncState, oldInputOpen, oldInputWatch, requestCutover } from "@/lib/cutover";
+import { ackOldInput, cancelCutover, getCutover, getSyncState, noteOldInput, noteSyncCheck, oldInputOpen, oldInputWatch, requestCutover } from "@/lib/cutover";
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), "utf8");
@@ -63,7 +63,11 @@ describe("확인함·예약·취소 저장", () => {
   const back: (() => Promise<void>)[] = [];
   beforeAll(async () => {
     up = await dbUp();
-    if (up) back.push(await keepRow("app_sync_state"), await keepRow("app_cutover"));
+    if (!up) return;
+    back.push(await keepRow("app_sync_state"), await keepRow("app_cutover"));
+    // 「확인함」은 마지막 회차가 비교를 마쳤을 때만 적힌다
+    await noteSyncCheck("__t_close");
+    back.push(async () => void (await exec("DELETE FROM app_sync_log WHERE kind = '확인' AND detail = '__t_close'")));
   });
   afterAll(async () => {
     for (const f of back) await f();
@@ -71,26 +75,49 @@ describe("확인함·예약·취소 저장", () => {
   const put = (fp: string | null) =>
     exec(
       `INSERT INTO app_sync_state (id, checked_at, old_input_ref, old_input_note, old_input_fp) VALUES (1, '2026-12-23 10:00:00', 'sync/a.fp.txt', '페이먼트 수정 2', ?)
-       ON DUPLICATE KEY UPDATE old_input_ref = VALUES(old_input_ref), old_input_note = VALUES(old_input_note), old_input_fp = VALUES(old_input_fp), old_input_ack_note = NULL, old_input_ack_fp = NULL, old_input_ack_by = NULL`,
+       ON DUPLICATE KEY UPDATE pending_ref = NULL, old_input_ref = VALUES(old_input_ref), old_input_note = VALUES(old_input_note), old_input_fp = VALUES(old_input_fp), old_input_ack_note = NULL, old_input_ack_fp = NULL, old_input_ack_by = NULL`,
       [fp],
     );
 
   it("화면이 보인 지문이 지금과 같을 때만 적고, 다르면(건수가 같은 새 입력) 적지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     await put(F2);
-    expect(await ackOldInput(F1, "시험")).toBe(false);
+    expect(await ackOldInput(F1, "시험")).toBe("changed");
     expect(oldInputOpen(await getSyncState())).toBe(true);
     const notes: string[] = [];
-    expect(await ackOldInput(F2, "시험", async (_, note) => notes.push(note))).toBe(true);
+    expect(await ackOldInput(F2, "시험", async (_, note) => notes.push(note))).toBe("ok");
     const st = await getSyncState();
     expect(oldInputOpen(st)).toBe(false);
     expect(st?.old_input_ack_by).toBe("시험");
+    // 두 번째로 누른 사람은 적지 않는다(처음 확인한 사람·시각과 기록 한 건을 둔다)
+    expect(await ackOldInput(F2, "둘째", async (_, note) => notes.push(note))).toBe("already");
+    expect(await getSyncState()).toMatchObject({ old_input_ack_by: "시험", old_input_ack_at: st?.old_input_ack_at });
     expect(notes).toEqual(["페이먼트 수정 2"]);
+  });
+  it("비교를 마치지 못한 동안은 확인할 수 없다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await put(F1);
+    await exec("UPDATE app_sync_state SET pending_ref = 'sync/b.fp.txt', old_watched_ref = 'sync/a.fp.txt' WHERE id = 1");
+    expect(await ackOldInput(F1, "시험")).toBe("waiting");
+    expect((await getSyncState())?.old_input_ack_by).toBeNull();
+  });
+  it("확인함은 지문이 그대로일 때만 이어진다: 입력을 되돌렸다가(또는 다른 입력을 거쳐) 같은 입력이 다시 오면 새 경고다", async (ctx) => {
+    if (!up) return ctx.skip();
+    for (const mid of [null, { note: "클라이언트 수정 1", fp: F2 }]) {
+      await put(F1);
+      expect(await ackOldInput(F1, "시험")).toBe("ok");
+      await noteOldInput("sync/a2.fp.txt", { note: "페이먼트 수정 2", fp: F1 });
+      expect(await getSyncState()).toMatchObject({ old_input_ack_by: "시험", old_input_ack_fp: F1, old_input_ack_note: "페이먼트 수정 2" });
+      await noteOldInput("sync/b.fp.txt", mid);
+      expect(await getSyncState()).toMatchObject({ old_input_ack_by: null, old_input_ack_fp: null, old_input_ack_at: null, old_input_ack_note: null });
+      await noteOldInput("sync/c.fp.txt", { note: "페이먼트 수정 2", fp: F1 });
+      expect(oldInputOpen(await getSyncState())).toBe(true);
+    }
   });
   it("지문이 없는 경고는 빈 값으로 확인할 수 없다", async (ctx) => {
     if (!up) return ctx.skip();
     await put(null);
-    expect(await ackOldInput("", "시험")).toBe(false);
+    expect(await ackOldInput("", "시험")).toBe("changed");
     expect(oldInputOpen(await getSyncState())).toBe(true);
   });
   it("함께 하는 기록이 실패하면 확인함·예약·취소도 되돌아간다(같은 트랜잭션)", async (ctx) => {

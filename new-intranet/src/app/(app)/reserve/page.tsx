@@ -8,6 +8,7 @@ import { showDate } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
 import { statusOf } from "@/lib/reserveRules";
 import { clientSums, ledgerTotals, listReserves, manualReserveLines, orphanCounts, projectSums } from "@/lib/repo/reserve";
+import { LinkWait } from "@/components/LinkWait";
 import { Flash } from "@/components/Flash";
 import { ProjName, ReserveClosed } from "./parts";
 
@@ -30,7 +31,7 @@ export default async function ReservePage({ searchParams }: { searchParams: Prom
   const [t, gone] = await Promise.all([ledgerTotals(), admin ? orphanCounts() : Promise.resolve(null)]);
   const goneN = gone ? gone.bills + gone.fromGone + gone.usesGone : 0;
   const tabLink = (k: Tab, label: string) => (
-    <Link href={"/reserve" + qs({ tab: k === "client" ? undefined : k })} aria-current={tab === k ? "page" : undefined}>{label}</Link>
+    <Link href={"/reserve" + qs({ tab: k === "client" ? undefined : k })} aria-current={tab === k ? "page" : undefined}>{label}<LinkWait /></Link>
   );
   return (
     <>

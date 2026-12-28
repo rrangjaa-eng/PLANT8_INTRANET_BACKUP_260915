@@ -12,7 +12,8 @@ export function PasswordInput({ id, name }: { id: string; name: string }) {
     return () => form?.removeEventListener("submit", hide);
   }, []);
   return (
-    <span className="pass-box">
+    // data-keep-own: 입력 보관(FormKeeper)이 이 칸을 적어 두지 않는다. 「보기」로 글자 칸이 된 동안에도 비밀번호가 브라우저 보관함에 남지 않게
+    <span className="pass-box" data-keep-own="">
       <input ref={box} id={id} name={name} type={show ? "text" : "password"} autoComplete="current-password" autoCapitalize="none" spellCheck={false} required />
       <button type="button" className="pass-show" aria-pressed={show} aria-controls={id} aria-label="비밀번호 보기" onClick={() => setShow((v) => !v)}>{show ? "숨기기" : "보기"}</button>
     </span>

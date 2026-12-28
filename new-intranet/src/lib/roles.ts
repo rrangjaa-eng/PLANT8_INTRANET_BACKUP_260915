@@ -31,6 +31,9 @@ export type Member = {
   neo_mail: string | null;
 };
 
+/** 로그인할 수 있는 계정인가. 0 만 차단이고, 옛 자료의 빈 값(NULL)은 허용이다. SQL 판 roleSql.activeSql */
+export const canLogin = (m: Pick<Member, "neo_auth">) => Number(m.neo_auth ?? 1) !== 0;
+
 /**
  * 이름(팀·결재 역할·아이디·공통 칸)의 저장 모양: 앞뒤 빈칸을 떼고, 비었으면 "". 팀 이름을 저장하는 곳(직원·프로젝트·법인카드)과
  * 견주는 곳은 모두 이 함수를 거친다. 옛 인트라넷 자료의 ' 기획1팀'·NULL 도 여기서 같은 값이 된다.
@@ -101,6 +104,10 @@ export function leaderKeyForSubteam(subteam: string | null | undefined): string 
   if (sameName(t, CEO_SUBTEAM)) return ROLE_CEO;
   return t;
 }
+
+/** 관리팀·대표 팀에서 하나뿐인 「팀장」이 그 표시를 잃을 때의 안내(members.soleLead). 직원 수정 화면과 삭제 확인 글이 같이 쓴다 */
+export const noLeadText = (team: string) =>
+  `${team} 승인은 그대로 할 수 있습니다. 다만 「${team}」 팀에 팀장 결재를 할 사람이 없어져, 담당 팀이 「${team}」인 프로젝트와 그 페이먼트는 승인요청할 수 없게 됩니다.`;
 
 /**
  * 이렇게 저장해도 결재하던 자리(팀장 값 key)를 그대로 지키는가. 직원 현황의 안내(LeaderGap)와 저장(repo/members.updateMember)이 함께 쓴다.

@@ -249,6 +249,12 @@ describe("금액으로 찾기·내가 등록하거나 쓴 법인카드(불편-80
     const me = m({ neo_id: "__t_me80", neo_name: "__t나" });
     const got = (await listCardUses({ text: MARK, mine: true }, me, 0, 100)).list.map((x) => Number(x.used_money)).sort();
     expect(got).toEqual([1, 2]);
+    // 이름이 비어 있는 옛 직원: 오류 없이 등록한 것만. 사용자 이름이 빈 다른 사람의 내역을 내 것으로 보지 않는다
+    await add("zz", "", 4);
+    for (const neo_name of [null, "", " "]) {
+      const nameless = m({ neo_id: "__t_me80", neo_name: neo_name as string });
+      expect((await listCardUses({ text: MARK, mine: true }, nameless, 0, 100)).list.map((x) => Number(x.used_money)), String(neo_name)).toEqual([1]);
+    }
   });
 });
 

@@ -7,7 +7,8 @@ import { AUDIT_SORT, auditActors, auditProjectName, listAudit, type AuditFilter 
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort } from "@/lib/sort";
 
-import { ACTIONS, fieldLabel, KIND_LABEL, parseDetail } from "@/lib/auditLabels";
+import { ACTIONS, fieldLabel, isDerived, isTrialRecord, KIND_LABEL, parseDetail } from "@/lib/auditLabels";
+import { getCutover } from "@/lib/cutover";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { managerLabel } from "@/lib/roles";
@@ -43,7 +44,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const sort = parseSort(q, AUDIT_SORT);
   // 종류는 화면에 보이는 이름의 가나다순으로
   const kindOrder = Object.entries(KIND_LABEL).sort((a, b) => a[1].localeCompare(b[1], "ko")).map(([k]) => k);
-  const [{ list, total }, actors, proName] = await Promise.all([listAudit(f, (page - 1) * PER, PER, sort, kindOrder), auditActors(), f.pro ? auditProjectName(f.pro) : null]);
+  const [{ list, total }, actors, proName, cut] = await Promise.all([listAudit(f, (page - 1) * PER, PER, sort, kindOrder), auditActors(), f.pro ? auditProjectName(f.pro) : null, getCutover()]);
   const params = { kind: q.kind ?? "", action: f.action ?? "", actor: f.actor ?? "", q: f.q ?? "", from: f.from ?? "", to: f.to ?? "", pro: f.pro ? String(f.pro) : "" };
   const sc: SortCtx = { base: "/settings/audit", params, sort };
   const pagerParams = { ...params, sort: sort?.key ?? "", dir: sort?.dir ?? "" };
@@ -95,9 +96,10 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           <tbody>
             {list.map((r) => {
               const d = parseDetail(r.detail);
-              const changes = Object.entries(d.changes ?? {});
-              const values = Object.entries(d.values ?? {});
+              const changes = Object.entries(d.changes ?? {}).filter(([k]) => !isDerived(r.kind, k));
+              const values = Object.entries(d.values ?? {}).filter(([k]) => !isDerived(r.kind, k));
               const pn = (r.project_name ?? "").trim();
+              const trial = isTrialRecord(r.created_at, cut);
               return (
                 <tr key={r.id} className="vtop">
                   <td className="nowrap">{showStamp(r.created_at)}</td>
@@ -106,7 +108,9 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                   <td className="nowrap"><span className={`chip ${CHIP[r.action] ?? ""}`}>{r.action}</span></td>
                   <td>
                     {/* 프로젝트 기록은 제목이 곧 프로젝트 이름이라 제목을 눌러 모아 보게 하고, 나머지는 딸린 프로젝트 이름을 옆에 보인다 */}
-                    {r.pro_num && r.kind === "project" && pn && pn === r.title.trim()
+                    {/* 전환 전 기록은 번호가 같은 지금 프로젝트에 잇지 않는다(시험 자료라 다른 프로젝트일 수 있다) */}
+                    {trial ? <>{r.title} <small className="muted">(전환 전 시험 기간)</small></>
+                      : r.pro_num && r.kind === "project" && pn && pn === r.title.trim()
                       ? <Link href={`/settings/audit?pro=${r.pro_num}`} title="이 프로젝트에 딸린 기록만 보기">{r.title}</Link>
                       : <>
                           {r.title}

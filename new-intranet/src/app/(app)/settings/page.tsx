@@ -87,7 +87,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {!known && <Flash q={q} />}
       {known && (q.msg || q.error) && <ScrollTo id={q.sec} />}
       <p className="muted">
-        관리팀만 볼 수 있는 화면입니다. 묶음마다 따로 저장하며, 저장하면 바로 적용됩니다. 누가 무엇을 바꿨는지는 「변경 기록」에 남습니다.
+        관리팀만 볼 수 있는 화면입니다. 묶음마다 따로 저장하며, 칸에 따로 적힌 것이 아니면 저장하는 즉시 적용됩니다. 누가 무엇을 바꿨는지는 「변경 기록」에 남습니다.
       </p>
       <nav className="inline wrap-row mb10" aria-label="설정 묶음">
         {SECTIONS.map(([id, label]) => <a key={id} className="btn small" href={`#${id}`}>{label}</a>)}
@@ -158,8 +158,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 {st.teams.map((t) => <option key={t}>{t}</option>)}
               </select>
               <input name="to" maxLength={20} required placeholder="새 팀 이름" aria-label="새 팀 이름" />
-              <ConfirmButton className="btn" message="이 팀의 직원·프로젝트·법인카드에 적힌 팀 이름이 모두 새 이름으로 바뀝니다. 바꾸시겠습니까?">이름 바꾸기</ConfirmButton>
-              <small className="muted">그 팀 직원·팀장과 이미 등록된 프로젝트·법인카드의 팀 이름이 함께 바뀌어, 보이는 범위와 팀장 결재가 그대로 이어집니다.</small>
+              <ConfirmButton className="btn" message="이 팀의 직원·프로젝트·법인카드와 페이먼트의 결재한 팀에 적힌 팀 이름이 모두 새 이름으로 바뀝니다. 바꾸시겠습니까?">이름 바꾸기</ConfirmButton>
+              <small className="muted">그 팀 직원·팀장과 이미 등록된 프로젝트·법인카드의 팀 이름, 페이먼트에 적힌 결재한 팀이 함께 바뀌어, 보이는 범위와 팀장 결재가 그대로 이어집니다.</small>
             </span>
           </ActionForm>
         ) : (

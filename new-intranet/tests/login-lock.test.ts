@@ -8,7 +8,9 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, one, pool, tx } from "@/lib/db";
-import { insertMember, LOGIN_LOCK_AT, lockedLogins, setPassword, unlockLogin, verifyLogin } from "@/lib/repo/members";
+import { cutSessions, insertMember, LOGIN_LOCK_AT, lockedLogins, setPassword, unlockLogin, verifyLogin } from "@/lib/repo/members";
+import { nameKey } from "@/lib/roles";
+import { sessionValid } from "@/lib/sessionEnd";
 
 const ID = "__t_lock";
 const PASS = "right-pass-1";
@@ -96,6 +98,42 @@ describe("로그인 실패 잠금 (로컬 DB)", () => {
     await exec("UPDATE fone_member SET neo_auth = 1 WHERE neo_id = ?", [ID]);
   });
 
+  it("비밀번호를 바꾼 바로 그 1초 안에 다른 기기에서 먼저 한 로그인도 끊긴다. 새 비밀번호로 한 로그인은 통한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const valid = async (cut: number) =>
+      sessionValid({ iat: Math.floor(Date.now() / 1000), cut }, (await one<{ cut_at: number }>("SELECT cut_at FROM app_session_cut WHERE neo_id = ?", [ID]))?.cut_at ?? null);
+    // 끊기를 연달아 해도(같은 초) 번호가 늘 바뀐다
+    await cutSessions(ID);
+    const a = await verifyLogin(ID, "new-pass-33");
+    if (!a.ok) throw new Error("로그인하지 못함");
+    expect(await valid(a.cut)).toBe(true);
+    await cutSessions(ID);
+    expect(await valid(a.cut)).toBe(false);
+    const b = await verifyLogin(ID, "new-pass-33");
+    expect(b.ok && (await valid(b.cut))).toBe(true);
+  });
+
+  it("로그인 기록을 남기지 못하면 실패 횟수·잠금·마지막 로그인 시각도 바뀌지 않는다(한 트랜잭션)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const stop = async () => { throw new Error("기록 못 함"); };
+    const entered = () => one("SELECT enter_date FROM fone_member WHERE neo_id = ?", [ID]);
+    await exec("UPDATE fone_member SET enter_date = '2020-01-01 00:00:00' WHERE neo_id = ?", [ID]);
+    await exec("UPDATE app_member_auth SET fail_count = ?, locked_at = NULL WHERE neo_id = ?", [LOGIN_LOCK_AT - 1, ID]);
+    const was = [await state(), await entered()];
+    await expect(verifyLogin(ID, "wrong", stop)).rejects.toThrow("기록 못 함");
+    await expect(verifyLogin(ID, "new-pass-33", stop)).rejects.toThrow("기록 못 함");
+    expect([await state(), await entered()]).toEqual(was);
+  });
+
+  it("비밀번호 표와 직원 표의 아이디 대소문자가 달라도 잠김으로 찾는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await exec("UPDATE app_member_auth SET neo_id = ?, locked_at = '2026-12-28 10:00:00' WHERE neo_id = ?", [ID.toUpperCase(), ID]);
+    expect((await lockedLogins()).get(nameKey(ID))).toBe("2026-12-28 10:00");
+    let who: string | undefined;
+    expect(await unlockLogin(ID, async (_c, m) => { who = m?.neo_name; })).toBe(true);
+    expect(who).toBe("잠금시험");
+  });
+
   it("없는 아이디는 셀 곳이 없어 잠김으로 답하지 않는다(아이디가 있는지 드러내지 않음)", async (ctx) => {
     if (!up) return ctx.skip();
     for (let i = 0; i < LOGIN_LOCK_AT + 1; i++) expect(await verifyLogin("__t_none_xyz", "wrong")).toEqual({ ok: false, locked: false });
@@ -111,7 +149,7 @@ describe("로그인 화면 글과 모든 기기 로그아웃 (코드 검사)", (
   it("모든 기기에서 로그아웃은 로그인한 사람의 로그인을 모두 끊고 기록을 남긴다", () => {
     const body = src.slice(src.indexOf("export async function logoutAllAction"));
     expect(body).toMatch(/requireUser\(\)/);
-    expect(body).toMatch(/cutSessions\(me\.neo_id\)/);
+    expect(body).toMatch(/cutSessions\(me\.neo_id, c\)/);
     expect(body).toMatch(/모든 기기 로그아웃/);
     expect(fs.readFileSync(path.resolve(__dirname, "../src/app/(app)/layout.tsx"), "utf8")).toMatch(/action=\{logoutAllAction\}/);
   });

@@ -5,11 +5,11 @@ import { SignJWT, jwtVerify } from "jose";
 import { cache } from "react";
 import { getSessionMember } from "./repo/members";
 import type { Member } from "./roles";
-import { isAdminTeam, isMgmt } from "./roles";
+import { canLogin, isAdminTeam, isMgmt } from "./roles";
 import { qs, safePath, stripMsg } from "./form";
 import { getSettings } from "./settings";
 import { noteActing } from "./once";
-import { SESSION_COOKIE_EXTRA, sessionEnd } from "./sessionEnd";
+import { SESSION_COOKIE_EXTRA, sessionEnd, sessionValid } from "./sessionEnd";
 
 const COOKIE = "p8_session";
 
@@ -19,10 +19,11 @@ function secret(): Uint8Array {
   return new TextEncoder().encode(s);
 }
 
-export async function startSession(neoNo: number) {
+/** cut: 이 로그인의 로그인 끊기 판 번호(members.cutSessions). 로그인하거나 비밀번호를 바꾼 그 트랜잭션에서 읽은 값을 넘긴다 */
+export async function startSession(neoNo: number, cut: number) {
   // 로그인 유지 시간: 시스템 설정 (기본 24시간, 옛 인트라넷과 같게)
   const MAX_AGE = (await getSettings()).sessionHours * 3600;
-  const token = await new SignJWT({ no: neoNo })
+  const token = await new SignJWT({ no: neoNo, cut })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${MAX_AGE}s`)
@@ -50,20 +51,20 @@ export const currentUser = cache(async (): Promise<Member | null> => {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   let no: number;
-  let iat: number;
+  let mine: { iat?: number; cut?: unknown };
   try {
     const { payload } = await jwtVerify(token, secret());
     no = Number(payload.no);
-    iat = Number(payload.iat) || 0;
+    mine = payload;
   } catch {
     return null; // 만료·위조
   }
   if (!Number.isFinite(no)) return null;
   // DB가 잠깐 끊긴 것은 로그아웃이 아니다: 오류로 올려 "잠시 뒤 다시" 안내가 보이게 한다
   const r = await getSessionMember(no);
-  if (!r || Number(r.neo_auth) === 0) return null;
+  if (!r || !canLogin(r)) return null;
   // 비밀번호를 바꿨거나 로그인이 막혔던 계정: 그보다 먼저 받은 로그인은 통하지 않는다
-  if (r.cut_at != null && iat < Number(r.cut_at)) return null;
+  if (!sessionValid(mine, r.cut_at)) return null;
   const { cut_at: _cut, ...m } = r;
   return m as Member;
 });
@@ -74,7 +75,9 @@ export async function requireUser(): Promise<Member> {
   if (!m) {
     const token = (await cookies()).get(COOKIE)?.value;
     const here = safePath(stripMsg((await headers()).get("x-p8-path") ?? ""), "");
-    redirect("/login" + qs({ next: here === "/projects" ? "" : here, expired: token ? await sessionEnd(token, secret()) : "" }));
+    const ended = token ? await sessionEnd(token, secret()) : "";
+    // 첫 화면(/projects)은 새로 들어온 사람이면 적지 않는다(로그인 뒤 첫 화면을 화면 폭으로 정한다). 보던 중에 로그인이 풀린 사람은 보던 목록으로 돌아간다
+    redirect("/login" + qs({ next: here === "/projects" && !ended ? "" : here, expired: ended }));
   }
   noteActing(m); // 저장이면, 저장하는 순간의 자격을 db.tx 가 다시 본다
   return m;

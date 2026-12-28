@@ -62,7 +62,7 @@ describe("되살리기 변경 기록 내보내기·들여오기 (로컬 DB)", ()
   const run = async (fn: string) => { for (const q of shell(fn)) await exec(q); };
   const exportSql = /export csv "\$INSTANCE" "\$LOST"[^\n]*\n\s*--query="([^"]+)"/.exec(sh)![1]
     .replaceAll("${LOST_COLS}", cols).replaceAll("${LOST_FROM}", "2026-12-20 14:00:00").replace("app_audit_log", LIVE);
-  let up = false, dir = "";
+  let up = false, dir = "", list: string[] = [];
   beforeAll(async () => {
     up = await dbUp();
     if (up) dir = (await one<{ d: string | null }>("SELECT @@secure_file_priv d"))?.d ?? "";
@@ -82,6 +82,8 @@ describe("되살리기 변경 기록 내보내기·들여오기 (로컬 DB)", ()
     await run("lost_table_sql");
     await exec(`${exportSql} INTO OUTFILE '${file}' CHARACTER SET 'utf8mb4' ${rule}`);
     await exec(`LOAD DATA INFILE '${file}' INTO TABLE ${TMP} CHARACTER SET 'utf8mb4' ${rule} (${cols})`);
+    // 안내 목록은 다시 넣기 전에(임시 표가 있을 때) 뽑는다
+    list = (await rows<Record<string, string>>(shell("lost_list_sql")[0])).map((r) => Object.values(r)[0]);
     await run("lost_sql");
     expect(await rows(`SHOW TABLES LIKE '${TMP.replaceAll("_", "\\_")}'`)).toEqual([]);
     return rows<Record<string, unknown>>(`SELECT actor_id, actor_name, title, detail, target_num, pro_num FROM ${BACK} ORDER BY id`);
@@ -126,6 +128,52 @@ describe("되살리기 변경 기록 내보내기·들여오기 (로컬 DB)", ()
   it("기록이 하나도 없어도 파일이 생기고(표시 줄) 아무것도 넣지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     expect(await roundTrip([], [])).toEqual([]);
+    expect(list).toEqual(["Z"]);
+  });
+
+  it("앞선 되살리기가 표시한 기록과 표시 없는 원래 기록은 같은 것으로 본다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const row = (title: string) => ["2026-12-20 15:00:00", "u1", "홍", "line", "수정", 1, null, title, null];
+    expect((await roundTrip([row(`${RESTORE_LOST_MARK}살아 있음`)], [row("살아 있음")])).map((r) => r.title)).toEqual(["살아 있음"]);
+  });
+
+  it("사람별 건수: 이번에 사라진 것만 세고(앞선 되살리기 때 표시한 것·로그인·열람 빼고), 이름은 가장 최근 것", async (ctx) => {
+    if (!up) return ctx.skip();
+    const old = ["2026-12-20 14:30:00", "u1", "홍길동", "line", "수정", 1, null, `${RESTORE_LOST_MARK}앞선 되살리기`, null];
+    await roundTrip([
+      old,
+      ["2026-12-20 14:40:00", "u1", "홍길동", "line", "수정", 2, null, `${RESTORE_LOST_MARK}앞선 되살리기 둘`, null],
+      ["2026-12-20 15:01:00", "u1", "홍길동", "line", "수정", 3, null, "하나", null],
+      ["2026-12-20 15:02:00", "u1", "가나다", "line", "수정", 4, null, "둘", null], // MAX(이름)이면 홍길동이 나온다
+      ["2026-12-20 15:03:00", "u1", "가나다", "login", "로그인", null, null, "로그인", null],
+      ["2026-12-20 15:04:00", "u1", "가나다", "partner", VIEW_ACTION, 7, null, "업체", null],
+      ["2026-12-20 15:05:00", "system", null, "line", "수정", 5, null, "가져오기", null],
+    ], [old]);
+    expect(list).toEqual(["W가나다 (u1): 2건", "Z"]);
+  });
+
+  it("되돌아간 직원 로그인·비밀번호·권한 목록: 바뀐 뒤 값을 보이고, 이름만 바꾼 것·잠금 풀기·일반 로그인은 뺀다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const m = (time: string, action: string, title: string, detail: unknown, kind = "member") =>
+      [`2026-12-20 ${time}:00`, "adm", "관리", kind, action, 9, null, title, detail == null ? null : typeof detail === "string" ? detail : JSON.stringify(detail)];
+    const kept = m("14:50", "수정", "남음 (k)", { changes: { neo_auth: ["1", "0"] } });
+    await roundTrip([
+      kept,
+      m("15:01", "수정", "갑 (a)", { changes: { neo_auth: ["1", "0"], neo_manager: ["기획1팀", ""] } }),
+      m("15:02", "수정", "을 (b)", { changes: { neo_auth: [0, 1], neo_subteam: ["", "기획2팀"] }, note: "비밀번호를 바꿨습니다(값은 남기지 않음)." }),
+      m("15:03", "수정", "병 (c)", { changes: { neo_name: ["병", "정"] } }),
+      m("15:04", "잠금 풀기", "정 (d)", { note: "비밀번호를 연달아 틀려 잠긴 로그인을 풀었습니다." }),
+      m("15:05", "추가", "무 (e)", { values: { neo_auth: 1 } }),
+      m("15:06", "모든 기기 로그아웃", "관리 (adm)", null, "login"),
+      m("15:07", "로그인", "관리 (adm)", null, "login"),
+      m("15:08", "수정", "기 (f)", "{깨진 글"),
+    ], [kept]);
+    expect(list.filter((x) => x.startsWith("A")).sort()).toEqual([
+      "A2026-12-20 15:01 관리 → 갑 (a): 로그인 차단, 결재 역할 없음",
+      "A2026-12-20 15:02 관리 → 을 (b): 로그인 허용, 팀 기획2팀, 비밀번호 바꿈",
+      "A2026-12-20 15:05 관리 → 무 (e): 추가",
+      "A2026-12-20 15:06 관리 → 관리 (adm): 모든 기기 로그아웃",
+    ]);
   });
 });
 

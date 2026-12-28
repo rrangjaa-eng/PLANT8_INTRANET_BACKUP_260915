@@ -9,6 +9,7 @@
  */
 import crypto from "node:crypto";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
+import { getSyncState } from "./cutover";
 import { one, pool, type Db } from "./db";
 import { isHiddenCol, isLegacyTable, isLocalOnlyCol, isMoneyCol, LEGACY_MONEY, legacyColLabel, legacyLabel } from "./legacyTables";
 import { sqlMoney, won } from "./money";
@@ -25,8 +26,10 @@ export function syncDbs(live: string) {
     stage: `${live}_aws_new`,
     /** 전환 직후 옛 표 사진 */
     snapshot: `${live}_cutover`,
-    /** 전환 뒤 예전 서버가 보낸 가장 새 자료 */
+    /** 전환 뒤 예전 서버가 보낸 자료 가운데 비교를 마친 가장 새 것(화면·엑셀이 본다) */
     oldInput: `${live}_old_input`,
+    /** 감시가 새 덤프를 받아 비교하는 임시 DB. 비교를 마치면 oldInput 으로 바꾼다 */
+    oldInputNew: `${live}_old_input_new`,
   };
 }
 /** 지금 연결의 DB 이름(운영 DB). 이름을 환경 변수에서 따로 읽지 않는다 */
@@ -60,6 +63,18 @@ async function columnsOf(dbName: string, table: string, db: Db): Promise<{ name:
     [dbName, table],
   );
   return r.map((x) => ({ name: x.n, pk: x.k === "PRI" }));
+}
+
+/** 상세 자료 DB(oldInput)에 어느 덤프인지 적어 두는 표. app_ 로 시작해 옛 표 견주기에 들지 않는다 */
+const REF_TABLE = "app_old_input_ref";
+export async function noteOldInputRef(dbName: string, ref: string, db: Db = pool()) {
+  await db.query(`CREATE TABLE ${t(dbName, REF_TABLE)} (ref VARCHAR(100) NOT NULL)`);
+  await db.query(`INSERT INTO ${t(dbName, REF_TABLE)} (ref) VALUES (?)`, [ref]);
+}
+/** 상세 자료 DB 가 어느 덤프인가. DB 가 없거나 적힌 것이 없으면 null */
+export async function oldInputRef(dbName: string, db: Db = pool()): Promise<string | null> {
+  if (!(await list(db, "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?", [dbName, REF_TABLE])).length) return null;
+  return (await list<{ ref: string }>(db, `SELECT ref FROM ${t(dbName, REF_TABLE)} LIMIT 1`))[0]?.ref ?? null;
 }
 
 /** 전환 직후 옛 표 사진을 뜬다(있던 사진은 버린다). 옛 표 수를 돌려준다 */
@@ -312,11 +327,22 @@ export async function cutoverReport(before: string, live: string, ref: string, a
 /** live = 전환 뒤 새 인트라넷에서 바뀐 것(전환 직후 사진 → 지금), old = 전환 뒤 예전 인트라넷에 들어온 것(전환에 쓴 자료 → 예전 쪽 가장 새 자료) */
 export type AfterPart = "live" | "old";
 export const AFTER_PART_LABEL: Record<AfterPart, string> = { live: "전환 뒤 새 인트라넷에서 바뀐 것", old: "전환 뒤 예전 인트라넷에 들어온 것" };
+/** 상세 자료가 화면에 적힌 비교 결과와 다른 덤프일 때(비교를 마무리하는 중이거나 운영 DB 만 되살린 때) */
+export const OLD_APART = "예전 인트라넷 자료를 다시 비교하는 중이라 지금은 보여 주지 않습니다. 다음 자동 가져오기(매시 5·20·35·50분) 뒤에 화면을 새로 고쳐 주세요.";
 export async function afterCutoverDiff(part: AfterPart, rowLimit: number | null): Promise<{ diff: TableDiff[] } | { why: string }> {
   const names = syncDbs(await liveDb());
   const [before, after] = part === "live" ? [names.snapshot, names.live] : [names.stage, names.oldInput];
   if (!(await dbExists(before)))
     return { why: part === "live" ? "전환 직후 사진이 없습니다(전환 전이거나, 한 달 뒤 정리로 지웠습니다)." : "전환에 쓴 예전 인트라넷 자료가 없습니다(전환 전이거나, 한 달 뒤 정리로 지웠습니다)." };
   if (!(await dbExists(after))) return { why: "전환 뒤 예전 인트라넷에서 온 새 자료가 없습니다." };
-  return { diff: await diffTables(before, after, rowLimit) };
+  if (part === "live") return { diff: await diffTables(before, after, rowLimit) };
+  // 예전 쪽 상세 자료는 화면에 적힌 비교 결과(old_watched_ref)와 같은 덤프일 때만 보인다. 읽는 사이 바뀌었으면 두 자료가 섞였을 수 있어 이것도 보이지 않는다
+  const same = async () => {
+    const [has, st] = [await oldInputRef(after), await getSyncState()];
+    return has && has === st?.old_watched_ref ? has : null;
+  };
+  const ref = await same();
+  if (!ref) return { why: OLD_APART };
+  const diff = await diffTables(before, after, rowLimit);
+  return (await same()) === ref ? { diff } : { why: OLD_APART };
 }

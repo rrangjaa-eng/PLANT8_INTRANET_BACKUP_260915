@@ -15,6 +15,7 @@ const who = vi.hoisted(() => ({
   me: null as unknown,
   over: {} as Record<string, unknown>,
   started: [] as number[],
+  cuts: [] as number[],
   /** 메일 서버 흉내: 보낸 편지를 모은다. fail 이 있으면 그 까닭으로 실패한다 */
   smtp: { sent: [] as { opts: Record<string, unknown>; mail: Record<string, unknown> }[], fail: "" },
 }));
@@ -46,7 +47,7 @@ vi.mock("@/lib/session", () => ({
   requireMgmt: async () => who.me,
   requireAdminTeam: async () => who.me,
   currentUser: async () => who.me,
-  startSession: async (no: number) => void who.started.push(no),
+  startSession: async (no: number, cut: number) => void (who.started.push(no), who.cuts.push(cut)),
 }));
 vi.mock("@/lib/settings", async (orig) => {
   const real = await orig<typeof import("@/lib/settings")>();
@@ -115,6 +116,7 @@ beforeEach(() => {
   who.me = me;
   who.over = {};
   who.started = [];
+  who.cuts = [];
   who.smtp = { sent: [], fail: "" };
 });
 
@@ -203,6 +205,11 @@ describe("직원 추가·수정·삭제", () => {
     expect(await passwordMatches(`${P}new`, "new-member-1")).toBe(true);
     expect((await auditOf(`${P}new`)).map((x) => x.action)).toEqual(["추가"]);
     expect((await auditOf(`${P}new`))[0].detail).not.toMatch(/new-member-1/);
+    // 「팀장」과 「차단」을 함께 고르면 「팀장아님」으로 저장되고, 변경 기록도 저장된 대로다
+    expect((await save({ neo_name: "차단직원", neo_id: `${P}staff`, neo_subteam: "기획1팀", neo_pass: "new-member-1", neo_leader: "Y", neo_auth: "0" })).msg).toMatch(/등록했습니다/);
+    const values = JSON.parse((await auditOf(`${P}staff`))[0].detail).values;
+    expect([(await memberOf(`${P}staff`)).neo_manager, values.neo_manager, values.neo_auth]).toEqual(["", undefined, "0"]);
+    expect((await remove((await memberOf(`${P}staff`)).neo_no)).msg).toMatch(/차단직원 직원을 삭제했습니다/);
     expect((await save({ neo_name: "또직원", neo_id: `${P}new`, neo_subteam: "기획2팀", neo_pass: "new-member-2" })).error).toMatch(/이미 있는 아이디/);
   });
   it("수정: 화면을 연 뒤 바뀌었으면 덮지 않는다. 비밀번호를 바꾸면 그 직원의 로그인이 끊긴다", async (ctx) => {
@@ -314,6 +321,17 @@ describe("관리팀 복구 명령", () => {
     const log = (await auditOf(`${P}rec`)).at(-1)!;
     expect([log.action, log.actor_id]).toEqual(["수정", "(복구 명령)"]);
     expect(log.detail).not.toMatch(/recover-pass-2/);
+    expect(r.vacant).toBeUndefined(); // 막혀 있던 계정이라 비운 자리가 없다
+  });
+  it("그 계정이 하나뿐인 팀장이어도 되돌리고, 비게 된 팀장 자리를 알려 준다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { recoverAdmin } = await import("../scripts/recover-admin");
+    const [lead, a] = [await addMember(`${P}lead`, "혼자팀장", TEAM, TEAM), await addMember(`${P}staff`, "팀원", TEAM)];
+    expect(await recoverAdmin(lead.neo_id, "recover-pass-3")).toMatchObject({ created: false, vacant: TEAM });
+    expect(await memberOf(lead.neo_id)).toMatchObject({ neo_subteam: ADMIN_SUBTEAM, neo_auth: 1 });
+    expect((await memberOf(a.neo_id)).neo_manager).toBe("");
+    for (const m of [lead, a]) for (const t of ["fone_member", "app_member_auth", "app_session_cut"]) await exec(`DELETE FROM ${t} WHERE neo_id = ?`, [m.neo_id]);
+    await exec("DELETE FROM app_audit_log WHERE title LIKE ?", [`%(${lead.neo_id})`]);
   });
 });
 

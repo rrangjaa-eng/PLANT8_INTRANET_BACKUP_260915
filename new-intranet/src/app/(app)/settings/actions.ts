@@ -140,6 +140,9 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
   }
 }
 
+/** 저장한 값이 언제부터 쓰이는지. 로그인 유지 시간은 로그인할 때 정해지고(session.startSession), 최소 글자 수는 비밀번호를 정할 때 본다 */
+const WHEN: Partial<Record<Section, string>> = { login: "로그인 유지 시간은 다음 로그인부터, 비밀번호 최소 글자 수는 다음에 비밀번호를 정할 때부터 적용됩니다." };
+
 const NAME: Record<Section, string> = {
   notice: "공지",
   years: "목록 연도",
@@ -164,7 +167,7 @@ export async function saveSettingsAction(fd: FormData) {
         // 바뀌었는지는 페이먼트에 실제로 적힌 세금 구분 이름마다 바꾸기 전·후 계산을 견줘 정한다(이름만 바뀌면 예전 이름으로 같은 식을 찾으므로 적어 두지 않는다.)
         if (patch.taxRules && taxCalcChanged(cur.taxRules, patch.taxRules, await paymentTaxNames(c))) await freezePayCalcs(cur.taxRules, c);
       }, { keys: SECTION_KEYS[sec], ver: str(fd, "_ver", 40) });
-      redirect(to(sec, changed.length ? `「${NAME[sec]}」 설정을 저장했습니다. 지금부터 적용됩니다.` : "바뀐 내용이 없습니다."));
+      redirect(to(sec, changed.length ? `「${NAME[sec]}」 설정을 저장했습니다. ${WHEN[sec] ?? "지금부터 적용됩니다."}` : "바뀐 내용이 없습니다."));
     });
   }, "/settings");
 }
@@ -189,7 +192,7 @@ export async function testMailAction(fd: FormData) {
   }, "/settings");
 }
 
-/** 팀 이름 바꾸기: 설정의 팀 목록과 직원·프로젝트·법인카드에 적힌 팀 이름을 함께 바꾼다 */
+/** 팀 이름 바꾸기: 설정의 팀 목록과 직원·프로젝트·페이먼트(결재한 팀)·법인카드에 적힌 팀 이름을 함께 바꾼다 */
 export async function renameTeamAction(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
@@ -203,7 +206,7 @@ export async function renameTeamAction(fd: FormData) {
       if (next === from) throw new FormError("지금 이름과 같습니다.");
       // 팀 목록은 설정 잠금을 잡은 뒤 다시 읽은 지금 값으로 만든다 (그사이 다른 관리팀이 더한 팀을 지우지 않게)
       // 적힌 이름 바꾸기·팀 목록 저장·변경 기록은 한 트랜잭션: 하나만 되면 권한이 반쯤 바뀐 상태가 남는다
-      let n = { members: 0, leaders: 0, projects: 0, cards: 0 };
+      let n = { members: 0, leaders: 0, projects: 0, payments: 0, cards: 0 };
       await saveSettings((cur) => {
         if (!cur.teams.includes(from)) throw new FormError("이름을 바꿀 팀을 골라 주세요. (그사이 팀 목록이 바뀌었으면 화면을 새로 불러와 주세요)");
         // 대소문자만 다른 이름도 같은 팀으로 본다(DB가 가리지 않음). 바꾼 뒤의 전체 목록으로 확인한다
@@ -215,9 +218,9 @@ export async function renameTeamAction(fd: FormData) {
         return { teams };
       }, me, async (c) => {
         n = await renameSubteam(from, next, c);
-        await audit(me, { kind: "setting", action: "수정", title: `팀 이름 바꾸기: ${from} → ${next}`, note: `직원 ${n.members}명, 팀장 ${n.leaders}명, 프로젝트 ${n.projects}건, 법인카드 ${n.cards}건에 적힌 팀 이름을 함께 바꿨습니다.` }, c);
+        await audit(me, { kind: "setting", action: "수정", title: `팀 이름 바꾸기: ${from} → ${next}`, note: `직원 ${n.members}명, 팀장 ${n.leaders}명, 프로젝트 ${n.projects}건, 페이먼트의 결재한 팀 ${n.payments}건, 법인카드 ${n.cards}건에 적힌 팀 이름을 함께 바꿨습니다.` }, c);
       }, null);
-      redirect(to("teams", `「${from}」 팀 이름을 「${next}」(으)로 바꿨습니다. 직원 ${n.members}명, 프로젝트 ${n.projects}건, 법인카드 ${n.cards}건에 적힌 이름도 함께 바꿨습니다.`));
+      redirect(to("teams", `「${from}」 팀 이름을 「${next}」(으)로 바꿨습니다. 직원 ${n.members}명, 프로젝트 ${n.projects}건, 페이먼트의 결재한 팀 ${n.payments}건, 법인카드 ${n.cards}건에 적힌 이름도 함께 바꿨습니다.`));
     });
   }, "/settings");
 }

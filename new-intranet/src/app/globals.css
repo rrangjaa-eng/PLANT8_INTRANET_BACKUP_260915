@@ -310,6 +310,8 @@ input.bad, input[pattern]:user-invalid { border-color: var(--bad-text); backgrou
 .keep-own { display: contents; }
 .clash-note { display: block; color: var(--warn); font-size: 12px; margin: 2px 0 0; }
 .clash-note .btn { margin-left: 4px; }
+/* 이름표·입력 두 열 양식: 안내를 입력 열에 둔다. 자리를 정하지 않으면 이름표 열에 들어가 그 아래 칸이 모두 한 칸씩 밀린다 */
+@media screen and (min-width: 761px) { .form > .clash-note { grid-column: 2; } }
 
 /* 프로젝트 목록의 승인 단추: 낱말 단위로 줄을 바꿔 좁게 (승인 단추가 보이는 사람에게만 표가 1366px 밖으로 밀리던 것) */
 
@@ -567,7 +569,7 @@ td.n.plus { color: #1e7a12; }
 .basis-sum dd.minus { color: var(--bad-text); } .basis-sum dd.plus { color: #1e7a12; }
 /* 보기 탭: 탭 이름은 한 줄(세로로 쪼개지지 않게), 폭이 모자라면 탭 줄을 옆으로 민다(휴대폰 표와 같은 방식). 밑줄은 안쪽 그림자로 그려 옆으로 밀어도 고른 탭이 밑줄을 덮는다 */
 .seg-tabs { display: flex; gap: 4px; margin: 0 0 10px; box-shadow: inset 0 -1px var(--line); overflow-x: auto; overflow-y: hidden; }
-.seg-tabs a { flex: none; white-space: nowrap; padding: 7px 14px; font-size: 13px; color: var(--muted); border: 1px solid transparent; border-bottom: 0; text-decoration: none; }
+.seg-tabs a { position: relative; flex: none; white-space: nowrap; padding: 7px 14px; font-size: 13px; color: var(--muted); border: 1px solid transparent; border-bottom: 0; text-decoration: none; }
 .seg-tabs a[aria-current="page"] { color: inherit; font-weight: 700; background: #fff; border-color: var(--line); }
 .basis-gaps td.l { text-align: left; }
 @media (max-width: 760px) { .basis-sum { grid-template-columns: 1fr; } }
@@ -643,6 +645,8 @@ td.n.plus { color: #1e7a12; }
   .shell, .shell[data-rail="mini"] { display: block; }
   :root { --top-h: 48px; }
   .topbar { display: flex; height: var(--top-h); position: sticky; top: 0; z-index: 40; }
+  html { scroll-padding-top: var(--top-h); } /* 바로가기·저장 뒤 옮겨 간 자리·키보드로 간 칸이 붙어 있는 위 띠 뒤에 숨지 않게 */
+  .inbox h2 { scroll-margin-top: 12px; }
   .topbar .logo { padding: 0 14px; font-size: 17px; line-height: var(--top-h); }
   .topbar .bar { flex: 1; padding-right: 6px; }
   .topbar .bar button { min-height: var(--touch); padding: 0 10px; font-size: 14px; line-height: 1.25; word-break: keep-all; } /* 좁은 휴대폰에선 띄어쓰기에서만 줄을 바꾼다 */
@@ -876,12 +880,14 @@ td.row-actions > .row-toast { display: block; margin: 0; }
 .lines-tbl select.cell.in:focus { background: #fffbe6; }
 
 /* ───────── 프로젝트·페이먼트·법인카드 목록: 검색 조건과 건수를 한 줄에 ─────────
-   PC 폭에서만. 칸은 창 폭에 맞춰 줄어들고 다음 줄로 넘어가지 않는다. 휴대폰 폭(760px 이하)은 예전처럼 접는 검색 조건 + 아래 줄 건수. */
+   PC 폭에서만. 창이 좁아지면 글자 칸이 먼저 줄고, 다 줄여도 못 들어가면 고른 값·날짜·이름표를 자르지 않고 다음 줄로 넘긴다. 휴대폰 폭(760px 이하)은 예전처럼 접는 검색 조건 + 아래 줄 건수. */
 @media (min-width: 761px) {
-  form.filters.one { flex-wrap: nowrap; gap: 6px; }
-  /* 좁아지면 글자 칸부터 줄이고(60px까지), 고르는 칸·날짜 칸은 글자가 잘리지 않게 마지막에 줄인다 */
-  form.filters.one > label { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
-  form.filters.one > label:has(> input:not([type=date])) { flex-shrink: 1000; min-width: 60px; }
+  form.filters.one { flex-wrap: wrap; gap: 6px; }
+  /* 줄에 들어가는지는 글자 칸을 가장 좁게(60px, 이름표가 더 길면 그만큼) 놓고 본다. 자리가 남으면 글자 칸이 나눠 가진다(200px까지).
+     예전엔 한 줄에 눌러 담느라 1093px·크게 보기에서 연도 「2026」과 「사용일」이 잘렸다 */
+  form.filters.one > label { flex: 0 1 auto; min-width: min-content; white-space: nowrap; }
+  form.filters.one > label:has(> input:not([type=date])) { flex: 1 1 60px; max-width: 200px; }
+  form.filters.one > label > input:not([type=date]) { min-width: 60px; }
   form.filters.one > label > input, form.filters.one > label > select { width: 100%; }
   form.filters.one > label > select { padding-left: 3px; padding-right: 0; }
   form.filters.one > label > .date-in > input[type=date] { width: 108px; padding: 2px 3px; }
@@ -942,7 +948,7 @@ td small, th small { font-size: 11px; }
 }
 /* 목록 화면을 그대로 인쇄할 때: 검색 칸·단추·메뉴를 빼고 표가 종이 폭에 들어오게 */
 @media print {
-  .btn, button, .del, .pager, form.filters, .tabbar, .skip, .inbox-jump, .scroll-cue, .flash { display: none !important; }
+  .btn, button, .del, .pager, form.filters, .seg-tabs, .tabbar, .skip, .inbox-jump, .scroll-cue, .flash, .clash-note { display: none !important; }
   .tbl-wrap { overflow: visible; }
   .box:not(:has(.report)) .tbl-wrap table { font-size: 8pt; line-height: 1.3; width: calc(100% - 2pt); }
   /* 낱말은 띄어쓰기에서만 줄을 바꾼다(break-word). anywhere 는 칸의 최소 폭을 한 글자로 만들어, 표가 칸을 한 글자 폭까지 줄이며
@@ -1003,8 +1009,13 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .date-in > input[type=date]:focus { color: inherit; -webkit-text-fill-color: currentColor; }
 .date-in > .date-show { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); pointer-events: none; white-space: nowrap; font-weight: 400; font-size: inherit; color: var(--fg); font-variant-numeric: tabular-nums; }
 .date-in > .date-show.empty { color: #8a8a8a; }
-.date-in > input[type=date]:focus + .date-show { display: none; }
-.date-in > input[type=date]:disabled + .date-show { color: #555; }
+/* 바로 다음(+)이 아니라 뒤쪽(~)으로 고른다: 겹친 표시(.clash-note)가 칸과 날짜 글자 사이에 끼어든다 */
+.date-in > input[type=date]:focus ~ .date-show { display: none; }
+.date-in > input[type=date]:disabled ~ .date-show { color: #555; }
+/* 겹친 표시가 붙은 날짜 칸: 날짜 글자는 칸 위에 그대로, 안내는 칸 아래 줄에 */
+.date-in:has(> .clash-note) { display: grid; }
+.date-in:has(> .clash-note) > :is(input[type=date], .date-show) { grid-area: 1 / 1 / 2 / 2; } /* 끝 줄까지 적어야 띄워 놓은 날짜 글자가 첫 줄 안에서 가운데로 간다 */
+.date-in > .clash-note { grid-area: 2 / 1; }
 @media print { .date-in > .date-show.empty { display: none; } }
 @media (max-width: 760px) { .date-in > .date-show { font-size: 16px; left: 10px; } }
 
@@ -1058,6 +1069,8 @@ html[data-pop] :is(.site-note, .source-note) { display: none; }
   .tbl-wrap[data-head="page"] { overflow: visible; }
   .tbl-wrap[data-head="inner"] { overflow: auto; max-height: calc((100vh - 24px) / var(--big, 1)); }
   .tbl-wrap[data-head] > table > thead { position: sticky; top: 0; z-index: 5; }
+  /* 키보드(Shift+Tab)로 위쪽 줄에 가면 붙은 머리글 뒤에 가리지 않는 데까지 굴린다. 머리글 높이(--head-h)는 ScrollCue 가 잰다 */
+  .tbl-wrap[data-head] > table > tbody :is(a, button, input, select, textarea, summary) { scroll-margin-top: calc(var(--head-h, 0px) + 6px); }
   /* 칸 테두리는 표에 붙어 있어 머리글만 붙으면 선이 사라진다: 안쪽 그림자로 같은 선을 그린다 */
   .tbl-wrap[data-head] > table > thead th { box-shadow: inset 0 1px 0 var(--cell-th), inset 0 -1px 0 var(--cell-th); }
 }

@@ -6,7 +6,7 @@
  */
 import type { RowDataPacket } from "mysql2/promise";
 import { FormError } from "./form";
-import { roleOf, type Member } from "./roles";
+import { canLogin, roleOf, type Member } from "./roles";
 import { actingMember } from "./once";
 
 /** 저장하는 사이 관리팀이 이 직원을 삭제했을 때 */
@@ -29,7 +29,7 @@ export async function holdRole(actor: Member, c: Conn) {
   if (!actor.neo_no) return;
   const now = await holdMemberRow(actor.neo_no, c);
   const [a, b] = [roleOf(actor), roleOf(now)];
-  if (a.team !== b.team || a.level !== b.level || Number(now.neo_auth ?? 1) === 0) throw new FormError(ACTOR_CHANGED);
+  if (a.team !== b.team || a.level !== b.level || !canLogin(now)) throw new FormError(ACTOR_CHANGED);
 }
 
 /** 이 요청에서 로그인을 확인한 사람(session.requireUser)의 자격을 본다. 화면이 없는 작업(가져오기·명령줄)은 볼 사람이 없다 */

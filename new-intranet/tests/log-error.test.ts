@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { inspect } from "node:util";
-import { errorSummary, logError, logRequestError, logWarn, scrubDbError } from "../src/lib/log";
+import { errorSummary, logError, logRequestError, logSlow, logWarn, scrubDbError } from "../src/lib/log";
 
 /** mysql2 가 실제로 던지는 오류 모양: 메시지·sqlMessage 에 값, sql 에 값을 채운 문장 */
 function dbError() {
@@ -37,6 +37,17 @@ describe("오류 기록에서 실제 값 빼기", () => {
     expect(j).toMatchObject({ severity: "ERROR", path: "/partners/12" });
     expect(j.message).toBe("[action] 저장 실패: DB 오류 ER_DUP_ENTRY(1062) app_partner_account.uq_acct");
     expect(j.stack).toMatch(/log-error\.test/);
+  });
+  it("화면 주소의 ? 뒤(검색어·안내 글)는 어느 기록에도 남지 않는다", () => {
+    const out: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((s) => (out.push(String(s)), true));
+    const path = "/partners?q=홍길동&msg=110-123-456789#a";
+    logError("action", "저장 실패", dbError(), { path });
+    logWarn("action", "경고", { path });
+    logSlow("action", "느린 저장", { path });
+    logRequestError(new Error("x"), path, "/partners");
+    expect(out.map((x) => JSON.parse(x).path)).toEqual(Array(4).fill("/partners"));
+    for (const x of out) for (const v of SECRETS) expect(x).not.toContain(v);
   });
   it("DB 를 부르는 곳이 던지는 오류에는 값이 없다: 오류 객체를 통째로 찍어도(Next) 문장·값이 나오지 않고, 칸 이름 안내는 그대로", () => {
     const e = scrubDbError(dbError());

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { withoutFlash } from "@/lib/flashParams";
 import type { SiteNotes as Notes } from "@/lib/siteNotesText";
 
 /** 열어 둔 화면이 다시 묻는 간격. 보이지 않는 탭은 묻지 않는다 */
@@ -13,6 +14,8 @@ export const SITE_NOTES_EVERY_MS = 60_000;
  */
 export function SiteNotes({ initial, children }: { initial: Notes; children: React.ReactNode }) {
   const pathname = usePathname();
+  // 검색·쪽·「보기」만 바꿔도 화면을 옮긴 것이다. 저장 결과 안내(msg·error)만 붙고 지워진 것은 같은 화면이라 다시 묻지 않는다
+  const query = withoutFlash(useSearchParams().toString());
   const [notes, setNotes] = useState(initial);
   // 저장 뒤 등 서버가 틀을 다시 그려 준 새 값
   const [given, setGiven] = useState(JSON.stringify(initial));
@@ -50,7 +53,7 @@ export function SiteNotes({ initial, children }: { initial: Notes; children: Rea
       document.removeEventListener("visibilitychange", ask);
       window.removeEventListener("focus", ask);
     };
-  }, [pathname]);
+  }, [pathname, query]);
 
   return (
     <>

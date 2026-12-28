@@ -2,8 +2,8 @@ import bcrypt from "bcryptjs";
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { FormError } from "../form";
 import { holdActorRole, LOGIN_FAIL, LOGIN_LOCKED } from "../audit";
-import { ADMIN_SUBTEAM, CEO_SUBTEAM, isCeo, keepsSeat, leaderKeyForSubteam, nameKey, roleOf, ROLE_ADMIN, ROLE_CEO, roleTeam, sameId, sameName, teamName, teamOfSubteam, type Member } from "../roles";
-import { activeSql, adminTeamSql, deptSql, idIsSql, roleTeamSql, teamNameSql } from "../roleSql";
+import { ADMIN_SUBTEAM, canLogin, CEO_SUBTEAM, isCeo, keepsSeat, leaderKeyForSubteam, nameKey, roleOf, ROLE_ADMIN, ROLE_CEO, roleTeam, sameId, sameName, teamName, teamOfSubteam, type Member } from "../roles";
+import { activeSql, adminTeamSql, deptSql, hasIdSql, idIsSql, roleTeamSql, teamNameSql } from "../roleSql";
 import { orderSql, sqlText, type Sort } from "../sort";
 import { lockFresh } from "../fresh";
 import { allSubteamsOf, parseSettings } from "../settingsRules";
@@ -24,6 +24,16 @@ export async function holdMemberById(id: string, c: Db): Promise<Member | undefi
   const at = await getMemberById(id, c);
   const now = at && (await one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_no = ? FOR SHARE`, [at.neo_no], c));
   return now && sameId(now.neo_id, id) ? now : undefined;
+}
+/**
+ * 한 저장이 직원을 둘 이상 잡을 때(저장하는 사람과 등록자) 먼저 부른다: 직원 번호 순서로 함께 잡는다.
+ * 직원 저장(lockAdmins)도 번호 순서로 잡으므로, 저장하는 사람부터 잡으면 번호가 거꾸로일 때 서로 기다리다 막힌다
+ */
+export async function holdMembersInOrder(ids: (string | null | undefined)[], c: Db) {
+  const names = ids.map(teamName).filter(Boolean);
+  if (!names.length) return;
+  const at = await rows<{ neo_no: number }>("SELECT neo_no FROM fone_member WHERE neo_id IN (?)", [names], c);
+  if (at.length) await rows("SELECT neo_no FROM fone_member WHERE neo_no IN (?) ORDER BY neo_no FOR SHARE", [at.map((x) => x.neo_no)], c);
 }
 
 export const MEMBER_SORT: Record<string, string> = {
@@ -116,7 +126,7 @@ export function personLabels(list: { neo_id: string; neo_name: string | null; ne
  * 등록자를 보여 주는 화면은 모두 이 함수로 찾는다. 예전엔 직원 표만 봐서 삭제된 직원은 아이디가 그대로 보였다(불편-30).
  */
 export async function personNames(ids: Iterable<string | null | undefined> = []): Promise<Map<string, PersonName>> {
-  const out = new Map(personLabels(await rows<{ neo_id: string; neo_name: string | null; neo_subteam: string | null }>("SELECT neo_id, neo_name, neo_subteam FROM fone_member ORDER BY neo_no ASC")).map((p) => [nameKey(p.neo_id), p]));
+  const out = new Map(personLabels(await rows<{ neo_id: string; neo_name: string | null; neo_subteam: string | null }>(`SELECT neo_id, neo_name, neo_subteam FROM fone_member WHERE ${hasIdSql("")} ORDER BY neo_no ASC`)).map((p) => [nameKey(p.neo_id), p]));
   const gone = new Set([...ids].map((x) => (x ?? "").trim()).filter((x) => x && !out.has(nameKey(x))));
   for (const id of gone) {
     const r =
@@ -211,7 +221,7 @@ export type LeaderSeat = { key: string; team: string; next: { no: number; name: 
 export async function leaderSeat(m: Pick<Member, "neo_no" | "neo_subteam" | "neo_manager" | "neo_auth">, db: Db = pool()): Promise<LeaderSeat | null> {
   const r = roleOf(m);
   const ceo = isCeo(m);
-  if (!(r.leader || ceo) || Number(m.neo_auth ?? 1) === 0) return null;
+  if (!(r.leader || ceo) || !canLogin(m)) return null;
   const key = leaderKeyForSubteam(m.neo_subteam);
   // 대표 승인은 「팀장」 표시와 상관없이 팀이 대표인 사람이 한다(roles.isCeo): 로그인할 수 있는 대표가 또 있는지로 본다
   if (ceo) {
@@ -223,6 +233,16 @@ export async function leaderSeat(m: Pick<Member, "neo_no" | "neo_subteam" | "neo
   const next = await rows<Pick<Member, "neo_no" | "neo_id" | "neo_name" | "neo_subteam">>(
         `SELECT neo_no, neo_id, neo_name, neo_subteam FROM fone_member WHERE ${activeSql("")} AND ${roleTeamSql("neo_subteam")} = ? AND neo_no <> ? ORDER BY neo_name`, [r.team, m.neo_no], db);
   return { key, team: r.team, next: personLabels(next).map((x, i) => ({ no: Number(next[i].neo_no), name: x.name, label: x.label })) };
+}
+/**
+ * 관리팀·대표 팀에서 로그인할 수 있는 「팀장」이 이 직원뿐이면 그 팀 이름, 아니면 null.
+ * 관리팀·대표 승인은 팀 사람이면 누구나 하므로 자리(leaderSeat)는 비지 않지만, 그 팀이 담당인 건의 「팀장」 결재는 받을 사람이 없어진다
+ */
+export async function soleLead(m: Pick<Member, "neo_no" | "neo_subteam" | "neo_manager" | "neo_auth">, db: Db = pool()): Promise<string | null> {
+  const r = roleOf(m);
+  const key = leaderKeyForSubteam(m.neo_subteam);
+  if (!r.leader || !canLogin(m) || !multiLeader(key)) return null;
+  return (await leadersByKey(db)).get(nameKey(key))?.some((l) => l.no !== Number(m.neo_no)) ? null : r.team;
 }
 /** 다음 팀장을 정하지 않고 저장한다는 뜻의 값 */
 export const NEXT_LATER = "later";
@@ -328,68 +348,88 @@ async function hashMatches(password: string, hash: string): Promise<boolean> {
  * 셈은 등록된 아이디에 비밀번호가 틀린 것만 한다(없는 아이디는 셀 곳이 없고, 막힌 계정은 비밀번호가 맞아도 로그인하지 못한다).
  */
 export const LOGIN_LOCK_AT = 5;
-export type LoginResult = { ok: true; member: Member } | { ok: false; locked: boolean };
+/** cut: 이 로그인이 받은 로그인 끊기 판 번호(cutSessions). 쿠키에 함께 적는다(session.startSession) */
+export type LoginResult = { ok: true; member: Member; cut: number } | { ok: false; locked: boolean };
 
-export async function verifyLogin(id: string, password: string): Promise<LoginResult> {
+/**
+ * note: 로그인 기록. 실패 횟수·잠금·마지막 로그인 시각과 같은 트랜잭션에서 부른다(따로 저장하면 하나만 남을 수 있다).
+ * who: 그 아이디의 직원. 없는 아이디면 없음. 비밀번호를 견주는 일은 오래 걸려 트랜잭션 밖에서 하고, 잠근 뒤 그사이 바뀐 것이 없는지 본다.
+ */
+export async function verifyLogin(id: string, password: string, note: (r: LoginResult, c: Db, who?: Member) => Promise<unknown> = async () => {}): Promise<LoginResult> {
   const m = await getMemberById(id);
   const auth = m ? await one<{ pass_hash: string; locked_at: string | null }>("SELECT pass_hash, locked_at FROM app_member_auth WHERE neo_id = ?", [m.neo_id]) : null;
   if (!m || !auth) {
     await bcrypt.compare(password, DUMMY_HASH); // 없는 ID도 응답 시간을 맞춘다
-    return { ok: false, locked: false };
+    const r: LoginResult = { ok: false, locked: false };
+    await note(r, pool(), m);
+    return r;
   }
   // 잠긴 계정은 비밀번호를 맞혀 보지 않는다(잠긴 뒤에도 계속 맞혀 보는 것을 막는 것이 잠금의 뜻)
-  if (auth.locked_at) return { ok: false, locked: true };
-  if (!(await hashMatches(password, auth.pass_hash))) {
-    // 셈과 잠금을 한 문장으로: 여러 기기에서 동시에 틀려도 횟수가 빠지지 않고, 다섯 번째에 꼭 잠긴다.
-    // locked_at 을 먼저 적어 두 칸 모두 고치기 전 fail_count 를 본다(MySQL 은 SET 을 왼쪽부터 적용한다)
-    await exec(
-      `UPDATE app_member_auth SET locked_at = IF(locked_at IS NULL AND fail_count + 1 >= ?, ?, locked_at), fail_count = fail_count + 1 WHERE neo_id = ?`,
-      [LOGIN_LOCK_AT, nowKst(), m.neo_id],
-    );
-    const now = await one<{ locked_at: string | null }>("SELECT locked_at FROM app_member_auth WHERE neo_id = ?", [m.neo_id]);
-    return { ok: false, locked: !!now?.locked_at };
+  const right = !auth.locked_at && (await hashMatches(password, auth.pass_hash));
+  return tx(async (c) => {
+    // 잡는 차례는 직원 저장(updateMember)과 같게 직원 → 비밀번호
+    const who = await one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_no = ? FOR UPDATE`, [m.neo_no], c);
+    const r = who ? await loginOn(who, right, auth.pass_hash, c) : { ok: false as const, locked: false };
+    await note(r, c, who);
+    return r;
+  });
+}
+/** 직원 줄을 잠근 뒤의 로그인 판단. right: 앞에서 견준 결과, hash: 그때 견준 비밀번호 */
+async function loginOn(m: Member, right: boolean, hash: string, c: Db): Promise<LoginResult> {
+  // 비밀번호 줄도 잠그고 읽는다: 여러 기기에서 동시에 틀려도 횟수가 빠지지 않고, 다섯 번째에 꼭 잠긴다
+  const now = await one<{ pass_hash: string; locked_at: string | null; fail_count: number }>("SELECT pass_hash, locked_at, fail_count FROM app_member_auth WHERE neo_id = ? FOR UPDATE", [m.neo_id], c);
+  // 견주는 사이 다른 기기의 실패로 잠겼으면 맞혔어도 들이지 않는다(잠금이 늘 이긴다)
+  if (now?.locked_at) return { ok: false, locked: true };
+  // 견주는 사이 비밀번호가 바뀌었으면 옛 비밀번호로 견준 것이라 들이지도 세지도 않는다
+  if (!now || now.pass_hash !== hash) return { ok: false, locked: false };
+  if (!right) {
+    const n = Number(now.fail_count) + 1;
+    const locked = n >= LOGIN_LOCK_AT;
+    await exec("UPDATE app_member_auth SET fail_count = ?, locked_at = ? WHERE neo_id = ?", [n, locked ? nowKst() : null, m.neo_id], c);
+    return { ok: false, locked };
   }
-  // 맞혔으면 셈을 0으로. 그 사이 다른 기기의 실패로 잠겼으면 이 로그인도 들이지 않는다(잠금이 늘 이긴다).
-  // 견주는 사이 비밀번호가 바뀌었어도 들이지 않는다: 옛 비밀번호로 방금 받은 로그인은 로그인 끊기(cutSessions)보다 늦어 끊기지 않는다
-  const reset = await exec("UPDATE app_member_auth SET fail_count = 0 WHERE neo_id = ? AND locked_at IS NULL AND pass_hash = ?", [m.neo_id, auth.pass_hash]);
-  if (!reset.affectedRows) {
-    const now = await one<{ locked_at: string | null }>("SELECT locked_at FROM app_member_auth WHERE neo_id = ?", [m.neo_id]);
-    return { ok: false, locked: !!now?.locked_at };
-  }
-  // 옛 시스템처럼 마지막 로그인 시각을 enter_date에 남긴다. 지금 로그인할 수 있는 직원일 때만(견주는 사이 차단·삭제됐으면 들이지 않는다)
-  const entered = await exec(`UPDATE fone_member SET enter_date = ? WHERE neo_no = ? AND ${activeSql("")}`, [nowKst(), m.neo_no]);
-  if (!entered.affectedRows) return { ok: false, locked: false };
-  return { ok: true, member: m };
+  await exec("UPDATE app_member_auth SET fail_count = 0 WHERE neo_id = ?", [m.neo_id], c);
+  if (!canLogin(m)) return { ok: false, locked: false };
+  // 옛 시스템처럼 마지막 로그인 시각을 enter_date에 남긴다
+  await exec("UPDATE fone_member SET enter_date = ? WHERE neo_no = ?", [nowKst(), m.neo_no], c);
+  return { ok: true, member: m, cut: await sessionCut(m.neo_id, c) };
 }
 
-/** 잠긴 아이디 → 잠긴 때 (직원 현황 「잠김」 표시용) */
+/** 잠긴 아이디(nameKey) → 잠긴 때 (직원 현황 「잠김」 표시용). 비밀번호 표의 아이디는 직원 표와 대소문자가 다를 수 있다 */
 export async function lockedLogins(): Promise<Map<string, string>> {
   const r = await rows<{ neo_id: string; locked_at: string }>("SELECT neo_id, DATE_FORMAT(locked_at, '%Y-%m-%d %H:%i') locked_at FROM app_member_auth WHERE locked_at IS NOT NULL");
-  return new Map(r.map((x) => [x.neo_id, x.locked_at]));
+  return new Map(r.map((x) => [nameKey(x.neo_id), x.locked_at]));
 }
 
-/** 로그인 잠금을 푼다(관리팀). 풀린 게 있었으면 true. 변경 기록은 alsoDo 로 같은 트랜잭션에 */
-export async function unlockLogin(neoId: string, alsoDo?: (c: PoolConnection) => Promise<unknown>, by?: Member): Promise<boolean> {
+/** 로그인 잠금을 푼다(관리팀). 풀린 게 있었으면 true. 변경 기록은 alsoDo 로 같은 트랜잭션에(who: 푸는 순간의 직원. 화면을 연 뒤 이름이 바뀌었을 수 있다) */
+export async function unlockLogin(neoId: string, alsoDo?: (c: PoolConnection, who?: Member) => Promise<unknown>, by?: Member): Promise<boolean> {
   return tx(async (c) => {
     if (by) await holdActorRole(by, c);
     const r = await exec("UPDATE app_member_auth SET fail_count = 0, locked_at = NULL WHERE neo_id = ? AND locked_at IS NOT NULL", [neoId], c);
     if (!r.affectedRows) return false;
-    if (alsoDo) await alsoDo(c);
+    if (alsoDo) await alsoDo(c, await getMemberById(neoId, c));
     return true;
   });
 }
 
-/** 이 직원이 지금까지 받은 로그인을 모두 끊는다 (비밀번호 변경·로그인 차단 때). 그 뒤 새로 로그인한 것만 통한다 */
+/**
+ * 이 직원이 지금까지 받은 로그인을 모두 끊는다 (비밀번호 변경·로그인 차단 때). 그 뒤 새로 로그인한 것만 통한다.
+ * cut_at 은 로그인 끊기의 「판 번호」다: 끊은 시각(초)으로 적되 앞 번호보다 늘 크게 한다. 로그인할 때의 번호를 쿠키에 적고
+ * 지금 번호와 같을 때만 통한다(sessionEnd.sessionValid). 시각만 견주면 바로 그 1초 안에 다른 기기에서 한 로그인이 끊기지 않았다.
+ */
 export async function cutSessions(neoId: string, db: Db = pool()) {
   await exec(
-    "INSERT INTO app_session_cut (neo_id, cut_at) VALUES (?, ?) ON DUPLICATE KEY UPDATE cut_at = VALUES(cut_at)",
+    "INSERT INTO app_session_cut (neo_id, cut_at) VALUES (?, ?) ON DUPLICATE KEY UPDATE cut_at = GREATEST(VALUES(cut_at), cut_at + 1)",
     [neoId, Math.floor(Date.now() / 1000)],
     db,
   );
 }
+/** 지금 로그인 끊기 판 번호. 끊은 적이 없으면 0. 쿠키를 새로 줄 때, 비밀번호를 바꾸거나 로그인한 그 트랜잭션에서 읽는다 */
+export const sessionCut = async (neoId: string, c: Db) =>
+  Number((await one<{ cut_at: number }>("SELECT cut_at FROM app_session_cut WHERE neo_id = ?", [neoId], c))?.cut_at ?? 0);
 /**
- * 로그인 확인용: 직원과 그 직원의 「이보다 먼저 받은 로그인은 무효」 시각을 질의 한 번에 읽는다(session.currentUser).
- * 화면마다 도는 질의라 둘로 나누지 않는다. 무효 시각이 없으면 cut_at 은 null.
+ * 로그인 확인용: 직원과 그 직원의 로그인 끊기 판 번호(cutSessions)를 질의 한 번에 읽는다(session.currentUser).
+ * 화면마다 도는 질의라 둘로 나누지 않는다. 끊은 적이 없으면 cut_at 은 null.
  */
 export const getSessionMember = (no: number) =>
   one<Member & { cut_at: number | null }>(
@@ -449,9 +489,11 @@ export async function insertMember(v: MemberInput, password: string, alsoDo?: Me
   return tx(async (c) => {
     if (by) {
       const teams = await holdTeamList(c);
+      // 뒤에서 앞 팀장 줄을 고칠 수 있어, 직원 수정과 똑같이 직원 줄을 번호 차례로 먼저 잡는다
+      await lockAdmins(by.neo_no, c);
       await holdActorRole(by, c);
       assertTeamListed(teams, w.neo_subteam);
-    }
+    } else await lockAdmins(0, c);
     const same = idIsSql("neo_id", v.neo_id);
     if (await one(`SELECT 1 FROM fone_member WHERE ${same.sql} LIMIT 1`, same.params, c)) throw new FormError(DUP_ID);
     if (await idWasUsed(v.neo_id, c)) throw new FormError(USED_ID);
@@ -477,7 +519,7 @@ export async function updateMember(
   seen: string,
   v: Omit<MemberInput, "neo_id">,
   opts: { pass?: string; /** 팀장이 자리를 비울 때 이어받을 직원 번호, 또는 NEXT_LATER */ next?: number | typeof NEXT_LATER; /** 「저장하면 결재가 멈춥니다」 안내(LeaderGap)를 보고 눌렀는가 */ gapSeen?: boolean; alsoDo?: MemberAlso<{ before: Member; next?: NextLeader }> } & FromScreen = {},
-): Promise<{ demoted: Demoted[]; before: Member; next?: NextLeader }> {
+): Promise<{ demoted: Demoted[]; before: Member; next?: NextLeader; /** 이 저장으로 팀장(대표) 자리가 빈 팀 */ vacant?: string }> {
   const w = stored(v);
   return tx(async (c) => {
     const teams = opts.by ? await holdTeamList(c) : null;
@@ -513,7 +555,7 @@ export async function updateMember(
       }
     }
     if (opts.alsoDo) await opts.alsoDo(c, { no, before, demoted, next });
-    return { demoted, before, next };
+    return { demoted, before, next, vacant: seat && !stays && !next ? seat.team : undefined };
   }, undefined, { actorLater: true });
 }
 
@@ -572,9 +614,9 @@ export async function saveOwnProfile(
  * 팀 이름 바꾸기: 팀 이름은 직원·프로젝트·법인카드에 글자로 적혀 있어, 설정의 이름만 바꾸면 옛 이름으로 적힌 자료가
  * "다른 팀 것"이 된다(그 팀 직원·팀장에게 안 보이고 팀장 결재가 건너뛰어진다). 적힌 곳을 한 번에 새 이름으로 바꾼다.
  * 설정의 팀 목록 저장과 같은 트랜잭션(c)에서 부른다: 따로 하면 한쪽만 바뀌어 권한이 반쯤 바뀐 상태가 남는다.
- * 돌려주는 값: 바꾼 건수 (직원 · 팀장 역할 · 프로젝트 · 법인카드). 페이먼트에 적어 둔 결재한 팀도 함께 바꾼다(세지 않음)
+ * 돌려주는 값: 바꾼 건수 (직원 · 팀장 역할 · 프로젝트 · 페이먼트의 결재한 팀 · 법인카드)
  */
-export async function renameSubteam(from: string, to: string, c: Db): Promise<{ members: number; leaders: number; projects: number; cards: number }> {
+export async function renameSubteam(from: string, to: string, c: Db): Promise<{ members: number; leaders: number; projects: number; payments: number; cards: number }> {
   // 옛 이름과 같은 팀(roles.sameName: 앞뒤 빈칸·탭·대소문자 무시)으로 적힌 곳을 모두 바꾼다. TRIM 은 빈칸만 지워 「\t기획1팀」이 남았다
   const n = async (table: string, col: string) =>
     (await exec(`UPDATE ${table} SET ${col} = ? WHERE ${teamNameSql(col)} = ?`, [to, teamName(from)], c)).affectedRows;
@@ -583,6 +625,6 @@ export async function renameSubteam(from: string, to: string, c: Db): Promise<{ 
   const members = await n("fone_member", "neo_subteam");
   const leaders = await n("fone_member", "neo_manager");
   const projects = await n("fone_project", "subteam");
-  await n("app_payment_team", "team");
-  return { members, leaders, projects, cards: await n("CARD_USED", "neo_subteam") };
+  const payments = await n("app_payment_team", "team");
+  return { members, leaders, projects, payments, cards: await n("CARD_USED", "neo_subteam") };
 }

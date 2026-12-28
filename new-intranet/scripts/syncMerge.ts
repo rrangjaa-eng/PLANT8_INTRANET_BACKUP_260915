@@ -379,7 +379,10 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
 
   // 페이먼트 결재와 줄 상태 짝: 줄 표를 먼저 반영한다(pairing 이 줄 표를 반영한 뒤의 값으로도 맞게 판단하도록).
   // 프로젝트 표는 맨 끝: 예전 인트라넷에서 지운 프로젝트를 지울지는 이번 회차에 줄·페이먼트를 반영한 뒤 남은 것으로 판단한다
-  const rank = (x: string) => (x === "fone_project" ? PAIRED_ORDER.length + 1 : PAIRED_ORDER.indexOf(x) + 1);
+  // 나머지는 화면 저장이 잠그는 차례(직원 → 견적 항목 → 페이먼트 → 법인카드 → 업체·클라이언트·분류)대로 고친다. 거꾸로 잡으면 직원 저장과 서로 기다린다.
+  // 프로젝트 줄은 맨 끝에 고치되 반영을 시작할 때 미리 잠근다(lockChanged)
+  const order = ["fone_member", ...PAIRED_ORDER, "CARD_USED"];
+  const rank = (x: string) => (x === "fone_project" ? order.length + 1 : order.includes(x) ? order.indexOf(x) : order.length);
   plan.sort((a, b) => rank(a.table) - rank(b.table) || (a.table < b.table ? -1 : a.table > b.table ? 1 : 0));
   const { hold, gone: holdGone } = pairing(plan, names);
 
@@ -406,6 +409,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   await c.beginTransaction();
   const lockedFrom = Date.now();
   try {
+    for (const x of ["fone_member", "fone_project"]) await lockChanged(c, names, plan.find((p) => p.table === x));
     const approvals = await snapshotApprovals(c, live, plan, liveTables);
     for (const p of plan) {
       const L = t(live, p.table), B = t(base, p.table), N = t(stage, p.table);
@@ -571,6 +575,9 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
     if (opts.originKnown) out.duplicates = (await markDuplicates(c, live, stage, runAt)) + (await markSameLine(c, live, runAt));
     else log("cafe24 인트라넷 자료 기록을 확인하지 못해 이번 회차는 중복 의심 찾기와 지운 cafe24 인트라넷 프로젝트 기억 정리를 건너뜀");
     out.tidied = await tidyAfterMerge(c, live, log);
+    const teams = await dropStaleTeams(c, live, approvals, liveTables);
+    if (teams) log(`결재자·승인 상태가 예전 인트라넷에서 바뀐 페이먼트 ${teams}건의 결재 팀 기록을 지움`);
+    out.tidied += teams;
     const marked = await noteApprovalChanges(c, live, approvals, runAt);
     if (marked) log(`결재 상태가 예전 인트라넷에서 바뀐 ${marked}건을 결재 기록에 남김`);
     await c.commit();
@@ -582,12 +589,31 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   return out;
 }
 
+/**
+ * 예전 인트라넷에서 바뀌거나 지워져 이번에 손댈 줄을 번호 순으로 먼저 잠근다. 화면 저장이 직원·프로젝트를 먼저 잡고 견적 항목·페이먼트를 잡는 것과 같은 차례.
+ * 손대지 않을 수도 있는 줄(양쪽수정 등)이 섞여도 잠그기만 한다. 번호를 먼저 읽고 그 번호로 잠근다: 여러 표를 이은 채 잠그면 잠그는 차례를 정할 수 없다
+ */
+async function lockChanged(c: PoolConnection, names: MergeNames, p: PlanRow | undefined) {
+  if (!p || p.pk.length !== 1) return;
+  const k = q(p.pk[0]);
+  const [L, B, N] = [names.live, names.base, names.stage].map((d) => t(d, p.table));
+  const changed = cmpOf(p).map((x) => changedSql(x)).join(" OR ") || "0";
+  const r = await rowsOf<{ k: number }>(
+    c,
+    p.hasBase
+      ? `SELECT l.${k} k FROM ${L} l LEFT JOIN ${B} b ON b.${k} = l.${k} LEFT JOIN ${N} n ON n.${k} = l.${k}
+         WHERE IF(b.${k} IS NULL, n.${k} IS NOT NULL, n.${k} IS NULL OR ${changed}) ORDER BY l.${k}`
+      : `SELECT l.${k} k FROM ${L} l JOIN ${N} n ON n.${k} = l.${k} ORDER BY l.${k}`,
+  );
+  if (r.length) await c.query(`SELECT ${k} FROM ${L} WHERE ${k} IN (?) ORDER BY ${k} FOR UPDATE`, [r.map((x) => x.k)]);
+}
+
 /** 결재 칸이 있는 표: 가져오기가 이 칸을 바꾸면 결재 기록(app_approval_log)에 「예전 인트라넷에서 바뀜」을 남긴다 */
 const APPROVAL_TABLES = [
   { table: "QUOTATION_PAYMENT", key: "num", target: "payment", cols: ["PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"] },
   { table: "fone_project", key: "pro_num", target: "project", cols: ["confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"] },
 ] as const;
-type ApprovalSnap = { table: string; key: string; target: string; tmp: string; flags: string }[];
+type ApprovalSnap = { table: string; key: string; target: string; tmp: string; flags: string; who: string }[];
 /** 반영 전 결재 칸을 임시 표에 적어 둔다. 칸 값은 화면과 같은 읽기(승인 칸 yes, PAY_STATUS 는 payStatusKind: 빈 값 → N 은 바뀐 것이 아니다) */
 async function snapshotApprovals(c: PoolConnection, live: string, plan: PlanRow[], liveTables: Set<string>): Promise<ApprovalSnap> {
   if (!liveTables.has("app_approval_log")) return [];
@@ -596,12 +622,28 @@ async function snapshotApprovals(c: PoolConnection, live: string, plan: PlanRow[
     const p = plan.find((x) => x.table === a.table);
     if (!p || p.pk.join() !== a.key || !a.cols.every((k) => p.cols.includes(k))) continue;
     const flags = `CONCAT_WS('|', ${a.cols.map((k) => (k === "PAY_STATUS" ? payStatusKindSql(`x.${q(k)}`) : yesSql(`x.${q(k)}`))).join(", ")})`;
+    // 팀장 승인을 한 사람(페이먼트만)
+    const who = a.table === PAIRED_ORDER[1] && p.cols.includes("REQ_MANAGER_ID") ? teamNameSql("x.REQ_MANAGER_ID") : "''";
     const tmp = `tmp_appr_${a.target}`;
     await c.query(`DROP TEMPORARY TABLE IF EXISTS ${tmp}`);
-    await c.query(`CREATE TEMPORARY TABLE ${tmp} (k BIGINT PRIMARY KEY, f VARCHAR(64)) SELECT x.${q(a.key)} k, ${flags} f FROM ${t(live, a.table)} x`);
-    out.push({ table: a.table, key: a.key, target: a.target, tmp, flags });
+    await c.query(`CREATE TEMPORARY TABLE ${tmp} (k BIGINT PRIMARY KEY, f VARCHAR(64), who VARCHAR(255)) SELECT x.${q(a.key)} k, ${flags} f, ${who} who FROM ${t(live, a.table)} x`);
+    out.push({ table: a.table, key: a.key, target: a.target, tmp, flags, who });
   }
   return out;
+}
+/**
+ * 팀장 결재에 딸린 칸이 바뀐 페이먼트의 「팀장 결재를 한 팀」(app_payment_team) 기록을 지운다. 이 시스템에서 결재할 때 적은 팀이라,
+ * 예전 인트라넷에서 반려하고 다른 팀장이 다시 승인하면 옛 팀이 남아 그 팀에 보이고 새 팀에는 보이지 않는다. 지우면 승인한 사람의 팀으로 본다(repo/payments.ts SEE_TEAM_SQL).
+ * 승인 상태가 처음과 끝이 같아도(반려 뒤 다시 승인) 승인한 사람이 다르면 지운다. noteApprovalChanges 가 임시 표를 지우기 전에 부른다
+ */
+async function dropStaleTeams(c: PoolConnection, live: string, snaps: ApprovalSnap, liveTables: Set<string>): Promise<number> {
+  const s = snaps.find((x) => x.table === PAIRED_ORDER[1]);
+  if (!s || !liveTables.has("app_payment_team")) return 0;
+  return affected(
+    c,
+    `DELETE z FROM ${t(live, "app_payment_team")} z JOIN ${t(live, s.table)} x ON x.${q(s.key)} = z.pay_num JOIN ${s.tmp} b ON b.k = z.pay_num
+     WHERE b.f <> ${s.flags} OR b.who <> ${s.who}`,
+  );
 }
 /** 반영 뒤 결재 칸이 바뀐 줄(전부터 있던 줄)마다 결재 기록을 하나 남긴다. 결재란·반려 안내는 이 뒤 기록만 믿는다 */
 async function noteApprovalChanges(c: PoolConnection, live: string, snaps: ApprovalSnap, runAt: string): Promise<number> {

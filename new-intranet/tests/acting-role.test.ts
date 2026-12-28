@@ -13,10 +13,11 @@ import { ACTOR_CHANGED, ACTOR_GONE } from "@/lib/actorRole";
 import { noteActing, withOnceSlot } from "@/lib/once";
 import type { Member } from "@/lib/roles";
 import { verOf } from "@/lib/ver";
-import { holdTeams, renameSubteam } from "@/lib/repo/members";
+import { holdMembersInOrder, holdTeams, insertMember, renameSubteam } from "@/lib/repo/members";
 import { getProject, PROJECT_VER, setProjectFlag, projectSeen, updateProject } from "@/lib/repo/projects";
 
 const [ME, LEAD] = ["__t_act_me", "__t_act_lead"];
+const NEW = "__t_act_new";
 const [A, B] = ["__t자격A", "__t자격B"];
 let up = false;
 let pro = 0;
@@ -28,7 +29,7 @@ const clean = async () => {
   await exec("DELETE FROM app_audit_log WHERE actor_id IN (?)", [[ME, LEAD]]);
   await dropPayments("pay_wirteid = ?", [ME]);
   await exec("DELETE FROM fone_project WHERE writeid = ?", [ME]);
-  await exec("DELETE FROM fone_member WHERE neo_id IN (?)", [[ME, LEAD]]);
+  for (const t of ["fone_member", "app_member_auth", "app_session_cut"]) await exec(`DELETE FROM ${t} WHERE neo_id IN (?)`, [[ME, LEAD, NEW]]);
 };
 
 beforeAll(async () => { up = await dbUp(); });
@@ -85,6 +86,29 @@ describe("팀 목록 → 직원 → 프로젝트 차례", () => {
     const p = (await getProject(pro))!;
     return { p, seen: verOf(p, PROJECT_VER) };
   };
+  // 번호가 빠른 직원(ME)을 누가 잡고 있는 동안, 번호가 늦은 직원(LEAD)을 먼저 잡고 기다리면 서로 기다리다 막힌다
+  const keepsOrder = async (start: () => Promise<unknown>) => {
+    const [me, lead] = [await who(ME), await who(LEAD)];
+    expect(me.neo_no).toBeLessThan(lead.neo_no);
+    let run!: Promise<unknown>;
+    await tx(async (c) => {
+      await exec("SELECT 1 FROM fone_member WHERE neo_no = ? FOR UPDATE", [me.neo_no], c);
+      run = start().then(() => "끝", (e: Error) => e.message);
+      await new Promise((r) => setTimeout(r, 400));
+      await exec("SELECT 1 FROM fone_member WHERE neo_no = ? FOR UPDATE NOWAIT", [lead.neo_no], c);
+    });
+    expect(await run).toBe("끝");
+  };
+  it("누른 사람과 등록자를 함께 잡을 때 직원 번호 순서로 잡는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await keepsOrder(() => tx((c) => holdMembersInOrder([LEAD, ME], c), undefined, { readCommitted: true }));
+  });
+  it("새 직원 등록도 누른 사람부터 잡지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await exec("UPDATE fone_member SET neo_subteam = '관리팀', neo_manager = 'admin' WHERE neo_id = ?", [LEAD]);
+    const by = await who(LEAD);
+    await keepsOrder(() => insertMember({ neo_id: NEW, neo_name: "시험", neo_team: "", neo_subteam: "관리팀", neo_manager: "", neo_auth: 1, neo_mail: "" }, "Passw0rd!", undefined, { by }));
+  });
   it("프로젝트를 고치는 사이 그 팀이 목록에서 빠지면 없는 팀으로 저장되지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const me = await who(ME);

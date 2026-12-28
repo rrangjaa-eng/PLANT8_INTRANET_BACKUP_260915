@@ -25,6 +25,9 @@ export function dumpDate(ref: string | null | undefined): Date | null {
   return u ? new Date(Date.UTC(+u[1], +u[2] - 1, +u[3], +u[4], +u[5], +u[6])) : null;
 }
 
+/** 그 시각에 뜬 덤프라면 가졌을 이름(dumpDate 의 거꾸로) */
+export const dumpRefAt = (at: Date): string => `sync/${at.toISOString().slice(0, 19).replace(/[-:]/g, "")}Z.fp.txt`;
+
 const KST_MS = 9 * 3600_000;
 const DAY_MS = 24 * 3600_000;
 /** from 부터 to 까지 가운데 한국 날짜로 월~금에 든 시간(시간 단위). 토·일은 세지 않는다(공휴일은 가리지 않는다) */

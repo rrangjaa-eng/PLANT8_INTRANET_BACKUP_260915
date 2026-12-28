@@ -3,7 +3,7 @@ import { QUO_NUM_LEN } from "@/lib/schema";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { projectFor, projectOfPayment } from "@/lib/guards";
+import { PAYMENT_HIDDEN, projectFor, projectOfPayment } from "@/lib/guards";
 import { idOf, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
@@ -18,7 +18,7 @@ import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
 import { accountComplete, paymentAccount, payeesOf, registeredAccountCheck } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
-import { canSeePayment, execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_HIDDEN, PAYMENT_VER, paymentAmount, paymentForLine, signers } from "@/lib/repo/payments";
+import { canSeePayment, execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, signers } from "@/lib/repo/payments";
 import { approvalLog } from "@/lib/repo/projects";
 import { getMemberById, personNames } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
@@ -164,6 +164,13 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 견주는 업체는 입력 칸의 계좌를 가져온 업체(payeeOf): 업체가 바뀐 화면에서 새 업체 계좌를 옛 업체 등록 계좌와 견줘 「다름」이 뜨지 않게
   const regCheck = existing && accountComplete(acc) ? await registeredAccountCheck(payeeOf, acc) : undefined;
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
+  // 업체가 달라졌을 때의 안내: 저장이 받는 경우(업체 하나, savePayment 와 같은 groupPickProblem·payeesOf)와 거절하는 경우를 나눠 말한다
+  const pickProblem = companyDiffers ? groupPickProblem(lines.map((l) => l.quo_company)) : "";
+  const companyNote = `항목의 업체명(${lineCompany.map((c) => c || "빈칸").join(", ") || "없음"})이 이 페이먼트의 업체(${existing?.com_name ?? ""})와 다릅니다. ` +
+    (pickProblem ? `이대로는 저장되지 않습니다. ${lines.length ? pickProblem : "묶인 항목이 모두 지워졌습니다."}`
+    : (noPayee ? `이대로는 저장되지 않습니다. ${noPayee}`
+      : `저장하면 항목의 업체명으로 맞춰집니다. ${auto ? "담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : "새 업체에 등록된 계좌가 여러 개라 입금 계좌를 비워 두었습니다. 지급할 곳을 골라 주세요."}`)
+      + " 인쇄는 저장한 뒤에 할 수 있습니다.");
   // 목록에서 뺀 옛 구분이 적힌 요청서는 그 값을 그대로 보여 준다
   // 새 요청서는 설정 목록의 첫 구분이 기본값이고, 설정에 없는 이름은 나오지 않는다(설정에서 「없음」을 지우면 여기서도 사라진다).
   // 옛 요청서에 세금 구분이 비어 있으면 예전처럼 「없음」으로 본다.
@@ -210,7 +217,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {existing && editable && (form.refill || companyDiffers) && (
         <div className="flash error noprint" role="alert">
           {form.refill && <>항목의 실행가가 바뀌어 금액 칸을 새 실행가 합계({won(sumExec)})로 다시 계산해 채웠습니다. 지급 금액 {won(toInt(existing.pay_money))} → {won(expectedPay)}. 아직 저장 전입니다. 금액을 확인하고 {requestable ? "「저장하고 승인요청」(또는 「저장만」)" : "「저장」"}을 눌러야 바뀐 금액으로 올라갑니다.<br /></>}
-          {companyDiffers && <>항목의 업체명({lineCompany.join(", ") || "없음"})이 이 페이먼트의 업체({existing.com_name})와 다릅니다. 저장하면 항목의 업체명으로 맞춰집니다.{companyChanged ? (payees.length ? " 담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : " 새 업체가 「업체 등록」에 없거나 계좌가 비어 있어 입금 계좌를 비워 두었습니다. 업체 등록을 먼저 채워 주세요.") + " 인쇄는 저장한 뒤에 할 수 있습니다." : ""}</>}
+          {companyDiffers && companyNote}
         </div>
       )}
       <dl className="meta">

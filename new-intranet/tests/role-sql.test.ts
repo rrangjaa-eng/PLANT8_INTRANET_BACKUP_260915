@@ -5,7 +5,7 @@ import { dbUp } from "./dbUp";
 import { one, pool, rows } from "@/lib/db";
 import { canSeeCardUse } from "@/lib/rules";
 import { kindOf, kindSql } from "@/lib/repo/cards";
-import { canSeeProject, isAdminTeam, isCeo, isCommon, leaderKeyForSubteam, roleOf, roleTeam, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
+import { canLogin, canSeeProject, isAdminTeam, isCeo, isCommon, leaderKeyForSubteam, roleOf, roleTeam, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { leaderIdForSubteam } from "@/lib/repo/members";
 import { activeSql, adminTeamSql, ceoTeamSql, commonSql, deptSql, isLeaderSql, leaderIdSql, leaderKeySql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeCardWhere, seeProjectWhere, teamNameSql } from "@/lib/roleSql";
 
@@ -56,8 +56,10 @@ describe("권한 규칙: roles.ts 와 roleSql.ts 가 같은 답", () => {
       expect(Number(r?.c) === 1, name).toBe(isCeo(me));
       expect(r?.d, name).toBe(teamOfSubteam(name));
     }
-    const auth = await rows<{ neo_auth: number | null; ok: number }>(`SELECT neo_auth, ${activeSql("")} ok FROM fone_member`);
-    for (const r of auth) expect(Number(r.ok) === 1).toBe(r.neo_auth === null || Number(r.neo_auth) !== 0);
+    const auth = await rows<{ neo_id: string | null; neo_auth: number | null; ok: number }>(
+      `SELECT neo_id, neo_auth, ${activeSql("")} ok FROM fone_member
+       UNION ALL SELECT x.neo_id, x.neo_auth, ${activeSql("x.")} FROM (SELECT 'a' neo_id, NULL neo_auth UNION SELECT 'a', 0 UNION SELECT 'a', 1 UNION SELECT NULL, 1 UNION SELECT ' ', 1) x`);
+    for (const r of auth) expect(Number(r.ok) === 1, JSON.stringify(r)).toBe(canLogin(r) && !!r.neo_id?.trim());
   });
 
   it("팀장 판단·팀장 찾기: SQL(isLeaderSql·leaderIdSql) = roles.roleOf·members.leaderIdForSubteam", async (ctx) => {

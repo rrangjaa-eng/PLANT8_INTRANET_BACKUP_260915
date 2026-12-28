@@ -29,20 +29,57 @@ DROP TABLE IF EXISTS ${LOST_TABLE};
 CREATE TABLE ${LOST_TABLE} LIKE app_audit_log;
 SQL
 }
-lost_sql() {
+# 표시는 어느 쪽에 붙어 있어도 떼고 견준다: 앞선 되살리기가 표시한 기록을 두 번째 되살리기가 그 전 시각으로 되돌리면, 되살린 DB 에는 표시 없는 원래 기록(살아 있는 입력)이 있다
+_lost_title() { printf "CASE WHEN %s LIKE '%s%%' THEN %s ELSE LEFT(CONCAT('%s', %s), 255) END" "$1" "$LOST_MARK" "$1" "$LOST_MARK" "$1"; }
+# 받아 둔 기록(t) 가운데 되살린 DB 에 없는 것 = 이번에 사라진 것. 다시 넣기와 안내 목록이 같은 조건을 쓴다
+_lost_new() {
   cat <<SQL
-INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail)
-SELECT t.created_at, t.actor_id, t.actor_name, t.kind, t.action, t.target_num, t.pro_num,
-       CASE WHEN t.kind = 'login' OR t.action = '열람' OR t.title LIKE '${LOST_MARK}%' THEN t.title ELSE LEFT(CONCAT('${LOST_MARK}', t.title), 255) END, t.detail
-  FROM ${LOST_TABLE} t
- WHERE t.action <> '표시'
+t.action <> '표시'
    AND NOT EXISTS (
      SELECT 1 FROM app_audit_log a
       WHERE a.created_at = t.created_at AND a.actor_id = t.actor_id AND a.kind = t.kind AND a.action = t.action
         AND a.target_num <=> t.target_num AND a.pro_num <=> t.pro_num AND a.detail <=> t.detail
-        AND (a.title = t.title OR a.title = LEFT(CONCAT('${LOST_MARK}', t.title), 255)))
+        AND $(_lost_title a.title) = $(_lost_title t.title))
+SQL
+}
+lost_sql() {
+  cat <<SQL
+INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail)
+SELECT t.created_at, t.actor_id, t.actor_name, t.kind, t.action, t.target_num, t.pro_num,
+       CASE WHEN t.kind = 'login' OR t.action = '열람' THEN t.title ELSE $(_lost_title t.title) END, t.detail
+  FROM ${LOST_TABLE} t
+ WHERE $(_lost_new)
  ORDER BY t.created_at, t.id;
 DROP TABLE ${LOST_TABLE};
+SQL
+}
+# 되살리기 끝에 보여 줄 목록. 받아 둔 기록을 다시 넣기 전에(임시 표가 있을 때) 묻는다. 첫 글자로 종류를 가른다:
+#   W = 입력이 사라진 사람과 건수. 이름은 그 사람의 가장 최근 기록의 이름. 앞선 되살리기 때 이미 표시한 기록은 이번에 사라진 입력이 아니라 세지 않는다
+#   A = 되돌아간 직원 로그인·비밀번호·권한(팀·팀장)·추가·삭제·모든 기기 로그아웃. 되살리면 막은 사람의 로그인이 다시 풀리므로 관리팀이 보고 다시 한다
+#   Z = 끝까지 받았다는 줄
+lost_list_sql() {
+  # 바뀐 뒤 값. 그 칸이 안 바뀌었으면 NULL 이라 아래 CONCAT 이 통째로 빠진다. 비운 것은 '없음'
+  local new after="(CASE WHEN JSON_EXTRACT(m.d, '\$.changes.%s') IS NOT NULL THEN COALESCE(NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(m.d, '\$.changes.%s[1]')), 'null'), ''), '없음') END)"
+  new="$(_lost_new) AND t.title NOT LIKE '${LOST_MARK}%'"
+  tr '\n' ' ' <<SQL
+SELECT CONCAT('W', SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(t.actor_name, '') ORDER BY t.created_at DESC, t.id DESC SEPARATOR '|'), '|', 1), ' (', t.actor_id, '): ', COUNT(*), '건')
+  FROM ${LOST_TABLE} t
+ WHERE ${new} AND t.kind <> 'login' AND t.action <> '열람' AND t.actor_id <> 'system'
+ GROUP BY t.actor_id
+UNION ALL
+SELECT CONCAT('A', m.at, ' ', m.who, ' → ', m.title, ': ', m.what) FROM (
+  SELECT m.at, m.who, m.title, CONCAT_WS(', ',
+         CASE WHEN m.kind = 'login' OR m.action IN ('추가', '삭제') THEN m.action END,
+         CASE $(printf "$after" neo_auth neo_auth) WHEN '1' THEN '로그인 허용' WHEN '0' THEN '로그인 차단' END,
+         CONCAT('팀 ', $(printf "$after" neo_subteam neo_subteam)),
+         CONCAT('결재 역할 ', $(printf "$after" neo_manager neo_manager)),
+         CASE WHEN JSON_EXTRACT(m.d, '\$.note') LIKE '%비밀번호를 바꿨습니다%' THEN '비밀번호 바꿈' END) what
+    FROM (SELECT DATE_FORMAT(t.created_at, '%Y-%m-%d %H:%i') at, COALESCE(t.actor_name, t.actor_id) who, t.title, t.kind, t.action,
+                 CASE WHEN JSON_VALID(t.detail) THEN t.detail END d
+            FROM ${LOST_TABLE} t
+           WHERE ${new} AND (t.kind = 'member' OR (t.kind = 'login' AND t.action = '모든 기기 로그아웃'))) m) m
+ WHERE m.what <> ''
+UNION ALL SELECT 'Z'
 SQL
 }
 # 되살려도 지금 것을 그대로 두는 비밀 칸(시스템 설정의 메일 비밀번호). 로그인 서명 키로 잠겨 있어, 되살릴 시각 뒤에 키를 바꿨으면

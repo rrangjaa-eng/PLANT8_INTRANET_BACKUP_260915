@@ -42,12 +42,14 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     pay_money: "지급 금액", pay_name: "업체 담당자", pay_phone: "연락처", pay_date: "지급희망일", pay_account: "계좌", remark: "세부사항",
     attach_file: "첨부", tax: "세금", pay_success: "지급 완료", pay_low_title: "지급 내용",
     REQ_MANAGER: "팀장 결재", REQ_MANAGER_ID: "팀장 아이디", REQ_MANAGER_NAME: "팀장 이름", REQ_KUKJANG: "국장 결재", REQ_KUKJANG_ID: "국장 아이디",
-    REQ_BONBU: "본부 결재", REQ_ADMIN: "관리팀 결재", REQ_CEO: "대표 결재", pro_team: "국", pro_team_mem: "팀", PAY_STATUS: "진행 상태",
+    REQ_BONBU: "본부 결재", REQ_ADMIN: "관리팀 결재", REQ_CEO: "대표 결재", pro_team: "담당 팀", pro_team_mem: "팀", PAY_STATUS: "진행 상태",
     pay_due: "지급예정일", payment_gbn: "지급 구분", REQ_CEO_DATE: "대표 결재일", REQ_ADMIN_DATE: "관리팀 결재일",
+    line_nums: "견적 항목 번호", approver_team: "결재할 팀", see_team: "결재할 팀(승인 뒤에는 결재한 팀)",
+    body_account: "입금 계좌", body_amount: "공급가·세액", body_reason: "지급희망일 사유",
   },
   card: {
     card_gbn: "카드", gubun: "구분", event_num: "프로젝트 번호", event_tit: "행사명", event_date: "행사일",
-    used_name: "사용자", used_date: "사용일", used_reason: "사용 내역", used_remark: "비고", used_money: "금액", used_use: "용도", sep_date: "정산일",
+    used_name: "사용자", used_date: "사용일", used_reason: "업체", used_remark: "사용 내용", used_money: "금액", used_use: "용도", sep_date: "정산일",
   },
   client: { partner_name: "클라이언트 이름", partner_id: "클라이언트 코드" },
   partner: { company: "업체명", contact_name: "담당자", contact_phone: "전화", contact_hphone: "휴대전화", account_number: "계좌" },
@@ -71,6 +73,20 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
   },
   category: { cate_num: "대분류 번호", cate_title: "대분류 이름", NUM: "번호", CATE_NUM: "대분류 번호", CATE_TIT: "대분류", SUBCATE_TIT: "소분류 이름", SUBCATE_ALIGN: "순서", CATE_DIVISION: "구분" },
 };
+
+/**
+ * 화면에 보이려고 읽을 때 만든 칸. 직원이 적은 값이 아니고(같은 내용이 업체·비고·등록 항목에 있다) 기록에 뜻이 없어 변경 기록 화면에서 뺀다.
+ * line: 업체·비고를 읽기 좋게 바꾼 글자(repo/lines LINE_COLS) · payment: 지금 팀장 아이디, 묶인 항목의 지문(repo/payments PAYMENT_SELECT)
+ */
+const DERIVED: Partial<Record<string, readonly string[]>> = { line: ["company_text", "remark_text"], payment: ["leader_now", "body_lines"] };
+export const isDerived = (kind: string, key: string): boolean => DERIVED[kind]?.includes(key) ?? false;
+
+/**
+ * 전환 전 시험 기간의 기록인가. 전환하면 업무 자료가 예전 인트라넷 것으로 바뀌고 변경 기록만 남아,
+ * 그 앞 기록의 프로젝트 번호는 지금 같은 번호의 다른 프로젝트일 수 있다(repo/lastEdit AFTER_CUTOVER 와 같은 경계)
+ */
+export const isTrialRecord = (at: string, cut: { status: string; finished_at: string | null } | null): boolean =>
+  cut?.status === "done" && !!cut.finished_at && at < cut.finished_at;
 
 export const fieldLabel = (kind: string, key: string): string => BY_KIND[kind as AuditKind]?.[key] ?? COMMON[key] ?? key;
 

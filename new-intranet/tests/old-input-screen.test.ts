@@ -57,6 +57,15 @@ describe("전환 뒤 예전 인트라넷 비교 표시", () => {
   it("「확인함」은 지문을 보내고, 지문이 아직 없는 경고는 단추 대신 다음 회차를 안내한다", async () => {
     Object.assign(s.state, { old_input_ref: "sync/20261228T000000Z.fp.txt", old_watched_ref: "sync/20261228T000000Z.fp.txt", old_input_note: "페이먼트 수정 2", old_input_fp: F });
     expect(await html()).toContain(`name="fp" value="${F}"`);
+    // 새 자료를 아직 비교하지 못했거나 마지막 회차가 실패했으면 단추 대신 안내
+    s.state.pending_ref = "sync/20261228T010000Z.fp.txt";
+    expect(await html()).not.toContain('name="fp"');
+    s.state.pending_ref = null;
+    s.health.failed = log(6, "2026-12-28 10:35:00", "이유");
+    const f = await html();
+    expect(f).not.toContain('name="fp"');
+    expect(f).toContain("비교를 마친 뒤에 「확인함」 단추가 보입니다");
+    s.health.failed = null;
     s.state.old_input_fp = null;
     const h = await html();
     expect(h).toContain("예전 인트라넷 입력 있음");

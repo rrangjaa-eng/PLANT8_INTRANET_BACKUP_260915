@@ -2,6 +2,7 @@
  * 느려짐 알리기(src/lib/slow.ts → action.ts timed → log.ts logSlow)와
  * 전환 예약 전 「최근 저장한 사람」(src/lib/audit.ts recentEditors). 시험 기록은 actor_id 「__t_recent…」로 적고 끝에 지운다.
  */
+import { RESTORE_LOST_MARK } from "@/lib/restoreHold";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec } from "@/lib/db";
@@ -46,9 +47,9 @@ describe("저장이 느리면 오류 경보에 실린다", () => {
 describe("최근 저장한 사람", () => {
   let up = false;
   const clear = () => exec("DELETE FROM app_audit_log WHERE actor_id LIKE '\\_\\_t\\_recent%'");
-  const add = (id: string, name: string | null, kind: string, action: string, minAgo: number) =>
-    exec(`INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, title) VALUES (DATE_SUB(?, INTERVAL ? MINUTE), ?, ?, ?, ?, '시험')`,
-      [nowKst(), minAgo, id, name, kind, action]);
+  const add = (id: string, name: string | null, kind: string, action: string, minAgo: number, title = "시험") =>
+    exec(`INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, title) VALUES (DATE_SUB(?, INTERVAL ? MINUTE), ?, ?, ?, ?, ?)`,
+      [nowKst(), minAgo, id, name, kind, action, title]);
   beforeAll(async () => {
     up = await dbUp();
     if (up) await clear();
@@ -64,8 +65,16 @@ describe("최근 저장한 사람", () => {
     await add("__t_recent_c", "다시험", "login", "로그인", 1);
     await add("__t_recent_d", "라시험", "project", VIEW_ACTION, 1);
     await add("__t_recent_e", "마시험", "project", "수정", 40);
-    const mine = ["가시험", "__t_recent_b", "다시험", "라시험", "마시험"];
-    const got = (await recentEditors(20)).filter((n) => mine.includes(n));
-    expect(got).toEqual(["__t_recent_b", "가시험"].sort());
+    // 이름을 바꾼 사람은 가장 최근 이름, 되살리기로 사라진 저장만 있는 사람은 빠지고, 이름이 같은 두 사람은 아이디로 가린다
+    await add("__t_recent_f", "하시험", "project", "수정", 9);
+    await add("__t_recent_f", "나시험", "project", "수정", 2);
+    await add("__t_recent_g", "사시험", "project", "수정", 2, `${RESTORE_LOST_MARK}시험`);
+    await add("__t_recent_h", "아시험", "project", "수정", 2);
+    await add("__t_recent_i", "아시험", "project", "수정", 2);
+    const got = (await recentEditors(20)).filter((e) => e.id.startsWith("__t_recent"));
+    expect(got).toEqual([
+      { id: "__t_recent_b", name: "__t_recent_b" }, { id: "__t_recent_a", name: "가시험" }, { id: "__t_recent_f", name: "나시험" },
+      { id: "__t_recent_h", name: "아시험(__t_recent_h)" }, { id: "__t_recent_i", name: "아시험(__t_recent_i)" },
+    ]);
   });
 });

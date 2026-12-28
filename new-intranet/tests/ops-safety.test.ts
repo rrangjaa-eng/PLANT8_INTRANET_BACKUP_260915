@@ -192,7 +192,7 @@ describe("DB 되살리기 스크립트", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n");
     expect(r.status, r.stderr).toBe(0);
     const waits = r.calls.split("\n").filter((l) => l.startsWith("sql operations wait")).length;
-    expect(waits).toBe(15); // 저장 막기 표시·복제·내보내기·백업·변경 기록 내보내기·메일 비밀번호 내보내기·DB 만들기·들여오기·메일 비밀번호 넣기 셋·다시 넣기 셋(임시 표·받은 기록·넣기)·사람별 건수
+    expect(waits).toBe(15); // 저장 막기 표시·복제·내보내기·백업·변경 기록 내보내기·메일 비밀번호 내보내기·DB 만들기·들여오기·메일 비밀번호 넣기 셋·다시 넣기 셋(임시 표·받은 기록·넣기)·안내 목록
   });
   it("맨 먼저 저장을 막고 가져오기를 멈춘 뒤 도는 회차를 기다리고, 끝나면 둘 다 푼다(사용자 결정 「되살리는 동안 보기만」)", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n");

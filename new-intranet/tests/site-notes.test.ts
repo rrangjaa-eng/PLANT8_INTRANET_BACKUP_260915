@@ -4,14 +4,14 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const user = vi.hoisted(() => ({ now: null as object | null }));
-const state = vi.hoisted(() => ({ blocked: null as string | null, done: false, sync: null as object | null, settings: { notice: "", noticeUntil: "" } }));
+const state = vi.hoisted(() => ({ blocked: null as string | null, done: false, syncFails: false, sync: null as object | null, settings: { notice: "", noticeUntil: "" } }));
 vi.mock("@/lib/session", () => ({ currentUser: async () => user.now }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/settings", () => ({ getSettings: async () => state.settings }));
 vi.mock("@/lib/cutover", () => ({
   savesBlocked: async () => state.blocked,
   cutoverDone: async () => state.done,
-  getSyncState: async () => state.sync,
+  getSyncState: async () => { if (state.syncFails) throw new Error("표 읽기 실패"); return state.sync; },
   syncHealth: async () => ({ checked: null, failed: null }),
   syncFailing: () => false,
 }));
@@ -26,7 +26,7 @@ const src = (f: string) => fs.readFileSync(path.join(process.cwd(), f), "utf8");
 describe("모든 화면의 안내", () => {
   beforeEach(() => {
     user.now = { neo_num: 1 };
-    Object.assign(state, { blocked: null, done: false, sync: null, settings: { notice: "", noticeUntil: "" } });
+    Object.assign(state, { blocked: null, done: false, syncFails: false, sync: null, settings: { notice: "", noticeUntil: "" } });
     forgetSiteNotes();
   });
   it("로그인한 사람에게 지금 막힌 까닭을 그대로 주고, 풀리면 null(남겨 두지 않는다). 브라우저에도 남기지 않는다", async () => {
@@ -52,6 +52,19 @@ describe("모든 화면의 안내", () => {
     state.done = true; // 보관한 자료 시각이 남아 있어도(30초) 바로 사라진다
     j = await (await GET()).json();
     expect([j.trial, j.source]).toEqual([null, null]);
+  });
+  it("자료 시각만 읽지 못했으면 시험 기간 안내는 그대로 보인다", async () => {
+    state.syncFails = true;
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const j = await (await GET()).json();
+    log.mockRestore();
+    expect([j.trial, j.source]).toEqual([TRIAL_NOTE, null]);
+  });
+  it("시험 기간 안내가 남는다고 한 것은 전환이 남기는 것이다", async () => {
+    const { CUTOVER_KEEP } = await vi.importActual<typeof import("@/lib/cutover")>("@/lib/cutover");
+    const kept = "업체에 나눠 채운 은행·계좌번호·예금주";
+    expect(TRIAL_NOTE).toContain(kept);
+    expect(CUTOVER_KEEP).toContain(kept);
   });
   it("틀은 처음 값만 그리지 않고 다시 묻는 안내를 쓴다", () => {
     expect(src("src/app/(app)/layout.tsx")).toContain("<SiteNotes initial={notes}>");
@@ -81,6 +94,14 @@ describe("예전 인트라넷 자료 시각(불편-47)", () => {
     expect(sourceNote(s, true, at("2026-12-28 14:30:00"))?.bad).toBe(true);
     expect(sourceNote(s, false, new Date(at("2026-12-28 14:20:00").getTime() + (SYNC_LATE_MIN + 1) * 60_000))?.bad).toBe(true);
     expect(sourceNote({ ...s, checked_at: "2026-12-30 14:20:00" }, false, at("2026-12-30 14:25:00"))?.bad).toBe(true);
+  });
+  it("새 자료가 기다리는데 마지막으로 마친 지 오래면 늦어진다고 알린다. 새 자료가 없으면 오래돼도 정상이다(작업이 버킷만 보고 미룬 회차)", () => {
+    const now = at("2026-12-28 16:00:00");
+    const seen = { ...s, checked_at: "2026-12-28 15:58:00" };
+    const waiting = { ...seen, pending_ref: "sync/20261228T065000Z.fp.txt" };
+    expect(sourceNote(waiting, false, now, "2026-12-28 14:20:00")).toMatchObject({ bad: true, text: expect.stringContaining("늦어지고") });
+    expect(sourceNote(waiting, false, now, "2026-12-28 15:40:00")?.bad).toBe(false);
+    expect(sourceNote(seen, false, now, "2026-12-28 14:20:00")?.bad).toBe(false);
   });
   it("반영한 자료가 아직 없으면 보이지 않는다", () => {
     expect(sourceNote({ ...s, imported_ref: null }, false)).toBeNull();

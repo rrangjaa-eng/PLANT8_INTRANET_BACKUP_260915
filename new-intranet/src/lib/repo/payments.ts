@@ -11,7 +11,7 @@ import { audit, holdActorRole } from "../audit";
 import { yes, yesSql } from "../flags";
 import { LINE_BODY, setLineStatus, type LineRow } from "./lines";
 import { PAYMENT_LINES_SQL, payHasLineSql, setPaymentLines } from "./paymentLines";
-import { holdMemberById, personNames } from "./members";
+import { holdMembersInOrder, personNames } from "./members";
 import { logApproval, toFilterOptions, type FilterOptions } from "./projects";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
@@ -292,9 +292,6 @@ function leaderTeam(m: Member) {
 
 type Seen = Pick<Payment, "pay_wirteid" | "REQ_MANAGER_ID" | "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "leader_now" | "see_team" | "pro_team">;
 
-/** 볼 수 없는 페이먼트를 열었을 때의 안내 (canSeePayment 의 규칙을 말로) */
-export const PAYMENT_HIDDEN = "볼 수 없는 페이먼트입니다. 본인이 올린 것과, 팀장은 자기 팀 프로젝트의 것만 볼 수 있습니다.";
-
 /**
  * 이 사람이 이 페이먼트를 볼 수 있는가 (목록 where 와 같은 규칙, 한 건 판단은 이 함수 하나).
  *  - 본인이 올린 것은 늘 보인다. 다른 팀으로 옮겨 그 프로젝트를 볼 수 없게 된 뒤에도 반려를 확인하고 고칠 수 있어야 한다.
@@ -479,11 +476,11 @@ export async function savePayment(opts: {
 }): Promise<number> {
   const { existing, proNum, lineNums, input, writer, leaderId, actor } = opts;
   return tx(async (c) => {
-    await holdActorRole(actor, c);
-    // 승인요청이면 등록자 줄도 앞에서 잡는다. 결재할 팀은 등록자의 지금 팀에서 나오는데, 뒤에서 잡으면 옮기는 중인 등록자의
+    // 승인요청이면 등록자 줄도 앞에서 잡는다(누른 사람과 함께 번호 순서로). 결재할 팀은 등록자의 지금 팀에서 나오는데, 뒤에서 잡으면 옮기는 중인 등록자의
     // 옛 팀을 읽고 단계는 새 팀으로 정해 결재와 무관한 팀이 적혔고, 직원 저장과 잠그는 차례(직원 → 프로젝트)도 엇갈렸다
     const writerId = existing ? existing.pay_wirteid : writer.neo_id;
-    if (opts.request && writerId) await holdMemberById(writerId.trim(), c);
+    await holdMembersInOrder([actor.neo_id, opts.request ? writerId : null], c);
+    await holdActorRole(actor, c);
     const lines = await lockLines(proNum, lineNums, c);
     if (!lines.length || lines.length !== lineNums.length)
       throw new FormError("페이먼트로 올릴 항목을 찾을 수 없습니다. 그사이 항목이 지워졌을 수 있습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.");
@@ -541,7 +538,7 @@ export async function savePayment(opts: {
     }
     if (opts.alsoDo) await opts.alsoDo(c, { before: cur, after: (await getPayment(id, c))! });
     return id;
-  }, undefined, PAYMENT_LOCK_TX);
+  }, undefined, { ...PAYMENT_LOCK_TX, actorLater: true });
 }
 
 export type RequestStep = {

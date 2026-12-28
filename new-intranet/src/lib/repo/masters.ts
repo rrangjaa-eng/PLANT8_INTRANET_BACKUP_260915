@@ -8,7 +8,7 @@ import { teamName } from "../roles";
 import { teamNameSql } from "../roleSql";
 import { CATE1_ETC, isFreeCate2 } from "../cateRules";
 import { lockFresh } from "../fresh";
-import { savePartnerAccount } from "./accounts";
+import { accountComplete, partnerAccounts, savePartnerAccount } from "./accounts";
 import type { Account } from "../bankAccount";
 import type { PoolConnection } from "mysql2/promise";
 
@@ -241,11 +241,13 @@ export async function updatePartner(
   v: PartnerInput,
   /** 계좌 세 칸: 업체 저장과 같은 트랜잭션에서 적는다 */
   acc: Account,
-  /** 같은 트랜잭션에서 할 일(변경 기록). before = 잠가 읽은 저장 전 값 */
-  alsoDo?: (c: PoolConnection, r: { before: Partner; moved: number; locked: number }) => Promise<unknown>,
+  /** 같은 트랜잭션에서 할 일(변경 기록). before = 잠가 읽은 저장 전 값. confirmed = 예전 자료를 자동으로 나눈 「확인 필요」 계좌를 이번 저장이 확인했는가(칸 값이 그대로여도 이때부터 입금 계좌로 쓰인다) */
+  alsoDo?: (c: PoolConnection, r: { before: Partner; moved: number; locked: number; confirmed: boolean }) => Promise<unknown>,
 ): Promise<{ moved: number; locked: number }> {
   return tx(async (c) => {
     const cur = await lockFresh<Partner>(c, { table: "fone_partners", key: "num", id: num, seen, keys: PARTNER_VER, gone: "그사이 삭제된 업체입니다." });
+    const was = (await partnerAccounts([num], c)).get(num);
+    const confirmed = !!was?.raw?.trim() && !was.sure && accountComplete(acc);
     await exec(
       "UPDATE fone_partners SET company = ?, contact_name = ?, contact_phone = ?, contact_hphone = ?, account_number = ? WHERE num = ?",
       [v.company, v.contact_name, v.contact_phone, v.contact_hphone, v.account_number, num],
@@ -260,7 +262,7 @@ export async function updatePartner(
     // 잠긴 프로젝트의 줄은 renameCopies 가 그대로 둔다. 묶인 줄·잠긴 줄은 경영관리가 페이먼트 화면에서 업체명을 고친다
     if (same && Number(same.n ?? 0) === 0)
       out = await renameCopies(old, neo, [{ table: "QUOTATION_LINE", col: "quo_company", pro: "pro_num", where: lineFreeSql("QUOTATION_LINE.") }], c);
-    if (alsoDo) await alsoDo(c, { before: cur, ...out });
+    if (alsoDo) await alsoDo(c, { before: cur, ...out, confirmed });
     return out;
   }, undefined, RENAME_TX);
 }
