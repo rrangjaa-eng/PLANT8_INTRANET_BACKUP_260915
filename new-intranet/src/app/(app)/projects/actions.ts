@@ -13,12 +13,12 @@ import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject, noLeaderText, projectActions, projectDeleteBlock, projectRequestWaitFor, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  childCounts, copyProject, deleteProject, getProject, insertProject, REOPEN_NOTE, resetProjectFlags, setProjectFlag, updateProject, writerGone,
+  childCounts, copyProject, deleteProject, insertProject, REOPEN_NOTE, resetProjectFlags, setProjectFlag, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
 import { listCode, splitCode } from "@/lib/projectCode";
-import { getCarry, setCarry } from "@/lib/repo/carry";
+import { getCarry, setCarry, type Carry } from "@/lib/repo/carry";
 import { baseYearOf, carryReleased } from "@/lib/carryRules";
 import { yes } from "@/lib/flags";
 
@@ -136,18 +136,25 @@ export async function saveProject(fd: FormData) {
     const list = "/projects" + qs({ gyear: year });
     if (cur) {
       // 이월은 관리팀이 정한 것이라, 이월이 풀리는 행사일 변경도 관리팀만 한다
-      const carry = await getCarry(cur.pro_num);
       // 이월된 프로젝트: 이월된 해의 목록으로 돌아간다. 행사일을 이월된 해나 그 뒤로 옮기면 이월이 풀리므로(carryReleased)
       // 관리팀만 그렇게 옮길 수 있고, 프로젝트 저장과 같은 트랜잭션에서 이월을 지운다 (중간에 실패해 이월 표시만 남지 않게)
       const eventYear = Number(year) || 0;
-      const uncarry = carryReleased(carry?.to_year, eventYear);
-      if (uncarry && !isAdminTeam(me))
-        throw new FormError(`${carry?.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry?.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
-      const { reopened, before } = await updateProject(cur.pro_num, str(fd, "_ver", 40), v, invoices, me, uncarry ? (c) => setCarry(cur.pro_num, null, me, c) : undefined);
+      let carry: Carry | undefined;
+      let uncarry = false;
+      // 이월 지우기·변경 기록은 저장과 같은 트랜잭션에서, 저장한 바로 그 모습으로 남긴다(동시-16: 예전엔 트랜잭션 밖에서 다시 읽었다)
+      const { reopened } = await updateProject(cur.pro_num, str(fd, "_ver", 40), v, invoices, me, async (c, r) => {
+        // 이월은 프로젝트를 잠근 뒤에 읽는다(이월 확정도 같은 행을 먼저 잠근다, repo/carry.withCarry). 예전엔 잠그기 전에 읽어 그사이 확정된 이월이 남았다
+        carry = await getCarry(cur.pro_num, c);
+        uncarry = carryReleased(carry?.to_year, eventYear);
+        if (uncarry && !isAdminTeam(me))
+          throw new FormError(`${carry?.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry?.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
+        if (uncarry) await setCarry(cur.pro_num, null, me, c);
+        await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: r.before, after: r.after }, c);
+        if (carry?.to_year && uncarry)
+          await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: { carry_year: carry.to_year }, after: { carry_year: "" }, note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry.to_year}년)을 지움` }, c);
+      });
       const note = reopened ? REOPEN_NOTE : "";
-      await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before, after: await getProject(cur.pro_num) });
       if (carry?.to_year && uncarry) {
-        await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: { carry_year: carry.to_year }, after: { carry_year: "" }, note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry.to_year}년)을 지움` });
         redirect(withMsg(list, `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 이월 표시는 지웠습니다. (${cur.project_name ?? ""})${note}`));
       }
       const shown = carry?.to_year ? "/projects" + qs({ gyear: String(carry.to_year) }) : list;
@@ -160,9 +167,8 @@ export async function saveProject(fd: FormData) {
         : `프로젝트를 수정했습니다. (${cur.project_name ?? ""})${note}`));
     }
     if (!(await firstTime(fd))) redirect(withMsg(list, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    const made = await insertProject(v, me.neo_id, invoices);
-    const neo = await getProject(made.id);
-    await audit(me, { kind: "project", action: "추가", num: made.id, pro: made.id, title: neo?.project_name ?? v.project_name, after: neo });
+    const made = await insertProject(v, me.neo_id, invoices, undefined, (c, neo) =>
+      audit(me, { kind: "project", action: "추가", num: neo?.pro_num ?? 0, pro: neo?.pro_num, title: neo?.project_name ?? v.project_name, after: neo }, c));
     redirect(withMsg(list, `프로젝트를 등록했습니다. 번호 [${made.code}]`));
   }, "/projects");
 }
@@ -232,8 +238,8 @@ export async function copyProjectAction(fd: FormData) {
     const back = safePath(str(fd, "back", 1000), "/projects");
     const p = await projectFor(me, num(fd, "pro_num"));
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 복사했습니다. 목록에서 새 프로젝트를 확인해 주세요."));
-    const made = await copyProject(p, me.neo_id);
-    await audit(me, { kind: "project", action: "복사", num: made.id, pro: made.id, title: (await getProject(made.id))?.project_name ?? "", note: `원본: ${p.project_name ?? ""} (번호 ${p.pro_num}), 견적 항목 ${made.lines}건 복사` });
+    const made = await copyProject(p, me.neo_id, undefined, (c, r) =>
+      audit(me, { kind: "project", action: "복사", num: r.id, pro: r.id, title: r.name, note: `원본: ${p.project_name ?? ""} (번호 ${p.pro_num}), 견적 항목 ${r.lines}건 복사` }, c));
     redirect(withMsg(`/projects/${made.id}/edit`, `복사했습니다. 새 번호 [${made.code}], 견적 항목 ${made.lines}건(금액·실행가·업체명 포함). 행사명·행사일을 고쳐 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`));
   }, "/projects");
 }

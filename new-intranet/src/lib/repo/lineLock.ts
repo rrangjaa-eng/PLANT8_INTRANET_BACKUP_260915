@@ -1,6 +1,6 @@
 import { exec, one, tx, type Db } from "../db";
 import { FormError } from "../form";
-import { verOf } from "../ver";
+import { STALE_SAVE, verOf } from "../ver";
 import { canFixCompany, isCardLine, lineEditable, projectLocked } from "../rules";
 import type { Member } from "../roles";
 import { LINE_VER, type LineRow, type LockedLine } from "./lines";
@@ -24,7 +24,7 @@ export async function lockLineForEdit(line: LineRow, c: Db, opts: { forDelete?: 
   if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
   const now = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
   if (!now || now.pro_num !== line.pro_num) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
-  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) throw new FormError("그사이 다른 사람이 항목을 고쳤습니다. 화면을 새로 불러와 확인해 주세요.");
+  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) throw new FormError(STALE_SAVE);
   const pay = (await paymentForLine(line.pro_num, line.num, c)) ?? null;
   // 카드 사용 내역이 없어진 옛 카드 줄은 경영관리가 지운다(lineEditable 은 카드 줄을 늘 막는다). 그래도 잠긴 프로젝트는 안 된다
   const orphanCard =
@@ -52,7 +52,11 @@ export async function lockLinesForEdit(lines: LineRow[], c: Db): Promise<Map<num
  * 승인 상태·줄 상태·페이먼트 여부·화면에서 본 업체명(was)을 다시 보고 고친다.
  * 결과: "ok" 고침, "changed" 그사이 다른 사람이 업체명을 고침. 고칠 수 없는 줄이면 FormError.
  */
-export async function fixLineCompany(me: Member, proNum: number, num: number, was: string, company: string): Promise<"ok" | "changed"> {
+export async function fixLineCompany(
+  me: Member, proNum: number, num: number, was: string, company: string,
+  /** 같은 트랜잭션 안에서 함께 할 일(변경 기록) */
+  alsoDo?: (c: Db) => Promise<void>,
+): Promise<"ok" | "changed"> {
   return tx(async (c) => {
     const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     const line = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [num], c);
@@ -62,6 +66,7 @@ export async function fixLineCompany(me: Member, proNum: number, num: number, wa
       throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 페이먼트를 올리지 않은 항목에서만 관리팀·대표가 고칠 수 있습니다.");
     if ((line.quo_company ?? "").trim() !== was.trim()) return "changed";
     await exec("UPDATE QUOTATION_LINE SET quo_company = ?, writeID = ? WHERE num = ?", [company, me.neo_id, num], c);
+    if (alsoDo) await alsoDo(c);
     return "ok";
   });
 }

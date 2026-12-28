@@ -11,6 +11,7 @@ import { PAYMENT_LINES_SQL, payHasLineSql, setPaymentLines } from "./paymentLine
 import { logApproval, toFilterOptions, type FilterOptions } from "./projects";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
+import { decideDue, type DueAsk } from "../payDue";
 import { taxCalcBy, type TaxRule } from "../taxFormula";
 import { sameVer, STALE_SAVE, verOf } from "../ver";
 import { payeesOf } from "./accounts";
@@ -532,13 +533,14 @@ async function applyRequest(p: Payment, t: RequestStep, actor: Member, c: Db) {
  * (그사이 반려·삭제됐으면 저장하지 않는다. 반려는 날짜를 지우므로 뒤늦은 저장이 날짜를 되살리면 안 된다).
  * 돌려주는 값: 바꾸기 전 날짜. 저장할 수 없으면 null.
  */
-export async function saveDueChecked(num: number, iso: string, actor: Member): Promise<{ before: string } | null> {
+export async function saveDueChecked(num: number, ask: DueAsk, actor: Member): Promise<{ before: string; after: string; kept: boolean } | null> {
   return tx(async (c) => {
     const p = await lockPayment(num, c);
     if (!p || !paymentDueEditable(actor, p)) return null;
     const before = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [num], c))?.d ?? "";
-    if (before !== iso) await saveDue(num, iso, actor, c);
-    return { before };
+    const to = decideDue(before, ask);
+    if (before !== to.iso) await saveDue(num, to.iso, actor, c);
+    return { before, after: to.iso, kept: to.kept };
   }, undefined, PAYMENT_LOCK_TX);
 }
 
@@ -553,9 +555,9 @@ export async function applyPaymentAction(
   reason: string,
   /** 결재자가 화면에서 본 내용의 지문(verOf(p, PAYMENT_BODY)). 승인은 지금 내용과 같을 때만 받는다. 반려는 보지 않는다 */
   seen: string,
-  /** 관리팀 승인과 함께 적는 지급예정일("2026-12-10", 빈 값이면 지움). undefined면 건드리지 않는다. 승인과 같은 트랜잭션에서 저장한다 */
-  due?: string,
-): Promise<(Payment & { dueBefore?: string }) | null> {
+  /** 관리팀 승인과 함께 적는 지급예정일. undefined면 건드리지 않는다. 승인과 같은 트랜잭션에서 저장하고, 그사이 다른 사람이 바꾼 날짜는 덮지 않는다(payDue.decideDue) */
+  due?: DueAsk,
+): Promise<(Payment & { dueBefore?: string; dueAfter?: string }) | null> {
   return tx(async (c) => {
     const p = await lockPaymentWithLines(num, c);
     if (!p || !paymentActions(actor, p).includes(action)) return null;
@@ -579,8 +581,9 @@ export async function applyPaymentAction(
     await logApproval("payment", p.num, p.pro_num, action, actor, reason, c);
     if (action === "adminApprove" && due !== undefined) {
       const dueBefore = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [p.num], c))?.d ?? "";
-      if (dueBefore !== due) await saveDue(p.num, due, actor, c);
-      return { ...p, dueBefore };
+      const to = decideDue(dueBefore, due);
+      if (dueBefore !== to.iso) await saveDue(p.num, to.iso, actor, c);
+      return { ...p, dueBefore, dueAfter: to.iso };
     }
     return p;
   }, undefined, PAYMENT_LOCK_TX);

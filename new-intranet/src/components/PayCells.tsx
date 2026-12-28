@@ -1,7 +1,7 @@
-import { DateInput } from "@/components/DateInput";
+import { PayDueField } from "./PayDueField";
 import Link from "next/link";
 import { signedAmount, won } from "@/lib/money";
-import { DATE_RANGE, projectDateLines, showDate, showDates, toIso } from "@/lib/dates";
+import { projectDateLines, showDate, showDates, toIso } from "@/lib/dates";
 import type { AccountMatch } from "@/lib/bankAccount";
 import { rejectLabel, rejectedStepOf } from "@/lib/rules";
 import { shownName } from "@/lib/projectCode";
@@ -71,7 +71,7 @@ export function PayDueCell({ p, editable, approveForm, back }: { p: PaymentRow; 
             <input type="hidden" name="back" value={back} />
           </ActionForm>
         )}
-        <DateInput name="due_date" form={form} defaultValue={p.due_date ?? toIso(p.pay_date)} {...DATE_RANGE} aria-label={`P.NO ${p.num} 지급예정일`} />
+        <PayDueField form={form} saved={p.due_date ?? ""} shown={p.due_date ?? toIso(p.pay_date)} label={`P.NO ${p.num} 지급예정일`} />
         <button className="btn mini" type="submit" form={form} formAction={savePayDue} aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
         {!p.due_date && <span className="sub due-unsaved">저장 전</span>}
       </span>

@@ -1,4 +1,5 @@
-import { exec, nowKst, one, pool, rows, type Db } from "../db";
+import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
+import { FormError } from "../form";
 import type { Member } from "../roles";
 import { baseYearSql, yearSql } from "./extraTables";
 import { lineSumSql } from "../rules";
@@ -6,14 +7,30 @@ import { lineSumSql } from "../rules";
 /** 프로젝트 이월. 규칙은 lib/carryRules.ts */
 export type Carry = { pro_num: number; to_year: number | null; kept_year: number | null; by_name: string; updated_at: string };
 
-export async function getCarry(proNum: number): Promise<Carry | undefined> {
-  return one<Carry>("SELECT pro_num, to_year, kept_year, by_name, updated_at FROM app_project_carry WHERE pro_num = ?", [proNum]);
+export async function getCarry(proNum: number, db: Db = pool()): Promise<Carry | undefined> {
+  return one<Carry>("SELECT pro_num, to_year, kept_year, by_name, updated_at FROM app_project_carry WHERE pro_num = ?", [proNum], db);
 }
 
 /** 프로젝트가 목록·합계에 나오는 해 (이월됐으면 이월된 해, 아니면 행사 시작일의 해) */
-export async function projectYearOf(proNum: number): Promise<number | null> {
-  const r = await one<{ y: number | null }>(`SELECT ${yearSql("p.")} y FROM fone_project p WHERE p.pro_num = ?`, [proNum]);
+export async function projectYearOf(proNum: number, db: Db = pool()): Promise<number | null> {
+  const r = await one<{ y: number | null }>(`SELECT ${yearSql("p.")} y FROM fone_project p WHERE p.pro_num = ?`, [proNum], db);
   return r?.y ? Number(r.y) : null;
+}
+
+/**
+ * 이월을 정하는 일(이월 확정·되돌리기·그 해에 둠)을 하는 하나뿐인 길: 프로젝트 행을 먼저 잠근 뒤 지금 이월을 읽어 fn 에 준다.
+ * 프로젝트 저장(updateProject)도 같은 행을 먼저 잠그므로, 행사일 변경과 이월이 겹쳐도 늦은 쪽이 앞 사람이 정한 것을 보고 판단한다.
+ * 예전엔 잠그기 전에 읽어, 그사이 확정된 이월을 못 보고 이월 표시가 남거나 두 번 넘어갔다(1차 검토 13).
+ */
+export async function withCarry<T>(
+  proNum: number,
+  fn: (c: Db, now: { carry: Carry | undefined; year: number | null; project_edate: string | null; project_name: string | null }) => Promise<T>,
+): Promise<T> {
+  return tx(async (c) => {
+    const p = await one<{ project_edate: string | null; project_name: string | null }>("SELECT project_edate, project_name FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
+    if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
+    return fn(c, { ...p, carry: await getCarry(proNum, c), year: await projectYearOf(proNum, c) });
+  });
 }
 
 /** 이월 확정(toYear) 또는 되돌리기(null). 「그 해에 둠」 표시는 함께 지운다 */
@@ -27,11 +44,12 @@ export async function setCarry(proNum: number, toYear: number | null, actor: Mem
 }
 
 /** 이월 후보에서 「그 해에 둠」(year) 또는 다시 후보로(null) */
-export async function setKept(proNum: number, year: number | null, actor: Member) {
+export async function setKept(proNum: number, year: number | null, actor: Member, db: Db = pool()) {
   await exec(
     `INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?,NULL,?,?,?,?) AS new_row
      ON DUPLICATE KEY UPDATE kept_year = new_row.kept_year, by_id = new_row.by_id, by_name = new_row.by_name, updated_at = new_row.updated_at`,
     [proNum, year, actor.neo_id, actor.neo_name, nowKst()],
+    db,
   );
 }
 

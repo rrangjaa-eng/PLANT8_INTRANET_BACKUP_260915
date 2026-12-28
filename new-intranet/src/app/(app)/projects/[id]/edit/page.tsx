@@ -5,6 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, sp } from "@/lib/form";
 import { approvalLog } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
+import { SyncDropNote } from "@/components/SyncDropNote";
 import { ProjectForm } from "../../ProjectForm";
 import { CarryNote } from "@/components/CarryNote";
 import { listCode } from "@/lib/projectCode";
@@ -33,6 +34,7 @@ export default async function EditProjectPage(props: {
         </div>
       </div>
       <Flash q={q} />
+      <SyncDropNote refs={[{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트" }]} />
       <CarryNote p={p} />
       <ProjectForm me={me} p={p} />
       {log.length > 0 && (

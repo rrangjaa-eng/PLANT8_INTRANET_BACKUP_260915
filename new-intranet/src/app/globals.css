@@ -295,6 +295,13 @@ input[disabled], input[readonly] { background: #eee; color: #555; } /* 잠긴 �
 form.quote-entry { display: flex; flex-direction: column; gap: 8px; }
 /* 숫자 칸에 소수점·글자가 섞였을 때 */
 input.bad, input[pattern]:user-invalid { border-color: var(--bad-text); background: #fff3f5; }
+/* 남이 먼저 고쳐 저장이 거절된 뒤, 두 사람이 같은 칸을 고친 곳(FormKeeper·LineCells, 동시-12): 노랗게 칠하고 아래에 다른 사람 값 */
+/* 표 줄 칸(.lines-tbl input.cell.in)이 자기 바탕을 따로 정해, 표 안 칸은 같은 깊이로 한 번 더 적는다 */
+[data-clash], [data-keep-own][data-clash] :is(input, select), .lines-tbl .cell.in[data-clash], .lines-tbl input.cell.in[data-clash]:focus { background: var(--warn-soft); border-color: var(--warn); }
+/* 여러 칸이 한 덩어리인 입력(keepGroup)의 묶음: 배치는 그대로 두고 묶기만 한다 */
+.keep-own { display: contents; }
+.clash-note { display: block; color: var(--warn); font-size: 12px; margin: 2px 0 0; }
+.clash-note .btn { margin-left: 4px; }
 
 /* 프로젝트 목록의 승인 단추: 낱말 단위로 줄을 바꿔 좁게 (승인 단추가 보이는 사람에게만 표가 1366px 밖으로 밀리던 것) */
 
@@ -522,6 +529,8 @@ td.wrap.name { overflow-wrap: anywhere; }
 /* ───── 이월·지급예정일·회계 원장 대조표. 새 색은 쓰지 않고 위의 색 값만 쓴다 ───── */
 /* 이월된 프로젝트를 열었을 때의 안내 한 줄 */
 .flash.carry-note { background: var(--warn-soft); color: var(--fg); }
+.sync-drop ul { margin: 4px 0; padding-left: 18px; }
+.sync-drop small { display: block; color: var(--muted); }
 /* 프로젝트 수정 > 계산서 발행 칸 아래: 합계·미발행·이월 단추 */
 .carry-line { gap: 6px 16px; padding-top: 6px; border-top: 1px solid var(--line); flex-basis: 100%; }
 .form-grid fieldset .inline .chip.info { font-weight: 700; }
@@ -626,7 +635,7 @@ td.n.plus { color: #1e7a12; }
   .topbar { display: flex; height: var(--top-h); position: sticky; top: 0; z-index: 40; }
   .topbar .logo { padding: 0 14px; font-size: 17px; line-height: var(--top-h); }
   .topbar .bar { flex: 1; padding-right: 6px; }
-  .topbar .bar button { min-height: var(--touch); padding: 0 10px; font-size: 14px; }
+  .topbar .bar button { min-height: var(--touch); padding: 0 10px; font-size: 14px; line-height: 1.25; word-break: keep-all; } /* 좁은 휴대폰에선 띄어쓰기에서만 줄을 바꾼다 */
   .nav { display: none; }
   .main { padding: 10px 10px calc(var(--tab-h) + 20px + env(safe-area-inset-bottom)); } /* 아래쪽 메뉴에 마지막 줄이 가리지 않게 */
   .tabbar { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: #fff; border-top: 1px solid #cfd4d8; padding-bottom: env(safe-area-inset-bottom); }

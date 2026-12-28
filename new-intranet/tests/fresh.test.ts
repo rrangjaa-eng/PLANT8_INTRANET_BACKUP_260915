@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, one, pool } from "@/lib/db";
 import { STALE_SAVE, verOf } from "@/lib/ver";
-import { CLIENT_VER, getClient, getPartner, insertPartner, PARTNER_VER, updateClient, updatePartner } from "@/lib/repo/masters";
+import { CARD_MASTER_VER, CATE1_VER, CATE2_VER, CLIENT_VER, getCard, getCate1, getCate2, getClient, getPartner, insertCard, insertCate1, insertCate2, insertPartner, PARTNER_VER, renameCate1, updateCard, updateCate2, updateClient, updatePartner } from "@/lib/repo/masters";
 import { PROJECT_SAVE_COLS, PROJECT_VER } from "@/lib/repo/projects";
 import { CARD_VER } from "@/lib/repo/cards";
 import { BILL_VER, RESERVE_VER } from "@/lib/repo/reserve";
@@ -27,7 +27,7 @@ const read = (p: string) => fs.readFileSync(path.join(ROOT, p), "utf8");
 /** 파일에서 이름이 name 인 함수의 본문(다음 export 앞까지) */
 function body(file: string, name: string): string {
   const src = read(file);
-  const at = src.search(new RegExp(`export (async )?function ${name}\\b`));
+  const at = src.search(new RegExp(`export ((async )?function ${name}\\b|const ${name} = )`));
   expect(at, `${file} 에 ${name} 이 없다`).toBeGreaterThanOrEqual(0);
   const next = src.indexOf("\nexport ", at + 10);
   return src.slice(at, next < 0 ? undefined : next);
@@ -57,6 +57,10 @@ describe("잠그고 다시 확인 — 코드 검사", () => {
     { file: "src/lib/repo/members.ts", fn: "updateMember", table: "fone_member", ver: MEMBER_VER, derived: [] },
     // 내정보수정(에서 찾음: 이 화면만 지문·트랜잭션이 빠져 있었다)
     { file: "src/lib/repo/members.ts", fn: "saveOwnProfile", table: "fone_member", ver: PROFILE_VER, derived: [] },
+    // 보유 법인카드·비용 분류(동시-13·14: 지문이 없거나 바꾸기 전 이름을 잠그기 전에 읽었다)
+    { file: "src/lib/repo/masters.ts", fn: "updateCard", table: "fone_card", ver: CARD_MASTER_VER, derived: [] },
+    { file: "src/lib/repo/masters.ts", fn: "renameCate1", table: "REPORT_CATEGORY1", ver: CATE1_VER, derived: [] },
+    { file: "src/lib/repo/masters.ts", fn: "updateCate2", table: "REPORT_CATEGORY2", ver: CATE2_VER, derived: [] },
     { file: "src/lib/repo/reserve.ts", fn: "updateBill", table: "app_reserve_bill", ver: [...BILL_VER] as string[], derived: ["updated_at"] },
     { file: "src/lib/repo/reserve.ts", fn: "updateReserve", table: "app_reserve", ver: [...RESERVE_VER] as string[], derived: ["updated_at"] },
   ];
@@ -89,11 +93,26 @@ describe("잠그고 다시 확인 — 코드 검사", () => {
     expect(hit).toEqual([]);
   });
 
-  it("수정 화면은 모두 지문(_ver)을 보낸다", () => {
-    for (const p of ["partners", "clients", "members", "settings", "profile"]) expect(read(`src/app/(app)/${p}/page.tsx`), p).toMatch(/name="_ver"/);
+  it("수정 화면은 모두 지문을 ActionForm 의 ver 로 보낸다(지문이 바뀌면 폼을 새로 그려 남이 고친 칸이 새 값으로 선다 — 동시-12)", () => {
+    const pages: Record<string, RegExp> = {
+      "partners/page.tsx": /ver=\{edit \? verOf\(edit, PARTNER_VER\)/,
+      "clients/page.tsx": /ver=\{edit \? verOf\(edit, CLIENT_VER\)/,
+      "members/page.tsx": /ver=\{edit \? verOf\(edit, MEMBER_VER\)/,
+      "profile/page.tsx": /ver=\{verOf\(me, PROFILE_VER\)\}/,
+      "projects/ProjectForm.tsx": /ver=\{p \? verOf\(p, PROJECT_VER\)/,
+      "cards/CardForm.tsx": /ver=\{c \? verOf\(c, CARD_VER\)/,
+      "payments/request/page.tsx": /ver=\{existing \? verOf\(existing, PAYMENT_VER\)/,
+      "cards/master/page.tsx": /ver=\{edit \? verOf\(edit, CARD_MASTER_VER\)/,
+      "settings/categories/page.tsx": /ver=\{verOf\(sel, CATE1_VER\)\}[\s\S]*ver=\{verOf\(x, CATE2_VER\)\}/,
+      "reserve/bill/[id]/page.tsx": /ver=\{billVer\(/,
+      "reserve/[id]/page.tsx": /ver=\{reserveVer\(/,
+    };
+    for (const [p, re] of Object.entries(pages)) expect(read(`src/app/(app)/${p}`), p).toMatch(re);
+    expect(read("src/app/(app)/settings/page.tsx").match(/ver=\{settingsVer\(st, SECTION_KEYS\.\w+\)\} action=\{saveSettingsAction\}/g)?.length).toBe(6);
     expect(read("src/app/(app)/ledger/page.tsx")).toMatch(/ledgerSig\(/);
-    expect(read("src/app/(app)/reserve/bill/[id]/page.tsx")).toMatch(/name="_ver" value=\{billVer\(/);
-    expect(read("src/app/(app)/reserve/[id]/page.tsx")).toMatch(/name="_ver" value=\{reserveVer\(/);
+    // 숨은 지문 칸을 직접 그리는 곳은 ActionForm 하나뿐이다(직접 그리면 지문이 바뀌어도 폼이 새로 서지 않는다)
+    const raw = filesUnder(path.join(ROOT, "src")).filter((f) => /name="_ver"/.test(fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))).map((f) => path.relative(ROOT, f));
+    expect(raw).toEqual(["src/components/ActionForm.tsx"]);
   });
 });
 
@@ -110,6 +129,9 @@ async function cleanup() {
   await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ?", [`${T}%`]);
   await exec("DELETE FROM fone_partners WHERE company LIKE ?", [`${T}%`]);
   await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ? OR CATE_TIT LIKE ?", [`${T}%`, `${T}%`]);
+  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [`${T}%`]);
   await exec("DELETE FROM app_member_auth WHERE neo_id LIKE ?", [`${T}%`]);
   await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [`${T}%`]);
   await exec("DELETE FROM app_ledger WHERE year = 2098 AND pro_num = 987654");
@@ -168,6 +190,39 @@ describe("잠그고 다시 확인 — 화면을 연 뒤 남이 고치면 저장�
     await exec("UPDATE fone_client SET partner_name = ? WHERE num = ?", [`${T}고객2`, r.insertId]);
     await expect(updateClient(r.insertId, seen, "__tc2")).rejects.toThrow(STALE_SAVE);
     expect((await getClient(r.insertId))?.partner_id).toBe("__tc1");
+  });
+
+  it("보유 법인카드: 그사이 카드 이름이 바뀌었으면 번호 수정이 막히고 아무것도 바뀌지 않는다 (동시-14)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const id = (await insertCard(`${T}카드`, `${T}-0001`)).insertId;
+    const seen = verOf(await getCard(id), CARD_MASTER_VER);
+    await exec("UPDATE fone_card SET card_name = ? WHERE num = ?", [`${T}카드2`, id]);
+    await expect(updateCard(id, seen, `${T}카드`, `${T}-0002`)).rejects.toThrow(STALE_SAVE);
+    expect(await getCard(id)).toMatchObject({ card_name: `${T}카드2`, card_num: `${T}-0001` });
+    const r = await updateCard(id, verOf(await getCard(id), CARD_MASTER_VER), `${T}카드2`, `${T}-0002`);
+    expect(r.before.card_num).toBe(`${T}-0001`);
+    expect((await getCard(id))?.card_num).toBe(`${T}-0002`);
+  });
+
+  it("비용 분류: 대분류·소분류 이름 바꾸기는 잠근 뒤 지문을 견주고, 바꾸기 전 이름도 잠근 행에서 읽는다 (동시-13)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const c1 = (await insertCate1(`${T}대`)).insertId;
+    const seen1 = verOf(await getCate1(c1), CATE1_VER);
+    await exec("UPDATE REPORT_CATEGORY1 SET cate_title = ? WHERE cate_num = ?", [`${T}대-남`, c1]);
+    await expect(renameCate1(c1, seen1, `${T}대-나`)).rejects.toThrow(STALE_SAVE);
+    expect((await getCate1(c1))?.cate_title).toBe(`${T}대-남`);
+    const r1 = await renameCate1(c1, verOf(await getCate1(c1), CATE1_VER), `${T}대-나`);
+    expect(r1.before.cate_title).toBe(`${T}대-남`); // 옛 이름은 잠근 행에서 — 줄·카드 내역의 옛 이름을 바르게 찾는다
+    expect(await renameCate1(c1, verOf(await getCate1(c1), CATE1_VER), `${T}대-나`)).toMatchObject({ same: true });
+
+    const c2 = (await insertCate2((await getCate1(c1))!, `${T}소`, 1)).insertId;
+    const seen2 = verOf(await getCate2(c2), CATE2_VER);
+    await exec("UPDATE REPORT_CATEGORY2 SET SUBCATE_ALIGN = 9 WHERE NUM = ?", [c2]);
+    await expect(updateCate2(c2, c1, seen2, `${T}소-나`, 1)).rejects.toThrow(STALE_SAVE);
+    expect((await getCate2(c2))?.SUBCATE_TIT).toBe(`${T}소`);
+    const r2 = await updateCate2(c2, c1, verOf(await getCate2(c2), CATE2_VER), `${T}소-나`, 9);
+    expect(r2.before.SUBCATE_TIT).toBe(`${T}소`);
+    expect((await getCate2(c2))?.SUBCATE_TIT).toBe(`${T}소-나`);
   });
 
   it("직원: 그사이 팀이 바뀌었으면 수정이 막히고 비밀번호도 바뀌지 않는다", async (ctx) => {

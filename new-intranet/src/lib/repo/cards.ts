@@ -1,4 +1,5 @@
-import { exec, nowKst, one, rows, tx, type Db } from "../db";
+import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
+import type { PoolConnection } from "mysql2/promise";
 import { FormError } from "../form";
 import { lockFresh } from "../fresh";
 import { isMgmt, teamOfSubteam, type Member } from "../roles";
@@ -148,7 +149,7 @@ export async function listCardUses(f: CardFilter, me: Member, offset: number, li
   return { list, total: Number(agg?.n ?? 0), money: Number(agg?.total ?? 0) };
 }
 
-export const getCardUse = (num: number) => one<CardUse>("SELECT * FROM CARD_USED WHERE num = ?", [num]);
+export const getCardUse = (num: number, db: Db = pool()) => one<CardUse>("SELECT * FROM CARD_USED WHERE num = ?", [num], db);
 
 export type CardUseInput = {
   /** "" = 행사 사용(견적 줄이 함께 생김), 그 밖 = 일반관리비·접대비(행사·분류·견적 줄 없음) */
@@ -221,7 +222,8 @@ async function peekCardEvent(num: number, conn: Db): Promise<number | null | und
   return r ? r.event_num : undefined;
 }
 
-export async function insertCardUses(v: CardUseInput, items: CardItem[], writerId: string) {
+/** alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). 받는 것은 새 내역 번호들 */
+export async function insertCardUses(v: CardUseInput, items: CardItem[], writerId: string, alsoDo?: (c: PoolConnection, ids: number[]) => Promise<unknown>) {
   const general = v.gubun !== "";
   const now = nowKst();
   return tx(async (conn) => {
@@ -252,6 +254,7 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], writerI
         conn,
       );
     }
+    if (alsoDo) await alsoDo(conn, ids);
     return ids;
   });
 }
@@ -259,8 +262,11 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], writerI
 /** 카드 사용 줄의 매출이익: 단가·수량·일수 0(견적가 0)에 실행가 = 사용 금액. 계산은 줄 금액 규칙 rules.lineAmounts 하나 */
 const cardLineBenefit = (money: number) => lineAmounts({ price: 0, qty: 0, days: 0, execute: money }).benefit;
 
-/** seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.lockFresh) */
-export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member): Promise<CardUse> {
+/**
+ * seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.lockFresh)
+ * alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). before 는 잠근 뒤 읽은 저장 전 모습
+ */
+export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member, alsoDo?: (c: PoolConnection, before: CardUse) => Promise<unknown>): Promise<CardUse> {
   const general = v.gubun !== "";
   // READ COMMITTED: 줄 표를 card_num 으로 고치는 UPDATE 가 다른 프로젝트의 줄 추가·줄 저장까지 막지 않게(deleteCardUse 도 같다)
   return tx(async (conn) => {
@@ -284,13 +290,13 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
       ],
       conn,
     );
-    if (general) return old;
-    await exec(
+    if (!general) await exec(
       `UPDATE QUOTATION_LINE SET pro_num=?, cate1_num=?, cate2_num=?, cate1_name=?, cate2_name=?, quo_price=0, quo_soo=0, quo_day=0,
          quo_expect=0, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark='카드사용', pay_status=? WHERE card_num = ?`,
       [v.event_num, v.cate1, v.cate2, c.cate1_name, c.cate2_name, it.money, cardLineBenefit(it.money), v.card_gbn, LINE_STATUS.card, num],
       conn,
     );
+    if (alsoDo) await alsoDo(conn, old);
     return old;
   }, undefined, { readCommitted: true });
 }

@@ -2,6 +2,7 @@
  * 잠금이 필요한 만큼만 잡히는가, 잠가 읽은 값이 지금 값인가.
  *   - 페이먼트 결재·삭제: 잠그기 전에 평범하게 읽은 뒤에도, 잠근 행과 함께 읽는 줄 목록은 그사이 커밋된 지금 값이다(PAYMENT_LOCK_TX)
  *   - 저장이 고른 카드·클라이언트를 잡는 동안 다른 카드·클라이언트 수정은 기다리지 않는다(masters.holdByNum)
+ *   - 같은 카드·분류를 쓰는 줄 저장과 이름 바꾸기가 정확히 엇갈려 교착이 나도 둘 다 저장된다(tx 가 되돌려진 쪽을 다시 한다)
  *   - 이름 바꾸기(분류·카드)는 그 이름과 상관없는 줄·프로젝트를 다른 저장이 잡고 있어도 기다리지 않는다(RENAME_TX)
  * 실제 연결 두 개로 겹쳐 본다. 로컬 DB 에 닿지 않으면 건너뛴다.
  */
@@ -13,7 +14,7 @@ import { applySchema } from "@/lib/schema";
 import { verOf } from "@/lib/ver";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { getPayment, lockPaymentWithLines, PAYMENT_LOCK_TX } from "@/lib/repo/payments";
-import { CLIENT_VER, getClient, holdCard, holdClient, insertCard, insertCate1, renameCate1, updateCard, updateClient } from "@/lib/repo/masters";
+import { CARD_MASTER_VER, CATE1_VER, CLIENT_VER, getCard, getCate1, getClient, holdCard, holdClient, insertCard, insertCate1, renameCate1, resolveCategory, updateCard, updateClient } from "@/lib/repo/masters";
 
 const T = "__t_breadth";
 const PRO = 990917;
@@ -89,10 +90,10 @@ describe("저장이 고른 카드·클라이언트만 잡는다", () => {
     if (!up) return ctx.skip();
     const save = holdOpen((c) => holdCard(`${T}-A`, c));
     await save.started;
-    const r = await within(updateCard(cardB, `${T}B`, `${T}-B2`), 3000);
+    const r = await within(updateCard(cardB, verOf(await getCard(cardB), CARD_MASTER_VER), `${T}B`, `${T}-B2`), 3000);
     save.release();
     await save.done;
-    expect(r).toEqual({ moved: 0, locked: 0 });
+    expect(r).toMatchObject({ moved: 0, locked: 0 });
   });
   it("앞뒤 빈칸이 붙은 옛 카드번호도 찾아 잡는다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -120,9 +121,48 @@ describe("이름 바꾸기는 상관없는 줄·프로젝트를 기다리지 않
       await one("SELECT num FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [l1], c);
     });
     await save.started;
-    const r = await within(renameCate1(cate, `${T}분류`, `${T}분류2`), 3000);
+    const r = await within(renameCate1(cate, verOf(await getCate1(cate), CATE1_VER), `${T}분류2`), 3000);
     save.release();
     await save.done;
-    expect(r).toBe(0);
+    expect(r).toMatchObject({ moved: 0 });
+  });
+});
+
+describe("같은 원본을 쓰는 줄 저장과 이름 바꾸기가 엇갈려도 둘 다 저장된다 (1차 검토 14)", () => {
+  /** 줄을 먼저 잠근 저장이, 이름 바꾸기가 원본을 잠그고 그 줄을 기다리는 동안 원본을 잡으러 간다(교착이 나는 차례 그대로) */
+  async function cross(line: number, rename: () => Promise<{ moved: number }>, hold: (c: PoolConnection) => Promise<unknown>, note: string) {
+    let tries = 0;
+    let locked!: () => void;
+    const started = new Promise<void>((r) => (locked = r));
+    const save = tx(async (c) => {
+      tries++;
+      await one("SELECT num FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line], c);
+      locked();
+      if (tries === 1) await new Promise((r) => setTimeout(r, 400));
+      await hold(c);
+      await exec("UPDATE QUOTATION_LINE SET quo_price = quo_price + 1, cate2_name = ? WHERE num = ?", [note, line], c);
+    });
+    await started;
+    const [, r] = await Promise.all([save, rename()]);
+    return r;
+  }
+  const lineOf = (n: number) => one<{ cate2_name: string; quo_company: string; cate1_name: string }>("SELECT cate2_name, quo_company, cate1_name FROM QUOTATION_LINE WHERE num = ?", [n]);
+
+  it("카드번호 바꾸기 ↔ 그 카드 줄 저장", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = (await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_remark, quo_company, pay_status, quo_price) VALUES (?, ?, ?, '법카사용', 0)", [PRO, T, `${T}-A`])).insertId;
+    const seen = verOf(await getCard(cardA), CARD_MASTER_VER);
+    // 저장 쪽은 다시 할 때 바뀐 번호를 볼 수 있으므로 둘 중 있는 번호를 잡는다
+    const r = await cross(n, () => updateCard(cardA, seen, `${T}A`, `${T}-A9`), (c) => one("SELECT num FROM fone_card WHERE num = ? FOR SHARE", [cardA], c), "카드 줄 저장됨");
+    expect(r.moved).toBe(1);
+    expect(await lineOf(n)).toMatchObject({ cate2_name: "카드 줄 저장됨", quo_company: `${T}-A9` });
+  });
+  it("대분류 이름 바꾸기 ↔ 그 분류 줄 저장", async (ctx) => {
+    if (!up) return ctx.skip();
+    const before = (await getCate1(cate))!;
+    const n = (await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_remark, cate1_num, cate1_name, quo_price) VALUES (?, ?, ?, ?, 0)", [PRO, T, cate, before.cate_title])).insertId;
+    const r = await cross(n, () => renameCate1(cate, verOf(before, CATE1_VER), `${T}분류9`), (c) => resolveCategory(cate, 0, "", "", c), "분류 줄 저장됨");
+    expect(r.moved).toBe(1);
+    expect(await lineOf(n)).toMatchObject({ cate2_name: "분류 줄 저장됨", cate1_name: `${T}분류9` });
   });
 });

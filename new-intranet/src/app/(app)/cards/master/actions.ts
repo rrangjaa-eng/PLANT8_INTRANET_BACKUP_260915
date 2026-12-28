@@ -3,7 +3,7 @@ import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireMgmt } from "@/lib/session";
 import { cardNumberTaken, cardUseCount, deleteCard, getCard, insertCard, setCardOff, updateCard } from "@/lib/repo/masters";
-import { backTo, FormError, num, text, withMsg } from "@/lib/form";
+import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { josa } from "@/lib/josa";
 
@@ -24,14 +24,14 @@ export async function saveCard(fd: FormData) {
     if (id) {
       const cur = await getCard(id);
       if (!cur) redirect(withMsg(back, "이미 삭제된 카드입니다.", "error"));
-      const { moved, locked } = await updateCard(id, name, cardNum);
+      // 잠근 뒤 화면 지문을 견주고(동시-14), 변경 기록은 저장과 같은 트랜잭션에서 남긴다(동시-16)
+      const { moved, locked } = await updateCard(id, str(fd, "_ver", 40), name, cardNum, async (c, r) =>
+        audit(me, { kind: "cardMaster", action: "수정", num: id, title: name, before: r.before, after: await getCard(id, c), note: r.moved || r.locked ? `사용 내역·견적 법인카드 항목 ${r.moved}건의 카드번호도 함께 바꿈` + (r.locked ? `, 승인이 끝난 프로젝트의 ${r.locked}건은 그대로 둠` : "") : undefined }, c));
       const kept = locked ? ` 관리팀·대표 승인이 끝난 프로젝트의 사용 내역·견적 법인카드 항목 ${locked}건은 예전 번호 그대로 두었습니다.` : "";
-      await audit(me, { kind: "cardMaster", action: "수정", num: id, title: name, before: cur, after: await getCard(id), note: moved || locked ? `사용 내역·견적 법인카드 항목 ${moved}건의 카드번호도 함께 바꿈` + (locked ? `, 승인이 끝난 프로젝트의 ${locked}건은 그대로 둠` : "") : undefined });
       redirect(withMsg(back, (moved ? `저장했습니다. 이 카드의 사용 내역·견적 법인카드 항목 ${moved}건도 새 번호로 바꿨습니다.` : "저장했습니다.") + kept));
     }
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
-    const made = await insertCard(name, cardNum);
-    await audit(me, { kind: "cardMaster", action: "추가", num: made.insertId, title: name, after: { card_name: name, card_num: cardNum } });
+    await insertCard(name, cardNum, (c, id) => audit(me, { kind: "cardMaster", action: "추가", num: id, title: name, after: { card_name: name, card_num: cardNum } }, c));
     redirect(withMsg(back, "등록했습니다."));
   }, "/cards/master");
 }

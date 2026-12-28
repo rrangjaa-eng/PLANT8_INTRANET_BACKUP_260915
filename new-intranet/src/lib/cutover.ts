@@ -11,6 +11,7 @@
  */
 import { HOLD_EXISTS_SQL, RESTORE_HOLD_MSG } from "./restoreHold";
 import { exec, one, rows, type Db, pool, nowKst } from "./db";
+import { SYNC_DROP_DAYS, SYNC_DROP_KIND } from "./syncDrop";
 import { nativeSql } from "./origin";
 import { KEEP_OLD_ON_CUTOVER, PAYMENT_TABLES } from "./paymentTables";
 import { dumpWhen } from "./syncDump";
@@ -317,3 +318,21 @@ export function daysSinceCutover(cut: Pick<Cutover, "status" | "finished_at"> | 
 }
 /** 전환 뒤 감시·되돌리기 자료를 두는 기간(12-17 결정) */
 export const AFTER_CUTOVER_DAYS = 30;
+
+/* ───── 버린 예전 인트라넷 수정 (동시-17, lib/syncDrop) ───── */
+export type SyncDrop = { run_at: string; tbl: string; pk: string; detail: string };
+/** 이 건들(표·번호)에 최근 SYNC_DROP_DAYS 일 동안 남은 「양쪽수정」 기록. 건·칸마다 가장 최근 것 하나, 새것부터.
+ * 건수로 자르지 않는다: 예전엔 새것 50줄만 읽어, 한 칸이 회차마다 되풀이되면 다른 칸의 알림이 밀려나 보이지 않았다(1차 검토 19). 칸은 detail 의 첫 「:」 앞(syncDrop.dropField) */
+export async function syncDropsFor(refs: { tbl: string; pk: string | number }[], db: Db = pool()): Promise<SyncDrop[]> {
+  if (!refs.length) return [];
+  const where = refs.map(() => "(tbl = ? AND pk = ?)").join(" OR ");
+  return rows<SyncDrop>(
+    `SELECT DATE_FORMAT(L.run_at, '%Y-%m-%d %H:%i') run_at, L.tbl, L.pk, L.detail FROM app_sync_log L
+     JOIN (SELECT MAX(id) id FROM app_sync_log
+           WHERE kind = ? AND run_at >= DATE_SUB(?, INTERVAL ${SYNC_DROP_DAYS} DAY) AND (${where})
+           GROUP BY tbl, pk, SUBSTRING_INDEX(detail, ':', 1)) M ON M.id = L.id
+     ORDER BY L.id DESC`,
+    [SYNC_DROP_KIND, now(), ...refs.flatMap((r) => [r.tbl, String(r.pk)])],
+    db,
+  );
+}

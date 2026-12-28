@@ -65,6 +65,7 @@ const ACTIONS: Record<string, Level> = {
   "ledger/actions removeLedger": "AdminTeam(안에서)",
   "members/actions saveMember": "AdminTeam",
   "members/actions removeMember": "AdminTeam",
+  "members/actions unlockLoginAction": "AdminTeam",
   "partners/actions savePartner": "User",
   "partners/actions removePartner": "User",
   "payments/actions savePaymentAction": "User",
