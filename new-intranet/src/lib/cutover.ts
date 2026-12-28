@@ -49,6 +49,7 @@ export const CUTOVER_WIPE: { table: string; label: string; where?: string }[] = 
   { table: "app_project_carry", label: "이월 확정·이월 안 함" },
   { table: "app_ledger", label: "회계 원장 대조표" },
   { table: "app_card_return", label: "프로젝트에서 떼어 낸 법인카드 표시" },
+  { table: "app_line_order", label: "바꾼 견적 항목 순서" },
   ...PAYMENT_TABLES.map((t) =>
     KEEP_OLD_ON_CUTOVER.has(t.table) ? { ...t, label: `${t.label}(새 인트라넷에서 만든 페이먼트 것만)`, where: nativeSql("QUOTATION_PAYMENT", "pay_num") } : t,
   ),

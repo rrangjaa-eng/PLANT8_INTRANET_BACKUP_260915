@@ -1,6 +1,7 @@
 /** 두 사람이 고친 것을 견줄 때 화면 글자가 아니라 저장될 값으로 견준다 (lib/sameSaved, 3차 검토 5·6) */
 import { describe, expect, it } from "vitest";
-import { sameAccount, sameAmount, sameClient, sameField, sameInvoices, sameMoney, samePayAsk, samePo } from "@/lib/sameSaved";
+import { sameAccount, sameAmount, sameClient, sameDates, sameField, sameInvoices, sameMoney, samePayAsk } from "@/lib/sameSaved";
+import { poOf, samePo } from "@/lib/po";
 import { REASON_ETC, reasonOf } from "@/lib/reasons";
 import { BLANK, mergeRow, sameVals, tellRow } from "@/lib/lineMerge";
 import { mergeMine } from "@/lib/mergeMine";
@@ -49,9 +50,9 @@ describe("저장되는 모습이 같은가", () => {
     expect(sameInvoices([{ money: "1,000(선금)", date: "" }], [{ money: "1,000(잔금)", date: "" }])).toBe(false);
     expect(sameInvoices(a, [{ money: "1,000", date: "2026-12-02" }])).toBe(false);
   });
-  it("PO 여부와 번호는 한 묶음: 남이 번호를 바꿨는데 내가 「없음」으로 바꿨으면 겹친 것이다. 「없음」이면 번호는 저장되지 않는다", () => {
-    expect(samePo({ gbn: "N", no: "123" }, { gbn: "N", no: "" })).toBe(true);
-    const was = { gbn: "Y", no: "123" }, mine = { gbn: "N", no: "123" }, now = { gbn: "Y", no: "456" };
+  it("PO 여부와 번호는 한 묶음: 남이 번호를 바꿨는데 내가 「없음」으로 바꿨으면 겹친 것이다. 번호가 있으면 「있음」이다", () => {
+    expect(samePo(poOf("N", "123"), poOf("Y", " 123 "))).toBe(true);
+    const was = poOf("Y", "123"), mine = poOf("N", ""), now = poOf("Y", "456");
     expect(mergeMine(was, mine, now, samePo)).toEqual({ value: mine, clash: now });
   });
   it("클라이언트와 담당자는 한 묶음", () => {
@@ -92,5 +93,14 @@ describe("미리 넣어 준 값이 있는 칸(지급예정일에 지급희망일
   it("내가 손대지 않았으면 새로 넣어 줄 값", () => {
     expect(mergeMine("", HOPE, "2027-01-05", Object.is, false, HOPE, "2027-01-05")).toEqual({ value: "2027-01-05" });
     expect(mergeMine("2026-12-29", "2026-12-29", "", Object.is, false, "2026-12-29", HOPE)).toEqual({ value: HOPE });
+  });
+});
+
+describe("행사 시작·종료일은 한 묶음", () => {
+  it("한 사람은 시작일을, 다른 사람은 종료일을 바꾸면 섞지 않고 겹쳤다고 알린다", () => {
+    const was = { start: "2026-12-10", end: "2026-12-12" };
+    const mine = { ...was, start: "2026-12-11" }, now = { ...was, end: "2026-12-10" };
+    expect(mergeMine(was, mine, now, sameDates)).toEqual({ value: mine, clash: now });
+    expect(mergeMine(was, was, now, sameDates)).toEqual({ value: now });
   });
 });

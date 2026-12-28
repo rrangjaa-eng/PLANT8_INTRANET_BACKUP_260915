@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 
-import { accountComplete, joinAccount, normalizeBank, parseAccount } from "@/lib/bankAccount";
+import { accountComplete, joinAccount, normalizeBank, parseAccount, rawAccountNote } from "@/lib/bankAccount";
 import { exec, one, pool } from "@/lib/db";
 import { partnerAccounts, savePartnerAccount, splitIfUnchanged, syncPartnerAccounts } from "@/lib/repo/accounts";
 
@@ -63,5 +63,16 @@ describe("업체 계좌 나눠 저장 (로컬 DB)", () => {
       await exec("DELETE FROM fone_partners WHERE num = ?", [num]);
       await exec("DELETE FROM app_partner_account WHERE partner_num = ?", [num]);
     }
+  });
+});
+
+describe("예전 계좌 칸 원문 안내", () => {
+  it("확인하지 않은 계좌는 은행·계좌·예금주가 다 채워졌든 비었든 원문과 까닭을 보여 준다", () => {
+    const raw = "하나은행 010 3343 4293 807";
+    const x = parseAccount(raw);
+    expect(x.holder).toBe("");
+    expect(rawAccountNote({ ...x, raw })).toContain(raw);
+    expect(rawAccountNote({ sure: 0, raw: "국민 1 가", note: "" })).toBe("예전 계좌 칸: 국민 1 가");
+    for (const a of [undefined, { sure: 1, raw, note: "" }, { sure: 0, raw: "", note: "" }]) expect(rawAccountNote(a)).toBeNull();
   });
 });

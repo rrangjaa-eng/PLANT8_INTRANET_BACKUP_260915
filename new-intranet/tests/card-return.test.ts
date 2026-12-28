@@ -348,8 +348,8 @@ describe("등록 화면", async () => {
     expect(read("actions.ts")).not.toMatch(/`\/cards\?/);
   });
   it("법인카드 사용을 지우는 단추는 모두 화면이 보여 준 지문을 보낸다", () => {
-    expect(read("page.tsx")).toMatch(/<ActionForm ver=\{verOf\(c, CARD_VER\)\} action=\{removeCardUse\}/);
-    expect(read("../projects/[id]/lines/page.tsx")).toMatch(/ver=\{use \? verOf\(use, CARD_VER\) : verOf\(l, LINE_VER\)\} action=\{use \? removeCardUse/);
+    expect(read("page.tsx")).toMatch(/<ActionForm action=\{removeCardUse\} ver=\{delVer\.get\(c\.num\) \?\? ""\}/);
+    expect(read("../projects/[id]/lines/page.tsx")).toMatch(/ver=\{use \? cardVer\.get\(Number\(use\.num\)\) \?\? "" : verOf\(l, LINE_DELETE_VER\)\} action=\{use \? removeCardUse/);
     expect(read("actions.ts")).toMatch(/deleteCardUse\(c\.num, str\(fd, "_ver"/);
   });
   it("사용일·사용자 칸은 줄 부품에만 있다", () => {

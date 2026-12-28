@@ -120,7 +120,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                     {values.length > 0 && (
                       <details>
                         <summary>{r.action === "삭제" ? "지운 내용" : "내용"} {values.length}칸 보기</summary>
-                        {values.map(([k, v]) => <div key={k}><b>{fieldLabel(r.kind, k)}</b>: {shown(r.kind, k, v)}</div>)}
+                        {values.map(([k, v]) => <div key={k}><b>{fieldLabel(r.kind, k)}</b>: {blank(shown(r.kind, k, v))}</div>)}
                       </details>
                     )}
                   </td>

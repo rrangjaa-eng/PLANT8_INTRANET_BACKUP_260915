@@ -1,9 +1,10 @@
 import { exec, one, pool, rows, tx, type Db } from "../db";
-import { FormError } from "../form";
-import { bulkProblem, OFF_WHY, STALE_DELETE, STALE_SAVE, verOf, type OffWhy } from "../ver";
+import { FormError, StaleError } from "../form";
+import { bulkProblem, OFF_WHY, sameVer, STALE_DELETE, STALE_SAVE, verOf, type OffWhy } from "../ver";
 import { canFixCompany, isCardLine, lineEditable, projectLocked } from "../rules";
 import type { Member } from "../roles";
-import { LINE_VER, lineTitle, type LineRow, type LockedLine } from "./lines";
+import { getLine, LINE_DELETE_VER, LINE_VER, lineTitle, type Line, type LineRow, type LockedLine } from "./lines";
+import { lockProjectLines } from "./lineOrder";
 import { holdPartner } from "./masters";
 import { paymentForLine } from "./payments";
 
@@ -35,14 +36,17 @@ export const offMsg = (p: ProjectState, line: Parameters<typeof isCardLine>[0], 
 export async function lockLineForEdit(line: LineRow, c: Db, opts: LockOpts = {}): Promise<LockedLine> {
   const r = await holdLine(line, c, opts);
   if ("held" in r) return r.held;
-  throw new FormError(r.msg);
+  throw new StaleError(r.msg);
 }
 
-type LockOpts = { forDelete?: boolean; mayDropOrphanCard?: boolean };
+/** seen: 화면을 열 때의 지문(verOf(l, LINE_DELETE_VER)). 지울 때는 꼭 받는다: 저장 앞에서 다시 읽은 것과만 견주면, 화면을 연 뒤 다른 사람이 고친 항목을 확인 없이 지운다 */
+type LockOpts = { forDelete?: false; mayDropOrphanCard?: false } | { forDelete: true; seen: string; mayDropOrphanCard?: boolean };
 /** 줄을 잠그고 고쳐도 되는지 본다. 안 되면 까닭을 돌려준다: 여러 줄을 함께 저장할 때는 하나에서 멈추지 않고 모두 모아 알려야 한다 */
 async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: LockedLine } | { why: "gone" | "stale" | OffWhy; msg: string }> {
   const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [line.pro_num], c);
-  if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
+  if (!p) throw new StaleError("그사이 지워진 프로젝트입니다.");
+  // 지울 때는 몇 번째 항목이었는지도 읽으므로(lineOrder.linePos) 프로젝트의 항목을 모두 번호 순으로 잠근다
+  if (opts.forDelete) await lockProjectLines(line.pro_num, c);
   const now = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
   if (!now || now.pro_num !== line.pro_num) return { why: "gone", msg: "그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요." };
   const pay = (await paymentForLine(line.pro_num, line.num, c)) ?? null;
@@ -53,7 +57,7 @@ async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: L
   if (orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) return { why: offWhy(p, now), msg: offMsg(p, now, opts.forDelete ? "지울" : "고칠") };
   if (opts.forDelete && pay) return { why: "stuck", msg: `그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.` };
   // 고칠 수 있는 줄인지 먼저 본 뒤에 지문을 본다: 승인요청도 지문(상태)을 바꾸므로, 지문을 먼저 보면 더는 고칠 수 없는 줄에 「다시 채웠으니 한 번 더 저장」이라고 알렸다(3차 검토 4)
-  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) return { why: "stale", msg: opts.forDelete ? STALE_DELETE : STALE_SAVE };
+  if (!sameVer(opts.forDelete ? opts.seen : verOf(line, LINE_VER), verOf(now, opts.forDelete ? LINE_DELETE_VER : LINE_VER))) return { why: "stale", msg: opts.forDelete ? STALE_DELETE : STALE_SAVE };
   return { held: now as LockedLine };
 }
 
@@ -88,8 +92,8 @@ export async function lockLinesForEdit(lines: LineRow[], c: Db, more = false): P
  */
 export async function fixLineCompany(
   me: Member, proNum: number, num: number, was: string, company: string,
-  /** 같은 트랜잭션 안에서 함께 할 일(변경 기록). before 는 잠근 뒤 읽은 고치기 전 줄 */
-  alsoDo?: (c: Db, before: LineRow) => Promise<void>,
+  /** 같은 트랜잭션 안에서 함께 할 일(변경 기록). before: 잠근 뒤 읽은 고치기 전 항목(고친 뒤를 읽는 getLine 과 같은 칸이어야 바뀐 칸만 기록된다) */
+  alsoDo?: (c: Db, before: Line) => Promise<void>,
 ): Promise<"ok" | "changed"> {
   return tx(async (c) => {
     const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
@@ -100,8 +104,9 @@ export async function fixLineCompany(
       throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 페이먼트를 올리지 않은 항목에서만 관리팀·대표가 고칠 수 있습니다.");
     if ((line.quo_company ?? "").trim() !== was.trim()) return "changed";
     await holdPartner(company, c, line.quo_company);
+    const before = (await getLine(num, c))!;
     await exec("UPDATE QUOTATION_LINE SET quo_company = ?, writeID = ? WHERE num = ?", [company, me.neo_id, num], c);
-    if (alsoDo) await alsoDo(c, line);
+    if (alsoDo) await alsoDo(c, before);
     return "ok";
   });
 }

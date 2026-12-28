@@ -14,6 +14,9 @@ const EDGE_RE = lit(`^[${EDGE_SPACE}]+|[${EDGE_SPACE}]+$`);
  */
 export const teamNameSql = (col: string) => `REGEXP_REPLACE(COALESCE(${col}, ''), ${EDGE_RE}, '')`;
 
+/** 띄어쓰기를 모두 지운 값: teamNameSql 과 같은 글자 모음을 앞뒤뿐 아니라 가운데서도 지운다. JS 짝은 sort.tightOf(\s 가 같은 모음이다) */
+export const noSpaceSql = (col: string) => `REGEXP_REPLACE(COALESCE(${col}, ''), ${lit(`[${EDGE_SPACE}]+`)}, '')`;
+
 /** roles.isCommon: 공통 프로젝트 칸이 「공통」인가 */
 export const commonSql = (col: string) => `(${teamNameSql(col)} = ${lit(COMMON)})`;
 

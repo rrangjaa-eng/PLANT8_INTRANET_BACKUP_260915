@@ -1,3 +1,4 @@
+import { Why } from "@/components/Why";
 import { kstYear } from "@/lib/dates";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -34,7 +35,7 @@ function Step({ p, step }: { p: PaymentRow; step: PayStep }) {
     case "notTurn": return <span className="muted">-</span>;
     case "notRequested": return <span className="chip no">요청 전</span>;
     // 결재할 지금 팀장이 없으면 대기가 아니라 멈춘 것이다 (프로젝트 목록의 「팀장 없음」과 같다)
-    case "noLeader": return <span className="chip danger" title={noLeaderText(p.approver_team, "stuck")}>팀장 없음</span>;
+    case "noLeader": return <Why className="chip danger" text={noLeaderText(p.approver_team, "stuck")}>팀장 없음</Why>;
     case "waiting": return <span className="chip no">대기</span>;
   }
 }

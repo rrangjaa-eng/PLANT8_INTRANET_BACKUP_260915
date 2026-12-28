@@ -1,3 +1,4 @@
+import { Why } from "@/components/Why";
 import { PayDueField } from "./PayDueField";
 import { dueKeep } from "@/lib/keepForm";
 import Link from "next/link";
@@ -6,6 +7,7 @@ import { projectDateLines, showDate, showDates, toIso } from "@/lib/dates";
 import type { AccountMatch } from "@/lib/bankAccount";
 import { rejectLabel, rejectedStepOf } from "@/lib/rules";
 import { shownName } from "@/lib/projectCode";
+import { personName } from "@/lib/personName";
 import type { PaymentRow } from "@/lib/repo/payments";
 import { PopLink } from "./Pop";
 import { AccountDiff } from "./AccountDiff";
@@ -42,7 +44,7 @@ export function PayMoneyCell({ p, gap = 0, acc }: { p: PaymentRow; gap?: number;
   return (
     <td className="n m-money">
       <span className="amt">{money}</span>
-      {gap ? <span className="sub gap" title="지급 금액이 묶인 항목의 실행가(세금 포함)와 다릅니다">실행가와 다름 {signedAmount(gap)}</span> : null}
+      {gap ? <Why className="sub gap" text="지급 금액이 묶인 항목의 실행가(세금 포함)와 다릅니다">실행가와 다름 {signedAmount(gap)}</Why> : null}
       <AccountDiff kind={acc} />
     </td>
   );
@@ -81,7 +83,7 @@ export function PayDueCell({ p, editable, approveForm, back }: { p: PaymentRow; 
 
 /** 등록자 칸 */
 export function PayWriterCell({ p }: { p: PaymentRow }) {
-  return <td className="nowrap" data-l="등록자">{p.writer_name ?? p.pay_wirteid}</td>;
+  return <td className="nowrap" data-l="등록자">{personName(p.writer_name, p.pay_wirteid)}</td>;
 }
 
 /** 반려 표시: 반려한 단계는 결재 기록(옛 자료는 묶인 줄 상태)으로 안다(rules.rejectedStepOf). 이름표는 rules.rejectLabel 한 곳 */

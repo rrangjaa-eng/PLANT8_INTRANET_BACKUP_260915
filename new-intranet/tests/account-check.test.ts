@@ -7,6 +7,7 @@ import { dbUp } from "./dbUp";
 import { exec, one } from "@/lib/db";
 import { accountMismatch, partnerAccounts, payeesOf, registeredAccountCheck, savePartnerAccount } from "@/lib/repo/accounts";
 import { matchAccount } from "@/lib/bankAccount";
+import { partnersByCompany, unknownPartners } from "@/lib/repo/masters";
 
 const CO = "__t계좌업체";
 let up = false;
@@ -104,5 +105,52 @@ describe("등록 계좌 대조 (로컬 DB)", () => {
     expect((await payeesOf(CO)).payees.length).toBe(1);
     expect((await registeredAccountCheck(CO, { bank: "국민", account: "111-22-333", holder: "홍길동" })).match).toBe("same");
     expect([...(await accountMismatch([{ num: 990000011, com_name: CO, pay_account: "국민 111-22-333 다른이름" }]))]).toEqual([[990000011, "holder"]]);
+  });
+});
+
+describe("이름 견주기는 DB 의 답 하나", () => {
+  const BASE = "__t견주기";
+  const acc = { bank: "국민", account: "111-22-333", holder: "홍길동" };
+  const wipe = async () => {
+    await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ?", [`%${BASE}%`]);
+    await exec("DELETE FROM fone_partners WHERE company LIKE ?", [`%${BASE}%`]);
+  };
+  // [등록된 이름, 항목·페이먼트에 적힌 이름, 같은 업체인가]
+  it.for<[string, string, boolean]>([
+    [`${BASE}Café`, `${BASE}Cafe`, true],
+    [`${BASE}cafe`, `${BASE}CAFÉ`, true],
+    [`${BASE}ABC`, `${BASE}abc`, true],
+    [`\u3000${BASE}빈칸\t`, `${BASE}빈칸 `, true],
+    [`${BASE}가 나`, `${BASE}가나`, false],
+    [`${BASE}Cafe`, `${BASE}Caff`, false],
+  ])("등록 「%s」 · 적힌 이름 「%s」: 미등록 안내·같은 이름 막기·입금 계좌·계좌 비교가 모두 같은 답(%s)", async ([company, asked, same], ctx) => {
+    if (!up) return ctx.skip();
+    await wipe();
+    try {
+      const { insertId } = await exec("INSERT INTO fone_partners (company) VALUES (?)", [company]);
+      await savePartnerAccount(insertId, acc);
+      expect({
+        known: (await unknownPartners([asked, `${BASE}없는 곳`])).join() === `${BASE}없는 곳`,
+        listed: (await partnersByCompany(asked)).length === 1,
+        payee: (await payeesOf(asked)).payees.length === 1,
+        match: (await registeredAccountCheck(asked, acc)).match === "same",
+        list: (await accountMismatch([{ num: 990000021, com_name: asked, pay_account: "국민 111-22-333 홍길동" }])).size === 0,
+      }).toEqual({ known: same, listed: same, payee: same, match: same, list: same });
+    } finally {
+      await wipe();
+    }
+  });
+  it("한꺼번에 물어도 이름마다 답한다: 같은 업체를 두 모양으로 적은 목록", async (ctx) => {
+    if (!up) return ctx.skip();
+    await wipe();
+    try {
+      const { insertId } = await exec("INSERT INTO fone_partners (company) VALUES (?)", [`${BASE}Café`]);
+      await savePartnerAccount(insertId, acc);
+      const pay = (num: number, com_name: string) => ({ num, com_name, pay_account: "국민 111-22-333 홍길동" });
+      expect([...(await accountMismatch([pay(990000021, `${BASE}Cafe`), pay(990000022, `${BASE}CAFÉ`), pay(990000023, `${BASE}다른 곳`)]))]).toEqual([[990000023, "differs"]]);
+      expect(await unknownPartners([`${BASE}Cafe`, `${BASE}CAFÉ`, `${BASE}Café`])).toEqual([]);
+    } finally {
+      await wipe();
+    }
   });
 });

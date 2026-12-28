@@ -24,6 +24,8 @@ const SECRET = new Set(["neo_pass", "pass_hash", "smtpPass", "pass"]);
 /** 전후 비교에서 빼는 칸: 저장할 때마다 바뀌는 시각 등 */
 /* pass_ver: 비밀번호가 바뀌었는지 가리는 화면 지문용 값(repo/members PASS_VER). 비밀번호를 바꾼 사실은 note 로 남긴다 */
 const NOISE = new Set(["pass_ver", "app_date", "modi_date", "enter_date", "updated_at", "write_date", "wdate"]);
+/** 저장된 칸이 아니라 화면에 보이려고 읽을 때 만든 글자(repo/lines LINE_COLS). 업체를 고치면 한 번 고친 것이 두 칸 바뀐 것으로 남았다 */
+const SHOWN = new Set(["company_text", "remark_text"]);
 const MAX_VALUE = 500;
 /** 계좌 칸: 업체 account_number, 페이먼트 pay_account·body_account, 나눈 계좌 account_no 등. 새 칸도 이름에 account 가 있으면 저절로 가린다 */
 export const isAccountKey = (k: string) => /account/i.test(k);
@@ -32,7 +34,8 @@ export const VIEW_ACTION = "열람";
 /** 보관 기간(년). 열람만 1년, 나머지 기록은 5년 */
 export const KEEP = { viewYears: 1, otherYears: 5 } as const;
 
-const full = (v: unknown): string => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v)).trim();
+const text = (v: unknown): string => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+const full = (v: unknown): string => text(v).trim();
 const cut = (s: string) => (s.length > MAX_VALUE ? s.slice(0, MAX_VALUE) + "…" : s);
 /** 기록에 적을 값: 계좌 칸은 끝 4자리만 */
 const safe = (k: string, s: string) => (isAccountKey(k) ? maskAccountNo(s) : s);
@@ -43,7 +46,7 @@ export function diffRows(before: RowLike, after: RowLike): Record<string, [strin
   const a = (after ?? {}) as Record<string, unknown>;
   const out: Record<string, [string, string]> = {};
   for (const k of new Set([...Object.keys(b), ...Object.keys(a)])) {
-    if (NOISE.has(k)) continue;
+    if (NOISE.has(k) || SHOWN.has(k)) continue;
     // 비교는 전체 글자로 한다 (보여 줄 때만 줄인다). 줄인 앞부분이 같으면 뒤쪽이 바뀐 것이다
     if (full(b[k]) === full(a[k])) continue;
     if (SECRET.has(k)) {
@@ -56,13 +59,21 @@ export function diffRows(before: RowLike, after: RowLike): Record<string, [strin
   return out;
 }
 
-/** 값이 있는 칸만: { 칸: 값 } (추가·삭제 때 그 자료의 내용). whole: 자르지 않는다(지운 자료) */
+/**
+ * 값이 있는 칸만: { 칸: 값 } (추가·삭제 때 그 자료의 내용).
+ * whole: 지운 자료는 원문 그대로 남긴다. 자르거나 앞뒤 빈칸을 지우지 않고, 등록 시각도 남기고, 빈 글자("")는 값 없음(NULL)과 구분되게 남긴다
+ */
 export function valuesOf(row: RowLike, whole = false): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries((row ?? {}) as Record<string, unknown>)) {
-    if (SECRET.has(k) || NOISE.has(k)) continue;
+    if (SECRET.has(k) || SHOWN.has(k)) continue;
+    if (whole) {
+      if (v !== null && v !== undefined) out[k] = safe(k, text(v));
+      continue;
+    }
+    if (NOISE.has(k)) continue;
     const s = safe(k, full(v));
-    if (s) out[k] = whole ? s : cut(s);
+    if (s) out[k] = cut(s);
   }
   return out;
 }
@@ -147,7 +158,8 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
       detail = { changes };
     } else if (e.after) detail = { values: valuesOf(e.after) };
     else if (e.before) detail = { values: valuesOf(e.before, true) };
-    if (e.note) detail = { ...(detail ?? {}), note: e.note.slice(0, 1000) };
+    // 함께 지운 것·제외한 것의 번호 목록이 들어가므로 자르지 않는다(detail 은 MEDIUMTEXT). 예전엔 1,000자에서 잘려 뒤쪽 번호가 사라졌다
+    if (e.note) detail = { ...(detail ?? {}), note: e.note };
     await exec(
       `INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail)
        VALUES (?,?,?,?,?,?,?,?,?)`,

@@ -10,7 +10,7 @@ import { CATE1_ETC, isFreeCate2 } from "../cateRules";
 import { checkSeen, lockFresh } from "../fresh";
 import { STALE_DELETE } from "../ver";
 import { halfWidth } from "../money";
-import { accCols, accJoin, accountFreshSql, otherUsable, partnerAccounts, savePartnerAccount, splitAcc, usableAccount, usablePartnerSql, type PartnerAccount } from "./accounts";
+import { accCols, accJoin, accountFreshSql, otherUsable, partnerAccounts, savePartnerAccount, splitAcc, unregisteredCompanies, usableAccount, usablePartnerSql, type PartnerAccount } from "./accounts";
 import { accountComplete, type Account } from "../bankAccount";
 import { flatName, showBizNo, similarName } from "../partnerRules";
 import type { PoolConnection } from "mysql2/promise";
@@ -170,11 +170,14 @@ export const listClients = (q = "", sort?: Sort, scope: { sql: string; params: u
     [...scope.params, q, looseOf(q), looseOf(q)],
   );
 export const getClient = (num: number, db: Db = pool()) => one<Client>("SELECT * FROM fone_client WHERE num = ?", [num], db);
-/** 클라이언트를 만들고 고치는 저장은 한 번에 하나씩: 같은 이름·코드를 두 사람이 동시에 등록하지 않게 */
+/**
+ * 클라이언트 이름·코드를 적는 저장은 한 번에 하나씩 한다. 겹치는지 보는 것과 적는 것을 따로 하면 두 사람이 같은 클라이언트를
+ * 동시에 등록할 때 둘 다 「없음」을 보고 둘 다 적는다(표에는 이름·코드의 겹침을 막는 제약이 없다).
+ */
 const CLIENT_LOCK = { name: "plant8:client-master", busy: () => new FormError("다른 사람이 클라이언트를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
 /**
  * 만드는 저장은 트랜잭션으로 한다: 두 번 눌림 방지 표가 같은 트랜잭션에 적힌다(once.ts).
- * check: 차례를 잡은 뒤 볼 것(같은 이름·코드가 이미 있는지)
+ * check: 차례를 잡은 뒤 볼 것(같은 이름·코드가 이미 있는지). 등록 화면과 프로젝트 화면의 「새로 등록」이 같은 것을 넘긴다(clients/actions.takenCheck)
  */
 export const insertClient = (name: string, id: string, alsoDo?: (c: PoolConnection, num: number) => Promise<unknown>, check?: (c: Db) => Promise<unknown>) =>
   tx(async (c) => {
@@ -387,12 +390,24 @@ export async function getPartner(num: number, db: Db = pool()): Promise<PartnerF
 }
 
 /** 등록된 업체 이름 전부 (비슷한 이름 묻기, 견적 항목의 업체명 고르기) */
-export const partnerNames = (db: Db = pool()) =>
+/** 등록된 업체 전부의 번호·업체명·사용 중지 (비슷한 이름 묻기) */
+export const partnerList = (db: Db = pool()) =>
   rows<{ num: number; company: string; stopped: number }>(
     `SELECT P.num, COALESCE(P.company, '') AS company, (I.off_at IS NOT NULL) AS stopped FROM fone_partners P LEFT JOIN app_partner_info I ON I.partner_num = P.num
      WHERE COALESCE(P.company, '') <> '' ORDER BY P.company, P.num`, [], db);
-/** 견적 항목에서 새로 고를 수 있는 업체명: 사용 중지한 업체는 뺀다(같은 이름의 등록 가운데 하나라도 사용 중이면 고를 수 있다) */
-export const pickablePartnerNames = async () => [...new Set((await partnerNames()).filter((p) => !Number(p.stopped)).map((p) => p.company.trim()))];
+/**
+ * 견적 항목에서 새로 고를 수 있는 업체명 가운데 적은 글자가 든 것(업체명 칸의 고르기 목록). 짧은 이름부터, 이름의 앞뒤 빈칸은 떼고 준다.
+ * 사용 중지한 업체는 뺀다(같은 이름의 등록 가운데 하나라도 사용 중이면 고를 수 있다)
+ */
+export const partnerNames = async (q: string, limit = 30) =>
+  q.trim()
+    ? [...new Set((await rows<{ company: string }>(
+        `SELECT company FROM fone_partners P WHERE company <> '' AND ${looseSql("company")}
+           AND NOT EXISTS (SELECT 1 FROM app_partner_info I WHERE I.partner_num = P.num AND I.off_at IS NOT NULL)
+         GROUP BY company ORDER BY CHAR_LENGTH(company), company LIMIT ?`,
+        [looseOf(q), limit],
+      )).map((r) => r.company.trim()))]
+    : [];
 /**
  * 항목에 적은 업체명을 쓸 수 없으면 그 까닭, 쓸 수 있으면 "". 그 이름의 등록이 모두 사용 중지일 때만 막는다(등록에 없는 이름은 예전처럼 적을 수 있다).
  * keep: 고치는 항목에 이미 적혀 있던 업체명. 사용 중지했더라도 그대로 둘 수 있다
@@ -433,11 +448,13 @@ export const renamedWith = async (cur: Partner, v: Pick<PartnerInput, "company" 
   (cur.company ?? "").trim() !== (v.company ?? "").trim() && (v.biz_no === undefined || v.biz_no === cur.biz_no) ? sameBizPartners(cur, db) : [];
 /** 이 이름과 비슷한 이름으로 등록된 업체 (똑같은 이름은 빼고: 똑같은 이름은 계좌를 더하는 등록이라 따로 본다) */
 export const similarPartners = async (company: string, exceptNum = 0, db: Db = pool()) =>
-  (await partnerNames(db)).filter((p) => p.num !== exceptNum && teamName(p.company) !== teamName(company) && similarName(p.company, company));
+  (await partnerList(db)).filter((p) => p.num !== exceptNum && teamName(p.company) !== teamName(company) && similarName(p.company, company));
 
 /** 지급요청서의 예금주·계좌 자동 채움: 업체명이 정확히 같은 등록 업체 모두 (같은 이름이 여럿이면 화면에서 고르게 한다) */
 export const partnersByCompany = (company: string, db: Db = pool()) =>
   rows<Partner>(`SELECT ${partnerCols("P")} FROM fone_partners P WHERE ${copyIsSql("P.company")} ORDER BY P.num ASC`, [teamName(company)], db);
+/** 업체등록에 없는 이름만 (accounts.unregisteredCompanies: 입금 계좌를 찾는 것과 같은 견주기) */
+export const unknownPartners = unregisteredCompanies;
 /**
  * 업체 지문에 쓰는 칸: 수정 화면의 칸 전부. 계좌 세 칸은 나눈 값(app_partner_account)으로 견준다:
  * 한 줄 칸(account_number)은 100자에서 잘려, 긴 계좌는 뒤쪽 예금주만 바뀌면 지문이 같아 남이 고친 예금주를 말없이 덮었다(4차 검토 12).
@@ -643,6 +660,7 @@ const cardStopNote = (name: string) => `「${name}」${josa(name, "은는")} 사
 /** 사용 중지(on=true)·다시 사용(on=false). 이미 그 상태면 false. */
 export async function setCardOff(num: number, on: boolean, by: string, alsoDo?: OffDo): Promise<boolean> {
   return tx(async (c) => {
+    // FOR UPDATE 인 까닭은 setCateOff 와 같다(저장은 holdCard)
     const now = await one<{ name: string | null }>("SELECT card_name name FROM fone_card WHERE num = ? FOR UPDATE", [num], c);
     if (!now) throw new FormError("그사이 삭제된 카드입니다.");
     const r = on
@@ -715,7 +733,7 @@ export async function updateCard(
 }
 /**
  * 카드 사용을 저장하는 트랜잭션 안에서 고른 카드 행을 FOR SHARE 로 잡는다(분류의 resolveCategory 와 같은 방식).
- * 저장이 끝날 때까지 카드 지우기(deleteUnused)가 기다리고, 지우기가 먼저 끝났으면 저장을 멈춘다.
+ * 저장이 끝날 때까지 카드 지우기(deleteUnused)·사용 중지(setCardOff)가 기다리고, 그쪽이 먼저 끝났으면 저장을 멈춘다.
  * keep: 고치는 내역에 이미 적혀 있던 카드번호(옛 자료에 남은 번호는 그대로 둘 수 있다)
  */
 export async function holdCard(cardNum: string, c: Db, keep?: string | null) {
@@ -835,6 +853,7 @@ export async function setCateOff(level: 1 | 2, num: number, on: boolean, by: str
       if (up && (await one("SELECT cate_id FROM app_cate_off WHERE level = 1 AND cate_id = ? FOR SHARE", [p], c))) under = up.t;
     }
     const now = await one<{ name: string | null }>(
+      // 저장(resolveCategory)이 이 행을 FOR SHARE 로 잡고 중지됐는지 본다: 중지도 FOR SHARE 로 잡으면 둘이 함께 지나가 중지한 분류가 저장된다
       level === 1 ? "SELECT cate_title name FROM REPORT_CATEGORY1 WHERE cate_num = ? FOR UPDATE" : "SELECT SUBCATE_TIT name FROM REPORT_CATEGORY2 WHERE NUM = ? FOR UPDATE", [num], c);
     if (!now) throw new FormError("그사이 삭제된 분류입니다. 화면을 새로 불러와 주세요.");
     const r = on
@@ -1003,7 +1022,8 @@ export async function usageOfCate(level: 1 | 2, num: number, db: Db = pool()): P
 /**
  * 줄에 복사해 둘 분류 이름 (옛 insert_quotation_line 규칙). 저장 트랜잭션 안에서 그 연결(db)로 부른다.
  * 고른 분류 행을 FOR SHARE 로 잡아, 저장이 끝날 때까지 관리 화면의 분류 지우기(deleteUnused)가 기다리게 한다.
- * 화면 검사(cateChoiceNote)와 저장 사이에 분류가 지워졌거나 사용 중지됐으면 멈춘다: 잠근 행으로 같은 규칙(cateChoiceProblem)을 다시 본다.
+ * 화면 검사(cateChoiceNote)와 저장 사이에 분류가 지워지거나 사용 중지됐으면 멈춘다: 잠근 행으로 같은 규칙(cateChoiceProblem)을 다시 본다.
+ * 중지 여부도 잠가 읽는다(트랜잭션 처음의 사진이 아니라 지금 값).
  * keep: 고치는 중인 내역에 이미 적혀 있던 분류. 옛 자료엔 분류표에 없는 번호가 있어 그 짝은 그대로 둘 수 있다(cateChoiceProblem 과 같은 규칙).
  * 잠그는 차례(decisions.md 「잠그는 차례」): 프로젝트·줄·페이먼트·카드 사용을 잠근 뒤 맨 마지막에 부른다.
  */

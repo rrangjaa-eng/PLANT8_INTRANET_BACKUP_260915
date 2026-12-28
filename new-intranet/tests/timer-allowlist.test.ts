@@ -9,8 +9,8 @@ import path from "node:path";
 
 const ROOT = path.resolve(__dirname, "..");
 const ALLOW: Record<string, { count: number; why: string }> = {
-  "src/components/NewLineRows.tsx": { count: 1, why: "30줄 한도 안내를 12초 보이고 숨긴다" },
-  "src/components/LineCells.tsx": { count: 1, why: "줄 저장 결과 안내를 몇 초 보이고 숨긴다" },
+  "src/components/RowToasts.tsx": { count: 1, why: "실행가 화면의 결과 안내를 몇 초 보이고 숨긴다(줄 저장·등록·복사·이동이 함께 쓴다)" },
+  "src/components/PrintButton.tsx": { count: 1, why: "되살아난 인쇄 화면은 Next 가 옛 화면을 놓은 다음 차례에 새로 받는다(시간을 재지 않는 0초)" },
 };
 
 function files(dir: string): string[] {

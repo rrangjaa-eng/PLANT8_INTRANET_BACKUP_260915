@@ -40,6 +40,10 @@ const ALIASES = BANKS.flatMap(([std, names]) => names.map((n) => [n, std] as con
 export type Account = { bank: string; account: string; holder: string };
 export type Parsed = Account & { sure: boolean; note: string };
 
+/** 예전 계좌 칸을 자동으로 나눈 것이라 사람이 확인할 계좌면 그 원문과 까닭. 나누지 못해 빈 칸이 있어도 원문은 보여 준다(원문을 봐야 채울 수 있다) */
+export const rawAccountNote = (a?: { sure: unknown; raw?: string | null; note?: string | null }) =>
+  a && !Number(a.sure) && a.raw ? `예전 계좌 칸: ${a.raw}${a.note ? ` (${a.note})` : ""}` : null;
+
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
 /** 예금주 앞뒤의 구분 글자 정리: 「/ , : - 」, 「예금주」 같은 말머리, 짝 없는 괄호 */
 function tidyHolder(s: string) {

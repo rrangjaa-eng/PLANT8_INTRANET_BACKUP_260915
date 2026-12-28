@@ -153,19 +153,19 @@ export const usableAccount = (a: Pick<PartnerAccount, "bank" | "account" | "hold
 type RegisteredPartner = { num: number; name: string; phone: string; stopped: boolean; acc: PartnerAccount };
 
 /**
- * 업체들(이름)의 등록 업체와 그 계좌(나눈 값), 업체 번호 순. 입금 계좌·계좌 비교가 같이 쓰는 하나뿐인 읽기.
+ * 업체들(이름)의 등록 업체와 그 계좌(나눈 값), 업체 번호 순. 입금 계좌·계좌 비교·미등록 업체 안내가 같이 쓰는 하나뿐인 읽기.
  * 열쇠는 넘긴 이름(teamName). 어느 이름과 같은 업체인지는 DB 가 정한다: JS 에서 다시 견주면 DB 는 같다고 찾은 「Café」·「Cafe」를 다르다고 보아 계좌를 못 찾았다.
- * 앞뒤 빈칸은 JS trim 과 같은 글자로 지우고 견준다(업체명 바꾸기·쓰인 줄 세기의 copyIsSql 과 같은 규칙)
+ * 앞뒤 빈칸은 JS trim 과 같은 글자로 지우고 견준다(업체명 바꾸기·쓰인 줄 세기·같은 이름 막기의 copyIsSql 과 같은 규칙)
  */
 async function partnersByCompany(companies: string[], db: Db = pool()): Promise<Map<string, RegisteredPartner[]>> {
   const names = [...new Set(companies.map(teamName).filter(Boolean))];
   const out = new Map<string, RegisteredPartner[]>();
   if (!names.length) return out;
   const list = await rows<AccRow & { hits: string; contact_name: string | null; contact_phone: string | null; contact_hphone: string | null; stopped: number }>(
-    `SELECT CONCAT_WS(',', ${names.map((_, i) => `IF(P.k = ?, ${i}, NULL)`).join(", ")}) hits, P.contact_name, P.contact_phone, P.contact_hphone, ${accCols("P")},
+    `SELECT /*+ NO_MERGE(P) */ CONCAT_WS(',', ${names.map((_, i) => `IF(P.k = ?, ${i}, NULL)`).join(", ")}) hits, P.contact_name, P.contact_phone, P.contact_hphone, ${accCols("P")},
        EXISTS (SELECT 1 FROM app_partner_info I WHERE I.partner_num = P.num AND I.off_at IS NOT NULL) AS stopped
-     FROM (SELECT ${teamNameSql("company")} k, fone_partners.* FROM fone_partners) P ${accJoin("P")}
-     WHERE P.k IN (${names.map(() => "?").join(",")}) ORDER BY P.num ASC`,
+     FROM (SELECT ${teamNameSql("company")} k, fone_partners.* FROM fone_partners WHERE ${teamNameSql("company")} IN (${names.map(() => "?").join(",")})) P ${accJoin("P")}
+     ORDER BY P.num ASC`,
     [...names, ...names],
     db,
   );
@@ -174,6 +174,13 @@ async function partnersByCompany(companies: string[], db: Db = pool()): Promise<
     for (const i of r.hits.split(",").map(Number)) out.set(names[i], [...(out.get(names[i]) ?? []), x]);
   }
   return out;
+}
+
+/** 업체등록에 없는 이름만 골라 준다. 페이먼트를 올릴 때 업체를 찾는 것(payeesOf)과 같은 읽기라 답이 어긋나지 않는다 */
+export async function unregisteredCompanies(names: string[]): Promise<string[]> {
+  const list = [...new Set(names.map(teamName).filter(Boolean))];
+  const known = await partnersByCompany(list);
+  return list.filter((n) => !known.has(n));
 }
 
 /** 업체들(이름)의 등록 계좌(usableAccount 인 것만) */
@@ -191,7 +198,7 @@ async function registeredAccounts(companies: string[]): Promise<Map<string, Acco
  *  - problem: 입금 계좌가 하나도 없을 때 사용자에게 보일 까닭(있으면 null)
  */
 export async function payeesOf(company: string, db: Db = pool()): Promise<{ payees: Payee[]; problem: string | null }> {
-  const co = company.trim();
+  const co = teamName(company);
   const partners = (await partnersByCompany([co], db)).get(co) ?? [];
   const live = partners.filter((x) => !x.stopped);
   const waits = (x: RegisteredPartner) => !x.acc.sure && accountComplete(x.acc);

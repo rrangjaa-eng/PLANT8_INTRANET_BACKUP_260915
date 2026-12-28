@@ -1,6 +1,7 @@
 import { won } from "../money";
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
-import { adjustStatusOf, cardLineSql, lineAmounts, lineCompanySql, lineFreeSql, lineRemarkSql, lineStatusSql, lineSumSql } from "../rules";
+import { dropOrder, lineOrderSql, lockProjectLines } from "./lineOrder";
+import { adjustNoReasonSql, adjustPickedSql, adjustStatusOf, cardLineSql, LINE_STATUS, lineExpectSql, lineAmounts, lineCompanySql, lineFreeSql, lineRemarkSql, lineStatusSql, lineSumSql } from "../rules";
 import { isFreeCate2 } from "../cateRules";
 import { teamNameSql } from "../roleSql";
 import { holdPartner, resolveCategory } from "./masters";
@@ -70,21 +71,25 @@ export const LINE_SORT: Record<string, string> = {
 /** 줄을 읽는 칸: 저장된 칸 + 보이는 업체·비고 글자. 비고의 하위 질의는 별칭 cu 라 WHERE·ORDER 의 칸 이름은 그대로 줄 표를 가리킨다 */
 const LINE_COLS = `l.*, ${lineCompanySql("l.")} AS company_text, ${lineRemarkSql("l.")} AS remark_text`;
 
-export async function listLines(proNum: number, f: LineFilter = {}, sort?: Sort) {
+export async function listLines(proNum: number, f: LineFilter = {}, sort?: Sort, db: Db = pool()) {
   const w = ["pro_num = ?"];
   const p: unknown[] = [proNum];
   // 고르는 칸(usedCategories)은 이름이므로 이름으로만 거른다: 숫자를 번호로 보면 「2026」처럼 숫자로 적은 분류 이름이 다른 분류로 걸러진다
   if (f.cate1) (w.push(`${teamNameSql("cate1_name")} = ?`), p.push(f.cate1));
   if (f.cate2) (w.push(`${teamNameSql("cate2_name")} = ?`), p.push(f.cate2));
   if (f.company) (w.push(looseSql(lineCompanySql())), p.push(looseOf(f.company)));
-  return rows<Line>(`SELECT ${LINE_COLS} FROM QUOTATION_LINE l WHERE ${w.join(" AND ")} ORDER BY ${orderSql(sort, LINE_SORT, "num ASC")}`, p);
+  return rows<Line>(`SELECT ${LINE_COLS} FROM QUOTATION_LINE l WHERE ${w.join(" AND ")} ORDER BY ${orderSql(sort, LINE_SORT, lineOrderSql("l."))}`, p, db);
 }
+
+/** 여러 프로젝트의 항목 전부를 프로젝트마다 보이는 차례대로 (삭제 확인·지문·기록) */
+export const linesOf = (proNums: number[], db: Db = pool()) =>
+  rows<Line>(`SELECT ${LINE_COLS} FROM QUOTATION_LINE l WHERE l.pro_num IN (?) ORDER BY l.pro_num, ${lineOrderSql("l.")}`, [proNums], db);
 
 export const getLine = (num: number, db: Db = pool()) => one<Line>(`SELECT ${LINE_COLS} FROM QUOTATION_LINE l WHERE num = ?`, [num], db);
 
 export const getLines = (proNum: number, nums: number[], db: Db = pool()) =>
   nums.length
-    ? rows<Line>(`SELECT ${LINE_COLS} FROM QUOTATION_LINE l WHERE pro_num = ? AND num IN (${nums.map(() => "?").join(",")}) ORDER BY num ASC`, [
+    ? rows<Line>(`SELECT ${LINE_COLS} FROM QUOTATION_LINE l WHERE pro_num = ? AND num IN (${nums.map(() => "?").join(",")}) ORDER BY ${lineOrderSql("l.")}`, [
         proNum,
         ...nums,
       ], db)
@@ -153,6 +158,33 @@ export async function insertLine(proNum: number, v: LineInput, writer: string, d
   return r.insertId;
 }
 
+/**
+ * 저장된 항목을 그대로 베껴 새 항목으로 넣는다(프로젝트 복사 = 법인카드 항목을 뺀 전부, 항목 복사 = 한 항목). 넣은 수와 첫 번호를 돌려준다.
+ * 결재·페이먼트는 베끼지 않는다: 「조정」으로 저장된 것만 조정, 나머지는 페이먼트등록 상태로 시작한다. 견적가·매출이익은 다시 계산한다.
+ * 넣는 차례가 새 항목의 등록 차례가 되므로, 바꿔 둔 순서대로 넣는다.
+ * 조정 항목은 비고에 사유가 있어야 새로 만들 수 있다(rules.adjustReasonProblem). 사유 없는 옛 조정 항목은 복사하지 않고 그 번호를 noReason 으로 알린다: 부른 곳이 사용자에게 알린다.
+ * 원본 프로젝트의 항목을 모두 번호 순으로 잠근 뒤(한 항목만 복사할 때도: 이어서 순서를 적으려고 전부 잠근다) 세고 베낀다: 세는 것과 베끼는 것 사이에 원본이 바뀌면 알린 수와 들어간 항목이 어긋난다.
+ * 수량·일수가 빈 옛 항목은 1로 적는다(rules.countInput: 견적가를 그렇게 계산했다).
+ */
+export async function copyLines(from: { pro: number; num?: number }, toPro: number, writer: string, at: string, db: Db): Promise<{ count: number; firstId: number; noReason: number[] }> {
+  const single = from.num !== undefined;
+  const pick = `l.pro_num = ?${single ? " AND l.num = ?" : ""}`;
+  const srcArgs = single ? [from.pro, from.num] : [from.pro];
+  await lockProjectLines(from.pro, db);
+  const noReason = (await rows<{ num: number }>(`SELECT l.num FROM QUOTATION_LINE l WHERE ${pick} AND NOT ${cardLineSql("l.")} AND ${adjustNoReasonSql("l.")} ORDER BY l.num`, srcArgs, db)).map((r) => Number(r.num));
+  const r = await exec(
+    `INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
+       quo_expect, quo_execute, quo_benefit, quo_company, quo_remark, writeID, app_date, pay_status)
+     SELECT ?, l.cate1_num, l.cate1_name, l.cate1_align, l.cate2_num, l.cate2_name, l.cate2_align, l.quo_price, COALESCE(l.quo_soo, 1), COALESCE(l.quo_day, 1),
+       ${lineExpectSql("l.")}, l.quo_execute, ${lineExpectSql("l.")} - COALESCE(l.quo_execute, 0), l.quo_company, l.quo_remark, ?, ?,
+       CASE WHEN ${adjustPickedSql("l.")} THEN '${LINE_STATUS.adjust}' ELSE ? END
+     FROM QUOTATION_LINE l WHERE ${pick} AND NOT ${cardLineSql("l.")} AND NOT ${adjustNoReasonSql("l.")} ORDER BY ${lineOrderSql("l.")}`,
+    [toPro, writer, at, LINE_STATUS.registered, ...srcArgs],
+    db,
+  );
+  return { count: r.affectedRows, firstId: r.insertId, noReason };
+}
+
 declare const LOCKED: unique symbol;
 /**
  * lineLock.lockLineForEdit 가 같은 트랜잭션에서 잠그고 다시 확인한 줄(프로젝트 승인·페이먼트 결재·지문).
@@ -203,7 +235,16 @@ export const LINE_VER = ["cate1_num", "cate1_name", "cate2_num", "cate2_name", "
  */
 export const LINE_BODY = ["num", "quo_expect", ...LINE_VER.filter((k) => k !== "pay_status")];
 
-export const deleteLine = (line: LockedLine, db: Db) => exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [line.num], db);
+/**
+ * 삭제 단추의 지문에 쓰는 칸: 지우면 없어지는 저장값. 고치기·승인 지문(LINE_VER·LINE_BODY)과 따로 둔다.
+ * 그 목록에는 저장된 견적가·매출이익과 이어진 카드 사용이 없어, 화면과 달라진 항목이 확인 없이 지워졌다.
+ */
+export const LINE_DELETE_VER = [...LINE_VER, "num", "pro_num", "quo_expect", "quo_benefit", "card_num"];
+
+export async function deleteLine(line: LockedLine, db: Db) {
+  await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [line.num], db);
+  await dropOrder(line.num, db);
+}
 
 export async function setLineStatus(proNum: number, nums: number[], status: string, db: Db = pool()) {
   if (!nums.length) return;

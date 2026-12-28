@@ -4,7 +4,7 @@
  * 정렬은 주소(sort·dir)에 담아 서버 쿼리에서 한다. 쪽이 나뉜 목록도 전체 자료를 기준으로 정렬되고,
  * 검색·쪽 이동·저장 뒤에도 유지된다.
  */
-import { teamNameSql } from "./roleSql";
+import { noSpaceSql, teamNameSql } from "./roleSql";
 export type SortDir = "asc" | "desc";
 export type Sort = { key: string; dir: SortDir };
 
@@ -68,8 +68,11 @@ export const likeOf = (v: string) => `%${v.trim().replace(/[\\%_]/g, "\\$&")}%`;
  * 띄어쓰기를 무시하고 찾기: "LGCNS" 로 "LG CNS" 를, "LG CNS" 로 "LGCNS" 를 찾는다.
  * 조건은 looseSql(칸), 값은 looseOf(검색어)로 짝지어 쓴다.
  */
-export const looseSql = (col: string) => `REGEXP_REPLACE(COALESCE(${col}, ''), '\\\\s', '') LIKE ?`;
-export const looseOf = (v: string) => `%${v.replace(/\s+/g, "").replace(/[\\%_]/g, "\\$&")}%`;
+/** 띄어쓰기를 모두 지운 값. JS 의 \s 와 SQL 의 noSpaceSql(roles.EDGE_SPACE)은 같은 글자 모음이다(얇은 빈칸·전각 빈칸까지). 한쪽 모음만 좁으면 같은 이름을 못 알아본다 */
+export const tightOf = (v: string) => v.replace(/\s+/g, "");
+export const tightSql = noSpaceSql;
+export const looseSql = (col: string) => `${tightSql(col)} LIKE ?`;
+export const looseOf = (v: string) => `%${tightOf(v).replace(/[\\%_]/g, "\\$&")}%`;
 
 /** looseSql·looseOf 의 JS 짝: 띄어쓰기·대소문자를 무시하고 text 안에 q 가 있는가. q 가 비면 늘 맞다 */
 export const looseHas = (text: string | null | undefined, q: string) => {

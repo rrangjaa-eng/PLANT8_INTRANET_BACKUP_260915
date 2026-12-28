@@ -2,12 +2,13 @@ import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
 import type { PoolConnection } from "mysql2/promise";
 import { FormError } from "../form";
 import { checkSeen } from "../fresh";
-import { STALE_DELETE } from "../ver";
+import { sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
 import { canSeeProject, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
 import { activeSql, idIsSql, roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
-import { CARD_GENERAL, CARD_RETURN, cardEventOf, KIND_ALIAS, kindOf } from "../cardKinds";
+import { CARD_GENERAL, cardEventOf, KIND_ALIAS, kindOf } from "../cardKinds";
 import { canEditCardUse, canReturnCardUse, canSeeCardUse, LINE_STATUS, projectLocked, lineAmounts, lineTotals, type CardProject } from "../rules";
-import { keepCateNames, type LineRow } from "./lines";
+import { keepCateNames, LINE_DELETE_VER, type LineRow } from "./lines";
+import { dropOrder } from "./lineOrder";
 import { copyIsSql, holdCard, resolveCategory } from "./masters";
 import { paymentForLine } from "./payments";
 import { reopenLeaderReview } from "./projects";
@@ -136,6 +137,20 @@ function where(f: CardFilter, me: Member) {
  * 빠진 것은 저장할 때 다른 칸에서 다시 만드는 칸뿐이다(tests/fresh.test.ts DERIVED). 예전엔 팀·대분류 이름이 빠져 있었다
  */
 export const CARD_VER = ["cate1_num", "cate2_num", "cate1_name", "cate2_name", "card_gbn", "gubun", "neo_subteam", "event_num", "used_name", "used_date", "used_reason", "used_remark", "used_money"];
+
+/**
+ * 삭제 단추가 보내는 지문: 사용 내역과, 함께 지워지는 견적 항목. 카드 목록·실행가 화면의 단추와 지울 때의 확인(deleteCardUse)이 같이 쓴다.
+ * 예전엔 지문이 없어, 화면을 연 뒤 다른 사람이 금액이나 프로젝트를 고친 내역도 그대로 지워졌다.
+ * shown: 화면에 보인 항목(실행가 화면). 지금 저장된 항목과 다르면 그사이 바뀐 것이므로 빈 지문을 내주어 새로 본 뒤 지우게 한다.
+ */
+export async function cardDeleteSeen(cards: CardUse[], db: Db = pool(), shown: LineRow[] = []): Promise<Map<number, string>> {
+  if (!cards.length) return new Map();
+  const lines = await rows<LineRow>("SELECT * FROM QUOTATION_LINE WHERE card_num IN (?) ORDER BY num", [cards.map((c) => c.num)], db);
+  const ver = (l: LineRow) => verOf(l, LINE_DELETE_VER);
+  const now = new Map(lines.map((l) => [Number(l.num), ver(l)]));
+  const moved = new Set(shown.filter((l) => now.get(Number(l.num)) !== ver(l)).map((l) => Number(l.card_num)));
+  return new Map(cards.map((c) => [Number(c.num), moved.has(Number(c.num)) ? "" : verJoin([verOf(c, CARD_VER), ...lines.filter((l) => Number(l.card_num) === Number(c.num)).map(ver)])]));
+}
 
 /** 목록 머리글 정렬: 칸 이름 → 정렬 식 (구분·카드는 화면에 보이는 이름으로) */
 export const CARD_SORT: Record<string, string> = {
@@ -292,6 +307,7 @@ async function mustBeFree(lines: LineRow[], conn: Db) {
 }
 async function dropLines(lines: LineRow[], conn: Db) {
   await mustBeFree(lines, conn);
+  for (const l of lines) await dropOrder(l.num, conn);
   if (lines.length) await exec(`DELETE FROM QUOTATION_LINE WHERE num IN (${lines.map(() => "?").join(", ")})`, lines.map((l) => l.num), conn);
 }
 
@@ -348,7 +364,7 @@ const insertCardLine = (cardUseNum: number, writerId: string | null, v: CardUseI
 const cardLineBenefit = (money: number) => lineAmounts({ price: 0, qty: 0, days: 0, execute: money }).benefit;
 
 /**
- * seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.checkSeen)
+ * seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.lockFresh)
  * alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). before 는 잠근 뒤 읽은 저장 전 모습
  */
 export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member, alsoDo?: AlsoDo, /** 트랜잭션 맨 앞에서 할 일(고른 팀이 아직 있는지: teamGate.teamGate) */ first?: (c: PoolConnection) => Promise<unknown>): Promise<CardUse> {
@@ -387,7 +403,10 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
     const was = await holdCardLines(num, at, conn);
     const line = general ? undefined : was.find((l) => Number(l.pro_num) === v.event_num) ?? was[0];
     if (line) {
-      if (Number(line.pro_num) !== v.event_num) await mustBeFree([line], conn);
+      if (Number(line.pro_num) !== v.event_num) {
+        await mustBeFree([line], conn);
+        await dropOrder(line.num, conn); // 번호가 그대로라, 남기면 원래 프로젝트로 돌아올 때 옛 자리가 되살아난다
+      }
       await exec(
         `UPDATE QUOTATION_LINE SET pro_num=?, cate1_num=?, cate2_num=?, cate1_name=?, cate2_name=?, quo_price=0, quo_soo=0, quo_day=0,
            quo_expect=0, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark='카드사용', pay_status=? WHERE num = ?`,
@@ -407,19 +426,27 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
 /**
  * 돌려주는 값: 이번에 지웠으면 true, 그사이 다른 사람이 먼저 지웠으면 false.
  * 두 사람이 같은 내역을 함께 지우면 늦은 쪽은 지운 것이 없으므로 「삭제했습니다」·변경 기록을 남기지 않게 알린다.
- * seen: 지우기 단추가 있던 화면이 보여 준 지문(verOf(c, CARD_VER)). 그사이 다른 프로젝트로 옮겨졌거나 돌려보내졌거나 고쳐졌으면 멈춘다
+ * seen: 지우기 단추가 있던 화면이 보여 준 지문(cardDeleteSeen: 내역과 딸린 견적 항목). 그사이 다른 프로젝트로 옮겨졌거나 돌려보내졌거나 고쳐졌으면 멈춘다
  * (예전엔 번호만 보내, 옛 화면에서 지우면 다른 프로젝트로 옮겨 간 내역이 지워졌다)
  */
 export async function deleteCardUse(num: number, seen: string, me?: Member, alsoDo?: AlsoDo<CardResult & { returned?: CardReturn }>): Promise<boolean> {
   return tx(async (conn) => {
     const peek = await peekCardEvent(num, conn);
     if (peek === undefined) return false; // 이미 지워짐
-    const lockCard = () => one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
+    let lines: LineRow[] = [];
+    const lockCard = async () => {
+      // 잠그는 차례대로 딸린 견적 항목부터 잠근다
+      lines = await holdCardLines(num, [peek], conn);
+      return one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
+    };
     const before = (await lockCardProjects([peek], conn, { owner: { me, lockCard } })).card;
     if (!before) return false; // 잠금을 기다리는 사이 지워짐
-    checkSeen(seen, before, CARD_VER, STALE_DELETE);
-    const was = await holdCardLines(num, [before.event_num], conn);
+    // 지울 수 있는 내역인지 본 뒤에 지문을 본다(fresh.lockFresh 의 open 과 같은 차례)
+    if (!sameVer(seen, (await cardDeleteSeen([before], conn)).get(Number(num)) ?? "")) throw new FormError(STALE_DELETE);
+    const was = lines.filter((l) => Number(l.pro_num) === Number(before.event_num));
     await dropLines(was, conn);
+    // 잠그고 확인한 항목만 지운다. 그 뒤 끼어든 항목이 있으면 함께 되돌린다(projects.deleteProject 와 같다)
+    if ((await holdCardLines(num, [before.event_num], conn)).length) throw new FormError(STALE_DELETE);
     const returned = await getCardReturn(num, conn);
     await exec("DELETE FROM app_card_return WHERE card_use_num = ?", [num], conn);
     await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn);
@@ -481,7 +508,7 @@ export async function lastCardOf(id: string): Promise<string | null> {
   return (await one<{ g: string | null }>(`SELECT card_gbn g FROM CARD_USED WHERE ${mine.sql} ORDER BY app_date DESC, num DESC LIMIT 1`, mine.params))?.g ?? null;
 }
 
-/** 이 프로젝트에 붙어 있는 법인카드 사용 내역 (견적 줄의 card_num 과 맞춰 보고, 삭제 단추의 지문 CARD_VER 을 만든다) */
+/** 이 프로젝트에 붙어 있는 법인카드 사용 내역 (견적 줄의 card_num 과 맞춰 보고, 삭제 단추의 지문을 cardDeleteSeen 으로 만든다) */
 export async function cardUsesForProject(proNum: number): Promise<Map<number, CardUse>> {
   return new Map((await rows<CardUse>("SELECT * FROM CARD_USED WHERE event_num = ?", [proNum])).map((r) => [Number(r.num), r]));
 }

@@ -50,7 +50,7 @@ describe("줄 단추가 돌아올 주소", () => {
     const files = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : e.name === "actions.ts" || e.name.endsWith("Actions.ts") ? [path.join(d, e.name)] : []));
     const found = files(APP).flatMap((f) => fs.readFileSync(f, "utf8").split(/\nexport /).filter((b) => /^async function remove\w+/.test(b)).map((b) => ({ name: b.match(/function (\w+)/)![1], seen: /"_ver"|"_seen"|"was"/.test(b) })));
     expect(found.length).toBeGreaterThanOrEqual(12);
-    // 두 가지는 다른 작업(PR 93, 프로젝트·견적 갈래)이 지문을 더하고 있다. 합쳐지면 이 예외를 지운다
-    expect(found.filter((x) => !x.seen).map((x) => x.name)).toEqual(["removePayment", "removeProject"]);
+    // 페이먼트 삭제는 다른 작업(PR 93)이 지문을 더하고 있다. 합쳐지면 이 예외를 지운다
+    expect(found.filter((x) => !x.seen).map((x) => x.name)).toEqual(["removePayment"]);
   });
 });

@@ -5,8 +5,9 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { clientByCode, clientByName, clientProjectCount, deleteClient, getClient, insertClient, similarClients, updateClient } from "@/lib/repo/masters";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
-import { firstTime, run } from "@/lib/action";
+import { firstTime, reply, run, type Reply } from "@/lib/action";
 import type { Db } from "@/lib/db";
+import type { Member } from "@/lib/roles";
 import { josa } from "@/lib/josa";
 import { similarLeft, similarNote, similarOk } from "@/lib/partnerRules";
 
@@ -17,6 +18,64 @@ const notes = (r: { moved: number; named: number; locked: number }) => [
   r.moved ? `프로젝트 ${r.moved}건의 클라이언트 코드도 함께 바꿈` : "",
 ].filter(Boolean);
 
+function needClient(name: string, code: string) {
+  if (!code || !name) throw new FormError("클라이언트명과 코드를 입력해 주세요.");
+}
+/**
+ * 겹치는 코드·이름과 비슷한 이름. 등록 화면과 프로젝트 화면의 「새로 등록」이 같이 쓴다.
+ * 클라이언트 저장 차례를 잡은 뒤에 본다: 두 사람이 동시에 등록해도 뒤 사람이 앞 사람 것을 본다.
+ * cur: 고치는 클라이언트. ok: 「위와 다른 클라이언트입니다」 표시. similar: 비슷한 이름이 있을 때의 안내
+ */
+const takenCheck = (name: string, code: string, ok: string, cur?: { num: number; partner_name: string | null }, similar = (names: string[]) => similarNote(names, "클라이언트")) => async (c: Db) => {
+  const id = cur?.num ?? 0;
+  const dup = await clientByCode(code, id, c);
+  if (dup) throw new FormError(`코드 「${code}」${josa(code, "은는")} 이미 「${dup.partner_name ?? ""}」${josa(String(dup.partner_name ?? ""), "이가")} 쓰고 있습니다. 다른 코드를 적어 주세요.`);
+  // 이름은 새로 적었거나 바꿨을 때만 본다 (예전부터 이름이 겹치던 클라이언트도 코드는 고칠 수 있게)
+  if (name === (cur?.partner_name ?? "").trim()) return;
+  const sameName = await clientByName(name, id, c);
+  if (sameName) throw new FormError(`「${name}」${josa(name, "은는")} 이미 등록된 클라이언트입니다 (코드 ${sameName.partner_id ?? "없음"}). 목록에서 찾아 써 주세요.`);
+  const left = similarLeft(await similarClients(name, id, c), ok);
+  if (left.length) throw new FormError(similar(left.map((x) => x.name)));
+};
+const addClient = (me: Member, name: string, code: string, check: (c: Db) => Promise<unknown>) =>
+  insertClient(name, code, (c, id) => audit(me, { kind: "client", action: "추가", num: id, title: name, after: { partner_name: name, partner_id: code } }, c), check);
+
+export type ClientReply = Reply & {
+  /** 고를 클라이언트: 방금 등록한 것, 또는 이름·코드가 모두 같아 이미 있던 것 */ pick?: ClientItem;
+  /** 이름·코드가 겹치거나 이름이 비슷해 거절됐을 때 그 클라이언트들. 연 뒤에 등록된 것이면 화면 목록에 없으므로 더해 준다(고르지는 않는다) */ taken?: ClientItem[];
+};
+export type ClientItem = { code: string; name: string };
+
+/** 「새로 등록」 창에는 비슷한 이름을 확인하는 표시 칸이 없으므로, 다른 곳이면 표시 칸이 있는 클라이언트 화면으로 안내한다 */
+const similarInAsk = (names: string[]) =>
+  `비슷한 이름의 클라이언트가 이미 있습니다: ${[...new Set(names)].slice(0, 5).map((n) => `「${n}」`).join(", ")}. 같은 클라이언트면 목록에서 골라 주시고, 다른 클라이언트면 「클라이언트」 화면에서 등록해 주세요.`;
+
+/** 프로젝트 등록 화면의 「새로 등록」 창: 화면을 옮기지 않고 등록만 한다(ProjectPairs) */
+export async function registerClient(fd: FormData): Promise<ClientReply> {
+  let name = "", code = "";
+  const r = await reply([...fd.values()], async () => {
+    const me = await requireUser();
+    name = text(fd, "partner_name", 45, "클라이언트명");
+    code = text(fd, "partner_id", 45, "코드");
+    if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
+    needClient(name, code);
+    await addClient(me, name, code, takenCheck(name, code, similarOk(fd), undefined, similarInAsk));
+    return { ok: true, msg: "등록했습니다." };
+  });
+  if (!name || !code) return r;
+  if (r.ok) return { ...r, pick: { code, name } };
+  // 다른 사람이 막 등록했거나, 앞서 등록되고 답만 끊긴 것일 수 있다
+  const taken = await clientsLike(name, code).catch(() => []);
+  const pick = taken.find((c) => c.name === name && c.code === code);
+  return pick ? { ok: true, msg: "이미 등록된 클라이언트입니다.", settled: true, pick } : { ...r, taken };
+}
+/** 코드가 같거나 이름이 같거나 비슷한 클라이언트(takenCheck 와 같은 기준). 프로젝트의 클라이언트는 코드로 고르므로 코드가 있는 것만 */
+async function clientsLike(name: string, code: string): Promise<ClientItem[]> {
+  const [byCode, byName] = await Promise.all([clientByCode(code), similarClients(name)]);
+  const items = [...(byCode ? [{ num: byCode.num, name: byCode.partner_name, code: byCode.partner_id }] : []), ...byName.filter((c) => c.num !== byCode?.num)];
+  return items.flatMap((c) => (c.code ? [{ code: c.code, name: c.name ?? "" }] : []));
+}
+
 export async function saveClient(fd: FormData) {
   return run(fd, async () => {
     const back = backTo(fd, "/clients");
@@ -24,21 +83,10 @@ export async function saveClient(fd: FormData) {
     const id = num(fd, "num");
     const name = text(fd, "partner_name", 45, "클라이언트명");
     const code = text(fd, "partner_id", 45, "코드");
-    if (!code || !name) throw new FormError("클라이언트명과 코드를 입력해 주세요.");
+    needClient(name, code);
     const cur = id ? await getClient(id) : undefined;
     if (id && !cur) redirect(withMsg(back, "이미 삭제된 클라이언트입니다.", "error"));
-    /** 겹치는 코드·이름은 클라이언트 저장 차례를 잡은 뒤에 본다: 두 사람이 동시에 등록해도 뒤 사람이 앞 사람 것을 본다 */
-    const check = async (c: Db) => {
-      const dup = await clientByCode(code, id, c);
-      if (dup) throw new FormError(`코드 「${code}」${josa(String(code), "은는")} 이미 「${dup.partner_name ?? ""}」${josa(String(dup.partner_name ?? ""), "이가")} 쓰고 있습니다. 다른 코드를 적어 주세요.`);
-      // 이름은 새로 적었거나 바꿨을 때만 본다 (예전부터 이름이 겹치던 클라이언트도 코드는 고칠 수 있게)
-      if (name !== (cur?.partner_name ?? "").trim()) {
-        const sameName = await clientByName(name, id, c);
-        if (sameName) throw new FormError(`「${name}」${josa(name, "은는")} 이미 등록된 클라이언트입니다 (코드 ${sameName.partner_id ?? "없음"}). 목록에서 찾아 써 주세요.`);
-        const left = similarLeft(await similarClients(name, id, c), similarOk(fd));
-        if (left.length) throw new FormError(similarNote(left.map((x) => x.name), "클라이언트"));
-      }
-    };
+    const check = takenCheck(name, code, similarOk(fd), cur);
     if (cur) {
       // 변경 기록은 저장과 같은 트랜잭션에서(동시-16)
       const { moved, named, locked } = await updateClient(id, str(fd, "_ver", 40), { name, code }, async (c, r) =>
@@ -47,7 +95,7 @@ export async function saveClient(fd: FormData) {
       redirect(withMsg(back, "저장했습니다." + (did ? ` 이 클라이언트의 프로젝트도 ${did} 바꿨습니다.` : "") + (locked ? ` 관리팀·대표 승인이 끝난 프로젝트 ${locked}건은 예전 이름 그대로 두었습니다.` : "")));
     }
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
-    await insertClient(name, code, (c, id) => audit(me, { kind: "client", action: "추가", num: id, title: name, after: { partner_name: name, partner_id: code } }, c), check);
+    await addClient(me, name, code, check);
     redirect(withMsg(back, "등록했습니다."));
   }, "/clients");
 }

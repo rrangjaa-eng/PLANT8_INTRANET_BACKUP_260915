@@ -17,9 +17,10 @@ vi.mock("server-only", () => ({}));
 import { connectionOptions, exec, one, pool, POOL_SIZE, PoolBusy, rows, takeConn, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { rebuildPaymentLines, setPaymentLines } from "@/lib/repo/paymentLines";
-import { deleteCardUse } from "@/lib/repo/cards";
+import { CARD_VER, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 import { dbMessage } from "@/lib/action";
 import { FormError } from "@/lib/form";
+import { verOf } from "@/lib/ver";
 
 const T = "__t_concurrency";
 const PRO = 990928;
@@ -212,6 +213,42 @@ describe("두 사람이 같은 것을 함께 지울 때", () => {
     if (!up) return ctx.skip();
     const gone = Number((await one<{ n: number }>("SELECT COALESCE(MAX(num), 0) + 1000 n FROM CARD_USED"))?.n);
     expect(await deleteCardUse(gone, "")).toBe(false);
+  });
+});
+
+describe("법인카드 항목의 순서", () => {
+  it("사용 내역을 다른 프로젝트로 옮기거나 지우면 정해 둔 순서도 지운다. 내용만 고치면 남는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const T = "__카드순서";
+    const pros: number[] = [];
+    try {
+      for (const n of [1, 2]) pros.push((await exec("INSERT INTO fone_project (project_name, subteam) VALUES (?, '기획1팀')", [`${T}${n}`])).insertId);
+      const [a, b] = pros;
+      await exec("INSERT INTO fone_card (card_name, card_num) VALUES (?, ?)", [T, T]);
+      const cat = await one<{ cate1: number; cate2: number }>("SELECT a.cate_num cate1, b.NUM cate2 FROM REPORT_CATEGORY2 b JOIN REPORT_CATEGORY1 a ON a.cate_num = b.CATE_NUM LIMIT 1");
+      if (!cat) return ctx.skip();
+      const v = (event_num: number) => ({ ...cat, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: T, event_num, event_tit: "t", event_date: "t", used_date: "2026.11.20", writer: "x", used_name: "x" });
+      const item = { reason: "식대", money: 1000, remark: "" };
+      const [card] = await insertCardUses(v(a), [item], "x");
+      const line = (await one<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE card_num = ?", [card]))!.num;
+      const order = async (pro: number) => { await exec("REPLACE INTO app_line_order (num, pro_num, pos) VALUES (?, ?, 1)", [line, pro]); };
+      const left = async () => (await rows("SELECT num FROM app_line_order WHERE num = ?", [line])).length;
+      const save = async (pro: number) => updateCardUse(card, verOf((await getCardUse(card))!, CARD_VER), v(pro), item);
+      await order(a);
+      await save(a);
+      expect(await left()).toBe(1);
+      await save(b);
+      expect(await left()).toBe(0);
+      await order(b);
+      expect(await deleteCardUse(card)).toBe(true);
+      expect(await left()).toBe(0);
+    } finally {
+      for (const p of pros) {
+        for (const t of ["QUOTATION_LINE", "app_line_order", "fone_project"]) await exec(`DELETE FROM ${t} WHERE pro_num = ?`, [p]);
+        await exec("DELETE FROM CARD_USED WHERE event_num = ?", [p]);
+      }
+      await exec("DELETE FROM fone_card WHERE card_num = ?", [T]);
+    }
   });
 });
 

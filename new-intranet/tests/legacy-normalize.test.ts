@@ -8,6 +8,7 @@ import { one, pool } from "@/lib/db";
 import { yes } from "@/lib/flags";
 import { readInvoices } from "@/lib/invoices";
 import { normalizeLegacyValues } from "@/lib/legacyNormalize";
+import { poOf } from "@/lib/po";
 import { kindOf } from "@/lib/repo/cards";
 import { canSeeProject, isCommon, roleOf, teamOfSubteam, type Member } from "@/lib/roles";
 import { lineStatusOf, parseQuoNums } from "@/lib/rules";
@@ -129,6 +130,25 @@ describe("전환 때 옛 값 정리 (로컬 DB)", () => {
 
       // 두 번째엔 바뀌는 것이 없다 (실제 옛 자료 전체에서도)
       expect(Object.values(await normalizeLegacyValues(c, TEAMS)).every((n) => n === 0)).toBe(true);
+    } finally {
+      await c.rollback();
+      c.release();
+    }
+  }, 60_000);
+  it("PO 번호가 있는데 「없음」인 옛 값은 화면(poOf)과 같게 「있음」이 되고 번호의 앞뒤 빈칸이 지워진다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const c = await pool().getConnection();
+    try {
+      await c.beginTransaction();
+      const q = async <T,>(sql: string, p: unknown[] = []) => ((await c.query(sql, p))[0] as T[]);
+      const ids = (await q<{ pro_num: number }>("SELECT pro_num FROM fone_project ORDER BY pro_num LIMIT 5")).map((p) => p.pro_num);
+      if (ids.length < 5) return ctx.skip();
+      const raw: [string | null, string | null][] = [["N", "KA-1"], [null, " KA-2\u3000"], ["y", ""], ["N", " \t"], [null, null]];
+      for (const [i, [g, n]] of raw.entries()) await c.query("UPDATE fone_project SET po_gbn=?, po_number=? WHERE pro_num=?", [g, n, ids[i]]);
+      await normalizeLegacyValues(c);
+      const got = await q<{ po_gbn: string; po_number: string | null }>("SELECT po_gbn, po_number FROM fone_project WHERE pro_num IN (?) ORDER BY pro_num", [ids]);
+      expect(got.map((r) => ({ ...r, po_number: r.po_number ?? "" }))).toEqual(raw.map(([g, n]) => poOf(g ?? "", n ?? "")));
+      expect((await normalizeLegacyValues(c)).yn).toBe(0);
     } finally {
       await c.rollback();
       c.release();

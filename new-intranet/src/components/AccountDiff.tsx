@@ -1,3 +1,4 @@
+import { Why } from "@/components/Why";
 import type { AccountMatch } from "@/lib/bankAccount";
 
 /** 입금 계좌가 업체 등록 계좌와 다를 때의 이름 (판단은 bankAccount.matchAccount). 요청서·페이먼트 목록·결재 대기가 같은 이름을 쓴다 */
@@ -10,5 +11,5 @@ export const ACCOUNT_DIFF: Record<Exclude<AccountMatch, "same">, { label: string
 export function AccountDiff({ kind }: { kind: AccountMatch | null | undefined }) {
   if (!kind || kind === "same") return null;
   const d = ACCOUNT_DIFF[kind];
-  return <span className="sub gap" title={d.title}>{d.label}</span>;
+  return <Why className="sub gap" text={d.title}>{d.label}</Why>;
 }

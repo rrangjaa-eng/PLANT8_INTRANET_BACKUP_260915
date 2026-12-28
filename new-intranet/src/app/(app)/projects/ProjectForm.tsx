@@ -1,18 +1,17 @@
-import { DateInput } from "@/components/DateInput";
-import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, sameName, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
-import { yes } from "@/lib/flags";
+import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, sameName, seesInvoices, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
+import { poOf } from "@/lib/po";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject } from "@/lib/rules";
 import { PROJECT_VER, type Project } from "@/lib/repo/projects";
 import { activeSubteams } from "@/lib/repo/members";
 import { listCode } from "@/lib/projectCode";
-import { DATE_RANGE, splitProjectDate, toIso } from "@/lib/dates";
+import { splitProjectDate, toIso } from "@/lib/dates";
 import { verOf } from "@/lib/action";
 import { clientChoices } from "@/lib/repo/masters";
 import { MoneyInput } from "@/components/AmountInput";
 import { InvoiceRows } from "@/components/InvoiceRows";
-import { ClientFields, PoFields } from "@/components/ProjectPairs";
+import { ClientFields, EventDates, PoFields } from "@/components/ProjectPairs";
 import { Once } from "@/components/Once";
 import { saveProject } from "./actions";
 import { carryDecide } from "./carryActions";
@@ -22,6 +21,7 @@ import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/money";
 import { ConfirmButton } from "@/components/Confirm";
 import { invoiceTotalOf, readInvoices } from "@/lib/invoices";
+import { invoiceView } from "@/lib/invoiceView";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
 
@@ -70,8 +70,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
       {!p && <Once />}
       {!can && <p className="wide flash error">관리팀·대표 승인이 끝난 프로젝트입니다. 내용은 관리팀·대표만 고칠 수 있습니다.</p>}
       <fieldset disabled={!can} className="wide fields">
-        <ClientFields client={client?.partner_id ?? ""} name={p?.client_name ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined}
-          clients={clients.map((c) => ({ code: c.partner_id ?? "", label: c.partner_name ?? "" }))} />
+        <ClientFields client={client?.partner_id ?? ""} name={p?.client_name ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined} locked={!can}
+          clients={clients.map((c) => ({ code: c.partner_id ?? "", name: c.partner_name ?? "" }))} />
         {mgmt ? (
           <label>담당 팀 *
             <select name="subteam" defaultValue={choiceOf(teams, p ? p.subteam : me.neo_subteam)} required>
@@ -95,15 +95,11 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         {p && <label>프로젝트 번호<input value={code || "없음"} readOnly disabled /></label>}
         <label className={p ? "span3" : "wide"}>행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
         <small className="wide muted hint">{p ? "프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다." : "프로젝트 번호는 저장할 때 자동으로 매깁니다. 앞 두 자리는 행사 시작일의 해입니다(내년 행사는 내년 번호)."}</small>
-        <label>행사 시작일 {oddDate ? "" : "*"}
-          <DateInput name="start_date" defaultValue={start} required={!oddDate} {...DATE_RANGE} />
-          {oddDate && <small className="muted">저장된 행사일: {p?.project_date ? `「${p.project_date}」` : "없음"}. 날짜를 고르면 바뀌고, 비워 두면 그대로 둡니다.</small>}
-        </label>
-        <label>행사 종료일<DateInput name="end_date" defaultValue={end} {...DATE_RANGE} /></label>
+        <EventDates start={start} end={end} odd={oddDate ? p?.project_date ?? "" : undefined} />
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
-        <PoFields gbn={yes(p?.po_gbn) ? "Y" : "N"} no={p?.po_number ?? ""} />
+        <PoFields saved={poOf(p?.po_gbn ?? "", p?.po_number ?? "")} />
         <label className="wide">설명<textarea name="description" defaultValue={p?.description ?? ""} rows={4} maxLength={5000} /></label>
         {mgmt && (
           <fieldset className="wide">
@@ -126,6 +122,23 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
                 ) : null}
               </div>
             )}
+          </fieldset>
+        )}
+        {!mgmt && p && inv && seesInvoices(me, p) && (
+          <fieldset className="wide">
+            <legend>계산서 발행 (보기만 · 입력은 관리팀·대표)</legend>
+            {inv.broken ? <p className="muted">저장된 계산서 값을 읽을 수 없습니다. 관리팀에 문의해 주세요.</p>
+              : !inv.items.length ? <p className="muted">발행한 계산서가 없습니다.</p>
+              : (
+                <>
+                {inv.fromTotal && <p className="muted">예전 인트라넷에 합계만 저장된 계산서입니다. 금액은 전체 합계이고, 항목별 금액은 알 수 없습니다.</p>}
+                <table className="inv-view">
+                  <thead><tr><th>발행일</th><th className="n">금액</th></tr></thead>
+                  <tbody>{inv.items.map(invoiceView).map((r, i) => <tr key={i}><td>{r.date}</td><td className="n">{r.amount}{r.memo && <small className="muted">{r.memo}</small>}</td></tr>)}</tbody>
+                  <tfoot><tr><td>합계</td><td className="n">{won(invoiceTotal)}</td></tr></tfoot>
+                </table>
+                </>
+              )}
           </fieldset>
         )}
       </fieldset>

@@ -35,12 +35,13 @@ vi.mock("@/lib/settings", async (orig) => {
   return { ...real, getSettings: async () => ({ ...DEFAULTS, ...who.over }) };
 });
 
-import { exec, one, pool } from "@/lib/db";
+import { exec, one, pool, rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
 import { dropClient, makeClient } from "./clientFixture";
 import type { Member } from "@/lib/roles";
-import { deleteProject, insertProject } from "@/lib/repo/projects";
-import { insertLine } from "@/lib/repo/lines";
+import { deleteProject, getProject, insertProject, projectDeleteSeen } from "@/lib/repo/projects";
+import { getLine, insertLine, LINE_DELETE_VER } from "@/lib/repo/lines";
+import { verOf } from "@/lib/ver";
 import { editLineCells } from "./lineEdit";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { savePartnerAccount } from "@/lib/repo/accounts";
@@ -319,6 +320,254 @@ describe("조정 줄 서버 검사", () => {
     } finally {
       await exec("UPDATE fone_project SET confirm_admin = 'N' WHERE pro_num = ?", [proNum]);
     }
+  });
+});
+
+describe("프로젝트 화면에서 클라이언트 등록", () => {
+  const send = async (name: string, code: string, once: string) => {
+    const { registerClient } = await import("@/app/(app)/clients/actions");
+    const fd = new FormData();
+    for (const [k, v] of Object.entries({ partner_name: name, partner_id: code, _once: once })) fd.set(k, v);
+    return registerClient(fd);
+  };
+  it("겹치는 코드·이름은 거절하고 그 표로 고쳐 다시 보내면 등록된다. 같은 표가 또 오면 한 번만 등록된다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const once = crypto.randomUUID();
+    try {
+      expect(await send("새고객", "__a", once)).toMatchObject({ ok: false });
+      expect(await send("검사고객", "__a2", once)).toMatchObject({ ok: false });
+      expect(await send("새고객", "__a2", once)).toMatchObject({ ok: true, msg: "등록했습니다." });
+      expect(await send("새고객", "__a2", once)).toMatchObject({ ok: true, msg: expect.stringMatching(/이미 저장되었습니다.*등록했습니다/) });
+      expect(await one("SELECT COUNT(*) n FROM fone_client WHERE partner_id = '__a2'")).toEqual({ n: 1 });
+    } finally {
+      await dropClient("__a2");
+    }
+  });
+  it("이름과 코드가 같은 클라이언트가 이미 있으면 그것을 골라 주고 등록을 마친 것으로 답한다. 거절은 마친 것이 아니다", async (ctx) => {
+    if (!up) return ctx.skip();
+    try {
+      expect(await send("있던고객", "__f1", crypto.randomUUID())).toMatchObject({ ok: true, settled: true });
+      expect(await send("있던고객", "__f1", crypto.randomUUID())).toMatchObject({ ok: true, settled: true, pick: { code: "__f1" } });
+      expect((await send("다른고객", "__f1", crypto.randomUUID())).settled).toBeUndefined();
+    } finally {
+      await dropClient("__f1");
+    }
+  });
+  it("두 사람이 같은 이름을 동시에 등록하면 한 건만 들어간다", async (ctx) => {
+    if (!up) return ctx.skip();
+    try {
+      const got = await Promise.all(["__b1", "__b2", "__b3"].map((code) => send("동시고객", code, crypto.randomUUID())));
+      expect(got.filter((r) => r.ok)).toHaveLength(1);
+      expect(got.filter((r) => !r.ok).every((r) => r.msg.includes("이미 등록된 클라이언트"))).toBe(true);
+    } finally {
+      for (const c of ["__b1", "__b2", "__b3"]) await dropClient(c);
+    }
+  });
+  it("전각 빈칸이 든 이름도 같은 이름으로 알아본다", async (ctx) => {
+    if (!up) return ctx.skip();
+    try {
+      expect(await send("전각\u3000고객", "__d1", crypto.randomUUID())).toMatchObject({ ok: true });
+      for (const n of ["전각\u3000고객", "전각 고객", "전각고객"]) expect(await send(n, "__d2", crypto.randomUUID())).toMatchObject({ ok: false });
+    } finally {
+      for (const c of ["__d1", "__d2"]) await dropClient(c);
+    }
+  });
+  it("얇은 빈칸처럼 드문 공백이 든 이름도 같은 이름으로 알아본다", async (ctx) => {
+    if (!up) return ctx.skip();
+    try {
+      expect(await send("얇은고객", "__e1", crypto.randomUUID())).toMatchObject({ ok: true });
+      for (const sp of ["\u2009", "\u202f", "\v"]) expect(await send(`얇은${sp}고객`, "__e2", crypto.randomUUID())).toMatchObject({ ok: false });
+    } finally {
+      for (const c of ["__e1", "__e2"]) await dropClient(c);
+    }
+  });
+  it("모양이 틀린 표는 저장하지 않고 알린다(없는 것으로 치면 두 번 저장이 뚫린다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const r = await send("표고객", "__c1", `${Date.now()}-0.123456789`);
+    expect(r).toMatchObject({ ok: false });
+    expect(await one("SELECT COUNT(*) n FROM fone_client WHERE partner_id = '__c1'")).toEqual({ n: 0 });
+  });
+});
+
+describe("같은 전송이 다시 왔을 때", () => {
+  const COPY = { start_date: "2032.03.02", end_date: "" };
+  it("프로젝트 복사: 첫 복사 뒤 원본이 다른 팀 것이 돼도 만들어 둔 복사본의 주소를 돌려준다. 새 복사는 막는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { copyProjectAction } = await import("@/app/(app)/projects/actions");
+    const send = (once: string) => {
+      const fd = new FormData();
+      for (const [k, v] of Object.entries({ pro_num: String(proNum), _once: once, ...COPY })) fd.set(k, v);
+      return copyProjectAction(fd);
+    };
+    const seq = await one<{ last_no: number }>("SELECT last_no FROM app_project_code_seq WHERE prefix = '32'");
+    const once = crypto.randomUUID();
+    // 제외한 번호의 목록이 1,000자를 훌쩍 넘게
+    await exec(`INSERT INTO QUOTATION_LINE (pro_num, cate2_name, quo_execute, pay_status) VALUES ${Array(400).fill("(?, '사유없음', -10, '페이먼트등록')").join(",")}`, Array(400).fill(proNum));
+    const bad = (await rows<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND cate2_name = '사유없음' ORDER BY num", [proNum])).map((r) => r.num);
+    const first = await send(once);
+    await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?)", [bad]);
+    const id = Number(first.href?.match(/projects\/(\d+)\/edit/)?.[1]);
+    try {
+      expect(first).toMatchObject({ ok: true, msg: expect.stringContaining("조정 항목 400건은 제외했습니다") });
+      const log = await one<{ detail: string }>("SELECT detail FROM app_audit_log WHERE kind = 'project' AND action = '복사' AND target_num = ?", [id]);
+      const { note } = JSON.parse(log!.detail) as { note: string };
+      expect(note).toContain((await getProject(proNum))!.project_name!);
+      expect(note.length).toBeGreaterThan(1000);
+      expect(note).toContain(`400건 제외 (항목 번호 ${bad.join(", ")})`);
+      await exec("UPDATE fone_project SET subteam = '__a남의팀' WHERE pro_num = ?", [proNum]);
+      const again = await send(once);
+      expect(again).toMatchObject({ ok: true });
+      expect(again.href).toContain(`/projects/${id}/edit`);
+      // 응답을 못 받고 다시 누른 사람도 빠진 항목을 안다(그사이 원본에서 그 항목이 없어졌어도)
+      expect(decodeURIComponent(again.href!)).toContain("조정 항목 400건은 제외했습니다");
+      expect((await moved(send(crypto.randomUUID()))).error).toMatch(/권한이 없습니다/);
+    } finally {
+      await exec("UPDATE fone_project SET subteam = '__a검사팀' WHERE pro_num = ?", [proNum]);
+      if (id) {
+        await exec("DELETE FROM app_audit_log WHERE pro_num = ?", [id]);
+        await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [id]);
+        await exec("DELETE FROM fone_project WHERE pro_num = ?", [id]);
+      }
+      if (seq) await exec("UPDATE app_project_code_seq SET last_no = ? WHERE prefix = '32'", [seq.last_no]);
+      else await exec("DELETE FROM app_project_code_seq WHERE prefix = '32'");
+    }
+  });
+  it("견적 항목 등록·복사: 첫 저장 뒤 프로젝트가 잠겨도 「이미 등록」으로 답한다. 사유 없는 조정 항목은 복사하지 않고 사유를 적으라고 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { addLineRow, copyLine } = await import("@/app/(app)/projects/lineActions");
+    const row = { ...rowIn({ execute: "100", remark: "__다시옴" }), once: crypto.randomUUID() };
+    expect(await addLineRow(row)).toMatchObject({ ok: true });
+    const l = (await one<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__다시옴'", [proNum]))!.num;
+    const cp = { pro_num: proNum, num: l, once: crypto.randomUUID() };
+    const made = await copyLine(cp);
+    expect(made).toMatchObject({ ok: true, num: expect.any(Number), settled: true });
+    await exec("UPDATE fone_project SET confirm_admin = 'Y' WHERE pro_num = ?", [proNum]);
+    try {
+      expect(await addLineRow(row)).toMatchObject({ ok: true, msg: expect.stringMatching(/이미 등록되었습니다/) });
+      // 다시 온 전송에도 복사한 항목의 번호를 돌려준다(「복사한 항목 보기」)
+      expect(await copyLine(cp)).toMatchObject({ ok: true, num: made.num, settled: true, msg: expect.stringMatching(/이미 저장되었습니다.*복사했습니다/) });
+    } finally {
+      await exec("UPDATE fone_project SET confirm_admin = 'N' WHERE pro_num = ?", [proNum]);
+    }
+    expect(await one("SELECT COUNT(*) n FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__다시옴'", [proNum])).toEqual({ n: 2 });
+    await exec("UPDATE QUOTATION_LINE SET quo_execute = -100, quo_remark = '' WHERE num = ?", [l]);
+    const refused = await copyLine({ ...cp, once: crypto.randomUUID() });
+    expect(refused).toMatchObject({ ok: false, msg: expect.stringMatching(/사유를 적어/) });
+    expect(refused.settled).toBeUndefined();
+    // 복사한 항목이 그 뒤 지워졌으면 없는 줄로 가는 링크를 주지 않는다
+    await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [made.num]);
+    const gone = await copyLine(cp);
+    expect(gone).toMatchObject({ ok: true, msg: expect.stringMatching(/그 뒤 지워졌습니다/) });
+    expect(gone.num).toBeUndefined();
+  });
+});
+
+describe("사전견적 표와 항목 순서의 안내", () => {
+  it("빈 줄을 건너뛰어도 안내의 줄 번호는 화면에서 본 차례다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { addQuoteLines } = await import("@/app/(app)/projects/lineActions");
+    const fd = new FormData();
+    fd.set("pro_num", String(proNum));
+    fd.set("_once", crypto.randomUUID());
+    for (const [c1, price] of [["", ""], ["", ""], ["999999", "1000"]])
+      for (const [k, v] of Object.entries({ cate1: c1, cate2: "0", cate1_text: "", cate2_text: "", price, qty: "1", days: "1", remark: "" })) fd.append(k, v);
+    expect((await moved(addQuoteLines(fd))).error).toMatch(/^3번째 항목: /);
+  });
+  it("같은 이동이 두 번 와도 한 칸만 옮기고, 옆 항목이 그사이 지워졌으면 옮기지 않고 새 화면을 받게 한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { moveLine } = await import("@/app/(app)/projects/lineActions");
+    const { listLines } = await import("@/lib/repo/lines");
+    const add = (remark: string) => insertLine(proNum, { ...cat, price: 1, qty: 1, days: 1, execute: 1, company: CO, remark }, staff.neo_id, pool());
+    const [a, b, c] = [await add("__옮김1"), await add("__옮김2"), await add("__옮김3")];
+    const order = async () => (await listLines(proNum)).map((l) => l.num).filter((n) => [a, b, c].includes(n));
+    const go = { pro_num: proNum, num: c, by: -1, beside: b };
+    const first = await moveLine(go), second = await moveLine(go);
+    for (const r of [first, second]) expect(r).toMatchObject({ ok: true, msg: "" });
+    expect(await order()).toEqual([a, c, b]);
+    // 실제 자리를 답한다: 두 번째는 옮기지 않았으므로 앞뒤가 같다
+    const at = (await listLines(proNum)).findIndex((l) => l.num === c) + 1;
+    expect(first.moved).toEqual({ from: at + 1, to: at });
+    expect(second.moved).toEqual({ from: at, to: at });
+    await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [a]);
+    expect(await moveLine({ ...go, beside: a })).toMatchObject({ ok: false, stale: true });
+    await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?)", [[b, c]]);
+  });
+});
+
+describe("변경 기록은 잠근 뒤의 내용으로", () => {
+  const logOf = async (action: string, num: number) =>
+    one<{ title: string; detail: unknown }>("SELECT title, detail FROM app_audit_log WHERE kind = 'line' AND action = ? AND target_num = ? ORDER BY id DESC LIMIT 1", [action, num]);
+  it("항목 순서를 옮기는 저장이 잠금을 기다리는 사이 다른 사람이 이름을 고치면, 고친 이름이 기록된다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { addLineRow, moveLine } = await import("@/app/(app)/projects/lineActions");
+    for (const remark of ["__순1", "__순2"]) expect(await addLineRow(rowIn({ remark }))).toMatchObject({ ok: true });
+    const l = (await one<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__순2'", [proNum]))!.num;
+    const c = await pool().getConnection();
+    try {
+      await c.beginTransaction();
+      await c.query("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum]);
+      const moving = moveLine({ pro_num: proNum, num: l, by: -1, beside: (await one<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__순1'", [proNum]))!.num });
+      await new Promise((r) => setTimeout(r, 200));
+      await c.query("UPDATE QUOTATION_LINE SET cate2_name = '__고친이름' WHERE num = ?", [l]);
+      await c.commit();
+      expect(await moving).toMatchObject({ ok: true });
+    } finally {
+      await c.rollback();
+      c.release();
+    }
+    expect((await logOf("수정", l))?.title).toContain("__고친이름");
+  });
+  it("승인 끝난 프로젝트의 업체명 고치기는 업체명만 바뀐 것으로 기록된다(비고 등 다른 칸이 섞이지 않는다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { fixCompany } = await import("@/app/(app)/projects/lineActions");
+    const l = (await one<{ num: number; quo_company: string }>("SELECT num, quo_company FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__순1'", [proNum]))!;
+    await exec("UPDATE QUOTATION_LINE SET quo_company = '' WHERE num = ?", [l.num]);
+    await exec("UPDATE fone_project SET confirm_admin = 'Y', confirm_ceo = 'Y' WHERE pro_num = ?", [proNum]);
+    who.me = admin;
+    try {
+      const fd = new FormData();
+      for (const [k, v] of Object.entries({ pro_num: String(proNum), num: String(l.num), was: "", company: CO })) fd.set(k, v);
+      expect((await moved(fixCompany(fd))).msg).toMatch(/업체명을 저장했습니다/);
+      const got = JSON.parse(String((await logOf("수정", l.num))?.detail)) as { changes: Record<string, [string, string]> };
+      // 고친 사람(writeID)은 실제로 저장되는 칸이다. 화면에 보이려고 만든 글자(company_text)까지 바뀐 칸으로 세지 않는다
+      const { writeID: _by, ...changed } = got.changes;
+      expect(changed).toEqual({ quo_company: ["", CO] });
+    } finally {
+      who.me = staff;
+      await exec("UPDATE fone_project SET confirm_admin = 'N', confirm_ceo = 'N' WHERE pro_num = ?", [proNum]);
+      await exec("UPDATE QUOTATION_LINE SET quo_company = ? WHERE num = ?", [l.quo_company, l.num]);
+    }
+  });
+  it("항목·프로젝트 삭제의 기록은 삭제와 같은 트랜잭션에서 적는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { removeLine } = await import("@/app/(app)/projects/lineActions");
+    const l = (await one<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__순1'", [proNum]))!.num;
+    const fd = new FormData();
+    fd.set("pro_num", String(proNum));
+    fd.set("num", String(l));
+    // 지문 없이(또는 화면을 연 뒤 남이 고친 채로) 온 삭제는 지우지 않는다
+    expect((await moved(removeLine(fd))).error).toMatch(/지우지 않았습니다/);
+    fd.set("_ver", verOf(await getLine(l), LINE_DELETE_VER));
+    expect((await moved(removeLine(fd))).msg).toMatch(/삭제했습니다/);
+    expect((await logOf("삭제", l))?.title).toContain("검사소분류");
+    for (const action of ["추가", "삭제"]) {
+      const { values } = JSON.parse(String((await logOf(action, l))?.detail)) as { values: Record<string, string> };
+      expect(values).toMatchObject({ quo_remark: "__순1", quo_company: CO });
+      for (const k of ["company_text", "remark_text"]) expect(values).not.toHaveProperty(k);
+    }
+    const { id } = await insertProject({ client: "__a", client_kor: "", client_name: "", team: "기획실", subteam: "__a검사팀", project_quotation: 0, start_date: "2026.12.20", end_date: "", project_place: "", project_target: "",
+      project_name: "__지울것", po_gbn: "N", po_number: "", description: "", common_project: "team" }, staff.neo_id, []);
+    const { removeProject } = await import("@/app/(app)/projects/actions");
+    const del = new FormData();
+    del.set("pro_num", String(id));
+    await exec("INSERT INTO QUOTATION_LINE (pro_num, cate2_name, quo_execute, pay_status) VALUES (?, '__딸린항목', 10, '페이먼트등록')", [id]);
+    expect((await moved(removeProject(del))).error).toMatch(/지우지 않았습니다/);
+    del.set("_ver", (await projectDeleteSeen([(await getProject(id))!])).get(id)!.ver);
+    expect((await moved(removeProject(del))).msg).toMatch(/삭제했습니다/);
+    expect(await one("SELECT COUNT(*) n FROM app_audit_log WHERE kind = 'project' AND action = '삭제' AND target_num = ? AND title LIKE '%__지울것'", [id])).toEqual({ n: 1 });
+    // 함께 지워진 항목도 하나씩 기록에 남는다
+    expect(await one("SELECT COUNT(*) n FROM app_audit_log WHERE kind = 'line' AND action = '삭제' AND pro_num = ? AND title LIKE '%__딸린항목'", [id])).toEqual({ n: 1 });
+    await exec("DELETE FROM app_audit_log WHERE pro_num = ?", [id]);
   });
 });
 

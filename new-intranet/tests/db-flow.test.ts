@@ -353,6 +353,13 @@ describe("업무 흐름 (로컬 DB)", () => {
       expect(r.after?.invoice_money).toBe(JSON.stringify(["1"]));
     })).reopened).toBe(false);
     expect((await getProject(proNum))?.confirm_kuckjang).toBe("Y");
+    // 옛 「없음·KA-1」이 저장하면서 「있음·KA-1」로 적히는 것은 같은 PO 라 팀장 승인이 그대로다. 번호가 정말 바뀌면 풀린다
+    await exec("UPDATE fone_project SET po_gbn = 'N', po_number = 'KA-1' WHERE pro_num = ?", [proNum]);
+    expect((await updateProject(proNum, await pver(proNum), { ...input, po_gbn: "Y", po_number: "KA-1" }, null, staff)).reopened).toBe(false);
+    expect(await getProject(proNum)).toMatchObject({ po_gbn: "Y", po_number: "KA-1", confirm_kuckjang: "Y" });
+    expect((await updateProject(proNum, await pver(proNum), { ...input, po_gbn: "Y", po_number: "KA-2" }, null, staff)).reopened).toBe(true);
+    expect((await getProject(proNum))?.confirm_kuckjang).toBe("N");
+    await exec("UPDATE fone_project SET po_gbn = 'N', po_number = '', confirm_kuckjang = 'Y' WHERE pro_num = ?", [proNum]);
     expect((await updateProject(proNum, await pver(proNum), { ...input, project_place: "코엑스" }, null, staff, async (_c, r) => {
       // 저절로 풀린 팀장 승인도 변경 기록에 남는다 (3차 검토 10)
       expect([r.before.confirm_kuckjang, r.after?.confirm_kuckjang]).toEqual(["Y", "N"]);
@@ -363,14 +370,16 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect(await setProjectFlag(proNum, "leader", lead, false, await proSeen())).toBe(true);
     // 견적 줄을 고칠 때도 같은 함수로 푼다
     await tx(async (c) => {
-      await lockOpenProject(proNum, c);
+      await lockOpenProject(proNum, staff, c);
       expect(await reopenLeaderReview(proNum, staff, "견적 항목 수정", c)).toBe(true);
     });
     expect(await setProjectFlag(proNum, "leader", lead, false, await proSeen())).toBe(true);
     await setProjectFlag(proNum, "admin", admin, false, await proSeen());
     expect((await getProject(proNum))?.confirm_admin).toBe("Y");
     // 관리팀 승인 뒤에는 줄을 고치지 못하고, 승인도 풀리지 않는다
-    await expect(tx((c) => lockOpenProject(proNum, c))).rejects.toThrow(/관리팀·대표 승인/);
+    await expect(tx((c) => lockOpenProject(proNum, staff, c))).rejects.toThrow(/관리팀·대표 승인/);
+    // 화면을 연 뒤 담당 팀이 바뀌어 볼 수 없게 된 사람의 견적 저장은 잠근 뒤 막는다(항목 추가·수정·순서·복사·삭제가 모두 이 함수를 지난다)
+    await expect(tx((c) => lockOpenProject(proNum, { ...staff, neo_subteam: "__t다른팀", neo_manager: "" }, c, true))).rejects.toThrow(/권한이 없습니다/);
     expect(await tx((c) => reopenLeaderReview(proNum, staff, "x", c))).toBe(false);
     await setProjectFlag(proNum, "ceo", admin, false, await proSeen());
     expect(await resetProjectFlags(proNum, admin)).toBe(true);

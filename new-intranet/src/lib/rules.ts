@@ -276,6 +276,8 @@ export const LINE_STATUS = {
 
 /** 한 번에 새로 등록할 수 있는 줄 수 (견적 줄 표·실행가 표 「줄 추가」 화면과 서버가 함께 쓴다) */
 export const NEW_LINE_MAX = 30;
+/** 업체등록에 적을 수 있는 업체명 길이(DB 칸 폭). 견적 항목의 옛 업체명은 이보다 길 수 있어, 잘라서 등록하면 이름이 달라 이어지지 않는다 */
+export const PARTNER_NAME_MAX = 100;
 
 export const REJECTED_LINE: string[] = [LINE_STATUS.leaderRejected, LINE_STATUS.adminRejected, LINE_STATUS.ceoRejected];
 
@@ -323,6 +325,8 @@ export const adjustStatusOf = (picked: boolean, execute: number) => (picked || e
 /** 조정 줄의 사유(비고) 검사 (사용자 지시: 조정 줄은 사유를 꼭 적는다). "" = 문제없음 */
 export const adjustReasonProblem = (adjust: boolean, remark: string, where = "") =>
   adjust && !remark.trim() ? `${where}조정 항목은 비고에 사유를 적어 주세요 (예: 환불 받음, 실행가를 적게 넣었는데 출금은 맞게 나감).` : "";
+/** 그대로 복사하면 사유 없는 조정 항목이 새로 생기는 항목(그 규칙 전에 적힌 옛 항목). 복사하는 곳(lines.copyLines)이 빼고 센다 */
+export const adjustNoReasonSql = (a = "") => `((${adjustPickedSql(a)} OR COALESCE(${a}quo_execute, 0) < 0) AND ${teamNameSql(`${a}quo_remark`)} = '')`;
 /** isCardLine 의 SQL 짝 */
 export const cardLineSql = (a = "") => `(${a}card_num IS NOT NULL OR ${lineStatusRawSql(a)} = '${LINE_STATUS.card}')`;
 /**
@@ -392,6 +396,13 @@ export function lineEditable(line: LineState, project: Pick<ProjectFlags, "confi
   const st = lineStateOf(line, pay);
   return st === LINE_STATUS.registered || st === LINE_STATUS.adjust || st === LINE_STATUS.draft || REJECTED_LINE.includes(st);
 }
+
+/**
+ * lineEditable 이 막은 까닭. 예전엔 프로젝트 승인으로 막혔는데도 「페이먼트 결재가 진행되어」라고 적어 엉뚱한 곳을 확인하게 했다.
+ * 뒤에 「고칠 수 없습니다」「지울 수 없습니다」를 붙여 쓴다
+ */
+export const stuckWhy = (project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) =>
+  projectLocked(project) ? "프로젝트에 관리팀·대표 승인이 나서" : "페이먼트 결재가 진행되어";
 
 /**
  * 새 줄을 더할 수 있는가. 잠기지 않은 프로젝트는 볼 수 있는 사람 누구나, 관리팀·대표 승인으로 잠긴 프로젝트는 관리팀이 조정 줄만

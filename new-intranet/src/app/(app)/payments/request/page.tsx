@@ -6,7 +6,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { DATE_RANGE, showDate, showDates, showStamp, toIso, kstTodayDot } from "@/lib/dates";
+import { DATE_RANGE, showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
 import { AUTO_PASS_LABEL, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, toInt } from "@/lib/rules";
@@ -25,6 +25,7 @@ import { SyncDropNote } from "@/components/SyncDropNote";
 import { PaymentButtons } from "@/components/PaymentButtons";
 import { PrintButton, PrintUnsaved, UnsavedPage } from "@/components/PrintButton";
 import { PrintSeen } from "@/components/PrintSeen";
+import { personName } from "@/lib/personName";
 import { PaymentPrint } from "@/components/PaymentPrint";
 import { PopClose, PopIdentity } from "@/components/Pop";
 import { ConfirmButton } from "@/components/Confirm";
@@ -91,7 +92,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 등록자: 새로 쓰면 나, 저장된 요청서는 등록자 칸의 사람. 등록자 칸이 빈 옛 요청서를 여는 사람으로 채우지 않는다
   const writerId = (existing?.pay_wirteid ?? "").trim();
   const writer = !existing ? me : writerId ? await getMemberById(writerId) : undefined;
-  const writerName = writer?.neo_name ?? (writerId || "(등록자 기록 없음)");
+  const writerName = personName(writer?.neo_name, writer?.neo_id ?? writerId) || "(등록자 기록 없음)";
   const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num, { leader: yes(existing.REQ_MANAGER), admin: yes(existing.REQ_ADMIN), ceo: yes(existing.REQ_CEO), leaderName: existing.REQ_MANAGER_NAME })]) : [[], { leader: "", admin: "", ceo: "" }];
   const mine = !existing || sameId(existing.pay_wirteid, me.neo_id) || isMgmt(me);
   const editable = paymentEditable(existing ?? null) && mine;
@@ -168,7 +169,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           bank={savedAcc.bank} account={savedAcc.account || (existing.pay_account ?? "")} holder={savedAcc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
           lines={lines.map((l) => ({ num: l.num, name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), expect: won(l.quo_expect ?? 0), execute: won(l.quo_execute ?? 0) }))}
           sumExpect={won(sumExpect)} sumExecute={won(sumExec)} remark={existing.remark ?? ""}
-          signs={signs} notes={notes} site={st.siteName} printed={kstTodayDot()}
+          signs={signs} notes={notes} site={st.siteName} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }}
         />
       )}
       {existing && <PrintUnsaved />}

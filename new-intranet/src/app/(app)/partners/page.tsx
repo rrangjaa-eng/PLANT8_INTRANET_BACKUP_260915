@@ -1,6 +1,7 @@
+import { Why } from "@/components/Why";
 import { orDash } from "@/components/Dash";
 import { requireUser } from "@/lib/session";
-import { countPartners, listPartners, PARTNER_SORT, PARTNER_VER, partnerNames, partnerRenamePreview, partnerWithAcc, type PartnerFilter } from "@/lib/repo/masters";
+import { countPartners, listPartners, PARTNER_SORT, PARTNER_VER, partnerList, partnerRenamePreview, partnerWithAcc, type PartnerFilter } from "@/lib/repo/masters";
 import { verOf } from "@/lib/action";
 import { redirect } from "next/navigation";
 import { idOf, qs, rowBack, sp } from "@/lib/form";
@@ -18,7 +19,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { PAY_COMPANY_MAX } from "@/lib/rules";
-import { BANK_NAMES } from "@/lib/bankAccount";
+import { rawAccountNote } from "@/lib/bankAccount";
 import { ActionForm } from "@/components/ActionForm";
 import { PartnerAccount } from "@/components/AccountFields";
 import { auditView } from "@/lib/audit";
@@ -50,9 +51,9 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/partners" + qs({ q: q.q, noacc, ...sp2, page: lastPage, new: q.new, edit: q.edit, msg: q.msg, error: q.error }));
   const edit = idOf(q.edit) ? await partnerWithAcc(idOf(q.edit)) : undefined;
-  const showForm = !!edit || q.new === "1";
+  const showForm = !!edit || !!q.new; // 실행가 화면의 「업체 등록」은 new 에 업체명을 담아 연다
   const [names, rename, pays] = await Promise.all([
-    showForm ? partnerNames() : [],
+    showForm ? partnerList() : [],
     edit ? partnerRenamePreview(edit) : undefined,
     paymentCounts(list.map((p) => p.company ?? ""), me),
   ]);
@@ -120,13 +121,13 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                 <td data-l="전화">{orDash(p.contact_phone)}</td>
                 <td data-l="휴대폰">{orDash(p.contact_hphone)}</td>
                 {(() => {
-                  const a = p.acc;
+                  const a = p.acc, raw = rawAccountNote(a);
                   const miss = (v?: string) => (v ? v : <span className="error">비어 있음</span>);
                   return (
                     <>
                       <td className="nowrap" data-l="은행">{miss(a.bank)}</td>
                       <td className="nowrap" data-l="계좌번호">{miss(a.account)}</td>
-                      <td className="wrap" data-l="예금주" title={!a.sure && a.raw ? `예전 계좌 칸: ${a.raw} (${a.note})` : undefined}>{miss(a.holder)}{!a.sure && a.raw && a.bank && a.account && a.holder ? <span className="sub error">확인 필요</span> : null}</td>
+                      <td className="wrap" data-l="예금주">{miss(a.holder)}{raw ? <Why className="sub error" text={raw}>확인 필요</Why> : null}</td>
                     </>
                   );
                 })()}

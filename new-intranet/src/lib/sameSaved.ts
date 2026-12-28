@@ -50,6 +50,10 @@ export type PayAsk = { date: string } & Reason;
 /** 날짜가 없으면 사유는 저장되지 않는다. 직접 적은 글은 「기타」를 골랐을 때만 저장된다 */
 export const samePayAsk = (a: PayAsk, b: PayAsk) => a.date === b.date && (!a.date || sameText(reasonShown(a), reasonShown(b)));
 
+/** 행사 시작·종료일 */
+export type DatePair = { start: string; end: string };
+export const sameDates = (a: DatePair, b: DatePair) => a.start === b.start && a.end === b.end;
+
 export type InvoiceRow = { money: string; date: string };
 /** 계산서 줄: 저장되는 줄만(금액·발행일을 모두 비운 줄은 저장하지 않는다). 금액은 쉼표를 맞추고 뒤에 붙인 메모는 그대로 둔다. 저장(projects/actions)과 같은 규칙 */
 export const savedInvoices = (rows: InvoiceRow[]): InvoiceRow[] =>
@@ -60,9 +64,6 @@ export const savedInvoices = (rows: InvoiceRow[]): InvoiceRow[] =>
 const fmtInvoice = (s: string) => Number(s.replace(/,/g, "")).toLocaleString("ko-KR");
 export const sameInvoices = (a: InvoiceRow[], b: InvoiceRow[]) => JSON.stringify(savedInvoices(a)) === JSON.stringify(savedInvoices(b));
 
-export type Po = { gbn: string; no: string };
-/** PO 번호는 「있음」일 때만 저장된다 */
-export const samePo = (a: Po, b: Po) => a.gbn === b.gbn && (a.gbn !== "Y" || sameText(a.no, b.no));
 export type ClientPick = { client: string; name: string };
 export const sameClient = (a: ClientPick, b: ClientPick) => a.client === b.client && sameText(a.name, b.name);
 

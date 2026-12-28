@@ -51,6 +51,8 @@ const PAGES: Record<string, Level> = {
 const ROUTES: Record<string, Level | null> = {
   "../api/ready GET": null, // 표 맞추기가 끝났는지만 답한다. 되살리기 스크립트가 로그인 없이 부른다
   "settings/sync/after-cutover/csv GET": "AdminTeam",
+  "partners/names GET": "User", // 업체명 칸의 고르기 목록(이름만)
+  "partners/names POST": "User", // 보낸 이름 가운데 업체등록에 없는 것
 };
 
 const ACTIONS: Record<string, Level> = {
@@ -61,6 +63,7 @@ const ACTIONS: Record<string, Level> = {
   "cards/master/actions removeCard": "Mgmt",
   "cards/master/actions toggleCard": "Mgmt",
   "clients/actions saveClient": "User",
+  "clients/actions registerClient": "User",
   "clients/actions removeClient": "User",
   "ledger/actions addLedger": "AdminTeam(안에서)",
   "ledger/actions saveLedgerAll": "AdminTeam(안에서)",
@@ -86,6 +89,8 @@ const ACTIONS: Record<string, Level> = {
   "projects/lineActions addLineRow": "User",
   "projects/lineActions saveLinesBulk": "User",
   "projects/lineActions saveLineRow": "User",
+  "projects/lineActions moveLine": "User",
+  "projects/lineActions copyLine": "User",
   "projects/lineActions fixCompany": "User",
   "projects/lineActions removeLine": "User",
   "reserve/actions saveBill": "AdminTeam",

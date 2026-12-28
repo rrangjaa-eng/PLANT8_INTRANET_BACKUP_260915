@@ -1,4 +1,5 @@
 "use server";
+import { PARTNER_NAME_MAX } from "@/lib/rules";
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
@@ -92,7 +93,7 @@ export async function savePartner(fd: FormData) {
     if (typedNo && /[^0-9\s-]/.test(typedNo)) throw new FormError("계좌번호에는 숫자와 - 만 적어 주세요. 은행과 예금주는 각자 칸에 적습니다.");
     if (acc.account && accountDigits(acc.account) < 6) throw new FormError("계좌번호가 너무 짧습니다. 다시 확인해 주세요.");
     const v = {
-      company: text(fd, "company", 100, "업체명"),
+      company: text(fd, "company", PARTNER_NAME_MAX, "업체명"),
       contact_name: text(fd, "contact_name", 100, "담당자"),
       contact_phone: text(fd, "contact_phone", 100, "전화"),
       contact_hphone: text(fd, "contact_hphone", 100, "휴대폰"),

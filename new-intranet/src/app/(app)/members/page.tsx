@@ -1,3 +1,4 @@
+import { Why } from "@/components/Why";
 import { getMemberByNo, listMembers, lockedLogins, MEMBER_SORT, MEMBER_VER, openWorkByMember, teamLeaders } from "@/lib/repo/members";
 import { verOf } from "@/lib/action";
 import { LeaderSave } from "@/components/LeaderSave";
@@ -96,7 +97,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <td data-l="메일">{m.neo_mail || <span className="chip warn">없음</span>}</td>
                 <td className="m-date">
                   <span className="m-only">로그인 </span>{Number(m.neo_auth) === 0 ? <span className="chip bad">차단</span> : <span className="chip ok">허용</span>}
-                  {locked.has(m.neo_id) && <> <span className="chip bad" title={`${showStamp(locked.get(m.neo_id)!)} 비밀번호를 5번 연달아 틀려 잠김`}>잠김</span></>}
+                  {locked.has(m.neo_id) && <> <Why className="chip bad" text={`${showStamp(locked.get(m.neo_id)!)} 비밀번호를 5번 연달아 틀려 잠김`}>잠김</Why></>}
                 </td>
                 <td data-l="마지막 로그인">{m.enter_date ? showStamp(String(m.enter_date)) : <span className="muted">없음</span>}</td>
                 <td className="row-actions m-acts">

@@ -73,7 +73,7 @@ describe("겹침 안내를 읽어 주는 이름(5차 검토 88)", () => {
 describe("다시 채우기 — 코드 검사", () => {
   const src = (p: string) => readFileSync(p, "utf8");
   it("새 버전이 배포돼 저장 동작을 못 찾으면 줄 저장도 적던 것을 보관하고 새로 연다", () => {
-    for (const f of ["LineCells", "NewLineRows"]) expect(src(`src/components/${f}.tsx`), f).toMatch(/catch \(e\) \{\s*if \(reloadIfOld\(e\)\) return;/);
+    for (const f of ["RowToasts.tsx", "useAsk.ts"]) expect(src(`src/components/${f}`), f).toMatch(/catch \(e\) \{\s*if \(reloadIfOld\(e\)\) return;/);
   });
   it("화면에서 빠진 칸은 FormKeeper 한 곳(held)이 채우거나 알린다: 저장으로 화면이 새로 서는 사이를 「빠졌다」고 하지 않는다(5차 검토 62)", () => {
     const k = src("src/components/FormKeeper.tsx");
@@ -116,12 +116,13 @@ describe("다시 채우기 — 코드 검사", () => {
     expect(src("src/components/NewLineRows.tsx")).toMatch(/inert=\{busy/);
   });
   it("줄 「수정」「등록」을 누른 때 로그인이 풀려 옮겨 가는 것을 저장 실패·끊김으로 다루지 않는다(5차 검토 3)", () => {
-    for (const f of ["LineCells", "NewLineRows"]) expect(src(`src/components/${f}.tsx`), f).toMatch(/catch \(e\) \{\s*if \(reloadIfOld\(e\)\) return;\s*if \(movedAway\(e\)\) return;/);
+    for (const f of ["RowToasts.tsx", "useAsk.ts"]) expect(src(`src/components/${f}`), f).toMatch(/catch \(e\) \{\s*if \(reloadIfOld\(e\)\) return;\s*if \(movedAway\(e\)\) return;/);
+    for (const f of ["LineCells", "NewLineRows", "LineOrder"]) expect(src(`src/components/${f}.tsx`), f).toMatch(/useRowAct\(\)/);
   });
   it("「일괄 저장」이 가 있는 동안 항목 추가 단추도 잠근다: 더한 줄이 되채우기에 밀려 사라지지 않게(5차 검토 7)", () => {
     expect(src("src/components/NewLineRows.tsx")).toMatch(/disabled=\{busy\} onClick=\{\(\) => window\.dispatchEvent\(new Event\(ADD\)\)\}/);
   });
-  it("표의 줄 안내는 Toast 로 쌓는다: 같은 자리에 겹쳐 가리지 않게(5차 검토 65)", () => {
+  it("표의 줄 안내는 한 자리(RowToasts)에 쌓는다: 같은 자리에 겹쳐 가리지 않게(5차 검토 65)", () => {
     for (const f of ["LineCells", "NewLineRows"]) expect(src(`src/components/${f}.tsx`), f).not.toMatch(/row-toast/);
   });
   it("잠긴 칸(fieldset disabled 안까지)에는 채우지 않고, 채우지 못한 내용은 화면에 남긴다", () => {

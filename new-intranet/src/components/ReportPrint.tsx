@@ -1,3 +1,5 @@
+import { Fragment } from "react";
+import { REPORT_TOTAL, type ReportItem } from "@/lib/reportInfo";
 import { PrintFoot, PrintHead, type PrintStamp } from "./PrintHead";
 
 /**
@@ -22,18 +24,18 @@ export type ReportPrintLine = {
 
 export function ReportPrint(props: PrintStamp & {
   code: string;
-  project: string;
-  target: string;
-  eventDate: string;
-  place: string;
-  client: string;
+  /** 머리 정보(reportInfo): 첫 줄은 전체 폭, 나머지는 둘씩 */
+  info: ReportItem[];
   lines: ReportPrintLine[];
   sumExpect: string;
   sumExecute: string;
   sumBenefit: string;
+  /** 「수익률 20.00%」(reportRate) */
   rate: string;
 }) {
   const p = props;
+  const [name, ...rest] = p.info;
+  const pairs = rest.flatMap((x, i) => (i % 2 ? [] : [rest.slice(i, i + 2)]));
   const dash = (v: string) => (v.trim() ? v : "-");
   return (
     <section className="print-doc report-print" aria-hidden="true">
@@ -42,16 +44,17 @@ export function ReportPrint(props: PrintStamp & {
       <table className="pd-info">
         <colgroup><col className="k" /><col /><col className="k" /><col /></colgroup>
         <tbody>
-          <tr><th>행사명</th><td colSpan={3} className="strong">{dash(p.project)}</td></tr>
-          <tr><th>클라이언트</th><td>{dash(p.client)}</td><th>행사일</th><td>{dash(p.eventDate)}</td></tr>
-          <tr><th>장소</th><td>{dash(p.place)}</td><th>대상</th><td>{dash(p.target)}</td></tr>
+          <tr><th>{name.label}</th><td colSpan={3} className="strong">{dash(name.value)}</td></tr>
+          {pairs.map((two) => (
+            <tr key={two[0].label}>{two.map((x) => <Fragment key={x.label}><th>{x.label}</th><td colSpan={two.length === 1 ? 3 : undefined}>{dash(x.value)}</td></Fragment>)}</tr>
+          ))}
         </tbody>
       </table>
 
       <h2>견적·실행 내역</h2>
       <table className="rp-lines">
         <thead>
-          <tr><th>대분류</th><th>소분류</th><th>단가</th><th>수량</th><th>일</th><th>견적가</th><th>실행가</th><th>매출이익</th><th className="co">업체</th><th>비고</th></tr>
+          <tr><th>대분류</th><th>소분류</th><th>단가</th><th>수량</th><th>일</th><th>견적가</th><th>실행가</th><th>매출이익</th><th className="co">업체명</th><th>비고</th></tr>
         </thead>
         <tbody>
           {p.lines.map((l) => (
@@ -65,7 +68,7 @@ export function ReportPrint(props: PrintStamp & {
           {!p.lines.length && <tr><td colSpan={10} className="c">등록된 견적 항목이 없습니다.</td></tr>}
         </tbody>
         <tfoot>
-          <tr><td colSpan={5}>총합계 (부가세 별도)</td><td className="n">{p.sumExpect}</td><td className="n">{p.sumExecute}</td><td className="n">{p.sumBenefit}</td><td colSpan={2}>이익률 {p.rate}</td></tr>
+          <tr><td colSpan={5}>{REPORT_TOTAL}</td><td className="n">{p.sumExpect}</td><td className="n">{p.sumExecute}</td><td className="n">{p.sumBenefit}</td><td colSpan={2}>{p.rate}</td></tr>
         </tfoot>
       </table>
       <PrintFoot site={p.site} printed={p.printed} />

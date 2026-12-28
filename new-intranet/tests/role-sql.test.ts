@@ -7,6 +7,7 @@ import { canSeeCardUse } from "@/lib/rules";
 import { kindOf, kindSql } from "@/lib/repo/cards";
 import { canSeeProject, isAdminTeam, isCeo, isCommon, leaderKeyForSubteam, roleOf, roleTeam, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { leaderIdForSubteam } from "@/lib/repo/members";
+import { tightOf, tightSql } from "@/lib/sort";
 import { activeSql, adminTeamSql, ceoTeamSql, commonSql, deptSql, isLeaderSql, leaderIdSql, leaderKeySql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeCardWhere, seeProjectWhere, teamNameSql } from "@/lib/roleSql";
 
 type P = { pro_num: number; team: string | null; subteam: string | null; common_project: string | null };
@@ -92,6 +93,16 @@ describe("권한 규칙: roles.ts 와 roleSql.ts 가 같은 답", () => {
     }
   });
 
+  it("띄어쓰기를 지우는 글자가 JS(tightOf)와 SQL(tightSql)에서 같다 (얇은 빈칸 등 모든 공백 글자)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const odd: number[] = [];
+    for (let c = 1; c < 0xffff; c++) if (/\s|\p{Z}|\p{Cf}|\p{Cc}/u.test(String.fromCharCode(c))) odd.push(c);
+    for (const c of odd) {
+      const v = `가${String.fromCharCode(c)}나`;
+      const r = await one<{ t: string }>(`SELECT ${tightSql("x.t")} t FROM (SELECT ? AS t) x`, [v]);
+      expect(r?.t, c.toString(16)).toBe(tightOf(v));
+    }
+  });
   it("앞뒤 빈칸으로 지우는 글자가 JS(teamName = trim)와 SQL(teamNameSql)에서 같다 (탭·줄바꿈·전각·NBSP 포함)", async (ctx) => {
     if (!up) return ctx.skip();
     // JS trim 이 지우는 글자 = /\s/ 에 맞는 글자 전부. 그 밖의 몇 글자(폭 없는 빈칸 등)는 둘 다 남겨야 한다

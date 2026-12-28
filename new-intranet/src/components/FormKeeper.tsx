@@ -7,6 +7,7 @@ import { DROPPED, markDirty, unmarkDirty } from "./dirtyForms";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { clearLeft, leave, LeftOver, type Why } from "./leftOver";
+import { readTab, whoNow, writeTab } from "./tabStore";
 import { clashNoteName, clashText, mergeMine, savedNow, takeName } from "@/lib/mergeMine";
 import { showDate } from "@/lib/dates";
 import { sameField } from "@/lib/sameSaved";
@@ -67,23 +68,10 @@ const KEY = "p8keep";
 const KEY_LOGIN = "p8keep-login";
 const MAX_AGE = 2 * 60 * 60 * 1000;
 
-const load = (k: string): Pack | null => {
-  try {
-    return JSON.parse(sessionStorage.getItem(k) ?? "null") as Pack | null;
-  } catch {
-    return null;
-  }
-};
+const load = (k: string) => readTab(k) as Pack | null;
 /** 그대로 채워도 되는 것인가: 판이 같고 두 시간이 지나지 않았다 */
 const stale = (r: Pack) => r.fmt !== FMT || Date.now() - r.at > MAX_AGE;
-const store = (k: string, r: Pack | null) => {
-  try {
-    if (r) sessionStorage.setItem(k, JSON.stringify(r));
-    else sessionStorage.removeItem(k);
-  } catch {
-    /* 저장 공간을 못 쓰는 브라우저에서는 조용히 넘어간다 */
-  }
-};
+const store = (k: string, r: Pack | null) => writeTab(k, r);
 
 const SKIP = new Set(["hidden", "password", "file", "submit", "button", "reset"]);
 const isBox = (type: string) => type === "checkbox";
@@ -92,12 +80,6 @@ const radios = (el: El) =>
   Array.from(el.form?.elements ?? []).filter((x): x is HTMLInputElement => x instanceof HTMLInputElement && x.type === "radio" && x.name === el.name);
 const valueOf = (el: El, type: string): string | boolean =>
   isBox(type) ? (el as HTMLInputElement).checked : type === "radio" ? radios(el).find((r) => r.checked)?.value ?? "" : el.value;
-
-/**
- * 로그인한 직원 번호. (app)/layout 의 맨 바깥 칸(.shell)이 data-who 로 적어 둔다. 로그인 화면 등에서는 "".
- * 비밀이 아니다(자기 번호): 되살릴 내용이 같은 사람 것인지 가리는 데만 쓴다.
- */
-const whoNow = () => document.querySelector<HTMLElement>("[data-who]")?.dataset.who ?? "";
 
 /**
  * 칸마다 서버가 그려 준 값(기준값). 칸이 처음 보일 때 적고, 서버를 다녀올 때마다(저장 성공·되채우기) 새로 적는다.

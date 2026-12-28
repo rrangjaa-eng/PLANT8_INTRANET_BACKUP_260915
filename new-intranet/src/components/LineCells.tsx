@@ -1,17 +1,16 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { ClashNote } from "./ClashNote";
 import { useKeepGroup, useKeptValue, useSettled } from "./keepGroup";
 import { GoneOption } from "./GoneOption";
-import { movedAway, reloadIfOld } from "./FormKeeper";
 import { leave } from "./leftOver";
-import { Toast } from "./Toast";
-import { useRouter } from "next/navigation";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { fmtAmount } from "@/lib/money";
 import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
+import { PARTNER_LIST } from "./PartnerNames";
 import { AmountInput } from "./AmountInput";
+import { useRowAct } from "./RowToasts";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
 import { cate1Of, isAdjust, KEYS, mergeRow, openClash, sameVals, takeOther, tellRow, type Clash, type Key, type Vals } from "@/lib/lineMerge";
 
@@ -50,25 +49,9 @@ export function useFormBusy(form: string): boolean {
   return busy;
 }
 
-type Said = { ok: boolean; msg: string } | null;
-/**
- * 줄이 표에 알리는 것. say: 줄 저장 결과 안내(그 줄이 화면에서 빠져도 남는다: 새 줄은 등록되면 빠지므로, 줄이 안내를 쥐면 팀장 승인이 풀렸다는 말이 함께 사라졌다. 5차 검토 67).
- * show: 검색 조건에 맞지 않아도 보일 항목(5차 검토 69)
- */
-type Board = { said: ReadonlyMap<string, Said>; say: (key: string, note: Said) => void; shown: ReadonlySet<number>; show: (num: number) => void };
-export const LineBoard = createContext<Board>({ said: new Map(), say: () => {}, shown: new Set(), show: () => {} });
-
-/** 줄 안내 하나. 잘된 안내는 몇 초 뒤 스스로 사라지고, 오류는 닫을 때까지 남는다 */
-function LineNote({ note, onClose }: { note: NonNullable<Said>; onClose: () => void }) {
-  const close = useRef(onClose);
-  useLayoutEffect(() => { close.current = onClose; });
-  useEffect(() => {
-    if (!note.ok) return;
-    const t = setTimeout(() => close.current(), note.msg.length > 20 ? 12000 : 2500);
-    return () => clearTimeout(t);
-  }, [note]);
-  return <Toast tone={note.ok ? "msg" : "error"} onClose={note.ok ? undefined : onClose}>{note.msg}</Toast>;
-}
+/** 줄이 표에 알리는 것. shown: 검색 조건에 맞지 않아도 보일 항목(5차 검토 69). 저장 결과 안내는 RowToasts 한 곳이 맡는다 */
+type Board = { shown: ReadonlySet<number>; show: (num: number) => void };
+export const LineBoard = createContext<Board>({ shown: new Set(), show: () => {} });
 
 /**
  * 표의 몸통. 「일괄 저장」이 가 있는 동안은 칸을 만지지 못하게 한다: 그때 적은 것은 보낸 저장에 들지 않았는데, 저장이 끝나면 저장된 줄로 정리되어 사라졌다(2차 검토 13).
@@ -76,26 +59,17 @@ function LineNote({ note, onClose }: { note: NonNullable<Said>; onClose: () => v
  */
 export function LineBody({ form, show = 0, children }: { form: string; show?: number; children: React.ReactNode }) {
   const busy = useFormBusy(form);
-  const [said, setSaid] = useState<ReadonlyMap<string, Said>>(new Map());
   const [shown, setShown] = useState<ReadonlySet<number>>(() => new Set(show ? [show] : []));
   const [seen, setSeen] = useState(show);
   if (show !== seen) {
     setSeen(show);
     if (show) setShown(new Set([...shown, show]));
   }
-  const say = useCallback((key: string, note: Said) => setSaid((m) => {
-    if (!note && !m.has(key)) return m;
-    const next = new Map(m);
-    next.delete(key);
-    if (note) next.set(key, note);
-    return next;
-  }), []);
   const add = useCallback((num: number) => setShown((s) => new Set([...s, num])), []);
-  const board = useMemo(() => ({ said, say, shown, show: add }), [said, say, shown, add]);
+  const board = useMemo(() => ({ shown, show: add }), [shown, add]);
   return (
     <LineBoard.Provider value={board}>
       <tbody inert={busy} aria-busy={busy || undefined}>{children}</tbody>
-      {[...said].map(([k, x]) => x && <LineNote key={k} note={x} onClose={() => say(k, null)} />)}
     </LineBoard.Provider>
   );
 }
@@ -103,13 +77,13 @@ export function LineBody({ form, show = 0, children }: { form: string; show?: nu
 const Hold = createContext<(on: boolean) => void>(() => {});
 const Hidden = createContext(false);
 /**
- * 표에서 바로 고치는 줄. out: 지금 검색 조건에 맞지 않는 줄이다. 화면에서 숨기되, 적던 내용이나 안내가 있으면 보인다.
+ * 표에서 바로 고치는 줄. out: 지금 검색 조건에 맞지 않는 줄이다. 화면에서 숨기되, 적던 내용이 있거나 저장하는 동안이면 보인다.
  * 예전엔 서버가 조건에 맞는 줄만 그려, 고치던 줄의 업체명·분류를 다른 사람이 바꾸면 줄째로 없어지며 적던 내용이 말없이 사라졌다(2차 검토 5).
  */
-export function LineRow({ out, className, children }: { out: boolean; className?: string; children: React.ReactNode }) {
+export function LineRow({ id, out, className, children }: { id?: string; out: boolean; className?: string; children: React.ReactNode }) {
   const [held, hold] = useState(false);
   const off = out && !held;
-  return <Hold.Provider value={hold}><Hidden.Provider value={off}><tr className={className} hidden={off} data-keep-own="">{children}</tr></Hidden.Provider></Hold.Provider>;
+  return <Hold.Provider value={hold}><Hidden.Provider value={off}><tr id={id} className={className} hidden={off} data-keep-own="">{children}</tr></Hidden.Provider></Hold.Provider>;
 }
 /**
  * LineRow 안에서 고르거나 누르는 것은 이 안에 둔다: 줄이 숨으면 함께 없앤다.
@@ -162,6 +136,8 @@ type Props = {
   form: string;
   pro: number;
   num: number;
+  /** 표에서 몇 번째 줄인가("3번째"). 같은 분류의 줄이 여럿이어도 칸 이름으로 구분된다 */
+  row: string;
   ver: string;
   cate1: number | null;
   cate1Name: string;
@@ -194,17 +170,17 @@ const valsOf = (p: Props): Vals => ({
  * 소분류는 한 칸: 목록에서 고르거나 이름을 직접 적는다(서버가 목록의 이름과 같으면 그 소분류로 읽는다).
  */
 export function LineCells(props: Props) {
-  const router = useRouter();
   const cates = useContext(Cates);
   // base: 마지막으로 저장된(화면이 알고 있는) 내용과 그 지문. 적은 값이 base 와 다르면 아직 저장하지 않은 줄이다.
   const [base, setBase] = useState(() => ({ ver: props.ver, vals: valsOf(props) }));
   const [seen, setSeen] = useState(props.ver);
   const [v, setV] = useState<Vals>(base.vals);
-  const { said, say, shown } = useContext(LineBoard);
-  const note = said.get(`line:${props.num}`) ?? null;
-  const setNote = (x: Said) => say(`line:${props.num}`, x);
-  const [busy, start] = useTransition();
+  const { shown } = useContext(LineBoard);
+  const { busy, run } = useRowAct();
   const dirty = !sameVals(v, base.vals);
+  const cateName = (c: number) => cates.c1.find((x) => x.cate_num === c)?.cate_title;
+  const etc1 = v.c1 === ETC1;
+  const name1 = cate1Of(v, cateName);
 
   // 두 사람이 다르게 고쳐 아직 정하지 않은 칸들. 다른 사람 값은 base.vals(지금 저장된 내용)다
   const [clash, setClash] = useState<Clash>([]);
@@ -228,8 +204,7 @@ export function LineCells(props: Props) {
   }
 
   // 적던 줄이 지워지거나 잠겨 화면에서 빠지면 FormKeeper 가 이 글을 남긴다(내가 지운 줄은 빼고: 삭제 폼의 data-drops)
-  const cateName = (c: number) => cates.c1.find((x) => x.cate_num === c)?.cate_title;
-  const title = [props.cate1Name, props.cate2Name, props.company].map((x) => x.trim()).filter(Boolean).join(" · ") || "이름 없는";
+  const title = `${props.row} ${[props.cate1Name, props.cate2Name, props.company].map((x) => x.trim()).filter(Boolean).join(" · ") || "이름 없는"}`;
   const tell = () => tellRow(title, base.vals, v, cateName);
   useEffect(() => {
     if (!adjLost) return;
@@ -262,7 +237,7 @@ export function LineCells(props: Props) {
     if (!dirty) window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: props.form }));
   }, [dirty, props.form]);
 
-  const held = dirty || note !== null || shown.has(props.num);
+  const held = dirty || busy || shown.has(props.num);
   const hold = useContext(Hold);
   useLayoutEffect(() => hold(held), [hold, held]);
 
@@ -270,33 +245,20 @@ export function LineCells(props: Props) {
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
 
   const save = () => {
-    if (busy) return;
     const sent = v;
-    start(async () => {
-      let r;
-      try {
-        r = await saveLineRow({
-          pro_num: props.pro, num: props.num, ver: base.ver,
-          cate1: String(sent.c1), cate1_text: sent.t1, cate2_text: sent.t2,
-          price: sent.price, qty: sent.qty, days: sent.days, execute: sent.exe, company: sent.company, remark: sent.remark,
-          adjust: props.canAdjust && isAdjust(sent) ? "Y" : "",
-        });
-      } catch (e) {
-        if (reloadIfOld(e)) return;
-        if (movedAway(e)) return; // 로그인 화면이나 목록으로 옮겨 가는 중: 적던 것은 FormKeeper 가 되채우거나 알린다
-        r = { ok: false, msg: "저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
-      }
-      setNote({ ok: r.ok, msg: r.msg });
-      if (r.ok) {
-        // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
-        window.dispatchEvent(new Event("p8:saved"));
+    run(() => saveLineRow({
+      pro_num: props.pro, num: props.num, ver: base.ver,
+      cate1: String(sent.c1), cate1_text: sent.t1, cate2_text: sent.t2,
+      price: sent.price, qty: sent.qty, days: sent.days, execute: sent.exe, company: sent.company, remark: sent.remark,
+      adjust: props.canAdjust && isAdjust(sent) ? "Y" : "",
+    }), {
+      rest: true,
+      // 거절이 stale(다른 사람이 고친 항목)이면 화면을 새로 받아 내가 고친 칸만 남긴다(위 props.ver 바뀜). 예전처럼 한 번 더 누르면 남의 것을 덮던 길은 없다
+      done: (r) => {
+        if (!r.ok) return;
         setBase({ ver: r.ver ?? base.ver, vals: sent });
         setClash([]);
-        router.refresh(); // 합계·수익률을 다시 계산해 보여 준다. 다른 항목에 적던 내용은 남는다
-      } else if (r.stale) {
-        // 다른 사람이 고친 항목(저장 앞에서 알았든 잠근 뒤에 알았든 서버가 stale 로 알린다): 새 내용을 받아 와 내가 고친 칸만 남긴다(위 props.ver 바뀜). 예전처럼 한 번 더 누르면 남의 것을 덮던 길은 없다
-        router.refresh();
-      }
+      },
     });
   };
 
@@ -310,11 +272,9 @@ export function LineCells(props: Props) {
   };
   const { expect, benefit } = previewAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.exe });
   const f = props.form;
-  const etc1 = v.c1 === ETC1;
   const ids = cates.c1.map((c) => c.cate_num);
   const kept1 = Number(props.cate1 ?? 0);
-  const name1 = cate1Of(v, cateName);
-  const L = `${name1} ${v.t2}`.trim() || "이";
+  const L = `${props.row} ${name1} ${v.t2}`.trim();
   if (props.out && !held) return null; // 숨은 줄은 칸도 두지 않는다(보이지 않는 칸의 형식 오류가 저장을 막지 않게)
   return (
     <>
@@ -369,7 +329,7 @@ export function LineCells(props: Props) {
       <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
       <td><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(L, "실행가")} {...mark("exe")} />{clashNote("exe")}</td>
       <td><span className="cell n calc">{fmtAmount(benefit)}</span></td>
-      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label={rowLabel(L, "업체명")} {...mark("company")} />{clashNote("company")}</td>
+      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list={PARTNER_LIST} maxLength={500} aria-label={rowLabel(L, "업체명")} {...mark("company")} />{clashNote("company")}</td>
       <td>
         <AdjustRemark form={f} prefix="l" label={L} remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
           negative={n(v.exe, true) < 0} can={props.canAdjust} mark={mark} note={clashNote} />
@@ -403,7 +363,7 @@ export function CompanyFix({ num, company, label }: { num: number; company: stri
   return (
     <>
       <span className="inline" data-keep-own="">
-        <input ref={box as React.RefObject<HTMLInputElement>} className="cell in" form={`co-${num}`} name="company" value={val} onChange={(e) => setVal(e.target.value)} list="partner-names" maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다" aria-label={`${label} 항목 업체명`} {...(clash === null ? {} : { "data-clash": "1" })} />
+        <input ref={box as React.RefObject<HTMLInputElement>} className="cell in" form={`co-${num}`} name="company" value={val} onChange={(e) => setVal(e.target.value)} list={PARTNER_LIST} maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다" aria-label={`${label} 항목 업체명`} {...(clash === null ? {} : { "data-clash": "1" })} />
         <button className="btn small" type="submit" form={`co-${num}`} aria-label={`${label} 항목 업체명 저장`}>저장</button>
       </span>
       {clash !== null && <ClashNote label={`${label} 항목 업체명`} other={clash} onTake={take} />}

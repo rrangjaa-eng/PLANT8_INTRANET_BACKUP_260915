@@ -4,7 +4,7 @@ import { Once } from "@/components/Once";
 import { requireMgmt } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
-import { eventDateOf, kstTodayDot, kstYear, showDates } from "@/lib/dates";
+import { eventDateOf, kstYear, showDates } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { PrintFoot, PrintHead } from "@/components/PrintHead";
@@ -18,6 +18,7 @@ import { PrintButton, PrintUnsaved } from "@/components/PrintButton";
 import { DelButton } from "@/components/DelButton";
 import { addLedger, removeLedger, saveLedgerAll } from "./actions";
 import { josa } from "@/lib/josa";
+import { personName } from "@/lib/personName";
 import { ActionForm } from "@/components/ActionForm";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortList, sortParams, type SortValue } from "@/lib/sort";
@@ -111,7 +112,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
   // 저장·추가·제외 뒤에도, 찾기를 열고 닫을 때도 보던 화면(검색·정렬·찾기)을 지킨다: 찾기가 닫히면 다른 줄에 적던 금액이 사라졌다
   const view = { year, search, ...sortParams(sort) };
   const back = "/ledger" + qs({ ...view, find });
-  const today = kstTodayDot();
+  const printed = { at: Date.now(), by: personName(me.neo_name, me.neo_id) };
   // 두 줄 머리글: 화면은 누르면 정렬되고, 출력은 글자만(링크·화살표 없이)
   const th = (k: string, label: React.ReactNode, p: { rowSpan?: number; className?: string } = {}, print = false) =>
     print ? <th {...p}>{label}</th> : <SortTh k={k} ctx={sc} {...p}>{label}</SortTh>;
@@ -136,7 +137,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
       <style>{LEDGER_PAGE}</style>
       {/* 출력 양식 (A4 가로): 화면에서는 보이지 않고 인쇄할 때만 나온다 */}
       <section className="print-doc ledger-print" aria-hidden="true">
-        <PrintHead title="회계 원장 대조표" sub={`${year}년 · ${lines.length}건${search ? ` · 행사명 「${search}」` : ""}`} site={st.siteName} printed={today} unit="원" />
+        <PrintHead title="회계 원장 대조표" sub={`${year}년 · ${lines.length}건${search ? ` · 행사명 「${search}」` : ""}`} site={st.siteName} printed={printed} unit="원" />
         <table>
           <colgroup><col className="c-code" /><col className="c-name" /><col className="c-date" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col /></colgroup>
           {head(true)}
@@ -153,7 +154,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           </tbody>
           {lines.length > 0 && <TotalRow t={total} print />}
         </table>
-        <PrintFoot site={st.siteName} printed={today} note="인트라넷 금액은 인트라넷에 기록된 계산서 합계와 실행가, 회계 원장 금액은 관리팀이 입력한 값입니다." />
+        <PrintFoot site={st.siteName} printed={printed} note="인트라넷 금액은 인트라넷에 기록된 계산서 합계와 실행금액, 회계 원장 금액은 관리팀이 입력한 값입니다." />
       </section>
       <PrintUnsaved />
 

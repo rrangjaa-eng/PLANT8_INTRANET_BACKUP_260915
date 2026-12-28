@@ -310,7 +310,7 @@ describe("견적 항목", () => {
 describe("화면", () => {
   const read = (f: string) => fs.readFileSync(`src/${f}`, "utf8");
   it("견적 항목을 지우는 폼은 화면이 보여 준 지문을 보낸다", () => {
-    expect(read("app/(app)/projects/[id]/lines/page.tsx")).toMatch(/id=\{`del-\$\{l\.num\}`\} ver=\{verOf\(l, LINE_VER\)\} action=\{removeLine\}/);
+    expect(read("app/(app)/projects/[id]/lines/page.tsx")).toMatch(/id=\{`del-\$\{l\.num\}`\} ver=\{verOf\(l, LINE_DELETE_VER\)\} action=\{removeLine\}/);
   });
   it("고르는 칸의 값은 글자와 따로 적는다(이름의 겹친 빈칸이 줄어 다른 값이 가지 않게)", () => {
     for (const f of ["app/(app)/cards/page.tsx", "app/(app)/cards/CardForm.tsx", "app/(app)/cards/CardItems.tsx", "app/(app)/projects/[id]/lines/page.tsx"]) expect(read(f), f).not.toMatch(/<option( key=\{\w+\})?>\{/);
