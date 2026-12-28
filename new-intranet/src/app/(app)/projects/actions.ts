@@ -10,10 +10,10 @@ import { commonValue, isAdminTeam, isMgmt, sameId, sameName, teamName, teamOfSub
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { canEditProject, noLeaderText, projectActions, projectDeleteBlock, projectRequestWaitFor, stuckNoLeader, type ProjectAction } from "@/lib/rules";
+import { canEditProject, isProjectReject, noLeaderText, projectActions, projectDeleteBlock, projectRequestWaitFor, stuckNoLeader, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  childCounts, copyProject, deleteProject, getProject, insertProject, REOPEN_NOTE, resetProjectFlags, setProjectFlag, updateProject, writerGone,
+  childCounts, copyProject, deleteProject, getProject, insertProject, REOPEN_NOTE, rejectProject, setProjectFlag, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
@@ -21,6 +21,7 @@ import { listCode, splitCode } from "@/lib/projectCode";
 import { getCarry, setCarry } from "@/lib/repo/carry";
 import { baseYearOf, carryReleased } from "@/lib/carryRules";
 import { yes } from "@/lib/flags";
+import { resolveReason } from "@/lib/reasons";
 
 async function readProject(fd: FormData, me: Member, cur: Project | undefined): Promise<ProjectInput> {
   const clientCode = text(fd, "client", 45, "클라이언트");
@@ -167,7 +168,7 @@ export async function saveProject(fd: FormData) {
   }, "/projects");
 }
 
-const STEP: Record<Exclude<ProjectAction, "ceoCancel">, "manager" | "leader" | "admin" | "ceo"> = {
+const STEP: Record<Exclude<ProjectAction, ProjectRejectAction>, "manager" | "leader" | "admin" | "ceo"> = {
   manager: "manager",
   leader: "leader",
   admin: "admin",
@@ -175,7 +176,7 @@ const STEP: Record<Exclude<ProjectAction, "ceoCancel">, "manager" | "leader" | "
 };
 /** 그 승인이 이미 되어 있는가 (다른 창·다른 사람이 먼저 누른 경우) */
 const already = (p: Project, a: ProjectAction) =>
-  a === "manager" ? yes(p.confirm_manager) : a === "leader" ? yes(p.confirm_kuckjang) : a === "admin" ? yes(p.confirm_admin) : a === "ceo" ? yes(p.confirm_ceo) : !yes(p.confirm_ceo);
+  a === "manager" ? yes(p.confirm_manager) : a === "leader" ? yes(p.confirm_kuckjang) : a === "admin" ? yes(p.confirm_admin) : a === "ceo" ? yes(p.confirm_ceo) : !yes(p.confirm_manager);
 
 export async function projectApprove(fd: FormData) {
   return run(fd, async () => {
@@ -187,7 +188,7 @@ export async function projectApprove(fd: FormData) {
     const leader = await leaderIdForSubteam(p.subteam);
     const gone = await writerGone(proNum);
     if (!projectActions(me, p, leader, gone).includes(action)) {
-      if (action in STEP || action === "ceoCancel") {
+      if (action in STEP || isProjectReject(action)) {
         if (already(p, action)) redirect(withMsg(back, "이미 처리된 승인입니다. 화면을 새로 불러왔습니다."));
       }
       // 행사가 아직 안 끝났거나 행사일이 없어 승인요청을 못 하는 경우는 그 까닭을 그대로 알린다
@@ -200,12 +201,19 @@ export async function projectApprove(fd: FormData) {
     // 팀장이 없는 팀은 승인요청부터 막는다 (페이먼트와 같게)
     if (action === "manager" && !leader)
       throw new FormError(noLeaderText(p.subteam, "request"));
+    // 반려·승인 취소: 사유는 페이먼트 반려와 같은 목록에서 고른다
+    const pick = str(fd, "reason_pick", 80);
+    const reason = isProjectReject(action) ? resolveReason(pick, text(fd, "reason", 1000, "반려 사유"), (await getSettings()).rejectReasons) : "";
+    if (isProjectReject(action) && !reason) throw new FormError(pick ? "반려 사유를 적어 주세요." : "반려 사유를 골라 주세요.");
+    const name = `(${p.project_name ?? ""})`;
     const ok =
-      action === "ceoCancel"
-        ? await resetProjectFlags(proNum, me)
+      isProjectReject(action)
+        ? await rejectProject(proNum, action, me, reason)
         : await setProjectFlag(proNum, STEP[action], me, action === "manager" && sameId(leader, me.neo_id), str(fd, "_seen", 40));
     if (!ok) redirect(withMsg(back, "이미 처리됐거나 그사이 앞 단계 승인이 바뀌었습니다. 화면을 새로 불러왔습니다."));
-    redirect(withMsg(back, action === "ceoCancel" ? "승인을 취소했습니다. 담당 승인요청부터 다시 진행합니다." : action === "manager" ? "승인요청했습니다." : "승인했습니다."));
+    redirect(withMsg(back, action === "ceoCancel" ? `승인을 취소했습니다. 담당자 승인요청부터 다시 진행합니다. ${name}`
+      : isProjectReject(action) ? `반려했습니다. 담당자가 고쳐 다시 승인요청합니다. ${name}`
+      : action === "manager" ? `승인요청했습니다. ${name}` : `승인했습니다. ${name}`));
   }, "/projects");
 }
 

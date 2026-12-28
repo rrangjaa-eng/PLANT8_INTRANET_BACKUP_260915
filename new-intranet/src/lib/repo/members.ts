@@ -14,7 +14,7 @@ const COLS ="neo_no, neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_a
 export const getMemberByNo = (no: number, db: Db = pool()) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_no = ?`, [no], db);
 /** 직원 지문에 쓰는 칸: 수정 화면이 보여 주고 저장하는 칸 전부 */
 export const MEMBER_VER = ["neo_name", "neo_id", "neo_team", "neo_subteam", "neo_manager", "neo_auth", "neo_mail"];
-export const getMemberById = (id: string) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_id = ?`, [id]);
+export const getMemberById = (id: string, db: Db = pool()) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_id = ?`, [id], db);
 
 export const MEMBER_SORT: Record<string, string> = {
   name: sqlText("neo_name"),

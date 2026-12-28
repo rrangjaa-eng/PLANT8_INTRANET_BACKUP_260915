@@ -1,17 +1,17 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { commonValue, isAdminTeam, isCeo, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS } from "../reserveRules";
-import { adjustPickedSql, AUTO_PASS_LABEL, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectRequestWait, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
+import { adjustPickedSql, AUTO_PASS_LABEL, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
 import { audit } from "../audit";
 import { yearList } from "../settingsRules";
-import { cmpYmd, parseYmd, dotOf, isoOf } from "../dates";
+import { cmpYmd, kstTodayIso, parseYmd, dotOf, isoOf } from "../dates";
 import { cardEventOf } from "../cardKinds";
 import { FormError } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
-import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
+import { eventEndSql, likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 import { invoiceRecord, invoiceTotalSql, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
@@ -58,7 +58,8 @@ export type ProjectFilter = {
   search?: string;
   po_number?: string;
   invoice?: string; // 발행 | 미발행
-  confirm?: string; // K | A | Y
+  /** K | A | Y, E(행사 끝남, 요청 전), R(반려되어 돌아옴) */
+  confirm?: string;
   /** 지금 내가 승인할 차례인 건 (팀장·관리팀·대표 가운데 어느 단계든, rules.projectWaits). 결재 대기가 쓴다 */
   awaitsMe?: boolean;
   /** 팀장 승인을 기다리는데 담당 팀에 지금 팀장이 없는 건 (rules.stuckNoLeader) */
@@ -66,6 +67,17 @@ export type ProjectFilter = {
   start_date?: string;
   end_date?: string;
 };
+
+/** 결재 기록의 마지막 줄에서 칸 하나 */
+const lastLog = (a: string, col: string) => `(SELECT LG.${col} FROM app_approval_log LG WHERE LG.target = 'project' AND LG.target_num = ${a}pro_num ORDER BY LG.id DESC LIMIT 1)`;
+/** rules.projectReturned 의 SQL 짝: 반려되어 담당자에게 돌아와 있는 프로젝트. a: 프로젝트 별칭(점 포함, 빈 값이면 표 이름) */
+const projectReturnedSql = (a: string) =>
+  `(${["confirm_manager", "confirm_admin", "confirm_ceo"].map((c) => notYesSql(`${a}${c}`)).join(" AND ")} AND ${lastLog(a || "fone_project.", "action")} IN (${PROJECT_REJECT_ACTIONS.map((x) => `'${x}'`).join(", ")}))`;
+/**
+ * 행사가 끝났는데(오늘 > 행사 끝나는 날) 아직 완료 승인요청을 하지 않은 프로젝트. rules.projectRequestWait 가 null 이고 승인 칸이 모두 빈 것과 같은 답.
+ * (project_edate 는 이름과 달리 시작일이라 쓰지 않는다.) ? = 오늘
+ */
+const projectOverdueSql = (a: string) => `(NOT ${projectRequestedSql(a)} AND ${eventEndSql(`${a}project_date`)} < ?)`;
 
 /** 옛 get_projectlist의 검색 조건 + 경영관리 아닌 사람의 조회 범위 */
 function where(f: ProjectFilter, m: Member, alias = "") {
@@ -98,6 +110,8 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   else if (f.invoice === "미발행") w.push(`${invoiceTotalSql(a)} = 0`);
   // 승인 구분·결재 대기·「팀장 없음」은 rules.ts 의 차례 규칙(projectWaits) 하나로 본다
   if (f.confirm === "K" || f.confirm === "A" || f.confirm === "Y") w.push(projectNotYetSql(f.confirm, a));
+  else if (f.confirm === "R") w.push(projectReturnedSql(a));
+  else if (f.confirm === "E") (w.push(projectOverdueSql(a)), p.push(kstTodayIso()));
   const waits = projectWaitsSql(a);
   const leaderNow = leaderIdSql(`${a}subteam`);
   if (f.awaitsMe) {
@@ -119,7 +133,9 @@ function where(f: ProjectFilter, m: Member, alias = "") {
 
 /** carry_year: 이월된 해(이월되지 않았으면 null) */
 export type ProjectRow = Project & { expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number;
-  /** 페이먼트·법인카드 사용 건수, 리저브 장부 기록 수 (삭제 단추를 서버와 같은 규칙으로 보이게) */ pay_n: number; card_n: number; reserve_n: number };
+  /** 페이먼트·법인카드 사용 건수, 리저브 장부 기록 수 (삭제 단추를 서버와 같은 규칙으로 보이게) */ pay_n: number; card_n: number; reserve_n: number;
+  /** 결재 기록의 마지막 동작·사유·한 사람 (반려되어 돌아온 까닭을 보일 때) */ last_action: string | null; last_reason: string | null; last_actor: string | null;
+  /** 마지막으로 승인요청한 때. 기록이 없는 옛 건은 null */ requested_at: string | null };
 
 /** 목록 줄의 딸린 것 수를 삭제 규칙(rules.projectDeleteBlock)이 받는 모양으로 */
 export const childrenOf = (r: Pick<ProjectRow, "line_n" | "pay_n" | "card_n" | "ledger_n" | "reserve_n">): ProjectChildren =>
@@ -158,19 +174,31 @@ export const PROJECT_SORT: Record<string, string> = {
   ceo: `CASE WHEN ${yesSql("p.confirm_ceo")} THEN 1 ELSE 0 END`,
 };
 
-export async function listProjects(f: ProjectFilter, m: Member, offset: number, limit: number, sort?: Sort) {
+const PROJECT_REQUESTED_SQL = "(SELECT MAX(LQ.created_at) FROM app_approval_log LQ WHERE LQ.target = 'project' AND LQ.target_num = p.pro_num AND LQ.action = 'manager')";
+PROJECT_SORT.req = PROJECT_REQUESTED_SQL;
+/** 결재 대기의 처음 차례: 오래 기다린 것부터. 요청한 때를 모르는 옛 건은 그보다 앞이다 */
+export const PROJECT_QUEUE_ORDER = `${PROJECT_REQUESTED_SQL} ASC, p.pro_num ASC`;
+
+/** 조건에 맞는 프로젝트 수만 */
+export async function countProjects(f: ProjectFilter, m: Member): Promise<number> {
+  const w = where(f, m, "p");
+  return Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_project p WHERE ${w.sql}`, w.params))?.n ?? 0);
+}
+
+export async function listProjects(f: ProjectFilter, m: Member, offset: number, limit: number, sort?: Sort, order = "p.pro_num DESC") {
   const w = where(f, m, "p");
   const list = await rows<ProjectRow>(
     `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year,
        ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n, COALESCE(s.line_n, 0) AS line_n,
-       COALESCE(pq.n, 0) AS pay_n, COALESCE(cu.n, 0) AS card_n, ${reserveRefSql("p")} AS reserve_n
+       COALESCE(pq.n, 0) AS pay_n, COALESCE(cu.n, 0) AS card_n, ${reserveRefSql("p")} AS reserve_n,
+       ${lastLog("p.", "action")} AS last_action, ${lastLog("p.", "reason")} AS last_reason, ${lastLog("p.", "actor_name")} AS last_actor, ${PROJECT_REQUESTED_SQL} AS requested_at
      FROM fone_project p
      LEFT JOIN (SELECT pro_num, ${lineSumSql("quo_expect")} expect_total, ${lineSumSql("quo_execute")} execute_total, COUNT(*) line_n
                 FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
      LEFT JOIN (SELECT pro_num, COUNT(*) n FROM QUOTATION_PAYMENT GROUP BY pro_num) pq ON pq.pro_num = p.pro_num
      LEFT JOIN (SELECT event_num, COUNT(*) n FROM CARD_USED GROUP BY event_num) cu ON cu.event_num = p.pro_num
      LEFT JOIN app_project_carry c ON c.pro_num = p.pro_num
-     WHERE ${w.sql} ORDER BY ${orderSql(sort, PROJECT_SORT, "p.pro_num DESC")} LIMIT ?, ?`,
+     WHERE ${w.sql} ORDER BY ${orderSql(sort, PROJECT_SORT, order)} LIMIT ?, ?`,
     [...w.params, offset, limit],
   );
   const total = (await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_project p WHERE ${w.sql}`, w.params))?.n ?? 0;
@@ -589,15 +617,26 @@ export async function reopenLeaderReview(proNum: number, actor: Member, what: st
 /** 팀장 승인을 풀었을 때 저장 완료 문구 뒤에 붙이는 안내 */
 export const REOPEN_NOTE = " 팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풀었습니다. 팀장이 다시 승인해야 관리팀으로 넘어갑니다.";
 
-export async function resetProjectFlags(proNum: number, actor: Member, reason = ""): Promise<boolean> {
+/** 반려·승인 취소를 받는 때: 그 단계의 차례일 때(rules.projectActions 와 같은 조건), 대표 승인 취소는 대표 승인이 난 뒤 */
+const REJECT_WHEN: Record<ProjectRejectAction, string> = {
+  leaderReject: WAITS.leader,
+  adminReject: WAITS.admin,
+  ceoReject: WAITS.ceo,
+  ceoCancel: yesSql("confirm_ceo"),
+};
+/**
+ * 프로젝트 반려·대표 승인 취소: 승인 칸을 모두 풀어 담당자 승인요청부터 다시 하게 한다. 사유는 결재 기록에 남아 목록·수정 화면·결재 대기에 보인다.
+ * 그사이 차례가 바뀌었으면 아무것도 바꾸지 않고 false. 승인과 달리 본 내용이 그대로인지는 보지 않는다(페이먼트 반려와 같다).
+ */
+export async function rejectProject(proNum: number, action: ProjectRejectAction, actor: Member, reason: string): Promise<boolean> {
   return tx(async (c) => {
     const r = await exec(
-      `UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ? AND ${yesSql("confirm_ceo")}`,
+      `UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ? AND ${REJECT_WHEN[action]}`,
       [proNum],
       c,
     );
     if (!r.affectedRows) return false;
-    await logApproval("project", proNum, proNum, "ceoCancel", actor, reason, c);
+    await logApproval("project", proNum, proNum, action, actor, reason, c);
     return true;
   });
 }
@@ -652,6 +691,9 @@ const APPROVAL_STEP: Record<string, { action: string; label: string }> = {
   leader: { action: "승인", label: "팀장 승인" },
   admin: { action: "승인", label: "관리팀 승인" },
   ceo: { action: "승인", label: "대표 승인" },
+  leaderReject: { action: "반려", label: PROJECT_REJECT_LABEL.leaderReject },
+  adminReject: { action: "반려", label: PROJECT_REJECT_LABEL.adminReject },
+  ceoReject: { action: "반려", label: PROJECT_REJECT_LABEL.ceoReject },
   ceoCancel: { action: "승인취소", label: "대표가 승인을 모두 취소" },
   reopen: { action: "승인취소", label: "팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풂" },
   request: { action: "승인요청", label: "지급 승인요청" },
@@ -661,7 +703,7 @@ const APPROVAL_STEP: Record<string, { action: string; label: string }> = {
   ...Object.fromEntries(
     (Object.keys(PAYMENT_ACTION_LABEL) as PaymentAction[])
       .filter((a) => a !== "delete")
-      .map((a) => [a, { action: isRejectAction(a) ? "반려" : "승인", label: PAYMENT_ACTION_LABEL[a] }]),
+      .map((a) => [a, { action: isRejectAction(a) ? "반려" : a === "requestCancel" ? "요청 취소" : "승인", label: PAYMENT_ACTION_LABEL[a] }]),
   ),
 };
 

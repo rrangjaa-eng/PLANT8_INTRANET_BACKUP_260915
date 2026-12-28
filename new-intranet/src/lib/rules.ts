@@ -97,7 +97,28 @@ export type ProjectFlags = {
 /** 승인 단추를 고를 때 보는 프로젝트 칸: 승인 칸 + 행사일(시작-끝 글자. 승인요청을 행사가 끝난 뒤로 미루는 데 쓴다) */
 export type ProjectApproveFlags = ProjectFlags & { project_date: string | null };
 
-export type ProjectAction = "manager" | "leader" | "admin" | "ceo" | "ceoCancel";
+export type ProjectAction = "manager" | "leader" | "admin" | "ceo" | ProjectRejectAction;
+
+/**
+ * 프로젝트 완료 승인요청을 돌려보내는 동작(2026-12-28 결정): 자기 차례인 사람이 사유를 적고 반려한다. ceoCancel 은 대표가 이미 난 승인을 취소하는 것.
+ * 넷 다 사유를 받고, 네 승인 칸을 모두 풀어 담당자 승인요청부터 다시 한다. 메일은 보내지 않는다(메일은 페이먼트 반려만).
+ */
+export const PROJECT_REJECT_ACTIONS = ["leaderReject", "adminReject", "ceoReject", "ceoCancel"] as const;
+export type ProjectRejectAction = (typeof PROJECT_REJECT_ACTIONS)[number];
+export const isProjectReject = (a: string): a is ProjectRejectAction => (PROJECT_REJECT_ACTIONS as readonly string[]).includes(a);
+/** 결재 기록·목록·결재 대기가 함께 쓰는 이름 */
+export const PROJECT_REJECT_LABEL: Record<ProjectRejectAction, string> = {
+  leaderReject: "팀장 반려",
+  adminReject: "관리팀 반려",
+  ceoReject: "대표 반려",
+  ceoCancel: "대표 승인 취소",
+};
+/**
+ * 반려되어 담당자에게 돌아와 있는 프로젝트인가: 아직 다시 요청하지 않았고(승인 칸이 모두 비어 있고) 결재 기록의 마지막 동작이 반려다.
+ * SQL 짝은 repo/projects 의 PROJECT_RETURNED_SQL.
+ */
+export const projectReturned = (p: ProjectStepFlags & { last_action?: string | null }): boolean =>
+  !yes(p.confirm_manager) && !yes(p.confirm_admin) && !yes(p.confirm_ceo) && isProjectReject((p.last_action ?? "").trim());
 
 /**
  * 프로젝트 승인 버튼. projectLeaderId = 그 프로젝트 담당 팀의 팀장(공통 프로젝트도 담당 팀 팀장만 승인).
@@ -115,9 +136,9 @@ export function projectActions(m: Member, p: ProjectApproveFlags, projectLeaderI
   const adminTeam = isAdminTeam(m);
   const isLeader = !!projectLeaderId && sameId(projectLeaderId, m.neo_id);
   if (mayRequestProject(m, p, projectLeaderId, writerGone) && !projectRequestWait(p, today)) out.push("manager");
-  if (isLeader && w.leader) out.push("leader");
-  if (adminTeam && w.admin) out.push("admin");
-  if (isCeo(m) && w.ceo) out.push("ceo");
+  if (isLeader && w.leader) out.push("leader", "leaderReject");
+  if (adminTeam && w.admin) out.push("admin", "adminReject");
+  if (isCeo(m) && w.ceo) out.push("ceo", "ceoReject");
   if (isCeo(m) && yes(p.confirm_ceo) && yes(p.confirm_admin)) out.push("ceoCancel");
   return out;
 }
@@ -426,6 +447,8 @@ export type PaymentFlags = {
    * 빠뜨리면 팀장 결재가 아무에게도 안 보이므로 늘 채워 넘긴다(선택 칸이 아니다).
    */
   leader_now: string | null;
+  /** 저장해 둔 지급예정일("2026-12-10"). 없으면 null. 대표가 승인 끝난 건을 반려할 수 있는지(payoutPassed) 가르는 데 쓰므로 늘 채워 넘긴다 */
+  due_date: string | null;
 };
 
 export type PaymentAction =
@@ -435,6 +458,7 @@ export type PaymentAction =
   | "adminReject"
   | "ceoApprove"
   | "ceoReset"
+  | "requestCancel"
   | "delete";
 
 /**
@@ -587,7 +611,27 @@ export function paymentDueEditable(m: Member, p: PayStepFlags) {
   return isAdminTeam(m) && paymentDueKept(p);
 }
 
-export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
+/**
+ * 돈을 보낸 것으로 보는 페이먼트(2026-12-28 결정): 대표 승인까지 끝났고 지급예정일이 오늘이거나 지났다. 「지급 완료」 칸을 따로 두지 않고 지급예정일을 지급한 날로 본다.
+ * 이때는 대표가 반려(승인 취소)할 수 없다. 반려하면 새 건처럼 다시 올라와 같은 돈을 두 번 보낼 수 있다.
+ * 아직 안 보냈다면 관리팀이 지급예정일을 뒤로 고친 다음 반려한다. 대표 승인 전에는 날짜가 지났어도 돈이 나가지 않았으므로 반려할 수 있다.
+ */
+export const payoutPassed = (p: Pick<PaymentFlags, "REQ_CEO" | "due_date">, today = kstTodayIso()): boolean =>
+  yes(p.REQ_CEO) && !!p.due_date && p.due_date <= today;
+/** 반려를 막은 까닭(결재 칸 안내와 서버 막음이 함께 쓴다) */
+export const payoutPassedText = (due: string | null) =>
+  `지급예정일(${showDate(due)})이 되어 지급한 것으로 보므로 반려할 수 없습니다. 아직 지급하지 않았다면 관리팀이 지급예정일을 뒤로 고친 뒤 반려합니다.`;
+
+/**
+ * 등록자가 올린 승인요청을 스스로 거둘 수 있는가(「요청 취소」, 2026-12-28 결정): 결재 중이고 다른 사람이 아직 승인하지 않았을 때.
+ * 등록자가 팀장이라 승인요청과 함께 통과한 팀장 단계(REQ_MANAGER_ID 가 등록자)는 다른 사람의 승인이 아니다.
+ */
+export function canCancelRequest(m: Member, p: PaymentFlags): boolean {
+  if (!sameId(p.pay_wirteid, m.neo_id) || !paymentWaits(p).open || yes(p.REQ_ADMIN)) return false;
+  return !yes(p.REQ_MANAGER) || sameId(p.REQ_MANAGER_ID, m.neo_id);
+}
+
+export function paymentActions(m: Member, p: PaymentFlags, today = kstTodayIso()): PaymentAction[] {
   const out: PaymentAction[] = [];
   const mgr = yes(p.REQ_MANAGER);
   const adm = yes(p.REQ_ADMIN);
@@ -615,8 +659,9 @@ export function paymentActions(m: Member, p: PaymentFlags): PaymentAction[] {
   // 대표는 승인하지 않고 바로 반려할 수도 있다 (ceoReset: 승인 전이면 반려, 승인 뒤면 승인 취소)
   if (w.requested && isCeo(m) && adm) {
     if (w.ceo) out.push("ceoApprove");
-    out.push("ceoReset");
+    if (!payoutPassed(p, today)) out.push("ceoReset");
   }
+  if (canCancelRequest(m, p)) out.push("requestCancel");
 
   // 삭제 권한도 승인 권한과 같은 함수로 가린다 (팀 칸이 「경영관리」인 계정 포함)
   if (isAdminTeam(m) || isCeo(m)) {
@@ -635,6 +680,7 @@ export const PAYMENT_ACTION_LABEL: Record<PaymentAction, string> = {
   adminReject: `${PAY_STEP_NAME.admin} 반려`,
   ceoApprove: "대표 승인",
   ceoReset: `${PAY_STEP_NAME.ceo} 반려`,
+  requestCancel: "요청 취소",
   delete: "삭제",
 };
 /** 반려 동작: 사유를 받고, 모든 승인을 풀고, 결재란을 비우고, 등록자에게 메일을 보낸다 */
@@ -698,6 +744,9 @@ export function paymentTransition(
   lineStatus: string;
   needsReason: boolean;
 } {
+  // 요청 취소: 승인요청 전(임시저장)으로 돌아간다. 반려가 아니라 사유·메일이 없다
+  if (action === "requestCancel")
+    return { set: { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "N" }, lineStatus: LINE_STATUS.draft, needsReason: false };
   if (isRejectAction(action))
     return { set: { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "R" }, lineStatus: REJECTED_LINE_OF[action], needsReason: true };
   const key = APPROVE_SET[action];
@@ -712,6 +761,7 @@ const LEVELS = ["staff", "leader", "admin", "ceo"] as const;
  *  - 예외(autoLevel): 승인요청 때는 등록자 등급까지 자동 통과한다(옛 Preview.php payrequest, 예전 방식 유지).
  *    관리팀장(requestLevel "admin")이 자기 건을 올리면 팀장·관리팀 단계가 그때 함께 통과되고 대표 결재만 남는다.
  *    관리팀 직원(팀장 아님)은 직원 등급이라 자동 통과가 없고, 다른 관리팀 사람이 승인한다.
+ *  - 대표 자기 건도 관리팀 확인을 거친다(2026-12-28 결정): 승인요청 때는 팀장 단계만 통과하고, 관리팀이 승인하는 순간 대표 단계가 자동 통과해 끝난다(ceoAfterAdmin).
  *  - 자동 통과한 단계는 결재 기록에 사람이 누른 승인과 다른 동작(AUTO_PASS_ACTION)으로 남는다.
  * 두 규칙을 paymentActions·requestTransition 이 따로 적지 않고 여기만 본다 (tests/rules: 자기 건 규칙).
  */
@@ -726,6 +776,13 @@ export const ownPaymentRule = {
     const own = m.neo_auth === 0 ? "staff" : requestLevel(m) === "leader" && !(!!teamLeaderId && sameId(m.neo_id, teamLeaderId)) ? "staff" : requestLevel(m);
     return LEVELS[Math.min(LEVELS.indexOf(own), sameId(actor.neo_id, m.neo_id) ? 3 : LEVELS.indexOf(requestLevel(actor)))];
   },
+  /**
+   * 관리팀이 승인하는 순간 대표 단계까지 끝나는 건인가: 대표가 직접 쓰고 직접 승인요청한 페이먼트.
+   * 관리팀이 대표가 쓴 초안을 대신 요청한 건은 대표가 아직 올린다고 한 적이 없으므로 대표 승인을 기다린다.
+   * writer: 등록자(없어진 계정이면 undefined), requester: 마지막으로 승인요청한 사람 아이디(결재 기록)
+   */
+  ceoAfterAdmin: (writer: Member | undefined, requester: string | null | undefined) =>
+    !!writer && writer.neo_auth !== 0 && isCeo(writer) && sameId(requester, writer.neo_id),
 };
 
 /**
@@ -743,7 +800,7 @@ export const AUTO_PASS_LABEL: Record<string, string> = {
  * 승인요청: 등록자 단계까지 자동 통과 (ownPaymentRule.autoLevel).
  * m 은 지급요청서 등록자, actor 는 버튼을 누른 사람. 둘 중 낮은 등급까지만 자동 통과한다.
  *  - 관리팀·대표가 직원 건을 대신 요청해도 팀장 결재를 건너뛰지 않는다(등록자가 낮다).
- *  - 관리팀이 대표가 쓴 초안을 대신 요청해도 대표 승인까지 끝나지 않는다(누른 사람이 낮다).
+ *  - 대표가 쓴 건은 누가 올려도 관리팀 단계가 자동 통과하지 않는다. 관리팀이 대신 요청했으면 대표 승인도 따로 기다린다.
  *  - 등록자가 팀장 단계를 자동 통과하는 것은 등록자가 지금 그 팀의 팀장(teamLeaderId, 로그인할 수 있는 사람)일 때뿐이다.
  *    로그인이 막힌 등록자는 어느 단계도 자동 통과하지 않는다 (내려간·막힌 팀장 이름으로 팀장 승인이 적히던 것)
  *  - 등록자 계정이 없어진 옛 요청서(m 없음)는 어느 단계도 자동 통과하지 않는다.
@@ -751,9 +808,9 @@ export const AUTO_PASS_LABEL: Record<string, string> = {
 export function requestTransition(m: Member | undefined, teamLeaderId: string | null, actor: Member | undefined = m) {
   const lv = ownPaymentRule.autoLevel(m, teamLeaderId, actor);
   if (!m || lv === "staff") return staffRequest(teamLeaderId);
+  // 대표 자기 건은 팀장 단계만 통과한다. 관리팀 확인은 누가 대신 올렸든 남긴다(ownPaymentRule.ceoAfterAdmin)
   const flags =
-    lv === "ceo" ? { REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "Y" }
-    : lv === "admin" ? { REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" }
+    lv === "admin" && !isCeo(m) ? { REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" }
     : { REQ_MANAGER: "Y", REQ_ADMIN: "N", REQ_CEO: "N" };
   return { ...flags, REQ_MANAGER_ID: m.neo_id, lineStatus: approvalLineStatus(flags) };
 }

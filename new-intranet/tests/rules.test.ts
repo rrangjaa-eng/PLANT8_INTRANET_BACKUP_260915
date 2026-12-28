@@ -150,7 +150,7 @@ describe("견적 줄 잠금", () => {
 
 describe("지급요청", () => {
   const pay = (o: Record<string, string | null>) => ({
-    pay_wirteid: "staff", REQ_MANAGER: "N", REQ_MANAGER_ID: "lead", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "Y", leader_now: "lead", ...o,
+    pay_wirteid: "staff", REQ_MANAGER: "N", REQ_MANAGER_ID: "lead", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "Y", leader_now: "lead", due_date: null, ...o,
   });
   it("막힌 상태가 없다: 대표 승인 전이고 반려·임시저장이 아니면 누군가 결재할 수 있고, 아니면 작성자가 고칠 수 있다 (옛 자료 조합 전부)", () => {
     const stuck: string[] = [];
@@ -205,11 +205,11 @@ describe("지급요청", () => {
   });
   it("팀장 결재는 늘 지금 팀장만: 대기 중인 건도, 승인 뒤 취소(반려)도 (사용자 결정)", () => {
     const other = { ...leader, neo_id: "newlead" };
-    expect(paymentActions(other, pay({ leader_now: "newlead" }))).toEqual(["leaderApprove", "leaderReject"]);
-    expect(paymentActions(leader, pay({ leader_now: "newlead" }))).toEqual([]);
+    expect(paymentActions(other, pay({ leader_now: "newlead", due_date: null }))).toEqual(["leaderApprove", "leaderReject"]);
+    expect(paymentActions(leader, pay({ leader_now: "newlead", due_date: null }))).toEqual([]);
     // 예전 팀장이 승인했어도 취소는 지금 팀장이 한다
-    expect(paymentActions(leader, pay({ REQ_MANAGER: "Y", leader_now: "newlead" }))).toEqual([]);
-    expect(paymentActions(other, pay({ REQ_MANAGER: "Y", leader_now: "newlead" }))).toEqual(["leaderReject"]);
+    expect(paymentActions(leader, pay({ REQ_MANAGER: "Y", leader_now: "newlead", due_date: null }))).toEqual([]);
+    expect(paymentActions(other, pay({ REQ_MANAGER: "Y", leader_now: "newlead", due_date: null }))).toEqual(["leaderReject"]);
   });
   it("지금 팀장이 없으면 팀장 결재 칸에 남은 예전 팀장도 결재·취소하지 못하고 「팀장 없음」으로 멈춘다", () => {
     expect(paymentActions(leader, pay({ leader_now: null }))).toEqual([]);
@@ -217,7 +217,7 @@ describe("지급요청", () => {
     expect(paymentStuckNoLeader(pay({ leader_now: null }))).toBe(true);
     // 관리팀이 먼저 승인했어도 팀장 결재가 남아 있으면 멈춘 것
     expect(paymentStuckNoLeader(pay({ leader_now: null, REQ_ADMIN: "Y" }))).toBe(true);
-    expect(paymentStuckNoLeader(pay({ leader_now: "lead" }))).toBe(false);
+    expect(paymentStuckNoLeader(pay({ leader_now: "lead", due_date: null }))).toBe(false);
     expect(paymentStuckNoLeader(pay({ leader_now: null, REQ_MANAGER: "Y" }))).toBe(false); // 팀장 승인은 이미 났다
     expect(paymentStuckNoLeader(pay({ leader_now: null, PAY_STATUS: null }))).toBe(false); // 요청 전
     // 관리팀 결재는 그대로 할 수 있다 (팀장보다 먼저 승인 가능, 12-17 결정)

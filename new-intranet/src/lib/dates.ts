@@ -103,10 +103,19 @@ export function eventEndIso(v: string | null | undefined): string | null {
   const d = parseYmd(end) ?? parseYmd(start);
   return d ? isoOf(d) : null;
 }
-/** "YYYY-MM-DD" 다음 날 (달·해 넘김 포함) */
-export function nextDayIso(iso: string): string {
+/** "YYYY-MM-DD" 에서 며칠 뒤(음수면 앞) 날짜 (달·해 넘김 포함) */
+export function addDaysIso(iso: string, days: number): string {
   const [y, m, d] = iso.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+/** "YYYY-MM-DD" 다음 날 */
+export const nextDayIso = (iso: string): string => addDaysIso(iso, 1);
+/** 기다린 날: 그날이 1일째. "2026-12-24 …" 부터 12월 28일이면 5. 읽을 수 없거나 앞날이면 null */
+export function dayCount(from: string | null | undefined, today = kstTodayIso()): number | null {
+  const p = parseYmd((from ?? "").slice(0, 10));
+  if (!p) return null;
+  const n = Math.round((Date.parse(today) - Date.parse(isoOf(p))) / 86_400_000) + 1;
+  return n >= 1 ? n : null;
 }
 /** 법인카드 표에 복사해 두는 행사일: 시작일 10자 (옛 자료와 같은 형식, 칸이 CHAR(10)) */
 export const eventDateOf = (projectDate: string | null | undefined) => toDot(splitProjectDate(projectDate).start);
