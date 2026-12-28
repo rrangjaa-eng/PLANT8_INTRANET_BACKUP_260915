@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
-import { exec, one } from "@/lib/db";
+import { exec, nowKst, one, pool } from "@/lib/db";
 import { ackOldInput, cancelCutover, getCutover, getSyncState, noteOldInput, noteSyncCheck, oldInputOpen, oldInputWatch, requestCutover } from "@/lib/cutover";
 
 const ROOT = path.resolve(__dirname, "..");
@@ -94,6 +94,31 @@ describe("확인함·예약·취소 저장", () => {
     expect(await getSyncState()).toMatchObject({ old_input_ack_by: "시험", old_input_ack_at: st?.old_input_ack_at });
     expect(notes).toEqual(["페이먼트 수정 2"]);
   });
+  it("누르고 잠금을 기다리는 사이 새 입력이 적히면 확인함으로 적지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await put(F1);
+    const job = await pool().getConnection(); // 가져오기 회차
+    try {
+      await job.beginTransaction();
+      await job.query("SELECT id FROM app_sync_state WHERE id = 1 FOR UPDATE");
+      const ack = ackOldInput(F1, "시험");
+      await new Promise((ok) => setTimeout(ok, 400));
+      await job.query("UPDATE app_sync_state SET old_input_fp = ? WHERE id = 1", [F2]);
+      await job.commit();
+      expect(await ack).toBe("changed");
+    } finally {
+      await job.rollback();
+      job.release();
+    }
+    expect(await getSyncState()).toMatchObject({ old_input_fp: F2, old_input_ack_fp: null });
+  });
+  it("전환 저장(cutover.ts)의 트랜잭션은 잠금이 맨 앞이다: 앞선 읽기가 보는 시점을 굳히지 않게", () => {
+    const code = read("src/lib/cutover.ts");
+    const heads = [...code.matchAll(/\btx\(async \(c\) => \{\s*(?:\/\/[^\n]*\n\s*)*([^\n]+)/g)].map((m) => m[1]);
+    expect(heads.length).toBe(2);
+    expect(code).toMatch(/async function requestOn\([^\n]*\{\n\s*const cur = \(await holdCutover\(c\)\)!;/);
+    for (const h of heads) expect(h).toMatch(/holdCutover\(c\)|FOR UPDATE/);
+  });
   it("비교를 마치지 못한 동안은 확인할 수 없다", async (ctx) => {
     if (!up) return ctx.skip();
     await put(F1);
@@ -126,8 +151,12 @@ describe("확인함·예약·취소 저장", () => {
     await expect(ackOldInput(F1, "시험", fail)).rejects.toThrow("기록 실패");
     expect(oldInputOpen(await getSyncState())).toBe(true);
     await exec("DELETE FROM app_cutover WHERE id = 1");
-    await exec("UPDATE app_sync_state SET imported_ref = 'sync/a.fp.txt', pending_ref = NULL WHERE id = 1");
+    await exec("UPDATE app_sync_state SET imported_ref = 'sync/a.fp.txt', pending_ref = NULL, checked_at = '2026-12-23 10:00:00' WHERE id = 1");
     const me = { neo_id: "__t", neo_name: "시험" };
+    // 자동 가져오기가 멈춰 있으면 받지 않는다: 저장만 막히고 전환을 시작할 회차가 없다
+    expect(await requestCutover(me, "sync/a.fp.txt")).toMatch(/돌지 않아/);
+    expect((await getCutover())?.status).toBe("canceled");
+    await exec("UPDATE app_sync_state SET checked_at = ? WHERE id = 1", [nowKst()]);
     await expect(requestCutover(me, "sync/a.fp.txt", fail)).rejects.toThrow("기록 실패");
     expect((await getCutover())?.status).toBe("canceled");
     // 두 사람이 함께 눌러도 한 사람만 예약되고 기록도 한 번

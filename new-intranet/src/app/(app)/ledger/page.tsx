@@ -260,7 +260,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                         <input type="hidden" name="pro_num" value={l.r.pro_num} />
                         <input type="hidden" name="was" value={ledgerSig(l.r)} />
                         <input type="hidden" name="back" value={back} />
-                        <DelButton what={`${shownName(l.r.project_name)} 대조표에서`} message={`「${l.rest}」${josa(String(l.rest), "을를")} ${year}년 대조표에서 제외하시겠습니까?\n적어 둔 회계 원장 금액만 지워지고 프로젝트 기록은 그대로입니다.`} />
+                        <DelButton what={`${shownName(l.r.project_name)} 대조표에서`} message={`「${l.rest}」${josa(String(l.rest), "을를")} ${year}년 대조표에서 제외하시겠습니까?\n적어 둔 회계 원장 금액과 비용 메모가 지워지고 프로젝트 기록은 그대로입니다.`} />
                       </ActionForm>
                     </div>
                   ) : l.r.memo ? <span className="sub">비용 메모: {l.r.memo}</span> : null}

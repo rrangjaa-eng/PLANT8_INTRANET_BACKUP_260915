@@ -9,6 +9,7 @@ import { LastEdit } from "@/components/LastEdit";
 import { audit, auditView, ledgerNote, LOST_ACTION, SYSTEM_ACTOR, type AuditKind } from "@/lib/audit";
 import { exec, pool, tx } from "@/lib/db";
 import { lastEdit } from "@/lib/repo/lastEdit";
+import { logApproval } from "@/lib/repo/projects";
 import { RESTORE_LOST_MARK } from "@/lib/restoreHold";
 
 const KIM = { neo_id: "__t37kim", neo_name: "김시험" };
@@ -79,6 +80,25 @@ describe("마지막으로 고친 사람과 시각 (로컬 DB)", () => {
     expect(await lastEdit("lines", N + 1)).toMatchObject({ who: "이시험" });
     await put("line", "추가");
     expect((await lastEdit("lines", N))?.who).toBe("김시험"); // 그 뒤의 저장이 이긴다
+  });
+  it("결재(승인요청·승인·반려·승인취소)와 자동 승인 풀림은 내용을 저장한 것이 아니다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await put("project", "수정");
+    await put("payment", "수정");
+    for (const step of ["manager", "leader", "admin", "ceo", "ceoCancel", "reopen"]) await logApproval("project", N, N, step, LEE as never, "");
+    for (const step of ["request", "leaderApprove", "leaderReject", "ceoApprove"]) await logApproval("payment", N, N, step, LEE as never, "");
+    expect(await lastEdit("project", N)).toMatchObject({ who: "김시험", what: "프로젝트 수정" });
+    expect(await lastEdit("payment", N)).toMatchObject({ who: "김시험", what: "페이먼트 수정" });
+    await exec("DELETE FROM app_approval_log WHERE actor_id = ?", [LEE.neo_id]);
+  });
+  it("복사한 프로젝트의 실행가 화면에는 항목을 함께 만든 복사가 보인다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await put("project", "복사", LEE);
+    expect(await lastEdit("lines", N)).toMatchObject({ who: "이시험", what: "프로젝트 복사" });
+    await put("project", "수정");
+    expect((await lastEdit("lines", N))?.who).toBe("이시험"); // 프로젝트 내용 수정은 실행가 화면의 저장이 아니다
+    await put("line", "수정");
+    expect(await lastEdit("lines", N)).toMatchObject({ who: "김시험", what: "견적 항목 수정" });
   });
   it("전환을 마쳤으면 그 앞(시험 기간)의 기록은 보이지 않는다", async (ctx) => {
     if (!up) return ctx.skip();

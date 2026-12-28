@@ -23,6 +23,8 @@ export function noticeText(st: Pick<Settings, "notice" | "noticeUntil">, todayIs
 export const SYNC_LATE_MIN = 50;
 
 const utcOf = (kst: string) => Date.parse(`${kst.slice(0, 19).replace(" ", "T")}+09:00`);
+/** 가져오기 작업이 적은 시각(한국 시간)이 SYNC_LATE_MIN 분보다 오래됐는가. 맨 아래 안내와 전환 예약(cutover.cutoverRef)이 같은 이 판단을 쓴다. 시각을 읽지 못하면 오래된 것으로 본다 */
+export const syncLate = (kst: string, now: Date = new Date()): boolean => !(now.getTime() - utcOf(kst) <= SYNC_LATE_MIN * 60_000);
 
 /**
  * 맨 아래 한 줄(불편-47). 덤프를 뜬 때(반영된 자료)를 보이고, 실패·멈춤이면 글이 바뀐다. 메일은 보내지 않는다.
@@ -41,11 +43,10 @@ export function sourceNote(
   const today = nowKst(now).slice(0, 10);
   const day = at.slice(0, 10) === today ? "" : `${at.slice(0, 10).replace(/-/g, ".")} `;
   const head = `예전 인트라넷 자료 ${day}${at.slice(11, 16)}까지`;
-  const old = (kst: string) => now.getTime() - utcOf(kst) > SYNC_LATE_MIN * 60_000;
-  const late = old(s.checked_at);
+  const late = syncLate(s.checked_at, now);
   if (failing || late || sourceSilent(s.pending_ref ?? s.imported_ref, now))
     return { text: `${head} · 가져오기가 멈췄습니다. 그 뒤 예전 인트라넷에 입력한 것은 아직 여기에 없으니 다시 입력하지 말고 관리팀에 알려 주세요.`, bad: true };
-  if (s.pending_ref && okAt && old(okAt))
+  if (s.pending_ref && okAt && syncLate(okAt, now))
     return { text: `${head} · 새로 온 자료를 가져오는 일이 늦어지고 있습니다. 그 뒤 예전 인트라넷에 입력한 것은 아직 여기에 없으니 다시 입력하지 말고 관리팀에 알려 주세요.`, bad: true };
   return { text: `${head} · 예전 인트라넷에 새로 입력한 것은 15분쯤 뒤에 보입니다.`, bad: false };
 }

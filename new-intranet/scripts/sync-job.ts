@@ -31,7 +31,7 @@ import { allSubteamsOf } from "../src/lib/settingsRules";
 import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeAws, promoteStage, settleImportedProjects, splitBizNames, zeroDatesToNull, decodeOldEntities } from "./syncMerge";
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import {
-  AFTER_CUTOVER_DAYS, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, markCutoverRunning, noteCutoverClosed, noteCutoverResult, noteOldInput,
+  AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, markCutoverRunning, noteCutoverClosed, noteCutoverResult, noteOldInput,
   noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, oldInputWatch, recordCutoverDone, syncHealth, takeCutover, type Cutover,
 } from "../src/lib/cutover";
 import { dumpRefAt, dumpWhen, sourceSilent } from "../src/lib/syncDump";
@@ -352,7 +352,8 @@ async function backup(project: string, instance: string) {
  * keepPartnerAccounts: 옛 표를 바꾸기 전에 나눈 값과 그때의 업체 이름·옛 계좌 칸(live_raw)을 떠 두고,
  *   마지막 가져오기 기준(<DB>_aws)의 옛 칸 값(base_raw)을 함께 적는다.
  *   떠 둔 것은 전환이 끝날 때까지 지우지도 고치지도 않는다(clearPartnerKeep). 멈춘 전환을 다시 하면 처음 떠 둔 그것을 그대로 쓴다:
- *   그때 DB 는 이미 덤프로 바뀌었고 기준도 지워져, 다시 뜨면 예전 계좌를 「이 시스템에서 고친 계좌」로 잘못 보아 새 계좌를 덮는다.
+ *   그때 DB 는 이미 덤프로 바뀌어, 다시 뜨면 예전 계좌를 「이 시스템에서 고친 계좌」로 잘못 보아 새 계좌를 덮는다.
+ * finishCutoverDone: 떠 둔 것과 기준 DB 는 「완료」로 적은 뒤에만 지운다. checkPartnerBase: 둘 다 없으면 바꾸기 전에 멈춘다.
  * carryPartnerAccounts: 옛 표와 구버전 자료를 다시 넣은 뒤에 부른다. 한 트랜잭션. 떠 둔 것은 읽기만 하므로 몇 번 불러도 같다.
  *  - 이 시스템에서 고친 계좌(EDITED)만 되살리고 예전 한 칸도 그 값으로 맞춘다.
  *  - 업체 번호가 같고 이름이 떠 둘 때 이름 또는 지난 기준 이름과 같을 때만 붙인다. 번호가 다른 업체에 다시 쓰였으면 붙이지 않고, 그 번호에 남은 나눈 값도 치워 덤프 값으로 다시 나누게 한다.
@@ -379,6 +380,19 @@ const EDITED = `(K.has_live = 1 AND ${sameRaw("K.raw", "K.live_raw")} AND NOT (K
 async function partnerKept(): Promise<boolean> {
   const [r] = await pool().query("SELECT EXISTS (SELECT 1 FROM app_partner_account_keep) OR EXISTS (SELECT 1 FROM app_partner_info WHERE com_name IS NOT NULL) k");
   return Number((r as { k: number }[])[0].k) === 1;
+}
+/**
+ * 업체 계좌를 어디서 고쳤는지 가릴 자료(떠 둔 줄 또는 지난 기준)가 있는지 본다. 아무것도 바꾸기 전에 부른다(읽기만).
+ * 둘 다 없으면 모든 업체가 「기준에 없음 = 이 시스템에서 고침」이 되어 옛 계좌가 덤프의 새 계좌를 덮으므로, 넘겨짚지 않고 멈춘다.
+ */
+export async function checkPartnerBase(base: string, resuming: boolean) {
+  if (await tableExists(base, "fone_partners")) return;
+  const has = async (sql: string) => ((await pool().query(sql))[0] as unknown[]).length > 0;
+  if (resuming && (await has("SELECT 1 FROM app_partner_account_keep WHERE has_base = 1 LIMIT 1"))) return;
+  if (!(await has("SELECT 1 FROM app_partner_account LIMIT 1"))) return;
+  throw new Error(
+    `업체 계좌를 어느 쪽에서 고쳤는지 가릴 지난 기준(${base})${resuming ? "과 앞 전환이 떠 둔 계좌가" : "이"} 없어 전환하지 않았습니다. 그대로 바꾸면 예전 인트라넷에서 바뀐 계좌가 옛 계좌로 되돌아갈 수 있습니다. 시스템 담당에게 알려 주세요`,
+  );
 }
 /** resuming: 멈춘 전환을 다시 하는 중. 아니면 남아 있는 것은 지난 전환 것이라 버리고 새로 뜬다. 한 트랜잭션이라 반만 뜬 채 남지 않는다 */
 export async function keepPartnerAccounts(base: string, resuming: boolean) {
@@ -447,6 +461,21 @@ export async function carryPartnerAccounts() {
   log(
     `업체 계좌: 새 인트라넷에서 고친 값은 그대로 둠(예전 칸도 맞춘 곳 ${kept}), 고치지 않은 ${fresh}곳은 예전 인트라넷 값을 따름, 번호는 같고 업체 이름이 달라 붙이지 않은 ${other}곳, 사라진 업체 ${gone}곳 치움. 사업자등록번호·사용 중지를 치운 업체 ${infoGone}곳`,
   );
+}
+
+/**
+ * 전환을 「완료」로 적고, 그 뒤에야 다시 할 때 쓰는 것(떠 둔 업체 계좌·지난 기준 DB)을 지운다.
+ * 지우기가 실패해도 전환은 끝난 것이라 경고만 남긴다(한 달 뒤 정리가 다시 지운다).
+ */
+export async function finishCutoverDone(msg: string, byScreen: boolean, base: string) {
+  if (byScreen) await finishCutover(true, msg);
+  else await recordCutoverDone(msg);
+  try {
+    await clearPartnerKeep();
+    await pool().query(`DROP DATABASE IF EXISTS \`${base}\``);
+  } catch (e) {
+    warn(`전환은 끝났지만 떠 둔 업체 계좌·지난 기준(${base})을 지우지 못했습니다(한 달 뒤 정리가 지웁니다): ${errorSummary(e)}`);
+  }
 }
 
 export type CutoverPick = { go: true; ref: string } | { go: false; msg: string };
@@ -565,6 +594,7 @@ async function fullReplace(
   // 업체 이름·계좌를 견줄 기준부터 맞춘다. 이미 떠 둔 것이 있으면(멈춘 전환을 다시 함) 그것을 쓰므로 기준을 보지 않는다
   const last = await importedRef();
   if (last && !(a.resuming && (await partnerKept())) && !(await ensureBase(a, last))) throw new Error("Cloud SQL에서 다른 작업이 진행 중입니다. 잠시 뒤 다시 실행하세요");
+  await checkPartnerBase(a.names.base, a.resuming);
   // 덤프를 먼저 따로 받아 원본 지문과 견준다. 다르면 운영 DB에는 손대지 않고 멈춘다
   log(`먼저 따로 받아 확인: gs://${a.bucket}/${a.files.dump}`);
   if ((await stageDump(a.project, a.instance, a.bucket, a.files.dump, a.database, a.names.stage)) === "busy")
@@ -598,7 +628,7 @@ async function fullReplace(
 }
 
 /**
- * 전환 본체: 덤프로 옛 표를 바꾸고 지문이 맞은 뒤의 DB 일 전부 (에서 떼어 냄).
+ * 전환 본체: 덤프로 옛 표를 바꾸고 지문이 맞은 뒤의 DB 일 전부.
  * 빈 날짜·바꿔 적은 기호 → 비밀번호 맞추기 → 시험 자료 비우기 → 구버전 자료 → 새 번호 시작 → 지웠던 프로젝트·번호 → 업체 계좌 → 옛 값 정리 →
  * 연결 표·전환 뒤 장치 → 평문 비밀번호 비우기 → 전환 사진·대조표 → 변경 기록. 클라우드(버킷·Cloud SQL) 일은 steps 로만 받아
  * tests/cutover-body.test.ts 가 로컬 DB 에서 이 순서 그대로 돌려 본다.
@@ -634,8 +664,8 @@ export async function cutoverBody(
     await pool().query(`DELETE FROM \`${table}\`${where ? ` WHERE ${where}` : ""}`);
     log(`비움: ${table}`);
   }
-  // 지난 기준은 버린다. 걸러 받은 이번 덤프(stage)는 「전환에 쓴 예전 인트라넷 자료」로 한 달 남겨 대조표와 전환 뒤 감시(watchAfterCutover)가 쓴다
-  await pool().query(`DROP DATABASE IF EXISTS \`${a.names.base}\``);
+  // 지난 기준(base)은 여기서 버리지 않는다: 이 뒤에서 멈추면 다시 할 때 업체 계좌를 가리는 데 쓴다(finishCutoverDone 이 완료 뒤 지운다).
+  // 걸러 받은 이번 덤프(stage)는 「전환에 쓴 예전 인트라넷 자료」로 한 달 남겨 대조표와 전환 뒤 감시(watchAfterCutover)가 쓴다
   // 구버전 자료를 다시 넣는다(번호 기록을 새로 하고, 구버전 페이먼트에 붙은 기록을 새 번호로 옮긴다)
   // 전환 뒤 자료는 마지막 모습이라 확인표가 어긋나면 끝남으로 치지 않는다(다시 예약하면 처음부터 다시 넣고 다시 확인한다)
   const c24 = await steps.cafe24();
@@ -679,7 +709,7 @@ export async function cutoverBody(
   // 비교 기준은 처음 시도 때 적은 지문(app_cutover_pass)이라, 여기서 비운 뒤 멈춰도 다시 할 때 바뀐 비밀번호를 놓치지 않는다(코덱스 검토 12-17)
   const [wiped] = await pool().query("UPDATE fone_member m JOIN app_member_auth a ON a.neo_id = m.neo_id SET m.neo_pass = '' WHERE m.neo_pass <> ''");
   log(`옛 비밀번호 칸 비움: ${(wiped as { affectedRows: number }).affectedRows}명`);
-  const msg = `${dumpWhen(a.ref)} 시점의 예전 인트라넷 자료(지문 일치)와 cafe24 인트라넷 자료만 남겼습니다. 시스템 설정·비밀번호·변경 기록·업체 계좌는 그대로 두었습니다.${
+  const msg = `${dumpWhen(a.ref)} 시점의 예전 인트라넷 자료(지문 일치)와 cafe24 인트라넷 자료로 바꿨습니다. 그대로 둔 것: ${CUTOVER_KEEP}.${
     settled.dropped || settled.kept ? ` 새 인트라넷에서 지웠던 프로젝트 ${settled.dropped}건은 다시 지웠습니다${settled.kept ? `(딸린 자료가 있어 남긴 것 ${settled.kept}건)` : ""}.` : ""
   }${settled.renumbered ? ` 번호가 겹치거나 없던 프로젝트 ${settled.renumbered}건에 새 번호를 붙였습니다(가져오기 기록의 「번호부여」).` : ""} ` +
     `이제 예전 인트라넷 자료는 가져오지 않고, ${AFTER_CUTOVER_DAYS}일 동안 예전 인트라넷에 입력이 들어오는지만 살핍니다.` +
@@ -857,10 +887,7 @@ export async function work(project: string, bucket: string, instance: string, da
     try {
       if (forced) await markCutoverRunning(); // 그동안 화면이 저장을 받지 않게
       const msg = await fullReplace({ project, bucket, instance, database, ref, files: d.all.get(ref)!, dumps: d, names, resuming: halfway });
-      if (taken) await finishCutover(true, msg);
-      else await recordCutoverDone(msg);
-      // 전환은 끝났으므로 여기서 막혀도 실패로 적지 않는다(다음 전환은 어차피 새로 뜬다)
-      await clearPartnerKeep().catch((x) => log(`떠 둔 업체 계좌·이름을 비우지 못함: ${x instanceof Error ? x.message : x}`));
+      await finishCutoverDone(msg, !!taken, names.base);
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
       // 옛 표를 바꾸기 전에 멈췄으면 떠 둔 업체 계좌도 버린다. 남기면 다음 전환이 그 사이 직원이 고친 계좌 대신 이 옛 사본을 되돌린다.
@@ -936,7 +963,7 @@ export async function work(project: string, bucket: string, instance: string, da
     if (r.lockedSec > SLOW.syncLockSec)
       logWarn("sync", `합치기가 표를 ${r.lockedSec}초 잠가 그동안 직원 저장이 기다렸습니다(한도 ${SLOW.syncLockSec}초). 계속되면 근무 시간 화면이 느려집니다`);
     log(
-      `반영: 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}, 비밀번호 ${r.passwordChanged.length}명, 잠근 시간 ${r.lockedSec}초` +
+      `반영: 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}, 비밀번호 ${r.passwordChanged.length}명, 잠근 시간 ${r.lockedSec}초(먼저 잠근 ${r.lockedRows}줄)` +
         (r.conflicts ? `, 확인 필요 ${r.conflicts}건(app_sync_log)` : "") +
         (r.duplicates ? `, 양쪽 입력 의심 ${r.duplicates}건` : ""),
     );
@@ -1113,6 +1140,7 @@ async function closeAfterCutover(project: string, bucket: string, instance: stri
   try {
     for (const n of [names.snapshot, names.stage, names.oldInput, names.oldInputNew, names.base]) await pool().query(`DROP DATABASE IF EXISTS \`${n}\``);
     await clearPasswordNotes();
+    await clearPartnerKeep(); // 완료 뒤 지우지 못하고 남았으면(finishCutoverDone)
     for (const n of files) await deleteObject(bucket, n);
     const left = await listAll();
     if (left.length) throw new Error(`지우는 사이 버킷에 새 파일이 올라왔습니다(${left.slice(0, 5).join(", ")}). 업로드 통로가 막혔는지 확인하세요`);

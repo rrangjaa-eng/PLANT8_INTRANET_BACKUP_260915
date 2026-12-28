@@ -165,7 +165,7 @@ if [ "$PRACTICE" = 0 ]; then
     RUNNING=""
     # 작업 한 회차의 시간 제한(60분, common.sh deploy_job --task-timeout)보다 조금 더 기다린다
     for _ in $(seq 1 130); do
-      RUNNING="$(gcloud run jobs executions list --job="$JOB" --region="$REGION" --filter='NOT status.completionTime:*' --format='value(name)')"
+      RUNNING="$(running_execs)"
       [ -z "$RUNNING" ] && break
       echo "  돌고 있는 가져오기 회차가 끝나기를 기다립니다: $RUNNING"; sleep 30
     done

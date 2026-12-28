@@ -52,16 +52,18 @@ RUN_SA="$(run_default_sa)"
 roles_of_run_sa() {
   # 결과를 먼저 변수에 받는다(pipefail에서 grep -q가 일찍 끝나며 앞 명령이 실패로 잡히는 것 방지)
   local all
-  all="$(gcloud projects get-iam-policy "$PROJECT_ID" --flatten="bindings[].members" --filter="bindings.members=serviceAccount:$RUN_SA" --format="value(bindings.role)")"
+  all="$(gcloud projects get-iam-policy "$PROJECT_ID" --flatten="bindings[].members" --filter="bindings.members=serviceAccount:$RUN_SA" --format="value(bindings.role)")" || return 1
   printf '%s\n' "$all"
 }
-NOW_ROLES="$(roles_of_run_sa)"
+no_roles() { echo "기본 계정($RUN_SA)의 권한 목록을 읽지 못해 비밀·DB 권한을 뗐는지 확인하지 못했습니다. 프로젝트 소유자 계정으로 다시 실행하세요."; exit 1; }
+NOW_ROLES="$(roles_of_run_sa)" || no_roles
 for ROLE in roles/secretmanager.secretAccessor roles/cloudsql.client; do
   if printf '%s\n' "$NOW_ROLES" | grep -qx "$ROLE"; then
     gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$RUN_SA" --role="$ROLE" --all >/dev/null
   fi
 done
-LEFT="$(roles_of_run_sa | grep -E 'secretmanager|cloudsql|roles/editor|roles/owner' || true)"
+LEFT="$(roles_of_run_sa)" || no_roles
+LEFT="$(grep -E 'secretmanager|cloudsql|roles/editor|roles/owner' <<<"$LEFT" || true)"
 if [ -n "$LEFT" ]; then
   # 웹은 이제 이 계정으로 돌지 않고 자동 배포 계정도 이 계정을 쓸 수 없다. 남은 넓은 권한은 손 배포 빌드에만 닿는다 → 멈추지 않고 알린다
   echo "참고: 프로젝트 기본 계정($RUN_SA)에 넓은 권한이 남아 있습니다: $(echo $LEFT)"

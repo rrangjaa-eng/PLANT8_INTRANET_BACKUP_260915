@@ -22,7 +22,7 @@ export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", 
 const COMMON: Record<string, string> = {
   num: "번호", pro_num: "프로젝트 번호", writeid: "등록자 아이디", writeID: "등록자 아이디", writer: "등록자",
   cate1_num: "대분류 번호", cate1_name: "대분류", cate1_align: "대분류 순서", cate2_num: "소분류 번호", cate2_name: "소분류", cate2_align: "소분류 순서",
-  card_num: "카드번호", card_name: "카드명", neo_team: "국", neo_subteam: "팀", app_date: "등록 시각",
+  card_num: "카드번호", card_name: "카드명", neo_team: "국", neo_subteam: "팀", app_date: "등록 시각", stopped: "사용 중지(1)/사용 중(0)",
 };
 
 const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {

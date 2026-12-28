@@ -7,7 +7,7 @@
  * 그래서 DB 오류는 오류 이름·번호와 칸·키 이름만 남기고, 문장·값·첫 줄(메시지)은 버린다.
  * 다른 오류는 메시지와 호출 위치를 남긴다(코드가 만든 문구라 값이 없다).
  *
- * 한 줄 JSON(severity: ERROR)으로 찍는다: Cloud Run 이 심각도로 읽어 오류 경보(deploy/setup-alerts.sh)가 이것을 센다.
+ * 한 줄 JSON(severity: ERROR)으로 찍는다: Cloud Run 이 심각도로 읽어 오류 경보(deploy/alerts/server-errors.json, 거는 곳은 deploy/setup-safety.sh)가 이것을 센다.
  */
 
 type DbLike = { code?: unknown; errno?: unknown; sqlState?: unknown; sqlMessage?: unknown };

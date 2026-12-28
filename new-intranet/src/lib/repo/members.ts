@@ -4,6 +4,7 @@ import { FormError } from "../form";
 import { holdActing } from "../actorRole";
 import { holdActorRole, LOGIN_FAIL, LOGIN_LOCKED } from "../audit";
 import { ADMIN_SUBTEAM, canLogin, CEO_SUBTEAM, isCeo, keepsSeat, leaderKeyForSubteam, nameKey, roleOf, ROLE_ADMIN, ROLE_CEO, roleTeam, sameId, sameName, teamName, teamOfSubteam, type Member } from "../roles";
+import { actingMember } from "../once";
 import { activeSql, adminTeamSql, deptSql, hasIdSql, idIsSql, roleTeamSql, teamNameSql } from "../roleSql";
 import { orderSql, sqlText, type Sort } from "../sort";
 import { checkSeen, lockFresh } from "../fresh";
@@ -567,6 +568,8 @@ export async function updateMember(
  */
 export async function deleteMember(no: number, seen: string, alsoDo?: (c: PoolConnection, before: Member) => Promise<unknown>, by?: Member): Promise<Member | null> {
   return tx(async (c) => {
+    // 팀 목록부터 잡는다(등록·수정과 같은 차례): 직원 줄을 먼저 쥐면 팀 이름 바꾸기와 서로 기다린다
+    await holdTeams(c);
     const admins = await lockAdmins(no, c);
     if (by) await holdActorRole(by, c);
     else await holdActing(c);
@@ -628,6 +631,12 @@ export async function renameSubteam(from: string, to: string, c: Db): Promise<{ 
   const n = async (table: string, col: string) =>
     (await exec(`UPDATE ${table} SET ${col} = ? WHERE ${teamNameSql(col)} = ?`, [to, teamName(from)], c)).affectedRows;
   await holdTeams(c);
+  // 이름을 바꿀 직원과 누른 사람을 직원 번호 순으로 함께 잡는다. 누른 사람을 맨 뒤에 잡으면(settings.saveSettings 의 holdActing) 직원 저장과 서로 기다린다
+  await rows(
+    `SELECT neo_no FROM fone_member WHERE neo_no = ? OR ${teamNameSql("neo_subteam")} = ? OR ${teamNameSql("neo_manager")} = ? ORDER BY neo_no FOR UPDATE`,
+    [actingMember()?.neo_no ?? 0, teamName(from), teamName(from)],
+    c,
+  );
   // 차례: 팀 목록 → 직원 → 프로젝트 → 페이먼트 → 법인카드. 결재 저장이 직원 줄을 먼저 잡으므로 여기서도 직원이 앞이다
   const members = await n("fone_member", "neo_subteam");
   const leaders = await n("fone_member", "neo_manager");

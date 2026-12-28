@@ -640,3 +640,11 @@
 | 2026-12-28 | 점검 | 「계좌 바뀜」은 계좌를 고친 것뿐 아니라, 전부터 지급하던 업체명으로 업체를 새로 등록하거나 다른 업체의 이름을 바꾼 것도 알린다. 처음 거래하는 업체의 등록은 알리지 않는다 | src/lib/repo/paymentSigns.ts |
 | 2026-12-28 | 점검 | 돌아갈 주소(safePath)는 글자 모양이 아니라 브라우저가 읽은 결과로 앱 안쪽인지 본다. useEffect 는 언제 도는지 늘 적는다(tests/client-effects.test.ts) | src/lib/form.ts, src/components/PickAll.tsx |
 | 2026-12-28 | 점검 | 큰 화면을 처음 열 때 화면 전체가 지워졌다 다시 그려지던 것은 Next 15 안의 React 오류(418)다. React 19.3 의 공식 고침을 빌드할 때 넣고, Next 를 올려 이미 고쳐졌으면 뺀다 | scripts/reactReplayFix.cjs, next.config.ts |
+| 2026-12-28 | 작업 모으기 | 15분 가져오기가 줄을 잠그는 방법은 한 벌만 둔다(syncMerge.lockTouched). 건드릴 줄과 그 줄에 이어진 견적 항목·페이먼트까지, 화면 저장과 같은 표 차례(db.ts tx 주석)와 번호 순으로 먼저 잠근 뒤 견준다. 지우기도 잠근 줄만 기본 키로 지운다(deleteOne) | scripts/syncMerge.ts, tests/sync-race.test.ts |
+| 2026-12-29 | 불편-37 | 「마지막 저장」은 내용을 저장한 것만 센다. 승인요청·승인·반려·승인취소와 자동 승인 풀림은 세지 않고, 복사로 만든 프로젝트는 복사한 때를 보인다. 다른 프로젝트로 옮긴 법인카드·리저브는 떠난 프로젝트의 변경 기록에도 나온다 | src/lib/repo/lastEdit.ts, src/lib/audit.ts, tests/last-edit.test.ts |
+| 2026-12-29 | 불편-29 | 직원 삭제도 팀 목록을 먼저 잡고, 팀 이름 바꾸기는 누른 사람과 바꿀 직원을 번호 순으로 함께 잡는다. 가져오기도 화면 저장과 같은 차례·번호 순으로 먼저 잠근 뒤 새 인트라넷에서 손댔는지 정한다. 기록에 적는 이름은 잠근 뒤의 지금 이름이다 | src/lib/repo/members.ts, scripts/syncMerge.ts, src/lib/actorRole.ts, tests/acting-role.test.ts, tests/sync-race.test.ts |
+| 2026-12-29 | 불편-48 | 전환은 「완료」로 적은 뒤에만 떠 둔 업체 계좌와 지난 기준 DB를 지운다. 가릴 자료가 없으면 바꾸기 전에 멈춘다. 자동 가져오기가 50분 넘게 멈춰 있으면 전환 예약을 받지 않는다. 전환 때 남는 것은 CUTOVER_KEEP_LIST 한 곳에서 정한다 | scripts/sync-job.ts, src/lib/cutover.ts, tests/cutover-account.test.ts, tests/cutover-keep.test.ts |
+| 2026-12-29 | 불편-48 | 운영 스크립트는 끝나지 않은 가져오기 회차를 running_execs 한 곳에서 찾는다(gcloud 날짜 칸은 --filter로 거르지 않음). 도중에 끊긴 일은 표시를 남겨 다시 돌렸을 때 이어서 안내한다: 새 업로드 토큰은 비밀 꼬리표 ec2-paste, 처음 설치는 빈 DB <DB>_installing | deploy/common.sh, deploy/setup-sync.sh, deploy/setup-gcp.sh, tests/ops-steps.test.ts |
+| 2026-12-29 | 불편-55 | 폭 규칙(max-width)에는 screen을 꼭 적어 인쇄에 섞이지 않게 한다. 인쇄에도 쓸 것은 print를 함께 적고 시험의 PAPER_OK에 이유를 남긴다. 이름표 하나에는 보이는 칸을 하나만 둔다 | src/app/globals.css, tests/breakpoints.test.ts, tests/label-focus.test.ts |
+| 2026-12-29 | 불편-54, 결정 | 검색 칸에 적은 말이 Cloud Run 접속 기록의 주소에 남는 것은 막지 않고 그대로 둔다(사용자 결정). 운영 문서에는 남을 수 있다고 사실대로 적는다 | docs/operations.md |
+| 2026-12-29 | 불편-29, 결정 | 전환 전에 예전 인트라넷에서 견적 항목 금액이 바뀌어 넘어와도 새 인트라넷의 팀장 승인은 풀지 않는다(사용자 결정). 시험 기간에만 생기고, 그때의 승인은 전환할 때 예전 인트라넷 자료로 바뀐다 | scripts/syncMerge.ts |

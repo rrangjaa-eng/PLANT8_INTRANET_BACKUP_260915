@@ -154,7 +154,7 @@ async function readNew(raw: RawNew, where: string): Promise<LineInput> {
   }, where);
 }
 
-/** 변경 기록은 저장과 같은 트랜잭션(c) 안에서 적는다: 밖에서 다시 읽으면 그사이 남이 저장한 값이 내 기록에 섞인다(동시-16) */
+/** 변경 기록은 저장과 같은 트랜잭션(c) 안에서 적는다: 밖에서 다시 읽으면 그사이 남이 저장한 값이 내 기록에 섞인다(동시-16). locked: 잠근 뒤의 승인 상태(lockOpenProject) */
 async function auditNew(me: Awaited<ReturnType<typeof requireUser>>, proNum: number, ids: number[], locked: boolean, c: Db) {
   for (const id of ids) {
     const made = await getLine(id, c);
@@ -217,13 +217,13 @@ export async function addLineRow(input: { pro_num: number; once: string } & Reco
     if (!canAddLine(me, p, isAdjustInput(v))) throw new FormError(LOCKED_ADD);
     await pruneOnceTokens();
     const done = await tx(async (c) => {
-      await lockOpenProject(p.pro_num, me, c, locked);
+      const still = await lockOpenProject(p.pro_num, me, c, locked);
       const claim = await claimRow(once, c, rowSig(raw));
       if (!claim.first) return { again: await againRow(claim, c) };
       const id = await insertLine(p.pro_num, v, me.neo_id, c);
       await noteRow(once, id, c);
       const reopened = await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c);
-      await auditNew(me, p.pro_num, [id], locked, c);
+      await auditNew(me, p.pro_num, [id], still, c);
       return { reopened };
     });
     if (done.again) return done.again;
@@ -399,7 +399,7 @@ export async function saveLinesBulk(fd: FormData) {
     if (fresh.length) await pruneOnceTokens();
     const { reopened, added, bound } = await tx(async (c) => {
       // 잠긴 프로젝트는 고칠 줄이 없고(lineEditable) 관리팀의 조정 줄만 들어온다(canAddLine)
-      await lockOpenProject(p.pro_num, me, c, locked && !changes.length);
+      const still = await lockOpenProject(p.pro_num, me, c, locked && !changes.length);
       const held = await lockLinesForEdit(changes.map((ch) => ch.line), c, fresh.length > 0);
       for (const ch of changes) await writeRow(ch, held.get(Number(ch.line.num))!, me.neo_id, c);
       const out: number[] = [];
@@ -417,7 +417,7 @@ export async function saveLinesBulk(fd: FormData) {
       const reopened = changes.length || out.length ? await reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c) : false;
       for (const ch of changes)
         await audit(me, { kind: "line", action: "수정", num: ch.line.num, pro: p.pro_num, title: lineTitle(ch.line), before: { ...ch.line, ...held.get(Number(ch.line.num)) }, after: await getLine(ch.line.num, c) }, c);
-      await auditNew(me, p.pro_num, out, locked, c);
+      await auditNew(me, p.pro_num, out, still, c);
       return { reopened, added: out.length, bound: await boundNote(p.pro_num, changes, c) };
     }).catch((e) => {
       if (e instanceof LineTaken && e.num) redirect(`${withMsg(back, e.message, "error")}&showline=${e.num}`);

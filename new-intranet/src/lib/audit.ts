@@ -287,6 +287,16 @@ export const SAVES_ONLY = { sql: "kind <> 'login' AND action <> ?", params: [VIE
 /** 지금 자료에 실제로 남아 있는 저장만 고르는 조건. DB 되살리기로 사라진 저장(restoreHold.RESTORE_LOST_MARK 로 다시 넣은 기록)을 더 뺀다. 변경 기록 화면은 쓰지 않는다(거기서는 보여야 한다) */
 export const LIVE_SAVES = { sql: `${SAVES_ONLY.sql} AND title NOT LIKE ?`, params: [...SAVES_ONLY.params, `${RESTORE_LOST_MARK}%`] } as const;
 
+/**
+ * 다른 프로젝트로 옮긴 기록은 옮겨 간 쪽 번호(pro_num)로 남는다. 떠난 프로젝트는 바뀐 칸의 전 값으로 찾는다(diffRows 의 [전, 후]).
+ * 프로젝트를 옮길 수 있는 종류와 그 번호 칸. 변경 기록의 「이 프로젝트 기록만」과 repo/lastEdit 가 함께 쓴다
+ */
+const PROJECT_COLS = { card: ["event_num"], reserve: ["moved_from", "from_pro_num"] } as const satisfies Partial<Record<AuditKind, readonly string[]>>;
+export const movedOut = (pro: number, kinds: readonly (keyof typeof PROJECT_COLS)[] = ["card", "reserve"]): { sql: string; params: unknown[] } => {
+  const hits = kinds.flatMap((kind) => PROJECT_COLS[kind].map((col) => [kind, `%"${col}":["${pro}",%`]));
+  return { sql: `(${hits.map(() => "(kind = ? AND detail LIKE ?)").join(" OR ")})`, params: hits.flat() };
+};
+
 function where(f: AuditFilter) {
   const w: string[] = ["1=1"];
   const p: unknown[] = [];
@@ -294,7 +304,11 @@ function where(f: AuditFilter) {
   else if (f.routineOff) (w.push(SAVES_ONLY.sql), p.push(...SAVES_ONLY.params));
   if (f.action) (w.push("action = ?"), p.push(f.action));
   if (f.actor) (w.push("actor_id = ?"), p.push(f.actor));
-  if (f.pro) (w.push("pro_num = ?"), p.push(f.pro));
+  if (f.pro) {
+    const left = movedOut(f.pro);
+    w.push(`(pro_num = ? OR ${left.sql})`);
+    p.push(f.pro, ...left.params);
+  }
   if (f.num) (w.push("target_num = ?"), p.push(f.num));
   if (f.q) (w.push("(title LIKE ? OR detail LIKE ?)"), p.push(likeOf(f.q), likeOf(f.q)));
   // 기간을 거꾸로 넣었으면 바꿔서 찾는다

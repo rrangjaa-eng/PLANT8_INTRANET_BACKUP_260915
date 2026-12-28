@@ -92,6 +92,9 @@ const CARD_EVENT_COLS = ["event_tit", "event_date"];
  */
 const LINE_STATUS_COL = "pay_status";
 const PAIRED_ORDER = ["QUOTATION_LINE", "QUOTATION_PAYMENT"];
+/** 새 DB 줄을 잠그는 차례(src/lib/db.ts 의 tx 와 같다). 여기에 없는 표는 맨 뒤에 이름 순 */
+export const LOCK_ORDER = ["fone_member", "fone_project", ...PAIRED_ORDER, "CARD_USED", "fone_card", "fone_partners", "fone_client", "REPORT_CATEGORY1", "REPORT_CATEGORY2"];
+const lockRank = (x: string) => (LOCK_ORDER.includes(x) ? LOCK_ORDER.indexOf(x) : LOCK_ORDER.length);
 /**
  * 같은 뜻을 여러 모양으로 적는 칸: 두 칸 식(a·b)이 같은 뜻인가. 모양만 다른 값은 「고친 것」으로 보지 않는다
  * (그렇게 보면 예전 인트라넷에서 넣은 계산서·승인을 받지 못하고, 고치지 않은 줄을 고쳤다고 남긴다). 읽는 규칙은 화면과 같은 한 곳을 쓴다.
@@ -122,6 +125,8 @@ export type MergeResult = {
   tables: TableResult[];
   /** 반영 트랜잭션이 새 DB를 잠그고 있던 시간(초). 가져오기 기록에 남겨 길어지는지 본다 */
   lockedSec: number;
+  /** 견주기 전에 잠근 새 DB 줄 수(lockTouched) */
+  lockedRows: number;
   inserted: number;
   updated: number;
   deleted: number;
@@ -384,21 +389,30 @@ const attachedTo = (table: string): { table: string; col: string; also?: string 
   ...CUTOVER_CONSTRAINTS.flatMap((r) => (r.kind === "fk" && r.onDelete === "CASCADE" && r.ref === table && r.table !== "app_ledger" ? [{ table: r.table, col: r.col }] : [])),
   ...(table === "REPORT_CATEGORY1" ? [{ table: "app_cate_off", col: "cate_id", also: "z.level = 1" }] : table === "REPORT_CATEGORY2" ? [{ table: "app_cate_off", col: "cate_id", also: "z.level = 2" }] : []),
 ];
-/** 프로젝트에 딸린 옛 표와 그 프로젝트 번호 칸. 차례는 잠그는 차례(src/lib/db.ts 의 tx)와 같다 */
+/** 프로젝트에 딸린 옛 표와 그 프로젝트 번호 칸 */
 const PROJECT_CHILD: Record<string, string> = { QUOTATION_LINE: "pro_num", QUOTATION_PAYMENT: "pro_num", CARD_USED: "event_num" };
 type Pk = (string | number)[];
 /** 줄(별칭 a)이 이 번호들 가운데 하나인가 */
 const pkIn = (p: PlanRow, a: string, pks: Pk[]) => ({ sql: `(${p.pk.map((k) => `${a}.${q(k)}`).join(", ")}) IN (${pks.map(() => `(${p.pk.map(() => "?").join(", ")})`).join(", ")})`, params: pks.flat() });
+/**
+ * 새 DB 의 줄을 잠그거나 바꾸는 문장은 앞 표의 번호마다 기본 키로 찾게 못 박는다(STRAIGHT_JOIN + 이것), 지우는 문장은 번호 하나씩(deleteOne).
+ * 번호 목록(IN)으로 바로 쓰면, 표가 작거나 목록이 클 때 MySQL 이 표를 처음부터 훑어 상관없는 줄까지 잠그고 그 줄의 저장이 끝나기를 기다린다
+ */
+const BY_PK = "FORCE INDEX (PRIMARY)";
+/** from 의 별칭 a 에서 기본 키(keys)가 pk 인 한 줄을 지운다. also: 함께 볼 조건 */
+const deleteOne = (c: PoolConnection, from: string, a: string, keys: string[], pk: Pk, also = "1") =>
+  affected(c, `DELETE ${a} FROM ${from} WHERE ${keys.map((k) => `${a}.${q(k)} = ?`).join(" AND ")} AND (${also})`, pk);
 const chunks = (pks: Pk[]) => Array.from({ length: Math.ceil(pks.length / 200) }, (_, i) => pks.slice(i * 200, i * 200 + 200));
 /**
  * 이번 회차가 건드릴 수 있는 새 DB 줄(예전 인트라넷에서 추가·수정·삭제된 번호)을 견주기 전에 모두 잠근다.
  * 정한 뒤에 잠그면(UPDATE 때) 그 사이 직원이 저장한 값을 덮고, 양쪽수정 기록도 남지 않는다.
  * 잠그는 차례는 화면 저장과 같다(src/lib/db.ts 의 tx). 직원 줄이 맨 먼저고, 딸린 표의 줄이면 그 프로젝트를 먼저 잠근다: 프로젝트를 지우거나 항목 순서를 바꾸는 저장(프로젝트부터 잠근다)과 서로 끝나기를 기다린다.
  * 어느 줄인지는 직원이 쓰지 않는 두 덤프만 견주어 정하고 번호(기본 키)로 집어 잠그므로, 상관없는 줄은 잠그지도 기다리지도 않는다.
- * 바꾸고 지우는 문장도 정해 둔 번호로만 새 DB 줄을 찾는다: 조건으로 훑으면 상관없는 줄까지 잠그며 기다린다.
- * 돌려주는 값: 표마다 그 번호들
+ * 바꾸고 지우는 문장도 정해 둔 번호로만 새 DB 줄을 찾는다(BY_PK).
+ * 바뀌지 않았어도 판단에 쓰는 줄도 함께 잠근다: 페이먼트 덩어리의 짝(pairing), 지울 프로젝트에 남은 견적 항목(방금 올린 페이먼트의 항목을 지우지 않게).
+ * 돌려주는 값: 표마다 잠근 번호들(짝도 넣어)과 실제로 잠긴 줄 수
  */
-async function lockTouched(c: PoolConnection, names: MergeNames, plan: PlanRow[]): Promise<Map<string, Pk[]>> {
+async function lockTouched(c: PoolConnection, names: MergeNames, plan: PlanRow[]): Promise<{ touched: Map<string, Pk[]>; rows: number }> {
   const touched = new Map<string, Pk[]>();
   const projects = new Set<number>();
   const project = plan.find((p) => p.table === "fone_project" && p.pk.join() === "pro_num");
@@ -422,20 +436,59 @@ async function lockTouched(c: PoolConnection, names: MergeNames, plan: PlanRow[]
       for (const r of await rowsOf<{ v: number }>(c, `SELECT DISTINCT ${q(parent)} v FROM ${t(names.live, p.table)} l WHERE ${w.sql}`, w.params)) projects.add(Number(r.v));
     }
   }
-  const lock = async (p: PlanRow, pks: Pk[]) => {
-    const sorted = p.pk.length === 1 ? [...pks].sort((a, b) => (typeof a[0] === "number" && typeof b[0] === "number" ? a[0] - b[0] : String(a[0]) < String(b[0]) ? -1 : 1)) : pks;
-    for (const part of chunks(sorted)) {
-      const w = pkIn(p, "l", part);
-      await c.query(`SELECT 1 FROM ${t(names.live, p.table)} l FORCE INDEX (PRIMARY) WHERE ${w.sql} ORDER BY ${p.pk.map((k) => `l.${q(k)}`).join(", ")} FOR UPDATE`, w.params);
+  if (project) touched.set(project.table, [...new Set([...projects, ...touched.get(project.table)!.map((k) => Number(k[0]))])].filter((n) => n > 0).map((n) => [n]));
+
+  const [LN, PY] = PAIRED_ORDER;
+  const line = plan.find((p) => p.table === LN && p.pk.join() === "num" && p.cols.includes("pro_num"));
+  const pay = plan.find((p) => p.table === PY && p.pk.join() === "num" && p.cols.includes("quo_num"));
+  /** 짝으로 넓힌다(읽기만): 지울 프로젝트에 남은 견적 항목, 새 DB·기준·이번 덤프 어느 쪽 번호 목록에든 이어진 페이먼트와 견적 항목 */
+  const widen = async () => {
+    if (!line) return;
+    const lines = new Set(touched.get(LN)!.map((k) => Number(k[0])));
+    if (project?.hasBase)
+      for (const r of await rowsOf<{ num: number }>(c, `SELECT z.num FROM ${t(names.base, project.table)} x LEFT JOIN ${t(names.stage, project.table)} n ON n.pro_num = x.pro_num
+        JOIN ${t(names.live, LN)} z ON z.pro_num = x.pro_num WHERE n.pro_num IS NULL`)) lines.add(Number(r.num));
+    if (pay) {
+      const pays = new Set(touched.get(PY)!.map((k) => Number(k[0])));
+      const lists: { num: number; lines: number[] }[] = [];
+      if (pays.size || lines.size)
+        for (const d of [names.live, ...(pay.hasBase ? [names.base] : []), names.stage])
+          for (const r of await rowsOf<{ num: number; quo_num: string }>(c, `SELECT num, quo_num FROM ${t(d, PY)} WHERE quo_num <> ''`))
+            lists.push({ num: Number(r.num), lines: parseQuoNums(r.quo_num).map(Number) });
+      for (const x of lists) if (x.lines.some((n) => lines.has(n))) pays.add(x.num);
+      for (const x of lists) if (pays.has(x.num)) for (const n of x.lines) lines.add(n);
+      touched.set(PY, [...pays].map((n) => [n]));
     }
+    touched.set(LN, [...lines].map((n) => [n]));
   };
-  const member = plan.find((p) => p.table === "fone_member");
-  if (member) await lock(member, touched.get(member.table)!);
-  if (project) await lock(project, [...new Set([...projects, ...touched.get(project.table)!.map((k) => Number(k[0]))])].filter((n) => n > 0).map((n) => [n]));
-  const order = Object.keys(PROJECT_CHILD);
-  const rank = (p: PlanRow) => (order.indexOf(p.table) + 1 || order.length + 1);
-  for (const p of plan.filter((x) => x !== project && x !== member).sort((a, b) => rank(a) - rank(b))) await lock(p, touched.get(p.table)!);
-  return touched;
+
+  const done = new Map(plan.map((p) => [p.table, new Set<string>()]));
+  let rows = 0;
+  /** 아직 잠그지 않은 번호를 번호 순으로 잠근다. 새로 잠글 것이 있었으면 true */
+  const lock = async (p: PlanRow): Promise<boolean> => {
+    const have = done.get(p.table)!;
+    const left = touched.get(p.table)!.filter((k) => !have.has(k.join("\u0000")));
+    left.sort((a, b) => { const i = a.findIndex((v, n) => v !== b[n]); return i < 0 ? 0 : a[i] < b[i] ? -1 : 1; });
+    for (const part of chunks(left)) {
+      const L = t(names.live, p.table), w = pkIn(p, "x", part);
+      // 안쪽(v)은 잠그지 않고 번호 순으로 고르고, 바깥(l)이 그 번호만 차례로 잠근다
+      rows += (await rowsOf(c,
+        `SELECT /*+ NO_MERGE(v) */ 1 FROM (SELECT ${p.pk.map((k) => `x.${q(k)}`).join(", ")} FROM ${L} x ${BY_PK} WHERE ${w.sql}) v
+         STRAIGHT_JOIN ${L} l ${BY_PK} ON ${p.pk.map((k) => `l.${q(k)} = v.${q(k)}`).join(" AND ")} FOR UPDATE OF l`, w.params)).length;
+    }
+    for (const k of left) have.add(k.join("\u0000"));
+    return left.length > 0;
+  };
+  const order = [...plan].sort((a, b) => lockRank(a.table) - lockRank(b.table) || (a.table < b.table ? -1 : 1));
+  await widen();
+  for (const p of order) await lock(p);
+  // 기다리는 사이 직원이 페이먼트에 항목을 더 묶었을 수 있어, 늘어난 짝이 없을 때까지 다시 본다
+  for (let more = !!line; more; ) {
+    await widen();
+    more = false;
+    for (const p of order) if (p === line || p === pay) more = (await lock(p)) || more;
+  }
+  return { touched, rows };
 }
 
 /**
@@ -475,7 +528,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   const baseTables = new Set(await tablesOf(c, base));
   const liveTables = new Set(await tablesOf(c, live));
   const runAt = nowKst();
-  const out: MergeResult = { tables: [], lockedSec: 0, inserted: 0, updated: 0, deleted: 0, conflicts: 0, passwordChanged: [], differing: 0, missing: 0, duplicates: 0, tidied: 0, codeDup: 0 };
+  const out: MergeResult = { tables: [], lockedSec: 0, lockedRows: 0, inserted: 0, updated: 0, deleted: 0, conflicts: 0, passwordChanged: [], differing: 0, missing: 0, duplicates: 0, tidied: 0, codeDup: 0 };
 
   // 표·칸 구성이 다르면 손대지 않고 멈춘다 (DDL은 트랜잭션 밖에서 먼저)
   const plan: PlanRow[] = [];
@@ -573,7 +626,8 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   await c.beginTransaction();
   const lockedFrom = Date.now();
   try {
-    const touched = await lockTouched(c, names, plan);
+    const { touched, rows } = await lockTouched(c, names, plan);
+    out.lockedRows = rows;
     const snaps = await snapshot(c, live, plan, touched);
     for (const p of plan) {
       const L = t(live, p.table), B = t(base, p.table), N = t(stage, p.table);
@@ -611,8 +665,8 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
           const attached = p.pk.length === 1 ? attachedTo(p.table).filter((a) => liveTables.has(a.table) && (p.hasBase || a.table === "app_line_order")) : [];
           for (const part of chunks(await pick(`${N} x JOIN ${L} l ON ${on("l", "x")}`, clash))) {
             const w = pkIn(p, "x", part);
-            await c.query(`UPDATE ${N} x STRAIGHT_JOIN ${L} l ON ${on("l", "x")} SET ${cmp.map((k) => `l.${q(k)} = x.${q(k)}`).join(", ")} WHERE ${w.sql}`, w.params);
-            for (const a of attached) await c.query(`DELETE z FROM ${t(live, a.table)} z WHERE z.${q(a.col)} IN (?)${a.also ? ` AND ${a.also}` : ""}`, [part.flat()]);
+            await c.query(`UPDATE ${N} x STRAIGHT_JOIN ${L} l ${BY_PK} ON ${on("l", "x")} SET ${cmp.map((k) => `l.${q(k)} = x.${q(k)}`).join(", ")} WHERE ${w.sql}`, w.params);
+            for (const a of attached) for (const pk of part) await deleteOne(c, `${t(live, a.table)} z`, "z", [a.col], pk, a.also);
           }
           res.conflicts += n;
           res.updated += n;
@@ -671,11 +725,12 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
           [gone, `NOT (${ledger})`, rowSame("l", "x"), `NOT (${children})`, ...pairs.map((x) => `NOT (${x.when})`)].join(" AND "),
         );
         let dropped = 0;
-        for (const part of chunks(dropping)) {
+        for (const pk of dropping) {
           // 지울 프로젝트에 남은 견적 줄(승인요청 전)은 화면 삭제처럼 함께 지운다(rules.projectDeleteBlock)
-          if (kids.line) dropped += await affected(c, `DELETE FROM ${kids.line} WHERE pro_num IN (?)`, [part.flat()]);
-          const w = pkIn(p, "l", part);
-          res.deleted += await affected(c, `DELETE l FROM ${L} l WHERE ${w.sql}`, w.params);
+          // 프로젝트를 잠가 두어 그사이 새 항목이 생기지 않는다
+          if (kids.line)
+            for (const z of await rowsOf<{ num: number }>(c, `SELECT num FROM ${kids.line} WHERE pro_num = ? ORDER BY num`, pk)) dropped += await deleteOne(c, `${kids.line} z`, "z", ["num"], [z.num]);
+          res.deleted += await deleteOne(c, `${L} l`, "l", p.pk, pk);
         }
         if (dropped) log(`fone_project: 예전 인트라넷에서 지운 프로젝트의 견적 항목 ${dropped}건을 함께 지움(승인요청 전)`);
         // AWS에서 고쳐진 줄: 칸 단위로 (묶음에 든 칸은 묶음 단위로)
@@ -723,7 +778,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
           if (taking) {
             for (const [i, u] of us.entries())
               await c.query(
-                `UPDATE ${B} b STRAIGHT_JOIN ${TK} d ON d.u = ? AND d.pk = ${pkText("b")} STRAIGHT_JOIN ${N} n ON ${on("n", "b")} STRAIGHT_JOIN ${L} l ON ${on("l", "b")}
+                `UPDATE ${B} b STRAIGHT_JOIN ${TK} d ON d.u = ? AND d.pk = ${pkText("b")} STRAIGHT_JOIN ${N} n ON ${on("n", "b")} STRAIGHT_JOIN ${L} l ${BY_PK} ON ${on("l", "b")}
                  SET ${u.cols.map((k) => `l.${q(k)} = n.${q(k)}`).join(", ")}`,
                 [i],
   );

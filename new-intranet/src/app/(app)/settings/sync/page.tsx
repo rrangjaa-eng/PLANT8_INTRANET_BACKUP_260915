@@ -259,16 +259,15 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             </table></div>
             {broken ? (
               <p className="mt8">
-                바꿀 예전 인트라넷 자료: <b>{pick ? dumpWhen(pick) : "아직 없음"}</b>
+                바꿀 예전 인트라넷 자료: <b>{pick ? dumpWhen(pick) : "-"}</b>
                 <br /><small className="muted">전환이 멈춘 동안에는 자동 가져오기를 하지 않으므로, 다시 예약하면 지금 올라와 있는 가장 새 자료로 처음부터 다시 바꿉니다.</small>
               </p>
             ) : (
               <p className="mt8">
                 반영된 예전 인트라넷 자료: <b>{shown ? dumpWhen(shown) : "아직 없음"}</b>
-                {state?.pending_ref && <><br /><span className="chip warn">반영 전</span> 새 자료({dumpWhen(state.pending_ref)})가 올라와 아직 반영 전입니다. 다음 자동 가져오기 뒤 화면을 새로 고쳐 시각을 확인하고 예약하세요.</>}
-                {!shown && <><br /><small className="muted">자동 가져오기가 한 번 성공한 뒤에 예약할 수 있습니다.</small></>}
               </p>
             )}
+            {"why" in target && <p><span className="chip warn">예약할 수 없음</span> {target.why}</p>}
             {pick && editors.length > 0 && (
               <p className="flash error" role="alert">
                 최근 {CUTOVER_QUIET_MIN}분 안에 새 인트라넷에서 저장한 사람이 있습니다: <b>{editors.map((e) => e.name).join(", ")}</b> ({editors.length}명).

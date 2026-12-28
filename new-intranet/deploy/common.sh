@@ -19,6 +19,8 @@ WEB_SA="$(sa_email "$WEB_SA_NAME")"
 # 되살리는 동안 직원 화면을 '보기만'으로 막는 표시: 운영 DB 와 같은 인스턴스의 빈 DB 하나(운영 DB 를 지우고 다시 만들어도 남는다).
 # 웹(src/lib/cutover.ts savesBlocked)과 가져오기 작업이 이 DB 가 있으면 저장·가져오기를 하지 않는다. 이름 규칙은 src/lib/restoreHold.ts 와 같다
 HOLD_DB="${DB}_restoring"
+# 처음 설치(setup-gcp.sh)가 도는 중이라는 표시: 같은 방식의 빈 DB. 운영 DB 를 만들기 전에 만들고 지문 대조까지 끝나면 지운다. 남아 있으면 도중에 멈춘 것이다
+INSTALL_DB="${DB}_installing"
 # 되살리기로 사라진 입력의 변경 기록을 되살린 DB 에 다시 넣을 때 제목 앞에 붙이는 표시(restore-db.sh). 글자는 src/lib/restoreHold.ts RESTORE_LOST_MARK 와 같다
 LOST_MARK="[되살리기로 사라짐] "
 # 그 기록을 받아 두는 임시 표와 다시 넣는 SQL(restore-db.sh 5단계가 되살린 DB 에서 돌린다). 두 번 돌려도 같은 기록이 두 번 들어가지 않는다
@@ -201,7 +203,8 @@ gcloud storage buckets update "$BUCKET" --lifecycle-file=/tmp/lifecycle.json >/d
 retry() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "$@" && return 0; echo "  권한이 퍼지는 중이라 10초 뒤 다시 시도 ($i/12)" >&2; sleep 10; done; return 1; }
 
 # 프로젝트 기본 계정(…-compute@). 웹은 이 계정으로 돌지 않는다. 손 배포(--source)의 빌드만 이 계정으로 돈다
-run_default_sa() { printf '%s-compute@developer.gserviceaccount.com' "$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"; }
+# 번호를 읽지 못하면 실패한다(「-compute@…」 같은 없는 계정을 보고 「권한 없음」이라 하지 않게)
+run_default_sa() { local n; n="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')" && [ -n "$n" ] && printf '%s-compute@developer.gserviceaccount.com' "$n"; }
 
 # 웹 전용 계정 만들기·권한: 웹이 읽는 비밀과 DB 접속만 준다. 여러 번 돌려도 된다.
 # 이미 돌고 있는 서비스가 따로 더 읽는 비밀(손으로 넣은 메일 비밀번호 등)이 있으면 그것도 준다(바꾸자마자 그 비밀을 못 읽어 멈추지 않게)
@@ -290,6 +293,12 @@ gexists() {
   echo "확인하지 못했습니다: $*  (권한·네트워크 문제일 수 있습니다. 아무것도 새로 만들지 않고 멈춥니다)" >&2
   exit 1
 }
+# 가져오기 작업의 회차 목록(JSON). 조회하지 못하면 실패
+execs_json() { gcloud run jobs executions list --job="$JOB" --project="$PROJECT_ID" --region="$REGION" --format=json; }
+# 아직 끝나지 않은 회차 이름(줄마다 하나, 없으면 빈 값). 조회하지 못하면 실패: 부른 쪽이 「없음」으로 넘겨짚지 않는다.
+# gcloud 의 --filter 로 거르지 않는다: 끝난 시각은 날짜 칸이라 「*」·「null」과 견주면 끝난 회차가 하나만 있어도 오류로 끝난다(tests/ops-steps.test.ts)
+running_execs() { local j; j="$(execs_json)" && jq -r '.[] | select(.status.completionTime == null) | .metadata.name' <<<"$j"; }
+
 # gcloud 명령을 돌려 되었으면 0, 대상이 정말 없으면(NOT_FOUND) 2, 그 밖의 실패(권한·네트워크)는 오류를 보이고 1.
 # 멈추지(exit) 않는다: 끝날 때 정리(trap)처럼 하나가 실패해도 나머지를 마저 해야 하는 곳이 쓴다(gexists 는 이것으로 판정하고 멈춘다)
 gtry() {
@@ -297,7 +306,7 @@ gtry() {
   if out="$("$@" 2>&1 >/dev/null)"; then return 0; fi
   # 권한 오류는 「없거나 권한이 없습니다」처럼 없음 문구를 함께 담기도 하므로 먼저 거른다
   if ! printf '%s' "$out" | grep -qiE "PERMISSION_DENIED|permission|forbidden|unauthenticated"; then
-    if printf '%s' "$out" | grep -qiE "NOT_FOUND|could not be found|cannot find|does not exist"; then return 2; fi
+    if printf '%s' "$out" | grep -qiE "NOT_FOUND|could not be found|cannot find|does not exist|not found: 404|matched no objects"; then return 2; fi
   fi
   printf '%s\n' "$out" >&2
   return 1

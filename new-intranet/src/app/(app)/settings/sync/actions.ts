@@ -4,7 +4,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { str, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
 import { audit } from "@/lib/audit";
-import { ackOldInput, cancelCutover, requestCutover } from "@/lib/cutover";
+import { ackOldInput, cancelCutover, CUTOVER_KEEP, requestCutover } from "@/lib/cutover";
 import { dumpWhen } from "@/lib/syncDump";
 
 const PAGE = "/settings/sync";
@@ -16,7 +16,7 @@ export async function requestCutoverAction(fd: FormData) {
     // 화면에 보여 준 마지막 자료(덤프). 그 사이 새 자료가 반영됐으면 requestCutover가 거절한다
     const shown = str(fd, "dump_ref");
     const bad = await requestCutover(me, shown, (c) =>
-      audit(me, { kind: "setting", action: "수정", title: "전환 예약", note: `${dumpWhen(shown)} 예전 인트라넷 자료로. 설정·비밀번호·변경 기록·업체 계좌는 남기고 시험 자료는 비움` }, c));
+      audit(me, { kind: "setting", action: "수정", title: "전환 예약", note: `${dumpWhen(shown)} 예전 인트라넷 자료로. 남기는 것: ${CUTOVER_KEEP}. 시험 자료는 비움` }, c));
     if (bad) redirect(withMsg(PAGE, bad, "error"));
     redirect(withMsg(PAGE, `전환을 예약했습니다. ${dumpWhen(shown)} 예전 인트라넷 자료로 다음 자동 가져오기 때(최대 15분 안) 실행됩니다. 이 화면을 새로 고치면 진행 상태가 보입니다.`));
     // 「멈춤」일 때도 다시 예약할 수 있어야 한다(그동안 다른 저장은 막혀 있다). 예약·진행 중 겹침은 requestCutover가 거른다
@@ -35,7 +35,7 @@ export async function cancelCutoverAction(fd: FormData) {
 export async function ackOldInputAction(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
-    const r = await ackOldInput(str(fd, "fp"), `${me.neo_name} (${me.neo_id})`, (c, note) =>
+    const r = await ackOldInput(str(fd, "fp"), () => `${me.neo_name} (${me.neo_id})`, (c, note) =>
       audit(me, { kind: "setting", action: "수정", title: "전환 뒤 예전 인트라넷 입력 확인함", note }, c));
     if (r === "already") redirect(withMsg(PAGE, "다른 사람이 먼저 「확인함」으로 적었습니다. 처음 확인한 사람과 시각을 그대로 둡니다."));
     if (r === "waiting") redirect(withMsg(PAGE, "예전 인트라넷 비교를 아직 마치지 못해 확인함으로 적지 않았습니다. 다음 자동 가져오기 뒤에 내용을 보고 다시 눌러 주세요.", "error"));

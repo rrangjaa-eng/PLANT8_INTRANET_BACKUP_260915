@@ -84,21 +84,35 @@ retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceA
 # 있는지는 gexists 로 본다: 조회가 잠깐 실패했을 때 「없음」으로 보고 새 토큰을 만들면 EC2 올리기가 멈춘다
 TOKEN_EXISTS=0
 gexists gcloud secrets describe "$SECRET_UPLOAD_TOKEN" && TOKEN_EXISTS=1
+# 새 토큰을 EC2 에 아직 안 붙였다는 표시는 비밀의 꼬리표(ec2-paste)에 남긴다: 도중에 끊기고 그냥 다시 돌려도 붙여 넣으라고 안내하게.
+# pending = 새 토큰을 만들었고 받는 곳은 아직 옛 토큰, 숫자 = 받는 곳이 새 토큰을 받기 시작한 때(초). 그 뒤 올라온 것이 있으면 붙인 것이다
+PASTE=""
+[ "$TOKEN_EXISTS" = 0 ] || PASTE="$(gcloud secrets describe "$SECRET_UPLOAD_TOKEN" --format='value(labels.ec2-paste)')"
+pasted() {
+  local up; up="$(gcloud storage ls "$BUCKET/sync/*.fp.txt" 2>/dev/null)" || return 1   # 못 보면 붙였다고 넘겨짚지 않는다(다시 붙여 넣어도 해가 없다)
+  [[ "$(sed 's#.*/##' <<<"$up" | sort | tail -n 1)" > "$(date -u -d "@$1" +%Y%m%dT%H%M%SZ).fp.txt" ]]
+}
 if [ "$TOKEN_EXISTS" = 1 ] && [ "${ROTATE_TOKEN:-0}" != 1 ]; then
-  UPLOAD_TOKEN="$(gcloud secrets versions access latest --secret="$SECRET_UPLOAD_TOKEN")"
-  [ -n "$UPLOAD_TOKEN" ] || { echo "지금 쓰는 업로드 토큰을 읽지 못했습니다."; exit 1; }
-  echo "  업로드 토큰: 지금 쓰는 것을 그대로 씀(EC2 다시 붙여 넣을 필요 없음)"
-  TOKEN_NEW=0
+  if [[ "$PASTE" =~ ^[0-9]+$ ]] && pasted "$PASTE"; then
+    gcloud secrets update "$SECRET_UPLOAD_TOKEN" --remove-labels=ec2-paste >/dev/null; PASTE=""
+  fi
+  if [ -z "$PASTE" ]; then echo "  업로드 토큰: 지금 쓰는 것을 그대로 씀(EC2 다시 붙여 넣을 필요 없음)"
+  else echo "  업로드 토큰: 앞서 만든 새것을 그대로 씀. 그 뒤 예전 서버에서 올라온 것이 없어, 끝에 나오는 EC2 명령을 꼭 다시 붙여 넣어야 합니다"; fi
 else
-  UPLOAD_TOKEN="$(openssl rand -hex 32)"
+  PASTE=pending
+  # 표시를 새 토큰보다 먼저 적는다(바로 뒤에 끊겨도 알 수 있게)
   if [ "$TOKEN_EXISTS" = 1 ]; then
-    printf '%s' "$UPLOAD_TOKEN" | gcloud secrets versions add "$SECRET_UPLOAD_TOKEN" --data-file=- >/dev/null
+    gcloud secrets update "$SECRET_UPLOAD_TOKEN" --update-labels=ec2-paste=pending >/dev/null
+    openssl rand -hex 32 | tr -d '\n' | gcloud secrets versions add "$SECRET_UPLOAD_TOKEN" --data-file=- >/dev/null
   else
-    printf '%s' "$UPLOAD_TOKEN" | gcloud secrets create "$SECRET_UPLOAD_TOKEN" --data-file=- --replication-policy=automatic >/dev/null
+    openssl rand -hex 32 | tr -d '\n' | gcloud secrets create "$SECRET_UPLOAD_TOKEN" --data-file=- --labels=ec2-paste=pending --replication-policy=automatic >/dev/null
   fi
   echo "  업로드 토큰: 새로 만듦(끝에 나오는 EC2 명령을 꼭 다시 붙여 넣어야 올리기가 다시 됩니다)"
-  TOKEN_NEW=1
 fi
+# 받는 곳과 EC2 명령이 같은 판을 쓰게 판 번호로 읽는다. 받는 곳이 「latest」면 다시 올리기 전에 새 토큰으로 바뀌어 예전 서버 올리기가 끊긴다
+TOKEN_VER="$(gcloud secrets versions describe latest --secret="$SECRET_UPLOAD_TOKEN" --format='value(name)')"; TOKEN_VER="${TOKEN_VER##*/}"
+UPLOAD_TOKEN="$(gcloud secrets versions access "$TOKEN_VER" --secret="$SECRET_UPLOAD_TOKEN")"
+[ -n "$UPLOAD_TOKEN" ] || { echo "업로드 토큰을 읽지 못했습니다."; exit 1; }
 retry gcloud secrets add-iam-policy-binding "$SECRET_UPLOAD_TOKEN" --member="serviceAccount:$EC2_SA" --role=roles/secretmanager.secretAccessor >/dev/null
 
 step "3/6 동기화 작업 계정 권한"
@@ -116,7 +130,8 @@ IMAGE="$(gcloud run jobs describe "$JOB" --region="$REGION" --format='value(spec
 # 받는 곳: 같은 이미지. EC2는 Google 계정이 없어 공개 주소로 받고, 토큰이 맞을 때만 저장한다
 # 배포 옵션은 deploy/common.sh deploy_upload 한 곳(자동 배포는 update_upload 로 이미지만 바꾼다)
 deploy_upload --image="$IMAGE" \
-  --set-env-vars="BUCKET=${BUCKET_NAME},TOKEN_SET_AT=$(date +%s),APP_COMMIT=${APP_COMMIT}" --set-secrets="UPLOAD_TOKEN=${SECRET_UPLOAD_TOKEN}:latest" >/dev/null
+  --set-env-vars="BUCKET=${BUCKET_NAME},TOKEN_SET_AT=$(date +%s),APP_COMMIT=${APP_COMMIT}" --set-secrets="UPLOAD_TOKEN=${SECRET_UPLOAD_TOKEN}:${TOKEN_VER}" >/dev/null
+[ "$PASTE" != pending ] || gcloud secrets update "$SECRET_UPLOAD_TOKEN" --update-labels="ec2-paste=$(date +%s)" >/dev/null
 UPLOAD_URL="$(gcloud run services describe "$UPLOAD_SVC" --region="$REGION" --format='value(status.url)')"
 [ -n "$UPLOAD_URL" ] || { echo "받는 곳 주소를 얻지 못했습니다."; exit 1; }
 echo "받는 곳: $UPLOAD_URL"
@@ -144,7 +159,7 @@ else
 fi
 
 step "6/6 EC2에 붙여 넣을 설치 명령 만들기"
-if [ "$TOKEN_NEW" = 0 ]; then
+if [ -z "$PASTE" ]; then
   echo "  업로드 토큰을 바꾸지 않았으므로 지금 돌고 있는 EC2는 그대로 두세요. 아래 명령은 EC2에 처음 설치하거나 토큰을 바꿨을 때만 붙여 넣습니다."
 fi
 STAMP="$(TZ=Asia/Seoul date +%y%m%d_%H%M)"

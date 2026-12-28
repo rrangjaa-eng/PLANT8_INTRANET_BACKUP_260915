@@ -6,7 +6,7 @@ import { deleteMember, insertMember, unlockLogin, updateMember, getMemberByNo, N
 import type { Db } from "@/lib/db";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
-import { choiceOf, isAdminTeam, leaderKeyForSubteam, sameName, teamChoices, teamOfSubteam, type Member } from "@/lib/roles";
+import { canLogin, choiceOf, isAdminTeam, leaderKeyForSubteam, sameName, teamChoices, teamOfSubteam, type Member } from "@/lib/roles";
 import { readSettingsNow } from "@/lib/settings";
 import { TEAM_GONE } from "@/lib/repo/teamGate";
 import { allSubteamsOf, type Settings } from "@/lib/settingsRules";
@@ -141,7 +141,7 @@ export async function unlockLoginAction(fd: FormData) {
     if (!cur) redirect(withMsg(back, "이미 삭제된 직원입니다.", "error"));
     let blocked = false;
     const r = await unlockLogin(cur.neo_id, str(fd, "_ver", 40), async (c, who = cur) => {
-      blocked = Number(who.neo_auth) === 0;
+      blocked = !canLogin(who);
       await audit(me, { kind: "member", action: "잠금 풀기", num: who.neo_no, title: `${who.neo_name} (${who.neo_id})`, note: "비밀번호를 연달아 틀려 잠긴 로그인을 풀었습니다." }, c);
     });
     if (r === "again") throw new FormError(`이 화면을 연 뒤에 ${cur.neo_name} 직원의 로그인이 다시 잠겼습니다. 그래서 풀지 않았습니다. 잠긴 때를 확인하고, 그래도 풀려면 다시 눌러 주세요.`);

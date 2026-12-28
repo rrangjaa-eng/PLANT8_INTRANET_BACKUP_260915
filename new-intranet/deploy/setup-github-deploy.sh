@@ -50,6 +50,12 @@ gexists gcloud iam service-accounts describe "$WEB_SA" \
 retry gcloud iam service-accounts add-iam-policy-binding "$WEB_SA" --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser >/dev/null
 # 예전에는 웹이 프로젝트 기본 계정으로 돌아 그 계정을 쓸 수 있게 했다. 기본 계정은 프로젝트의 모든 비밀을 읽을 수 있어 뗀다
 gcloud iam service-accounts remove-iam-policy-binding "$(run_default_sa)" --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser >/dev/null 2>&1 || true
+# 원래 없던 것도 위 명령은 실패로 끝난다. 떼졌는지는 남은 권한을 보고 안다
+LEFT_USE="$(gcloud iam service-accounts get-iam-policy "$(run_default_sa)" --format=json)" \
+  || { echo "프로젝트 기본 계정의 권한을 읽지 못해 자동 배포 계정이 그 계정을 쓸 수 없는지 확인하지 못했습니다. 프로젝트 소유자 계정으로 다시 실행하세요."; exit 1; }
+if jq -e --arg m "serviceAccount:$SA" 'any(.bindings[]?; .role == "roles/iam.serviceAccountUser" and any(.members[]?; . == $m))' <<<"$LEFT_USE" >/dev/null; then
+  echo "자동 배포 계정이 프로젝트 기본 계정을 쓸 권한을 떼지 못했습니다. 프로젝트 소유자 계정으로 다시 실행하세요."; exit 1
+fi
 if gexists gcloud iam service-accounts describe "$JOB_SA"; then
   retry gcloud iam service-accounts add-iam-policy-binding "$JOB_SA" --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser >/dev/null
 else

@@ -12,7 +12,7 @@ process.env.DB_NAME = LIVE;
 import type { PoolConnection } from "mysql2/promise";
 import { connectionOptions, pool } from "@/lib/db";
 import { createTableSql } from "@/lib/schema";
-import { carryPartnerAccounts, clearPartnerKeep, keepPartnerAccounts, clearPasswordNotes, notePasswordApplied, notePasswordsBefore, notePasswordsMissing, passwordsChangedSince } from "../scripts/sync-job";
+import { carryPartnerAccounts, checkPartnerBase, clearPartnerKeep, finishCutoverDone, keepPartnerAccounts, clearPasswordNotes, notePasswordApplied, notePasswordsBefore, notePasswordsMissing, passwordsChangedSince } from "../scripts/sync-job";
 
 let c: PoolConnection | undefined;
 let up = false;
@@ -63,7 +63,6 @@ describe("전환 때 업체 계좌", () => {
     await run(`DELETE FROM \`${LIVE}\`.fone_partners`);
     await run(`INSERT INTO \`${LIVE}\`.fone_partners VALUES (1,'가','국민 111 가'),(2,'나','기업 777 나'),(3,'다','우리 333 다'),(4,'마','부산 444 마'),(5,'다른 업체','수협 321 사'),(6,'아','국민 600 아'),(1000001,'라','하나 555 라')`);
     await carryPartnerAccounts();
-    await clearPartnerKeep(); // 전환이 끝나면(work) 비운다
 
     const [p] = await run(`SELECT num, account_number a FROM \`${LIVE}\`.fone_partners ORDER BY num`);
     expect(p).toEqual([
@@ -81,14 +80,45 @@ describe("전환 때 업체 계좌", () => {
     expect(kept).toContainEqual({ n: 2, raw: "신한 222 나" });
     // 5는 다른 업체의 나눈 값이 남지 않는다(덤프 값으로 다시 나눔)
     expect((kept as { n: number }[]).some((x) => x.n === 5)).toBe(false);
-    const [info] = await run(`SELECT partner_num n, biz_no b, off_at IS NOT NULL off, com_name c, has_base h FROM \`${LIVE}\`.app_partner_info ORDER BY partner_num`);
+    const [info] = await run(`SELECT partner_num n, biz_no b, off_at IS NOT NULL off FROM \`${LIVE}\`.app_partner_info ORDER BY partner_num`);
     expect(info).toEqual([
-      { n: 1, b: "1234567891", off: 0, c: null, h: 0 },
-      { n: 6, b: "", off: 1, c: null, h: 0 },
-      { n: 1000001, b: "", off: 1, c: null, h: 0 },
+      { n: 1, b: "1234567891", off: 0 },
+      { n: 6, b: "", off: 1 },
+      { n: 1000001, b: "", off: 1 },
     ]);
-    const [k] = await run(`SELECT COUNT(*) n FROM \`${LIVE}\`.app_partner_account_keep`);
-    expect((k as { n: number }[])[0].n).toBe(0);
+  });
+  it("계좌를 되살린 뒤 멈춰 더 새 자료로 다시 해도, 고치지 않은 업체는 새 계좌를 따르고 고친 계좌만 남는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    // 앞 시험이 첫 시도(되살리기까지 끝남)다. 화면이 그 사이 덤프 값으로 나눠 적었어도(2번) 처음 떠 둔 것으로 가린다
+    await run(`UPDATE \`${LIVE}\`.app_partner_account SET bank='기업', account_no='777', raw='기업 777 나' WHERE partner_num = 2`);
+    await checkPartnerBase(BASE, true);
+    await keepPartnerAccounts(BASE, true);
+    await run(`DELETE FROM \`${LIVE}\`.fone_partners`);
+    await run(`INSERT INTO \`${LIVE}\`.fone_partners VALUES (1,'가','국민 111 가'),(2,'나','토스 888 나'),(3,'다','카카오 999 다'),(4,'마','부산 444 마'),(6,'아','국민 600 아')`);
+    await carryPartnerAccounts();
+    const [p] = await run(`SELECT num, account_number a FROM \`${LIVE}\`.fone_partners ORDER BY num`);
+    expect(p).toEqual([
+      { num: 1, a: "농협 999 가" }, { num: 2, a: "토스 888 나" }, { num: 3, a: "카카오 999 다" }, { num: 4, a: "부산 444 마" }, { num: 6, a: "농협 601 아" },
+    ]);
+  });
+  it("완료로 적은 뒤에만 떠 둔 계좌와 지난 기준을 지운다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const left = async () => Number(((await run(`SELECT COUNT(*) n FROM \`${LIVE}\`.app_partner_account_keep`))[0] as { n: number }[])[0].n);
+    // app_cutover 표가 없어 「완료」를 적지 못하면 아무것도 지우지 않는다
+    await run(`DROP TABLE IF EXISTS \`${LIVE}\`.app_cutover`);
+    await expect(finishCutoverDone("끝", false, BASE)).rejects.toThrow();
+    expect(await left()).toBeGreaterThan(0);
+    await expect(checkPartnerBase(BASE, false)).resolves.toBeUndefined();
+  });
+  it("다시 하는데 지난 기준도 떠 둔 계좌도 없으면 넘겨짚지 않고 멈춘다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await expect(checkPartnerBase("__t_cut_none", true)).resolves.toBeUndefined(); // 떠 둔 것이 있으면 된다
+    await expect(checkPartnerBase("__t_cut_none", false)).rejects.toThrow("가릴 지난 기준");
+    // 비우기는 계좌뿐 아니라 업체 번호·사용 중지 줄에 떠 둔 이름까지 되돌린다
+    await clearPartnerKeep();
+    const [info] = await run(`SELECT com_name c, has_base h FROM \`${LIVE}\`.app_partner_info`);
+    expect(info).toEqual([1, 6].map(() => ({ c: null, h: 0 })));
+    await expect(checkPartnerBase("__t_cut_none", true)).rejects.toThrow("떠 둔 계좌가 없어 전환하지 않았습니다");
   });
 });
 

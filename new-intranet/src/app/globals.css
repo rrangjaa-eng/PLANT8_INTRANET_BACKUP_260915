@@ -36,7 +36,9 @@
   --tab-h: 56px;          /* 휴대폰 아래쪽 메뉴 높이(「전체」 목록이 그 위에 뜬다) */
 }
 /* 화면 폭 기준(760·900·1100·1280·1300·1440px)은 @media 가 변수를 못 써 숫자로 적는다.
-   값과 뜻은 src/lib/breakpoints.ts 한 곳이고, tests/breakpoints.test.ts 가 여기 숫자가 그 값과 같은지 검사한다. */
+   값과 뜻은 src/lib/breakpoints.ts 한 곳이고, tests/breakpoints.test.ts 가 여기 숫자가 그 값과 같은지 검사한다.
+   좁은 폭(max-width) 규칙에는 screen 을 꼭 적는다: A4 세로는 인쇄 창의 여백을 빼면 690~720px 이라, 안 적으면 휴대폰 모양이 종이에 섞인다.
+   종이에도 쓸 규칙만 print 를 함께 적고 그 시험의 PAPER_OK 에 까닭을 남긴다. */
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 12px; line-height: 18px; }
@@ -205,9 +207,9 @@ details.reject form { display: flex; gap: 4px; margin-top: 4px; }
 
 /* 라벨이 입력칸을 감싸는 양식 (프로젝트·지급요청서·법카) */
 /* 양식 격자는 어느 화면이든 같은 4칸(균형-05). 예전엔 「칸당 240~480px 자동 칸」이라 창 폭에 따라 칸 수·끝선이 줄마다 달라 지그재그였다.
-   더 좁으면 2칸(900px 이하), 휴대폰은 1칸. 4칸 격자(fieldset.fields)를 품은 양식은 바깥을 한 칸으로 둔다(아래) */
+   더 좁으면 2칸(900px 이하, A4 세로 인쇄도), 휴대폰은 1칸. 4칸 격자(fieldset.fields)를 품은 양식은 바깥을 한 칸으로 둔다(아래) */
 .form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 20px; align-items: start; }
-@media (max-width: 900px) { .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media screen and (max-width: 900px), print and (max-width: 900px) { .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .form-grid fieldset.form-grid { border: 0; padding: 0; margin: 0; }
 .form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #333; }
 .form-grid input, .form-grid select { height: 29px; }
@@ -233,19 +235,18 @@ table.sign th, table.sign td { min-width: 110px; text-align: center; }
   .report table th, .report table td { border: 1px solid #999; }
   .report .panel { border: 0; padding: 0; }
 }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   /* 검색 칸이 화면 폭을 넘지 않게 (회계 원장 대조표의 「프로젝트 찾기」 칸이 12px 넘쳤다) */
   .filters label { min-width: 0; max-width: 100%; }
   .filters label input:not([type=checkbox]):not([type=radio]) { max-width: 100%; }
   .shell, .shell[data-rail="mini"] { grid-template-columns: 1fr; grid-template-rows: auto; }
-  .topbar { grid-template-columns: 1fr; height: auto; }
+  .topbar { grid-template-columns: 1fr; }
   .topbar .bar .rail-toggle { display: none; }
   .shell[data-rail="mini"] .topbar .logo .full { display: inline; }
   .shell[data-rail="mini"] .topbar .logo .short { display: none; }
   .topbar .bar .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .topbar .bar .who .full { display: none; }
   .topbar .bar .who .short { display: inline; }
-  .main { padding: 8px; }
   /* 휴대폰 폭: 입력 칸이 화면 밖으로 밀려 나가지 않게 한 줄에 하나씩, 긴 고르기 칸은 화면 폭까지만 */
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   .form-grid fieldset, .form-grid label, .form-grid .filters, .form-grid .filters label { min-width: 0; max-width: 100%; }
@@ -319,7 +320,7 @@ input.bad, input[pattern]:user-invalid { border-color: var(--bad-text); backgrou
 .clash-note .btn { margin-left: 4px; }
 /* 이름표 칸·입력 칸 두 줄 격자(직원·내 정보·설정)에서는 입력 칸 아래에: 안 정하면 이름표 자리에 들어가 다음 칸들이 한 칸씩 밀린다 */
 .form > .clash-note { grid-column: 2; }
-@media (max-width: 760px) { .form > .clash-note { grid-column: 1; } }
+@media screen and (max-width: 760px) { .form > .clash-note { grid-column: 1; } }
 /* 겹친 칸의 색은 화면에서 고르라는 표시라 인쇄하지 않는다(안내 글은 맨 아래 인쇄 규칙이 숨긴다) */
 @media print {
   [data-clash], [data-keep-own][data-clash] :is(input, select), .lines-tbl .cell.in[data-clash] { background: transparent; border-color: #999; }
@@ -403,7 +404,7 @@ table.entry th:first-child { width: 30px; }
 .fields input, .fields select, .fields textarea { width: 100%; }
 .fields > small.hint { margin-top: -6px; }
 .fields > fieldset { max-width: none; }
-@media (max-width: 900px) {
+@media screen and (max-width: 900px), print and (max-width: 900px) {
   .form-grid fieldset.fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fields > .span3 { grid-column: 1 / -1; }
   .fields > .gap { display: none; }
@@ -427,11 +428,10 @@ td.row-actions:not(.go) { width: 1%; white-space: nowrap; text-align: left; } /*
 .taxrules td input, .taxrules td select { width: 100%; min-width: 0; }
 .taxrules .error { color: var(--bad-text); }
 .taxrules > .btn { margin-top: 6px; }
-@media (max-width: 760px) { .taxrules table { min-width: 720px; } }
+@media screen and (max-width: 760px) { .taxrules table { min-width: 720px; } }
 .taxrules-help { display: block; line-height: 1.7; }
 /* 좁은 화면(1366에 125% 확대 = 1093, 1280에 125% = 1024)에서도 표가 가로로 움직이지 않게 */
 @media screen and (min-width: 761px) and (max-width: 1300px) {
-  .main { padding: 8px; }
   .main > .box { padding: 12px 6px 24px; }
   table { font-size: 12px; line-height: 16px; } /* 11px 는 읽기 어려워 12px 로. 폭은 칸 여백으로 맞춘다 */
   th, td { padding: 3px 2px; }
@@ -590,7 +590,7 @@ td.n.plus { color: #1e7a12; }
 .seg-tabs a { position: relative; flex: none; white-space: nowrap; padding: 7px 14px; font-size: 13px; color: var(--muted); border: 1px solid transparent; border-bottom: 0; text-decoration: none; }
 .seg-tabs a[aria-current="page"] { color: inherit; font-weight: 700; background: #fff; border-color: var(--line); }
 .basis-gaps td.l { text-align: left; }
-@media (max-width: 760px) { .basis-sum { grid-template-columns: 1fr; } }
+@media screen and (max-width: 760px) { .basis-sum { grid-template-columns: 1fr; } }
 @media screen and (min-width: 761px) and (max-width: 1300px) {
   td.due input[type=date] { width: 108px; font-size: 12px; }
   .ledger-tbl input.num, .ledger-find input.num { width: 92px; font-size: 12px; }
@@ -920,9 +920,10 @@ html { scroll-padding-bottom: var(--dock-h, 0px); }
 /* 실행가 화면을 찍을 때: 아래 자리·순서 단추·선택 칸·단추 줄은 화면 조작용이라 뺀다 */
 @media print { .toasts, .line-dock, .line-move, .lines-bar, .lines-tbl .pick-cell > *, .lines-tbl .new-row, .adjust-pick:not(:has(:checked)) { display: none !important; } }
 /* 휴대폰 폭: 아래쪽 메뉴에 가리지 않게 그 위에, 화면 폭에 맞춰 띄운다 */
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .toasts { left: 16px; right: 16px; transform: none; width: auto; max-width: none; bottom: calc(var(--dock-h, 0px) + var(--tab-h) + 12px + env(safe-area-inset-bottom)); }
   .line-dock { bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); }
+  /* 키보드로 옮겨 간 칸이 아래쪽 메뉴 뒤에 숨지 않게(위 띠는 scroll-padding-top) */
   html { scroll-padding-bottom: calc(var(--dock-h, 0px) + var(--tab-h) + env(safe-area-inset-bottom)); }
   /* 페이먼트 화면 위 거르기의 업체명 칸이 화면보다 5px 넓어 쪽이 가로로 밀리던 것 */
   .lines-filter label.inline { max-width: 100%; flex-wrap: nowrap; }
@@ -939,7 +940,7 @@ html { scroll-padding-bottom: var(--dock-h, 0px); }
 
 /* ───────── 프로젝트·페이먼트·법인카드 목록: 검색 조건과 건수를 한 줄에 ─────────
    PC 폭에서만. 창이 좁아지면 글자 칸이 먼저 줄어 1,280px 까지 한 줄에 들어가고, 다 줄여도 못 들어가면 고른 값·날짜·이름표를 자르지 않고 다음 줄로 넘긴다. 휴대폰 폭(760px 이하)은 예전처럼 접는 검색 조건 + 아래 줄 건수. */
-@media (min-width: 761px) {
+@media screen and (min-width: 761px) {
   form.filters.one { flex-wrap: wrap; gap: 6px; }
   /* 좁아지면 글자 칸부터 줄이고(60px까지), 그래도 모자라면(칸이 11개인 법인카드를 1,100px 안팎에서 볼 때) 칸을 잘라 겹치지 않고 다음 줄로 넘긴다.
      어느 칸도 이름표 글자보다 좁아지지 않는다(min-content): 「행사명·장소·업체명」이 옆 칸 이름 위로 넘어갔다 */
@@ -957,7 +958,7 @@ html { scroll-padding-bottom: var(--dock-h, 0px); }
   form.filters.one > .f-count > span { color: var(--muted); }
   .f-count-m { display: none; }
 }
-@media (max-width: 760px) { .f-count { display: none; } }
+@media screen and (max-width: 760px) { .f-count { display: none; } }
 
 /* ───── 페이먼트 표 안의 새 줄 (「줄 추가」) ───── */
 .lines-tbl tr.new-row td { background: #f3fbff; }
@@ -969,7 +970,7 @@ td.loss, dd.loss, .loss { color: var(--bad-text); font-weight: 600; }
 /* 지급 금액이 실행가(세금 포함)와 다를 때 */
 td .sub.gap { color: var(--bad-text); white-space: nowrap; }
 .pay-gap { margin: 0; padding: 6px 10px; background: var(--bad-soft); color: var(--fg); }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   /* 「원」은 금액 글자(.amt) 뒤 한 곳에서만 붙인다. 예전엔 칸 끝에 붙이고 표시가 있으면 빼서, 「등록 계좌와 다름」이 붙은 카드만 「원」이 없었다(균형-07) */
   :is(.m-cards, .m-lines) td.m-money .amt::after { content: "원"; margin-left: 1px; font-size: 13px; font-weight: 400; }
   :is(.m-cards, .m-lines) td.m-money .gap { display: block; font-size: 12px; line-height: 16px; font-weight: 600; white-space: normal; }
@@ -995,12 +996,12 @@ td.due .due-unsaved { order: 1; }
 td small, th small { font-size: 11px; }
 /* 휴대폰: 옆으로 밀어야 보이는 표라는 표시 (ScrollCue 가 넘치는 표에만 붙인다) */
 .scroll-cue { display: none; }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .scroll-cue { display: block; margin: 0 0 4px; font-size: 12px; color: var(--muted); text-align: right; }
   .scroll-cue[hidden] { display: none; }
 }
 /* 아이폰은 16px 보다 작은 입력칸을 누르면 화면을 확대한다: 휴대폰 폭에서는 모든 입력칸을 16px 로 */
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea { font-size: 16px !important; }
   .main input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.cell), .main select:not(.cell) { min-height: 34px; }
   .lines-tbl input.cell.in, .entry-tbl td input, table.entry td input { height: 32px; }
@@ -1075,7 +1076,7 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .date-in > input[type=date]:focus ~ .date-show { display: none; }
 .date-in > input[type=date]:disabled ~ .date-show { color: #555; }
 @media print { .date-in > .date-show.empty { display: none; } }
-@media (max-width: 760px) { .date-in > .date-show { font-size: 16px; left: 10px; } }
+@media screen and (max-width: 760px) { .date-in > .date-show { font-size: 16px; left: 10px; } }
 
 /* ───── 관리팀 화면(직원 현황·보유 법인카드·시스템 설정) ───── */
 /* 시스템 설정: 고치고 저장하지 않은 묶음의 제목과 그 폼의 저장 단추 옆에만 「저장 안 됨」 (폼 표시 data-dirty 는 InputGuard) */
@@ -1083,7 +1084,7 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .set-sec:has(form[data-dirty]) > h2 .unsaved-mark, form[data-dirty] .unsaved-mark { display: inline; font-size: 12px; font-weight: 600; }
 /* 휴대폰 카드에서만 보이는 짧은 이름표 */
 .m-only { display: none; }
-@media (max-width: 760px) { .m-only { display: inline; } }
+@media screen and (max-width: 760px) { .m-only { display: inline; } }
 
 /* 등록 칸 아래 「비슷한 이름」 알림 */
 .note-box { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; line-height: 1.7; }
@@ -1100,7 +1101,7 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .ask-fields label { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
 .ask-fields input { width: 100%; height: 29px; font-weight: 400; }
 .ask-lock { border: 0; margin: 0; padding: 0; min-width: 0; }
-@media (max-width: 760px) { .ask-fields { grid-template-columns: minmax(0, 1fr); } }
+@media screen and (max-width: 760px) { .ask-fields { grid-template-columns: minmax(0, 1fr); } }
 .ask-body .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 /* 고르는 칸 + 「새로 등록」 */
 .pick-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } /* 칸이 좁으면 단추가 아래로 내려가 이름이 가려지지 않는다 */
@@ -1140,7 +1141,7 @@ td.pick-cell { white-space: nowrap; }
 .long-names summary { display: inline; cursor: pointer; }
 .warn-text { color: var(--warn); }
 tr.arrived > td { background: #fffbe6; }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .line-move > button { width: 40px; height: 28px; font-size: 12px; }
   .pick-sum { justify-content: center; }
 }
@@ -1155,7 +1156,7 @@ tr.arrived > td { background: #fffbe6; }
 .topbar .search-box input[type=search] { flex: 1 1 auto; border-color: transparent; border-radius: 3px; }
 .topbar .bar .search-box .btn { border: 1px solid rgba(255, 255, 255, .7); background: transparent; color: #fff; padding: 1px 8px; min-width: 44px; }
 .topbar .who { white-space: nowrap; }
-@media (max-width: 760px) { .topbar .search-box, .topbar .bar .big-toggle, .topbar .bar .all-out-bar { display: none; } }
+@media screen and (max-width: 760px) { .topbar .search-box, .topbar .bar .big-toggle, .topbar .bar .all-out-bar { display: none; } }
 
 /* 메뉴 아래 사용설명서(불편-57) */
 .nav .manual-link { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 5px 10px 13px; border-top: 1px solid rgba(255, 255, 255, .12); border-left: 3px solid transparent; color: #d3dde2; font-size: 12px; }
@@ -1240,7 +1241,7 @@ td.due input[name=pick] { width: 16px; height: 16px; margin: 0; }
 td.due .due-edit:has(input[name=pick]) form { grid-column: 1 / -1; order: 1; }
 td.due .due-edit:has(input[name=pick]) form:not(:has(.error)) { position: absolute; }
 td.due .due-edit:has(input[name=pick]) :is(.due-unsaved, .clash-note) { grid-column: 2 / -1; order: 1; }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .m-cards td.due .due-edit:has(input[name=pick]) { grid-template-columns: auto minmax(0, 1fr) auto; justify-content: stretch; gap: 4px 10px; }
   .m-cards td.due input[name=pick] { width: 22px; height: 22px; }
   .m-cards td.due .due-edit:has(input[name=pick]) input[type=date] { width: 100%; min-width: 0; }

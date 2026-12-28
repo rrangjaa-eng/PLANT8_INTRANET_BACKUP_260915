@@ -10,6 +10,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const PROJECT = /^PROJECT_ID=(.+)$/m.exec(fs.readFileSync("deploy/config.env", "utf8"))![1].trim();
+const DB = /^DB=(.+)$/m.exec(fs.readFileSync("deploy/config.env", "utf8"))![1].trim();
 const NONE = "아무것도 지우지 않았습니다";
 
 type Opt = {
@@ -22,6 +23,8 @@ type Opt = {
   deny?: string;
   /** 공개 권한을 빼도 통로가 안 막힘 */
   stuckOpen?: boolean;
+  /** 가져오기 작업이 이미 없음 / 버킷에 남은 폴더·남은 DB 이름 */
+  noJob?: boolean; files?: string; dbs?: string[];
 };
 function stop(o: Opt) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cleanup-"));
@@ -43,7 +46,11 @@ case "$*" in
   "run services remove-iam-policy-binding"*) [ -e "${f("open")}" ] || { echo "binding not found" >&2; exit 1; }; ${o.stuckOpen ? ":" : `rm -f "${f("open")}"`};;
   "run services add-iam-policy-binding"*) touch "${f("open")}";;
   "storage objects describe"*state/close-started.txt*) [ -e "${f("mark")}" ] || { echo "gs://b/state/close-started.txt not found: 404." >&2; exit 1; };;
-  "run jobs executions list"*) [ ! -e "${f("running")}" ] || echo exec-1;;
+  "run jobs executions list"*) [ -e "${f("running")}" ] && s='{}' || s='{"completionTime":"2026-12-28T01:02:03Z"}'; echo "[{\\"metadata\\":{\\"name\\":\\"exec-1\\"},\\"status\\":$s}]";;
+  "run jobs describe"*) ${o.noJob ? `echo "Cannot find job" >&2; exit 1` : ":"};;
+  "storage ls"*) ${o.files ? `case "$*" in *"/${o.files}"*) echo gs://b/${o.files}x; exit 0;; esac;` : ""} echo "One or more URLs matched no objects." >&2; exit 1;;
+  "sql databases list"*) printf '%s\\n' ${[DB, ...(o.dbs ?? [])].join(" ")};;
+  "monitoring policies list"*) echo projects/p/alertPolicies/1;;
   "run jobs execute"*)
     r="$(head -n1 "${f("runs")}")"; sed -i 1d "${f("runs")}"
     case "$r" in ok) rm -f "${f("mark")}";; half) touch "${f("mark")}"; exit 1;; lost) touch "${f("running")}"; exit 1;; *) exit 1;; esac;;
@@ -117,5 +124,30 @@ describe("전환 30일 뒤 정리 스크립트", () => {
     const x = stop({ runs: ["refuse"], paused: true });
     expect([x.open, x.paused]).toEqual([true, true]);
     expect(x.out).toContain("이미 멈춰 있어 그대로 두었습니다");
+  });
+  it("작업이 없으면 남은 것이 없는지 실제로 보고 끝내며, 이번에 지웠다고 하지 않는다", () => {
+    const x = stop({ runs: [], noJob: true });
+    expect(x.r.status, x.out).toBe(0);
+    expect(x.calls).toMatch(/storage ls [^\n]*\/keep\//);
+    expect(x.out).not.toContain("0단계에서 지웠습니다");
+    expect(x.out).toContain("남아 있지 않은 것을 확인");
+  });
+  it.each([
+    ["덤프가 남음", { files: "keep/" }],
+    ["사본 DB가 남음", { dbs: [`${DB}_cutover`] }],
+    ["지우다 멈춘 표시가 남음", { files: "state/", marked: true, paused: true }],
+    ["버킷을 볼 수 없음", { deny: "storage ls" }],
+    ["DB 목록을 볼 수 없음", { deny: "sql databases list" }],
+  ] as [string, Partial<Opt>][])("작업이 없는데 %s: 받는 곳·스케줄러를 지우지 않고 실패로 끝낸다", (_n, o) => {
+    const x = stop({ runs: [], noJob: true, ...o });
+    expect(x.r.status).toBe(1);
+    expect(x.calls).not.toMatch(/ delete /);
+    expect(x.out).not.toContain("3/3 끝");
+  });
+  it("경보 목록을 볼 수 없으면 지운 것으로 치지 않는다", () => {
+    const x = stop({ runs: ["ok"], deny: "monitoring policies list" });
+    expect(x.r.status).toBe(1);
+    expect(x.out).toMatch(/경보를 확인하지 못함/);
+    expect(stop({ runs: ["ok"] }).calls).toContain("monitoring policies delete projects/p/alertPolicies/1");
   });
 });
