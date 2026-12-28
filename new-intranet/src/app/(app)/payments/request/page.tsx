@@ -6,15 +6,14 @@ import { idOf, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
 import { showDate, showDates, showStamp, toIso } from "@/lib/dates";
-import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, sameId } from "@/lib/roles";
-import { dueOf } from "@/lib/repo/paymentDue";
+import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, sameId, type Member } from "@/lib/roles";
 import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, duePrefill, groupPickProblem, isRejectAction, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, payoutPassed, payoutPassedText, toInt } from "@/lib/rules";
 import { dueSeenOf } from "@/lib/round";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, payNotes, requestAmounts } from "@/lib/payAmount";
 import { PayDateReason } from "@/components/PayDateReason";
-import { dateReasonOf } from "@/lib/repo/paymentNotes";
+import { parts } from "@/lib/repo/paymentAudit";
 import { accountComplete, paymentAccount, payeesOf, registeredAccountCheck } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
 import { accountEdits, dueChanges, sameMoneyOf, SIGN } from "@/lib/repo/paymentSigns";
@@ -39,8 +38,9 @@ import { PayDueField } from "@/components/PayDueField";
 import { dueKeep } from "@/lib/keepForm";
 import { PayeeFields } from "@/components/PayeeFields";
 import { Once } from "@/components/Once";
+import { snapshot } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
-import { taxSaveBlock } from "@/lib/settingsRules";
+import { taxSaveBlock, type Settings } from "@/lib/settingsRules";
 import { newRequestStop } from "../newRequest";
 import { notePaymentPrint, savePayDue, savePaymentAction } from "../actions";
 import { josa } from "@/lib/josa";
@@ -56,10 +56,20 @@ export const metadata = { title: "페이먼트" };
 const ACTION: Record<string, string> = { request: "승인요청", ...PAYMENT_ACTION_LABEL, ...AUTO_PASS_LABEL, [CEO_OWN_REQUEST]: CEO_OWN_LABEL, [OLD_INTRANET_ACTION]: OLD_INTRANET_LABEL };
 
 
-/** 지급요청서 (옛 preview/paymentwrite 팝업) */
-export default async function PaymentRequestPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+type Query = Record<string, string | string[] | undefined>;
+
+/**
+ * 지급요청서 (옛 preview/paymentwrite 팝업). 읽는 것 전부를 한 시점으로 읽는다(db.snapshot): 따로 읽으면 여는 사이 끝난 저장이 끼어
+ * 옛 금액과 새 계좌가 한 장에 섞여 그대로 인쇄됐다(점검 15). 설정은 몇 초 묵은 값을 여럿이 나눠 쓰므로 먼저 따로 읽는다.
+ */
+export default async function PaymentRequestPage({ searchParams }: { searchParams: Promise<Query> }) {
   const me = await requireUser();
   const raw = await searchParams;
+  const st = await getSettings();
+  return snapshot(() => requestView(me, raw, st));
+}
+
+async function requestView(me: Member, raw: Query, st: Settings) {
   const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const q = { msg: first(raw.msg), error: first(raw.error) };
   const payNum = idOf(first(raw.num));
@@ -94,7 +104,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const distinct = new Set(payees.map((x) => `${x.bank}|${x.account}|${x.holder}`)).size;
   const auto = distinct === 1 ? payees[0] : undefined;
   // 저장된 입금 계좌(업체 이름·계좌). 인쇄본은 늘 이것 하나만 쓴다: 업체가 바뀐 저장 전 화면에서 인쇄해도 「옛 업체 이름 + 새 업체 계좌」가 섞이지 않게
-  const savedAcc = existing ? await paymentAccount(existing.num, existing.pay_account) : undefined;
+  const savedAcc = existing ? paymentAccount(existing) : undefined;
   // 입력 칸의 입금 계좌: 업체가 바뀌었으면 새 업체(payeeOf)의 등록 계좌, 아니면 저장된 것
   const acc = savedAcc && !companyChanged ? savedAcc : { bank: auto?.bank ?? "", account: auto?.account ?? "", holder: auto?.holder ?? "", sure: true, raw: "" };
   // 등록자: 새로 쓰면 나, 저장된 요청서는 등록자 칸의 사람. 등록자 칸이 빈 옛 요청서를 여는 사람으로 채우지 않는다
@@ -133,13 +143,12 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   ];
   const lastReject = lastRejectOf(log);
   // 세금 구분대로 계산한 금액과 비교한다 (부가세 건을 실행가 합계와 바로 비교하면 늘 다르다고 나왔다)
-  const st = await getSettings();
   const { taxOptions, taxRules, payDateReasons, rejectReasons } = st;
   // 세금 구분을 읽지 못하면 저장 단추를 감추고 까닭을 보인다(서버도 같은 함수로 막는다)
   const taxBlocked = taxSaveBlock(st);
-  const dateReason = existing ? await dateReasonOf(existing.num) : "";
+  const dateReason = existing ? (parts(existing.body_reason)[0] ?? "") : "";
   // 지급예정일: 관리팀이 승인하면서 적는다. 담당자는 보기만 한다
-  const due = existing ? await dueOf(existing.num) : "";
+  const due = existing?.due_date ?? "";
   const adminTeam = isAdminTeam(me);
   // 세금 식을 바꾸기 전에 올린 페이먼트는 그때 식으로 적어 둔 금액과 견준다 (줄의 실행가가 그대로일 때만)
   const frozenPay = existing ? frozenPayOf((await frozenCalcs([existing.num])).get(existing.num), linked) : null;
@@ -215,8 +224,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       <h1 className="printonly c">페이먼트{existing ? ` (P.NO ${existing.num})` : ""}</h1>
       {existing && <PopIdentity kind="pay" href={`/payments/request?num=${existing.num}`} />}
       <Flash q={q} />
-      {existing && <SyncDropNote refs={[{ tbl: "QUOTATION_PAYMENT", pk: existing.num, what: `이 페이먼트(P.NO ${existing.num})`, fix: payDropFix({ open: paymentEditable(existing), mine }) }]} />}
-      {existing && <LastEdit of="payment" num={existing.num} />}
+      {/* 스스로 DB 를 읽는 두 부품도 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다) */}
+      {existing && (await SyncDropNote({ refs: [{ tbl: "QUOTATION_PAYMENT", pk: existing.num, what: `이 페이먼트(P.NO ${existing.num})`, fix: payDropFix({ open: paymentEditable(existing), mine }) }] }))}
+      {existing && (await LastEdit({ of: "payment", num: existing.num }))}
       {rejected && lastReject && (
         <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}<br />내용을 고친 뒤 「저장하고 승인요청」을 누르면 다시 결재가 시작됩니다.</div>
       )}
@@ -299,7 +309,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <input type="hidden" name="_payee_company" value={payeeOf.trim()} />
         {editable && taxBlocked && <p className="wide error" role="alert">{taxBlocked}</p>}
         <fieldset disabled={!editable} className="wide fields">
-          <TaxMoney of={String(sumExec)} supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} />
+          <TaxMoney of={String(sumExec)} supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} locked={!editable} />
           {existing && editable && !accountComplete(acc) && <p className="wide error">은행·계좌번호·예금주 가운데 비어 있는 칸이 있습니다. 예전 계좌 칸 「{existing.pay_account}」을 보고 채워 주세요. 세 칸이 다 있어야 저장됩니다.</p>}
           {existing && editable && accountComplete(acc) && !acc.sure && <p className="wide error">예전 계좌 칸 「{acc.raw}」을 자동으로 나눈 값입니다. 은행·계좌번호·예금주가 맞는지 확인하고 저장해 주세요.</p>}
           <PayeeFields of={payeeOf.trim()} name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} choices={distinct > 1 ? payees : []} />

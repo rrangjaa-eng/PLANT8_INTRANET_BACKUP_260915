@@ -1,3 +1,4 @@
+import { snapshot } from "@/lib/db";
 import { isAdminTeam, nameKey, type Member } from "@/lib/roles";
 import { isRejectAction, paymentActions, paymentStuckNoLeader, projectActions, projectReturned, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
 import type { Sort } from "@/lib/sort";
@@ -26,9 +27,10 @@ export type ProItem = { p: ProjectRow; acts: ProjectAction[]; seen: string };
 
 /**
  * 결재 대기에 보일 것을 모은다. 누가 무엇을 결재할 수 있는지는 목록 화면과 같은 규칙(rules.ts paymentActions·projectActions)으로 정한다.
- * 여기서 새로 정하는 권한은 없다.
+ * 여기서 새로 정하는 권한은 없다. 줄과 줄에 붙는 표시는 한 시점으로 읽는다(db.snapshot).
  */
-export async function loadInbox(me: Member, sort?: Sort) {
+export const loadInbox = (me: Member, sort?: Sort) => snapshot(() => gather(me, sort));
+async function gather(me: Member, sort?: Sort) {
   const adminTeam = isAdminTeam(me);
   const none = { list: [] as ProjectRow[], total: 0 };
   const proSort = sort?.key.startsWith(PRO_KEY) ? { ...sort, key: sort.key.slice(PRO_KEY.length) } : undefined;

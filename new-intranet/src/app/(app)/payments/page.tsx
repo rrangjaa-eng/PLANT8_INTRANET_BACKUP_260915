@@ -4,9 +4,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp } from "@/lib/form";
-import { canSeeProject, isAdminTeam, isMgmt, sameId } from "@/lib/roles";
+import { canSeeProject, isAdminTeam, isMgmt, sameId, type Member } from "@/lib/roles";
 import { noLeaderText, rejectLabel, paymentActions, paymentDueEditable, paymentStepShow, type PaymentAction, type PayStep } from "@/lib/rules";
+import { snapshot } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
+import type { Settings } from "@/lib/settingsRules";
 import { payGap } from "@/lib/payAmount";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
@@ -60,6 +62,11 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const me = await requireUser();
   const q = sp(await searchParams);
   const st = await getSettings();
+  // 줄과 줄에 붙는 표시(사유·계좌 다름·반려 뒤 바뀜 등)를 한 시점으로 읽는다(점검 19)
+  return snapshot(() => listView(me, q, st));
+}
+
+async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
   const PER = st.perPayments;
   const thisYear = String(kstYear());
   // 「내 차례」: 결재 대기 화면에 모이는 것과 같은 건을 목록 표로 본다

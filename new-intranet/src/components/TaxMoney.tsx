@@ -23,13 +23,35 @@ const say = (v: Money) => `공급가 ${v.supply || 0} · ${v.tax} · 세액 ${v.
  * 서버(payAmountProblem)가 그 셈이 맞지 않으면 저장을 막으므로, 지급 금액을 따로 고치게 두면 고쳐도 저장되지 않는 칸이 된다.
  * 공급가·세금 구분·세액은 한 덩어리로 합친다: 칸마다 따로 합치면 한 사람의 세금 구분에 다른 사람의 세액이 붙어 아무도 정하지 않은 지급 금액이 된다(2차 검토 3).
  */
-export function TaxMoney(props: { /** 금액을 채운 근거: 묶인 줄의 실행가 합계. 바뀌면 옛 합계로 적던 금액은 넣지 않고 새 합계로 다시 채운다(5차 검토 5) */ of: string; supply: number; /** 저장해 둔 세액(있으면 계산값 대신 보여 준다) */ amount?: number; tax: string; /** 저장된 지급 금액. 서버가 저장 글자를 숫자로 읽어 넘긴다(없으면 null) */ pay: number | null; options: readonly string[]; rules: readonly TaxRule[] }) {
-  const first = taxCalcBy(props.rules, props.tax, props.supply);
+type Props = { /** 금액을 채운 근거: 묶인 줄의 실행가 합계. 바뀌면 옛 합계로 적던 금액은 넣지 않고 새 합계로 다시 채운다(5차 검토 5) */ of: string; supply: number; /** 저장해 둔 세액(있으면 계산값 대신 보여 준다) */ amount?: number; tax: string; /** 저장된 지급 금액. 서버가 저장 글자를 숫자로 읽어 넘긴다(없으면 null) */ pay: number | null; options: readonly string[]; rules: readonly TaxRule[]; /** 고칠 수 없는 화면: 저장된 값을 그대로 보인다 */ locked?: boolean };
+export const TaxMoney = (props: Props) => (props.locked ? <SavedMoney {...props} /> : <EditMoney {...props} />);
+
+/** 저장된 세액. 세액을 따로 저장하지 않은 옛 요청서는 저장된 지급 금액에서 세액을 거꾸로 낸다 (그래야 처음 화면의 지급 금액이 저장값과 같다) */
+function savedTax(p: Props) {
+  const c = taxCalcBy(p.rules, p.tax, p.supply);
+  return p.amount ?? (p.pay !== null && c.kind !== "none" ? taxAmountOf(c.kind, p.supply, p.pay) : c.amount);
+}
+/** 세액 칸 이름은 늘 「세액」으로 두고 더하는지 빼는지만 괄호로 알린다 (세금 구분마다 이름이 바뀌어 다른 칸처럼 보였다) */
+const taxLabel = (kind: string) => (kind === "withhold" ? "세액 (뺄 금액)" : kind === "vat" ? "세액 (더할 금액)" : "세액");
+
+/** 결재자가 승인하는 금액은 저장된 것이다. 다시 계산하면 세금 구분이 빈 옛 요청서의 지급 금액 칸에 실행가가 나왔다(점검 18) */
+function SavedMoney(p: Props) {
+  const tax = savedTax(p);
+  return (
+    <>
+      <label>공급가<input className="num" name="supply" value={fmt(p.supply)} readOnly /></label>
+      <label>세금<input name="tax" value={p.tax} readOnly /></label>
+      <label>{taxLabel(taxCalcBy(p.rules, p.tax, 0).kind)}<input className="num" name="tax_amount" value={tax ? fmt(tax) : ""} readOnly /></label>
+      <label>지급 금액<input className="num" name="pay_money" value={p.pay === null ? "" : fmt(p.pay)} readOnly /></label>
+    </>
+  );
+}
+
+function EditMoney(props: Props) {
   // 실행가가 0인 줄은 「0」을 미리 채우지 않는다 (0이 적힌 채로는 「지급 금액을 적어 주세요」에 막혔다)
   const blank0 = (n: number) => (n === 0 ? "" : fmt(n));
   const savedPay = props.pay;
-  // 세액을 따로 저장하지 않은 옛 요청서는 저장된 지급 금액에서 세액을 거꾸로 낸다 (그래야 처음 화면의 지급 금액이 저장값과 같다)
-  const firstAmount = props.amount ?? (savedPay !== null && first.kind !== "none" ? taxAmountOf(first.kind, props.supply, savedPay) : first.amount);
+  const firstAmount = savedTax(props);
   const { box, val, setVal, clash, take } = useKeptValue<Money>({
     key: "money", of: props.of, now: { supply: blank0(props.supply), tax: props.tax, amount: blank0(firstAmount) },
     same: (a, b) => sameMoney(a, b, (t) => taxCalcBy(props.rules, t, 0).kind !== "none"), tell: say,
@@ -62,8 +84,7 @@ export function TaxMoney(props: { /** 금액을 채운 근거: 묶인 줄의 실
           {props.options.map((t) => <option key={t}>{t}</option>)}
         </select>
       </label>
-      <label {...own}>{/* 이름은 늘 「세액」으로 두고 더하는지 빼는지만 괄호로 알린다 (세금 구분마다 이름이 바뀌어 다른 칸처럼 보였다) */}
-      {kind === "withhold" ? "세액 (뺄 금액)" : kind === "vat" ? "세액 (더할 금액)" : "세액"}
+      <label {...own}>{taxLabel(kind)}
         <AmountInput name="tax_amount" value={kind === "none" ? "" : amount} disabled={kind === "none"}
           placeholder={kind === "none" ? "자동 계산 없음" : undefined} onValue={(v) => setVal({ ...val, amount: v })} />
       </label>
