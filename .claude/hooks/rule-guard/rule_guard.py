@@ -47,7 +47,9 @@ def codex_runs(command):
     def restore(part):
         return re.sub(r"<< rule_guard_body_(\d+)", lambda found: bodies[int(found[1])], part)
 
-    text = HEREDOC.sub(lift, command.replace("\\\n", " "))
+    text, more = command.replace("\\\n", " "), 1
+    while more:  # 한 줄에 여러 개일 수 있어 하나씩 뗀다
+        text, more = HEREDOC.subn(lift, text, count=1)
     lexer = shlex.shlex(COMMENT.sub(lambda found: found[1] or "", text), posix=True, punctuation_chars="();<>|&\n")
     lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
     runs, words, given, folder, outer, redirect, moved = [], [], [], "", [], "", False
