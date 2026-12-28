@@ -1,8 +1,9 @@
 /** 증빙 칸의 브라우저 쪽 규칙: 답을 못 받은 것 가르기·읽지 못하는 파일·한도 안내·떠날까요 물음 */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { askAdd, bigMsg, callFiles, CANCELLED, fullMsg, roomMsg, sendFile, UNREADABLE } from "@/lib/fileClient";
+import { askAdd, bigMsg, callFiles, CANCELLED, failedJob, fullMsg, roomMsg, sendFile, UNREADABLE } from "@/lib/fileClient";
 import { BAD_TYPE, FILE_NAME_HEADER, FILE_TOKEN, HEIC_TYPE, MAX_FILE_BYTES, TOO_BIG } from "@/lib/fileKinds";
-import { holdLabel } from "@/lib/filesHold";
+import { filesHold, holdLabel } from "@/lib/filesHold";
+import { delAsk } from "@/components/PayDelButton";
 import { holdLeave, leaveAsk, leaveHeld, pageHeld, passLeave } from "@/lib/unsaved";
 
 const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
@@ -55,6 +56,30 @@ describe("callFiles: 됐는지 모르는 것과 안 된 것", () => {
     const p = callFiles("/files", undefined, 1000);
     await vi.advanceTimersByTimeAsync(1000);
     expect(await p).toMatchObject({ unknown: true, msg: expect.stringContaining("너무 늦어") });
+  });
+});
+
+describe("올리지 못한 파일", () => {
+  it("한 번 모르게 끝났으면 다시 올리기가 「처리 중」·거절로 끝나도 모름으로 남는다", () => {
+    const first = failedJob({}, { ok: false, msg: "끊김", unknown: true, again: true });
+    expect(first.unknown).toBe(true);
+    const busy = failedJob(first, { ok: false, msg: "처리 중", again: true });
+    expect(busy).toEqual({ error: "처리 중", again: true, unknown: true });
+    expect(failedJob(busy, { ok: false, msg: "거절" })).toEqual({ error: "거절", again: undefined, unknown: true });
+  });
+  it("처음부터 안 된 것이 확실하면 모름이 아니다", () => {
+    expect(failedJob({}, { ok: false, msg: "형식" }).unknown).toBeFalsy();
+  });
+});
+
+describe("페이먼트 삭제 확인", () => {
+  afterEach(() => filesHold.setCount());
+  it("증빙 칸이 있으면 지금 개수, 없으면 서버가 그린 개수로 묻는다", () => {
+    expect(delAsk(2)).toContain("증빙 2개도");
+    filesHold.setCount(3);
+    expect(delAsk(0)).toContain("증빙 3개도");
+    filesHold.setCount(0);
+    expect(delAsk(1)).toBe("페이먼트를 삭제하시겠습니까?");
   });
 });
 

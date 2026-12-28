@@ -107,6 +107,9 @@ export async function sendFile(target: string, f: { file: File; name: string; to
   }, UPLOAD_MS);
 }
 
+/** 올리지 못한 파일에 적어 둘 것. 한 번이라도 됐는지 모르게 끝났으면 다시 올리기가 다른 까닭으로 실패해도 「모름」으로 둔다: 지우기 전에 목록으로 확인한다 */
+export const failedJob = (before: { unknown?: boolean }, r: CallReply) => ({ error: r.msg || "첨부하지 못했습니다.", again: r.again, unknown: before.unknown || r.unknown });
+
 /** 자리가 없을 때. 제외할 수 없는 화면(승인 뒤)에서는 제외하라고 하지 않는다 */
 export const fullMsg = (canEdit: boolean) => `더 첨부할 수 없습니다.${canEdit ? " 필요 없는 증빙을 제외한 뒤 첨부해 주세요." : ""}`;
 /** 고른 n개 가운데 다 넣지 못할 때의 안내. 다 들어가면 "" */

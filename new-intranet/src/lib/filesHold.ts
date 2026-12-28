@@ -3,7 +3,7 @@
  * 비어 있지 않으면 승인할 수 없다: 증빙을 올리는 중이거나, 화면을 연 뒤 증빙이 바뀌어 결재 지문이 옛것이다.
  * lose: 지금 화면이 다시 그려지면 올리던 파일을 잃는다. 이때는 반려·삭제·지급예정일 저장도 막는다(저장이 끝나면 화면이 다시 그려진다).
  */
-let msg = "", lose = false;
+let msg = "", lose = false, count: number | undefined;
 const subs = new Set<() => void>();
 export const filesHold = {
   set(m: string, l = false) {
@@ -15,6 +15,9 @@ export const filesHold = {
   get: () => msg,
   /** 증빙이 바뀐 것만으로는 막지 않는 동작(반려·삭제·지급예정일 저장)이 볼 말 */
   getLose: () => (lose ? msg : ""),
+  /** 증빙 칸에 지금 보이는 개수(증빙 칸이 없는 화면은 undefined). 삭제 확인 창이 화면을 연 때가 아니라 지금 개수로 묻게 */
+  setCount: (n?: number) => void (count = n),
+  count: () => count,
   on(f: () => void) {
     subs.add(f);
     return () => void subs.delete(f);

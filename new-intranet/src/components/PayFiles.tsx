@@ -8,7 +8,7 @@
  *   - 목록은 늘 서버가 답한 것만 쓴다. 답을 못 받았으면 다시 읽는다(됐는데 안 됐다고 보이지 않게).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { askAdd, callFiles, fullMsg, roomMsg, sendFile, type CallReply } from "@/lib/fileClient";
+import { askAdd, callFiles, CANCELLED, failedJob, fullMsg, roomMsg, sendFile, type CallReply } from "@/lib/fileClient";
 import { FILE_ACCEPT, FILE_KEEP_YEARS, FILE_KINDS, filesSeen, MAX_FILE_MB, maxFiles, showBytes, type FileView } from "@/lib/fileKinds";
 import { filesHold, holdLabel } from "@/lib/filesHold";
 import { josa } from "@/lib/josa";
@@ -102,6 +102,10 @@ function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
   const lose = busy ? "증빙을 올리는 중입니다. 이 화면을 떠나면 올리던 파일이 첨부되지 않습니다." : saving ? "증빙을 바꾸는 중입니다. 이 화면을 떠나면 바뀌지 않을 수 있습니다." : failed ? "올리지 못한 증빙이 있습니다. 이 화면을 떠나면 그 파일은 첨부되지 않습니다." : "";
   useLayoutEffect(() => filesHold.set(why || (touched ? STALE : ""), !!why), [why, touched]);
   useEffect(() => () => filesHold.set(""), []);
+  useLayoutEffect(() => {
+    filesHold.setCount(list.length);
+    return () => filesHold.setCount();
+  }, [list.length]);
   useEffect(() => (lose ? holdLeave(lose) : undefined), [lose]);
 
   // 하나씩 차례로 올린다
@@ -127,7 +131,7 @@ function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
         setSay(done.current);
         setJobs((x) => x.filter((j) => j.key !== job.key));
       } else {
-        setJobs((x) => x.map((j) => (j.key === job.key ? { ...j, error: r.msg || "첨부하지 못했습니다.", again: r.again, unknown: r.unknown } : j)));
+        setJobs((x) => x.map((j) => (j.key === job.key ? { ...j, ...failedJob(j, r) } : j)));
         void read(); // 답만 못 받고 올라갔을 수 있다. 개수 한도에 걸렸으면 다른 창에서 올린 것이 보인다
       }
     });
@@ -138,7 +142,12 @@ function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
     // 이미 올라간 파일일 수 있으면 자리가 없어도 보낸다(서버가 같은 번호를 알아본다)
     if (full && !j.unknown) return setErr(FULL);
     setErr("");
-    setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, error: undefined, again: undefined, unknown: undefined } : y)));
+    setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, error: undefined, again: undefined } : y)));
+  };
+  /** 올리기 취소. 지금 올리는 것은 멈추고, 차례를 기다리던 것은 뺀다. 앞서 됐는지 모르게 끝난 파일은 남겨 「지우기」가 목록으로 확인하게 한다 */
+  const cancel = (j: Job) => {
+    if (j.key === now) ctl.current?.abort();
+    else setJobs((x) => (j.unknown ? x.map((y) => (y.key === j.key ? { ...y, ...failedJob(y, { ok: false, msg: CANCELLED, again: true }) } : y)) : x.filter((y) => y.key !== j.key)));
   };
   /** 올리지 못한 파일을 지운다. 됐는지 모르는 것은 목록부터 다시 읽어, 실제로 올라간 파일이 보이게 한다 */
   const forget = async (j: Job) => {
@@ -311,7 +320,7 @@ function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
                       <button type="button" className="btn mini" aria-disabled={j.checking || undefined} aria-label={`${j.name} 지우기`} onClick={(e) => jobClick(e, j, () => forget(j))}>{j.checking ? "확인 중" : "지우기"}</button>
                     </>
                   ) : (
-                    <button type="button" className="btn mini" aria-label={`${j.name} 올리기 취소`} onClick={(e) => jobClick(e, j, () => (j.key === now ? ctl.current?.abort() : setJobs((x) => x.filter((y) => y.key !== j.key))))}>취소</button>
+                    <button type="button" className="btn mini" aria-label={`${j.name} 올리기 취소`} onClick={(e) => jobClick(e, j, () => cancel(j))}>취소</button>
                   )}
                 </span>
               </div>

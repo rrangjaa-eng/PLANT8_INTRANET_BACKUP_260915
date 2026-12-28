@@ -8,6 +8,7 @@ import { RailToggle } from "@/components/RailToggle";
 import { TabBar } from "@/components/TabBar";
 import { logoutAction } from "../login/actions";
 import { ActionForm } from "@/components/ActionForm";
+import { FilePrune } from "@/components/FilePrune";
 
 function Avatar({ size }: { size: number }) {
   return (
@@ -79,6 +80,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <div className="box">{children}</div>
       </main>
       <TabBar tabs={tabs} more={more} />
+      <FilePrune />
     </div>
   );
 }

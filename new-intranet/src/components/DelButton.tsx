@@ -1,7 +1,7 @@
 import { ConfirmButton } from "./Confirm";
 
 /** 삭제는 옛 인트라넷처럼 작은 휴지통 표시만. 누르면 확인을 받는다. */
-export function DelButton({ message, form, label = false, what }: { message: string; form?: string; label?: boolean; /** 무엇을 지우는 단추인지 (화면 읽기 프로그램용: 「홍길동 삭제」) */ what?: string }) {
+export function DelButton({ message, form, label = false, what }: { message: string | (() => string); form?: string; label?: boolean; /** 무엇을 지우는 단추인지 (화면 읽기 프로그램용: 「홍길동 삭제」) */ what?: string }) {
   return (
     <ConfirmButton message={message} className="del" form={form} title="삭제" ariaLabel={what ? `${what} 삭제` : undefined}>
       <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">

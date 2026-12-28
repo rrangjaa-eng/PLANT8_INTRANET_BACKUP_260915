@@ -52,6 +52,7 @@ const ROUTES: Record<string, Level> = {
   "settings/sync/after-cutover/csv GET": "AdminTeam",
   "files GET": "User", // 볼 수 있는 페이먼트인지·올릴 수 있는지는 repo/paymentFiles(tests/payment-files.test.ts)
   "files POST": "User",
+  "files/prune POST": "User", // 보관 기간이 지난 것만 치운다. 무엇을 지울지는 고를 수 없다
   "files/[id] GET": "User",
   "files/[id] PATCH": "User",
   "files/[id] DELETE": "User",

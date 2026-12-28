@@ -356,7 +356,7 @@ const PRUNE_AT_ONCE = 5;
 /** 닫은 뒤 바로 지우지 못한 것은 이만큼 지나서 다시 한다. 보관함에 뒤늦게 저장되는 것(putFile 시간 초과)까지 기다린다 */
 const WIPE_AFTER_MIN = 10;
 /**
- * 지난 파일을 치운다(로그인 응답을 보낸 뒤 pruneSoon 으로 부른다). 돌려주는 값 = 내용을 지운 수.
+ * 지난 파일을 치운다(pruneSoon 으로 부른다). 돌려주는 값 = 내용을 지운 수.
  *   - 예전 인트라넷 자료 가져오기·전환으로 페이먼트가 없어져 떨어진 파일은 떨어진 때와 변경 기록을 적는다(직접 삭제는 deletePayment 가 적는다).
  *   - 떨어진 지 UNLINKED_KEEP_DAYS 일이 지난 파일을 지운다.
  *   - 올린 지 FILE_KEEP_YEARS 년이 지난 파일은 내용만 지운다. 이름은 페이먼트에 남아 「무엇이 있었는지」는 알 수 있다.
@@ -399,10 +399,16 @@ export async function pruneFiles(): Promise<number> {
   return n;
 }
 
-let pruning = false;
-/** 응답과 따로 치운다. 이 서버에서 이미 치우는 중이면 넘긴다(여러 명이 함께 로그인해도 한 번에 하나) */
-export async function pruneSoon(): Promise<void> {
-  if (pruning) return;
-  pruning = true;
-  await pruneFiles().catch((e) => logError("files", "지난 첨부 파일을 지우지 못함", e)).finally(() => { pruning = false; });
+/** 이 서버에서 다시 치우기까지 두는 시간 */
+const PRUNE_EVERY = 30 * 60_000;
+let pruned = -Infinity;
+/**
+ * 화면이 따로 보내는 요청(POST /files/prune) 안에서 끝까지 치운다. 응답을 보낸 뒤(after)로 미루지 않는다: 운영 서버(Cloud Run)는
+ * 응답이 끝나면 CPU 를 멈춰, 치우다 만 채 서버가 꺼질 수 있다. 여러 명이 함께 열어도 서버마다 30분에 한 번
+ */
+export async function pruneSoon(at = Date.now()): Promise<boolean> {
+  if (at - pruned < PRUNE_EVERY) return false;
+  pruned = at;
+  await pruneFiles().catch((e) => logError("files", "지난 첨부 파일을 지우지 못함", e));
+  return true;
 }

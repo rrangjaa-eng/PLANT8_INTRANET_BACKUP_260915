@@ -7,7 +7,7 @@ import { PAYMENT_BODY, type Payment } from "@/lib/repo/payments";
 import { verOf } from "@/lib/action";
 import { ConfirmButton } from "./Confirm";
 import { decidePayment, removePayment, savePayDue } from "@/app/(app)/payments/actions";
-import { DelButton } from "./DelButton";
+import { PayDelButton } from "./PayDelButton";
 import { ReasonPick } from "./ReasonPick";
 import { RejectBox } from "./RejectBox";
 import { ActionForm } from "@/components/ActionForm";
@@ -42,7 +42,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="back" value={back} />
             {!compact && <FilesHold free />}
-            <DelButton message={`페이먼트를 삭제하시겠습니까?${files ? ` 첨부한 증빙 ${files}개도 함께 제외됩니다.` : ""}`} label={!compact} what={compact ? `P.NO ${p.num} 페이먼트` : undefined} />
+            <PayDelButton files={files} label={!compact} what={compact ? `P.NO ${p.num} 페이먼트` : undefined} />
           </ActionForm>
         ) : isRejectAction(a) ? (
           <RejectBox key={a}>

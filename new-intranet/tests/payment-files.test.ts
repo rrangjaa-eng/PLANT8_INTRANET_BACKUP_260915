@@ -18,7 +18,7 @@ import { cleanFileName, FILE_KEEP_YEARS, guessKind, isHeic, MAX_DRAFT_FILES, MAX
 import { shrinkSize } from "@/lib/fileClient";
 import { bodyWithin, disposition } from "@/lib/fileHttp";
 import { uniqueNames, zipFits, zipStream, type ZipEntry } from "@/lib/zip";
-import { addFile, attachDrafts, checkFilesSeen, draftKey, filesOfDraft, filesOfPayment, projectFiles, pruneFiles, setFileKind, takeOffFile, viewPayment, visibleFile } from "@/lib/repo/paymentFiles";
+import { addFile, attachDrafts, checkFilesSeen, draftKey, filesOfDraft, filesOfPayment, projectFiles, pruneFiles, pruneSoon, setFileKind, takeOffFile, viewPayment, visibleFile } from "@/lib/repo/paymentFiles";
 import { CUTOVER_CONSTRAINTS } from "@/lib/constraints";
 import { CUTOVER_WIPE, wipeSql } from "@/lib/cutover";
 import { applyPaymentAction, deletePayment, getPayment, lockLines, lockPayment, PAYMENT_BODY, PAYMENT_LOCK_TX, PAYMENT_VER } from "@/lib/repo/payments";
@@ -320,6 +320,23 @@ describe("페이먼트에 붙이고 빼기", () => {
     expect(await col(old.id, "id")).toBe(old.id); // 붙어 있는 것은 이름을 남긴다
     await expect(setFileKind(me, { pay: keep }, old.id, "기타")).rejects.toThrow("보관 기간");
     expect(await takeOffFile(me, { pay: keep }, old.id)).toEqual([]); // 내용이 없는 파일도 제외할 수 있다
+  });
+
+  it("화면이 부르는 정리는 끝까지 기다리고, 서버마다 30분에 한 번만 한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pay = await newPay(lines[3]);
+    const [a] = await put(me, pay);
+    const old = (id: number) => exec(`UPDATE app_file SET uploaded_at = DATE_SUB(uploaded_at, INTERVAL ${FILE_KEEP_YEARS} YEAR) WHERE id = ?`, [id]);
+    await old(a.id);
+    const t = Date.now();
+    expect(await pruneSoon(t)).toBe(true);
+    expect(await col(a.id, "wiped_at")).not.toBeNull(); // 돌아왔을 때 이미 지워져 있다
+    const b = (await put(me, pay, "b.pdf"))[1];
+    await old(b.id);
+    expect(await pruneSoon(t + 29 * 60_000)).toBe(false);
+    expect(await col(b.id, "wiped_at")).toBeNull();
+    expect(await pruneSoon(t + 30 * 60_000)).toBe(true);
+    expect(await col(b.id, "wiped_at")).not.toBeNull();
   });
 
   it("승인과 겹치지 않게 페이먼트를 잠근 뒤 지우고, 못 지운 파일이 다른 파일을 막지 않는다", async (ctx) => {
