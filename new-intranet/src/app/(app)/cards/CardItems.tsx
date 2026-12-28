@@ -45,9 +45,10 @@ function KeptUser({ now, names, row }: { now: User; names: string[]; row: string
 /**
  * 법인카드 사용 내역 줄: 영수증마다 사용일·사용자·업체·금액·사용 내용을 따로 적는다.
  * 새로 등록할 때는 한 줄로 시작해 「항목 추가」로 늘린다(새 줄은 바로 윗줄의 사용일·사용자를 이어받는다). 고칠 때는 그 한 줄뿐이다.
+ * oldDate: 날짜로 읽을 수 없는 옛 사용일(저장된 글 그대로). 빈칸으로만 보이면 적혀 있던 것을 모른 채 다른 날짜로 덮는다
  * 늘어나는 줄은 통째로 되살리고(keepGroup), 고치는 한 줄은 다른 칸들처럼 칸마다 되살린다(FormKeeper, 사용자는 KeptUser).
  */
-export function CardItems({ first, names, add }: { first: CardRowVals; names: string[]; add: boolean }) {
+export function CardItems({ first, names, add, oldDate }: { first: CardRowVals; names: string[]; add: boolean; oldDate?: string }) {
   const [rows, setRows] = useState(() => [{ id: 0, v: first }]);
   const next = useRef(1);
   const box = useRef<HTMLDivElement>(null);
@@ -77,7 +78,7 @@ export function CardItems({ first, names, add }: { first: CardRowVals; names: st
             return (
               <tr key={id}>
                 <td className="c">{i + 1}{rows.length > 1 && <> <button type="button" className="btn small" onClick={() => setRows((all) => all.filter((r) => r.id !== id))} aria-label={rowLabel(row, "빼기")}>빼기</button></>}</td>
-                <td data-l="사용일"><DateInput name="used_date" value={v.date} onChange={(e) => set(id, { date: e.target.value })} required={must} aria-label={rowLabel(row, "사용일")} {...DATE_RANGE} /></td>
+                <td data-l="사용일"><DateInput name="used_date" value={v.date} onChange={(e) => set(id, { date: e.target.value })} required={must} aria-label={rowLabel(row, "사용일")} {...DATE_RANGE} />{oldDate && !v.date && <small className="muted">저장된 사용일: 「{oldDate}」. 날짜를 골라 주세요.</small>}</td>
                 <td data-l="사용자">
                   {add ? <UserFields v={v} onSet={(part) => set(id, part)} names={names} must={must} row={row} /> : <KeptUser now={first} names={names} row={row} />}
                 </td>

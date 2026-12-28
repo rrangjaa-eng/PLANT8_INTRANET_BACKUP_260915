@@ -92,7 +92,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
         )}
         <label>등록자<input value={c ? (c.writer ?? "").trim() || "(적혀 있지 않음)" : me.neo_name} readOnly disabled /></label>
         <CardPick cards={cardChoices} now={cardNow} add={!c} />
-        <CardItems first={first} names={names} add={!c} />
+        <CardItems first={first} names={names} add={!c} oldDate={first.date ? "" : (c?.used_date ?? "").trim()} />
         <small className="wide muted">취소·환불은 금액 앞에 - 를 붙여 적습니다(예: -50,000).</small>
         <div className="wide actions">
           <button className="btn primary" type="submit">{c ? "저장" : "등록"}</button>
