@@ -3,7 +3,7 @@
  * 화면마다 읽으므로 몇 초 동안은 기억해 둔 값을 쓴다(저장하면 바로 지운다).
  */
 import type { PoolConnection } from "mysql2/promise";
-import { exec, nowKst, rows, tx, type Db, pool } from "./db";
+import { exec, nowKst, one, rows, tx, type Db, pool } from "./db";
 import type { Member } from "./roles";
 import { audit } from "./audit";
 import { encodeSetting, NUMBER_DEFAULT_KEYS, parseSettings, SECRET_KEYS, sectionSnap, type Settings, type SettingsPatch } from "./settingsRules";
@@ -130,15 +130,27 @@ export async function saveSettings(
       Object.fromEntries(changed.map((k) => [k, showOf(k as keyof Settings, src[k as keyof Settings])]));
     const afterAll = parseSettings(await readRaw(c));
     await audit(actor, { kind: "setting", action: "수정", title: "시스템 설정", before: pick(cur), after: pick(afterAll), note: changed.includes("smtpPass") ? "메일 비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined }, c);
-  }, SETTINGS_LOCK);
+  }, SETTINGS_LOCK, { readCommitted: true });
   forgetSettings();
   return changed;
 }
 
+/** 리저브 쓰기끼리 차례로 돌게 하는 잠금(같은 PO별 리저브를 두 사람이 동시에 지정해도 잔액을 넘지 않게) */
+const RESERVE_LOCK = { name: "plant8_reserve", busy: () => new FormError("다른 사람이 리저브를 저장하는 중입니다. 잠시 뒤 다시 저장해 주세요.") };
+const RESERVE_SWITCH = "SELECT v FROM app_setting WHERE k = 'reserveOn'";
+
 /**
- * 설정 잠금 안에서 지금 설정(기억해 둔 값이 아닌 DB 값)을 읽고 한 트랜잭션으로 일한다.
- * 리저브 쓰기가 쓴다: 메뉴 닫기(saveSettings 도 같은 잠금)와 차례로 돌아, 닫기가 남은 돈을 센 뒤에 새 기록이 끼어들지 않는다.
+ * 리저브 쓰기 틀: 리저브 잠금 안에서, 메뉴 열림 설정 줄을 FOR SHARE 로 잡고 지금 열려 있는지 알려 준다.
+ * 메뉴 닫기(holdReserveSwitch)는 같은 줄을 FOR UPDATE 로 잡은 뒤 잔액을 세므로, 쓰기와 닫기는 서로 끝나기를 기다린다.
+ * 예전에는 설정 잠금을 함께 써서, 리저브 저장이 다른 설정 저장을 기다리다 「다른 사람이 설정을 저장하는 중」으로 막혔다.
  */
-export async function inSettingsLock<T>(fn: (c: PoolConnection, cur: Settings) => Promise<T>): Promise<T> {
-  return tx(async (c) => fn(c, parseSettings(await readRaw(c))), SETTINGS_LOCK);
+export async function inReserveLock<T>(fn: (c: PoolConnection, open: boolean) => Promise<T>): Promise<T> {
+  return tx(async (c) => {
+    const r = await one<{ v: string }>(`${RESERVE_SWITCH} FOR SHARE`, [], c);
+    return fn(c, parseSettings(r ? { reserveOn: r.v } : {}).reserveOn);
+  }, RESERVE_LOCK, { readCommitted: true });
 }
+/** 메뉴 닫기가 잔액을 세기 전에 부른다(설정 저장 트랜잭션 안): 진행 중인 리저브 쓰기가 끝나기를 기다리고, 새 쓰기는 닫기가 끝날 때까지 기다리게 */
+export const holdReserveSwitch = async (c: Db) => {
+  await one(`${RESERVE_SWITCH} FOR UPDATE`, [], c);
+};

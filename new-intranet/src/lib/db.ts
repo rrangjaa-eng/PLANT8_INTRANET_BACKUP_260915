@@ -1,6 +1,7 @@
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { nowKst } from "./dates";
 import { DuplicateSubmit, giveBack, takeToken, tokenWritten } from "./once";
+import { logWarn } from "./log";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -62,10 +63,26 @@ export const STRICT_SQL_MODE = "ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_I
  * 접속: 10초. 질의 하나: 30초(rows·one·exec). 저장이 다른 사람 잠금을 기다리는 시간: 15초(innodb_lock_wait_timeout).
  * 예전에는 한도가 없어 Cloud Run 요청 한도(300초)까지 화면이 멈춰 있었다.
  */
-export const DB_LIMITS = { connectMs: 10_000, queryMs: 30_000, lockWaitSec: 15 } as const;
+export const DB_LIMITS = { connectMs: 10_000, queryMs: 30_000, lockWaitSec: 15, acquireMs: 10_000, nameLockSec: 10 } as const;
+
+/**
+ * 한 서버(Cloud Run 인스턴스, 최대 2대)가 쓰는 DB 연결 수. 화면 하나가 질의 여러 개를 동시에 보내므로(Promise.all) 직원 10명이
+ * 함께 열면 5개로는 모자랐다. 2대 × 10 + 가져오기 작업 10 = 30개로 운영 DB 연결 한도보다 훨씬 작다.
+ */
+export const POOL_SIZE = 10;
+/** 연결을 이만큼 넘게 기다렸으면 기록한다(느려짐을 경보·기록으로 알아채게) */
+export const SLOW_ACQUIRE_MS = 2_000;
+
+/** 연결을 기다리다 한도(DB_LIMITS.acquireMs)를 넘긴 때. 화면 문구는 action.dbMessage 가 code 로 고른다 */
+export class PoolBusy extends Error {
+  code = "POOL_WAIT_TIMEOUT";
+  constructor() {
+    super("DB 연결을 기다리다 한도를 넘김");
+  }
+}
 
 function createPool(): Pool {
-  const p = mysql.createPool({ ...connectionOptions({ dateStrings: true, decimalNumbers: true, connectTimeout: DB_LIMITS.connectMs }), connectionLimit: 5 });
+  const p = mysql.createPool({ ...connectionOptions({ dateStrings: true, decimalNumbers: true, connectTimeout: DB_LIMITS.connectMs }), connectionLimit: POOL_SIZE });
   // 새 연결마다 한 번. 같은 연결의 다음 질의보다 먼저 돈다(연결 안의 명령은 차례로 돈다).
   // 설정을 못 넣으면 그 연결을 버린다: 엄격 검사 없는 연결로 저장하지 않게(버린 연결의 질의는 오류로 드러난다)
   p.pool.on("connection", (c) => {
@@ -84,8 +101,54 @@ export function pool(): Pool {
 export type Db = Pool | PoolConnection;
 export type Row = RowDataPacket;
 
+/**
+ * 연결 묶음에서 연결 하나를 받는다. mysql2 는 연결이 다 쓰이고 있으면 끝없이 기다리게 해(대기 한도 설정이 없다), 잠금 하나가
+ * 오래 걸리면 같은 서버의 모든 화면이 함께 멈췄다. 그래서 한도까지만 기다리고 PoolBusy 로 알린다. 늦게 온 연결은 바로 돌려준다.
+ * 오래 기다렸으면 기록을 남긴다(어디서 막혔는지 경보·기록으로 보이게).
+ */
+export async function takeConn(p: Pool = pool(), limitMs: number = DB_LIMITS.acquireMs): Promise<PoolConnection> {
+  const started = Date.now();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const got = p.getConnection().then((c) => {
+    if (timedOut) c.release();
+    return c;
+  });
+  try {
+    const c = await Promise.race([
+      got,
+      new Promise<never>((_, no) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          no(new PoolBusy());
+        }, limitMs);
+      }),
+    ]);
+    const waited = Date.now() - started;
+    if (waited >= SLOW_ACQUIRE_MS) logWarn("db", `DB 연결을 ${waited}ms 기다림(연결 ${POOL_SIZE}개가 모두 쓰이는 중이었음)`);
+    return c;
+  } catch (e) {
+    if (e instanceof PoolBusy) logWarn("db", `DB 연결을 ${limitMs}ms 기다리다 멈춤(연결 ${POOL_SIZE}개가 모두 쓰이는 중)`);
+    got.catch(() => undefined); // 늦게 실패한 연결 받기가 처리 안 된 오류로 남지 않게
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 연결 묶음(pool)으로 부른 질의도 연결 받기 한도를 지킨다. 트랜잭션 연결을 넘기면 그 연결로 바로 */
+async function onDb<T>(db: Db, run: (c: Db) => Promise<T>): Promise<T> {
+  if (!("getConnection" in db)) return run(db);
+  const c = await takeConn(db);
+  try {
+    return await run(c);
+  } finally {
+    c.release();
+  }
+}
+
 export async function rows<T>(sql: string, params: unknown[] = [], db: Db = pool()): Promise<T[]> {
-  const [r] = await db.query<RowDataPacket[]>({ sql, timeout: DB_LIMITS.queryMs }, params);
+  const [r] = await onDb(db, (c) => c.query<RowDataPacket[]>({ sql, timeout: DB_LIMITS.queryMs }, params));
   return r as unknown as T[];
 }
 
@@ -95,24 +158,75 @@ export async function one<T>(sql: string, params: unknown[] = [], db: Db = pool(
 }
 
 export async function exec(sql: string, params: unknown[] = [], db: Db = pool()): Promise<ResultSetHeader> {
-  const [r] = await db.query<ResultSetHeader>({ sql, timeout: DB_LIMITS.queryMs }, params);
+  const [r] = await onDb(db, (c) => c.query<ResultSetHeader>({ sql, timeout: DB_LIMITS.queryMs }, params));
   return r;
 }
 
 /**
+ * 같은 서버 안에서 같은 이름 잠금을 기다리는 줄. 이름 잠금(GET_LOCK)은 연결을 하나 쥔 채 기다리므로, 같은 저장 5건이 몰리면
+ * 기다리는 동안 연결 묶음이 바닥나 다른 사람의 화면 읽기까지 멈췄다(로컬 시험에서 화면 읽기 10건이 4초씩 멈춤).
+ * 그래서 같은 서버 안에서는 연결 없이 메모리에서 차례를 기다리고, 차례가 오면 연결을 받아 GET_LOCK 을 잡는다
+ * (GET_LOCK 은 서버 두 대 사이의 차례를 지킨다). 기다릴 수 있는 시간은 둘을 합쳐 DB_LIMITS.nameLockSec 이다.
+ */
+const localLocks = new Map<string, Promise<void>>();
+async function localTurn(name: string, limitMs: number, busy: () => Error): Promise<() => void> {
+  const prev = localLocks.get(name) ?? Promise.resolve();
+  let release!: () => void;
+  const done = new Promise<void>((r) => (release = r));
+  const tail = prev.then(() => done);
+  localLocks.set(name, tail);
+  void tail.then(() => {
+    if (localLocks.get(name) === tail) localLocks.delete(name);
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([prev, new Promise<never>((_, no) => (timer = setTimeout(() => no(busy()), limitMs)))]);
+    return release;
+  } catch (e) {
+    void prev.then(release); // 포기해도 줄 차례는 앞사람이 끝난 뒤 넘긴다(뒷사람이 앞사람과 겹치지 않게)
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * 여러 표를 함께 바꾸는 작업은 한 트랜잭션으로 묶는다.
- * lock 을 주면 그 이름의 잠금(GET_LOCK, 10초 기다림)을 잡은 채로 한다 — 두 사람이 동시에 해도 차례로 돈다.
- * 잠금을 못 잡으면 busy()가 만든 오류를 던진다.
+ * lock 을 주면 그 이름의 잠금을 잡은 채로 한다 — 두 사람이 동시에 해도 차례로 돈다. 같은 서버 안에서는 연결 없이 줄을 서고(localTurn),
+ * 차례가 오면 GET_LOCK 으로 다른 서버와도 차례를 지킨다. 합쳐 DB_LIMITS.nameLockSec 초 안에 못 잡으면 busy()가 만든 오류를 던진다.
  * opt.readCommitted: 이 트랜잭션만 READ COMMITTED 로 연다. 행을 잠근 뒤 세는 일(지우기 전 「쓰는 곳이 남았나」)이
  * 트랜잭션 처음의 사진이 아니라 잠금을 얻은 뒤 커밋된 자료를 보게 한다(masters.deleteUnused).
+ * 또 색인 없는 칸으로 고르는 UPDATE·DELETE 가 훑은 줄 전부를 잠가 다른 프로젝트의 줄 추가까지 막는 일을 없앤다.
+ * 교착(1213)으로 DB가 되돌린 트랜잭션은 한 번 다시 한다. 그래서 fn 은 DB 일만 하고(메일 보내기 같은 바깥 일은 tx 밖에서), 두 번 돌아도 같은 결과여야 한다.
  */
 export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { name: string; busy: () => Error }, opt: { readCommitted?: boolean } = {}): Promise<T> {
-  const conn = await pool().getConnection();
+  const deadline = Date.now() + DB_LIMITS.nameLockSec * 1000;
+  const leave = lock ? await localTurn(lock.name, DB_LIMITS.nameLockSec * 1000, lock.busy) : undefined;
+  try {
+    try {
+      return await txOn(fn, lock, opt, deadline);
+    } catch (e) {
+      // 교착(1213): 두 저장이 서로의 잠금을 기다려 DB가 한쪽을 통째로 되돌린 것. 되돌려졌으니 한 번 더 하면 대개 된다.
+      // 직원에게 「다시 저장해 주세요」를 보이는 대신 여기서 한 번만 다시 한다(그래도 막히면 그 오류를 알린다)
+      if ((e as { errno?: number }).errno !== 1213) throw e;
+      logWarn("db", "교착으로 되돌려진 저장을 한 번 다시 함");
+      return await txOn(fn, lock, opt, Math.max(deadline, Date.now() + 1000));
+    }
+  } finally {
+    leave?.();
+  }
+}
+
+async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: string; busy: () => Error } | undefined, opt: { readCommitted?: boolean }, deadline: number): Promise<T> {
+  const conn = await takeConn();
   let broken = false;
+  let locked = false;
   try {
     if (lock) {
-      const [r] = await conn.query<RowDataPacket[]>("SELECT GET_LOCK(?, 10) ok", [lock.name]);
+      const left = Math.max(1, Math.ceil((deadline - Date.now()) / 1000));
+      const [r] = await conn.query<RowDataPacket[]>("SELECT GET_LOCK(?, ?) ok", [lock.name, left]);
       if (Number(r[0]?.ok) !== 1) throw lock.busy();
+      locked = true;
     }
     const once = takeToken();
     try {
@@ -139,10 +253,9 @@ export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { n
         conn.destroy(); // 이름 잠금(GET_LOCK)도 연결과 함께 풀린다
       });
       throw e;
-    } finally {
-      if (lock && !broken) await conn.query("SELECT RELEASE_LOCK(?)", [lock.name]);
     }
   } finally {
+    if (locked && !broken) await conn.query("SELECT RELEASE_LOCK(?)", [lock!.name]).catch(() => undefined);
     if (!broken) conn.release();
   }
 }

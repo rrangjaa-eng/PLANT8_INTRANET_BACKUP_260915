@@ -2,7 +2,8 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { SignJWT, jwtVerify } from "jose";
-import { getMemberByNo, sessionAlive } from "./repo/members";
+import { cache } from "react";
+import { getSessionMember } from "./repo/members";
 import type { Member } from "./roles";
 import { isAdminTeam, isMgmt } from "./roles";
 import { qs, safePath, stripMsg } from "./form";
@@ -37,8 +38,11 @@ export async function endSession() {
   (await cookies()).delete(COOKIE);
 }
 
-/** 쿠키에는 직원 번호만 두고, 역할은 매 요청 DB에서 다시 읽는다(권한 변경·차단이 바로 반영되도록). */
-export async function currentUser(): Promise<Member | null> {
+/**
+ * 쿠키에는 직원 번호만 두고, 역할은 매 요청 DB에서 다시 읽는다(권한 변경·차단이 바로 반영되도록).
+ * 한 요청(화면 하나) 안에서는 한 번만 읽는다(cache): 틀(layout)과 화면(page)이 따로 불러 같은 질의가 두 번 돌던 것을 없앤다.
+ */
+export const currentUser = cache(async (): Promise<Member | null> => {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   let no: number;
@@ -52,12 +56,13 @@ export async function currentUser(): Promise<Member | null> {
   }
   if (!Number.isFinite(no)) return null;
   // DB가 잠깐 끊긴 것은 로그아웃이 아니다: 오류로 올려 "잠시 뒤 다시" 안내가 보이게 한다
-  const m = await getMemberByNo(no);
-  if (!m || Number(m.neo_auth) === 0) return null;
+  const r = await getSessionMember(no);
+  if (!r || Number(r.neo_auth) === 0) return null;
   // 비밀번호를 바꿨거나 로그인이 막혔던 계정: 그보다 먼저 받은 로그인은 통하지 않는다
-  if (!(await sessionAlive(m.neo_id, iat))) return null;
-  return m;
-}
+  if (r.cut_at != null && iat < Number(r.cut_at)) return null;
+  const { cut_at: _cut, ...m } = r;
+  return m as Member;
+});
 
 /** 로그인이 필요하면 로그인 화면으로 보내되, 하던 화면 주소를 같이 넘겨 로그인 뒤 돌아오게 한다. */
 export async function requireUser(): Promise<Member> {

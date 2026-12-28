@@ -1,0 +1,221 @@
+/**
+ * 여러 사람이 함께 쓸 때 서로 막지 않는가(직원 10~20명 동시 이용 기준).
+ *   - 연결 묶음: 다 쓰이고 있으면 끝없이 기다리지 않고 한도에서 멈춘다(db.takeConn)
+ *   - 이름 잠금을 기다리는 저장은 연결을 쥐지 않는다: 같은 저장이 몰려도 다른 사람의 화면 읽기는 바로 돈다(db.tx)
+ *   - 교착으로 되돌려진 저장은 한 번 다시 해서 끝난다(db.tx)
+ *   - 법인카드 수정이 줄 표를 card_num 으로 고치는 동안 다른 프로젝트의 줄 추가는 기다리지 않는다(READ COMMITTED + 색인)
+ *   - 페이먼트 줄 표 맞추기는 다시 적을 페이먼트만 잠근다(paymentLines.rebuildPaymentLines)
+ *   - 이미 지워진 법인카드 내역을 지우면 「지운 것 없음」을 알린다(cards.deleteCardUse)
+ * 실제 연결 여러 개로 겹쳐 본다. 로컬 DB 에 닿지 않으면 건너뛴다.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import mysql, { type PoolConnection } from "mysql2/promise";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { dbUp } from "./dbUp";
+vi.mock("server-only", () => ({}));
+import { connectionOptions, exec, one, pool, POOL_SIZE, PoolBusy, rows, takeConn, tx } from "@/lib/db";
+import { applySchema } from "@/lib/schema";
+import { rebuildPaymentLines, setPaymentLines } from "@/lib/repo/paymentLines";
+import { deleteCardUse } from "@/lib/repo/cards";
+import { dbMessage } from "@/lib/action";
+import { FormError } from "@/lib/form";
+
+const T = "__t_concurrency";
+const PRO = 990928;
+const OTHER = 990929;
+let up = false;
+let payA = 0, payB = 0, l1 = 0, l2 = 0;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** ms 안에 끝나면 그 값, 아니면 "기다림" */
+const within = <V>(p: Promise<V>, ms: number) => Promise.race([p, new Promise<"기다림">((r) => setTimeout(() => r("기다림"), ms))]);
+/** 열린 채로 둔 트랜잭션: release() 를 부를 때까지 커밋하지 않는다 */
+function holdOpen(fn: (c: PoolConnection) => Promise<unknown>, opt: { readCommitted?: boolean } = {}) {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let ready!: () => void;
+  const started = new Promise<void>((r) => (ready = r));
+  const done = tx(async (c) => {
+    await fn(c);
+    ready();
+    await gate;
+  }, undefined, opt);
+  return { started, release, done };
+}
+
+beforeAll(async () => {
+  up = await dbUp();
+  if (!up) return;
+  await applySchema(pool());
+  const line = async () =>
+    (await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_remark, quo_company, cate1_name, app_date) VALUES (?, ?, '업체', '분류', '2026-12-28 00:00:00')", [PRO, T])).insertId;
+  l1 = await line();
+  l2 = await line();
+  payA = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, remark) VALUES (?, ?)", [PRO, T])).insertId;
+  payB = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, remark) VALUES (?, ?)", [PRO, T])).insertId;
+  await setPaymentLines(payA, [l1], pool());
+  await setPaymentLines(payB, [l2], pool());
+  await exec(`CREATE TABLE IF NOT EXISTS ${T} (id INT PRIMARY KEY, v INT NOT NULL DEFAULT 0) ENGINE=InnoDB`);
+  await exec(`INSERT IGNORE INTO ${T} (id) VALUES (1), (2)`);
+});
+
+afterAll(async () => {
+  if (!up) return;
+  await exec("DELETE FROM app_payment_line WHERE pay_num IN (?, ?)", [payA, payB]);
+  await exec("DELETE FROM QUOTATION_PAYMENT WHERE remark = ?", [T]);
+  await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
+  await exec(`DROP TABLE IF EXISTS ${T}`);
+});
+
+describe("DB 연결 묶음", () => {
+  it("연결이 다 쓰이고 있으면 한도까지만 기다리고 PoolBusy 로 멈춘다(늦게 온 연결은 돌려준다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const small = mysql.createPool({ ...connectionOptions(), connectionLimit: 1 });
+    try {
+      const held = await small.getConnection();
+      const t0 = Date.now();
+      await expect(takeConn(small, 300)).rejects.toBeInstanceOf(PoolBusy);
+      expect(Date.now() - t0).toBeLessThan(2000);
+      held.release();
+      // 한도로 포기한 받기가 연결을 쥔 채 남지 않는다: 다음 받기가 바로 된다
+      const again = await takeConn(small, 1000);
+      again.release();
+    } finally {
+      await small.end();
+    }
+  });
+
+  it("같은 이름 잠금을 기다리는 저장이 연결 수보다 많아도 다른 사람의 화면 읽기는 기다리지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const lock = { name: `${T}_lock`, busy: () => new FormError("바쁨") };
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const first = tx(async () => {
+      await gate;
+    }, lock);
+    await sleep(100);
+    // 연결 수(POOL_SIZE)보다 많은 저장이 같은 잠금을 기다린다. 예전에는 기다리는 동안 저마다 연결을 쥐어 묶음이 바닥났다
+    const waiting = Array.from({ length: POOL_SIZE + 2 }, () => tx(async () => undefined, lock));
+    await sleep(200);
+    const t0 = Date.now();
+    const reads = await within(Promise.all(Array.from({ length: 10 }, () => rows("SELECT 1 ok"))), 3000);
+    const took = Date.now() - t0;
+    open();
+    await first;
+    await Promise.all(waiting);
+    expect(reads).not.toBe("기다림");
+    expect(took).toBeLessThan(1000);
+  });
+
+  it("교착으로 되돌려진 저장은 한 번 다시 해서 둘 다 끝난다", async (ctx) => {
+    if (!up) return ctx.skip();
+    let triesB = 0;
+    // A: 1번 → 2번, B: 2번 → 1번 차례로 잠가 일부러 엇갈리게 한다
+    const a = tx(async (c) => {
+      await one(`SELECT id FROM ${T} WHERE id = 1 FOR UPDATE`, [], c);
+      await sleep(300);
+      await exec(`UPDATE ${T} SET v = v + 1 WHERE id = 2`, [], c);
+    });
+    const b = tx(async (c) => {
+      triesB++;
+      await one(`SELECT id FROM ${T} WHERE id = 2 FOR UPDATE`, [], c);
+      await sleep(300);
+      await exec(`UPDATE ${T} SET v = v + 1 WHERE id = 1`, [], c);
+    });
+    const got = await Promise.allSettled([a, b]);
+    expect(got.map((g) => g.status)).toEqual(["fulfilled", "fulfilled"]);
+    // 둘 중 하나는 교착으로 되돌려졌다가 다시 했다(어느 쪽인지는 DB가 고른다)
+    expect(triesB).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("넓게 훑는 저장", () => {
+  it("법인카드 줄을 card_num 으로 고치는 동안 다른 프로젝트의 줄 추가는 기다리지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const h = holdOpen((c) => exec("UPDATE QUOTATION_LINE SET quo_execute = quo_execute WHERE card_num = ?", [-990928], c), { readCommitted: true });
+    await h.started;
+    const ins = within(
+      exec("INSERT INTO QUOTATION_LINE (pro_num, quo_remark, quo_company, cate1_name, app_date) VALUES (?, ?, '업체', '분류', '2026-12-28 00:00:00')", [OTHER, T]),
+      2000,
+    );
+    const r = await ins;
+    h.release();
+    await h.done;
+    expect(r).not.toBe("기다림");
+  });
+
+  it("페이먼트 줄 표 맞추기는 어긋난 페이먼트만 잠근다(다른 페이먼트 저장은 기다리지 않는다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    // 가져오기처럼 한 트랜잭션에서 옛 칸을 바꾸고 맞춘 채 열어 둔다
+    const h = holdOpen(async (c) => {
+      await exec("UPDATE QUOTATION_PAYMENT SET quo_num = ? WHERE num = ?", [`${l1},${l2}`, payA], c);
+      expect(await rebuildPaymentLines(c)).toBe(1);
+    }, { readCommitted: true });
+    await h.started;
+    const other = await within(
+      tx(async (c) => {
+        await one("SELECT num FROM QUOTATION_PAYMENT WHERE num = ? FOR UPDATE", [payB], c);
+        await exec("DELETE FROM app_payment_line WHERE pay_num = ? AND line_num = ?", [payB, -1], c);
+      }),
+      2000,
+    );
+    h.release();
+    await h.done;
+    expect(other).not.toBe("기다림");
+    expect((await rows<{ line_num: number }>("SELECT line_num FROM app_payment_line WHERE pay_num = ? ORDER BY pos", [payA])).map((r) => Number(r.line_num))).toEqual([l1, l2]);
+    await setPaymentLines(payA, [l1], pool());
+  });
+
+  it("서버 시작처럼 트랜잭션 밖에서 맞춰도 페이먼트마다 묶어 고친다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await exec("UPDATE QUOTATION_PAYMENT SET quo_num = ? WHERE num = ?", [`${l2}`, payA]);
+    const c = await pool().getConnection();
+    try {
+      expect(await rebuildPaymentLines(c, undefined, { ownTx: true })).toBe(1);
+    } finally {
+      c.release();
+    }
+    expect((await rows<{ line_num: number }>("SELECT line_num FROM app_payment_line WHERE pay_num = ?", [payA])).map((r) => Number(r.line_num))).toEqual([l2]);
+    await setPaymentLines(payA, [l1], pool());
+    expect(await rebuildPaymentLines()).toBe(0);
+  });
+});
+
+describe("두 사람이 같은 것을 함께 지울 때", () => {
+  it("이미 지워진 법인카드 내역을 지우면 false(지운 것 없음)를 돌려준다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const gone = Number((await one<{ n: number }>("SELECT COALESCE(MAX(num), 0) + 1000 n FROM CARD_USED"))?.n);
+    expect(await deleteCardUse(gone)).toBe(false);
+  });
+});
+
+describe("막혔을 때 안내", () => {
+  it("연결 기다림·잠금 기다림·교착은 서로 다른 까닭으로 알린다", () => {
+    const busy = dbMessage(new PoolBusy());
+    const wait = dbMessage({ errno: 1205 });
+    const dead = dbMessage({ errno: 1213 });
+    expect(new Set([busy, wait, dead]).size).toBe(3);
+    expect(busy).toContain("일이 몰려");
+    expect(wait).toContain("기다렸지만");
+    expect(dead).toContain("두 번 시도");
+  });
+});
+
+describe("잠그는 차례(코드)", () => {
+  const read = (f: string) => fs.readFileSync(path.join(process.cwd(), f), "utf8");
+  it("여러 줄을 한 번에 잠그는 곳은 줄 번호 순 도우미(lockLinesForEdit)를 쓴다", () => {
+    const s = read("src/app/(app)/projects/lineActions.ts");
+    expect(s).not.toMatch(/for \([^)]*\)\s*[^\n]*lockLineForEdit\(/);
+    expect(s).toContain("lockLinesForEdit(");
+  });
+  it("회계 원장 대조표 줄은 프로젝트 행을 먼저 잠근다(없는 줄만 잠그면 둘 다 빈자리를 잡고 교착)", () => {
+    const s = read("src/lib/repo/ledger.ts");
+    const body = s.slice(s.indexOf("export async function lockLedger"));
+    expect(body.indexOf("FROM fone_project")).toBeGreaterThan(-1);
+    expect(body.indexOf("FROM fone_project")).toBeLessThan(body.indexOf("FROM app_ledger"));
+  });
+  it("페이먼트 줄 표 맞추기는 표 전체를 잠그지 않는다", () => {
+    const s = read("src/lib/repo/paymentLines.ts");
+    expect(s).not.toMatch(/FROM \$\{[PL]\}(?: ORDER BY [^`]*)? FOR (SHARE|UPDATE)/);
+  });
+});

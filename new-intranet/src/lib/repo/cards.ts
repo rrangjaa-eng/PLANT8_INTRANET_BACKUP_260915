@@ -259,6 +259,7 @@ const cardLineBenefit = (money: number) => lineAmounts({ price: 0, qty: 0, days:
 /** seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.lockFresh) */
 export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member): Promise<CardUse> {
   const general = v.gubun !== "";
+  // READ COMMITTED: 줄 표를 card_num 으로 고치는 UPDATE 가 다른 프로젝트의 줄 추가·줄 저장까지 막지 않게(deleteCardUse 도 같다)
   return tx(async (conn) => {
     const peek = await peekCardEvent(num, conn);
     if (peek === undefined) throw new FormError("그사이 삭제된 내역입니다.");
@@ -288,13 +289,17 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
       conn,
     );
     return old;
-  });
+  }, undefined, { readCommitted: true });
 }
 
-export async function deleteCardUse(num: number, me?: Member) {
-  await tx(async (conn) => {
+/**
+ * 돌려주는 값: 이번에 지웠으면 true, 그사이 다른 사람이 먼저 지웠으면 false.
+ * 두 사람이 같은 내역을 함께 지우면 늦은 쪽은 지운 것이 없으므로 「삭제했습니다」·변경 기록을 남기지 않게 알린다.
+ */
+export async function deleteCardUse(num: number, me?: Member): Promise<boolean> {
+  return tx(async (conn) => {
     const peek = await peekCardEvent(num, conn);
-    if (peek === undefined) return; // 이미 지워짐
+    if (peek === undefined) return false; // 이미 지워짐
     const lockCard = async () => {
       const r = await one<CardOwnerRow & { event_num: number | null }>("SELECT event_num, writeID, neo_subteam FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
       if (!r) throw new FormError("그사이 삭제된 내역입니다.");
@@ -302,8 +307,8 @@ export async function deleteCardUse(num: number, me?: Member) {
     };
     await lockCardProjects([peek], conn, { owner: { me, lockCard } });
     await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [num], conn);
-    await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn);
-  });
+    return (await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn)).affectedRows > 0;
+  }, undefined, { readCommitted: true });
 }
 
 /** 이 프로젝트에 남아 있는 법인카드 사용 번호 (견적 줄의 card_num 과 맞춰 본다) */
