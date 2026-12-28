@@ -188,8 +188,9 @@ const EVERYONE = "*";
 export const cutAllSessions = () =>
   exec(
     `INSERT INTO app_session_cut (neo_id, cut_at)
-       SELECT * FROM (SELECT '${EVERYONE}' neo_id, GREATEST(UNIX_TIMESTAMP(), COALESCE(MAX(cut_at), 0) + 1) cut_at FROM app_session_cut) n
+       SELECT * FROM (SELECT '${EVERYONE}' neo_id, GREATEST(?, COALESCE(MAX(cut_at), 0) + 1) cut_at FROM app_session_cut) n
      ON DUPLICATE KEY UPDATE cut_at = n.cut_at`,
+    [Math.floor(Date.now() / 1000)],
   );
 /**
  * 세션 판을 읽는 식은 여기 하나다: 그 직원의 값과 「모든 직원」 값 가운데 큰 것(끊은 적이 없으면 0). 쿠키를 줄 때(sessionCut)와

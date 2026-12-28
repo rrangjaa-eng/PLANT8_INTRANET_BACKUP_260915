@@ -81,12 +81,13 @@ SQL
 }
 # 되살릴 자료(복제본)에 「지금까지의 로그인을 모두 끊음」을 적는 SQL. 복제본을 내보내기 전에 돌려, 운영 DB 에 들어오는 자료가 처음부터 이것을 담고 있게 한다:
 # 들어온 뒤에 끊으면 그사이(표 맞추기가 실패하면 고칠 때까지) 그 시각 뒤에 막은 직원의 옛 로그인이 다시 통한다.
-# 적는 값은 src/lib/repo/members.ts cutAllSessions 와 같다(tests/after-restore.test.ts 가 둘 다 실제로 돌린다). 표는 sql/ 파일로 만든다(그 표가 생기기 전 시각일 때)
+# 적는 값은 src/lib/repo/members.ts cutAllSessions 와 같다(tests/after-restore.test.ts 가 둘 다 실제로 돌린다). 표는 sql/ 파일로 만든다(그 표가 생기기 전 시각일 때).
+# 시각은 DB 시계가 아니라 돌리는 곳의 시계로 적는다(tests/no-db-clock.test.ts)
 cut_all_sql() {
   cat "$_COMMON_DIR/../sql/010_session_cut.sql"
-  cat <<'SQL'
+  cat <<SQL
 INSERT INTO app_session_cut (neo_id, cut_at)
-  SELECT * FROM (SELECT '*' neo_id, GREATEST(UNIX_TIMESTAMP(), COALESCE(MAX(cut_at), 0) + 1) cut_at FROM app_session_cut) n ON DUPLICATE KEY UPDATE cut_at = n.cut_at;
+  SELECT * FROM (SELECT '*' neo_id, GREATEST($(date +%s), COALESCE(MAX(cut_at), 0) + 1) cut_at FROM app_session_cut) n ON DUPLICATE KEY UPDATE cut_at = n.cut_at;
 SQL
 }
 # 이번에 사라진 입력만: 사람마다 건수와 가장 이른 날짜, 그리고 직원 계정에 한 일(비밀번호·차단·권한: 되돌아가면 막은 계정이 다시 열린다)

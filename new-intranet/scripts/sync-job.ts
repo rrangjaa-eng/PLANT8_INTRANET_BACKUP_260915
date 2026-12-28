@@ -971,7 +971,7 @@ async function compareOldInput(x: DumpCtx, cut: Cutover) {
   if (st?.old_watched_ref === newest && held === newest && !noSig && (await dumpRefOf(names.stage)) === base) return done();
   const later = "Cloud SQL에서 다른 작업이 진행 중이라 다음 회차에 봅니다";
   if ((await ensureDump(x, base, names.stage, "전환에 쓴 예전 인트라넷 자료")) === "busy") return log(later);
-  // 지문이 없는 경고(sql/081 전에 적힌 것)는 그때 견준 덤프로 지문부터 채운다. 그래야 새 덤프가 같은 내용인지 가려 이미 확인한 것을 다시 열지 않는다
+  // 지문이 없는 경고(sql/098 전에 적힌 것)는 그때 견준 덤프로 지문부터 채운다. 그래야 새 덤프가 같은 내용인지 가려 이미 확인한 것을 다시 열지 않는다
   for (const ref of new Set([...(noSig && st.old_watched_ref && d.all.has(st.old_watched_ref) ? [st.old_watched_ref] : []), newest])) {
     if ((await ensureDump(x, ref, names.oldInput, "예전 인트라넷이 보낸 새 자료")) === "busy") return log(later);
     const seen = await watchDiff(names.stage, names.oldInput);

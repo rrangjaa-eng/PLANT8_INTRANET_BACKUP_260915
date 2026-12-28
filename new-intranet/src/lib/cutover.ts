@@ -62,7 +62,7 @@ export const CUTOVER_WIPE: { table: string; label: string; where?: string }[] = 
   { table: "app_sync_log", label: "자료 가져오기 기록" },
   { table: "app_project_code_seq", label: "프로젝트 번호 발급 기록" },
   // 만든 자료의 주소(/projects/12 등)가 시험 자료를 가리키므로 비운다. 리저브 장부는 남으므로 장부를 만든 표도 남긴다: 지우면 전환 전에 연 화면을 다시 보낼 때 장부에 두 번 등록된다.
-  // 남길 것은 저장과 함께 적은 표시(kept, sql/082)로 정한다. 주소는 그 표시가 없던 버전이 적은 줄에만 필요하다(표는 이틀 뒤 지워진다)
+  // 남길 것은 저장과 함께 적은 표시(kept, sql/099)로 정한다. 주소는 그 표시가 없던 버전이 적은 줄에만 필요하다(표는 이틀 뒤 지워진다)
   { table: "app_submit_token", label: "두 번 눌림 방지 표", where: "kept = 0 AND COALESCE(made_url, '') NOT LIKE '/reserve%'" },
 ];
 /** 전환하면 비워질 건수 (예약 화면에 보여 준다) */
@@ -291,7 +291,7 @@ export type SyncState = {
   /** 전환 뒤: 지금 경고의 내용을 처음 본 덤프와 그 요약(없으면 NULL), 마지막으로 견준 덤프 (sql/060) */
   old_input_ref: string | null;
   old_input_note: string | null;
-  /** 그 입력의 내용 지문(afterCutover.watchDiff, sql/081)과 마지막으로 알린 때. 규칙은 nextOldInput */
+  /** 그 입력의 내용 지문(afterCutover.watchDiff, sql/098)과 마지막으로 알린 때. 규칙은 nextOldInput */
   old_input_sig: string | null;
   old_input_told_at: string | null;
   old_watched_ref: string | null;
@@ -316,11 +316,11 @@ export async function getSyncState(db: Db = pool()): Promise<SyncState | null> {
  *   | 없음              | 없음     | 새 경고·알림         | 새 경고·알림        | 새 경고·알림        |
  *   | 확인 안 함         | 없음     | 그대로              | 그대로             | 새 경고·알림        |
  *   | 확인함            | 없음     | 그대로              | 그대로             | 새 경고(확인 지움)·알림 |
- * 지문이 없는 경고(sql/081 전에 적힌 것)는 같은 덤프를 다시 견줄 때 지문만 채운다. 그 덤프가 없어 채우지 못한 채 새 덤프가 오면 같은지 알 수 없어 새 경고로 본다.
+ * 지문이 없는 경고(sql/098 전에 적힌 것)는 같은 덤프를 다시 견줄 때 지문만 채운다. 그 덤프가 없어 채우지 못한 채 새 덤프가 오면 같은지 알 수 없어 새 경고로 본다.
  * 다시 알림: 확인하지 않은 경고는 한국 시간 오전 9시부터 하루 한 번(remindOldInput). 알린 때를 적어 두므로 9시 회차가 늦거나 빠져도 그날 안에 알린다.
  */
 export function oldInputOpen(st: Pick<SyncState, "old_input_ref" | "old_input_note" | "old_input_ack_at" | "old_input_ack_note"> | null): boolean {
-  // 한 줄(건수)도 견준다: sql/081 전의 버전은 내용이 바뀌어도 확인을 지우지 않는다
+  // 한 줄(건수)도 견준다: sql/098 전의 버전은 내용이 바뀌어도 확인을 지우지 않는다
   return !!st?.old_input_ref && !(st.old_input_ack_at && st.old_input_ack_note === st.old_input_note);
 }
 export type OldInputSeen = { ref: string; note: string; sig: string };
