@@ -55,7 +55,7 @@ it("직원이 카드를 다른 프로젝트로 옮기는 중이면 끝나기를 
   await a.commit();
   const r = await merging;
   await b.rollback();
-  expect(r.lockedSec).toBeLessThan(5);
+  expect(r.lockedMs).toBeLessThan(5000);
   expect(await all(`SELECT num FROM ${L("QUOTATION_LINE")}`)).toEqual([]);
   expect(await all(`SELECT kind, tbl, pk FROM ${L("app_sync_log")} WHERE tbl = 'QUOTATION_LINE'`)).toEqual([{ kind: "추가안함", tbl: "QUOTATION_LINE", pk: "9" }]);
 });

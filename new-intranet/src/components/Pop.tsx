@@ -62,6 +62,9 @@ function tellOpener(type: string, detail = ""): boolean {
   }
 }
 
+/** 팝업용 링크가 정말 새 창으로 열리는가. 팝업 안이나 휴대폰 폭에서는 이 화면이 그 주소로 옮겨 간다: 떠날까요 보호(InputGuard)도 이것을 본다 */
+export const popsOut = () => !POP.test(window.name) && !window.matchMedia(PHONE_QUERY).matches;
+
 export function PopLink({ href, kind, className, title, children }: { href: string; kind: PopKind; className?: string; title?: string; children: React.ReactNode }) {
   return (
     <a
@@ -71,8 +74,7 @@ export function PopLink({ href, kind, className, title, children }: { href: stri
       data-pop=""
       onClick={(e) => {
         if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-        if (POP.test(window.name)) return; // 팝업 안에서는 그 창에서 그대로 연다
-        if (window.matchMedia(PHONE_QUERY).matches) return; // 휴대폰 폭에서는 새 창 없이 이 화면에서 연다(뒤로 가기로 돌아온다)
+        if (!popsOut()) return; // 팝업 안이나 휴대폰 폭에서는 새 창 없이 이 화면에서 연다(뒤로 가기로 돌아온다)
         const o = openPop(kind, href, href);
         if (!o) return; // 팝업이 막히면 같은 창에서 연다
         e.preventDefault();

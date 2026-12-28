@@ -111,7 +111,7 @@ describe("폼 없이 부르는 저장", () => {
     const safe = (f: string) => ["movedAway(", "reloadIfOld("].every((w) => src(f).includes(w));
     expect(["src/components/RowToasts.tsx", "src/components/useAsk.ts"].filter((f) => !safe(f))).toEqual([]);
     same(direct.filter((f) => !/useRowAct\(\)|useAsk\(/.test(tsx.get(f)!) && !safe(f)), {});
-    for (const f of ["LineCells", "NewLineRows"]) expect(tsx.get(`src/components/${f}.tsx`), f).toContain("useKeepGroup(");
+    for (const f of ["LineCells", "NewLineRows"]) for (const w of ["useRowAct(", "useKeepGroup("]) expect(tsx.get(`src/components/${f}.tsx`), f).toContain(w);
   });
 });
 
@@ -121,7 +121,7 @@ describe("함께 정하는 칸", () => {
     // 행사 시작·종료일은 두 칸을 한 값으로 쥔다(ProjectPairs.EventDates: 겹치면 묶음째 알린다)
     const pairs = src("src/components/ProjectPairs.tsx"), ev = pairs.slice(pairs.indexOf("function EventDates("), pairs.indexOf("function ClientFields("));
     expect(ev).toMatch(/useKeptValue<DatePair>\(\{ key: "dates"/);
-    for (const n of ["start_date", "end_date"]) expect(ev, n).toContain(`name="${n}"`);
+    for (const k of ["start", "end"]) expect(ev, k).toMatch(new RegExp(`name="${k}_date" value=\\{val\\.${k}\\}`));
     expect(src("src/app/(app)/projects/ProjectForm.tsx")).toContain("<EventDates ");
     for (const n of ["yearFrom", "yearTo"]) expect(set("settings/page.tsx", n), n).toBe("years");
     for (const n of ["smtpHost", "smtpPort", "smtpUser"]) expect(set("settings/page.tsx", n), n).toBe("smtp");
@@ -152,10 +152,10 @@ describe("안내", () => {
     expect(src("src/components/FormKeeper.tsx")).toMatch(/\bunfold\(form\)/);
   });
   it("새 항목이 여럿이면 어느 항목의 안내인지 적는다", () => {
-    expect(src("src/components/RowToasts.tsx")).toContain("o.whatAll && !r.ok ? { ...r, msg: head + r.msg }");
-    expect(src("src/components/NewLineRows.tsx")).toContain("what: row, whatAll: true");
-    // 차례가 바뀌면 떠 있는 안내의 이름도 따라간다
-    expect(src("src/components/NewLineRows.tsx")).toContain("renamed(was.current, row)");
+    const s = src("src/components/NewLineRows.tsx");
+    expect(s).toContain("const who = `${row} 항목: `");
+    expect(s).toContain("msg: who + r.msg");
+    expect(s).toContain("renameToast(named.current, who)");
   });
   it("고른 팀이 그사이 없어졌으면 「골라 주세요」가 아니라 없어졌다고 알린다", () => {
     for (const f of ["projects", "cards", "members"]) expect(src(`src/app/(app)/${f}/actions.ts`), f).toContain("TEAM_GONE");

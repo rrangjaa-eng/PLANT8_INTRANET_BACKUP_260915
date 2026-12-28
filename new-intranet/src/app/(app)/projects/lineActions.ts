@@ -184,7 +184,7 @@ const mustAdd = (me: Awaited<ReturnType<typeof requireUser>>, p: Parameters<type
  * 앞서 보낸 등록이 이미 들어갔는데(응답만 끊김) 그 뒤에 고쳐 다시 보냈다: 고친 값을 말없이 버리지도, 한 줄 더 만들지도 않는다(4차 검토 2).
  * 어느 항목인지 이름을 적고 번호(num)를 함께 준다: 검색 조건 때문에 안 보이는 항목을 고치라고 했다(5차 검토 69).
  */
-async function takenLine(ref: string | null, c: Db): Promise<{ msg: string; num?: number }> {
+async function takenLine(ref: string | null, c?: Db): Promise<{ msg: string; num?: number }> {
   const was = ref ? await getLine(Number(ref), c) : undefined;
   if (ref && !was) return { msg: "처음 보낸 내용으로 등록한 항목은 그 뒤 지워졌습니다. 필요하면 이 새 항목을 「빼기」로 지우고 「항목 추가」로 다시 적어 주세요." };
   return { msg: `${CHANGED}${was ? ` 위 표의 「${lineTitle(was)}」 항목입니다.` : ""} 고친 뒤 이 새 항목은 「빼기」로 지워 주세요.`, num: was?.num };

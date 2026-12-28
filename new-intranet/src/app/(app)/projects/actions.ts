@@ -223,7 +223,11 @@ export async function projectApprove(fd: FormData) {
       action === "ceoCancel"
         ? await resetProjectFlags(proNum, me)
         : await setProjectFlag(proNum, STEP[action], me, action === "manager" && sameId(leader, me.neo_id), str(fd, "_seen", 40));
-    if (!ok) throw new StaleForm("이미 처리됐거나 그사이 앞 단계 승인이 바뀌어 승인하지 않았습니다. 화면을 새로 불러왔습니다. 지금 상태를 확인해 주세요.");
+    if (!ok) {
+      // 하려던 승인이 이미 나 있으면(두 번 누름) 끝난 일이고, 아니면 승인하지 못한 것이다: 못 한 것을 완료 안내로 알리지 않는다
+      if (already(await projectFor(me, proNum), action)) redirect(withMsg(back, "이미 처리된 승인입니다. 화면을 새로 불러왔습니다."));
+      throw new StaleForm("그사이 프로젝트의 승인이나 내용이 바뀌어 처리하지 않았습니다. 화면을 새로 불러왔습니다. 확인하고 다시 눌러 주세요.");
+    }
     redirect(withMsg(back, action === "ceoCancel" ? "승인을 취소했습니다. 담당 승인요청부터 다시 진행합니다." : action === "manager" ? "승인요청했습니다." : "승인했습니다."));
   }, "/projects");
 }

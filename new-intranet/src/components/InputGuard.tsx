@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { listCond, withoutFlash } from "@/lib/flashParams";
 import { SENT } from "./ActionForm";
+import { popsOut } from "./Pop";
 import { dropDirty, guarded, isDirty, markDirty, syncDirty, unmarkDirty } from "./dirtyForms";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { UNSAVED_RECHECK } from "@/lib/unsaved";
@@ -23,8 +24,8 @@ import { UNSAVED_RECHECK } from "@/lib/unsaved";
 const LEAVE = "저장하지 않은 입력이 있습니다. 이 화면을 떠나면 적은 내용이 사라집니다. 떠날까요?";
 const TEXT_SKIP = new Set(["hidden", "submit", "button", "reset", "checkbox", "radio", "file", "image"]);
 
-function nextField(form: HTMLFormElement, from: Element): El | null {
-  const list = Array.from(form.elements).filter((e): e is El => {
+function nextField(all: Iterable<Element>, from: Element): El | null {
+  const list = Array.from(all).filter((e): e is El => {
     if (e instanceof HTMLInputElement) {
       if (TEXT_SKIP.has(e.type) || e.readOnly) return false;
     } else if (!(e instanceof HTMLSelectElement || e instanceof HTMLTextAreaElement)) return false;
@@ -71,9 +72,11 @@ export function InputGuard() {
       if (e.key !== "Enter" || e.isComposing || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
       const el = e.target;
       if (!(el instanceof HTMLInputElement) || TEXT_SKIP.has(el.type)) return;
-      if (!guarded(el.form)) return;
+      // 작은 창(AskDialog)의 칸은 어느 폼에도 들지 않는다: 창 안에서 다음 칸으로 옮긴다
+      const ask = el.form ? null : el.closest("dialog.ask-dialog");
+      if (!ask && !guarded(el.form)) return;
       e.preventDefault();
-      const next = nextField(el.form, el);
+      const next = nextField(ask ? ask.querySelectorAll("input, select, textarea") : el.form!.elements, el);
       if (next) {
         next.focus();
         if (next instanceof HTMLInputElement && !TEXT_SKIP.has(next.type)) next.select?.();
@@ -122,7 +125,7 @@ export function InputGuard() {
       if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
-      if (a.dataset.pop !== undefined && !/^p8pop_/.test(window.name)) return; // 팝업으로 여는 링크는 이 화면을 떠나지 않는다
+      if (a.dataset.pop !== undefined && popsOut()) return; // 새 창으로 여는 링크는 이 화면을 떠나지 않는다
       const url = new URL(a.href, location.href);
       if (url.origin === location.origin && url.pathname === location.pathname && url.search === location.search) return;
       // 정렬 머리글과 「초기화」도 검색과 같이 기록에 남기지 않는다

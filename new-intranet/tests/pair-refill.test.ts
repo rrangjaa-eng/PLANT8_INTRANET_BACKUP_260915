@@ -1,0 +1,138 @@
+/**
+ * 프로젝트 양식의 짝 칸(PO 여부·번호, 행사 시작·종료일)이 저장이 거절된 뒤 다시 채워질 때 하는 일.
+ * 두 칸은 늘 한 사람이 정한 한 쌍이어야 한다: 따로 채우면 아무도 정하지 않은 짝이 저장됐다. 부품을 실제로 움직여 본다(runHooks).
+ */
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("react", async (real) => ({ ...(await real<typeof import("react")>()), ...(await import("./runHooks")).hooks }));
+vi.mock("@/app/(app)/clients/actions", () => ({ registerClient: async () => ({}) }));
+
+import { ClashNote } from "@/components/ClashNote";
+import { DateInput } from "@/components/DateInput";
+import { EDITED, FORM_SAVED, groupsOf, keptOf } from "@/components/keepGroup";
+import { EventDates, PoFields } from "@/components/ProjectPairs";
+import type { Po } from "@/lib/po";
+import { mount } from "./runHooks";
+
+class Field { constructor(public form: unknown) {} }
+const formOf = () => ({}) as HTMLFormElement;
+beforeAll(() => {
+  vi.stubGlobal("HTMLInputElement", Field);
+});
+beforeEach(() => {
+  vi.stubGlobal("window", new EventTarget());
+});
+type Part<P extends object> = (p: P) => unknown;
+/** 양식을 연다. kept: 저장을 눌렀을 때 보관되는 것, refill: 거절돼 새로 그린 양식에 보관한 것을 도로 넣기(FormKeeper 가 하는 일) */
+function open<P extends object>(part: Part<P>, props: P) {
+  const form = formOf();
+  const on = mount(part, props, new Field(form));
+  const item = () => groupsOf(form)[0];
+  return {
+    ...on, form,
+    kept: () => { const k = keptOf(item().it); return k && (JSON.parse(JSON.stringify(k)) as typeof k); },
+    refill: (k: ReturnType<typeof keptOf>) => item().g.put(k!.orig, k!.mine, k!.open),
+    clash: () => on.part(ClashNote)?.props as { other: string; onTake: () => void } | undefined,
+  };
+}
+const po = (gbn: "Y" | "N", number: string): { saved: Po } => ({ saved: { po_gbn: gbn, po_number: number } });
+const poNow = (x: { field: (n: string) => { props: Record<string, any> } }) => [x.field("po_gbn").props.value, x.field("po_number").props.value];
+const datesNow = (x: { all: () => { type: unknown; props: Record<string, any> }[] }) => x.all().filter((e) => e.type === DateInput).map((e) => e.props.value);
+
+describe("PO 여부·번호 다시 채우기", () => {
+  it("고치지 않았으면 보관하지 않고, 다른 사람이 저장한 값을 그대로 보인다", () => {
+    const a = open(PoFields, po("N", ""));
+    expect(a.kept()).toBeNull();
+    a.update(po("Y", "KB-2"));
+    expect(poNow(a)).toEqual(["Y", "KB-2"]);
+    expect(a.clash()).toBeUndefined();
+  });
+  it("적은 번호는 여부와 함께 돌아온다", () => {
+    const a = open(PoFields, po("N", ""));
+    a.type("po_number", "KA-1");
+    expect(poNow(a)).toEqual(["Y", "KA-1"]);
+    const b = open(PoFields, po("N", ""));
+    expect(b.refill(a.kept())).toBe(true);
+    expect(poNow(b)).toEqual(["Y", "KA-1"]);
+    expect(b.clash()).toBeUndefined();
+  });
+  it("「없음」으로 바꾼 것도 돌아온다: 저장된 번호가 남아 다시 「있음」이 되지 않는다", () => {
+    const a = open(PoFields, po("Y", "KA-1"));
+    a.type("po_gbn", "N");
+    const b = open(PoFields, po("Y", "KA-1"));
+    b.refill(a.kept());
+    expect(poNow(b)).toEqual(["N", ""]);
+  });
+  it("둘이 다르게 고쳤으면 내 한 쌍을 두고 다른 사람의 한 쌍을 알린다. 「그 값으로」는 두 칸을 함께 바꾼다", () => {
+    const a = open(PoFields, po("Y", "KA-1"));
+    a.type("po_gbn", "N");
+    const b = open(PoFields, po("Y", "KB-2"));
+    b.refill(a.kept());
+    expect(poNow(b)).toEqual(["N", ""]);
+    expect(b.clash()?.other).toBe("있음 · KB-2");
+    b.clash()!.onTake();
+    expect(poNow(b)).toEqual(["Y", "KB-2"]);
+    expect(b.clash()).toBeUndefined();
+  });
+  it("겹침을 정하지 않은 채 또 거절돼도 겹친 표시가 남는다", () => {
+    const a = open(PoFields, po("N", ""));
+    a.type("po_number", "KA-1");
+    const b = open(PoFields, po("Y", "KB-2"));
+    b.refill(a.kept());
+    const c = open(PoFields, po("Y", "KB-2"));
+    c.refill(b.kept());
+    expect(poNow(c)).toEqual(["Y", "KA-1"]);
+    expect(c.clash()?.other).toBe("있음 · KB-2");
+  });
+  it("「없음」을 잘못 골랐다 되돌리면 번호가 돌아오고, 직접 지운 번호는 돌아오지 않는다", () => {
+    const a = open(PoFields, po("Y", "KA-1"));
+    a.type("po_gbn", "N");
+    a.type("po_gbn", "Y");
+    expect(poNow(a)).toEqual(["Y", "KA-1"]);
+    a.type("po_number", "");
+    a.type("po_gbn", "N");
+    a.type("po_gbn", "Y");
+    expect(poNow(a)).toEqual(["Y", ""]);
+  });
+  it("고치면 그 폼을 적던 폼으로 알리고, 저장이 끝나면 보관할 것이 없다", () => {
+    const told: unknown[] = [];
+    window.addEventListener(EDITED, (e) => told.push((e as CustomEvent).detail));
+    const a = open(PoFields, po("N", ""));
+    a.type("po_number", "KA-1");
+    expect(told).toEqual([a.form]);
+    const sent = new Event("submit");
+    Object.defineProperty(sent, "target", { value: a.form });
+    window.dispatchEvent(sent);
+    a.update(po("Y", "KA-1"));
+    window.dispatchEvent(new CustomEvent(FORM_SAVED, { detail: a.form }));
+    expect(a.kept()).toBeNull();
+  });
+});
+
+describe("행사 시작·종료일 다시 채우기", () => {
+  const was = { start: "2027-03-02", end: "2027-03-04" };
+  it("나만 고쳤으면 두 날짜가 함께 돌아온다", () => {
+    const a = open(EventDates, was);
+    a.type("start_date", "2027-03-01");
+    const b = open(EventDates, was);
+    b.refill(a.kept());
+    expect(datesNow(b)).toEqual(["2027-03-01", "2027-03-04"]);
+    expect(b.clash()).toBeUndefined();
+  });
+  it("나는 시작일을, 다른 사람은 종료일을 고쳤으면 섞지 않는다", () => {
+    const a = open(EventDates, was);
+    a.type("start_date", "2027-03-01");
+    const b = open(EventDates, { start: "2027-03-02", end: "2027-03-08" });
+    b.refill(a.kept());
+    expect(datesNow(b)).toEqual(["2027-03-01", "2027-03-04"]);
+    expect(b.clash()?.other).toBe("2027.03.02 ~ 2027.03.08");
+    b.clash()!.onTake();
+    expect(datesNow(b)).toEqual(["2027-03-02", "2027-03-08"]);
+  });
+  it("다른 사람만 고쳤으면 그 기간을 보인다", () => {
+    const a = open(EventDates, was);
+    a.update({ start: "2027-04-01", end: "2027-04-02" });
+    expect(datesNow(a)).toEqual(["2027-04-01", "2027-04-02"]);
+    expect(a.clash()).toBeUndefined();
+  });
+});

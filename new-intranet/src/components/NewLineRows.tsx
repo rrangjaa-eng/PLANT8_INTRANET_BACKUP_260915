@@ -5,16 +5,16 @@ import { FORM_SAVED, useKeepGroup } from "./keepGroup";
 import { listen } from "./formDom";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
 import { previewAmounts } from "./AmountFields";
-import { PARTNER_LIST } from "./PartnerNames";
 import { AmountInput } from "./AmountInput";
 import { GoneOption } from "./GoneOption";
+import { PARTNER_LIST } from "./PartnerNames";
+import { hush, renameToast, tell, useRowAct } from "./RowToasts";
 import { AdjustRemark, Cates, LineBoard, useFormBusy } from "./LineCells";
 import { BLANK, cate1Of, isAdjust, newLineTouched, tellRow, type Vals } from "@/lib/lineMerge";
 import { NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 import { rowLabel, rowName } from "@/lib/form";
 import { newOnceToken as uuid } from "@/lib/onceToken";
-import { hush, renamed, tell, useRowAct } from "./RowToasts";
 
 const ADD = "p8:addrow";
 const FULL = `새 항목은 한 번에 ${MAX}개까지 추가할 수 있습니다. 「일괄 저장」으로 등록한 뒤 다시 추가해 주세요.`;
@@ -145,7 +145,11 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
   const put = useRef(onVals);
   useLayoutEffect(() => { put.current(kept); }, [kept]);
   const { show } = useContext(LineBoard);
+  const tok = kept.once;
   const { busy, run } = useRowAct();
+  // 어느 새 항목의 거절인지 안내 앞에 적는다. 앞 항목을 빼거나 등록하면 차례가 바뀌므로 떠 있는 안내의 이름도 따라가고, 이 항목이 빠지면 그 거절도 치운다
+  const who = `${row} 항목: `, named = useRef(who);
+  useEffect(() => { if (named.current !== who) { renameToast(named.current, who); named.current = who; } }, [who]);
   // 잠갔던 줄이 거절로 풀리면 초점을 누른 단추로 되돌린다(다른 칸으로 옮겨 가 있으면 그대로)
   const btn = useRef<HTMLButtonElement>(null), sent = useRef(false);
   useEffect(() => {
@@ -155,12 +159,6 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
       if (document.activeElement === document.body) btn.current?.focus({ preventScroll: true });
     }
   }, [busy]);
-  // 앞 항목을 빼거나 등록하면 차례가 바뀐다: 떠 있는 안내의 이름도 따라간다
-  const was = useRef(row);
-  useEffect(() => {
-    renamed(was.current, row);
-    was.current = row;
-  }, [row]);
   const touched = newLineTouched(v);
 
   const set = (k: Exclude<keyof Vals, "c1" | "n1" | "adj">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
@@ -171,8 +169,6 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
    * 그때 고친 값은 보낸 등록에 들지 않았는데 등록이 끝나면 줄이 빠지며 사라졌다(3차 검토 1). 그사이 누른 「일괄 저장」도 같은 표를 보내므로 서버가 한 번만 받는다.
    */
   const save = () => {
-    if (busy) return;
-    const tok = kept.once;
     // 응답만 끊겼을 수 있다(서버는 이미 등록). 같은 표를 그대로 두어 다시 눌러도 두 번 등록되지 않게 한다
     run(() => addLineRow({
       pro_num: pro, once: tok,
@@ -180,7 +176,8 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
       price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
       adjust: isAdjust(v) ? "Y" : "",
     }), {
-      what: row, whatAll: true,
+      who,
+      say: (r) => (r.ok ? r : { ...r, msg: who + r.msg }),
       done: (r) => {
         if (r.line) show(r.line); // 앞서 보낸 것이 이미 등록돼 있다: 검색 조건에 맞지 않아도 위 표에 그 항목을 보인다
         if (!r.ok) return; // 저장이 되돌려지면 표도 되돌아가 같은 표로 다시 등록할 수 있다
@@ -225,7 +222,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
         <button ref={btn} type="button" className={`btn small row-save${touched ? " primary" : ""}`} onClick={save} disabled={busy} data-unsaved={touched ? f : undefined} title="이 항목만 바로 등록합니다" aria-label={rowLabel(row, "등록")}>
           {busy ? "등록 중" : "등록"}
         </button>
-        <button type="button" className="btn small" onClick={onGone} disabled={busy} aria-label={rowLabel(row, "빼기")}>빼기</button>
+        <button type="button" className="btn small" onClick={() => { renameToast(who, null); onGone(); }} disabled={busy} aria-label={rowLabel(row, "빼기")}>빼기</button>
       </td>
       <td />
     </tr>

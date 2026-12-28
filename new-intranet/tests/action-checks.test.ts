@@ -629,7 +629,7 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     const other = rowIn({ remark: "__함께온줄", execute: "100" });
     expect(await bulk({ n: [other, again] as unknown as Record<string, string>[] })).toMatchObject({ error: expect.stringMatching(/검사소분류.*빼기/), showline: String(num) });
     // 고쳤다가 처음 보낸 내용으로 되돌려 보내면 이미 들어간 그 등록이다
-    expect(await addLineRow(row)).toMatchObject({ ok: true, msg: "이미 등록되었습니다." });
+    expect(await addLineRow(row)).toMatchObject({ ok: true, msg: expect.stringContaining("이미 등록되었습니다.") });
     // 함께 온 다른 줄도 넣지 않았으므로, 알려 준 대로 그 줄을 빼고 다시 누르면 들어간다
     expect([await count("__끊긴뒤"), await count("__함께온줄")]).toEqual([1, 0]);
     expect((await bulk({ n: [other] as unknown as Record<string, string>[] })).error).toBeFalsy();
@@ -702,6 +702,8 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     const { tx } = await import("@/lib/db");
     const { lockLineForEdit } = await import("@/lib/repo/lineLock");
     const { STALE_DELETE } = await import("@/lib/ver");
+    const { LINE_DELETE_VER } = await import("@/lib/repo/lines");
+    const { verOf } = await import("@/lib/ver");
     const a = await line("__삭제겹침");
     await exec("UPDATE QUOTATION_LINE SET quo_company = '바뀜' WHERE num = ?", [a.l.num]);
     await expect(tx((c) => lockLineForEdit(a.l, c, { forDelete: true, seen: verOf(a.l, LINE_DELETE_VER) }))).rejects.toThrow(STALE_DELETE);

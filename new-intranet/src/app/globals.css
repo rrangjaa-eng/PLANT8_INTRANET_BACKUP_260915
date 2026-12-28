@@ -488,10 +488,10 @@ html[data-pop] .main { padding: 10px; }
   .pd-notes b { margin-right: 4pt; padding: 0 3pt; border: 1pt solid #000; }
   /* 저장 전 고침이 있거나 옛 모습으로 되살아난 화면을 새로 받는 중이면(lib/unsaved) 인쇄 문서 대신 안내 한 줄만 찍는다: 저장된 값의 종이가 화면과 다르게 나가지 않게 */
   .print-doc.print-unsaved { display: none; }
-  html:is([data-unsaved], [data-stale]) .print-doc:not(.print-unsaved) { display: none !important; }
+  html:is([data-unsaved], [data-stale], [data-print-off]) .print-doc:not(.print-unsaved) { display: none !important; }
   /* 화면을 그대로 찍는 견적서도 같다: 안내와 나란히 있는 것은 모두 뺀다 */
-  html:is([data-unsaved], [data-stale]) :has(> .print-doc.print-unsaved) > *:not(.print-doc) { display: none !important; }
-  html:is([data-unsaved], [data-stale]) .print-doc.print-unsaved { display: block; font-size: 12pt; font-weight: 700; }
+  html:is([data-unsaved], [data-stale], [data-print-off]) :has(> .print-doc.print-unsaved) > *:not(.print-doc) { display: none !important; }
+  html:is([data-unsaved], [data-stale], [data-print-off]) .print-doc.print-unsaved { display: block; font-size: 12pt; font-weight: 700; }
   .pd-info tr.pay td:first-of-type { font-size: 14pt; font-weight: 700; }
   .pd-info tr.pay th:first-of-type { font-weight: 700; }
   .pd-info small { font-size: 9pt; color: #333; }
@@ -921,18 +921,17 @@ html { scroll-padding-bottom: var(--dock-h, 0px); }
 .lines-tbl select.cell.in:focus { background: #fffbe6; }
 
 /* ───────── 프로젝트·페이먼트·법인카드 목록: 검색 조건과 건수를 한 줄에 ─────────
-   PC 폭에서만. 글자 칸이 창 폭에 맞춰 줄어들어 1,280px 까지 한 줄에 들어간다. 휴대폰 폭(760px 이하)은 예전처럼 접는 검색 조건 + 아래 줄 건수. */
+   PC 폭에서만. 칸은 자리에 맞춰 줄어들고, 가장 좁게 줄여도 다 못 들어갈 때만 다음 줄로 넘어간다. 휴대폰 폭(760px 이하)은 예전처럼 접는 검색 조건 + 아래 줄 건수.
+   줄 바꿈을 아예 막았을 때는 왼쪽 메뉴를 펼친 좁은 창에서 줄이 화면 밖으로 나갔다. 자리는 창 폭만이 아니라 메뉴와 칸 수에도 달려 있어 창 폭 숫자로 가르지 않는다. */
 @media (min-width: 761px) {
-  form.filters.one { flex-wrap: wrap; gap: 6px; }
-  /* 좁아지면 글자 칸부터 줄이고(60px까지), 그래도 모자라면(칸이 11개인 법인카드를 1,100px 안팎에서 볼 때) 칸을 잘라 겹치지 않고 다음 줄로 넘긴다.
-     어느 칸도 이름표 글자보다 좁아지지 않는다(min-content): 「행사명·장소·업체명」이 옆 칸 이름 위로 넘어갔다 */
-  form.filters.one > label { flex: 0 1 auto; min-width: min-content; white-space: nowrap; }
-  form.filters.one > label:has(> .date-in) { min-width: 4.6em; }
-  form.filters.one > label:has(> input:not([type=date])) { flex: 1 1 60px; max-width: 160px; }
-  form.filters.one > label.wide:has(> input) { max-width: 260px; }
-  form.filters.one > label > input:not([type=checkbox]), form.filters.one > label > select { width: 100%; }
+  form.filters.one { gap: 6px; }
+  /* 가장 좁은 폭(min-content)에서 시작해 원래 폭(max-content)까지 넓힌다. 고르는 칸·날짜 칸이 먼저 제 폭을 찾고 글자 칸(적어도 60px)은 남는 자리를 쓴다.
+     어느 칸도 이름표 글자보다 좁아지지 않는다: 「행사명·장소·업체명」이 옆 칸 이름 위로 넘어갔다 */
+  form.filters.one > label { flex: 1000 1 min-content; min-width: min-content; max-width: max-content; white-space: nowrap; }
+  form.filters.one > label:has(> .date-in), form.filters.one > label:has(> select) { min-width: 4.6em; }
+  form.filters.one > label:has(> input:not([type=date], [type=checkbox])) { flex-grow: 1; }
   form.filters.one > label > input:not([type=date], [type=checkbox]) { min-width: 60px; }
-  form.filters.one > label.inline:has(> input) { flex: none; max-width: none; }
+  form.filters.one > label > input:not([type=checkbox]), form.filters.one > label > select { width: 100%; }
   form.filters.one > label > select { padding-left: 3px; padding-right: 0; }
   form.filters.one > label > .date-in > input[type=date] { width: 108px; padding: 2px 3px; }
   form.filters.one > .btn { flex: none; min-width: 0; padding-left: 10px; padding-right: 10px; }

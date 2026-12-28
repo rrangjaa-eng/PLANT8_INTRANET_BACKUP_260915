@@ -722,7 +722,7 @@ export async function reopenLeaderReview(proNum: number, actor: Member, what: st
 }
 
 /** 팀장 승인을 풀었을 때 저장 완료 문구 뒤에 붙이는 안내 */
-export const REOPEN_NOTE = " 팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풀었습니다. 팀장이 다시 승인해야 관리팀으로 넘어갑니다.";
+export { REOPEN_NOTE } from "../rules";
 
 export async function resetProjectFlags(proNum: number, actor: Member, reason = ""): Promise<boolean> {
   return tx(async (c) => {

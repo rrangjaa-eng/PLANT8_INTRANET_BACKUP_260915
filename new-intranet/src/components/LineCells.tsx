@@ -4,13 +4,13 @@ import { ClashNote } from "./ClashNote";
 import { useKeepGroup, useKeptValue, useSettled } from "./keepGroup";
 import { GoneOption } from "./GoneOption";
 import { because, leave } from "./leftOver";
+import { useRowAct } from "./RowToasts";
+import { PARTNER_LIST } from "./PartnerNames";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { fmtAmount } from "@/lib/money";
 import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
-import { PARTNER_LIST } from "./PartnerNames";
 import { AmountInput } from "./AmountInput";
-import { useRowAct } from "./RowToasts";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
 import { cate1Of, isAdjust, KEYS, mergeRow, openClash, sameVals, takeOther, tellRow, type Clash, type Key, type Vals } from "@/lib/lineMerge";
 
@@ -178,9 +178,6 @@ export function LineCells(props: Props) {
   const { shown } = useContext(LineBoard);
   const { busy, run } = useRowAct();
   const dirty = !sameVals(v, base.vals);
-  const cateName = (c: number) => cates.c1.find((x) => x.cate_num === c)?.cate_title;
-  const etc1 = v.c1 === ETC1;
-  const name1 = cate1Of(v, cateName);
 
   // 두 사람이 다르게 고쳐 아직 정하지 않은 칸들. 다른 사람 값은 base.vals(지금 저장된 내용)다
   const [clash, setClash] = useState<Clash>([]);
@@ -204,6 +201,7 @@ export function LineCells(props: Props) {
   }
 
   // 적던 줄이 지워지거나 잠겨 화면에서 빠지면 FormKeeper 가 이 글을 남긴다(내가 지운 줄은 빼고: 삭제 폼의 data-drops)
+  const cateName = (c: number) => cates.c1.find((x) => x.cate_num === c)?.cate_title;
   const title = `${props.row} ${[props.cate1Name, props.cate2Name, props.company].map((x) => x.trim()).filter(Boolean).join(" · ") || "이름 없는"}`;
   const tell = () => tellRow(title, base.vals, v, cateName);
   useEffect(() => {
@@ -252,7 +250,8 @@ export function LineCells(props: Props) {
       price: sent.price, qty: sent.qty, days: sent.days, execute: sent.exe, company: sent.company, remark: sent.remark,
       adjust: props.canAdjust && isAdjust(sent) ? "Y" : "",
     }), {
-      rest: true, what: `「${title}」`,
+      rest: true,
+      who: `「${title}」 항목: `,
       // 거절이 stale(다른 사람이 고친 항목)이면 화면을 새로 받아 내가 고친 칸만 남긴다(위 props.ver 바뀜). 예전처럼 한 번 더 누르면 남의 것을 덮던 길은 없다
       done: (r) => {
         if (!r.ok) return;
@@ -272,8 +271,10 @@ export function LineCells(props: Props) {
   };
   const { expect, benefit } = previewAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.exe });
   const f = props.form;
+  const etc1 = v.c1 === ETC1;
   const ids = cates.c1.map((c) => c.cate_num);
   const kept1 = Number(props.cate1 ?? 0);
+  const name1 = cate1Of(v, cateName);
   const L = `${props.row} ${name1} ${v.t2}`.trim();
   if (props.out && !held) return null; // 숨은 줄은 칸도 두지 않는다(보이지 않는 칸의 형식 오류가 저장을 막지 않게)
   return (

@@ -429,7 +429,9 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
           miss("base", x.text);
         }
       } catch (e) {
-        // 한 덩어리가 잘못돼도 나머지 칸은 채운다
+        // 한 덩어리가 잘못돼도 나머지 칸은 채운다. 못 넣은 것은 글로 남긴다
+        d.lost = true;
+        miss("form", x.text);
         reportError(e);
       }
     }

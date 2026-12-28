@@ -34,7 +34,7 @@ export function useAsk<R extends Reply>(kind: string, action: (fd: FormData) => 
           r = await action(fd);
         } catch (e) {
           if (reloadIfOld(e)) return;
-          if (movedAway(e)) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
+          if (movedAway(e)) return; // 로그인 화면이나 목록으로 옮겨 가는 중: 함께 적던 폼은 FormKeeper 가 되채우거나 알린다
           return setError(LOST);
         }
         if (!r) return;

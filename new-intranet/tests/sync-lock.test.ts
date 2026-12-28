@@ -168,7 +168,7 @@ describe("가져오는 사이의 직원 저장", () => {
     await a.commit();
     const r = await merging;
     await b.rollback();
-    expect(r.lockedSec).toBeLessThan(5);
+    expect(r.lockedMs).toBeLessThan(5000);
     const other = (await b.query(`SELECT quo_price v FROM ${L("QUOTATION_LINE")} WHERE num = 1`))[0];
     expect(other).toEqual([{ v: 700 }]);
     expect(await all(`SELECT tbl, pk FROM ${L("app_sync_log")} WHERE kind = '양쪽수정'`)).toEqual([{ tbl: "QUOTATION_LINE", pk: "1" }]);

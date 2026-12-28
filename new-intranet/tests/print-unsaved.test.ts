@@ -1,5 +1,5 @@
 /**
- * 저장 전에는 인쇄하지 않는다: 인쇄 문서가 있는 화면마다 막는 장치가 빠짐없이 붙어 있는가,
+ * 저장 전에는 인쇄하지 않는다: 인쇄 문서가 있는 화면마다 막는 장치가 빠짐없이 붙어 있는가(장치가 하는 일은 tests/print-act.test.ts),
  * 결재자가 알아야 할 금액 표시(실행가 바뀜·다름)가 화면과 인쇄에 같은 규칙으로 나오는가.
  */
 import fs from "node:fs";
@@ -41,32 +41,16 @@ describe("인쇄 문서가 있는 화면", () => {
 
 describe("막는 장치 한 벌", () => {
   const read = (p: string) => fs.readFileSync(path.join(SRC, p), "utf8");
-  it("인쇄 단추는 <html> 표시를 읽는다", () => {
-    expect(read("components/PrintButton.tsx")).toContain("printBlock()");
-    const html = (...on: string[]) => ({ hasAttribute: (a: string) => on.includes(a) });
+  it("막는 까닭은 <html> 표시에서 읽는다", () => {
+    const html = (...on: string[]) => ({ hasAttribute: (a: string) => on.includes(a), getAttribute: () => null });
     expect(printBlock(html())).toBe("");
     expect(printBlock(html(UNSAVED_ATTR))).toBe(PRINT_BLOCKED);
     expect(printBlock(html(STALE_ATTR, UNSAVED_ATTR))).toBe(PRINT_STALE);
   });
-  it("인쇄가 막혔을 때는 인쇄 열람 기록을 남기지 않는다", () => {
-    expect(read("components/PrintSeen.tsx")).toMatch(/if \(!printBlock\(\)\) void note\(\)/);
-  });
-  it("뒤로·앞으로 가서 되살아난 화면은 새로 받을 때까지 막는다", () => {
-    const b = read("components/PrintButton.tsx");
-    expect(b).toMatch(/e\.persisted && renew\(\)/);
-    expect(b).toMatch(/if \(travelled\) renew\(\)/);
-    expect(b).toMatch(/export function PrintUnsaved\(\) \{\s*useFreshPage\(\);/);
-  });
-  it("적던 폼·다시 채운 화면을 한 곳(dirtyForms)에서 합치고, InputGuard 가 바뀐 때 다시 맞춘다", () => {
-    expect(read("components/InputGuard.tsx")).toMatch(/UNSAVED_RECHECK, syncDirty/);
-    const g = read("components/dirtyForms.ts");
-    expect(g).toMatch(/toggleAttribute\(UNSAVED_ATTR/);
-    expect(g).toMatch(/pageHeld\(\)/);
-  });
   it("인쇄 CSS: 저장 전이면 인쇄 문서 대신 안내", () => {
     const css = read("app/globals.css");
-    expect(css).toContain("html:is([data-unsaved], [data-stale]) .print-doc:not(.print-unsaved) { display: none !important; }");
-    expect(css).toContain("html:is([data-unsaved], [data-stale]) .print-doc.print-unsaved { display: block;");
+    expect(css).toContain("html:is([data-unsaved], [data-stale], [data-print-off]) .print-doc:not(.print-unsaved) { display: none !important; }");
+    expect(css).toContain("html:is([data-unsaved], [data-stale], [data-print-off]) .print-doc.print-unsaved { display: block;");
   });
   it("페이먼트 화면은 다시 채운 화면(실행가·업체 바뀜)을 저장 전으로 표시한다", () => {
     expect(read("app/(app)/payments/request/page.tsx")).toMatch(/<UnsavedPage when=\{!!existing && \(form\.refill \|\| companyChanged\)\} \/>/);

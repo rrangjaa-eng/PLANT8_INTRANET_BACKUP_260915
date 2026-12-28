@@ -10,7 +10,7 @@
  * InputGuard 가 둘을 합쳐 <html> 에 UNSAVED_ATTR 를 달고 UNSAVED_EVENT 를 알린다. 인쇄 단추(PrintButton)는 「저장 뒤 인쇄」로 막히고,
  * 브라우저 인쇄(Ctrl+P)도 globals.css 가 인쇄 문서 대신 PRINT_BLOCKED 안내(PrintUnsaved)를 찍는다.
  *
- * 인쇄를 막는 까닭은 하나 더 있다: 뒤로·앞으로 가서 옛 모습 그대로 되살아난 화면(예: 견적서에서 「수정」으로 가 단가를 고치고 뒤로 오면 옛 견적서가 보인다).
+ * 인쇄를 막는 까닭은 둘 더 있다. 하나는 찍을 것이 없는 화면(holdEmpty), 또 하나는 뒤로·앞으로 가서 옛 모습 그대로 되살아난 화면(예: 견적서에서 「수정」으로 가 단가를 고치고 뒤로 오면 옛 견적서가 보인다).
  * PrintUnsaved 가 그 화면을 새로 받고, 다 받을 때까지 <html> 에 STALE_ATTR 를 단다. 막혔는지와 그 까닭은 printBlock 한 곳에서 읽는다.
  */
 export const UNSAVED_ATTR = "data-unsaved";
@@ -27,9 +27,23 @@ export function markStale(on: boolean): void {
   window.dispatchEvent(new Event(UNSAVED_EVENT));
 }
 
+/** 찍을 것이 없는 화면(항목 없는 견적서·대조표). 값은 그 까닭이다 */
+export const EMPTY_ATTR = "data-print-off";
+
+/** 찍을 것이 없다고 알린다. 단추만 막으면 브라우저 인쇄(Ctrl+P)로 빈 문서가 나갔다. 돌려준 함수로 푼다 */
+export function holdEmpty(why: string): () => void {
+  const html = document.documentElement;
+  html.setAttribute(EMPTY_ATTR, why);
+  window.dispatchEvent(new Event(UNSAVED_EVENT));
+  return () => {
+    html.removeAttribute(EMPTY_ATTR);
+    window.dispatchEvent(new Event(UNSAVED_EVENT));
+  };
+}
+
 /** 지금 인쇄를 막는 까닭. 막지 않으면 빈 글자 */
-export function printBlock(html: Pick<Element, "hasAttribute"> = document.documentElement): string {
-  return html.hasAttribute(STALE_ATTR) ? PRINT_STALE : html.hasAttribute(UNSAVED_ATTR) ? PRINT_BLOCKED : "";
+export function printBlock(html: Pick<Element, "hasAttribute" | "getAttribute"> = document.documentElement): string {
+  return html.getAttribute(EMPTY_ATTR) || (html.hasAttribute(STALE_ATTR) ? PRINT_STALE : html.hasAttribute(UNSAVED_ATTR) ? PRINT_BLOCKED : "");
 }
 
 let held = 0;

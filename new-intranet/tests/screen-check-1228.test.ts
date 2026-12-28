@@ -25,7 +25,7 @@ describe("지워진 자료의 화면으로 되돌리지 않는다", () => {
 it("줄 안내는 대화창에 가려 있는 동안 사라지지 않는다", () => {
   const s = src("src/components/RowToasts.tsx");
   expect(s).toContain('document.querySelector("dialog[open]")');
-  expect(s).toContain('addEventListener("close", start, true)');
+  expect(s).toContain('addEventListener("close", wait, true)');
 });
 
 it("새 버전 때문에 화면을 새로 열면 저장되지 않았다고 알린다", () => {
@@ -43,4 +43,10 @@ describe("이미 지워진 리저브는 적은 값보다 먼저 알린다", () =
     expect(b.indexOf(need)).toBeGreaterThan(0);
     expect(b.indexOf(need)).toBeLessThan(b.indexOf(check));
   });
+});
+
+it("목록 검색 줄은 다 못 들어갈 때 다음 줄로 넘어간다: 줄 바꿈을 막으면 메뉴를 펼친 좁은 창에서 화면 밖으로 나간다", () => {
+  const own = [...src("src/app/globals.css").matchAll(/^ *form\.filters\.one(?: > label)? \{([^}]*)\}/gm)].map((m) => m[1]).join(" ");
+  expect(own).toContain("min-width: min-content");
+  expect(own).not.toContain("flex-wrap: nowrap");
 });

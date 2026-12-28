@@ -12,6 +12,7 @@ export const REFILLED = "p8:refilled";
  * 저장 중인지는 React 가 아는 실제 전송 상태(useFormStatus)로 정한다(예전에는 10초 타이머로 짐작했다).
  *   - 누르는 순간: FormKeeper 가 폼에 data-busy 를 달아 두 번째 누름을 막는다(React 가 상태를 바꾸기 전의 빠른 두 번 누름까지).
  *   - 전송이 끝나면(저장 뒤 화면 이동·오류 안내로 돌아옴): 여기서 data-busy 를 뗀다. 10초 넘게 걸리는 저장도 끝날 때까지 막힌다.
+ * 보내는 동안은 폼 안을 만지지 못하게 한다(inert): 그때 적은 것은 보낸 자료에 들지 않았는데, 저장이 끝나면 저장된 것으로 정리되어 사라졌다(견적 등록 표).
  * 전송이 끝나면 「p8:sent」를 알린다: 떠날까요 보호(InputGuard)가 저장이 됐는지 보고 적던 내용 표시를 지울지 정한다.
  * 화면에 아무것도 더 그리지 않는다(폼 안 칸 배치가 그대로다).
  *
@@ -33,13 +34,20 @@ export function ActionForm({ children, ver, ...props }: Omit<ComponentProps<"for
 
 function Busy({ form }: { form: RefObject<HTMLFormElement | null> }) {
   const { pending } = useFormStatus();
-  const was = useRef(false);
+  const was = useRef(false), from = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const f = form.current;
     if (!f) return;
-    if (pending) f.dataset.busy = "1";
-    else if (was.current) {
+    if (pending) {
+      f.dataset.busy = "1";
+      const at = document.activeElement;
+      from.current = at instanceof HTMLElement && f.contains(at) ? at : null;
+      f.inert = true; // 보낼 자료는 이미 모았다
+    } else if (was.current) {
       delete f.dataset.busy;
+      f.inert = false;
+      // 잠그느라 빠진 초점을 있던 칸으로 돌려놓는다(다른 곳으로 옮겨 가 있으면 그대로)
+      if (from.current?.isConnected && document.activeElement === document.body) from.current.focus({ preventScroll: true });
       window.dispatchEvent(new CustomEvent<HTMLFormElement>(SENT, { detail: f }));
     }
     was.current = pending;
