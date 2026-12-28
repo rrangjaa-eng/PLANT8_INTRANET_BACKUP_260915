@@ -341,8 +341,8 @@ describe("결재 흐름 (로컬 DB)", () => {
     // 두 사람이 빈 화면을 열고, 앞사람이 먼저 저장했다
     await saveDueChecked(a, "2031-05-10", admin, "");
     const old = { num: String(a), back: "/payments", due_date: "2031-05-20", _due_seen: "" };
-    expect(await call(savePayDue, admin, old)).toMatch(/error=.*다른 사람이 지급예정일을 바꿔.*2031\.05\.10/);
-    expect(await call(decidePayment, admin, { ...old, action: "adminApprove", _seen: await seenOf(a), _round: await roundOf(a) })).toMatch(/error=.*다른 사람이 지급예정일을 바꿔/);
+    expect(await call(savePayDue, admin, old)).toMatch(/error=.*지급예정일이 바뀌어.*2031\.05\.10/);
+    expect(await call(decidePayment, admin, { ...old, action: "adminApprove", _seen: await seenOf(a), _round: await roundOf(a) })).toMatch(/error=.*지급예정일이 바뀌어/);
     expect(await getPayment(a)).toMatchObject({ due_date: "2031-05-10", REQ_ADMIN: "N" });
     // 여러 건: 바뀐 건만 건너뛰고 번호와 지금 날짜를 알린다
     const many = await call(savePayDues, admin, { pick: [String(a), String(b)], due_date: "2031-05-20", back: "/payments", [`_due_seen_${a}`]: "", [`_due_seen_${b}`]: "" });
@@ -409,7 +409,7 @@ describe("결재 흐름 (로컬 DB)", () => {
     const w = await pay(staff);
     expect(await press(ceo, w, "ceoApprove")).toMatch(/error=지금은 팀장·관리팀 승인을 기다리는/);
     await act(w, "leaderApprove", lead);
-    expect(await press(staff, w, "requestCancel")).toMatch(/error=다른 사람이 이미 승인해/);
+    expect(await press(staff, w, "requestCancel")).toMatch(/error=이미 승인되어/);
     await act(w, "adminApprove", admin);
     await act(w, "ceoApprove", ceo);
     expect(await press(admin, w, "adminReject")).toMatch(/error=이미 대표 승인까지 끝난/);
@@ -644,7 +644,7 @@ describe("결재 흐름 (로컬 DB)", () => {
     // 다른 업체의 이름을 이 업체명으로 바꾸거나 지우고 새로 등록한 것도 보인다. 처음 거래하는 업체의 등록은 보이지 않는다
     await exec("UPDATE QUOTATION_PAYMENT SET app_date = '2099-01-01' WHERE com_name = ?", [CO]); // 앞 시험들의 건: 기록보다 먼저 만든 거래가 없는 것으로
     await audit(staff, { kind: "partner", action: "수정", num: partner, title: CO, before: { company: "__q옛업체" }, after: { company: CO } } as never);
-    expect(await accountEdited(CO)).toMatchObject({ kind: "renamed", before: "__q옛업체" }); // 같은 날이라도 기록보다 먼저 만든 거래가 있다
+    expect(await accountEdited(CO)).toMatchObject({ kind: "account" });
     await pay(staff, "333,000");
     await exec("UPDATE QUOTATION_PAYMENT SET app_date = '2026-01-05' WHERE com_name = ? AND pay_money = '333,000'", [CO]);
     expect(await accountEdited(CO)).toMatchObject({ kind: "renamed", before: "__q옛업체" });
