@@ -15,6 +15,7 @@ import { canSeeProject, isMgmt, sameId, type Member } from "../roles";
 import { linkedExecSum, paymentEditable } from "../rules";
 import { audit } from "../audit";
 import { logError } from "../log";
+import { kstYear } from "../dates";
 import { won } from "../money";
 import { getSettings } from "../settings";
 import { savesBlocked } from "../cutover";
@@ -124,7 +125,7 @@ export async function addFile(me: Member, t: Target, raw: { name: string; kind: 
   if ((await listOf(me, t)).length >= MAX_FILES) throw new FormError(TOO_MANY);
   const name = cleanFileName(raw.name, mime);
   const now = nowKst();
-  const key = `pay/${now.slice(0, 4)}/${randomUUID()}`;
+  const key = `pay/${kstYear()}/${randomUUID()}`;
   // 줄을 먼저 적고 내용을 둔다: 중간에 끊겨도 줄이 남아 정리(pruneFiles)가 내용까지 지운다. 붙이기는 내용이 다 저장된 뒤에만 한다
   const id = (await exec(
     `INSERT INTO app_file (obj_key, name, mime, bytes, crc32, kind, by_id, by_name, uploaded_at, unlinked_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,

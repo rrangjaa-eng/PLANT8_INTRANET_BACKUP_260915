@@ -4,6 +4,7 @@
  * 증빙 옆에 지급 내용(공급가·세액·지급 금액·입금 계좌)을 나란히 두어 결재자가 창을 오가지 않고 견준다.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { callFiles } from "@/lib/fileClient";
 import { showBytes, type FileView, type PayFacts } from "@/lib/fileKinds";
 
@@ -63,7 +64,7 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
             : f.gone ? <p>보관 기간이 지나 내용을 지운 파일입니다.</p>
             : f.mime === "application/pdf" ? (
               <>
-                <iframe key={f.id} className="fv-pdf" src={`/files/${f.id}`} title={f.name} />
+                <iframe key={f.id} className="fv-pdf" src={`/files/${f.id}#navpanes=0`} title={f.name} />
                 {/* 휴대폰 브라우저는 화면 안에서 PDF 를 다 보여 주지 못한다(첫 장만·빈 칸) → 새 창으로 연다 */}
                 <p className="fv-pdf-open"><a className="btn primary" href={`/files/${f.id}`} target="_blank" rel="noopener">PDF 열기</a></p>
               </>
@@ -107,7 +108,8 @@ export function FilesButton({ num, n }: { num: number; n: number }) {
   return (
     <span className="sub">
       <button type="button" className="fv-open" onClick={() => setOpen(true)} aria-label={`P.NO ${num} 첨부 ${n}개 보기`}>첨부 {n}</button>
-      {open && <FileViewer pay={num} onClose={() => setOpen(false)} />}
+      {/* 창은 표 밖에 그린다: 칸 안에 두면 목록·휴대폰 카드의 칸 모양(글자 크기·링크 화살표)이 창까지 번진다 */}
+      {open && createPortal(<FileViewer pay={num} onClose={() => setOpen(false)} />, document.body)}
     </span>
   );
 }

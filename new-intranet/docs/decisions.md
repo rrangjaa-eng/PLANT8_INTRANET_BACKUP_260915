@@ -434,3 +434,6 @@
 | 2026-12-28 | 동시-07 | 회계 원장 대조표 줄은 프로젝트 행을 먼저 잠근다(없는 줄만 잠그면 둘 다 빈자리를 잡고 교착). 여러 줄 저장은 프로젝트 번호 순 | src/lib/repo/ledger.ts, (app)/ledger/actions.ts |
 | 2026-12-28 | 동시-02·11 | 페이먼트 줄 표 맞추기(rebuildPaymentLines)는 잠그지 않고 어긋난 페이먼트를 고른 뒤 그 페이먼트와 줄만 잠가 고친다(두 표 전체를 잠그던 것 없앰, 15분 가져오기 중 페이먼트 저장이 15초 뒤 실패하던 원인). 트랜잭션 밖(서버 시작)에서는 페이먼트마다 한 트랜잭션 | src/lib/repo/paymentLines.ts, src/lib/schema.ts |
 | 2026-12-28 | 동시-15 | 이미 지워진 법인카드 내역을 지우면 「그사이 다른 사람이 이미 삭제한 내역입니다」(변경 기록 남기지 않음) | src/lib/repo/cards.ts, (app)/cards/actions.ts |
+| 2026-12-28 | 요청, 결정 | 페이먼트 증빙 파일 첨부(PDF·사진). 승인이 하나라도 난 뒤에는 추가만 되고 제외·종류 바꾸기는 안 된다(「승인 뒤 추가」 표시). 올린 날부터 7년 보관(처음 고른 5년을 바꿈). 증빙 없음 안내와 합계 자동 비교는 넣지 않고 결재자가 증빙을 보고 검토한다 | src/lib/repo/paymentFiles.ts, src/lib/fileKinds.ts, src/components/PayFiles.tsx, src/components/FileViewer.tsx |
+| 2026-12-28 | 요청 | 증빙은 결재자가 본 내용(결재 지문)에 들어가 승인 전에 바뀌면 다시 보게 한다. 파일은 저장 단추와 따로 저장되므로 저장 충돌 지문에서는 뺀다(savedApart). 페이먼트에서 떨어진 파일은 DB 백업(30일)보다 긴 35일 뒤 지워, DB를 되살려도 파일이 있다 | src/lib/paymentTables.ts, src/lib/repo/payments.ts, tests/payment-files.test.ts |
+| 2026-12-28 | 요청 | 증빙은 DB 덤프가 있는 가져오기 버킷이 아닌 전용 버킷에 두고, 웹 계정은 그 버킷만 쓴다. 배포는 새 버전을 올리기 전에 공개 차단·보관 규칙을 확인한다 | deploy/setup-files.sh, deploy/common.sh, tests/file-bucket.test.ts |

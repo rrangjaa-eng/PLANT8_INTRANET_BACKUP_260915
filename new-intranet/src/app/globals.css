@@ -999,7 +999,7 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .pf-thumb { flex: none; width: 72px; height: 72px; padding: 0; border: 1px solid var(--line); background: #f4f6f8; color: var(--muted); font: inherit; font-weight: 700; display: grid; place-items: center; overflow: hidden; }
 button.pf-thumb { cursor: zoom-in; }
 .pf-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.pf-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; overflow-wrap: anywhere; }
+.pf-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; overflow-wrap: break-word; }
 .pf-info > .fv-open { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-tools { display: flex; gap: 6px; align-items: center; margin-top: auto; }
 .pf-tools select { width: auto; }
@@ -1010,7 +1010,7 @@ button.pf-thumb { cursor: zoom-in; }
 .fv[open] { display: flex; flex-direction: column; width: min(1400px, 96vw); height: 94vh; max-width: none; max-height: none; padding: 0; border: 0; background: #fff; color: var(--fg); font-size: 13px; font-weight: 400; text-align: left; white-space: normal; }
 .fv::backdrop { background: rgba(0,0,0,.55); }
 .fv-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); }
-.fv-head > b { overflow-wrap: anywhere; }
+.fv-head > b { min-width: 0; overflow-wrap: break-word; }
 .fv-head > .sp { flex: 1; }
 .fv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 260px; }
 .fv-stage { background: #4a4f55; color: #fff; overflow: auto; display: grid; place-items: center; }
@@ -1024,15 +1024,16 @@ button.pf-thumb { cursor: zoom-in; }
 .fv-side { border-left: 1px solid var(--line); padding: 10px 12px; overflow: auto; }
 .fv-side dl { margin: 0; }
 .fv-side dt { color: var(--muted); font-size: 12px; }
-.fv-side dd { margin: 0 0 8px; overflow-wrap: anywhere; }
+.fv-side dd { margin: 0 0 8px; overflow-wrap: break-word; }
 .fv-side dd.amt { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .fv-side dd.amt .muted { font-size: 12px; font-weight: 400; }
 .fv-side dd.big { font-size: 20px; }
 .fv-side ul { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid var(--line); }
-.fv-side li button { font: inherit; width: 100%; text-align: left; border: 0; background: none; padding: 5px 6px; cursor: pointer; overflow-wrap: anywhere; }
+.fv-side li button { font: inherit; width: 100%; text-align: left; border: 0; background: none; padding: 5px 6px; cursor: pointer; overflow-wrap: break-word; }
 .fv-side li button[aria-current] { background: #e8f1f7; font-weight: 700; }
 @media (max-width: 760px) {
   .pf-shot { display: inline-block; }
+  .pf-drop { display: none; }
   .pf-list { grid-template-columns: minmax(0, 1fr); }
   .fv[open] { width: 100vw; height: 100dvh; }
   .fv-body { display: block; overflow: auto; }

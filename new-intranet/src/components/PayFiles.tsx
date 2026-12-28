@@ -142,10 +142,10 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
             <button type="button" className="btn small pf-shot" onClick={() => shot.current?.click()}>사진 찍기</button>
             <input ref={picks} form="" type="file" hidden multiple accept={FILE_ACCEPT} onChange={pick} aria-label="증빙 파일" />
             <input ref={shot} form="" type="file" hidden accept="image/*" capture="environment" onChange={pick} aria-label="증빙 사진 찍기" />
-            <input ref={hold} type="checkbox" className="pf-hold" tabIndex={-1} aria-hidden="true" checked={false} onChange={() => {}} />
+            <input ref={hold} type="checkbox" className="pf-hold" tabIndex={-1} aria-label="증빙 올리기 확인" checked={false} onChange={() => {}} />
           </>
         )}
-        {canAdd && <small className="muted pf-tip">파일을 화면에 끌어다 놓거나 캡처를 붙여넣기(Ctrl+V) 해도 됩니다. PDF·사진, 한 개 {MAX_FILE_MB}MB까지, {FILE_KEEP_YEARS}년 보관</small>}
+        {canAdd && <small className="muted pf-tip"><span className="pf-drop">파일을 화면에 끌어다 놓거나 캡처를 붙여넣기(Ctrl+V) 해도 됩니다. </span>PDF·사진, 한 개 {MAX_FILE_MB}MB까지, {FILE_KEEP_YEARS}년 보관</small>}
       </div>
       {canAdd && !canEdit && <small className="muted">승인이 난 페이먼트라 증빙을 추가만 할 수 있고, 추가한 파일에는 「승인 뒤 추가」로 표시됩니다.</small>}
       {err && <p className="error" role="alert">{err}</p>}
