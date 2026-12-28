@@ -2,6 +2,7 @@
  * 페이먼트 증빙 파일(app_file·app_payment_file). 누가 보고 올리고 뺄 수 있는지, 언제 지우는지의 규칙은 여기 한 곳이다.
  *   - 보기: 그 페이먼트를 볼 수 있는 사람(프로젝트 권한 + paymentVisible). 저장 전 파일은 올린 사람만.
  *   - 올리기: 등록자와 관리팀·대표. 승인이 난 뒤에는 추가만 되고(「승인 뒤 추가」로 표시) 제외·종류 바꾸기는 안 된다(12-28 사용자 결정).
+ *     반려되면 승인이 모두 풀려 처음부터 다시 결재하므로 다시 제외할 수 있다(잘못된 증빙을 바꾸는 것이 반려의 뜻). 뺀 것은 변경 기록에 남는다.
  *   - 저장 전 페이먼트의 파일은 「프로젝트 + 묶은 항목」 지문과 올린 사람으로 잡아 두었다가, 저장할 때 그 페이먼트에 붙인다.
  *     저장이 거절되거나 화면을 닫았다 다시 열어도, 휴대폰으로 올리고 PC 로 저장해도 남아 있다.
  *   - 지우기: 페이먼트에서 떨어진 지 UNLINKED_KEEP_DAYS 일, 올린 지 FILE_KEEP_YEARS 년(pruneFiles).
@@ -16,7 +17,7 @@ import { linkedExecSum, paymentEditable } from "../rules";
 import { audit } from "../audit";
 import { logError } from "../log";
 import { kstYear } from "../dates";
-import { won } from "../money";
+import { storedAmount, won } from "../money";
 import { getSettings } from "../settings";
 import { savesBlocked } from "../cutover";
 import { taxNameOf } from "../taxFormula";
@@ -27,7 +28,7 @@ import {
   type FileKind, type FileView, type PayFacts,
 } from "../fileKinds";
 import {
-  execSum, getPayment, inList, lockLines, lockPayment, PAYMENT_LOCK_TX, paymentAmount, paymentForLine, paymentsForProject, paymentVisible, visiblePaymentNums, type Payment,
+  anyPaymentFor, execSum, getPayment, inList, lockLines, lockPayment, PAYMENT_LOCK_TX, paymentAmount, paymentsForProject, paymentVisible, visiblePaymentNums, type Payment,
 } from "./payments";
 import { paymentAccount } from "./accounts";
 import { getLines } from "./lines";
@@ -77,11 +78,13 @@ export async function viewPayment(me: Member, num: number): Promise<{ files: Fil
   const [files, fixed, lines, acc, st] = await Promise.all([
     filesOfPayment(num), paymentAmount(num), getLines(p.pro_num, p.line_nums), paymentAccount(num, p.pay_account), getSettings(),
   ]);
+  // 숫자로 읽을 수 없는 옛 금액(「미정」 등)은 0이 아니라 적힌 글자 그대로
+  const pay = storedAmount(p.pay_money);
   const a = savedAmounts({ rules: st.taxRules, tax: p.tax, payMoney: p.pay_money, fixed, sumExec: execSum(lines), linked: linkedExecSum(p, lines) });
   return {
     files,
     facts: {
-      num, company: p.com_name ?? "", project: project.project_name ?? "", supply: a.known.supply ? won(a.supply) : UNKNOWN, tax: taxNameOf(p.tax), taxAmount: a.known.tax ? a.taxAmount || "0" : UNKNOWN, pay: won(a.pay),
+      num, company: p.com_name ?? "", project: project.project_name ?? "", supply: a.known.supply ? won(a.supply) : UNKNOWN, tax: taxNameOf(p.tax), taxAmount: a.known.tax ? a.taxAmount || "0" : UNKNOWN, pay: pay === null ? (p.pay_money ?? "").trim() || UNKNOWN : won(pay),
       bank: acc.bank, account: acc.account || (p.pay_account ?? ""), holder: acc.holder, remark: p.remark ?? "",
     },
   };
@@ -103,7 +106,7 @@ export async function projectFiles(me: Member, project: Project): Promise<{ pay:
 /** 저장 전 파일을 둘 수 있는 항목인가: 항목이 모두 있고 아직 페이먼트가 없다 */
 async function linesOpen(t: { pro: number; lines: number[] }, found: { num: number }[], db?: Db) {
   if (found.length !== t.lines.length) throw new FormError(NO_LINES);
-  for (const n of t.lines) if (await paymentForLine(t.pro, n, db)) throw new FormError("그사이 이 항목의 페이먼트가 만들어졌습니다. 그 페이먼트를 열어 첨부해 주세요.");
+  if (await anyPaymentFor(t.pro, t.lines, db)) throw new FormError("그사이 이 항목의 페이먼트가 만들어졌습니다. 그 페이먼트를 열어 첨부해 주세요.");
 }
 
 /** 올릴 수 있는가. 본문을 받기 전에 먼저 본다(권한 없는 사람이 큰 파일을 보내 서버를 붙잡지 못하게) */

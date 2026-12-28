@@ -162,6 +162,15 @@ describe("페이먼트에 붙이고 빼기", () => {
     expect((await viewPayment(leader, pay)).facts).toMatchObject({ num: pay, company: "가업체", supply: "1,000", pay: "1,100" });
   });
 
+  it("숫자가 아닌 옛 지급 금액은 0이 아니라 적힌 대로 보인다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pay = await newPay(lines[2]);
+    for (const [raw, shown] of [["미정", "미정"], ["", "확인할 수 없음"], ["0", "0"]]) {
+      await exec("UPDATE QUOTATION_PAYMENT SET pay_money = ? WHERE num = ?", [raw, pay]);
+      expect((await viewPayment(me, pay)).facts.pay).toBe(shown);
+    }
+  });
+
   it("저장이 되돌아가면 저장 전 파일로 그대로 남는다", async (ctx) => {
     if (!up) return ctx.skip();
     await addFile(me, { pro, lines: [lines[5]] }, { name: "a.pdf", kind: "기타", data: PDF });

@@ -144,6 +144,10 @@ export async function paymentForLine(proNum: number, lineNum: number, db: Db = p
   return list[0];
 }
 
+/** 이 항목들 가운데 하나라도 페이먼트에 묶여 있는가 */
+export const anyPaymentFor = async (proNum: number, lineNums: number[], db: Db = pool()): Promise<boolean> =>
+  !!(await one(`SELECT 1 FROM app_payment_line PL JOIN QUOTATION_PAYMENT A ON A.num = PL.pay_num WHERE A.pro_num = ? AND PL.line_num IN (${inList(lineNums)}) LIMIT 1`, [proNum, ...lineNums], db));
+
 export async function paymentsForProject(proNum: number, db: Db = pool()) {
   return rows<Payment>(`${PAYMENT_SELECT} WHERE A.pro_num = ? ORDER BY A.num ASC`, [proNum], db);
 }

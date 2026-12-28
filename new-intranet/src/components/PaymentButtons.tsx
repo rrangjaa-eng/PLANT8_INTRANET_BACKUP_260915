@@ -64,7 +64,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             {a === "adminApprove" && dueDefault !== undefined ? (
               <>
                 <label>지급예정일{dueSaved ? null : <span className="due-unsaved">저장 전</span>} <DateInput name="due_date" defaultValue={dueDefault} {...DATE_RANGE} /></label>
-                <button className={size} type="submit" formAction={savePayDue}>지급예정일 저장</button>
+                <button className={size} type="submit" formAction={savePayDue} data-files-free="">지급예정일 저장</button>
               </>
             ) : null}
             <ConfirmButton message={`${LABEL[a]} 하시겠습니까?`} className={`${size} ${PAY_APPROVE_TONE}`} title={LABEL[a]}>{name(a)}</ConfirmButton>
