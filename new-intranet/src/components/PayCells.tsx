@@ -83,7 +83,7 @@ export function PayDueCell({ p, editable, approveForm, back, moved, pickForm }: 
         )}
         <DateInput name="due_date" form={form} defaultValue={p.due_date ?? toIso(p.pay_date)} {...DATE_RANGE} aria-label={`P.NO ${p.num} 지급예정일`} />
         <button className="btn mini" type="submit" form={form} formAction={savePayDue} aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
-        {!p.due_date && <span className="sub due-unsaved">저장 전</span>}
+        {!p.due_date && !!toIso(p.pay_date) && <span className="sub due-unsaved">저장 전</span>}
       </span>
       {note}
     </td>
