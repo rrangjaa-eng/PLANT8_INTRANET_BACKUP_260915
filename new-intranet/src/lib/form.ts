@@ -23,6 +23,11 @@ export function idOf(v: unknown): number {
 
 /** 사용자가 고칠 수 있는 입력 오류. 저장 동작이 이 오류를 던지면 원래 화면으로 돌아가 문구를 보여 준다. */
 export class FormError extends Error {}
+/**
+ * 화면이 옛것이라 받지 않은 저장(그사이 지워짐·승인이 남·결재가 진행됨·고른 분류가 없어짐). 고쳐 적어도 이 화면에서는 저장되지 않는다.
+ * 화면을 옮기지 않는 저장(action.reply)은 답에 stale 을 달아 화면이 새 내용을 받아 오게 한다. run 은 어차피 화면을 다시 그린다.
+ */
+export class StaleForm extends FormError {}
 
 /** 글자 칸: DB 칸 길이를 넘으면 잘라 버리지 않고 알려 준다. */
 export function text(fd: FormData, k: string, max: number, label: string): string {

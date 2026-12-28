@@ -17,6 +17,7 @@ import { SyncDropNote } from "@/components/SyncDropNote";
 import { CarryNote } from "@/components/CarryNote";
 import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
 import { CompanyFix, LineBody, LineCates, LineCells, LineRow, WhenShown } from "@/components/LineCells";
+import { Once } from "@/components/Once";
 import { fixCompany, removeLine, saveLinesBulk } from "../../lineActions";
 import { DelButton } from "@/components/DelButton";
 import { isMgmt } from "@/lib/roles";
@@ -230,8 +231,9 @@ export default async function LinesPage(props: {
       </form>
 
       {/* 표 안의 흰 칸은 이 폼에 속한다 (form 속성) */}
-      {/* 두 번 등록 막기는 새 줄마다 제 표(n_once)로 한다. 고친 줄은 줄마다 지문(l_ver)이 막는다 */}
+      {/* 새 줄은 줄마다 제 표(n_once)로 두 번 등록을, 고친 줄은 줄마다 지문(l_ver)으로 덮어쓰기를 막는다. 전송 전체의 표는 응답이 끊긴 뒤 다시 누른 사람에게 첫 저장의 결과를 알린다 */}
       <ActionForm id="bulk" action={saveLinesBulk}>
+        <Once />
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <input type="hidden" name="back" value={back} />
       </ActionForm>

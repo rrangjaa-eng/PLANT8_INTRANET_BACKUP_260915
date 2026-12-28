@@ -7,7 +7,7 @@ import { DB_LIMITS, exec, nowKst, one, type Db } from "./db";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, madeParams, unusedToken, withOnceSlot, writtenToken } from "./once";
-import { FormError, stripMsg, withMsg } from "./form";
+import { FormError, StaleForm, stripMsg, withMsg } from "./form";
 import { logError } from "./log";
 import { isOnceToken, newOnceToken } from "./onceToken";
 import { anyFieldLabel } from "./auditLabels";
@@ -121,7 +121,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
  */
 export type Reply = {
   ok: boolean; msg: string; ver?: string;
-  /** 다른 사람이 먼저 고쳐 받지 않았다: 화면이 새 내용을 받아 와야 한다. 저장 앞에서 알았든 잠근 뒤에 알았든 늘 단다 */
+  /** 화면이 옛것이라 받지 않았다(남이 고침·지움·승인): 화면이 새 내용을 받아 와야 한다. 저장 앞에서 알았든 잠근 뒤에 알았든 늘 단다(form.StaleForm) */
   stale?: boolean;
   /** 만든 자료의 화면 주소(안내 문구 포함). 화면이 그리로 옮긴다 */
   href?: string;
@@ -143,7 +143,7 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
       unstable_rethrow(e);
       if (e instanceof OnceMisuse) throw e;
       if (e instanceof DuplicateSubmit) return againReply(e.token);
-      if (e instanceof FormError) return { ok: false, msg: e.message };
+      if (e instanceof FormError) return { ok: false, msg: e.message, ...(e instanceof StaleForm ? { stale: true } : {}) };
       logError("action", "항목 저장 실패", e);
       return { ok: false, msg: dbMessage(e, false) };
     }
@@ -253,6 +253,12 @@ export async function claimRow(token: string, c: Db, sig: string): Promise<{ fir
   if (r.affectedRows > 0) return { first: true, same: true, ref: null };
   const was = await one<{ body_sig: string | null; made_ref: string | null }>("SELECT body_sig, made_ref FROM app_submit_token WHERE token = ? FOR SHARE", [token], c);
   return { first: false, same: !was?.body_sig || was.body_sig === sig, ref: was?.made_ref ?? null };
+}
+/** 이 줄의 표가 이미 쓰였으면 그 결과(claimRow 와 같은 뜻), 처음이면 null. 적은 값·잠김을 검사하기 전에 묻는다: 이미 등록된 줄을 그 뒤 바뀐 규칙으로 거절하지 않게(firstTime 과 같은 까닭) */
+export async function usedRow(token: string, sig: string): Promise<{ same: boolean; ref: string | null } | null> {
+  if (!isOnceToken(token)) throw new FormError(NO_TOKEN);
+  const was = await one<{ body_sig: string | null; made_ref: string | null }>("SELECT body_sig, made_ref FROM app_submit_token WHERE token = ?", [token]);
+  return was ? { same: !was.body_sig || was.body_sig === sig, ref: was.made_ref } : null;
 }
 /** claimRow 로 받은 줄이 만든 자료를 표에 적는다(같은 트랜잭션에서) */
 export const noteRow = (token: string, ref: string | number, c: Db) => exec("UPDATE app_submit_token SET made_ref = ? WHERE token = ?", [String(ref), token], c);
