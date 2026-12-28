@@ -23,15 +23,16 @@ beforeEach(() => {
 afterEach(() => { act.busy = false; vi.unstubAllGlobals(); });
 
 it("줄 하나를 「수정」으로 저장하는 동안 그 줄 전체가 잠기고, 답이 오면 풀리며 초점이 단추로 돌아온다", () => {
-  const row = mount(LineRow, { out: false, children: null });
+  // 잠긴 줄 안으로는 초점이 옮겨지지 않는다(진짜 화면과 같게)
+  const btn = { focus: vi.fn(() => { if (tr().inert) throw new Error("아직 잠긴 줄이다"); }) };
+  const row = mount(LineRow, { out: false, children: null }, { querySelector: (s: string) => (s === ".row-save" ? btn : null) });
   const tr = () => row.all().find((e) => e.type === "tr")!.props;
   // 줄이 안의 부품에 건네는 것을 이어 준다(React 가 하는 일)
   const ctx = row.all()[0] as unknown as { type: { _currentValue: unknown }; props: { value: unknown } };
   const was = ctx.type._currentValue;
   ctx.type._currentValue = ctx.props.value;
-  const btn = { focus: vi.fn() };
   const p = { form: "bulk", pro: 1, num: 5, row: "1번째", ver: "v", cate1: 1, cate1Name: "가", cate2Name: "나", price: 1, qty: 1, days: 1, execute: 1, company: "업체", remark: "", adjust: false, canAdjust: true, out: false };
-  const cells = mount(LineCells, p, btn);
+  const cells = mount(LineCells, p);
   expect([tr().inert, tr()["aria-busy"]]).toEqual([false, undefined]);
   act.busy = true;
   cells.update(p);

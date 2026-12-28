@@ -90,9 +90,15 @@ export function LineRow({ id, out, className, children }: { id?: string; out: bo
   const [held, hold] = useState(false);
   const [busy, lock] = useState(false);
   const row = useMemo(() => ({ hold, lock }), []);
+  // 잠갔던 줄이 풀리면 초점을 누른 단추로 되돌린다(다른 칸으로 옮겨 가 있으면 그대로). 잠금이 정말 풀린 뒤라야 옮겨지므로 줄 안이 아니라 여기서 한다
+  const tr = useRef<HTMLTableRowElement>(null), sent = useRef(false);
+  useEffect(() => {
+    if (!busy && sent.current && document.activeElement === document.body) tr.current?.querySelector<HTMLButtonElement>(".row-save")?.focus({ preventScroll: true });
+    sent.current = busy;
+  }, [busy]);
   const off = out && !held;
   useEffect(() => { if (!off) rowsChanged(); }, [off]);
-  return <Row.Provider value={row}><Hidden.Provider value={off}><tr id={id} className={className} hidden={off} data-keep-own="" aria-busy={busy || undefined} inert={busy}>{children}</tr></Hidden.Provider></Row.Provider>;
+  return <Row.Provider value={row}><Hidden.Provider value={off}><tr ref={tr} id={id} className={className} hidden={off} data-keep-own="" aria-busy={busy || undefined} inert={busy}>{children}</tr></Hidden.Provider></Row.Provider>;
 }
 /**
  * LineRow 안에서 고르거나 누르는 것은 이 안에 둔다: 줄이 숨으면 함께 없앤다.
@@ -249,15 +255,6 @@ export function LineCells(props: Props) {
   const { hold, lock } = useContext(Row);
   useLayoutEffect(() => hold(held), [hold, held]);
   useLayoutEffect(() => { lock(busy); return () => lock(false); }, [lock, busy]);
-  // 잠갔던 줄이 풀리면 초점을 누른 단추로 되돌린다(다른 칸으로 옮겨 가 있으면 그대로)
-  const btn = useRef<HTMLButtonElement>(null), sending = useRef(false);
-  useEffect(() => {
-    if (busy) sending.current = true;
-    else if (sending.current) {
-      sending.current = false;
-      if (document.activeElement === document.body) btn.current?.focus({ preventScroll: true });
-    }
-  }, [busy]);
 
   const set = (k: Exclude<keyof Vals, "c1" | "n1" | "adj">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
@@ -360,7 +357,6 @@ export function LineCells(props: Props) {
       </td>
       <td className="row-actions">
         <button
-          ref={btn}
           type="button"
           className={`btn small row-save${dirty ? " primary" : ""}`}
           onClick={save}
