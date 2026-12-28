@@ -69,7 +69,9 @@ export function keepResult(msg: string, url?: string): string {
 }
 /** 결과를 표에 적는 식 (커밋 직전 db.tx, 저장 뒤 action.noteMade 가 함께 쓴다) */
 export const MADE_SQL = "UPDATE app_submit_token SET made_url = ?, made_msg = ? WHERE token = ?";
-export const madeParams = (m: Made) => [m.url ? stripMsg(m.url).slice(0, 500) : null, m.msg.slice(0, 500) || null];
+/** 칸(500자)보다 긴 주소는 자르지 않고 적지 않는다: 잘린 주소로 보내면 조건이 풀린다. 주소가 없으면 폼이 있던 화면으로 답한다 */
+const fitUrl = (url?: string) => (url && stripMsg(url).length <= 500 ? stripMsg(url) : null);
+export const madeParams = (m: Made) => [fitUrl(m.url), m.msg.slice(0, 500) || null];
 export const keptResult = () => slots.getStore()?.made;
 
 /** 이번 요청에서 커밋된 표(만든 자료 주소를 적을 때), 맡겼지만 아무 트랜잭션도 가져가지 않은 표 */

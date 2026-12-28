@@ -259,10 +259,16 @@ describe("「내 행사 아님」", () => {
   it("등록한 사람이 퇴사했으면 관리팀이 다시 골라야 한다고 알리고, 지울 때 누가 돌려보냈는지 기록에 남긴다", async (ctx) => {
     if (!up) return ctx.skip();
     const [a, b] = await insertCardUses(v, [item, item], staff);
-    expect(await say(returnCard, owner, { num: a, pro_num: pro })).toContain(`${staff.neo_name}님에게 돌려보냈습니다. 프로젝트 실행가에서도 뺐습니다.`);
+    const once = newOnceToken();
+    expect(await say(returnCard, owner, { num: a, pro_num: pro, _once: once })).toContain(`${staff.neo_name}님에게 돌려보냈습니다. 프로젝트 실행가에서도 뺐습니다.`);
     expect(await countReturned(staff)).toBe(1);
+    // 등록한 사람이 같은 프로젝트에 다시 붙인 뒤 앞 전송이 또 와도 다시 빼지 않는다
+    await exec("UPDATE CARD_USED SET event_num = ? WHERE num = ?", [pro, a]);
+    expect(await say(returnCard, owner, { num: a, pro_num: pro, _once: once })).toContain("이미");
+    expect((await getCardUse(a))?.event_num).toBe(pro);
+    await exec("UPDATE CARD_USED SET event_num = NULL WHERE num = ?", [a]);
     await exec("UPDATE fone_member SET neo_auth = 0 WHERE neo_id = ?", [staff.neo_id]);
-    expect(await say(returnCard, owner, { num: b, pro_num: pro })).toContain("관리팀이 프로젝트를 다시 골라야 합니다");
+    expect(await say(returnCard, owner, { num: b, pro_num: pro, _once: newOnceToken() })).toContain("관리팀이 프로젝트를 다시 골라야 합니다");
     const msg = await say(removeCardUse, admin, { num: a, _ver: await ver(a) });
     expect(msg).toBe("삭제했습니다."); // 프로젝트에서 이미 빠져 있어 실행가 이야기를 하지 않는다
     const del = (await logs("card")).find((l) => l.action === "삭제");

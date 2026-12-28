@@ -26,6 +26,7 @@ import { CARD_VER, cardUsesForProject } from "@/lib/repo/cards";
 import { removeCardUse, returnCard } from "../../../cards/actions";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
+import { Once } from "@/components/Once";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "실행가·페이먼트 등록" };
@@ -282,6 +283,7 @@ export default async function LinesPage(props: {
       ))}
       {lines.filter((l) => isCardLine(l) && canReturn(l)).map((l) => (
         <ActionForm key={`rc${l.num}`} id={`retc-${l.num}`} action={returnCard} hidden data-nokeep>
+          <Once />
           <input type="hidden" name="num" value={l.card_num ?? ""} />
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="back" value={back} />

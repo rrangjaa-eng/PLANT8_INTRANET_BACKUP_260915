@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { FormError, num, safePath, str, withMsg } from "@/lib/form";
+import { backOf, FormError, num, str, withMsg } from "@/lib/form";
 import { run, sameVer } from "@/lib/action";
 import { isAdminTeam } from "@/lib/roles";
 import { audit } from "@/lib/audit";
@@ -24,7 +24,7 @@ async function decide(fd: FormData, act: string) {
     const me = await requireUser();
     if (!isAdminTeam(me)) throw new FormError("이월은 관리팀만 정할 수 있습니다.");
     const p = await projectFor(me, num(fd, "pro_num"));
-    const back = safePath(str(fd, "back", 1000), `/projects/${p.pro_num}/edit`);
+    const back = backOf(fd, `/projects/${p.pro_num}/edit`);
     // 읽기·판단·쓰기·변경 기록을 한 트랜잭션에서 한다(withCarry). 옮겨 가기(redirect)는 끝난 뒤에
     const said = await withCarry(p.pro_num, async (c, now) => {
       const name = now.project_name ?? "";

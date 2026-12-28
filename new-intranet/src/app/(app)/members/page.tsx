@@ -67,7 +67,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             <label className="label" htmlFor="mb-name">이름</label><input id="mb-name" name="neo_name" defaultValue={edit?.neo_name ?? ""} required maxLength={45} />
             <label className="label" htmlFor="mb-id">아이디</label><input id="mb-id" name="neo_id" defaultValue={edit?.neo_id ?? ""} readOnly={!!edit} required={!edit} maxLength={45} pattern="[A-Za-z0-9._\-]+" title="영문·숫자와 . _ - 만" autoComplete="off" />
             <label className="label" htmlFor="mb-pass">비밀번호</label><input id="mb-pass" name="neo_pass" type="password" autoComplete="new-password" placeholder={edit ? `바꿀 때만 입력 (${st.passMin}자 이상)` : `${st.passMin}자 이상`} required={!edit} minLength={st.passMin} />
-            <label className="label" htmlFor="mb-mail">메일</label><input id="mb-mail" name="neo_mail" type="email" defaultValue={edit?.neo_mail ?? ""} maxLength={45} placeholder="반려 메일을 받을 주소" />
+            <label className="label" htmlFor="mb-mail">메일</label><input id="mb-mail" name="neo_mail" type="email" pattern="[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+" title="예: hong@plant8.co.kr" defaultValue={edit?.neo_mail ?? ""} maxLength={45} placeholder="반려 메일을 받을 주소" />
             <label className="label" htmlFor="mb-team">팀</label>
             <span>
               <select id="mb-team" name="neo_subteam" defaultValue={choiceOf(ALL_SUBTEAMS, edit?.neo_subteam)} required>

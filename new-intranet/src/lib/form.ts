@@ -85,9 +85,18 @@ export function safePath(v: string | null | undefined, fallback: string): string
   return s;
 }
 
+/**
+ * 폼의 back 값(저장 뒤 돌아갈 주소). 길다고 자르지 않는다: 한글은 주소에서 한 글자가 아홉 자라 60자짜리 검색어 둘이면 1,000자를 넘고,
+ * 자르면 뒤쪽 조건·정렬·쪽이 말없이 풀렸다. 터무니없이 길면(브라우저 주소 한도) 통째로 버린다.
+ */
+export function backOf(fd: FormData, fallback: string): string {
+  const v = String(fd.get("back") ?? "").trim();
+  return v.length > 8000 ? fallback : safePath(v, fallback);
+}
+
 /** 저장·삭제 뒤 돌아갈 목록 주소: 폼의 back 값이 그 목록(base)의 주소일 때만 쓴다 (보던 정렬·검색을 유지) */
 export function backTo(fd: FormData, base: string): string {
-  const v = safePath(String(fd.get("back") ?? "").slice(0, 1000), base);
+  const v = backOf(fd, base);
   return v === base || v.startsWith(base + "?") ? v : base;
 }
 

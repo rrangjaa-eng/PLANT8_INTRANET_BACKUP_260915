@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { all, checkLen, FormError, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
+import { all, backOf, checkLen, FormError, intOf, num, qs, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { cmpYmd, dotOf, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
 import { MAX_INVOICE, MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
@@ -191,7 +191,7 @@ export async function projectApprove(fd: FormData) {
     const me = await requireUser();
     const proNum = num(fd, "pro_num");
     const action = str(fd, "action") as ProjectAction;
-    const back = safePath(str(fd, "back", 1000), "/projects");
+    const back = backOf(fd, "/projects");
     const p = await projectFor(me, proNum);
     const leader = await leaderIdForSubteam(p.subteam);
     const gone = await writerGone(proNum);
@@ -222,7 +222,7 @@ export async function removeProject(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const proNum = num(fd, "pro_num");
-    const back = safePath(str(fd, "back", 1000), "/projects");
+    const back = backOf(fd, "/projects");
     const p = await projectFor(me, proNum);
     const why = projectDeleteBlock(me, p, await childCounts(proNum));
     if (why) throw new FormError(why);
@@ -240,7 +240,7 @@ export async function removeProject(fd: FormData) {
 export async function copyProjectAction(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
-    const back = safePath(str(fd, "back", 1000), "/projects");
+    const back = backOf(fd, "/projects");
     const p = await projectFor(me, num(fd, "pro_num"));
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 복사했습니다. 목록에서 새 프로젝트를 확인해 주세요."));
     const made = await copyProject(p, me.neo_id, undefined, (c, r) =>

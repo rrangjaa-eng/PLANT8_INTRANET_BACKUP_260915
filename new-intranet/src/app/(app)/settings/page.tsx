@@ -219,7 +219,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <small className="muted">저장한 비밀번호는 화면에 다시 보여 주지 않고 변경 기록에도 값이 남지 않습니다. Gmail·네이버웍스는 「앱 비밀번호」를 씁니다.</small>
           </span>
           <label className="label" htmlFor="st-mailFrom">보내는 주소</label>
-          <input id="st-mailFrom" name="mailFrom" type="email" defaultValue={st.mailFrom} maxLength={200} placeholder="비워 두면 메일 계정과 같음" />
+          <input id="st-mailFrom" name="mailFrom" type="email" pattern="[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+" title="예: hong@plant8.co.kr" defaultValue={st.mailFrom} maxLength={200} placeholder="비워 두면 메일 계정과 같음" />
           <label className="label" htmlFor="st-mailPrefix">제목 머리말</label>
           <span>
             <input id="st-mailPrefix" name="mailPrefix" defaultValue={st.mailPrefix} maxLength={50} placeholder={`[${st.siteName} 인트라넷]`} />
@@ -236,7 +236,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <ActionForm action={testMailAction} data-nodirty="" className="form" style={{ marginTop: 12 }}>
           <label className="label" htmlFor="st-to">시험 발송</label>
           <span className="inline">
-            <input id="st-to" name="to" type="email" defaultValue={me.neo_mail ?? ""} required maxLength={200} placeholder="받을 메일 주소" />
+            <input id="st-to" name="to" type="email" pattern="[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+" title="예: hong@plant8.co.kr" defaultValue={me.neo_mail ?? ""} required maxLength={200} placeholder="받을 메일 주소" />
             <button className="btn" type="submit">시험 메일 보내기</button>
             <small className="muted">저장된 설정으로 한 통 보냅니다. 위 칸을 바꿨다면 먼저 저장해 주세요.</small>
           </span>

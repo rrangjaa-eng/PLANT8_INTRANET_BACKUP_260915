@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, rowName, safePath, str, withMsg } from "@/lib/form";
+import { all, backOf, checkLen, FormError, idOf, INT_MAX, intOf, num, rowName, str, withMsg } from "@/lib/form";
 import { bodySig, CHANGED, claimRow, firstTime, noteRow, pruneOnceTokens, reply, run, sameVer, STALE_ROW, STALE_SAVE, usedRows, verOf, type Reply } from "@/lib/action";
 import { bulkProblem, STALE_DELETE } from "@/lib/ver";
 import { checkSeen } from "@/lib/fresh";
@@ -285,7 +285,7 @@ export async function saveLinesBulk(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const p = await projectFor(me, num(fd, "pro_num"));
-    const back = safePath(str(fd, "back", 1000), `/projects/${p.pro_num}/lines`);
+    const back = backOf(fd, `/projects/${p.pro_num}/lines`);
     const nc1 = all(fd, "n_cate1"), nt1 = all(fd, "n_cate1_text"), nt2 = all(fd, "n_cate2_text"), nprice = all(fd, "n_price"), nqty = all(fd, "n_qty");
     const ndays = all(fd, "n_days"), nexe = all(fd, "n_execute"), nco = all(fd, "n_company"), nrm = all(fd, "n_remark"), nadj = all(fd, "n_adjust"), nonce = all(fd, "n_once"), nodd = all(fd, "n_odd");
     if ([nt1, nt2, nprice, nqty, ndays, nexe, nco, nrm, nadj, nonce, nodd].some((a) => a.length !== nc1.length))
@@ -440,7 +440,7 @@ export async function fixCompany(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const p = await projectFor(me, num(fd, "pro_num"));
-    const back = safePath(str(fd, "back", 1000), `/projects/${p.pro_num}/lines`);
+    const back = backOf(fd, `/projects/${p.pro_num}/lines`);
     const line = await getLine(num(fd, "num"));
     if (!line || line.pro_num !== p.pro_num) redirect(withMsg(back, "그 항목은 이미 지워졌습니다.", "error"));
     const company = checkLen(String(fd.get("company") ?? "").trim(), 500, "업체명");
@@ -460,7 +460,7 @@ export async function removeLine(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const p = await projectFor(me, num(fd, "pro_num"));
-    const back = safePath(str(fd, "back", 1000), `/projects/${p.pro_num}/lines`);
+    const back = backOf(fd, `/projects/${p.pro_num}/lines`);
     const line = await getLine(num(fd, "num"));
     if (!line || line.pro_num !== p.pro_num) redirect(withMsg(back, "이미 삭제된 항목입니다."));
     // 법카사용 줄은 법인카드 사용 내역과 함께 지운다(removeCardUse). 여기서는 사용 내역과 짝이 끊긴 옛 줄만 경영관리가 지운다.

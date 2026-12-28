@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { rowBack } from "@/lib/form";
+import { backOf, rowBack } from "@/lib/form";
 
 const APP = path.resolve(__dirname, "../src/app");
 const pages = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? pages(path.join(d, e.name)) : e.name === "page.tsx" ? [path.join(d, e.name)] : []));
@@ -26,5 +26,16 @@ describe("줄 단추가 돌아올 주소", () => {
       // 목록 주소로 그냥 돌아가는 것은 양식 자신(저장 뒤 닫힘) 하나뿐
       expect(src.match(/name="back" value=\{back\}/g), f).toHaveLength(1);
     }
+  });
+  it("긴 한글 검색 조건도 자르지 않고, 폼의 back 은 backOf 로만 읽는다", () => {
+    const fd = new FormData();
+    const url = `/cards?q=${encodeURIComponent("가".repeat(60))}&text=${encodeURIComponent("나".repeat(60))}&page=3`;
+    expect(url.length).toBeGreaterThan(1000);
+    fd.set("back", url);
+    expect(backOf(fd, "/cards")).toBe(url);
+    fd.set("back", "/cards?q=" + "a".repeat(9000));
+    expect(backOf(fd, "/cards")).toBe("/cards");
+    const files = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(d, e.name)] : []));
+    expect(files(APP).filter((f) => /str\(fd, "back"/.test(fs.readFileSync(f, "utf8")))).toEqual([]);
   });
 });

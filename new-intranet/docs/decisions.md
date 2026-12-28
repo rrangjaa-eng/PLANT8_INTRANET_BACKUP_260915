@@ -514,3 +514,5 @@
 | 2026-12-28 | 검토 | 이월 확정·이월 안 함은 화면이 본 결정(정한 사람·때까지)과 잠근 뒤 견줘 다르면 멈춘다. 회계 원장 대조표 저장도 프로젝트를 잠근 뒤 있는지 다시 본다 | src/lib/carryRules.ts, src/lib/repo/carry.ts, src/lib/repo/ledger.ts, tests/carry-decide.test.ts |
 | 2026-12-28 | 검토 | 같은 등록 표가 다시 오면 내용까지 견준다: 같으면 한 번만 등록하고, 다르면 저장된 것과 다르다고 알린다 | src/lib/action.ts, (app)/projects/lineActions.ts |
 | 2026-12-28 | 검토 | 검색의 띄어쓰기 무시는 탭·전각 빈칸도 뺀다(looseSql). 클라이언트 코드는 앞뒤 빈칸·대소문자를 빼고 견준다. 같은 업체명인지는 DB가 정한다 | src/lib/sort.ts, src/lib/repo/projects.ts, src/lib/repo/payments.ts |
+| 2026-12-29 | 검토 | 저장 뒤 돌아갈 주소(back)는 form.backOf 하나로 읽고 길다고 자르지 않는다(한글 검색어 둘이면 1,000자를 넘어 뒤쪽 조건·쪽이 풀렸다). 한 번용 표에는 500자를 넘는 주소를 적지 않는다 | src/lib/form.ts, src/lib/once.ts, tests/form-back.test.ts |
+| 2026-12-29 | 검토 | 「내 행사 아님」도 한 번용 표를 쓴다: 늦게 다시 온 전송이 그사이 다시 붙인 내역을 또 빼지 않게 | (app)/cards/actions.ts, (app)/projects/[id]/lines/page.tsx, tests/cards-1228.test.ts |

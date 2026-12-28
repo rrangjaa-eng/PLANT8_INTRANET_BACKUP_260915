@@ -3,7 +3,7 @@ import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { deletePartner, getPartner, insertPartner, partnersByCompany, renamedWith, setPartnerOff, similarPartners, updatePartner, type Partner, type PartnerOff } from "@/lib/repo/masters";
-import { FormError, num, safePath, str, text, withMsg } from "@/lib/form";
+import { backOf, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
 import { partnerAccounts, payeesOf } from "@/lib/repo/accounts";
@@ -81,7 +81,7 @@ export async function savePartner(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const id = num(fd, "num");
-    const back = safePath(str(fd, "back", 1000), "/partners");
+    const back = backOf(fd, "/partners");
     // 은행·계좌번호·예금주는 따로 받는다. 셋 중 하나라도 비면 이 업체로 지급요청을 만들 수 없다.
     const acc = {
       bank: normalizeBank(text(fd, "bank", 30, "은행")),
@@ -152,7 +152,7 @@ export async function savePartner(fd: FormData) {
 export async function removePartner(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
-    const back = safePath(str(fd, "back", 1000), "/partners");
+    const back = backOf(fd, "/partners");
     // 잠금·계좌·업체·변경 기록을 한 트랜잭션으로 (repo masters.deletePartner)
     const r = await deletePartner(num(fd, "num"), str(fd, "_ver", 40), (c, { before: p }) =>
       audit(me, { kind: "partner", action: "삭제", num: p.num, title: p.company ?? "", before: p }, c));
@@ -164,7 +164,7 @@ export async function removePartner(fd: FormData) {
 /** 업체 「사용 중지」·「다시 사용」 */
 export async function togglePartner(fd: FormData) {
   return run(fd, async () => {
-    const back = safePath(str(fd, "back", 1000), "/partners");
+    const back = backOf(fd, "/partners");
     const me = await requireUser();
     const id = num(fd, "num");
     const on = fd.get("stop") === "1";

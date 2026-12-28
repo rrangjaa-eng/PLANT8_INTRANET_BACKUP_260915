@@ -2,7 +2,7 @@
 import { yearInRange } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { all, FormError, idOf, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
+import { all, backOf, FormError, idOf, intOf, num, qs, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { tx, type Db } from "@/lib/db";
 import { isAdminTeam, type Member } from "@/lib/roles";
@@ -63,7 +63,7 @@ export async function addLedger(fd: FormData) {
     const year = yearOf(fd);
     const proNum = num(fd, "pro_num");
     const v = { sales: amount(fd.get("sales"), "회계 원장 매출"), cost: amount(fd.get("cost"), "회계 원장 비용"), memo: text(fd, "memo", 300, "비용 메모") };
-    const back = safePath(str(fd, "back", 1000), "/ledger" + qs({ year }));
+    const back = backOf(fd, "/ledger" + qs({ year }));
     // 「넣기」가 두 번 전송돼도 한 번만 넣는다
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 추가했습니다."));
     await tx((c) => saveOne(me, year, proNum, v, "추가하려는 프로젝트", c, "", ADDED_FIRST));
@@ -89,7 +89,7 @@ export async function saveLedgerAll(fd: FormData) {
   return run(fd, async () => {
     const me = await gate();
     const year = yearOf(fd);
-    const back = safePath(str(fd, "back", 1000), "/ledger" + qs({ year }));
+    const back = backOf(fd, "/ledger" + qs({ year }));
     const nums = [...new Set(all(fd, "pro").map(idOf).filter((n) => n > 0))];
     if (!nums.length) redirect(withMsg(back, "저장할 프로젝트가 없습니다."));
     // 먼저 모두 읽어 잘못 적은 칸이 있으면 아무것도 저장하지 않는다
@@ -129,7 +129,7 @@ export async function removeLedger(fd: FormData) {
     const me = await gate();
     const year = yearOf(fd);
     const proNum = num(fd, "pro_num");
-    const back = safePath(str(fd, "back", 1000), "/ledger" + qs({ year }));
+    const back = backOf(fd, "/ledger" + qs({ year }));
     if (!(await getLedger(year, proNum))) redirect(withMsg(back, "이미 대조표에서 뺀 프로젝트입니다."));
     // 잠그고 다시 확인: 화면을 연 뒤 그 줄이 고쳐졌으면 빼지 않는다. 빼기와 변경 기록은 한 트랜잭션
     await tx(async (c) => {

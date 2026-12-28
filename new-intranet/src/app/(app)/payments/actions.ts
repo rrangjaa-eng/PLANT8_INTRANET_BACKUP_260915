@@ -3,7 +3,7 @@ import type { PoolConnection } from "mysql2/promise";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { all, FormError, idOf, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
+import { all, backOf, FormError, idOf, intOf, num, str, text, withMsg } from "@/lib/form";
 import { comingFrom, firstTime, run } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { approverSubteam, isAdminTeam, isMgmt, sameId, type Member } from "@/lib/roles";
@@ -201,7 +201,7 @@ const auditDue = (me: Member) => (c: PoolConnection, r: { p: Payment; before: st
 export async function decidePayment(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
-    const back = safePath(str(fd, "back", 1000), "/payments");
+    const back = backOf(fd, "/payments");
     const p = await getPayment(num(fd, "num"));
     if (!p) redirect(withMsg(back.startsWith("/payments/request") ? "/payments" : back, "페이먼트가 이미 삭제되었습니다.", "error"));
     if (!(await paymentVisible(me, p))) throw new FormError("볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
@@ -245,7 +245,7 @@ export async function decidePayment(fd: FormData) {
 export async function removePayment(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
-    const back = safePath(str(fd, "back", 1000), "/payments");
+    const back = backOf(fd, "/payments");
     const p = await getPayment(num(fd, "num"));
     const after = (proNum?: number) => (back.startsWith("/payments/request") ? (proNum ? `/projects/${proNum}/lines` : "/payments") : back);
     if (!p) redirect(withMsg(after(), "이미 삭제된 페이먼트입니다."));
@@ -266,7 +266,7 @@ export async function removePayment(fd: FormData) {
 export async function savePayDue(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
-    const back = safePath(str(fd, "back", 1000), "/payments");
+    const back = backOf(fd, "/payments");
     if (!isAdminTeam(me)) throw new FormError("지급예정일은 관리팀만 정할 수 있습니다.");
     const p = await getPayment(num(fd, "num"));
     if (!p) redirect(withMsg(back.startsWith("/payments/request") ? "/payments" : back, "페이먼트가 이미 삭제되었습니다.", "error"));

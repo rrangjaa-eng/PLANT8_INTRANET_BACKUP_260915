@@ -3,7 +3,7 @@ import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { all, checkLen, FormError, idOf, intOf, num, safePath, str, text, withMsg } from "@/lib/form";
+import { all, backOf, checkLen, FormError, idOf, intOf, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { dotOf, parseYmd } from "@/lib/dates";
 import { CARD_ITEM_MAX, CARD_RETURN, CARD_USER_ETC, cardUserName } from "@/lib/cardKinds";
@@ -45,7 +45,7 @@ export async function saveCardUse(fd: FormData) {
     const me = await requireUser();
     const cardNum = num(fd, "num");
     // 저장한 뒤에는 보던 목록(검색 조건·쪽)으로 그대로 돌아간다
-    const back = safePath(str(fd, "back", 1000), "/cards");
+    const back = backOf(fd, "/cards");
     // 두 번째 전송인지 가장 먼저 본다: 첫 전송 뒤 프로젝트가 다른 팀으로 넘어갔거나 카드·분류가 사용 중지됐어도 등록된 것은 등록됐다고 알린다
     if (!cardNum && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const c = cardNum ? await getCardUse(cardNum) : undefined;
@@ -158,7 +158,7 @@ export async function saveCardUse(fd: FormData) {
 export async function removeCardUse(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
-    const back = safePath(str(fd, "back", 1000), "/cards");
+    const back = backOf(fd, "/cards");
     const c = await getCardUse(num(fd, "num"));
     if (!c) redirect(withMsg(back, GONE));
     const p = c.event_num ? await getProject(c.event_num) : undefined;
@@ -182,7 +182,9 @@ export async function removeCardUse(fd: FormData) {
 export async function returnCard(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
-    const back = safePath(str(fd, "back", 1000), "/cards");
+    const back = backOf(fd, "/cards");
+    // 같은 전송이 늦게 다시 오면, 그사이 등록자가 이 프로젝트에 다시 붙인 내역을 또 빼지 않게 한 번만 받는다
+    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 프로젝트에서 뺐습니다."));
     const pro = num(fd, "pro_num");
     let note = "";
     const { before: c, cut, received } = await returnCardUse(num(fd, "num"), pro, me, async (conn, before, r) => {
