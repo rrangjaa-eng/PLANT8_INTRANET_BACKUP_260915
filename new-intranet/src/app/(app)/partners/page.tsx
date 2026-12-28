@@ -18,7 +18,7 @@ import { showBizNo } from "@/lib/partnerRules";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
-import { PAY_COMPANY_MAX } from "@/lib/rules";
+import { PAY_COMPANY_MAX, PAY_CONTACT_MAX } from "@/lib/rules";
 import { rawAccountNote } from "@/lib/bankAccount";
 import { ActionForm } from "@/components/ActionForm";
 import { PartnerAccount } from "@/components/AccountFields";
@@ -86,9 +86,9 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
               note={rename && renameNote(rename)} noteApart={rename && renameNote(rename.apart)} />
             <label>사업자등록번호<input name="biz_no" defaultValue={showBizNo(edit?.biz_no)} maxLength={20} inputMode="numeric" placeholder="예: 123-45-67891" /></label>
             <label className="inline"><input type="checkbox" name="no_biz" value="1" defaultChecked={!!Number(edit?.no_biz)} /> 사업자 아님 (프리랜서 등)</label>
-            <label>담당자<input name="contact_name" defaultValue={edit?.contact_name ?? ""} maxLength={100} /></label>
-            <label>전화<input name="contact_phone" defaultValue={edit?.contact_phone ?? ""} maxLength={100} /></label>
-            <label>휴대폰<input name="contact_hphone" defaultValue={edit?.contact_hphone ?? ""} maxLength={100} /></label>
+            <label>담당자<input name="contact_name" defaultValue={edit?.contact_name ?? ""} maxLength={Math.max(PAY_CONTACT_MAX, (edit?.contact_name ?? "").length)} /></label>
+            <label>전화<input name="contact_phone" defaultValue={edit?.contact_phone ?? ""} maxLength={Math.max(PAY_CONTACT_MAX, (edit?.contact_phone ?? "").length)} /></label>
+            <label>휴대폰<input name="contact_hphone" defaultValue={edit?.contact_hphone ?? ""} maxLength={Math.max(PAY_CONTACT_MAX, (edit?.contact_hphone ?? "").length)} /></label>
             {/* 지문(PARTNER_VER)과 같은 때 읽은 값을 보여 준다 */}
             <PartnerAccount bank={edit?.bank ?? ""} account={edit?.account_no ?? ""} holder={edit?.holder ?? ""} />
             {edit && ea && !ea.sure && ea.raw && <small className="error wide">예전 계좌 칸 「{ea.raw}」을 자동으로 나눴습니다. 맞는지 확인해 주세요. ({ea.note})</small>}

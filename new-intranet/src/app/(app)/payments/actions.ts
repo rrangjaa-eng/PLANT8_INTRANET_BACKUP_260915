@@ -10,7 +10,7 @@ import { OTHER_REJECTED, rejectedByMe } from "@/lib/repo/projects";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { approverSubteam, canSeeProject, isAdminTeam, isCeo, sameId, type Member } from "@/lib/roles";
 import {
-  noLeaderText, isRejectAction, paymentActions, paymentStage, paymentStateReason, payoutPassed, payoutPassedText, paymentDueEditable, paymentEditable, payStatusKind, requestTransition,
+  noLeaderText, isRejectAction, paymentActions, paymentStage, paymentStateReason, payoutPassed, payoutPassedText, paymentDueEditable, paymentEditable, payStatusKind, PAY_CONTACT_MAX, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
 import { holdMemberById, leaderIdForSubteam } from "@/lib/repo/members";
@@ -109,8 +109,8 @@ export async function savePaymentAction(fd: FormData) {
     const input = {
       pay_money: intOf(fd.get("pay_money"), "지급 금액", { max: MAX_BIG }).toLocaleString("ko-KR"),
       tax: str(fd, "tax", 45),
-      pay_name: text(fd, "pay_name", 45, "업체 담당자"),
-      pay_phone: text(fd, "pay_phone", 45, "연락처"),
+      pay_name: text(fd, "pay_name", PAY_CONTACT_MAX, "업체 담당자"),
+      pay_phone: text(fd, "pay_phone", PAY_CONTACT_MAX, "연락처"),
       pay_date: date ? dotOf(date) : oldDate,
       // 옛 칸(45자)에는 「은행 계좌번호 예금주」를 한 줄로, 나눈 값은 app_payment_account 에 따로 둔다
       pay_account: joinAccount(acc).slice(0, 45),

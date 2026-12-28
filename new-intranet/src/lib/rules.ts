@@ -901,6 +901,8 @@ export const paymentRequestable = (p: Pick<PaymentFlags, "REQ_MANAGER" | "REQ_AD
 
 /** 페이먼트 업체명 칸(QUOTATION_PAYMENT.com_name) 길이 */
 export const PAY_COMPANY_MAX = 45;
+/** 페이먼트의 업체 담당자·연락처 칸(pay_name·pay_phone) 길이. 업체 등록의 담당자·전화·휴대폰이 이 칸에 채워진다 */
+export const PAY_CONTACT_MAX = 45;
 
 /**
  * 한 페이먼트로 묶을 줄 검사: 고른 줄의 업체명(저장된 값). 문제가 있으면 안내, 없으면 "".

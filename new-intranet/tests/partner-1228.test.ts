@@ -23,6 +23,9 @@ import { dbUp } from "./dbUp";
 import type { Member } from "@/lib/roles";
 import { STALE_DELETE, verOf } from "@/lib/ver";
 import { getPartner, holdPartner, insertPartner, listPartners, PARTNER_VER, partnerLineCount, partnerRenamePreview, setPartnerOff, stoppedPartnerNote } from "@/lib/repo/masters";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PayeeFields } from "@/components/PayeeFields";
 import { accountMismatch, partnerAccounts, payeesOf, savePartnerAccount } from "@/lib/repo/accounts";
 import { removePartner, savePartner, togglePartner } from "@/app/(app)/partners/actions";
 import PartnersPage from "@/app/(app)/partners/page";
@@ -243,6 +246,22 @@ describe("등록 검사와 찾기", () => {
     expect((await send(savePartner, { company: long, no_biz: "1" })).error).toContain("45자까지");
     const n = await make(long);
     expect((await edit(n, { contact_name: "담당" })).msg).toContain("저장했습니다");
+  });
+  it("업체 담당자·전화도 페이먼트 칸(45자)까지만 새로 받고, 예전부터 긴 값은 그대로 두며, 페이먼트에는 들어갈 만큼만 채우고 알린다(점검 22)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await make(`${T}긴담당`, A("90817264")), long = "가".repeat(46), tel = "02-123-4567 ".repeat(5).trim();
+    expect((await edit(n, { contact_name: long })).error).toContain("45자까지");
+    expect((await edit(n, { contact_phone: tel })).error).toContain("45자까지");
+    expect((await edit(n, { contact_hphone: tel })).error).toContain("45자까지");
+    expect((await payeesOf(`${T}긴담당`)).payees[0]).toMatchObject({ cut: false });
+    await exec("UPDATE fone_partners SET contact_name = ?, contact_phone = ? WHERE num = ?", [long, tel, n]);
+    expect((await edit(n, { contact_hphone: "010-1234-5678" })).msg).toContain("저장했습니다");
+    const p = (await payeesOf(`${T}긴담당`)).payees[0];
+    expect(p).toMatchObject({ name: "가".repeat(45), cut: true });
+    expect(p.phone.length).toBeLessThanOrEqual(45);
+    const field = (cut: boolean) => renderToStaticMarkup(createElement(PayeeFields, { of: "가", name: p.name, phone: p.phone, bank: "", account: "", holder: "", cut, choices: [] }));
+    expect(field(true)).toContain("앞부분만 채웠습니다");
+    expect(field(false)).not.toContain("앞부분만");
   });
   it("이름이 함께 바뀌는 등록의 옛 계좌 글자 안에 이미 있는 번호가 들어 있어도 막는다", async (ctx) => {
     if (!up) return ctx.skip();

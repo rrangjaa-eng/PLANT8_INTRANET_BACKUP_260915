@@ -5,6 +5,7 @@ import { teamName } from "../roles";
 import { teamNameSql } from "../roleSql";
 import { parts } from "./paymentAudit";
 import type { Payment } from "./payments";
+import { PAY_CONTACT_MAX } from "../rules";
 
 /**
  * 업체·지급요청서의 은행·계좌번호·예금주.
@@ -147,7 +148,8 @@ export async function savePaymentAccount(payNum: number, a: Account, db: Db = po
 }
 
 /** 지급입금 계좌 한 건: 등록 업체의 담당자·연락처와 계좌 */
-export type Payee = Account & { num: number; name: string; phone: string };
+/** cut: 업체 등록의 담당자·연락처가 페이먼트 칸보다 길어 앞부분만 담았다 */
+export type Payee = Account & { num: number; name: string; phone: string; cut: boolean };
 
 /**
  * 「업체 등록 계좌」의 뜻은 이 함수 하나로 정한다(사용자 결정): 은행·계좌번호·예금주가 모두 있고
@@ -199,6 +201,8 @@ async function registeredAccounts(companies: string[]): Promise<Map<string, Acco
   return out;
 }
 
+const fit = (v: string) => v.trim().slice(0, PAY_CONTACT_MAX).trim();
+
 /**
  * 업체 이름으로 등록된 업체와, 페이먼트 입금 계좌로 쓸 수 있는 계좌.
  * 입금 계좌 규칙의 하나뿐인 원본이다: 요청서 화면(고를 목록)과 저장(서버 확인)이 같이 쓴다 (예전엔 화면만 확인해 서버는 등록 계좌 없는 업체도 받았다).
@@ -215,7 +219,7 @@ export async function payeesOf(company: string, db: Db = pool()): Promise<{ paye
   // 사용 중인 등록에 확인만 남은 계좌가 있으면 중지한 계좌를 내밀지 않고 확인부터 하게 한다
   const now = live.filter((x) => usableAccount(x.acc));
   const from = now.length || live.some(waits) ? now : partners.filter((x) => usableAccount(x.acc));
-  const payees = from.map((x) => ({ num: x.num, name: x.name, phone: x.phone, bank: x.acc.bank, account: x.acc.account, holder: x.acc.holder }));
+  const payees = from.map((x) => ({ num: x.num, name: fit(x.name), phone: fit(x.phone), cut: [x.name, x.phone].some((v) => v.trim().length > PAY_CONTACT_MAX), bank: x.acc.bank, account: x.acc.account, holder: x.acc.holder }));
   if (payees.length) return { payees, problem: null };
   const unsure = partners.some(waits);
   const problem = !co

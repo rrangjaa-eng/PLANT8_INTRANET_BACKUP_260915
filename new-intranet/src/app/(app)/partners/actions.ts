@@ -4,12 +4,12 @@ import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { deletePartner, getPartner, insertPartner, PARTNER_VER, partnersByCompany, renamedWith, setPartnerOff, similarPartners, updatePartner, type Partner, type PartnerOff } from "@/lib/repo/masters";
-import { backOf, FormError, num, str, text, withMsg } from "@/lib/form";
+import { backOf, checkLen, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { checkSeen } from "@/lib/fresh";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
 import { partnerAccounts, payeesOf } from "@/lib/repo/accounts";
-import { PAY_COMPANY_MAX } from "@/lib/rules";
+import { PAY_COMPANY_MAX, PAY_CONTACT_MAX } from "@/lib/rules";
 import { josa } from "@/lib/josa";
 import { readBizNo, similarLeft, similarNote, similarOk } from "@/lib/partnerRules";
 import type { Db } from "@/lib/db";
@@ -107,9 +107,12 @@ export async function savePartner(fd: FormData) {
     };
     if (!v.company) throw new FormError("업체명을 입력해 주세요.");
     /** 페이먼트의 업체명 칸보다 긴 이름은 견적 항목에 적어도 페이먼트를 올릴 수 없다. 예전부터 긴 이름은 고치지 않으면 그대로 둔다 */
-    const checkLong = (was?: string | null) => {
-      if (v.company.length > PAY_COMPANY_MAX && v.company !== (was ?? "").trim())
+    const checkLong = (was?: Partner) => {
+      if (v.company.length > PAY_COMPANY_MAX && v.company !== (was?.company ?? "").trim())
         throw new FormError(`업체명은 ${PAY_COMPANY_MAX}자까지 적을 수 있습니다. 지금 ${v.company.length}자입니다. 페이먼트의 업체명에 그만큼만 들어갑니다.`);
+      // 담당자·전화도 페이먼트에 채워지는 값이라 같은 규칙이다
+      for (const [k, label] of [["contact_name", "담당자"], ["contact_phone", "전화"], ["contact_hphone", "휴대폰"]] as const)
+        if (v[k] !== (was?.[k] ?? "").trim()) checkLen(v[k], PAY_CONTACT_MAX, label);
     };
     const okd = similarOk(fd);
     /** 이름 검사는 업체 저장 차례를 잡은 뒤에 한다: 두 사람이 같은 업체를 동시에 등록해도 뒤 사람이 앞 사람 것을 본다 */
@@ -128,7 +131,7 @@ export async function savePartner(fd: FormData) {
       return blank + ((await payeesOf(v.company)).problem ? "이 업체로는 페이먼트를 만들 수 없습니다." : "이 등록의 계좌는 페이먼트에 쓰지 못합니다. 같은 업체명의 다른 등록에 있는 계좌는 쓸 수 있습니다.");
     };
     if (cur) {
-      checkLong(cur.company);
+      checkLong(cur);
       checkPhone(v.contact_phone, "전화", cur.contact_phone);
       checkPhone(v.contact_hphone, "휴대폰", cur.contact_hphone);
       const biz = readBiz(fd, cur);
