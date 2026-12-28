@@ -129,6 +129,7 @@ describe("DB 연결 묶음", () => {
     // 둘 중 하나는 교착으로 되돌려졌다가 다시 했다(어느 쪽인지는 DB가 고른다): 모두 세 번 돌았다
     expect(triesA + triesB).toBe(3);
   });
+
   it("이름 잠금 풀기가 실패한 연결은 묶음에 돌려보내지 않고 버려서 잠금도 함께 푼다", async (ctx) => {
     if (!up) return ctx.skip();
     const lock = { name: "plant8_test_release_fail", busy: () => new Error("잠금 기다림") };
@@ -149,8 +150,7 @@ describe("DB 연결 묶음", () => {
       }
       expect(got).toBe(1);
     } finally {
-      await other.query("SELECT RELEASE_LOCK(?)", [lock.name]).catch(() => undefined);
-      await other.end();
+      await other.end(); // 연결을 닫으면 얻은 잠금도 풀린다
     }
   });
 });
