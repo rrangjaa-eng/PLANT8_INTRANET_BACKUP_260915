@@ -53,6 +53,8 @@ export const endTransitions = () => {
   for (const f of [...waiting]) f();
   waiting.clear();
 };
+/** 지금 이 도우미로 부품을 그리는 중인가 (같은 파일에서 진짜 react 로도 그리는 시험이 가려 쓴다) */
+export const mounting = () => now !== null;
 export const hooks = { useState, useRef, useTransition, useEffect: effect("passive"), useLayoutEffect: effect("layout") };
 
 type Any = ReactElement<Record<string, any>>;

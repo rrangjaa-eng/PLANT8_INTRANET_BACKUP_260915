@@ -3,9 +3,22 @@ import fs from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("react", async (real) => {
+  const react = await real<typeof import("react")>();
+  const { hooks, mounting } = await import("./runHooks");
+  // renderToStaticMarkup 으로 그리는 시험에서는 진짜 훅을 쓴다
+  return { ...react, ...Object.fromEntries(Object.entries(hooks).map(([k, f]) => [k, (...a: never[]) => ((mounting() ? f : react[k as "useState"]) as (...a: never[]) => unknown)(...a)])) };
+});
+
+import { ClashNote } from "@/components/ClashNote";
+import { DateInput } from "@/components/DateInput";
+import { groupsOf, keptOf } from "@/components/keepGroup";
+import { leftNow } from "@/components/leftOver";
 import { PayDueField } from "@/components/PayDueField";
 import { decideDue, dueLateText } from "@/lib/payDue";
+import { mount } from "./runHooks";
 
 describe("지급예정일 저장·승인", () => {
   const A = "2026-12-10", B = "2026-12-20", C = "2026-12-24";
@@ -53,5 +66,47 @@ describe("지급예정일 저장·승인", () => {
     const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
     const at = walk("src").filter((f) => f.endsWith(".tsx") && fs.readFileSync(f, "utf8").includes('name="due_date"'));
     expect(at.map((f) => path.basename(f))).toEqual(["PayDueField.tsx"]);
+  });
+});
+
+describe("요청이 거둬졌다가 다시 올라왔을 때 적던 지급예정일", () => {
+  class Field { constructor(public form: unknown) {} }
+  afterEach(() => void vi.unstubAllGlobals());
+  const open = (seen: string, saved = "", wish = "") => {
+    vi.stubGlobal("HTMLInputElement", Field);
+    vi.stubGlobal("window", new EventTarget());
+    const form = {} as HTMLFormElement;
+    const p = { seen, saved, wish, approve: true, label: "P.NO 7 지급예정일" };
+    const on = mount(PayDueField, p, new Field(form));
+    const date = () => on.part(DateInput)!.props;
+    return { ...on, p, group: () => groupsOf(form)[0], now: () => date().value, write: (v: string) => date().onChange({ target: { value: v } }) };
+  };
+  it("적던 날짜를 새 요청에 붙이지 않고 글로 남긴다. 칸은 새 요청의 날짜로 시작한다", () => {
+    const a = open("3/");
+    a.write("2026-12-20");
+    a.update({ ...a.p, seen: "5/", wish: "2027-01-05" });
+    expect(a.now()).toBe("2027-01-05");
+    expect(leftNow().map((x) => x.text)).toContain("P.NO 7 지급예정일: 2026.12.20");
+  });
+  it("보관했던 날짜도 다른 차례의 요청에는 넣지 않는다. 같은 차례면 넣는다", () => {
+    const a = open("3/");
+    a.write("2026-12-20");
+    const k = keptOf(a.group().it)!;
+    const other = open("5/");
+    expect(other.group().g.put(k.orig, k.mine, k.open)).toBeNull();
+    expect(other.now()).toBe("");
+    const same = open("3/");
+    expect(same.group().g.put(k.orig, k.mine, k.open)).toBe(true);
+    expect(same.now()).toBe("2026-12-20");
+  });
+  it("같은 요청에서 다른 사람이 날짜를 바꾼 것은 예전처럼 두 날짜를 보이고 고르게 한다", () => {
+    const a = open("3/");
+    a.write("2026-12-20");
+    a.update({ ...a.p, seen: "3/2026-12-24", saved: "2026-12-24" });
+    expect(a.now()).toBe("2026-12-20");
+    const note = a.part(ClashNote)!.props;
+    expect(note.other).toBe("2026.12.24");
+    note.onTake();
+    expect(a.now()).toBe("2026-12-24");
   });
 });
