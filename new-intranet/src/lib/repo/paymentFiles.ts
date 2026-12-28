@@ -23,11 +23,11 @@ import { taxNameOf } from "../taxFormula";
 import { savedAmounts } from "../payAmount";
 import { putFile, removeFile } from "../fileStore";
 import {
-  BAD_TYPE, cleanFileName, FILE_KEEP_YEARS, HEIC_TYPE, isHeic, MAX_FILE_BYTES, MAX_FILES, sniffMime, TOO_BIG, TOO_MANY, UNLINKED_KEEP_DAYS,
+  BAD_TYPE, cleanFileName, FILE_KEEP_YEARS, HEIC_TYPE, isHeic, MAX_FILE_BYTES, MAX_DRAFT_FILES, MAX_FILES, maxFiles, sniffMime, TOO_BIG, tooMany, UNLINKED_KEEP_DAYS,
   type FileKind, type FileView, type PayFacts,
 } from "../fileKinds";
 import {
-  execSum, getPayment, inList, lockPayment, PAYMENT_LOCK_TX, paymentAmount, paymentForLine, paymentsForProject, paymentVisible, visiblePaymentNums, type Payment,
+  execSum, getPayment, inList, lockLines, lockPayment, PAYMENT_LOCK_TX, paymentAmount, paymentForLine, paymentsForProject, paymentVisible, visiblePaymentNums, type Payment,
 } from "./payments";
 import { paymentAccount } from "./accounts";
 import { getLines } from "./lines";
@@ -44,6 +44,7 @@ const viewOf = (f: FileRow): FileView => ({
 
 const NO_PAY = "페이먼트를 찾을 수 없습니다. 그사이 삭제되었을 수 있습니다.";
 const NO_FILE = "첨부 파일을 찾을 수 없습니다. 그사이 제외되었을 수 있습니다.";
+const NO_LINES = "파일을 첨부할 항목을 찾을 수 없습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.";
 const NOT_YOURS = "등록자와 관리팀·대표만 파일을 첨부하거나 제외할 수 있습니다.";
 const LOCKED = "승인이 난 페이먼트의 증빙은 제외하거나 바꿀 수 없습니다. 추가만 할 수 있습니다.";
 
@@ -98,6 +99,12 @@ export async function projectFiles(me: Member, project: Project): Promise<{ pay:
   }));
 }
 
+/** 저장 전 파일을 둘 수 있는 항목인가: 항목이 모두 있고 아직 페이먼트가 없다 */
+async function linesOpen(t: { pro: number; lines: number[] }, found: { num: number }[], db?: Db) {
+  if (found.length !== t.lines.length) throw new FormError(NO_LINES);
+  for (const n of t.lines) if (await paymentForLine(t.pro, n, db)) throw new FormError("그사이 이 항목의 페이먼트가 만들어졌습니다. 그 페이먼트를 열어 첨부해 주세요.");
+}
+
 /** 올릴 수 있는가. 본문을 받기 전에 먼저 본다(권한 없는 사람이 큰 파일을 보내 서버를 붙잡지 못하게) */
 export async function checkTarget(me: Member, t: Target): Promise<{ proNum: number; title: string }> {
   if ("pay" in t) {
@@ -106,9 +113,8 @@ export async function checkTarget(me: Member, t: Target): Promise<{ proNum: numb
     return { proNum: p.pro_num, title: `P.NO ${p.num} · ${p.com_name ?? ""} · ${project.project_name ?? ""}` };
   }
   const project = t.pro > 0 ? await getProject(t.pro) : undefined;
-  if (!project || !canSeeProject(me, project) || !t.lines.length || (await getLines(t.pro, t.lines)).length !== t.lines.length)
-    throw new FormError("파일을 첨부할 항목을 찾을 수 없습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.");
-  for (const n of t.lines) if (await paymentForLine(t.pro, n)) throw new FormError("그사이 이 항목의 페이먼트가 만들어졌습니다. 그 페이먼트를 열어 첨부해 주세요.");
+  if (!project || !canSeeProject(me, project) || !t.lines.length) throw new FormError(NO_LINES);
+  await linesOpen(t, await getLines(t.pro, t.lines));
   return { proNum: t.pro, title: project.project_name ?? "" };
 }
 
@@ -122,7 +128,7 @@ export async function addFile(me: Member, t: Target, raw: { name: string; kind: 
   if (data.length > MAX_FILE_BYTES) throw new FormError(TOO_BIG);
   const mime = sniffMime(data);
   if (!mime) throw new FormError(isHeic(data) ? HEIC_TYPE : BAD_TYPE);
-  if ((await listOf(me, t)).length >= MAX_FILES) throw new FormError(TOO_MANY);
+  if ((await listOf(me, t)).length >= maxFiles("pay" in t)) throw new FormError(tooMany("pay" in t));
   const name = cleanFileName(raw.name, mime);
   const now = nowKst();
   const key = `pay/${kstYear()}/${randomUUID()}`;
@@ -134,11 +140,17 @@ export async function addFile(me: Member, t: Target, raw: { name: string; kind: 
   let late = false;
   const list = await (async () => {
     await putFile(key, data, mime);
+    // 큰 파일은 올리는 데 오래 걸린다. 그사이 전환·되살리기가 시작됐으면 붙이지 않는다
+    const blocked = await savesBlocked();
+    if (blocked) throw new FormError(blocked);
     if (!("pay" in t))
       return tx(async (c) => {
+        // 페이먼트 저장(savePayment)과 같은 항목을 같은 차례로 잠근다: 저장이 먼저면 여기서 알리고, 여기가 먼저면 저장이 이 파일까지 붙인다.
+        // 여러 기기에서 함께 올릴 때 개수도 차례로 센다
+        await linesOpen(t, await lockLines(t.pro, t.lines, c), c);
         await exec("UPDATE app_file SET draft_key = ? WHERE id = ?", [draftKey(t.pro, t.lines), id], c);
         const mine = await filesOfDraft(me, t.pro, t.lines, c);
-        if (mine.length > MAX_FILES) throw new FormError(TOO_MANY);
+        if (mine.length > MAX_DRAFT_FILES) throw new FormError(tooMany(false));
         return mine;
       }, undefined, PAYMENT_LOCK_TX);
     return tx(async (c) => {
@@ -146,7 +158,7 @@ export async function addFile(me: Member, t: Target, raw: { name: string; kind: 
       if (!p) throw new FormError(NO_PAY);
       if (!canWritePayment(me, p)) throw new FormError(NOT_YOURS);
       late = !paymentEditable(p);
-      if ((await filesOfPayment(t.pay, c)).length >= MAX_FILES) throw new FormError(TOO_MANY);
+      if ((await filesOfPayment(t.pay, c)).length >= MAX_FILES) throw new FormError(tooMany(true));
       await exec("INSERT INTO app_payment_file (pay_num, file_id, late) VALUES (?,?,?)", [t.pay, id, late ? 1 : 0], c);
       await exec("UPDATE app_file SET unlinked_at = NULL WHERE id = ?", [id], c);
       return filesOfPayment(t.pay, c);

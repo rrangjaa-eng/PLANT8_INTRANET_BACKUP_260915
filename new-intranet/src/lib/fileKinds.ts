@@ -4,9 +4,15 @@
 export const FILE_KEEP_YEARS = 7;
 /** 페이먼트에서 떨어진 파일(제외·페이먼트 삭제·저장하지 않은 것)을 지우기까지의 날수. DB 자동 백업(30일)보다 길어야 되살린 DB의 첨부가 열린다 */
 export const UNLINKED_KEEP_DAYS = 35;
-export const MAX_FILE_MB = 20;
+/**
+ * 한 개 크기 한도(12-28 사용자 지시로 알맞게 정함). 휴대폰 사진은 줄인 뒤 1MB 안팎, 못 줄인 원본도 보통 10MB 아래, 컬러 스캔 PDF는 한 장 1MB 안팎이라 10장쯤까지 들어간다.
+ * 웹 서버 메모리가 512MB라 여러 명이 함께 올려도 버티는 크기이기도 하다(받는 동안 파일의 두 배쯤 쓴다).
+ */
+export const MAX_FILE_MB = 10;
 export const MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
-/** 페이먼트 한 건에 붙일 수 있는 파일 수 */
+/** 저장하기 전 페이먼트에 올려 둘 수 있는 파일 수(12-28 사용자 결정) */
+export const MAX_DRAFT_FILES = 10;
+/** 저장한 페이먼트 한 건에 붙일 수 있는 파일 수. 승인 뒤에는 제외할 수 없어 추가할 자리를 더 둔다 */
 export const MAX_FILES = 20;
 export const FILE_NAME_MAX = 200;
 
@@ -43,8 +49,9 @@ export const isHeic = (b: Uint8Array) => /^ftyp(hei|hev|mif1|msf1)/.test(String.
 
 export const BAD_TYPE = "PDF와 사진(JPG·PNG·WebP)만 첨부할 수 있습니다.";
 export const HEIC_TYPE = "아이폰 원본 형식(HEIC) 사진은 이 브라우저에서 변환하지 못했습니다. 아이폰에서 바로 올리거나 JPG로 저장해 다시 첨부해 주세요.";
-export const TOO_BIG = `파일 한 개는 ${MAX_FILE_MB}MB까지 첨부할 수 있습니다.`;
-export const TOO_MANY = `페이먼트 한 건에 파일은 ${MAX_FILES}개까지 첨부할 수 있습니다.`;
+export const TOO_BIG = `파일 한 개는 ${MAX_FILE_MB}MB까지 첨부할 수 있습니다. 큰 PDF는 나누거나 스캔 해상도를 낮춰 다시 첨부해 주세요.`;
+export const maxFiles = (saved: boolean) => (saved ? MAX_FILES : MAX_DRAFT_FILES);
+export const tooMany = (saved: boolean) => `${saved ? "페이먼트 한 건에" : "페이먼트를 저장하기 전에는"} 파일을 ${maxFiles(saved)}개까지 첨부할 수 있습니다.`;
 
 /** 저장할 파일 이름: 경로·제어 글자를 떼고, 확장자를 실제 형식에 맞춘다 */
 export function cleanFileName(raw: string, mime: FileMime): string {

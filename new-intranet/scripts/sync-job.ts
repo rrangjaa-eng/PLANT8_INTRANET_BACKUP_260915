@@ -31,7 +31,7 @@ import { allSubteamsOf } from "../src/lib/settingsRules";
 import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeAws, promoteStage, settleImportedProjects, zeroDatesToNull, decodeOldEntities } from "./syncMerge";
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import {
-  AFTER_CUTOVER_DAYS, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, markCutoverRunning, noteCutoverClosed, noteCutoverResult, noteOldInput,
+  AFTER_CUTOVER_DAYS, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, markCutoverRunning, noteCutoverClosed, noteCutoverResult, noteOldInput, wipeSql,
   noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, oldInputOpen, recordCutoverDone, takeCutover, type Cutover,
 } from "../src/lib/cutover";
 import { dumpWhen, sourceSilent } from "../src/lib/syncDump";
@@ -537,9 +537,9 @@ export async function cutoverBody(
   }
   log(`비밀번호: 새 직원 ${r.made}명 만듦, 예전 인트라넷에서 방금 바뀐 ${changed}명 맞춤, 나머지는 그대로`);
   // 시험 자료의 번호에 붙은 기록은 비운다. 시스템 설정(app_setting)·변경 기록(app_audit_log)·비밀번호(app_member_auth)는 남긴다
-  for (const { table, where } of CUTOVER_WIPE) {
-    await pool().query(`DELETE FROM \`${table}\`${where ? ` WHERE ${where}` : ""}`);
-    log(`비움: ${table}`);
+  for (const w of CUTOVER_WIPE) {
+    await pool().query(wipeSql(w));
+    log(`비움: ${w.table}`);
   }
   // 지난 기준은 버린다. 걸러 받은 이번 덤프(stage)는 「전환에 쓴 예전 인트라넷 자료」로 한 달 남겨 대조표와 전환 뒤 감시(watchAfterCutover)가 쓴다
   await pool().query(`DROP DATABASE IF EXISTS \`${a.names.base}\``);

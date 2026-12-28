@@ -416,7 +416,7 @@ export const execSum = (lines: Pick<LineRow, "quo_execute">[]) => lines.reduce((
 export const inList = (nums: number[]) => nums.map(() => "?").join(",");
 
 /** 줄을 잠그고 읽는다. 같은 줄로 두 사람이 동시에 지급요청서를 만들지 못하게 하는 자물쇠. */
-const lockLines = (proNum: number, nums: number[], db: Db) =>
+export const lockLines = (proNum: number, nums: number[], db: Db) =>
   rows<LineRow>(`SELECT * FROM QUOTATION_LINE WHERE pro_num = ? AND num IN (${inList(nums)}) ORDER BY num ASC FOR UPDATE`, [proNum, ...nums], db);
 
 /**

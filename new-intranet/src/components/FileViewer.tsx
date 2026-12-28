@@ -52,7 +52,7 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
     >
       <div className="fv-head">
         <b>{f ? `${f.kind} · ${f.name}` : "증빙"}</b>
-        {f && <span className="muted">{at + 1}/{list.length} · {showBytes(f.bytes)}</span>}
+        {f && <span className="muted">{at + 1}/{list.length} · {showBytes(f.bytes)}{f.late ? <span className="chip warn"> · 승인 뒤 추가</span> : null}</span>}
         <span className="sp" />
         {list.length > 1 && <><button type="button" className="btn" onClick={() => go(at - 1)}>이전</button><button type="button" className="btn" onClick={() => go(at + 1)}>다음</button></>}
         {f && !f.gone && <a className="btn" href={`/files/${f.id}?dl=1`}>내려받기</a>}

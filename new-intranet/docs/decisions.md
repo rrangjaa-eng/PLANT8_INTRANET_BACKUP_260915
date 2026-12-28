@@ -437,3 +437,4 @@
 | 2026-12-28 | 요청, 결정 | 페이먼트 증빙 파일 첨부(PDF·사진). 승인이 하나라도 난 뒤에는 추가만 되고 제외·종류 바꾸기는 안 된다(「승인 뒤 추가」 표시). 올린 날부터 7년 보관(처음 고른 5년을 바꿈). 증빙 없음 안내와 합계 자동 비교는 넣지 않고 결재자가 증빙을 보고 검토한다 | src/lib/repo/paymentFiles.ts, src/lib/fileKinds.ts, src/components/PayFiles.tsx, src/components/FileViewer.tsx |
 | 2026-12-28 | 요청 | 증빙은 결재자가 본 내용(결재 지문)에 들어가 승인 전에 바뀌면 다시 보게 한다. 파일은 저장 단추와 따로 저장되므로 저장 충돌 지문에서는 뺀다(savedApart). 페이먼트에서 떨어진 파일은 DB 백업(30일)보다 긴 35일 뒤 지워, DB를 되살려도 파일이 있다 | src/lib/paymentTables.ts, src/lib/repo/payments.ts, tests/payment-files.test.ts |
 | 2026-12-28 | 요청 | 증빙은 DB 덤프가 있는 가져오기 버킷이 아닌 전용 버킷에 두고, 웹 계정은 그 버킷만 쓴다. 배포는 새 버전을 올리기 전에 공개 차단·보관 규칙을 확인한다 | deploy/setup-files.sh, deploy/common.sh, tests/file-bucket.test.ts |
+| 2026-12-28 | 결정 | 증빙은 저장 전 10개까지(저장한 뒤 한 건 20개: 승인 뒤에는 제외할 수 없어 추가할 자리를 둠), 파일 한 개는 10MB까지(크기는 알맞게 정하라는 지시). 저장 전 파일은 페이먼트 저장과 같은 항목 잠금을 쓰고, 전환 때 연결을 끊는다 | src/lib/fileKinds.ts, src/lib/repo/paymentFiles.ts, src/lib/cutover.ts |

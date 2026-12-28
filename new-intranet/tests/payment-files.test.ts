@@ -12,12 +12,13 @@ import { dbUp } from "./dbUp";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { verOf } from "@/lib/ver";
 import type { Member } from "@/lib/roles";
-import { cleanFileName, FILE_KEEP_YEARS, guessKind, isHeic, MAX_FILE_BYTES, MAX_FILES, sniffMime, UNLINKED_KEEP_DAYS } from "@/lib/fileKinds";
+import { cleanFileName, FILE_KEEP_YEARS, guessKind, isHeic, MAX_DRAFT_FILES, MAX_FILE_BYTES, MAX_FILES, sniffMime, UNLINKED_KEEP_DAYS } from "@/lib/fileKinds";
 import { shrinkSize } from "@/lib/fileClient";
 import { bodyWithin, disposition } from "@/lib/fileHttp";
 import { uniqueNames, zipStream, type ZipEntry } from "@/lib/zip";
 import { addFile, attachDrafts, draftKey, filesOfDraft, filesOfPayment, projectFiles, pruneFiles, setFileKind, takeOffFile, viewPayment, visibleFile } from "@/lib/repo/paymentFiles";
-import { deletePayment, getPayment, PAYMENT_BODY, PAYMENT_VER } from "@/lib/repo/payments";
+import { CUTOVER_WIPE, wipeSql } from "@/lib/cutover";
+import { deletePayment, getPayment, lockLines, PAYMENT_BODY, PAYMENT_LOCK_TX, PAYMENT_VER } from "@/lib/repo/payments";
 import { getProject } from "@/lib/repo/projects";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { openFile } from "@/lib/fileStore";
@@ -102,6 +103,11 @@ describe("페이먼트에 붙이고 빼기", () => {
   const mgmt = { ...who("__tf_mgmt", "관리팀", "admin"), neo_team: "경영관리" } as Member;
   let up = false, pro = 0, dir = "";
   const lines: number[] = [];
+  const addLines = async (n: number) => {
+    const out: number[] = [];
+    for (let i = 0; i < n; i++) out.push((await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_execute, quo_company) VALUES (?, 1000, '가업체')", [pro])).insertId);
+    return out;
+  };
   const newPay = async (line: number, by = me.neo_id) => {
     const id = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_wirteid, pay_money, tax, com_name, remark, REQ_MANAGER, REQ_ADMIN, REQ_CEO, app_date) VALUES (?, ?, '1,100', '', '가업체', '시험', 'N', 'N', 'N', '2026-12-28')", [pro, by])).insertId;
     await setPaymentLines(id, [line], pool());
@@ -119,7 +125,7 @@ describe("페이먼트에 붙이고 빼기", () => {
     for (const m of [me, team, other, leader, mgmt])
       await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,?,?,?,1)", [m.neo_id, m.neo_name, m.neo_team, m.neo_subteam, m.neo_manager]);
     pro = (await exec("INSERT INTO fone_project (writeid, project_name, team, subteam) VALUES (?, '[시험] 증빙', '기획실', '기획1팀')", [me.neo_id])).insertId;
-    for (let i = 0; i < 6; i++) lines.push((await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_execute, quo_company) VALUES (?, 1000, '가업체')", [pro])).insertId);
+    lines.push(...(await addLines(6)));
   });
   afterAll(async () => {
     if (up) {
@@ -214,6 +220,48 @@ describe("페이먼트에 붙이고 빼기", () => {
     const left = await keys();
     expect(left).toHaveLength(n + 1);
     for (const k of left) expect(fs.existsSync(path.join(dir, k))).toBe(true);
+  });
+
+  it("올리는 사이 다른 기기에서 저장하면, 붙었다고 하지 않고 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [line] = await addLines(1), t = { pro, lines: [line] };
+    const n = (await keys()).length;
+    let sent!: Promise<unknown>, late = false;
+    await tx(async (c) => {
+      await lockLines(pro, [line], c); // savePayment 와 같은 자물쇠
+      sent = addFile(me, t, { name: "a.pdf", kind: "기타", data: PDF }).then(() => null, (e: Error) => e.message).finally(() => { late = true; });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(late).toBe(false); // 저장이 끝나기를 기다린다
+      const id = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_wirteid, pay_money, tax, com_name, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, ?, '1,100', '', '가업체', 'N', 'N', 'N')", [pro, me.neo_id], c)).insertId;
+      await setPaymentLines(id, [line], c);
+    }, undefined, PAYMENT_LOCK_TX);
+    expect(await sent).toContain("페이먼트가 만들어졌습니다");
+    expect(await keys()).toHaveLength(n);
+  });
+
+  it("저장 전 파일도 여러 기기에서 함께 올려 한도를 넘지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const t = { pro, lines: await addLines(2) };
+    const put1 = () => addFile(me, t, { name: "a.pdf", kind: "기타", data: PDF });
+    for (let i = 0; i < MAX_DRAFT_FILES - 1; i++) await put1();
+    const r = await Promise.allSettled([put1(), put1(), put1()]);
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect(await filesOfDraft(me, pro, t.lines)).toHaveLength(MAX_DRAFT_FILES);
+  });
+
+  it("전환하면 저장 전 파일은 끊겨, 같은 번호의 다른 항목에 붙지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const t = { pro, lines: await addLines(1) };
+    const [f] = await addFile(me, t, { name: "a.pdf", kind: "기타", data: PDF });
+    const w = CUTOVER_WIPE.find((x) => x.table === "app_file")!;
+    await expect(tx(async (c) => {
+      await exec(wipeSql(w), [], c);
+      expect(await filesOfDraft(me, pro, t.lines, c)).toEqual([]);
+      expect(await attachDrafts(me, pro, t.lines, 1, c)).toBe(0);
+      // 파일 기록은 남아 떨어진 파일로 정리된다
+      expect(await one("SELECT unlinked_at IS NOT NULL u FROM app_file WHERE id = ?", [f.id], c)).toMatchObject({ u: 1 });
+      throw new Error("되돌림"); // 로컬 DB 의 다른 저장 전 파일은 건드리지 않는다
+    })).rejects.toThrow("되돌림");
   });
 
   it("페이먼트를 지우면 며칠 뒤 파일도 지우고, 보관 기간이 지나면 내용만 지운다", async (ctx) => {

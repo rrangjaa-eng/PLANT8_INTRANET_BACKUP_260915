@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { callFiles, shrinkImage } from "@/lib/fileClient";
-import { FILE_ACCEPT, FILE_KEEP_YEARS, FILE_KINDS, MAX_FILE_BYTES, MAX_FILE_MB, MAX_FILES, showBytes, TOO_BIG, type FileView, type FilesReply } from "@/lib/fileKinds";
+import { FILE_ACCEPT, FILE_KEEP_YEARS, FILE_KINDS, MAX_FILE_BYTES, MAX_FILE_MB, maxFiles, showBytes, TOO_BIG, tooMany, type FileView, type FilesReply } from "@/lib/fileKinds";
 import { FileViewer } from "./FileViewer";
 
 type Job = { key: number; file: File; name: string; error?: string };
@@ -26,7 +26,8 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
   const [say, setSay] = useState("");
   const [view, setView] = useState<number>();
   const [over, setOver] = useState(false);
-  const [saving, setSaving] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const max = maxFiles(!!pay);
   const running = useRef(false);
   const seq = useRef(0);
   const hold = useRef<HTMLInputElement>(null);
@@ -38,18 +39,19 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
   useEffect(() => setList(JSON.parse(from) as FileView[]), [from]);
 
   const busy = jobs.some((j) => !j.error);
+  const wait = busy || saving;
   const failed = jobs.some((j) => j.error);
 
-  // 올리는 중이거나 못 올린 파일이 있으면 페이먼트를 저장하지 않는다(증빙이 빠진 채 올라가지 않게). 브라우저가 이 말을 단추 곁에 띄운다
+  // 올리거나 제외·종류를 바꾸는 중이거나 못 올린 파일이 있으면 페이먼트를 저장하지 않는다(증빙이 빠진 채 올라가지 않게). 브라우저가 이 말을 단추 곁에 띄운다
   useEffect(() => {
-    hold.current?.setCustomValidity(busy ? "증빙을 올리는 중입니다. 다 올라간 뒤 저장해 주세요." : failed ? "올리지 못한 증빙이 있습니다. 다시 올리거나 지운 뒤 저장해 주세요." : "");
-  }, [busy, failed]);
+    hold.current?.setCustomValidity(busy ? "증빙을 올리는 중입니다. 다 올라간 뒤 저장해 주세요." : saving ? "증빙을 바꾸는 중입니다. 잠시 뒤 저장해 주세요." : failed ? "올리지 못한 증빙이 있습니다. 다시 올리거나 지운 뒤 저장해 주세요." : "");
+  }, [busy, saving, failed]);
   useEffect(() => {
-    if (!busy) return;
+    if (!wait) return;
     const stay = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", stay);
     return () => window.removeEventListener("beforeunload", stay);
-  }, [busy]);
+  }, [wait]);
 
   // 하나씩 차례로 올린다
   useEffect(() => {
@@ -73,8 +75,8 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
 
   const add = (all: File[], paste = false) => {
     setErr("");
-    const room = MAX_FILES - list.length - jobs.length;
-    if (all.length > room) setErr(`페이먼트 한 건에 파일은 ${MAX_FILES}개까지 첨부할 수 있습니다. ${all.length}개 가운데 ${Math.max(0, room)}개만 올립니다.`);
+    const room = max - list.length - jobs.length;
+    if (all.length > room) setErr(`${tooMany(!!pay)} ${all.length}개 가운데 ${Math.max(0, room)}개만 올립니다.`);
     setJobs((x) => [...x, ...all.slice(0, Math.max(0, room)).map((file, i) => ({ key: ++seq.current, file, name: paste && /^image\.\w+$/.test(file.name) ? pasted(i) : file.name }))]);
   };
   const addRef = useRef(add);
@@ -120,9 +122,9 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
 
   const edit = async (id: number, method: "PATCH" | "DELETE", q: string, done: string) => {
     setErr("");
-    setSaving(id);
+    setSaving(true);
     const r = await callFiles(`/files/${id}${q}`, { method });
-    setSaving(0);
+    setSaving(false);
     if (r.ok && r.files) (setList(r.files), setSay(done));
     else setErr(r.msg || "저장하지 못했습니다. 다시 눌러 주세요.");
   };
@@ -145,7 +147,7 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
             <input ref={hold} type="checkbox" className="pf-hold" tabIndex={-1} aria-label="증빙 올리기 확인" checked={false} onChange={() => {}} />
           </>
         )}
-        {canAdd && <small className="muted pf-tip"><span className="pf-drop">파일을 화면에 끌어다 놓거나 캡처를 붙여넣기(Ctrl+V) 해도 됩니다. </span>PDF·사진, 한 개 {MAX_FILE_MB}MB까지, {FILE_KEEP_YEARS}년 보관</small>}
+        {canAdd && <small className="muted pf-tip"><span className="pf-drop">파일을 화면에 끌어다 놓거나 캡처를 붙여넣기(Ctrl+V) 해도 됩니다. </span>PDF·사진, 한 개 {MAX_FILE_MB}MB·{max}개까지, {FILE_KEEP_YEARS}년 보관</small>}
       </div>
       {canAdd && !canEdit && <small className="muted">승인이 난 페이먼트라 증빙을 추가만 할 수 있고, 추가한 파일에는 「승인 뒤 추가」로 표시됩니다.</small>}
       {err && <p className="error" role="alert">{err}</p>}
@@ -162,12 +164,12 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
                 <small className="muted">{showBytes(f.bytes)} · {f.by} {f.at.replace(/-/g, ".")}{f.late ? <span className="chip warn"> · 승인 뒤 추가</span> : null}</small>
                 <span className="pf-tools">
                   {canEdit ? (
-                    <select form="" value={f.kind} disabled={saving === f.id} aria-label={`${f.name} 증빙 종류`} onChange={(e) => edit(f.id, "PATCH", `?kind=${encodeURIComponent(e.target.value)}`, "증빙 종류를 바꿨습니다.")}>
+                    <select form="" value={f.kind} disabled={saving} aria-label={`${f.name} 증빙 종류`} onChange={(e) => edit(f.id, "PATCH", `?kind=${encodeURIComponent(e.target.value)}`, "증빙 종류를 바꿨습니다.")}>
                       {FILE_KINDS.map((k) => <option key={k}>{k}</option>)}
                     </select>
                   ) : <span>{f.kind}</span>}
                   {canEdit && (
-                    <button type="button" className="btn mini" disabled={saving === f.id} aria-label={`${f.name} 제외`}
+                    <button type="button" className="btn mini" disabled={saving} aria-label={`${f.name} 제외`}
                       onClick={() => window.confirm(`「${f.name}」을(를) 증빙에서 제외하시겠습니까?`) && edit(f.id, "DELETE", "", "증빙에서 제외했습니다.")}>제외</button>
                   )}
                 </span>
