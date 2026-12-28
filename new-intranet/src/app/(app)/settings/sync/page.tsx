@@ -30,7 +30,7 @@ function readReport(raw: string | null): CutoverReport | null {
     return null;
   }
 }
-const STATUS: Record<string, string> = { requested: "예약됨 (다음 자동 가져오기 때 시작)", running: "진행 중 (자료를 바꾸는 중이니 입력하지 마세요)", done: "완료", failed: "실패 (아무것도 바뀌지 않음)", broken: "멈춤 (자료가 일부만 바뀌었을 수 있어 저장을 막아 둠. 다시 예약하세요)", canceled: "취소됨" };
+const STATUS: Record<string, string> = { requested: "예약됨 (보통 15분 안, 다음 자동 가져오기 때 시작. 앞 가져오기가 길어지거나 실패하면 늦어질 수 있음)", running: "진행 중 (자료를 바꾸는 중이니 입력하지 마세요)", done: "완료", failed: "실패 (아무것도 바뀌지 않음)", broken: "멈춤 (자료가 일부만 바뀌었을 수 있어 저장을 막아 둠. 다시 예약하세요)", canceled: "취소됨" };
 
 export default async function SyncPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdminTeam();
@@ -88,7 +88,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                 <br /><small className="muted">입력한 직원에게 새 인트라넷에 다시 입력하게 하고, 예전 인트라넷은 쓰지 않도록 알려 주세요.</small>
                 {oldInputOpen(state) ? (
                   <ActionForm action={ackOldInputAction}>
-                    <input type="hidden" name="note" value={state.old_input_note ?? ""} />
+                    <input type="hidden" name="sig" value={state.old_input_sig ?? ""} />
                     <button className="btn">확인함</button>{" "}
                     <small className="muted">다시 입력하게 했으면 누릅니다. 확인하지 않은 경고가 있으면 {AFTER_CUTOVER_DAYS}일 뒤 정리가 멈춥니다. 그 뒤 새 입력이 들어오면 경고가 다시 보입니다.</small>
                   </ActionForm>
@@ -255,7 +255,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             {pick && editors.length > 0 && (
               <p className="flash error" role="alert">
                 최근 {CUTOVER_QUIET_MIN}분 안에 새 인트라넷에서 저장한 사람이 있습니다: <b>{editors.map((e) => e.name).join(", ")}</b> ({editors.length}명).
-                지금 예약하면 이 사람들도 전환이 끝날 때까지 저장하지 못합니다. 전환은 보통 다음 자동 가져오기 때 시작하며(진행 중인 작업에 따라 늦어질 수 있습니다) 시작한 뒤 20분쯤 걸립니다. 입력을 멈추게 한 뒤 예약하세요.
+                지금 예약하면 이 사람들도 전환이 끝날 때까지 저장하지 못합니다(보통 15분 안에 시작해 20분쯤. 앞 가져오기가 길어지거나 실패하면 더 늦어질 수 있음). 입력을 멈추게 한 뒤 예약하세요.
               </p>
             )}
             {pick && (

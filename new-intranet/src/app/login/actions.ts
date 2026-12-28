@@ -33,7 +33,7 @@ export async function loginAction(fd: FormData) {
     // 첫 화면은 화면 모양과 같은 기준(폭 760px)으로: 좁으면 결재 대기, 넓으면 프로젝트 목록. 폭을 모르면 기기 종류로 정한다
     const narrow = str(fd, "narrow", 1);
     redirect(next || (narrow === "1" ? "/inbox" : narrow === "0" ? "/projects" : await homePath()));
-  }, "/login", { duringCutover: true });
+  }, "/login", { duringCutover: true, duringRestore: true, what: "로그인" });
 }
 
 export async function logoutAction() {

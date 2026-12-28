@@ -12,13 +12,13 @@ const ROOT = path.resolve(__dirname, "..");
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), "utf8");
 
 describe("확인하지 않은 경고", () => {
-  it("입력이 없으면 경고 없음, 있으면 확인한 한 줄과 같을 때만 확인함", () => {
+  it("입력이 없으면 경고 없음, 있으면 확인한 내용 지문과 같을 때만 확인함", () => {
     expect(oldInputOpen(null)).toBe(false);
-    expect(oldInputOpen({ old_input_ref: null, old_input_note: null, old_input_ack_note: null })).toBe(false);
-    expect(oldInputOpen({ old_input_ref: "sync/a.fp.txt", old_input_note: "페이먼트 1건", old_input_ack_note: null })).toBe(true);
-    expect(oldInputOpen({ old_input_ref: "sync/a.fp.txt", old_input_note: "페이먼트 1건", old_input_ack_note: "페이먼트 1건" })).toBe(false);
-    // 확인한 뒤 새 입력이 들어와 한 줄이 달라졌다
-    expect(oldInputOpen({ old_input_ref: "sync/b.fp.txt", old_input_note: "페이먼트 2건", old_input_ack_note: "페이먼트 1건" })).toBe(true);
+    expect(oldInputOpen({ old_input_ref: null, old_input_sig: null, old_input_ack_sig: null })).toBe(false);
+    expect(oldInputOpen({ old_input_ref: "sync/a.fp.txt", old_input_sig: "a1", old_input_ack_sig: null })).toBe(true);
+    expect(oldInputOpen({ old_input_ref: "sync/a.fp.txt", old_input_sig: "a1", old_input_ack_sig: "a1" })).toBe(false);
+    // 확인한 뒤 새 입력이 들어와 내용이 달라졌다(건수가 같아도)
+    expect(oldInputOpen({ old_input_ref: "sync/b.fp.txt", old_input_sig: "b2", old_input_ack_sig: "a1" })).toBe(true);
   });
 });
 
@@ -35,15 +35,15 @@ describe("확인함 저장", () => {
     if (saved) await exec("INSERT INTO app_sync_state SET ?", [saved]);
   });
 
-  it("화면이 보인 한 줄이 지금과 같을 때만 적고, 다르면(그사이 새 입력) 적지 않는다", async (ctx) => {
+  it("화면이 보인 경고가 지금과 같을 때만 적고, 다르면(그사이 새 입력) 적지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     await exec(
-      `INSERT INTO app_sync_state (id, checked_at, old_input_ref, old_input_note) VALUES (1, '2026-12-23 10:00:00', 'sync/a.fp.txt', '페이먼트 1건')
-       ON DUPLICATE KEY UPDATE old_input_ref = VALUES(old_input_ref), old_input_note = VALUES(old_input_note), old_input_ack_note = NULL`,
+      `INSERT INTO app_sync_state (id, checked_at, old_input_ref, old_input_note, old_input_sig) VALUES (1, '2026-12-23 10:00:00', 'sync/a.fp.txt', '페이먼트 1건', 'a1')
+       ON DUPLICATE KEY UPDATE old_input_ref = VALUES(old_input_ref), old_input_note = VALUES(old_input_note), old_input_sig = VALUES(old_input_sig), old_input_ack_note = NULL, old_input_ack_sig = NULL`,
     );
-    expect(await ackOldInput("페이먼트 0건", "시험")).toBe(false);
+    expect(await ackOldInput("a0", "시험")).toBe(false);
     expect(oldInputOpen(await getSyncState())).toBe(true);
-    expect(await ackOldInput("페이먼트 1건", "시험")).toBe(true);
+    expect(await ackOldInput("a1", "시험")).toBe(true);
     const st = await getSyncState();
     expect(oldInputOpen(st)).toBe(false);
     expect(st?.old_input_ack_by).toBe("시험");

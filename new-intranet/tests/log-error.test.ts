@@ -47,6 +47,12 @@ describe("오류 기록에서 실제 값 빼기", () => {
     const needle = /jsonPayload\.message:"([^"]+)"/.exec(filter)![1];
     expect(j.message.startsWith(needle)).toBe(true);
   });
+  it("화면 주소는 「?」 앞까지만 남긴다(뒤에는 검색한 이름이 들어 있다)", () => {
+    const out: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((s) => (out.push(String(s)), true));
+    logError("action", "저장 실패", undefined, { path: "/partners?q=홍길동" });
+    expect(JSON.parse(out[0]).path).toBe("/partners");
+  });
   it("코드가 만든 오류는 문구를 그대로 남긴다", () => {
     expect(errorSummary(new Error("자료 파일이 없습니다"))).toBe("자료 파일이 없습니다");
     expect(errorSummary(new TypeError("x is not a function"))).toBe("TypeError: x is not a function");

@@ -8,7 +8,9 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 
-type Slot = { mode: "run" | "reply"; token?: string; written?: string };
+/** gate: 저장 관문(saveGate.ts)의 진행 중 표시. at = 마지막으로 새로 적은 때(ms) */
+type Gate = { id: string; at: number };
+type Slot = { mode: "run" | "reply"; token?: string; written?: string; gate?: Gate };
 const slots = new AsyncLocalStorage<Slot>();
 
 export class DuplicateSubmit extends Error {
@@ -22,6 +24,13 @@ export class OnceMisuse extends Error {}
 
 export const withOnceSlot = <T>(mode: Slot["mode"], fn: () => Promise<T>) => slots.run({ mode }, fn);
 export const onceMode = () => slots.getStore()?.mode;
+
+/** 이번 요청이 지난 저장 관문. db.ts 가 오래 걸리는 저장의 표시를 새로 적는 데 쓴다 */
+export const gate = () => slots.getStore()?.gate;
+export function holdGate(id: string) {
+  const s = slots.getStore();
+  if (s) s.gate = { id, at: Date.now() };
+}
 
 /** firstTime 이 표를 맡긴다. run·reply 밖에서 부르면 표가 어디에도 적히지 않으므로 멈춘다 */
 export function holdToken(token: string) {

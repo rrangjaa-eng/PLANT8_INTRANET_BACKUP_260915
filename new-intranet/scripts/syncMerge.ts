@@ -94,8 +94,10 @@ export type MergeNames = { live: string; base: string; stage: string };
 export type TableResult = { table: string; inserted: number; updated: number; deleted: number; conflicts: number };
 export type MergeResult = {
   tables: TableResult[];
-  /** 반영 트랜잭션이 새 DB를 잠그고 있던 시간(밀리초, 반올림하지 않음). 가져오기 기록에 남겨 길어지는지 본다 */
+  /** 반영 트랜잭션이 걸린 시간(밀리초, 반올림하지 않음). 잠근 줄(lockedRows)은 길어야 이만큼 잠긴다. 가져오기 기록에 남겨 길어지는지 본다 */
   lockedMs: number;
+  /** 반영하는 동안 잠근 새 DB 줄 수(예전 인트라넷에서 바뀐 줄과 그 페이먼트 덩어리). 0이면 기다린 저장이 없다 */
+  lockedRows: number;
   inserted: number;
   updated: number;
   deleted: number;
@@ -339,8 +341,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   const stageTables = (await tablesOf(c, stage)).filter(isLegacyTable);
   const baseTables = new Set(await tablesOf(c, base));
   const liveTables = new Set(await tablesOf(c, live));
-  const runAt = nowKst();
-  const out: MergeResult = { tables: [], lockedMs: 0, inserted: 0, updated: 0, deleted: 0, conflicts: 0, passwordChanged: [], differing: 0, missing: 0, duplicates: 0, tidied: 0, codeDup: 0 };
+  const out: MergeResult = { tables: [], lockedMs: 0, lockedRows: 0, inserted: 0, updated: 0, deleted: 0, conflicts: 0, passwordChanged: [], differing: 0, missing: 0, duplicates: 0, tidied: 0, codeDup: 0 };
 
   // 표·칸 구성이 다르면 손대지 않고 멈춘다 (DDL은 트랜잭션 밖에서 먼저)
   const plan: PlanRow[] = [];
@@ -383,7 +384,6 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   // 프로젝트 표는 맨 끝: 예전 인트라넷에서 지운 프로젝트를 지울지는 이번 회차에 줄·페이먼트를 반영한 뒤 남은 것으로 판단한다
   const rank = (x: string) => (x === "fone_project" ? PAIRED_ORDER.length + 1 : PAIRED_ORDER.indexOf(x) + 1);
   plan.sort((a, b) => rank(a.table) - rank(b.table) || (a.table < b.table ? -1 : a.table > b.table ? 1 : 0));
-  const { hold, gone: holdGone } = pairing(plan, names);
 
   // 직원 비밀번호: AWS에서 새로 생겼거나 바뀐 사람만 해시를 다시 만든다(새 인트라넷에서 바꾼 비밀번호는 지킨다)
   const member = plan.find((p) => p.table === "fone_member");
@@ -404,11 +404,97 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   // 예전 인트라넷에서 바뀐 줄이 몇 개뿐이어도 반영이 끝날 때까지 직원 저장이 기다리다 「다른 사람이 저장 중」으로 막혔다.
   // 이 격리에서는 조건에 맞지 않은 줄의 잠금을 바로 풀고 틈은 잠그지 않아, 실제로 바꾼 줄만 끝까지 잠긴다.
   // 다음 한 트랜잭션에만 걸리는 설정이라 이 연결의 뒤 작업에는 남지 않는다.
+  // 다만 이 격리는 문장마다 새로 읽으므로, 「무엇을 받을지 정하는 문장」과 「바꾸는 문장」 사이에 직원이 저장하면 그 값을 덮을 수 있다.
+  // 그래서 정하기 전에 바뀔 수 있는 줄만 먼저 잠근다(lockCandidates). 교착(1213)으로 되돌려지면 처음부터 한 번 더 한다(직원 저장의 db.tx 와 같다).
+  for (let again = false; ; again = true) {
+    try {
+      return await applyMerge(c, names, opts, log, plan, liveTables, { ...out, tables: [] });
+    } catch (e) {
+      if (again || (e as { errno?: number }).errno !== 1213) throw e;
+      log("직원 저장과 서로 기다려 DB가 이번 반영을 되돌림. 처음부터 한 번 더 함");
+    }
+  }
+}
+
+type Key = (string | number)[];
+/**
+ * 이번 회차에 바뀌거나 지워질 수 있는 새 DB 줄을 먼저 잠근다. 잠근 뒤에 무엇을 받을지 정해야 그사이 직원이 저장한 값을 덮지 않는다.
+ *  - 후보는 지난 기준과 이번 덤프만 견주어 고른다(예전 인트라넷에서 바뀐 줄·지워진 줄·새 줄). 나머지 줄은 잠그지 않아 직원 저장이 기다리지 않는다.
+ *  - 페이먼트 결재와 항목 상태는 한 덩어리로 정하므로(pairing), 후보가 든 덩어리의 페이먼트·견적 줄도 함께 잠근다.
+ *    기다리는 동안 직원이 묶은 항목을 바꿨을 수 있어, 잠근 뒤 덩어리를 다시 읽어 늘어난 것이 없을 때까지 되풀이한다.
+ *  - 순서는 직원 저장과 같다: 프로젝트 → 견적 줄 → 페이먼트 → 법인카드 사용 → 나머지, 같은 표 안에서는 번호 순.
+ * 돌려주는 값: 표마다 잠근 줄의 번호와 실제로 잠긴 줄 수.
+ */
+async function lockCandidates(c: PoolConnection, names: MergeNames, plan: PlanRow[]): Promise<{ keys: Map<string, Key[]>; rows: number }> {
+  const [LN, PY] = PAIRED_ORDER;
+  const want = new Map<string, Key[]>();
+  for (const p of plan) {
+    const B = t(names.base, p.table), N = t(names.stage, p.table);
+    const on = p.pk.map((k) => `b.${q(k)} = n.${q(k)}`).join(" AND ");
+    const pick = (a: string) => p.pk.map((k) => `${a}.${q(k)}`).join(", ");
+    const first = q(p.pk[0]);
+    const changed = cmpOf(p).map((k) => changedSql(k)).join(" OR ") || "0";
+    const sql = p.hasBase
+      ? `SELECT ${pick("n")} FROM ${N} n LEFT JOIN ${B} b ON ${on} WHERE b.${first} IS NULL OR ${changed}
+         UNION ALL SELECT ${pick("b")} FROM ${B} b LEFT JOIN ${N} n ON ${on} WHERE n.${first} IS NULL`
+      : `SELECT ${pick("n")} FROM ${N} n`;
+    want.set(p.table, (await rowsOf<Record<string, string | number>>(c, sql)).map((x) => p.pk.map((k) => x[k])));
+  }
+  const line = plan.find((p) => p.table === LN), pay = plan.find((p) => p.table === PY);
+  const paired = !!line && !!pay && line.pk.join() === "num" && pay.pk.join() === "num" && line.cols.includes("pro_num") && pay.cols.includes("pro_num") && pay.cols.includes("quo_num");
+  /** 후보가 든 페이먼트 덩어리로 넓힌다(새 DB·기준·이번 덤프 어느 쪽 번호 목록에든 있으면). 읽기만 하고 잠그지 않는다 */
+  const widen = async () => {
+    if (!paired) return;
+    const pays = new Set(want.get(PY)!.map((k) => Number(k[0]))), lines = new Set(want.get(LN)!.map((k) => Number(k[0])));
+    if (!pays.size && !lines.size) return;
+    const lists: { num: number; lines: number[] }[] = [];
+    for (const p of [names.live, ...(pay!.hasBase ? [names.base] : []), names.stage])
+      for (const x of await rowsOf<{ num: number; quo_num: string | null }>(c, `SELECT num, quo_num FROM ${t(p, PY)} WHERE COALESCE(quo_num, '') <> ''`))
+        lists.push({ num: Number(x.num), lines: parseQuoNums(x.quo_num).map(Number) });
+    for (const x of lists) if (x.lines.some((k) => lines.has(k))) pays.add(x.num);
+    for (const x of lists) if (pays.has(x.num)) for (const k of x.lines) lines.add(k);
+    want.set(PY, [...pays].map((k) => [k]));
+    want.set(LN, [...lines].map((k) => [k]));
+  };
+  const LOCK_ORDER = ["fone_project", LN, PY, "CARD_USED"];
+  const rank = (x: string) => (LOCK_ORDER.includes(x) ? LOCK_ORDER.indexOf(x) : LOCK_ORDER.length);
+  const order = [...plan].sort((a, b) => rank(a.table) - rank(b.table) || (a.table < b.table ? -1 : 1));
+  const done = new Map(plan.map((p) => [p.table, new Set<string>()]));
+  let rows = 0;
+  for (;;) {
+    await widen();
+    let more = false;
+    for (const p of order) {
+      const have = done.get(p.table)!;
+      const left = want.get(p.table)!.filter((k) => !have.has(k.join("\u0000")));
+      const pk = p.pk.map(q).join(", ");
+      left.sort((a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; return 0; });
+      for (let i = 0; i < left.length; i += 1000) {
+        const part = left.slice(i, i + 1000);
+        const one = `(${p.pk.map(() => "?").join(", ")})`;
+        // 기본 키로만 찾게 한다: 표를 훑으면 후보가 아닌 줄의 직원 잠금까지 기다린다
+        rows += (await rowsOf(c, `SELECT 1 FROM ${t(names.live, p.table)} FORCE INDEX (PRIMARY) WHERE (${pk}) IN (${part.map(() => one).join(", ")}) ORDER BY ${pk} FOR UPDATE`, part.flat())).length;
+      }
+      for (const k of left) have.add(k.join("\u0000"));
+      if (left.length && (p.table === LN || p.table === PY)) more = true;
+    }
+    if (!more) return { keys: want, rows };
+  }
+}
+
+/** 반영 트랜잭션 한 번. 실패하면 모두 되돌리고 던진다 */
+async function applyMerge(c: PoolConnection, names: MergeNames, opts: MergeOpts, log: (m: string) => void, plan: PlanRow[], liveTables: Set<string>, out: MergeResult): Promise<MergeResult> {
+  const { live, base, stage } = names;
+  const runAt = nowKst();
+  const { hold, gone: holdGone } = pairing(plan, names);
   await c.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
   await c.beginTransaction();
   const lockedFrom = Date.now();
+  let lockedRows = 0;
   try {
-    const approvals = await snapshotApprovals(c, live, plan, liveTables);
+    const locked = await lockCandidates(c, names, plan);
+    lockedRows = locked.rows;
+    const approvals = await snapshotApprovals(c, live, plan, liveTables, locked.keys);
     for (const p of plan) {
       const L = t(live, p.table), B = t(base, p.table), N = t(stage, p.table);
       const on = (a: string, b: string) => p.pk.map((k) => `${a}.${q(k)} = ${b}.${q(k)}`).join(" AND ");
@@ -433,7 +519,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
         const clash = `${isNew} AND NOT (${rowSame("l", "x")})`;
         const n = await note("번호겹침", clash, "같은 번호의 새 인트라넷 자료를 예전 인트라넷 자료로 바꿈", `${N} x JOIN ${L} l ON ${on("l", "x")}`);
         if (n) {
-          await c.query(`UPDATE ${L} l JOIN ${N} x ON ${on("l", "x")} SET ${cmp.map((k) => `l.${q(k)} = x.${q(k)}`).join(", ")} WHERE ${isNew}`);
+          await c.query(`UPDATE ${N} x STRAIGHT_JOIN ${L} l ON ${on("l", "x")} SET ${cmp.map((k) => `l.${q(k)} = x.${q(k)}`).join(", ")} WHERE ${isNew}`);
           res.conflicts += n;
           res.updated += n;
         }
@@ -462,9 +548,8 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
         const isProject = p.table === "fone_project" && p.pk.join() === "pro_num";
         const kids = isProject ? await childTables(c, live, liveTables) : {};
         const children = isProject ? projectChildBlockSql("l", kids, p.cols) : p.table === "fone_client" && p.pk.join() === "num" ? await clientRefSql(c, live, liveTables) : "0";
-        // 지울 후보 줄을 먼저 잠그고 나서 딸린 기록을 본다. 화면 저장(리저브 장부 등)은 고른 프로젝트·클라이언트 줄을 FOR SHARE 로 잠근 채 적으므로,
+        // 지울 후보 줄은 이미 잠겨 있다(lockCandidates). 화면 저장(리저브 장부 등)은 고른 프로젝트·클라이언트 줄을 FOR SHARE 로 잠근 채 적으므로,
         // 이 잠금이 그 저장이 끝나기를 기다린 뒤 다음 문장(새로 읽음, READ COMMITTED)이 방금 적힌 기록까지 보고 남긴다. 반대로 이 잠금이 먼저면 저장 쪽이 기다렸다가 「없는 행사」로 막힌다
-        if (children !== "0") await c.query(`SELECT 1 FROM ${L} l JOIN ${B} x ON ${on("l", "x")} WHERE ${gone} FOR UPDATE OF l`);
         if (children !== "0")
           res.conflicts += await note(
             "삭제안함",
@@ -548,7 +633,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
           if (taking) {
             for (const [i, u] of us.entries())
               await c.query(
-                `UPDATE ${L} l JOIN ${B} b ON ${on("l", "b")} JOIN ${N} n ON ${on("n", "b")} JOIN ${TK} d ON d.u = ? AND d.pk = ${pkText("b")}
+                `UPDATE ${TK} d STRAIGHT_JOIN ${B} b ON d.u = ? AND d.pk = ${pkText("b")} STRAIGHT_JOIN ${N} n ON ${on("n", "b")} STRAIGHT_JOIN ${L} l ON ${on("l", "b")}
                  SET ${u.cols.map((k) => `l.${q(k)} = IF(${changedSql(k)}, n.${q(k)}, l.${q(k)})`).join(", ")}`,
                 [i],
   );
@@ -580,11 +665,12 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
     await c.rollback();
     throw e;
   } finally {
-    // 직원 저장과 겹치는 표를 오래 잠갔으면 경고(가져오기 경고 경보가 온다). 한도는 src/lib/slow.ts 한 곳.
-    // 되돌린 때도 남긴다: 실패해도 그동안 저장은 똑같이 기다렸다
+    // 직원 자료를 잠근 채 반영이 오래 걸렸으면 경고(가져오기 경고 경보가 온다). 한도는 src/lib/slow.ts 한 곳.
+    // 되돌린 때도 남긴다: 실패해도 그동안 같은 자료의 저장은 똑같이 기다렸을 수 있다
     out.lockedMs = Date.now() - lockedFrom;
-    const locked = lockWarning(out.lockedMs);
-    if (locked) logWarn("sync", locked);
+    out.lockedRows = lockedRows;
+    const slow = lockWarning(out.lockedMs, lockedRows);
+    if (slow) logWarn("sync", slow);
   }
   return out;
 }
@@ -595,8 +681,11 @@ const APPROVAL_TABLES = [
   { table: "fone_project", key: "pro_num", target: "project", cols: ["confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"] },
 ] as const;
 type ApprovalSnap = { table: string; key: string; target: string; tmp: string; flags: string }[];
-/** 반영 전 결재 칸을 임시 표에 적어 둔다. 칸 값은 화면과 같은 읽기(승인 칸 yes, PAY_STATUS 는 payStatusKind: 빈 값 → N 은 바뀐 것이 아니다) */
-async function snapshotApprovals(c: PoolConnection, live: string, plan: PlanRow[], liveTables: Set<string>): Promise<ApprovalSnap> {
+/**
+ * 반영 전 결재 칸을 임시 표에 적어 둔다. 이번 회차가 잠근 줄만 적는다: 잠기지 않은 줄은 가져오기가 바꾸지 않으므로,
+ * 그사이 달라졌다면 직원이 새 인트라넷에서 결재한 것이다(표 전체를 적어 두면 직원 결재를 「예전 인트라넷에서 바뀜」으로 잘못 남긴다). 칸 값은 화면과 같은 읽기(승인 칸 yes, PAY_STATUS 는 payStatusKind: 빈 값 → N 은 바뀐 것이 아니다)
+ */
+async function snapshotApprovals(c: PoolConnection, live: string, plan: PlanRow[], liveTables: Set<string>, locked: Map<string, Key[]>): Promise<ApprovalSnap> {
   if (!liveTables.has("app_approval_log")) return [];
   const out: ApprovalSnap = [];
   for (const a of APPROVAL_TABLES) {
@@ -605,7 +694,8 @@ async function snapshotApprovals(c: PoolConnection, live: string, plan: PlanRow[
     const flags = `CONCAT_WS('|', ${a.cols.map((k) => (k === "PAY_STATUS" ? payStatusKindSql(`x.${q(k)}`) : yesSql(`x.${q(k)}`))).join(", ")})`;
     const tmp = `tmp_appr_${a.target}`;
     await c.query(`DROP TEMPORARY TABLE IF EXISTS ${tmp}`);
-    await c.query(`CREATE TEMPORARY TABLE ${tmp} (k BIGINT PRIMARY KEY, f VARCHAR(64)) SELECT x.${q(a.key)} k, ${flags} f FROM ${t(live, a.table)} x`);
+    const keys = locked.get(a.table)!.map((k) => k[0]);
+    await c.query(`CREATE TEMPORARY TABLE ${tmp} (k BIGINT PRIMARY KEY, f VARCHAR(64)) SELECT x.${q(a.key)} k, ${flags} f FROM ${t(live, a.table)} x WHERE ${keys.length ? `x.${q(a.key)} IN (?)` : "0"}`, keys.length ? [keys] : []);
     out.push({ table: a.table, key: a.key, target: a.target, tmp, flags });
   }
   return out;

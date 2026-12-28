@@ -1,6 +1,8 @@
 import "server-only";
 import { savesBlocked } from "./cutover";
 import { enterSave } from "./saveGate";
+import { currentUser } from "./session";
+import { RESTORE_HOLD_MSG, restoreHeld } from "./restoreHold";
 import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
@@ -67,6 +69,9 @@ export function dbMessage(e: unknown, refilled = true): string {
   // 연결 묶음이 한도(db.DB_LIMITS.acquireMs)까지 다 쓰이고 있던 때(db.takeConn)
   if (d.code === "POOL_WAIT_TIMEOUT")
     return `지금 서버에 일이 몰려 ${DB_LIMITS.acquireMs / 1000}초 안에 처리하지 못했습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
+  // 저장이 몇 분이나 걸려 진행 중 표시가 치워진 때(db.keepGate). 그사이 전환이 시작됐을 수 있어 되돌렸다
+  if (d.code === "SAVE_EXPIRED")
+    return `저장이 너무 오래 걸려 멈췄습니다. 저장되지 않았으니 다시 저장해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
   if (d.code === "PROTOCOL_SEQUENCE_TIMEOUT")
     return `서버가 너무 오래 답하지 않아 멈췄습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
   if (["ECONNREFUSED", "PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "ENOENT", "EPIPE"].includes(d.code ?? ""))
@@ -79,28 +84,39 @@ const ASTRAL = /[\u{10000}-\u{10FFFF}]/u;
 const SKIP = new Set(["pass", "neo_pass", "current", "next", "next2"]);
 
 /**
- * 저장 동작 감싸개. 입력 오류(FormError)·DB 오류가 나도 영어 오류 화면 대신
- * 폼이 있던 화면으로 돌아가 한글 안내를 보여 준다. (입력값은 FormKeeper가 다시 채운다)
- */
-/**
- * 저장 한 번에 걸린 시간을 잰다. 한도(SLOW.saveMs)를 넘기면 성공·실패·화면 이동과 상관없이 남긴다(경보가 온다).
+ * 저장 한 번에 걸린 시간을 잰다. 한도(SLOW.saveMs)를 넘기면 성공·실패와 상관없이 결과(됨·거절·오류)와 화면 주소를 함께 남긴다(경보가 온다).
  * 잠금·연결 기다림으로 모두가 몇 초씩 기다리는 일을 직원 불평보다 먼저 알려고(10명 동시 이용 점검)
  */
-export async function timed<T>(what: string, fn: () => Promise<T>): Promise<T> {
+export type Outcome = "됨" | "거절" | "오류";
+export async function timed<T>(what: string, fn: (done: (o: Outcome) => void) => Promise<T>): Promise<T> {
   const t0 = Date.now();
+  let outcome: Outcome = "오류";
   try {
-    return await fn();
+    return await fn((o) => (outcome = o));
   } finally {
     const ms = Date.now() - t0;
-    if (ms > SLOW.saveMs) logSlow("action", `${what}에 ${secText(ms)} 걸림`, { ms });
+    if (ms > SLOW.saveMs) logSlow("action", `${what}에 ${secText(ms)} 걸림(결과: ${outcome})`, { ms, path: await comingFrom("").catch(() => undefined) });
+  }
+}
+/** 화면을 옮기며 끝난 동작의 결과: 오류 안내를 달고 돌아가거나 로그인·권한 안내로 보냈으면 거절 */
+const outcomeOf = (url: string): Outcome => (/[?&]error=/.test(url) || /^\/(login|denied)\b/.test(url) ? "거절" : "됨");
+
+/** 저장하는 직원. 로그인하지 않았으면 null(그 저장은 뒤에서 requireUser 가 돌려보낸다). DB 오류는 올린다: 누가 저장하는지 모른 채 저장하지 않는다 */
+async function saver() {
+  try {
+    return await currentUser();
+  } catch (e) {
+    if (typeof (e as DbErr).code === "string") throw e;
+    return null;
   }
 }
 
 /** 저장 관문(saveGate.ts)을 지난다. 막혀 있으면 까닭을 안내한다. 돌려준 함수는 저장이 어떻게 끝나든 부른다 */
 async function enter(): Promise<() => Promise<void>> {
+  const who = await saver();
   // 물어보는 사이 막힘이 풀렸으면 까닭이 없다: 한 번 더 들어가 본다
   for (let i = 0; i < 2; i++) {
-    const leave = await enterSave();
+    const leave = await enterSave(who);
     if (leave) return leave;
     const blocked = await savesBlocked();
     if (blocked) throw new FormError(blocked);
@@ -111,23 +127,31 @@ async function enter(): Promise<() => Promise<void>> {
 /** 등록은 끝났는데(한 번용 표가 확정됨) 뒤이은 일(변경 기록·안내 만들기)이 실패했다. 「저장 안 됨」으로 알리면 다시 저장해 두 번 등록된다 */
 const SAVED_BUT = "저장했습니다. 다만 저장한 뒤 처리(변경 기록 등)에서 오류가 났습니다. 다시 등록하지 말고 목록에서 확인해 주세요.";
 
-export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects", opts: { duringCutover?: boolean } = {}): Promise<T> {
-  return timed("저장", () => withOnceSlot("run", async () => {
+/**
+ * 저장 동작 감싸개. 입력 오류(FormError)·DB 오류가 나도 영어 오류 화면 대신
+ * 폼이 있던 화면으로 돌아가 한글 안내를 보여 준다. (입력값은 FormKeeper가 다시 채운다)
+ * duringCutover: 전환이 예약됐거나 진행 중이어도 받는다(전환 예약·취소). 되살리는 중에는 이것도 받지 않는다: 되살리면 사라진다.
+ * duringRestore: 되살리는 중에도 받는다(로그인만. 막으면 아무도 화면을 볼 수 없다). what: 느림 기록에 적을 이름
+ */
+export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects", opts: { duringCutover?: boolean; duringRestore?: boolean; what?: string } = {}): Promise<T> {
+  return timed(opts.what ?? "저장", (done) => withOnceSlot("run", async () => {
     let leave: (() => Promise<void>) | undefined;
     try {
       // 전환이 예약됐거나 진행 중이면 저장을 받지 않는다(저장해도 전환 때 사라진다). 로그인·예약 취소만 예외
       if (!opts.duringCutover) {
         leave = await enter();
-      }
+      } else if (!opts.duringRestore && (await restoreHeld())) throw new FormError(RESTORE_HOLD_MSG);
       if (fd)
         for (const [k, v] of fd.entries())
           if (typeof v === "string" && !SKIP.has(k) && !k.startsWith("$") && ASTRAL.test(v))
             throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
       const out = await fn();
+      done("됨");
       onceLeftover();
       return out;
     } catch (e) {
       if (isRedirectError(e)) {
+        done(outcomeOf(getURLFromRedirectError(e)));
         onceLeftover();
         // 만든 뒤 옮겨 가는 주소를 표에 적어 둔다: 같은 표가 다시 오면 그 화면으로 보낸다(firstTime)
         await noteMade(getURLFromRedirectError(e));
@@ -136,6 +160,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       if (e instanceof OnceMisuse) throw e;
       // 저장이 실패하면 한 번용 표도 그 트랜잭션과 함께 되돌아갔다(once.ts). 같은 화면에서 고쳐 다시 누를 수 있다
       const back = await comingFrom(fallback);
+      if (e instanceof DuplicateSubmit || e instanceof FormError) done("거절");
       if (e instanceof DuplicateSubmit) redirect(await againTo(e.token, back));
       if (e instanceof FormError) redirect(withMsg(back, e.message, "error"));
       const saved = !!writtenToken();
@@ -153,22 +178,24 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
  */
 export type Reply = { ok: boolean; msg: string; ver?: string };
 export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
-  return timed("항목 저장", () => withOnceSlot("reply", async () => {
+  return timed("항목 저장", (done) => withOnceSlot("reply", async () => {
     let leave: (() => Promise<void>) | undefined;
     try {
       leave = await enter();
       if (values.some((v) => typeof v === "string" && ASTRAL.test(v)))
         throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
       const out = await fn();
+      done(out.ok ? "됨" : "거절");
       onceLeftover();
       return out;
     } catch (e) {
       unstable_rethrow(e);
       if (e instanceof OnceMisuse) throw e;
+      if (e instanceof DuplicateSubmit || e instanceof FormError) done("거절");
       if (e instanceof DuplicateSubmit) return { ok: true, msg: AGAIN };
       if (e instanceof FormError) return { ok: false, msg: e.message };
       const saved = !!writtenToken();
-      logError("action", saved ? "항목을 저장한 뒤 처리 실패" : "항목 저장 실패", e);
+      logError("action", saved ? "항목을 저장한 뒤 처리 실패" : "항목 저장 실패", e, { path: await comingFrom("") });
       return saved ? { ok: true, msg: SAVED_BUT } : { ok: false, msg: dbMessage(e, false) };
     } finally {
       await leave?.();
