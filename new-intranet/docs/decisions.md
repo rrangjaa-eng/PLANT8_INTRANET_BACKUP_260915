@@ -495,3 +495,4 @@
 | 2026-12-29 | 불편-48 | 전환은 「완료」로 적은 뒤에만 떠 둔 업체 계좌와 지난 기준 DB를 지운다. 가릴 자료가 없으면 바꾸기 전에 멈춘다. 자동 가져오기가 50분 넘게 멈춰 있으면 전환 예약을 받지 않는다. 전환 때 남는 것은 CUTOVER_KEEP_LIST 한 곳에서 정한다 | scripts/sync-job.ts, src/lib/cutover.ts, tests/cutover-account.test.ts, tests/cutover-keep.test.ts |
 | 2026-12-29 | 불편-48 | 운영 스크립트는 끝나지 않은 가져오기 회차를 running_execs 한 곳에서 찾는다(gcloud 날짜 칸은 --filter로 거르지 않음). 도중에 끊긴 일은 표시를 남겨 다시 돌렸을 때 이어서 안내한다: 새 업로드 토큰은 비밀 꼬리표 ec2-paste, 처음 설치는 빈 DB <DB>_installing | deploy/common.sh, deploy/setup-sync.sh, deploy/setup-gcp.sh, tests/ops-steps.test.ts |
 | 2026-12-29 | 불편-55 | 폭 규칙(max-width)에는 screen을 꼭 적어 인쇄에 섞이지 않게 한다. 인쇄에도 쓸 것은 print를 함께 적고 시험의 PAPER_OK에 이유를 남긴다. 이름표 하나에는 보이는 칸을 하나만 둔다 | src/app/globals.css, tests/breakpoints.test.ts, tests/label-focus.test.ts |
+| 2026-12-29 | 불편-54, 결정 | 검색 칸에 적은 말이 Cloud Run 접속 기록의 주소에 남는 것은 막지 않고 그대로 둔다(사용자 결정). 운영 문서에는 남을 수 있다고 사실대로 적는다 | docs/operations.md |
