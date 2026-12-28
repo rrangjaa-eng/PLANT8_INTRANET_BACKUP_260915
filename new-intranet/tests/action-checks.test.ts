@@ -36,6 +36,7 @@ vi.mock("@/lib/settings", async (orig) => {
 });
 
 import { exec, one, pool, rows } from "@/lib/db";
+import { gate } from "@/lib/once";
 import { dbUp } from "./dbUp";
 import { dropPayments } from "./dropPayments";
 import { dropClient, makeClient } from "./clientFixture";
@@ -901,5 +902,78 @@ describe("이월 단추", () => {
     } finally {
       await exec("DELETE FROM app_project_carry WHERE pro_num = ?", [proNum]);
     }
+  });
+});
+
+/** 저장이 끝난 바로 뒤 DB 가 끊긴 때: 커밋한 다음부터 새 연결을 받지 못하게 한다(모은 검토 13) */
+describe("저장한 뒤 안내를 만들다 DB 가 끊겼을 때", () => {
+  const cutAfterSave = async <T,>(fn: () => Promise<T>): Promise<T> => {
+    const p = pool(), get = p.getConnection.bind(p);
+    let cut = false, saving = "";
+    const spy = vi.spyOn(p, "getConnection").mockImplementation(async () => {
+      saving ||= gate()?.id ?? "";
+      if (cut) throw Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
+      const c = await get(), real = c.commit.bind(c);
+      c.commit = async () => { await real(); cut = true; };
+      return c;
+    });
+    try {
+      const r = await fn();
+      expect(cut, "저장이 끝났다").toBe(true);
+      return r;
+    } finally {
+      spy.mockRestore();
+      // 끊긴 저장은 제 「저장 중」 표시를 지우지 못한다. 남기면 전환 예약 시험이 저장이 끝나기를 기다린다
+      await exec("DELETE FROM app_save_running WHERE id = ?", [saving]);
+    }
+  };
+  const SAVED = /^저장했습니다\. 다만 저장한 뒤 처리에서 오류/;
+
+  it("결재 뒤 돌아갈 화면을 찾다 끊겨도 결재는 저장됐다고 답한다(landing)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { decidePayment } = await import("@/app/(app)/payments/actions");
+    const { PAYMENT_BODY } = await import("@/lib/repo/payments");
+    const { ROUND_FIELD } = await import("@/lib/round");
+    const n = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_money, pay_wirteid, PAY_STATUS, REQ_MANAGER) VALUES (?, '1,000', ?, 'Y', 'Y')", [proNum, staff.neo_id])).insertId;
+    who.me = admin;
+    const p = (await getPayment(n))!;
+    const fd = new FormData();
+    for (const [k, v] of Object.entries({ num: String(n), action: "adminApprove", back: `/payments/request?num=${n}`, _seen: verOf(p, PAYMENT_BODY), [ROUND_FIELD]: String(p.round) })) fd.set(k, v);
+    const r = await cutAfterSave(() => moved(decidePayment(fd)));
+    expect(r.error).toBeUndefined();
+    expect(r.msg).toMatch(SAVED);
+    expect((await one<{ a: string }>("SELECT REQ_ADMIN a FROM QUOTATION_PAYMENT WHERE num = ?", [n]))?.a).toBe("Y");
+  });
+  it("프로젝트를 반려한 뒤 등록자를 찾다 끊겨도 같다(writerGone)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { projectApprove } = await import("@/app/(app)/projects/actions");
+    const { REASON_ETC } = await import("@/lib/reasons");
+    const { ROUND_FIELD } = await import("@/lib/round");
+    await exec("UPDATE fone_project SET confirm_manager = 'Y', confirm_kuckjang = 'Y', confirm_admin = 'N', confirm_ceo = 'N' WHERE pro_num = ?", [proNum]);
+    who.me = admin;
+    const fd = new FormData();
+    for (const [k, v] of Object.entries({ pro_num: String(proNum), action: "adminReject", back: "/projects", reason_pick: REASON_ETC, reason: "검사", [ROUND_FIELD]: "0" })) fd.set(k, v);
+    const r = await cutAfterSave(() => moved(projectApprove(fd)));
+    expect(r.error).toBeUndefined();
+    expect(r.msg).toMatch(SAVED);
+    expect((await getProject(proNum))?.confirm_manager).toBe("N");
+  });
+  it("업체 수정은 계좌 안내까지 저장과 함께 만들어, 저장 뒤 끊겨도 안내가 그대로 나온다(accNoteOf)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { savePartner } = await import("@/app/(app)/partners/actions");
+    const { PARTNER_VER, getPartner } = await import("@/lib/repo/masters");
+    const id = (await one<{ num: number }>("SELECT num FROM fone_partners WHERE company = ?", [CO]))!.num;
+    const fd = new FormData();
+    for (const [k, v] of Object.entries({ num: String(id), _ver: verOf(await getPartner(id), PARTNER_VER), company: CO, contact_name: "담당2", contact_phone: "", contact_hphone: "", bank: "KB국민은행", account_no: "111-22-444", holder: "", no_biz: "1" })) fd.set(k, v);
+    const r = await cutAfterSave(() => moved(savePartner(fd)));
+    await savePartnerAccount(id, { bank: "KB국민은행", account: "111-22-444", holder: "검사업체" });
+    expect(r.msg).toMatch(/^저장했습니다\. 예금주가 비어 있어/);
+  });
+  it("항목을 복사한 뒤 복사본이 남아 있는지 보다 끊겨도 복사 결과를 그대로 답한다(copyLine)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { copyLine } = await import("@/app/(app)/projects/lineActions");
+    const l = await insertLine(proNum, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: CO, remark: "__복사끊김" }, staff.neo_id, pool());
+    const r = await cutAfterSave(() => copyLine({ pro_num: proNum, num: l, once: crypto.randomUUID() }));
+    expect(r).toMatchObject({ ok: true, settled: true, num: expect.any(Number), msg: expect.stringMatching(/^바로 아래에 복사했습니다/) });
   });
 });

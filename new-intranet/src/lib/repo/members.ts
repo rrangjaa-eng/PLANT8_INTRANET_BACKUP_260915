@@ -378,7 +378,7 @@ export async function verifyLogin(id: string, password: string, note: (r: LoginR
     const r = who ? await loginOn(who, right, auth.pass_hash, cut, c) : { ok: false as const, locked: false };
     await note(r, c, who);
     return r;
-  });
+  }, undefined, { notSave: true });
 }
 /** 직원 줄을 잠근 뒤의 로그인 판단. right: 앞에서 견준 결과, hash: 그때 견준 비밀번호, cut: 견주기 전에 읽은 로그인 끊기 판 */
 async function loginOn(m: Member, right: boolean, hash: string, cut: number, c: Db): Promise<LoginResult> {

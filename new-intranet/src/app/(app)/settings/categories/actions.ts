@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
+import { keepResult } from "@/lib/once";
 import { checkSeen } from "@/lib/fresh";
 import { audit } from "@/lib/audit";
 import { josa } from "@/lib/josa";
@@ -35,8 +36,12 @@ export async function addCate1(fd: FormData) {
     if (!(await firstTime(fd))) redirect(withMsg(BASE, "이미 추가되었습니다."));
     const title = nameOf(fd, "대분류 이름");
     // 이름 겹침은 저장(insertCate1 등)이 두 번 눌림 표를 적고 잠근 뒤 본다: 여기서 먼저 보면 동시에 두 번 온 같은 추가가 방금 추가한 것과 겹친다고 알린다. 변경 기록도 같은 트랜잭션
-    const made = await insertCate1(title, (c, id) => audit(me, { kind: "category", action: "추가", num: id, title: `대분류 ${title}`, after: { cate_title: title } }, c));
-    redirect(withMsg(at(made.insertId), `대분류 「${title}」${josa(String(title), "을를")} 추가했습니다. 아래에서 소분류를 추가해 주세요.`));
+    let said = "";
+    const made = await insertCate1(title, async (c, id) => {
+      await audit(me, { kind: "category", action: "추가", num: id, title: `대분류 ${title}`, after: { cate_title: title } }, c);
+      said = keepResult(`대분류 「${title}」${josa(String(title), "을를")} 추가했습니다. 아래에서 소분류를 추가해 주세요.`, at(id));
+    });
+    redirect(withMsg(at(made.insertId), said));
   }, BASE);
 }
 
@@ -85,9 +90,12 @@ export async function addCate2(fd: FormData) {
     if (isFixedCate1(c1.cate_num)) throw new FormError(FIXED);
     const title = nameOf(fd, "소분류 이름");
     const align = orderOf(fd);
-    await insertCate2(c1, title, align, (c, r) =>
-      audit(me, { kind: "category", action: "추가", num: r.id, title: `소분류 ${r.parent} > ${title}`, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align } }, c));
-    redirect(withMsg(at(c1.cate_num), `소분류 「${title}」${josa(String(title), "을를")} 추가했습니다.`));
+    let said = "";
+    await insertCate2(c1, title, align, async (c, r) => {
+      await audit(me, { kind: "category", action: "추가", num: r.id, title: `소분류 ${r.parent} > ${title}`, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align } }, c);
+      said = keepResult(`소분류 「${title}」${josa(String(title), "을를")} 추가했습니다.`, at(c1.cate_num));
+    });
+    redirect(withMsg(at(c1.cate_num), said));
   }, BASE);
 }
 

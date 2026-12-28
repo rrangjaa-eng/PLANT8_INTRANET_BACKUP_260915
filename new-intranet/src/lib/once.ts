@@ -15,7 +15,7 @@ export type Made = { msg: string; url?: string; num?: number };
 /** gate: 저장 관문(saveGate.ts)의 진행 중 표시. at = 마지막으로 새로 적은 때(ms) */
 type Gate = { id: string; at: number };
 /** kept: 전환 때 남는 자료(리저브 장부)를 만드는 저장. 표와 함께 적는다(app_submit_token.kept) */
-type Slot = { token?: string; sig?: string; kept?: boolean; written?: string; used?: boolean; made?: Made; actor?: Member; gate?: Gate };
+type Slot = { token?: string; sig?: string; kept?: boolean; written?: string; used?: boolean; made?: Made; actor?: Member; gate?: Gate; saved?: "all" | "part" };
 const slots = new AsyncLocalStorage<Slot>();
 
 export class DuplicateSubmit extends Error {
@@ -76,6 +76,21 @@ export function giveBack(token: string) {
 export function tokenWritten(token: string) {
   const s = slots.getStore();
   if (s) s.written = token;
+}
+/**
+ * 이 요청이 저장한 것이 있는가: all 저장됨, part 앞의 트랜잭션은 저장되고 뒤의 것은 실패함(일부만 저장됨), 없으면 아무것도 저장하지 않음.
+ * 표가 있든 없든 db.tx 가 적는다: 표로만 알면 고치기·결재는 저장한 뒤 안내를 만들다 실패해도 저장하지 못했다고 알린다.
+ */
+export const savedState = () => slots.getStore()?.saved;
+/** 업무 자료를 적은 트랜잭션이 커밋됐다 */
+export function noteSaved() {
+  const s = slots.getStore();
+  if (s) s.saved ??= "all";
+}
+/** 트랜잭션이 끝내 실패했다(시작하지 못한 것도) */
+export function noteTxFailed() {
+  const s = slots.getStore();
+  if (s?.saved) s.saved = "part";
 }
 
 /**

@@ -49,6 +49,7 @@ vi.mock("@/lib/repo/payments", async (orig) => {
 });
 
 import { STALE_ROW, verOf } from "@/lib/action";
+import { REOPEN_NOTE } from "@/lib/rules";
 import { exec, pool, rows } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { getLine, LINE_DELETE_VER, LINE_VER } from "@/lib/repo/lines";
@@ -187,6 +188,37 @@ describe("새 항목은 한 번만 등록된다", () => {
     expect(await sign()).toBe("Y");
     expect((await bulk(uuid(), [{ once: uuid(), name: "승인2" }])).msg).toMatch(/팀장 승인을 풀었습니다/);
     expect(await sign()).toBe("N");
+  });
+  // 첫 전송의 답이 끊긴 사람은 팀장 승인이 풀린 것을 아직 듣지 못했다(모은 검토 12)
+  it("이미 등록된 항목을 다시 보내면 첫 저장이 푼 팀장 승인도 다시 알린다: 「등록」·「일괄 저장」 어느 쪽으로 보냈든, 고쳐 보냈든", async (ctx) => {
+    if (!up) return ctx.skip();
+    const approve = () => exec("UPDATE fone_project SET confirm_manager = 'Y', confirm_kuckjang = 'Y' WHERE pro_num = ?", [pro]);
+    const byRow = uuid(), byBulk = uuid(), both = [{ once: byRow, name: "풀림1" }, { once: byBulk, name: "풀림2" }];
+    await approve();
+    expect((await row(byRow, "풀림1")).msg).toBe(`등록했습니다.${REOPEN_NOTE}`);
+    await approve();
+    const first = (await bulk(uuid(), [both[1]])).msg!;
+    expect(first).toBe(`새 항목 1건을 등록했습니다.${REOPEN_NOTE}`);
+
+    expect(await row(byRow, "풀림1")).toMatchObject({ ok: true, msg: `이미 등록되었습니다. 첫 저장 결과: 등록했습니다.${REOPEN_NOTE}` });
+    expect((await row(byBulk, "풀림2")).msg).toBe(`이미 등록되었습니다. 첫 저장 결과: ${first}`);
+    // 보낼 것이 없을 때와, 다른 새 항목을 함께 보낼 때
+    const said = `새 항목 2건은 이미 등록되어 있어 두 번 넣지 않았습니다. 첫 저장 결과: 등록했습니다.${REOPEN_NOTE} ${first}`;
+    expect((await bulk(uuid(), both)).msg).toBe(said);
+    expect((await bulk(uuid(), [...both, { once: uuid(), name: "풀림3" }])).msg).toBe(`새 항목 1건을 등록했습니다. ${said}`);
+    // 고쳐 보냈을 때
+    const changed = await row(byRow, "풀림1", { execute: "900" });
+    expect(changed).toMatchObject({ ok: false, stale: true });
+    expect(changed.msg).toContain(REOPEN_NOTE.trim());
+    expect((await bulk(uuid(), [{ once: byRow, name: "풀림1", execute: "900" }])).error).toContain(REOPEN_NOTE.trim());
+  });
+  it("앞 전송과 동시에 와서 기다린 쪽도 첫 저장의 결과를 듣는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await exec("UPDATE fone_project SET confirm_manager = 'Y', confirm_kuckjang = 'Y' WHERE pro_num = ?", [pro]);
+    const t = uuid();
+    const all = await Promise.all([row(t, "함께"), row(t, "함께")]);
+    for (const r of all) expect(r.msg).toContain(REOPEN_NOTE.trim());
+    expect(await count("함께")).toBe(1);
   });
   it("같은 항목을 「등록」과 「일괄 저장」이 동시에 보내도 한 번만 등록한다", async (ctx) => {
     if (!up) return ctx.skip();

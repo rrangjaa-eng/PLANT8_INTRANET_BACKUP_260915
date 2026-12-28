@@ -104,10 +104,12 @@ export async function saveReserve(fd: FormData) {
       });
       redirect(withMsg(back, "저장했습니다."));
     }
+    let said = "";
     await addReserve(me, billId, str(fd, "_ver", 40), r, async (c, newId) => {
       await audit(me, { kind: "reserve", action: "추가", num: newId, pro: r.from_pro_num, title: `PO별 리저브 ${r.po_no}`.trim(), after: { bill_id: billId, ...r } }, c);
+      said = keepResult("PO별 리저브를 더했습니다.", back);
     });
-    redirect(withMsg(back, "PO별 리저브를 더했습니다."));
+    redirect(withMsg(back, said));
   }, "/reserve");
 }
 
@@ -136,10 +138,12 @@ export async function saveUse(fd: FormData) {
     const amount = intOf(fd.get("use_amount"), "금액", { min: kind === "조정" ? -RESERVE_MAX : 1, max: RESERVE_MAX });
     const pro_num = kind === "사용" ? idOf(fd.get("pro_num")) || null : null;
     const basis = text(fd, "basis", 300, "근거");
+    let said = "";
     await addUse(me, reserveId, str(fd, "_ver", 40), { kind, amount, pro_num, state, basis }, async (c, id) => {
       await audit(me, { kind: "reserve", action: "추가", num: id, pro: pro_num, title: `리저브 ${kind}`, after: { reserve_id: reserveId, kind, pro_num, amount, state: kind === "사용" ? state : "확정", basis } }, c);
+      said = keepResult("등록했습니다.", back);
     });
-    redirect(withMsg(back, "등록했습니다."));
+    redirect(withMsg(back, said));
   }, "/reserve");
 }
 

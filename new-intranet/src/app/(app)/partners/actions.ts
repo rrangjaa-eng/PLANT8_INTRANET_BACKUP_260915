@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/session";
 import { deletePartner, getPartner, insertPartner, PARTNER_VER, partnersByCompany, renamedWith, setPartnerOff, similarPartners, updatePartner, type Partner, type PartnerOff } from "@/lib/repo/masters";
 import { backOf, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
+import { keepResult } from "@/lib/once";
 import { checkSeen } from "@/lib/fresh";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
 import { partnerAccounts, payeesOf } from "@/lib/repo/accounts";
@@ -122,10 +123,10 @@ export async function savePartner(fd: FormData) {
     };
     const missing = [!acc.bank && "은행", !acc.account && "계좌번호", !acc.holder && "예금주"].filter(Boolean);
     /** 저장한 뒤 계좌 안내. 페이먼트를 만들 수 있는지는 이 등록이 아니라 그 업체명 전체로 정해진다(같은 업체명의 다른 등록에 계좌가 있으면 만들 수 있다) */
-    const accNoteOf = async () => {
+    const accNoteOf = async (c: Db) => {
       if (!missing.length) return "";
       const blank = ` ${missing.join("·")}${josa(String(missing[missing.length - 1]), "이가")} 비어 있어 `;
-      return blank + ((await payeesOf(v.company)).problem ? "이 업체로는 페이먼트를 만들 수 없습니다." : "이 등록의 계좌는 페이먼트에 쓰지 못합니다. 같은 업체명의 다른 등록에 있는 계좌는 쓸 수 있습니다.");
+      return blank + ((await payeesOf(v.company, c)).problem ? "이 업체로는 페이먼트를 만들 수 없습니다." : "이 등록의 계좌는 페이먼트에 쓰지 못합니다. 같은 업체명의 다른 등록에 있는 계좌는 쓸 수 있습니다.");
     };
     if (cur) {
       checkLong(cur.company);
@@ -133,23 +134,29 @@ export async function savePartner(fd: FormData) {
       checkPhone(v.contact_hphone, "휴대폰", cur.contact_hphone);
       const biz = readBiz(fd, cur);
       // 업체·계좌·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다
+      let payNote = "";
       const { moved, locked, accounts } = await updatePartner(id, str(fd, "_ver", 40), { ...v, ...biz }, acc, async (c, r) => {
         for (const x of r.accounts) await audit(me, { kind: "partner", action: "수정", num: x.num, title: v.company, before: x, after: await getPartner(x.num, c), note: "같은 사업자등록번호의 다른 계좌 등록이라 업체명을 함께 바꿈" }, c);
         await audit(me, { kind: "partner", action: "수정", num: id, title: v.company, before: r.before, after: await getPartner(id, c), note: [
           r.moved || r.locked ? `견적 항목 ${r.moved}건의 업체명도 함께 바꿈` + (r.locked ? `, 승인이 끝난 프로젝트의 항목 ${r.locked}건은 그대로 둠` : "") : "",
           r.confirmed ? "자동으로 나눈 예전 계좌를 확인함" : "",
         ].filter(Boolean).join(". ") || undefined }, c);
+        payNote = await accNoteOf(c);
       }, checkName(id, biz.biz_no));
       const accNote = accounts.length ? ` 같은 사업자등록번호의 다른 계좌 등록 ${accounts.length}건의 업체명도 함께 바꿨습니다.` : "";
       const lockedNote = locked ? ` 승인이 끝난 프로젝트의 항목 ${locked}건은 예전 업체명 그대로 두었습니다. 그 가운데 페이먼트를 올릴 항목은 관리팀·대표가 실행가·페이먼트 등록 화면에서 업체명을 고쳐야 합니다(조정 항목은 그대로 두면 됩니다).${Number(cur.stopped) ? " 사용 중지한 업체라 그 전에 「다시 사용」을 눌러야 합니다." : ""}` : "";
-      redirect(withMsg(back, (moved ? `저장했습니다. 페이먼트를 올리기 전인 견적 항목 ${moved}건의 업체명도 새 이름으로 바꿨습니다.` : "저장했습니다.") + accNote + lockedNote + (await accNoteOf())));
+      redirect(withMsg(back, (moved ? `저장했습니다. 페이먼트를 올리기 전인 견적 항목 ${moved}건의 업체명도 새 이름으로 바꿨습니다.` : "저장했습니다.") + accNote + lockedNote + payNote));
     }
     checkLong();
     checkPhone(v.contact_phone, "전화");
     checkPhone(v.contact_hphone, "휴대폰");
     const biz = readBiz(fd);
-    await insertPartner({ ...v, ...biz }, acc, async (c, made) => audit(me, { kind: "partner", action: "추가", num: made, title: v.company, after: await getPartner(made, c) }, c), checkName(0));
-    redirect(withMsg(back, "등록했습니다." + (await accNoteOf())));
+    let said = "";
+    await insertPartner({ ...v, ...biz }, acc, async (c, made) => {
+      await audit(me, { kind: "partner", action: "추가", num: made, title: v.company, after: await getPartner(made, c) }, c);
+      said = keepResult("등록했습니다." + (await accNoteOf(c)), back);
+    }, checkName(0));
+    redirect(withMsg(back, said));
   }, "/partners");
 }
 

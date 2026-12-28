@@ -5,6 +5,7 @@ import { requireMgmt } from "@/lib/session";
 import { CARD_MASTER_VER, cardUseCount, deleteCard, getCard, insertCard, setCardOff, updateCard } from "@/lib/repo/masters";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
+import { keepResult } from "@/lib/once";
 import { checkSeen } from "@/lib/fresh";
 import { josa } from "@/lib/josa";
 
@@ -33,8 +34,12 @@ export async function saveCard(fd: FormData) {
       redirect(withMsg(back, (moved ? `저장했습니다. 이 카드의 사용 내역·견적 법인카드 항목 ${moved}건도 새 번호로 바꿨습니다.` : "저장했습니다.") + kept +
         (shared ? " 예전 번호로 등록된 다른 카드가 있어, 어느 카드로 쓴 것인지 알 수 없는 사용 내역은 예전 번호 그대로 두었습니다." : "")));
     }
-    await insertCard(name, cardNum, (c, id) => audit(me, { kind: "cardMaster", action: "추가", num: id, title: name, after: { card_name: name, card_num: cardNum } }, c));
-    redirect(withMsg(back, "등록했습니다."));
+    let said = "";
+    await insertCard(name, cardNum, async (c, id) => {
+      await audit(me, { kind: "cardMaster", action: "추가", num: id, title: name, after: { card_name: name, card_num: cardNum } }, c);
+      said = keepResult("등록했습니다.", back);
+    });
+    redirect(withMsg(back, said));
   }, "/cards/master");
 }
 
