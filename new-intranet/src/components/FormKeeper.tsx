@@ -180,7 +180,10 @@ function restore(rec: Rec) {
   run();
 }
 
-/** 오류 화면(app/error.tsx)이 부른다: 저장하던 중 연결이 끊겼으면 「다시 시도」로 폼이 돌아올 때 채우도록 표시한다 */
+/** 이 화면에서 보낸 폼의 내용이 적혀 있는가(저장 공간을 못 쓰는 브라우저면 거짓). 오류 화면의 안내가 쓴다 */
+export const keptForm = () => load(KEY)?.path === location.pathname;
+
+/** 오류 화면(components/OopsBody)이 부른다: 저장하던 중 연결이 끊겼으면 「다시 시도」로 폼이 돌아올 때 채우도록 표시한다 */
 export function markRetry() {
   const rec = load(KEY);
   if (rec && rec.path === location.pathname && !rec.retry) store(KEY, { ...rec, retry: true });

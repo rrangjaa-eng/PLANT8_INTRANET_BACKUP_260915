@@ -9,13 +9,14 @@
 # 배포(deploy/common.sh secret_ver)는 운영 웹이 지금 쓰는 판을 이어 쓰고, 판을 바꾸는 일은 이 스크립트 한 곳에서만 한다.
 #
 # 로그인 서명 키는 반려 메일 비밀번호(시스템 설정에 저장된 값)를 잠그는 데도 쓴다(src/lib/secretBox.ts).
-# 새 키로 바꾸는 동안 예전 키를 SESSION_SECRET_PREV 로 함께 넣어 두면, 서버가 켤 때 예전 키로 잠긴 값을 새 키로 다시 잠근다
-# (src/lib/settings.ts sealStoredSecrets). 서버가 「모두 지금 열쇠로 풀림」(settings.ts SECRETS_OK)이라고 남긴 것을 본 뒤에만 예전 키를 뺀다.
-#
-# 중간에 멈췄으면 같은 명령을 다시 돌린다. 하던 것을 이어서 한다(또 새 값을 만들면 예전 키가 밀려나 잠긴 값을 못 푼다).
-# 비밀을 바꾸기 전에 웹·가져오기를 지금 판 번호로 먼저 고정한다: 「latest」로 돌던 중에 새 판을 넣고 멈추면 어느 것이 쓰던 판인지 알 수 없게 된다.
-# 시험 주소(배포 때 붙는 태그)도 먼저 없앤다: 직원 접속을 받지 않는 옛 버전이 그 주소로 옛 비밀을 계속 쓴다.
+# 새 키로 바꾸는 동안 예전 키를 SESSION_SECRET_PREV 로 함께 넣어 두면, 서버가 켤 때 예전 키를 「버린 키」로 적고 예전 키로 잠긴 값을 새 키로 다시 잠근다
+# (src/lib/settings.ts sealStoredSecrets). 그 뒤로 옛 서버는 메일 비밀번호를 저장하지 못하므로, 서버가 「모두 지금 열쇠로 풀림」(settings.ts SECRETS_OK)이라고
+# 남긴 것을 본 뒤에는 예전 키로 잠긴 값이 다시 생기지 않는다. 그때 예전 키를 뺀다.
 # DB 비밀번호는 새것을 넣을 때 예전 것도 함께 통하게 두었다가(MySQL 비밀번호 둘), 웹과 가져오기가 모두 새것으로 옮긴 뒤 예전 것을 막는다.
+#
+# 중간에 멈췄으면 같은 명령을 다시 돌린다. 어디까지 했는지는 웹에서 짐작하지 않고 비밀 바꾸기 기록(common.sh ROTATE_JOB) 하나로 정한다:
+# 단계마다 하기 전에 적고, 다 확인한 뒤에만 지운다. 배포도 이 기록을 보고 써야 할 판을 고른다(common.sh rotating_ver).
+# 비밀을 바꾸기 전에 웹·가져오기를 지금 판 번호로 먼저 고정하고, 시험 주소(배포 때 붙는 태그)도 없앤다: 직원 접속을 받지 않는 옛 버전이 그 주소로 옛 비밀을 계속 쓴다.
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"; WHAT="${2:?pin | session | db}"
 case "$WHAT" in pin|session|db) ;; *) echo "pin, session, db 가운데 하나를 적어 주세요."; exit 1 ;; esac
@@ -29,7 +30,7 @@ add_ver() { gcloud secrets versions add "$1" --project="$PROJECT_ID" --data-file
 job_exists() { gexists gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION"; }
 job_ver() { gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION" --format=json | jq -r '[.. | objects | select(.name? == "DB_PASSWORD") | .valueFrom.secretKeyRef.key // empty][0] // empty'; }
 job_db_ver() { locked gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --update-secrets="DB_PASSWORD=${SECRET_DB_PASS}:$1" >/dev/null; }
-confirm() { local ok; read -r -p "계속하려면 yes 를 적고 Enter: " ok; [ "$ok" = yes ] || { echo "그만둡니다. 바뀐 것은 없습니다."; exit 1; }; }
+confirm() { local ok; read -r -p "계속하려면 yes 를 적고 Enter: " ok; [ "$ok" = yes ] || { echo "그만둡니다. 이번에 바뀐 것은 없습니다."; exit 1; }; }
 
 # 지금 웹을 읽어 WEB(전체)·REV(직원 접속을 받는 버전)를 채운다. 접속이 가장 새 버전으로 가고 있지 않으면 실패:
 # 배포가 시험 접속에서 멈췄거나 손으로 이전 버전으로 되돌린 상태다. 이때 비밀을 바꾸면 새 버전만 바뀌고 직원이 쓰는 버전은 옛 비밀 그대로 남는다
@@ -112,10 +113,56 @@ hold() {
 gexists gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" \
   || { echo "운영 웹($SERVICE)이 없습니다. 먼저 배포하세요. 바뀐 것은 없습니다."; exit 1; }
 hold
-read_web || { echo "바뀐 것은 없습니다. 먼저 main 을 다시 배포해(Actions 「Run workflow」) 새 버전이 접속을 받게 한 뒤 다시 돌리세요."; exit 1; }
+for K in session db; do
+  R="$(rotation_read "$K")" || exit 1
+  if [ -n "$R" ] && [ "$K" != "$WHAT" ]; then echo "앞서 하던 비밀 바꾸기($K)가 끝나지 않았습니다. 먼저 끝내세요: bash deploy/rotate-secret.sh $PROJECT_ID $K. 이번에 바뀐 것은 없습니다."; exit 1; fi
+done
+read_web || { echo "이번에 바뀐 것은 없습니다. 먼저 main 을 다시 배포해(Actions 「Run workflow」) 새 버전이 접속을 받게 한 뒤 다시 돌리세요."; exit 1; }
 RUN_S="$(running_ver SESSION_SECRET "$SECRET_SESSION")"
 RUN_D="$(running_ver DB_PASSWORD "$SECRET_DB_PASS")"
-PREV="$(web_ver SESSION_SECRET_PREV)"
+
+# 기록을 적는다: record <단계>  /  지운다: record_done
+record() {
+  STAGE="$1"
+  local label="p8-${WHAT}=${OLD}-${NEW}-${STAGE}" verb
+  verb=(create --image=us-docker.pkg.dev/cloudrun/container/job:latest --service-account="$WEB_SA" --labels="$label")
+  if gexists gcloud run jobs describe "$ROTATE_JOB" --project="$PROJECT_ID" --region="$REGION"; then verb=(update --update-labels="$label"); fi
+  locked gcloud run jobs "${verb[0]}" "$ROTATE_JOB" --project="$PROJECT_ID" --region="$REGION" --quiet "${verb[@]:1}" >/dev/null \
+    || { echo "어디까지 했는지 적지 못해 멈춥니다. 같은 명령을 다시 돌리세요."; exit 1; }
+}
+record_done() {
+  locked gcloud run jobs update "$ROTATE_JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --remove-labels="p8-${WHAT}" >/dev/null \
+    || { echo "다 바꿨지만 끝났다고 적지 못했습니다. 같은 명령을 다시 돌리세요."; exit 1; }
+}
+# 하던 것이 있으면 그 기록에서, 없으면 처음부터 시작해 OLD·NEW·STAGE 를 정하고 새 판까지 만든다
+#   begin <비밀 이름> <지금 웹이 쓰는 판> <새 판을 만든 다음 단계> <안내>
+begin() {
+  local secret="$1" run="$2" next="$3" rec now
+  rec="$(rotation_read "$WHAT")" || exit 1
+  if [ -n "$rec" ]; then
+    IFS=- read -r OLD NEW STAGE <<<"$rec"
+    if [ "$run" != "$OLD" ] && { [ "$STAGE" = add ] || [ "$run" != "$NEW" ]; }; then
+      echo "앞서 하던 바꾸기의 기록(${rec})과 지금 웹이 쓰는 ${run}판이 맞지 않습니다. 아무것도 바꾸지 않고 멈춥니다. 개발 담당에게 이 화면을 보내 주세요."; exit 1
+    fi
+    echo "앞서 하던 바꾸기를 이어서 합니다(기록: ${rec})."
+    confirm
+    drop_tags || { echo "시험 주소를 없애지 못해 멈춥니다. 같은 명령을 다시 돌리세요."; exit 1; }
+  else
+    echo "$4"
+    confirm
+    prepare
+    OLD="$run"; NEW="$(latest_ver "$secret")"
+    [[ "$NEW" =~ ^[0-9]+$ ]] || { echo "$secret 의 마지막 판을 읽지 못했습니다. 비밀은 바꾸지 않았습니다."; exit 1; }
+    record add
+  fi
+  [ "$STAGE" = add ] || return 0
+  # 만들기 전 마지막 판보다 새 판이 있으면 앞서 만들고 적지 못한 것이다(새 판은 이 스크립트만 만든다). 또 만들지 않고 그것을 쓴다
+  now="$(latest_ver "$secret")"
+  if ! [[ "$now" =~ ^[0-9]+$ ]] || [ "$now" -le "$NEW" ]; then now="$(openssl rand -base64 48 | tr -d '\n' | add_ver "$secret")"; fi
+  [[ "$now" =~ ^[0-9]+$ ]] || { echo "새 판을 만들지 못했습니다. 같은 명령을 다시 돌리세요."; exit 1; }
+  NEW="$now"
+  record "$next"
+}
 
 case "$WHAT" in
 pin)
@@ -123,106 +170,59 @@ pin)
   echo "끝."
   ;;
 session)
-  # 새 키로 뜨지 못한 채 다시 배포되면 두 키가 같은 판으로 남는다. 그때는 하던 것이 아니라 처음부터다
-  if [ -n "$PREV" ] && [ "$PREV" != "$RUN_S" ]; then
-    NEW="$RUN_S"; OLD="$PREV"
-    echo "앞서 하던 바꾸기를 이어서 합니다: 새 키 ${NEW}판, 예전 키 ${OLD}판(새 키를 또 만들지 않습니다)."
-    confirm
-    drop_tags || { echo "시험 주소를 없애지 못해 멈춥니다. 예전 키를 빼지 않았습니다."; exit 1; }
-  else
-    OLD="$RUN_S"
-    echo "로그인 서명 키를 새로 만듭니다. 바꾸면 모든 직원이 다시 로그인해야 합니다."
-    confirm
-    prepare
-    NEW="$(openssl rand -base64 48 | tr -d '\n' | add_ver "$SECRET_SESSION")"
-  fi
+  begin "$SECRET_SESSION" "$RUN_S" move "로그인 서명 키를 새로 만듭니다. 바꾸면 모든 직원이 다시 로그인해야 합니다."
   echo "1/3 새 키 ${NEW}판을 쓰고, 예전 키 ${OLD}판은 다시 잠그기용으로 함께 넣습니다."
   # SECRETS_CHECK 는 이어서 할 때도 서버를 새로 켜 다시 잠그게 하려는 값(쓰는 코드는 없음)
   web_update --update-secrets="SESSION_SECRET=${SECRET_SESSION}:${NEW},SESSION_SECRET_PREV=${SECRET_SESSION}:${OLD}" --update-env-vars="SECRETS_CHECK=$(date +%s)" \
     || { echo "새 키로 바꾸지 못했습니다. 예전 키를 빼지 않고 멈춥니다. 원인을 본 뒤 같은 명령을 다시 돌리세요."; exit 1; }
   echo "2/3 반려 메일 비밀번호를 새 키로 다시 잠갔는지 서버 기록에서 확인합니다(최대 3분)."
   secrets_ok || {
-    echo "다시 잠갔다는 확인 글을 찾지 못했습니다. 예전 키를 빼지 않고 멈춥니다(반려 메일은 그대로 나갑니다)."
+    echo "다시 잠갔다는 확인 글을 찾지 못했습니다. 예전 키를 빼지 않고 멈춥니다. 반려 메일이 나가는지는 시스템 설정의 「시험 발송」으로 확인하세요."
     echo "서버 로그의 [settings] 글을 보고, 「지금 열쇠로 풀리지 않음」이면 시스템 설정에서 메일 비밀번호를 다시 저장한 뒤 같은 명령을 다시 돌리세요."; exit 1; }
   echo "3/3 예전 키를 뺍니다."
-  # 바꾸는 사이 옛 서버가 예전 키로 저장한 값이 있을 수 있어, 뺀 뒤 한 번 더 확인하고 아니면 되돌려 넣는다
-  if ! web_update --remove-secrets=SESSION_SECRET_PREV --remove-env-vars=SECRETS_CHECK || ! secrets_ok; then
-    echo "예전 키를 뺀 뒤 확인하지 못해 예전 키를 다시 넣습니다."
-    web_update --update-secrets="SESSION_SECRET_PREV=${SECRET_SESSION}:${OLD}" --update-env-vars="SECRETS_CHECK=$(date +%s)" \
-      || echo "예전 키(${OLD}판)를 다시 넣지 못했습니다. 개발 담당에게 이 화면을 보내 주세요."
-    echo "멈췄습니다. 원인을 본 뒤 같은 명령을 다시 돌리세요."; exit 1
-  fi
-  # 바꾸는 사이 배포가 돌았으면 시험 주소가 또 붙었을 수 있다
-  drop_tags || { echo "로그인 서명 키는 ${NEW}판으로 바꿨지만 시험 주소가 남았습니다. 지우세요: gcloud run services update-traffic $SERVICE --region=$REGION --clear-tags"; exit 1; }
+  web_update --remove-secrets=SESSION_SECRET_PREV --remove-env-vars=SECRETS_CHECK && secrets_ok \
+    && [ "$(web_ver SESSION_SECRET)" = "$NEW" ] && [ -z "$(web_ver SESSION_SECRET_PREV)" ] && drop_tags \
+    || { echo "예전 키를 뺀 것을 확인하지 못해 멈춥니다. 같은 명령을 다시 돌리면 두 키를 함께 넣고 다시 확인합니다(새 키를 또 만들지 않습니다)."; exit 1; }
+  record_done
   echo "끝. 로그인 서명 키 ${NEW}판. 모든 직원이 다시 로그인합니다."
   ;;
 db)
-  # 하던 바꾸기는 비밀의 꼬리표(db-rotate = 예전 판-새 판)에 적어 두고, 예전 비밀번호를 막는 데까지 끝나야 지운다.
-  # 웹의 판만 보면 「웹은 옮겼고 가져오기는 아직」인 상태를 끝난 것으로 잘못 보고, 또 새로 바꿔 가져오기가 쓰는 비밀번호를 밀어낸다
-  MARK="$(gcloud secrets describe "$SECRET_DB_PASS" --project="$PROJECT_ID" --format='value(labels.db-rotate)')"
-  set_pass() { locked gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --project="$PROJECT_ID" --password="$1" --retain-password >/dev/null; }
-  read_pass() { gcloud secrets versions access "$1" --secret="$SECRET_DB_PASS" --project="$PROJECT_ID"; }
-  # 꼬리표: 「예전-새」 = 둘 다 통하는 채 옮기는 중, 「예전-새-close」 = 모두 옮긴 것을 확인했고 예전 것을 막는 중
-  CLOSING=0
-  case "$MARK" in *-close) CLOSING=1; MARK="${MARK%-close}" ;; esac
-  # 마지막 단계: 예전 것을 막고 끝났다고 적는다. 막는 명령은 막을 것이 없어도 되는 명령이라 몇 번 다시 해도 된다
-  close_old() {
-    locked gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --project="$PROJECT_ID" --discard-dual-password >/dev/null \
-      && gcloud secrets update "$SECRET_DB_PASS" --project="$PROJECT_ID" --remove-labels=db-rotate >/dev/null \
-      || { echo "예전 비밀번호를 막고 끝났다고 적지 못했습니다. 같은 명령을 다시 돌리세요."; exit 1; }
-    echo "끝. DB 비밀번호 $1판."
+  set_pass() { local v; v="$(gcloud secrets versions access "$1" --secret="$SECRET_DB_PASS" --project="$PROJECT_ID")" && [ -n "$v" ] \
+    && locked gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --project="$PROJECT_ID" --password="$v" --retain-password >/dev/null; }
+  # 예전 것을 막기 바로 앞에 본다: 돌던 가져오기 회차는 예전 비밀번호를 쥐고 있으므로 끝날 때까지 기다리고(한 회차 최대 60분), 그 뒤 웹과 가져오기 설정을 다시 읽는다
+  none_on_old() {
+    local running="" job="$NEW"
+    if job_exists; then
+      for _ in $(seq 1 390); do
+        running="$(gcloud run jobs executions list --job="$JOB" --project="$PROJECT_ID" --region="$REGION" --filter='NOT status.completionTime:*' --format='value(name)')" || return 1
+        [ -n "$running" ] || break
+        sleep "$STEP_SEC"
+      done
+      [ -z "$running" ] || { echo "가져오기 회차가 끝나지 않았습니다."; return 1; }
+      job="$(job_ver)" || return 1
+    fi
+    read_web && [ "$(web_ver DB_PASSWORD)" = "$NEW" ] && [ "$job" = "$NEW" ] || { echo "웹이나 자동 가져오기가 새 판을 쓰고 있지 않습니다."; return 1; }
   }
-  if [ "$CLOSING" = 1 ]; then
-    # 예전 것이 이미 막혔을 수 있다. 여기서 비밀번호를 다시 넣으면 막은 예전 것이 되살아나므로 막기부터만 이어서 한다
-    NEW="${MARK#*-}"; JOB_NOW="$NEW"; if job_exists; then JOB_NOW="$(job_ver)"; fi
-    [ "$RUN_D" = "$NEW" ] && [ "$JOB_NOW" = "$NEW" ] || { echo "웹(${RUN_D}판)이나 자동 가져오기(${JOB_NOW}판)가 새 비밀번호 ${NEW}판을 쓰고 있지 않습니다. 아무것도 바꾸지 않고 멈춥니다. 개발 담당에게 이 화면을 보내 주세요."; exit 1; }
-    echo "앞서 하던 바꾸기의 마지막 단계(예전 비밀번호 막기)를 이어서 합니다."
-    confirm
-    close_old "$NEW"
-    exit 0
+  begin "$SECRET_DB_PASS" "$RUN_D" set "DB 비밀번호를 새로 만듭니다. 옮기는 동안 예전 비밀번호도 함께 통해 저장은 끊기지 않습니다."
+  if [ "$STAGE" = set ]; then
+    echo "1/3 DB 에 새 비밀번호(${NEW}판)를 넣습니다(예전 것도 함께 통함)."
+    # 앞서 새것이 들어갔는지 몰라도 되게 예전 것 → 새것 차례로 넣는다: 어느 상태에서 시작해도, 도중에 멈춰도 웹·가져오기가 쓰는 예전 것은 늘 통한다.
+    # 새 판을 쓰기 시작한 뒤(move)에는 다시 넣지 않는다: 예전 것을 넣는 순간 쓰고 있는 새것이 밀려날 수 있다
+    set_pass "$OLD" && set_pass "$NEW" || { echo "DB 에 새 비밀번호를 넣지 못했습니다. 예전 비밀번호가 그대로 통합니다. 원인을 본 뒤 같은 명령을 다시 돌리세요."; exit 1; }
+    record move
   fi
-  if [ -n "$MARK" ]; then
-    OLD="${MARK%-*}"; NEW="${MARK#*-}"
-    [ "$RUN_D" = "$OLD" ] || [ "$RUN_D" = "$NEW" ] || { echo "앞서 하던 바꾸기(${OLD}판 → ${NEW}판)와 지금 웹이 쓰는 ${RUN_D}판이 맞지 않습니다. 아무것도 바꾸지 않고 멈춥니다. 개발 담당에게 이 화면을 보내 주세요."; exit 1; }
-    echo "앞서 하던 바꾸기를 이어서 합니다: 예전 비밀번호 ${OLD}판, 새 비밀번호 ${NEW}판(또 만들지 않습니다)."
-    confirm
-    drop_tags || { echo "시험 주소를 없애지 못해 멈춥니다."; exit 1; }
-    OLD_PASS="$(read_pass "$OLD")"; PASS="$(read_pass "$NEW")"
-    # 앞서 새 비밀번호가 DB 에 들어갔는지 모른다. 새것을 바로 또 넣으면(들어가 있었을 때) 함께 통하던 예전 것이 밀려난다.
-    # 예전 것 → 새것 차례로 넣으면 어느 상태에서 시작해도, 도중에 멈춰도 둘 다 통한다
-    set_pass "$OLD_PASS"
-  else
-    echo "DB 비밀번호를 새로 만듭니다. 옮기는 동안 예전 비밀번호도 함께 통해 저장은 끊기지 않습니다."
-    confirm
-    prepare
-    OLD="$RUN_D"
-    PASS="$(openssl rand -base64 24 | tr -d '\n')"
-    NEW="$(printf '%s' "$PASS" | add_ver "$SECRET_DB_PASS")"
-    gcloud secrets update "$SECRET_DB_PASS" --project="$PROJECT_ID" --update-labels="db-rotate=${OLD}-${NEW}" >/dev/null
-  fi
-  echo "1/3 DB 에 새 비밀번호(${NEW}판)를 넣습니다(예전 것도 함께 통함)."
-  set_pass "$PASS"
   echo "2/3 웹과 자동 가져오기를 새 판으로 옮깁니다."
   # 앞서 웹까지 옮기고 멈췄으면 바꿀 것이 없어 새 버전이 생기지 않는다. 그때는 열리는지만 본다
   { if [ "$(web_ver DB_PASSWORD)" = "$NEW" ]; then web_opens; else web_update --update-secrets="DB_PASSWORD=${SECRET_DB_PASS}:${NEW}"; fi; } \
-    || { echo "웹을 새 비밀번호로 옮기지 못했습니다. 예전 비밀번호가 아직 통하므로 원인을 본 뒤 같은 명령을 다시 돌리세요."; exit 1; }
-  if job_exists; then
-    job_db_ver "$NEW" || { echo "자동 가져오기를 새 판으로 옮기지 못했습니다(예전 비밀번호가 아직 통해 가져오기는 계속됨). 원인을 본 뒤 같은 명령을 다시 돌리세요."; exit 1; }
-    # 이미 돌던 회차는 예전 비밀번호를 쥐고 있다. 끝날 때까지 기다린 뒤 막는다(한 회차 최대 60분)
-    for _ in $(seq 1 390); do
-      RUNNING="$(gcloud run jobs executions list --job="$JOB" --project="$PROJECT_ID" --region="$REGION" --filter='NOT status.completionTime:*' --format='value(name)')"
-      [ -n "$RUNNING" ] || break
-      sleep "$STEP_SEC"
-    done
-    [ -z "$RUNNING" ] || { echo "가져오기 회차가 끝나지 않아 예전 비밀번호를 막지 않았습니다. 끝난 뒤 같은 명령을 다시 돌리세요."; exit 1; }
-  fi
-  echo "3/3 예전 비밀번호를 막습니다."
-  # 막기 바로 앞에 웹과 가져오기가 정말 새 판인지 다시 읽는다(기다리는 사이 손 배포가 예전 판으로 되돌렸을 수 있다)
-  JOB_NOW="$NEW"; if job_exists; then JOB_NOW="$(job_ver)"; fi
-  read_web && [ "$(web_ver DB_PASSWORD)" = "$NEW" ] && [ "$JOB_NOW" = "$NEW" ] \
-    || { echo "웹이나 자동 가져오기가 새 판을 쓰고 있지 않아 예전 비밀번호를 막지 않았습니다. 같은 명령을 다시 돌리세요."; exit 1; }
-  gcloud secrets update "$SECRET_DB_PASS" --project="$PROJECT_ID" --update-labels="db-rotate=${OLD}-${NEW}-close" >/dev/null \
-    || { echo "어디까지 했는지 적지 못해 예전 비밀번호를 막지 않았습니다. 같은 명령을 다시 돌리세요."; exit 1; }
-  close_old "$NEW"
+    || { echo "웹을 새 비밀번호로 옮기지 못했습니다. 원인을 본 뒤 같은 명령을 다시 돌리세요."; exit 1; }
+  if job_exists; then job_db_ver "$NEW" || { echo "자동 가져오기를 새 판으로 옮기지 못했습니다. 원인을 본 뒤 같은 명령을 다시 돌리세요."; exit 1; }; fi
+  echo "3/3 돌던 가져오기 회차가 끝나기를 기다린 뒤 예전 비밀번호를 막습니다."
+  record close
+  none_on_old || { echo "예전 비밀번호를 막지 않고 멈춥니다. 같은 명령을 다시 돌리세요."; exit 1; }
+  # 막을 것이 없어도 되는 명령이라 몇 번 다시 해도 된다
+  locked gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --project="$PROJECT_ID" --discard-dual-password >/dev/null \
+    || { echo "예전 비밀번호를 막지 못했습니다. 같은 명령을 다시 돌리세요."; exit 1; }
+  record_done
+  echo "끝. DB 비밀번호 ${NEW}판."
   ;;
 esac

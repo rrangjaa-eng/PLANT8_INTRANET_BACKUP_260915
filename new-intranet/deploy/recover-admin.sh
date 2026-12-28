@@ -5,7 +5,7 @@
 #   bash deploy/recover-admin.sh <PROJECT_ID> <아이디>
 #
 # 그 아이디가 있으면 관리팀으로 되돌리고 새 비밀번호를 정한다. 없으면 관리팀 계정을 새로 만든다.
-# 다른 직원·자료는 건드리지 않는다. 한 일은 변경 기록에 「복구 명령」으로 남는다. 다시 배포할 필요는 없다.
+# 다른 직원·자료는 건드리지 않는다. 전환이 예약·진행 중이거나 DB를 되살리는 중이면 하지 않는다. 한 일은 변경 기록에 「복구 명령」으로 남는다. 다시 배포할 필요는 없다.
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"; LOGIN_ID="${2:?아이디 (예: manage)}"
 # shellcheck source=common.sh
@@ -15,8 +15,8 @@ APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 echo "「${LOGIN_ID}」 계정을 관리팀 계정으로 만들고(있으면 되돌리고) 비밀번호를 새로 정합니다."
 read -r -p "계속하려면 yes 를 적고 Enter: " OK
 [ "$OK" = "yes" ] || { echo "그만둡니다. 바뀐 것은 없습니다."; exit 1; }
-read -r -s -p "새 비밀번호(8자 이상, 화면에 보이지 않습니다): " P1; echo
-read -r -s -p "한 번 더: " P2; echo
+IFS= read -r -s -p "새 비밀번호(8자 이상, 화면에 보이지 않습니다): " P1; echo
+IFS= read -r -s -p "한 번 더: " P2; echo
 [ "$P1" = "$P2" ] || { echo "두 번 적은 비밀번호가 다릅니다. 바뀐 것은 없습니다."; exit 1; }
 [ "${#P1}" -ge 8 ] || { echo "비밀번호는 8자 이상으로 해 주세요. 바뀐 것은 없습니다."; exit 1; }
 

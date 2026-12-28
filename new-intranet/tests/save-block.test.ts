@@ -31,5 +31,7 @@ describe("저장 막힘 띠", () => {
   it("틀은 처음 값만 그리지 않고 다시 묻는 띠를 쓴다", () => {
     expect(src("src/app/(app)/layout.tsx")).toContain("<SaveBlock initial={blocked} />");
     expect(src("src/components/SaveBlock.tsx")).toMatch(/fetch\("\/save-block"/);
+    // 서버가 새 값을 준 뒤에 도착한 앞 물음의 답은 버린다
+    expect(src("src/components/SaveBlock.tsx")).toMatch(/useEffect\(\(\) => void turn\.current\+\+, \[initial\]\)/);
   });
 });

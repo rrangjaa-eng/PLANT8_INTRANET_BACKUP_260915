@@ -17,10 +17,11 @@ function secret(): Uint8Array {
   return new TextEncoder().encode(s);
 }
 
-export async function startSession(neoNo: number) {
+/** cut: 비밀번호를 확인하기 전에 읽은 세션 판(members.sessionCut). 그 뒤 비밀번호가 바뀌었거나 로그인이 막혔으면 이 로그인은 처음부터 통하지 않는다 */
+export async function startSession(neoNo: number, cut: number) {
   // 로그인 유지 시간: 시스템 설정 (기본 24시간, 옛 인트라넷과 같게)
   const MAX_AGE = (await getSettings()).sessionHours * 3600;
-  const token = await new SignJWT({ no: neoNo })
+  const token = await new SignJWT({ no: neoNo, cut })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${MAX_AGE}s`)
@@ -47,10 +48,12 @@ export const currentUser = cache(async (): Promise<Member | null> => {
   if (!token) return null;
   let no: number;
   let iat: number;
+  let cut: number | null;
   try {
     const { payload } = await jwtVerify(token, secret());
     no = Number(payload.no);
     iat = Number(payload.iat) || 0;
+    cut = typeof payload.cut === "number" ? payload.cut : null;
   } catch {
     return null; // 만료·위조
   }
@@ -58,8 +61,9 @@ export const currentUser = cache(async (): Promise<Member | null> => {
   // DB가 잠깐 끊긴 것은 로그아웃이 아니다: 오류로 올려 "잠시 뒤 다시" 안내가 보이게 한다
   const r = await getSessionMember(no);
   if (!r || Number(r.neo_auth) === 0) return null;
-  // 비밀번호를 바꿨거나 로그인이 막혔던 계정: 그보다 먼저 받은 로그인은 통하지 않는다
-  if (r.cut_at != null && iat < Number(r.cut_at)) return null;
+  // 비밀번호를 바꿨거나 로그인이 막혔던 계정: 그보다 먼저 비밀번호를 확인한 로그인은 통하지 않는다.
+  // 판을 넣기 전 버전에서 받은 로그인(cut 없음)은 받은 시각으로 본다. 로그인 유지 시간이 지나면 저절로 없어진다
+  if (cut === null ? r.cut_at != null && iat <= Number(r.cut_at) : cut !== Number(r.cut_at ?? 0)) return null;
   const { cut_at: _cut, ...m } = r;
   return m as Member;
 });

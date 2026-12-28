@@ -36,12 +36,18 @@ describe("옛 화면 저장 알아보기", () => {
   it("안내는 사용자가 정한 글, 오류 화면·줄 저장·줄 추가가 함께 쓴다", () => {
     expect(STALE_MSG).toBe("새 버전이 나왔습니다. 새로고침 뒤 다시 저장해 주세요.");
     const src = (f: string) => fs.readFileSync(path.join(process.cwd(), f), "utf8");
-    for (const f of ["src/app/error.tsx", "src/app/global-error.tsx"]) expect(src(f)).toMatch(/isStaleVersion\(error\)/);
+    // 두 오류 화면은 같은 안내·같은 「적던 내용 다시 채우기」 표시를 쓴다
+    for (const f of ["src/app/error.tsx", "src/app/global-error.tsx"]) expect(src(f)).toContain("<OopsBody error={error} />");
+    const oops = src("src/components/OopsBody.tsx");
+    expect(oops).toMatch(/isStaleVersion\(error\)/);
     for (const f of ["src/components/LineCells.tsx", "src/components/NewLineRows.tsx"]) {
       expect(src(f)).toMatch(/isStaleVersion\(e\) \? STALE_MSG/);
       expect(src(f)).toMatch(/if \(isStaleVersion\(e\)\) markStaleRows\(\)/); // 적던 내용을 새로고침 너머로 넘긴다(tests/row-keep.test.ts)
     }
     // 오류 화면은 적던 내용 다시 채우기 표시를 그대로 남긴다(FormKeeper)
-    expect(src("src/app/error.tsx")).toContain("useEffect(markRetry, [])");
+    expect(oops).toMatch(/markRetry\(\);\s+if \(stale\) markStale\(\);/);
+    // 저장됐는지 모를 때(화면 조각 못 받음)는 다시 저장하라고 먼저 말하지 않는다. 보관하지 않는 칸도 알린다
+    expect(oops.match(/\{STALE_DO\}/g)).toHaveLength(1);
+    expect(oops).toContain("비밀번호와 첨부 파일은 보관하지 않으니");
   });
 });

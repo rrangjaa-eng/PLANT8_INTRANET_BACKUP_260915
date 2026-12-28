@@ -111,6 +111,8 @@ function load(): Box {
   return kept;
 }
 const here = (): Rec | undefined => load()[location.pathname];
+/** 이 화면의 표에 적던 것이 저장 공간에 적혀 있는가. 오류 화면의 안내가 쓴다 */
+export const tableKept = (): boolean => !!here() && write(load());
 /** 이 화면의 자리. 없으면 만든다(누가 적는지 모르는 화면에서는 적지 않는다) */
 function mine(): Rec | undefined {
   const who = whoNow();

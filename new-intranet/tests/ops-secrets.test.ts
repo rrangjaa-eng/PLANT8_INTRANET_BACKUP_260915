@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { SECRETS_OK } from "@/lib/settings";
 import { describe, expect, it } from "vitest";
-import { DB, HOLD, LOCK, type Web, common, read, ref, rotate, secretVer } from "./opsFakes";
+import { DB, HOLD, LOCK, type Web, common, deployFn, read, ref, rotate, secretVer } from "./opsFakes";
 
 describe("비밀 판 고정", () => {
   it("배포 명령에 :latest 가 없다(웹·가져오기 모두 secret_ver 로 판을 정한다)", () => {
@@ -59,7 +59,8 @@ describe("비밀 바꾸기 스크립트(rotate-secret.sh)를 가짜 gcloud 로 �
     const stop = rotate("session", base(), { noLog: true });
     expect(stop.status).toBe(1);
     expect(stop.now.env).toEqual({ SESSION_SECRET: "4", DB_PASSWORD: "5", SESSION_SECRET_PREV: "3" });
-    const again = rotate("session", { env: stop.now.env, secrets: stop.now.secrets });
+    expect(stop.now.marks).toEqual({ "p8-session": "3-4-move" });
+    const again = rotate("session", { ...stop.now, marks: stop.now.marks! });
     expect(again.status, again.stdout + again.stderr).toBe(0);
     expect(again.calls).not.toContain("versions add");
     expect(again.now.env).toEqual({ SESSION_SECRET: "4", DB_PASSWORD: "5" });
@@ -82,45 +83,100 @@ describe("비밀 바꾸기 스크립트(rotate-secret.sh)를 가짜 gcloud 로 �
     expect(order, r.calls).toEqual([...order].sort((a, b) => a - b));
     expect(new Set(order).size).toBe(order.length);
   });
-  it("db: 어느 단계에서 멈춰도 웹·가져오기가 쓰는 비밀번호가 DB 에서 계속 통하고, 다시 돌리면 같은 새 비밀번호로 끝낸다", () => {
-    const alive = (n: { env: Record<string, string>; job: string; db: string[] }) => { expect(n.db).toContain(`pw${n.env.DB_PASSWORD}`); expect(n.db).toContain(`pw${n.job}`); };
-    for (const failOn of ["--update-labels", "--retain-password", "services update ", `jobs update`, "executions list", "--discard-dual-password", "--remove-labels"]) {
-      const stop = rotate("db", base(), { failOn });
-      expect(stop.status, failOn).not.toBe(0);
-      alive(stop.now);
-      // 이어서 하다 같은 곳에서 한 번 더 멈춰도 마찬가지
-      const twice = rotate("db", stop.now, { failOn });
-      alive(twice.now);
-      const again = rotate("db", twice.now);
-      expect(again.status, `${failOn}: ${again.stdout}${again.stderr}`).toBe(0);
-      alive(again.now);
-      expect(again.now.db).toHaveLength(1);
-      expect(again.now.label).toBe("");
-      expect(again.now.job).toBe(again.now.env.DB_PASSWORD);
-      if (!/labels|jobs/.test(failOn)) expect(again.calls).not.toContain("versions add");
-    }
-  });
-  it("db: 웹은 옮겼고 가져오기는 아직이면 새로 바꾸지 않고 이어서 한다. 적어 둔 것과 웹의 판이 맞지 않으면 멈춘다", () => {
-    const half = { ...base({ env: { SESSION_SECRET: "3", DB_PASSWORD: "6" }, secrets: { [S]: 3, [D]: 6 } }), label: "5-6", job: "5", db: ["pw6", "pw5"] };
-    const r = rotate("db", half);
+  type Now = ReturnType<typeof rotate>["now"];
+  const on = (n: Now): Web => ({ ...n, marks: n.marks ?? undefined });
+  const alive = (n: Now) => { expect(n.db).toContain(`pw${n.env.DB_PASSWORD}`); expect(n.db).toContain(`pw${n.job}`); };
+  // 기록을 적는 명령도 하나씩 끊어 본다
+  const marks = ["-add", "-set", "-move", "-close", "--remove-labels"];
+  it("db: 어느 단계에서 멈춰도(하기 전·한 뒤 답만 끊김) 웹·가져오기가 쓰는 비밀번호가 계속 통하고, 몇 번을 이어서 해도 새 판은 하나만 만든다", () => {
+    const steps = [...marks, "versions add", "--retain-password", "services update ", "jobs update", "executions list", "--discard-dual-password"];
+    const cross = ["--retain-password", "services update ", "jobs update", "--discard-dual-password"];
+    for (const how of ["failOn", "failAfter"] as const)
+      for (const first of steps)
+        for (const second of how === "failOn" && cross.includes(first) ? cross : [first]) {
+          const at = `${how}: ${first} → ${second}`;
+          const stop = rotate("db", base(), { [how]: first });
+          expect(stop.status, at).not.toBe(0);
+          alive(stop.now);
+          const twice = rotate("db", on(stop.now), { [how]: second });
+          alive(twice.now);
+          // 그 단계를 다시 하지 않아 두 번째에 끝났으면 그 결과를, 아니면 한 번 더 이어서 한 결과를 본다
+          const again = twice.status === 0 ? twice : rotate("db", on(twice.now));
+          expect(again.status, `${at}: ${again.stdout}${again.stderr}`).toBe(0);
+          expect(again.now, at).toMatchObject({ marks: {}, lock: "" });
+          alive(again.now);
+          expect(again.now.db, at).toHaveLength(1);
+          expect(again.now.job).toBe(again.now.env.DB_PASSWORD);
+          // 끝났다고 적은 뒤 답만 끊긴 것은 다 끝난 것이라, 다시 돌리면 새로 바꾼다
+          if (!(how === "failAfter" && first === "--remove-labels")) expect(again.now.secrets[D], at).toBe(6);
+        }
+  }, 300_000);
+  it("session: 어느 단계에서 멈춰도 새 키는 하나만 만들고, 끝까지 확인한 뒤에만 기록을 지운다", () => {
+    for (const how of ["failOn", "failAfter"] as const)
+      for (const step of ["-add", "-move", "--remove-labels", "versions add", "SESSION_SECRET_PREV=", "--remove-secrets", "logging read"]) {
+        const stop = rotate("session", base(), { [how]: step });
+        if (stop.status === 0) continue; // 답을 쓰지 않는 읽기
+        const again = rotate("session", on(stop.now));
+        expect(again.status, `${how} ${step}: ${again.stdout}${again.stderr}`).toBe(0);
+        expect(again.now.marks).toEqual({});
+        if (!(how === "failAfter" && step === "--remove-labels")) expect(again.now.env, `${how} ${step}`).toEqual({ SESSION_SECRET: "4", DB_PASSWORD: "5" });
+        else continue;
+        expect(again.now.secrets[S]).toBe(4);
+      }
+  }, 60_000);
+  it("session: 예전 키를 뺀 뒤 멈췄으면 두 키를 함께 넣고 처음부터 다시 확인한다", () => {
+    const r = rotate("session", base({ env: { SESSION_SECRET: "4", DB_PASSWORD: "5" }, secrets: { [S]: 4, [D]: 5 }, marks: { "p8-session": "3-4-move" } }));
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.calls).not.toContain("versions add");
-    expect(r.now).toMatchObject({ job: "6", db: ["pw6"], label: "" });
-    const odd = rotate("db", { ...half, label: "1-2" });
-    expect(odd.status).toBe(1);
-    expect(odd.calls).not.toMatch(/set-password|versions add|jobs update/);
+    expect(r.calls.indexOf(`SESSION_SECRET_PREV=${S}:3`)).toBeGreaterThan(0);
+    expect(r.calls.indexOf(`SESSION_SECRET_PREV=${S}:3`)).toBeLessThan(r.calls.indexOf("--remove-secrets"));
   });
-  it("db: 예전 비밀번호를 막은 뒤 마무리 기록만 실패했으면, 다시 돌려도 예전 비밀번호를 되살리지 않고 막기만 이어서 한다", () => {
-    const stop = rotate("db", base(), { failOn: "--remove-labels" });
-    expect(stop.now).toMatchObject({ db: ["pw6"], label: "5-6-close" });
-    const again = rotate("db", stop.now);
-    expect(again.status, again.stdout + again.stderr).toBe(0);
-    expect(again.calls).not.toMatch(/--retain-password|versions add|services update /);
-    expect(again.now).toMatchObject({ db: ["pw6"], label: "" });
-    // 그 사이 웹이나 가져오기가 예전 판으로 돌아가 있으면 막지 않고 멈춘다
-    const odd = rotate("db", { ...stop.now, db: ["pw6", "pw5"], job: "5" });
-    expect(odd.status).toBe(1);
-    expect(odd.calls).not.toContain("--discard-dual-password");
+  it("db: 새 판으로 옮기기 시작한 뒤에는 비밀번호를 다시 넣지 않는다. 막던 중이었으면 웹·가져오기를 새 판으로 맞춘 뒤 막는다", () => {
+    for (const stage of ["move", "close"])
+      for (const web of ["5", "6"]) {
+        const r = rotate("db", { ...base({ env: { SESSION_SECRET: "3", DB_PASSWORD: web }, secrets: { [S]: 3, [D]: 6 } }), marks: { "p8-db": `5-6-${stage}` }, job: "5", db: ["pw6", "pw5"] });
+        expect(r.status, r.stdout + r.stderr).toBe(0);
+        expect(r.calls).not.toMatch(/versions add|--retain-password/);
+        expect(r.calls.indexOf("executions list")).toBeLessThan(r.calls.indexOf("--discard-dual-password"));
+        expect(r.now).toMatchObject({ job: "6", db: ["pw6"], marks: {}, env: { DB_PASSWORD: "6" } });
+      }
+  });
+  it("db: 회차를 기다리는 사이 웹이 예전 판으로 돌아가 있으면 예전 비밀번호를 막지 않는다", () => {
+    const r = rotate("db", base(), { onRuns: { DB_PASSWORD: "5" } });
+    expect(r.status).toBe(1);
+    expect(r.calls).not.toContain("--discard-dual-password");
+    alive(r.now);
+  });
+  it("기록과 웹의 판이 맞지 않거나, 다른 비밀을 바꾸던 중이면 아무것도 바꾸지 않는다", () => {
+    for (const [what, marks] of [["db", { "p8-db": "1-2-move" }], ["session", { "p8-session": "1-2-add" }], ["db", { "p8-session": "3-4-move" }], ["session", { "p8-db": "5-6-set" }], ["pin", { "p8-db": "5-6-close" }]] as const) {
+      const r = rotate(what, base({ marks }));
+      expect(r.status).toBe(1);
+      expect(r.calls).not.toMatch(/set-password|versions add|jobs update|services update/);
+      expect(r.now.marks).toEqual(marks);
+    }
+  });
+  it("비밀을 바꾸는 중의 배포는 기록을 보고 판을 고른다: 로그인 키는 두 판을 함께, 막던 중인 DB 비밀번호는 새 판. 기록을 읽지 못하면 멈춘다", () => {
+    const dep = (marks?: Record<string, string>) => /--update-secrets=(\S+)/.exec(deployFn("LOCK_ID=; lock_take deploy && deploy_service --image=x", { marks }).calls)?.[1];
+    expect(dep()).toBe(`SESSION_SECRET=${S}:3,DB_PASSWORD=${D}:5`);
+    expect(dep({})).toBe(`SESSION_SECRET=${S}:3,DB_PASSWORD=${D}:5`);
+    expect(dep({ "p8-session": "3-4-add" })).toBe(`SESSION_SECRET=${S}:3,DB_PASSWORD=${D}:5`);
+    expect(dep({ "p8-session": "3-4-move" })).toBe(`SESSION_SECRET=${S}:4,DB_PASSWORD=${D}:5,SESSION_SECRET_PREV=${S}:3`);
+    for (const st of ["add", "set", "move"]) expect(dep({ "p8-db": `5-6-${st}` })).toBe(`SESSION_SECRET=${S}:3,DB_PASSWORD=${D}:5`);
+    expect(dep({ "p8-db": "5-6-close" })).toBe(`SESSION_SECRET=${S}:3,DB_PASSWORD=${D}:6`);
+    const lost = deployFn("_rotation_json() { return 1; }; lock_take deploy && deploy_service --image=x");
+    expect(lost.status).not.toBe(0);
+    expect(lost.calls).not.toContain("run deploy");
+  });
+  it("비밀을 바꾸기 전 버전으로는 접속을 되돌리지 못한다. 옮기는 중인 DB 비밀번호는 둘 다 통한다", () => {
+    const ok = (rev: [string, string], marks?: Record<string, string>) => deployFn("rev_secrets_ok r-0", { marks, revs: { "r-0": rev } }).status === 0;
+    expect(ok(["3", "5"])).toBe(true);
+    expect(ok(["3", "latest"])).toBe(true);
+    expect(ok(["2", "5"])).toBe(false);
+    expect(ok(["3", "4"])).toBe(false);
+    expect(ok(["3", "5"], { "p8-db": "5-6-move" })).toBe(true);
+    expect(ok(["3", "6"], { "p8-db": "5-6-move" })).toBe(true);
+    expect(ok(["3", "5"], { "p8-db": "5-6-close" })).toBe(false);
+    expect(ok(["3", "5"], { "p8-session": "3-4-move" })).toBe(false);
   });
   it("바꾸는 동안 운영 잠금을 쥐고(웹 상태를 읽기 전에) 끝나거나 멈추면 푼다. 접속이 이전 버전에 묶여 있으면 바꾸지 않는다", () => {
     for (const what of ["pin", "session", "db"]) {

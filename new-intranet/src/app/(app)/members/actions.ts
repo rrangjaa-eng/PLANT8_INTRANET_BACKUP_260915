@@ -2,7 +2,7 @@
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireAdminTeam, startSession } from "@/lib/session";
-import { deleteMember, getMemberById, insertMember, updateMember, getMemberByNo, type Demoted } from "@/lib/repo/members";
+import { deleteMember, getMemberById, insertMember, sessionCut, updateMember, getMemberByNo, type Demoted } from "@/lib/repo/members";
 import type { Db } from "@/lib/db";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
@@ -70,15 +70,17 @@ export async function saveMember(fd: FormData) {
         throw new FormError("자기 계정은 로그인을 막거나 관리팀 밖의 팀으로 옮길 수 없습니다. 다른 관리팀 직원에게 부탁해 주세요.");
       // 「관리팀이 하나는 남는다」는 저장 트랜잭션 안에서 잠근 뒤 센다(updateMember)
       // 직원·비밀번호·팀장 정리·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다
+      let cut = 0;
       const { demoted } = await updateMember(no, str(fd, "_ver", 40), v, {
         pass: pass || undefined,
         alsoDo: async (c, r) => {
+          cut = await sessionCut(cur.neo_id, c);
           await audit(me, { kind: "member", action: "수정", num: no, title: `${v.neo_name} (${cur.neo_id})`, before: r.before, after: await getMemberByNo(no, c), note: pass ? "비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined }, c);
           await auditDemoted(me, v, r.demoted, c);
         },
       });
       // 내 비밀번호를 바꿨으면 다른 기기의 로그인은 끊기고, 지금 이 기기는 이어 준다
-      if (pass && no === me.neo_no) await startSession(me.neo_no);
+      if (pass && no === me.neo_no) await startSession(me.neo_no, cut);
       const was = noteDemoted(v, demoted);
       redirect(withMsg(back, `${v.neo_name} 직원 정보를 저장했습니다.${pass ? " 비밀번호도 바꿨습니다." : ""}${was}`));
     }

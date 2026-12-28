@@ -10,7 +10,7 @@ import { applySchema, pendingSchema } from "./lib/schema";
 import { restoreHeldNoDb } from "./lib/restoreHold";
 import { getCutover } from "./lib/cutover";
 import { logError } from "./lib/log";
-import { SECRETS_OK, lockedOutSecrets, sealStoredSecrets } from "./lib/settings";
+import { SECRETS_OK, sealStoredSecrets } from "./lib/settings";
 
 /** 자료를 통째로 바꾸는 중이면 그 까닭. 전환 중인데 이 버전이 더할 표가 있으면(새 배포) 오류: 표 없이 새 버전이 뜨지 않게 멈춘다 */
 async function replacing(): Promise<string | null> {
@@ -36,10 +36,9 @@ export async function applySchemaOnStart() {
   }
   // 평문으로 남은 메일 비밀번호를 암호로. 실패해도 서버는 켠다(그동안 평문 그대로 읽힌다)
   try {
-    const n = await sealStoredSecrets();
-    if (n) console.log(`[settings] 비밀 칸 ${n}개를 암호로 바꿈`);
+    const { resealed, locked } = await sealStoredSecrets();
+    if (resealed) console.log(`[settings] 비밀 칸 ${resealed}개를 암호로 바꿈`);
     // 열쇠를 바꾸는 중이면 이 확인 글이 있어야 예전 열쇠를 뺀다(deploy/rotate-secret.sh)
-    const locked = await lockedOutSecrets();
     if (locked.length) logError("settings", `비밀 칸이 지금 열쇠로 풀리지 않음: ${locked.join(", ")} (설정 화면에서 다시 입력)`);
     else console.log(SECRETS_OK);
   } catch (e) {

@@ -293,6 +293,58 @@ web_account() {
   retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$WEB_SA" --role=roles/cloudsql.client --condition=None >/dev/null
 }
 
+# ── 비밀 바꾸기 기록 ──
+# 하던 비밀 바꾸기(rotate-secret.sh)가 어디까지 갔는지는 이 기록 한 곳에만 적는다. 웹 버전에서 짐작하지 않는다: 이전 버전으로 되돌리거나 다시 배포하면 사라진다.
+# 자동 배포 계정도 읽을 수 있게(비밀 보관함은 못 읽음) 실행하지 않는 빈 Cloud Run 작업의 꼬리표 p8-session·p8-db 에 둔다. 요금은 없다. 바꾸는 중이 아니면 꼬리표가 없다.
+# 모양 「예전 판-새 판-단계」. 단계를 하기 **전에** 적고, 모두 확인한 뒤에만 지운다:
+#   add   새 판을 만드는 중(둘째 번호는 만들기 전 마지막 판)
+#   set   (db) DB 에 새 비밀번호를 넣는 중. 아직 아무도 새 판을 쓰지 않는다
+#   move  둘 다 통한다. 웹·가져오기를 새 판으로 옮기고 확인하는 중
+#   close (db) 예전 비밀번호를 막는 중. 이때부터 예전 판은 쓰지 않는다
+ROTATE_JOB="${SERVICE}-rotate"
+_rotation_json() {
+  local rc=0
+  gtry gcloud run jobs describe "$ROTATE_JOB" --project="$PROJECT_ID" --region="$REGION" || rc=$?
+  [ "$rc" != 2 ] || { echo '{}'; return 0; }
+  [ "$rc" = 0 ] || return 1
+  gcloud run jobs describe "$ROTATE_JOB" --project="$PROJECT_ID" --region="$REGION" --format=json
+}
+# rotation_read <session|db>  → 기록 한 줄. 바꾸는 중이 아니면 빈 값, 읽지 못하면 실패(없음으로 넘겨짚지 않는다)
+rotation_read() { local j; j="$(tryread _rotation_json)" || { echo "비밀 바꾸기 기록을 읽지 못했습니다." >&2; return 1; }; jq -r --arg k "p8-$1" '.metadata.labels[$k] // empty' <<<"$j"; }
+# 비밀을 바꾸는 중이라 지금 버전의 판을 이어 쓰면 안 될 때 써야 하는 판. 이어 써도 되면 빈 값.
+# 로그인 서명 키는 새 서버가 메일 비밀번호를 이미 새 키로 다시 잠갔을 수 있어 새 판과 예전 판을 함께 넣는다. DB 비밀번호는 예전 것이 막혔을 수 있는 때(close)만 새 판
+#   rotating_ver <SESSION_SECRET | SESSION_SECRET_PREV | DB_PASSWORD>
+rotating_ver() {
+  local kind=session r old new
+  [ "$1" != DB_PASSWORD ] || kind=db
+  r="$(rotation_read "$kind")" || return 1
+  IFS=- read -r old new r <<<"$r"
+  case "$1/$r" in SESSION_SECRET/move|DB_PASSWORD/close) printf '%s' "$new" ;; SESSION_SECRET_PREV/move) printf '%s' "$old" ;; esac
+}
+# 직원 접속을 그 버전으로 넘겨도 비밀이 통하는가(이전 버전으로 되돌리기 전에 부른다). 비밀을 바꾼 뒤의 옛 버전은 막힌 DB 비밀번호나 버린 로그인 서명 키를 쥐고 있다
+#   rev_secrets_ok <버전 이름>  → 0 이면 됨, 아니면 까닭을 적고 1
+rev_secrets_ok() {
+  local json now to n want have r old new secret
+  json="$(web_json)" && now="$(gcloud run revisions describe "$(_serving_rev "$json")" --project="$PROJECT_ID" --region="$REGION" --format=json)" \
+    && to="$(gcloud run revisions describe "$1" --project="$PROJECT_ID" --region="$REGION" --format=json)" || { echo "버전이 쓰는 비밀을 읽지 못했습니다." >&2; return 1; }
+  _env_ver() { jq -r --arg n "$1" '[.spec.containers[].env[]? | select(.name == $n) | .valueFrom.secretKeyRef.key // empty][0] // empty' <<<"$2"; }
+  for n in SESSION_SECRET DB_PASSWORD; do
+    secret="$SECRET_SESSION"; [ "$n" != DB_PASSWORD ] || secret="$SECRET_DB_PASS"
+    have="$(_env_ver "$n" "$to")"; want="$(rotating_ver "$n")" || return 1
+    [ -n "$want" ] || want="$(_env_ver "$n" "$now")"
+    # 고정하기 전 버전은 latest 로 돈다: 켜질 때 읽을 번호로 견준다
+    if [ "$have" = latest ] && [ "$want" != latest ]; then have="$(gcloud secrets versions describe latest --secret="$secret" --project="$PROJECT_ID" --format='value(name)' | sed 's#.*/##')" || return 1; fi
+    [ "$have" != "$want" ] || continue
+    if [ "$n" = DB_PASSWORD ]; then
+      r="$(rotation_read db)" || return 1
+      IFS=- read -r old new r <<<"$r"
+      # 옮기는 중에는 둘 다 통한다
+      if [ "$r" = move ] && { [ "$have" = "$old" ] || [ "$have" = "$new" ]; }; then continue; fi
+    fi
+    echo "$1 버전은 비밀을 바꾸기 전 버전이라($n ${have:-없음}판, 지금은 ${want}판) 접속을 넘기지 않습니다. 고친 코드를 새로 배포하세요." >&2; return 1
+  done
+}
+
 # 비밀 판(버전) 고정. 「:latest」는 서버 한 대가 켜질 때마다 그때의 최신 판을 읽는다. 그래서 비밀에 새 판을 넣은 뒤로는
 # 새로 켜진 서버와 이미 켜져 있던 서버가 서로 다른 값을 쓸 수 있다(로그인 서명 키면 요청이 어느 서버로 가느냐에 따라 로그아웃).
 # 배포는 지금 운영 웹이 쓰는 판을 그대로 이어 쓰고, 판을 바꾸는 일은 deploy/rotate-secret.sh 한 곳에서만 한다.
@@ -303,6 +355,8 @@ secret_ver() {
   local v="" json rev
   json="$(web_json)" || return 1
   if [ -n "$json" ]; then
+    v="$(rotating_ver "$1")" || return 1
+    [ -z "$v" ] || { printf '%s' "$v"; return 0; }
     # 가장 새 설정이 아니라 지금 직원 접속을 받는 버전에서 읽는다: 접속을 못 넘긴 새 버전이 다른 판을 적어 두었을 수 있다
     rev="$(_serving_rev "$json")" || return 1
     [ -z "$rev" ] || json="$(gcloud run revisions describe "$rev" --project="$PROJECT_ID" --region="$REGION" --format=json)" || return 1
@@ -325,15 +379,15 @@ db_pass() { local v; v="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" && gcloud s
 # --update-* 를 쓴다: 나중에 따로 넣은 설정(메일 SMTP_* 등)이 재배포 때 지워지지 않게
 # 실행 계정은 웹 전용 계정 하나. 프로젝트 기본 계정으로 돌면 프로젝트의 모든 비밀(업로드 열쇠 포함)을 읽을 수 있었다
 deploy_service() {
-  local s d
+  local s d p
   # 잠금을 얻은 뒤에 비밀 판을 읽고, 빌드(--source)까지 끝날 때까지 쥐고 있으므로 그 사이 비밀이 바뀔 수 없다
   lock_mine || return 1
-  s="$(secret_ver SESSION_SECRET "$SECRET_SESSION")" && d="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" || return 1
+  s="$(secret_ver SESSION_SECRET "$SECRET_SESSION")" && d="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" && p="$(rotating_ver SESSION_SECRET_PREV)" || return 1
   gcloud run deploy "$SERVICE" --project="$PROJECT_ID" --region="$REGION" \
     --service-account="$WEB_SA" \
     --add-cloudsql-instances="$CONN" \
     --update-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB},APP_COMMIT=${APP_COMMIT}" \
-    --update-secrets="SESSION_SECRET=${SECRET_SESSION}:${s},DB_PASSWORD=${SECRET_DB_PASS}:${d}" \
+    --update-secrets="SESSION_SECRET=${SECRET_SESSION}:${s},DB_PASSWORD=${SECRET_DB_PASS}:${d}${p:+,SESSION_SECRET_PREV=${SECRET_SESSION}:${p}}" \
     --min-instances=0 --max-instances=2 --memory=512Mi --quiet "$@" || return 1
   # 올리는 사이 누가 잠금을 손으로 풀었으면 접속을 넘기기 전에 멈춘다
   lock_mine
