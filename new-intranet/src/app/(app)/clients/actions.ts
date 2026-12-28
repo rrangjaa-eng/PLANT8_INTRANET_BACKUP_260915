@@ -1,9 +1,10 @@
 "use server";
+import { checkDelete } from "@/lib/fresh";
 import { reserveBillsOfClient } from "@/lib/repo/reserve";
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { clientByCode, clientByName, clientProjectCount, deleteClient, getClient, insertClient, updateClient } from "@/lib/repo/masters";
+import { CLIENT_VER, clientByCode, clientByName, clientProjectCount, deleteClient, getClient, insertClient, updateClient } from "@/lib/repo/masters";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { josa } from "@/lib/josa";
@@ -42,6 +43,7 @@ export async function removeClient(fd: FormData) {
     if (!c) redirect(withMsg(back, "이미 삭제된 클라이언트입니다."));
     // 쓰는 프로젝트는 지우는 트랜잭션 안에서 클라이언트 행을 잠근 뒤 센다 (masters.deleteUnused)
     const gone = !(await deleteClient(c.num, async (db) => {
+      checkDelete(str(fd, "_ver", 40), await getClient(c.num, db), CLIENT_VER);
       const used = c.partner_id ? await clientProjectCount(c.partner_id, db) : 0;
       if (used) return `「${c.partner_name ?? ""}」${josa(String(c.partner_name ?? ""), "은는")} 프로젝트 ${used}건에 쓰이고 있어 삭제할 수 없습니다. 지우면 그 프로젝트를 고칠 때 클라이언트를 다시 골라야 합니다.`;
       // 리저브 장부는 클라이언트를 번호로 가리키고 전환 때도 비우지 않는다: 지우면 그 클라이언트의 잔액을 볼 곳이 없어진다

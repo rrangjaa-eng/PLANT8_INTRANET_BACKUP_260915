@@ -66,6 +66,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                 <td className="row-actions">
                   <a className="btn mini" href={"/clients" + qs({ ...keep, edit: c.num })} aria-label={`${c.partner_name ?? ""} 수정`}>수정</a>
                   <ActionForm action={removeClient}>
+                    <input type="hidden" name="_ver" value={verOf(c, CLIENT_VER)} />
                     <input type="hidden" name="num" value={c.num} />
                     <input type="hidden" name="back" value={back} />
                     <DelButton message={`「${c.partner_name ?? ""}」 클라이언트를 삭제하시겠습니까?`} what={c.partner_name ?? "클라이언트"} />

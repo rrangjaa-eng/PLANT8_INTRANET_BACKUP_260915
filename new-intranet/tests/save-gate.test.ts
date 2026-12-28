@@ -105,7 +105,7 @@ describe("오래 걸리는 저장", () => {
       await exec("UPDATE app_save_running SET started_at = DATE_SUB(started_at, INTERVAL 5 MINUTE)");
       const now = Date.now();
       vi.spyOn(Date, "now").mockReturnValue(now + 5 * 60_000);
-      await rows("SELECT 1");
+      await rows("SELECT 2");
       vi.restoreAllMocks();
       at = await one<{ m: number }>("SELECT ABS(TIMESTAMPDIFF(MINUTE, started_at, ?)) m FROM app_save_running", [(await import("@/lib/db")).nowKst()]);
       return { ok: true, msg: "" };

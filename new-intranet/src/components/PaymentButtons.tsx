@@ -3,7 +3,7 @@ import { PAY_APPROVE_TONE } from "./btnTone";
 import { DATE_RANGE } from "@/lib/dates";
 import { isRejectAction, PAYMENT_ACTION_LABEL, paymentActions, type PaymentAction } from "@/lib/rules";
 import type { Member } from "@/lib/roles";
-import { PAYMENT_BODY, type Payment } from "@/lib/repo/payments";
+import { PAYMENT_BODY, PAYMENT_VER, type Payment } from "@/lib/repo/payments";
 import { verOf } from "@/lib/action";
 import { ConfirmButton } from "./Confirm";
 import { decidePayment, removePayment, savePayDue } from "@/app/(app)/payments/actions";
@@ -37,6 +37,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
       {acts.map((a) =>
         a === "delete" ? (
           <ActionForm key={a} action={removePayment}>
+            <input type="hidden" name="_ver" value={verOf(p, PAYMENT_VER)} />
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="back" value={back} />
             <DelButton message="페이먼트를 삭제하시겠습니까?" label={!compact} what={compact ? `P.NO ${p.num} 페이먼트` : undefined} />

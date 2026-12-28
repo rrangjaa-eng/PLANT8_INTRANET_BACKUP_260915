@@ -8,6 +8,7 @@ import { tx, type Db } from "@/lib/db";
 import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
 import { isMgmt } from "@/lib/roles";
 import { getCardUse } from "@/lib/repo/cards";
+import { checkDelete } from "@/lib/fresh";
 import { deleteLine, getLine, insertLine, LINE_VER, updateLine, updateLineCells, type Line, type LineInput, type LockedLine } from "@/lib/repo/lines";
 import { linePayments, paymentForLine } from "@/lib/repo/payments";
 import { fixLineCompany, lockLineForEdit, lockLinesForEdit } from "@/lib/repo/lineLock";
@@ -396,7 +397,7 @@ export async function removeLine(fd: FormData) {
     if (!orphanCard && !lineEditable(line, p, pay)) throw new FormError("페이먼트 결재가 진행 중이거나 승인된 항목은 지울 수 없습니다.");
     if (pay) throw new FormError(`페이먼트(P.NO ${pay.num})에 묶인 항목입니다. 페이먼트를 먼저 지워 주세요.`);
     // 화면을 연 때의 지문과 견준다. 잠근 뒤에는 lockLineForEdit 가 여기서 읽은 항목과 다시 견준다
-    if (!sameVer(str(fd, "_ver", 40), verOf(line, LINE_VER))) throw new FormError("이 화면을 연 뒤에 다른 사람이 이 항목을 고쳐 삭제하지 않았습니다. 바뀐 내용을 확인하고, 그래도 지우려면 「삭제」를 다시 눌러 주세요.");
+    checkDelete(str(fd, "_ver", 40), line, LINE_VER);
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
       await deleteLine(await lockLineForEdit(line, c, { forDelete: true, mayDropOrphanCard: isMgmt(me) }), c);

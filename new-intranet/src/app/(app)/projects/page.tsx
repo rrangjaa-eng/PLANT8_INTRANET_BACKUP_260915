@@ -1,3 +1,4 @@
+import { verOf } from "@/lib/ver";
 import { DateInput } from "@/components/DateInput";
 import { projectTone } from "@/components/btnTone";
 import Link from "next/link";
@@ -14,7 +15,7 @@ import { deptLabel, isAdminTeam, isMgmt, sameId, teamName, teamOfSubteam } from 
 import { getSettings } from "@/lib/settings";
 import { noLeaderText, projectDeleteBlock, projectRequested, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_STEP_LABEL, stuckNoLeader, type ProjectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
-import { childrenOf, listProjects, PROJECT_SORT, projectSeen, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
+import { PROJECT_DELETE_VER, childrenOf, listProjects, PROJECT_SORT, projectSeen, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
@@ -255,6 +256,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   {delCol && <td className="m-del print-drop">
                     {!projectDeleteBlock(me, p, childrenOf(p)) && (
                       <ActionForm action={removeProject}>
+                        <input type="hidden" name="_ver" value={verOf(p, PROJECT_DELETE_VER)} />
                         <input type="hidden" name="pro_num" value={p.pro_num} />
                         <input type="hidden" name="back" value={back} />
                         <DelButton message={deleteMessage(p)} what={p.project_name ?? "프로젝트"} />

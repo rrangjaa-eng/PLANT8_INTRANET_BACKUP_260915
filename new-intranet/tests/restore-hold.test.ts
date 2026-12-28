@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, one, pool, rows } from "@/lib/db";
 import { savesBlocked } from "@/lib/cutover";
@@ -265,5 +265,31 @@ describe("되살리는 동안 저장 막기 (로컬 DB)", () => {
     await exec(`DROP DATABASE \`${hold}\``);
     expect(await savesBlocked()).toBe(before);
     expect(await restoreHeld()).toBe(false);
+  });
+});
+
+describe("되살리는 동안의 로그인·열람 기록", () => {
+  const seen = async (held: boolean | "모름", e: { kind: "login" | "partner" | "line"; action: string }) => {
+    const { audit } = await import("@/lib/audit");
+    const out: string[] = [];
+    const spy = vi.spyOn(process.stderr, "write").mockImplementation((s) => (out.push(String(s)), true));
+    const db = { query: async (sql: string) => {
+      if (!/INSERT/.test(sql) && held === "모름") throw new Error("Unknown database");
+      return [/INSERT/.test(sql) ? { insertId: 1, affectedRows: 1 } : [{ held: held ? 1 : 0 }], []];
+    } };
+    try {
+      await audit({ neo_id: "zq", neo_name: "홍길동" }, { ...e, num: 7, title: "가나업체" }, db as never);
+    } finally {
+      spy.mockRestore();
+    }
+    return out.join("");
+  };
+  it("서버 기록에도 남기고(이름·업체명 없이), 평소와 다른 저장에는 남기지 않는다", async () => {
+    const a = await seen(true, { kind: "login", action: "로그인" });
+    expect(a).toContain("[audit] 경고: 되살리는 중 로그인: zq");
+    expect(a).not.toMatch(/홍길동|가나업체/);
+    expect(await seen("모름", { kind: "partner", action: "열람" })).toContain("되살리는 중 열람(partner): zq 번호 7");
+    expect(await seen(false, { kind: "login", action: "로그인" })).toBe("");
+    expect(await seen(true, { kind: "line", action: "수정" })).toBe("");
   });
 });

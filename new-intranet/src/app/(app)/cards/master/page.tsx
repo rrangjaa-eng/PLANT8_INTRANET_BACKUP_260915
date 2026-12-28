@@ -1,4 +1,5 @@
-import { CARD_MASTER_SORT, getCard, listCards } from "@/lib/repo/masters";
+import { verOf } from "@/lib/ver";
+import { CARD_MASTER_VER, CARD_MASTER_SORT, getCard, listCards } from "@/lib/repo/masters";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
@@ -59,6 +60,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
                       : <ConfirmButton className="btn mini" message={`「${c.card_name ?? ""}」 카드를 사용 중지하시겠습니까?\n사용 내역은 그대로 남고, 사용 등록 화면의 카드 선택에서만 빠집니다.`}>사용 중지</ConfirmButton>}
                   </ActionForm>
                   <ActionForm action={removeCard}>
+                    <input type="hidden" name="_ver" value={verOf(c, CARD_MASTER_VER)} />
                     <input type="hidden" name="num" value={c.num} />
                     <input type="hidden" name="back" value={back} />
                     <DelButton message={`「${c.card_name ?? ""}」 카드를 삭제하시겠습니까?`} what={c.card_name ?? "카드"} />

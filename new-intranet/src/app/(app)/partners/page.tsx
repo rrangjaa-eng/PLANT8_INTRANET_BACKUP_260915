@@ -103,6 +103,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                 <td className="row-actions">
                   <a className="btn mini" href={"/partners" + qs({ q: q.q, ...sp2, page: page > 1 ? page : undefined, edit: p.num })} aria-label={`${p.company ?? ""} 수정`}>수정</a>
                   <ActionForm action={removePartner}>
+                    <input type="hidden" name="_ver" value={verOf(p, PARTNER_VER)} />
                     <input type="hidden" name="num" value={p.num} />
                     <input type="hidden" name="back" value={back} />
                     <DelButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} what={p.company ?? "업체"} />

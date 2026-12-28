@@ -270,7 +270,7 @@ export type Card = { num: number; card_num: string | null; card_name: string | n
 export const CARD_MASTER_SORT: Record<string, string> = { name: sqlText("K.card_name"), num: sqlText("K.card_num"), stopped: "stopped" };
 const CARD_SELECT = "SELECT K.num, K.card_num, K.card_name, (O.card_id IS NOT NULL) AS stopped FROM fone_card K LEFT JOIN app_card_off O ON O.card_id = K.num";
 export const listCards = (sort?: Sort) => rows<Card>(`${CARD_SELECT} ORDER BY ${orderSql(sort, CARD_MASTER_SORT, "K.num ASC")}`);
-export const getCard = (num: number) => one<Card>(`${CARD_SELECT} WHERE K.num = ?`, [num]);
+export const getCard = (num: number, db: Db = pool()) => one<Card>(`${CARD_SELECT} WHERE K.num = ?`, [num], db);
 /**
  * 새로 고를 수 있는 카드 (사용 중지한 카드는 뺀다). keep: 고치는 중인 내역에 이미 적힌 카드번호. 중지했더라도 그 내역에서는 그대로 둘 수 있다.
  * 고르는 칸(CardForm)과 서버 검사(stoppedCardNote)가 이 함수 하나를 쓴다. 관리 화면·검색 칸은 중지한 카드도 보이게 listCards 를 쓴다.
@@ -303,6 +303,8 @@ export async function cardNumberTaken(cardNum: string, exceptId = 0, db: Db = po
   const dup = await one<Card>(`${CARD_SELECT} WHERE ${copyIsSql("K.card_num")} AND K.num <> ? ORDER BY K.num ASC LIMIT 1`, [cardNum.trim(), exceptId], db);
   return dup ? `카드번호 「${cardNum}」${josa(String(cardNum), "은는")} 이미 「${dup.card_name ?? ""}」로 등록되어 있습니다.` : "";
 }
+/** 카드 지문에 쓰는 칸 */
+export const CARD_MASTER_VER = ["card_name", "card_num"];
 const CARD_LOCK = { name: "plant8:card-master", busy: () => new FormError("다른 사람이 카드를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
 async function assertCardNumberFree(cardNum: string, exceptId: number, c: Db) {
   const note = await cardNumberTaken(cardNum, exceptId, c);
@@ -357,6 +359,9 @@ export const deleteCard = (num: number, why: InUse) =>
 export type Cate1 = { cate_num: number; cate_title: string; stopped: number };
 export type Cate2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string; SUBCATE_ALIGN: number | null; stopped: number };
 
+/** 분류 지문에 쓰는 칸 */
+export const CATE1_VER = ["cate_title"];
+export const CATE2_VER = ["SUBCATE_TIT", "SUBCATE_ALIGN"];
 const CATE1_SELECT = "SELECT C.cate_num, C.cate_title, (O.cate_id IS NOT NULL) AS stopped FROM REPORT_CATEGORY1 C LEFT JOIN app_cate_off O ON O.level = 1 AND O.cate_id = C.cate_num";
 const CATE2_SELECT = "SELECT C.NUM, C.CATE_NUM, C.SUBCATE_TIT, C.SUBCATE_ALIGN, (O.cate_id IS NOT NULL) AS stopped FROM REPORT_CATEGORY2 C LEFT JOIN app_cate_off O ON O.level = 2 AND O.cate_id = C.NUM";
 /** 중지한 것까지 모두(설정 화면용). 새로 고르는 칸은 pickableCates() 를 쓴다 */
@@ -465,8 +470,8 @@ export async function categoryUsage(): Promise<{ c1: Map<number, number>; c2: Ma
   }
   return { c1, c2 };
 }
-export const getCate1 = (num: number) => one<Cate1>(`${CATE1_SELECT} WHERE C.cate_num = ?`, [num]);
-export const getCate2 = (num: number) => one<Cate2>(`${CATE2_SELECT} WHERE C.NUM = ?`, [num]);
+export const getCate1 = (num: number, db: Db = pool()) => one<Cate1>(`${CATE1_SELECT} WHERE C.cate_num = ?`, [num], db);
+export const getCate2 = (num: number, db: Db = pool()) => one<Cate2>(`${CATE2_SELECT} WHERE C.NUM = ?`, [num], db);
 export const cate1ByTitle = (title: string) => one<Cate1>(`${CATE1_SELECT} WHERE C.cate_title = ? LIMIT 1`, [title]);
 /** 만드는 저장은 트랜잭션으로 한다: 두 번 눌림 방지 표가 같은 트랜잭션에 적힌다(once.ts) */
 export const insertCate1 = (title: string) => tx((c) => exec("INSERT INTO REPORT_CATEGORY1 (cate_title) VALUES (?)", [title], c));

@@ -1,7 +1,8 @@
+import { verOf } from "@/lib/ver";
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, sp } from "@/lib/form";
-import { categoryUsage, listCate1, listCate2 } from "@/lib/repo/masters";
+import { CATE1_VER, CATE2_VER, categoryUsage, listCate1, listCate2 } from "@/lib/repo/masters";
 import { isFixedCate1, isFixedCate2 } from "@/lib/cateRules";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
@@ -69,6 +70,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                   )}
                   {!isFixedCate1(c.cate_num) && (
                     <ActionForm action={removeCate1}>
+                      <input type="hidden" name="_ver" value={verOf(c, CATE1_VER)} />
                       <input type="hidden" name="num" value={c.cate_num} />
                       <DelButton message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 지우시겠습니까?`} what={`대분류 ${c.cate_title}`} />
                     </ActionForm>
@@ -138,6 +140,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                                 : <ConfirmButton className="btn small" message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 사용 중지하시겠습니까?\n이미 적은 항목은 그대로 남고, 새로 고르는 칸에서만 빠집니다.`}>사용 중지</ConfirmButton>}
                             </ActionForm>
                             <ActionForm action={removeCate2}>
+                              <input type="hidden" name="_ver" value={verOf(x, CATE2_VER)} />
                               <input type="hidden" name="num" value={x.NUM} />
                               <DelButton message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 지우시겠습니까?`} what={`소분류 ${x.SUBCATE_TIT}`} />
                             </ActionForm>

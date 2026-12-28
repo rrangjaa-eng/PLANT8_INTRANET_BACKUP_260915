@@ -22,5 +22,8 @@ export const sameVer = (sent: string, now: string) => sent !== "" && sent === no
 /** 지문이 달라 저장을 받지 않을 때의 안내 (저장 화면 공통) */
 export const STALE_SAVE = "이 화면을 연 뒤에 다른 사람이 같은 내용을 고쳤습니다. 내가 적던 내용은 다시 채워 두었습니다. 확인하고 한 번 더 저장하면 내 내용으로 저장됩니다.";
 
+/** 지문이 달라 지우지 않을 때의 안내 (삭제 단추 공통) */
+export const STALE_DELETE = "이 화면을 연 뒤에 다른 사람이 이 내용을 고쳐 삭제하지 않았습니다. 바뀐 내용을 확인하고, 그래도 지우려면 「삭제」를 다시 눌러 주세요.";
+
 /** 여러 지문을 하나로 (프로젝트 + 견적 줄처럼 여러 행을 함께 보고 승인하는 것) */
 export const verJoin = (parts: string[]) => createHash("sha1").update(parts.join(",")).digest("hex").slice(0, 16);

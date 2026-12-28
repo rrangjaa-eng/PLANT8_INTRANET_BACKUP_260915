@@ -224,6 +224,8 @@ export const PROJECT_VER = [...PROJECT_SAVE_COLS.filter((k) => !DERIVED_COLS.inc
  * 결재자가 보고 승인하는 프로젝트 내용: 프로젝트 칸(승인 상태 칸은 뺌) + 견적 줄 전부(줄의 페이먼트 진행 상태는 뺌).
  * 승인 단추가 화면을 열 때의 지문(projectSeen)을 보내고, 승인할 때 프로젝트 행을 잠근 뒤 지금 지문과 같을 때만 받는다 (* 예전엔 팀장이 화면을 연 뒤 직원이 견적을 고쳐도, 아직 팀장 승인이 없던 때라 풀릴 승인이 없어 고친 견적이 그대로 승인됐다).
  */
+/** 삭제할 때 견주는 칸: 저장 내용과, 함께 지워지는 견적 항목 건수(목록의 line_n). 확인 창이 이 건수를 말한다 */
+export const PROJECT_DELETE_VER = [...PROJECT_VER, "line_n"];
 const PROJECT_BODY = PROJECT_VER.filter((k) => !k.startsWith("confirm_"));
 /** 프로젝트 결재자가 보는 줄 내용: 줄 칸(LINE_BODY) + 조정 줄인가(페이먼트로 올릴 줄인지가 바뀌면 다시 보게) */
 const SEEN_LINE = [...LINE_BODY, "line_adjust"];

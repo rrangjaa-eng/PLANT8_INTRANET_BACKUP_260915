@@ -1,3 +1,4 @@
+import { verOf } from "../ver";
 import { exec, nowKst, one, rows, tx, type Db } from "../db";
 import { FormError } from "../form";
 import { lockFresh } from "../fresh";
@@ -296,13 +297,14 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
  * 돌려주는 값: 이번에 지웠으면 true, 그사이 다른 사람이 먼저 지웠으면 false.
  * 두 사람이 같은 내역을 함께 지우면 늦은 쪽은 지운 것이 없으므로 「삭제했습니다」·변경 기록을 남기지 않게 알린다.
  */
-export async function deleteCardUse(num: number, me?: Member): Promise<boolean> {
+export async function deleteCardUse(num: number, me?: Member, seen?: (now: CardUse) => void): Promise<boolean> {
   return tx(async (conn) => {
     const peek = await peekCardEvent(num, conn);
     if (peek === undefined) return false; // 이미 지워짐
     const lockCard = async () => {
-      const r = await one<CardOwnerRow & { event_num: number | null }>("SELECT event_num, writeID, neo_subteam FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
+      const r = await one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
       if (!r) throw new FormError("그사이 삭제된 내역입니다.");
+      seen?.(r); // 화면을 연 뒤 고쳐졌으면 지우지 않는다
       return r;
     };
     await lockCardProjects([peek], conn, { owner: { me, lockCard } });
@@ -311,9 +313,9 @@ export async function deleteCardUse(num: number, me?: Member): Promise<boolean> 
   }, undefined, { readCommitted: true });
 }
 
-/** 이 프로젝트에 남아 있는 법인카드 사용 번호 (견적 줄의 card_num 과 맞춰 본다) */
-export async function cardNumsForProject(proNum: number) {
-  return new Set((await rows<{ num: number }>("SELECT num FROM CARD_USED WHERE event_num = ?", [proNum])).map((r) => Number(r.num)));
+/** 이 프로젝트에 남아 있는 법인카드 사용: 번호 → 지문 (견적 줄의 card_num 과 맞춰 보고, 삭제 단추에 실어 보낸다) */
+export async function cardVersForProject(proNum: number) {
+  return new Map((await rows<CardUse>("SELECT * FROM CARD_USED WHERE event_num = ?", [proNum])).map((r) => [Number(r.num), verOf(r, CARD_VER)]));
 }
 
 /** 법인카드 검색의 「사용한 팀」 목록: 이 사람이 볼 수 있는 사용 내역에 실제로 있는 팀만 */

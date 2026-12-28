@@ -11,7 +11,8 @@
  */
 import { exec, nowKst, one, rows, type Db, pool } from "./db";
 import { likeOf, orderSql, sqlText, type Sort } from "./sort";
-import { errorSummary, logError } from "./log";
+import { errorSummary, logError, logWarn } from "./log";
+import { restoreHeld } from "./restoreHold";
 import { maskAccountNo } from "./bankAccount";
 
 export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "reserve" | "login";
@@ -120,11 +121,21 @@ export type AuditEntry = {
 };
 
 /**
+ * DB 를 되살리는 동안에도 받는 두 가지(로그인·열람)는 그 DB 가 통째로 바뀌면서 기록이 함께 사라질 수 있다. 서버 기록에도 한 줄 남긴다
+ * (docs/operations.md 「DB 되살리기」). 되살리는 중인지 알 수 없을 때(DB 가 잠깐 없음)도 남긴다. 이름·업체명·계좌는 적지 않는다
+ */
+async function noteWhileRestoring(actor: Actor, e: AuditEntry, db: Db) {
+  if (await restoreHeld(undefined, db).catch(() => true)) logWarn("audit", `되살리는 중 ${e.kind === "login" ? e.action : `${VIEW_ACTION}(${e.kind})`}: ${actor.neo_id || "-"}${e.num ? ` 번호 ${e.num}` : ""}`);
+}
+
+/**
  * 기록 한 건. 수정인데 바뀐 칸이 없으면 남기지 않는다(false).
  * db 를 넘기면 그 트랜잭션 안에서 쓴다(본 작업이 취소되면 기록도 함께 취소).
  */
 export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promise<boolean> {
+  const lossy = e.kind === "login" || e.action === VIEW_ACTION;
   try {
+    if (lossy) await noteWhileRestoring(actor, e, db);
     let detail: Record<string, unknown> | null = null;
     if (e.before && e.after) {
       const changes = diffRows(e.before, e.after);

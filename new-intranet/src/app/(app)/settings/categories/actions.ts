@@ -1,4 +1,5 @@
 "use server";
+import { checkDelete } from "@/lib/fresh";
 import { redirect } from "next/navigation";
 import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, num, str, text, withMsg } from "@/lib/form";
@@ -6,7 +7,7 @@ import { firstTime, run } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { josa } from "@/lib/josa";
 import {
-  cate1ByTitle, cate2CountOf, cate2NameTaken, deleteCate1, deleteCate2, getCate1, getCate2, insertCate1, insertCate2,
+  CATE1_VER, CATE2_VER, cate1ByTitle, cate2CountOf, cate2NameTaken, deleteCate1, deleteCate2, getCate1, getCate2, insertCate1, insertCate2,
   listCate2, renameCate1, setCateOff, updateCate2, usageOfCate,
 } from "@/lib/repo/masters";
 import { isFixedCate1, isFixedCate2 } from "@/lib/cateRules";
@@ -62,6 +63,7 @@ export async function removeCate1(fd: FormData) {
     if (isFixedCate1(cur.cate_num)) throw new FormError(FIXED);
     // 남은 소분류·쓰는 곳은 지우는 트랜잭션 안에서 대분류를 잠근 뒤 센다 (masters.deleteUnused)
     const gone = !(await deleteCate1(cur.cate_num, async (c) => {
+      checkDelete(str(fd, "_ver", 40), await getCate1(cur.cate_num, c), CATE1_VER);
       const subs = await cate2CountOf(cur.cate_num, c);
       if (subs) return `「${cur.cate_title}」에 소분류 ${subs}개가 남아 있어 지울 수 없습니다. 소분류를 먼저 지워 주세요.`;
       const used = await usageOfCate(1, cur.cate_num, c);
@@ -114,6 +116,7 @@ export async function removeCate2(fd: FormData) {
     const c1 = Number(cur.CATE_NUM);
     if (isFixedCate2(cur.NUM)) throw new FormError(FIXED);
     const gone = !(await deleteCate2(cur.NUM, async (c) => {
+      checkDelete(str(fd, "_ver", 40), await getCate2(cur.NUM, c), CATE2_VER);
       const used = await usageOfCate(2, cur.NUM, c);
       return used ? `「${cur.SUBCATE_TIT}」${josa(String(cur.SUBCATE_TIT), "은는")} 견적 항목·법인카드 내역 ${used}건에 쓰이고 있어 지울 수 없습니다.${cur.stopped ? " 이미 사용 중지한 분류라 새로 고르는 칸에는 나오지 않습니다." : ` 더 쓰지 않는 분류면 「사용 중지」를 눌러 주세요. ${KEPT}`}` : "";
     }));

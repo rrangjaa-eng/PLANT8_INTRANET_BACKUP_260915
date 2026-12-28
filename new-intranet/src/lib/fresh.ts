@@ -8,11 +8,20 @@
 import type { PoolConnection } from "mysql2/promise";
 import { one } from "./db";
 import { FormError } from "./form";
-import { sameVer, STALE_SAVE, verOf } from "./ver";
+import { sameVer, STALE_DELETE, STALE_SAVE, verOf } from "./ver";
 
 /** 지문 견주기: 잠근 뒤 읽은 지금 값(now)의 지문이 화면이 보낸 지문(sent)과 다르면 저장하지 않는다 */
 export function checkSeen(sent: string, now: object | null | undefined, keys: readonly string[]): void {
   if (!sameVer(sent, verOf(now, [...keys]))) throw new FormError(STALE_SAVE);
+}
+
+/**
+ * 지우기 전 지문 견주기: 삭제 단추를 그릴 때 본 내용과 지금 내용이 다르면 지우지 않는다. 지우는 트랜잭션에서 행을 잠근 뒤 부른다.
+ * 삭제 단추는 모두 지문(_ver)을 보내고 삭제 동작은 모두 이것(또는 저장과 같은 견주기)을 거친다(tests/stale-delete.test.ts).
+ * 예전엔 저장만 견주고 삭제는 번호만 보내, 옛 화면에서 누른 삭제가 다른 직원이 방금 고친 내용을 말없이 지웠다.
+ */
+export function checkDelete(sent: string, now: object | null | undefined, keys: readonly string[]): void {
+  if (now && !sameVer(sent, verOf(now, [...keys]))) throw new FormError(STALE_DELETE);
 }
 
 /**

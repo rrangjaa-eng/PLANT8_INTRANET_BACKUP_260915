@@ -586,10 +586,11 @@ export async function applyPaymentAction(
   }, undefined, PAYMENT_LOCK_TX);
 }
 
-export async function deletePayment(num: number, actor: Member): Promise<Payment | null> {
+export async function deletePayment(num: number, actor: Member, seen?: (now: Payment) => void): Promise<Payment | null> {
   return tx(async (c) => {
     const p = await lockPaymentWithLines(num, c);
     if (!p || !paymentActions(actor, p).includes("delete")) return null;
+    seen?.(p); // 화면을 연 뒤 고쳐졌으면 지우지 않는다
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [p.num], c);
     // 이 번호에 붙여 둔 기록도 함께 지운다 (남으면 나중에 같은 번호의 다른 건에 붙는다)
     for (const { table } of PAYMENT_TABLES) await exec(`DELETE FROM ${table} WHERE pay_num = ?`, [p.num], c);
