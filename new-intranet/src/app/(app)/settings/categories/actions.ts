@@ -138,8 +138,9 @@ export async function toggleCate(fd: FormData) {
     const name = String(c1 ? c1.cate_title : c2!.SUBCATE_TIT);
     const back = c1 ? BASE : at(Number(c2!.CATE_NUM));
     const on = fd.get("stop") === "1";
-    if (!(await setCateOff(level, n, on, me.neo_id))) redirect(withMsg(back, on ? `「${name}」${josa(name, "은는")} 이미 사용 중지되어 있습니다.` : `「${name}」${josa(name, "은는")} 이미 사용 중입니다.`));
-    await audit(me, { kind: "category", action: on ? "사용 중지" : "다시 사용", num: n, title: `${level === 1 ? "대분류" : "소분류"} ${name}`, note: on ? "새로 고르는 칸에서 제외(이미 적은 항목은 그대로)" : "새로 고르는 칸에 다시 넣음" });
+    const done = await setCateOff(level, n, on, me.neo_id, (conn) =>
+      audit(me, { kind: "category", action: on ? "사용 중지" : "다시 사용", num: n, title: `${level === 1 ? "대분류" : "소분류"} ${name}`, note: on ? "새로 고르는 칸에서 제외(이미 적은 항목은 그대로)" : "새로 고르는 칸에 다시 넣음" }, conn));
+    if (!done) redirect(withMsg(back, on ? `「${name}」${josa(name, "은는")} 이미 사용 중지되어 있습니다.` : `「${name}」${josa(name, "은는")} 이미 사용 중입니다.`));
     const sub = level === 1 ? " 그 아래 소분류도 함께 고를 수 없습니다." : "";
     redirect(withMsg(back, on ? `「${name}」${josa(name, "을를")} 사용 중지했습니다.${sub} ${KEPT}` : `「${name}」${josa(name, "을를")} 다시 사용할 수 있게 했습니다.`));
   }, BASE);

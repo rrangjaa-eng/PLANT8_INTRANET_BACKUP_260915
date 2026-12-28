@@ -93,15 +93,31 @@ async function renameCopies(from: string, to: string, at: CopyAt[], c: Db): Prom
 }
 
 /**
- * 저장이 고른 기준 자료 행 하나를 FOR SHARE 로 잡는다(holdClient·holdCard).
+ * 저장이 고른 클라이언트 행 하나를 FOR SHARE 로 잡는다(holdClient).
  * 잠그지 않고 번호를 찾은 뒤 번호(PK)로 잡고 조건을 다시 본다. 예전엔 조건(코드·앞뒤 빈칸을 뗀 카드번호)으로 바로 잡아 색인 없는 표 전체 행을 잡았고,
  * 그래서 아무 클라이언트·카드 수정이 아무 프로젝트·카드 사용 저장과 서로 기다렸다. 보조 색인으로 잡으면 지우기(deleteUnused: 번호로 잠근 뒤 지움)와
  * 잠그는 차례가 엇갈려 서로 기다리므로, 지우기·수정과 같은 번호(PK)로 잡는다. 그사이 지워졌거나 코드·번호가 바뀌었으면 undefined
  */
-async function holdByNum<T = { num: number }>(c: Db, table: "fone_client" | "fone_card", cols: string, where: string, params: unknown[]): Promise<T | undefined> {
+async function holdByNum<T = { num: number }>(c: Db, table: "fone_client", cols: string, where: string, params: unknown[]): Promise<T | undefined> {
   const found = await one<{ num: number }>(`SELECT num FROM ${table} WHERE ${where} ORDER BY num ASC LIMIT 1`, params, c);
   if (!found) return undefined;
   return one<T>(`SELECT ${cols} FROM ${table} WHERE num = ? AND ${where} FOR SHARE`, [found.num, ...params], c);
+}
+
+/**
+ * 저장이 고른 이름의 등록 행을 모두 번호 순으로 FOR SHARE 로 잡고, 그 등록이 모두 「사용 중지」인지 지금 값으로 본다(holdCard·holdPartner).
+ * 「사용 중지」(setCardOff·setPartnerOff·setCateOff)는 같은 행을 FOR UPDATE 로 잡으므로 둘 중 늦은 쪽이 먼저 끝난 쪽을 본다.
+ * 예전엔 저장 전에만 살펴, 그 뒤 저장하기 전에 사용 중지한 것이 새 내역에 적힐 수 있었다. found: 잠그기 전에 찾은 수, held: 잠근 뒤에도 그 이름인 수
+ */
+async function holdNamed(c: Db, table: "fone_partners" | "fone_card", where: string, params: unknown[], isOff: string) {
+  const found = await rows<{ num: number }>(`SELECT num FROM ${table} WHERE ${where} ORDER BY num ASC`, params, c);
+  let held = 0, off = 0;
+  for (const { num } of found) {
+    if (!(await one(`SELECT num FROM ${table} WHERE num = ? AND ${where} FOR SHARE`, [num, ...params], c))) continue;
+    held++;
+    if (await one(`${isOff} FOR SHARE`, [num], c)) off++;
+  }
+  return { found: found.length, held, stopped: held > 0 && off === held };
 }
 
 /* ───── 클라이언트 fone_client ───── */
@@ -109,12 +125,16 @@ export type Client = { num: number; partner_name: string | null; partner_id: str
 
 export const CLIENT_SORT: Record<string, string> = { name: sqlText("c.partner_name"), code: sqlText("c.partner_id"), projects: "projects" };
 
-/** scope: 프로젝트 수를 셀 범위(projects.projectScope, 별칭 p). 목록에서 볼 수 있는 프로젝트만 세야, 눌러서 연 목록과 건수가 맞는다 */
+/** 고르는 칸·검색 칸에 쓰는 클라이언트 전부. 건수가 필요 없는 화면은 이것을 쓴다(프로젝트 표를 훑지 않는다) */
+export const clientChoices = () => rows<Client>("SELECT num, partner_name, partner_id FROM fone_client ORDER BY num DESC");
+/** 클라이언트 관리 목록. 프로젝트 수는 코드별로 한 번에 세어 잇는다(클라이언트마다 프로젝트 표를 다시 훑지 않게). scope: 프로젝트 수를 셀 범위(projects.projectScope, 별칭 p). 목록에서 볼 수 있는 프로젝트만 세야, 눌러서 연 목록과 건수가 맞는다 */
 export const listClients = (q = "", sort?: Sort, scope: { sql: string; params: unknown[] } = { sql: "1=1", params: [] }) =>
   rows<Client & { projects: number }>(
     `SELECT c.num, c.partner_name, c.partner_id,
-            (SELECT COUNT(*) FROM fone_project p WHERE COALESCE(c.partner_id, '') <> '' AND ${teamNameSql("p.client")} = ${teamNameSql("c.partner_id")} AND ${scope.sql}) AS projects
-     FROM fone_client c WHERE (? = '' OR ${looseSql("c.partner_name")} OR ${looseSql("c.partner_id")}) ORDER BY ${orderSql(sort, CLIENT_SORT, "c.num DESC")}`,
+            IF(COALESCE(c.partner_id, '') = '', 0, COALESCE(n.projects, 0)) AS projects
+     FROM fone_client c
+     LEFT JOIN (SELECT ${teamNameSql("p.client")} AS code, COUNT(*) AS projects FROM fone_project p WHERE ${scope.sql} GROUP BY code) n ON n.code = ${teamNameSql("c.partner_id")}
+     WHERE (? = '' OR ${looseSql("c.partner_name")} OR ${looseSql("c.partner_id")}) ORDER BY ${orderSql(sort, CLIENT_SORT, "c.num DESC")}`,
     [...scope.params, q, looseOf(q), looseOf(q)],
   );
 export const getClient = (num: number, db: Db = pool()) => one<Client>("SELECT * FROM fone_client WHERE num = ?", [num], db);
@@ -306,7 +326,20 @@ export async function stoppedPartnerNote(company: string, keep?: string | null):
   const r = await one<{ n: number; off: number }>(
     `SELECT COUNT(*) n, COALESCE(SUM(I.off_at IS NOT NULL), 0) off FROM fone_partners P LEFT JOIN app_partner_info I ON I.partner_num = P.num WHERE ${copyIsSql("P.company")}`, [name]);
   if (!Number(r?.n) || Number(r?.off) < Number(r?.n)) return "";
-  return `「${name}」${josa(name, "은는")} 사용 중지한 업체입니다. 다른 업체를 적거나, 업체등록에서 「다시 사용」을 눌러 주세요.`;
+  return partnerStopNote(name);
+}
+const partnerStopNote = (name: string) => `「${name}」${josa(name, "은는")} 사용 중지한 업체입니다. 다른 업체를 적거나, 업체등록에서 「다시 사용」을 눌러 주세요.`;
+/**
+ * 견적 항목을 저장하는 트랜잭션 안에서, 새로 적은 업체명의 등록을 잡고 stoppedPartnerNote 와 같은 규칙을 다시 본다.
+ * 업체명을 적는 쓰기(lines.insertLine·updateLine·updateLineCells, lineLock.fixLineCompany)가 모두 부른다. 잠그는 차례의 맨 끝(참조 자료).
+ * keep: 고치는 항목에 이미 적혀 있던 업체명
+ */
+export async function holdPartner(company: string, c: Db, keep?: string | null): Promise<void> {
+  const name = teamName(company);
+  if (!name || name === teamName(keep)) return;
+  const r = await holdNamed(c, "fone_partners", copyIsSql("company"), [name], "SELECT partner_num FROM app_partner_info WHERE partner_num = ? AND off_at IS NOT NULL");
+  if (r.found && !r.held) throw new FormError(`업체 「${name}」의 이름이 그사이 바뀌었거나 삭제되었습니다. 화면을 새로 불러와 다시 골라 주세요.`);
+  if (r.stopped) throw new FormError(partnerStopNote(name));
 }
 /**
  * 한 업체의 다른 계좌로 등록된 것: 업체명과 사업자등록번호가 모두 같은 다른 등록. 번호가 없으면 같은 업체인지 알 수 없어 빈 목록.
@@ -490,15 +523,20 @@ export async function stoppedCardNote(cardNum: string, keep?: string | null): Pr
   if ((await pickableCards(keep)).some((c) => (c.card_num ?? "").trim() === n)) return "";
   const off = (await listCards()).find((c) => (c.card_num ?? "").trim() === n);
   if (!off) return "사용한 카드를 골라 주세요.";
-  const name = String(off.card_name ?? n);
-  return `「${name}」${josa(name, "은는")} 사용 중지한 카드입니다. 다른 카드를 골라 주세요.`;
+  return cardStopNote(String(off.card_name ?? n));
 }
+const cardStopNote = (name: string) => `「${name}」${josa(name, "은는")} 사용 중지한 카드입니다. 다른 카드를 골라 주세요.`;
 /** 사용 중지(on=true)·다시 사용(on=false). 이미 그 상태면 false. */
-export async function setCardOff(num: number, on: boolean, by: string): Promise<boolean> {
-  const r = on
-    ? await exec("INSERT IGNORE INTO app_card_off (card_id, off_at, off_by) VALUES (?, ?, ?)", [num, nowKst(), by])
-    : await exec("DELETE FROM app_card_off WHERE card_id = ?", [num]);
-  return r.affectedRows > 0;
+export async function setCardOff(num: number, on: boolean, by: string, alsoDo?: (c: PoolConnection) => Promise<unknown>): Promise<boolean> {
+  // 카드 행을 먼저 잡는다: 그 카드로 사용을 저장하는 중이면(holdCard) 끝나기를 기다린다
+  return tx(async (c) => {
+    if (!(await one("SELECT num FROM fone_card WHERE num = ? FOR UPDATE", [num], c))) throw new FormError("그사이 삭제된 카드입니다.");
+    const r = on
+      ? await exec("INSERT IGNORE INTO app_card_off (card_id, off_at, off_by) VALUES (?, ?, ?)", [num, nowKst(), by], c)
+      : await exec("DELETE FROM app_card_off WHERE card_id = ?", [num], c);
+    if (r.affectedRows && alsoDo) await alsoDo(c);
+    return r.affectedRows > 0;
+  });
 }
 /**
  * 카드번호 겹침 검사 하나. 화면 저장 전에 한 번(바로 안내), 저장 트랜잭션 안에서 잠금을 잡고 한 번 더 부른다
@@ -559,8 +597,10 @@ export async function updateCard(
  */
 export async function holdCard(cardNum: string, c: Db, keep?: string | null) {
   const n = cardNum.trim();
-  const hit = await holdByNum(c, "fone_card", "num", copyIsSql("card_num"), [n]);
-  if (!hit && n !== (keep ?? "").trim()) throw new FormError("고른 카드가 그사이 삭제되었습니다. 화면을 새로 불러와 다른 카드를 골라 주세요.");
+  const kept = n === (keep ?? "").trim();
+  const r = await holdNamed(c, "fone_card", copyIsSql("card_num"), [n], "SELECT card_id FROM app_card_off WHERE card_id = ?");
+  if (r.stopped && !kept) throw new FormError((await stoppedCardNote(n)) || cardStopNote(n));
+  if (!r.held && !kept) throw new FormError("고른 카드가 그사이 삭제되었습니다. 화면을 새로 불러와 다른 카드를 골라 주세요.");
 }
 export const cardUseCount = async (cardNum: string, db: Db = pool()) =>
   Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM CARD_USED WHERE ${copyIsSql("card_gbn")}`, [teamName(cardNum)], db))?.n ?? 0);
@@ -661,11 +701,17 @@ export async function findCate2ByName(cate1: number, name: string, keep?: { cate
   return { note: shown ? stop2Note(all1, shown) : "" };
 }
 /** 사용 중지(on=true)·다시 사용(on=false). level 1 = 대분류, 2 = 소분류. 이미 그 상태면 false. */
-export async function setCateOff(level: 1 | 2, num: number, on: boolean, by: string): Promise<boolean> {
-  const r = on
-    ? await exec("INSERT IGNORE INTO app_cate_off (level, cate_id, off_at, off_by) VALUES (?, ?, ?, ?)", [level, num, nowKst(), by])
-    : await exec("DELETE FROM app_cate_off WHERE level = ? AND cate_id = ?", [level, num]);
-  return r.affectedRows > 0;
+export async function setCateOff(level: 1 | 2, num: number, on: boolean, by: string, alsoDo?: (c: PoolConnection) => Promise<unknown>): Promise<boolean> {
+  const t = CATE_ROW[level];
+  // 분류 행을 먼저 잡는다: 그 분류로 저장하는 중이면(resolveCategory) 끝나기를 기다린다
+  return tx(async (c) => {
+    if (!(await one(`SELECT ${t.key} FROM ${t.table} WHERE ${t.key} = ? FOR UPDATE`, [num], c))) throw new FormError("그사이 삭제된 분류입니다.");
+    const r = on
+      ? await exec("INSERT IGNORE INTO app_cate_off (level, cate_id, off_at, off_by) VALUES (?, ?, ?, ?)", [level, num, nowKst(), by], c)
+      : await exec("DELETE FROM app_cate_off WHERE level = ? AND cate_id = ?", [level, num], c);
+    if (r.affectedRows && alsoDo) await alsoDo(c);
+    return r.affectedRows > 0;
+  });
 }
 
 /* ───── 비용 분류 관리 (시스템 설정 → 비용 분류) ─────
@@ -813,21 +859,23 @@ export async function usageOfCate(level: 1 | 2, num: number, db: Db = pool()): P
 /**
  * 줄에 복사해 둘 분류 이름 (옛 insert_quotation_line 규칙). 저장 트랜잭션 안에서 그 연결(db)로 부른다.
  * 고른 분류 행을 FOR SHARE 로 잡아, 저장이 끝날 때까지 관리 화면의 분류 지우기(deleteUnused)가 기다리게 한다.
- * 화면 검사(cateChoiceNote)와 저장 사이에 분류가 지워졌으면 멈춘다: 예전엔 이름 칸만 비운 채 없는 분류 번호로 저장됐다.
+ * 화면 검사(cateChoiceNote)와 저장 사이에 분류가 지워졌거나 사용 중지됐으면 멈춘다: 잠근 행으로 같은 규칙(cateChoiceProblem)을 다시 본다.
  * keep: 고치는 중인 내역에 이미 적혀 있던 분류. 옛 자료엔 분류표에 없는 번호가 있어 그 짝은 그대로 둘 수 있다(cateChoiceProblem 과 같은 규칙).
  * 잠그는 차례(decisions.md 「잠그는 차례」): 프로젝트·줄·페이먼트·카드 사용을 잠근 뒤 맨 마지막에 부른다.
  */
 export async function resolveCategory(
   cate1: number, cate2: number, cate1Text: string, cate2Text: string, db: Db, keep?: { cate1?: number | null; cate2?: number | null },
 ) {
-  const c1 = await one<{ cate_title: string }>("SELECT cate_title FROM REPORT_CATEGORY1 WHERE cate_num = ? FOR SHARE", [cate1], db);
+  const c1 = await one<Omit<Cate1, "stopped">>("SELECT cate_num, cate_title FROM REPORT_CATEGORY1 WHERE cate_num = ? FOR SHARE", [cate1], db);
   const free2 = isFreeCate2(cate2);
   const c2 = free2 && !cate2
     ? undefined
-    : await one<{ SUBCATE_TIT: string; SUBCATE_ALIGN: number }>("SELECT SUBCATE_TIT, SUBCATE_ALIGN FROM REPORT_CATEGORY2 WHERE NUM = ? FOR SHARE", [cate2], db);
-  const keep1 = !!cate1 && cate1 === Number(keep?.cate1 ?? 0);
-  if (!c1 && !keep1) throw new FormError(GONE("대분류"));
-  if (!c2 && !free2 && !(keep1 && cate2 === Number(keep?.cate2 ?? 0))) throw new FormError(GONE("소분류"));
+    : await one<Omit<Cate2, "stopped">>("SELECT NUM, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN FROM REPORT_CATEGORY2 WHERE NUM = ? FOR SHARE", [cate2], db);
+  const stopped = async (level: 1 | 2, id: number) =>
+    (await one("SELECT cate_id FROM app_cate_off WHERE level = ? AND cate_id = ? FOR SHARE", [level, id], db)) ? 1 : 0;
+  const problem = cateChoiceProblem(
+    c1 ? [{ ...c1, stopped: await stopped(1, cate1) }] : [], c2 ? [{ ...c2, stopped: await stopped(2, cate2) }] : [], cate1, cate2, keep);
+  if (problem) throw new FormError(problem);
   let cate1_name = c1?.cate_title ?? "";
   let cate2_name = c2?.SUBCATE_TIT ?? "";
   if (cate1 === CATE1_ETC) {

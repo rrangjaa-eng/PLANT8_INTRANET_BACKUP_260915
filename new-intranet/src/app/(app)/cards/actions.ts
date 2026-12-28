@@ -16,7 +16,7 @@ import { cardUserNames, kindOf, deleteCardUse, getCardUse, insertCardUses, retur
 import { cateChoiceNote, stoppedCardNote } from "@/lib/repo/masters";
 import { CATE1_ETC } from "@/lib/cateRules";
 import { activeSubteams } from "@/lib/repo/members";
-import { getProject } from "@/lib/repo/projects";
+import { getProject, REOPEN_NOTE } from "@/lib/repo/projects";
 import { josa } from "@/lib/josa";
 
 /** 법인카드 사용 등록·수정 (옛 cardusedsubmit) */
@@ -101,26 +101,30 @@ export async function saveCardUse(fd: FormData) {
     if (!items.length) throw new FormError("사용 내역을 한 건 이상 적어 주세요.");
     // 저장한 뒤에는 보던 목록(검색 조건·쪽)으로 그대로 돌아간다
     const back = safePath(str(fd, "back", 1000), "/cards");
+    let note = "";
 
     if (c) {
       const old = c.event_num ? await getProject(c.event_num) : undefined;
       if (!canEditCardUse(me, c, old ?? null)) throw new FormError("등록자는 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 고칠 수 있습니다.");
       if (p && c.event_num !== p.pro_num && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트로는 옮길 수 없습니다.");
       // 변경 기록은 저장과 같은 트랜잭션에서, 저장한 바로 그 모습으로(동시-16: 예전엔 트랜잭션 밖에서 다시 읽어 그사이 남이 고친 값이 적힐 수 있었다)
-      await updateCardUse(c.num, str(fd, "_ver", 40), v, items[0], me, async (conn, before) =>
-        audit(me, { kind: "card", action: "수정", num: c.num, pro: p?.pro_num, title: `${v.card_gbn} · ${items[0].reason}`, before, after: await getCardUse(c.num, conn) }, conn));
-      redirect(withMsg(back, p ? "수정했습니다. 프로젝트 실행가에도 반영됐습니다." : "수정했습니다."));
+      await updateCardUse(c.num, str(fd, "_ver", 40), v, items[0], me, async (conn, before, reopened) => {
+        note = reopened ? REOPEN_NOTE : "";
+        await audit(me, { kind: "card", action: "수정", num: c.num, pro: p?.pro_num, title: `${v.card_gbn} · ${items[0].reason}`, before, after: await getCardUse(c.num, conn) }, conn);
+      });
+      redirect(withMsg(back, (p ? "수정했습니다. 프로젝트 실행가에도 반영됐습니다." : "수정했습니다.") + note));
     }
     if (p && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트에는 법인카드 사용을 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.");
     if (items.length > CARD_ITEM_MAX) throw new FormError(`한 번에 ${CARD_ITEM_MAX}건까지 등록할 수 있습니다.`);
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    await insertCardUses(v, items, me.neo_id, async (conn, ids) => {
+    await insertCardUses(v, items, me, async (conn, ids, reopened) => {
+      note = reopened ? REOPEN_NOTE : "";
       for (const id of ids) {
         const neo = await getCardUse(id, conn);
         await audit(me, { kind: "card", action: "추가", num: id, pro: p?.pro_num, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo, note: general ? gubun : undefined }, conn);
       }
     });
-    redirect(withMsg(back, p ? `「${p.project_name ?? ""}」에 ${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${items.length}건 등록했습니다.`));
+    redirect(withMsg(back, (p ? `「${p.project_name ?? ""}」에 ${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${items.length}건 등록했습니다.`) + note));
   }, "/cards");
 }
 
@@ -132,9 +136,14 @@ export async function removeCardUse(fd: FormData) {
     if (!c) redirect(withMsg(back, "이미 삭제된 내역입니다."));
     const p = c.event_num ? await getProject(c.event_num) : undefined;
     if (!canDeleteCardUse(me, c, p ?? null)) throw new FormError("등록자는 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 지울 수 있습니다.");
-    if (!(await deleteCardUse(c.num, me))) redirect(withMsg(back, "그사이 다른 사람이 이미 삭제한 내역입니다."));
-    await audit(me, { kind: "card", action: "삭제", num: c.num, pro: c.event_num, title: `${c.card_gbn ?? ""} · ${c.used_reason ?? ""}`, before: c });
-    redirect(withMsg(back, c.event_num ? "삭제했습니다. 프로젝트 실행가에서도 뺐습니다." : "삭제했습니다."));
+    let note = "";
+    // 변경 기록은 지우기와 같은 트랜잭션에서, 지운 바로 그 모습으로
+    const done = await deleteCardUse(c.num, me, async (conn, before, reopened) => {
+      note = reopened ? REOPEN_NOTE : "";
+      await audit(me, { kind: "card", action: "삭제", num: before.num, pro: before.event_num, title: `${before.card_gbn ?? ""} · ${before.used_reason ?? ""}`, before }, conn);
+    });
+    if (!done) redirect(withMsg(back, "그사이 다른 사람이 이미 삭제한 내역입니다."));
+    redirect(withMsg(back, (c.event_num ? "삭제했습니다. 프로젝트 실행가에서도 뺐습니다." : "삭제했습니다.") + note));
   }, "/cards");
 }
 
@@ -144,8 +153,11 @@ export async function returnCard(fd: FormData) {
     const me = await requireUser();
     const back = safePath(str(fd, "back", 1000), "/cards");
     const pro = num(fd, "pro_num");
-    const c = await returnCardUse(num(fd, "num"), pro, me, async (conn, before) =>
-      audit(me, { kind: "card", action: CARD_RETURN, num: before.num, pro, title: `${before.card_gbn ?? ""} · ${before.used_reason ?? ""}`, before, after: await getCardUse(before.num, conn) }, conn));
-    redirect(withMsg(back, `프로젝트에서 빼고 ${c.writer || "등록자"}님에게 돌려보냈습니다. 프로젝트 실행가에서도 뺐습니다.`));
+    let note = "";
+    const c = await returnCardUse(num(fd, "num"), pro, me, async (conn, before, reopened) => {
+      note = reopened ? REOPEN_NOTE : "";
+      await audit(me, { kind: "card", action: CARD_RETURN, num: before.num, pro, title: `${before.card_gbn ?? ""} · ${before.used_reason ?? ""}`, before, after: await getCardUse(before.num, conn) }, conn);
+    });
+    redirect(withMsg(back, `프로젝트에서 빼고 ${c.writer || "등록자"}님에게 돌려보냈습니다. 프로젝트 실행가에서도 뺐습니다.${note}`));
   }, "/cards");
 }

@@ -4,9 +4,10 @@ import { FormError } from "../form";
 import { lockFresh } from "../fresh";
 import { isMgmt, teamOfSubteam, type Member } from "../roles";
 import { activeSql, idIsSql, roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
-import { CARD_GENERAL, KIND_ALIAS } from "../cardKinds";
+import { CARD_GENERAL, CARD_RETURN, KIND_ALIAS } from "../cardKinds";
 import { canEditCardUse, canReturnCardUse, LINE_STATUS, projectLocked, lineAmounts, type CardProject } from "../rules";
 import { holdCard, resolveCategory } from "./masters";
+import { reopenLeaderReview } from "./projects";
 import { cmpYmd, dotOf, isoOf, parseYmd, yearInRange, yearOfDateSql } from "../dates";
 import { looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 
@@ -236,8 +237,22 @@ async function peekCardEvent(num: number, conn: Db): Promise<number | null | und
   return r ? r.event_num : undefined;
 }
 
-/** alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). 받는 것은 새 내역 번호들 */
-export async function insertCardUses(v: CardUseInput, items: CardItem[], writerId: string, alsoDo?: (c: PoolConnection, ids: number[]) => Promise<unknown>) {
+/**
+ * 프로젝트에 붙은 카드 사용이 바뀌면 실행가가 바뀐다. 견적 항목을 고칠 때와 같이 팀장 승인을 푼다(projects.reopenLeaderReview, 결정 「고치면 승인 풀림」).
+ * 카드 사용을 붙이고·고치고·옮기고·지우고·돌려보내는 저장이 모두 이것을 부른다. 하나라도 풀었으면 true
+ */
+async function reopenForCard(nums: (number | null | undefined)[], me: Member, what: string, conn: Db): Promise<boolean> {
+  let reopened = false;
+  for (const n of [...new Set(nums.map(Number).filter((x) => x > 0))].sort((a, b) => a - b))
+    if (await reopenLeaderReview(n, me, `법인카드 ${what}`, conn)) reopened = true;
+  return reopened;
+}
+/** 카드 사용에 딸린 견적 항목에 적히는 칸. 이것이 그대로면(사용일·메모만 고침) 프로젝트 내용은 바뀌지 않았다 */
+const CARD_LINE_KEYS = ["event_num", "cate1_num", "cate2_num", "cate1_name", "cate2_name", "card_gbn", "used_money"] as const;
+
+/** alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). 받는 것은 새 내역 번호들과 팀장 승인을 풀었는지 */
+export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Member, alsoDo?: (c: PoolConnection, ids: number[], reopened: boolean) => Promise<unknown>) {
+  const writerId = me.neo_id;
   const general = v.gubun !== "";
   const now = nowKst();
   return tx(async (conn) => {
@@ -262,7 +277,8 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], writerI
       if (general) continue; // 일반관리비·접대비는 프로젝트 견적 줄을 만들지 않는다
       await insertCardLine(r.insertId, writerId, v, c, it.money, conn);
     }
-    if (alsoDo) await alsoDo(conn, ids);
+    const reopened = !general && (await reopenForCard([v.event_num], me, "사용 추가", conn));
+    if (alsoDo) await alsoDo(conn, ids, reopened);
     return ids;
   });
 }
@@ -284,7 +300,7 @@ const cardLineBenefit = (money: number) => lineAmounts({ price: 0, qty: 0, days:
  * seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.lockFresh)
  * alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). before 는 잠근 뒤 읽은 저장 전 모습
  */
-export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member, alsoDo?: (c: PoolConnection, before: CardUse) => Promise<unknown>): Promise<CardUse> {
+export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member, alsoDo?: (c: PoolConnection, before: CardUse, reopened: boolean) => Promise<unknown>): Promise<CardUse> {
   const general = v.gubun !== "";
   // READ COMMITTED: 줄 표를 card_num 으로 고치는 UPDATE 가 다른 프로젝트의 줄 추가·줄 저장까지 막지 않게(deleteCardUse 도 같다)
   return tx(async (conn) => {
@@ -320,7 +336,12 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
       else await insertCardLine(num, old.writeID, v, c, it.money, conn);
       await exec("DELETE FROM app_card_return WHERE card_use_num = ?", [num], conn);
     }
-    if (alsoDo) await alsoDo(conn, old);
+    let reopened = false;
+    if (me && !general) {
+      const now = (await getCardUse(num, conn))!;
+      if (CARD_LINE_KEYS.some((k) => String(now[k] ?? "") !== String(old[k] ?? ""))) reopened = await reopenForCard([old.event_num, now.event_num], me, "사용 수정", conn);
+    }
+    if (alsoDo) await alsoDo(conn, old, reopened);
     return old;
   }, undefined, { readCommitted: true });
 }
@@ -329,19 +350,22 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
  * 돌려주는 값: 이번에 지웠으면 true, 그사이 다른 사람이 먼저 지웠으면 false.
  * 두 사람이 같은 내역을 함께 지우면 늦은 쪽은 지운 것이 없으므로 「삭제했습니다」·변경 기록을 남기지 않게 알린다.
  */
-export async function deleteCardUse(num: number, me?: Member): Promise<boolean> {
+export async function deleteCardUse(num: number, me?: Member, alsoDo?: (c: PoolConnection, before: CardUse, reopened: boolean) => Promise<unknown>): Promise<boolean> {
   return tx(async (conn) => {
     const peek = await peekCardEvent(num, conn);
     if (peek === undefined) return false; // 이미 지워짐
     const lockCard = async () => {
-      const r = await one<CardOwnerRow & { event_num: number | null }>("SELECT event_num, writeID, neo_subteam FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
+      const r = await one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
       if (!r) throw new FormError("그사이 삭제된 내역입니다.");
       return r;
     };
-    await lockCardProjects([peek], conn, { owner: { me, lockCard } });
+    const before = (await lockCardProjects([peek], conn, { owner: { me, lockCard } }))!;
     await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [num], conn);
     await exec("DELETE FROM app_card_return WHERE card_use_num = ?", [num], conn);
-    return (await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn)).affectedRows > 0;
+    await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn);
+    const reopened = !!me && (await reopenForCard([before.event_num], me, "사용 삭제", conn));
+    if (alsoDo) await alsoDo(conn, before, reopened);
+    return true;
   }, undefined, { readCommitted: true });
 }
 
@@ -354,7 +378,7 @@ export const getCardReturn = (num: number, db: Db = pool()) => one<CardReturn>("
  * proNum: 화면에서 본 프로젝트. 그사이 다른 프로젝트로 옮겨졌거나 이미 떼어졌으면 멈춘다.
  * alsoDo: 같은 트랜잭션에서 할 일(변경 기록). before 는 떼기 전 모습
  */
-export async function returnCardUse(num: number, proNum: number, me: Member, alsoDo?: (c: PoolConnection, before: CardUse) => Promise<unknown>): Promise<CardUse> {
+export async function returnCardUse(num: number, proNum: number, me: Member, alsoDo?: (c: PoolConnection, before: CardUse, reopened: boolean) => Promise<unknown>): Promise<CardUse> {
   return tx(async (conn) => {
     const moved = () => new FormError("그사이 이 프로젝트에서 빠졌거나 삭제된 내역입니다. 화면을 새로 불러와 확인해 주세요.");
     if (Number(await peekCardEvent(num, conn)) !== proNum) throw moved();
@@ -370,7 +394,8 @@ export async function returnCardUse(num: number, proNum: number, me: Member, als
     await exec("UPDATE CARD_USED SET event_num = NULL WHERE num = ?", [num], conn);
     await exec("REPLACE INTO app_card_return (card_use_num, pro_num, returned_at, returned_by) VALUES (?, ?, ?, ?)",
       [num, proNum, nowKst(), me.neo_name], conn);
-    if (alsoDo) await alsoDo(conn, before!);
+    const reopened = await reopenForCard([proNum], me, `사용 ${CARD_RETURN}`, conn);
+    if (alsoDo) await alsoDo(conn, before!, reopened);
     return before!;
   }, undefined, { readCommitted: true });
 }

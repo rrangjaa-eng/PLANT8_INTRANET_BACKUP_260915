@@ -33,7 +33,8 @@ export function SimilarNameInput({ label, name, defaultValue, maxLength, what, o
       <label className="span2">{label}<input ref={box} name={name} defaultValue={defaultValue} required maxLength={maxLength} onInput={(e) => setTyped(e.currentTarget.value)} /></label>
       {hits.length > 0 && (
         <div className="wide note-box" role="status">
-          비슷한 이름의 {what}가 이미 있습니다: {names.slice(0, 8).map((h, i) => <span key={h.num}>{i > 0 && ", "}<b>{h.name}</b>{h.note && ` (${h.note})`}</span>)}{names.length > 8 && ` 외 ${names.length - 8}곳`}
+          {/* 표시는 보인 것 전부를 확인했다는 뜻이므로 몇 곳이든 모두 보인다 */}
+          비슷한 이름의 {what}가 이미 {names.length}곳 있습니다: <span className="similar-list">{names.map((h, i) => <span key={h.num}>{i > 0 && ", "}<b>{h.name}</b>{h.note && ` (${h.note})`}</span>)}</span>
           <label className="inline"><input key={ids} type="checkbox" name={SIMILAR_OK} value={ids} required /> 위와 다른 {what}입니다</label>
         </div>
       )}

@@ -1,6 +1,6 @@
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
 import { adjustStatusOf, cardLineSql, lineAmounts, lineCompanySql, lineFreeSql, lineRemarkSql, lineStatusSql, lineSumSql } from "../rules";
-import { resolveCategory } from "./masters";
+import { holdPartner, resolveCategory } from "./masters";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
 /** 줄 표에 저장된 칸 그대로 (잠그고 다시 읽는 곳·쓰기가 쓴다) */
@@ -110,9 +110,10 @@ export type LineInput = {
  */
 const OPEN_STATUS_SET = `pay_status = CASE WHEN ${lineFreeSql("QUOTATION_LINE.")} THEN ? ELSE pay_status END`;
 
-/** keep: 고치는 줄에 지금 적힌 분류(옛 번호 그대로 두기 허용, masters.resolveCategory) */
-async function values(v: LineInput, db: Db, keep?: { cate1: number | null; cate2: number | null }) {
+/** keep: 고치는 줄에 지금 적힌 분류·업체명(없어졌거나 사용 중지했어도 그대로 두기 허용, masters.resolveCategory·holdPartner) */
+async function values(v: LineInput, db: Db, keep?: { cate1: number | null; cate2: number | null; company: string | null }) {
   const c = await resolveCategory(v.cate1, v.cate2, v.cate1_text.trim(), v.cate2_text.trim(), db, keep);
+  await holdPartner(v.company ?? "", db, keep?.company);
   const a = lineAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.execute });
   return { c, a };
 }
@@ -142,7 +143,7 @@ export type LockedLine = LineRow & { readonly [LOCKED]: true };
 export async function updateLine(line: LockedLine, v: LineInput, writer: string, db: Db) {
   const num = line.num;
   // 저장할 때는 늘 계산값(견적가 = 단가×수량×일수, 매출이익 = 견적가 − 실행가). 옛 저장값을 되살리지 않는다
-  const keep = { cate1: line.cate1_num, cate2: line.cate2_num };
+  const keep = { cate1: line.cate1_num, cate2: line.cate2_num, company: line.quo_company };
   const { c, a } = await values(v, db, keep);
   await exec(
     `UPDATE QUOTATION_LINE SET ${OPEN_STATUS_SET}, cate1_num=?, cate1_name=?, cate2_num=?, cate2_name=?, quo_price=?, quo_soo=?, quo_day=?,
@@ -164,6 +165,7 @@ export async function updateLineCells(
 ) {
   const num = line.num;
   const a = lineAmounts(v);
+  await holdPartner(v.company, db, line.quo_company);
   await exec(
     `UPDATE QUOTATION_LINE SET ${OPEN_STATUS_SET}, quo_price=?, quo_soo=?, quo_day=?, quo_expect=?, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark=?, writeID=?
      WHERE num = ?`,

@@ -12,7 +12,7 @@ import { exec, one, pool, rows, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { adminTeamSql, activeSql } from "@/lib/roleSql";
 import { ADMIN_SUBTEAM } from "@/lib/roles";
-import { deleteCard, deleteCate2, deleteClient, holdCard, holdClient, insertCard, insertCate1, insertCate2, resolveCategory, usageOfCate } from "@/lib/repo/masters";
+import { deleteCard, deleteCate2, deleteClient, holdCard, holdClient, holdPartner, insertCard, insertCate1, insertCate2, resolveCategory, setCardOff, setCateOff, setPartnerOff, usageOfCate } from "@/lib/repo/masters";
 import { deleteMember, insertMember, LAST_ADMIN } from "@/lib/repo/members";
 
 const T = "__t_race";
@@ -49,6 +49,10 @@ afterAll(async () => {
   await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
   await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ?", [`${T}%`]);
   await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM app_cate_off WHERE cate_id IN (?, ?)", [c1, c2]);
+  await exec("DELETE FROM app_card_off WHERE card_id IN (SELECT num FROM fone_card WHERE card_name LIKE ?)", [`${T}%`]);
+  await exec("DELETE FROM app_partner_info WHERE partner_num IN (SELECT num FROM fone_partners WHERE company LIKE ?)", [`${T}%`]);
+  await exec("DELETE FROM fone_partners WHERE company LIKE ?", [`${T}%`]);
   await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [`${T}%`]);
   await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [`${T}%`]);
   for (const n of madeMembers) await exec("DELETE FROM fone_member WHERE neo_no = ?", [n]);
@@ -132,6 +136,59 @@ describe("카드·클라이언트 지우기와 저장이 겹칠 때", () => {
     save.release();
     await save.done;
     expect(await del).toBe("쓰는 곳 있음");
+  });
+});
+
+describe("사용 중지와 저장이 겹칠 때", () => {
+  type C = import("mysql2/promise").PoolConnection;
+  /** off: 사용 중지(alsoDo 를 넘겨 열린 채로 둔다), hold: 저장이 그것을 새로 고름, keep: 이미 적혀 있던 것을 그대로 둠 */
+  const both = async (off: (on: boolean, also?: (c: C) => Promise<unknown>) => Promise<boolean>, hold: (c: C) => Promise<unknown>, keep: (c: C) => Promise<unknown>) => {
+    // 저장이 먼저면 사용 중지가 기다린다
+    const save = holdOpen(hold);
+    await save.started;
+    let stopped = false;
+    const wait1 = off(true).then((r) => ((stopped = true), r));
+    await wait(300);
+    expect(stopped).toBe(false);
+    save.release();
+    await save.done;
+    expect(await wait1).toBe(true);
+    expect(await off(false)).toBe(true);
+    // 사용 중지가 먼저면 저장이 기다렸다가 멈춘다
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const stop = off(true, () => gate);
+    await wait(200);
+    const late = tx(hold).then(() => "저장됨", (e: Error) => e.message);
+    await wait(300);
+    release();
+    expect(await stop).toBe(true);
+    expect(await late).toMatch(/사용 중지/);
+    await expect(tx(keep)).resolves.not.toThrow();
+    expect(await off(false)).toBe(true);
+  };
+  it("업체 (같은 이름의 다른 등록이 사용 중이면 고를 수 있다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const co = `${T}업체`;
+    const n = (await exec("INSERT INTO fone_partners (company) VALUES (?)", [co])).insertId;
+    await both((on, also) => setPartnerOff(n, on, "t", also), (c) => holdPartner(co, c), (c) => holdPartner(co, c, ` ${co}`));
+    await exec("INSERT INTO fone_partners (company) VALUES (?)", [co]);
+    await setPartnerOff(n, true, "t");
+    await expect(tx((c) => holdPartner(co, c))).resolves.toBeUndefined();
+    await expect(tx((c) => holdPartner(`${T}등록에 없는 이름`, c))).resolves.toBeUndefined();
+  });
+  it("보유 법인카드", async (ctx) => {
+    if (!up) return ctx.skip();
+    const no = `${T}-0002`;
+    const n = (await insertCard(`${T}카드2`, no)).insertId;
+    await both((on, also) => setCardOff(n, on, "t", also), (c) => holdCard(no, c), (c) => holdCard(no, c, no));
+  });
+  it("대분류·소분류", async (ctx) => {
+    if (!up) return ctx.skip();
+    const hold = (c: C) => resolveCategory(c1, c2, "", "", c);
+    const keep = (c: C) => resolveCategory(c1, c2, "", "", c, { cate1: c1, cate2: c2 });
+    await both((on, also) => setCateOff(1, c1, on, "t", also), hold, keep);
+    await both((on, also) => setCateOff(2, c2, on, "t", also), hold, keep);
   });
 });
 

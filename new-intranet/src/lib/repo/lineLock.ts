@@ -4,6 +4,7 @@ import { STALE_SAVE, verOf } from "../ver";
 import { canFixCompany, isCardLine, lineEditable, projectLocked } from "../rules";
 import type { Member } from "../roles";
 import { LINE_VER, type LineRow, type LockedLine } from "./lines";
+import { holdPartner } from "./masters";
 import { paymentForLine } from "./payments";
 
 type ProjectState = Parameters<typeof lineEditable>[1];
@@ -65,6 +66,7 @@ export async function fixLineCompany(
     if (!canFixCompany(me, line, p) || (await paymentForLine(proNum, num, c)))
       throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 페이먼트를 올리지 않은 항목에서만 관리팀·대표가 고칠 수 있습니다.");
     if ((line.quo_company ?? "").trim() !== was.trim()) return "changed";
+    await holdPartner(company, c, line.quo_company);
     await exec("UPDATE QUOTATION_LINE SET quo_company = ?, writeID = ? WHERE num = ?", [company, me.neo_id, num], c);
     if (alsoDo) await alsoDo(c);
     return "ok";

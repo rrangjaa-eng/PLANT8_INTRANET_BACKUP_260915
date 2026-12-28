@@ -286,7 +286,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     const ids = await insertCardUses(
       { ...cat, gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "__t0000", event_num: proNum, event_tit: "t", event_date: "t", writer: "테스트직원" },
       [{ used_date: "2026.11.20", used_name: "테스트직원", reason: "식대", money: 30000, remark: "" }, { used_date: "2026.11.20", used_name: "테스트직원", reason: "택시", money: 12000, remark: "" }],
-      staff.neo_id,
+      staff,
     );
     expect(ids).toHaveLength(2);
     expect(await lineSums(proNum)).toEqual({ expect: 300000, execute: 272000 });
@@ -299,7 +299,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     // 일반관리비: 행사 없이 등록되고 견적 줄을 만들지 않는다. 고치고 지워도 프로젝트 합계는 그대로
     const sumsBefore = await lineSums(proNum);
     const gen = { ...cat, gubun: "일반관리비", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "__t0000", event_num: null, event_tit: "", event_date: "", writer: "테스트직원" };
-    const [g] = await insertCardUses(gen, [{ used_date: "2026.11.20", used_name: "테스트직원", reason: "야근 식대", money: 9000, remark: "" }], staff.neo_id);
+    const [g] = await insertCardUses(gen, [{ used_date: "2026.11.20", used_name: "테스트직원", reason: "야근 식대", money: 9000, remark: "" }], staff);
     const saved = await getCardUse(g);
     expect([saved?.gubun, saved?.event_num, saved?.cate1_num, saved?.used_money]).toEqual(["일반관리비", null, null, 9000]);
     await updateCardUse(g, await cver(g), gen, { used_date: "2026.11.20", used_name: "테스트직원", reason: "야근 식대", money: 9500, remark: "" });

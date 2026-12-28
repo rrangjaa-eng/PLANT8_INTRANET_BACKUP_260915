@@ -1027,5 +1027,6 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 
 /* 등록 칸 아래 「비슷한 이름」 알림 */
 .note-box { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; line-height: 1.7; }
+.similar-list { display: block; max-height: 9em; overflow-y: auto; }
 .note-box label.inline { display: flex; align-items: center; gap: 6px; font-weight: 700; margin-top: 4px; }
 .note-box input[type="checkbox"], .form-grid label.inline input[type="checkbox"], form.filters label.inline input[type="checkbox"] { height: auto; min-height: 0; width: auto; }

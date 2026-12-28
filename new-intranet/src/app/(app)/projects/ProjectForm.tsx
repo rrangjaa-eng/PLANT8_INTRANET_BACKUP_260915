@@ -9,7 +9,7 @@ import { activeSubteams } from "@/lib/repo/members";
 import { listCode } from "@/lib/projectCode";
 import { DATE_RANGE, splitProjectDate, toIso } from "@/lib/dates";
 import { verOf } from "@/lib/action";
-import { listClients } from "@/lib/repo/masters";
+import { clientChoices } from "@/lib/repo/masters";
 import { MoneyInput } from "@/components/AmountInput";
 import { InvoiceRows } from "@/components/InvoiceRows";
 import { Once } from "@/components/Once";
@@ -27,7 +27,7 @@ import { ActionForm } from "@/components/ActionForm";
 /** 프로젝트 등록·수정 공통 양식 (옛 project/write) */
 export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const mgmt = isMgmt(me);
-  const [clients, active] = await Promise.all([listClients(), mgmt ? activeSubteams() : Promise.resolve([] as string[])]);
+  const [clients, active] = await Promise.all([clientChoices(), mgmt ? activeSubteams() : Promise.resolve([] as string[])]);
   const d = splitProjectDate(p?.project_date ?? null);
   const start = toIso(d.start);
   const end = toIso(d.end);

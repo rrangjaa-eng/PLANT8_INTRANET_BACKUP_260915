@@ -15,7 +15,7 @@ import { getSettings } from "@/lib/settings";
 import { noLeaderText, projectDeleteBlock, projectRequested, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_STEP_LABEL, stuckNoLeader, type ProjectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
 import { childrenOf, listProjects, PROJECT_SORT, projectSeen, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
-import { listClients } from "@/lib/repo/masters";
+import { clientChoices } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { ProjectFigureCells } from "@/components/ProjectFigures";
@@ -103,7 +103,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     projectTotals(f, me, false),
     projectTotals(f, me, true),
     writerOptions(),
-    listClients(),
+    clientChoices(),
     leaderMap(),
     projectYears(Number(thisYear), f.gyear),
     projectFilterOptions(me),
