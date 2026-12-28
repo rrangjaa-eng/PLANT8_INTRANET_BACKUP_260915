@@ -145,6 +145,38 @@ describe("반영과 「여기까지 반영함」은 한 번에 확정한다", ()
   }, 60_000);
 });
 
+describe("같은 회차 사이에 비밀번호를 양쪽에서 바꿈", () => {
+  const oldPass = (v: string) => run(`UPDATE ${T(ORIGIN, "fone_member")} SET neo_pass = ? WHERE neo_id = 't_commit'`, [v]);
+  const told = async () => (await all<{ d: string }>(`SELECT detail d FROM ${T(LIVE, "app_sync_log")} WHERE kind = '양쪽수정' AND tbl = 'fone_member'`)).map((x) => x.d);
+  it("새 인트라넷에서 바꾼 것이 이기고 기록에 남는다. 그 뒤 예전 인트라넷에서 또 바꾸면 그것을 따른다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setPassword("t_commit", "mine-1");
+    await oldPass("old-2");
+    await upload(B);
+    await work();
+    expect([await passIs("t_commit", "mine-1"), await imported()]).toEqual([true, ref(B)]);
+    expect(await told()).toEqual(["비밀번호: 양쪽에서 바꿔 새 인트라넷 것을 둠"]);
+    // B 를 반영하기 전에 바꾼 것이므로, B 뒤에 예전 쪽에서 새로 바꾼 것이 더 나중이다
+    await run(`UPDATE ${T(LIVE, "app_member_auth")} SET updated_at = '2026-12-26 09:00:00' WHERE neo_id = 't_commit'`);
+    await oldPass("old-3");
+    await upload(C);
+    await work();
+    expect([await passIs("t_commit", "old-3"), (await told()).length]).toEqual([true, 1]);
+  }, 60_000);
+  it("새 인트라넷에서 바꾸지 않았으면 예전 인트라넷에서 바꾼 것을 따른다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await oldPass("old-2");
+    await upload(B);
+    await work();
+    expect([await passIs("t_commit", "old-2"), await told()]).toEqual([true, []]);
+    // 가져오기가 맞춘 것은 직원이 바꾼 것으로 치지 않는다
+    await oldPass("old-3");
+    await upload(C);
+    await work();
+    expect([await passIs("t_commit", "old-3"), await told()]).toEqual([true, []]);
+  }, 60_000);
+});
+
 describe("반쯤 바뀐 DB 에는 회차의 다른 일도 손대지 않는다", () => {
   it("전환이 중간에 멈춘 동안에는 업체 계좌를 나누거나 지우지 않고, 끝나면 다시 한다", async (ctx) => {
     if (!up) return ctx.skip();

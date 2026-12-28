@@ -18,6 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import bcrypt from "bcryptjs";
 import mysql from "mysql2/promise";
 import { connectionOptions, pool, nowKst, tx, type Db } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
@@ -34,7 +35,8 @@ import {
   AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, markCutoverRunning, settleSaves, noteCutoverClosed, noteCutoverResult, noteOldInput, noteOldInputTold,
   noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, oldInputWatch, recordCutoverDone, remindOldInput, syncHealth, takeCutover, type Cutover,
 } from "../src/lib/cutover";
-import { dumpRefAt, dumpWhen, sourceSilent } from "../src/lib/syncDump";
+import { dumpRefAt, dumpTimeKst, dumpWhen, sourceSilent } from "../src/lib/syncDump";
+import { SYNC_DROP_KIND } from "../src/lib/syncDrop";
 import { cutoverReport, dumpRefOf, markDump, snapshotLegacy, syncDbs, watchDiff } from "../src/lib/afterCutover";
 import { DumpRejected, safeDump } from "./dumpGuard";
 import { SYSTEM_ACTOR } from "../src/lib/audit";
@@ -559,6 +561,28 @@ export async function passwordsChangedSince(): Promise<{ neo_id: string; neo_pas
   return r as { neo_id: string; neo_pass: string }[];
 }
 
+/**
+ * ids 가운데 마지막 가져오기(견줄 기준 base 의 덤프) 뒤에 이 시스템에서도 비밀번호를 바꾼 직원. 양쪽에서 바꿨으면 이 시스템의 것을 둔다(가져오기·전환이 함께 쓰는 규칙).
+ * 비밀번호를 적은 때가 그 덤프보다 뒤라도 다음은 직원이 바꾼 것이 아니다: 지금 해시가 기준의 비밀번호와 맞음(가져오기·설치가 맞춘 것),
+ * 전환 지문(app_cutover_pass)이 기준과 다름(멈춘 앞 시도가 이미 맞춘 것).
+ */
+export async function ownPasswords(c: Db, base: string, ids: string[]): Promise<Set<string>> {
+  const since = dumpTimeKst(await dumpRefOf(base, c));
+  if (!since || !ids.length) return new Set();
+  const [r] = await c.query(
+    `SELECT a.neo_id, a.pass_hash, b.neo_pass FROM app_member_auth a
+       LEFT JOIN \`${base}\`.fone_member b ON b.neo_id = a.neo_id
+       LEFT JOIN app_cutover_pass p ON p.neo_id = a.neo_id
+      WHERE a.neo_id IN (?) AND a.updated_at >= ? AND (p.neo_id IS NULL OR p.pass_sha <=> SHA2(b.neo_pass, 256))
+      ORDER BY a.neo_id FOR UPDATE OF a`,
+    [ids, since],
+  );
+  const own = new Set<string>();
+  for (const m of r as { neo_id: string; pass_hash: string; neo_pass: string | null }[])
+    if (!m.neo_pass || !(await bcrypt.compare(m.neo_pass, m.pass_hash))) own.add(m.neo_id);
+  return own;
+}
+
 /** 전환이 옛 표를 이미 갈아 끼웠는지 (실패했을 때 안내를 다르게 한다) */
 let replaced = false;
 
@@ -643,21 +667,25 @@ export async function cutoverBody(
   } finally {
     zc.release();
   }
-  // 비밀번호: 이 시스템에서 바꾼 것은 둔다. 새로 생긴 직원과, 마지막 가져오기 뒤 예전 인트라넷에서 비밀번호를 바꾼 직원만 맞춘다
+  // 비밀번호: 이 시스템에서 바꾼 것은 둔다. 새로 생긴 직원과, 마지막 가져오기 뒤 예전 인트라넷에서만 비밀번호를 바꾼 직원만 맞춘다(양쪽에서 바꿨으면 이 시스템의 것, ownPasswords)
   // 지문이 없는 직원(새 직원·바꾸기 전 칸이 빈 직원)은 이 덤프 값을 기준으로 먼저 적는다. 새 직원은 아래 rehash 가 같은 값으로 만든다
   await notePasswordsMissing();
   const r = await rehash("missing");
   // 적어 둔 지문과 다른 직원만 맞추고, 맞출 때마다 그 값으로 기준을 고친다(중간에 끊겨도 다시 할 때 남은 직원만 맞춘다)
   let changed = 0;
+  let own = 0;
   for (const m of await passwordsChangedSince()) {
     // 해시와 기준을 한 번에 바꾼다(둘 사이에서 끊기면 다시 할 때 어긋난 기준과 견주게 된다)
-    await tx(async (conn) => {
+    const mine = await tx(async (conn) => {
+      if ((await ownPasswords(conn, a.names.base, [m.neo_id])).size) return true;
       await setPassword(m.neo_id, m.neo_pass, conn);
       await notePasswordApplied(m.neo_id, m.neo_pass, conn);
+      return false;
     });
-    changed++;
+    if (mine) own++;
+    else changed++;
   }
-  log(`비밀번호: 새 직원 ${r.made}명 만듦, 예전 인트라넷에서 방금 바뀐 ${changed}명 맞춤, 나머지는 그대로`);
+  log(`비밀번호: 새 직원 ${r.made}명 만듦, 예전 인트라넷에서 방금 바뀐 ${changed}명 맞춤, 양쪽에서 바꿔 새 인트라넷 것을 둔 ${own}명, 나머지는 그대로`);
   // 시험 자료의 번호에 붙은 기록은 비운다. 시스템 설정(app_setting)·변경 기록(app_audit_log)·비밀번호(app_member_auth)는 남긴다
   for (const { table, where } of CUTOVER_WIPE) {
     await pool().query(`DELETE FROM \`${table}\`${where ? ` WHERE ${where}` : ""}`);
@@ -983,7 +1011,16 @@ export async function work(project: string, bucket: string, instance: string, da
     await keepDump(bucket, d, ref);
     // 비밀번호와 「여기까지 반영함」은 자료와 한 번에 확정한다: 따로 적다가 실패하면 다음 회차가 같은 덤프를 다시 반영해 그사이 직원이 고친 것을 되돌린다
     const r = await mergeAws(conn, names, { originKnown, beforeCommit: async (c, m) => {
+      const own = await ownPasswords(c, names.base, m.passwordChanged);
       for (const id of m.passwordChanged) {
+        if (own.has(id)) {
+          await c.query(
+            `INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) SELECT ?, ?, 'fone_member', neo_no, '비밀번호: 양쪽에서 바꿔 새 인트라넷 것을 둠' FROM fone_member WHERE neo_id = ? LIMIT 1`,
+            [nowKst(), SYNC_DROP_KIND, id],
+          );
+          m.conflicts++;
+          continue;
+        }
         const [who] = await c.query("SELECT neo_pass FROM fone_member WHERE neo_id = ? LIMIT 1", [id]);
         const pass = (who as { neo_pass: string | null }[])[0]?.neo_pass;
         if (pass) await setPassword(id, pass, c);
@@ -997,7 +1034,7 @@ export async function work(project: string, bucket: string, instance: string, da
         (r.differing || r.missing ? ` · 새 인트라넷에서 고쳐 예전과 다른 줄 ${r.differing}, 지운 줄 ${r.missing}` : " · 예전 인트라넷과 같은 내용"),
     );
     log(
-      `반영: 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}, 비밀번호 ${r.passwordChanged.length}명, 잠근 시간 ${(r.lockedMs / 1000).toFixed(1)}초(먼저 잠근 ${r.lockedRows}줄)` +
+      `반영: 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}, 예전 쪽에서 비밀번호 바뀐 ${r.passwordChanged.length}명, 잠근 시간 ${(r.lockedMs / 1000).toFixed(1)}초(먼저 잠근 ${r.lockedRows}줄)` +
         (r.conflicts ? `, 확인 필요 ${r.conflicts}건(app_sync_log)` : "") +
         (r.duplicates ? `, 양쪽 입력 의심 ${r.duplicates}건` : ""),
     );
