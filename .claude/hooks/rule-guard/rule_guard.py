@@ -13,6 +13,7 @@ STATE = Path(os.environ.get("RULE_GUARD_HOME") or Path.home() / ".claude" / "rul
 MIN_CONTEXT = 80  # 카드 설명의 최소 글자 수(빈칸 빼고)
 REVIEW = r"(?:검토|(?<!프)리뷰|(?<![a-z])(?:re-?)?review)"
 REPO_LINE = re.compile(r"^[ \t>*-]*검토 저장소:(.*)", re.M)
+NOT_REVIEW = "코드 검토가 아니거나 저장소와 상관없는 일이면 「검토 저장소: 없음」이라고 적으면 지나갑니다."
 SAME_CAUSE = re.compile(r"^[ \t]*같은 원인:[ \t]*(?!<근원>)\S.{4,}", re.M)
 
 
@@ -167,7 +168,7 @@ def written_repos(text, near):
 
 
 def find_repos(folder, text, agent):
-    """(검토할 저장소들, 멈출 까닭). 글의 말뜻은 짐작하지 않고 「검토 저장소: 이름」 줄만 읽는다."""
+    """(검토할 저장소들, 멈출 까닭). 검토인지도 어느 저장소인지도 짐작하지 않고 「검토 저장소: 이름」 줄만 읽는다."""
     if not os.path.isdir(folder):
         return [], None
     here = root_of(folder)
@@ -175,15 +176,20 @@ def find_repos(folder, text, agent):
     repos = written_repos(text, near)
     if REPO_LINE.search(text) and all(repos):
         return repos, None
+    around = list(near.values()) or ([here] if here else [])
     if repos and len(near) > 1:
         pass  # 줄은 있는데 모르는 이름이다
-    elif here and (len(near) < 2 or not agent):  # 코덱스는 그 폴더를 검토하지만, 에이전트는 어디에 서 있든 다른 저장소를 볼 수 있다
+    elif agent and not repos:  # 「검토」라는 말만 있다. 어느 쪽이든 달라질 것이 없을 때만 묻지 않는다
+        if not any(new_to_review(repo) for repo in around):
+            return [], None
+    elif here and (len(near) < 2 or not agent):  # 코덱스는 줄이 없으면 도는 폴더를 검토하는 것으로 본다
         return [here], None
-    elif len(near) < 2 or not agent and re.search(r"\$[A-Za-z_{(]|<< ", text):  # 변수·파일로 넘긴 글은 읽을 수 없다
-        return list(near.values()), None
+    elif len(near) < 2 or re.search(r"\$[A-Za-z_{(]|<< ", text):  # 변수·파일로 넘긴 글은 읽을 수 없다
+        return around, None
     return [], (
-        f"검토를 멈췄습니다. 저장소가 여럿이라({', '.join(sorted(near)[:5])}) 어느 저장소의 검토인지 알 수 없습니다. "
-        "지시문에 아래 줄을 이름만 적어 넣고 다시 실행하세요(다른 말은 붙이지 않고, 여러 저장소면 한 줄씩, 저장소와 상관없으면 「검토 저장소: 없음」).\n검토 저장소: <폴더 이름>"
+        f"「검토」라는 말이 있는데 어느 저장소의 검토인지, 검토가 맞는지 알 수 없어 멈췄습니다(저장소: {', '.join(sorted(repo.name for repo in around)[:5])}). "
+        "지시문에 아래 줄을 이름만 적어 넣고 다시 실행하세요(다른 말은 붙이지 않고, 여러 저장소면 한 줄씩). "
+        f"{NOT_REVIEW}\n검토 저장소: <폴더 이름>"
     )
 
 
@@ -194,21 +200,35 @@ def new_messages(repo, branch, before, *only):
     return git(repo, "log", *only, "--cherry-pick", "--right-only", "--format=%B", f"{before}...HEAD", *known, "--")
 
 
-def check_review(repo):
-    """(막을 까닭, 통과하면 적어 둘 (파일, 커밋))"""
+def last_review(repo):
+    """(지금 커밋, 브랜치, 기록 파일, 이 브랜치에서 마지막으로 검토한 커밋). 커밋이나 브랜치가 없으면 None"""
     head, branch = git(repo, "rev-parse", "HEAD"), git(repo, "branch", "--show-current")
     if not head or not branch:
-        return None, None
+        return None
     common = Path(repo, git(repo, "rev-parse", "--git-common-dir")).resolve()
-    seen = STATE / hashlib.sha256(f"{common}\n{branch}".encode()).hexdigest()  # 이 브랜치에서 마지막으로 검토한 커밋
-    before = seen.read_text().strip() if seen.exists() else ""
+    seen = STATE / hashlib.sha256(f"{common}\n{branch}".encode()).hexdigest()
+    return head, branch, seen, seen.read_text().strip() if seen.exists() else ""
+
+
+def new_to_review(repo):
+    """마지막으로 검토한 커밋에서 달라졌는가"""
+    last = last_review(repo)
+    return bool(last) and last[0] != last[3]
+
+
+def check_review(repo):
+    """(막을 까닭, 통과하면 적어 둘 (파일, 커밋))"""
+    last = last_review(repo)
+    if not last:
+        return None, None
+    head, branch, seen, before = last
     # 새로 고친 커밋이 없거나(합치기만 한 것 포함) 알 수 없으면 통과. 줄은 합친 커밋에 적어도 된다
     if before and new_messages(repo, branch, before, "--no-merges") and not SAME_CAUSE.search(new_messages(repo, branch, before) or ""):
         return (
             f"재검토를 멈췄습니다. {Path(repo).name} 저장소의 지난 검토({before[:7]}) 뒤 커밋에 「같은 원인:」 줄이 없습니다. "
             "고친 것마다 원인이 같은 곳을 더 찾아보고, 커밋 메시지에 아래 줄을 넣어 커밋한 다음 검토를 따로 실행하세요"
             "(이미 커밋했으면 git commit --allow-empty 로 더해도 됩니다).\n"
-            "같은 원인: <근원> / 찾아본 곳 <화면·파일> / 더 찾은 곳 <함께 고친 곳, 없으면 없음> / 시험 <더한 시험, 없으면 까닭>"
+            "같은 원인: <근원> / 찾아본 곳 <화면·파일> / 더 찾은 곳 <함께 고친 곳, 없으면 없음> / 시험 <더한 시험, 없으면 까닭>\n" + NOT_REVIEW
         ), None
     return None, (seen, head)
 
@@ -232,9 +252,8 @@ def decide(event):
     if re.search(r"(ask|request)_decision$", tool):
         return check_card(given)
     if tool in {"Agent", "Task"}:
-        said = given.get("description") or ""
-        named = re.search(REVIEW + r"\s*$", said, re.I)
-        return check_reviews([(here, f"{said}\n{given.get('prompt') or ''}", True)]) if named or "reviewer" in (given.get("subagent_type") or "") else None
+        text = "\n".join(str(given.get(key) or "") for key in ("subagent_type", "description", "prompt"))
+        return check_reviews([(here, text, True)]) if re.search(REVIEW, text, re.I) else None
     if tool == "Bash" and "codex" in given["command"]:
         runs = codex_runs(given["command"])
         wrong = next(filter(None, (check_codex(args) for args, _, _ in runs)), None)

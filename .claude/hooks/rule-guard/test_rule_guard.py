@@ -90,10 +90,9 @@ class Guard(unittest.TestCase):
         self.commit("지적 고침")
         for blocked in (self.bash(review), self.bash(review, self.parent), self.bash(f"cd app && {review}", self.parent), self.bash(f"codex exec -C {self.repo} {OK} 검토", "/tmp"),
                         self.bash(f"codex exec {OK} - <<'E'\n고친 부분을 검토해라\nE"),
-                        self.call("Agent", {"description": "수정분 재검토"}), self.call("Agent", {"description": "Code review"}),
-                        self.call("Agent", {"description": "x", "subagent_type": "plant8:gsd-code-reviewer"})):
+                        self.agent("수정분 재검토", "검토 저장소: app")):
             self.assertIn("「같은 원인:」 줄이 없습니다", blocked or "")
-        for passed in (self.bash(f"codex exec {OK} 그림"), self.call("Agent", {"description": "재검토 지적 수정"}), self.call("Agent", {"description": "프리뷰"}), self.call("Agent", {"description": "Live preview"})):
+        for passed in (self.bash(f"codex exec {OK} 그림"), self.bash(f"codex exec {OK} '검토 화면 만들기\n검토 저장소: 없음'")):
             self.assertIsNone(passed)
         for command in (f"git diff > review.patch && codex exec {OK} 문서화", f"git status -- review.md; codex exec {OK} -o /tmp/review.md 문서화",
                         f"codex exec {OK} --output-last-message=review.md 문서화", f"codex exec {OK} -oreview.md 문서화",
@@ -156,7 +155,7 @@ class Guard(unittest.TestCase):
     def test_many_repos_without_line(self):
         (self.parent / ".cache").mkdir()
         self.git("init", "-q", repo=self.parent / ".cache")
-        self.assertIsNone(self.agent("검토"))  # 숨은 폴더는 세지 않아 저장소가 하나다
+        self.assertIsNone(self.bash(f"codex exec {OK} 검토", self.parent))  # 숨은 폴더는 세지 않아 저장소가 하나다
         self.assertIsNone(self.agent("검토", "검토 저장소: 다른이름"))  # 하나뿐이면 잘못 적어도 그 저장소다
         other, codex = self.add_repo("CEO_REPORT"), f"codex exec {OK}"
         for stopped in (self.agent("검토"), self.agent("검토", "", self.repo), self.agent("app 검토", "app을 봐줘"), self.agent("검토", "검토 저장소: 없는이름"), self.agent("검토", "검토 저장소:"),
@@ -166,6 +165,33 @@ class Guard(unittest.TestCase):
         for passed in (self.agent("문서 정리"), self.bash(f'{codex} "검토 $(cat p.txt)"', self.parent), self.bash(f"{codex} 검토 < p.txt", self.parent),
                        self.bash(f'cd "$DIR" && {codex} 검토', self.parent), self.bash(f"{codex} 검토", other)):  # 코덱스는 도는 폴더로 정한다
             self.assertIsNone(passed)
+
+    def test_agent_says_whether_it_is_a_review(self):
+        """제목 모양으로 짐작하지 않는다. 검토라는 말이 있으면 「검토 저장소:」 줄로 정한다."""
+        maybe = [(title, "", "") for title in ("코드 재검토하기", "PR 450 검토 맡기기", "Review PR 450 changes", "저장 쪽 검토 (1/3)", "수정분 재검토", "Code review", "코드 리뷰", "검토 화면 코드 찾기")]
+        maybe += [("고친 부분 확인", "저장 함수를 검토해 줘", ""), ("코드 점검", "검토해 줘", ""), ("파일 찾기", "검토 화면이 어디 있는지 찾아줘", ""), ("x", "", "plant8:gsd-code-reviewer")]
+
+        def call(title, prompt, kind, line=""):
+            return self.call("Agent", {"description": title, "prompt": f"{prompt}\n{line}", "subagent_type": kind}, self.parent)
+
+        for case in maybe:
+            self.assertIn("검토가 맞는지 알 수 없어", call(*case) or "", case)
+            self.assertIsNone(call(*case, "검토 저장소: 없음"), case)
+        self.assertIsNone(call("코드 검토", "", "", "검토 저장소: app"))  # 첫 검토. 위의 「없음」은 검토로 적히지 않았다
+        for case in maybe:
+            self.assertIsNone(call(*case), case)  # 검토한 뒤 달라진 것이 없으면 묻지 않는다
+        self.commit("고침")
+        for case in maybe:
+            self.assertIn("검토가 맞는지 알 수 없어", call(*case) or "", case)
+            self.assertIn("「같은 원인:」 줄이 없습니다", call(*case, "검토 저장소: app") or "", case)
+            self.assertIsNone(call(*case, "검토 저장소: 없음"), case)
+        for title in ("프리뷰", "Live preview", "문서 정리"):
+            self.assertIsNone(self.agent(title))
+        self.add_repo("CEO_REPORT")
+        for case in maybe:
+            self.assertIn("CEO_REPORT, app", call(*case) or "", case)
+            self.assertIsNone(call(*case, "검토 저장소: 없음"), case)
+        self.assertIsNone(self.agent("검토", "", "/proc"))  # 저장소가 없는 곳
 
     def test_codex_folder(self):
         other, codex = self.add_repo("CEO_REPORT"), f"codex exec {OK}"
