@@ -134,7 +134,7 @@ session)
   if ! web_update --remove-secrets=SESSION_SECRET_PREV --remove-env-vars=SECRETS_CHECK || ! secrets_ok; then
     echo "예전 키를 뺀 뒤 확인하지 못해 예전 키를 다시 넣습니다."
     web_update --update-secrets="SESSION_SECRET_PREV=${SECRET_SESSION}:${OLD}" --update-env-vars="SECRETS_CHECK=$(date +%s)" \
-      || echo "예전 키(${OLD}판)를 다시 넣지 못했습니다. 개발 담당에게 이 화면을 보내 주세요."
+      || echo "예전 키(${OLD}판)를 다시 넣지 못했습니다. 시스템 담당에게 이 화면을 보내 주세요."
     echo "멈췄습니다. 원인을 본 뒤 같은 명령을 다시 돌리세요."; exit 1
   fi
   # 바꾸는 사이 배포가 돌았으면 시험 주소가 또 붙었을 수 있다
@@ -149,7 +149,7 @@ db)
   read_pass() { gcloud secrets versions access "$1" --secret="$SECRET_DB_PASS" --project="$PROJECT_ID"; }
   if [ -n "$MARK" ]; then
     OLD="${MARK%-*}"; NEW="${MARK#*-}"
-    [ "$RUN_D" = "$OLD" ] || [ "$RUN_D" = "$NEW" ] || { echo "앞서 하던 바꾸기(${OLD}판 → ${NEW}판)와 지금 웹이 쓰는 ${RUN_D}판이 맞지 않습니다. 아무것도 바꾸지 않고 멈춥니다. 개발 담당에게 이 화면을 보내 주세요."; exit 1; }
+    [ "$RUN_D" = "$OLD" ] || [ "$RUN_D" = "$NEW" ] || { echo "앞서 하던 바꾸기(${OLD}판 → ${NEW}판)와 지금 웹이 쓰는 ${RUN_D}판이 맞지 않습니다. 아무것도 바꾸지 않고 멈춥니다. 시스템 담당에게 이 화면을 보내 주세요."; exit 1; }
     echo "앞서 하던 바꾸기를 이어서 합니다: 예전 비밀번호 ${OLD}판, 새 비밀번호 ${NEW}판(또 만들지 않습니다)."
     confirm
     drop_tags || { echo "시험 주소를 없애지 못해 멈춥니다."; exit 1; }

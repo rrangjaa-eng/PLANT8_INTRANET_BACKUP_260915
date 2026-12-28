@@ -74,7 +74,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
         {silent && (
           <p>
             <span className="chip bad">멈춘 것 같음</span> {silent}
-            <br /><small className="muted">평일(월~금) 하루 넘게 예전 인트라넷 자료가 오지 않으면 보입니다. 공휴일에는 아무도 쓰지 않아 잘못 보일 수 있습니다. 평일인데 보이면 개발 담당에게 알려 주세요.</small>
+            <br /><small className="muted">평일(월~금) 하루 넘게 예전 인트라넷 자료가 오지 않으면 보입니다. 공휴일에는 아무도 쓰지 않아 잘못 보일 수 있습니다. 평일인데 보이면 예전 인트라넷이 열리는지 보고, 열리는데도 보이면 시스템 담당에게 알려 주세요.</small>
           </p>
         )}
         {done && !cut?.closed_at && (
@@ -102,7 +102,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             {state && <> <span className="muted">(마지막으로 살펴본 때 {showStamp(state.checked_at)})</span></>}
             <br />
             <Link href="/settings/sync/after-cutover">전환 뒤 바뀐 것 보기·엑셀</Link>
-            {days !== null && <small className="muted"> · 전환한 지 {days}일. {AFTER_CUTOVER_DAYS}일이 지나면 개발 담당이 정리합니다(그때 전환 직후 사진과 예전 인트라넷 자료 사본을 지웁니다).</small>}
+            {days !== null && <small className="muted"> · 전환한 지 {days}일. {AFTER_CUTOVER_DAYS}일이 지나면 시스템 담당이 정리합니다(그때 전환 직후 사진과 예전 인트라넷 자료 사본을 지웁니다).</small>}
           </div>
         )}
         {!done && (
@@ -120,7 +120,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               <>
                 {health.checked && <br />}
                 <span className="chip bad">실패</span> {showStamp(health.failed.run_at)} <span className="prewrap">{health.failed.detail}</span>
-                <br /><small className="muted">실패한 뒤로는 예전 인트라넷 자료가 넘어오지 않고 있습니다. 다음 회차에 저절로 다시 시도합니다. 계속되면 개발 담당에게 이 글자를 그대로 알려 주세요.</small>
+                <br /><small className="muted">실패한 뒤로는 예전 인트라넷 자료가 넘어오지 않고 있습니다. 다음 회차에 저절로 다시 시도합니다. 계속되면 시스템 담당에게 이 글자를 그대로 알려 주세요.</small>
               </>
             )}
           </p>

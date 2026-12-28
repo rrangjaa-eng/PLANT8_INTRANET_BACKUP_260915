@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { errorSummary, logError, logWarn } from "../src/lib/log";
+import { errorSummary, logError, logRequestError, logWarn } from "../src/lib/log";
 
 /** mysql2 가 실제로 던지는 오류 모양: 메시지·sqlMessage 에 값, sql 에 값을 채운 문장 */
 function dbError() {
@@ -46,6 +46,18 @@ describe("오류 기록에서 실제 값 빼기", () => {
     const filter: string = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../deploy/alerts/sync-warning.json"), "utf8")).conditions[0].conditionMatchedLog.filter;
     const needle = /jsonPayload\.message:"([^"]+)"/.exec(filter)![1];
     expect(j.message.startsWith(needle)).toBe(true);
+  });
+  it("화면 오류는 오류 화면에 보이는 번호(digest)와 함께 한 줄로 남고, 값·검색어는 없다(불편-54)", async () => {
+    const out: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((s) => (out.push(String(s)), true));
+    logRequestError(Object.assign(dbError(), { digest: "1234567890" }), "/partners?q=홍길동", "/(app)/partners");
+    expect(out).toHaveLength(1);
+    for (const v of SECRETS) expect(out[0]).not.toContain(v);
+    expect(JSON.parse(out[0])).toMatchObject({ severity: "ERROR", digest: "1234567890", path: "/partners" });
+    // Next 가 부르는 자리(instrumentation)와 두 오류 화면이 같은 번호를 쓴다
+    const src = (f: string) => fs.readFileSync(path.resolve(__dirname, "../src", f), "utf8");
+    expect(src("instrumentation.ts")).toMatch(/export const onRequestError[\s\S]*logRequestError\(e, req\.path/);
+    for (const f of ["app/error.tsx", "app/global-error.tsx"]) expect(src(f)).toContain("<ErrorRef digest={error.digest} />");
   });
   it("코드가 만든 오류는 문구를 그대로 남긴다", () => {
     expect(errorSummary(new Error("자료 파일이 없습니다"))).toBe("자료 파일이 없습니다");

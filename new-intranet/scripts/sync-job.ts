@@ -805,7 +805,7 @@ export async function work(project: string, bucket: string, instance: string, da
     if (!want || have !== want) {
       const lastDump = d.all.get(last)?.dump;
       if (!want || !lastDump) {
-        const m = `견줄 기준(지난번 반영한 예전 인트라넷 자료${last ? ` ${last}` : ""})이 ${have ? "덤프와 다르고" : "없고"} 버킷에도 남아 있지 않아 멈춥니다. 기준 없이 견주면 새 인트라넷에서 고친 값을 예전 값으로 덮습니다. 개발 담당에게 알려 주세요.`;
+        const m = `견줄 기준(지난번 반영한 예전 인트라넷 자료${last ? ` ${last}` : ""})이 ${have ? "덤프와 다르고" : "없고"} 버킷에도 남아 있지 않아 멈춥니다. 기준 없이 견주면 새 인트라넷에서 고친 값을 예전 값으로 덮습니다. 시스템 담당에게 알려 주세요.`;
         await writeObject(bucket, "state/last-error.txt", m);
         throw new Error(m);
       }

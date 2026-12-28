@@ -49,6 +49,20 @@ export function logError(tag: string, msg: string, e?: unknown, ctx?: Record<str
 }
 
 /**
+ * 화면을 그리다 난 오류(src/instrumentation.ts onRequestError). digest 는 직원이 오류 화면에서 보는 오류 번호와 같은 글자라,
+ * 로그에서 jsonPayload.digest 로 찾는다. 주소의 ? 뒤(검색어 등)는 값이라 남기지 않는다.
+ */
+export function logRequestError(e: unknown, path: string, route: string) {
+  const digest = errorNumber((e as { digest?: unknown } | null)?.digest);
+  logError("render", "화면을 그리지 못함", e, { digest, path: path.split("?")[0], route });
+}
+
+/** 오류 화면과 서버 기록에 같은 모양으로 적는 오류 번호. Next 는 화면 쪽 번호 뒤에만 「@E123」 꼴을 붙이기도 해서 뗀다 */
+export function errorNumber(digest: unknown): string | undefined {
+  return typeof digest === "string" && digest ? digest.split("@")[0] : undefined;
+}
+
+/**
  * 사람이 봐야 하지만 실패는 아닌 일(예: 예전 서버 자료가 하루 넘게 안 옴, 전환 뒤 예전 인트라넷에 입력이 들어옴).
  * 기록 글자는 늘 「[tag] 경고: …」이고 경보(deploy/alerts/sync-warning.json)가 이 글자를 찾는다. 실패는 logError(「[tag] 실패: …」).
  */

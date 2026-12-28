@@ -1,6 +1,7 @@
 "use client";
 import { useEffect } from "react";
 import { dropKept, markRetry } from "@/components/FormKeeper";
+import { ErrorRef } from "@/components/ErrorRef";
 import { confirmSent } from "@/lib/rowKeep";
 import { STALE_DO, STALE_TITLE, isStaleVersion } from "@/lib/staleVersion";
 /** 서버 오류가 났을 때 영어 "Application error" 대신 보이는 화면 */
@@ -18,6 +19,8 @@ export default function ErrorPage({ error }: { error: Error & { digest?: string 
       <h1>{stale ? STALE_TITLE : "화면을 불러오지 못했습니다"}</h1>
       {stale ? <p data-stale-version>{STALE_DO}</p> : <p>연결이 잠깐 끊겼을 수 있습니다. 잠시 뒤 「다시 시도」를 눌러 주세요.</p>}
       <p>저장하던 중이었다면 적던 내용은 화면이 돌아올 때 다시 채워집니다. 저장은 되지 않았으니 한 번 더 저장해 주세요.</p>
+      {/* 새 버전 안내는 새로고침하면 되는 일이라 알려 달라고 하지 않는다 */}
+      {!stale && <ErrorRef digest={error.digest} />}
       <div className="row-actions">
         {/* 화면을 통째로 다시 불러온다 (reset 만으로는 서버에서 자료를 다시 받지 않아 같은 오류 화면이 남았다) */}
         <button className="btn primary" type="button" onClick={() => window.location.reload()}>{stale ? "새로고침" : "다시 시도"}</button>

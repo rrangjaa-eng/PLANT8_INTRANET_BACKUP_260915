@@ -238,7 +238,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <small className="muted">저장된 설정으로 한 통 보냅니다. 위 칸을 바꿨다면 먼저 저장해 주세요.</small>
           </span>
         </ActionForm>
-        {mailLog === null && <p className="flash error" style={{ marginTop: 12 }}>메일 발송 기록을 읽지 못했습니다. 잠시 뒤 다시 열어 보고, 계속되면 관리자에게 알려 주세요.</p>}
+        {mailLog === null && <p className="flash error" style={{ marginTop: 12 }}>메일 발송 기록을 읽지 못했습니다. 잠시 뒤 다시 열어 보고, 계속되면 지금 시각을 적어 시스템 담당에게 알려 주세요.</p>}
         {mailLog && mailLog.length > 0 && (
           <details style={{ marginTop: 12 }} open={mailLog[0].status === "failed"}>
             <summary>최근 메일 발송 기록 {mailLog.length}건</summary>
