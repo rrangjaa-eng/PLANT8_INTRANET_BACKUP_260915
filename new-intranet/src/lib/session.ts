@@ -5,10 +5,12 @@ import { SignJWT, jwtVerify } from "jose";
 import { cache } from "react";
 import { getSessionMember } from "./repo/members";
 import type { Member } from "./roles";
-import { isAdminTeam, isMgmt } from "./roles";
+import { canLogin, isAdminTeam, isMgmt } from "./roles";
 import { qs, safePath, stripMsg } from "./form";
 import { getSettings } from "./settings";
 import { logError } from "./log";
+import { noteActing } from "./once";
+import { SESSION_COOKIE_EXTRA, sessionEnd, sessionValid } from "./sessionEnd";
 
 const COOKIE = "p8_session";
 
@@ -18,13 +20,13 @@ function secret(): Uint8Array {
   return new TextEncoder().encode(s);
 }
 
-/** since: 이 로그인의 기준 시각(초). 로그인은 verifyLogin, 비밀번호를 바꾼 기기를 이어 줄 때는 그 저장이 돌려준 값(repo/members.sessionBase·cutSessions) */
-export async function startSession(neoNo: number, since: number) {
+/** cut: 이 로그인의 로그인 끊기 판 번호(members.cutSessions). 로그인하거나 비밀번호를 바꾼 그 트랜잭션에서 읽은 값을 넘긴다 */
+export async function startSession(neoNo: number, cut: number) {
   // 로그인 유지 시간: 시스템 설정 (기본 24시간, 옛 인트라넷과 같게)
   const MAX_AGE = (await getSettings()).sessionHours * 3600;
-  const token = await new SignJWT({ no: neoNo })
+  const token = await new SignJWT({ no: neoNo, cut })
     .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt(since)
+    .setIssuedAt()
     .setExpirationTime(new Date(Date.now() + MAX_AGE * 1000))
     .sign(secret());
   (await cookies()).set(COOKIE, token, {
@@ -32,7 +34,9 @@ export async function startSession(neoNo: number, since: number) {
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: MAX_AGE,
+    // 쿠키는 로그인 유지 시간보다 오래 둔다. 로그인이 통하는 기간은 토큰의 만료(위 setExpirationTime)가 서버에서 정한다.
+    // 둘이 같으면 시간이 지난 순간 브라우저가 쿠키를 먼저 지워, 「시간이 지나 다시 로그인」을 알려 줄 근거가 없었다(2026-12-28)
+    maxAge: MAX_AGE + SESSION_COOKIE_EXTRA,
   });
 }
 
@@ -40,9 +44,9 @@ export async function startSession(neoNo: number, since: number) {
  * 비밀번호를 바꾼 저장이 끝난 뒤 이 기기의 로그인을 이어 준다. 저장은 이미 끝났으므로 여기서 실패해도 저장 실패로 알리지 않는다(5차 검토 56과 같은 뿌리).
  * 돌려주는 값: 저장 안내 뒤에 붙일 말(이어 주었으면 빈 글)
  */
-export async function resumeSession(neoNo: number, since: number): Promise<string> {
+export async function resumeSession(neoNo: number, cut: number): Promise<string> {
   try {
-    await startSession(neoNo, since);
+    await startSession(neoNo, cut);
     return "";
   } catch (e) {
     logError("login", "비밀번호를 바꾼 기기의 로그인을 이어 주지 못함", e);
@@ -62,20 +66,20 @@ export const currentUser = cache(async (): Promise<Member | null> => {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   let no: number;
-  let iat: number;
+  let mine: { iat?: number; cut?: unknown };
   try {
     const { payload } = await jwtVerify(token, secret());
     no = Number(payload.no);
-    iat = Number(payload.iat) || 0;
+    mine = payload;
   } catch {
     return null; // 만료·위조
   }
   if (!Number.isFinite(no)) return null;
   // DB가 잠깐 끊긴 것은 로그아웃이 아니다: 오류로 올려 "잠시 뒤 다시" 안내가 보이게 한다
   const r = await getSessionMember(no);
-  if (!r || Number(r.neo_auth) === 0) return null;
+  if (!r || !canLogin(r)) return null;
   // 비밀번호를 바꿨거나 로그인이 막혔던 계정: 그보다 먼저 받은 로그인은 통하지 않는다
-  if (r.cut_at != null && iat < Number(r.cut_at)) return null;
+  if (!sessionValid(mine, r.cut_at)) return null;
   const { cut_at: _cut, ...m } = r;
   return m as Member;
 });
@@ -84,10 +88,13 @@ export const currentUser = cache(async (): Promise<Member | null> => {
 export async function requireUser(): Promise<Member> {
   const m = await currentUser();
   if (!m) {
-    const had = !!(await cookies()).get(COOKIE)?.value;
+    const token = (await cookies()).get(COOKIE)?.value;
     const here = safePath(stripMsg((await headers()).get("x-p8-path") ?? ""), "");
-    redirect("/login" + qs({ next: here === "/projects" ? "" : here, expired: had ? "1" : "" }));
+    const ended = token ? await sessionEnd(token, secret()) : "";
+    // 첫 화면(/projects)은 새로 들어온 사람이면 적지 않는다(로그인 뒤 첫 화면을 화면 폭으로 정한다). 보던 중에 로그인이 풀린 사람은 보던 목록으로 돌아간다
+    redirect("/login" + qs({ next: here === "/projects" && !ended ? "" : here, expired: ended }));
   }
+  noteActing(m); // 저장이면, 저장하는 순간의 자격을 db.tx 가 다시 본다
   return m;
 }
 

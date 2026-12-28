@@ -8,6 +8,7 @@ import { exec, one } from "@/lib/db";
 import { accountMismatch, partnerAccounts, payeesOf, registeredAccountCheck, savePartnerAccount } from "@/lib/repo/accounts";
 import { matchAccount } from "@/lib/bankAccount";
 import { partnersByCompany, unknownPartners } from "@/lib/repo/masters";
+import { likeText } from "./likeStart";
 
 const CO = "__t계좌업체";
 let up = false;
@@ -84,7 +85,7 @@ describe("등록 계좌 대조 (로컬 DB)", () => {
     const r2 = await payeesOf(CO);
     expect(r2.problem).toBeNull();
     expect(r2.payees).toMatchObject([{ bank: "KB국민은행", account: "111-22-333", holder: "홍길동" }]);
-    expect((await payeesOf("__t없는업체")).problem).toMatch(/업체등록」에 없는/);
+    expect((await payeesOf("__t없는업체")).problem).toMatch(/업체 등록」에 없는/);
     expect((await payeesOf("")).problem).toMatch(/업체명이 없어/);
   });
 
@@ -112,8 +113,8 @@ describe("이름 견주기는 DB 의 답 하나", () => {
   const BASE = "__t견주기";
   const acc = { bank: "국민", account: "111-22-333", holder: "홍길동" };
   const wipe = async () => {
-    await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ?", [`%${BASE}%`]);
-    await exec("DELETE FROM fone_partners WHERE company LIKE ?", [`%${BASE}%`]);
+    await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ?", [`%${likeText(BASE)}%`]);
+    await exec("DELETE FROM fone_partners WHERE company LIKE ?", [`%${likeText(BASE)}%`]);
   };
   // [등록된 이름, 항목·페이먼트에 적힌 이름, 같은 업체인가]
   it.for<[string, string, boolean]>([

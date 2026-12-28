@@ -1,5 +1,6 @@
 import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
 import type { PoolConnection } from "mysql2/promise";
+import { holdActing } from "../actorRole";
 import { FormError } from "../form";
 import { checkSeen } from "../fresh";
 import { sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
@@ -11,9 +12,11 @@ import { keepCateNames, LINE_DELETE_VER, type LineRow } from "./lines";
 import { dropOrder } from "./lineOrder";
 import { copyIsSql, holdCard, resolveCategory } from "./masters";
 import { paymentForLine } from "./payments";
-import { reopenLeaderReview } from "./projects";
+import { NOT_SEEN, reopenLeaderReview } from "./projects";
+import { teamGate } from "./teamGate";
+import { amountIs } from "../money";
 import { cmpYmd, isoOf, parseYmd, yearInRange, yearOfDateSql } from "../dates";
-import { looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
+import { anyOf, looseIs, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 
 export type CardUse = {
   num: number;
@@ -64,6 +67,12 @@ export type CardFilter = {
   card?: string;
   /** "1" = 「내 행사 아님」으로 돌아와 프로젝트를 다시 골라야 하는 것만 (내가 등록한 것, 관리팀·대표는 모두) */
   returned?: string;
+  /** 사용 금액(적은 그대로, 쉼표 있어도 됨)이 똑같은 내역 */
+  money?: string;
+  /** 내 것: 내가 등록했거나 사용자가 나인 내역 (이름이 같은 직원이 있으면 등록한 것만) */
+  mine?: boolean;
+  /** 찾는 말 하나로: 사용자·업체·사용 내용·금액 가운데 하나라도 맞는 내역 (전체 찾기 /search) */
+  any?: string;
 };
 
 export type CardRow = CardUse & {
@@ -84,6 +93,10 @@ export type CardRow = CardUse & {
   returned_by: string | null;
   returned_from: string | null;
 };
+
+/** 사용 내역에 묶인 프로젝트의 승인 상태(고치기·지우기 권한을 가른다). 행사 없는 사용이면 null */
+export const cardProjectOf = (c: CardRow): CardProject | null =>
+  c.project_num != null ? { writeid: null, subteam: c.project_subteam, common_project: c.project_common, confirm_manager: c.confirm_manager, confirm_kuckjang: c.confirm_kuckjang, confirm_admin: c.confirm_admin, confirm_ceo: c.confirm_ceo } : null;
 
 /**
  * 사용일은 옛 자료가 "2026.09.01"(점), 한동안의 새 자료가 "2026-09-01"(줄표)로 섞여 있어
@@ -113,10 +126,23 @@ function where(f: CardFilter, me: Member) {
   // 행사명: 사용 내역에 복사해 둔 이름과 프로젝트의 지금 이름을 모두 본다 (등록 뒤 프로젝트 이름·번호가 바뀐 옛 자료가 있다)
   if (f.search) (w.push(`(${looseSql("A.event_tit")} OR ${looseSql("B.project_name")})`), p.push(looseOf(f.search), looseOf(f.search)));
   // 업체·사용 내용: 행사 없는 사용(일반관리비·접대비)도 글자로 찾을 수 있게
-  if (f.text) (w.push(`(${looseSql("A.used_reason")} OR ${looseSql("A.used_remark")})`), p.push(looseOf(f.text), looseOf(f.text)));
+  const textIs = (v: string) => anyOf([looseIs("A.used_reason", v), looseIs("A.used_remark", v)]);
+  const moneyIs = (v: string | undefined) => amountIs("A.used_money", v);
+  // 찾는 말(any)의 사용자는 이름 일부만 적어도 찾는다(「사용자」 칸은 목록에서 고르므로 똑같은 이름만)
+  for (const x of [f.text ? textIs(f.text) : null, moneyIs(f.money), f.any ? anyOf([looseIs("A.used_name", f.any), textIs(f.any), moneyIs(f.any)]) : null])
+    if (x) (w.push(x.sql), p.push(...x.params));
   if (f.user) (w.push(`${teamNameSql("A.used_name")} = ?`), p.push(f.user.trim()));
   if (f.writer) (w.push(`${teamNameSql("A.writer")} = ?`), p.push(f.writer.trim()));
   if (f.card) (w.push(copyIsSql("A.card_gbn")), p.push(teamName(f.card)));
+  if (f.mine) {
+    const own = idIsSql("A.writeID", me.neo_id);
+    // 사용자는 이름으로만 적혀 있다. 같은 이름의 다른 직원이 있거나 내 이름이 비어 있으면(옛 자료) 누구 것인지 모르므로 등록한 것만 내 것으로 본다
+    const name = me.neo_name?.trim();
+    if (!name) (w.push(own.sql), p.push(...own.params));
+    else
+      (w.push(`(${own.sql} OR (${teamNameSql("A.used_name")} = ? AND NOT EXISTS (SELECT 1 FROM fone_member S WHERE ${teamNameSql("S.neo_name")} = ? AND S.neo_no <> ?)))`),
+        p.push(...own.params, name, name, me.neo_no));
+  }
   if (f.kind === "event") w.push(`${kindSql("A.gubun")} = ''`);
   else if (f.kind && (CARD_GENERAL as readonly string[]).includes(f.kind)) (w.push(`${kindSql("A.gubun")} = ?`), p.push(f.kind));
   if (f.returned === "1") {
@@ -242,7 +268,7 @@ async function lockCardProjects<T extends CardOwnerRow & { event_num: number | n
     if (!p && isTarget) throw new FormError("그사이 프로젝트가 삭제되었습니다. 화면을 새로 불러와 다른 프로젝트를 골라 주세요.");
     // 고른 뒤 저장 전에 다른 팀 프로젝트로 바뀌었으면 볼 수 없는 프로젝트에 붙이지 않는다(이름도 드러내지 않는다)
     if (p && isTarget && opt.target?.me && !canSeeProject(opt.target.me, p))
-      throw new FormError("그사이 고른 프로젝트를 볼 권한이 없어졌습니다. 화면을 새로 불러와 다른 프로젝트를 골라 주세요.");
+      throw new FormError(NOT_SEEN);
     // 지워진 프로젝트에 남은 옛 카드 사용은 지우거나 다른 프로젝트로 옮길 수 있게 둔다
     if (p && projectLocked(p))
       throw new FormError("그사이 관리팀·대표 승인이 난 프로젝트라 법인카드 사용을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
@@ -312,13 +338,15 @@ async function dropLines(lines: LineRow[], conn: Db) {
 }
 
 /** alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). 받는 것은 새 내역 번호들과 함께 바뀐 것(CardResult) */
-export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Member, alsoDo?: (c: PoolConnection, ids: number[], r: CardResult) => Promise<unknown>, /** 트랜잭션 맨 앞에서 할 일(고른 팀이 아직 있는지: teamGate.teamGate) */ first?: (c: PoolConnection) => Promise<unknown>) {
+export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Member, alsoDo?: (c: PoolConnection, ids: number[], r: CardResult) => Promise<unknown>) {
   const writerId = me.neo_id;
   const general = v.gubun !== "";
   const now = nowKst();
   return tx(async (conn) => {
-    if (first) await first(conn);
+    const listed = await teamGate(conn);
+    await holdActing(conn);
     const { target } = general ? {} : await lockCardProjects([v.event_num], conn, { target: { num: v.event_num, me } });
+    await listed(v.neo_subteam);
     const ev = cardEventOf(target);
     // 분류·카드는 잠그는 차례의 맨 끝(참조 자료)에 잡는다
     const c = general ? NO_CATE : await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text, conn);
@@ -347,7 +375,7 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Mem
       await alsoDo(conn, ids, { reopened, was: [], now });
     }
     return ids;
-  });
+  }, undefined, { readCommitted: true, actorLater: true });
 }
 
 /** 카드 사용에 딸린 견적 항목 한 줄 (견적가 0, 실행가 = 사용 금액) */
@@ -367,11 +395,12 @@ const cardLineBenefit = (money: number) => lineAmounts({ price: 0, qty: 0, days:
  * seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.lockFresh)
  * alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). before 는 잠근 뒤 읽은 저장 전 모습
  */
-export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member, alsoDo?: AlsoDo, /** 트랜잭션 맨 앞에서 할 일(고른 팀이 아직 있는지: teamGate.teamGate) */ first?: (c: PoolConnection) => Promise<unknown>): Promise<CardUse> {
+export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member, alsoDo?: AlsoDo): Promise<CardUse> {
   const general = v.gubun !== "";
   // READ COMMITTED: 줄 표를 card_num 으로 고치는 UPDATE 가 다른 프로젝트의 줄 추가·줄 저장까지 막지 않게(deleteCardUse 도 같다)
   return tx(async (conn) => {
-    if (first) await first(conn);
+    const listed = await teamGate(conn);
+    await holdActing(conn);
     const peek = await peekCardEvent(num, conn);
     if (peek === undefined) throw new FormError("그사이 삭제된 내역입니다.");
     const lockCard = () => one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
@@ -384,6 +413,7 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
     const old = card;
     // 고칠 수 있는 내역인지(lockCardProjects) 본 뒤에 지문을 본다(fresh.lockFresh 의 open 과 같은 차례)
     checkSeen(seen, old, CARD_VER);
+    await listed(v.neo_subteam, old.neo_subteam);
     const ev = cardEventOf(target);
     const c = general ? NO_CATE : keepCateNames(await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text, conn, { cate1: old.cate1_num, cate2: old.cate2_num }), v, old);
     await holdCard(v.card_gbn, conn, old.card_gbn);
@@ -420,7 +450,7 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
     const reopened = !!me && (await reopenForCard(v.event_num, me, "사용 수정", executeAt(was, v.event_num), executeAt(now, v.event_num), conn));
     if (alsoDo) await alsoDo(conn, old, { reopened, was, now });
     return old;
-  }, undefined, { readCommitted: true });
+  }, undefined, { readCommitted: true, actorLater: true });
 }
 
 /**

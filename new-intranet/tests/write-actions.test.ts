@@ -21,7 +21,7 @@ const ACTIONS: Record<string, Kind> = {
   "projects/lineActions copyLine": "make", "projects/lineActions moveLine": "other", // 순서만 바꾼다: 옆 항목(beside)을 보내 서버가 지금 자리에서 옮긴다
   "projects/actions saveProject": "make+edit", "projects/actions projectApprove": "approve", "projects/actions removeProject": "delete", "projects/actions copyProjectAction": "make",
   "projects/carryActions carryDecide": "edit",
-  "payments/actions savePaymentAction": "make+edit", "payments/actions decidePayment": "approve", "payments/actions removePayment": "delete", "payments/actions savePayDue": "edit",
+  "payments/actions savePaymentAction": "make+edit", "payments/actions decidePayment": "approve", "payments/actions removePayment": "delete", "payments/actions savePayDue": "edit", "payments/actions savePayDues": "edit",
   "payments/actions notePaymentPrint": "other",
   "cards/actions saveCardUse": "make+edit", "cards/actions removeCardUse": "delete",
   "cards/actions returnCard": "make", // 프로젝트에서 뺀다. 늦게 다시 온 전송이 다시 붙인 것을 또 빼지 않게 등록과 같은 표를 쓴다
@@ -38,13 +38,13 @@ const ACTIONS: Record<string, Kind> = {
   "settings/actions renameTeamAction": "other", // 바꿀 이름(from)이 지금 목록에 있을 때만 바꾼다
   "settings/categories/actions addCate1": "make", "settings/categories/actions renameCate1Action": "edit", "settings/categories/actions removeCate1": "delete",
   "settings/categories/actions addCate2": "make", "settings/categories/actions saveCate2": "edit", "settings/categories/actions removeCate2": "delete", "settings/categories/actions toggleCate": "toggle",
-  "settings/sync/actions requestCutoverAction": "other", "settings/sync/actions cancelCutoverAction": "other", "settings/sync/actions ackOldInputAction": "other", // 전환: 본 자료(dump_ref·note)를 견준다
+  "settings/sync/actions requestCutoverAction": "other", "settings/sync/actions cancelCutoverAction": "other", "settings/sync/actions ackOldInputAction": "other", // 전환: 본 자료(dump_ref·seen·fp)를 견준다
   "login/actions loginAction": "other", "login/actions logoutAction": "other", "login/actions logoutAllAction": "other",
 };
 
 /** 아직 규칙에 맞지 않는 것과 고치는 곳. 고쳐지면(합치면) 이 줄을 지우라고 실패한다: 예외가 남아 다시 어긋나는 것을 가리지 않게 */
 const LATE_TOKEN: Record<string, string> = {};
-const NO_VER: Record<string, string> = { "payments/actions removePayment": "PR 93" };
+const NO_VER: Record<string, string> = {};
 const NOT_SAVED_MSG: Record<string, string> = {};
 
 /** 내보낸 동작 → 본문 */
@@ -98,7 +98,7 @@ describe("쓰기 동작 전수 검사", () => {
     expect([...bodies].filter(([k, b]) => /\b(?:insert|add|copy)[A-Z]\w*\(/.test(b.replace(/export async function \w+/, "")) && !makes.has(k)).map(([k]) => k)).toEqual([]);
   });
   it("(나) 고치기·지우기·결재는 화면이 본 지문을 받는다", () => {
-    const seen = /"_ver"|"_seen"|"was"|`was_|"l_ver"|input\?\.ver|_carry_seen|readDue\(/;
+    const seen = /"_ver"|"_seen"|"was"|`was_|"l_ver"|input\?\.ver|_carry_seen|readDue\(|`_due_seen_/;
     expect(of("edit", "delete", "approve").filter((k) => !seen.test(bodyOf(k))).sort()).toEqual(Object.keys(NO_VER).sort());
   });
   it("(나) 켜고끄기는 누를 때의 반대가 아니라 갈 상태를 보낸다", () => {

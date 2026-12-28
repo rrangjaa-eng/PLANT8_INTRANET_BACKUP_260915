@@ -9,18 +9,38 @@
  *   바뀜   = 프로젝트·견적 줄·지급요청·법인카드·직원·업체·클라이언트·비용 분류는 예전 인트라넷의 마지막 자료로
  *            (그 뒤 새 인트라넷에서 지웠던 예전 프로젝트를 다시 지우고, 2027년 번호부터 겹치거나 없는 번호에 새 번호를 붙인다)
  */
-import { HOLD_EXISTS_SQL, RESTORE_HOLD_MSG } from "./restoreHold";
+import { HOLD_EXISTS_SQL, RESTORE_HOLD_MSG, restoreHeld } from "./restoreHold";
+import { FormError } from "./form";
+import type { PoolConnection } from "mysql2/promise";
 import { exec, one, rows, tx, type Db, pool, nowKst } from "./db";
 import { SYNC_DROP_DAYS, type SyncDrop, SYNC_DROP_KIND } from "./syncDrop";
 import { nativeSql } from "./origin";
 import { KEEP_OLD_ON_CUTOVER, PAYMENT_TABLES } from "./paymentTables";
 import { dumpWhen } from "./syncDump";
+import { showStamp } from "./dates";
+import { SYNC_LATE_MIN, syncLate } from "./siteNotesText";
 
 /**
  * 전환 때 그대로 남는 것. 리저브 장부는 전환 전부터 실제로 쓰는 장부라 비우지 않는다(12-24 사용자 결정 「장부·현황은 지금부터」).
  * 장부가 가리키는 예전 인트라넷 클라이언트·프로젝트는 번호가 그대로라 전환 뒤에도 이어진다(전환 전에는 새 인트라넷에서만 만든 것을 고르지 못하게 막음).
  */
-export const CUTOVER_KEEP = "시스템 설정, 새 인트라넷에서 바꾼 비밀번호, 변경 기록, 업체에 나눠 채운 은행·계좌번호·예금주, 업체 사업자등록번호·사용 중지, 법인카드·비용 분류 사용 중지, 리저브 장부";
+export const CUTOVER_KEEP_LIST: { label: string; tables: string[] }[] = [
+  { label: "시스템 설정", tables: ["app_setting"] },
+  { label: "새 인트라넷에서 바꾼 비밀번호", tables: ["app_member_auth"] },
+  { label: "변경 기록", tables: ["app_audit_log"] },
+  { label: "업체에 나눠 채운 은행·계좌번호·예금주", tables: ["app_partner_account"] },
+  { label: "업체 사업자등록번호·사용 중지", tables: ["app_partner_info"] },
+  { label: "비용 분류·법인카드의 사용 중지 표시", tables: ["app_cate_off", "app_card_off"] },
+  { label: "리저브 장부", tables: ["app_reserve", "app_reserve_bill", "app_reserve_use"] },
+];
+/** 화면·확인 창·전환 결과·변경 기록에 보이는 글. 따로 적지 않고 늘 위 목록에서 만든다(README 전환 표와는 tests/cutover-keep.test.ts 가 견준다) */
+export const CUTOVER_KEEP = CUTOVER_KEEP_LIST.map((x) => x.label).join(", ");
+
+/**
+ * 예약 전에 입력을 멈추고 기다릴 시간(분): 마지막 입력이 예전 서버 덤프로 넘어와 15분 가져오기에 반영되는 시간.
+ * 예약 화면의 안내와 「최근 이 시간 안에 저장한 사람」(audit.recentEditors)이 같은 값을 쓴다
+ */
+export const CUTOVER_QUIET_MIN = 20;
 
 /** broken = 자료를 바꾸기 시작한 뒤 멈춤. 자료가 일부만 바뀌었을 수 있어 다시 예약해 끝낼 때까지 저장을 막는다 */
 export type CutoverStatus = "requested" | "running" | "done" | "failed" | "broken" | "canceled";
@@ -72,9 +92,21 @@ export async function cutoverWipeCounts(): Promise<{ label: string; n: number }[
 }
 
 const now = () => nowKst();
+/** 본 저장이 된 때만 같은 트랜잭션에서 함께 할 일(변경 기록). 따로 적으면 그 사이 끊겼을 때 누가 했는지 모르는 전환 예약이 남는다 */
+type Also = (c: PoolConnection) => Promise<unknown>;
 
 export async function getCutover(db: Db = pool()): Promise<Cutover | null> {
   return (await one<Cutover>("SELECT * FROM app_cutover WHERE id = 1", [], db)) ?? null;
+}
+/** 상태 줄을 잠그고 읽는다(트랜잭션 안에서만). 두 사람이 함께 눌러도 뒤 사람은 앞 사람이 바꾼 상태를 본다 */
+const holdCutover = async (c: PoolConnection): Promise<Cutover | null> => (await one<Cutover>("SELECT * FROM app_cutover WHERE id = 1 FOR UPDATE", [], c)) ?? null;
+
+/**
+ * 되살리는 중이면 저장을 취소한다. 예약·예약 취소·확인함은 전환 상태로는 막지 않으므로(action.run duringCutover) 저장 관문을 지나지 않는다:
+ * 되살리는 동안 받으면 DB 가 바뀌며 사라지거나, 되살린 DB 에 예약이 남아 뜻하지 않게 전환된다
+ */
+async function notRestoring(c: PoolConnection) {
+  if (await restoreHeld(undefined, c)) throw new FormError(RESTORE_HOLD_MSG);
 }
 
 /**
@@ -100,14 +132,6 @@ async function moveCutover(from: CutoverStatus | Pick<Cutover, "status" | "reque
   ], db);
   return r.affectedRows;
 }
-/** 사람이 누른 예약·취소·확인함과 같은 트랜잭션에서 함께 할 일(변경 기록). 따로 적으면 그 사이 끊겼을 때 누가 했는지 모르는 전환 예약이 남는다 */
-type AlsoDo = (c: Db) => Promise<unknown>;
-const moveWith = (from: Cutover, set: Record<string, unknown>, alsoDo: AlsoDo) =>
-  tx(async (c) => {
-    const n = await moveCutover(from, set, c);
-    if (n > 0) await alsoDo(c);
-    return n;
-  });
 /**
  * 화면이 본 전환 상태 한 줄: 상태와 예약 시각, 끝난 시각. 예약·취소 폼이 이것을 함께 보내고, 지금 것과 다르면 받지 않는다.
  * 예전엔 상태만 보아 옛 화면의 「예약 취소」가 그 뒤 새로 잡은 예약까지 취소했다(5차 검토 47). 예약 시각은 앞 예약보다 늘 늦어(nextRequestedAt) 예약 번호 노릇을 한다.
@@ -128,8 +152,12 @@ const ensureRow = () => exec("INSERT IGNORE INTO app_cutover (id, status) VALUES
  *   - 보통: 반영된 자료(imported_ref). 올라왔는데 반영 전인 새 자료(pending_ref)가 있으면 예약하지 않는다(사람이 본 시각과 실제 자료가 같게).
  *   - 멈춤(broken)에서 다시 예약: 버킷의 가장 새 자료(pending_ref, 없으면 imported_ref). 멈춘 동안은 바뀐 것만 가져오기를 하지 않아
  *     새 자료가 「반영 전」으로 남기만 하므로, 보통 규칙을 쓰면 다시 예약할 길이 없다. 어차피 통째로 바꾸는 작업이라 가장 새 자료로 한다.
+ *   - 어느 쪽이든 자동 가져오기가 멈춰 있으면(checked_at 이 SYNC_LATE_MIN 분보다 오래됨) 예약하지 않는다: 예약하는 순간 모두의 저장이 막히는데
+ *     전환을 시작할 회차가 없다. checked_at 은 전환이 멈춘 동안에도 회차마다 새로 적히므로(sync-job work) 다시 예약할 길은 막히지 않는다.
  */
-export function cutoverRef(status: CutoverStatus | undefined, st: Pick<SyncState, "imported_ref" | "pending_ref"> | null): { ref: string } | { why: string } {
+export function cutoverRef(status: CutoverStatus | undefined, st: Pick<SyncState, "imported_ref" | "pending_ref" | "checked_at"> | null, now: Date = new Date()): { ref: string } | { why: string } {
+  if (st && syncLate(st.checked_at, now))
+    return { why: `자동 가져오기가 ${showStamp(st.checked_at)} 뒤로 돌지 않아(${SYNC_LATE_MIN}분 넘음) 예약할 수 없습니다. 지금 예약하면 저장만 막히고 전환은 시작되지 않습니다. 시스템 담당에게 알려 자동 가져오기가 다시 돈 뒤 예약하세요.` };
   if (status === "broken") {
     const ref = st?.pending_ref ?? st?.imported_ref;
     return ref ? { ref } : { why: "아직 넘어온 예전 인트라넷 자료가 없어 예약할 수 없습니다." };
@@ -144,21 +172,26 @@ export function cutoverRef(status: CutoverStatus | undefined, st: Pick<SyncState
  * 예약. 이미 예약·진행 중이거나 끝났으면 거절한다. 두 사람이 동시에 눌러도 한 사람만 예약된다.
  * shownRef: 예약 화면에 보여 준 덤프(cutoverRef). 전환은 이 덤프로만 한다. 화면을 연 뒤 그 값이 바뀌었으면 예약하지 않는다.
  * seen: 예약 화면이 본 전환 상태(cutoverSeen). 그 사이 다른 사람이 예약했다 취소했거나 전환이 실패했으면 예약하지 않는다.
+ * alsoDo: 예약됐을 때만 같은 트랜잭션에서 하는 일(변경 기록).
  */
-export async function requestCutover(by: { neo_id: string; neo_name?: string | null }, shownRef: string, seen: string, alsoDo: AlsoDo = async () => undefined): Promise<string | null> {
+export async function requestCutover(by: { neo_id: string; neo_name?: string | null }, shownRef: string, seen: string, alsoDo?: Also): Promise<string | null> {
   await ensureRow();
-  const cur = (await getCutover())!;
+  return tx((c) => requestOn(c, by, shownRef, seen, alsoDo));
+}
+async function requestOn(c: PoolConnection, by: { neo_id: string; neo_name?: string | null }, shownRef: string, seen: string, alsoDo?: Also): Promise<string | null> {
+  const cur = (await holdCutover(c))!;
+  await notRestoring(c);
   if (cur.status === "done") return "이미 전환이 끝났습니다.";
   if (cur.status === "requested" || cur.status === "running")
     return `이미 전환이 예약되어 있습니다${cur.requested_name ? ` (${cur.requested_name})` : ""}.`;
   if (seen !== cutoverSeen(cur)) return CHANGED_CUTOVER;
-  const target = cutoverRef(cur.status, await getSyncState());
+  const target = cutoverRef(cur.status, await getSyncState(c));
   if ("why" in target) return target.why;
   if (shownRef !== target.ref)
     return `화면을 연 뒤 예전 인트라넷 자료가 바뀌었습니다(${dumpWhen(target.ref)}). 화면을 새로 고쳐 시각을 확인하고 다시 예약하세요.`;
   // 멈춤(broken)에서 다시 예약하면 from_broken 칸에 적는다: 취소하거나 바꾸기 전에 실패해도 다시 멈춤으로 돌아가 저장을 계속 막는다
   const fromBroken = cur.status === "broken";
-  const n = await moveWith(cur, {
+  await moveCutover(cur, {
     status: "requested",
     from_broken: fromBroken ? 1 : 0,
     dump_ref: target.ref,
@@ -168,12 +201,9 @@ export async function requestCutover(by: { neo_id: string; neo_name?: string | n
     requested_at: nextRequestedAt(cur.requested_at),
     started_at: null,
     finished_at: null,
-  }, alsoDo);
-  if (n > 0) return null;
-  const again = await getCutover();
-  if (again?.status === "done") return "이미 전환이 끝났습니다.";
-  if (again?.status !== "requested" && again?.status !== "running") return CHANGED_CUTOVER;
-  return `이미 전환이 예약되어 있습니다${again?.requested_name ? ` (${again.requested_name})` : ""}.`;
+  }, c);
+  await alsoDo?.(c);
+  return null;
 }
 
 /**
@@ -193,13 +223,18 @@ export async function savesBlocked(): Promise<string | null> {
 
 /**
  * 아직 시작하지 않은 예약만, 화면이 본 그 예약(seen = cutoverSeen)일 때만 취소한다. 멈춘 전환을 다시 예약했던 것이면 멈춤으로 돌아간다.
- * 취소했으면 null, 아니면 까닭
+ * 취소했으면 null, 아니면 까닭. alsoDo: 취소됐을 때만 같은 트랜잭션에서 하는 일(변경 기록)
  */
-export async function cancelCutover(seen: string, alsoDo: AlsoDo = async () => undefined): Promise<string | null> {
-  const cur = await getCutover();
-  if (cur?.status === "requested" && seen === cutoverSeen(cur) && (await moveWith(cur, { status: cur.from_broken ? "broken" : "canceled", finished_at: now() }, alsoDo)) > 0) return null;
-  const at = (await getCutover())?.status;
-  return at === "running" || at === "done" ? "이미 시작되어 취소할 수 없습니다." : CHANGED_CUTOVER;
+export async function cancelCutover(seen: string, alsoDo?: Also): Promise<string | null> {
+  return tx(async (c) => {
+    const cur = await holdCutover(c);
+    await notRestoring(c);
+    if (cur?.status === "running" || cur?.status === "done") return "이미 시작되어 취소할 수 없습니다.";
+    if (cur?.status !== "requested" || seen !== cutoverSeen(cur)) return CHANGED_CUTOVER;
+    await moveCutover(cur, { status: cur.from_broken ? "broken" : "canceled", finished_at: now() }, c);
+    await alsoDo?.(c);
+    return null;
+  });
 }
 
 /* ───── 가져오기 작업 쪽 ───── */
@@ -269,15 +304,20 @@ export async function noteSyncFail(detail: string) {
 }
 /** 가져오기 작업이 마지막으로 무사히 돈 시각. 바뀐 것이 없어도 적는다(한 줄만 두고 고쳐 쓴다) */
 export async function noteSyncCheck(detail: string) {
-  await exec("DELETE FROM app_sync_log WHERE kind = '확인'");
-  await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '확인', '', '', ?)", [now(), detail.slice(0, 500)]);
+  // 새 줄을 먼저 적고 앞 줄을 지운다: 그 사이에 화면을 열거나 끊겨도 「한 번도 마친 적 없음」으로 보이지 않게
+  const r = await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '확인', '', '', ?)", [now(), detail.slice(0, 500)]);
+  await exec("DELETE FROM app_sync_log WHERE kind = '확인' AND id < ?", [r.insertId]);
 }
 export type SyncHealth = { checked: SyncLogRow | null; failed: SyncLogRow | null };
 /** 마지막으로 무사히 돈 때와 마지막 실패 */
-export async function syncHealth(): Promise<SyncHealth> {
-  const last = (kind: string) => one<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log WHERE kind = ? ORDER BY id DESC LIMIT 1", [kind]);
+export async function syncHealth(db: Db = pool()): Promise<SyncHealth> {
+  const last = (kind: string) => one<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log WHERE kind = ? ORDER BY id DESC LIMIT 1", [kind], db);
   return { checked: (await last("확인")) ?? null, failed: (await last("실패")) ?? null };
 }
+
+/** 마지막 가져오기가 실패했고 그 뒤 성공한 적이 없나(「자료 가져오기·전환」 화면과 모든 화면 아래 안내가 같이 쓴다) */
+export const syncFailing = ({ checked: c, failed: f }: SyncHealth): boolean =>
+  !!f && (!c || f.run_at > c.run_at || (f.run_at === c.run_at && f.id > c.id)); // 같은 초면 나중에 적은 줄
 
 /* ───── 지금 반영된 예전 인트라넷 자료 (app_sync_state, sql/050) ───── */
 
@@ -292,36 +332,64 @@ export type SyncState = {
   /** 전환 뒤: 예전 인트라넷에 입력이 있다고 본 가장 새 덤프와 그 요약(없으면 NULL), 마지막으로 견준 덤프 (sql/060) */
   old_input_ref: string | null;
   old_input_note: string | null;
+  /** 들어온 입력 전체의 지문(afterCutover.diffFingerprint). 입력이 있는데 NULL 이면 지문이 생기기 전 경고(sql/092) */
+  old_input_fp: string | null;
   old_watched_ref: string | null;
-  /** 관리팀이 「확인함」으로 적은 경고 한 줄과 그때·사람 (sql/072) */
+  /** 관리팀이 「확인함」으로 적은 경고 한 줄·지문과 그때·사람 (sql/072·092) */
   old_input_ack_note: string | null;
+  old_input_ack_fp: string | null;
   old_input_ack_at: string | null;
   old_input_ack_by: string | null;
 };
 export async function getSyncState(db: Db = pool()): Promise<SyncState | null> {
   return (await one<SyncState>(
-    "SELECT imported_ref, pending_ref, checked_at, old_input_ref, old_input_note, old_watched_ref, old_input_ack_note, old_input_ack_at, old_input_ack_by FROM app_sync_state WHERE id = 1",
+    "SELECT imported_ref, pending_ref, checked_at, old_input_ref, old_input_note, old_input_fp, old_watched_ref, old_input_ack_note, old_input_ack_fp, old_input_ack_at, old_input_ack_by FROM app_sync_state WHERE id = 1",
     [], db,
   )) ?? null;
 }
 /**
- * 확인하지 않은 「전환 뒤 예전 인트라넷 입력」 경고가 있는가. 감시는 늘 전환에 쓴 자료와 견주므로 한 줄은 쌓여 가고,
- * 확인한 뒤 새 입력이 들어오면 한 줄이 달라져 다시 「확인 안 함」이 된다. 화면과 한 달 뒤 정리가 같은 이 판단을 쓴다
+ * 확인하지 않은 「전환 뒤 예전 인트라넷 입력」 경고가 있는가. 감시는 늘 전환에 쓴 자료와 견주므로 입력은 쌓여 가고,
+ * 확인한 뒤 새 입력이 들어오면 지문이 달라져 다시 「확인 안 함」이 된다(건수 한 줄로 견주면 같은 건을 다시 고친 것을 놓친다).
+ * 지문이 아직 없는 경고(sql/092 앞에 적은 것)는 확인 안 한 것으로 본다
  */
-export function oldInputOpen(st: Pick<SyncState, "old_input_ref" | "old_input_note" | "old_input_ack_note"> | null): boolean {
-  return !!st?.old_input_ref && (st.old_input_note ?? "") !== (st.old_input_ack_note ?? "");
+export function oldInputOpen(st: Pick<SyncState, "old_input_ref" | "old_input_fp" | "old_input_ack_fp"> | null): boolean {
+  return !!st?.old_input_ref && (!st.old_input_fp || st.old_input_fp !== st.old_input_ack_fp);
 }
-/** 관리팀이 지금 보이는 경고 한 줄을 확인했다고 적는다. 화면이 보인 자료(덤프)·한 줄과 지금 것이 다르면(그사이 새 입력. 건수가 같아도 다른 입력일 수 있다) 적지 않고 false */
-export async function ackOldInput(shown: { ref: string; note: string }, by: string, alsoDo: AlsoDo = async () => undefined): Promise<boolean> {
+/**
+ * 전환 뒤 예전 인트라넷 비교가 지금 어떤가. 「자료 가져오기·전환」 화면과 한 달 뒤 정리(sync-job closeAfterCutover)가 같은 이 판단을 쓴다.
+ *   compare: failed = 마지막 회차가 실패 / pending = 올라온 새 자료를 아직 견주지 못했거나 전환 뒤 한 번도 마친 적 없음 / done = 마침
+ *   open: 확인하지 않은 입력 경고가 있음(oldInputOpen)
+ * 「입력 없음」이라고 말할 수 있는 것은 done 일 때뿐이다
+ */
+export type OldInputWatch = { compare: "failed" | "pending" | "done"; open: boolean };
+export function oldInputWatch(st: Pick<SyncState, "pending_ref" | "old_watched_ref" | "old_input_ref" | "old_input_fp" | "old_input_ack_fp"> | null, h: SyncHealth): OldInputWatch {
+  const waiting = !h.checked || !st || (!!st.pending_ref && st.pending_ref !== st.old_watched_ref);
+  return { compare: syncFailing(h) ? "failed" : waiting ? "pending" : "done", open: oldInputOpen(st) };
+}
+/**
+ * 관리팀이 지금 보이는 경고를 확인했다고 적는다. 비교를 마쳤고(oldInputWatch done) 화면이 보인 지문이 지금 지문과 같을 때만 적는다.
+ *   ok = 적음 / already = 다른 사람이 먼저 확인함(처음 확인한 사람을 둔다) / changed = 그사이 새 입력 / waiting = 비교를 마치지 못함
+ * alsoDo: 적었을 때만 같은 트랜잭션에서 하는 일(변경 기록). note = 확인한 경고 한 줄
+ */
+export type AckResult = "ok" | "already" | "changed" | "waiting";
+export async function ackOldInput(shownFp: string, by: string | (() => string), alsoDo?: (c: PoolConnection, note: string) => Promise<unknown>): Promise<AckResult> {
   return tx(async (c) => {
-    const r = await exec(
-      "UPDATE app_sync_state SET old_input_ack_note = old_input_note, old_input_ack_at = ?, old_input_ack_by = ? WHERE id = 1 AND old_input_ref = ? AND old_input_note = ?",
-      [now(), by, shown.ref, shown.note],
+    // 잠금이 맨 앞: 보통 읽기(되살리기 표시를 보는 information_schema 도)가 앞서면 트랜잭션이 보는 시점이 굳어(MySQL 8.0 에서 확인),
+    // 기다리는 사이 가져오기가 적은 새 입력을 못 보고 「지금 지문」을 확인한 것으로 적는다
+    await one("SELECT id FROM app_sync_state WHERE id = 1 FOR UPDATE", [], c);
+    await notRestoring(c);
+    const st = await getSyncState(c);
+    if (!st?.old_input_ref || !shownFp || st.old_input_fp !== shownFp) return "changed";
+    if (!oldInputOpen(st)) return "already";
+    if (oldInputWatch(st, await syncHealth(c)).compare !== "done") return "waiting";
+    await exec(
+      "UPDATE app_sync_state SET old_input_ack_note = old_input_note, old_input_ack_fp = old_input_fp, old_input_ack_at = ?, old_input_ack_by = ? WHERE id = 1",
+      // 함수로 받으면 잠근 뒤의 지금 이름을 적는다(actorRole.holdRole 이 그사이 바뀐 이름으로 맞춘다)
+      [now(), typeof by === "string" ? by : by()],
       c,
     );
-    if (r.affectedRows !== 1) return false;
-    await alsoDo(c);
-    return true;
+    await alsoDo?.(c, st.old_input_note ?? "");
+    return "ok";
   });
 }
 /** 가져오기 작업이 회차마다 적는다(바뀐 것이 없어도, 실패해도: 실패하면 새 덤프가 반영 전으로 남는다) */
@@ -336,18 +404,32 @@ export async function noteSyncState(importedRef: string | null, pendingRef: stri
 /* ───── 전환 뒤 한 달 (sql/060, afterCutover.ts) ───── */
 
 /** 전환을 끝낼 때 쓴 덤프·사진 뜬 때·대조표를 적는다. 화면 예약과 명령줄 전환이 같은 이 함수를 지난다 */
-export async function noteCutoverResult(ref: string, snapshotAt: string, report: string) {
-  await exec("UPDATE app_cutover SET dump_ref = ?, snapshot_at = ?, closed_at = NULL, report = ? WHERE id = 1", [ref, snapshotAt, report]);
+export async function noteCutoverResult(ref: string, snapshotAt: string, report: string, db: Db = pool()) {
+  await exec("UPDATE app_cutover SET dump_ref = ?, snapshot_at = ?, closed_at = NULL, report = ? WHERE id = 1", [ref, snapshotAt, report], db);
   // 감시 결과는 이 전환에 쓴 자료를 기준으로 처음부터 다시 본다(다시 한 전환 앞의 경고가 남지 않게)
-  await exec("UPDATE app_sync_state SET old_watched_ref = NULL, old_input_ref = NULL, old_input_note = NULL, old_input_ack_note = NULL, old_input_ack_at = NULL, old_input_ack_by = NULL WHERE id = 1");
+  await exec(
+    `UPDATE app_sync_state SET old_watched_ref = NULL, old_input_ref = NULL, old_input_note = NULL, old_input_fp = NULL,
+     old_input_ack_note = NULL, old_input_ack_fp = NULL, old_input_ack_at = NULL, old_input_ack_by = NULL WHERE id = 1`,
+    [], db,
+  );
 }
-/** 전환 뒤 예전 서버가 보낸 덤프를 견준 결과. inputRef = 입력이 있으면 그 덤프, 없으면 null */
-export async function noteOldInput(watchedRef: string, inputRef: string | null, note: string | null) {
-  await exec("UPDATE app_sync_state SET old_watched_ref = ?, old_input_ref = ?, old_input_note = ? WHERE id = 1", [watchedRef, inputRef, note?.slice(0, 500) ?? null]);
+/**
+ * 전환 뒤 예전 서버가 보낸 덤프를 견준 결과. input = 들어온 입력의 한 줄(화면용)과 지문, 없으면 null.
+ * 「확인함」은 바로 앞 결과와 지문이 같을 때만 이어진다. 달라지거나 없어지면 지운다: 남겨 두면 A 확인 → 취소 → 다시 A 를 아무도 보지 않은 채 확인한 것으로 친다
+ */
+export async function noteOldInput(watchedRef: string, input: { note: string; fp: string } | null) {
+  const fp = input?.fp ?? null;
+  const keep = (k: string) => `${k} = IF(old_input_ack_fp = ?, ${k}, NULL)`;
+  // 지문 칸을 맨 뒤에 고친다: MySQL 은 SET 을 왼쪽부터 적용해, 먼저 비우면 뒤 칸이 비운 값과 견준다
+  await exec(
+    `UPDATE app_sync_state SET old_watched_ref = ?, old_input_ref = ?, old_input_note = ?, old_input_fp = ?,
+     ${["old_input_ack_note", "old_input_ack_at", "old_input_ack_by", "old_input_ack_fp"].map(keep).join(", ")} WHERE id = 1`,
+    [watchedRef, input ? watchedRef : null, input?.note.slice(0, 500) ?? null, fp, fp, fp, fp, fp],
+  );
 }
 /** 한 달 뒤 정리를 마친 때 */
-export async function noteCutoverClosed() {
-  await exec("UPDATE app_cutover SET closed_at = ? WHERE id = 1", [now()]);
+export async function noteCutoverClosed(db: Db = pool()) {
+  await exec("UPDATE app_cutover SET closed_at = ? WHERE id = 1", [now()], db);
 }
 /** 전환한 지 며칠(끝난 때부터, 한국 날짜 기준이 아니라 경과 시간). 전환 전이면 null */
 export function daysSinceCutover(cut: Pick<Cutover, "status" | "finished_at"> | null, at: Date = new Date()): number | null {

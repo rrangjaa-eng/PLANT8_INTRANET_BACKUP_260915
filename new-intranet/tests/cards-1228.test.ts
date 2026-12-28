@@ -41,7 +41,7 @@ const owner: Member = { ...staff, neo_id: `${T}_o`, neo_name: "행사등록자" 
 const admin: Member = { ...staff, neo_id: `${T}_m`, neo_name: "관리", neo_team: "관리팀", neo_subteam: "관리팀", neo_manager: "관리팀" };
 const item = { used_date: "2026.11.20", used_name: "카드직원", reason: "식대", money: 30000, remark: "" };
 const ver = async (n: number) => verOf(await getCardUse(n), CARD_VER);
-/** 삭제 단추가 보내는 지문(내역과 딸린 견적 항목) */
+/** 삭제 단추가 보내는 지문: 내역과 딸린 견적 항목 */
 const delVer = async (n: number) => (await cardDeleteSeen([(await getCardUse(n))!])).get(n)!;
 const linesOf = (n: number) => rows<LineRow>("SELECT * FROM QUOTATION_LINE WHERE card_num = ? ORDER BY num", [n]);
 

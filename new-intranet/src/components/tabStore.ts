@@ -18,16 +18,18 @@ export function readTab(key: string): unknown {
   }
 }
 
-/** 값이 null 이면 지운다 */
-export function writeTab(key: string, value: unknown) {
+/** 값이 null 이면 지운다. 화면을 새로 열어도 남게 적었으면 true */
+export function writeTab(key: string, value: unknown): boolean {
   memory.delete(key);
   try {
     if (value === null) sessionStorage.removeItem(key);
     else sessionStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
     // 가득 차서 못 적었으면 옛 값이 남지 않게 지우고 메모리에 둔다
     try { sessionStorage.removeItem(key); } catch { /* 저장 공간을 아예 못 쓴다 */ }
     if (value !== null) memory.set(key, JSON.stringify(value));
+    return false;
   }
 }
 

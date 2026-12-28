@@ -1,7 +1,7 @@
 "use client";
 import { useState, useTransition } from "react";
 import type { Reply } from "@/lib/action";
-import { movedAway, reloadIfOld } from "./FormKeeper";
+import { movedAway, staleNotice } from "./FormKeeper";
 import { sendDone, sendToken, sentValues, type Values } from "./sendOnce";
 
 /** 응답만 끊겼을 때의 안내: 서버는 이미 처리했을 수 있다. 같은 한 번용 표로 다시 보내므로 두 번 만들어지지 않는다 */
@@ -33,9 +33,8 @@ export function useAsk<R extends Reply>(kind: string, action: (fd: FormData) => 
         try {
           r = await action(fd);
         } catch (e) {
-          if (reloadIfOld(e)) return;
           if (movedAway(e)) return; // 로그인 화면이나 목록으로 옮겨 가는 중: 함께 적던 폼은 FormKeeper 가 되채우거나 알린다
-          return setError(LOST);
+          return setError(staleNotice(e) || LOST);
         }
         if (!r) return;
         sendDone(once, r);

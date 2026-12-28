@@ -324,25 +324,28 @@ const digitsOf = (q: string) => {
   return /^[\d\s().+,/~-]+$/.test(t) && t.replace(/\D/g, "").length >= 3 ? t.replace(/[-().\s]/g, "") : "";
 };
 
-/** noAcc: 입금 계좌로 쓸 수 없는 업체만(은행·계좌번호·예금주 가운데 빈 칸이 있거나, 자동으로 나눈 값을 확인하지 않음). accounts.usableAccount 와 같은 규칙 */
-export type PartnerFilter = { q?: string; noAcc?: boolean };
+/** noAcc: 입금 계좌로 쓸 수 없는 업체만(은행·계좌번호·예금주 가운데 빈 칸이 있거나, 자동으로 나눈 값을 확인하지 않음). accounts.usableAccount 와 같은 규칙.
+ *  any: 전체 찾기(/search)에서 온 말. q 와 같은 칸에서 찾되 계좌번호로는 찾지 않는다: 그 화면은 열람 기록이 없어, 계좌번호 일부로 어느 업체 계좌인지 알아낼 수 있었다 */
+export type PartnerFilter = { q?: string; any?: string; noAcc?: boolean };
 
 /** 업체 찾기: 업체명·담당자·예금주 일부(예금주는 나눠 둔 표의 값, 아직 못 나눈 옛 자료는 계좌 한 줄에서 찾는다), 전화·휴대폰·계좌번호·사업자등록번호의 숫자 일부 */
-async function partnerWhere({ q = "", noAcc }: PartnerFilter): Promise<{ sql: string; params: unknown[] }> {
+async function partnerWhere({ q = "", any: word = "", noAcc }: PartnerFilter): Promise<{ sql: string; params: unknown[] }> {
   const w = ["1=1"];
   const p: unknown[] = [];
-  if (q) {
+  // 옛 계좌 한 줄과 저절로 나눈 예금주 칸(sure = 0)에는 계좌번호가 섞여 있을 수 있다: 전체 찾기의 숫자가 든 말은 사람이 확인한 예금주에서만 찾는다
+  for (const [q2, acc] of [[q, true], [word, false]] as const) {
+    if (!q2) continue;
+    const raw = acc || !/\p{Nd}/u.test(q2);
     const any = [looseSql("P.company"), looseSql("P.contact_name"),
-      `EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${FRESH} AND ${looseSql("X.holder")})`,
-      `(NOT EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${FRESH}) AND ${looseSql("P.account_number")})`];
-    p.push(...any.map(() => looseOf(q)));
-    const d = digitsOf(q);
+      `EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${FRESH}${raw ? "" : " AND X.sure = 1"} AND ${looseSql("X.holder")})`,
+      ...(raw ? [`(NOT EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${FRESH}) AND ${looseSql("P.account_number")})`] : [])];
+    p.push(...any.map(() => looseOf(q2)));
+    const d = digitsOf(q2);
     if (d) {
-      const num = [noSepSql("P.contact_phone"), noSepSql("P.contact_hphone")].map((x) => `${x} LIKE ?`);
+      const num = [...[noSepSql("P.contact_phone"), noSepSql("P.contact_hphone")].map((x) => `${x} LIKE ?`), "EXISTS (SELECT 1 FROM app_partner_info I WHERE I.partner_num = P.num AND I.biz_no LIKE ?)"];
       // 확인된 계좌는 계좌번호 칸에서만, 확인 안 된 옛 자료는 번호가 여럿일 수 있어 계좌 한 줄 전체에서 찾는다
-      num.push(`EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${FRESH} AND ${noSepSql("X.account_no")} LIKE ?)`,
-        `(NOT EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${FRESH} AND X.sure = 1) AND ${noSepSql("P.account_number")} LIKE ?)`,
-        "EXISTS (SELECT 1 FROM app_partner_info I WHERE I.partner_num = P.num AND I.biz_no LIKE ?)");
+      if (acc) num.push(`EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${FRESH} AND ${noSepSql("X.account_no")} LIKE ?)`,
+        `(NOT EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${FRESH} AND X.sure = 1) AND ${noSepSql("P.account_number")} LIKE ?)`);
       any.push(...num);
       p.push(...num.map(() => `%${d}%`));
     }
@@ -420,7 +423,7 @@ export async function stoppedPartnerNote(company: string, keep?: string | null):
   if (!Number(r?.n) || Number(r?.off) < Number(r?.n)) return "";
   return partnerStopNote(name);
 }
-const partnerStopNote = (name: string) => `「${name}」${josa(name, "은는")} 사용 중지한 업체입니다. 다른 업체를 적거나, 업체등록에서 「다시 사용」을 눌러 주세요.`;
+const partnerStopNote = (name: string) => `「${name}」${josa(name, "은는")} 사용 중지한 업체입니다. 다른 업체를 적거나, 업체 등록에서 「다시 사용」을 눌러 주세요.`;
 /**
  * 견적 항목을 저장하는 트랜잭션 안에서, 새로 적은 업체명의 등록을 잡고 stoppedPartnerNote 와 같은 규칙을 다시 본다.
  * 업체명을 적는 쓰기(lines.insertLine·updateLine·updateLineCells, lineLock.fixLineCompany)가 모두 부른다. 잠그는 차례의 맨 끝(참조 자료).
@@ -882,7 +885,6 @@ export async function categoryUsage(): Promise<{ c1: Map<number, number>; c2: Ma
 }
 export const getCate1 = (num: number, db: Db = pool()) => one<Cate1>(`${CATE1_SELECT} WHERE C.cate_num = ?`, [num], db);
 export const getCate2 = (num: number, db: Db = pool()) => one<Cate2>(`${CATE2_SELECT} WHERE C.NUM = ?`, [num], db);
-export const cate1ByTitle = (title: string) => one<Cate1>(`${CATE1_SELECT} WHERE C.cate_title = ? LIMIT 1`, [title]);
 /** 분류 화면 지문에 쓰는 칸 (동시-13): 대분류는 이름, 소분류는 이름·순서 */
 export const CATE1_VER = ["cate_title"];
 export const CATE2_VER = ["SUBCATE_TIT", "SUBCATE_ALIGN"];

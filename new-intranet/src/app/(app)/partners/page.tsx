@@ -25,7 +25,7 @@ import { PartnerAccount } from "@/components/AccountFields";
 import { auditView } from "@/lib/audit";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
-export const metadata = { title: "업체등록" };
+export const metadata = { title: "업체 등록" };
 
 /** 업체명을 바꾸면 함께 바뀌는 것 안내 (저장 전, masters.partnerRenamePreview) */
 const renameNote = (r: { twins: number; accounts: number[]; moved: number; locked: number }) => [
@@ -43,13 +43,13 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
   /** 입금 계좌로 쓸 수 없는 업체만 보기 */
   const noacc = q.noacc === "1" ? "1" : undefined;
-  const f: PartnerFilter = { q: q.q ?? "", noAcc: !!noacc };
+  const f: PartnerFilter = { q: q.q ?? "", any: q.any, noAcc: !!noacc };
   const sort = parseSort(q, PARTNER_SORT);
   const sp2 = sortParams(sort);
-  const sc: SortCtx = { base: "/partners", params: { q: q.q, noacc }, sort };
+  const sc: SortCtx = { base: "/partners", params: { q: q.q, any: q.any, noacc }, sort };
   const [list, total] = await Promise.all([listPartners(f, (page - 1) * PER, PER, sort), countPartners(f)]);
   const lastPage = Math.max(1, Math.ceil(total / PER));
-  if (page > lastPage) redirect("/partners" + qs({ q: q.q, noacc, ...sp2, page: lastPage, new: q.new, edit: q.edit, msg: q.msg, error: q.error }));
+  if (page > lastPage) redirect("/partners" + qs({ q: q.q, any: q.any, noacc, ...sp2, page: lastPage, new: q.new, edit: q.edit, msg: q.msg, error: q.error }));
   const edit = idOf(q.edit) ? await partnerWithAcc(idOf(q.edit)) : undefined;
   const showForm = !!edit || !!q.new; // 실행가 화면의 「업체 등록」은 new 에 업체명을 담아 연다
   const [names, rename, pays] = await Promise.all([
@@ -59,23 +59,23 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   ]);
   const ea = edit?.acc;
   // 계좌가 보이는 화면을 연 기록(「열람」): 목록은 무엇을 찾아 몇 쪽을 봤는지, 수정 화면은 어느 업체인지
-  await auditView(me, { kind: "partner", title: "업체 목록", note: `${q.q ? `검색어 「${q.q.slice(0, 100)}」 · ` : ""}${noacc ? "입금 계좌 없는 업체만 · " : ""}${page}페이지 · ${list.length}곳` });
+  await auditView(me, { kind: "partner", title: "업체 목록", note: `${q.q ? `검색어 「${q.q.slice(0, 100)}」 · ` : ""}${q.any ? `전체 찾기 「${q.any.slice(0, 100)}」 · ` : ""}${noacc ? "입금 계좌 없는 업체만 · " : ""}${page}페이지 · ${list.length}곳` });
   if (edit) await auditView(me, { kind: "partner", num: edit.num, title: edit.company ?? "", note: "업체 수정 화면" });
   // 저장·삭제 뒤에도 보던 검색·쪽으로 돌아온다
-  const keep = { q: q.q, noacc, ...sp2, page: page > 1 ? page : undefined };
+  const keep = { q: q.q, any: q.any, noacc, ...sp2, page: page > 1 ? page : undefined };
   const back = "/partners" + qs(keep);
   const backOf = rowBack("/partners", keep, edit?.num, showForm);
   return (
     <div className="m-page">
       <div className="head">
-        <h1>업체등록</h1>
+        <h1>업체 등록</h1>
         {!showForm && <a className="btn primary" href={"/partners" + qs({ ...keep, new: 1 })}>업체 등록</a>}
       </div>
       <Flash q={q} />
       {showForm && <div className="panel">
         <h2>{edit ? "업체 수정" : "새 업체"}</h2>
         <p className="muted mt0 mb8">페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 계좌로는 페이먼트를 만들 수 없습니다. 업체명은 견적 항목과 똑같이 적어 주세요.</p>
-        {/* 등록 양식(균형-05): 다른 등록 화면과 같은 4칸 격자, 버튼은 맨 아래 줄에 따로(예전엔 검정 「저장」이 입력칸 사이에 끼어 있었다) */}
+        {/* 등록 양식(균형-05): 다른 등록 화면과 같은 4칸 격자, 버튼은 맨 아래 줄에 따로(예전엔 검정 저장 단추가 입력칸 사이에 끼어 있었다) */}
         <ActionForm ver={edit ? verOf(edit, PARTNER_VER) : undefined} action={savePartner} className="form-grid">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
@@ -94,7 +94,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
             {edit && ea && !ea.sure && ea.raw && <small className="error wide">예전 계좌 칸 「{ea.raw}」을 자동으로 나눴습니다. 맞는지 확인해 주세요. ({ea.note})</small>}
           </fieldset>
           <div className="actions">
-            <button className="btn primary" type="submit">저장</button>
+            <button className="btn primary" type="submit">{edit ? "저장" : "등록"}</button>
             <a className="btn" href={back}>취소</a>
           </div>
         </ActionForm>
@@ -102,9 +102,10 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
       <form className="filters one" method="get">
         <label className="wide">찾기<input name="q" defaultValue={q.q ?? ""} placeholder="업체명·담당자·예금주·계좌·전화·사업자번호" size={34} maxLength={100} /></label>
         <label className="inline"><input type="checkbox" name="noacc" value="1" defaultChecked={!!noacc} /> 입금 계좌 없는 업체만</label>
+        {q.any && <input type="hidden" name="any" value={q.any} />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>
-        {(q.q || noacc) && <a className="btn" href={"/partners" + qs(sp2)}>전체 보기</a>}
+        {(q.q || q.any || noacc) && <a className="btn" href={"/partners" + qs(sp2)}>전체 보기</a>}
         <span className="f-count"><b>{total.toLocaleString()}건</b></span>
       </form>
       <p className="muted f-count-m">{total.toLocaleString()}건</p>

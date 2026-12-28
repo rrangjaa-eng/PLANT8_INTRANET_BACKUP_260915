@@ -21,6 +21,7 @@ import { getSettings, readSettingsNow, saveSettings, settingsVer } from "@/lib/s
 import { SECTION_KEYS } from "@/lib/settingsRules";
 import { deleteLedger, getLedger, ledgerSig, lockLedger, saveLedger } from "@/lib/repo/ledger";
 import { tx } from "@/lib/db";
+import { likeStart } from "./likeStart";
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -56,7 +57,7 @@ describe("잠그고 다시 확인 — 코드 검사", () => {
     { file: "src/lib/repo/masters.ts", fn: "updatePartner", table: "fone_partners", ver: PARTNER_VER, derived: [] },
     { file: "src/lib/repo/masters.ts", fn: "updateClient", table: "fone_client", ver: CLIENT_VER, derived: [] },
     { file: "src/lib/repo/members.ts", fn: "updateMember", table: "fone_member", ver: MEMBER_VER, derived: [] },
-    // 내정보수정(에서 찾음: 이 화면만 지문·트랜잭션이 빠져 있었다)
+    // 내 정보(에서 찾음: 이 화면만 지문·트랜잭션이 빠져 있었다)
     { file: "src/lib/repo/members.ts", fn: "saveOwnProfile", table: "fone_member", ver: PROFILE_VER, derived: [] },
     // 보유 법인카드·비용 분류(동시-13·14: 지문이 없거나 바꾸기 전 이름을 잠그기 전에 읽었다)
     { file: "src/lib/repo/masters.ts", fn: "updateCard", table: "fone_card", ver: CARD_MASTER_VER, derived: [] },
@@ -109,7 +110,7 @@ describe("잠그고 다시 확인 — 코드 검사", () => {
       "reserve/[id]/page.tsx": /ver=\{reserveVer\(/,
     };
     for (const [p, re] of Object.entries(pages)) expect(read(`src/app/(app)/${p}`), p).toMatch(re);
-    expect(read("src/app/(app)/settings/page.tsx").match(/ver=\{settingsVer\(st, SECTION_KEYS\.\w+\)\} action=\{saveSettingsAction\}/g)?.length).toBe(6);
+    expect(read("src/app/(app)/settings/page.tsx").match(/ver=\{settingsVer\(st, SECTION_KEYS\.\w+\)\} action=\{saveSettingsAction\}/g)?.length).toBe(Object.keys(SECTION_KEYS).length);
     expect(read("src/app/(app)/ledger/page.tsx")).toMatch(/ledgerSig\(/);
     // 숨은 지문 칸을 직접 그리는 곳은 ActionForm 하나뿐이다(직접 그리면 지문이 바뀌어도 폼이 새로 서지 않는다)
     const raw = filesUnder(path.join(ROOT, "src")).filter((f) => /name="_ver"/.test(fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))).map((f) => path.relative(ROOT, f));
@@ -129,14 +130,15 @@ const mver = async (no: number) => verOf(await getMemberByNo(no), MEMBER_VER);
 let perAuditBefore: string | undefined;
 
 async function cleanup() {
-  await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM fone_partners WHERE company LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ? OR CATE_TIT LIKE ?", [`${T}%`, `${T}%`]);
-  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM app_member_auth WHERE neo_id LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [`${T}%`]);
+  await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_partners WHERE company LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ? OR CATE_TIT LIKE ?", [likeStart(T), likeStart(T)]);
+  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM app_member_auth WHERE neo_id LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM app_session_cut WHERE neo_id LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [likeStart(T)]);
   await exec("DELETE G FROM app_ledger G JOIN fone_project P ON P.pro_num = G.pro_num WHERE P.project_name = ?", [`${T}대조표`]);
   await exec("DELETE FROM fone_project WHERE project_name = ?", [`${T}대조표`]);
 }

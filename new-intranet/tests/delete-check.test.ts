@@ -305,7 +305,7 @@ describe("화면의 삭제 단추", () => {
     if (!up) return ctx.skip();
     const a = await line("가");
     const [c1, c2] = await insertCardUses({ cate1: cate, cate2: sub, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: T, event_num: pro, writer: "x" },
-      [{ used_date: "2026.12.01", used_name: "x", reason: "식대", money: 1000, remark: "" }, { used_date: "2026.12.01", used_name: "x", reason: "교통", money: 2000, remark: "" }], admin);
+      ["식대", "교통"].map((reason, i) => ({ used_date: "2026.12.01", used_name: "x", reason, money: 1000 * (i + 1), remark: "" })), admin);
     const cards = await import("@/app/(app)/cards/actions");
     const lineAct = await import("@/app/(app)/projects/lineActions");
     const LinesPage = (await import("@/app/(app)/projects/[id]/lines/page")).default;

@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 import { NOINDEX } from "./src/lib/noindex";
 
@@ -18,6 +19,11 @@ const nextConfig: NextConfig = {
         { key: "X-Robots-Tag", value: NOINDEX },
       ],
     }];
+  },
+  // 브라우저용 React 의 이어받기 오류를 고쳐 묶는다(까닭과 지울 때는 scripts/reactReplayFix.cjs)
+  webpack(config, { dev, isServer }) {
+    if (!dev && !isServer) config.module.rules.push({ test: /react-dom-client\.production\.js$/, loader: path.resolve("scripts/reactReplayFix.cjs") });
+    return config;
   },
   serverExternalPackages: ["mysql2", "bcryptjs", "nodemailer"],
   experimental: {

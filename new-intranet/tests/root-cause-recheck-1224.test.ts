@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
+import { dropPayments } from "./dropPayments";
 import { dropClient, makeClient } from "./clientFixture";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import type { Member } from "@/lib/roles";
@@ -29,6 +30,7 @@ import { payeesOf } from "@/lib/repo/accounts";
 import { verOf } from "@/lib/ver";
 import { DEFAULT_TAX_RULES, findRule, rulesOf } from "@/lib/taxFormula";
 import { parseSettings } from "@/lib/settingsRules";
+import { likeStart, likeText } from "./likeStart";
 
 const staff: Member = { neo_no: 0, neo_id: "__r_staff", neo_name: "다시직원", neo_team: "기획실", neo_subteam: "__r결재팀", neo_manager: "", neo_auth: 1, neo_mail: null };
 const CO = "__r업체";
@@ -46,20 +48,23 @@ beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
   await makeClient("__r", "다시고객");
+  // 담당 팀은 설정 목록이나 지금 직원이 있는 팀만 받는다
+  await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_auth) VALUES ('__r_team', '시험', '기획실', ?, 1)", [staff.neo_subteam]);
   proNum = (await insertProject(base, staff.neo_id, null, "2096-03-01 09:00:00")).id;
 });
 afterAll(async () => {
   if (up) {
+    await exec("DELETE FROM fone_member WHERE neo_id = '__r_team'");
     if (proNum) {
       await exec("DELETE L FROM app_payment_line L JOIN QUOTATION_PAYMENT P ON P.num = L.pay_num WHERE P.pro_num = ?", [proNum]);
-      await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [proNum]);
+      await dropPayments("pro_num = ?", [proNum]);
       await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum]);
       await deleteProject(proNum);
     }
     await exec("DELETE FROM app_project_code_seq WHERE prefix = '96'");
-    await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE '%\\_\\_r업체%'");
-    await exec("DELETE FROM fone_partners WHERE company LIKE '%\\_\\_r업체%'");
-    await exec("DELETE FROM app_audit_log WHERE title LIKE '__r%'");
+    await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ? OR P.company LIKE ?", [likeStart("__r"), `%${likeText("__r업체")}%`]);
+    await exec("DELETE FROM fone_partners WHERE company LIKE ? OR company LIKE ?", [likeStart("__r"), `%${likeText("__r업체")}%`]);
+    await exec("DELETE FROM app_audit_log WHERE title LIKE ?", [likeStart("__r")]);
     await dropClient("__r");
   }
   await pool().end();

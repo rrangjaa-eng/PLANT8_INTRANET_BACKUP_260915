@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   return Response.json(await partnerNames(q), { headers: { "Cache-Control": "no-store" } });
 }
 
-/** 보낸 업체명 가운데 업체등록에 없는 것만 돌려준다 (실행가 화면이 업체를 등록하고 돌아왔을 때 안내를 고친다). 이름 말고는 내보내지 않는다 */
+/** 보낸 업체명 가운데 업체 등록에 없는 것만 돌려준다 (실행가 화면이 업체를 등록하고 돌아왔을 때 안내를 고친다). 이름 말고는 내보내지 않는다 */
 export async function POST(req: Request) {
   await requireUser();
   const got: unknown = await req.json().catch(() => null);

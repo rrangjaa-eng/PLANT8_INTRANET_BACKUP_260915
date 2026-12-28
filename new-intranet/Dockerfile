@@ -20,6 +20,7 @@ COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/sql ./sql
+COPY --from=build /app/manuals ./manuals
 COPY --from=build /app/deploy/fingerprint.sql ./deploy/fingerprint.sql
 USER node
 EXPOSE 8080

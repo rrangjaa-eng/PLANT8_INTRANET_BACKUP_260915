@@ -25,14 +25,14 @@ import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import { RENUMBER_KIND, renumberDetail } from "../src/lib/renumber";
 import { ANY_CODE_SQL, codeReader, planImportedCodes, withoutAnyCode, type ImportedRow } from "../src/lib/projectCode";
-import { amountMatchSql, NATIVE_ID_START, PAYMENT_TABLES } from "../src/lib/paymentTables";
+import { amountMatchSql, NATIVE_ID_START } from "../src/lib/paymentTables";
 import { awsSql, cafe24Sql, nativeSql } from "../src/lib/origin";
-import { nowKst, projectDateKeySql, yearOfDateSql } from "../src/lib/dates";
+import { nowKst, projectDateKeySql, toIso, yearOfDateSql } from "../src/lib/dates";
 import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
 import { RESERVE_CLIENT_REFS, RESERVE_PROJECT_REFS } from "../src/lib/reserveRules";
-import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql, projectChildBlockSql, quoNumHasSql } from "../src/lib/rules";
-import { yesSql } from "../src/lib/flags";
+import { CEO_OWN_REQUEST, OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKind, payStatusKindSql, projectChildBlockSql, quoNumHasSql, REQUEST_AGAIN } from "../src/lib/rules";
+import { yes, yesSql } from "../src/lib/flags";
 import { showBizNo } from "../src/lib/partnerRules";
 import { samePoSql } from "../src/lib/po";
 import { cardEventOf } from "../src/lib/cardKinds";
@@ -42,6 +42,10 @@ import { CUTOVER_CONSTRAINTS } from "../src/lib/constraints";
 import { logWarn } from "../src/lib/log";
 import { lockWarning } from "../src/lib/slow";
 import { HELD_BY_CARD, HELD_BY_EVENT, HELD_BY_LINE, HELD_BY_PAY } from "../src/lib/syncDrop";
+import { nameKey } from "../src/lib/roles";
+import { diffRows, valuesOf } from "../src/lib/audit";
+import { LINE_BODY } from "../src/lib/repo/lines";
+import { PAYMENT_BODY } from "../src/lib/repo/payments";
 import { ENTITY_TABLES, isHiddenCol, isLegacyTable, isLocalOnlyCol, OLD_ENTITIES } from "../src/lib/legacyTables";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
@@ -93,6 +97,9 @@ const CARD_EVENT_COLS = ["event_tit", "event_date"];
  */
 const LINE_STATUS_COL = "pay_status";
 const PAIRED_ORDER = ["QUOTATION_LINE", "QUOTATION_PAYMENT"];
+/** 새 DB 줄을 잠그는 차례(src/lib/db.ts 의 tx 와 같다). 여기에 없는 표는 맨 뒤에 이름 순 */
+export const LOCK_ORDER = ["fone_member", "fone_project", ...PAIRED_ORDER, "CARD_USED", "fone_card", "fone_partners", "fone_client", "REPORT_CATEGORY1", "REPORT_CATEGORY2"];
+const lockRank = (x: string) => (LOCK_ORDER.includes(x) ? LOCK_ORDER.indexOf(x) : LOCK_ORDER.length);
 /**
  * 같은 뜻을 여러 모양으로 적는 칸: 두 칸 식(a·b)이 같은 뜻인가. 모양만 다른 값은 「고친 것」으로 보지 않는다
  * (그렇게 보면 예전 인트라넷에서 넣은 계산서·승인을 받지 못하고, 고치지 않은 줄을 고쳤다고 남긴다). 읽는 규칙은 화면과 같은 한 곳을 쓴다.
@@ -181,23 +188,28 @@ export async function dbExists(c: PoolConnection, db: string): Promise<boolean> 
   return (await rowsOf(c, "SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?", [db])).length > 0;
 }
 
-/** 새 인트라넷에서 새로 만드는 줄이 1,000,000번부터 번호를 받게 한다(이미 그 위면 그대로) */
-export async function ensureIdBands(c: PoolConnection, live: string, log: (m: string) => void = () => {}) {
+/**
+ * 새 인트라넷에서 새로 만드는 줄이 1,000,000번부터 번호를 받게 한다(이미 그 위면 그대로).
+ * used = 이미 쓴 가장 큰 번호. 전환은 옛 표를 덤프로 바꾸며 다음 번호를 처음으로 되돌리는데 변경 기록(app_audit_log)은 남아 번호로 찾는다.
+ * 시험 때 만든 업체의 번호를 전환 뒤 다른 업체가 받으면 그 업체의 기록(계좌 바뀜 등)으로 보이므로, 전환 본체는 기록에 나온 번호를 넘겨 그 위부터 쓴다.
+ */
+export async function ensureIdBands(c: PoolConnection, live: string, log: (m: string) => void = () => {}, used = 0) {
+  await c.query("SET SESSION information_schema_stats_expiry = 0"); // 저장해 둔 옛 값이 아니라 지금의 다음 번호를 읽는다
   const r = await rowsOf<{ n: string; a: number }>(
     c,
     "SELECT TABLE_NAME n, AUTO_INCREMENT a FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND AUTO_INCREMENT IS NOT NULL AND TABLE_NAME NOT LIKE 'app\\_%'",
     [live],
   );
+  const start = Math.max(NATIVE_ID_START, used + 1);
   for (const x of r) {
     if (!isLegacyTable(x.n)) continue;
-    // information_schema 값은 늦게 바뀔 수 있어 실제 최댓값도 함께 본다
     const cols = await columnsOf(c, live, x.n);
     const pk = cols.filter((k) => k.pk);
     if (pk.length !== 1) continue;
     const max = await count(c, `SELECT COALESCE(MAX(${q(pk[0].name)}), 0) n FROM ${t(live, x.n)}`);
-    if (Number(x.a) >= NATIVE_ID_START || max >= NATIVE_ID_START) continue;
-    await c.query(`ALTER TABLE ${t(live, x.n)} AUTO_INCREMENT = ${NATIVE_ID_START}`);
-    log(`${x.n}: 새 번호를 ${NATIVE_ID_START.toLocaleString("en-US")}부터 쓰도록 맞춤`);
+    if (Number(x.a) >= start || max >= start) continue;
+    await c.query(`ALTER TABLE ${t(live, x.n)} AUTO_INCREMENT = ${start}`);
+    log(`${x.n}: 새 번호를 ${start.toLocaleString("en-US")}부터 쓰도록 맞춤`);
   }
 }
 
@@ -382,7 +394,7 @@ const attachedTo = (table: string): { table: string; col: string; also?: string 
   ...CUTOVER_CONSTRAINTS.flatMap((r) => (r.kind === "fk" && r.onDelete === "CASCADE" && r.ref === table && r.table !== "app_ledger" ? [{ table: r.table, col: r.col }] : [])),
   ...(table === "REPORT_CATEGORY1" ? [{ table: "app_cate_off", col: "cate_id", also: "z.level = 1" }] : table === "REPORT_CATEGORY2" ? [{ table: "app_cate_off", col: "cate_id", also: "z.level = 2" }] : []),
 ];
-/** 프로젝트에 딸린 옛 표와 그 프로젝트 번호 칸. 차례는 잠그는 차례(decisions.md: 프로젝트 → 견적 항목 → 페이먼트 → 법인카드 사용 → 그 밖) */
+/** 프로젝트에 딸린 옛 표와 그 프로젝트 번호 칸 */
 const PROJECT_CHILD: Record<string, string> = { QUOTATION_LINE: "pro_num", QUOTATION_PAYMENT: "pro_num", CARD_USED: "event_num" };
 type Pk = (string | number)[];
 /** 줄(별칭 a)이 이 번호들 가운데 하나인가 */
@@ -399,15 +411,16 @@ const chunks = (pks: Pk[]) => Array.from({ length: Math.ceil(pks.length / 200) }
 /**
  * 이번 회차가 건드릴 수 있는 새 DB 줄(예전 인트라넷에서 추가·수정·삭제된 번호)을 견주기 전에 모두 잠근다.
  * 정한 뒤에 잠그면(UPDATE 때) 그 사이 직원이 저장한 값을 덮고, 양쪽수정 기록도 남지 않는다.
- * 딸린 표의 줄을 새로 넣거나 다른 프로젝트로 옮기면 그 프로젝트를 먼저 잠근다: 아직 없는 줄은 잠글 수 없어, 진행 중인 프로젝트 삭제(프로젝트부터 잠근다)와 엇갈리면 프로젝트 없는 줄이 남는다.
- * 줄의 값만 바뀌면 프로젝트는 잠그지 않는다: 그 프로젝트의 승인이나 다른 항목 저장까지 기다리게 된다.
+ * 잠그는 차례는 화면 저장과 같다(LOCK_ORDER, src/lib/db.ts 의 tx).
+ * 딸린 표의 줄을 새로 넣거나 다른 프로젝트로 옮기면 그 프로젝트도 잠근다: 아직 없는 줄은 잠글 수 없어, 진행 중인 프로젝트 삭제(프로젝트부터 잠근다)와 엇갈리면 프로젝트 없는 줄이 남는다.
+ * 줄의 값만 바뀌거나 지워지면 프로젝트는 잠그지 않는다(그 프로젝트의 승인이나 다른 항목 저장까지 기다리게 된다). 프로젝트 삭제와는 그 줄의 잠금에서 서로 기다린다.
  * 어느 줄인지는 직원이 쓰지 않는 두 덤프만 견주어 정하고 번호(기본 키)로 집어 잠그므로, 상관없는 줄은 잠그지도 기다리지도 않는다.
  * 바꾸고 지우는 문장도 정해 둔 번호로만 새 DB 줄을 찾는다(BY_PK).
- * 바뀌지 않았어도 판단에 쓰는 줄도 함께 잠근다: 페이먼트 덩어리의 짝(paired: pairing 이 결재와 항목 상태를 함께 정할 때), 지울 프로젝트에 남은 견적 항목(방금 올린 페이먼트의 항목을 지우지 않게),
+ * 바뀌지 않았어도 판단에 쓰는 줄도 함께 잠근다: 페이먼트 덩어리의 짝(pairing), 지울 프로젝트에 남은 견적 항목(방금 올린 페이먼트의 항목을 지우지 않게),
  * 바뀐 견적 항목의 법인카드 사용(cards: cardPairing 이 있을 때. 항목을 받을지는 카드가 새 인트라넷 값인지로 정하므로).
- * 돌려주는 값: 표마다 바뀐 번호들(함께 잠근 짝은 빼고). counted 로는 실제로 잠근 줄 수를 알린다
+ * 돌려주는 값: 표마다 잠근 번호들(짝도 넣어. snapshot 이 앞뒤를 견준다)과 실제로 잠긴 줄 수
  */
-async function lockTouched(c: PoolConnection, names: MergeNames, plan: PlanRow[], paired: boolean, cards: boolean, counted: (rows: number) => void): Promise<Map<string, Pk[]>> {
+async function lockTouched(c: PoolConnection, names: MergeNames, plan: PlanRow[], cards: boolean): Promise<{ touched: Map<string, Pk[]>; rows: number }> {
   const touched = new Map<string, Pk[]>();
   const projects = new Set<number>();
   const project = plan.find((p) => p.table === "fone_project" && p.pk.join() === "pro_num");
@@ -428,67 +441,70 @@ async function lockTouched(c: PoolConnection, names: MergeNames, plan: PlanRow[]
       : `SELECT DISTINCT n.${q(parent)} v FROM ${N} n`);
     for (const r of to) projects.add(Number(r.v));
   }
-  const lock = async (p: PlanRow, pks: Pk[]) => {
-    const sorted = p.pk.length === 1 ? [...pks].sort((a, b) => (typeof a[0] === "number" && typeof b[0] === "number" ? a[0] - b[0] : String(a[0]) < String(b[0]) ? -1 : 1)) : pks;
-    for (const part of chunks(sorted)) {
+  /** 표마다 잠글 번호(짝을 찾으며 늘어난다)와 이미 잠근 번호 */
+  const want = new Map(plan.map((p) => [p.table, new Map(touched.get(p.table)!.map((k) => [k.join("\u0000"), k]))]));
+  const held = new Map(plan.map((p) => [p.table, new Set<string>()]));
+  const need = (table: string, n: number) => want.get(table)!.set(String(n), [n]);
+  let rows = 0;
+  /** 아직 잠그지 않은 번호를 번호 순으로 잠근다. 새로 잠글 것이 있었으면 true */
+  const lock = async (p: PlanRow): Promise<boolean> => {
+    const have = held.get(p.table)!;
+    const fresh = [...want.get(p.table)!].filter(([k]) => !have.has(k)).map(([k, pk]) => { have.add(k); return pk; });
+    fresh.sort((a, b) => { const i = a.findIndex((v, n) => v !== b[n]); return i < 0 ? 0 : a[i] < b[i] ? -1 : 1; });
+    for (const part of chunks(fresh)) {
       const L = t(names.live, p.table), w = pkIn(p, "x", part);
       // 안쪽(v)은 잠그지 않고 번호 순으로 고르고, 바깥(l)이 그 번호만 차례로 잠근다
-      const got = await rowsOf(c,
+      rows += (await rowsOf(c,
         `SELECT /*+ NO_MERGE(v) */ 1 FROM (SELECT ${p.pk.map((k) => `x.${q(k)}`).join(", ")} FROM ${L} x ${BY_PK} WHERE ${w.sql}) v
-         STRAIGHT_JOIN ${L} l ${BY_PK} ON ${p.pk.map((k) => `l.${q(k)} = v.${q(k)}`).join(" AND ")} FOR UPDATE OF l`, w.params);
-      counted(got.length);
+         STRAIGHT_JOIN ${L} l ${BY_PK} ON ${p.pk.map((k) => `l.${q(k)} = v.${q(k)}`).join(" AND ")} FOR UPDATE OF l`, w.params)).length;
     }
-  };
-  if (project) await lock(project, [...new Set([...projects, ...touched.get(project.table)!.map((k) => Number(k[0]))])].filter((n) => n > 0).map((n) => [n]));
-  const order = Object.keys(PROJECT_CHILD);
-  const rank = (p: PlanRow) => (order.indexOf(p.table) + 1 || order.length + 1);
-  const numsOf = async (sql: string | null | undefined): Promise<Pk[]> => (sql ? (await rowsOf<{ num: number }>(c, sql)).map((r) => [r.num]) : []);
-  const [LN, PY] = PAIRED_ORDER;
-  const line = plan.find((p) => p.table === LN && p.pk.join() === "num");
-  const left = project?.hasBase && line?.cols.includes("pro_num")
-    ? `SELECT z.num FROM ${t(names.base, project.table)} x LEFT JOIN ${t(names.stage, project.table)} n ON n.pro_num = x.pro_num JOIN ${t(names.live, LN)} z ON z.pro_num = x.pro_num WHERE n.pro_num IS NULL`
-    : null;
-  // 바뀐 항목이 가리키는(지난 기준·이번 덤프·새 DB) 법인카드 사용. 항목을 잠근 뒤에 읽는다
-  const cardsOf = async (): Promise<Pk[]> => {
-    const out = new Set<number>();
-    for (const part of chunks(touched.get(LN)!))
-      for (const db of [names.base, names.stage, names.live]) {
-        const w = pkIn(line!, "x", part);
-        for (const r of await rowsOf<{ k: number }>(c, `SELECT DISTINCT x.card_num k FROM ${t(db, LN)} x WHERE ${w.sql} AND x.card_num > 0`, w.params)) out.add(Number(r.k));
-      }
-    return [...out].map((n) => [n]);
-  };
-  /** 이미 잠근 줄은 빼고 잠근다. 새로 잠근 것이 있었는가 */
-  const held = new Map(plan.map((p) => [p.table, new Set<string>()]));
-  const hold = async (p: PlanRow, pks: Pk[]) => {
-    const have = held.get(p.table)!;
-    const fresh = pks.filter((k) => !have.has(k.join()) && have.add(k.join()));
-    if (fresh.length) await lock(p, fresh);
     return fresh.length > 0;
   };
-  // 견적 항목과 페이먼트: 바뀐 것이 든 페이먼트 덩어리(지난 기준·이번 덤프·새 DB 어느 쪽 번호 목록에든 있으면)까지 잠근다.
-  // 잠그기를 기다리는 사이 직원이 항목을 더 묶었을 수 있어, 늘어난 것이 없을 때까지 다시 읽는다
-  const pay = paired ? plan.find((p) => p.table === PY) : undefined;
-  if (line) {
-    const lines = new Set([...touched.get(LN)!, ...(await numsOf(left))].map((k) => Number(k[0])));
-    const pays = new Set((pay ? touched.get(PY)! : []).map((k) => Number(k[0])));
-    for (let more = true; more; ) {
-      if (pay && lines.size + pays.size) {
-        const lists: { num: number; lines: number[] }[] = [];
-        for (const db of [names.base, names.stage, names.live])
-          for (const x of await rowsOf<{ num: number; quo_num: string }>(c, `SELECT num, quo_num FROM ${t(db, PY)} WHERE COALESCE(quo_num, '') <> ''`))
-            lists.push({ num: Number(x.num), lines: parseQuoNums(x.quo_num).map(Number) });
-        for (const x of lists) if (x.lines.some((k) => lines.has(k))) pays.add(x.num);
-        for (const x of lists) if (pays.has(x.num)) for (const k of x.lines) lines.add(k);
+
+  const [LN, PY] = PAIRED_ORDER;
+  const line = plan.find((p) => p.table === LN && p.pk.join() === "num" && p.cols.includes("pro_num"));
+  const pay = plan.find((p) => p.table === PY && p.pk.join() === "num" && p.cols.includes("quo_num"));
+  const card = cards ? plan.find((p) => p.table === "CARD_USED") : undefined;
+  /** 짝으로 넓힌다(읽기만): 지울 프로젝트에 남은 견적 항목, 새 DB·기준·이번 덤프 어느 쪽 번호 목록에든 이어진 페이먼트와 견적 항목 */
+  const widen = async () => {
+    if (!line) return;
+    if (project?.hasBase)
+      for (const r of await rowsOf<{ num: number }>(c, `SELECT z.num FROM ${t(names.base, project.table)} x LEFT JOIN ${t(names.stage, project.table)} n ON n.pro_num = x.pro_num
+        JOIN ${t(names.live, LN)} z ON z.pro_num = x.pro_num WHERE n.pro_num IS NULL`)) need(LN, Number(r.num));
+    const lines = want.get(LN)!, pays = want.get(PY);
+    if (!pay || !pays || !(lines.size + pays.size)) return;
+    const lists: { num: number; lines: number[] }[] = [];
+    for (const d of [names.live, ...(pay.hasBase ? [names.base] : []), names.stage])
+      for (const r of await rowsOf<{ num: number; quo_num: string }>(c, `SELECT num, quo_num FROM ${t(d, PY)} WHERE quo_num <> ''`))
+        lists.push({ num: Number(r.num), lines: parseQuoNums(r.quo_num).map(Number) });
+    for (const x of lists) if (x.lines.some((n) => lines.has(String(n)))) need(PY, x.num);
+    for (const x of lists) if (pays.has(String(x.num))) for (const n of x.lines) need(LN, n);
+  };
+  /** 바뀐 항목이 가리키는(지난 기준·이번 덤프·새 DB) 법인카드 사용. 항목을 잠근 뒤에 읽는다 */
+  const widenCards = async () => {
+    if (!card || !line) return;
+    for (const part of chunks(touched.get(LN)!))
+      for (const d of [names.base, names.stage, names.live]) {
+        const w = pkIn(line, "x", part);
+        for (const r of await rowsOf<{ k: number }>(c, `SELECT DISTINCT x.card_num k FROM ${t(d, LN)} x WHERE ${w.sql} AND x.card_num > 0`, w.params)) need("CARD_USED", Number(r.k));
       }
-      more = await hold(line, [...lines].map((k) => [k]));
-      if (pay) more = (await hold(pay, [...pays].map((k) => [k]))) || more;
-      if (!pay) more = false;
-    }
+  };
+
+  if (project) for (const n of projects) if (n > 0) need(project.table, n);
+  await widen();
+  const order = [...plan].sort((a, b) => lockRank(a.table) - lockRank(b.table) || (a.table < b.table ? -1 : 1));
+  for (const p of order) {
+    if (p === card) await widenCards();
+    await lock(p);
+    // 기다리는 사이 직원이 페이먼트에 항목을 더 묶었을 수 있어, 늘어난 짝이 없을 때까지 다시 본다. 뒤 차례의 표를 잠그기 전에 끝낸다
+    if (line && p === (pay ?? line))
+      for (let more = true; more; ) {
+        await widen();
+        more = await lock(line);
+        if (pay) more = (await lock(pay)) || more;
+      }
   }
-  for (const p of plan.filter((x) => x !== project).sort((a, b) => rank(a) - rank(b)))
-    await hold(p, [...touched.get(p.table)!, ...(p.table === "CARD_USED" && cards && line ? await cardsOf() : [])]);
-  return touched;
+  return { touched: new Map([...want].map(([k, m]) => [k, [...m.values()]])), rows };
 }
 
 /**
@@ -504,6 +520,7 @@ export type MergeOpts = { originKnown: boolean };
  * 이 연결은 웹과 같은 연결 묶음에서 빌려 온 것이라, 되돌리지 않으면 뒤에 같은 연결로 하는 저장(업체 계좌 맞추기·기록)이
  * 너무 긴 값을 오류 없이 잘라 넣는다.
  * 이름·코드·번호가 새로 생기거나 바뀐 회차는 화면과 같은 이름 잠금 안에서 한다(syncNameLock.ts).
+ * 교착(1213)으로 DB가 되돌린 반영은 화면 저장(db.tx)처럼 한 번만 처음부터 다시 한다. 건수는 mergeAwsBody 가 새로 세므로 겹쳐 쌓이지 않는다.
  */
 export async function mergeAws(c: PoolConnection, names: MergeNames, opts: MergeOpts, log: (m: string) => void = () => {}): Promise<MergeResult> {
   return withNameLocks(c, await nameLocksOf(c, names), () => mergeAwsLocked(c, names, opts, log));
@@ -516,7 +533,7 @@ async function mergeAwsLocked(c: PoolConnection, names: MergeNames, opts: MergeO
     } catch (e) {
       // 교착(1213)은 DB가 반영 전체를 되돌린 것이라 처음부터 한 번 다시 한다(화면 저장의 db.tx 와 같음). 안 그러면 15분 뒤 회차까지 아무것도 넘어오지 않는다
       if ((e as { errno?: number }).errno !== 1213) throw e;
-      log("직원 저장과 서로 기다리다(교착) 되돌려져 반영을 한 번 다시 함");
+      log("직원 저장과 서로 기다리다(교착) 되돌려져 반영을 처음부터 한 번 다시 함");
       return await mergeAwsBody(c, names, opts, log);
     }
   } finally {
@@ -571,10 +588,11 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
     plan.push({ table, cols: names_, pk, hasBase });
   }
 
+  // 반영하는 차례. 줄은 이 앞에 lockTouched 가 모두 잠가 두므로, 잠그는 차례와 상관없이 값을 정하는 차례로만 둔다.
   // 페이먼트 결재와 줄 상태 짝: 줄 표를 먼저 반영한다(pairing 이 줄 표를 반영한 뒤의 값으로도 맞게 판단하도록).
   // 법인카드 사용은 그 견적 항목보다 먼저(cardPairing). 줄·페이먼트·프로젝트가 아닌 표는 모두 rank 0 이라 앞에 온다.
   // 프로젝트 표는 맨 끝: 예전 인트라넷에서 지운 프로젝트를 지울지는 이번 회차에 줄·페이먼트를 반영한 뒤 남은 것으로 판단한다
-  const rank = (x: string) => (x === "fone_project" ? PAIRED_ORDER.length + 1 : PAIRED_ORDER.indexOf(x) + 1);
+  const rank = (x: string) => (x === "fone_project" ? PAIRED_ORDER.length + 1 : PAIRED_ORDER.indexOf(x as (typeof PAIRED_ORDER)[number]) + 1);
   plan.sort((a, b) => rank(a.table) - rank(b.table) || (a.table < b.table ? -1 : a.table > b.table ? 1 : 0));
   const pair = pairing(plan, names), cards = cardPairing(plan, names);
   // 예전 인트라넷에서 고친 묶음을 받지 않을 까닭들
@@ -629,8 +647,9 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   await c.beginTransaction();
   const lockedFrom = Date.now();
   try {
-    const touched = await lockTouched(c, names, plan, pair.ok, !!cards, (n) => (out.lockedRows += n));
-    const approvals = await snapshotApprovals(c, live, plan, liveTables, touched);
+    const { touched, rows } = await lockTouched(c, names, plan, !!cards);
+    out.lockedRows = rows;
+    const snaps = await snapshot(c, live, plan, touched);
     for (const p of plan) {
       const L = t(live, p.table), B = t(base, p.table), N = t(stage, p.table);
       const on = (a: string, b: string) => p.pk.map((k) => `${a}.${q(k)} = ${b}.${q(k)}`).join(" AND ");
@@ -804,10 +823,16 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
     }
     if (opts.originKnown) out.duplicates = (await markDuplicates(c, live, stage, runAt)) + (await markSameLine(c, live, runAt));
     else log("cafe24 인트라넷 자료 기록을 확인하지 못해 이번 회차는 중복 의심 찾기와 지운 cafe24 인트라넷 프로젝트 기억 정리를 건너뜀");
-    out.tidied = await tidyAfterMerge(c, live, log);
     out.conflicts += await noteBizNames(c, live, liveTables, runAt);
-    const marked = await noteApprovalChanges(c, live, approvals, runAt);
-    if (marked) log(`결재 상태가 예전 인트라넷에서 바뀐 ${marked}건을 결재 기록에 남김`);
+    const audited = liveTables.has("app_audit_log") ? runAt : null;
+    if (audited) await auditPartners(c, live, snaps, audited);
+    if (liveTables.has("app_payment_note")) await dropDateReasons(c, live, snaps, audited);
+    const marked = liveTables.has("app_approval_log") ? await noteApprovalChanges(c, live, snaps, runAt) : 0;
+    if (marked) log(`예전 인트라넷에서 결재 상태나 대표 본인 건의 내용이 바뀐 ${marked}건을 결재 기록에 남김`);
+    out.tidied = await tidyAfterMerge(c, live, log, audited); // 방금 남긴 결재 기록까지 보고 정리한다
+    const teams = liveTables.has("app_payment_team") ? await dropStaleTeams(c, live, snaps) : 0;
+    if (teams) log(`결재자·승인 상태가 예전 인트라넷에서 바뀐 페이먼트 ${teams}건의 결재 팀 기록을 지움`);
+    out.tidied += teams;
     await c.commit();
   } catch (e) {
     await c.rollback();
@@ -834,7 +859,7 @@ export async function splitBizNames(c: PoolConnection | Pool, db: string): Promi
   );
   return (r as { num: number; biz_no: string; names: string }[]).map((x) => ({
     num: Number(x.num),
-    detail: `사업자등록번호 ${showBizNo(x.biz_no)}에 업체명이 여럿(「${x.names}」). 업체등록에서 업체명을 하나로 맞춰 주세요`.slice(0, 500),
+    detail: `사업자등록번호 ${showBizNo(x.biz_no)}에 업체명이 여럿(「${x.names}」). 업체 등록에서 업체명을 하나로 맞춰 주세요`.slice(0, 500),
   }));
 }
 /** 가져온 뒤 위의 것을 기록한다. 같은 내용은 한 번만 적는다 */
@@ -852,41 +877,130 @@ async function noteBizNames(c: PoolConnection, live: string, have: Set<string>, 
   return n;
 }
 
-/** 결재 칸이 있는 표: 가져오기가 이 칸을 바꾸면 결재 기록(app_approval_log)에 「예전 인트라넷에서 바뀜」을 남긴다 */
-const APPROVAL_TABLES = [
-  { table: "QUOTATION_PAYMENT", key: "num", target: "payment", cols: ["PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"] },
-  { table: "fone_project", key: "pro_num", target: "project", cols: ["confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"] },
-] as const;
-type ApprovalSnap = { table: string; key: string; target: string; tmp: string; flags: string }[];
-/** 잠근 줄(touched)의 반영 전 결재 칸을 임시 표에 적어 둔다. 잠그지 않은 줄까지 적으면 그 사이 직원이 한 결재를 「예전 인트라넷에서 바뀜」으로 남긴다. 칸 값은 화면과 같은 읽기(승인 칸 yes, PAY_STATUS 는 payStatusKind: 빈 값 → N 은 바뀐 것이 아니다) */
-async function snapshotApprovals(c: PoolConnection, live: string, plan: PlanRow[], liveTables: Set<string>, touched: Map<string, Pk[]>): Promise<ApprovalSnap> {
-  if (!liveTables.has("app_approval_log")) return [];
-  const out: ApprovalSnap = [];
-  for (const a of APPROVAL_TABLES) {
-    const p = plan.find((x) => x.table === a.table);
-    if (!p || p.pk.join() !== a.key || !a.cols.every((k) => p.cols.includes(k))) continue;
-    const nums = touched.get(a.table)!.map((k) => k[0]);
-    if (!nums.length) continue;
-    const flags = `CONCAT_WS('|', ${a.cols.map((k) => (k === "PAY_STATUS" ? payStatusKindSql(`x.${q(k)}`) : yesSql(`x.${q(k)}`))).join(", ")})`;
-    const tmp = `tmp_appr_${a.target}`;
-    await c.query(`DROP TEMPORARY TABLE IF EXISTS ${tmp}`);
-    await c.query(`CREATE TEMPORARY TABLE ${tmp} (k BIGINT PRIMARY KEY, f VARCHAR(64)) SELECT x.${q(a.key)} k, ${flags} f FROM ${t(live, a.table)} x WHERE x.${q(a.key)} IN (?)`, [nums]);
-    out.push({ table: a.table, key: a.key, target: a.target, tmp, flags });
+/** 반영 앞뒤를 견주어 기록을 남기는 표와 그 번호 칸 */
+const WATCHED: Record<string, string> = { QUOTATION_LINE: "num", QUOTATION_PAYMENT: "num", fone_project: "pro_num", fone_partners: "num" };
+type LiveRow = Record<string, string | number | null>;
+type Snap = { p: PlanRow; nums: number[]; before: Map<number, LiveRow> };
+type Snaps = Partial<Record<string, Snap>>;
+const liveRows = async (c: PoolConnection, live: string, p: PlanRow, nums: number[]) =>
+  new Map((nums.length ? await rowsOf<LiveRow>(c, `SELECT ${p.cols.map(q).join(", ")} FROM ${t(live, p.table)} WHERE ${q(p.pk[0])} IN (?) ORDER BY ${q(p.pk[0])}`, [nums]) : []).map((x) => [Number(x[p.pk[0]]), x]));
+/**
+ * 잠근 줄(lockTouched)의 반영 전 값을 읽어 둔다. 잠근 줄은 반영이 끝날 때까지 직원이 고칠 수 없으므로 반영 뒤 값과의 차이는 모두 이 반영이 바꾼 것이다.
+ * 표 전체를 견주면 그 사이 직원이 새 인트라넷에서 한 결재까지 예전 인트라넷 것으로 적는다.
+ */
+async function snapshot(c: PoolConnection, live: string, plan: PlanRow[], touched: Map<string, Pk[]>): Promise<Snaps> {
+  const out: Snaps = {};
+  for (const p of plan) {
+    if (p.pk.join() !== WATCHED[p.table]) continue;
+    const nums = touched.get(p.table)!.map((k) => Number(k[0]));
+    out[p.table] = { p, nums, before: await liveRows(c, live, p, nums) };
   }
   return out;
 }
-/** 반영 뒤 결재 칸이 바뀐 줄(전부터 있던 줄)마다 결재 기록을 하나 남긴다(snapshotApprovals 가 적어 둔, 잠근 줄만). 결재란·반려 안내는 이 뒤 기록만 믿는다 */
-async function noteApprovalChanges(c: PoolConnection, live: string, snaps: ApprovalSnap, runAt: string): Promise<number> {
-  let n = 0;
-  for (const s of snaps) {
-    n += await affected(
-      c,
-      `INSERT INTO ${t(live, "app_approval_log")} (target, target_num, pro_num, action, actor_id, actor_name, reason, created_at)
-       SELECT ?, x.${q(s.key)}, x.pro_num, ?, '', '예전 인트라넷', NULL, ? FROM ${t(live, s.table)} x JOIN ${s.tmp} b ON b.k = x.${q(s.key)} WHERE b.f <> ${s.flags}`,
-      [s.target, OLD_INTRANET_ACTION, runAt],
+/** 반영이 바꾼 줄의 앞뒤 값. was 없음 = 새로 들어옴, now 없음 = 지워짐 */
+async function changesOf(c: PoolConnection, live: string, s: Snap | undefined): Promise<{ num: number; was?: LiveRow; now?: LiveRow }[]> {
+  if (!s) return [];
+  const after = await liveRows(c, live, s.p, s.nums);
+  return s.nums.map((num) => ({ num, was: s.before.get(num), now: after.get(num) }));
+}
+
+/** 가져오기가 바꾼 것을 변경 기록에 적는다(누른 사람 대신 「예전 인트라넷」). 모양은 화면의 저장(lib/audit.ts)과 같다 */
+const noteAudit = (c: PoolConnection, live: string, runAt: string, e: { kind: "partner" | "payment" | "project"; action: "추가" | "수정"; num: number; pro?: number | null; title: string; detail: Record<string, unknown> }) =>
+  c.query(
+    `INSERT INTO ${t(live, "app_audit_log")} (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?, '-', ?, ?, ?, ?, ?, ?, ?)`,
+    [runAt, OLD_INTRANET_NAME, e.kind, e.action, e.num, e.pro ?? null, e.title.slice(0, 255), JSON.stringify(e.detail)],
   );
-    await c.query(`DROP TEMPORARY TABLE IF EXISTS ${s.tmp}`);
+/**
+ * 새 인트라넷에서 직원이 적어 둔 값(지급예정일·지급희망일 사유)을 가져오기가 지울 때, 지우기 바로 전에 부른다: 화면이 지울 때처럼 변경 기록에 남겨 까닭을 찾을 수 있게.
+ * from: 지울 줄 x 와 페이먼트 q 를 고르는 FROM … WHERE …
+ */
+async function noteCleared(c: PoolConnection, live: string, runAt: string, field: "pay_due" | "pay_date_reason", value: string, from: string, note: string, params: unknown[] = []) {
+  for (const p of await rowsOf<{ num: number; pro_num: number | null; com_name: string | null; v: string | null }>(c, `SELECT q.num, q.pro_num, q.com_name, ${value} v ${from}`, params))
+    if (p.v) await noteAudit(c, live, runAt, { kind: "payment", action: "수정", num: p.num, pro: p.pro_num, title: `P.NO ${p.num} · ${p.com_name ?? ""}`, detail: { changes: { [field]: [p.v, ""] }, note } });
+}
+
+/**
+ * 예전 인트라넷에서 업체를 새로 등록하거나 업체명·계좌를 바꾼 것을 변경 기록에 남긴다. 모양은 화면의 업체 저장과 같고(계좌는 끝 4자리만),
+ * 결재 화면의 「계좌가 바뀜」(repo/paymentSigns.accountEdited)이 이 기록을 읽는다. 연락처만 바뀐 것과 처음 통째로 옮긴 것(기준 없음)은 남기지 않는다.
+ */
+async function auditPartners(c: PoolConnection, live: string, snaps: Snaps, runAt: string) {
+  if (!snaps.fone_partners?.p.hasBase) return;
+  for (const { num, was, now } of await changesOf(c, live, snaps.fone_partners)) {
+    if (!now) continue;
+    const changes = was && diffRows(was, now);
+    if (changes && !changes.company && !changes.account_number) continue;
+    await noteAudit(c, live, runAt, { kind: "partner", action: was ? "수정" : "추가", num, title: String(now.company ?? ""), detail: changes ? { changes } : { values: valuesOf({ ...now, num: null }) } });
   }
+}
+
+/** 지급희망일 사유(app_payment_note)는 그 날짜에 대한 것이다. 예전 인트라넷에서 지급희망일이 바뀐 페이먼트의 사유를 치운다 */
+async function dropDateReasons(c: PoolConnection, live: string, snaps: Snaps, audited: string | null) {
+  const day = (r: LiveRow) => { const v = String(r.pay_date ?? "").trim(); return toIso(v) || v; };
+  const nums = (await changesOf(c, live, snaps.QUOTATION_PAYMENT)).filter((x) => x.was && x.now && day(x.was) !== day(x.now)).map((x) => x.num);
+  if (!nums.length) return;
+  if (audited) await noteCleared(c, live, audited, "pay_date_reason", "x.date_reason", `FROM ${t(live, "app_payment_note")} x JOIN ${t(live, "QUOTATION_PAYMENT")} q ON q.num = x.pay_num WHERE x.pay_num IN (?)`, "지급희망일이 바뀌어 옛 날짜의 사유를 지움", [nums]);
+  await c.query(`DELETE FROM ${t(live, "app_payment_note")} WHERE pay_num IN (?)`, [nums]);
+}
+
+/** 결재 기록·변경 기록에 사람 이름 대신 적는 이름 */
+const OLD_INTRANET_NAME = "예전 인트라넷";
+/** 결재 칸: 가져오기가 이 칸을 바꾸면 결재 기록(app_approval_log)에 「예전 인트라넷에서 바뀜」을 남긴다. 첫 칸이 승인요청이다 */
+const APPROVAL_TABLES = [
+  { table: "QUOTATION_PAYMENT", target: "payment", cols: ["PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"] },
+  { table: "fone_project", target: "project", cols: ["confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"] },
+] as const;
+/** 칸 값은 화면과 같은 읽기(승인 칸 yes, PAY_STATUS 는 payStatusKind: 빈 값 → N 은 바뀐 것이 아니다) */
+const flagsOf = (cols: readonly string[], r: LiveRow) =>
+  cols.map((k) => { const v = r[k] as string | null; return k === "PAY_STATUS" ? payStatusKind(v) : yes(v) ? "Y" : ""; });
+/** 결재자가 보고 승인하는 내용이 바뀌었는가. 칸은 승인 지문과 같은 목록(PAYMENT_BODY·LINE_BODY) */
+const bodyMoved = (cols: readonly string[], was: LiveRow, now: LiveRow) => cols.some((k) => String(was[k] ?? "").trim() !== String(now[k] ?? "").trim());
+/**
+ * 팀장 결재에 딸린 칸이 바뀐 페이먼트의 「팀장 결재를 한 팀」(app_payment_team) 기록을 지운다. 이 시스템에서 결재할 때 적은 팀이라,
+ * 예전 인트라넷에서 반려하고 다른 팀장이 다시 승인하면 옛 팀이 남아 그 팀에 보이고 새 팀에는 보이지 않는다. 지우면 승인한 사람의 팀으로 본다(repo/payments.ts SEE_TEAM_SQL).
+ * 승인 상태가 처음과 끝이 같아도(반려 뒤 다시 승인) 승인한 사람이 다르면 지운다
+ */
+async function dropStaleTeams(c: PoolConnection, live: string, snaps: Snaps): Promise<number> {
+  const key = (r: LiveRow) => `${flagsOf(APPROVAL_TABLES[0].cols, r).join("|")}|${nameKey(String(r.REQ_MANAGER_ID ?? ""))}`;
+  const nums = (await changesOf(c, live, snaps.QUOTATION_PAYMENT)).filter((x) => x.was && x.now && key(x.was) !== key(x.now)).map((x) => x.num);
+  return nums.length ? affected(c, `DELETE FROM ${t(live, "app_payment_team")} WHERE pay_num IN (?)`, [nums]) : 0;
+}
+/**
+ * 반영이 결재 칸을 바꾼 줄(전부터 있던 줄)마다 결재 기록을 하나 남긴다. 결재란·반려 안내는 이 뒤 기록만 믿는다.
+ * 다시 승인요청한 것이면 사유에 「승인요청」을 적는다: 며칠째 기다리는지(REQUEST_LOG·PROJECT_REQUESTED_SQL)가 옛 요청일부터 세지 않게.
+ * 다시 요청한 것 = 첫 칸(PAY_STATUS·confirm_manager)이 켜졌거나, 첫 칸은 켜진 채인데 뒤 승인 칸이 풀림(두 회차 사이에 반려하고 다시 올림).
+ * 한계: 두 덤프의 끝 모습만 견준다. 승인만 취소하고 다시 올리지 않은 것도 다시 요청으로 보고, 승인 전에 반려됐다 다시 올라온 것은 칸이 그대로라 알 수 없다.
+ * 결재 칸은 그대로여도 대표가 직접 올린 건(마지막 기록 CEO_OWN_REQUEST)의 내용이나 묶인 견적 줄이 바뀌었으면 기록을 남긴다:
+ * 대표가 본 내용이 아니므로 관리팀 승인 때 대표 단계가 자동으로 끝나지 않는다. 다시 요청한 것은 아니라 사유는 비운다(며칠째는 처음 요청일부터).
+ */
+async function noteApprovalChanges(c: PoolConnection, live: string, snaps: Snaps, runAt: string): Promise<number> {
+  const LOG = t(live, "app_approval_log");
+  let n = 0;
+  const add = async (target: string, num: number, pro: unknown, again: boolean) => {
+    await c.query(`INSERT INTO ${LOG} (target, target_num, pro_num, action, actor_id, actor_name, reason, created_at) VALUES (?, ?, ?, ?, '', ?, ?, ?)`, [
+      target, num, pro, OLD_INTRANET_ACTION, OLD_INTRANET_NAME, again ? REQUEST_AGAIN : null, runAt,
+    ]);
+    n++;
+  };
+  const edited = new Map<number, unknown>(); // 결재 칸은 그대로인데 내용이 바뀐 페이먼트 → 프로젝트 번호
+  for (const a of APPROVAL_TABLES)
+    for (const { num, was, now } of await changesOf(c, live, snaps[a.table])) {
+      if (!was || !now) continue;
+      const b = flagsOf(a.cols, was), f = flagsOf(a.cols, now);
+      if (b.join("|") !== f.join("|")) await add(a.target, num, now.pro_num, f[0] === "Y" && (b[0] !== "Y" || b.some((x, i) => i > 0 && x === "Y" && f[i] !== "Y")));
+      else if (a.target === "payment" && bodyMoved([...PAYMENT_BODY, "quo_num"], was, now)) edited.set(num, now.pro_num);
+    }
+  const lines = (await changesOf(c, live, snaps.QUOTATION_LINE)).filter((x) => x.was && (!x.now || bodyMoved(LINE_BODY, x.was, x.now)));
+  // 대표 본인 건으로 결재를 기다리는 페이먼트는 몇 건뿐이라, 그것만 읽어 견준다
+  const cols = snaps.QUOTATION_PAYMENT?.p.cols ?? [];
+  if (!cols.includes("quo_num") || !cols.includes("pro_num") || (!edited.size && !lines.length)) return n;
+  const own = await rowsOf<{ num: number; pro_num: number; quo_num: string | null }>(
+    c,
+    `SELECT x.num, x.pro_num, x.quo_num FROM ${t(live, "QUOTATION_PAYMENT")} x JOIN ${LOG} g ON g.target = 'payment' AND g.target_num = x.num AND g.action = ?
+     WHERE g.id = (SELECT MAX(z.id) FROM ${LOG} z WHERE z.target = 'payment' AND z.target_num = x.num)`,
+    [CEO_OWN_REQUEST],
+  );
+  const lineNums = new Set(lines.map((x) => x.num));
+  for (const x of own) if (edited.has(Number(x.num)) || parseQuoNums(x.quo_num).some((k) => lineNums.has(Number(k)))) await add("payment", Number(x.num), x.pro_num, false);
   return n;
 }
 
@@ -1041,7 +1155,7 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
 }
 
 /**
- * 양쪽에 따로 입력한 것으로 보이는 건을 기록한다(합치거나 지우지 않는다. 관리자 확인용).
+ * 양쪽에 따로 입력한 것으로 보이는 건을 기록한다(합치거나 지우지 않는다. 관리팀 확인용).
  * 새 인트라넷에서 만든 줄(출처는 src/lib/origin.ts)과 예전 인트라넷 줄 가운데
  *   프로젝트: 행사명(앞의 [번호] 제외)이 같고, 행사 시작일(project_edate. project_date 는 「시작-종료」라 종료일만 달라도 어긋남)이 같음(둘 다 비었으면 클라이언트가 같음)
  *   페이먼트: 업체명·금액이 같고, 지급일이 같음(둘 다 비었으면 같은 프로젝트)
@@ -1138,8 +1252,9 @@ async function markSameLine(c: PoolConnection, live: string, runAt: string): Pro
 
 /**
  * 가져온 뒤 정리: 새 인트라넷이 따로 적어 둔 기록(app_*)을 옛 표의 지금 모습에 맞춘다. 화면에서 같은 일을 할 때 적용하는 규칙과 같다.
- *   - 프로젝트·지급요청이 없어졌으면 거기에 붙은 이월·지급예정일·나눠 둔 계좌·사유·확정 금액을 치운다(번호가 다시 쓰여 다른 건에 붙지 않게)
+ *   - 프로젝트·지급요청·업체·카드가 없어졌으면 거기에 붙은 기록을 치운다(번호가 다시 쓰여 다른 건에 붙지 않게). 표 목록은 constraints.ts 한 곳
  *   - 관리팀 승인이 풀린(반려된) 요청의 지급예정일을 치운다
+ *   - 반려한 뒤 결재가 예전 인트라넷에서 바뀐 요청의 「반려할 때의 내용」을 치운다(「반려 뒤 바뀐 것」이 지난 반려와 견주지 않게)
  *   - 행사 종료일이 이월한 해 이후로 바뀐 프로젝트의 이월을 푼다
  *   - 예전 인트라넷에서 계좌를 정정한 요청서는 나눠 둔 계좌를 치운다(인쇄본에 이전 계좌가 찍히지 않게).
  *     옛 칸은 45자에서 잘리므로, 꽉 찬 칸은 빈칸을 빼고 앞부분이 같은지로 본다(꽉 차지 않은 칸이 앞부분만 같으면 예전 인트라넷에서 뒤를 지운 것이다)
@@ -1147,8 +1262,9 @@ async function markSameLine(c: PoolConnection, live: string, runAt: string): Pro
  *   - 없어진 비용 분류의 「사용 중지」 표시를 치운다(같은 번호로 새로 만든 분류가 처음부터 중지된 채 나오지 않게)
  *   - 페이먼트에 묶은 견적 줄 표(app_payment_line)를 옛 칸에 맞춘다(paymentLines.rebuildPaymentLines)
  * 회계 원장 대조표는 지우지 않는다.
+ * 남아 있는 건에서 직원이 정한 값(이월·지급예정일)을 치울 때는 변경 기록에도 적는다(작업 기록만으로는 관리팀이 까닭을 볼 수 없다).
  */
-export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: string) => void = () => {}): Promise<number> {
+export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: string) => void, /** 변경 기록에 적을 때. 기록 표가 없으면 null */ audited: string | null): Promise<number> {
   const have = new Set(await tablesOf(c, live));
   if (!have.has("fone_project") || !have.has("QUOTATION_PAYMENT")) return 0;
   const P = t(live, "fone_project"), Q = t(live, "QUOTATION_PAYMENT");
@@ -1156,30 +1272,48 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
   /**
    * from 의 x(app_ 표, 기본 키 keys)에서 where 에 맞는 줄을 지운다. 잠그지 않고 고른 것(keys)만 지운다: 곧바로 지우면 MySQL 이 견주려고 읽는 옛 표의 줄까지 모두 잠가,
    * 직원이 저장 중인 상관없는 페이먼트를 기다리고 다른 저장을 막는다. 지울 때 조건을 다시 보므로 그 사이 바뀐 것은 지우지 않는다
+   * note: 직원이 정한 값을 치울 때, 지우기 바로 전에 지울 줄만 잡고 읽어 변경 기록에 적는다(FROM … WHERE … 과 그 값을 받는다)
    */
-  const run = async (table: string, what: string, keys: string[], from: string, where: string) => {
+  const run = async (table: string, what: string, keys: string[], from: string, where: string, note?: (runAt: string, from: string, params: unknown[]) => Promise<void>) => {
     if (!have.has(table)) return;
     const cols = keys.map((k) => `x.${q(k)}`).join(", ");
     const found = (await rowsOf<Record<string, string | number>>(c, `SELECT DISTINCT ${cols} FROM ${from} WHERE ${where}`)).map((r) => keys.map((k) => r[k]));
     let k = 0;
-    for (const pk of found) k += await deleteOne(c, from, "x", keys, pk, where);
+    // 번호 하나씩: 목록(IN)으로 잠그거나 지우면 표 전체를 잠글 수 있다(BY_PK 머리말)
+    for (const pk of found) {
+      if (audited) await note?.(audited, `FROM ${from} WHERE ${keys.map((k) => `x.${q(k)} = ?`).join(" AND ")} AND (${where}) FOR UPDATE OF x`, pk);
+      k += await deleteOne(c, from, "x", keys, pk, where);
+    }
     if (k) log(`정리: ${what} ${k}건`);
     n += k;
   };
-  await run("app_project_carry", "없어진 프로젝트의 이월 기록", ["pro_num"], `${t(live, "app_project_carry")} x LEFT JOIN ${P} p ON p.pro_num = x.pro_num`, `p.pro_num IS NULL`);
+  // 가리키는 곳이 없어진 기록: 전환 뒤 DB 연결 제약이 함께 지울 것과 같은 목록이다(목록이 둘이면 새 표가 한쪽에서 빠진다). 회계 원장 대조표는 지우지 않는다
+  for (const r of CUTOVER_CONSTRAINTS) {
+    if (r.kind !== "fk" || r.onDelete !== "CASCADE" || r.table === "app_ledger" || !have.has(r.ref)) continue;
+    await run(r.table, `가리키는 곳이 없어진 ${r.label}`, [r.col], ...orphan(live, r.table, r.col, r.ref, r.refCol));
+  }
   await run(
     "app_project_carry", "행사 날짜가 바뀌어 풀린 이월",
-    ["pro_num"], `${t(live, "app_project_carry")} x JOIN ${P} p ON p.pro_num = x.pro_num`, `${carryReleasedSql("x.to_year", "p.project_edate")}`,
+    ["pro_num"], `${t(live, "app_project_carry")} x JOIN ${P} p ON p.pro_num = x.pro_num`, carryReleasedSql("x.to_year", "p.project_edate"),
+    async (at, from, params) => {
+      for (const p of await rowsOf<{ pro_num: number; project_name: string | null; to_year: number }>(c, `SELECT p.pro_num, p.project_name, x.to_year ${from}`, params))
+        await noteAudit(c, live, at, { kind: "project", action: "수정", num: p.pro_num, pro: p.pro_num, title: p.project_name ?? "", detail: { changes: { carry_year: [String(p.to_year), ""] }, note: `행사 시작일이 바뀌어 이월(${p.to_year}년)을 지움` } });
+    },
   );
-  for (const { table, label } of PAYMENT_TABLES) {
-    await run(table, `없어진 페이먼트의 ${label}`, ["pay_num"], `${t(live, table)} x LEFT JOIN ${Q} q ON q.num = x.pay_num`, `q.num IS NULL`);
-  }
   // 지급예정일은 승인요청이 올라온 뒤부터(관리팀 승인 전에도) 저장할 수 있다.
   // 그래서 승인 전이라는 것만으로는 지우지 않고, 반려·임시저장처럼 결재가 진행 중이 아닌 요청의 것만 치운다 (규칙은 rules.ts paymentDueKeptSql 한 곳).
   await run(
     "app_payment_due", "반려되었거나 승인요청 전인 요청의 지급예정일",
     ["pay_num"], `${t(live, "app_payment_due")} x JOIN ${Q} q ON q.num = x.pay_num`, `NOT ${paymentDueKeptSql("q.")}`,
+    (at, from, params) => noteCleared(c, live, at, "pay_due", "DATE_FORMAT(x.due_date, '%Y.%m.%d')", from, "반려되었거나 승인요청이 취소되어 지급예정일을 지움", params),
   );
+  if (have.has("app_approval_log")) {
+    await run(
+      "app_payment_reject", "반려한 뒤 예전 인트라넷에서 결재가 바뀐 요청의 반려할 때 내용",
+      ["pay_num"], `${t(live, "app_payment_reject")} x`,
+      `EXISTS (SELECT 1 FROM ${t(live, "app_approval_log")} g WHERE g.target = 'payment' AND g.target_num = x.pay_num AND g.action = '${OLD_INTRANET_ACTION}' AND g.created_at > x.rejected_at)`,
+    );
+  }
   const now = "REPLACE(q.pay_account, ' ', '')", split = "REPLACE(CONCAT(x.bank, x.account_no, x.holder), ' ', '')";
   await run(
     "app_payment_account", "예전 인트라넷에서 계좌를 정정한 요청의 나눠 둔 계좌",
@@ -1195,21 +1329,16 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
   if (have.has("REPORT_CATEGORY1") && have.has("REPORT_CATEGORY2")) {
     await run("app_cate_off", "없어진 비용 분류의 사용 중지 표시", ["level", "cate_id"], cateOffFrom(live), CATE_OFF_ORPHAN);
   }
-  if (have.has("app_partner_info") && have.has("fone_partners"))
-    await run("app_partner_info", "없어진 업체의 사업자등록번호·사용 중지", ["partner_num"], ...orphan(live, "app_partner_info", "partner_num", "fone_partners", "num"));
   if (have.has("app_card_return") && have.has("CARD_USED")) {
-    await run("app_card_return", "없어진 법인카드 사용의 떼어 낸 표시", ["card_use_num"], ...orphan(live, "app_card_return", "card_use_num", "CARD_USED", "num"));
     // 예전 인트라넷에서 프로젝트를 다시 붙인 카드 사용은 더는 돌려받은 것이 아니다
     await run("app_card_return", "프로젝트가 다시 붙은 법인카드 사용의 떼어 낸 표시",
       ["card_use_num"], `${t(live, "app_card_return")} x JOIN ${t(live, "CARD_USED")} u ON u.num = x.card_use_num`, "COALESCE(u.event_num, 0) <> 0");
   }
-  if (have.has("app_card_off") && have.has("fone_card"))
-    await run("app_card_off", "없어진 법인카드의 사용 중지 표시", ["card_id"], ...orphan(live, "app_card_off", "card_id", "fone_card", "num"));
   if (have.has("app_member_auth") && have.has("fone_member")) {
     await run("app_member_auth", "없어진 직원의 비밀번호", ["neo_id"], `${t(live, "app_member_auth")} x LEFT JOIN ${t(live, "fone_member")} m ON m.neo_id = x.neo_id`, `m.neo_id IS NULL`);
   }
   if (have.has("QUOTATION_LINE")) {
-    await run("app_line_order", "없어진 견적 항목의 순서", ["num"], `${t(live, "app_line_order")} x LEFT JOIN ${t(live, "QUOTATION_LINE")} l ON l.num = x.num AND l.pro_num = x.pro_num`, `l.num IS NULL`);
+    await run("app_line_order", "다른 프로젝트로 옮긴 견적 항목의 순서", ["num"], `${t(live, "app_line_order")} x LEFT JOIN ${t(live, "QUOTATION_LINE")} l ON l.num = x.num AND l.pro_num = x.pro_num`, `l.num IS NULL`);
   }
   // 페이먼트에 묶은 견적 줄 표를 방금 들어온 옛 칸(quo_num)에 맞춘다. 같은 트랜잭션이라 화면이 어긋난 표를 보는 틈이 없다
   if (have.has("app_payment_line") && have.has("QUOTATION_LINE")) {

@@ -4,6 +4,7 @@
  * 정렬은 주소(sort·dir)에 담아 서버 쿼리에서 한다. 쪽이 나뉜 목록도 전체 자료를 기준으로 정렬되고,
  * 검색·쪽 이동·저장 뒤에도 유지된다.
  */
+import { YEAR_MAX, YEAR_MIN } from "./dates";
 import { noSpaceSql, teamNameSql } from "./roleSql";
 export type SortDir = "asc" | "desc";
 export type Sort = { key: string; dir: SortDir };
@@ -80,6 +81,16 @@ export const looseHas = (text: string | null | undefined, q: string) => {
   return flat(text ?? "").includes(flat(q));
 };
 
+/** 조건 한 토막: SQL 과 그 자리의 값 */
+export type Cond = { sql: string; params: unknown[] };
+/** 띄어쓰기를 무시하고 찾는 조건 한 토막 (looseSql 과 looseOf 의 짝) */
+export const looseIs = (col: string, v: string): Cond => ({ sql: looseSql(col), params: [looseOf(v)] });
+/** 하나라도 맞으면 (목록마다 「찾는 말」 any 조건). null 은 찾지 않는 칸 */
+export function anyOf(list: (Cond | null)[]): Cond {
+  const on = list.filter((c): c is Cond => !!c);
+  return on.length ? { sql: `(${on.map((c) => c.sql).join(" OR ")})`, params: on.flatMap((c) => c.params) } : { sql: "1=0", params: [] };
+}
+
 /** 시작일·종료일을 거꾸로 넣었으면 바꿔서 돌려준다 (한 건도 안 나오는 대신 그 기간을 찾는다) */
 export function orderRange<T>(from: T | null, to: T | null, cmp: (a: T, b: T) => number): [T | null, T | null] {
   return from && to && cmp(from, to) > 0 ? [to, from] : [from, to];
@@ -95,3 +106,18 @@ export const sqlDate = (col: string) => {
 };
 /** 글자 금액을 숫자로 (규칙은 money.ts 의 storedAmount 와 한 곳) */
 export { sqlMoney } from "./money";
+
+/**
+ * 행사가 끝나는 날(DATE, 못 읽으면 NULL). dates.eventEndIso 의 SQL 짝: 기간이면 끝일, 하루면 그날. 두 판이 같은 답인지 tests/multi-user-queue.test.ts 가 본다.
+ * 모양이 맞는 값만 날짜로 바꾼다(날짜가 아닌 글자를 바꾸다 나는 경고·오류를 만들지 않게).
+ */
+export const eventEndSql = (col: string) => {
+  const D = "[0-9]{4}[./-][0-9]{1,2}[./-][0-9]{1,2}";
+  const v = teamNameSql(col);
+  // 받아들이는 해도 parseYmd 와 같게: 범위 밖이면 읽을 수 없는 날짜
+  const day = (re: string) => {
+    const s = `REGEXP_SUBSTR(${v}, '${re}')`;
+    return `CASE WHEN CAST(LEFT(${s}, 4) AS UNSIGNED) BETWEEN ${YEAR_MIN} AND ${YEAR_MAX} THEN STR_TO_DATE(REGEXP_REPLACE(${s}, '[/-]', '.'), '%Y.%m.%d') END`;
+  };
+  return `CASE WHEN ${v} REGEXP '^${D}([[:space:]]*[-~][[:space:]]*${D})?$' THEN COALESCE(${day(`${D}$`)}, ${day(`^${D}`)}) END`;
+};

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { FormError, GoneForm, StaleForm } from "@/lib/form";
+import { STALE_MSG } from "@/lib/staleVersion";
 import { STALE_ROW, STALE_SAVE } from "@/lib/ver";
 
 const src = (f: string) => readFileSync(f, "utf8");
@@ -28,8 +29,10 @@ it("줄 안내는 대화창에 가려 있는 동안 사라지지 않는다", () 
   expect(s).toContain('addEventListener("close", wait, true)');
 });
 
-it("새 버전 때문에 화면을 새로 열면 저장되지 않았다고 알린다", () => {
-  expect(src("src/components/FormKeeper.tsx")).toMatch(/새 버전으로 바뀌어 저장하지 못했습니다/);
+it("새 버전 때문에 저장되지 않았으면 다시 저장하라고 알리고, 화면을 말없이 새로 열지 않는다", () => {
+  expect(STALE_MSG).toMatch(/새 버전.*다시 저장해 주세요/);
+  for (const f of ["RowToasts.tsx", "useAsk.ts"]) expect(src(`src/components/${f}`), f).toContain("staleNotice(e) ||");
+  expect(src("src/components/FormKeeper.tsx")).not.toContain("location.reload(");
 });
 
 it("겹친 칸이 없을 수도 있으므로 노란 칸이 있다고 잘라 말하지 않는다", () => {

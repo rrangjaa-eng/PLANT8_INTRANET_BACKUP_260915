@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
-import { kstYear, showStamp, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
+import { DATE_RANGE, kstTodayIso, kstYear, showStamp, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
 import { readSettingsNow, settingsVer } from "@/lib/settings";
 import { smtpConfig } from "@/lib/mail";
 import { isMailPort, MAIL_PORTS, SECTION_KEYS, TEAM_RENAME_WAIT } from "@/lib/settingsRules";
@@ -19,6 +19,7 @@ import { renameTeamAction, reserveMenuAction, saveSettingsAction, testMailAction
 import { closeBlock } from "@/lib/reserveRules";
 import { ledgerTotals } from "@/lib/repo/reserve";
 import { won } from "@/lib/money";
+import { DateInput } from "@/components/DateInput";
 import { ActionForm } from "@/components/ActionForm";
 import { logError } from "@/lib/log";
 
@@ -26,6 +27,7 @@ import { logError } from "@/lib/log";
 export const metadata = { title: "시스템 설정" };
 
 const SECTIONS = [
+  ["notice", "공지"],
   ["years", "목록 연도"],
   ["teams", "팀 목록"],
   ["payment", "페이먼트"],
@@ -88,11 +90,29 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {!known && <Flash q={q} />}
       {known && (q.msg || q.error) && <ScrollTo id={q.sec} />}
       <p className="muted">
-        관리팀만 볼 수 있는 화면입니다. 묶음마다 따로 저장하며, 저장하면 바로 적용됩니다. 고치고 아직 저장하지 않은 묶음에는 「저장 안 됨」이 붙습니다. 누가 무엇을 바꿨는지는 「변경 기록」에 남습니다.
+        관리팀만 볼 수 있는 화면입니다. 묶음마다 따로 저장하며, 칸에 따로 적힌 것이 아니면 저장하는 즉시 적용됩니다. 고치고 아직 저장하지 않은 묶음에는 「저장 안 됨」이 붙습니다. 누가 무엇을 바꿨는지는 「변경 기록」에 남습니다.
       </p>
       <nav className="inline wrap-row mb10" aria-label="설정 묶음">
         {SECTIONS.map(([id, label]) => <a key={id} className="btn small" href={`#${id}`}>{label}</a>)}
       </nav>
+
+      <Section id="notice">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.notice)} action={saveSettingsAction} className="form">
+          <input type="hidden" name="section" value="notice" />
+          <label className="label" htmlFor="st-notice">공지</label>
+          <span>
+            <textarea id="st-notice" name="notice" rows={3} maxLength={300} defaultValue={st.notice} placeholder="예: 이번 달 마감은 25일입니다." />
+            <small className="muted">모든 직원의 모든 화면 맨 위에 보입니다. 열어 둔 화면에도 1분 안에 나옵니다. 비우고 저장하면 사라집니다.</small>
+          </span>
+          <label className="label" htmlFor="st-noticeUntil">공지 종료일</label>
+          <span>
+            <DateInput id="st-noticeUntil" name="noticeUntil" defaultValue={st.noticeUntil} min={DATE_RANGE.min} max={DATE_RANGE.max} />
+            <small className="muted"> 이날까지 보입니다. 비워 두면 지울 때까지 보입니다.</small>
+            {st.notice && st.noticeUntil && st.noticeUntil < kstTodayIso() && <small className="chip warn"> 종료일이 지나 지금은 보이지 않습니다.</small>}
+          </span>
+          <Save />
+        </ActionForm>
+      </Section>
 
       <Section id="years">
         <ActionForm ver={settingsVer(st, SECTION_KEYS.years)} action={saveSettingsAction} className="form">
@@ -141,8 +161,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 {st.teams.map((t) => <option key={t}>{t}</option>)}
               </select>
               <input name="to" maxLength={20} required placeholder="새 팀 이름" aria-label="새 팀 이름" />
-              <ConfirmButton className="btn" message="이 팀의 직원·프로젝트·법인카드에 적힌 팀 이름이 모두 새 이름으로 바뀝니다. 바꾸시겠습니까?">이름 바꾸기</ConfirmButton>
-              <small className="muted">그 팀 직원·팀장과 이미 등록된 프로젝트·법인카드의 팀 이름이 함께 바뀌어, 보이는 범위와 팀장 결재가 그대로 이어집니다.</small>
+              <ConfirmButton className="btn" message="이 팀의 직원·프로젝트·법인카드와 페이먼트의 결재한 팀에 적힌 팀 이름이 모두 새 이름으로 바뀝니다. 바꾸시겠습니까?">이름 바꾸기</ConfirmButton>
+              <small className="muted">그 팀 직원·팀장과 이미 등록된 프로젝트·법인카드의 팀 이름, 페이먼트에 적힌 결재한 팀이 함께 바뀌어, 보이는 범위와 팀장 결재가 그대로 이어집니다.</small>
             </span>
           </ActionForm>
         ) : (
@@ -241,7 +261,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <small className="muted">저장된 설정으로 한 통 보냅니다. 위 칸을 바꿨다면 먼저 저장해 주세요.</small>
           </span>
         </ActionForm>
-        {mailLog === null && <p className="flash error" style={{ marginTop: 12 }}>메일 발송 기록을 읽지 못했습니다. 잠시 뒤 다시 열어 보고, 계속되면 관리자에게 알려 주세요.</p>}
+        {mailLog === null && <p className="flash error" style={{ marginTop: 12 }}>메일 발송 기록을 읽지 못했습니다. 잠시 뒤 다시 열어 보고, 계속되면 지금 시각을 적어 시스템 담당에게 알려 주세요.</p>}
         {mailLog && mailLog.length > 0 && (
           <details style={{ marginTop: 12 }} open={mailLog[0].status === "failed"}>
             <summary>최근 메일 발송 기록 {mailLog.length}건</summary>

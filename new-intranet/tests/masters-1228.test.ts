@@ -31,6 +31,7 @@ import { removeCard, saveCard, toggleCard } from "@/app/(app)/cards/master/actio
 import { addCate1, addCate2, removeCate1, removeCate2, toggleCate } from "@/app/(app)/settings/categories/actions";
 import { similarLeft, similarMark } from "@/lib/partnerRules";
 import { nameHits } from "@/components/SimilarNameInput";
+import { likeStart } from "./likeStart";
 
 const T = "__mk";
 const admin: Member = { neo_no: 0, neo_id: "__mk_admin", neo_name: "기준시험", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
@@ -60,12 +61,12 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const clean = async () => {
   await exec("DELETE FROM CARD_USED WHERE used_reason = ?", [T]);
   await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
-  await exec("DELETE FROM app_card_off WHERE card_id IN (SELECT num FROM fone_card WHERE card_name LIKE ?)", [`${T}%`]);
-  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM app_cate_off WHERE (level = 2 AND cate_id IN (SELECT NUM FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ?)) OR (level = 1 AND cate_id IN (SELECT cate_num FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?))", [`${T}%`, `${T}%`]);
-  await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM app_card_off WHERE card_id IN (SELECT num FROM fone_card WHERE card_name LIKE ?)", [likeStart(T)]);
+  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM app_cate_off WHERE (level = 2 AND cate_id IN (SELECT NUM FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ?)) OR (level = 1 AND cate_id IN (SELECT cate_num FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?))", [likeStart(T), likeStart(T)]);
+  await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [likeStart(T)]);
   await exec("DELETE FROM app_audit_log WHERE actor_id = ?", [admin.neo_id]);
 };
 let up = false;

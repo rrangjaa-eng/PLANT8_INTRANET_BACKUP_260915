@@ -1,9 +1,11 @@
 "use client";
 import { PHONE_QUERY } from "@/lib/breakpoints";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ICON } from "./NavLinks";
+import { ICON } from "@/lib/icons";
+import { LinkWait } from "./LinkWait";
+import { AwaitingBadge } from "./Awaiting";
 
 type Item = { href: string; label: string; icon: keyof typeof ICON };
 
@@ -13,12 +15,28 @@ type Item = { href: string; label: string; icon: keyof typeof ICON };
  * 「전체」 창은 브라우저 기본 대화창(dialog, showModal)이다: 열면 초점이 창 안 첫 메뉴로 가고, 창 뒤 화면은 눌리거나
  * 읽히지 않으며, Esc 로 닫히고, 닫으면 초점이 「전체」 단추로 돌아온다. 예전엔 div 라 키보드·화면 읽기 초점이 창 뒤에 남았다.
  */
-export function TabBar({ tabs, more }: { tabs: Item[]; more: Item[] }) {
+export function TabBar({ tabs, more, who, children }: {
+  tabs: Item[];
+  more: Item[];
+  /** 「김○○, 기획1팀, 팀장」 */
+  who: string;
+  /** 「전체」 맨 아래 단추(모든 기기에서 로그아웃). 위 띠에 두면 좁은 폭에서 이름이 잘린다 */
+  children?: React.ReactNode;
+}) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const dlg = useRef<HTMLDialogElement>(null);
-  // 다른 화면으로 넘어가면 「전체」 창을 닫는다
-  useEffect(() => setOpen(false), [path]);
+  // 다른 화면으로 넘어가면 「전체」 창을 닫는다. 같은 화면에서 조건만 바뀌는 메뉴(「내 차례」 등)는 경로가 그대로라,
+  // 넘어가기가 끝나면(주소의 조건이 바뀌면) 닫는다
+  const params = useSearchParams();
+  const query = params.toString();
+  /** 지금 보고 있는 화면의 메뉴를 다시 누르면 주소가 그대로라 위에서 닫히지 않는다: 누를 때 닫는다 */
+  const isHere = (href: string) => {
+    const [p, q = ""] = href.split("?");
+    const want = new URLSearchParams(q);
+    return p === path && want.size === params.size && [...want].every(([k, v]) => params.get(k) === v);
+  };
+  useEffect(() => setOpen(false), [path, query]);
   // 창을 여닫는 것은 브라우저 대화창에 맡긴다(초점 옮기기·뒤 화면 막기·Esc·초점 돌려주기)
   useEffect(() => {
     const d = dlg.current;
@@ -41,14 +59,24 @@ export function TabBar({ tabs, more }: { tabs: Item[]; more: Item[] }) {
       {/* 창 밖(어두운 곳)을 누르면 닫는다: 그 자리를 누르면 대화창 자신이 눌린다. Esc 등으로 닫히면 onClose 가 상태를 맞춘다 */}
       <dialog ref={dlg} className="tab-sheet" aria-label="전체 메뉴" onClose={() => setOpen(false)} onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
         <ul>
+          <li className="who">{who}</li>
           {more.map((i) => (
             <li key={i.href} className={i.href === cur ? "on" : undefined}>
-              <Link href={i.href} aria-current={i.href === cur ? "page" : undefined}>
+              <Link href={i.href} aria-current={i.href === cur ? "page" : undefined} onClick={() => { if (isHere(i.href)) setOpen(false); }}>
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON[i.icon]} /></svg>
                 {i.label}
+                <LinkWait />
               </Link>
             </li>
           ))}
+          {/* 사용설명서는 PDF 라 새 탭으로 연다 */}
+          <li>
+            <a href="/manual" target="_blank" rel="noopener">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON.book} /></svg>
+              사용설명서
+            </a>
+          </li>
+          {children && <li className="act">{children}</li>}
         </ul>
       </dialog>
       <nav className="tabbar" aria-label="아래쪽 메뉴">
@@ -56,6 +84,8 @@ export function TabBar({ tabs, more }: { tabs: Item[]; more: Item[] }) {
           <Link key={i.href} href={i.href} className={!open && i.href === cur ? "on" : undefined} aria-current={i.href === cur ? "page" : undefined}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON[i.icon]} /></svg>
             <span>{i.label}</span>
+            {i.href === "/inbox" ? <AwaitingBadge /> : null}
+            <LinkWait />
           </Link>
         ))}
         {more.length > 0 && (

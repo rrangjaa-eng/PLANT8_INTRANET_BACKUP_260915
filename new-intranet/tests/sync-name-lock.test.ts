@@ -15,7 +15,7 @@ import { syncDbs } from "@/lib/afterCutover";
 import { connectionOptions, DB_LIMITS, pool, type Db } from "@/lib/db";
 import { FormError } from "@/lib/form";
 import { isLegacyTable } from "@/lib/legacyTables";
-import { cate1ByTitle, clientByCode, insertCard, insertCate1, insertCate2, insertClient, insertPartner, partnersByCompany } from "@/lib/repo/masters";
+import { cate1Taken, clientByCode, insertCard, insertCate1, insertCate2, insertClient, insertPartner, partnersByCompany } from "@/lib/repo/masters";
 import { insertMember } from "@/lib/repo/members";
 import { insertProject } from "@/lib/repo/projects";
 import { applyAppTables } from "../scripts/dbSetup";
@@ -112,7 +112,7 @@ describe("가져오기와 화면 등록이 겹치면", () => {
     await stage(`INSERT INTO @REPORT_CATEGORY2 SET NUM = ${N}, CATE_NUM = '${N}', SUBCATE_TIT = '겹침'`);
     await stage(`INSERT INTO @fone_member SET neo_no = ${N}, neo_id = 'dup', neo_name = '겹침', neo_pass = ''`);
     await stage(`INSERT INTO @fone_project SET pro_num = ${N}, project_name = '[31005] 예전'`);
-    const c1 = (await cate1ByTitle("있던 대분류"))!;
+    const c1 = (await cate1Taken("있던 대분류"))!;
     const acc = { bank: "", account: "", holder: "" };
     const taken = (hit: (c: Db) => Promise<unknown>) => async (c: Db) => { const h = await hit(c); if (Array.isArray(h) ? h.length : h) throw new FormError("이미 있음"); };
     const { staff } = await mergeWith((s) => s === "COMMIT", () => Promise.allSettled<unknown>([

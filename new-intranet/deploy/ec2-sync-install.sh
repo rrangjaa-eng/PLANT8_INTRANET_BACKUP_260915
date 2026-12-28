@@ -33,7 +33,8 @@ chmod 700 /usr/local/sbin/plant8-intranet-sync
 chmod 600 /etc/plant8-intranet-sync/*
 
 say "2/3 첫 회 실행(덤프·업로드 확인)"
-/usr/local/sbin/plant8-intranet-sync
+# 바뀐 것이 없어도 꼭 올려 본다(SYNC_FORCE). 건너뛴 것을 「완료」라 하면 새 토큰이 통하는지 모른 채 끝난다
+SYNC_FORCE=1 /usr/local/sbin/plant8-intranet-sync || { say "올리기를 확인하지 못했습니다. 위 글을 보고, 잠시 뒤 같은 명령을 다시 붙여 넣으세요."; exit 1; }
 
 say "3/3 15분마다 실행 등록"
 umask 022

@@ -7,12 +7,9 @@ import { showDate } from "./dates";
 
 export type DueAsk = {
   /** 칸에서 보낸 날짜("2026-12-10", 빈 값이면 지움) */ iso: string;
-  /** 화면을 그릴 때 저장돼 있던 날짜(없었으면 빈 값) */ seen: string;
+  /** 화면이 본 값. 화면은 「승인요청 차례/저장된 날짜」(round.dueSeenOf)를 보내고, payments.putDue 가 차례를 견준 뒤 decideDue 에는 날짜만 준다(없었으면 빈 값) */ seen: string;
   /** 화면이 칸에 미리 넣어 준 날짜(저장된 날짜 또는 지급희망일) */ shown: string;
 };
-
-/** 칸에 처음 넣을 날짜: 저장된 날짜, 없으면 지급희망일. 목록·결재 대기·요청서가 모두 이것을 쓴다(예전엔 승인 뒤 요청서만 빈칸이었다, 5차 검토 74) */
-export const dueStart = (saved: string, wish: string) => saved || wish;
 
 /**
  * 화면이 본 날짜(_due_seen·_due_shown)를 보내지 않는 옛 화면(배포 전에 열어 둔 것). 「저장된 날짜가 없었다」와 다르다:

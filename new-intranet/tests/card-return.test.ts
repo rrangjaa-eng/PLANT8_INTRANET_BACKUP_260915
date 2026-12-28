@@ -7,21 +7,21 @@ import { dbUp } from "./dbUp";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { isOrphanCardLine, lockLineForEdit } from "@/lib/repo/lineLock";
 import { deleteLine, getLine, LINE_DELETE_VER } from "@/lib/repo/lines";
+import { NOT_SEEN } from "@/lib/repo/projects";
 import type { Member } from "@/lib/roles";
 import { CARD_USER_ETC, cardUserName, cardUserPick } from "@/lib/cardKinds";
 import { canReturnCardUse } from "@/lib/rules";
 import { verOf } from "@/lib/ver";
 import { CARD_VER, cardDeleteSeen, cardUserNames, cardUsesForProject, deleteCardUse, getCardReturn, getCardUse, insertCardUses, lastCardOf, listCardUses, returnCardUse, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
+import { likeStart } from "./likeStart";
 
 const T = "__t_ret";
-/** LIKE 에서 「_」는 아무 글자 하나라, 그대로 쓰면 이름이 비슷한 남의 자료까지 지운다 */
-const LIKE_T = `${T.replace(/_/g, "\\_")}%`;
 const base: Member = { neo_no: 0, neo_id: "", neo_name: "", neo_team: "기획실", neo_subteam: "__t팀가", neo_manager: "", neo_auth: 1, neo_mail: null };
 const owner: Member = { ...base, neo_id: `${T}_owner`, neo_name: "프로젝트등록자" };
 const user: Member = { ...base, neo_id: `${T}_user`, neo_name: "카드등록자", neo_subteam: "__t팀나" };
 const other: Member = { ...base, neo_id: `${T}_other`, neo_name: "다른사람" };
 const ver = async (n: number) => verOf(await getCardUse(n), CARD_VER);
-/** 삭제 단추가 보내는 지문(내역과 딸린 견적 항목) */
+/** 삭제 단추가 보내는 지문: 내역과 딸린 견적 항목 */
 const delVer = async (n: number) => (await cardDeleteSeen([(await getCardUse(n))!])).get(n)!;
 
 describe("사용자 고르기", () => {
@@ -59,18 +59,21 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
   const item = { used_date: "2026.11.20", used_name: "카드등록자", reason: "식대", money: 30000, remark: "" };
   const lines = (n: number) => rows<{ pro_num: number; e: number; w: string }>("SELECT pro_num, quo_execute e, writeID w FROM QUOTATION_LINE WHERE card_num = ?", [n]);
   const cleanup = async () => {
-    await exec("DELETE L FROM QUOTATION_LINE L JOIN CARD_USED C ON C.num = L.card_num WHERE C.writeID LIKE ?", [LIKE_T]);
-    await exec("DELETE L FROM QUOTATION_LINE L JOIN fone_project P ON P.pro_num = L.pro_num WHERE P.writeid LIKE ?", [LIKE_T]);
-    await exec("DELETE R FROM app_card_return R JOIN CARD_USED C ON C.num = R.card_use_num WHERE C.writeID LIKE ?", [LIKE_T]);
-    await exec("DELETE FROM CARD_USED WHERE writeID LIKE ?", [LIKE_T]);
-    await exec("DELETE FROM fone_project WHERE writeid LIKE ?", [LIKE_T]);
+    await exec("DELETE L FROM QUOTATION_LINE L JOIN CARD_USED C ON C.num = L.card_num WHERE C.writeID LIKE ?", [likeStart(T)]);
+    await exec("DELETE L FROM QUOTATION_LINE L JOIN fone_project P ON P.pro_num = L.pro_num WHERE P.writeid LIKE ?", [likeStart(T)]);
+    await exec("DELETE R FROM app_card_return R JOIN CARD_USED C ON C.num = R.card_use_num WHERE C.writeID LIKE ?", [likeStart(T)]);
+    await exec("DELETE FROM CARD_USED WHERE writeID LIKE ?", [likeStart(T)]);
+    await exec("DELETE FROM fone_project WHERE writeid LIKE ?", [likeStart(T)]);
     await exec("DELETE FROM fone_card WHERE card_num = ?", [T]);
+    await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [likeStart(T)]);
   };
   beforeAll(async () => {
     up = await dbUp();
     if (!up) return;
     await cleanup();
     await exec("INSERT INTO fone_card (card_name, card_num) VALUES ('__t카드', ?)", [T]);
+    // 카드에 적는 팀은 로그인할 수 있는 직원이 있는 팀이어야 한다(repo/teamGate)
+    await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, ?, ?, ?, '', 1)", [user.neo_id, user.neo_name, user.neo_team, user.neo_subteam]);
     for (const n of ["가", "나"])
       pros.push((await exec("INSERT INTO fone_project (project_name, writeid, subteam, common_project, project_date) VALUES (?, ?, ?, 'common', '2026.11.20')", [`${T}${n}`, owner.neo_id, `__t팀${n}`])).insertId);
     const c = (await one<{ cate1: string; cate2: number }>("SELECT CATE_NUM cate1, NUM cate2 FROM REPORT_CATEGORY2 B WHERE EXISTS (SELECT 1 FROM REPORT_CATEGORY1 A WHERE A.cate_num = B.CATE_NUM) LIMIT 1"))!;
@@ -224,7 +227,7 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     await deleteCardUse(b, await delVer(b), user);
     expect([await kept(a), await kept(b)]).toEqual([[777], [777]]);
     expect(await Promise.all(old.map((l) => isOrphanCardLine(l)))).toEqual([true, true]);
-    const drop = (l: (typeof old)[0], mgmt: boolean) => tx(async (c) => deleteLine(await lockLineForEdit(l, c, { forDelete: true, seen: verOf(l, LINE_DELETE_VER), mayDropOrphanCard: mgmt }), c));
+    const drop = (l: (typeof old)[0], mgmt: boolean) => tx(async (c) => deleteLine(await lockLineForEdit(l, c, { forDelete: true, mayDropOrphanCard: mgmt, seen: verOf(l, LINE_DELETE_VER) }), c));
     await expect(drop(old[0], true)).rejects.toThrow("승인");
     await exec("UPDATE fone_project SET confirm_admin = 'N' WHERE pro_num = ?", [pros[0]]);
     await expect(drop(old[1], false)).rejects.toThrow();
@@ -267,12 +270,12 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     expect(verOf((await cardUsesForProject(pros[0])).get(n), CARD_VER)).toBe(await ver(n));
     expect(verOf((await listCardUses({ event_num: String(pros[0]) }, admin, 0, 100)).list.find((c) => c.num === n), CARD_VER)).toBe(await ver(n));
 
-    let seen = await delVer(n);
+    let delSeen = await delVer(n);
     const stale = async (at: number | null) => {
-      await expect(deleteCardUse(n, seen, admin)).rejects.toThrow("그래서 지우지 않았습니다");
+      await expect(deleteCardUse(n, delSeen, admin)).rejects.toThrow("그래서 지우지 않았습니다");
       expect((await getCardUse(n))?.event_num).toBe(at);
       expect((await lines(n)).map((l) => l.pro_num)).toEqual(at === null ? [] : [at]);
-      seen = await delVer(n);
+      delSeen = await delVer(n);
     };
     await updateCardUse(n, await ver(n), { ...v, event_num: pros[1] }, item, admin);
     await stale(pros[1]);
@@ -283,8 +286,8 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     await updateCardUse(n, await ver(n), v, { ...item, money: 31000 }, user);
     await stale(pros[0]);
     await expect(deleteCardUse(n, "", admin)).rejects.toThrow("그래서 지우지 않았습니다");
-    expect(await deleteCardUse(n, seen, admin)).toBe(true);
-    expect(await deleteCardUse(n, seen, admin)).toBe(false);
+    expect(await deleteCardUse(n, delSeen, admin)).toBe(true);
+    expect(await deleteCardUse(n, delSeen, admin)).toBe(false);
   });
 
   it("저장을 기다리는 사이 프로젝트 이름·행사일이 바뀌면 새 값으로 적는다(등록·수정·옮기기)", async (ctx) => {
@@ -316,12 +319,12 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     const count = async () => Number((await one<{ n: number }>("SELECT COUNT(*) n FROM CARD_USED WHERE event_num = ?", [pros[0]]))?.n);
     try {
       const was = await count();
-      await expect(hide(() => insertCardUses(v, [item], user))).rejects.toThrow("볼 권한이 없어졌습니다");
+      await expect(hide(() => insertCardUses(v, [item], user))).rejects.toThrow(NOT_SEEN);
       expect(await count()).toBe(was);
       await open();
       const [n] = await insertCardUses({ ...v, event_num: pros[1] }, [item], user);
       const seen = await ver(n);
-      await expect(hide(() => updateCardUse(n, seen, v, item, user))).rejects.toThrow("볼 권한이 없어졌습니다");
+      await expect(hide(() => updateCardUse(n, seen, v, item, user))).rejects.toThrow(NOT_SEEN);
       expect((await getCardUse(n))?.event_num).toBe(pros[1]);
       expect((await lines(n)).map((l) => l.pro_num)).toEqual([pros[1]]);
       await updateCardUse(n, seen, v, item, admin);

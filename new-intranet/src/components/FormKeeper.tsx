@@ -1,18 +1,19 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { unstable_isUnrecognizedActionError, usePathname, useSearchParams } from "next/navigation";
+import { useEffect, useRef } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
 import { REFILLED, SENT } from "./ActionForm";
 import { DROPPED, markDirty, unmarkDirty } from "./dirtyForms";
+import { fieldKeys } from "@/lib/formMatch";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { goneText } from "./GoneOption";
-import { Toast } from "./Toast";
 import { because, leave, LeftOver, ownLeft, type Left, type Why } from "./leftOver";
 import { readTab, whoNow, writeTab } from "./tabStore";
 import { clashNoteName, clashText, mergeMine, savedNow, takeName } from "@/lib/mergeMine";
 import { showDate } from "@/lib/dates";
 import { sameField } from "@/lib/sameSaved";
+import { isStaleVersion, STALE_MSG } from "@/lib/staleVersion";
 import { baseAfter, findForm, identOf, oldTexts, ordOf, type FormMark } from "@/lib/keepForm";
 
 /**
@@ -34,15 +35,16 @@ import { baseAfter, findForm, identOf, oldTexts, ordOf, type FormMark } from "@/
  * 적던 사람(who, 로그인한 직원 번호)도 함께 적어, 공용 PC에서 다른 사람이 로그인하면 채우지 않고 버린다(동시-19).
  */
 /**
+ * key: 칸의 이름표(formMatch.fieldKeys). 체크 칸은 값으로 부른다: 줄 차례가 바뀌어도 고른 건을 알아본다.
  * orig: 화면을 열 때(또는 마지막으로 서버가 그려 준) 값. 체크 칸은 체크 여부, 하나만 고르는 칸(라디오)은 고른 값. 모르면 없음(그냥 채운다). open: 겹친 표시가 붙어 있고 아직 정하지 않았다
  * text: 내가 고친 칸만 「라벨: 값」. 고치지 않은 칸은 없음
  */
-type Field = [name: string, index: number, value: string, checked: boolean | null, orig?: string | boolean, open?: boolean, text?: string];
+type Field = [key: string, value: string, checked: boolean | null, orig?: string | boolean, open?: boolean, text?: string];
 /**
  * 적어 두는 꼴의 판 번호. Rec·Field 나 부품이 맡기는 값(keepGroup 의 orig·mine·open)의 꼴을 바꾸면 하나 올린다.
  * 배포 전 화면이 적어 둔 것을 새 화면이 읽으면 꼴이 달라 되채우기 전체가 멈췄다(3차 검토 8). 판이 다르면 채우지 않고, 적던 글(Pack.texts)만 알린다(5차 검토 12).
  */
-const FMT = 5;
+const FMT = 6;
 /** 폼 하나에 적던 것 */
 type Rec = {
   path: string; fields: Field[];
@@ -68,14 +70,12 @@ type Pack = {
 
 const KEY = "p8keep";
 const KEY_LOGIN = "p8keep-login";
-/** 새 버전 때문에 화면을 새로 열었다(reloadIfOld): 저장되지 않았다고 알린다 */
-const KEY_OLD = "p8reopened";
 const MAX_AGE = 2 * 60 * 60 * 1000;
 
 const load = (k: string) => readTab(k) as Pack | null;
 /** 그대로 채워도 되는 것인가: 판이 같고 두 시간이 지나지 않았다 */
 const stale = (r: Pack) => r.fmt !== FMT || Date.now() - r.at > MAX_AGE;
-const store = (k: string, r: Pack | null) => writeTab(k, r);
+const store = (k: string, r: Pack | null): boolean => writeTab(k, r);
 
 const SKIP = new Set(["hidden", "password", "file", "submit", "button", "reset"]);
 const isBox = (type: string) => type === "checkbox";
@@ -126,8 +126,8 @@ function markBase(fresh = false) {
   }
 }
 
-function each(form: HTMLFormElement, fn: (el: El, index: number, type: string) => void) {
-  const count: Record<string, number> = {};
+function each(form: HTMLFormElement, fn: (el: El, key: string, type: string) => void) {
+  const keyOf = fieldKeys();
   const seenRadio = new Set<string>();
   for (const el of Array.from(form.elements)) {
     if (!isEl(el) || !el.name || el.name.startsWith("$") || el.name.startsWith("_")) continue;
@@ -137,8 +137,7 @@ function each(form: HTMLFormElement, fn: (el: El, index: number, type: string) =
       if (seenRadio.has(el.name)) continue;
       seenRadio.add(el.name);
     }
-    const i = (count[el.name] = (count[el.name] ?? -1) + 1);
-    fn(el, i, type);
+    fn(el, keyOf(el.name, type, el.value), type);
   }
 }
 const posts = () => Array.from(document.forms).filter((f) => !isGet(f));
@@ -168,13 +167,13 @@ function snapshot(form: HTMLFormElement): Rec {
   const fields: Field[] = [];
   const pass: Rec["pass"] = [];
   const nokeep = form.dataset.nokeep !== undefined;
-  if (!nokeep) each(form, (el, i, type) => {
+  if (!nokeep) each(form, (el, key, type) => {
     if (type === "password" && el.value && location.pathname !== "/login") pass.push([el.name, labelOf(el)]);
     if (SKIP.has(type)) return;
     const v = valueOf(el, type);
     const orig = base.get(el);
     const text = locked(el) || (orig !== undefined && sameField(orig, v, el.name)) ? undefined : `${labelOf(el)}: ${shown(el, type, v) || "(빈칸)"}`;
-    fields.push([el.name, i, typeof v === "string" ? v : el.value, typeof v === "boolean" ? v : null, orig, clashes.has(el), text]);
+    fields.push([key, typeof v === "string" ? v : el.value, typeof v === "boolean" ? v : null, orig, clashes.has(el), text]);
   });
   const groups = nokeep ? [] : groupsOf(form).flatMap(({ it }) => keptOf(it) ?? []);
   const forms = posts();
@@ -291,7 +290,7 @@ type Decided = Map<string, { fill: string | boolean | null; lost?: boolean }>;
 const canHold = (el: El, type: string, v: string | boolean) =>
   type === "radio" ? v === "" || radios(el).some((r) => r.value === v) : !(el instanceof HTMLSelectElement) || Array.from(el.options).some((o) => o.value === v);
 
-/** f[6](「라벨: 값」)에서 값만 */
+/** f[5](「라벨: 값」)에서 값만 */
 const valueText = (el: El, text: string) => text.slice(labelOf(el).length + 2) || text;
 /**
  * 고르는 칸에 이제 목록에 없는 값(그사이 지워지거나 사용 중지된 팀·클라이언트·프로젝트 등)을 선택지로 붙여 그대로 고른 채 둔다(GoneOption 과 같은 모양).
@@ -320,14 +319,14 @@ function addGone(el: HTMLSelectElement, v: string, name: string) {
  */
 function togetherClash(form: HTMLFormElement, saved: Map<string, Field>): Set<string> {
   const seen = new Map<string, { mine: boolean; other: boolean }>();
-  each(form, (el, i, type) => {
+  each(form, (el, key, type) => {
     const set = el.dataset.together;
-    const f = saved.get(`${el.name}#${i}`);
-    if (!set || !f || f[4] === undefined) return;
-    const mine = isBox(type) ? !!f[3] : f[2];
+    const f = saved.get(key);
+    if (!set || !f || f[3] === undefined) return;
+    const mine = isBox(type) ? !!f[2] : f[1];
     const s = seen.get(set) ?? { mine: false, other: false };
-    s.mine ||= !!f[5] || !sameField(f[4], mine, el.name);
-    s.other ||= !sameField(f[4], savedNow(valueOf(el, type), mine, base.get(el)), el.name);
+    s.mine ||= !!f[4] || !sameField(f[3], mine, el.name);
+    s.other ||= !sameField(f[3], savedNow(valueOf(el, type), mine, base.get(el)), el.name);
     seen.set(set, s);
   });
   return new Set([...seen].filter(([, s]) => s.mine && s.other).map(([set]) => set));
@@ -347,11 +346,11 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
   if (once && rec.once && form !== other?.form) once.value = rec.once;
   let changed = false;
   let missing = 0;
-  const saved = new Map(rec.fields.map((f) => [`${f[0]}#${f[1]}`, f]));
+  const saved = new Map(rec.fields.map((f) => [f[0], f]));
+  // 체크 칸은 값(「무엇에 체크했나」)까지 이름표다: 그사이 대상이 바뀌었으면(비슷한 업체가 더 생김 등) 본 적 없는 것에 체크하지 않고 글로 남긴다
   const seen = new Set<string>();
   const both = togetherClash(form, saved);
-  each(form, (el, i, type) => {
-    const key = `${el.name}#${i}`;
+  each(form, (el, key, type) => {
     if (type === "password" && !el.value && !other?.own.has(el) && rec.pass.some(([n]) => n === el.name)) {
       if (!decided.has(key)) notePass(el);
       decided.set(key, { fill: null });
@@ -362,22 +361,17 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
     seen.add(key);
     if (other?.own.has(el)) return;
     if (locked(el)) {
-      miss("locked", f[6]);
+      miss("locked", f[5]);
       missing++; // 고르면 열리는 칸이면 열린 뒤 채운다
       return;
     }
-    const mine: string | boolean = isBox(type) ? !!f[3] : f[2];
-    // 체크 칸의 값(value)은 「무엇에 체크했나」다. 그사이 대상이 바뀌었으면(비슷한 업체가 더 생김 등) 본 적 없는 것에 체크하지 않는다
-    if (isBox(type) && (f[3] === null || f[2] !== el.value)) {
-      miss("base", f[6]);
-      return;
-    }
+    const mine: string | boolean = isBox(type) ? !!f[2] : f[1];
     const now = valueOf(el, type);
     let d = decided.get(key);
     if (!d) {
       const server = savedNow(now, mine, base.get(el));
       const whole = both.has(el.dataset.together ?? ""); // 함께 정하는 칸이 겹쳤다: 내가 안 고친 칸도 내 것으로 둔다
-      const m = whole ? { value: mine, clash: sameField(mine, server, el.name) ? undefined : server } : f[4] === undefined ? { value: mine } : mergeMine<string | boolean>(f[4], mine, server, (a, b) => sameField(a, b, el.name), f[5]);
+      const m = whole ? { value: mine, clash: sameField(mine, server, el.name) ? undefined : server } : f[3] === undefined ? { value: mine } : mergeMine<string | boolean>(f[3], mine, server, (a, b) => sameField(a, b, el.name), f[4]);
       d = { fill: Object.is(m.value, now) && m.clash === undefined ? null : m.value };
       decided.set(key, d);
       base.set(el, server); // 다음 저장의 기준값
@@ -388,9 +382,9 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
     }
     if (d.fill === null || now === d.fill) return;
     if (!canHold(el, type, d.fill)) {
-      if (el instanceof HTMLSelectElement && f[6]) addGone(el, d.fill as string, valueText(el, f[6]));
+      if (el instanceof HTMLSelectElement && f[5]) addGone(el, d.fill as string, valueText(el, f[5]));
       else {
-        miss("option", f[6]);
+        miss("option", f[5]);
         missing++;
         return;
       }
@@ -401,7 +395,7 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
     if (valueOf(el, type) !== d.fill) missing++;
   });
   missing += saved.size - seen.size;
-  for (const [key, f] of saved) if (!seen.has(key)) miss("gone", f[6]);
+  for (const [key, f] of saved) if (!seen.has(key)) miss("gone", f[5]);
   for (const [name, label] of rec.pass) if (![...form.elements].some((e) => isEl(e) && e.name === name)) miss("gone", passText(label));
   const groups = new Map(groupsOf(form).map((x) => [x.g.key, x]));
   for (const x of rec.groups) {
@@ -444,7 +438,7 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
 
 const passText = (label: string) => `${label}: 비밀번호는 보관하지 않습니다`;
 /** 적던 것 전부(고친 것만)를 글로 */
-const textsOf = (rec: Rec) => [...rec.fields.flatMap((f) => f[6] ?? []), ...rec.pass.map(([, l]) => passText(l)), ...rec.groups.map((g) => g.text)].filter(Boolean);
+const textsOf = (rec: Rec) => [...rec.fields.flatMap((f) => f[5] ?? []), ...rec.pass.map(([, l]) => passText(l)), ...rec.groups.map((g) => g.text)].filter(Boolean);
 /** 적던 폼을 두고 다른 화면으로 돌아왔다: 적던 것을 모두 글로 남긴다. 한 폼을 두 길(held·보관한 것)이 함께 부르므로 폼마다 자리가 하나다. 식별 칸이 없는 폼이 여럿일 수 있어 칸 이름까지 넣어 가린다(5차 검토 63) */
 const leaveOf = (rec: Rec) => leave(`form:${rec.mark.ident}|${rec.mark.names.join()}#${rec.mark.ord}`, because("form", textsOf(rec)));
 
@@ -488,11 +482,11 @@ function hold(form: HTMLFormElement) {
   if (!form.isConnected || isGet(form)) return;
   const own = new WeakSet<object>();
   const rec = snapshot(form);
-  const typed = new Set(rec.fields.filter((f) => f[6]).map((f) => `${f[0]}#${f[1]}`));
+  const typed = new Set(rec.fields.filter((f) => f[5]).map((f) => f[0]));
   const els: El[] = [];
-  each(form, (el, i, type) => {
+  each(form, (el, key, type) => {
     own.add(el);
-    if (typed.has(`${el.name}#${i}`) || (type === "password" && rec.pass.some(([n]) => n === el.name))) els.push(el);
+    if (typed.has(key) || (type === "password" && rec.pass.some(([n]) => n === el.name))) els.push(el);
   });
   const items = form.dataset.nokeep !== undefined ? [] : groupsOf(form).filter(({ g }) => !g.locked?.()).map(({ it }) => it);
   items.forEach((it) => own.add(it));
@@ -524,12 +518,12 @@ const keep = () => {
 const standing = () => !document.querySelector("[data-oops]") && !!document.querySelector("#main .box > *, .login");
 /** 고른 선택지가 새로 읽힌 목록에서 빠졌다: 칸은 그대로라 아래 lost 로는 모르고, 브라우저가 말없이 다른 것을 고른다 */
 function keepPicks(form: HTMLFormElement, h: Held) {
-  const was = new Map(h.rec.fields.map((f) => [`${f[0]}#${f[1]}`, f]));
-  each(form, (el, i) => {
-    const f = was.get(`${el.name}#${i}`);
-    if (!(el instanceof HTMLSelectElement) || !f?.[6] || !h.own.has(el) || el.value === f[2] || canHold(el, "", f[2])) return;
-    addGone(el, f[2], valueText(el, f[6]));
-    el.value = f[2];
+  const was = new Map(h.rec.fields.map((f) => [f[0], f]));
+  each(form, (el, key) => {
+    const f = was.get(key);
+    if (!(el instanceof HTMLSelectElement) || !f?.[5] || !h.own.has(el) || el.value === f[1] || canHold(el, "", f[1])) return;
+    addGone(el, f[1], valueText(el, f[5]));
+    el.value = f[1];
   });
 }
 /** 적던 칸이 화면에서 빠졌는가 */
@@ -612,21 +606,26 @@ export function markRetry() {
 }
 /** 부른 저장 동작이 다른 화면(로그인·목록)으로 옮기라고 했다: Next 는 답을 주지 않고 이 오류로 알리며 화면을 옮긴다. 저장 실패·끊김으로 다루지 않는다 */
 export const movedAway = (e: unknown) => String((e as { digest?: unknown } | null)?.digest ?? "").startsWith("NEXT_REDIRECT");
+/** 새 버전이 나와 이 화면에서는 저장할 수 없는가. 한 번 그러면 새로고침할 때까지 그렇다 */
+let old = false;
 /**
- * 새 버전이 배포된 뒤 옛 화면에서 줄을 저장했다(서버가 그 저장 동작을 모른다): 적던 것을 보관하고 화면을 새로 연다. 그런 오류였으면 true.
+ * 폼을 보내지 않는 저장(줄의 「수정」「등록」·작은 창)이 새 버전 때문에 안 됐을 때의 안내 글. 다른 오류면 "".
+ * 화면을 스스로 새로 열지 않는다(사용자 결정 2026-12-28: 안내하고 입력을 지킨다). 적던 것은 화면을 떠나는 순간에 적는다(keptForReload): 안내 뒤에 더 적은 것까지 남는다.
  * 예전엔 새로 고칠 때까지 「인터넷 연결을 확인하고」만 되풀이됐다(5차 검토 12).
  */
-export function reloadIfOld(e: unknown): boolean {
-  if (!unstable_isUnrecognizedActionError(e)) return false;
-  markRetry();
-  try {
-    sessionStorage.setItem(KEY_OLD, "1");
-  } catch {
-    /* 저장 공간을 못 쓰는 브라우저에서는 안내 없이 새로 연다 */
-  }
-  unmarkDirty();
-  location.reload();
-  return true;
+export function staleNotice(e: unknown): string {
+  if (!isStaleVersion(e)) return "";
+  old = true;
+  return STALE_MSG;
+}
+/**
+ * 새 버전 안내를 본 화면을 떠나는 순간(beforeunload·pagehide): 지금 적힌 것을 새로고침 뒤 채울 것으로 모두 적는다. 적었으면 true(「떠날까요?」를 묻지 않는다).
+ * 오류 화면이면 markRetry 가 적어 둔 것을 그대로 둔다: 보낸 폼은 거기에만 있다.
+ */
+export function keptForReload(): boolean {
+  if (!old || document.querySelector("[data-oops]")) return false;
+  const p = pack(null);
+  return !!p && store(KEY, { ...p, retry: true });
 }
 
 export function FormKeeper() {
@@ -634,17 +633,6 @@ export function FormKeeper() {
   const search = useSearchParams();
   const query = search.toString();
   const was = useRef<{ path: string; query: string } | null>(null);
-  const [reopened, setReopened] = useState(false);
-  // 새 버전 때문에 화면을 새로 열었으면(reloadIfOld) 방금 누른 것은 저장되지 않았다고 알린다. 말없이 새로 열려 저장된 줄 알았다(5차 화면 확인)
-  useEffect(() => {
-    try {
-      if (!sessionStorage.getItem(KEY_OLD)) return;
-      sessionStorage.removeItem(KEY_OLD);
-      setReopened(true);
-    } catch {
-      /* 저장 공간을 못 쓰는 브라우저 */
-    }
-  }, []);
 
   useEffect(() => {
     const onSubmit = (e: Event) => {
@@ -707,6 +695,8 @@ export function FormKeeper() {
       [window, EDITED, (e: CustomEvent<HTMLFormElement>) => edited(e.detail)],
       // 「떠날까요?」에 떠난다고 답했다
       [window, DROPPED, () => held.clear()],
+      // beforeunload 를 주지 않는 휴대폰 브라우저도 있다
+      [window, "pagehide", keptForReload],
       [window, "change", onChange],
       // 기준값을 아직 못 적은 칸을 사용자가 처음 건드리기 직전에 적는다(감시가 놓친 칸 대비)
       [window, "focusin", () => markBase(), true],
@@ -796,10 +786,5 @@ export function FormKeeper() {
     settleSoon();
   }, [pathname, query]);
 
-  return (
-    <>
-      <LeftOver hide={pathname === "/login"} />
-      {reopened && <Toast tone="error" onClose={() => setReopened(false)}>시스템이 새 버전으로 바뀌어 저장하지 못했습니다. 적던 내용을 확인하고 한 번 더 저장해 주세요.</Toast>}
-    </>
-  );
+  return <LeftOver hide={pathname === "/login"} />;
 }

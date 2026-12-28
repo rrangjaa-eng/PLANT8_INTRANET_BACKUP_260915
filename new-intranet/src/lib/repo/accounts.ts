@@ -121,12 +121,16 @@ export async function savePartnerAccount(partnerNum: number, a: Account, db: Db 
   );
 }
 
-/** 지급요청서의 은행·계좌번호·예금주: 나눠 둔 값이 있으면 그것, 없으면(옛 자료) 한 칸을 나눠 보여 준다 */
-export async function paymentAccount(payNum: number, payAccount: string | null): Promise<Account & { split: boolean }> {
+/**
+ * 지급요청서의 은행·계좌번호·예금주: 나눠 둔 값이 있으면 그것, 없으면(옛 자료) 한 칸을 나눠 보여 준다.
+ * sure: 사람이 세 칸으로 적었거나 옛 한 칸이 확실히 나뉨. 아니면 짐작한 번호(전화번호일 수도 있다)라 화면·인쇄는 원문(raw)을 보이고 복사 단추를 두지 않는다
+ */
+export async function paymentAccount(payNum: number, payAccount: string | null): Promise<Account & { sure: boolean; raw: string }> {
+  const raw = (payAccount ?? "").trim();
   const r = await one<{ bank: string; account_no: string; holder: string }>("SELECT bank, account_no, holder FROM app_payment_account WHERE pay_num = ?", [payNum]);
-  if (r) return { bank: r.bank, account: r.account_no, holder: r.holder, split: true };
+  if (r) return { bank: r.bank, account: r.account_no, holder: r.holder, sure: true, raw };
   const x = parseAccount(payAccount);
-  return { bank: x.bank, account: x.account, holder: x.holder, split: false };
+  return { bank: x.bank, account: x.account, holder: x.holder, sure: x.sure, raw };
 }
 
 export async function savePaymentAccount(payNum: number, a: Account, db: Db = pool()) {
@@ -213,10 +217,10 @@ export async function payeesOf(company: string, db: Db = pool()): Promise<{ paye
   const problem = !co
     ? "항목에 업체명이 없어 입금 계좌를 정할 수 없습니다. 항목의 업체명을 먼저 적어 주세요."
     : unsure
-    ? `업체 「${co}」의 계좌는 예전 자료를 자동으로 나눈 값이라 확인이 필요합니다. 「업체등록」에서 은행·계좌번호·예금주를 확인하고 저장한 뒤 다시 눌러 주세요.`
+    ? `업체 「${co}」의 계좌는 예전 자료를 자동으로 나눈 값이라 확인이 필요합니다. 「업체 등록」에서 은행·계좌번호·예금주를 확인하고 저장한 뒤 다시 눌러 주세요.`
     : partners.length
-    ? `업체 「${co}」의 은행·계좌번호·예금주 가운데 비어 있는 칸이 있어 페이먼트를 만들 수 없습니다. 「업체등록」에서 세 칸을 채운 뒤 다시 눌러 주세요.`
-    : `「${co}」${josa(co, "은는")} 「업체등록」에 없는 업체라 페이먼트를 만들 수 없습니다. 업체등록에서 은행·계좌번호·예금주와 함께 등록한 뒤 다시 눌러 주세요.`;
+    ? `업체 「${co}」의 은행·계좌번호·예금주 가운데 비어 있는 칸이 있어 페이먼트를 만들 수 없습니다. 「업체 등록」에서 세 칸을 채운 뒤 다시 눌러 주세요.`
+    : `「${co}」${josa(co, "은는")} 「업체 등록」에 없는 업체라 페이먼트를 만들 수 없습니다. 업체 등록에서 은행·계좌번호·예금주와 함께 등록한 뒤 다시 눌러 주세요.`;
   return { payees, problem };
 }
 

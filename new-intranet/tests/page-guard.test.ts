@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
  *   User: 로그인한 직원 누구나(권한은 업무 규칙이 따로 본다) · Mgmt: 경영관리(관리팀·대표) · AdminTeam: 관리팀 계정만
  *   AdminTeam(안에서): 로그인 확인 뒤 같은 동작 안에서 관리팀이 아니면 오류 문구로 막는다(입력 칸 아래 안내를 보이려고)
  */
-type Level = "User" | "Mgmt" | "AdminTeam" | "AdminTeam(안에서)";
+type Level = "User" | "Mgmt" | "AdminTeam" | "AdminTeam(안에서)" | "User(401)" | "User(307)";
 
 const PAGES: Record<string, Level> = {
   "[...missing]": "User",
@@ -28,7 +28,7 @@ const PAGES: Record<string, Level> = {
   partners: "User",
   payments: "User",
   "payments/request": "User",
-  profile: "AdminTeam",
+  profile: "User", // 자기 것 보기는 모두, 고치기(saveProfile)는 관리팀(12-28 결정)
   "projects/[id]/edit": "User",
   "projects/[id]/lines": "User",
   "projects/[id]/preview": "User",
@@ -40,6 +40,7 @@ const PAGES: Record<string, Level> = {
   "reserve/new": "AdminTeam",
   "reserve/bill/[id]": "User",
   "reserve/[id]": "User",
+  search: "User", // 전체 찾기: 볼 수 있는 자료만(목록 함수의 열람 범위)
   "settings/audit": "AdminTeam",
   "settings/categories": "AdminTeam",
   settings: "AdminTeam",
@@ -50,9 +51,12 @@ const PAGES: Record<string, Level> = {
 /** 내려받기 등 화면 밖 주소(route.ts)의 동작(GET·POST …)도 화면과 같이 스스로 막아야 한다. null: 로그인 없이 열어 둔 주소(자료를 내보내지 않는 것만) */
 const ROUTES: Record<string, Level | null> = {
   "../api/ready GET": null, // 표 맞추기가 끝났는지만 답한다. 되살리기 스크립트가 로그인 없이 부른다
+  "inbox/count GET": "User",
   "settings/sync/after-cutover/csv GET": "AdminTeam",
   "partners/names GET": "User", // 업체명 칸의 고르기 목록(이름만)
-  "partners/names POST": "User", // 보낸 이름 가운데 업체등록에 없는 것
+  "partners/names POST": "User", // 보낸 이름 가운데 업체 등록에 없는 것
+  "site-notes GET": "User(401)",
+  "manual GET": "User(307)",
 };
 
 const ACTIONS: Record<string, Level> = {
@@ -79,6 +83,7 @@ const ACTIONS: Record<string, Level> = {
   "payments/actions removePayment": "User",
   "payments/actions notePaymentPrint": "User", // 인쇄 열람 기록(볼 수 있는 페이먼트만)
   "payments/actions savePayDue": "AdminTeam(안에서)", // 지급예정일은 관리팀만
+  "payments/actions savePayDues": "AdminTeam(안에서)", // 여러 건 한 번에도 관리팀만
   "profile/actions saveProfile": "AdminTeam",
   "projects/actions saveProject": "User",
   "projects/actions projectApprove": "User",
@@ -126,6 +131,10 @@ function levelOf(body: string, helpers: Record<string, string> = {}): Level | nu
   const bodies = [body, ...Object.entries(helpers).filter(([h]) => new RegExp(`(await|return) ${h}\\(`).test(body)).map(([, b]) => b)];
   const all = bodies.join("\n");
   const req = [...all.matchAll(/(?:await|return) require(User|Mgmt|AdminTeam)\(\)/g)].map((m) => m[1] as "User" | "Mgmt" | "AdminTeam");
+  // 화면이 아니라 화면 코드가 부르는 주소: 로그인 화면으로 넘기지 않고 401 로 답한다
+  if (/if \(!\(await currentUser\(\)\)\) return Response\.json\(\{\}, \{ status: 401/.test(all)) return "User(401)";
+  // 새 탭으로 여는 주소(사용설명서): 로그인 화면으로 보낸다
+  if (/if \(!me\) return new Response\(null, \{ status: 307, headers: \{ Location: "\/login/.test(all) && /const me = await currentUser\(\);/.test(all)) return "User(307)";
   if (!req.length) return null;
   if (req.includes("AdminTeam")) return "AdminTeam";
   if (req.includes("Mgmt")) return "Mgmt";

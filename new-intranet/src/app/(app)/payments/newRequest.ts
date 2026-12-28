@@ -5,8 +5,7 @@ import { groupPickProblem, isOpenLine, lineStatusOf, projectLocked } from "@/lib
 import { QUO_NUM_LEN } from "@/lib/schema";
 import type { getLines } from "@/lib/repo/lines";
 import { payeesOf } from "@/lib/repo/accounts";
-import { getMemberById } from "@/lib/repo/members";
-import { paymentForLine, paymentVisible } from "@/lib/repo/payments";
+import { canSeePayment, madeBy, paymentForLine } from "@/lib/repo/payments";
 
 /**
  * 고른 항목으로 새 페이먼트를 쓸 수 없으면 보낼 곳(까닭을 단 주소), 쓸 수 있으면 null.
@@ -25,15 +24,15 @@ export async function newRequestStop(o: {
     const made = await paymentForLine(proNum, l.num);
     if (made) {
       // 고른 항목이 모두 그 한 장에 묶여 있으면 그 페이먼트를 연다
-      if (lineNums.every((n) => made.line_nums.includes(n)) && (await paymentVisible(me, made))) {
+      if (lineNums.every((n) => made.line_nums.includes(n)) && canSeePayment(me, made)) {
         const to = `/payments/request?num=${made.num}`;
         const own = sameId(made.pay_wirteid, me.neo_id);
         if (own && !o.typed) return withMsg(to, "이 항목은 이미 페이먼트가 있어 그 페이먼트를 열었습니다.");
-        const by = own ? "이미 만든" : `${((await getMemberById((made.pay_wirteid ?? "").trim()))?.neo_name ?? "").trim() || "다른 사람"} 님이 먼저 만든`;
-        return withMsg(to, `고른 항목은 ${by} 페이먼트가 있어 그 페이먼트를 열었습니다.${unsaved}`, "error");
+        const by = own ? "이미 만든 페이먼트" : `이미 다른 페이먼트(${await madeBy(made)})`;
+        return withMsg(to, `고른 항목은 ${by}가 있어 그 페이먼트를 열었습니다.${unsaved}`, "error");
       }
-      if (lines.length === 1) return toLines(`이 항목은 이미 다른 사람이 올린 페이먼트(P.NO ${made.num})가 있습니다.`);
-      return toLines(`고른 항목 가운데 이미 페이먼트(P.NO ${made.num})가 있는 항목이 있습니다. 그 항목을 빼고 다시 골라 주세요.`);
+      if (lines.length === 1) return toLines(`이 항목은 이미 페이먼트(${await madeBy(made)})가 있습니다.`);
+      return toLines(`고른 항목 가운데 이미 페이먼트(${await madeBy(made)})가 있는 항목이 있습니다. 그 항목을 빼고 다시 골라 주세요.`);
     }
     if (!isOpenLine(l)) return toLines(`고른 항목 가운데 페이먼트로 올릴 수 없는 항목(${lineStatusOf(l)})이 있습니다.`);
   }

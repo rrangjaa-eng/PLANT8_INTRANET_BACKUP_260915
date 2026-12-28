@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
+import { dropPayments } from "./dropPayments";
 import { dropClient, makeClient } from "./clientFixture";
 
 import { advanceFlags, advanceOf, carryGap, issuedThrough, ledgerCalc, salesByBasis, toInvoices, yearOfDate } from "@/lib/carryRules";
@@ -17,13 +18,15 @@ import { getCarry, listCarry, projectYearOf, setCarry, setKept, withCarry } from
 import { deleteLedger, findForLedger, getLedger, listBasis, listLedger, saveLedger } from "@/lib/repo/ledger";
 import { dueOf, saveDue } from "@/lib/repo/paymentDue";
 import { applyPaymentAction, getPayment as getPay, PAYMENT_BODY, deletePayment, listPayments, saveDueChecked } from "@/lib/repo/payments";
+import { ACTOR_CHANGED } from "@/lib/audit";
+import { dueSeenOf } from "@/lib/round";
 import { verOf } from "@/lib/ver";
-/** 결재자가 화면에서 본 내용의 지문(승인 단추가 보내는 _seen 과 같은 값) */
 /** 화면을 막 새로 연 사람이 이 날짜를 골라 보낸 것 */
 const askDue = async (iso: string) => {
-  const seen = await dueOf(pay);
-  return { iso, seen, shown: seen };
+  const p = (await getPay(pay))!;
+  return { iso, seen: dueSeenOf(p), shown: p.due_date ?? "" };
 };
+/** 결재자가 화면에서 본 내용의 지문(승인 단추가 보내는 _seen 과 같은 값) */
 const seenOf = async (n: number) => verOf(await getPay(n), PAYMENT_BODY);
 
 describe("이월 규칙", () => {
@@ -161,13 +164,17 @@ let pay = 0;
 beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
+  // 결재·저장은 잠근 뒤 직원 표의 지금 역할로 다시 본다(projects.actingMember): 누르는 사람이 직원 표에 있어야 한다
+  await exec("DELETE FROM fone_member WHERE neo_id = ?", [admin.neo_id]);
+  await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,?,?,?,1)", [admin.neo_id, admin.neo_name, admin.neo_team, admin.neo_subteam, admin.neo_manager]);
 });
 afterAll(async () => {
   if (up) await dropClient("__tc");
   if (up) {
     if (pay) await deletePayment(pay, admin);
+    await exec("DELETE FROM fone_member WHERE neo_id = ?", [admin.neo_id]);
     if (pro) {
-      await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [pro]);
+      await dropPayments("pro_num = ?", [pro]);
       await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);
       await deleteProject(pro);
     }
@@ -286,8 +293,16 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     expect(await saveDueChecked(pay, await askDue("2099-12-01"), admin)).toMatchObject({ before: "" });
     expect(await saveDueChecked(pay, await askDue("2099-12-05"), admin)).toMatchObject({ before: "2099-12-01" });
     expect(await dueOf(pay)).toBe("2099-12-05");
-    // 관리팀이 아니면 저장되지 않는다
+    // 관리팀이 아니면 저장되지 않는다. 화면을 연 뒤 관리팀이 아니게 된 사람도 막는다
     expect(await saveDueChecked(pay, await askDue("2099-12-09"), { ...admin, neo_team: "기획", neo_subteam: "기획1팀" })).toBeNull();
+    const me = { ...admin, neo_no: (await one<{ n: number }>("SELECT neo_no n FROM fone_member WHERE neo_id = ?", [admin.neo_id]))!.n };
+    const team = (t: string, s: string) => exec("UPDATE fone_member SET neo_team = ?, neo_subteam = ? WHERE neo_id = ?", [t, s, admin.neo_id]);
+    await team("기획실", "기획1팀");
+    try {
+      await expect(saveDueChecked(pay, await askDue("2099-12-09"), me)).rejects.toThrow(ACTOR_CHANGED);
+    } finally {
+      await team("경영관리", "관리팀");
+    }
     expect(await dueOf(pay)).toBe("2099-12-05");
     // 반려되면 미리 저장한 날짜도 지워지고, 반려 상태에서는 다시 저장되지 않는다
     expect(await applyPaymentAction(pay, "adminReject", admin, "테스트", "")).not.toBeNull();
@@ -305,13 +320,14 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     const withDue = await applyPaymentAction(pay, "adminApprove", admin, "", await seenOf(pay), await askDue("2099-12-11"));
     expect(withDue?.dueBefore).toBe("");
     expect(await dueOf(pay)).toBe("2099-12-11");
+    const old = dueSeenOf({ round: (await getPay(pay))!.round, due_date: "2099-12-07" });
     // 옛 화면(저장된 날짜 12-07)에서 칸을 안 고치고 누르면 새 날짜를 두고, 고쳤으면 저장하지 않는다 (1차 검토 6)
-    expect(await saveDueChecked(pay, { iso: "2099-12-07", seen: "2099-12-07", shown: "2099-12-07" }, admin)).toEqual({ before: "2099-12-11", after: "2099-12-11", kept: true });
-    await expect(saveDueChecked(pay, { iso: "2099-12-20", seen: "2099-12-07", shown: "2099-12-07" }, admin)).rejects.toThrow(/다른 사람이 지급예정일/);
+    expect(await saveDueChecked(pay, { iso: "2099-12-07", seen: old, shown: "2099-12-07" }, admin)).toEqual({ before: "2099-12-11", after: "2099-12-11", kept: true });
+    await expect(saveDueChecked(pay, { iso: "2099-12-20", seen: old, shown: "2099-12-07" }, admin)).rejects.toThrow(/다른 사람이 지급예정일/);
     await exec("UPDATE QUOTATION_PAYMENT SET REQ_ADMIN = 'N' WHERE num = ?", [pay]);
-    await expect(applyPaymentAction(pay, "adminApprove", admin, "", await seenOf(pay), { iso: "2099-12-20", seen: "2099-12-07", shown: "2099-12-07" })).rejects.toThrow(/다른 사람이 지급예정일/);
+    await expect(applyPaymentAction(pay, "adminApprove", admin, "", await seenOf(pay), { iso: "2099-12-20", seen: old, shown: "2099-12-07" })).rejects.toThrow(/다른 사람이 지급예정일/);
     expect((await getPay(pay))?.REQ_ADMIN).toBe("N"); // 승인도 함께 되돌려진다
-    expect((await applyPaymentAction(pay, "adminApprove", admin, "", await seenOf(pay), { iso: "2099-12-07", seen: "2099-12-07", shown: "2099-12-07" }))?.dueAfter).toBe("2099-12-11");
+    expect((await applyPaymentAction(pay, "adminApprove", admin, "", await seenOf(pay), { iso: "2099-12-07", seen: old, shown: "2099-12-07" }))?.dueAfter).toBe("2099-12-11");
     expect(await dueOf(pay)).toBe("2099-12-11");
     await deletePayment(pay, admin);
     pay = 0;

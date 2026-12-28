@@ -62,6 +62,8 @@ const moved = async (p: Promise<unknown>) => {
 };
 async function clean() {
   for (const t of ["app_member_auth", "app_session_cut", "fone_member"]) await exec(`DELETE FROM ${t} WHERE neo_id = ?`, [ID]);
+  // 로그인 기록이 남으면 「쓴 아이디」라 다음 시험 때 같은 아이디로 등록되지 않는다
+  await exec("DELETE FROM app_audit_log WHERE actor_id = ?", [ID]);
 }
 beforeAll(async () => {
   up = await dbUp();
@@ -153,14 +155,14 @@ describe("되살리는 동안 서버 동작 (로컬 DB)", () => {
     for (const p of [
       () => cancelCutoverAction(fd({ seen })),
       () => requestCutoverAction(fd({ confirm: "전환", dump_ref: TEST_REF, seen })),
-      () => ackOldInputAction(fd({ ref: "a", note: "b" })),
+      () => ackOldInputAction(fd({ fp: "a" })),
       () => logoutAllAction(),
     ]) expect(await moved(p())).toContain(RESTORE_HOLD_MSG);
     expect(await state()).toBe(before);
     // 풀리면 다시 된다(전환 예약 중에도 취소는 되는 원래 규칙)
     await mark(HOLD_SUFFIX, false);
     expect(await moved(cancelCutoverAction(fd({ seen })))).toContain("취소했습니다");
-    expect(await ackOldInput({ ref: "없는 자료", note: "b" }, "시험")).toBe(false);
+    expect(await ackOldInput("없는 지문", "시험")).toBe("changed");
   });
   it("로그인은 되지만 DB 에 아무것도 적지 않고, 5번 틀리면 되살리는 동안 막힌다", async (ctx) => {
     if (!up) return ctx.skip();

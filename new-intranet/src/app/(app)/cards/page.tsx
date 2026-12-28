@@ -8,7 +8,7 @@ import { idOf, qs, sp, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { canDeleteCardUse, canEditCardUse, canReturnCardUse, projectLocked } from "@/lib/rules";
 import { CARD_EVENT_LABEL, CARD_RETURN, CARD_RETURN_ASK } from "@/lib/cardKinds";
-import { CARD_GENERAL, CARD_SORT, cardDeleteSeen, cardTeamOptions, cardUserOptions, cardWriterOptions, cardYearOptions, kindOf, countReturned, listCardUses, type CardFilter } from "@/lib/repo/cards";
+import { CARD_GENERAL, CARD_SORT, cardDeleteSeen, cardProjectOf, cardTeamOptions, cardUserOptions, cardWriterOptions, cardYearOptions, kindOf, countReturned, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
 import { getProject } from "@/lib/repo/projects";
 import { GoneOption } from "@/components/GoneOption";
@@ -21,7 +21,9 @@ import { DelButton } from "@/components/DelButton";
 import { ConfirmButton } from "@/components/Confirm";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
+import { ListTabs } from "@/components/ListTabs";
 import { FilterFold } from "@/components/FilterFold";
+import { AnyNote } from "@/components/AnyNote";
 import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
@@ -49,6 +51,9 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
     writer: q.writer,
     card: q.card?.trim(),
     returned: q.returned === "1" ? "1" : undefined,
+    money: q.money,
+    mine: q.view === "mine" || undefined,
+    any: q.any,
     kind: q.kind === "event" || (CARD_GENERAL as readonly string[]).includes(q.kind ?? "") ? q.kind : undefined,
   };
   const sort = parseSort(q, CARD_SORT);
@@ -67,19 +72,17 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   if (eventRaw && !canSeeProject(me, eventRaw)) redirect(withMsg("/cards", "이 프로젝트를 볼 권한이 없습니다.", "error"));
   // 볼 수 없는 프로젝트는 이름도 보여 주지 않는다
   const event = eventRaw && canSeeProject(me, eventRaw) ? eventRaw : undefined;
-  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, ...sortParams(sort) }).map(([k, v]) => [k, v ?? ""]));
+  const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, mine: "", view: f.mine ? "mine" : "", ...sortParams(sort) }).map(([k, v]) => [k, v ?? ""]));
   const sc: SortCtx = { base: "/cards", params, sort };
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/cards" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/cards" + qs({ ...params, page });
-  const filtered = Object.entries(f).some(([k, v]) => (k === "year" ? v !== String(thisYear) : k !== "date_type" && v));
+  const filtered = Object.entries(f).some(([k, v]) => (k === "mine" ? false : k === "year" ? v !== String(thisYear) : k !== "date_type" && v));
   const yearOnly = f.year === String(thisYear); // 처음 연 그대로 올해만 보는 중
   const teamOptions = teamChoices([], [...teams, f.team]); // 같은 팀(대소문자·빈칸만 다름)은 한 번만
   const eventLocked = !!event && projectLocked(event);
-  /** 사용 내역에 묶인 프로젝트의 승인 상태(고치기·지우기 권한을 가른다) */
-  const flagsOf = (c: (typeof list)[number]) => (c.project_num != null ? { writeid: c.project_writeid, subteam: c.project_subteam, common_project: c.project_common, confirm_manager: c.confirm_manager, confirm_kuckjang: c.confirm_kuckjang, confirm_admin: c.confirm_admin, confirm_ceo: c.confirm_ceo } : null);
   // 지울 수 있는 줄이 하나도 없으면 「삭제」 칸째 그리지 않는다(균형-06)
-  const delVer = await cardDeleteSeen(list.filter((c) => canDeleteCardUse(me, c, flagsOf(c))));
+  const delVer = await cardDeleteSeen(list.filter((c) => canDeleteCardUse(me, c, cardProjectOf(c))));
   const delCol = delVer.size > 0;
   return (
     <div className="m-page">
@@ -91,6 +94,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       {waiting > 0 && (
         <div className="flash" role="status">프로젝트를 다시 골라야 하는 법인카드 사용이 {waiting}건 있습니다. 프로젝트 등록자가 「{CARD_RETURN}」으로 돌려보냈습니다. <Link href="/cards?returned=1">돌아온 내역 보기</Link></div>
       )}
+      <ListTabs base="/cards" view={f.mine ? "mine" : "all"} year={{ year: f.year !== String(thisYear) ? f.year : undefined }} mine={{ view: "mine" }} />
       <FilterFold on={filtered}>
       <form className="panel filters one" method="get">
         <label>연도<select name="year" defaultValue={f.year}><option value="all">전체</option>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select></label>
@@ -101,17 +105,21 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <label>기간 끝<DateInput name="end_date" defaultValue={f.end_date ?? ""} /></label>
         <label>행사명<input name="search" defaultValue={f.search ?? ""} size={14} maxLength={100} /></label>
         <label>업체·사용 내용<input name="text" defaultValue={f.text ?? ""} size={14} maxLength={100} /></label>
+        <label>금액<input name="money" defaultValue={f.money ?? ""} size={10} maxLength={20} inputMode="numeric" pattern="[0-9０-９,，\-－\s]*원?" title="숫자와 쉼표만 적어 주세요. 적은 금액과 똑같은 건을 찾습니다." /></label>
         <label>사용자<select name="user" defaultValue={f.user ?? ""}><option value="">전체</option>{[...new Set([...users, f.user ?? ""].filter(Boolean))].map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
         <label>등록자<select name="writer" defaultValue={f.writer ?? ""}><option value="">전체</option>{[...new Set([...writers, f.writer ?? ""].filter(Boolean))].map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
         <label>카드<select name="card" defaultValue={f.card ?? ""}><option value="">전체</option><GoneOption value={f.card ?? ""} list={cards.map((c) => (c.card_num ?? "").trim())} name={`${f.card} (보유 법인카드에 없음)`} saved />{cards.map((c) => <option key={c.num} value={(c.card_num ?? "").trim()}>{c.card_name}{c.stopped ? " (사용 중지)" : ""}</option>)}</select></label>
+        {f.mine && <input type="hidden" name="view" value="mine" />}
         {f.event_num && <input type="hidden" name="event_num" value={f.event_num} />}
         {f.returned && <input type="hidden" name="returned" value="1" />}
+        {f.any && <input type="hidden" name="any" value={f.any} />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/cards">초기화</Link>
         <span className="f-count"><b>{total.toLocaleString()}건</b><span>합계 <b>{won(money)}</b></span></span>
       </form>
       </FilterFold>
+      <AnyNote base="/cards" params={params} />
       {/* 건수·합계는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 칸에 보인다 */}
       <div className={f.event_num || f.returned ? "stats" : "stats f-count-m"}>
         <div className="stat f-count-m"><span>건수</span><b>{total.toLocaleString()}건</b></div>
@@ -150,7 +158,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
           </thead>
           <tbody>
             {list.map((c, i) => {
-              const flags = flagsOf(c);
+              const flags = cardProjectOf(c);
               const canEdit = canEditCardUse(me, c, flags);
               return (
                 <tr key={c.num}>

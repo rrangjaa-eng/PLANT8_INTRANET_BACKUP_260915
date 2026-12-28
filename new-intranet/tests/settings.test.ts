@@ -1,7 +1,7 @@
 /** 시스템 설정 규칙·변경 기록 비교 (DB 없이 도는 순수 함수) */
 import { describe, expect, it } from "vitest";
 import { checkTeams, DEFAULTS, encodeSetting, isMailPort, linesOf, parseSettings, taxSaveBlock, yearList } from "@/lib/settingsRules";
-import { diffRows, valuesOf } from "@/lib/audit";
+import { diffRows, ownCols, valuesOf } from "@/lib/audit";
 import { checkReasons, REASON_ETC, reasonMissing, resolveReason } from "@/lib/reasons";
 import { checkFormula, checkTaxRules, ruleCalc, rulesOf, taxCalcBy, type TaxMode } from "@/lib/taxFormula";
 import { fieldLabel, parseDetail } from "@/lib/auditLabels";
@@ -71,7 +71,7 @@ describe("변경 기록", () => {
   });
   it("지운 자료는 원문 그대로: 앞뒤 빈칸·등록 시각을 남기고, 빈 글자와 값 없음을 구분한다", () => {
     const row = { quo_remark: " 앞뒤 빈칸 ", quo_company: "", card_num: null, app_date: "2026-01-02 03:04:05", neo_pass: "secret", company_text: "보이는 글자", pay_account: " 1111-2222" };
-    expect(valuesOf(row, true)).toEqual({ quo_remark: " 앞뒤 빈칸 ", quo_company: "", app_date: "2026-01-02 03:04:05", pay_account: " ****-2222" });
+    expect(valuesOf(ownCols("line", row), true)).toEqual({ quo_remark: " 앞뒤 빈칸 ", quo_company: "", app_date: "2026-01-02 03:04:05", pay_account: " ****-2222" });
     expect(fieldLabel("line", "app_date")).toBe("등록 시각");
   });
   it("칸 이름을 한글로, 깨진 내용은 빈 기록으로", () => {

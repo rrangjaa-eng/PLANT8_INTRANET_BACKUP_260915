@@ -50,8 +50,10 @@ export const adminTeamSql = (subteam: string) => `(${roleTeamSql(subteam)} = ${l
 /** 팀 이름 식이 대표인가 (roles.isCeo) */
 export const ceoTeamSql = (subteam: string) => `(${roleTeamSql(subteam)} = ${lit(CEO_SUBTEAM)})`;
 
-/** 로그인할 수 있는 계정 (neo_auth 0 = 막힘) */
-export const activeSql = (w: string) => `(${w}neo_auth IS NULL OR ${w}neo_auth <> 0)`;
+/** 직원 줄에 아이디가 있는가. 옛 직원 표에는 아이디가 비었거나 NULL 인 줄이 있을 수 있다 */
+export const hasIdSql = (w: string) => `(${teamNameSql(`${w}neo_id`)} <> '')`;
+/** 로그인할 수 있는 계정 (roles.canLogin: neo_auth 0 = 막힘). 아이디가 없는 줄은 로그인할 수 없으므로 팀장·후임으로도 세지 않는다 */
+export const activeSql = (w: string) => `((${w}neo_auth IS NULL OR ${w}neo_auth <> 0) AND ${hasIdSql(w)})`;
 
 /** 직원 표(별칭 w)의 사람이 자기 팀의 팀장인가 (roles.roleOf().leader) */
 export const isLeaderSql = (w: string) =>

@@ -11,6 +11,7 @@ import { partnerNames, partnersByCompany, unknownPartners } from "@/lib/repo/mas
 import { payeesOf } from "@/lib/repo/accounts";
 import { dbUp } from "./dbUp";
 import { tidyAfterMerge } from "../scripts/syncMerge";
+import { likeStart, likeText } from "./likeStart";
 
 const T = "__순서시험";
 const admin = { neo_id: "__t", neo_name: "시험", neo_subteam: "관리팀", neo_manager: "경영관리" } as never;
@@ -34,7 +35,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (up) {
     for (const p of made) for (const t of ["QUOTATION_LINE", "app_line_order", "fone_project"]) await exec(`DELETE FROM ${t} WHERE pro_num = ?`, [p]);
-    await exec("DELETE FROM fone_partners WHERE company LIKE ?", [`${T}%`]);
+    await exec("DELETE FROM fone_partners WHERE company LIKE ?", [likeStart(T)]);
   }
   await pool().end();
 });
@@ -131,7 +132,7 @@ describe("없어진 항목의 순서", () => {
       for (const t of ["fone_project", "QUOTATION_PAYMENT", "QUOTATION_LINE", "app_line_order"]) await c.query(`CREATE TABLE ${D}.${t} LIKE ${t}`);
       await c.query(`INSERT INTO ${D}.QUOTATION_LINE (num, pro_num) VALUES (1, 5)`);
       await c.query(`INSERT INTO ${D}.app_line_order (num, pro_num, pos) VALUES (1, 5, 1), (2, 5, 2)`);
-      expect(await tidyAfterMerge(c, D)).toBe(1);
+      expect(await tidyAfterMerge(c, D, () => undefined, null)).toBe(1);
       expect((await c.query(`SELECT num FROM ${D}.app_line_order`))[0]).toEqual([{ num: 1 }]);
     } finally {
       await c.query(`DROP DATABASE IF EXISTS ${D}`);
@@ -179,7 +180,7 @@ describe("프로젝트·업체 찾기", () => {
       expect((await payeesOf(`${T}빈칸`)).problem).not.toMatch(/없는 업체/);
       expect(await partnerNames(`${T}빈칸`)).toEqual([`${T}빈칸`]);
     } finally {
-      await exec("DELETE FROM fone_partners WHERE company LIKE ?", [`%${T}빈칸%`]);
+      await exec("DELETE FROM fone_partners WHERE company LIKE ?", [`%${likeText(`${T}빈칸`)}%`]);
     }
   });
 });

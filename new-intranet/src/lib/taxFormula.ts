@@ -262,7 +262,7 @@ export function checkTaxRules(list: TaxRule[], strict = true): string {
   const active = list.filter((r) => !r.off);
   if (!active.length) return "세금 구분을 하나 이상 두어 주세요.";
   if (active.length > 20) return "세금 구분은 20개까지 둘 수 있습니다.";
-  if (list.length > 60) return "지운 세금 구분이 너무 많이 쌓였습니다. 관리자에게 정리를 요청해 주세요.";
+  if (list.length > 60) return "지운 세금 구분이 너무 많이 쌓였습니다. 시스템 담당에게 정리를 요청해 주세요.";
   const seen = new Set<string>();
   for (const r of list) {
     if (!r.name) return "이름이 비어 있는 세금 구분이 있습니다.";

@@ -13,17 +13,31 @@ step() { echo; echo "■ $*"; }
 gcloud config set project "$PROJECT_ID" >/dev/null
 gexists gcloud run jobs describe "$JOB" --region="$REGION" || { echo "동기화 작업($JOB)이 없습니다. 먼저 bash deploy/setup-sync.sh $PROJECT_ID 를 실행하세요."; exit 1; }
 
-echo "새 인트라넷에서 지금까지 입력·수정한 자료가 모두 사라지고, 예전 인트라넷 자료와 구버전 자료만 남습니다."
-echo "시스템 설정·비밀번호·변경 기록·업체 계좌는 그대로 남고, 이월·회계 원장 대조표·지급예정일·결재 기록은 지워집니다."
+echo "새 인트라넷에서 지금까지 입력·수정한 자료가 사라지고, 예전 인트라넷 자료와 구버전 자료만 남습니다."
+echo "시스템 설정·비밀번호·변경 기록·업체 계좌·사용 중지 표시·리저브 장부는 그대로 남고, 이월·회계 원장 대조표·지급예정일·결재 기록은 지워집니다."
 echo "실행하는 동안 새 인트라넷은 저장을 받지 않습니다. 이미 전환이 끝난 뒤라면 다시 실행되지 않고 멈춥니다."
 echo "예전 인트라넷과 새 인트라넷 입력을 모두 멈추고, 옛 EC2 터미널에서 sudo /usr/local/sbin/plant8-intranet-sync 가 「완료」 또는 「변경 없음」으로 끝났는지 확인하세요."
 read -r -p "계속하려면 '전환'이라고 입력하세요: " ANSWER
 [ "$ANSWER" = "전환" ] || { echo "멈췄습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
 
+# 기다리던 명령이 실패로 끝났을 때 이번 전환 회차가 실제로 어떻게 됐나: 도는 중 · 끝남 · 실패 · 모름. Cloud Shell 연결만 끊기고 작업은 계속 돌 수 있다
+SINCE="$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%S)"
+cutover_state() {
+  local j; j="$(execs_json)" || { echo 모름; return 0; }
+  jq -r --arg since "$SINCE" '[.[] | select(.metadata.creationTimestamp >= $since)
+      | select(any(.spec.template.spec.containers[]?.env[]?; .name == "FULL_REPLACE" and .value == "1"))] | sort_by(.metadata.creationTimestamp) | last
+    | if . == null then "모름" elif .status.completionTime == null then "도는 중"
+      elif any(.status.conditions[]?; .type == "Completed" and .status == "True") then "끝남" else "실패" end' <<<"$j" || echo 모름
+}
 step "백업 → 예전 인트라넷 자료로 통째로 바꾸고 구버전 자료 다시 넣기"
 gcloud run jobs execute "$JOB" --region="$REGION" --wait \
   --update-env-vars="FULL_REPLACE=1" \
-  || { echo; echo "실패했습니다. 작업 기록(Cloud Run > 작업 > $JOB > 로그)의 글자를 그대로 알려 주세요."; exit 1; }
+  || { echo; case "$(cutover_state)" in
+    끝남) echo "기다리다 연결이 끊겼지만 전환은 끝까지 됐습니다." ;;
+    실패) echo "실패했습니다. 작업 기록(Cloud Run > 작업 > $JOB > 로그)의 글자를 그대로 알려 주세요."; exit 1 ;;
+    "도는 중") echo "기다리다 연결이 끊겼습니다. 전환은 아직 돌고 있습니다. 다시 실행하지 말고, 화면(시스템 설정 > 자료 가져오기·전환)에서 끝났는지 보세요."; exit 1 ;;
+    *) echo "전환이 어떻게 됐는지 확인하지 못했습니다(시작하지 못했거나 아직 도는 중일 수 있습니다). 다시 실행하기 전에 화면(시스템 설정 > 자료 가져오기·전환)이나 작업 기록(Cloud Run > 작업 > $JOB)을 보세요."; exit 1 ;;
+  esac; }
 echo
 echo "끝났습니다. 이제 새 인트라넷에 입력을 시작해도 됩니다."
 echo "자동 가져오기 작업은 그대로 두었습니다. 30일 동안 예전 인트라넷에 입력이 들어오는지 15분마다 살핍니다(시스템 설정 > 자료 가져오기·전환)."

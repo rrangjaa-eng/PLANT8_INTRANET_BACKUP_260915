@@ -21,7 +21,8 @@ function run(args: string[], input: string, failUpdate = false, ready: Parameter
   const log = path.join(dir, "calls");
   fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
 echo "$*" >> "${log}"
-${fakeState(dir)}case "$*" in
+${fakeState(dir)}[ "$1 $2 $3" != "storage cp -" ] || cat >/dev/null
+case "$*" in
   "sql databases describe "*_restoring*) echo "NOT_FOUND: does not exist" >&2; exit 1;;
   "run services update "*) ${failUpdate ? 'echo "revision failed to start" >&2; exit 1' : "exit 0"};;
   ${READY_URL_CASE}
@@ -110,7 +111,8 @@ describe("되살리기를 동시에 두 번 (가짜 gcloud)", () => {
     // 두 실행이 같은 버킷·DB 를 본다. 복제하는 데 시간이 걸려 그동안 둘이 겹친다. 부른 실행을 앞에 적는다
     fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
 echo "$WHO $*" >> "${log}"
-${fakeState(dir)}case "$*" in
+${fakeState(dir)}[ "$1 $2 $3" != "storage cp -" ] || cat >/dev/null
+case "$*" in
   "sql databases describe "*) [ -e "${dir}/db-$4" ] && exit 0; echo "NOT_FOUND: does not exist" >&2; exit 1;;
   "sql databases create "*) touch "${dir}/db-$4"; echo op-1; exit 0;;
   "sql databases delete "*) rm "${dir}/db-$4" 2>/dev/null && exit 0; echo "NOT_FOUND: does not exist" >&2; exit 1;;

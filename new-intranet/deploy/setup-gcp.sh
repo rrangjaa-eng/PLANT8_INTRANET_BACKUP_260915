@@ -21,8 +21,16 @@ TIER="${TIER:-db-g1-small}"
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 step() { echo; echo "■ $*"; }
 
+# 처음 설치가 도중에 멈춘 상태(표시 INSTALL_DB, common.sh): DB 가 비었거나 원본과 다를 수 있어 그 DB 로 배포하지 않는다
+half() {
+  echo "처음 설치가 도중에 멈췄습니다. DB($DB)가 비었거나 원본과 다를 수 있어 배포하지 않습니다."
+  echo "  원인을 고친 뒤 반쯤 만든 DB를 지우고 처음부터 다시 하세요: gcloud sql databases delete $DB --instance=$INSTANCE"
+  echo "  그다음: bash deploy/setup-gcp.sh $PROJECT_ID (처음 준 덤프 인자가 있으면 그대로)"
+  exit 1
+}
 if [ "$DEPLOY_ONLY" = 1 ]; then
   gcloud config set project "$PROJECT_ID" >/dev/null
+  if gexists gcloud sql databases describe "$INSTALL_DB" --instance="$INSTANCE"; then half; fi
   echo "DB는 건드리지 않고 7~8단계(권한·배포)만 실행합니다."
 else
 if [ -z "$DUMP" ]; then
@@ -69,8 +77,10 @@ if ! gexists gcloud sql instances describe "$INSTANCE"; then
 fi
 # DB가 이미 있으면 처음 설치가 아니다(앱 서비스만 지워진 경우 등). 덮기 전에 멈춘다
 if gexists gcloud sql databases describe "$DB" --instance="$INSTANCE"; then
+  if gexists gcloud sql databases describe "$INSTALL_DB" --instance="$INSTANCE"; then half; fi
   already "DB($DB)가 이미 있어 처음 설치로 덮지 않고 멈춥니다."
 fi
+gexists gcloud sql databases describe "$INSTALL_DB" --instance="$INSTANCE" || gcloud sql databases create "$INSTALL_DB" --instance="$INSTANCE"
 gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --collation=utf8mb4_0900_ai_ci
 if ! gexists gcloud secrets describe "$SECRET_DB_PASS"; then
   openssl rand -base64 24 | tr -d '\n' | gcloud secrets create "$SECRET_DB_PASS" --data-file=- --replication-policy=automatic
@@ -99,16 +109,17 @@ gcloud storage cp /tmp/guarded-dump.sql.gz "$OBJ"
 rm -f "$LOCAL_DUMP" /tmp/guarded-dump.sql.gz
 # 구버전(cafe24) 자료 파일은 덤프를 올리기 전에 받아 지문까지 확인한다(처음 설치는 파일이 아직 없을 수 있어 알리기만)
 CAFE24_SHA="$(sed -n 's/^export const CAFE24_SHA256 = "\([0-9a-f]\{64\}\)";$/\1/p' "$APP_DIR/scripts/cafe24.ts")"
-[ -n "$CAFE24_SHA" ] || { echo "scripts/cafe24.ts에서 구버전 자료 내용 지문을 읽지 못했습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
+[ -n "$CAFE24_SHA" ] || { echo "scripts/cafe24.ts에서 구버전 자료 내용 지문을 읽지 못했습니다."; half; }
 CAFE24_OBJ="$(sed -n 's/^export const CAFE24_OBJECT = "\([^"]*\)";$/\1/p' "$APP_DIR/scripts/cafe24.ts")"
-[ -n "$CAFE24_OBJ" ] || { echo "scripts/cafe24.ts에서 구버전 자료 이름을 읽지 못했습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
+[ -n "$CAFE24_OBJ" ] || { echo "scripts/cafe24.ts에서 구버전 자료 이름을 읽지 못했습니다."; half; }
 PROXY_PID=
 # 어떤 길로 끝나든 업체 계좌가 든 임시 파일을 지우고 연결 도구를 끈다(뒤에서 trap 을 다시 걸면 앞 것이 덮이므로 한 번만 건다)
 trap 'rm -f /tmp/cafe24-import.sql; [ -n "$PROXY_PID" ] && kill $PROXY_PID 2>/dev/null || true' EXIT
 HAVE_CAFE24=0
-if gcloud storage cp "$BUCKET/$CAFE24_OBJ" /tmp/cafe24-import.sql >/dev/null 2>&1; then
+if gexists gcloud storage objects describe "$BUCKET/$CAFE24_OBJ"; then
+  gcloud storage cp "$BUCKET/$CAFE24_OBJ" /tmp/cafe24-import.sql >/dev/null
   [ "$(sha256sum /tmp/cafe24-import.sql | cut -d' ' -f1)" = "$CAFE24_SHA" ] \
-    || { echo "버킷의 구버전 자료 파일 지문이 다릅니다. bash deploy/upload-cafe24.sh $PROJECT_ID 로 다시 올린 뒤 실행하세요. 아무것도 바꾸지 않았습니다."; exit 1; }
+    || { echo "버킷의 구버전 자료 파일 지문이 다릅니다. bash deploy/upload-cafe24.sh $PROJECT_ID 로 다시 올리세요."; half; }
   HAVE_CAFE24=1
 fi
 gcloud sql import sql "$INSTANCE" "$OBJ" --database="$DB" --quiet
@@ -130,8 +141,9 @@ MYSQL_PWD="$DB_PASS" mysql -h127.0.0.1 -P3307 -u"$DB_USER" --batch --skip-column
 if diff <(tr -d '\r' < "$FP") /tmp/target.fingerprint.txt; then
   echo "지문 일치: 표 10개의 건수·금액 합계·결재 수가 원본과 같습니다."
 else
-  echo "지문이 다릅니다. 위 차이를 확인하세요. 배포는 하지 않고 멈춥니다."; exit 1
+  echo "지문이 다릅니다. 위 차이를 확인하세요. 배포는 하지 않고 멈춥니다."; half
 fi
+gcloud sql databases delete "$INSTALL_DB" --instance="$INSTANCE" --quiet
 # 구버전(cafe24) 자료는 지문 대조 뒤에 넣는다(새 DB라 기록이 없어 넣고 번호를 적는다)
 # 자료 파일은 저장소에 없고 버킷에만 있다(deploy/upload-cafe24.sh). 없으면 넣지 않고 알리기만 한다
 # 업체 계좌가 든 파일이라 실패해 멈춰도 지워지게 한다

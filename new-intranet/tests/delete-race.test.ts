@@ -15,10 +15,9 @@ import { ADMIN_SUBTEAM } from "@/lib/roles";
 import { verOf } from "@/lib/ver";
 import { CARD_MASTER_VER, CATE2_VER, CLIENT_VER, deleteCard, deleteCate2, deleteClient, getCard, getCate2, getClient, holdCard, holdClient, holdPartner, insertCard, insertCate1, insertCate2, resolveCategory, setCardOff, setCateOff, setPartnerOff, usageOfCate } from "@/lib/repo/masters";
 import { deleteMember, getMemberByNo, insertMember, LAST_ADMIN, MEMBER_VER } from "@/lib/repo/members";
+import { likeStart } from "./likeStart";
 
 const T = "__t_race";
-/** LIKE 에서 「_」는 아무 글자 하나라, 그대로 쓰면 이름이 비슷한 남의 자료까지 지운다 */
-const LIKE_T = `${T.replace(/_/g, "\\_")}%`;
 let up = false;
 let c1 = 0, c2 = 0, card = 0, client = 0;
 const madeMembers: number[] = [];
@@ -50,14 +49,15 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!up) return;
   await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
-  await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ?", [LIKE_T]);
-  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [LIKE_T]);
+  await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [likeStart(T)]);
   await exec("DELETE FROM app_cate_off WHERE cate_id IN (?, ?)", [c1, c2]);
-  await exec("DELETE FROM app_card_off WHERE card_id IN (SELECT num FROM fone_card WHERE card_name LIKE ?)", [LIKE_T]);
-  await exec("DELETE FROM app_partner_info WHERE partner_num IN (SELECT num FROM fone_partners WHERE company LIKE ?)", [LIKE_T]);
-  await exec("DELETE FROM fone_partners WHERE company LIKE ?", [LIKE_T]);
-  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [LIKE_T]);
-  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [LIKE_T]);
+  await exec("DELETE FROM app_card_off WHERE card_id IN (SELECT num FROM fone_card WHERE card_name LIKE ?)", [likeStart(T)]);
+  await exec("DELETE FROM app_partner_info WHERE partner_num IN (SELECT num FROM fone_partners WHERE company LIKE ?)", [likeStart(T)]);
+  await exec("DELETE FROM fone_partners WHERE company LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [likeStart(T)]);
+  for (const i of ["a", "b"]) for (const t of ["app_session_cut", "app_member_auth"]) await exec(`DELETE FROM ${t} WHERE neo_id = ?`, [`${T}${i}`]);
   for (const n of madeMembers) await exec("DELETE FROM fone_member WHERE neo_no = ?", [n]);
   await pool().end();
 });

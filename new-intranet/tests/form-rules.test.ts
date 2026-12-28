@@ -51,6 +51,7 @@ describe("고르는 칸", () => {
   });
 });
 const SELECT_EXCEPT: Record<string, string> = {
+  "LeaderSave.tsx neo_next": "저장할 때 한 번 고르는 다음 팀장이라 저장된 값이 없다. 고르던 값은 FormKeeper 가 붙인다",
   "CardKind.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "TaxRulesEditor.tsx r.mode": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "cards/page.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
@@ -85,7 +86,7 @@ const SELECT_EXCEPT: Record<string, string> = {
 describe("폼", () => {
   const forms = tags("ActionForm").map((t) => ({ ...t, key: `${t.file.replace(/^src\/(app\/\(app\)\/|components\/)?/, "")} ${attrCode(t, "action")}` }));
   it("날것 <form> 은 찾기(GET)에만 쓴다: 저장 폼은 ActionForm 이라야 되채우기·「저장 안 함」·중복 저장 막기가 붙는다", () => {
-    same(tags("form").filter((t) => !/method="get"/.test(t.open)).map((t) => t.file), { "src/components/ActionForm.tsx": "ActionForm 자신" });
+    same(tags("form").filter((t) => !/method="get"/i.test(t.open)).map((t) => t.file), { "src/components/ActionForm.tsx": "ActionForm 자신" });
   });
   it("저장된 값을 보이는 폼은 그 값의 지문(ver)을 준다: 남이 고친 뒤에도 옛 값이 남지 않게", () => {
     expect(forms.length).toBeGreaterThan(50);
@@ -108,7 +109,7 @@ describe("폼 없이 부르는 저장", () => {
     const direct = files.filter((f) => /^"use client"/.test(tsx.get(f)!) && /from "@\/app\/.*[aA]ctions"/.test(tsx.get(f)!));
     expect(direct).toEqual(expect.arrayContaining(["src/components/LineCells.tsx", "src/components/NewLineRows.tsx"]));
     // 보내는 길은 useRowAct(줄)·useAsk(물음 창) 둘뿐이고, 두 길 모두 로그인 화면으로 옮김·새 버전을 가린다. 직접 보내는 부품은 스스로 가린다
-    const safe = (f: string) => ["movedAway(", "reloadIfOld("].every((w) => src(f).includes(w));
+    const safe = (f: string) => ["movedAway(", "staleNotice("].every((w) => src(f).includes(w));
     expect(["src/components/RowToasts.tsx", "src/components/useAsk.ts"].filter((f) => !safe(f))).toEqual([]);
     same(direct.filter((f) => !/useRowAct\(\)|useAsk\(/.test(tsx.get(f)!) && !safe(f)), {});
     for (const f of ["LineCells", "NewLineRows"]) for (const w of ["useRowAct(", "useKeepGroup("]) expect(tsx.get(`src/components/${f}.tsx`), f).toContain(w);

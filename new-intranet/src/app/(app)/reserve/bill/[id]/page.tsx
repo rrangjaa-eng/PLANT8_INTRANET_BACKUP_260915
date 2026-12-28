@@ -72,7 +72,7 @@ export default async function ReserveBillPage({ params, searchParams }: { params
         <>
           {rest > 0 && (
             <div className="panel">
-              <h2>PO별 리저브 추가</h2>
+              <h2>PO별 리저브 등록</h2>
               <ActionForm ver={billTargetVer(b)} action={saveReserve} className="form-grid">
                 <Once />
                 <input type="hidden" name="bill_id" value={id} />
@@ -81,11 +81,11 @@ export default async function ReserveBillPage({ params, searchParams }: { params
                   <label>PO 번호<input name="po_no" maxLength={60} /></label>
                   <StartMoney name="amount" label="배정액" start={rest} />
                   <label className="span2">발생 프로젝트(잔액 전환분이면)
-                    <ProjectPick name="from_pro_num" options={projects} defaultValue="" empty="없음(선결제분)" />
+                    <ProjectPick name="from_pro_num" label="발생 프로젝트" options={projects} defaultValue="" empty="없음(선결제분)" />
                   </label>
                   <label className="span2">메모<input name="memo" maxLength={300} /></label>
                 </fieldset>
-                <div className="actions"><button className="btn primary" type="submit">PO별 리저브 추가</button></div>
+                <div className="actions"><button className="btn primary" type="submit">PO별 리저브 등록</button></div>
               </ActionForm>
             </div>
           )}

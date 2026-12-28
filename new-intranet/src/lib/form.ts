@@ -103,20 +103,26 @@ export const withMsg = (path: string, msg: string, kind: "msg" | "error" = "msg"
   return `${base}${base.includes("?") ? "&" : "?"}${kind}=${encodeURIComponent(msg)}`;
 };
 
-/** 앱 안쪽 주소만 허용 (로그인 뒤 돌아갈 곳, back 값) */
+/** 앱 안쪽 주소만 허용 (로그인 뒤 돌아갈 곳, back 값). 글자 모양이 아니라 브라우저가 주소를 읽은 결과로 본다: 브라우저는 탭·줄바꿈을 버리고 읽어 「/(탭)/밖」도 바깥 주소가 된다 */
 export function safePath(v: string | null | undefined, fallback: string): string {
   const s = String(v ?? "");
-  if (!s.startsWith("/") || s.startsWith("//") || s.includes("\\") || s.startsWith("/login")) return fallback;
+  // eslint-disable-next-line no-control-regex
+  if (!s.startsWith("/") || s.includes("\\") || /[\x00-\x1f\x7f]/.test(s)) return fallback;
+  const base = "http://in.app";
+  const u = URL.canParse(s, base) ? new URL(s, base) : null;
+  if (!u || u.origin !== base || u.pathname.startsWith("//") || u.pathname.startsWith("/login")) return fallback;
   return s;
 }
 
+/** 받는 주소의 한도 */
+export const PATH_MAX = 8000;
 /**
- * 폼의 back 값(저장 뒤 돌아갈 주소). 길다고 자르지 않는다: 한글은 주소에서 한 글자가 아홉 자라 60자짜리 검색어 둘이면 1,000자를 넘고,
+ * 폼의 back 값(저장 뒤 돌아갈 주소). 로그인 화면은 next 칸이다. 길다고 자르지 않는다: 한글은 주소에서 한 글자가 아홉 자라 60자짜리 검색어 둘이면 1,000자를 넘고,
  * 자르면 뒤쪽 조건·정렬·쪽이 말없이 풀렸다. 터무니없이 길면(브라우저 주소 한도) 통째로 버린다.
  */
-export function backOf(fd: FormData, fallback: string): string {
-  const v = String(fd.get("back") ?? "").trim();
-  return v.length > 8000 ? fallback : safePath(v, fallback);
+export function backOf(fd: FormData, fallback: string, key: "back" | "next" = "back"): string {
+  const v = String(fd.get(key) ?? "").trim();
+  return v.length > PATH_MAX ? fallback : safePath(v, fallback);
 }
 
 /** 저장·삭제 뒤 돌아갈 목록 주소: 폼의 back 값이 그 목록(base)의 주소일 때만 쓴다 (보던 정렬·검색을 유지) */

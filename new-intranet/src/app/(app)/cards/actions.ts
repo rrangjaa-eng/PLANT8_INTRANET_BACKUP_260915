@@ -19,7 +19,7 @@ import type { Db } from "@/lib/db";
 import { cateChoiceNote, stoppedCardNote } from "@/lib/repo/masters";
 import { CATE1_ETC } from "@/lib/cateRules";
 import { activeSubteams } from "@/lib/repo/members";
-import { TEAM_GONE, teamGate } from "@/lib/repo/teamGate";
+import { TEAM_GONE } from "@/lib/repo/teamGate";
 import { getProject, REOPEN_NOTE } from "@/lib/repo/projects";
 
 /** 지우려는 내역을 다른 사람이 먼저 지웠다 */
@@ -140,7 +140,7 @@ export async function saveCardUse(fd: FormData) {
         note = r.reopened ? REOPEN_NOTE : "";
         await auditLines(me, r, conn);
         await audit(me, { kind: "card", action: "수정", num: c.num, pro: p?.pro_num, title: `${v.card_gbn} · ${items[0].reason}`, before, after: await getCardUse(c.num, conn) }, conn);
-      }, teamGate(v.neo_subteam, c.neo_subteam));
+      });
       redirect(withMsg(back, (p ? "수정했습니다. 프로젝트 실행가에도 반영됐습니다." : "수정했습니다.") + note));
     }
     if (p && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트에는 법인카드 사용을 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.");
@@ -152,7 +152,7 @@ export async function saveCardUse(fd: FormData) {
         const neo = await getCardUse(id, conn);
         await audit(me, { kind: "card", action: "추가", num: id, pro: p?.pro_num, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo, note: general ? gubun : undefined }, conn);
       }
-    }, teamGate(v.neo_subteam));
+    });
     redirect(withMsg(back, (p ? `「${p.project_name ?? ""}」에 ${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${items.length}건 등록했습니다.`) + note));
   }, "/cards");
 }

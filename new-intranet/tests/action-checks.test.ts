@@ -37,11 +37,14 @@ vi.mock("@/lib/settings", async (orig) => {
 
 import { exec, one, pool, rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
+import { dropPayments } from "./dropPayments";
 import { dropClient, makeClient } from "./clientFixture";
 import type { Member } from "@/lib/roles";
 import { deleteProject, getProject, insertProject, projectDeleteSeen } from "@/lib/repo/projects";
 import { getLine, insertLine, LINE_DELETE_VER } from "@/lib/repo/lines";
 import { verOf } from "@/lib/ver";
+import { dueSeenOf } from "@/lib/round";
+import { getPayment } from "@/lib/repo/payments";
 import { editLineCells } from "./lineEdit";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { savePartnerAccount } from "@/lib/repo/accounts";
@@ -57,6 +60,9 @@ let proNum = 0;
 beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
+  // 결재·저장은 잠근 뒤 직원 표의 지금 역할로 다시 본다(projects.actingMember): 누르는 사람이 직원 표에 있어야 한다
+  await exec("DELETE FROM fone_member WHERE neo_id = ?", [admin.neo_id]);
+  await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,?,?,?,1)", [admin.neo_id, admin.neo_name, admin.neo_team, admin.neo_subteam, admin.neo_manager]);
   // 팀장이 없는 시험 팀(__a검사팀). 받을 업체는 확인된 계좌를 등록해 둔다
   await exec("DELETE FROM fone_member WHERE neo_id = '__a_staff'");
   await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES ('__a_staff', '검사직원', '기획실', '__a검사팀', '', 1)");
@@ -74,13 +80,13 @@ beforeAll(async () => {
 afterAll(async () => {
   if (up) await dropClient("__a");
   if (up && proNum) {
-    await exec("DELETE D FROM app_payment_due D JOIN QUOTATION_PAYMENT P ON P.num = D.pay_num WHERE P.pro_num = ?", [proNum]);
-    await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [proNum]);
+    await dropPayments("pro_num = ?", [proNum]);
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum]);
     await exec("DELETE FROM app_audit_log WHERE pro_num = ?", [proNum]);
     await deleteProject(proNum);
   }
   if (up) {
+    await exec("DELETE FROM fone_member WHERE neo_id = ?", [admin.neo_id]);
     await exec("DELETE FROM fone_member WHERE neo_id = '__a_staff'");
     await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company = ?", [CO]);
     await exec("DELETE FROM fone_partners WHERE company = ?", [CO]);
@@ -173,11 +179,15 @@ describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
     const { decidePayment } = await act();
     const { getPayment, PAYMENT_BODY } = await import("@/lib/repo/payments");
     const { verOf } = await import("@/lib/ver");
+    const { ROUND_FIELD } = await import("@/lib/round");
+    const p = await getPayment(n);
     const fd = new FormData();
-    for (const [k, v] of Object.entries({ num: String(n), action: "adminApprove", back: "/payments", _seen: verOf(await getPayment(n), PAYMENT_BODY), ...o })) fd.set(k, v);
+    for (const [k, v] of Object.entries({ num: String(n), action: "adminApprove", back: "/payments", _seen: verOf(p, PAYMENT_BODY), [ROUND_FIELD]: String(p?.round), ...o })) fd.set(k, v);
     return moved(decidePayment(fd));
   };
   const dueNow = async (n: number) => (await import("@/lib/repo/paymentDue")).dueOf(n);
+  /** 화면이 그 날짜를 보고 있었을 때 보내는 값(차례/날짜) */
+  const seenAt = async (n: number, due: string) => dueSeenOf({ round: (await getPayment(n))!.round, due_date: due });
   const admOf = async (n: number) => (await one<{ a: string }>("SELECT REQ_ADMIN a FROM QUOTATION_PAYMENT WHERE num = ?", [n]))?.a;
 
   it("다른 사람이 먼저 반려했으면 내가 적은 사유는 저장되지 않았다고 오류로 알리고, 내가 두 번 보낸 같은 반려는 이미 처리됐다고 알린다", async (ctx) => {
@@ -192,7 +202,7 @@ describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
     expect((await decide(n, mine)).error).toBeUndefined();
     const twice = await decide(n, mine);
     expect(twice.error).toBeUndefined();
-    expect(twice.msg).toMatch(/이미 처리된 결재/);
+    expect(twice.msg).toMatch(/^이미 반려된 페이먼트입니다/);
     who.me = { ...admin, neo_id: "__a_admin2", neo_name: "검사관리2" };
     const late = await decide(n, { ...mine, reason_pick: R[1] });
     expect(late.msg).toBeUndefined();
@@ -231,7 +241,7 @@ describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
     if (!up) return ctx.skip();
     const { savePayDue } = await act();
     const n = await waiting();
-    for (const o of [{}, { _due_seen: "" }, { _due_shown: "2099-12-30" }] as Record<string, string>[]) {
+    for (const o of [{}, { _due_seen: "" }, { _due_shown: "2099-12-30" }, { _due_seen: "2099-12-28", _due_shown: "2099-12-28" }] as Record<string, string>[]) {
       const fd = new FormData();
       for (const [k, v] of Object.entries({ num: String(n), back: "/payments", due_date: "2099-12-30", ...o })) fd.set(k, v);
       expect((await moved(savePayDue(fd))).error).toMatch(/열어 둔 화면/);
@@ -241,20 +251,20 @@ describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
   });
   it("남이 지우거나 바꾼 지급예정일을 그대로 두고 승인했으면 알린다", async (ctx) => {
     if (!up) return ctx.skip();
-    const old = { due_date: "2099-12-28", _due_seen: "2099-12-28", _due_shown: "2099-12-28" };
+    const old = async (n: number) => ({ due_date: "2099-12-28", _due_seen: await seenAt(n, "2099-12-28"), _due_shown: "2099-12-28" });
     const a = await waiting();
-    expect((await decide(a, old)).msg).toMatch(/관리팀 승인했습니다.*다른 사람이 지급예정일을 지워/);
+    expect((await decide(a, await old(a))).msg).toMatch(/관리팀 승인했습니다.*다른 사람이 지급예정일을 지워/);
     expect(await dueNow(a)).toBe("");
     const b = await waiting("2099-12-30");
-    expect((await decide(b, old)).msg).toMatch(/관리팀 승인했습니다.*2099\.12\.30\(으\)로 저장해/);
+    expect((await decide(b, await old(b))).msg).toMatch(/관리팀 승인했습니다.*2099\.12\.30\(으\)로 저장해/);
     expect(await dueNow(b)).toBe("2099-12-30");
   });
   it("남이 먼저 승인했으면 내가 고친 지급예정일은 오류로 알리고, 고치지 않았으면 이미 처리됐다고만 알린다", async (ctx) => {
     if (!up) return ctx.skip();
     const n = await waiting("2099-12-29");
     await exec("UPDATE QUOTATION_PAYMENT SET REQ_ADMIN = 'Y' WHERE num = ?", [n]);
-    expect((await decide(n, { due_date: "2099-12-31", _due_seen: "", _due_shown: "2099-12-20" })).error).toMatch(/2099\.12\.31.*저장하지 않았습니다.*2099\.12\.29/);
-    expect(await decide(n, { due_date: "2099-12-20", _due_seen: "", _due_shown: "2099-12-20" })).toEqual({ msg: expect.stringMatching(/이미 처리된 결재/), error: undefined });
+    expect((await decide(n, { due_date: "2099-12-31", _due_seen: await seenAt(n, ""), _due_shown: "2099-12-20" })).error).toMatch(/2099\.12\.31.*저장하지 않았습니다.*2099\.12\.29/);
+    expect(await decide(n, { due_date: "2099-12-20", _due_seen: await seenAt(n, ""), _due_shown: "2099-12-20" })).toEqual({ msg: expect.stringMatching(/이미 처리된 결재/), error: undefined });
     expect(await dueNow(n)).toBe("2099-12-29");
   });
   it("화면을 연 뒤 설정에서 빠진 사유는 적으라고 하지 않고 다시 고르라고 한다", async (ctx) => {
@@ -701,9 +711,8 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     if (!up) return ctx.skip();
     const { tx } = await import("@/lib/db");
     const { lockLineForEdit } = await import("@/lib/repo/lineLock");
-    const { STALE_DELETE } = await import("@/lib/ver");
+    const { STALE_DELETE, verOf } = await import("@/lib/ver");
     const { LINE_DELETE_VER } = await import("@/lib/repo/lines");
-    const { verOf } = await import("@/lib/ver");
     const a = await line("__삭제겹침");
     await exec("UPDATE QUOTATION_LINE SET quo_company = '바뀜' WHERE num = ?", [a.l.num]);
     await expect(tx((c) => lockLineForEdit(a.l, c, { forDelete: true, seen: verOf(a.l, LINE_DELETE_VER) }))).rejects.toThrow(STALE_DELETE);

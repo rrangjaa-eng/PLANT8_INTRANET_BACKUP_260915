@@ -10,12 +10,13 @@ import { LINE_DELETE_VER, LINE_SORT, LINE_VER, lineTitles, listLines, usedCatego
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
-import { payByLine, paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
+import { madeBy, payByLine, paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
 import { pickableCates, unknownPartners } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
 import { lineDropFix, projectDropFix } from "@/lib/syncDrop";
 import { offWhy } from "@/lib/repo/lineLock";
+import { LastEdit } from "@/components/LastEdit";
 import { CarryNote } from "@/components/CarryNote";
 import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
 import { CompanyFix, LineBody, LineCates, LineCells, LineRow, WhenShown } from "@/components/LineCells";
@@ -77,13 +78,15 @@ export default async function LinesPage(props: {
   };
   // 그룹페이먼트로 고를 수 있는 항목(선택 칸이 있는 항목). 잠긴 프로젝트에서는 항목을 고칠 수 없으므로, 업체명이 빈 항목은 고를 수 없다(눌러도 올릴 수 없다)
   const canPick = (l: (typeof all)[number]) => isTodo(l) && (!projectLocked(p) || !!(l.quo_company ?? "").trim());
-  // 업체등록에 없는 업체명이 적힌 안 올린 항목: 페이먼트를 올릴 때에야 막히지 않게 미리 알린다
-  // 페이먼트 업체명 칸보다 긴 이름은 업체등록을 해도 올릴 수 없다: 등록을 권하지 않고 이름을 줄이게 한다(groupPickProblem 과 같은 한도)
+  // 업체 등록에 없는 업체명이 적힌 안 올린 항목: 페이먼트를 올릴 때에야 막히지 않게 미리 알린다
+  // 페이먼트 업체명 칸보다 긴 이름은 업체 등록을 해도 올릴 수 없다: 등록을 권하지 않고 이름을 줄이게 한다(groupPickProblem 과 같은 한도)
   const todoNames = [...new Set(lines.filter(isTodo).map((l) => (l.quo_company ?? "").trim()))];
   const tooLong = todoNames.filter((n) => n.length > PAY_COMPANY_MAX)
     .map((name) => ({ name, at: lines.filter((l) => isTodo(l) && (l.quo_company ?? "").trim() === name) }));
   const unknown = await unknownPartners(todoNames.filter((n) => n.length <= PAY_COMPANY_MAX));
-  const canOpenPay = await visiblePaymentNums(me, payments);
+  const canOpenPay = visiblePaymentNums(me, payments);
+  /** 내가 열 수 없는 페이먼트를 올린 사람: 누구에게 물어볼지 알게 */
+  const madeByOf = new Map(await Promise.all(payments.filter((x) => !canOpenPay.has(x.num)).map(async (x) => [x.num, await madeBy(x)] as const)));
   // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
   const cardUses = await cardUsesForProject(p.pro_num);
   /** 다른 사람이 내 프로젝트에 붙인 법인카드 사용: 「내 행사 아님」으로 떼어 돌려보낼 수 있다 */
@@ -140,6 +143,7 @@ export default async function LinesPage(props: {
       <Flash q={q} />
       <SyncDropNote refs={[{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트", ...projectDropFix({ can: canEditProject(me, p), here: false, invoice: isMgmt(me) }) }, ...[...lineTitles(all)].map(([pk, t]) => ({ tbl: "QUOTATION_LINE", pk, what: `견적 항목 [${t}]${match && !match.has(pk) ? "(검색 조건 밖)" : ""}`, fix: fixOf.get(pk) ?? "" }))]} />
       <CarryNote p={p} />
+      <LastEdit of="lines" num={p.pro_num} />
       <p className="note">
         {locked
           ? `*관리팀·대표 승인이 끝난 프로젝트라 항목을 더하거나 고칠 수 없습니다. 이미 등록된 항목의 페이먼트는 올릴 수 있습니다. 업체명은 관리팀·대표만 고칠 수 있습니다(페이먼트를 올리기 전인 항목).${adjustOnly ? " 관리팀은 「조정 항목 추가」로 바로잡을 수 있습니다(지급 없음, 비고에 사유)." : ""}`
@@ -259,7 +263,7 @@ export default async function LinesPage(props: {
                           {canReturn(l) && <ConfirmButton className="btn small pay" form={`retc-${l.num}`} message={CARD_RETURN_ASK} title="다른 사람이 잘못 붙인 법인카드 사용이면 붙인 사람에게 돌려보냅니다">{CARD_RETURN}</ConfirmButton>}
                         </>
                       ) : payNum && !canOpenPay.has(payNum) ? (
-                        <Why className="btn small primary pay" text={`페이먼트 P.NO ${payNum}. 다른 사람이 올린 것이라 열 수 없습니다.`}>{st}</Why>
+                        <><Why className="btn small primary pay" text={`페이먼트 P.NO ${payNum}. 볼 수 있는 사람이 아니라 열 수 없습니다. 올린 사람에게 물어봐 주세요.`}>{st}</Why><span className="sub">{madeByOf.get(payNum)}</span></>
                       ) : payNum ? (
                         <PopLink kind="pay" className="btn small primary pay" href={`/payments/request?num=${payNum}`} title={`페이먼트 P.NO ${payNum}`}>{st}</PopLink>
                       ) : free ? (

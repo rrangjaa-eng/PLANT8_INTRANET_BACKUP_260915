@@ -15,6 +15,7 @@ import { projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { MoneyInput } from "@/components/AmountInput";
 import { PrintButton, PrintUnsaved } from "@/components/PrintButton";
+import { LinkWait } from "@/components/LinkWait";
 import { DelButton } from "@/components/DelButton";
 import { addLedger, removeLedger, saveLedgerAll } from "./actions";
 import { josa } from "@/lib/josa";
@@ -99,8 +100,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
   const find = canEdit ? (q.find ?? "").trim().slice(0, 100) : "";
   const tabs = (
     <nav className="seg-tabs" aria-label="보기">
-      <Link href={"/ledger" + qs({ year })} aria-current={tab === "ledger" ? "page" : undefined}>대조표</Link>
-      <Link href={"/ledger" + qs({ tab: "basis", year })} aria-current={tab === "basis" ? "page" : undefined}>두 기준 매출</Link>
+      <Link href={"/ledger" + qs({ year })} aria-current={tab === "ledger" ? "page" : undefined}>대조표<LinkWait /></Link>
+      <Link href={"/ledger" + qs({ tab: "basis", year })} aria-current={tab === "basis" ? "page" : undefined}>두 기준 매출<LinkWait /></Link>
     </nav>
   );
   if (tab === "basis") return <BasisTab year={year} years={years} tabs={tabs} q={q} />;
@@ -212,7 +213,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                             <input type="hidden" name="year" value={year} />
                             <input type="hidden" name="pro_num" value={r.pro_num} />
                             <input type="hidden" name="back" value={back} />
-                            <button className="btn mini primary" type="submit" aria-label={`${name} 대조표에 추가`}>추가</button>
+                            <button className="btn mini primary" type="submit" aria-label={`${name} 대조표에 등록`}>등록</button>
                           </ActionForm>
                         </td>
                       </tr>
@@ -239,6 +240,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           {head(false)}
           <tbody>
             {lines.map((l) => (
+              // key 에 지문: 다른 관리팀이 고친 줄은 칸도 새 값으로 바꾼다. 지문만 새것이 되면 옛 금액이 「내가 고친 것」으로 저장된다
               <tr key={`${l.r.pro_num}-${ledgerSig(l.r)}`}>
                 <td className="nowrap code m-no">{l.code || "-"}</td>
                 <td className="wrap name m-title"><Link href={`/projects/${l.r.pro_num}/edit`}>{shownName(l.r.project_name)}</Link></td>
@@ -259,7 +261,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                         <input type="hidden" name="pro_num" value={l.r.pro_num} />
                         <input type="hidden" name="was" value={ledgerSig(l.r)} />
                         <input type="hidden" name="back" value={back} />
-                        <DelButton what={`${shownName(l.r.project_name)} 대조표에서`} message={`「${l.rest}」${josa(String(l.rest), "을를")} ${year}년 대조표에서 제외하시겠습니까?\n적어 둔 회계 원장 금액만 지워지고 프로젝트 기록은 그대로입니다.`} />
+                        <DelButton what={`${shownName(l.r.project_name)} 대조표에서`} message={`「${l.rest}」${josa(String(l.rest), "을를")} ${year}년 대조표에서 제외하시겠습니까?\n적어 둔 회계 원장 금액과 비용 메모가 지워지고 프로젝트 기록은 그대로입니다.`} />
                       </ActionForm>
                     </div>
                   ) : l.r.memo ? <span className="sub">비용 메모: {l.r.memo}</span> : null}
