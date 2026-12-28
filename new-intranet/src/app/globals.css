@@ -699,8 +699,9 @@ td.n.plus { color: #1e7a12; }
   .m-page div.row-actions:not(.tight) > * > .btn, .m-page div.row-actions:not(.tight) > .btn { flex: 1; }
   .m-page div.row-actions:not(.tight) > details.reject { display: flex; }
   .m-page div.row-actions:not(.tight) > form.due-approve, .m-page div.row-actions:not(.tight) > form.due-edit { flex: 1 1 100%; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .m-page form.due-approve label, .m-page form.due-edit label { flex: 1 1 100%; font-size: 13px; gap: 8px; }
+  .m-page form.due-approve label, .m-page form.due-edit label { flex: 1 1 100%; font-size: 13px; gap: 8px; flex-wrap: wrap; }
   .m-page form.due-approve label input, .m-page form.due-edit label input { flex: 1; }
+  .m-page form.due-approve label .clash-note, .m-page form.due-edit label .clash-note { flex: 1 1 100%; } /* 다른 사람 값은 날짜 아래 한 줄로: 옆에 두면 좁아져 단추가 밀려났다 */
   .m-page form.due-approve > .btn, .m-page form.due-edit > .btn { flex: 1 1 110px; }
 
   /* 검색 조건: 접어 두고 「검색 조건」을 누르면 편다 */

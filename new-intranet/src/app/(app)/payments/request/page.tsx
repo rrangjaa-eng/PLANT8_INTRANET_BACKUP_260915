@@ -1,5 +1,4 @@
 import { DateInput } from "@/components/DateInput";
-import { QUO_NUM_LEN } from "@/lib/schema";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
@@ -10,7 +9,7 @@ import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso, kstTodayDot } from "@/lib/dates";
 import { isAdminTeam, isMgmt, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { AUTO_PASS_LABEL, groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
+import { AUTO_PASS_LABEL, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, payNotes, requestAmounts } from "@/lib/payAmount";
@@ -18,7 +17,7 @@ import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
 import { accountComplete, paymentAccount, payeesOf, registeredAccountCheck } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
-import { execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
+import { execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_VER, paymentAmount, paymentVisible, signers } from "@/lib/repo/payments";
 import { approvalLog } from "@/lib/repo/projects";
 import { getMemberById } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
@@ -35,6 +34,7 @@ import { PayeeFields } from "@/components/PayeeFields";
 import { Once } from "@/components/Once";
 import { getSettings } from "@/lib/settings";
 import { taxSaveBlock } from "@/lib/settingsRules";
+import { newRequestStop } from "../newRequest";
 import { notePaymentPrint, savePayDue, savePaymentAction } from "../actions";
 import { josa } from "@/lib/josa";
 import { ACCOUNT_DIFF } from "@/components/AccountDiff";
@@ -69,31 +69,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const lines = await getLines(proNum, lineNums);
 
   if (!existing) {
-    // 새로 쓸 수 없는 경우는 빈 요청서를 보여 주지 않고 페이먼트 화면으로 돌려보내 까닭을 알려 준다
-    if (lines.length !== lineNums.length) redirect(withMsg(linesPage, "고른 항목을 찾을 수 없습니다. 이미 지워졌을 수 있습니다. 다시 골라 주세요.", "error"));
-    for (const l of lines) {
-      const made = await paymentForLine(proNum, l.num);
-      if (made) {
-        // 고른 항목이 모두 그 한 장에 묶여 있으면 그 페이먼트를 연다
-        if (lineNums.every((n) => made.line_nums.includes(n)) && (await paymentVisible(me, made))) {
-          const to = `/payments/request?num=${made.num}`;
-          // 저장이 거절돼 왔거나 다른 사람이 만든 것이면 내가 적던 것은 저장되지 않았다. 완료 안내(msg)로 보내면 적던 것을 저장된 줄 알고 버린다(FormKeeper):
-          // 오류로 보내면 그 요청서에 섞어 채우지 않고 「다시 채우지 못한 내용」으로 남긴다(5차 검토 6)
-          const own = sameId(made.pay_wirteid, me.neo_id);
-          if (q.error || !own) {
-            const by = own ? "이미 만든" : `${((await getMemberById((made.pay_wirteid ?? "").trim()))?.neo_name ?? "").trim() || "다른 사람"} 님이 먼저 만든`;
-            redirect(withMsg(to, `고른 항목은 ${by} 페이먼트가 있어 그 페이먼트를 열었습니다.${q.error ? " 적던 페이먼트는 저장하지 않았습니다." : ""}`, "error"));
-          }
-          redirect(withMsg(to, "이 항목은 이미 페이먼트가 있어 그 페이먼트를 열었습니다."));
-        }
-        if (lines.length === 1) redirect(withMsg(linesPage, `이 항목은 이미 다른 사람이 올린 페이먼트(P.NO ${made.num})가 있습니다.`, "error"));
-        redirect(withMsg(linesPage, `고른 항목 가운데 이미 페이먼트(P.NO ${made.num})가 있는 항목이 있습니다. 그 항목을 빼고 다시 골라 주세요.`, "error"));
-      }
-      if (!isOpenLine(l)) redirect(withMsg(linesPage, `고른 항목 가운데 페이먼트로 올릴 수 없는 항목(${lineStatusOf(l)})이 있습니다.`, "error"));
-    }
-    const why = groupPickProblem(lines.map((l) => l.quo_company));
-    if (why) redirect(withMsg(linesPage, why + (projectLocked(p) && lines.some((l) => !(l.quo_company ?? "").trim()) ? " 관리팀·대표 승인이 끝난 프로젝트라 항목을 고칠 수 없습니다." : ""), "error"));
-    if (lineNums.join(",").length > QUO_NUM_LEN) redirect(withMsg(linesPage, `한 페이먼트에 묶은 항목이 너무 많습니다(${lineNums.length}건). 항목을 나눠 두 장으로 요청해 주세요.`, "error"));
+    // 새로 쓸 수 없는 경우는 빈 요청서를 보여 주지 않고 돌려보내 까닭을 알려 준다(저장과 같은 규칙)
+    const stop = await newRequestStop({ me, project: p, proNum, lineNums, lines, typed: !!q.error });
+    if (stop) redirect(stop);
   }
 
   const company = existing?.com_name ?? lines[lines.length - 1]?.quo_company ?? "";
@@ -102,8 +80,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const companyChanged = !!existing && paymentEditable(existing) && lineCompany.length === 1 && !!lineCompany[0] && lineCompany[0] !== (existing.com_name ?? "").trim();
   const payeeOf = companyChanged ? lineCompany[0] : company;
   // 입금 계좌 규칙은 repo/accounts.payeesOf 하나(저장할 때 서버도 같은 함수로 다시 확인한다)
-  const { payees, problem: noPayee } = !existing || companyChanged ? await payeesOf(payeeOf) : { payees: [], problem: null };
-  if (!existing && noPayee) redirect(withMsg(linesPage, noPayee, "error"));
+  const { payees } = !existing || companyChanged ? await payeesOf(payeeOf) : { payees: [] };
   // 같은 이름의 등록 업체가 여럿이어도 계좌가 모두 같으면 고를 필요가 없다
   const distinct = new Set(payees.map((x) => `${x.bank}|${x.account}|${x.holder}`)).size;
   const auto = distinct === 1 ? payees[0] : undefined;

@@ -206,7 +206,7 @@ describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
     const { savePaymentAction } = await act();
     const l = await newLine();
     await moved(savePaymentAction(payForm(l)));
-    expect((await moved(savePaymentAction(payForm(l, { pay_remark: "내가 적던 것" })))).error).toMatch(/이미 페이먼트/);
+    expect((await moved(savePaymentAction(payForm(l, { pay_remark: "내가 적던 것" })))).error).toMatch(/이미 만든 페이먼트.*저장하지 않았습니다/);
   });
   it("화면이 본 날짜를 보내지 않는 옛 화면의 지급예정일은 저장도 승인도 하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();

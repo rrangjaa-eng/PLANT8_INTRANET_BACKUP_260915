@@ -1,5 +1,6 @@
 "use server";
 import type { PoolConnection } from "mysql2/promise";
+import { newRequestStop } from "./newRequest";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
@@ -78,6 +79,13 @@ export async function savePaymentAction(fd: FormData) {
       const made = await paymentForLine(proNum, lineNums[0]);
       redirect(withMsg(made ? `/payments/request?num=${made.num}` : linesPage, "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다."));
     }
+
+    // 새로 쓸 수 없게 됐으면(다른 사람이 먼저 만듦·업체가 바뀜) 쓰던 요청서를 거치지 않고 갈 곳으로 바로 보낸다
+    const stopNew = async () => {
+      const to = existing ? null : await newRequestStop({ me, project: p, proNum, lineNums, lines: await getLines(proNum, lineNums), typed: true });
+      if (to) redirect(to);
+    };
+    await stopNew();
 
     const dateRaw = str(fd, "pay_date", 45);
     const date = parseYmd(dateRaw);
@@ -160,6 +168,10 @@ export async function savePaymentAction(fd: FormData) {
         before, after,
         note: dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : undefined,
       }, c),
+    }).catch(async (e) => {
+      // 줄을 잠근 뒤에야 다른 사람이 먼저 만든 것을 알았다
+      if (e instanceof FormError) await stopNew();
+      throw e;
     });
     const waiting = !!existing && yes(existing.PAY_STATUS);
     redirect(withMsg(`/payments/request?num=${id}`, wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 페이먼트라 결재자는 고친 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다."));
