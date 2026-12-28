@@ -28,6 +28,12 @@ const AFTER_CUTOVER = "created_at >= COALESCE((SELECT finished_at FROM app_cutov
 /** 결재와 자동 승인 풀림은 내용을 저장한 것이 아니다(불편-37: 내용을 마지막으로 저장한 사람). 누가 결재했는지는 화면의 승인 기록에 있다 */
 const NOT_APPROVAL = `action NOT IN (${APPROVAL_ACTIONS.map(() => "?").join(", ")})`;
 
+/**
+ * 페이먼트의 바뀐 칸에 메모가 붙은 기록은 저장이 아니라 결재(반려·요청 취소로 지급예정일이 지워짐, 관리팀 승인과 함께 적음)나 가져오기에 딸려 바뀐 것이다(paymentAudit.auditDue, scripts/syncMerge noteCleared).
+ * 이것을 세면 반려만 한 사람이 「마지막 저장」으로 나왔다. 날짜만 따로 저장한 기록에는 메모가 없어 그대로 센다
+ */
+const NOT_SIDE = `NOT (kind = 'payment' AND action = '수정' AND COALESCE(detail, '') LIKE '{"changes":{%},"note":"%')`;
+
 export type LastEdit = { who: string; at: string; what: string };
 
 /** 기록이 없으면(예전 인트라넷에서만 고친 건 등) null */
@@ -35,7 +41,7 @@ export async function lastEdit(of: LastEditOf, num: number, db: Db = pool()): Pr
   const { kinds, col } = OF[of];
   const last = (where: string, params: unknown[]) => rows<{ id: number; created_at: string; actor_id: string; actor_name: string | null; kind: AuditKind; action: string }>(
     `SELECT id, created_at, actor_id, actor_name, kind, action FROM app_audit_log
-      WHERE ${where} AND ${LIVE_SAVES.sql} AND ${NOT_LEDGER} AND ${NOT_APPROVAL} AND ${AFTER_CUTOVER}
+      WHERE ${where} AND ${LIVE_SAVES.sql} AND ${NOT_LEDGER} AND ${NOT_APPROVAL} AND ${NOT_SIDE} AND ${AFTER_CUTOVER}
       ORDER BY id DESC LIMIT 1`,
     [...params, ...LIVE_SAVES.params, LEDGER_LIKE, ...APPROVAL_ACTIONS],
     db,

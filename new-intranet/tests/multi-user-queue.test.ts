@@ -47,7 +47,9 @@ import { changedSinceReject } from "@/lib/repo/paymentReject";
 import { awaitingCount } from "@/lib/repo/awaiting";
 import { countProjects, deleteProject, getProject, insertProject, listProjects, projectSeen, rejectProject, setProjectFlag } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
-import { savePartnerAccount } from "@/lib/repo/accounts";
+import { savePartnerAccount, savePaymentAccount } from "@/lib/repo/accounts";
+import { lastEdit } from "@/lib/repo/lastEdit";
+import { RESTORE_LOST_MARK } from "@/lib/restoreHold";
 import { ACTOR_CHANGED, ACTOR_GONE, audit } from "@/lib/audit";
 import { REASON_ETC } from "@/lib/reasons";
 import { verOf } from "@/lib/ver";
@@ -613,6 +615,48 @@ describe("결재 흐름 (로컬 DB)", () => {
     expect(keys.sort()).toEqual([...cols, "pay_supply", "pay_tax_amount", "pay_date_reason", "pay_due"].sort());
     await exec("DELETE FROM app_audit_log WHERE kind = 'payment' AND target_num = ?", [n]);
   });
+  it("변경 기록: 45자를 넘는 계좌의 뒤쪽(예금주)만 고쳐도 남고, 계좌번호는 끝 4자리만 보인다. 삭제 기록도 잘리지 않은 계좌를 적는다(점검 16)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await pay(staff, "100,000", false), long = "아주긴이름의주식회사한국행사기획제작연출운영지원센터";
+    const acc = { bank: "KB국민은행", account: "123456-78-901234", holder: `${long}서울` };
+    const joined = (x: typeof acc) => `${x.bank} ${x.account} ${x.holder}`;
+    await exec("UPDATE QUOTATION_PAYMENT SET pay_account = ? WHERE num = ?", [joined(acc).slice(0, 45), n]);
+    await savePaymentAccount(n, acc);
+    const p = (await getPayment(n))!, to = { ...acc, holder: `${long}부산` };
+    expect(joined(to).slice(0, 45)).toBe(p.pay_account); // 옛 칸만 보면 바뀐 것이 없다
+    await savePayment({
+      existing: p, proNum: pro, lineNums: p.line_nums, writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: CO, ver: verOf(p, PAYMENT_VER), alsoSave: (id, c) => savePaymentAccount(id, to, c),
+      input: { pay_money: p.pay_money!, tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: p.pay_account!, remark: p.remark! },
+    });
+    await delPayment(n, staff);
+    const log = await rows<{ action: string; detail: string }>("SELECT action, detail FROM app_audit_log WHERE kind = 'payment' AND target_num = ? ORDER BY id", [n]);
+    const masked = (x: typeof acc) => `KB국민은행 ******-**-**1234 ${x.holder}`;
+    expect(parseDetail(log.find((x) => x.action === "수정")!.detail).changes).toEqual({ pay_account: [masked(acc), masked(to)] });
+    expect(parseDetail(log.find((x) => x.action === "삭제")!.detail).values!.pay_account).toBe(masked(to));
+    expect(JSON.stringify(log)).not.toContain("123456");
+    await exec("DELETE FROM app_audit_log WHERE kind = 'payment' AND target_num = ?", [n]);
+  });
+  it("마지막 저장: 반려·승인에 딸려 바뀐 지급예정일은 세지 않고, 날짜만 따로 저장한 것은 센다(점검 23)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await pay(staff), who = async () => (await lastEdit("payment", n))!.who;
+    await act(n, "leaderApprove", lead);
+    const p = (await getPayment(n))!;
+    await applyPaymentAction(n, "adminApprove", admin, "", verOf(p, PAYMENT_BODY), { iso: "2031-07-01", seen: dueSeenOf(p), shown: "" });
+    expect((await getPayment(n))!.due_date).toBe("2031-07-01");
+    expect(await who()).toBe("큐직원");
+    await act(n, "ceoReset", ceo, "확인");
+    expect((await getPayment(n))!.due_date).toBeNull();
+    expect(await who()).toBe("큐직원");
+    await applyRequestAgain(n);
+    await saveDueChecked(n, { iso: "2031-07-02", seen: dueSeenOf((await getPayment(n))!), shown: "" }, admin);
+    expect(await who()).toBe("큐관리");
+    // 되살리기로 사라진 저장은 「바뀐 지급예정일」로도 보이지 않는다(점검 24)
+    await saveDueChecked(n, { iso: "2031-07-09", seen: dueSeenOf((await getPayment(n))!), shown: "" }, admin);
+    const now = (await getPayment(n))!;
+    expect((await dueChanges([now])).size).toBe(1);
+    await exec("UPDATE app_audit_log SET title = CONCAT(?, title) WHERE kind = 'payment' AND target_num = ?", [RESTORE_LOST_MARK, n]);
+    expect((await dueChanges([now])).size).toBe(0);
+  });
   it("처음 화면: 승인이 끝났는데 지급예정일도 결재 기록도 없는 건은 등록일로 60일 동안 보인다", async (ctx) => {
     if (!up) return ctx.skip();
     const n = await pay(staff, "100,000", false);
@@ -668,6 +712,12 @@ describe("결재 흐름 (로컬 DB)", () => {
     expect(e?.after).toMatch(/7777$/);
     expect(e?.after).not.toContain("999");
     expect(await accountEdited(CO, addDaysIso(kstTodayIso(), 40))).toBeNull();
+    // DB 되살리기로 사라진 변경은 지금 계좌에 없으므로 알리지 않는다(점검 24)
+    const mark = (sql: string, ...v: unknown[]) => exec(`UPDATE app_audit_log SET title = ${sql} WHERE kind = 'partner' AND target_num = ?`, [...v, partner]);
+    await mark("CONCAT(?, title)", RESTORE_LOST_MARK);
+    expect(await accountEdited(CO)).toBeNull();
+    await mark("?", CO);
+    expect((await accountEdited(CO))?.who).toBe("큐직원");
     // 다른 업체의 이름을 이 업체명으로 바꾸거나 지우고 새로 등록한 것도 보인다. 처음 거래하는 업체의 등록은 보이지 않는다
     await exec("UPDATE QUOTATION_PAYMENT SET app_date = '2099-01-01' WHERE com_name = ?", [CO]); // 앞 시험들의 건: 기록보다 먼저 만든 거래가 없는 것으로
     await audit(staff, { kind: "partner", action: "수정", num: partner, title: CO, before: { company: "__q옛업체" }, after: { company: CO } } as never);

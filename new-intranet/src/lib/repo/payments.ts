@@ -20,7 +20,7 @@ import { taxCalcBy, taxCalcChanged, type TaxRule } from "../taxFormula";
 import { checkSeen } from "../fresh";
 import { sameVer, STALE_DELETE, STALE_SAVE, verOf } from "../ver";
 import { payeesOf } from "./accounts";
-import { auditDue, auditPayment } from "./paymentAudit";
+import { auditDue, auditPayment, DUE_WITH_APPROVAL } from "./paymentAudit";
 import { dropRejected, keepRejected } from "./paymentReject";
 import { checkRound, isRequestSql, ROUND_MOVED, roundSql, splitDueSeen } from "../round";
 import { lockTaxRules } from "../settings";
@@ -759,7 +759,7 @@ export async function madeBy(p: Pick<Payment, "num" | "pay_wirteid" | "paywrite_
  * 잠근 페이먼트(p)의 지급예정일을 적고 같은 트랜잭션에 기록한다. 한 건 저장·관리팀 승인·여러 건 저장이 모두 이것으로 적는다.
  * 그사이 다른 사람이 바꾼 날짜를 덮지 않는 규칙은 payDue.decideDue 하나다(둘이 다르게 고쳤으면 여기서 멈춘다).
  */
-async function putDue(p: Payment, ask: DueAsk, actor: Member, c: Db): Promise<{ before: string; after: string; kept: boolean }> {
+async function putDue(p: Payment, ask: DueAsk, actor: Member, c: Db, note?: string): Promise<{ before: string; after: string; kept: boolean }> {
   const before = p.due_date ?? "";
   const seen = splitDueSeen(ask.seen);
   // 날짜는 본 그대로인데 차례가 다르면 요청이 거둬졌다가 다시 올라온 것이다: 둘 다 빈 날짜면 날짜만으로는 구분되지 않는다
@@ -767,7 +767,7 @@ async function putDue(p: Payment, ask: DueAsk, actor: Member, c: Db): Promise<{ 
   const to = decideDue(before, { ...ask, seen: seen.due });
   if (to.iso !== before) {
     await saveDue(p.num, to.iso, actor, c);
-    await auditDue(actor, p, before, to.iso, c);
+    await auditDue(actor, p, before, to.iso, c, note);
   }
   return { before, after: to.iso, kept: to.kept };
 }
@@ -866,7 +866,7 @@ export async function applyPaymentAction(
     else if (action === "ceoApprove" || ceoPassed) await dropRejected(p.num, c);
     if (ceoPassed) await logApproval("payment", p.num, p.pro_num, AUTO_PASS_ACTION.ceo, ceoPassed, "", c);
     if (action === "adminApprove" && due !== undefined) {
-      const r = await putDue(p, due, actor, c);
+      const r = await putDue(p, due, actor, c, DUE_WITH_APPROVAL);
       return { ...p, dueBefore: r.before, dueAfter: r.after, ceoPassed: !!ceoPassed };
     }
     return { ...p, ceoPassed: !!ceoPassed };

@@ -31,6 +31,7 @@ import { invoiceItems } from "@/lib/invoices";
 import { canonicalProjectDate } from "@/lib/legacyNormalize";
 import { editAmount, readAmount, tidyAmount } from "@/lib/money";
 import { newOnceToken } from "@/lib/onceToken";
+import { RESTORE_LOST_MARK } from "@/lib/restoreHold";
 import { carriedBy, getCarry, listCarry } from "@/lib/repo/carry";
 import { getLedger, ledgerSig, saveLedger } from "@/lib/repo/ledger";
 import type { Member } from "@/lib/roles";
@@ -240,6 +241,9 @@ describe("이월 (로컬 DB)", () => {
     expect((await carriedBy([a], 2026)).get(a)?.by_name).toBe("관리하나");
     expect((await carriedBy([a], 2027)).get(a)?.by_name).toBe("관리둘");
     expect(await carriedBy([], 2026)).toEqual(new Map());
+    // DB 되살리기로 사라진 확정은 지금 자료에 없다(점검 24)
+    await exec("UPDATE app_audit_log SET title = CONCAT(?, title) WHERE kind = 'project' AND pro_num = ?", [RESTORE_LOST_MARK, a]);
+    expect((await carriedBy([a], 2026)).size).toBe(0);
   });
 
   it("목록은 그 해에 속한 것과 그 해를 지나 이월된 것만, 견적 합계와 함께 낸다", async (ctx) => {

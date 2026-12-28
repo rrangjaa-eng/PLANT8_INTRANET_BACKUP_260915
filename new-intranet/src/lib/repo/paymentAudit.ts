@@ -16,6 +16,9 @@ export const parts = (v: unknown): string[] => {
   return Array.isArray(a) ? a.map((x) => String(x ?? "").trim()) : [];
 };
 
+/** 입금 계좌 「은행 계좌번호 예금주」: 나눠 둔 값, 없으면(옛 자료) 옛 칸. 옛 칸은 45자에서 잘려, 그것만 보면 뒤쪽(예금주)이 바뀐 것을 모른다 */
+export const payAccountText = (p: Pick<Payment, "body_account" | "pay_account">) => parts(p.body_account).filter(Boolean).join(" ") || p.pay_account;
+
 /** 읽을 때 계산해 붙인 칸(지문·지금 팀장 등). 저장된 값이 아니라 기록하지 않는다. 따로 둔 표의 값은 아래에서 이름표가 있는 칸으로 적는다 */
 const COMPUTED = new Set(["line_nums", "leader_now", "approver_team", "see_team", "project_team", "pro_common", "due_date", "due_seen", "last_action", "round", "body_lines", ...PAYMENT_TABLES.flatMap((t) => (t.body ? [t.body.as] : []))]);
 
@@ -24,6 +27,7 @@ export function payRecord(p: Payment): Record<string, unknown> {
   const [supply = "", taxAmount = ""] = parts(p.body_amount);
   return {
     ...Object.fromEntries(Object.entries(p).filter(([k]) => !COMPUTED.has(k))),
+    pay_account: payAccountText(p), // 적을 때 끝 4자리만 남긴다(audit.isAccountKey)
     pay_supply: supply, pay_tax_amount: taxAmount, pay_date_reason: parts(p.body_reason)[0] ?? "", pay_due: showDate(p.due_date),
   };
 }
@@ -39,6 +43,11 @@ export const auditPayment = (me: Member, before: Payment | undefined, after: Pay
     ...(before ? { before: payRecord(before) } : {}), ...(after ? { after: payRecord(after) } : {}),
   }, db);
 
-/** 지급예정일을 바꾼 기록. 저장·관리팀 승인·여러 건 저장·반려가 모두 이 모양으로 적고, paymentSigns.dueChanges 가 이것을 읽는다. note: 반려·요청 취소로 지워진 때 */
+/**
+ * 지급예정일을 바꾼 기록. 저장·관리팀 승인·여러 건 저장·반려가 모두 이 모양으로 적고, paymentSigns.dueChanges 가 이것을 읽는다.
+ * note: 날짜만 따로 저장한 것이 아니라 결재에 딸려 바뀐 때(승인하며 적음, 반려·요청 취소로 지움). lastEdit 는 이 메모가 있으면 「마지막 저장」으로 세지 않는다
+ */
 export const auditDue = (me: Member, p: Named, before: string, after: string, db: Db = pool(), note?: string) =>
   audit(me, { ...entryOf(p), action: "수정", before: { pay_due: showDate(before) }, after: { pay_due: showDate(after) }, note }, db);
+/** 관리팀 승인과 함께 적은 날짜의 메모 */
+export const DUE_WITH_APPROVAL = "관리팀 승인과 함께 적음";

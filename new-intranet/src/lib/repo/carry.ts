@@ -1,4 +1,5 @@
 import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
+import { LIVE_SAVES } from "../audit";
 import { FormError } from "../form";
 import type { Member } from "../roles";
 import { baseYearSql, yearSql } from "./extraTables";
@@ -110,14 +111,14 @@ export async function listCarry(year: number): Promise<CarryRow[]> {
 
 /**
  * 그 해(year)에서 다음 해로 이월을 확정한 사람과 때. 표(app_project_carry)에는 마지막에 정한 사람만 있어,
- * 다음 해에 다른 사람이 「이월 안 함」을 하거나 한 해 더 넘기면 앞 해 화면의 확정자가 그 사람으로 바뀌었다(5차 검토 85). 그래서 변경 기록에서 읽는다.
+ * 다음 해에 다른 사람이 「이월 안 함」을 하거나 한 해 더 넘기면 앞 해 화면의 확정자가 그 사람으로 바뀌었다(5차 검토 85). 그래서 변경 기록에서 읽는다(DB 되살리기로 사라진 저장은 뺀다).
  */
 export async function carriedBy(proNums: number[], year: number): Promise<Map<number, { by_name: string; updated_at: string }>> {
   const out = new Map<number, { by_name: string; updated_at: string }>();
   if (!proNums.length) return out;
   const list = await rows<{ pro_num: number; actor_id: string; actor_name: string | null; created_at: string; detail: string }>(
-    `SELECT pro_num, actor_id, actor_name, created_at, detail FROM app_audit_log WHERE pro_num IN (${proNums.map(() => "?").join(",")}) AND kind = 'project' AND detail LIKE '%"carry_year"%' ORDER BY id`,
-    proNums,
+    `SELECT pro_num, actor_id, actor_name, created_at, detail FROM app_audit_log WHERE pro_num IN (${proNums.map(() => "?").join(",")}) AND kind = 'project' AND detail LIKE '%"carry_year"%' AND ${LIVE_SAVES.sql} ORDER BY id`,
+    [...proNums, ...LIVE_SAVES.params],
   );
   for (const r of list) {
     const [from, to] = parseDetail(r.detail).changes?.carry_year ?? [];
