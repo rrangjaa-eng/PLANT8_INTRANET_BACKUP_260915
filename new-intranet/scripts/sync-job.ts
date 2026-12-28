@@ -107,6 +107,31 @@ async function deleteObject(bucket: string, name: string) {
   if (!r.ok && r.status !== 404) throw new Error(`지우기 실패 ${name} ${r.status}`);
 }
 
+/**
+ * Cloud SQL 이 시킨 일을 마칠 때까지 기다린다. 물어본 답이 끊기거나 5xx 로 오면 모르는 것이지 실패가 아니다:
+ * 일은 계속 돌고 있으므로 다시 묻는다(실패로 보고 멈추면 전환이 「실패」로 적힌 채 뒤에서 자료가 바뀐다). 실패는 끝났다는 답에 오류가 있을 때뿐이다.
+ */
+async function waitOperation(project: string, op: string, what: string, minutes: number) {
+  let unsure = "";
+  for (let i = 0; i < minutes * 12; i++) {
+    await new Promise((res) => setTimeout(res, Number(process.env.POLL_MS || 5000)));
+    let j: { status: string; error?: { errors?: { message: string }[] } };
+    try {
+      const s = await gcpFetch(`${SQLADMIN}/v1/projects/${project}/operations/${op}`);
+      if (!s.ok) throw new Error(`${s.status} ${(await s.text()).slice(0, 200)}`);
+      j = (await s.json()) as typeof j;
+      unsure = "";
+    } catch (e) {
+      unsure = e instanceof Error ? e.message : String(e);
+      continue;
+    }
+    if (j.status !== "DONE") continue;
+    if (j.error) throw new Error(`${what} 실패: ${(j.error.errors || []).map((e) => e.message).join("; ")}`);
+    return;
+  }
+  throw new Error(unsure ? `${what}가 끝났는지 ${minutes}분 동안 확인하지 못했습니다(마지막 답: ${unsure})` : `${what} 작업이 ${minutes}분 안에 끝나지 않았습니다`);
+}
+
 /** 걸러 다시 올린 덤프의 주소. prepareDump 만 만든다: 가져오기(importDump)는 이것만 받으므로 거르지 않은 덤프를 실행할 길이 없다 */
 type GuardedDump = string & { readonly __guarded: unique symbol };
 async function importDump(project: string, instance: string, uri: GuardedDump, database: string) {
@@ -119,16 +144,8 @@ async function importDump(project: string, instance: string, uri: GuardedDump, d
   if (r.status === 409) return "busy" as const; // 다른 가져오기·백업이 진행 중이면 다음 회차에
   if (!r.ok) throw new Error(`가져오기 요청 실패 ${r.status} ${body}`);
   const op = JSON.parse(body) as { name: string };
-  for (let i = 0; i < 180; i++) {
-    await new Promise((res) => setTimeout(res, Number(process.env.POLL_MS || 5000)));
-    const s = await gcpFetch(`${SQLADMIN}/v1/projects/${project}/operations/${op.name}`);
-    const j = (await s.json()) as { status: string; error?: { errors?: { message: string }[] } };
-    if (j.status === "DONE") {
-      if (j.error) throw new Error(`가져오기 실패: ${(j.error.errors || []).map((e) => e.message).join("; ")}`);
-      return "done" as const;
-    }
-  }
-  throw new Error("가져오기가 15분 안에 끝나지 않았습니다");
+  await waitOperation(project, op.name, "가져오기", 15);
+  return "done" as const;
 }
 
 /** deploy/fingerprint.sql을 mysql --batch --skip-column-names와 같은 모양으로 낸다. */
@@ -294,16 +311,7 @@ async function backup(project: string, instance: string) {
   const body = await r.text();
   if (!r.ok) throw new Error(`백업 요청 실패 ${r.status} ${body}`);
   const op = JSON.parse(body) as { name: string };
-  for (let i = 0; i < 120; i++) {
-    await new Promise((res) => setTimeout(res, Number(process.env.POLL_MS || 5000)));
-    const st = await gcpFetch(`${SQLADMIN}/v1/projects/${project}/operations/${op.name}`);
-    const j = (await st.json()) as { status: string; error?: { errors?: { message: string }[] } };
-    if (j.status === "DONE") {
-      if (j.error) throw new Error(`백업 실패: ${(j.error.errors || []).map((e) => e.message).join("; ")}`);
-      return;
-    }
-  }
-  throw new Error("백업이 10분 안에 끝나지 않았습니다");
+  await waitOperation(project, op.name, "백업", 10);
 }
 
 /**

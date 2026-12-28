@@ -9,17 +9,15 @@ import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso, kstTodayDot } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
-import { dueOf } from "@/lib/repo/paymentDue";
+import { readPayment } from "@/lib/repo/paymentRead";
 import { AUTO_PASS_LABEL, groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, payNotes, requestAmounts, savedAmounts } from "@/lib/payAmount";
 import { PayDateReason } from "@/components/PayDateReason";
-import { dateReasonOf } from "@/lib/repo/paymentNotes";
-import { accountComplete, paymentAccount, payeesOf, registeredAccountCheck } from "@/lib/repo/accounts";
+import { accountComplete, payeesOf, registeredAccountCheck } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
-import { execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
-import { approvalLog } from "@/lib/repo/projects";
+import { execSum, frozenPayOf, PAYMENT_VER, paymentForLine, paymentVisible } from "@/lib/repo/payments";
 import { getMemberById } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { PaymentButtons } from "@/components/PaymentButtons";
@@ -38,7 +36,7 @@ import { ACCOUNT_DIFF } from "@/components/AccountDiff";
 import { ListLink } from "@/components/ListLink";
 import { FilesHold } from "@/components/FilesHold";
 import { PayFiles } from "@/components/PayFiles";
-import { canWritePayment, filesOfDraft, filesOfPayment } from "@/lib/repo/paymentFiles";
+import { canWritePayment, filesOfDraft } from "@/lib/repo/paymentFiles";
 import { ActionForm } from "@/components/ActionForm";
 import { yes } from "@/lib/flags";
 
@@ -56,9 +54,11 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const q = { msg: first(raw.msg), error: first(raw.error) };
   const payNum = idOf(first(raw.num));
-  const existing = payNum ? await getPayment(payNum) : undefined;
+  // 저장된 페이먼트는 한 시점의 값으로 한꺼번에 읽는다(화면과 인쇄본에 고치기 전 값과 고친 값이 섞이지 않게)
+  const got = await readPayment(me, payNum);
+  const existing = got?.p;
   if (first(raw.num) && !existing) redirect(withMsg("/payments", "페이먼트를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.", "error"));
-  if (existing && !(await paymentVisible(me, existing))) redirect(withMsg("/payments", "볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.", "error"));
+  if (got && !got.visible) redirect(withMsg("/payments", "볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.", "error"));
   const proNum = existing?.pro_num ?? idOf(first(raw.pro_num));
   const p = await projectFor(me, proNum);
   const linesPage = `/projects/${proNum}/lines`;
@@ -66,7 +66,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
     ? existing.line_nums
     : [...new Set((Array.isArray(raw.line) ? raw.line : [raw.line ?? ""]).map(idOf).filter((n) => n > 0))];
   if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 골라 주세요. 항목 왼쪽의 선택 칸을 체크한 뒤 「그룹페이먼트」를 누르거나, 항목 오른쪽의 「페이먼트등록」을 누릅니다.", "error"));
-  const lines = await getLines(proNum, lineNums);
+  const lines = got?.lines ?? (await getLines(proNum, lineNums));
 
   if (!existing) {
     // 새로 쓸 수 없는 경우는 빈 요청서를 보여 주지 않고 페이먼트 화면으로 돌려보내 까닭을 알려 준다
@@ -97,14 +97,15 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const distinct = new Set(payees.map((x) => `${x.bank}|${x.account}|${x.holder}`)).size;
   const auto = distinct === 1 ? payees[0] : undefined;
   // 저장된 입금 계좌(업체 이름·계좌). 인쇄본은 늘 이것 하나만 쓴다: 업체가 바뀐 저장 전 화면에서 인쇄해도 「옛 업체 이름 + 새 업체 계좌」가 섞이지 않게
-  const savedAcc = existing ? await paymentAccount(existing.num, existing.pay_account) : undefined;
+  const savedAcc = got?.account;
   // 입력 칸의 입금 계좌: 업체가 바뀌었으면 새 업체(payeeOf)의 등록 계좌, 아니면 저장된 것
   const acc = savedAcc && !companyChanged ? savedAcc : { bank: auto?.bank ?? "", account: auto?.account ?? "", holder: auto?.holder ?? "", split: true };
   // 등록자: 새로 쓰면 나, 저장된 요청서는 등록자 칸의 사람. 등록자 칸이 빈 옛 요청서를 여는 사람으로 채우지 않는다
   const writerId = (existing?.pay_wirteid ?? "").trim();
   const writer = !existing ? me : writerId ? await getMemberById(writerId) : undefined;
   const writerName = writer?.neo_name ?? (writerId || "(등록자 기록 없음)");
-  const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num, { leader: yes(existing.REQ_MANAGER), admin: yes(existing.REQ_ADMIN), ceo: yes(existing.REQ_CEO), leaderName: existing.REQ_MANAGER_NAME })]) : [[], { leader: "", admin: "", ceo: "" }];
+  const log = got?.log ?? [];
+  const sign = got?.signs ?? { leader: "", admin: "", ceo: "" };
   const mine = !existing || canWritePayment(me, existing);
   const editable = paymentEditable(existing ?? null) && mine;
   const requestable = editable && (!existing || paymentRequestable(existing));
@@ -141,16 +142,16 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const { taxOptions, taxRules, payDateReasons, rejectReasons } = st;
   // 세금 구분을 읽지 못하면 저장 단추를 감추고 까닭을 보인다(서버도 같은 함수로 막는다)
   const taxBlocked = taxSaveBlock(st);
-  const dateReason = existing ? await dateReasonOf(existing.num) : "";
-  const files = existing ? await filesOfPayment(existing.num) : await filesOfDraft(me, proNum, lineNums);
+  const dateReason = got?.dateReason ?? "";
+  const files = got?.files ?? (await filesOfDraft(me, proNum, lineNums));
   // 지급예정일: 관리팀이 승인하면서 적는다. 담당자는 보기만 한다
-  const due = existing ? await dueOf(existing.num) : "";
+  const due = got?.due ?? "";
   const adminTeam = isAdminTeam(me);
   // 세금 식을 바꾸기 전에 올린 페이먼트는 그때 식으로 적어 둔 금액과 견준다 (줄의 실행가가 그대로일 때만)
-  const frozenPay = existing ? frozenPayOf((await frozenCalcs([existing.num])).get(existing.num), linked) : null;
+  const frozenPay = existing ? frozenPayOf(got?.frozen, linked) : null;
   const expectedPay = frozenPay ?? taxCalcBy(taxRules, existing?.tax, linked ?? sumExec).pay;
   // 저장할 때 확정한 공급가·세액이 있으면 화면과 인쇄본이 그 값을 쓴다
-  const fixed = existing ? await paymentAmount(existing.num) : undefined;
+  const fixed = got?.amount;
   const { supply, taxAmount: printTax, pay: printPay } = savedAmounts({ rules: taxRules, tax: existing?.tax ?? null, payMoney: existing?.pay_money ?? null, fixed, sumExec, linked });
   // 저장한 뒤에 줄의 실행가가 바뀌었으면, 고칠 수 있는 사람에게는 금액 칸을 새 실행가로 다시 계산해 채운다 (인쇄본은 저장된 금액 그대로)
   const form = requestAmounts({ exists: !!existing, editable, payMoney: existing?.pay_money ?? null, fixed, sumExec: linked, expectedPay });

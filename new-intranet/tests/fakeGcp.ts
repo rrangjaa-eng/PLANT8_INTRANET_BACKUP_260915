@@ -16,13 +16,15 @@ export type FakeGcp = {
   objects: Map<string, Buffer>;
   /** true 면 Cloud SQL 가져오기가 409(다른 작업이 진행 중) */
   busy: boolean;
+  /** 이만큼은 작업 상태를 물어도 503 으로 답한다(일은 돌고 있음) */
+  flaky: number;
   /** 받은 Cloud SQL 요청(가져오기 대상 DB·백업) */
   calls: string[];
   close: () => Promise<void>;
 };
 
 export async function startFakeGcp(): Promise<FakeGcp> {
-  const fake: FakeGcp = { url: "", objects: new Map(), busy: false, calls: [], close: async () => {} };
+  const fake: FakeGcp = { url: "", objects: new Map(), busy: false, flaky: 0, calls: [], close: async () => {} };
   const run = async (sql: string) => {
     const c = await mysql.createConnection(connectionOptions({ database: undefined, multipleStatements: true }));
     try {
@@ -76,6 +78,8 @@ export async function startFakeGcp(): Promise<FakeGcp> {
           fake.calls.push("backup");
           return send(200, JSON.stringify({ name: "op-backup" }));
         }
+        // 일은 돌고 있는데 물어본 답만 실패하는 때(flaky 번)
+        if (u.pathname.includes("/operations/") && fake.flaky > 0) return fake.flaky--, send(503, "<html>");
         if (u.pathname.includes("/operations/")) return send(200, JSON.stringify({ status: "DONE" }));
         send(500, `fake gcp: 모르는 요청 ${req.method} ${u.pathname}`);
       } catch (e) {

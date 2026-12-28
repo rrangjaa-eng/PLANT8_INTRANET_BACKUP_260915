@@ -35,7 +35,8 @@ describe("아래 메뉴 「전체」 창", () => {
   it("dialog 를 showModal 로 연다", () => {
     const tab = files.find((x) => x.f.endsWith("TabBar.tsx"))!.s;
     expect(tab).toMatch(/<dialog[^>]*className="tab-sheet"/);
-    expect(tab).toContain("showModal()");
+    expect(tab).toContain("openDialog(d)");
+    expect(fs.readFileSync(path.join(__dirname, "../src/lib/browser.ts"), "utf8")).toContain("d.showModal()");
   });
   it("role=\"dialog\" 로 창을 흉내 내는 화면 코드가 없다(브라우저 대화창을 쓴다)", () => {
     expect(files.filter((x) => /role="dialog"/.test(x.s)).map((x) => x.f)).toEqual([]);

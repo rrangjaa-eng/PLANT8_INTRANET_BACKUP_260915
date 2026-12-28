@@ -445,3 +445,8 @@
 | 2026-12-28 | 검토 | 파일 한 개의 올리기 상태는 서버 한 곳(uploadOf)에서만 정하고, 다시 올리기와 취소가 상태마다 무엇을 하는지는 그 함수 위의 표에 적는다. 화면은 짐작하지 않는다: 「취소」를 누르면 서버에 바로 알리고 답을 받은 뒤 지우며, 취소한 번호로 다시 올리면 새 번호를 쓴다. 표의 칸마다 시험이 있다 | src/lib/repo/paymentFiles.ts uploadOf, src/components/PayFiles.tsx, tests/payment-files.test.ts |
 | 2026-12-28 | 검토 | 웹 서버 한 대가 함께 받는 증빙 본문은 합계 120MB까지다(메모리 512MB). 넘으면 받기 전에 「잠시 뒤 다시」로 알린다. 저장 전 증빙은 페이먼트로 올릴 수 있는 항목에만 붙인다: 조정·법인카드 항목이나 업체가 다른 묶음에는 다시 볼 화면이 없다 | src/lib/fileHttp.ts withBody, src/lib/repo/paymentFiles.ts linesOpen |
 | 2026-12-28 | 검토 | 떠나면 잃는 일이 있는 부품은 holdLeave 로 등록하고, 떠날지 묻는 곳은 InputGuard 한 곳이다. 내려받기는 먼저 받을 수 있는지 묻고(check=1) 안 되면 단추 곁에 알린다 | src/lib/unsaved.ts, src/components/InputGuard.tsx, src/components/Download.tsx |
+| 2026-12-29 | 결정 | 페이먼트의 변경 기록(증빙을 추가·제외한 기록 포함)은 증빙 파일과 같이 7년 보관한다. 나머지 변경 기록은 5년, 「열람」은 1년 그대로 | src/lib/audit.ts KEEP·pruneAudit, sql/095_audit_kind_date.sql |
+| 2026-12-29 | 결정 | 증빙은 「증빙 모두 받기」만 「열람」으로 남기고, 하나씩 여는 것은 남기지 않는다 | src/app/(app)/projects/[id]/files/route.ts |
+| 2026-12-29 | 검토 | 저장된 페이먼트 한 건은 화면·인쇄본·증빙 바로 보기가 모두 readPayment 하나로, 한 시점의 값으로 읽는다(db.snapshot). 합계와 내역을 함께 보이는 리저브 화면 3곳도 같다 | src/lib/repo/paymentRead.ts, src/lib/db.ts |
+| 2026-12-29 | 검토 | 답이 끊긴 것은 실패가 아니라 모름으로 다룬다: 증빙 올리기, 자료 가져오기·백업이 끝났는지 묻기, 반려 메일 | src/lib/fileClient.ts, scripts/sync-job.ts waitOperation, src/lib/mail.ts mailUnsure |
+| 2026-12-29 | 검토 | 오래된 휴대폰에 없는 브라우저 기능은 lib/browser.ts·lib/uuid.ts 에서만 부른다. 화면 코드가 바로 부르면 시험이 막는다 | src/lib/browser.ts, tests/old-browser.test.ts |

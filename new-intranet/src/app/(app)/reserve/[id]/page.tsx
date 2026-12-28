@@ -7,6 +7,7 @@ import { idOf, sp } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
 import { showDate, showStamp } from "@/lib/dates";
 import { LAST_RESERVE, statusOf, USE_KINDS } from "@/lib/reserveRules";
+import { snapshot } from "@/lib/db";
 import { getReserve, listReserves, listUses, projectChoices, reserveVer } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
@@ -30,9 +31,14 @@ export default async function ReservePage({ params, searchParams }: { params: Pr
   if (!(await getSettings()).reserveOn) return <ReserveClosed admin={admin} />;
   const id = idOf((await params).id);
   const q = sp(await searchParams);
-  const r = id ? await getReserve(id) : undefined;
-  if (!r) notFound();
-  const [uses, projects, siblings] = await Promise.all([listUses({ reserve: id }), admin ? projectChoices() : Promise.resolve([]), listReserves({ bill: r.bill_id })]);
+  // 잔액과 사용 내역은 한 시점의 값으로 읽는다(잔액에는 들어갔는데 내역에는 없는 사용이 보이지 않게)
+  const got = await snapshot(async (c) => {
+    const r = id ? await getReserve(id, c) : undefined;
+    return r && { r, uses: await listUses({ reserve: id }, c), siblings: await listReserves({ bill: r.bill_id }, c) };
+  });
+  if (!got) notFound();
+  const { r, uses, siblings } = got;
+  const projects = admin ? await projectChoices() : [];
   const back = `/reserve/${id}`;
   return (
     <>

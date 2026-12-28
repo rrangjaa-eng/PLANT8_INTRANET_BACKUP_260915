@@ -4,8 +4,8 @@ import { exec, nowKst, one, pool, rows, type Db } from "../db";
  * 지급요청서의 지급희망일 사유.
  * 옛 표 QUOTATION_PAYMENT 에는 칸이 없어 따로 둔다. 자동 가져오기는 app_ 표를 건드리지 않는다.
  */
-export async function dateReasonOf(payNum: number): Promise<string> {
-  return (await one<{ date_reason: string }>("SELECT date_reason FROM app_payment_note WHERE pay_num = ?", [payNum]))?.date_reason ?? "";
+export async function dateReasonOf(payNum: number, db: Db = pool()): Promise<string> {
+  return (await one<{ date_reason: string }>("SELECT date_reason FROM app_payment_note WHERE pay_num = ?", [payNum], db))?.date_reason ?? "";
 }
 
 export async function dateReasons(nums: number[]): Promise<Map<number, string>> {

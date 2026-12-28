@@ -3,6 +3,7 @@
  * 증빙 바로 보기 창. 페이먼트 화면의 증빙 칸과 목록·결재 대기의 「첨부 n」이 함께 쓴다.
  * 증빙 옆에 지급 내용(공급가·세액·지급 금액·입금 계좌)을 나란히 두어 결재자가 창을 오가지 않고 견준다.
  */
+import { closeDialog, openDialog } from "@/lib/browser";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { callFiles } from "@/lib/fileClient";
@@ -39,7 +40,7 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
   const [broken, setBroken] = useState<{ key: string; msg: string }>();
 
   useEffect(() => {
-    dlg.current?.showModal();
+    openDialog(dlg.current);
   }, []);
   useEffect(() => {
     if (!pay) return;
@@ -129,7 +130,7 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
           {pdf !== undefined && <a className="btn fv-new" href={`/files/${pdf}`} target="_blank" rel="noopener">PDF 열기</a>}
           {f && !f.gone && <Download key={f.id} className="btn" href={`/files/${f.id}?dl=1`}>내려받기</Download>}
         </div>
-        <button type="button" className="btn fv-close" onClick={() => dlg.current?.close()}>닫기</button>
+        <button type="button" className="btn fv-close" onClick={() => closeDialog(dlg.current)}>닫기</button>
       </div>
       <div ref={body} className="fv-body">
         <div ref={stage} tabIndex={-1} className={real ? "fv-stage real" : "fv-stage"}>

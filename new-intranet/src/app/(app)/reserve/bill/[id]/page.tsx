@@ -8,6 +8,7 @@ import { won } from "@/lib/money";
 import { showDate } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
 import { statusOf } from "@/lib/reserveRules";
+import { snapshot } from "@/lib/db";
 import { billVer, clientChoices, getBill, listReserves, manualReserveLines, projectChoices } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
@@ -29,9 +30,13 @@ export default async function ReserveBillPage({ params, searchParams }: { params
   if (!(await getSettings()).reserveOn) return <ReserveClosed admin={admin} />;
   const id = idOf((await params).id);
   const q = sp(await searchParams);
-  const b = id ? await getBill(id) : undefined;
-  if (!b) notFound();
-  const list = await listReserves({ bill: id });
+  // 계산서의 배정 합계와 PO별 리저브 목록은 한 시점의 값으로 읽는다
+  const got = await snapshot(async (c) => {
+    const b = id ? await getBill(id, c) : undefined;
+    return b && { b, list: await listReserves({ bill: id }, c) };
+  });
+  if (!got) notFound();
+  const { b, list } = got;
   const [clients, projects, manual] = admin ? await Promise.all([clientChoices(), projectChoices(), manualReserveLines()]) : [[], [], []];
   const back = `/reserve/bill/${id}`;
   const rest = b.total - b.reserved;

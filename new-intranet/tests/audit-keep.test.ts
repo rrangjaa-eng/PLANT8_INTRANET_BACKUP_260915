@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, one, rows } from "@/lib/db";
 import { nowKst } from "@/lib/dates";
+import { FILE_KEEP_YEARS } from "@/lib/fileKinds";
 import { audit, auditView, diffRows, KEEP, listAudit, maskDetail, maskStoredAccounts, pruneAudit, valuesOf, VIEW_ACTION } from "@/lib/audit";
 import { maskAccountNo } from "@/lib/bankAccount";
 import { pool } from "@/lib/db";
@@ -96,17 +97,24 @@ describe("열람 기록", () => {
 });
 
 describe("보관 기간", () => {
-  it(`열람은 ${KEEP.viewYears}년, 나머지는 ${KEEP.otherYears}년이 지나면 지운다`, async (ctx) => {
+  it(`열람은 ${KEEP.viewYears}년, 페이먼트는 ${KEEP.paymentYears}년, 나머지는 ${KEEP.otherYears}년이 지나면 지운다`, async (ctx) => {
     if (!up) return ctx.skip();
     await clear();
     const ago = async (days: number) => String((await one<{ d: string }>("SELECT DATE_FORMAT(DATE_SUB(?, INTERVAL ? DAY), '%Y-%m-%d %H:%i:%s') d", [nowKst(), days]))!.d);
-    const put = async (action: string, days: number, title: string) =>
-      exec("INSERT INTO app_audit_log (created_at, actor_id, kind, action, title) VALUES (?,?,?,?,?)", [await ago(days), ME.neo_id, "partner", action, title]);
+    const put = async (action: string, days: number, title: string, kind = "partner") =>
+      exec("INSERT INTO app_audit_log (created_at, actor_id, kind, action, title) VALUES (?,?,?,?,?)", [await ago(days), ME.neo_id, kind, action, title]);
     await put(VIEW_ACTION, 400, "오래된 열람");
     await put(VIEW_ACTION, 300, "남는 열람");
     await put("수정", 400, "남는 수정");
     await put("수정", 5 * 366 + 2, "오래된 수정");
+    await put("수정", 5 * 366 + 2, "남는 페이먼트", "payment");
+    await put("수정", 7 * 366 + 2, "오래된 페이먼트", "payment");
+    await put(VIEW_ACTION, 400, "오래된 페이먼트 열람", "payment");
     await pruneAudit();
-    expect((await mine()).map((r) => r.title).sort()).toEqual(["남는 수정", "남는 열람"]);
+    expect((await mine()).map((r) => r.title).sort()).toEqual(["남는 수정", "남는 열람", "남는 페이먼트"]);
+  });
+
+  it("페이먼트 기록은 증빙 파일과 같은 기간 남는다", () => {
+    expect(KEEP.paymentYears).toBe(FILE_KEEP_YEARS);
   });
 });

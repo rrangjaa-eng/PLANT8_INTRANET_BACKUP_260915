@@ -10,7 +10,8 @@ import { crc32 } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { dbUp } from "./dbUp";
-import { exec, nowKst, one, pool, rows, tx } from "@/lib/db";
+import { exec, nowKst, one, pool, rows, tx, type Row } from "@/lib/db";
+import { savePaymentAccount } from "@/lib/repo/accounts";
 import { BusyError } from "@/lib/form";
 import { verOf } from "@/lib/ver";
 import type { Member } from "@/lib/roles";
@@ -196,6 +197,39 @@ describe("페이먼트에 붙이고 빼기", () => {
       await exec("UPDATE QUOTATION_PAYMENT SET pay_money = ? WHERE num = ?", [raw, pay]);
       expect((await viewPayment(me, pay)).facts.pay).toBe(shown);
     }
+  });
+
+  it("바로 보기는 읽는 사이 고쳐 저장해도 모두 같은 때의 값을 보인다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pay = await newPay(lines[3]);
+    await exec("UPDATE QUOTATION_PAYMENT SET pay_money = '1,100' WHERE num = ?", [pay]);
+    await savePaymentAccount(pay, { bank: "옛은행", account: "111-111", holder: "옛" });
+    // 지급예정일 표를 잠가, 바로 보기가 페이먼트를 읽은 바로 뒤에 멈추게 한다
+    const c = await pool().getConnection();
+    try {
+      await c.query("LOCK TABLES app_payment_due WRITE");
+      const view = viewPayment(me, pay);
+      for (let i = 0; ; i++) {
+        const [w] = await c.query<Row[]>("SHOW PROCESSLIST");
+        if (w.some((x) => String(x.State).includes("metadata lock") && String(x.Info).includes("app_payment_due"))) break;
+        if (i > 100) throw new Error("바로 보기가 멈추지 않음");
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      await exec("UPDATE QUOTATION_PAYMENT SET pay_money = '2,200' WHERE num = ?", [pay]);
+      await exec("UPDATE app_payment_account SET bank = '새은행' WHERE pay_num = ?", [pay]);
+      await c.query("UNLOCK TABLES");
+      expect((await view).facts).toMatchObject({ pay: "1,100", bank: "옛은행" });
+    } finally {
+      await c.query("UNLOCK TABLES");
+      c.release();
+    }
+    expect((await viewPayment(me, pay)).facts).toMatchObject({ pay: "2,200", bank: "새은행" });
+  });
+
+  it("페이먼트 화면·인쇄본도 같은 읽기(readPayment)만 쓴다", () => {
+    const page = fs.readFileSync(path.join(__dirname, "../src/app/(app)/payments/request/page.tsx"), "utf8");
+    expect(page).toContain("await readPayment(");
+    expect(page).not.toMatch(/\b(getPayment|paymentAccount|paymentAmount|frozenCalcs|dueOf|dateReasonOf|filesOfPayment|signers|approvalLog)\(/);
   });
 
   it("저장이 되돌아가면 저장 전 파일로 그대로 남는다", async (ctx) => {

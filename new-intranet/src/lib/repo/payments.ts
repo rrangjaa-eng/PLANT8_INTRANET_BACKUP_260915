@@ -273,10 +273,10 @@ export function canSeePayment(m: Member, pay: Seen, writerSubteam: string | null
 }
 
 /** 등록자의 지금 팀 */
-export async function writerSubteam(pay: Pick<Payment, "pay_wirteid">) {
+export async function writerSubteam(pay: Pick<Payment, "pay_wirteid">, db: Db = pool()) {
   if (!pay.pay_wirteid) return null;
   const x = idIsSql("neo_id", pay.pay_wirteid);
-  return (await one<{ s: string | null }>(`SELECT neo_subteam s FROM fone_member WHERE ${x.sql} ORDER BY neo_no ASC LIMIT 1`, x.params))?.s ?? null;
+  return (await one<{ s: string | null }>(`SELECT neo_subteam s FROM fone_member WHERE ${x.sql} ORDER BY neo_no ASC LIMIT 1`, x.params, db))?.s ?? null;
 }
 
 /** 여러 지급요청서 가운데 이 사람이 열어 볼 수 있는 번호 */
@@ -292,8 +292,8 @@ export async function visiblePaymentNums(m: Member, list: (Seen & Pick<Payment, 
   return new Set(list.filter((x) => canSeePayment(m, x, teams.get(nameKey(x.pay_wirteid)) ?? null)).map((x) => x.num));
 }
 
-export async function paymentVisible(m: Member, pay: Seen) {
-  return canSeePayment(m, pay, isMgmt(m) ? null : await writerSubteam(pay));
+export async function paymentVisible(m: Member, pay: Seen, db: Db = pool()) {
+  return canSeePayment(m, pay, isMgmt(m) ? null : await writerSubteam(pay, db));
 }
 
 /** due_date: 관리팀이 정한 지급예정일("2026-12-10"), 없으면 null */
@@ -324,10 +324,12 @@ export const OLD_INTRANET_SIGN = "예전 인트라넷 승인";
 export async function signers(
   num: number,
   approved: { leader?: boolean; admin: boolean; ceo: boolean; leaderName?: string | null } = { admin: false, ceo: false },
+  db: Db = pool(),
 ): Promise<{ leader: string; admin: string; ceo: string }> {
   const list = await rows<{ action: string; actor_name: string }>(
     "SELECT action, actor_name FROM app_approval_log WHERE target = 'payment' AND target_num = ? ORDER BY id ASC",
     [num],
+    db,
   );
   let leader = "", admin = "", ceo = "";
   for (const l of list) {

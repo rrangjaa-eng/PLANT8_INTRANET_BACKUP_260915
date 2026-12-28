@@ -1,4 +1,5 @@
 "use client";
+import { closeDialog, openDialog } from "@/lib/browser";
 import { PHONE_QUERY } from "@/lib/breakpoints";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -23,8 +24,8 @@ export function TabBar({ tabs, more }: { tabs: Item[]; more: Item[] }) {
   useEffect(() => {
     const d = dlg.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
-    else if (!open && d.open) d.close();
+    if (open) openDialog(d);
+    else closeDialog(d);
     if (!open) return;
     // 창을 연 채 PC 폭으로 넓히면 창이 CSS로 숨겨져도 뒤 화면이 막힌 채 남으므로 닫는다
     const mq = window.matchMedia(PHONE_QUERY);

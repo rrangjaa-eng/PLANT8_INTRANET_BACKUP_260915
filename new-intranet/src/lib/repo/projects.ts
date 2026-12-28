@@ -665,10 +665,11 @@ const APPROVAL_STEP: Record<string, { action: string; label: string }> = {
   ),
 };
 
-export const approvalLog = (target: "project" | "payment", num: number) =>
+export const approvalLog = (target: "project" | "payment", num: number, db: Db = pool()) =>
   rows<{ action: string; actor_id: string; actor_name: string; reason: string | null; created_at: string }>(
     "SELECT action, actor_id, actor_name, reason, created_at FROM app_approval_log WHERE target = ? AND target_num = ? ORDER BY id ASC",
     [target, num],
+    db,
   );
 
 /** 법인카드 등록 때 고를 수 있는 행사: 내가 볼 수 있고 관리팀 승인 전인 프로젝트 */

@@ -1020,7 +1020,9 @@ td .fv-open::after { content: ""; position: absolute; inset: -5px -6px; }
 .dl-msg { max-width: 420px; padding: 4px 8px; border-radius: 3px; background: var(--bad-soft); color: var(--bad-text); font-size: 12px; line-height: 18px; white-space: normal; word-break: keep-all; }
 
 /* 증빙 바로 보기 창(FileViewer) */
-.fv[open] { display: flex; flex-direction: column; width: min(1400px, 96vw); height: 94vh; max-width: none; max-height: none; padding: 0; border: 0; background: #fff; color: var(--fg); font-size: 13px; font-weight: 400; text-align: left; white-space: normal; }
+/* 대화창을 모르는 오래된 휴대폰(lib/browser openDialog): 닫힌 창은 숨기고 열린 창은 화면 위에 */
+dialog:not([open]) { display: none; }
+.fv[open] { position: fixed; inset: 0; z-index: 100; margin: auto; display: flex; flex-direction: column; width: min(1400px, 96vw); height: 94vh; max-width: none; max-height: none; padding: 0; border: 0; background: #fff; color: var(--fg); font-size: 13px; font-weight: 400; text-align: left; white-space: normal; }
 .fv::backdrop { background: rgba(0,0,0,.55); }
 /* 창이 열린 동안 뒤 화면은 움직이지 않는다(닫으면 저절로 풀린다) */
 @media screen { html:has(.fv[open]) { overflow: hidden; } }

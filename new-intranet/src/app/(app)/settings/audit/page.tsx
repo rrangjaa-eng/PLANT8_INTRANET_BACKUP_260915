@@ -3,7 +3,7 @@ import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, sp } from "@/lib/form";
 import { showStamp, toIso } from "@/lib/dates";
-import { AUDIT_SORT, auditActors, auditProjectName, listAudit, type AuditFilter } from "@/lib/audit";
+import { AUDIT_SORT, auditActors, auditProjectName, KEEP, listAudit, type AuditFilter } from "@/lib/audit";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort } from "@/lib/sort";
 
@@ -56,7 +56,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       </div>
       <Flash q={q} />
       <p className="muted">
-        누가 언제 무엇을 추가·수정·삭제했는지 남긴 기록입니다. 관리팀만 볼 수 있고, 고치거나 지울 수 없습니다. 이 화면을 쓰기 시작한 뒤의 작업만 남아 있습니다. 계좌번호는 끝 4자리만 남기고, 기록은 5년(업체 계좌 화면·페이먼트 인쇄의 「열람」은 1년) 뒤 지웁니다.
+        누가 언제 무엇을 추가·수정·삭제했는지 남긴 기록입니다. 관리팀만 볼 수 있고, 고치거나 지울 수 없습니다. 이 화면을 쓰기 시작한 뒤의 작업만 남아 있습니다. 계좌번호는 끝 4자리만 남기고, 기록은 {KEEP.otherYears}년(페이먼트는 {KEEP.paymentYears}년, 업체 계좌 화면·페이먼트 인쇄·「증빙 모두 받기」의 「열람」은 {KEEP.viewYears}년) 뒤 지웁니다.
       </p>
       <form method="get" className="panel filters">
         <label>종류

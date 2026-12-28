@@ -219,6 +219,27 @@ export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { n
   }
 }
 
+/**
+ * 여러 표를 한 시점의 값으로 읽는다(읽기만). 표마다 따로 읽으면 그사이 끝난 저장이 끼어 옛 값과 새 값이 한 화면에 섞인다.
+ * 저장이 아니므로 두 번 눌림 방지 표(once.ts)를 가져가지 않는다. 안에서는 받은 연결만 쓴다.
+ */
+export async function snapshot<T>(fn: (conn: PoolConnection) => Promise<T>): Promise<T> {
+  const conn = await takeConn();
+  let broken = false;
+  try {
+    await conn.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+    await conn.query("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY");
+    return await fn(conn);
+  } finally {
+    // 읽기뿐이라 되돌릴 것은 없다. 트랜잭션을 못 닫은 연결은 옛 사진을 쥔 채 남으므로 버린다
+    await conn.rollback().catch(() => {
+      broken = true;
+      conn.destroy();
+    });
+    if (!broken) conn.release();
+  }
+}
+
 async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: string; busy: () => Error } | undefined, opt: { readCommitted?: boolean }, deadline: number): Promise<T> {
   const conn = await takeConn();
   let broken = false;

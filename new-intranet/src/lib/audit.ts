@@ -7,12 +7,14 @@
  *   - 비밀번호 칸은 값을 남기지 않는다(SECRET). 계좌 칸(이름에 account 가 들어간 칸)은 숫자 끝 4자리만 남긴다(maskAccountNo).
  *   - 지운 자료는 잘리지 않게 통째로 남긴다(기록만으로 되살릴 수 있게). 추가·수정은 화면에 보일 만큼(MAX_VALUE)만.
  *   - 계좌가 보이는 화면(업체 목록·업체 수정)을 열거나 페이먼트를 인쇄하면 「열람」으로 남긴다(auditView).
- *   - 보관: 열람은 1년, 그 밖의 기록은 5년. 지난 것은 로그인할 때 지운다(pruneAudit, KEEP).
+ *   - 보관: 열람은 1년, 페이먼트는 증빙과 같은 7년(2026-12-29 결정), 그 밖의 기록은 5년. 지난 것은 로그인할 때 지운다(pruneAudit, KEEP).
  */
 import { exec, nowKst, one, rows, type Db, pool } from "./db";
 import { likeOf, orderSql, sqlText, type Sort } from "./sort";
 import { errorSummary, logError } from "./log";
 import { maskAccountNo } from "./bankAccount";
+import { KIND_LABEL } from "./auditLabels";
+import { FILE_KEEP_YEARS } from "./fileKinds";
 
 export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "reserve" | "login";
 /** 사람이 아니라 앱이 스스로 한 일(보관 기간이 지난 파일 정리 등) */
@@ -29,8 +31,8 @@ const MAX_VALUE = 500;
 export const isAccountKey = (k: string) => /account/i.test(k);
 /** 열람 기록 이름 */
 export const VIEW_ACTION = "열람";
-/** 보관 기간(년). 열람만 1년, 나머지 기록은 5년 */
-export const KEEP = { viewYears: 1, otherYears: 5 } as const;
+/** 보관 기간(년). 열람 1년, 페이먼트는 증빙 파일과 같은 기간(파일이 남아 있는 동안 누가 추가·제외했는지도 알 수 있게), 나머지 5년 */
+export const KEEP = { viewYears: 1, paymentYears: FILE_KEEP_YEARS, otherYears: 5 } as const;
 
 const full = (v: unknown): string => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v)).trim();
 const cut = (s: string) => (s.length > MAX_VALUE ? s.slice(0, MAX_VALUE) + "…" : s);
@@ -196,8 +198,12 @@ export async function auditView(actor: Actor, e: { kind: AuditKind; num?: number
 export async function pruneAudit(db: Db = pool()): Promise<number> {
   const now = nowKst();
   const a = await exec(`DELETE FROM app_audit_log WHERE action = ? AND created_at < DATE_SUB(?, INTERVAL ${KEEP.viewYears} YEAR) LIMIT 2000`, [VIEW_ACTION, now], db);
-  const b = await exec(`DELETE FROM app_audit_log WHERE created_at < DATE_SUB(?, INTERVAL ${KEEP.otherYears} YEAR) LIMIT 2000`, [now], db);
-  return a.affectedRows + b.affectedRows;
+  // 종류를 하나하나 적어 색인(kind, created_at)으로 바로 찾는다: 5~7년 된 페이먼트 기록을 로그인 때마다 훑지 않게
+  const old = (kinds: string[], years: number) =>
+    exec(`DELETE FROM app_audit_log WHERE kind IN (${kinds.map(() => "?").join(",")}) AND created_at < DATE_SUB(?, INTERVAL ${years} YEAR) LIMIT 2000`, [...kinds, now], db);
+  const b = await old(Object.keys(KIND_LABEL).filter((k) => k !== "payment"), KEEP.otherYears);
+  const c = await old(["payment"], KEEP.paymentYears);
+  return a.affectedRows + b.affectedRows + c.affectedRows;
 }
 
 export type AuditRow = {

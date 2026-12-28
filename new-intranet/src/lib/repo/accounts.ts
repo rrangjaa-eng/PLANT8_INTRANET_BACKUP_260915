@@ -99,8 +99,8 @@ export async function savePartnerAccount(partnerNum: number, a: Account, db: Db 
 }
 
 /** 지급요청서의 은행·계좌번호·예금주: 나눠 둔 값이 있으면 그것, 없으면(옛 자료) 한 칸을 나눠 보여 준다 */
-export async function paymentAccount(payNum: number, payAccount: string | null): Promise<Account & { split: boolean }> {
-  const r = await one<{ bank: string; account_no: string; holder: string }>("SELECT bank, account_no, holder FROM app_payment_account WHERE pay_num = ?", [payNum]);
+export async function paymentAccount(payNum: number, payAccount: string | null, db: Db = pool()): Promise<Account & { split: boolean }> {
+  const r = await one<{ bank: string; account_no: string; holder: string }>("SELECT bank, account_no, holder FROM app_payment_account WHERE pay_num = ?", [payNum], db);
   if (r) return { bank: r.bank, account: r.account_no, holder: r.holder, split: true };
   const x = parseAccount(payAccount);
   return { bank: x.bank, account: x.account, holder: x.holder, split: false };

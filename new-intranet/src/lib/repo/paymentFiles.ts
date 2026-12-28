@@ -30,9 +30,9 @@ import {
   type FileKind, type FileView, type PayFacts,
 } from "../fileKinds";
 import {
-  anyPaymentFor, execSum, getPayment, inList, lockLines, lockPayment, PAYMENT_LOCK_TX, paymentAmount, paymentsForProject, paymentVisible, visiblePaymentNums, type Payment,
+  anyPaymentFor, execSum, getPayment, inList, lockLines, lockPayment, PAYMENT_LOCK_TX, paymentsForProject, paymentVisible, visiblePaymentNums, type Payment,
 } from "./payments";
-import { paymentAccount } from "./accounts";
+import { readPayment } from "./paymentRead";
 import { getLines } from "./lines";
 import { getProject, type Project } from "./projects";
 
@@ -77,12 +77,11 @@ export const filesOfPayment = async (num: number, db: Db = pool()): Promise<File
 export const filesOfDraft = async (me: Member, pro: number, lines: number[], db: Db = pool()): Promise<FileView[]> =>
   (await rows<FileRow>(`${SELECT} WHERE F.draft_key = ? AND F.by_no = ? AND L.file_id IS NULL AND F.purged_at IS NULL ORDER BY F.id`, [draftKey(pro, lines), me.neo_no], db)).map(viewOf);
 
-/** 증빙과 함께 볼 지급 내용: 증빙의 금액·계좌와 바로 견줄 수 있게 */
+/** 증빙과 함께 볼 지급 내용: 증빙의 금액·계좌와 바로 견줄 수 있게. 페이먼트 화면과 같은 읽기(readPayment)로 모두 같은 때의 값이다 */
 export async function viewPayment(me: Member, num: number): Promise<{ files: FileView[]; facts: PayFacts }> {
-  const { p, project } = await visiblePayment(me, num);
-  const [files, fixed, lines, acc, st] = await Promise.all([
-    filesOfPayment(num), paymentAmount(num), getLines(p.pro_num, p.line_nums), paymentAccount(num, p.pay_account), getSettings(),
-  ]);
+  const [got, st] = [await readPayment(me, num), await getSettings()];
+  if (!got?.project || !got.visible || !canSeeProject(me, got.project)) throw new FormError(NO_PAY);
+  const { p, project, files, amount: fixed, lines, account: acc } = got;
   // 숫자로 읽을 수 없는 옛 금액(「미정」 등)은 0이 아니라 적힌 글자 그대로
   const pay = storedAmount(p.pay_money);
   const a = savedAmounts({ rules: st.taxRules, tax: p.tax, payMoney: p.pay_money, fixed, sumExec: execSum(lines), linked: linkedExecSum(p, lines) });

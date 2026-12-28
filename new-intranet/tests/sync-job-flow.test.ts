@@ -153,7 +153,9 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
     if (!up) return ctx.skip();
     const want = await clientName(ORIGIN);
     expect(await clientName(LIVE)).not.toBe(want);
+    fake.flaky = 2; // 끝났는지 물은 답이 두 번 끊겨도 실패로 보지 않고 다시 묻는다
     await work();
+    expect(fake.flaky).toBe(0);
     expect(await clientName(LIVE)).toBe(want);
     expect(await clientName(names.base)).toBe(want); // 다음 회차가 견줄 기준도 이번 덤프
     const st = await getSyncState();

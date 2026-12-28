@@ -1,4 +1,5 @@
 "use client";
+import { submitForm } from "@/lib/browser";
 import { useEffect } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
@@ -185,7 +186,7 @@ export function FormKeeper() {
     const onChange = (e: Event) => {
       const el = e.target;
       if (!(el instanceof HTMLSelectElement) || !e.isTrusted) return;
-      if (isFilter(el.form)) el.form.requestSubmit();
+      if (isFilter(el.form)) submitForm(el.form);
     };
     return listen([
       [window, "submit", onSubmit, true],
