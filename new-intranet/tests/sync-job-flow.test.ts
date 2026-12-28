@@ -132,6 +132,16 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
     expect(fake.calls).toEqual([]);
   });
 
+  it("배포하는 사이 옛 작업이 「-」로 남긴 가져오기 기록은 다음 회차가 자동 작업 아이디로 맞춘다. 다른 기록은 그대로", async (ctx) => {
+    if (!up) return ctx.skip();
+    const ids = [];
+    for (const name of ["예전 인트라넷", "사람"])
+      ids.push((await pool().query("INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, title) VALUES (NOW(), '-', ?, 'project', '수정', '시험')", [name]).then(([r]) => (r as { insertId: number }).insertId)));
+    await work();
+    expect((await q<{ a: string }>("SELECT actor_id a FROM app_audit_log WHERE id IN (?) ORDER BY id", [ids])).map((x) => x.a)).toEqual(["system", "-"]);
+    await q("DELETE FROM app_audit_log WHERE id IN (?)", [ids]);
+  });
+
   it("이미 반영한 것보다 오래된 덤프로는 되돌리지 않고 멈춘다", async (ctx) => {
     if (!up) return ctx.skip();
     await setImported(ref(E));
@@ -443,6 +453,19 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
       await q("UPDATE app_cutover SET finished_at = NOW() - INTERVAL 3 DAY WHERE id = 1");
       await close();
       expect(result()).toBe("run-1 done");
+      // 시작 표시는 지워졌는데 그 응답만 끊김: 끝난 정리다. 표시가 정말 남았으면 실패로 끝내되 「끝남」을 덮지 않는다
+      const markDel = (m: string, p: string) => m === "DELETE" && decodeURIComponent(p).endsWith(job.CLOSE_MARK);
+      fake.fail = (m, p) => markDel(m, p) && fake.objects.delete(job.CLOSE_MARK);
+      await close().finally(() => (fake.fail = null));
+      expect([fake.objects.has(job.CLOSE_MARK), result()]).toEqual([false, "run-1 done"]);
+      fake.fail = markDel;
+      await expect(close().finally(() => (fake.fail = null))).rejects.toThrow("지우기 실패");
+      expect([fake.objects.has(job.CLOSE_MARK), result()]).toEqual([true, "run-1 done"]);
+      await close();
+      // 다 지운 뒤 다시 돌린 정리가 시작도 못 하고 실패해도 「지우기 전 거절」로 적지 않는다(스크립트가 통로를 다시 연다)
+      fake.fail = (m, p) => m === "GET" && p.endsWith("/o");
+      await expect(close().finally(() => (fake.fail = null))).rejects.toThrow("버킷 목록 실패");
+      expect(result()).toMatch(/^run-1 half /);
       // 정리를 마친 뒤 회차는 아무것도 하지 않는다
       await upload(E);
       await expect(work()).resolves.toBeUndefined();

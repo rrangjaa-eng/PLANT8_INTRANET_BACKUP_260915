@@ -7,7 +7,7 @@
 #    그래도 정리하려면 확인 글자를 적어야 한다. 아무것도 지우기 전에 멈춘 것이 확인되면 이 스크립트가 끈 자동 실행과 올리는 통로를 함께 되살리고(처음부터 꺼져 있던 자동 실행은 그대로 둔다),
 #    지우다 멈췄거나 알 수 없으면 둘 다 멈춘 채 둔다(반쯤 정리된 자료에 새 회차·새 덤프가 들어오지 않게). 그때는 이 스크립트를 다시 돌린다.
 #    어디까지 됐는지는 기다리던 응답이 아니라 작업이 버킷에 남긴 두 파일로 안다(scripts/sync-job.ts closeAfterCutover): state/close-started.txt 가 있으면 지우다 멈춘 것,
-#    없고 closed/result.txt 가 이번 실행의 「done」이면 끝난 것, 둘 다 아니면 지우기 전이다. 지우다 멈춘 뒤 거절되면(새 덤프가 있는 때 등) 까닭을 보이고, 확인 글자를 적으면 남은 것을 마저 지운다.
+#    없고 closed/result.txt 가 이번 실행의 「done」이면 끝난 것, 「half」면 역시 지우다 멈춘 것, 셋 다 아니면 지우기 전이다. 지우다 멈춘 뒤 거절되면(새 덤프가 있는 때 등) 까닭을 보이고, 확인 글자를 적으면 남은 것을 마저 지운다.
 # 2) 스케줄러·작업·받는 곳·토큰·계정을 지운다. 3) 예전 서버(EC2)는 바꾸지 않는다(사용자 결정 2026-12-17). 받는 곳과 토큰이 없으면 서버의 보내기는 닿지 않는다.
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
@@ -24,14 +24,13 @@ remove() { # remove <이름> <있는지 확인 명령...> -- <삭제 명령...>
     if [ "$a" = "--" ]; then seen=1; continue; fi
     if [ "$seen" = 0 ]; then check+=("$a"); else del+=("$a"); fi
   done
-  local out
-  if out="$("${check[@]}" 2>&1)"; then
-    if "${del[@]}"; then echo "  ${label}: 삭제함"; else echo "  ${label}: 삭제 실패 (아직 남아 있습니다)"; FAIL=1; fi
-  elif echo "$out" | grep -qiE "NOT_FOUND|not found|does not exist|Cannot find"; then
-    echo "  ${label}: 없음"
-  else
-    echo "  ${label}: 확인 실패 (권한·네트워크 문제일 수 있습니다)"; echo "$out" | sed 's/^/    /'; FAIL=1
-  fi
+  local rc=0
+  gtry "${check[@]}" || rc=$?
+  case "$rc" in
+    0) if "${del[@]}"; then echo "  ${label}: 삭제함"; else echo "  ${label}: 삭제 실패 (아직 남아 있습니다)"; FAIL=1; fi ;;
+    2) echo "  ${label}: 없음" ;;
+    *) echo "  ${label}: 확인 실패 (권한·네트워크 문제일 수 있습니다)"; FAIL=1 ;;
+  esac
 }
 
 # 지금 실행 중인 동기화가 있는가. 확인할 수 없으면(권한·네트워크 오류) 멈춘다. 작업이 이미 없으면 「없음」
@@ -40,7 +39,8 @@ CLOSE_MARK="$BUCKET/state/close-started.txt"
 CLOSE_RESULT="$BUCKET/closed/result.txt"
 CLOSE_RUN=""   # 이번 실행의 이름. 작업이 결과에 함께 적어, 앞선 실행이 남긴 결과와 가른다
 # 정리가 어디까지 됐는지 읽는다. CLOSE_STATE = no(아직 안 지움) · half(지우다 멈춤) · done(이번에 끝남) · before(앞선 실행이 끝냄) · unknown(확인 못 함),
-# CLOSE_HOW·CLOSE_WHY = 이번 회차가 적은 결과(done·refused·half)와 까닭. 시작 표시를 먼저 본다: 작업은 「done」을 적은 뒤에 표시를 지우므로 둘 다 없으면 시작하지 않은 것이다
+# CLOSE_HOW·CLOSE_WHY = 이번 회차가 적은 결과(done·refused·half)와 까닭. 시작 표시를 먼저 본다: 작업은 「done」을 적은 뒤에 표시를 지우므로 둘 다 없으면 시작하지 않은 것이다.
+# 결과가 「half」면 표시가 없어도 지우기 시작한 것이다(어느 실행이 적었든)
 read_close() {
   local rc=0 got run how why
   CLOSE_STATE=unknown; CLOSE_HOW=""; CLOSE_WHY=""
@@ -52,7 +52,11 @@ read_close() {
   read -r run how why <<<"$got" || true
   if [ -n "$CLOSE_RUN" ] && [ "$run" = "$CLOSE_RUN" ]; then CLOSE_HOW="$how"; CLOSE_WHY="$why"; fi
   [ "$CLOSE_STATE" != half ] || return 0
-  if [ "$how" != done ]; then CLOSE_STATE=no; elif [ -n "$CLOSE_HOW" ]; then CLOSE_STATE=done; else CLOSE_STATE=before; fi
+  case "$how" in
+    done) if [ -n "$CLOSE_HOW" ]; then CLOSE_STATE=done; else CLOSE_STATE=before; fi ;;
+    half) CLOSE_STATE=half ;;
+    *) CLOSE_STATE=no ;;
+  esac
 }
 # 아직 돌고 있는(또는 확인할 수 없는) 회차가 있는가. 기다리다 끊겨도 정리 작업은 계속 돌 수 있다
 maybe_running() { local r; r="$(running_execs 2>/dev/null)" || return 0; [ -n "$r" ]; }
@@ -96,11 +100,9 @@ trap on_exit EXIT
 lock_take setup || exit 1
 stop_here() { exit 1; }
 running_now() {
-  if ! RUNNING="$(running_execs 2>"$ERR_FILE")"; then
-    if grep -qiE "NOT_FOUND|not found|does not exist|Cannot find" "$ERR_FILE"; then RUNNING=""
-    else
-      echo "  동기화 작업이 지금 실행 중인지 확인하지 못했습니다(권한·네트워크 문제일 수 있습니다). 지우지 않고 멈춥니다."; sed 's/^/    /' "$ERR_FILE"; stop_here
-    fi
+  RUNNING=""
+  if gexists gcloud run jobs describe "$JOB" --region="$REGION" && ! RUNNING="$(running_execs 2>"$ERR_FILE")"; then
+    echo "  동기화 작업이 지금 실행 중인지 확인하지 못했습니다(권한·네트워크 문제일 수 있습니다). 지우지 않고 멈춥니다."; sed 's/^/    /' "$ERR_FILE"; stop_here
   fi
   if [ -n "$RUNNING" ]; then
     echo "  지금 실행 중인 동기화가 있습니다: $RUNNING"
