@@ -78,10 +78,14 @@ export const withMsg = (path: string, msg: string, kind: "msg" | "error" = "msg"
   return `${base}${base.includes("?") ? "&" : "?"}${kind}=${encodeURIComponent(msg)}`;
 };
 
-/** 앱 안쪽 주소만 허용 (로그인 뒤 돌아갈 곳, back 값) */
+/** 앱 안쪽 주소만 허용 (로그인 뒤 돌아갈 곳, back 값). 글자 모양이 아니라 브라우저가 주소를 읽은 결과로 본다: 브라우저는 탭·줄바꿈을 버리고 읽어 「/(탭)/밖」도 바깥 주소가 된다 */
 export function safePath(v: string | null | undefined, fallback: string): string {
   const s = String(v ?? "");
-  if (!s.startsWith("/") || s.startsWith("//") || s.includes("\\") || s.startsWith("/login")) return fallback;
+  // eslint-disable-next-line no-control-regex
+  if (!s.startsWith("/") || s.includes("\\") || /[\x00-\x1f\x7f]/.test(s)) return fallback;
+  const base = "http://in.app";
+  const u = URL.canParse(s, base) ? new URL(s, base) : null;
+  if (!u || u.origin !== base || u.pathname.startsWith("//") || u.pathname.startsWith("/login")) return fallback;
   return s;
 }
 

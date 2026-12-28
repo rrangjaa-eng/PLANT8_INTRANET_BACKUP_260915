@@ -164,7 +164,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       {duesOn && (
         <ActionForm action={savePayDues} id={DUES} className="due-many noprint">
           <input type="hidden" name="back" value={back} />
-          <PickAll form={DUES} name="pick" />
+          <PickAll form={DUES} name="pick" rows={list.map((p) => p.num).join()} />
           <label>지급예정일 <DateInput name="due_date" required {...DATE_RANGE} /></label>
           <button className="btn small" type="submit">선택 건 일괄 저장</button>
         </ActionForm>

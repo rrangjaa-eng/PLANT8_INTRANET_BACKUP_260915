@@ -92,7 +92,7 @@ export async function addQuoteLines(fd: FormData) {
     }
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const { ids, reopened } = await tx(async (c) => {
-      await lockOpenProject(p.pro_num, c);
+      await lockOpenProject(p.pro_num, me, c);
       const out: number[] = [];
       for (const v of list) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
       return { ids: out, reopened: await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c) };
@@ -167,7 +167,7 @@ export async function addLineRow(input: { pro_num: number; once: string } & Reco
     fd.set("_once", String(input?.once ?? ""));
     if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
     const { id, reopened } = await tx(async (c) => {
-      await lockOpenProject(p.pro_num, c, locked);
+      await lockOpenProject(p.pro_num, me, c, locked);
       const id = await insertLine(p.pro_num, v, me.neo_id, c);
       return { id, reopened: await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c) };
     });
@@ -301,7 +301,7 @@ export async function saveLinesBulk(fd: FormData) {
     if (fresh.length && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const { ids, reopened } = await tx(async (c) => {
       // 잠긴 프로젝트는 고칠 줄이 없고(lineEditable) 관리팀의 조정 줄만 들어온다(canAddLine)
-      await lockOpenProject(p.pro_num, c, locked && !changes.length);
+      await lockOpenProject(p.pro_num, me, c, locked && !changes.length);
       const held = await lockLinesForEdit(changes.map((ch) => ch.line), c);
       for (const ch of changes) await writeRow(ch, held.get(Number(ch.line.num))!, me.neo_id, c);
       const out: number[] = [];
@@ -338,7 +338,7 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
     if (!sameVer(sent, now))
       return { ok: false, msg: "이 화면을 연 뒤에 다른 사람이 이 항목을 고쳤습니다. 확인하고 「수정」을 한 번 더 누르면 내 내용으로 저장됩니다.", ver: now };
     const reopened = await tx(async (c) => {
-      await lockOpenProject(p.pro_num, c);
+      await lockOpenProject(p.pro_num, me, c);
       await writeRow(ch, await lockLineForEdit(line, c), me.neo_id, c);
       return reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c);
     });
@@ -379,7 +379,7 @@ export async function removeLine(fd: FormData) {
     if (!orphanCard && !lineEditable(line, p, pay)) throw new FormError("페이먼트 결재가 진행 중이거나 승인된 항목은 지울 수 없습니다.");
     if (pay) throw new FormError(`페이먼트(P.NO ${pay.num})에 묶인 항목입니다. 페이먼트를 먼저 지워 주세요.`);
     const reopened = await tx(async (c) => {
-      await lockOpenProject(p.pro_num, c);
+      await lockOpenProject(p.pro_num, me, c);
       await deleteLine(await lockLineForEdit(line, c, { forDelete: true, mayDropOrphanCard: isMgmt(me) }), c);
       return reopenLeaderReview(p.pro_num, me, "견적 항목 삭제", c);
     });

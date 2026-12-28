@@ -150,7 +150,7 @@ describe("견적 줄 잠금", () => {
 
 describe("지급요청", () => {
   const pay = (o: Record<string, string | null>) => ({
-    pay_wirteid: "staff", REQ_MANAGER: "N", REQ_MANAGER_ID: "lead", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "Y", leader_now: "lead", due_date: null, ...o,
+    pay_wirteid: "staff", REQ_MANAGER: "N", REQ_MANAGER_ID: "lead", REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "Y", leader_now: "lead", due_date: null, last_action: null, ...o,
   });
   it("막힌 상태가 없다: 대표 승인 전이고 반려·임시저장이 아니면 누군가 결재할 수 있고, 아니면 작성자가 고칠 수 있다 (옛 자료 조합 전부)", () => {
     const stuck: string[] = [];

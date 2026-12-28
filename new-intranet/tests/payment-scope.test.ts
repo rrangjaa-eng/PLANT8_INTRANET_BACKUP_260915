@@ -16,7 +16,7 @@ afterAll(async () => { await pool().end(); });
 
 describe("지급요청 열람 범위 (규칙)", () => {
   // 승인요청이 올라와 팀장 결재를 기다리는 건. 작성자 kim 의 지금 팀장은 bear
-  const pay = { pay_wirteid: "kim", REQ_MANAGER_ID: "bear", PAY_STATUS: "Y", REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", leader_now: "bear", due_date: null };
+  const pay = { pay_wirteid: "kim", REQ_MANAGER_ID: "bear", PAY_STATUS: "Y", REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N", leader_now: "bear", due_date: null, last_action: null };
   it("경영관리는 전부", () => expect(canSeePayment(m({ neo_team: "경영관리", neo_subteam: "관리팀", neo_id: "x" }), pay, "기획2팀")).toBe(true));
   it("일반 직원은 자기가 올린 것만", () => {
     expect(canSeePayment(m({ neo_id: "kim" }), pay, "기획1팀")).toBe(true);
@@ -37,7 +37,7 @@ describe("지급요청 열람 범위 (규칙)", () => {
       expect(canSeePayment(old, { ...pay, PAY_STATUS: "R", leader_now }, "기획1팀")).toBe(false);
     }
     // 지금 팀장은 예전 팀장이 승인한 건도 관리팀 승인 전이면 보고 취소할 수 있다
-    expect(canSeePayment(m({ neo_id: "helen", neo_manager: "기획3팀", neo_subteam: "기획3팀" }), { ...pay, REQ_MANAGER: "Y", leader_now: "helen", due_date: null }, "기획1팀")).toBe(true);
+    expect(canSeePayment(m({ neo_id: "helen", neo_manager: "기획3팀", neo_subteam: "기획3팀" }), { ...pay, REQ_MANAGER: "Y", leader_now: "helen", due_date: null, last_action: null }, "기획1팀")).toBe(true);
   });
 });
 

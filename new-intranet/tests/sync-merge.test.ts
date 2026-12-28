@@ -555,12 +555,37 @@ describe("출처·중복 의심·묶음 (사용자 결정 12-17)", () => {
     expect(await all(`SELECT num, pay_status FROM ${T(lv, "QUOTATION_LINE")} ORDER BY num`)).toEqual([{ num: 1, pay_status: "N" }, { num: 2, pay_status: "Y" }]);
     expect(await logs("양쪽수정")).toEqual([{ tbl: "QUOTATION_LINE", pk: "1" }, { tbl: "QUOTATION_PAYMENT", pk: "20" }]);
     // 결재 칸을 예전 인트라넷 값으로 바꾼 21번만 결재 기록에 「예전 인트라넷에서 바뀜」이 남는다 (결재란이 옛 결재자 이름을 보이지 않게)
-    expect(await all(`SELECT target, target_num, action, actor_name FROM ${T(lv, "app_approval_log")} ORDER BY id`)).toEqual([
-      { target: "payment", target_num: 21, action: "oldIntranet", actor_name: "예전 인트라넷" },
+    expect(await all(`SELECT target, target_num, action, actor_name, reason FROM ${T(lv, "app_approval_log")} ORDER BY id`)).toEqual([
+      // 요청 칸이 켜졌으므로 며칠째 기다리는지는 이때부터 센다
+      { target: "payment", target_num: 21, action: "oldIntranet", actor_name: "예전 인트라넷", reason: "승인요청" },
     ]);
     // 다시 돌려도(바뀐 것 없음) 더 남기지 않는다
     await mergeAws(c!, names, { originKnown: true });
     expect((await all(`SELECT id FROM ${T(lv, "app_approval_log")}`)).length).toBe(1);
+  });
+  it("프로젝트를 먼저 잠근 화면 저장이 줄까지 고치는 동안, 반영은 줄을 잠근 채 프로젝트를 기다리지 않는다(교착 없음)", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const lv = names.live, st = names.stage;
+    await run(`UPDATE ${T(st, "QUOTATION_LINE")} SET quo_price = 150 WHERE num = 1`);
+    await run(`UPDATE ${T(st, "fone_project")} SET client = '라사' WHERE pro_num = 10`);
+    const me = await pool().getConnection();
+    try {
+      await me.beginTransaction();
+      await me.query(`SELECT 1 FROM ${T(lv, "fone_project")} WHERE pro_num = 10 FOR UPDATE`);
+      let ended = false;
+      const merging = mergeAws(c!, names, { originKnown: true }).finally(() => { ended = true; });
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(ended).toBe(false); // 프로젝트를 기다리는 중
+      await me.query("SET SESSION innodb_lock_wait_timeout = 3");
+      await me.query(`UPDATE ${T(lv, "QUOTATION_LINE")} SET quo_soo = 2 WHERE num = 1`); // 줄은 비어 있어 바로 고친다
+      await me.commit();
+      await merging;
+    } finally {
+      await me.rollback();
+      me.destroy();
+    }
+    expect((await all<{ client: string }>(`SELECT client FROM ${T(lv, "fone_project")} WHERE pro_num = 10`))[0].client).toBe("라사");
   });
   it("진행 상태가 빈 값 → N 으로만 바뀐 것은 결재가 바뀐 것이 아니다: 받되 「예전 인트라넷에서 바뀜」을 남기지 않는다", async (ctx) => {
     if (!up) return ctx.skip();

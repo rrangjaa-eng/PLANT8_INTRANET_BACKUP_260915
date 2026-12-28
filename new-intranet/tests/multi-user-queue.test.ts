@@ -49,7 +49,7 @@ const lead: Member = { ...base, neo_id: `${P}lead`, neo_name: "큐팀장", neo_m
 const admin: Member = { ...base, neo_id: `${P}admin`, neo_name: "큐관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin" };
 const ceo: Member = { ...base, neo_id: `${P}ceo`, neo_name: "큐대표", neo_team: "대표", neo_subteam: "대표", neo_manager: "ceo" };
 const today = "2026-12-28";
-const flags = (o: Partial<PaymentFlags>): PaymentFlags => ({ pay_wirteid: staff.neo_id, REQ_MANAGER: "N", REQ_MANAGER_ID: lead.neo_id, REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "Y", leader_now: lead.neo_id, due_date: null, ...o });
+const flags = (o: Partial<PaymentFlags>): PaymentFlags => ({ pay_wirteid: staff.neo_id, REQ_MANAGER: "N", REQ_MANAGER_ID: lead.neo_id, REQ_ADMIN: "N", REQ_CEO: "N", PAY_STATUS: "Y", leader_now: lead.neo_id, due_date: null, last_action: null, ...o });
 
 describe("새 결재 규칙", () => {
   it("지급예정일 당일부터 대표 승인이 끝난 건은 반려하지 못한다. 승인 전 건은 날짜와 상관없이 반려한다", () => {
@@ -150,7 +150,7 @@ describe("화면 규칙과 SQL 짝", () => {
   it("행사 끝나는 날: eventEndSql 은 eventEndIso 와 같은 답", async (ctx) => {
     if (!up) return ctx.skip();
     const real = (await rows<{ d: string | null }>("SELECT DISTINCT project_date d FROM fone_project")).map((x) => x.d);
-    const all = [...new Set([...real, null, "", "미정", "2026.12.24", "2026-12-20 ~ 2026-12-23", "2026/12/20-2026/12/24", " 2026.1.5 ", "2026.02.30", "2026.12.31-2027.01.02", "2026.12.24 오후"])];
+    const all = [...new Set([...real, null, "", "미정", "2026.12.24", "2026-12-20 ~ 2026-12-23", "2026/12/20-2026/12/24", " 2026.1.5 ", "2026.02.30", "2026.12.31-2027.01.02", "2026.02.10-2026.02.31", "2026.02.31-2026.03.02", "2026.12.24 오후"])];
     const got = await rows<{ v: string | null; e: string | null }>(
       all.map(() => `SELECT v, DATE_FORMAT(${eventEndSql("v")}, '%Y-%m-%d') e FROM (SELECT ? v) t`).join(" UNION ALL "), all);
     const bad = got.map((x) => ({ v: x.v, sql: x.e, js: eventEndIso(x.v) })).filter((x) => x.sql !== x.js);
@@ -242,6 +242,30 @@ describe("결재 흐름 (로컬 DB)", () => {
     expect(await act(s, "adminApprove", admin)).toMatchObject({ ceoPassed: false });
     expect(paymentStepNow((await getPayment(s))!)).toBe("ceo");
   });
+  it("대표 단계 자동 완료는 요청할 때 대표였던 건만: 뒤에 대표가 된 직원의 건, 기록 뒤에 다른 일이 있던 건은 대표 승인이 남는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await pay(ceo);
+    // 요청 뒤 예전 인트라넷에서 결재가 바뀌면 새 요청으로 본다
+    await exec("INSERT INTO app_approval_log (target, target_num, pro_num, action, actor_id, actor_name, created_at) VALUES ('payment', ?, ?, 'oldIntranet', '', '예전 인트라넷', '2026-12-28 10:00:00')", [n, pro]);
+    expect(await act(n, "adminApprove", admin)).toMatchObject({ ceoPassed: false });
+    const s = await pay(staff);
+    await act(s, "leaderApprove", lead);
+    await exec("UPDATE fone_member SET neo_team = '대표', neo_subteam = '대표', neo_manager = 'ceo' WHERE neo_id = ?", [staff.neo_id]);
+    try {
+      expect(await act(s, "adminApprove", admin)).toMatchObject({ ceoPassed: false });
+    } finally {
+      await exec("UPDATE fone_member SET neo_team = ?, neo_subteam = ?, neo_manager = ? WHERE neo_id = ?", [staff.neo_team, staff.neo_subteam, staff.neo_manager, staff.neo_id]);
+    }
+    expect((await getPayment(s))!.REQ_CEO).not.toBe("Y");
+  });
+  it("관리팀장이 올려 관리팀 단계까지 자동으로 통과한 건도 대표가 승인하기 전에는 요청을 취소한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await pay(admin);
+    expect(await getPayment(n)).toMatchObject({ REQ_ADMIN: "Y", last_action: "adminAuto" });
+    expect(await act(n, "requestCancel", admin)).toBeTruthy();
+    // 사람이 승인한 관리팀 단계는 되돌리지 못한다
+    expect(canCancelRequest(admin, flags({ pay_wirteid: admin.neo_id, REQ_MANAGER: "Y", REQ_MANAGER_ID: admin.neo_id, REQ_ADMIN: "Y", last_action: "adminApprove" }))).toBe(false);
+  });
   it("지급예정일: 여러 건을 한 번에 저장하고, 기간으로 찾고, 바뀐 것은 전 날짜와 함께 보인다", async (ctx) => {
     if (!up) return ctx.skip();
     const a = await pay(staff), b = await pay(staff), draft = await pay(staff, "100,000", false);
@@ -279,6 +303,15 @@ describe("결재 흐름 (로컬 DB)", () => {
     const s = await of(staff);
     expect([s.list.map((x) => x.num), s.hidden]).toEqual([[b], 1]);
     expect((await sameMoneyOf(admin, (await getPayment(await pay(staff, "778,000")))!)).list).toEqual([]);
+    // 내가 올린 건이라도 볼 수 없게 된 프로젝트의 것은 수로만
+    const target = (await getPayment(a))!;
+    await exec("UPDATE fone_project SET subteam = '__q다른팀' WHERE pro_num = ?", [pro]);
+    try {
+      const h = await sameMoneyOf(staff, target);
+      expect([h.list.length, h.hidden]).toEqual([0, 2]);
+    } finally {
+      await exec("UPDATE fone_project SET subteam = ? WHERE pro_num = ?", [T, pro]);
+    }
   });
   it("업체 계좌를 바꾼 사람과 날을 30일 동안 보인다. 계좌번호는 가려진 채로", async (ctx) => {
     if (!up) return ctx.skip();
@@ -289,6 +322,23 @@ describe("결재 흐름 (로컬 DB)", () => {
     expect(e?.after).toMatch(/7777$/);
     expect(e?.after).not.toContain("999");
     expect(await accountEdited(CO, addDaysIso(kstTodayIso(), 40))).toBeNull();
+    // 다른 업체의 이름을 이 업체명으로 바꾸거나 지우고 새로 등록한 것도 보인다. 처음 거래하는 업체의 등록은 보이지 않는다
+    await audit(staff, { kind: "partner", action: "수정", num: partner, title: CO, before: { company: "__q옛업체" }, after: { company: CO } } as never);
+    expect(await accountEdited(CO)).toMatchObject({ kind: "account" });
+    await pay(staff, "333,000");
+    await exec("UPDATE QUOTATION_PAYMENT SET app_date = '2026-01-05' WHERE com_name = ? AND pay_money = '333,000'", [CO]);
+    expect(await accountEdited(CO)).toMatchObject({ kind: "renamed", before: "__q옛업체" });
+    await audit(staff, { kind: "partner", action: "추가", num: partner, title: CO, after: { company: CO } } as never);
+    expect(await accountEdited(CO)).toMatchObject({ kind: "added" });
+  });
+  it("프로젝트 반려는 잠근 뒤 지금 담당 팀의 팀장인지 다시 본다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await exec("UPDATE fone_project SET subteam = '__q다른팀', confirm_manager = 'Y' WHERE pro_num = ?", [pro]);
+    try {
+      await expect(rejectProject(pro, "leaderReject", lead, "견적 확인")).rejects.toThrow(/담당 팀이나 공통 여부가 바뀌어/);
+    } finally {
+      await exec("UPDATE fone_project SET subteam = ?, confirm_manager = 'N' WHERE pro_num = ?", [T, pro]);
+    }
   });
   it("화면을 연 뒤 담당 팀이 바뀌면 저장·결재·요청 취소·삭제를 모두 막는다", async (ctx) => {
     if (!up) return ctx.skip();

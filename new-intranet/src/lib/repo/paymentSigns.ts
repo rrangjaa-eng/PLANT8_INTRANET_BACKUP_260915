@@ -1,8 +1,8 @@
-import { pool, rows, type Db } from "../db";
+import { one, pool, rows, type Db } from "../db";
 import { addDaysIso, kstTodayIso, showDate } from "../dates";
 import { audit, isAccountKey } from "../audit";
 import { sqlMoney, toInt } from "../money";
-import { teamName, type Member } from "../roles";
+import { sameName, teamName, type Member } from "../roles";
 import { teamNameSql } from "../roleSql";
 import { getPayments, visiblePaymentNums, type Payment } from "./payments";
 
@@ -18,7 +18,7 @@ export const ACCOUNT_NOTE_DAYS = 30;
 
 /* ───── 변경 기록에서 읽는 것 ───── */
 
-type Logged = { target_num: number; actor_name: string | null; actor_id: string; created_at: string; detail: string | null };
+type Logged = { target_num: number; actor_name: string | null; actor_id: string; created_at: string; action: string; detail: string | null };
 const changesOf = (detail: string | null): Record<string, [string, string]> => {
   try {
     return (JSON.parse(detail ?? "{}") as { changes?: Record<string, [string, string]> }).changes ?? {};
@@ -26,10 +26,10 @@ const changesOf = (detail: string | null): Record<string, [string, string]> => {
     return {}; // 잘린 옛 기록: 읽을 수 없으면 보이지 않는다
   }
 };
-const recentEdits = (kind: "payment" | "partner", nums: number[], days: number, today: string, db: Db) =>
+const recentEdits = (kind: "payment" | "partner", nums: number[], days: number, today: string, db: Db, added = false) =>
   rows<Logged>(
-    `SELECT target_num, actor_name, actor_id, created_at, detail FROM app_audit_log
-      WHERE kind = ? AND action = '수정' AND target_num IN (${nums.map(() => "?").join(",")}) AND created_at >= ? ORDER BY id DESC`,
+    `SELECT target_num, actor_name, actor_id, created_at, action, detail FROM app_audit_log
+      WHERE kind = ? AND action IN ('수정'${added ? ", '추가'" : ""}) AND target_num IN (${nums.map(() => "?").join(",")}) AND created_at >= ? ORDER BY id DESC`,
     [kind, ...nums, addDaysIso(today, -days)],
     db,
   );
@@ -57,18 +57,31 @@ export async function dueChanges(pays: { num: number; due_date: string | null }[
   return out;
 }
 
-export type AccountEdit = { who: string; at: string; before: string; after: string };
-/** 이 업체의 등록 계좌를 최근(ACCOUNT_NOTE_DAYS)에 누가 바꿨나. 같은 이름의 업체가 여럿이면 모두 본다. 계좌번호는 기록에 가려진 대로(끝 4자리) */
+/** kind: account 등록 계좌를 고침, added 업체를 (지우고) 새로 등록, renamed 다른 업체의 이름을 이 업체명으로 바꿈(before = 예전 이름) */
+export type AccountEdit = { kind: "account" | "added" | "renamed"; who: string; at: string; before: string; after: string };
+/**
+ * 이 업체명으로 돈을 보낼 등록 계좌가 최근(ACCOUNT_NOTE_DAYS)에 누구 손으로 달라졌나. 같은 이름의 업체가 여럿이면 모두 본다. 계좌번호는 기록에 가려진 대로(끝 4자리).
+ * 계좌 칸을 고친 것만 보면, 업체를 지우고 다시 등록하거나 다른 업체의 이름을 바꿔 계좌를 갈아 끼운 것은 보이지 않는다.
+ * 그 두 가지는 이 업체명으로 전부터 페이먼트가 있던 때만 알린다(처음 거래하는 업체의 등록은 늘 있는 일이다).
+ */
 export async function accountEdited(company: string, today = kstTodayIso(), db: Db = pool()): Promise<AccountEdit | null> {
   if (!teamName(company)) return null;
   const ids = await rows<{ num: number }>(`SELECT num FROM fone_partners WHERE ${teamNameSql("company")} = ?`, [teamName(company)], db);
   if (!ids.length) return null;
-  for (const l of await recentEdits("partner", ids.map((x) => x.num), ACCOUNT_NOTE_DAYS, today, db)) {
-    const hit = Object.entries(changesOf(l.detail)).find(([k]) => isAccountKey(k));
-    if (hit) return { who: l.actor_name || l.actor_id, at: l.created_at, before: hit[1][0], after: hit[1][1] };
+  for (const l of await recentEdits("partner", ids.map((x) => x.num), ACCOUNT_NOTE_DAYS, today, db, true)) {
+    const c = changesOf(l.detail), by = { who: l.actor_name || l.actor_id, at: l.created_at };
+    const hit = Object.entries(c).find(([k]) => isAccountKey(k));
+    const renamed = l.action === "수정" && c.company && sameName(c.company[1], company) && !sameName(c.company[0], company);
+    if ((renamed || l.action === "추가") && (await paidBefore(company, l.created_at, db)))
+      return { ...by, kind: renamed ? "renamed" : "added", before: renamed ? c.company[0] : "", after: "" };
+    if (l.action === "수정" && hit) return { ...by, kind: "account", before: hit[1][0], after: hit[1][1] };
   }
   return null;
 }
+
+/** 이 업체명의 페이먼트가 그날보다 앞서 있었나 */
+const paidBefore = async (company: string, at: string, db: Db) =>
+  !!(await one(`SELECT 1 x FROM QUOTATION_PAYMENT A WHERE ${teamNameSql("A.com_name")} = ? AND A.app_date < ? LIMIT 1`, [teamName(company), at.slice(0, 10)], db));
 
 /* ───── 같은 업체·금액 ───── */
 

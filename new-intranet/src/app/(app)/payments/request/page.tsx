@@ -10,7 +10,7 @@ import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso, kstTodayDot } from "@/lib/dates";
 import { isAdminTeam, isCeo, isMgmt, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { AUTO_PASS_LABEL, groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, payoutPassed, payoutPassedText, projectLocked, toInt } from "@/lib/rules";
+import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, payoutPassed, payoutPassedText, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, payNotes, requestAmounts } from "@/lib/payAmount";
@@ -47,7 +47,7 @@ import { yes } from "@/lib/flags";
 export const metadata = { title: "페이먼트" };
 
 /** 결재 기록 이름: 승인요청 + 결재 동작 이름표(rules.ts 한 곳) */
-const ACTION: Record<string, string> = { request: "승인요청", ...PAYMENT_ACTION_LABEL, ...AUTO_PASS_LABEL, [OLD_INTRANET_ACTION]: OLD_INTRANET_LABEL };
+const ACTION: Record<string, string> = { request: "승인요청", ...PAYMENT_ACTION_LABEL, ...AUTO_PASS_LABEL, [CEO_OWN_REQUEST]: CEO_OWN_LABEL, [OLD_INTRANET_ACTION]: OLD_INTRANET_LABEL };
 
 
 /** 지급요청서 (옛 preview/paymentwrite 팝업) */
@@ -254,7 +254,11 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         </p>
       )}
       {edited && (
-        <p className="pay-gap noprint" role="note"><span className="chip danger">계좌 바뀜</span> 업체 등록 계좌가 {showDate(edited.at)}에 {edited.who} 님에 의해 바뀌었습니다{edited.before || edited.after ? ` (${edited.before || "없음"} → ${edited.after || "없음"})` : ""}. 업체에 맞는 계좌인지 확인해 주세요.</p>
+        <p className="pay-gap noprint" role="note"><span className="chip danger">계좌 바뀜</span> {
+          edited.kind === "added" ? <>전부터 지급하던 업체명인데, {showDate(edited.at)}에 {edited.who} 님이 업체를 새로 등록했습니다</>
+          : edited.kind === "renamed" ? <>전부터 지급하던 업체명인데, {showDate(edited.at)}에 {edited.who} 님이 다른 업체({edited.before || "이름 없음"})의 이름을 이 업체명으로 바꿨습니다</>
+          : <>업체 등록 계좌가 {showDate(edited.at)}에 {edited.who} 님에 의해 바뀌었습니다{edited.before || edited.after ? ` (${edited.before || "없음"} → ${edited.after || "없음"})` : ""}</>
+        }. 업체에 맞는 계좌인지 확인해 주세요.</p>
       )}
       {same && same.list.length + same.hidden > 0 && (
         <p className="pay-gap noprint" role="note">

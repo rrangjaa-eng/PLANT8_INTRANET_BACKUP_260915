@@ -27,7 +27,7 @@ import { nowKst, yearOfDateSql } from "../src/lib/dates";
 import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
 import { RESERVE_CLIENT_REFS, RESERVE_PROJECT_REFS } from "../src/lib/reserveRules";
-import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql, projectChildBlockSql, quoNumHasSql } from "../src/lib/rules";
+import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql, projectChildBlockSql, quoNumHasSql, REQUEST_AGAIN } from "../src/lib/rules";
 import { yesSql } from "../src/lib/flags";
 import { cardEventOf } from "../src/lib/cardKinds";
 import { teamNameSql } from "../src/lib/roleSql";
@@ -397,6 +397,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
     out.passwordChanged = r.map((x) => x.neo_id);
   }
 
+  const touched = await touchedProjects(c, names, plan);
   // 반영 트랜잭션은 「읽은 뒤 확정」 격리(READ COMMITTED)로 돈다.
   // 기본(REPEATABLE READ)에서는 새 DB 표를 훑는 UPDATE·INSERT…SELECT 가 훑은 줄과 그 사이 틈을 모두 잠가,
   // 예전 인트라넷에서 바뀐 줄이 몇 개뿐이어도 반영이 끝날 때까지 직원 저장이 기다리다 「다른 사람이 저장 중」으로 막혔다.
@@ -406,6 +407,9 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   await c.beginTransaction();
   const lockedFrom = Date.now();
   try {
+    // 잠그는 차례는 어디서나 프로젝트 → 줄 → 페이먼트다. 반영은 표 차례(줄·페이먼트 먼저, 프로젝트 맨 끝)로 돌므로, 건드릴 프로젝트를 먼저 번호 순으로 잠가 둔다.
+    // 안 그러면 프로젝트를 잠그고 줄을 기다리는 화면 저장과 서로 기다려(교착) 한쪽이 되돌려진다
+    if (touched.length) await c.query(`SELECT pro_num FROM ${t(live, "fone_project")} WHERE pro_num IN (?) ORDER BY pro_num FOR UPDATE`, [touched]);
     const approvals = await snapshotApprovals(c, live, plan, liveTables);
     for (const p of plan) {
       const L = t(live, p.table), B = t(base, p.table), N = t(stage, p.table);
@@ -582,6 +586,25 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   return out;
 }
 
+/**
+ * 이번 회차에 건드릴 프로젝트 번호(작은 번호부터): 프로젝트 번호 칸이 있는 표에서 지난 기준과 이번 덤프가 다른 줄(추가·수정·삭제)의 프로젝트.
+ * 기준이 없는 표는 처음 옮기는 때(화면 저장이 없는 때)라 세지 않는다.
+ */
+async function touchedProjects(c: PoolConnection, { base, stage }: MergeNames, plan: PlanRow[]): Promise<number[]> {
+  const out = new Set<number>();
+  for (const p of plan) {
+    const col = p.table === "CARD_USED" ? "event_num" : "pro_num";
+    if (!p.hasBase || !p.cols.includes(col)) continue;
+    const B = t(base, p.table), N = t(stage, p.table);
+    const on = p.pk.map((k) => `a.${q(k)} = b.${q(k)}`).join(" AND ");
+    const differs = [...new Set([...cmpOf(p), ...(p.pk.includes(col) ? [] : [col])])].map((k) => same(`a.${q(k)}`, `b.${q(k)}`)).join(" AND ") || "1";
+    for (const [from, to] of [[N, B], [B, N]])
+      for (const r of await rowsOf<{ n: number }>(c, `SELECT DISTINCT a.${q(col)} n FROM ${from} a LEFT JOIN ${to} b ON ${on} WHERE b.${q(p.pk[0])} IS NULL OR NOT (${differs})`))
+        if (Number(r.n) > 0) out.add(Number(r.n));
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
 /** 결재 칸이 있는 표: 가져오기가 이 칸을 바꾸면 결재 기록(app_approval_log)에 「예전 인트라넷에서 바뀜」을 남긴다 */
 const APPROVAL_TABLES = [
   { table: "QUOTATION_PAYMENT", key: "num", target: "payment", cols: ["PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"] },
@@ -603,15 +626,19 @@ async function snapshotApprovals(c: PoolConnection, live: string, plan: PlanRow[
   }
   return out;
 }
-/** 반영 뒤 결재 칸이 바뀐 줄(전부터 있던 줄)마다 결재 기록을 하나 남긴다. 결재란·반려 안내는 이 뒤 기록만 믿는다 */
+/**
+ * 반영 뒤 결재 칸이 바뀐 줄(전부터 있던 줄)마다 결재 기록을 하나 남긴다. 결재란·반려 안내는 이 뒤 기록만 믿는다.
+ * 첫 칸(PAY_STATUS·confirm_manager)이 요청으로 켜졌으면 사유에 「승인요청」을 적는다: 며칠째 기다리는지(REQUEST_LOG·PROJECT_REQUESTED_SQL)가 옛 요청일부터 세지 않게.
+ */
 async function noteApprovalChanges(c: PoolConnection, live: string, snaps: ApprovalSnap, runAt: string): Promise<number> {
+  const on = (f: string) => `(SUBSTRING_INDEX(${f}, '|', 1) IN ('Y', '1'))`;
   let n = 0;
   for (const s of snaps) {
     n += await affected(
       c,
       `INSERT INTO ${t(live, "app_approval_log")} (target, target_num, pro_num, action, actor_id, actor_name, reason, created_at)
-       SELECT ?, x.${q(s.key)}, x.pro_num, ?, '', '예전 인트라넷', NULL, ? FROM ${t(live, s.table)} x JOIN ${s.tmp} b ON b.k = x.${q(s.key)} WHERE b.f <> ${s.flags}`,
-      [s.target, OLD_INTRANET_ACTION, runAt],
+       SELECT ?, x.${q(s.key)}, x.pro_num, ?, '', '예전 인트라넷', IF(${on("b.f")} = 0 AND ${on(s.flags)} = 1, ?, NULL), ? FROM ${t(live, s.table)} x JOIN ${s.tmp} b ON b.k = x.${q(s.key)} WHERE b.f <> ${s.flags}`,
+      [s.target, OLD_INTRANET_ACTION, REQUEST_AGAIN, runAt],
   );
     await c.query(`DROP TEMPORARY TABLE IF EXISTS ${s.tmp}`);
   }

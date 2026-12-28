@@ -1,7 +1,7 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
-import { commonValue, isAdminTeam, isCeo, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
+import { canSeeProject, commonValue, isAdminTeam, isCeo, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS } from "../reserveRules";
-import { adjustPickedSql, AUTO_PASS_LABEL, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
+import { adjustPickedSql, AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, projectActions, REQUEST_AGAIN, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -19,6 +19,7 @@ import { sameVer, verJoin, verOf } from "../ver";
 import { lockFresh } from "../fresh";
 import { LINE_BODY, LINE_VER } from "./lines";
 import { holdClient } from "./masters";
+import { leaderIdForSubteam } from "./members";
 
 
 export type Project = {
@@ -174,7 +175,7 @@ export const PROJECT_SORT: Record<string, string> = {
   ceo: `CASE WHEN ${yesSql("p.confirm_ceo")} THEN 1 ELSE 0 END`,
 };
 
-const PROJECT_REQUESTED_SQL = "(SELECT MAX(LQ.created_at) FROM app_approval_log LQ WHERE LQ.target = 'project' AND LQ.target_num = p.pro_num AND LQ.action = 'manager')";
+const PROJECT_REQUESTED_SQL = "(SELECT MAX(LQ.created_at) FROM app_approval_log LQ WHERE LQ.target = 'project' AND LQ.target_num = p.pro_num AND (LQ.action = 'manager' OR (LQ.action = '" + OLD_INTRANET_ACTION + "' AND LQ.reason = '" + REQUEST_AGAIN + "')))";
 PROJECT_SORT.req = PROJECT_REQUESTED_SQL;
 /** 결재 대기의 처음 차례: 오래 기다린 것부터. 요청한 때를 모르는 옛 건은 그보다 앞이다 */
 export const PROJECT_QUEUE_ORDER = `${PROJECT_REQUESTED_SQL} ASC, p.pro_num ASC`;
@@ -537,6 +538,18 @@ export const deleteProject = async (proNum: number, guard?: (p: Project, n: Proj
   });
 };
 
+/**
+ * 프로젝트에 딸린 것(승인·견적 항목·페이먼트)을 바꾸는 트랜잭션은 이것으로 시작한다: 프로젝트를 먼저 잠그고, 지금도 볼 수 있는 프로젝트인지 잠근 값으로 다시 본다.
+ * 화면·동작이 처음 확인한 뒤 담당 팀이 바뀌거나 공통이 풀리면, 승인 칸이나 잠근 줄·페이먼트만 봐서는 권한이 없어진 것을 모른다.
+ */
+export async function lockSeenProject(proNum: number, me: Member, c: Db): Promise<Project> {
+  const p = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
+  if (!p) throw new FormError("그사이 삭제된 프로젝트입니다.");
+  if (!canSeeProject(me, p)) throw new FormError(NOT_SEEN);
+  return p;
+}
+export const NOT_SEEN = "그사이 프로젝트의 담당 팀이나 공통 여부가 바뀌어 권한이 없습니다. 목록을 새로 불러와 확인해 주세요.";
+
 const FLAG = { manager: "confirm_manager", leader: "confirm_kuckjang", admin: "confirm_admin", ceo: "confirm_ceo" } as const;
 /** 각 승인이 서려면 앞 단계가 어떠해야 하는가 (rules.projectActions 와 같은 조건) */
 const WAITS = projectWaitsSql();
@@ -562,6 +575,7 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
     const col = FLAG[step];
     const cur = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     if (!cur) return false;
+    if (!canSeeProject(actor, cur)) throw new FormError(NOT_SEEN);
     if (step === "manager") {
       const wait = projectRequestWait(cur);
       if (wait) throw new FormError(wait.text);
@@ -585,13 +599,8 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
  * 같은 트랜잭션 안에서 부른다. 관리팀 승인(setProjectFlag)은 이 잠금이 풀린 뒤에 돌아, 고친 내용을 보지 못한 채 승인되지 않는다.
  * allowLocked: 잠긴 프로젝트에 관리팀이 조정 줄을 더할 때(rules.canAddLine 으로 이미 가린 경우). 행은 잠그되 승인 상태로 막지 않는다.
  */
-export async function lockOpenProject(proNum: number, db: Db, allowLocked = false): Promise<void> {
-  const p = await one<{ confirm_admin: string | null; confirm_ceo: string | null }>(
-    "SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE",
-    [proNum],
-    db,
-  );
-  if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
+export async function lockOpenProject(proNum: number, me: Member, db: Db, allowLocked = false): Promise<void> {
+  const p = await lockSeenProject(proNum, me, db);
   if (!allowLocked && (yes(p.confirm_admin) || yes(p.confirm_ceo)))
     throw new FormError("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
 }
@@ -630,6 +639,9 @@ const REJECT_WHEN: Record<ProjectRejectAction, string> = {
  */
 export async function rejectProject(proNum: number, action: ProjectRejectAction, actor: Member, reason: string): Promise<boolean> {
   return tx(async (c) => {
+    // 담당 팀이 그사이 바뀌었으면 팀장도 바뀐다: 잠근 값으로 팀장을 다시 찾아 같은 규칙으로 본다
+    const p = await lockSeenProject(proNum, actor, c);
+    if (!projectActions(actor, p, await leaderIdForSubteam(p.subteam, c)).includes(action)) return false;
     const r = await exec(
       `UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ? AND ${REJECT_WHEN[action]}`,
       [proNum],
@@ -697,6 +709,7 @@ const APPROVAL_STEP: Record<string, { action: string; label: string }> = {
   ceoCancel: { action: "승인취소", label: "대표가 승인을 모두 취소" },
   reopen: { action: "승인취소", label: "팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풂" },
   request: { action: "승인요청", label: "지급 승인요청" },
+  [CEO_OWN_REQUEST]: { action: "승인요청", label: CEO_OWN_LABEL },
   [OLD_INTRANET_ACTION]: { action: "가져오기", label: OLD_INTRANET_LABEL },
   ...Object.fromEntries(Object.entries(AUTO_PASS_LABEL).map(([a, label]) => [a, { action: "승인", label }])),
   // 페이먼트 결재 동작: 이름은 rules.ts 이름표, 반려 여부는 isRejectAction 한 곳에서

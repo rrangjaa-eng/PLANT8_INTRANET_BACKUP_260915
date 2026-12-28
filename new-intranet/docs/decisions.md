@@ -446,4 +446,9 @@
 | 2026-12-28 | 여러 명 23·24·25번, 요청 | 페이먼트 목록의 처음 조건은 「올해 + 미완료 건」(결재나 지급이 끝나지 않은 것은 해와 상관없이). 지급예정일 기간 검색과 합계, 여러 건 지급예정일 한 번에 저장, 바뀐 날짜 표시를 둔다 | (app)/payments/page.tsx, src/lib/repo/payments.ts |
 | 2026-12-28 | 여러 명 77·78번, 요청 | PC에서도 결재할 것이 있으면 로그인 뒤 결재 대기를 먼저 연다. 직원의 결재 대기에는 돌아온 건과 결재 중인 내 건을 보인다 | src/lib/device.ts, (app)/inbox/page.tsx |
 | 2026-12-28 | 여러 명 65번, 요청 | 목록은 화면이 쓰는 칸만 읽는다 | src/lib/repo/payments.ts, src/lib/repo/projects.ts |
-| 2026-12-28 | 점검 | 페이먼트 저장·결재·요청 취소·삭제는 프로젝트를 먼저 잠그고, 잠근 담당 팀·공통 여부로 볼 수 있는지 다시 본다(payments.lockSeenProject). 처음 한 번만 확인해, 그사이 담당 팀이 바뀐 사람도 저장할 수 있었다. 잠그는 차례는 프로젝트 → 견적 줄 → 페이먼트 → 법인카드 사용 그대로 | src/lib/repo/payments.ts, tests/multi-user-queue.test.ts |
+| 2026-12-28 | 점검 | 페이먼트 저장·결재·요청 취소·삭제는 프로젝트를 먼저 잠그고, 잠근 담당 팀·공통 여부로 볼 수 있는지 다시 본다(projects.lockSeenProject). 처음 한 번만 확인해, 그사이 담당 팀이 바뀐 사람도 저장할 수 있었다. 잠그는 차례는 프로젝트 → 견적 줄 → 페이먼트 → 법인카드 사용 그대로 | src/lib/repo/payments.ts, tests/multi-user-queue.test.ts |
+| 2026-12-28 | 점검 | 프로젝트 승인·반려·삭제와 견적 항목 저장도 잠근 프로젝트로 볼 수 있는지 다시 본다(projects.lockSeenProject, lockOpenProject). 반려는 지금 담당 팀의 팀장인지까지 다시 본다 | src/lib/repo/projects.ts, src/app/(app)/projects/lineActions.ts |
+| 2026-12-28 | 점검 | 대표가 직접 올린 건이라는 것은 승인요청 때 결재 기록 「대표 본인 건 확인」(rules.CEO_OWN_REQUEST)으로 남긴다. 관리팀 승인 때의 직책으로 짐작하지 않는다. 이 기록이 없던 때 올린 건은 대표가 따로 승인한다 | src/lib/rules.ts, src/lib/repo/payments.ts |
+| 2026-12-28 | 점검 | 15분 가져오기 반영은 건드릴 프로젝트를 번호 순으로 먼저 잠근다(프로젝트 → 줄 → 페이먼트). 예전 인트라넷에서 승인요청된 것은 결재 기록 사유에 「승인요청」을 적어 며칠째인지를 그때부터 센다 | scripts/syncMerge.ts, src/lib/repo/payments.ts, src/lib/repo/projects.ts |
+| 2026-12-28 | 점검 | 「계좌 바뀜」은 계좌를 고친 것뿐 아니라, 전부터 지급하던 업체명으로 업체를 새로 등록하거나 다른 업체의 이름을 바꾼 것도 알린다. 처음 거래하는 업체의 등록은 알리지 않는다 | src/lib/repo/paymentSigns.ts |
+| 2026-12-28 | 점검 | 돌아갈 주소(safePath)는 글자 모양이 아니라 브라우저가 읽은 결과로 앱 안쪽인지 본다. useEffect 는 언제 도는지 늘 적는다(tests/client-effects.test.ts) | src/lib/form.ts, src/components/PickAll.tsx |

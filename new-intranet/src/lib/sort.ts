@@ -75,6 +75,6 @@ export { sqlMoney } from "./money";
 export const eventEndSql = (col: string) => {
   const D = "[0-9]{4}[./-][0-9]{1,2}[./-][0-9]{1,2}";
   const v = teamNameSql(col);
-  const one = `REGEXP_REPLACE(REGEXP_SUBSTR(${v}, '${D}$'), '[/-]', '.')`;
-  return `CASE WHEN ${v} REGEXP '^${D}([[:space:]]*[-~][[:space:]]*${D})?$' THEN STR_TO_DATE(${one}, '%Y.%m.%d') END`;
+  const day = (re: string) => `STR_TO_DATE(REGEXP_REPLACE(REGEXP_SUBSTR(${v}, '${re}'), '[/-]', '.'), '%Y.%m.%d')`;
+  return `CASE WHEN ${v} REGEXP '^${D}([[:space:]]*[-~][[:space:]]*${D})?$' THEN COALESCE(${day(`${D}$`)}, ${day(`^${D}`)}) END`;
 };

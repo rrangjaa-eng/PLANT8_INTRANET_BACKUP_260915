@@ -449,6 +449,8 @@ export type PaymentFlags = {
   leader_now: string | null;
   /** 저장해 둔 지급예정일("2026-12-10"). 없으면 null. 대표가 승인 끝난 건을 반려할 수 있는지(payoutPassed) 가르는 데 쓰므로 늘 채워 넘긴다 */
   due_date: string | null;
+  /** 결재 기록의 마지막 동작(없으면 null). 누가 반려했는지(rejectedStepOf)와, 관리팀 단계가 자동 통과인지 사람이 승인한 것인지(canCancelRequest) 가른다 */
+  last_action: string | null;
 };
 
 export type PaymentAction =
@@ -633,7 +635,9 @@ export const payoutPassedText = (due: string | null) =>
  * 등록자가 팀장이라 승인요청과 함께 통과한 팀장 단계(REQ_MANAGER_ID 가 등록자)는 다른 사람의 승인이 아니다.
  */
 export function canCancelRequest(m: Member, p: PaymentFlags): boolean {
-  if (!sameId(p.pay_wirteid, m.neo_id) || !paymentWaits(p).open || yes(p.REQ_ADMIN)) return false;
+  if (!sameId(p.pay_wirteid, m.neo_id) || !paymentWaits(p).open) return false;
+  // 관리팀장이 올려 함께 통과한 관리팀 단계도 마찬가지다. 사람이 승인했으면 마지막 기록이 adminApprove 다
+  if (yes(p.REQ_ADMIN) && p.last_action !== AUTO_PASS_ACTION.admin) return false;
   return !yes(p.REQ_MANAGER) || sameId(p.REQ_MANAGER_ID, m.neo_id);
 }
 
@@ -705,6 +709,8 @@ export const rejectLabel = (step: PayStep | null | undefined) => (step ? PAYMENT
  * 이 기록 앞의 결재자 이름·반려 사유는 지금 결재 상태와 맞는다고 볼 수 없어, 결재란·반려 안내는 이 뒤 기록만 믿는다.
  */
 export const OLD_INTRANET_ACTION = "oldIntranet";
+/** 가져오기가 남긴 기록 가운데 예전 인트라넷에서 (다시) 승인요청한 것의 사유 글자. 며칠째 기다리는지는 이것도 요청으로 센다 */
+export const REQUEST_AGAIN = "승인요청";
 export const OLD_INTRANET_LABEL = "예전 인트라넷에서 결재 상태가 바뀜";
 /** 반려 안내에 보일 마지막 반려 기록(사유 있는 것). 그 뒤에 예전 인트라넷에서 바뀐 기록이 있으면 없음 */
 export function lastRejectOf<T extends { action: string; reason: string | null }>(log: readonly T[]): T | undefined {
@@ -785,10 +791,11 @@ export const ownPaymentRule = {
   /**
    * 관리팀이 승인하는 순간 대표 단계까지 끝나는 건인가: 대표가 직접 쓰고 직접 승인요청한 페이먼트.
    * 관리팀이 대표가 쓴 초안을 대신 요청한 건은 대표가 아직 올린다고 한 적이 없으므로 대표 승인을 기다린다.
-   * writer: 등록자(없어진 계정이면 undefined), requester: 마지막으로 승인요청한 사람 아이디(결재 기록)
+   * 승인요청할 때 이 규칙으로 정해 기록(CEO_OWN_REQUEST)에 남기고, 승인할 때는 그 기록이 있고 등록자가 여전히 대표인지 본다.
+   * writer: 등록자(없어진 계정이면 undefined), requester: 승인요청한 사람
    */
-  ceoAfterAdmin: (writer: Member | undefined, requester: string | null | undefined) =>
-    !!writer && writer.neo_auth !== 0 && isCeo(writer) && sameId(requester, writer.neo_id),
+  ceoAfterAdmin: (writer: Member | undefined, requester: Member | undefined) =>
+    !!writer && writer.neo_auth !== 0 && isCeo(writer) && sameId(requester?.neo_id, writer.neo_id),
 };
 
 /**
@@ -797,6 +804,9 @@ export const ownPaymentRule = {
  * 결재란 이름(repo payments.signers)은 이 기록의 이름을 그 단계 이름으로 쓴다. 이 동작이 생기기 전 기록(adminApprove + 사유 글자)도 그대로 읽힌다.
  */
 export const AUTO_PASS_ACTION = { admin: "adminAuto", ceo: "ceoAuto" } as const;
+/** 대표가 직접 쓰고 직접 승인요청한 건이라는 기록. 승인요청(request) 바로 뒤에 남긴다 */
+export const CEO_OWN_REQUEST = "ceoOwn";
+export const CEO_OWN_LABEL = "대표 본인 건 확인";
 export const AUTO_PASS_LABEL: Record<string, string> = {
   [AUTO_PASS_ACTION.admin]: "관리팀 자동 통과(등록자 단계)",
   [AUTO_PASS_ACTION.ceo]: "대표 자동 통과(등록자 단계)",
@@ -818,11 +828,11 @@ export function requestTransition(m: Member | undefined, teamLeaderId: string | 
   const flags =
     lv === "admin" && !isCeo(m) ? { REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" }
     : { REQ_MANAGER: "Y", REQ_ADMIN: "N", REQ_CEO: "N" };
-  return { ...flags, REQ_MANAGER_ID: m.neo_id, lineStatus: approvalLineStatus(flags) };
+  return { ...flags, REQ_MANAGER_ID: m.neo_id, lineStatus: approvalLineStatus(flags), ceoOwn: ownPaymentRule.ceoAfterAdmin(m, actor) };
 }
 function staffRequest(teamLeaderId: string | null) {
   const flags = { REQ_MANAGER: "N", REQ_ADMIN: "N", REQ_CEO: "N" };
-  return { ...flags, REQ_MANAGER_ID: teamLeaderId, lineStatus: approvalLineStatus(flags) };
+  return { ...flags, REQ_MANAGER_ID: teamLeaderId, lineStatus: approvalLineStatus(flags), ceoOwn: false };
 }
 
 /** 지급요청서 저장은 어느 단계든 승인이 하나도 나기 전까지만 (팀장 결재가 빠진 채 관리팀·대표 승인이 난 건 포함) */

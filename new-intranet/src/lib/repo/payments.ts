@@ -4,12 +4,12 @@ import { amountMatchSql, PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderRange, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, teamName, type Member } from "../roles";
 import { deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
-import { AUTO_PASS_ACTION, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, ownPaymentRule, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStage, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
+import { AUTO_PASS_ACTION, CEO_OWN_REQUEST, REQUEST_AGAIN, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, ownPaymentRule, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStage, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { yes, yesSql } from "../flags";
 import { LINE_BODY, setLineStatus, type LineRow } from "./lines";
 import { PAYMENT_LINES_SQL, payHasLineSql, setPaymentLines } from "./paymentLines";
-import { logApproval, toFilterOptions, type FilterOptions } from "./projects";
+import { lockSeenProject, logApproval, toFilterOptions, type FilterOptions } from "./projects";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
 import { taxCalcBy, type TaxRule } from "../taxFormula";
@@ -57,6 +57,8 @@ export type Payment = {
   body_reason: string | null;
   /** 묶인 견적 줄의 지금 내용 지문(BODY_LINES) */
   body_lines: string | null;
+  /** 결재 기록의 마지막 동작 (뜻은 rules.ts PaymentFlags.last_action) */
+  last_action: string | null;
 };
 
 /**
@@ -97,7 +99,9 @@ const BODY_EXTRA = [
 const DUE_DATE = "(SELECT DATE_FORMAT(DU.due_date, '%Y-%m-%d') FROM app_payment_due DU WHERE DU.pay_num = A.num)";
 /** 목록 줄에는 따로 둔 내용이 없다(null). 이 사람이 승인할 수 있는 줄에만 뒤에 채운다 (listPayments) */
 const BODY_KEYS = [...BODY_TABLES.map((t) => t.body!.as), "body_lines"] as const;
-const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW}, ${DUE_DATE} AS due_date, ${BODY_EXTRA}, ${PAYMENT_LINES_SQL} FROM QUOTATION_PAYMENT A`;
+/** 결재 기록의 마지막 동작 */
+const LAST_ACTION = "(SELECT LG.action FROM app_approval_log LG WHERE LG.target = 'payment' AND LG.target_num = A.num ORDER BY LG.id DESC LIMIT 1) AS last_action";
+const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW}, ${LAST_ACTION}, ${DUE_DATE} AS due_date, ${BODY_EXTRA}, ${PAYMENT_LINES_SQL} FROM QUOTATION_PAYMENT A`;
 
 export const getPayment = (num: number, db: Db = pool()) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ?`, [num], db);
 export const getPayments = async (nums: number[], db: Db = pool()) =>
@@ -117,16 +121,6 @@ const lockPayment = (num: number, db: Db) => one<Payment>(`${PAYMENT_SELECT} WHE
  * 커밋된 수정을 못 보고 옛 값으로 나왔다(옛 줄에 상태를 적고, 옛 내용으로 승인 지문을 견줌). READ COMMITTED 는 문장마다 새로 본다.
  */
 export const PAYMENT_LOCK_TX = { readCommitted: true };
-
-/**
- * 페이먼트를 저장·결재·삭제하기 전에 프로젝트를 먼저 잠그고, 지금도 볼 수 있는 프로젝트인지 잠근 값으로 다시 본다.
- * 화면·동작이 처음 확인한 뒤 담당 팀이 바뀌거나 공통이 풀리면, 잠근 줄·페이먼트만 봐서는 권한이 없어진 것을 모른다.
- */
-async function lockSeenProject(proNum: number, me: Member, c: Db) {
-  const p = await one<{ subteam: string | null; common_project: string | null }>("SELECT subteam, common_project FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
-  if (!p) throw new FormError("그사이 삭제된 프로젝트입니다.");
-  if (!canSeeProject(me, p)) throw new FormError("그사이 프로젝트의 담당 팀이나 공통 여부가 바뀌어 이 프로젝트의 페이먼트를 다룰 수 없습니다.");
-}
 
 export async function lockPaymentWithLines(num: number, me: Member, c: Db): Promise<Payment | undefined> {
   // 다음 회차의 기준은 잠가 읽은 행(p)이다
@@ -299,7 +293,7 @@ function leaderTeam(m: Member) {
   return r.level === "leader" ? r.team : "";
 }
 
-type Seen = Pick<Payment, "pay_wirteid" | "REQ_MANAGER_ID" | "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "leader_now" | "due_date">;
+type Seen = Pick<Payment, "pay_wirteid" | "REQ_MANAGER_ID" | "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "leader_now" | "due_date" | "last_action">;
 
 /** 이 사람이 이 지급요청서를 볼 수 있는가 (목록과 같은 규칙. 프로젝트 열람 여부는 따로 projectFor 로 본다) */
 export function canSeePayment(m: Member, pay: Seen, writerSubteam: string | null | undefined) {
@@ -319,9 +313,13 @@ export async function writerSubteam(pay: Pick<Payment, "pay_wirteid">) {
   return (await one<{ s: string | null }>(`SELECT neo_subteam s FROM fone_member WHERE ${x.sql} ORDER BY neo_no ASC LIMIT 1`, x.params))?.s ?? null;
 }
 
-/** 여러 지급요청서 가운데 이 사람이 열어 볼 수 있는 번호 */
-export async function visiblePaymentNums(m: Member, list: (Seen & Pick<Payment, "num">)[]) {
-  if (isMgmt(m)) return new Set(list.map((x) => x.num));
+/** 여러 페이먼트 가운데 이 사람이 열어 볼 수 있는 번호: 프로젝트를 볼 수 있고(목록의 seeProjectWhere, 화면의 projectFor) 페이먼트도 볼 수 있는 것 */
+export async function visiblePaymentNums(m: Member, all: (Seen & Pick<Payment, "num" | "pro_num">)[]) {
+  if (isMgmt(m) || !all.length) return new Set(all.map((x) => x.num));
+  const pros = [...new Set(all.map((x) => Number(x.pro_num)))];
+  const open = new Set((await rows<{ pro_num: number; subteam: string | null; common_project: string | null }>(
+    `SELECT pro_num, subteam, common_project FROM fone_project WHERE pro_num IN (${inList(pros)})`, pros)).filter((x) => canSeeProject(m, x)).map((x) => Number(x.pro_num)));
+  const list = all.filter((x) => open.has(Number(x.pro_num)));
   // 아이디는 sameId 규칙(앞뒤 빈칸·대소문자 무시)으로 묶는다: writerSubteam 과 같은 사람을 찾게
   const ids = [...new Set(list.map((x) => teamName(x.pay_wirteid)).filter(Boolean))];
   const teams = new Map<string, string | null>();
@@ -346,8 +344,6 @@ export type PaymentRow = Payment & {
   last_at: string | null;
   /** 묶인 첫 줄의 상태. 결재 기록이 없는 예전 인트라넷 반려 건에서 누가 반려했는지(팀장반려 등)의 근거 (rules.rejectedStepOf) */
   line_status: string | null;
-  /** 결재 기록의 마지막 동작: 새 인트라넷에서 반려한 건은 이것으로 반려한 단계를 안다 (rules.rejectedStepOf) */
-  last_action: string | null;
   /** 묶인 줄의 지금 실행가 합계 (줄이 모두 지워졌으면 null). 지급 금액이 실행가와 다른지 가릴 때 쓴다 */
   exec_sum: number | null;
   /** 세금 식을 바꾸기 전에 적어 둔 실행가 기준 지급 금액. 없거나 그 뒤 줄의 실행가가 바뀌었으면 null (지금 식으로 계산) */
@@ -388,7 +384,7 @@ export async function signers(
 }
 
 /** 마지막으로 승인요청한 때. 결재 기록이 없는 옛 건은 등록일 */
-const REQUEST_LOG = "(SELECT MAX(LQ.created_at) FROM app_approval_log LQ WHERE LQ.target = 'payment' AND LQ.target_num = A.num AND LQ.action = 'request')";
+const REQUEST_LOG = "(SELECT MAX(LQ.created_at) FROM app_approval_log LQ WHERE LQ.target = 'payment' AND LQ.target_num = A.num AND (LQ.action = 'request' OR (LQ.action = '" + OLD_INTRANET_ACTION + "' AND LQ.reason = '" + REQUEST_AGAIN + "')))";
 const REQUESTED_SQL = `COALESCE(${REQUEST_LOG}, A.app_date)`;
 export const requestedAt = (p: Pick<PaymentRow, "requested_at" | "app_date">) => p.requested_at ?? p.app_date;
 /** 결재 대기의 처음 차례: 팀장 승인이 끝난 것을 위로 모으고, 그 안에서 오래 기다린 것부터 (여러 명이 쓸 때 보고서 9·18번) */
@@ -417,7 +413,7 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
     `SELECT A.*, ${LEADER_NOW}, ${PAYMENT_LINES_SQL},
        (SELECT ${lineStatusSql("QL.")} FROM app_payment_line PL JOIN QUOTATION_LINE QL ON QL.num = PL.line_num
          WHERE PL.pay_num = A.num AND QL.pro_num = A.pro_num ORDER BY PL.pos LIMIT 1) AS line_status,
-       (SELECT LG.action FROM app_approval_log LG WHERE LG.target = 'payment' AND LG.target_num = A.num ORDER BY LG.id DESC LIMIT 1) AS last_action,
+       ${LAST_ACTION},
        ${REQUEST_LOG} AS requested_at,
        (SELECT MAX(LL.created_at) FROM app_approval_log LL WHERE LL.target = 'payment' AND LL.target_num = A.num) AS last_at,
        B.project_name, B.project_date, M.neo_name AS writer_name, M.neo_subteam AS writer_team, DATE_FORMAT(D.due_date, '%Y-%m-%d') AS due_date
@@ -594,6 +590,8 @@ export type RequestStep = {
   lineStatus: string;
   /** 등록자 단계까지 자동 통과할 때 팀장 칸에 적을 이름 */
   managerName?: string;
+  /** 대표가 직접 쓰고 직접 올린 승인요청인가 (rules.ownPaymentRule.ceoAfterAdmin) */
+  ceoOwn: boolean;
 };
 
 async function applyRequest(p: Payment, t: RequestStep, actor: Member, c: Db) {
@@ -610,6 +608,8 @@ async function applyRequest(p: Payment, t: RequestStep, actor: Member, c: Db) {
   const auto = { ...actor, neo_id: t.REQ_MANAGER_ID ?? actor.neo_id, neo_name: t.managerName ?? actor.neo_name };
   // 사람이 누른 승인과 다른 동작(rules.AUTO_PASS_ACTION)으로 남긴다
   if (yes(t.REQ_ADMIN)) await logApproval("payment", p.num, p.pro_num, AUTO_PASS_ACTION.admin, auto, "", c);
+  // 대표가 직접 올린 건이라는 사실은 요청한 때 적어 둔다. 승인할 때의 직책으로 다시 짐작하면, 요청 뒤 대표 팀으로 옮긴 직원의 건도 대표 승인을 건너뛴다
+  if (t.ceoOwn) await logApproval("payment", p.num, p.pro_num, CEO_OWN_REQUEST, actor, "", c);
 }
 
 /**
@@ -679,12 +679,14 @@ export async function applyPaymentAction(
   }, undefined, PAYMENT_LOCK_TX);
 }
 
-/** 대표가 직접 쓰고 직접 승인요청한 페이먼트면 그 대표 (rules.ownPaymentRule.ceoAfterAdmin) */
+/**
+ * 이번 승인요청이 대표가 직접 쓰고 직접 올린 것이면 그 대표 (rules.ownPaymentRule.ceoAfterAdmin).
+ * 요청할 때 적어 둔 기록(CEO_OWN_REQUEST)이 마지막 기록일 때만이다: 그 뒤 반려·취소·재요청·예전 인트라넷 변경이 있으면 새 요청으로 본다.
+ */
 async function ceoWriterOf(p: Payment, c: Db): Promise<Member | undefined> {
+  if (p.last_action !== CEO_OWN_REQUEST || !yes(p.REQ_MANAGER)) return undefined;
   const writer = await getMemberById((p.pay_wirteid ?? "").trim(), c);
-  const req = await one<{ actor_id: string }>(
-    "SELECT actor_id FROM app_approval_log WHERE target = 'payment' AND target_num = ? AND action = 'request' ORDER BY id DESC LIMIT 1", [p.num], c);
-  return ownPaymentRule.ceoAfterAdmin(writer, req?.actor_id) ? writer : undefined;
+  return ownPaymentRule.ceoAfterAdmin(writer, writer) ? writer : undefined;
 }
 
 export async function deletePayment(num: number, actor: Member): Promise<Payment | null> {

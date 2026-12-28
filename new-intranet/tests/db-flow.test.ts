@@ -357,17 +357,18 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect(await setProjectFlag(proNum, "leader", lead, false, await proSeen())).toBe(true);
     // 견적 줄을 고칠 때도 같은 함수로 푼다
     await tx(async (c) => {
-      await lockOpenProject(proNum, c);
+      await lockOpenProject(proNum, staff, c);
       expect(await reopenLeaderReview(proNum, staff, "견적 항목 수정", c)).toBe(true);
     });
     expect(await setProjectFlag(proNum, "leader", lead, false, await proSeen())).toBe(true);
     await setProjectFlag(proNum, "admin", admin, false, await proSeen());
     expect((await getProject(proNum))?.confirm_admin).toBe("Y");
     // 관리팀 승인 뒤에는 줄을 고치지 못하고, 승인도 풀리지 않는다
-    await expect(tx((c) => lockOpenProject(proNum, c))).rejects.toThrow(/관리팀·대표 승인/);
+    await expect(tx((c) => lockOpenProject(proNum, staff, c))).rejects.toThrow(/관리팀·대표 승인/);
     expect(await tx((c) => reopenLeaderReview(proNum, staff, "x", c))).toBe(false);
-    await setProjectFlag(proNum, "ceo", admin, false, await proSeen());
-    expect(await rejectProject(proNum, "ceoCancel", admin, "정산 다시")).toBe(true);
+    const boss = { ...admin, neo_team: "대표", neo_subteam: "대표", neo_manager: "ceo" };
+    await setProjectFlag(proNum, "ceo", boss, false, await proSeen());
+    expect(await rejectProject(proNum, "ceoCancel", boss, "정산 다시")).toBe(true);
     expect((await getProject(proNum))?.confirm_manager).toBe("N");
   });
 });
