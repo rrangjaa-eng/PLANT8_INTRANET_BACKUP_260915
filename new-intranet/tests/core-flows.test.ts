@@ -86,6 +86,9 @@ const cutOf = async (id: string) => (await one<{ t: number }>("SELECT cut_at t F
 async function clean() {
   const marks = IDS.map(() => "?").join(",");
   await exec(`DELETE FROM app_audit_log WHERE kind = 'member' AND (${IDS.map(() => "title LIKE ?").join(" OR ")})`, IDS.map((i) => `%(${i})`));
+  // 시험 아이디가 남긴 기록도 지운다: 기록이 있는 아이디는 다시 등록되지 않는다(불편-31)
+  await exec(`DELETE FROM app_audit_log WHERE actor_id IN (${marks})`, IDS);
+  await exec(`DELETE FROM app_approval_log WHERE actor_id IN (${marks})`, IDS);
   await exec(`DELETE FROM app_member_auth WHERE neo_id IN (${marks})`, IDS);
   await exec(`DELETE FROM app_session_cut WHERE neo_id IN (${marks})`, IDS);
   await exec(`DELETE FROM fone_member WHERE neo_id IN (${marks})`, IDS);

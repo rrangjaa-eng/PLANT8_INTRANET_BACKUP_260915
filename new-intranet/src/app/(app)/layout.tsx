@@ -43,11 +43,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // 리저브 현황은 관리팀이 시스템 설정에서 메뉴를 열었을 때만(12-24 사용자 결정). 1단계는 관리팀이 적고 나머지는 보기만
     ...(reserveOn ? [{ href: "/reserve", label: "리저브 현황", icon: "wallet" as const }] : []),
     { href: "/clients", label: "클라이언트 등록", icon: "user" as const },
-    { href: "/partners", label: "업체등록", icon: "building" as const },
-    // 「직원현황」은 관리팀 계정만
-    ...(isAdminTeam(me) ? [{ href: "/members", label: "직원현황", icon: "users" as const }] : []),
-    // 「내정보수정」도 관리팀만 (다른 직원의 이름·비밀번호는 관리팀이 직원현황에서 고친다)
-    ...(isAdminTeam(me) ? [{ href: "/settings", label: "시스템 설정", icon: "gear" as const }, { href: "/settings/audit", label: "변경 기록", icon: "clock" as const }, { href: "/profile", label: "내정보수정", icon: "idcard" as const }] : []),
+    { href: "/partners", label: "업체 등록", icon: "building" as const },
+    // 「직원 현황」은 관리팀 계정만
+    ...(isAdminTeam(me) ? [{ href: "/members", label: "직원 현황", icon: "users" as const }] : []),
+    // 「내 정보」도 관리팀만 (다른 직원의 이름·비밀번호는 관리팀이 직원 현황에서 고친다)
+    ...(isAdminTeam(me) ? [{ href: "/settings", label: "시스템 설정", icon: "gear" as const }, { href: "/settings/audit", label: "변경 기록", icon: "clock" as const }, { href: "/profile", label: "내 정보", icon: "idcard" as const }] : []),
   ];
   // 휴대폰 폭의 아래쪽 메뉴: 결재·조회에 쓰는 네 화면은 바로, 나머지는 「전체」에 모은다. PC 왼쪽 메뉴는 그대로다
   const tabs = [

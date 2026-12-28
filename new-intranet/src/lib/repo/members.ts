@@ -132,7 +132,7 @@ export async function leaderMap(): Promise<Map<string, string>> {
 export const leaderOf = (map: Map<string, string>, subteam: string | null) => map.get(nameKey(leaderKeyForSubteam(subteam))) ?? null;
 
 /**
- * 팀장 값(결재 역할 칸)이 같은 직원 목록. 직원현황의 「팀장을 바꾸시겠습니까」 확인 창(teamLeaders)과 저장 때 앞 팀장을
+ * 팀장 값(결재 역할 칸)이 같은 직원 목록. 직원 현황의 「팀장을 바꾸시겠습니까」 확인 창(teamLeaders)과 저장 때 앞 팀장을
  * 「팀장아님」으로 바꾸는 일(demoteOtherLeaders)이 이 조건 하나를 쓴다: 따로 두면 창에는 없던 직원(로그인 막힌 직원,
  * 「 기획1팀」처럼 빈칸·대소문자가 다르게 적힌 직원)이 말없이 「팀장아님」이 되거나, 창에 나온 직원이 그대로 팀장으로 남았다.
  * 로그인이 막힌 직원도 넣는다: 나중에 로그인을 풀면 한 팀에 팀장이 둘이 되기 때문이다. 관리팀·대표는 여러 명일 수 있어 뺀다.
@@ -166,7 +166,7 @@ async function demoteOtherLeaders(key: string, exceptNo: number, c: Db): Promise
 
 /**
  * 팀장(또는 대표) 한 명이 자리를 비우면(로그인 차단·팀 옮김·팀장아님·삭제) 결재가 멈추는가(불편-31).
- * 로그인할 수 있는 다른 팀장이 있으면 결재는 이어지므로 null. next: 이어받을 수 있는 그 팀 직원(기획 팀만: 대표는 직원현황에서 따로 정한다)
+ * 로그인할 수 있는 다른 팀장이 있으면 결재는 이어지므로 null. next: 이어받을 수 있는 그 팀 직원(기획 팀만: 대표는 직원 현황에서 따로 정한다)
  */
 export type LeaderSeat = { key: string; team: string; next: { no: number; name: string }[] };
 export async function leaderSeat(m: Pick<Member, "neo_no" | "neo_subteam" | "neo_manager" | "neo_auth">, db: Db = pool()): Promise<LeaderSeat | null> {
@@ -205,7 +205,7 @@ export async function memberCountBySubteam(): Promise<Map<string, number>> {
   return m;
 }
 
-/** 로그인할 수 있는 관리팀 계정 수 (직원현황은 관리팀 계정만 쓴다. 마지막 한 명이 스스로를 막지 않게) */
+/** 로그인할 수 있는 관리팀 계정 수 (직원 현황은 관리팀 계정만 쓴다. 마지막 한 명이 스스로를 막지 않게) */
 export const LAST_ADMIN = `로그인할 수 있는 ${ADMIN_SUBTEAM} 계정이 하나도 남지 않게 됩니다. 직원 관리를 할 사람이 없어지므로 막았습니다. 다른 ${ADMIN_SUBTEAM} 계정을 먼저 만들어 주세요.`;
 const ADMIN_ACTIVE = `${adminTeamSql("neo_subteam")} AND ${activeSql("")}`;
 
@@ -242,7 +242,7 @@ async function hashMatches(password: string, hash: string): Promise<boolean> {
 
 /**
  * 로그인 실패 잠금 (결정 2026-12-28 동시-22). 같은 아이디로 비밀번호를 연달아 이만큼 틀리면 잠그고,
- * 관리팀이 직원현황에서 「잠금 풀기」(unlockLogin)로 푼다. 새 비밀번호를 정해도(setPassword) 풀린다.
+ * 관리팀이 직원 현황에서 「잠금 풀기」(unlockLogin)로 푼다. 새 비밀번호를 정해도(setPassword) 풀린다.
  * 셈은 등록된 아이디에 비밀번호가 틀린 것만 한다(없는 아이디는 셀 곳이 없고, 막힌 계정은 비밀번호가 맞아도 로그인하지 못한다).
  */
 export const LOGIN_LOCK_AT = 5;
@@ -276,7 +276,7 @@ export async function verifyLogin(id: string, password: string): Promise<LoginRe
   return { ok: true, member: m };
 }
 
-/** 잠긴 아이디 → 잠긴 때 (직원현황 「잠김」 표시용) */
+/** 잠긴 아이디 → 잠긴 때 (직원 현황 「잠김」 표시용) */
 export async function lockedLogins(): Promise<Map<string, string>> {
   const r = await rows<{ neo_id: string; locked_at: string }>("SELECT neo_id, DATE_FORMAT(locked_at, '%Y-%m-%d %H:%i') locked_at FROM app_member_auth WHERE locked_at IS NOT NULL");
   return new Map(r.map((x) => [x.neo_id, x.locked_at]));
@@ -337,7 +337,7 @@ export type MemberInput = {
 /** 저장 모양: 팀·결재 역할은 teamName 으로 다듬고, 국은 팀에서 계산한다(roles.ts: 권한은 팀 칸 하나에서 나온다) */
 const stored = (v: Omit<MemberInput, "neo_id">) => {
   const sub = teamName(v.neo_subteam);
-  // 로그인이 막힌 직원은 결재할 수 없으므로 팀장으로 남기지 않는다. 남기면 직원현황에 팀장으로 보이고, 막힌 것을 풀 때 팀장이 둘이 된다(불편-31)
+  // 로그인이 막힌 직원은 결재할 수 없으므로 팀장으로 남기지 않는다. 남기면 직원 현황에 팀장으로 보이고, 막힌 것을 풀 때 팀장이 둘이 된다(불편-31)
   return { ...v, neo_subteam: sub, neo_team: teamOfSubteam(sub), neo_manager: v.neo_auth === 0 ? "" : teamName(v.neo_manager) };
 };
 
@@ -430,13 +430,13 @@ export async function deleteMember(no: number, alsoDo?: (c: PoolConnection, befo
   });
 }
 
-/** 내정보수정에서 고치는 칸 (화면 지문) */
+/** 내 정보에서 고치는 칸 (화면 지문) */
 export const PROFILE_VER = ["neo_name"];
 
 /**
- * 내정보수정: 이름·비밀번호·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다
+ * 내 정보: 이름·비밀번호·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다
  * (2026-12-17 시험을 쓰다 찾음: 직원 저장과 같은 뿌리인데 이 화면만 빠져,
- *  비밀번호만 바뀌고 이름·기록은 안 남거나 그사이 직원현황에서 고친 이름을 말없이 덮을 수 있었다)
+ *  비밀번호만 바뀌고 이름·기록은 안 남거나 그사이 직원 현황에서 고친 이름을 말없이 덮을 수 있었다)
  */
 export async function saveOwnProfile(
   no: number,
