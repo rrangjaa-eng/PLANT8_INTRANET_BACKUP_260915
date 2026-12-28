@@ -106,7 +106,7 @@ describe("전환 때 업체 계좌", () => {
     const left = async () => Number(((await run(`SELECT COUNT(*) n FROM \`${LIVE}\`.app_partner_account_keep`))[0] as { n: number }[])[0].n);
     // app_cutover 표가 없어 「완료」를 적지 못하면 아무것도 지우지 않는다
     await run(`DROP TABLE IF EXISTS \`${LIVE}\`.app_cutover`);
-    await expect(finishCutoverDone("끝", false, BASE)).rejects.toThrow();
+    await expect(finishCutoverDone("끝", BASE)).rejects.toThrow();
     expect(await left()).toBeGreaterThan(0);
     await expect(checkPartnerBase(BASE, false)).resolves.toBeUndefined();
   });

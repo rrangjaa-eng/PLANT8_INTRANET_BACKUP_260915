@@ -10,8 +10,8 @@
  * 한 달 뒤 정리를 마친 뒤였으면 그 사실은 되살린 자료에 없으므로 restore-db.sh 가 비우기 전에 받아 두었다가 다시 적는다(common.sh closed_query·closed_sql).
  * 여러 번 돌려도 된다(도중에 멈춰 다시 돌림).
  */
-import { exec, nowKst, pool } from "../src/lib/db";
-import { getCutover } from "../src/lib/cutover";
+import { nowKst, pool } from "../src/lib/db";
+import { getCutover, moveCutover } from "../src/lib/cutover";
 import { copyDbs, liveDb, syncDbs } from "../src/lib/afterCutover";
 import { cutAllSessions } from "../src/lib/repo/members";
 
@@ -24,7 +24,8 @@ export async function afterRestore(log: (m: string) => void = console.log) {
   const cut = await getCutover();
   if (cut?.status === "requested" || cut?.status === "running") {
     const half = cut.status === "running" || cut.from_broken === 1;
-    await exec("UPDATE app_cutover SET status = ?, finished_at = ?, message = ? WHERE id = 1", [half ? "broken" : "canceled", nowKst(), half ? RESTORED_BROKEN : RESTORED_CANCEL]);
+    if (!(await moveCutover(cut, { status: half ? "broken" : "canceled", finished_at: nowKst(), message: half ? RESTORED_BROKEN : RESTORED_CANCEL })))
+      throw new Error("되살린 전환 상태가 그사이 바뀌어 고치지 못했습니다. 다시 돌려 주세요");
     log(`되살린 뒤: ${half ? RESTORED_BROKEN : RESTORED_CANCEL}`);
   }
   // 전환 직후 사진과 비교를 마친 예전 쪽 자료는 남긴다: 되살린 뒤에도 화면이 보고, 감시가 다시 견줄 때 쓴다(sync-job.ts seeOldDumps)
