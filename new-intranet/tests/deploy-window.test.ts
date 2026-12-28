@@ -74,6 +74,21 @@ describe("셸·설정·워크플로가 같은 규칙", () => {
     expect(workflow).toMatch(/check:[\s\S]*?needs: gate\n\s*if: \$\{\{ !cancelled\(\) && \(github\.event_name == 'pull_request' \|\| needs\.gate\.outputs\.go == 'true'\) \}\}/);
     expect(workflow).toMatch(/deploy:[\s\S]*?needs: \[gate, check\][\s\S]*?if: [^\n]*needs\.gate\.outputs\.go == 'true'/);
   });
+  it("검사를 나눠 돌려도 모든 시험 파일이 한 번씩 돌고, 시험이 아닌 검사도 빠지지 않으며, 하나라도 실패하면 배포하지 않는다", () => {
+    const check = workflow.slice(workflow.indexOf("\n  check:"), workflow.indexOf("\n  deploy:"));
+    const shards = JSON.parse(/\n\s*shard: (\[[\d, ]+\])\n/.exec(check)![1]) as number[];
+    // 조각 번호가 1부터 빠짐없어야 「번호/조각 수」로 나눈 것을 모으면 전체다
+    expect(shards).toEqual(shards.map((_, i) => i + 1));
+    expect(check).toContain("npx vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }} ");
+    // 한 조각에서만 돌리는 단계는 있는 조각을 가리킨다
+    const only = [...check.matchAll(/matrix\.shard == (\d+)/g)].map((m) => Number(m[1]));
+    expect(only).toHaveLength(3);
+    for (const n of only) expect(shards).toContain(n);
+    for (const run of ["npm audit ", "npm run typecheck", "docker build "]) expect(check).toContain(`run: ${run}`);
+    // 조각의 실패를 삼키면 배포 작업(needs: check)이 성공으로 본다
+    expect(check).not.toContain("continue-on-error");
+    expect(workflow.slice(workflow.indexOf("\n  deploy:"))).toMatch(/needs: \[gate, check\]\n(\s*#[^\n]*\n)*\s*if: (?![^\n]*(always|cancelled|failure)\()/);
+  });
   it("관문(정해진 배포)과 배포 작업(차례가 온 뒤)이 같은 판정을 쓰고, 건너뛰면 배포 작업의 뒤 단계가 하나도 돌지 않는다", () => {
     expect(workflow.match(/deploy_skip "\$GITHUB_EVENT_NAME" "\$GITHUB_SHA"/g)?.length).toBe(2);
     const deploy = workflow.slice(workflow.indexOf("\n  deploy:"));

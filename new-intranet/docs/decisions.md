@@ -778,3 +778,4 @@
 | 2026-12-29 | 재-09·30 | 처음 설치(setup-gcp.sh)는 받은 덤프·지문의 경로를 처음 확인할 때 절대 경로로 고정한다. 덤프를 뜬 때는 파일 이름에서만 얻고, 이름에 없으면 짐작하지 않고 아무것도 바꾸기 전에 멈춘다(늦게 적히면 그사이 올라온 덤프를 받지 않는다) | deploy/setup-gcp.sh, tests/ops-steps.test.ts |
 | 2026-12-29 | 재-10 | DB 되살리기의 「되돌아간 계정」 목록은 메모를 한 값으로 맞추기 전에 복구 명령이 남긴 글(common.sh PASS_NOTE_OLD)도 비밀번호를 바꾼 것으로 본다. 이미 적힌 변경 기록은 고치지 않는다 | deploy/common.sh, tests/restore-hold.test.ts |
 | 2026-12-29 | 재-11·19 | 한 달 정리를 마친 결과를 되살린 자료에 적다가 실패하면 저장 막기를 풀지 않고 멈추고 --release 가 이어서 적는다. 적은 뒤에는 되살린 DB 를 다시 읽어, 전환이 끝나기 전 자료면 비웠다고 하지 않고 남겼다고 알린다 | deploy/restore-db.sh, tests/ops-restore.test.ts |
+| 2026-12-29 | 재-24 | GitHub 검사는 작업 셋이 시험 파일을 나눠 돌리고(저마다 제 DB) 한도를 20분에서 30분으로 둔다. 한 작업으로 재 보니 15분 41초(시험만 14분 34초, 그 가운데 ops-secrets 5분 17초)라 한도를 넘으면 배포가 시작되지 않을 뻔했다. 시험은 빼지 않았다 | .github/workflows/deploy-intranet.yml, tests/deploy-window.test.ts |
