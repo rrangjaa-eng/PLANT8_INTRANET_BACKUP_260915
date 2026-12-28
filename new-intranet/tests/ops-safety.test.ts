@@ -135,9 +135,25 @@ const LOCK = `${/^SERVICE=(.+)$/m.exec(read("deploy/config.env"))![1].trim()}-lo
 const fakeLock = (dir: string) => `case "$*" in
   "run jobs create ${LOCK} "*) [ ! -e "${dir}/lock" ] || { echo "Job [${LOCK}] already exists." >&2; exit 1; }; v="$*"; v="\${v#*p8-lock=}"; echo "\${v%% *}" > "${dir}/lock"; exit 0 ;;
   "run jobs describe ${LOCK} "*) [ -e "${dir}/lock" ] || { echo NOT_FOUND >&2; exit 1; }; echo "{\\"metadata\\":{\\"creationTimestamp\\":\\"2026-12-28T10:00:00Z\\",\\"labels\\":{\\"p8-lock\\":\\"$(cat "${dir}/lock")\\"}}}"; exit 0 ;;
-  "run jobs delete ${LOCK} "*) rm -f "${dir}/lock"; exit 0 ;;
+  "auth print-access-token"*) echo tok; exit 0 ;;
 esac
 `;
+/**
+ * 잠금 지우기(Cloud Run 주소를 바로 부름)를 흉내 내는 curl: 상태 표시(etag)가 지금 것과 같을 때만 지운다. 읽는 법과 지우는 법은 lock(자바스크립트 식)·drop(문장)
+ * swap 을 주면 읽은 직후 다른 작업이 새로 얻은 것처럼 그 이름표로 바꾼다
+ */
+const fakeCurl = (dir: string, lock: string, drop: string, swap = "") => fs.writeFileSync(path.join(dir, "curl"), `#!/usr/bin/env node
+const fs = require("fs"); const a = process.argv.slice(2); const url = a.find((x) => x.startsWith("https://run.googleapis.com/v2/"));
+if (!url) process.exit(0);
+if (!/Authorization: Bearer tok/.test(fs.readFileSync(0, "utf8")) || a.join(" ").includes("tok")) { console.log("{}\\n401"); process.exit(0); }
+const now = ${lock}; const say = (o, c) => process.stdout.write(JSON.stringify(o) + "\\n" + c);
+if (!now) say({}, 404);
+else if (!a.includes("DELETE")) { say({ etag: '"' + now + '"', labels: { "p8-lock": now } }, 200); ${swap} }
+else if (new URL(url).searchParams.get("etag") !== '"' + now + '"') say({}, 409);
+else { ${drop}; say({}, 200); }
+`, { mode: 0o755 });
+const lockFile = (dir: string) => JSON.stringify(path.join(dir, "lock"));
+const fakeLockCurl = (dir: string, swapTo = "") => fakeCurl(dir, `fs.existsSync(${lockFile(dir)}) ? fs.readFileSync(${lockFile(dir)}, "utf8").trim() : ""`, `fs.rmSync(${lockFile(dir)})`, swapTo && `fs.writeFileSync(${lockFile(dir)}, ${JSON.stringify(swapTo)});`);
 /**
  * 가짜 gcloud(부른 인자를 log 에 적는다)로 되살리기 스크립트를 돌린다. Cloud SQL DB 는 dbs 폴더의 파일로 흉내 낸다:
  * databases create/delete/describe 가 그 파일을 만들고·지우고·본다(없으면 NOT_FOUND). failOn 글자가 든 명령은 실패한다
@@ -162,9 +178,12 @@ esac
 case "$*" in
   *"executions list"*) exit 0;;
   *"scheduler jobs describe"*"value(state)"*) echo ENABLED; exit 0;;
+  "run services describe"*) echo '{"status":{"traffic":[{"revisionName":"r-1","percent":100}]}}'; exit 0;;
+  "run revisions describe"*) echo '${JSON.stringify({ spec: { containers: [{ image: "img-serving", env: [ref("DB_PASSWORD", "5")] }] } })}'; exit 0;;
 esac
 echo op-1
 `, { mode: 0o755 });
+  fakeLockCurl(dir);
   const r = spawnSync("bash", [path.join(root, "deploy/restore-db.sh"), PROJECT, ...args], {
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, READ_WAIT_SEC: "0" }, input: answer, encoding: "utf8",
   });
@@ -173,7 +192,7 @@ echo op-1
 
 describe("예전 서버 업로드 통로·15분 실행", () => {
   it("자동 배포가 웹 트래픽을 옮긴 뒤 업로드 통로도 같은 이미지로 갱신한다(배포 계정이 그 계정으로 실행할 권한을 받는다)", () => {
-    const traffic = workflow.indexOf("update-traffic");
+    const traffic = workflow.indexOf("shift_traffic");
     const upload = workflow.indexOf("update_upload --image=");
     expect(traffic).toBeGreaterThan(0);
     expect(upload).toBeGreaterThan(traffic);
@@ -315,6 +334,21 @@ describe("DB 되살리기 스크립트", () => {
     expect(other.holdLeft).toBe(true);
     expect(other.lock).toBe("deploy-1-1");
   });
+  it("저장 막기를 풀기 전에 되살린 자료의 표를 지금 버전에 맞춘다. 맞추지 못하면 풀지 않고, --release 가 다시 맞춘다", () => {
+    const ok = runRestore(["2026-12-20 15:00"], "되살리기\n");
+    const mig = ok.calls.indexOf("-migrate --project"), open = ok.calls.indexOf(`databases delete ${HOLD}`);
+    expect(ok.calls).toMatch(/run jobs deploy \S+-migrate .*--image=img-serving .*DB_PASSWORD=\S+:5 .*--execute-now --wait/);
+    expect(mig).toBeGreaterThan(ok.calls.lastIndexOf("sql import"));
+    expect(mig).toBeLessThan(open);
+    expect(ok.calls).toMatch(/run jobs delete \S+-migrate/);
+    const bad = runRestore(["2026-12-20 15:00"], "되살리기\n", "-migrate --project");
+    expect(bad.status).not.toBe(0);
+    expect(bad.holdLeft).toBe(true);
+    expect(bad.lock).toMatch(/^restore-/);
+    const still = runRestore(["--release"], "풀기\n", "-migrate --project", { hold: true, lock: bad.lock });
+    expect([still.status, still.holdLeft]).toEqual([1, true]);
+    expect(runRestore(["--release"], "풀기\n", "", { hold: true, lock: still.lock }).holdLeft).toBe(false);
+  });
   it("확인 글자를 안 적으면 아무것도 바꾸지 않는다", () => {
     const r = runRestore(["2026-12-20 15:00"], "아니\n");
     expect(r.status).toBe(1);
@@ -392,7 +426,7 @@ const flag = (n) => { const x = a.find((v) => v.startsWith("--" + n + "=")); ret
 const bad = ${JSON.stringify(opt.failOn ?? "")}; if (bad && cmd.includes(bad)) { console.error("실패"); process.exit(1); }
 if (cmd.startsWith("run jobs create ${LOCK} ")) { if (s.lock) { console.error("Job already exists."); process.exit(1); } s.lock = flag("labels").split("=")[1]; save(); }
 else if (cmd.startsWith("run jobs describe ${LOCK} ")) { if (!s.lock) { console.error("NOT_FOUND"); process.exit(1); } console.log(JSON.stringify({ metadata: { creationTimestamp: "2026-12-28T10:00:00Z", labels: { "p8-lock": s.lock } } })); }
-else if (cmd.startsWith("run jobs delete ${LOCK} ")) { s.lock = ""; save(); }
+else if (cmd.startsWith("auth print-access-token")) console.log("tok");
 else if (cmd.startsWith("run services describe")) {
   const envs = Object.entries(s.env).map(([name, key]) => ({ name, valueFrom: { secretKeyRef: { name: "x", key } } }));
   const rev = "r-" + s.rev;
@@ -423,7 +457,7 @@ else if (cmd.startsWith("sql users set-password")) {
 }
 else if (cmd.startsWith("logging read")) { if (!${!!opt.noLog}) console.log("ok"); }
 `, { mode: 0o755 });
-  fs.writeFileSync(path.join(dir, "curl"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  fakeCurl(dir, `JSON.parse(fs.readFileSync(${JSON.stringify(st)}, "utf8")).lock`, `const s = JSON.parse(fs.readFileSync(${JSON.stringify(st)}, "utf8")); s.lock = ""; fs.writeFileSync(${JSON.stringify(st)}, JSON.stringify(s))`);
   const r = spawnSync("bash", [path.join(root, "deploy/rotate-secret.sh"), PROJECT, what], {
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ROTATE_STEP_SEC: "0", READ_WAIT_SEC: "0" }, input: opt.input ?? "yes\n", encoding: "utf8",
   });
@@ -588,7 +622,7 @@ describe("비밀 바꾸기 스크립트(rotate-secret.sh)를 가짜 gcloud 로 �
 });
 
 /** 배포 함수(common.sh)를 가짜 gcloud 로 돌림. lock: 이미 있는 잠금, stolen: 올리는 사이 누가 잠금을 풀고 다른 일이 얻음 */
-function deployFn(cmd: string, o: { lock?: string; stolen?: boolean; readFail?: boolean; job?: boolean } = {}) {
+function deployFn(cmd: string, o: { lock?: string; stolen?: boolean; readFail?: boolean; job?: boolean; swapTo?: string } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "deployfn-"));
   const rev = JSON.stringify({ spec: { containers: [{ env: [ref("SESSION_SECRET", "3"), ref("DB_PASSWORD", "5"), { name: "APP_COMMIT", value: "웹커밋" }] }] } });
   if (o.lock) fs.writeFileSync(path.join(dir, "lock"), o.lock);
@@ -602,6 +636,7 @@ ${fakeLock(dir)}case "$*" in
   "run deploy"*|"run jobs deploy"*) ${o.stolen ? `echo rotate-9-9 > "${dir}/lock"` : ":"} ;;
 esac
 `, { mode: 0o755 });
+  fakeLockCurl(dir, o.swapTo);
   const r = spawnSync("bash", ["-c", `. "${common}"; ${cmd}`], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_ID: "", READ_WAIT_SEC: "0" }, encoding: "utf8" });
   return { ...r, dir, lock: fs.existsSync(path.join(dir, "lock")) ? fs.readFileSync(path.join(dir, "lock"), "utf8").trim() : "", calls: fs.existsSync(path.join(dir, "log")) ? fs.readFileSync(path.join(dir, "log"), "utf8") : "" };
 }
@@ -643,8 +678,39 @@ describe("배포·비밀 바꾸기·되살리기가 겹치지 않게(운영 잠�
     const r = deployFn("lock_take github && lock_mine && lock_drop", { lock: "github-1-1" });
     expect(r.status, r.stderr).toBe(0);
     expect(r.lock).toBe("");
+    // 이름표를 물려받지 않고 새로 얻는다: 그사이 「남은 잠금」을 풀려던 unlock.sh 가 지금 도는 배포의 잠금을 지우지 못하게
+    expect(deployFn("lock_take github", { lock: "github-1-1" }).lock).toMatch(/^github-(?!1-1$)/);
     expect(deployFn("lock_take github", { lock: "deploy-1-1" }).status).not.toBe(0);
     expect(deployFn("lock_take deploy", { lock: "github-1-1" }).status).not.toBe(0);
+  });
+  it("본 잠금과 지우는 순간의 잠금이 다르면(그사이 다른 일이 새로 얻음) 지우지 않는다", () => {
+    const r = deployFn("_lock_delete deploy-1-1", { lock: "deploy-1-1", swapTo: "rotate-2-2" });
+    expect([r.status, r.lock]).toEqual([2, "rotate-2-2"]);
+    const t = deployFn("lock_take github", { lock: "github-1-1", swapTo: "rotate-2-2" });
+    expect(t.status).not.toBe(0);
+    expect(t.lock).toBe("rotate-2-2");
+  });
+  it("운영을 바꾸는 gcloud 명령은 모두 바로 앞에서 잠금을 다시 본다(locked). 끝날 때 정리(gtry)와 처음 설치는 뺀다", () => {
+    const risky = /gcloud (run services (update|update-traffic|delete)|run jobs (update|delete|deploy)|run deploy|sql databases delete|sql users set-password) /;
+    const bad: string[] = [];
+    for (const f of fs.readdirSync("deploy").filter((x) => x.endsWith(".sh")))
+      read(`deploy/${f}`).split("\n").forEach((l, i, all) => {
+        const m = risky.exec(l);
+        if (!m || /^\s*#|echo/.test(l) || /(gtry|locked) $/.test(l.slice(0, m.index))) return;
+        // 배포 함수는 앞에서 lock_mine 을 부른다. 처음 설치(setup-gcp.sh)의 비밀번호 넣기는 아직 직원이 쓰지 않는 DB 다
+        if (all.slice(Math.max(0, i - 6), i).some((x) => /lock_mine \|\| return 1/.test(x)) || (f === "setup-gcp.sh" && /set-password/.test(l))) return;
+        bad.push(`${f}:${i + 1}`);
+      });
+    expect(bad).toEqual([]);
+    expect(workflow).toMatch(/common\.sh\n\s+shift_traffic\n/);
+    expect(workflow).not.toMatch(/--to-latest/);
+  });
+  it("관리팀 계정 복구는 잠금을 쥐고, 가장 새 판이 아니라 운영 웹이 쓰는 판의 DB 비밀번호를 읽는다. 처음 설치 말고는 어디서도 가장 새 판을 읽지 않는다", () => {
+    expect(deployFn("db_pass").calls).toContain("secrets versions access 5 ");
+    const sh = read("deploy/recover-admin.sh");
+    expect(sh.indexOf("lock_take setup || exit 1")).toBeGreaterThan(0);
+    expect(sh.indexOf("lock_take setup || exit 1")).toBeLessThan(sh.indexOf('DB_PASS="$(db_pass)"'));
+    for (const f of fs.readdirSync("deploy").filter((x) => x.endsWith(".sh"))) expect(read(`deploy/${f}`), f).not.toMatch(/versions access latest --secret="\$SECRET_DB_PASS"/);
   });
   it("워크플로는 차례가 온 뒤 이미지를 만들기 전에 얻고, 어떻게 끝나든 마지막에 푼다", () => {
     const yml = read("../.github/workflows/deploy-intranet.yml"), turn = yml.slice(yml.indexOf("id: turn"));
@@ -656,15 +722,16 @@ describe("배포·비밀 바꾸기·되살리기가 겹치지 않게(운영 잠�
   it("운영 웹·가져오기 작업·비밀번호를 바꾸는 스크립트는 모두 잠금을 얻고, 끝날 때 푼다", () => {
     for (const f of fs.readdirSync("deploy").filter((x) => x.endsWith(".sh") && x !== "common.sh")) {
       const sh = read(`deploy/${f}`).split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
-      if (!/deploy_service|deploy_job|run services (update|delete)|run jobs (update|delete)|sql databases delete|retain-password/.test(sh)) continue;
-      expect(sh, f).toMatch(f === "unlock.sh" ? /lock_drop/ : /lock_take \w+ \|\| exit 1/);
+      if (!/deploy_service|deploy_job|run services (update|delete)|run jobs (update|delete|execute)|sql databases delete|retain-password|db_pass/.test(sh)) continue;
+      expect(sh, f).toMatch(/lock_take \w+ \|\| exit 1/);
       expect(sh, f).toMatch(/lock_drop/);
     }
   });
   it("unlock.sh 는 「풀기」를 적었을 때만 풀고, 되살리기가 안 끝났으면 풀지 않는다", () => {
-    const un = (input: string, hold: boolean) => {
+    const un = (input: string, hold: boolean, swapTo = "") => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "unlock-"));
       fs.writeFileSync(path.join(dir, "lock"), "deploy-1-1");
+      fakeLockCurl(dir, swapTo);
       fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash\n${fakeLock(dir)}case "$*" in "sql databases describe"*) ${hold ? "exit 0" : "echo NOT_FOUND >&2; exit 1"} ;; esac\n`, { mode: 0o755 });
       const r = spawnSync("bash", ["deploy/unlock.sh", PROJECT], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, READ_WAIT_SEC: "0" }, input, encoding: "utf8" });
       return { ...r, left: fs.existsSync(path.join(dir, "lock")) };
@@ -674,18 +741,21 @@ describe("배포·비밀 바꾸기·되살리기가 겹치지 않게(운영 잠�
     expect(ok.stdout).toContain("손 배포");
     expect(un("아니\n", false).left).toBe(true);
     expect(un("풀기\n", true).left).toBe(true);
+    const late = un("풀기\n", false, "github-2-2");
+    expect([late.status, late.left]).toEqual([1, true]);
+    expect(late.stdout).toContain("다른 작업이 새로 얻었습니다");
   });
 });
 
 describe("가져오기 작업이 아는 웹 커밋(WEB_COMMIT)", () => {
   it("작업을 올릴 때는 지금 직원 접속을 받는 웹의 커밋을 적고, 접속을 넘긴 뒤 다시 적는다(작업이 없으면 건너뜀)", () => {
     expect(deployFn("lock_take deploy && deploy_job --image=x").calls).toContain("WEB_COMMIT=웹커밋");
-    expect(deployFn("note_web_commit").calls).toMatch(/run jobs update .*WEB_COMMIT=웹커밋/);
+    expect(deployFn("lock_take deploy && note_web_commit").calls).toMatch(/run jobs update .*WEB_COMMIT=웹커밋/);
     const none = deployFn("note_web_commit", { job: false });
     expect(none.status).toBe(0);
     expect(none.calls).not.toContain("jobs update");
     const yml = read("../.github/workflows/deploy-intranet.yml");
-    expect(yml.indexOf("note_web_commit\n")).toBeGreaterThan(yml.indexOf("--to-latest --quiet"));
-    expect(read("deploy/setup-gcp.sh")).toMatch(/--to-latest[^\n]*\nnote_web_commit/);
+    expect(yml.indexOf("note_web_commit\n")).toBeGreaterThan(yml.indexOf("shift_traffic\n"));
+    expect(read("deploy/setup-gcp.sh")).toMatch(/shift_traffic[^\n]*\nnote_web_commit/);
   });
 });

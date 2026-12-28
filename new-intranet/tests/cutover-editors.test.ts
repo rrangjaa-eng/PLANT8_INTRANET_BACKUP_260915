@@ -4,7 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ editors: [] as { id: string; name: string }[], request: vi.fn(async () => null), audit: vi.fn(async () => {}) }));
+const h = vi.hoisted(() => ({ editors: [] as { id: string; name: string }[], request: vi.fn(async (_by: string, _ref: string, check: () => Promise<string | null>) => check()), audit: vi.fn(async () => {}) }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/session", () => ({ requireAdminTeam: async () => ({ neo_id: "a", neo_name: "관리" }) }));
 vi.mock("@/lib/action", () => ({ run: (_: FormData, f: () => unknown) => f() }));
@@ -28,7 +28,7 @@ describe("전환 예약을 누를 때 최근 저장한 사람 다시 보기", ()
     const to = await press(["u1"]);
     expect(to).toContain("김새로");
     expect(to).not.toContain("홍길동");
-    expect(h.request).not.toHaveBeenCalled();
+    expect(to).not.toContain("전환을 예약했습니다");
   });
   it("화면에서 본 사람뿐이거나 줄었으면 예약한다", async () => {
     h.editors = [{ id: "u1", name: "홍길동" }];

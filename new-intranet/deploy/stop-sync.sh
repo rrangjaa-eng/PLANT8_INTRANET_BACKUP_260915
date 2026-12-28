@@ -90,7 +90,7 @@ remove "스케줄러" gcloud scheduler jobs describe "$JOB" --location="$REGION"
 # 스케줄러를 지웠으니 다시 켤 것이 없다. 그 사이 손으로 돌린 회차가 있으면 끝난 뒤 다시 실행하게 한다
 PAUSED=0
 running_now
-remove "동기화 작업" gcloud run jobs describe "$JOB" --region="$REGION" -- gcloud run jobs delete "$JOB" --region="$REGION" --quiet
+remove "동기화 작업" gcloud run jobs describe "$JOB" --region="$REGION" -- locked gcloud run jobs delete "$JOB" --region="$REGION" --quiet
 # 가져오기 작업을 보는 경보(deploy/alerts 에서 작업 이름 빈칸을 쓰는 것)도 지운다. 「멈춤」 경보는 작업이 없으면 늘 울린다
 for f in "$(dirname "$0")"/alerts/*.json; do
   grep -q "__JOB__" "$f" || continue
@@ -101,7 +101,7 @@ for f in "$(dirname "$0")"/alerts/*.json; do
 done
 
 echo "■ 2/3 받는 곳·업로드 토큰·계정 삭제(EC2에 남은 토큰은 이 순간부터 쓸모없음)"
-remove "받는 곳" gcloud run services describe "$UPLOAD_SVC" --region="$REGION" -- gcloud run services delete "$UPLOAD_SVC" --region="$REGION" --quiet
+remove "받는 곳" gcloud run services describe "$UPLOAD_SVC" --region="$REGION" -- locked gcloud run services delete "$UPLOAD_SVC" --region="$REGION" --quiet
 remove "업로드 토큰" gcloud secrets describe "$SECRET_UPLOAD_TOKEN" -- gcloud secrets delete "$SECRET_UPLOAD_TOKEN" --quiet
 remove "업로드 계정" gcloud iam service-accounts describe "$EC2_SA" -- gcloud iam service-accounts delete "$EC2_SA" --quiet
 
