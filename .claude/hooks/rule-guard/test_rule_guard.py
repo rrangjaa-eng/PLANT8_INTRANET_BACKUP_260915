@@ -88,7 +88,8 @@ class Guard(unittest.TestCase):
                         f"codex exec {OK} - <<'E'\n문서화\nE\ncat review.md", f"cat review.md; codex exec {OK} 문서화",
                         f"git commit -qm '{CAUSE}' && codex exec {OK} 검토"):  # 다른 명령의 낱말, 앞에서 커밋이 바뀌는 명령
             self.assertIsNone(self.bash(command), command)
-        for command in (f"codex exec {OK} - < review.txt", f"echo 검토 | codex exec {OK} -", f"git checkout -- a; {review}"):
+        for command in (f"codex exec {OK} - < review.txt", f"echo 검토 | codex exec {OK} -", f"cat <<'E' | codex exec {OK} -\n변경분 검토\nE",
+                        f"codex exec {OK} \"$(cat <<'E'\n변경분 검토\nE\n)\"", f"codex exec {OK} -- '- 변경분 검토\n- 버그만'", f"git checkout -- a; {review}"):
             self.assertIsNotNone(self.bash(command), command)
         self.commit("같은 원인: <근원> / 찾아본 곳 <화면·파일>")  # 안내 예시 그대로
         self.assertIsNotNone(self.bash(review))

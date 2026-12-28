@@ -65,10 +65,12 @@ def codex_runs(command):
             elif words[:1] == ["git"] and MOVES_HEAD & set(args) and not ({"checkout", "reset"} & set(args) and "--" in args):
                 moved = True  # 앞에서 커밋이 바뀌면 지금은 재검토인지 알 수 없다
             elif words and words[0].split("/")[-1] == "codex" and "(" not in token and is_run(args):
-                said = [arg for arg, before in zip(args, ["", *args]) if arg[0:1] != "-" and before not in PLACES] + given
+                before = options(args)
+                said = [arg for arg, last in zip(before, ["", *before]) if arg[:1] != "-" and last not in PLACES] + args[len(before) :] + given
+                said = [re.sub(r"<< (\d+)", lambda found: bodies[int(found[1])], part) for part in said]  # "$(cat <<끝 …)" 속 본문
                 review = not moved and any(re.search(REVIEW, part, re.I) for part in said)
                 runs.append((args, os.path.join(folder, option(args, "-C", "--cd", "cd") or ""), review))
-            given = args if token == "|" and words[:1] and words[0] in {"echo", "printf", "cat"} else []  # 파이프로 넘긴 글
+            given = args + given if token == "|" and words[:1] and words[0] in {"echo", "printf", "cat"} else []  # 파이프로 넘긴 글
             words = []
             for mark in token:  # 괄호 안에서 옮긴 폴더는 밖에 남지 않는다
                 if mark == "(":
