@@ -17,6 +17,7 @@ import { maskStoredAccounts } from "./audit";
  *   - 실행하는 곳: 서버가 켜질 때(src/instrumentation.ts), 가져오기 작업이 시작할 때, npm run db:migrate.
  *     화면 요청을 처리하는 도중에는 표를 만들거나 바꾸지 않는다.
  *   - 실패하면 오류를 그대로 올린다. 서버는 켜지지 않고(배포가 멈추고 운영은 기존 버전 그대로), 가져오기 작업은 실패로 끝난다.
+ *   - 파일이 끝까지 돈 뒤에만 기록이 남으므로, 도중에 끊기면 다음에 처음부터 다시 돈다. 문장은 다시 돌아도 되게 쓴다(칸이 이미 있는지 먼저 본다. tests/schema-rerun.test.ts).
  * 000_app_migration.sql 은 기록 표 자체라 늘 먼저 돌린다(CREATE TABLE IF NOT EXISTS).
  *
  * 「먼저 넓히고 나중에 좁힌다」: 새 버전은 직원 접속을 넘기기 전(시험 접속 때) 운영 DB에 이 파일들을 먼저 실행한다.

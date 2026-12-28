@@ -459,3 +459,8 @@
 | 2026-12-29 | 동시-09 | 저장 관문(enterSave)은 요청 자리(once.ts withOnceSlot) 안에서만 지난다. 밖에서 부르면 멈춘다: 자리가 없으면 진행 중 표시를 기억하지 못해, 오래 멈췄다 이어진 저장이 전환 뒤에 확정될 수 있다. 계정 복구도 자리 안에서 한다 | src/lib/saveGate.ts, scripts/recover-admin.ts, tests/save-gate.test.ts |
 | 2026-12-29 | 동시-26 | 로그인 판은 쿠키를 줄 때와 확인할 때 모두 한 식(cutSql: 그 직원 값과 모든 직원 값 가운데 큰 것)으로 읽는다. DB 를 되살릴 때는 복제본에 「모두 끊음」을 적은 뒤 내보내, 자료가 들어오는 순간부터 옛 로그인이 통하지 않는다 | src/lib/repo/members.ts, deploy/common.sh, tests/session-cut.test.ts |
 | 2026-12-29 | 동시-26 | 되살린 DB 는 새 표 맞추기 → 끊긴 전환을 「멈춤」으로 → 나머지 차례로 하고, 전환이 옛 표를 바꾸다 멈춘 DB 에서는 비밀번호·업체 계좌를 만들지 않는다. 되살린 뒤 할 일은 단계 기록에 함께 적어 --release 가 다시 보인다. 새 번호로 다시 넣은 변경 기록은 처음 번호(restoreId)를 적어 두고 늘 그 번호로 견준다 | scripts/migrate.ts, deploy/restore-db.sh, tests/restore-hold.test.ts |
+| 2026-12-29 | 동시-09·10 | 비교 기준 DB(`_aws`·`_aws_new`·`_old_input`)가 온전한지는 그 DB 안에 적은 덤프 이름(app_dump_ref) 하나로 정한다. 따로 받아 원본 지문과 맞은 뒤에만 적고, 없거나 다르면 그 덤프로 다시 만든 뒤에만 가져오기·전환·전환 뒤 감시·상세 비교가 쓴다. 전환도 업체 계좌를 가리기 전에 기준을 갖춘다 | scripts/sync-job.ts, src/lib/afterCutover.ts |
+| 2026-12-29 | 동시-09·10 | 예전 인트라넷 새 입력 경고의 확인은 「지금 내용」에 붙는다. 내용 지문(비밀번호도 실제 값으로)이 달라지거나 입력이 없어지면 확인을 지우고, 확인하지 않은 경고는 어느 갈래로 끝난 회차든 오전 9시부터 하루 한 번 다시 알린다(알린 때를 적음). 지문은 화면에 보내지 않는다 | src/lib/cutover.ts, sql/081_old_input_sig.sql |
+| 2026-12-29 | 동시-09 | 전환 때 남길 두 번 눌림 방지 표는 저장과 함께 적은 표시(kept)로 정한다. 저장 뒤에 따로 적는 화면 주소로 짐작하지 않는다 | sql/082_submit_token_kept.sql, src/lib/once.ts |
+| 2026-12-29 | 동시-09 | 한 달 뒤 정리는 올리기를 먼저 막고 받던 것이 끝나기를 기다린 뒤 마지막 자료를 본다. 본 뒤 더 들어온 것이 있으면 지우지 않는다. 멈추면 올리기를 다시 연다 | deploy/stop-sync.sh, scripts/sync-job.ts |
+| 2026-12-29 | 동시-10 | 074 부터의 sql 파일은 도중에 끊겼다 처음부터 다시 돌아도 되게 쓴다 | tests/schema-rerun.test.ts, sql/081_old_input_sig.sql |

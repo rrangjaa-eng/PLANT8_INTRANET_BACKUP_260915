@@ -4,6 +4,7 @@
  * - 표는 만드는 저장과 같은 트랜잭션에 적힌다: 저장이 실패하면 표도 되돌아가 같은 표로 다시 저장할 수 있고,
  *   같은 표가 동시에 두 번 와도 한 번만 저장된다. 만든 화면 주소를 적어 두었다가 다시 오면 그 화면으로 보낸다.
  */
+import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { dbUp } from "./dbUp";
 vi.mock("server-only", () => ({}));
@@ -81,6 +82,21 @@ describe("두 번 눌림 방지 표", () => {
     expect(await rows("SELECT token FROM app_submit_token WHERE token = ?", [t])).toHaveLength(0);
     expect(await addRow(t)).toEqual({ ok: true, msg: "등록" });
     expect(await hits(t)).toBe(1);
+  });
+
+  it("전환 때 남는 자료(리저브 장부)를 만드는 저장은 표에 그 표시를 저장과 함께 적는다. 리저브 등록은 모두 그렇게 부른다", async (ctx) => {
+    if (!up) return ctx.skip();
+    for (const kept of [true, false]) {
+      const t = fresh();
+      await reply([], async () => {
+        await firstTime(form(t), { kept });
+        await tx((c) => exec(`INSERT INTO ${HIT} (token) VALUES (?)`, [t], c));
+        return { ok: true, msg: "" };
+      });
+      expect(await one("SELECT kept, made_url FROM app_submit_token WHERE token = ?", [t])).toEqual({ kept: kept ? 1 : 0, made_url: null });
+    }
+    const src = fs.readFileSync("src/app/(app)/reserve/actions.ts", "utf8");
+    expect(src.match(/firstTime\(fd, \{ kept: true \}\)/g)?.length).toBe(src.match(/firstTime\(/g)?.length);
   });
 
   it("같은 표가 동시에 두 번 와도 한 번만 저장된다", async (ctx) => {

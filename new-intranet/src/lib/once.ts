@@ -10,7 +10,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 /** gate: 저장 관문(saveGate.ts)의 진행 중 표시. at = 마지막으로 새로 적은 때(ms) */
 type Gate = { id: string; at: number };
-type Slot = { mode: "run" | "reply"; token?: string; written?: string; gate?: Gate };
+/** kept: 전환 때 남는 자료(리저브 장부)를 만드는 저장. 표와 함께 적는다(app_submit_token.kept) */
+type Slot = { mode: "run" | "reply"; token?: string; kept?: boolean; written?: string; gate?: Gate };
 const slots = new AsyncLocalStorage<Slot>();
 
 export class DuplicateSubmit extends Error {
@@ -39,11 +40,14 @@ export function holdGate(id: string) {
 }
 
 /** firstTime 이 표를 맡긴다. run·reply 밖에서 부르면 표가 어디에도 적히지 않으므로 멈춘다 */
-export function holdToken(token: string) {
+export function holdToken(token: string, kept = false) {
   const s = slots.getStore();
   if (!s) throw new Error("[once] firstTime 은 run·reply 안에서만 부른다");
   s.token = token;
+  s.kept = kept;
 }
+/** 맡긴 표가 전환 때 남는 자료를 만드는 저장의 것인가 */
+export const tokenKept = () => !!slots.getStore()?.kept;
 
 /** db.tx 가 트랜잭션을 열 때 한 번 가져간다. 되돌려지면 giveBack 으로 다시 맡긴다 */
 export function takeToken(): string | undefined {

@@ -42,7 +42,7 @@ export async function saveBill(fd: FormData) {
     const me = await requireAdminTeam();
     const b = billOf(fd);
     const r = reserveOf(fd);
-    if (!(await firstTime(fd))) redirect(withMsg("/reserve?tab=each", "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
+    if (!(await firstTime(fd, { kept: true }))) redirect(withMsg("/reserve?tab=each", "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const id = await insertBill(me, b, [r], async (c, billId, ids) => {
       await audit(me, { kind: "reserve", action: "추가", num: billId, title: "리저브 계산서", after: b }, c);
       await audit(me, { kind: "reserve", action: "추가", num: ids[0], title: `PO별 리저브 ${r.po_no}`.trim(), after: { bill_id: billId, ...r } }, c);
@@ -88,7 +88,7 @@ export async function saveReserve(fd: FormData) {
       });
       redirect(withMsg(back, "저장했습니다."));
     }
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
+    if (!(await firstTime(fd, { kept: true }))) redirect(withMsg(back, "이미 등록되었습니다."));
     await addReserve(me, billId, r, async (c, newId) => {
       await audit(me, { kind: "reserve", action: "추가", num: newId, title: `PO별 리저브 ${r.po_no}`.trim(), after: { bill_id: billId, ...r } }, c);
     });
@@ -121,7 +121,7 @@ export async function saveUse(fd: FormData) {
     const amount = intOf(fd.get("use_amount"), "금액", { min: kind === "조정" ? -RESERVE_MAX : 1, max: RESERVE_MAX });
     const pro_num = kind === "사용" ? idOf(fd.get("pro_num")) || null : null;
     const basis = text(fd, "basis", 300, "근거");
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록했습니다."));
+    if (!(await firstTime(fd, { kept: true }))) redirect(withMsg(back, "이미 등록했습니다."));
     await addUse(me, reserveId, { kind, amount, pro_num, state, basis }, async (c, id) => {
       await audit(me, { kind: "reserve", action: "추가", num: id, pro: pro_num, title: `리저브 ${kind}`, after: { reserve_id: reserveId, kind, pro_num, amount, state: kind === "사용" ? state : "확정", basis } }, c);
     });

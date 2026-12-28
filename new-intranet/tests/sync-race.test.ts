@@ -4,7 +4,7 @@
  *  - 직원이 그사이 승인한 결재는 「예전 인트라넷에서 바뀜」으로 적지 않는다.
  *  - 예전 인트라넷에서 바뀌지 않은 자료의 저장은 합치기를 기다리지 않는다.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import mysql, { type PoolConnection } from "mysql2/promise";
 import { dbUp } from "./dbUp";
 import { connectionOptions, pool } from "@/lib/db";
@@ -136,5 +136,34 @@ describe("합치기와 직원 저장이 겹칠 때", () => {
     const r = await mergeAws(failing, names, { originKnown: true });
     expect([r.updated, r.lockedRows]).toEqual([1, 2]); // 항목 1번과 그 페이먼트 20번
     expect(await all(`SELECT quo_price p FROM ${T("live", "QUOTATION_LINE")} WHERE num = 1`)).toEqual([{ p: 111 }]);
+  });
+  it("앞 자료를 잠근 뒤 다음 자료의 잠금을 기다리다 실패해도, 그동안 잠근 건수로 느려짐 경고를 남긴다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await staff.query(`UPDATE ${T("stage", "QUOTATION_LINE")} SET quo_price = 111 WHERE num = 1`);
+    const real = Date.now;
+    let late = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + late);
+    const out: string[] = [];
+    const spies = [process.stdout, process.stderr].map((x) => vi.spyOn(x, "write").mockImplementation((m) => (out.push(String(m)), true)));
+    const failing = new Proxy(c, {
+      get(t, k) {
+        const v = Reflect.get(t, k) as unknown;
+        if (k !== "query") return typeof v === "function" ? v.bind(t) : v;
+        return async (sql: string, p?: unknown[]) => {
+          if (/QUOTATION_PAYMENT.*FOR UPDATE/.test(sql)) {
+            late = 15_000;
+            throw Object.assign(new Error("Lock wait timeout exceeded"), { errno: 1205 });
+          }
+          return t.query(sql, p);
+        };
+      },
+    });
+    try {
+      await expect(mergeAws(failing, names, { originKnown: true })).rejects.toThrow("Lock wait");
+    } finally {
+      clock.mockRestore();
+      spies.forEach((x) => x.mockRestore());
+    }
+    expect(out.join("\n")).toMatch(/바뀐 자료 1건을 잠가/);
   });
 });
