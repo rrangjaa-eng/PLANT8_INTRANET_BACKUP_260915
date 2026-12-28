@@ -123,6 +123,15 @@ describe("되살리기 변경 기록 내보내기·들여오기 (로컬 DB)", ()
     expect(back.map((r) => r.title)).toEqual(["남은 것", `${RESTORE_LOST_MARK}저장이 늦게 끝난 것`, `${RESTORE_LOST_MARK}같은 초`]);
   });
 
+  it("앞선 되살리기가 표시한 기록이라도 되살린 DB 에 표시 없는 원래 기록이 있으면(그 입력이 살아 있음) 사라졌다고 또 넣지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const rec = (title: string) => ["2026-12-20 15:00:00", "u1", "홍", "line", "수정", 1, null, title, null];
+    const long = "가".repeat(255);
+    expect((await roundTrip([rec(`${RESTORE_LOST_MARK}실행가`)], [rec("실행가")])).map((r) => r.title)).toEqual(["실행가"]);
+    expect((await roundTrip([rec((RESTORE_LOST_MARK + long).slice(0, 255))], [rec(long)])).map((r) => r.title)).toEqual([long]);
+    expect((await roundTrip([rec("실행가")], [rec(`${RESTORE_LOST_MARK}실행가`)])).map((r) => r.title)).toEqual([`${RESTORE_LOST_MARK}실행가`]);
+  });
+
   it("기록이 하나도 없어도 파일이 생기고(표시 줄) 아무것도 넣지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     expect(await roundTrip([], [])).toEqual([]);

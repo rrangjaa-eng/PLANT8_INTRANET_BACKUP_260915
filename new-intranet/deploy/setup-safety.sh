@@ -28,6 +28,9 @@ check_db_protection
 
 step "3/5 웹 전용 계정으로 바꾸기"
 web_account
+# 계정을 바꾸면 새 버전이 뜬다. 배포·비밀 바꾸기·되살리기와 겹치지 않게 운영 잠금을 쥐고 한다
+trap lock_drop EXIT
+lock_take setup || exit 1
 URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
 NOW_SA="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(spec.template.spec.serviceAccountName)')"
 if [ "$NOW_SA" != "$WEB_SA" ]; then
@@ -39,6 +42,7 @@ if [ "$NOW_SA" != "$WEB_SA" ]; then
     exit 1
   fi
 fi
+lock_drop
 echo "웹이 웹 전용 계정으로 돕니다: $URL"
 
 step "4/5 기본 계정 권한 떼기·자동 배포 계정 맞추기"

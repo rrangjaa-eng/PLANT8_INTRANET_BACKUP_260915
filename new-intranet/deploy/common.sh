@@ -19,9 +19,9 @@ WEB_SA="$(sa_email "$WEB_SA_NAME")"
 # 되살리는 동안 직원 화면을 '보기만'으로 막는 표시: 운영 DB 와 같은 인스턴스의 빈 DB 하나(운영 DB 를 지우고 다시 만들어도 남는다).
 # 웹(src/lib/cutover.ts savesBlocked)과 가져오기 작업이 이 DB 가 있으면 저장·가져오기를 하지 않는다. 이름 규칙은 src/lib/restoreHold.ts 와 같다
 HOLD_DB="${DB}_restoring"
-# 비밀을 바꾸는 중(rotate-secret.sh)이라는 표시: 같은 방식의 빈 DB. 배포와 비밀 바꾸기가 겹치면 새 버전이나 가져오기가 곧 막힐 비밀번호로 뜰 수 있어,
-# 배포는 이 표시가 있으면 멈추고(not_rotating) 비밀 바꾸기는 배포가 도는 중이면 멈춘다. 자동 배포 계정도 DB 목록은 볼 수 있다
-ROTATE_DB="${DB}_rotating"
+# 운영을 바꾸는 일(배포·비밀 바꾸기·DB 되살리기·설정 스크립트)이 겹치지 않게 하는 잠금 하나. 아래 lock_take·lock_drop
+LOCK_JOB="${SERVICE}-lock"
+LOCK_ID="${LOCK_ID:-}"
 # 되살리기로 사라진 입력의 변경 기록을 되살린 DB 에 다시 넣을 때 제목 앞에 붙이는 표시(restore-db.sh). 글자는 src/lib/restoreHold.ts RESTORE_LOST_MARK 와 같다
 LOST_MARK="[되살리기로 사라짐] "
 # 그 기록을 받아 두는 임시 표와 다시 넣는 SQL(restore-db.sh 5단계가 되살린 DB 에서 돌린다). 두 번 돌려도 같은 기록이 두 번 들어가지 않는다
@@ -32,18 +32,20 @@ DROP TABLE IF EXISTS ${LOST_TABLE};
 CREATE TABLE ${LOST_TABLE} LIKE app_audit_log;
 SQL
 }
+# 표시는 어느 쪽에 붙어 있어도 떼고 견준다: 앞선 되살리기가 표시한 기록을 두 번째 되살리기가 그 전 시각으로 되돌리면, 되살린 DB 에는 표시 없는 원래 기록(살아 있는 입력)이 있다
+_lost_title() { printf "CASE WHEN %s LIKE '%s%%' THEN %s ELSE LEFT(CONCAT('%s', %s), 255) END" "$1" "$LOST_MARK" "$1" "$LOST_MARK" "$1"; }
 lost_sql() {
   cat <<SQL
 INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail)
 SELECT t.created_at, t.actor_id, t.actor_name, t.kind, t.action, t.target_num, t.pro_num,
-       CASE WHEN t.kind = 'login' OR t.action = '열람' OR t.title LIKE '${LOST_MARK}%' THEN t.title ELSE LEFT(CONCAT('${LOST_MARK}', t.title), 255) END, t.detail
+       CASE WHEN t.kind = 'login' OR t.action = '열람' THEN t.title ELSE $(_lost_title t.title) END, t.detail
   FROM ${LOST_TABLE} t
  WHERE t.action <> '표시'
    AND NOT EXISTS (
      SELECT 1 FROM app_audit_log a
       WHERE a.created_at = t.created_at AND a.actor_id = t.actor_id AND a.kind = t.kind AND a.action = t.action
         AND a.target_num <=> t.target_num AND a.pro_num <=> t.pro_num AND a.detail <=> t.detail
-        AND (a.title = t.title OR a.title = LEFT(CONCAT('${LOST_MARK}', t.title), 255)))
+        AND $(_lost_title a.title) = $(_lost_title t.title))
  ORDER BY t.created_at, t.id;
 DROP TABLE ${LOST_TABLE};
 SQL
@@ -136,18 +138,64 @@ note_web_commit() {
   c="$(tryread serving_commit)" || { echo "직원 접속을 받는 버전을 확인하지 못했습니다." >&2; return 1; }
   gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --update-env-vars="WEB_COMMIT=${c:-unknown}" >/dev/null
 }
-# 비밀을 바꾸는 중이 아니면 0. 바꾸는 중이거나 확인하지 못하면 까닭을 적고 1(배포를 멈춘다)
-not_rotating() {
+# ── 운영 잠금 ──
+# 배포·비밀 바꾸기·되살리기는 서로의 도중 상태를 읽으면 안 된다(예: 빌드가 도는 사이 비밀이 바뀌면 막힌 비밀번호로 새 버전이 뜬다).
+# 일마다 따로 표시를 두고 「상대 표시가 없나」를 보면 둘이 같은 순간에 시작했을 때 둘 다 지나가므로, 잠금은 하나만 둔다:
+# 이름이 같은 Cloud Run 작업($LOCK_JOB, 실행하지 않는 빈 작업)은 둘이 동시에 만들어도 하나만 만들어진다. 만든 쪽이 잠금을 얻는다.
+# 자동 배포 계정도 이미 가진 권한(run.developer)으로 만들고 지울 수 있다. 실행하지 않으므로 요금은 없다.
+# 누가 언제 잡았는지는 작업의 꼬리표(p8-lock)와 만든 시각에 있다. 창이 닫혀 잠금만 남았으면 deploy/unlock.sh 로 푼다.
+#   lock_take <deploy|github|rotate|restore|setup>  → 0 이면 얻음(LOCK_ID 에 내 이름표). 못 얻으면 누가 잡았는지 적고 1
+#   lock_mine  → 아직 내가 잡고 있으면 0    lock_drop  → 내가 잡은 것만 푼다(여러 번 불러도 됨. 끝날 때 정리에서 부른다)
+_lock_name() {
+  case "$1" in deploy-*) echo "손 배포" ;; github-*) echo "GitHub 자동 배포" ;; rotate-*) echo "비밀 바꾸기(rotate-secret.sh)" ;; restore-*) echo "DB 되살리기(restore-db.sh)" ;; setup-*) echo "운영 설정 스크립트" ;; *) echo "알 수 없는 작업($1)" ;; esac
+}
+# 「이름표 만든시각」 한 줄. 잠금이 없으면 빈 값, 읽지 못하면 실패
+lock_read() {
   local i rc
   for i in 1 2 3; do
-    rc=0; gtry gcloud sql databases describe "$ROTATE_DB" --instance="$INSTANCE" --project="$PROJECT_ID" || rc=$?
-    case "$rc" in
-      2) return 0 ;;
-      0) echo "비밀 바꾸기(rotate-secret.sh)가 도는 중이라 배포하지 않습니다. 끝난 뒤 다시 돌리세요. 도는 창이 없으면(도중에 닫힘) Cloud Shell 에서 하던 명령을 다시 돌려 끝내거나, 바꾸던 것이 없으면 bash deploy/rotate-secret.sh $PROJECT_ID pin 을 돌리세요." >&2; return 1 ;;
-    esac
+    rc=0; gtry gcloud run jobs describe "$LOCK_JOB" --project="$PROJECT_ID" --region="$REGION" || rc=$?
+    [ "$rc" != 2 ] || return 0
+    if [ "$rc" = 0 ]; then
+      gcloud run jobs describe "$LOCK_JOB" --project="$PROJECT_ID" --region="$REGION" --format=json \
+        | jq -er '"\(.metadata.labels["p8-lock"] // "unknown") \(.metadata.creationTimestamp // "")"' && return 0
+    fi
     [ "$i" = 3 ] || sleep "${READ_WAIT_SEC:-10}"
   done
-  echo "비밀을 바꾸는 중인지 확인하지 못해 배포하지 않습니다." >&2; return 1
+  return 1
+}
+lock_take() {
+  local who="$1" id now holder at
+  id="${who}-$(date +%s)-${RANDOM}"
+  if gcloud run jobs create "$LOCK_JOB" --project="$PROJECT_ID" --region="$REGION" --image=us-docker.pkg.dev/cloudrun/container/job:latest \
+    --service-account="$WEB_SA" --labels="p8-lock=${id}" --async --quiet >/dev/null 2>/tmp/p8-lock.err; then
+    LOCK_ID="$id"; return 0
+  fi
+  now="$(lock_read)" || now=""
+  [ -n "$now" ] || { echo "운영 잠금을 얻지 못했습니다. 아무것도 바꾸지 않고 멈춥니다. 잠시 뒤 다시 돌리세요." >&2; cat /tmp/p8-lock.err >&2; return 1; }
+  holder="${now%% *}"; at="${now#* }"
+  # 만들어졌는데 답만 끊겼으면 내 이름표가 붙어 있다. 자동 배포는 GitHub 가 한 번에 하나만 돌리므로(concurrency) 남아 있는 자동 배포 잠금은 끝난 실행의 것이다
+  if [ "$holder" = "$id" ] || [ "$who/${holder%%-*}" = github/github ]; then LOCK_ID="$holder"; return 0; fi
+  echo "$(_lock_name "$holder")가 도는 중이라 시작하지 않습니다($(TZ=Asia/Seoul date -d "$at" '+%m월 %d일 %H:%M' 2>/dev/null || echo "$at")부터). 아무것도 바꾸지 않았습니다. 끝난 뒤 다시 돌리세요." >&2
+  echo "도는 창이나 실행이 없으면(도중에 닫힘) Cloud Shell 에서 bash deploy/unlock.sh $PROJECT_ID 로 잠금을 푼 뒤 다시 돌리세요." >&2
+  return 1
+}
+lock_mine() {
+  local now
+  [ -n "$LOCK_ID" ] || { echo "운영 잠금을 얻지 않은 채 운영을 바꾸려 해 멈춥니다(lock_take 먼저)." >&2; return 1; }
+  now="$(lock_read)" || { echo "운영 잠금을 확인하지 못해 멈춥니다." >&2; return 1; }
+  [ "${now%% *}" = "$LOCK_ID" ] || { echo "운영 잠금이 풀렸거나 다른 작업으로 넘어가 멈춥니다." >&2; return 1; }
+}
+lock_drop() {
+  local now rc=0
+  [ -n "$LOCK_ID" ] || return 0
+  if now="$(lock_read)"; then
+    if [ "${now%% *}" = "$LOCK_ID" ]; then
+      gtry gcloud run jobs delete "$LOCK_JOB" --project="$PROJECT_ID" --region="$REGION" --quiet || rc=$?
+    fi
+  else rc=1; fi
+  LOCK_ID=""
+  [ "$rc" != 1 ] || echo "운영 잠금을 풀지 못했습니다. 풀 때까지 배포·비밀 바꾸기·되살리기가 멈춥니다: bash deploy/unlock.sh $PROJECT_ID"
+  return 0
 }
 # 가장 새로 만든 버전의 커밋(직원 접속을 받는지는 상관없음)
 latest_commit() {
@@ -241,8 +289,9 @@ secret_ver() {
 # --update-* 를 쓴다: 나중에 따로 넣은 설정(메일 SMTP_* 등)이 재배포 때 지워지지 않게
 # 실행 계정은 웹 전용 계정 하나. 프로젝트 기본 계정으로 돌면 프로젝트의 모든 비밀(업로드 열쇠 포함)을 읽을 수 있었다
 deploy_service() {
-  local s d s2 d2
-  not_rotating || return 1
+  local s d
+  # 잠금을 얻은 뒤에 비밀 판을 읽고, 빌드(--source)까지 끝날 때까지 쥐고 있으므로 그 사이 비밀이 바뀔 수 없다
+  lock_mine || return 1
   s="$(secret_ver SESSION_SECRET "$SECRET_SESSION")" && d="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" || return 1
   gcloud run deploy "$SERVICE" --project="$PROJECT_ID" --region="$REGION" \
     --service-account="$WEB_SA" \
@@ -250,16 +299,14 @@ deploy_service() {
     --update-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB},APP_COMMIT=${APP_COMMIT}" \
     --update-secrets="SESSION_SECRET=${SECRET_SESSION}:${s},DB_PASSWORD=${SECRET_DB_PASS}:${d}" \
     --min-instances=0 --max-instances=2 --memory=512Mi --quiet "$@" || return 1
-  # 올리는 사이 비밀 바꾸기가 시작됐거나 끝났으면 이 버전은 곧 막힐 비밀을 쥐고 있을 수 있다. 접속을 넘기기 전에 멈춘다
-  not_rotating || return 1
-  s2="$(secret_ver SESSION_SECRET "$SECRET_SESSION")" && d2="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" || return 1
-  [ "$s2/$d2" = "$s/$d" ] || { echo "올리는 사이 비밀이 바뀌어 멈춥니다(직원 접속은 그대로). 다시 배포하세요." >&2; return 1; }
+  # 올리는 사이 누가 잠금을 손으로 풀었으면 접속을 넘기기 전에 멈춘다
+  lock_mine
 }
 # 15분 자동 가져오기 작업 배포. 뒤에 --source 또는 --image
 # DB 비밀번호 판은 웹과 같은 판(secret_ver 가 운영 웹에서 읽음): 웹과 가져오기가 서로 다른 비밀번호를 쓰지 않게
 deploy_job() {
-  local d d2 web
-  not_rotating || return 1
+  local d web
+  lock_mine || return 1
   d="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" && web="$(serving_commit)" || return 1
   gcloud run jobs deploy "$JOB" --project="$PROJECT_ID" --region="$REGION" \
     --command=node --args=dist/sync-job.cjs \
@@ -267,9 +314,7 @@ deploy_job() {
     --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${BUCKET_NAME},INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB},PITR_DAYS=${PITR_DAYS},CODE_REPO=${CODE_REPO},APP_COMMIT=${APP_COMMIT},WEB_COMMIT=${web:-unknown}" \
     --set-secrets="DB_PASSWORD=${SECRET_DB_PASS}:${d}" \
     --service-account="$JOB_SA" --max-retries=0 --task-timeout=60m --memory=512Mi --quiet "$@" || return 1
-  # 빌드가 오래 걸리는 사이(--source) 비밀이 바뀌었으면 이 작업은 막힌 비밀번호를 쥐고 있다
-  not_rotating && d2="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" || return 1
-  [ "$d2" = "$d" ] || { echo "올리는 사이 DB 비밀번호가 바뀌었습니다. 같은 명령을 다시 돌리세요." >&2; return 1; }
+  lock_mine
 }
 
 # 예전 서버 덤프 받는 곳(업로드 통로) 배포. 처음 만들 때·토큰을 바꿀 때는 setup-sync.sh 가 뒤에 --set-env-vars·--set-secrets 등을 더해 부르고,

@@ -189,7 +189,9 @@ jobs:
         id: turn
         run: |
           . new-intranet/deploy/common.sh
-          not_rotating
+          # 여기서 얻은 운영 잠금을 마지막 「운영 잠금 풀기」까지 쥔다(비밀 바꾸기·되살리기·손 배포와 겹치지 않게, common.sh lock_take)
+          lock_take github
+          echo "LOCK_ID=$LOCK_ID" >> "$GITHUB_ENV"
           SKIP="$(deploy_skip "$GITHUB_EVENT_NAME" "$GITHUB_SHA")"
           echo "${SKIP:-배포합니다.}"
           if [ -n "$SKIP" ]; then printf '### 배포 건너뜀\n%s\n' "$SKIP" >> "$GITHUB_STEP_SUMMARY"; echo "go=false" >> "$GITHUB_OUTPUT"; else echo "go=true" >> "$GITHUB_OUTPUT"; fi
@@ -275,6 +277,13 @@ jobs:
         run: |
           gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --remove-tags=candidate --quiet \
             || echo "::warning::시험 주소(candidate)를 지우지 못했습니다. 다음 배포나 비밀 바꾸기(rotate-secret.sh)가 다시 지웁니다."
+
+      # 건너뛰었거나 실패·취소해도 푼다. 여기까지 오지 못해 남은 잠금은 다음 자동 배포가 이어받는다
+      - name: 운영 잠금 풀기
+        if: always() && env.LOCK_ID != ''
+        run: |
+          . new-intranet/deploy/common.sh
+          lock_drop
 
       - name: 결과
         if: steps.turn.outputs.go == 'true'

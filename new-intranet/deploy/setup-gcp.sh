@@ -18,6 +18,9 @@ if [ "$DUMP" = "--deploy-only" ]; then DEPLOY_ONLY=1; DUMP=""; fi
 TIER="${TIER:-db-g1-small}"
 # shellcheck source=common.sh
 . "$(dirname "$0")/common.sh"
+PROXY_PID=
+# 어떤 길로 끝나든 업체 계좌가 든 임시 파일을 지우고, 연결 도구를 끄고, 운영 잠금을 푼다(뒤에서 trap 을 다시 걸면 앞 것이 덮이므로 한 번만 건다)
+trap 'rm -f /tmp/cafe24-import.sql; [ -z "$PROXY_PID" ] || kill $PROXY_PID 2>/dev/null || true; lock_drop' EXIT
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 step() { echo; echo "■ $*"; }
 
@@ -102,9 +105,6 @@ CAFE24_SHA="$(sed -n 's/^export const CAFE24_SHA256 = "\([0-9a-f]\{64\}\)";$/\1/
 [ -n "$CAFE24_SHA" ] || { echo "scripts/cafe24.ts에서 구버전 자료 내용 지문을 읽지 못했습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
 CAFE24_OBJ="$(sed -n 's/^export const CAFE24_OBJECT = "\([^"]*\)";$/\1/p' "$APP_DIR/scripts/cafe24.ts")"
 [ -n "$CAFE24_OBJ" ] || { echo "scripts/cafe24.ts에서 구버전 자료 이름을 읽지 못했습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
-PROXY_PID=
-# 어떤 길로 끝나든 업체 계좌가 든 임시 파일을 지우고 연결 도구를 끈다(뒤에서 trap 을 다시 걸면 앞 것이 덮이므로 한 번만 건다)
-trap 'rm -f /tmp/cafe24-import.sql; [ -n "$PROXY_PID" ] && kill $PROXY_PID 2>/dev/null || true' EXIT
 HAVE_CAFE24=0
 if gcloud storage cp "$BUCKET/$CAFE24_OBJ" /tmp/cafe24-import.sql >/dev/null 2>&1; then
   [ "$(sha256sum /tmp/cafe24-import.sql | cut -d' ' -f1)" = "$CAFE24_SHA" ] \
@@ -153,6 +153,8 @@ db_protect >/dev/null
 check_db_protection
 
 step "8/8 Cloud Run 배포"
+# 비밀 판을 읽기 전부터 접속을 넘길 때까지 운영 잠금을 쥔다(빌드하는 5~10분 사이 비밀 바꾸기·되살리기·자동 배포가 끼어들지 않게)
+lock_take deploy || exit 1
 # 배포 옵션은 deploy/common.sh의 deploy_service 한 곳(자동 배포와 같음). 손으로 처음 만들 때만 공개 접속을 연다
 deploy() { deploy_service --source "$APP_DIR" --allow-unauthenticated; }
 if ! deploy; then

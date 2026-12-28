@@ -100,32 +100,19 @@ prepare() {
   drop_tags || { echo "시험 주소를 없애지 못해 멈춥니다. 비밀은 바꾸지 않았습니다."; exit 1; }
 }
 
-# 바꾸는 동안 배포가 끼어들지 못하게 표시(빈 DB, common.sh ROTATE_DB)를 세우고 끝날 때 지운다. 표시를 세운 뒤에 웹 상태를 읽는다:
-# 그 앞에 시작한 배포는 접속을 새 버전으로 넘기기 전이라 read_web 이 멈추고, 그 뒤의 배포는 표시를 보고 스스로 멈춘다
-HELD=0
-release() {
-  [ "$HELD" = 1 ] || return 0
-  local rc=0; gtry gcloud sql databases delete "$ROTATE_DB" --instance="$INSTANCE" --project="$PROJECT_ID" --quiet || rc=$?
-  [ "$rc" != 1 ] || echo "비밀 바꾸는 중 표시($ROTATE_DB)를 지우지 못했습니다. 지울 때까지 배포가 멈춥니다: gcloud sql databases delete $ROTATE_DB --instance=$INSTANCE"
-}
+# 바꾸는 동안 배포·되살리기가 끼어들지 못하게 운영 잠금(common.sh lock_take)을 얻고 끝날 때 푼다. 잠금을 얻은 뒤에 웹 상태를 읽는다
+trap lock_drop EXIT
 hold() {
+  lock_take rotate || exit 1
   if gexists gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE" --project="$PROJECT_ID"; then
     echo "DB 되살리기가 끝나지 않았습니다($HOLD_DB 있음). 끝난 뒤 다시 돌리세요. 바뀐 것은 없습니다."; exit 1
   fi
-  if gexists gcloud sql databases describe "$ROTATE_DB" --instance="$INSTANCE" --project="$PROJECT_ID"; then
-    echo "비밀 바꾸는 중 표시가 이미 있습니다. 다른 창에서 이 명령이 도는 중이면 그만두세요. 도는 창이 없으면(도중에 닫힘) 이어서 합니다."
-    confirm
-  else
-    gcloud sql databases create "$ROTATE_DB" --instance="$INSTANCE" --project="$PROJECT_ID" --quiet >/dev/null || { echo "비밀 바꾸는 중 표시를 만들지 못했습니다. 바뀐 것은 없습니다."; exit 1; }
-  fi
-  HELD=1
 }
-trap release EXIT
 
 gexists gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" \
   || { echo "운영 웹($SERVICE)이 없습니다. 먼저 배포하세요. 바뀐 것은 없습니다."; exit 1; }
 hold
-read_web || { echo "바뀐 것은 없습니다. 배포가 도는 중이면 끝난 뒤 다시 돌리세요. 아니면 먼저 main 을 다시 배포해(Actions 「Run workflow」) 새 버전이 접속을 받게 한 뒤 다시 돌리세요."; exit 1; }
+read_web || { echo "바뀐 것은 없습니다. 먼저 main 을 다시 배포해(Actions 「Run workflow」) 새 버전이 접속을 받게 한 뒤 다시 돌리세요."; exit 1; }
 RUN_S="$(running_ver SESSION_SECRET "$SECRET_SESSION")"
 RUN_D="$(running_ver DB_PASSWORD "$SECRET_DB_PASS")"
 PREV="$(web_ver SESSION_SECRET_PREV)"
@@ -175,6 +162,25 @@ db)
   MARK="$(gcloud secrets describe "$SECRET_DB_PASS" --project="$PROJECT_ID" --format='value(labels.db-rotate)')"
   set_pass() { gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --project="$PROJECT_ID" --password="$1" --retain-password >/dev/null; }
   read_pass() { gcloud secrets versions access "$1" --secret="$SECRET_DB_PASS" --project="$PROJECT_ID"; }
+  # 꼬리표: 「예전-새」 = 둘 다 통하는 채 옮기는 중, 「예전-새-close」 = 모두 옮긴 것을 확인했고 예전 것을 막는 중
+  CLOSING=0
+  case "$MARK" in *-close) CLOSING=1; MARK="${MARK%-close}" ;; esac
+  # 마지막 단계: 예전 것을 막고 끝났다고 적는다. 막는 명령은 막을 것이 없어도 되는 명령이라 몇 번 다시 해도 된다
+  close_old() {
+    gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --project="$PROJECT_ID" --discard-dual-password >/dev/null \
+      && gcloud secrets update "$SECRET_DB_PASS" --project="$PROJECT_ID" --remove-labels=db-rotate >/dev/null \
+      || { echo "예전 비밀번호를 막고 끝났다고 적지 못했습니다. 같은 명령을 다시 돌리세요."; exit 1; }
+    echo "끝. DB 비밀번호 $1판."
+  }
+  if [ "$CLOSING" = 1 ]; then
+    # 예전 것이 이미 막혔을 수 있다. 여기서 비밀번호를 다시 넣으면 막은 예전 것이 되살아나므로 막기부터만 이어서 한다
+    NEW="${MARK#*-}"; JOB_NOW="$NEW"; if job_exists; then JOB_NOW="$(job_ver)"; fi
+    [ "$RUN_D" = "$NEW" ] && [ "$JOB_NOW" = "$NEW" ] || { echo "웹(${RUN_D}판)이나 자동 가져오기(${JOB_NOW}판)가 새 비밀번호 ${NEW}판을 쓰고 있지 않습니다. 아무것도 바꾸지 않고 멈춥니다. 개발 담당에게 이 화면을 보내 주세요."; exit 1; }
+    echo "앞서 하던 바꾸기의 마지막 단계(예전 비밀번호 막기)를 이어서 합니다."
+    confirm
+    close_old "$NEW"
+    exit 0
+  fi
   if [ -n "$MARK" ]; then
     OLD="${MARK%-*}"; NEW="${MARK#*-}"
     [ "$RUN_D" = "$OLD" ] || [ "$RUN_D" = "$NEW" ] || { echo "앞서 하던 바꾸기(${OLD}판 → ${NEW}판)와 지금 웹이 쓰는 ${RUN_D}판이 맞지 않습니다. 아무것도 바꾸지 않고 멈춥니다. 개발 담당에게 이 화면을 보내 주세요."; exit 1; }
@@ -215,9 +221,8 @@ db)
   JOB_NOW="$NEW"; if job_exists; then JOB_NOW="$(job_ver)"; fi
   read_web && [ "$(web_ver DB_PASSWORD)" = "$NEW" ] && [ "$JOB_NOW" = "$NEW" ] \
     || { echo "웹이나 자동 가져오기가 새 판을 쓰고 있지 않아 예전 비밀번호를 막지 않았습니다. 같은 명령을 다시 돌리세요."; exit 1; }
-  gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --project="$PROJECT_ID" --discard-dual-password >/dev/null \
-    && gcloud secrets update "$SECRET_DB_PASS" --project="$PROJECT_ID" --remove-labels=db-rotate >/dev/null \
-    || { echo "예전 비밀번호를 막고 끝났다고 적지 못했습니다. 같은 명령을 다시 돌리세요."; exit 1; }
-  echo "끝. DB 비밀번호 ${NEW}판."
+  gcloud secrets update "$SECRET_DB_PASS" --project="$PROJECT_ID" --update-labels="db-rotate=${OLD}-${NEW}-close" >/dev/null \
+    || { echo "어디까지 했는지 적지 못해 예전 비밀번호를 막지 않았습니다. 같은 명령을 다시 돌리세요."; exit 1; }
+  close_old "$NEW"
   ;;
 esac

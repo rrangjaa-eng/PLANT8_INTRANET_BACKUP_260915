@@ -60,6 +60,10 @@ if [ "${2:-}" = "--role-only" ]; then
   exit 0
 fi
 
+# 여기부터 끝까지 운영 잠금을 쥔다: 작업이 읽는 비밀 판·15분 실행 상태를 비밀 바꾸기·되살리기·자동 배포가 동시에 바꾸지 않게
+trap lock_drop EXIT
+lock_take setup || exit 1
+
 # 작업 코드만 다시 올리기(화면 「전환」 같은 새 기능 반영). 토큰·EC2 설치는 건드리지 않아 EC2에 다시 붙여 넣을 것이 없다
 if [ "${2:-}" = "--job-only" ]; then
   gexists gcloud run jobs describe "$JOB" --region="$REGION" || { echo "작업($JOB)이 아직 없습니다. --job-only 없이 먼저 실행하세요."; exit 1; }

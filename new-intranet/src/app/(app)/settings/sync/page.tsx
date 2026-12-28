@@ -254,13 +254,14 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             )}
             {pick && editors.length > 0 && (
               <p className="flash error" role="alert">
-                최근 {CUTOVER_QUIET_MIN}분 안에 새 인트라넷에서 저장한 사람이 있습니다: <b>{editors.join(", ")}</b> ({editors.length}명).
+                최근 {CUTOVER_QUIET_MIN}분 안에 새 인트라넷에서 저장한 사람이 있습니다: <b>{editors.map((e) => e.name).join(", ")}</b> ({editors.length}명).
                 지금 예약하면 이 사람들도 전환이 끝날 때까지(최대 15분 기다린 뒤 20분쯤) 저장하지 못합니다. 입력을 멈추게 한 뒤 예약하세요.
               </p>
             )}
             {pick && (
               <p className="inline">
                 <input type="hidden" name="dump_ref" value={pick} />
+                {editors.map((e) => <input key={e.id} type="hidden" name="editor" value={e.id} />)}
                 <label>확인: <input name="confirm" placeholder="전환" autoComplete="off" className="w80" /></label>
                 <ConfirmButton className="btn danger" message={`예전 인트라넷 자료(${dumpWhen(pick)})로 바꿉니다. 시험으로 입력한 자료가 모두 사라지고, 되돌릴 수 없습니다.${editors.length ? ` 최근 ${CUTOVER_QUIET_MIN}분 안에 저장한 ${editors.length}명도 저장이 막힙니다.` : ""} 전환을 예약할까요?`}>전환 예약</ConfirmButton>
               </p>

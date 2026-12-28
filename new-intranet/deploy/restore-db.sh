@@ -52,7 +52,11 @@ if [ "$RELEASE" = 1 ]; then
   read -r OK; [ "$OK" = "풀기" ] || { echo "멈췄습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
   # 도중에 멈춘 되살리기가 끈 자동 가져오기다
   PAUSED=1
+  NOW="$(lock_read)" || { echo "운영 잠금을 확인하지 못했습니다. 아무것도 바꾸지 않았습니다. 잠시 뒤 다시 돌리세요."; exit 1; }
+  case "$NOW" in ""|restore-*) ;; *) echo "$(_lock_name "${NOW%% *}")가 도는 중입니다. 끝난 뒤 다시 돌리세요. 아무것도 바꾸지 않았습니다."; exit 1 ;; esac
   release_hold
+  # 도중에 멈춘 되살리기가 쥔 채 남긴 운영 잠금도 푼다
+  LOCK_ID="${NOW%% *}"; lock_drop
   exit 0
 fi
 WHEN_KST="${1:?되살릴 시각(한국 시간), 예: \"2026-12-20 15:00\"}"
@@ -69,14 +73,12 @@ if [ "$PRACTICE" = 0 ]; then
   echo "운영 DB의 자료가 위 시각의 것으로 바뀝니다. 그 뒤에 들어온 입력은 사라집니다(지금 상태는 먼저 백업해 둡니다)."
   echo "끝날 때까지(30분 안팎) 인트라넷은 보기만 됩니다(저장 단추를 누르면 「자료를 되살리는 중」 안내가 뜹니다). 계속하려면 되살리기 라고 적고 Enter:"
   read -r OK; [ "$OK" = "되살리기" ] || { echo "멈췄습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
+  # 배포·비밀 바꾸기와 겹치지 않게 운영 잠금부터 얻는다(common.sh lock_take). 남의 도중 상태를 읽지 않게 확인보다 먼저다
+  trap lock_drop EXIT
+  lock_take restore || exit 1
   # 앞선 되살리기가 도중에 멈춘 채면 그 상태부터 정리한다(그 DB 를 확인하지 않고 덮지 않게)
   if gexists gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE"; then
     echo "앞선 되살리기가 끝나지 않았습니다($HOLD_DB 있음). docs/operations.md 「DB 되살리기가 도중에 멈췄을 때」대로 정리한 뒤 다시 실행하세요. 아무것도 바꾸지 않았습니다."
-    exit 1
-  fi
-  # 비밀을 바꾸는 중이면 되살리지 않는다: 옮기는 도중의 비밀번호·메일 비밀번호가 엇갈린다
-  if gexists gcloud sql databases describe "$ROTATE_DB" --instance="$INSTANCE"; then
-    echo "비밀 바꾸기가 끝나지 않았습니다($ROTATE_DB 있음). 하던 rotate-secret.sh 명령을 다시 돌려 끝낸 뒤 다시 실행하세요. 아무것도 바꾸지 않았습니다."
     exit 1
   fi
 fi
@@ -99,6 +101,8 @@ cleanup() {
     if [ "$rc" = 0 ] || [ "$TOUCHED" = 0 ]; then
       release_hold || true
     else
+      # 반쯤 바뀐 DB 에 새 버전이 뜨면 표를 새로 만든다. 운영 잠금도 쥔 채 두고 --release 가 함께 푼다
+      LOCK_ID=""
       echo
       echo "운영 DB를 바꾸던 중에 멈췄습니다. 반쯤 바뀐 자료에 저장·가져오기가 들어가지 않게 인트라넷은 계속 보기만 되고 자동 가져오기도 멈춰 둡니다."
       echo "할 일: docs/operations.md 「DB 되살리기가 도중에 멈췄을 때」"
@@ -117,6 +121,7 @@ cleanup() {
     gtry gcloud sql instances delete "$CLONE" --quiet || crc=$?
     case "$crc" in 0) echo "복제본($CLONE)을 지웠습니다.";; 2) ;; *) echo "복제본($CLONE)을 지우지 못했습니다. 요금이 나가므로 콘솔 SQL 에서 지우세요.";; esac
   fi
+  lock_drop
   if [ "$rc" != 0 ] && [ "$TOUCHED" = 0 ]; then echo "중간에 멈췄습니다(위 오류 참고). 운영 DB는 바꾸지 않았습니다."; fi
 }
 trap cleanup EXIT

@@ -256,14 +256,13 @@ export async function listAudit(f: AuditFilter, offset: number, limit: number, s
  * 최근 몇 분 안에 무언가를 저장한 사람(이름 차례). 로그인·열람과 가져오기 작업(system)은 빼고 저장(추가·수정·삭제·결재 등)만 센다.
  * 전환 예약 화면이 「지금 예약하면 이 사람들의 저장이 막힌다」를 보이는 데 쓴다(예약 전 「입력 멈추고 20분 기다리기」를 지켰는지).
  */
-export async function recentEditors(minutes: number): Promise<string[]> {
-  const list = await rows<{ name: string }>(
-    `SELECT COALESCE(MAX(actor_name), actor_id) name FROM app_audit_log
+export async function recentEditors(minutes: number): Promise<{ id: string; name: string }[]> {
+  return rows<{ id: string; name: string }>(
+    `SELECT actor_id id, COALESCE(MAX(actor_name), actor_id) name FROM app_audit_log
       WHERE created_at >= DATE_SUB(?, INTERVAL ? MINUTE) AND ${SAVES_ONLY.sql} AND actor_id <> 'system'
       GROUP BY actor_id ORDER BY name`,
     [nowKst(), minutes, ...SAVES_ONLY.params],
   );
-  return list.map((r) => r.name);
 }
 
 /** 기록에 나온 사람 (검색 칸) */

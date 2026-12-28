@@ -27,7 +27,7 @@ const cmpOf = (list: C[], over: Partial<Compare> = {}): Compare => {
   };
 };
 const detailOf = (list: C[]) => {
-  const files = (c: C) => c.files ?? [APP];
+  const files = (c: C) => (c.files ?? [APP]).map((filename) => ({ filename }));
   return {
     until: vi.fn(async (sha: string) => list.slice(0, list.findIndex((c) => c.sha === sha) + 1).flatMap(files)),
     files: vi.fn(async (pr: number) => files(list[pr - 1])),
@@ -51,6 +51,16 @@ describe("배포 뒤처짐 판정", () => {
     expect(await lag(late, now, { status: "identical" })).toBeNull();
     expect(await lag(late, now, { status: "behind" })).toBeNull();
     expect(await lag(late, now, { commits: [] })).toBeNull();
+  });
+  it("배포 폴더에서 밖으로 옮긴 것도 배포 대상이다(새 자리는 밖, 옛 자리가 안)", async () => {
+    const moved = [{ filename: "old/x.ts", previous_filename: APP }];
+    const one = [{ sha: "a", at: ago(300), files: ["old/x.ts"] }];
+    expect(await lag(one)).toBeNull();
+    expect(await lag(one, now, { files: moved })).toContain("바뀐 배포 대상 파일 1개");
+    // 뒤에 막 합친 것이 있으면 그 커밋까지 다시 묻는데, 거기서도 옛 자리를 본다
+    const two = [...one, { sha: "b", at: ago(5) }];
+    const d = { ...detailOf(two), until: vi.fn(async () => moved) };
+    expect(await deployLag(cmpOf(two), "0123456", now, d)).toMatch(/뒤처짐/);
   });
   it("오래 지난 것이 문서뿐이고 배포 대상은 막 합친 것이면 알리지 않는다", async () => {
     expect(await lag([{ sha: "a", at: ago(300), files: ["README.md"] }, { sha: "b", at: ago(5) }])).toBeNull();

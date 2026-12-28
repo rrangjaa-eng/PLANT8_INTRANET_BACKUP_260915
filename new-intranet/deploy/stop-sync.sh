@@ -38,12 +38,15 @@ PAUSED=0
 on_exit() {
   local rc=$?
   rm -f "$ERR_FILE"
+  lock_drop
   if [ "$rc" != 0 ] && [ "$PAUSED" = 1 ]; then
     gcloud scheduler jobs resume "$JOB" --location="$REGION" >/dev/null && echo "  15분 자동 실행(스케줄러)을 다시 켰습니다." \
       || echo "  15분 자동 실행(스케줄러)을 다시 켜지 못했습니다. Cloud Scheduler 화면에서 $JOB 을 「재개」하세요."
   fi
 }
 trap on_exit EXIT
+# 작업·스케줄러를 지우는 동안 배포가 작업을 다시 만들거나 되살리기가 스케줄러를 다시 켜지 않게 운영 잠금을 쥔다
+lock_take setup || exit 1
 stop_here() { exit 1; }
 running_now() {
   if ! RUNNING="$(gcloud run jobs executions list --job="$JOB" --region="$REGION" --filter='status.completionTime=null' --format='value(name)' 2>"$ERR_FILE")"; then

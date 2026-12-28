@@ -11,25 +11,30 @@ export const DEPLOY_PATHS = ["new-intranet/", ".github/workflows/deploy-intranet
 /** 합친 뒤 이만큼 지나도 운영이 옛 버전이면 경고. GitHub 가 늦게 시작하는 때(10~30분)와 배포 시간(15분 안팎)을 넉넉히 넘긴다 */
 export const DEPLOY_LAG_MIN = 90;
 
+/** GitHub 가 알려 주는 바뀐 파일 하나. 옮긴 파일은 filename 이 새 자리, previous_filename 이 옛 자리다 */
+export type ChangedFile = { filename: string; previous_filename?: string };
+
 /** GitHub compare API(GET /repos/{repo}/compare/{운영 커밋}...main) 답 가운데 쓰는 것 */
 export type Compare = {
   status: "ahead" | "behind" | "identical" | "diverged" | string;
   ahead_by?: number;
   commits?: { sha: string; parents?: { sha: string }[]; commit: { committer?: { date?: string } | null } }[];
-  files?: { filename: string }[];
+  files?: ChangedFile[];
 };
 
-const deployable = (f: string) => DEPLOY_PATHS.some((p) => (p.endsWith("/") ? f.startsWith(p) : f === p));
+const inPaths = (f: string) => DEPLOY_PATHS.some((p) => (p.endsWith("/") ? f.startsWith(p) : f === p));
+/** 배포 폴더 밖으로 옮긴 것도 배포할 코드에서 빠진 것이라 배포 대상이다(워크플로 paths 도 옛 자리를 본다) */
+const deployable = (f: ChangedFile) => inPaths(f.filename) || (!!f.previous_filename && inPaths(f.previous_filename));
 
 /** 바뀐 파일에 배포 대상이 있나. GitHub 는 파일을 300개까지만 알려 주므로 꽉 찼으면 있다고 본다 */
-const touches = (files: string[], full = 300) => files.some(deployable) || files.length >= full;
+const touches = (files: ChangedFile[], full = 300) => files.some(deployable) || files.length >= full;
 
 /**
  * GitHub 에 더 묻는 길. until: 운영 커밋부터 그 커밋까지 바뀐 파일(견주기 한 번), urgent: 「급함」 표시를 붙여 합친 커밋 → PR 번호(최근 PR 목록 한 번),
  * files: 그 PR 이 바꾼 파일(PR_FILES 개까지). 합친 커밋 하나만 물으면 커밋을 그대로 옮겨 합친 때(rebase) 마지막 커밋의 파일만 나온다
  */
 export const PR_FILES = 100;
-export type Detail = { until: (sha: string) => Promise<string[]>; urgent: () => Promise<Map<string, number>>; files: (pr: number) => Promise<string[]> };
+export type Detail = { until: (sha: string) => Promise<ChangedFile[]>; urgent: () => Promise<Map<string, number>>; files: (pr: number) => Promise<ChangedFile[]> };
 
 /** main 에 차례로 들어온 것(합침·바로 올린 커밋), 오래된 것부터. 합쳐진 가지 안의 커밋은 main 에 들어온 때가 아니라 만든 때를 달고 있어 뺀다 */
 function mainline(cmp: Compare) {
@@ -52,7 +57,7 @@ function mainline(cmp: Compare) {
 export async function deployLag(cmp: Compare, appCommit: string, now: Date, detail: Detail): Promise<string | null> {
   // behind: 운영이 main 보다 앞섬(main 이 아닌 가지를 손으로 배포한 때). identical: 같음
   if (cmp.status !== "ahead" && cmp.status !== "diverged") return null;
-  const all = (cmp.files ?? []).map((f) => f.filename);
+  const all = cmp.files ?? [];
   if (!touches(all)) return null; // 배포 대상이 아닌 파일만 바뀜(배포가 돌지 않는 게 맞다)
   const late = (t: number) => Math.floor((now.getTime() - t) / 60_000);
   const list = mainline(cmp).map((c) => {

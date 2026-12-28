@@ -1,10 +1,10 @@
 "use server";
 import { redirect } from "next/navigation";
 import { requireAdminTeam } from "@/lib/session";
-import { str, withMsg } from "@/lib/form";
+import { all, str, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
-import { audit } from "@/lib/audit";
-import { ackOldInput, cancelCutover, requestCutover } from "@/lib/cutover";
+import { audit, recentEditors } from "@/lib/audit";
+import { ackOldInput, cancelCutover, CUTOVER_QUIET_MIN, requestCutover } from "@/lib/cutover";
 import { dumpWhen } from "@/lib/syncDump";
 
 const PAGE = "/settings/sync";
@@ -15,6 +15,10 @@ export async function requestCutoverAction(fd: FormData) {
     if (str(fd, "confirm") !== "전환") redirect(withMsg(PAGE, "확인 칸에 「전환」이라고 적어야 예약됩니다. 아무것도 바뀌지 않았습니다.", "error"));
     // 화면에 보여 준 마지막 자료(덤프). 그 사이 새 자료가 반영됐으면 requestCutover가 거절한다
     const shown = str(fd, "dump_ref");
+    // 화면을 연 뒤 저장을 시작한 사람이 있으면 알지 못한 채 막게 된다. 지금 명단으로 다시 보고, 화면에 없던 사람이 있으면 새 명단을 보이고 다시 묻는다
+    const seen = all(fd, "editor");
+    const fresh = (await recentEditors(CUTOVER_QUIET_MIN)).filter((e) => !seen.includes(e.id));
+    if (fresh.length) redirect(withMsg(PAGE, `이 화면을 연 뒤 ${fresh.map((e) => e.name).join(", ")}님이 새 인트라넷에서 저장했습니다. 예약하지 않았습니다. 아래 새 명단을 확인하고, 그대로 예약하려면 다시 눌러 주세요.`, "error"));
     const bad = await requestCutover(me, shown);
     if (bad) redirect(withMsg(PAGE, bad, "error"));
     await audit(me, { kind: "setting", action: "수정", title: "전환 예약", note: `${dumpWhen(shown)} 예전 인트라넷 자료로. 설정·비밀번호·변경 기록·업체 계좌는 남기고 시험 자료는 비움` });

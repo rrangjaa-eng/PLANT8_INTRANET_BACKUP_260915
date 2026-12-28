@@ -73,7 +73,8 @@ describe("최근 저장한 사람", () => {
     await add("__t_recent_d", "라시험", "project", VIEW_ACTION, 1);
     await add("__t_recent_e", "마시험", "project", "수정", 40);
     const mine = ["가시험", "__t_recent_b", "다시험", "라시험", "마시험"];
-    const got = (await recentEditors(20)).filter((n) => mine.includes(n));
-    expect(got).toEqual(["__t_recent_b", "가시험"].sort());
+    const got = (await recentEditors(20)).filter((e) => mine.includes(e.name));
+    expect(got).toEqual(expect.arrayContaining([{ id: "__t_recent_a", name: "가시험" }, { id: "__t_recent_b", name: "__t_recent_b" }]));
+    expect(got).toHaveLength(2);
   });
 });

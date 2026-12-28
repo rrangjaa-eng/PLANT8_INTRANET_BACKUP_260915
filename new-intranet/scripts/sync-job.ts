@@ -44,7 +44,7 @@ import { restoreHeld } from "../src/lib/restoreHold";
 import { lockWarning } from "../src/lib/slow";
 import bucketFolders from "../deploy/bucket-folders.json";
 import { URGENT_LABEL } from "../src/lib/deployWindow";
-import { deployLag, PR_FILES, type Compare } from "../src/lib/deployLag";
+import { deployLag, PR_FILES, type ChangedFile, type Compare } from "../src/lib/deployLag";
 
 const env = (k: string) => {
   const v = process.env[k];
@@ -687,10 +687,9 @@ export async function checkDeployLag(now = new Date(), get: typeof fetch = fetch
     if (!x.ok) throw new Error(`GitHub 답 ${x.status}`);
     return (await x.json()) as T;
   };
-  const names = (x: { files?: { filename: string }[] }) => (x.files ?? []).map((f) => f.filename);
   const lag = await deployLag((await r.json()) as Compare, commit, now, {
-    until: async (sha) => names(await more(`${base}/compare/${commit}...${sha}`)),
-    files: async (pr) => (await more<{ filename: string }[]>(`${base}/pulls/${pr}/files?per_page=${PR_FILES}`)).map((f) => f.filename),
+    until: async (sha) => (await more<Compare>(`${base}/compare/${commit}...${sha}`)).files ?? [],
+    files: (pr) => more<ChangedFile[]>(`${base}/pulls/${pr}/files?per_page=${PR_FILES}`),
     urgent: async () => new Map((await more<{ number: number; merge_commit_sha?: string | null; merged_at?: string | null; labels?: { name: string }[] }[]>(`${base}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100`))
       .flatMap((p) => (p.merged_at && p.merge_commit_sha && p.labels?.some((l) => l.name === URGENT_LABEL) ? [[p.merge_commit_sha, p.number] as const] : []))),
   });
