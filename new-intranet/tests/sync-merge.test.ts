@@ -7,7 +7,8 @@ import { dbUp } from "./dbUp";
 
 import type { PoolConnection } from "mysql2/promise";
 import { pool } from "@/lib/db";
-import { createTableSql } from "@/lib/schema";
+import { SYSTEM_ACTOR } from "@/lib/audit";
+import { createTableSql, schemaFiles } from "@/lib/schema";
 import { accountEdited } from "@/lib/repo/paymentSigns";
 import { clearFalseDuplicates, decodeOldEntities, ensureIdBands, mergeAws, NATIVE_ID_START, promoteStage, settleImportedProjects, zeroDatesToNull } from "../scripts/syncMerge";
 
@@ -241,6 +242,8 @@ describe("바뀐 것만 반영", () => {
     expect(r.tidied).toBe(9);
     expect(await all(`SELECT card_id n FROM ${D(lv, "app_card_off")} UNION ALL SELECT partner_num FROM ${D(lv, "app_partner_account")}`)).toEqual([{ n: 2 }, { n: 2 }]);
     // 남아 있는 건에서 직원이 정한 값을 치운 것(12의 이월, 21의 지급예정일)은 변경 기록에도 남는다. 건째 없어진 것(11·20)은 적지 않는다
+    // 누른 사람이 아니라 자동 작업이다: 「최근 저장한 사람」(audit.recentEditors)에 세지 않게
+    expect(await all(`SELECT DISTINCT actor_id a FROM ${D(lv, "app_audit_log")}`)).toEqual([{ a: SYSTEM_ACTOR }]);
     const notes = await all<{ kind: string; target_num: number; pro_num: number; actor_name: string; title: string; detail: string }>(`SELECT kind, target_num, pro_num, actor_name, title, detail FROM ${D(lv, "app_audit_log")} ORDER BY kind`);
     expect(notes.map((x) => ({ ...x, detail: JSON.parse(x.detail) }))).toEqual([
       { kind: "payment", target_num: 21, pro_num: 12, actor_name: "예전 인트라넷", title: "P.NO 21 · 나", detail: { changes: { pay_due: ["2026.12.10", ""] }, note: "반려되었거나 승인요청이 취소되어 지급예정일을 지움" } },
@@ -578,6 +581,41 @@ describe("출처·중복 의심·묶음 (사용자 결정 12-17)", () => {
     expect(await all(`SELECT pro_num FROM ${T(lv, "app_project_gone")}`)).toEqual([{ pro_num: 777 }]);
   });
 
+  it("예전 인트라넷이 새 인트라넷에 이미 있는 이름의 업체·클라이언트·카드·분류를 새로 보내면 중복 의심으로 한 번 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const { live: lv, stage: st } = names;
+    for (const d of Object.values(names)) {
+      await run(`CREATE TABLE ${T(d, "fone_partners")} (num INT PRIMARY KEY, company VARCHAR(100))`);
+      await run(`CREATE TABLE ${T(d, "fone_client")} (num INT PRIMARY KEY, partner_name VARCHAR(100), partner_id VARCHAR(45))`);
+      await run(`CREATE TABLE ${T(d, "fone_card")} (num INT PRIMARY KEY, card_num VARCHAR(45), card_name VARCHAR(45))`);
+      await run(`CREATE TABLE ${T(d, "REPORT_CATEGORY2")} (NUM INT PRIMARY KEY, CATE_NUM VARCHAR(45), SUBCATE_TIT VARCHAR(100))`);
+      await run(`INSERT INTO ${T(d, "fone_partners")} VALUES (1, '전부터'), (2, '바뀔 이름')`);
+      await run(`INSERT INTO ${T(d, "REPORT_CATEGORY2")} VALUES (1, '7', '무대')`);
+    }
+    // 새 인트라넷에서 등록. N+2 는 전부터 있던 업체의 다른 계좌 등록(화면이 허용한다)이라 알리지 않는다
+    await run(`INSERT INTO ${T(lv, "fone_partners")} VALUES (${N + 1}, '(주)가나 기획'), (${N + 2}, '전부터'), (${N + 3}, '새이름'), (${N + 4}, '겹치지 않음')`);
+    await run(`INSERT INTO ${T(lv, "fone_client")} VALUES (${N + 1}, 'ABC 상사', 'C01'), (${N + 2}, '다른 클라이언트', 'C02')`);
+    await run(`INSERT INTO ${T(lv, "fone_card")} VALUES (${N + 1}, '7564', 'x')`);
+    await run(`INSERT INTO ${T(lv, "REPORT_CATEGORY2")} VALUES (${N + 1}, '7', '조명'), (${N + 2}, '8', '음향')`);
+    // 예전 인트라넷이 새로 등록하거나 이름을 바꿈
+    await run(`INSERT INTO ${T(st, "fone_partners")} VALUES (3, '가나기획')`);
+    await run(`UPDATE ${T(st, "fone_partners")} SET company = '새이름' WHERE num = 2`);
+    await run(`INSERT INTO ${T(st, "fone_client")} VALUES (3, 'abc상사', 'C09')`);
+    await run(`INSERT INTO ${T(st, "fone_card")} VALUES (3, '7564 ', 'y')`);
+    await run(`INSERT INTO ${T(st, "REPORT_CATEGORY2")} VALUES (3, '7', '조명'), (4, '7', '음향')`);
+    const r = await mergeAws(c!, names, { originKnown: true });
+    const want = [
+      { tbl: "fone_card", pk: String(N + 1) }, { tbl: "fone_client", pk: String(N + 1) },
+      { tbl: "fone_partners", pk: String(N + 1) }, { tbl: "fone_partners", pk: String(N + 3) }, { tbl: "REPORT_CATEGORY2", pk: String(N + 1) },
+    ];
+    expect(await logs()).toEqual(want);
+    expect(r.duplicates).toBe(5);
+    expect((await all<{ d: string }>(`SELECT detail d FROM ${T(lv, "app_sync_log")} WHERE kind = '중복의심' AND tbl = 'fone_partners' AND pk = '${N + 1}'`))[0].d).toBe("예전 인트라넷 3번(「가나기획」)과 업체명이 같음: (주)가나 기획");
+    await mergeAws(c!, names, { originKnown: true });
+    expect(await logs()).toEqual(want);
+  });
+
   it("날짜가 둘 다 비면 같은 프로젝트(페이먼트)·같은 클라이언트(프로젝트)일 때만 중복 의심", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();
@@ -675,6 +713,70 @@ describe("출처·중복 의심·묶음 (사용자 결정 12-17)", () => {
     await mergeAws(c!, names, { originKnown: true });
     expect(await all(`SELECT pay_num FROM ${T(lv, "app_payment_team")} ORDER BY pay_num`)).toEqual([{ pay_num: 22 }]);
     expect(await all(`SELECT com_name n FROM ${T(lv, "QUOTATION_PAYMENT")} WHERE num = 22`)).toEqual([{ n: "병2" }]);
+  });
+  it("이미 「-」로 적힌 가져오기 기록은 자동 작업 아이디로 바뀌고, 다른 기록과 두 번째 실행은 그대로다(sql/105)", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const lv = names.live, A = T(lv, "app_audit_log");
+    await run(`DROP TABLE IF EXISTS ${A}`);
+    await run(createTableSql("app_audit_log", lv));
+    await run(`INSERT INTO ${A} (created_at, actor_id, actor_name, kind, action, title) VALUES (NOW(), '-', '예전 인트라넷', 'partner', '수정', 'a'), (NOW(), 'kim', '김', 'partner', '수정', 'b')`);
+    const up105 = schemaFiles().find((x) => x.file === "105_audit_sync_actor.sql")!.statements;
+    for (let i = 0; i < 2; i++) for (const x of up105) await run(x.replace("UPDATE app_audit_log", `UPDATE ${A}`));
+    expect(await all(`SELECT actor_id a, title FROM ${A} ORDER BY id`)).toEqual([{ a: SYSTEM_ACTOR, title: "a" }, { a: "kim", title: "b" }]);
+  });
+  it("관리팀·대표 승인만 넘어오면 「팀장 결재를 한 팀」 기록을 그대로 둔다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const { live: lv, stage: st } = names;
+    for (const d of Object.values(names)) {
+      await run(`ALTER TABLE ${T(d, "QUOTATION_PAYMENT")} ADD REQ_MANAGER_ID VARCHAR(45)`);
+      await run(`UPDATE ${T(d, "QUOTATION_PAYMENT")} SET PAY_STATUS='Y', REQ_MANAGER='Y', REQ_ADMIN='N', REQ_CEO='N', REQ_MANAGER_ID='kim'`);
+    }
+    await run(createTableSql("app_payment_team", lv));
+    await run(`INSERT INTO ${T(lv, "app_payment_team")} VALUES (20,'기획팀',NOW()),(21,'기획팀',NOW()),(22,'기획팀',NOW())`);
+    await run(`UPDATE ${T(st, "QUOTATION_PAYMENT")} SET REQ_ADMIN='Y' WHERE num = 20`);
+    await run(`UPDATE ${T(st, "QUOTATION_PAYMENT")} SET REQ_ADMIN='Y', REQ_CEO='Y' WHERE num = 21`);
+    await mergeAws(c!, names, { originKnown: true });
+    expect(await all(`SELECT num, REQ_ADMIN a, REQ_CEO c FROM ${T(lv, "QUOTATION_PAYMENT")} WHERE num < 23 ORDER BY num`)).toEqual([{ num: 20, a: "Y", c: "N" }, { num: 21, a: "Y", c: "Y" }, { num: 22, a: "N", c: "N" }]);
+    expect(await all(`SELECT pay_num FROM ${T(lv, "app_payment_team")} ORDER BY pay_num`)).toEqual([{ pay_num: 20 }, { pay_num: 21 }, { pay_num: 22 }]);
+  });
+  it("치울 기록을 고른 뒤 직원이 건을 바꿔 치우지 않게 됐으면, 지웠다는 변경 기록도 남기지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const lv = names.live;
+    // 덤프에서 바뀌지 않아 가져오기가 잠그지 않는 건: 반려된 20번의 지급예정일, 행사 해가 이월한 해가 된 10번의 이월
+    for (const d of Object.values(names)) {
+      await run(`UPDATE ${T(d, "QUOTATION_PAYMENT")} SET PAY_STATUS='R' WHERE num = 20`);
+      await run(`UPDATE ${T(d, "fone_project")} SET project_edate='2027-01-05' WHERE pro_num = 10`);
+    }
+    for (const x of ["app_payment_due", "app_project_carry", "app_audit_log"]) {
+      await run(`DROP TABLE IF EXISTS ${T(lv, x)}`);
+      await run(createTableSql(x, lv));
+    }
+    await run(`INSERT INTO ${T(lv, "app_payment_due")} (pay_num, due_date) VALUES (20, '2026-12-10')`);
+    await run(`INSERT INTO ${T(lv, "app_project_carry")} (pro_num, to_year) VALUES (10, 2027)`);
+    const staff = await pool().getConnection();
+    const did: string[] = [];
+    // 지우는 문장 바로 앞에 직원의 저장이 끼어든다
+    const between = new Proxy(c!, { get: (o, k) => {
+      const v = Reflect.get(o, k);
+      if (typeof v !== "function") return v;
+      if (k !== "query") return v.bind(o);
+      return async (sql: string, p?: unknown[]) => {
+        if (/^DELETE x FROM .*app_payment_due/.test(sql)) did.push(String((await staff.query(`UPDATE ${T(lv, "QUOTATION_PAYMENT")} SET PAY_STATUS='Y' WHERE num = 20`)) && "due"));
+        if (/^DELETE x FROM .*app_project_carry/.test(sql) && sql.includes("to_year")) did.push(String((await staff.query(`UPDATE ${T(lv, "fone_project")} SET project_edate='2026-12-30' WHERE pro_num = 10`)) && "carry"));
+        return o.query(sql, p);
+      };
+    } });
+    try {
+      await mergeAws(between, names, { originKnown: true });
+    } finally {
+      staff.release();
+    }
+    expect(did.sort()).toEqual(["carry", "due"]);
+    expect(await all(`SELECT pay_num n FROM ${T(lv, "app_payment_due")} UNION ALL SELECT pro_num FROM ${T(lv, "app_project_carry")}`)).toEqual([{ n: 20 }, { n: 10 }]);
+    expect(await all(`SELECT title FROM ${T(lv, "app_audit_log")}`)).toEqual([]);
   });
   it("바뀔 프로젝트를 견적 항목보다 먼저 잠근다: 프로젝트를 잡은 저장이 있으면 견적 항목을 잡지 않고 기다려 교착이 없다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -1061,6 +1163,28 @@ describe("예전 인트라넷 반영 중의 결재·지급희망일 사유·대�
 });
 
 describe("예전 인트라넷이 바꿔 적은 기호 되돌리기 ", () => {
+  it("고칠 것이 없거나 다른 줄이면, 직원이 저장 중인 줄을 기다리지 않는다(빈 날짜 맞추기도 같다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const d = names.stage, P = `\`${d}\`.fone_project`;
+    await run(`DROP DATABASE IF EXISTS \`${d}\``);
+    await run(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
+    await run("SET SESSION sql_mode = ''");
+    await run(`CREATE TABLE ${P} (pro_num INT PRIMARY KEY, project_name VARCHAR(100), project_edate DATETIME NULL)`);
+    await run(`INSERT INTO ${P} VALUES (1, '저장 중', '2026-12-01'), (2, 'a &gt; b', '0000-00-00'), (3, '그대로', '2026-12-03')`);
+    const staff = await pool().getConnection();
+    try {
+      await staff.beginTransaction();
+      await staff.query(`SELECT 1 FROM ${P} WHERE pro_num = 1 FOR UPDATE`);
+      await run("SET SESSION innodb_lock_wait_timeout = 1");
+      expect([await zeroDatesToNull(c!, d), await decodeOldEntities(c!, d)]).toEqual([1, 1]);
+      expect([await zeroDatesToNull(c!, d), await decodeOldEntities(c!, d)]).toEqual([0, 0]);
+    } finally {
+      await run("SET SESSION innodb_lock_wait_timeout = DEFAULT");
+      await staff.rollback();
+      staff.release();
+    }
+    expect(await all(`SELECT project_name n, project_edate IS NULL e FROM ${P} WHERE pro_num = 2`)).toEqual([{ n: "a > b", e: 1 }]);
+  });
   it("옛 표 글자 칸의 &gt;·&lt; 만 되돌리고, 비밀번호 칸·다른 표·&nbsp; 는 그대로 둔다", async (ctx) => {
     if (!up) return ctx.skip();
     const d = names.stage;

@@ -375,6 +375,27 @@ describe("처음 설치(setup-gcp.sh)가 도중에 끊겼을 때", () => {
     expect(ok.status, ok.out).toBe(0);
     expect(s.has(MARK)).toBe(false);
   });
+  it("원본과 같다고 확인한 덤프를 가져오기의 기준으로 남긴다(버킷 keep/ 과 「여기까지 반영함」, 이름의 한국 시각은 UTC 로)", () => {
+    const s = gcpFakes();
+    const [dump, fp] = [s.p("intranet_261217_1242.sql.gz"), s.p("intranet_261217_1242.fingerprint.txt")];
+    fs.copyFileSync(s.p("dump.sql.gz"), dump); fs.copyFileSync(s.p("fp.txt"), fp);
+    const r = sh(s, ["deploy/setup-gcp.sh", PROJECT, dump, fp]);
+    expect(r.status, r.out).toBe(0);
+    const calls = s.calls();
+    const at = (x: string) => { expect(calls).toContain(x); return calls.indexOf(x); };
+    const steps = [at("migrate.ts --rehash-all --after-import --imported-dump=sync/20261217T034200Z.fp.txt"), at("/keep/20261217T034200Z.sql.gz"), at("/keep/20261217T034200Z.fp.txt"), at(`sql databases delete ${MARK}`)];
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(calls).toContain(`storage cp ${dump} `);
+  });
+  it("기준을 남기지 못하면 배포하지 않고 도중에 멈춘 것으로 본다", () => {
+    const s = gcpFakes();
+    fs.writeFileSync(s.p("fail"), "/keep/");
+    const r = s.install();
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain("도중에 멈췄");
+    expect(s.has(MARK)).toBe(true);
+    expect(s.calls()).not.toContain("run deploy");
+  });
   it("표시 없이 DB만 있으면(설치를 마친 뒤 웹만 지워짐) 전처럼 배포만 하라고 한다", () => {
     const s = gcpFakes();
     fs.writeFileSync(s.p(`db-${DB}`), "");

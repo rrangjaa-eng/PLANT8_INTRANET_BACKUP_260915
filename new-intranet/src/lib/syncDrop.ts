@@ -12,7 +12,7 @@ export const SYNC_DROP_DAYS = 7;
 export const SYNC_DROP_KIND = "양쪽수정";
 
 /**
- * 그 칸을 새 인트라넷에서 고친 것이 아니라, 짝인 자료(페이먼트 결재 ↔ 견적 항목 상태, 법인카드 사용 ↔ 그 견적 항목)를 새 인트라넷 값으로 두어 함께 받지 않은 까닭.
+ * 그 칸을 새 인트라넷에서 고친 것이 아니라, 짝인 자료(페이먼트 결재 ↔ 견적 항목 상태, 법인카드 사용 ↔ 그 견적 항목, 실행가 ↔ 조정 여부)를 새 인트라넷 값으로 두어 함께 받지 않은 까닭.
  * 가져오기가 기록에 이 글을 적고 띠가 이 글로 까닭을 가른다. 예전엔 띠가 모두 「새 인트라넷에서도 고친 칸」이라고 알렸다(5차 검토 83).
  * 이미 쌓인 기록도 같은 글이라, 바꾸면 지난 기록의 까닭을 못 가른다.
  */
@@ -20,7 +20,11 @@ export const HELD_BY_PAY = "이 항목의 페이먼트 결재를 새 인트라�
 export const HELD_BY_LINE = "이 페이먼트의 견적 항목 상태를 새 인트라넷 값으로 두어";
 export const HELD_BY_CARD = "이 항목의 법인카드 사용을 새 인트라넷 값으로 두어";
 export const HELD_BY_EVENT = "이 카드 사용의 프로젝트를 새 인트라넷 값으로 두어";
-const HELD = [HELD_BY_PAY, HELD_BY_LINE, HELD_BY_CARD, HELD_BY_EVENT];
+export const HELD_BY_ADJUST = "이 항목의 조정 여부를 새 인트라넷 값으로 두어";
+export const HELD_BY_EXECUTE = "이 항목의 실행가를 새 인트라넷 값으로 두어";
+const HELD = [HELD_BY_PAY, HELD_BY_LINE, HELD_BY_CARD, HELD_BY_EVENT, HELD_BY_ADJUST, HELD_BY_EXECUTE];
+/** 실행가를 새 인트라넷 값으로 두어 받지 않은 조정 여부·항목 상태의 묶음 이름 */
+export const ADJUST_UNIT = "조정·항목 상태";
 
 /** 기록 한 줄의 앞머리(「칸: …」)에서 화면 칸 이름. 묶음 이름(「금액 칸」)은 그대로, DB 칸 이름은 화면 이름으로 */
 export function dropField(detail: string): string {
@@ -58,7 +62,7 @@ export const payDropFix = (o: { open: boolean; mine: boolean }): string =>
 /** 화면에 적는 칸(가져오기 기록의 앞머리: DB 칸 이름이나 묶음 이름). 여기 없는 칸은 화면에서 고칠 수 없다 */
 const TYPED: Record<string, readonly string[]> = {
   fone_project: ["행사일 칸", "계산서 칸", "project_name", "client", "client_kor", "client_name", "team", "subteam", "common_project", "project_place", "project_target", "project_quotation", "description"],
-  QUOTATION_LINE: ["금액 칸", "cate1_num", "cate1_name", "cate2_num", "cate2_name", "quo_company", "quo_remark"],
+  QUOTATION_LINE: ["금액 칸", ADJUST_UNIT, "cate1_num", "cate1_name", "cate2_num", "cate2_name", "quo_company", "quo_remark"],
   QUOTATION_PAYMENT: ["금액·계좌·결재 칸", "pay_name", "pay_phone", "pay_date", "remark"],
 };
 const headOf = (detail: string) => detail.split(":")[0].trim();

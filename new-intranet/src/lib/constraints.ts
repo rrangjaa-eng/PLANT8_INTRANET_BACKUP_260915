@@ -11,7 +11,7 @@
  *
  * 거는 때: 전환 끝(scripts/sync-job.ts fullReplace)과, 전환이 끝난 뒤 표 맞추기(schema.applySchema)마다. 이미 있으면 아무것도 안 한다.
  * 겹친 아이디·코드가 있으면 그 장치만 걸지 않고 알린다(12-17 사용자 결정: 전환은 끝내고 겹친 것만 알림). 고치면 다음 회차에 걸린다.
- * 다시 전환할 때(덤프로 옛 표를 갈아 끼움)는 먼저 모두 뺀다(dropCutoverConstraints).
+ * 멈춘 전환을 다시 할 때(덤프로 옛 표를 갈아 끼움)는 먼저 모두 뺀다(dropCutoverConstraints).
  * tests/constraints.test.ts 가 로컬 DB에서 걸고 빼고, 겹침을 알리는지 본다.
  */
 import type { Connection, Pool, PoolConnection } from "mysql2/promise";
@@ -128,7 +128,7 @@ export async function ensureCutoverConstraints(c: Queryable): Promise<Constraint
   return out;
 }
 
-/** 다시 전환하기 전에(옛 표를 덤프로 갈아 끼우기 전에) 모두 뺀다. 돌려주는 값 = 뺀 장치 이름 */
+/** 멈춘 전환을 다시 하기 전에(옛 표를 덤프로 갈아 끼우기 전에) 모두 뺀다. 돌려주는 값 = 뺀 장치 이름 */
 export async function dropCutoverConstraints(c: Queryable): Promise<string[]> {
   const have = await present(c);
   const out: string[] = [];

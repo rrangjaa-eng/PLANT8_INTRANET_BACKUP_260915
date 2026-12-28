@@ -10,7 +10,7 @@ import bcrypt from "bcryptjs";
 import { dbUp } from "./dbUp";
 
 import { connectionOptions, pool } from "@/lib/db";
-import { syncDbs } from "@/lib/afterCutover";
+import { markDump, syncDbs } from "@/lib/afterCutover";
 import { isLegacyTable } from "@/lib/legacyTables";
 import { CUTOVER_WIPE } from "@/lib/cutover";
 import { applyAppTables } from "../scripts/dbSetup";
@@ -96,6 +96,16 @@ describe("전환 본체", () => {
     await q("INSERT INTO app_member_auth (neo_id, pass_hash, updated_at) VALUES (?, ?, NOW()), (?, ?, NOW())",
       ["__cb_kept", await bcrypt.hash("set-here-2", 4), "__cb_changed", await bcrypt.hash("set-here-3", 4)]);
     await q("INSERT INTO app_cutover_pass (neo_id, pass_sha) VALUES ('__cb_kept', SHA2('dump-pass-2', 256)), ('__cb_changed', SHA2('before-change', 256))");
+    //   both: 마지막 가져오기 뒤 양쪽에서 바꾼 직원 → 이 시스템의 것을 둔다
+    //   redo: 멈춘 앞 시도가 예전 값(redo-1)으로 맞춘 뒤 예전 쪽에서 또 바꾼 직원 → 직원이 이 시스템에서 바꾼 것이 아니므로 예전 새 값으로 맞춘다
+    await add("__cb_both", "both-old-1");
+    await add("__cb_redo", "redo-2");
+    await q("INSERT INTO app_member_auth (neo_id, pass_hash, updated_at) VALUES (?, ?, NOW()), (?, ?, NOW())",
+      ["__cb_both", await bcrypt.hash("both-mine", 4), "__cb_redo", await bcrypt.hash("redo-1", 4)]);
+    await q("INSERT INTO app_cutover_pass (neo_id, pass_sha) VALUES ('__cb_both', SHA2('both-old-0', 256)), ('__cb_redo', SHA2('redo-1', 256))");
+    await q(`CREATE TABLE \`${names.base}\`.fone_member AS SELECT * FROM fone_member WHERE neo_id IN ('__cb_both', '__cb_redo')`);
+    await q(`UPDATE \`${names.base}\`.fone_member SET neo_pass = IF(neo_id = '__cb_both', 'both-old-0', 'redo-0')`);
+    await markDump(names.base, "sync/20261216T010203Z.fp.txt");
 
     const called: string[] = [];
     const msg = await cutoverBody({ database: LIVE, ref: REF, names }, {
@@ -117,6 +127,8 @@ describe("전환 본체", () => {
     expect(await bcrypt.compare("dump-pass-1", await hash("__cb_new"))).toBe(true);
     expect(await bcrypt.compare("set-here-2", await hash("__cb_kept"))).toBe(true);
     expect(await bcrypt.compare("changed-in-old", await hash("__cb_changed"))).toBe(true);
+    expect(await bcrypt.compare("both-mine", await hash("__cb_both"))).toBe(true);
+    expect(await bcrypt.compare("redo-2", await hash("__cb_redo"))).toBe(true);
     // 해시가 생긴 직원의 옛 글자 비밀번호는 비운다
     expect(await one("SELECT neo_id FROM fone_member m JOIN app_member_auth a USING (neo_id) WHERE m.neo_pass <> ''")).toBeUndefined();
 
@@ -143,7 +155,7 @@ describe("전환 본체", () => {
     // 전환 직후 사진(옛 표 모두)과 대조표·전환 기록
     const legacy = async (d: string) => (await q<{ n: string }>("SELECT TABLE_NAME n FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?", [d])).map((x) => x.n).filter(isLegacyTable).sort();
     expect(await legacy(names.snapshot)).toEqual(await legacy(LIVE));
-    expect(Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM \`${names.snapshot}\`.fone_member WHERE neo_id LIKE '\\_\\_cb\\_%'`))!.n)).toBe(3);
+    expect(Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM \`${names.snapshot}\`.fone_member WHERE neo_id LIKE '\\_\\_cb\\_%'`))!.n)).toBe(5);
     const cut = (await one<{ dump_ref: string; snapshot_at: string | null; report: string | null }>("SELECT dump_ref, snapshot_at, report FROM app_cutover WHERE id = 1"))!;
     expect(cut.dump_ref).toBe(REF);
     expect(cut.snapshot_at).toBeTruthy();

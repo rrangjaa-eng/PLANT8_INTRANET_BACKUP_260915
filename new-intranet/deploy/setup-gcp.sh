@@ -49,6 +49,12 @@ else
 fi
 [ -f "$FP" ] || { echo "지문 파일이 없습니다: $FP"; exit 1; }
 echo "덤프: $DUMP"
+# 가져오기 작업이 이 덤프를 가리킬 이름(UTC 시각, src/lib/syncDump.ts). 덤프 파일 이름의 한국 시각에서 얻고, 없으면 파일 시각(그것도 모르면 지금)
+if [[ "$(basename "$DUMP")" =~ ([0-9]{2})([0-9]{2})([0-9]{2})_([0-9]{2})([0-9]{2}) ]]; then
+  DUMP_STAMP="$(date -u -d "20${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]} ${BASH_REMATCH[4]}:${BASH_REMATCH[5]} +0900" +%Y%m%dT%H%M%SZ)"
+else
+  DUMP_STAMP="$(date -u -r "$DUMP" +%Y%m%dT%H%M%SZ 2>/dev/null || date -u +%Y%m%dT%H%M%SZ)"
+fi
 
 step "1/8 프로젝트·결제 확인"
 gcloud config set project "$PROJECT_ID" >/dev/null
@@ -134,7 +140,7 @@ fi
 PROXY_PID=$!
 for _ in $(seq 1 30); do (echo > /dev/tcp/127.0.0.1/3307) 2>/dev/null && break; sleep 1; done
 cd "$APP_DIR"
-DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/migrate.ts --rehash-all --after-import
+DB_HOST=127.0.0.1 DB_PORT=3307 DB_USER="$DB_USER" DB_PASSWORD="$DB_PASS" DB_NAME="$DB" npx tsx scripts/migrate.ts --rehash-all --after-import --imported-dump="sync/$DUMP_STAMP.fp.txt"
 
 step "6/8 옮긴 데이터 지문 대조"
 MYSQL_PWD="$DB_PASS" mysql -h127.0.0.1 -P3307 -u"$DB_USER" --batch --skip-column-names "$DB" < deploy/fingerprint.sql > /tmp/target.fingerprint.txt
@@ -143,6 +149,10 @@ if diff <(tr -d '\r' < "$FP") /tmp/target.fingerprint.txt; then
 else
   echo "지문이 다릅니다. 위 차이를 확인하세요. 배포는 하지 않고 멈춥니다."; half
 fi
+# 자동 가져오기가 견줄 기준: 원본과 같다고 확인한 이 덤프를 버킷 keep/ 에 둔다(반영한 덤프를 두는 곳, sync-job.ts keepDump 와 같은 이름·차례).
+# 「이 덤프까지 반영함」은 5단계가 DB 에 적었다. 기준이 없으면 가져오기는 첫 회차부터 멈춘다
+{ gcloud storage cp "$DUMP" "$BUCKET/keep/$DUMP_STAMP.sql.gz" && gcloud storage cp "$FP" "$BUCKET/keep/$DUMP_STAMP.fp.txt"; } >/dev/null \
+  || { echo "가져오기의 기준이 될 덤프를 버킷에 남기지 못했습니다."; half; }
 gcloud sql databases delete "$INSTALL_DB" --instance="$INSTANCE" --quiet
 # 구버전(cafe24) 자료는 지문 대조 뒤에 넣는다(새 DB라 기록이 없어 넣고 번호를 적는다)
 # 자료 파일은 저장소에 없고 버킷에만 있다(deploy/upload-cafe24.sh). 없으면 넣지 않고 알리기만 한다

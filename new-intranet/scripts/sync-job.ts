@@ -4,8 +4,8 @@
  *   2) 덤프를 받는 DB(<DB>_recv)에 올려 원본 지문과 대조하고(다르면 실패), 맞으면 온전함 표시를 적어 <DB>_aws_new 로 옮긴다(receiveDump)
  *   3) 지난번 덤프(<DB>_aws)와 견주어(이 기준이 지난번 덤프를 온전히 받은 것이 아니면 그 덤프로 다시 만들고, 버킷에 없으면 멈춘다) 예전 인트라넷에서 추가·수정·삭제된 줄만 새 DB에 옮긴다 (scripts/syncMerge.ts)
  *      새 인트라넷에서 입력한 자료와 구버전(cafe24) 자료는 지우지 않는다
- *   4) 예전 인트라넷에서 새로 생겼거나 비밀번호가 바뀐 직원만 해시를 다시 만든다
- *   5) 이번 덤프를 다음 회차의 기준(<DB>_aws)으로 올리고 "반영함"으로 적는다
+ *   4) 예전 인트라넷에서 새로 생겼거나 비밀번호가 바뀐 직원만 해시를 다시 만들고, 이 덤프를 "반영함"으로 적는다. 3)과 한 트랜잭션이라 함께 들어가거나 함께 되돌아간다
+ *   5) 이번 덤프를 다음 회차의 기준(<DB>_aws)으로 올린다
  *   0) 맨 먼저, 구버전(cafe24) 2025·2026 자료의 번호 기록(app_cafe24_row)이 없으면 넣거나 기록한다 (버킷 cafe24/import.sql.keep을 scripts/cafe24.ts로.
  *      기록이 있으면 파일을 읽지 않는다). 3)의 중복 의심 찾기가 이 기록으로 구버전 자료와 새 입력을 가르므로 반드시 합치기 전에 한다.
  *      기록을 갖추지 못한 회차는 출처를 보는 일(중복 의심·지운 구버전 프로젝트 기억 정리)을 건너뛴다.
@@ -18,10 +18,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import bcrypt from "bcryptjs";
 import mysql from "mysql2/promise";
 import { connectionOptions, pool, nowKst, tx, type Db } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
-import { fitOldTables, MIGRATE_LOCK, MIGRATE_WAIT_SEC } from "../src/lib/schema";
+import { fitOldTables, MIGRATE_LOCK, MIGRATE_WAIT_SEC, oldTablesWhole } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
 import { syncPartnerAccounts } from "../src/lib/repo/accounts";
 import { normalizeLegacyValues, normalizeSummary } from "../src/lib/legacyNormalize";
@@ -34,9 +35,11 @@ import {
   AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, markCutoverRunning, settleSaves, noteCutoverClosed, noteCutoverResult, noteOldInput, noteOldInputTold,
   noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, oldInputWatch, recordCutoverDone, remindOldInput, syncHealth, takeCutover, type Cutover,
 } from "../src/lib/cutover";
-import { dumpRefAt, dumpWhen, sourceSilent } from "../src/lib/syncDump";
+import { dumpRefAt, dumpTimeKst, dumpWhen, sourceSilent } from "../src/lib/syncDump";
+import { SYNC_DROP_KIND } from "../src/lib/syncDrop";
 import { cutoverReport, dumpRefOf, markDump, snapshotLegacy, syncDbs, watchDiff } from "../src/lib/afterCutover";
 import { DumpRejected, safeDump } from "./dumpGuard";
+import { SYSTEM_ACTOR } from "../src/lib/audit";
 import { errorSummary, logError, logWarn } from "../src/lib/log";
 import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import { dropCutoverConstraints, ensureCutoverConstraints } from "../src/lib/constraints";
@@ -237,7 +240,7 @@ function keepDays(): number {
   return n + 1;
 }
 const stampOfRef = (ref: string) => ref.replace(/^sync\/|\.fp\.txt$/g, "");
-/** 반영한 덤프를 keep/ 에 복사해 둔다(이미 있으면 그대로) */
+/** 반영하는 덤프를 keep/ 에 복사해 둔다(이미 있으면 그대로) */
 async function keepDump(bucket: string, d: Dumps, ref: string) {
   const f = d.all.get(ref);
   if (!f) return;
@@ -558,6 +561,28 @@ export async function passwordsChangedSince(): Promise<{ neo_id: string; neo_pas
   return r as { neo_id: string; neo_pass: string }[];
 }
 
+/**
+ * ids 가운데 마지막 가져오기(견줄 기준 base 의 덤프) 뒤에 이 시스템에서도 비밀번호를 바꾼 직원. 양쪽에서 바꿨으면 이 시스템의 것을 둔다(가져오기·전환이 함께 쓰는 규칙).
+ * 비밀번호를 적은 때가 그 덤프보다 뒤라도 다음은 직원이 바꾼 것이 아니다: 지금 해시가 기준의 비밀번호와 맞음(가져오기·설치가 맞춘 것),
+ * 전환 지문(app_cutover_pass)이 기준과 다름(멈춘 앞 시도가 이미 맞춘 것).
+ */
+export async function ownPasswords(c: Db, base: string, ids: string[]): Promise<Set<string>> {
+  const since = dumpTimeKst(await dumpRefOf(base, c));
+  if (!since || !ids.length) return new Set();
+  const [r] = await c.query(
+    `SELECT a.neo_id, a.pass_hash, b.neo_pass FROM app_member_auth a
+       LEFT JOIN \`${base}\`.fone_member b ON b.neo_id = a.neo_id
+       LEFT JOIN app_cutover_pass p ON p.neo_id = a.neo_id
+      WHERE a.neo_id IN (?) AND a.updated_at >= ? AND (p.neo_id IS NULL OR p.pass_sha <=> SHA2(b.neo_pass, 256))
+      ORDER BY a.neo_id FOR UPDATE OF a`,
+    [ids, since],
+  );
+  const own = new Set<string>();
+  for (const m of r as { neo_id: string; pass_hash: string; neo_pass: string | null }[])
+    if (!m.neo_pass || !(await bcrypt.compare(m.neo_pass, m.pass_hash))) own.add(m.neo_id);
+  return own;
+}
+
 /** 전환이 옛 표를 이미 갈아 끼웠는지 (실패했을 때 안내를 다르게 한다) */
 let replaced = false;
 
@@ -604,7 +629,7 @@ async function fullReplace(
   await keepPartnerAccounts(a.names.base, a.resuming);
   // 바꾸기 전 비밀번호 칸의 지문을 적어 둔다: 바꾼 뒤 달라진 직원은 예전 인트라넷에서 마지막으로 비밀번호를 바꾼 사람이다(notePasswordsBefore 머리말)
   await notePasswordsBefore(a.resuming);
-  // 다시 하는 전환이면 앞 전환 끝에 건 중복·연결 장치를 먼저 뺀다. 덤프가 옛 표를 지우고 다시 만들 때 막히거나 어긋나지 않게
+  // 멈춘 전환을 다시 하는 것이면 앞 시도가 끝에 건 중복·연결 장치를 먼저 뺀다. 덤프가 옛 표를 지우고 다시 만들 때 막히거나 어긋나지 않게
   const dropped = await dropCutoverConstraints(pool());
   if (dropped.length) log(`전환 뒤 장치 뺌(다시 전환): ${dropped.join(", ")}`);
   log(`통째로 바꾸기: gs://${a.bucket}/${a.files.dump}`);
@@ -642,21 +667,25 @@ export async function cutoverBody(
   } finally {
     zc.release();
   }
-  // 비밀번호: 이 시스템에서 바꾼 것은 둔다. 새로 생긴 직원과, 마지막 가져오기 뒤 예전 인트라넷에서 비밀번호를 바꾼 직원만 맞춘다
+  // 비밀번호: 이 시스템에서 바꾼 것은 둔다. 새로 생긴 직원과, 마지막 가져오기 뒤 예전 인트라넷에서만 비밀번호를 바꾼 직원만 맞춘다(양쪽에서 바꿨으면 이 시스템의 것, ownPasswords)
   // 지문이 없는 직원(새 직원·바꾸기 전 칸이 빈 직원)은 이 덤프 값을 기준으로 먼저 적는다. 새 직원은 아래 rehash 가 같은 값으로 만든다
   await notePasswordsMissing();
   const r = await rehash("missing");
   // 적어 둔 지문과 다른 직원만 맞추고, 맞출 때마다 그 값으로 기준을 고친다(중간에 끊겨도 다시 할 때 남은 직원만 맞춘다)
   let changed = 0;
+  let own = 0;
   for (const m of await passwordsChangedSince()) {
     // 해시와 기준을 한 번에 바꾼다(둘 사이에서 끊기면 다시 할 때 어긋난 기준과 견주게 된다)
-    await tx(async (conn) => {
+    const mine = await tx(async (conn) => {
+      if ((await ownPasswords(conn, a.names.base, [m.neo_id])).size) return true;
       await setPassword(m.neo_id, m.neo_pass, conn);
       await notePasswordApplied(m.neo_id, m.neo_pass, conn);
+      return false;
     });
-    changed++;
+    if (mine) own++;
+    else changed++;
   }
-  log(`비밀번호: 새 직원 ${r.made}명 만듦, 예전 인트라넷에서 방금 바뀐 ${changed}명 맞춤, 나머지는 그대로`);
+  log(`비밀번호: 새 직원 ${r.made}명 만듦, 예전 인트라넷에서 방금 바뀐 ${changed}명 맞춤, 양쪽에서 바꿔 새 인트라넷 것을 둔 ${own}명, 나머지는 그대로`);
   // 시험 자료의 번호에 붙은 기록은 비운다. 시스템 설정(app_setting)·변경 기록(app_audit_log)·비밀번호(app_member_auth)는 남긴다
   for (const { table, where } of CUTOVER_WIPE) {
     await pool().query(`DELETE FROM \`${table}\`${where ? ` WHERE ${where}` : ""}`);
@@ -726,8 +755,8 @@ export async function cutoverBody(
   await tx(async (c) => {
     await noteCutoverResult(a.ref, at, JSON.stringify(report), c);
     await c.query(
-      "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?, 'system', '시스템', 'setting', '수정', NULL, NULL, ?, ?)",
-      [kst(new Date()), "전환 실행: 이 기록보다 앞선 기록은 시험 기간의 것", JSON.stringify({ note: msg })],
+      "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?, ?, '시스템', 'setting', '수정', NULL, NULL, ?, ?)",
+      [kst(new Date()), SYSTEM_ACTOR, "전환 실행: 이 기록보다 앞선 기록은 시험 기간의 것", JSON.stringify({ note: msg })],
     );
   });
   log(`끝: ${msg}`);
@@ -780,9 +809,12 @@ export async function runOnce() {
     await checkDeployLag().catch((e) => log(`배포 뒤처짐 확인 중 오류: ${e instanceof Error ? e.message : e}`));
     await work(project, bucket, instance, database);
     // 가져온 업체 계좌(예전 한 칸)를 은행·계좌번호·예금주로 나눠 적는 곳은 여기 한 곳이다(화면은 읽기만 한다, accounts.ts 머리말).
-    // 바꾼 것만 다루므로 가져올 것이 없던 회차에도 돌려 둔다(전환 뒤 첫 회차 포함)
-    const split = await syncPartnerAccounts();
-    if (split) log(`업체 계좌 나눔: ${split}곳`);
+    // 바꾼 것만 다루므로 가져올 것이 없던 회차에도 돌려 둔다(전환 뒤 첫 회차 포함).
+    // 전환이 중간에 멈춰 옛 표가 온전하지 않으면 하지 않는다(scripts/migrate.ts 와 같은 판단): 비어 있는 업체 표를 보고 계좌를 지운다
+    if (await oldTablesWhole(pool())) {
+      const split = await syncPartnerAccounts();
+      if (split) log(`업체 계좌 나눔: ${split}곳`);
+    }
   } finally {
     await dropLock(lock, SYNC_LOCK);
   }
@@ -858,9 +890,9 @@ export async function work(project: string, bucket: string, instance: string, da
     await watchAfterCutover(project, bucket, instance, database, cut);
     return;
   }
-  // 이미 전환한 뒤에 명령줄로 또 실행하면 전환 뒤 입력한 자료가 통째로 사라진다
-  if (cut?.status === "done" && forced && process.env.REDO_CUTOVER !== "1")
-    throw new Error("이미 전환이 끝났습니다. 다시 실행하면 전환 뒤에 입력한 자료가 모두 사라지므로 멈춥니다. (정말 다시 하려면 REDO_CUTOVER=1)");
+  // 끝난 전환은 다시 하지 않는다: 전환 뒤 입력한 자료가 통째로 사라진다. 되돌리는 길은 DB 되살리기(deploy/restore-db.sh) 하나다
+  if (cut?.status === "done")
+    throw new Error("이미 전환이 끝났습니다. 다시 실행하면 전환 뒤에 입력한 자료가 모두 사라지므로 멈춥니다. 전환 전으로 되돌리려면 DB를 되살립니다(deploy/restore-db.sh).");
   // 잠금을 쥐었는데 '진행 중'으로 남아 있으면 지난 전환이 중간에 끊긴 것이다
   // 자료가 일부만 바뀌었을 수 있으므로 「멈춤」으로 적어 저장을 계속 막는다(다시 예약해 끝낼 때까지)
   if (cut?.status === "running")
@@ -973,13 +1005,28 @@ export async function work(project: string, bucket: string, instance: string, da
     if (ent) log(`예전 인트라넷이 바꿔 적은 기호(&gt; 등) ${ent}칸을 원래 글자로 되돌림`);
     await ensureIdBands(conn, names.live, log);
     // 구버전 자료 기록을 갖추지 못했으면(파일 없음) 출처를 보는 일은 건너뛴다. 기록이 비면 구버전 자료를 모두 새 입력으로 본다
-    const r = await mergeAws(conn, names, { originKnown: c24.state === "ok" && (await cafe24Recorded()) }, log);
-    for (const id of r.passwordChanged) {
-      const [m] = await conn.query("SELECT neo_pass FROM fone_member WHERE neo_id = ? LIMIT 1", [id]);
-      const pass = (m as { neo_pass: string | null }[])[0]?.neo_pass;
-      if (pass) await setPassword(id, pass);
-    }
-    await promoteStage(conn, names);
+    const originKnown = c24.state === "ok" && (await cafe24Recorded());
+    // 실패할 수 있는 버킷 복사는 반영하기 전에 한다. 반영한 뒤에 실패할 수 있는 일은 다음 회차가 다시 해도 되는 것만 남긴다
+    keepDays(); // 날수 설정이 없으면 반영하기 전에 멈춘다
+    await keepDump(bucket, d, ref);
+    // 비밀번호와 「여기까지 반영함」은 자료와 한 번에 확정한다: 따로 적다가 실패하면 다음 회차가 같은 덤프를 다시 반영해 그사이 직원이 고친 것을 되돌린다
+    const r = await mergeAws(conn, names, { originKnown, beforeCommit: async (c, m) => {
+      const own = await ownPasswords(c, names.base, m.passwordChanged);
+      for (const id of m.passwordChanged) {
+        if (own.has(id)) {
+          await c.query(
+            `INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) SELECT ?, ?, 'fone_member', neo_no, '비밀번호: 양쪽에서 바꿔 새 인트라넷 것을 둠' FROM fone_member WHERE neo_id = ? LIMIT 1`,
+            [nowKst(), SYNC_DROP_KIND, id],
+          );
+          m.conflicts++;
+          continue;
+        }
+        const [who] = await c.query("SELECT neo_pass FROM fone_member WHERE neo_id = ? LIMIT 1", [id]);
+        const pass = (who as { neo_pass: string | null }[])[0]?.neo_pass;
+        if (pass) await setPassword(id, pass, c);
+      }
+      await noteSyncState(ref, null, c);
+    } }, log);
     await noteSyncRun(
       `예전 인트라넷에서 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}` +
         (r.conflicts ? `, 확인 필요 ${r.conflicts}` : "") + (r.duplicates ? `, 중복 의심 ${r.duplicates}` : "") +
@@ -987,7 +1034,7 @@ export async function work(project: string, bucket: string, instance: string, da
         (r.differing || r.missing ? ` · 새 인트라넷에서 고쳐 예전과 다른 줄 ${r.differing}, 지운 줄 ${r.missing}` : " · 예전 인트라넷과 같은 내용"),
     );
     log(
-      `반영: 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}, 비밀번호 ${r.passwordChanged.length}명, 잠근 시간 ${(r.lockedMs / 1000).toFixed(1)}초(먼저 잠근 ${r.lockedRows}줄)` +
+      `반영: 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}, 예전 쪽에서 비밀번호 바뀐 ${r.passwordChanged.length}명, 잠근 시간 ${(r.lockedMs / 1000).toFixed(1)}초(먼저 잠근 ${r.lockedRows}줄)` +
         (r.conflicts ? `, 확인 필요 ${r.conflicts}건(app_sync_log)` : "") +
         (r.duplicates ? `, 양쪽 입력 의심 ${r.duplicates}건` : ""),
     );
@@ -996,11 +1043,12 @@ export async function work(project: string, bucket: string, instance: string, da
         ? `예전 인트라넷 줄 가운데 새 인트라넷에서 고쳐 내용이 다른 줄 ${r.differing}, 지워서 없는 줄 ${r.missing}`
         : "예전 인트라넷의 모든 줄이 새 DB에 같은 내용으로 있습니다",
     );
+    // 여기서 실패하면 기준만 뒤처진다: 다음 새 덤프 때 반영한 덤프(ref)로 다시 만든다(ensureDump)
+    await promoteStage(conn, names);
   } finally {
     conn.release();
   }
-  // 반영과 기준 올리기가 모두 끝난 뒤에만 "반영함"으로 적는다 (중간에 실패하면 다음 회차가 다시 한다)
-  await recordImported(bucket, d, ref);
+  await pruneKeep(bucket, d, ref);
   // 덤프 이름의 시각(UTC, 20261125T094029Z)을 한국 시간으로 바꿔 알린다
   log(`${dumpWhen(ref)} 시점 예전 인트라넷까지 반영했습니다 [${ref.replace(/^sync\/|\.fp\.txt$/g, "")}]`);
   await noteSyncCheck(`${dumpWhen(ref)} 자료까지 반영함${cafe24Note(c24)}`);
