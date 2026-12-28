@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
 import { REFILLED } from "./ActionForm";
+import { fieldKeys, formId, pickForm } from "@/lib/formMatch";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 
 /**
@@ -13,9 +14,10 @@ import { isEl, isFilter, isGet, listen, type El } from "./formDom";
  *      그래도 두 번 도착한 등록은 서버가 한 번용 표(Once)로 한 번만 받는다.)
  *  3) 검색 상자의 선택 칸을 바꾸면 바로 검색한다.
  */
-type Field = [name: string, index: number, value: string, checked: boolean | null];
+/** key: 칸의 이름표(formMatch.fieldKeys) */
+type Field = [key: string, value: string, checked: boolean | null];
 type Rec = {
-  path: string; idx: number; sig: string; fields: Field[]; at: number; viaLogin?: boolean;
+  path: string; idx: number; sig: string; /** 무엇을 어떻게 하는 폼인지(formMatch.formId) */ id: string; fields: Field[]; at: number; viaLogin?: boolean;
   /** 저장 중 연결이 끊겨 오류 화면이 떴다: 「다시 시도」로 화면이 돌아오면 채운다 */ retry?: boolean;
   /**
    * 보낼 때의 두 번 눌림 방지 표(Once). 화면을 다시 그리면 표가 새로 생기므로, 다시 채울 때 보낸 표로 되돌린다:
@@ -32,7 +34,7 @@ const MAX_AGE = 2 * 60 * 60 * 1000;
 const load = (k: string): Rec | null => {
   try {
     const r = JSON.parse(sessionStorage.getItem(k) ?? "null") as Rec | null;
-    if (!r || Date.now() - r.at > MAX_AGE) return null;
+    if (!r || r.id === undefined || Date.now() - r.at > MAX_AGE) return null;
     return r;
   } catch {
     return null;
@@ -49,12 +51,12 @@ const store = (k: string, r: Rec | null) => {
 
 const SKIP = new Set(["hidden", "password", "file", "submit", "button", "reset"]);
 
-function each(form: HTMLFormElement, fn: (el: El, index: number, type: string) => void) {
-  const count: Record<string, number> = {};
+function each(form: HTMLFormElement, fn: (el: El, key: string, type: string) => void) {
+  const keyOf = fieldKeys();
   for (const el of Array.from(form.elements)) {
     if (!isEl(el) || !el.name || el.name.startsWith("$") || el.name.startsWith("_")) continue;
-    const i = (count[el.name] = (count[el.name] ?? -1) + 1);
-    fn(el, i, el instanceof HTMLInputElement ? el.type : "");
+    const type = el instanceof HTMLInputElement ? el.type : "";
+    fn(el, keyOf(el.name, type, el.value), type);
   }
 }
 const posts = () => Array.from(document.forms).filter((f) => !isGet(f));
@@ -63,16 +65,28 @@ const sigOf = (form: HTMLFormElement) => {
   each(form, (el) => names.add(el.name));
   return [...names].sort().join(",");
 };
+const idOf = (form: HTMLFormElement) => {
+  const hidden: [string, string][] = [];
+  each(form, (el, _key, type) => {
+    if (type === "hidden") hidden.push([el.name, el.value]);
+  });
+  return formId(hidden);
+};
+/** 적던 바로 그 폼. 그사이 그 건이 화면에서 사라졌으면 없다(다른 건의 폼에는 채우지 않는다) */
+function formOf(rec: Rec): HTMLFormElement | undefined {
+  const forms = posts();
+  return forms[pickForm(forms.map((f) => ({ id: idOf(f), sig: sigOf(f) })), rec)];
+}
 
 function snapshot(form: HTMLFormElement): Rec {
   const fields: Field[] = [];
-  each(form, (el, i, type) => {
+  each(form, (el, key, type) => {
     if (SKIP.has(type)) return;
-    if (type === "checkbox" || type === "radio") fields.push([el.name, i, el.value, (el as HTMLInputElement).checked]);
-    else fields.push([el.name, i, el.value, null]);
+    if (type === "checkbox" || type === "radio") fields.push([key, el.value, (el as HTMLInputElement).checked]);
+    else fields.push([key, el.value, null]);
   });
   const once = onceInput(form)?.value || undefined;
-  return { path: location.pathname, idx: posts().indexOf(form), sig: sigOf(form), fields, at: Date.now(), once };
+  return { path: location.pathname, idx: posts().indexOf(form), sig: sigOf(form), id: idOf(form), fields, at: Date.now(), once };
 }
 
 const onceInput = (form: HTMLFormElement) => {
@@ -92,31 +106,29 @@ function setValue(el: El, v: string) {
  * missing: 아직 못 채운 칸 수. 칸이 아직 안 생겼거나, 고르는 칸에 그 값의 선택지가 아직 없어 값이 들어가지 않은 것(폼이 없으면 전부).
  */
 function restoreOnce(rec: Rec): { changed: boolean; missing: number } {
-  const forms = posts();
-  const form = forms[rec.idx] && sigOf(forms[rec.idx]) === rec.sig ? forms[rec.idx] : forms.find((f) => sigOf(f) === rec.sig);
+  const form = formOf(rec);
   if (!form) return { changed: false, missing: rec.fields.length };
   const once = onceInput(form);
   if (once && rec.once) once.value = rec.once;
   let changed = false;
-  const saved = new Map(rec.fields.map((f) => [`${f[0]}#${f[1]}`, f]));
+  const saved = new Map(rec.fields.map((f) => [f[0], f]));
   const seen = new Set<string>();
   let unset = 0;
-  each(form, (el, i, type) => {
-    const key = `${el.name}#${i}`;
+  each(form, (el, key, type) => {
     const f = saved.get(key);
     if (!f) return;
     seen.add(key);
     if (SKIP.has(type) || el.disabled) return;
     if (type === "checkbox" || type === "radio") {
       const box = el as HTMLInputElement;
-      if (box.value === f[2] && box.checked !== f[3]) {
-        box.checked = !!f[3];
+      if (box.checked !== f[2]) {
+        box.checked = !!f[2];
         changed = true;
       }
-    } else if (el.value !== f[2]) {
-      setValue(el, f[2]);
+    } else if (el.value !== f[1]) {
+      setValue(el, f[1]);
       changed = true;
-      if (el.value !== f[2]) unset++;
+      if (el.value !== f[1]) unset++;
     }
   });
   // 되살린 값은 아직 저장되지 않은 내용이다: 떠날까요 보호가 이 폼을 적던 중으로 센다
@@ -210,7 +222,7 @@ export function FormKeeper() {
       const rec = load(KEY);
       if (rec) {
         // 저장하는 순간 연결이 끊기면 폼 대신 오류 화면이 뜬다(오류 화면이 retry 표시를 남긴다). 그때는 적던 내용을 버리지 않고 두었다가 「다시 시도」로 폼이 돌아오면 채운다
-        const waiting = !!rec.retry && pathname === rec.path && !posts().some((f) => sigOf(f) === rec.sig);
+        const waiting = !!rec.retry && pathname === rec.path && !formOf(rec);
         if (!waiting) {
           if (pathname === rec.path && !hasMsg && (hasErr || rec.viaLogin || rec.retry)) restore(rec);
           store(KEY, null);

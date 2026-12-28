@@ -90,7 +90,7 @@ export default async function ReserveBillPage({ params, searchParams }: { params
           )}
           <div className="panel">
             <h2>계산서 수정</h2>
-            <ActionForm action={editBill} className="form-grid">
+            <ActionForm key={billVer(b)} action={editBill} className="form-grid">
               <input type="hidden" name="id" value={id} />
               <input type="hidden" name="_ver" value={billVer(b)} />
               <input type="hidden" name="back" value={back} />

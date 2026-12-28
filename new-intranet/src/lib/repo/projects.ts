@@ -20,7 +20,7 @@ import { checkRound, isRequestSql, roundSql } from "../round";
 import { lockFresh } from "../fresh";
 import { LINE_BODY, LINE_VER } from "./lines";
 import { holdClient } from "./masters";
-import { leaderIdForSubteam } from "./members";
+import { getMemberById, leaderIdForSubteam } from "./members";
 
 
 export type Project = {
@@ -188,7 +188,9 @@ export async function countProjects(f: ProjectFilter, m: Member): Promise<number
   return Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_project p WHERE ${w.sql}`, w.params))?.n ?? 0);
 }
 
-export async function listProjects(f: ProjectFilter, m: Member, offset: number, limit: number, sort?: Sort, order = "p.pro_num DESC") {
+/** 목록과 건수는 한 트랜잭션(같은 시점의 사진)에서 읽는다: 따로 읽으면 그사이 처리된 건 때문에 줄 수와 건수가 어긋난다. db: 합계(projectTotals)까지 같은 시점으로 읽을 때 */
+export async function listProjects(f: ProjectFilter, m: Member, offset: number, limit: number, sort?: Sort, order = "p.pro_num DESC", db?: Db): Promise<{ list: ProjectRow[]; total: number }> {
+  if (!db) return tx((c) => listProjects(f, m, offset, limit, sort, order, c));
   const w = where(f, m, "p");
   const list = await rows<ProjectRow>(
     `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year,
@@ -203,26 +205,30 @@ export async function listProjects(f: ProjectFilter, m: Member, offset: number, 
      LEFT JOIN app_project_carry c ON c.pro_num = p.pro_num
      WHERE ${w.sql} ORDER BY ${orderSql(sort, PROJECT_SORT, order)} LIMIT ?, ?`,
     [...w.params, offset, limit],
+    db,
   );
-  const total = (await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_project p WHERE ${w.sql}`, w.params))?.n ?? 0;
+  const total = (await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_project p WHERE ${w.sql}`, w.params, db))?.n ?? 0;
   return { list, total };
 }
 
 export type Totals = { invoice: number; quotation: number; expect: number; execute: number };
 
 /** 목록 아래 합계 두 줄: 검색 조건 전체 / 관리팀 승인 끝난 것만 */
-export async function projectTotals(f: ProjectFilter, m: Member, adminOnly: boolean): Promise<Totals> {
+export async function projectTotals(f: ProjectFilter, m: Member, adminOnly: boolean, db?: Db): Promise<Totals> {
+  if (!db) return tx((c) => projectTotals(f, m, adminOnly, c));
   const w = where(f, m, "p");
   const extra = adminOnly ? ` AND ${yesSql("p.confirm_admin")}` : "";
   const a = await one<{ invoice: number; quotation: number }>(
     `SELECT COALESCE(SUM(${invoiceTotalSql("p.")}),0) invoice, COALESCE(SUM(p.project_quotation),0) quotation
      FROM fone_project p WHERE ${w.sql}${extra}`,
     w.params,
+    db,
   );
   const b = await one<{ expect: number; execute: number }>(
     `SELECT ${lineSumSql("quo_expect", "l.")} expect, ${lineSumSql("quo_execute", "l.")} execute
      FROM fone_project p JOIN QUOTATION_LINE l ON l.pro_num = p.pro_num WHERE ${w.sql}${extra}`,
     w.params,
+    db,
   );
   return {
     invoice: Number(a?.invoice ?? 0),
@@ -388,6 +394,8 @@ export async function insertProject(
   writer: string,
   invoices: InvoiceItem[] | null = null,
   at: string = nowKst(),
+  /** 같은 트랜잭션 안에서 함께 할 일 (변경 기록) */
+  alsoDo?: (id: number, c: Db) => Promise<void>,
 ): Promise<{ id: number; code: string }> {
   const d = projectDates(v.start_date, v.end_date);
   return withCodeLock(async (conn) => {
@@ -406,6 +414,7 @@ export async function insertProject(
       conn,
     );
     if (invoices) await updateInvoices(r.insertId, invoices, conn);
+    if (alsoDo) await alsoDo(r.insertId, conn);
     return { id: r.insertId, code };
   });
 }
@@ -421,14 +430,14 @@ export async function updateProject(
   v: ProjectInput,
   invoices: InvoiceItem[] | null = null,
   actor?: Member,
-  /** 같은 트랜잭션 안에서 함께 할 일 (이월 표시 지우기 등) */
-  alsoDo?: (c: Db) => Promise<void>,
+  /** 같은 트랜잭션 안에서 함께 할 일 (이월 표시 지우기, 변경 기록). before: 잠근 뒤 읽은 고치기 전 내용 */
+  alsoDo?: (c: Db, before: Project) => Promise<void>,
 ): Promise<{ reopened: boolean; before: Project }> {
   const d = projectDates(v.start_date, v.end_date);
   return tx(async (c) => {
     const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 지워진 프로젝트입니다." });
     // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다
-    if (actor && !isMgmt(actor) && projectLocked(cur))
+    if (actor && !isMgmt(await actingMember(actor, c)) && projectLocked(cur))
       throw new FormError("그사이 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
     const code = listCode(cur?.project_name).code;
@@ -446,7 +455,7 @@ export async function updateProject(
     const ev = cardEventOf(after);
     await exec("UPDATE CARD_USED SET event_tit = ?, event_date = ? WHERE event_num = ?", [ev.event_tit, ev.event_date, proNum], c);
     if (invoices) await updateInvoices(proNum, invoices, c);
-    if (alsoDo) await alsoDo(c);
+    if (alsoDo) await alsoDo(c, cur);
     // 팀장이 본 내용(계산서 말고)이 바뀌었으면 팀장 승인을 푼다
     const changed = !!cur && !!after && CONTENT_COLS.some((k) => String(cur[k] ?? "").trim() !== String(after[k] ?? "").trim());
     return { reopened: changed && !!actor && (await reopenLeaderReview(proNum, actor, "프로젝트 내용 수정", c)), before: cur };
@@ -538,14 +547,14 @@ export async function projectDeleteSeen(projects: { pro_num: number; carry_year?
  * guard: 잠근 지금 값·딸린 것 수·지금 내용 지문(projectDeleteSeen)을 받아 지우면 안 되는 까닭을 돌려준다.
  * 지급요청·법인카드가 하나도 없는 프로젝트의 견적 줄은 함께 지운다 (잘못 만든 복사본을 줄 하나씩 지우지 않게).
  */
-export const deleteProject = async (proNum: number, guard?: (p: Project, n: ProjectChildren, seenNow: string) => string | null) => {
+export const deleteProject = async (proNum: number, guard?: (p: Project, n: ProjectChildren, seenNow: string, c: Db) => string | null | Promise<string | null>) => {
   return tx(async (c) => {
     if (guard) await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     const cur = await getProject(proNum, c);
     if (guard) {
       // 화면에서 확인한 뒤 지우기 전 사이에 승인요청·페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 세고 같은 규칙으로 본다)
       if (!cur) throw new FormError("이미 삭제된 프로젝트입니다.");
-      const why = guard(cur, await childCounts(proNum, c), (await projectDeleteSeen([cur], await projectSeen([cur], c), c)).get(proNum) ?? "");
+      const why = await guard(cur, await childCounts(proNum, c), (await projectDeleteSeen([cur], await projectSeen([cur], c), c)).get(proNum) ?? "", c);
       if (why) throw new FormError(`그사이 바뀌어 삭제하지 않았습니다. ${why}`);
     }
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum], c);
@@ -570,9 +579,19 @@ export const deleteProject = async (proNum: number, guard?: (p: Project, n: Proj
 export async function lockSeenProject(proNum: number, me: Member, c: Db): Promise<Project> {
   const p = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
   if (!p) throw new FormError("그사이 삭제된 프로젝트입니다.");
-  if (!canSeeProject(me, p)) throw new FormError(NOT_SEEN);
+  if (!canSeeProject(await actingMember(me, c), p)) throw new FormError(canSeeProject(me, p) ? ROLE_MOVED : NOT_SEEN);
   return p;
 }
+/**
+ * 누른 사람의 지금 팀·역할. 승인·반려·요청 취소·지급예정일·승인요청·삭제는 잠근 뒤 이것으로 다시 읽은 사람으로 판단한다:
+ * 요청을 시작할 때 읽은 직원으로 판단하면 잠금을 기다리는 사이 역할이 바뀌거나 퇴사 처리된 사람의 결재가 들어간다.
+ */
+export async function actingMember(me: Member, c: Db): Promise<Member> {
+  const now = await getMemberById(me.neo_id, c);
+  if (!now || Number(now.neo_auth ?? 1) === 0) throw new FormError("그사이 이 계정이 지워졌거나 로그인이 막혀 처리하지 않았습니다. 관리팀에 확인해 주세요.");
+  return now;
+}
+export const ROLE_MOVED = "그사이 내 팀이나 결재 역할이 바뀌어 처리하지 않았습니다. 화면을 새로 불러와 확인해 주세요.";
 export const NOT_SEEN = "그사이 프로젝트의 담당 팀이나 공통 여부가 바뀌어 권한이 없습니다. 목록을 새로 불러와 확인해 주세요.";
 
 const FLAG = { manager: "confirm_manager", leader: "confirm_kuckjang", admin: "confirm_admin", ceo: "confirm_ceo" } as const;
@@ -592,9 +611,10 @@ const lastRequest = (proNum: number, c: Db) =>
  * 평범하게 읽으면 아직 커밋되지 않은 이름 바꾸기를 못 보고 승인한 뒤 줄이 바뀌었다.
  * round: 화면이 본 승인요청 차례(lib/round.ts). 승인요청 단추는 앞 차례를 볼 일이 없어 견주지 않는다.
  */
-export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, seen = "", round?: string): Promise<boolean> {
+export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, me: Member, seen = "", round?: string): Promise<boolean> {
   return tx(async (c) => {
-    const cur = await lockSeenProject(proNum, actor, c);
+    const cur = await lockSeenProject(proNum, me, c);
+    const actor = await actingMember(me, c);
     const leader = await leaderIdForSubteam(cur.subteam, c);
     const gone = await writerGone(proNum, c);
     if (step === "manager") {
@@ -671,10 +691,11 @@ export const projectRejectedText = (a: ProjectRejectAction, writerGone: boolean)
  * 그사이 차례가 바뀌었으면 아무것도 바꾸지 않고 false. 승인과 달리 본 내용이 그대로인지는 보지 않고(페이먼트 반려와 같다),
  * 화면이 본 그 승인요청인지(round, lib/round.ts)만 본다.
  */
-export async function rejectProject(proNum: number, action: ProjectRejectAction, actor: Member, reason: string, round?: string): Promise<boolean> {
+export async function rejectProject(proNum: number, action: ProjectRejectAction, me: Member, reason: string, round?: string): Promise<boolean> {
   return tx(async (c) => {
     // 담당 팀이 그사이 바뀌었으면 팀장도 바뀐다: 잠근 값으로 팀장을 다시 찾아 같은 규칙으로 본다
-    const p = await lockSeenProject(proNum, actor, c);
+    const p = await lockSeenProject(proNum, me, c);
+    const actor = await actingMember(me, c);
     if (!projectActions(actor, p, await leaderIdForSubteam(p.subteam, c)).includes(action)) return false;
     checkRound(round, (await lastRequest(proNum, c))?.id ?? 0);
     await exec("UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ?", [proNum], c);
@@ -760,12 +781,12 @@ export const approvalLog = (target: "project" | "payment", num: number) =>
     [target, num],
   );
 
-/** 법인카드 등록 때 고를 수 있는 행사: 내가 볼 수 있고 관리팀 승인 전인 프로젝트 */
+/** 법인카드 등록 때 고를 수 있는 행사: 내가 볼 수 있고 승인으로 잠기지 않은 프로젝트 (rules.projectLocked 와 같은 조건) */
 export async function openProjectsFor(m: Member) {
   const w = where({}, m, "p");
   return rows<Pick<Project, "pro_num" | "project_name" | "project_date" | "project_edate">>(
     `SELECT p.pro_num, p.project_name, p.project_date, p.project_edate FROM fone_project p
-     WHERE ${w.sql} AND ${notYesSql("p.confirm_admin")} ORDER BY p.pro_num DESC LIMIT 500`,
+     WHERE ${w.sql} AND ${notYesSql("p.confirm_admin")} AND ${notYesSql("p.confirm_ceo")} ORDER BY p.pro_num DESC LIMIT 500`,
     w.params,
   );
 }

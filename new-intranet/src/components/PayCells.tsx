@@ -23,15 +23,16 @@ import { savePayDue } from "@/app/(app)/payments/actions";
 /** 업체 칸 글자: 비었으면 비었다고 */
 export const payCompany = (p: Pick<PaymentRow, "com_name">) => (p.com_name ?? "").trim() || "(업체명 없음)";
 
-/** P.NO · 행사명 · 업체(페이먼트) · 등록일 · 행사일: 페이먼트 표의 앞 다섯 칸. waiting(결재 대기): 등록일 자리에 승인요청한 날과 「5일째」 (등록일은 처음 임시저장한 날이라 기다린 날이 아니다) */
-export function PayLeadCells({ p, waiting = false }: { p: PaymentRow; waiting?: boolean }) {
+/** P.NO · 행사명 · 업체(페이먼트) · 등록일 · 행사일: 페이먼트 표의 앞 다섯 칸. waiting(결재 대기): 등록일 자리에 승인요청한 날과 「5일째」 (등록일은 처음 임시저장한 날이라 기다린 날이 아니다). signs: 승인 전에 요청서에서 볼 것(paymentSigns.listSigns), 누르면 요청서가 열린다 */
+export function PayLeadCells({ p, waiting = false, signs }: { p: PaymentRow; waiting?: boolean; signs?: string[] }) {
   return (
     <>
       <td className="nowrap code m-no" data-l="P.NO">{p.num}</td>
       <td className="wrap ev m-sub"><Link href={`/projects/${p.pro_num}/lines`}>{shownName(p.project_name)}</Link></td>
-      <td className="wrap co m-title" title={(p.com_name ?? "").trim() || undefined}><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{payCompany(p)}</PopLink></td>
+      <td className="wrap co m-title" title={(p.com_name ?? "").trim() || undefined}><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{payCompany(p)}</PopLink>
+        {signs?.length ? <span className="sub signs"><PopLink kind="pay" href={`/payments/request?num=${p.num}`} title="페이먼트를 열어 확인해 주세요">{signs.join(" · ")}</PopLink></span> : null}</td>
       {waiting
-        ? <td className="nowrap" data-l="승인요청">{showDate(requestedAt(p))}<span className="sub">{daysText(requestedAt(p))}</span></td>
+        ? <td className="nowrap" data-l="승인요청">{orDash(showDate(requestedAt(p)))}<span className="sub">{daysText(requestedAt(p))}</span></td>
         : <td className="nowrap" data-l="등록일">{showDate(p.app_date)}</td>}
       {/* 행사일은 프로젝트 목록처럼 늘 시작일·끝일 두 줄 */}
       <td className="dates" data-l="행사일">{projectDateLines(p.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>

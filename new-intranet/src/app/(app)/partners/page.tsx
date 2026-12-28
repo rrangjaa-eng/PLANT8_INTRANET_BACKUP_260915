@@ -49,7 +49,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
         <h2>{edit ? "업체 수정" : "새 업체"}</h2>
         <p className="muted mt0 mb8">페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 업체로는 페이먼트를 만들 수 없습니다. 업체명은 견적 항목과 똑같이 적어 주세요.</p>
         {/* 등록 양식(균형-05): 다른 등록 화면과 같은 4칸 격자, 버튼은 맨 아래 줄에 따로(예전엔 검정 「저장」이 입력칸 사이에 끼어 있었다) */}
-        <ActionForm action={savePartner} className="form-grid">
+        <ActionForm key={edit ? verOf(edit, PARTNER_VER) : "new"} action={savePartner} className="form-grid">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {edit ? <input type="hidden" name="_ver" value={verOf(edit, PARTNER_VER)} /> : <Once />}

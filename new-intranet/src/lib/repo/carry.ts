@@ -6,13 +6,13 @@ import { lineSumSql } from "../rules";
 /** 프로젝트 이월. 규칙은 lib/carryRules.ts */
 export type Carry = { pro_num: number; to_year: number | null; kept_year: number | null; by_name: string; updated_at: string };
 
-export async function getCarry(proNum: number): Promise<Carry | undefined> {
-  return one<Carry>("SELECT pro_num, to_year, kept_year, by_name, updated_at FROM app_project_carry WHERE pro_num = ?", [proNum]);
+export async function getCarry(proNum: number, db?: Db): Promise<Carry | undefined> {
+  return one<Carry>("SELECT pro_num, to_year, kept_year, by_name, updated_at FROM app_project_carry WHERE pro_num = ?", [proNum], db);
 }
 
 /** 프로젝트가 목록·합계에 나오는 해 (이월됐으면 이월된 해, 아니면 행사 시작일의 해) */
-export async function projectYearOf(proNum: number): Promise<number | null> {
-  const r = await one<{ y: number | null }>(`SELECT ${yearSql("p.")} y FROM fone_project p WHERE p.pro_num = ?`, [proNum]);
+export async function projectYearOf(proNum: number, db?: Db): Promise<number | null> {
+  const r = await one<{ y: number | null }>(`SELECT ${yearSql("p.")} y FROM fone_project p WHERE p.pro_num = ?`, [proNum], db);
   return r?.y ? Number(r.y) : null;
 }
 
@@ -27,11 +27,12 @@ export async function setCarry(proNum: number, toYear: number | null, actor: Mem
 }
 
 /** 이월 후보에서 「그 해에 둠」(year) 또는 다시 후보로(null) */
-export async function setKept(proNum: number, year: number | null, actor: Member) {
+export async function setKept(proNum: number, year: number | null, actor: Member, db: Db = pool()) {
   await exec(
     `INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?,NULL,?,?,?,?) AS new_row
      ON DUPLICATE KEY UPDATE kept_year = new_row.kept_year, by_id = new_row.by_id, by_name = new_row.by_name, updated_at = new_row.updated_at`,
     [proNum, year, actor.neo_id, actor.neo_name, nowKst()],
+    db,
   );
 }
 

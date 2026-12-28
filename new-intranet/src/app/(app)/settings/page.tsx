@@ -92,7 +92,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </nav>
 
       <Section id="years">
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm key={settingsVer(st, SECTION_KEYS.years)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="years" />
           <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.years)} />
           <label className="label" htmlFor="st-yearFrom">목록 연도 칸 첫 해</label>
@@ -114,7 +114,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </Section>
 
       <Section id="teams">
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm key={settingsVer(st, SECTION_KEYS.teams)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="teams" />
           <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.teams)} />
           <label className="label" htmlFor="st-teams">{PLAN_TEAM} 팀</label>
@@ -153,7 +153,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </Section>
 
       <Section id="payment">
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm key={settingsVer(st, SECTION_KEYS.payment)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="payment" />
           <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.payment)} />
           <div className="full">
@@ -191,7 +191,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             ? `지금 상태: 메일 서버 ${smtp.host}:${smtp.port} (${smtp.source}에서 읽음), 보내는 주소 ${smtp.from || "없음"}${st.mailOn ? "" : " · 발송은 꺼져 있음"}`
             : "지금 상태: 메일 서버가 정해지지 않아 반려 메일이 나가지 않습니다. 아래 칸을 채우고 저장한 뒤 시험 발송으로 확인해 주세요."}
         </p>
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm key={settingsVer(st, SECTION_KEYS.mail)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="mail" />
           <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.mail)} />
           <label className="label" htmlFor="st-mailOn">반려 메일 발송</label>
@@ -267,7 +267,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </Section>
 
       <Section id="login">
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm key={settingsVer(st, SECTION_KEYS.login)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="login" />
           <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.login)} />
           <label className="label" htmlFor="st-sessionHours">로그인 유지 시간</label>
@@ -285,7 +285,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </Section>
 
       <Section id="screen">
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm key={settingsVer(st, SECTION_KEYS.screen)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="screen" />
           <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.screen)} />
           <label className="label" htmlFor="st-siteName">화면 이름</label>

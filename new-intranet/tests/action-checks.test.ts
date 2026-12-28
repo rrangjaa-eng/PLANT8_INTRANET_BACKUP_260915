@@ -56,6 +56,9 @@ let proNum = 0;
 beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
+  // 결재·저장은 잠근 뒤 직원 표의 지금 역할로 다시 본다(projects.actingMember): 누르는 사람이 직원 표에 있어야 한다
+  await exec("DELETE FROM fone_member WHERE neo_id = ?", [admin.neo_id]);
+  await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,?,?,?,1)", [admin.neo_id, admin.neo_name, admin.neo_team, admin.neo_subteam, admin.neo_manager]);
   // 팀장이 없는 시험 팀(__a검사팀). 받을 업체는 확인된 계좌를 등록해 둔다
   await exec("DELETE FROM fone_member WHERE neo_id = '__a_staff'");
   await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES ('__a_staff', '검사직원', '기획실', '__a검사팀', '', 1)");
@@ -79,6 +82,7 @@ afterAll(async () => {
     await deleteProject(proNum);
   }
   if (up) {
+    await exec("DELETE FROM fone_member WHERE neo_id = ?", [admin.neo_id]);
     await exec("DELETE FROM fone_member WHERE neo_id = '__a_staff'");
     await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company = ?", [CO]);
     await exec("DELETE FROM fone_partners WHERE company = ?", [CO]);

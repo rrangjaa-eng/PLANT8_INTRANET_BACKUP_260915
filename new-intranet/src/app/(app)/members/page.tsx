@@ -57,7 +57,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       {showForm && (
         <div className="panel">
           <h2>{edit ? `${edit.neo_name} 수정` : "새 직원"}</h2>
-          <ActionForm action={saveMember} className="form">
+          <ActionForm key={edit ? verOf(edit, MEMBER_VER) : "new"} action={saveMember} className="form">
             <input type="hidden" name="neo_no" value={edit?.neo_no ?? ""} />
             <input type="hidden" name="back" value={back} />
             {edit ? <input type="hidden" name="_ver" value={verOf(edit, MEMBER_VER)} /> : <Once />}

@@ -144,6 +144,8 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
     );
     return true;
   } catch (err) {
+    // 교착이면 DB가 이 저장을 통째로 되돌렸다. 삼키면 「저장했습니다」가 나오고 바뀐 것은 사라진다: 다시 던져 db.tx 가 한 번 더 하게 한다
+    if (db !== pool() && (err as { errno?: number }).errno === 1213) throw err;
     logError("audit", "변경 기록을 남기지 못함", err);
     // 기록을 남기지 못한 사실만이라도 남긴다 (관리팀이 변경 기록 화면에서 「기록 실패」로 본다)
     try {

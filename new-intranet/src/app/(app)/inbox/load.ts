@@ -4,7 +4,7 @@ import type { Sort } from "@/lib/sort";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
-import { dueChanges } from "@/lib/repo/paymentSigns";
+import { dueChanges, listSigns } from "@/lib/repo/paymentSigns";
 import { listPayments, PAYMENT_SORT, QUEUE_ORDER, type PaymentRow } from "@/lib/repo/payments";
 import { listProjects, PROJECT_QUEUE_ORDER, PROJECT_SORT, projectSeen, type ProjectRow } from "@/lib/repo/projects";
 
@@ -94,6 +94,8 @@ export async function loadInbox(me: Member, sort?: Sort) {
     why: await dateReasons(pays.map((x) => x.p.num)),
     // 입금 계좌가 업체 등록 계좌와 다른 건
     accDiff: await accountMismatch(pays.map((x) => x.p)),
+    // 요청서를 열지 않고 승인해도 알아야 할 표시
+    signs: await listSigns(pays.map((x) => x.p)),
     writerName: new Map(writers.map((w) => [w.neo_id, w.neo_name])),
   };
 }

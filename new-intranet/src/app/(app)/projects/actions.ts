@@ -13,7 +13,7 @@ import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject, isProjectReject, noLeaderText, projectDeleteBlock, projectStateReason, projectWaits, stuckNoLeader, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  approvalLog, childCounts, copyProject, deleteProject, getProject, insertProject, NOT_SEEN, projectReasonName, projectRejectedText, REOPEN_NOTE, rejectProject, setProjectFlag, updateProject, writerGone,
+  actingMember, approvalLog, childCounts, copyProject, deleteProject, getProject, insertProject, NOT_SEEN, projectReasonName, projectRejectedText, REOPEN_NOTE, rejectProject, ROLE_MOVED, setProjectFlag, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
@@ -139,33 +139,41 @@ export async function saveProject(fd: FormData) {
     const list = "/projects" + qs({ gyear: year });
     if (cur) {
       // 이월은 관리팀이 정한 것이라, 이월이 풀리는 행사일 변경도 관리팀만 한다
-      const carry = await getCarry(cur.pro_num);
       // 이월된 프로젝트: 이월된 해의 목록으로 돌아간다. 행사일을 이월된 해나 그 뒤로 옮기면 이월이 풀리므로(carryReleased)
       // 관리팀만 그렇게 옮길 수 있고, 프로젝트 저장과 같은 트랜잭션에서 이월을 지운다 (중간에 실패해 이월 표시만 남지 않게)
       const eventYear = Number(year) || 0;
-      const uncarry = carryReleased(carry?.to_year, eventYear);
-      if (uncarry && !isAdminTeam(me))
-        throw new FormError(`${carry?.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry?.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
-      const { reopened, before } = await updateProject(cur.pro_num, str(fd, "_ver", 40), v, invoices, me, uncarry ? (c) => setCarry(cur.pro_num, null, me, c) : undefined);
+      // 이월도 프로젝트를 잠근 뒤에 읽는다: 저장 직전에 관리팀이 이월한 것을 모르고 행사일을 옮기지 않게. 변경 기록도 같은 묶음에 남긴다
+      let carried: number | null = null;
+      let uncarry = false;
+      const { reopened } = await updateProject(cur.pro_num, str(fd, "_ver", 40), v, invoices, me, async (c, before) => {
+        const log = { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: before.project_name ?? "" } as const;
+        await audit(me, { ...log, before, after: await getProject(cur.pro_num, c) }, c);
+        carried = (await getCarry(cur.pro_num, c))?.to_year ?? null;
+        uncarry = carryReleased(carried, eventYear);
+        if (!uncarry) return;
+        if (!isAdminTeam(await actingMember(me, c)))
+          throw new FormError(`${carried}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carried}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
+        await setCarry(cur.pro_num, null, me, c);
+        await audit(me, { ...log, before: { carry_year: carried }, after: { carry_year: "" }, note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carried}년)을 지움` }, c);
+      });
       const note = reopened ? REOPEN_NOTE : "";
-      await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before, after: await getProject(cur.pro_num) });
-      if (carry?.to_year && uncarry) {
-        await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: { carry_year: carry.to_year }, after: { carry_year: "" }, note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry.to_year}년)을 지움` });
+      if (uncarry) {
         redirect(withMsg(list, `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 이월 표시는 지웠습니다. (${cur.project_name ?? ""})${note}`));
       }
-      const shown = carry?.to_year ? "/projects" + qs({ gyear: String(carry.to_year) }) : list;
+      const shown = carried ? "/projects" + qs({ gyear: String(carried) }) : list;
       // 행사일을 다른 해로 옮겼으면 번호는 그대로이고 목록의 해만 바뀐다는 것을 알려 준다 (번호는 한 번 받으면 못 바꾼다)
       const beforeYear = baseYearOf(cur.project_edate, cur.project_name);
-      const moved = !carry?.to_year && eventYear && beforeYear && eventYear !== beforeYear;
+      const moved = !carried && eventYear && beforeYear && eventYear !== beforeYear;
       const { code } = splitCode(cur.project_name);
       redirect(withMsg(shown, moved
         ? `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 ${eventYear}년 목록에 나옵니다.${code ? ` 프로젝트 번호 [${code}]는 그대로입니다.` : ""} (${cur.project_name ?? ""})${note}`
         : `프로젝트를 수정했습니다. (${cur.project_name ?? ""})${note}`));
     }
     if (!(await firstTime(fd))) redirect(withMsg(list, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    const made = await insertProject(v, me.neo_id, invoices);
-    const neo = await getProject(made.id);
-    await audit(me, { kind: "project", action: "추가", num: made.id, pro: made.id, title: neo?.project_name ?? v.project_name, after: neo });
+    const made = await insertProject(v, me.neo_id, invoices, undefined, async (id, c) => {
+      const neo = await getProject(id, c);
+      await audit(me, { kind: "project", action: "추가", num: id, pro: id, title: neo?.project_name ?? v.project_name, after: neo }, c);
+    });
     redirect(withMsg(list, `프로젝트를 등록했습니다. 번호 [${made.code}]`));
   }, "/projects");
 }
@@ -222,10 +230,16 @@ export async function removeProject(fd: FormData) {
     // 잠근 최신 행과 다시 센 수에 같은 규칙을 적용한다: 그사이 승인요청·페이먼트가 생기면 견적 줄까지 지우지 않게
     // 목록에서 본 내용·견적(확인 창에 보인 건수)과 다르면 지우지 않는다
     const seen = str(fd, "_seen", 40);
-    await deleteProject(proNum, (now, n, seenNow) =>
-      !canSeeProject(me, now) ? NOT_SEEN : projectDeleteBlock(me, now, n) ?? (sameVer(seen, seenNow) ? null : "목록을 연 뒤에 프로젝트 내용이나 견적, 이월 표시, 회계 원장 대조표 값이 바뀌었습니다. 바뀐 내용을 확인하고 다시 삭제해 주세요."));
-    await audit(me, { kind: "project", action: "삭제", num: proNum, pro: proNum, title: p.project_name ?? "", before: p, note: c.lines ? `견적 항목 ${c.lines}건도 함께 지움` : undefined });
-    redirect(withMsg(back, c.lines ? `삭제했습니다. 견적 항목 ${c.lines}건도 함께 지웠습니다.` : "삭제했습니다."));
+    let lines = 0;
+    await deleteProject(proNum, async (now, n, seenNow, c) => {
+      const actor = await actingMember(me, c);
+      const stop = !canSeeProject(actor, now) ? (canSeeProject(me, now) ? ROLE_MOVED : NOT_SEEN) : projectDeleteBlock(actor, now, n) ?? (sameVer(seen, seenNow) ? null : "목록을 연 뒤에 프로젝트 내용이나 견적, 이월 표시, 회계 원장 대조표 값이 바뀌었습니다. 바뀐 내용을 확인하고 다시 삭제해 주세요.");
+      if (stop) return stop;
+      lines = n.lines;
+      await audit(me, { kind: "project", action: "삭제", num: proNum, pro: proNum, title: now.project_name ?? "", before: now, note: lines ? `견적 항목 ${lines}건도 함께 지움` : undefined }, c);
+      return null;
+    });
+    redirect(withMsg(back, lines ? `삭제했습니다. 견적 항목 ${lines}건도 함께 지웠습니다.` : "삭제했습니다."));
   }, "/projects");
 }
 

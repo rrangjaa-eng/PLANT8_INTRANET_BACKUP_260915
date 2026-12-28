@@ -41,6 +41,9 @@ beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
   await applySchema(pool());
+  // 결재·저장은 잠근 뒤 직원 표의 지금 역할로 다시 본다(projects.actingMember): 누르는 사람이 직원 표에 있어야 한다
+  await exec("DELETE FROM fone_member WHERE neo_id = ?", [admin.neo_id]);
+  await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,?,?,?,1)", [admin.neo_id, admin.neo_name, admin.neo_team, admin.neo_subteam, admin.neo_manager]);
   // 번호는 자동 발급: 고정 번호를 쓰면 이미 있는 프로젝트를 덮어쓰고 정리할 때 지울 수 있다
   PRO = (await exec("INSERT INTO fone_project (project_name) VALUES (?)", [T])).insertId;
   const line = async () =>
@@ -58,6 +61,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!up) return;
+  await exec("DELETE FROM fone_member WHERE neo_id = ?", [admin.neo_id]);
   await exec("DELETE FROM app_payment_line WHERE pay_num = ?", [pay]);
   await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [pay]);
   await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?, ?)", [l1, l2]);

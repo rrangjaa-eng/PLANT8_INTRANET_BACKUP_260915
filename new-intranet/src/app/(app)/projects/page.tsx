@@ -28,6 +28,7 @@ import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
 import { josa } from "@/lib/josa";
 import { ActionForm } from "@/components/ActionForm";
+import { tx } from "@/lib/db";
 import { yes } from "@/lib/flags";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
@@ -87,10 +88,9 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   };
   const sort = parseSort(q, PROJECT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
-  const [{ list, total }, all, admin, writers, clients, leaders, years, opt] = await Promise.all([
-    listProjects(f, me, (page - 1) * PER, PER, sort),
-    projectTotals(f, me, false),
-    projectTotals(f, me, true),
+  const [[{ list, total }, all, admin], writers, clients, leaders, years, opt] = await Promise.all([
+    // 목록·건수·합계는 같은 시점에서 읽는다
+    tx(async (c) => [await listProjects(f, me, (page - 1) * PER, PER, sort, undefined, c), await projectTotals(f, me, false, c), await projectTotals(f, me, true, c)] as const),
     writerOptions(),
     listClients(),
     leaderMap(),

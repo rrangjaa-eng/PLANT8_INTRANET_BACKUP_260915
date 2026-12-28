@@ -33,7 +33,7 @@ const me = { neo_no: 1, neo_id: "ceo1", neo_name: "대표", neo_subteam: "대표
 const pay = { num: 7, pro_num: 3, project_name: "[26001]행사", com_name: "업체", app_date: "2026.12.01", project_date: "2026.12.05", pay_money: "1000", pay_wirteid: "ceo1", REQ_WRITER: "Y", REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" };
 const pro = { pro_num: 3, project_name: "[26001]행사", project_date: "2026.12.05", client_kor: "가", writeid: "a", subteam: "", confirm_manager: "Y", confirm_kuckjang: "Y", confirm_admin: "Y", confirm_ceo: "N" };
 const box = {
-  pays: [{ p: pay, show: ["ceoApprove"] }], payCount: 130, paySum: 1000, accDiff: new Map(), why: new Map(), writerName: new Map(), dueMoved: new Map(),
+  pays: [{ p: pay, show: ["ceoApprove"] }], payCount: 130, paySum: 1000, accDiff: new Map(), why: new Map(), writerName: new Map(), signs: new Map(), dueMoved: new Map(),
   pros: [{ p: pro, acts: ["ceo", "ceoReject"], seen: "" }], proCount: 130, inFlight: { list: [pay], total: 130 },
   returned: { list: [pay], total: 130 }, returnedPros: { list: [pro], total: 130 }, inFlightPros: { list: [pro], total: 130 }, leaders: new Map(),
   stuck: { list: [pro], total: 130 }, stuckPays: { list: [pay], total: 130 },

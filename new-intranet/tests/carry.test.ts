@@ -156,11 +156,15 @@ let pay = 0;
 beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
+  // 결재·저장은 잠근 뒤 직원 표의 지금 역할로 다시 본다(projects.actingMember): 누르는 사람이 직원 표에 있어야 한다
+  await exec("DELETE FROM fone_member WHERE neo_id = ?", [admin.neo_id]);
+  await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,?,?,?,1)", [admin.neo_id, admin.neo_name, admin.neo_team, admin.neo_subteam, admin.neo_manager]);
 });
 afterAll(async () => {
   if (up) await dropClient("__tc");
   if (up) {
     if (pay) await deletePayment(pay, admin);
+    await exec("DELETE FROM fone_member WHERE neo_id = ?", [admin.neo_id]);
     if (pro) {
       await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [pro]);
       await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);
@@ -261,7 +265,13 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     expect(await saveDueChecked(pay, "2099-12-05", admin)).toEqual({ before: "2099-12-01" });
     expect(await dueOf(pay)).toBe("2099-12-05");
     // 관리팀이 아니면 저장되지 않는다
-    expect(await saveDueChecked(pay, "2099-12-09", { ...admin, neo_team: "기획", neo_subteam: "기획1팀" })).toBeNull();
+    const team = (t: string, s: string) => exec("UPDATE fone_member SET neo_team = ?, neo_subteam = ? WHERE neo_id = ?", [t, s, admin.neo_id]);
+    await team("기획실", "기획1팀");
+    try {
+      await expect(saveDueChecked(pay, "2099-12-09", admin)).rejects.toThrow(/결재 역할이 바뀌어/);
+    } finally {
+      await team("경영관리", "관리팀");
+    }
     expect(await dueOf(pay)).toBe("2099-12-05");
     // 반려되면 미리 저장한 날짜도 지워지고, 반려 상태에서는 다시 저장되지 않는다
     expect(await applyPaymentAction(pay, "adminReject", admin, "테스트", "")).not.toBeNull();

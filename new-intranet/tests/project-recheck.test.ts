@@ -301,7 +301,14 @@ describe("프로젝트 삭제는 목록에서 본 내용일 때만", () => {
     await exec("INSERT INTO app_ledger (pro_num, year, sales, cost, memo, by_id, by_name, updated_at) VALUES (?, 2026, 1, 1, '', 'x', 'x', '2026-01-01 00:00:00')", [n]);
     was = await delSeen();
     await exec("UPDATE app_ledger SET sales = 2 WHERE pro_num = ?", [n]);
-    expect((await call(removeProject, { ...admin, neo_id: staff.neo_id }, { pro_num: String(n), back: "/projects", _seen: was })).error).toMatch(/대조표 값이 바뀌었습니다/);
+    // 대조표가 있는 프로젝트는 관리팀만 지운다: 등록자가 관리팀인 때 (삭제도 잠근 뒤 직원 표의 지금 팀으로 본다)
+    const role = (m: Member) => exec("UPDATE fone_member SET neo_team = ?, neo_subteam = ?, neo_manager = ? WHERE neo_id = ?", [m.neo_team, m.neo_subteam, m.neo_manager, staff.neo_id]);
+    await role(admin);
+    try {
+      expect((await call(removeProject, { ...admin, neo_id: staff.neo_id }, { pro_num: String(n), back: "/projects", _seen: was })).error).toMatch(/대조표 값이 바뀌었습니다/);
+    } finally {
+      await role(staff);
+    }
     await exec("DELETE FROM app_ledger WHERE pro_num = ?", [n]);
     expect((await del(await delSeen())).msg).toMatch(/견적 항목 1건도 함께/);
     expect(await getProject(n)).toBeUndefined();

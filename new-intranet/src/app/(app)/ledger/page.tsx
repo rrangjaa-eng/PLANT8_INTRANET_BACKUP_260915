@@ -202,7 +202,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           {head}
           <tbody>
             {lines.map((l) => (
-              <tr key={l.r.pro_num}>
+              // key 에 지문: 다른 관리팀이 고친 줄은 칸도 새 값으로 바꾼다. 지문만 새것이 되면 옛 금액이 「내가 고친 것」으로 저장된다
+              <tr key={`${l.r.pro_num}|${ledgerSig(l.r)}`}>
                 <td className="nowrap code">{l.code || "-"}</td>
                 <td className="wrap name"><Link href={`/projects/${l.r.pro_num}/edit`}>{shownName(l.r.project_name)}</Link></td>
                 <td className="nowrap">{showDates(l.r.project_date)}</td>

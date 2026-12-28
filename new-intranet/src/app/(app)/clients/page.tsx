@@ -30,7 +30,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
       <Flash q={q} />
       <div className="panel">
         <h2>{edit ? "클라이언트 수정" : "새 클라이언트"}</h2>
-        <ActionForm action={saveClient} className="form-grid">
+        <ActionForm key={edit ? verOf(edit, CLIENT_VER) : "new"} action={saveClient} className="form-grid">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {edit ? <input type="hidden" name="_ver" value={verOf(edit, CLIENT_VER)} /> : <Once />}

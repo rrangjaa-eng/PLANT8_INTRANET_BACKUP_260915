@@ -116,7 +116,7 @@ export default async function ReservePage({ params, searchParams }: { params: Pr
           </div>
           <div className="panel">
             <h2>PO별 리저브 수정</h2>
-            <ActionForm action={saveReserve} className="form-grid">
+            <ActionForm key={reserveVer(r)} action={saveReserve} className="form-grid">
               <input type="hidden" name="id" value={id} />
               <input type="hidden" name="_ver" value={reserveVer(r)} />
               <input type="hidden" name="bill_id" value={r.bill_id} />

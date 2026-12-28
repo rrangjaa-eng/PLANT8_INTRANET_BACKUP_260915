@@ -62,7 +62,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <input type="hidden" name="from_year" value={projYear ?? ""} />
       </ActionForm>
     )}
-    <ActionForm action={saveProject} className="panel form-grid">
+    <ActionForm key={p ? verOf(p, PROJECT_VER) : "new"} action={saveProject} className="panel form-grid">
       <input type="hidden" name="pro_num" value={p?.pro_num ?? ""} />
       {p ? <input type="hidden" name="_ver" value={verOf(p, PROJECT_VER)} /> : <Once />}
       {!can && <p className="wide flash error">관리팀·대표 승인이 끝난 프로젝트입니다. 내용은 관리팀·대표만 고칠 수 있습니다.</p>}

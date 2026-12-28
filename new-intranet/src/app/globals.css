@@ -884,6 +884,9 @@ td.row-actions > .row-toast { display: block; margin: 0; }
 td.loss, dd.loss, .loss { color: var(--bad-text); font-weight: 600; }
 /* 지급 금액이 실행가(세금 포함)와 다를 때 */
 td .sub.gap { color: var(--bad-text); white-space: nowrap; }
+/* 업체 칸 아래의 결재 전 표시: 업체명은 한 줄 말줄임이지만 표시는 줄을 바꿔 다 보인다 */
+td .sub.signs { color: var(--bad-text); white-space: normal; }
+td .sub.signs a { color: inherit; }
 .pay-gap { margin: 0; padding: 6px 10px; background: var(--bad-soft); color: var(--fg); }
 @media (max-width: 760px) {
   /* 「원」은 금액 글자(.amt) 뒤 한 곳에서만 붙인다. 예전엔 칸 끝에 붙이고 표시가 있으면 빼서, 「등록 계좌와 다름」이 붙은 카드만 「원」이 없었다(균형-07) */

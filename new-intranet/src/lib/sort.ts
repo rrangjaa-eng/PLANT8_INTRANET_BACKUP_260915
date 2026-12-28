@@ -4,6 +4,7 @@
  * 정렬은 주소(sort·dir)에 담아 서버 쿼리에서 한다. 쪽이 나뉜 목록도 전체 자료를 기준으로 정렬되고,
  * 검색·쪽 이동·저장 뒤에도 유지된다.
  */
+import { YEAR_MAX, YEAR_MIN } from "./dates";
 import { teamNameSql } from "./roleSql";
 export type SortDir = "asc" | "desc";
 export type Sort = { key: string; dir: SortDir };
@@ -75,6 +76,10 @@ export { sqlMoney } from "./money";
 export const eventEndSql = (col: string) => {
   const D = "[0-9]{4}[./-][0-9]{1,2}[./-][0-9]{1,2}";
   const v = teamNameSql(col);
-  const day = (re: string) => `STR_TO_DATE(REGEXP_REPLACE(REGEXP_SUBSTR(${v}, '${re}'), '[/-]', '.'), '%Y.%m.%d')`;
+  // 받아들이는 해도 parseYmd 와 같게: 범위 밖이면 읽을 수 없는 날짜
+  const day = (re: string) => {
+    const s = `REGEXP_SUBSTR(${v}, '${re}')`;
+    return `CASE WHEN CAST(LEFT(${s}, 4) AS UNSIGNED) BETWEEN ${YEAR_MIN} AND ${YEAR_MAX} THEN STR_TO_DATE(REGEXP_REPLACE(${s}, '[/-]', '.'), '%Y.%m.%d') END`;
+  };
   return `CASE WHEN ${v} REGEXP '^${D}([[:space:]]*[-~][[:space:]]*${D})?$' THEN COALESCE(${day(`${D}$`)}, ${day(`^${D}`)}) END`;
 };

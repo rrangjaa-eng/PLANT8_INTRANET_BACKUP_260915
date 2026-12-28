@@ -50,7 +50,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
   return (
     <>
       {lockedNotice && <div className="flash error" role="alert">{lockedNotice}</div>}
-      <ActionForm action={saveCardUse} className="panel form-grid">
+      <ActionForm key={c ? verOf(c, CARD_VER) : "new"} action={saveCardUse} className="panel form-grid">
         <input type="hidden" name="num" value={c?.num ?? ""} />
         <input type="hidden" name="back" value={back ?? ""} />
         {c ? <input type="hidden" name="_ver" value={verOf(c, CARD_VER)} /> : <Once />}
