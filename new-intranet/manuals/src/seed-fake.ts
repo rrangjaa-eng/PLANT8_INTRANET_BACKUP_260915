@@ -2,10 +2,12 @@
  * 사용설명서 그림용 가짜 자료. 업무 표를 모두 비우고 다시 채우므로 로컬 시험 DB 에서만 돈다(시험과 같은 막기 tests/guard).
  */
 import { pool } from "../../src/lib/db";
+import { noteSyncState } from "../../src/lib/cutover";
 import { insertMember } from "../../src/lib/repo/members";
 import guard from "../../tests/guard";
 async function main() {
-  await guard({ provide: () => {} });
+  const release = await guard({ provide: () => {} });
+  if (!release) throw new Error("시험 DB에 닿지 않습니다");
   const db = pool();
   const [t]: any = await db.query("SELECT table_name t FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE 'app\\_%' AND table_name <> 'app_migration'");
   const wipe: string[] = ["fone_project","QUOTATION_LINE","QUOTATION_PAYMENT","CARD_USED","fone_partners","fone_client","fone_member","fone_card","ci_sessions","tb_admin_member", ...t.map((x: any) => x.t)];
@@ -48,7 +50,9 @@ async function main() {
     { id:"card", name:"개인카드정산", mode:"none", formula:"" },
   ];
   await db.query("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES ('taxRules', ?, NOW(), 'manage')",[JSON.stringify(tax)]);
+  await noteSyncState(null, null); // 자동 가져오기가 방금 돈 것으로: 없으면 화면이 「돌지 않음」으로 찍힌다
   await db.end();
+  await release(); // 이름 잠금 연결이 열려 있으면 끝나지 않는다
   console.log("seeded");
 }
 main().catch((e)=>{console.error(e);process.exit(1);});

@@ -8,6 +8,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { GLOSSARY } from "@/lib/glossary";
 import { PAYMENT_ACTION_LABEL } from "@/lib/rules";
+import { STALE_SAVE } from "@/lib/ver";
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), "utf8");
@@ -21,8 +22,8 @@ const CODE = files(path.join(ROOT, "src"))
   .join("\n")
   .replace(/\s+/g, " ");
 const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
-/** 설명서의 숫자·○ 자리는 화면이 값을 끼우는 자리(${…}·{…})로도 본다: 「2027년으로 이월」·「페이먼트 ○건」 */
-const loose = (x: string) => x.split(/\d[\d.]*|○+/).map(esc).join("(?:\\$?\\{[^{}]*\\}|\\d[\\d.]*|○+)");
+/** 설명서의 숫자·○·○○팀 자리는 화면이 값을 끼우는 자리(${…}·{…})로도 본다: 「2027년으로 이월」·「페이먼트 ○건」·「○○팀 팀장은 지금」 */
+const loose = (x: string) => x.split(/\d[\d.]*|「○+팀」|○+팀|○+/).map(esc).join("(?:「?\\$?\\{[^{}]*\\}」?|\\d[\\d.]*|○+)");
 /** 글자열·JSX 글자 하나로 통째로 있는가: 「등록」이 「업체 등록」의 한 조각으로만 있으면 단추 이름이 아니다 */
 const whole = (x: string) => new RegExp(`["'\`>}]\\s*${loose(x)}\\s*["'\`<{(]`).test(CODE) || (Object.values(PAYMENT_ACTION_LABEL) as string[]).includes(x);
 
@@ -30,6 +31,8 @@ const SRC = read("manuals/src/gen.py").replace(/^\s*#.*$/gm, "");
 const uniq = (xs: string[]) => [...new Set(xs)];
 /** 「 」 인용 */
 const quotes = (s: string) => uniq([...s.matchAll(/「([^」]+)」/g)].map((m) => m[1]));
+/** 큰따옴표로 인용한 안내 글을 문장마다. 화면 코드는 문장을 나눠 두고 이어 붙이기도 한다(ver.ts). 화면이 말을 이어 적는 「…」 자리는 끊는다 */
+const said = (s: string) => uniq([...s.matchAll(/(?<!=)"([^"<>\n]*[가-힣][^"<>\n]*)"/g)].flatMap((m) => m[1].split(/(?<=[.?!])\s+|\s*…\s*/)).filter(Boolean));
 /** 단추 B('…')와 표시 TAG·OKT·NOT_·WARN('…') */
 const names = (s: string, fn: string) => uniq([...s.matchAll(new RegExp(`\\b(?:${fn})\\('([^']+)'\\)`, "g"))].map((m) => m[1]));
 
@@ -60,6 +63,12 @@ describe("사용설명서 원본과 화면", () => {
     const q = quotes(SRC);
     expect(q.length).toBeGreaterThan(100);
     expect(q.filter((x) => !shown(x) && !sectionTitles.includes(x))).toEqual([]);
+  });
+  it("큰따옴표로 인용한 안내 글이 화면에 있다", () => {
+    const q = said(SRC);
+    expect(q).toContain(STALE_SAVE.split(/(?<=\.) /)[0]);
+    expect(q.length).toBeGreaterThan(10);
+    expect(q.filter((x) => !shown(x))).toEqual([]);
   });
   it("직원·대표용에 관리팀만 쓰는 화면을 알리지 않는다", () => {
     // 관리팀 책(book_mgmt) 앞이 모두 직원·대표도 읽는 글이다. 관리팀에게만 붙는 글은 aud == 'mgmt'·if admin 으로 가린다
