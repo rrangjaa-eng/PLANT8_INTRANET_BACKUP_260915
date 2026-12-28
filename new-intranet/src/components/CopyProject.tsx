@@ -15,10 +15,21 @@ export function CopyProject({ pro, name }: { pro: number; name: string }) {
   const router = useRouter();
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
-  const ask = useAsk(copyProjectAction, (r) => (r.href ? router.push(r.href) : router.refresh()));
+  const [note, setNote] = useState("");
+  const ask = useAsk(copyProjectAction, (r) => {
+    if (r.href) return router.push(r.href);
+    setNote(r.msg); // 복사는 됐지만 새 프로젝트의 주소를 아직 모른다
+    router.refresh();
+  });
   return (
     <>
-      <button type="button" className="btn mini" onClick={() => { setStart(""); setEnd(""); ask.show(); }}>복사</button>
+      <button type="button" className="btn mini" onClick={() => { setStart(""); setEnd(""); setNote(""); ask.show(); }}>복사</button>
+      {note && (
+        <span className="row-toast flash msg" role="status">
+          {note} 목록에서 새 행사일의 해를 골라 확인해 주세요.
+          <button type="button" className="row-toast-x" onClick={() => setNote("")} aria-label="안내 닫기">×</button>
+        </span>
+      )}
       {ask.open && (
         <AskDialog title="프로젝트 복사" busy={ask.busy} error={ask.error} onClose={ask.close}
           actions={<button type="button" className="btn primary" disabled={ask.busy || !start} onClick={() => ask.send({ pro_num: String(pro), start_date: start, end_date: end })}>{ask.busy ? "복사 중" : "복사"}</button>}>

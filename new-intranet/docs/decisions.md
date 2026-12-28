@@ -457,7 +457,7 @@
 | 2026-12-28 | 합본-99, 결정 | 계산서 발행일·금액은 관리팀·대표와 담당 팀에게만 보인다(사용자 결정 「담당 팀에게만 보이기」). 공통 프로젝트라도 다른 팀에는 안 보인다. 적는 것은 그대로 관리팀·대표만. 공통 프로젝트를 함께 보는 다른 팀에는 목록의 계산서 합계와 선수금 안내만 예전처럼 보인다(사용자 결정 2026-12-28 「지금처럼 합계는 보이기」) | src/lib/roles.ts, (app)/projects/ProjectForm.tsx, tests/po.test.ts |
 | 2026-12-28 | 합본-93, 결정 | 실행가 화면에서 항목을 위·아래로 옮기고 바로 아래에 복사한다. 바꾼 순서는 견적서·완료보고서와 인쇄에도 쓴다(사용자 결정 「모든 화면과 인쇄에」). 순서는 새 표 app_line_order, 읽는 규칙은 lineOrder.lineOrderSql 하나. 순서만 바꾸는 것은 금액이 그대로라 팀장 승인을 풀지 않고, 찾기를 건 동안에는 옆 항목이 보이지 않으므로 옮기는 단추를 숨긴다. 항목 복사와 프로젝트 복사는 lines.copyLines 하나 | sql/088_line_order.sql, src/lib/repo/lineOrder.ts, src/lib/repo/lines.ts, src/components/LineOrder.tsx, tests/line-order.test.ts |
 | 2026-12-28 | 합본-95·96 | 실행가 화면: 고른 항목 수·실행가 합계와 「같은 업체 모두 고르기」를 화면 아래에 붙여 보이고, 「안 올린 것만」으로 페이먼트를 안 올린 항목만 본다 | src/components/PickSum.tsx, (app)/projects/[id]/lines/page.tsx |
-| 2026-12-28 | 합본-92 | 실행가 화면에 적힌 업체명이 업체등록에 없으면 표 위에 알리고 그 이름이 채워진 등록 화면을 연다. 예전엔 페이먼트를 올릴 때에야 알았다. 이름이 100자(rules.PARTNER_NAME_MAX)를 넘으면 잘라서 등록하지 않고 줄이라고 안내한다 | src/lib/repo/masters.ts, (app)/projects/[id]/lines/page.tsx, (app)/partners/page.tsx |
+| 2026-12-28 | 합본-92 | 실행가 화면에 적힌 업체명이 업체등록에 없으면 표 위에 알리고 그 이름이 채워진 등록 화면을 연다. 예전엔 페이먼트를 올릴 때에야 알았다. 이름이 페이먼트 업체명 한도(45자, rules.PAY_COMPANY_MAX)를 넘으면 등록해도 올릴 수 없으므로 등록 대신 이름을 줄이라고 안내한다 | src/lib/repo/masters.ts, (app)/projects/[id]/lines/page.tsx, (app)/partners/page.tsx |
 | 2026-12-28 | 합본-66, 결정 | 업체명 고르기 목록은 적은 글자가 든 업체만 서버에서 받는다(사용자가 고치기로 더함). 예전엔 화면을 열 때마다 모두 받았다 | src/components/PartnerNames.tsx, (app)/partners/names/route.ts, src/lib/repo/masters.ts |
 | 2026-12-28 | 합본-97·98·126 | 견적서에 「인쇄」와, 고칠 수 있는 항목마다 실행가 화면의 그 항목으로 가는 「수정」을 둔다. 간 항목은 노랗게 보인다. 실행가 화면 위쪽 길 표시는 「프로젝트 목록」 | (app)/projects/[id]/quotation/page.tsx, src/lib/lineAnchor.ts, src/components/HashRow.tsx |
 | 2026-12-28 | 합본-127 | 완료보고서 화면과 인쇄본의 머리 정보·합계 이름·수익률은 reportInfo 한 곳에서 만든다. 두 곳에 따로 적혀 이름과 칸이 달랐다 | src/lib/reportInfo.ts, src/components/ReportPrint.tsx, tests/print-doc.test.ts |
@@ -465,7 +465,7 @@
 | 2026-12-28 | 합본-81 | 프로젝트 목록의 행사명 칸으로 장소와 견적 항목의 업체명도 찾는다. 업체명 훑기는 찾기 한 번에 한 번만 한다(projects.withCompanyMatch) | src/lib/repo/projects.ts, tests/line-order.test.ts, tests/search.test.ts |
 | 2026-12-28 | 합본-62 | 출력물 머리의 출력일에 시각과 출력한 사람을 함께 찍는다(「2026.12.24 15:30 · 홍길동」). 인쇄하는 순간의 시각이다 | src/components/PrintedAt.tsx, src/components/PrintHead.tsx, tests/print-doc.test.ts |
 | 2026-12-28 | 합본-87 | 모든 팀이 보는 공통 프로젝트는 목록의 행사명 옆에 「공통」을 붙인다 | (app)/projects/page.tsx |
-| 2026-12-28 | 검토 반영 | 두 번 눌림 방지 표의 모양은 onceToken 하나다. 화면 부품 세 곳이 저마다 만들던 대체값을 서버가 알아보지 못해 두 번 저장을 막지 못했다. 모양이 틀린 표는 없는 것으로 치지 않고 저장을 거절한다 | src/lib/onceToken.ts, src/lib/action.ts, tests/once-shape.test.ts |
-| 2026-12-28 | 검토 반영 | 견적 항목을 바꾸는 저장은 프로젝트를 잠근 뒤 권한도 다시 본다(lockOpenProject 가 누가 하는지를 꼭 받는다). 화면을 연 뒤 담당 팀이 바뀌면 저장하지 않는다 | src/lib/repo/projects.ts, tests/db-flow.test.ts |
-| 2026-12-28 | 검토 반영 | 클라이언트의 겹침 검사는 이름 잠금을 잡은 저장 트랜잭션 안에서 한다. 따로 보면 두 사람이 동시에 등록할 때 둘 다 들어갔다 | src/lib/repo/masters.ts, tests/action-checks.test.ts |
+| 2026-12-28 | 검토 반영 | 두 번 눌림 방지 표의 모양은 onceToken 하나다. 화면 부품 세 곳이 저마다 만들던 대체값을 서버가 알아보지 못해 두 번 저장을 막지 못했다. 모양이 틀린 표는 없는 것으로 치지 않고 저장을 거절한다. 같은 표가 또 오면 그 자리 저장(reply)도 첫 전송이 만든 화면의 주소를 돌려준다 | src/lib/onceToken.ts, src/lib/action.ts, tests/once-shape.test.ts |
+| 2026-12-28 | 검토 반영 | 견적 항목을 바꾸는 저장은 프로젝트를 잠근 뒤 권한도 다시 본다(lockOpenProject 가 누가 하는지를 꼭 받는다). 화면을 연 뒤 담당 팀이 바뀌면 저장하지 않는다. 프로젝트 복사도 원본을 잠근 뒤 다시 읽어 복사한다 | src/lib/repo/projects.ts, tests/db-flow.test.ts |
+| 2026-12-28 | 검토 반영 | 클라이언트의 겹침 검사는 이름 잠금을 잡은 저장 트랜잭션 안에서 한다. 따로 보면 두 사람이 동시에 등록할 때 둘 다 들어갔다. 띄어쓰기를 지우는 글자 목록은 sort.ts 하나를 화면 값과 저장된 값에 함께 쓴다(전각 빈칸) | src/lib/repo/masters.ts, tests/action-checks.test.ts |
 | 2026-12-28 | 검토 반영 | 인쇄 단추가 있는 화면은 모두 「저장 전」 안내(PrintUnsaved)를 둔다. 견적서처럼 화면을 그대로 찍는 곳은 안내만 찍고 나머지는 뺀다 | src/components/PrintButton.tsx, src/app/globals.css, tests/print-unsaved.test.ts |

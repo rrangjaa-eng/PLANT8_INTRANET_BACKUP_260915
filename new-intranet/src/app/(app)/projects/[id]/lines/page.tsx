@@ -5,7 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { adjustOnlyAdd, adjustPicked, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, PARTNER_NAME_MAX, projectLocked, rateText } from "@/lib/rules";
+import { adjustOnlyAdd, adjustPicked, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, PAY_COMPANY_MAX, projectLocked, rateText } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, lineTitle, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -63,7 +63,10 @@ export default async function LinesPage(props: {
   // 그룹페이먼트로 고를 수 있는 항목(선택 칸이 있는 항목). 잠긴 프로젝트에서는 항목을 고칠 수 없으므로, 업체명이 빈 항목은 고를 수 없다(눌러도 올릴 수 없다)
   const canPick = (l: (typeof found)[number]) => isTodo(l) && (!projectLocked(p) || !!(l.quo_company ?? "").trim());
   // 업체등록에 없는 업체명이 적힌 안 올린 항목: 페이먼트를 올릴 때에야 막히지 않게 미리 알린다
-  const unknown = await unknownPartners(found.filter(isTodo).map((l) => l.quo_company ?? ""));
+  // 페이먼트 업체명 칸보다 긴 이름은 업체등록을 해도 올릴 수 없다: 등록을 권하지 않고 이름을 줄이게 한다(groupPickProblem 과 같은 한도)
+  const todoNames = [...new Set(found.filter(isTodo).map((l) => (l.quo_company ?? "").trim()))];
+  const tooLong = todoNames.filter((n) => n.length > PAY_COMPANY_MAX);
+  const unknown = await unknownPartners(todoNames.filter((n) => n.length <= PAY_COMPANY_MAX));
   const canOpenPay = await visiblePaymentNums(me, payments);
   // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
   const cardNums = await cardNumsForProject(p.pro_num);
@@ -117,10 +120,15 @@ export default async function LinesPage(props: {
           : "*흰 칸(분류·금액·업체명·비고)을 고친 뒤 그 항목의 「수정」을 누르면 그 항목만 바로 저장됩니다. 여러 항목은 아래 「일괄 저장」. 새 항목은 「항목 추가」. 「조정」 항목(실행가 마이너스 포함)은 지급 없이 합계만 바로잡는 항목이라 페이먼트로 올리지 않고, 비고에 사유를 적습니다."}
       </p>
 
+      {tooLong.length > 0 && (
+        <div className="flash warn" role="note">
+          업체명이 {PAY_COMPANY_MAX}자를 넘는 항목은 페이먼트를 올릴 수 없습니다. 항목의 업체명을 줄여 주세요: {tooLong.map((n) => `「${n.length > 60 ? `${n.slice(0, 60)}…` : n}」(${n.length}자)`).join(", ")}
+        </div>
+      )}
       {unknown.length > 0 && (
         <div className="flash warn" role="note">
           업체등록에 없는 업체명이 있습니다. 등록해야 페이먼트를 올릴 수 있습니다(은행·계좌번호·예금주를 업체등록에서 가져옵니다). 이미 등록한 업체면 이름을 똑같이 고쳐 주세요.{" "}
-          {unknown.map((n) => n.length > PARTNER_NAME_MAX ? <span key={n}>「{n.slice(0, 30)}…」은 이름이 {PARTNER_NAME_MAX}자를 넘어 등록할 수 없습니다. 항목의 업체명을 먼저 줄여 주세요. </span> : <a key={n} className="btn small" href={"/partners" + qs({ new: n })} target="_blank" rel="noopener">「{n}」 업체 등록</a>)}
+          {unknown.map((n) => <a key={n} className="btn small" href={"/partners" + qs({ new: n })} target="_blank" rel="noopener">「{n}」 업체 등록</a>)}
         </div>
       )}
       <PopForm formId="group" kind="pay" />

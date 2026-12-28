@@ -49,8 +49,12 @@ export const likeOf = (v: string) => `%${v.trim().replace(/[\\%_]/g, "\\$&")}%`;
  * 띄어쓰기를 무시하고 찾기: "LGCNS" 로 "LG CNS" 를, "LG CNS" 로 "LGCNS" 를 찾는다.
  * 조건은 looseSql(칸), 값은 looseOf(검색어)로 짝지어 쓴다.
  */
-export const looseSql = (col: string) => `REPLACE(COALESCE(${col}, ''), ' ', '') LIKE ?`;
-export const looseOf = (v: string) => `%${v.replace(/\s+/g, "").replace(/[\\%_]/g, "\\$&")}%`;
+/** 띄어쓰기로 보는 글자: 보통 빈칸·전각 빈칸·줄바꿈 없는 빈칸·탭·줄바꿈. JS(tightOf)와 SQL(tightSql)이 이 목록 하나를 쓴다(한쪽만 전각 빈칸을 지우면 같은 이름을 못 알아본다) */
+const SPACES = [" ", "\u3000", "\u00a0", "\t", "\n", "\r"];
+export const tightOf = (v: string) => SPACES.reduce((s, x) => s.replaceAll(x, ""), v);
+export const tightSql = (col: string) => SPACES.reduce((s, x) => `REPLACE(${s}, '${x}', '')`, `COALESCE(${col}, '')`);
+export const looseSql = (col: string) => `${tightSql(col)} LIKE ?`;
+export const looseOf = (v: string) => `%${tightOf(v).replace(/[\\%_]/g, "\\$&")}%`;
 
 /** 시작일·종료일을 거꾸로 넣었으면 바꿔서 돌려준다 (한 건도 안 나오는 대신 그 기간을 찾는다) */
 export function orderRange<T>(from: T | null, to: T | null, cmp: (a: T, b: T) => number): [T | null, T | null] {

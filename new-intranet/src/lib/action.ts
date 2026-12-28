@@ -133,11 +133,12 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
         throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
       const out = await fn();
       onceLeftover();
+      if (out.href) await noteMade(out.href);
       return out;
     } catch (e) {
       unstable_rethrow(e);
       if (e instanceof OnceMisuse) throw e;
-      if (e instanceof DuplicateSubmit) return { ok: true, msg: AGAIN };
+      if (e instanceof DuplicateSubmit) return { ok: true, msg: AGAIN, href: await againHref(e.token) };
       if (e instanceof FormError) return { ok: false, msg: e.message };
       logError("action", "항목 저장 실패", e);
       return { ok: false, msg: dbMessage(e, false) };
@@ -188,13 +189,16 @@ async function noteMade(url: string) {
 
 /** 같은 표가 다시 왔을 때 보낼 곳: 첫 전송이 만든 화면, 아직 모르면(첫 전송이 끝나는 중) 폼이 있던 화면 */
 async function againTo(token: string, back: string) {
+  return (await againHref(token)) ?? withMsg(back, AGAIN);
+}
+async function againHref(token: string) {
   const r = await one<{ made_url: string | null }>("SELECT made_url FROM app_submit_token WHERE token = ?", [token]);
-  return withMsg(r?.made_url || back, AGAIN);
+  return r?.made_url ? withMsg(r.made_url, AGAIN) : undefined;
 }
 
 /**
  * 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 저장에 쓰였으면 false(두 번째 전송).
- * run 안에서는 false 대신 첫 전송이 만든 화면으로 바로 보낸다(그 주소를 아직 모르면 false).
+ * 첫 전송이 만든 화면을 알면 false 대신 그리로 보낸다: run 은 바로 옮기고 reply 는 답의 href 로(아직 모르면 false).
  * 화면에는 <Once />를 넣고, 만드는 저장 바로 앞에서 부른다. 표는 그 요청의 첫 db.tx 가 저장과 함께 적는다(once.ts):
  * 저장이 실패하면 표도 되돌아가고, 동시에 두 번 오면 늦은 쪽이 멈춘다.
  */
@@ -206,6 +210,7 @@ export async function firstTime(fd: FormData): Promise<boolean> {
   const hit = await one<{ made_url: string | null }>("SELECT made_url FROM app_submit_token WHERE token = ?", [t]);
   if (hit) {
     if (hit.made_url && onceMode() === "run") redirect(withMsg(hit.made_url, AGAIN));
+    if (hit.made_url) throw new DuplicateSubmit(t); // reply 가 첫 전송이 만든 화면의 주소를 답에 담는다
     return false;
   }
   await pruneOnceTokens();

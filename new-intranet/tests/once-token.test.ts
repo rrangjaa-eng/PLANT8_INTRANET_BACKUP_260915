@@ -91,6 +91,21 @@ describe("두 번 눌림 방지 표", () => {
     expect(await hits(t)).toBe(1);
   });
 
+  it("그 자리 저장(reply): 응답이 끊겨 같은 표로 다시 보내면 한 번만 저장하고 첫 전송이 만든 화면의 주소를 돌려준다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const t = fresh();
+    const send = () =>
+      reply([], async () => {
+        if (!(await firstTime(form(t)))) return { ok: true, msg: "이미" };
+        await tx((c) => exec(`INSERT INTO ${HIT} (token) VALUES (?)`, [t], c));
+        return { ok: true, msg: "복사했습니다.", href: "/things/9?msg=x" };
+      });
+    expect((await send()).href).toBe("/things/9?msg=x");
+    const again = await send();
+    expect(again.ok).toBe(true);
+    expect(again.href).toMatch(/^\/things\/9\?msg=/);
+    expect(await hits(t)).toBe(1);
+  });
   it("폼 저장(run)은 다시 온 같은 표를 첫 전송이 만든 화면으로 보낸다", async (ctx) => {
     if (!up) return ctx.skip();
     const t = fresh();

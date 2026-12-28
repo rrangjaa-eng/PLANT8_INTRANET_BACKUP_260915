@@ -2,7 +2,7 @@ import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
 import { josa } from "../josa";
 import { FormError } from "../form";
 import { yesSql } from "../flags";
-import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
+import { looseOf, looseSql, orderSql, sqlText, tightOf, tightSql, type Sort } from "../sort";
 import { cardLineSql, lineFreeSql } from "../rules";
 import { teamName } from "../roles";
 import { teamNameSql } from "../roleSql";
@@ -109,7 +109,7 @@ async function checkClientTaken(num: number, name: string, code: string, c: Db) 
   const dup = await one<Client>("SELECT * FROM fone_client WHERE partner_id = ? AND num <> ? ORDER BY num ASC LIMIT 1", [code, num], c);
   if (dup) throw new FormError(`코드 「${code}」${josa(code, "은는")} 이미 「${dup.partner_name ?? ""}」${josa(String(dup.partner_name ?? ""), "이가")} 쓰고 있습니다. 다른 코드를 적어 주세요.`);
   // 이름은 새로 등록할 때만 본다(고칠 때는 코드만 바뀐다). 빈칸을 뺀 이름이 같으면 같은 클라이언트다
-  const sameName = num ? undefined : await one<Client>("SELECT * FROM fone_client WHERE REPLACE(partner_name, ' ', '') = ? ORDER BY num ASC LIMIT 1", [name.replace(/\s+/g, "")], c);
+  const sameName = num ? undefined : await one<Client>(`SELECT * FROM fone_client WHERE ${tightSql("partner_name")} = ? ORDER BY num ASC LIMIT 1`, [tightOf(name)], c);
   if (sameName) throw new FormError(`「${name}」${josa(name, "은는")} 이미 등록된 클라이언트입니다 (코드 ${sameName.partner_id ?? "없음"}). 목록에서 찾아 써 주세요.`);
 }
 /** 새 클라이언트. 두 번 눌림 방지 표가 같은 트랜잭션에 적힌다(once.ts) */

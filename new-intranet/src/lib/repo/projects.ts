@@ -449,11 +449,12 @@ const CONTENT_COLS = [...UPDATE_COLS, ...DATE_COLS].filter((k) => !DERIVED_COLS.
 /**
  * 프로젝트 복사 (옛 get_project_copy): 내용과 견적 줄을 새 프로젝트로 복사한다.
  * 행사일은 새로 받고(번호의 해가 시작일로 정해진다), PO 번호는 새 행사의 것이 아니므로 비운다.
+ * 원본은 잠근 뒤 다시 읽어 그 내용을 복사한다: 번호 잠금을 기다리는 사이 공개 범위가 바뀌어 볼 수 없게 됐으면 복사하지 않는다.
  * 새 번호를 받고, 승인·계산서는 비우며, 줄은 모두 '페이먼트등록' 상태로 시작한다. 법인카드 줄은 복사하지 않는다.
  */
 export async function copyProject(
-  src: Project,
-  writer: string,
+  srcNum: number,
+  me: Member,
   /** 새 행사일(점 형식). 시작일은 꼭 있어야 한다 */
   dates: { start_date: string; end_date: string },
   at: string = nowKst(),
@@ -463,6 +464,10 @@ export async function copyProject(
   const d = projectDates(dates.start_date, dates.end_date);
   if (!d) throw new FormError("행사 시작일을 골라 주세요.");
   return withCodeLock(async (conn) => {
+    // 첫 일이 원본 잠금이어야 한다: 견적 항목도 잠근 뒤의 자료로 읽힌다. 승인이 끝난 프로젝트도 복사는 할 수 있다
+    await lockOpenProject(srcNum, me, conn, true);
+    const src = (await getProject(srcNum, conn))!;
+    const writer = me.neo_id;
     const prefix = codePrefixFor(d.project_edate, at);
     const code = nextCode(prefix, await issuedMax(prefix, conn));
     await markIssued(code, conn);
@@ -590,7 +595,7 @@ export async function lockOpenProject(proNum: number, me: Member, db: Db, allowL
     db,
   );
   if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
-  if (!canSeeProject(me, p)) throw new FormError("그사이 담당 팀이나 공개 범위가 바뀌어 이 프로젝트를 고칠 권한이 없습니다. 저장하지 않았습니다.");
+  if (!canSeeProject(me, p)) throw new FormError("그사이 담당 팀이나 공개 범위가 바뀌어 이 프로젝트에 권한이 없습니다. 저장하지 않았습니다.");
   if (!allowLocked && (yes(p.confirm_admin) || yes(p.confirm_ceo)))
     throw new FormError("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
 }

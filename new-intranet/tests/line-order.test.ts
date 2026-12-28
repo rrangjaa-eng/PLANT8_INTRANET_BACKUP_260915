@@ -39,6 +39,11 @@ afterAll(async () => {
 });
 
 describe("항목 순서", () => {
+  it("프로젝트 복사는 잠근 원본의 권한을 다시 본다: 볼 수 없게 된 사람은 복사하지 못한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const other = { neo_id: "__o", neo_name: "시험", neo_subteam: "__t다른팀", neo_manager: "" } as never;
+    await expect(copyProject(pro, other, { start_date: "2031.03.02", end_date: "" })).rejects.toThrow(/권한이 없습니다/);
+  });
   it("한 칸씩 옮긴 순서가 모든 읽기에 나온다. 끝에서는 움직이지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     expect(await names()).toEqual(["가", "나", "다"]);
@@ -78,7 +83,7 @@ describe("항목 순서", () => {
     if (!up) return ctx.skip();
     await exec("UPDATE fone_project SET po_gbn = 'Y', po_number = 'KA-1' WHERE pro_num = ?", [pro]);
     const seq = await rows<{ prefix: string; last_no: number }>("SELECT prefix, last_no FROM app_project_code_seq WHERE prefix = '31'");
-    const r = await copyProject((await getProject(pro))!, "__t", { start_date: "2031.03.02", end_date: "2031.03.03" });
+    const r = await copyProject(pro, admin, { start_date: "2031.03.02", end_date: "2031.03.03" });
     made.push(r.id);
     expect(await names(r.id)).toEqual(["가", "다", "나", "라"]);
     expect(r.code.slice(0, 2)).toBe("31");
