@@ -14,6 +14,8 @@
  *         (단가는 새 쪽, 수량은 옛 쪽 값이 섞여 계산이 안 맞는 줄이 생기지 않게).
  *   삭제: live 줄이 base와 같으면 지운다. 새 인트라넷에서 고친 줄이면 두고 기록한다.
  *         회계 원장 대조표를 적어 둔 프로젝트는 지우지 않고 기록한다. 지운 건에 딸린 새 기록은 함께 치운다(tidyAfterMerge).
+ * 정하기와 쓰기 사이에 직원이 저장해 덮이지 않게, 표마다 예전 인트라넷에서 달라진 줄을 live에서 먼저 잠그고(lockTouched) 그 뒤에 읽은 값으로 정하고 쓴다.
+ *   잠그기 전에 끝난 저장은 위 규칙(양쪽수정이면 새 인트라넷 값)을 따르고, 뒤에 온 저장은 반영이 끝나기를 기다렸다가 바뀐 값을 보고 멈추거나 저장한다.
  * live에만 있는 줄(새 인트라넷에서 입력, 구버전 cafe24 자료)은 건드리지 않는다.
  * live의 app_ 표(app_sync_log·app_project_gone·app_cafe24_row)는 만들지 않는다: 가져오기 작업이 시작할 때 sql/ 마이그레이션으로 이미 만들어 둔다.
  * 한 트랜잭션으로 반영하고, 끝난 뒤 stage를 base로 한꺼번에(RENAME TABLE 한 문장) 올린다. 중간에 끊기면 기준은 옛 것 그대로라 다음 회차가 같은 반영을 다시 한다.
@@ -31,6 +33,7 @@ import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql,
 import { yesSql } from "../src/lib/flags";
 import { cardEventOf } from "../src/lib/cardKinds";
 import { teamNameSql } from "../src/lib/roleSql";
+import { HELD_BY_LINE, HELD_BY_PAY } from "../src/lib/syncDrop";
 import { ENTITY_TABLES, isHiddenCol, isLegacyTable, isLocalOnlyCol, OLD_ENTITIES } from "../src/lib/legacyTables";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
@@ -305,7 +308,42 @@ function pairing(plan: PlanRow[], names: MergeNames) {
     }
     return "0";
   };
-  return { hold, gone };
+  // 지우기는 예전 인트라넷에서 바뀌지 않은 짝도 본다(위 gone). 그 짝도 정하기 전에 잠그도록 번호를 고르는 SQL. 줄: 지워진 페이먼트의 줄, 페이먼트: 지워진 줄을 가리키는 페이먼트
+  const partners = ok
+    ? {
+        line: `SELECT DISTINCT g.num FROM ${B(PY)} x LEFT JOIN ${N(PY)} n ON n.num = x.num JOIN ${L(PY)} l ON l.num = x.num
+          JOIN ${L(LN)} g ON g.pro_num = x.pro_num AND (${inList("g.num", "x.quo_num")} OR ${inList("g.num", "l.quo_num")}) WHERE n.num IS NULL`,
+        pay: `SELECT DISTINCT g.num FROM ${B(LN)} x LEFT JOIN ${N(LN)} n ON n.num = x.num JOIN ${L(PY)} g ON g.pro_num = x.pro_num AND ${inList("x.num", "g.quo_num")} WHERE n.num IS NULL`,
+      }
+    : null;
+  return { hold, gone, partners };
+}
+
+/**
+ * 이 표에서 이번 회차가 건드릴 수 있는 새 DB의 줄을 모두 잠그고 그 기본 키를 돌려준다: 예전 인트라넷에서 고쳤거나 지운 줄, 번호가 겹치는 새 줄.
+ * 가져올지·남길지·지울지는 반드시 이것을 부른 뒤에 정한다. 예전엔 정한 뒤 UPDATE 때에야 잠가, 그 사이 끝난 직원 저장을 예전 값으로 덮고 기록도 남지 않았다(5차 검토 45).
+ * 어느 줄인지는 바뀌지 않는 두 DB(기준·덤프)만으로 고르고 새 DB는 기본 키로 찾아 잠근다(STRAIGHT_JOIN): 예전 인트라넷에서 달라지지 않은 줄은 잠그지도 기다리지도 않는다.
+ * READ COMMITTED 라 잠근 다음 문장은 그때까지 커밋된 값을 새로 읽는다.
+ */
+async function lockTouched(c: PoolConnection, names: MergeNames, p: PlanRow): Promise<string[]> {
+  const L = t(names.live, p.table), B = t(names.base, p.table), N = t(names.stage, p.table);
+  const on = (a: string, b: string) => p.pk.map((k) => `${a}.${q(k)} = ${b}.${q(k)}`).join(" AND ");
+  const pk = `CONCAT_WS(',', ${p.pk.map((k) => `l.${q(k)}`).join(", ")}) k`;
+  const none = (a: string) => `${a}.${q(p.pk[0])} IS NULL`;
+  const from = p.hasBase
+    ? [
+        `${B} b LEFT JOIN ${N} n ON ${on("n", "b")} STRAIGHT_JOIN ${L} l ON ${on("l", "b")} WHERE ${[none("n"), ...cmpOf(p).map((k) => changedSql(k))].join(" OR ")}`,
+        `${N} n LEFT JOIN ${B} b ON ${on("b", "n")} STRAIGHT_JOIN ${L} l ON ${on("l", "n")} WHERE ${none("b")}`,
+      ]
+    : [`${N} n STRAIGHT_JOIN ${L} l ON ${on("l", "n")}`];
+  const out: string[] = [];
+  for (const f of from) out.push(...(await rowsOf<{ k: string }>(c, `SELECT ${pk} FROM ${f} FOR UPDATE OF l`)).map((x) => x.k));
+  return out;
+}
+/** pick 이 고른 번호의 줄을 번호 순으로 잠근다. 고르는 것은 잠그지 않는 읽기라 상관없는 줄을 기다리지 않는다 */
+async function lockNums(c: PoolConnection, table: string, pick: string) {
+  const nums = (await rowsOf<{ num: number }>(c, pick)).map((x) => x.num);
+  if (nums.length) await c.query(`SELECT num FROM ${table} WHERE num IN (?) ORDER BY num FOR UPDATE`, [nums]);
 }
 
 /**
@@ -324,7 +362,14 @@ export type MergeOpts = { originKnown: boolean };
 export async function mergeAws(c: PoolConnection, names: MergeNames, opts: MergeOpts, log: (m: string) => void = () => {}): Promise<MergeResult> {
   const [[{ mode }]] = (await c.query("SELECT @@SESSION.sql_mode mode")) as unknown as [{ mode: string }[]];
   try {
-    return await mergeAwsBody(c, names, opts, log);
+    try {
+      return await mergeAwsBody(c, names, opts, log);
+    } catch (e) {
+      // 교착(1213)은 DB가 반영 전체를 되돌린 것이라 처음부터 한 번 다시 한다(화면 저장의 db.tx 와 같음). 안 그러면 15분 뒤 회차까지 아무것도 넘어오지 않는다
+      if ((e as { errno?: number }).errno !== 1213) throw e;
+      log("직원 저장과 서로 기다리다(교착) 되돌려져 반영을 한 번 다시 함");
+      return await mergeAwsBody(c, names, opts, log);
+    }
   } finally {
     await c.query("SET SESSION sql_mode = ?", [mode]);
   }
@@ -381,7 +426,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   // 프로젝트 표는 맨 끝: 예전 인트라넷에서 지운 프로젝트를 지울지는 이번 회차에 줄·페이먼트를 반영한 뒤 남은 것으로 판단한다
   const rank = (x: string) => (x === "fone_project" ? PAIRED_ORDER.length + 1 : PAIRED_ORDER.indexOf(x) + 1);
   plan.sort((a, b) => rank(a.table) - rank(b.table) || (a.table < b.table ? -1 : a.table > b.table ? 1 : 0));
-  const { hold, gone: holdGone } = pairing(plan, names);
+  const { hold, gone: holdGone, partners } = pairing(plan, names);
 
   // 직원 비밀번호: AWS에서 새로 생겼거나 바뀐 사람만 해시를 다시 만든다(새 인트라넷에서 바꾼 비밀번호는 지킨다)
   const member = plan.find((p) => p.table === "fone_member");
@@ -417,6 +462,18 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
       const hasLedger = p.table === "fone_project" && liveTables.has("app_ledger");
       const colList = p.cols.map(q).join(", ");
       const rowSame = (a: string, b: string) => (cmp.length ? cmp.map((k) => same(`${a}.${q(k)}`, `${b}.${q(k)}`)).join(" AND ") : "1");
+      // 정하기 전에 잠근다(lockTouched 머리말)
+      const locked = await lockTouched(c, names, p);
+      if (partners && p.table === PAIRED_ORDER[0]) {
+        // 줄 상태는 그 페이먼트까지 보고 정하므로 덩어리의 페이먼트도 지금 잠근다. 차례는 화면 저장과 같은 줄 → 페이먼트.
+        // 줄을 잠그고 나면 새 페이먼트가 그 줄을 묶지 못한다(페이먼트 저장이 줄을 먼저 잠근다). 끝에 한 번 더 보는 것은 페이먼트를 기다리는 사이 그 페이먼트의 줄이 바뀐 때다
+        const payPlan = plan.find((x) => x.table === PAIRED_ORDER[1])!;
+        await lockNums(c, L, partners.line);
+        await lockTouched(c, names, payPlan);
+        await lockNums(c, t(live, PAIRED_ORDER[1]), partners.pay);
+        await lockNums(c, L, partners.line);
+      }
+      await keepApprovals(c, live, approvals, p.table, locked);
       const res: TableResult = { table: p.table, inserted: 0, updated: 0, deleted: 0, conflicts: 0 };
       const note = (kind: string, where: string, detail: string, from: string) =>
         affected(
@@ -431,7 +488,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
         const clash = `${isNew} AND NOT (${rowSame("l", "x")})`;
         const n = await note("번호겹침", clash, "같은 번호의 새 인트라넷 자료를 예전 인트라넷 자료로 바꿈", `${N} x JOIN ${L} l ON ${on("l", "x")}`);
         if (n) {
-          await c.query(`UPDATE ${L} l JOIN ${N} x ON ${on("l", "x")} SET ${cmp.map((k) => `l.${q(k)} = x.${q(k)}`).join(", ")} WHERE ${isNew}`);
+          await c.query(`UPDATE ${N} x ${p.hasBase ? `LEFT JOIN ${B} b ON ${on("b", "x")} ` : ""}STRAIGHT_JOIN ${L} l ON ${on("l", "x")} SET ${cmp.map((k) => `l.${q(k)} = x.${q(k)}`).join(", ")}${p.hasBase ? ` WHERE b.${q(p.pk[0])} IS NULL` : ""}`);
           res.conflicts += n;
           res.updated += n;
         }
@@ -460,9 +517,11 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
         const isProject = p.table === "fone_project" && p.pk.join() === "pro_num";
         const kids = isProject ? await childTables(c, live, liveTables) : {};
         const children = isProject ? projectChildBlockSql("l", kids, p.cols) : p.table === "fone_client" && p.pk.join() === "num" ? await clientRefSql(c, live, liveTables) : "0";
-        // 지울 후보 줄을 먼저 잠그고 나서 딸린 기록을 본다. 화면 저장(리저브 장부 등)은 고른 프로젝트·클라이언트 줄을 FOR SHARE 로 잠근 채 적으므로,
-        // 이 잠금이 그 저장이 끝나기를 기다린 뒤 다음 문장(새로 읽음, READ COMMITTED)이 방금 적힌 기록까지 보고 남긴다. 반대로 이 잠금이 먼저면 저장 쪽이 기다렸다가 「없는 행사」로 막힌다
-        if (children !== "0") await c.query(`SELECT 1 FROM ${L} l JOIN ${B} x ON ${on("l", "x")} WHERE ${gone} FOR UPDATE OF l`);
+        // 지울 후보 줄은 위 lockTouched 가 이미 잠갔다. 화면 저장(리저브 장부 등)은 고른 프로젝트·클라이언트 줄을 FOR SHARE 로 잠근 채 적으므로,
+        // 그 잠금이 저장이 끝나기를 기다린 뒤 다음 문장(새로 읽음, READ COMMITTED)이 방금 적힌 기록까지 보고 남긴다. 반대로 이 잠금이 먼저면 저장 쪽이 기다렸다가 「없는 행사」로 막힌다.
+        // 페이먼트 저장은 프로젝트가 아니라 줄을 잠그므로, 지울 프로젝트에 남은 줄도 잠근 뒤에 페이먼트가 있는지 본다(안 그러면 방금 올린 페이먼트의 줄을 지운다)
+        if (kids.line)
+          await lockNums(c, kids.line, `SELECT z.num FROM ${kids.line} z JOIN ${B} x ON x.pro_num = z.pro_num WHERE ${gone}`);
         if (children !== "0")
           res.conflicts += await note(
             "삭제안함",
@@ -491,17 +550,19 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
           await c.query(`INSERT INTO ${KEEP} (pk, u) SELECT ${pkText("x")}, -1 FROM ${B} x JOIN ${L} l ON ${on("l", "x")} WHERE ${gone} AND ${children}`);
           // 지울 프로젝트에 남은 견적 줄(승인요청 전)은 화면 삭제처럼 함께 지운다(rules.projectDeleteBlock)
           if (kids.line) {
-            const dropped = await affected(
+            const nums = await rowsOf<{ num: number }>(
               c,
-              `DELETE z FROM ${kids.line} z JOIN ${B} x ON x.pro_num = z.pro_num JOIN ${L} l ON ${on("l", "x")}
+              `SELECT z.num FROM ${kids.line} z JOIN ${B} x ON x.pro_num = z.pro_num JOIN ${L} l ON ${on("l", "x")}
                WHERE ${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND NOT EXISTS (SELECT 1 FROM ${KEEP} k WHERE k.u = -1 AND k.pk = ${pkText("x")})`,
   );
+            const dropped = nums.length ? await affected(c, `DELETE FROM ${kids.line} WHERE num IN (?)`, [nums.map((x) => x.num)]) : 0;
             if (dropped) log(`fone_project: 예전 인트라넷에서 지운 프로젝트의 견적 항목 ${dropped}건을 함께 지움(승인요청 전)`);
           }
         }
+        // 쓰는 문장도 새 DB 표를 맨 뒤에 기본 키로 찾는다(STRAIGHT_JOIN). 새 DB 표부터 훑으면 상관없는 줄을 고치는 직원 저장까지 기다린다
         res.deleted += await affected(
           c,
-          `DELETE l FROM ${L} l JOIN ${B} x ON ${on("l", "x")} WHERE ${gone} AND NOT (${ledger}) AND ${rowSame("l", "x")} AND NOT EXISTS (SELECT 1 FROM ${KEEP} k WHERE k.u = -1 AND k.pk = ${pkText("x")})`,
+          `DELETE l FROM ${B} x LEFT JOIN ${N} n ON ${on("n", "x")} STRAIGHT_JOIN ${L} l ON ${on("l", "x")} WHERE n.${q(p.pk[0])} IS NULL AND NOT (${ledger}) AND ${rowSame("l", "x")} AND NOT EXISTS (SELECT 1 FROM ${KEEP} k WHERE k.u = -1 AND k.pk = ${pkText("x")})`,
   );
         await c.query(`DELETE FROM ${KEEP}`);
         // AWS에서 고쳐진 줄: 칸 단위로 (묶음에 든 칸은 묶음 단위로)
@@ -537,8 +598,8 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
                 c,
                 `INSERT INTO ${t(live, "app_sync_log")} (run_at, kind, tbl, pk, detail) SELECT ?, '양쪽수정', ?, LEFT(${pkText("b")}, 100), ? FROM ${join} WHERE ${takeable} AND ${h}`,
                 [runAt, p.table, p.table === PAIRED_ORDER[0]
-                  ? "항목 상태: 이 항목의 페이먼트 결재를 새 인트라넷 값으로 두어 항목 상태도 받지 않음 (결재와 항목 상태가 어긋나지 않게)"
-                  : `${u.name}: 이 페이먼트의 견적 항목 상태를 새 인트라넷 값으로 두어 결재도 받지 않음 (결재와 항목 상태가 어긋나지 않게)`],
+                  ? `항목 상태: ${HELD_BY_PAY} 항목 상태도 받지 않음 (결재와 항목 상태가 어긋나지 않게)`
+                  : `${u.name}: ${HELD_BY_LINE} 결재도 받지 않음 (결재와 항목 상태가 어긋나지 않게)`],
   );
             await c.query(`INSERT INTO ${TK} (pk, u) SELECT ${pkText("b")}, ? FROM ${join} WHERE ${takeable} AND NOT (${h})`, [i]);
           }
@@ -546,7 +607,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
           if (taking) {
             for (const [i, u] of us.entries())
               await c.query(
-                `UPDATE ${L} l JOIN ${B} b ON ${on("l", "b")} JOIN ${N} n ON ${on("n", "b")} JOIN ${TK} d ON d.u = ? AND d.pk = ${pkText("b")}
+                `UPDATE ${TK} d STRAIGHT_JOIN ${B} b ON d.pk = ${pkText("b")} STRAIGHT_JOIN ${N} n ON ${on("n", "b")} STRAIGHT_JOIN ${L} l ON d.u = ? AND ${on("l", "b")}
                  SET ${u.cols.map((k) => `l.${q(k)} = IF(${changedSql(k)}, n.${q(k)}, l.${q(k)})`).join(", ")}`,
                 [i],
   );
@@ -588,7 +649,7 @@ const APPROVAL_TABLES = [
   { table: "fone_project", key: "pro_num", target: "project", cols: ["confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"] },
 ] as const;
 type ApprovalSnap = { table: string; key: string; target: string; tmp: string; flags: string }[];
-/** 반영 전 결재 칸을 임시 표에 적어 둔다. 칸 값은 화면과 같은 읽기(승인 칸 yes, PAY_STATUS 는 payStatusKind: 빈 값 → N 은 바뀐 것이 아니다) */
+/** 반영 전 결재 칸을 적어 둘 임시 표를 만든다(비어 있음. 채우는 것은 keepApprovals). 칸 값은 화면과 같은 읽기(승인 칸 yes, PAY_STATUS 는 payStatusKind: 빈 값 → N 은 바뀐 것이 아니다) */
 async function snapshotApprovals(c: PoolConnection, live: string, plan: PlanRow[], liveTables: Set<string>): Promise<ApprovalSnap> {
   if (!liveTables.has("app_approval_log")) return [];
   const out: ApprovalSnap = [];
@@ -598,12 +659,20 @@ async function snapshotApprovals(c: PoolConnection, live: string, plan: PlanRow[
     const flags = `CONCAT_WS('|', ${a.cols.map((k) => (k === "PAY_STATUS" ? payStatusKindSql(`x.${q(k)}`) : yesSql(`x.${q(k)}`))).join(", ")})`;
     const tmp = `tmp_appr_${a.target}`;
     await c.query(`DROP TEMPORARY TABLE IF EXISTS ${tmp}`);
-    await c.query(`CREATE TEMPORARY TABLE ${tmp} (k BIGINT PRIMARY KEY, f VARCHAR(64)) SELECT x.${q(a.key)} k, ${flags} f FROM ${t(live, a.table)} x`);
+    await c.query(`CREATE TEMPORARY TABLE ${tmp} (k BIGINT PRIMARY KEY, f VARCHAR(64))`);
     out.push({ table: a.table, key: a.key, target: a.target, tmp, flags });
   }
   return out;
 }
-/** 반영 뒤 결재 칸이 바뀐 줄(전부터 있던 줄)마다 결재 기록을 하나 남긴다. 결재란·반려 안내는 이 뒤 기록만 믿는다 */
+/**
+ * 방금 잠근 줄의 결재 칸을 바꾸기 전에 적어 둔다. 잠근 줄은 반영이 끝날 때까지 가져오기만 바꾸므로, 뒤에 달라져 있으면 가져오기가 바꾼 것이다.
+ * 예전엔 반영을 시작할 때 표 전체를 적어 두어, 그사이 직원이 한 승인도 「예전 인트라넷에서 바뀜」으로 남고 결재란의 이름이 지워졌다(5차 검토 46).
+ */
+async function keepApprovals(c: PoolConnection, live: string, snaps: ApprovalSnap, table: string, keys: string[]) {
+  const s = snaps.find((x) => x.table === table);
+  if (s && keys.length) await c.query(`INSERT INTO ${s.tmp} (k, f) SELECT x.${q(s.key)}, ${s.flags} FROM ${t(live, table)} x WHERE x.${q(s.key)} IN (?)`, [keys.map(Number)]);
+}
+/** 반영 뒤 결재 칸이 바뀐 줄(전부터 있던 줄)마다 결재 기록을 하나 남긴다(keepApprovals 가 적어 둔 줄만). 결재란·반려 안내는 이 뒤 기록만 믿는다 */
 async function noteApprovalChanges(c: PoolConnection, live: string, snaps: ApprovalSnap, runAt: string): Promise<number> {
   let n = 0;
   for (const s of snaps) {

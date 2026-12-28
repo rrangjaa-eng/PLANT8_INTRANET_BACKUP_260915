@@ -209,7 +209,8 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             {cut?.status === "requested" && <ConfirmButton className="btn" message="전환 예약을 취소할까요?">예약 취소</ConfirmButton>}
           </ActionForm>
         ) : (
-          <ActionForm action={requestCutoverAction}>
+          /* data-nokeep: 확인 글자는 지금 보이는 자료를 보고 적는 것이라 되돌아온 화면에 다시 채우지 않는다. 그사이 대상 자료가 바뀌었을 수 있다(5차 검토 30) */
+          <ActionForm action={requestCutoverAction} data-nokeep>
             <p>
               새 인트라넷을 예전 인트라넷 대신 쓰기 시작하는 날 누릅니다. 실행되면 <b>지금까지 새 인트라넷에서 시험 삼아 입력·수정한 자료가 모두 사라지고</b>,
               예전 인트라넷의 마지막 자료와 cafe24 인트라넷(2025·2026) 자료만 남습니다. 그 뒤로는 예전 인트라넷 자료를 가져오지 않고, {AFTER_CUTOVER_DAYS}일 동안 예전 인트라넷에 입력이 들어오는지만 살핍니다. <b>시험 자료는 되돌릴 수 없습니다</b>(실행 직전에 백업은 만들어 둡니다). 전환 직후 모습은 {AFTER_CUTOVER_DAYS}일 동안 남겨 「전환 뒤 바뀐 것」을 엑셀로 받을 수 있습니다.

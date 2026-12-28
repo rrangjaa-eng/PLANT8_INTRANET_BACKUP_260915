@@ -5,7 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { adjustOnlyAdd, adjustPicked, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, projectLocked, rateText } from "@/lib/rules";
+import { adjustOnlyAdd, adjustPicked, canEditProject, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, projectLocked, rateText } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, lineTitles, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -14,6 +14,8 @@ import { payByLine, paymentsForProject, visiblePaymentNums } from "@/lib/repo/pa
 import { listPartners, pickableCates } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
+import { lineDropFix, projectDropFix } from "@/lib/syncDrop";
+import { offWhy } from "@/lib/repo/lineLock";
 import { CarryNote } from "@/components/CarryNote";
 import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
 import { CompanyFix, LineBody, LineCates, LineCells, LineRow, WhenShown } from "@/components/LineCells";
@@ -71,6 +73,8 @@ export default async function LinesPage(props: {
   const cate1Names = [...new Set(used.map((u) => u.cate1_name).filter(Boolean))];
   const cate2Names = [...new Set(used.map((u) => u.cate2_name).filter(Boolean))];
   const partnerNames = [...new Set(partners.map((x) => x.company ?? "").filter(Boolean))];
+  /** 예전 인트라넷 수정 띠: 항목마다 지금 고칠 수 있는지 */
+  const fixOf = new Map(all.map((l) => [l.num, lineDropFix(lineEditable(l, p, payFor(l)) ? null : offWhy(p, l))]));
   const anyEditable = all.some((l) => lineEditable(l, p, payFor(l)));
 
   return (
@@ -94,7 +98,7 @@ export default async function LinesPage(props: {
         {canAdd && <AddRowButton form="bulk">{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
       </div>
       <Flash q={q} />
-      <SyncDropNote refs={[{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트" }, ...[...lineTitles(all)].map(([pk, t]) => ({ tbl: "QUOTATION_LINE", pk, what: `견적 항목 [${t}]${match && !match.has(pk) ? "(검색 조건 밖)" : ""}` }))]} />
+      <SyncDropNote refs={[{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트", ...projectDropFix({ can: canEditProject(me, p), here: false, invoice: isMgmt(me) }) }, ...[...lineTitles(all)].map(([pk, t]) => ({ tbl: "QUOTATION_LINE", pk, what: `견적 항목 [${t}]${match && !match.has(pk) ? "(검색 조건 밖)" : ""}`, fix: fixOf.get(pk) ?? "" }))]} />
       <CarryNote p={p} />
       <p className="note">
         {locked

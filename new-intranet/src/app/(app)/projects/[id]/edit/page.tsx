@@ -6,6 +6,9 @@ import { idOf, sp } from "@/lib/form";
 import { approvalLog } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
+import { projectDropFix } from "@/lib/syncDrop";
+import { canEditProject } from "@/lib/rules";
+import { isMgmt } from "@/lib/roles";
 import { ProjectForm } from "../../ProjectForm";
 import { CarryNote } from "@/components/CarryNote";
 import { listCode } from "@/lib/projectCode";
@@ -34,7 +37,7 @@ export default async function EditProjectPage(props: {
         </div>
       </div>
       <Flash q={q} />
-      <SyncDropNote refs={[{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트" }]} />
+      <SyncDropNote refs={[{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트", ...projectDropFix({ can: canEditProject(me, p), here: true, invoice: isMgmt(me) }) }]} />
       <CarryNote p={p} />
       <ProjectForm me={me} p={p} />
       {log.length > 0 && (

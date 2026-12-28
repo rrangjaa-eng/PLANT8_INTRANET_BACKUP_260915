@@ -149,3 +149,11 @@ describe("다시 채우기 — 코드 검사", () => {
     for (const f of ["LineCells", "NewLineRows", "CategoryPicker", "ReasonPick", "TaxMoney", "ProjectPairs"]) expect(src(`src/components/${f}.tsx`), f).toMatch(/<GoneOption /);
   });
 });
+
+describe("확인 글자는 되채우지 않는다 (5차 검토 30)", () => {
+  it("전환 예약 폼은 data-nokeep: 대상 자료가 바뀐 화면에 이전 자료를 보고 적은 「전환」을 다시 채우지 않는다", () => {
+    const src = readFileSync("src/app/(app)/settings/sync/page.tsx", "utf8");
+    const form = src.split("<ActionForm ").find((x) => x.includes('name="confirm"'));
+    expect(form).toMatch(/^action=\{requestCutoverAction\} data-nokeep>/);
+  });
+});
