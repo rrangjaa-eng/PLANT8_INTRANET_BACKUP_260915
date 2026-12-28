@@ -20,7 +20,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, requireAdminTeam: async () => who.me, currentUser: async () => who.me }));
 
 import { dbUp } from "./dbUp";
-import { newToken } from "@/lib/onceToken";
+import { newOnceToken as newToken } from "@/lib/onceToken";
 import { exec, one, pool, rows, tx, type Db } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { carrySeen } from "@/lib/carryRules";

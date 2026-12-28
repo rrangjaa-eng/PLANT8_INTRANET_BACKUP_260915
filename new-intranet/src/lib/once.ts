@@ -7,8 +7,11 @@
  * db.ts 와 action.ts 가 함께 쓰므로 DB 를 부르지 않는다.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { stripMsg } from "./form";
 
-type Slot = { mode: "run" | "reply"; token?: string; written?: string };
+/** 첫 저장의 결과: 안내 글과 만든 화면 주소 */
+export type Made = { msg: string; url?: string };
+type Slot = { mode: "run" | "reply"; token?: string; sig?: string; written?: string; made?: Made };
 const slots = new AsyncLocalStorage<Slot>();
 
 export class DuplicateSubmit extends Error {
@@ -24,17 +27,25 @@ export const withOnceSlot = <T>(mode: Slot["mode"], fn: () => Promise<T>) => slo
 export const onceMode = () => slots.getStore()?.mode;
 
 /** firstTime 이 표를 맡긴다. run·reply 밖에서 부르면 표가 어디에도 적히지 않으므로 멈춘다 */
-export function holdToken(token: string) {
+export function holdToken(token: string, sig: string) {
   const s = slots.getStore();
   if (!s) throw new Error("[once] firstTime 은 run·reply 안에서만 부른다");
   s.token = token;
+  s.sig = sig;
+}
+/** 이번에 보낸 내용의 지문(action.bodySig). 표와 함께 적고, 같은 표가 다시 왔을 때 견준다 */
+export const heldSig = () => slots.getStore()?.sig;
+/** 이미 쓴 표였다: 맡긴 것을 거둔다 */
+export function dropToken() {
+  const s = slots.getStore();
+  if (s) s.token = undefined;
 }
 
 /** db.tx 가 트랜잭션을 열 때 한 번 가져간다. 되돌려지면 giveBack 으로 다시 맡긴다 */
 export function takeToken(): string | undefined {
   const s = slots.getStore();
   const t = s?.token;
-  if (s) s.token = undefined;
+  if (s) s.token = s.made = undefined;
   return t;
 }
 export function giveBack(token: string) {
@@ -45,6 +56,21 @@ export function tokenWritten(token: string) {
   const s = slots.getStore();
   if (s) s.written = token;
 }
+
+/**
+ * 저장 트랜잭션 안에서 부른다: 그 저장의 결과를 맡기면 db.tx 가 커밋 직전에 표에 함께 적는다. 받은 안내 글을 그대로 돌려준다.
+ * 다시 보낸 사람이 꼭 알아야 할 것(새 번호·빠진 항목·풀린 승인)이 있는 저장은 이것을 쓴다: 저장 뒤 따로 적으면(action.noteMade) 그 사이 끊기거나
+ * 같은 전송이 동시에 와서 기다리던 쪽은 결과를 읽지 못한다.
+ */
+export function keepResult(msg: string, url?: string): string {
+  const s = slots.getStore();
+  if (s) s.made = { msg, url };
+  return msg;
+}
+/** 결과를 표에 적는 식 (커밋 직전 db.tx, 저장 뒤 action.noteMade 가 함께 쓴다) */
+export const MADE_SQL = "UPDATE app_submit_token SET made_url = ?, made_msg = ? WHERE token = ?";
+export const madeParams = (m: Made) => [m.url ? stripMsg(m.url).slice(0, 500) : null, m.msg.slice(0, 500) || null];
+export const keptResult = () => slots.getStore()?.made;
 
 /** 이번 요청에서 커밋된 표(만든 자료 주소를 적을 때), 맡겼지만 아무 트랜잭션도 가져가지 않은 표 */
 export const writtenToken = () => slots.getStore()?.written;

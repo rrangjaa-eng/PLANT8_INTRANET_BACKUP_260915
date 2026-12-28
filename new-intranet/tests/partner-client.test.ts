@@ -17,7 +17,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, requireMgmt: async () => who.me, requireAdminTeam: async () => who.me, currentUser: async () => who.me }));
 
-import { newToken } from "@/lib/onceToken";
+import { newOnceToken as newToken } from "@/lib/onceToken";
 import { exec, one, pool, rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
 import type { Member } from "@/lib/roles";

@@ -12,8 +12,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-p8-path": "/form" }) }));
 import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
-import { claimRow, firstTime, newOnce, reply, run } from "@/lib/action";
-import { isToken, newToken } from "@/lib/onceToken";
+import { claimRow, firstTime, noteRow, newOnce, reply, run } from "@/lib/action";
+import { isOnceToken as isToken, newOnceToken as newToken } from "@/lib/onceToken";
 import { FormError } from "@/lib/form";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
@@ -66,14 +66,14 @@ afterAll(async () => {
 });
 
 describe("두 번 눌림 방지 표", () => {
-  it("표를 맡기면 이틀 지난 표가 지워지고, 저장과 함께 적힌 표는 두 번째에 「이미」", async (ctx) => {
+  it("표를 맡기면 90일 지난 표가 지워지고, 저장과 함께 적힌 표는 두 번째에 「이미」", async (ctx) => {
     if (!up) return ctx.skip();
     await exec("INSERT INTO app_submit_token (token, created_at) VALUES (?, '2020-01-01 00:00:00')", [OLD]);
     const t = fresh();
     expect(await addRow(t)).toEqual({ ok: true, msg: "등록" });
     expect(await rows("SELECT token FROM app_submit_token WHERE token = ?", [OLD])).toHaveLength(0);
     expect(await rows("SELECT token FROM app_submit_token WHERE token = ?", [t])).toHaveLength(1);
-    expect(await addRow(t)).toEqual({ ok: true, msg: "이미" });
+    expect(await addRow(t)).toMatchObject({ ok: true, msg: expect.stringMatching(/이미 저장되었습니다.*첫 저장 결과: 등록/) });
     expect(await hits(t)).toBe(1);
   });
 
@@ -108,6 +108,26 @@ describe("두 번 눌림 방지 표", () => {
     const again = await urlOf(save());
     expect(again).toContain("/things/7?msg=");
     expect(decodeURIComponent(again)).toContain("이미 저장되었습니다");
+    expect(await hits(t)).toBe(1);
+  });
+
+  it("답이 끊긴 뒤 고쳐서 같은 표로 다시 보내면, 저장된 것처럼 알리지 않는다(5차 검토 51)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const t = fresh();
+    const save = (name: string) => {
+      const fd = form(t);
+      fd.set("name", name);
+      return run(fd, async () => {
+        if (!(await firstTime(fd))) redirect("/form?msg=x");
+        await tx((c) => exec(`INSERT INTO ${HIT} (token) VALUES (?)`, [t], c));
+        redirect("/things/8?msg=ok");
+      });
+    };
+    await urlOf(save("가"));
+    const changed = decodeURIComponent(await urlOf(save("나")));
+    expect(changed).toContain("/things/8?error=");
+    expect(changed).toContain("고쳐서 다시 보낸 내용은 두 번 등록되지 않게 저장하지 않았습니다");
+    expect(decodeURIComponent(await urlOf(save("가")))).toContain("/things/8?msg=이미 저장되었습니다");
     expect(await hits(t)).toBe(1);
   });
 
@@ -146,9 +166,16 @@ describe("표의 모양", () => {
     await expect(firstTime(new FormData())).rejects.toThrow(/저장 확인 표시/);
     await expect(firstTime(form("row-1"))).rejects.toThrow(/저장 확인 표시/);
     if (!up) return ctx.skip();
-    await expect(tx((c) => claimRow("row-1", c))).rejects.toThrow(/저장 확인 표시/);
+    await expect(tx((c) => claimRow("row-1", c, "a"))).rejects.toThrow(/저장 확인 표시/);
     const t = fresh();
-    expect(await tx((c) => claimRow(t, c))).toBe(true);
-    expect(await tx((c) => claimRow(t, c))).toBe(false);
+    expect(await tx(async (c) => {
+      const r = await claimRow(t, c, "a");
+      await noteRow(t, 7, c);
+      return r;
+    })).toMatchObject({ first: true });
+    expect(await tx((c) => claimRow(t, c, "a"))).toEqual({ first: false, same: true, ref: "7" });
+    // 고쳐서 다시 보냈다: 받지 않되, 저장된 것처럼 알리지 않게 다르다고 답한다. 처음 내용으로 되돌려 보내면 다시 같다(5차 검토 57)
+    expect(await tx((c) => claimRow(t, c, "b"))).toMatchObject({ first: false, same: false });
+    expect(await tx((c) => claimRow(t, c, "a"))).toMatchObject({ first: false, same: true });
   });
 });

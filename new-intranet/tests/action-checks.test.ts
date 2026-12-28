@@ -255,9 +255,9 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     const row = rowIn({ remark: "__끊긴뒤", execute: "100" });
     expect((await addLineRow(row)).ok).toBe(true);
     const again = { ...row, execute: "200", odd: "Y" };
-    expect(await addLineRow(again)).toMatchObject({ ok: false, stale: true, msg: expect.stringMatching(/이미 등록되어/) });
+    expect(await addLineRow(again)).toMatchObject({ ok: false, stale: true, msg: expect.stringMatching(/처음 보낸 내용은 이미 저장/) });
     const other = rowIn({ remark: "__함께온줄", execute: "100" });
-    expect((await bulk({ n: [other, again] as unknown as Record<string, string>[] })).error).toMatch(/이미 등록되어/);
+    expect((await bulk({ n: [other, again] as unknown as Record<string, string>[] })).error).toMatch(/처음 보낸 내용은 이미 저장/);
     // 함께 온 다른 줄도 넣지 않았으므로, 알려 준 대로 그 줄을 빼고 다시 누르면 들어간다
     expect([await count("__끊긴뒤"), await count("__함께온줄")]).toEqual([1, 0]);
     expect((await bulk({ n: [other] as unknown as Record<string, string>[] })).error).toBeFalsy();

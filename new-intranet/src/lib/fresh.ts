@@ -10,9 +10,9 @@ import { one } from "./db";
 import { FormError } from "./form";
 import { sameVer, STALE_SAVE, verOf } from "./ver";
 
-/** 지문 견주기: 잠근 뒤 읽은 지금 값(now)의 지문이 화면이 보낸 지문(sent)과 다르면 저장하지 않는다 */
-export function checkSeen(sent: string, now: object | null | undefined, keys: readonly string[]): void {
-  if (!sameVer(sent, verOf(now, [...keys]))) throw new FormError(STALE_SAVE);
+/** 지문 견주기(삭제는 stale 에 STALE_DELETE): 잠근 뒤 읽은 지금 값(now)의 지문이 화면이 보낸 지문(sent)과 다르면 저장하지 않는다 */
+export function checkSeen(sent: string, now: object | null | undefined, keys: readonly string[], stale: string = STALE_SAVE): void {
+  if (!sameVer(sent, verOf(now, [...keys]))) throw new FormError(stale);
 }
 
 /**
@@ -26,12 +26,12 @@ export function checkSeen(sent: string, now: object | null | undefined, keys: re
 export async function lockFresh<T extends object>(
   c: PoolConnection,
   /** cols: 읽을 칸(기본 전부). 비밀번호 같은 칸이 있는 표는 보여 줄 칸만 읽는다(돌려준 행이 변경 기록에 남는다) */
-  q: { table: string; key: string; id: number; seen: string; keys: readonly string[]; gone: string; cols?: string; open?: (row: T) => void; more?: (row: T) => Promise<object | undefined> },
+  q: { table: string; key: string; id: number; seen: string; keys: readonly string[]; gone: string; cols?: string; open?: (row: T) => void; more?: (row: T) => Promise<object | undefined>; /** 지문이 다를 때의 글. 삭제는 ver.STALE_DELETE */ stale?: string },
 ): Promise<T> {
   const locked = await one<T>(`SELECT ${q.cols ?? "*"} FROM ${q.table} WHERE ${q.key} = ? FOR UPDATE`, [q.id], c);
   if (!locked) throw new FormError(q.gone);
   const row = q.more ? { ...locked, ...(await q.more(locked)) } : locked;
   q.open?.(row);
-  checkSeen(q.seen, row, q.keys);
+  checkSeen(q.seen, row, q.keys, q.stale);
   return row;
 }
