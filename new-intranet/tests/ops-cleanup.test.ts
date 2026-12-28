@@ -16,7 +16,7 @@ const DB = /^DB=(.+)$/m.exec(fs.readFileSync("deploy/config.env", "utf8"))![1].t
 const NONE = "아무것도 지우지 않았습니다";
 
 type Opt = {
-  /** 정리 작업이 돌 때마다의 결과: ok | cut(다 마쳤는데 응답만 끊김) | refuse(지우기 전 거절) | early(정리를 시작도 못 하고 실패. 결과를 안 적음) | half(지우다 멈춤) | lost(기다리다 끊김, 작업은 계속 돎) */
+  /** 정리 작업이 돌 때마다의 결과: ok | cut(다 마쳤는데 응답만 끊김) | refuse(지우기 전 거절) | early(정리를 시작도 못 하고 실패. 결과를 안 적음) | half(지우다 멈춤) | unmarked(half 인데 시작 표시는 이미 지워짐) | lost(기다리다 끊김, 작업은 계속 돎) */
   runs: string[];
   answer?: string;
   /** 시작할 때 이미: 지우다 멈춘 표시 / 스케줄러 멈춤 / 올리는 통로 막힘 */
@@ -66,7 +66,7 @@ ${fakeLock(dir)}case "$*" in
   "run jobs execute"*)
     r="$(head -n1 "${f("runs")}")"; sed -i 1d "${f("runs")}"
     id="$*"; id="\${id#*CLOSE_RUN=}"; id="\${id%% *}"; say() { echo "$id $*" > "${f("result")}"; }
-    case "$r" in ok) rm -f "${f("mark")}"; say done;; cut) rm -f "${f("mark")}"; say done; exit 1;; refuse) say refused 새 덤프가 있습니다; exit 1;; half) touch "${f("mark")}"; say half DB 오류; exit 1;; lost) touch "${f("running")}"; exit 1;; *) exit 1;; esac;;
+    case "$r" in ok) rm -f "${f("mark")}"; say done;; cut) rm -f "${f("mark")}"; say done; exit 1;; refuse) say refused 새 덤프가 있습니다; exit 1;; half) touch "${f("mark")}"; say half DB 오류; exit 1;; unmarked) rm -f "${f("mark")}"; say half DB 오류; exit 1;; lost) touch "${f("running")}"; exit 1;; *) exit 1;; esac;;
 esac
 exit 0
 `, { mode: 0o755 });
@@ -121,6 +121,8 @@ describe("전환 30일 뒤 정리 스크립트", () => {
   });
   it.each([
     ["지우다 멈춤", { runs: ["half"] }],
+    ["시작 표시까지 지웠는데 결과는 「지우다 멈춤」", { runs: ["unmarked"] }],
+    ["앞선 정리가 시작 표시 없이 「지우다 멈춤」만 남겼고 이번엔 시작도 못 함", { runs: ["early"], result: "setup-1-1 half DB 오류", paused: true, blocked: true }],
     ["억지로 정리하다 멈춤", { runs: ["refuse", "half"], answer: "정리\n" }],
     ["기다리다 끊겼고 작업은 아직 돎", { runs: ["lost"] }],
     ["앞선 정리가 지우다 멈췄고 이번엔 거절됨(「정리」를 적지 않음)", { runs: ["refuse"], marked: true, paused: true, blocked: true }],
@@ -195,6 +197,19 @@ describe("전환 30일 뒤 정리 스크립트", () => {
     expect(x.r.status).toBe(1);
     expect(x.calls).not.toMatch(/ delete /);
     expect(x.out).not.toContain("3/3 끝");
+  });
+  it("권한 오류 글에 「없음」 문구가 함께 있어도 없는 것으로 치지 않는다", () => {
+    const x = stop({ runs: ["ok"], deny: "secrets describe" });
+    expect([x.r.status, x.out.includes("3/3 끝")], x.out).toEqual([1, false]);
+    expect(x.out).toContain("업로드 토큰: 확인 실패");
+    // 도는 회차를 볼 수 없으면 정리를 돌리지 않는다
+    const y = stop({ runs: ["ok"], deny: "executions list" });
+    expect([y.r.status, y.open, y.paused], y.out).toEqual([1, true, false]);
+    expect(y.calls).not.toMatch(/run jobs execute | delete /);
+  });
+  it("이미 지워진 것은 「없음」으로 알고 끝까지 간다", () => {
+    const x = stop({ runs: [], noJob: true });
+    expect([x.r.status, x.out.includes("동기화 작업: 없음")], x.out).toEqual([0, true]);
   });
   it("경보 목록을 볼 수 없으면 지운 것으로 치지 않는다", () => {
     const x = stop({ runs: ["ok"], deny: "monitoring policies list" });

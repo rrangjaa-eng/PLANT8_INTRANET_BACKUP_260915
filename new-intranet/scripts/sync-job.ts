@@ -1182,15 +1182,16 @@ async function seeOldDumps(bucket: string, cut: Cutover, oldInput: string, closi
  * 먼저 그때까지 온 자료를 스스로 마지막으로 견준다. 전환한 지 30일이 안 됐거나, 비교를 마치지 못했거나(실패·아직 안 봄), 확인하지 않은 예전 쪽 입력 경고가 있으면 멈춘다(CLOSE_FORCE=1 이면 그래도 한다: 스크립트가 사람에게 한 번 더 묻고 준다).
  * 어디까지 했는지는 버킷의 두 파일로 남긴다. deploy/stop-sync.sh 는 기다리던 응답이 아니라 이것을 읽는다(응답은 정리를 마친 뒤에도 끊길 수 있다):
  *   CLOSE_MARK   첫 삭제 바로 앞에 쓰고 모두 마치면 지운다. 있으면 지우는 중이거나 지우다 멈춘 것
- *   CLOSE_RESULT 「<CLOSE_RUN> <done|refused|half> <까닭>」. done 은 closed_at 을 적은 뒤, CLOSE_MARK 를 지우기 전에 쓴다(둘 다 없으면 시작하지 않은 것이 확실하게)
+ *   CLOSE_RESULT 「<CLOSE_RUN> <done|refused|half> <까닭>」. done 은 closed_at 을 적은 뒤, CLOSE_MARK 를 지우기 전에 쓴다(둘 다 없으면 시작하지 않은 것이 확실하게).
+ *                done 을 적은 뒤의 실패로는 고치지 않는다. refused 는 지운 것이 없을 때만 적는다: 이미 마친 정리(closed_at)를 다시 돌리다 실패하면 half
  */
 async function closeAfterCutover(project: string, bucket: string, instance: string, database: string, cut: Cutover | null) {
-  const at = { deleting: false };
+  const at = { deleting: !!cut?.closed_at, done: false };
   const note = (how: "done" | "refused" | "half", why = "") => writeObject(bucket, CLOSE_RESULT, `${process.env.CLOSE_RUN || "-"} ${how} ${why.replace(/\s+/g, " ")}`.trim());
   try {
     await closeSteps(project, bucket, instance, database, cut, at, () => note("done"));
   } catch (e) {
-    await note(at.deleting ? "half" : "refused", errorSummary(e)).catch((x) => logError("sync", "정리 결과를 버킷에 적지 못함", x));
+    if (!at.done) await note(at.deleting ? "half" : "refused", errorSummary(e)).catch((x) => logError("sync", "정리 결과를 버킷에 적지 못함", x));
     throw e;
   }
 }
@@ -1200,7 +1201,7 @@ export const CLOSE_MARK = "state/close-started.txt";
 export const CLOSE_RESULT = "closed/result.txt";
 /** 한 달 뒤 정리가 지우는 버킷 폴더. 폴더 목록·보관 규칙 한 곳(deploy/bucket-folders.json)의 close 표시를 따른다 */
 const CLOSE_PREFIXES = bucketFolders.folders.filter((f) => f.close).map((f) => f.prefix);
-async function closeSteps(project: string, bucket: string, instance: string, database: string, cut: Cutover | null, at: { deleting: boolean }, finished: () => Promise<void>) {
+async function closeSteps(project: string, bucket: string, instance: string, database: string, cut: Cutover | null, at: { deleting: boolean; done: boolean }, finished: () => Promise<void>) {
   if (cut?.status !== "done") throw new Error("전환이 끝나지 않아 정리하지 않았습니다(정리는 전환 한 달 뒤에 합니다)");
   const force = process.env.CLOSE_FORCE === "1";
   const days = daysSinceCutover(cut) ?? 0;
@@ -1253,7 +1254,10 @@ async function closeSteps(project: string, bucket: string, instance: string, dat
       );
     });
     await finished();
-    await deleteObject(bucket, CLOSE_MARK);
+    at.done = true;
+    await deleteObject(bucket, CLOSE_MARK).catch(async (e) => {
+      if ((await readObject(bucket, CLOSE_MARK)) !== null) throw e; // 지워졌는데 응답만 끊긴 것이면 끝난 것이다
+    });
     log(msg);
   } catch (e) {
     throw new Error(`한 달 뒤 정리를 하다 멈췄습니다. 일부는 이미 지워졌고 나머지는 남아 있습니다. 원인을 고친 뒤 bash deploy/stop-sync.sh 를 다시 실행하면 남은 것을 마저 지웁니다. 원인: ${errorSummary(e)}`);

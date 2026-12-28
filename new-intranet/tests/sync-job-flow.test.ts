@@ -443,6 +443,19 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
       await q("UPDATE app_cutover SET finished_at = NOW() - INTERVAL 3 DAY WHERE id = 1");
       await close();
       expect(result()).toBe("run-1 done");
+      // 시작 표시는 지워졌는데 그 응답만 끊김: 끝난 정리다. 표시가 정말 남았으면 실패로 끝내되 「끝남」을 덮지 않는다
+      const markDel = (m: string, p: string) => m === "DELETE" && decodeURIComponent(p).endsWith(job.CLOSE_MARK);
+      fake.fail = (m, p) => markDel(m, p) && fake.objects.delete(job.CLOSE_MARK);
+      await close().finally(() => (fake.fail = null));
+      expect([fake.objects.has(job.CLOSE_MARK), result()]).toEqual([false, "run-1 done"]);
+      fake.fail = markDel;
+      await expect(close().finally(() => (fake.fail = null))).rejects.toThrow("지우기 실패");
+      expect([fake.objects.has(job.CLOSE_MARK), result()]).toEqual([true, "run-1 done"]);
+      await close();
+      // 다 지운 뒤 다시 돌린 정리가 시작도 못 하고 실패해도 「지우기 전 거절」로 적지 않는다(스크립트가 통로를 다시 연다)
+      fake.fail = (m, p) => m === "GET" && p.endsWith("/o");
+      await expect(close().finally(() => (fake.fail = null))).rejects.toThrow("버킷 목록 실패");
+      expect(result()).toMatch(/^run-1 half /);
       // 정리를 마친 뒤 회차는 아무것도 하지 않는다
       await upload(E);
       await expect(work()).resolves.toBeUndefined();
