@@ -62,7 +62,7 @@ web_opens() {
   local url; url="$(jq -r '.status.url' <<<"$WEB")"
   curl -fsS --retry 5 --retry-delay 5 --retry-all-errors --max-time 60 -o /dev/null "$url/login" || { echo "로그인 화면이 열리지 않습니다."; return 1; }
 }
-# 지금 버전(REV)의 서버가 켜지며 「모두 지금 열쇠로 풀림」을 남겼는지. 글은 src/lib/settings.ts SECRETS_OK 와 같다(tests/ops-safety.test.ts)
+# 지금 버전(REV)의 서버가 켜지며 「모두 지금 열쇠로 풀림」을 남겼는지. 글은 src/lib/settings.ts SECRETS_OK 와 같다(tests/ops-secrets.test.ts)
 SECRETS_OK="[settings] 비밀 칸 확인: 모두 지금 열쇠로 풀림"
 secrets_ok() {
   local hit

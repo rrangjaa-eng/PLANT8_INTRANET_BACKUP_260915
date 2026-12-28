@@ -25,10 +25,9 @@ export const HOLD_EXISTS_SQL = `EXISTS(SELECT 1 FROM information_schema.SCHEMATA
  * 묻지 못하면 오류를 올린다: 모르는 채 표를 만들면 반쯤 들어온 자료와 부딪힌다
  */
 export async function restoreHeldNoDb(): Promise<boolean> {
-  const { database, ...rest } = connectionOptions();
-  const c = await mysql.createConnection(rest);
+  const c = await mysql.createConnection(connectionOptions({ database: undefined }));
   try {
-    const [r] = await c.query("SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?", [`${database}${HOLD_SUFFIX}`]);
+    const [r] = await c.query("SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?", [`${connectionOptions().database}${HOLD_SUFFIX}`]);
     return (r as unknown[]).length > 0;
   } finally {
     await c.end().catch(() => undefined);
@@ -38,7 +37,7 @@ export async function restoreHeldNoDb(): Promise<boolean> {
 /** 되살리는 중인가. database 를 주면 그 DB 의 표시를 본다(가져오기 작업) */
 export async function restoreHeld(database?: string, db: Db = pool()): Promise<boolean> {
   const r = database
-    ? await one<{ held: number }>("SELECT EXISTS(SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?) held", [`${database}${HOLD_SUFFIX}`], db)
+    ? await one<{ held: number }>("SELECT EXISTS(SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?) held", [`${connectionOptions().database}${HOLD_SUFFIX}`], db)
     : await one<{ held: number }>(`SELECT ${HOLD_EXISTS_SQL} held`, [], db);
   return Number(r?.held) === 1;
 }
