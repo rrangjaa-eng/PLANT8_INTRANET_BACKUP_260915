@@ -25,11 +25,21 @@ class Guard(unittest.TestCase):
         self.git("init", "-q", "-b", "claude/x")
         self.commit("처음")
 
-    def git(self, *args):
-        subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args], check=True, env=self.env)
+    def git(self, *args, repo=None):
+        subprocess.run(["git", "-C", str(repo or self.repo), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args], check=True, env=self.env)
 
-    def commit(self, message):
-        self.git("commit", "-q", "--allow-empty", "-m", message)
+    def commit(self, message, repo=None):
+        self.git("commit", "-q", "--allow-empty", "-m", message, repo=repo)
+
+    def add_repo(self, name):
+        repo = self.parent / name
+        repo.mkdir()
+        self.git("init", "-q", "-b", "claude/x", repo=repo)
+        self.commit("처음", repo)
+        return repo
+
+    def agent(self, description, prompt="", cwd=None):
+        return self.call("Agent", {"description": description, "prompt": prompt}, cwd or self.parent)
 
     def hook(self, stdin):
         return subprocess.run([sys.executable, GUARD], input=stdin, capture_output=True, text=True, env=self.env)
@@ -120,6 +130,58 @@ class Guard(unittest.TestCase):
         self.assertIsNone(self.bash(f"codex exec {OK} 시험 && codex exec -C {other} {OK} 검토"))
         self.assertIsNone(self.bash(f"(cd {self.repo} && git status) && {review}", other))
         self.assertIsNotNone(self.bash(f"(cd {other} && git status) && {review}"))
+
+    def test_many_repos_line_names_the_repo(self):
+        """저장소가 둘 이상이면 「검토 저장소:」 줄로 정한다. app에만 기록 없는 커밋이 있다."""
+        other, codex = self.add_repo("CEO_REPORT"), f"codex exec {OK}"
+        app, ceo = "검토 저장소: app", "검토 저장소: CEO_REPORT"
+        self.add_repo("app mobile"), self.add_repo("app2"), self.add_repo("App")
+        (self.parent / ".git").mkdir()  # 빈 .git 은 저장소가 아니다
+        self.assertIsNone(self.agent("검토", app))
+        self.commit("고침")
+        for cwd in (self.parent, self.repo, other):
+            for prompt in (app, f"고친 곳을 봐줘\n- **검토 저장소: `app`**\n{other}/a.md 참고", f"검토 저장소: {self.repo}", f"{ceo}\n{app}"):
+                self.assertIn("app 저장소의 지난 검토", self.agent("재검토", prompt, cwd) or "", (cwd, prompt))
+            for prompt in (ceo, "검토 저장소: app mobile", f"검토 저장소: '{self.parent}/app mobile'", "검토 저장소: APP2", f"{ceo}\napp/src/a.ts 와 {self.repo} 를 참고해", "검토 저장소: 없음\napp 제품 이름을 봐줘"):
+                self.assertIsNone(self.agent("검토", prompt, cwd), (cwd, prompt))
+        self.assertIn("app 저장소의", self.agent("재검토", f"검토 저장소: {self.repo}", "/usr") or "")
+        self.assertIn("app 저장소의", self.bash(f"{codex} '{app}\n변경 검토'", self.parent) or "")
+        self.assertIsNone(self.bash(f"{codex} '{ceo}\n변경 검토'", self.parent))
+        self.commit("고침", other)
+        self.assertIn("CEO_REPORT 저장소의", self.agent("재검토", ceo) or "")
+        self.commit(CAUSE, other)
+        self.assertIsNone(self.agent("재검토", ceo))
+        self.assertIsNotNone(self.agent("재검토", app))  # 다른 저장소를 검토해도 app의 기록은 그대로
+
+    def test_many_repos_without_line(self):
+        (self.parent / ".cache").mkdir()
+        self.git("init", "-q", repo=self.parent / ".cache")
+        self.assertIsNone(self.agent("검토"))  # 숨은 폴더는 세지 않아 저장소가 하나다
+        self.assertIsNone(self.agent("검토", "검토 저장소: 다른이름"))  # 하나뿐이면 잘못 적어도 그 저장소다
+        other, codex = self.add_repo("CEO_REPORT"), f"codex exec {OK}"
+        for stopped in (self.agent("검토"), self.agent("검토", "", self.repo), self.agent("app 검토", "app을 봐줘"), self.agent("검토", "검토 저장소: 없는이름"), self.agent("검토", "검토 저장소:"),
+                        self.agent("검토", "검토 저장소: app, CEO_REPORT"), self.agent("검토", "검토 저장소: app (main 기준)"), self.agent("검토", "검토 저장소: app 변경분"),
+                        self.agent("검토", "검토 저장소: <폴더 이름>"), self.bash(f"{codex} 검토", self.parent)):
+            self.assertIn("CEO_REPORT, app", stopped or "")
+        for passed in (self.agent("문서 정리"), self.bash(f'{codex} "검토 $(cat p.txt)"', self.parent), self.bash(f"{codex} 검토 < p.txt", self.parent),
+                       self.bash(f'cd "$DIR" && {codex} 검토', self.parent), self.bash(f"{codex} 검토", other)):  # 코덱스는 도는 폴더로 정한다
+            self.assertIsNone(passed)
+
+    def test_codex_folder(self):
+        other, codex = self.add_repo("CEO_REPORT"), f"codex exec {OK}"
+        self.assertIsNone(self.bash(f"{codex} 검토"))
+        self.commit("고침")
+        self.env["HOME"] = str(self.parent)
+        (self.repo / "src").mkdir()
+        (self.parent / "link").symlink_to(self.repo / "src")
+        for command, cwd in (
+            (f"cd ~/app && {codex} 검토", "/usr"), (f"cd $HOME/app; {codex} 검토", "/usr"), (f'cd "${{HOME}}/app" && {codex} 검토', "/usr"), (f"{codex} -C ~/app 검토", "/usr"),
+            (f"cd link && {codex} 검토", self.parent), (f"{codex} -C link 검토", self.parent), (f"pushd app && pushd ../CEO_REPORT && pushd && {codex} 검토", self.parent),
+            (f"pushd app && {codex} 검토", self.parent), (f"pushd ../CEO_REPORT && popd && {codex} 검토", self.repo), (f"cd ../CEO_REPORT; cd -; {codex} 검토", self.repo),
+        ):
+            self.assertIn("app 저장소의 지난 검토", self.bash(command, cwd) or "", command)
+        for command in (f"pushd ../app && popd && {codex} 검토", f"cd ../CEO_REPORT; (cd ../app && cd /); cd -; {codex} 검토", f"{codex} '{self.repo} 를 참고해 검토'"):
+            self.assertIsNone(self.bash(command, other), command)
 
     def test_merge_and_rebase(self):
         review = f"codex exec {OK} 검토"
