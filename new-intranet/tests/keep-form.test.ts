@@ -67,6 +67,16 @@ describe("다시 채우기 — 코드 검사", () => {
     expect(users.length).toBeGreaterThan(5);
     expect(users.filter((f) => !/\btell\b/.test(src(`src/components/${f}`)))).toEqual([]);
   });
+  it("줄에 딸린 값은 무엇에 딸렸는지(of)를 준다: 금액은 실행가 합계, 계좌·담당자는 업체. 남길 글의 업체 이름은 지금 화면이 아니라 그 값의 것을 쓴다", () => {
+    expect(src("src/components/TaxMoney.tsx")).toMatch(/key: "money", of: props\.of/);
+    expect(src("src/app/(app)/payments/request/page.tsx")).toMatch(/<TaxMoney of=\{String\(sumExec\)\}/);
+    for (const f of ["AccountFields", "PayeeFields"]) {
+      expect(src(`src/components/${f}.tsx`), f).toMatch(/tell: \(v\) => `\$\{ownerTag\(v\)\}/);
+    }
+  });
+  it("저장하지 않은 것을 완료 안내(msg)로 돌려보내지 않는다: 적던 페이먼트 내용을 저장된 줄 알고 버린다", () => {
+    expect(src("src/app/(app)/payments/actions.ts")).not.toMatch(/withMsg\([^;]*LINES_CHANGED|instanceof LinesChanged/);
+  });
   it("쥔 값을 고르는 칸은 목록에서 빠진 값도 선택지로 둔다(GoneOption): 첫 선택지가 말없이 저장되지 않게", () => {
     for (const f of ["CategoryPicker", "ReasonPick", "TaxMoney", "ProjectPairs"]) expect(src(`src/components/${f}.tsx`), f).toMatch(/<GoneOption /);
   });

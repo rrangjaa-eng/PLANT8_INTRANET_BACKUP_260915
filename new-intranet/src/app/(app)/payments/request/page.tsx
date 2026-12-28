@@ -74,7 +74,18 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
     for (const l of lines) {
       const made = await paymentForLine(proNum, l.num);
       if (made) {
-        if (lines.length === 1 && (await paymentVisible(me, made))) redirect(withMsg(`/payments/request?num=${made.num}`, "이 항목은 이미 페이먼트가 있어 그 페이먼트를 열었습니다."));
+        // 고른 항목이 모두 그 한 장에 묶여 있으면 그 페이먼트를 연다
+        if (lineNums.every((n) => made.line_nums.includes(n)) && (await paymentVisible(me, made))) {
+          const to = `/payments/request?num=${made.num}`;
+          // 저장이 거절돼 왔거나 다른 사람이 만든 것이면 내가 적던 것은 저장되지 않았다. 완료 안내(msg)로 보내면 적던 것을 저장된 줄 알고 버린다(FormKeeper):
+          // 오류로 보내면 그 요청서에 섞어 채우지 않고 「다시 채우지 못한 내용」으로 남긴다(5차 검토 6)
+          const own = sameId(made.pay_wirteid, me.neo_id);
+          if (q.error || !own) {
+            const by = own ? "이미 만든" : `${((await getMemberById((made.pay_wirteid ?? "").trim()))?.neo_name ?? "").trim() || "다른 사람"} 님이 먼저 만든`;
+            redirect(withMsg(to, `고른 항목은 ${by} 페이먼트가 있어 그 페이먼트를 열었습니다.${q.error ? " 적던 페이먼트는 저장하지 않았습니다." : ""}`, "error"));
+          }
+          redirect(withMsg(to, "이 항목은 이미 페이먼트가 있어 그 페이먼트를 열었습니다."));
+        }
         if (lines.length === 1) redirect(withMsg(linesPage, `이 항목은 이미 다른 사람이 올린 페이먼트(P.NO ${made.num})가 있습니다.`, "error"));
         redirect(withMsg(linesPage, `고른 항목 가운데 이미 페이먼트(P.NO ${made.num})가 있는 항목이 있습니다. 그 항목을 빼고 다시 골라 주세요.`, "error"));
       }
@@ -209,7 +220,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {existing && editable && (form.refill || companyDiffers) && (
         <div className="flash error noprint" role="alert">
           {form.refill && <>항목의 실행가가 바뀌어 금액 칸을 새 실행가 합계({won(sumExec)})로 다시 계산해 채웠습니다. 지급 금액 {won(toInt(existing.pay_money))} → {won(expectedPay)}. 아직 저장 전입니다. 금액을 확인하고 {requestable ? "「저장하고 승인요청」(또는 「저장만」)" : "「저장」"}을 눌러야 바뀐 금액으로 올라갑니다.<br /></>}
-          {companyDiffers && <>항목의 업체명({lineCompany.join(", ") || "없음"})이 이 페이먼트의 업체({existing.com_name})와 다릅니다. 저장하면 항목의 업체명으로 맞춰집니다.{companyChanged ? (payees.length ? " 담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : " 새 업체가 「업체등록」에 없거나 계좌가 비어 있어 입금 계좌를 비워 두었습니다. 업체등록을 먼저 채워 주세요.") + " 인쇄는 저장한 뒤에 할 수 있습니다." : ""}</>}
+          {companyDiffers && <>항목의 업체명({lineCompany.join(", ") || "없음"})이 이 페이먼트의 업체({existing.com_name})와 다릅니다. 저장하면 항목의 업체명으로 맞춰집니다.{companyChanged ? (auto ? " 담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : payees.length ? ` 「${payeeOf}」 이름으로 등록된 계좌가 ${distinct}개라 담당자·입금 계좌를 비워 두었습니다. 아래에서 지급할 곳을 골라 주세요.` : " 새 업체가 「업체등록」에 없거나 계좌가 비어 있어 입금 계좌를 비워 두었습니다. 업체등록을 먼저 채워 주세요.") + " 인쇄는 저장한 뒤에 할 수 있습니다." : ""}</>}
         </div>
       )}
       <dl className="meta">
@@ -255,7 +266,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <input type="hidden" name="_payee_company" value={payeeOf.trim()} />
         {editable && taxBlocked && <p className="wide error" role="alert">{taxBlocked}</p>}
         <fieldset disabled={!editable} className="wide fields">
-          <TaxMoney supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} />
+          <TaxMoney of={String(sumExec)} supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} />
           {existing && editable && !accountComplete(acc) && <p className="wide error">은행·계좌번호·예금주 가운데 비어 있는 칸이 있습니다. 예전 계좌 칸 「{existing.pay_account}」을 보고 채워 주세요. 세 칸이 다 있어야 저장됩니다.</p>}
           <PayeeFields of={payeeOf.trim()} name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} choices={distinct > 1 ? payees : []} />
           <PayDateReason date={v.pay_date} reason={dateReason} options={payDateReasons} lenient={!!existing && !dateReason && !!v.pay_date}
@@ -287,12 +298,12 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
             </tr></tbody>
           </table>
           <div className="row-actions noprint">
-            <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueDefault={adminTeam ? due || toIso(existing.pay_date) : undefined} dueSaved={due} />
+            <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueSaved={adminTeam ? due : undefined} />
             {paymentDueEditable(me, existing) && !paymentActions(me, existing).includes("adminApprove") && (
               <ActionForm action={savePayDue} data-keep={dueKeep(existing.num)} className="due-edit">
                 <input type="hidden" name="num" value={existing.num} />
                 <input type="hidden" name="back" value={back} />
-                <label>지급예정일 <PayDueField saved={due} shown={due} /></label>
+                <label>지급예정일 <PayDueField saved={due} wish={toIso(existing.pay_date)} /></label>
                 <button className="btn small" type="submit">지급예정일 저장</button>
               </ActionForm>
             )}

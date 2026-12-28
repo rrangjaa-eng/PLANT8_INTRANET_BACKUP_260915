@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { decideDue } from "@/lib/payDue";
+import { decideDue, dueLateText, dueStart } from "@/lib/payDue";
 
 describe("지급예정일 저장·승인", () => {
   const A = "2026-12-10", B = "2026-12-20", C = "2026-12-24";
@@ -18,8 +18,22 @@ describe("지급예정일 저장·승인", () => {
   });
   it("둘이 다르게 고쳤으면 저장하지 않고 두 날짜를 알린다. 같은 날짜면 그대로 저장", () => {
     expect(() => decideDue(B, { iso: C, seen: A, shown: A })).toThrow(/2026\.12\.20.*2026\.12\.24/);
-    expect(() => decideDue(B, { iso: A, seen: "" })).toThrow(/지급예정일/); // 미리 넣은 날짜를 모르면 고친 것으로 본다
     expect(decideDue(B, { iso: B, seen: A, shown: A })).toEqual({ iso: B, kept: false });
+  });
+  it("먼저 끝난 결재: 내가 고친 날짜가 저장되지 않았을 때만 두 날짜를 알린다", () => {
+    expect(dueLateText(B, { iso: C, seen: "", shown: A })).toMatch(/2026\.12\.24.*저장하지 않았습니다.*2026\.12\.20/);
+    expect(dueLateText(B, { iso: "", seen: A, shown: A })).toMatch(/빈칸.*2026\.12\.20/);
+    expect(dueLateText("", { iso: C, seen: A, shown: A })).toMatch(/2026\.12\.24.*빈칸/);
+    expect(dueLateText(B, { iso: A, seen: "", shown: A })).toBe(""); // 고치지 않음
+    expect(dueLateText(B, { iso: B, seen: "", shown: A })).toBe(""); // 저장된 날짜와 같음
+  });
+  it("칸에 처음 넣는 날짜는 한 곳(dueStart)이 정하고, 「저장 전」도 칸이 붙인다. 화면이 따로 정하지 않는다", () => {
+    expect([dueStart(A, B), dueStart("", B), dueStart("", "")]).toEqual([A, B, ""]);
+    const src = (f: string) => fs.readFileSync(f, "utf8");
+    for (const f of ["src/components/PayCells.tsx", "src/components/PaymentButtons.tsx", "src/app/(app)/payments/request/page.tsx"]) {
+      expect(src(f), f).toMatch(/<PayDueField [^>]*wish=/);
+      expect(src(f), f).not.toMatch(/>저장 전</);
+    }
   });
   it("지급예정일 칸은 PayDueField 로만 그린다", () => {
     const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));

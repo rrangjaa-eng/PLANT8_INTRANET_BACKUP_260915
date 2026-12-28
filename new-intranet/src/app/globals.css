@@ -906,6 +906,7 @@ td .sub.gap { color: var(--bad-text); white-space: nowrap; }
 /* 아직 저장하지 않은 지급예정일 */
 .due-unsaved { color: var(--warn); font-size: 11px; font-weight: 600; white-space: nowrap; margin: 0 0 0 2px; }
 td.due .due-edit { flex-wrap: wrap; }
+td.due .due-unsaved { order: 1; }
 /* 결재 대기: 종류 바로가기, 많은 지급요청은 접어 둠 */
 .inbox-jump { display: flex; flex-wrap: wrap; gap: 6px; }
 .inbox-jump .btn { display: inline-flex; gap: 4px; }

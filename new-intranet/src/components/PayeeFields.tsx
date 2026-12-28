@@ -1,6 +1,6 @@
 "use client";
 import type { Ref } from "react";
-import { AccountFields, useKeptAccount } from "./AccountFields";
+import { AccountFields, ownerTag, useKeptAccount, type Owned } from "./AccountFields";
 import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
 import { sameAccount, sameContact, type Contact } from "@/lib/sameSaved";
@@ -16,9 +16,9 @@ type Payee = { num: number; name: string; phone: string; bank: string; account: 
  */
 export function PayeeFields(props: { of: string; name: string; phone: string; bank: string; account: string; holder: string; choices: Payee[] }) {
   const acc = useKeptAccount({ bank: props.bank, account: props.account, holder: props.holder }, props.of);
-  const { box, val, setVal, clash, take } = useKeptValue<Contact>({
-    key: "contact", now: { name: props.name, phone: props.phone }, same: sameContact, of: props.of,
-    tell: (v) => `${props.of ? `「${props.of}」 ` : ""}업체 담당자·연락처: ${[v.name, v.phone].filter(Boolean).join(" ") || "(빈칸)"}`,
+  const { box, val, setVal, clash, take } = useKeptValue<Owned<Contact>>({
+    key: "contact", now: { name: props.name, phone: props.phone, of: props.of }, same: sameContact, of: props.of,
+    tell: (v) => `${ownerTag(v)}업체 담당자·연락처: ${[v.name, v.phone].filter(Boolean).join(" ") || "(빈칸)"}`,
   });
   // 고른 업체는 따로 들고 있지 않고 지금 계좌 칸에서 찾는다: 다시 채우거나 손으로 고친 뒤에도 고른 표시와 계좌가 어긋나지 않게
   const picked = props.choices.find((x) => sameAccount(x, acc.val));
@@ -32,8 +32,8 @@ export function PayeeFields(props: { of: string; name: string; phone: string; ba
             onChange={(e) => {
               const c = props.choices.find((x) => String(x.num) === e.target.value);
               if (!c) return;
-              acc.setVal({ bank: c.bank, account: c.account, holder: c.holder });
-              setVal({ name: c.name, phone: c.phone });
+              acc.setVal({ bank: c.bank, account: c.account, holder: c.holder, of: props.of });
+              setVal({ name: c.name, phone: c.phone, of: props.of });
             }}
           >
             <option value="">선택</option>

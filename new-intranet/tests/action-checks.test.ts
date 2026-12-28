@@ -73,6 +73,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (up) await dropClient("__a");
   if (up && proNum) {
+    await exec("DELETE D FROM app_payment_due D JOIN QUOTATION_PAYMENT P ON P.num = D.pay_num WHERE P.pro_num = ?", [proNum]);
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [proNum]);
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum]);
     await exec("DELETE FROM app_audit_log WHERE pro_num = ?", [proNum]);
@@ -92,12 +93,16 @@ beforeEach(() => {
 
 /** 서버 동작이 화면을 옮긴 주소의 안내(error/msg)를 읽는다 */
 async function moved(p: Promise<unknown>): Promise<{ error?: string; msg?: string }> {
+  const { error, msg } = await movedTo(p);
+  return { error, msg };
+}
+async function movedTo(p: Promise<unknown>): Promise<{ error?: string; msg?: string; to: string }> {
   try {
     await p;
   } catch (e) {
     if (!(e instanceof Moved)) throw e;
     const q = new URL(e.url, "http://x").searchParams;
-    return { error: q.get("error") ?? undefined, msg: q.get("msg") ?? undefined };
+    return { error: q.get("error") ?? undefined, msg: q.get("msg") ?? undefined, to: e.url.split(/[?&](?:msg|error)=/)[0] };
   }
   throw new Error("화면을 옮기지 않았다");
 }
@@ -106,7 +111,7 @@ const payForm = (line: number, o: Record<string, string> = {}) => {
   const fd = new FormData();
   const v: Record<string, string> = {
     pro_num: String(proNum), line: String(line), bank: "KB국민은행", account_no: "111-22-444", holder: "검사업체",
-    pay_money: "100,000", supply: "100,000", tax_amount: "0", tax: "없음", pay_remark: "무대 설치", intent: "save", _payee_company: CO, _line_sum: "100000", ...o,
+    pay_money: "100,000", supply: "100,000", tax_amount: "0", tax: "없음", pay_remark: "무대 설치", intent: "save", _payee_company: CO, _line_sum: "100000", _once: crypto.randomUUID(), ...o,
   };
   for (const [k, x] of Object.entries(v)) fd.set(k, x);
   return fd;
@@ -144,6 +149,102 @@ describe("페이먼트 저장 서버 검사", () => {
     const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id, pool());
     expect((await moved(savePaymentAction(payForm(l, { intent: "request" })))).error).toMatch(/「__a검사팀」에 팀장이 없어/);
     expect(await one("SELECT pay_num FROM app_payment_line WHERE line_num = ?", [l])).toBeUndefined();
+  });
+});
+
+describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
+  const act = () => import("@/app/(app)/payments/actions");
+  const newLine = (execute = 100000) => insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute, company: CO }, staff.neo_id, pool());
+  const payOf = async (l: number) => Number((await one<{ n: number }>("SELECT pay_num n FROM app_payment_line WHERE line_num = ?", [l]))?.n ?? 0);
+  /** 승인요청이 올라와 관리팀 결재를 기다리는 페이먼트 */
+  const waiting = async (due = "") => {
+    const { savePaymentAction } = await act();
+    const l = await newLine();
+    who.me = staff;
+    await moved(savePaymentAction(payForm(l)));
+    const n = await payOf(l);
+    await exec("UPDATE QUOTATION_PAYMENT SET PAY_STATUS = 'Y', REQ_MANAGER = 'Y' WHERE num = ?", [n]);
+    if (due) await exec("INSERT INTO app_payment_due (pay_num, due_date, updated_by, updated_at) VALUES (?, ?, 'x', NOW())", [n, due]);
+    who.me = admin;
+    return n;
+  };
+  const decide = async (n: number, o: Record<string, string>) => {
+    const { decidePayment } = await act();
+    const { getPayment, PAYMENT_BODY } = await import("@/lib/repo/payments");
+    const { verOf } = await import("@/lib/ver");
+    const fd = new FormData();
+    for (const [k, v] of Object.entries({ num: String(n), action: "adminApprove", back: "/payments", _seen: verOf(await getPayment(n), PAYMENT_BODY), ...o })) fd.set(k, v);
+    return moved(decidePayment(fd));
+  };
+  const dueNow = async (n: number) => (await import("@/lib/repo/paymentDue")).dueOf(n);
+  const admOf = async (n: number) => (await one<{ a: string }>("SELECT REQ_ADMIN a FROM QUOTATION_PAYMENT WHERE num = ?", [n]))?.a;
+
+  it("줄의 실행가·업체가 바뀌어 저장하지 않았으면 완료 안내가 아니라 오류로 돌려보낸다(완료로 보내면 적던 칸을 모두 버린다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { savePaymentAction } = await act();
+    const l = await newLine();
+    const a = await moved(savePaymentAction(payForm(l, { _line_sum: "90000" })));
+    expect(a).toEqual({ error: expect.stringMatching(/실행가가 바뀌었습니다/), msg: undefined });
+    const b = await moved(savePaymentAction(payForm(l, { _payee_company: "__a옛업체" })));
+    expect(b).toEqual({ error: expect.stringMatching(/업체가 바뀌었습니다/), msg: undefined });
+    expect(b.error).not.toMatch(/채웠/); // 계좌가 여럿이면 채우지 않는다
+    expect(await payOf(l)).toBe(0);
+  });
+  it("같은 등록이 다시 오면 그사이 실행가가 바뀌었어도 먼저 저장된 페이먼트로 보낸다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { savePaymentAction } = await act();
+    const l = await newLine();
+    const fd = payForm(l);
+    await moved(savePaymentAction(fd));
+    await exec("UPDATE QUOTATION_LINE SET quo_execute = 70000 WHERE num = ?", [l]);
+    const again = await movedTo(savePaymentAction(fd));
+    expect(again.msg).toMatch(/이미 저장되었습니다/);
+    expect(again.to).toBe(`/payments/request?num=${await payOf(l)}`);
+  });
+  it("다른 사람이 먼저 만들었으면 저장하지 않고 오류로 돌려보낸다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { savePaymentAction } = await act();
+    const l = await newLine();
+    await moved(savePaymentAction(payForm(l)));
+    expect((await moved(savePaymentAction(payForm(l, { pay_remark: "내가 적던 것" })))).error).toMatch(/이미 페이먼트/);
+  });
+  it("화면이 본 날짜를 보내지 않는 옛 화면의 지급예정일은 저장도 승인도 하지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { savePayDue } = await act();
+    const n = await waiting();
+    for (const o of [{}, { _due_seen: "" }, { _due_shown: "2099-12-30" }] as Record<string, string>[]) {
+      const fd = new FormData();
+      for (const [k, v] of Object.entries({ num: String(n), back: "/payments", due_date: "2099-12-30", ...o })) fd.set(k, v);
+      expect((await moved(savePayDue(fd))).error).toMatch(/열어 둔 화면/);
+      expect((await decide(n, { due_date: "2099-12-30", ...o })).error).toMatch(/열어 둔 화면/);
+    }
+    expect([await dueNow(n), await admOf(n)]).toEqual(["", "N"]);
+  });
+  it("남이 지우거나 바꾼 지급예정일을 그대로 두고 승인했으면 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const old = { due_date: "2099-12-28", _due_seen: "2099-12-28", _due_shown: "2099-12-28" };
+    const a = await waiting();
+    expect((await decide(a, old)).msg).toMatch(/관리팀 승인했습니다.*다른 사람이 지급예정일을 지워/);
+    expect(await dueNow(a)).toBe("");
+    const b = await waiting("2099-12-30");
+    expect((await decide(b, old)).msg).toMatch(/관리팀 승인했습니다.*2099\.12\.30\(으\)로 저장해/);
+    expect(await dueNow(b)).toBe("2099-12-30");
+  });
+  it("남이 먼저 승인했으면 내가 고친 지급예정일은 오류로 알리고, 고치지 않았으면 이미 처리됐다고만 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await waiting("2099-12-29");
+    await exec("UPDATE QUOTATION_PAYMENT SET REQ_ADMIN = 'Y' WHERE num = ?", [n]);
+    expect((await decide(n, { due_date: "2099-12-31", _due_seen: "", _due_shown: "2099-12-20" })).error).toMatch(/2099\.12\.31.*저장하지 않았습니다.*2099\.12\.29/);
+    expect(await decide(n, { due_date: "2099-12-20", _due_seen: "", _due_shown: "2099-12-20" })).toEqual({ msg: expect.stringMatching(/이미 처리된 결재/), error: undefined });
+    expect(await dueNow(n)).toBe("2099-12-29");
+  });
+  it("화면을 연 뒤 설정에서 빠진 사유는 적으라고 하지 않고 다시 고르라고 한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { savePaymentAction } = await act();
+    const l = await newLine();
+    expect((await moved(savePaymentAction(payForm(l, { pay_date: "2099-12-30", date_reason_pick: "없앤 사유" })))).error).toMatch(/「없앤 사유」는 그사이 설정에서 빠졌습니다/);
+    const n = await waiting();
+    expect((await decide(n, { action: "adminReject", reason_pick: "없앤 사유" })).error).toMatch(/반려 사유 「없앤 사유」.*다시 골라/);
   });
 });
 

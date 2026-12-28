@@ -140,6 +140,16 @@ export function PopClose() {
   return <button type="button" className="btn pop-only" onClick={() => window.close()}>닫기</button>;
 }
 
+/** 이 창이 팝업이고, 이 화면을 원래 창으로 넘길 것인가. 안내(FlashUrl)는 이때 주소에서 떼지 않는다: 먼저 떼면 원래 창에 안내 없이 넘어갔다(5차 검토 2) */
+export function handsOver(pathname: string): boolean {
+  if (!POP.test(window.name) || POP_PAGE.test(pathname)) return false;
+  try {
+    return !!window.opener && !window.opener.closed && window.opener.location.origin === location.origin;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 팝업 창이 팝업용이 아닌 화면(삭제 뒤 목록, 안내와 함께 돌아간 줄 화면 등)으로 넘어가면
  * 그 주소를 원래 창에서 열고 팝업은 닫는다. 원래 창이 없으면 보통 창으로 되돌린다.
@@ -148,17 +158,10 @@ export function PopBridge() {
   const pathname = usePathname();
   useEffect(() => {
     if (!POP.test(window.name) || POP_PAGE.test(pathname)) return;
-    let moved = false;
-    try {
-      if (window.opener && !window.opener.closed && window.opener.location.origin === location.origin) {
-        window.opener.location.href = location.href;
-        moved = true;
-      }
-    } catch {
-      moved = false;
-    }
-    if (moved) window.close();
-    else {
+    if (handsOver(pathname)) {
+      window.opener.location.href = location.href;
+      window.close();
+    } else {
       window.name = "";
       delete document.documentElement.dataset.pop;
     }
