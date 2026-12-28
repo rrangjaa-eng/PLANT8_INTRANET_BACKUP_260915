@@ -19,7 +19,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         {q.error && <><div className="flash error" role="alert">{q.error}</div><FlashUrl /></>}
         {!q.error && q.expired === "1" && (
           <div className="flash msg" role="status">
-            로그인한 지 오래되어 다시 로그인이 필요합니다.{next ? " 로그인하면 하던 화면으로 돌아갑니다." : ""}
+            로그인이 끝나 다시 로그인이 필요합니다.{next ? " 로그인하면 하던 화면으로 돌아갑니다." : ""}
           </div>
         )}
         <input type="hidden" name="next" value={next} />

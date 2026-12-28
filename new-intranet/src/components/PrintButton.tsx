@@ -2,7 +2,7 @@
 import { Why } from "./Why";
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { holdPage, markStale, PRINT_BLOCKED, PRINT_STALE, printBlock, UNSAVED_EVENT } from "@/lib/unsaved";
+import { holdEmpty, holdPage, markStale, PRINT_BLOCKED, PRINT_STALE, printBlock, UNSAVED_EVENT } from "@/lib/unsaved";
 
 /** 지금 인쇄를 막는 까닭(없으면 빈 글자)을 따라간다 */
 function usePrintBlock(): string {
@@ -23,11 +23,12 @@ function usePrintBlock(): string {
  */
 export function PrintButton({ label = "인쇄", off }: { label?: string; off?: string }) {
   const block = usePrintBlock();
-  const why = off ?? block;
+  useEffect(() => (off ? holdEmpty(off) : undefined), [off]);
+  const why = off || block;
   return (
     <span className="print-act noprint">
       <button type="button" className="btn" disabled={!!why} title={why || undefined} onClick={() => window.print()}>
-        {block === PRINT_STALE ? "새로 받는 중" : block ? "저장 뒤 인쇄" : label}
+        {off ? label : block === PRINT_STALE ? "새로 받는 중" : block ? "저장 뒤 인쇄" : label}
       </button>
       {why && why !== PRINT_STALE && <Why className="muted" text={why}>인쇄 안 되는 원인</Why>}
     </span>

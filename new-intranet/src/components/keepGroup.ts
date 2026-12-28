@@ -2,8 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { listen } from "./formDom";
 import { mergeMine } from "@/lib/mergeMine";
-import { REFILLED } from "./ActionForm";
-import { isDropping, leave } from "./leftOver";
+import { leave } from "./leftOver";
 
 /**
  * 여러 칸이 한 덩어리인 입력(표의 줄, 계산서 줄, 분류, 세금 구분 표). 칸을 하나씩 이름·차례로 견주면 줄이 지워지거나 늘었을 때
@@ -28,43 +27,44 @@ export type KeepGroup = {
 /** 잠긴 폼 묶음(fieldset disabled) 안에 있는가. 칸 하나하나의 disabled 만 보면 묶음째 잠긴 것을 모른다 */
 export const inLocked = (el: Element | null) => !!el?.closest("fieldset[disabled]");
 
-/** 이 폼에 저장하지 않은 내용이 생겼다. 순서 바꾸기처럼 단추로만 바꾼 것은 적기(input)가 일어나지 않아 스스로 알려야 한다(4차 검토 11) */
+/**
+ * 부품이 쥔 값을 사람이 고쳤다는 알림(폼을 함께 보낸다). 순서 바꾸기·「그 값으로」처럼 단추로만 바꾼 것은 적기(input)가 일어나지 않아
+ * 떠날까요 보호(InputGuard)와 보관(FormKeeper)이 몰랐다(4차 검토 11). 되채워 넣은 것은 REFILLED 로 따로 알린다.
+ */
+export const EDITED = "p8:edited";
 const tellEdited = (form: HTMLFormElement | null) => {
-  if (form) window.dispatchEvent(new CustomEvent<HTMLFormElement>(REFILLED, { detail: form }));
+  if (form) window.dispatchEvent(new CustomEvent<HTMLFormElement>(EDITED, { detail: form }));
 };
 
-/** 등록된 덩어리. 넣은 물건(it)은 부품이 살아 있는 동안 같다: 다시 그려져 새로 선 덩어리인지 가릴 때 쓴다 */
-const live = new Set<{ readonly now: KeepGroup }>();
+/** 보관하는 꼴(FormKeeper 의 Rec.groups). text: 다시 넣지 못할 때 보일 글 */
+export type KeptGroup = { key: string; orig: unknown; mine: unknown; open?: unknown; text: string };
+/**
+ * 등록된 덩어리. 부품이 살아 있는 동안 같은 물건이다: 다시 그려져 새로 선 덩어리인지 가릴 때 쓴다.
+ * last: 화면에서 빠질 때 적혀 있던 것(없으면 null). 다른 사람이 그 줄을 지우거나 잠가 부품만 빠져도, 줄 하나만 저장하느라 폼을 보내지 않았어도 FormKeeper 가 이것으로 알린다(4차 검토 6)
+ */
+export type KeepItem = { readonly now: KeepGroup; last?: KeptGroup | null };
+const live = new Set<KeepItem>();
+/** 이 덩어리가 아직 화면에 있는가 */
+export const isLive = (it: KeepItem) => live.has(it);
+/** 덩어리에 적던 것. 화면에서 빠졌으면 빠질 때의 것 */
+export function keptOf(it: KeepItem): KeptGroup | null {
+  if (!live.has(it)) return it.last ?? null;
+  const x = it.now.get();
+  return x && { key: it.now.key, ...x, text: it.now.tell() };
+}
 
 /** 덩어리를 등록한다. 그릴 때마다 최신 값을 보게 한다 */
 export function useKeepGroup(g: KeepGroup) {
   const ref = useRef(g);
   useLayoutEffect(() => { ref.current = g; });
   useLayoutEffect(() => {
-    const it = { get now() { return ref.current; } };
+    const it: KeepItem = { get now() { return ref.current; } };
     live.add(it);
-    return () => { live.delete(it); };
-  }, []);
-}
-
-/**
- * 화면은 그대로인데 이 부품만 빠지면(다른 사람이 그 줄을 지웠거나 잠갔다) 적던 내용을 남긴다. 빈 글이면 남길 것이 없다.
- * 줄 하나만 저장할 때는 폼을 보내지 않아 되채우기(FormKeeper)가 모른다: 다른 줄에 적던 것이 말없이 사라졌다(4차 검토 6).
- */
-export function useVanished(key: string, tell: () => string) {
-  const ref = useRef(tell);
-  useLayoutEffect(() => {
-    ref.current = tell;
-    if (tell()) leave(key, []); // 다시 서서 적던 것까지 되채워졌으면 앞서 남긴 글을 치운다
-  });
-  useLayoutEffect(() => {
-    const path = location.pathname;
     return () => {
-      const text = isDropping(key) ? "" : ref.current();
-      // 주소는 이 화면을 걷어 낸 뒤에 바뀌므로 걷기가 끝난 다음 본다. 다른 화면으로 옮긴 것이면 「떠날까요?」에 답한 것이다
-      if (text) queueMicrotask(() => location.pathname === path && leave(key, [text]));
+      it.last = keptOf(it);
+      live.delete(it);
     };
-  }, [key]);
+  }, []);
 }
 
 /**
@@ -173,10 +173,7 @@ export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = 
   };
 }
 
-export const groupsOf = (form: HTMLFormElement): { it: object; g: KeepGroup }[] => [...live].map((it) => ({ it, g: it.now })).filter(({ g }) => g.form() === form);
+export const groupsOf = (form: HTMLFormElement): { it: KeepItem; g: KeepGroup }[] => [...live].map((it) => ({ it, g: it.now })).filter(({ g }) => g.form() === form);
 
 /** 폼 저장이 끝나 돌아왔다는 알림(폼을 함께 보낸다). FormKeeper 가 보낸다 */
 export const FORM_SAVED = "p8:formsaved";
-
-/** 되살려 채웠고 아직 저장하지 않은 폼. 화면이 바뀌어 떠날까요 보호(InputGuard)가 새로 시작할 때도 적던 폼으로 센다 */
-export const refilled = new Set<HTMLFormElement>();

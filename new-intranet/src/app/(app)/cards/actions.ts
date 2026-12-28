@@ -16,6 +16,7 @@ import { kindOf, deleteCardUse, getCardUse, insertCardUses, updateCardUse, type 
 import { cateChoiceNote, stoppedCardNote } from "@/lib/repo/masters";
 import { CATE1_ETC } from "@/lib/cateRules";
 import { activeSubteams } from "@/lib/repo/members";
+import { teamGate } from "@/lib/repo/teamGate";
 import { getProject } from "@/lib/repo/projects";
 import { josa } from "@/lib/josa";
 
@@ -108,7 +109,7 @@ export async function saveCardUse(fd: FormData) {
       if (p && c.event_num !== p.pro_num && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트로는 옮길 수 없습니다.");
       // 변경 기록은 저장과 같은 트랜잭션에서, 저장한 바로 그 모습으로(동시-16: 예전엔 트랜잭션 밖에서 다시 읽어 그사이 남이 고친 값이 적힐 수 있었다)
       await updateCardUse(c.num, str(fd, "_ver", 40), v, items[0], me, async (conn, before) =>
-        audit(me, { kind: "card", action: "수정", num: c.num, pro: p?.pro_num, title: `${v.card_gbn} · ${items[0].reason}`, before, after: await getCardUse(c.num, conn) }, conn));
+        audit(me, { kind: "card", action: "수정", num: c.num, pro: p?.pro_num, title: `${v.card_gbn} · ${items[0].reason}`, before, after: await getCardUse(c.num, conn) }, conn), teamGate(v.neo_subteam, c.neo_subteam));
       redirect(withMsg(safePath(str(fd, "back", 1000), "/cards"), p ? "수정했습니다. 프로젝트 실행가에도 반영됐습니다." : "수정했습니다."));
     }
     if (!p) {
@@ -120,7 +121,7 @@ export async function saveCardUse(fd: FormData) {
           const neo = await getCardUse(id, conn);
           await audit(me, { kind: "card", action: "추가", num: id, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo, note: gubun }, conn);
         }
-      });
+      }, teamGate(v.neo_subteam));
       redirect(withMsg(glist, `${gubun} ${items.length}건 등록했습니다. (이 구분만 보는 중)`));
     }
     if (projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트에는 법인카드 사용을 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.");
@@ -132,7 +133,7 @@ export async function saveCardUse(fd: FormData) {
         const neo = await getCardUse(id, conn);
         await audit(me, { kind: "card", action: "추가", num: id, pro: p.pro_num, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo }, conn);
       }
-    });
+    }, teamGate(v.neo_subteam));
     redirect(withMsg(list, `${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다. (이 프로젝트에 등록된 내역만 보는 중)`));
   }, "/cards");
 }

@@ -47,9 +47,13 @@ describe("로그인 실패 잠금 (로컬 DB)", () => {
     expect(await verifyLogin(ID, PASS)).toEqual({ ok: false, locked: true });
     expect((await lockedLogins()).has(ID)).toBe(true);
     let audited = false;
-    expect(await unlockLogin(ID, async () => { audited = true; })).toBe(true);
+    const seen = (await lockedLogins()).get(ID)!;
+    expect(await unlockLogin(ID, "2020-01-01 00:00:00", async () => { audited = true; })).toBe("again"); // 화면이 본 잠금이 아니면 풀지 않는다
+    expect(audited).toBe(false);
+    expect((await state())?.locked_at).not.toBeNull();
+    expect(await unlockLogin(ID, seen, async () => { audited = true; })).toBe("done");
     expect(audited).toBe(true);
-    expect(await unlockLogin(ID)).toBe(false); // 이미 풀림
+    expect(await unlockLogin(ID, seen)).toBe("free"); // 이미 풀림
     expect((await verifyLogin(ID, PASS)).ok).toBe(true);
   });
 

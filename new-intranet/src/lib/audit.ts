@@ -21,7 +21,8 @@ type RowLike = object | null | undefined;
 /** 값을 남기지 않는 칸 (비밀번호) */
 const SECRET = new Set(["neo_pass", "pass_hash", "smtpPass", "pass"]);
 /** 전후 비교에서 빼는 칸: 저장할 때마다 바뀌는 시각 등 */
-const NOISE = new Set(["app_date", "modi_date", "enter_date", "updated_at", "write_date", "wdate"]);
+/* pass_ver: 비밀번호가 바뀌었는지 가리는 화면 지문용 값(repo/members PASS_VER). 비밀번호를 바꾼 사실은 note 로 남긴다 */
+const NOISE = new Set(["pass_ver", "app_date", "modi_date", "enter_date", "updated_at", "write_date", "wdate"]);
 /** 저장된 칸이 아니라 화면에 보이려고 읽을 때 만든 글자(repo/lines LINE_COLS). 업체를 고치면 한 번 고친 것이 두 칸 바뀐 것으로 남았다 */
 const SHOWN = new Set(["company_text", "remark_text"]);
 const MAX_VALUE = 500;

@@ -11,7 +11,7 @@ import { checkSeen } from "./fresh";
 import { verOf } from "./ver";
 import { FormError } from "./form";
 import { TAX_MODE_LABEL } from "./taxFormula";
-import { isSealed, seal, unseal } from "./secretBox";
+import { isSealed, seal, secretMark, unseal } from "./secretBox";
 import { logError } from "./log";
 
 const TTL_MS = 5000;
@@ -68,8 +68,14 @@ export const forgetSettings = () => {
   globalThis.__plant8Settings = undefined;
 };
 
+/**
+ * 지문을 만들 묶음 값. 비밀 칸은 서버 열쇠로 뒤섞은 표시로 바꾼다: 예전엔 「(있음)」만 넣어, 두 관리자가 메일 비밀번호만 각각 바꾸면
+ * 겹친 줄 모르고 나중 것이 덮었다(5차 검토 41). 표시로는 비밀번호를 알아낼 수 없다(secretBox.secretMark)
+ */
+const snapOf = (st: Settings, keys: readonly (keyof Settings)[]) =>
+  Object.fromEntries(Object.entries(sectionSnap(st, keys)).map(([k, v]) => [k, SECRET_KEYS.has(k) ? secretMark(String(st[k as keyof Settings] ?? "")) : v]));
 /** 설정 화면 묶음의 지문 (화면이 _ver 로 보내고, 저장이 잠근 뒤 다시 만들어 견준다) */
-export const settingsVer = (st: Settings, keys: readonly (keyof Settings)[]) => verOf(sectionSnap(st, keys), [...keys]);
+export const settingsVer = (st: Settings, keys: readonly (keyof Settings)[]) => verOf(snapOf(st, keys), [...keys]);
 
 /** 설정 저장끼리 차례로 돌게 하는 잠금 이름 (설정은 키마다 한 줄이라, 없는 키까지 함께 잠그려고 이름 잠금을 쓴다) */
 const SETTINGS_LOCK = { name: "plant8_settings", busy: () => new FormError("다른 사람이 설정을 저장하는 중입니다. 잠시 뒤 다시 저장해 주세요.") };
@@ -80,11 +86,12 @@ const SETTINGS_LOCK = { name: "plant8_settings", busy: () => new FormError("다�
  * 잠그고 다시 확인: 설정 잠금을 잡은 뒤 지금 설정을 다시 읽어
  *   - seen 을 주면(설정 화면) 그 묶음 칸의 지문이 화면을 열 때와 같을 때만 저장하고, 묶음이 바꾸는 칸이 seen.keys 안인지 본다.
  *   - patch 를 함수로 주면 잠근 뒤 읽은 지금 설정으로 만든다(세금 구분 합치기·팀 이름 바꾸기처럼 지금 값에서 계산하는 저장).
+ *     함수 안에서 다른 표를 읽거나 잠글 때는 받은 연결(c)을 쓴다: 다른 연결로 읽으면 이 저장이 잠근 뒤의 모습이 아니다.
  *   seen 이 null 인 것은 화면 없이 지금 값에서 계산하는 저장(팀 이름 바꾸기·시험)뿐이다.
  * also: 설정과 함께 바꿔야 하는 다른 표의 변경(팀 이름 바꾸기 등). 같은 트랜잭션에서 먼저 실행해, 하나라도 실패하면 아무것도 바뀌지 않는다.
  */
 export async function saveSettings(
-  patch: SettingsPatch | ((cur: Settings) => SettingsPatch | Promise<SettingsPatch>),
+  patch: SettingsPatch | ((cur: Settings, c: Db) => SettingsPatch | Promise<SettingsPatch>),
   actor: Pick<Member, "neo_id" | "neo_name">,
   also: ((c: Db, cur: Settings, patch: SettingsPatch) => Promise<void>) | undefined,
   seen: { keys: readonly (keyof Settings)[]; ver: string } | null,
@@ -96,8 +103,8 @@ export async function saveSettings(
     changed.length = 0; // 교착으로 tx 가 다시 하면 처음부터 다시 센다
     const raw = await readRaw(c);
     const cur = parseSettings(raw);
-    if (seen) checkSeen(seen.ver, sectionSnap(cur, seen.keys), seen.keys);
-    const p = typeof patch === "function" ? await patch(cur) : patch;
+    if (seen) checkSeen(seen.ver, snapOf(cur, seen.keys), seen.keys);
+    const p = typeof patch === "function" ? await patch(cur, c) : patch;
     const outside = seen ? Object.keys(p).filter((k) => !(seen.keys as readonly string[]).includes(k)) : [];
     if (outside.length) throw new Error(`설정 묶음 밖의 칸을 저장하려 함: ${outside.join(", ")}`);
     if (also) await also(c, cur, p);
@@ -125,8 +132,9 @@ export async function saveSettings(
     if (!changed.length) return;
     // 변경 기록: 바뀐 칸의 전후 값 (메일 비밀번호는 값 없이 바꿨다는 사실만). 설정 저장과 같은 트랜잭션
     // 목록은 읽기 쉽게 쉼표로 잇는다
+    // 지운 세금 구분은 목록 끝에 남으므로 「(지움)」을 붙인다. 예전엔 붙이지 않아 전후 글이 같아져, 지운 기록이 남지 않았다(5차 검토 79)
     const showOf = (k: keyof Settings, v: Settings[keyof Settings]) =>
-      SECRET_KEYS.has(k) ? (v ? "(있음)" : "") : Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : x.mode === "none" ? `${x.name}(계산 없음)` : `${x.name}(${TAX_MODE_LABEL[x.mode]}: ${x.formula})`)).join(", ") : typeof v === "boolean" ? (v ? "켜기" : "끄기") : encodeSetting(k, v);
+      SECRET_KEYS.has(k) ? (v ? "(있음)" : "") : Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : `${x.name}(${x.mode === "none" ? "계산 없음" : `${TAX_MODE_LABEL[x.mode]}: ${x.formula}`})${x.off ? "(지움)" : ""}`)).join(", ") : typeof v === "boolean" ? (v ? "켜기" : "끄기") : encodeSetting(k, v);
     const pick = (src: Settings) =>
       Object.fromEntries(changed.map((k) => [k, showOf(k as keyof Settings, src[k as keyof Settings])]));
     const afterAll = parseSettings(await readRaw(c));

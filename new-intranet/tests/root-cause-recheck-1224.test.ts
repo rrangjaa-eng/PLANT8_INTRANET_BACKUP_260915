@@ -134,11 +134,11 @@ describe("줄 쓰기는 잠근 줄만", () => {
       await exec("UPDATE QUOTATION_LINE SET card_num = ?, pay_status = '법카사용' WHERE num = ?", [use.insertId, n]);
       const seen = (await getLine(n))!;
       const ver = verOf(seen, LINE_DELETE_VER);
-      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver, mayDropOrphanCard: true }))).rejects.toThrow(/고칠 수 없습니다/);
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver, mayDropOrphanCard: true }))).rejects.toThrow(/법인카드 사용 항목이라 지울 수 없습니다/);
       await exec("DELETE FROM CARD_USED WHERE num = ?", [use.insertId]);
       await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: "옛 화면", mayDropOrphanCard: true }))).rejects.toThrow(/지우지 않았습니다/);
       await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver, mayDropOrphanCard: true }))).resolves.toMatchObject({ num: n });
-      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver }))).rejects.toThrow(/고칠 수 없습니다/);
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver }))).rejects.toThrow(/법인카드 사용 항목이라 지울 수 없습니다/);
     } finally {
       await exec("DELETE FROM CARD_USED WHERE num = ?", [use.insertId]);
       await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [n]);

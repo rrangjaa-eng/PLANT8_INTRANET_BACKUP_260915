@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, useTransition
 import { useRouter } from "next/navigation";
 import type { Reply } from "@/lib/action";
 import { nextToast, NO_TOAST, type Toast } from "@/lib/lineNotes";
-import { keepBefore, leaving } from "./keepDirect";
+import { movedAway, reloadIfOld } from "./FormKeeper";
 import { rowAt } from "./rowArrival";
 
 /**
@@ -26,7 +26,7 @@ export const hush = (only?: string) => { if (only === undefined || state.toast.m
 
 /**
  * 줄에서 바로 하는 저장(이동·복사·수정·등록) 하나를 보낸다. 화면을 옮기지 않으므로 다른 줄에 적던 내용이 남는다.
- * 로그인이 풀렸으면 로그인 화면으로 옮겨 가므로, 보내기 전에 적던 내용을 보관한다(keepBefore).
+ * 로그인이 풀렸거나 프로젝트가 지워졌으면 다른 화면으로 옮겨 간다: 적던 것은 FormKeeper 가 되채우거나 글로 남긴다.
  * 거절만으로는 화면을 새로 받지 않는다. 새로 받아야 하는 거절은 서버가 stale 로 알린다.
  */
 export function useRowAct() {
@@ -35,21 +35,19 @@ export function useRowAct() {
   const run = (act: () => Promise<Reply>, o: { done?: (r: Reply) => void; say?: (r: Reply) => Parameters<typeof tell>[0]; rest?: boolean } = {}) => {
     if (busy) return;
     hush();
-    const back = keepBefore();
     set({ flying: state.flying + 1 });
     start(async () => {
       let r: Reply | undefined;
       try {
         r = await act();
       } catch (e) {
-        if (leaving(e)) return;
-        back();
+        if (reloadIfOld(e)) return;
+        if (movedAway(e)) return;
         return tell({ ok: false, msg: "응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 저장됐어도 두 번 저장되지 않습니다." });
       } finally {
         set({ flying: Math.max(0, state.flying - 1) });
       }
-      if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중: 보관한 것을 그대로 둔다
-      back();
+      if (!r) return;
       tell(o.say?.(r) ?? r, o.rest);
       // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
       if (r.ok) window.dispatchEvent(new Event("p8:saved"));

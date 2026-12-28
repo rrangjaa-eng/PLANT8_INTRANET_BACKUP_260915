@@ -382,9 +382,12 @@ export async function insertProject(
   at: string = nowKst(),
   /** 같은 트랜잭션에서 할 일(변경 기록, 동시-16). neo: 방금 저장한 모습 */
   alsoDo?: (c: Db, neo: Project | undefined) => Promise<unknown>,
+  /** 트랜잭션 맨 앞에서 할 일(고른 팀이 아직 있는지: teamGate.teamGate) */
+  first?: (c: import("mysql2/promise").PoolConnection) => Promise<unknown>,
 ): Promise<{ id: number; code: string }> {
   const d = projectDates(v.start_date, v.end_date);
   return withCodeLock(async (conn) => {
+    if (first) await first(conn);
     // 번호의 해는 행사 시작일 기준: 내년에 시작하는 행사는 내년 번호를 받는다
     const prefix = codePrefixFor(d?.project_edate, at);
     const code = nextCode(prefix, await issuedMax(prefix, conn));
@@ -418,9 +421,12 @@ export async function updateProject(
   actor?: Member,
   /** 같은 트랜잭션 안에서 함께 할 일 (이월 표시 지우기·변경 기록 등). before·after: 잠근 뒤 읽은 저장 전·후 모습 */
   alsoDo?: (c: Db, r: { before: Project; after: Project | undefined }) => Promise<void>,
+  /** 트랜잭션 맨 앞에서 할 일(고른 팀이 아직 있는지: teamGate.teamGate) */
+  first?: (c: import("mysql2/promise").PoolConnection) => Promise<unknown>,
 ): Promise<{ reopened: boolean; before: Project }> {
   const d = projectDates(v.start_date, v.end_date);
   return tx(async (c) => {
+    if (first) await first(c);
     const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 지워진 프로젝트입니다.", open: (p) => {
       // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다
       if (actor && !isMgmt(actor) && projectLocked(p)) throw new FormError("그사이 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
@@ -700,7 +706,7 @@ export async function reopenLeaderReview(proNum: number, actor: Member, what: st
 }
 
 /** 팀장 승인을 풀었을 때 저장 완료 문구 뒤에 붙이는 안내 */
-export const REOPEN_NOTE = " 팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풀었습니다. 팀장이 다시 승인해야 관리팀으로 넘어갑니다.";
+export { REOPEN_NOTE } from "../rules";
 
 export async function resetProjectFlags(proNum: number, actor: Member, reason = ""): Promise<boolean> {
   return tx(async (c) => {

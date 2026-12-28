@@ -25,6 +25,14 @@ export function resolveReason(pick: string, typed: string, list: readonly string
   return list.includes(p) ? p : "";
 }
 
+/** 사유가 빈 채로 온 까닭(resolveReason 이 "" 일 때). 화면을 연 뒤 설정에서 빠진 사유는 적는 칸이 없으므로 적으라고 하지 않는다(5차 검토 77) */
+export function reasonMissing(pick: string, label: string): string {
+  const p = pick.trim();
+  if (!p) return `${label}를 골라 주세요.`;
+  if (p === REASON_ETC) return `${label}를 적어 주세요.`;
+  return `고른 ${label} 「${p}」${josa(p, "은는")} 그사이 설정에서 빠졌습니다. 다시 골라 주세요.`;
+}
+
 /** 사유 목록 검사. 문제가 있으면 안내 문구, 없으면 "" */
 export function checkReasons(list: string[], label: string): string {
   if (list.length > 20) return `${label}는 20개까지 둘 수 있습니다.`;

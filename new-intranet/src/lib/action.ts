@@ -144,6 +144,8 @@ export type Reply = {
   num?: number;
   /** 항목의 순서를 옮긴 저장: 옮기기 전·후 몇 번째인가(1부터). 같으면 이미 그쪽에 있어 옮기지 않았다 */
   moved?: Moved;
+  /** 안내가 가리키는 견적 항목 번호: 검색 조건에 맞지 않아도 표에 보인다(components/LineCells 의 LineBody) */
+  line?: number;
 };
 export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
   return withOnceSlot("reply", async () => {
@@ -277,9 +279,9 @@ export async function claimRow(token: string, c: Db, sig: string): Promise<{ fir
   return { first: false, same: !was?.body_sig || was.body_sig === sig, ref: was?.made_ref ?? null };
 }
 /** 이 줄 표가 이미 쓰였는가(저장하기 전, 권한·잠금 검사보다 먼저 볼 때). 안 쓰였으면 null */
-export async function rowUsed(token: string): Promise<{ same: (sig: string) => boolean } | null> {
-  const was = await one<{ body_sig: string | null }>("SELECT body_sig FROM app_submit_token WHERE token = ?", [token]);
-  return was ? { same: (sig) => !was.body_sig || was.body_sig === sig } : null;
+export async function rowUsed(token: string): Promise<{ same: (sig: string) => boolean; ref: string | null } | null> {
+  const was = await one<{ body_sig: string | null; made_ref: string | null }>("SELECT body_sig, made_ref FROM app_submit_token WHERE token = ?", [token]);
+  return was ? { same: (sig) => !was.body_sig || was.body_sig === sig, ref: was.made_ref } : null;
 }
 /** claimRow 로 받은 줄이 만든 자료를 표에 적는다(같은 트랜잭션에서) */
 export const noteRow = (token: string, ref: string | number, c: Db) => exec("UPDATE app_submit_token SET made_ref = ? WHERE token = ?", [String(ref), token], c);

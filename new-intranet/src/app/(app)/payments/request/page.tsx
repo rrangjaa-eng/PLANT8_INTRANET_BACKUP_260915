@@ -1,5 +1,4 @@
 import { DateInput } from "@/components/DateInput";
-import { QUO_NUM_LEN } from "@/lib/schema";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
@@ -10,7 +9,7 @@ import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { AUTO_PASS_LABEL, groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
+import { AUTO_PASS_LABEL, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, payNotes, requestAmounts } from "@/lib/payAmount";
@@ -18,7 +17,7 @@ import { PayDateReason } from "@/components/PayDateReason";
 import { dateReasonOf } from "@/lib/repo/paymentNotes";
 import { accountComplete, paymentAccount, payeesOf, registeredAccountCheck } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
-import { execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_VER, paymentAmount, paymentForLine, paymentVisible, signers } from "@/lib/repo/payments";
+import { execSum, frozenCalcs, frozenPayOf, getPayment, PAYMENT_VER, paymentAmount, paymentVisible, signers } from "@/lib/repo/payments";
 import { approvalLog } from "@/lib/repo/projects";
 import { getMemberById } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
@@ -36,6 +35,7 @@ import { PayeeFields } from "@/components/PayeeFields";
 import { Once } from "@/components/Once";
 import { getSettings } from "@/lib/settings";
 import { taxSaveBlock } from "@/lib/settingsRules";
+import { newRequestStop } from "../newRequest";
 import { notePaymentPrint, savePayDue, savePaymentAction } from "../actions";
 import { josa } from "@/lib/josa";
 import { ACCOUNT_DIFF } from "@/components/AccountDiff";
@@ -70,20 +70,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const lines = await getLines(proNum, lineNums);
 
   if (!existing) {
-    // 새로 쓸 수 없는 경우는 빈 요청서를 보여 주지 않고 페이먼트 화면으로 돌려보내 까닭을 알려 준다
-    if (lines.length !== lineNums.length) redirect(withMsg(linesPage, "고른 항목을 찾을 수 없습니다. 이미 지워졌을 수 있습니다. 다시 골라 주세요.", "error"));
-    for (const l of lines) {
-      const made = await paymentForLine(proNum, l.num);
-      if (made) {
-        if (lines.length === 1 && (await paymentVisible(me, made))) redirect(withMsg(`/payments/request?num=${made.num}`, "이 항목은 이미 페이먼트가 있어 그 페이먼트를 열었습니다."));
-        if (lines.length === 1) redirect(withMsg(linesPage, `이 항목은 이미 다른 사람이 올린 페이먼트(P.NO ${made.num})가 있습니다.`, "error"));
-        redirect(withMsg(linesPage, `고른 항목 가운데 이미 페이먼트(P.NO ${made.num})가 있는 항목이 있습니다. 그 항목을 빼고 다시 골라 주세요.`, "error"));
-      }
-      if (!isOpenLine(l)) redirect(withMsg(linesPage, `고른 항목 가운데 페이먼트로 올릴 수 없는 항목(${lineStatusOf(l)})이 있습니다.`, "error"));
-    }
-    const why = groupPickProblem(lines.map((l) => l.quo_company));
-    if (why) redirect(withMsg(linesPage, why + (projectLocked(p) && lines.some((l) => !(l.quo_company ?? "").trim()) ? " 관리팀·대표 승인이 끝난 프로젝트라 항목을 고칠 수 없습니다." : ""), "error"));
-    if (lineNums.join(",").length > QUO_NUM_LEN) redirect(withMsg(linesPage, `한 페이먼트에 묶은 항목이 너무 많습니다(${lineNums.length}건). 항목을 나눠 두 장으로 요청해 주세요.`, "error"));
+    // 새로 쓸 수 없는 경우는 빈 요청서를 보여 주지 않고 돌려보내 까닭을 알려 준다(저장과 같은 규칙)
+    const stop = await newRequestStop({ me, project: p, proNum, lineNums, lines, typed: !!q.error });
+    if (stop) redirect(stop);
   }
 
   const company = existing?.com_name ?? lines[lines.length - 1]?.quo_company ?? "";
@@ -92,8 +81,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const companyChanged = !!existing && paymentEditable(existing) && lineCompany.length === 1 && !!lineCompany[0] && lineCompany[0] !== (existing.com_name ?? "").trim();
   const payeeOf = companyChanged ? lineCompany[0] : company;
   // 입금 계좌 규칙은 repo/accounts.payeesOf 하나(저장할 때 서버도 같은 함수로 다시 확인한다)
-  const { payees, problem: noPayee } = !existing || companyChanged ? await payeesOf(payeeOf) : { payees: [], problem: null };
-  if (!existing && noPayee) redirect(withMsg(linesPage, noPayee, "error"));
+  const { payees } = !existing || companyChanged ? await payeesOf(payeeOf) : { payees: [] };
   // 같은 이름의 등록 업체가 여럿이어도 계좌가 모두 같으면 고를 필요가 없다
   const distinct = new Set(payees.map((x) => `${x.bank}|${x.account}|${x.holder}`)).size;
   const auto = distinct === 1 ? payees[0] : undefined;
@@ -210,7 +198,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {existing && editable && (form.refill || companyDiffers) && (
         <div className="flash error noprint" role="alert">
           {form.refill && <>항목의 실행가가 바뀌어 금액 칸을 새 실행가 합계({won(sumExec)})로 다시 계산해 채웠습니다. 지급 금액 {won(toInt(existing.pay_money))} → {won(expectedPay)}. 아직 저장 전입니다. 금액을 확인하고 {requestable ? "「저장하고 승인요청」(또는 「저장만」)" : "「저장」"}을 눌러야 바뀐 금액으로 올라갑니다.<br /></>}
-          {companyDiffers && <>항목의 업체명({lineCompany.join(", ") || "없음"})이 이 페이먼트의 업체({existing.com_name})와 다릅니다. 저장하면 항목의 업체명으로 맞춰집니다.{companyChanged ? (payees.length ? " 담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : " 새 업체가 「업체등록」에 없거나 계좌가 비어 있어 입금 계좌를 비워 두었습니다. 업체등록을 먼저 채워 주세요.") + " 인쇄는 저장한 뒤에 할 수 있습니다." : ""}</>}
+          {companyDiffers && <>항목의 업체명({lineCompany.join(", ") || "없음"})이 이 페이먼트의 업체({existing.com_name})와 다릅니다. 저장하면 항목의 업체명으로 맞춰집니다.{companyChanged ? (auto ? " 담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : payees.length ? ` 「${payeeOf}」 이름으로 등록된 계좌가 ${distinct}개라 담당자·입금 계좌를 비워 두었습니다. 아래에서 지급할 곳을 골라 주세요.` : " 새 업체가 「업체등록」에 없거나 계좌가 비어 있어 입금 계좌를 비워 두었습니다. 업체등록을 먼저 채워 주세요.") + " 인쇄는 저장한 뒤에 할 수 있습니다." : ""}</>}
         </div>
       )}
       <dl className="meta">
@@ -256,7 +244,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <input type="hidden" name="_payee_company" value={payeeOf.trim()} />
         {editable && taxBlocked && <p className="wide error" role="alert">{taxBlocked}</p>}
         <fieldset disabled={!editable} className="wide fields">
-          <TaxMoney supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} />
+          <TaxMoney of={String(sumExec)} supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} />
           {existing && editable && !accountComplete(acc) && <p className="wide error">은행·계좌번호·예금주 가운데 비어 있는 칸이 있습니다. 예전 계좌 칸 「{existing.pay_account}」을 보고 채워 주세요. 세 칸이 다 있어야 저장됩니다.</p>}
           <PayeeFields of={payeeOf.trim()} name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} choices={distinct > 1 ? payees : []} />
           <PayDateReason date={v.pay_date} reason={dateReason} options={payDateReasons} lenient={!!existing && !dateReason && !!v.pay_date}
@@ -288,12 +276,12 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
             </tr></tbody>
           </table>
           <div className="row-actions noprint">
-            <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueDefault={adminTeam ? due || toIso(existing.pay_date) : undefined} dueSaved={due} />
+            <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueSaved={adminTeam ? due : undefined} />
             {paymentDueEditable(me, existing) && !paymentActions(me, existing).includes("adminApprove") && (
               <ActionForm action={savePayDue} data-keep={dueKeep(existing.num)} className="due-edit">
                 <input type="hidden" name="num" value={existing.num} />
                 <input type="hidden" name="back" value={back} />
-                <label>지급예정일 <PayDueField saved={due} shown={due} /></label>
+                <label>지급예정일 <PayDueField saved={due} wish={toIso(existing.pay_date)} /></label>
                 <button className="btn small" type="submit">지급예정일 저장</button>
               </ActionForm>
             )}

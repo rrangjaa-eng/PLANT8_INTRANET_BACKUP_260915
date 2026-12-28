@@ -4,7 +4,7 @@ import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
 import { fmtAmount } from "@/lib/money";
 import { rowLabel, rowName } from "@/lib/form";
-import { checkFormula, FORMULA_MAX, ruleCalc, TAX_MODE_LABEL, type TaxMode, type TaxRule } from "@/lib/taxFormula";
+import { checkFormula, FORMULA_MAX, ruleCalc, sameTaxRules, TAX_MODE_LABEL, type TaxMode, type TaxRule } from "@/lib/taxFormula";
 
 const won = (n: number) => `${fmtAmount(n)}원`;
 const SAMPLES = [1_000_000, 123_456];
@@ -12,7 +12,6 @@ const MODES = Object.keys(TAX_MODE_LABEL) as TaxMode[];
 
 type Row = TaxRule & { key: number };
 const cleanOf = (rows: TaxRule[]) => rows.map((r) => ({ id: r.id ?? "", name: r.name.trim(), mode: r.mode, formula: r.mode === "none" ? "" : r.formula.trim() }));
-const same = (a: TaxRule[], b: TaxRule[]) => JSON.stringify(cleanOf(a)) === JSON.stringify(cleanOf(b));
 
 /**
  * 시스템 설정의 세금 구분 표: 구분 이름 · 계산 방식 · 계산식 · 미리 보기.
@@ -24,7 +23,7 @@ const same = (a: TaxRule[], b: TaxRule[]) => JSON.stringify(cleanOf(a)) === JSON
 export function TaxRulesEditor(props: { rules: TaxRule[] }) {
   const next = useRef(0);
   const keyed = (list: TaxRule[]): Row[] => list.map((r) => ({ ...r, key: next.current++ }));
-  const { box, val: rows, setVal: setRows, clash, take } = useKeptValue<TaxRule[], Row[]>({ key: "taxRules", now: props.rules, same, load: keyed, tell: (v) => `세금 구분: ${cleanOf(v).map((r) => (r.formula ? `${r.name} (${r.formula})` : r.name)).join(", ")}` });
+  const { box, val: rows, setVal: setRows, clash, take } = useKeptValue<TaxRule[], Row[]>({ key: "taxRules", now: props.rules, same: sameTaxRules, load: keyed, tell: (v) => `세금 구분: ${cleanOf(v).map((r) => (r.formula ? `${r.name} (${r.formula})` : r.name)).join(", ")}` });
   const set = (key: number, patch: Partial<TaxRule>) => setRows((list) => list.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const move = (i: number, d: number) =>
     setRows((list) => {

@@ -60,7 +60,7 @@ export function PayWishCell({ p, why }: { p: PaymentRow; why?: string | null }) 
  * 지급예정일 칸(균형-03). 페이먼트 목록과 결재 대기가 이 부품 하나로 그린다(예전엔 두 화면이 따로 적어 미리 넣는 날짜가 달랐다).
  * 고칠 수 있으면 날짜 칸+「저장」, 아니면 날짜 또는 「-」. 관리팀 승인 단추가 같은 줄에 있으면(approveForm)
  * 날짜 칸을 그 승인 폼(adm-번호)에 묶어 「저장」과 「승인」이 같은 날짜를 보낸다. 아니면 날짜만 저장하는 폼을 따로 둔다.
- * 아직 저장하지 않은 날짜(희망일을 미리 넣어 둔 것)는 「저장 전」으로 구분한다.
+ * 아직 저장하지 않은 날짜에는 PayDueField 가 「저장 전」을 붙인다.
  */
 export function PayDueCell({ p, editable, approveForm, back }: { p: PaymentRow; editable: boolean; approveForm: boolean; back: string }) {
   if (!editable) return <td className="due" data-l="지급예정일">{orDash(showDate(p.due_date))}</td>;
@@ -74,9 +74,8 @@ export function PayDueCell({ p, editable, approveForm, back }: { p: PaymentRow; 
             <input type="hidden" name="back" value={back} />
           </ActionForm>
         )}
-        <PayDueField form={form} saved={p.due_date ?? ""} shown={p.due_date ?? toIso(p.pay_date)} label={`P.NO ${p.num} 지급예정일`} />
+        <PayDueField form={form} saved={p.due_date ?? ""} wish={toIso(p.pay_date)} approve={approveForm} label={`P.NO ${p.num} 지급예정일`} />
         <button className="btn mini" type="submit" form={form} formAction={savePayDue} aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
-        {!p.due_date && <span className="sub due-unsaved">저장 전</span>}
       </span>
     </td>
   );

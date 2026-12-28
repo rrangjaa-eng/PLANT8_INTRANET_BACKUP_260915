@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { clashText, mergeMine, savedNow } from "@/lib/mergeMine";
-import { mergeRow, openClash, takeOther } from "@/lib/lineMerge";
+import { BLANK, isAdjust, mergeRow, newLineTouched, openClash, takeOther } from "@/lib/lineMerge";
 import { readFileSync } from "node:fs";
 import { bulkProblem } from "@/lib/ver";
 
@@ -86,8 +86,39 @@ describe("되돌아온 화면에서 지금 저장된 값(savedNow)", () => {
   });
 });
 
+describe("실행가와 「조정」은 한 묶음", () => {
+  const base = { ...BLANK, c1: 3, t2: "음향", exe: "1,000" };
+  it("한 사람의 실행가에 다른 사람의 「조정」이 붙어 지급 없는 줄이 되지 않는다(5차 검토 20)", () => {
+    const now = { ...base, exe: "-100", adj: true };
+    const r = mergeRow(base, { ...base, exe: "200" }, now);
+    expect(r.vals).toMatchObject({ exe: "200", adj: false });
+    expect(r.clash).toEqual(["exe"]);
+    const t = takeOther("exe", r.vals, now);
+    expect([t.exe, isAdjust(t)]).toEqual(["-100", true]);
+  });
+  it("마이너스 실행가는 고르지 않아도 조정이라, 표시만 다른 것은 고친 것이 아니다", () => {
+    const now = { ...base, exe: "-100", adj: true };
+    expect(mergeRow({ ...now, adj: false }, { ...now, adj: false }, now).clash).toEqual([]);
+  });
+  it("그사이 페이먼트에 묶여 바꿀 수 없게 된 「조정」은 저장된 값을 따르고, 버린 것을 알린다(5차 검토 9)", () => {
+    const r = mergeRow(base, { ...base, adj: true, remark: "사유" }, base, [], false);
+    expect(r).toMatchObject({ adjLost: true, clash: [], vals: { adj: false, remark: "사유" } });
+    expect(mergeRow(base, { ...base, remark: "사유" }, base, [], false).adjLost).toBe(false);
+  });
+});
+
+describe("새 줄에 적은 것이 있는가(newLineTouched)", () => {
+  it("수량·일수만 고친 줄도 적은 줄이다. 처음 값(1·빈칸)과 「조정」만으로는 아니다(5차 검토 8)", () => {
+    expect(newLineTouched(BLANK)).toBe(false);
+    expect(newLineTouched({ ...BLANK, qty: "", days: "1" })).toBe(false);
+    expect(newLineTouched({ ...BLANK, qty: "3" })).toBe(true);
+    expect(newLineTouched({ ...BLANK, days: "2" })).toBe(true);
+    expect(newLineTouched({ ...BLANK, c1: 3 })).toBe(true);
+  });
+});
+
 describe("일괄 저장을 받지 못한 까닭(bulkProblem)", () => {
-  const none = { gone: [], stuck: [], stale: [], bad: [] };
+  const none = { gone: [], locked: [], card: [], stuck: [], stale: [], bad: [], rest: true };
   it("남이 고친 항목과 지운 항목이 함께 있으면 둘 다 알린다", () => {
     const m = bulkProblem({ ...none, gone: ["「가」"], stale: ["「나」"] })!;
     expect(m).toContain("「가」 항목은 그사이 다른 사람이 지웠습니다");
@@ -99,6 +130,13 @@ describe("일괄 저장을 받지 못한 까닭(bulkProblem)", () => {
   it("많으면 다섯만 적고, 없으면 null", () => {
     expect(bulkProblem({ ...none, stuck: Array.from({ length: 7 }, (_, i) => `「${i}」`) })).toContain("외 2건");
     expect(bulkProblem(none)).toBeNull();
+  });
+  it("프로젝트 승인으로 막힌 것과 페이먼트 결재로 막힌 것을 가려 적고, 다시 채운 것이 없으면 「나머지」를 말하지 않는다(5차 검토 66)", () => {
+    const m = bulkProblem({ ...none, locked: ["「가」"], stuck: ["「나」"] })!;
+    expect(m).toMatch(/「가」 항목은 그사이 프로젝트의 관리팀·대표 승인이 나서/);
+    expect(m).toMatch(/「나」 항목은 그사이 페이먼트 결재가 진행되어/);
+    expect(m).toContain("나머지 항목은");
+    expect(bulkProblem({ ...none, gone: ["「가」"], rest: false })).not.toContain("나머지");
   });
 });
 

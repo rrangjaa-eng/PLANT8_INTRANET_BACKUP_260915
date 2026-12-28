@@ -14,7 +14,7 @@ import { claimRow, firstTime, noteRow, newOnce, reply, run } from "@/lib/action"
 import { isOnceToken as isToken, newOnceToken as newToken } from "@/lib/onceToken";
 import { FormError } from "@/lib/form";
 import { DuplicateSubmit, keepResult } from "@/lib/once";
-import { leaving } from "@/components/keepDirect";
+import { movedAway } from "@/components/FormKeeper";
 import { sendDone, sendToken, sentValues } from "@/components/sendOnce";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
@@ -166,7 +166,7 @@ describe("답이 끊긴 뒤 다시 보내기: 첫 전송이 어떻게 됐든, �
     try {
       r = await send(t, o);
     } catch (e) {
-      if (!leaving(e)) throw e;
+      if (!movedAway(e)) throw e;
     }
     if (r) sendDone(t, r);
     return { t, r };

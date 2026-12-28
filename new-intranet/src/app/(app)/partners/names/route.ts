@@ -1,5 +1,6 @@
 /** 업체명 칸의 고르기 목록(PartnerNames): 적은 글자가 든 업체명만 30곳까지. 이름만 내보낸다(계좌·연락처 없음) */
 import { requireUser } from "@/lib/session";
+import { NAMES_MAX } from "@/lib/rules";
 import { partnerNames, unknownPartners } from "@/lib/repo/masters";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +16,6 @@ export async function POST(req: Request) {
   await requireUser();
   const got: unknown = await req.json().catch(() => null);
   if (!Array.isArray(got)) return Response.json([], { status: 400 });
-  const names = got.filter((n): n is string => typeof n === "string" && n.length <= 500).slice(0, 1000);
+  const names = got.filter((n): n is string => typeof n === "string" && n.length <= 500).slice(0, NAMES_MAX);
   return Response.json(await unknownPartners(names), { headers: { "Cache-Control": "no-store" } });
 }

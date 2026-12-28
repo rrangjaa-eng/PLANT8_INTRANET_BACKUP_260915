@@ -2,6 +2,7 @@ import { Why } from "@/components/Why";
 import { getMemberByNo, listMembers, lockedLogins, MEMBER_SORT, MEMBER_VER, openWorkByMember, teamLeaders } from "@/lib/repo/members";
 import { verOf } from "@/lib/action";
 import { LeaderSave } from "@/components/LeaderSave";
+import { TeamFields } from "@/components/TeamFields";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
@@ -9,7 +10,7 @@ import { showStamp } from "@/lib/dates";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, qs, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
-import { choiceOf, deptLabel, managerLabel, MGMT_SUBTEAMS, roleOf, teamChoices } from "@/lib/roles";
+import { choiceOf, deptLabel, managerLabel, roleOf, teamChoices } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { Flash } from "@/components/Flash";
@@ -68,22 +69,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             <label className="label" htmlFor="mb-id">아이디</label><input id="mb-id" name="neo_id" defaultValue={edit?.neo_id ?? ""} readOnly={!!edit} required={!edit} maxLength={45} pattern="[A-Za-z0-9._\-]+" title="영문·숫자와 . _ - 만" autoComplete="off" />
             <label className="label" htmlFor="mb-pass">비밀번호</label><input id="mb-pass" name="neo_pass" type="password" autoComplete="new-password" placeholder={edit ? `바꿀 때만 입력 (${st.passMin}자 이상)` : `${st.passMin}자 이상`} required={!edit} minLength={st.passMin} />
             <label className="label" htmlFor="mb-mail">메일</label><input id="mb-mail" name="neo_mail" type="email" defaultValue={edit?.neo_mail ?? ""} maxLength={45} placeholder="반려 메일을 받을 주소" />
-            <label className="label" htmlFor="mb-team">팀</label>
-            <span>
-              <select id="mb-team" name="neo_subteam" defaultValue={choiceOf(ALL_SUBTEAMS, edit?.neo_subteam)} required>
-                <option value="">선택</option>
-                {ALL_SUBTEAMS.map((t) => <option key={t}>{t}</option>)}
-              </select>
-              <small className="muted"> 국은 팀에 따라 정해집니다 (대표·관리팀은 경영관리, 나머지는 기획실).</small>
-            </span>
-            <label className="label" htmlFor="mb-role">팀장 여부</label>
-            <span>
-              <select id="mb-role" name="neo_leader" defaultValue={edit && roleOf(edit).leader ? "Y" : ""}>
-                <option value="">팀장아님</option>
-                <option value="Y">팀장</option>
-              </select>
-              <small className="muted"> 고른 팀의 팀장이 됩니다. {MGMT_SUBTEAMS.join("·")}은 「팀장」이면 자기 건이 그 단계까지 바로 넘어갑니다.</small>
-            </span>
+            <TeamFields team={choiceOf(ALL_SUBTEAMS, edit?.neo_subteam)} leader={edit && roleOf(edit).leader ? "Y" : ""} teams={ALL_SUBTEAMS} />
             <label className="label" htmlFor="mb-auth">로그인</label>
             <select id="mb-auth" name="neo_auth" defaultValue={String(edit?.neo_auth ?? 1)}>
               <option value="1">허용</option>
@@ -115,14 +101,14 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <td>{m.enter_date ? showStamp(String(m.enter_date)) : <span className="muted">없음</span>}</td>
                 <td className="row-actions">
                   {locked.has(m.neo_id) && (
-                    <ActionForm action={unlockLoginAction}>
+                    <ActionForm ver={locked.get(m.neo_id)} action={unlockLoginAction}>
                       <input type="hidden" name="neo_no" value={m.neo_no} />
                       <input type="hidden" name="back" value={back} />
                       <button className="btn mini" aria-label={`${m.neo_name} 로그인 잠금 풀기`}>잠금 풀기</button>
                     </ActionForm>
                   )}
                   <a className="btn mini" href={"/members" + qs({ ...keep, edit: m.neo_no })} aria-label={`${m.neo_name} 수정`}>수정</a>
-                  <ActionForm action={removeMember}>
+                  <ActionForm ver={verOf(m, MEMBER_VER)} action={removeMember}>
                     <input type="hidden" name="neo_no" value={m.neo_no} />
                     <input type="hidden" name="back" value={back} />
                     <DelButton message={delMessage(m)} what={m.neo_name ?? m.neo_id} />

@@ -146,7 +146,7 @@ async function mergeWhile(at: RegExp, job: () => Promise<unknown>) {
 const PROJECT = "(pro_num INT PRIMARY KEY, project_name VARCHAR(100), description VARCHAR(45), po_gbn VARCHAR(45), po_number VARCHAR(45), confirm_manager CHAR(1), confirm_kuckjang CHAR(1), confirm_admin CHAR(1), confirm_ceo CHAR(1))";
 const LINE = "(num INT PRIMARY KEY, pro_num INT, quo_remark VARCHAR(50), quo_price INT, quo_soo INT)";
 const PAY = "(num INT PRIMARY KEY, pro_num INT, remark VARCHAR(50), pay_money VARCHAR(45), REQ_MANAGER VARCHAR(2), REQ_ADMIN VARCHAR(2), REQ_CEO VARCHAR(2), PAY_STATUS VARCHAR(2))";
-const TAKE = /^\s*UPDATE .*JOIN .*app_sync_take/s;
+const TAKE = /^\s*UPDATE .*app_sync_take/s;
 
 describe("가져오는 동안의 저장", () => {
   const base = async () => {

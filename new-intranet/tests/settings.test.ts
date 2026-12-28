@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { checkTeams, DEFAULTS, encodeSetting, isMailPort, linesOf, parseSettings, taxSaveBlock, yearList } from "@/lib/settingsRules";
 import { diffRows, valuesOf } from "@/lib/audit";
-import { checkReasons, REASON_ETC, resolveReason } from "@/lib/reasons";
+import { checkReasons, REASON_ETC, reasonMissing, resolveReason } from "@/lib/reasons";
 import { checkFormula, checkTaxRules, ruleCalc, rulesOf, taxCalcBy, type TaxMode } from "@/lib/taxFormula";
 import { fieldLabel, parseDetail } from "@/lib/auditLabels";
 
@@ -157,6 +157,11 @@ describe("사유 고르기", () => {
     expect(resolveReason(REASON_ETC, "  직접 적음 ", list)).toBe("직접 적음");
     expect(resolveReason(REASON_ETC, "  ", list)).toBe("");
     expect(resolveReason(REASON_ETC, "x", [])).toBe("x");
+  });
+  it("사유가 빈 까닭: 안 고름·기타인데 안 적음·설정에서 빠짐을 나눠 알린다", () => {
+    expect(reasonMissing("", "반려 사유")).toBe("반려 사유를 골라 주세요.");
+    expect(reasonMissing(REASON_ETC, "반려 사유")).toBe("반려 사유를 적어 주세요.");
+    expect(reasonMissing("중복 요청", "반려 사유")).toMatch(/「중복 요청」은 그사이 설정에서 빠졌습니다. 다시 골라/);
   });
   it("목록 검사와 저장 → 읽기", () => {
     expect(checkReasons(list, "사유")).toBe("");

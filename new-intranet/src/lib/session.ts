@@ -17,13 +17,14 @@ function secret(): Uint8Array {
   return new TextEncoder().encode(s);
 }
 
-export async function startSession(neoNo: number) {
+/** since: 이 로그인의 기준 시각(초). 로그인은 verifyLogin, 비밀번호를 바꾼 기기를 이어 줄 때는 그 저장이 돌려준 값(repo/members.sessionBase·cutSessions) */
+export async function startSession(neoNo: number, since: number) {
   // 로그인 유지 시간: 시스템 설정 (기본 24시간, 옛 인트라넷과 같게)
   const MAX_AGE = (await getSettings()).sessionHours * 3600;
   const token = await new SignJWT({ no: neoNo })
     .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setExpirationTime(`${MAX_AGE}s`)
+    .setIssuedAt(since)
+    .setExpirationTime(new Date(Date.now() + MAX_AGE * 1000))
     .sign(secret());
   (await cookies()).set(COOKIE, token, {
     httpOnly: true,
