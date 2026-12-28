@@ -21,7 +21,7 @@ const run = (name: string, over: object = {}) => ({ metadata: { name, creationTi
 /** 가짜 gcloud 앞에 넣는 것: 운영 잠금(lock 파일)과, 비밀 바꾸기·되살리기가 도는 중이 아니라는 답(hold 파일이 있으면 되살리기가 안 끝남) */
 const LOCKS = `${fakeLock("$D")}case "$*" in
   "run jobs describe ${ROTATE} "*) echo NOT_FOUND >&2; exit 1;;
-  "sql databases describe ${HOLD} "*) [ -e "$D/hold" ] && exit 0; echo NOT_FOUND >&2; exit 1;;
+  "sql databases list"*) echo mysql; [ ! -e "$D/hold" ] || echo ${HOLD}; for x in "$D"/db-*; do [ ! -e "$x" ] || echo "\${x##*/db-}"; done; exit 0;;
 esac
 `;
 /** 지금 직원 접속을 받는 웹 한 벌(이미지 지문·커밋·비밀 판). 가져오기 작업·받는 곳도 같은 것을 쓴다 */
@@ -327,7 +327,6 @@ ${LOCKS}case "$1 $2 $3" in
   "run deploy "*) touch "$D/web";;
   "sql databases create") touch "$D/db-$4";;
   "sql databases delete") rm -f "$D/db-$4";;
-  "sql databases describe") [ -e "$D/db-$4" ] || { echo "NOT_FOUND" >&2; exit 1; };;
   "storage objects describe") [ -e "$D/cafe24" ] || { echo "gs://b/x not found: 404." >&2; exit 1; };;
   "sql instances describe") case "$*" in *json*) echo '{"settings":{"deletionProtectionEnabled":true,"backupConfiguration":{"enabled":true,"binaryLogEnabled":true,"transactionLogRetentionDays":99,"backupRetentionSettings":{"retainedBackups":999}}}}';; *) echo x;; esac;;
   *) case "$*" in *billingEnabled*) echo True;; *value*) echo x;; esac;;

@@ -53,7 +53,7 @@ export const restoreState = (stage: string, o: Record<string, string> = {}) =>
   Object.entries({ stage, sched: "ENABLED", stopped: "1", run: "restore-1-1", files: "gs://b/restore/first", backup: "777", what: '"2026-12-20 15:00"', ...o }).map(([k, v]) => `${k}=${v}\n`).join("");
 /**
  * 가짜 gcloud(부른 인자를 log 에 적는다)로 되살리기 스크립트를 돌린다. Cloud SQL DB 는 dbs 폴더의 파일로 흉내 낸다:
- * databases create/delete/describe 가 그 파일을 만들고·지우고·본다(없으면 NOT_FOUND). failOn 글자가 든 명령은 실패한다
+ * databases create/delete/list 가 그 파일을 만들고·지우고·늘어놓는다. failOn 글자가 든 명령은 실패한다
  */
 export function runRestore(args: string[], answer = "", failOn = "", start: RestoreStart = {}) {
   const f = restoreFakes(failOn, start);
@@ -94,8 +94,8 @@ ${steal}${fail}${fakeLock(dir)}case "$*" in
 esac
 case "$1 $2 $3" in
   "sql databases create") touch "${dbs}/$4"; echo op-1; exit 0;;
-  "sql databases delete") [ -e "${dbs}/$4" ] && { rm -f "${dbs}/$4"; exit 0; }; echo "NOT_FOUND: database does not exist" >&2; exit 1;;
-  "sql databases describe") [ -e "${dbs}/$4" ] && exit 0; echo "NOT_FOUND: database does not exist" >&2; exit 1;;
+  "sql databases delete") [ -e "${dbs}/$4" ] && { rm -f "${dbs}/$4"; exit 0; }; echo "HTTPError 404: Not Found" >&2; exit 1;;
+  "sql databases list") ls "${dbs}"; exit 0;;
 esac
 case "$*" in
   *"executions list"*) echo '${DONE_RUNS}'; exit 0;;
@@ -173,7 +173,7 @@ else if (cmd.startsWith("run services describe")) {
 } else if (cmd.startsWith("secrets versions describe latest")) console.log("projects/1/secrets/x/versions/" + s.secrets[flag("secret")]);
 else if (cmd.startsWith("secrets versions add")) { fs.readFileSync(0); s.secrets[a[3]]++; save(); console.log("projects/1/secrets/x/versions/" + s.secrets[a[3]]); }
 else if (cmd.startsWith("secrets versions access")) console.log("pw" + a[3]);
-else if (cmd.startsWith("sql databases describe")) { if (!s.dbs.includes(a[3])) { console.error("NOT_FOUND"); process.exit(1); } }
+else if (cmd.startsWith("sql databases list")) console.log(["mysql", ...s.dbs].join("\\n"));
 else if (cmd.startsWith("sql databases create")) { s.dbs.push(a[3]); save(); }
 else if (cmd.startsWith("sql databases delete")) { s.dbs = s.dbs.filter((d) => d !== a[3]); save(); }
 else if (cmd.startsWith("run jobs executions list")) { const back = ${JSON.stringify(opt.jobBack ?? "")}; if (back) { s.job = back; save(); } const env = ${JSON.stringify(opt.onRuns ?? null)}; if (env) { Object.assign(s.env, env); s.rev++; save(); } console.log(${JSON.stringify(DONE_RUNS)}); }
@@ -217,7 +217,7 @@ export function deployFn(cmd: string, o: { lock?: string; stolen?: boolean; mark
 echo "$*" >> "${dir}/log"
 ${o.readFail ? `case "$*" in "run jobs"*"${LOCK} "*) echo UNAVAILABLE >&2; exit 1 ;; esac` : ""}
 ${fakeLock(dir)}case "$*" in
-  "sql databases describe ${HOLD} "*) ${o.hold === "fail" ? "echo UNAVAILABLE >&2; exit 1" : o.hold ? ":" : "echo NOT_FOUND >&2; exit 1"} ;;
+  "sql databases list"*) ${o.hold === "fail" ? "echo UNAVAILABLE >&2; exit 1" : `printf '%s\\n' mysql ${DB} ${o.hold ? HOLD : `${HOLD}_x`}`} ;;
   "run services describe ${UPLOAD} "*) ${orNone(upload)} ;;
   "run services update ${UPLOAD} "*) ${o.stuck ? "echo 뜨지못함 >&2; exit 1" : `touch "${dir}/up"`} ;;
   "run revisions describe u-1 "*) [ -e "${dir}/up" ] && echo '${rev}' || echo '${up}' ;;

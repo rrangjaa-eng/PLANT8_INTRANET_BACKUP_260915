@@ -235,7 +235,7 @@ describe("정리 스크립트 — 차례 검사", () => {
       fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
 echo "$*" >> "${dir}/calls"
 ${fakeLock(dir)}case "$*" in
-  "sql databases describe"*) echo NOT_FOUND >&2; exit 1;; # 되살리는 중 아님
+  "sql databases list"*) echo mysql;; # 되살리는 중 아님
   "run jobs executions list"*) echo '[]';;
   *"value(state)"*) echo ${state};;
   "storage objects describe"*) echo "not found: 404" >&2; exit 1;; # 앞선 정리가 지우다 멈춘 표시 없음

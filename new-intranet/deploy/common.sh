@@ -381,7 +381,7 @@ _lock_checked() {
   local rc=1 i
   [ "$1" != restore ] || return 0
   for i in 1 2 3; do
-    rc=0; gtry gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE" --project="$PROJECT_ID" || rc=$?
+    rc=0; db_has "$HOLD_DB" || rc=$?
     [ "$rc" != 2 ] || return 0
     [ "$rc" != 0 ] || break
     [ "$i" = 3 ] || sleep "${READ_WAIT_SEC:-10}"
@@ -738,6 +738,33 @@ gtry() {
   fi
   printf '%s\n' "$out" >&2
   return 1
+}
+
+# 운영 인스턴스에 그 이름의 DB 가 있나. 있으면 0, 없으면 2, 목록을 읽지 못하면 1(gtry 와 같은 뜻).
+# describe 로 하나를 물어 오류 글로 「없음」을 가리지 않는다: 그 글(HTTPError 404 등)은 gcloud 판마다 다르다. 목록에서 똑같은 이름을 찾는다
+db_names() { gcloud sql databases list --instance="$INSTANCE" --project="$PROJECT_ID" --format='value(name)'; }
+db_has() {
+  local all
+  all="$(db_names)" || return 1
+  grep -qxF -- "${1:--}" <<<"$all" || return 2
+}
+# if 로 묻는 곳이 쓴다: 읽지 못하면 「없음」으로 넘겨짚지 않고 멈춘다(gexists 와 같음)
+db_exists() {
+  local rc=0
+  db_has "$1" || rc=$?
+  [ "$rc" != 0 ] || return 0
+  [ "$rc" != 2 ] || return 1
+  echo "확인하지 못했습니다: DB 목록  (권한·네트워크 문제일 수 있습니다. 아무것도 새로 만들지 않고 멈춥니다)" >&2
+  exit 1
+}
+# 잠금이 내 것일 때 DB 지우기. 지웠으면 0, 처음부터 없으면 2, 못 지웠으면 1. 지운 답만 끊긴 것은 목록을 다시 보고 가린다
+db_delete() {
+  local rc=0
+  db_has "$1" || rc=$?
+  [ "$rc" = 0 ] || return "$rc"
+  locked gcloud sql databases delete "$1" --instance="$INSTANCE" --project="$PROJECT_ID" --quiet >/dev/null && return 0
+  rc=0; db_has "$1" || rc=$?
+  [ "$rc" = 2 ] || return 1
 }
 
 # 운영 DB 보호 설정 확인. 자동 배포와 손 배포가 새 버전을 올리기 전에 부른다.

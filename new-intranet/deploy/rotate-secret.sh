@@ -105,7 +105,7 @@ prepare() {
 trap lock_drop EXIT
 hold() {
   lock_take rotate || exit 1
-  if gexists gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE" --project="$PROJECT_ID"; then
+  if db_exists "$HOLD_DB"; then
     echo "DB 되살리기가 끝나지 않았습니다($HOLD_DB 있음). 끝난 뒤 다시 돌리세요. 바뀐 것은 없습니다."; exit 1
   fi
 }

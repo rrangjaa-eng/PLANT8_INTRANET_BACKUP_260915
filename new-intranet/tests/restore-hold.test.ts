@@ -25,7 +25,7 @@ describe("되살리기 표시 이름 규칙", () => {
   });
   it("restore-db.sh 는 표시를 만든 뒤 운영 DB 를 지운다", () => {
     const sh = read("deploy/restore-db.sh");
-    const create = sh.indexOf('databases create "$HOLD_DB"'), drop = sh.indexOf('databases delete "$DB"');
+    const create = sh.indexOf('databases create "$HOLD_DB"'), drop = sh.indexOf('db_delete "$DB"');
     expect(create).toBeGreaterThan(0);
     expect(drop).toBeGreaterThan(create);
     // 가져오기 작업이 표시를 보면 그 회차에 운영 DB 에 아무것도 하지 않는지는 tests/sync-job-flow.test.ts 가 실제로 돌려 본다
@@ -38,7 +38,7 @@ describe("되살리기로 사라지는 입력 목록", () => {
     expect(read("deploy/common.sh")).toContain(`LOST_MARK="${RESTORE_LOST_MARK}"`);
   });
   it("운영 DB 를 지우기 전에 기록을 받아 파일이 있는지 확인하고, 들여온 뒤 다시 넣는다", () => {
-    const exp = sh.indexOf('export_csv "$S_files-lost.csv" "$(lost_query)"'), seen = sh.indexOf('storage objects describe "$S_files-lost.csv"'), drop = sh.indexOf('databases delete "$DB"');
+    const exp = sh.indexOf('export_csv "$S_files-lost.csv" "$(lost_query)"'), seen = sh.indexOf('storage objects describe "$S_files-lost.csv"'), drop = sh.indexOf('db_delete "$DB"');
     const imp = sh.indexOf('gcloud sql import sql "$INSTANCE" "$OBJ"'), back = sh.lastIndexOf("\nfinish\n");
     expect(exp).toBeGreaterThan(0);
     expect(seen).toBeGreaterThan(exp);

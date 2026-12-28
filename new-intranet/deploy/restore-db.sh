@@ -99,7 +99,7 @@ release_hold() {
     case "$rc" in 0) echo "자동 가져오기를 다시 켰습니다.";; 2) ;; *) sched=1; echo "자동 가져오기를 다시 켜지 못했습니다.";; esac
   elif [ "$S_sched" = PAUSED ]; then echo "자동 가져오기는 되살리기 전에도 꺼져 있었으므로 켜지 않았습니다."; fi
   rc=0
-  gtry locked gcloud sql databases delete "$HOLD_DB" --instance="$INSTANCE" --quiet || rc=$?
+  db_delete "$HOLD_DB" || rc=$?
   case "$rc" in 0) echo "저장 막기를 풀었습니다($HOLD_DB 지움).";; 2) ;; *) echo "저장 막기 표시($HOLD_DB)를 지우지 못했습니다. 인트라넷은 아직 보기만 됩니다. 다시 실행하세요: $ME --release"; return 1;; esac
   HELD=0
   # 비우기 전에 멈춘 것이라도 이제 남은 것은 자동 가져오기 켜기뿐이다(--release 가 이 기록을 보고 이어서 한다)
@@ -243,7 +243,7 @@ take_over() {
 }
 other_window() { [ "$S_stopped" = 1 ] || echo "주의: 앞선 되살리기가 스스로 멈췄다는 기록이 없습니다. 되살리기를 돌리던 Cloud Shell 창이 정말 닫혔는지 먼저 확인하세요."; }
 
-HOLD=0; ! gexists gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE" || HOLD=1
+HOLD=0; ! db_exists "$HOLD_DB" || HOLD=1
 if [ "$PRACTICE" = 0 ]; then
   STATE_TEXT=""; RC=0; state_read || RC=$?
   # 막혀 있는데 어디까지 했는지 모르면 넘겨짚지 않는다(기록은 표시보다 먼저 적으므로 정상이면 늘 있다)
@@ -334,7 +334,7 @@ if [ "$PRACTICE" = 0 ]; then
     S_stage=""
     lock_take restore || exit 1
     # 끝나지 않은 되살리기의 잠금은 그대로 남으므로 여기서 새로 얻었으면 표시도 없어야 한다(묻는 사이 바뀐 것 막기)
-    if gexists gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE"; then echo "그사이 다른 되살리기가 시작됐습니다. 아무것도 바꾸지 않았습니다."; exit 1; fi
+    if db_exists "$HOLD_DB"; then echo "그사이 다른 되살리기가 시작됐습니다. 아무것도 바꾸지 않았습니다."; exit 1; fi
   fi
   step "0 준비 확인"
   migrate_ready || { echo "지금 직원 접속을 받는 웹 버전이 되살린 뒤 할 일(표 맞추기)을 하지 못합니다. 이전 버전으로 되돌려 둔 상태면 새 버전을 먼저 배포하고 다시 하세요."; exit 1; }
@@ -434,7 +434,7 @@ S_what="$WHAT"
 S_was="$S_stage"; stage wiped || { S_stage="$S_was"; exit 1; }
 # 내보낸 파일은 복제본에 있던 표만 다시 만든다. 그 시각 뒤에 생긴 표·실행 기록이 섞여 남지 않게 DB를 통째 비우고 새로 만든다
 # (만드는 방식은 setup-gcp.sh와 같다. 사용자 권한은 DB를 지워도 남는다). 앞서 지우고 만들기 전에 멈췄으면 지울 DB 가 없다
-RC=0; gtry locked gcloud sql databases delete "$DB" --instance="$INSTANCE" --quiet || RC=$?   # 짧은 작업이라 --async 없음(gcloud가 받지 않음)
+RC=0; db_delete "$DB" || RC=$?   # 짧은 작업이라 --async 없음(gcloud가 받지 않음)
 [ "$RC" != 1 ] || exit 1
 sqlop gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --collation=utf8mb4_0900_ai_ci
 sqlop gcloud sql import sql "$INSTANCE" "$OBJ" --database="$DB"

@@ -158,7 +158,7 @@ if gexists gcloud scheduler jobs describe "$JOB" --location="$REGION"; then
   # 끈 사람이 켤 때까지 그대로 두고, 가져오기가 멈춘 줄 모르고 넘어가지 않게 여기와 맨 끝 안내에 적는다
   SCHED_STATE="$(gcloud scheduler jobs describe "$JOB" --location="$REGION" --format='value(state)')"
   if [ "$SCHED_STATE" = PAUSED ]; then
-    if gexists gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE"; then
+    if db_exists "$HOLD_DB"; then
       SCHED_OFF="DB 되살리기가 끝나지 않아(${HOLD_DB}) 15분 실행을 켜지 않습니다. docs/operations.md 「DB 되살리기가 도중에 멈췄을 때」를 보세요."
     else
       SCHED_OFF="15분 자동 실행은 꺼져 있던 그대로 두었습니다. 끈 까닭이 끝났으면 켜세요: gcloud scheduler jobs resume $JOB --location=$REGION"

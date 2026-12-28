@@ -46,7 +46,6 @@ function stop(o: Opt) {
 echo "$*" >> "${f("log")}"
 ${o.deny ? `case "$*" in *"${o.deny}"*) echo "PERMISSION_DENIED: or it may not exist (not found)" >&2; exit 1;; esac` : ""}
 ${fakeLock(dir)}case "$*" in
-  "sql databases describe ${DB}_restoring"*) echo NOT_FOUND >&2; exit 1;;
   "scheduler jobs describe"*"value(state)"*) [ -e "${f("paused")}" ] && echo PAUSED || echo ENABLED;;
   "scheduler jobs pause"*) [ ! -e "${f("paused")}" ] || { echo "FAILED_PRECONDITION" >&2; exit 1; }; touch "${f("paused")}";;
   "scheduler jobs resume"*) [ ! -e "${f("lock")}" ] || touch "${f("held")}"; rm -f "${f("paused")}";;

@@ -33,7 +33,7 @@ describe("비밀 판 고정", () => {
   });
   it("운영 웹이 있는데 상태를 읽지 못하면 최신 판으로 넘겨짚지 않고 배포를 멈춘다", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "secver-"));
-    fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash\necho "$*" >> "${dir}/log"\ncase "$*" in "run services describe"*) echo UNAVAILABLE >&2; exit 1;; "sql databases describe"*) echo NOT_FOUND >&2; exit 1;; esac\necho 9\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash\necho "$*" >> "${dir}/log"\ncase "$*" in "run services describe"*) echo UNAVAILABLE >&2; exit 1;; "sql databases list"*) echo mysql; exit 0;; esac\necho 9\n`, { mode: 0o755 });
     const r = spawnSync("bash", ["-c", `. "${common}"; lock_mine() { :; }; deploy_service --image=x`], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_ID: "" }, encoding: "utf8" });
     expect(r.status).not.toBe(0);
     expect(fs.readFileSync(path.join(dir, "log"), "utf8")).not.toContain("run deploy");

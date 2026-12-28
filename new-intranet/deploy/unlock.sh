@@ -10,7 +10,7 @@ PROJECT_ID="${1:?PROJECT_ID}"
 gcloud config set project "$PROJECT_ID" >/dev/null
 NOW="$(lock_read)" || { echo "운영 잠금을 확인하지 못했습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
 [ -n "$NOW" ] || { echo "잠금이 없습니다. 할 일이 없습니다."; exit 0; }
-if gexists gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE"; then
+if db_exists "$HOLD_DB"; then
   echo "DB 되살리기가 끝나지 않았습니다($HOLD_DB 있음). docs/operations.md 「DB 되살리기가 도중에 멈췄을 때」대로 하세요. 풀지 않았습니다."; exit 1
 fi
 echo "$(_lock_name "${NOW%% *}")가 $(TZ=Asia/Seoul date -d "${NOW#* }" '+%m월 %d일 %H:%M' 2>/dev/null || echo "${NOW#* }")부터 잡고 있습니다."

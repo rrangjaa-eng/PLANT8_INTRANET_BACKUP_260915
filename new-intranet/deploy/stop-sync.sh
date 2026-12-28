@@ -137,7 +137,7 @@ close_upload() {
 CLOSE_DBS="_aws _aws_new _cutover _old_input _recv"
 close_left() {
   local dbs s p rc
-  dbs="$(gcloud sql databases list --instance="$INSTANCE" --format='value(name)')" || return 1
+  dbs="$(db_names)" || return 1
   for s in $CLOSE_DBS; do if grep -qx "$DB$s" <<<"$dbs"; then echo "DB $DB$s"; fi; done
   while read -r p; do
     rc=0; gtry gcloud storage ls "$BUCKET/$p" || rc=$?
