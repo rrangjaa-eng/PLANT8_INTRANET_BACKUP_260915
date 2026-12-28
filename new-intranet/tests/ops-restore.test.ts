@@ -326,6 +326,86 @@ describe("DB 되살리기 스크립트", () => {
     expect(off).toContain("꺼져 있어");
     expect(off).not.toContain(next);
   });
+  it("되살리는 도중 자동 가져오기 작업이 지워졌으면 켰다고도, 다음 회차가 가져온다고도 하지 않는다", () => {
+    for (const r of [runRestore(["2026-12-20 15:00"], "되살리기\n", "", { jobGone: LIVE_IMPORT }), runRestore(["--release"], "풀기\n", "", { hold: true, lock: "restore-1-1", state: restoreState("data-in"), sched: "none" }),
+      runRestore(["--release"], "풀기\n", "", { state: restoreState("ready"), sched: "none" })]) {
+      expect([r.status, r.state, r.holdLeft], r.stdout + r.stderr).toEqual([0, "", false]);
+      expect(r.stdout).toContain("자동 가져오기 작업이 없어");
+      expect(r.stdout).toContain("자동 가져오기가 없어 저절로 가져오지 않습니다");
+      expect(r.stdout).not.toMatch(/다음 가져오기 회차가|다시 켰습니다/);
+    }
+  });
+  it("끝 안내는 처음 상태가 아니라 끝날 때의 상태를 말한다: 그사이 켰으면 다음 회차를, 확인하지 못했으면 확인하지 못했다고 한다", () => {
+    const start = { hold: true, lock: "restore-1-1", state: restoreState("data-in", { sched: "PAUSED" }) };
+    expect(runRestore(["--release"], "풀기\n", "", { ...start, sched: "ENABLED" }).stdout).toContain("다음 가져오기 회차가");
+    const blind = runRestore(["--release"], "풀기\n", "scheduler jobs describe", start);
+    expect([blind.status, blind.holdLeft], blind.stdout + blind.stderr).toEqual([0, false]);
+    expect(blind.stdout).toContain("켜져 있는지 확인하지 못했습니다");
+    expect(blind.stdout).not.toMatch(/다음 가져오기 회차가|저절로 가져오지 않습니다/);
+  });
+  it("자동 가져오기 켜기만 남은 채 다시 되살려도 처음 상태를 잊지 않고 끝에 켠다. 사람이 꺼 둔 것은 그대로 둔다", () => {
+    const left = runRestore(["2026-12-20 15:00"], "되살리기\n", "scheduler jobs resume");
+    expect([left.status, left.holdLeft]).toEqual([2, false]);
+    for (const state of [left.state, restoreState("before")])
+      for (const args of [["2026-12-20 14:00"], ["--backup", "777"]]) {
+        const r = runRestore(args, "되살리기\n", "", { state });
+        expect([r.status, r.state], r.stdout + r.stderr).toEqual([0, ""]);
+        expect(r.calls).toContain("scheduler jobs resume");
+        expect(r.stdout).toContain("앞선 되살리기가 멈춰 둔 자동 가져오기");
+        expect(r.stdout).not.toContain("되살리기 전에도 꺼져 있었으므로");
+      }
+    // 또 켜지 못해도, 비우기 전에 멈춰도 처음 상태가 이어진다
+    expect(runRestore(["2026-12-20 14:00"], "되살리기\n", "scheduler jobs resume", { state: left.state }).state).toMatch(/^sched=ENABLED$/m);
+    expect(runRestore(["2026-12-20 14:00"], "되살리기\n", "sql instances clone", { state: left.state }).calls).toContain("scheduler jobs resume");
+    const off = runRestore(["2026-12-20 14:00"], "되살리기\n", "", { state: restoreState("ready", { sched: "PAUSED" }) });
+    expect([off.status, off.calls.includes("scheduler jobs resume")], off.stdout + off.stderr).toEqual([0, false]);
+  });
+  it("앞선 기록을 지우지 못했으면 알린다(다음 되살리기가 그 기록의 처음 상태를 이어 쓴다)", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "storage rm");
+    expect([r.status, r.holdLeft], r.stdout + r.stderr).toEqual([0, false]);
+    expect(r.stdout).toMatch(/되살리기 기록을 지우지 못했습니다[^\n]*--release/);
+  });
+  it("받아 둔 파일 넣기가 늘 실패하면 --backup 도 같은 곳에서 멈춘다. 안내대로 그 파일을 옮기고 --release 하면 풀고 할 일로 알린다", () => {
+    for (const [file, failOn, todo] of [["lost", "--table=app_audit_restore_tmp", "할 일: 먼저 직원 현황에서"], ["lost", "FROM app_audit_restore_tmp t WHERE t.lost = 1", "할 일: 먼저 직원 현황에서"], ["mail", "--table=app_setting_restore_tmp", "할 일: 반려 메일 보내는 곳을"]]) {
+      const start = { hold: true, lock: "restore-1-1", state: restoreState("data-in") };
+      for (const [args, word] of [[["--release"], "풀기\n"], [["--backup", "777"], "되살리기\n"]] as const) {
+        const bad = runRestore([...args], word, failOn, start);
+        expect([bad.status, bad.holdLeft], bad.stdout + bad.stderr).toEqual([1, true]);
+        expect(bad.stdout).toContain(`gcloud storage mv gs://b/restore/first-${file}.csv gs://b/restore/first-${file}-held.csv`);
+      }
+      const ok = runRestore(["--release"], "풀기\n", failOn, { ...start, gone: `-${file}.csv` });
+      expect([ok.status, ok.holdLeft, ok.state], ok.stdout + ok.stderr).toEqual([0, false, ""]);
+      expect(ok.stdout).toContain(todo);
+    }
+  });
+  it.each(["--after-restore ", "-closed.sql --database"])("건너뛰면 안 되는 단계(%s)에서 멈추면 파일을 옮기라고 하지 않는다", (failOn) => {
+    const r = runRestore(["--release"], "풀기\n", failOn, { hold: true, lock: "restore-1-1", state: restoreState("data-in"), closed: "2027-02-01 10:00:00" });
+    expect([r.status, r.holdLeft], r.stdout + r.stderr).toEqual([1, true]);
+    expect(r.stdout).toContain("건너뛰면 안 됩니다");
+    expect(r.stdout).not.toContain("storage mv");
+  });
+  it("다시 내보내는 확인용 파일이 끝까지 오지 않았으면 「사라진 입력 없음」이라 하지 않고 멈추고, --release 가 새로 내보낸다", () => {
+    for (const cut of ["-lost-who.csv", "-closed-now.csv"]) {
+      const start = { hold: true, lock: "restore-1-1", state: restoreState("data-in"), closed: "2027-02-01 10:00:00" };
+      const bad = runRestore(["--release"], "풀기\n", "", { ...start, cut });
+      expect([bad.status, bad.holdLeft], bad.stdout + bad.stderr).toEqual([1, true]);
+      expect(bad.stdout).not.toMatch(/사라진 입력은 없습니다|완료:/);
+      const ok = runRestore(["--release"], "풀기\n", "", { ...start, lock: bad.lock, state: bad.state, objs: bad.objs });
+      expect([ok.status, ok.holdLeft], ok.stdout + ok.stderr).toEqual([0, false]);
+    }
+  });
+  it("소스 규칙: 내보낸 파일은 끝 표시를 보는 함수(saved_…)로만 읽고, 자동 가져오기의 지금 상태는 sched_now 한 곳에서만 묻는다", () => {
+    const sh = read("deploy/restore-db.sh").split("\n").filter((l) => !/^\s*#/.test(l));
+    // 저장 건수(-saves-)만 예외: 숫자 하나라 비었거나 끊기면 「확인하지 못함」으로 기다린다
+    const cats = sh.filter((l) => l.includes("gcloud storage cat") && !l.includes("-saves-"));
+    expect(cats.filter((l) => !/storage cat "\$1"/.test(l))).toEqual([]);
+    expect(cats).toHaveLength(3); // obj_read, saved_whole, saved_read
+    // 끝 표시가 없는 것을 읽는 obj_read 는 스크립트가 스스로 올린 두 파일(기록, 정리한 때 목록)에만 쓴다
+    expect(sh.flatMap((l) => [...l.matchAll(/obj_read "([^"]+)"/g)].map((m) => m[1])).sort()).toEqual(["$CLOSINGS", "$STATE"]);
+    expect(sh.filter((l) => l.includes("scheduler jobs describe"))).toHaveLength(2); // 있나 묻기와 상태 읽기, 둘 다 sched_now 안
+    // 처음 상태는 새로 되살릴 때 한 번만 정한다
+    expect(sh.filter((l) => /(^|[\s;&|])S_sched=/.test(l) && !l.includes("S_stage=\"\"; S_sched=\"\"; S_stopped"))).toHaveLength(1);
+  });
   it("비우기 전에 멈추며 저장 막기는 풀었는데 자동 가져오기도 못 켜고 기록도 못 고쳤으면, --release 가 켜기를 이어서 묻는다", () => {
     const r = runRestore(["--release"], "풀기\n", "", { state: restoreState("before") });
     expect([r.status, r.state], r.stdout + r.stderr).toEqual([0, ""]);
