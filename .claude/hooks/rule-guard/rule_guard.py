@@ -52,7 +52,7 @@ def codex_runs(command):
         text, more = HEREDOC.subn(lift, text, count=1)
     lexer = shlex.shlex(COMMENT.sub(lambda found: found[1] or "", text), posix=True, punctuation_chars="();<>|&\n")
     lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
-    runs, words, given, folder, outer, redirect, moved = [], [], [], "", [], "", False
+    runs, words, given, folder, last, outer, pushed, redirect, moved = [], [], [], "", "", [], [], "", False
     for token in [*lexer, "\n"]:
         if redirect:  # > 파일, < 파일, << 끝표시
             given += [restore("<< " + token)] if "<" in redirect else []
@@ -66,7 +66,10 @@ def codex_runs(command):
                 words.pop(0)
             args = words[1:]
             if words[:1] in (["cd"], ["pushd"]) and len(args) == 1:
-                folder = os.path.join(folder, full(args[0]))
+                pushed += [folder] if words[0] == "pushd" else []
+                folder, last = last if args[0] == "-" else os.path.join(folder, full(args[0])), folder
+            elif words[:1] == ["popd"] and pushed:
+                folder, last = pushed.pop(), folder
             elif words[:1] == ["git"] and MOVES_HEAD & set(args) and not ({"checkout", "reset"} & set(args) and "--" in args):
                 moved = True  # 앞에서 커밋이 바뀌면 지금은 재검토인지 알 수 없다
             elif words and words[0].split("/")[-1] == "codex" and "(" not in token and is_run(args):
@@ -145,25 +148,27 @@ def git(folder, *args):
 def root_of(path):
     """경로가 든 저장소의 맨 위 폴더. 없으면 None"""
     path = Path(os.path.abspath(path))
-    return next((up for up in (path, *path.parents) if (up / ".git").exists()), None)
+    return next((up for up in (path, *path.parents) if os.path.exists(up / ".git")), None)  # 너무 긴 경로도 없는 것으로 본다
 
 
 def repos_in(folder):
     return [path.parent for path in Path(folder).glob("[!.]*/.git")]
 
 
-def named_repo(text, near, default):
-    """글에 적힌 저장소. 이름(가까이 있는 저장소의 폴더 이름)이나 절대 경로로 찾고, 여럿이면 지금 저장소, 그다음 먼저 적힌 것."""
-    found = {}
-    for repo in near:
-        name = re.search(rf"(?<![A-Za-z0-9_.-]){re.escape(repo.name)}(?![A-Za-z0-9_-]|\.[A-Za-z0-9])", text, re.I)
-        if name:
-            found[repo] = name.start()
-    for path in re.finditer(r"(?<![\w/:.~$}])(?:~|\$HOME|\$\{HOME\})?/[\w.@+-][\w.@+/-]*", text, re.A):
-        repo = root_of(full(path[0]))
-        if repo:
-            found[repo] = min(path.start(), found.get(repo, len(text)))
-    return default if default in found else min(found, key=found.get, default=None)
+def named_repo(text, near, folder, default):
+    """글에 적힌 저장소. 여럿이면 지금 저장소, 그다음 먼저 적힌 것.
+
+    글을 낱말·경로 단위로 끊어 하나마다 저장소 하나만 찾는다(경로 속 하위 폴더 이름을 저장소로 보지 않게).
+    """
+    names, found = {repo.name.lower(): repo for repo in near}, []
+    for word in dict.fromkeys(re.findall(r"[\w.@+/~${}-]+", text, re.A)):
+        path = full(word)
+        if path.startswith(("../", "./")) or path.startswith("/") and not path.startswith("//"):
+            repo = root_of(os.path.join(folder, path))
+        else:  # 이름, 이름으로 시작하는 경로, 주인/이름, 주소
+            repo = next((names[part] for part in re.split(r"/+", word.lower().rstrip(".").removesuffix(".git")) if part in names), None)
+        found += [repo] if repo else []
+    return default if default in found else next(iter(found), None)
 
 
 def find_repo(folder, texts):
@@ -177,12 +182,15 @@ def find_repo(folder, texts):
     here = root_of(folder)
     near = repos_in(here.parent if here else folder)
     default = here or (near[0] if len(near) == 1 else None)
+    text = " ".join(texts)
+    if "저장소 없음" in text:
+        return None, None
     if here and len(texts) == 1:
         return here, None
     names = (near, [here] if here else near)
-    repo = next(filter(None, (named_repo(text, known, default) for text, known in zip(texts, names))), None) or default
-    text = " ".join(texts)
-    if repo or len(near) < 2 or "저장소 없음" in text or re.search(r"\$[A-Za-z_{(]|<< |(?<![\w/:.])/\w", text):
+    repo = next(filter(None, (named_repo(part, known, folder, default) for part, known in zip(texts, names))), None) or default
+    outside = any(os.path.exists(top) for top in re.findall(r"(?<![\w/:.])/\w[\w.-]*", text))  # /tmp/… 는 맞고 GET /orders 는 아니다
+    if repo or len(near) < 2 or outside or re.search(r"\$[A-Za-z_{(]|<< ", text):
         return repo, None  # 변수·파일로 넘긴 글이나 저장소 밖 경로면 알 수 없으니 통과
     return None, (
         f"검토를 멈췄습니다. 이 폴더에 저장소가 여럿이라({', '.join(sorted(path.name for path in near)[:5])}) 어느 저장소의 검토인지 알 수 없습니다. "
