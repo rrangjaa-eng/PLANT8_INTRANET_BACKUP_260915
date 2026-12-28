@@ -2,6 +2,7 @@ import Link from "next/link";
 import { showStamp } from "@/lib/dates";
 import { requireUser } from "@/lib/session";
 import { snapshot } from "@/lib/db";
+import { getSettings } from "@/lib/settings";
 import { projectFor } from "@/lib/guards";
 import { idOf, sp } from "@/lib/form";
 import { approvalLog, approvalStepLabel } from "@/lib/repo/projects";
@@ -25,6 +26,7 @@ export default async function EditProjectPage(props: {
   const me = await requireUser();
   const { id } = await props.params;
   const q = sp(await props.searchParams);
+  await getSettings(); // 양식이 쓰는 설정은 몇 초 묵은 값을 나눠 쓰므로 먼저 읽어 둔다
   return snapshot(() => editView(me, idOf(id), q)); // 읽는 것 전부를 한 시점으로(재-26)
 }
 
@@ -42,13 +44,14 @@ async function editView(me: Member, id: number, q: Record<string, string>) {
         </div>
       </div>
       <Flash q={q} />
-      <SyncDropNote refs={[{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트", ...projectDropFix({ can: canEditProject(me, p), here: true, invoice: isMgmt(me) }) }]} />
+      {/* 스스로 DB 를 읽는 부품은 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다, 삼-04) */}
+      {await SyncDropNote({ refs: [{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트", ...projectDropFix({ can: canEditProject(me, p), here: true, invoice: isMgmt(me) }) }] })}
       {last && projectReturned({ ...p, last_action: last.action }) && (
         <div className="flash error" role="alert">{PROJECT_REJECT_LABEL[last.action as ProjectRejectAction]} · {last.actor_name} · {showStamp(last.created_at)}{last.reason ? <><br />사유: {last.reason}</> : null}<br />고친 뒤 프로젝트 목록의 담당자 칸에서 다시 승인요청해 주세요.</div>
       )}
-      <CarryNote p={p} />
-      <LastEdit of="project" num={p.pro_num} />
-      <ProjectForm me={me} p={p} />
+      {await CarryNote({ p })}
+      {await LastEdit({ of: "project", num: p.pro_num })}
+      {await ProjectForm({ me, p })}
       {log.length > 0 && (
         <div className="panel">
           <h2>승인 기록</h2>

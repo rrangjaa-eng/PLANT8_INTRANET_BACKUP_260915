@@ -61,7 +61,8 @@ async function quotationView(me: Member, id: number, q: Record<string, string>) 
       </div>
       <PrintUnsaved />
       <Flash q={q} />
-      <CarryNote p={p} />
+      {/* 스스로 DB 를 읽는 부품도 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다, 삼-04) */}
+      {await CarryNote({ p })}
       {locked ? (
         <p className="flash error">{lockedProject(p)}라 견적을 더할 수 없습니다.</p>
       ) : (
