@@ -250,7 +250,7 @@ describe("항목 삭제", () => {
 });
 
 describe("법인카드 사용 삭제", () => {
-  const input = (event_num: number) => ({ cate1: cate, cate2: sub, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: T, event_num, writer: "x" });
+  const input = (event_num: number) => ({ cate1: cate, cate2: sub, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: T, event_num });
   const item = { used_date: "2026.12.01", used_name: "x", reason: "식대", money: 1000, remark: "" };
   const seen = async (num: number, shown: Awaited<ReturnType<typeof listLines>> = []) => (await cardDeleteSeen([(await getCardUse(num))!], undefined, shown)).get(num)!;
   it("화면을 연 뒤 다른 사람이 내역이나 이어진 항목을 고쳤으면 지우지 않는다. 지문이 없어도 지우지 않는다", async (ctx) => {
@@ -304,7 +304,7 @@ describe("화면의 삭제 단추", () => {
   it("프로젝트 목록·실행가·카드 목록의 단추가 보낸 지문으로 지워지고, 목록의 확인창은 지금 지워질 것을 알린다", async (ctx) => {
     if (!up) return ctx.skip();
     const a = await line("가");
-    const [c1, c2] = await insertCardUses({ cate1: cate, cate2: sub, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: T, event_num: pro, writer: "x" },
+    const [c1, c2] = await insertCardUses({ cate1: cate, cate2: sub, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: T, event_num: pro },
       ["식대", "교통"].map((reason, i) => ({ used_date: "2026.12.01", used_name: "x", reason, money: 1000 * (i + 1), remark: "" })), admin);
     const cards = await import("@/app/(app)/cards/actions");
     const lineAct = await import("@/app/(app)/projects/lineActions");

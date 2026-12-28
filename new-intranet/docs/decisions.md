@@ -726,3 +726,4 @@
 | 2026-12-29 | 작업 모으기(배포·되살리기) | 한 달 뒤 정리가 자료를 지운 뒤 스케줄러를 지우지 못하면 다시 켜지 않고 꺼 둔 채 멈춘다. 정리는 이미 마쳐 다시 켤 까닭이 없다. 같은 명령을 다시 돌리면 이어서 끝낸다 | deploy/stop-sync.sh, tests/ops-cleanup.test.ts |
 | 2026-12-29 | 코-가 4 | 설정을 바꾸는 저장과 그 설정을 보고 하는 저장(팀·세금 구분·리저브 메뉴)은 값이 든 설정 줄이 아니라 「설정 문」 줄을 잠근다. 값 줄은 한 번도 저장하지 않았으면 없어서 잠글 수 없고, 그래서 처음 바꾸는 순간의 페이먼트가 옛 식으로 들어갈 수 있었다 | src/lib/settingGate.ts, src/lib/settings.ts, src/lib/repo/teamGate.ts, tests/lock-order.test.ts |
 | 2026-12-29 | 코-가 5·6, 코-나 5, 잠금-1·3 | 잠그는 차례는 db.ts 의 tx 주석 한 곳에만 적는다. 고른 값의 차례도 정했다: 분류 → 업체 → 클라이언트 → 보유 카드(화면이 잡던 차례에 가져오기를 맞춤). 교착은 저장을 한 번 다시 해서 가려지므로, 차례를 보는 시험은 다시 하기가 0번인지 함께 본다 | src/lib/db.ts, src/lib/repo/cards.ts, src/app/(app)/settings/actions.ts, scripts/syncMerge.ts, tests/lock-order.test.ts |
+| 2026-12-29 | 코-가 10 | 법인카드 등록자 이름은 화면이 넘기지 않고 저장이 직원 줄을 잡은 뒤의 이름을 적는다. 수정은 등록자 이름을 건드리지 않는다 | src/lib/repo/cards.ts, tests/lock-order.test.ts |

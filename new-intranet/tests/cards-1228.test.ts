@@ -74,7 +74,7 @@ beforeEach(async () => {
   await exec("INSERT INTO fone_card (card_name, card_num) VALUES ('__t카드', ?), ('__t중지할카드', ?)", [T, `${T}off`]);
   await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, ?, '기획실', '__t팀', '', 1)", [staff.neo_id, staff.neo_name]);
   [pro, pro2] = [await project("가"), await project("나")];
-  v = { cate1, cate2, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "__t팀", card_gbn: T, event_num: pro, writer: staff.neo_name };
+  v = { cate1, cate2, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "__t팀", card_gbn: T, event_num: pro };
 });
 afterAll(async () => {
   if (up) await clean();

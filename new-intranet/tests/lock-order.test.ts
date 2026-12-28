@@ -188,3 +188,62 @@ describe("설정 문 → 직원 → 페이먼트 차례", () => {
   });
 });
 
+describe("견적 항목 → 법인카드 사용 차례", () => {
+  const add = async () => {
+    const [n] = await insertCardUses(v, [item], staff);
+    const line = (await one<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE card_num = ?", [n]))!.num;
+    return { n, line, seen: verOf(await getCardUse(n), CARD_VER) };
+  };
+  it("수정", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { n, line, seen } = await add();
+    await waitsBefore(lockNow("QUOTATION_LINE", "num", line), lockNow("CARD_USED", "num", n), () => updateCardUse(n, seen, v, { ...item, money: 40000 }, staff));
+    expect(await one("SELECT quo_execute e FROM QUOTATION_LINE WHERE num = ?", [line])).toEqual({ e: 40000 });
+  });
+  it("「내 행사 아님」", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { n, line } = await add();
+    await waitsBefore(lockNow("QUOTATION_LINE", "num", line), lockNow("CARD_USED", "num", n), () => returnCardUse(n, pro, owner));
+    expect((await getCardUse(n))?.event_num).toBeNull();
+  });
+  it("같은 프로젝트의 상관없는 항목은 기다리지 않는다(가져오기가 그 항목을 쥐고 법인카드를 기다리면 서로 막힌다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { n, seen } = await add();
+    const other = (await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_remark, app_date) VALUES (?, ?, '2026-12-01 00:00:00')", [pro, T])).insertId;
+    // 색인을 고르는 것은 DB 라, 프로젝트 색인으로도 카드 색인으로도 훑지 않게 되는지 실제로 겹쳐 본다
+    await tx(async (c) => {
+      await lockNow("QUOTATION_LINE", "num", other)(c);
+      const done = await Promise.race([updateCardUse(n, seen, v, { ...item, money: 50000 }, staff).then(() => "끝"), wait(3000).then(() => "기다림")]);
+      expect(done).toBe("끝");
+    }, undefined, RC);
+    await tx(async (c) => {
+      await lockNow("QUOTATION_LINE", "num", other)(c);
+      expect(await Promise.race([returnCardUse(n, pro, owner).then(() => "끝"), wait(3000).then(() => "기다림")])).toBe("끝");
+    }, undefined, RC);
+  });
+  it("가져오기는 화면처럼 분류 → 업체 → 클라이언트 → 보유 카드 차례로 잠근다. 화면의 등록은 분류를 기다리는 동안 보유 카드를 쥐고 있지 않는다", async (ctx) => {
+    expect(LOCK_ORDER.slice(LOCK_ORDER.indexOf("CARD_USED") + 1)).toEqual(["REPORT_CATEGORY1", "REPORT_CATEGORY2", "fone_partners", "fone_client", "fone_card"]);
+    if (!up) return ctx.skip();
+    const card = (await one<{ num: number }>("SELECT num FROM fone_card WHERE card_num = ?", [T]))!.num;
+    await waitsBefore(lockNow("REPORT_CATEGORY1", "cate_num", v.cate1), lockNow("fone_card", "num", card), () => insertCardUses(v, [item], staff));
+  });
+});
+
+describe("법인카드 등록자 이름은 저장하는 순간의 이름", () => {
+  it("등록을 누른 뒤 저장이 기다리는 사이 이름이 바뀌면 내역과 변경 기록에 같은 새 이름이 남는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    h.me = staff;
+    const fd = new FormData();
+    const f = { _once: newOnceToken(), gubun: "", neo_subteam: v.neo_subteam, card_gbn: T, event_num: pro, cate1: v.cate1, cate2: v.cate2, used_date: "2026-11-20", used_name: staff.neo_name, used_name_text: "", used_reason: "식대", used_money: "30000", used_remark: "" };
+    for (const [k, x] of Object.entries(f)) fd.set(k, String(x));
+    let url = "";
+    await waitsBefore(
+      (c) => exec("UPDATE fone_member SET neo_name = '바뀐이름' WHERE neo_no = ?", [staff.neo_no], c), async () => undefined,
+      () => saveCardUse(fd).catch((e: unknown) => { if (!(e instanceof Moved)) throw e; url = decodeURIComponent(e.url); }));
+    expect(url).toMatch(/등록했습니다/);
+    const c = await one<{ num: number; writer: string }>("SELECT num, writer FROM CARD_USED WHERE writeID = ?", [staff.neo_id]);
+    const log = await one<{ actor_name: string }>("SELECT actor_name FROM app_audit_log WHERE kind = 'card' AND target_num = ? AND actor_id = ?", [c!.num, staff.neo_id]);
+    expect([c!.writer, log?.actor_name]).toEqual(["바뀐이름", "바뀐이름"]);
+  });
+});
+

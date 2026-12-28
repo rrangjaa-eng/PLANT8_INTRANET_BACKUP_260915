@@ -98,7 +98,7 @@ const CARD_EVENT_COLS = ["event_tit", "event_date"];
 const LINE_STATUS_COL = "pay_status";
 const PAIRED_ORDER = ["QUOTATION_LINE", "QUOTATION_PAYMENT"];
 /** 새 DB 줄을 잠그는 차례(src/lib/db.ts 의 tx 와 같다). 여기에 없는 표는 맨 뒤에 이름 순 */
-export const LOCK_ORDER = ["fone_member", "fone_project", ...PAIRED_ORDER, "CARD_USED", "fone_card", "fone_partners", "fone_client", "REPORT_CATEGORY1", "REPORT_CATEGORY2"];
+export const LOCK_ORDER = ["fone_member", "fone_project", ...PAIRED_ORDER, "CARD_USED", "REPORT_CATEGORY1", "REPORT_CATEGORY2", "fone_partners", "fone_client", "fone_card"];
 const lockRank = (x: string) => (LOCK_ORDER.includes(x) ? LOCK_ORDER.indexOf(x) : LOCK_ORDER.length);
 /**
  * 같은 뜻을 여러 모양으로 적는 칸: 두 칸 식(a·b)이 같은 뜻인가. 모양만 다른 값은 「고친 것」으로 보지 않는다

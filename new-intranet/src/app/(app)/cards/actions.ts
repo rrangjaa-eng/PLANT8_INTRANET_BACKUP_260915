@@ -102,8 +102,6 @@ export async function saveCardUse(fd: FormData) {
       neo_subteam: subteam,
       card_gbn: cardGbn,
       event_num: p ? p.pro_num : null,
-      // 등록자는 실제로 등록자 이름이다 (예전엔 아무 이름이나 적을 수 있었다). 고칠 때는 비어 있어도 그대로 둔다(고친 사람이 등록자가 되지 않게)
-      writer: c ? c.writer ?? "" : me.neo_name,
     };
 
     // 영수증마다 한 줄: 칸 이름이 같은 값들을 차례로 묶는다 (CardItems)
