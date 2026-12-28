@@ -15,7 +15,7 @@ import { InvoiceRows } from "@/components/InvoiceRows";
 import { Once } from "@/components/Once";
 import { saveProject } from "./actions";
 import { carryDecide } from "./carryActions";
-import { advanceFlags, baseYearOf, carryAllowed, carryGap } from "@/lib/carryRules";
+import { advanceFlags, baseYearOf, carryAllowed, carryGap, carrySeen } from "@/lib/carryRules";
 import { getCarry } from "@/lib/repo/carry";
 import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/money";
@@ -60,6 +60,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
       <ActionForm id="carry-form" action={carryDecide} hidden>
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <input type="hidden" name="from_year" value={projYear ?? ""} />
+        <input type="hidden" name="_carry_seen" value={carrySeen(carry)} />
       </ActionForm>
     )}
     <ActionForm ver={p ? verOf(p, PROJECT_VER) : undefined} action={saveProject} className="panel form-grid">

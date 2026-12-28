@@ -3,10 +3,10 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { FormError, num, safePath, str, withMsg } from "@/lib/form";
-import { run } from "@/lib/action";
+import { run, sameVer } from "@/lib/action";
 import { isAdminTeam } from "@/lib/roles";
 import { audit } from "@/lib/audit";
-import { baseYearOf, CARRY_FROM, carryAllowed, carryUndoTo } from "@/lib/carryRules";
+import { baseYearOf, CARRY_FROM, carryAllowed, carrySeen, carryUndoTo } from "@/lib/carryRules";
 import { setCarry, setKept, withCarry } from "@/lib/repo/carry";
 
 /**
@@ -34,6 +34,8 @@ async function decide(fd: FormData, act: string) {
       // 화면에서 보던 해. 지금 해와 다르면(그사이 다른 사람이나 다른 창에서 정함) 한 번 더 하거나 엉뚱한 해에 적용하지 않는다
       const seen = num(fd, "from_year");
       const already = "이미 처리된 이월입니다. 화면을 새로 불러왔습니다.";
+      // 화면이 본 이월 상태가 지금과 다르면 무엇을 누르든 하지 않는다 (빈 값은 「같음」이 아니다)
+      if (!sameVer(str(fd, "_carry_seen", 20), carrySeen(cur))) return `그사이 다른 사람이 이 프로젝트의 이월을 정했습니다. 화면을 새로 불러왔으니 확인해 주세요. (${name})`;
 
       if (act === "carry") {
         if (!nowYear) throw new FormError("행사 시작일도 프로젝트 번호도 없어 어느 해 프로젝트인지 알 수 없습니다. 행사일을 먼저 적어 주세요.");

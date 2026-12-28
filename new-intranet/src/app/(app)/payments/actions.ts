@@ -152,16 +152,15 @@ export async function savePaymentAction(fd: FormData) {
         await dropFrozenCalc(id, c);
         if (dateReason !== prevReason) await saveDateReason(id, dateReason, c);
       },
+      onSaved: ({ before, after }, c) => audit(me, {
+        kind: "payment", action: before ? "수정" : "추가", num: after.num, pro: proNum,
+        title: `P.NO ${after.num} · ${after.com_name ?? ""} · ${p.project_name ?? ""}`,
+        before, after,
+        note: dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : undefined,
+      }, c),
     }).catch(async (e) => {
       if (e instanceof LinesChanged) await reopen(e.message);
       throw e;
-    });
-    const saved = await getPayment(id);
-    await audit(me, {
-      kind: "payment", action: existing ? "수정" : "추가", num: id, pro: proNum,
-      title: `P.NO ${id} · ${saved?.com_name ?? ""} · ${p.project_name ?? ""}`,
-      ...(existing ? { before: existing, after: saved } : { after: saved }),
-      note: dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : undefined,
     });
     const waiting = !!existing && yes(existing.PAY_STATUS);
     redirect(withMsg(`/payments/request?num=${id}`, wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 페이먼트라 결재자는 고친 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다."));

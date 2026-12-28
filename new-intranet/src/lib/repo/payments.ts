@@ -433,6 +433,11 @@ export async function savePayment(opts: {
   /** 같은 트랜잭션 안에서 함께 저장할 것(계좌·확정 금액·사유 등). 승인요청 전에 부른다 */
   alsoSave?: (id: number, c: Db) => Promise<void>;
   /**
+   * 저장·승인요청을 마친 뒤 같은 트랜잭션에서 할 일(변경 기록). before 는 잠근 뒤 읽은 고치기 전, after 는 방금 저장한 것.
+   * 트랜잭션이 끝난 뒤 다시 읽으면 그사이 결재자가 누른 승인까지 이 사람이 고친 것으로 적힌다(2차 검토 16).
+   */
+  onSaved?: (r: { before: Payment | undefined; after: Payment }, c: Db) => Promise<unknown>;
+  /**
    * 화면이 입금 계좌(담당자·계좌)를 고른 업체. 줄을 잠근 뒤 줄의 업체와 같을 때만 저장한다(다르면 LinesChanged(PAYEE_CHANGED)).
    * 새 페이먼트와 업체가 바뀐 페이먼트는 그 업체에 입금 계좌(확인된 등록 계좌)가 있어야 한다(accounts.payeesOf, 화면과 같은 규칙).
    */
@@ -497,6 +502,7 @@ export async function savePayment(opts: {
       if (!paymentRequestable(fresh)) throw new FormError("이미 승인요청한 페이먼트입니다.");
       await applyRequest(fresh, opts.request(fresh), actor, c);
     }
+    if (opts.onSaved) await opts.onSaved({ before: cur, after: (await getPayment(id, c))! }, c);
     return id;
   }, undefined, PAYMENT_LOCK_TX);
 }

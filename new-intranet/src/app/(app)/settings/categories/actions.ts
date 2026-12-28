@@ -67,9 +67,8 @@ export async function removeCate1(fd: FormData) {
       if (subs) return `「${cur.cate_title}」에 소분류 ${subs}개가 남아 있어 지울 수 없습니다. 소분류를 먼저 지워 주세요.`;
       const used = await usageOfCate(1, cur.cate_num, c);
       return used ? `「${cur.cate_title}」${josa(String(cur.cate_title), "은는")} 견적 항목·법인카드 내역 ${used}건에 쓰이고 있어 지울 수 없습니다.${cur.stopped ? " 이미 사용 중지한 분류라 새로 고르는 칸에는 나오지 않습니다." : ` 더 쓰지 않는 분류면 「사용 중지」를 눌러 주세요. ${KEPT}`}` : "";
-    }));
+    }, (c, now) => audit(me, { kind: "category", action: "삭제", num: now.cate_num, title: `대분류 ${now.cate_title}`, before: now }, c)));
     if (gone) redirect(withMsg(BASE, "이미 삭제된 대분류입니다."));
-    await audit(me, { kind: "category", action: "삭제", num: cur.cate_num, title: `대분류 ${cur.cate_title}`, before: cur });
     redirect(withMsg(BASE, `대분류 「${cur.cate_title}」${josa(String(cur.cate_title), "을를")} 지웠습니다.`));
   }, BASE);
 }
@@ -118,9 +117,8 @@ export async function removeCate2(fd: FormData) {
     const gone = !(await deleteCate2(cur.NUM, async (c) => {
       const used = await usageOfCate(2, cur.NUM, c);
       return used ? `「${cur.SUBCATE_TIT}」${josa(String(cur.SUBCATE_TIT), "은는")} 견적 항목·법인카드 내역 ${used}건에 쓰이고 있어 지울 수 없습니다.${cur.stopped ? " 이미 사용 중지한 분류라 새로 고르는 칸에는 나오지 않습니다." : ` 더 쓰지 않는 분류면 「사용 중지」를 눌러 주세요. ${KEPT}`}` : "";
-    }));
+    }, (c, now) => audit(me, { kind: "category", action: "삭제", num: now.NUM, title: `소분류 ${now.SUBCATE_TIT}`, before: now }, c)));
     if (gone) redirect(withMsg(at(c1), "이미 삭제된 소분류입니다."));
-    await audit(me, { kind: "category", action: "삭제", num: cur.NUM, title: `소분류 ${cur.SUBCATE_TIT}`, before: cur });
     redirect(withMsg(at(c1), `소분류 「${cur.SUBCATE_TIT}」${josa(String(cur.SUBCATE_TIT), "을를")} 지웠습니다.`));
   }, BASE);
 }

@@ -302,7 +302,7 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
  * 돌려주는 값: 이번에 지웠으면 true, 그사이 다른 사람이 먼저 지웠으면 false.
  * 두 사람이 같은 내역을 함께 지우면 늦은 쪽은 지운 것이 없으므로 「삭제했습니다」·변경 기록을 남기지 않게 알린다.
  */
-export async function deleteCardUse(num: number, me?: Member): Promise<boolean> {
+export async function deleteCardUse(num: number, me?: Member, /** 같은 트랜잭션에서 할 일(변경 기록): 잠근 뒤 읽은 지우기 전 내용 */ gone?: (c: Db, before: CardUse) => Promise<unknown>): Promise<boolean> {
   return tx(async (conn) => {
     const peek = await peekCardEvent(num, conn);
     if (peek === undefined) return false; // 이미 지워짐
@@ -312,8 +312,11 @@ export async function deleteCardUse(num: number, me?: Member): Promise<boolean> 
       return r;
     };
     await lockCardProjects([peek], conn, { owner: { me, lockCard } });
+    const before = await getCardUse(num, conn);
     await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [num], conn);
-    return (await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn)).affectedRows > 0;
+    const done = (await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn)).affectedRows > 0;
+    if (done && gone && before) await gone(conn, before);
+    return done;
   }, undefined, { readCommitted: true });
 }
 

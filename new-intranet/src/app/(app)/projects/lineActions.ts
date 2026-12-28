@@ -413,10 +413,12 @@ export async function removeLine(fd: FormData) {
     if (pay) throw new FormError(`페이먼트(P.NO ${pay.num})에 묶인 항목입니다. 페이먼트를 먼저 지워 주세요.`);
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
-      await deleteLine(await lockLineForEdit(line, c, { forDelete: true, mayDropOrphanCard: isMgmt(me) }), c);
+      const now = await lockLineForEdit(line, c, { forDelete: true, mayDropOrphanCard: isMgmt(me) });
+      await deleteLine(now, c);
+      // 지운 내용은 잠근 뒤 읽은 줄로 남긴다 (화면을 열 때 읽은 줄로 남기면 그사이 고친 금액이 기록에서 사라진다)
+      await audit(me, { kind: "line", action: "삭제", num: now.num, pro: p.pro_num, title: lineTitle(now), before: now }, c);
       return reopenLeaderReview(p.pro_num, me, "견적 항목 삭제", c);
     });
-    await audit(me, { kind: "line", action: "삭제", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line });
     redirect(withMsg(back, "삭제했습니다." + (reopened ? REOPEN_NOTE : "")));
   }, "/projects");
 }

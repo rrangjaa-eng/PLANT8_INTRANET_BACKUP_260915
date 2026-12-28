@@ -1,3 +1,4 @@
+import { won } from "../money";
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
 import { adjustStatusOf, cardLineSql, lineAmounts, lineCompanySql, lineFreeSql, lineRemarkSql, lineStatusSql, lineSumSql } from "../rules";
 import { resolveCategory } from "./masters";
@@ -34,6 +35,16 @@ export type Line = LineRow & { company_text: string; remark_text: string };
 /** 줄을 사람이 알아보는 이름: 「대분류 / 소분류 / 업체」 (변경 기록 제목·예전 인트라넷 수정 띠가 같이 쓴다) */
 export const lineTitle = (l: Pick<Line, "cate1_name" | "cate2_name" | "quo_company"> | undefined) =>
   [l?.cate1_name, l?.cate2_name, l?.quo_company].map((x) => (x ?? "").trim()).filter(Boolean).join(" / ") || "견적 항목";
+
+/**
+ * 여러 줄을 한꺼번에 가리킬 때의 이름: 이름이 같은 줄이 둘 이상이면 견적가를 붙여 가린다. 견적가까지 같으면 몇 번째 항목인지 붙인다.
+ */
+export function lineTitles(list: readonly Line[]): Map<number, string> {
+  const again = (names: readonly string[]) => new Set(names.filter((t, i) => names.indexOf(t) !== i));
+  const plain = list.map(lineTitle), twice = again(plain);
+  const priced = plain.map((t, i) => (twice.has(t) ? `${t} · 견적가 ${won(list[i].quo_expect)}` : t)), still = again(priced);
+  return new Map(list.map((l, i) => [l.num, still.has(priced[i]) ? `${priced[i]} · ${i + 1}번째 항목` : priced[i]]));
+}
 
 export type LineFilter = { cate1?: string; cate2?: string; company?: string };
 
