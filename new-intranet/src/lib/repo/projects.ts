@@ -349,7 +349,7 @@ const INSERT_SQL = `INSERT INTO fone_project (writeid, client, client_kor, clien
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
 
 /** 번호 잠금 안에서 일을 한다. 두 사람이 동시에 등록해도 번호가 겹치지 않는다. */
-const CODE_LOCK = {
+export const CODE_LOCK = {
   name: "plant8_project_code",
   busy: () => new FormError("다른 사람이 프로젝트를 등록하는 중이라 번호를 정하지 못했습니다. 잠시 뒤 다시 저장해 주세요."),
 };

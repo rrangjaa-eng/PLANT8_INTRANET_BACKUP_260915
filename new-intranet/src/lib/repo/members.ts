@@ -317,7 +317,7 @@ export type Demoted = { neo_no: number; neo_id: string; neo_name: string };
 type MemberAlso<R = object> = (c: PoolConnection, r: R & { no: number; demoted: Demoted[] }) => Promise<unknown>;
 
 /** 새 직원 등록끼리 차례로: 아이디가 비었는지 보고 넣는 사이에 다른 등록이 끼어들지 않게 */
-const MEMBER_LOCK = { name: "plant8:member-new", busy: () => new FormError("다른 사람이 직원을 등록하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
+export const MEMBER_LOCK = { name: "plant8:member-new", busy: () => new FormError("다른 사람이 직원을 등록하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
 /** 트랜잭션 맨 앞에서 할 일(팀이 그사이 바뀌지 않았는지: repo/teamGate.teamGate). 팀 이름 바꾸기가 팀 → 직원 차례로 잠그므로 직원 줄보다 먼저 한다 */
 type First = (c: PoolConnection) => Promise<unknown>;
 

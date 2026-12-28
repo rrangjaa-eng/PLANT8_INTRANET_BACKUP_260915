@@ -171,7 +171,7 @@ export const listClients = (q = "", sort?: Sort, scope: { sql: string; params: u
   );
 export const getClient = (num: number, db: Db = pool()) => one<Client>("SELECT * FROM fone_client WHERE num = ?", [num], db);
 /** 클라이언트를 만들고 고치는 저장은 한 번에 하나씩: 같은 이름·코드를 두 사람이 동시에 등록하지 않게 */
-const CLIENT_LOCK = { name: "plant8:client-master", busy: () => new FormError("다른 사람이 클라이언트를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
+export const CLIENT_LOCK = { name: "plant8:client-master", busy: () => new FormError("다른 사람이 클라이언트를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
 /**
  * 만드는 저장은 트랜잭션으로 한다: 두 번 눌림 방지 표가 같은 트랜잭션에 적힌다(once.ts).
  * check: 차례를 잡은 뒤 볼 것(같은 이름·코드가 이미 있는지)
@@ -445,7 +445,7 @@ export const partnersByCompany = (company: string, db: Db = pool()) =>
 export const PARTNER_VER = ["company", "contact_name", "contact_phone", "contact_hphone", "account_number", "bank", "account_no", "holder", "biz_no", "no_biz"];
 
 /** 업체를 만들고 고치는 저장은 한 번에 하나씩: 두 사람이 같은 업체를 동시에 등록해도 뒤 사람이 앞 사람 것을 보고 멈춘다 */
-const PARTNER_LOCK = { name: "plant8:partner-master", busy: () => new FormError("다른 사람이 업체를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
+export const PARTNER_LOCK = { name: "plant8:partner-master", busy: () => new FormError("다른 사람이 업체를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
 
 /** 같은 사업자등록번호가 다른 이름으로 등록돼 있으면 그 까닭. 이름이 같으면 한 업체의 다른 계좌라 그대로 둔다 */
 async function bizNoTaken(bizNo: string, company: string, exceptNum: number, db: Db): Promise<string> {
@@ -665,7 +665,7 @@ export async function cardNumberTaken(cardNum: string, exceptId = 0, db: Db = po
   const dup = await one<Card>(`${CARD_SELECT} WHERE ${copyIsSql("K.card_num")} AND K.num <> ? ORDER BY K.num ASC LIMIT 1`, [cardNum.trim(), exceptId], db);
   return dup ? `카드번호 「${cardNum}」${josa(String(cardNum), "은는")} 이미 「${dup.card_name ?? ""}」로 등록되어 있습니다.` : "";
 }
-const CARD_LOCK = { name: "plant8:card-master", busy: () => new FormError("다른 사람이 카드를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
+export const CARD_LOCK = { name: "plant8:card-master", busy: () => new FormError("다른 사람이 카드를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
 async function assertCardNumberFree(cardNum: string, exceptId: number, c: Db) {
   const note = await cardNumberTaken(cardNum, exceptId, c);
   if (note) throw new FormError(note);
@@ -871,7 +871,7 @@ export const CATE2_VER = ["SUBCATE_TIT", "SUBCATE_ALIGN"];
  * 대분류 이름 겹침 검사 하나. 추가·이름 바꾸기 모두 이 잠금 안에서 한 번 더 본다(소분류의 cate2Lock 과 같은 방식):
  * 예전엔 잠금 없이 검사해 두 사람이 동시에 같은 이름으로 추가·바꾸면 둘 다 통과했다.
  */
-const CATE1_LOCK = { name: "plant8:cate1", busy: () => new FormError("다른 사람이 대분류를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
+export const CATE1_LOCK = { name: "plant8:cate1", busy: () => new FormError("다른 사람이 대분류를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
 export const cate1Taken = (title: string, exceptNum = 0, db: Db = pool()) =>
   one<Cate1>(`${CATE1_SELECT} WHERE ${copyIsSql("C.cate_title")} AND C.cate_num <> ? LIMIT 1`, [title.trim(), exceptNum], db);
 async function assertCate1Free(title: string, exceptNum: number, c: Db) {
@@ -939,7 +939,8 @@ export async function cate2NameTaken(cate1: number, title: string, exceptNum = 0
   const r = await one<{ n: number }>(`SELECT COUNT(*) n FROM REPORT_CATEGORY2 WHERE ${UNDER_CATE1} AND ${copyIsSql("SUBCATE_TIT")} AND NUM <> ?`, [String(cate1), title.trim(), exceptNum], db);
   return Number(r?.n ?? 0) > 0;
 }
-const cate2Lock = (cate1: number) => ({ name: `plant8:cate2:${cate1}`, busy: () => new FormError("다른 사람이 소분류를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") });
+/** 15분 가져오기도 같은 표를 바꿀 때 이 잠금을 잡는다(scripts/syncMerge.ts NAME_LOCKS) */
+export const cate2Lock = (cate1: number) => ({ name: `plant8:cate2:${cate1}`, busy: () => new FormError("다른 사람이 소분류를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") });
 async function assertCate2Free(cate1: number, title: string, exceptNum: number, c: Db) {
   if (await cate2NameTaken(cate1, title, exceptNum, c)) throw new FormError(`같은 대분류에 소분류 「${title}」${josa(String(title), "이가")} 이미 있습니다.`);
 }

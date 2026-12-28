@@ -32,6 +32,7 @@ import { yesSql } from "../src/lib/flags";
 import { showBizNo } from "../src/lib/partnerRules";
 import { cardEventOf } from "../src/lib/cardKinds";
 import { teamNameSql } from "../src/lib/roleSql";
+import { nameLocksOf, withNameLocks } from "./syncNameLock";
 import { CUTOVER_CONSTRAINTS } from "../src/lib/constraints";
 import { ENTITY_TABLES, isHiddenCol, isLegacyTable, isLocalOnlyCol, OLD_ENTITIES } from "../src/lib/legacyTables";
 
@@ -359,8 +360,12 @@ export type MergeOpts = { originKnown: boolean };
  * 옛 자료를 옮기려고 이 연결의 엄격 검사를 끄는데, 끝나면(실패해도) 부르기 전 값으로 되돌린다.
  * 이 연결은 웹과 같은 연결 묶음에서 빌려 온 것이라, 되돌리지 않으면 뒤에 같은 연결로 하는 저장(업체 계좌 맞추기·기록)이
  * 너무 긴 값을 오류 없이 잘라 넣는다.
+ * 이름·코드·번호가 새로 생기거나 바뀐 회차는 화면과 같은 이름 잠금 안에서 한다(syncNameLock.ts).
  */
 export async function mergeAws(c: PoolConnection, names: MergeNames, opts: MergeOpts, log: (m: string) => void = () => {}): Promise<MergeResult> {
+  return withNameLocks(c, await nameLocksOf(c, names), () => mergeAwsLocked(c, names, opts, log));
+}
+async function mergeAwsLocked(c: PoolConnection, names: MergeNames, opts: MergeOpts, log: (m: string) => void): Promise<MergeResult> {
   const [[{ mode }]] = (await c.query("SELECT @@SESSION.sql_mode mode")) as unknown as [{ mode: string }[]];
   try {
     return await mergeAwsBody(c, names, opts, log);
