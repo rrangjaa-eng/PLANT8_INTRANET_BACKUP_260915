@@ -203,6 +203,8 @@ const cutSql = (id: string) => `(SELECT COALESCE(MAX(c.cut_at), 0) FROM app_sess
  */
 export const sessionCut = async (neoId: string, db: Db = pool()) =>
   Number((await one<{ cut_at: number }>(`SELECT ${cutSql("?")} cut_at`, [neoId], db))!.cut_at);
+/** 「모든 직원」의 로그인을 끊은 때(되살린 적이 없으면 0). 자료 판(lib/dataEpoch.ts)이 쓴다 */
+export const everyoneCut = (db: Db = pool()) => sessionCut(EVERYONE, db);
 /**
  * 로그인 확인용: 직원과 그 직원의 세션 판(로그인을 끊은 시각)을 질의 한 번에 읽는다(session.currentUser).
  * 화면마다 도는 질의라 둘로 나누지 않는다.

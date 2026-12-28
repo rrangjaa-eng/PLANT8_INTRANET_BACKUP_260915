@@ -1,0 +1,124 @@
+/**
+ * 자료 판(src/lib/dataEpoch.ts): 전환·되살리기로 자료가 통째로 바뀌기 전에 연 화면의 저장은 받지 않는다(같은 번호가 다른 자료다).
+ * 시험용 DB 에 필요한 표만 만들어 돌린다.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import mysql from "mysql2/promise";
+import fs from "node:fs";
+import { dbUp } from "./dbUp";
+vi.mock("server-only", () => ({}));
+const req = vi.hoisted(() => ({ h: {} as Record<string, string> }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-p8-path": "/payments/1000005", ...req.h }) }));
+vi.mock("@/lib/session", () => ({ currentUser: async () => null }));
+import { connectionOptions, exec, one, pool } from "@/lib/db";
+import { reply, run } from "@/lib/action";
+import { cancelCutover, finishCutover } from "@/lib/cutover";
+import { dataEpoch, OLD_DATA } from "@/lib/dataEpoch";
+import { EPOCH_HEADER, withEpoch } from "@/lib/dataEpochHeader";
+import { cutAllSessions, cutSessions } from "@/lib/repo/members";
+
+const SRC = process.env.DB_NAME || "PLANT8_INTRANET";
+const DB = "__t_epoch";
+process.env.DB_NAME = DB;
+let admin: mysql.Connection | undefined;
+let up = false;
+
+beforeAll(async () => {
+  up = await dbUp();
+  if (!up) return;
+  admin = await mysql.createConnection(connectionOptions({ database: undefined }));
+  await admin.query(`DROP DATABASE IF EXISTS \`${DB}\``);
+  await admin.query(`CREATE DATABASE \`${DB}\` DEFAULT CHARACTER SET utf8mb4`);
+  for (const t of ["app_cutover", "app_save_running", "app_saver", "app_session_cut"]) await admin.query(`CREATE TABLE \`${DB}\`.${t} LIKE \`${SRC}\`.${t}`);
+});
+afterAll(async () => {
+  if (!up) return;
+  await pool().end();
+  await admin!.query(`DROP DATABASE IF EXISTS \`${DB}\``);
+  await admin!.end();
+});
+beforeEach(async () => {
+  if (!up) return;
+  await exec("DELETE FROM app_cutover");
+  await exec("DELETE FROM app_session_cut");
+  await exec("INSERT INTO app_cutover (id, status) VALUES (1, 'canceled')");
+  req.h = {};
+});
+
+/** 그 판에서 연 화면이 저장 함수를 부른다 */
+const from = (epoch: string | null) => (req.h = { "next-action": "x", ...(epoch === null ? {} : { [EPOCH_HEADER]: epoch }) });
+const save = async () => {
+  let ran = false;
+  const r = await reply([], async () => { ran = true; return { ok: true, msg: "저장" }; });
+  return { ran, msg: r.msg };
+};
+const OK = { ran: true, msg: "저장" }, NO = { ran: false, msg: OLD_DATA };
+
+describe("자료 판", () => {
+  it("전환이 끝나면 그 전에 연 화면의 저장을 받지 않고, 새로 연 화면은 받는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const before = await dataEpoch();
+    from(before);
+    expect(await save()).toEqual(OK);
+    await finishCutover(true, "끝");
+    expect(await save()).toEqual(NO);
+    // 거절한 저장도 진행 중 표시를 남기지 않는다
+    expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_save_running"))!.n)).toBe(0);
+    from(await dataEpoch());
+    expect(await save()).toEqual(OK);
+  });
+  it("DB 를 되살린 뒤에도 같다. 직원 한 명의 로그인을 끊은 것은 자료가 바뀐 것이 아니다", async (ctx) => {
+    if (!up) return ctx.skip();
+    from(await dataEpoch());
+    await cutSessions("someone");
+    expect(await save()).toEqual(OK);
+    await cutAllSessions();
+    expect(await save()).toEqual(NO);
+  });
+  it("예약 취소와, 자료를 바꾸지 못한 전환은 열어 둔 화면을 막지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    from(await dataEpoch());
+    await exec("UPDATE app_cutover SET status = 'requested'");
+    await cancelCutover();
+    expect(await save()).toEqual(OK);
+    await finishCutover(false, "못 함");
+    expect(await save()).toEqual(OK);
+  });
+  it("판을 보내지 않는 화면(옛 버전)은 자료가 바뀐 적이 없을 때만 받는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    from(null);
+    expect(await save()).toEqual(OK);
+    await finishCutover(true, "끝");
+    expect(await save()).toEqual(NO);
+    // 화면이 켜지기 전에 브라우저가 스스로 보낸 폼은 막 연 화면이다
+    req.h = {};
+    expect(await save()).toEqual(OK);
+  });
+  it("폼 저장은 있던 화면(같은 번호의 다른 자료)이 아니라 목록으로 보낸다", async (ctx) => {
+    if (!up) return ctx.skip();
+    from(await dataEpoch());
+    await finishCutover(true, "끝");
+    let ran = false;
+    const e = await run(new FormData(), async () => { ran = true; }).catch((x) => x as { digest?: string });
+    expect(ran).toBe(false);
+    expect(decodeURIComponent((e as { digest: string }).digest)).toMatch(/;\/projects\?error=/);
+  });
+});
+
+describe("화면이 판을 붙이는 곳", () => {
+  it("이 사이트로 가는 요청에만 붙이고, 있던 머리글과 보낼 내용은 그대로 둔다", async () => {
+    const seen: [string, RequestInit | undefined][] = [];
+    const f = withEpoch((async (u: string, i?: RequestInit) => { seen.push([String(u), i]); return new Response(); }) as typeof fetch, "7.0", "http://h.test");
+    await f("/payments/1", { method: "POST", headers: { "Next-Action": "a" }, body: "b" });
+    await f("https://other.test/x");
+    const h = new Headers(seen[0][1]!.headers);
+    expect([h.get(EPOCH_HEADER), h.get("next-action"), seen[0][1]!.method, seen[0][1]!.body]).toEqual(["7.0", "a", "POST", "b"]);
+    expect(seen[1][1]).toBeUndefined();
+  });
+  it("저장 함수가 있는 모든 화면의 틀이 판을 준다", () => {
+    expect(fs.readFileSync("src/app/(app)/layout.tsx", "utf8")).toContain("<DataEpoch value={epoch} />");
+    // 틀 밖의 저장 함수는 로그인·로그아웃뿐이다(자료 번호를 보내지 않는다)
+    const out = fs.readdirSync("src/app", { recursive: true, encoding: "utf8" }).filter((p) => p.endsWith("actions.ts") && !p.startsWith("(app)/"));
+    expect(out).toEqual(["login/actions.ts"]);
+  });
+});

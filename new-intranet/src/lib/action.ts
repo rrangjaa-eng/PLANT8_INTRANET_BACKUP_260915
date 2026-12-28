@@ -1,6 +1,7 @@
 import "server-only";
 import { savesBlocked } from "./cutover";
 import { enterSave } from "./saveGate";
+import { fromOldData, OLD_DATA } from "./dataEpoch";
 import { currentUser } from "./session";
 import { RESTORE_HOLD_MSG, restoreHeld } from "./restoreHold";
 import { randomUUID } from "node:crypto";
@@ -116,13 +117,29 @@ async function saver() {
   }
 }
 
+/** 자료가 통째로 바뀌기 전에 연 화면에서 온 저장(lib/dataEpoch.ts) */
+class OldData extends FormError {
+  constructor() {
+    super(OLD_DATA);
+  }
+}
+
 /** 저장 관문(saveGate.ts)을 지난다. 막혀 있으면 까닭을 안내한다. 돌려준 함수는 저장이 어떻게 끝나든 부른다 */
 async function enter(): Promise<() => Promise<void>> {
   const who = await saver();
   // 물어보는 사이 막힘이 풀렸으면 까닭이 없다: 한 번 더 들어가 본다
   for (let i = 0; i < 2; i++) {
     const leave = await enterSave(who);
-    if (leave) return leave;
+    if (leave) {
+      // 관문을 지난 뒤에 견준다: 이 저장이 끝나기 전에는 전환이 시작되지 못해 판이 바뀌지 않는다
+      const old = await fromOldData().catch(async (e) => {
+        await leave();
+        throw e;
+      });
+      if (!old) return leave;
+      await leave();
+      throw new OldData();
+    }
     const blocked = await savesBlocked();
     if (blocked) throw new FormError(blocked);
   }
@@ -167,6 +184,8 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       const back = await comingFrom(fallback);
       if (e instanceof DuplicateSubmit || e instanceof FormError) done("거절");
       if (e instanceof DuplicateSubmit) redirect(await againTo(e.token, back));
+      // 있던 화면으로 돌려보내지 않는다: 같은 번호의 다른 자료에 적던 내용이 다시 채워진다
+      if (e instanceof OldData) redirect(withMsg("/projects", e.message, "error"));
       if (e instanceof FormError) redirect(withMsg(back, e.message, "error"));
       const saved = !!writtenToken();
       logError("action", saved ? "저장한 뒤 처리 실패" : "저장 실패", e, { path: back });

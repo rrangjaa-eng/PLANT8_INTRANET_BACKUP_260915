@@ -10,6 +10,8 @@ import { logoutAction } from "../login/actions";
 import { ActionForm } from "@/components/ActionForm";
 import { SaveBlock } from "@/components/SaveBlock";
 import { savesBlocked } from "@/lib/cutover";
+import { DataEpoch } from "@/components/DataEpoch";
+import { dataEpoch } from "@/lib/dataEpoch";
 
 function Avatar({ size }: { size: number }) {
   return (
@@ -27,7 +29,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const mgmt = isMgmt(me);
   // 저장이 막힌 때(전환 예약·진행·멈춤, DB 되살리기)는 모든 화면 맨 위에 그 까닭을 띄운다. 긴 양식을 다 채운 뒤 저장을 눌러야 알지 않게.
   // 문구는 저장을 거절할 때와 같은 한 곳(savesBlocked)이다. 열어 둔 뒤 바뀐 것은 SaveBlock 이 다시 묻는다
-  const [{ siteName, siteShort, reserveOn }, blocked] = await Promise.all([getSettings(), savesBlocked()]);
+  const [{ siteName, siteShort, reserveOn }, blocked, epoch] = await Promise.all([getSettings(), savesBlocked(), dataEpoch()]);
   const railCookie = (await cookies()).get("rail")?.value;
   const rail = railCookie === "mini" ? "mini" : "wide";
   const items = [
@@ -60,6 +62,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     // data-who: 지금 로그인한 사람. 브라우저에 적어 둔 입력을 다른 사람 화면에 채우지 않게 견준다(lib/who.ts)
     <div className="shell" data-rail={rail} data-who={me.neo_no}>
+      <DataEpoch value={epoch} />
       {/* 키보드로 쓸 때 메뉴를 건너뛰고 본문으로 바로 간다 */}
       <a className="skip" href="#main">본문 바로가기</a>
       <header className="topbar">

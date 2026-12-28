@@ -198,6 +198,12 @@ export function markStale() {
   if (rec && rec.path === location.pathname) store(KEY, { ...rec, retry: true, stale: true });
 }
 
+/** 적어 둔 입력을 모두 버린다: 자료가 통째로 바뀌어 같은 번호가 다른 자료일 수 있다(DataEpoch) */
+export function forgetKept() {
+  store(KEY, null);
+  clearRows();
+}
+
 export function FormKeeper() {
   const pathname = usePathname();
   const search = useSearchParams();
