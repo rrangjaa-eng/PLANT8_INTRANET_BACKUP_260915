@@ -1,6 +1,6 @@
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { nowKst } from "./dates";
-import { DuplicateSubmit, giveBack, takeToken, tokenWritten } from "./once";
+import { DuplicateSubmit, giveBack, keptResult, MADE_SQL, madeParams, takeToken, tokenWritten } from "./once";
 import { logWarn } from "./log";
 
 declare global {
@@ -244,6 +244,8 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
         }
       }
       const out = await fn(conn);
+      const made = once && keptResult();
+      if (made) await conn.query(MADE_SQL, [...madeParams(made), once]);
       await conn.commit();
       if (once) tokenWritten(once);
       return out;

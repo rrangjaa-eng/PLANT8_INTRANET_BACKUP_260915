@@ -359,6 +359,27 @@ describe("변경 기록은 잠근 뒤의 내용으로", () => {
     }
     expect((await logOf("수정", l))?.title).toContain("__고친이름");
   });
+  it("승인 끝난 프로젝트의 업체명 고치기는 업체명만 바뀐 것으로 기록된다(비고 등 다른 칸이 섞이지 않는다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { fixCompany } = await import("@/app/(app)/projects/lineActions");
+    const l = (await one<{ num: number; quo_company: string }>("SELECT num, quo_company FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__순1'", [proNum]))!;
+    await exec("UPDATE QUOTATION_LINE SET quo_company = '' WHERE num = ?", [l.num]);
+    await exec("UPDATE fone_project SET confirm_admin = 'Y', confirm_ceo = 'Y' WHERE pro_num = ?", [proNum]);
+    who.me = admin;
+    try {
+      const fd = new FormData();
+      for (const [k, v] of Object.entries({ pro_num: String(proNum), num: String(l.num), was: "", company: CO })) fd.set(k, v);
+      expect((await moved(fixCompany(fd))).msg).toMatch(/업체명을 저장했습니다/);
+      const d = (await logOf("수정", l.num))?.detail;
+      const got = typeof d === "string" ? JSON.parse(d) : d;
+      expect(JSON.stringify(got)).toContain(CO);
+      expect(JSON.stringify(got)).not.toContain("__순1");
+    } finally {
+      who.me = staff;
+      await exec("UPDATE fone_project SET confirm_admin = 'N', confirm_ceo = 'N' WHERE pro_num = ?", [proNum]);
+      await exec("UPDATE QUOTATION_LINE SET quo_company = ? WHERE num = ?", [l.quo_company, l.num]);
+    }
+  });
   it("항목·프로젝트 삭제의 기록은 삭제와 같은 트랜잭션에서 적는다", async (ctx) => {
     if (!up) return ctx.skip();
     const { removeLine } = await import("@/app/(app)/projects/lineActions");

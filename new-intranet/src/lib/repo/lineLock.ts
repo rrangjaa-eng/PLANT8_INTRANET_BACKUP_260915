@@ -3,7 +3,7 @@ import { FormError } from "../form";
 import { STALE_SAVE, verOf } from "../ver";
 import { canFixCompany, isCardLine, lineEditable, projectLocked } from "../rules";
 import type { Member } from "../roles";
-import { LINE_VER, type LineRow, type LockedLine } from "./lines";
+import { getLine, LINE_VER, type Line, type LineRow, type LockedLine } from "./lines";
 import { paymentForLine } from "./payments";
 
 type ProjectState = Parameters<typeof lineEditable>[1];
@@ -54,8 +54,8 @@ export async function lockLinesForEdit(lines: LineRow[], c: Db): Promise<Map<num
  */
 export async function fixLineCompany(
   me: Member, proNum: number, num: number, was: string, company: string,
-  /** 같은 트랜잭션 안에서 함께 할 일(변경 기록). before: 잠근 뒤 읽은 고치기 전 항목 */
-  alsoDo?: (c: Db, before: LineRow) => Promise<void>,
+  /** 같은 트랜잭션 안에서 함께 할 일(변경 기록). before: 잠근 뒤 읽은 고치기 전 항목(고친 뒤를 읽는 getLine 과 같은 칸이어야 바뀐 칸만 기록된다) */
+  alsoDo?: (c: Db, before: Line) => Promise<void>,
 ): Promise<"ok" | "changed"> {
   return tx(async (c) => {
     const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
@@ -65,8 +65,9 @@ export async function fixLineCompany(
     if (!canFixCompany(me, line, p) || (await paymentForLine(proNum, num, c)))
       throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 페이먼트를 올리지 않은 항목에서만 관리팀·대표가 고칠 수 있습니다.");
     if ((line.quo_company ?? "").trim() !== was.trim()) return "changed";
+    const before = (await getLine(num, c))!;
     await exec("UPDATE QUOTATION_LINE SET quo_company = ?, writeID = ? WHERE num = ?", [company, me.neo_id, num], c);
-    if (alsoDo) await alsoDo(c, line);
+    if (alsoDo) await alsoDo(c, before);
     return "ok";
   });
 }

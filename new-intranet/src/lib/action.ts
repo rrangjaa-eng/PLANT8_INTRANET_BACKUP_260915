@@ -6,7 +6,7 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { DB_LIMITS, exec, nowKst, one } from "./db";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
-import { DuplicateSubmit, OnceMisuse, holdToken, onceMode, unusedToken, withOnceSlot, writtenToken } from "./once";
+import { DuplicateSubmit, MADE_SQL, OnceMisuse, holdToken, madeParams, onceMode, unusedToken, withOnceSlot, writtenToken } from "./once";
 import { FormError, stripMsg, withMsg } from "./form";
 import { logError } from "./log";
 import { anyFieldLabel } from "./auditLabels";
@@ -177,12 +177,12 @@ function onceLeftover() {
   logError("once", msg);
 }
 
-/** 이번 요청에서 적힌 표에 첫 저장의 결과를 적는다: 만든 자료로 가는 주소와 안내 글(번호·빠진 것 등은 다시 보낸 사람에게도 알려야 한다) */
+/** 이번 요청에서 적힌 표에 첫 저장의 결과를 적는다(저장과 함께 적어야 하는 것은 once.keepResult): 만든 자료로 가는 주소와 안내 글(번호·빠진 것 등은 다시 보낸 사람에게도 알려야 한다) */
 async function noteMade(url: string | undefined, msg: string) {
   const t = writtenToken();
   if (!t || (url && !url.startsWith("/"))) return;
   try {
-    await exec("UPDATE app_submit_token SET made_url = ?, made_msg = ? WHERE token = ?", [url ? stripMsg(url).slice(0, 500) : null, msg.slice(0, 500) || null, t]);
+    await exec(MADE_SQL, [...madeParams({ msg, url }), t]);
   } catch (e) {
     logError("once", "첫 저장의 결과를 적지 못함", e);
   }

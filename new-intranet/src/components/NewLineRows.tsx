@@ -1,6 +1,7 @@
 "use client";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { fmtAmount } from "@/lib/money";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { FORM_SAVED, useKeepGroup } from "./keepGroup";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
@@ -38,6 +39,8 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
   const typed = useRef(new Map<number, Vals>());
   // 30줄이 찬 뒤 「줄 추가」를 누른 횟수: 0 이면 안내가 없다. 다시 누르면 숫자가 바뀌어 안내 시간이 새로 시작된다
   const [full, setFull] = useState(0);
+  /** 등록한 결과 안내. 등록된 새 줄은 사라지므로 줄 안이 아니라 여기서 보인다(「팀장 승인이 풀렸습니다」 등을 놓치지 않게) */
+  const [said, setSaid] = useState("");
   const count = useRef(0);
   count.current = rows.length;
   const next = useRef(0);
@@ -95,10 +98,18 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
     window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: form }));
   }, [rows, form]);
 
+  // 다음 단추를 누르면 치운다: 다른 항목의 저장 안내·오류가 같은 자리에 떠서, 남겨 두면 그것을 가린다
+  useEffect(() => {
+    if (!said) return;
+    const off = (e: Event) => (e.target as Element).closest?.("button") && setSaid("");
+    document.addEventListener("click", off);
+    return () => document.removeEventListener("click", off);
+  }, [said]);
+
   return (
     <>
       {rows.map(({ id, init }, i) => (
-        <NewRow key={id} init={init} onVals={(x) => (x ? typed.current.set(id, x) : typed.current.delete(id))} row={rowName(i, "새 ")} form={form} pro={pro} adjustOnly={adjustOnly} trRef={i === rows.length - 1 ? last : undefined} onGone={() => setRows((r) => r.filter((x) => x.id !== id))}>
+        <NewRow key={id} init={init} onVals={(x) => (x ? typed.current.set(id, x) : typed.current.delete(id))} row={rowName(i, "새 ")} form={form} pro={pro} adjustOnly={adjustOnly} trRef={i === rows.length - 1 ? last : undefined} onGone={(msg) => { if (msg) setSaid(msg); setRows((r) => r.filter((x) => x.id !== id)); }}>
           {/* 줄 저장 안내와 같은 자리(화면 아래 가운데)에 띄운다. 30줄이 찼을 때만 나오므로 마지막 새 줄은 언제나 있다 */}
           {full > 0 && i === rows.length - 1 && (
             <span className="row-toast flash error" role="alert">
@@ -108,11 +119,16 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
           )}
         </NewRow>
       ))}
+      {said && createPortal(
+        <span className="row-toast flash msg" role="status">
+          {said}
+          <button type="button" className="row-toast-x" onClick={() => setSaid("")} aria-label="안내 닫기">×</button>
+        </span>, document.body)}
     </>
   );
 }
 
-function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, children }: { row: string; init?: Vals; onVals: (v: Vals | null) => void; form: string; pro: number; adjustOnly: boolean; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void; children?: React.ReactNode }) {
+function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, children }: { row: string; init?: Vals; onVals: (v: Vals | null) => void; form: string; pro: number; adjustOnly: boolean; trRef?: React.Ref<HTMLTableRowElement>; onGone: (msg?: string) => void; children?: React.ReactNode }) {
   const router = useRouter();
   const cates = useContext(Cates);
   const [v, setV] = useState<Vals>(init ?? BLANK);
@@ -153,7 +169,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, ch
       if (r.ok) {
         // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
         window.dispatchEvent(new Event("p8:saved"));
-        onGone(); // 등록된 항목은 화면을 다시 불러오면 위 줄들 사이에 나타난다. 다른 항목에 적던 내용은 남는다
+        onGone(r.msg); // 등록된 항목은 화면을 다시 불러오면 위 줄들 사이에 나타난다. 다른 항목에 적던 내용은 남는다
         router.refresh();
       } else {
         setNote(r.msg);
@@ -197,7 +213,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, ch
         <button type="button" className={`btn small row-save${touched ? " primary" : ""}`} onClick={save} disabled={busy} data-unsaved={touched ? f : undefined} title="이 항목만 바로 등록합니다" aria-label={rowLabel(row, "등록")}>
           {busy ? "등록 중" : "등록"}
         </button>
-        <button type="button" className="btn small" onClick={onGone} disabled={busy} aria-label={rowLabel(row, "빼기")}>빼기</button>
+        <button type="button" className="btn small" onClick={() => onGone()} disabled={busy} aria-label={rowLabel(row, "빼기")}>빼기</button>
         {note && (
           <span className="row-toast flash error" role="alert">
             {note}

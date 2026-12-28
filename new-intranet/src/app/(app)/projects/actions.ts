@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
 import { firstTime, reply, run, type Reply } from "@/lib/action";
+import { keepResult } from "@/lib/once";
 import { cmpYmd, dotOf, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
 import { MAX_INVOICE, MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
 import { commonValue, isAdminTeam, isMgmt, sameId, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
@@ -169,9 +170,12 @@ export async function saveProject(fd: FormData) {
         : `프로젝트를 수정했습니다. (${cur.project_name ?? ""})${note}`));
     }
     if (!(await firstTime(fd))) redirect(withMsg(list, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    const made = await insertProject(v, me.neo_id, invoices, undefined, (c, neo) =>
-      audit(me, { kind: "project", action: "추가", num: neo?.pro_num ?? 0, pro: neo?.pro_num, title: neo?.project_name ?? v.project_name, after: neo }, c));
-    redirect(withMsg(list, `프로젝트를 등록했습니다. 번호 [${made.code}]`));
+    const done = (code: string) => `프로젝트를 등록했습니다. 번호 [${code}]`;
+    const made = await insertProject(v, me.neo_id, invoices, undefined, async (c, neo) => {
+      await audit(me, { kind: "project", action: "추가", num: neo?.pro_num ?? 0, pro: neo?.pro_num, title: neo?.project_name ?? v.project_name, after: neo }, c);
+      keepResult(done(splitCode(neo?.project_name).code), list);
+    });
+    redirect(withMsg(list, done(made.code)));
   }, "/projects");
 }
 
@@ -247,10 +251,12 @@ export async function copyProjectAction(fd: FormData): Promise<Reply> {
     // 이미 복사한 전송인지부터 본다: 그사이 원본이 지워지거나 볼 수 없게 됐어도 만들어 둔 복사본으로 간다(그 화면이 권한을 다시 본다)
     if (!(await firstTime(fd))) return { ok: true, msg: "이미 복사했습니다." };
     const p = await projectFor(me, num(fd, "pro_num"));
-    const made = await copyProject(p.pro_num, me, readDates(fd), undefined, (c, r) =>
-      audit(me, { kind: "project", action: "복사", num: r.id, pro: r.id, title: r.name, note: `원본: ${r.from} (번호 ${p.pro_num}), 견적 항목 ${r.lines}건 복사` + (r.noReason ? `, 사유 없는 조정 항목 ${r.noReason}건은 뺌` : "") }, c));
-    const left = made.noReason ? ` 비고에 사유가 없는 조정 항목 ${made.noReason}건은 복사하지 않았습니다.` : "";
-    const msg = `복사했습니다. 새 번호 [${made.code}], 견적 항목 ${made.lines}건(금액·실행가·업체명 포함).${left} 행사명을 확인하고, 고쳤으면 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`;
+    let msg = "";
+    const made = await copyProject(p.pro_num, me, readDates(fd), undefined, async (c, r) => {
+      await audit(me, { kind: "project", action: "복사", num: r.id, pro: r.id, title: r.name, note: `원본: ${r.from} (번호 ${p.pro_num}), 견적 항목 ${r.lines}건 복사` + (r.noReason ? `, 사유 없는 조정 항목 ${r.noReason}건은 뺌` : "") }, c);
+      const left = r.noReason ? ` 비고에 사유가 없는 조정 항목 ${r.noReason}건은 복사하지 않았습니다.` : "";
+      msg = keepResult(`복사했습니다. 새 번호 [${r.code}], 견적 항목 ${r.lines}건(금액·실행가·업체명 포함).${left} 행사명을 확인하고, 고쳤으면 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`, `/projects/${r.id}/edit`);
+    });
     return { ok: true, msg, href: withMsg(`/projects/${made.id}/edit`, msg) };
   });
 }

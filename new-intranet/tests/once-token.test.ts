@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import { firstTime, reply, run } from "@/lib/action";
 import { FormError } from "@/lib/form";
+import { keepResult } from "@/lib/once";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 
@@ -125,6 +126,34 @@ describe("두 번 눌림 방지 표", () => {
     expect(decodeURIComponent(again)).toContain("이미 저장되었습니다");
     expect(decodeURIComponent(again)).toContain("첫 저장 결과: 등록했습니다.");
     expect(await hits(t)).toBe(1);
+  });
+
+  it("저장 결과(keepResult)는 저장과 함께 적혀, 커밋 바로 뒤에 끊기거나 같은 전송이 동시에 와도 다시 온 쪽이 안다. 되돌려진 저장의 결과는 남지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const t = fresh();
+    const send = (tok: string, fail?: "안" | "뒤") =>
+      reply([], async () => {
+        await firstTime(form(tok));
+        const msg = await tx(async (c) => {
+          await exec(`INSERT INTO ${HIT} (token) VALUES (?)`, [tok], c);
+          const m = keepResult(fail === "안" ? "되돌려질 결과" : "번호 [32001]", "/things/3?msg=x");
+          if (fail === "안") throw new FormError("멈춤");
+          return m;
+        });
+        if (fail === "뒤") throw new Error("커밋 뒤 서버가 끊김");
+        return { ok: true, msg, href: "/things/3" };
+      });
+    expect(await send(t, "안")).toMatchObject({ ok: false });
+    expect(await rows("SELECT token FROM app_submit_token WHERE token = ?", [t])).toHaveLength(0);
+    expect(await send(t, "뒤")).toMatchObject({ ok: false });
+    expect(await one("SELECT made_url, made_msg FROM app_submit_token WHERE token = ?", [t])).toEqual({ made_url: "/things/3", made_msg: "번호 [32001]" });
+    const again = await send(t);
+    expect(again).toMatchObject({ ok: true, msg: expect.stringContaining("첫 저장 결과: 번호 [32001]"), href: expect.stringContaining("/things/3?msg=") });
+    expect(await hits(t)).toBe(1);
+    const both = fresh();
+    const out = await Promise.all([send(both), send(both), send(both)]);
+    expect(out.every((r) => r.ok && r.msg.includes("번호 [32001]"))).toBe(true);
+    expect(await hits(both)).toBe(1);
   });
 
   it("표를 맡기고 트랜잭션 없이 저장하면 시험에서 멈춘다(표가 적히지 않아 두 번 저장을 못 막는 실수)", async (ctx) => {

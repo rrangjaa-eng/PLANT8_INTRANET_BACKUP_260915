@@ -24,3 +24,11 @@ describe("한 번용 표", () => {
     expect(files.filter((f) => /randomUUID|Math\.random/.test(fs.readFileSync(path.join(src, f), "utf8")))).toEqual([]);
   });
 });
+
+describe("등록 결과 안내", () => {
+  it("새 항목 줄은 등록되면 사라지므로, 결과 안내(팀장 승인이 풀림 등)를 표에 넘겨 보여 준다", () => {
+    const s = fs.readFileSync(path.join(__dirname, "../src/components/NewLineRows.tsx"), "utf8");
+    expect(s).toMatch(/onGone\(r\.msg\)/);
+    expect(s).toMatch(/onGone=\{\(msg\) => \{ if \(msg\) setSaid\(msg\)/);
+  });
+});

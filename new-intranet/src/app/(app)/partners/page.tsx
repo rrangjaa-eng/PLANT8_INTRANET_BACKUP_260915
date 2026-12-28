@@ -16,7 +16,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { partnerAccounts } from "@/lib/repo/accounts";
-import { BANK_NAMES } from "@/lib/bankAccount";
+import { BANK_NAMES, rawAccountNote } from "@/lib/bankAccount";
 import { ActionForm } from "@/components/ActionForm";
 import { auditView } from "@/lib/audit";
 
@@ -92,13 +92,13 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                 <td>{orDash(p.contact_phone)}</td>
                 <td>{orDash(p.contact_hphone)}</td>
                 {(() => {
-                  const a = accs.get(p.num);
+                  const a = accs.get(p.num), raw = rawAccountNote(a);
                   const miss = (v?: string) => (v ? v : <span className="error">비어 있음</span>);
                   return (
                     <>
                       <td className="nowrap">{miss(a?.bank)}</td>
                       <td className="nowrap">{miss(a?.account)}</td>
-                      <td className="wrap">{miss(a?.holder)}{a && !a.sure && a.raw && a.bank && a.account && a.holder ? <Why className="sub error" text={`예전 계좌 칸: ${a.raw} (${a.note})`}>확인 필요</Why> : null}</td>
+                      <td className="wrap">{miss(a?.holder)}{raw ? <Why className="sub error" text={raw}>확인 필요</Why> : null}</td>
                     </>
                   );
                 })()}
