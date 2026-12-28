@@ -1083,8 +1083,9 @@ const SYNC_KEEP_DAYS = bucketFolders.folders.find((f) => f.prefix === "sync/")!.
  * 견주지 못한 채 버킷이 지운 새 덤프는 더 새 덤프가 올 때까지 「아직 견주지 않음」으로 남긴다(지워졌다고 입력이 없던 것이 되지 않게).
  * 감시가 버킷 보관 날수 넘게 멎었으면 그 사이 왔다가 지워진 덤프를 알 길이 없다. 새 덤프가 없으면 「지금까지의 자료를 아직 견주지 않음」으로 적는다
  * (지금 시각의 덤프 이름. 그런 파일은 없으므로 예전 인트라넷에서 더 새 자료가 와야 풀린다).
+ * closing: 지우다 멈춘 정리를 이어서 할 때. 감시는 정리가 스스로 끈 것이고 올리는 통로도 막혀 있으므로 「멎음」으로 보지 않는다
  */
-async function seeOldDumps(bucket: string, cut: Cutover, oldInput: string) {
+async function seeOldDumps(bucket: string, cut: Cutover, oldInput: string, closing = false) {
   const d = await listDumps(bucket);
   const base = cut.dump_ref || (await importedRef());
   if (!base) throw new Error("전환에 쓴 예전 인트라넷 자료를 알 수 없어 전환 뒤 감시를 하지 못했습니다");
@@ -1094,7 +1095,7 @@ async function seeOldDumps(bucket: string, cut: Cutover, oldInput: string) {
   // held: 온전히 받아 둔 것이 적힌 결과보다 새것이면(운영 DB 를 되살려 기록만 앞으로 돌아감) 그것까지 다시 견준다
   const known = [base, unseen, st?.old_watched_ref ?? "", held ?? ""].sort().pop()!;
   const quiet = st ? Date.now() - Date.parse(`${st.checked_at.replace(" ", "T")}+09:00`) : 0;
-  const missed = quiet >= SYNC_KEEP_DAYS * 86_400_000 && (d.latest ?? "") <= known ? dumpRefAt(new Date()) : "";
+  const missed = !closing && quiet >= SYNC_KEEP_DAYS * 86_400_000 && (d.latest ?? "") <= known ? dumpRefAt(new Date()) : "";
   if (missed) warn(`전환 뒤 감시가 ${Math.floor(quiet / 86_400_000)}일 동안 멎어 그 사이 예전 인트라넷에서 온 자료를 놓쳤을 수 있습니다. 예전 인트라넷에 한 번 로그인하면 새 자료가 와서 다시 비교합니다`);
   const top = [d.latest ?? "", known, missed].sort().pop()!;
   const newest = top > base ? top : null;
@@ -1106,17 +1107,31 @@ async function seeOldDumps(bucket: string, cut: Cutover, oldInput: string) {
  * 한 달 뒤 정리. deploy/stop-sync.sh 가 CLOSE_ROLLBACK=1 로 한 번 돌린다(업로드 통로를 먼저 막고).
  * 전환 직후 사진·전환에 쓴 자료·예전 쪽 새 자료 DB와 예전 비밀번호 지문(app_cutover_pass)을 지우고, 버킷의 예전 인트라넷 덤프(평문 비밀번호가 들어 있다)를 모두 지운다.
  * 먼저 그때까지 온 자료를 스스로 마지막으로 견준다. 전환한 지 30일이 안 됐거나, 비교를 마치지 못했거나(실패·아직 안 봄), 확인하지 않은 예전 쪽 입력 경고가 있으면 멈춘다(CLOSE_FORCE=1 이면 그래도 한다: 스크립트가 사람에게 한 번 더 묻고 준다).
- * 첫 삭제 바로 앞에 버킷에 시작 표시(CLOSE_MARK)를 쓰고 모두 마치면 지운다: 실패했을 때 표시가 없으면 아무것도 지우지 않은 것, 있으면 일부를 지운 것이다.
+ * 어디까지 했는지는 버킷의 두 파일로 남긴다. deploy/stop-sync.sh 는 기다리던 응답이 아니라 이것을 읽는다(응답은 정리를 마친 뒤에도 끊길 수 있다):
+ *   CLOSE_MARK   첫 삭제 바로 앞에 쓰고 모두 마치면 지운다. 있으면 지우는 중이거나 지우다 멈춘 것
+ *   CLOSE_RESULT 「<CLOSE_RUN> <done|refused|half> <까닭>」. done 은 closed_at 을 적은 뒤, CLOSE_MARK 를 지우기 전에 쓴다(둘 다 없으면 시작하지 않은 것이 확실하게)
  */
-/** 한 달 뒤 정리를 시작했다는 표시 파일. deploy/stop-sync.sh 가 이것으로 사전 거절과 도중 실패를 가른다 */
+async function closeAfterCutover(project: string, bucket: string, instance: string, database: string, cut: Cutover | null) {
+  const at = { deleting: false };
+  const note = (how: "done" | "refused" | "half", why = "") => writeObject(bucket, CLOSE_RESULT, `${process.env.CLOSE_RUN || "-"} ${how} ${why.replace(/\s+/g, " ")}`.trim());
+  try {
+    await closeSteps(project, bucket, instance, database, cut, at, () => note("done"));
+  } catch (e) {
+    await note(at.deleting ? "half" : "refused", errorSummary(e)).catch((x) => logError("sync", "정리 결과를 버킷에 적지 못함", x));
+    throw e;
+  }
+}
+/** 한 달 뒤 정리를 시작했다는 표시 파일 */
 export const CLOSE_MARK = "state/close-started.txt";
+/** 정리 회차의 결과. 정리가 지우는 폴더 밖이다(남은 것으로 세지 않게) */
+export const CLOSE_RESULT = "closed/result.txt";
 /** 한 달 뒤 정리가 지우는 버킷 폴더. 폴더 목록·보관 규칙 한 곳(deploy/bucket-folders.json)의 close 표시를 따른다 */
 const CLOSE_PREFIXES = bucketFolders.folders.filter((f) => f.close).map((f) => f.prefix);
-async function closeAfterCutover(project: string, bucket: string, instance: string, database: string, cut: Cutover | null) {
+async function closeSteps(project: string, bucket: string, instance: string, database: string, cut: Cutover | null, at: { deleting: boolean }, finished: () => Promise<void>) {
   if (cut?.status !== "done") throw new Error("전환이 끝나지 않아 정리하지 않았습니다(정리는 전환 한 달 뒤에 합니다)");
   const force = process.env.CLOSE_FORCE === "1";
   const days = daysSinceCutover(cut) ?? 0;
-  if (days < AFTER_CUTOVER_DAYS && !force) throw new Error(`전환한 지 ${days}일입니다. ${AFTER_CUTOVER_DAYS}일이 지난 뒤 정리합니다`);
+  if (days < AFTER_CUTOVER_DAYS && !force && !cut.closed_at) throw new Error(`전환한 지 ${days}일입니다. ${AFTER_CUTOVER_DAYS}일이 지난 뒤 정리합니다`);
   const names = syncDbs(database);
   const resumed = (await readObject(bucket, CLOSE_MARK)) !== null;
   const listAll = async () => {
@@ -1129,7 +1144,7 @@ async function closeAfterCutover(project: string, bucket: string, instance: stri
   if (!force && !cut.closed_at) {
     // 마지막 회차 뒤에 온 덤프까지 견준다. 앞선 정리가 도중에 멈췄으면 견줄 자료가 이미 지워졌을 수 있어 새 덤프가 있는지만 본다
     let compared = true;
-    if (resumed) await seeOldDumps(bucket, cut, names.oldInput);
+    if (resumed) await seeOldDumps(bucket, cut, names.oldInput, true);
     else
       compared = await watchAfterCutover(project, bucket, instance, database, cut).catch((e) => {
         throw new Error(`전환 뒤 예전 인트라넷 비교가 실패한 채라 정리하지 않았습니다(${errorSummary(e).slice(0, 200)}). 비교를 마친 뒤 다시 정리합니다`);
@@ -1148,6 +1163,7 @@ async function closeAfterCutover(project: string, bucket: string, instance: stri
     if (late.length) throw new Error(`비교를 마친 뒤 예전 인트라넷 자료가 더 올라오는 중이라 정리하지 않았습니다(${late.join(", ")}). 다 올라온 뒤 다시 정리합니다`);
   } else files = await listAll();
   await writeObject(bucket, CLOSE_MARK, `${kst(new Date())} 정리 시작`);
+  at.deleting = true;
   try {
     for (const n of copyDbs(database)) await pool().query(`DROP DATABASE IF EXISTS \`${n}\``);
     await clearPasswordNotes();
@@ -1163,6 +1179,7 @@ async function closeAfterCutover(project: string, bucket: string, instance: stri
         [kst(new Date()), "전환 뒤 한 달 정리", JSON.stringify({ note: msg })],
       );
     });
+    await finished();
     await deleteObject(bucket, CLOSE_MARK);
     log(msg);
   } catch (e) {

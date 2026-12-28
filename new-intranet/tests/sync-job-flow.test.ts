@@ -96,12 +96,16 @@ const F = "20261224T034500Z";
 const E4 = "20261224T040000Z";
 const E5 = "20261224T050000Z";
 const watched = async () => oldInputWatch(await getSyncState(), await syncHealth());
+/** 정리 회차가 적은 결과(버킷). stop-sync.sh 가 CLOSE_RUN 으로 이번 것인지 가린다 */
+const result = () => String(fake.objects.get(job.CLOSE_RESULT) ?? "");
 const close = async () => {
   process.env.CLOSE_ROLLBACK = "1";
+  process.env.CLOSE_RUN = "run-1";
   try {
     return await work();
   } finally {
     delete process.env.CLOSE_ROLLBACK;
+    delete process.env.CLOSE_RUN;
   }
 };
 
@@ -401,6 +405,7 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
       await expect(close()).rejects.toThrow("올라오는 중");
       fake.objects.delete(`sync/${E5}.sql.gz`);
       expect(fake.objects.has(job.CLOSE_MARK)).toBe(false); // 여기까지는 아무것도 지우지 않았다
+      expect(result()).toMatch(/^run-1 refused .*올라오는 중/); // 스크립트가 까닭과 상태를 여기서 읽는다
       // 표를 옮기다 끊겨 남은 임시 DB 와 옛 버전이 쓰던 DB(예전 비밀번호가 들어 있다)도 함께 지워야 한다
       for (const d of [moveTemp(names.oldInput), `${names.live}_old_input_new`]) await admin!.query(`CREATE DATABASE IF NOT EXISTS \`${d}\``);
       expect(keys("keep/").length).toBeGreaterThan(0);
@@ -420,6 +425,9 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
       await work();
       expect(fake.calls.length).toBe(calls);
       expect((await syncHealth()).checked?.detail).toContain("도중에 멈춰");
+      expect(result()).toMatch(/^run-1 half /);
+      // 사흘 뒤에 다시 돌린다. 그동안 감시가 멎은 것은 정리가 스스로 끈 것이라 「놓친 자료」로 보지 않는다
+      await q("UPDATE app_sync_state SET checked_at = NOW() - INTERVAL 3 DAY WHERE id = 1");
       // 다시 돌리면 마저 지운다
       fake.objects.delete(`sync/${E5}.sql.gz`);
       await close();
@@ -430,6 +438,11 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
       expect(keys("sync/")).toEqual([]);
       expect(keys("keep/")).toEqual([]);
       expect((await getCutover())?.closed_at).toBeTruthy();
+      expect(result()).toBe("run-1 done");
+      // 다 지운 뒤 다시 돌려도(받는 곳 지우기 등 뒷일이 남음) 끝남이다. 30일 전에 사람이 확인하고 정리한 것이어도
+      await q("UPDATE app_cutover SET finished_at = NOW() - INTERVAL 3 DAY WHERE id = 1");
+      await close();
+      expect(result()).toBe("run-1 done");
       // 정리를 마친 뒤 회차는 아무것도 하지 않는다
       await upload(E);
       await expect(work()).resolves.toBeUndefined();
