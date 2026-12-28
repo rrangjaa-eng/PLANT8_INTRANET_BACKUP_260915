@@ -14,7 +14,7 @@ import { linePayments, paymentForLine } from "@/lib/repo/payments";
 import { fixLineCompany, lockLineForEdit, lockLinesForEdit } from "@/lib/repo/lineLock";
 import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/projects";
 import { CATE1_ETC, CATE2_NONE, isFreeCate2 } from "@/lib/cateRules";
-import { cateChoiceNote, findCate2ByName } from "@/lib/repo/masters";
+import { cateChoiceNote, findCate2ByName, stoppedPartnerNote } from "@/lib/repo/masters";
 import { audit } from "@/lib/audit";
 import { MAX_LINE } from "@/lib/money";
 
@@ -129,6 +129,8 @@ async function readNew(raw: RawNew, where: string): Promise<LineInput> {
   const stop1 = await cateChoiceNote(cate1, CATE2_NONE);
   if (stop1) throw new FormError(`${where}${stop1}`);
   if (!txt(raw.price)) throw new FormError(`${where}단가를 적어 주세요.`);
+  const stopCo = await stoppedPartnerNote(txt(raw.company));
+  if (stopCo) throw new FormError(`${where}${stopCo}`);
   const t2 = txt(raw.cate2_text);
   const etc1 = cate1 === CATE1_ETC;
   const { hit, note } = etc1 ? { hit: undefined, note: "" } : await findCate2ByName(cate1, t2);
@@ -232,6 +234,9 @@ async function readRow(line: Line, raw: RawCells, pay: LinePay | null): Promise<
     remark: checkLen(String(raw.remark ?? ""), 500, `${where}비고`),
     adjust: pick,
   };
+  // 사용 중지한 업체로는 바꿀 수 없다. 이 항목에 이미 적혀 있던 업체명은 그대로 둘 수 있다
+  const stopCo = await stoppedPartnerNote(v.company, line.quo_company);
+  if (stopCo) throw new FormError(`${where}${stopCo}`);
   const cat = await readCate(line, raw, where);
   const nowAdjust = adjustStatusOf(pick, a.execute) === LINE_STATUS.adjust;
   const same =
@@ -385,6 +390,8 @@ export async function fixCompany(fd: FormData) {
     const company = checkLen(String(fd.get("company") ?? "").trim(), 45, "업체명");
     if (!company) throw new FormError("업체명을 적어 주세요.");
     if (company === (line.quo_company ?? "").trim()) redirect(withMsg(back, "바뀐 내용이 없습니다."));
+    const stopCo = await stoppedPartnerNote(company, line.quo_company);
+    if (stopCo) throw new FormError(stopCo);
     const r = await fixLineCompany(me, p.pro_num, line.num, String(fd.get("was") ?? ""), company, async (c) => {
       await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line, after: await getLine(line.num, c), note: "승인이 끝난 프로젝트의 업체명만 고침" }, c);
     });

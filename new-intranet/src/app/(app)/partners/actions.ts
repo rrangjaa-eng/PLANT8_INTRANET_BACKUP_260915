@@ -2,12 +2,14 @@
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { deletePartner, getPartner, insertPartner, partnersByCompany, updatePartner } from "@/lib/repo/masters";
+import { deletePartner, getPartner, insertPartner, partnersByCompany, setPartnerOff, similarPartners, updatePartner } from "@/lib/repo/masters";
 import { FormError, num, safePath, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
 import { partnerAccounts } from "@/lib/repo/accounts";
 import { josa } from "@/lib/josa";
+import { readBizNo, SIMILAR_OK, similarLeft, similarNote } from "@/lib/partnerRules";
+import type { Db } from "@/lib/db";
 
 /** 전화 칸: 숫자와 - ( ) + , / ~ 빈칸만, 숫자 7자리 이상. 예전부터 들어 있던 값은 고치지 않으면 그대로 둔다 */
 function checkPhone(v: string, label: string, was?: string | null) {
@@ -21,17 +23,37 @@ function checkPhone(v: string, label: string, was?: string | null) {
  * 계좌 없이 같은 이름을 또 등록하면 어느 쪽을 써야 할지 알 수 없다.
  * 한 업체가 계좌를 여러 개 쓰는 경우만 허용한다: 은행·계좌번호·예금주를 모두 적었고, 같은 이름의 다른 등록과 계좌번호가 다를 때.
  */
-async function checkSameName(company: string, acc: { bank: string; account: string; holder: string }, selfNum: number) {
-  const same = (await partnersByCompany(company)).filter((p) => p.num !== selfNum);
+async function checkSameName(company: string, acc: { bank: string; account: string; holder: string }, selfNum: number, db: Db) {
+  const same = (await partnersByCompany(company, db)).filter((p) => p.num !== selfNum);
   if (!same.length) return;
   const full = !!(acc.bank && acc.account && acc.holder);
   if (!full)
     throw new FormError(`「${company}」${josa(company, "은는")} 이미 등록된 업체입니다. 업체 목록에서 그 업체를 찾아 고쳐 주세요. 같은 업체의 다른 계좌를 더 등록하려면 은행·계좌번호·예금주를 모두 적어 주세요.`);
-  const accs = await partnerAccounts(same.map((p) => p.num));
+  const accs = await partnerAccounts(same.map((p) => p.num), db);
   const digits = (x: string | null | undefined) => (x ?? "").replace(/\D/g, "");
   const mine = digits(acc.account);
-  if (same.some((p) => digits(accs.get(p.num)?.account ?? p.account_number) .includes(mine)))
+  if (same.some((p) => digits(accs.get(p.num)?.account ?? p.account_number).includes(mine)))
     throw new FormError(`「${company}」${josa(company, "은는")} 같은 계좌번호로 이미 등록되어 있습니다. 업체 목록에서 그 업체를 찾아 고쳐 주세요.`);
+}
+
+/** 이름이 비슷한 업체가 있는데 저장하는 사람이 아직 보지 않았으면 멈추고 알린다 */
+async function checkSimilar(company: string, selfNum: number, ok: string, db: Db) {
+  const left = similarLeft(await similarPartners(company, selfNum, db), ok);
+  if (left.length) throw new FormError(similarNote(left.map((p) => p.company), "업체"));
+}
+
+/**
+ * 사업자등록번호 칸과 「사업자 아님」. 새로 등록할 때는 둘 중 하나가 있어야 한다.
+ * 번호 없이 등록된 예전 업체는 비워 둔 채로 고칠 수 있다. 이미 적힌 번호를 지우려면 「사업자 아님」에 표시한다
+ */
+function readBiz(fd: FormData, was?: { biz_no: string; no_biz: number }): { biz_no: string; no_biz: boolean } {
+  const biz = readBizNo(str(fd, "biz_no", 30));
+  const none = fd.get("no_biz") === "1";
+  if (biz === null) throw new FormError("사업자등록번호가 맞지 않습니다. 숫자 10자리를 다시 확인해 주세요. (예: 123-45-67891)");
+  if (biz && none) throw new FormError("사업자등록번호를 적었으면 「사업자 아님」 표시를 빼 주세요.");
+  if (!biz && !none && (!was || was.biz_no))
+    throw new FormError(`사업자등록번호를 적어 주세요. 사업자가 아니면(프리랜서 등) 「사업자 아님」에 표시해 주세요.`);
+  return { biz_no: biz, no_biz: none };
 }
 
 export async function savePartner(fd: FormData) {
@@ -56,6 +78,12 @@ export async function savePartner(fd: FormData) {
       account_number: joinAccount(acc).slice(0, 100),
     };
     if (!v.company) throw new FormError("업체명을 입력해 주세요.");
+    const similarOk = str(fd, SIMILAR_OK, 4000);
+    /** 이름 검사는 업체 저장 차례를 잡은 뒤에 한다: 두 사람이 같은 업체를 동시에 등록해도 뒤 사람이 앞 사람 것을 본다 */
+    const checkName = (self: number) => async (c: Db) => {
+      await checkSameName(v.company, acc, self, c);
+      await checkSimilar(v.company, self, similarOk, c);
+    };
     const missing = [!acc.bank && "은행", !acc.account && "계좌번호", !acc.holder && "예금주"].filter(Boolean);
     const long = missing.length ? ` ${missing.join("·")}${josa(String(missing[missing.length - 1]), "이가")} 비어 있어 이 업체로는 페이먼트를 만들 수 없습니다.` : "";
     if (id) {
@@ -64,18 +92,19 @@ export async function savePartner(fd: FormData) {
       checkPhone(v.contact_phone, "전화", cur.contact_phone);
       checkPhone(v.contact_hphone, "휴대폰", cur.contact_hphone);
       // 이름을 바꿔 다른 등록 업체와 같아질 때만 본다 (예전부터 이름이 같던 업체는 그대로 고칠 수 있게)
-      if (v.company !== (cur.company ?? "").trim()) await checkSameName(v.company, acc, id);
+      const check = v.company !== (cur.company ?? "").trim() ? checkName(id) : undefined;
+      const biz = readBiz(fd, cur);
       // 업체·계좌·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다
-      const { moved, locked } = await updatePartner(id, str(fd, "_ver", 40), v, acc, async (c, r) =>
-        audit(me, { kind: "partner", action: "수정", num: id, title: v.company, before: r.before, after: await getPartner(id, c), note: r.moved || r.locked ? `견적 항목 ${r.moved}건의 업체명도 함께 바꿈` + (r.locked ? `, 승인이 끝난 프로젝트의 항목 ${r.locked}건은 그대로 둠` : "") : undefined }, c));
+      const { moved, locked } = await updatePartner(id, str(fd, "_ver", 40), { ...v, ...biz }, acc, async (c, r) =>
+        audit(me, { kind: "partner", action: "수정", num: id, title: v.company, before: r.before, after: await getPartner(id, c), note: r.moved || r.locked ? `견적 항목 ${r.moved}건의 업체명도 함께 바꿈` + (r.locked ? `, 승인이 끝난 프로젝트의 항목 ${r.locked}건은 그대로 둠` : "") : undefined }, c), check);
       const lockedNote = locked ? ` 승인이 끝난 프로젝트의 항목 ${locked}건은 예전 업체명 그대로 두었습니다. 그 항목의 페이먼트를 올리려면 관리팀·대표가 실행가·페이먼트 등록 화면에서 업체명을 고쳐야 합니다.` : "";
       redirect(withMsg(back, (moved ? `저장했습니다. 페이먼트를 올리기 전인 견적 항목 ${moved}건의 업체명도 새 이름으로 바꿨습니다.` : "저장했습니다.") + lockedNote + long));
     }
     checkPhone(v.contact_phone, "전화");
     checkPhone(v.contact_hphone, "휴대폰");
-    await checkSameName(v.company, acc, 0);
+    const biz = readBiz(fd);
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
-    await insertPartner(v, acc, (c, made) => audit(me, { kind: "partner", action: "추가", num: made, title: v.company, after: v }, c));
+    await insertPartner({ ...v, ...biz }, acc, async (c, made) => audit(me, { kind: "partner", action: "추가", num: made, title: v.company, after: await getPartner(made, c) }, c), checkName(0));
     redirect(withMsg(back, "등록했습니다." + long));
   }, "/partners");
 }
@@ -88,7 +117,24 @@ export async function removePartner(fd: FormData) {
     const r = await deletePartner(num(fd, "num"), (c, { before: p }) =>
       audit(me, { kind: "partner", action: "삭제", num: p.num, title: p.company ?? "", before: p }, c));
     if (!r) redirect(withMsg(back, "이미 삭제된 업체입니다."));
-    const used = r.used;
-    redirect(withMsg(back, used ? `삭제했습니다. 이 업체명을 쓰는 견적 항목 ${used}건은 그대로 남지만, 이 업체명으로는 새 페이먼트를 만들 수 없습니다(은행·계좌번호·예금주가 있는 업체등록이 필요합니다).` : "삭제했습니다."));
+    redirect(withMsg(back, "삭제했습니다."));
+  }, "/partners");
+}
+
+/** 업체 「사용 중지」·「다시 사용」 */
+export async function togglePartner(fd: FormData) {
+  return run(fd, async () => {
+    const back = safePath(str(fd, "back", 1000), "/partners");
+    const me = await requireUser();
+    const p = await getPartner(num(fd, "num"));
+    if (!p) redirect(withMsg(back, "이미 삭제된 업체입니다.", "error"));
+    const on = fd.get("stop") === "1";
+    const name = p.company ?? "";
+    const done = await setPartnerOff(p.num, on, me.neo_id, (c) =>
+      audit(me, { kind: "partner", action: on ? "사용 중지" : "다시 사용", num: p.num, title: name, note: on ? "새 견적 항목에서 고를 수 없음(이미 적힌 항목·페이먼트는 그대로)" : "새 견적 항목에서 다시 고를 수 있음" }, c));
+    if (!done) redirect(withMsg(back, on ? `「${name}」${josa(name, "은는")} 이미 사용 중지되어 있습니다.` : `「${name}」${josa(name, "은는")} 이미 사용 중입니다.`));
+    redirect(withMsg(back, on
+      ? `「${name}」${josa(name, "을를")} 사용 중지했습니다. 이미 적힌 견적 항목과 페이먼트는 그대로 남고, 새 견적 항목에서만 고를 수 없습니다.`
+      : `「${name}」${josa(name, "을를")} 다시 사용할 수 있게 했습니다.`));
   }, "/partners");
 }

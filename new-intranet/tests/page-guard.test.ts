@@ -69,6 +69,7 @@ const ACTIONS: Record<string, Level> = {
   "members/actions unlockLoginAction": "AdminTeam",
   "partners/actions savePartner": "User",
   "partners/actions removePartner": "User",
+  "partners/actions togglePartner": "User",
   "payments/actions savePaymentAction": "User",
   "payments/actions decidePayment": "User",
   "payments/actions removePayment": "User",

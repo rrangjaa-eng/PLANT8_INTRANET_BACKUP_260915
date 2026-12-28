@@ -1,0 +1,42 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { REFILLED } from "./ActionForm";
+import { SIMILAR_OK, similarName } from "@/lib/partnerRules";
+
+/**
+ * 이름 칸. 적는 동안 비슷한 이름으로 이미 등록된 곳을 보여 주고, 다른 곳이 맞는지 표시를 받는다.
+ * 표시 칸의 값에 본 곳의 번호를 담아 보내므로, 그사이 남이 비슷한 이름을 새로 등록했으면 서버가 다시 묻는다(partnerRules.similarLeft).
+ * 이름이 똑같은 곳은 여기서 묻지 않는다: 저장이 따로 막거나(클라이언트) 다른 계좌의 등록으로 받는다(업체).
+ */
+export function SimilarNameInput({ label, name, defaultValue, maxLength, what, others }: {
+  label: string; name: string; defaultValue: string; maxLength: number;
+  /** 「업체」·「클라이언트」 */
+  what: string;
+  /** 고치는 것 자신은 뺀 목록 */
+  others: { num: number; name: string; note?: string }[];
+}) {
+  const box = useRef<HTMLInputElement>(null);
+  const [typed, setTyped] = useState(defaultValue);
+  // 저장이 거절돼 적던 이름이 다시 채워졌을 때도 다시 본다(채우기는 입력 알림을 내지 않는다)
+  useEffect(() => {
+    const again = () => box.current && setTyped(box.current.value);
+    again();
+    window.addEventListener(REFILLED, again);
+    return () => window.removeEventListener(REFILLED, again);
+  }, []);
+  const now = typed.trim();
+  const hits = now && now !== defaultValue.trim() ? others.filter((o) => o.name.trim() !== now && similarName(o.name, now)) : [];
+  const ids = [...new Set(hits.map((h) => h.num))].join(",");
+  const names = [...new Map(hits.map((h) => [h.name.trim(), h])).values()];
+  return (
+    <>
+      <label className="span2">{label}<input ref={box} name={name} defaultValue={defaultValue} required maxLength={maxLength} onInput={(e) => setTyped(e.currentTarget.value)} /></label>
+      {hits.length > 0 && (
+        <div className="wide note-box" role="status">
+          비슷한 이름의 {what}가 이미 있습니다: {names.slice(0, 8).map((h, i) => <span key={h.num}>{i > 0 && ", "}<b>{h.name}</b>{h.note && ` (${h.note})`}</span>)}{names.length > 8 && ` 외 ${names.length - 8}곳`}
+          <label className="inline"><input key={ids} type="checkbox" name={SIMILAR_OK} value={ids} required /> 위와 다른 {what}입니다</label>
+        </div>
+      )}
+    </>
+  );
+}

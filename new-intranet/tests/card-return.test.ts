@@ -94,7 +94,7 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     const c = await getCardUse(n);
     expect([c?.event_num, c?.event_tit]).toEqual([null, `${T}가`]);
     expect(await lines(n)).toEqual([]);
-    expect(await getCardReturn(n)).toMatchObject({ pro_num: pros[0], project_name: `${T}가`, returned_by: owner.neo_name });
+    expect(await getCardReturn(n)).toMatchObject({ pro_num: pros[0], returned_by: owner.neo_name });
     // 이미 뗀 것은 다시 떼지 않고, 떼기 전에 열어 둔 수정 화면의 저장도 막는다
     await expect(returnCardUse(n, pros[0], owner)).rejects.toThrow("그사이");
     await expect(updateCardUse(n, seen, v, item, user)).rejects.toThrow();

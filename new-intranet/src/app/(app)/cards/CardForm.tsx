@@ -55,7 +55,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
       {lockedNotice && <div className="flash error" role="alert">{lockedNotice}</div>}
       {returned && (
         <div className="flash" role="status">
-          {returned.returned_by}님이 「{returned.project_name}」 프로젝트에서 「{CARD_RETURN}」으로 돌려보낸 내역입니다. 맞는 프로젝트를 골라 「수정」을 눌러 주세요. 프로젝트 없이 쓴 것이면 이 내역을 삭제하고 일반관리비·접대비로 새로 등록해 주세요.
+          {returned.returned_by}님이 「{c?.event_tit}」 프로젝트에서 「{CARD_RETURN}」으로 돌려보낸 내역입니다. 맞는 프로젝트를 골라 「수정」을 눌러 주세요. 프로젝트 없이 쓴 것이면 이 내역을 삭제하고 일반관리비·접대비로 새로 등록해 주세요.
         </div>
       )}
       <ActionForm ver={c ? verOf(c, CARD_VER) : undefined} action={saveCardUse} className="panel form-grid">

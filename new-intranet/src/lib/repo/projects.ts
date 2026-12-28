@@ -54,6 +54,8 @@ export type ProjectFilter = {
   team?: string;
   subteam?: string;
   client?: string;
+  /** 클라이언트 코드가 똑같은 것만 (클라이언트 등록 목록의 「프로젝트」 건수에서 연 목록) */
+  client_id?: string;
   writer?: string;
   search?: string;
   po_number?: string;
@@ -85,6 +87,7 @@ function where(f: ProjectFilter, m: Member, alias = "") {
     w.push(`(${looseSql(`${a}client_kor`)} OR ${looseSql(`${a}client`)} OR ${a}client IN (SELECT fc.partner_id FROM fone_client fc WHERE ${looseSql("fc.partner_name")}))`);
     p.push(c, c, c);
   }
+  if (f.client_id) (w.push(`${teamNameSql(`${a}client`)} = ?`), p.push(teamName(f.client_id)));
   if (f.writer) {
     const x = idIsSql(`${a}writeid`, f.writer);
     (w.push(x.sql), p.push(...x.params));
@@ -157,6 +160,9 @@ export const PROJECT_SORT: Record<string, string> = {
   admin: `CASE WHEN ${yesSql("p.confirm_admin")} THEN 1 ELSE 0 END`,
   ceo: `CASE WHEN ${yesSql("p.confirm_ceo")} THEN 1 ELSE 0 END`,
 };
+
+/** 내가 볼 수 있는 프로젝트의 조건 (별칭 p). 클라이언트마다 프로젝트를 셀 때 쓴다 */
+export const projectScope = (m: Member) => where({}, m, "p");
 
 export async function listProjects(f: ProjectFilter, m: Member, offset: number, limit: number, sort?: Sort) {
   const w = where(f, m, "p");

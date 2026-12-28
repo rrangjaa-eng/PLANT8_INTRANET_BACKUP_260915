@@ -905,6 +905,14 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
   if (have.has("REPORT_CATEGORY1") && have.has("REPORT_CATEGORY2")) {
     await run("app_cate_off", "없어진 비용 분류의 사용 중지 표시", cateOffOrphanSql(live));
   }
+  if (have.has("app_partner_info") && have.has("fone_partners"))
+    await run("app_partner_info", "없어진 업체의 사업자등록번호·사용 중지", orphanSql(live, "app_partner_info", "partner_num", "fone_partners", "num"));
+  if (have.has("app_card_return") && have.has("CARD_USED")) {
+    await run("app_card_return", "없어진 법인카드 사용의 떼어 낸 표시", orphanSql(live, "app_card_return", "card_use_num", "CARD_USED", "num"));
+    // 예전 인트라넷에서 프로젝트를 다시 붙인 카드 사용은 더는 돌려받은 것이 아니다
+    await run("app_card_return", "프로젝트가 다시 붙은 법인카드 사용의 떼어 낸 표시",
+      `DELETE x FROM ${t(live, "app_card_return")} x JOIN ${t(live, "CARD_USED")} u ON u.num = x.card_use_num WHERE COALESCE(u.event_num, 0) <> 0`);
+  }
   if (have.has("app_member_auth") && have.has("fone_member")) {
     await run("app_member_auth", "없어진 직원의 비밀번호", `DELETE x FROM ${t(live, "app_member_auth")} x LEFT JOIN ${t(live, "fone_member")} m ON m.neo_id = x.neo_id WHERE m.neo_id IS NULL`);
   }
@@ -916,6 +924,10 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
   }
   return n;
 }
+
+/** 가리키던 옛 표의 줄이 없어진 app 표의 줄을 지우는 SQL */
+const orphanSql = (db: string, table: string, col: string, ref: string, refCol: string) =>
+  `DELETE x FROM ${t(db, table)} x LEFT JOIN ${t(db, ref)} r ON r.${q(refCol)} = x.${q(col)} WHERE r.${q(refCol)} IS NULL`;
 
 /** 없어진 비용 분류(대분류·소분류)에 남은 「사용 중지」 표시를 지우는 SQL. 가져온 뒤 정리와 전환 때 함께 쓴다 */
 export const cateOffOrphanSql = (db: string) =>

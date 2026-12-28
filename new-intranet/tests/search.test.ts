@@ -167,11 +167,11 @@ describe("실제 목록에서", () => {
     const r = await one<{ c: string }>("SELECT TRIM(contact_name) c FROM fone_partners WHERE CHAR_LENGTH(TRIM(contact_name)) >= 2 ORDER BY num DESC LIMIT 1");
     expect(r, "시험에 쓸 자료를 찾지 못했습니다").toBeTruthy();
     if (!r) return;
-    const list = await listPartners(r.c, 0, 5000);
+    const list = await listPartners({ q: r.c }, 0, 5000);
     expect(list.length).toBeGreaterThan(0);
     expect(list.some((p) => (p.contact_name ?? "").includes(r.c))).toBe(true);
-    expect(await countPartners(r.c)).toBe(list.length);
-    expect(await countPartners("")).toBe(await n("SELECT COUNT(*) n FROM fone_partners"));
+    expect(await countPartners({ q: r.c })).toBe(list.length);
+    expect(await countPartners({})).toBe(await n("SELECT COUNT(*) n FROM fone_partners"));
   });
   it("업체: 검색어 끝의 빈칸이 결과를 바꾸지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -179,8 +179,8 @@ describe("실제 목록에서", () => {
     expect(r, "시험에 쓸 자료를 찾지 못했습니다").toBeTruthy();
     if (!r) return;
     const word = r.company.trim().slice(0, 2);
-    const a = await listPartners(word, 0, 1000);
-    const b = await listPartners(`${word} `, 0, 1000);
+    const a = await listPartners({ q: word }, 0, 1000);
+    const b = await listPartners({ q: `${word} ` }, 0, 1000);
     expect(b.length).toBe(a.length);
     expect(a.length).toBeGreaterThan(0);
   });

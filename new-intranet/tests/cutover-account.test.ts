@@ -39,7 +39,7 @@ describe("전환 때 업체 계좌", () => {
   it("이 시스템에서 고친 계좌만 남기고, 고치지 않은 계좌는 예전 인트라넷의 새 값을 따른다", async (ctx) => {
     if (!up) return ctx.skip();
     for (const d of [LIVE, BASE]) await run(`CREATE TABLE \`${d}\`.fone_partners (num INT PRIMARY KEY, company VARCHAR(100), account_number VARCHAR(100))`);
-    for (const x of ["app_partner_account", "app_partner_account_keep"]) await run(createTableSql(x, LIVE));
+    for (const x of ["app_partner_account", "app_partner_account_keep", "app_partner_info"]) await run(createTableSql(x, LIVE));
     // 지난 가져오기 기준(예전 인트라넷): 1·2·3·4·5
     await run(`INSERT INTO \`${BASE}\`.fone_partners VALUES (1,'가','국민 111 가'),(2,'나','신한 222 나'),(3,'다','우리 333 다'),(4,'마','부산 444 마'),(5,'바','제일 666 바'),(6,'아','국민 600 아')`);
     // 지금 DB: 1·5·6은 이 시스템에서 고침(6은 업체 이름도), 2·3은 자동으로 나눈 값 그대로, 1000001은 이 시스템에서 만든 업체
@@ -49,6 +49,11 @@ describe("전환 때 업체 계좌", () => {
       (1,'농협','999','가','농협 999 가',1,'',NOW()),(2,'신한','222','나','신한 222 나',1,'',NOW()),
       (3,'우리','333','다','우리 333 다',0,'',NOW()),(4,'경남','888','마','경남 888 마',1,'',NOW()),(5,'씨티','123','바','씨티 123 바',1,'',NOW()),(6,'농협','601','아','농협 601 아',1,'',NOW()),
       (1000001,'하나','555','라','하나 555 라',1,'',NOW())`);
+
+    // 사업자등록번호·사용 중지는 이 시스템에만 있는 값: 같은 업체(1·6·1000001)에는 남고, 번호만 같은 다른 업체(5)와 없어진 업체(7)에서는 치운다
+    await run(`INSERT INTO \`${LIVE}\`.fone_partners VALUES (7,'시험 업체','')`);
+    await run(`INSERT INTO \`${LIVE}\`.app_partner_info (partner_num, biz_no, off_at, updated_at) VALUES
+      (1,'1234567891',NULL,NOW()),(5,'2208162517',NULL,NOW()),(6,'',NOW(),NOW()),(7,'1018192937',NULL,NOW()),(1000001,'',NOW(),NOW())`);
 
     await keepPartnerAccounts(BASE);
     // 앞선 전환이 끝나지 못해 다시 하더라도 처음 떠 둔 값을 쓴다(그 사이 화면이 덤프 값으로 다시 나눴어도)
@@ -75,6 +80,12 @@ describe("전환 때 업체 계좌", () => {
     expect(kept).toContainEqual({ n: 2, raw: "신한 222 나" });
     // 5는 다른 업체의 나눈 값이 남지 않는다(덤프 값으로 다시 나눔)
     expect((kept as { n: number }[]).some((x) => x.n === 5)).toBe(false);
+    const [info] = await run(`SELECT partner_num n, biz_no b, off_at IS NOT NULL off, com_name c, has_base h FROM \`${LIVE}\`.app_partner_info ORDER BY partner_num`);
+    expect(info).toEqual([
+      { n: 1, b: "1234567891", off: 0, c: null, h: 0 },
+      { n: 6, b: "", off: 1, c: null, h: 0 },
+      { n: 1000001, b: "", off: 1, c: null, h: 0 },
+    ]);
     const [k] = await run(`SELECT COUNT(*) n FROM \`${LIVE}\`.app_partner_account_keep`);
     expect((k as { n: number }[])[0].n).toBe(0);
   });

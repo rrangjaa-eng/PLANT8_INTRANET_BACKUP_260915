@@ -159,6 +159,8 @@ export type PaymentFilter = {
   team?: string;
   subteam?: string;
   partner?: string;
+  /** 업체명이 똑같은 것만 (업체등록 목록의 「페이먼트」 건수에서 연 목록) */
+  company?: string;
   writer?: string;
   search?: string; // 페이먼트 번호
   project?: string;
@@ -180,6 +182,7 @@ function where(f: PaymentFilter, m: Member) {
   for (const x of [f.team ? deptIsSql("B.subteam", f.team) : null, f.subteam ? subteamIsSql("B.subteam", f.subteam) : null])
     if (x) (w.push(x.sql), p.push(...x.params));
   if (f.partner) (w.push(looseSql("A.com_name")), p.push(looseOf(f.partner)));
+  if (f.company) (w.push(`${teamNameSql("A.com_name")} = ?`), p.push(teamName(f.company)));
   // 등록자: 지급요청서를 쓴 사람(목록의 「등록자」 칸과 같은 사람). 프로젝트를 등록자는 보지 않는다
   if (f.writer) {
     const x = idIsSql("A.pay_wirteid", f.writer);
@@ -350,6 +353,20 @@ export const PAYMENT_SORT: Record<string, string> = {
   admin: paymentStepRankSql("admin"),
   ceo: paymentStepRankSql("ceo"),
 };
+
+/** 업체명마다 내가 볼 수 있는 페이먼트 수. 열쇠는 소문자로 바꾼 업체명. listPayments({ company }) 와 같은 조건이라 눌러서 연 목록과 건수가 맞는다 */
+export async function paymentCounts(companies: string[], m: Member): Promise<(company: string | null | undefined) => number> {
+  const key = (c: string | null | undefined) => teamName(c).toLowerCase();
+  const names = [...new Set(companies.map(key).filter(Boolean))];
+  const got = new Map<string, number>();
+  if (names.length) {
+    const w = where({}, m);
+    for (const r of await rows<{ k: string; n: number }>(
+      `SELECT LOWER(${teamNameSql("A.com_name")}) k, COUNT(*) n FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num
+       WHERE ${w.sql} AND ${teamNameSql("A.com_name")} IN (${names.map(() => "?").join(",")}) GROUP BY k`, [...w.params, ...names])) got.set(r.k, Number(r.n));
+  }
+  return (c) => got.get(key(c)) ?? 0;
+}
 
 export async function listPayments(f: PaymentFilter, m: Member, offset: number, limit: number, sort?: Sort) {
   const w = where(f, m);

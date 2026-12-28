@@ -49,9 +49,10 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const f: PaymentFilter = {
     // 주소에 연도가 없으면 올해(한 프로젝트만 볼 때는 전체), "전체"는 all.
     // P.NO로 찾을 때는 연도 칸과 상관없이 모든 해에서 찾는다. 연도 칸도 「전체」로 보여 준다
-    gyear: q.search ? "all" : q.gyear === undefined ? (idOf(q.pro_num) ? "all" : thisYear) : q.gyear === "" ? "all" : q.gyear,
+    gyear: q.search ? "all" : q.gyear === undefined ? (idOf(q.pro_num) || q.company ? "all" : thisYear) : q.gyear === "" ? "all" : q.gyear,
     subteam: q.subteam,
     partner: q.partner,
+    company: q.company,
     writer: q.writer,
     search: q.search,
     project: q.project,
@@ -68,6 +69,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   ]);
   // 「프로젝트 #362만 보는 중」의 362는 안에서 쓰는 번호라 프로젝트 번호([26234])와 헷갈린다. 볼 수 있는 프로젝트면 행사명을 보여 준다
   const onlyName = onlyRaw && canSeeProject(me, onlyRaw) ? (onlyRaw.project_name ?? "").trim() : "";
+  /** 다른 화면의 건수를 눌러 좁혀 연 목록이면 무엇만 보는지 */
+  const only = [f.pro_num && (onlyName ? `「${onlyName}」 프로젝트` : "한 프로젝트"), f.company && `업체 「${f.company}」`].filter(Boolean).join(", ");
   // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 지급요청에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다)
   const withPicked = (xs: string[], v?: string) => (v && !xs.includes(v) ? [...xs, v] : xs);
   const writerOpts = f.writer && !opt.writers.some((w) => sameId(w.neo_id, f.writer)) ? [...opt.writers, { neo_id: f.writer, neo_name: f.writer }] : opt.writers;
@@ -92,7 +95,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     <div className="m-page">
       <div className="head"><h1>페이먼트</h1></div>
       <Flash q={q} />
-      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== thisYear : k !== "pro_num" && !!v))}>
+      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== thisYear : k !== "pro_num" && k !== "company" && !!v))}>
       <form className="panel filters one" method="get">
         <label>연도
           <select name="gyear" defaultValue={f.gyear}>
@@ -126,6 +129,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           </select>
         </label>
         {f.pro_num && <input type="hidden" name="pro_num" value={f.pro_num} />}
+        {f.company && <input type="hidden" name="company" value={f.company} />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/payments">초기화</Link>
@@ -133,7 +137,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       </form>
       </FilterFold>
       {/* 건수는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 줄에 보인다 */}
-      <p className={f.pro_num ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건{f.pro_num ? " · " : null}</span>{f.pro_num ? <>{onlyName ? <>「{onlyName}」 프로젝트</> : "한 프로젝트"}만 보는 중 <Link href="/payments">전체 보기</Link></> : null}</p>
+      <p className={only ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건{only ? " · " : null}</span>{only ? <>{only}만 보는 중 <Link href="/payments">전체 보기</Link></> : null}</p>
       <div className="tbl-wrap m-cards m-payments">
         <table>
           <thead>

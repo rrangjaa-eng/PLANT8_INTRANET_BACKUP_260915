@@ -106,7 +106,7 @@ describe("저장이 고른 카드·클라이언트만 잡는다", () => {
     const save = holdOpen((c) => holdClient(`${T}CA`, c));
     await save.started;
     const seen = verOf(await getClient(clientB), CLIENT_VER);
-    const r = await within(updateClient(clientB, seen, `${T}CB2`), 3000);
+    const r = await within(updateClient(clientB, seen, { name: `${T}CB`, code: `${T}CB2` }), 3000);
     save.release();
     await save.done;
     expect(r).toMatchObject({ moved: 0 });

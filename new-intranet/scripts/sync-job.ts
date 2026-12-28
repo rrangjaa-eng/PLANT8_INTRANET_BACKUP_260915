@@ -367,11 +367,20 @@ export async function keepPartnerAccounts(base: string) {
       `UPDATE app_partner_account_keep K JOIN \`${base}\`.fone_partners B ON B.num = K.partner_num
        SET K.base_raw = B.account_number, K.base_name = B.company, K.has_base = 1 WHERE K.has_base = 0`,
     );
+  // 업체의 사업자등록번호·사용 중지(app_partner_info)는 이 시스템에만 있는 값이라 표를 그대로 두고, 바꾸기 전 이름만 적어 둔다.
+  // 이미 적혀 있으면(앞선 전환이 끝나지 못함) 그 이름을 그대로 쓴다: 그사이 옛 표는 덤프 이름으로 바뀌었을 수 있다
+  await pool().query("UPDATE app_partner_info K JOIN fone_partners P ON P.num = K.partner_num SET K.com_name = COALESCE(P.company, '') WHERE K.com_name IS NULL");
+  if (await tableExists(base, "fone_partners"))
+    await pool().query(
+      `UPDATE app_partner_info K JOIN \`${base}\`.fone_partners B ON B.num = K.partner_num SET K.base_name = B.company, K.has_base = 1 WHERE K.has_base = 0`,
+    );
 }
+/** 업체 정보에 적어 둔 바꾸기 전 이름을 비운다: 전환이 끝났거나, 옛 표를 바꾸기 전에 멈췄을 때 */
+const clearInfoNames = "UPDATE app_partner_info SET com_name = NULL, base_name = NULL, has_base = 0 WHERE com_name IS NOT NULL OR has_base = 1";
 export async function carryPartnerAccounts() {
   const c = await pool().getConnection();
   const n = (x: unknown) => (x as { affectedRows: number }).affectedRows;
-  let kept = 0, fresh = 0, other = 0, gone = 0;
+  let kept = 0, fresh = 0, other = 0, gone = 0, infoGone = 0;
   try {
     await c.beginTransaction();
     // 이 시스템에서 고치지 않은 계좌는 덤프 값을 따른다.
@@ -399,6 +408,12 @@ export async function carryPartnerAccounts() {
     );
     kept = n(set);
     await c.query("DELETE FROM app_partner_account_keep");
+    // 사업자등록번호·사용 중지: 없어진 업체와, 번호는 같은데 다른 업체가 된 곳에는 남기지 않는다
+    const [info] = await c.query(
+      `DELETE K FROM app_partner_info K LEFT JOIN fone_partners P ON P.num = K.partner_num WHERE P.num IS NULL OR (K.com_name IS NOT NULL AND NOT (${SAME_PARTNER}))`,
+    );
+    infoGone = n(info);
+    await c.query(clearInfoNames);
     const [g] = await c.query("DELETE A FROM app_partner_account A LEFT JOIN fone_partners P ON P.num = A.partner_num WHERE P.num IS NULL");
     gone = n(g);
     await c.commit();
@@ -409,7 +424,7 @@ export async function carryPartnerAccounts() {
     c.release();
   }
   log(
-    `업체 계좌: 새 인트라넷에서 고친 값은 그대로 둠(예전 칸도 맞춘 곳 ${kept}), 고치지 않은 ${fresh}곳은 예전 인트라넷 값을 따름, 번호는 같고 업체 이름이 달라 붙이지 않은 ${other}곳, 사라진 업체 ${gone}곳 치움`,
+    `업체 계좌: 새 인트라넷에서 고친 값은 그대로 둠(예전 칸도 맞춘 곳 ${kept}), 고치지 않은 ${fresh}곳은 예전 인트라넷 값을 따름, 번호는 같고 업체 이름이 달라 붙이지 않은 ${other}곳, 사라진 업체 ${gone}곳 치움. 사업자등록번호·사용 중지를 치운 업체 ${infoGone}곳`,
   );
 }
 
@@ -753,6 +768,7 @@ export async function work(project: string, bucket: string, instance: string, da
       // 멈춘 전환을 다시 하는 중이면 버리지 않는다: 그 사본은 처음 바꾸기 전에 뜬 것이고, 지금 DB는 반쯤 바뀌어 다시 뜰 수 없다
       if (!replaced && !halfway) {
         await pool().query("DELETE FROM app_partner_account_keep").catch((x) => log(`떠 둔 업체 계좌를 비우지 못함: ${x instanceof Error ? x.message : x}`));
+        await pool().query(clearInfoNames).catch((x) => log(`업체 정보에 적어 둔 이름을 비우지 못함: ${x instanceof Error ? x.message : x}`));
         await clearPasswordNotes().catch((x) => log(`비밀번호 기준을 비우지 못함: ${x instanceof Error ? x.message : x}`)); // 같은 까닭(sql/023)
       }
       const where = replaced

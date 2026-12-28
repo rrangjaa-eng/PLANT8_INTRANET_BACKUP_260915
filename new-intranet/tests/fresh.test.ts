@@ -188,7 +188,7 @@ describe("잠그고 다시 확인 — 화면을 연 뒤 남이 고치면 저장�
     const r = await exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, '__tc1')", [`${T}고객`]);
     const seen = verOf(await getClient(r.insertId), CLIENT_VER);
     await exec("UPDATE fone_client SET partner_name = ? WHERE num = ?", [`${T}고객2`, r.insertId]);
-    await expect(updateClient(r.insertId, seen, "__tc2")).rejects.toThrow(STALE_SAVE);
+    await expect(updateClient(r.insertId, seen, { name: "__t", code: "__tc2" })).rejects.toThrow(STALE_SAVE);
     expect((await getClient(r.insertId))?.partner_id).toBe("__tc1");
   });
 

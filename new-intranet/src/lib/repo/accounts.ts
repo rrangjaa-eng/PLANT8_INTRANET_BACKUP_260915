@@ -130,16 +130,18 @@ export const usableAccount = (a: Pick<PartnerAccount, "bank" | "account" | "hold
 /** 업체 이름은 SQL 처럼 대소문자·앞뒤 빈칸을 가리지 않는 열쇠로 묶는다 */
 const companyKey = (c: string | null | undefined) => (c ?? "").trim().toLowerCase();
 
-type RegisteredPartner = { num: number; company: string; name: string; phone: string; acc: PartnerAccount | undefined };
+type RegisteredPartner = { num: number; company: string; name: string; phone: string; stopped: boolean; acc: PartnerAccount | undefined };
 
 /** 업체들(이름)의 등록 업체와 그 계좌(나눈 값), 업체 번호 순. 입금 계좌·계좌 비교가 같이 쓰는 하나뿐인 읽기 */
 async function partnersByCompany(companies: string[], db: Db = pool()): Promise<Map<string, RegisteredPartner[]>> {
   const names = [...new Set(companies.map((c) => c.trim()).filter(Boolean))];
   const out = new Map<string, RegisteredPartner[]>();
   if (!names.length) return out;
-  const partners = await rows<{ num: number; company: string; contact_name: string | null; contact_phone: string | null; contact_hphone: string | null }>(
+  const partners = await rows<{ num: number; company: string; contact_name: string | null; contact_phone: string | null; contact_hphone: string | null; stopped: number }>(
     // 앞뒤 빈칸은 JS trim 과 같은 글자로 지우고 견준다(업체명 바꾸기·쓰인 줄 세기의 copyIsSql 과 같은 규칙). 예전엔 원문 그대로 견줘 탭이 붙은 업체는 계좌를 못 찾았다
-    `SELECT num, company, contact_name, contact_phone, contact_hphone FROM fone_partners WHERE ${teamNameSql("company")} IN (${names.map(() => "?").join(",")}) ORDER BY num ASC`,
+    `SELECT num, company, contact_name, contact_phone, contact_hphone,
+       EXISTS (SELECT 1 FROM app_partner_info I WHERE I.partner_num = fone_partners.num AND I.off_at IS NOT NULL) AS stopped
+     FROM fone_partners WHERE ${teamNameSql("company")} IN (${names.map(() => "?").join(",")}) ORDER BY num ASC`,
     names,
     db,
   );
@@ -147,7 +149,7 @@ async function partnersByCompany(companies: string[], db: Db = pool()): Promise<
   for (const x of partners) {
     const k = companyKey(x.company);
     if (!out.has(k)) out.set(k, []);
-    out.get(k)!.push({ num: Number(x.num), company: x.company, name: x.contact_name ?? "", phone: x.contact_phone || x.contact_hphone || "", acc: accs.get(Number(x.num)) });
+    out.get(k)!.push({ num: Number(x.num), company: x.company, name: x.contact_name ?? "", phone: x.contact_phone || x.contact_hphone || "", stopped: !!Number(x.stopped), acc: accs.get(Number(x.num)) });
   }
   return out;
 }
@@ -168,7 +170,10 @@ async function registeredAccounts(companies: string[]): Promise<Map<string, Acco
  */
 export async function payeesOf(company: string, db: Db = pool()): Promise<{ payees: Payee[]; problem: string | null }> {
   const co = company.trim();
-  const partners = (await partnersByCompany([co], db)).get(companyKey(co)) ?? [];
+  const all = (await partnersByCompany([co], db)).get(companyKey(co)) ?? [];
+  // 사용 중지한 등록의 계좌는 고르지 못하게 한다. 그 이름의 등록이 모두 사용 중지면 이미 적힌 항목이라 그 계좌로 낼 수 있게 둔다
+  const live = all.filter((x) => !x.stopped);
+  const partners = live.length ? live : all;
   const payees = partners
     .filter((x) => usableAccount(x.acc))
     .map((x) => ({ num: x.num, name: x.name, phone: x.phone, bank: x.acc!.bank, account: x.acc!.account, holder: x.acc!.holder }));

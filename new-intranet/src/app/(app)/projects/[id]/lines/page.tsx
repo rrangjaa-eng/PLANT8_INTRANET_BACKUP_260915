@@ -11,7 +11,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { payByLine, paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
-import { listPartners, pickableCates } from "@/lib/repo/masters";
+import { pickablePartnerNames, pickableCates } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
 import { CarryNote } from "@/components/CarryNote";
@@ -42,13 +42,13 @@ export default async function LinesPage(props: {
   const p = await projectFor(me, idOf(id));
   const f = { cate1: q.cate1, cate2: q.cate2, company: q.company };
   const sort = parseSort(q, LINE_SORT);
-  const [lines, used, payments, { c1, c2 }, partners] = await Promise.all([
+  const [lines, used, payments, { c1, c2 }, partnerNames] = await Promise.all([
     listLines(p.pro_num, f, sort),
     usedCategories(p.pro_num),
     paymentsForProject(p.pro_num),
     // 사용 중지한 분류는 고르는 칸에서 뺀다. 이미 그 분류가 적힌 줄은 저장된 이름 그대로 보인다(LineCells)
     pickableCates(),
-    listPartners("", 0, 5000),
+    pickablePartnerNames(),
   ]);
   // 줄을 담은 페이먼트. 묶였는지는 줄 상태 칸이 아니라 이것으로 본다(lineStateOf)
   const payOf = payByLine(payments);
@@ -72,7 +72,6 @@ export default async function LinesPage(props: {
   const sum = { e: t.expect, x: t.execute };
   const cate1Names = [...new Set(used.map((u) => u.cate1_name).filter(Boolean))];
   const cate2Names = [...new Set(used.map((u) => u.cate2_name).filter(Boolean))];
-  const partnerNames = [...new Set(partners.map((x) => x.company ?? "").filter(Boolean))];
   const anyEditable = lines.some((l) => lineEditable(l, p, payFor(l)));
 
   return (

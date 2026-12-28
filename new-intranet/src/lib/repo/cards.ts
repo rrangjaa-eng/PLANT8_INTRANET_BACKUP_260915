@@ -152,7 +152,7 @@ export async function listCardUses(f: CardFilter, me: Member, offset: number, li
   const list = await rows<CardRow>(
     `SELECT A.*, B.pro_num project_num, B.subteam project_subteam, B.common_project project_common,
             B.confirm_manager, B.confirm_kuckjang, B.confirm_admin, B.confirm_ceo, B.project_name, B.project_date, B.writeid project_writeid,
-            T.returned_by, T.project_name returned_from
+            T.returned_by, IF(T.card_use_num IS NULL, NULL, A.event_tit) returned_from
      FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num LEFT JOIN app_card_return T ON T.card_use_num = A.num
      WHERE ${w.sql} ORDER BY ${orderSql(sort, CARD_SORT, "A.app_date DESC, A.num DESC")} LIMIT ?, ?`,
     [...w.params, offset, limit],
@@ -345,9 +345,9 @@ export async function deleteCardUse(num: number, me?: Member): Promise<boolean> 
   }, undefined, { readCommitted: true });
 }
 
-export type CardReturn = { pro_num: number; project_name: string; returned_at: string; returned_by: string };
+export type CardReturn = { pro_num: number; returned_at: string; returned_by: string };
 /** 「내 행사 아님」으로 돌아온 내역이면 그 기록 */
-export const getCardReturn = (num: number, db: Db = pool()) => one<CardReturn>("SELECT pro_num, project_name, returned_at, returned_by FROM app_card_return WHERE card_use_num = ?", [num], db);
+export const getCardReturn = (num: number, db: Db = pool()) => one<CardReturn>("SELECT pro_num, returned_at, returned_by FROM app_card_return WHERE card_use_num = ?", [num], db);
 
 /**
  * 「내 행사 아님」: 프로젝트에서 떼고(견적 항목 삭제, 행사 번호 비움) 붙인 사람이 다시 고르도록 표시를 남긴다. 떼기 전 행사명은 내역에 그대로 남는다.
@@ -364,12 +364,12 @@ export async function returnCardUse(num: number, proNum: number, me: Member, als
       if (!before || Number(before.event_num) !== proNum) throw moved();
       return before;
     } } });
-    const p = await one<CardProject & { project_name: string | null }>(`SELECT project_name, ${CARD_PROJECT_COLS} FROM fone_project WHERE pro_num = ?`, [proNum], conn);
+    const p = await one<CardProject>(`SELECT ${CARD_PROJECT_COLS} FROM fone_project WHERE pro_num = ?`, [proNum], conn);
     if (!canReturnCardUse(me, before!, p ?? null)) throw new FormError("프로젝트 등록자만 관리팀·대표 승인 전까지 「내 행사 아님」으로 돌려보낼 수 있습니다.");
     await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [num], conn);
     await exec("UPDATE CARD_USED SET event_num = NULL WHERE num = ?", [num], conn);
-    await exec("REPLACE INTO app_card_return (card_use_num, pro_num, project_name, returned_at, returned_by) VALUES (?, ?, ?, ?, ?)",
-      [num, proNum, (p?.project_name ?? "").slice(0, 200), nowKst(), me.neo_name], conn);
+    await exec("REPLACE INTO app_card_return (card_use_num, pro_num, returned_at, returned_by) VALUES (?, ?, ?, ?)",
+      [num, proNum, nowKst(), me.neo_name], conn);
     if (alsoDo) await alsoDo(conn, before!);
     return before!;
   }, undefined, { readCommitted: true });

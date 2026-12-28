@@ -84,9 +84,10 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const f: ProjectFilter = {
     // 주소에 연도가 없으면 올해, "전체"는 all.
     // 행사일 기간을 넣었으면 연도 칸과 상관없이 모든 해에서 찾는다. 연도 칸도 「전체」로 보여 준다
-    gyear: q.start_date || q.end_date ? "all" : q.gyear === undefined ? thisYear : q.gyear === "" ? "all" : q.gyear,
+    gyear: q.start_date || q.end_date ? "all" : q.gyear === undefined ? (q.client_id ? "all" : thisYear) : q.gyear === "" ? "all" : q.gyear,
     subteam: q.subteam,
     client: q.client,
+    client_id: q.client_id,
     writer: q.writer,
     search: q.search,
     po_number: q.po_number,
@@ -132,7 +133,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <Link className="btn primary" href="/projects/new">프로젝트 등록</Link>
       </div>
       <Flash q={q} />
-      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== thisYear : !!v))}>
+      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== thisYear : k !== "client_id" && !!v))}>
       <form className="panel filters one" method="get">
         <label>연도
           <select name="gyear" defaultValue={f.gyear}>
@@ -168,6 +169,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </label>
         <label>행사일 시작<DateInput name="start_date" defaultValue={f.start_date ?? ""} /></label>
         <label>행사일 끝<DateInput name="end_date" defaultValue={f.end_date ?? ""} /></label>
+        {f.client_id && <input type="hidden" name="client_id" value={f.client_id} />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/projects">초기화</Link>
@@ -175,7 +177,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       </form>
       </FilterFold>
       {/* 건수는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 줄에 보인다 */}
-      <p className="muted f-count-m">{total.toLocaleString()}건</p>
+      <p className={f.client_id ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건{f.client_id ? " · " : null}</span>{f.client_id ? <>클라이언트 「{clients.find((c) => teamName(c.partner_id) === teamName(f.client_id))?.partner_name ?? f.client_id}」만 보는 중 <Link href="/projects">전체 보기</Link></> : null}</p>
 
       <div className="tbl-wrap m-cards m-projects">
         <table>
