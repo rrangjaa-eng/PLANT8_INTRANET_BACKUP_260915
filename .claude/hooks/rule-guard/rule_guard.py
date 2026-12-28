@@ -37,7 +37,7 @@ PLACES = {"-C", "--cd", "-o", "--output-last-message", "--add-dir"}
 
 
 def codex_runs(command):
-    """명령에 바로 적힌 codex exec·review 마다 (인자, 폴더, 검토인지). 따옴표 안·스크립트 속은 보지 않는다."""
+    """명령에 바로 적힌 codex exec·review 마다 (인자, 폴더, 검토면 그 글·아니면 None). 따옴표 안·스크립트 속은 보지 않는다."""
     bodies = []
 
     def lift(found):  # 여러 줄 입력의 본문은 떼어 내고 표식만 남긴다
@@ -65,8 +65,8 @@ def codex_runs(command):
             while words and BEFORE.fullmatch(words[0]):
                 words.pop(0)
             args = words[1:]
-            if words[:1] == ["cd"] and len(args) == 1:
-                folder = os.path.join(folder, args[0])
+            if words[:1] in (["cd"], ["pushd"]) and len(args) == 1:
+                folder = os.path.join(folder, full(args[0]))
             elif words[:1] == ["git"] and MOVES_HEAD & set(args) and not ({"checkout", "reset"} & set(args) and "--" in args):
                 moved = True  # 앞에서 커밋이 바뀌면 지금은 재검토인지 알 수 없다
             elif words and words[0].split("/")[-1] == "codex" and "(" not in token and is_run(args):
@@ -74,7 +74,7 @@ def codex_runs(command):
                 said = [arg for arg, last in zip(before, ["", *before]) if arg[:1] != "-" and last not in PLACES] + args[len(before) :] + given
                 said = [restore(part) for part in said]  # "$(cat <<끝 …)" 속 본문
                 review = not moved and any(re.search(REVIEW, part, re.I) for part in said)
-                runs.append((args, os.path.join(folder, option(args, "-C", "--cd", "cd") or ""), review))
+                runs.append((args, os.path.join(folder, full(option(args, "-C", "--cd", "cd") or "")), " ".join(said) if review else None))
             given = args + given if token == "|" and words[:1] and words[0] in {"echo", "printf", "cat"} else []  # 파이프로 넘긴 글
             words = []
             for mark in token:  # 괄호 안에서 옮긴 폴더는 밖에 남지 않는다
@@ -83,6 +83,10 @@ def codex_runs(command):
                 elif mark == ")" and outer:
                     folder = outer.pop()
     return runs
+
+
+def full(folder):
+    return os.path.expanduser(re.sub(r"^\$(HOME\b|\{HOME\})", "~", folder))
 
 
 def options(args):
@@ -138,12 +142,52 @@ def git(folder, *args):
     return done.stdout.strip() if done.returncode == 0 else None
 
 
-def find_repo(folder):
-    """작업 폴더의 저장소. 프로젝트 스레드처럼 저장소의 부모 폴더면 바로 아래 저장소가 하나일 때 그것."""
-    if git(folder, "rev-parse", "--git-dir"):
-        return folder
-    below = [path.parent for path in Path(folder).glob("*/.git")]
-    return below[0] if len(below) == 1 else None
+def root_of(path):
+    """경로가 든 저장소의 맨 위 폴더. 없으면 None"""
+    path = Path(os.path.abspath(path))
+    return next((up for up in (path, *path.parents) if (up / ".git").exists()), None)
+
+
+def repos_in(folder):
+    return [path.parent for path in Path(folder).glob("[!.]*/.git")]
+
+
+def named_repo(text, near, default):
+    """글에 적힌 저장소. 이름(가까이 있는 저장소의 폴더 이름)이나 절대 경로로 찾고, 여럿이면 지금 저장소, 그다음 먼저 적힌 것."""
+    found = {}
+    for repo in near:
+        name = re.search(rf"(?<![A-Za-z0-9_.-]){re.escape(repo.name)}(?![A-Za-z0-9_-]|\.[A-Za-z0-9])", text, re.I)
+        if name:
+            found[repo] = name.start()
+    for path in re.finditer(r"(?<![\w/:.~$}])(?:~|\$HOME|\$\{HOME\})?/[\w.@+-][\w.@+/-]*", text, re.A):
+        repo = root_of(full(path[0]))
+        if repo:
+            found[repo] = min(path.start(), found.get(repo, len(text)))
+    return default if default in found else min(found, key=found.get, default=None)
+
+
+def find_repo(folder, texts):
+    """(검토할 저장소, 멈출 까닭). texts는 에이전트의 (설명, 지시문)이나 코덱스의 (글,).
+
+    글에 적힌 저장소가 먼저고, 없으면 작업 폴더의 저장소나 그 바로 아래 하나뿐인 저장소.
+    저장소 안에 있을 때는 참고로 적은 이름에 속지 않게 덜 본다: 코덱스는 그 폴더를 보므로 글을 보지 않고, 지시문은 경로만 본다.
+    """
+    if not os.path.isdir(folder):
+        return None, None
+    here = root_of(folder)
+    near = repos_in(here.parent if here else folder)
+    default = here or (near[0] if len(near) == 1 else None)
+    if here and len(texts) == 1:
+        return here, None
+    names = (near, [here] if here else near)
+    repo = next(filter(None, (named_repo(text, known, default) for text, known in zip(texts, names))), None) or default
+    text = " ".join(texts)
+    if repo or len(near) < 2 or "저장소 없음" in text or re.search(r"\$[A-Za-z_{(]|<< |(?<![\w/:.])/\w", text):
+        return repo, None  # 변수·파일로 넘긴 글이나 저장소 밖 경로면 알 수 없으니 통과
+    return None, (
+        f"검토를 멈췄습니다. 이 폴더에 저장소가 여럿이라({', '.join(sorted(path.name for path in near)[:5])}) 어느 저장소의 검토인지 알 수 없습니다. "
+        "설명이나 지시문에 검토할 저장소의 폴더 이름을 적고 다시 실행하세요. 저장소와 상관없는 검토면 「저장소 없음」이라고 적으세요."
+    )
 
 
 def new_messages(repo, branch, before, *only):
@@ -153,9 +197,11 @@ def new_messages(repo, branch, before, *only):
     return git(repo, "log", *only, "--cherry-pick", "--right-only", "--format=%B", f"{before}...HEAD", *known, "--")
 
 
-def check_review(folder):
+def check_review(folder, *texts):
     """(막을 까닭, 통과하면 적어 둘 (파일, 커밋))"""
-    repo = find_repo(folder)
+    repo, unclear = find_repo(folder, texts)
+    if unclear:
+        return unclear, None
     head, branch = (git(repo, "rev-parse", "HEAD"), git(repo, "branch", "--show-current")) if repo else (None, None)
     if not head or not branch:
         return None, None
@@ -165,7 +211,7 @@ def check_review(folder):
     # 새로 고친 커밋이 없거나(합치기만 한 것 포함) 알 수 없으면 통과. 줄은 합친 커밋에 적어도 된다
     if before and new_messages(repo, branch, before, "--no-merges") and not SAME_CAUSE.search(new_messages(repo, branch, before) or ""):
         return (
-            f"재검토를 멈췄습니다. 지난 검토({before[:7]}) 뒤 커밋에 「같은 원인:」 줄이 없습니다. "
+            f"재검토를 멈췄습니다. {Path(repo).name} 저장소의 지난 검토({before[:7]}) 뒤 커밋에 「같은 원인:」 줄이 없습니다. "
             "고친 것마다 원인이 같은 곳을 더 찾아보고, 커밋 메시지에 아래 줄을 넣어 커밋한 다음 검토를 따로 실행하세요"
             "(이미 커밋했으면 git commit --allow-empty 로 더해도 됩니다).\n"
             "같은 원인: <근원> / 찾아본 곳 <화면·파일> / 더 찾은 곳 <함께 고친 곳, 없으면 없음> / 시험 <더한 시험, 없으면 까닭>"
@@ -173,8 +219,8 @@ def check_review(folder):
     return None, (seen, head)
 
 
-def check_reviews(folders):
-    done = [check_review(folder) for folder in folders]
+def check_reviews(reviews):
+    done = [check_review(*review) for review in reviews]
     reason = next((reason for reason, _ in done if reason), None)
     if not reason:  # 명령 전체가 통과할 때만 검토한 것으로 적는다
         STATE.mkdir(parents=True, exist_ok=True)
@@ -189,12 +235,13 @@ def decide(event):
     if re.search(r"(ask|request)_decision$", tool):
         return check_card(given)
     if tool in {"Agent", "Task"}:
-        named = re.search(REVIEW + r"\s*$", given.get("description") or "", re.I)
-        return check_reviews([here]) if named or "reviewer" in (given.get("subagent_type") or "") else None
+        said = given.get("description") or "", given.get("prompt") or ""
+        named = re.search(REVIEW + r"\s*$", said[0], re.I)
+        return check_reviews([(here, *said)]) if named or "reviewer" in (given.get("subagent_type") or "") else None
     if tool == "Bash" and "codex" in given["command"]:
         runs = codex_runs(given["command"])
         wrong = next(filter(None, (check_codex(args) for args, _, _ in runs)), None)
-        return wrong or check_reviews([os.path.join(here, moved) for _, moved, review in runs if review])
+        return wrong or check_reviews([(os.path.join(here, moved), text) for _, moved, text in runs if text])
     return None
 
 
