@@ -45,6 +45,8 @@ beforeEach(async () => {
   req.h = {};
 });
 
+/** 진행 중이던 전환이 끝난 모습(끝내기는 진행 중일 때만 된다) */
+const finish = async (ok: boolean, msg: string) => { await exec("UPDATE app_cutover SET status = 'running'"); await finishCutover(ok, msg); };
 /** 그 판에서 연 화면이 저장 함수를 부른다 */
 const from = (epoch: string | null) => (req.h = { "next-action": "x", ...(epoch === null ? {} : { [EPOCH_HEADER]: epoch }) });
 const save = async () => {
@@ -60,7 +62,7 @@ describe("자료 판", () => {
     const before = await dataEpoch();
     from(before);
     expect(await save()).toEqual(OK);
-    await finishCutover(true, "끝");
+    await finish(true, "끝");
     expect(await save()).toEqual(NO);
     // 거절한 저장도 진행 중 표시를 남기지 않는다
     expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_save_running"))!.n)).toBe(0);
@@ -81,14 +83,14 @@ describe("자료 판", () => {
     await exec("UPDATE app_cutover SET status = 'requested'");
     expect(await cancelCutover(cutoverSeen(await getCutover()))).toBeNull();
     expect(await save()).toEqual(OK);
-    await finishCutover(false, "못 함");
+    await finish(false, "못 함");
     expect(await save()).toEqual(OK);
   });
   it("판을 보내지 않는 화면(옛 버전)은 자료가 바뀐 적이 없을 때만 받는다", async (ctx) => {
     if (!up) return ctx.skip();
     from(null);
     expect(await save()).toEqual(OK);
-    await finishCutover(true, "끝");
+    await finish(true, "끝");
     expect(await save()).toEqual(NO);
     // 화면이 켜지기 전에 브라우저가 스스로 보낸 폼은 막 연 화면이다
     req.h = {};
@@ -97,7 +99,7 @@ describe("자료 판", () => {
   it("폼 저장은 있던 화면(같은 번호의 다른 자료)이 아니라 목록으로 보낸다", async (ctx) => {
     if (!up) return ctx.skip();
     from(await dataEpoch());
-    await finishCutover(true, "끝");
+    await finish(true, "끝");
     let ran = false;
     const e = await run(new FormData(), async () => { ran = true; }).catch((x) => x as { digest?: string });
     expect(ran).toBe(false);

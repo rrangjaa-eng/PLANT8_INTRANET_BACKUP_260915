@@ -57,6 +57,8 @@ export type Cutover = {
   from_broken: number;
   /** 예약할 때 화면에 보인(마지막으로 반영된) 덤프 sync/<시각>.fp.txt. 전환은 이 덤프로만 한다 (sql/050) */
   dump_ref: string | null;
+  /** 전환을 처음 시작하기 바로 앞에 반영돼 있던 덤프. '' = 가져온 적 없음, null = 모름 (sql/106, cutoverBase) */
+  base_ref: string | null;
   /** 전환 직후 옛 표 사진을 뜬 때 / 한 달 뒤 정리로 사진을 지운 때 / 전환 대조표(JSON) (sql/060, afterCutover.ts) */
   snapshot_at: string | null;
   closed_at: string | null;
@@ -120,18 +122,15 @@ export async function cutoverDone(db: Db = pool()): Promise<boolean> {
 }
 
 /**
- * 상태 옮기기: 읽은 상태(from)일 때만 바꾼다. 그 사이 다른 곳이 상태를 바꿨으면 0을 돌려준다.
+ * 상태 옮기기: 읽은 줄(from)과 상태·예약이 같을 때만 바꾼다. 그 사이 다른 곳이 상태를 바꿨으면 0을 돌려준다.
+ * app_cutover 를 고치는 문장은 여기 하나다(tests/cutover-writes.test.ts): 조건 없이 적으면 끝난 전환을 뒤이은 실패가 「멈춤」으로 덮어 다시 전환하게 된다.
  * 다음 상태를 정하는 판단은 모두 읽은 값으로 코드에서 한다(UPDATE 안에서 다른 칸을 읽어 정하지 않는다).
  */
-async function moveCutover(from: CutoverStatus | Pick<Cutover, "status" | "requested_at">, set: Record<string, unknown>, db: Db = pool()): Promise<number> {
-  const keys = Object.keys(set);
-  // 읽은 줄을 주면 예약까지 같을 때만: 취소하고 새로 잡은 예약은 상태가 같아도 다른 예약이다
-  const row = typeof from === "string" ? null : from;
-  const r = await exec(`UPDATE app_cutover SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = 1 AND status = ?${row ? " AND requested_at <=> ?" : ""}`, [
-    ...keys.map((k) => set[k] as never),
-    row ? row.status : from,
-    ...(row ? [row.requested_at] : []),
-  ], db);
+export async function moveCutover(from: Pick<Cutover, "status" | "requested_at">, set: Partial<Cutover>, db: Db = pool()): Promise<number> {
+  const keys = Object.keys(set) as (keyof Cutover)[];
+  // 예약까지 같을 때만: 취소하고 새로 잡은 예약은 상태가 같아도 다른 예약이다
+  const r = await exec(`UPDATE app_cutover SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = 1 AND status = ? AND requested_at <=> ?`,
+    [...keys.map((k) => set[k]), from.status, from.requested_at], db);
   return r.affectedRows;
 }
 /**
@@ -260,56 +259,82 @@ export async function cancelCutover(seen: string, alsoDo?: Also): Promise<string
 
 /* ───── 가져오기 작업 쪽 ───── */
 
+/** 「이 덤프까지 반영했다」는 회차 기록의 글. 멈춘 전환의 기준을 확인할 때 이 글을 찾으므로(cutoverBase) 바꾸지 않는다 */
+export const importedNote = (ref: string) => `${dumpWhen(ref)} 자료까지 반영`;
+/**
+ * 전환의 기준: 처음 시작하기 바로 앞에 반영돼 있던 덤프. 새 인트라넷에서 바꾼 비밀번호·업체 계좌를 이것과 견주어 가린다.
+ * 멈춘 전환을 다시 할 때는 처음 적은 것을 쓴다. 적혀 있지 않으면(sql/106 전에 멈춤) 지금 imported_ref 를 그대로 믿을 수 없다:
+ * 예전 버전은 완료하기 전에 그 값을 전환에 쓴 덤프로 올렸다. 마지막으로 마친 가져오기의 기록이 같은 덤프를 말하면 올린 적이 없는 것이다
+ * (전환은 그 기록을 비운 뒤에 값을 올렸고, 멈춘 동안에는 그 기록을 적지 않는다). 확정할 수 없으면 null
+ */
+async function cutoverBase(cur: Cutover, resuming: boolean): Promise<string | null> {
+  if (resuming && cur.base_ref != null) return cur.base_ref;
+  const ref = (await getSyncState())?.imported_ref ?? "";
+  if (!resuming || !ref) return ref;
+  return (await syncHealth()).checked?.detail.includes(importedNote(ref)) ? ref : null;
+}
+/** 「진행 중」으로 바꿀 때 적는 것(화면 예약과 명령줄이 함께 쓴다) */
+async function startSet(cur: Cutover): Promise<Partial<Cutover>> {
+  // 멈춘 상태(또는 멈춘 뒤 다시 예약한 상태)에서 하다 실패해도 '멈춤'이 풀리지 않게 적어 둔다
+  const resuming = cur.status === "broken" || (cur.status === "requested" && !!cur.from_broken);
+  return { status: "running", from_broken: resuming ? 1 : 0, base_ref: await cutoverBase(cur, resuming), started_at: now() };
+}
 /** 예약을 집어 '진행 중'으로 바꾼다. 집었으면 그 내용을 돌려준다 */
 export async function takeCutover(): Promise<Cutover | null> {
-  return (await moveCutover("requested", { status: "running", started_at: now() })) > 0 ? await getCutover() : null;
+  const cur = await getCutover();
+  if (cur?.status !== "requested") return null;
+  return (await moveCutover(cur, await startSet(cur))) > 0 ? await getCutover() : null;
 }
-/** broken: 자료를 바꾸기 시작한 뒤 멈춤(저장을 계속 막는다) */
+/**
+ * 진행 중인 전환을 끝낸다. broken: 자료를 바꾸기 시작한 뒤 멈춤(저장을 계속 막는다).
+ * 실패(ok = false)는 아직 진행 중일 때만 적는다: 이미 끝난 전환이면 아무것도 바꾸지 않는다.
+ * 완료는 적은 응답만 끊겼을 수 있어, 적지 못했으면 다시 읽어 완료로 적혀 있을 때만 끝난 것으로 본다. 다시 읽지도 못하면 상태를 짐작하지 않고 처음 오류를 올린다
+ */
 export async function finishCutover(ok: boolean, message: string, broken = false) {
+  const cur = await getCutover();
+  if (cur?.status !== "running") {
+    if (ok) throw new Error(NOT_RUNNING);
+    return;
+  }
   // 멈춘(broken) 전환을 다시 하다가 표를 바꾸기 전에 실패해도, 앞 회차가 바꾸다 만 자료는 그대로다.
   // 이때 '실패'로 적으면 저장과 가져오기가 다시 열리므로 계속 '멈춤'으로 둔다
-  const wasBroken = !ok && !broken && !!(await getCutover())?.from_broken;
+  const wasBroken = !ok && !broken && !!cur.from_broken;
   const msg = wasBroken ? `앞서 멈춘 전환의 자료가 그대로라 저장을 계속 막아 둡니다. ${message}` : message;
-  await exec("UPDATE app_cutover SET status = ?, finished_at = ?, message = ? WHERE id = 1", [
-    ok ? "done" : broken || wasBroken ? "broken" : "failed",
-    now(),
-    msg.slice(0, 1000),
-  ]);
+  const end = { finished_at: now(), message: msg.slice(0, 1000) };
+  if (!ok) {
+    // 아무것도 바꾸지 않은 실패면 기준도 지운다: 다음 전환은 그때 반영된 자료로 새로 시작한다
+    await moveCutover(cur, broken || wasBroken ? { status: "broken", ...end } : { status: "failed", base_ref: null, ...end });
+    return;
+  }
+  try {
+    if ((await moveCutover(cur, { status: "done", ...end })) > 0) return;
+    throw new Error(NOT_RUNNING);
+  } catch (e) {
+    if (!(await cutoverDone().catch(() => false))) throw e;
+  }
 }
+const NOT_RUNNING = "진행 중인 전환이 아니어서 결과를 적지 않았습니다";
 /** 막기 전에 시작한 저장이 끝나기를 기다린 뒤 전환을 시작한다(가져오기 작업이 표를 바꾸기 전에 부른다) */
 export async function settleSaves() {
   if (!(await waitSavesDone((SAVE_MAX_MIN + 1) * 60_000))) throw new Error("진행 중인 직원 저장이 끝나지 않아 전환을 시작하지 않았습니다. 잠시 뒤 다시 하세요");
 }
-/** 명령줄(deploy/cutover.sh)로 전환을 시작할 때도 '진행 중'으로 적어, 그동안 화면이 저장을 받지 않게 한다 */
-export async function markCutoverRunning() {
+/** 명령줄(deploy/cutover.sh)로 전환을 시작할 때도 '진행 중'으로 적어, 그동안 화면이 저장을 받지 않게 한다. 적은 내용을 돌려준다 */
+export async function markCutoverRunning(): Promise<Cutover> {
   await ensureRow();
   // 화면에서 같은 때 예약·취소하면 상태가 바뀌어 0건이 된다. 다시 읽어 몇 번 해 본다
   for (let i = 0; i < 5; i++) {
     const cur = (await getCutover())!;
-    // 멈춘 상태(또는 멈춘 뒤 화면에서 다시 예약한 상태)에서 명령줄로 다시 하다 실패해도 '멈춤'이 풀리지 않게 적어 둔다
-    const fromBroken = cur.status === "broken" || (cur.status === "requested" && !!cur.from_broken);
-    const t = now();
+    const set = await startSet(cur);
     const n = await moveCutover(cur, {
-      status: "running",
-      from_broken: fromBroken ? 1 : 0,
+      ...set,
       dump_ref: null, // 명령줄 전환은 그때 버킷의 최신 덤프로 한다
       message: null,
-      requested_at: cur.requested_at ?? t,
-      started_at: t,
+      requested_at: cur.requested_at ?? set.started_at,
       finished_at: null,
     });
-    if (n > 0) return;
+    if (n > 0) return (await getCutover())!;
   }
   throw new Error("전환 상태가 계속 바뀌어 '진행 중'으로 적지 못했습니다. 잠시 뒤 다시 실행하세요");
-}
-/** 명령줄(deploy/cutover.sh)로 전환했을 때도 화면에 '끝남'으로 보이게 적는다 */
-export async function recordCutoverDone(message: string) {
-  await exec(
-    `INSERT INTO app_cutover (id, status, requested_at, started_at, finished_at, message)
-     VALUES (1, 'done', ?, ?, ?, ?) AS new_row
-     ON DUPLICATE KEY UPDATE status = 'done', finished_at = new_row.finished_at, message = new_row.message`,
-    [now(), now(), now(), message.slice(0, 1000)],
-  );
 }
 
 /* ───── 가져오기 기록 (app_sync_log) ───── */
@@ -463,9 +488,10 @@ export async function noteSyncState(importedRef: string | null, pendingRef: stri
 
 /* ───── 전환 뒤 한 달 (sql/060, afterCutover.ts) ───── */
 
-/** 전환을 끝낼 때 쓴 덤프·사진 뜬 때·대조표를 적는다. 화면 예약과 명령줄 전환이 같은 이 함수를 지난다 */
+/** 전환을 끝낼 때 쓴 덤프·사진 뜬 때·대조표를 적는다. 화면 예약과 명령줄 전환이 같은 이 함수를 지난다. 진행 중이 아니면 적지 않고 멈춘다 */
 export async function noteCutoverResult(ref: string, snapshotAt: string, report: string, db: Db = pool()) {
-  await exec("UPDATE app_cutover SET dump_ref = ?, snapshot_at = ?, closed_at = NULL, report = ? WHERE id = 1", [ref, snapshotAt, report], db);
+  const cur = await getCutover(db);
+  if (cur?.status !== "running" || !(await moveCutover(cur, { dump_ref: ref, snapshot_at: snapshotAt, closed_at: null, report }, db))) throw new Error(NOT_RUNNING);
   // 감시 결과는 이 전환에 쓴 자료를 기준으로 처음부터 다시 본다(다시 한 전환 앞의 경고가 남지 않게)
   await exec(
     `UPDATE app_sync_state SET old_watched_ref = NULL, old_input_ref = NULL, old_input_note = NULL, old_input_sig = NULL, old_input_told_at = NULL,
@@ -483,9 +509,10 @@ export async function noteOldInput(watched: string, seen: Omit<OldInputSeen, "re
     return alert;
   });
 }
-/** 한 달 뒤 정리를 마친 때 */
+/** 한 달 뒤 정리를 마친 때. 끝난 전환에만 적는다 */
 export async function noteCutoverClosed(db: Db = pool()) {
-  await exec("UPDATE app_cutover SET closed_at = ? WHERE id = 1", [now()], db);
+  const cur = await getCutover(db);
+  if (cur?.status !== "done" || !(await moveCutover(cur, { closed_at: now() }, db))) throw new Error("끝난 전환이 아니어서 정리를 마친 때를 적지 않았습니다");
   // 내용 지문에는 예전 비밀번호가 섞여 있을 수 있다. 예전 비밀번호 지문과 함께 지운다
   await exec("UPDATE app_sync_state SET old_input_sig = NULL WHERE id = 1", [], db);
 }

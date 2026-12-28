@@ -141,7 +141,7 @@ describe("전환 본체", () => {
     // 순서: 「완료」로 적은 뒤에 가져오기 기록을 적는다. 그 기록이 실패해도 완료는 그대로고 지난 기준은 지운다
     const status = async () => (await one<{ status: string }>("SELECT status FROM app_cutover WHERE id = 1"))!.status;
     let at = "";
-    await finishCutoverDone(msg, true, names.base, async () => { at = await status(); throw new Error("시험"); });
+    await finishCutoverDone(msg, names.base, async () => { at = await status(); throw new Error("시험"); });
     expect([at, await status()]).toEqual(["done", "done"]);
     expect(await dbs()).not.toContain(names.base);
     expect(await q("SELECT 1 FROM app_partner_account_keep LIMIT 1")).toEqual([]);

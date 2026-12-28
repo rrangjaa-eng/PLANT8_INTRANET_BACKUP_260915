@@ -32,8 +32,8 @@ import { allSubteamsOf } from "../src/lib/settingsRules";
 import { cateOffOrphanSql, clearFalseDuplicates, ensureIdBands, mergeAws, moveDb, OLD_INTRANET_NAME, promoteStage, settleImportedProjects, splitBizNames, zeroDatesToNull, decodeOldEntities } from "./syncMerge";
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import {
-  AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, markCutoverRunning, settleSaves, noteCutoverClosed, noteCutoverResult, noteOldInput, noteOldInputTold,
-  noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, oldInputWatch, recordCutoverDone, remindOldInput, syncHealth, takeCutover, type Cutover,
+  AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, importedNote, markCutoverRunning, settleSaves, noteCutoverClosed, noteCutoverResult, noteOldInput, noteOldInputTold,
+  noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, oldInputWatch, remindOldInput, syncHealth, takeCutover, type Cutover,
 } from "../src/lib/cutover";
 import { dumpRefAt, dumpTimeKst, dumpWhen, sourceSilent } from "../src/lib/syncDump";
 import { SYNC_DROP_KIND } from "../src/lib/syncDrop";
@@ -259,7 +259,7 @@ async function pruneKeep(bucket: string, d: Dumps, ref: string) {
  * 운영 DB 에 적힌 마지막 반영 덤프(없으면 ""). 적는 곳은 app_sync_state.imported_ref 한 곳이다.
  * 버킷에 따로 적으면 DB 를 되살렸을 때 두 기록이 어긋나(DB 는 그때 자료, 버킷은 지금 자료) 되살린 뒤 들어온 변경을 건너뛴다.
  * DB 에 적으면 되살린 DB 가 자기가 어디까지 반영했는지를 함께 가지고 돌아온다.
- * 전환은 「완료」로 적은 뒤에만 올린다(finishCutoverDone): 도중에 올리면 멈춘 전환을 다시 할 때 마지막 가져오기가 무엇이었는지 알 수 없다
+ * 전환은 「완료」로 적은 뒤에만 올린다(finishCutoverDone). 전환이 견줄 기준은 이 값이 아니라 전환 상태에 적은 app_cutover.base_ref 다
  */
 async function importedRef(): Promise<string> {
   return norm((await getSyncState())?.imported_ref || "");
@@ -494,9 +494,8 @@ export async function carryPartnerAccounts() {
  * 지우기가 실패해도 전환은 끝난 것이라 경고만 남긴다(한 달 뒤 정리가 다시 지운다).
  * imported: 바꾼 덤프를 「반영함」으로 적는 일. 실패해도 다음 회차의 감시가 전환에 쓴 덤프로 다시 적는다(seeOldDumps)
  */
-export async function finishCutoverDone(msg: string, byScreen: boolean, base: string, imported: () => Promise<void> = async () => {}) {
-  if (byScreen) await finishCutover(true, msg);
-  else await recordCutoverDone(msg);
+export async function finishCutoverDone(msg: string, base: string, imported: () => Promise<void> = async () => {}) {
+  await finishCutover(true, msg);
   await imported().catch((e) => warn(`전환은 끝났지만 반영한 자료를 적거나 오래된 덤프를 지우지 못했습니다(다음 회차가 다시 적습니다): ${errorSummary(e)}`));
   try {
     await clearPartnerKeep();
@@ -600,6 +599,17 @@ async function checkPasswordBase(names: ReturnType<typeof syncDbs>, resuming: bo
     [resuming],
   );
   if ((r as unknown[]).length) throw new Error(noPassBase(names.base));
+}
+
+/** 멈춘 전환을 이어서 해야 하는데 처음 기준을 알 수 없다(cutover.cutoverBase). 다시 예약해도 같으므로 되살리는 길을 알린다 */
+class NoCutoverBase extends Error {
+  constructor() {
+    super(
+      "멈춘 전환이 처음에 어느 자료를 기준으로 시작했는지 적혀 있지 않아 이어서 하지 않았습니다. 그대로 이으면 새 인트라넷에서 바꾼 비밀번호가 예전 것으로 돌아갈 수 있습니다. " +
+        "다시 예약해도 같습니다. 시스템 담당에게 알려 처음 멈춘 그 전환을 예약하기 바로 앞 시각으로 DB를 되살린 뒤(deploy/restore-db.sh, 시각은 변경 기록의 「전환 예약」에서 봅니다) 새로 예약해 주세요. " +
+        "그 예약 뒤로는 저장을 막아 두어 그사이 저장한 업무 자료는 없습니다",
+    );
+  }
 }
 
 /** 전환이 옛 표를 이미 갈아 끼웠는지 (실패했을 때 안내를 다르게 한다) */
@@ -966,13 +976,15 @@ export async function work(project: string, bucket: string, instance: string, da
   }
   if (forced || taken) {
     try {
-      if (forced) await markCutoverRunning(); // 그동안 화면이 저장을 받지 않게
+      // 「진행 중」으로 적어 그동안 화면이 저장을 받지 않게 한다. 견줄 기준은 이 전환이 처음 시작할 때 적은 것이다(cutover.startSet)
+      const cur = taken ?? (await markCutoverRunning());
+      if (cur.base_ref == null) throw new NoCutoverBase();
       await settleSaves();
       // 옛 표를 갈아 끼우는 동안 새로 켜지는 서버가 표 맞추기(schema.applySchema)를 하지 못하게 같은 잠금을 쥔다
       const schemaLock = await takeLock(MIGRATE_LOCK, MIGRATE_WAIT_SEC);
       if (!schemaLock) throw new Error("다른 곳에서 표를 맞추는 중입니다. 잠시 뒤 다시 하세요");
-      const msg = await fullReplace({ project, bucket, instance, database, ref, last, files: d.all.get(ref)!, dumps: d, names, resuming: halfway }).finally(() => dropLock(schemaLock, MIGRATE_LOCK));
-      await finishCutoverDone(msg, !!taken, names.base, async () => {
+      const msg = await fullReplace({ project, bucket, instance, database, ref, last: cur.base_ref, files: d.all.get(ref)!, dumps: d, names, resuming: halfway }).finally(() => dropLock(schemaLock, MIGRATE_LOCK));
+      await finishCutoverDone(msg, names.base, async () => {
         await noteSyncState(ref, null);
         await pruneKeep(bucket, d, ref);
       });
@@ -986,7 +998,7 @@ export async function work(project: string, bucket: string, instance: string, da
       }
       const where = replaced
         ? "자료를 바꾸기 시작한 뒤에 멈췄습니다. 시험으로 입력한 자료가 일부 또는 전부 지워졌고 cafe24 인트라넷 자료가 아직 안 들어갔을 수 있습니다. 입력하지 말고 다시 예약해 주세요. 처음부터 다시 합니다(직전 백업 있음)."
-        : "아무것도 바뀌지 않았습니다. 다시 예약할 수 있습니다.";
+        : e instanceof NoCutoverBase ? "이번에는 아무것도 바꾸지 않았습니다." : "아무것도 바뀌지 않았습니다. 다시 예약할 수 있습니다.";
       await finishCutover(false, `전환하지 못했습니다. ${where}\n${m.slice(0, 600)}`, replaced);
       throw e;
     }
@@ -1005,7 +1017,7 @@ export async function work(project: string, bucket: string, instance: string, da
         cc.release();
       }
     }
-    await noteSyncCheck(`바뀐 것 없음 (${dumpWhen(last)} 자료까지 반영됨)${cafe24Note(c24)}`);
+    await noteSyncCheck(`바뀐 것 없음 (${importedNote(last)}됨)${cafe24Note(c24)}`);
     return skip(`변경 없음 (마지막: ${last})`);
   }
 
@@ -1078,7 +1090,7 @@ export async function work(project: string, bucket: string, instance: string, da
   await pruneKeep(bucket, d, ref);
   // 덤프 이름의 시각(UTC, 20261125T094029Z)을 한국 시간으로 바꿔 알린다
   log(`${dumpWhen(ref)} 시점 예전 인트라넷까지 반영했습니다 [${ref.replace(/^sync\/|\.fp\.txt$/g, "")}]`);
-  await noteSyncCheck(`${dumpWhen(ref)} 자료까지 반영함${cafe24Note(c24)}`);
+  await noteSyncCheck(`${importedNote(ref)}함${cafe24Note(c24)}`);
 }
 
 /**

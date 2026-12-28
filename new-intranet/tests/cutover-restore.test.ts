@@ -21,10 +21,23 @@ vi.mock("../scripts/cafe24", async (real) => ({
   applyCafe24: async () => ({ state: "ok", mismatch: null }),
 }));
 
-import { connectionOptions, pool } from "@/lib/db";
+/** 켜 두면 「완료」를 DB 에 적은 바로 뒤 응답만 끊긴 것처럼 한 번 던진다 */
+const lost = vi.hoisted(() => ({ armed: false, hit: 0 }));
+vi.mock("@/lib/db", async (real) => {
+  const db = await real<typeof import("@/lib/db")>();
+  const exec: typeof db.exec = async (sql, params, c) => {
+    const r = await db.exec(sql, params, c);
+    if (!lost.armed || !/app_cutover\b/.test(sql) || !(sql.includes("'done'") || params?.includes("done"))) return r;
+    Object.assign(lost, { armed: false, hit: lost.hit + 1 });
+    throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+  };
+  return { ...db, exec };
+});
+
+import { connectionOptions, nowKst, pool } from "@/lib/db";
 import { copyDbs, dumpRefOf, syncDbs } from "@/lib/afterCutover";
 import { isLegacyTable } from "@/lib/legacyTables";
-import { cutoverSeen, getCutover, getSyncState, requestCutover } from "@/lib/cutover";
+import { cutoverSeen, finishCutover, getCutover, getSyncState, noteCutoverResult, noteSyncCheck, requestCutover, takeCutover } from "@/lib/cutover";
 import { setPassword } from "@/lib/repo/members";
 import { applyAppTables } from "../scripts/dbSetup";
 import { afterRestore } from "../scripts/afterRestore";
@@ -167,4 +180,93 @@ describe("전환이 멈춘 시각으로 되살린 뒤 이어서 전환", () => {
     expect(fake.objects.has(`keep/${C}.sql.gz`)).toBe(true);
     log.mockRestore();
   }, 180_000);
+});
+
+/** 버전이 바뀌기 전(sql/106 전)에 자료를 바꾸다 멈춘 전환: 기준 칸이 비어 있다. 지문은 A 때의 것, 가장 새 자료는 C */
+async function oldBroken(imported: string) {
+  await q("UPDATE app_cutover SET status = 'broken', from_broken = 0, base_ref = NULL, finished_at = NOW() WHERE id = 1");
+  await q("UPDATE app_sync_state SET imported_ref = ?, pending_ref = ?, checked_at = ? WHERE id = 1", [ref(imported), ref(C), nowKst()]);
+  await q("DELETE FROM app_sync_log");
+  await q("DELETE FROM app_cutover_pass");
+  await q("INSERT INTO app_cutover_pass (neo_id, pass_sha) VALUES ('__cr_both', SHA2('__cr_both-0', 256))");
+  await setPassword("__cr_both", "both-mine");
+}
+describe("기준이 적히지 않은 채 멈춘 전환(예전 버전)을 이어서 할 때", () => {
+  it("반영 기록이 전환 도중 올라갔을 수 있으면 비밀번호를 건드리기 전에 멈추고, 할 일을 알린다(화면 예약·명령줄)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const auth = () => q("SELECT * FROM app_member_auth ORDER BY neo_id");
+    for (const byScreen of [true, false]) {
+      await oldBroken(B);
+      const was = await auth();
+      fake.calls.length = 0;
+      if (byScreen) await reserve(C);
+      else process.env.FULL_REPLACE = "1";
+      await expect(work().finally(() => delete process.env.FULL_REPLACE)).rejects.toThrow("어느 자료를 기준으로");
+      const cut = (await getCutover())!;
+      expect([byScreen, cut.status]).toEqual([byScreen, "broken"]);
+      expect(cut.message).toContain("restore-db.sh");
+      expect(cut.message).not.toContain("다시 예약할 수 있습니다");
+      expect(fake.calls).toEqual([]);
+      expect(await auth()).toEqual(was);
+      expect(await opens("__cr_both", "both-mine")).toBe(true);
+    }
+    log.mockRestore();
+  }, 60_000);
+  it("마지막 가져오기 기록이 반영 기록과 같으면 올라간 적이 없는 것이라 그 기준으로 끝까지 한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    await oldBroken(A);
+    await noteSyncCheck("바뀐 것 없음 (2026.12.20 10:00 (한국 시간) 자료까지 반영됨)");
+    await reserve(C);
+    await work();
+    expect([await status(), (await getCutover())!.base_ref]).toEqual(["done", ref(A)]);
+    expect(await opens("__cr_both", "both-mine")).toBe(true);
+    log.mockRestore();
+  }, 60_000);
+});
+
+describe("끝난 전환을 뒤이은 실패가 덮지 못한다", () => {
+  it("「완료」를 적은 응답만 끊겨도 완료로 끝나고 다시 예약되지 않는다(화면 예약·명령줄)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    for (const byScreen of [true, false]) {
+      await q("UPDATE app_cutover SET status = 'canceled', from_broken = 0 WHERE id = 1");
+      await q("UPDATE app_sync_state SET imported_ref = ?, pending_ref = NULL, checked_at = ? WHERE id = 1", [ref(C), nowKst()]);
+      if (byScreen) await reserve(C);
+      else process.env.FULL_REPLACE = "1";
+      Object.assign(lost, { armed: true, hit: 0 });
+      await work().finally(() => { lost.armed = false; delete process.env.FULL_REPLACE; });
+      expect([byScreen, lost.hit, await status(), await dumpRefOf(names.base)]).toEqual([byScreen, 1, "done", null]);
+      expect(await requestCutover({ neo_id: "__cr" }, ref(C), cutoverSeen(await getCutover()))).toBe("이미 전환이 끝났습니다.");
+    }
+    log.mockRestore();
+  }, 120_000);
+  it("완료 뒤에 온 실패·결과 적기는 아무것도 바꾸지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const was = await getCutover();
+    expect(was!.status).toBe("done");
+    await finishCutover(false, "늦게 온 실패", true);
+    await expect(noteCutoverResult(ref(A), "2026-12-20 10:00:00", "{}")).rejects.toThrow("진행 중인 전환이 아니");
+    expect(await getCutover()).toEqual(was);
+  });
+  it("기준은 처음 시작할 때 반영돼 있던 자료로 적고, 멈춘 것을 다시 해도 그대로 둔다. 아무것도 바꾸지 않은 실패면 지운다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const base = async () => (await getCutover())!.base_ref;
+    const book = (fromBroken: number) => q("UPDATE app_cutover SET status = 'requested', from_broken = ? WHERE id = 1", [fromBroken]);
+    const imported = (r: string) => q("UPDATE app_sync_state SET imported_ref = ? WHERE id = 1", [ref(r)]);
+    await imported(A);
+    await book(0);
+    expect((await takeCutover())!.base_ref).toBe(ref(A));
+    await finishCutover(false, "바꾸다 멈춤", true);
+    await imported(B);
+    await book(1);
+    expect((await takeCutover())!.base_ref).toBe(ref(A));
+    await finishCutover(false, "바꾸기 전에 멈춤");
+    expect([await status(), await base()]).toEqual(["broken", ref(A)]);
+    await book(0);
+    expect((await takeCutover())!.base_ref).toBe(ref(B));
+    await finishCutover(false, "바꾸기 전에 멈춤");
+    expect([await status(), await base()]).toEqual(["failed", null]);
+  });
 });
