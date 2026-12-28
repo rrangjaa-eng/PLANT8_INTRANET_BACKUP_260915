@@ -59,6 +59,7 @@ const ACTIONS: Record<string, Level> = {
   "cards/master/actions removeCard": "Mgmt",
   "cards/master/actions toggleCard": "Mgmt",
   "clients/actions saveClient": "User",
+  "clients/actions registerClient": "User",
   "clients/actions removeClient": "User",
   "ledger/actions addLedger": "AdminTeam(안에서)",
   "ledger/actions saveLedgerAll": "AdminTeam(안에서)",

@@ -78,7 +78,7 @@ describe("JS·SQL 짝 (로컬 DB)", () => {
     const src = Number((await exec("INSERT INTO fone_project (project_name, project_date, project_edate, subteam) VALUES ('__t_복사원본', '2026.12.01', '2026-12-01', '기획1팀')")).insertId);
     made.push(src);
     await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_price, quo_soo, quo_day, quo_expect, quo_execute, quo_benefit) VALUES (?, 100000, 2, 1, 150000, 50000, 100000)", [src]);
-    const r = await copyProject((await getProject(src))!, "__tester");
+    const r = await copyProject((await getProject(src))!, "__tester", { start_date: "2026.12.01", end_date: "" });
     made.push(r.id);
     const line = await one<{ quo_expect: string; quo_benefit: string }>("SELECT quo_expect, quo_benefit FROM QUOTATION_LINE WHERE pro_num = ?", [r.id]);
     expect([Number(line?.quo_expect), Number(line?.quo_benefit)]).toEqual([200000, 150000]);

@@ -431,27 +431,31 @@ const CONTENT_COLS = [...UPDATE_COLS, ...DATE_COLS].filter((k) => !DERIVED_COLS.
 
 /**
  * 프로젝트 복사 (옛 get_project_copy): 내용과 견적 줄을 새 프로젝트로 복사한다.
+ * 행사일은 새로 받고(번호의 해가 시작일로 정해진다), PO 번호는 새 행사의 것이 아니므로 비운다.
  * 새 번호를 받고, 승인·계산서는 비우며, 줄은 모두 '페이먼트등록' 상태로 시작한다. 법인카드 줄은 복사하지 않는다.
  */
 export async function copyProject(
   src: Project,
   writer: string,
+  /** 새 행사일(점 형식). 시작일은 꼭 있어야 한다 */
+  dates: { start_date: string; end_date: string },
   at: string = nowKst(),
   /** 같은 트랜잭션에서 할 일(변경 기록, 동시-16) */
   alsoDo?: (c: Db, r: { id: number; code: string; lines: number; name: string }) => Promise<unknown>,
 ): Promise<{ id: number; code: string; lines: number }> {
+  const d = projectDates(dates.start_date, dates.end_date);
+  if (!d) throw new FormError("행사 시작일을 골라 주세요.");
   return withCodeLock(async (conn) => {
-    const edate = parseYmd((src.project_edate ?? "").slice(0, 10));
-    const prefix = codePrefixFor(edate ? isoOf(edate) : null, at);
+    const prefix = codePrefixFor(d.project_edate, at);
     const code = nextCode(prefix, await issuedMax(prefix, conn));
     await markIssued(code, conn);
     const clientKor = await holdClient(src.client ?? "", conn, { code: src.client, name: src.client_kor });
     const r = await exec(
       INSERT_SQL,
       [
-        writer, src.client, clientKor, src.client_name, teamOfSubteam(src.subteam), teamName(src.subteam), src.project_quotation, src.project_date ?? "",
-        edate ? isoOf(edate) : null, src.project_place, src.project_target, composeName(code, listCode(src.project_name).rest),
-        yes(src.po_gbn) ? "Y" : "N", src.po_number, src.description, commonValue(src.common_project), at,
+        writer, src.client, clientKor, src.client_name, teamOfSubteam(src.subteam), teamName(src.subteam), src.project_quotation, d.project_date,
+        d.project_edate, src.project_place, src.project_target, composeName(code, listCode(src.project_name).rest),
+        "N", "", src.description, commonValue(src.common_project), at,
       ],
       conn,
     );

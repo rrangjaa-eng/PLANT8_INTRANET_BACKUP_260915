@@ -22,12 +22,13 @@ import { Pager } from "@/components/Pager";
 import { ProjectFigureCells } from "@/components/ProjectFigures";
 import { ConfirmButton } from "@/components/Confirm";
 import { Once } from "@/components/Once";
-import { copyProjectAction, projectApprove, removeProject } from "./actions";
+import { projectApprove, removeProject } from "./actions";
 import { DelButton } from "@/components/DelButton";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
 import { josa } from "@/lib/josa";
+import { CopyProject } from "@/components/CopyProject";
 import { ActionForm } from "@/components/ActionForm";
 import { yes } from "@/lib/flags";
 
@@ -247,12 +248,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                       <Link className="btn mini" href={`/projects/${p.pro_num}/quotation`} title="견적등록">견적</Link>
                       <Link className="btn mini wide primary" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link>
                       <PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
-                      <ActionForm action={copyProjectAction} data-nokeep>
-                        <input type="hidden" name="pro_num" value={p.pro_num} />
-                        <input type="hidden" name="back" value={back} />
-                        <Once />
-                        <ConfirmButton message={`「${p.project_name ?? ""}」${josa(String(p.project_name ?? ""), "을를")} 복사하시겠습니까?\n내용과 견적 항목(금액·실행가·업체명 포함)이 새 번호의 프로젝트로 하나 더 만들어집니다.\n승인·계산서·페이먼트·법인카드는 복사하지 않습니다.`} className="btn mini">복사</ConfirmButton>
-                      </ActionForm>
+                      <CopyProject pro={p.pro_num} name={shownName(p.project_name)} />
                     </div>
                   </td>
                   {delCol && <td className="m-del print-drop">

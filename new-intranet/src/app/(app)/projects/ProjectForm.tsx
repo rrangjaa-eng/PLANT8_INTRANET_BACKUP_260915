@@ -1,5 +1,5 @@
 import { DateInput } from "@/components/DateInput";
-import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
+import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, seesInvoices, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { yes } from "@/lib/flags";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
@@ -7,11 +7,13 @@ import { canEditProject } from "@/lib/rules";
 import { PROJECT_VER, type Project } from "@/lib/repo/projects";
 import { activeSubteams } from "@/lib/repo/members";
 import { listCode } from "@/lib/projectCode";
-import { DATE_RANGE, splitProjectDate, toIso } from "@/lib/dates";
+import { DATE_RANGE, showDate, splitProjectDate, toIso } from "@/lib/dates";
 import { verOf } from "@/lib/action";
 import { listClients } from "@/lib/repo/masters";
 import { MoneyInput } from "@/components/AmountInput";
 import { InvoiceRows } from "@/components/InvoiceRows";
+import { ClientPick } from "@/components/ClientPick";
+import { PoFields } from "@/components/PoFields";
 import { Once } from "@/components/Once";
 import { saveProject } from "./actions";
 import { carryDecide } from "./carryActions";
@@ -67,13 +69,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
       {!p && <Once />}
       {!can && <p className="wide flash error">관리팀·대표 승인이 끝난 프로젝트입니다. 내용은 관리팀·대표만 고칠 수 있습니다.</p>}
       <fieldset disabled={!can} className="wide fields">
-        <label>클라이언트 *
-          <select name="client" defaultValue={clientGone ? "" : p?.client ?? ""} required>
-            <option value="">선택</option>
-            {clients.map((c) => <option key={c.num} value={c.partner_id ?? ""}>{c.partner_name}</option>)}
-          </select>
-          {clientGone && <small className="muted">저장된 클라이언트 「{p?.client_kor}」가 목록에서 지워졌습니다. 다시 골라 주세요.</small>}
-        </label>
+        <ClientPick clients={clients.map((c) => ({ code: c.partner_id ?? "", name: c.partner_name ?? "" }))} value={clientGone ? "" : p?.client ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined} />
         <label>클라이언트 담당자<input name="client_name" defaultValue={p?.client_name ?? ""} maxLength={45} /></label>
         {mgmt ? (
           <label>담당 팀 *
@@ -106,13 +102,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
-        <label>PO 여부
-          <select name="po_gbn" defaultValue={yes(p?.po_gbn) ? "Y" : "N"}>
-            <option value="N">없음</option>
-            <option value="Y">있음</option>
-          </select>
-        </label>
-        <label>PO 번호<input name="po_number" defaultValue={p?.po_number ?? ""} maxLength={45} placeholder="PO 여부가 「있음」일 때만 저장" /></label>
+        <PoFields gbn={yes(p?.po_gbn) ? "Y" : "N"} number={p?.po_number ?? ""} />
         <label className="wide">설명<textarea name="description" defaultValue={p?.description ?? ""} rows={4} maxLength={5000} /></label>
         {mgmt && (
           <fieldset className="wide">
@@ -135,6 +125,20 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
                 ) : null}
               </div>
             )}
+          </fieldset>
+        )}
+        {!mgmt && p && inv && seesInvoices(me, p) && (
+          <fieldset className="wide">
+            <legend>계산서 발행 (보기만 · 입력은 관리팀)</legend>
+            {inv.broken ? <p className="muted">저장된 계산서 값을 읽을 수 없습니다. 관리팀에 문의해 주세요.</p>
+              : !inv.items.length ? <p className="muted">발행한 계산서가 없습니다.</p>
+              : (
+                <table className="inv-view">
+                  <thead><tr><th>발행일</th><th className="n">금액</th></tr></thead>
+                  <tbody>{inv.items.map((r, i) => <tr key={i}><td>{showDate(r.date) || r.date || "발행일 없음"}</td><td className="n">{r.money || "-"}</td></tr>)}</tbody>
+                  <tfoot><tr><td>합계</td><td className="n">{won(invoiceTotal)}</td></tr></tfoot>
+                </table>
+              )}
           </fieldset>
         )}
       </fieldset>

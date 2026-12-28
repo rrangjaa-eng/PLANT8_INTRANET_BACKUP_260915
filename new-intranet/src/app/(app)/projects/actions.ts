@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
-import { firstTime, run } from "@/lib/action";
+import { firstTime, reply, run, type Reply } from "@/lib/action";
 import { cmpYmd, dotOf, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
 import { MAX_INVOICE, MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
 import { commonValue, isAdminTeam, isMgmt, sameId, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
@@ -21,6 +21,21 @@ import { listCode, splitCode } from "@/lib/projectCode";
 import { getCarry, setCarry, type Carry } from "@/lib/repo/carry";
 import { baseYearOf, carryReleased } from "@/lib/carryRules";
 import { yes } from "@/lib/flags";
+import { poOf } from "@/lib/po";
+
+/** 행사 시작일·종료일: 달력에서 고른 날짜만. 등록·수정·복사가 같은 검사를 쓴다. mayEmpty: 시작일을 비워 둘 수 있는가 */
+function readDates(fd: FormData, mayEmpty = false): { start_date: string; end_date: string } {
+  const startRaw = str(fd, "start_date", 20);
+  const endRaw = str(fd, "end_date", 20);
+  const start = parseYmd(startRaw);
+  const end = parseYmd(endRaw);
+  if (startRaw && !start) throw new FormError("행사 시작일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
+  if (endRaw && !end) throw new FormError("행사 종료일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
+  if (!start && !mayEmpty) throw new FormError("행사 시작일을 골라 주세요.");
+  if (!start && end) throw new FormError("행사 종료일만 있습니다. 시작일도 골라 주세요.");
+  if (start && end && cmpYmd(end, start) < 0) throw new FormError("행사 종료일이 시작일보다 앞섭니다. 날짜를 확인해 주세요.");
+  return { start_date: start ? dotOf(start) : "", end_date: end ? dotOf(end) : "" };
+}
 
 async function readProject(fd: FormData, me: Member, cur: Project | undefined): Promise<ProjectInput> {
   const clientCode = text(fd, "client", 45, "클라이언트");
@@ -56,19 +71,9 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
   if (!cur && sent) throw new FormError("프로젝트 번호는 저장할 때 자동으로 매깁니다. 행사명 앞의 [번호]는 빼고 적어 주세요.");
   const code = "";
 
-  // 행사일: 달력에서 고른 날짜만. 옛 자료 중 행사일이 비어 있던 건을 고칠 때만 비워 둘 수 있다.
-  const startRaw = str(fd, "start_date", 20);
-  const endRaw = str(fd, "end_date", 20);
-  const start = parseYmd(startRaw);
-  const end = parseYmd(endRaw);
-  const hadDate = !!parseYmd(splitProjectDate(cur?.project_date ?? null).start);
-  if (startRaw && !start) throw new FormError("행사 시작일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
-  if (endRaw && !end) throw new FormError("행사 종료일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
-  if (!start && (!cur || hadDate)) throw new FormError("행사 시작일을 골라 주세요.");
-  if (!start && end) throw new FormError("행사 종료일만 있습니다. 시작일도 골라 주세요.");
-  if (start && end && cmpYmd(end, start) < 0) throw new FormError("행사 종료일이 시작일보다 앞섭니다. 날짜를 확인해 주세요.");
+  // 옛 자료 중 행사일이 비어 있던 건을 고칠 때만 비워 둘 수 있다.
+  const dates = readDates(fd, !!cur && !parseYmd(splitProjectDate(cur.project_date ?? null).start));
 
-  const poGbn = str(fd, "po_gbn", 1) === "Y" ? "Y" : "N";
   return {
     client: clientCode,
     client_kor: client.partner_name ?? "",
@@ -76,14 +81,11 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     team,
     subteam,
     project_quotation: intOf(fd.get("quotation"), "사전견적", { max: MAX_QUOTATION }),
-    start_date: start ? dotOf(start) : "",
-    end_date: end ? dotOf(end) : "",
+    ...dates,
     project_place: text(fd, "place", 500, "장소"),
     project_target: text(fd, "targetsize", 500, "규모"),
     project_name: name,
-    po_gbn: poGbn,
-    // PO 「없음」이면 번호를 남기지 않는다 (PO번호 검색에 잘못 걸리지 않게)
-    po_number: poGbn === "Y" ? text(fd, "po_number", 45, "PO 번호") : "",
+    ...poOf(str(fd, "po_gbn", 1), text(fd, "po_number", 45, "PO 번호")),
     description: text(fd, "description", 5000, "설명"),
     common_project: commonValue(str(fd, "common_project")),
     code,
@@ -231,15 +233,19 @@ export async function removeProject(fd: FormData) {
   }, "/projects");
 }
 
-/** 프로젝트 복사 (옛 「프로젝트 복사」): 내용과 견적 줄을 새 번호의 프로젝트로 복사한다 */
-export async function copyProjectAction(fd: FormData) {
-  return run(fd, async () => {
+/**
+ * 프로젝트 복사 (옛 「프로젝트 복사」): 내용과 견적 항목을 새 행사일의 프로젝트로 복사한다.
+ * 번호의 해가 행사 시작일로 정해지므로 새 행사일을 먼저 받는다(CopyProject 창). 화면은 답의 주소로 옮긴다.
+ */
+export async function copyProjectAction(fd: FormData): Promise<Reply> {
+  return reply([...fd.values()], async () => {
     const me = await requireUser();
-    const back = safePath(str(fd, "back", 1000), "/projects");
     const p = await projectFor(me, num(fd, "pro_num"));
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 복사했습니다. 목록에서 새 프로젝트를 확인해 주세요."));
-    const made = await copyProject(p, me.neo_id, undefined, (c, r) =>
+    const dates = readDates(fd);
+    if (!(await firstTime(fd))) return { ok: true, msg: "이미 복사했습니다." };
+    const made = await copyProject(p, me.neo_id, dates, undefined, (c, r) =>
       audit(me, { kind: "project", action: "복사", num: r.id, pro: r.id, title: r.name, note: `원본: ${p.project_name ?? ""} (번호 ${p.pro_num}), 견적 항목 ${r.lines}건 복사` }, c));
-    redirect(withMsg(`/projects/${made.id}/edit`, `복사했습니다. 새 번호 [${made.code}], 견적 항목 ${made.lines}건(금액·실행가·업체명 포함). 행사명·행사일을 고쳐 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`));
-  }, "/projects");
+    const msg = `복사했습니다. 새 번호 [${made.code}], 견적 항목 ${made.lines}건(금액·실행가·업체명 포함). 행사명을 확인하고, 고쳤으면 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`;
+    return { ok: true, msg, href: withMsg(`/projects/${made.id}/edit`, msg) };
+  });
 }

@@ -143,6 +143,12 @@ export function canSeeProject(m: Member, p: { subteam: string | null; common_pro
 }
 
 /**
+ * 계산서 발행일·금액을 볼 수 있는가: 관리팀·대표와 담당 팀 (사용자 결정 2026-12-28 「담당 팀에게만 보이기」).
+ * 공통 프로젝트라도 다른 팀에는 보이지 않는다(공통은 화면을 함께 볼 뿐 담당은 그대로다). 적고 고치는 것은 관리팀·대표만.
+ */
+export const seesInvoices = (m: Member, p: { subteam: string | null }) => canSeeProject(m, { subteam: p.subteam, common_project: null });
+
+/**
  * 페이먼트의 팀장 결재를 할 팀: 등록자가 그 프로젝트를 볼 수 있으면 등록자가 지금 속한 팀,
  * 등록자 계정이 없거나 다른 팀으로 옮겨 그 프로젝트를 볼 수 없으면 프로젝트 담당 팀 (2026-12-17 결정).
  * repo/payments.ts LEADER_NOW_SQL 과 같은 규칙이다.

@@ -121,6 +121,8 @@ export type Reply = {
   ok: boolean; msg: string; ver?: string;
   /** 다른 사람이 먼저 고쳐 받지 않았다: 화면이 새 내용을 받아 와야 한다. 저장 앞에서 알았든 잠근 뒤에 알았든 늘 단다 */
   stale?: boolean;
+  /** 만든 자료의 화면 주소(안내 문구 포함). 화면이 그리로 옮긴다 */
+  href?: string;
 };
 export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
   return withOnceSlot("reply", async () => {
