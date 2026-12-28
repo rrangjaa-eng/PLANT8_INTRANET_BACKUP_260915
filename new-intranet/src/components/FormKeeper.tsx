@@ -2,7 +2,7 @@
 import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
-import { REFILLED } from "./ActionForm";
+import { REFILLED, SENT } from "./ActionForm";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { FORM_SAVED, groupsOf } from "./keepGroup";
 import { clashText, mergeMine } from "@/lib/mergeMine";
@@ -15,6 +15,7 @@ import { baseAfter, findForm, identOf, ordOf, type FormMark } from "@/lib/keepFo
  *     (두 번 전송을 막는 곳은 셋이고 맡은 길이 다르다: 폼 전송은 여기, 표의 줄 「수정」「등록」은 그 단추가 저장 중에 잠기고,
  *      그래도 두 번 도착한 등록은 서버가 한 번용 표(Once)로 한 번만 받는다.)
  *  3) 검색 상자의 선택 칸을 바꾸면 바로 검색한다.
+ *  4) 한 폼을 보내고 돌아올 때, 같은 화면의 다른 폼에 적던 내용도 지킨다(아래 others).
  *
  * 다시 채울 때는 내가 고친 칸만 채운다(사용자 결정 2026-12-28, 동시-12). 칸마다 화면을 열 때의 값(orig)을 함께 적어 두었다가,
  * 돌아온 화면의 지금 값과 견준다(lib/mergeMine). 여러 칸이 한 덩어리인 입력은 그 부품이 덩어리째 합친다(keepGroup). 예전엔 모든 칸을 내 화면 값으로 되돌려, 남이 먼저 고쳐 거절된 저장을
@@ -28,6 +29,7 @@ type Rec = {
   /** 어느 폼이었나 (lib/keepForm) */ mark: FormMark & { ord: number };
   /** 부품이 덩어리째 맡긴 값 (keepGroup) */ groups: { key: string; orig: unknown; mine: unknown; open?: unknown }[];
   /** 적던 사람(로그인한 직원 번호). 로그인 화면처럼 모르는 화면에서는 없음 */ who?: string;
+  /** 함께 있던 다른 폼에 적던 내용: 로그인 화면이나 오류 화면을 거쳐 돌아올 때 채운다 */ others?: Rec[];
   /** 저장 중 연결이 끊겨 오류 화면이 떴다: 「다시 시도」로 화면이 돌아오면 채운다 */ retry?: boolean;
   /**
    * 보낼 때의 두 번 눌림 방지 표(Once). 화면을 다시 그리면 표가 새로 생기므로, 다시 채울 때 보낸 표로 되돌린다:
@@ -281,15 +283,38 @@ function restoreOnce(rec: Rec, decided: Decided): { missing: number } {
 /** 마지막으로 보낸 저장 폼: 완료 안내로 돌아오면 이 폼이 저장된 것이다 */
 let lastSent: HTMLFormElement | null = null;
 
+/**
+ * 보낸 폼 말고 같은 화면에서 적던 폼들과 그 내용. 저장·삭제가 끝나 화면을 옮기면(redirect) Next 는 화면(page)을 통째로 떼었다 새로 붙인다
+ * (RedirectBoundary). 주소가 같아도 그렇다. 그래서 목록 줄의 「사용 중지」 하나에 위 등록 양식에 적던 내용이, 설정 한 묶음 저장에 다른 묶음에 적던 내용이 사라졌다.
+ * 적던 폼이 떨어지고 같은 폼이 새로 붙으면 채운다. 떨어지지 않았으면(그대로 남았으면) 건드리지 않는다.
+ */
+const others = new Map<HTMLFormElement, Rec>();
+/** 보낸 폼이 돌아왔다: 이 뒤로 사용자가 누르거나 쓰기 시작하면 others 를 비운다(버리고 떠난 내용을 나중에 되살리지 않게) */
+let returned = false;
+/** 보내는 순간(form)의 다른 폼들을 적어 둔다 */
+function holdOthers(form: HTMLFormElement) {
+  others.clear();
+  returned = false;
+  for (const f of posts()) if (f !== form && touched.has(f) && f.dataset.nokeep === undefined) others.set(f, snapshot(f));
+}
+function reviveOthers() {
+  for (const [form, rec] of [...others]) {
+    if (form.isConnected || location.pathname !== rec.path || !formOf(rec)) continue;
+    others.delete(form);
+    restore(rec, true);
+  }
+}
+
 let stopRestore: (() => void) | null = null;
 /**
  * 적던 내용을 다시 채운다. 대분류를 고르면 소분류·직접 입력 칸이 뒤따라 생기고, 줄 수를 되살리는 표는 칸이 늦게 생기므로
  * 화면이 바뀔 때마다(MutationObserver) 다시 채운다. 시간 간격으로 짐작하지 않는다(느린 기기에서 늦게 생긴 줄이 빠졌다).
  * 멈추는 때: 저장해 둔 칸이 모두 생겼다 · 사용자가 직접 누르거나 쓰기 시작했다 · 다른 화면으로 옮겼다.
+ * also: 보낸 폼이 아니라 함께 있던 폼(others). 보낸 폼을 채우는 일과 따로 돈다
  */
-function restore(rec: Rec) {
-  stopRestore?.();
-  clearClash();
+function restore(rec: Rec, also = false) {
+  if (!also) stopRestore?.();
+  clearClash(formOf(rec) ?? undefined);
   const decided: Decided = new Map();
   let off = () => {};
   const observer = new MutationObserver(() => run());
@@ -308,7 +333,7 @@ function restore(rec: Rec) {
     [window, "pointerdown", byUser, true],
     [window, "keydown", byUser, true],
   ]);
-  stopRestore = stop;
+  if (!also) stopRestore = stop;
   observer.observe(document.body, { childList: true, subtree: true });
   run();
 }
@@ -339,12 +364,19 @@ export function FormKeeper() {
       form.dataset.busy = "1";
       lastSent = form;
       if (form.dataset.nokeep !== undefined) return;
-      const rec = snapshot(form);
-      if (!rec.fields.length && !rec.groups.length) return;
+      holdOthers(form);
+      const rec: Rec = { ...snapshot(form), others: others.size ? [...others.values()] : undefined };
+      if (!rec.fields.length && !rec.groups.length && !rec.others) return;
       store(location.pathname === "/login" ? KEY_LOGIN : KEY, rec);
     };
     const onTouch = (e: Event) => {
-      if (e.isTrusted && isEl(e.target) && e.target.form && !isGet(e.target.form)) touched.add(e.target.form);
+      if (!e.isTrusted || !isEl(e.target) || !e.target.form || isGet(e.target.form)) return;
+      touched.add(e.target.form);
+      // 저장이 끝나기를 기다리며 다른 폼에 더 적은 것까지 지킨다
+      if (!returned && lastSent && lastSent !== e.target.form && e.target.form.dataset.nokeep === undefined) others.set(e.target.form, snapshot(e.target.form));
+    };
+    const onHand = (e: Event) => {
+      if (e.isTrusted && returned) others.clear();
     };
     const onChange = (e: Event) => {
       const el = e.target;
@@ -352,11 +384,17 @@ export function FormKeeper() {
       if (isFilter(el.form)) el.form.requestSubmit();
     };
     // 늦게 생기는 칸(줄 추가·고르면 열리는 칸)도 처음 보일 때 기준값을 적는다. 되채우기의 감시보다 먼저 만들어 먼저 불린다
-    const seenObs = new MutationObserver(() => markBase());
+    const seenObs = new MutationObserver(() => {
+      markBase();
+      reviveOthers();
+    });
     seenObs.observe(document.body, { childList: true, subtree: true });
     markServed();
     const off = listen([
       [window, "submit", onSubmit, true],
+      [window, "pointerdown", onHand, true],
+      [window, "keydown", onHand, true],
+      [window, SENT, () => (returned = true)],
       [window, "input", onTouch, true],
       [window, "change", onTouch, true],
       [window, "change", onChange],
@@ -379,7 +417,11 @@ export function FormKeeper() {
     const how = baseAfter(was.current, { path: pathname, query });
     was.current = { path: pathname, query };
     const sent = lastSent;
-    if (how !== "keep") lastSent = null;
+    if (how !== "keep") {
+      lastSent = null;
+      returned = true;
+    }
+    for (const [f, r] of [...others]) if (r.path !== pathname) others.delete(f);
     const saved = how === "saved" && sent?.isConnected ? sent : null;
     if (saved) {
       touched.delete(saved);
@@ -411,6 +453,8 @@ export function FormKeeper() {
           if (restoring) {
             markBase();
             restore(rec);
+            // 로그인·오류 화면을 거쳤으면 적어 둔 것으로, 바로 돌아왔으면 위 reviveOthers 가 채운다
+            if (rec.viaLogin || rec.retry) for (const r of rec.others ?? []) if (formOf(r)) restore(r, true);
           }
           store(KEY, null);
         }
