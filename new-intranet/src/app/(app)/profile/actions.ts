@@ -1,5 +1,5 @@
 "use server";
-import { audit } from "@/lib/audit";
+import { audit, PASS_CHANGED_NOTE } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireAdminTeam, resumeSession } from "@/lib/session";
 import { saveOwnProfile } from "@/lib/repo/members";
@@ -31,7 +31,7 @@ export async function saveProfile(fd: FormData) {
       by: me,
       // 지금 비밀번호가 맞는지는 잠근 뒤 견준다(saveOwnProfile)
       pass: changing ? { current: cur, next } : undefined,
-      alsoDo: (c, before) => audit(me, { kind: "member", action: "수정", num: me.neo_no, title: `${name} (${me.neo_id})`, before: { neo_name: before.neo_name }, after: { neo_name: name }, note: changing ? "본인이 비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined }, c),
+      alsoDo: (c, before) => audit(me, { kind: "member", action: "수정", num: me.neo_no, title: `${name} (${me.neo_id})`, before: { neo_name: before.neo_name }, after: { neo_name: name }, note: changing ? `본인이 ${PASS_CHANGED_NOTE}` : undefined }, c),
     });
     // 다른 기기의 로그인은 끊기고, 지금 이 기기는 새로 로그인한 것으로 이어 준다
     const relogin = cut !== undefined ? await resumeSession(me.neo_no, cut) : "";

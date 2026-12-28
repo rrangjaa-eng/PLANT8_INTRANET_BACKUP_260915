@@ -12,7 +12,7 @@ import { dbUp } from "./dbUp";
 import { exec, one, pool, rows } from "@/lib/db";
 import { savesBlocked } from "@/lib/cutover";
 import { HOLD_SUFFIX, RESTORE_HOLD_MSG, RESTORE_LOST_MARK, restoreHeld, restoreHeldNoDb } from "@/lib/restoreHold";
-import { VIEW_ACTION } from "@/lib/audit";
+import { PASS_CHANGED_NOTE, VIEW_ACTION } from "@/lib/audit";
 import { withOnceSlot } from "@/lib/once";
 import { SAVE_MAX_MIN, enterSave } from "@/lib/saveGate";
 import { MAIL_LINK_KEYS, SECRET_KEYS, SECTION_KEYS } from "@/lib/settingsRules";
@@ -36,6 +36,13 @@ describe("되살리기로 사라지는 입력 목록", () => {
   const sh = read("deploy/restore-db.sh");
   it("표시 글자가 common.sh LOST_MARK 와 같다", () => {
     expect(read("deploy/common.sh")).toContain(`LOST_MARK="${RESTORE_LOST_MARK}"`);
+  });
+  it("비밀번호를 바꾼 기록의 글이 common.sh PASS_NOTE 와 같고, 있는 직원의 비밀번호를 바꾸는 곳은 모두 그 값을 쓴다", () => {
+    expect(read("deploy/common.sh")).toContain(`PASS_NOTE="${PASS_CHANGED_NOTE}"`);
+    const files = ["src", "scripts"].flatMap((d) => (fs.readdirSync(path.join(process.cwd(), d), { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f)).map((f) => `${d}/${f}`));
+    const callers = files.filter((f) => f !== "src/lib/repo/members.ts" && /await (updateMember|saveOwnProfile)\(/.test(read(f)));
+    expect(callers.sort()).toEqual(["scripts/recover-admin.ts", "src/app/(app)/members/actions.ts", "src/app/(app)/profile/actions.ts"]);
+    for (const f of callers) expect(read(f), f).toMatch(/note:[^\n]*PASS_CHANGED_NOTE/);
   });
   it("운영 DB 를 지우기 전에 기록을 받아 파일이 있는지 확인하고, 들여온 뒤 다시 넣는다", () => {
     const exp = sh.indexOf('export_csv "$S_files-lost.csv" "$(lost_query)"'), seen = sh.indexOf('storage objects describe "$S_files-lost.csv"'), drop = sh.indexOf('db_delete "$DB"');
@@ -204,7 +211,9 @@ describe("되살리기 변경 기록 내보내기·들여오기 (로컬 DB)", ()
     const { who } = await roundTrip([
       kept,
       m(2, "15:01", "수정", "갑 (a)", { changes: { neo_auth: ["1", "0"], neo_manager: ["기획1팀", ""] } }),
-      m(3, "15:02", "수정", "을 (b)", { changes: { neo_auth: [0, 1], neo_subteam: ["", "기획2팀"] }, note: "비밀번호를 바꿨습니다(값은 남기지 않음)." }),
+      m(3, "15:02", "수정", "을 (b)", { changes: { neo_auth: [0, 1], neo_subteam: ["", "기획2팀"] }, note: PASS_CHANGED_NOTE }),
+      m(9, "15:09", "수정", "본인 (g)", { note: `본인이 ${PASS_CHANGED_NOTE}` }),
+      m(10, "15:10", "수정", "복구 (h)", { note: `복구 명령으로 관리팀 계정으로 되돌리고 ${PASS_CHANGED_NOTE}` }),
       m(4, "15:03", "수정", "병 (c)", { changes: { neo_name: ["병", "정"] } }),
       m(5, "15:04", "잠금 풀기", "정 (d)", { note: "비밀번호를 연달아 틀려 잠긴 로그인을 풀었습니다." }),
       m(6, "15:05", "추가", "무 (e)", { values: { neo_auth: 1 } }),
@@ -214,6 +223,8 @@ describe("되살리기 변경 기록 내보내기·들여오기 (로컬 DB)", ()
     expect(who.filter((x) => x.startsWith("계정")).sort()).toEqual([
       "계정|갑 (a)|로그인 차단 · 결재 역할 없음|2026-12-20 15:01",
       "계정|무 (e)|추가|2026-12-20 15:05",
+      "계정|복구 (h)|비밀번호 바꿈|2026-12-20 15:10",
+      "계정|본인 (g)|비밀번호 바꿈|2026-12-20 15:09",
       "계정|을 (b)|로그인 허용 · 팀 기획2팀 · 비밀번호 바꿈|2026-12-20 15:02",
     ]);
   });
