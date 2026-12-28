@@ -6,13 +6,13 @@ import { anyOf, looseIs, orderRange, orderSql, sqlDate, sqlMoney, sqlText, type 
 import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, teamName, type Member } from "../roles";
 import { activeSql, deptIsSql, deptSql, idIsSql, isLeaderSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { AUTO_PASS_ACTION, CEO_OWN_REQUEST, finishesPayment, PAYMENT_ACTION_LABEL, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, ownPaymentRule, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStage, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
-import { FormError } from "../form";
+import { FormError, StaleForm } from "../form";
 import { holdActorRole } from "../audit";
 import { yes, yesSql } from "../flags";
 import { LINE_BODY, rowSetSig, setLineStatus, type LineRow } from "./lines";
 import { PAYMENT_LINES_SQL, payHasLineSql, setPaymentLines } from "./paymentLines";
 import { getMemberById, holdMembersInOrder, personNames } from "./members";
-import { lockSeenProject, logApproval, toFilterOptions, type FilterOptions, type Project } from "./projects";
+import { lockProject, lockSeenProject, logApproval, NOT_SEEN, toFilterOptions, type FilterOptions, type Project } from "./projects";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
 import { decideDue, type DueAsk } from "../payDue";
@@ -20,7 +20,7 @@ import { taxCalcBy, taxCalcChanged, type TaxRule } from "../taxFormula";
 import { checkSeen } from "../fresh";
 import { sameVer, STALE_DELETE, STALE_SAVE, verOf } from "../ver";
 import { payeesOf } from "./accounts";
-import { auditDue, auditPayment } from "./paymentAudit";
+import { auditDue, auditPayment, DUE_WITH_APPROVAL } from "./paymentAudit";
 import { dropRejected, keepRejected } from "./paymentReject";
 import { checkRound, isRequestSql, ROUND_MOVED, roundSql, splitDueSeen } from "../round";
 import { lockTaxRules } from "../settings";
@@ -151,12 +151,23 @@ export const PAYMENT_LOCK_TX = { readCommitted: true };
 export async function lockPaymentWithLines(num: number, me: Member, c: Db): Promise<Payment | undefined> {
   const peek = await getPayment(num, c);
   if (!peek) return undefined;
-  await lockSeenProject(peek.pro_num, me, c);
+  const project = await lockProject(peek.pro_num, c);
   if (peek.line_nums.length) await lockLines(peek.pro_num, peek.line_nums, c);
   const p = await lockPayment(num, c);
   // 페이먼트를 잡은 채 다른 프로젝트·줄을 새로 잠그면 차례가 거꾸로 되어 서로 기다린다: 트랜잭션째 다시 한다
   if (p && (p.pro_num !== peek.pro_num || p.line_nums.join(",") !== peek.line_nums.join(","))) throw new LinesMoved();
+  if (p) mustHandle(me, p, project);
   return p;
+}
+/**
+ * 이미 올린 페이먼트를 다룰 수 있는가(열기·저장·다시 요청·요청 취소·결재·삭제의 첫 관문. 무엇을 할 수 있는지는 canWritePayment·paymentActions 가 따로 정한다).
+ * 본인이 올린 것은 팀을 옮겼거나 프로젝트의 담당 팀이 바뀌어도 다룬다. 화면(guards.projectOfPayment)과 저장이 같이 쓴다: 저장만 프로젝트로 막아, 열리는 화면에서 아무것도 되지 않았다.
+ */
+export const canHandlePayment = (me: Member, pay: Pick<Payment, "pay_wirteid">, project: Pick<Project, "subteam" | "common_project">) =>
+  sameId(pay.pay_wirteid, me.neo_id) || canSeeProject(me, project);
+/** 잠근 페이먼트의 등록자와 잠근 프로젝트로 다시 본다 */
+function mustHandle(me: Member, pay: Payment, project: Project) {
+  if (!canHandlePayment(me, pay, project)) throw new StaleForm(NOT_SEEN);
 }
 /** 잠그는 사이 묶인 줄이 바뀌었다: 트랜잭션을 되돌리고 처음부터 다시 할 때 */
 export class LinesMoved extends FormError {
@@ -628,7 +639,7 @@ export async function savePayment(opts: {
     const writerId = existing ? existing.pay_wirteid : writer.neo_id;
     await holdMembersInOrder([actor.neo_id, opts.request ? writerId : null], c);
     await holdActorRole(actor, c);
-    const project = await lockSeenProject(proNum, actor, c);
+    const project = existing ? await lockProject(proNum, c) : await lockSeenProject(proNum, actor, c);
     const lines = await lockLines(proNum, lineNums, c);
     if (!lines.length || lines.length !== lineNums.length)
       throw new FormError("페이먼트로 올릴 항목을 찾을 수 없습니다. 그사이 항목이 지워졌을 수 있습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.");
@@ -639,6 +650,7 @@ export async function savePayment(opts: {
     if (company !== opts.payeeCompany.trim()) throw new LinesChanged(PAYEE_CHANGED);
     const cur = existing ? await lockPayment(existing.num, c) : undefined;
     if (existing && !cur) throw new FormError("페이먼트가 그사이 삭제되었습니다.");
+    if (cur) mustHandle(actor, cur, project);
     if (cur && !canWritePayment(actor, cur)) throw new FormError(CANNOT_WRITE);
     if (cur && !paymentEditable(cur)) throw new FormError("그사이 승인이 나서 페이먼트를 고칠 수 없습니다.");
     if (cur && !sameVer(opts.ver ?? "", verOf(cur, PAYMENT_VER))) throw new FormError(STALE_SAVE);
@@ -746,7 +758,7 @@ export async function madeBy(p: Pick<Payment, "num" | "pay_wirteid" | "paywrite_
  * 잠근 페이먼트(p)의 지급예정일을 적고 같은 트랜잭션에 기록한다. 한 건 저장·관리팀 승인·여러 건 저장이 모두 이것으로 적는다.
  * 그사이 다른 사람이 바꾼 날짜를 덮지 않는 규칙은 payDue.decideDue 하나다(둘이 다르게 고쳤으면 여기서 멈춘다).
  */
-async function putDue(p: Payment, ask: DueAsk, actor: Member, c: Db): Promise<{ before: string; after: string; kept: boolean }> {
+async function putDue(p: Payment, ask: DueAsk, actor: Member, c: Db, note?: string): Promise<{ before: string; after: string; kept: boolean }> {
   const before = p.due_date ?? "";
   const seen = splitDueSeen(ask.seen);
   // 날짜는 본 그대로인데 차례가 다르면 요청이 거둬졌다가 다시 올라온 것이다: 둘 다 빈 날짜면 날짜만으로는 구분되지 않는다
@@ -754,7 +766,7 @@ async function putDue(p: Payment, ask: DueAsk, actor: Member, c: Db): Promise<{ 
   const to = decideDue(before, { ...ask, seen: seen.due });
   if (to.iso !== before) {
     await saveDue(p.num, to.iso, actor, c);
-    await auditDue(actor, p, before, to.iso, c);
+    await auditDue(actor, p, before, to.iso, c, note);
   }
   return { before, after: to.iso, kept: to.kept };
 }
@@ -853,7 +865,7 @@ export async function applyPaymentAction(
     else if (action === "ceoApprove" || ceoPassed) await dropRejected(p.num, c);
     if (ceoPassed) await logApproval("payment", p.num, p.pro_num, AUTO_PASS_ACTION.ceo, ceoPassed, "", c);
     if (action === "adminApprove" && due !== undefined) {
-      const r = await putDue(p, due, actor, c);
+      const r = await putDue(p, due, actor, c, DUE_WITH_APPROVAL);
       return { ...p, dueBefore: r.before, dueAfter: r.after, ceoPassed: !!ceoPassed };
     }
     return { ...p, ceoPassed: !!ceoPassed };

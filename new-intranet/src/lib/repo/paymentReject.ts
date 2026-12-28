@@ -3,7 +3,7 @@ import { showDate } from "../dates";
 import { won } from "../money";
 import { lastRejectOf } from "../rules";
 import type { LineRow } from "./lines";
-import { parts } from "./paymentAudit";
+import { parts, payAccountText } from "./paymentAudit";
 import type { Payment } from "./payments";
 
 /**
@@ -28,7 +28,7 @@ async function linesOf(pays: Payment[], db: Db): Promise<Map<number, LineRow>> {
 
 function snapOf(p: Payment, all: Map<number, LineRow>): Snap {
   const [supply = "", taxAmount = ""] = parts(p.body_amount);
-  const account = parts(p.body_account).filter(Boolean).join(" ") || (p.pay_account ?? "").trim();
+  const account = (payAccountText(p) ?? "").trim();
   const t = (x: string | null) => (x ?? "").trim();
   const lines: Snap["lines"] = {};
   for (const n of p.line_nums) {

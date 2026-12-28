@@ -280,9 +280,12 @@ export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { n
 /**
  * 여러 표를 한 시점의 값으로 읽는다(읽기만). 표마다 따로 읽으면 그사이 끝난 저장이 끼어 옛 값과 새 값이 한 화면에 섞인다.
  * 안에서 부른 rows·one 은 연결을 넘기지 않아도 이 시점으로 읽으므로, 화면은 읽는 곳을 이것으로 감싸기만 하면 된다.
+ * 이미 한 시점으로 읽는 중이면 그 시점을 이어 쓴다: 화면 전체를 감싼 안에서 목록(listPayments)이 스스로 감싸도 때가 갈리지 않고 연결도 더 쓰지 않는다.
  * 저장이 아니므로 두 번 눌림 방지 표(once.ts)를 가져가지 않고, 저장하는 사람의 직원 줄도 잠그지 않는다. 읽기만 열려 있어 안에서 exec 로 쓰면 DB 가 거절한다.
  */
 export async function snapshot<T>(fn: (conn: PoolConnection) => Promise<T>): Promise<T> {
+  const outer = snaps.getStore();
+  if (outer?.open) return fn(outer.conn);
   const conn = await takeConn();
   const at = { conn, open: true };
   let broken = false;

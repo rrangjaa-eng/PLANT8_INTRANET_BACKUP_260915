@@ -10,7 +10,7 @@ import { OTHER_REJECTED, rejectedByMe } from "@/lib/repo/projects";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { approverSubteam, canSeeProject, isAdminTeam, isCeo, sameId, type Member } from "@/lib/roles";
 import {
-  noLeaderText, isRejectAction, paymentActions, paymentStage, paymentStateReason, payoutPassed, payoutPassedText, paymentDueEditable, paymentEditable, payStatusKind, requestTransition,
+  noLeaderText, isRejectAction, paymentActions, paymentStage, paymentStateReason, payoutPassed, payoutPassedText, paymentDueEditable, paymentEditable, payStatusKind, PAY_CONTACT_MAX, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
 import { holdMemberById, leaderIdForSubteam } from "@/lib/repo/members";
@@ -94,6 +94,9 @@ export async function savePaymentAction(fd: FormData) {
     const dateRaw = str(fd, "pay_date", 45);
     const date = parseYmd(dateRaw);
     if (dateRaw && !date) throw new FormError("지급희망일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
+    // 날짜로 읽을 수 없는 옛 지급희망일은 날짜 칸을 건드리지 않았으면 원문과 사유를 그대로 둔다. 저장된 글과 같을 때만 받는다
+    const oldDate = date ? "" : str(fd, "pay_date_raw", 45);
+    if (oldDate && (toIso(oldDate) || oldDate !== (existing?.pay_date ?? "").trim())) throw new FormError("저장된 지급희망일이 바뀌었습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
     const acc = {
       bank: normalizeBank(text(fd, "bank", 30, "은행")),
       account: normalizeAccountNo(text(fd, "account_no", 40, "계좌번호")),
@@ -106,9 +109,9 @@ export async function savePaymentAction(fd: FormData) {
     const input = {
       pay_money: intOf(fd.get("pay_money"), "지급 금액", { max: MAX_BIG }).toLocaleString("ko-KR"),
       tax: str(fd, "tax", 45),
-      pay_name: text(fd, "pay_name", 45, "업체 담당자"),
-      pay_phone: text(fd, "pay_phone", 45, "연락처"),
-      pay_date: date ? dotOf(date) : "",
+      pay_name: text(fd, "pay_name", PAY_CONTACT_MAX, "업체 담당자"),
+      pay_phone: text(fd, "pay_phone", PAY_CONTACT_MAX, "연락처"),
+      pay_date: date ? dotOf(date) : oldDate,
       // 옛 칸(45자)에는 「은행 계좌번호 예금주」를 한 줄로, 나눈 값은 app_payment_account 에 따로 둔다
       pay_account: joinAccount(acc).slice(0, 45),
       remark: text(fd, "pay_remark", 2000, "세부사항"),
@@ -125,7 +128,7 @@ export async function savePaymentAction(fd: FormData) {
     if (taxBlocked) throw new FormError(taxBlocked);
     // 지급희망일을 적으면 사유를 고른다. 사유 없이 저장된 옛 요청서는 날짜를 그대로 두는 동안 그냥 둔다.
     const prevReason = existing ? await dateReasonOf(existing.num) : "";
-    let dateReason = "";
+    let dateReason = oldDate ? prevReason : "";
     if (date) {
       const pick = str(fd, "date_reason_pick", 80);
       dateReason = resolveReason(pick, text(fd, "date_reason_text", 200, "지급희망일 사유"), st.payDateReasons);

@@ -6,7 +6,7 @@
 import { qs } from "../form";
 import type { Member } from "../roles";
 import { listCardUses } from "./cards";
-import { countPartners, listPartners, type Partner } from "./masters";
+import { partnerPage, type Partner } from "./masters";
 import { listPayments } from "./payments";
 import { listProjects } from "./projects";
 
@@ -21,19 +21,18 @@ export type FoundPartner = Pick<Partner, "num" | "company" | "contact_name" | "c
 
 export async function searchAll(q: string, me: Member) {
   if (!searchable(q)) return null;
-  const [projects, payments, partners, partnerTotal, cards] = await Promise.all([
+  const [projects, payments, partners, cards] = await Promise.all([
     listProjects({ gyear: "all", any: q }, me, 0, SEARCH_EACH),
     listPayments({ gyear: "all", any: q }, me, 0, SEARCH_EACH),
-    listPartners({ any: q }, 0, SEARCH_EACH),
-    countPartners({ any: q }),
+    partnerPage({ any: q }, 0, SEARCH_EACH),
     listCardUses({ year: "all", any: q }, me, 0, SEARCH_EACH),
   ]);
   return {
     projects: { list: projects.list, total: Number(projects.total), href: "/projects" + qs({ gyear: "all", any: q }) },
     payments: { list: payments.list, total: Number(payments.total), href: "/payments" + qs({ gyear: "all", any: q }) },
     partners: {
-      list: partners.map(({ num, company, contact_name, contact_phone }): FoundPartner => ({ num, company, contact_name, contact_phone })),
-      total: Number(partnerTotal),
+      list: partners.list.map(({ num, company, contact_name, contact_phone }): FoundPartner => ({ num, company, contact_name, contact_phone })),
+      total: partners.total,
       href: "/partners" + qs({ any: q }),
     },
     cards: { list: cards.list, total: cards.total, href: "/cards" + qs({ year: "all", any: q }) },

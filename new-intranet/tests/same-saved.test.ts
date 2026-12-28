@@ -1,6 +1,6 @@
 /** 두 사람이 고친 것을 견줄 때 화면 글자가 아니라 저장될 값으로 견준다 (lib/sameSaved, 3차 검토 5·6) */
 import { describe, expect, it } from "vitest";
-import { sameAccount, sameAmount, sameClient, sameDates, sameField, sameInvoices, sameMoney, samePayAsk } from "@/lib/sameSaved";
+import { sameAccount, sameAmount, sameClient, sameDates, sameField, sameInvoices, sameMoney, samePayAsk, savedInvoices } from "@/lib/sameSaved";
 import { poOf, samePo } from "@/lib/po";
 import { REASON_ETC, reasonOf } from "@/lib/reasons";
 import { BLANK, mergeRow, sameVals, tellRow } from "@/lib/lineMerge";
@@ -49,6 +49,15 @@ describe("저장되는 모습이 같은가", () => {
     expect(sameInvoices([{ money: "1,000(선금)", date: "" }], [{ money: "1000(선금)", date: "" }])).toBe(true);
     expect(sameInvoices([{ money: "1,000(선금)", date: "" }], [{ money: "1,000(잔금)", date: "" }])).toBe(false);
     expect(sameInvoices(a, [{ money: "1,000", date: "2026-12-02" }])).toBe(false);
+  });
+  it("읽을 수 없는 옛 날짜(raw)도 저장될 값이다(점검 21): 금액만 고치면 남고, 날짜를 고르거나 금액을 비워 지우면 빠진다", () => {
+    const was = [{ money: "1,000", date: "", raw: "5월 말" }];
+    expect(savedInvoices([{ ...was[0], money: "2000" }])).toEqual([{ money: "2,000", date: "", raw: "5월 말" }]);
+    expect(savedInvoices([{ money: "1,000", date: "2026-05-31", raw: "5월 말" }])).toEqual([{ money: "1,000", date: "2026-05-31" }]);
+    expect(savedInvoices([{ ...was[0], money: "" }])).toEqual([]);
+    expect(savedInvoices([{ money: "", date: "", raw: "6월 중", alone: true }])).toEqual([{ money: "", date: "", raw: "6월 중" }]);
+    expect(sameInvoices(was, [{ money: "1,000", date: "" }])).toBe(false);
+    expect(samePayAsk({ date: "", raw: "11월 말", pick: "", typed: "" }, { date: "", pick: "", typed: "" })).toBe(false);
   });
   it("PO 여부와 번호는 한 묶음: 남이 번호를 바꿨는데 내가 「없음」으로 바꿨으면 겹친 것이다. 번호가 있으면 「있음」이다", () => {
     expect(samePo(poOf("N", "123"), poOf("Y", " 123 "))).toBe(true);

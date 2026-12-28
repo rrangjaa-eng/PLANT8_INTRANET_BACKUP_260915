@@ -17,6 +17,17 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => undefined, push: () => undefined }), usePathname: () => "/payments/request", useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
+/** 화면이 자료를 읽는 도중에 다른 사람의 저장이 끝난 것처럼, 그 읽기 바로 앞에서 한 번 한다 */
+const midway = vi.hoisted(() => ({ lines: null as null | (() => Promise<unknown>), signs: null as null | (() => Promise<unknown>) }));
+const once = vi.hoisted(() => async (k: "lines" | "signs") => { const run = midway[k]; midway[k] = null; await run?.(); });
+vi.mock("@/lib/repo/lines", async (real) => {
+  const m = await real<typeof import("@/lib/repo/lines")>();
+  return { ...m, getLines: async (...a: Parameters<typeof m.getLines>) => { await once("lines"); return m.getLines(...a); } };
+});
+vi.mock("@/lib/repo/paymentSigns", async (real) => {
+  const m = await real<typeof import("@/lib/repo/paymentSigns")>();
+  return { ...m, listSigns: async (...a: Parameters<typeof m.listSigns>) => { await once("signs"); return m.listSigns(...a); } };
+});
 vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, currentUser: async () => who.me }));
 
 import { dbUp } from "./dbUp";
@@ -34,6 +45,8 @@ import { paymentAccount, savePartnerAccount, savePaymentAccount } from "@/lib/re
 import { accountEdited, listSigns, sameMoneyOf } from "@/lib/repo/paymentSigns";
 import { changedSinceReject, keepRejected } from "@/lib/repo/paymentReject";
 import RequestPage from "@/app/(app)/payments/request/page";
+import PaymentsPage from "@/app/(app)/payments/page";
+import { loadInbox } from "@/app/(app)/inbox/load";
 
 const T = "__s표시팀";
 const base = { neo_no: 0, neo_id: "__s_staff", neo_name: "표시직원", neo_team: "기획실", neo_subteam: T, neo_manager: "", neo_auth: 1, neo_mail: null } as Member;
@@ -229,14 +242,14 @@ describe("요청서 화면", () => {
     if (!up) return ctx.skip();
     const c = co("옛계좌"), odd = "국민 010-1234-5678 / 123456-78-901234 예금주나";
     const bad = await pay(c, { account: odd }), good = await pay(c, { account: "국민 123456-78-901234 예금주나" });
-    expect((await paymentAccount(bad, odd)).sure).toBe(false);
+    expect(paymentAccount((await getPayment(bad))!).sure).toBe(false);
     const h = await page(bad, admin);
     expect(h).toContain(odd);
     expect(h).toContain("계좌번호를 확실히 가려내지 못했습니다");
     expect(h).not.toContain("계좌번호 복사");
     expect(await page(good, admin)).toContain("계좌번호 복사");
     await savePaymentAccount(bad, { bank: "KB국민은행", account: "123456-78-901234", holder: "예금주나" });
-    expect((await paymentAccount(bad, odd)).sure).toBe(true);
+    expect(paymentAccount((await getPayment(bad))!).sure).toBe(true);
   });
   it("항목의 업체가 바뀌면 저장된 업체와 저장된 계좌를 짝지어 견주고, 계좌를 다시 확인하라고 알린다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -258,5 +271,61 @@ describe("요청서 화면", () => {
     expect(h).toContain("볼 수 없는 페이먼트 1건");
     expect(h).not.toContain("다른 팀");
     expect(await page(n, admin)).toMatch(/다음 결재 건 \(오래 기다린 순, \d+건\)/);
+  });
+});
+
+describe("한 화면은 한 때의 값만 보인다(점검 15·17·18·19)", () => {
+  /** 화면이 쓰는 한 시점 읽기 밖의 연결로 바로 쓴다: 다른 사람의 저장 */
+  const outside = async (list: [string, unknown[]][]) => {
+    const c = await pool().getConnection();
+    try { for (const [sql, p] of list) await c.query(sql, p); } finally { c.release(); }
+  };
+  it("요청서를 여는 사이 금액·계좌·지급예정일이 바뀌어도 옛 금액에 새 계좌·새 날짜가 섞이지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await pay(co("한때"));
+    await savePaymentAccount(n, { bank: "KB국민은행", account: "111-22-3333", holder: "옛예금주" });
+    await exec("INSERT INTO app_payment_due (pay_num, due_date, updated_by, updated_at) VALUES (?, '2031-05-05', 'x', '2026-12-28 00:00:00')", [n]);
+    try {
+      midway.lines = () => outside([
+        ["UPDATE QUOTATION_PAYMENT SET pay_money = '900' WHERE num = ?", [n]],
+        ["UPDATE app_payment_account SET account_no = '999-88-7777', holder = '새예금주' WHERE pay_num = ?", [n]],
+        ["UPDATE app_payment_due SET due_date = '2031-06-06' WHERE pay_num = ?", [n]],
+      ]);
+      const h = await page(n, admin);
+      expect(midway.lines).toBeNull();
+      expect(h).toContain("111-22-3333");
+      expect(h).not.toMatch(/999-88-7777|새예금주/);
+      expect(h).toMatch(/2031[.-]05[.-]05/);
+      expect(h).not.toMatch(/2031[.-]06[.-]06/);
+      expect(await page(n, admin)).toMatch(/999-88-7777/); // 다시 열면 새 값
+    } finally {
+      await exec("DELETE FROM app_payment_due WHERE pay_num = ?", [n]);
+    }
+  });
+  it("목록·결재 대기: 줄을 읽은 뒤 바뀐 내용으로 「반려 뒤 바뀜」을 붙이지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const c = co("목록한때"), n = await pay(c);
+    await rejectNow(n);
+    const list = async () => { who.me = admin; return htmlOf(await PaymentsPage({ searchParams: Promise.resolve({ company: c }) })); };
+    const edit = (to: string) => () => outside([["UPDATE QUOTATION_PAYMENT SET remark = ? WHERE num = ?", [to, n]]]);
+    midway.signs = edit("바뀐 내용");
+    expect(await list()).not.toContain("반려 뒤 바뀜");
+    expect(midway.signs).toBeNull();
+    expect(await list()).toContain("반려 뒤 바뀜");
+    await edit("시험")();
+    midway.signs = edit("바뀐 내용");
+    const box = await loadInbox(admin, { key: "num", dir: "desc" } as never);
+    expect(box.pays.some((x) => x.p.num === n)).toBe(true);
+    expect(box.signs.get(n)).toBeUndefined();
+    expect((await loadInbox(admin, { key: "num", dir: "desc" } as never)).signs.get(n)).toEqual(["반려 뒤 바뀜"]);
+  });
+  it("고칠 수 없는 화면은 저장된 금액을 그대로 보인다: 세금 구분이 비어도 지급 금액 칸에 실행가가 나오지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await pay(co("빈세금"), { money: "440,000" });
+    await exec("UPDATE QUOTATION_PAYMENT SET tax = '', REQ_MANAGER = 'Y', REQ_ADMIN = 'Y', REQ_CEO = 'Y' WHERE num = ?", [n]);
+    const h = await page(n, admin);
+    expect(h).toMatch(/<input(?=[^>]*name="pay_money")(?=[^>]*value="440,000")/);
+    expect(h).not.toContain("저장하면 위 금액으로 바뀝니다");
+    expect(h).not.toContain("공급가 그대로");
   });
 });

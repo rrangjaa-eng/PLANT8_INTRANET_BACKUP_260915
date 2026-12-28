@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { InvoiceRows } from "@/components/InvoiceRows";
+import { PayDateReason } from "@/components/PayDateReason";
 import { describe, expect, it } from "vitest";
 import { AnyNote } from "@/components/AnyNote";
 import { LinkWait } from "@/components/LinkWait";
@@ -63,5 +65,15 @@ describe("겹친 표시·붙은 머리글 자리", () => {
   it("붙은 머리글 높이만큼 입력 칸 위에 여백을 둔다", () => {
     expect(css).toMatch(/scroll-margin-top: calc\(var\(--head-h/);
     expect(read("components/ScrollCue.tsx")).toContain('setProperty("--head-h"');
+  });
+});
+
+describe("읽을 수 없는 옛 날짜는 화면이 원문을 함께 보낸다(점검 21)", () => {
+  it("계산서 발행일은 줄마다, 지급희망일은 한 칸", () => {
+    const inv = renderToStaticMarkup(createElement(InvoiceRows, { rows: [{ money: "1,000", date: "", raw: "5월 말" }, { money: "", date: "", raw: "6월 중" }, { money: "2,000", date: "2026-07-01", raw: "" }] }));
+    expect([...inv.matchAll(/name="invoice_raw" value="([^"]*)"/g)].map((m) => m[1])).toEqual(["5월 말", "6월 중", "", ""]); // 마지막은 새로 적을 빈 줄
+    expect(inv).toContain("저장된 발행일: 「6월 중」");
+    const pay = renderToStaticMarkup(createElement(PayDateReason, { date: "", reason: "업체 요청", options: ["업체 요청"], lenient: false, raw: "11월 말" }));
+    expect(pay).toContain('name="pay_date_raw" value="11월 말"');
   });
 });

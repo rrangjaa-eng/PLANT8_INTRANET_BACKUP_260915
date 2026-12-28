@@ -1,12 +1,13 @@
 import { pool, rows, type Db } from "../db";
 import { addDaysIso, kstTodayIso, showDate } from "../dates";
-import { isAccountKey } from "../audit";
+import { isAccountKey, LIVE_SAVES } from "../audit";
 import { parseDetail } from "../auditLabels";
 import { sqlMoney, toInt } from "../money";
 import { nameKey, sameName, teamName, type Member } from "../roles";
 import { teamNameSql } from "../roleSql";
 import { isRequestSql } from "../round";
 import { paymentStage } from "../rules";
+import { DUE_WITH_APPROVAL } from "./paymentAudit";
 import { changedSinceRejects } from "./paymentReject";
 import { getPayments, visiblePaymentNums, type Payment } from "./payments";
 
@@ -28,11 +29,12 @@ const marks = (n: number) => Array(n).fill("?").join(",");
 // 잘린 옛 기록은 빈 것으로 읽는다(parseDetail): 읽을 수 없으면 보이지 않는다
 const changesOf = (detail: string | null): Record<string, [string, string]> => parseDetail(detail).changes ?? {};
 const noteOf = (detail: string | null) => parseDetail(detail).note;
+/** DB 되살리기로 사라진 저장은 지금 자료에 없으므로 뺀다(LIVE_SAVES) */
 const recentEdits = (kind: "payment" | "partner", nums: number[], days: number, today: string, db: Db, added = false) =>
   rows<Logged>(
     `SELECT target_num, actor_name, actor_id, created_at, action, detail FROM app_audit_log
-      WHERE kind = ? AND action IN ('수정'${added ? ", '추가'" : ""}) AND target_num IN (${marks(nums.length)}) AND created_at >= ? ORDER BY id DESC`,
-    [kind, ...nums, addDaysIso(today, -days)],
+      WHERE kind = ? AND action IN ('수정'${added ? ", '추가'" : ""}) AND target_num IN (${marks(nums.length)}) AND created_at >= ? AND ${LIVE_SAVES.sql} ORDER BY id DESC`,
+    [kind, ...nums, addDaysIso(today, -days), ...LIVE_SAVES.params],
     db,
   );
 
@@ -55,7 +57,8 @@ export async function dueChanges(pays: { num: number; due_date: string | null }[
     const n = Number(l.target_num), c = changesOf(l.detail).pay_due;
     if (!c) continue;
     out.set(n, { before: out.get(n)?.before || c[0] || c[1], after: c[1], at: l.created_at });
-    if (!c[1] && noteOf(l.detail)) cleared.add(n);
+    const note = noteOf(l.detail);
+    if (!c[1] && note && note !== DUE_WITH_APPROVAL) cleared.add(n);
     else cleared.delete(n);
   }
   for (const [n, x] of out) if (x.after !== now.get(n) || x.before === x.after || cleared.has(n)) out.delete(n);

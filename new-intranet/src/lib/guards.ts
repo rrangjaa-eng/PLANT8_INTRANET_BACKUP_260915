@@ -1,8 +1,8 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { getProject, type Project } from "./repo/projects";
-import { canSeePayment, type Payment } from "./repo/payments";
-import { canSeeProject, sameId, type Member } from "./roles";
+import { canHandlePayment, canSeePayment, type Payment } from "./repo/payments";
+import { canSeeProject, type Member } from "./roles";
 import { FormError, withMsg } from "./form";
 
 /** 프로젝트를 읽되, 볼 권한이 없으면 목록으로 돌려보낸다 (옛 시스템은 상세 화면에서 이 검사를 하지 않았다). */
@@ -23,6 +23,6 @@ export const PAYMENT_HIDDEN = "볼 수 없는 페이먼트입니다. 본인이 �
 export async function projectOfPayment(me: Member, pay: Payment): Promise<Project> {
   if (!canSeePayment(me, pay)) throw new FormError(PAYMENT_HIDDEN);
   const p = await getProject(pay.pro_num);
-  if (p && sameId(pay.pay_wirteid, me.neo_id)) return p;
+  if (p && canHandlePayment(me, pay, p)) return p;
   return projectFor(me, pay.pro_num);
 }
