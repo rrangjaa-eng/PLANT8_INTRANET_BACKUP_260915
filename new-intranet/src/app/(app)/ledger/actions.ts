@@ -6,7 +6,7 @@ import { all, FormError, idOf, intOf, num, qs, safePath, str, text, withMsg } fr
 import { firstTime, run } from "@/lib/action";
 import { tx, type Db } from "@/lib/db";
 import { isAdminTeam, type Member } from "@/lib/roles";
-import { audit } from "@/lib/audit";
+import { audit, ledgerNote } from "@/lib/audit";
 import { getProject } from "@/lib/repo/projects";
 import { deleteLedger, getLedger, ledgerSig, lockLedger, saveLedger, type LedgerValue } from "@/lib/repo/ledger";
 import { MAX_LEDGER } from "@/lib/money";
@@ -49,7 +49,7 @@ async function saveOne(me: Member, year: number, proNum: number, v: LedgerValue,
   await saveLedger(year, proNum, v, me, db);
   await audit(me, {
     kind: "project", action: before ? "수정" : "추가", num: proNum, pro: proNum, title: p.project_name ?? "",
-    before: shown(before), after: shown(v), note: `${year}년 회계 원장 대조표`,
+    before: shown(before), after: shown(v), note: ledgerNote(year),
   }, db);
   return true;
 }
@@ -113,7 +113,7 @@ export async function removeLedger(fd: FormData) {
       const before = await lockLedger(year, proNum, str(fd, "was", 40), "제외할 프로젝트", c);
       await deleteLedger(year, proNum, c);
       const p = await getProject(proNum, c);
-      await audit(me, { kind: "project", action: "수정", num: proNum, pro: proNum, title: p?.project_name ?? "", before: shown(before), after: shown(undefined), note: `${year}년 회계 원장 대조표에서 제외 (프로젝트 기록은 그대로)` }, c);
+      await audit(me, { kind: "project", action: "수정", num: proNum, pro: proNum, title: p?.project_name ?? "", before: shown(before), after: shown(undefined), note: `${ledgerNote(year)}에서 제외 (프로젝트 기록은 그대로)` }, c);
     });
     redirect(withMsg(back, "대조표에서 뺐습니다. 프로젝트 기록은 그대로입니다."));
   }, "/ledger");

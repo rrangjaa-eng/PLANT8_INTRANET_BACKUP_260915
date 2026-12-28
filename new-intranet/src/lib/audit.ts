@@ -27,6 +27,12 @@ const MAX_VALUE = 500;
 export const isAccountKey = (k: string) => /account/i.test(k);
 /** 열람 기록 이름 */
 export const VIEW_ACTION = "열람";
+/** 자료 가져오기·전환 작업(scripts/sync-job.ts)이 적은 기록의 actor_id */
+export const SYSTEM_ACTOR = "system";
+/** 작업은 처리됐지만 내용을 기록하지 못했을 때의 작업 이름 */
+export const LOST_ACTION = "기록 실패";
+/** 회계 원장 대조표 저장의 메모. 종류는 「프로젝트」로 남지만 프로젝트 화면의 내용은 바뀌지 않는다(repo/lastEdit 이 가려낸다) */
+export const ledgerNote = (year: number | string) => `${year}년 회계 원장 대조표`;
 /** 보관 기간(년). 열람만 1년, 나머지 기록은 5년 */
 export const KEEP = { viewYears: 1, otherYears: 5 } as const;
 
@@ -150,7 +156,7 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
       await exec(
         "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?,?,?,?,?,?,?,?,?)",
         [
-          nowKst(), (actor.neo_id || "-").slice(0, 45), (actor.neo_name ?? "").slice(0, 45) || null, e.kind, "기록 실패", e.num || null, e.pro || null,
+          nowKst(), (actor.neo_id || "-").slice(0, 45), (actor.neo_name ?? "").slice(0, 45) || null, e.kind, LOST_ACTION, e.num || null, e.pro || null,
           (e.title || "").slice(0, 255), JSON.stringify({ note: `「${e.action}」 작업은 처리됐지만 그 내용을 기록하지 못했습니다. (${errorSummary(err).slice(0, 300)})` }),
         ],
         db,
@@ -215,8 +221,8 @@ export type AuditRow = {
 
 export type AuditFilter = { kind?: string; action?: string; actor?: string; q?: string; from?: string; to?: string; pro?: number; num?: number; /** 로그인 기록과 열람 기록을 뺀다(변경 기록 화면의 「전체」) */ routineOff?: boolean };
 
-/** 로그인·열람이 아닌 기록(저장한 일)만 고르는 조건과 값. 변경 기록 화면의 「전체」와 recentEditors 가 함께 쓴다 */
-const SAVES_ONLY = { sql: "kind <> 'login' AND action <> ?", params: [VIEW_ACTION] } as const;
+/** 로그인·열람이 아닌 기록(저장한 일)만 고르는 조건과 값. 변경 기록 화면의 「전체」와 recentEditors·lastEdit 가 함께 쓴다 */
+export const SAVES_ONLY = { sql: "kind <> 'login' AND action <> ?", params: [VIEW_ACTION] } as const;
 
 function where(f: AuditFilter) {
   const w: string[] = ["1=1"];
@@ -259,9 +265,9 @@ export async function listAudit(f: AuditFilter, offset: number, limit: number, s
 export async function recentEditors(minutes: number): Promise<string[]> {
   const list = await rows<{ name: string }>(
     `SELECT COALESCE(MAX(actor_name), actor_id) name FROM app_audit_log
-      WHERE created_at >= DATE_SUB(?, INTERVAL ? MINUTE) AND ${SAVES_ONLY.sql} AND actor_id <> 'system'
+      WHERE created_at >= DATE_SUB(?, INTERVAL ? MINUTE) AND ${SAVES_ONLY.sql} AND actor_id <> ?
       GROUP BY actor_id ORDER BY name`,
-    [nowKst(), minutes, ...SAVES_ONLY.params],
+    [nowKst(), minutes, ...SAVES_ONLY.params, SYSTEM_ACTOR],
   );
   return list.map((r) => r.name);
 }
