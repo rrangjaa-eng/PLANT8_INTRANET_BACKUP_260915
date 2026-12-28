@@ -472,6 +472,8 @@ function leaveOf(rec: Rec, why: "form" | "away") {
   const before = p && !stale(p) && p.who === rec.who ? p.others.filter((r) => slotOf(r) !== slot) : [];
   store(KEY_AWAY, { fmt: FMT, at: Date.now(), path: rec.path, who: rec.who, texts: [], main: null, others: [...before, rec] });
 }
+/** 적던 화면이 아닌가. 업체·리저브처럼 고치는 대상이나 새 양식을 주소 조건(edit=번호·new=1)으로 여는 화면은 경로가 같아도 다른 화면일 수 있다 */
+const elsewhere = (r: Rec) => r.path !== location.pathname || (r.query !== undefined && r.query !== withoutFlash(location.search.slice(1)) && !formOf(r));
 /** 두고 왔던 폼이 있는 화면으로 돌아왔다: 채울 것을 꺼내고 그 안내를 지운다. 안내를 닫았거나 다른 사람이 적던 것, 오래된 것은 버린다 */
 function takeAway(who: string): Rec[] {
   const p = load(KEY_AWAY);
@@ -608,7 +610,10 @@ function settle() {
     if (!lost(form, h)) continue;
     held.delete(form);
     const rec = recOf(h);
-    if ((!rec.who || !who || rec.who === who) && textsOf(rec).length) restore(rec, { form, own: h.own });
+    if ((!rec.who || !who || rec.who === who) && textsOf(rec).length) {
+      if (!form.isConnected && elsewhere(rec)) leaveOf(rec, "away");
+      else restore(rec, { form, own: h.own });
+    }
     hold(form);
   }
 }
@@ -883,10 +888,8 @@ export function FormKeeper() {
       if (stale(p)) leave("old", because("old", oldTexts(p, who)));
       else {
         const recs = [p.main, ...(back ? p.others : [])].filter((r) => r !== null);
-        // 업체·리저브처럼 고치는 대상을 주소 조건(edit=번호)으로 여는 화면은 경로가 같아도 다른 건일 수 있다
-        const movedFrom = (r: Rec) => pathname !== r.path || (!hasErr && r.query !== undefined && r.query !== withoutFlash(query) && !formOf(r));
         for (const r of recs) {
-          if (movedFrom(r)) leaveOf(r, hasErr ? "form" : "away");
+          if (elsewhere(r)) leaveOf(r, hasErr ? "form" : "away");
           else {
             restoring = true;
             markBase();

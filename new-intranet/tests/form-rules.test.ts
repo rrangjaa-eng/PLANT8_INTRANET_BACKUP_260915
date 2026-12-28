@@ -140,6 +140,7 @@ describe("못 채운 글(leftOver)", () => {
   it("다른 화면으로 옮겼을 뿐이면 지워졌거나 잠겼다고 하지 않는다. 그 화면으로 돌아오면 다시 채우고 안내를 지운다", () => {
     expect(fk).toMatch(/leaveOf\(r, hasErr \? "form" : "away"\)/); // 오류로 돌아온 것만 지워졌거나 볼 수 없게 된 것이다
     expect(fk).toMatch(/leaveOf\(recOf\(h\), hasErr \? "form" : "away"\)/);
+    expect(fk).toMatch(/if \(!form\.isConnected && elsewhere\(rec\)\) leaveOf\(rec, "away"\);/); // 경로가 같고 주소 조건만 바뀐 것(정렬·다른 건 열기)
     expect(fk).toMatch(/const came = takeAway\(who\);/);
   });
   it("자리는 되채우기마다 따로다: 같은 폼의 다음 되채우기나 화면 이동이 앞 글을 지우지 않는다(5차 검토 24)", () => {
