@@ -15,6 +15,9 @@ import { teamNameSql } from "../roleSql";
  */
 export type PartnerAccount = Account & { partner_num: number; raw: string | null; sure: number; note: string };
 
+/** 나눠 둔 값(a: app_partner_account)이 지금 옛 칸(p: fone_partners)과 맞는가. 나눠 둔 값을 읽는 SQL 은 모두 이 조건을 단다(낡은 값으로 찾거나 거르지 않게) */
+export const accountFreshSql = (a: string, p: string) => `(COALESCE(${a}.raw, '') <=> COALESCE(${p}.account_number, ''))`;
+
 /** 옛 한 칸을 나눈 값(저장할 칸 길이에 맞춤). 가져오기가 적을 때와 화면이 읽을 때 같은 값이 되게 이 함수만 쓴다 */
 function splitOf(raw: string | null) {
   const x = parseAccount(raw);
@@ -28,7 +31,7 @@ function splitOf(raw: string | null) {
 export async function syncPartnerAccounts(): Promise<number> {
   const todo = await rows<{ num: number; account_number: string | null }>(
     `SELECT P.num, P.account_number FROM fone_partners P LEFT JOIN app_partner_account A ON A.partner_num = P.num
-     WHERE A.partner_num IS NULL OR NOT (COALESCE(A.raw, '') <=> COALESCE(P.account_number, ''))`,
+     WHERE A.partner_num IS NULL OR NOT ${accountFreshSql("A", "P")}`,
   );
   const now = nowKst();
   let n = 0;
@@ -52,7 +55,7 @@ export async function splitIfUnchanged(partnerNum: number, readRaw: string | nul
        SELECT P.num, ? bank, ? account_no, ? holder, ? raw, ? sure, ? note, ? updated_at
        FROM fone_partners P LEFT JOIN app_partner_account A ON A.partner_num = P.num
        WHERE P.num = ? AND COALESCE(P.account_number, '') <=> ?
-         AND (A.partner_num IS NULL OR NOT (COALESCE(A.raw, '') <=> COALESCE(P.account_number, '')))
+         AND (A.partner_num IS NULL OR NOT ${accountFreshSql("A", "P")})
      ) AS x
      ON DUPLICATE KEY UPDATE bank=x.bank, account_no=x.account_no, holder=x.holder, raw=x.raw, sure=x.sure, note=x.note, updated_at=x.updated_at`,
     [x.bank, x.account_no, x.holder, readRaw ?? "", x.sure, x.note, now, partnerNum, readRaw ?? ""],
@@ -69,7 +72,7 @@ export async function partnerAccounts(nums: number[], db: Db = pool()): Promise<
   if (!nums.length) return new Map();
   const list = await rows<{ num: number; account_number: string | null; bank: string | null; account_no: string | null; holder: string | null; raw: string | null; sure: number | null; note: string | null; fresh: number | null }>(
     `SELECT P.num, P.account_number, A.bank, A.account_no, A.holder, A.raw, A.sure, A.note,
-            (COALESCE(A.raw, '') <=> COALESCE(P.account_number, '')) AS fresh
+            ${accountFreshSql("A", "P")} AS fresh
      FROM fone_partners P LEFT JOIN app_partner_account A ON A.partner_num = P.num
      WHERE P.num IN (${nums.map(() => "?").join(",")})`,
     nums,
@@ -84,6 +87,19 @@ export async function partnerAccounts(nums: number[], db: Db = pool()): Promise<
       return [n, { partner_num: n, bank: x.bank, account: x.account_no, holder: x.holder, raw: r.account_number ?? "", sure: x.sure, note: x.note }];
     }),
   );
+}
+
+/**
+ * 입금 계좌로 쓸 수 있는 업체(별칭 p)인지 보는 SQL 조각. usableAccount 와 같은 답이다. 나눠 둔 값이 낡았거나 아직 없는 업체는 SQL 로 나눌 수 없어,
+ * partnerAccounts 가 읽는 그대로 나눠 쓸 수 있는 번호를 미리 찾아 넣는다(가져오기 한 회차 사이에 바뀐 몇 곳뿐이다)
+ */
+export async function usablePartnerSql(p: string, db: Db = pool()): Promise<{ sql: string; params: unknown[] }> {
+  const stale = await rows<{ num: number }>(
+    `SELECT P.num FROM fone_partners P LEFT JOIN app_partner_account A ON A.partner_num = P.num
+     WHERE COALESCE(P.account_number, '') <> '' AND (A.partner_num IS NULL OR NOT ${accountFreshSql("A", "P")})`, [], db);
+  const nums = [...(await partnerAccounts(stale.map((r) => Number(r.num)), db)).values()].filter(usableAccount).map((x) => x.partner_num);
+  const kept = `EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = ${p}.num AND ${accountFreshSql("X", p)} AND X.sure = 1 AND TRIM(X.bank) <> '' AND TRIM(X.account_no) <> '' AND TRIM(X.holder) <> '')`;
+  return nums.length ? { sql: `(${kept} OR ${p}.num IN (${nums.map(() => "?").join(",")}))`, params: nums } : { sql: kept, params: [] };
 }
 
 /** 업체 저장 때: 세 칸을 따로 저장하고 옛 칸에는 한 줄로 */

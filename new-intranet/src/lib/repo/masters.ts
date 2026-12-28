@@ -8,7 +8,7 @@ import { teamName } from "../roles";
 import { teamNameSql } from "../roleSql";
 import { CATE1_ETC, isFreeCate2 } from "../cateRules";
 import { lockFresh } from "../fresh";
-import { savePartnerAccount } from "./accounts";
+import { accountFreshSql, savePartnerAccount, usablePartnerSql } from "./accounts";
 import type { Account } from "../bankAccount";
 import { showBizNo, similarName } from "../partnerRules";
 import type { PoolConnection } from "mysql2/promise";
@@ -163,7 +163,9 @@ export const clientByName = (name: string, exceptNum = 0, db: Db = pool()) =>
 export const clientNames = (db: Db = pool()) => rows<{ num: number; name: string }>("SELECT num, partner_name AS name FROM fone_client WHERE COALESCE(partner_name, '') <> '' ORDER BY partner_name, num", [], db);
 /** 이 이름과 비슷한 이름으로 등록된 클라이언트 */
 export const similarClients = async (name: string, exceptNum = 0, db: Db = pool()) => (await clientNames(db)).filter((c) => c.num !== exceptNum && similarName(c.name, name));
-export const clientByCode = (code: string, db: Db = pool()) => one<Client>("SELECT * FROM fone_client WHERE partner_id = ? ORDER BY num ASC LIMIT 1", [code], db);
+/** 코드로 찾기. 앞뒤 빈칸·탭은 무시한다: 프로젝트 건수·이름 함께 바꾸기·같은 코드 보기(sharedCode)와 같은 비교여야 같은 코드가 둘 생기지 않는다 */
+export const clientByCode = (code: string, exceptNum = 0, db: Db = pool()) =>
+  one<Client>(`SELECT * FROM fone_client WHERE ${copyIsSql("partner_id")} AND num <> ? ORDER BY num ASC LIMIT 1`, [teamName(code), exceptNum], db);
 /**
  * 프로젝트를 저장하는 트랜잭션 안에서 고른 클라이언트 행을 FOR SHARE 로 잡고 지금 이름을 돌려준다.
  * 저장이 끝날 때까지 클라이언트 지우기(deleteUnused)가 기다리고, 지우기가 먼저 끝났으면 저장을 멈춘다.
@@ -171,7 +173,7 @@ export const clientByCode = (code: string, db: Db = pool()) => one<Client>("SELE
  * keep: 고치는 프로젝트에 이미 적혀 있던 코드(옛 자료에 남은 코드는 그대로 둘 수 있다). 없으면 fallback 이름을 쓴다
  */
 export async function holdClient(code: string, c: Db, keep?: { code?: string | null; name?: string | null }): Promise<string> {
-  const hit = await holdByNum<{ partner_name: string | null }>(c, "fone_client", "partner_name", "partner_id = ?", [code]);
+  const hit = await holdByNum<{ partner_name: string | null }>(c, "fone_client", "partner_name", copyIsSql("partner_id"), [teamName(code)]);
   if (hit) return hit.partner_name ?? "";
   if (keep && (keep.code ?? "") === code) return keep.name ?? "";
   throw new FormError("고른 클라이언트가 그사이 삭제되었습니다. 화면을 새로 불러와 다시 골라 주세요.");
@@ -265,12 +267,13 @@ const partnerCols = (t: string) => {
   return `${t}.*, COALESCE(${info("I.biz_no")}, '') AS biz_no, COALESCE(${info("I.no_biz")}, 0) AS no_biz, (${info("I.off_at")} IS NOT NULL) AS stopped`;
 };
 
+const FRESH = accountFreshSql("X", "P");
 /** 은행·예금주는 나눠 둔 표(app_partner_account)의 값으로 정렬한다. 빈 칸은 맨 뒤로 간다. */
 export const PARTNER_SORT: Record<string, string> = {
   company: sqlText("P.company"),
   contact: sqlText("P.contact_name"),
-  bank: `(SELECT ${sqlText("X.bank")} FROM app_partner_account X WHERE X.partner_num = P.num)`,
-  holder: `(SELECT ${sqlText("X.holder")} FROM app_partner_account X WHERE X.partner_num = P.num)`,
+  bank: `(SELECT ${sqlText("X.bank")} FROM app_partner_account X WHERE X.partner_num = P.num AND ${FRESH})`,
+  holder: `(SELECT ${sqlText("X.holder")} FROM app_partner_account X WHERE X.partner_num = P.num AND ${FRESH})`,
 };
 
 /** 칸에서 숫자만 남긴 것 (전화·계좌번호·사업자등록번호는 - 를 어떻게 적었든 찾는다) */
@@ -282,34 +285,38 @@ const digitsOf = (q: string) => (/^[\d\s().-]+$/.test(q) && q.replace(/\D/g, "")
 export type PartnerFilter = { q?: string; noAcc?: boolean };
 
 /** 업체 찾기: 업체명·담당자·예금주 일부(예금주는 나눠 둔 표의 값, 아직 못 나눈 옛 자료는 계좌 한 줄에서 찾는다), 전화·휴대폰·계좌번호·사업자등록번호의 숫자 일부 */
-function partnerWhere({ q = "", noAcc }: PartnerFilter): { sql: string; params: unknown[] } {
+async function partnerWhere({ q = "", noAcc }: PartnerFilter): Promise<{ sql: string; params: unknown[] }> {
   const w = ["1=1"];
   const p: unknown[] = [];
   if (q) {
     const any = [looseSql("P.company"), looseSql("P.contact_name"),
-      `EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${looseSql("X.holder")})`,
-      `(NOT EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num) AND ${looseSql("P.account_number")})`];
+      `EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${FRESH} AND ${looseSql("X.holder")})`,
+      `(NOT EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${FRESH}) AND ${looseSql("P.account_number")})`];
     p.push(...any.map(() => looseOf(q)));
     const d = digitsOf(q);
     if (d) {
       const num = [digitsSql("P.contact_phone"), digitsSql("P.contact_hphone"), digitsSql("P.account_number")].map((x) => `${x} LIKE ?`);
-      num.push(`EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${digitsSql("X.account_no")} LIKE ?)`,
+      num.push(`EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${FRESH} AND ${digitsSql("X.account_no")} LIKE ?)`,
         "EXISTS (SELECT 1 FROM app_partner_info I WHERE I.partner_num = P.num AND I.biz_no LIKE ?)");
       any.push(...num);
       p.push(...num.map(() => `%${d}%`));
     }
     w.push(`(${any.join(" OR ")})`);
   }
-  if (noAcc) w.push("NOT EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND X.sure = 1 AND X.bank <> '' AND X.account_no <> '' AND X.holder <> '')");
+  if (noAcc) {
+    const usable = await usablePartnerSql("P");
+    w.push(`NOT ${usable.sql}`);
+    p.push(...usable.params);
+  }
   return { sql: w.join(" AND "), params: p };
 }
 
-export const listPartners = (f: PartnerFilter = {}, offset = 0, limit = 30, sort?: Sort) => {
-  const w = partnerWhere(f);
+export const listPartners = async (f: PartnerFilter = {}, offset = 0, limit = 30, sort?: Sort) => {
+  const w = await partnerWhere(f);
   return rows<Partner>(`SELECT ${partnerCols("P")} FROM fone_partners P WHERE ${w.sql} ORDER BY ${orderSql(sort, PARTNER_SORT, "P.num DESC")} LIMIT ?, ?`, [...w.params, offset, limit]);
 };
 export const countPartners = async (f: PartnerFilter = {}) => {
-  const w = partnerWhere(f);
+  const w = await partnerWhere(f);
   return (await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_partners P WHERE ${w.sql}`, w.params))?.n ?? 0;
 };
 export const getPartner = (num: number, db: Db = pool()) => one<Partner>(`SELECT ${partnerCols("P")} FROM fone_partners P WHERE P.num = ?`, [num], db);

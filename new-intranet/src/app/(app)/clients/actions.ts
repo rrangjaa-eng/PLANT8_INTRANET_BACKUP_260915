@@ -8,7 +8,7 @@ import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import type { Db } from "@/lib/db";
 import { josa } from "@/lib/josa";
-import { SIMILAR_OK, similarLeft, similarNote } from "@/lib/partnerRules";
+import { similarLeft, similarNote, similarOk } from "@/lib/partnerRules";
 
 /** 변경 기록에 남길 말: 함께 바꾼 프로젝트 */
 const notes = (r: { moved: number; named: number; locked: number }) => [
@@ -29,13 +29,13 @@ export async function saveClient(fd: FormData) {
     if (id && !cur) redirect(withMsg(back, "이미 삭제된 클라이언트입니다.", "error"));
     /** 겹치는 코드·이름은 클라이언트 저장 차례를 잡은 뒤에 본다: 두 사람이 동시에 등록해도 뒤 사람이 앞 사람 것을 본다 */
     const check = async (c: Db) => {
-      const dup = await clientByCode(code, c);
-      if (dup && dup.num !== id) throw new FormError(`코드 「${code}」${josa(String(code), "은는")} 이미 「${dup.partner_name ?? ""}」${josa(String(dup.partner_name ?? ""), "이가")} 쓰고 있습니다. 다른 코드를 적어 주세요.`);
+      const dup = await clientByCode(code, id, c);
+      if (dup) throw new FormError(`코드 「${code}」${josa(String(code), "은는")} 이미 「${dup.partner_name ?? ""}」${josa(String(dup.partner_name ?? ""), "이가")} 쓰고 있습니다. 다른 코드를 적어 주세요.`);
       // 이름은 새로 적었거나 바꿨을 때만 본다 (예전부터 이름이 겹치던 클라이언트도 코드는 고칠 수 있게)
       if (name !== (cur?.partner_name ?? "").trim()) {
         const sameName = await clientByName(name, id, c);
         if (sameName) throw new FormError(`「${name}」${josa(name, "은는")} 이미 등록된 클라이언트입니다 (코드 ${sameName.partner_id ?? "없음"}). 목록에서 찾아 써 주세요.`);
-        const left = similarLeft(await similarClients(name, id, c), str(fd, SIMILAR_OK, 4000));
+        const left = similarLeft(await similarClients(name, id, c), similarOk(fd));
         if (left.length) throw new FormError(similarNote(left.map((x) => x.name), "클라이언트"));
       }
     };

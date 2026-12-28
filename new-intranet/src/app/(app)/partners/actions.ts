@@ -8,7 +8,7 @@ import { firstTime, run } from "@/lib/action";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
 import { partnerAccounts } from "@/lib/repo/accounts";
 import { josa } from "@/lib/josa";
-import { readBizNo, SIMILAR_OK, similarLeft, similarNote } from "@/lib/partnerRules";
+import { readBizNo, similarLeft, similarNote, similarOk } from "@/lib/partnerRules";
 import type { Db } from "@/lib/db";
 
 /** 전화 칸: 숫자와 - ( ) + , / ~ 빈칸만, 숫자 7자리 이상. 예전부터 들어 있던 값은 고치지 않으면 그대로 둔다 */
@@ -64,14 +64,14 @@ async function checkSimilar(company: string, selfNum: number, along: Partner[], 
 
 /**
  * 사업자등록번호 칸과 「사업자 아님」. 새로 등록할 때는 둘 중 하나가 있어야 한다.
- * 번호 없이 등록된 예전 업체는 비워 둔 채로 고칠 수 있다. 이미 적힌 번호를 지우려면 「사업자 아님」에 표시한다
+ * 번호도 표시도 없이 등록된 예전 업체는 비워 둔 채로 고칠 수 있다. 이미 적힌 번호나 표시를 함께 비울 수는 없고, 번호를 지우려면 「사업자 아님」에 표시한다
  */
 function readBiz(fd: FormData, was?: { biz_no: string; no_biz: number }): { biz_no: string; no_biz: boolean } {
   const biz = readBizNo(str(fd, "biz_no", 30));
   const none = fd.get("no_biz") === "1";
   if (biz === null) throw new FormError("사업자등록번호가 맞지 않습니다. 숫자 10자리를 다시 확인해 주세요. (예: 123-45-67891)");
   if (biz && none) throw new FormError("사업자등록번호를 적었으면 「사업자 아님」 표시를 빼 주세요.");
-  if (!biz && !none && (!was || was.biz_no))
+  if (!biz && !none && (!was || was.biz_no || Number(was.no_biz)))
     throw new FormError(`사업자등록번호를 적어 주세요. 사업자가 아니면(프리랜서 등) 「사업자 아님」에 표시해 주세요.`);
   return { biz_no: biz, no_biz: none };
 }
@@ -98,14 +98,14 @@ export async function savePartner(fd: FormData) {
       account_number: joinAccount(acc).slice(0, 100),
     };
     if (!v.company) throw new FormError("업체명을 입력해 주세요.");
-    const similarOk = str(fd, SIMILAR_OK, 4000);
+    const okd = similarOk(fd);
     /** 이름 검사는 업체 저장 차례를 잡은 뒤에 한다: 두 사람이 같은 업체를 동시에 등록해도 뒤 사람이 앞 사람 것을 본다 */
     const checkName = (id: number, biz_no?: string) => async (c: Db) => {
       const self = id ? await getPartner(id, c) : undefined;
       const along = self ? await renamedWith(self, { company: v.company, biz_no }, c) : [];
       await checkSameName(v.company, acc, self, along, c);
       // 이름을 그대로 두면 비슷한 이름은 묻지 않는다 (예전부터 있던 업체는 그대로 고칠 수 있게)
-      if (!self || v.company !== (self.company ?? "").trim()) await checkSimilar(v.company, id, along, similarOk, c);
+      if (!self || v.company !== (self.company ?? "").trim()) await checkSimilar(v.company, id, along, okd, c);
     };
     const missing = [!acc.bank && "은행", !acc.account && "계좌번호", !acc.holder && "예금주"].filter(Boolean);
     const long = missing.length ? ` ${missing.join("·")}${josa(String(missing[missing.length - 1]), "이가")} 비어 있어 이 업체로는 페이먼트를 만들 수 없습니다.` : "";

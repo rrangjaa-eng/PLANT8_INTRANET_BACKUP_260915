@@ -52,6 +52,8 @@ export const showBizNo = (v: string | null | undefined) => (v && /^\d{10}$/.test
 
 /** 「위와 다른 업체입니다」 표시 칸의 이름. 값은 화면이 보여 준 비슷한 곳의 번호들(쉼표) */
 export const SIMILAR_OK = "similar_ok";
+/** 저장 폼에 담겨 온 확인 표시. 길이를 자르지 않는다: 비슷한 곳이 많으면 뒤쪽 번호가 잘려, 표시해도 계속 다시 물었다 */
+export const similarOk = (fd: FormData) => String(fd.get(SIMILAR_OK) ?? "");
 /** 비슷한 곳 가운데 저장하는 사람이 아직 보고 확인하지 않은 것 */
 export function similarLeft<T extends { num: number }>(hits: T[], ok: string): T[] {
   const seen = new Set(ok.split(",").map(Number));
