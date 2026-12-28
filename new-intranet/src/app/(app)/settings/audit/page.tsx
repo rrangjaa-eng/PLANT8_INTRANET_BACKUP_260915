@@ -55,8 +55,9 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         <Link className="btn" href="/settings">시스템 설정으로</Link>
       </div>
       <Flash q={q} />
+      <p>새 인트라넷에서 한 작업만 남습니다. <b>예전 인트라넷에서 바꾼 것은 이 기록에 없습니다.</b></p>
       <p className="muted">
-        누가 언제 무엇을 추가·수정·삭제했는지 남긴 기록입니다. 관리팀만 볼 수 있고, 고치거나 지울 수 없습니다. 이 화면을 쓰기 시작한 뒤의 작업만 남아 있습니다. 계좌번호는 끝 4자리만 남기고, 기록은 5년(업체 계좌 화면·페이먼트 인쇄의 「열람」은 1년) 뒤 지웁니다.
+        누가 언제 무엇을 추가·수정·삭제했는지 남긴 기록입니다. 관리팀만 볼 수 있고, 고치거나 지울 수 없습니다. 계좌번호는 끝 4자리만 남기고, 기록은 5년(업체 계좌 화면·페이먼트 인쇄의 「열람」은 1년) 뒤 지웁니다.
       </p>
       <form method="get" className="panel filters">
         <label>종류
