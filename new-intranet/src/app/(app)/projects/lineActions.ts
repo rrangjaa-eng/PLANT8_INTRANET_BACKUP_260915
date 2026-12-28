@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, backOf, checkLen, FormError, StaleForm, idOf, INT_MAX, intOf, num, rowName, str, withMsg } from "@/lib/form";
-import { bodySig, CHANGED, claimRow, firstTime, noteRow, pruneOnceTokens, reply, run, sameVer, STALE_ROW, STALE_SAVE, usedRow, verOf, type Reply } from "@/lib/action";
+import { bodySig, CHANGED, claimRow, firstTime, noteRow, pruneOnceTokens, reply, run, sameVer, STALE_ROW, STALE_SAVE, usedRow, verOf, type Reply, type UsedRow } from "@/lib/action";
 import { dropToken, keepResult } from "@/lib/once";
 import { bulkProblem } from "@/lib/ver";
 import { nowKst, pool, tx, type Db } from "@/lib/db";
@@ -184,15 +184,21 @@ const mustAdd = (me: Awaited<ReturnType<typeof requireUser>>, p: Parameters<type
  * 앞서 보낸 등록이 이미 들어갔는데(응답만 끊김) 그 뒤에 고쳐 다시 보냈다: 고친 값을 말없이 버리지도, 한 줄 더 만들지도 않는다(4차 검토 2).
  * 어느 항목인지 이름을 적고 번호(num)를 함께 준다: 검색 조건 때문에 안 보이는 항목을 고치라고 했다(5차 검토 69).
  */
-async function takenLine(ref: string | null, c?: Db): Promise<{ msg: string; num?: number }> {
+async function takenLine({ ref, made }: UsedRow, c?: Db): Promise<{ msg: string; num?: number }> {
   const was = ref ? await getLine(Number(ref), c) : undefined;
-  if (ref && !was) return { msg: "처음 보낸 내용으로 등록한 항목은 그 뒤 지워졌습니다. 필요하면 이 새 항목을 「빼기」로 지우고 「항목 추가」로 다시 적어 주세요." };
-  return { msg: `${CHANGED}${was ? ` 위 표의 「${lineTitle(was)}」 항목입니다.` : ""} 고친 뒤 이 새 항목은 「빼기」로 지워 주세요.`, num: was?.num };
+  if (ref && !was) return { msg: "처음 보낸 내용으로 등록한 항목은 그 뒤 지워졌습니다. 필요하면 이 새 항목을 「빼기」로 지우고 「항목 추가」로 다시 적어 주세요." + firstNote([made]) };
+  return { msg: `${CHANGED}${was ? ` 위 표의 「${lineTitle(was)}」 항목입니다.` : ""} 고친 뒤 이 새 항목은 「빼기」로 지워 주세요.${firstNote([made])}`, num: was?.num };
 }
+const ADDED = "등록했습니다.";
+/** 이미 등록된 새 항목의 첫 저장 안내. 답이 끊긴 사람은 풀린 팀장 승인을 아직 듣지 못했다. 「등록했습니다」뿐이면 더 알릴 것이 없다 */
+const firstNote = (made: (string | undefined)[]) => {
+  const said = [...new Set(made)].filter((m) => m && m !== ADDED);
+  return said.length ? ` 첫 저장 결과: ${said.join(" ")}` : "";
+};
 /** 이미 쓴 표로 다시 온 「등록」의 답 */
-async function usedReply(u: { same: boolean; ref: string | null }, c: Db): Promise<Reply> {
-  if (u.same) return { ok: true, msg: "이미 등록되었습니다." };
-  const t = await takenLine(u.ref, c);
+async function usedReply(u: UsedRow, c: Db): Promise<Reply> {
+  if (u.same) return { ok: true, msg: "이미 등록되었습니다." + firstNote([u.made]) };
+  const t = await takenLine(u, c);
   return { ok: false, stale: true, msg: t.msg, line: t.num };
 }
 /** 일괄 저장을 되돌리고, 안내가 가리키는 항목(num)을 보이며 돌아간다 */
@@ -226,13 +232,13 @@ export async function addLineRow(input: { pro_num: number; once: string } & Reco
       const claim = await claimRow(once, c, sig);
       if (!claim.first) return { again: await usedReply(claim, c) };
       const id = await insertLine(p.pro_num, v, me.neo_id, c);
-      await noteRow(once, id, c);
-      const reopened = await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c);
+      const msg = ADDED + ((await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c)) ? REOPEN_NOTE : "");
+      await noteRow(once, id, msg, c);
       await auditNew(me, p.pro_num, [id], still, c);
-      return { reopened };
+      return { msg };
     });
     if (done.again) return done.again;
-    return { ok: true, msg: "등록했습니다." + (done.reopened ? REOPEN_NOTE : "") };
+    return { ok: true, msg: done.msg };
   });
 }
 
@@ -382,24 +388,24 @@ export async function saveLinesBulk(fd: FormData) {
     if (problem) throw new FormError(problem);
     // 표 안에서 「줄 추가」로 적은 새 줄: 아무것도 적지 않은 줄은 건너뛴다. 한 줄이라도 잘못되면 하나도 저장·등록하지 않는다
     const fresh: { v: LineInput; once: string; sig: string; where: string }[] = [];
-    let known = 0; // 줄 「등록」이나 앞선 저장으로 이미 등록된 새 줄: 분류·잠김을 검사하지 않고 건너뛴다(addLineRow 와 같다)
+    const known: UsedRow[] = []; // 줄 「등록」이나 앞선 저장으로 이미 등록된 새 줄: 분류·잠김을 검사하지 않고 건너뛴다(addLineRow 와 같다)
     const taken = (e: LineTaken): never => redirect(withMsg(back, e.message, "error") + (e.num ? `&showline=${e.num}` : ""));
     for (const [i, raw] of news.entries()) {
       if (!newTouched(raw)) continue;
       const where = `${rowName(i, "새 ")} 항목: `, sig = newSig(raw);
       const used = await usedRow(nonce[i], sig);
       if (used && !used.same) {
-        const t = await takenLine(used.ref, pool());
+        const t = await takenLine(used, pool());
         taken(new LineTaken(where + t.msg, t.num));
       }
       if (used) {
-        known++;
+        known.push(used);
         continue;
       }
       mustAdd(me, p);
       fresh.push({ v: await readNew(raw, where), once: nonce[i], sig, where });
     }
-    const againNote = (n: number) => (n ? `새 항목 ${n}건은 이미 등록되어 있어 두 번 넣지 않았습니다.` : "");
+    const againNote = (list: UsedRow[]) => (list.length ? `새 항목 ${list.length}건은 이미 등록되어 있어 두 번 넣지 않았습니다.${firstNote(list.map((u) => u.made))}` : "");
     const locked = projectLocked(p);
     if (fresh.some(({ v }) => !canAddLine(me, p, isAdjustInput(v)))) throw new StaleForm(LOCKED_ADD);
     if (!changes.length && !fresh.length) {
@@ -411,25 +417,26 @@ export async function saveLinesBulk(fd: FormData) {
       const still = await lockOpenProject(p.pro_num, me, c, locked && !changes.length);
       const held = await lockLinesForEdit(changes.map((ch) => ch.line), c, fresh.length > 0);
       for (const ch of changes) await writeRow(ch, held.get(Number(ch.line.num))!, me.neo_id, c);
-      const out: number[] = [];
+      const out: { id: number; once: string }[] = [], again = [...known];
       for (const { v, once, sig, where } of fresh) {
         const claim = await claimRow(once, c, sig);
         if (claim.first) {
           const id = await insertLine(p.pro_num, v, me.neo_id, c);
-          await noteRow(once, id, c);
-          out.push(id);
+          out.push({ id, once });
         } else if (!claim.same) {
-          const t = await takenLine(claim.ref, c);
+          const t = await takenLine(claim, c);
           throw new LineTaken(where + t.msg, t.num);
-        }
+        } else again.push(claim);
       }
       const reopened = changes.length || out.length ? await reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c) : false;
       for (const ch of changes)
         await audit(me, { kind: "line", action: "수정", num: ch.line.num, pro: p.pro_num, title: lineTitle(ch.line), before: { ...ch.line, ...held.get(Number(ch.line.num)) }, after: await getLine(ch.line.num, c) }, c);
-      await auditNew(me, p.pro_num, out, still, c);
+      await auditNew(me, p.pro_num, out.map((x) => x.id), still, c);
       // 결과 안내도 저장과 함께 확정한다: 커밋 뒤에 찾다 실패하면 저장된 것을 실패로 알리고(5차 검토 56), 다시 보낸 사람은 풀린 승인·다시 채워질 금액을 듣지 못한다
-      const done = [changes.length ? `${changes.length}건을 저장했습니다.` : "", out.length ? `새 항목 ${out.length}건을 등록했습니다.` : "", againNote(known + fresh.length - out.length)].filter(Boolean).join(" ");
-      return keepResult(done + (reopened ? REOPEN_NOTE : "") + (await boundNote(p.pro_num, changes, c)), back);
+      const note = (reopened ? REOPEN_NOTE : "") + (await boundNote(p.pro_num, changes, c));
+      const did = [changes.length ? `${changes.length}건을 저장했습니다.` : "", out.length ? `새 항목 ${out.length}건을 등록했습니다.` : ""].filter(Boolean).join(" ");
+      for (const x of out) await noteRow(x.once, x.id, did + note, c);
+      return keepResult([did + note, againNote(again)].filter(Boolean).join(" "), back);
     }).catch((e) => {
       if (e instanceof LineTaken) return taken(e);
       throw e;

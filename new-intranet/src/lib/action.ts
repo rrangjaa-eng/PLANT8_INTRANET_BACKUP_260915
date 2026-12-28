@@ -372,26 +372,31 @@ export const bodySig = (v: unknown) => createHmac("sha256", process.env.SESSION_
 /**
  * 한 번 저장에 새 자료가 여럿 들어올 때(페이먼트 표의 새 줄): 새 줄마다 제 표를 갖고, 저장하는 트랜잭션 안에서 줄마다 표를 적는다.
  * 줄의 「등록」과 표 전체의 「일괄 저장」이 같은 줄의 같은 표를 쓰므로, 어느 단추로 몇 번 와도 한 번만 등록된다(예전엔 두 단추의 표가 달라 두 번 들어갔다).
- * first 가 false 면 이미 쓴 표다: 그 줄은 건너뛰고, same 이 false 면(첫 전송 뒤 내용을 고침) 고친 것은 저장되지 않았다고 알린다. ref 는 첫 저장이 만든 자료(noteRow).
+ * first 가 false 면 이미 쓴 표다: 그 줄은 건너뛰고, same 이 false 면(첫 전송 뒤 내용을 고침) 고친 것은 저장되지 않았다고 알린다. ref·made 는 첫 저장이 만든 자료와 안내 글(noteRow).
  * sig: 그 줄 내용의 지문(bodySig). 바뀌었는지는 화면이 짐작하지 않고 여기서 견준다(5차 검토 57).
  * 저장이 되돌려지면 표도 함께 되돌아간다. 같은 표가 동시에 오면 앞의 저장이 끝날 때까지 기다렸다 안다.
  * 프로젝트처럼 두 저장이 함께 잠그는 행을 먼저 잠근 뒤 부른다(표를 기다리다 서로 막히지 않게).
  */
-export async function claimRow(token: string, c: Db, sig: string): Promise<{ first: boolean; same: boolean; ref: string | null }> {
+export async function claimRow(token: string, c: Db, sig: string): Promise<UsedRow & { first: boolean }> {
   if (!isOnceToken(token)) throw new FormError(NO_TOKEN);
   const r = await exec("INSERT IGNORE INTO app_submit_token (token, created_at, body_sig) VALUES (?, ?, ?)", [token, nowKst(), sig], c);
   if (r.affectedRows > 0) return { first: true, same: true, ref: null };
-  const was = await one<{ body_sig: string | null; made_ref: string | null }>("SELECT body_sig, made_ref FROM app_submit_token WHERE token = ? FOR SHARE", [token], c);
-  return { first: false, same: !was?.body_sig || was.body_sig === sig, ref: was?.made_ref ?? null };
+  return { first: false, ...rowOf(await one<RowMade>(`${ROW_MADE} FOR SHARE`, [token], c), sig) };
 }
+/** 이미 쓴 줄 표. made: 첫 저장의 안내 글(noteRow 가 적은 것). 답이 끊긴 사람은 풀린 팀장 승인 같은 안내를 아직 듣지 못했다 */
+export type UsedRow = { same: boolean; ref: string | null; made?: string };
+type RowMade = { body_sig: string | null; made_ref: string | null; made_msg: string | null };
+const ROW_MADE = "SELECT body_sig, made_ref, made_msg FROM app_submit_token WHERE token = ?";
+const rowOf = (was: RowMade | undefined, sig: string): UsedRow => ({ same: !was?.body_sig || was.body_sig === sig, ref: was?.made_ref ?? null, made: was?.made_msg ?? undefined });
 /** 이 줄의 표가 이미 쓰였으면 그 결과(claimRow 와 같은 뜻), 처음이면 null. 적은 값·잠김을 검사하기 전에 묻는다: 이미 등록된 줄을 그 뒤 바뀐 규칙으로 거절하지 않게(firstTime 과 같은 까닭) */
-export async function usedRow(token: string, sig: string): Promise<{ same: boolean; ref: string | null } | null> {
+export async function usedRow(token: string, sig: string): Promise<UsedRow | null> {
   if (!isOnceToken(token)) throw new FormError(NO_TOKEN);
-  const was = await one<{ body_sig: string | null; made_ref: string | null }>("SELECT body_sig, made_ref FROM app_submit_token WHERE token = ?", [token]);
-  return was ? { same: !was.body_sig || was.body_sig === sig, ref: was.made_ref } : null;
+  const was = await one<RowMade>(ROW_MADE, [token]);
+  return was ? rowOf(was, sig) : null;
 }
-/** claimRow 로 받은 줄이 만든 자료를 표에 적는다(같은 트랜잭션에서) */
-export const noteRow = (token: string, ref: string | number, c: Db) => exec("UPDATE app_submit_token SET made_ref = ? WHERE token = ?", [String(ref), token], c);
+/** claimRow 로 받은 줄이 만든 자료와 그 저장의 안내 글을 표에 적는다(같은 트랜잭션에서) */
+export const noteRow = (token: string, ref: string | number, msg: string, c: Db) =>
+  exec("UPDATE app_submit_token SET made_ref = ?, made_msg = ? WHERE token = ?", [String(ref), msg.slice(0, 500) || null, token], c);
 
 /* ───── 두 사람이 같은 자료를 고칠 때 나중 저장이 앞사람 것을 말없이 덮는 것 막기 ───── */
 

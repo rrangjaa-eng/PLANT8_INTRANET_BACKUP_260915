@@ -460,10 +460,10 @@ describe("표의 모양", () => {
     const t = fresh();
     expect(await tx(async (c) => {
       const r = await claimRow(t, c, "a");
-      await noteRow(t, 7, c);
+      await noteRow(t, 7, "등록했습니다.", c);
       return r;
     })).toMatchObject({ first: true });
-    expect(await tx((c) => claimRow(t, c, "a"))).toEqual({ first: false, same: true, ref: "7" });
+    expect(await tx((c) => claimRow(t, c, "a"))).toEqual({ first: false, same: true, ref: "7", made: "등록했습니다." });
     // 고쳐서 다시 보냈다: 받지 않되, 저장된 것처럼 알리지 않게 다르다고 답한다. 처음 내용으로 되돌려 보내면 다시 같다(5차 검토 57)
     expect(await tx((c) => claimRow(t, c, "b"))).toMatchObject({ first: false, same: false });
     expect(await tx((c) => claimRow(t, c, "a"))).toMatchObject({ first: false, same: true });
