@@ -1,5 +1,5 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
-import { commonValue, isAdminTeam, isCeo, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
+import { canSeeProject, commonValue, isAdminTeam, isCeo, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS } from "../reserveRules";
 import { AUTO_PASS_LABEL, lineCompanySql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectRequestWait, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
@@ -65,7 +65,19 @@ export type ProjectFilter = {
   noLeader?: boolean;
   start_date?: string;
   end_date?: string;
+  /** search 가 업체명에 맞은 프로젝트 번호들. withCompanyMatch 가 채운다 */
+  companyPros?: number[];
 };
+
+/**
+ * 찾는 글자가 견적 항목의 업체명에 맞는 프로젝트 번호를 한 번만 구해 조건에 붙인다. 견적 항목 표 전체를 훑는 일이라,
+ * 목록·건수·합계 질의마다 다시 훑으면 찾기 한 번에 여섯 번이 된다. 목록 화면은 한 번 불러 세 질의에 함께 넘긴다.
+ */
+export async function withCompanyMatch(f: ProjectFilter): Promise<ProjectFilter> {
+  if (!f.search || f.companyPros) return f;
+  const hit = await rows<{ pro_num: number }>(`SELECT DISTINCT fl.pro_num FROM QUOTATION_LINE fl WHERE fl.pro_num IS NOT NULL AND ${looseSql(lineCompanySql("fl."))}`, [looseOf(f.search)]);
+  return { ...f, companyPros: hit.map((r) => Number(r.pro_num)) };
+}
 
 /** 옛 get_projectlist의 검색 조건 + 경영관리 아닌 사람의 조회 범위 */
 function where(f: ProjectFilter, m: Member, alias = "") {
@@ -92,8 +104,8 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   // 행사명 칸 하나로 장소와 견적 항목의 업체명도 함께 찾는다(「코엑스에서 한 행사」·「○○기획이 했던 행사」). 업체 글자는 화면에 보이는 것과 같은 식(lineCompanySql)
   if (f.search) {
     const s = looseOf(f.search);
-    w.push(`(${looseSql(`${a}project_name`)} OR ${looseSql(`${a}project_place`)} OR ${a}pro_num IN (SELECT fl.pro_num FROM QUOTATION_LINE fl WHERE ${looseSql(lineCompanySql("fl."))}))`);
-    p.push(s, s, s);
+    w.push(`(${looseSql(`${a}project_name`)} OR ${looseSql(`${a}project_place`)} OR ${f.companyPros?.length ? `${a}pro_num IN (?)` : "1=0"})`);
+    p.push(s, s, ...(f.companyPros?.length ? [f.companyPros] : []));
   }
   // PO번호도 일부만 적어도 찾는다 ("22481695" 로 "KA-22481695" 를 찾는다)
   if (f.po_number) (w.push(`${a}po_number LIKE ?`), p.push(likeOf(f.po_number)));
@@ -164,7 +176,7 @@ export const PROJECT_SORT: Record<string, string> = {
 };
 
 export async function listProjects(f: ProjectFilter, m: Member, offset: number, limit: number, sort?: Sort) {
-  const w = where(f, m, "p");
+  const w = where(await withCompanyMatch(f), m, "p");
   const list = await rows<ProjectRow>(
     `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year,
        ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n, COALESCE(s.line_n, 0) AS line_n,
@@ -186,7 +198,7 @@ export type Totals = { invoice: number; quotation: number; expect: number; execu
 
 /** 목록 아래 합계 두 줄: 검색 조건 전체 / 관리팀 승인 끝난 것만 */
 export async function projectTotals(f: ProjectFilter, m: Member, adminOnly: boolean): Promise<Totals> {
-  const w = where(f, m, "p");
+  const w = where(await withCompanyMatch(f), m, "p");
   const extra = adminOnly ? ` AND ${yesSql("p.confirm_admin")}` : "";
   const a = await one<{ invoice: number; quotation: number }>(
     `SELECT COALESCE(SUM(${invoiceTotalSql("p.")}),0) invoice, COALESCE(SUM(p.project_quotation),0) quotation
@@ -566,17 +578,19 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
 }
 
 /**
- * 견적 줄을 고치기 전에 프로젝트 행을 잠그고 승인 상태를 다시 본다. 화면에서 본 뒤 그사이 관리팀·대표 승인이 났으면 고치지 않는다.
+ * 견적 줄을 고치기 전에 프로젝트 행을 잠그고 권한과 승인 상태를 다시 본다. 화면에서 본 뒤 그사이 담당 팀이 바뀌어 볼 수 없게 됐거나
+ * 관리팀·대표 승인이 났으면 고치지 않는다. 권한을 여기서 보므로 견적 항목을 바꾸는 저장은 어느 것도 이 확인을 빠뜨릴 수 없다(me 가 없으면 부를 수 없다).
  * 같은 트랜잭션 안에서 부른다. 관리팀 승인(setProjectFlag)은 이 잠금이 풀린 뒤에 돌아, 고친 내용을 보지 못한 채 승인되지 않는다.
  * allowLocked: 잠긴 프로젝트에 관리팀이 조정 줄을 더할 때(rules.canAddLine 으로 이미 가린 경우). 행은 잠그되 승인 상태로 막지 않는다.
  */
-export async function lockOpenProject(proNum: number, db: Db, allowLocked = false): Promise<void> {
-  const p = await one<{ confirm_admin: string | null; confirm_ceo: string | null }>(
-    "SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE",
+export async function lockOpenProject(proNum: number, me: Member, db: Db, allowLocked = false): Promise<void> {
+  const p = await one<Pick<Project, "confirm_admin" | "confirm_ceo" | "subteam" | "common_project">>(
+    "SELECT confirm_admin, confirm_ceo, subteam, common_project FROM fone_project WHERE pro_num = ? FOR UPDATE",
     [proNum],
     db,
   );
   if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
+  if (!canSeeProject(me, p)) throw new FormError("그사이 담당 팀이나 공개 범위가 바뀌어 이 프로젝트를 고칠 권한이 없습니다. 저장하지 않았습니다.");
   if (!allowLocked && (yes(p.confirm_admin) || yes(p.confirm_ceo)))
     throw new FormError("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
 }

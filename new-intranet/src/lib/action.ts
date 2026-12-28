@@ -1,6 +1,6 @@
 import "server-only";
 import { savesBlocked } from "./cutover";
-import { randomUUID } from "node:crypto";
+import { isOnceToken, newOnceToken } from "./onceToken";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { DB_LIMITS, exec, nowKst, one } from "./db";
@@ -148,7 +148,7 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
 /* ───── 같은 등록이 두 번 들어오는 것 막기 (연타·두 번 전송) ───── */
 
 /** 폼에 숨겨 넣는 한 번용 표 */
-export const newOnce = () => randomUUID();
+export const newOnce = newOnceToken;
 
 /** 같은 표가 두 번 왔을 때의 안내(첫 전송은 저장됨) */
 const AGAIN = "이미 저장되었습니다. 저장이 두 번 전송되어 한 번만 저장했습니다.";
@@ -200,7 +200,9 @@ async function againTo(token: string, back: string) {
  */
 export async function firstTime(fd: FormData): Promise<boolean> {
   const t = String(fd.get("_once") ?? "");
-  if (!/^[0-9a-f-]{36}$/.test(t)) return true;
+  if (!t) return true; // 표를 넣지 않는 폼(고치는 저장 등)
+  // 모양이 틀린 표를 없는 것으로 치면 두 번 저장이 말없이 뚫린다: 저장하지 않고 알린다
+  if (!isOnceToken(t)) throw new FormError("화면 정보가 맞지 않아 저장하지 않았습니다. 화면을 새로 불러와 다시 저장해 주세요.");
   const hit = await one<{ made_url: string | null }>("SELECT made_url FROM app_submit_token WHERE token = ?", [t]);
   if (hit) {
     if (hit.made_url && onceMode() === "run") redirect(withMsg(hit.made_url, AGAIN));

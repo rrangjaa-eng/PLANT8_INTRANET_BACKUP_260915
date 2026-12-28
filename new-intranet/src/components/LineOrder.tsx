@@ -3,8 +3,8 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { copyLine, moveLine } from "@/app/(app)/projects/lineActions";
 import type { Reply } from "@/lib/action";
+import { newOnceToken } from "@/lib/onceToken";
 
-const uuid = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 /** 항목 하나에 바로 하는 일(옮기기·복사). 화면을 옮기지 않으므로 다른 항목에 적던 내용이 남는다 */
 function useRowAct() {
@@ -47,6 +47,8 @@ export function LineMove({ pro, num, label, first, last }: { pro: number; num: n
     if (busy || !back.current) return;
     const [a, b] = back.current < 0 ? [up.current, down.current] : [down.current, up.current];
     back.current = 0;
+    // 기다리는 동안 다른 칸으로 옮겨 적고 있으면 그 커서를 빼앗지 않는다: 초점이 풀렸을 때만 되돌린다
+    if (document.activeElement && document.activeElement !== document.body) return;
     (a?.disabled ? b : a)?.focus({ preventScroll: true });
   }, [busy]);
   const go = (by: -1 | 1) => () => {
@@ -70,7 +72,7 @@ export function LineCopy({ pro, num, label }: { pro: number; num: number; label:
   return (
     <>
       <button type="button" className="btn small" disabled={busy} aria-label={`${label} 항목 복사`} title="저장된 내용 그대로 바로 아래에 복사합니다"
-        onClick={() => { once.current ||= uuid(); run(() => copyLine({ pro_num: pro, num, once: once.current }), () => { once.current = ""; }); }}>
+        onClick={() => { once.current ||= newOnceToken(); run(() => copyLine({ pro_num: pro, num, once: once.current }), () => { once.current = ""; }); }}>
         {busy ? "복사 중" : "복사"}
       </button>
       {toast}

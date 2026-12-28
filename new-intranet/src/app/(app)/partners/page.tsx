@@ -1,3 +1,4 @@
+import { PARTNER_NAME_MAX } from "@/lib/rules";
 import { Why } from "@/components/Why";
 import { orDash } from "@/components/Dash";
 import { requireUser } from "@/lib/session";
@@ -55,7 +56,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
           <fieldset className="fields">
-            <label className="span2">업체명<input name="company" defaultValue={edit?.company ?? (q.new ?? "").slice(0, 100)} required maxLength={100} /></label>
+            <label className="span2">업체명<input name="company" defaultValue={edit?.company ?? ((q.new ?? "").length > PARTNER_NAME_MAX ? "" : q.new)} required maxLength={PARTNER_NAME_MAX} /></label>
             <label>담당자<input name="contact_name" defaultValue={edit?.contact_name ?? ""} maxLength={100} /></label>
             <label>전화<input name="contact_phone" defaultValue={edit?.contact_phone ?? ""} maxLength={100} /></label>
             <label>휴대폰<input name="contact_hphone" defaultValue={edit?.contact_hphone ?? ""} maxLength={100} /></label>

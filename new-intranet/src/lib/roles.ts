@@ -144,7 +144,8 @@ export function canSeeProject(m: Member, p: { subteam: string | null; common_pro
 
 /**
  * 계산서 발행일·금액을 볼 수 있는가: 관리팀·대표와 담당 팀 (사용자 결정 2026-12-28 「담당 팀에게만 보이기」).
- * 공통 프로젝트라도 다른 팀에는 보이지 않는다(공통은 화면을 함께 볼 뿐 담당은 그대로다). 적고 고치는 것은 관리팀·대표만.
+ * 건별 내역 이야기다: 목록의 계산서 합계와 선수금 안내는 공통 프로젝트를 보는 다른 팀에도 예전처럼 보인다(사용자 결정 2026-12-28).
+ * 건별 내역은 공통 프로젝트라도 다른 팀에는 보이지 않는다(공통은 화면을 함께 볼 뿐 담당은 그대로다). 적고 고치는 것은 관리팀·대표만.
  */
 export const seesInvoices = (m: Member, p: { subteam: string | null }) => canSeeProject(m, { subteam: p.subteam, common_project: null });
 

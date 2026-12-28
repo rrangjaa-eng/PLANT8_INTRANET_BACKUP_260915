@@ -12,10 +12,10 @@ import type { Vals } from "@/lib/lineMerge";
 import { NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 import { rowLabel, rowName } from "@/lib/form";
+import { newOnceToken } from "@/lib/onceToken";
 
 const ADD = "p8:addrow";
 const FULL = `새 항목은 한 번에 ${MAX}개까지 추가할 수 있습니다. 「일괄 저장」으로 등록한 뒤 다시 추가해 주세요.`;
-const uuid = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 /** 「줄 추가」 단추: 페이먼트 표 맨 아래에 빈 줄을 하나 더한다 (표 밖 어디에 두어도 된다) */
 export function AddRowButton({ children = "항목 추가" }: { children?: React.ReactNode }) {
@@ -119,7 +119,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, ch
   const tell = useRef(onVals);
   useLayoutEffect(() => { tell.current(v); }, [v]);
   useLayoutEffect(() => () => tell.current(null), []);
-  const [once, setOnce] = useState(uuid);
+  const [once, setOnce] = useState(newOnceToken);
   /** 이 표(once)로 마지막에 보낸 값. 응답이 끊긴 뒤 값을 고쳐 다시 보내면 새 표를 쓴다(같은 표면 고친 값이 「이미 등록」으로 버려진다) */
   const [sent, setSent] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -132,7 +132,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, ch
   const save = () => {
     if (busy) return;
     const key = JSON.stringify(v);
-    const tok = sent !== null && sent !== key ? uuid() : once;
+    const tok = sent !== null && sent !== key ? newOnceToken() : once;
     if (tok !== once) setOnce(tok);
     setSent(key);
     start(async () => {
@@ -157,7 +157,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, ch
         router.refresh();
       } else {
         setNote(r.msg);
-        setOnce(uuid());
+        setOnce(newOnceToken());
         setSent(null);
       }
     });

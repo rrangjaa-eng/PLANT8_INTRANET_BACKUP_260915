@@ -241,4 +241,20 @@ describe("프로젝트 화면에서 클라이언트 등록", () => {
       await dropClient("__a2");
     }
   });
+  it("두 사람이 같은 이름을 동시에 등록하면 한 건만 들어간다", async (ctx) => {
+    if (!up) return ctx.skip();
+    try {
+      const got = await Promise.all(["__b1", "__b2", "__b3"].map((code) => send("동시고객", code, crypto.randomUUID())));
+      expect(got.filter((r) => r.ok)).toHaveLength(1);
+      expect(got.filter((r) => !r.ok).every((r) => r.msg.includes("이미 등록된 클라이언트"))).toBe(true);
+    } finally {
+      for (const c of ["__b1", "__b2", "__b3"]) await dropClient(c);
+    }
+  });
+  it("모양이 틀린 표는 저장하지 않고 알린다(없는 것으로 치면 두 번 저장이 뚫린다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const r = await send("표고객", "__c1", `${Date.now()}-0.123456789`);
+    expect(r).toMatchObject({ ok: false });
+    expect(await one("SELECT COUNT(*) n FROM fone_client WHERE partner_id = '__c1'")).toEqual({ n: 0 });
+  });
 });

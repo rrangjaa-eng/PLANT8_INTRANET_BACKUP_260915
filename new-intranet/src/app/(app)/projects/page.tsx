@@ -15,7 +15,7 @@ import { deptLabel, isAdminTeam, isCommon, isMgmt, sameId, teamName, teamOfSubte
 import { getSettings } from "@/lib/settings";
 import { noLeaderText, projectDeleteBlock, projectRequested, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_STEP_LABEL, stuckNoLeader, type ProjectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
-import { childrenOf, listProjects, PROJECT_SORT, projectSeen, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
+import { childrenOf, listProjects, PROJECT_SORT, projectSeen, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { RenumberNote } from "@/components/RenumberNote";
@@ -100,10 +100,11 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   };
   const sort = parseSort(q, PROJECT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
+  const found = await withCompanyMatch(f);
   const [{ list, total }, all, admin, writers, clients, leaders, years, opt] = await Promise.all([
-    listProjects(f, me, (page - 1) * PER, PER, sort),
-    projectTotals(f, me, false),
-    projectTotals(f, me, true),
+    listProjects(found, me, (page - 1) * PER, PER, sort),
+    projectTotals(found, me, false),
+    projectTotals(found, me, true),
     writerOptions(),
     listClients(),
     leaderMap(),

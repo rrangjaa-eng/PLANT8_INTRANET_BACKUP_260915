@@ -3,19 +3,15 @@ import { reserveBillsOfClient } from "@/lib/repo/reserve";
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { clientByCode, clientByName, clientProjectCount, deleteClient, getClient, insertClient, updateClient } from "@/lib/repo/masters";
+import { clientProjectCount, deleteClient, getClient, insertClient, updateClient } from "@/lib/repo/masters";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, reply, run, type Reply } from "@/lib/action";
 import type { Member } from "@/lib/roles";
 import { josa } from "@/lib/josa";
 
-/** 클라이언트 등록·수정의 검사. 「클라이언트 등록」 화면과 프로젝트 화면의 등록 창(registerClient)이 함께 쓴다. id: 고치는 클라이언트(새로 등록하면 0) */
-async function checkClient(id: number, name: string, code: string) {
+/** 빈칸 검사. 이미 쓰는 이름·코드인지는 저장과 같은 트랜잭션에서 본다(masters.checkClientTaken) */
+function needClient(id: number, name: string, code: string) {
   if (!code || (!id && !name)) throw new FormError("클라이언트명과 코드를 입력해 주세요.");
-  const dup = await clientByCode(code);
-  if (dup && dup.num !== id) throw new FormError(`코드 「${code}」${josa(String(code), "은는")} 이미 「${dup.partner_name ?? ""}」${josa(String(dup.partner_name ?? ""), "이가")} 쓰고 있습니다. 다른 코드를 적어 주세요.`);
-  const sameName = id ? undefined : await clientByName(name);
-  if (sameName) throw new FormError(`「${name}」${josa(name, "은는")} 이미 등록된 클라이언트입니다 (코드 ${sameName.partner_id ?? "없음"}). 목록에서 찾아 써 주세요.`);
 }
 
 const addClient = (me: Member, name: string, code: string) =>
@@ -27,9 +23,8 @@ export async function registerClient(fd: FormData): Promise<Reply> {
     const me = await requireUser();
     const name = text(fd, "partner_name", 45, "클라이언트명");
     const code = text(fd, "partner_id", 45, "코드");
-    // 같은 표가 다시 왔으면 첫 전송이 이미 등록했다: 「이미 쓰는 코드」로 막지 않게 검사보다 먼저 본다
     if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
-    await checkClient(0, name, code);
+    needClient(0, name, code);
     await addClient(me, name, code);
     return { ok: true, msg: "등록했습니다." };
   });
@@ -42,7 +37,7 @@ export async function saveClient(fd: FormData) {
     const id = num(fd, "num");
     const name = text(fd, "partner_name", 45, "클라이언트명");
     const code = text(fd, "partner_id", 45, "코드");
-    await checkClient(id, name, code);
+    needClient(id, name, code);
     if (id) {
       const cur = await getClient(id);
       if (!cur) redirect(withMsg(back, "이미 삭제된 클라이언트입니다.", "error"));

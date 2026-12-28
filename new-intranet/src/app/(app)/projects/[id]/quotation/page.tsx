@@ -19,7 +19,7 @@ import { Once } from "@/components/Once";
 import { addQuoteLines } from "../../lineActions";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
-import { PrintButton } from "@/components/PrintButton";
+import { PrintButton, PrintUnsaved } from "@/components/PrintButton";
 import { lineHref } from "@/lib/lineAnchor";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
@@ -53,6 +53,7 @@ export default async function QuotationPage(props: {
           <ListLink className="btn" base="/projects">목록</ListLink>
         </div>
       </div>
+      <PrintUnsaved />
       <Flash q={q} />
       <CarryNote p={p} />
       {locked ? (

@@ -100,16 +100,26 @@ export const listClients = (q = "", sort?: Sort) =>
     [q, looseOf(q), looseOf(q)],
   );
 export const getClient = (num: number, db: Db = pool()) => one<Client>("SELECT * FROM fone_client WHERE num = ?", [num], db);
-/** 만드는 저장은 트랜잭션으로 한다: 두 번 눌림 방지 표가 같은 트랜잭션에 적힌다(once.ts) */
+/**
+ * 클라이언트 이름·코드를 적는 저장은 한 번에 하나씩 한다. 겹치는지 보는 것과 적는 것을 따로 하면 두 사람이 같은 클라이언트를
+ * 동시에 등록할 때 둘 다 「없음」을 보고 둘 다 적는다(표에는 이름·코드의 겹침을 막는 제약이 없다).
+ */
+const CLIENT_LOCK = { name: "plant8_client", busy: () => new FormError("다른 사람이 클라이언트를 저장하고 있습니다. 잠시 뒤 다시 저장해 주세요.") };
+async function checkClientTaken(num: number, name: string, code: string, c: Db) {
+  const dup = await one<Client>("SELECT * FROM fone_client WHERE partner_id = ? AND num <> ? ORDER BY num ASC LIMIT 1", [code, num], c);
+  if (dup) throw new FormError(`코드 「${code}」${josa(code, "은는")} 이미 「${dup.partner_name ?? ""}」${josa(String(dup.partner_name ?? ""), "이가")} 쓰고 있습니다. 다른 코드를 적어 주세요.`);
+  // 이름은 새로 등록할 때만 본다(고칠 때는 코드만 바뀐다). 빈칸을 뺀 이름이 같으면 같은 클라이언트다
+  const sameName = num ? undefined : await one<Client>("SELECT * FROM fone_client WHERE REPLACE(partner_name, ' ', '') = ? ORDER BY num ASC LIMIT 1", [name.replace(/\s+/g, "")], c);
+  if (sameName) throw new FormError(`「${name}」${josa(name, "은는")} 이미 등록된 클라이언트입니다 (코드 ${sameName.partner_id ?? "없음"}). 목록에서 찾아 써 주세요.`);
+}
+/** 새 클라이언트. 두 번 눌림 방지 표가 같은 트랜잭션에 적힌다(once.ts) */
 export const insertClient = (name: string, id: string, alsoDo?: (c: PoolConnection, num: number) => Promise<unknown>) =>
   tx(async (c) => {
+    await checkClientTaken(0, name, id, c);
     const r = await exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [name, id], c);
     if (alsoDo) await alsoDo(c, r.insertId);
     return r;
-  });
-/** 빈칸을 뺀 이름이 같은 클라이언트 (같은 이름을 두 번 등록하지 않게) */
-export const clientByName = (name: string) =>
-  one<Client>("SELECT * FROM fone_client WHERE REPLACE(partner_name, ' ', '') = ? ORDER BY num ASC LIMIT 1", [name.replace(/\s+/g, "")]);
+  }, CLIENT_LOCK);
 export const clientByCode = (code: string) => one<Client>("SELECT * FROM fone_client WHERE partner_id = ? ORDER BY num ASC LIMIT 1", [code]);
 /**
  * 프로젝트를 저장하는 트랜잭션 안에서 고른 클라이언트 행을 FOR SHARE 로 잡고 지금 이름을 돌려준다.
@@ -139,11 +149,12 @@ export async function updateClient(
 ): Promise<{ moved: number; before: Client }> {
   return tx(async (c) => {
     const cur = await lockFresh<Client>(c, { table: "fone_client", key: "num", id: num, seen, keys: CLIENT_VER, gone: "그사이 삭제된 클라이언트입니다." });
+    await checkClientTaken(num, "", id, c);
     await exec("UPDATE fone_client SET partner_id = ? WHERE num = ?", [id, num], c);
     const r = { moved: await moveClientCode(cur, num, id, c), before: cur };
     if (alsoDo) await alsoDo(c, r);
     return r;
-  }, undefined, RENAME_TX);
+  }, CLIENT_LOCK, RENAME_TX);
 }
 /** 클라이언트 코드를 바꿀 때 프로젝트에 적힌 코드도 함께 바꾼다. 돌려주는 값: 바꾼 프로젝트 수 */
 async function moveClientCode(cur: Client, num: number, id: string, c: Db): Promise<number> {

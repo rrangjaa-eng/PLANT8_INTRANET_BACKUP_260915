@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { copyLines, getLine, getLines, listLines } from "@/lib/repo/lines";
 import { placeAfter, shiftLine } from "@/lib/repo/lineOrder";
-import { copyProject, getProject, listProjects } from "@/lib/repo/projects";
+import { copyProject, getProject, listProjects, projectTotals, withCompanyMatch } from "@/lib/repo/projects";
 import { partnerNames, unknownPartners } from "@/lib/repo/masters";
 import { dbUp } from "./dbUp";
 import { tidyAfterMerge } from "../scripts/syncMerge";
@@ -109,6 +109,15 @@ describe("없어진 항목의 순서", () => {
 });
 
 describe("프로젝트·업체 찾기", () => {
+  it("찾기의 업체명 훑기는 한 번만: 구해 둔 번호를 넘기면 목록·합계가 다시 훑지 않고 그 번호를 쓴다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const f = await withCompanyMatch({ gyear: "all", search: T + "없는글자" });
+    expect(f.companyPros).toEqual([]);
+    expect(await withCompanyMatch(f)).toBe(f);
+    const given = { ...f, companyPros: [pro] };
+    expect((await listProjects(given, admin, 0, 50)).list.map((p) => p.pro_num)).toEqual([pro]);
+    expect((await projectTotals(given, admin, false)).expect).toBeGreaterThan(0);
+  });
   it("행사명 칸으로 장소와 항목의 업체명도 찾는다", async (ctx) => {
     if (!up) return ctx.skip();
     const find = async (search: string) => (await listProjects({ gyear: "all", search }, admin, 0, 50)).list.map((p) => p.pro_num);

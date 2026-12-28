@@ -1,6 +1,6 @@
 import { DateInput } from "@/components/DateInput";
 import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, seesInvoices, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
-import { yes } from "@/lib/flags";
+import { poOf } from "@/lib/po";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject } from "@/lib/rules";
@@ -102,7 +102,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
-        <PoFields gbn={yes(p?.po_gbn) ? "Y" : "N"} number={p?.po_number ?? ""} />
+        <PoFields saved={poOf(p?.po_gbn ?? "", p?.po_number ?? "")} />
         <label className="wide">설명<textarea name="description" defaultValue={p?.description ?? ""} rows={4} maxLength={5000} /></label>
         {mgmt && (
           <fieldset className="wide">

@@ -276,6 +276,8 @@ export const LINE_STATUS = {
 
 /** 한 번에 새로 등록할 수 있는 줄 수 (견적 줄 표·실행가 표 「줄 추가」 화면과 서버가 함께 쓴다) */
 export const NEW_LINE_MAX = 30;
+/** 업체등록에 적을 수 있는 업체명 길이(DB 칸 폭). 견적 항목의 옛 업체명은 이보다 길 수 있어, 잘라서 등록하면 이름이 달라 이어지지 않는다 */
+export const PARTNER_NAME_MAX = 100;
 
 export const REJECTED_LINE: string[] = [LINE_STATUS.leaderRejected, LINE_STATUS.adminRejected, LINE_STATUS.ceoRejected];
 

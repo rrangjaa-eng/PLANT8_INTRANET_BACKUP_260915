@@ -5,7 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { adjustOnlyAdd, adjustPicked, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, projectLocked, rateText } from "@/lib/rules";
+import { adjustOnlyAdd, adjustPicked, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, PARTNER_NAME_MAX, projectLocked, rateText } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, lineTitle, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -60,6 +60,8 @@ export default async function LinesPage(props: {
   const payFor = (l: { num: number }) => payOf.get(l.num) ?? null;
   const isTodo = (l: (typeof found)[number]) => !isCardLine(l) && lineStateOf(l, payFor(l)) === LINE_STATUS.registered;
   const lines = todo ? found.filter(isTodo) : found;
+  // 그룹페이먼트로 고를 수 있는 항목(선택 칸이 있는 항목). 잠긴 프로젝트에서는 항목을 고칠 수 없으므로, 업체명이 빈 항목은 고를 수 없다(눌러도 올릴 수 없다)
+  const canPick = (l: (typeof found)[number]) => isTodo(l) && (!projectLocked(p) || !!(l.quo_company ?? "").trim());
   // 업체등록에 없는 업체명이 적힌 안 올린 항목: 페이먼트를 올릴 때에야 막히지 않게 미리 알린다
   const unknown = await unknownPartners(found.filter(isTodo).map((l) => l.quo_company ?? ""));
   const canOpenPay = await visiblePaymentNums(me, payments);
@@ -118,7 +120,7 @@ export default async function LinesPage(props: {
       {unknown.length > 0 && (
         <div className="flash warn" role="note">
           업체등록에 없는 업체명이 있습니다. 등록해야 페이먼트를 올릴 수 있습니다(은행·계좌번호·예금주를 업체등록에서 가져옵니다). 이미 등록한 업체면 이름을 똑같이 고쳐 주세요.{" "}
-          {unknown.map((n) => <a key={n} className="btn small" href={"/partners" + qs({ new: n })} target="_blank" rel="noopener">「{n}」 업체 등록</a>)}
+          {unknown.map((n) => n.length > PARTNER_NAME_MAX ? <span key={n}>「{n.slice(0, 30)}…」은 이름이 {PARTNER_NAME_MAX}자를 넘어 등록할 수 없습니다. 항목의 업체명을 먼저 줄여 주세요. </span> : <a key={n} className="btn small" href={"/partners" + qs({ new: n })} target="_blank" rel="noopener">「{n}」 업체 등록</a>)}
         </div>
       )}
       <PopForm formId="group" kind="pay" />
@@ -142,8 +144,7 @@ export default async function LinesPage(props: {
                 const adjust = !card && st === LINE_STATUS.adjust;
                 // 프로젝트가 승인으로 잠겨도, 이미 등록된 줄의 지급요청은 올릴 수 있다
                 const open = !card && st === LINE_STATUS.registered;
-                // 잠긴 프로젝트에서는 줄을 고칠 수 없으므로, 업체명이 빈 줄은 지급요청 단추를 보이지 않는다(눌러도 요청할 수 없다)
-                const free = open && (!locked || !!(l.quo_company ?? "").trim());
+                const free = canPick(l);
                 const done = st === LINE_STATUS.ceo;
                 const editable = lineEditable(l, p, pay);
                 const fill = !payNum && canFixCompany(me, l, p);
@@ -261,7 +262,7 @@ export default async function LinesPage(props: {
         {(anyEditable || canAdd) && <button className="btn primary" type="submit" form="bulk" title="표에서 고친 항목과 새로 적은 항목을 모두 저장합니다">일괄 저장</button>}
         {canAdd && <AddRowButton>{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
         <button className="btn primary" type="submit" form="group" title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
-        <PickSum formId="group" rev={lines.map((l) => `${l.num}:${l.quo_execute}:${l.quo_company}`).join()} />
+        <PickSum formId="group" rev={lines.filter(canPick).map((l) => `${l.num}:${l.quo_execute}:${l.quo_company}`).join()} />
         <span className="sp" />
         <ListLink className="btn" base="/projects">프로젝트 목록보기</ListLink>
         <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>

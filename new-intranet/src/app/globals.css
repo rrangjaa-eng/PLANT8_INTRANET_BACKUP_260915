@@ -473,6 +473,8 @@ html[data-pop] .main { padding: 10px; }
   /* 저장 전 고침이 있으면(lib/unsaved) 인쇄 문서 대신 안내 한 줄만 찍는다: 저장된 값의 종이가 화면과 다르게 나가지 않게 */
   .print-doc.print-unsaved { display: none; }
   html[data-unsaved] .print-doc:not(.print-unsaved) { display: none !important; }
+  /* 화면을 그대로 찍는 견적서도 같다: 안내와 나란히 있는 것은 모두 뺀다 */
+  html[data-unsaved] :has(> .print-doc.print-unsaved) > *:not(.print-doc) { display: none !important; }
   html[data-unsaved] .print-doc.print-unsaved { display: block; font-size: 12pt; font-weight: 700; }
   .pd-info tr.pay td:first-of-type { font-size: 14pt; font-weight: 700; }
   .pd-info tr.pay th:first-of-type { font-weight: 700; }
