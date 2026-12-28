@@ -84,7 +84,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       <form className="panel filters one" method="get">
         <label>연도<select name="year" defaultValue={f.year}><option value="all">전체</option>{years.map((y) => <option key={y}>{y}</option>)}</select></label>
         <label>구분<select name="kind" defaultValue={f.kind ?? ""}><option value="">전체</option><option value="event">{CARD_EVENT_LABEL}</option>{CARD_GENERAL.map((k) => <option key={k}>{k}</option>)}</select></label>
-        <label>사용한 팀<select name="team" defaultValue={choiceOf(teamOptions, f.team) || (f.team ?? "")}><option value="">전체</option>{!choiceOf(teamOptions, f.team) && <GoneOption value={f.team ?? ""} list={teamOptions} name={f.team ?? ""} saved />}{teamOptions.map((t) => <option key={t}>{t}</option>)}</select></label>
+        <label>사용한 팀<select name="team" defaultValue={choiceOf(teamOptions, f.team)}><option value="">전체</option>{teamOptions.map((t) => <option key={t}>{t}</option>)}</select></label>
         <label>날짜 기준<select name="date_type" defaultValue={f.date_type ?? "used_date"}><option value="used_date">사용일</option><option value="app_date">등록일</option></select></label>
         <label>기간 시작<DateInput name="start_date" defaultValue={f.start_date ?? ""} /></label>
         <label>기간 끝<DateInput name="end_date" defaultValue={f.end_date ?? ""} /></label>

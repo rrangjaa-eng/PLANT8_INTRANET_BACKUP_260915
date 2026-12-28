@@ -4,8 +4,6 @@ import { useFormStatus } from "react-dom";
 
 /** 저장 폼의 전송이 끝났다는 알림(폼을 함께 보낸다) */
 export const SENT = "p8:sent";
-/** 적던 내용을 되살려 채운 폼이라는 알림(FormKeeper 가 보낸다): 아직 저장되지 않은 내용이다 */
-export const REFILLED = "p8:refilled";
 
 /**
  * 저장 동작(서버 액션)을 보내는 폼. 모든 저장 폼은 <form action={…}> 대신 이것을 쓴다.

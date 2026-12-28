@@ -128,7 +128,7 @@ describe("다시 채우기 — 코드 검사", () => {
     const k = src("src/components/FormKeeper.tsx");
     expect(k).toMatch(/matches\(":disabled"\)/);
     expect(k).not.toMatch(/\bel\.disabled\b/);
-    expect(k).toMatch(/<LeftOver \/>/);
+    expect(k).toMatch(/<LeftOver hide=\{pathname === "\/login"\} \/>/);
   });
   it("덩어리를 쥔 부품은 모두 채우지 못할 때 보일 글(tell)을 준다", () => {
     const users = readdirSync("src/components").filter((f) => /\.tsx$/.test(f) && /useKeptValue[<(]/.test(src(`src/components/${f}`)));

@@ -29,7 +29,7 @@ export const inLocked = (el: Element | null) => !!el?.closest("fieldset[disabled
 
 /**
  * 부품이 쥔 값을 사람이 고쳤다는 알림(폼을 함께 보낸다). 순서 바꾸기·「그 값으로」처럼 단추로만 바꾼 것은 적기(input)가 일어나지 않아
- * 떠날까요 보호(InputGuard)와 보관(FormKeeper)이 몰랐다(4차 검토 11). 되채워 넣은 것은 REFILLED 로 따로 알린다.
+ * 떠날까요 보호(InputGuard)와 보관(FormKeeper)이 몰랐다(4차 검토 11). 되채워 넣은 것은 FormKeeper 가 스스로 적어 둔다.
  */
 export const EDITED = "p8:edited";
 const tellEdited = (form: HTMLFormElement | null) => {

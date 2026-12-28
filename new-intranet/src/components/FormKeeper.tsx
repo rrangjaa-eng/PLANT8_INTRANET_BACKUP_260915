@@ -2,7 +2,7 @@
 import { useEffect, useRef } from "react";
 import { unstable_isUnrecognizedActionError, usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
-import { REFILLED, SENT } from "./ActionForm";
+import { SENT } from "./ActionForm";
 import { DROPPED, markDirty, unmarkDirty } from "./dirtyForms";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
@@ -451,7 +451,6 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
   }
   // 되살린 값은 아직 저장되지 않은 내용이다: 보관하고, 떠날까요 보호가 이 폼을 적던 중으로 센다
   if (!other || changed) edited(form, changed);
-  if (changed) window.dispatchEvent(new CustomEvent<HTMLFormElement>(REFILLED, { detail: form }));
   return { missing, left };
 }
 
