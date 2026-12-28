@@ -809,3 +809,6 @@
 | 2026-12-29 | 삼-12 | 되살리기 끝의 예전 인트라넷 자료 안내는 되살리기 전 자동 가져오기 상태(켜짐·꺼짐·없음)대로 말한다. --release 로 끝낼 때도 같은 안내를 보인다 | deploy/restore-db.sh import_note |
 | 2026-12-29 | 삼-13 | Cloud SQL 내보내기는 같은 이름의 파일이 있으면 실패한다(gcloud sql export csv 설명 「If the file already exists, the operation fails」). 되살리기가 다시 만드는 확인용 파일에는 실행 번호를 붙인다. 처음 받아 둔 파일의 이름은 그대로다 | deploy/restore-db.sh, tests/opsFakes.ts |
 | 2026-12-29 | 삼-11 | 전환 한 달 뒤 정리를 마친 사실은 되살리기가 처음 읽었을 때 버킷의 지워지지 않는 자리(`closings/list.txt`)에 전환이 끝난 때와 함께 한 줄로 남기고, 되살릴 때마다 모두 적어 본다. 전환이 끝난 때가 같은 자료에만 적히므로 전환 전 자료와 그 뒤 다시 한 전환은 건드리지 않는다. 가져오기 작업(sync-job.ts)은 바꾸지 않는다 | deploy/restore-db.sh put_closed, deploy/common.sh closed_query·closed_sql, deploy/bucket-folders.json |
+| 2026-12-29 | 사-10·11 | 되살리기 전 자동 가져오기 상태는 처음 한 번만 정하고, 켜기까지 끝나 기록이 지워질 때까지 다시 되살려도 이어 쓴다. 그 값은 켤지 말지만 정하고, 끝 안내는 끝난 때의 상태를 실제로 읽어 말한다(삼-12 의 「되살리기 전 상태대로」를 바꾼다) | deploy/restore-db.sh sched_now·import_note |
+| 2026-12-29 | 사-09 | 뒷일이 되풀이해 실패할 때 새 선택지를 만들지 않는다. 메일 보내는 곳·변경 기록은 받아 둔 파일의 이름을 바꾸고 --release 로 건너뛰고 할 일로 알린다. 표 맞추기·한 달 정리 결과·저장 막기 풀기는 건너뛰지 않는다. 멈춘 스크립트가 어느 쪽인지 보인다 | deploy/restore-db.sh guide, docs/operations.md |
+| 2026-12-29 | 사-15 | 되살리기가 내보낸 파일은 모두 끝 표시를 보는 함수 하나로 읽는다. 다시 내보내는 확인용 파일이 끝까지 오지 않았으면 멈추고 --release 가 새로 내보낸다. 저장 건수 하나만 든 파일은 비면 기다리므로 뺀다 | deploy/restore-db.sh saved_whole·saved_read |

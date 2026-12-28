@@ -46,7 +46,7 @@ export const fakeLockCurl = (dir: string, swapTo = "") => fakeCurl(dir, `fs.exis
 /** 끝난 가져오기 회차 하나가 든 목록. 도는 회차가 없다는 답은 빈 목록이 아니라 이것이다(실제로는 끝난 회차가 늘 있다) */
 export const DONE_RUNS = JSON.stringify([{ metadata: { name: "exec-1" }, status: { completionTime: "2026-12-28T01:02:03Z" } }]);
 /** state: 되살리기 기록(버킷 state/restore.txt)의 앞선 내용, sqlBusy: 도는 Cloud SQL 작업이 있음, sched: 자동 가져오기의 처음 상태(멈추기·켜기 명령대로 바뀐다), saves: 진행 중 저장 건수를 물을 때마다의 답, steal: 그 글자가 든 명령 때 다른 창이 잠금을 이어받음, who: 「사라진 입력」 목록 파일(null 이면 못 받음), resumeLies: 자동 가져오기가 켜졌는데도 켜기 명령은 실패로 답함 */
-export type RestoreStart = { hold?: boolean; noLive?: boolean; lock?: string; state?: string; sqlBusy?: boolean; sched?: string; saves?: string[]; steal?: string; who?: string | null; resumeLies?: boolean; /** 비우기 전 운영 DB 의 한 달 뒤 정리를 마친 때(null 이면 받아 둔 파일이 없음) */ closed?: string | null; /** 되살린 자료가 전환이 끝나기 전의 것(정리 결과를 적는 SQL 이 아무것도 하지 않음) */ notDone?: boolean; /** 되살린 자료의 전환이 끝난 때(정리를 마친 전환과 다른 전환이면 다른 값) */ fin?: string; /** 앞선 실행이 쓴 버킷(after().objs)을 이어 씀 */ objs?: string; /** 버킷에서 없어진 받아 둔 파일(이름 끝) */ gone?: string; /** 끝까지 오지 않은 받아 둔 파일(이름 끝) */ cut?: string };
+export type RestoreStart = { hold?: boolean; noLive?: boolean; lock?: string; state?: string; sqlBusy?: boolean; sched?: string; saves?: string[]; steal?: string; who?: string | null; resumeLies?: boolean; /** 비우기 전 운영 DB 의 한 달 뒤 정리를 마친 때(null 이면 받아 둔 파일이 없음) */ closed?: string | null; /** 되살린 자료가 전환이 끝나기 전의 것(정리 결과를 적는 SQL 이 아무것도 하지 않음) */ notDone?: boolean; /** 되살린 자료의 전환이 끝난 때(정리를 마친 전환과 다른 전환이면 다른 값) */ fin?: string; /** 앞선 실행이 쓴 버킷(after().objs)을 이어 씀 */ objs?: string; /** 버킷에서 없어진 받아 둔 파일(이름 끝) */ gone?: string; /** 끝까지 오지 않은 받아 둔 파일(이름 끝) */ cut?: string; /** 그 글자가 든 명령 때 자동 가져오기 작업이 지워짐 */ jobGone?: string };
 /** 가짜 운영의 전환이 끝난 때 */
 export const CUT_AT = "2027-01-01 09:00:00";
 const WHO = '"사람","홍길동","3","2026-12-19"\n"사람","김","1","2026-12-20"\n"계정","이, 신입","수정","2026-12-21"\n"끝","","",""\n';
@@ -75,16 +75,19 @@ export function restoreFakes(failOn = "", start: RestoreStart = {}) {
   if (start.lock) fs.writeFileSync(path.join(dir, "lock"), start.lock);
   const state = path.join(dir, "state"), saves = path.join(dir, "saves"), sched = path.join(dir, "sched");
   // 앞선 기록이 있으면 되살리기가 멈춰 둔 채다
-  fs.writeFileSync(sched, `${start.sched ?? (start.state ? "PAUSED" : "ENABLED")}\n`);
+  if (start.sched !== "none") fs.writeFileSync(sched, `${start.sched ?? (start.state ? "PAUSED" : "ENABLED")}\n`);
   if (start.state) fs.writeFileSync(state, start.state);
   if (start.who !== null) fs.writeFileSync(path.join(dir, "who"), start.who ?? WHO);
   fs.writeFileSync(saves, (start.saves ?? ["0"]).map((x) => `${x}\n`).join(""));
+  const gone = start.jobGone ? `case "$*" in *"${start.jobGone}"*) rm -f "${sched}";; esac\n` : "";
+  const noJob = `[ -e "${sched}" ] || { echo "ERROR: NOT_FOUND: Job not found" >&2; exit 1; }`;
   const steal = start.steal ? `case "$*" in *"${start.steal}"*) echo restore-9-9 > "${dir}/lock";; esac\n` : "";
   const fail = failOn ? `case "$*" in *"${failOn}"*) echo 실패 >&2; exit 1;; esac\n` : "";
   fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
 echo "$*" >> "${log}"
 [ "$1 $2 $3" != "storage cp -" ] || { cat > "${dir}/in"; [[ "$4" != *-closed.sql ]] || { cat "${dir}/in" >> "${log}"; cp "${dir}/in" "${dir}/closedsql"; }; }
-${steal}${fail}${fakeLock(dir)}# 진짜처럼: 같은 이름의 파일이 있으면 내보내기는 실패한다(gcloud sql export csv --help 「If the file already exists, the operation fails」)
+${steal}${gone}${fail}${fakeLock(dir)}case "$*" in "scheduler jobs "*) ${noJob};; esac
+# 진짜처럼: 같은 이름의 파일이 있으면 내보내기는 실패한다(gcloud sql export csv --help 「If the file already exists, the operation fails」)
 case "$1 $2 $3" in "sql export csv"|"sql export sql") o="${objs}/$(basename "$5")"; [ ! -e "$o" ] || { echo "ERROR: file already exists: $5" >&2; exit 1; }; touch "$o"; echo op-1; exit 0;; esac
 case "$*" in
   ${start.gone ? `"storage objects describe "*${start.gone}|"storage cat "*${start.gone}) echo "ERROR: $4 not found: 404." >&2; exit 1;;` : ""}

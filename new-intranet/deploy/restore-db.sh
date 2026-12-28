@@ -16,7 +16,8 @@
 # 어디까지 했나는 버킷의 파일 하나(STATE)에 적는다. 운영 DB 안에 적으면 비울 때 함께 사라지고, 표시 DB 가 있는지만으로는 「비우기 전」·「반쯤 들어옴」·
 # 「다 들어옴」을 가를 수 없다. 멈춘 뒤의 모든 판단(풀어도 되나, 다시 하면 무엇을 이어 쓰나, 자동 가져오기를 켜나)은 이 기록으로만 한다.
 #   stage: before = 운영 DB 를 아직 비우지 않음, wiped = 비웠고 자료가 다 들어오지 않음, data-in = 자료가 다 들어옴, ready = 뒷일도 끝나 풀기만 남음
-#   sched: 되살리기 전 자동 가져오기 상태(ENABLED·PAUSED·none)  stopped: 1 = 스크립트가 멈추며 적음(0 이면 아직 도는 중이거나 창이 닫힘)
+#   sched: 되살리기 전 자동 가져오기 상태(ENABLED·PAUSED·none). 처음 한 번만 정하고, 켜기까지 끝나 기록이 지워질 때까지 다시 되살려도 이어 쓴다.
+#          켤지 말지만 이것으로 정하고, 지금 상태를 말할 때는 늘 실제로 읽는다(sched_now)  stopped: 1 = 스크립트가 멈추며 적음(0 이면 아직 도는 중이거나 창이 닫힘)
 #   todo: 되살린 뒤 사람이 할 일(줄마다 하나). 창이 닫혀 못 봤어도 --release 가 다시 보인다
 #   files: 비우기 전에 받아 둔 변경 기록·메일 보내는 곳·전환 뒤 정리를 마친 때 파일의 앞 이름  backup: 비우기 전 백업 번호
 # 비운 뒤 멈춘 것은 같은 명령을 다시 돌리면 된다. 그때의 운영 DB 는 반쯤 바뀐 것이라 백업·변경 기록을 새로 받지 않고 처음 받아 둔 것을 쓴다.
@@ -48,13 +49,21 @@ obj_read() {
   gtry gcloud storage objects describe "$1" || return
   gcloud storage cat "$1" || return 1
 }
-# 비우기 전에 받아 둔 파일에 끝까지 왔다는 표시 줄이 있나. 0 = 온전함, 2 = 없거나 온전하지 않음(다시 해도 소용없음), 1 = 읽지 못함(다시 하면 된다)
+# 내보낸 파일에 끝까지 왔다는 표시 줄이 있나. 0 = 온전함, 2 = 없거나 온전하지 않음(다시 해도 소용없음), 1 = 읽지 못함(다시 하면 된다)
 #   saved_whole <파일> <표시 줄의 첫 칸>
 saved_whole() {
   local n
   gtry gcloud storage objects describe "$1" || return
-  n="$(gcloud storage cat "$1" | { grep -cE "^\"?$2\"?," || true; })" || return 1
+  n="$(gcloud storage cat "$1" | { grep -cE "^\"?$2\"?(,|\$)" || true; })" || return 1
   [ "$n" != 0 ] || return 2
+}
+# 온전한지 보고 내용까지 읽는다. 내보낸 파일의 내용은 모두 이것으로 읽는다(답은 saved_whole 과 같다)
+saved_read() { saved_whole "$1" "$2" || return; gcloud storage cat "$1" || return 1; }
+# 자동 가져오기의 지금 상태(ENABLED·PAUSED, 작업이 없으면 none). 읽지 못하면 실패
+sched_now() {
+  local rc=0
+  gtry gcloud scheduler jobs describe "$JOB" --location="$REGION" || rc=$?
+  case "$rc" in 0) gcloud scheduler jobs describe "$JOB" --location="$REGION" --format='value(state)' ;; 2) echo none ;; *) return 1 ;; esac
 }
 # 기록을 읽는다. 0 = 읽음(S_ 값에 담음), 2 = 기록이 없음, 1 = 읽지 못함
 state_read() {
@@ -104,8 +113,8 @@ release_hold() {
   if [ "$S_sched" = ENABLED ]; then
     gtry gcloud scheduler jobs resume "$JOB" --location="$REGION" --quiet || rc=$?
     # 이미 켜져 있어도 실패로 답한다(멈추기 전에 끊김, 앞선 --release 가 켜 둠): 정말 켜져 있는지 본다
-    if [ "$rc" = 1 ] && [ "$(gcloud scheduler jobs describe "$JOB" --location="$REGION" --format='value(state)' 2>/dev/null || true)" = ENABLED ]; then rc=0; fi
-    case "$rc" in 0) echo "자동 가져오기를 다시 켰습니다.";; 2) ;; *) sched=1; echo "자동 가져오기를 다시 켜지 못했습니다.";; esac
+    if [ "$rc" = 1 ] && [ "$(sched_now 2>/dev/null || true)" = ENABLED ]; then rc=0; fi
+    case "$rc" in 0) echo "자동 가져오기를 다시 켰습니다.";; 2) echo "자동 가져오기 작업이 없어 켜지 않았습니다.";; *) sched=1; echo "자동 가져오기를 다시 켜지 못했습니다.";; esac
   elif [ "$S_sched" = PAUSED ]; then echo "자동 가져오기는 되살리기 전에도 꺼져 있었으므로 켜지 않았습니다."; fi
   rc=0
   db_delete "$HOLD_DB" || rc=$?
@@ -118,8 +127,8 @@ release_hold() {
   # 되살리기가 끝난 기록은 할 일을 다 보인 뒤에 지운다(last_words)
   [ "$S_stage" = ready ] || state_drop
 }
-# 못 지워도 해가 없다: 저장 막기 표시가 없으면 이 기록으로는 할 일을 다시 보이고 자동 가져오기 켜기만 묻는다
-state_drop() { gcloud storage rm "$STATE" >/dev/null 2>&1 || true; }
+# 남으면 다음 되살리기가 이 기록의 처음 상태(sched)를 이어 쓰므로, 못 지웠으면 알린다. --release 가 다시 지운다
+state_drop() { gcloud storage rm "$STATE" >/dev/null 2>&1 || echo "되살리기 기록을 지우지 못했습니다($STATE). 잠시 뒤 다시 실행하세요: $ME --release"; }
 # 끝까지 됐을 때: 풀고 잠금을 놓는다. 저장 막기를 못 풀었으면 잠금도 쥔 채 둔다(표가 옛 모양일 수 있는 DB 에 배포가 끼어들지 않게)
 open_up() {
   local rc=0
@@ -163,6 +172,8 @@ cleanup() {
   fi
   lock_drop
 }
+# 뒷일이 멈춘 까닭이 된, 없으면 건너뛸 수 있는 받아 둔 파일(finish). 빈 값이면 건너뛰면 안 되는 단계다
+STUCK=""
 # 멈춘 단계에 맞는 할 일
 guide() {
   local undo="$ME --backup ${S_backup:-<「되살리기 전」 백업 번호>}"
@@ -173,6 +184,8 @@ guide() {
   else
     echo "자료는 다 들어왔고 뒷일(표 맞추기·한 달 정리 결과 적기·메일 보내는 곳과 변경 기록 넣기·풀기)이 남았습니다. 인트라넷은 아직 보기만 됩니다. 이어서 끝내려면: $ME --release"
     echo "  - 같은 오류가 되풀이되면 저장 막기를 손으로 풀지 말고 시스템 담당에게 위 오류를 보내 주세요."
+    if [ -n "$STUCK" ]; then echo "    시스템 담당: 이 단계는 건너뛸 수 있습니다. 받아 둔 파일의 이름을 바꾸고 --release 를 하면 나머지를 끝내고, 손으로 할 일을 보입니다: gcloud storage mv $STUCK ${STUCK%.csv}-held.csv"
+    else echo "    시스템 담당: 이 단계는 건너뛰면 안 됩니다. 오류를 고친 뒤 --release 를 하세요."; fi
     echo "  - 되살리기 전으로 되돌리려면: $undo"
   fi
 }
@@ -198,12 +211,12 @@ put_keep() {
 # 전환 전 자료로 되살리면 운영 DB 에서 그 사실이 사라지므로, 처음 읽었을 때 버킷의 지워지지 않는 자리(CLOSINGS, 줄마다 「전환이 끝난 때|정리를 마친 때」)에
 # 남기고 되살릴 때마다 그 줄을 모두 적어 본다: 같은 전환일 때만 적힌다(closed_sql)
 CLOSINGS="$BUCKET/closings/list.txt"
-# closed_query 의 결과를 읽는다 → CUT(전환 상태), CLOSED(정리를 마쳤으면 CLOSINGS 의 한 줄, 아니면 빈 값). 온전하지 않으면 실패
+# closed_query 의 결과(saved_read 로 읽은 것)를 가른다 → CUT(전환 상태), CLOSED(정리를 마쳤으면 CLOSINGS 의 한 줄, 아니면 빈 값). 알아볼 수 없으면 실패
 closed_parse() {
   local t='[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8}' got="${1//\"/}" re
   CUT=""; CLOSED=""
   [ "$got" != 끝 ] || return 0
-  re="^([a-z]+)\\|($t)?\\|($t)?"$'\n끝$'
+  re="^([a-z]+)\\|($t)?\\|($t)?"$'\n'
   [[ "$got" =~ $re ]] || return 1
   CUT="${BASH_REMATCH[1]}"
   if [ "$CUT" = done ] && [ -n "${BASH_REMATCH[3]}" ]; then CLOSED="${BASH_REMATCH[2]}|${BASH_REMATCH[3]}"; fi
@@ -212,7 +225,7 @@ put_closed() {
   local all got now fin at rc=0 bad=0
   all="$(obj_read "$CLOSINGS")" || rc=$?
   [ "$rc" != 1 ] || return 1
-  rc=0; got="$(obj_read "$S_files-closed.csv")" || rc=$?
+  rc=0; got="$(saved_read "$S_files-closed.csv" 끝)" || rc=$?
   [ "$rc" != 1 ] || return 1
   if [ "$rc" = 2 ] || ! closed_parse "$got"; then bad=2
   elif [ -n "$CLOSED" ] && ! grep -qxF -- "$CLOSED" <<<"$all"; then
@@ -222,7 +235,7 @@ put_closed() {
   [ -n "$all" ] || return "$bad"
   while IFS='|' read -r fin at; do closed_sql "$fin" "$at"; done <<<"$all" | run_sql closed || return 1
   # 정말 적혔는지 되살린 DB 에서 다시 읽어 알린다. 같은 이름의 파일이 있으면 내보내기가 실패하므로 이번 실행 번호를 붙인다
-  export_csv "$S_files-$S_run-closed-now.csv" "$(closed_query)" && now="$(obj_read "$S_files-$S_run-closed-now.csv")" && closed_parse "$now" || return 1
+  export_csv "$S_files-$S_run-closed-now.csv" "$(closed_query)" && now="$(saved_read "$S_files-$S_run-closed-now.csv" 끝)" && closed_parse "$now" || return 1
   if [ -n "$CLOSED" ]; then
     echo "전환 뒤 한 달 정리를 마친 상태(${CLOSED#*|})를 되살린 자료에도 적고, 함께 돌아온 예전 비밀번호 지문과 떠 둔 업체 계좌를 비웠습니다."
   elif [ "$CUT" != done ]; then
@@ -249,6 +262,7 @@ finish() {
   [ "$rc" = 0 ] || TODO+=("전환 뒤 한 달 정리(stop-sync.sh)를 이미 마쳤었는지 확인하지 못했습니다(받아 둔 파일이 없거나 온전하지 않음). 정리를 마친 적이 있으면 예전 비밀번호 지문이 되살아났을 수 있으니 시스템 담당에게 알려 주세요.")
 
   step "6 메일 보내는 곳은 지금 것 그대로"
+  STUCK="$S_files-mail.csv"
   rc=0; put_keep || rc=$?
   case "$rc" in
     0) echo "시스템 설정의 메일 서버·계정·비밀번호·보내는 주소를 되살리기 전 것 그대로 두었습니다." ;;
@@ -258,12 +272,13 @@ finish() {
   esac
 
   step "7 사라진 입력의 변경 기록 다시 넣기"
+  STUCK="$S_files-lost.csv"
   rc=0; put_lost "$kept" || rc=$?
   case "$rc" in
     0)
       # 같은 이름의 파일이 있으면 내보내기가 실패하므로 이번 실행 번호를 붙인다
-      export_csv "$S_files-$S_run-lost-who.csv" "$(lost_who_query)" && who="$(gcloud storage cat "$S_files-$S_run-lost-who.csv" | tr -d '"')" \
-        || { echo "사라진 입력은 변경 기록에 넣었지만 누구의 몇 건인지 읽지 못했습니다(위 오류 참고)."; exit 1; }
+      export_csv "$S_files-$S_run-lost-who.csv" "$(lost_who_query)" && who="$(saved_read "$S_files-$S_run-lost-who.csv" 끝 | tr -d '"')" \
+        || { echo "사라진 입력은 변경 기록에 넣었지만 누구의 몇 건인지 끝까지 읽지 못했습니다(위 오류 참고)."; exit 1; }
       first="$(sed -n 's/^사람,.*,\([0-9-]*\)$/\1/p' <<<"$who" | sort | sed -n 1p)"
       if [ -n "$first" ]; then
         TODO+=("인트라넷 → 시스템 설정 → 변경 기록에서 기간 시작을 ${first}로 두고 「${LOST_MARK% }」으로 검색해, 그 줄을 입력한 사람에게 다시 입력해 달라고 알리세요. 사람과 건수: $(sed -n 's/^사람,\(.*\),\([0-9]*\),[0-9-]*$/\1 \2건/p' <<<"$who" | paste -sd'|' | sed 's/|/, /g')")
@@ -275,24 +290,28 @@ finish() {
         "사라진 입력을 변경 기록에 넣지 못했습니다(받아 둔 파일이 없거나 온전하지 않음). 그래서 변경 기록 화면에는 보이지 않습니다. 되살리기 전 백업(${S_backup:-번호 모름})에는 남아 있으니 시스템 담당에게 알려 주세요.") ;;
     *) echo "사라진 입력을 변경 기록에 넣지 못했습니다(위 오류 참고)."; exit 1 ;;
   esac
+  STUCK=""
   set_lifecycle || TODO+=("버킷의 되살리기 파일(예전 비밀번호·계좌가 들어 있음)이 저절로 지워지지 않을 수 있습니다. 되살린 자료를 확인한 뒤 손으로 지우세요: gcloud storage rm -r $BUCKET/restore/")
   # 넣고 남은 임시 표. 못 지워도 다음 되살리기가 지운다
   echo "DROP TABLE IF EXISTS ${LOST_TABLE};" | run_sql lost-drop || true
   stage ready
 }
-# 예전 인트라넷 자료를 누가 다시 가져오나. 되살리기 전 자동 가져오기 상태(S_sched)대로 말한다: 한 달 정리를 마쳤으면 작업이 없고, 사람이 꺼 두었으면 켜지 않는다
+# 예전 인트라넷 자료를 누가 다시 가져오나. 끝난 지금의 자동 가져오기 상태를 읽어 말한다: 한 달 정리를 마쳤거나 그사이 지웠으면 작업이 없고, 사람이 꺼 두었으면 켜지 않았다
 import_note() {
-  local how="예전 인트라넷 자료:"
-  case "$S_sched" in
-    ENABLED) echo "$how 되살린 시각이 전환 전이면 $([ "$1" = 0 ] || echo "자동 가져오기를 켠 뒤 ")다음 가져오기 회차가 그 뒤 변경을 다시 가져옵니다. 전환 뒤면 가져오지 않고 비교만 다시 합니다(시스템 설정 > 자료 가져오기·전환에서 확인)." ;;
-    PAUSED) echo "$how 자동 가져오기가 되살리기 전부터 꺼져 있어 저절로 가져오지 않습니다. 끈 까닭이 끝났으면 켜세요: gcloud scheduler jobs resume $JOB --location=$REGION" ;;
-    *) echo "$how 자동 가져오기가 없어 저절로 가져오지 않습니다. 전환 뒤면 할 일이 없습니다. 되살린 시각이 전환 전이면 그 뒤 예전 인트라넷 변경이 빠져 있으니 시스템 담당에게 알려 주세요." ;;
+  local how="예전 인트라넷 자료:" now next="다음 가져오기 회차가 그 뒤 변경을 다시 가져옵니다. 전환 뒤면 가져오지 않고 비교만 다시 합니다(시스템 설정 > 자료 가져오기·전환에서 확인)."
+  now="$(sched_now)" || now=""
+  case "$now" in
+    ENABLED) echo "$how 되살린 시각이 전환 전이면 $next" ;;
+    none) echo "$how 자동 가져오기가 없어 저절로 가져오지 않습니다. 전환 뒤면 할 일이 없습니다. 되살린 시각이 전환 전이면 그 뒤 예전 인트라넷 변경이 빠져 있으니 시스템 담당에게 알려 주세요." ;;
+    "") echo "$how 자동 가져오기가 켜져 있는지 확인하지 못했습니다. 콘솔 → Cloud Scheduler 에서 $JOB 의 상태를 보세요." ;;
+    *) if [ "$S_sched" = ENABLED ]; then echo "$how 되살린 시각이 전환 전이면 자동 가져오기를 켠 뒤 $next"
+      else echo "$how 자동 가져오기가 꺼져 있어 저절로 가져오지 않습니다. 켜도 되면 켜세요: gcloud scheduler jobs resume $JOB --location=$REGION"; fi ;;
   esac
 }
 last_words() {
   local t rc="$1"
   echo; echo "완료: 운영 DB 자료를 되살렸습니다(${S_what}). 인트라넷에 다시 로그인해 그때 자료가 보이는지 확인하세요."
-  import_note "$rc"
+  import_note
   for t in "${TODO[@]}"; do echo "할 일: $t"; done
   [ -z "$S_backup" ] || echo "되살리기 전으로 되돌리려면: $ME --backup $S_backup"
   # 남은 일이 있으면(2) 기록을 남겨 --release 가 이어서 한다
@@ -407,12 +426,16 @@ if [ "$PRACTICE" = 0 ]; then
     lock_take restore || exit 1
     # 끝나지 않은 되살리기의 잠금은 그대로 남으므로 여기서 새로 얻었으면 표시도 없어야 한다(묻는 사이 바뀐 것 막기)
     if db_exists "$HOLD_DB"; then echo "그사이 다른 되살리기가 시작됐습니다. 아무것도 바꾸지 않았습니다."; exit 1; fi
+    # 켜기만 남은 앞선 기록이 있으면 그 처음 상태를 이어 쓴다. 묻는 사이 바뀌었을 수 있어 잠금을 쥔 뒤 다시 읽는다
+    RC=0; state_read || RC=$?; S_stage=""
+    [ "$RC" != 1 ] || { echo "되살리기 기록을 다시 확인하지 못했습니다. 잠시 뒤 다시 돌리세요."; exit 1; }
   fi
   step "0 준비 확인"
   migrate_ready || { echo "지금 직원 접속을 받는 웹 버전이 되살린 뒤 할 일(표 맞추기)을 하지 못합니다. 이전 버전으로 되돌려 둔 상태면 새 버전을 먼저 배포하고 다시 하세요."; exit 1; }
+  SCHED="$(sched_now)" && [ -n "$SCHED" ] || { echo "자동 가져오기의 상태를 확인하지 못해 되살리지 않습니다."; exit 1; }
   if [ "$HOLD" = 0 ]; then
-    S_sched=none
-    if gexists gcloud scheduler jobs describe "$JOB" --location="$REGION"; then S_sched="$(gcloud scheduler jobs describe "$JOB" --location="$REGION" --format='value(state)')"; fi
+    if [ "$RC$S_sched" != 0ENABLED ]; then S_sched="$SCHED"
+    elif [ "$SCHED" = PAUSED ]; then echo "앞선 되살리기가 멈춰 둔 자동 가져오기가 아직 꺼져 있습니다. 이번 되살리기가 끝나면 켭니다."; fi
     S_run="$LOCK_ID"; S_stopped=0; S_files=""; S_backup=""; S_what="$WHAT"
     stage before
     step "0-1 저장 막기·자동 가져오기 멈춤"
@@ -420,11 +443,8 @@ if [ "$PRACTICE" = 0 ]; then
     HELD=1
     sqlop gcloud sql databases create "$HOLD_DB" --instance="$INSTANCE"
   fi
-  if gexists gcloud scheduler jobs describe "$JOB" --location="$REGION" \
-    && [ "$(gcloud scheduler jobs describe "$JOB" --location="$REGION" --format='value(state)')" != PAUSED ]; then
-    # 멈추지 못하면 되살리지 않는다
-    gcloud scheduler jobs pause "$JOB" --location="$REGION" >/dev/null || { echo "자동 가져오기를 멈추지 못해 되살리지 않습니다."; exit 1; }
-  fi
+  # 멈추지 못하면 되살리지 않는다
+  case "$SCHED" in PAUSED|none) ;; *) gcloud scheduler jobs pause "$JOB" --location="$REGION" >/dev/null || { echo "자동 가져오기를 멈추지 못해 되살리지 않습니다."; exit 1; } ;; esac
   # 이미 돌고 있는 회차(손으로 돌린 것 포함)는 끝날 때까지 기다린다(운영 DB 를 비우는 동안 그 회차가 쓰지 않게)
   if gexists gcloud run jobs describe "$JOB" --region="$REGION"; then
     RUNNING=""
