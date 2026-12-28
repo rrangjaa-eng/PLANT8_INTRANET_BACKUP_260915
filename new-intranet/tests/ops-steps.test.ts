@@ -37,8 +37,8 @@ function fakes(files: Record<string, string>) {
   if (!("curl" in files)) fakeLockCurl(dir);
   return { dir, calls: () => fs.readFileSync(log, "utf8") };
 }
-function sh(f: { dir: string }, args: string[], input = "", env: Record<string, string> = {}) {
-  const r = spawnSync("bash", args, { cwd: root, env: { ...process.env, PATH: `${f.dir}:${process.env.PATH}`, HOME: f.dir, PROJECT_ID: "", ...env }, input, encoding: "utf8" });
+function sh(f: { dir: string }, args: string[], input = "", env: Record<string, string> = {}, cwd = root) {
+  const r = spawnSync("bash", args, { cwd, env: { ...process.env, PATH: `${f.dir}:${process.env.PATH}`, HOME: f.dir, PROJECT_ID: "", ...env }, input, encoding: "utf8" });
   return { status: r.status, out: r.stdout + r.stderr, stdout: r.stdout };
 }
 
@@ -63,9 +63,10 @@ describe("gcloud --filter", () => {
     [/sql backups list/, [{ description: "되살리기 전 restore-1-1" }], [{ description: "되살리기 전 restore-2-2" }, {}]],
     [/monitoring policies list/, [{ displayName: "인트라넷: 가" }], [{ displayName: "인트라넷: 나" }, {}]],
   ];
-  const lib = "/opt/google-cloud-sdk";
+  // 깔린 곳은 컴퓨터마다 다르다(GitHub 검사는 /usr/lib, Cloud Shell 은 또 다름): gcloud 에게 묻고, gcloud 가 쓰는 파이썬으로 돌린다
+  const [lib, python] = (spawnSync("gcloud", ["info", "--format=value(installation.sdk_root,basic.python_location)"], { encoding: "utf8" }).stdout ?? "").trim().split("\t");
   const evaluate = (cases: { filter: string; rows: unknown[] }[]) => {
-    const r = spawnSync("python3", ["-I", "-c", `
+    const r = spawnSync(python, ["-I", "-c", `
 import sys, json
 sys.path[:0] = [sys.argv[1] + "/lib", sys.argv[1] + "/lib/third_party"]
 from googlecloudsdk.core.resource import resource_filter
@@ -365,10 +366,12 @@ ${LOCKS}case "$1 $2 $3" in
 esac
 exit 0` });
   const p = (n: string) => path.join(f.dir, n);
-  spawnSync("bash", ["-c", `printf d | gzip > "${p("dump.sql.gz")}"`]);
+  // 덤프 이름에는 뜬 때가 있어야 한다(없으면 멈춘다)
+  const DUMP = "intranet_261216_0900.sql.gz";
+  spawnSync("bash", ["-c", `printf d | gzip > "${p(DUMP)}"`]);
   fs.writeFileSync(p("fp"), "1\n"); fs.writeFileSync(p("fp.txt"), "1\n");
   const has = (n: string) => fs.existsSync(p(`db-${n}`));
-  return { ...f, p, has, install: () => sh(f, ["deploy/setup-gcp.sh", PROJECT, p("dump.sql.gz"), p("fp.txt")]), deployOnly: () => sh(f, ["deploy/setup-gcp.sh", PROJECT, "--deploy-only"]) };
+  return { ...f, p, has, DUMP, install: () => sh(f, ["deploy/setup-gcp.sh", PROJECT, p(DUMP), p("fp.txt")]), deployOnly: () => sh(f, ["deploy/setup-gcp.sh", PROJECT, "--deploy-only"]) };
 }
 describe("처음 설치(setup-gcp.sh)가 도중에 끊겼을 때", () => {
   const MARK = `${DB}_installing`;
@@ -409,7 +412,7 @@ describe("처음 설치(setup-gcp.sh)가 도중에 끊겼을 때", () => {
   it("원본과 같다고 확인한 덤프를 가져오기의 기준으로 남긴다(버킷 keep/ 과 「여기까지 반영함」, 이름의 한국 시각은 UTC 로)", () => {
     const s = gcpFakes();
     const [dump, fp] = [s.p("intranet_261217_1242.sql.gz"), s.p("intranet_261217_1242.fingerprint.txt")];
-    fs.copyFileSync(s.p("dump.sql.gz"), dump); fs.copyFileSync(s.p("fp.txt"), fp);
+    fs.copyFileSync(s.p(s.DUMP), dump); fs.copyFileSync(s.p("fp.txt"), fp);
     const r = sh(s, ["deploy/setup-gcp.sh", PROJECT, dump, fp]);
     expect(r.status, r.out).toBe(0);
     const calls = s.calls();
@@ -417,6 +420,23 @@ describe("처음 설치(setup-gcp.sh)가 도중에 끊겼을 때", () => {
     const steps = [at("migrate.ts --rehash-all --after-import --imported-dump=sync/20261217T034200Z.fp.txt"), at("/keep/20261217T034200Z.sql.gz"), at("/keep/20261217T034200Z.fp.txt"), at(`sql databases delete ${MARK}`)];
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
     expect(calls).toContain(`storage cp ${dump} `);
+  });
+  it("덤프와 지문을 상대 경로로 주어도 앱 폴더로 옮긴 뒤의 단계까지 처음 확인한 그 파일을 쓴다", () => {
+    const s = gcpFakes();
+    const r = sh(s, [path.resolve("deploy/setup-gcp.sh"), PROJECT, s.DUMP, "fp.txt"], "", {}, s.dir);
+    expect(r.status, r.out).toBe(0);
+    expect(s.calls()).toContain(`storage cp ${s.p(s.DUMP)} `);
+    expect(s.calls()).toContain(`storage cp ${s.p("fp.txt")} `);
+  });
+  it.each(["dump.sql.gz", "db_backup_260915.sql.gz", "intranet_269917_9942.sql.gz"])("덤프 이름(%s)에서 뜬 때를 알 수 없으면 짐작하지 않고 아무것도 바꾸기 전에 멈춘다", (name) => {
+    const s = gcpFakes();
+    fs.copyFileSync(s.p(s.DUMP), s.p(name));
+    for (const dump of [s.p(name), `gs://b/migrate/${name}`]) {
+      const r = sh(s, ["deploy/setup-gcp.sh", PROJECT, dump, s.p("fp.txt")]);
+      expect(r.status).toBe(1);
+      expect(r.out).toMatch(/뜬 때를 알 수 없습니다[^]*intranet_YYMMDD_HHMM\.sql\.gz/);
+    }
+    expect(s.calls()).not.toMatch(/gcloud (config|sql|services|run|secrets)/);
   });
   it("기준을 남기지 못하면 배포하지 않고 도중에 멈춘 것으로 본다", () => {
     const s = gcpFakes();
