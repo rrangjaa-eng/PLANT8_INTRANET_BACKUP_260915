@@ -7,7 +7,7 @@ import { duePrefill, finishesPayment, isRejectAction, PAYMENT_ACTION_LABEL, paym
 import type { Member } from "@/lib/roles";
 import { PAYMENT_BODY, type Payment } from "@/lib/repo/payments";
 import { verOf } from "@/lib/action";
-import { ROUND_FIELD } from "@/lib/round";
+import { dueSeenOf, ROUND_FIELD } from "@/lib/round";
 import { ConfirmButton } from "./Confirm";
 import { decidePayment, removePayment, savePayDue } from "@/app/(app)/payments/actions";
 import { ApproveButton } from "@/app/(app)/payments/ApproveButton";
@@ -78,7 +78,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             <input type="hidden" name="_seen" value={verOf(p, PAYMENT_BODY)} />
             {a === "adminApprove" && dueSaved !== undefined ? (
               <>
-                <label>지급예정일 <PayDueField saved={dueSaved} wish={duePrefill(p)} approve /></label>
+                <label>지급예정일 <PayDueField seen={dueSeenOf(p)} saved={dueSaved} wish={duePrefill(p)} approve /></label>
                 <button className={size} type="submit" formAction={savePayDue}>지급예정일 저장</button>
               </>
             ) : null}

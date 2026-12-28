@@ -11,7 +11,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AmountInput, MoneyInput } from "@/components/AmountInput";
 import { DateInput } from "@/components/DateInput";
-import { PayDueField } from "@/components/PayDueField";
+import { GoneOption } from "@/components/GoneOption";
+import { PayDueField, PayDueManyField } from "@/components/PayDueField";
 import { ProjectPick } from "@/components/ProjectPick";
 
 const SRC = path.resolve(__dirname, "../src");
@@ -26,15 +27,28 @@ const PARTS: Record<string, [ComponentType<never>, object]> = {
   AmountInput: [AmountInput as never, { name: "a", value: "", onValue: () => {} }],
   DateInput: [DateInput as never, { name: "a" }],
   MoneyInput: [MoneyInput as never, { name: "a" }],
-  PayDueField: [PayDueField as never, { saved: "", shown: "" }],
+  PayDueField: [PayDueField as never, { seen: "0/", saved: "", wish: "" }],
+  PayDueManyField: [PayDueManyField as never, {}],
   ProjectPick: [ProjectPick as never, { name: "a", options: [], defaultValue: "", empty: "없음" }],
 };
+/** 이름표 안에 쓰지만 칸이 아닌 부품(고르는 칸 안의 선택지). 그려서 칸이 없는지 본다 */
+const NOT_FIELDS: Record<string, [ComponentType<never>, object]> = {
+  GoneOption: [GoneOption as never, { value: "a", list: [], name: "가" }],
+};
+
+/** 쓴 부품 이름들. 앞 글자에 붙은 <HTMLInputElement> 같은 타입 표기는 부품이 아니다: 글자 뒤에 바로 붙은 것은 속성·닫는 표시가 있을 때만 부품으로 본다 */
+const partsOf = (tsx: string) =>
+  [...tsx.matchAll(/<([A-Z]\w*)/g)].filter((m) => {
+    if (!/[\w$]/.test(tsx[m.index - 1] ?? "")) return true;
+    const rest = tsx.slice(m.index + m[0].length);
+    return /^(\s+[\w{]|\s*\/>)/.test(rest) || rest.includes(`</${m[1]}>`);
+  }).map((m) => m[1]);
 
 /** 이름표마다 [보이는 칸을 직접 적은 수, 쓴 부품들]. 태그 안의 화살표(=>)에 걸리지 않게 여는 자리만 센다 */
 export function labelsOf(src: string): { fields: number; parts: string[]; at: string }[] {
   return [...src.replace(/\{?\/\*[\s\S]*?\*\/\}?/g, "").matchAll(/<label\b[\s\S]*?<\/label>/g)].map((m) => {
     const opens = [...m[0].matchAll(/<(input|select|textarea)\b(?![^<]*?type="hidden")/g)];
-    return { fields: opens.length, parts: [...m[0].matchAll(/<([A-Z]\w*)/g)].map((x) => x[1]), at: m[0].slice(0, 80) };
+    return { fields: opens.length, parts: partsOf(m[0]), at: m[0].slice(0, 80) };
   });
 }
 
@@ -44,8 +58,14 @@ describe("이름표 하나에 보이는 칸은 하나", () => {
     expect(all.length).toBeGreaterThan(100);
     expect(all.filter((l) => l.fields + l.parts.filter((p) => p in PARTS).length > 1).map((l) => `${l.f}: ${l.at}`)).toEqual([]);
   });
-  it("이름표 안에 쓰는 부품은 모두 여기서 그려 본다(새 부품은 PARTS 에 더한다)", () => {
-    expect([...new Set(all.flatMap((l) => l.parts))].filter((p) => !(p in PARTS))).toEqual([]);
+  it("이름표 안에 쓰는 부품은 모두 여기서 그려 본다(새 부품은 PARTS, 칸이 아니면 NOT_FIELDS 에 더한다)", () => {
+    expect([...new Set(all.flatMap((l) => l.parts))].filter((p) => !(p in PARTS) && !(p in NOT_FIELDS))).toEqual([]);
+  });
+  it.each(Object.keys(NOT_FIELDS))("%s: 칸이 아니라 세지 않아도 된다(보이는 칸도 숨은 칸도 없다)", (k) => {
+    const [part, props] = NOT_FIELDS[k];
+    const html = renderToStaticMarkup(createElement(part, props as never));
+    expect(html).not.toBe("");
+    expect(html).not.toMatch(/<(input|select|textarea)\b/);
   });
   it.each(Object.keys(PARTS))("%s: 보이는 칸이 하나이거나, 칸마다 제 이름이 있다", (k) => {
     const [part, props] = PARTS[k];
@@ -56,6 +76,14 @@ describe("이름표 하나에 보이는 칸은 하나", () => {
   it("검사기가 두 칸을 감싼 이름표를 잡고, 숨은 칸은 세지 않는다", () => {
     expect(labelsOf(`<label>가<input onChange={(e) => x(e)} /><select></select></label>`)[0].fields).toBe(2);
     expect(labelsOf(`<label>가<select></select><input type="hidden" name="a" /></label>`)[0].fields).toBe(1);
+  });
+  it("검사기가 타입 표기는 부품으로 세지 않고, 글자 뒤에 바로 붙은 부품은 센다", () => {
+    const parts = (inner: string) => labelsOf(`<label>${inner}</label>`)[0].parts;
+    expect(parts(`<input ref={box as React.Ref<HTMLInputElement>} onChange={(e: ChangeEvent<HTMLInputElement>) => x(e)} />`)).toEqual([]);
+    expect(parts(`<select>{useMemo<Row[]>(() => a, [])}</select>`)).toEqual([]);
+    expect(parts(`P.NO<DateInput name="a" />`)).toEqual(["DateInput"]);
+    expect(parts(`가<DateInput/>P.NO<MoneyInput />`)).toEqual(["DateInput", "MoneyInput"]);
+    expect(parts(`NO<Wrap><AmountInput name="a" /></Wrap>`)).toEqual(["Wrap", "AmountInput"]);
   });
 });
 

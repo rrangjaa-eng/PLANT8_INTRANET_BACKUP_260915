@@ -10,6 +10,7 @@ import { nowKst } from "@/lib/dates";
 import { recentEditors, VIEW_ACTION } from "@/lib/audit";
 import { timed } from "@/lib/action";
 import { SLOW } from "@/lib/slow";
+import { likeStart } from "./likeStart";
 
 vi.mock("server-only", () => ({}));
 
@@ -46,7 +47,7 @@ describe("저장이 느리면 오류 경보에 실린다", () => {
 
 describe("최근 저장한 사람", () => {
   let up = false;
-  const clear = () => exec("DELETE FROM app_audit_log WHERE actor_id LIKE '\\_\\_t\\_recent%'");
+  const clear = () => exec("DELETE FROM app_audit_log WHERE actor_id LIKE ?", [likeStart("__t_recent")]);
   const add = (id: string, name: string | null, kind: string, action: string, minAgo: number, title = "시험") =>
     exec(`INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, title) VALUES (DATE_SUB(?, INTERVAL ? MINUTE), ?, ?, ?, ?, ?)`,
       [nowKst(), minAgo, id, name, kind, action, title]);

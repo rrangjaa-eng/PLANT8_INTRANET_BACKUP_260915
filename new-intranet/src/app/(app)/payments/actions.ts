@@ -6,14 +6,14 @@ import { projectFor, projectOfPayment } from "@/lib/guards";
 import { all, backOf, FormError, idOf, intOf, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
-import { approverSubteam, canSeeProject, isAdminTeam, isCeo, isMgmt, sameId, type Member } from "@/lib/roles";
+import { approverSubteam, canSeeProject, isAdminTeam, isCeo, sameId, type Member } from "@/lib/roles";
 import {
   noLeaderText, isRejectAction, paymentActions, paymentStage, paymentStateReason, payoutPassed, payoutPassedText, paymentDueEditable, paymentEditable, payStatusKind, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
 import { holdMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, canSeePayment, deletePayment, dropFrozenCalc, execSum, getPayment, LINES_CHANGED, paymentForLine, saveDueChecked, saveDuesChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
+  applyPaymentAction, CANNOT_WRITE, canSeePayment, canWritePayment, deletePayment, dropFrozenCalc, DUE_ADMIN_ONLY, execSum, getPayment, LINES_CHANGED, paymentForLine, saveDueChecked, saveDuesChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
@@ -36,8 +36,6 @@ import { DUE_OLD_SCREEN, dueKeptText, dueLateText, type DueAsk } from "@/lib/pay
 import { dueOf } from "@/lib/repo/paymentDue";
 import { ROUND_FIELD } from "@/lib/round";
 import type { Db } from "@/lib/db";
-
-const canWrite = (me: Member, p: Payment) => sameId(p.pay_wirteid, me.neo_id) || isMgmt(me);
 
 /**
  * 승인요청 때 어디까지 자동 통과할지는 "지급요청서 등록자"의 등급으로 정한다.
@@ -73,7 +71,7 @@ export async function savePaymentAction(fd: FormData) {
     if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 골라 주세요.", "error"));
 
     if (existing && !paymentEditable(existing)) throw new FormError("승인이 난 페이먼트는 고칠 수 없습니다.");
-    if (existing && !canWrite(me, existing)) throw new FormError("등록자와 관리팀·대표만 고칠 수 있습니다.");
+    if (existing && !canWritePayment(me, existing)) throw new FormError(CANNOT_WRITE);
     if (!existing && lineNums.join(",").length > QUO_NUM_LEN)
       throw new FormError(`한 페이먼트에 묶은 항목이 너무 많습니다(${lineNums.length}건). 항목을 나눠 두 장으로 요청해 주세요.`);
 
@@ -201,7 +199,7 @@ function refusal(me: Member, p: Payment, a: PaymentAction): string {
   if (a === "ceoReset" && isCeo(me) && payoutPassed(p)) return payoutPassedText(p.due_date);
   if (a === "requestCancel" && paymentStage(p) === "open")
     return sameId(p.pay_wirteid, me.neo_id)
-      ? "다른 사람이 이미 승인해 요청을 취소할 수 없습니다. 고칠 것이 있으면 결재자에게 반려를 부탁해 주세요."
+      ? "이미 승인되어 요청을 취소할 수 없습니다. 고칠 것이 있으면 결재자에게 반려를 부탁해 주세요."
       : "본인이 올린 페이먼트만 요청을 취소할 수 있습니다.";
   // 다음 결재를 기다리는 중이면 내가 누른 것이 이미 처리됐다는 말부터 한다(나머지 상태는 까닭이 스스로 말한다)
   const done = already(p, a) && paymentStage(p) === "open" ? "이미 처리된 결재입니다. " : "";
@@ -218,13 +216,15 @@ async function landing(me: Member, back: string, num: number): Promise<string> {
   return p && canSeePayment(me, p) ? back : "/inbox";
 }
 
-/** 화면의 지급예정일 칸(components/PayDueField): 날짜와, 화면을 그릴 때 저장돼 있던·미리 넣어 준 날짜 */
+/** 화면의 지급예정일 칸(components/PayDueField): 날짜와, 화면이 본 값(round.dueSeenOf 「차례/날짜」)·칸에 미리 넣어 준 날짜 */
 function readDue(fd: FormData): DueAsk {
-  if (!fd.has("_due_seen") || !fd.has("_due_shown")) throw new FormError(DUE_OLD_SCREEN);
+  const seen = str(fd, "_due_seen", 40);
+  // 차례 없이 날짜만 보내는 화면도 배포 전에 열어 둔 것이다
+  if (!/^\d+\//.test(seen) || !fd.has("_due_shown")) throw new FormError(DUE_OLD_SCREEN);
   const raw = str(fd, "due_date", 20);
   const due = parseYmd(raw);
   if (raw && !due) throw new FormError("지급예정일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
-  return { iso: due ? isoOf(due) : "", seen: str(fd, "_due_seen", 20), shown: str(fd, "_due_shown", 20) };
+  return { iso: due ? isoOf(due) : "", seen, shown: str(fd, "_due_shown", 20) };
 }
 
 export async function decidePayment(fd: FormData) {
@@ -303,7 +303,7 @@ export async function savePayDue(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const back = backOf(fd, "/payments");
-    if (!isAdminTeam(me)) throw new FormError("지급예정일은 관리팀만 정할 수 있습니다.");
+    if (!isAdminTeam(me)) throw new FormError(DUE_ADMIN_ONLY);
     const p = await getPayment(num(fd, "num"));
     if (!p) redirect(withMsg(back.startsWith("/payments/request") ? "/payments" : back, "페이먼트가 이미 삭제되었습니다.", "error"));
     const ask = readDue(fd);
@@ -326,16 +326,17 @@ export async function savePayDues(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const back = backOf(fd, "/payments");
-    if (!isAdminTeam(me)) throw new FormError("지급예정일은 관리팀만 정할 수 있습니다.");
+    if (!isAdminTeam(me)) throw new FormError(DUE_ADMIN_ONLY);
     const nums = [...new Set(all(fd, "pick").map(Number))].filter((n) => Number.isInteger(n) && n > 0);
     if (!nums.length) throw new FormError("지급예정일을 넣을 페이먼트를 먼저 골라 주세요.");
     const due = parseYmd(str(fd, "due_date", 20));
     if (!due) throw new FormError("넣을 지급예정일을 골라 주세요.");
     const after = isoOf(due);
-    const r = await saveDuesChecked(nums.map((n) => ({ num: n, seen: str(fd, `_due_seen_${n}`, 20) })), after, me);
+    const r = await saveDuesChecked(nums.map((n) => ({ num: n, seen: str(fd, `_due_seen_${n}`, 40) })), after, me);
     const day = showDate(after);
     const skipped = [
-      r.moved.length ? `그사이 다른 사람이 날짜를 바꿈: ${r.moved.map((x) => `P.NO ${x.num}(지금 ${x.now ? showDate(x.now) : "비어 있음"})`).join(", ")}` : "",
+      r.moved.length ? `그사이 날짜가 바뀜: ${r.moved.map((x) => `P.NO ${x.num}(지금 ${x.now ? showDate(x.now) : "비어 있음"})`).join(", ")}` : "",
+      r.again.length ? `그사이 요청이 취소되었다가 다시 올라옴: P.NO ${r.again.join(", ")}` : "",
       r.closed.length ? `승인요청 전이거나 반려됨: P.NO ${r.closed.join(", ")}` : "",
       r.gone.length ? `삭제됨: P.NO ${r.gone.join(", ")}` : "",
     ].filter(Boolean);

@@ -7,7 +7,7 @@ import { showDate } from "./dates";
 
 export type DueAsk = {
   /** 칸에서 보낸 날짜("2026-12-10", 빈 값이면 지움) */ iso: string;
-  /** 화면을 그릴 때 저장돼 있던 날짜(없었으면 빈 값) */ seen: string;
+  /** 화면이 본 값. 화면은 「승인요청 차례/저장된 날짜」(round.dueSeenOf)를 보내고, payments.putDue 가 차례를 견준 뒤 decideDue 에는 날짜만 준다(없었으면 빈 값) */ seen: string;
   /** 화면이 칸에 미리 넣어 준 날짜(저장된 날짜 또는 지급희망일) */ shown: string;
 };
 

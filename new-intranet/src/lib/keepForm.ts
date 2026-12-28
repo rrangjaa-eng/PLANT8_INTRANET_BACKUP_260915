@@ -3,12 +3,10 @@
  * 예전엔 폼을 화면에서의 차례와 칸 이름만으로 찾아, 그사이 남이 앞 건을 처리해 목록이 당겨지면 다른 건의 폼에 채웠다.
  */
 import { withoutFlash } from "./flashParams";
-
-/** 폼이 어느 자료의 것인지 말해 주는 숨은 칸. 저장 폼에 새 식별 칸을 쓰면 여기에 더한다 */
-export const IDENT_FIELDS = ["num", "pro_num", "id", "neo_no", "bill_id", "reserve_id", "c1", "level", "action", "section", "year", "line"] as const;
+import { FORM_KEYS } from "./formMatch";
 
 export type FormMark = {
-  /** 어느 자료의 폼인가: data-keep, 없으면 폼 id, 없으면 식별 숨은 칸들의 값 */ ident: string;
+  /** 어느 자료의 폼인가: data-keep, 없으면 폼 id, 없으면 식별 숨은 칸들(formMatch.FORM_KEYS)의 값 */ ident: string;
   /** 보이는 칸 이름(정렬) */ names: string[];
 };
 
@@ -20,8 +18,7 @@ export type FormMark = {
 export function identOf(id: string, hidden: [string, string][], keep = ""): string {
   if (keep) return `@${keep}`;
   if (id) return `#${id}`;
-  const known = new Set<string>(IDENT_FIELDS);
-  return JSON.stringify(hidden.filter(([n]) => known.has(n)));
+  return JSON.stringify(hidden.filter(([n]) => FORM_KEYS.has(n)).sort((a, b) => (a.join("\0") < b.join("\0") ? -1 : 1)));
 }
 
 /** 지급예정일을 고치는 폼의 data-keep: 승인 폼에 함께 있든 날짜만 저장하는 폼이든, 목록이든 요청서든 같은 이름이다 */
@@ -29,19 +26,27 @@ export const dueKeep = (num: number) => `pay-due:${num}`;
 
 const sameNames = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
+/** 겹치는 칸이 있고, 한쪽 칸 이름이 다른 쪽에 모두 들어 있나 */
+const covers = (a: string[], b: string[]) => {
+  const both = a.filter((n) => b.includes(n)).length;
+  return both > 0 && both === Math.min(a.length, b.length);
+};
+
 /** 같은 표식의 폼이 여럿일 때 그 가운데 몇 번째인가 */
 export const ordOf = (forms: FormMark[], at: number) =>
   forms.slice(0, at).filter((f) => f.ident === forms[at].ident && sameNames(f.names, forms[at].names)).length;
 
 /**
  * 적던 폼의 자리(없으면 -1). 같은 자료의 폼이 화면에서 사라졌으면 다른 폼에 채우지 않는다.
- * 고르면 칸이 더 생기는 폼(반려 사유 「기타」 등)은 칸 이름이 달라도 그 자료의 폼이 하나뿐이면 그 폼이다.
+ * 고르면 칸이 더 생기는 폼(반려 사유 「기타」 등)은 칸 이름이 달라도 그 자료의 폼이 하나뿐이거나, 한쪽 칸이 다른 쪽을 담는 폼이 하나뿐이면 그 폼이다.
  */
 export function findForm(want: FormMark & { ord: number }, forms: FormMark[]): number {
   const own = forms.map((f, i) => ({ f, i })).filter(({ f }) => f.ident === want.ident);
   const same = own.filter(({ f }) => sameNames(f.names, want.names));
   if (same.length) return same[want.ord]?.i ?? -1;
-  return own.length === 1 && own[0].f.names.some((n) => want.names.includes(n)) ? own[0].i : -1;
+  if (own.length === 1) return own[0].f.names.some((n) => want.names.includes(n)) ? own[0].i : -1;
+  const near = own.filter(({ f }) => covers(f.names, want.names));
+  return near.length === 1 ? near[0].i : -1;
 }
 
 /**

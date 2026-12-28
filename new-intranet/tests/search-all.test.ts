@@ -11,6 +11,7 @@ import { listCardUses } from "@/lib/repo/cards";
 import { listPayments } from "@/lib/repo/payments";
 import { listProjects } from "@/lib/repo/projects";
 import { SEARCH_EACH, searchable, searchAll } from "@/lib/repo/search";
+import { likeStart } from "./likeStart";
 
 const MARK = "__t찾기82";
 const MONEY = 918273645;
@@ -22,10 +23,10 @@ const other = m({ neo_id: "__t82b", neo_subteam: "__t팀B" });
 let up = false;
 let pro = 0, pay = 0;
 const clear = async () => {
-  await exec("DELETE FROM QUOTATION_PAYMENT WHERE pay_wirteid LIKE '\\_\\_t82%'");
-  await exec("DELETE FROM CARD_USED WHERE writeID LIKE '\\_\\_t82%'");
-  await exec("DELETE FROM fone_project WHERE writeid LIKE '\\_\\_t82%'");
-  await exec("DELETE FROM fone_partners WHERE company LIKE '\\_\\_t찾기82%'");
+  await exec("DELETE FROM QUOTATION_PAYMENT WHERE pay_wirteid LIKE ?", [likeStart("__t82")]);
+  await exec("DELETE FROM CARD_USED WHERE writeID LIKE ?", [likeStart("__t82")]);
+  await exec("DELETE FROM fone_project WHERE writeid LIKE ?", [likeStart("__t82")]);
+  await exec("DELETE FROM fone_partners WHERE company LIKE ?", [likeStart("__t찾기82")]);
 };
 beforeAll(async () => {
   up = await dbUp();
@@ -89,13 +90,13 @@ describe("찾기 결과 (로컬 DB)", () => {
     const name = "홍길동82";
     const me = m({ neo_id: "__t82me", neo_name: name });
     const count = async () => (await listCardUses({ year: "all", mine: true, any: MARK }, me, 0, 1)).total;
-    await exec("DELETE FROM fone_member WHERE neo_id LIKE '\\_\\_t82%'");
+    await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [likeStart("__t82")]);
     try {
       expect(await count()).toBe(SEARCH_EACH + 2); // 사용자 이름이 나
       await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES ('__t82twin', ?, '기획실', '__t팀A', '', 1)", [name]);
       expect(await count()).toBe(0);
     } finally {
-      await exec("DELETE FROM fone_member WHERE neo_id LIKE '\\_\\_t82%'");
+      await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [likeStart("__t82")]);
     }
   });
   it("프로젝트 번호·금액·P.NO·사용자로", async (ctx) => {

@@ -11,13 +11,14 @@ import { exec, pool, tx } from "@/lib/db";
 import { lastEdit } from "@/lib/repo/lastEdit";
 import { logApproval } from "@/lib/repo/projects";
 import { RESTORE_LOST_MARK } from "@/lib/restoreHold";
+import { likeStart } from "./likeStart";
 
 const KIM = { neo_id: "__t37kim", neo_name: "김시험" };
 const LEE = { neo_id: "__t37lee", neo_name: "이시험" };
 /** 실제 자료에 없는 번호 */
 const N = 2100000037;
 let up = false;
-const clear = () => exec("DELETE FROM app_audit_log WHERE actor_id LIKE '\\_\\_t37%' OR target_num = ? OR pro_num = ?", [N, N]);
+const clear = () => exec("DELETE FROM app_audit_log WHERE actor_id LIKE ? OR target_num = ? OR pro_num = ?", [likeStart("__t37"), N, N]);
 beforeAll(async () => { up = await dbUp(); });
 beforeEach(async () => { if (up) await clear(); });
 afterAll(async () => {

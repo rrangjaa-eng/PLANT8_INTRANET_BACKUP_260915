@@ -41,6 +41,7 @@ import { insertLine } from "@/lib/repo/lines";
 import { CARD_VER, cardDeleteSeen, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 import { verOf } from "@/lib/ver";
 import { projectApprove, removeProject } from "@/app/(app)/projects/actions";
+import { likeStart } from "./likeStart";
 
 const T = "__r검사팀", CARD = "__r0000";
 const staff = { neo_no: 0, neo_id: "__r_staff", neo_name: "알직원", neo_team: "기획실", neo_subteam: T, neo_manager: "", neo_auth: 1, neo_mail: null } as Member;
@@ -52,7 +53,7 @@ const cat = { cate1: 43, cate2: 1000, cate1_text: "__r분류", cate2_text: "__r�
 
 let up = false;
 let pro = 0, other = 0;
-const dropMembers = () => exec("DELETE FROM fone_member WHERE neo_id LIKE '\\_\\_r\\_%'");
+const dropMembers = () => exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [likeStart("__r_")]);
 const make = async () =>
   (await insertProject({ client: "__r", client_kor: "알고객", client_name: "", team: "기획실", subteam: T, project_quotation: 0, start_date: "2026.01.05", end_date: "", project_place: "", project_target: "",
     project_name: "__알행사", po_gbn: "N", po_number: "", description: "", common_project: "team" }, staff.neo_id, [], "2026-01-01 10:00:00")).id;
@@ -156,6 +157,24 @@ describe("프로젝트 승인은 잠근 뒤 지금 규칙으로 다시 본다", 
     await flags(pro, "YYNY");
     expect(projectActions(ceo, (await getProject(pro))!, lead.neo_id)).toContain("ceoCancel");
     expect((await approve(ceo, "ceoCancel", why)).msg).toMatch(/승인을 취소했습니다/);
+    expect(await flagsOf(pro)).toBe("NNNN");
+  });
+});
+
+describe("처리하지 못한 프로젝트 결재의 안내", () => {
+  it("누른 대로 이미 처리돼 있을 때만 완료 쪽 안내이고, 처리되지 않았으면 오류다", async (ctx) => {
+    if (!up) return ctx.skip();
+    // 이미 팀장 승인됨(다음 결재 대기)
+    await flags(pro, "YYNN");
+    expect(await approve(lead, "leader")).toEqual({ msg: expect.stringMatching(/^이미 처리된 결재입니다/), error: undefined });
+    // 요청 칸이 비어 있을 뿐 반려된 적이 없다: 반려된 것처럼 보이지 않는다
+    await flags(pro, "NNNN");
+    expect(await approve(lead, "leaderReject", why)).toEqual({ msg: undefined, error: expect.any(String) });
+    expect(await approve(lead, "leader")).toEqual({ msg: undefined, error: expect.any(String) });
+    // 정말 반려되어 돌아온 것을 옛 화면에서 다시 반려하면 안내다
+    expect((await approve(staff, "manager")).msg).toMatch(/승인요청했습니다/);
+    expect((await approve(lead, "leaderReject", why)).msg).toMatch(/반려했습니다/);
+    expect(await approve(lead, "leaderReject", why)).toEqual({ msg: expect.any(String), error: undefined });
     expect(await flagsOf(pro)).toBe("NNNN");
   });
 });
@@ -301,7 +320,14 @@ describe("프로젝트 삭제는 목록에서 본 내용일 때만", () => {
     await exec("INSERT INTO app_ledger (pro_num, year, sales, cost, memo, by_id, by_name, updated_at) VALUES (?, 2026, 1, 1, '', 'x', 'x', '2026-01-01 00:00:00')", [n]);
     was = await delSeen();
     await exec("UPDATE app_ledger SET sales = 2 WHERE pro_num = ?", [n]);
-    expect((await call(removeProject, { ...admin, neo_id: staff.neo_id }, { pro_num: String(n), back: "/projects", _ver: was })).error).toMatch(/그래서 지우지 않았습니다/);
+    // 대조표가 있는 프로젝트는 관리팀만 지운다: 등록자가 관리팀인 때 (삭제도 잠근 뒤 직원 표의 지금 팀으로 본다)
+    const role = (m: Member) => exec("UPDATE fone_member SET neo_team = ?, neo_subteam = ?, neo_manager = ? WHERE neo_id = ?", [m.neo_team, m.neo_subteam, m.neo_manager, staff.neo_id]);
+    await role(admin);
+    try {
+      expect((await call(removeProject, { ...admin, neo_id: staff.neo_id }, { pro_num: String(n), back: "/projects", _ver: was })).error).toMatch(/그래서 지우지 않았습니다/);
+    } finally {
+      await role(staff);
+    }
     await exec("DELETE FROM app_ledger WHERE pro_num = ?", [n]);
     expect((await del(await delSeen())).msg).toMatch(/견적 항목 1건도 함께/);
     expect(await getProject(n)).toBeUndefined();

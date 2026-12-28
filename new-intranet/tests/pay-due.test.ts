@@ -38,9 +38,9 @@ describe("지급예정일 저장·승인", () => {
     }
   });
   it("여러 건 저장: 고른 줄마다 저장된 날짜를 그 폼으로 함께 보내고, 저장되면 적던 날짜 대신 저장된 날짜를 보인다", () => {
-    const html = renderToStaticMarkup(createElement(PayDueField, { saved: "", wish: A, form: "due-7", bulk: { pick: "pick-7", name: "_due_seen_7", form: "due-many" } }));
+    const html = renderToStaticMarkup(createElement(PayDueField, { seen: "3/", saved: "", wish: A, form: "due-7", bulk: { pick: "pick-7", name: "_due_seen_7", form: "due-many" } }));
     const sent = (name: string) => html.match(/<input type="hidden"[^>]*>/g)!.filter((x) => x.includes(`name="${name}"`));
-    for (const [name, form, value] of [["_due_seen", "due-7", ""], ["_due_shown", "due-7", A], ["_due_seen_7", "due-many", ""]]) {
+    for (const [name, form, value] of [["_due_seen", "due-7", "3/"], ["_due_shown", "due-7", A], ["_due_seen_7", "due-many", "3/"]]) {
       expect(sent(name), name).toHaveLength(1);
       expect(sent(name)[0]).toContain(`form="${form}"`);
       expect(sent(name)[0]).toContain(`value="${value}"`); // 미리 넣은 희망일이 아니라 저장된 값

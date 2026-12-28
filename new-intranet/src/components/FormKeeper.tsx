@@ -4,6 +4,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
 import { REFILLED, SENT } from "./ActionForm";
 import { DROPPED, markDirty, unmarkDirty } from "./dirtyForms";
+import { fieldKeys } from "@/lib/formMatch";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { clearLeft, leave, LeftOver, type Why } from "./leftOver";
@@ -33,15 +34,16 @@ import { baseAfter, findForm, identOf, oldTexts, ordOf, type FormMark } from "@/
  * 적던 사람(who, 로그인한 직원 번호)도 함께 적어, 공용 PC에서 다른 사람이 로그인하면 채우지 않고 버린다(동시-19).
  */
 /**
+ * key: 칸의 이름표(formMatch.fieldKeys). 체크 칸은 값으로 부른다: 줄 차례가 바뀌어도 고른 건을 알아본다.
  * orig: 화면을 열 때(또는 마지막으로 서버가 그려 준) 값. 체크 칸은 체크 여부, 하나만 고르는 칸(라디오)은 고른 값. 모르면 없음(그냥 채운다). open: 겹친 표시가 붙어 있고 아직 정하지 않았다
  * text: 내가 고친 칸만 「라벨: 값」. 고치지 않은 칸은 없음
  */
-type Field = [name: string, index: number, value: string, checked: boolean | null, orig?: string | boolean, open?: boolean, text?: string];
+type Field = [key: string, value: string, checked: boolean | null, orig?: string | boolean, open?: boolean, text?: string];
 /**
  * 적어 두는 꼴의 판 번호. Rec·Field 나 부품이 맡기는 값(keepGroup 의 orig·mine·open)의 꼴을 바꾸면 하나 올린다.
  * 배포 전 화면이 적어 둔 것을 새 화면이 읽으면 꼴이 달라 되채우기 전체가 멈췄다(3차 검토 8). 판이 다르면 채우지 않고, 적던 글(Pack.texts)만 알린다(5차 검토 12).
  */
-const FMT = 5;
+const FMT = 6;
 /** 폼 하나에 적던 것 */
 type Rec = {
   path: string; fields: Field[];
@@ -123,8 +125,8 @@ function markBase(fresh = false) {
   }
 }
 
-function each(form: HTMLFormElement, fn: (el: El, index: number, type: string) => void) {
-  const count: Record<string, number> = {};
+function each(form: HTMLFormElement, fn: (el: El, key: string, type: string) => void) {
+  const keyOf = fieldKeys();
   const seenRadio = new Set<string>();
   for (const el of Array.from(form.elements)) {
     if (!isEl(el) || !el.name || el.name.startsWith("$") || el.name.startsWith("_")) continue;
@@ -134,8 +136,7 @@ function each(form: HTMLFormElement, fn: (el: El, index: number, type: string) =
       if (seenRadio.has(el.name)) continue;
       seenRadio.add(el.name);
     }
-    const i = (count[el.name] = (count[el.name] ?? -1) + 1);
-    fn(el, i, type);
+    fn(el, keyOf(el.name, type, el.value), type);
   }
 }
 const posts = () => Array.from(document.forms).filter((f) => !isGet(f));
@@ -165,13 +166,13 @@ function snapshot(form: HTMLFormElement): Rec {
   const fields: Field[] = [];
   const pass: Rec["pass"] = [];
   const nokeep = form.dataset.nokeep !== undefined;
-  if (!nokeep) each(form, (el, i, type) => {
+  if (!nokeep) each(form, (el, key, type) => {
     if (type === "password" && el.value && location.pathname !== "/login") pass.push([el.name, labelOf(el)]);
     if (SKIP.has(type)) return;
     const v = valueOf(el, type);
     const orig = base.get(el);
     const text = locked(el) || (orig !== undefined && sameField(orig, v, el.name)) ? undefined : `${labelOf(el)}: ${shown(el, type, v) || "(빈칸)"}`;
-    fields.push([el.name, i, typeof v === "string" ? v : el.value, typeof v === "boolean" ? v : null, orig, clashes.has(el), text]);
+    fields.push([key, typeof v === "string" ? v : el.value, typeof v === "boolean" ? v : null, orig, clashes.has(el), text]);
   });
   const groups = nokeep ? [] : groupsOf(form).flatMap(({ it }) => keptOf(it) ?? []);
   const forms = posts();
@@ -298,10 +299,10 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
   if (once && rec.once && form !== other?.form) once.value = rec.once;
   let changed = false;
   let missing = 0;
-  const saved = new Map(rec.fields.map((f) => [`${f[0]}#${f[1]}`, f]));
+  const saved = new Map(rec.fields.map((f) => [f[0], f]));
+  // 체크 칸은 값(「무엇에 체크했나」)까지 이름표다: 그사이 대상이 바뀌었으면(비슷한 업체가 더 생김 등) 본 적 없는 것에 체크하지 않고 글로 남긴다
   const seen = new Set<string>();
-  each(form, (el, i, type) => {
-    const key = `${el.name}#${i}`;
+  each(form, (el, key, type) => {
     if (type === "password" && !el.value && !other?.own.has(el) && rec.pass.some(([n]) => n === el.name)) {
       if (!decided.has(key)) notePass(el);
       decided.set(key, { fill: null });
@@ -312,21 +313,16 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
     seen.add(key);
     if (other?.own.has(el)) return;
     if (locked(el)) {
-      if (f[6]) left.push(f[6]);
+      if (f[5]) left.push(f[5]);
       missing++; // 고르면 열리는 칸이면 열린 뒤 채운다
       return;
     }
-    const mine: string | boolean = isBox(type) ? !!f[3] : f[2];
-    // 체크 칸의 값(value)은 「무엇에 체크했나」다. 그사이 대상이 바뀌었으면(비슷한 업체가 더 생김 등) 본 적 없는 것에 체크하지 않는다
-    if (isBox(type) && (f[3] === null || f[2] !== el.value)) {
-      if (f[6]) left.push(f[6]);
-      return;
-    }
+    const mine: string | boolean = isBox(type) ? !!f[2] : f[1];
     const now = valueOf(el, type);
     let d = decided.get(key);
     if (!d) {
       const server = savedNow(now, mine, base.get(el));
-      const m = f[4] === undefined ? { value: mine } : mergeMine<string | boolean>(f[4], mine, server, (a, b) => sameField(a, b, el.name), f[5]);
+      const m = f[3] === undefined ? { value: mine } : mergeMine<string | boolean>(f[3], mine, server, (a, b) => sameField(a, b, el.name), f[4]);
       d = { fill: Object.is(m.value, now) && m.clash === undefined ? null : m.value };
       decided.set(key, d);
       base.set(el, server); // 다음 저장의 기준값
@@ -337,7 +333,7 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
     }
     if (d.fill === null || now === d.fill) return;
     if (!canHold(el, type, d.fill)) {
-      if (f[6]) left.push(f[6]);
+      if (f[5]) left.push(f[5]);
       missing++;
       return;
     }
@@ -347,7 +343,7 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
     if (valueOf(el, type) !== d.fill) missing++;
   });
   missing += saved.size - seen.size;
-  for (const [key, f] of saved) if (!seen.has(key) && f[6]) left.push(f[6]);
+  for (const [key, f] of saved) if (!seen.has(key) && f[5]) left.push(f[5]);
   for (const [name, label] of rec.pass) if (![...form.elements].some((e) => isEl(e) && e.name === name)) left.push(passText(label));
   const groups = new Map(groupsOf(form).map((x) => [x.g.key, x]));
   for (const x of rec.groups) {
@@ -388,7 +384,7 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
 
 const passText = (label: string) => `${label}: 비밀번호는 보관하지 않습니다`;
 /** 적던 것 전부(고친 것만)를 글로 */
-const textsOf = (rec: Rec) => [...rec.fields.flatMap((f) => f[6] ?? []), ...rec.pass.map(([, l]) => passText(l)), ...rec.groups.map((g) => g.text)].filter(Boolean);
+const textsOf = (rec: Rec) => [...rec.fields.flatMap((f) => f[5] ?? []), ...rec.pass.map(([, l]) => passText(l)), ...rec.groups.map((g) => g.text)].filter(Boolean);
 /** 채우지 못한 것을 남긴다. 같은 폼을 다시 보내면 앞서 남긴 글을 바꿔 적는다. 식별 칸이 없는 폼이 여럿일 수 있어 칸 이름까지 넣어 가린다(5차 검토 63) */
 const leaveOf = (rec: Rec, texts: string[], why?: Why) => leave(`form:${rec.mark.ident}|${rec.mark.names.join()}#${rec.mark.ord}`, texts.filter(Boolean), why);
 
@@ -432,11 +428,11 @@ function hold(form: HTMLFormElement) {
   if (!form.isConnected || isGet(form)) return;
   const own = new WeakSet<object>();
   const rec = snapshot(form);
-  const typed = new Set(rec.fields.filter((f) => f[6]).map((f) => `${f[0]}#${f[1]}`));
+  const typed = new Set(rec.fields.filter((f) => f[5]).map((f) => f[0]));
   const els: El[] = [];
-  each(form, (el, i, type) => {
+  each(form, (el, key, type) => {
     own.add(el);
-    if (typed.has(`${el.name}#${i}`) || (type === "password" && rec.pass.some(([n]) => n === el.name))) els.push(el);
+    if (typed.has(key) || (type === "password" && rec.pass.some(([n]) => n === el.name))) els.push(el);
   });
   const items = form.dataset.nokeep !== undefined ? [] : groupsOf(form).filter(({ g }) => !g.locked?.()).map(({ it }) => it);
   items.forEach((it) => own.add(it));

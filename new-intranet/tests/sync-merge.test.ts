@@ -181,6 +181,14 @@ describe("바뀐 것만 반영", () => {
     await run(`CREATE TABLE ${D(lv, "app_payment_account")} (pay_num INT PRIMARY KEY, bank VARCHAR(30), account_no VARCHAR(40), holder VARCHAR(100))`);
     await run(`CREATE TABLE ${D(lv, "app_member_auth")} (neo_id VARCHAR(45) PRIMARY KEY)`);
     await run(`CREATE TABLE ${D(lv, "app_payment_amount")} (pay_num INT PRIMARY KEY, supply BIGINT, tax_amount BIGINT, pay_money VARCHAR(45) NULL, tax VARCHAR(45) NULL)`);
+    await run(createTableSql("app_audit_log", lv));
+    // 예전 인트라넷에서 지운 카드·업체에 남은 중지 표시와 나눠 둔 계좌(가리키는 곳 1은 없고 2는 있다)
+    await run(`CREATE TABLE ${D(lv, "fone_card")} (num INT PRIMARY KEY)`);
+    await run(`CREATE TABLE ${D(lv, "fone_partners")} (num INT PRIMARY KEY)`);
+    await run(`CREATE TABLE ${D(lv, "app_card_off")} (card_id INT PRIMARY KEY)`);
+    await run(`CREATE TABLE ${D(lv, "app_partner_account")} (partner_num INT PRIMARY KEY)`);
+    for (const x of ["fone_card", "fone_partners"]) await run(`INSERT INTO ${D(lv, x)} VALUES (2)`);
+    for (const x of ["app_card_off", "app_partner_account"]) await run(`INSERT INTO ${D(lv, x)} VALUES (1), (2)`);
     await run(`INSERT INTO ${D(lv, "app_ledger")} VALUES (10, 2026)`);
     await run(`INSERT INTO ${D(lv, "app_project_carry")} VALUES (11, 2027), (12, 2027)`);
     await run(`INSERT INTO ${D(lv, "app_payment_due")} VALUES (20, '2026-12-10'), (21, '2026-12-10'), (22, '2026-12-10'), (23, '2026-12-10')`);
@@ -230,7 +238,14 @@ describe("바뀐 것만 반영", () => {
       { kind: "양쪽수정", tbl: "QUOTATION_LINE", pk: "1" },
       { kind: "중복의심", tbl: "QUOTATION_PAYMENT", pk: String(NATIVE_ID_START) },
     ]);
-    expect(r.tidied).toBe(7);
+    expect(r.tidied).toBe(9);
+    expect(await all(`SELECT card_id n FROM ${D(lv, "app_card_off")} UNION ALL SELECT partner_num FROM ${D(lv, "app_partner_account")}`)).toEqual([{ n: 2 }, { n: 2 }]);
+    // 남아 있는 건에서 직원이 정한 값을 치운 것(12의 이월, 21의 지급예정일)은 변경 기록에도 남는다. 건째 없어진 것(11·20)은 적지 않는다
+    const notes = await all<{ kind: string; target_num: number; pro_num: number; actor_name: string; title: string; detail: string }>(`SELECT kind, target_num, pro_num, actor_name, title, detail FROM ${D(lv, "app_audit_log")} ORDER BY kind`);
+    expect(notes.map((x) => ({ ...x, detail: JSON.parse(x.detail) }))).toEqual([
+      { kind: "payment", target_num: 21, pro_num: 12, actor_name: "예전 인트라넷", title: "P.NO 21 · 나", detail: { changes: { pay_due: ["2026.12.10", ""] }, note: "반려되었거나 승인요청이 취소되어 지급예정일을 지움" } },
+      { kind: "project", target_num: 12, pro_num: 12, actor_name: "예전 인트라넷", title: "이월", detail: { changes: { carry_year: ["2027", ""] }, note: "행사 시작일이 바뀌어 이월(2027년)을 지움" } },
+    ]);
   });
   it("예전 인트라넷에서 지운 프로젝트도 화면 삭제와 같은 규칙으로 지운다: 새 인트라넷에 페이먼트·법카·승인요청 뒤 줄이 있으면 남긴다 (점검)", async (ctx) => {
     if (!up) return ctx.skip();
@@ -1005,7 +1020,7 @@ describe("예전 인트라넷 반영 중의 결재·지급희망일 사유·대�
 
   it("예전 인트라넷에서 지급희망일이 바뀌면 옛 날짜의 사유를 치우고, 날짜가 그대로면 둔다", async (ctx) => {
     if (!up) return ctx.skip();
-    await setup((d) => [`CREATE TABLE ${T(d, "fone_project")} ${PROJ}`, `CREATE TABLE ${T(d, "QUOTATION_PAYMENT")} ${PAY}`, `INSERT INTO ${T(d, "QUOTATION_PAYMENT")} VALUES ${[20, 21, 22, 23].map((n) => pay(n)).join()}`], ["app_payment_note"]);
+    await setup((d) => [`CREATE TABLE ${T(d, "fone_project")} ${PROJ}`, `CREATE TABLE ${T(d, "QUOTATION_PAYMENT")} ${PAY}`, `INSERT INTO ${T(d, "QUOTATION_PAYMENT")} VALUES ${[20, 21, 22, 23].map((n) => pay(n)).join()}`], ["app_payment_note", "app_audit_log"]);
     await run(`INSERT INTO ${T(lv, "app_payment_note")} (pay_num, date_reason, updated_at) VALUES (20,'급함',NOW()),(21,'급함',NOW()),(22,'급함',NOW()),(23,'급함',NOW())`);
     await run(`UPDATE ${T(st, "QUOTATION_PAYMENT")} SET pay_date='2026-06-01' WHERE num IN (20, 23)`);
     await run(`UPDATE ${T(st, "QUOTATION_PAYMENT")} SET pay_money='200' WHERE num = 21`);
@@ -1013,6 +1028,8 @@ describe("예전 인트라넷 반영 중의 결재·지급희망일 사유·대�
     await run(`UPDATE ${T(lv, "QUOTATION_PAYMENT")} SET pay_date='2026-05-20' WHERE num = 23`); // 양쪽에서 고침 → 새 인트라넷 날짜와 사유를 둔다
     await mergeAws(c!, names, { originKnown: true });
     expect(await all(`SELECT pay_num FROM ${T(lv, "app_payment_note")} ORDER BY pay_num`)).toEqual([{ pay_num: 21 }, { pay_num: 22 }, { pay_num: 23 }]);
+    const notes = await all<{ n: number; detail: string }>(`SELECT target_num n, detail FROM ${T(lv, "app_audit_log")} WHERE kind = 'payment'`);
+    expect(notes.map((x) => [x.n, JSON.parse(x.detail)])).toEqual([[20, { changes: { pay_date_reason: ["급함", ""] }, note: "지급희망일이 바뀌어 옛 날짜의 사유를 지움" }]]);
   });
 
   it("대표가 직접 올린 건의 내용이나 묶인 견적 줄이 바뀌면 대표 승인이 자동으로 끝나지 않게 기록을 남긴다", async (ctx) => {

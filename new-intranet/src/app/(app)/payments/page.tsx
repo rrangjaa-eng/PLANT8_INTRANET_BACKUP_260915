@@ -12,7 +12,7 @@ import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
 import { listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
 import { getProject, projectYears } from "@/lib/repo/projects";
-import { dueChanges } from "@/lib/repo/paymentSigns";
+import { dueChanges, listSigns } from "@/lib/repo/paymentSigns";
 import { personNames } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
@@ -106,11 +106,13 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/payments" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/payments" + qs({ ...params, page });
-  // 등록 계좌와 다름: 이 목록에서 바로 결재할 수 있는 건만 견준다 (끝난 옛 건까지 표시하면 경고가 묻힌다)
-  const [why, accDiff, moved] = await Promise.all([
+  // 등록 계좌와 다름, 요청서의 표시(listSigns): 이 목록에서 바로 결재할 수 있는 건만 견준다 (끝난 옛 건까지 표시하면 경고가 묻힌다)
+  const approvable = list.filter((p) => paymentActions(me, p).some((a) => a.endsWith("Approve")));
+  const [why, accDiff, moved, signs] = await Promise.all([
     dateReasons(list.map((p) => p.num)),
-    accountMismatch(list.filter((p) => paymentActions(me, p).some((a) => a.endsWith("Approve")))),
+    accountMismatch(approvable),
     dueChanges(list),
+    listSigns(approvable),
   ]);
   const names = new Map([...members.values()].map((w) => [w.neo_id, w.name]));
   /** 관리팀: 고른 건의 지급예정일을 한 번에 저장하는 폼 (지급예정일을 고칠 수 있는 줄이 있을 때만) */
@@ -202,7 +204,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
               const canApprove = adminTeam && paymentActions(me, p).includes("adminApprove");
               return (
               <tr key={p.num} className={yes(p.REQ_CEO) ? "done" : undefined}>
-                <PayLeadCells p={p} />
+                <PayLeadCells p={p} signs={signs.get(p.num)} />
                 <PayMoneyCell p={p} gap={gap} acc={accDiff.get(p.num)} />
                 <PayWishCell p={p} why={why.get(p.num)} />
                 {/* 지급예정일: 관리팀은 승인요청이 올라오면 날짜만 따로 저장할 수 있고(희망일이 미리 들어가 있다), 승인하면 칸의 날짜가 함께 저장된다. 다른 사람은 보기만 한다 */}

@@ -63,7 +63,7 @@ function PayRow({ me, st, box, sc, item: { p, show }, mixed }: Sorted & { item: 
   // 지급예정일 칸은 지급예정일 권한(rules.ts paymentDueEditable)으로 정한다. 관리팀 승인 단추가 있으면 승인과 함께 보내고, 없으면(자기 건 등) 날짜만 따로 저장한다
   return (
     <tr>
-      <PayLeadCells p={p} waiting />
+      <PayLeadCells p={p} waiting signs={box.signs.get(p.num)} />
       <PayMoneyCell p={p} gap={gap} acc={box.accDiff.get(p.num)} />
       <PayWishCell p={p} why={box.why.get(p.num)} />
       <PayDueCell p={p} editable={paymentDueEditable(me, p)} approveForm={show.includes("adminApprove")} back={backOf(sc)} />

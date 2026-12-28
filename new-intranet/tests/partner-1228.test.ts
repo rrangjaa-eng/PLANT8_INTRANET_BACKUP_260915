@@ -26,6 +26,7 @@ import { getPartner, holdPartner, insertPartner, listPartners, PARTNER_VER, part
 import { accountMismatch, partnerAccounts, payeesOf, savePartnerAccount } from "@/lib/repo/accounts";
 import { removePartner, savePartner, togglePartner } from "@/app/(app)/partners/actions";
 import PartnersPage from "@/app/(app)/partners/page";
+import { likeStart } from "./likeStart";
 
 const admin: Member = { neo_no: 0, neo_id: "__p28_admin", neo_name: "업체시험", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
 const T = "__p28";
@@ -64,9 +65,9 @@ let up = false;
 const clean = async () => {
   await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
   await exec("DELETE FROM fone_project WHERE pro_num = ?", [PRO]);
-  await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE '\\_\\_p28%'");
-  await exec("DELETE A FROM app_partner_info A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE '\\_\\_p28%'");
-  await exec("DELETE FROM fone_partners WHERE company LIKE '\\_\\_p28%'");
+  await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ?", [likeStart("__p28")]);
+  await exec("DELETE A FROM app_partner_info A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ?", [likeStart("__p28")]);
+  await exec("DELETE FROM fone_partners WHERE company LIKE ?", [likeStart("__p28")]);
   await exec("DELETE FROM app_audit_log WHERE actor_id = '__p28_admin'");
 };
 beforeAll(async () => {

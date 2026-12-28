@@ -21,6 +21,7 @@ import { getSettings, readSettingsNow, saveSettings, settingsVer } from "@/lib/s
 import { SECTION_KEYS } from "@/lib/settingsRules";
 import { deleteLedger, getLedger, ledgerSig, lockLedger, saveLedger } from "@/lib/repo/ledger";
 import { tx } from "@/lib/db";
+import { likeStart } from "./likeStart";
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -129,15 +130,15 @@ const mver = async (no: number) => verOf(await getMemberByNo(no), MEMBER_VER);
 let perAuditBefore: string | undefined;
 
 async function cleanup() {
-  await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM fone_partners WHERE company LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ? OR CATE_TIT LIKE ?", [`${T}%`, `${T}%`]);
-  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM app_member_auth WHERE neo_id LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM app_session_cut WHERE neo_id LIKE ?", [`${T}%`]);
-  await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [`${T}%`]);
+  await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_partners WHERE company LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ? OR CATE_TIT LIKE ?", [likeStart(T), likeStart(T)]);
+  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM app_member_auth WHERE neo_id LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM app_session_cut WHERE neo_id LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [likeStart(T)]);
   await exec("DELETE G FROM app_ledger G JOIN fone_project P ON P.pro_num = G.pro_num WHERE P.project_name = ?", [`${T}대조표`]);
   await exec("DELETE FROM fone_project WHERE project_name = ?", [`${T}대조표`]);
 }

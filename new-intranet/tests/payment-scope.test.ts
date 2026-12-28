@@ -13,6 +13,8 @@ import { getProject, projectSeen, rejectProject, setProjectFlag } from "@/lib/re
 import { renameSubteam } from "@/lib/repo/members";
 import { paymentActions } from "@/lib/rules";
 import { verOf } from "@/lib/ver";
+import { dueSeenOf } from "@/lib/round";
+import { likeStart } from "./likeStart";
 
 const m = (o: Partial<Member>): Member => ({
   neo_no: 1, neo_id: "u", neo_name: "사람", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null, ...o,
@@ -203,7 +205,7 @@ describe("법인카드 열람 범위 (사용자 결정 2026-11-25, 로컬 DB)", 
   const MARK = "__t_scope_card";
   let up = false;
   beforeAll(async () => { up = await dbUp(); });
-  afterAll(async () => { if (up) await exec("DELETE FROM CARD_USED WHERE used_reason LIKE ?", [`${MARK.replace(/_/g, "\\_")}%`]); });
+  afterAll(async () => { if (up) await exec("DELETE FROM CARD_USED WHERE used_reason LIKE ?", [likeStart(MARK)]); });
   it("행사 없는 내역: 같은 팀·등록한 본인·경영관리, 「대표」 팀 내역은 경영관리만", async (ctx) => {
     if (!up) return ctx.skip();
     const add = (tag: string, subteam: string, writer: string) =>
@@ -501,7 +503,7 @@ describe("결재한 팀·저장하는 순간의 자격·변경 기록 묶음 (20
     },
     {
       name: "지급예정일(saveDueChecked)", by: "admin",
-      seen: async () => "", run: (me) => saveDueChecked(pay, { iso: "2099-12-01", seen: "", shown: "" }, me),
+      seen: async () => dueSeenOf((await getPayment(pay))!), run: (me, seen) => saveDueChecked(pay, { iso: "2099-12-01", seen, shown: "" }, me),
       done: async () => (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [pay]))?.d, want: "2099-12-01",
     },
     {

@@ -16,10 +16,9 @@ import type { Member } from "@/lib/roles";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { getPayment, lockPaymentWithLines, PAYMENT_LOCK_TX } from "@/lib/repo/payments";
 import { CARD_MASTER_VER, CATE1_VER, CLIENT_VER, getCard, getCate1, getClient, holdCard, holdClient, insertCard, insertCate1, renameCate1, resolveCategory, updateCard, updateClient } from "@/lib/repo/masters";
+import { likeStart } from "./likeStart";
 
 const T = "__t_breadth";
-/** LIKE 에서 「_」는 아무 글자 하나라, 그대로 쓰면 이름이 비슷한 남의 자료까지 지운다 */
-const LIKE_T = `${T.replace(/_/g, "\\_")}%`;
 const admin = { neo_id: `${T}_a`, neo_name: "관리", neo_team: "경영관리", neo_subteam: "경영관리", neo_manager: "팀장아님" } as Member;
 let up = false;
 let PRO = 0, pay = 0, l1 = 0, l2 = 0, cardA = 0, cardB = 0, clientB = 0, cate = 0;
@@ -44,6 +43,9 @@ beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
   await applySchema(pool());
+  // 결재·저장은 잠근 뒤 직원 표의 지금 역할로 다시 본다(projects.actingMember): 누르는 사람이 직원 표에 있어야 한다
+  await exec("DELETE FROM fone_member WHERE neo_id = ?", [admin.neo_id]);
+  await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,?,?,?,1)", [admin.neo_id, admin.neo_name, admin.neo_team, admin.neo_subteam, admin.neo_manager]);
   // 번호는 자동 발급: 고정 번호를 쓰면 이미 있는 프로젝트를 덮어쓰고 정리할 때 지울 수 있다
   PRO = (await exec("INSERT INTO fone_project (project_name) VALUES (?)", [T])).insertId;
   const line = async () =>
@@ -61,12 +63,13 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!up) return;
+  await exec("DELETE FROM fone_member WHERE neo_id = ?", [admin.neo_id]);
   await exec("DELETE FROM app_payment_line WHERE pay_num = ?", [pay]);
   await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [pay]);
   await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?, ?)", [l1, l2]);
   await exec("DELETE FROM fone_project WHERE pro_num = ?", [PRO]);
-  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [LIKE_T]);
-  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [LIKE_T]);
+  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [likeStart(T)]);
   await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_num = ?", [cate]);
   await pool().end();
 });

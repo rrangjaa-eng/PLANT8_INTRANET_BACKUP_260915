@@ -86,9 +86,9 @@ export type ProjectFilter = {
  * 찾는 글자가 견적 항목의 업체명에 맞는 프로젝트 번호를 한 번만 구해 조건에 붙인다. 견적 항목 표 전체를 훑는 일이라,
  * 목록·건수·합계 질의마다 다시 훑으면 찾기 한 번에 여섯 번이 된다. 목록 화면은 한 번 불러 세 질의에 함께 넘긴다.
  */
-export async function withCompanyMatch(f: ProjectFilter): Promise<ProjectFilter> {
+export async function withCompanyMatch(f: ProjectFilter, db?: Db): Promise<ProjectFilter> {
   if (!f.search || f.companyPros) return f;
-  const hit = await rows<{ pro_num: number }>(`SELECT DISTINCT fl.pro_num FROM QUOTATION_LINE fl WHERE fl.pro_num IS NOT NULL AND ${looseSql(lineCompanySql("fl."))}`, [looseOf(f.search)]);
+  const hit = await rows<{ pro_num: number }>(`SELECT DISTINCT fl.pro_num FROM QUOTATION_LINE fl WHERE fl.pro_num IS NOT NULL AND ${looseSql(lineCompanySql("fl."))}`, [looseOf(f.search)], db);
   return { ...f, companyPros: hit.map((r) => Number(r.pro_num)) };
 }
 /** 결재 기록의 마지막 줄에서 칸 하나 */
@@ -219,8 +219,10 @@ export async function countProjects(f: ProjectFilter, m: Member): Promise<number
   return Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_project p WHERE ${w.sql}`, w.params))?.n ?? 0);
 }
 
-export async function listProjects(f: ProjectFilter, m: Member, offset: number, limit: number, sort?: Sort, order = "p.pro_num DESC") {
-  const w = where(await withCompanyMatch(f), m, "p");
+/** 목록과 건수는 한 트랜잭션(같은 시점의 사진)에서 읽는다: 따로 읽으면 그사이 처리된 건 때문에 줄 수와 건수가 어긋난다. db: 합계(projectTotals)까지 같은 시점으로 읽을 때 */
+export async function listProjects(f: ProjectFilter, m: Member, offset: number, limit: number, sort?: Sort, order = "p.pro_num DESC", db?: Db): Promise<{ list: ProjectRow[]; total: number }> {
+  if (!db) return tx((c) => listProjects(f, m, offset, limit, sort, order, c), undefined, { actorLater: true });
+  const w = where(await withCompanyMatch(f, db), m, "p");
   const list = await rows<ProjectRow>(
     `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year,
        ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n, COALESCE(s.line_n, 0) AS line_n,
@@ -234,26 +236,30 @@ export async function listProjects(f: ProjectFilter, m: Member, offset: number, 
      LEFT JOIN app_project_carry c ON c.pro_num = p.pro_num
      WHERE ${w.sql} ORDER BY ${orderSql(sort, PROJECT_SORT, order)} LIMIT ?, ?`,
     [...w.params, offset, limit],
+    db,
   );
-  const total = (await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_project p WHERE ${w.sql}`, w.params))?.n ?? 0;
+  const total = (await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_project p WHERE ${w.sql}`, w.params, db))?.n ?? 0;
   return { list, total };
 }
 
 export type Totals = { invoice: number; quotation: number; expect: number; execute: number };
 
 /** 목록 아래 합계 두 줄: 검색 조건 전체 / 관리팀 승인 끝난 것만 */
-export async function projectTotals(f: ProjectFilter, m: Member, adminOnly: boolean): Promise<Totals> {
-  const w = where(await withCompanyMatch(f), m, "p");
+export async function projectTotals(f: ProjectFilter, m: Member, adminOnly: boolean, db?: Db): Promise<Totals> {
+  if (!db) return tx((c) => projectTotals(f, m, adminOnly, c), undefined, { actorLater: true });
+  const w = where(await withCompanyMatch(f, db), m, "p");
   const extra = adminOnly ? ` AND ${yesSql("p.confirm_admin")}` : "";
   const a = await one<{ invoice: number; quotation: number }>(
     `SELECT COALESCE(SUM(${invoiceTotalSql("p.")}),0) invoice, COALESCE(SUM(p.project_quotation),0) quotation
      FROM fone_project p WHERE ${w.sql}${extra}`,
     w.params,
+    db,
   );
   const b = await one<{ expect: number; execute: number }>(
     `SELECT ${lineSumSql("quo_expect", "l.")} expect, ${lineSumSql("quo_execute", "l.")} execute
      FROM fone_project p JOIN QUOTATION_LINE l ON l.pro_num = p.pro_num WHERE ${w.sql}${extra}`,
     w.params,
+    db,
   );
   return {
     invoice: Number(a?.invoice ?? 0),
@@ -900,12 +906,12 @@ export const approvalLog = (target: "project" | "payment", num: number) =>
     [target, num],
   );
 
-/** 법인카드 등록 때 고를 수 있는 행사: 내가 볼 수 있고 관리팀 승인 전인 프로젝트 */
+/** 법인카드 등록 때 고를 수 있는 행사: 내가 볼 수 있고 승인으로 잠기지 않은 프로젝트 (rules.projectLocked 와 같은 조건) */
 export async function openProjectsFor(m: Member) {
   const w = where({}, m, "p");
   return rows<Pick<Project, "pro_num" | "project_name" | "project_date" | "project_edate">>(
     `SELECT p.pro_num, p.project_name, p.project_date, p.project_edate FROM fone_project p
-     WHERE ${w.sql} AND ${notYesSql("p.confirm_admin")} ORDER BY p.pro_num DESC LIMIT 500`,
+     WHERE ${w.sql} AND ${notYesSql("p.confirm_admin")} AND ${notYesSql("p.confirm_ceo")} ORDER BY p.pro_num DESC LIMIT 500`,
     w.params,
   );
 }

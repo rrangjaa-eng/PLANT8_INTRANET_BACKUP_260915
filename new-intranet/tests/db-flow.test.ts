@@ -39,6 +39,9 @@ const extra: number[] = [];
 beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
+  // 결재·저장은 잠근 뒤 직원 표의 지금 역할로 다시 본다(projects.actingMember): 누르는 사람이 직원 표에 있어야 한다
+  await exec("DELETE FROM fone_member WHERE neo_id = ?", [admin.neo_id]);
+  await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,?,?,?,1)", [admin.neo_id, admin.neo_name, admin.neo_team, admin.neo_subteam, admin.neo_manager]);
   // 결재는 「지금 팀장」만 한다(작성자 팀의 팀장을 직원 표에서 찾는다). 시험용 직원·팀장을 직원 표에 넣어 둔다.
   // 팀은 시험 전용 이름이라 실제 팀장(기획1팀 등)과 섞이지 않는다.
   if (up) {
@@ -63,7 +66,7 @@ afterAll(async () => {
   }
   if (up) for (const n of extra) await deleteProject(n);
   if (up) await exec("DELETE FROM app_project_code_seq WHERE prefix IN ('98','99')");
-  if (up) await exec("DELETE FROM fone_member WHERE neo_id IN ('__t_staff','__t_lead')");
+  if (up) await exec("DELETE FROM fone_member WHERE neo_id IN ('__t_staff','__t_lead','__t_admin')");
   if (up) await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company = '__t업체'");
   if (up) await exec("DELETE FROM fone_partners WHERE company = '__t업체'");
   await pool().end();
@@ -387,6 +390,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     await expect(tx((c) => lockOpenProject(proNum, { ...staff, neo_subteam: "__t다른팀", neo_manager: "" }, c, true))).rejects.toThrow(/권한이 없습니다/);
     expect(await tx((c) => reopenLeaderReview(proNum, staff, "x", c))).toBe(false);
     const boss = { ...admin, neo_team: "대표", neo_subteam: "대표", neo_manager: "ceo" };
+    await exec("UPDATE fone_member SET neo_team = '대표', neo_subteam = '대표', neo_manager = 'ceo' WHERE neo_id = ?", [boss.neo_id]);
     await setProjectFlag(proNum, "ceo", boss, await proSeen());
     expect(await rejectProject(proNum, "ceoCancel", boss, "정산 다시")).toBe(true);
     expect((await getProject(proNum))?.confirm_manager).toBe("N");

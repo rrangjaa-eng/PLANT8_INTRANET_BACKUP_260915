@@ -29,6 +29,7 @@ import { deleteProject, insertProject, listProjects, projectScope } from "@/lib/
 import { removePartner, savePartner, togglePartner } from "@/app/(app)/partners/actions";
 import { saveClient } from "@/app/(app)/clients/actions";
 import { SIMILAR_OK, similarMark } from "@/lib/partnerRules";
+import { likeStart } from "./likeStart";
 
 const admin: Member = { neo_no: 0, neo_id: "__pc_admin", neo_name: "업체시험", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
 const CO = "__pc가나다라";
@@ -55,10 +56,10 @@ const drop = async (n: number) => deletePartner(n, verOf(await getPartner(n), PA
 const acc = (no: string) => ({ bank: "신한은행", account_no: no, holder: "예금" });
 const clean = async () => {
   await exec("DELETE FROM QUOTATION_PAYMENT WHERE pay_wirteid = '__pc_admin'");
-  await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE '\\_\\_pc%'");
-  await exec("DELETE A FROM app_partner_info A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE '\\_\\_pc%'");
-  await exec("DELETE FROM fone_partners WHERE company LIKE '\\_\\_pc%'");
-  await exec("DELETE FROM fone_client WHERE partner_id LIKE '\\_\\_pc%'");
+  await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ?", [likeStart("__pc")]);
+  await exec("DELETE A FROM app_partner_info A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ?", [likeStart("__pc")]);
+  await exec("DELETE FROM fone_partners WHERE company LIKE ?", [likeStart("__pc")]);
+  await exec("DELETE FROM fone_client WHERE partner_id LIKE ?", [likeStart("__pc")]);
   await exec("DELETE FROM app_audit_log WHERE actor_id = '__pc_admin'");
 };
 

@@ -72,6 +72,7 @@ import { savePartnerAccount } from "@/lib/repo/accounts";
 import { getPayment, savePayment } from "@/lib/repo/payments";
 import { requestTransition } from "@/lib/rules";
 import { DEFAULT_REJECT_REASONS } from "@/lib/reasons";
+import { likeText } from "./likeStart";
 
 const P = "__c_";
 const IDS = [`${P}me`, `${P}other`, `${P}new`, `${P}staff`, `${P}lead`, `${P}rec`, `${P}recnew`];
@@ -89,7 +90,7 @@ const cutOf = async (id: string) => (await one<{ t: number }>("SELECT cut_at t F
 
 async function clean() {
   const marks = IDS.map(() => "?").join(",");
-  await exec(`DELETE FROM app_audit_log WHERE kind = 'member' AND (${IDS.map(() => "title LIKE ?").join(" OR ")})`, IDS.map((i) => `%(${i})`));
+  await exec(`DELETE FROM app_audit_log WHERE kind = 'member' AND (${IDS.map(() => "title LIKE ?").join(" OR ")})`, IDS.map((i) => `%(${likeText(i)})`));
   // 시험 아이디가 남긴 기록도 지운다: 기록이 있는 아이디는 다시 등록되지 않는다(불편-31)
   await exec(`DELETE FROM app_audit_log WHERE actor_id IN (${marks})`, IDS);
   await exec(`DELETE FROM app_approval_log WHERE actor_id IN (${marks})`, IDS);
@@ -338,7 +339,7 @@ describe("관리팀 복구 명령", () => {
     expect(await memberOf(lead.neo_id)).toMatchObject({ neo_subteam: ADMIN_SUBTEAM, neo_auth: 1 });
     expect((await memberOf(a.neo_id)).neo_manager).toBe("");
     for (const m of [lead, a]) for (const t of ["fone_member", "app_member_auth", "app_session_cut"]) await exec(`DELETE FROM ${t} WHERE neo_id = ?`, [m.neo_id]);
-    await exec("DELETE FROM app_audit_log WHERE title LIKE ?", [`%(${lead.neo_id})`]);
+    await exec("DELETE FROM app_audit_log WHERE title LIKE ?", [`%(${likeText(lead.neo_id)})`]);
   });
 });
 

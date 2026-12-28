@@ -12,7 +12,7 @@ import { canSeeProject, commonValue, isAdminTeam, isMgmt, sameName, teamName, te
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { canEditProject, isProjectReject, noLeaderText, projectDeleteBlock, projectStateReason, projectWaits, stuckNoLeader, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
+import { canEditProject, isProjectReject, noLeaderText, projectDeleteBlock, projectReturned, projectStateReason, projectWaits, stuckNoLeader, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import {
   approvalLog, childCounts, copyProject, deleteProject, insertProject, NOT_SEEN, projectReasonName, projectRejectedText, REOPEN_NOTE, rejectProject, setProjectFlag, updateProject, writerGone,
@@ -192,9 +192,9 @@ const STEP: Record<Exclude<ProjectAction, ProjectRejectAction>, "manager" | "lea
   admin: "admin",
   ceo: "ceo",
 };
-/** 그 승인이 이미 되어 있는가 (다른 창·다른 사람이 먼저 누른 경우) */
-const already = (p: Project, a: ProjectAction) =>
-  a === "manager" ? yes(p.confirm_manager) : a === "leader" ? yes(p.confirm_kuckjang) : a === "admin" ? yes(p.confirm_admin) : a === "ceo" ? yes(p.confirm_ceo) : !yes(p.confirm_manager);
+/** 누른 결재가 이미 되어 있는가 (다른 창·다른 사람이 먼저 누른 경우). 반려는 반려되어 돌아온 때만이다: 승인요청 칸이 비어 있기만 해도 된 것으로 보면, 반려되지 않았는데 완료 안내가 나온다 */
+const already = (p: Project & { last_action?: string | null }, a: ProjectAction) =>
+  a === "manager" ? yes(p.confirm_manager) : a === "leader" ? yes(p.confirm_kuckjang) : a === "admin" ? yes(p.confirm_admin) : a === "ceo" ? yes(p.confirm_ceo) : projectReturned(p);
 
 export async function projectApprove(fd: FormData) {
   return run(fd, async () => {
@@ -215,12 +215,15 @@ export async function projectApprove(fd: FormData) {
       ok = await rejectProject(proNum, action, me, reason, str(fd, ROUND_FIELD, 20));
     } else ok = await setProjectFlag(proNum, STEP[action], me, str(fd, "_seen", 40), str(fd, ROUND_FIELD, 20));
     if (!ok) {
-      const now = await projectFor(me, proNum);
+      const now = { ...(await projectFor(me, proNum)), last_action: (await approvalLog("project", proNum)).at(-1)?.action };
       if (action === "admin" && stuckNoLeader(now, await leaderIdForSubteam(now.subteam))) throw new FormError(noLeaderText(now.subteam, "stuck"));
-      const why = projectStateReason({ ...now, last_action: (await approvalLog("project", proNum)).at(-1)?.action });
       // 차례는 맞는데 못 했으면 그사이 담당이 바뀐 것(팀장이 바뀜, 등록자가 아님)
-      const denied = action === "manager" ? !yes(now.confirm_manager) : projectWaits(now)[action.replace("Reject", "") as "leader" | "admin" | "ceo"];
-      redirect(withMsg(back, `${why}${denied ? " 지금 이 단계를 맡은 사람만 할 수 있습니다." : ""} 화면을 새로 불러왔습니다. ${name}`, already(now, action) ? "msg" : "error"));
+      const waits = projectWaits(now);
+      const denied = action === "manager" ? !yes(now.confirm_manager) : waits[action.replace("Reject", "") as "leader" | "admin" | "ceo"];
+      // 이미 그렇게 처리돼 있을 때만 안내로, 아니면 오류로 알린다. 다음 결재를 기다리는 중이면 이미 처리됐다는 말부터 한다(페이먼트 refusal 과 같다)
+      const done = already(now, action);
+      const first = done && (waits.leader || waits.admin || waits.ceo) ? "이미 처리된 결재입니다. " : "";
+      redirect(withMsg(back, `${first}${projectStateReason(now)}${denied ? " 지금 이 단계를 맡은 사람만 할 수 있습니다." : ""} 화면을 새로 불러왔습니다. ${name}`, done ? "msg" : "error"));
     }
     redirect(withMsg(back, `${isProjectReject(action) ? projectRejectedText(action, await writerGone(proNum)) : action === "manager" ? "승인요청했습니다." : "승인했습니다."} ${name}`));
   }, "/projects");

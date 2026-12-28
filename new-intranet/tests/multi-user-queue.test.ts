@@ -23,11 +23,13 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, currentUser: async () => who.me }));
 
+import { turnText } from "@/components/Turn";
 import { dbUp } from "./dbUp";
 import { dropClient, makeClient } from "./clientFixture";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { fieldLabel, parseDetail } from "@/lib/auditLabels";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
+import { PAYMENT_TABLES } from "@/lib/paymentTables";
 import { addDaysIso, eventEndIso, kstTodayIso, showDate } from "@/lib/dates";
 import { eventEndSql } from "@/lib/sort";
 import type { Member } from "@/lib/roles";
@@ -37,19 +39,22 @@ import {
 import { newOnceToken } from "@/lib/onceToken";
 import { lockTaxRules } from "@/lib/settings";
 import { TAX_NONE } from "@/lib/taxFormula";
-import { applyPaymentAction, deletePayment, dropFrozenCalc, freezePayCalcs, countPayments, getPayment, LinesMoved, listPayments, lockPaymentWithLines, madeBy, nextAwaiting, PAYMENT_LOCK_TX, PAYMENT_BODY, PAYMENT_VER, paymentUnfinished, QUEUE_ORDER, saveDueChecked, savePayment } from "@/lib/repo/payments";
+import { applyPaymentAction, deletePayment, dropFrozenCalc, freezePayCalcs, countPayments, getPayment, LinesMoved, listPayments, lockPaymentWithLines, madeBy, nextAwaiting, PAYMENT_LOCK_TX, PAYMENT_BODY, PAYMENT_VER, paymentUnfinished, QUEUE_ORDER, requestedAt, saveDueChecked, saveDuesChecked, savePayment } from "@/lib/repo/payments";
+import { dueSeenOf } from "@/lib/round";
 import { accountEdited, auditDue, dueChanges, sameMoneyOf } from "@/lib/repo/paymentSigns";
 import { payRecord } from "@/lib/repo/paymentAudit";
 import { changedSinceReject } from "@/lib/repo/paymentReject";
 import { awaitingCount } from "@/lib/repo/awaiting";
-import { countProjects, deleteProject, insertProject, listProjects, rejectProject } from "@/lib/repo/projects";
+import { countProjects, deleteProject, getProject, insertProject, listProjects, projectSeen, rejectProject, setProjectFlag } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
 import { savePartnerAccount } from "@/lib/repo/accounts";
-import { audit } from "@/lib/audit";
+import { ACTOR_CHANGED, ACTOR_GONE, audit } from "@/lib/audit";
 import { REASON_ETC } from "@/lib/reasons";
 import { verOf } from "@/lib/ver";
 
-const T = "__q결재팀", P = "__q_", CO = "__q업체";
+/** 돌 때마다 다른 이름 */
+const RUN = Date.now().toString(36);
+const T = `__q결재팀${RUN}`, P = `__q${RUN}_`, CO = `__q업체${RUN}`, CL = `__q${RUN}`;
 const base: Member = { neo_no: 0, neo_id: `${P}staff`, neo_name: "큐직원", neo_team: "기획실", neo_subteam: T, neo_manager: "", neo_auth: 1, neo_mail: null } as Member;
 const staff = base;
 const lead: Member = { ...base, neo_id: `${P}lead`, neo_name: "큐팀장", neo_manager: T };
@@ -136,61 +141,56 @@ async function call(fn: (fd: FormData) => Promise<unknown>, m: Member, fields: R
 const actions = () => import("@/app/(app)/payments/actions");
 const seenOf = async (n: number) => verOf(await getPayment(n), PAYMENT_BODY);
 /** 지금 저장된 날짜를 본 화면에서 관리팀이 지급예정일을 저장한다 */
-const putDue = async (n: number, iso: string) => { const seen = (await getPayment(n))!.due_date ?? ""; return saveDueChecked(n, { iso, seen, shown: seen }, admin); };
+const putDue = async (n: number, iso: string) => { const p = (await getPayment(n))!; return saveDueChecked(n, { iso, seen: dueSeenOf(p), shown: p.due_date ?? "" }, admin); };
 const roundOf = async (n: number) => String((await getPayment(n))!.round);
 const dueLogs = async (n: number) =>
   (await rows<{ detail: string }>("SELECT detail FROM app_audit_log WHERE kind = 'payment' AND target_num = ? ORDER BY id", [n]))
     .map((x) => parseDetail(x.detail).changes?.pay_due).filter(Boolean);
-const dropMembers = () => exec("DELETE FROM fone_member WHERE neo_id LIKE '\\_\\_q\\_%'");
+/** 이 시험이 만든 것만 지운다: 만들 때 받은 번호로. 이름 앞글자로 지우면 다른 자료까지 지울 수 있다. 앞 시험이 멈춰 남긴 것은 이름(RUN)이 달라 부딪히지 않는다 */
+const made = { members: [] as number[] };
 const cleanPays = async (pro: number) => {
   const nums = (await rows<{ num: number }>("SELECT num FROM QUOTATION_PAYMENT WHERE pro_num = ?", [pro])).map((x) => x.num);
-  for (const n of nums) {
-    for (const t of ["app_payment_due", "app_payment_reject", "app_payment_line"]) await exec(`DELETE FROM ${t} WHERE pay_num = ?`, [n]);
-    await exec("DELETE FROM app_audit_log WHERE kind = 'payment' AND target_num = ?", [n]);
-  }
+  for (const n of nums) for (const { table } of PAYMENT_TABLES) await exec(`DELETE FROM ${table} WHERE pay_num = ?`, [n]);
   await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [pro]);
   await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);
   await exec("DELETE FROM app_approval_log WHERE pro_num = ?", [pro]);
-};
-const dropPartner = async () => {
-  await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company = ?", [CO]);
-  await exec("DELETE FROM fone_partners WHERE company = ?", [CO]);
+  await exec("DELETE FROM app_audit_log WHERE pro_num = ?", [pro]);
 };
 beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
-  await dropMembers();
-  // 앞서 중간에 멈춘 시험이 남긴 프로젝트
-  const left = "SELECT pro_num FROM fone_project WHERE project_name = '__큐행사' UNION SELECT pro_num FROM QUOTATION_PAYMENT WHERE pay_wirteid LIKE '\\_\\_q\\_%'";
-  for (const x of await rows<{ pro_num: number }>(left)) {
-    await cleanPays(x.pro_num);
-    await deleteProject(x.pro_num);
-  }
   for (const m of [staff, lead, admin, ceo])
-    await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,?,?,?,1)", [m.neo_id, m.neo_name, m.neo_team, m.neo_subteam, m.neo_manager]);
-  await dropPartner();
+    made.members.push((await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,?,?,?,1)", [m.neo_id, m.neo_name, m.neo_team, m.neo_subteam, m.neo_manager])).insertId);
   partner = Number(((await exec("INSERT INTO fone_partners (company, contact_name) VALUES (?, '담당')", [CO])) as { insertId: number }).insertId);
   await savePartnerAccount(partner, { bank: "KB국민은행", account: "111-22-444", holder: "큐업체" });
-  await makeClient("__q", "큐고객");
+  await makeClient(CL, "큐고객");
   pro = (await insertProject(
-    { client: "__q", client_kor: "큐고객", client_name: "", team: "기획실", subteam: T, project_quotation: 0, start_date: "2026.01.05", end_date: "", project_place: "", project_target: "", project_name: "__큐행사",
+    { client: CL, client_kor: "큐고객", client_name: "", team: "기획실", subteam: T, project_quotation: 0, start_date: "2026.01.05", end_date: "", project_place: "", project_target: "", project_name: "__큐행사",
       po_gbn: "N", po_number: "", description: "", common_project: "team" }, staff.neo_id, [], "2026-01-01 10:00:00")).id;
 });
 afterAll(async () => {
   if (!up) return;
-  await cleanPays(pro);
-  await deleteProject(pro);
-  await exec("DELETE FROM app_audit_log WHERE kind = 'partner' AND target_num = ?", [partner]);
-  await dropPartner();
-  await dropMembers();
-  await dropClient("__q");
+  // 준비가 중간에 멈췄으면 만든 것까지만(번호가 0 인 것은 만들지 못한 것)
+  if (pro) {
+    await cleanPays(pro);
+    await deleteProject(pro);
+  }
+  if (partner) {
+    await exec("DELETE FROM app_audit_log WHERE kind = 'partner' AND target_num = ?", [partner]);
+    await exec("DELETE FROM app_partner_account WHERE partner_num = ?", [partner]);
+    await exec("DELETE FROM fone_partners WHERE num = ?", [partner]);
+  }
+  for (const no of made.members) await exec("DELETE FROM fone_member WHERE neo_no = ?", [no]);
+  await dropClient(CL);
 });
 
 describe("화면 규칙과 SQL 짝", () => {
   it("행사 끝나는 날: eventEndSql 은 eventEndIso 와 같은 답", async (ctx) => {
     if (!up) return ctx.skip();
     const real = (await rows<{ d: string | null }>("SELECT DISTINCT project_date d FROM fone_project")).map((x) => x.d);
-    const all = [...new Set([...real, null, "", "미정", "2026.12.24", "2026-12-20 ~ 2026-12-23", "2026/12/20-2026/12/24", " 2026.1.5 ", "2026.02.30", "2026.12.31-2027.01.02", "2026.02.10-2026.02.31", "2026.02.31-2026.03.02", "2026.12.24 오후"])];
+    const all = [...new Set([...real, null, "", "미정", "2026.12.24", "2026-12-20 ~ 2026-12-23", "2026/12/20-2026/12/24", " 2026.1.5 ", "2026.02.30", "2026.12.31-2027.01.02", "2026.02.10-2026.02.31", "2026.02.31-2026.03.02", "2026.12.24 오후",
+      // 받아들이는 해(YEAR_MIN~YEAR_MAX) 밖
+      "1989.12.31", "1990.01.01", "2100.12.31", "2101.01.01", "0026.05.01", "2026.12.30-2101.01.02", "1989.12.30-1990.01.02"])];
     const got = await rows<{ v: string | null; e: string | null }>(
       all.map(() => `SELECT v, DATE_FORMAT(${eventEndSql("v")}, '%Y-%m-%d') e FROM (SELECT ? v) t`).join(" UNION ALL "), all);
     const bad = got.map((x) => ({ v: x.v, sql: x.e, js: eventEndIso(x.v) })).filter((x) => x.sql !== x.js);
@@ -324,7 +324,7 @@ describe("결재 흐름 (로컬 DB)", () => {
     const a = await pay(staff), b = await pay(staff), draft = await pay(staff, "100,000", false);
     const { savePayDues } = await actions();
     const send = async (m: Member, due: string, ...nums: number[]) =>
-      call(savePayDues, m, { pick: nums.map(String), due_date: due, back: "/payments", ...Object.fromEntries(await Promise.all(nums.map(async (n) => [`_due_seen_${n}`, (await getPayment(n))!.due_date ?? ""]))) });
+      call(savePayDues, m, { pick: nums.map(String), due_date: due, back: "/payments", ...Object.fromEntries(await Promise.all(nums.map(async (n) => [`_due_seen_${n}`, dueSeenOf((await getPayment(n))!)]))) });
     expect(await send(staff, "2031-03-10", a)).toMatch(/관리팀만/);
     expect(await send(admin, "2031-03-10", a, b, draft)).toMatch(/2건 저장했습니다.*저장하지/);
     expect((await listPayments({ gyear: "all", due_from: "2031-03-01", due_to: "2031-03-31" }, admin, 0, 50)).list.map((p) => p.num).sort()).toEqual([a, b].sort());
@@ -343,18 +343,32 @@ describe("결재 흐름 (로컬 DB)", () => {
     const a = await pay(staff), b = await pay(staff);
     await act(a, "leaderApprove", lead);
     // 두 사람이 빈 화면을 열고, 앞사람이 먼저 저장했다
+    const [seenA, seenB] = [dueSeenOf((await getPayment(a))!), dueSeenOf((await getPayment(b))!)];
     await putDue(a, "2031-05-10");
-    const old = { num: String(a), back: "/payments", due_date: "2031-05-20", _due_seen: "", _due_shown: "" };
+    const old = { num: String(a), back: "/payments", due_date: "2031-05-20", _due_seen: seenA, _due_shown: "" };
     expect(await call(savePayDue, admin, old)).toMatch(/error=.*다른 사람이 지급예정일을 2031\.05\.10\(으\)로 바꿨습니다.*2031\.05\.20/);
     expect(await call(decidePayment, admin, { ...old, action: "adminApprove", _seen: await seenOf(a), _round: await roundOf(a) })).toMatch(/error=.*다른 사람이 지급예정일을 2031\.05\.10\(으\)로 바꿨습니다/);
     expect(await getPayment(a)).toMatchObject({ due_date: "2031-05-10", REQ_ADMIN: "N" });
     // 여러 건: 바뀐 건만 건너뛰고 번호와 지금 날짜를 알린다
-    const many = await call(savePayDues, admin, { pick: [String(a), String(b)], due_date: "2031-05-20", back: "/payments", [`_due_seen_${a}`]: "", [`_due_seen_${b}`]: "" });
+    const many = await call(savePayDues, admin, { pick: [String(a), String(b)], due_date: "2031-05-20", back: "/payments", [`_due_seen_${a}`]: seenA, [`_due_seen_${b}`]: seenB });
     expect(many).toMatch(new RegExp(`msg=지급예정일을 2031\\.05\\.20으로 1건 저장했습니다.*P\\.NO ${a}\\(지금 2031\\.05\\.10\\)`));
     expect([(await getPayment(a))!.due_date, (await getPayment(b))!.due_date]).toEqual(["2031-05-10", "2031-05-20"]);
     // 지금 날짜를 본 화면이면 저장된다. 같은 날짜로 바뀌어 있었으면 막지 않는다
-    expect(await call(savePayDue, admin, { ...old, _due_seen: "2031-05-10" })).toMatch(/msg=지급예정일을 저장/);
-    expect(await call(savePayDue, admin, { ...old, _due_seen: "" })).toMatch(/msg=지급예정일이 그대로/);
+    expect(await call(savePayDue, admin, { ...old, _due_seen: dueSeenOf((await getPayment(a))!) })).toMatch(/msg=지급예정일을 저장/);
+    expect(await call(savePayDue, admin, old)).toMatch(/msg=지급예정일이 그대로/);
+  });
+  it("지급예정일: 요청이 취소되었다가 다시 올라오면, 둘 다 빈 날짜여도 옛 화면의 날짜는 들어가지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { savePayDue, savePayDues } = await actions();
+    const a = await pay(staff), b = await pay(staff);
+    const seen = dueSeenOf((await getPayment(a))!), seenB = dueSeenOf((await getPayment(b))!);
+    await act(a, "requestCancel", staff);
+    await applyRequestAgain(a);
+    expect(dueSeenOf((await getPayment(a))!)).not.toBe(seen);
+    expect(await call(savePayDue, admin, { num: String(a), back: "/payments", due_date: "2031-05-20", _due_seen: seen, _due_shown: "" })).toMatch(/error=.*취소되었다가 다시 올라왔습니다/);
+    const many = await call(savePayDues, admin, { pick: [String(a), String(b)], due_date: "2031-05-20", back: "/payments", [`_due_seen_${a}`]: seen, [`_due_seen_${b}`]: seenB });
+    expect(many).toMatch(new RegExp(`1건 저장했습니다.*취소되었다가 다시 올라옴: P\\.NO ${a}`));
+    expect([(await getPayment(a))!.due_date ?? "", (await getPayment(b))!.due_date]).toEqual(["", "2031-05-20"]);
   });
   it("여러 건 저장: 하나도 저장하지 못하면 오류로 알리고, 삭제된 건도 적는다. 중간에 오류가 나면 하나도 저장하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -369,7 +383,7 @@ describe("결재 흐름 (로컬 DB)", () => {
     try {
       await hold.beginTransaction();
       await hold.query("SELECT * FROM app_payment_due WHERE pay_num = ? FOR UPDATE", [b]);
-      expect(await call(savePayDues, admin, { pick: [String(b), String(a)], due_date: "2031-06-01", back: "/payments", [`_due_seen_${a}`]: "", [`_due_seen_${b}`]: "2031-01-01" })).toMatch(/error=/);
+      expect(await call(savePayDues, admin, { pick: [String(b), String(a)], due_date: "2031-06-01", back: "/payments", [`_due_seen_${a}`]: dueSeenOf((await getPayment(a))!), [`_due_seen_${b}`]: dueSeenOf((await getPayment(b))!) })).toMatch(/error=/);
     } finally {
       await hold.rollback();
       hold.release();
@@ -413,7 +427,7 @@ describe("결재 흐름 (로컬 DB)", () => {
     const w = await pay(staff);
     expect(await press(ceo, w, "ceoApprove")).toMatch(/error=지금은 팀장·관리팀 승인을 기다리는/);
     await act(w, "leaderApprove", lead);
-    expect(await press(staff, w, "requestCancel")).toMatch(/error=다른 사람이 이미 승인해/);
+    expect(await press(staff, w, "requestCancel")).toMatch(/error=이미 승인되어/);
     await act(w, "adminApprove", admin);
     await act(w, "ceoApprove", ceo);
     expect(await press(admin, w, "adminReject")).toMatch(/error=이미 대표 승인까지 끝난/);
@@ -653,6 +667,7 @@ describe("결재 흐름 (로컬 DB)", () => {
     expect(e?.after).not.toContain("999");
     expect(await accountEdited(CO, addDaysIso(kstTodayIso(), 40))).toBeNull();
     // 다른 업체의 이름을 이 업체명으로 바꾸거나 지우고 새로 등록한 것도 보인다. 처음 거래하는 업체의 등록은 보이지 않는다
+    await exec("UPDATE QUOTATION_PAYMENT SET app_date = '2099-01-01' WHERE com_name = ?", [CO]); // 앞 시험들의 건: 기록보다 먼저 만든 거래가 없는 것으로
     await audit(staff, { kind: "partner", action: "수정", num: partner, title: CO, before: { company: "__q옛업체" }, after: { company: CO } } as never);
     expect(await accountEdited(CO)).toMatchObject({ kind: "account" });
     await pay(staff, "333,000");
@@ -694,5 +709,128 @@ describe("결재 흐름 (로컬 DB)", () => {
     expect(await rejectProject(pro, "adminReject", admin, "정산 자료 없음")).toBe(true);
     const p = (await listProjects({ gyear: "all", confirm: "R" } as never, staff, 0, 1000)).list.find((x) => x.pro_num === pro)!;
     expect(p).toMatchObject({ confirm_manager: "N", confirm_admin: "N", last_action: "adminReject", last_reason: "정산 자료 없음", last_actor: "큐관리" });
+  });
+  /** 관리팀이 직원 줄을 바꾸는 중(아직 확정 전)에 저장을 누른다: 그 줄을 기다렸다가 바뀐 자격으로 봐야 한다. 직원 줄은 화면처럼 번호로 고친다 */
+  const noOf = async (m: Member) => (await one<{ n: number }>("SELECT neo_no n FROM fone_member WHERE neo_id = ?", [m.neo_id]))!.n;
+  const setMember = async (m: Member, to: Partial<Member>, c?: Parameters<Parameters<typeof tx>[0]>[0]) => {
+    const v = { ...m, ...to };
+    return exec("UPDATE fone_member SET neo_team = ?, neo_subteam = ?, neo_manager = ?, neo_auth = ? WHERE neo_no = ?", [v.neo_team, v.neo_subteam, v.neo_manager, v.neo_auth, await noOf(m)], c);
+  };
+  const whileChanging = async (m: Member, to: Partial<Member>, start: (me: Member) => Promise<unknown>): Promise<unknown> => {
+    const me = { ...m, neo_no: await noOf(m) }; // 화면을 열 때 읽은 자격
+    let out!: Promise<unknown>, settled = false;
+    try {
+      await tx(async (c) => {
+        await setMember(m, to, c);
+        out = start(me).then((r) => ({ saved: r }), (e: Error) => e.message).finally(() => (settled = true));
+        await new Promise((ok) => setTimeout(ok, 300));
+        expect(settled).toBe(false); // 옛 자격으로 먼저 저장하지 않고 기다린다
+      });
+      return await out;
+    } finally {
+      await out; // 막힌 까닭은 위에서 글로 바꿔 돌려주므로 던지지 않는다
+      await setMember(m, {});
+    }
+  };
+  it("잠금을 기다리는 사이 역할이 바뀌거나 로그인이 막힌 사람의 결재·지급예정일·삭제는 들어가지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const demoted = { neo_team: "기획실", neo_subteam: T, neo_manager: "" }, blocked = { neo_auth: 0 }, moved = { neo_subteam: "__q다른팀", neo_manager: "" };
+    const n = await pay(staff, "777,000");
+    const due = async (me: Member) => saveDueChecked(n, { iso: "2031-05-05", seen: dueSeenOf((await getPayment(n))!), shown: "" }, me);
+    const dues = async (me: Member) => saveDuesChecked([{ num: n, seen: dueSeenOf((await getPayment(n))!) }], "2031-05-05", me);
+    const cases: [string, Member, Partial<Member>, (me: Member) => Promise<unknown>][] = [
+      ["관리팀 승인", admin, demoted, (me) => act(n, "adminApprove", me)],
+      ["관리팀 반려", admin, demoted, (me) => act(n, "adminReject", me, "확인")],
+      ["지급예정일 한 건", admin, demoted, due],
+      ["지급예정일 여러 건", admin, demoted, dues],
+      ["삭제", admin, demoted, (me) => deletePayment(n, me)],
+      // 등록자의 요청 취소·승인요청, 팀장의 승인
+      ["요청 취소", staff, moved, (me) => act(n, "requestCancel", me)],
+      ["승인요청", staff, moved, (me) => pay(me, "778,000")],
+      ["팀장 승인", lead, moved, (me) => act(n, "leaderApprove", me)],
+    ];
+    for (const [what, m, to, go] of cases) for (const x of [to, blocked]) expect(await whileChanging(m, x, go), what).toBe(ACTOR_CHANGED);
+    expect(await getPayment(n)).toMatchObject({ PAY_STATUS: "Y", REQ_MANAGER: "N", REQ_ADMIN: "N", due_date: null });
+    // 대표 승인
+    await act(n, "leaderApprove", lead);
+    await act(n, "adminApprove", admin);
+    expect(await whileChanging(ceo, { neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin" }, (me) => act(n, "ceoApprove", me))).toBe(ACTOR_CHANGED);
+    expect((await getPayment(n))!.REQ_CEO).toBe("N");
+  }, 40000);
+  it("프로젝트 승인·반려도 잠근 뒤의 역할로 본다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await exec("UPDATE fone_project SET confirm_manager='Y', confirm_kuckjang='Y', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ?", [pro]);
+    const seen = (await projectSeen([(await getProject(pro))!])).get(pro)!;
+    try {
+      const out = { neo_team: "기획실", neo_subteam: T, neo_manager: "" };
+      expect(await whileChanging(admin, out, (me) => setProjectFlag(pro, "admin", me, seen))).toBe(ACTOR_CHANGED);
+      expect(await whileChanging(admin, out, (me) => rejectProject(pro, "adminReject", me, "확인"))).toBe(ACTOR_CHANGED);
+      await expect(rejectProject(pro, "adminReject", { ...admin, neo_no: 2147483647 }, "확인")).rejects.toThrow(ACTOR_GONE);
+      expect(await getProject(pro)).toMatchObject({ confirm_manager: "Y", confirm_admin: "N" });
+    } finally {
+      await exec("UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N' WHERE pro_num = ?", [pro]);
+    }
+  });
+  it("목록·건수·합계는 같은 시점의 것이다: 읽는 사이 처리된 건이 있어도 어긋나지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await cleanPays(pro);
+    const a = await pay(staff, "100,000");
+    await pay(staff, "200,000");
+    // 목록을 읽은 바로 뒤, 건수를 읽기 전에 다른 연결이 한 건을 지운다
+    const conn = await pool().getConnection();
+    const proto = Object.getPrototypeOf(conn) as typeof conn;
+    conn.release();
+    const real = proto.query;
+    let hit = false;
+    const spy = vi.spyOn(proto, "query").mockImplementation(async function (this: unknown, ...args: unknown[]) {
+      const sql = (args[0] as { sql?: string }).sql ?? "";
+      if (!hit && sql.includes("COUNT(*) n, COALESCE(SUM(")) {
+        hit = true;
+        await exec("UPDATE QUOTATION_PAYMENT SET PAY_STATUS = 'N' WHERE num = ?", [a]);
+      }
+      return (real as (...x: unknown[]) => unknown).apply(this, args);
+    } as never);
+    try {
+      const r = await listPayments({ confirm: "O", pro_num: String(pro) }, admin, 0, 10);
+      expect(hit).toBe(true);
+      expect([r.list.length, r.total, r.sum]).toEqual([2, 2, 300000]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await listPayments({ confirm: "O", pro_num: String(pro) }, admin, 0, 10)).total).toBe(1);
+  });
+  it("프로젝트가 없는 페이먼트는 열 수 없으므로 목록·건수·다음 건 어디에도 없다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const before = await countPayments({ awaitsMe: true, gyear: "all" }, admin);
+    const none = Number((await one<{ n: number }>("SELECT MAX(pro_num) + 100000 n FROM fone_project"))!.n);
+    const { insertId: n } = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_wirteid, com_name, pay_money, PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO, app_date) VALUES (?, ?, ?, '1,000', 'Y', 'Y', 'N', 'N', '2020-01-01 00:00:00')", [none, staff.neo_id, CO]);
+    try {
+      expect(await countPayments({ awaitsMe: true, gyear: "all" }, admin)).toBe(before);
+      expect(await listPayments({ search: String(n) }, admin, 0, 10)).toMatchObject({ list: [], total: 0, sum: 0 });
+      expect((await nextAwaiting(0, admin))?.num).not.toBe(n);
+    } finally {
+      await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [n]);
+    }
+  });
+  it("승인요청 기록이 없는 옛 건은 등록일을 요청한 날로 내보이지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await pay(staff, "300,000");
+    const row = async () => (await listPayments({ search: String(n) }, admin, 0, 1)).list[0];
+    expect(requestedAt(await row())).toMatch(/^\d{4}-/);
+    await exec("DELETE FROM app_approval_log WHERE target = 'payment' AND target_num = ?", [n]);
+    expect(requestedAt(await row())).toBeNull();
+    expect(turnText(await row(), new Map([[lead.neo_id, lead.neo_name]]))).toBe("큐팀장 팀장 차례");
+  });
+  it("변경 기록: 대표 본인 승인요청은 한 번만, 1000자 반려 사유는 끝까지 남는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const logs = (n: number, action: string) => rows<{ detail: string }>("SELECT detail FROM app_audit_log WHERE kind = 'payment' AND target_num = ? AND action = ?", [n, action]);
+    const c = await pay(ceo, "400,000");
+    expect(await getPayment(c)).toMatchObject({ last_action: "ceoOwn" });
+    expect(await logs(c, "승인요청")).toHaveLength(1);
+    const reason = "가".repeat(999) + "끝";
+    const n = await pay(staff, "500,000");
+    expect(await act(n, "leaderReject", lead, reason)).toBeTruthy();
+    const [x] = await logs(n, "반려");
+    expect(parseDetail(x.detail).note).toContain(reason);
   });
 });

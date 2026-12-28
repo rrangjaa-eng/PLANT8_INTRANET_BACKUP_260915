@@ -1,8 +1,8 @@
-import { exec, one, pool, rows, type Db } from "../db";
+import { exec, pool, rows, type Db } from "../db";
 import { showDate } from "../dates";
 import { won } from "../money";
 import { lastRejectOf } from "../rules";
-import { getLines } from "./lines";
+import type { LineRow } from "./lines";
 import { parts } from "./paymentAudit";
 import type { Payment } from "./payments";
 
@@ -14,14 +14,28 @@ const SNAP_LABEL: Record<string, string> = {
   company: "업체명", money: "지급 금액", tax: "세금 구분", supply: "공급가", taxAmount: "세액",
   name: "업체 담당자", phone: "연락처", account: "입금 계좌", date: "지급희망일", reason: "지급희망일 사유", remark: "세부사항",
 };
-type Snap = { v: Record<string, string>; lines: Record<string, { name: string; execute: string }> };
+/** 결재자가 보는 견적 줄의 칸 (견적가는 단가×수량×일이라 따로 두지 않는다). 업체·단가·수량·일은 뒤에 더한 칸이라 예전 사본에는 없다 */
+const LINE_LABEL = { name: "항목 분류", company: "업체", price: "단가", qty: "수량", day: "일", execute: "실행가" } as const;
+type LineSnap = Partial<Record<keyof typeof LINE_LABEL, string>>;
+type Snap = { v: Record<string, string>; lines: Record<string, LineSnap> };
 
-async function snapOf(p: Payment, db: Db): Promise<Snap> {
+/** 묶인 견적 줄을 한 번에 읽는다 (줄 번호 → 줄) */
+async function linesOf(pays: Payment[], db: Db): Promise<Map<number, LineRow>> {
+  const nums = [...new Set(pays.flatMap((p) => p.line_nums))];
+  if (!nums.length) return new Map();
+  return new Map((await rows<LineRow>(`SELECT * FROM QUOTATION_LINE WHERE num IN (${nums.map(() => "?").join(",")})`, nums, db)).map((l) => [Number(l.num), l]));
+}
+
+function snapOf(p: Payment, all: Map<number, LineRow>): Snap {
   const [supply = "", taxAmount = ""] = parts(p.body_amount);
   const account = parts(p.body_account).filter(Boolean).join(" ") || (p.pay_account ?? "").trim();
   const t = (x: string | null) => (x ?? "").trim();
   const lines: Snap["lines"] = {};
-  for (const l of await getLines(p.pro_num, p.line_nums, db)) lines[l.num] = { name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, execute: won(l.quo_execute ?? 0) };
+  for (const n of p.line_nums) {
+    const l = all.get(Number(n));
+    if (l && Number(l.pro_num) === Number(p.pro_num))
+      lines[n] = { name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, company: t(l.quo_company), price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), execute: won(l.quo_execute ?? 0) };
+  }
   return {
     v: {
       company: t(p.com_name), money: won(p.pay_money ?? ""), tax: t(p.tax), supply: supply && won(supply), taxAmount: taxAmount && won(taxAmount),
@@ -36,29 +50,47 @@ export async function keepRejected(p: Payment, db: Db) {
   await exec(
     `REPLACE INTO app_payment_reject (pay_num, snap, rejected_at)
      SELECT target_num, ?, created_at FROM app_approval_log WHERE target = 'payment' AND target_num = ? ORDER BY id DESC LIMIT 1`,
-    [JSON.stringify(await snapOf(p, db)), p.num],
+    [JSON.stringify(snapOf(p, await linesOf([p], db))), p.num],
     db,
   );
 }
 export const dropRejected = (num: number, db: Db) => exec("DELETE FROM app_payment_reject WHERE pay_num = ?", [num], db);
 
 export type Changed = { label: string; before: string; after: string };
-/** 마지막 반려 때와 지금이 다른 칸. 반려한 적이 없거나, 사본이 마지막 반려(반려 안내와 같은 규칙: rules.lastRejectOf)의 것이 아니면 null. 바뀐 것이 없으면 빈 배열 */
-export async function changedSinceReject(p: Payment, db: Db = pool()): Promise<Changed[] | null> {
-  const r = await one<{ snap: string; rejected_at: string }>("SELECT snap, rejected_at FROM app_payment_reject WHERE pay_num = ?", [p.num], db);
-  if (!r) return null;
-  const log = await rows<{ action: string; reason: string | null; created_at: string }>(
-    "SELECT action, reason, created_at FROM app_approval_log WHERE target = 'payment' AND target_num = ? ORDER BY id ASC", [p.num], db);
-  if (String(lastRejectOf(log)?.created_at) !== String(r.rejected_at)) return null;
-  const was = JSON.parse(r.snap) as Snap;
-  const now = await snapOf(p, db);
+/**
+ * 마지막 반려 때와 지금이 다른 칸 (페이먼트 번호 → 바뀐 것). 반려한 적이 없거나, 사본이 마지막 반려(반려 안내와 같은 규칙: rules.lastRejectOf)의 것이 아니면 넣지 않는다. 바뀐 것이 없으면 빈 배열.
+ * 여러 건을 한 번에 읽는다: 요청서 화면은 한 건, 결재 대기·목록은 보이는 건 모두
+ */
+export async function changedSinceRejects(pays: Payment[], db: Db = pool()): Promise<Map<number, Changed[]>> {
+  const out = new Map<number, Changed[]>();
+  if (!pays.length) return out;
+  const nums = pays.map((p) => Number(p.num)), marks = nums.map(() => "?").join(",");
+  const kept = new Map((await rows<{ pay_num: number; snap: string; rejected_at: string }>(`SELECT pay_num, snap, rejected_at FROM app_payment_reject WHERE pay_num IN (${marks})`, nums, db)).map((r) => [Number(r.pay_num), r]));
+  if (!kept.size) return out;
+  const logs = await rows<{ target_num: number; action: string; reason: string | null; created_at: string }>(
+    `SELECT target_num, action, reason, created_at FROM app_approval_log WHERE target = 'payment' AND target_num IN (${marks}) ORDER BY id ASC`, nums, db);
+  const fresh = pays.filter((p) => {
+    const r = kept.get(Number(p.num));
+    return r && String(lastRejectOf(logs.filter((l) => Number(l.target_num) === Number(p.num)))?.created_at) === String(r.rejected_at);
+  });
+  const lines = await linesOf(fresh, db);
+  for (const p of fresh) out.set(Number(p.num), diff(JSON.parse(kept.get(Number(p.num))!.snap) as Snap, snapOf(p, lines)));
+  return out;
+}
+export const changedSinceReject = async (p: Payment, db: Db = pool()): Promise<Changed[] | null> => (await changedSinceRejects([p], db)).get(Number(p.num)) ?? null;
+
+function diff(was: Snap, now: Snap): Changed[] {
   const out: Changed[] = [];
   for (const [k, label] of Object.entries(SNAP_LABEL))
     if ((was.v[k] ?? "") !== (now.v[k] ?? "")) out.push({ label, before: was.v[k] ?? "", after: now.v[k] ?? "" });
   for (const n of new Set([...Object.keys(was.lines), ...Object.keys(now.lines)])) {
     const b = was.lines[n], a = now.lines[n];
-    if (b?.execute !== a?.execute) out.push({ label: `실행가 (${(a ?? b).name})`, before: b?.execute ?? "", after: a?.execute ?? "항목 지워짐" });
-    else if (b && a && b.name !== a.name) out.push({ label: "항목 분류", before: b.name, after: a.name });
+    // 분류가 같은 줄이 여럿이어도 어느 줄인지 알게 화면 표의 번호를 함께 적는다
+    const at = `(${n}번 ${(a ?? b).name})`;
+    if (!a || !b) out.push({ label: `항목 ${at}`, before: b ? `실행가 ${b.execute}` : "", after: a ? `실행가 ${a.execute}` : "항목 지워짐" });
+    // 예전 사본에 없는 칸은 그때 값을 모르므로 견주지 않는다
+    else for (const [k, label] of Object.entries(LINE_LABEL) as [keyof LineSnap, string][])
+      if (b[k] !== undefined && b[k] !== a[k]) out.push({ label: `${label} ${at}`, before: b[k]!, after: a[k] ?? "" });
   }
   return out;
 }

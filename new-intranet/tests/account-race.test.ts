@@ -14,6 +14,7 @@ import { sessionEndText } from "@/lib/sessionEnd";
 import { secretMark } from "@/lib/secretBox";
 import { mergeTaxRules, sameTaxRules, type TaxRule } from "@/lib/taxFormula";
 import { STALE_DELETE, STALE_SAVE, verOf } from "@/lib/ver";
+import { likeStart } from "./likeStart";
 
 process.env.SESSION_SECRET ??= "test-only-".repeat(4);
 
@@ -23,7 +24,7 @@ const src = (p: string) => fs.readFileSync(path.resolve(__dirname, "../src", p),
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let up = false;
 async function clean() {
-  for (const t of ["app_member_auth", "app_session_cut", "fone_member"]) await exec(`DELETE FROM ${t} WHERE neo_id LIKE '\\_\\_t\\_acct%'`);
+  for (const t of ["app_member_auth", "app_session_cut", "fone_member"]) await exec(`DELETE FROM ${t} WHERE neo_id LIKE ?`, [likeStart("__t_acct")]);
 }
 beforeAll(async () => { up = await dbUp(); });
 beforeEach(async () => { if (up) await clean(); });

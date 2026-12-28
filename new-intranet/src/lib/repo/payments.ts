@@ -21,7 +21,7 @@ import { sameVer, STALE_SAVE, verOf } from "../ver";
 import { payeesOf } from "./accounts";
 import { auditDue, auditPayment } from "./paymentAudit";
 import { dropRejected, keepRejected } from "./paymentReject";
-import { checkRound, isRequestSql, roundSql } from "../round";
+import { checkRound, isRequestSql, ROUND_MOVED, roundSql, splitDueSeen } from "../round";
 import { lockTaxRules } from "../settings";
 
 export type Payment = {
@@ -164,7 +164,7 @@ export class LinesMoved extends FormError {
     super("다른 사람이 이 페이먼트를 고치는 중입니다. 잠시 뒤 다시 눌러 주세요.");
   }
 }
-/** 페이먼트와 그 줄을 잠그고 fn 을 한다. 잠그는 사이 묶인 줄이 바뀌었으면 세 번까지 새 트랜잭션으로 다시 한다 */
+/** 페이먼트와 그 줄을 잠그고 fn 을 한다. 누른 사람의 자격(직원 줄)을 맨 먼저 잡으므로 fn 이 도는 동안 바뀌지 않는다(actorRole.holdRole). 잠그는 사이 묶인 줄이 바뀌었으면 세 번까지 새 트랜잭션으로 다시 한다 */
 async function withLockedPayment<T>(num: number, me: Member, fn: (p: Payment, c: Db) => Promise<T | null>): Promise<T | null> {
   for (let i = 1; ; i++)
     try {
@@ -177,6 +177,9 @@ async function withLockedPayment<T>(num: number, me: Member, fn: (p: Payment, c:
       if (!(e instanceof LinesMoved) || i === 3) throw e;
     }
 }
+
+/** 저장된 페이먼트를 고칠 수 있는 사람: 등록자와 관리팀·대표 */
+export const canWritePayment = (me: Member, p: Pick<Payment, "pay_wirteid">) => sameId(p.pay_wirteid, me.neo_id) || isMgmt(me);
 
 /**
  * 결재자가 보고 승인하는 내용의 지문에 쓰는 칸: 승인 버튼을 누르는 사이 등록자가 고쳤으면 승인을 받지 않는다.
@@ -259,7 +262,8 @@ export const paymentUnfinished = (p: Pick<PaymentRow, "REQ_MANAGER" | "REQ_ADMIN
   paymentStage(p) !== "done" || (p.due_date ? p.due_date >= today : (p.last_action ?? OLD_INTRANET_ACTION) !== OLD_INTRANET_ACTION || (p.last_at ?? p.app_date ?? "") >= addDaysIso(today, -NO_DUE_DAYS));
 
 function where(f: PaymentFilter, m: Member) {
-  const w = ["1=1"];
+  // 프로젝트가 없는 건은 상세가 열리지 않으므로(guards.projectFor) 누구의 목록·건수·합계·다음 건에도 넣지 않는다
+  const w = ["B.pro_num IS NOT NULL"];
   const p: unknown[] = [];
   // 이월된 프로젝트의 페이먼트는 이월된 해에 나온다. 「2026+」는 해가 바뀌어도 아직 할 일이 남은 지난해 건을 함께 보인다
   const year = /^(\d{4})(\+?)$/.exec(f.gyear ?? "");
@@ -338,14 +342,14 @@ function where(f: PaymentFilter, m: Member) {
   else if (f.confirm === "O") w.push(stage.open);
   else if (f.confirm === "N") w.push(stage.notRequested);
   if (!isMgmt(m)) {
-    // canSeePayment 의 SQL 판. 프로젝트가 없는 건은 상세가 열리지 않으므로 목록에도 넣지 않는다
+    // canSeePayment 의 SQL 판
     const see = seeProjectWhere("B.", m)!;
     const own = idIsSql("A.pay_wirteid", m.neo_id);
     const others = [AWAITS_ME];
     const othersP: unknown[] = [m.neo_id];
     const team = leaderTeam(m);
     if (team) (others.push(`${roleTeamSql("B.subteam")} = ?`, `${roleTeamSql(SEE_TEAM_SQL)} = ?`), othersP.push(team, team));
-    w.push(`(B.pro_num IS NOT NULL AND (${own.sql} OR (${see.sql} AND (${others.join(" OR ")}))))`);
+    w.push(`(${own.sql} OR (${see.sql} AND (${others.join(" OR ")})))`);
     p.push(...own.params, ...see.params, ...othersP);
   }
   return { sql: w.join(" AND "), params: p };
@@ -394,7 +398,7 @@ export type PaymentRow = Payment & {
   project_name: string | null; project_date: string | null; writer_name: string | null;
   /** 등록자의 지금 팀 */
   writer_team: string | null;
-  /** 마지막으로 승인요청한 때(결재 기록). 기록이 없는 옛 건은 null 이라 등록일로 본다 (requestedAt) */
+  /** 마지막으로 승인요청한 때(결재 기록). 기록이 없는 옛 건은 null (requestedAt) */
   requested_at: string | null;
   /** 결재 기록의 마지막 때: 대표 차례가 된 날을 셀 때 쓴다 */
   last_at: string | null;
@@ -441,12 +445,11 @@ export async function signers(
   };
 }
 
-/** 마지막으로 승인요청한 때. 결재 기록이 없는 옛 건은 등록일 */
+/** 마지막으로 승인요청한 때. 결재 기록이 없는 옛 건은 언제 요청했는지 모르므로 null (등록일은 처음 임시저장한 날이라 요청한 날로 보이지 않는다) */
 const REQUEST_LOG = "(SELECT MAX(LQ.created_at) FROM app_approval_log LQ WHERE LQ.target = 'payment' AND LQ.target_num = A.num AND " + isRequestSql("payment", "LQ.") + ")";
-const REQUESTED_SQL = `COALESCE(${REQUEST_LOG}, A.app_date)`;
-export const requestedAt = (p: Pick<PaymentRow, "requested_at" | "app_date">) => p.requested_at ?? p.app_date;
-/** 결재 대기의 처음 차례: 팀장 승인이 끝난 것을 위로 모으고, 그 안에서 오래 기다린 것부터 (여러 명이 쓸 때 보고서 9·18번) */
-export const QUEUE_ORDER = `CASE WHEN ${yesSql("A.REQ_MANAGER")} THEN 0 ELSE 1 END, ${REQUESTED_SQL} ASC, A.num ASC`;
+export const requestedAt = (p: Pick<PaymentRow, "requested_at">) => p.requested_at;
+/** 결재 대기의 처음 차례: 팀장 승인이 끝난 것을 위로 모으고, 그 안에서 오래 기다린 것부터 (여러 명이 쓸 때 보고서 9·18번). 요청한 때를 모르는 옛 건은 등록일로 자리만 정한다 */
+export const QUEUE_ORDER = `CASE WHEN ${yesSql("A.REQ_MANAGER")} THEN 0 ELSE 1 END, COALESCE(${REQUEST_LOG}, A.app_date) ASC, A.num ASC`;
 
 /** 목록 머리글 정렬: 칸 이름 → 정렬 식 */
 export const PAYMENT_SORT: Record<string, string> = {
@@ -459,7 +462,7 @@ export const PAYMENT_SORT: Record<string, string> = {
   paydate: sqlDate("A.pay_date"),
   due: "D.due_date",
   writer: `COALESCE(${sqlText("M.neo_name")}, ${sqlText("A.pay_wirteid")})`,
-  req: REQUESTED_SQL,
+  req: REQUEST_LOG,
   leader: paymentStepRankSql("leader"),
   admin: paymentStepRankSql("admin"),
   ceo: paymentStepRankSql("ceo"),
@@ -482,7 +485,18 @@ export async function paymentCounts(companies: string[], m: Member): Promise<(co
   return (c) => got.get(key(c)) ?? 0;
 }
 
-export async function listPayments(f: PaymentFilter, m: Member, offset: number, limit: number, sort?: Sort, order = "A.app_date DESC, A.num DESC") {
+/** 목록·건수·합계는 한 트랜잭션(같은 시점의 사진)에서 읽는다: 따로 읽으면 그사이 다른 사람이 결재한 건 때문에 줄 수와 건수·합계가 어긋난다 */
+export async function listPayments(f: PaymentFilter, m: Member, offset: number, limit: number, sort?: Sort, order?: string) {
+  const r = await tx((c) => readPayments(c, f, m, offset, limit, sort, order), undefined, { actorLater: true });
+  // 삭제된 직원이 올린 건은 기록에 남은 이름으로(불편-30). 연결을 하나 더 쓰는 일이라 트랜잭션이 끝난 뒤에 한다
+  const gone = r.list.filter((p) => !p.writer_name && p.pay_wirteid);
+  if (gone.length) {
+    const people = await personNames(gone.map((p) => p.pay_wirteid));
+    for (const p of gone) p.writer_name = people.get(nameKey(p.pay_wirteid))?.name ?? null;
+  }
+  return r;
+}
+async function readPayments(c: Db, f: PaymentFilter, m: Member, offset: number, limit: number, sort?: Sort, order = "A.app_date DESC, A.num DESC") {
   const w = where(f, m);
   const list = await rows<PaymentRow>(
     `SELECT A.*, ${LEADER_NOW}, ${PAYMENT_LINES_SQL},
@@ -498,12 +512,13 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
      LEFT JOIN app_payment_due D ON D.pay_num = A.num
      WHERE ${w.sql} ORDER BY ${orderSql(sort, PAYMENT_SORT, order)} LIMIT ?, ?`,
     [...w.params, offset, limit],
+    c,
   );
   // 따로 둔 내용(지문)은 지문을 보내는 단추(승인·삭제)가 있는 줄만 읽는다. 쓰지 않는데 모든 줄마다 하위 질의 넷을 돌렸다(보고서 65번)
   for (const p of list) for (const k of BODY_KEYS) (p as Record<string, unknown>)[k] = null;
   const mine = list.filter((p) => paymentActions(m, p).some((a) => a === "delete" || a.endsWith("Approve"))).map((p) => p.num);
   if (mine.length) {
-    const body = new Map((await rows<Payment>(`SELECT A.num, ${BODY_EXTRA} FROM QUOTATION_PAYMENT A WHERE A.num IN (${inList(mine)})`, mine)).map((r) => [Number(r.num), r]));
+    const body = new Map((await rows<Payment>(`SELECT A.num, ${BODY_EXTRA} FROM QUOTATION_PAYMENT A WHERE A.num IN (${inList(mine)})`, mine, c)).map((r) => [Number(r.num), r]));
     for (const p of list) Object.assign(p, body.get(Number(p.num)));
   }
   // 묶인 줄의 지금 실행가 합계. 보이는 요청서의 줄만 번호로 한 번에 읽는다 (요청서마다 줄 표를 훑지 않게)
@@ -512,24 +527,19 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
   const byNum = new Map<number, { num: number; pro_num: number; quo_execute: number | null }>();
   for (let i = 0; i < all.length; i += 1000) {
     const part = all.slice(i, i + 1000);
-    for (const l of await rows<{ num: number; pro_num: number; quo_execute: number | null }>(`SELECT num, pro_num, quo_execute FROM QUOTATION_LINE WHERE num IN (${inList(part)})`, part))
+    for (const l of await rows<{ num: number; pro_num: number; quo_execute: number | null }>(`SELECT num, pro_num, quo_execute FROM QUOTATION_LINE WHERE num IN (${inList(part)})`, part, c))
       byNum.set(Number(l.num), l);
   }
   // 묶인 줄이 하나라도 지워졌으면 합계를 내지 않는다(rules.linkedExecSum, 요청서 화면·적어 두기와 같은 규칙)
   list.forEach((p, i) => (p.exec_sum = linkedExecSum(p, picked[i].flatMap((n) => byNum.get(n) ?? []))));
-  // 삭제된 직원이 올린 건은 기록에 남은 이름으로(불편-30)
-  const gone = list.filter((p) => !p.writer_name && p.pay_wirteid);
-  if (gone.length) {
-    const people = await personNames(gone.map((p) => p.pay_wirteid));
-    for (const p of gone) p.writer_name = people.get(nameKey(p.pay_wirteid))?.name ?? null;
-  }
-  const frozen = await frozenCalcs(list.map((p) => p.num));
+  const frozen = await frozenCalcs(list.map((p) => p.num), c);
   for (const p of list) p.project_open = projectOpen(m, p);
   for (const p of list) p.frozen_pay = frozenPayOf(frozen.get(Number(p.num)), p.exec_sum);
   // 건수와 금액 합계는 보이는 쪽이 아니라 찾은 것 전부의 것
   const all_ = await one<{ n: number; s: number }>(
     `SELECT COUNT(*) n, COALESCE(SUM(${sqlMoney("A.pay_money")}), 0) s FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num WHERE ${w.sql}`,
     w.params,
+    c,
   );
   return { list, total: Number(all_?.n ?? 0), sum: Number(all_?.s ?? 0) };
 }
@@ -632,6 +642,7 @@ export async function savePayment(opts: {
     if (company !== opts.payeeCompany.trim()) throw new LinesChanged(PAYEE_CHANGED);
     const cur = existing ? await lockPayment(existing.num, c) : undefined;
     if (existing && !cur) throw new FormError("페이먼트가 그사이 삭제되었습니다.");
+    if (cur && !canWritePayment(actor, cur)) throw new FormError(CANNOT_WRITE);
     if (cur && !paymentEditable(cur)) throw new FormError("그사이 승인이 나서 페이먼트를 고칠 수 없습니다.");
     if (cur && !sameVer(opts.ver ?? "", verOf(cur, PAYMENT_VER))) throw new FormError(STALE_SAVE);
     // 입금 계좌를 새로 정하는 때(새 페이먼트, 업체가 바뀐 페이먼트)에는 그 업체에 확인된 등록 계좌가 있어야 한다
@@ -685,6 +696,7 @@ export async function savePayment(opts: {
   }, undefined, { ...PAYMENT_LOCK_TX, actorLater: true });
 }
 
+export const CANNOT_WRITE = "등록자와 관리팀·대표만 고칠 수 있습니다.";
 export type RequestStep = {
   REQ_MANAGER: string;
   REQ_MANAGER_ID: string | null;
@@ -740,13 +752,17 @@ export async function madeBy(p: Pick<Payment, "num" | "pay_wirteid" | "paywrite_
  */
 async function putDue(p: Payment, ask: DueAsk, actor: Member, c: Db): Promise<{ before: string; after: string; kept: boolean }> {
   const before = p.due_date ?? "";
-  const to = decideDue(before, ask);
+  const seen = splitDueSeen(ask.seen);
+  // 날짜는 본 그대로인데 차례가 다르면 요청이 거둬졌다가 다시 올라온 것이다: 둘 다 빈 날짜면 날짜만으로는 구분되지 않는다
+  if (ask.iso !== before && seen.due === before && seen.round !== String(p.round)) throw new FormError(ROUND_MOVED);
+  const to = decideDue(before, { ...ask, seen: seen.due });
   if (to.iso !== before) {
     await saveDue(p.num, to.iso, actor, c);
     await auditDue(actor, p, before, to.iso, c);
   }
   return { before, after: to.iso, kept: to.kept };
 }
+export const DUE_ADMIN_ONLY = "지급예정일은 관리팀만 정할 수 있습니다.";
 
 /**
  * 지급예정일만 따로 저장. 지급요청서를 잠근 뒤 지금도 저장할 수 있는 상태인지 다시 본다
@@ -763,24 +779,27 @@ export async function saveDueChecked(num: number, ask: DueAsk, actor: Member): P
 }
 
 export type DuesSaved = {
-  saved: number[]; /** 이미 그 날짜 */ same: number[]; /** 그사이 다른 사람이 바꿈(지금 날짜) */ moved: { num: number; now: string }[];
+  saved: number[]; /** 이미 그 날짜 */ same: number[]; /** 그사이 다른 사람이 바꿈(지금 날짜) */ moved: { num: number; now: string }[]; /** 그사이 요청이 취소되었다가 다시 올라옴 */ again: number[];
   /** 승인요청 전이거나 반려됨 */ closed: number[]; /** 삭제됨 */ gone: number[];
 };
 /** 여러 건의 지급예정일을 한 트랜잭션으로 저장한다(중간에 오류가 나면 하나도 저장하지 않는다). 번호 순으로 잠근다. 저장할 수 없는 건은 건너뛰고 알린다 */
 export async function saveDuesChecked(picks: { num: number; seen: string }[], iso: string, actor: Member): Promise<DuesSaved> {
   return tx(async (c) => {
     await holdActorRole(actor, c);
-    const out: DuesSaved = { saved: [], same: [], moved: [], closed: [], gone: [] };
+    const out: DuesSaved = { saved: [], same: [], moved: [], again: [], closed: [], gone: [] };
     for (const { num, seen } of [...picks].sort((a, b) => a.num - b.num)) {
       const p = await lockPayment(num, c);
       if (!p) out.gone.push(num);
       else if (!paymentDueEditable(actor, p)) out.closed.push(num);
       else {
         const now = p.due_date ?? "";
-        if (now !== seen && now !== iso) out.moved.push({ num, now });
+        const saw = splitDueSeen(seen);
+        if (now === iso) out.same.push(num);
+        else if (saw.due !== now) out.moved.push({ num, now });
+        else if (saw.round !== String(p.round)) out.again.push(num);
         else {
-          await putDue(p, { iso, seen, shown: seen }, actor, c);
-          (now === iso ? out.same : out.saved).push(num);
+          await putDue(p, { iso, seen, shown: saw.due }, actor, c);
+          out.saved.push(num);
         }
       }
     }

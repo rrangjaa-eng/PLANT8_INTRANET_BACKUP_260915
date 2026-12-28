@@ -13,10 +13,9 @@ import { CARD_USER_ETC, cardUserName, cardUserPick } from "@/lib/cardKinds";
 import { canReturnCardUse } from "@/lib/rules";
 import { verOf } from "@/lib/ver";
 import { CARD_VER, cardDeleteSeen, cardUserNames, cardUsesForProject, deleteCardUse, getCardReturn, getCardUse, insertCardUses, lastCardOf, listCardUses, returnCardUse, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
+import { likeStart } from "./likeStart";
 
 const T = "__t_ret";
-/** LIKE 에서 「_」는 아무 글자 하나라, 그대로 쓰면 이름이 비슷한 남의 자료까지 지운다 */
-const LIKE_T = `${T.replace(/_/g, "\\_")}%`;
 const base: Member = { neo_no: 0, neo_id: "", neo_name: "", neo_team: "기획실", neo_subteam: "__t팀가", neo_manager: "", neo_auth: 1, neo_mail: null };
 const owner: Member = { ...base, neo_id: `${T}_owner`, neo_name: "프로젝트등록자" };
 const user: Member = { ...base, neo_id: `${T}_user`, neo_name: "카드등록자", neo_subteam: "__t팀나" };
@@ -60,13 +59,13 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
   const item = { used_date: "2026.11.20", used_name: "카드등록자", reason: "식대", money: 30000, remark: "" };
   const lines = (n: number) => rows<{ pro_num: number; e: number; w: string }>("SELECT pro_num, quo_execute e, writeID w FROM QUOTATION_LINE WHERE card_num = ?", [n]);
   const cleanup = async () => {
-    await exec("DELETE L FROM QUOTATION_LINE L JOIN CARD_USED C ON C.num = L.card_num WHERE C.writeID LIKE ?", [LIKE_T]);
-    await exec("DELETE L FROM QUOTATION_LINE L JOIN fone_project P ON P.pro_num = L.pro_num WHERE P.writeid LIKE ?", [LIKE_T]);
-    await exec("DELETE R FROM app_card_return R JOIN CARD_USED C ON C.num = R.card_use_num WHERE C.writeID LIKE ?", [LIKE_T]);
-    await exec("DELETE FROM CARD_USED WHERE writeID LIKE ?", [LIKE_T]);
-    await exec("DELETE FROM fone_project WHERE writeid LIKE ?", [LIKE_T]);
+    await exec("DELETE L FROM QUOTATION_LINE L JOIN CARD_USED C ON C.num = L.card_num WHERE C.writeID LIKE ?", [likeStart(T)]);
+    await exec("DELETE L FROM QUOTATION_LINE L JOIN fone_project P ON P.pro_num = L.pro_num WHERE P.writeid LIKE ?", [likeStart(T)]);
+    await exec("DELETE R FROM app_card_return R JOIN CARD_USED C ON C.num = R.card_use_num WHERE C.writeID LIKE ?", [likeStart(T)]);
+    await exec("DELETE FROM CARD_USED WHERE writeID LIKE ?", [likeStart(T)]);
+    await exec("DELETE FROM fone_project WHERE writeid LIKE ?", [likeStart(T)]);
     await exec("DELETE FROM fone_card WHERE card_num = ?", [T]);
-    await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [LIKE_T]);
+    await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [likeStart(T)]);
   };
   beforeAll(async () => {
     up = await dbUp();
