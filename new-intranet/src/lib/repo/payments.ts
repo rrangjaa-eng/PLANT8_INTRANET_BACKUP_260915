@@ -409,12 +409,13 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
 }
 
 /**
- * 화면을 연 뒤(또는 저장 직전 확인한 뒤)에 묶인 줄이 바뀌었다(실행가 또는 업체). 적던 값으로 다시 채우면 옛 금액·옛 업체의 입금 계좌가 되므로
- * 오류로 돌려보내지 않고 화면을 다시 열어 새 줄로 채워 보여 줘야 한다. 메시지가 안내 문구다.
+ * 화면을 연 뒤(또는 저장 직전 확인한 뒤)에 묶인 줄이 바뀌었다(실행가 또는 업체). 저장하지 않았으므로 오류로 돌려보낸다.
+ * 줄에 딸린 칸(금액은 실행가 합계, 담당자·계좌는 업체)은 화면이 새 줄의 것으로 다시 시작하고(useKeptValue 의 of), 나머지 적던 칸은 되채운다.
+ * 예전엔 저장이 끝난 것처럼(msg) 돌려보내 세부사항·희망일까지 모두 사라졌다(5차 검토 5).
  */
 export class LinesChanged extends FormError {}
 export const LINES_CHANGED = "이 화면을 연 뒤에 항목의 실행가가 바뀌었습니다. 새 실행가로 금액을 다시 채웠으니 확인하고 다시 저장해 주세요.";
-export const PAYEE_CHANGED = "이 화면을 연 뒤에 항목의 업체가 바뀌었습니다. 담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 다시 채웠으니 확인하고 다시 저장해 주세요.";
+export const PAYEE_CHANGED = "이 화면을 연 뒤에 항목의 업체가 바뀌었습니다. 저장하지 않았으니 업체 담당자·입금 계좌(은행·계좌번호·예금주)가 새 업체 것인지 확인하고 다시 저장해 주세요.";
 
 export type PaymentInput = {
   pay_money: string;

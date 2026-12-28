@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { backOf, rowBack } from "@/lib/form";
+import { backOf, FormError, rowBack, str } from "@/lib/form";
 
 const APP = path.resolve(__dirname, "../src/app");
 const pages = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? pages(path.join(d, e.name)) : e.name === "page.tsx" ? [path.join(d, e.name)] : []));
@@ -37,5 +37,20 @@ describe("줄 단추가 돌아올 주소", () => {
     expect(backOf(fd, "/cards")).toBe("/cards");
     const files = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(d, e.name)] : []));
     expect(files(APP).filter((f) => /str\(fd, "back"/.test(fs.readFileSync(f, "utf8")))).toEqual([]);
+  });
+  it("폼 값은 길다고 앞부분만 잘라 쓰지 않는다", () => {
+    const fd = new FormData();
+    fd.set("no", " 12345 ");
+    expect(str(fd, "no", 5)).toBe("12345");
+    fd.set("no", "123456");
+    expect(() => str(fd, "no", 5)).toThrow(FormError);
+  });
+  /** 되돌릴 수 없는 삭제는 화면이 본 모습(지문)을 함께 보낸다. 새 삭제 동작을 만들면 여기서 걸린다 */
+  it("삭제 동작은 모두 화면이 본 지문을 읽는다", () => {
+    const files = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : e.name === "actions.ts" || e.name.endsWith("Actions.ts") ? [path.join(d, e.name)] : []));
+    const found = files(APP).flatMap((f) => fs.readFileSync(f, "utf8").split(/\nexport /).filter((b) => /^async function remove\w+/.test(b)).map((b) => ({ name: b.match(/function (\w+)/)![1], seen: /"_ver"|"_seen"|"was"/.test(b) })));
+    expect(found.length).toBeGreaterThanOrEqual(12);
+    // 두 가지는 다른 작업(PR 93, 프로젝트·견적 갈래)이 지문을 더하고 있다. 합쳐지면 이 예외를 지운다
+    expect(found.filter((x) => !x.seen).map((x) => x.name)).toEqual(["removePayment", "removeProject"]);
   });
 });

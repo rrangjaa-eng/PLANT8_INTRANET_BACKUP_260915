@@ -125,6 +125,8 @@ export type Reply = {
   stale?: boolean;
   /** 만든 자료의 화면 주소(안내 문구 포함). 화면이 그리로 옮긴다 */
   href?: string;
+  /** 안내가 가리키는 견적 항목 번호: 검색 조건에 맞지 않아도 표에 보인다(components/LineCells 의 LineBody) */
+  line?: number;
 };
 export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
   return withOnceSlot("reply", async () => {
@@ -259,10 +261,10 @@ export const noteRow = (token: string, ref: string | number, c: Db) => exec("UPD
  * 이미 쓴 줄 표들과 첫 전송의 지문(예전 줄은 null). 적은 값을 검사하기 전에 본다: 첫 전송은 저장됐는데 답만 끊긴 뒤 업체·분류가 사용 중지되면,
  * 다시 보낸 줄에 「사용 중지한 업체입니다」라고 알려 등록되지 않은 것처럼 보였다. 두 번 등록을 막는 것은 그대로 claimRow 다.
  */
-export async function usedRows(tokens: string[]): Promise<Map<string, { sig: string | null }>> {
+export async function usedRows(tokens: string[]): Promise<Map<string, { sig: string | null; ref: string | null }>> {
   const t = tokens.filter(isOnceToken);
   if (!t.length) return new Map();
-  return new Map((await rows<{ token: string; body_sig: string | null }>(`SELECT token, body_sig FROM app_submit_token WHERE token IN (${t.map(() => "?").join(",")})`, t)).map((r) => [r.token, { sig: r.body_sig }]));
+  return new Map((await rows<{ token: string; body_sig: string | null; made_ref: string | null }>(`SELECT token, body_sig, made_ref FROM app_submit_token WHERE token IN (${t.map(() => "?").join(",")})`, t)).map((r) => [r.token, { sig: r.body_sig, ref: r.made_ref }]));
 }
 
 /* ───── 두 사람이 같은 자료를 고칠 때 나중 저장이 앞사람 것을 말없이 덮는 것 막기 ───── */

@@ -5,9 +5,16 @@ import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
 import { sameAccount } from "@/lib/sameSaved";
 
+/**
+ * 업체에 딸린 값은 어느 업체의 것인지(of)를 값에 함께 들고 다닌다: 항목의 업체가 바뀌어 예전 값을 남길 글로 적을 때
+ * 지금 화면의 업체 이름을 붙이면 「새 업체의 계좌: (예전 업체 계좌)」라는 거짓 안내가 된다(5차 검토 24).
+ */
+export type Owned<T> = T & { of: string };
+export const ownerTag = (v: { of: string }) => (v.of ? `「${v.of}」 ` : "");
+
 /** 은행·계좌번호·예금주를 한 덩어리로 쥔다. now: 지금 저장된 계좌, of: 어느 업체의 계좌인가 */
 export const useKeptAccount = (now: Account, of = "") =>
-  useKeptValue<Account>({ key: "account", now, same: sameAccount, of, tell: (v) => `${of ? `「${of}」 ` : ""}입금 계좌: ${joinAccount(v) || "(빈칸)"}` });
+  useKeptValue<Owned<Account>>({ key: "account", now: { ...now, of }, same: sameAccount, of, tell: (v) => `${ownerTag(v)}입금 계좌: ${joinAccount(v) || "(빈칸)"}` });
 
 /**
  * 은행·계좌번호·예금주 칸 (업체등록·지급요청서가 함께 쓴다). 셋은 늘 한 덩어리다: 두 사람이 고친 것을 칸마다 따로 합치면

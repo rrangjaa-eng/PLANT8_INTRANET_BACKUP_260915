@@ -11,10 +11,10 @@ import { inReserveLock } from "../settings";
 import { nativeSql, originOf } from "../origin";
 import { invoiceItems } from "../invoices";
 import { leadingAmount } from "../money";
-import { lockFresh } from "../fresh";
-import { verOf } from "../ver";
+import { checkSeen, lockFresh } from "../fresh";
+import { STALE_DELETE, verJoin, verOf } from "../ver";
 import {
-  checkAmountEdit, checkSplit, checkUse, checkUseRemoval, LAST_RESERVE, CLIENT_NATIVE_WAIT, clientKeptOnCutover, PROJECT_NATIVE_WAIT, RESERVE_CLIENT_REFS, RESERVE_CLOSED, reserveLeft, reserveLeftSql,
+  BILL_CHANGED, TARGET_CHANGED, checkAmountEdit, checkSplit, checkUse, checkUseRemoval, LAST_RESERVE, CLIENT_NATIVE_WAIT, clientKeptOnCutover, PROJECT_NATIVE_WAIT, RESERVE_CLIENT_REFS, RESERVE_CLOSED, reserveLeft, reserveLeftSql,
   reserveWordSql, type ReserveUse, type UseKind, type UseState,
 } from "../reserveRules";
 import { cutoverDone } from "../cutover";
@@ -40,6 +40,19 @@ export const billVer = (b: Bill) => verOf({ client_num: b.client_num, issue_date
 export const RESERVE_VER = ["po_no", "amount", "from_pro_num", "memo"] as const;
 const RESERVE_FRESH_COLS = "bill_id, po_no, amount, from_pro_num, memo";
 export const reserveVer = (r: Reserve) => verOf({ po_no: r.po_no, amount: r.amount, from_pro_num: r.from_pro_num, memo: r.memo }, [...RESERVE_VER]);
+/**
+ * 등록 양식의 지문: 무엇에 등록하는지를 알리는 칸만. 예전엔 지문이 없어 그사이 번호나 클라이언트가 바뀐 대상에 그대로 등록됐다(5차 검토 43).
+ * 금액·잔액은 넣지 않는다: 다른 사람이 먼저 사용을 등록한 것은 막지 않고, 잔액은 저장할 때 다시 센다.
+ */
+const RESERVE_TARGET = ["po_no", "client_num"];
+export const reserveTargetVer = (r: Reserve) => verOf(r, RESERVE_TARGET);
+const BILL_TARGET = ["client_num", "issue_date"];
+export const billTargetVer = (b: Bill) => verOf(b, BILL_TARGET);
+/** 계산서 삭제의 지문: 계산서와 함께 지워지는 PO별 리저브까지. 예전엔 화면을 연 뒤 더한 PO도 함께 지웠다(5차 검토 31) */
+export const billDeleteVer = (b: Bill, list: readonly Reserve[]) => verJoin([billVer(b), ...list.map((r) => `${r.id}:${reserveVer(r)}`).sort()]);
+const USE_VER = ["kind", "amount", "pro_num", "state", "basis"];
+const snapOfUse = (u: Use) => ({ ...u, pro_num: u.project.pro_num });
+export const verOfUse = (u: Use) => verOf(snapOfUse(u), USE_VER);
 const stamp = (col: string) => `DATE_FORMAT(${col}, '%Y-%m-%d %H:%i')`;
 
 /** 프로젝트 칸 묶음: 삭제된 프로젝트도 번호는 남긴다(gone=1) */
@@ -253,11 +266,12 @@ async function addReserveIn(c: PoolConnection, me: Who, billId: number, r: Reser
   return x.insertId;
 }
 
-/** 같은 계산서에 PO별 리저브 추가 */
-export async function addReserve(me: Who, billId: number, r: ReserveInput, alsoDo: (c: PoolConnection, id: number) => Promise<unknown>): Promise<number> {
+/** 같은 계산서에 PO별 리저브 추가. seen: 화면을 열 때의 billTargetVer */
+export async function addReserve(me: Who, billId: number, seen: string, r: ReserveInput, alsoDo: (c: PoolConnection, id: number) => Promise<unknown>): Promise<number> {
   return write(async (c) => {
     const b = await one<{ total: number }>("SELECT total FROM app_reserve_bill WHERE id = ? FOR UPDATE", [billId], c);
     if (!b) throw new FormError("이미 지운 계산서입니다.");
+    checkSeen(seen, await getBill(billId, c), BILL_TARGET, BILL_CHANGED);
     const have = await rows<{ amount: number }>("SELECT amount FROM app_reserve WHERE bill_id = ?", [billId], c);
     const why = checkSplit(num(b.total), [...have.map((x) => num(x.amount)), r.amount]);
     if (why) throw new FormError(why);
@@ -282,14 +296,15 @@ export async function updateBill(id: number, seen: string, b: BillInput, alsoDo:
   });
 }
 
-/** 계산서 지우기(입금이 안 되어 취소 등): PO별 리저브에 사용 내역이 하나도 없을 때만. PO별 리저브도 함께 지운다 */
-export async function deleteBill(id: number, alsoDo: (c: PoolConnection, before: Bill, reserves: Reserve[]) => Promise<unknown>): Promise<boolean> {
+/** 계산서 지우기(입금이 안 되어 취소 등): PO별 리저브에 사용 내역이 하나도 없을 때만. PO별 리저브도 함께 지운다. seen: 화면을 열 때의 billDeleteVer */
+export async function deleteBill(id: number, seen: string, alsoDo: (c: PoolConnection, before: Bill, reserves: Reserve[]) => Promise<unknown>): Promise<boolean> {
   return write(async (c) => {
     if (!(await one("SELECT id FROM app_reserve_bill WHERE id = ? FOR UPDATE", [id], c))) return false;
     const before = (await getBill(id, c))!;
     const list = await listReserves({ bill: id }, c);
     const used = await one<{ n: number }>("SELECT COUNT(*) n FROM app_reserve_use u JOIN app_reserve r ON r.id = u.reserve_id WHERE r.bill_id = ? FOR UPDATE", [id], c);
     if (num(used?.n)) throw new FormError(`이 계산서의 PO별 리저브에 사용 내역 ${num(used?.n)}건이 있어 지울 수 없습니다. 사용 내역을 먼저 지우거나, 환불한 금액이면 「환불」로 등록해 주세요.`);
+    if (seen !== billDeleteVer(before, list)) throw new FormError(STALE_DELETE);
     await exec("DELETE FROM app_reserve WHERE bill_id = ?", [id], c);
     await exec("DELETE FROM app_reserve_bill WHERE id = ?", [id], c);
     await alsoDo(c, before, list);
@@ -315,8 +330,8 @@ export async function updateReserve(id: number, seen: string, r: ReserveInput, a
   });
 }
 
-/** PO별 리저브 지우기: 사용 내역이 없을 때만 */
-export async function deleteReserve(id: number, alsoDo: (c: PoolConnection, before: Reserve) => Promise<unknown>): Promise<Reserve | null> {
+/** PO별 리저브 지우기: 사용 내역이 없을 때만. seen: 화면을 열 때의 reserveVer */
+export async function deleteReserve(id: number, seen: string, alsoDo: (c: PoolConnection, before: Reserve) => Promise<unknown>): Promise<Reserve | null> {
   return write(async (c) => {
     if (!(await one("SELECT id FROM app_reserve WHERE id = ? FOR UPDATE", [id], c))) return null;
     const before = (await getReserve(id, c))!;
@@ -325,6 +340,7 @@ export async function deleteReserve(id: number, alsoDo: (c: PoolConnection, befo
     // 계산서에는 PO별 리저브가 늘 하나 이상 있다(현황 목록이 PO별 리저브로 계산서를 찾는다). 마지막 PO별 리저브면 계산서째 지운다
     const left = await one<{ n: number }>("SELECT COUNT(*) n FROM app_reserve WHERE bill_id = ? FOR UPDATE", [before.bill_id], c);
     if (num(left?.n) <= 1) throw new FormError(LAST_RESERVE);
+    checkSeen(seen, before, RESERVE_VER, STALE_DELETE);
     await exec("DELETE FROM app_reserve WHERE id = ?", [id], c);
     await alsoDo(c, before);
     return before;
@@ -333,11 +349,12 @@ export async function deleteReserve(id: number, alsoDo: (c: PoolConnection, befo
 
 export type UseInput = { kind: UseKind; amount: number; pro_num: number | null; state: UseState; basis: string };
 
-/** 사용 내역 더하기: 잠근 뒤 지금 잔액으로 다시 검사한다 */
-export async function addUse(me: Who, reserveId: number, u: UseInput, alsoDo: (c: PoolConnection, id: number) => Promise<unknown>): Promise<number> {
+/** 사용 내역 더하기: 잠근 뒤 지금 잔액으로 다시 검사한다. seen: 화면을 열 때의 reserveTargetVer */
+export async function addUse(me: Who, reserveId: number, seen: string, u: UseInput, alsoDo: (c: PoolConnection, id: number) => Promise<unknown>): Promise<number> {
   return write(async (c) => {
     const r = await one<{ amount: number }>("SELECT amount FROM app_reserve WHERE id = ? FOR UPDATE", [reserveId], c);
     if (!r) throw new FormError("이미 지운 PO별 리저브입니다.");
+    checkSeen(seen, await getReserve(reserveId, c), RESERVE_TARGET, TARGET_CHANGED);
     const uses = await rows<ReserveUse>("SELECT kind, amount, state FROM app_reserve_use WHERE reserve_id = ?", [reserveId], c);
     const why = checkUse({ kind: u.kind, amount: u.amount, proNum: u.pro_num }, reserveLeft(r.amount, uses));
     if (why) throw new FormError(why);
@@ -368,8 +385,8 @@ export async function setUseState(id: number, state: UseState, alsoDo: (c: PoolC
 
 const getUse = async (id: number, c: Db) => (await rows<Record<string, unknown>>(`${USE_SQL} WHERE u.id = ?`, [id], c)).map(useOf)[0];
 
-/** 사용 내역 지우기(잘못 적은 것). 잔액이 다시 늘어난다 */
-export async function deleteUse(id: number, alsoDo: (c: PoolConnection, before: Use) => Promise<unknown>): Promise<Use | null> {
+/** 사용 내역 지우기(잘못 적은 것). 잔액이 다시 늘어난다(늘려 준 조정이면 줄어든다). seen: 화면을 열 때의 verOfUse */
+export async function deleteUse(id: number, seen: string, alsoDo: (c: PoolConnection, before: Use) => Promise<unknown>): Promise<Use | null> {
   return write(async (c) => {
     const u = await one<{ reserve_id: number }>("SELECT reserve_id FROM app_reserve_use WHERE id = ?", [id], c);
     if (!u) return null;
@@ -377,6 +394,7 @@ export async function deleteUse(id: number, alsoDo: (c: PoolConnection, before: 
     const r = await one<{ amount: number }>("SELECT amount FROM app_reserve WHERE id = ? FOR UPDATE", [u.reserve_id], c);
     if (!r || !(await one("SELECT id FROM app_reserve_use WHERE id = ? FOR UPDATE", [id], c))) return null;
     const before = await getUse(id, c);
+    checkSeen(seen, snapOfUse(before), USE_VER, STALE_DELETE);
     const rest = await rows<ReserveUse>("SELECT kind, amount, state FROM app_reserve_use WHERE reserve_id = ? AND id <> ?", [u.reserve_id, id], c);
     const why = checkUseRemoval(num(r.amount), rest);
     if (why) throw new FormError(why);

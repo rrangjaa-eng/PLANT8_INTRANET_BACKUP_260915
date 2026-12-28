@@ -14,7 +14,7 @@ import { adminTeamSql, activeSql } from "@/lib/roleSql";
 import { ADMIN_SUBTEAM } from "@/lib/roles";
 import { verOf } from "@/lib/ver";
 import { CARD_MASTER_VER, CATE2_VER, CLIENT_VER, deleteCard, deleteCate2, deleteClient, getCard, getCate2, getClient, holdCard, holdClient, holdPartner, insertCard, insertCate1, insertCate2, resolveCategory, setCardOff, setCateOff, setPartnerOff, usageOfCate } from "@/lib/repo/masters";
-import { deleteMember, insertMember, LAST_ADMIN } from "@/lib/repo/members";
+import { deleteMember, getMemberByNo, insertMember, LAST_ADMIN, MEMBER_VER } from "@/lib/repo/members";
 
 const T = "__t_race";
 /** LIKE 에서 「_」는 아무 글자 하나라, 그대로 쓰면 이름이 비슷한 남의 자료까지 지운다 */
@@ -223,7 +223,8 @@ describe("관리팀 둘이 서로를 동시에 지울 때", () => {
       `SELECT neo_no, neo_auth FROM fone_member WHERE ${adminTeamSql("neo_subteam")} AND ${activeSql("")} AND neo_no NOT IN (?, ?)`, [a, b]);
     try {
       for (const o of others) await exec("UPDATE fone_member SET neo_auth = 0 WHERE neo_no = ?", [o.neo_no]);
-      const out = await Promise.allSettled([deleteMember(a), deleteMember(b)]);
+      const [va, vb] = [verOf(await getMemberByNo(a), MEMBER_VER), verOf(await getMemberByNo(b), MEMBER_VER)];
+      const out = await Promise.allSettled([deleteMember(a, va), deleteMember(b, vb)]);
       expect(out.filter((r) => r.status === "fulfilled")).toHaveLength(1);
       const failed = out.find((r) => r.status === "rejected") as PromiseRejectedResult;
       expect(String(failed.reason?.message)).toBe(LAST_ADMIN);

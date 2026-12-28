@@ -305,6 +305,14 @@ input.bad, input[pattern]:user-invalid { border-color: var(--bad-text); backgrou
 .keep-own { display: contents; }
 .clash-note { display: block; color: var(--warn); font-size: 12px; margin: 2px 0 0; }
 .clash-note .btn { margin-left: 4px; }
+/* 이름표 칸·입력 칸 두 줄 격자(직원·내정보·설정)에서는 입력 칸 아래에: 안 정하면 이름표 자리에 들어가 다음 칸들이 한 칸씩 밀린다 */
+.form > .clash-note { grid-column: 2; }
+@media (max-width: 760px) { .form > .clash-note { grid-column: 1; } }
+/* 겹친 표시는 화면에서 고르라는 말이라 인쇄하지 않는다 */
+@media print {
+  .clash-note { display: none; }
+  [data-clash], [data-keep-own][data-clash] :is(input, select), .lines-tbl .cell.in[data-clash] { background: transparent; border-color: #999; }
+}
 
 /* 프로젝트 목록의 승인 단추: 낱말 단위로 줄을 바꿔 좁게 (승인 단추가 보이는 사람에게만 표가 1366px 밖으로 밀리던 것) */
 
@@ -636,8 +644,10 @@ td.n.plus { color: #1e7a12; }
   .shell, .shell[data-rail="mini"] { display: block; }
   :root { --top-h: 48px; }
   .topbar { display: flex; height: var(--top-h); position: sticky; top: 0; z-index: 40; }
-  .topbar .logo { padding: 0 14px; font-size: 17px; line-height: var(--top-h); }
-  .topbar .bar { flex: 1; padding-right: 6px; }
+  /* 긴 화면 이름은 한 줄로 두고 넘치면 「…」: 줄이 바뀌면 띠 아래로 흘러 본문을 가리고, 로그아웃 단추도 눌렸다(5차 검토 90) */
+  .topbar .logo { padding: 0 14px; font-size: 17px; line-height: var(--top-h); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar .bar { flex: 1 0 auto; gap: 4px; padding-right: 6px; }
+  .topbar .bar .all-out { width: min-content; min-width: 104px; }
   .topbar .bar button { min-height: var(--touch); padding: 0 10px; font-size: 14px; line-height: 1.25; word-break: keep-all; } /* 좁은 휴대폰에선 띄어쓰기에서만 줄을 바꾼다 */
   .nav { display: none; }
   .main { padding: 10px 10px calc(var(--tab-h) + 20px + env(safe-area-inset-bottom)); } /* 아래쪽 메뉴에 마지막 줄이 가리지 않게 */
@@ -705,8 +715,9 @@ td.n.plus { color: #1e7a12; }
   .m-page div.row-actions:not(.tight) > * > .btn, .m-page div.row-actions:not(.tight) > .btn { flex: 1; }
   .m-page div.row-actions:not(.tight) > details.reject { display: flex; }
   .m-page div.row-actions:not(.tight) > form.due-approve, .m-page div.row-actions:not(.tight) > form.due-edit { flex: 1 1 100%; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .m-page form.due-approve label, .m-page form.due-edit label { flex: 1 1 100%; font-size: 13px; gap: 8px; }
+  .m-page form.due-approve label, .m-page form.due-edit label { flex: 1 1 100%; font-size: 13px; gap: 8px; flex-wrap: wrap; }
   .m-page form.due-approve label input, .m-page form.due-edit label input { flex: 1; }
+  .m-page form.due-approve label .clash-note, .m-page form.due-edit label .clash-note { flex: 1 1 100%; } /* 다른 사람 값은 날짜 아래 한 줄로: 옆에 두면 좁아져 단추가 밀려났다 */
   .m-page form.due-approve > .btn, .m-page form.due-edit > .btn { flex: 1 1 110px; }
 
   /* 검색 조건: 접어 두고 「검색 조건」을 누르면 편다 */
@@ -930,6 +941,7 @@ td .sub.gap { color: var(--bad-text); white-space: nowrap; }
 /* 아직 저장하지 않은 지급예정일 */
 .due-unsaved { color: var(--warn); font-size: 11px; font-weight: 600; white-space: nowrap; margin: 0 0 0 2px; }
 td.due .due-edit { flex-wrap: wrap; }
+td.due .due-unsaved { order: 1; }
 /* 결재 대기: 종류 바로가기, 많은 지급요청은 접어 둠 */
 .inbox-jump { display: flex; flex-wrap: wrap; gap: 6px; }
 .inbox-jump .btn { display: inline-flex; gap: 4px; }
@@ -1019,8 +1031,8 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .date-in > input[type=date]:focus { color: inherit; -webkit-text-fill-color: currentColor; }
 .date-in > .date-show { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); pointer-events: none; white-space: nowrap; font-weight: 400; font-size: inherit; color: var(--fg); font-variant-numeric: tabular-nums; }
 .date-in > .date-show.empty { color: #8a8a8a; }
-.date-in > input[type=date]:focus + .date-show { display: none; }
-.date-in > input[type=date]:disabled + .date-show { color: #555; }
+.date-in:has(> input[type=date]:focus) > .date-show { display: none; }
+.date-in:has(> input[type=date]:disabled) > .date-show { color: #555; }
 @media print { .date-in > .date-show.empty { display: none; } }
 @media (max-width: 760px) { .date-in > .date-show { font-size: 16px; left: 10px; } }
 

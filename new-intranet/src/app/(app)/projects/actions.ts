@@ -12,6 +12,7 @@ import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject, noLeaderText, projectActions, projectDeleteBlock, projectRequestWaitFor, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
+import { teamGate } from "@/lib/repo/teamGate";
 import {
   childCounts, copyProject, deleteProject, insertProject, REOPEN_NOTE, resetProjectFlags, setProjectFlag, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
@@ -156,7 +157,7 @@ export async function saveProject(fd: FormData) {
         await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: r.before, after: r.after }, c);
         if (uncarry)
           await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: carryLog(carry), after: carryLog(undefined), note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry?.to_year}년)을 지움` }, c);
-      });
+      }, teamGate(v.subteam, cur.subteam));
       const note = reopened ? REOPEN_NOTE : "";
       if (carry?.to_year && uncarry) {
         redirect(withMsg(list, `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 이월 표시는 지웠습니다. (${cur.project_name ?? ""})${note}`));
@@ -171,7 +172,7 @@ export async function saveProject(fd: FormData) {
         : `프로젝트를 수정했습니다. (${cur.project_name ?? ""})${note}`));
     }
     const made = await insertProject(v, me.neo_id, invoices, undefined, (c, neo) =>
-      audit(me, { kind: "project", action: "추가", num: neo?.pro_num ?? 0, pro: neo?.pro_num, title: neo?.project_name ?? v.project_name, after: neo }, c));
+      audit(me, { kind: "project", action: "추가", num: neo?.pro_num ?? 0, pro: neo?.pro_num, title: neo?.project_name ?? v.project_name, after: neo }, c), teamGate(v.subteam));
     redirect(withMsg(list, `프로젝트를 등록했습니다. 번호 [${made.code}]`));
   }, "/projects");
 }

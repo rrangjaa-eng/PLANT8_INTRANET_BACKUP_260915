@@ -52,7 +52,7 @@ vi.mock("@/lib/settings", async (orig) => {
   const real = await orig<typeof import("@/lib/settings")>();
   const { DEFAULTS } = await import("@/lib/settingsRules");
   // 기본 설정에서 한 칸씩 바꾼다(로컬 DB 설정값·배포 환경 변수에 따라 답이 바뀌지 않게)
-  return { ...real, getSettings: async () => ({ ...DEFAULTS, ...who.over }) };
+  return { ...real, getSettings: async () => ({ ...DEFAULTS, ...who.over }), readSettingsNow: async () => ({ ...DEFAULTS, ...who.over }) };
 });
 
 import { newOnceToken as newToken } from "@/lib/onceToken";
@@ -61,7 +61,7 @@ import { dbUp } from "./dbUp";
 import { dropClient, makeClient } from "./clientFixture";
 import { ADMIN_SUBTEAM, type Member } from "@/lib/roles";
 import { adminTeamSql, activeSql } from "@/lib/roleSql";
-import { getMemberById, insertMember, MEMBER_VER, passwordMatches, PROFILE_VER } from "@/lib/repo/members";
+import { getMemberById, getMemberByNo, insertMember, MEMBER_VER, passwordMatches, PROFILE_VER } from "@/lib/repo/members";
 import { verOf } from "@/lib/ver";
 import { deleteProject, insertProject } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
@@ -185,7 +185,7 @@ describe("직원 추가·수정·삭제", () => {
   };
   const remove = async (no: number) => {
     const { removeMember } = await import("@/app/(app)/members/actions");
-    return moved(removeMember(form({ neo_no: String(no) })));
+    return moved(removeMember(form({ neo_no: String(no), _ver: verOf(await getMemberByNo(no), MEMBER_VER) })));
   };
 
   it("추가: 아이디·비밀번호가 있어야 하고, 같은 아이디는 받지 않으며, 저장하면 비밀번호·변경 기록이 함께 남는다", async (ctx) => {
@@ -248,6 +248,11 @@ describe("직원 추가·수정·삭제", () => {
       expect((await save({ ...base, neo_subteam: ADMIN_SUBTEAM, neo_auth: "0" })).error).toMatch(/하나도 남지 않게/);
       expect((await remove(last.neo_no)).error).toMatch(/하나도 남지 않게/);
       expect(await memberOf(other.neo_id)).toMatchObject({ neo_subteam: ADMIN_SUBTEAM, neo_auth: 1 });
+      // 내가 로그인할 수 있는 상태여도 비밀번호를 틀려 잠겨 있으면 남는 관리팀으로 세지 않는다 (5차 검토 44)
+      await exec("UPDATE fone_member SET neo_auth = 1 WHERE neo_no = ?", [me.neo_no]);
+      await exec("INSERT INTO app_member_auth (neo_id, pass_hash, fail_count, locked_at, updated_at) VALUES (?, 'x', 5, '2026-01-01 00:00:00', '2026-01-01 00:00:00') ON DUPLICATE KEY UPDATE locked_at = VALUES(locked_at)", [me.neo_id]);
+      expect((await remove(last.neo_no)).error).toMatch(/하나도 남지 않게/);
+      await exec("UPDATE app_member_auth SET locked_at = NULL WHERE neo_id = ?", [me.neo_id]);
       // 이름만 고치는 것은 된다(관리팀으로 남으므로)
       expect((await save({ ...base, neo_name: "다른관리2", neo_subteam: ADMIN_SUBTEAM })).msg).toMatch(/저장했습니다/);
     } finally {

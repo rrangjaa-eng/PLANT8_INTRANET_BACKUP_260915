@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { REFILLED } from "./ActionForm";
 
 /**
  * 반려 단추와 사유 창(details.reject). 표의 결재 칸(td.step) 안에서 열면 사유 창을 화면 기준(position: fixed)으로 단추 바로 아래에 띄운다.
@@ -36,6 +37,15 @@ export function RejectBox({ children }: { children: ReactNode }) {
       removeEventListener("resize", place);
     };
   }, [open]);
+  // 로그인이 풀렸다 돌아온 화면에서 적던 사유를 다시 채웠으면 창을 연다: 닫힌 채로는 채운 것이 보이지 않는다(5차 검토 17)
+  useEffect(() => {
+    const onRefill = (e: Event) => {
+      const d = ref.current;
+      if (d?.contains((e as CustomEvent<HTMLFormElement>).detail)) d.open = true;
+    };
+    addEventListener(REFILLED, onRefill);
+    return () => removeEventListener(REFILLED, onRefill);
+  }, []);
   return (
     <details ref={ref} className="reject" onToggle={(e) => setOpen(e.currentTarget.open)}>
       {children}

@@ -139,8 +139,8 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                     <input type="hidden" name="back" value={backOf(p.num)} />
                     <input type="hidden" name="stop" value={Number(p.stopped) ? "0" : "1"} />
                     {Number(p.stopped)
-                      ? <button className="btn mini" type="submit">다시 사용</button>
-                      : <ConfirmButton className="btn mini" message={`「${p.company ?? ""}」 업체를 사용 중지하시겠습니까?\n이미 적힌 견적 항목과 페이먼트는 그대로 남고, 새 견적 항목에서만 고를 수 없게 됩니다.\n같은 업체명의 다른 등록이 사용 중이면 계속 고를 수 있습니다.`}>사용 중지</ConfirmButton>}
+                      ? <button className="btn mini" type="submit" aria-label={`${p.company ?? ""} 다시 사용`}>다시 사용</button>
+                      : <ConfirmButton className="btn mini" ariaLabel={`${p.company ?? ""} 사용 중지`} message={`「${p.company ?? ""}」 업체를 사용 중지하시겠습니까?\n이미 적힌 견적 항목과 페이먼트는 그대로 남고, 새 견적 항목에서만 고를 수 없게 됩니다.\n같은 업체명의 다른 등록이 사용 중이면 계속 고를 수 있습니다.`}>사용 중지</ConfirmButton>}
                   </ActionForm>
                   <ActionForm ver={verOf(p, PARTNER_VER)} action={removePartner}>
                     <input type="hidden" name="num" value={p.num} />

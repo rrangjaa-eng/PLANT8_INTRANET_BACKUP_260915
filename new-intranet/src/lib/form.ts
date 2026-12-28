@@ -1,3 +1,4 @@
+import { FLASH_KEYS } from "./flashParams";
 import { MAX_BIG, readAmount } from "./money";
 
 /**
@@ -8,7 +9,15 @@ import { MAX_BIG, readAmount } from "./money";
 export const rowName = (i: number, pre = "") => `${pre}${i + 1}번째`;
 export const rowLabel = (row: string, what: string) => `${row} 항목 ${what}`;
 
-export const str = (fd: FormData, k: string, max = 1000) => String(fd.get(k) ?? "").trim().slice(0, max);
+/**
+ * 고르는 값·지문처럼 사람이 길게 적을 일이 없는 칸. 길면 앞부분만 잘라 쓰지 않고 멈춘다:
+ * 잘린 계좌번호·이름이 말없이 저장되거나, 잘린 값이 우연히 다른 선택지와 같아질 수 있었다. 사람이 적는 칸은 text(이름을 알려 준다)를 쓴다.
+ */
+export function str(fd: FormData, k: string, max = 1000): string {
+  const v = String(fd.get(k) ?? "").trim();
+  if (v.length > max) throw new FormError(`적은 값 하나가 너무 깁니다(${max}자까지, 지금 ${v.length}자). 줄여서 다시 저장해 주세요.`);
+  return v;
+}
 /** 번호(ID)용: 숫자가 아니면 0 */
 export const num = (fd: FormData, k: string) => idOf(fd.get(k));
 export const all = (fd: FormData, k: string) => fd.getAll(k).map((v) => String(v ?? "").trim());
@@ -67,8 +76,7 @@ export function qs(params: Record<string, string | number | undefined | null>) {
 export function stripMsg(path: string): string {
   const [p, q = ""] = path.split("#")[0].split("?");
   const u = new URLSearchParams(q);
-  u.delete("msg");
-  u.delete("error");
+  for (const k of FLASH_KEYS) u.delete(k);
   const s = u.toString();
   return s ? `${p}?${s}` : p;
 }

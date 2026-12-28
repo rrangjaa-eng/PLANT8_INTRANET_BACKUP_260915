@@ -34,10 +34,9 @@ describe("시스템 설정 「저장 안 됨」", () => {
     expect(baseAfter({ path: "/settings", query: "" }, { path: "/settings", query: "sec=mail&error=x" })).toBe("keep");
     expect(withoutFlash("sort=name&sec=mail")).toBe("sort=name");
   });
-  it("표시는 InputGuard 가 폼에 달고, 묶음 제목·저장 단추 옆 글자는 그 표시로만 보인다", () => {
-    const g = read("src/components/InputGuard.tsx");
-    expect(g).toContain('f.dataset.dirty = "1"');
-    expect(g).toContain("[window, REFILLED, onRefilled]");
+  it("표시는 dirtyForms 가 폼에 달고, 묶음 제목·저장 단추 옆 글자는 그 표시로만 보인다", () => {
+    expect(read("src/components/dirtyForms.ts")).toContain('form.dataset.dirty = "1"');
+    expect(read("src/components/InputGuard.tsx")).toContain("markDirty(");
     const css = read("src/app/globals.css");
     expect(css).toContain(".unsaved-mark { display: none; }");
     expect(css).toContain(".set-sec:has(form[data-dirty]) > h2 .unsaved-mark");

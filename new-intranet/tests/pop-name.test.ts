@@ -24,3 +24,19 @@ describe("팝업 창 이름", () => {
     expect(src).not.toMatch(/`p8pop_\$\{kind\}`/);
   });
 });
+
+describe("팝업이 원래 창에 돌려주는 것", () => {
+  const src = fs.readFileSync(path.resolve(__dirname, "../src/components/Pop.tsx"), "utf8");
+  it("로그인이 풀리면 팝업 안에서 로그인한다(5차 검토 1)", () => {
+    expect(src).toMatch(/POP_PAGE = [^;]*\^\\\/login\$/);
+  });
+  it("안내가 있으면 원래 창을 옮기지 않고 안내와 적던 내용을 넘긴다: 옮기는 것은 안내가 없을 때뿐이다(5차 검토 1·2)", () => {
+    expect(src.match(/opener\.location\.href = /g)).toHaveLength(1);
+    expect(src).toMatch(/if \(!back\.msg && !back\.error\) \{\s*window\.opener\.location\.href = /);
+    expect(src).toMatch(/left: leftNow\(\)/);
+  });
+  it("닫힌 것은 팝업이 알린다: 연 쪽이 지켜보면 원래 창을 새로 고친 뒤에는 모른다(5차 검토 78)", () => {
+    expect(src).toMatch(/"pagehide", onHide/);
+    expect(src).not.toMatch(/setInterval/);
+  });
+});

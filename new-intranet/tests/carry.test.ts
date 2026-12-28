@@ -20,7 +20,10 @@ import { applyPaymentAction, getPayment as getPay, PAYMENT_BODY, deletePayment, 
 import { verOf } from "@/lib/ver";
 /** 결재자가 화면에서 본 내용의 지문(승인 단추가 보내는 _seen 과 같은 값) */
 /** 화면을 막 새로 연 사람이 이 날짜를 골라 보낸 것 */
-const askDue = async (iso: string) => ({ iso, seen: await dueOf(pay) });
+const askDue = async (iso: string) => {
+  const seen = await dueOf(pay);
+  return { iso, seen, shown: seen };
+};
 const seenOf = async (n: number) => verOf(await getPay(n), PAYMENT_BODY);
 
 describe("이월 규칙", () => {

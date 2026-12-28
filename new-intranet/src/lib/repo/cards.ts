@@ -296,11 +296,12 @@ async function dropLines(lines: LineRow[], conn: Db) {
 }
 
 /** alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). 받는 것은 새 내역 번호들과 함께 바뀐 것(CardResult) */
-export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Member, alsoDo?: (c: PoolConnection, ids: number[], r: CardResult) => Promise<unknown>) {
+export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Member, alsoDo?: (c: PoolConnection, ids: number[], r: CardResult) => Promise<unknown>, /** 트랜잭션 맨 앞에서 할 일(고른 팀이 아직 있는지: teamGate.teamGate) */ first?: (c: PoolConnection) => Promise<unknown>) {
   const writerId = me.neo_id;
   const general = v.gubun !== "";
   const now = nowKst();
   return tx(async (conn) => {
+    if (first) await first(conn);
     const { target } = general ? {} : await lockCardProjects([v.event_num], conn, { target: { num: v.event_num, me } });
     const ev = cardEventOf(target);
     // 분류·카드는 잠그는 차례의 맨 끝(참조 자료)에 잡는다
@@ -350,10 +351,11 @@ const cardLineBenefit = (money: number) => lineAmounts({ price: 0, qty: 0, days:
  * seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.checkSeen)
  * alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). before 는 잠근 뒤 읽은 저장 전 모습
  */
-export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member, alsoDo?: AlsoDo): Promise<CardUse> {
+export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member, alsoDo?: AlsoDo, /** 트랜잭션 맨 앞에서 할 일(고른 팀이 아직 있는지: teamGate.teamGate) */ first?: (c: PoolConnection) => Promise<unknown>): Promise<CardUse> {
   const general = v.gubun !== "";
   // READ COMMITTED: 줄 표를 card_num 으로 고치는 UPDATE 가 다른 프로젝트의 줄 추가·줄 저장까지 막지 않게(deleteCardUse 도 같다)
   return tx(async (conn) => {
+    if (first) await first(conn);
     const peek = await peekCardEvent(num, conn);
     if (peek === undefined) throw new FormError("그사이 삭제된 내역입니다.");
     const lockCard = () => one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);

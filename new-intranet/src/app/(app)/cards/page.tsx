@@ -165,7 +165,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                         <input type="hidden" name="num" value={c.num} />
                         <input type="hidden" name="pro_num" value={c.event_num ?? ""} />
                         <input type="hidden" name="back" value={back} />
-                        <ConfirmButton message={CARD_RETURN_ASK} title="다른 사람이 잘못 붙인 법인카드 사용이면 붙인 사람에게 돌려보냅니다">{CARD_RETURN}</ConfirmButton>
+                        <ConfirmButton message={CARD_RETURN_ASK} ariaLabel={`${c.used_reason ?? ""} 사용 내역 ${CARD_RETURN}`} title="다른 사람이 잘못 붙인 법인카드 사용이면 붙인 사람에게 돌려보냅니다">{CARD_RETURN}</ConfirmButton>
                       </ActionForm>
                     )}
                     {c.returned_by !== null && <span className="sub"><span className="chip bad">돌려보냄</span> ({c.returned_by}) {canEdit && <Link className="print-drop" href={`/cards/${c.num}/edit${qs({ back })}`}>프로젝트 다시 고르기</Link>}</span>}

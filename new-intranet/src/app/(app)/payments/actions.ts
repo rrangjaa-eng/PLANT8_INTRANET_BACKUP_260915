@@ -1,10 +1,11 @@
 "use server";
 import type { PoolConnection } from "mysql2/promise";
+import { newRequestStop } from "./newRequest";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, backOf, FormError, idOf, intOf, num, str, text, withMsg } from "@/lib/form";
-import { comingFrom, firstTime, run } from "@/lib/action";
+import { firstTime, run } from "@/lib/action";
 import { dotOf, isoOf, parseYmd, showDate, toIso } from "@/lib/dates";
 import { approverSubteam, isAdminTeam, isMgmt, sameId, type Member } from "@/lib/roles";
 import {
@@ -13,14 +14,14 @@ import {
 } from "@/lib/rules";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, deletePayment, dropFrozenCalc, execSum, getPayment, LINES_CHANGED, LinesChanged, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
+  applyPaymentAction, deletePayment, dropFrozenCalc, execSum, getPayment, LINES_CHANGED, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
 import { taxSaveBlock } from "@/lib/settingsRules";
 import { QUO_NUM_LEN } from "@/lib/schema";
 import { audit, auditView } from "@/lib/audit";
-import { resolveReason } from "@/lib/reasons";
+import { reasonMissing, resolveReason } from "@/lib/reasons";
 import { dateReasonOf, saveDateReason } from "@/lib/repo/paymentNotes";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
 import { accountComplete, savePaymentAccount } from "@/lib/repo/accounts";
@@ -31,7 +32,8 @@ import { yes } from "@/lib/flags";
 import { sameVer } from "@/lib/ver";
 import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
 import { logError } from "@/lib/log";
-import type { DueAsk } from "@/lib/payDue";
+import { DUE_OLD_SCREEN, dueKeptText, dueLateText, type DueAsk } from "@/lib/payDue";
+import { dueOf } from "@/lib/repo/paymentDue";
 
 const canWrite = (me: Member, p: Payment) => sameId(p.pay_wirteid, me.neo_id) || isMgmt(me);
 
@@ -72,6 +74,19 @@ export async function savePaymentAction(fd: FormData) {
     if (!existing && lineNums.join(",").length > QUO_NUM_LEN)
       throw new FormError(`한 페이먼트에 묶은 항목이 너무 많습니다(${lineNums.length}건). 항목을 나눠 두 장으로 요청해 주세요.`);
 
+    // 같은 등록이 다시 온 것인지는 다른 검사보다 먼저 본다: 방금 내가 올린 것 때문에 막혔다고 알리지 않게
+    if (!existing && !(await firstTime(fd))) {
+      const made = await paymentForLine(proNum, lineNums[0]);
+      redirect(withMsg(made ? `/payments/request?num=${made.num}` : linesPage, "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다."));
+    }
+
+    // 새로 쓸 수 없게 됐으면(다른 사람이 먼저 만듦·업체가 바뀜) 쓰던 요청서를 거치지 않고 갈 곳으로 바로 보낸다
+    const stopNew = async () => {
+      const to = existing ? null : await newRequestStop({ me, project: p, proNum, lineNums, lines: await getLines(proNum, lineNums), typed: true });
+      if (to) redirect(to);
+    };
+    await stopNew();
+
     const dateRaw = str(fd, "pay_date", 45);
     const date = parseYmd(dateRaw);
     if (dateRaw && !date) throw new FormError("지급희망일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
@@ -111,27 +126,21 @@ export async function savePaymentAction(fd: FormData) {
       const pick = str(fd, "date_reason_pick", 80);
       dateReason = resolveReason(pick, text(fd, "date_reason_text", 200, "지급희망일 사유"), st.payDateReasons);
       const untouchedOld = !!existing && !prevReason && toIso(existing.pay_date) === isoOf(date);
-      if (!dateReason && !untouchedOld) throw new FormError(pick ? "지급희망일 사유를 적어 주세요." : "지급희망일을 적으면 사유를 골라 주세요.");
+      if (!dateReason && !untouchedOld) throw new FormError(pick ? reasonMissing(pick, "지급희망일 사유") : "지급희망일을 적으면 사유를 골라 주세요.");
     }
     // 세금 구분은 설정 목록에 있는 이름만 받는다. 옛 요청서는 저장돼 있던 이름(비어 있었으면 「없음」)을 그대로 둘 수 있다.
     const keptTax = existing ? taxNameOf(existing.tax) : null;
     if (!st.taxOptions.includes(input.tax) && input.tax !== keptTax) throw new FormError("세금 구분을 다시 골라 주세요.");
     const amountProblem = payAmountProblem(findRule(st.taxRules, input.tax), supply, taxAmount, toInt(input.pay_money));
     if (amountProblem) throw new FormError(amountProblem);
-    // 화면을 연 뒤에 줄의 실행가가 바뀌었으면 옛 금액으로 저장하지 않는다. 화면을 다시 열어 새 실행가로 채운 금액을 보여 준다.
-    // (오류가 아닌 안내로 돌려보낸다: 오류로 돌아가면 적던 옛 금액이 칸에 다시 채워진다)
+    // 화면을 연 뒤에 줄의 실행가가 바뀌었으면 옛 금액으로 저장하지 않는다. 돌아간 화면은 금액만 새 실행가로 채우고, 적던 다른 칸은 그대로 되채운다(payments.LinesChanged)
     const lineSum = execSum(await getLines(proNum, lineNums));
     const seenSum = str(fd, "_line_sum", 20);
-    const reopen = async (msg: string) => redirect(withMsg(existing ? `/payments/request?num=${existing.num}` : await comingFrom(linesPage), msg));
     // 빈 값(화면이 보내지 않음)은 「같음」이 아니다: 지문과 같은 규칙(ver.sameVer). 예전엔 빈 값이면 비교를 건너뛰어 옛 금액으로 저장됐다
-    if (!sameVer(seenSum, String(lineSum))) await reopen(LINES_CHANGED);
+    if (!sameVer(seenSum, String(lineSum))) throw new FormError(LINES_CHANGED);
 
     const wantRequest = str(fd, "intent") === "request";
     const step = wantRequest ? await stepFor(existing ? existing.pay_wirteid : me.neo_id, p, me) : undefined;
-    if (!existing && !(await firstTime(fd))) {
-      const made = await paymentForLine(proNum, lineNums[0]);
-      redirect(withMsg(made ? `/payments/request?num=${made.num}` : linesPage, "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다."));
-    }
     const id = await savePayment({
       existing,
       proNum,
@@ -160,7 +169,8 @@ export async function savePaymentAction(fd: FormData) {
         note: dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : undefined,
       }, c),
     }).catch(async (e) => {
-      if (e instanceof LinesChanged) await reopen(e.message);
+      // 줄을 잠근 뒤에야 다른 사람이 먼저 만든 것을 알았다
+      if (e instanceof FormError) await stopNew();
       throw e;
     });
     const waiting = !!existing && yes(existing.PAY_STATUS);
@@ -188,10 +198,11 @@ const already = (p: Payment, a: PaymentAction) =>
 
 /** 화면의 지급예정일 칸(components/PayDueField): 날짜와, 화면을 그릴 때 저장돼 있던·미리 넣어 준 날짜 */
 function readDue(fd: FormData): DueAsk {
+  if (!fd.has("_due_seen") || !fd.has("_due_shown")) throw new FormError(DUE_OLD_SCREEN);
   const raw = str(fd, "due_date", 20);
   const due = parseYmd(raw);
   if (raw && !due) throw new FormError("지급예정일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
-  return { iso: due ? isoOf(due) : "", seen: str(fd, "_due_seen", 20), shown: fd.has("_due_shown") ? str(fd, "_due_shown", 20) : undefined };
+  return { iso: due ? isoOf(due) : "", seen: str(fd, "_due_seen", 20), shown: str(fd, "_due_shown", 20) };
 }
 
 /** 지급예정일 변경 기록: 승인과 함께 적을 때와 날짜만 저장할 때 모두 저장과 같은 트랜잭션에서 남긴다(동시-16) */
@@ -212,22 +223,29 @@ export async function decidePayment(fd: FormData) {
     // 반려 사유는 시스템 설정에 등록된 목록에서 고른다. 「기타(직접 입력)」일 때만 적은 글을 쓴다
     const reasonPick = str(fd, "reason_pick", 80);
     const reason = needsReason ? resolveReason(reasonPick, text(fd, "reason", 1000, "반려 사유"), (await getSettings()).rejectReasons) : "";
-    if (needsReason && !reason) throw new FormError(reasonPick ? "반려 사유를 적어 주세요." : "반려 사유를 골라 주세요.");
+    if (needsReason && !reason) throw new FormError(reasonMissing(reasonPick, "반려 사유"));
     // 관리팀 승인 때 함께 보내는 지급예정일. 칸이 있는 화면에서 승인하면 칸의 값이 그대로 지급예정일이 된다
     // (비워서 승인하면 미리 저장해 둔 날짜도 지운다). 칸이 없는 승인은 저장해 둔 날짜를 건드리지 않는다.
     const due = action === "adminApprove" && fd.has("due_date") ? readDue(fd) : undefined;
-    const stale = "이미 처리된 결재입니다. 화면을 새로 불러왔습니다.";
+    // 다른 사람이 먼저 처리했다. 함께 보낸 날짜를 내가 고쳤으면 오류로 돌려보내 그 날짜를 화면에 남긴다(완료 안내로 보내면 저장된 줄 알고 버린다)
+    const late = async () => {
+      const lost = due ? dueLateText(await dueOf(p.num), due) : "";
+      if (lost) throw new FormError(lost);
+      return redirect(withMsg(back, "이미 처리된 결재입니다. 화면을 새로 불러왔습니다."));
+    };
     if (!paymentActions(me, p).includes(action)) {
-      if (already(p, action)) redirect(withMsg(back, stale));
+      if (already(p, action)) await late();
       throw new FormError("지금은 이 결재를 할 수 없습니다. 앞 단계 결재가 끝났는지 확인해 주세요.");
     }
     // 결재자가 본 내용의 지문. 비어 있으면 승인을 받지 않는다(applyPaymentAction 이 잠근 뒤 지금 내용과 견준다)
     const done = await applyPaymentAction(p.num, action, me, reason, str(fd, "_seen", 40), due, auditDue(me));
-    if (!done) redirect(withMsg(back, stale));
+    if (!done) return late();
     let dueMsg = "";
     if (due) {
       const after = done.dueAfter ?? "";
-      if (after) dueMsg = ` 지급예정일 ${showDate(after)}.`;
+      // 보낸 날짜와 다르면 다른 사람이 바꾼 날짜를 그대로 둔 것이다(payDue.decideDue)
+      if (after !== due.iso) dueMsg = ` ${dueKeptText(after)}`;
+      else if (after) dueMsg = ` 지급예정일 ${showDate(after)}.`;
     }
     let mail = "";
     if (needsReason) {
@@ -276,7 +294,7 @@ export async function savePayDue(fd: FormData) {
     const saved = await saveDueChecked(p.num, ask, me, auditDue(me));
     if (!saved) throw new FormError(no);
     const { after } = saved;
-    if (saved.kept) redirect(withMsg(back, `그사이 다른 사람이 지급예정일을 ${after ? `${showDate(after)}(으)로 저장해` : "지워"} 그대로 두었습니다. (P.NO ${p.num})`));
+    if (saved.kept) redirect(withMsg(back, `${dueKeptText(after)} (P.NO ${p.num})`));
     if (saved.before === after) redirect(withMsg(back, after ? `지급예정일이 그대로입니다: ${showDate(after)} (P.NO ${p.num})` : "지급예정일이 그대로입니다."));
     redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`));
   }, "/payments");

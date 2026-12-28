@@ -9,6 +9,7 @@ import { allSubteamsOf, checkTeams, isMailPort, linesOf, MAIL_PORTS, SECTION_KEY
 import { checkTaxRules, mergeTaxRules, taxCalcChanged, taxInputsOf } from "@/lib/taxFormula";
 import { checkReasons } from "@/lib/reasons";
 import { memberCountBySubteam, renameSubteam } from "@/lib/repo/members";
+import { holdTeams } from "@/lib/repo/teamGate";
 import { nameKey, sameName } from "@/lib/roles";
 import { audit } from "@/lib/audit";
 import { cutoverDone } from "@/lib/cutover";
@@ -52,7 +53,8 @@ function intOrDefault(fd: FormData, k: string, label: string, min: number, max: 
   return v ? intOf(v, label, { min, max }) : null;
 }
 
-async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<SettingsPatch> {
+/** c: 설정 저장의 연결 */
+async function readSection(sec: Section, fd: FormData, cur: Settings, c: Db): Promise<SettingsPatch> {
   switch (sec) {
     case "years": {
       const yearFrom = yearOf(fd, "yearFrom", "첫 해");
@@ -64,16 +66,19 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
       const teams = listOf(fd, "teams", "팀 목록");
       const bad = checkTeams(teams);
       if (bad) throw new FormError(bad);
-      const counts = await memberCountBySubteam();
+      // 팀을 적는 저장(직원 등)이 끝나기를 기다린 뒤, 같은 연결로 센다
+      await holdTeams(c);
+      const counts = await memberCountBySubteam(c);
       const gone = cur.teams.filter((t) => !teams.some((x) => sameName(x, t)) && (counts.get(nameKey(t)) ?? 0) > 0);
       if (gone.length)
         throw new FormError(`「${gone.join("」, 「")}」에는 아직 직원(또는 그 팀 팀장 역할인 직원)이 있어 뺄 수 없습니다. 「직원현황」에서 먼저 다른 팀으로 옮겨 주세요.`);
       return { teams };
     }
     case "payment": {
+      const raw = text(fd, "taxRules", 20000, "세금 구분");
       let inputs = null;
       try {
-        inputs = taxInputsOf(JSON.parse(String(fd.get("taxRules") ?? "").slice(0, 20000)));
+        inputs = taxInputsOf(JSON.parse(raw));
       } catch {
         /* 아래에서 안내 */
       }
@@ -149,7 +154,7 @@ export async function saveSettingsAction(fd: FormData) {
     if (!SECTIONS.includes(sec)) redirect(withMsg("/settings", "저장할 묶음을 알 수 없습니다. 화면을 새로 열어 다시 해 주세요.", "error"));
     await inSection(sec, async () => {
       // 잠근 뒤 다시 읽은 지금 설정으로 묶음을 읽고, 화면을 열 때의 지문(_ver)과 견준다
-      const changed = await saveSettings((cur) => readSection(sec, fd, cur), me, async (c, cur, patch) => {
+      const changed = await saveSettings((cur, c) => readSection(sec, fd, cur, c), me, async (c, cur, patch) => {
         // 세금 구분의 계산이 바뀌면, 바꾸기 전 식으로 계산한 금액을 먼저 적어 둔다 (이미 올린 페이먼트의 표시·금액이 달라지지 않게).
         // 설정 저장과 한 트랜잭션: 적어 두기만 되고 설정이 안 바뀌거나, 설정만 바뀌고 적어 두기가 빠지는 반쪽 저장이 없다.
         // 바뀌었는지는 페이먼트에 실제로 적힌 세금 구분 이름마다 바꾸기 전·후 계산을 견줘 정한다(이름만 바뀌면 예전 이름으로 같은 식을 찾으므로 적어 두지 않는다.)
@@ -195,7 +200,8 @@ export async function renameTeamAction(fd: FormData) {
       // 팀 목록은 설정 잠금을 잡은 뒤 다시 읽은 지금 값으로 만든다 (그사이 다른 관리팀이 더한 팀을 지우지 않게)
       // 적힌 이름 바꾸기·팀 목록 저장·변경 기록은 한 트랜잭션: 하나만 되면 권한이 반쯤 바뀐 상태가 남는다
       let n = { members: 0, leaders: 0, projects: 0, cards: 0 };
-      await saveSettings((cur) => {
+      await saveSettings(async (cur, c) => {
+        await holdTeams(c);
         if (!cur.teams.includes(from)) throw new FormError("이름을 바꿀 팀을 골라 주세요. (그사이 팀 목록이 바뀌었으면 화면을 새로 불러와 주세요)");
         // 대소문자만 다른 이름도 같은 팀으로 본다(DB가 가리지 않음). 바꾼 뒤의 전체 목록으로 확인한다
         if (allSubteamsOf(cur).some((t) => t !== from && sameName(t, next)))

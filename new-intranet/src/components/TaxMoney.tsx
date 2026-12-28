@@ -23,7 +23,7 @@ const say = (v: Money) => `공급가 ${v.supply || 0} · ${v.tax} · 세액 ${v.
  * 서버(payAmountProblem)가 그 셈이 맞지 않으면 저장을 막으므로, 지급 금액을 따로 고치게 두면 고쳐도 저장되지 않는 칸이 된다.
  * 공급가·세금 구분·세액은 한 덩어리로 합친다: 칸마다 따로 합치면 한 사람의 세금 구분에 다른 사람의 세액이 붙어 아무도 정하지 않은 지급 금액이 된다(2차 검토 3).
  */
-export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있으면 계산값 대신 보여 준다) */ amount?: number; tax: string; /** 저장된 지급 금액. 서버가 저장 글자를 숫자로 읽어 넘긴다(없으면 null) */ pay: number | null; options: readonly string[]; rules: readonly TaxRule[] }) {
+export function TaxMoney(props: { /** 금액을 채운 근거: 묶인 줄의 실행가 합계. 바뀌면 옛 합계로 적던 금액은 넣지 않고 새 합계로 다시 채운다(5차 검토 5) */ of: string; supply: number; /** 저장해 둔 세액(있으면 계산값 대신 보여 준다) */ amount?: number; tax: string; /** 저장된 지급 금액. 서버가 저장 글자를 숫자로 읽어 넘긴다(없으면 null) */ pay: number | null; options: readonly string[]; rules: readonly TaxRule[] }) {
   const first = taxCalcBy(props.rules, props.tax, props.supply);
   // 실행가가 0인 줄은 「0」을 미리 채우지 않는다 (0이 적힌 채로는 「지급 금액을 적어 주세요」에 막혔다)
   const blank0 = (n: number) => (n === 0 ? "" : fmt(n));
@@ -31,7 +31,7 @@ export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있�
   // 세액을 따로 저장하지 않은 옛 요청서는 저장된 지급 금액에서 세액을 거꾸로 낸다 (그래야 처음 화면의 지급 금액이 저장값과 같다)
   const firstAmount = props.amount ?? (savedPay !== null && first.kind !== "none" ? taxAmountOf(first.kind, props.supply, savedPay) : first.amount);
   const { box, val, setVal, clash, take } = useKeptValue<Money>({
-    key: "money", now: { supply: blank0(props.supply), tax: props.tax, amount: blank0(firstAmount) },
+    key: "money", of: props.of, now: { supply: blank0(props.supply), tax: props.tax, amount: blank0(firstAmount) },
     same: (a, b) => sameMoney(a, b, (t) => taxCalcBy(props.rules, t, 0).kind !== "none"), tell: say,
   });
   const { supply, tax, amount } = val;

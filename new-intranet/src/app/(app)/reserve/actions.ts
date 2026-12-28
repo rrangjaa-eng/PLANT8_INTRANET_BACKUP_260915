@@ -9,7 +9,7 @@ import { backTo, FormError, idOf, intOf, num, str, text, withMsg } from "@/lib/f
 import { firstTime, run } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { parseYmd, isoOf } from "@/lib/dates";
-import { RESERVE_MAX, USE_KINDS, USE_STATES, type UseKind, type UseState } from "@/lib/reserveRules";
+import { removalEffect, RESERVE_MAX, USE_KINDS, USE_STATES, type UseKind, type UseState } from "@/lib/reserveRules";
 import {
   addReserve, addUse, deleteBill, deleteReserve, deleteUse, getReserve, insertBill, setUseState, updateBill, updateReserve,
   type BillInput, type ReserveInput,
@@ -68,7 +68,7 @@ export async function removeBill(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
     const id = num(fd, "id");
-    const done = await deleteBill(id, async (c, before, list) => {
+    const done = await deleteBill(id, str(fd, "_ver", 40), async (c, before, list) => {
       await audit(me, { kind: "reserve", action: "삭제", num: id, title: "리저브 계산서", before: { client: before.client_name, issue_date: before.issue_date, total: before.total, memo: before.memo }, note: list.length ? `PO별 리저브 ${list.length}건(${list.map((r) => r.po_no || "PO 없음").join(", ")})도 함께 지움` : undefined }, c);
     });
     redirect(withMsg("/reserve?tab=each", done ? "삭제했습니다." : "이미 삭제된 계산서입니다."));
@@ -89,7 +89,7 @@ export async function saveReserve(fd: FormData) {
       redirect(withMsg(back, "저장했습니다."));
     }
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
-    await addReserve(me, billId, r, async (c, newId) => {
+    await addReserve(me, billId, str(fd, "_ver", 40), r, async (c, newId) => {
       await audit(me, { kind: "reserve", action: "추가", num: newId, title: `PO별 리저브 ${r.po_no}`.trim(), after: { bill_id: billId, ...r } }, c);
     });
     redirect(withMsg(back, "PO별 리저브를 더했습니다."));
@@ -102,7 +102,7 @@ export async function removeReserve(fd: FormData) {
     const id = num(fd, "id");
     const cur = await getReserve(id);
     const back = cur ? `/reserve/bill/${cur.bill_id}` : "/reserve?tab=each";
-    const gone = await deleteReserve(id, async (c, before) => {
+    const gone = await deleteReserve(id, str(fd, "_ver", 40), async (c, before) => {
       await audit(me, { kind: "reserve", action: "삭제", num: id, title: `PO별 리저브 ${before.po_no}`.trim(), before: { bill_id: before.bill_id, po_no: before.po_no, amount: before.amount, from_pro_num: before.from_pro_num, memo: before.memo } }, c);
     });
     redirect(withMsg(back, gone ? "PO별 리저브를 지웠습니다." : "이미 지운 PO별 리저브입니다."));
@@ -122,7 +122,7 @@ export async function saveUse(fd: FormData) {
     const pro_num = kind === "사용" ? idOf(fd.get("pro_num")) || null : null;
     const basis = text(fd, "basis", 300, "근거");
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록했습니다."));
-    await addUse(me, reserveId, { kind, amount, pro_num, state, basis }, async (c, id) => {
+    await addUse(me, reserveId, str(fd, "_ver", 40), { kind, amount, pro_num, state, basis }, async (c, id) => {
       await audit(me, { kind: "reserve", action: "추가", num: id, pro: pro_num, title: `리저브 ${kind}`, after: { reserve_id: reserveId, kind, pro_num, amount, state: kind === "사용" ? state : "확정", basis } }, c);
     });
     redirect(withMsg(back, "등록했습니다."));
@@ -149,9 +149,9 @@ export async function removeUse(fd: FormData) {
     const id = num(fd, "id");
     // 돌아갈 곳은 그 PO별 리저브 화면(이 버튼이 있는 곳). 기준을 「/reserve」로 두면 「/reserve/7」은 기준 밖이라 늘 현황으로 튕겼다
     const back = backTo(fd, `/reserve/${num(fd, "reserve_id")}`);
-    const gone = await deleteUse(id, async (c, before) => {
+    const gone = await deleteUse(id, str(fd, "_ver", 40), async (c, before) => {
       await audit(me, { kind: "reserve", action: "삭제", num: id, pro: before.project.pro_num, title: `리저브 ${before.kind}`, before: { reserve_id: before.reserve_id, kind: before.kind, pro_num: before.project.pro_num, amount: before.amount, state: before.state, basis: before.basis } }, c);
     });
-    redirect(withMsg(back, gone ? "기록을 지웠습니다. 잔액이 그만큼 다시 늘었습니다." : "이미 지운 기록입니다."));
+    redirect(withMsg(back, gone ? `기록을 지웠습니다. 잔액이 그만큼 ${removalEffect(gone.amount).done}.` : "이미 지운 기록입니다."));
   }, "/reserve");
 }

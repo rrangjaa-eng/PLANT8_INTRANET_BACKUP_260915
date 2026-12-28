@@ -56,3 +56,14 @@ export function baseAfter(prev: { path: string; query: string } | null, now: { p
   if (prev && prev.path === now.path && withoutFlash(prev.query) === withoutFlash(now.query)) return "keep";
   return "moved";
 }
+
+/**
+ * 판이 다르거나 오래돼 그대로 채울 수 없는 보관에서 적던 글을 꺼낸다(5차 검토 12). 예전엔 말없이 버렸다.
+ * 보관의 texts·who 는 판이 바뀌어도 꼴을 바꾸지 않는다. 누가 적은 것인지 모르거나 글이 없는 옛 꼴이면 적던 것이 있었다는 것만 알린다.
+ */
+export function oldTexts(kept: unknown, who: string): string[] {
+  const k = (kept ?? {}) as { who?: unknown; texts?: unknown };
+  const texts = Array.isArray(k.texts) ? k.texts.filter((t): t is string => typeof t === "string" && t !== "") : null;
+  if (texts && !texts.length) return [];
+  return texts && who && k.who === who ? texts : ["적던 내용은 남아 있지 않습니다. 저장돼 있는지 확인하고 다시 적어 주세요."];
+}

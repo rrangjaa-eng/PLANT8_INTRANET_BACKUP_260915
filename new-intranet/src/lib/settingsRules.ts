@@ -236,10 +236,7 @@ export function encodeSetting(k: keyof Settings, v: Settings[keyof Settings]): s
   return v === null ? "" : String(v);
 }
 
-/** 한 줄에 하나씩 적은 목록 → 배열 (빈 줄·앞뒤 공백·중복 제거) */
-export function linesOf(v: string): string[] {
-  return [...new Set(v.split(/\r?\n/).map((x) => x.trim()).filter(Boolean))];
-}
+export { linesOf } from "./textLines";
 
 /** 팀 이름으로 쓸 수 없는 말: 대표·관리팀은 고정 팀이고 admin·ceo는 결재 역할 값이다 */
 /** 전환 전 팀 이름 바꾸기를 막을 때 화면과 서버가 같이 쓰는 안내 (settings/actions.renameTeamAction) */
