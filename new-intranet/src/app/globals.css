@@ -293,6 +293,7 @@ input[disabled], input[readonly] { background: #eee; color: #555; } /* 잠긴 �
 .lines-tbl input.cell.in { width: 100%; height: 25px; font-size: 12px; }
 .lines-tbl input.cell.n.in { min-width: 82px; } /* 「123,123,123」이 잘리지 않는 폭 */
 .lines-tbl input.cell.in:not(.n) { min-width: 70px; }
+.lines-tbl input.cell.in[name$="company"] { min-width: 96px; } /* 업체명 여덟 자가 잘리지 않는 폭 */
 .lines-tbl input.cell.in:focus { background: #fffbe6; }
 .lines-tbl .cell.ro { background: #f4f4f4; }
 /* 여러 줄을 한 번에 적는 표 (견적 줄·법인카드) */
@@ -945,8 +946,9 @@ html { scroll-padding-bottom: calc(var(--dock-h, 0px) + var(--toast-h, 0px)); }
   .lines-filter label.inline input { min-width: 0; flex: 1 1 auto; }
 }
 /* 표에서 고르는 분류 칸: 대분류는 고르기, 소분류는 고르거나 직접 적기. '기타' 대분류는 이름 칸이 아래에 붙는다 */
-.lines-tbl td.pick select.cell.in { width: 100%; height: 25px; min-width: 150px; padding: 2px 2px; font-size: 12px; }
-.lines-tbl td.pick input.cell.in { min-width: 150px; }
+.lines-tbl td.pick select.cell.in { width: 100%; height: 25px; padding: 2px 2px; font-size: 12px; }
+/* 폭이 모자라면 금액·업체명보다 분류 칸을 먼저 줄인다(1280px·메뉴를 펼친 1440px 에서 표가 옆으로 밀리지 않게). 자리가 남으면 표가 저절로 넓힌다. 줄여 잘린 이름은 title 로 본다 */
+.lines-tbl td.pick :is(select, input).cell.in { min-width: 108px; }
 /* 수량·일 칸은 좁게 해 분류 이름이 덜 잘리게 한다 */
 .lines-tbl td.few { width: 52px; }
 .lines-tbl td.few input.cell.n.in { min-width: 46px; } /* 「1,600」이 들어가는 폭 */
@@ -1029,6 +1031,8 @@ td small, th small { font-size: 11px; }
   .lines-tbl td.few input.cell.n.in { min-width: 54px; }
   .entry-tbl input.num { min-width: 96px; }
   .lines-tbl input.cell.in:not(.n) { min-width: 110px; }
+  .lines-tbl input.cell.in[name$="company"] { min-width: 124px; }
+  .lines-tbl td.pick :is(select, input).cell.in { min-width: 150px; }
   .taxrules td input { min-width: 10em; } /* 세금 구분 이름이 잘리지 않게 */
   /* 표 밖의 작은 단추들도 손가락 크기로(누름 크기는 --touch·--touch-cell 두 값) */
   .seg-tabs a { display: inline-flex; align-items: center; min-height: var(--touch); }
