@@ -1,10 +1,9 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ClashNote } from "./ClashNote";
-import { useKeepGroup, useKeptValue, useSettled, useVanished } from "./keepGroup";
+import { useKeepGroup, useKeptValue, useSettled } from "./keepGroup";
 import { GoneOption } from "./GoneOption";
-import { holdForm, movedAway } from "./FormKeeper";
-import { listen } from "./formDom";
+import { movedAway, reloadIfOld } from "./FormKeeper";
 import { leave } from "./leftOver";
 import { Toast } from "./Toast";
 import { useRouter } from "next/navigation";
@@ -92,8 +91,6 @@ export function LineBody({ form, show = 0, children }: { form: string; show?: nu
     return next;
   }), []);
   const add = useCallback((num: number) => setShown((s) => new Set([...s, num])), []);
-  // 줄 삭제(data-holds)는 다른 폼이 가는 것이라 이 표에 적던 것을 따로 보관한다. 답이 오면 화면이 바뀌며 FormKeeper 가 정리한다
-  useEffect(() => listen([[window, "submit", (e: Event) => { if ((e.target as HTMLElement).dataset.holds === form) holdForm(form); }]]), [form]);
   const board = useMemo(() => ({ said, say, shown, show: add }), [said, say, shown, add]);
   return (
     <LineBoard.Provider value={board}>
@@ -230,7 +227,7 @@ export function LineCells(props: Props) {
     merge(base.vals, v, now, openClash(clash, v, base.vals));
   }
 
-  // 적던 줄이 지워지거나 잠겨 화면에서 빠지면 적던 것을 남긴다(내가 지운 줄은 빼고: 삭제 폼의 data-drops)
+  // 적던 줄이 지워지거나 잠겨 화면에서 빠지면 FormKeeper 가 이 글을 남긴다(내가 지운 줄은 빼고: 삭제 폼의 data-drops)
   const cateName = (c: number) => cates.c1.find((x) => x.cate_num === c)?.cate_title;
   const title = [props.cate1Name, props.cate2Name, props.company].map((x) => x.trim()).filter(Boolean).join(" · ") || "이름 없는";
   const tell = () => tellRow(title, base.vals, v, cateName);
@@ -239,7 +236,6 @@ export function LineCells(props: Props) {
     leave(`line:${props.num}:adjust`, [`「${title}」 항목: ${adjLost} (페이먼트에 묶여 바꿀 수 없습니다)`]);
     setAdjLost("");
   }, [adjLost, props.num, title]);
-  useVanished(`line:${props.num}`, tell);
   // 빠진 줄은 저장하지 않은 줄이 아니다: 「떠날까요?」 물음을 다시 센다
   useEffect(() => () => { window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: props.form })); }, [props.form]);
 
@@ -276,7 +272,6 @@ export function LineCells(props: Props) {
   const save = () => {
     if (busy) return;
     const sent = v;
-    const release = holdForm(props.form);
     start(async () => {
       let r;
       try {
@@ -287,10 +282,10 @@ export function LineCells(props: Props) {
           adjust: props.canAdjust && isAdjust(sent) ? "Y" : "",
         });
       } catch (e) {
-        if (movedAway(e)) return; // 로그인이 풀리거나 볼 권한이 없어져 옮겨 가는 중: 보관(holdForm)해 둔 것을 돌아와서 채우거나 알린다
+        if (reloadIfOld(e)) return;
+        if (movedAway(e)) return; // 로그인 화면이나 목록으로 옮겨 가는 중: 적던 것은 FormKeeper 가 되채우거나 알린다
         r = { ok: false, msg: "저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
       }
-      release();
       setNote({ ok: r.ok, msg: r.msg });
       if (r.ok) {
         // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
@@ -405,7 +400,6 @@ export function CompanyFix({ num, company, label }: { num: number; company: stri
   const tell = (x: string) => `「${label}」 항목: 업체명 ${x.trim() || "(빈칸)"}`;
   const same = (a: string, b: string) => a.trim() === b.trim();
   const { box, val, setVal, clash, take } = useKeptValue<string>({ key: `co:${num}`, now: company, same, tell });
-  useVanished(`co:${num}`, () => (same(val, company) ? "" : tell(val)));
   return (
     <>
       <span className="inline" data-keep-own="">

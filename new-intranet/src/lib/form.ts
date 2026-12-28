@@ -90,3 +90,12 @@ export function backTo(fd: FormData, base: string): string {
   const v = safePath(String(fd.get("back") ?? "").slice(0, 1000), base);
   return v === base || v.startsWith(base + "?") ? v : base;
 }
+
+/**
+ * 위에 등록·수정 양식이 열리는 목록 화면에서, 목록의 줄 단추(삭제·사용 중지·잠금 풀기 …)가 돌아올 주소를 만드는 함수.
+ * 열려 있는 양식(edit·new)을 주소에 남긴다: 목록 주소로만 돌아오면 양식이 닫혀 적던 내용이 사라졌다.
+ * editing: 고치는 중인 것의 번호(없으면 undefined), open: 양식이 열려 있는지. gone: 그 줄을 지우는 단추면 true — 고치던 것을 지웠으면 양식을 닫는다
+ */
+export const rowBack = (base: string, keep: Parameters<typeof qs>[0], editing: number | undefined, open: boolean) =>
+  (id: number, gone = false) =>
+    base + qs({ ...keep, ...(!open || (gone && id === editing) ? {} : editing === undefined ? { new: 1 } : { edit: editing }) });

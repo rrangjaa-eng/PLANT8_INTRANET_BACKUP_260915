@@ -252,7 +252,7 @@ export default async function LinesPage(props: {
 
 
       {all.filter((l) => lineEditable(l, p, null) && !payOf.has(l.num)).map((l) => (
-        <ActionForm key={l.num} id={`del-${l.num}`} action={removeLine} hidden data-nokeep data-holds="bulk" data-drops={`line:${l.num}`}>
+        <ActionForm key={l.num} id={`del-${l.num}`} action={removeLine} hidden data-nokeep data-drops={`line:${l.num}`}>
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="num" value={l.num} />
           <input type="hidden" name="back" value={back} />
@@ -269,7 +269,7 @@ export default async function LinesPage(props: {
       {cardDel && lines.filter(isCardLine).map((l) => {
         const linked = !!l.card_num && cardNums.has(Number(l.card_num));
         return (
-          <ActionForm key={`c${l.num}`} id={`delc-${l.num}`} action={linked ? removeCardUse : removeLine} hidden data-nokeep data-holds="bulk">
+          <ActionForm key={`c${l.num}`} id={`delc-${l.num}`} action={linked ? removeCardUse : removeLine} hidden data-nokeep>
             {linked ? <input type="hidden" name="num" value={l.card_num ?? ""} /> : <><input type="hidden" name="pro_num" value={p.pro_num} /><input type="hidden" name="num" value={l.num} /></>}
             <input type="hidden" name="back" value={back} />
           </ActionForm>

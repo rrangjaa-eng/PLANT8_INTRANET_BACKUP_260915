@@ -1,9 +1,9 @@
 "use client";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { fmtAmount } from "@/lib/money";
+import { movedAway, reloadIfOld } from "./FormKeeper";
 import { useRouter } from "next/navigation";
-import { FORM_SAVED, useKeepGroup, useVanished } from "./keepGroup";
-import { holdForm, movedAway } from "./FormKeeper";
+import { FORM_SAVED, useKeepGroup } from "./keepGroup";
 import { listen } from "./formDom";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
 import { previewAmounts } from "./AmountFields";
@@ -101,8 +101,6 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
   /** 지금 적혀 있는 새 줄들 */
   const listed = () => rows.flatMap((r) => typed.current.get(r.id) ?? []).filter((k) => !registered.has(k.once));
   const tellAll = () => listed().filter((k) => newLineTouched(k.v)).map((k) => tellRow("새로 적던", BLANK, k.v, cateName)).join(" / ");
-  // 프로젝트가 잠겨 새 줄을 더할 수 없게 되면 이 부품째 빠진다: 적던 것을 남긴다
-  useVanished("new-lines", tellAll);
 
   // 저장이 거절되거나 로그인이 풀렸다 돌아오면 적던 새 줄을 통째로 다시 만든다(줄 수·「조정」까지)
   useKeepGroup({
@@ -174,7 +172,6 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
    */
   const save = () => {
     if (busy) return;
-    const release = holdForm(f);
     start(async () => {
       let r;
       try {
@@ -185,13 +182,12 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
           adjust: isAdjust(v) ? "Y" : "",
         });
       } catch (e) {
-        if (movedAway(e)) return; // 로그인이 풀리거나 볼 권한이 없어져 옮겨 가는 중: 보관(holdForm)해 둔 것을 돌아와서 채우거나 알린다
-        release();
+        if (reloadIfOld(e)) return;
+        if (movedAway(e)) return; // 로그인 화면이나 목록으로 옮겨 가는 중: 적던 것은 FormKeeper 가 되채우거나 알린다
         // 응답만 끊겼을 수 있다(서버는 이미 등록). 같은 표를 그대로 두어 다시 눌러도 두 번 등록되지 않게 한다
         setNote("응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 등록됐으면 한 번만 들어갑니다.");
         return;
       }
-      release();
       if (r.ok) {
         // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
         window.dispatchEvent(new Event("p8:saved"));

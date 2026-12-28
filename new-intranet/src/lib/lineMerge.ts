@@ -89,8 +89,10 @@ export function newLineTouched(v: { [K in Exclude<keyof Vals, "c1" | "n1" | "adj
 
 /** 빈 새 줄 (수량·일수의 1은 적은 것으로 치지 않는다) */
 export const BLANK: Vals = { c1: 0, t1: "", t2: "", price: "", qty: "1", days: "1", exe: "", company: "", remark: "", adj: false };
-/** 줄에 적던 것을 사람이 읽는 글로: 다시 넣지 못할 때 남긴다(components/leftOver). 연 때와 달라진 칸만. 없으면 빈 글 */
+/** 줄에 적던 것을 사람이 읽는 글로: 다시 넣지 못할 때 남긴다(components/leftOver). 연 때와 달라진 칸만. 없으면 빈 글.
+ * 저장되는 값은 같아도 빈칸에 0 을 적은 것은 적은 것이라 함께 보인다(5차 검토 63) */
 export function tellRow(name: string, orig: Vals, mine: Vals, cateName: (n: number) => string | undefined): string {
-  const parts = KEYS.filter((x) => !x.same(orig, mine)).map((x) => `${x.label} ${x.show(mine, cateName) || "(빈칸)"}`);
+  const zero = (k: Key) => (k === "price" || k === "exe") && !orig[k].trim() && !!mine[k].trim();
+  const parts = KEYS.filter((x) => !x.same(orig, mine) || zero(x.k)).map((x) => `${x.label} ${x.show(mine, cateName) || "(빈칸)"}`);
   return parts.length ? `「${name}」 항목: ${parts.join(", ")}` : "";
 }

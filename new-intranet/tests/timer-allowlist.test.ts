@@ -11,7 +11,6 @@ const ROOT = path.resolve(__dirname, "..");
 const ALLOW: Record<string, { count: number; why: string }> = {
   "src/components/NewLineRows.tsx": { count: 1, why: "30줄 한도 안내를 12초 보이고 숨긴다" },
   "src/components/LineCells.tsx": { count: 1, why: "줄 저장 결과 안내를 몇 초 보이고 숨긴다" },
-  "src/components/Pop.tsx": { count: 1, why: "팝업 창이 닫혔는지는 알려 주는 이벤트가 없어 0.5초마다 본다" },
 };
 
 function files(dir: string): string[] {

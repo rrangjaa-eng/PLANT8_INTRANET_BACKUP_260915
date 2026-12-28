@@ -299,6 +299,14 @@ input.bad, input[pattern]:user-invalid { border-color: var(--bad-text); backgrou
 .keep-own { display: contents; }
 .clash-note { display: block; color: var(--warn); font-size: 12px; margin: 2px 0 0; }
 .clash-note .btn { margin-left: 4px; }
+/* 이름표 칸·입력 칸 두 줄 격자(직원·내정보·설정)에서는 입력 칸 아래에: 안 정하면 이름표 자리에 들어가 다음 칸들이 한 칸씩 밀린다 */
+.form > .clash-note { grid-column: 2; }
+@media (max-width: 760px) { .form > .clash-note { grid-column: 1; } }
+/* 겹친 표시는 화면에서 고르라는 말이라 인쇄하지 않는다 */
+@media print {
+  .clash-note { display: none; }
+  [data-clash], [data-keep-own][data-clash] :is(input, select), .lines-tbl .cell.in[data-clash] { background: transparent; border-color: #999; }
+}
 
 /* 프로젝트 목록의 승인 단추: 낱말 단위로 줄을 바꿔 좁게 (승인 단추가 보이는 사람에게만 표가 1366px 밖으로 밀리던 것) */
 
@@ -995,7 +1003,7 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .date-in > input[type=date]:focus { color: inherit; -webkit-text-fill-color: currentColor; }
 .date-in > .date-show { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); pointer-events: none; white-space: nowrap; font-weight: 400; font-size: inherit; color: var(--fg); font-variant-numeric: tabular-nums; }
 .date-in > .date-show.empty { color: #8a8a8a; }
-.date-in > input[type=date]:focus + .date-show { display: none; }
-.date-in > input[type=date]:disabled + .date-show { color: #555; }
+.date-in:has(> input[type=date]:focus) > .date-show { display: none; }
+.date-in:has(> input[type=date]:disabled) > .date-show { color: #555; }
 @media print { .date-in > .date-show.empty { display: none; } }
 @media (max-width: 760px) { .date-in > .date-show { font-size: 16px; left: 10px; } }
