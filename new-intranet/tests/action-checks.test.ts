@@ -174,7 +174,7 @@ describe("조정 줄 서버 검사", () => {
     await exec("UPDATE QUOTATION_LINE SET pay_status = ? WHERE num = ?", [LINE_STATUS.draft, l]);
     await setPaymentLines((await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_money, pay_wirteid) VALUES (?, '1,000', ?)", [proNum, staff.neo_id])).insertId, [l], pool());
     const line = (await getLine(l))!;
-    const r = await saveLineRow({ pro_num: proNum, num: l, ver: verOf(line, LINE_VER), cate1: "43", cate1_text: line.cate1_name ?? "", cate2_text: line.cate2_name ?? "", price: "1000", qty: "1", days: "1", execute: "1000", company: CO, remark: "__묶임 고침", adjust: "Y" });
+    const r = await saveLineRow({ pro_num: proNum, num: l, ver: verOf(line, LINE_VER), once: crypto.randomUUID(), cate1: "43", cate1_text: line.cate1_name ?? "", cate2_text: line.cate2_name ?? "", price: "1000", qty: "1", days: "1", execute: "1000", company: CO, remark: "__묶임 고침", adjust: "Y" });
     expect(r).toMatchObject({ ok: false, msg: expect.stringMatching(/조정 항목으로 바꾸거나/) });
     expect((await getLine(l))?.pay_status).toBe(LINE_STATUS.draft);
   });
@@ -189,7 +189,7 @@ describe("조정 줄 서버 검사", () => {
     await setPaymentLines(r0.insertId, [l], pool());
     const send = async (o: Record<string, string>) => {
       const line = (await getLine(l))!;
-      return saveLineRow({ pro_num: proNum, num: l, ver: verOf(line, LINE_VER), cate1: "43", cate1_text: line.cate1_name ?? "", cate2_text: line.cate2_name ?? "", price: "1000", qty: "1", days: "1", execute: "1000", company: CO, remark: "__옛묶임", adjust: "", ...o });
+      return saveLineRow({ pro_num: proNum, num: l, ver: verOf(line, LINE_VER), once: crypto.randomUUID(), cate1: "43", cate1_text: line.cate1_name ?? "", cate2_text: line.cate2_name ?? "", price: "1000", qty: "1", days: "1", execute: "1000", company: CO, remark: "__옛묶임", adjust: "", ...o });
     };
     expect(await send({ adjust: "Y", remark: "__옛묶임 조정" })).toMatchObject({ ok: false, msg: expect.stringMatching(/조정 항목으로 바꾸거나/) });
     expect(await send({ execute: "-1000", price: "-1000", remark: "__옛묶임 환불" })).toMatchObject({ ok: false, msg: expect.stringMatching(/조정 항목으로 바꾸거나/) });

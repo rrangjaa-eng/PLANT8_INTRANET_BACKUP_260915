@@ -224,6 +224,9 @@ describe("막혔을 때 안내", () => {
     expect(busy).toContain("일이 몰려");
     expect(wait).toContain("기다렸지만");
     expect(dead).toContain("두 번 시도");
+    // 보내던 도중 끊겼으면 저장됐는지 모른다: 저장되지 않았다고 하지 않는다. 처음부터 닿지 못했으면 저장되지 않았다
+    for (const code of ["PROTOCOL_CONNECTION_LOST", "ECONNRESET"]) expect(dbMessage({ code })).toContain("저장됐는지 확인하지 못했습니다");
+    expect(dbMessage({ code: "ECONNREFUSED" })).toContain("저장하지 못했습니다");
   });
 });
 

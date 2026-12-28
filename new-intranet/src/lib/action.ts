@@ -9,7 +9,7 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { DB_LIMITS, exec, nowKst, one, rows } from "./db";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
-import { DuplicateSubmit, OnceMisuse, holdToken, onceMode, unusedToken, withOnceSlot, writtenToken } from "./once";
+import { BAD_ONCE, DuplicateSubmit, OnceMisuse, VOIDED, holdToken, isOnce, onceMode, unusedToken, withOnceSlot, writtenToken } from "./once";
 import { FormError, stripMsg, withMsg } from "./form";
 import { logError, logSlow } from "./log";
 import { SLOW, secText } from "./slow";
@@ -27,6 +27,9 @@ export async function comingFrom(fallback: string): Promise<string> {
     return fallback;
   }
 }
+
+/** 쓰던 DB 연결이 끊겼다: 커밋의 답만 못 받았을 수 있어 저장됐는지 모른다 */
+const connLost = (e: unknown) => ["PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "EPIPE"].includes((e as DbErr | null)?.code ?? "");
 
 type DbErr = { errno?: number; code?: string; sqlMessage?: string };
 
@@ -74,8 +77,10 @@ export function dbMessage(e: unknown, refilled = true): string {
     return `저장이 너무 오래 걸려 멈췄습니다. 저장되지 않았으니 다시 저장해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
   if (d.code === "PROTOCOL_SEQUENCE_TIMEOUT")
     return `서버가 너무 오래 답하지 않아 멈췄습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
-  if (["ECONNREFUSED", "PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "ENOENT", "EPIPE"].includes(d.code ?? ""))
-    return `서버 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
+  if (connLost(e))
+    return `서버 연결이 잠깐 끊겨 저장됐는지 확인하지 못했습니다. 저장됐는지 먼저 보고, 되지 않았으면 다시 저장해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
+  if (["ECONNREFUSED", "ENOENT"].includes(d.code ?? ""))
+    return `서버 연결이 잠깐 끊겨 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
   return "저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요. 계속되면 관리자에게 알려 주세요.";
 }
 
@@ -176,8 +181,9 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
  * 화면을 옮기지 않고 그 자리에서 답을 돌려주는 저장 동작 감싸개 (표의 줄 「저장」 단추).
  * run 과 같은 검사를 하되, 실패해도 다른 줄에 적던 내용이 남도록 화면을 다시 불러오지 않는다.
  */
-export type Reply = { ok: boolean; msg: string; ver?: string };
-export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
+/** unknown: 저장됐는지 서버도 모른다. 화면이 표로 묻는다(lib/rowKeep.ts) */
+export type Reply = { ok: boolean; msg: string; ver?: string; unknown?: true };
+export async function reply<R extends Reply>(values: unknown[], fn: () => Promise<R>): Promise<R | Reply> {
   return timed("항목 저장", (done) => withOnceSlot("reply", async () => {
     let leave: (() => Promise<void>) | undefined;
     try {
@@ -192,11 +198,11 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
       unstable_rethrow(e);
       if (e instanceof OnceMisuse) throw e;
       if (e instanceof DuplicateSubmit || e instanceof FormError) done("거절");
-      if (e instanceof DuplicateSubmit) return { ok: true, msg: AGAIN };
+      if (e instanceof DuplicateSubmit) return (await tokenRow(e.token))?.voided ? { ok: false, msg: VOIDED } : { ok: true, msg: AGAIN };
       if (e instanceof FormError) return { ok: false, msg: e.message };
       const saved = !!writtenToken();
       logError("action", saved ? "항목을 저장한 뒤 처리 실패" : "항목 저장 실패", e, { path: await comingFrom("") });
-      return saved ? { ok: true, msg: SAVED_BUT } : { ok: false, msg: dbMessage(e, false) };
+      return saved ? { ok: true, msg: SAVED_BUT } : { ok: false, msg: dbMessage(e, false), ...(connLost(e) ? { unknown: true as const } : {}) };
     } finally {
       await leave?.();
     }
@@ -244,18 +250,30 @@ async function noteMade(url: string) {
   }
 }
 
+const tokenRow = (token: string) => one<{ made_url: string | null; voided: number }>("SELECT made_url, voided FROM app_submit_token WHERE token = ?", [token]);
 /** 같은 표가 다시 왔을 때 보낼 곳: 첫 전송이 만든 화면, 아직 모르면(첫 전송이 끝나는 중) 폼이 있던 화면 */
 async function againTo(token: string, back: string) {
-  const r = await one<{ made_url: string | null }>("SELECT made_url FROM app_submit_token WHERE token = ?", [token]);
-  return withMsg(r?.made_url || back, AGAIN);
+  const r = await tokenRow(token);
+  return r?.voided ? withMsg(back, VOIDED, "error") : withMsg(r?.made_url || back, AGAIN);
 }
 
-const TOKEN = /^[0-9a-f-]{36}$/;
-/** 이 표들 가운데 저장이 끝난 것(표는 저장과 같은 트랜잭션에 적힌다. 폼의 표와 새 항목의 표 모두) */
-export async function onceSaved(tokens: string[]): Promise<string[]> {
-  const ask = tokens.filter((t) => TOKEN.test(t)).slice(0, 200);
-  if (!ask.length) return [];
-  return (await rows<{ token: string }>(`SELECT token FROM app_submit_token WHERE token IN (${ask.map(() => "?").join(",")})`, ask)).map((r) => r.token);
+/**
+ * 답을 못 받은 저장이 어떻게 됐는지 정한다. 저장이 끝났으면 true. 끝나지 않았으면 그 표를 취소로 적고 false:
+ * 진행 중인 저장(표를 적는 중)이면 끝날 때까지 기다렸다가 답하고, 아직 도착하지 않은 저장이면 뒤늦게 와도 저장하지 못한다.
+ * 그래서 「저장되지 않았다」는 답은 나중에 바뀌지 않는다. 물은 화면은 그 표를 다시 쓰지 않는다(lib/rowKeep.ts)
+ */
+export async function closeToken(token: string): Promise<boolean> {
+  if (!isOnce(token)) return false;
+  await exec("INSERT IGNORE INTO app_submit_token (token, created_at, voided) VALUES (?, ?, 1)", [token, nowKst()]);
+  return !(await tokenRow(token))?.voided;
+}
+
+/** 화면을 옮기지 않는 저장(reply)이 보낸 표를 맡긴다. 저장(db.tx) 바로 앞에서 부른다. 이미 쓰인 표면 그 저장이 멈춘다(DuplicateSubmit) */
+export async function holdOnce(token: unknown) {
+  const t = String(token ?? "");
+  if (!isOnce(t)) throw new FormError(BAD_ONCE);
+  await pruneOnceTokens();
+  holdToken(t);
 }
 
 /**
@@ -266,9 +284,10 @@ export async function onceSaved(tokens: string[]): Promise<string[]> {
  */
 export async function firstTime(fd: FormData): Promise<boolean> {
   const t = String(fd.get("_once") ?? "");
-  if (!TOKEN.test(t)) return true;
-  const hit = await one<{ made_url: string | null }>("SELECT made_url FROM app_submit_token WHERE token = ?", [t]);
+  if (!isOnce(t)) return true;
+  const hit = await tokenRow(t);
   if (hit) {
+    if (hit.voided) throw new FormError(VOIDED);
     if (hit.made_url && onceMode() === "run") redirect(withMsg(hit.made_url, AGAIN));
     return false;
   }
