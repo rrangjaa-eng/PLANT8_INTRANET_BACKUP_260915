@@ -34,7 +34,7 @@ export async function loginAction(fd: FormData) {
       redirect(back(r.locked ? LOCKED_MSG : WRONG_MSG));
     }
     const m = r.member;
-    await startSession(m.neo_no);
+    await startSession(m.neo_no, r.since);
     await audit(m, { kind: "login", action: "로그인", num: m.neo_no, title: `${m.neo_name} (${m.neo_id})` });
     // 보관 기간이 지난 변경 기록을 지운다(열람 1년·나머지 5년, lib/audit KEEP). 못 지워도 로그인은 그대로
     await pruneAudit().catch((e) => logError("audit", "지난 변경 기록을 지우지 못함", e));

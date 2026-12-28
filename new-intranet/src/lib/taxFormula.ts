@@ -325,11 +325,19 @@ export function taxInputsOf(v: unknown): TaxRuleInput[] | null {
   return out;
 }
 
+/** 이름·방식·식이 같은가(번호는 보지 않는다) */
+const sameTaxRule = (a: Omit<TaxRule, "id">, b: Omit<TaxRule, "id">) =>
+  a.name.trim() === b.name.trim() && a.mode === b.mode && (a.mode === "none" || a.formula.trim() === b.formula.trim());
+/** 저장되는 모습이 같은 목록인가. 아직 번호를 받지 않은 새 구분은 내용이 같으면 같다(mergeTaxRules 가 번호를 이어 준다) */
+export const sameTaxRules = (a: readonly TaxRule[], b: readonly TaxRule[]) =>
+  a.length === b.length && a.every((x, i) => sameTaxRule(x, b[i]) && (!x.id || !b[i].id || x.id === b[i].id));
+
 /**
  * 지금 목록(cur)과 화면에서 고친 목록(next)을 합친다.
  *  - 같은 번호의 구분은 이어진다. 이름이 바뀌었으면 옛 이름을 was 에 더한다 (그 이름으로 저장된 페이먼트가 계속 이 식을 쓴다).
  *  - 화면에서 지운 구분은 off 로 남긴다 (그 이름으로 저장된 페이먼트를 지우기 전 식으로 계산한다). 같은 이름을 새로 만들면 새 것이 이긴다.
- *  - 새 구분에는 새 번호를 준다.
+ *  - 새 구분에는 새 번호를 준다. 다만 이름·방식·식이 같은 구분이 지금 목록에 있으면 그 번호를 이어받는다:
+ *    두 사람이 같은 구분을 더하거나 지웠다 똑같이 다시 적은 것은 같은 구분이다(5차 검토 27).
  */
 export function mergeTaxRules(cur: readonly TaxRule[], next: readonly TaxRuleInput[]): TaxRule[] {
   const byId = new Map(cur.filter((r) => r.id).map((r) => [r.id as string, r]));
@@ -340,8 +348,10 @@ export function mergeTaxRules(cur: readonly TaxRule[], next: readonly TaxRuleInp
     used.add(`t${n}`);
     return `t${n}`;
   };
+  const taken = new Set(next.map((x) => x.id).filter(Boolean));
   const out: TaxRule[] = next.map((x) => {
-    const old = x.id ? byId.get(x.id) : undefined;
+    const old = x.id ? byId.get(x.id) : cur.find((r) => !r.off && !!r.id && !taken.has(r.id) && sameTaxRule(r, x));
+    if (!x.id && old?.id) taken.add(old.id);
     if (!old) return { id: freshId(), name: x.name, mode: x.mode, formula: x.formula };
     const was = [...new Set([...(old.was ?? []), ...(old.name !== x.name ? [old.name] : [])])].filter((w) => w !== x.name);
     return { id: old.id, name: x.name, mode: x.mode, formula: x.formula, ...(was.length ? { was } : {}) };
