@@ -14,9 +14,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { connectionOptions, exec, one, pool, POOL_SIZE, rows, takeConn, tx } from "@/lib/db";
-import { enterSave, SAVE_MAX_MIN } from "@/lib/saveGate";
+import { enterSave as enterSaveIn, SAVE_MAX_MIN } from "@/lib/saveGate";
+import { withOnceSlot } from "@/lib/once";
 import { reply, run } from "@/lib/action";
 import { recentEditors } from "@/lib/audit";
+import * as Members from "@/lib/repo/members";
 import { applySchema, MIGRATE_LOCK } from "@/lib/schema";
 import { CUTOVER_WIPE, getCutover, savesBlocked } from "@/lib/cutover";
 import { HOLD_SUFFIX } from "@/lib/restoreHold";
@@ -29,6 +31,8 @@ process.env.DB_NAME = DB;
 const ME = { neo_id: "a", neo_name: "관리" };
 let admin: mysql.Connection | undefined;
 let up = false;
+/** 관문은 요청 자리(once.ts) 안에서만 지난다 */
+const enterSave = () => withOnceSlot("run", () => enterSaveIn());
 const running = async () => Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_save_running"))!.n);
 const wait = (ms: number) => new Promise((go) => setTimeout(go, ms));
 
@@ -151,6 +155,32 @@ describe("전환 때 비우는 두 번 눌림 방지 표", () => {
     const w = CUTOVER_WIPE.find((x) => x.table === "app_submit_token")!;
     await exec(`DELETE FROM app_submit_token WHERE ${w.where}`);
     expect(await rows("SELECT token FROM app_submit_token")).toEqual([{ token: "a" }]);
+  });
+});
+
+describe("자리 없이 관문을 지나는 저장", () => {
+  it("enterSave 를 run·reply·withOnceSlot 밖에서 부르면 아무것도 적지 않고 멈춘다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await expect(enterSaveIn()).rejects.toThrow(/안에서만/);
+    expect(await running()).toBe(0);
+  });
+  it("계정 복구가 오래 멈춘 사이 전환이 시작돼 표시가 치워졌으면, 이어져도 확정하지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { recoverInGate } = await import("../scripts/recover-admin");
+    const real = Date.now;
+    // 관문을 지나 직원을 읽는 순간 멈췄다가 7분 뒤에 이어진다
+    await exec("CREATE TABLE IF NOT EXISTS fone_member LIKE `" + SRC + "`.fone_member");
+    vi.spyOn(Members, "getMemberById").mockImplementation(async () => {
+      vi.spyOn(Date, "now").mockImplementation(() => real() + (SAVE_MAX_MIN + 1) * 60_000);
+      await admin!.query(`DELETE FROM \`${DB}\`.app_save_running`); // 전환이 오래된 표시를 치웠다(saveGate.waitSavesDone)
+      return undefined;
+    });
+    try {
+      await expect(recoverInGate("t_late", "recover-pass-1")).rejects.toThrow(/너무 오래/);
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(await rows("SELECT neo_id FROM fone_member WHERE neo_id = 't_late'")).toEqual([]);
   });
 });
 

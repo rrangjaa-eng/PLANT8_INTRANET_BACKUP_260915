@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { exec, one, nowKst, pool, type Db } from "./db";
 import { logError } from "./log";
-import { holdGate } from "./once";
+import { holdGate, OnceMisuse, onceMode } from "./once";
 import { HOLD_EXISTS_SQL } from "./restoreHold";
 
 /** 이만큼 새로 적히지 않은 줄은 서버가 도중에 꺼져 남은 것으로 보고 치운다(분). 살아 있는 저장은 1분마다 새로 적는다(db.keepGate) */
@@ -20,9 +20,11 @@ export const BLOCKING = ["requested", "running", "broken"] as const;
 
 /**
  * 저장을 시작해도 되면 끝날 때 부를 함수를, 막혀 있으면 null 을 돌려준다.
+ * run·reply 나 withOnceSlot 안에서만 부른다. 밖에서 부르면 진행 중 표시를 기억할 자리가 없어 db.keepGate 가 만료를 보지 못하므로 아무것도 적지 않고 멈춘다.
  * who: 저장하는 직원. 저장을 시작하기 전에 적어 두어(app_saver) 변경 기록을 못 남겨도 「최근 저장한 사람」(audit.recentEditors)에 나온다
  */
 export async function enterSave(who?: { neo_id: string; neo_name?: string | null } | null): Promise<(() => Promise<void>) | null> {
+  if (!onceMode()) throw new OnceMisuse("[save] enterSave 는 run·reply·withOnceSlot 안에서만 부른다");
   const id = randomUUID();
   const r = await exec(
     `INSERT INTO app_save_running (id, started_at)

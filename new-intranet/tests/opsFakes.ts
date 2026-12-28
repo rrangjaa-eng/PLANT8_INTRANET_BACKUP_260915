@@ -123,14 +123,14 @@ export const ref = (name: string, key: string) => ({ name, valueFrom: { secretKe
 
 /**
  * 가짜 gcloud 로 rotate-secret.sh 를 실제로 돌린다. 운영 웹(버전·접속·비밀 판)과 비밀·DB 상태를 파일(state)에 두고 명령마다 바꾼다.
- * marks: 비밀 바꾸기 기록의 꼬리표(p8-session·p8-db), failAfter: 그 글자가 든 명령은 일을 마친 뒤 답만 실패,
+ * marks: 비밀 바꾸기 기록의 꼬리표(p8-session·p8-db), oldMark: 예전 스크립트의 꼬리표(db-rotate), blind: 끝났다고 적은 답이 끊기고 그 뒤 기록도 읽히지 않음, failAfter: 그 글자가 든 명령은 일을 마친 뒤 답만 실패,
  * noLog: 서버가 「모두 지금 열쇠로 풀림」을 남기지 않음, pinned: 접속이 이전 버전에 묶여 있음, failOn: 그 글자가 든 명령은 실패
  */
-export type Web = { env: Record<string, string>; secrets: Record<string, number>; marks?: Record<string, string>; pinned?: boolean; tag?: boolean; job?: string; db?: string[]; dbs?: string[]; lock?: string };
-export function rotate(what: string, web: Web, opt: { noLog?: boolean; failAfter?: string; onRuns?: Record<string, string>; failOn?: string; input?: string; jobBack?: string } = {}) {
+export type Web = { env: Record<string, string>; secrets: Record<string, number>; marks?: Record<string, string>; oldMark?: string; pinned?: boolean; tag?: boolean; job?: string; db?: string[]; dbs?: string[]; lock?: string };
+export function rotate(what: string, web: Web, opt: { noLog?: boolean; failAfter?: string; onRuns?: Record<string, string>; failOn?: string; input?: string; jobBack?: string; blind?: boolean } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rotate-"));
   const st = path.join(dir, "state.json");
-  fs.writeFileSync(st, JSON.stringify({ rev: 1, dbs: web.dbs ?? [], lock: web.lock ?? "", env: web.env, secrets: web.secrets, marks: web.marks ?? null, pinned: !!web.pinned, tag: !!web.tag, job: web.job ?? web.env.DB_PASSWORD, db: web.db ?? ["pw" + (web.env.DB_PASSWORD === "latest" ? Object.values(web.secrets)[1] : web.env.DB_PASSWORD)] }));
+  fs.writeFileSync(st, JSON.stringify({ rev: 1, dbs: web.dbs ?? [], lock: web.lock ?? "", env: web.env, secrets: web.secrets, marks: web.marks ?? null, oldMark: web.oldMark ?? "", blind: false, pinned: !!web.pinned, tag: !!web.tag, job: web.job ?? web.env.DB_PASSWORD, db: web.db ?? ["pw" + (web.env.DB_PASSWORD === "latest" ? Object.values(web.secrets)[1] : web.env.DB_PASSWORD)] }));
   fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env node
 const fs = require("fs"); const a = process.argv.slice(2); const cmd = a.join(" ");
 fs.appendFileSync(${JSON.stringify(path.join(dir, "log"))}, cmd + "\\n");
@@ -139,9 +139,11 @@ const flag = (n) => { const x = a.find((v) => v.startsWith("--" + n + "=")); ret
 const bad = ${JSON.stringify(opt.failOn ?? "")}; if (bad && cmd.includes(bad)) { console.error("실패"); process.exit(1); }
 if (cmd.startsWith("run jobs create ${LOCK} ")) { if (s.lock) { console.error("Job already exists."); process.exit(1); } s.lock = flag("labels").split("=")[1]; save(); }
 else if (cmd.startsWith("run jobs describe ${LOCK} ")) { if (!s.lock) { console.error("NOT_FOUND"); process.exit(1); } console.log(JSON.stringify({ metadata: { creationTimestamp: "2026-12-28T10:00:00Z", labels: { "p8-lock": s.lock } } })); }
-else if (cmd.startsWith("run jobs describe ${ROTATE} ")) { if (!s.marks) { console.error("NOT_FOUND"); process.exit(1); } console.log(JSON.stringify({ metadata: { labels: s.marks } })); }
+else if (cmd.startsWith("run jobs describe ${ROTATE} ")) { if (s.blind) { console.error("UNAVAILABLE"); process.exit(1); } if (!s.marks) { console.error("NOT_FOUND"); process.exit(1); } console.log(JSON.stringify({ metadata: { labels: s.marks } })); }
 else if (cmd.startsWith("run jobs create ${ROTATE} ") || cmd.startsWith("run jobs update ${ROTATE} ")) {
-  s.marks = s.marks || {}; const put = flag("labels") || flag("update-labels"); if (put) s.marks[put.split("=")[0]] = put.split("=")[1]; if (flag("remove-labels")) delete s.marks[flag("remove-labels")]; save(); }
+  s.marks = s.marks || {}; const put = flag("labels") || flag("update-labels"); if (put) s.marks[put.split("=")[0]] = put.split("=")[1]; if (flag("remove-labels")) { delete s.marks[flag("remove-labels")]; if (${!!opt.blind}) { s.blind = true; process.exitCode = 1; } } save(); }
+else if (cmd.startsWith("secrets describe ")) console.log(JSON.stringify(s.oldMark ? { labels: { "db-rotate": s.oldMark } } : {}));
+else if (cmd.startsWith("secrets update ")) { if (flag("remove-labels") === "db-rotate") s.oldMark = ""; save(); }
 else if (cmd.startsWith("auth print-access-token")) console.log("tok");
 else if (cmd.startsWith("run services describe")) {
   const envs = Object.entries(s.env).map(([name, key]) => ({ name, valueFrom: { secretKeyRef: { name: "x", key } } }));
@@ -177,15 +179,15 @@ const late = ${JSON.stringify(opt.failAfter ?? "")}; if (late && cmd.includes(la
   const r = spawnSync("bash", [path.join(root, "deploy/rotate-secret.sh"), PROJECT, what], {
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ROTATE_STEP_SEC: "0", READ_WAIT_SEC: "0" }, input: opt.input ?? "yes\n", encoding: "utf8",
   });
-  const now = JSON.parse(fs.readFileSync(st, "utf8")) as { env: Record<string, string>; secrets: Record<string, number>; marks: Record<string, string> | null; tag: boolean; job: string; db: string[]; dbs: string[]; lock: string };
+  const now = JSON.parse(fs.readFileSync(st, "utf8")) as { env: Record<string, string>; secrets: Record<string, number>; marks: Record<string, string> | null; oldMark: string; tag: boolean; job: string; db: string[]; dbs: string[]; lock: string };
   return { ...r, now, calls: fs.readFileSync(path.join(dir, "log"), "utf8") };
 }
 
 /**
  * 배포 함수(common.sh)를 가짜 gcloud 로 돌림. lock: 이미 있는 잠금, stolen: 올리는 사이 누가 잠금을 풀고 다른 일이 얻음, conflict: 잠금 바꾸기를 거절할 번수,
- * marks: 비밀 바꾸기 기록, revs: 버전별 [로그인 키 판, DB 비밀번호 판], hold: 되살리는 중 표시 DB("fail" 이면 확인 실패), job·upload: 그 작업·받는 곳이 지금 올라가 있는 커밋(false 면 없음), web: 웹 상태를 통째로 바꿈
+ * marks: 비밀 바꾸기 기록, revs: 버전별 [로그인 키 판, DB 비밀번호 판, 함께 넣은 예전 로그인 키 판], hold: 되살리는 중 표시 DB("fail" 이면 확인 실패), job·upload: 그 작업·받는 곳이 지금 올라가 있는 커밋(false 면 없음), web: 웹 상태를 통째로 바꿈
  */
-export function deployFn(cmd: string, o: { lock?: string; stolen?: boolean; marks?: Record<string, string>; revs?: Record<string, [session: string, db: string]>; readFail?: boolean; job?: false | { app: string; web: string }; upload?: false | string; swapTo?: string; conflict?: number; hold?: boolean | "fail"; web?: unknown } = {}) {
+export function deployFn(cmd: string, o: { lock?: string; stolen?: boolean; marks?: Record<string, string>; revs?: Record<string, [session: string, db: string, prev?: string]>; readFail?: boolean; job?: false | { app: string; web: string }; upload?: false | string; swapTo?: string; conflict?: number; hold?: boolean | "fail"; web?: unknown } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "deployfn-"));
   const rev = JSON.stringify({ spec: { containers: [{ image: "웹이미지", env: [ref("SESSION_SECRET", "3"), ref("DB_PASSWORD", "5"), { name: "APP_COMMIT", value: "웹커밋" }] }] } });
   if (o.lock) fs.writeFileSync(path.join(dir, "lock"), o.lock);
@@ -201,7 +203,7 @@ ${fakeLock(dir)}case "$*" in
   "sql databases describe ${HOLD} "*) ${o.hold === "fail" ? "echo UNAVAILABLE >&2; exit 1" : o.hold ? ":" : "echo NOT_FOUND >&2; exit 1"} ;;
   "run services describe ${UPLOAD} "*) ${orNone(upload)} ;;
   "run services describe"*) echo '${JSON.stringify(o.web ?? { status: { traffic: [{ revisionName: "r-1", percent: 100 }] } })}' ;;
-${Object.entries(o.revs ?? {}).map(([n, [s, d]]) => `  "run revisions describe ${n} "*) echo '${JSON.stringify({ spec: { containers: [{ env: [ref("SESSION_SECRET", s), ref("DB_PASSWORD", d)] }] } })}' ;;\n`).join("")}  "run revisions describe"*) echo '${rev}' ;;
+${Object.entries(o.revs ?? {}).map(([n, [s, d, p]]) => `  "run revisions describe ${n} "*) echo '${JSON.stringify({ spec: { containers: [{ env: [ref("SESSION_SECRET", s), ref("DB_PASSWORD", d), ...(p ? [ref("SESSION_SECRET_PREV", p)] : [])] }] } })}' ;;\n`).join("")}  "run revisions describe"*) echo '${rev}' ;;
   "run jobs describe ${ROTATE} "*) ${o.marks ? `echo '${JSON.stringify({ metadata: { labels: o.marks } })}'` : "echo NOT_FOUND >&2; exit 1"} ;;
   "secrets versions describe latest"*) echo projects/1/secrets/s/versions/5 ;;
   "run jobs describe"*) ${orNone(job)} ;;
