@@ -153,7 +153,7 @@ SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`(덤프 방법은 같은 
 - 작업 기록 끝에 「예전 인트라넷의 모든 줄이 새 DB에 같은 내용으로 있습니다」 또는 다른 줄 수가 찍힌다.
 - 한 번에 한 회차만 돈다(DB 이름표 잠금 `plant8_intranet_sync`). 실패하면 `app_sync_log`에 「실패」 한 줄을, 무사히 돌면 「확인」 한 줄을 남겨 화면에서 마지막 성공·실패 시각을 보여 준다.
 - 지문(`deploy/fingerprint.sql`)에는 지급 금액·계좌가 들어 있지 않다. 지문 파일은 옛 EC2에도 설치돼 있어 한쪽만 바꾸면 매 회차가 불일치로 실패하므로 그대로 두었다.
-- 버킷 폴더와 보관 기간은 `deploy/bucket-folders.json` 한 곳에 있다: `sync/` 2일, `install/` 1일, 처음 옮길 때 쓴 덤프 `migrate/` 30일, 되살리기 때 내보낸 파일 `restore/` 7일, 한 달 뒤 정리의 결과 한 줄 `closed/` 30일. `keep/`(반영한 덤프)은 가져오기 작업이 지우고, `state/`(실패 때 지문 차이)는 전환 한 달 뒤 정리가 지우고, `cafe24/`(구버전 자료)는 지우지 않는다. 버킷 규칙은 `deploy/common.sh`의 `set_lifecycle`이 이 목록으로 만들고, 그 폴더에 파일을 만드는 `setup-sync.sh`(`--job-only` 포함)와 `restore-db.sh`가 만들기 전에 부른다. 새 폴더를 쓰면 이 목록에 더한다(`tests/bucket-folders.test.ts`). 예전 서버에서 덤프 뜨는 방법은 `deploy/ec2-dump-lib.sh` 한 곳이고 15분 자동 올리기·처음 옮기기·PC에서 받기가 함께 쓴다(G4-16).
+- 버킷 폴더와 보관 기간은 `deploy/bucket-folders.json` 한 곳에 있다: `sync/` 2일, `install/` 1일, 처음 옮길 때 쓴 덤프 `migrate/` 30일, 되살리기 때 내보낸 파일 `restore/` 7일, 한 달 뒤 정리의 결과 한 줄 `closed/` 30일. `keep/`(반영한 덤프)은 가져오기 작업이 지우고, `state/`(실패 때 지문 차이)는 전환 한 달 뒤 정리가 지우고, `cafe24/`(구버전 자료)와 `closings/`(한 달 뒤 정리를 마친 때의 목록, 되살리기가 적고 읽음)는 지우지 않는다. 버킷 규칙은 `deploy/common.sh`의 `set_lifecycle`이 이 목록으로 만들고, 그 폴더에 파일을 만드는 `setup-sync.sh`(`--job-only` 포함)와 `restore-db.sh`가 만들기 전에 부른다. 새 폴더를 쓰면 이 목록에 더한다(`tests/bucket-folders.test.ts`). 예전 서버에서 덤프 뜨는 방법은 `deploy/ec2-dump-lib.sh` 한 곳이고 15분 자동 올리기·처음 옮기기·PC에서 받기가 함께 쓴다(G4-16).
 
 ```
 bash deploy/setup-sync.sh <PROJECT_ID>   # Cloud Shell. 끝에 나오는 여러 줄 블록을 EC2 브라우저 터미널에 한 번 붙여 넣기

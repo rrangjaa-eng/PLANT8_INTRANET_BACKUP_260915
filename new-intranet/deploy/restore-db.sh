@@ -43,14 +43,18 @@ STATE="$BUCKET/state/restore.txt"
 S_stage=""; S_sched=""; S_stopped=0; S_run=""; S_files=""; S_backup=""; S_what=""
 # 되살린 뒤 사람이 할 일. 기록과 함께 적고 함께 읽는다(state_write·state_read)
 TODO=()
-# 버킷 파일의 내용. 0 = 읽음, 2 = 파일이 없음, 1 = 읽지 못함(권한·네트워크)
+# 버킷 파일의 내용. 0 = 읽음, 2 = 파일이 없음, 1 = 읽지 못함(권한·네트워크). 없음은 공통 판정(common.sh gtry)으로만 가린다
 obj_read() {
-  local err; err="$(mktemp)"
-  if ! gcloud storage cat "$1" 2>"$err"; then
-    if grep -qiE "matched no objects|not.found|404" "$err" && ! grep -qiE "permission|forbidden" "$err"; then rm -f "$err"; return 2; fi
-    cat "$err" >&2; rm -f "$err"; return 1
-  fi
-  rm -f "$err"
+  gtry gcloud storage objects describe "$1" || return
+  gcloud storage cat "$1" || return 1
+}
+# 비우기 전에 받아 둔 파일에 끝까지 왔다는 표시 줄이 있나. 0 = 온전함, 2 = 없거나 온전하지 않음(다시 해도 소용없음), 1 = 읽지 못함(다시 하면 된다)
+#   saved_whole <파일> <표시 줄의 첫 칸>
+saved_whole() {
+  local n
+  gtry gcloud storage objects describe "$1" || return
+  n="$(gcloud storage cat "$1" | { grep -cE "^\"?$2\"?," || true; })" || return 1
+  [ "$n" != 0 ] || return 2
 }
 # 기록을 읽는다. 0 = 읽음(S_ 값에 담음), 2 = 기록이 없음, 1 = 읽지 못함
 state_read() {
@@ -167,7 +171,8 @@ guide() {
     echo "  - 원인을 고친 뒤 같은 되살리기를 다시: ${S_what:+$ME $S_what}"
     echo "  - 되살리기 전으로 되돌리기: $undo"
   else
-    echo "자료는 다 들어왔고 뒷일(표 맞추기·한 달 정리 결과 적기·풀기)이 남았습니다. 인트라넷은 아직 보기만 됩니다. 이어서 끝내려면: $ME --release"
+    echo "자료는 다 들어왔고 뒷일(표 맞추기·한 달 정리 결과 적기·메일 보내는 곳과 변경 기록 넣기·풀기)이 남았습니다. 인트라넷은 아직 보기만 됩니다. 이어서 끝내려면: $ME --release"
+    echo "  - 같은 오류가 되풀이되면 저장 막기를 손으로 풀지 말고 시스템 담당에게 위 오류를 보내 주세요."
     echo "  - 되살리기 전으로 되돌리려면: $undo"
   fi
 }
@@ -183,26 +188,51 @@ grant_live() {
 export_csv() { sqlop gcloud sql export csv "$INSTANCE" "$1" --database="$DB" "${CSV_OPTS[@]}" --query="$2"; }
 import_csv() { sqlop gcloud sql import csv "$INSTANCE" "$1" --database="$DB" --table="$2" --columns="$3" "${CSV_OPTS[@]}"; }
 
-put_keep() { keep_table_sql | run_sql mail-table && import_csv "$S_files-mail.csv" "$KEEP_TABLE" "$KEEP_COLS" && keep_sql | run_sql mail; }
-# 한 달 뒤 정리를 마친 뒤였으면 그 결과를 되살린 DB 에도 적는다(까닭은 common.sh closed_query). 여러 번 돌려도 된다.
-# 0 = 됨, 2 = 받아 둔 파일이 없거나 온전하지 않아 다시 해도 알 수 없음, 1 = 읽거나 적다가 실패함(다시 하면 된다)
-put_closed() {
-  local got at now
-  got="$(obj_read "$S_files-closed.csv")" || return
-  got="${got//\"/}"
-  [ "$got" != 끝 ] || return 0
-  at="${got%%$'\n'*}"
-  [ "$got" = "$at"$'\n끝' ] && [[ "$at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9:]{8}$ ]] || return 2
-  closed_sql "$at" | run_sql closed || return 1
-  # 전환이 끝난 자료에만 적힌다(closed_sql). 정말 적혔는지 되살린 DB 에서 다시 읽어 알린다
-  export_csv "$S_files-closed-now.csv" "$(closed_query)" && now="$(obj_read "$S_files-closed-now.csv")" || return 1
-  if [ "${now//\"/}" = 끝 ]; then
-    TODO+=("되살린 자료는 전환이 끝나기 전의 것이라, 다시 전환할 때 쓰는 예전 비밀번호 지문과 떠 둔 업체 계좌를 남겨 두었습니다. 가져오기 작업은 한 달 정리 때 지웠으므로, 다시 전환하려면 먼저 시스템 담당에게 알려 주세요.")
-    return 0
-  fi
-  echo "전환 뒤 한 달 정리를 마친 상태(${at})를 되살린 자료에도 적고, 함께 돌아온 예전 비밀번호 지문과 떠 둔 업체 계좌를 비웠습니다."
+# ── 뒷일의 규칙 하나 ── put_closed·put_keep·put_lost 는 모두 0 = 됨, 2 = 받아 둔 파일이 없거나 온전하지 않음, 1 = 읽거나 적다가 실패함을 답한다.
+# 1 은 다시 하면 되므로 풀지 않고 멈추고 --release 가 잇는다: 풀고 나면 기록이 지워져 다시 할 길이 없다. 2 만 다시 해도 소용없으므로 할 일로 알리고 계속한다
+put_keep() {
+  saved_whole "$S_files-mail.csv" _none || return
+  keep_table_sql | run_sql mail-table && import_csv "$S_files-mail.csv" "$KEEP_TABLE" "$KEEP_COLS" && keep_sql | run_sql mail || return 1
 }
-put_lost() { lost_table_sql | run_sql lost-table && import_csv "$S_files-lost.csv" "$LOST_TABLE" "$LOST_COLS" && lost_sql "$1" | run_sql lost; }
+# 한 달 뒤 정리를 마친 뒤였으면 그 결과를 되살린 DB 에도 적는다(까닭은 common.sh closed_query). 여러 번 돌려도 된다.
+# 전환 전 자료로 되살리면 운영 DB 에서 그 사실이 사라지므로, 처음 읽었을 때 버킷의 지워지지 않는 자리(CLOSINGS, 줄마다 「전환이 끝난 때|정리를 마친 때」)에
+# 남기고 되살릴 때마다 그 줄을 모두 적어 본다: 같은 전환일 때만 적힌다(closed_sql)
+CLOSINGS="$BUCKET/closings/list.txt"
+# closed_query 의 결과를 읽는다 → CUT(전환 상태), CLOSED(정리를 마쳤으면 CLOSINGS 의 한 줄, 아니면 빈 값). 온전하지 않으면 실패
+closed_parse() {
+  local t='[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8}' got="${1//\"/}" re
+  CUT=""; CLOSED=""
+  [ "$got" != 끝 ] || return 0
+  re="^([a-z]+)\\|($t)?\\|($t)?"$'\n끝$'
+  [[ "$got" =~ $re ]] || return 1
+  CUT="${BASH_REMATCH[1]}"
+  if [ "$CUT" = done ] && [ -n "${BASH_REMATCH[3]}" ]; then CLOSED="${BASH_REMATCH[2]}|${BASH_REMATCH[3]}"; fi
+}
+put_closed() {
+  local all got now fin at rc=0 bad=0
+  all="$(obj_read "$CLOSINGS")" || rc=$?
+  [ "$rc" != 1 ] || return 1
+  rc=0; got="$(obj_read "$S_files-closed.csv")" || rc=$?
+  [ "$rc" != 1 ] || return 1
+  if [ "$rc" = 2 ] || ! closed_parse "$got"; then bad=2
+  elif [ -n "$CLOSED" ] && ! grep -qxF -- "$CLOSED" <<<"$all"; then
+    all="${all:+$all$'\n'}$CLOSED"
+    gcloud storage cp - "$CLOSINGS" <<<"$all" >/dev/null || return 1
+  fi
+  [ -n "$all" ] || return "$bad"
+  while IFS='|' read -r fin at; do closed_sql "$fin" "$at"; done <<<"$all" | run_sql closed || return 1
+  # 정말 적혔는지 되살린 DB 에서 다시 읽어 알린다. 같은 이름의 파일이 있으면 내보내기가 실패하므로 이번 실행 번호를 붙인다
+  export_csv "$S_files-$S_run-closed-now.csv" "$(closed_query)" && now="$(obj_read "$S_files-$S_run-closed-now.csv")" && closed_parse "$now" || return 1
+  if [ -n "$CLOSED" ]; then
+    echo "전환 뒤 한 달 정리를 마친 상태(${CLOSED#*|})를 되살린 자료에도 적고, 함께 돌아온 예전 비밀번호 지문과 떠 둔 업체 계좌를 비웠습니다."
+  elif [ "$CUT" != done ]; then
+    TODO+=("되살린 자료는 전환이 끝나기 전의 것이라, 다시 전환할 때 쓰는 예전 비밀번호 지문과 떠 둔 업체 계좌를 남겨 두었습니다. 다시 전환하려면 가져오기 작업이 있어야 하는데 한 달 정리를 마치면 지우므로, 먼저 시스템 담당에게 알려 주세요.")
+  else return "$bad"; fi
+}
+put_lost() {
+  saved_whole "$S_files-lost.csv" 9000000000000000000 || return
+  lost_table_sql | run_sql lost-table && import_csv "$S_files-lost.csv" "$LOST_TABLE" "$LOST_COLS" && lost_sql "$1" | run_sql lost || return 1
+}
 
 # 자료가 다 들어온 뒤의 일. 처음 되살리기와 --release 가 같은 이 함수를 쓴다. 여러 번 돌려도 된다
 finish() {
@@ -211,46 +241,58 @@ finish() {
   step "5 표를 지금 버전에 맞추고 되살린 DB 의 하던 일 끊기"
   # 받아 둔 것을 넣기 전에 한다: 되살린 표가 그 시각의 모양이라 지금 표의 칸이 없을 수 있다
   migrate_db || { echo "표를 맞추지 못했습니다. 콘솔 → Cloud Run → 작업 로그(${SERVICE}-migrate)의 오류를 보고, 계속되면 시스템 담당에게 보내 주세요."; exit 1; }
-  echo "지금까지의 로그인을 모두 끊었습니다(모두 다시 로그인). 그때 예약돼 있던 전환이 있었으면 취소했습니다. 가져오기의 견줄 기준도 비워 다음 회차가 다시 만듭니다."
+  echo "지금까지의 로그인을 모두 끊었습니다(모두 다시 로그인). 그때 예약돼 있던 전환이 있었으면 취소했습니다. 가져오기의 견줄 기준은 비워, 가져오기가 돌면 다시 만듭니다."
   echo "전환이 자료를 바꾸던 도중의 시각으로 되살렸으면 저장이 계속 막히고, 화면 맨 위에 까닭이 보입니다. 다른 시각으로 다시 되살리세요."
 
-  # 적다가 실패했으면 저장 막기를 풀지 않고 멈춘다: 풀고 나면 기록이 지워져 다시 적을 길이 없고, 정리 작업도 이미 지워 예전 비밀번호 지문이 남는다
   put_closed || rc=$?
   [ "$rc" != 1 ] || { echo "전환 뒤 한 달 정리를 마친 상태를 되살린 자료에 적지 못했습니다(위 오류 참고)."; exit 1; }
-  # 여기부터 실패해도 자료는 이미 되살렸다: 할 일을 적어 두고 계속한다
   [ "$rc" = 0 ] || TODO+=("전환 뒤 한 달 정리(stop-sync.sh)를 이미 마쳤었는지 확인하지 못했습니다(받아 둔 파일이 없거나 온전하지 않음). 정리를 마친 적이 있으면 예전 비밀번호 지문이 되살아났을 수 있으니 시스템 담당에게 알려 주세요.")
 
   step "6 메일 보내는 곳은 지금 것 그대로"
-  if put_keep; then echo "시스템 설정의 메일 서버·계정·비밀번호·보내는 주소를 되살리기 전 것 그대로 두었습니다."
-  else
-    kept=0
-    TODO+=("반려 메일 보내는 곳을 지금 것으로 되돌리지 못했습니다. 인트라넷 → 시스템 설정 → 반려 메일에서 서버·계정·비밀번호를 다시 저장하고 시험 발송으로 확인하세요.")
-  fi
+  rc=0; put_keep || rc=$?
+  case "$rc" in
+    0) echo "시스템 설정의 메일 서버·계정·비밀번호·보내는 주소를 되살리기 전 것 그대로 두었습니다." ;;
+    2) kept=0
+      TODO+=("반려 메일 보내는 곳을 지금 것으로 되돌리지 못했습니다(받아 둔 파일이 없거나 온전하지 않음). 인트라넷 → 시스템 설정 → 반려 메일에서 서버·계정·비밀번호를 다시 저장하고 시험 발송으로 확인하세요.") ;;
+    *) echo "메일 보내는 곳을 지금 것으로 되돌리지 못했습니다(위 오류 참고)."; exit 1 ;;
+  esac
 
   step "7 사라진 입력의 변경 기록 다시 넣기"
-  if ! put_lost "$kept"; then
-    # 버킷 보관 규칙을 못 맞췄으면 저절로 지워진다고 하지 않는다(평문 자료가 든 폴더다)
-    local gone="일주일 뒤 저절로 지워짐"
-    set_lifecycle >/dev/null 2>&1 || gone="저절로 지워지지 않을 수 있으니 다 쓴 뒤 손으로 지우세요"
-    TODO+=("사라진 입력을 변경 기록에 넣지 못했습니다. 그래서 변경 기록 화면에는 보이지 않습니다. 목록 파일을 받아 시스템 담당에게 주세요(${gone}): gcloud storage cp $S_files-lost.csv .")
-  elif export_csv "$S_files-lost-who.csv" "$(lost_who_query)" && who="$(gcloud storage cat "$S_files-lost-who.csv" | tr -d '"')"; then
-    first="$(sed -n 's/^사람,.*,\([0-9-]*\)$/\1/p' <<<"$who" | sort | sed -n 1p)"
-    if [ -n "$first" ]; then
-      TODO+=("인트라넷 → 시스템 설정 → 변경 기록에서 기간 시작을 ${first}로 두고 「${LOST_MARK% }」으로 검색해, 그 줄을 입력한 사람에게 다시 입력해 달라고 알리세요. 사람과 건수: $(sed -n 's/^사람,\(.*\),\([0-9]*\),[0-9-]*$/\1 \2건/p' <<<"$who" | paste -sd'|' | sed 's/|/, /g')")
-    else echo "이번에 사라진 입력은 없습니다."; fi
-    if grep -q '^계정,' <<<"$who"; then
-      TODO=("먼저 아래 직원 계정의 로그인 막기·비밀번호·권한을 다시 하세요. 직원 계정에 한 일도 되돌아가, 막은 계정이 다시 열리고 비밀번호가 예전 것으로 돌아갔을 수 있습니다: $(sed -n 's/^계정,\(.*\),\([^,]*\),\([0-9: -]*\)$/\3 \1: \2/p' <<<"$who" | sort | paste -sd'|' | sed 's/|/ \/ /g')" "${TODO[@]}")
-    fi
-  else
-    TODO+=("사라진 입력은 변경 기록에 넣었지만 사람별 건수를 보이지 못했습니다. 인트라넷 → 시스템 설정 → 변경 기록에서 기간을 비우고 「${LOST_MARK% }」으로 검색해 보세요. 직원 계정(로그인 막기·비밀번호)을 바꾼 줄부터 다시 하세요.")
-  fi
+  rc=0; put_lost "$kept" || rc=$?
+  case "$rc" in
+    0)
+      # 같은 이름의 파일이 있으면 내보내기가 실패하므로 이번 실행 번호를 붙인다
+      export_csv "$S_files-$S_run-lost-who.csv" "$(lost_who_query)" && who="$(gcloud storage cat "$S_files-$S_run-lost-who.csv" | tr -d '"')" \
+        || { echo "사라진 입력은 변경 기록에 넣었지만 누구의 몇 건인지 읽지 못했습니다(위 오류 참고)."; exit 1; }
+      first="$(sed -n 's/^사람,.*,\([0-9-]*\)$/\1/p' <<<"$who" | sort | sed -n 1p)"
+      if [ -n "$first" ]; then
+        TODO+=("인트라넷 → 시스템 설정 → 변경 기록에서 기간 시작을 ${first}로 두고 「${LOST_MARK% }」으로 검색해, 그 줄을 입력한 사람에게 다시 입력해 달라고 알리세요. 사람과 건수: $(sed -n 's/^사람,\(.*\),\([0-9]*\),[0-9-]*$/\1 \2건/p' <<<"$who" | paste -sd'|' | sed 's/|/, /g')")
+      else echo "이번에 사라진 입력은 없습니다."; fi
+      if grep -q '^계정,' <<<"$who"; then
+        TODO=("먼저 아래 직원 계정의 로그인 막기·비밀번호·권한을 다시 하세요. 직원 계정에 한 일도 되돌아가, 막은 계정이 다시 열리고 비밀번호가 예전 것으로 돌아갔을 수 있습니다: $(sed -n 's/^계정,\(.*\),\([^,]*\),\([0-9: -]*\)$/\3 \1: \2/p' <<<"$who" | sort | paste -sd'|' | sed 's/|/ \/ /g')" "${TODO[@]}")
+      fi ;;
+    2) TODO=("먼저 직원 현황에서 로그인 막기·비밀번호·팀·결재 역할을 한 사람씩 확인하세요. 직원 계정에 한 일도 되돌아가, 막은 계정이 다시 열리고 비밀번호가 예전 것으로 돌아갔을 수 있는데 누구인지 알 수 없습니다." "${TODO[@]}"
+        "사라진 입력을 변경 기록에 넣지 못했습니다(받아 둔 파일이 없거나 온전하지 않음). 그래서 변경 기록 화면에는 보이지 않습니다. 되살리기 전 백업(${S_backup:-번호 모름})에는 남아 있으니 시스템 담당에게 알려 주세요.") ;;
+    *) echo "사라진 입력을 변경 기록에 넣지 못했습니다(위 오류 참고)."; exit 1 ;;
+  esac
+  set_lifecycle || TODO+=("버킷의 되살리기 파일(예전 비밀번호·계좌가 들어 있음)이 저절로 지워지지 않을 수 있습니다. 되살린 자료를 확인한 뒤 손으로 지우세요: gcloud storage rm -r $BUCKET/restore/")
   # 넣고 남은 임시 표. 못 지워도 다음 되살리기가 지운다
   echo "DROP TABLE IF EXISTS ${LOST_TABLE};" | run_sql lost-drop || true
   stage ready
 }
+# 예전 인트라넷 자료를 누가 다시 가져오나. 되살리기 전 자동 가져오기 상태(S_sched)대로 말한다: 한 달 정리를 마쳤으면 작업이 없고, 사람이 꺼 두었으면 켜지 않는다
+import_note() {
+  local how="예전 인트라넷 자료:"
+  case "$S_sched" in
+    ENABLED) echo "$how 되살린 시각이 전환 전이면 $([ "$1" = 0 ] || echo "자동 가져오기를 켠 뒤 ")다음 가져오기 회차가 그 뒤 변경을 다시 가져옵니다. 전환 뒤면 가져오지 않고 비교만 다시 합니다(시스템 설정 > 자료 가져오기·전환에서 확인)." ;;
+    PAUSED) echo "$how 자동 가져오기가 되살리기 전부터 꺼져 있어 저절로 가져오지 않습니다. 끈 까닭이 끝났으면 켜세요: gcloud scheduler jobs resume $JOB --location=$REGION" ;;
+    *) echo "$how 자동 가져오기가 없어 저절로 가져오지 않습니다. 전환 뒤면 할 일이 없습니다. 되살린 시각이 전환 전이면 그 뒤 예전 인트라넷 변경이 빠져 있으니 시스템 담당에게 알려 주세요." ;;
+  esac
+}
 last_words() {
   local t rc="$1"
   echo; echo "완료: 운영 DB 자료를 되살렸습니다(${S_what}). 인트라넷에 다시 로그인해 그때 자료가 보이는지 확인하세요."
+  import_note "$rc"
   for t in "${TODO[@]}"; do echo "할 일: $t"; done
   [ -z "$S_backup" ] || echo "되살리기 전으로 되돌리려면: $ME --backup $S_backup"
   # 남은 일이 있으면(2) 기록을 남겨 --release 가 이어서 한다
@@ -292,7 +334,9 @@ if [ "$RELEASE" = 1 ]; then
       [ -z "$NOW" ] || { echo "운영 잠금이 남아 있습니다. 되살리기를 돌리던 창이 닫힌 것이 맞으면 bash deploy/unlock.sh $PROJECT_ID"; last_words 2; }
       last_words 0
     fi
-    if [ "$S_stage" != ready ]; then
+    # 비우기 전에 멈추며 저장 막기만 풀고 자동 가져오기 켜기도, 그것만 남았다는 기록도 실패한 것(되살린 자료는 없다)
+    if [ "$S_stage" = before ] && [ "$S_sched" = ENABLED ]; then S_what=""
+    elif [ "$S_stage" != ready ]; then
       echo "저장 막기가 걸려 있지 않아 할 일이 없습니다. 운영 잠금만 남았으면 bash deploy/unlock.sh $PROJECT_ID"; exit 0
     fi
     echo "되살리기는 멈췄거나 끝났고 자동 가져오기 켜기만 남았습니다. 켜려면 풀기 라고 적고 Enter:"
@@ -412,7 +456,7 @@ fi
 
 step "2 복제본 자료를 파일로 내보내기"
 # 이 파일엔 평문 비밀번호·계좌가 든다. 버킷이 restore/ 를 일주일 뒤 지우게 보관 규칙을 먼저 맞춘다(손으로 setup-sync.sh 를 다시 돌리지 않아도 되게)
-set_lifecycle || echo "  (버킷 보관 기간을 맞추지 못했습니다. 되살리기는 계속합니다. 끝난 뒤 restore/ 의 파일을 지우세요)"
+set_lifecycle || echo "  (버킷 보관 기간을 맞추지 못했습니다. 되살리기는 계속하고 끝에 다시 맞춥니다)"
 OBJ="$BUCKET/restore/${CLONE}.sql.gz"
 CLONE_SA="$(gcloud sql instances describe "$CLONE" --format='value(serviceAccountEmailAddress)')"
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${CLONE_SA}" --role=roles/storage.objectAdmin --condition=None >/dev/null
@@ -474,5 +518,4 @@ finish
 step "8 저장 막기 풀기"
 RC=0; open_up || RC=$?
 [ "$RC" != 1 ] || exit 1
-echo "예전 인트라넷 자료: 되살린 시각이 전환 전이면 다음 가져오기 회차가 그 뒤 변경을 다시 가져옵니다. 전환 뒤면 가져오지 않고 비교만 다시 합니다. 전환 뒤이고 한 달 뒤 정리까지 끝났으면 자동 가져오기가 없어 할 일이 없습니다(시스템 설정 > 자료 가져오기·전환에서 확인)."
 last_words "$RC"

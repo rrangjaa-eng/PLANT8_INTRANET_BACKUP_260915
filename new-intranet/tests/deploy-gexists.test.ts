@@ -33,6 +33,10 @@ describe("gexists", () => {
     expect(r2.status).toBe(1);
     expect(r2.stdout).not.toContain("NO");
   });
+  it("「없음」을 오류 글로 가리는 곳은 공통 판정(common.sh gtry) 하나뿐이다", () => {
+    const out = execFileSync("bash", ["-c", "grep -niE 'grep .*(not.?found|no objects|does not exist|404)' deploy/*.sh ../.github/workflows/*.yml || true"], { encoding: "utf8" });
+    expect(out.trim().split("\n").map((l) => l.replace(/:\d+:.*/, ""))).toEqual(["deploy/common.sh"]);
+  });
   it("배포 스크립트는 describe 결과를 2>&1 로 버려 없음으로 넘겨짚지 않는다", () => {
     const out = execFileSync("bash", ["-c", "grep -nE 'gcloud [a-z -]+ describe [^|]*>/dev/null 2>&1' deploy/*.sh || true"], { encoding: "utf8" });
     expect(out).toBe("");

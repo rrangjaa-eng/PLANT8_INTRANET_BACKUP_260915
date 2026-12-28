@@ -46,7 +46,9 @@ export const fakeLockCurl = (dir: string, swapTo = "") => fakeCurl(dir, `fs.exis
 /** 끝난 가져오기 회차 하나가 든 목록. 도는 회차가 없다는 답은 빈 목록이 아니라 이것이다(실제로는 끝난 회차가 늘 있다) */
 export const DONE_RUNS = JSON.stringify([{ metadata: { name: "exec-1" }, status: { completionTime: "2026-12-28T01:02:03Z" } }]);
 /** state: 되살리기 기록(버킷 state/restore.txt)의 앞선 내용, sqlBusy: 도는 Cloud SQL 작업이 있음, sched: 자동 가져오기의 처음 상태(멈추기·켜기 명령대로 바뀐다), saves: 진행 중 저장 건수를 물을 때마다의 답, steal: 그 글자가 든 명령 때 다른 창이 잠금을 이어받음, who: 「사라진 입력」 목록 파일(null 이면 못 받음), resumeLies: 자동 가져오기가 켜졌는데도 켜기 명령은 실패로 답함 */
-export type RestoreStart = { hold?: boolean; noLive?: boolean; lock?: string; state?: string; sqlBusy?: boolean; sched?: string; saves?: string[]; steal?: string; who?: string | null; resumeLies?: boolean; /** 비우기 전 운영 DB 의 한 달 뒤 정리를 마친 때(null 이면 받아 둔 파일이 없음) */ closed?: string | null; /** 되살린 자료가 전환이 끝나기 전의 것(정리 결과를 적는 SQL 이 아무것도 하지 않음) */ notDone?: boolean };
+export type RestoreStart = { hold?: boolean; noLive?: boolean; lock?: string; state?: string; sqlBusy?: boolean; sched?: string; saves?: string[]; steal?: string; who?: string | null; resumeLies?: boolean; /** 비우기 전 운영 DB 의 한 달 뒤 정리를 마친 때(null 이면 받아 둔 파일이 없음) */ closed?: string | null; /** 되살린 자료가 전환이 끝나기 전의 것(정리 결과를 적는 SQL 이 아무것도 하지 않음) */ notDone?: boolean; /** 되살린 자료의 전환이 끝난 때(정리를 마친 전환과 다른 전환이면 다른 값) */ fin?: string; /** 앞선 실행이 쓴 버킷(after().objs)을 이어 씀 */ objs?: string; /** 버킷에서 없어진 받아 둔 파일(이름 끝) */ gone?: string; /** 끝까지 오지 않은 받아 둔 파일(이름 끝) */ cut?: string };
+/** 가짜 운영의 전환이 끝난 때 */
+export const CUT_AT = "2027-01-01 09:00:00";
 const WHO = '"사람","홍길동","3","2026-12-19"\n"사람","김","1","2026-12-20"\n"계정","이, 신입","수정","2026-12-21"\n"끝","","",""\n';
 /** 앞선 되살리기가 남긴 기록 한 벌 */
 export const restoreState = (stage: string, o: Record<string, string> = {}) =>
@@ -64,6 +66,8 @@ export function runRestore(args: string[], answer = "", failOn = "", start: Rest
 export function restoreFakes(failOn = "", start: RestoreStart = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "restore-"));
   const log = path.join(dir, "log");
+  const objs = start.objs ?? path.join(dir, "objs");
+  fs.mkdirSync(objs, { recursive: true });
   const dbs = path.join(dir, "dbs");
   fs.mkdirSync(dbs);
   if (!start.noLive) fs.writeFileSync(path.join(dbs, DB), "");
@@ -79,14 +83,27 @@ export function restoreFakes(failOn = "", start: RestoreStart = {}) {
   const fail = failOn ? `case "$*" in *"${failOn}"*) echo 실패 >&2; exit 1;; esac\n` : "";
   fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
 echo "$*" >> "${log}"
-[ "$1 $2 $3" != "storage cp -" ] || { cat > "${dir}/in"; [[ "$4" != *-closed.sql ]] || cat "${dir}/in" >> "${log}"; }
-${steal}${fail}${fakeLock(dir)}case "$*" in
+[ "$1 $2 $3" != "storage cp -" ] || { cat > "${dir}/in"; [[ "$4" != *-closed.sql ]] || { cat "${dir}/in" >> "${log}"; cp "${dir}/in" "${dir}/closedsql"; }; }
+${steal}${fail}${fakeLock(dir)}# 진짜처럼: 같은 이름의 파일이 있으면 내보내기는 실패한다(gcloud sql export csv --help 「If the file already exists, the operation fails」)
+case "$1 $2 $3" in "sql export csv"|"sql export sql") o="${objs}/$(basename "$5")"; [ ! -e "$o" ] || { echo "ERROR: file already exists: $5" >&2; exit 1; }; touch "$o"; echo op-1; exit 0;; esac
+case "$*" in
+  ${start.gone ? `"storage objects describe "*${start.gone}|"storage cat "*${start.gone}) echo "ERROR: $4 not found: 404." >&2; exit 1;;` : ""}
+  ${start.cut ? `"storage cat "*${start.cut}) echo '"1","2026'; exit 0;;` : ""}
+  "storage objects describe "*/state/restore.txt) [ -e "${state}" ] && exit 0; echo "ERROR: $4 not found: 404." >&2; exit 1;;
+  "storage cat "*-lost.csv) printf '%s\n' '"9000000000000000000","2000-01-01 00:00:00","system",\N,"login","표시",\N,\N,"",\N'; exit 0;;
+  "storage cat "*-mail.csv) printf '%s\n' '"_none","","2000-01-01 00:00:00",\N'; exit 0;;
+esac
+case "$*" in
   "storage cp - "*/state/restore.txt) cp "${dir}/in" "${state}"; cat "${dir}/in" >> "${dir}/states"; exit 0;;
   "storage cat "*/state/restore.txt) [ -e "${state}" ] && { cat "${state}"; exit 0; }; echo "ERROR: The following URLs matched no objects or files" >&2; exit 1;;
   "storage rm "*/state/restore.txt) rm -f "${state}"; exit 0;;
   "storage cat "*-saves-*) head -1 "${saves}"; sed -i 1d "${saves}"; exit 0;;
-  "storage cat "*-closed-now.csv) printf '%s\\n' ${start.closed && !start.notDone ? `'"${start.closed}"' ` : ""}'"끝"'; exit 0;;
-  "storage cat "*-closed.csv) ${start.closed === null ? `echo "ERROR: The following URLs matched no objects or files" >&2; exit 1` : `printf '%s\\n' ${start.closed ? `'"${start.closed}"' ` : ""}'"끝"'; exit 0`};;
+  "storage cp - "*/closings/list.txt) cp "${dir}/in" "${objs}/closings"; exit 0;;
+  "storage objects describe "*/closings/list.txt) [ -e "${objs}/closings" ] && exit 0; echo "ERROR: $4 not found: 404." >&2; exit 1;;
+  "storage cat "*/closings/list.txt) cat "${objs}/closings"; exit 0;;
+  "storage cat "*-closed-now.csv) at="$(sed -n "s/.*closed_at = '\\([^']*\\)' WHERE .*finished_at = '${start.fin ?? CUT_AT}'.*/\\1/p" "${dir}/closedsql" 2>/dev/null)"; printf '%s\n' ${start.notDone ? `'"canceled||"'` : `"\\"done|${start.fin ?? CUT_AT}|$at\\""`} '"끝"'; exit 0;;
+  "storage objects describe "*-closed.csv) ${start.closed === null ? `echo "ERROR: $4 not found: 404." >&2; exit 1` : "exit 0"};;
+  "storage cat "*-closed.csv) ${start.closed === null ? `echo "ERROR: The following URLs matched no objects or files" >&2; exit 1` : `printf '%s\\n' ${start.closed ? `'"done|${CUT_AT}|${start.closed}"' ` : ""}'"끝"'; exit 0`};;
   "storage cat "*-lost-who.csv) ${start.who === null ? "exit 1" : `cat "${dir}/who"; exit 0`};;
   "scheduler jobs resume"*) echo ENABLED > "${sched}"; ${start.resumeLies ? "echo FAILED_PRECONDITION >&2; exit 1" : "exit 0"};;
   "scheduler jobs pause"*) echo PAUSED > "${sched}"; exit 0;;
@@ -111,7 +128,7 @@ echo op-1
   fakeLockCurl(dir);
   const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, READ_WAIT_SEC: "0", SAVE_WAIT_SEC: "0", SAVE_BLIND_SEC: "0" };
   const opt = (f: string) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "");
-  const after = () => ({ state: opt(state), stages: [...opt(path.join(dir, "states")).matchAll(/^stage=(.*)$/gm)].map((m) => m[1]), calls: fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "", holdLeft: fs.existsSync(path.join(dbs, HOLD)), lock: fs.existsSync(path.join(dir, "lock")) ? fs.readFileSync(path.join(dir, "lock"), "utf8").trim() : "" });
+  const after = () => ({ objs, state: opt(state), stages: [...opt(path.join(dir, "states")).matchAll(/^stage=(.*)$/gm)].map((m) => m[1]), calls: fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "", holdLeft: fs.existsSync(path.join(dbs, HOLD)), lock: fs.existsSync(path.join(dir, "lock")) ? fs.readFileSync(path.join(dir, "lock"), "utf8").trim() : "" });
   return { dir, env, after };
 }
 

@@ -152,20 +152,21 @@ DROP TABLE ${KEEP_TABLE};
 SQL
 }
 # 한 달 뒤 정리(sync-job.ts closeAfterCutover)를 마친 때. 이 사실은 되살아나는 운영 DB 안에만 있어, 정리 전 시각으로 되살리면 정리로 지운 예전 비밀번호 지문·떠 둔 업체 계좌가
-# 돌아오고 정리는 안 한 것이 된다. 정리는 다시 돌릴 수 없다(가져오기 작업을 지웠다). 그래서 비우기 전에 받아 두었다가 되살린 DB 에 그 결과를 다시 적는다. 마친 적이 없으면 표시 줄(끝)만 있다
-closed_query() { echo "SELECT DATE_FORMAT(closed_at, '%Y-%m-%d %H:%i:%s') FROM app_cutover WHERE id = 1 AND status = 'done' AND closed_at IS NOT NULL UNION ALL SELECT '끝'"; }
-#   closed_sql <정리를 마친 때>
+# 돌아오고 정리는 안 한 것이 된다. 정리는 다시 돌릴 수 없다(가져오기 작업을 지웠다). 그래서 비우기 전에 받아 두었다가 되살린 DB 에 그 결과를 다시 적는다.
+# 「전환 상태|전환이 끝난 때|정리를 마친 때」 한 줄(없는 것은 빈 칸)과 표시 줄(끝). 전환이 끝난 때는 어느 전환을 정리한 것인지 가른다
+closed_query() { echo "SELECT CONCAT(status, '|', COALESCE(DATE_FORMAT(finished_at, '%Y-%m-%d %H:%i:%s'), ''), '|', COALESCE(DATE_FORMAT(closed_at, '%Y-%m-%d %H:%i:%s'), '')) FROM app_cutover WHERE id = 1 UNION ALL SELECT '끝'"; }
+#   closed_sql <전환이 끝난 때> <정리를 마친 때>
 # 지우는 것은 scripts/sync-job.ts clearPasswordNotes·clearPartnerKeep, src/lib/cutover.ts noteCutoverClosed 와 같다(tests/after-restore.test.ts 가 실제로 돌린다).
-# 전환이 끝나지 않은 때로 되살렸으면 아무것도 하지 않는다: 멈춘 전환을 다시 할 때 그 지문과 떠 둔 계좌를 쓴다
+# 그 전환이 끝나기 전으로 되살렸거나 그 뒤 다시 한 다른 전환이면 아무것도 하지 않는다: 전환을 다시 하거나 한 달 동안 견줄 때 그 지문과 떠 둔 계좌를 쓴다
 closed_sql() {
-  local done="EXISTS (SELECT 1 FROM app_cutover c WHERE c.id = 1 AND c.status = 'done')"
+  local done="EXISTS (SELECT 1 FROM app_cutover c WHERE c.id = 1 AND c.status = 'done' AND c.finished_at = '$1')"
   cat <<SQL
 START TRANSACTION;
 DELETE FROM app_cutover_pass WHERE ${done};
 DELETE FROM app_partner_account_keep WHERE ${done};
 UPDATE app_partner_info SET com_name = NULL, base_name = NULL, has_base = 0 WHERE ${done};
 UPDATE app_sync_state SET old_input_sig = NULL WHERE id = 1 AND ${done};
-UPDATE app_cutover SET closed_at = '$1' WHERE id = 1 AND status = 'done' AND closed_at IS NULL;
+UPDATE app_cutover SET closed_at = '$2' WHERE id = 1 AND status = 'done' AND finished_at = '$1' AND closed_at IS NULL;
 COMMIT;
 SQL
 }

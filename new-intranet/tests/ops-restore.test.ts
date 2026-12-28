@@ -1,7 +1,7 @@
 /** DB 되살리기 스크립트(deploy/restore-db.sh)를 가짜 gcloud 로 돌림 */
 import { describe, expect, it } from "vitest";
 import { spawn } from "node:child_process";
-import { DB, HOLD, LOCK, PROJECT, restoreFakes, restoreState, runRestore } from "./opsFakes";
+import { CUT_AT, DB, HOLD, LOCK, PROJECT, read, restoreFakes, restoreState, runRestore } from "./opsFakes";
 
 /** 운영 DB 로 들여오기(복제본에 로그인 끊기를 적는 들여오기와 구분) */
 const LIVE_IMPORT = "sql import sql plant8-intranet-db gs";
@@ -219,10 +219,7 @@ describe("DB 되살리기 스크립트", () => {
     expect(r.stdout).toMatch(/할 일: 먼저 아래 직원 계정[^\n]*2026-12-21 이, 신입: 수정\n할 일: [^\n]*기간 시작을 2026-12-19로/);
   });
   it("할 일은 창이 어디서 닫혀도 --release 가 다시 보인다: 풀기 전, 푼 뒤, 자동 가져오기만 남았을 때", () => {
-    // 메일·변경 기록 넣기가 모두 실패한 되살리기에서 표시를 지우지 못하고 멈춤
     const what = ["반려 메일 보내는 곳을", "사라진 입력을 변경 기록에 넣지 못했습니다"];
-    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "sql import csv");
-    expect(r.status, r.stderr).toBe(0);
     const stuck = runRestore(["2026-12-20 15:00"], "되살리기\n", `databases delete ${HOLD}`);
     expect(stuck.state).toMatch(/\ntodo=먼저 아래 직원 계정[^\n]*이, 신입: 수정\ntodo=[^\n]*홍길동 3건/);
     const rel = runRestore(["--release"], "풀기\n", "", { hold: true, lock: stuck.lock, state: stuck.state });
@@ -257,29 +254,92 @@ describe("DB 되살리기 스크립트", () => {
     expect(bad.calls).not.toContain(`sql databases delete ${DB} `);
   });
   it("변경 기록 파일을 확인하지 못하면 「사라진 입력 없음」으로 넘기지 않고 운영 DB 를 지우기 전에 멈춘다", () => {
-    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "storage objects describe");
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", `storage objects describe gs://${PROJECT}-intranet-migrate/restore`);
     expect(r.status).not.toBe(0);
     expect(r.calls).not.toContain(`sql databases delete ${DB} `);
     expect(r.holdLeft).toBe(false);
     expect(r.stdout).toContain("변경 기록 파일을 확인하지 못해");
   });
-  it("변경 기록을 다시 넣다 실패해도 되살리기는 끝나고 파일 위치를 알린다", () => {
-    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "--table=app_audit_restore_tmp");
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toMatch(/할 일: 사라진 입력을 변경 기록에 넣지 못했습니다.*-lost\.csv/);
-    expect(r.stdout).not.toContain("기간 시작을");
-    expect(r.holdLeft).toBe(false);
+  // 뒷일마다 규칙은 하나: 다시 하면 되는 실패는 풀지 않고 멈추고 --release 가 잇는다
+  it.each([
+    ["변경 기록 넣기", "--table=app_audit_restore_tmp"], ["변경 기록 다시 넣는 SQL", "-lost.sql --database"], ["받아 둔 변경 기록 읽기", "storage cat gs://b/restore/first-lost.csv"],
+    ["사람별 건수 내보내기", "FROM app_audit_restore_tmp t WHERE t.lost = 1"], ["사람별 건수 읽기", "-lost-who.csv"],
+    ["메일 보내는 곳 넣기", "--table=app_setting_restore_tmp"], ["받아 둔 메일 보내는 곳 읽기", "storage objects describe gs://b/restore/first-mail.csv"],
+  ])("뒷일이 실패하면(%s) 풀지 않고 멈추고, --release 가 이어서 끝까지 하며 되돌아간 직원 계정을 알린다", (_, failOn) => {
+    const start = { hold: true, lock: "restore-1-1", state: restoreState("data-in") };
+    const bad = runRestore(["--release"], "풀기\n", failOn, start);
+    expect([bad.status, bad.holdLeft], bad.stdout + bad.stderr).toEqual([1, true]);
+    expect(bad.state).toMatch(/^stage=data-in$/m);
+    expect(bad.stdout).toMatch(/이어서 끝내려면: \S.* --release/);
+    expect(bad.stdout).not.toMatch(/완료:|할 일:/);
+    const ok = runRestore(["--release"], "풀기\n", "", { ...start, lock: bad.lock, state: bad.state, objs: bad.objs });
+    expect([ok.status, ok.holdLeft, ok.state], ok.stdout + ok.stderr).toEqual([0, false, ""]);
+    expect(ok.stdout).toContain("할 일: 먼저 아래 직원 계정");
   });
-  it("메일 보내는 곳은 되살린 것 대신 지금 것을 둔다: 운영 DB 를 지우기 전에 받고, 넣지 못하면 다시 적을 곳을 알린다", () => {
+  it("소스 규칙: 뒷일(put_…)은 모두 실패를 가려 멈추고, 자료가 들어온 뒤 내보내는 파일에는 실행 번호가 붙는다", () => {
+    const sh = read("deploy/restore-db.sh"), finish = sh.slice(sh.indexOf("\nfinish() {"), sh.indexOf("\n}", sh.indexOf("\nfinish() {")));
+    const puts = [...sh.matchAll(/^(put_\w+)\(\)/gm)].map((m) => m[1]);
+    expect(puts.length).toBeGreaterThan(2);
+    for (const p of puts) expect(finish, p).toMatch(new RegExp(`^  (rc=0; )?${p}( "\\$kept")? \\|\\| rc=\\$\\?$`, "m"));
+    // 멈추는 갈래의 수 = 뒷일 수 + 표 맞추기 + 사람별 건수
+    expect(finish.match(/exit 1/g)).toHaveLength(puts.length + 2);
+    const late = sh.slice(sh.indexOf("\nput_keep() {"), sh.indexOf("\nlast_words() {"));
+    for (const m of late.matchAll(/export_csv "([^"]+)"/g)) expect(m[1]).toContain("$S_files-$S_run-");
+  });
+  it("확인용 파일을 내보낸 뒤 읽기만 실패해도 --release 가 이어진다(같은 이름의 파일이 있으면 내보내기는 실패한다)", () => {
+    for (const [failOn, closed] of [["-lost-who.csv", undefined], ["-closed-now.csv", "2027-02-01 10:00:00"]] as const) {
+      const start = { hold: true, lock: "restore-1-1", state: restoreState("data-in"), closed };
+      // 읽기(storage cat·describe)만 막는다
+      const bad = runRestore(["--release"], "풀기\n", `storage cat"*"${failOn}`, start);
+      expect([bad.status, bad.holdLeft], bad.stdout + bad.stderr).toEqual([1, true]);
+      const ok = runRestore(["--release"], "풀기\n", "", { ...start, lock: bad.lock, state: bad.state, objs: bad.objs });
+      expect([ok.status, ok.holdLeft], ok.stdout + ok.stderr).toEqual([0, false]);
+    }
+  });
+  it("받아 둔 파일이 없어졌거나 끝까지 오지 않은 것은 다시 해도 소용없으므로 풀고 할 일로 알린다. 변경 기록이면 직원 계정부터 확인하게 한다", () => {
+    for (const how of ["gone", "cut"] as const) {
+      const run = (f: string) => runRestore(["--release"], "풀기\n", "", { hold: true, lock: "restore-1-1", state: restoreState("data-in"), [how]: f });
+      const lost = run("-lost.csv"), mail = run("-mail.csv");
+      expect([lost.status, lost.holdLeft, mail.status, mail.holdLeft], lost.stdout + lost.stderr + mail.stderr).toEqual([0, false, 0, false]);
+      expect(lost.stdout).toMatch(/할 일: 먼저 직원 현황에서[^\n]*로그인[^\n]*비밀번호[^\n]*\n할 일: 사라진 입력을 변경 기록에 넣지 못했습니다/);
+      expect(lost.calls).not.toContain("--table=app_audit_restore_tmp");
+      expect(mail.stdout).toMatch(/할 일: 먼저 아래 직원 계정/);
+      expect(mail.stdout).toMatch(/할 일: 반려 메일 보내는 곳을[^\n]*시스템 설정/);
+    }
+  });
+  it("읽기가 실패한 글에 404 나 「없음」 문구가 섞여 있어도 파일이 없는 것으로 치지 않는다", () => {
+    for (const msg of ["PERMISSION_DENIED: gs://b/x not found: 404", "HTTPError 503 (request 4041)", "UNAUTHENTICATED: resource does not exist"]) {
+      const r = runRestore(["--release"], "풀기\n", `storage objects describe gs://b/restore/first-closed.csv"*) echo "${msg}" >&2; exit 1;; *"없는 명령`, { hold: true, lock: "restore-1-1", state: restoreState("data-in") });
+      expect([msg, r.status, r.holdLeft], r.stdout + r.stderr).toEqual([msg, 1, true]);
+      expect(r.state).toMatch(/^stage=data-in$/m);
+    }
+  });
+  it("끝의 가져오기 안내는 자동 가져오기의 실제 상태대로 말한다(처음부터 끝까지 한 때도, --release 로 이은 때도)", () => {
+    const next = "다음 가져오기 회차가";
+    for (const [sched, has] of [["ENABLED", true], ["PAUSED", false], ["none", false]] as const) {
+      const rel = runRestore(["--release"], "풀기\n", "", { hold: true, lock: "restore-1-1", state: restoreState("data-in", { sched }) });
+      expect([rel.status, rel.stdout.includes("예전 인트라넷 자료:"), rel.stdout.includes(next)], rel.stdout + rel.stderr).toEqual([0, true, has]);
+      expect(rel.stdout).not.toContain("다음 회차가");
+    }
+    expect(runRestore(["2026-12-20 15:00"], "되살리기\n").stdout).toContain(next);
+    const off = runRestore(["2026-12-20 15:00"], "되살리기\n", "", { sched: "PAUSED" }).stdout;
+    expect(off).toContain("꺼져 있어");
+    expect(off).not.toContain(next);
+  });
+  it("비우기 전에 멈추며 저장 막기는 풀었는데 자동 가져오기도 못 켜고 기록도 못 고쳤으면, --release 가 켜기를 이어서 묻는다", () => {
+    const r = runRestore(["--release"], "풀기\n", "", { state: restoreState("before") });
+    expect([r.status, r.state], r.stdout + r.stderr).toEqual([0, ""]);
+    expect(r.calls).toContain("scheduler jobs resume");
+    expect(r.stdout).not.toContain("완료:");
+  });
+  it("메일 보내는 곳은 되살린 것 대신 지금 것을 둔다: 운영 DB 를 지우기 전에 받고, 넣지 못하면 풀지 않는다", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n");
     const out = r.calls.indexOf("FROM app_setting WHERE k IN ('smtpHost'"), drop = r.calls.indexOf(`sql databases delete ${DB} `), back = r.calls.indexOf("--table=app_setting_restore_tmp");
     expect(out).toBeGreaterThan(0);
     expect(drop).toBeGreaterThan(out);
     expect(back).toBeGreaterThan(drop);
     const bad = runRestore(["2026-12-20 15:00"], "되살리기\n", "--table=app_setting_restore_tmp");
-    expect(bad.status, bad.stderr).toBe(0);
-    expect(bad.stdout).toMatch(/할 일: 반려 메일 보내는 곳을[^\n]*시스템 설정/);
-    expect(bad.holdLeft).toBe(false);
+    expect([bad.status, bad.holdLeft], bad.stderr).toEqual([1, true]);
   });
   it("배포나 비밀 바꾸기가 도는 중이면 되살리지 않고, 남의 잠금은 그대로 둔다", () => {
     for (const lock of ["rotate-1-1", "github-1-1", "deploy-1-1"]) {
@@ -338,7 +398,8 @@ describe("DB 되살리기 스크립트", () => {
     expect(no.stdout).not.toMatch(/한 달 정리를 마친 상태|할 일: 전환 뒤 한 달 정리/);
     // 멈춘 것을 이어받아도 처음 받아 둔 것을 쓴다. 그 파일이 없던 때의 기록이면 넘겨짚지 않고 알린다
     expect(go("2027-02-01 10:00:00", { hold: true, lock: "restore-1-1", state: restoreState("wiped") }).calls).toContain("gs://b/restore/first-closed.sql");
-    for (const x of [go(null), go("2027-02-01")]) {
+    const wiped = { hold: true, lock: "restore-1-1", state: restoreState("wiped") };
+    for (const x of [go(null, wiped), go("2027-02-01")]) {
       expect([x.status, x.calls.includes("-closed.sql")]).toEqual([0, false]);
       expect(x.stdout).toMatch(/할 일: 전환 뒤 한 달 정리/);
     }
@@ -361,6 +422,30 @@ describe("DB 되살리기 스크립트", () => {
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).not.toMatch(/비웠습니다|한 달 정리를 마친 상태/);
     expect(r.stdout).toMatch(/할 일: 되살린 자료는 전환이 끝나기 전의 것이라[^\n]*남겨 두었습니다/);
+  });
+  it("정리를 마친 뒤 전환 전 자료로 되살렸다가 그 전환이 끝난 뒤의 자료로 또 되살려도 정리를 마친 것으로 남는다. 다시 한 다른 전환이면 적용하지 않는다", () => {
+    const T = "2027-02-01 10:00:00", go = (o: object) => runRestore(["2026-12-20 15:00"], "되살리기\n", "", o);
+    const first = go({ closed: T, notDone: true });
+    expect(first.status, first.stdout + first.stderr).toBe(0);
+    // 이제 운영 DB 에는 정리한 사실이 없다(closed 없음). 버킷만 이어진다
+    const back = go({ objs: first.objs });
+    expect(back.status, back.stdout + back.stderr).toBe(0);
+    expect(back.stdout).toContain(`한 달 정리를 마친 상태(${T})`);
+    const other = go({ objs: first.objs, fin: "2027-03-05 09:00:00" });
+    expect([other.status, /한 달 정리를 마친 상태|할 일: 되살린 자료는 전환이/.test(other.stdout)], other.stdout + other.stderr).toEqual([0, false]);
+    // 전환 전 자료로 또 되살리면 또 알린다
+    expect(go({ objs: first.objs, notDone: true }).stdout).toMatch(/할 일: 되살린 자료는 전환이 끝나기 전의 것이라/);
+    expect(back.calls).toContain(`finished_at = '${CUT_AT}'`);
+  });
+  it("정리한 사실을 버킷에 남기지 못하면 풀지 않고 멈추고 --release 가 이어서 남긴다", () => {
+    const start = { hold: true, lock: "restore-1-1", state: restoreState("data-in"), closed: "2027-02-01 10:00:00" };
+    const list = `gs://${PROJECT}-intranet-migrate/closings/list.txt`;
+    for (const failOn of [`storage cp - ${list}`, `storage objects describe ${list}`]) {
+      const bad = runRestore(["--release"], "풀기\n", failOn, start);
+      expect([bad.status, bad.holdLeft], bad.stdout + bad.stderr).toEqual([1, true]);
+      const ok = runRestore(["--release"], "풀기\n", "", { ...start, lock: bad.lock, state: bad.state, objs: bad.objs });
+      expect([ok.status, ok.calls.includes(`storage cp - ${list}`)], ok.stdout + ok.stderr).toEqual([0, true]);
+    }
   });
   it("확인 글자를 안 적으면 아무것도 바꾸지 않는다", () => {
     const r = runRestore(["2026-12-20 15:00"], "아니\n");

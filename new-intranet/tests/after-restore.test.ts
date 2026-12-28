@@ -96,9 +96,10 @@ describe("되살린 뒤 하던 일 끊기 (로컬 DB)", () => {
     const c = await pool().getConnection();
     const closed = async () => (await rows<Record<string, string>>(sh("closed_query"))).map((r) => Object.values(r)[0]);
     const T = "2027-02-01 10:00:00";
-    const put1 = async (status: string) => {
+    const FIN = "2027-01-01 09:00:00";
+    const put1 = async (status: string, fin = FIN) => {
       await put(status);
-      await exec("UPDATE app_cutover SET closed_at = NULL WHERE id = 1");
+      await exec("UPDATE app_cutover SET closed_at = NULL, finished_at = ? WHERE id = 1", [fin]);
       await exec("INSERT IGNORE INTO app_cutover_pass (neo_id, pass_sha) VALUES ('__t_closed', REPEAT('a', 64))");
       await exec("INSERT IGNORE INTO app_partner_account_keep (partner_num, com_name, updated_at) VALUES (-77, '시험', '2026-12-29 00:00:00')");
       await exec("INSERT INTO app_partner_info (partner_num, com_name, has_base, updated_at) VALUES (-77, '시험', 1, '2026-12-29 00:00:00') ON DUPLICATE KEY UPDATE com_name = '시험', has_base = 1");
@@ -110,18 +111,22 @@ describe("되살린 뒤 하던 일 끊기 (로컬 DB)", () => {
       (await one<{ old_input_sig: string | null }>("SELECT old_input_sig FROM app_sync_state WHERE id = 1"))?.old_input_sig ?? null,
       await closed(),
     ];
-    const run = async () => { for (const q of sh(`closed_sql '${T}'`).split(";\n").map((x) => x.trim()).filter(Boolean)) await c.query(q); };
+    const run = async () => { for (const q of sh(`closed_sql '${FIN}' '${T}'`).split(";\n").map((x) => x.trim()).filter(Boolean)) await c.query(q); };
     try {
       await put1("done");
-      expect(await closed()).toEqual(["끝"]);
+      expect(await closed()).toEqual([`done|${FIN}|`, "끝"]);
       for (let i = 0; i < 2; i++) {
         await run();
-        expect(await left()).toEqual([0, 0, null, null, [T, "끝"]]);
+        expect(await left()).toEqual([0, 0, null, null, [`done|${FIN}|${T}`, "끝"]]);
       }
       // 끝나지 않은 전환은 다시 할 때 지문·떠 둔 계좌를 쓴다
       await put1("broken");
       await run();
-      expect(await left()).toEqual([1, 1, "시험", st ? "sig" : null, ["끝"]]);
+      expect(await left()).toEqual([1, 1, "시험", st ? "sig" : null, [`broken|${FIN}|`, "끝"]]);
+      // 다시 한 다른 전환은 아직 정리하지 않은 것이다
+      await put1("done", "2027-03-05 09:00:00");
+      await run();
+      expect(await left()).toEqual([1, 1, "시험", st ? "sig" : null, ["done|2027-03-05 09:00:00|", "끝"]]);
     } finally {
       c.release();
       await exec("DELETE FROM app_cutover_pass WHERE neo_id = '__t_closed'");
