@@ -413,11 +413,12 @@ export async function updateProject(
     };
     await exec(`UPDATE fone_project SET ${UPDATE_COLS.map((k) => `${k}=?`).join(", ")} WHERE pro_num = ?`, [...UPDATE_COLS.map((k) => set[k]), proNum], c);
     if (d) await exec(`UPDATE fone_project SET ${DATE_COLS.map((k) => `${k} = ?`).join(", ")} WHERE pro_num = ?`, [...DATE_COLS.map((k) => d[k]), proNum], c);
+    // 계산서까지 다 적은 뒤에 저장 후 모습을 읽는다: 예전엔 계산서를 나중에 적어 변경 기록에 새 발행일·금액이 빠졌다(1차 검토 12)
+    if (invoices) await updateInvoices(proNum, invoices, c);
     const after = await getProject(proNum, c);
     // 카드 사용 내역의 행사명·행사일 복사본도 같은 트랜잭션에서 (값은 cardKinds.cardEventOf 한 곳)
     const ev = cardEventOf(after);
     await exec("UPDATE CARD_USED SET event_tit = ?, event_date = ? WHERE event_num = ?", [ev.event_tit, ev.event_date, proNum], c);
-    if (invoices) await updateInvoices(proNum, invoices, c);
     if (alsoDo) await alsoDo(c, { before: cur, after });
     // 팀장이 본 내용(계산서 말고)이 바뀌었으면 팀장 승인을 푼다
     const changed = !!cur && !!after && CONTENT_COLS.some((k) => String(cur[k] ?? "").trim() !== String(after[k] ?? "").trim());

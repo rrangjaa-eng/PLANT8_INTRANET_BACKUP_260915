@@ -1,10 +1,18 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { ClashNote } from "./ClashNote";
+import { useKeepGroup } from "./keepGroup";
+import { mergeMine } from "@/lib/mergeMine";
 import { rowLabel } from "@/lib/form";
 import { CATE1_ETC as ETC1, CATE2_NONE as NONE2, isFreeCate2 } from "@/lib/cateRules";
 
 type C1 = { cate_num: number; cate_title: string };
 type C2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string };
+
+type Val = { c1: number; t1: string; c2: number; t2: string };
+/** 실제로 저장되는 값이 같은가: 직접 적는 이름은 그 칸이 보일 때만 센다 */
+const same = (a: Val, b: Val) =>
+  a.c1 === b.c1 && (a.c1 === ETC1 ? a.t1.trim() === b.t1.trim() : a.c2 === b.c2) && (a.c1 === ETC1 || isFreeCate2(a.c2) ? a.t2.trim() === b.t2.trim() : true);
 
 /**
  * 대·소분류 선택. 대분류 '기타'(43)나 소분류 '기타'(107)·미선택이면 이름을 직접 적는다 (옛 화면 규칙).
@@ -24,8 +32,25 @@ export function CategoryPicker(props: {
   max2?: number;
 }) {
   const v = props.value;
-  const [c1, setC1] = useState<number>(v?.cate1 ?? 0);
-  const [c2, setC2] = useState<number>(v?.cate2 ?? NONE2);
+  // 저장된 값(서버가 그려 준 것). 네 칸은 한 덩어리로 쥐고 되돌려 받는다: 따로 합치면 두 사람의 대분류·소분류가 섞인다(1차 검토 4)
+  const now: Val = { c1: v?.cate1 ?? 0, t1: v?.cate1 === ETC1 ? v?.cate1_name ?? "" : "", c2: v?.cate2 ?? NONE2, t2: v?.cate2_name ?? "" };
+  const [orig, setOrig] = useState(now);
+  const [val, setVal] = useState(now);
+  const [other, setOther] = useState<Val | null>(null);
+  const { c1, t1, c2, t2 } = val;
+  const box = useRef<HTMLElement>(null);
+  useKeepGroup({
+    key: `cate:${props.idPrefix ?? "cat"}`,
+    form: () => box.current?.closest("form") ?? null,
+    get: () => (same(val, orig) ? null : { orig, mine: val }),
+    put: (o, m) => {
+      const r = mergeMine(o as Val, m as Val, now, same);
+      setOrig(now);
+      setVal(r.value);
+      setOther(r.clash ?? null);
+      return true;
+    },
+  });
   const subs = props.cate2.filter((x) => Number(x.CATE_NUM) === c1);
   const etc1 = c1 === ETC1;
   const free2 = etc1 || isFreeCate2(c2);
@@ -39,8 +64,8 @@ export function CategoryPicker(props: {
       value={c1 === 0 ? (props.optional ? 0 : "") : c1}
       aria-label={named("대분류")}
       onChange={(e) => {
-        setC1(Number(e.target.value));
-        setC2(NONE2);
+        const n = Number(e.target.value);
+        setVal((o) => ({ ...o, c1: n, c2: NONE2 }));
       }}
       required={!props.optional}
     >
@@ -51,14 +76,14 @@ export function CategoryPicker(props: {
     </select>
   );
   const text1 = etc1 ? (
-    <input key="t" id={`${p}-1t`} name="cate1_text" defaultValue={v?.cate1 === ETC1 ? v?.cate1_name ?? "" : ""} maxLength={45} required placeholder="대분류 이름" aria-label={named("대분류 이름")} />
+    <input key="t" id={`${p}-1t`} name="cate1_text" value={t1} onChange={(e) => { const s = e.target.value; setVal((o) => ({ ...o, t1: s })); }} maxLength={45} required placeholder="대분류 이름" aria-label={named("대분류 이름")} />
   ) : (
     <input key="h" type="hidden" name="cate1_text" value="" />
   );
   const sel2 = etc1 ? (
     <input key="h" type="hidden" name="cate2" value={NONE2} />
   ) : (
-    <select id={`${p}-2`} name="cate2" value={c2} onChange={(e) => setC2(Number(e.target.value))} aria-label={named("소분류")}>
+    <select id={`${p}-2`} name="cate2" value={c2} onChange={(e) => { const n = Number(e.target.value); setVal((o) => ({ ...o, c2: n })); }} aria-label={named("소분류")}>
       <option value={NONE2}>소분류 선택(직접 입력)</option>
       {subs.map((c) => (
         <option key={c.NUM} value={c.NUM}>{c.SUBCATE_TIT}</option>
@@ -66,23 +91,27 @@ export function CategoryPicker(props: {
     </select>
   );
   const text2 = free2 ? (
-    <input key="t" id={`${p}-2t`} name="cate2_text" defaultValue={v ? v.cate2_name ?? "" : ""} maxLength={props.max2 ?? 200} placeholder={bare ? "소분류 이름" : undefined} aria-label={named("소분류 이름")} />
+    <input key="t" id={`${p}-2t`} name="cate2_text" value={t2} onChange={(e) => { const s = e.target.value; setVal((o) => ({ ...o, t2: s })); }} maxLength={props.max2 ?? 200} placeholder={bare ? "소분류 이름" : undefined} aria-label={named("소분류 이름")} />
   ) : (
     <input key="h" type="hidden" name="cate2_text" value="" />
   );
   if (bare)
     return (
       <>
-        <td className="pick">{sel1}{text1}</td>
-        <td className="pick">{sel2}{text2}</td>
+        <td className="pick" data-keep-own="" ref={box as React.Ref<HTMLTableCellElement>}>{sel1}{text1}</td>
+        <td className="pick" data-keep-own="">{sel2}{text2}</td>
       </>
     );
+  const name1 = (x: Val) => (x.c1 === ETC1 ? x.t1 : props.cate1.find((c) => c.cate_num === x.c1)?.cate_title ?? v?.cate1_name ?? "");
+  const name2 = (x: Val) => (x.c1 === ETC1 || isFreeCate2(x.c2) ? x.t2 : props.cate2.find((c) => c.NUM === x.c2)?.SUBCATE_TIT ?? x.t2);
+  const clash = other && !same(val, other) ? other : null;
   return (
-    <>
+    <div className="keep-own" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as React.Ref<HTMLDivElement>}>
       <label>대분류{sel1}</label>
       {etc1 ? <label>대분류 이름{text1}</label> : text1}
       {etc1 ? sel2 : <label>소분류{sel2}</label>}
       {free2 ? <label>소분류 이름{text2}</label> : text2}
-    </>
+      {clash && <ClashNote label="대분류·소분류" other={[name1(clash), name2(clash)].filter(Boolean).join(" · ")} onTake={() => setVal(clash)} />}
+    </div>
   );
 }

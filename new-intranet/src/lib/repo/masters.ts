@@ -58,7 +58,7 @@ const copyIsSql = (col: string) => `${teamNameSql(col)} = ?`;
  * 잠긴 프로젝트를 보는 하위 질의의 프로젝트 행까지 잠가, 이름 하나 바꾸는 동안 모든 저장이 기다리고 아무 저장과도 교착이 났다.
  * READ COMMITTED 에서는 조건에 맞는 행만 잠그고(맞지 않는 행은 남이 잠갔어도 기다리지 않는다) 하위 질의는 잠그지 않는다.
  * 원본 행은 복사본보다 먼저 잠근다(잠그는 차례의 예외): 그래야 그 원본을 고르는 저장이 기다렸다가 새 이름으로 적는다.
- * 같은 원본을 쓰는 저장과 정확히 겹치면 드물게 교착으로 한쪽이 「다시 저장해 주세요」로 끝난다(action.dbMessage 1213, 저장 안 됨).
+ * 같은 원본을 쓰는 저장과 정확히 겹쳐 교착이 나면 되돌려진 쪽을 tx 가 바로 한 번 다시 하므로 둘 다 저장된다(tests/lock-breadth.test.ts 가 겹쳐 본다).
  */
 const RENAME_TX = { readCommitted: true };
 
@@ -578,11 +578,13 @@ async function assertCate2Free(cate1: number, title: string, exceptNum: number, 
 export const insertCate2 = (c1: Cate1, title: string, align: number) =>
   tx(async (c) => {
     // 위 대분류를 FOR SHARE 로 잡아 대분류 지우기(deleteUnused)와 엇갈리지 않게 한다
-    if (!(await one("SELECT cate_num FROM REPORT_CATEGORY1 WHERE cate_num = ? FOR SHARE", [c1.cate_num], c)))
+    // 복사해 적을 대분류 이름도 이때 읽은 값이다: 화면이 읽어 둔 이름을 적으면 그사이 바뀐 이름 대신 옛 이름이 남았다(1차 검토 15)
+    const now = await one<{ cate_title: string }>("SELECT cate_title FROM REPORT_CATEGORY1 WHERE cate_num = ? FOR SHARE", [c1.cate_num], c);
+    if (!now)
       throw new FormError("대분류가 그사이 삭제되었습니다. 화면을 새로 불러와 주세요.");
     await assertCate2Free(c1.cate_num, title, 0, c);
     return exec("INSERT INTO REPORT_CATEGORY2 (CATE_TIT, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN, CATE_DIVISION) VALUES (?, ?, ?, ?, 'other')", [
-      c1.cate_title, String(c1.cate_num), title, align,
+      now.cate_title, String(c1.cate_num), title, align,
     ], c);
   }, cate2Lock(c1.cate_num));
 /** 돌려주는 값: 이름이 바뀌어 함께 바꾼 줄·법인카드 내역 건수 */

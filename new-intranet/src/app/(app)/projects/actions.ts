@@ -18,7 +18,7 @@ import {
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
 import { listCode, splitCode } from "@/lib/projectCode";
-import { getCarry, setCarry } from "@/lib/repo/carry";
+import { getCarry, setCarry, type Carry } from "@/lib/repo/carry";
 import { baseYearOf, carryReleased } from "@/lib/carryRules";
 import { yes } from "@/lib/flags";
 
@@ -136,15 +136,18 @@ export async function saveProject(fd: FormData) {
     const list = "/projects" + qs({ gyear: year });
     if (cur) {
       // 이월은 관리팀이 정한 것이라, 이월이 풀리는 행사일 변경도 관리팀만 한다
-      const carry = await getCarry(cur.pro_num);
       // 이월된 프로젝트: 이월된 해의 목록으로 돌아간다. 행사일을 이월된 해나 그 뒤로 옮기면 이월이 풀리므로(carryReleased)
       // 관리팀만 그렇게 옮길 수 있고, 프로젝트 저장과 같은 트랜잭션에서 이월을 지운다 (중간에 실패해 이월 표시만 남지 않게)
       const eventYear = Number(year) || 0;
-      const uncarry = carryReleased(carry?.to_year, eventYear);
-      if (uncarry && !isAdminTeam(me))
-        throw new FormError(`${carry?.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry?.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
+      let carry: Carry | undefined;
+      let uncarry = false;
       // 이월 지우기·변경 기록은 저장과 같은 트랜잭션에서, 저장한 바로 그 모습으로 남긴다(동시-16: 예전엔 트랜잭션 밖에서 다시 읽었다)
       const { reopened } = await updateProject(cur.pro_num, str(fd, "_ver", 40), v, invoices, me, async (c, r) => {
+        // 이월은 프로젝트를 잠근 뒤에 읽는다(이월 확정도 같은 행을 먼저 잠근다, repo/carry.withCarry). 예전엔 잠그기 전에 읽어 그사이 확정된 이월이 남았다
+        carry = await getCarry(cur.pro_num, c);
+        uncarry = carryReleased(carry?.to_year, eventYear);
+        if (uncarry && !isAdminTeam(me))
+          throw new FormError(`${carry?.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry?.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
         if (uncarry) await setCarry(cur.pro_num, null, me, c);
         await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: r.before, after: r.after }, c);
         if (carry?.to_year && uncarry)

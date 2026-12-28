@@ -11,11 +11,18 @@ export type Vals = { c1: number; t1: string; t2: string; price: string; qty: str
 
 const numEq = (a: string, b: string, neg = false) => typedAmount(a, neg) === typedAmount(b, neg); // 읽을 수 없는 글자(NaN)는 늘 다르다
 
-/** 줄 칸 묶음마다 같음 비교. 대분류는 직접 적는 이름(t1)과 한 묶음 */
-export type Key = "cate1" | "t2" | "price" | "qty" | "days" | "exe" | "company" | "remark" | "adj";
-export const KEYS: { k: Key; label: string; same: (a: Vals, b: Vals) => boolean; take: (to: Vals, from: Vals) => Vals; show: (x: Vals) => string }[] = [
-  { k: "cate1", label: "대분류", same: (a, b) => a.c1 === b.c1 && (a.c1 !== ETC1 || a.t1.trim() === b.t1.trim()), take: (t, f) => ({ ...t, c1: f.c1, t1: f.t1 }), show: (x) => (x.c1 === ETC1 ? x.t1 : String(x.c1)) },
-  { k: "t2", label: "소분류", same: (a, b) => a.t2.trim() === b.t2.trim(), take: (t, f) => ({ ...t, t2: f.t2 }), show: (x) => x.t2 },
+/**
+ * 줄 칸 묶음마다 같음 비교. 대분류·소분류(와 직접 적는 이름)는 한 묶음이다: 따로 합치면 한 사람의 대분류에 다른 사람의 소분류가 붙어
+ * 아무도 고르지 않은 분류가 된다(1차 검토 9).
+ */
+export type Key = "cate" | "price" | "qty" | "days" | "exe" | "company" | "remark" | "adj";
+export const KEYS: { k: Key; label: string; same: (a: Vals, b: Vals) => boolean; take: (to: Vals, from: Vals) => Vals; show: (x: Vals, cateName?: (n: number) => string) => string }[] = [
+  {
+    k: "cate", label: "대분류·소분류",
+    same: (a, b) => a.c1 === b.c1 && (a.c1 !== ETC1 || a.t1.trim() === b.t1.trim()) && a.t2.trim() === b.t2.trim(),
+    take: (t, f) => ({ ...t, c1: f.c1, t1: f.t1, t2: f.t2 }),
+    show: (x, name) => [x.c1 === ETC1 ? x.t1 : name?.(x.c1) ?? String(x.c1), x.t2].map((v) => v.trim()).filter(Boolean).join(" · "),
+  },
   { k: "price", label: "단가", same: (a, b) => numEq(a.price, b.price, true), take: (t, f) => ({ ...t, price: f.price }), show: (x) => x.price },
   { k: "qty", label: "수량", same: (a, b) => numEq(a.qty, b.qty), take: (t, f) => ({ ...t, qty: f.qty }), show: (x) => x.qty },
   { k: "days", label: "일수", same: (a, b) => numEq(a.days, b.days), take: (t, f) => ({ ...t, days: f.days }), show: (x) => x.days },
@@ -24,21 +31,31 @@ export const KEYS: { k: Key; label: string; same: (a: Vals, b: Vals) => boolean;
   { k: "remark", label: "비고", same: (a, b) => a.remark.trim() === b.remark.trim(), take: (t, f) => ({ ...t, remark: f.remark }), show: (x) => x.remark },
   { k: "adj", label: "조정", same: (a, b) => a.adj === b.adj, take: (t, f) => ({ ...t, adj: f.adj }), show: (x) => (x.adj ? "조정 항목" : "조정 아님") },
 ];
+const keyOf = (k: Key) => KEYS.find((x) => x.k === k)!;
+
+/** 두 사람이 다르게 고쳐 아직 어느 쪽으로 할지 정하지 않은 칸 묶음들 */
+export type Clash = Key[];
 
 /**
  * 줄을 화면에 띄운 뒤(orig) 내가 적은 것(mine)과 서버의 새 내용(now)을 칸 묶음마다 합친다 (결정 2026-12-28 동시-12, lib/mergeMine 과 같은 규칙).
- * 내가 안 고친 칸은 새 값, 나만 고친 칸은 내 값, 둘 다 다르게 고친 칸은 내 값을 두고 clash 에 다른 사람 값을 적는다.
+ * 내가 안 고친 칸은 새 값, 나만 고친 칸은 내 값, 둘 다 다르게 고친 칸은 내 값을 두고 clash 에 적는다(다른 사람 값은 now 에 있다).
+ * before: 앞서 겹쳤는데 아직 정하지 않은 칸. 화면을 다시 불러와도 내 값과 저장된 값이 아직 다르면 표시를 잃지 않는다(1차 검토 10).
  */
-export function mergeRow(orig: Vals, mine: Vals, now: Vals): { vals: Vals; clash: Partial<Record<Key, string>> } {
+export function mergeRow(orig: Vals, mine: Vals, now: Vals, before: Clash = []): { vals: Vals; clash: Clash } {
   let vals = now;
-  const clash: Partial<Record<Key, string>> = {};
+  const clash: Clash = [];
   for (const x of KEYS) {
     const m = mergeMine<Vals>(orig, mine, now, x.same);
     if (m.value === mine) vals = x.take(vals, mine);
-    if (m.clash) clash[x.k] = x.show(now);
+    if (m.clash || (before.includes(x.k) && m.value === mine && !x.same(mine, now))) clash.push(x.k);
   }
   return { vals, clash };
 }
+
+/** 겹친 칸을 다른 사람 값으로 */
+export const takeOther = (k: Key, mine: Vals, now: Vals): Vals => keyOf(k).take(mine, now);
+/** 아직 보여 줄 겹침: 내가 그 값과 같게 고쳤으면 겹친 것이 아니다 */
+export const openClash = (clash: Clash, mine: Vals, now: Vals): Clash => clash.filter((k) => !keyOf(k).same(mine, now));
 
 /** 줄의 모든 칸이 같은가 (칸 묶음 비교를 그대로 모아 쓴다 — 고친 칸 판단과 합치기가 다른 기준을 쓰지 않게) */
 export const sameVals = (a: Vals, b: Vals) => KEYS.every((x) => x.same(a, b));

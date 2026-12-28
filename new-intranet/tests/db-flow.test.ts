@@ -348,7 +348,10 @@ describe("업무 흐름 (로컬 DB)", () => {
       project_quotation: 1000000, start_date: "2026.11.20", end_date: "2026.11.21", project_place: "", project_target: "",
       project_name: cur.project_name ?? "", po_gbn: "N", po_number: "", description: "", common_project: "team",
     };
-    expect((await updateProject(proNum, await pver(proNum), input, [{ money: "1", date: "" }], staff)).reopened).toBe(false);
+    expect((await updateProject(proNum, await pver(proNum), input, [{ money: "1", date: "" }], staff, async (_c, r) => {
+      // 변경 기록에 남는 저장 후 모습에 새 계산서가 들어 있다 (1차 검토 12)
+      expect(r.after?.invoice_money).toBe(JSON.stringify(["1"]));
+    })).reopened).toBe(false);
     expect((await getProject(proNum))?.confirm_kuckjang).toBe("Y");
     expect((await updateProject(proNum, await pver(proNum), { ...input, project_place: "코엑스" }, null, staff)).reopened).toBe(true);
     expect((await getProject(proNum))?.confirm_kuckjang).toBe("N");

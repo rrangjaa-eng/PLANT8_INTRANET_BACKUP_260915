@@ -318,6 +318,9 @@ export async function saveLinesBulk(fd: FormData) {
   }, "/projects");
 }
 
+/** 남이 먼저 고친 줄: 화면(LineCells)이 줄을 새로 받아 내가 고친 칸만 남긴다 */
+const staleRow: Reply = { ok: false, msg: STALE_ROW, stale: true };
+
 /**
  * 표의 한 줄만 바로 저장한다 (옛 화면의 줄 「수정」 단추: 분류·금액·업체명·비고). 화면을 옮기지 않고 답만 돌려주므로 다른 줄에 적던 내용이 남는다.
  * 검사는 일괄 저장과 같다.
@@ -338,7 +341,7 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
     if (!lineEditable(line, p, pay)) throw new FormError("그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
     const sent = String(input?.ver ?? "");
     if (!sameVer(sent, now))
-      return { ok: false, msg: STALE_ROW, ver: now };
+      return staleRow;
     const done = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
       const held = await lockLineForEdit(line, c);
@@ -352,7 +355,7 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
       if (e instanceof FormError && e.message === STALE_SAVE) return null;
       throw e;
     });
-    if (done === null) return { ok: false, msg: STALE_ROW };
+    if (done === null) return staleRow;
     const { reopened, after } = done;
     return { ok: true, msg: "저장했습니다." + (reopened ? REOPEN_NOTE : "") + (await boundNote(p.pro_num, [line.num])), ver: verOf(after, LINE_VER) };
   });

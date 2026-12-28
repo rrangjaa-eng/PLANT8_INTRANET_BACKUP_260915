@@ -321,13 +321,17 @@ export const AFTER_CUTOVER_DAYS = 30;
 
 /* ───── 버린 예전 인트라넷 수정 (동시-17, lib/syncDrop) ───── */
 export type SyncDrop = { run_at: string; tbl: string; pk: string; detail: string };
-/** 이 건들(표·번호)에 최근 SYNC_DROP_DAYS 일 동안 남은 「양쪽수정」 기록. 새것부터 */
+/** 이 건들(표·번호)에 최근 SYNC_DROP_DAYS 일 동안 남은 「양쪽수정」 기록. 건·칸마다 가장 최근 것 하나, 새것부터.
+ * 건수로 자르지 않는다: 예전엔 새것 50줄만 읽어, 한 칸이 회차마다 되풀이되면 다른 칸의 알림이 밀려나 보이지 않았다(1차 검토 19). 칸은 detail 의 첫 「:」 앞(syncDrop.dropField) */
 export async function syncDropsFor(refs: { tbl: string; pk: string | number }[], db: Db = pool()): Promise<SyncDrop[]> {
   if (!refs.length) return [];
   const where = refs.map(() => "(tbl = ? AND pk = ?)").join(" OR ");
   return rows<SyncDrop>(
-    `SELECT DATE_FORMAT(run_at, '%Y-%m-%d %H:%i') run_at, tbl, pk, detail FROM app_sync_log
-     WHERE kind = ? AND run_at >= DATE_SUB(?, INTERVAL ${SYNC_DROP_DAYS} DAY) AND (${where}) ORDER BY id DESC LIMIT 50`,
+    `SELECT DATE_FORMAT(L.run_at, '%Y-%m-%d %H:%i') run_at, L.tbl, L.pk, L.detail FROM app_sync_log L
+     JOIN (SELECT MAX(id) id FROM app_sync_log
+           WHERE kind = ? AND run_at >= DATE_SUB(?, INTERVAL ${SYNC_DROP_DAYS} DAY) AND (${where})
+           GROUP BY tbl, pk, SUBSTRING_INDEX(detail, ':', 1)) M ON M.id = L.id
+     ORDER BY L.id DESC`,
     [SYNC_DROP_KIND, now(), ...refs.flatMap((r) => [r.tbl, String(r.pk)])],
     db,
   );

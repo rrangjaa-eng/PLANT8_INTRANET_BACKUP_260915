@@ -124,6 +124,17 @@ export function PopForm({ formId, kind }: { formId: string; kind: PopKind }) {
   return <div ref={box}>{warn && <div className="flash error" role="alert">{warn}</div>}</div>;
 }
 
+/**
+ * 팝업 안의 건이 정해지면(새 페이먼트를 저장해 번호가 생김) 창 이름을 그 건의 이름으로 바꾼다. href 는 다른 화면이 그 건을 여는 링크 주소와 같다.
+ * 예전엔 처음 연 줄의 이름이 남아, 목록에서 같은 페이먼트를 누르면 창이 하나 더 열려 같은 건을 두 창에서 고쳤다(1차 검토 18).
+ */
+export function PopIdentity({ kind, href }: { kind: PopKind; href: string }) {
+  useEffect(() => {
+    if (POP.test(window.name)) window.name = popName(kind, href);
+  }, [kind, href]);
+  return null;
+}
+
 /** 팝업에서만 보이는 닫기 단추 */
 export function PopClose() {
   return <button type="button" className="btn pop-only" onClick={() => window.close()}>닫기</button>;

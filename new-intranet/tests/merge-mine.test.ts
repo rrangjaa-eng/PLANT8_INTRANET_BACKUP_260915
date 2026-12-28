@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { clashText, mergeMine } from "@/lib/mergeMine";
-import { mergeRow } from "@/lib/lineMerge";
+import { mergeRow, openClash, takeOther } from "@/lib/lineMerge";
 
 describe("칸 하나 합치기", () => {
   it("내가 안 고친 칸은 다른 사람이 저장한 새 값을 둔다(예전엔 옛 값으로 되돌렸다)", () => {
@@ -28,16 +28,39 @@ describe("페이먼트 표 줄 합치기", () => {
   it("내가 단가만, 다른 사람이 업체명만 고쳤으면 둘 다 살고 겹침 없음", () => {
     const r = mergeRow(base, { ...base, price: "2,000" }, { ...base, company: "나업체" });
     expect(r.vals).toMatchObject({ price: "2,000", company: "나업체" });
-    expect(r.clash).toEqual({});
+    expect(r.clash).toEqual([]);
   });
-  it("둘 다 실행가를 다르게 고쳤으면 내 값을 두고 겹친 칸에 다른 사람 값", () => {
+  it("둘 다 실행가를 다르게 고쳤으면 내 값을 두고 겹친 칸으로 알린다", () => {
     const r = mergeRow(base, { ...base, exe: "1,500" }, { ...base, exe: "1,800", remark: "메모" });
     expect(r.vals).toMatchObject({ exe: "1,500", remark: "메모" });
-    expect(r.clash).toEqual({ exe: "1,800" });
+    expect(r.clash).toEqual(["exe"]);
   });
   it("숫자는 쉼표 차이를 같은 값으로 본다", () => {
     const r = mergeRow(base, { ...base, price: "1000" }, { ...base, price: "3,000" });
     expect(r.vals.price).toBe("3,000");
-    expect(r.clash).toEqual({});
+    expect(r.clash).toEqual([]);
+  });
+  it("분류는 한 묶음: 나는 소분류, 다른 사람은 대분류를 고쳤으면 섞지 않고 겹침으로 알린다", () => {
+    const now = { ...base, c1: 5, t2: "케이터링" };
+    const r = mergeRow(base, { ...base, t2: "조명" }, now);
+    expect(r.vals).toMatchObject({ c1: 3, t2: "조명" });
+    expect(r.clash).toEqual(["cate"]);
+    expect(takeOther("cate", r.vals, now)).toMatchObject({ c1: 5, t2: "케이터링" });
+  });
+  it("정하지 않은 겹침은 화면을 다시 불러와도 남고, 그 값과 같게 고치면 사라진다", () => {
+    const mine = { ...base, exe: "1,500" }, now = { ...base, exe: "1,800" };
+    const first = mergeRow(base, mine, now);
+    // 새 기준은 다른 사람 값(1,800). 그 뒤 다른 칸만 바뀐 새 화면이 와도 표시를 지킨다
+    const again = mergeRow(now, first.vals, { ...now, remark: "메모" }, first.clash);
+    expect(again.vals).toMatchObject({ exe: "1,500", remark: "메모" });
+    expect(again.clash).toEqual(["exe"]);
+    expect(openClash(again.clash, { ...again.vals, exe: "1800" }, now)).toEqual([]);
+  });
+  it("같은 칸이 두 번 이어 바뀌어도 내 값을 잃지 않는다", () => {
+    const now1 = { ...base, exe: "1,800" }, now2 = { ...base, exe: "1,900" };
+    const first = mergeRow(base, { ...base, exe: "1,500" }, now1);
+    const second = mergeRow(now1, first.vals, now2, first.clash);
+    expect(second.vals.exe).toBe("1,500");
+    expect(second.clash).toEqual(["exe"]);
   });
 });

@@ -335,7 +335,10 @@ describe("분류 이름 바꾸기 (로컬 DB)", () => {
   it("줄에 적힌 이름도 함께 바꾸되, 최종 승인된 프로젝트와 직접 적은 이름은 그대로 둔다", async (ctx) => {
     if (!up) return ctx.skip();
     made.cate1 = (await insertCate1(`${TAG}대`)).insertId;
-    const c2 = (await insertCate2((await getCate1(made.cate1))!, `${TAG}소`, 1)).insertId;
+    const cate1 = (await getCate1(made.cate1))!;
+    // 화면이 읽어 둔 이름이 옛것이어도 잠근 뒤의 지금 이름을 복사해 적는다 (1차 검토 15)
+    const c2 = (await insertCate2({ ...cate1, cate_title: "그사이 바뀌기 전 이름" }, `${TAG}소`, 1)).insertId;
+    expect((await one<{ t: string }>("SELECT CATE_TIT t FROM REPORT_CATEGORY2 WHERE NUM = ?", [c2]))?.t).toBe(cate1.cate_title);
     const open = await newProject(`${TAG} 열림`, "2026.05.01", { confirm_ceo: "N" });
     const done = await newProject(`${TAG} 끝남`, "2026.05.01", { confirm_ceo: "Y" });
     const cols = "cate1_num, cate2_num, cate1_name, cate2_name";

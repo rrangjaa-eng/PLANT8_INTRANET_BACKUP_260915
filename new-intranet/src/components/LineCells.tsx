@@ -1,5 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useState, useTransition } from "react";
+import { ClashNote } from "./ClashNote";
+import { useKeepGroup } from "./keepGroup";
 import { useRouter } from "next/navigation";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { fmtAmount } from "@/lib/money";
@@ -7,8 +9,7 @@ import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
-import { clashText } from "@/lib/mergeMine";
-import { KEYS, mergeRow, sameVals, type Key, type Vals } from "@/lib/lineMerge";
+import { KEYS, mergeRow, openClash, sameVals, takeOther, type Clash, type Key, type Vals } from "@/lib/lineMerge";
 
 
 type C1 = { cate_num: number; cate_title: string };
@@ -38,6 +39,8 @@ export function LineCates({ cate1, cate2, children }: { cate1: C1[]; cate2: C2[]
 export function AdjustRemark(props: {
   form: string; prefix: "l" | "n"; label: string; remark: string; onRemark: (s: string) => void;
   adj: boolean; onAdj: (b: boolean) => void; negative: boolean; fixed?: boolean; can?: boolean;
+  /** 두 사람이 다르게 고친 비고·조정 표시 (LineCells) */
+  mark?: (k: "remark" | "adj") => { "data-clash"?: string }; note?: (k: "remark" | "adj") => React.ReactNode;
 }) {
   const on = props.adj || props.negative || !!props.fixed;
   const can = props.can !== false;
@@ -45,11 +48,12 @@ export function AdjustRemark(props: {
     <span className="adjust-remark">
       <input type="hidden" form={props.form} name={`${props.prefix}_adjust`} value={can && on ? "Y" : ""} />
       {can && (
-        <label className="adjust-pick" title={props.negative ? "실행가가 마이너스인 항목은 조정 항목입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 항목만 더할 수 있습니다" : "지급 없이 합계만 바로잡는 항목 (페이먼트로 올리지 않습니다)"}>
+        <label className="adjust-pick" {...props.mark?.("adj")} title={props.negative ? "실행가가 마이너스인 항목은 조정 항목입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 항목만 더할 수 있습니다" : "지급 없이 합계만 바로잡는 항목 (페이먼트로 올리지 않습니다)"}>
           <input type="checkbox" checked={on} disabled={props.negative || props.fixed} onChange={(e) => props.onAdj(e.target.checked)} aria-label={rowLabel(props.label, "조정 항목으로")} />
           조정
         </label>
       )}
+      {props.note?.("adj")}
       <input
         className={`cell in${can && on && !props.remark.trim() ? " need" : ""}`}
         form={props.form}
@@ -59,7 +63,9 @@ export function AdjustRemark(props: {
         maxLength={500}
         placeholder={can && on ? "사유 꼭 적기" : undefined}
         aria-label={rowLabel(props.label, can && on ? "조정 사유" : "비고")}
+        {...props.mark?.("remark")}
       />
+      {props.note?.("remark")}
     </span>
   );
 }
@@ -108,25 +114,34 @@ export function LineCells(props: Props) {
   const [busy, start] = useTransition();
   const dirty = !sameVals(v, base.vals);
 
-  // 두 사람이 같은 칸을 다르게 고친 곳: 칸 → 다른 사람이 저장한 값 (노란 칸·안내 글)
-  const [clash, setClash] = useState<Partial<Record<Key, string>>>({});
+  // 두 사람이 다르게 고쳐 아직 정하지 않은 칸들. 다른 사람 값은 base.vals(지금 저장된 내용)다
+  const [clash, setClash] = useState<Clash>([]);
 
+  /** 내가 적던 것(mine, 연 때의 값 orig)을 지금 저장된 내용(now) 위에 합친다(동시-12) */
+  const merge = (orig: Vals, mine: Vals, now: Vals) => {
+    const m = mergeRow(orig, mine, now, clash);
+    setV(m.vals);
+    setClash(m.clash);
+  };
   // 화면을 다시 불러와 줄 내용이 바뀌어 왔을 때(남이 저장함·「수정」이 지문 때문에 거절된 뒤 새로 받음):
-  // 적던 것이 없으면 새 내용을 받고, 적던 것이 있으면 내가 고친 칸만 남기고 나머지는 새 값으로 바꾼다(동시-12)
+  // 적던 것이 없으면 새 내용을 받고, 적던 것이 있으면 내가 고친 칸만 남기고 나머지는 새 값으로 바꾼다
   if (props.ver !== seen) {
     setSeen(props.ver);
     const now = valsOf(props);
-    const next = { ver: props.ver, vals: now };
-    if (!dirty) {
-      setBase(next);
-      setV(now);
-    } else {
-      const m = mergeRow(base.vals, v, now);
-      setBase(next);
-      setV(m.vals);
-      setClash(m.clash);
-    }
+    setBase({ ver: props.ver, vals: now });
+    merge(base.vals, v, now);
   }
+
+  // 「일괄 저장」이 거절되거나 로그인이 풀렸다 돌아왔을 때: 줄 번호로 찾아 이 줄에 적던 것만 돌려받는다(차례로 찾으면 줄이 지워졌을 때 옆 줄에 들어간다)
+  useKeepGroup({
+    key: `line:${props.num}`,
+    form: () => document.getElementById(props.form) as HTMLFormElement | null,
+    get: () => (dirty ? { orig: base.vals, mine: v } : null),
+    put: (orig, mine) => {
+      merge(orig as Vals, mine as Vals, base.vals);
+      return true;
+    },
+  });
 
   useEffect(() => {
     if (!note?.ok) return;
@@ -163,19 +178,24 @@ export function LineCells(props: Props) {
         // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
         window.dispatchEvent(new Event("p8:saved"));
         setBase({ ver: r.ver ?? base.ver, vals: sent });
-        setClash({});
+        setClash([]);
         router.refresh(); // 합계·수익률을 다시 계산해 보여 준다. 다른 항목에 적던 내용은 남는다
-      } else if (r.ver && r.ver !== base.ver) {
-        // 다른 사람이 고친 항목: 새 내용을 받아 와 내가 고친 칸만 남긴다(위 props.ver 바뀜). 예전처럼 한 번 더 누르면 남의 것을 덮던 길은 없다
+      } else if (r.stale) {
+        // 다른 사람이 고친 항목(저장 앞에서 알았든 잠근 뒤에 알았든 서버가 stale 로 알린다): 새 내용을 받아 와 내가 고친 칸만 남긴다(위 props.ver 바뀜). 예전처럼 한 번 더 누르면 남의 것을 덮던 길은 없다
         router.refresh();
       }
     });
   };
 
-  /** 겹친 칸 표시: 노란 칸(data-clash)과 칸 이름표에 다른 사람 값 */
-  const shownClash = (k: Key) => (k === "cate1" && /^\d+$/.test(clash[k] ?? "") ? cates.c1.find((c) => c.cate_num === Number(clash[k]))?.cate_title ?? props.cate1Name : clash[k]!);
-  const clashProps = (k: Key) => (clash[k] === undefined ? {} : { "data-clash": "1", title: clashText(shownClash(k)) });
-  const clashList = KEYS.filter((x) => clash[x.k] !== undefined).map((x) => `${x.label} — ${clashText(shownClash(x.k))}`);
+  // 겹친 칸: 노랗게 칠하고 칸 아래에 다른 사람 값과 「그 값으로」. 안내 글(note)을 닫거나 화면을 다시 불러와도 정할 때까지 남는다
+  const open = openClash(clash, v, base.vals);
+  const cateName = (c: number) => cates.c1.find((x) => x.cate_num === c)?.cate_title ?? props.cate1Name;
+  const mark = (k: Key) => (open.includes(k) ? { "data-clash": "1" } : {});
+  const clashNote = (k: Key) => {
+    if (!open.includes(k)) return null;
+    const x = KEYS.find((y) => y.k === k)!;
+    return <ClashNote label={rowLabel(L, x.label)} other={x.show(base.vals, cateName)} onTake={() => setV((o) => takeOther(k, o, base.vals))} />;
+  };
   const { expect, benefit } = previewAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.exe });
   const f = props.form;
   const etc1 = v.c1 === ETC1;
@@ -196,7 +216,7 @@ export function LineCells(props: Props) {
           value={v.c1}
           title={name1}
           aria-label={rowLabel(L, "대분류")}
-          {...clashProps("cate1")}
+          {...mark("cate")}
           // 대분류를 바꾸면 소분류는 그 대분류의 목록에서 다시 고른다
           onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), t1: "", t2: "" }))}
         >
@@ -223,19 +243,20 @@ export function LineCells(props: Props) {
           title={v.t2 || "목록에서 고르거나 이름을 직접 적습니다"}
           placeholder="소분류"
           aria-label={rowLabel(L, "소분류")}
-          {...clashProps("t2")}
+          {...mark("cate")}
         />
+        {clashNote("cate")}
       </td>
-      <td><AmountInput className="cell n in" form={f} name="l_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(L, "단가")} {...clashProps("price")} /></td>
-      <td className="few"><AmountInput className="cell n in" form={f} name="l_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(L, "수량")} {...clashProps("qty")} /></td>
-      <td className="few"><AmountInput className="cell n in" form={f} name="l_days" value={v.days} onValue={set("days")} aria-label={rowLabel(L, "일수")} {...clashProps("days")} /></td>
+      <td><AmountInput className="cell n in" form={f} name="l_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(L, "단가")} {...mark("price")} />{clashNote("price")}</td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="l_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(L, "수량")} {...mark("qty")} />{clashNote("qty")}</td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="l_days" value={v.days} onValue={set("days")} aria-label={rowLabel(L, "일수")} {...mark("days")} />{clashNote("days")}</td>
       <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
-      <td><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(L, "실행가")} {...clashProps("exe")} /></td>
+      <td><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(L, "실행가")} {...mark("exe")} />{clashNote("exe")}</td>
       <td><span className="cell n calc">{fmtAmount(benefit)}</span></td>
-      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label={rowLabel(L, "업체명")} {...clashProps("company")} /></td>
+      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label={rowLabel(L, "업체명")} {...mark("company")} />{clashNote("company")}</td>
       <td>
         <AdjustRemark form={f} prefix="l" label={L} remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
-          negative={n(v.exe, true) < 0} can={props.canAdjust} />
+          negative={n(v.exe, true) < 0} can={props.canAdjust} mark={mark} note={clashNote} />
       </td>
       <td className="row-actions">
         <button
@@ -254,7 +275,6 @@ export function LineCells(props: Props) {
           <span className={`row-toast flash ${note.ok ? "msg" : "error"}`} role={note.ok ? "status" : "alert"}>
             {note.msg}
             {!note.ok && <button type="button" className="row-toast-x" onClick={() => setNote(null)} aria-label="안내 닫기">×</button>}
-            {!note.ok && clashList.length > 0 && <ul className="clash-list">{clashList.map((t) => <li key={t}>{t}</li>)}</ul>}
           </span>
         )}
       </td>

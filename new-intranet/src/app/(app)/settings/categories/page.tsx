@@ -117,7 +117,8 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                   const lock = fixed || isFixedCate2(x.NUM);
                   const fid = `c2-${x.NUM}`;
                   return (
-                    <tr key={x.NUM}>
+                    // 이름·순서 칸은 폼(c2-번호) 바깥에 있어 ActionForm 의 ver 로는 다시 서지 않는다. 줄을 지문으로 새로 그린다(동시-12)
+                    <tr key={`${x.NUM}-${verOf(x, CATE2_VER)}`}>
                       <td className="c">{x.NUM}</td>
                       <td>{lock ? x.SUBCATE_TIT : <input form={fid} name="title" defaultValue={x.SUBCATE_TIT} required maxLength={45} aria-label={`소분류 ${x.SUBCATE_TIT} 이름`} className="cate2-name" />}</td>
                       <td className="c">{lock ? x.SUBCATE_ALIGN : <input form={fid} name="align" type="number" min={0} max={9999} defaultValue={x.SUBCATE_ALIGN ?? 0} aria-label={`소분류 ${x.SUBCATE_TIT} 순서`} className="w80" />}</td>
