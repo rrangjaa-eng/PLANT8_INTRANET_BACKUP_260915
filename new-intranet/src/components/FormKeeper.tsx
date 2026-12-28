@@ -8,6 +8,7 @@ import { fieldKeys } from "@/lib/formMatch";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { goneText } from "./GoneOption";
+import { giveOnce } from "./OnceField";
 import { because, forgetLeft, leave, LeftOver, ownLeft, type Left, type Why } from "./leftOver";
 import { forgetValues } from "./sendOnce";
 import { readTab, whoNow, writeTab } from "./tabStore";
@@ -54,7 +55,7 @@ type Rec = {
   /** 적던 사람(로그인한 직원 번호). 로그인 화면처럼 모르는 화면에서는 없음 */ who?: string;
   /** 적었던 비밀번호 칸의 이름과 라벨. 값은 보관하지 않고, 비워진 것만 알린다(5차 검토 15) */ pass: [name: string, label: string][];
   /**
-   * 보낼 때의 두 번 눌림 방지 표(Once). 화면을 다시 그리면 표가 새로 생기므로, 다시 채울 때 보낸 표로 되돌린다:
+   * 보낼 때의 두 번 눌림 방지 표(Once). 폼이 새로 서면 표도 새것이므로, 다시 채울 때 보낸 표로 되돌린다(OnceField):
    * 첫 전송이 저장됐는데 응답만 끊긴 것이면 서버가 같은 표를 알아보고 두 번 저장하지 않는다.
    * 첫 전송이 실패했으면 그 표는 저장과 함께 되돌아가 다시 쓸 수 있다(lib/once.ts).
    */
@@ -344,7 +345,7 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
   const left: Left[] = [];
   const miss = (why: Why, text?: string) => left.push(...because(why, [text ?? ""]));
   const once = onceInput(form);
-  if (once && rec.once && form !== other?.form) once.value = rec.once;
+  if (once && rec.once && form !== other?.form) giveOnce(form, rec.once);
   let changed = false;
   let missing = 0;
   const saved = new Map(rec.fields.map((f) => [f[0], f]));
