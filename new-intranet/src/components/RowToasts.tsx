@@ -24,15 +24,24 @@ export const tell = (r: Parameters<typeof nextToast>[1], rest = false) => set({ 
 /** 결과 한 줄을 치운다(꼭 볼 안내는 남는다). only 를 주면 그 말일 때만 */
 export const hush = (only?: string) => { if (only === undefined || state.toast.msg === only) set({ toast: { ...NO_TOAST, notes: state.toast.notes } }); };
 
+/** 안내 앞에 적은 새 항목의 이름(「새 2번째 항목: 」)이 바뀌었으면 따라 고치고, 그 항목이 빠졌으면(to 가 null) 그 안내를 치운다 */
+export const renameToast = (from: string, to: string | null) => {
+  const { toast } = state;
+  if (!toast.msg.startsWith(from)) return;
+  if (to === null) hush();
+  else set({ toast: { ...toast, msg: to + toast.msg.slice(from.length) } });
+};
+
 /**
  * 줄에서 바로 하는 저장(이동·복사·수정·등록) 하나를 보낸다. 화면을 옮기지 않으므로 다른 줄에 적던 내용이 남는다.
  * 로그인이 풀렸거나 프로젝트가 지워졌으면 다른 화면으로 옮겨 간다: 적던 것은 FormKeeper 가 되채우거나 글로 남긴다.
+ * who: 응답이 끊겼을 때 어느 항목인지 안내 앞에 적을 이름(서버의 거절에는 서버가 이름을 적는다).
  * 거절만으로는 화면을 새로 받지 않는다. 새로 받아야 하는 거절은 서버가 stale 로 알린다.
  */
 export function useRowAct() {
   const router = useRouter();
   const [busy, start] = useTransition();
-  const run = (act: () => Promise<Reply>, o: { done?: (r: Reply) => void; say?: (r: Reply) => Parameters<typeof tell>[0]; rest?: boolean } = {}) => {
+  const run = (act: () => Promise<Reply>, o: { done?: (r: Reply) => void; say?: (r: Reply) => Parameters<typeof tell>[0]; rest?: boolean; who?: string } = {}) => {
     if (busy) return;
     hush();
     set({ flying: state.flying + 1 });
@@ -43,7 +52,7 @@ export function useRowAct() {
       } catch (e) {
         if (reloadIfOld(e)) return;
         if (movedAway(e)) return;
-        return tell({ ok: false, msg: "응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 저장됐어도 두 번 저장되지 않습니다." });
+        return tell({ ok: false, msg: (o.who ?? "") + "응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 저장됐어도 두 번 저장되지 않습니다." });
       } finally {
         set({ flying: Math.max(0, state.flying - 1) });
       }
@@ -94,9 +103,18 @@ export function RowToasts({ reopen, children }: { reopen: string; children?: Rea
     const { href } = toast;
     let t: ReturnType<typeof setTimeout>;
     // 링크가 가리키는 줄이 아직 화면에 없으면(새 내용을 받는 중) 링크를 치우지 않고 더 기다린다
-    const wait = () => { t = setTimeout(() => (href && !rowAt(href) ? wait() : hush()), toast.msg.length > 20 || href ? 12000 : 2500); };
+    // 휴대폰 「전체」 메뉴 같은 대화창이 열려 있으면 안내가 그 뒤에 가려 있다: 닫힌 뒤부터 다시 잰다
+    const hidden = () => (href && !rowAt(href)) || document.querySelector("dialog[open]");
+    const wait = () => {
+      clearTimeout(t);
+      t = setTimeout(() => (hidden() ? wait() : hush()), toast.msg.length > 20 || href ? 12000 : 2500);
+    };
     wait();
-    return () => clearTimeout(t);
+    document.addEventListener("close", wait, true); // 대화창의 close 는 위로 올라오지 않아 내려가는 길에서 듣는다
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener("close", wait, true);
+    };
   }, [toast]);
 
   const line = toast.quiet ? "" : toast.msg;

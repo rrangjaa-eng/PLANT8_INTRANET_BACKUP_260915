@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { all, checkLen, FormError, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
+import { all, checkLen, FormError, intOf, num, qs, safePath, StaleForm, str, text, withMsg } from "@/lib/form";
 import { firstTime, reply, run, type Reply } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { cmpYmd, dotOf, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
@@ -14,7 +14,7 @@ import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject, noLeaderText, projectActions, projectDeleteBlock, projectRequestWaitFor, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
-import { teamGate } from "@/lib/repo/teamGate";
+import { TEAM_GONE, teamGate } from "@/lib/repo/teamGate";
 import {
   childCounts, copyProject, deleteProject, insertProject, REOPEN_NOTE, resetProjectFlags, setProjectFlag, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
@@ -53,7 +53,8 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     subteam = teamName(str(fd, "subteam", 45));
     // 고를 수 있는 팀은 고르는 칸(ProjectForm teamChoices)과 같은 규칙: 같은 팀(sameName)이면 글자 모양이 달라도 받는다
     const allowed = [...(await activeSubteams()), ...allSubteamsOf(await getSettings()), cur?.subteam];
-    if (!subteam || !allowed.some((t) => sameName(t, subteam))) throw new FormError("담당 팀을 골라 주세요.");
+    if (!subteam) throw new FormError("담당 팀을 골라 주세요.");
+    if (!allowed.some((t) => sameName(t, subteam))) throw new FormError(TEAM_GONE); // 골랐는데 목록에 없으면 그사이 없어진 팀이다
   } else if (cur) {
     subteam = teamName(cur.subteam);
   } else {
@@ -220,7 +221,11 @@ export async function projectApprove(fd: FormData) {
       action === "ceoCancel"
         ? await resetProjectFlags(proNum, me)
         : await setProjectFlag(proNum, STEP[action], me, action === "manager" && sameId(leader, me.neo_id), str(fd, "_seen", 40));
-    if (!ok) redirect(withMsg(back, "이미 처리됐거나 그사이 앞 단계 승인이 바뀌었습니다. 화면을 새로 불러왔습니다."));
+    if (!ok) {
+      // 하려던 승인이 이미 나 있으면(두 번 누름) 끝난 일이고, 아니면 승인하지 못한 것이다: 못 한 것을 완료 안내로 알리지 않는다
+      if (already(await projectFor(me, proNum), action)) redirect(withMsg(back, "이미 처리된 승인입니다. 화면을 새로 불러왔습니다."));
+      throw new StaleForm("그사이 프로젝트의 승인이나 내용이 바뀌어 처리하지 않았습니다. 화면을 새로 불러왔습니다. 확인하고 다시 눌러 주세요.");
+    }
     redirect(withMsg(back, action === "ceoCancel" ? "승인을 취소했습니다. 담당 승인요청부터 다시 진행합니다." : action === "manager" ? "승인요청했습니다." : "승인했습니다."));
   }, "/projects");
 }

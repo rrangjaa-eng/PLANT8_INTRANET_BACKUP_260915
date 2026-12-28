@@ -22,6 +22,7 @@ import { approvalLog } from "@/lib/repo/projects";
 import { getMemberById } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
+import { payDropFix } from "@/lib/syncDrop";
 import { PaymentButtons } from "@/components/PaymentButtons";
 import { PrintButton, PrintUnsaved, UnsavedPage } from "@/components/PrintButton";
 import { PrintSeen } from "@/components/PrintSeen";
@@ -190,7 +191,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       <h1 className="printonly c">페이먼트{existing ? ` (P.NO ${existing.num})` : ""}</h1>
       {existing && <PopIdentity kind="pay" href={`/payments/request?num=${existing.num}`} />}
       <Flash q={q} />
-      {existing && <SyncDropNote refs={[{ tbl: "QUOTATION_PAYMENT", pk: existing.num, what: `이 페이먼트(P.NO ${existing.num})` }]} />}
+      {existing && <SyncDropNote refs={[{ tbl: "QUOTATION_PAYMENT", pk: existing.num, what: `이 페이먼트(P.NO ${existing.num})`, fix: payDropFix({ open: paymentEditable(existing), mine }) }]} />}
       {rejected && lastReject && (
         <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}<br />내용을 고친 뒤 「저장하고 승인요청」을 누르면 다시 결재가 시작됩니다.</div>
       )}

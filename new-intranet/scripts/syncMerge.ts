@@ -37,6 +37,7 @@ import { cardEventOf } from "../src/lib/cardKinds";
 import { logWarn } from "../src/lib/log";
 import { lockWarning } from "../src/lib/slow";
 import { teamNameSql } from "../src/lib/roleSql";
+import { HELD_BY_LINE, HELD_BY_PAY } from "../src/lib/syncDrop";
 import { ENTITY_TABLES, isHiddenCol, isLegacyTable, isLocalOnlyCol, OLD_ENTITIES } from "../src/lib/legacyTables";
 
 /** 새 인트라넷·구버전 자료가 쓰는 번호의 시작. AWS가 매기는 번호와 겹치지 않게 한다. (값은 paymentTables.ts 한 곳) */
@@ -454,6 +455,8 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
  *  - 후보는 지난 기준과 이번 덤프만 견주어 고른다(예전 인트라넷에서 바뀐 줄·지워진 줄·새 줄). 나머지 줄은 잠그지 않아 직원 저장이 기다리지 않는다.
  *  - 페이먼트 결재와 항목 상태는 한 덩어리로 정하므로(pairing), 후보가 든 덩어리의 페이먼트·견적 줄도 함께 잠근다.
  *    기다리는 동안 직원이 묶은 항목을 바꿨을 수 있어, 잠근 뒤 덩어리를 다시 읽어 늘어난 것이 없을 때까지 되풀이한다.
+ *  - 예전 인트라넷에서 지운 프로젝트는 새 DB에 남은 견적 줄도 모두 잠근다. 페이먼트 저장은 줄을 잠그고 올리므로, 줄을 잠근 뒤에 봐야
+ *    방금 올린 페이먼트를 보고 프로젝트와 줄을 남긴다.
  *  - 바꾸고 지우는 문장도 정해 둔 번호로만 새 DB 줄을 찾는다: 조건으로 훑으면 상관없는 줄까지 잠그며 기다린다.
  *  - 순서는 직원 저장과 같다: 프로젝트 → 견적 줄 → 페이먼트 → 법인카드 사용 → 나머지, 같은 표 안에서는 번호 순.
  * 돌려주는 값: 표마다 잠근 줄의 번호와 실제로 잠긴 줄 수.
@@ -487,6 +490,14 @@ async function lockCandidates(c: PoolConnection, names: MergeNames, plan: PlanRo
   }
   const line = plan.find((p) => p.table === LN), pay = plan.find((p) => p.table === PY);
   const paired = !!line && !!pay && line.pk.join() === "num" && pay.pk.join() === "num" && line.cols.includes("pro_num") && pay.cols.includes("pro_num") && pay.cols.includes("quo_num");
+  /** 예전 인트라넷에서 지운 프로젝트(기준에는 있고 이번 덤프에는 없음)에 새 DB가 가진 견적 줄을 더한다 */
+  const kidsOfGone = async () => {
+    if (!owner?.hasBase || !child) return;
+    const have = new Set(want.get(LN)!.map((k) => Number(k[0])));
+    const kids = await rowsOf<{ num: number }>(c, `SELECT z.num FROM ${t(names.live, LN)} z JOIN ${t(names.base, owner.table)} b ON b.pro_num = z.pro_num
+      LEFT JOIN ${t(names.stage, owner.table)} n ON n.pro_num = b.pro_num WHERE n.pro_num IS NULL`);
+    want.get(LN)!.push(...kids.filter((x) => !have.has(Number(x.num))).map((x) => [Number(x.num)]));
+  };
   /** 후보가 든 페이먼트 덩어리로 넓힌다(새 DB·기준·이번 덤프 어느 쪽 번호 목록에든 있으면). 읽기만 하고 잠그지 않는다 */
   const widen = async () => {
     if (!paired) return;
@@ -507,6 +518,7 @@ async function lockCandidates(c: PoolConnection, names: MergeNames, plan: PlanRo
   const done = new Map(plan.map((p) => [p.table, new Set<string>()]));
   let rows = 0;
   for (;;) {
+    await kidsOfGone();
     await widen();
     let more = false;
     for (const p of order) {
@@ -682,8 +694,8 @@ async function applyMerge(c: PoolConnection, names: MergeNames, opts: MergeOpts,
                 c,
                 `INSERT INTO ${t(live, "app_sync_log")} (run_at, kind, tbl, pk, detail) SELECT ?, '양쪽수정', ?, LEFT(${pkText("b")}, 100), ? FROM ${join} WHERE ${takeable} AND ${h} AND NOT ${sameUnit(p.table, u, "b", "n")}`,
                 [runAt, p.table, p.table === PAIRED_ORDER[0]
-                  ? "항목 상태: 이 항목의 페이먼트 결재를 새 인트라넷 값으로 두어 항목 상태도 받지 않음 (결재와 항목 상태가 어긋나지 않게)"
-                  : `${u.name}: 이 페이먼트의 견적 항목 상태를 새 인트라넷 값으로 두어 결재도 받지 않음 (결재와 항목 상태가 어긋나지 않게)`],
+                  ? `항목 상태: ${HELD_BY_PAY} 항목 상태도 받지 않음 (결재와 항목 상태가 어긋나지 않게)`
+                  : `${u.name}: ${HELD_BY_LINE} 결재도 받지 않음 (결재와 항목 상태가 어긋나지 않게)`],
   );
             await c.query(`INSERT INTO ${TK} (pk, u) SELECT ${pkText("b")}, ? FROM ${join} WHERE ${takeable} AND NOT (${h}) AND NOT ${lost}`, [i]);
           }

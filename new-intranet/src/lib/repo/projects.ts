@@ -9,7 +9,7 @@ import { audit } from "../audit";
 import { yearList } from "../settingsRules";
 import { cmpYmd, parseYmd, dotOf, isoOf } from "../dates";
 import { cardEventOf } from "../cardKinds";
-import { FormError, StaleError } from "../form";
+import { FormError, StaleForm } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
 import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 import { invoiceRecord, invoiceTotalOf, invoiceTotalSql, readInvoices, type InvoiceItem } from "../invoices";
@@ -681,10 +681,10 @@ export async function lockOpenProject(proNum: number, me: Member, db: Db, allowL
     [proNum],
     db,
   );
-  if (!p) throw new StaleError("그사이 지워진 프로젝트입니다.");
-  if (!canSeeProject(me, p)) throw new StaleError("그사이 담당 팀이나 공개 범위가 바뀌어 이 프로젝트에 권한이 없습니다. 저장하지 않았습니다.");
+  if (!p) throw new StaleForm("그사이 지워진 프로젝트입니다.");
+  if (!canSeeProject(me, p)) throw new StaleForm("그사이 담당 팀이나 공개 범위가 바뀌어 이 프로젝트에 권한이 없습니다. 저장하지 않았습니다.");
   if (!allowLocked && (yes(p.confirm_admin) || yes(p.confirm_ceo)))
-    throw new StaleError("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+    throw new StaleForm("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
 }
 
 /**

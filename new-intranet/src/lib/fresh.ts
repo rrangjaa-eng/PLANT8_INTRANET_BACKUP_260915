@@ -26,10 +26,10 @@ export function checkSeen(sent: string, now: object | null | undefined, keys: re
 export async function lockFresh<T extends object>(
   c: PoolConnection,
   /** cols: 읽을 칸(기본 전부). 비밀번호 같은 칸이 있는 표는 보여 줄 칸만 읽는다(돌려준 행이 변경 기록에 남는다) */
-  q: { table: string; key: string; id: number; seen: string; keys: readonly string[]; gone: string; cols?: string; open?: (row: T) => void; more?: (row: T) => Promise<object | undefined>; /** 지문이 다를 때의 글. 삭제는 ver.STALE_DELETE */ stale?: string },
+  q: { table: string; key: string; id: number; seen: string; keys: readonly string[]; gone: string | FormError; cols?: string; open?: (row: T) => void; more?: (row: T) => Promise<object | undefined>; /** 지문이 다를 때의 글. 삭제는 ver.STALE_DELETE */ stale?: string },
 ): Promise<T> {
   const locked = await one<T>(`SELECT ${q.cols ?? "*"} FROM ${q.table} WHERE ${q.key} = ? FOR UPDATE`, [q.id], c);
-  if (!locked) throw new FormError(q.gone);
+  if (!locked) throw typeof q.gone === "string" ? new FormError(q.gone) : q.gone;
   const row = q.more ? { ...locked, ...(await q.more(locked)) } : locked;
   q.open?.(row);
   checkSeen(q.seen, row, q.keys, q.stale);

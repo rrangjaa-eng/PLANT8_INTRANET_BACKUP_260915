@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { listen } from "./formDom";
 import { mergeMine } from "@/lib/mergeMine";
-import { leave } from "./leftOver";
+import { because, leave } from "./leftOver";
 
 /**
  * 여러 칸이 한 덩어리인 입력(표의 줄, 계산서 줄, 분류, 세금 구분 표). 칸을 하나씩 이름·차례로 견주면 줄이 지워지거나 늘었을 때
@@ -29,7 +29,7 @@ export const inLocked = (el: Element | null) => !!el?.closest("fieldset[disabled
 
 /**
  * 부품이 쥔 값을 사람이 고쳤다는 알림(폼을 함께 보낸다). 순서 바꾸기·「그 값으로」처럼 단추로만 바꾼 것은 적기(input)가 일어나지 않아
- * 떠날까요 보호(InputGuard)와 보관(FormKeeper)이 몰랐다(4차 검토 11). 되채워 넣은 것은 REFILLED 로 따로 알린다.
+ * 떠날까요 보호(InputGuard)와 보관(FormKeeper)이 몰랐다(4차 검토 11). 되채워 넣은 것은 FormKeeper 가 스스로 적어 둔다.
  */
 export const EDITED = "p8:edited";
 const tellEdited = (form: HTMLFormElement | null) => {
@@ -127,7 +127,7 @@ export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = 
   } else if (!same(now, seen.saved) || !same(start, seen.start)) merge(seen, val, clash !== null);
   useEffect(() => {
     if (!lost) return;
-    leave({}, [lost]);
+    leave({}, because("base", [lost]));
     setLost("");
   }, [lost]);
   // 다른 사람 값과 같게 적었다: 정했으므로 겹침을 지운다. 표시만 숨기면 그 뒤 새로 고친 값에도 다시 겹쳤다고 뜬다(2차 검토 8, 3차 검토 7)

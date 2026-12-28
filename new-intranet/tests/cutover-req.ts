@@ -6,7 +6,7 @@
 
 export const TEST_REF = "sync/20261216T034500Z.fp.txt";
 export async function reqCut(by: { neo_id: string; neo_name?: string | null }) {
-  const { noteSyncState, requestCutover } = await import("@/lib/cutover");
+  const { cutoverSeen, getCutover, noteSyncState, requestCutover } = await import("@/lib/cutover");
   await noteSyncState(TEST_REF, null);
-  return requestCutover(by, TEST_REF);
+  return requestCutover(by, TEST_REF, cutoverSeen(await getCutover()));
 }

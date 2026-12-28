@@ -10,13 +10,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, one, pool } from "@/lib/db";
 import { savesBlocked } from "@/lib/cutover";
-import { HOLD_SUFFIX, RESTORE_HOLD_MSG, restoreHeld } from "@/lib/restoreHold";
+import { HOLD_SUFFIX, LOADED_SUFFIX, RESTORE_HOLD_MSG, restoreHeld, restoreLoading } from "@/lib/restoreHold";
 
 const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), "utf8");
 
 describe("되살리기 표시 이름 규칙", () => {
   it("common.sh HOLD_DB 와 같은 이름을 본다", () => {
     expect(read("deploy/common.sh")).toContain(`HOLD_DB="\${DB}${HOLD_SUFFIX}"`);
+    expect(read("deploy/restore-db.sh")).toContain(`LOADED_DB="\${HOLD_DB}${LOADED_SUFFIX.slice(HOLD_SUFFIX.length)}"`);
   });
   it("restore-db.sh 는 표시를 만든 뒤 운영 DB 를 지운다", () => {
     const sh = read("deploy/restore-db.sh");
@@ -51,7 +52,15 @@ describe("되살리는 동안 저장 막기 (로컬 DB)", () => {
     expect(await restoreHeld(hold.slice(0, -HOLD_SUFFIX.length))).toBe(true);
     expect(await restoreHeld("다른_DB")).toBe(false);
 
+    // 들여옴 표시가 생기기 전에는 새로 켜진 서버가 표를 건드리지 않고, 생기면 맞춘다
+    const loaded = hold.slice(0, -HOLD_SUFFIX.length) + LOADED_SUFFIX;
+    expect(await restoreLoading()).toBe(true);
+    await exec(`CREATE DATABASE \`${loaded}\``);
+    expect(await restoreLoading()).toBe(false);
+    await exec(`DROP DATABASE \`${loaded}\``);
+
     await exec(`DROP DATABASE \`${hold}\``);
+    expect(await restoreLoading()).toBe(false);
     expect(await savesBlocked()).toBe(before);
     expect(await restoreHeld()).toBe(false);
   });

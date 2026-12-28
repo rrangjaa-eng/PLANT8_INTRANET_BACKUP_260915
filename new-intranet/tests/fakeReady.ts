@@ -6,8 +6,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-/** oldAnswers: 새 웹이 답하기 전에 예전 버전이 답하는 횟수. Infinity 면 끝까지 새 웹이 답하지 않는다. down: 예전 버전 대신 503(curl 실패). slow: 답하기까지 걸리는 초(--max-time 을 모르는 늦은 답) */
-export function fakeReady(dir: string, gcloudLog: string, { oldAnswers = 0, down = false, slow = 0 } = {}) {
+/** oldAnswers: 새 웹이 답하기 전에 예전 버전이 답하는 횟수. Infinity 면 끝까지 새 웹이 답하지 않는다. down: 예전 버전 대신 503(curl 실패). slow: 답하기까지 걸리는 초(--max-time 을 모르는 늦은 답). cutOff: 글자는 다 보내고 시간 초과(28)로 끝남 */
+export function fakeReady(dir: string, gcloudLog: string, { oldAnswers = 0, down = false, slow = 0, cutOff = false } = {}) {
   const n = path.join(dir, "curl-count");
   fs.writeFileSync(path.join(dir, "curl"), `#!/usr/bin/env bash
 case "$*" in *" https://web.example.invalid/api/ready") ;; *) echo "모르는 주소: $*" >&2; exit 99;; esac
@@ -18,6 +18,7 @@ if [ "$(wc -l < "${n}")" -le ${Number.isFinite(oldAnswers) ? oldAnswers : 1e6} ]
   ${down ? "exit 22" : "echo 1700000000-1; exit 0"}
 fi
 sed -n 's/.*SCHEMA_REFRESHED_AT=\\([^ ]*\\).*/\\1/p' "${gcloudLog}" | tail -1
+${cutOff ? "exit 28" : ""}
 `, { mode: 0o755 });
   fs.writeFileSync(path.join(dir, "sleep"), `#!/usr/bin/env bash\necho "sleep $*" >> "${gcloudLog}"\n`, { mode: 0o755 });
 }

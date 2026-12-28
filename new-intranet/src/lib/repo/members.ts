@@ -190,7 +190,12 @@ export const LOGIN_LOCK_AT = 5;
 /** since: 이 로그인의 기준 시각(session.startSession). 비밀번호를 읽기 전에 정해, 확인하는 사이 비밀번호가 바뀌면 이 로그인도 끊긴다 */
 export type LoginResult = { ok: true; member: Member; since: number } | { ok: false; locked: boolean };
 
-export async function verifyLogin(id: string, password: string): Promise<LoginResult> {
+/** 되살리는 동안 틀린 횟수(아이디마다). DB 에 적으면 되살리기와 함께 사라지므로 서버 기억에 센다. 되살리기가 끝나면 비운다 */
+const heldMiss = new Map<string, number>();
+
+/** held: DB 를 되살리는 중(restoreHold). DB 에는 아무것도 적지 않고 맞춰 보기만 한다. 연달아 틀린 것은 heldMiss 로 막는다 */
+export async function verifyLogin(id: string, password: string, held = false): Promise<LoginResult> {
+  if (!held) heldMiss.clear();
   const m = await getMemberById(id);
   if (!m) {
     await bcrypt.compare(password, DUMMY_HASH); // 없는 ID도 응답 시간을 맞춘다
@@ -207,6 +212,15 @@ export async function verifyLogin(id: string, password: string): Promise<LoginRe
     }
     // 잠긴 계정은 비밀번호를 맞혀 보지 않는다(잠긴 뒤에도 계속 맞혀 보는 것을 막는 것이 잠금의 뜻)
     if (auth.locked_at) return { ok: false, locked: true };
+    if (held) {
+      // 맞춰 보기 전에 센다: 한꺼번에 여러 번 보내도 횟수를 넘겨 맞춰 보지 못한다
+      const n = (heldMiss.get(m.neo_id) ?? 0) + 1;
+      if (n > LOGIN_LOCK_AT) return { ok: false, locked: true };
+      heldMiss.set(m.neo_id, n);
+      if (!(await hashMatches(password, auth.pass_hash))) return { ok: false, locked: n >= LOGIN_LOCK_AT };
+      heldMiss.delete(m.neo_id);
+      return Number(m.neo_auth) === 0 ? { ok: false, locked: false } : { ok: true, member: m, since };
+    }
     if (!(await hashMatches(password, auth.pass_hash))) {
       // 셈과 잠금을 한 문장으로: 여러 기기에서 동시에 틀려도 횟수가 빠지지 않고, 다섯 번째에 꼭 잠긴다.
       // locked_at 을 먼저 적어 두 칸 모두 고치기 전 fail_count 를 본다(MySQL 은 SET 을 왼쪽부터 적용한다)

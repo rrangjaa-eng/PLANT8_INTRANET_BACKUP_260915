@@ -10,6 +10,7 @@ import { audit } from "@/lib/audit";
 import { getProject } from "@/lib/repo/projects";
 import { deleteLedger, getLedger, ledgerSig, lockLedger, saveLedger, type LedgerValue } from "@/lib/repo/ledger";
 import { MAX_LEDGER } from "@/lib/money";
+import { STALE_DELETE } from "@/lib/ver";
 
 const MAX = MAX_LEDGER;
 
@@ -58,11 +59,11 @@ async function saveOne(me: Member, year: number, proNum: number, v: LedgerValue,
 export async function addLedger(fd: FormData) {
   return run(fd, async () => {
     const me = await gate();
+    // 「넣기」가 두 번 전송돼도 한 번만 넣는다
+    if (!(await firstTime(fd))) redirect(withMsg("/ledger" + qs({ year: num(fd, "year") }), "이미 추가했습니다."));
     const year = yearOf(fd);
     const proNum = num(fd, "pro_num");
     const v = { sales: amount(fd.get("sales"), "회계 원장 매출"), cost: amount(fd.get("cost"), "회계 원장 비용"), memo: text(fd, "memo", 300, "비용 메모") };
-    // 「넣기」가 두 번 전송돼도 한 번만 넣는다
-    if (!(await firstTime(fd))) redirect(withMsg("/ledger" + qs({ year }), "이미 추가했습니다."));
     await tx((c) => saveOne(me, year, proNum, v, "추가하려는 프로젝트", c, ""));
     redirect(withMsg("/ledger" + qs({ year }), "대조표에 추가했습니다."));
   }, "/ledger");
@@ -110,7 +111,7 @@ export async function removeLedger(fd: FormData) {
     if (!(await getLedger(year, proNum))) redirect(withMsg(back, "이미 대조표에서 뺀 프로젝트입니다."));
     // 잠그고 다시 확인: 화면을 연 뒤 그 줄이 고쳐졌으면 빼지 않는다. 빼기와 변경 기록은 한 트랜잭션
     await tx(async (c) => {
-      const before = await lockLedger(year, proNum, str(fd, "was", 40), "제외할 프로젝트", c);
+      const before = await lockLedger(year, proNum, str(fd, "was", 40), "제외할 프로젝트", c, STALE_DELETE);
       await deleteLedger(year, proNum, c);
       const p = await getProject(proNum, c);
       await audit(me, { kind: "project", action: "수정", num: proNum, pro: proNum, title: p?.project_name ?? "", before: shown(before), after: shown(undefined), note: `${year}년 회계 원장 대조표에서 제외 (프로젝트 기록은 그대로)` }, c);
