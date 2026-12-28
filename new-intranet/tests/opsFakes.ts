@@ -63,6 +63,7 @@ esac
 case "$*" in
   *"executions list"*) exit 0;;
   *"scheduler jobs describe"*"value(state)"*) echo ENABLED; exit 0;;
+  "run jobs describe ${ROTATE} "*) echo NOT_FOUND >&2; exit 1;;
   "run services describe"*) echo '{"status":{"traffic":[{"revisionName":"r-1","percent":100}]}}'; exit 0;;
   "run revisions describe"*) echo '${JSON.stringify({ spec: { containers: [{ image: "img-serving", env: [ref("DB_PASSWORD", "5")] }] } })}'; exit 0;;
 esac
