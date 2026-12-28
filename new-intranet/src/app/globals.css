@@ -985,3 +985,61 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .date-in > input[type=date]:disabled + .date-show { color: #555; }
 @media print { .date-in > .date-show.empty { display: none; } }
 @media (max-width: 760px) { .date-in > .date-show { font-size: 16px; left: 10px; } }
+
+/* 증빙 칸(PayFiles): 페이먼트 양식 안, 저장 단추 바로 위 */
+.pf { border: 1px dashed #9aa6b2; border-radius: 3px; padding: 8px 10px; position: relative; display: grid; gap: 6px; }
+.pf.over { border: 1px solid var(--accent); background: #eef6fb; }
+.pf-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.pf p { margin: 0; }
+.pf-shot { display: none; }
+.pf-hold { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; opacity: 0; overflow: hidden; left: 50%; bottom: 0; pointer-events: none; }
+.pf-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px; }
+.pf-list li { display: flex; gap: 8px; border: 1px solid var(--line); background: #fff; padding: 6px; min-width: 0; }
+.pf-list li.bad { border-color: var(--bad-text); }
+.pf-thumb { flex: none; width: 72px; height: 72px; padding: 0; border: 1px solid var(--line); background: #f4f6f8; color: var(--muted); font: inherit; font-weight: 700; display: grid; place-items: center; overflow: hidden; }
+button.pf-thumb { cursor: zoom-in; }
+.pf-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.pf-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; overflow-wrap: anywhere; }
+.pf-info > .fv-open { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-tools { display: flex; gap: 6px; align-items: center; margin-top: auto; }
+.pf-tools select { width: auto; }
+.fv-open { font: inherit; border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; text-align: left; }
+.fv-open:hover { text-decoration: underline; }
+
+/* 증빙 바로 보기 창(FileViewer) */
+.fv[open] { display: flex; flex-direction: column; width: min(1400px, 96vw); height: 94vh; max-width: none; max-height: none; padding: 0; border: 0; background: #fff; color: var(--fg); font-size: 13px; font-weight: 400; text-align: left; white-space: normal; }
+.fv::backdrop { background: rgba(0,0,0,.55); }
+.fv-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.fv-head > b { overflow-wrap: anywhere; }
+.fv-head > .sp { flex: 1; }
+.fv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 260px; }
+.fv-stage { background: #4a4f55; color: #fff; overflow: auto; display: grid; place-items: center; }
+.fv-pdf { width: 100%; height: 100%; border: 0; background: #fff; }
+.fv-pdf-open { display: none; }
+.fv-img { border: 0; padding: 0; background: none; width: 100%; height: 100%; min-height: 0; display: grid; place-items: center; cursor: zoom-in; }
+.fv-img img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; background: #fff; }
+.fv-stage.real { display: block; }
+.fv-stage.real .fv-img { width: auto; height: auto; display: block; cursor: zoom-out; }
+.fv-stage.real .fv-img img { max-width: none; max-height: none; display: block; }
+.fv-side { border-left: 1px solid var(--line); padding: 10px 12px; overflow: auto; }
+.fv-side dl { margin: 0; }
+.fv-side dt { color: var(--muted); font-size: 12px; }
+.fv-side dd { margin: 0 0 8px; overflow-wrap: anywhere; }
+.fv-side dd.amt { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fv-side dd.amt .muted { font-size: 12px; font-weight: 400; }
+.fv-side dd.big { font-size: 20px; }
+.fv-side ul { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid var(--line); }
+.fv-side li button { font: inherit; width: 100%; text-align: left; border: 0; background: none; padding: 5px 6px; cursor: pointer; overflow-wrap: anywhere; }
+.fv-side li button[aria-current] { background: #e8f1f7; font-weight: 700; }
+@media (max-width: 760px) {
+  .pf-shot { display: inline-block; }
+  .pf-list { grid-template-columns: minmax(0, 1fr); }
+  .fv[open] { width: 100vw; height: 100dvh; }
+  .fv-body { display: block; overflow: auto; }
+  .fv-stage { min-height: 45vh; max-height: 65vh; }
+  .fv-pdf { display: none; }
+  .fv-pdf-open { display: block; }
+  .fv-side { border-left: 0; }
+  .fv-side dl { display: grid; grid-template-columns: 76px minmax(0, 1fr); }
+  .m-cards .fv-open, .fv-side li button { min-height: var(--touch); }
+}

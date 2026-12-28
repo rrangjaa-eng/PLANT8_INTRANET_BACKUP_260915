@@ -51,6 +51,7 @@ export default async function LinesPage(props: {
   const payOf = payByLine(payments);
   const payFor = (l: { num: number }) => payOf.get(l.num) ?? null;
   const canOpenPay = await visiblePaymentNums(me, payments);
+  const hasFiles = payments.some((x) => canOpenPay.has(x.num) && !!x.body_files && !x.body_files.startsWith("0:"));
   // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
   const cardNums = await cardNumsForProject(p.pro_num);
   const cardDel = isMgmt(me) && !projectLocked(p);
@@ -88,6 +89,7 @@ export default async function LinesPage(props: {
         <span>
           <ListLink base="/projects">홈으로</ListLink> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 실행가·페이먼트 등록
         </span>
+        {hasFiles && <a className="btn" href={`/projects/${p.pro_num}/files`}>증빙 모두 받기</a>}
         {canAdd && <AddRowButton>{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
       </div>
       <Flash q={q} />

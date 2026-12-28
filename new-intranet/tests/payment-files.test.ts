@@ -1,0 +1,268 @@
+/**
+ * 페이먼트 증빙 파일: 누가 보고 올리고 뺄 수 있는가, 저장 전 파일이 남았다가 붙는가, 승인 뒤 추가만 되는가,
+ * 증빙이 바뀌면 결재 지문이 바뀌는가, 떨어진 파일·보관 기간이 지난 파일이 지워지는가, 한 번에 받는 zip 이 온전한가.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { crc32 } from "node:zlib";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+import { dbUp } from "./dbUp";
+import { exec, one, pool, rows, tx } from "@/lib/db";
+import { verOf } from "@/lib/ver";
+import type { Member } from "@/lib/roles";
+import { cleanFileName, FILE_KEEP_YEARS, guessKind, isHeic, MAX_FILE_BYTES, MAX_FILES, sniffMime, UNLINKED_KEEP_DAYS } from "@/lib/fileKinds";
+import { shrinkSize } from "@/lib/fileClient";
+import { bodyWithin, disposition } from "@/lib/fileHttp";
+import { uniqueNames, zipStream, type ZipEntry } from "@/lib/zip";
+import { addFile, attachDrafts, draftKey, filesOfDraft, filesOfPayment, projectFiles, pruneFiles, setFileKind, takeOffFile, viewPayment, visibleFile } from "@/lib/repo/paymentFiles";
+import { deletePayment, getPayment, PAYMENT_BODY, PAYMENT_VER } from "@/lib/repo/payments";
+import { getProject } from "@/lib/repo/projects";
+import { setPaymentLines } from "@/lib/repo/paymentLines";
+import { openFile } from "@/lib/fileStore";
+import { startFakeGcp } from "./fakeGcp";
+
+const PDF = Buffer.from("%PDF-1.4\n시험\n%%EOF");
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("png")]);
+const who = (id: string, sub: string, manager = ""): Member => ({ neo_no: 1, neo_id: id, neo_name: id, neo_team: "기획실", neo_subteam: sub, neo_manager: manager, neo_auth: 1 }) as unknown as Member;
+
+describe("파일 규칙", () => {
+  it("형식은 이름이 아니라 머리 바이트로 정한다", () => {
+    expect(sniffMime(PDF)).toBe("application/pdf");
+    expect(sniffMime(PNG)).toBe("image/png");
+    expect(sniffMime(Buffer.from([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
+    expect(sniffMime(Buffer.from("RIFF0000WEBPVP8 "))).toBe("image/webp");
+    for (const bad of ["<html><script>", "<svg xmlns=", "MZ", "GIF89a", ""]) expect(sniffMime(Buffer.from(bad))).toBeNull();
+    expect(isHeic(Buffer.from("\0\0\0\x18ftypheic"))).toBe(true);
+  });
+  it("이름은 경로·제어 글자를 떼고 확장자를 실제 형식에 맞춘다", () => {
+    expect(cleanFileName("..\\..\\견적서.exe", "application/pdf")).toBe("견적서.exe.pdf");
+    expect(cleanFileName("a/b/영수증\u202e.PNG", "image/jpeg")).toBe("영수증.jpg");
+    expect(cleanFileName("😀", "image/png")).toBe("첨부.png");
+    expect(cleanFileName("가".repeat(400), "application/pdf").length).toBeLessThanOrEqual(200);
+    // 맥에서 온 풀어쓴 한글
+    expect(guessKind("세금계산서.pdf".normalize("NFD"))).toBe("세금계산서");
+    expect(guessKind("사업자등록증 사본.jpg")).toBe("사업자등록증");
+    expect(guessKind("IMG_0001.jpg")).toBe("기타");
+  });
+  it("사진은 짧은 변 기준으로 줄이고 키우지 않는다", () => {
+    expect(shrinkSize(4032, 3024)).toEqual({ w: 2400, h: 1800 });
+    expect(shrinkSize(1080, 9000)).toEqual({ w: 1080, h: 9000 });
+    const s = shrinkSize(20000, 5000);
+    expect(s.w * s.h).toBeLessThanOrEqual(16_000_000);
+  });
+  it("크기를 속여 보내도 한도에서 멈춘다", async () => {
+    const big = new ReadableStream<Uint8Array>({ pull(c) { c.enqueue(new Uint8Array(1024 * 1024)); } });
+    await expect(bodyWithin(new Request("http://x", { method: "POST", body: big, duplex: "half" } as RequestInit), 3_000_000)).rejects.toThrow("MB까지");
+    expect(MAX_FILE_BYTES).toBeLessThan(32 * 1024 * 1024); // Cloud Run 요청 한도
+  });
+  it("내려받는 이름에 따옴표·줄바꿈이 머리글을 깨지 않는다", () => {
+    const d = disposition("attachment", `증"빙'\r\n(1).pdf`);
+    expect(d).not.toMatch(/[\r\n]/);
+    expect(d.match(/"/g)).toHaveLength(2);
+  });
+});
+
+/** zip 을 다시 읽는다(중앙 목록 기준) */
+function readZip(b: Buffer) {
+  const end = b.length - 22, n = b.readUInt16LE(end + 10), out: Record<string, Buffer> = {};
+  expect(b.readUInt32LE(end)).toBe(0x06054b50);
+  let at = b.readUInt32LE(end + 16);
+  for (let i = 0; i < n; i++) {
+    const crc = b.readUInt32LE(at + 16), size = b.readUInt32LE(at + 24), len = b.readUInt16LE(at + 28), local = b.readUInt32LE(at + 42);
+    const name = b.subarray(at + 46, at + 46 + len).toString("utf8");
+    const from = local + 30 + b.readUInt16LE(local + 26), data = b.subarray(from, from + size);
+    expect(crc32(data)).toBe(crc);
+    out[name] = data;
+    at += 46 + len;
+  }
+  return out;
+}
+async function* once(b: Buffer) { yield b; }
+const entry = (name: string, b: Buffer): ZipEntry => ({ name, bytes: b.length, crc32: crc32(b), open: async () => once(b) });
+
+describe("증빙 한 번에 받기 zip", () => {
+  it("한글 이름·내용이 그대로고, 빠진 파일은 안내 글로 남는다", async () => {
+    const parts: Uint8Array[] = [];
+    for await (const c of zipStream([entry("가/견적서.pdf", PDF), { ...entry("가/없음.pdf", PDF), open: async () => null }, entry("나.png", PNG)], (m) => entry("안내.txt", Buffer.from(m.join())))) parts.push(c);
+    const got = readZip(Buffer.concat(parts));
+    expect(Object.keys(got)).toEqual(["가/견적서.pdf", "나.png", "안내.txt"]);
+    expect(got["가/견적서.pdf"].equals(PDF)).toBe(true);
+    expect(got["안내.txt"].toString()).toBe("가/없음.pdf");
+  });
+  it("내용이 기록한 크기와 다르면 온전한 것처럼 끝내지 않는다", async () => {
+    await expect(async () => { for await (const _ of zipStream([{ ...entry("a", PDF), bytes: PDF.length + 1 }], () => null)); }).rejects.toThrow("크기");
+  });
+  it("같은 이름은 번호를 붙인다", () => expect(uniqueNames(["a/x.pdf", "a/X.pdf", "a/x.pdf", "b/x.pdf"])).toEqual(["a/x.pdf", "a/X (2).pdf", "a/x (3).pdf", "b/x.pdf"]));
+});
+
+describe("페이먼트에 붙이고 빼기", () => {
+  const me = who("__tf_me", "기획1팀"), team = who("__tf_team", "기획1팀"), other = who("__tf_other", "기획2팀"), leader = who("__tf_lead", "기획1팀", "기획1팀");
+  const mgmt = { ...who("__tf_mgmt", "관리팀", "admin"), neo_team: "경영관리" } as Member;
+  let up = false, pro = 0, dir = "";
+  const lines: number[] = [];
+  const newPay = async (line: number, by = me.neo_id) => {
+    const id = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_wirteid, pay_money, tax, com_name, remark, REQ_MANAGER, REQ_ADMIN, REQ_CEO, app_date) VALUES (?, ?, '1,100', '', '가업체', '시험', 'N', 'N', 'N', '2026-12-28')", [pro, by])).insertId;
+    await setPaymentLines(id, [line], pool());
+    return id;
+  };
+  const put = (m: Member, pay: number, name = "견적서.pdf", data: Uint8Array = PDF) => addFile(m, { pay }, { name, kind: guessKind(name), data });
+  const keys = async () => (await rows<{ obj_key: string }>("SELECT obj_key FROM app_file WHERE by_id LIKE '\\_\\_tf%'")).map((r) => r.obj_key);
+
+  beforeAll(async () => {
+    up = await dbUp();
+    if (!up) return;
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "p8files-"));
+    process.env.FILE_DIR = dir;
+    delete process.env.FILE_BUCKET;
+    for (const m of [me, team, other, leader, mgmt])
+      await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,?,?,?,1)", [m.neo_id, m.neo_name, m.neo_team, m.neo_subteam, m.neo_manager]);
+    pro = (await exec("INSERT INTO fone_project (writeid, project_name, team, subteam) VALUES (?, '[시험] 증빙', '기획실', '기획1팀')", [me.neo_id])).insertId;
+    for (let i = 0; i < 6; i++) lines.push((await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_execute, quo_company) VALUES (?, 1000, '가업체')", [pro])).insertId);
+  });
+  afterAll(async () => {
+    if (up) {
+      await exec("DELETE FROM app_payment_file WHERE pay_num IN (SELECT num FROM QUOTATION_PAYMENT WHERE pro_num = ?)", [pro]);
+      await exec("DELETE FROM app_payment_line WHERE pay_num IN (SELECT num FROM QUOTATION_PAYMENT WHERE pro_num = ?)", [pro]);
+      for (const t of ["QUOTATION_PAYMENT", "QUOTATION_LINE", "fone_project", "app_audit_log"]) await exec(`DELETE FROM ${t} WHERE pro_num = ?`, [pro]);
+      await exec("DELETE FROM app_file WHERE by_id LIKE '\\_\\_tf%'");
+      await exec("DELETE FROM fone_member WHERE neo_id LIKE '\\_\\_tf%'");
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    await pool().end();
+  });
+
+  it("저장 전 파일은 올린 사람에게만 보이고, 저장하면 페이먼트에 붙는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const t = { pro, lines: [lines[0], lines[1]] };
+    const [f] = await addFile(me, t, { name: "견적서.pdf", kind: "견적서", data: PDF });
+    // 항목을 고른 차례가 달라도 같은 묶음이다
+    expect((await filesOfDraft(me, pro, [lines[1], lines[0]])).map((x) => x.id)).toEqual([f.id]);
+    expect(draftKey(pro, [lines[0]])).not.toBe(draftKey(pro, [lines[0], lines[1]]));
+    expect(await filesOfDraft(team, pro, t.lines)).toEqual([]);
+    await expect(visibleFile(team, f.id)).rejects.toThrow("찾을 수 없습니다");
+    await expect(visibleFile(mgmt, f.id)).rejects.toThrow("찾을 수 없습니다");
+    const pay = await newPay(lines[0]);
+    expect(await tx((c) => attachDrafts(me, pro, t.lines, pay, c))).toBe(1);
+    expect((await filesOfPayment(pay)).map((x) => x.id)).toEqual([f.id]);
+    expect(await filesOfDraft(me, pro, t.lines)).toEqual([]);
+    expect((await viewPayment(leader, pay)).facts).toMatchObject({ num: pay, company: "가업체", supply: "1,000", pay: "1,100" });
+  });
+
+  it("저장이 되돌아가면 저장 전 파일로 그대로 남는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await addFile(me, { pro, lines: [lines[5]] }, { name: "a.pdf", kind: "기타", data: PDF });
+    await expect(tx(async (c) => { await attachDrafts(me, pro, [lines[5]], 1, c); throw new Error("거절"); })).rejects.toThrow("거절");
+    expect(await filesOfDraft(me, pro, [lines[5]])).toHaveLength(1);
+  });
+
+  it("볼 수 없는 사람은 못 열고, 등록자·관리팀만 올리고 뺀다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pay = await newPay(lines[2]);
+    const [f] = await put(me, pay);
+    for (const m of [other, team]) {
+      await expect(visibleFile(m, f.id)).rejects.toThrow("찾을 수 없습니다");
+      await expect(viewPayment(m, pay)).rejects.toThrow("찾을 수 없습니다");
+      await expect(put(m, pay)).rejects.toThrow("찾을 수 없습니다");
+      expect((await projectFiles(m, (await getProject(pro))!)).filter((x) => x.pay === pay)).toEqual([]);
+    }
+    // 팀장은 보기만
+    expect((await visibleFile(leader, f.id)).name).toBe("견적서.pdf");
+    await expect(put(leader, pay)).rejects.toThrow("등록자와 관리팀");
+    await expect(takeOffFile(leader, f.id)).rejects.toThrow("등록자와 관리팀");
+    expect(await put(mgmt, pay, "영수증.png", PNG)).toHaveLength(2);
+    // 받지 않는 형식은 이름을 바꿔도 거절하고 흔적을 남기지 않는다
+    const n = (await keys()).length;
+    await expect(put(me, pay, "견적서.pdf", Buffer.from("<html>"))).rejects.toThrow("PDF와 사진");
+    expect(await keys()).toHaveLength(n);
+  });
+
+  it("승인이 나면 추가만 되고, 증빙이 바뀌면 결재 지문은 바뀌지만 저장 지문은 그대로다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pay = await newPay(lines[3]);
+    const body = async () => verOf(await getPayment(pay), PAYMENT_BODY), save = async () => verOf(await getPayment(pay), PAYMENT_VER);
+    const s0 = await save(), seen = [await body()];
+    const [f] = await put(me, pay);
+    seen.push(await body());
+    await setFileKind(me, f.id, "세금계산서");
+    seen.push(await body());
+    const two = await put(me, pay);
+    seen.push(await body());
+    await takeOffFile(me, two[1].id);
+    expect(await body()).toBe(seen[2]);
+    expect(new Set(seen).size).toBe(4);
+    expect(await save()).toBe(s0);
+    await exec("UPDATE QUOTATION_PAYMENT SET REQ_MANAGER = 'Y' WHERE num = ?", [pay]);
+    await expect(takeOffFile(me, f.id)).rejects.toThrow("추가만");
+    await expect(setFileKind(mgmt, f.id, "기타")).rejects.toThrow("추가만");
+    const after = await put(me, pay);
+    expect(after.map((x) => x.late)).toEqual([false, true]);
+    expect(await body()).not.toBe(seen[2]);
+    const notes = (await rows<{ detail: string }>("SELECT detail FROM app_audit_log WHERE target_num = ? AND pro_num = ? ORDER BY id", [pay, pro])).map((r) => JSON.parse(r.detail).note);
+    expect(notes).toEqual(["증빙 추가: 견적서 견적서.pdf", "증빙 종류: 견적서.pdf 견적서 → 세금계산서", "증빙 추가: 견적서 견적서.pdf", "증빙 제외: 견적서 견적서.pdf", "증빙 추가(승인 뒤): 견적서 견적서.pdf"]);
+  });
+
+  it("한 건에 한도까지만 붙고, 넘친 파일은 보관함에도 남지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pay = await newPay(lines[4]);
+    for (let i = 0; i < MAX_FILES - 1; i++) await put(me, pay);
+    const n = (await keys()).length;
+    const r = await Promise.allSettled([put(me, pay), put(me, pay), put(me, pay)]);
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect(await filesOfPayment(pay)).toHaveLength(MAX_FILES);
+    const left = await keys();
+    expect(left).toHaveLength(n + 1);
+    for (const k of left) expect(fs.existsSync(path.join(dir, k))).toBe(true);
+  });
+
+  it("페이먼트를 지우면 며칠 뒤 파일도 지우고, 보관 기간이 지나면 내용만 지운다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pay = await newPay(lines[2]), keep = await newPay(lines[2]);
+    const [gone] = await put(me, pay), [old] = await put(me, keep);
+    const keyOf = async (id: number) => (await one<{ obj_key: string }>("SELECT obj_key FROM app_file WHERE id = ?", [id]))!.obj_key;
+    const a = await keyOf(gone.id), b = await keyOf(old.id);
+    expect(await deletePayment(pay, mgmt)).not.toBeNull();
+    await pruneFiles(); // 떨어진 때를 적어 둔다
+    expect(await openFile(a)).not.toBeNull();
+    const row = await one<{ u: string | null }>("SELECT unlinked_at u FROM app_file WHERE id = ?", [gone.id]);
+    expect(row!.u).not.toBeNull();
+    await exec(`UPDATE app_file SET unlinked_at = DATE_SUB(unlinked_at, INTERVAL ${UNLINKED_KEEP_DAYS + 1} DAY) WHERE id = ?`, [gone.id]);
+    await exec(`UPDATE app_file SET uploaded_at = DATE_SUB(uploaded_at, INTERVAL ${FILE_KEEP_YEARS} YEAR) WHERE id = ?`, [old.id]);
+    expect(await pruneFiles()).toBe(2);
+    expect(await openFile(a)).toBeNull();
+    expect(await openFile(b)).toBeNull();
+    expect(await one("SELECT 1 FROM app_file WHERE id = ?", [gone.id])).toBeUndefined();
+    expect((await filesOfPayment(keep))[0]).toMatchObject({ id: old.id, gone: true });
+    await expect(visibleFile(me, old.id)).rejects.toThrow("보관 기간");
+    expect(await pruneFiles()).toBe(0);
+  });
+
+  it("운영처럼 버킷에 두고, 버킷이 안 되면 붙지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const gcp = await startFakeGcp();
+    Object.assign(process.env, { FILE_BUCKET: "files", STORAGE_BASE: gcp.url, GCP_TOKEN: "t" });
+    try {
+      const pay = await newPay(lines[2]);
+      const [f] = await put(me, pay);
+      const key = [...gcp.objects.keys()][0];
+      expect(key).toMatch(/^pay\/\d{4}\/[0-9a-f-]{36}$/);
+      expect(Buffer.from(await new Response(await openFile(key)).arrayBuffer()).equals(PDF)).toBe(true);
+      await takeOffFile(me, f.id);
+      expect(gcp.objects.size).toBe(1); // 잘못 뺀 것·되살린 DB 를 위해 며칠 남긴다
+      const n = (await keys()).length;
+      process.env.STORAGE_BASE = `${gcp.url}/없는곳`;
+      await expect(put(me, pay)).rejects.toThrow("첨부 파일 저장 실패");
+      expect(await filesOfPayment(pay)).toEqual([]);
+      // 버킷이 멈춰 치우지도 못했으면 「떨어진 파일」로 남겨 나중에 정리한다(내용만 버킷에 남고 잊히지 않게)
+      expect(await keys()).toHaveLength(n + 1);
+      expect(await one("SELECT draft_key, unlinked_at IS NOT NULL u FROM app_file WHERE by_id = ? ORDER BY id DESC LIMIT 1", [me.neo_id])).toMatchObject({ draft_key: null, u: 1 });
+      delete process.env.FILE_BUCKET;
+      process.env.K_SERVICE = "web";
+      await expect(put(me, pay)).rejects.toThrow("준비되지 않았습니다");
+    } finally {
+      for (const k of ["FILE_BUCKET", "STORAGE_BASE", "GCP_TOKEN", "K_SERVICE"]) delete process.env[k];
+      await gcp.close();
+    }
+  });
+});

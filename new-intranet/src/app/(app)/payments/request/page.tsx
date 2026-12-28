@@ -8,7 +8,7 @@ import { idOf, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
 import { DATE_RANGE, showDate, showDates, showStamp, toIso, kstTodayDot } from "@/lib/dates";
-import { isAdminTeam, isMgmt, sameId } from "@/lib/roles";
+import { isAdminTeam } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
 import { AUTO_PASS_LABEL, groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
 import { TaxMoney } from "@/components/TaxMoney";
@@ -36,6 +36,8 @@ import { notePaymentPrint, savePayDue, savePaymentAction } from "../actions";
 import { josa } from "@/lib/josa";
 import { ACCOUNT_DIFF } from "@/components/AccountDiff";
 import { ListLink } from "@/components/ListLink";
+import { PayFiles } from "@/components/PayFiles";
+import { canWritePayment, filesOfDraft, filesOfPayment } from "@/lib/repo/paymentFiles";
 import { ActionForm } from "@/components/ActionForm";
 import { yes } from "@/lib/flags";
 
@@ -102,7 +104,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   const writer = !existing ? me : writerId ? await getMemberById(writerId) : undefined;
   const writerName = writer?.neo_name ?? (writerId || "(등록자 기록 없음)");
   const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num, { leader: yes(existing.REQ_MANAGER), admin: yes(existing.REQ_ADMIN), ceo: yes(existing.REQ_CEO), leaderName: existing.REQ_MANAGER_NAME })]) : [[], { leader: "", admin: "", ceo: "" }];
-  const mine = !existing || sameId(existing.pay_wirteid, me.neo_id) || isMgmt(me);
+  const mine = !existing || canWritePayment(me, existing);
   const editable = paymentEditable(existing ?? null) && mine;
   const requestable = editable && (!existing || paymentRequestable(existing));
   const sumExpect = lineTotals(lines).expect;
@@ -139,6 +141,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   // 세금 구분을 읽지 못하면 저장 단추를 감추고 까닭을 보인다(서버도 같은 함수로 막는다)
   const taxBlocked = taxSaveBlock(st);
   const dateReason = existing ? await dateReasonOf(existing.num) : "";
+  const files = existing ? await filesOfPayment(existing.num) : await filesOfDraft(me, proNum, lineNums);
   // 지급예정일: 관리팀이 승인하면서 적는다. 담당자는 보기만 한다
   const due = existing ? await dueOf(existing.num) : "";
   const adminTeam = isAdminTeam(me);
@@ -254,6 +257,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           <span className="gap" />
           <label className="wide">세부사항 *<textarea name="pay_remark" defaultValue={v.remark} required rows={4} maxLength={2000} placeholder="무엇에 대한 지급인지 적어 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
         </fieldset>
+        <PayFiles target={existing ? `pay=${existing.num}` : `pro=${proNum}${lineNums.map((n) => `&line=${n}`).join("")}`} pay={existing?.num} files={files} canAdd={mine} canEdit={editable} />
         {editable && !taxBlocked && (
           <div className="wide actions noprint">
             {requestable ? (

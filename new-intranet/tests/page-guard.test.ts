@@ -50,6 +50,12 @@ const PAGES: Record<string, Level> = {
 /** 내려받기 등 화면 밖 주소(route.ts)의 동작(GET·POST …)도 화면과 같이 스스로 막아야 한다 */
 const ROUTES: Record<string, Level> = {
   "settings/sync/after-cutover/csv GET": "AdminTeam",
+  "files GET": "User", // 볼 수 있는 페이먼트인지·올릴 수 있는지는 repo/paymentFiles(tests/payment-files.test.ts)
+  "files POST": "User",
+  "files/[id] GET": "User",
+  "files/[id] PATCH": "User",
+  "files/[id] DELETE": "User",
+  "projects/[id]/files GET": "User",
 };
 
 const ACTIONS: Record<string, Level> = {

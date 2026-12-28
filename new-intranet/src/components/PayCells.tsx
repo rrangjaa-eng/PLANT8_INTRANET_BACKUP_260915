@@ -8,6 +8,7 @@ import { shownName } from "@/lib/projectCode";
 import type { PaymentRow } from "@/lib/repo/payments";
 import { PopLink } from "./Pop";
 import { AccountDiff } from "./AccountDiff";
+import { FilesButton } from "./FileViewer";
 import { ActionForm } from "./ActionForm";
 import { orDash } from "./Dash";
 import { savePayDue } from "@/app/(app)/payments/actions";
@@ -27,7 +28,7 @@ export function PayLeadCells({ p }: { p: PaymentRow }) {
     <>
       <td className="nowrap code m-no" data-l="P.NO">{p.num}</td>
       <td className="wrap ev m-sub"><Link href={`/projects/${p.pro_num}/lines`}>{shownName(p.project_name)}</Link></td>
-      <td className="wrap co m-title" title={(p.com_name ?? "").trim() || undefined}><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{payCompany(p)}</PopLink></td>
+      <td className="wrap co m-title" title={(p.com_name ?? "").trim() || undefined}><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{payCompany(p)}</PopLink><FilesButton num={p.num} n={Number(p.file_n)} /></td>
       <td className="nowrap" data-l="등록일">{showDate(p.app_date)}</td>
       {/* 행사일은 프로젝트 목록처럼 늘 시작일·끝일 두 줄 */}
       <td className="dates" data-l="행사일">{projectDateLines(p.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
