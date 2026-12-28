@@ -105,7 +105,7 @@ describe("로그인 실패 잠금 (로컬 DB)", () => {
   it("비밀번호를 바꾼 바로 그 1초 안에 다른 기기에서 먼저 한 로그인도 끊긴다. 새 비밀번호로 한 로그인은 통한다", async (ctx) => {
     if (!up) return ctx.skip();
     const valid = async (cut: number) =>
-      sessionValid({ iat: Math.floor(Date.now() / 1000), cut }, (await one<{ cut_at: number }>("SELECT cut_at FROM app_session_cut WHERE neo_id = ?", [ID]))?.cut_at ?? null);
+      sessionValid({ iat: Math.floor(Date.now() / 1000), cut }, (await one<{ cut_at: number }>("SELECT cut_at FROM app_session_cut WHERE neo_id = ?", [ID]))?.cut_at ?? 0);
     // 끊기를 연달아 해도(같은 초) 번호가 늘 바뀐다
     await cutSessions(ID);
     const a = await verifyLogin(ID, "new-pass-33");

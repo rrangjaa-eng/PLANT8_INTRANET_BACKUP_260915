@@ -7,7 +7,7 @@ import { exec, one, pool, rows, tx } from "@/lib/db";
 import { ACTOR_CHANGED } from "@/lib/audit";
 import { listCardUses } from "@/lib/repo/cards";
 import { isMgmt, roleOf, sameId, type Member } from "@/lib/roles";
-import { applyPaymentAction, canSeePayment, deletePayment, getPayment, listPayments, PAYMENT_BODY, PAYMENT_VER, saveDueChecked, savePayment, visiblePaymentNums } from "@/lib/repo/payments";
+import { applyPaymentAction, canSeePayment, deletePayment, getPayment, listPayments, PAYMENT_BODY, PAYMENT_DELETE_VER, PAYMENT_VER, saveDueChecked, savePayment, visiblePaymentNums } from "@/lib/repo/payments";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { getProject, projectSeen, rejectProject, setProjectFlag } from "@/lib/repo/projects";
 import { renameSubteam } from "@/lib/repo/members";
@@ -498,7 +498,7 @@ describe("결재한 팀·저장하는 순간의 자격·변경 기록 묶음 (20
     },
     {
       name: "페이먼트 삭제(deletePayment)", by: "staff",
-      seen: async () => "", run: (me) => deletePayment(pay, me),
+      seen: async () => verOf(await getPayment(pay), PAYMENT_DELETE_VER), run: (me, seen) => deletePayment(pay, me, seen),
       done: async () => await getPayment(pay), want: undefined,
     },
     {

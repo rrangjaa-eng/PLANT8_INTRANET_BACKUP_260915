@@ -18,6 +18,9 @@ if [ "$DUMP" = "--deploy-only" ]; then DEPLOY_ONLY=1; DUMP=""; fi
 TIER="${TIER:-db-g1-small}"
 # shellcheck source=common.sh
 . "$(dirname "$0")/common.sh"
+PROXY_PID=
+# 어떤 길로 끝나든 업체 계좌가 든 임시 파일을 지우고, 연결 도구를 끄고, 운영 잠금을 푼다(뒤에서 trap 을 다시 걸면 앞 것이 덮이므로 한 번만 건다)
+trap 'rm -f /tmp/cafe24-import.sql; [ -z "$PROXY_PID" ] || kill $PROXY_PID 2>/dev/null || true; lock_drop' EXIT
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 step() { echo; echo "■ $*"; }
 
@@ -85,7 +88,7 @@ gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --col
 if ! gexists gcloud secrets describe "$SECRET_DB_PASS"; then
   openssl rand -base64 24 | tr -d '\n' | gcloud secrets create "$SECRET_DB_PASS" --data-file=- --replication-policy=automatic
 fi
-DB_PASS="$(gcloud secrets versions access latest --secret="$SECRET_DB_PASS")"
+DB_PASS="$(db_pass)"
 if gcloud sql users list --instance="$INSTANCE" --format='value(name)' | grep -qx "$DB_USER"; then
   gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --password="$DB_PASS" >/dev/null
 else
@@ -112,9 +115,6 @@ CAFE24_SHA="$(sed -n 's/^export const CAFE24_SHA256 = "\([0-9a-f]\{64\}\)";$/\1/
 [ -n "$CAFE24_SHA" ] || { echo "scripts/cafe24.ts에서 구버전 자료 내용 지문을 읽지 못했습니다."; half; }
 CAFE24_OBJ="$(sed -n 's/^export const CAFE24_OBJECT = "\([^"]*\)";$/\1/p' "$APP_DIR/scripts/cafe24.ts")"
 [ -n "$CAFE24_OBJ" ] || { echo "scripts/cafe24.ts에서 구버전 자료 이름을 읽지 못했습니다."; half; }
-PROXY_PID=
-# 어떤 길로 끝나든 업체 계좌가 든 임시 파일을 지우고 연결 도구를 끈다(뒤에서 trap 을 다시 걸면 앞 것이 덮이므로 한 번만 건다)
-trap 'rm -f /tmp/cafe24-import.sql; [ -n "$PROXY_PID" ] && kill $PROXY_PID 2>/dev/null || true' EXIT
 HAVE_CAFE24=0
 if gexists gcloud storage objects describe "$BUCKET/$CAFE24_OBJ"; then
   gcloud storage cp "$BUCKET/$CAFE24_OBJ" /tmp/cafe24-import.sql >/dev/null
@@ -156,6 +156,9 @@ fi
 fi
 
 step "7/8 Cloud Run 권한·DB 보호"
+# 운영에 닿는 첫 변경 전부터 접속을 넘길 때까지 운영 잠금을 쥔다(DB 설정·권한을 바꾸거나 5~10분 빌드하는 사이 비밀 바꾸기·되살리기·자동 배포가 끼어들지 않게)
+web_account_new
+lock_take deploy || exit 1
 # 소스 빌드(--source)는 프로젝트 기본 계정으로 돌아서 빌드 권한(소스 버킷 읽기·이미지 올리기·로그)만 준다.
 # 웹은 기본 계정이 아니라 웹 전용 계정으로 돈다(비밀 둘·DB 접속만. deploy/common.sh web_account)
 gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$(run_default_sa)" --role=roles/cloudbuild.builds.builder --condition=None >/dev/null
@@ -167,13 +170,18 @@ check_db_protection
 step "8/8 Cloud Run 배포"
 # 배포 옵션은 deploy/common.sh의 deploy_service 한 곳(자동 배포와 같음). 손으로 처음 만들 때만 공개 접속을 연다
 deploy() { deploy_service --source "$APP_DIR" --allow-unauthenticated; }
+OK=1
 if ! deploy; then
   echo "배포가 실패했습니다. 방금 준 권한이 퍼지는 데 1~2분 걸릴 수 있어 90초 뒤 한 번 더 시도합니다."
-  sleep 90
-  deploy
+  sleep "${DEPLOY_WAIT_SEC:-90}"
+  deploy || OK=0
 fi
 # 자동 배포(.github/workflows/deploy-intranet.yml)가 시험 접속에서 멈추면 접속이 이전 버전에 묶여 있다. 손으로 배포할 때는 바로 새 버전으로 넘긴다
-gcloud run services update-traffic "$SERVICE" --region="$REGION" --to-latest --quiet >/dev/null
+[ "$OK" = 0 ] || shift_traffic >/dev/null || OK=0
+# 자동 가져오기·예전 서버 덤프 받는 곳도 지금 접속을 받는 웹과 같은 버전으로(처음 설치면 아직 없어 건너뜀).
+# 앞이 실패했어도 부른다: 답만 끊기고 접속은 넘어갔을 수 있다
+follow_web || OK=0
+[ "$OK" = 1 ] || { echo "배포를 마치지 못했습니다. 위 까닭을 본 뒤 bash deploy/setup-gcp.sh $PROJECT_ID --deploy-only 를 다시 돌리세요."; exit 1; }
 URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
 echo; echo "완료: $URL"
 echo "옛 인트라넷과 같은 아이디·비밀번호로 로그인됩니다."

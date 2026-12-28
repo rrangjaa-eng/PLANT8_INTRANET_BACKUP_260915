@@ -319,6 +319,8 @@ input.bad, input[pattern]:user-invalid { border-color: var(--bad-text); backgrou
 .keep-own { display: contents; }
 .clash-note { display: block; color: var(--warn); font-size: 12px; margin: 2px 0 0; }
 .clash-note .btn { margin-left: 4px; }
+/* 표 안에서는 긴 값이 표를 넓히지 않게: 폭은 0 으로 셈하고 칸 폭만큼만 쓰며(min-width), 안에서 줄을 바꾼다 */
+.lines-tbl .clash-note { box-sizing: border-box; width: 0; min-width: max(100%, 11em); text-align: left; white-space: normal; overflow-wrap: anywhere; }
 /* 이름표 칸·입력 칸 두 줄 격자(직원·내 정보·설정)에서는 입력 칸 아래에: 안 정하면 이름표 자리에 들어가 다음 칸들이 한 칸씩 밀린다 */
 .form > .clash-note { grid-column: 2; }
 @media screen and (max-width: 760px) { .form > .clash-note { grid-column: 1; } }
@@ -1062,7 +1064,9 @@ td small, th small { font-size: 11px; }
 .anchor { scroll-margin-top: 8px; }
 tr.picked { background: #fffbe6; }
 /* 조정 줄: 비고 칸 앞의 「조정」 고르기, 페이먼트 칸의 「조정」 표시 */
-.lines-tbl .adjust-remark { display: flex; align-items: center; gap: 3px; }
+.lines-tbl .adjust-remark { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.lines-tbl .adjust-remark > input.cell.in { flex: 1 1 0; }
+.lines-tbl .adjust-remark > .clash-note { flex: 1 0 100%; order: 1; }
 .lines-tbl .adjust-pick { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; font-size: 12px; }
 .lines-tbl input.cell.in.need { border-color: #c0392b; background: #fff5f5; }
 .adjust-tag { display: inline-block; padding: 1px 8px; border: 1px solid #b08900; background: #fff8e1; color: #6b5200; font-size: 12px; white-space: nowrap; }

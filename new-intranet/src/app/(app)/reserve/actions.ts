@@ -47,7 +47,7 @@ const reserveWas = (r: Reserve) => ({ po_no: r.po_no, amount: r.amount, from_pro
 export async function saveBill(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
-    if (!(await firstTime(fd))) redirect(withMsg("/reserve?tab=each", "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
+    if (!(await firstTime(fd, { kept: true }))) redirect(withMsg("/reserve?tab=each", "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const b = billOf(fd);
     const r = reserveOf(fd);
     const id = await insertBill(me, b, [r], async (c, billId, ids) => {
@@ -95,7 +95,7 @@ export async function saveReserve(fd: FormData) {
     const billId = num(fd, "bill_id");
     const id = num(fd, "id");
     const back = backTo(fd, id ? `/reserve/${id}` : `/reserve/bill/${billId}`);
-    if (!id && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
+    if (!id && !(await firstTime(fd, { kept: true }))) redirect(withMsg(back, "이미 등록되었습니다."));
     await (id ? needReserve(id) : needBill(billId));
     const r = reserveOf(fd);
     if (id) {
@@ -127,7 +127,7 @@ export async function saveUse(fd: FormData) {
     const me = await requireAdminTeam();
     const reserveId = num(fd, "reserve_id");
     const back = backTo(fd, `/reserve/${reserveId}`);
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록했습니다."));
+    if (!(await firstTime(fd, { kept: true }))) redirect(withMsg(back, "이미 등록했습니다."));
     await needReserve(reserveId);
     const kind = str(fd, "kind", 10) as UseKind;
     if (!(USE_KINDS as readonly string[]).includes(kind)) throw new FormError("종류를 다시 골라 주세요.");

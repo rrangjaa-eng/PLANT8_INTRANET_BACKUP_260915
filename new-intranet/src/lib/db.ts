@@ -2,8 +2,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { nowKst } from "./dates";
 import { holdActing } from "./actorRole";
-import { DuplicateSubmit, giveBack, heldSig, keptResult, MADE_SQL, madeParams, takeToken, tokenWritten } from "./once";
-import { logSlow, logWarn, scrubDbError } from "./log";
+import { DuplicateSubmit, gate, giveBack, heldSig, keptResult, MADE_SQL, madeParams, takeToken, tokenKept, tokenWritten } from "./once";
+import { errorSummary, logSlow, logWarn, scrubDbError } from "./log";
 import { SLOW, secText } from "./slow";
 import { newOnceToken } from "./onceToken";
 
@@ -83,6 +83,24 @@ export class PoolBusy extends Error {
   }
 }
 
+/** 오래 걸린 저장의 진행 중 표시가 이미 치워졌다(saveGate.waitSavesDone). 그사이 전환이 시작됐을 수 있어 저장하지 않는다. 화면 문구는 action.dbMessage */
+export class SaveExpired extends Error {
+  code = "SAVE_EXPIRED";
+  constructor() {
+    super("저장이 너무 오래 걸려 진행 중 표시가 치워짐");
+  }
+}
+/** 진행 중 표시를 새로 적는 간격. 질의 한도(30초)를 더해도 saveGate.SAVE_MAX_MIN 보다 훨씬 짧다 */
+const GATE_TOUCH_MS = 60_000;
+/** 관문을 지난 저장이 오래 걸리면 진행 중 표시를 새로 적는다. 연결을 받을 때마다와 확정 직전에 부른다(보통 저장은 1분 안에 끝나 아무것도 하지 않는다) */
+async function keepGate(c: PoolConnection) {
+  const g = gate();
+  if (!g || Date.now() - g.at < GATE_TOUCH_MS) return;
+  const [r] = await c.query<ResultSetHeader>({ sql: "UPDATE app_save_running SET started_at = ? WHERE id = ?", timeout: DB_LIMITS.queryMs }, [nowKst(), g.id]);
+  if (!r.affectedRows) throw new SaveExpired();
+  g.at = Date.now();
+}
+
 function createPool(): Pool {
   const p = mysql.createPool({ ...connectionOptions({ dateStrings: true, decimalNumbers: true, connectTimeout: DB_LIMITS.connectMs }), connectionLimit: POOL_SIZE });
   // 새 연결마다 한 번. 같은 연결의 다음 질의보다 먼저 돈다(연결 안의 명령은 차례로 돈다).
@@ -112,7 +130,9 @@ export async function takeConn(p: Pool = pool(), limitMs: number = DB_LIMITS.acq
   const started = Date.now();
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let received = false;
   const got = p.getConnection().then((c) => {
+    received = true;
     if (timedOut) c.release();
     return c;
   });
@@ -127,10 +147,18 @@ export async function takeConn(p: Pool = pool(), limitMs: number = DB_LIMITS.acq
       }),
     ]);
     const waited = Date.now() - started;
-    if (waited >= SLOW.acquireMs) logSlow("db", `DB 연결을 ${secText(waited)} 기다림(연결 ${POOL_SIZE}개가 모두 쓰이는 중이었음)`);
+    if (waited >= SLOW.acquireMs) logSlow("db", `DB 연결을 받는 데 ${secText(waited)} 걸림(연결 ${POOL_SIZE}개가 모두 쓰이는 중이었거나 새 연결이 늦음)`);
+    try {
+      await keepGate(c);
+    } catch (e) {
+      c.release();
+      throw e;
+    }
     return c;
   } catch (e) {
-    if (e instanceof PoolBusy) logSlow("db", `DB 연결을 ${secText(limitMs)} 기다리다 멈춤(연결 ${POOL_SIZE}개가 모두 쓰이는 중)`);
+    const waited = Date.now() - started;
+    if (e instanceof PoolBusy) logSlow("db", `DB 연결을 ${secText(limitMs)} 기다리다 멈춤(연결 ${POOL_SIZE}개가 모두 쓰이는 중이거나 새 연결이 늦음)`);
+    else if (!received && waited >= SLOW.acquireMs) logSlow("db", `DB 연결을 ${secText(waited)} 기다렸지만 받지 못함(${errorSummary(e)})`);
     got.catch(() => undefined); // 늦게 실패한 연결 받기가 처리 안 된 오류로 남지 않게
     throw e;
   } finally {
@@ -280,7 +308,7 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
       // 두 번 눌림 방지 표는 만드는 저장과 같은 트랜잭션에 적는다(once.ts). 같은 표가 먼저 커밋됐으면 멈춘다
       if (once) {
         try {
-          await conn.query("INSERT INTO app_submit_token (token, created_at, body_sig, attempt) VALUES (?, ?, ?, ?)", [once, nowKst(), heldSig() ?? null, attempt]);
+          await conn.query("INSERT INTO app_submit_token (token, created_at, body_sig, attempt, kept) VALUES (?, ?, ?, ?, ?)", [once, nowKst(), heldSig() ?? null, attempt, tokenKept() ? 1 : 0]);
         } catch (e) {
           if ((e as { errno?: number }).errno === 1062) throw new DuplicateSubmit(once);
           throw e;
@@ -290,6 +318,7 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
       const out = await fn(conn);
       const made = once && keptResult();
       if (made) await conn.query(MADE_SQL, [...madeParams(made), once]);
+      await keepGate(conn);
       if (!(await commit(conn, once, attempt))) {
         broken = true;
         conn.destroy();
@@ -303,6 +332,7 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
         broken = true;
         conn.destroy(); // 이름 잠금(GET_LOCK)도 연결과 함께 풀린다
       });
+      if (e instanceof Error && !(e instanceof CommitUnknown)) undone.add(e);
       throw scrubDbError(e);
     }
   } finally {
@@ -316,6 +346,12 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
     if (!broken) conn.release();
   }
 }
+
+/** 쓰던 연결이 끊긴 오류인가. 트랜잭션 밖의 저장이면 저장됐는지 모른다 */
+export const connLost = (e: unknown) => ["PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "EPIPE"].includes((e as { code?: string } | null)?.code ?? "");
+/** 이 오류로 끝난 트랜잭션은 되돌려진 것이 확실하다(커밋 전에 끊겼거나, 커밋되지 않은 것을 commit 이 확인함). 안내(action.dbMessage)가 「모른다」고 하지 않게 */
+const undone = new WeakSet<Error>();
+export const isUndone = (e: unknown) => e instanceof Error && undone.has(e);
 
 /** 커밋하는 순간 연결이 끊겨 저장됐는지 알 수 없다. 안내(action.dbMessage)는 저장되지 않았다고 단정하지 않는다 */
 export class CommitUnknown extends Error {

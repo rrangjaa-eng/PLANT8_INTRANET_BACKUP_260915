@@ -17,7 +17,7 @@ export const parts = (v: unknown): string[] => {
 };
 
 /** 읽을 때 계산해 붙인 칸(지문·지금 팀장 등). 저장된 값이 아니라 기록하지 않는다. 따로 둔 표의 값은 아래에서 이름표가 있는 칸으로 적는다 */
-const COMPUTED = new Set(["line_nums", "leader_now", "approver_team", "see_team", "project_team", "pro_common", "due_date", "last_action", "round", "body_lines", ...PAYMENT_TABLES.flatMap((t) => (t.body ? [t.body.as] : []))]);
+const COMPUTED = new Set(["line_nums", "leader_now", "approver_team", "see_team", "project_team", "pro_common", "due_date", "due_seen", "last_action", "round", "body_lines", ...PAYMENT_TABLES.flatMap((t) => (t.body ? [t.body.as] : []))]);
 
 /** 변경 기록에 적을 페이먼트 내용: 저장된 칸만. 칸 이름은 모두 auditLabels 에 있다(tests/multi-user-queue.test.ts) */
 export function payRecord(p: Payment): Record<string, unknown> {

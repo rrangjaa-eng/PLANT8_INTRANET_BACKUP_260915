@@ -24,6 +24,10 @@ function mustKey(use?: string): Buffer {
   if (!k) throw new Error("SESSION_SECRET 환경변수(32자 이상)가 필요합니다.");
   return k;
 }
+/** 열쇠를 알아보는 짧은 글자(열쇠는 되짚을 수 없다). 버린 열쇠 목록(settings.sealStoredSecrets)에 적는다 */
+const markOf = (k: Buffer | null) => (k ? crypto.createHmac("sha256", k).update("app_setting key mark").digest("hex").slice(0, 16) : null);
+/** 지금 열쇠와 예전 열쇠의 글자. 없으면 null */
+export const keyMarks = () => ({ now: markOf(key()), old: markOf(oldKey()) });
 /** 열쇠를 바꾸는 동안만 있는 예전 열쇠(deploy/rotate-secret.sh). 없으면 null */
 function oldKey(): Buffer | null {
   const s = process.env.SESSION_SECRET_PREV;

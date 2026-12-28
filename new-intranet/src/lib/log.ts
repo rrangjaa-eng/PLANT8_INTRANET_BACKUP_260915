@@ -51,19 +51,19 @@ function where(e: unknown): string | undefined {
   return e.stack.split("\n").slice(1, 8).map((l) => l.trim()).join("\n") || undefined;
 }
 
-/** 맥락에서 화면 주소의 ? 뒤(검색어·안내 글·입력값)를 뗀다. 주소는 늘 path 칸에 담고, 값을 떼는 곳은 여기 한 곳이다 */
-const cleanCtx = (ctx: Record<string, string | number | undefined> = {}) =>
-  typeof ctx.path === "string" ? { ...ctx, path: ctx.path.split(/[?#]/)[0] } : ctx;
+type Ctx = Record<string, string | number | undefined>;
+/** 화면 주소(path)는 「?」 앞까지만 남긴다: 뒤에는 검색한 업체·사람 이름, 안내 글 같은 글자가 들어 있다. 주소는 늘 path 칸에 담고, 떼는 곳은 여기 한 곳이다 */
+const safeCtx = (ctx: Ctx = {}): Ctx => (typeof ctx.path === "string" ? { ...ctx, path: ctx.path.split(/[?#]/)[0] } : ctx);
 
 /**
  * 오류 한 건을 남긴다. tag 는 [action]·[sync] 같은 갈래, ctx 는 화면 주소·작업 이름 같은 값 없는 맥락만.
  * e 를 빼면 문구만 남긴다(예: 설정을 읽지 못해 기본값으로 계산함).
  */
-export function logError(tag: string, msg: string, e?: unknown, ctx?: Record<string, string | number | undefined>) {
+export function logError(tag: string, msg: string, e?: unknown, ctx?: Ctx) {
   const line = {
     severity: "ERROR",
     message: `[${tag}] ${msg}${e === undefined ? "" : `: ${errorSummary(e)}`}`,
-    ...cleanCtx(ctx),
+    ...safeCtx(ctx),
     ...(e === undefined ? {} : { stack: where(e) }),
   };
   // 세금 식처럼 화면(브라우저)에서도 도는 공통 코드가 부를 수 있다. 브라우저에는 서버 기록이 없으므로 그 창의 콘솔에만
@@ -73,7 +73,7 @@ export function logError(tag: string, msg: string, e?: unknown, ctx?: Record<str
 
 /**
  * 화면을 그리다 난 오류(src/instrumentation.ts onRequestError). digest 는 직원이 오류 화면에서 보는 오류 번호와 같은 글자라,
- * 로그에서 jsonPayload.digest 로 찾는다. 주소의 ? 뒤(검색어 등)는 값이라 남기지 않는다(cleanCtx).
+ * 로그에서 jsonPayload.digest 로 찾는다. 주소의 ? 뒤(검색어 등)는 값이라 남기지 않는다(safeCtx).
  */
 export function logRequestError(e: unknown, path: string, route: string) {
   const digest = errorNumber((e as { digest?: unknown } | null)?.digest);
@@ -89,8 +89,8 @@ export function errorNumber(digest: unknown): string | undefined {
  * 사람이 봐야 하지만 실패는 아닌 일(예: 예전 서버 자료가 하루 넘게 안 옴, 전환 뒤 예전 인트라넷에 입력이 들어옴).
  * 기록 글자는 늘 「[tag] 경고: …」이고 경보(deploy/alerts/sync-warning.json)가 이 글자를 찾는다. 실패는 logError(「[tag] 실패: …」).
  */
-export function logWarn(tag: string, msg: string, ctx?: Record<string, string | number | undefined>) {
-  const line = { severity: "WARNING", message: `[${tag}] 경고: ${msg}`, ...cleanCtx(ctx) };
+export function logWarn(tag: string, msg: string, ctx?: Ctx) {
+  const line = { severity: "WARNING", message: `[${tag}] 경고: ${msg}`, ...safeCtx(ctx) };
   if (typeof process === "undefined" || !process.stderr) console.warn(line.message);
   else process.stderr.write(JSON.stringify(line) + "\n");
 }
@@ -99,8 +99,8 @@ export function logWarn(tag: string, msg: string, ctx?: Record<string, string | 
  * 직원이 기다린 일(실패는 아니지만 느림). 기록 글자는 늘 「[tag] 느림: …」이고 severity 는 ERROR 다:
  * 새 경보를 만들지 않고 이미 켜진 「서버 오류 기록」 경보(deploy/alerts/server-errors.json)가 알리게 하려고(한도는 src/lib/slow.ts).
  */
-export function logSlow(tag: string, msg: string, ctx?: Record<string, string | number | undefined>) {
-  const line = { severity: "ERROR", message: `[${tag}] 느림: ${msg}`, ...cleanCtx(ctx) };
+export function logSlow(tag: string, msg: string, ctx?: Ctx) {
+  const line = { severity: "ERROR", message: `[${tag}] 느림: ${msg}`, ...safeCtx(ctx) };
   if (typeof process === "undefined" || !process.stderr) console.error(line.message);
   else process.stderr.write(JSON.stringify(line) + "\n");
 }

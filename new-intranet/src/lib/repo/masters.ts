@@ -461,8 +461,9 @@ export const unknownPartners = unregisteredCompanies;
 /**
  * 업체 지문에 쓰는 칸: 수정 화면의 칸 전부. 계좌 세 칸은 나눈 값(app_partner_account)으로 견준다:
  * 한 줄 칸(account_number)은 100자에서 잘려, 긴 계좌는 뒤쪽 예금주만 바뀌면 지문이 같아 남이 고친 예금주를 말없이 덮었다(4차 검토 12).
+ * 사용 중지(stopped)는 지우면 함께 없어지므로 넣는다(카드·분류 지문과 같다).
  */
-export const PARTNER_VER = ["company", "contact_name", "contact_phone", "contact_hphone", "account_number", "bank", "account_no", "holder", "biz_no", "no_biz"];
+export const PARTNER_VER = ["company", "contact_name", "contact_phone", "contact_hphone", "account_number", "bank", "account_no", "holder", "biz_no", "no_biz", "stopped"];
 
 /** 업체를 만들고 고치는 저장은 한 번에 하나씩: 두 사람이 같은 업체를 동시에 등록해도 뒤 사람이 앞 사람 것을 보고 멈춘다 */
 export const PARTNER_LOCK = { name: "plant8:partner-master", busy: () => new FormError("다른 사람이 업체를 저장하는 중입니다. 잠시 뒤 다시 눌러 주세요.") };
@@ -703,8 +704,8 @@ export const insertCard = (name: string, cardNum: string, alsoDo?: (c: PoolConne
  * 업체·분류 이름과 같은 renameCopies 규칙: 승인이 끝난 행사의 내역·줄은 둘 다 그대로 둔다(예전엔 내역은 전부, 줄은 일부만 바꿔 어긋났다).
  * 돌려주는 값: 함께 바꾼 사용 내역·법카 줄 건수(moved)와 승인이 끝난 행사라 예전 번호로 둔 건수(locked)
  */
-/** 보유 법인카드 화면 지문에 쓰는 칸: 수정 칸 전부 (동시-14) */
-export const CARD_MASTER_VER = ["card_name", "card_num"];
+/** 보유 법인카드 화면(수정·삭제) 지문에 쓰는 칸: 수정 칸 전부(동시-14)와, 지우면 함께 없어지는 사용 중지 표시(app_card_off) */
+export const CARD_MASTER_VER = ["card_name", "card_num", "stopped"];
 export async function updateCard(
   num: number,
   /** 화면을 열 때의 지문(verOf(card, CARD_MASTER_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 (fresh.lockFresh) */
@@ -885,9 +886,9 @@ export async function categoryUsage(): Promise<{ c1: Map<number, number>; c2: Ma
 }
 export const getCate1 = (num: number, db: Db = pool()) => one<Cate1>(`${CATE1_SELECT} WHERE C.cate_num = ?`, [num], db);
 export const getCate2 = (num: number, db: Db = pool()) => one<Cate2>(`${CATE2_SELECT} WHERE C.NUM = ?`, [num], db);
-/** 분류 화면 지문에 쓰는 칸 (동시-13): 대분류는 이름, 소분류는 이름·순서 */
-export const CATE1_VER = ["cate_title"];
-export const CATE2_VER = ["SUBCATE_TIT", "SUBCATE_ALIGN"];
+/** 분류 화면(수정·삭제) 지문에 쓰는 칸 (동시-13): 대분류는 이름, 소분류는 이름·순서. 지우면 함께 없어지는 사용 중지 표시(app_cate_off)도 넣는다 */
+export const CATE1_VER = ["cate_title", "stopped"];
+export const CATE2_VER = ["SUBCATE_TIT", "SUBCATE_ALIGN", "stopped"];
 /**
  * 대분류 이름 겹침 검사 하나. 추가·이름 바꾸기 모두 이 잠금 안에서 한 번 더 본다(소분류의 cate2Lock 과 같은 방식):
  * 예전엔 잠금 없이 검사해 두 사람이 동시에 같은 이름으로 추가·바꾸면 둘 다 통과했다.
@@ -936,7 +937,7 @@ export const renameCate1 = (
   alsoDo?: (c: PoolConnection, r: { before: Cate1; moved: number }) => Promise<unknown>,
 ) =>
   tx(async (c) => {
-    const before = await lockFresh<Cate1>(c, { table: "REPORT_CATEGORY1", key: "cate_num", id: num, seen, keys: CATE1_VER, gone: "그사이 삭제된 대분류입니다.", cols: "cate_num, cate_title" });
+    const before = await lockFresh<Cate1>(c, { table: "REPORT_CATEGORY1", key: "cate_num", id: num, seen, keys: CATE1_VER, gone: "그사이 삭제된 대분류입니다.", cols: "cate_num, cate_title", more: () => getCate1(num, c) });
     if (title === before.cate_title) return { moved: 0, before, same: true };
     await assertCate1Free(title, num, c);
     await exec("UPDATE REPORT_CATEGORY1 SET cate_title = ? WHERE cate_num = ?", [title, num], c);
@@ -1001,7 +1002,7 @@ export const updateCate2 = (
   alsoDo?: (c: PoolConnection, r: { before: Cate2; moved: number }) => Promise<unknown>,
 ) =>
   tx(async (c) => {
-    const before = await lockFresh<Cate2>(c, { table: "REPORT_CATEGORY2", key: "NUM", id: num, seen, keys: CATE2_VER, gone: "그사이 삭제된 소분류입니다.", cols: "NUM, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN" });
+    const before = await lockFresh<Cate2>(c, { table: "REPORT_CATEGORY2", key: "NUM", id: num, seen, keys: CATE2_VER, gone: "그사이 삭제된 소분류입니다.", cols: "NUM, CATE_NUM, SUBCATE_TIT, SUBCATE_ALIGN", more: () => getCate2(num, c) });
     const from = before.SUBCATE_TIT;
     if (title === from && align === Number(before.SUBCATE_ALIGN ?? 0)) return { moved: 0, before, same: true };
     if (title.trim() !== from.trim()) await assertCate2Free(cate1, title, num, c);

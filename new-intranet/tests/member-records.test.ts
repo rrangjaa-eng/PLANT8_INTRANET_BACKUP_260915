@@ -138,7 +138,8 @@ describe.skipIf(!up)("직원 기록과 팀장 자리 (DB)", () => {
     const listed = new Set(WORK_BY_ID.map(([t, c]) => `${t}.${c}`));
     // 변경 기록은 로그인·열람을 가려 세느라 따로 본다(DID_SQL). 가져오기 경고 「확인함」 칸은 아이디가 아니라 「이름 (아이디)」 글이고, 누른 일은 변경 기록에 남는다.
     // 「내 행사 아님」으로 돌려보낸 사람(returned_by)도 화면에 보일 이름이고, 돌려보낸 일은 변경 기록에 아이디로 남는다
-    const apart = ["app_audit_log.actor_id", "app_sync_state.old_input_ack_by", "app_card_return.returned_by"];
+    // 저장을 시작한 때(app_saver)는 전환 예약 화면이 최근 20분만 보는 것이고, 저장이 되지 않았어도 적힌다: 남긴 기록이 아니다
+    const apart = ["app_audit_log.actor_id", "app_saver.actor_id", "app_sync_state.old_input_ack_by", "app_card_return.returned_by"];
     expect(cols.map((x) => `${x.t}.${x.c}`).filter((x) => !listed.has(x) && !apart.includes(x))).toEqual([]);
     await insertMember(v("due"), "Passw0rd!");
     await exec("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES ('__mr_k', '1', NOW(), ?)", [`${P}due`]);

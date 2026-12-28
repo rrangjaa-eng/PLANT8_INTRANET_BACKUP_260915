@@ -24,7 +24,8 @@ describe("입력 보관", () => {
     for (const p of ["/projects", "/login/x", "/projects/12/lines"]) expect(POP_PAGE.test(p), p).toBe(false);
   });
   it("맨 바깥 오류 화면도 「다시 시도」 뒤 채우기 표시를 남긴다", () => {
-    for (const f of ["app/error.tsx", "app/global-error.tsx"]) expect(read(f), f).toContain("useEffect(markRetry, [])");
+    for (const f of ["app/error.tsx", "app/global-error.tsx"]) expect(read(f), f).toContain("<OopsBody error={error} />");
+    expect(read("components/OopsBody.tsx")).toMatch(/useEffect\(\(\) => \{[^}]*markRetry\(\);/);
   });
 });
 

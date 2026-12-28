@@ -179,7 +179,7 @@ describe("처리하지 못한 프로젝트 결재의 안내", () => {
   });
   it("다른 사람이 먼저 반려했거나 내가 다른 사유로 다시 반려하면, 고른 사유는 저장되지 않았다고 오류로 알린다", async (ctx) => {
     if (!up) return ctx.skip();
-    const other = { error: expect.stringMatching(/먼저 반려했습니다.*사유는 저장하지 않았습니다/), msg: undefined };
+    const other = { error: expect.stringMatching(/이미 반려된 건입니다.*방금 고른 반려 사유는 저장하지 않았습니다/), msg: undefined };
     expect((await approve(staff, "manager")).msg).toMatch(/승인요청했습니다/);
     expect((await approve(lead, "leader")).msg).toMatch(/승인했습니다/);
     expect((await approve(admin, "adminReject", why)).msg).toMatch(/반려했습니다/);

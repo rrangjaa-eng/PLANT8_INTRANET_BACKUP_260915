@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, useTransition
 import { useRouter } from "next/navigation";
 import type { Reply } from "@/lib/action";
 import { nextToast, NO_TOAST, type Toast } from "@/lib/lineNotes";
-import { movedAway, staleNotice } from "./FormKeeper";
+import { asking, movedAway, staleNotice } from "./FormKeeper";
 import { rowAt } from "./rowArrival";
 
 /**
@@ -48,7 +48,7 @@ export function useRowAct() {
     start(async () => {
       let r: Reply | undefined;
       try {
-        r = await act();
+        r = await asking(act);
       } catch (e) {
         if (movedAway(e)) return;
         return tell({ ok: false, msg: staleNotice(e) || (o.who ?? "") + "응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 저장됐어도 두 번 저장되지 않습니다." });

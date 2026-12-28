@@ -260,6 +260,15 @@ export const LINE_VER = ["cate1_num", "cate1_name", "cate2_num", "cate2_name", "
 export const LINE_BODY = ["num", "quo_expect", ...LINE_VER.filter((k) => k !== "pay_status")];
 
 /**
+ * 여러 행의 내용 지문(SQL 식). 행 수·순서와 상관없이 잘리지 않게 행마다 해시해 더한다(GROUP_CONCAT 은 길이 한도에서 잘린다). 칸마다 따로 적는다(JSON 배열, ver.verOf 와 같은 까닭).
+ * 페이먼트에 묶인 견적 항목(payments)과 프로젝트를 지울 때 함께 지워지는 것(projects)이 함께 쓴다
+ */
+export const rowSetSig = (cols: readonly string[]) => {
+  const fp = `JSON_ARRAY(${cols.join(", ")})`;
+  return `CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(${fp})), 0), ':', COALESCE(BIT_XOR(CAST(CONV(LEFT(SHA1(${fp}), 15), 16, 10) AS UNSIGNED)), 0))`;
+};
+
+/**
  * 삭제 단추의 지문에 쓰는 칸: 지우면 없어지는 저장값. 고치기·승인 지문(LINE_VER·LINE_BODY)과 따로 둔다.
  * 그 목록에는 저장된 견적가·매출이익과 이어진 카드 사용이 없어, 화면과 달라진 항목이 확인 없이 지워졌다.
  */

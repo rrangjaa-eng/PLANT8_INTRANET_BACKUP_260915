@@ -7,6 +7,8 @@ const user = vi.hoisted(() => ({ now: null as object | null }));
 const state = vi.hoisted(() => ({ blocked: null as string | null, done: false, syncFails: false, sync: null as object | null, settings: { notice: "", noticeUntil: "" } }));
 vi.mock("@/lib/session", () => ({ currentUser: async () => user.now }));
 vi.mock("server-only", () => ({}));
+const old = vi.hoisted(() => ({ is: false }));
+vi.mock("@/lib/dataEpoch", () => ({ fromOldData: async () => old.is, OLD_DATA: "자료가 바뀜" }));
 vi.mock("@/lib/settings", () => ({ getSettings: async () => state.settings }));
 vi.mock("@/lib/cutover", () => ({
   savesBlocked: async () => state.blocked,
@@ -26,6 +28,7 @@ const src = (f: string) => fs.readFileSync(path.join(process.cwd(), f), "utf8");
 describe("모든 화면의 안내", () => {
   beforeEach(() => {
     user.now = { neo_num: 1 };
+    old.is = false;
     Object.assign(state, { blocked: null, done: false, syncFails: false, sync: null, settings: { notice: "", noticeUntil: "" } });
     forgetSiteNotes();
   });
@@ -36,6 +39,12 @@ describe("모든 화면의 안내", () => {
     expect(r.headers.get("cache-control")).toBe("no-store");
     state.blocked = null;
     expect((await (await GET()).json()).blocked).toBeNull();
+  });
+  it("자료가 통째로 바뀌기 전에 연 화면이면 그 까닭을 준다. 저장이 막힌 동안에는 막힌 까닭이 먼저다", async () => {
+    old.is = true;
+    expect((await (await GET()).json()).blocked).toBe("자료가 바뀜");
+    state.blocked = "막힘";
+    expect((await (await GET()).json()).blocked).toBe("막힘");
   });
   it("로그인하지 않았으면 아무것도 주지 않는다", async () => {
     user.now = null;
@@ -69,6 +78,8 @@ describe("모든 화면의 안내", () => {
   it("틀은 처음 값만 그리지 않고 다시 묻는 안내를 쓴다", () => {
     expect(src("src/app/(app)/layout.tsx")).toContain("<SiteNotes initial={notes}>");
     expect(src("src/components/SiteNotes.tsx")).toMatch(/fetch\("\/site-notes"/);
+    // 서버가 새 값을 준 뒤에 도착한 앞 물음의 답은 버린다
+    expect(src("src/components/SiteNotes.tsx")).toMatch(/useEffect\(\(\) => void turn\.current\+\+, \[given\]\)/);
   });
 });
 

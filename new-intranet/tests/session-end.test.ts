@@ -25,14 +25,15 @@ describe("로그인이 풀린 까닭 안내", () => {
 
 describe("로그인 끊기 판 번호", () => {
   it("로그인할 때의 번호와 지금 번호가 같을 때만 통한다(시각은 보지 않는다)", () => {
-    expect(sessionValid({ iat: 100, cut: 0 }, null)).toBe(true);
+    expect(sessionValid({ iat: 100, cut: 0 }, 0)).toBe(true);
     expect(sessionValid({ iat: 100, cut: 100 }, 100)).toBe(true);
     expect(sessionValid({ iat: 100, cut: 0 }, 100)).toBe(false); // 끊은 그 1초 안에 먼저 한 로그인
     expect(sessionValid({ iat: 100, cut: 100 }, 101)).toBe(false);
   });
   it("번호가 없는 쿠키(배포 전 로그인)는 받은 시각으로 견주어 그대로 통한다", () => {
-    expect(sessionValid({ iat: 100 }, null)).toBe(true);
-    expect(sessionValid({ iat: 100 }, 100)).toBe(true);
+    expect(sessionValid({ iat: 100 }, 0)).toBe(true);
+    expect(sessionValid({ iat: 101 }, 100)).toBe(true);
+    expect(sessionValid({ iat: 100 }, 100)).toBe(false); // 끊은 그 1초 안에 받은 것은 앞뒤를 알 수 없다
     expect(sessionValid({ iat: 99 }, 100)).toBe(false);
     expect(sessionValid({}, 100)).toBe(false);
   });

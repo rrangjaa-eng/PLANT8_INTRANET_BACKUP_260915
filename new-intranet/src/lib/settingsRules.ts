@@ -106,6 +106,8 @@ export type SettingsPatch = Partial<Omit<Settings, NumberDefaultKey>> & Partial<
 
 /** 화면에 값을 되돌려 보여 주지 않고, 변경 기록에도 남기지 않는 키 */
 export const SECRET_KEYS = new Set(["smtpPass"]);
+/** 메일 보내는 곳 한 벌(서로 짝이 맞아야 하는 칸). DB 를 되살려도 지금 것을 그대로 둔다(deploy/common.sh KEEP_SETTINGS, tests/restore-hold.test.ts) */
+export const MAIL_LINK_KEYS = ["smtpHost", "smtpPort", "smtpUser", "smtpPass", "mailFrom"] as const satisfies readonly (keyof Settings)[];
 
 const intIn = (v: string | undefined, min: number, max: number): number | null => {
   if (v === undefined || !/^\d{1,6}$/.test(v.trim())) return null;

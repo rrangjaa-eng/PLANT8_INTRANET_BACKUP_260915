@@ -62,7 +62,7 @@ const BILL_TARGET = ["client_num", "issue_date"];
 export const billTargetVer = (b: Bill) => verOf(b, BILL_TARGET);
 /** 계산서 삭제의 지문: 계산서와 함께 지워지는 PO별 리저브까지. 예전엔 화면을 연 뒤 더한 PO도 함께 지웠다(5차 검토 31) */
 export const billDeleteVer = (b: Bill, list: readonly Reserve[]) => verJoin([billVer(b), ...list.map((r) => `${r.id}:${reserveVer(r)}`).sort()]);
-const USE_VER = ["kind", "amount", "pro_num", "state", "basis"];
+export const USE_VER = ["kind", "amount", "pro_num", "state", "basis"];
 const snapOfUse = (u: Use) => ({ ...u, pro_num: u.project.pro_num });
 export const verOfUse = (u: Use) => verOf(snapOfUse(u), USE_VER);
 const stamp = (col: string) => `DATE_FORMAT(${col}, '%Y-%m-%d %H:%i')`;

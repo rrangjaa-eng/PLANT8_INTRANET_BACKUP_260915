@@ -30,7 +30,7 @@ function readReport(raw: string | null): CutoverReport | null {
     return null;
   }
 }
-const STATUS: Record<string, string> = { requested: "예약됨 (다음 자동 가져오기 때 시작)", running: "진행 중 (자료를 바꾸는 중이니 입력하지 마세요)", done: "완료", failed: "실패 (아무것도 바뀌지 않음)", broken: "멈춤 (자료가 일부만 바뀌었을 수 있어 저장을 막아 둠. 다시 예약하세요)", canceled: "취소됨" };
+const STATUS: Record<string, string> = { requested: "예약됨 (보통 15분 안, 다음 자동 가져오기 때 시작. 앞 가져오기가 길어지거나 실패하면 늦어질 수 있음)", running: "진행 중 (자료를 바꾸는 중이니 입력하지 마세요)", done: "완료", failed: "실패 (아무것도 바뀌지 않음)", broken: "멈춤 (자료가 일부만 바뀌었을 수 있어 저장을 막아 둠. 다시 예약하세요)", canceled: "취소됨" };
 
 export default async function SyncPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdminTeam();
@@ -99,13 +99,11 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                   : <span className="chip warn">확인함</span>} 전환 뒤 예전 인트라넷에 입력이 있었습니다({dumpWhen(state.old_input_ref)} 자료): <b>{state.old_input_note}</b>.
                 이 내용은 새 인트라넷에 들어오지 않았습니다. <Link href="/settings/sync/after-cutover#old">무엇이 들어왔는지 보기</Link>
                 <br /><small className="muted">입력한 직원에게 새 인트라넷에 다시 입력하게 하고, 예전 인트라넷은 쓰지 않도록 알려 주세요.</small>
-                {watch.open && !state.old_input_fp ? (
-                  <><br /><small className="muted">다음 자동 가져오기(매시 5·20·35·50분) 뒤에 화면을 새로 고치면 「확인함」 단추가 보입니다.</small></>
-                ) : watch.open && watch.compare !== "done" ? (
+                {watch.open && watch.compare !== "done" ? (
                   <><br /><small className="muted">비교를 마친 뒤에 「확인함」 단추가 보입니다. 지금 보이는 내용은 마지막으로 비교를 마친 자료의 것입니다.</small></>
                 ) : watch.open ? (
                   <ActionForm action={ackOldInputAction}>
-                    <input type="hidden" name="fp" value={state.old_input_fp ?? ""} />
+                    <input type="hidden" name="ref" value={state.old_input_ref} />
                     <button className="btn">확인함</button>{" "}
                     <small className="muted">다시 입력하게 했으면 누릅니다. 확인하지 않은 경고가 있으면 {AFTER_CUTOVER_DAYS}일 뒤 정리가 멈춥니다. 그 뒤 새 입력이 들어오면 경고가 다시 보입니다.</small>
                   </ActionForm>
@@ -272,14 +270,15 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             {"why" in target && <p><span className="chip warn">예약할 수 없음</span> {target.why}</p>}
             {pick && editors.length > 0 && (
               <p className="flash error" role="alert">
-                최근 {CUTOVER_QUIET_MIN}분 안에 새 인트라넷에서 저장한 사람이 있습니다: <b>{editors.map((e) => e.name).join(", ")}</b> ({editors.length}명).
-                지금 예약하면 이 사람들도 전환이 끝날 때까지(최대 15분 기다린 뒤 20분쯤) 저장하지 못합니다. 입력을 멈추게 한 뒤 예약하세요.
+                최근 {CUTOVER_QUIET_MIN}분 안에 새 인트라넷에서 저장했거나 저장을 시도한 사람이 있습니다: <b>{editors.map((e) => e.name).join(", ")}</b> ({editors.length}명).
+                지금 예약하면 이 사람들도 전환이 끝날 때까지 저장하지 못합니다(보통 15분 안에 시작해 20분쯤. 앞 가져오기가 길어지거나 실패하면 더 늦어질 수 있음). 입력을 멈추게 한 뒤 예약하세요.
               </p>
             )}
             {pick && (
               <p className="inline">
                 <input type="hidden" name="dump_ref" value={pick} />
                 <input type="hidden" name="seen" value={cutoverSeen(cut)} />
+                {editors.map((e) => <input key={e.id} type="hidden" name="editor" value={e.id} />)}
                 <label>확인: <input name="confirm" placeholder="전환" autoComplete="off" className="w80" /></label>
                 <ConfirmButton className="btn danger" message={`예전 인트라넷 자료(${dumpWhen(pick)})로 바꿉니다. 시험으로 입력한 업무 자료(프로젝트·견적 항목·페이먼트·법인카드 사용 등)가 사라지고, 되돌릴 수 없습니다. 그대로 남는 것: ${CUTOVER_KEEP}.${editors.length ? ` 최근 ${CUTOVER_QUIET_MIN}분 안에 저장한 ${editors.map((e) => e.name).join(", ")}(${editors.length}명)도 저장이 막힙니다.` : ""} 전환을 예약할까요?`}>전환 예약</ConfirmButton>
               </p>

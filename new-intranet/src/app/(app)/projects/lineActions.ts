@@ -82,8 +82,8 @@ export async function addQuoteLines(fd: FormData) {
     // 안내에 적는 줄 번호는 화면에서 본 차례다: 빈 줄을 빼고 다시 세면 다른 줄을 가리킨다
     const list: { v: LineInput; where: string }[] = [];
     c1.forEach((c, i) => {
-      // 아무것도 적지 않은 줄은 건너뛴다 (수량·일수의 기본값 1은 적은 것으로 치지 않는다)
-      const touched = idOf(c) || (price[i] ?? "") || (remark[i] ?? "") || (t1[i] ?? "") || (t2[i] ?? "");
+      // 아무것도 적지 않은 줄은 건너뛴다. 수량·일수만 적었어도(기본값 1이 아니면) 적은 것이다: 말없이 빼지 않고 빠진 칸을 알린다
+      const touched = newLineTouched({ c1: idOf(c), t1: txt(t1[i]), t2: txt(t2[i]), price: txt(price[i]), qty: txt(qty[i]), days: txt(days[i]), exe: "", company: "", remark: txt(remark[i]) });
       if (!touched) return;
       const where = c1.length > 1 ? `${rowName(i)} 항목: ` : "";
       if (!(price[i] ?? "")) throw new FormError(`${where}단가를 적어 주세요.`);

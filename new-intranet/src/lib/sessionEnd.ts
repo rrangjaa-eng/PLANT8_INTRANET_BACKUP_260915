@@ -4,12 +4,12 @@ import { errors, jwtVerify } from "jose";
 export const SESSION_COOKIE_EXTRA = 30 * 24 * 3600;
 
 /**
- * 이 로그인이 끊기지 않았는가. cutAt: 지금 로그인 끊기 판 번호(members.cutSessions), 끊은 적이 없으면 null.
- * 로그인할 때의 번호와 지금 번호가 같아야 통한다. 번호가 없는 쿠키는 판 번호를 쓰기 전에 받은 것이라 받은 시각으로 견준다(배포했다고 모두 풀리지 않게)
+ * 이 로그인이 끊기지 않았는가. cutAt: 지금 로그인 끊기 판 번호(members.cutSql), 끊은 적이 없으면 0.
+ * 로그인할 때의 번호와 지금 번호가 같아야 통한다. 번호가 없는 쿠키는 판 번호를 쓰기 전에 받은 것이라 받은 시각으로 견준다(배포했다고 모두 풀리지 않게). 끊은 그 1초 안에 받은 것은 앞뒤를 알 수 없어 받지 않는다
  */
-export function sessionValid(t: { iat?: number; cut?: unknown }, cutAt: number | null): boolean {
-  const now = Number(cutAt ?? 0);
-  return t.cut === undefined ? (Number(t.iat) || 0) >= now : Number(t.cut) === now;
+export function sessionValid(t: { iat?: number; cut?: unknown }, cutAt: number): boolean {
+  const now = Number(cutAt);
+  return t.cut === undefined ? (Number(t.iat) || 0) > now : Number(t.cut) === now;
 }
 
 /**

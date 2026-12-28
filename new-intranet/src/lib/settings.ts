@@ -12,7 +12,7 @@ import { checkSeen } from "./fresh";
 import { verOf } from "./ver";
 import { FormError } from "./form";
 import { TAX_MODE_LABEL } from "./taxFormula";
-import { needsReseal, opensNow, seal, secretMark, unseal } from "./secretBox";
+import { keyMarks, needsReseal, opensNow, seal, secretMark, unseal } from "./secretBox";
 import { logError } from "./log";
 
 const TTL_MS = 5000;
@@ -30,7 +30,7 @@ async function readRaw(db: Db = pool()): Promise<Record<string, string>> {
       if (!SECRET_KEYS.has(r.k)) return [r.k, r.v];
       const v = unseal(r.v);
       // 열쇠가 없는 곳(가져오기 작업)은 원래 못 읽는 것이라 알리지 않는다
-      if (v === null && process.env.SESSION_SECRET) logError("settings", `${r.k} 암호를 풀지 못함(SESSION_SECRET 을 deploy/rotate-secret.sh 없이 바꿨으면 설정 화면에서 다시 입력)`);
+      if (v === null && process.env.SESSION_SECRET) logError("settings", `${r.k} 암호를 풀지 못함(SESSION_SECRET 을 deploy/rotate-secret.sh 없이 바꿨으면 설정 화면에서 다시 저장)`);
       return [r.k, v ?? ""];
     }),
   );
@@ -39,30 +39,44 @@ async function readRaw(db: Db = pool()): Promise<Record<string, string>> {
 /** 표에 넣을 값: 비밀 칸은 암호로 */
 const stored = (k: string, v: string) => (SECRET_KEYS.has(k) ? seal(v) : v);
 
-/**
- * 규칙 전 평문으로 남은 비밀 칸, 그리고 열쇠를 바꾸는 중(SESSION_SECRET_PREV 있음)이면 예전 열쇠로 잠긴 칸을 지금 열쇠로 다시 잠근다. 돌려주는 값 = 바꾼 칸 수.
- * 웹 서버가 켤 때 부른다(instrumentation-node). 가져오기 작업에는 SESSION_SECRET 이 없어 부르지 않는다.
- */
-export async function sealStoredSecrets(db: Db = pool()): Promise<number> {
-  const keys = [...SECRET_KEYS];
-  const list = await rows<{ k: string; v: string }>(`SELECT k, v FROM app_setting WHERE k IN (${keys.map(() => "?").join(",")})`, keys, db);
-  let n = 0;
-  for (const r of list)
-    if (needsReseal(r.v)) {
-      const plain = unseal(r.v);
-      if (plain !== null) (await exec("UPDATE app_setting SET v = ? WHERE k = ? AND v = ?", [seal(plain), r.k, r.v], db), n++);
-    }
-  if (n) forgetSettings();
-  return n;
-}
+/** 버린 열쇠 목록을 두는 칸(값은 secretBox.keyMarks 글자를 쉼표로). 화면에 보이는 설정이 아니다 */
+const RETIRED = "_retiredKeys";
+const retiredOf = (v: string | undefined) => (v ?? "").split(",").filter(Boolean);
 
 /** 비밀 칸이 모두 지금 열쇠로 풀릴 때 서버가 켜지며 남기는 글. deploy/rotate-secret.sh 가 이 글을 보고 나서만 예전 열쇠를 뺀다(오류가 안 보이는 것만으로는 확인이 아니다) */
 export const SECRETS_OK = "[settings] 비밀 칸 확인: 모두 지금 열쇠로 풀림";
-/** 지금 열쇠로 풀리지 않는 비밀 칸 이름 */
-export async function lockedOutSecrets(db: Db = pool()): Promise<string[]> {
+/**
+ * 규칙 전 평문으로 남은 비밀 칸, 그리고 열쇠를 바꾸는 중(SESSION_SECRET_PREV 있음)이면 예전 열쇠로 잠긴 칸을 지금 열쇠로 다시 잠근다.
+ * 돌려주는 값: resealed = 바꾼 칸 수, locked = 그러고도 지금 열쇠로 풀리지 않는 칸.
+ * 설정 저장과 같은 잠금 안에서 예전 열쇠를 「버린 열쇠」로 먼저 적는다. 버린 열쇠를 쥔 옛 서버의 비밀 칸 저장은 saveSettings 가 거절하므로,
+ * 늦게 끝나는 옛 서버의 저장도 앞이면 여기서 다시 잠기고 뒤면 저장되지 않는다: locked 가 비었으면 예전 열쇠를 빼도 된다.
+ * 웹 서버가 켤 때 부른다(instrumentation-node). 가져오기 작업에는 SESSION_SECRET 이 없어 부르지 않는다.
+ */
+export async function sealStoredSecrets(): Promise<{ resealed: number; locked: string[] }> {
   const keys = [...SECRET_KEYS];
-  const list = await rows<{ k: string; v: string }>(`SELECT k, v FROM app_setting WHERE k IN (${keys.map(() => "?").join(",")})`, keys, db);
-  return list.filter((r) => !opensNow(r.v)).map((r) => r.k);
+  const r = await tx(async (c) => {
+    const list = await rows<{ k: string; v: string }>(`SELECT k, v FROM app_setting WHERE k IN (?${", ?".repeat(keys.length)})`, [RETIRED, ...keys], c);
+    const retired = retiredOf(list.find((x) => x.k === RETIRED)?.v);
+    const mark = keyMarks();
+    if (mark.old && !retired.includes(mark.old))
+      await exec("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES (?, ?, ?, NULL) AS n ON DUPLICATE KEY UPDATE v = n.v, updated_at = n.updated_at",
+        [RETIRED, [...retired, mark.old].slice(-20).join(","), nowKst()], c);
+    // 버린 열쇠를 쥔 옛 서버가 뒤늦게 켜진 것이면 아무것도 다시 잠그지 않는다
+    const usable = !mark.now || !retired.includes(mark.now);
+    let resealed = 0;
+    const locked: string[] = [];
+    for (const x of list) {
+      if (x.k === RETIRED) continue;
+      const plain = usable && needsReseal(x.v) ? unseal(x.v) : null;
+      if (plain !== null) {
+        await exec("UPDATE app_setting SET v = ? WHERE k = ?", [seal(plain), x.k], c);
+        resealed++;
+      } else if (!opensNow(x.v)) locked.push(x.k);
+    }
+    return { resealed, locked };
+  }, SETTINGS_LOCK, { readCommitted: true });
+  if (r.resealed) forgetSettings();
+  return r;
 }
 
 /** db: 트랜잭션 안에서 부를 때 그 연결을 넘긴다(연결을 하나 더 기다리다 연결 묶음이 바닥나지 않게) */
@@ -135,6 +149,8 @@ export async function saveSettings(
       // 한 번도 저장한 적 없는 키는 기본값과 같으면 건드리지 않는다
       // (저장한 적 없는 세금 구분은 예전 이름 목록에서 넘겨받은 지금 값과 견준다)
       if (prev === undefined ? next === encodeSetting(k, parseSettings(raw)[k]) : prev === next) continue;
+      if (SECRET_KEYS.has(k) && next && retiredOf(raw[RETIRED]).includes(keyMarks().now ?? ""))
+        throw new FormError("서버가 새 버전으로 바뀌는 중이라 메일 비밀번호를 저장하지 못했습니다. 아무것도 바뀌지 않았습니다. 몇 분 뒤 화면을 새로 고쳐 다시 저장해 주세요.");
       await exec(
         `INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES (?, ?, ?, ?) AS new_row
          ON DUPLICATE KEY UPDATE v = new_row.v, updated_at = new_row.updated_at, updated_by = new_row.updated_by`,

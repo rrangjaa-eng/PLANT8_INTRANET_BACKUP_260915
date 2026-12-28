@@ -83,7 +83,14 @@ describe("오류 기록에서 실제 값 빼기", () => {
     // Next 가 부르는 자리(instrumentation)와 두 오류 화면이 같은 번호를 쓴다
     const src = (f: string) => fs.readFileSync(path.resolve(__dirname, "../src", f), "utf8");
     expect(src("instrumentation.ts")).toMatch(/export const onRequestError[\s\S]*logRequestError\(e, req\.path/);
-    for (const f of ["app/error.tsx", "app/global-error.tsx"]) expect(src(f)).toContain("<ErrorRef digest={error.digest} />");
+    for (const f of ["app/error.tsx", "app/global-error.tsx"]) expect(src(f)).toContain("<OopsBody error={error} />");
+    expect(src("components/OopsBody.tsx")).toContain("<ErrorRef digest={error.digest} />");
+  });
+  it("화면 주소는 「?」 앞까지만 남긴다(뒤에는 검색한 이름이 들어 있다)", () => {
+    const out: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((s) => (out.push(String(s)), true));
+    logError("action", "저장 실패", undefined, { path: "/partners?q=홍길동" });
+    expect(JSON.parse(out[0]).path).toBe("/partners");
   });
   it("코드가 만든 오류는 문구를 그대로 남긴다", () => {
     expect(errorSummary(new Error("자료 파일이 없습니다"))).toBe("자료 파일이 없습니다");

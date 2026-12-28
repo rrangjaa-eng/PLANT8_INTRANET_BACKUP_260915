@@ -5,7 +5,7 @@ import { showDate } from "@/lib/dates";
 import { won } from "@/lib/money";
 import { duePrefill, finishesPayment, isRejectAction, PAYMENT_ACTION_LABEL, paymentActions, type PaymentAction } from "@/lib/rules";
 import type { Member } from "@/lib/roles";
-import { PAYMENT_BODY, type Payment } from "@/lib/repo/payments";
+import { PAYMENT_BODY, PAYMENT_DELETE_VER, type Payment } from "@/lib/repo/payments";
 import { verOf } from "@/lib/action";
 import { dueSeenOf, ROUND_FIELD } from "@/lib/round";
 import { ConfirmButton } from "./Confirm";
@@ -41,10 +41,9 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
     <div className={compact ? "row-actions tight" : "row-actions"}>
       {acts.map((a) =>
         a === "delete" ? (
-          <ActionForm key={a} action={removePayment}>
+          <ActionForm key={a} ver={verOf(p, PAYMENT_DELETE_VER)} action={removePayment}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="back" value={back} />
-            <input type="hidden" name="_seen" value={verOf(p, PAYMENT_BODY)} />
             <DelButton message={`${what} 삭제하시겠습니까?`} label={!compact} what={compact ? `P.NO ${p.num} 페이먼트` : undefined} />
           </ActionForm>
         ) : isRejectAction(a) ? (

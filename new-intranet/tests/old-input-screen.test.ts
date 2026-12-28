@@ -27,7 +27,7 @@ const F = "a".repeat(64);
 
 describe("전환 뒤 예전 인트라넷 비교 표시", () => {
   beforeEach(() => {
-    s.state = { imported_ref: "sync/20261220T000000Z.fp.txt", pending_ref: null, checked_at: "2026-12-28 11:50:00", old_input_ref: null, old_input_note: null, old_input_fp: null, old_watched_ref: null, old_input_ack_fp: null };
+    s.state = { imported_ref: "sync/20261220T000000Z.fp.txt", pending_ref: null, checked_at: "2026-12-28 11:50:00", old_input_ref: null, old_input_note: null, old_input_sig: null, old_watched_ref: null, old_input_ack_at: null, old_input_ack_note: null };
     s.health = { checked: log(5, "2026-12-28 10:20:00", "확인"), failed: null };
   });
   it("비교를 마쳤으면 「입력 없음」과 마친 때(버킷을 본 때가 아니라)를 보인다", async () => {
@@ -54,23 +54,25 @@ describe("전환 뒤 예전 인트라넷 비교 표시", () => {
     expect(h).toContain("확인 중");
     expect(h).not.toContain(NONE);
   });
-  it("「확인함」은 지문을 보내고, 지문이 아직 없는 경고는 단추 대신 다음 회차를 안내한다", async () => {
-    Object.assign(s.state, { old_input_ref: "sync/20261228T000000Z.fp.txt", old_watched_ref: "sync/20261228T000000Z.fp.txt", old_input_note: "페이먼트 수정 2", old_input_fp: F });
-    expect(await html()).toContain(`name="fp" value="${F}"`);
+  it("「확인함」은 화면이 보인 경고(덤프)를 보내고 내용 지문은 화면에 없다. 비교를 마치지 못했으면 단추 대신 안내한다", async () => {
+    Object.assign(s.state, { old_input_ref: "sync/20261228T000000Z.fp.txt", old_watched_ref: "sync/20261228T000000Z.fp.txt", old_input_note: "페이먼트 수정 2", old_input_sig: F });
+    const shown = await html();
+    expect(shown).toContain('name="ref" value="sync/20261228T000000Z.fp.txt"');
+    expect(shown).not.toContain(F);
     // 새 자료를 아직 비교하지 못했거나 마지막 회차가 실패했으면 단추 대신 안내
     s.state.pending_ref = "sync/20261228T010000Z.fp.txt";
-    expect(await html()).not.toContain('name="fp"');
+    expect(await html()).not.toContain('name="ref"');
     s.state.pending_ref = null;
     s.health.failed = log(6, "2026-12-28 10:35:00", "이유");
     const f = await html();
-    expect(f).not.toContain('name="fp"');
+    expect(f).not.toContain('name="ref"');
     expect(f).toContain("비교를 마친 뒤에 「확인함」 단추가 보입니다");
     s.health.failed = null;
-    s.state.old_input_fp = null;
+    // 지문이 아직 없는(sql/098 전에 적힌) 경고도 화면이 보인 그 경고로 확인할 수 있다
+    s.state.old_input_sig = null;
     const h = await html();
     expect(h).toContain("예전 인트라넷 입력 있음");
-    expect(h).not.toContain('name="fp"');
-    expect(h).toContain("「확인함」 단추가 보입니다");
+    expect(h).toContain('name="ref"');
   });
   it("「전환 뒤 바뀐 것」도 비교를 마치지 못했으면 예전 쪽을 「없습니다」라고 하지 않는다", async () => {
     const page = (await import("@/app/(app)/settings/sync/after-cutover/page")).default;

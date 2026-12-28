@@ -42,7 +42,7 @@ export async function withCarry<T>(
 ): Promise<T> {
   return tx(async (c) => {
     const p = await one<{ project_edate: string | null; project_name: string | null } & InvoiceSource>("SELECT project_edate, project_name, invoice_money, invoice_date, invoice_price FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
-    if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
+    if (!p) throw new FormError("그사이 삭제된 프로젝트입니다.");
     return fn(c, { ...p, carry: await getCarry(proNum, c), year: await projectYearOf(proNum, c) });
   });
 }
@@ -52,8 +52,9 @@ export async function expectTotal(proNum: number, db: Db): Promise<number> {
   return Number((await one<{ n: number }>(`SELECT ${lineSumSql("quo_expect")} n FROM QUOTATION_LINE WHERE pro_num = ?`, [proNum], db))?.n ?? 0);
 }
 
-/** 이월 확정(toYear) 또는 되돌리기(null). 「그 해에 둠」 표시는 함께 지운다 */
-export async function setCarry(proNum: number, toYear: number | null, actor: Member, db: Db = pool()) {
+/** 이월 확정(toYear) 또는 되돌리기(null). 「그 해에 둠」 표시는 함께 지운다. db: 이미 프로젝트 행을 잠근 트랜잭션(withCarry·프로젝트 저장). 없으면 여기서 잠근다: 지워진 프로젝트에 이월만 남지 않게(setKept 도 같다) */
+export async function setCarry(proNum: number, toYear: number | null, actor: Member, db?: Db): Promise<void> {
+  if (!db) return withCarry(proNum, (c) => setCarry(proNum, toYear, actor, c));
   await exec(
     `INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?,?,NULL,?,?,?) AS new_row
      ON DUPLICATE KEY UPDATE to_year = new_row.to_year, kept_year = NULL, by_id = new_row.by_id, by_name = new_row.by_name, updated_at = new_row.updated_at`,
@@ -63,7 +64,8 @@ export async function setCarry(proNum: number, toYear: number | null, actor: Mem
 }
 
 /** 이월 후보에서 「그 해에 둠」(year) 또는 다시 후보로(null) */
-export async function setKept(proNum: number, year: number | null, actor: Member, db: Db = pool()) {
+export async function setKept(proNum: number, year: number | null, actor: Member, db?: Db): Promise<void> {
+  if (!db) return withCarry(proNum, (c) => setKept(proNum, year, actor, c));
   await exec(
     `INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?,NULL,?,?,?,?) AS new_row
      ON DUPLICATE KEY UPDATE kept_year = new_row.kept_year, by_id = new_row.by_id, by_name = new_row.by_name, updated_at = new_row.updated_at`,

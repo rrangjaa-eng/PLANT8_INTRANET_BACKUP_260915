@@ -10,7 +10,7 @@ import { one } from "./db";
 import { FormError } from "./form";
 import { sameVer, STALE_SAVE, verOf } from "./ver";
 
-/** 지문 견주기(삭제는 stale 에 STALE_DELETE): 잠근 뒤 읽은 지금 값(now)의 지문이 화면이 보낸 지문(sent)과 다르면 저장하지 않는다 */
+/** 지문 견주기(삭제는 stale 에 STALE_DELETE, tests/stale-delete.test.ts): 잠근 뒤 읽은 지금 값(now)의 지문이 화면이 보낸 지문(sent)과 다르면 저장하지 않는다 */
 export function checkSeen(sent: string, now: object | null | undefined, keys: readonly string[], stale: string = STALE_SAVE): void {
   if (!sameVer(sent, verOf(now, [...keys]))) throw new FormError(stale);
 }

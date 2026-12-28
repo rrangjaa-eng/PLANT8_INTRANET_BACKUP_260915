@@ -165,7 +165,7 @@ export function InputGuard() {
 
     const onUnload = (e: BeforeUnloadEvent) => {
       if (!isDirty()) return;
-      if (keptForReload()) return; // 새 버전 안내를 보고 새로고침하는 것: 적던 것은 적어 두었다가 다시 채운다
+      if (keptForReload()) return; // 새 버전 안내를 봤거나 저장의 답을 못 받고 새로고침하는 것: 적던 것은 적어 두었다가 다시 채운다
       e.preventDefault();
       e.returnValue = "";
     };

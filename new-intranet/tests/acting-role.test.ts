@@ -24,7 +24,7 @@ let up = false;
 let pro = 0;
 const who = async (id: string) => (await one<Member>("SELECT * FROM fone_member WHERE neo_id = ?", [id]))!;
 /** 화면에서 한 저장처럼: 로그인을 확인한 사람을 적고 저장한다 */
-const as = <T>(m: Member, fn: () => Promise<T>) => withOnceSlot("run", async () => { noteActing(m); return fn(); });
+const as = <T>(m: Member, fn: () => Promise<T>) => withOnceSlot(async () => { noteActing(m); return fn(); });
 const clean = async () => {
   await exec("DELETE FROM app_approval_log WHERE actor_id IN (?)", [[ME, LEAD]]);
   await exec("DELETE FROM app_audit_log WHERE actor_id IN (?)", [[ME, LEAD]]);

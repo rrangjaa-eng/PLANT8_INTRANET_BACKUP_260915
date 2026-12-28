@@ -39,3 +39,8 @@ export const sentValues = (kind: string): Values | null => list().find(mine(kind
 export function sendDone(token: string, r: { settled?: boolean }): void {
   if (r.settled) save(list().filter((x) => x.token !== token));
 }
+
+/** 보낸 내용만 지운다(표는 남는다): 로그아웃했거나 자료가 통째로 바뀌었다(FormKeeper.forgetKept) */
+export function forgetValues(): void {
+  save(list().map((x) => ({ ...x, values: undefined })));
+}

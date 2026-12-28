@@ -109,7 +109,7 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
       const back = (mine as Kept[]).filter((k) => !registered.has(k.once));
       // 맡긴 뒤에 더해 적은 줄은 그대로 둔다(같은 표의 줄은 맡긴 것으로)
       const more = listed().filter((k) => newLineTouched(k.v) && !back.some((x) => x.once === k.once));
-      const list = [...back, ...more].slice(0, MAX);
+      const list = [...back, ...more]; // 한도(MAX)를 넘어도 자르지 않는다: 자르면 말없이 사라진다. 더 추가하거나 저장할 때 알린다
       next.current += list.length;
       setRows(list.map((init, k) => ({ id: base + k, init })));
       return list.some((x) => newLineTouched(x.v));

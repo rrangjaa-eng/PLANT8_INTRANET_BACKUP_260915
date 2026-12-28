@@ -39,7 +39,7 @@ import {
 import { newOnceToken } from "@/lib/onceToken";
 import { lockTaxRules } from "@/lib/settings";
 import { TAX_NONE } from "@/lib/taxFormula";
-import { applyPaymentAction, deletePayment, dropFrozenCalc, freezePayCalcs, countPayments, getPayment, LinesMoved, listPayments, lockPaymentWithLines, madeBy, nextAwaiting, PAYMENT_LOCK_TX, PAYMENT_BODY, PAYMENT_VER, paymentUnfinished, QUEUE_ORDER, requestedAt, saveDueChecked, saveDuesChecked, savePayment } from "@/lib/repo/payments";
+import { applyPaymentAction, deletePayment, PAYMENT_DELETE_VER, dropFrozenCalc, freezePayCalcs, countPayments, getPayment, LinesMoved, listPayments, lockPaymentWithLines, madeBy, nextAwaiting, PAYMENT_LOCK_TX, PAYMENT_BODY, PAYMENT_VER, paymentUnfinished, QUEUE_ORDER, requestedAt, saveDueChecked, saveDuesChecked, savePayment } from "@/lib/repo/payments";
 import { dueSeenOf } from "@/lib/round";
 import { accountEdited, auditDue, dueChanges, sameMoneyOf } from "@/lib/repo/paymentSigns";
 import { payRecord } from "@/lib/repo/paymentAudit";
@@ -139,6 +139,8 @@ async function call(fn: (fd: FormData) => Promise<unknown>, m: Member, fields: R
   }
 }
 const actions = () => import("@/app/(app)/payments/actions");
+/** 화면에서 삭제 단추를 누른 것처럼, 지금 내용의 지문(_ver)과 함께 지운다 */
+const delPayment = async (n: number, me: Member) => deletePayment(n, me, verOf(await getPayment(n), PAYMENT_DELETE_VER));
 const seenOf = async (n: number) => verOf(await getPayment(n), PAYMENT_BODY);
 /** 지금 저장된 날짜를 본 화면에서 관리팀이 지급예정일을 저장한다 */
 const putDue = async (n: number, iso: string) => { const p = (await getPayment(n))!; return saveDueChecked(n, { iso, seen: dueSeenOf(p), shown: p.due_date ?? "" }, admin); };
@@ -374,7 +376,7 @@ describe("결재 흐름 (로컬 DB)", () => {
     if (!up) return ctx.skip();
     const { savePayDues } = await actions();
     const a = await pay(staff), b = await pay(staff), draft = await pay(staff, "100,000", false), gone = await pay(staff);
-    await deletePayment(gone, staff);
+    await delPayment(gone, staff);
     const none = await call(savePayDues, admin, { pick: [String(draft), String(gone)], due_date: "2031-06-01", back: "/payments" });
     expect(none).toMatch(new RegExp(`error=.*승인요청 전이거나 반려됨: P\\.NO ${draft} .*삭제됨: P\\.NO ${gone}`));
     // b 의 지급예정일 줄을 다른 연결이 잡고 있어 b 저장이 실패한다: 앞서 적은 a 도 되돌려진다
@@ -485,13 +487,13 @@ describe("결재 흐름 (로컬 DB)", () => {
   it("삭제: 화면을 연 뒤 내용이 바뀌었으면 지우지 않고, 목록이 보낸 지문으로는 지워진다", async (ctx) => {
     if (!up) return ctx.skip();
     const { removePayment } = await actions();
-    const n = await pay(staff), seen = await seenOf(n);
+    const n = await pay(staff), seen = await seenOf(n), old = verOf(await getPayment(n), PAYMENT_DELETE_VER);
     await exec("UPDATE QUOTATION_PAYMENT SET remark = '그사이 고침' WHERE num = ?", [n]);
-    expect(await call(removePayment, staff, { num: String(n), back: "/payments", _seen: seen })).toMatch(/error=.*그래서 지우지 않았습니다/);
+    expect(await call(removePayment, staff, { num: String(n), back: "/payments", _ver: old })).toMatch(/error=.*그래서 지우지 않았습니다/);
     expect(await call(removePayment, staff, { num: String(n), back: "/payments" })).toMatch(/error=.*그래서 지우지 않았습니다/);
     await expect(act(n, "leaderApprove", lead).then(() => applyPaymentAction(n, "adminApprove", admin, "", seen))).rejects.toThrow(/페이먼트나 묶인 항목의 내용이 바뀌었습니다/);
     const row = (await listPayments({ gyear: "all", pro_num: String(pro), search: String(n) }, admin, 0, 10)).list[0];
-    expect(await call(removePayment, admin, { num: String(n), back: "/payments", _seen: verOf(row, PAYMENT_BODY) })).toMatch(/msg=페이먼트를 삭제/);
+    expect(await call(removePayment, admin, { num: String(n), back: "/payments", _ver: verOf(row, PAYMENT_DELETE_VER) })).toMatch(/msg=페이먼트를 삭제/);
     expect(await getPayment(n)).toBeUndefined();
     expect(await rows("SELECT id FROM app_audit_log WHERE kind = 'payment' AND action = '삭제' AND target_num = ?", [n])).toHaveLength(1);
     await exec("DELETE FROM app_audit_log WHERE kind = 'payment' AND target_num = ?", [n]);
@@ -598,7 +600,7 @@ describe("결재 흐름 (로컬 DB)", () => {
       existing: p, proNum: pro, lineNums: p.line_nums, writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: CO, ver: verOf(p, PAYMENT_VER), request: () => requestTransition(staff, lead.neo_id),
       input: { pay_money: "100,000", tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: "고침" },
     });
-    await deletePayment(n, staff);
+    await delPayment(n, staff);
     const log = await rows<{ action: string; detail: string | null; title: string }>("SELECT action, detail, title FROM app_audit_log WHERE kind = 'payment' AND target_num = ? ORDER BY id", [n]);
     expect(log.map((x) => x.action)).toEqual(["추가", "수정", "승인요청", "삭제"]);
     expect(parseDetail(log[1].detail).changes).toEqual({ remark: ["처음", "고침"] });
@@ -694,7 +696,7 @@ describe("결재 흐름 (로컬 DB)", () => {
       await expect(pay(staff, "557,000")).rejects.toThrow(gone);
       await expect(act(n, "leaderApprove", lead)).rejects.toThrow(gone);
       await expect(act(n, "requestCancel", staff)).rejects.toThrow(gone);
-      await expect(deletePayment(draft, staff)).rejects.toThrow(gone);
+      await expect(delPayment(draft, staff)).rejects.toThrow(gone);
       expect(await getPayment(draft)).toBeTruthy();
       expect(await act(n, "adminApprove", admin)).toBeTruthy(); // 관리팀은 팀과 상관없이 볼 수 있다
     } finally {
@@ -743,7 +745,7 @@ describe("결재 흐름 (로컬 DB)", () => {
       ["관리팀 반려", admin, demoted, (me) => act(n, "adminReject", me, "확인")],
       ["지급예정일 한 건", admin, demoted, due],
       ["지급예정일 여러 건", admin, demoted, dues],
-      ["삭제", admin, demoted, (me) => deletePayment(n, me)],
+      ["삭제", admin, demoted, (me) => delPayment(n, me)],
       // 등록자의 요청 취소·승인요청, 팀장의 승인
       ["요청 취소", staff, moved, (me) => act(n, "requestCancel", me)],
       ["승인요청", staff, moved, (me) => pay(me, "778,000")],

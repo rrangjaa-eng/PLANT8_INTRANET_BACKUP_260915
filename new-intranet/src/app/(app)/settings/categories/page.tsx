@@ -1,8 +1,8 @@
+import { verOf } from "@/lib/ver";
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, sp } from "@/lib/form";
 import { CATE1_VER, CATE2_VER, categoryUsage, listCate1, listCate2 } from "@/lib/repo/masters";
-import { verOf } from "@/lib/action";
 import { isFixedCate1, isFixedCate2 } from "@/lib/cateRules";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";

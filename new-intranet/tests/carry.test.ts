@@ -17,7 +17,7 @@ import { deleteProject, insertProject, listProjects, projectYears } from "@/lib/
 import { getCarry, listCarry, projectYearOf, setCarry, setKept, withCarry } from "@/lib/repo/carry";
 import { deleteLedger, findForLedger, getLedger, listBasis, listLedger, saveLedger } from "@/lib/repo/ledger";
 import { dueOf, saveDue } from "@/lib/repo/paymentDue";
-import { applyPaymentAction, getPayment as getPay, PAYMENT_BODY, deletePayment, listPayments, saveDueChecked } from "@/lib/repo/payments";
+import { applyPaymentAction, getPayment as getPay, PAYMENT_BODY, deletePayment, PAYMENT_DELETE_VER, listPayments, saveDueChecked } from "@/lib/repo/payments";
 import { ACTOR_CHANGED } from "@/lib/audit";
 import { dueSeenOf } from "@/lib/round";
 import { verOf } from "@/lib/ver";
@@ -26,6 +26,8 @@ const askDue = async (iso: string) => {
   const p = (await getPay(pay))!;
   return { iso, seen: dueSeenOf(p), shown: p.due_date ?? "" };
 };
+/** 화면에서 삭제 단추를 누른 것처럼, 지금 내용의 지문(_ver)과 함께 지운다 */
+const delPayment = async (n: number, me: Member) => deletePayment(n, me, verOf(await getPay(n), PAYMENT_DELETE_VER));
 /** 결재자가 화면에서 본 내용의 지문(승인 단추가 보내는 _seen 과 같은 값) */
 const seenOf = async (n: number) => verOf(await getPay(n), PAYMENT_BODY);
 
@@ -171,7 +173,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (up) await dropClient("__tc");
   if (up) {
-    if (pay) await deletePayment(pay, admin);
+    if (pay) await delPayment(pay, admin);
     await exec("DELETE FROM fone_member WHERE neo_id = ?", [admin.neo_id]);
     if (pro) {
       await dropPayments("pro_num = ?", [pro]);
@@ -237,7 +239,7 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     go();
     expect([await first, await second]).toEqual([2026, 2027]);
     await setCarry(pro, null, admin);
-    await expect(withCarry(999999999, async () => 1)).rejects.toThrow(/지워진 프로젝트/);
+    await expect(withCarry(999999999, async () => 1)).rejects.toThrow(/삭제된 프로젝트/);
   });
 
   it("대조표는 적은 프로젝트만 나오고, 찾기에서는 이미 적은 것이 빠진다", async (ctx) => {
@@ -275,7 +277,7 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     await setCarry(pro, null, admin);
     expect([await has(2026), await has(2027)]).toEqual([true, false]);
     await saveDue(pay, "2099-12-31", admin);
-    await deletePayment(pay, admin);
+    await delPayment(pay, admin);
     expect(await one("SELECT pay_num FROM app_payment_due WHERE pay_num = ?", [pay])).toBeUndefined();
     pay = 0;
   });
@@ -329,7 +331,7 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     expect((await getPay(pay))?.REQ_ADMIN).toBe("N"); // 승인도 함께 되돌려진다
     expect((await applyPaymentAction(pay, "adminApprove", admin, "", await seenOf(pay), { iso: "2099-12-07", seen: old, shown: "2099-12-07" }))?.dueAfter).toBe("2099-12-11");
     expect(await dueOf(pay)).toBe("2099-12-11");
-    await deletePayment(pay, admin);
+    await delPayment(pay, admin);
     pay = 0;
   });
 

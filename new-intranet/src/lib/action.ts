@@ -1,13 +1,16 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 import { savesBlocked } from "./cutover";
+import { enterSave } from "./saveGate";
+import { fromOldData, OLD_DATA } from "./dataEpoch";
+import { currentUser } from "./session";
 import { RESTORE_HOLD_MSG, restoreHeld } from "./restoreHold";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { DB_LIMITS, exec, nowKst, one, type Db } from "./db";
+import { connLost, DB_LIMITS, exec, isUndone, nowKst, one, type Db } from "./db";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
-import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, madeParams, tokenUsed, unusedToken, withOnceSlot, writtenToken } from "./once";
+import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, keptResult, madeParams, tokenUsed, unusedToken, withOnceSlot, writtenToken } from "./once";
 import { FormError, GoneForm, StaleForm, stripMsg, withMsg } from "./form";
 import { logError, logSlow } from "./log";
 import { isOnceToken, newOnceToken } from "./onceToken";
@@ -73,10 +76,16 @@ export function dbMessage(e: unknown, refilled = true): string {
     return `지금 서버에 일이 몰려 ${DB_LIMITS.acquireMs / 1000}초 안에 처리하지 못했습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
   if (d.code === "COMMIT_UNKNOWN")
     return `저장하는 순간 서버 연결이 끊겨, 저장됐는지 확인하지 못했습니다. 화면을 새로 불러와 저장됐는지 먼저 확인해 주세요.${refilled ? REFILL_NOTE : ""}`;
+  // 저장이 몇 분이나 걸려 진행 중 표시가 치워진 때(db.keepGate). 그사이 전환이 시작됐을 수 있어 되돌렸다
+  if (d.code === "SAVE_EXPIRED")
+    return `저장이 너무 오래 걸려 멈췄습니다. 저장되지 않았으니 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
   if (d.code === "PROTOCOL_SEQUENCE_TIMEOUT")
     return `서버가 너무 오래 답하지 않아 멈췄습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
-  if (["ECONNREFUSED", "PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "ENOENT", "EPIPE"].includes(d.code ?? ""))
-    return `서버 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
+  // 보내던 도중 끊겼으면 저장됐는지 모른다. 되돌려진 것을 아는 저장(db.isUndone)과 처음부터 닿지 못한 것은 저장되지 않았다
+  if (connLost(e) && !isUndone(e))
+    return `서버 연결이 잠깐 끊겨 저장됐는지 확인하지 못했습니다. 저장됐는지 먼저 보고, 되지 않았으면 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
+  if (connLost(e) || ["ECONNREFUSED", "ENOENT"].includes(d.code ?? ""))
+    return `서버 연결이 잠깐 끊겼습니다. 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
   return "저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요. 계속되면 관리팀에 알려 주세요.";
 }
 
@@ -85,39 +94,93 @@ const ASTRAL = /[\u{10000}-\u{10FFFF}]/u;
 const SKIP = new Set(["pass", "neo_pass", "current", "next", "next2"]);
 
 /**
- * 저장 한 번에 걸린 시간을 잰다. 한도(SLOW.saveMs)를 넘기면 성공·실패·화면 이동과 상관없이 남긴다(경보가 온다).
+ * 저장 한 번에 걸린 시간을 잰다. 한도(SLOW.saveMs)를 넘기면 성공·실패와 상관없이 결과(됨·거절·오류)와 화면 주소를 함께 남긴다(경보가 온다).
  * 잠금·연결 기다림으로 모두가 몇 초씩 기다리는 일을 직원 불평보다 먼저 알려고(10명 동시 이용 점검)
  */
-export async function timed<T>(what: string, fn: () => Promise<T>): Promise<T> {
+export type Outcome = "됨" | "거절" | "오류";
+export async function timed<T>(what: string, fn: (done: (o: Outcome) => void) => Promise<T>): Promise<T> {
   const t0 = Date.now();
+  let outcome: Outcome = "오류";
   try {
-    return await fn();
+    return await fn((o) => (outcome = o));
   } finally {
     const ms = Date.now() - t0;
-    if (ms > SLOW.saveMs) logSlow("action", `${what}에 ${secText(ms)} 걸림`, { ms });
+    if (ms > SLOW.saveMs) logSlow("action", `${what}에 ${secText(ms)} 걸림(결과: ${outcome})`, { ms, path: await comingFrom("").catch(() => undefined) });
   }
 }
+/** 화면을 옮기며 끝난 동작의 결과: 오류 안내를 달고 돌아가거나 로그인·권한 안내로 보냈으면 거절 */
+const outcomeOf = (url: string): Outcome => (/[?&]error=/.test(url) || /^\/(login|denied)\b/.test(url) ? "거절" : "됨");
+
+/** 저장하는 직원. 로그인하지 않았으면 null(그 저장은 뒤에서 requireUser 가 돌려보낸다). DB 오류는 올린다: 누가 저장하는지 모른 채 저장하지 않는다 */
+async function saver() {
+  try {
+    return await currentUser();
+  } catch (e) {
+    if (typeof (e as DbErr).code === "string") throw e;
+    return null;
+  }
+}
+
+/** 자료가 통째로 바뀌기 전에 연 화면에서 온 저장(lib/dataEpoch.ts) */
+class OldData extends FormError {
+  constructor() {
+    super(OLD_DATA);
+  }
+}
+
+/** 저장 관문(saveGate.ts)을 지난다. 막혀 있으면 까닭을 안내한다. 돌려준 함수는 저장이 어떻게 끝나든 부른다 */
+async function enter(): Promise<() => Promise<void>> {
+  const who = await saver();
+  // 물어보는 사이 막힘이 풀렸으면 까닭이 없다: 한 번 더 들어가 본다
+  for (let i = 0; i < 2; i++) {
+    const leave = await enterSave(who);
+    if (leave) {
+      // 관문을 지난 뒤에 견준다: 이 저장이 끝나기 전에는 전환이 시작되지 못해 판이 바뀌지 않는다
+      const old = await fromOldData().catch(async (e) => {
+        await leave();
+        throw e;
+      });
+      if (!old) return leave;
+      await leave();
+      throw new OldData();
+    }
+    const blocked = await savesBlocked();
+    if (blocked) throw new FormError(blocked);
+  }
+  throw new FormError("지금 저장할 수 없습니다. 잠시 뒤 다시 저장해 주세요.");
+}
+
+/** 저장은 끝났는데(한 번용 표가 확정됨) 뒤이은 일(안내 만들기 등)이 실패했다. 「저장 안 됨」으로 알리면 다시 저장해 두 번 등록된다. 저장과 함께 맡긴 결과(once.keepResult)가 있으면 이어 붙인다 */
+const savedBut = () => {
+  const made = keptResult()?.msg;
+  return `저장했습니다. 다만 저장한 뒤 처리에서 오류가 났습니다. 다시 등록하지 말고 목록에서 확인해 주세요.${made ? ` 저장 결과: ${made}` : ""}`;
+};
 
 /**
  * 저장 동작 감싸개. 입력 오류(FormError)·DB 오류가 나도 영어 오류 화면 대신
  * 폼이 있던 화면으로 돌아가 한글 안내를 보여 준다. (입력값은 FormKeeper가 다시 채운다)
+ * duringCutover: 전환이 예약됐거나 진행 중이어도 받는다(전환 예약·취소). 되살리는 중에는 이것도 받지 않는다: 되살리면 사라진다.
+ * duringRestore: 되살리는 중에도 받는다(DB 에 쓰지 않는 로그인만. 막으면 아무도 화면을 볼 수 없다). what: 느림 기록에 적을 이름
  */
-export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects", opts: { duringCutover?: boolean; duringRestore?: boolean } = {}): Promise<T> {
-  return timed("저장", () => withOnceSlot("run", async () => {
+export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects", opts: { duringCutover?: boolean; duringRestore?: boolean; what?: string } = {}): Promise<T> {
+  return timed(opts.what ?? "저장", (done) => withOnceSlot(async () => {
+    let leave: (() => Promise<void>) | undefined;
     try {
       // 전환이 예약됐거나 진행 중이면 저장을 받지 않는다(저장해도 전환 때 사라진다). 로그인·예약 취소만 예외(duringCutover)
-      // DB 되살리기는 따로 본다: 전환 중에 되는 일도 되살리는 동안 저장하면 사라진다(5차 검토 60). 예외는 DB 에 쓰지 않는 것뿐(duringRestore, 로그인)
-      const blocked = !opts.duringCutover ? await savesBlocked() : !opts.duringRestore && (await restoreHeld()) ? RESTORE_HOLD_MSG : null;
-      if (blocked) throw new FormError(blocked);
+      // DB 되살리기는 따로 본다: 전환 중에 되는 일도 되살리는 동안 저장하면 사라진다(5차 검토 60)
+      if (!opts.duringCutover) leave = await enter();
+      else if (!opts.duringRestore && (await restoreHeld())) throw new FormError(RESTORE_HOLD_MSG);
       if (fd)
         for (const [k, v] of fd.entries())
           if (typeof v === "string" && !SKIP.has(k) && !k.startsWith("$") && ASTRAL.test(v))
             throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
       const out = await fn();
+      done("됨");
       onceLeftover();
       return out;
     } catch (e) {
       if (isRedirectError(e)) {
+        done(outcomeOf(getURLFromRedirectError(e)));
         // 만든 뒤 옮겨 가는 주소를 표에 적어 둔다: 같은 표가 다시 오면 그 화면으로 보낸다(firstTime)
         const url = getURLFromRedirectError(e), q = new URLSearchParams(url.split("#")[0].split("?")[1] ?? "");
         // 저장하지 않고 옮긴 것(권한 거절, 로그인 화면)은 표가 남는 것이 맞다
@@ -128,19 +191,25 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       if (e instanceof OnceMisuse) throw e;
       // 저장이 실패하면 한 번용 표도 그 트랜잭션과 함께 되돌아갔다(once.ts). 같은 화면에서 고쳐 다시 누를 수 있다
       const back = await comingFrom(fallback);
+      if (e instanceof DuplicateSubmit || e instanceof FormError) done("거절");
       if (e instanceof DuplicateSubmit) {
         const to = await againTo(e.token, back).catch((err) => {
           logError("once", "첫 저장의 결과를 읽지 못함", err, { path: back });
-          return withMsg(back, dbMessage(err), "error");
+          return withMsg(back, AGAIN_UNREAD, "error");
         });
         redirect(to);
       }
+      // 있던 화면으로 돌려보내지 않는다: 같은 번호의 다른 자료에 적던 내용이 다시 채워진다
+      if (e instanceof OldData) redirect(withMsg("/projects", e.message, "error"));
       // 비밀번호는 브라우저에 보관하지 않아 다시 채워지지 않는다. 적었던 사람에게만 알린다(빈칸으로 다시 저장하면 바꾸지 않고 끝난다)
       const pass = fd && !back.startsWith("/login") && [...SKIP].some((k) => fd.get(k)) ? " 비밀번호는 다시 채워지지 않으니 한 번 더 적어 주세요." : "";
       // 그 자료가 없어져 다른 화면으로 돌아가면 비밀번호를 다시 적을 칸도 없다
       if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e instanceof GoneForm ? e.message : e.message + pass, "error"));
-      logError("action", "저장 실패", e, { path: back });
-      redirect(withMsg(back, dbMessage(e) + pass, "error"));
+      const saved = !!writtenToken();
+      logError("action", saved ? "저장한 뒤 처리 실패" : "저장 실패", e, { path: back });
+      redirect(saved ? withMsg(keptResult()?.url ?? back, savedBut()) : withMsg(back, dbMessage(e) + pass, "error"));
+    } finally {
+      await leave?.();
     }
   }));
 }
@@ -168,27 +237,34 @@ export type Reply = {
   moved?: Moved;
 };
 export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
-  return timed("항목 저장", () => withOnceSlot("reply", async () => {
+  return timed("항목 저장", (done) => withOnceSlot(async () => {
+    let leave: (() => Promise<void>) | undefined;
     try {
-      const blocked = await savesBlocked();
-      if (blocked) throw new FormError(blocked);
+      leave = await enter();
       if (values.some((v) => typeof v === "string" && ASTRAL.test(v)))
         throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
       const out = await fn();
+      done(out.ok ? "됨" : "거절");
       onceLeftover();
       if (out.ok) await noteMade(out.href, out.msg, out.num);
       return settle(out);
     } catch (e) {
       unstable_rethrow(e);
       if (e instanceof OnceMisuse) throw e;
+      if (e instanceof DuplicateSubmit || e instanceof FormError) done("거절");
       if (e instanceof DuplicateSubmit)
         return againReply(e.token).catch((err) => {
           logError("once", "첫 저장의 결과를 읽지 못함", err);
-          return { ok: false, msg: dbMessage(err, false) };
+          return { ok: false, msg: AGAIN_UNREAD };
         });
       if (e instanceof FormError) return settle({ ok: false, msg: e.message, ...(e instanceof StaleForm ? { stale: true } : {}) });
-      logError("action", "항목 저장 실패", e);
-      return settle({ ok: false, msg: dbMessage(e, false) });
+      const saved = !!writtenToken();
+      logError("action", saved ? "항목을 저장한 뒤 처리 실패" : "항목 저장 실패", e, { path: await comingFrom("") });
+      if (!saved) return settle({ ok: false, msg: dbMessage(e, false) });
+      const made = keptResult();
+      return settle({ ok: true, msg: savedBut(), href: made?.url, num: made?.num });
+    } finally {
+      await leave?.();
     }
   }));
 }
@@ -203,6 +279,9 @@ const NO_TOKEN = "저장 확인 표시가 빠져 저장하지 않았습니다. �
 
 /** 같은 표가 두 번 왔을 때의 안내(첫 전송은 저장됨) */
 const AGAIN = "이미 저장되었습니다. 저장이 두 번 전송되어 한 번만 저장했습니다. 그 뒤에 고친 내용이 있으면 이 화면에서 다시 고쳐 주세요.";
+
+/** 이미 저장된 표인데 첫 저장의 결과를 읽지 못했다 */
+const AGAIN_UNREAD = "서버 연결이 잠깐 끊겼습니다. 앞서 보낸 저장의 결과를 확인하지 못했으니 잠시 뒤 다시 저장해 주세요. 두 번 저장되지는 않습니다.";
 
 /** 같은 표가 왔는데 보낸 내용이 첫 전송과 다를 때: 다시 저장하면 두 번 등록되므로 받지 않되, 저장된 것처럼 알리지 않는다 */
 export const CHANGED = "처음 보낸 내용은 이미 저장되었습니다. 이번에 보낸 내용은 처음 것과 달라, 두 번 등록되지 않게 저장하지 않았습니다. 저장된 내용을 열어 필요한 곳만 고쳐 주세요.";
@@ -267,14 +346,15 @@ async function againReply(token: string): Promise<Reply> {
  * 화면에는 <Once />를 넣고, 겹침·사용 중지 같은 검사보다 먼저 부른다: 거꾸로면 방금 내가 등록한 것과 겹친다고 잘못 알린다.
  * rows: 이미 있는 줄까지 함께 보내는 표(「일괄 저장」). 첫 저장으로 화면의 줄이 늘고 바뀌어, 사람이 고치지 않아도 다시 보낸 내용이 첫 전송과 다르다.
  *   그래서 다르면 거절하지 않고 새 저장으로 본다. 두 번 저장은 줄마다 막는다(고친 줄은 지문, 새 줄은 claimRow).
+ * kept: 전환 때 비우지 않는 자료(리저브 장부)를 만드는 저장이면 준다. 전환이 그 표도 남겨, 전환 전에 연 화면을 다시 보내도 두 번 등록되지 않는다.
  * 표는 그 요청의 첫 db.tx 가 저장과 함께 적는다(once.ts): 저장이 실패하면 표도 되돌아가고, 동시에 두 번 오면 늦은 쪽이 멈춘다.
  */
-export async function firstTime(fd: FormData, opts: { rows?: boolean } = {}): Promise<boolean> {
+export async function firstTime(fd: FormData, opts: { rows?: boolean; kept?: boolean } = {}): Promise<boolean> {
   const t = String(fd.get("_once") ?? "");
   if (!isOnceToken(t)) throw new FormError(NO_TOKEN);
   const sig = bodySig([...fd.entries()].filter(([k]) => !k.startsWith("_") && !k.startsWith("$")).map(([k, v]) => [k, typeof v === "string" ? v : v.name]));
   await pruneOnceTokens();
-  holdToken(t, sig);
+  holdToken(t, sig, opts.kept);
   const hit = await madeOf(t);
   if (!hit) return true;
   if (opts.rows && isChanged(hit)) {

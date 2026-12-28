@@ -7,11 +7,11 @@
  *   - 한 달 뒤 정리(가져오기 작업 CLOSE_ROLLBACK=1)가 이 DB들을 지운다.
  * 견주기는 diffTables 한 곳이다(두 쓰임이 같은 규칙: 기본 키로 줄을 맞추고, 칸 값은 글자 대소문자·끝 공백까지 구분).
  */
-import crypto from "node:crypto";
+import { createHash } from "node:crypto";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
-import { getSyncState } from "./cutover";
 import { one, pool, type Db } from "./db";
 import { isHiddenCol, isLegacyTable, isLocalOnlyCol, isMoneyCol, LEGACY_MONEY, legacyColLabel, legacyLabel } from "./legacyTables";
+import { getCutover, getSyncState } from "./cutover";
 import { sqlMoney, won } from "./money";
 import { showStamp } from "./dates";
 import { awsSql, cafe24Sql, type OriginTable } from "./origin";
@@ -28,8 +28,8 @@ export function syncDbs(live: string) {
     snapshot: `${live}_cutover`,
     /** 전환 뒤 예전 서버가 보낸 자료 가운데 비교를 마친 가장 새 것(화면·엑셀이 본다) */
     oldInput: `${live}_old_input`,
-    /** 감시가 새 덤프를 받아 비교하는 임시 DB. 비교를 마치면 oldInput 으로 바꾼다 */
-    oldInputNew: `${live}_old_input_new`,
+    /** 덤프를 받는 동안만 쓰는 곳. 다 받아 확인한 뒤 위 이름으로 옮긴다(sync-job.ts receiveDump) */
+    recv: `${live}_recv`,
   };
 }
 /** 지금 연결의 DB 이름(운영 DB). 이름을 환경 변수에서 따로 읽지 않는다 */
@@ -46,6 +46,21 @@ async function list<T>(db: Db | PoolConnection, sql: string, params: unknown[] =
 
 export async function dbExists(name: string, db: Db = pool()): Promise<boolean> {
   return (await list(db, "SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?", [name])).length > 0;
+}
+/**
+ * 비교 기준 DB(base·stage·oldInput)가 온전한가를 정하는 한 곳: 그 DB 안의 표시 표(app_dump_ref)에 적힌 덤프 이름.
+ * 다 받아 원본 지문과 맞은 뒤에만 적고(sync-job.ts receiveDump) 표와 함께 옮겨지므로, 표시가 있으면 그 덤프를 온전히 받은 것이다.
+ * DB 가 없거나 표시가 없으면(받다 만 것, 이 표시가 없던 버전이 만든 것) null: 가져오기 작업이 그 덤프로 다시 만든다(ensureDump).
+ */
+const DUMP_MARK = "app_dump_ref";
+export async function dumpRefOf(name: string, db: Db = pool()): Promise<string | null> {
+  const has = await list(db, "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?", [name, DUMP_MARK]);
+  if (!has.length) return null;
+  return (await list<{ ref: string }>(db, `SELECT ref FROM ${t(name, DUMP_MARK)}`))[0]?.ref ?? null;
+}
+export async function markDump(name: string, ref: string, db: Db = pool()) {
+  await db.query(`CREATE TABLE ${t(name, DUMP_MARK)} (ref VARCHAR(100) NOT NULL PRIMARY KEY)`);
+  await db.query(`INSERT INTO ${t(name, DUMP_MARK)} (ref) VALUES (?)`, [ref]);
 }
 /** 그 DB의 옛 표 이름(가나다 순) */
 export async function legacyTablesOf(dbName: string, db: Db = pool()): Promise<string[]> {
@@ -65,18 +80,6 @@ async function columnsOf(dbName: string, table: string, db: Db): Promise<{ name:
   return r.map((x) => ({ name: x.n, pk: x.k === "PRI" }));
 }
 
-/** 상세 자료 DB(oldInput)에 어느 덤프인지 적어 두는 표. app_ 로 시작해 옛 표 견주기에 들지 않는다 */
-const REF_TABLE = "app_old_input_ref";
-export async function noteOldInputRef(dbName: string, ref: string, db: Db = pool()) {
-  await db.query(`CREATE TABLE ${t(dbName, REF_TABLE)} (ref VARCHAR(100) NOT NULL)`);
-  await db.query(`INSERT INTO ${t(dbName, REF_TABLE)} (ref) VALUES (?)`, [ref]);
-}
-/** 상세 자료 DB 가 어느 덤프인가. DB 가 없거나 적힌 것이 없으면 null */
-export async function oldInputRef(dbName: string, db: Db = pool()): Promise<string | null> {
-  if (!(await list(db, "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?", [dbName, REF_TABLE])).length) return null;
-  return (await list<{ ref: string }>(db, `SELECT ref FROM ${t(dbName, REF_TABLE)} LIMIT 1`))[0]?.ref ?? null;
-}
-
 /** 전환 직후 옛 표 사진을 뜬다(있던 사진은 버린다). 옛 표 수를 돌려준다 */
 export async function snapshotLegacy(live: string, snapshot: string, db: Db = pool()): Promise<number> {
   await db.query(`DROP DATABASE IF EXISTS ${q(snapshot)}`);
@@ -91,7 +94,7 @@ export async function snapshotLegacy(live: string, snapshot: string, db: Db = po
 
 export type DiffKind = "추가" | "수정" | "삭제";
 export type Cell = string | null;
-export type RowDiff = { kind: DiffKind; key: string; cols: string[]; before: Record<string, Cell> | null; after: Record<string, Cell> | null; /** 가린 칸 값의 지문. 견주기에만 쓰고 화면·엑셀·기록에 내보내지 않는다 */ seal?: string };
+export type RowDiff = { kind: DiffKind; key: string; cols: string[]; before: Record<string, Cell> | null; after: Record<string, Cell> | null };
 export type TableDiff = {
   table: string;
   label: string;
@@ -112,8 +115,9 @@ const cell = (table: string, col: string, v: unknown): Cell => (raw(v) !== null 
  * before DB와 after DB의 옛 표를 기본 키로 맞춰 견준다. rowLimit = 표마다 돌려줄 줄 수(null 이면 모두, 0 이면 건수만).
  * 어느 한쪽에만 있는 표는 그 표의 줄이 모두 추가(또는 삭제)된 것으로 센다.
  * 기본 키로 맞출 수 없는 표는 내용이 똑같은 줄끼리 짝지어, 짝 없는 줄을 추가·삭제로 센다(건수만 세면 건수가 같을 때 고친 것을 놓친다).
+ * onRow: 줄마다 가리기 전의 값으로 부른다(watchDiff 의 지문). 돌려주는 줄에는 가린 값만 있다.
  */
-export async function diffTables(before: string, after: string, rowLimit: number | null = 0, db: Db = pool()): Promise<TableDiff[]> {
+export async function diffTables(before: string, after: string, rowLimit: number | null = 0, db: Db = pool(), onRow?: (what: unknown[]) => void): Promise<TableDiff[]> {
   const names = [...new Set([...(await legacyTablesOf(before, db)), ...(await legacyTablesOf(after, db))])].sort();
   const out: TableDiff[] = [];
   for (const n of names) {
@@ -122,17 +126,6 @@ export async function diffTables(before: string, after: string, rowLimit: number
     const base: TableDiff = { table: n, label: legacyLabel(n), added: 0, changed: 0, deleted: 0, note: null, columns: (ac.length ? ac : bc).map((c) => c.name), rows: [] };
     const pk = ac.filter((c) => c.pk).map((c) => c.name);
     const pkB = bc.filter((c) => c.pk).map((c) => c.name);
-    // 가린 칸(비밀번호)만 바뀐 것도 지문이 달라지게 줄마다 값의 지문을 붙인다. 짧은 비밀번호를 대 보아 풀지 못하게 그 목록의 가린 값 전체를 열쇠로 쓴다
-    const hidden = (ac.length ? ac : bc).map((c) => c.name).filter((c) => isHiddenCol(n, c));
-    let key = "";
-    if (hidden.length && rowLimit !== 0) {
-      const [from, cols] = bc.length ? [before, bc] : [after, ac];
-      const has = hidden.filter((c) => cols.some((x) => x.name === c));
-      const vals = has.length ? await list<Record<string, unknown>>(db, `SELECT ${has.map(q).join(", ")} FROM ${t(from, n)}`) : [];
-      key = JSON.stringify(vals.map((r) => JSON.stringify(has.map((c) => raw(r[c])))).sort());
-    }
-    const seal = (r: Record<string, unknown>, p: string) =>
-      hidden.length ? { seal: crypto.createHmac("sha256", key).update(JSON.stringify(hidden.map((c) => raw(r[`${p}${c}`])))).digest("hex") } : {};
     if (!pk.length || pk.join() !== pkB.join()) {
       base.note = !bc.length ? "전환 때 없던 목록" : !ac.length ? "지금은 없는 목록" : "번호가 없는 목록이라 고친 건은 삭제 1·추가 1로 셈";
       const same = (ac.length ? ac : bc).map((c) => c.name).filter((c) => !isLocalOnlyCol(n, c) && (!ac.length || !bc.length || bc.some((b) => b.name === c)));
@@ -152,14 +145,16 @@ export async function diffTables(before: string, after: string, rowLimit: number
         });
       };
       const [plus, minus] = [unpaired(aRows, bRows), unpaired(bRows, aRows)];
+      for (const x of plus) onRow?.([n, "추가", x.sig]);
+      for (const x of minus) onRow?.([n, "삭제", x.sig]);
       base.added = plus.length;
       base.deleted = minus.length;
       if (!plus.length && !minus.length) continue;
       const lim = rowLimit === null ? undefined : rowLimit && Math.max(1, Math.floor(rowLimit));
       const vals = (r: Record<string, unknown>) => Object.fromEntries(Object.keys(r).map((c) => [c, cell(n, c, r[c])]));
       const keyOf = (r: Record<string, unknown>) => (ac.length ? pk : pkB).map((k) => String(r[k] ?? "")).join("·");
-      for (const { r } of plus.slice(0, lim)) base.rows.push({ kind: "추가", key: keyOf(r), cols: [], before: null, after: vals(r), ...seal(r, "") });
-      for (const { r } of minus.slice(0, lim)) base.rows.push({ kind: "삭제", key: keyOf(r), cols: [], before: vals(r), after: null, ...seal(r, "") });
+      for (const { r } of plus.slice(0, lim)) base.rows.push({ kind: "추가", key: keyOf(r), cols: [], before: null, after: vals(r) });
+      for (const { r } of minus.slice(0, lim)) base.rows.push({ kind: "삭제", key: keyOf(r), cols: [], before: vals(r), after: null });
       out.push(base);
       continue;
     }
@@ -182,22 +177,42 @@ export async function diffTables(before: string, after: string, rowLimit: number
       const bCols = bc.map((c) => c.name);
       const aCols = ac.map((c) => c.name);
       const sel = (cols: string[], alias: string, p: string) => cols.map((c) => `${alias}.${q(c)} AS ${q(p + c)}`).join(", ");
-      for (const r of await list<Record<string, unknown>>(db, `SELECT ${sel(aCols, "a", "a:")} ${missing(after, before)}${order}${lim}`))
-        base.rows.push({ kind: "추가", key: keyOf(r, "a:"), cols: [], before: null, after: pick(r, aCols, "a:"), ...seal(r, "a:") });
+      const real = (r: Record<string, unknown>, cols: string[]) => cols.map((c) => [c, raw(r[`a:${c}`])]);
+      for (const r of await list<Record<string, unknown>>(db, `SELECT ${sel(aCols, "a", "a:")} ${missing(after, before)}${order}${lim}`)) {
+        onRow?.([n, "추가", keyOf(r, "a:"), real(r, aCols.filter((c) => !isLocalOnlyCol(n, c)))]);
+        base.rows.push({ kind: "추가", key: keyOf(r, "a:"), cols: [], before: null, after: pick(r, aCols, "a:") });
+      }
       for (const r of await list<Record<string, unknown>>(db, `SELECT ${sel(aCols, "a", "a:")}, ${sel(bCols, "b", "b:")} ${changedFrom}${order}${lim}`)) {
         const cols = cmp.filter((c) => {
           const [x, y] = [r[`b:${c}`], r[`a:${c}`]];
           return !(x === y || (x != null && y != null && String(x) === String(y)));
         });
-        base.rows.push({ kind: "수정", key: keyOf(r, "a:"), cols, before: pick(r, bCols, "b:"), after: pick(r, aCols, "a:"), ...seal(r, "a:") });
+        onRow?.([n, "수정", keyOf(r, "a:"), real(r, cols)]);
+        base.rows.push({ kind: "수정", key: keyOf(r, "a:"), cols, before: pick(r, bCols, "b:"), after: pick(r, aCols, "a:") });
       }
-      for (const r of await list<Record<string, unknown>>(db, `SELECT ${sel(bCols, "a", "b:")} ${missing(before, after)}${order}${lim}`))
-        base.rows.push({ kind: "삭제", key: keyOf(r, "b:"), cols: [], before: pick(r, bCols, "b:"), after: null, ...seal(r, "b:") });
+      for (const r of await list<Record<string, unknown>>(db, `SELECT ${sel(bCols, "a", "b:")} ${missing(before, after)}${order}${lim}`)) {
+        onRow?.([n, "삭제", keyOf(r, "b:")]);
+        base.rows.push({ kind: "삭제", key: keyOf(r, "b:"), cols: [], before: pick(r, bCols, "b:"), after: null });
+      }
     }
     out.push(base);
   }
   return out;
 }
+/**
+ * 전환 뒤 감시: 무엇이 달라졌는지 한 줄(note)과 내용 지문(sig). 달라진 것이 없으면 null.
+ * 건수가 같아도 다른 줄·다른 값이면 지문이 달라진다. 비밀번호·키처럼 화면에서 가리는 칸도 실제 값으로 지문을 낸다(값은 지문 밖으로 나가지 않는다).
+ * 로그인만 해도 바뀌는 칸은 넣지 않는다
+ */
+export async function watchDiff(before: string, after: string, db: Db = pool()): Promise<{ note: string; sig: string } | null> {
+  const h = createHash("sha256");
+  const d = await diffTables(before, after, null, db, (what) => h.update(JSON.stringify(what)));
+  const note = diffSummary(d);
+  if (!note) return null;
+  h.update(JSON.stringify(d.map((x) => [x.table, x.added, x.changed, x.deleted])));
+  return { note, sig: h.digest("hex") };
+}
+
 /** 「프로젝트 추가 1·수정 2, 페이먼트 추가 1」 같은 한 줄(바뀐 것이 없으면 "") */
 export function diffSummary(d: TableDiff[]): string {
   return d
@@ -205,19 +220,6 @@ export function diffSummary(d: TableDiff[]): string {
     .map((x) => `${x.label} ${[["추가", x.added], ["수정", x.changed], ["삭제", x.deleted]].filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join("·")}`)
     .join(", ");
 }
-/**
- * 바뀐 줄 전체의 지문(바뀐 것이 없으면 null). diffTables(…, null)의 결과로 부른다: 줄이 잘렸으면 뒤쪽 차이를 놓친다.
- * 「확인함」과 경고가 새 입력을 이것으로 가린다. 건수 한 줄(diffSummary)은 같은 건을 다시 고치면 같다.
- * 로그인만 해도 바뀌는 칸은 넣지 않고, 가린 칸은 줄의 seal 로 넣는다
- */
-export function diffFingerprint(d: TableDiff[]): string | null {
-  const hit = d.filter((x) => x.added + x.changed + x.deleted);
-  if (!hit.length) return null;
-  const vals = (table: string, r: Record<string, Cell> | null) => Object.entries(r ?? {}).filter(([c]) => !isLocalOnlyCol(table, c));
-  const body = hit.map((x) => [x.table, x.added, x.changed, x.deleted, x.rows.map((r) => [r.kind, r.key, vals(x.table, r.after ?? r.before), r.seal ?? ""])]);
-  return crypto.createHash("sha256").update(JSON.stringify(body)).digest("hex");
-}
-
 /**
  * 엑셀 칸 하나로: 화면과 같은 표기(금액 쉼표·날짜 점), 앞 0이 있거나 긴 숫자 글자(계좌·전화)는 글자로 남게.
  * 수식처럼 보이는 글자(=·+·-·@ 로 시작)는 앞에 ' 를 붙여 막되, 숫자(음수 포함)에는 붙이지 않는다(「'-281680」처럼 보였다).
@@ -327,22 +329,22 @@ export async function cutoverReport(before: string, live: string, ref: string, a
 /** live = 전환 뒤 새 인트라넷에서 바뀐 것(전환 직후 사진 → 지금), old = 전환 뒤 예전 인트라넷에 들어온 것(전환에 쓴 자료 → 예전 쪽 가장 새 자료) */
 export type AfterPart = "live" | "old";
 export const AFTER_PART_LABEL: Record<AfterPart, string> = { live: "전환 뒤 새 인트라넷에서 바뀐 것", old: "전환 뒤 예전 인트라넷에 들어온 것" };
-/** 상세 자료가 화면에 적힌 비교 결과와 다른 덤프일 때(비교를 마무리하는 중이거나 운영 DB 만 되살린 때) */
-export const OLD_APART = "예전 인트라넷 자료를 다시 비교하는 중이라 지금은 보여 주지 않습니다. 다음 자동 가져오기(매시 5·20·35·50분) 뒤에 화면을 새로 고쳐 주세요.";
+/** 견줄 두 자료가 온전하지 않거나 화면에 적힌 비교 결과와 다른 덤프일 때(비교를 마무리하는 중이거나 운영 DB 만 되살린 때) */
+export const OLD_APART = "견줄 자료를 다시 준비하고 있습니다. 다음 자동 가져오기(보통 15분 안) 뒤에 새로 고쳐 주세요. 계속 이러면 예전 인트라넷 자료 파일이 이미 지워진 것이니 시스템 담당에게 알려 주세요.";
 export async function afterCutoverDiff(part: AfterPart, rowLimit: number | null): Promise<{ diff: TableDiff[] } | { why: string }> {
   const names = syncDbs(await liveDb());
-  const [before, after] = part === "live" ? [names.snapshot, names.live] : [names.stage, names.oldInput];
-  if (!(await dbExists(before)))
-    return { why: part === "live" ? "전환 직후 사진이 없습니다(전환 전이거나, 한 달 뒤 정리로 지웠습니다)." : "전환에 쓴 예전 인트라넷 자료가 없습니다(전환 전이거나, 한 달 뒤 정리로 지웠습니다)." };
-  if (!(await dbExists(after))) return { why: "전환 뒤 예전 인트라넷에서 온 새 자료가 없습니다." };
-  if (part === "live") return { diff: await diffTables(before, after, rowLimit) };
-  // 예전 쪽 상세 자료는 화면에 적힌 비교 결과(old_watched_ref)와 같은 덤프일 때만 보인다. 읽는 사이 바뀌었으면 두 자료가 섞였을 수 있어 이것도 보이지 않는다
-  const same = async () => {
-    const [has, st] = [await oldInputRef(after), await getSyncState()];
-    return has && has === st?.old_watched_ref ? has : null;
-  };
-  const ref = await same();
-  if (!ref) return { why: OLD_APART };
-  const diff = await diffTables(before, after, rowLimit);
-  return (await same()) === ref ? { diff } : { why: OLD_APART };
+  if (part === "live") {
+    if (!(await dbExists(names.snapshot))) return { why: "전환 직후 사진이 없습니다(전환 전이거나, 한 달 뒤 정리로 지웠습니다)." };
+    return { diff: await diffTables(names.snapshot, names.live, rowLimit) };
+  }
+  const [cut, st] = [await getCutover(), await getSyncState()];
+  if (cut?.status !== "done" || cut.closed_at) return { why: "전환에 쓴 예전 인트라넷 자료가 없습니다(전환 전이거나, 한 달 뒤 정리로 지웠습니다)." };
+  if (!st?.old_watched_ref) return { why: "전환 뒤 예전 인트라넷에서 온 새 자료가 없습니다." };
+  // 온전히 받은 것끼리, 화면에 적힌 비교 결과(old_watched_ref)와 같은 덤프일 때만 보인다. 반쯤 받은 것과 견주면 있던 자료가 모두 새 입력처럼 보인다.
+  // 읽는 사이 바뀌었으면 두 자료가 섞였을 수 있어 이것도 보이지 않는다
+  const whole = async () =>
+    !!cut.dump_ref && (await dumpRefOf(names.stage)) === cut.dump_ref && (await dumpRefOf(names.oldInput)) === st.old_watched_ref && (await getSyncState())?.old_watched_ref === st.old_watched_ref;
+  if (!(await whole())) return { why: OLD_APART };
+  const diff = await diffTables(names.stage, names.oldInput, rowLimit);
+  return (await whole()) ? { diff } : { why: OLD_APART };
 }

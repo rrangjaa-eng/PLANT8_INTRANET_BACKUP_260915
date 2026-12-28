@@ -15,8 +15,10 @@ import { nextCode } from "@/lib/projectCode";
 import { childCounts, codePrefixFor, deleteProject, getProject, insertProject, issuedMax, lockOpenProject, maxCodeForYear, projectSeen, PROJECT_VER, rejectProject, reopenLeaderReview, setProjectFlag, updateProject } from "@/lib/repo/projects";
 import { getLines, insertLine, lineSums } from "@/lib/repo/lines";
 import { editLineCells } from "./lineEdit";
-import { applyPaymentAction, PAYMENT_BODY, PAYMENT_VER, PAYEE_CHANGED, deletePayment, execSum, getPayment, LinesChanged, paymentAmount, paymentForLine, savePayment, savePaymentAmount } from "@/lib/repo/payments";
+import { applyPaymentAction, PAYMENT_BODY, PAYMENT_VER, PAYEE_CHANGED, deletePayment, PAYMENT_DELETE_VER, execSum, getPayment, LinesChanged, paymentAmount, paymentForLine, savePayment, savePaymentAmount } from "@/lib/repo/payments";
 import { verOf } from "@/lib/ver";
+/** 화면에서 삭제 단추를 누른 것처럼, 지금 내용의 지문(_ver)과 함께 지운다 */
+const delPayment = async (n: number, me: Member) => deletePayment(n, me, verOf(await getPayment(n), PAYMENT_DELETE_VER));
 /** 결재자가 화면에서 본 내용의 지문(승인 단추가 보내는 _seen 과 같은 값) */
 const seenOf = async (n: number) => verOf(await getPayment(n), PAYMENT_BODY);
 /** 수정 화면이 보내는 지문(_ver): 프로젝트·법인카드 */
@@ -282,8 +284,8 @@ describe("업무 흐름 (로컬 DB)", () => {
     await editLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 150000, company: "__t업체", remark: "", adjust: false }, staff.neo_id);
 
     // 삭제하면 줄은 다시 '페이먼트등록'
-    expect(await deletePayment(payNum, admin)).not.toBeNull();
-    expect(await deletePayment(payNum, admin)).toBeNull();
+    expect(await delPayment(payNum, admin)).not.toBeNull();
+    expect(await delPayment(payNum, admin)).toBeNull();
     expect((await getLines(proNum, [l1, l2])).map((l) => l.pay_status)).toEqual([LINE_STATUS.registered, LINE_STATUS.registered]);
 
     // 법카 2줄 → 견적 줄 2개(견적 0, 실행 = 금액), 수정해도 작성자 유지. 카드는 등록된 것만 받는다(masters.holdCard)

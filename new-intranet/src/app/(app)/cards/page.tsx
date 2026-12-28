@@ -1,3 +1,4 @@
+import { verOf } from "@/lib/ver";
 import { DateInput } from "@/components/DateInput";
 import Link from "next/link";
 import { canSeeProject, choiceOf, teamChoices } from "@/lib/roles";

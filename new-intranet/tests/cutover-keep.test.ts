@@ -17,6 +17,7 @@ const INNER = [
   "app_cutover", "app_cutover_pass", "app_sync_state", "app_sync_take", "app_partner_account_keep", // 전환·가져오기 상태
   "app_project_gone", // 새 인트라넷에서 지운 예전 프로젝트: 전환 때 다시 지우는 데 쓴다
   "app_migration", "app_session_cut",
+  "app_save_running", "app_saver", // 저장 관문이 쓰는 「지금 저장 중」·「최근 저장한 사람」
 ];
 
 describe("전환 때 남는 것", () => {

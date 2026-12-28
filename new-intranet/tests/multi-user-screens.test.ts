@@ -198,7 +198,7 @@ describe("인쇄", () => {
 
 describe("오류 화면", () => {
   it("저장되지 않았다고 단정하지 않고 목록에서 먼저 확인하게 한다", () => {
-    const s = read("src/app/error.tsx");
+    const s = read("src/components/OopsBody.tsx"); // app/error.tsx·global-error.tsx 가 함께 쓰는 안내
     expect(s).not.toMatch(/저장은 되지 않았/);
     expect(s).toMatch(/확인하지 못했습니다[^<]*목록에서[^<]*확인/);
   });

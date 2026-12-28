@@ -8,7 +8,7 @@ import { Toast } from "./Toast";
  * owner: 적은 쪽(되채우기 한 번이 한 쪽이다). 같은 쪽이 다시 부르면 바꿔 적고, 빈 목록이면 지운다(늦게 칸이 생겨 채웠을 때). 다른 쪽이 남긴 것은 건드리지 않는다:
  * 예전엔 폼마다 한 자리라, 버린 예전 계좌를 알린 뒤 같은 폼을 다시 채우면 앞 글이 지워졌다(5차 검토 24).
  * 글이 같아도 합치지 않는다: 서로 다른 항목일 수 있다(5차 검토 63).
- * 지우는 것은 사람이 「닫기」를 누를 때와 다른 사람이 로그인할 때뿐이다. 화면을 옮기거나 새로 읽어도 남도록 이 창(sessionStorage)에도 적어 둔다:
+ * 지우는 것은 사람이 「닫기」를 누를 때와 로그아웃하거나 다른 사람이 로그인할 때, 전환·되살리기로 자료가 바뀌었을 때뿐이다. 화면을 옮기거나 새로 읽어도 남도록 이 창(sessionStorage)에도 적어 둔다:
  * 예전엔 업체등록을 고치러 옮겨 가기만 해도 옮겨 적을 계좌가 사라졌다.
  */
 const WHY = {
@@ -52,6 +52,11 @@ export function leave(by: unknown, items: readonly Left[]) {
 }
 export function clearLeft() {
   if (!left.size) return;
+  left.clear();
+  changed();
+}
+/** 창에 적어 둔 것까지 버린다(로그아웃 등, FormKeeper.forgetKept). 새로 열린 화면은 아직 읽어 들이지 않아 clearLeft 로는 남는다 */
+export function forgetLeft() {
   left.clear();
   changed();
 }

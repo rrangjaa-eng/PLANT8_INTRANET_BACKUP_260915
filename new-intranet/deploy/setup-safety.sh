@@ -22,29 +22,43 @@ gexists gcloud run services describe "$SERVICE" --region="$REGION" || { echo "�
 step "1/5 API 켜기(감시·기록)"
 gcloud services enable monitoring.googleapis.com logging.googleapis.com iam.googleapis.com >/dev/null
 
+# DB 설정·계정·권한을 바꾸기 전부터 마지막 경보를 만들 때까지 운영 잠금을 쥔다(배포·비밀 바꾸기·되살리기와 겹치지 않게)
+web_account_new
+trap lock_drop EXIT
+lock_take setup || exit 1
+
 step "2/5 운영 DB 보호(삭제 보호·백업 ${BACKUP_DAYS}개 보관)"
 db_protect >/dev/null
 check_db_protection
 
 step "3/5 웹 전용 계정으로 바꾸기"
 web_account
+# 가장 새 설정이 아니라 지금 직원 접속을 받는 버전이 쓰는 계정을 본다: 접속이 이전 버전에 묶여 있으면 둘이 다르고,
+# 그때 기본 계정 권한을 떼면 직원이 쓰는 버전이 DB·비밀을 못 읽는다
+serving_sa() { local j; j="$(serving_json)" && jq -r '.spec.serviceAccountName // empty' <<<"$j"; }
 URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
-NOW_SA="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(spec.template.spec.serviceAccountName)')"
+NOW_SA="$(serving_sa)" || { echo "직원 접속을 받는 버전을 확인하지 못해 멈춥니다(기본 계정 권한은 떼지 않았습니다)."; exit 1; }
 if [ "$NOW_SA" != "$WEB_SA" ]; then
-  # 같은 이미지·설정 그대로 실행 계정만 바꾼 새 버전을 띄운다. 로그인 화면이 안 뜨면 앞 계정으로 되돌리고 멈춘다
-  gcloud run services update "$SERVICE" --region="$REGION" --service-account="$WEB_SA" --quiet >/dev/null
-  if ! curl -fsS --retry 5 --retry-delay 5 --retry-all-errors --max-time 30 "$URL/login" | grep -q "로그인 하기"; then
+  WEB="$(web_json)"
+  [ "$(_serving_rev "$WEB")" = "$(jq -r '.status.latestCreatedRevisionName' <<<"$WEB")" ] || {
+    echo "직원 접속이 가장 새 버전으로 가고 있지 않아(배포가 도중에 멈췄거나 이전 버전으로 되돌림) 웹 전용 계정으로 바꾸지 않고 멈춥니다. 기본 계정 권한은 떼지 않았습니다."
+    echo "GitHub Actions 「Run workflow」로 배포해 접속이 새 버전으로 넘어간 뒤 이 명령을 다시 돌리세요."; exit 1; }
+  # 같은 이미지·설정 그대로 실행 계정만 바꾼 새 버전을 띄운다. 그 버전이 정말 접속을 받고 로그인 화면이 떠야 한다. 아니면 앞 계정으로 되돌리고 멈춘다
+  locked gcloud run services update "$SERVICE" --region="$REGION" --service-account="$WEB_SA" --quiet >/dev/null
+  if [ "$(serving_sa)" != "$WEB_SA" ] || ! curl -fsS --retry 5 --retry-delay 5 --retry-all-errors --max-time 30 "$URL/login" | grep -q "로그인 하기"; then
     echo "웹 전용 계정으로 바꾼 뒤 로그인 화면이 뜨지 않아 되돌립니다(기본 계정 권한은 떼지 않았습니다)."
-    gcloud run services update "$SERVICE" --region="$REGION" --service-account="${NOW_SA:-$(run_default_sa)}" --quiet >/dev/null
+    locked gcloud run services update "$SERVICE" --region="$REGION" --service-account="${NOW_SA:-$(run_default_sa)}" --quiet >/dev/null
     exit 1
   fi
+  # 새 버전을 만들었으니 함께 도는 것도 다시 맞춘다. 못 맞추면 까닭을 적고, 다음 정해진 배포가 맞춘다
+  follow_web || true
 fi
 echo "웹이 웹 전용 계정으로 돕니다: $URL"
 
 step "4/5 기본 계정 권한 떼기·자동 배포 계정 맞추기"
 # 자동 배포 계정부터 맞춘다(DB 설정 읽기·웹 계정 쓰기). 아래 기본 계정 점검에서 멈춰도 다음 자동 배포는 돌 수 있게
 if gexists gcloud iam service-accounts describe "$DEPLOY_SA"; then
-  bash "$HERE/setup-github-deploy.sh" "$PROJECT_ID"
+  LOCK_ID="$LOCK_ID" bash "$HERE/setup-github-deploy.sh" "$PROJECT_ID"
 else
   echo "자동 배포 계정이 없어 건너뜁니다."
 fi
@@ -72,6 +86,7 @@ else
   echo "기본 계정에 비밀·DB 권한 없음 확인"
 fi
 
+# 경보까지 잠금을 쥔 채 만든다: 가져오기 작업이 있는지 본 뒤 stop-sync.sh 가 작업과 경보를 지우거나, 이 스크립트 둘이 같은 경보를 두 번 만들지 않게
 step "5/5 경보"
 TOKEN="$(gcloud auth print-access-token)"
 API="https://monitoring.googleapis.com/v3/projects/${PROJECT_ID}"
@@ -106,8 +121,8 @@ for f in "$HERE"/alerts/*.json; do
   title="$(jq -r .displayName <<<"$body")"
   tmp="$(mktemp)"; printf '%s' "$body" > "$tmp"
   old="$(jq -r --arg t "$title" '[.[] | select(.displayName == $t) | .name][0] // empty' <<<"$POLICIES")"
-  if [ -n "$old" ]; then gcloud monitoring policies update "$old" --policy-from-file="$tmp" >/dev/null; echo "  고침: $title"
-  else gcloud monitoring policies create --policy-from-file="$tmp" >/dev/null; echo "  만듦: $title"; fi
+  if [ -n "$old" ]; then locked gcloud monitoring policies update "$old" --policy-from-file="$tmp" >/dev/null; echo "  고침: $title"
+  else locked gcloud monitoring policies create --policy-from-file="$tmp" >/dev/null; echo "  만듦: $title"; fi
   rm -f "$tmp"
 done
 echo

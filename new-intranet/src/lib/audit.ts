@@ -13,7 +13,7 @@ import { exec, nowKst, one, rows, txGone, type Db, pool } from "./db";
 import type { Member } from "./roles";
 import { holdMemberRow, holdRole } from "./actorRole";
 import { likeOf, orderSql, sqlText, type Sort } from "./sort";
-import { errorSummary, logError } from "./log";
+import { errorSummary, logError, logWarn } from "./log";
 import { isDerived, parseDetail } from "./auditLabels";
 import { maskAccountNo, maskNumbersIn } from "./bankAccount";
 import { RESTORE_LOST_MARK, restoreHeld } from "./restoreHold";
@@ -180,12 +180,27 @@ function throwIfUndone(err: unknown, db: Db) {
 /** 화면에 보이려고 읽을 때 만든 칸(isDerived)을 뺀다: 저장하지 않은 값이 「바뀐 칸」으로 남고, 바뀐 것이 없는 저장도 기록된다 */
 export const ownCols = (kind: string, row: object) => Object.fromEntries(Object.entries(row).filter(([k]) => !isDerived(kind, k)));
 /**
+ * DB 를 되살리는 동안에도 받는 두 가지(로그인·열람)는 그 DB 가 통째로 바뀌면서 기록이 함께 사라질 수 있다. 서버 기록에도 한 줄 남긴다
+ * (docs/operations.md 「DB 되살리기」). 되살리는 중인지 알 수 없을 때(DB 가 잠깐 없음)도 남긴다. 이름·업체명·계좌는 적지 않는다.
+ * 돌려주는 값: 되살리는 중인 것이 확실한가
+ */
+async function noteWhileRestoring(actor: Actor, e: AuditEntry, db: Db): Promise<boolean> {
+  const held = await restoreHeld(undefined, db).catch(() => null);
+  if (held !== false) logWarn("audit", `되살리는 중 ${e.kind === "login" ? e.action : `${VIEW_ACTION}(${e.kind})`}: ${actor.neo_id || "-"}${e.num ? ` 번호 ${e.num}` : ""}`);
+  return held === true;
+}
+
+/**
  * 기록 한 건. 수정인데 바뀐 칸이 없으면 남기지 않는다(false).
  * db 를 넘기면 그 트랜잭션 안에서 쓴다(본 작업이 취소되면 기록도 함께 취소).
  */
 export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promise<boolean> {
   // 아래 try 는 기록 오류를 삼키므로, 저장을 취소해야 하는 확인은 그 앞에서 한다
   await holdActor(actor, db);
+  if (e.kind === "login" || e.action === VIEW_ACTION) await noteWhileRestoring(actor, e, db);
+  return write(actor, e, db);
+}
+async function write(actor: Actor, e: AuditEntry, db: Db): Promise<boolean> {
   try {
     let detail: Record<string, unknown> | null = null;
     const own = (row: object) => ownCols(e.kind, row);
@@ -236,26 +251,21 @@ const VIEW_SAME_MIN = 10;
  * 남기지 못해도 화면은 그대로 보인다(audit 와 같음). 같은 사람·종류·번호·메모가 10분 안에 또 오면 남기지 않는다.
  */
 export async function auditView(actor: Actor, e: { kind: AuditKind; num?: number | null; pro?: number | null; title: string; note?: string }, db: Db = pool()): Promise<boolean> {
-  try {
-    const note = maskNumbersIn((e.note ?? "").slice(0, 1000));
-    // DB 를 되살리는 동안 DB 에 적은 것은 곧 사라진다: 로그인과 같이 서버 로그에만 남긴다
-    if (await restoreHeld(undefined, db)) {
-      console.log(`[audit] 되살리는 중 열람 ${actor.neo_id || "-"} ${e.kind} ${e.num ?? ""}`.trim());
-      return false;
-    }
-    const now = nowKst();
-    const dup = await one(
-      `SELECT 1 FROM app_audit_log WHERE actor_id = ? AND action = ? AND kind = ? AND target_num <=> ? AND created_at >= DATE_SUB(?, INTERVAL ${VIEW_SAME_MIN} MINUTE)
-         AND detail <=> ? LIMIT 1`,
-      [actor.neo_id || "-", VIEW_ACTION, e.kind, e.num || null, now, note ? JSON.stringify({ note }) : null],
-      db,
-    );
-    if (dup) return false;
-    return await audit(actor, { kind: e.kind, action: VIEW_ACTION, num: e.num, pro: e.pro, title: e.title, note: note || undefined }, db);
-  } catch (err) {
-    logError("audit", "열람 기록 실패", err);
-    return false;
-  }
+  const note = maskNumbersIn((e.note ?? "").slice(0, 1000));
+  const entry: AuditEntry = { kind: e.kind, action: VIEW_ACTION, num: e.num, pro: e.pro, title: e.title, note: note || undefined };
+  // DB 를 되살리는 동안 DB 에 적은 것은 곧 사라진다: 서버 기록에만 남긴다
+  if (await noteWhileRestoring(actor, entry, db)) return false;
+  // 앞서 남겼는지 확인하지 못해도(되살리는 동안 DB 가 잠깐 없음 등) 기록은 해 본다: 겹쳐 남는 것이 빠지는 것보다 낫다
+  const dup = await one(
+    `SELECT 1 FROM app_audit_log WHERE actor_id = ? AND action = ? AND kind = ? AND target_num <=> ? AND created_at >= DATE_SUB(?, INTERVAL ${VIEW_SAME_MIN} MINUTE)
+       AND detail <=> ? LIMIT 1`,
+    [actor.neo_id || "-", VIEW_ACTION, e.kind, e.num || null, nowKst(), note ? JSON.stringify({ note }) : null],
+    db,
+  ).catch((err) => {
+    logError("audit", "앞선 열람 기록을 확인하지 못함", err);
+    return undefined;
+  });
+  return dup ? false : write(actor, entry, db);
 }
 
 /**
@@ -341,13 +351,22 @@ export async function listAudit(f: AuditFilter, offset: number, limit: number, s
 }
 
 /**
- * 최근 몇 분 안에 무언가를 저장한 사람(이름 차례). 로그인·열람, 되살리기로 사라진 저장, 가져오기 작업(system)은 빼고 저장(추가·수정·삭제·결재 등)만 센다.
+ * 최근 몇 분 안에 무언가를 저장했거나 저장을 시도한 사람(이름 차례). 로그인·열람, 되살리기로 사라진 저장, 가져오기 작업(system)은 빼고 저장(추가·수정·삭제·결재 등)만 센다.
+ * 변경 기록과 「저장을 시작한 사람」(app_saver, saveGate.enterSave)을 함께 본다: 저장은 됐는데 변경 기록만 못 남긴 사람도 나오게.
+ * 저장을 눌렀다가 거절된 사람도 나올 수 있지만, 빠뜨리는 것보다 낫다. 이름은 가장 최근에 적힌 것(이름을 바꿨으면 바꾼 이름)
  * 전환 예약 화면이 「지금 예약하면 이 사람들의 저장이 막힌다」를 보이는 데 쓴다(예약 전 「입력 멈추고 20분 기다리기」를 지켰는지).
  */
-export async function recentEditors(minutes: number): Promise<{ id: string; name: string }[]> {
+export async function recentEditors(minutes: number, db: Db = pool()): Promise<{ id: string; name: string }[]> {
   const list = await rows<{ id: string; name: string }>(
-    `SELECT actor_id id, COALESCE(actor_name, actor_id) name FROM (${lastNames(`created_at >= DATE_SUB(?, INTERVAL ? MINUTE) AND ${LIVE_SAVES.sql} AND actor_id <> ?`)}) t ORDER BY name, id`,
-    [nowKst(), minutes, ...LIVE_SAVES.params, SYSTEM_ACTOR],
+    `SELECT id, COALESCE(name, id) name FROM (
+       SELECT id, name, ROW_NUMBER() OVER (PARTITION BY id ORDER BY at DESC, seq DESC) rn FROM (
+         SELECT actor_id id, actor_name name, created_at at, id seq FROM app_audit_log
+          WHERE created_at >= DATE_SUB(?, INTERVAL ? MINUTE) AND ${LIVE_SAVES.sql} AND actor_id <> ?
+         UNION ALL SELECT actor_id, actor_name, at, 0 FROM app_saver WHERE at >= DATE_SUB(?, INTERVAL ? MINUTE)
+       ) x
+     ) t WHERE rn = 1 ORDER BY name, id`,
+    [nowKst(), minutes, ...LIVE_SAVES.params, SYSTEM_ACTOR, nowKst(), minutes],
+    db,
   );
   // 이름이 같은 사람은 아이디를 붙여 가린다
   return list.map((r) => (list.some((x) => x.id !== r.id && x.name === r.name) ? { ...r, name: `${r.name}(${r.id})` } : r));

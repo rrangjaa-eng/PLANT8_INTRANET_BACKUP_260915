@@ -20,7 +20,7 @@ function secret(): Uint8Array {
   return new TextEncoder().encode(s);
 }
 
-/** cut: 이 로그인의 로그인 끊기 판 번호(members.cutSessions). 로그인하거나 비밀번호를 바꾼 그 트랜잭션에서 읽은 값을 넘긴다 */
+/** cut: 비밀번호를 확인하기 전에 읽은 로그인 끊기 판(members.sessionCut). 그 뒤 비밀번호가 바뀌었거나 로그인이 막혔으면 이 로그인은 처음부터 통하지 않는다. 비밀번호를 바꾼 저장은 그 트랜잭션에서 읽은 값을 넘긴다 */
 export async function startSession(neoNo: number, cut: number) {
   // 로그인 유지 시간: 시스템 설정 (기본 24시간, 옛 인트라넷과 같게)
   const MAX_AGE = (await getSettings()).sessionHours * 3600;
@@ -78,7 +78,7 @@ export const currentUser = cache(async (): Promise<Member | null> => {
   // DB가 잠깐 끊긴 것은 로그아웃이 아니다: 오류로 올려 "잠시 뒤 다시" 안내가 보이게 한다
   const r = await getSessionMember(no);
   if (!r || !canLogin(r)) return null;
-  // 비밀번호를 바꿨거나 로그인이 막혔던 계정: 그보다 먼저 받은 로그인은 통하지 않는다
+  // 비밀번호를 바꿨거나 로그인이 막혔던 계정: 그보다 먼저 비밀번호를 확인한 로그인은 통하지 않는다
   if (!sessionValid(mine, r.cut_at)) return null;
   const { cut_at: _cut, ...m } = r;
   return m as Member;

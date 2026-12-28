@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { NEXT_ACTION_NOT_FOUND, NEXT_UNRECOGNIZED_ACTION, STALE_MSG, isStaleVersion } from "@/lib/staleVersion";
+import { NEXT_ACTION_NOT_FOUND, NEXT_UNRECOGNIZED_ACTION, STALE_MSG, isNotRun, isStaleVersion } from "@/lib/staleVersion";
 
 const next = (f: string) => fs.readFileSync(path.join(process.cwd(), "node_modules/next/dist", f), "utf8");
 
@@ -24,6 +24,8 @@ describe("옛 화면 저장 알아보기", () => {
     expect(isStaleVersion(new Error(NEXT_ACTION_NOT_FOUND))).toBe(true);
     const chunk = new Error("Loading chunk 123 failed.");
     expect(isStaleVersion(chunk)).toBe(true);
+    // 저장되지 않은 것이 확실한 것은 앞의 둘뿐이다: 화면 조각은 저장이 끝난 뒤 새 화면을 그리다 못 받기도 한다
+    expect([un, new Error(NEXT_ACTION_NOT_FOUND), chunk].map(isNotRun)).toEqual([true, true, false]);
     const named = new Error("x");
     named.name = "ChunkLoadError";
     expect(isStaleVersion(named)).toBe(true);
@@ -34,7 +36,10 @@ describe("옛 화면 저장 알아보기", () => {
   it("안내는 사용자가 정한 글, 오류 화면·줄 저장·줄 추가가 함께 쓴다", () => {
     expect(STALE_MSG).toBe("새 버전이 나왔습니다. 새로고침 뒤 다시 저장해 주세요.");
     const src = (f: string) => fs.readFileSync(path.join(process.cwd(), f), "utf8");
-    for (const f of ["src/app/error.tsx", "src/app/global-error.tsx"]) expect(src(f)).toMatch(/isStaleVersion\(error\)/);
+    // 두 오류 화면은 같은 안내·같은 「적던 내용 다시 채우기」 표시를 쓴다. data-oops 가 있어야 FormKeeper 가 오류 화면인지 안다
+    for (const f of ["src/app/error.tsx", "src/app/global-error.tsx"]) expect(src(f), f).toMatch(/ data-oops="">\s*<OopsBody error=\{error\} \/>/);
+    const oops = src("src/components/OopsBody.tsx");
+    expect(oops).toMatch(/isStaleVersion\(error\)/);
     // 폼을 보내지 않는 저장이 오류를 받는 곳은 둘이다: 표의 줄(RowToasts.useRowAct)과 작은 창(useAsk)
     for (const f of ["RowToasts.tsx", "useAsk.ts"]) expect(src(`src/components/${f}`), f).toMatch(/staleNotice\(e\) \|\|/);
     for (const f of ["LineCells", "NewLineRows", "LineOrder"]) {
@@ -43,8 +48,13 @@ describe("옛 화면 저장 알아보기", () => {
     }
     // 새 버전인지 가리는 규칙은 lib/staleVersion 하나
     expect(src("src/components/FormKeeper.tsx")).not.toMatch(/unstable_isUnrecognizedActionError/);
+    // 로그인이 풀리면 이동이 오류로 던져진다: 삼키면 로그인 화면으로 가지 못하고 연결 오류로 알린다(FormKeeper.movedAway)
+    expect(next("client/components/router-reducer/reducers/server-action-reducer.js")).toMatch(/reject\(\(0, _redirect\.getRedirectError\)/);
     // 오류 화면은 적던 내용 다시 채우기 표시를 그대로 남긴다(FormKeeper)
-    expect(src("src/app/error.tsx")).toContain("useEffect(markRetry, [])");
+    expect(oops).toMatch(/markRetry\(\);\s+setKept\(keptForm\(\)\);/); // 정말 적혀 있을 때만 「다시 채워집니다」라고 한다
+    // 저장됐는지 모를 때(화면 조각 못 받음)는 다시 저장하라고 먼저 말하지 않는다. 보관하지 않는 칸도 알린다
+    expect(oops.match(/\{STALE_DO\}/g)).toHaveLength(1);
+    expect(oops).toContain("비밀번호와 첨부 파일은 보관하지 않으니");
   });
 });
 
@@ -52,7 +62,7 @@ describe("옛 화면 저장 알아보기", () => {
 describe("새 버전이 나와 저장이 안 됐을 때 적던 내용", () => {
   const src = (f: string) => fs.readFileSync(path.join(process.cwd(), "src", f), "utf8");
   const fk = src("components/FormKeeper.tsx");
-  it("새 버전 탓일 때만 안내하고 적어 둔다: 연결 끊김에는 적어 두지 않는다(이미 등록된 항목이 되살아나지 않게)", async () => {
+  it("새 버전 탓일 때만 새 버전 안내를 한다. 보낸 저장이 없는 화면은 떠날 때 적어 두지 않는다", async () => {
     vi.stubGlobal("document", { querySelector: () => null });
     vi.stubGlobal("location", { pathname: "/projects/1/lines" });
     const box: Record<string, string> = {};
@@ -68,7 +78,7 @@ describe("새 버전이 나와 저장이 안 됐을 때 적던 내용", () => {
   it("스스로 새로 열지 않고, 떠나는 순간의 것(안내 뒤에 더 적은 것까지)을 적는다. 적었을 때만 「떠날까요?」를 묻지 않는다", () => {
     expect(fk).not.toMatch(/location\.reload/);
     expect(fk).toMatch(/\[window, "pagehide", keptForReload\]/);
-    expect(fk).toMatch(/if \(!old \|\| document\.querySelector\("\[data-oops\]"\)\) return false;\s*const p = pack\(null\);\s*return !!p && store\(/);
+    expect(fk).toMatch(/if \(!\(old \|\| unsure\(\)\) \|\| location\.pathname === "\/login" \|\| document\.querySelector\("\[data-oops\]"\)\) return false;\s*const p = pack\(waiting \? sentRec : null\);\s*return !!p && store\(/);
     expect(src("components/InputGuard.tsx")).toMatch(/if \(!isDirty\(\)\) return;\s*if \(keptForReload\(\)\) return;/);
     expect(src("components/tabStore.ts")).toMatch(/memory\.set\(key, JSON\.stringify\(value\)\);\s*return false;/); // 못 적는 브라우저에서는 그대로 묻는다
   });

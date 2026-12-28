@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { syncDbs } from "@/lib/afterCutover";
 import { describe, expect, it } from "vitest";
+import { HOLD, ROTATE, UPLOAD, fakeLock, fakeLockCurl } from "./opsFakes";
 
 const root = process.cwd();
 const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
@@ -17,12 +18,23 @@ const PROJECT = cfg("PROJECT_ID"), DB = cfg("DB");
 const DONE = "2026-12-28T01:02:03.123456Z";
 const run = (name: string, over: object = {}) => ({ metadata: { name, creationTimestamp: "2099-01-01T00:00:00Z" }, spec: {}, status: { completionTime: DONE }, ...over });
 
+/** 가짜 gcloud 앞에 넣는 것: 운영 잠금(lock 파일)과, 비밀 바꾸기·되살리기가 도는 중이 아니라는 답(hold 파일이 있으면 되살리기가 안 끝남) */
+const LOCKS = `${fakeLock("$D")}case "$*" in
+  "run jobs describe ${ROTATE} "*) echo NOT_FOUND >&2; exit 1;;
+  "sql databases describe ${HOLD} "*) [ -e "$D/hold" ] && exit 0; echo NOT_FOUND >&2; exit 1;;
+esac
+`;
+/** 지금 직원 접속을 받는 웹 한 벌(이미지 지문·커밋·비밀 판). 가져오기 작업·받는 곳도 같은 것을 쓴다 */
+const SERVICE_JSON = JSON.stringify({ status: { traffic: [{ revisionName: "r-1", percent: 100 }], latestReadyRevisionName: "r-1", latestCreatedRevisionName: "r-1" } });
+const REV_JSON = JSON.stringify({ spec: { containers: [{ image: "web@sha256:1", env: [{ name: "APP_COMMIT", value: "c1" }, { name: "WEB_COMMIT", value: "c1" }, { name: "DB_PASSWORD", valueFrom: { secretKeyRef: { key: "5" } } }] }] } });
 /** 가짜 명령 폴더. files = 이름 → bash 몸통. 부른 인자는 log 에 「이름 인자」로 남는다 */
 function fakes(files: Record<string, string>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "steps-"));
   const log = path.join(dir, "log");
   fs.writeFileSync(log, "");
   for (const [n, body] of Object.entries({ sleep: "", ...files })) fs.writeFileSync(path.join(dir, n), `#!/usr/bin/env bash\necho "${n} $*" >> "${log}"\nD="${dir}"\n${body}\n`, { mode: 0o755 });
+  // 운영 잠금을 지우는 주소만 답한다. curl 을 따로 준 시험은 그것을 쓴다
+  if (!("curl" in files)) fakeLockCurl(dir);
   return { dir, calls: () => fs.readFileSync(log, "utf8") };
 }
 function sh(f: { dir: string }, args: string[], input = "", env: Record<string, string> = {}) {
@@ -38,7 +50,7 @@ const lines = scripts.flatMap((f) => read(f).split("\n").map((l, i) => ({ at: `$
 
 describe("gcloud --filter", () => {
   /** 스크립트에서 --filter 글자를 모두 꺼내 셸이 푼 모양으로 만든다 */
-  const vars: Record<string, string> = { JOB_SA: "a@p.iam.gserviceaccount.com", RUN_SA: "a@p.iam.gserviceaccount.com", title: "인트라넷: 가" };
+  const vars: Record<string, string> = { JOB_SA: "a@p.iam.gserviceaccount.com", RUN_SA: "a@p.iam.gserviceaccount.com", title: "인트라넷: 가", CLONE: "restore-1-1" };
   const filters = lines.flatMap(({ at, l }) => [...l.matchAll(/--filter=(?:'([^']*)'|"((?:\\.|[^"\\])*)")/g)].map((m) => ({
     at, l, filter: m[1] ?? m[2].replace(/\\(.)/g, "$1").replace(/\$\{?(\w+)\}?/g, (_, v: string) => { if (!(v in vars)) throw new Error(`${at}: ${v} 의 시험 값을 vars 에 더하세요`); return vars[v]; }),
   })));
@@ -48,6 +60,7 @@ describe("gcloud --filter", () => {
     [/jobs executions list/, [run("on", { status: {} }), run("new", { status: undefined })], [run("off")]],
     [/sql operations list/, [{ status: "RUNNING" }, { status: "PENDING" }], [{ status: "DONE" }]],
     [/get-iam-policy/, [iam("roles/cloudsql.admin", "a")], [iam("roles/cloudsql.admin", "b"), { bindings: { role: "roles/x" } }]],
+    [/sql backups list/, [{ description: "되살리기 전 restore-1-1" }], [{ description: "되살리기 전 restore-2-2" }, {}]],
     [/monitoring policies list/, [{ displayName: "인트라넷: 가" }], [{ displayName: "인트라넷: 나" }, {}]],
   ];
   const lib = "/opt/google-cloud-sdk";
@@ -109,7 +122,7 @@ describe("있는가 묻기(gexists)와 버킷", () => {
 });
 
 describe("전환 스크립트(cutover.sh)가 기다리다 끊겼을 때", () => {
-  const cut = (list: string) => sh(fakes({ gcloud: `case "$*" in "run jobs execute"*) echo "연결이 끊김" >&2; exit 1;; *"executions list"*) ${list};; esac` }), ["deploy/cutover.sh", PROJECT], "전환\n");
+  const cut = (list: string) => sh(fakes({ gcloud: `${LOCKS}case "$*" in "run jobs execute"*) echo "연결이 끊김" >&2; exit 1;; *"executions list"*) ${list};; esac` }), ["deploy/cutover.sh", PROJECT], "전환\n");
   const mine = { spec: { template: { spec: { containers: [{ env: [{ name: "FULL_REPLACE", value: "1" }] }] } } } };
   const json = (v: unknown) => `echo '${JSON.stringify(v)}'`;
   it("아직 도는 중이면 실패했다고 하지 않는다", () => {
@@ -150,9 +163,13 @@ describe("전환 스크립트(cutover.sh)가 기다리다 끊겼을 때", () => 
 function syncFakes() {
   const f = fakes({ gcloud: `
 bad="$(cat "$D/fail" 2>/dev/null || true)"; [ -z "$bad" ] || case "$*" in *"$bad"*) echo "빌드 실패" >&2; exit 1;; esac
-v="$(cat "$D/ver" 2>/dev/null || echo 0)"
+${LOCKS}v="$(cat "$D/ver" 2>/dev/null || echo 0)"
 label() { for a in "$@"; do case "$a" in --labels=*|--update-labels=*) echo "\${a#*=ec2-paste=}" > "$D/label";; --remove-labels=*) rm -f "$D/label";; esac; done; }
 case "$*" in
+  "run services describe"*"--format=json"*) echo '${SERVICE_JSON}';;
+  "run revisions describe"*|"run jobs describe"*"--format=json"*) echo '${REV_JSON}';;
+  "scheduler jobs pause"*) echo PAUSED > "$D/sched";;
+  "scheduler jobs resume"*) echo ENABLED > "$D/sched";;
   "secrets describe intranet-sync"*"labels"*) cat "$D/label" 2>/dev/null || true;;
   "secrets describe intranet-sync"*) [ "$v" != 0 ] || { echo NOT_FOUND >&2; exit 1; };;
   "secrets create intranet-sync"*) cat > "$D/tok1"; echo 1 > "$D/ver"; label "$@";;
@@ -164,7 +181,7 @@ case "$*" in
   "storage cp"*) cp "$3" "$D/install.sh";;
   "storage sign-url"*) echo https://signed.example.invalid;;
   *"value(status.url)"*) echo https://upload.example.invalid;;
-  *"value(state)"*) echo ENABLED;;
+  *"value(state)"*) cat "$D/sched" 2>/dev/null || echo ENABLED;;
   *"value("*) case "$*" in *get-iam-policy*) ;; *) echo x;; esac;;
 esac
 exit 0` });
@@ -230,6 +247,39 @@ describe("업로드 토큰 바꾸기(setup-sync.sh)가 도중에 끊겼을 때",
   });
 });
 
+describe("다시 설치(setup-sync.sh)할 때 꺼져 있던 15분 자동 실행", () => {
+  const JOB_ON = /gcloud scheduler jobs resume \S+ --location=/;
+  it("사람이 꺼 둔 것은 켜지 않고, 끈 까닭이 끝났으면 켜는 명령을 끝 안내에도 적는다", () => {
+    const s = syncFakes();
+    s.put("sched", "PAUSED");
+    const r = s.go();
+    expect(r.status, r.out).toBe(0);
+    expect([s.get("sched"), s.get("lock")]).toEqual(["PAUSED", ""]);
+    expect(s.calls()).not.toContain("scheduler jobs resume");
+    expect(r.out).toContain("15분 자동 실행은 꺼져 있던 그대로 두었습니다");
+    expect(r.out.slice(r.out.indexOf("■ 6/6"))).toMatch(JOB_ON);
+    expect(r.out).not.toContain("15분 안에 자동 실행");
+  });
+  it("되살리기가 도중에 멈춰 꺼 둔 것이면 켜는 명령 대신 되살리기 안내를 보게 한다", () => {
+    const s = syncFakes();
+    s.put("sched", "PAUSED"); s.put("hold", "");
+    const r = s.go();
+    // 되살리기가 안 끝났으면 다른 단계에서 먼저 멈춰도 된다. 어느 쪽이든 켜지 않는다
+    expect(s.get("sched")).toBe("PAUSED");
+    expect(s.calls()).not.toContain("scheduler jobs resume");
+    expect(r.out).toContain("DB 되살리기가 도중에 멈췄을 때");
+    expect(r.out).not.toMatch(JOB_ON);
+  });
+  it("켜져 있으면 그대로 두고 따로 알리지 않는다", () => {
+    const s = syncFakes();
+    const r = s.go();
+    expect(r.status, r.out).toBe(0);
+    expect(s.calls()).not.toMatch(/scheduler jobs (pause|resume)/);
+    expect(r.out).toContain("15분 안에 자동 실행");
+    expect(r.out).not.toContain("꺼져 있던");
+  });
+});
+
 /** ec2-sync.sh 의 정해진 경로를 임시 폴더로 바꿔 돌린다 */
 function ec2(opt: { last?: boolean; locked?: boolean; moving?: boolean; force?: boolean; reject?: boolean }) {
   const f = fakes({ curl: opt.reject ? "exit 22" : "", stat: "echo 0", flock: opt.locked ? "exit 1" : "" });
@@ -266,12 +316,14 @@ describe("예전 서버 설치의 첫 올리기(ec2-sync.sh)", () => {
 /** setup-gcp.sh 를 DB 목록을 기억하는 가짜 gcloud 로 돌린다. fail = 그 글자가 든 gcloud 명령은 실패 */
 function gcpFakes() {
   const f = fakes({
-    npx: `case "$*" in *guard-dump.ts*) cp "$3" "$4";; esac`, npm: "", openssl: "echo r", "cloud-sql-proxy": "", curl: "",
+    npx: `case "$*" in *guard-dump.ts*) cp "$3" "$4";; esac`, npm: "", openssl: "echo r", "cloud-sql-proxy": "",
     mysql: `cat >/dev/null; cat "$D/fp"`,
     gcloud: `
 bad="$(cat "$D/fail" 2>/dev/null || true)"; [ -z "$bad" ] || case "$*" in *"$bad"*) echo "PERMISSION_DENIED" >&2; exit 1;; esac
-case "$1 $2 $3" in
-  "run services describe") case "$*" in *value*) echo https://web;; *) [ -e "$D/web" ] || { echo "Cannot find service" >&2; exit 1; };; esac;;
+${LOCKS}case "$1 $2 $3" in
+  "run services describe") case "$*" in *${UPLOAD}*) echo "Cannot find service" >&2; exit 1;; *json*) echo '${SERVICE_JSON}';; *value*) echo https://web;; *) [ -e "$D/web" ] || { echo "Cannot find service" >&2; exit 1; };; esac;;
+  "run revisions describe") echo '${REV_JSON}';;
+  "run jobs describe") echo "Cannot find job" >&2; exit 1;;
   "run deploy "*) touch "$D/web";;
   "sql databases create") touch "$D/db-$4";;
   "sql databases delete") rm -f "$D/db-$4";;
@@ -336,7 +388,7 @@ describe("권한을 뗐는지(setup-safety.sh·setup-github-deploy.sh)", () => {
   const cut = (f: string, from: string, to: string) => { const s = read(f); const a = s.indexOf(from), b = s.indexOf(to, a); expect(a, from).toBeGreaterThan(0); expect(b, to).toBeGreaterThan(a); return s.slice(a, b); };
   const part = (body: string, gcloud: string) => { const f = fakes({ gcloud }); const r = sh(f, ["-c", `set -euo pipefail\n. deploy/common.sh\n${body}\necho NEXT`]); return { ...r, calls: f.calls() }; };
   const safety = () => cut("deploy/setup-safety.sh", 'RUN_SA="$(run_default_sa)"', 'step "5/5');
-  const github = () => cut("deploy/setup-github-deploy.sh", "# 예전에는 웹이 프로젝트 기본 계정으로 돌아", "if gexists gcloud iam service-accounts describe \"$JOB_SA\"");
+  const github = () => cut("deploy/setup-github-deploy.sh", "# 예전에는 웹이 프로젝트 기본 계정으로 돌아", "# 자동 가져오기 작업, 예전 서버 덤프");
   const OK = "권한 없음 확인";
   it("정말 없으면 없다고 하고, 있으면 떼고 다시 본다", () => {
     expect(part(safety(), `case "$*" in *projectNumber*) echo 1;; esac`).out).toContain(OK);

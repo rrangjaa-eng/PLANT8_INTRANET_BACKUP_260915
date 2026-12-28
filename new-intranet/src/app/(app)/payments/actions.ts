@@ -297,7 +297,7 @@ export async function removePayment(fd: FormData) {
     if (!p) redirect(withMsg(after(), "이미 삭제된 페이먼트입니다."));
     linesOpen = canSeeProject(me, await projectOfPayment(me, p));
     if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 등록자는 어느 단계든 승인이 나기 전까지, 관리팀·대표는 대표 승인 전까지 지울 수 있습니다.");
-    const done = await deletePayment(p.num, me, str(fd, "_seen", 40));
+    const done = await deletePayment(p.num, me, str(fd, "_ver", 40));
     if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 지울 수 없습니다.", "error"));
     redirect(withMsg(after(p.pro_num), "페이먼트를 삭제했습니다. 항목은 다시 '페이먼트등록' 상태가 됐습니다."));
   }, "/payments");

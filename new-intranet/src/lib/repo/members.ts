@@ -337,7 +337,7 @@ async function hashMatches(password: string, hash: string): Promise<boolean> {
  * 셈은 등록된 아이디에 비밀번호가 틀린 것만 한다(없는 아이디는 셀 곳이 없고, 막힌 계정은 비밀번호가 맞아도 로그인하지 못한다).
  */
 export const LOGIN_LOCK_AT = 5;
-/** cut: 이 로그인이 받은 로그인 끊기 판 번호(cutSessions). 쿠키에 함께 적는다(session.startSession) */
+/** cut: 비밀번호를 맞춰 보기 전에 읽은 로그인 끊기 판 번호(sessionCut). 쿠키에 함께 적는다(session.startSession) */
 export type LoginResult = { ok: true; member: Member; cut: number } | { ok: false; locked: boolean };
 
 /** 되살리는 동안 틀린 횟수(아이디마다). DB 에 적으면 되살리기와 함께 사라지므로 서버 기억에 센다. 되살리기가 끝나면 비운다 */
@@ -358,14 +358,14 @@ export async function verifyLogin(id: string, password: string, note: (r: LoginR
     if (!held) await note(r, pool(), m);
     return r;
   }
+  // 로그인 끊기 판 번호는 맞춰 보기 전에 읽는다: 맞춰 보는 사이 끊겼으면(비밀번호 변경·막기·모든 기기 로그아웃) 이 로그인도 끊긴 것이다
+  const cut = await sessionCut(m.neo_id);
   if (held) {
     if (auth.locked_at) return { ok: false, locked: true };
     // 맞춰 보기 전에 센다: 한꺼번에 여러 번 보내도 횟수를 넘겨 맞춰 보지 못한다
     const n = (heldMiss.get(m.neo_id) ?? 0) + 1;
     if (n > LOGIN_LOCK_AT) return { ok: false, locked: true };
     heldMiss.set(m.neo_id, n);
-    // 로그인 끊기 판 번호는 맞춰 보기 전에 읽는다: 맞춰 보는 사이 끊겼으면 이 로그인도 끊긴 것이다
-    const cut = await sessionCut(m.neo_id);
     if (!(await hashMatches(password, auth.pass_hash))) return { ok: false, locked: n >= LOGIN_LOCK_AT };
     heldMiss.delete(m.neo_id);
     return canLogin(m) ? { ok: true, member: m, cut } : { ok: false, locked: false };
@@ -375,13 +375,13 @@ export async function verifyLogin(id: string, password: string, note: (r: LoginR
   return tx(async (c) => {
     // 잡는 차례는 직원 저장(updateMember)과 같게 직원 → 비밀번호
     const who = await one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_no = ? FOR UPDATE`, [m.neo_no], c);
-    const r = who ? await loginOn(who, right, auth.pass_hash, c) : { ok: false as const, locked: false };
+    const r = who ? await loginOn(who, right, auth.pass_hash, cut, c) : { ok: false as const, locked: false };
     await note(r, c, who);
     return r;
   });
 }
-/** 직원 줄을 잠근 뒤의 로그인 판단. right: 앞에서 견준 결과, hash: 그때 견준 비밀번호 */
-async function loginOn(m: Member, right: boolean, hash: string, c: Db): Promise<LoginResult> {
+/** 직원 줄을 잠근 뒤의 로그인 판단. right: 앞에서 견준 결과, hash: 그때 견준 비밀번호, cut: 견주기 전에 읽은 로그인 끊기 판 */
+async function loginOn(m: Member, right: boolean, hash: string, cut: number, c: Db): Promise<LoginResult> {
   // 비밀번호 줄도 잠그고 읽는다: 여러 기기에서 동시에 틀려도 횟수가 빠지지 않고, 다섯 번째에 꼭 잠긴다
   const now = await one<{ pass_hash: string; locked_at: string | null; fail_count: number }>("SELECT pass_hash, locked_at, fail_count FROM app_member_auth WHERE neo_id = ? FOR UPDATE", [m.neo_id], c);
   // 견주는 사이 다른 기기의 실패로 잠겼으면 맞혔어도 들이지 않는다(잠금이 늘 이긴다)
@@ -398,7 +398,7 @@ async function loginOn(m: Member, right: boolean, hash: string, c: Db): Promise<
   if (!canLogin(m)) return { ok: false, locked: false };
   // 옛 시스템처럼 마지막 로그인 시각을 enter_date에 남긴다
   await exec("UPDATE fone_member SET enter_date = ? WHERE neo_no = ?", [nowKst(), m.neo_no], c);
-  return { ok: true, member: m, cut: await sessionCut(m.neo_id, c) };
+  return { ok: true, member: m, cut };
 }
 
 /** 잠긴 아이디(nameKey) → 잠긴 때 (직원 현황 「잠김」 표시용이자 「잠금 풀기」의 지문). 비밀번호 표의 아이디는 직원 표와 대소문자가 다를 수 있다 */
@@ -434,21 +434,42 @@ export async function unlockLogin(neoId: string, seen: string, alsoDo?: (c: Pool
 export async function cutSessions(neoId: string, db: Db = pool()): Promise<number> {
   await exec(
     "INSERT INTO app_session_cut (neo_id, cut_at) VALUES (?, ?) ON DUPLICATE KEY UPDATE cut_at = GREATEST(VALUES(cut_at), cut_at + 1)",
-    [neoId, Math.floor(Date.now() / 1000)],
+    // 「모든 직원」 값보다도 커야 판이 달라진다(되살린 바로 뒤이거나 DB 와 웹의 시계가 조금 다를 때)
+    [neoId, Math.max(Math.floor(Date.now() / 1000), (await sessionCut(neoId, db)) + 1)],
     db,
   );
   return sessionCut(neoId, db);
 }
-/** 지금 로그인 끊기 판 번호. 끊은 적이 없으면 0. 쿠키를 새로 줄 때, 비밀번호를 바꾸거나 로그인한 그 트랜잭션에서 읽는다 */
-export const sessionCut = async (neoId: string, c: Db = pool()) =>
-  Number((await one<{ cut_at: number }>("SELECT cut_at FROM app_session_cut WHERE neo_id = ?", [neoId], c))?.cut_at ?? 0);
+/** 「모든 직원」을 뜻하는 줄. 직원마다 적지 않는 까닭: 되살린 뒤 새로 만든 직원이 사라진 직원의 번호를 다시 받으면, 그 번호로 받아 둔 예전 로그인이 새 직원으로 통한다 */
+const EVERYONE = "*";
+/** 지금까지 받은 로그인을 모두 끊는다(DB 를 되살린 뒤, scripts/afterRestore.ts). 되살릴 자료에는 deploy/common.sh cut_all_sql 이 같은 값을 미리 적는다 */
+export const cutAllSessions = () =>
+  exec(
+    `INSERT INTO app_session_cut (neo_id, cut_at)
+       SELECT * FROM (SELECT '${EVERYONE}' neo_id, GREATEST(?, COALESCE(MAX(cut_at), 0) + 1) cut_at FROM app_session_cut) n
+     ON DUPLICATE KEY UPDATE cut_at = n.cut_at`,
+    [Math.floor(Date.now() / 1000)],
+  );
 /**
- * 로그인 확인용: 직원과 그 직원의 로그인 끊기 판 번호(cutSessions)를 질의 한 번에 읽는다(session.currentUser).
- * 화면마다 도는 질의라 둘로 나누지 않는다. 끊은 적이 없으면 cut_at 은 null.
+ * 세션 판을 읽는 식은 여기 하나다: 그 직원의 값과 「모든 직원」 값 가운데 큰 것(끊은 적이 없으면 0). 쿠키를 줄 때(sessionCut)와
+ * 확인할 때(getSessionMember)가 다르게 읽으면 새로 로그인해도 통하지 않는다. app_session_cut 을 다른 곳에서 직접 읽지 않는다(tests/session-cut.test.ts)
+ */
+const cutSql = (id: string) => `(SELECT COALESCE(MAX(c.cut_at), 0) FROM app_session_cut c WHERE c.neo_id IN (${id}, '${EVERYONE}'))`;
+/**
+ * 지금 세션 판. 로그인은 비밀번호를 확인하기 **전에** 읽는다: 그 뒤에 비밀번호가 바뀌거나 로그인이 막히면 판이 달라져 그 로그인은 통하지 않는다.
+ * 비밀번호를 스스로 바꾼 사람에게 새 로그인을 줄 때는 바꾼 트랜잭션 안에서 읽는다(그 뒤 다른 사람이 끊은 것까지 넘겨받지 않게)
+ */
+export const sessionCut = async (neoId: string, db: Db = pool()) =>
+  Number((await one<{ cut_at: number }>(`SELECT ${cutSql("?")} cut_at`, [neoId], db))!.cut_at);
+/** 「모든 직원」의 로그인을 끊은 때(되살린 적이 없으면 0). 자료 판(lib/dataEpoch.ts)이 쓴다 */
+export const everyoneCut = (db: Db = pool()) => sessionCut(EVERYONE, db);
+/**
+ * 로그인 확인용: 직원과 그 직원의 세션 판(로그인을 끊은 시각)을 질의 한 번에 읽는다(session.currentUser).
+ * 화면마다 도는 질의라 둘로 나누지 않는다.
  */
 export const getSessionMember = (no: number) =>
-  one<Member & { cut_at: number | null }>(
-    `SELECT ${COLS}, (SELECT c.cut_at FROM app_session_cut c WHERE c.neo_id = fone_member.neo_id) cut_at FROM fone_member WHERE neo_no = ?`,
+  one<Member & { cut_at: number }>(
+    `SELECT ${COLS}, ${cutSql("fone_member.neo_id")} cut_at FROM fone_member WHERE neo_no = ?`,
     [no],
   );
 

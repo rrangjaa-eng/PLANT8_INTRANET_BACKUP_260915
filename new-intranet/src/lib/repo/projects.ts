@@ -601,7 +601,10 @@ async function sidesOf(nums: number[], db: Db): Promise<Map<number, ProjectSide>
   return out;
 }
 /** 삭제 지문에 쓰는 프로젝트 칸: 저장 칸 전부 + 승인 네 칸(승인 지문 PROJECT_BODY 에는 승인 칸이 없다) */
-const PROJECT_DELETE_VER = [...PROJECT_SAVE_COLS, "confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"];
+export const PROJECT_DELETE_VER = [...PROJECT_SAVE_COLS, "confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"];
+/** 함께 지워지는 이월·대조표에서 삭제 지문에 넣는 칸: 적은 값 전부(tests/stale-delete.test.ts 가 표의 칸과 견준다) */
+export const CARRY_DELETE_VER = ["to_year", "kept_year"];
+export const LEDGER_DELETE_VER = ["year", "sales", "cost", "memo"];
 
 /** 지우기 전 모습: 확인창에 알리고, 변경 기록만으로 되살릴 수 있게 딸린 값까지 */
 export type DeletedProject = { project: Project; side: ProjectSide; /** 보이던 차례대로 */ lines: Line[] };
@@ -623,7 +626,7 @@ export async function projectDeleteSeen(projects: (Project & { expect_total?: un
     const same = (shown: unknown, k: "quo_expect" | "quo_execute") => shown === undefined || Number(shown) === own.reduce((n, l) => n + Number(l[k] ?? 0), 0);
     const ver = same(project.expect_total, "quo_expect") && same(project.execute_total, "quo_execute")
       && (project.ledger_n === undefined || (Number(project.ledger_n) === side.ledger.length && (project.carry_year ?? null) === (side.carry?.to_year ?? null)))
-      ? verJoin([verOf(project, PROJECT_DELETE_VER), verOf(side.carry, ["to_year", "kept_year"]), ...side.ledger.map((g) => verOf(g, ["year", "sales", "cost", "memo"])), ...own.map((l) => verOf(l, LINE_DELETE_VER))])
+      ? verJoin([verOf(project, PROJECT_DELETE_VER), verOf(side.carry, CARRY_DELETE_VER), ...side.ledger.map((g) => verOf(g, LEDGER_DELETE_VER)), ...own.map((l) => verOf(l, LINE_DELETE_VER))])
       : "";
     return [num, { ver, project, side, lines: own }];
   }));
@@ -899,7 +902,8 @@ export async function rejectedByMe(target: "project" | "payment", num: number, m
   const last = (await approvalLog(target, num)).at(-1);
   return !!last && sameId(last.actor_id, me.neo_id) && (last.reason ?? "") === reason;
 }
-export const OTHER_REJECTED = "그사이 다른 사람이 먼저 반려했습니다. 내가 고른 반려 사유는 저장하지 않았습니다.";
+/** 먼저 한 반려가 남의 것일 수도, 내가 다른 사유로 한 것일 수도 있다: 누가 했는지 짚지 않고 두 경우 모두 맞는 말만 한다 */
+export const OTHER_REJECTED = "이미 반려된 건입니다. 방금 고른 반려 사유는 저장하지 않았습니다. 먼저 저장된 반려 사유는 그대로 있습니다.";
 
 /** 법인카드 등록 때 고를 수 있는 행사: 내가 볼 수 있고 승인으로 잠기지 않은 프로젝트 (rules.projectLocked 와 같은 조건) */
 export async function openProjectsFor(m: Member) {

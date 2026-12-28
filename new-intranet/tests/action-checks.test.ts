@@ -206,7 +206,7 @@ describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
     who.me = { ...admin, neo_id: "__a_admin2", neo_name: "검사관리2" };
     const late = await decide(n, { ...mine, reason_pick: R[1] });
     expect(late.msg).toBeUndefined();
-    expect(late.error).toMatch(/먼저 반려했습니다.*사유는 저장하지 않았습니다/);
+    expect(late.error).toMatch(/이미 반려된 건입니다.*방금 고른 반려 사유는 저장하지 않았습니다/);
   });
   it("줄의 실행가·업체가 바뀌어 저장하지 않았으면 완료 안내가 아니라 오류로 돌려보낸다(완료로 보내면 적던 칸을 모두 버린다)", async (ctx) => {
     if (!up) return ctx.skip();
@@ -788,7 +788,7 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     // 커밋된 순간에 이미 적혀 있다: 저장 뒤 따로 적는 길(noteMade)을 거치지 않은 트랜잭션으로 본다
     const t2 = crypto.randomUUID();
     const { tx } = await import("@/lib/db");
-    await withOnceSlot("run", async () => { holdToken(t2, "s"); await tx(async () => keepResult("안내")); });
+    await withOnceSlot(async () => { holdToken(t2, "s"); await tx(async () => keepResult("안내")); });
     expect((await one<{ m: string }>("SELECT made_msg m FROM app_submit_token WHERE token = ?", [t2]))?.m).toBe("안내");
   });
   it("「등록」 응답이 끊긴 뒤 프로젝트가 잠기거나 분류가 사용 중지돼도, 다시 누른 「등록」·「일괄 저장」은 이미 등록됐다고 알린다", async (ctx) => {

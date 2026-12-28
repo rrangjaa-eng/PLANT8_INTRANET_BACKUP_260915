@@ -20,6 +20,9 @@ echo "예전 인트라넷과 새 인트라넷 입력을 모두 멈추고, 옛 EC
 read -r -p "계속하려면 '전환'이라고 입력하세요: " ANSWER
 [ "$ANSWER" = "전환" ] || { echo "멈췄습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
 
+# 배포·되살리기·비밀 바꾸기와 겹치지 않게 운영 잠금을 쥔다(되살리는 중이면 가져오기 작업이 아무것도 하지 않고 끝나 「끝났습니다」로 보인다)
+trap lock_drop EXIT
+lock_take setup || exit 1
 # 기다리던 명령이 실패로 끝났을 때 이번 전환 회차가 실제로 어떻게 됐나: 도는 중 · 끝남 · 실패 · 모름. Cloud Shell 연결만 끊기고 작업은 계속 돌 수 있다
 SINCE="$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%S)"
 cutover_state() {

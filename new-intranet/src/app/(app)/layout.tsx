@@ -12,6 +12,8 @@ import { logoutAction, logoutAllAction } from "../login/actions";
 import { ActionForm } from "@/components/ActionForm";
 import { SiteNotes } from "@/components/SiteNotes";
 import { siteNotes } from "@/lib/siteNotes";
+import { DataEpoch } from "@/components/DataEpoch";
+import { dataEpoch } from "@/lib/dataEpoch";
 import { SearchBox } from "@/components/SearchBox";
 import { BigToggle } from "@/components/BigToggle";
 
@@ -31,7 +33,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const mgmt = isMgmt(me);
   // 저장이 막힌 때(전환 예약·진행·멈춤, DB 되살리기)는 모든 화면 맨 위에 그 까닭을 띄운다. 긴 양식을 다 채운 뒤 저장을 눌러야 알지 않게.
   // 시험 기간 안내·관리팀 공지·예전 인트라넷 자료 시각도 같은 한 곳(lib/siteNotes)에서 온다. 열어 둔 뒤 바뀐 것은 SiteNotes 가 다시 묻는다
-  const [{ siteName, siteShort, reserveOn }, notes] = await Promise.all([getSettings(), siteNotes()]);
+  const [{ siteName, siteShort, reserveOn }, notes, epoch] = await Promise.all([getSettings(), siteNotes(), dataEpoch()]);
   const jar = await cookies();
   const railCookie = jar.get("rail")?.value;
   const big = jar.get("big")?.value === "1";
@@ -76,6 +78,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <AwaitingCount>
     {/* data-who: 지금 로그인한 사람. 입력 보관(FormKeeper)이 다른 사람이 적던 내용을 이 사람 화면에 채우지 않게 견준다(동시-19) */}
     <div className="shell" data-rail={rail} data-big={big ? "1" : undefined} data-who={me.neo_no}>
+      <DataEpoch value={epoch} />
       {/* 키보드로 쓸 때 메뉴를 건너뛰고 본문으로 바로 간다 */}
       <a className="skip" href="#main">본문 바로가기</a>
       <header className="topbar">

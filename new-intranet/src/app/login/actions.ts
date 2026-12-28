@@ -56,7 +56,7 @@ export async function loginAction(fd: FormData) {
     await pruneAudit().catch((e) => logError("audit", "지난 변경 기록을 지우지 못함", e));
     // 첫 화면은 화면 모양과 같은 기준(폭 760px)으로 정한다(device.homePath)
     redirect(next || (await homePath(r.member, narrow)));
-  }, "/login", { duringCutover: true, duringRestore: true });
+  }, "/login", { duringCutover: true, duringRestore: true, what: "로그인" });
 }
 
 export async function logoutAction() {

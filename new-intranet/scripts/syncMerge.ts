@@ -184,10 +184,6 @@ async function columnsOf(c: PoolConnection, db: string, table: string): Promise<
   return r.map((x) => ({ name: x.n, pk: x.k === "PRI" }));
 }
 
-export async function dbExists(c: PoolConnection, db: string): Promise<boolean> {
-  return (await rowsOf(c, "SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?", [db])).length > 0;
-}
-
 /**
  * 새 인트라넷에서 새로 만드는 줄이 1,000,000번부터 번호를 받게 한다(이미 그 위면 그대로).
  * used = 이미 쓴 가장 큰 번호. 전환은 옛 표를 덤프로 바꾸며 다음 번호를 처음으로 되돌리는데 변경 기록(app_audit_log)은 남아 번호로 찾는다.
@@ -418,9 +414,9 @@ const chunks = (pks: Pk[]) => Array.from({ length: Math.ceil(pks.length / 200) }
  * 바꾸고 지우는 문장도 정해 둔 번호로만 새 DB 줄을 찾는다(BY_PK).
  * 바뀌지 않았어도 판단에 쓰는 줄도 함께 잠근다: 페이먼트 덩어리의 짝(pairing), 지울 프로젝트에 남은 견적 항목(방금 올린 페이먼트의 항목을 지우지 않게),
  * 바뀐 견적 항목의 법인카드 사용(cards: cardPairing 이 있을 때. 항목을 받을지는 카드가 새 인트라넷 값인지로 정하므로).
- * 돌려주는 값: 표마다 잠근 번호들(짝도 넣어. snapshot 이 앞뒤를 견준다)과 실제로 잠긴 줄 수
+ * 돌려주는 값: 표마다 잠근 번호들(짝도 넣어. snapshot 이 앞뒤를 견준다). 실제로 잠긴 줄 수는 got 에 더한다
  */
-async function lockTouched(c: PoolConnection, names: MergeNames, plan: PlanRow[], cards: boolean): Promise<{ touched: Map<string, Pk[]>; rows: number }> {
+async function lockTouched(c: PoolConnection, names: MergeNames, plan: PlanRow[], cards: boolean, got: { lockedRows: number }): Promise<Map<string, Pk[]>> {
   const touched = new Map<string, Pk[]>();
   const projects = new Set<number>();
   const project = plan.find((p) => p.table === "fone_project" && p.pk.join() === "pro_num");
@@ -445,7 +441,6 @@ async function lockTouched(c: PoolConnection, names: MergeNames, plan: PlanRow[]
   const want = new Map(plan.map((p) => [p.table, new Map(touched.get(p.table)!.map((k) => [k.join("\u0000"), k]))]));
   const held = new Map(plan.map((p) => [p.table, new Set<string>()]));
   const need = (table: string, n: number) => want.get(table)!.set(String(n), [n]);
-  let rows = 0;
   /** 아직 잠그지 않은 번호를 번호 순으로 잠근다. 새로 잠글 것이 있었으면 true */
   const lock = async (p: PlanRow): Promise<boolean> => {
     const have = held.get(p.table)!;
@@ -454,7 +449,8 @@ async function lockTouched(c: PoolConnection, names: MergeNames, plan: PlanRow[]
     for (const part of chunks(fresh)) {
       const L = t(names.live, p.table), w = pkIn(p, "x", part);
       // 안쪽(v)은 잠그지 않고 번호 순으로 고르고, 바깥(l)이 그 번호만 차례로 잠근다
-      rows += (await rowsOf(c,
+      // 잠글 때마다 센다: 뒤쪽 표의 잠금을 기다리다 실패해도 앞에서 잠근 것이 경고(lockWarning)에 남게
+      got.lockedRows += (await rowsOf(c,
         `SELECT /*+ NO_MERGE(v) */ 1 FROM (SELECT ${p.pk.map((k) => `x.${q(k)}`).join(", ")} FROM ${L} x ${BY_PK} WHERE ${w.sql}) v
          STRAIGHT_JOIN ${L} l ${BY_PK} ON ${p.pk.map((k) => `l.${q(k)} = v.${q(k)}`).join(" AND ")} FOR UPDATE OF l`, w.params)).length;
     }
@@ -504,7 +500,7 @@ async function lockTouched(c: PoolConnection, names: MergeNames, plan: PlanRow[]
         if (pay) more = (await lock(pay)) || more;
       }
   }
-  return { touched: new Map([...want].map(([k, m]) => [k, [...m.values()]])), rows };
+  return new Map([...want].map(([k, m]) => [k, [...m.values()]]));
 }
 
 /**
@@ -647,8 +643,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   await c.beginTransaction();
   const lockedFrom = Date.now();
   try {
-    const { touched, rows } = await lockTouched(c, names, plan, !!cards);
-    out.lockedRows = rows;
+    const touched = await lockTouched(c, names, plan, !!cards, out);
     const snaps = await snapshot(c, live, plan, touched);
     for (const p of plan) {
       const L = t(live, p.table), B = t(base, p.table), N = t(stage, p.table);
@@ -1361,20 +1356,23 @@ const CATE_OFF_ORPHAN = "a.cate_num IS NULL AND b.NUM IS NULL";
 export const cateOffOrphanSql = (db: string) => `DELETE x FROM ${cateOffFrom(db)} WHERE ${CATE_OFF_ORPHAN}`;
 
 /**
- * 반영이 끝난 stage를 base로 올린다(다음 회차의 견줄 기준).
- * 표 옮기기를 RENAME TABLE 한 문장으로 해서 한꺼번에 바뀐다: 도중에 끊겨도 기준은 옛 것 그대로이거나 새 것 전부다
+ * DB 하나의 표를 모두 다른 DB 이름으로 옮긴다(to 에 있던 표는 버린다). 반영이 끝난 stage 를 base 로 올릴 때와 다 받은 덤프를 제자리에 둘 때 쓴다.
+ * 표 옮기기를 RENAME TABLE 한 문장으로 해서 한꺼번에 바뀐다: 도중에 끊겨도 옛 것 그대로이거나 새 것 전부다
  * (기준이 반쯤 빈 채 남으면 다음 회차가 빠진 줄을 「추가」로 보고 새 인트라넷에서 고친 줄을 덮는다).
+ * 온전히 받았다는 표시(afterCutover.markDump)도 표라서 함께 옮겨진다.
  */
-export async function promoteStage(c: PoolConnection, names: MergeNames) {
-  const old = `${names.base}_old`;
-  await c.query(`CREATE DATABASE IF NOT EXISTS ${q(names.base)} DEFAULT CHARACTER SET utf8mb4`);
+export async function moveDb(c: PoolConnection, from: string, to: string) {
+  const old = `${to}_old`;
+  await c.query(`CREATE DATABASE IF NOT EXISTS ${q(to)} DEFAULT CHARACTER SET utf8mb4`);
   await c.query(`DROP DATABASE IF EXISTS ${q(old)}`);
   await c.query(`CREATE DATABASE ${q(old)} DEFAULT CHARACTER SET utf8mb4`);
   const moves = [
-    ...(await tablesOf(c, names.base)).map((x) => `${t(names.base, x)} TO ${t(old, x)}`),
-    ...(await tablesOf(c, names.stage)).map((x) => `${t(names.stage, x)} TO ${t(names.base, x)}`),
+    ...(await tablesOf(c, to)).map((x) => `${t(to, x)} TO ${t(old, x)}`),
+    ...(await tablesOf(c, from)).map((x) => `${t(from, x)} TO ${t(to, x)}`),
   ];
   if (moves.length) await c.query(`RENAME TABLE ${moves.join(", ")}`);
   await c.query(`DROP DATABASE IF EXISTS ${q(old)}`);
-  await c.query(`DROP DATABASE IF EXISTS ${q(names.stage)}`);
+  await c.query(`DROP DATABASE IF EXISTS ${q(from)}`);
 }
+/** 반영이 끝난 stage 를 다음 회차의 견줄 기준(base)으로 올린다 */
+export const promoteStage = (c: PoolConnection, names: MergeNames) => moveDb(c, names.stage, names.base);

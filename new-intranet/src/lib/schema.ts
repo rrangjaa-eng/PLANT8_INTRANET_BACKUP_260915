@@ -17,6 +17,7 @@ import { maskStoredAccounts, maskStoredViewNotes } from "./audit";
  *   - 실행하는 곳: 서버가 켜질 때(src/instrumentation.ts), 가져오기 작업이 시작할 때, npm run db:migrate.
  *     화면 요청을 처리하는 도중에는 표를 만들거나 바꾸지 않는다.
  *   - 실패하면 오류를 그대로 올린다. 서버는 켜지지 않고(배포가 멈추고 운영은 기존 버전 그대로), 가져오기 작업은 실패로 끝난다.
+ *   - 파일이 끝까지 돈 뒤에만 기록이 남으므로, 도중에 끊기면 다음에 처음부터 다시 돈다. 문장은 다시 돌아도 되게 쓴다(칸이 이미 있는지 먼저 본다. tests/schema-rerun.test.ts).
  * 000_app_migration.sql 은 기록 표 자체라 늘 먼저 돌린다(CREATE TABLE IF NOT EXISTS).
  *
  * 「먼저 넓히고 나중에 좁힌다」: 새 버전은 직원 접속을 넘기기 전(시험 접속 때) 운영 DB에 이 파일들을 먼저 실행한다.
@@ -164,18 +165,52 @@ type Queryable = Pool | PoolConnection | Connection;
 const rowsOf = (out: unknown) => ((out as [unknown[]])?.[0] ?? []) as Record<string, unknown>[];
 const q = (c: Queryable, sql: string, params?: unknown[]) => (params ? c.query(sql, params) : c.query(sql));
 
+/** 표를 만들고 바꾸는 일의 이름표 잠금. 전환도 옛 표를 갈아 끼우는 동안 이것을 쥔다(scripts/sync-job.ts): 그사이 켜진 서버가 반쯤 들어온 표를 고치지 않게 */
+export const MIGRATE_LOCK = "plant8_migrate";
+/** 잠금을 기다리는 시간(초)과, 기다리는 동안 전환 상태를 다시 보는 간격(초) */
+export const MIGRATE_WAIT_SEC = 120;
+const MIGRATE_POLL_SEC = 5;
+
+/** 옛 표가 온전한가. running = 전환이 옛 표를 갈아 끼우는 중, half = 갈아 끼우다 멈춤(다시 예약해 둔 것 포함), whole = 온전함 */
+async function oldTablesState(run: (sql: string) => Promise<unknown>): Promise<"whole" | "running" | "half"> {
+  let r: Record<string, unknown> | undefined;
+  try {
+    r = rowsOf(await run("SELECT * FROM app_cutover WHERE id = 1"))[0];
+  } catch (e) {
+    if ((e as { errno?: number }).errno === 1146) return "whole"; // 처음 켜는 DB 에는 전환 표가 아직 없다
+    throw e;
+  }
+  if (r?.status === "running") return "running";
+  return r?.status === "broken" || (r?.status === "requested" && Number(r.from_broken) === 1) ? "half" : "whole";
+}
+
 /**
  * 아직 실행하지 않은 sql/ 파일을 차례로 실행하고 기록한다. 돌려주는 값: 이번에 실행한 파일 이름.
  * 여러 곳(서버 여러 대·가져오기 작업)이 동시에 켜져도 한 곳만 실행하도록 이름표 잠금을 쥔다.
+ * 전환이 옛 표를 갈아 끼우는 중이면 아무것도 하지 않고, 이 버전이 더할 표가 있으면 오류로 멈춘다(표 없이 새 버전이 뜨지 않게).
+ * 상태는 잠금을 쥔 뒤에 본다: 물어본 뒤 잠그면 그사이 전환이 시작될 수 있다.
+ * 갈아 끼우다 멈춘 DB 에는 sql/ 만 실행하고 옛 표 맞추기는 하지 않는다: 반쯤 들어온 옛 표를 보고 딸린 기록을 지우지 않게. 다시 한 전환이 맞춘다.
+ * opt.job: 도는 전환이 있을 수 없는 곳에서 부른다(한 번에 하나만 도는 가져오기 작업, 되살린 DB). 「진행 중」이 남아 있으면 끊긴 전환(half)이다.
  */
-export async function applySchema(db: Queryable, log: (m: string) => void = () => {}, dir = sqlDir()): Promise<string[]> {
+export async function applySchema(db: Queryable, log: (m: string) => void = () => {}, dir = sqlDir(), opt: { job?: boolean } = {}): Promise<string[]> {
   // 잠금은 연결에 붙으므로 처음부터 끝까지 한 연결로 한다
   const conn = "getConnection" in db ? await db.getConnection() : db;
   const run = (sql: string, params?: unknown[]) => q(conn, sql, params);
   try {
-    const got = rowsOf(await run("SELECT GET_LOCK('plant8_migrate', 120) ok"));
-    if (Number(got[0]?.ok) !== 1) throw new Error("표 만들기(마이그레이션) 잠금을 2분 안에 얻지 못했습니다. 다른 곳에서 실행 중입니다");
+    /** 전환 중이라 건너뛰는가 */
+    const skipping = async () => {
+      if (opt.job || (await oldTablesState(run)) !== "running") return false;
+      if ((await pendingSchema(conn, dir)).length) throw new Error("전환이 진행 중이라 표를 바꿀 수 없습니다. 전환이 끝난 뒤 다시 배포하세요");
+      log("전환 중이라 표 맞추기를 건너뜁니다");
+      return true;
+    };
+    const until = Date.now() + MIGRATE_WAIT_SEC * 1000;
+    while (Number(rowsOf(await run("SELECT GET_LOCK(?, ?) ok", [MIGRATE_LOCK, MIGRATE_POLL_SEC]))[0]?.ok) !== 1) {
+      if (await skipping()) return [];
+      if (Date.now() >= until) throw new Error("표 만들기(마이그레이션) 잠금을 2분 안에 얻지 못했습니다. 다른 곳에서 실행 중입니다");
+    }
     try {
+      if (await skipping()) return [];
       const files = schemaFiles(dir);
       const ledger = files.find((f) => f.file === LEDGER_FILE);
       if (!ledger) throw new Error(`sql/${LEDGER_FILE} 이 없습니다`);
@@ -216,16 +251,21 @@ export async function applySchema(db: Queryable, log: (m: string) => void = () =
         for (const [file, sha] of shaOf) if (file !== LEDGER_FILE) await run("UPDATE app_migration SET sha = ? WHERE file = ? AND sha IS NULL", [sha, file]);
       // 옛 표는 덤프를 다시 들이면(전환) 원래 모양으로 돌아오고 app_migration 기록은 남아 파일이 다시 돌지 않는다.
       // 그래서 옛 표에 더한 것(넓힌 칸·색인)은 기록과 상관없이 매번 맞춘다(이미 맞으면 아무것도 안 함)
-      await fitOldTables(conn, log);
-      await afterTables(conn, log);
+      if ((await oldTablesState(run)) === "whole") {
+        await fitOldTables(conn, log);
+        await afterTables(conn, log);
+      } else log("전환이 중간에 멈춘 DB라 옛 표 맞추기는 건너뜁니다(다시 하는 전환이 맞춥니다)");
       return ran;
     } finally {
-      await run("SELECT RELEASE_LOCK('plant8_migrate')");
+      await run("SELECT RELEASE_LOCK(?)", [MIGRATE_LOCK]);
     }
   } finally {
     if (conn !== db) (conn as PoolConnection).release();
   }
 }
+
+/** 옛 표가 온전한가(전환이 갈아 끼우는 중이거나 갈아 끼우다 멈춘 DB 가 아닌가). 옛 표를 읽어 새 표를 채우는 일은 온전할 때만 한다(scripts/migrate.ts) */
+export const oldTablesWhole = async (db: Queryable) => (await oldTablesState((sql) => q(db, sql))) === "whole";
 
 /** 아직 실행하지 않은 sql/ 파일. 표 기록이 없으면 모든 파일 */
 export async function pendingSchema(db: Queryable, dir = sqlDir()): Promise<string[]> {

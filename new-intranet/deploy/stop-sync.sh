@@ -48,10 +48,8 @@ maybe_running() { local r; r="$(running_execs 2>/dev/null)" || return 0; [ -n "$
 # 끝까지 가지 못하고 멈출 때(오류·중단 포함) 멈춰 둔 것을 되살릴지 정한다.
 #   PAUSED·CLOSED = 이 스크립트가 스케줄러를 멈춤·올리는 통로를 막음, STARTED = 정리 작업을 돌리기 시작함, KEEP = 지우기 시작한 뒤라 되살리면 안 됨
 PAUSED=0; CLOSED=0; STARTED=0; KEEP=0; WAS_PAUSED=0
-on_exit() {
-  local rc=$? state=no
-  rm -f "$ERR_FILE"
-  [ "$rc" != 0 ] || return 0
+undo() {
+  local state=no
   [ "$PAUSED$CLOSED$KEEP$WAS_PAUSED" != 0000 ] || return 0
   if [ "$KEEP" = 1 ]; then state=yes
   elif [ "$STARTED" = 1 ]; then if maybe_running; then state=unknown; else state="$(close_state)"; fi; fi
@@ -64,7 +62,7 @@ on_exit() {
   fi
   echo "  아무것도 지우지 않았습니다."
   if [ "$CLOSED" = 1 ]; then
-    gcloud run services add-iam-policy-binding "$UPLOAD_SVC" --region="$REGION" --member=allUsers --role=roles/run.invoker >/dev/null && echo "  예전 서버의 올리는 통로를 다시 열었습니다." \
+    locked gcloud run services add-iam-policy-binding "$UPLOAD_SVC" --region="$REGION" --member=allUsers --role=roles/run.invoker >/dev/null && echo "  예전 서버의 올리는 통로를 다시 열었습니다." \
       || echo "  예전 서버의 올리는 통로를 다시 열지 못했습니다. 이 명령을 다시 돌리세요: gcloud run services add-iam-policy-binding $UPLOAD_SVC --region=$REGION --member=allUsers --role=roles/run.invoker"
   fi
   if [ "$PAUSED" = 1 ]; then
@@ -74,7 +72,16 @@ on_exit() {
   fi
   [ "$WAS_PAUSED" = 0 ] || echo "  15분 자동 실행은 이 스크립트를 시작할 때 이미 멈춰 있어 그대로 두었습니다. 까닭을 확인하고 켜세요: gcloud scheduler jobs resume $JOB --location=$REGION"
 }
+# 되살린 뒤에 잠금을 푼다: 먼저 풀면 되살리기가 「스케줄러는 이미 멈춰 있다」고 본 뒤에 켜질 수 있다
+on_exit() {
+  local rc=$?
+  rm -f "$ERR_FILE"
+  [ "$rc" = 0 ] || undo || true
+  lock_drop
+}
 trap on_exit EXIT
+# 작업·스케줄러를 지우는 동안 배포가 작업을 다시 만들거나 되살리기가 스케줄러를 다시 켜지 않게 운영 잠금을 쥔다
+lock_take setup || exit 1
 stop_here() { exit 1; }
 running_now() {
   if ! RUNNING="$(running_execs 2>"$ERR_FILE")"; then
@@ -115,7 +122,7 @@ close_upload() {
   url="$(gcloud run services describe "$UPLOAD_SVC" --region="$REGION" --format='value(status.url)')"
   CLOSED=1
   # 앞선 실행이 이미 뺐으면 「없다」며 실패한다. 막혔는지는 아래에서 실제로 두드려 본다
-  gcloud run services remove-iam-policy-binding "$UPLOAD_SVC" --region="$REGION" --member=allUsers --role=roles/run.invoker >/dev/null 2>"$ERR_FILE" || true
+  locked gcloud run services remove-iam-policy-binding "$UPLOAD_SVC" --region="$REGION" --member=allUsers --role=roles/run.invoker >/dev/null 2>"$ERR_FILE" || true
   # 토큰 없이 두드린다: 열려 있으면 받는 곳이 401, 막혔으면 그 앞에서 403. 권한이 퍼지는 데 몇 분 걸린다
   for i in $(seq 1 30); do
     code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -d '' "$url/upload" || true)"
@@ -127,7 +134,7 @@ close_upload() {
   sleep 300   # 받는 곳 한 요청의 시간 제한(Cloud Run 기본값 300초, common.sh deploy_upload 는 따로 정하지 않음)
 }
 # 정리 작업이 지우는 것(예전 자료 사본 DB·버킷 폴더) 가운데 남은 것을 줄마다 하나씩. 보지 못하면 실패. DB 이름 끝은 src/lib/afterCutover.ts syncDbs 와 같다
-CLOSE_DBS="_aws _aws_new _cutover _old_input _old_input_new"
+CLOSE_DBS="_aws _aws_new _cutover _old_input _recv"
 close_left() {
   local dbs s p rc
   dbs="$(gcloud sql databases list --instance="$INSTANCE" --format='value(name)')" || return 1
@@ -138,7 +145,7 @@ close_left() {
   done < <(jq -r '.folders[] | select(.close) | .prefix' "$(dirname "$0")/bucket-folders.json")
 }
 CLEANED="올리는 통로를 막은 뒤 0단계에서 지웠습니다"
-run_close() { STARTED=1; gcloud run jobs execute "$JOB" --region="$REGION" --wait --update-env-vars="$1"; }
+run_close() { STARTED=1; locked gcloud run jobs execute "$JOB" --region="$REGION" --wait --update-env-vars="$1"; }
 if gexists gcloud run jobs describe "$JOB" --region="$REGION"; then
   running_now
   close_upload
@@ -168,10 +175,12 @@ fi
 
 echo "■ 1/3 스케줄러·동기화 작업 삭제"
 remove "스케줄러" gcloud scheduler jobs describe "$JOB" --location="$REGION" -- gcloud scheduler jobs delete "$JOB" --location="$REGION" --quiet
+# 스케줄러가 남았으면 작업도 지우지 않고 멈춘다(부를 작업이 없는 스케줄러만 남지 않게). 정리는 이미 마쳤으므로 다시 켜지 않는다(KEEP)
+[ "$FAIL" = 0 ] || { echo "스케줄러를 지우지 못해 여기서 멈춥니다. 위 내용을 확인하고 다시 실행하세요."; stop_here; }
 # 스케줄러를 지웠으니 되살릴 것이 없다. 그 사이 손으로 돌린 회차가 있으면 끝난 뒤 다시 실행하게 한다
 PAUSED=0; CLOSED=0; KEEP=0; WAS_PAUSED=0
 running_now
-remove "동기화 작업" gcloud run jobs describe "$JOB" --region="$REGION" -- gcloud run jobs delete "$JOB" --region="$REGION" --quiet
+remove "동기화 작업" gcloud run jobs describe "$JOB" --region="$REGION" -- locked gcloud run jobs delete "$JOB" --region="$REGION" --quiet
 # 가져오기 작업을 보는 경보(deploy/alerts 에서 작업 이름 빈칸을 쓰는 것)도 지운다. 「멈춤」 경보는 작업이 없으면 늘 울린다
 for f in "$(dirname "$0")"/alerts/*.json; do
   grep -q "__JOB__" "$f" || continue
@@ -179,12 +188,12 @@ for f in "$(dirname "$0")"/alerts/*.json; do
   # 목록을 못 봤으면 「0개」로 치지 않는다(남은 「멈춤」 경보가 계속 메일을 보낸다)
   found="$(gcloud monitoring policies list --filter="displayName=\"$title\"" --format='value(name)')" || { echo "  경보를 확인하지 못함: $title"; FAIL=1; continue; }
   for p in $found; do
-    gcloud monitoring policies delete "$p" --quiet >/dev/null && echo "  경보 지움: $title" || { echo "  경보를 지우지 못함: $title"; FAIL=1; }
+    locked gcloud monitoring policies delete "$p" --quiet >/dev/null && echo "  경보 지움: $title" || { echo "  경보를 지우지 못함: $title"; FAIL=1; }
   done
 done
 
 echo "■ 2/3 받는 곳·업로드 토큰·계정 삭제(EC2에 남은 토큰은 이 순간부터 쓸모없음)"
-remove "받는 곳" gcloud run services describe "$UPLOAD_SVC" --region="$REGION" -- gcloud run services delete "$UPLOAD_SVC" --region="$REGION" --quiet
+remove "받는 곳" gcloud run services describe "$UPLOAD_SVC" --region="$REGION" -- locked gcloud run services delete "$UPLOAD_SVC" --region="$REGION" --quiet
 remove "업로드 토큰" gcloud secrets describe "$SECRET_UPLOAD_TOKEN" -- gcloud secrets delete "$SECRET_UPLOAD_TOKEN" --quiet
 remove "업로드 계정" gcloud iam service-accounts describe "$EC2_SA" -- gcloud iam service-accounts delete "$EC2_SA" --quiet
 

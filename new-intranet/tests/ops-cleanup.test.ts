@@ -2,12 +2,14 @@
  * 전환 30일 뒤 정리 스크립트(deploy/stop-sync.sh)를 가짜 gcloud·curl 로 끝까지 돌려 본다(실제 Google Cloud 에 닿지 않는다).
  *  - 자동 실행 → 예전 서버의 올리는 통로 차례로 막고, 막힌 것을 확인한 뒤에만 정리 작업을 돌린다.
  *  - 정리 작업이 멈췄을 때: 지우기 전이면 둘 다 되살리고, 지우다 멈췄거나 모르면 둘 다 멈춘 채 두며 「아무것도 지우지 않았다」고 하지 않는다.
+ *  - 되살린 뒤에 운영 잠금을 푼다. 스케줄러를 못 지우면 작업을 지우지 않는다.
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { fakeLock, fakeLockCurl } from "./opsFakes";
 
 const PROJECT = /^PROJECT_ID=(.+)$/m.exec(fs.readFileSync("deploy/config.env", "utf8"))![1].trim();
 const DB = /^DB=(.+)$/m.exec(fs.readFileSync("deploy/config.env", "utf8"))![1].trim();
@@ -23,6 +25,8 @@ type Opt = {
   deny?: string;
   /** 공개 권한을 빼도 통로가 안 막힘 */
   stuckOpen?: boolean;
+  /** 다른 일이 쥔 운영 잠금 */
+  lock?: string;
   /** 가져오기 작업이 이미 없음 / 버킷에 남은 폴더·남은 DB 이름 */
   noJob?: boolean; files?: string; dbs?: string[];
 };
@@ -34,14 +38,18 @@ function stop(o: Opt) {
   if (o.paused) fs.writeFileSync(f("paused"), "");
   if (!o.blocked) fs.writeFileSync(f("open"), "");
   fs.writeFileSync(f("sleep"), `#!/bin/sh\necho "sleep $*" >> "${f("log")}"\n`, { mode: 0o755 });
-  fs.writeFileSync(f("curl"), `#!/bin/sh\necho "curl $*" >> "${f("log")}"\n[ -e "${f("open")}" ] && printf 401 || printf 403\n`, { mode: 0o755 });
+  if (o.lock) fs.writeFileSync(f("lock"), o.lock);
+  fakeLockCurl(dir); // 운영 잠금을 지우는 주소는 이것이, 올리는 통로 두드리기는 아래가 답한다
+  fs.renameSync(f("curl"), f("lockcurl"));
+  fs.writeFileSync(f("curl"), `#!/bin/sh\ncase "$*" in *run.googleapis.com/v2/*) exec "${f("lockcurl")}" "$@";; esac\necho "curl $*" >> "${f("log")}"\n[ -e "${f("open")}" ] && printf 401 || printf 403\n`, { mode: 0o755 });
   fs.writeFileSync(f("gcloud"), `#!/usr/bin/env bash
 echo "$*" >> "${f("log")}"
 ${o.deny ? `case "$*" in *"${o.deny}"*) echo "PERMISSION_DENIED: or it may not exist (not found)" >&2; exit 1;; esac` : ""}
-case "$*" in
+${fakeLock(dir)}case "$*" in
+  "sql databases describe ${DB}_restoring"*) echo NOT_FOUND >&2; exit 1;;
   "scheduler jobs describe"*"value(state)"*) [ -e "${f("paused")}" ] && echo PAUSED || echo ENABLED;;
   "scheduler jobs pause"*) [ ! -e "${f("paused")}" ] || { echo "FAILED_PRECONDITION" >&2; exit 1; }; touch "${f("paused")}";;
-  "scheduler jobs resume"*) rm -f "${f("paused")}";;
+  "scheduler jobs resume"*) [ ! -e "${f("lock")}" ] || touch "${f("held")}"; rm -f "${f("paused")}";;
   "run services describe"*"status.url"*) echo https://upload.example.invalid;;
   "run services remove-iam-policy-binding"*) [ -e "${f("open")}" ] || { echo "binding not found" >&2; exit 1; }; ${o.stuckOpen ? ":" : `rm -f "${f("open")}"`};;
   "run services add-iam-policy-binding"*) touch "${f("open")}";;
@@ -59,7 +67,7 @@ exit 0
 `, { mode: 0o755 });
   const r = spawnSync("bash", ["deploy/stop-sync.sh", PROJECT], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, input: o.answer ?? "", encoding: "utf8" });
   const calls = fs.readFileSync(f("log"), "utf8");
-  return { r, out: r.stdout + r.stderr, calls, at: (s: string) => calls.indexOf(s), open: fs.existsSync(f("open")), paused: fs.existsSync(f("paused")) };
+  return { r, out: r.stdout + r.stderr, calls, at: (s: string) => calls.indexOf(s), open: fs.existsSync(f("open")), paused: fs.existsSync(f("paused")), lock: fs.existsSync(f("lock")) ? fs.readFileSync(f("lock"), "utf8").trim() : "", heldAtResume: fs.existsSync(f("held")) };
 }
 
 describe("전환 30일 뒤 정리 스크립트", () => {
@@ -71,13 +79,28 @@ describe("전환 30일 뒤 정리 스크립트", () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(x.calls).toMatch(/remove-iam-policy-binding \S+ .*--member=allUsers --role=roles\/run\.invoker/);
     expect(x.calls).not.toMatch(/scheduler jobs resume|services add-iam-policy-binding/);
+    expect(x.lock).toBe("");
   });
   it("지우기 전에 거절되고 그만두면 자동 실행과 통로를 함께 되살리고, 아무것도 지우지 않았다고 알린다", () => {
     const x = stop({ runs: ["refuse"], answer: "아니\n" });
     expect(x.r.status).toBe(1);
     expect([x.open, x.paused]).toEqual([true, false]);
+    // 되살린 뒤에 잠금을 푼다
+    expect([x.heldAtResume, x.lock]).toEqual([true, ""]);
     expect(x.out).toContain(NONE);
     expect(x.calls).not.toMatch(/ delete /);
+  });
+  it("배포·되살리기가 운영 잠금을 쥐고 있으면 아무것도 바꾸지 않고, 남의 잠금은 그대로 둔다", () => {
+    const x = stop({ runs: ["ok"], lock: "restore-1-1" });
+    expect([x.r.status, x.lock, x.open, x.paused]).toEqual([1, "restore-1-1", true, false]);
+    expect(x.calls).not.toMatch(/scheduler jobs pause|run jobs execute| delete /);
+  });
+  it("정리한 뒤 스케줄러를 못 지우면 작업을 지우지 않고 멈춘다. 자료는 이미 지웠으므로 다시 켜지 않고, 잠금은 푼다", () => {
+    const x = stop({ runs: ["ok"], deny: "scheduler jobs delete" });
+    expect([x.r.status, x.open, x.paused, x.lock], x.out).toEqual([1, false, true, ""]);
+    expect(x.calls).not.toMatch(/run jobs delete \S+-sync /);
+    expect(x.out).not.toContain(NONE);
+    expect(x.out).toContain(`bash deploy/stop-sync.sh ${PROJECT}`);
   });
   it("답 없이 끊겨도(입력 끝) 되살린다", () => {
     const x = stop({ runs: ["refuse"] });

@@ -8,7 +8,8 @@ import { fieldKeys } from "@/lib/formMatch";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { goneText } from "./GoneOption";
-import { because, leave, LeftOver, ownLeft, type Left, type Why } from "./leftOver";
+import { because, forgetLeft, leave, LeftOver, ownLeft, type Left, type Why } from "./leftOver";
+import { forgetValues } from "./sendOnce";
 import { readTab, whoNow, writeTab } from "./tabStore";
 import { clashNoteName, clashText, mergeMine, savedNow, takeName } from "@/lib/mergeMine";
 import { showDate } from "@/lib/dates";
@@ -32,7 +33,7 @@ import { baseAfter, findForm, identOf, oldTexts, ordOf, type FormMark } from "@/
  * 돌아온 화면의 지금 값과 견준다(lib/mergeMine). 여러 칸이 한 덩어리인 입력은 그 부품이 덩어리째 합친다(keepGroup). 예전엔 모든 칸을 내 화면 값으로 되돌려, 남이 먼저 고쳐 거절된 저장을
  * 그대로 다시 누르면 남이 고친 칸이 옛 값으로 돌아갔다. 둘이 같은 칸을 고쳤으면 내 값을 채우고 노랗게 칠해 다른 사람 값을 칸 아래에 보인다.
  * 적던 자료가 지워졌거나 잠겨 채울 칸이 없으면 적던 것을 글(text)로 남겨 보인다(leftOver, 4차 검토 6·8).
- * 적던 사람(who, 로그인한 직원 번호)도 함께 적어, 공용 PC에서 다른 사람이 로그인하면 채우지 않고 버린다(동시-19).
+ * 적던 사람(who, 로그인한 직원 번호)도 함께 적어, 공용 PC에서 다른 사람이 로그인하면 채우지 않고 버린다(동시-19). 로그아웃하면 모두 지운다(forgetKept).
  */
 /**
  * key: 칸의 이름표(formMatch.fieldKeys). 체크 칸은 값으로 부른다: 줄 차례가 바뀌어도 고른 건을 알아본다.
@@ -469,6 +470,25 @@ let lastSent: HTMLFormElement | null = null;
 let sentRec: Rec | null = null;
 /** 보낸 저장의 답을 기다리는 중: 그동안 화면에서 빠진 것은 저장돼 빠진 것인지 아직 모른다(5차 검토 62) */
 let waiting = false;
+/** 폼을 보내지 않는 저장(줄의 「수정」「등록」·작은 창) 가운데 답을 기다리는 수와, 마지막 답이 끊겼는가 */
+let asked = 0;
+let cut = false;
+/** 저장됐는지 모르는 것이 있는가: 이때 새로고침하면 적던 것을 넘겨 다시 채운다(keptForReload) */
+export const unsure = () => waiting || asked > 0 || cut;
+/** 폼을 보내지 않는 저장은 이것을 거쳐 보낸다: 답이 오기 전이나 답이 끊긴 뒤 새로고침해도 적던 것이 남는다 */
+export async function asking<T>(act: () => Promise<T>): Promise<T> {
+  asked++;
+  try {
+    const r = await act();
+    cut = false;
+    return r;
+  } catch (e) {
+    cut = !movedAway(e);
+    throw e;
+  } finally {
+    asked--;
+  }
+}
 
 /**
  * 저장하지 않은 폼마다 적던 것. rec: 마지막으로 고친 때의 모습, els: 고친 칸, items: 그때 있던 덩어리(값은 덩어리가 쥔 것을 그때그때 읽는다),
@@ -507,7 +527,9 @@ function pack(main: Rec | null): Pack | null {
   const others = [...held].filter(([f, h]) => f !== lastSent && h.rec.path === location.pathname).map(([, h]) => recOf(h)).filter((r) => textsOf(r).length);
   if (!others.length && !(main && (main.fields.length || main.groups.length || main.pass.length || main.once))) return null;
   const texts = [...(main ? textsOf(main) : []), ...others.flatMap(textsOf)];
-  return { fmt: FMT, at: Date.now(), path: main?.path ?? location.pathname, who: whoNow() || undefined, texts, main, others };
+  // 틀까지 깨진 오류 화면(global-error)에는 누구인지가 없다: 적을 때 함께 적은 사람을 쓴다
+  const who = whoNow() || main?.who || others.find((r) => r.who)?.who;
+  return { fmt: FMT, at: Date.now(), path: main?.path ?? location.pathname, who, texts, main, others };
 }
 const keep = () => {
   const p = pack(sentRec);
@@ -604,6 +626,24 @@ export function markRetry() {
   const p = was && !stale(was) && was.path === location.pathname ? was : pack(null);
   if (p && !p.retry) store(KEY, { ...p, retry: true });
 }
+/** 이 화면에서 적던 것이 새로고침 뒤에도 남게 적혀 있는가(오류 화면의 안내). 저장 공간을 못 쓰는 브라우저면 false: 「다시 채워집니다」라고 약속하지 않는다 */
+export function keptForm(): boolean {
+  const p = load(KEY);
+  return !!p && p.path === location.pathname && store(KEY, p);
+}
+/**
+ * 적어 둔 것을 모두 버린다: 로그아웃했을 때, 그리고 전환·되살리기로 자료가 통째로 바뀌었을 때(DataEpoch). 같은 번호가 다른 자료일 수 있어 채우면 안 된다.
+ * 보낸 등록의 표(p8once)는 남기고 적은 내용만 지운다: 답이 끊긴 등록을 다시 눌러도 한 번만 등록되게.
+ */
+export function forgetKept() {
+  [...stops].forEach((stop) => stop());
+  held.clear();
+  sentRec = null;
+  store(KEY, null);
+  store(KEY_LOGIN, null);
+  forgetValues();
+  forgetLeft();
+}
 /** 부른 저장 동작이 다른 화면(로그인·목록)으로 옮기라고 했다: Next 는 답을 주지 않고 이 오류로 알리며 화면을 옮긴다. 저장 실패·끊김으로 다루지 않는다 */
 export const movedAway = (e: unknown) => String((e as { digest?: unknown } | null)?.digest ?? "").startsWith("NEXT_REDIRECT");
 /** 새 버전이 나와 이 화면에서는 저장할 수 없는가. 한 번 그러면 새로고침할 때까지 그렇다 */
@@ -619,12 +659,13 @@ export function staleNotice(e: unknown): string {
   return STALE_MSG;
 }
 /**
- * 새 버전 안내를 본 화면을 떠나는 순간(beforeunload·pagehide): 지금 적힌 것을 새로고침 뒤 채울 것으로 모두 적는다. 적었으면 true(「떠날까요?」를 묻지 않는다).
+ * 새 버전 안내를 봤거나 저장됐는지 모르는 채로(unsure) 화면을 떠나는 순간(beforeunload·pagehide): 지금 적힌 것을 새로고침 뒤 채울 것으로 모두 적는다. 적었으면 true(「떠날까요?」를 묻지 않는다).
+ * 저장이 실은 됐어도 두 번 저장되지 않는다: 고친 칸은 지금 값과 견주어 같으면 고친 것이 아니고, 새 등록은 보낸 표로 다시 보내 서버가 알아본다.
  * 오류 화면이면 markRetry 가 적어 둔 것을 그대로 둔다: 보낸 폼은 거기에만 있다.
  */
 export function keptForReload(): boolean {
-  if (!old || document.querySelector("[data-oops]")) return false;
-  const p = pack(null);
+  if (!(old || unsure()) || location.pathname === "/login" || document.querySelector("[data-oops]")) return false;
+  const p = pack(waiting ? sentRec : null);
   return !!p && store(KEY, { ...p, retry: true });
 }
 
@@ -726,7 +767,7 @@ export function FormKeeper() {
     if (how !== "keep" || hasErr) {
       [...stops].forEach((stop) => stop());
       lastSent = sentRec = null;
-      waiting = false;
+      waiting = cut = false;
     }
     if (sent) {
       // 오류로 돌아왔으면 보낸 폼은 아래에서 보관한 것으로 채우거나 글로 남긴다
@@ -753,6 +794,8 @@ export function FormKeeper() {
 
     if (pathname === "/login") {
       markBase(true);
+      // 주소에 아무것도 없으면 스스로 로그아웃한 것이다(login/actions.logoutAction). 로그인이 풀린 것이면 돌아갈 곳(next)·까닭(expired)이 붙어 온다
+      if (!query) return forgetKept();
       const mine = load(KEY_LOGIN);
       if (mine?.main && !stale(mine) && hasErr) restore(mine.main);
       store(KEY_LOGIN, null);
@@ -768,8 +811,8 @@ export function FormKeeper() {
     // 로그인·오류 화면을 거쳤으면 이 창의 기억(held)이 없을 수 있어 보관한 것으로 채운다. 바로 돌아왔으면 함께 적던 폼은 settle 이 채운다
     const back = !!(p?.viaLogin || p?.retry);
     let restoring = false;
-    // 공용 PC: 앞사람이 적던 내용이면 다른 사람 화면에 채우지 않고 버린다(동시-19)
-    if (p && !(p.who && who && p.who !== who) && how !== "saved" && (hasErr || back)) {
+    // 공용 PC: 앞사람이 적던 내용이거나 누가 적었는지 모르면 채우지 않고 버린다(동시-19)
+    if (p && !(who && p.who !== who) && how !== "saved" && (hasErr || back)) {
       if (stale(p)) leave("old", because("old", oldTexts(p, who)));
       else {
         const recs = [p.main, ...(back ? p.others : [])].filter((r) => r !== null);

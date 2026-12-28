@@ -2,7 +2,7 @@
  * DB 를 되살리는 동안 서버 동작과 서버 켜기(5차 검토 60). 표시 DB 를 실제로 만들어 놓고 본다.
  *  - 전환 중에도 되는 일(전환 예약·취소·확인함·모든 기기 로그아웃)도 되살리는 동안은 받지 않는다: 저장해도 되살린 자료에 덮여 사라진다.
  *  - 로그인은 된다(보기만 하려면 필요). 다만 DB 에는 아무것도 적지 않고, 5번 틀리면 서버 기억으로 막는다.
- *  - 새로 켜진 서버는 자료를 다 들여오기 전에는 표를 건드리지 않는다.
+ *  - 새로 켜진 서버는 되살리는 동안 표를 건드리지 않는다.
  * 전환 예약·취소가 화면이 본 그 예약에만 닿는지(5차 검토 47)도 여기서 함께 본다.
  */
 import fs from "node:fs";
@@ -38,7 +38,7 @@ vi.mock("@/lib/session", () => ({
 import { exec, one, pool, rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
 import { ackOldInput, cancelCutover, cutoverSeen, getCutover, noteSyncState, requestCutover } from "@/lib/cutover";
-import { HOLD_SUFFIX, LOADED_SUFFIX, RESTORE_HOLD_MSG } from "@/lib/restoreHold";
+import { HOLD_SUFFIX, RESTORE_HOLD_MSG } from "@/lib/restoreHold";
 import { insertMember, LOGIN_LOCK_AT } from "@/lib/repo/members";
 import { loginAction, logoutAllAction } from "@/app/login/actions";
 import { ackOldInputAction, cancelCutoverAction, requestCutoverAction } from "@/app/(app)/settings/sync/actions";
@@ -79,7 +79,6 @@ beforeEach(async () => {
   if (!up) return;
   await exec("DELETE FROM app_cutover");
   await mark(HOLD_SUFFIX, false);
-  await mark(LOADED_SUFFIX, false);
   at.started = [];
 });
 afterEach(() => {
@@ -90,7 +89,6 @@ afterEach(() => {
 afterAll(async () => {
   if (up) {
     await mark(HOLD_SUFFIX, false);
-    await mark(LOADED_SUFFIX, false);
     await clean();
     await exec("DELETE FROM app_cutover");
     if (cut) await exec("INSERT INTO app_cutover SET ?", [cut]);
@@ -129,7 +127,7 @@ describe("전환 예약·취소는 화면이 본 그 예약에만 (로컬 DB)", 
     await noteSyncState(TEST_REF, null);
     const fail = async () => { throw new Error("기록 실패"); };
     const at = cutoverSeen(await getCutover());
-    await expect(requestCutover(BY, TEST_REF, at, fail)).rejects.toThrow("기록 실패");
+    await expect(requestCutover(BY, TEST_REF, at, undefined, fail)).rejects.toThrow("기록 실패");
     expect(cutoverSeen(await getCutover())).toBe(at);
     expect(await reqCut(BY)).toBeNull();
     const seen = cutoverSeen(await getCutover());
@@ -155,14 +153,14 @@ describe("되살리는 동안 서버 동작 (로컬 DB)", () => {
     for (const p of [
       () => cancelCutoverAction(fd({ seen })),
       () => requestCutoverAction(fd({ confirm: "전환", dump_ref: TEST_REF, seen })),
-      () => ackOldInputAction(fd({ fp: "a" })),
+      () => ackOldInputAction(fd({ ref: "a" })),
       () => logoutAllAction(),
     ]) expect(await moved(p())).toContain(RESTORE_HOLD_MSG);
     expect(await state()).toBe(before);
     // 풀리면 다시 된다(전환 예약 중에도 취소는 되는 원래 규칙)
     await mark(HOLD_SUFFIX, false);
     expect(await moved(cancelCutoverAction(fd({ seen })))).toContain("취소했습니다");
-    expect(await ackOldInput("없는 지문", "시험")).toBe("changed");
+    expect(await ackOldInput("없는 자료", "시험")).toBe("changed");
   });
   it("로그인은 되지만 DB 에 아무것도 적지 않고, 5번 틀리면 되살리는 동안 막힌다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -185,7 +183,7 @@ describe("되살리는 동안 서버 동작 (로컬 DB)", () => {
 });
 
 describe("되살리는 도중 새로 켜진 서버 (로컬 DB)", () => {
-  it("자료를 다 들여오기 전에는 표를 맞추지 않고 준비 안 됨으로 둔다. 들여온 뒤에는 맞춘다", async (ctx) => {
+  it("되살리는 동안에는 표를 맞추지 않고 준비 안 됨으로 둔다. 풀린 뒤에는 맞춘다", async (ctx) => {
     if (!up) return ctx.skip();
     vi.spyOn(console, "log").mockReturnValue(undefined);
     await applySchemaOnStart();
@@ -197,7 +195,8 @@ describe("되살리는 도중 새로 켜진 서버 (로컬 DB)", () => {
     await mark(HOLD_SUFFIX, true);
     await applySchemaOnStart();
     expect([await sha(), globalThis.__plant8SchemaReady]).toEqual([null, undefined]);
-    await mark(LOADED_SUFFIX, true);
+    // 표는 되살리기 스크립트가 따로 맞춘다(deploy/common.sh migrate_db). 풀린 뒤 켜진 서버는 여느 때처럼 스스로 맞춘다
+    await mark(HOLD_SUFFIX, false);
     await applySchemaOnStart();
     expect(globalThis.__plant8SchemaReady).toBe(true);
     expect(await sha()).toBeTruthy();
