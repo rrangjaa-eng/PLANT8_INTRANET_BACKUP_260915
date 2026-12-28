@@ -7,11 +7,13 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { Cates, CompanyFix, LineCells } from "@/components/LineCells";
 import { DueMoved } from "@/components/PayCells";
 import { BREAKPOINTS } from "@/lib/breakpoints";
 import { rulesOf } from "./css-dup.test";
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", async (o) => ({ ...(await o<object>()), useRouter: () => ({ refresh() {}, push() {}, replace() {} }) }));
 
 const ROOT = path.resolve(__dirname, "..");
 const src = (f: string) => fs.readFileSync(path.join(ROOT, "src", f), "utf8");
@@ -97,5 +99,28 @@ describe("떠 있는 안내", () => {
     expect(val("html", "scroll-padding-bottom")).toContain("var(--toast-h, 0px)");
     expect(val("html", "scroll-padding-bottom", PHONE)).toContain("var(--toast-h, 0px)");
     expect(src("components/Toast.tsx")).toContain('"--toast-h"');
+  });
+});
+
+describe("실행가 등록 화면을 인쇄하면 모든 칸이 글자로 나온다(결정 2026-12-29 화면-1)", () => {
+  // 적는 칸은 브라우저가 정한 폭(약 150px)을 차지해 표가 종이보다 세 배 넓어졌다: 종이에는 칸 대신 그 값을 글자로 찍는다
+  const line = { form: "bulk", pro: 1, num: 7, row: "1번째", ver: "v", cate1: 3, cate1Name: "무대", cate2Name: "트러스 설치", price: 1234567, qty: 2, days: 3, execute: 7654321, company: "가나업체", remark: "비고 글", adjust: false, canAdjust: true, out: false };
+  const printed = (html: string) => [...html.matchAll(/<span class="printonly[^"]*">([^<]*)<\/span>/g)].map((m) => m[1]);
+  const cells = (o: object = {}) => renderToStaticMarkup(createElement(Cates.Provider, { value: { c1: [{ cate_num: 3, cate_title: "무대" }], c2: [] } }, createElement("table", null, createElement("tbody", null, createElement("tr", null, createElement(LineCells, { ...line, ...o }))))));
+  it("고치는 항목: 적는 칸마다 같은 값의 인쇄용 글자가 있다", () => {
+    const html = cells();
+    expect(printed(html)).toEqual(["무대", "트러스 설치", "1,234,567", "2", "3", "7,654,321", "가나업체", "비고 글"]);
+    for (const td of html.split("<td").slice(1).filter((x) => /<(input|select)[^>]*class="cell/.test(x))) expect(td).toContain('class="printonly');
+  });
+  it("업체명만 고치는 칸도 같다", () => {
+    expect(printed(renderToStaticMarkup(createElement(CompanyFix, { num: 1, company: "다라업체", label: "1번째" })))).toEqual(["다라업체"]);
+  });
+  it("종이에서는 적는 칸을 빼고, 업체명은 다 보이고, 결재 상태(단추 모양)는 글자로 찍는다", () => {
+    const P = "@media print";
+    expect(val(".lines-tbl .cell.in", "display", P)).toBe("none");
+    expect(val(".lines-tbl .cell.co", "white-space", P)).toBe("normal");
+    expect(val(".lines-tbl .cell.co", "max-width", P)).toBe("none");
+    expect(val(".lines-tbl .btn.pay.primary", "display", P)).toBe("inline !important");
+    expect(val(".lines-tbl tfoot", "display", P)).toBe("table-row-group");
   });
 });

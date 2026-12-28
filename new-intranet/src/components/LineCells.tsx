@@ -74,6 +74,9 @@ export function LineBody({ form, show = 0, children }: { form: string; show?: nu
   );
 }
 
+/** 종이에 찍는 칸의 값. 적는 칸은 브라우저가 정한 폭을 차지하고 넘친 글자를 자르므로, 인쇄에서는 칸을 빼고(globals.css) 이 글자를 찍는다 */
+const Printed = ({ n, children }: { n?: boolean; children: string }) => <span className={n ? "printonly n" : "printonly"}>{children}</span>;
+
 const Hold = createContext<(on: boolean) => void>(() => {});
 const Hidden = createContext(false);
 /**
@@ -127,6 +130,7 @@ export function AdjustRemark(props: {
         aria-label={rowLabel(props.label, can && on ? "조정 사유" : "비고")}
         {...props.mark?.("remark")}
       />
+      <Printed>{props.remark}</Printed>
       {props.note?.("remark")}
     </span>
   );
@@ -306,6 +310,7 @@ export function LineCells(props: Props) {
         ) : (
           <input type="hidden" form={f} name="l_cate1_text" value="" />
         )}
+        <Printed>{name1}</Printed>
       </td>
       <td className="pick">
         <input
@@ -321,16 +326,17 @@ export function LineCells(props: Props) {
           aria-label={rowLabel(L, "소분류")}
           {...mark("cate")}
         />
+        <Printed>{v.t2}</Printed>
         {clashNote("cate")}
         {props.out && <small className="muted">검색 조건에 맞지 않는 항목입니다.{dirty ? " 적던 내용이 있어 함께 보입니다." : ""}</small>}
       </td>
-      <td><AmountInput className="cell n in" form={f} name="l_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(L, "단가")} {...mark("price")} />{clashNote("price")}</td>
-      <td className="few"><AmountInput className="cell n in" form={f} name="l_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(L, "수량")} {...mark("qty")} />{clashNote("qty")}</td>
-      <td className="few"><AmountInput className="cell n in" form={f} name="l_days" value={v.days} onValue={set("days")} aria-label={rowLabel(L, "일수")} {...mark("days")} />{clashNote("days")}</td>
+      <td><AmountInput className="cell n in" form={f} name="l_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(L, "단가")} {...mark("price")} /><Printed n>{v.price}</Printed>{clashNote("price")}</td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="l_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(L, "수량")} {...mark("qty")} /><Printed n>{v.qty}</Printed>{clashNote("qty")}</td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="l_days" value={v.days} onValue={set("days")} aria-label={rowLabel(L, "일수")} {...mark("days")} /><Printed n>{v.days}</Printed>{clashNote("days")}</td>
       <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
-      <td><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(L, "실행가")} {...mark("exe")} />{clashNote("exe")}</td>
+      <td><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(L, "실행가")} {...mark("exe")} /><Printed n>{v.exe}</Printed>{clashNote("exe")}</td>
       <td><span className="cell n calc">{fmtAmount(benefit)}</span></td>
-      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list={PARTNER_LIST} maxLength={500} aria-label={rowLabel(L, "업체명")} {...mark("company")} />{clashNote("company")}</td>
+      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list={PARTNER_LIST} maxLength={500} aria-label={rowLabel(L, "업체명")} {...mark("company")} /><Printed>{v.company}</Printed>{clashNote("company")}</td>
       <td>
         <AdjustRemark form={f} prefix="l" label={L} remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
           negative={n(v.exe, true) < 0} can={props.canAdjust} mark={mark} note={clashNote} />
@@ -365,6 +371,7 @@ export function CompanyFix({ num, company, label }: { num: number; company: stri
     <>
       <span className="inline" data-keep-own="">
         <input ref={box as React.RefObject<HTMLInputElement>} className="cell in" form={`co-${num}`} name="company" value={val} onChange={(e) => setVal(e.target.value)} list={PARTNER_LIST} maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다" aria-label={`${label} 항목 업체명`} {...(clash === null ? {} : { "data-clash": "1" })} />
+        <Printed>{val}</Printed>
         <button className="btn small" type="submit" form={`co-${num}`} aria-label={`${label} 항목 업체명 저장`}>저장</button>
       </span>
       {clash !== null && <ClashNote label={`${label} 항목 업체명`} other={clash} onTake={take} />}

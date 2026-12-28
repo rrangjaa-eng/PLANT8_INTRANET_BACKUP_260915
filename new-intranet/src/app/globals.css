@@ -923,6 +923,17 @@ html { scroll-padding-bottom: calc(var(--dock-h, 0px) + var(--toast-h, 0px)); }
 .row-toast-x { margin-left: 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; padding: 0 2px; }
 /* 실행가 화면을 찍을 때: 아래 자리·순서 단추·선택 칸·단추 줄은 화면 조작용이라 뺀다 */
 @media print { .toasts, .line-dock, .line-move, .lines-bar, .lines-tbl .pick-cell > *, .lines-tbl .new-row, .adjust-pick:not(:has(:checked)) { display: none !important; } }
+/* 적는 칸은 종이에서 빼고 그 값을 글자로 찍는다(LineCells 의 Printed): 칸은 브라우저가 정한 폭을 차지해 표가 종이 밖으로 나갔다.
+   페이먼트 칸의 결재 상태는 단추 모양일 뿐 글이라 남긴다 */
+@media print {
+  .lines-tbl .cell.in { display: none; }
+  .lines-tbl .printonly { text-align: left; }
+  .lines-tbl .printonly.n { text-align: right; white-space: nowrap; }
+  .lines-tbl .adjust-remark { display: block; }
+  .lines-tbl .cell.co { max-width: none; white-space: normal; }
+  .lines-tbl tfoot { display: table-row-group; } /* 합계는 마지막 쪽에 한 번만(인쇄 문서와 같다) */
+  .lines-tbl .btn.pay.primary { display: inline !important; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+}
 /* 휴대폰 폭: 아래쪽 메뉴에 가리지 않게 그 위에, 화면 폭에 맞춰 띄운다 */
 @media screen and (max-width: 760px) {
   .toasts { left: 16px; right: 16px; transform: none; width: auto; max-width: none; bottom: calc(var(--dock-h, 0px) + var(--tab-h) + 12px + env(safe-area-inset-bottom)); }

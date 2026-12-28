@@ -725,3 +725,4 @@
 | 2026-12-29 | 작업 모으기(배포·되살리기) | 꺼져 있던 15분 자동 실행은 끈 쪽이 켤 때까지 그대로 둔다. 가져오기 설치(setup-sync.sh)를 다시 돌려도 켜지 않고, 끝 안내에 꺼져 있다는 것과 켜는 명령을 보인다. 예전에는 되살리는 중이 아니면 무조건 켜서, 사람이 일부러 끈 것까지 켰다. 되살리기·한 달 뒤 정리와 같은 원칙이다 | deploy/setup-sync.sh, deploy/restore-db.sh, deploy/stop-sync.sh, tests/ops-steps.test.ts, tests/ops-safety.test.ts |
 | 2026-12-29 | 작업 모으기(배포·되살리기) | 한 달 뒤 정리가 자료를 지운 뒤 스케줄러를 지우지 못하면 다시 켜지 않고 꺼 둔 채 멈춘다. 정리는 이미 마쳐 다시 켤 까닭이 없다. 같은 명령을 다시 돌리면 이어서 끝낸다 | deploy/stop-sync.sh, tests/ops-cleanup.test.ts |
 | 2026-12-29 | 화면-6 | 실행가를 두 사람이 다르게 고쳐 겹쳤을 때 「조정」은 그 값도 실제로 갈린 때만 노랗게 칠한다. 예전에는 금액만 겹쳐도 함께 칠했다. 실행가와 「조정」을 한 묶음으로 합치고 고르는 것은 그대로다 | src/lib/lineMerge.ts, src/components/LineCells.tsx, tests/line-merge.test.ts |
+| 2026-12-29 | 화면-1 | 실행가 등록 화면을 인쇄하면 화면의 모든 칸(견적가·실행가·매출이익·업체명·비고·결재 상태 포함)이 종이에 나온다. 적는 칸은 종이에서 빼고 그 값을 글자로 찍는다. 저장하지 않은 값은 지금처럼 화면에 보이는 대로 찍힌다. 합계는 마지막 쪽에 한 번만 찍는다 | src/components/LineCells.tsx, src/app/globals.css, tests/screen-widths-1229.test.ts |
