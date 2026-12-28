@@ -1,0 +1,214 @@
+/**
+ * 되채우기(FormKeeper)를 실제로 돌려 본다: 주소가 먼저 바뀌고 폼이 늦게 서는 화면, 답을 못 받은 등록, 화면을 그대로 둔 채 지나는 기한.
+ * 브라우저가 없으므로 폼·칸·화면 변화 알림을 여기서 흉내 낸다. 훅은 runHooks 가 돌린다.
+ */
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const at = vi.hoisted(() => ({ path: "", query: "" }));
+/** 부품이 쓰는 훅과 같은 벌의 도우미 (시험마다 모듈을 새로 읽는다) */
+const run = vi.hoisted(() => ({}) as typeof import("./runHooks"));
+vi.mock("react", async (real) => {
+  Object.assign(run, await import("./runHooks"));
+  return { ...(await real<typeof import("react")>()), ...run.hooks };
+});
+vi.mock("next/navigation", () => ({ usePathname: () => at.path, useSearchParams: () => new URLSearchParams(at.query) }));
+
+const HOURS = 60 * 60 * 1000;
+class Node_ extends EventTarget {
+  dataset: Record<string, string> = {};
+  attr: Record<string, string> = {};
+  isConnected = true;
+  childNodes = [];
+  getAttribute(k: string) { return this.attr[k] ?? null; }
+  hasAttribute(k: string) { return k in this.attr; }
+  closest(_: string): unknown { return null; }
+  getClientRects() { return [1]; }
+  matches() { return false; }
+}
+class Input extends Node_ {
+  form: Form | null = null;
+  labels = [];
+  title = "";
+  #v: string;
+  constructor(public name: string, value: string, public type = "text") { super(); this.#v = value; this.defaultValue = value; this.attr["aria-label"] = name; }
+  defaultValue: string;
+  get value() { return this.#v; }
+  set value(v: string) { this.#v = v; }
+}
+class Other {}
+class Form extends Node_ {
+  elements: Input[] & { namedItem: (n: string) => Input | null };
+  constructor(keep: string, ...els: Input[]) {
+    super();
+    this.dataset.keep = keep;
+    this.elements = Object.assign(els, { namedItem: (n: string) => els.find((e) => e.name === n) ?? null });
+    for (const e of els) e.form = this;
+  }
+  get(n: string) { return this.elements.namedItem(n)!.value; }
+}
+
+let forms: Form[], box: Record<string, string>, frames: Map<number, () => void>, watch: Set<() => void>, stands: boolean, doc: EventTarget;
+beforeEach(() => {
+  vi.resetModules();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  [forms, box, frames, watch, stands] = [[], {}, new Map(), new Set(), true];
+  let n = 0;
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { name: "" }));
+  vi.stubGlobal("location", { get pathname() { return at.path; }, get search() { return at.query && `?${at.query}`; } });
+  doc = Object.assign(new EventTarget(), {
+    title: "시험 화면", body: {}, documentElement: { hasAttribute: () => false, toggleAttribute: () => {} }, getElementById: () => null,
+    querySelector: (s: string) => (s.includes("data-oops") ? null : s.includes("#main") ? (stands ? {} : null) : { dataset: { who: "10" } }),
+    querySelectorAll: () => forms.filter((f) => f.dataset.busy),
+  });
+  Object.defineProperty(doc, "forms", { get: () => forms });
+  vi.stubGlobal("document", doc);
+  vi.stubGlobal("sessionStorage", { getItem: (k: string) => box[k] ?? null, setItem: (k: string, v: string) => void (box[k] = v), removeItem: (k: string) => void delete box[k] });
+  vi.stubGlobal("requestAnimationFrame", (f: () => void) => { frames.set(++n, f); return n; });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => void frames.delete(id));
+  vi.stubGlobal("MutationObserver", class { constructor(public f: () => void) {} observe() { watch.add(this.f); } disconnect() { watch.delete(this.f); } });
+  for (const [k, c] of Object.entries({ HTMLInputElement: Input, HTMLSelectElement: Other, HTMLTextAreaElement: Other, HTMLButtonElement: Other, HTMLFormElement: Form })) vi.stubGlobal(k, c);
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+/** 화면이 다 그려질 때까지 */
+const paint = async () => { for (let i = 0; i < 6; i++) { await Promise.resolve(); const now = [...frames.values()]; frames.clear(); now.forEach((f) => f()); } };
+const show = async (...next: Form[]) => { forms.forEach((f) => (f.isConnected = next.includes(f))); forms = next; [...watch].forEach((f) => f()); await paint(); };
+async function start(path: string, query: string, ...first: Form[]) {
+  Object.assign(at, { path, query });
+  forms = first;
+  const { FormKeeper } = await import("@/components/FormKeeper");
+  const { leftNow } = await import("@/components/leftOver");
+  const on = run.mount(FormKeeper, {});
+  await paint();
+  return {
+    left: () => leftNow().map((x) => `${x.why}|${x.text}`),
+    go: async (p: string, q: string) => { Object.assign(at, { path: p, query: q }); on.update({}); await paint(); },
+    /** 사람이 적고 저장을 누른다 */
+    send: async (f: Form) => { window.dispatchEvent(submitOf(f)); await paint(); },
+    type: async (f: Form, name: string, v: string) => { f.elements.namedItem(name)!.value = v; window.dispatchEvent(new CustomEvent("p8:edited", { detail: f })); await paint(); },
+    leave: on.unmount,
+  };
+}
+const submitOf = (f: Form) => { const e = new Event("submit", { cancelable: true }); Object.defineProperty(e, "target", { value: f }); return e; };
+
+describe("주소가 먼저 바뀌고 폼이 늦게 서는 화면 (삼-01)", () => {
+  const due = (v = "") => new Form("bulk-due", new Input("due", v));
+  it("주소 조건만 달라졌으면 폼이 선 뒤에 채우고, 고칠 수 없다고 하지 않는다", async () => {
+    const f = due(), a = await start("/payments", "", f);
+    await a.type(f, "due", "2027-01-05");
+    await a.send(f);
+    stands = false;
+    forms = [];
+    f.isConnected = false;
+    await a.go("/payments", "page=1&error=x");
+    expect(a.left()).toEqual([]);
+    stands = true;
+    const next = due();
+    await show(next);
+    expect([next.get("due"), a.left()]).toEqual(["2027-01-05", []]);
+    a.leave();
+  });
+  it("화면이 다 서도 그 폼이 없으면 적던 것을 글로 남긴다", async () => {
+    const f = due(), a = await start("/payments", "", f);
+    await a.type(f, "due", "2027-01-05");
+    await a.send(f);
+    await show();
+    await a.go("/payments", "page=1&error=x");
+    expect(a.left()).toEqual(["form|due: 2027-01-05"]);
+    a.leave();
+  });
+  it("정하기 전에 화면이 또 바뀌어도 적던 것을 잃지 않는다", async () => {
+    const f = due(), a = await start("/payments", "", f);
+    await a.type(f, "due", "2027-01-05");
+    await a.send(f);
+    stands = false;
+    await show();
+    await a.go("/payments", "page=1&error=x");
+    stands = true;
+    await a.go("/projects", "error=x");
+    expect(a.left()).toEqual(["form|due: 2027-01-05"]);
+    a.leave();
+  });
+  it("다른 조건의 화면에 두고 온 것은 돌아온 화면의 폼이 늦게 서도 채운다", async () => {
+    const f = due(), a = await start("/partners", "new=1", f);
+    await a.type(f, "due", "가");
+    await a.go("/partners", "edit=5");
+    await show();
+    expect(a.left()).toEqual(["away|[시험 화면] due: 가"]);
+    await a.go("/partners", "new=1");
+    const next = due();
+    await show(next);
+    expect([next.get("due"), a.left()]).toEqual(["가", []]);
+    a.leave();
+  });
+});
+
+describe("답을 못 받은 등록 (삼-03)", () => {
+  const T = "a".repeat(36);
+  const bill = (date: string, once: string, memo = "") => new Form("bill-new:", new Input("_once", once, "hidden"), new Input("issue_date", date), new Input("memo", memo));
+  /** 12월 28일에 손대지 않은 날짜로 보낸 뒤, 29일에 다시 연 화면 */
+  async function retry(query: string) {
+    const f = bill("2026-12-28", T), a = await start("/reserve/new", "", f);
+    await a.type(f, "memo", "메모");
+    await a.send(f);
+    if (!query) (await import("@/components/FormKeeper")).markRetry();
+    const next = bill("2026-12-29", "새 표");
+    if (query) { await show(next); await a.go("/reserve/new", query); return { a, next }; }
+    a.leave();
+    vi.resetModules(); // 화면을 통째로 새로 읽었다
+    return { a: await start("/reserve/new", "", next), next };
+  }
+  it("손대지 않은 날짜도 처음 보낸 값으로 되돌려, 그대로 다시 누르면 같은 내용이다", async () => {
+    for (const q of ["", "error=끊김", "error=다름&again=1"]) {
+      vi.stubGlobal("window", Object.assign(window, { confirm: () => false }));
+      const { a, next } = await retry(q);
+      expect([next.get("issue_date"), next.get("memo"), next.get("_once")], q).toEqual(["2026-12-28", "메모", T]);
+      a.leave();
+      vi.resetModules();
+      box = {};
+    }
+  });
+  it("저장된 것이 없다고 확인되면(free) 손대지 않은 칸은 새 기본값을 받는다", async () => {
+    const { a, next } = await retry("error=거절&free=1");
+    expect([next.get("issue_date"), next.get("memo")]).toEqual(["2026-12-29", "메모"]);
+    a.leave();
+  });
+  it("다시 채운 뒤 다른 화면에 두고 왔다 와도 보낸 값이다", async () => {
+    const { a } = await retry("");
+    await a.go("/reserve/new", "asset=5");
+    await show();
+    await a.go("/reserve/new", "");
+    const next = bill("2026-12-30", "또 새 표");
+    await show(next);
+    expect([next.get("issue_date"), next.get("_once")]).toEqual(["2026-12-28", T]);
+    a.leave();
+  });
+});
+
+describe("다시 채우는 기한 (삼-08)", () => {
+  it("화면을 그대로 두어도 두 시간이 지나면 「다시 열면 채웁니다」를 거둔다", async () => {
+    const x = new Form("x", new Input("memo", "")), a = await start("/a", "", x);
+    await a.type(x, "memo", "가");
+    await a.go("/a", "edit=5");
+    await show();
+    expect(a.left()[0]).toMatch(/^away\|/);
+    vi.advanceTimersByTime(2 * HOURS - 1000);
+    expect(a.left()[0]).toMatch(/^away\|/);
+    vi.advanceTimersByTime(3000);
+    expect(a.left()[0]).toMatch(/^old\|/);
+    a.leave();
+  });
+  it("잠들었던 기기는 창으로 돌아온 때 본다. 오류 화면의 약속에도 기한을 적는다", async () => {
+    const x = new Form("x", new Input("memo", "")), a = await start("/a", "", x);
+    await a.type(x, "memo", "가");
+    await a.go("/a", "edit=5");
+    await show();
+    vi.setSystemTime(Date.now() + 3 * HOURS); // 시계만 가고 setTimeout 은 돌지 않았다
+    expect(a.left()[0]).toMatch(/^away\|/);
+    doc.dispatchEvent(new Event("visibilitychange"));
+    expect(a.left()[0]).toMatch(/^old\|/);
+    expect(readFileSync("src/components/OopsBody.tsx", "utf8")).toContain("두 시간 안에 화면이 돌아오면 적던 내용이 다시 채워집니다");
+    a.leave();
+  });
+});

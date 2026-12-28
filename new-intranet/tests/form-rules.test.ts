@@ -130,6 +130,27 @@ describe("함께 정하는 칸", () => {
   });
 });
 
+describe("답을 못 받은 등록을 되채우는 폼 (삼-03)", () => {
+  it("한 번용 표(<Once />)는 새로 등록하는 폼에만 있고, 되채우지 않는 폼이면 적는 칸이 없다: 표가 있는 폼은 보낸 값을 다른 사람이 고친 값과 합치지 않고 그대로 되돌린다", () => {
+    let seen = 0;
+    for (const f of files) for (const m of tsx.get(f)!.matchAll(/<ActionForm\b(?:(?!<\/ActionForm>)[\s\S])*?<Once \/>(?:(?!<\/ActionForm>)[\s\S])*/g)) {
+      seen++;
+      expect(/name="_ver"/.test(m[0]) && !/\{!\w+ && <Once \/>\}/.test(m[0]), f).toBe(false);
+      if (/data-nokeep/.test(m[0])) expect(m[0], f).not.toMatch(/<(?!input type="hidden")(?:input|select|textarea|\w*(?:Input|Picker|Fields|Money))\b/);
+    }
+    expect(seen).toBe(files.reduce((n, f) => n + (tsx.get(f)!.match(/<Once \/>/g) ?? []).length, 0));
+  });
+  it("값을 쥔 부품은 useKeptValue 를 쓴다(보낸 값 그대로 담고 되돌리는 일을 맡는다). 직접 맡는 곳은 화면이 바꿔 넣는 기본값이 없거나 늘 되돌리는 곳뿐이다", () => {
+    expect(files.filter((f) => /\buseKeepGroup\(\{/.test(tsx.get(f)!)).sort()).toEqual([
+      "src/app/(app)/cards/CardItems.tsx", // 새로 쓸 때 줄을 늘 통째로 되돌린다
+      "src/app/(app)/cards/CardPick.tsx", // 새로 쓸 때 고른 카드(지난번 카드 포함)를 늘 되돌린다
+      "src/components/LineCells.tsx", // 저장된 줄 고치기: 등록이 아니다
+      "src/components/NewLineRows.tsx", // 새 줄은 줄마다 제 표가 있고, 비어 있는 채로 선다
+      "src/components/QuoteRows.tsx", // 줄 수만 맡는다
+    ]);
+  });
+});
+
 describe("못 채운 글(leftOver)", () => {
   const lo = src("src/components/leftOver.tsx"), fk = src("src/components/FormKeeper.tsx");
   it("글마다 까닭을 준다: 까닭 없이 글만 남기는 길이 없다", () => {
@@ -140,7 +161,8 @@ describe("못 채운 글(leftOver)", () => {
   it("다른 화면으로 옮겼을 뿐이면 지워졌거나 잠겼다고 하지 않는다. 그 화면으로 돌아오면 다시 채우고 안내를 지운다", () => {
     expect(fk).toMatch(/leaveOf\(r, hasErr \? "form" : "away"\)/); // 오류로 돌아온 것만 지워졌거나 볼 수 없게 된 것이다
     expect(fk).toMatch(/leaveOf\(recOf\(h\), hasErr \? "form" : "away"\)/);
-    expect(fk).toMatch(/if \(!form\.isConnected && elsewhere\(rec\)\) leaveOf\(rec, "away"\);/); // 경로가 같고 주소 조건만 바뀐 것(정렬·다른 건 열기)
+    expect(fk).toMatch(/if \(gone === "away" && otherQuery\(rec\) && !targetOf\(rec, other\)\) \{[^}]*leaveOf\(rec, "away"\);/); // 경로가 같고 주소 조건만 바뀐 것(정렬·다른 건 열기)
+    expect(fk.match(/otherQuery\(/g), "주소 조건은 화면이 다 선 뒤 폼이 없을 때만 본다(삼-01)").toHaveLength(1);
     expect(fk).toMatch(/const came = takeAway\(who\);/);
   });
   it("자리는 되채우기마다 따로다: 같은 폼의 다음 되채우기나 화면 이동이 앞 글을 지우지 않는다(5차 검토 24)", () => {
