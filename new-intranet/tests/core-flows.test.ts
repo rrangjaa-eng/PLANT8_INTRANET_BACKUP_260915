@@ -72,7 +72,7 @@ import { ACTOR_CHANGED } from "@/lib/audit";
 import { ADMIN_SUBTEAM, type Member } from "@/lib/roles";
 import { adminTeamSql, activeSql } from "@/lib/roleSql";
 import { deleteMember, getMemberById, getMemberByNo, insertMember, MEMBER_VER, passwordMatches, PROFILE_VER, updateMember } from "@/lib/repo/members";
-import { verOf } from "@/lib/ver";
+import { STALE_SAVE, verOf } from "@/lib/ver";
 import { deleteProject, insertProject } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
 import { savePartnerAccount } from "@/lib/repo/accounts";
@@ -187,7 +187,7 @@ describe("비밀번호 바꾸기 (내 정보)", () => {
     await exec("UPDATE fone_member SET neo_name = '다른사람이고침' WHERE neo_no = ?", [me.neo_no]);
     const h = await hashOf(me.neo_id);
     const r = await moved(saveProfile(form({ neo_name: "내가고침", _ver: seen, current: "new-pass-12", next: "new-pass-34", next2: "new-pass-34" })));
-    expect(r.error).toMatch(/고쳤습니다|새로 불러/);
+    expect(r.error).toContain(STALE_SAVE);
     expect((await memberOf(me.neo_id)).neo_name).toBe("다른사람이고침");
     expect(await hashOf(me.neo_id)).toBe(h);
     await exec("UPDATE fone_member SET neo_name = '시험관리' WHERE neo_no = ?", [me.neo_no]);
@@ -250,7 +250,7 @@ describe("직원 추가·수정·삭제", () => {
     expect(who.started).toEqual([]);
     // 옛 지문(처음 연 화면)으로 다시 저장하면 받지 않는다
     const stale = await save({ neo_no: String(m.neo_no), _ver: ver, neo_name: "옛화면", neo_id: m.neo_id, neo_subteam: "기획1팀" });
-    expect(stale.error).toMatch(/고쳤습니다|새로 불러/);
+    expect(stale.error).toContain(STALE_SAVE);
     expect((await memberOf(m.neo_id)).neo_name).toBe("새직원2");
   });
   it("자기 계정은 막거나 관리팀 밖으로 옮기거나 삭제할 수 없다", async (ctx) => {

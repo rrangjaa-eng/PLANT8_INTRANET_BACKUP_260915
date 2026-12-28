@@ -11,7 +11,7 @@
 
 ## 차례
 
-1. 로컬 MySQL 8.0에 표를 만든다(`npm run db:migrate`). **운영 DB로는 하지 않는다.** 자료를 모두 지우고 가짜 자료를 넣는다.
+1. 로컬 MySQL 8.0에 빈 DB를 만들고 시험 DB의 표 구조와 `app_migration`·`REPORT_CATEGORY1`·`REPORT_CATEGORY2` 자료를 복사한다(예전 인트라넷 표와 비용 분류는 `npm run db:migrate`가 만들지 않는다. 분류가 비면 `build1.js`에서 멈춘다). **운영 DB로는 하지 않는다.** 자료를 모두 지우고 가짜 자료를 넣는다.
 2. `npm run build && PORT=4109 npm start`
 3. `MANUAL_URL=http://localhost:4109 bash manuals/src/cap/run.sh` (약 7분. Playwright 가 전역으로 깔려 있어야 한다)
    - 일부만 다시 찍기: `node manuals/src/cap/shots.js staff lead` 처럼 묶음 이름을 적는다. 이름은 `shots.js` 아래쪽에 있다.
@@ -23,6 +23,6 @@
 
 ## 알아 둘 것
 
-- `tests/manual-src.test.ts`는 「 」·단추·표시 이름이 화면에 있는지, 쓰지 않을 말이 없는지만 본다. **동작 설명이 맞는지는 모른다.** 규칙이 바뀌면 사람이 글을 고친다.
+- `tests/manual-src.test.ts`는 「 」·단추·표시 이름과 큰따옴표로 인용한 안내 글이 화면에 있는지, 쓰지 않을 말이 없는지만 본다. **동작 설명이 맞는지는 모른다.** 규칙이 바뀌면 사람이 글을 고친다.
 - 리저브 현황 장은 관리팀용에만 둔다(사용자 결정 2026-12-25). 직원·대표용에는 관리팀만 쓰는 화면을 넣지 않는다.
 - 가짜 자료의 날짜는 `build1~3.js`에 적힌 날이고 화면은 오늘 날짜로 판단한다. 다른 해에 찍으면 날짜를 그해에 맞게 고친다(지급예정일 당일 반려 막기, 행사 다음 날부터 요청, 올해 목록).

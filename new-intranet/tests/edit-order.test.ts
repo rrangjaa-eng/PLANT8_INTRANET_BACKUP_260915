@@ -27,6 +27,7 @@ import { saveCard } from "@/app/(app)/cards/master/actions";
 import { renameCate1Action, saveCate2 } from "@/app/(app)/settings/categories/actions";
 import { isFixedCate1, isFixedCate2 } from "@/lib/cateRules";
 import { listCate1, listCate2 } from "@/lib/repo/masters";
+import { STALE_SAVE } from "@/lib/ver";
 
 let up = false;
 beforeAll(async () => { up = await dbUp(); });
@@ -57,7 +58,7 @@ describe("고치는 저장이 보는 차례", () => {
       if (!up) return ctx.skip();
       const num = await pick();
       expect(num).toBeTruthy();
-      expect(await say(act, { ...bad, num: num!, _ver: "옛지문" })).toContain("이 화면을 연 뒤에 내용이 바뀌었습니다");
+      expect(await say(act, { ...bad, num: num!, _ver: "옛지문" })).toContain(STALE_SAVE);
       expect(await say(act, { ...bad, num: 987654321, _ver: "옛지문" })).toContain("이미 삭제된");
     });
 });

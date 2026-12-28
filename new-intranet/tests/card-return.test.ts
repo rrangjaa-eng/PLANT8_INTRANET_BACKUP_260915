@@ -11,7 +11,7 @@ import { NOT_SEEN } from "@/lib/repo/projects";
 import type { Member } from "@/lib/roles";
 import { CARD_USER_ETC, cardUserName, cardUserPick } from "@/lib/cardKinds";
 import { canReturnCardUse } from "@/lib/rules";
-import { verOf } from "@/lib/ver";
+import { STALE_DELETE, verOf } from "@/lib/ver";
 import { CARD_VER, cardDeleteSeen, cardUserNames, cardUsesForProject, deleteCardUse, getCardReturn, getCardUse, insertCardUses, lastCardOf, listCardUses, returnCardUse, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
 import { likeStart } from "./likeStart";
 
@@ -272,7 +272,7 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
 
     let delSeen = await delVer(n);
     const stale = async (at: number | null) => {
-      await expect(deleteCardUse(n, delSeen, admin)).rejects.toThrow("그래서 지우지 않았습니다");
+      await expect(deleteCardUse(n, delSeen, admin)).rejects.toThrow(STALE_DELETE);
       expect((await getCardUse(n))?.event_num).toBe(at);
       expect((await lines(n)).map((l) => l.pro_num)).toEqual(at === null ? [] : [at]);
       delSeen = await delVer(n);
@@ -285,7 +285,7 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     await stale(pros[0]);
     await updateCardUse(n, await ver(n), v, { ...item, money: 31000 }, user);
     await stale(pros[0]);
-    await expect(deleteCardUse(n, "", admin)).rejects.toThrow("그래서 지우지 않았습니다");
+    await expect(deleteCardUse(n, "", admin)).rejects.toThrow(STALE_DELETE);
     expect(await deleteCardUse(n, delSeen, admin)).toBe(true);
     expect(await deleteCardUse(n, delSeen, admin)).toBe(false);
   });

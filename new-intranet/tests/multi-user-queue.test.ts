@@ -52,7 +52,7 @@ import { lastEdit } from "@/lib/repo/lastEdit";
 import { RESTORE_LOST_MARK } from "@/lib/restoreHold";
 import { ACTOR_CHANGED, ACTOR_GONE, audit } from "@/lib/audit";
 import { REASON_ETC } from "@/lib/reasons";
-import { verOf } from "@/lib/ver";
+import { STALE_DELETE, verOf } from "@/lib/ver";
 
 /** 돌 때마다 다른 이름 */
 const RUN = Date.now().toString(36);
@@ -491,8 +491,8 @@ describe("결재 흐름 (로컬 DB)", () => {
     const { removePayment } = await actions();
     const n = await pay(staff), seen = await seenOf(n), old = verOf(await getPayment(n), PAYMENT_DELETE_VER);
     await exec("UPDATE QUOTATION_PAYMENT SET remark = '그사이 고침' WHERE num = ?", [n]);
-    expect(await call(removePayment, staff, { num: String(n), back: "/payments", _ver: old })).toMatch(/error=.*그래서 지우지 않았습니다/);
-    expect(await call(removePayment, staff, { num: String(n), back: "/payments" })).toMatch(/error=.*그래서 지우지 않았습니다/);
+    expect(await call(removePayment, staff, { num: String(n), back: "/payments", _ver: old })).toContain(`error=${STALE_DELETE}`);
+    expect(await call(removePayment, staff, { num: String(n), back: "/payments" })).toContain(`error=${STALE_DELETE}`);
     await expect(act(n, "leaderApprove", lead).then(() => applyPaymentAction(n, "adminApprove", admin, "", seen))).rejects.toThrow(/페이먼트나 묶인 항목의 내용이 바뀌었습니다/);
     const row = (await listPayments({ gyear: "all", pro_num: String(pro), search: String(n) }, admin, 0, 10)).list[0];
     expect(await call(removePayment, admin, { num: String(n), back: "/payments", _ver: verOf(row, PAYMENT_DELETE_VER) })).toMatch(/msg=페이먼트를 삭제/);

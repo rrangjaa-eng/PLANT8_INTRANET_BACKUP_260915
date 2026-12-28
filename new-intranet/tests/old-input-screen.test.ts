@@ -1,10 +1,10 @@
 /** 「자료 가져오기·전환」·「전환 뒤 바뀐 것」 화면: 전환 뒤 예전 인트라넷 비교를 마쳤을 때만 「입력 없음」이라고 한다 */
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Log = { id: number; run_at: string; kind: string; tbl: string; pk: string; detail: string };
-const s = vi.hoisted(() => ({ state: {} as Record<string, unknown>, health: {} as { checked: unknown; failed: unknown } }));
+const s = vi.hoisted(() => ({ cut: {} as Record<string, unknown>, state: {} as Record<string, unknown>, health: {} as { checked: unknown; failed: unknown } }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/session", () => ({ requireAdminTeam: async () => ({ neo_id: "adm" }) }));
 vi.mock("@/app/(app)/settings/sync/actions", () => ({ ackOldInputAction: "/ack", cancelCutoverAction: "/x", requestCutoverAction: "/x" }));
@@ -12,11 +12,13 @@ vi.mock("@/components/ActionForm", () => ({ ActionForm: ({ children }: { childre
 vi.mock("@/components/Flash", () => ({ Flash: () => null }));
 vi.mock("@/lib/cutover", async (orig) => ({
   ...(await orig<typeof import("@/lib/cutover")>()),
-  getCutover: async () => ({ status: "done", finished_at: "2026-12-20 10:00:00", closed_at: null, report: null }),
+  getCutover: async () => s.cut,
+  cutoverWipeCounts: async () => [],
   getSyncState: async () => s.state,
   syncHealth: async () => s.health,
   recentSyncLog: async () => [],
 }));
+vi.mock("@/lib/audit", async (orig) => ({ ...(await orig<typeof import("@/lib/audit")>()), recentEditors: async () => [] }));
 vi.mock("@/lib/afterCutover", async (orig) => ({ ...(await orig<typeof import("@/lib/afterCutover")>()), afterCutoverDiff: async () => ({ diff: [] }) }));
 import SyncPage from "@/app/(app)/settings/sync/page";
 
@@ -25,8 +27,15 @@ const html = async () => renderToStaticMarkup((await SyncPage({ searchParams: Pr
 const NONE = "예전 인트라넷 입력 없음";
 const F = "a".repeat(64);
 
+const DONE = { status: "done", finished_at: "2026-12-20 10:00:00", closed_at: null, report: null };
+/** 자동 가져오기가 방금 돈 때(checked_at 11:50)로 시계를 맞춘다 */
+const clock = (t: string) => vi.useFakeTimers({ now: new Date(`2026-12-28T${t}:00+09:00`), toFake: ["Date"] });
+afterEach(() => { vi.useRealTimers(); });
+
 describe("전환 뒤 예전 인트라넷 비교 표시", () => {
   beforeEach(() => {
+    clock("11:55");
+    s.cut = DONE;
     s.state = { imported_ref: "sync/20261220T000000Z.fp.txt", pending_ref: null, checked_at: "2026-12-28 11:50:00", old_input_ref: null, old_input_note: null, old_input_sig: null, old_watched_ref: null, old_input_ack_at: null, old_input_ack_note: null };
     s.health = { checked: log(5, "2026-12-28 10:20:00", "확인"), failed: null };
   });
@@ -88,4 +97,28 @@ describe("전환 뒤 예전 인트라넷 비교 표시", () => {
     expect(h).toContain("확인 중");
     expect(h).not.toContain("없습니다.");
   });
+});
+
+describe("자동 실행이 꺼져 있으면 화면이 15분마다 돈다고 하지 않는다", () => {
+  const RUNS = /매시 5·20|(?<!켜져 있으면 )15분마다 (예전 인트라넷에서 추가|예전 인트라넷에 입력)/, OFF = "자동 가져오기가 지금 돌지 않습니다(마지막으로 돈 때 2026.12.28 11:50)";
+  const cuts = { "전환 전": null, "전환 예약": { status: "requested", dump_ref: "sync/20261228T020000Z.fp.txt" }, "전환 뒤": DONE, "정리 뒤": { ...DONE, closed_at: "2026-12-27 10:00:00" } };
+  beforeEach(() => {
+    s.state = { imported_ref: "sync/20261228T020000Z.fp.txt", pending_ref: "sync/20261228T024000Z.fp.txt", checked_at: "2026-12-28 11:50:00", old_input_ref: null, old_watched_ref: null };
+    s.health = { checked: log(5, "2026-12-28 10:20:00", "확인"), failed: null };
+  });
+  for (const [when, cut] of Object.entries(cuts))
+    it(when, async () => {
+      s.cut = cut as never;
+      clock("11:55");
+      const on = await html();
+      clock("14:00");
+      const off = await html();
+      expect(on).not.toContain("지금 돌지 않습니다");
+      expect(off).not.toMatch(RUNS);
+      if (when === "정리 뒤") expect(off).not.toContain("지금 돌지 않습니다");
+      else {
+        expect(on).toMatch(RUNS);
+        expect(off).toContain(OFF);
+      }
+    });
 });

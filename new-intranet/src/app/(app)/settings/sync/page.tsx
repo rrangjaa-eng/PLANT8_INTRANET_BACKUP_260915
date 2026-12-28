@@ -5,6 +5,7 @@ import { showStamp } from "@/lib/dates";
 import { RENUMBER_FROM_YY } from "@/lib/projectCode";
 import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_QUIET_MIN, cutoverRef, cutoverSeen, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputWatch, recentSyncLog, syncFailing, syncHealth } from "@/lib/cutover";
 import { dumpWhen, sourceSilent } from "@/lib/syncDump";
+import { syncPace } from "@/lib/siteNotesText";
 import { legacyLabel } from "@/lib/legacyTables";
 import { josa } from "@/lib/josa";
 import type { CutoverReport, Totals } from "@/lib/afterCutover";
@@ -56,6 +57,9 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
   // 예전 서버가 평일 하루 넘게 자료를 보내지 않음. 전환 뒤에는 오지 않는 것이 정상이라 보지 않는다
   const silent = done ? null : sourceSilent(state?.pending_ref ?? state?.imported_ref);
   const days = daysSinceCutover(cut);
+  // 한 달 뒤 정리를 마치면 자동 실행이 없는 것이 정상이다
+  const pace = syncPace(state?.checked_at);
+  const every = pace.stopped ? "켜져 있으면 15분마다" : "15분마다";
   const report = done ? readReport(cut?.report ?? null) : null;
   return (
     <>
@@ -71,9 +75,10 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
           {done
             ? cut?.closed_at
               ? `전환 뒤 ${AFTER_CUTOVER_DAYS}일 정리를 마쳤습니다(${showStamp(cut.closed_at)}). 예전 인트라넷 자료는 더 받지 않습니다.`
-              : `전환이 끝나 예전 인트라넷 자료는 더는 가져오지 않습니다. 전환 뒤 ${AFTER_CUTOVER_DAYS}일 동안은 15분마다 예전 인트라넷에 입력이 들어왔는지만 살핍니다(새 인트라넷 자료는 바꾸지 않습니다).`
-            : "15분마다 예전 인트라넷에서 추가·수정·삭제된 것만 가져옵니다. 새 인트라넷에서 입력한 자료와 cafe24 인트라넷(2025·2026) 자료는 지우지 않습니다."}
+              : `전환이 끝나 예전 인트라넷 자료는 더는 가져오지 않습니다. 전환 뒤 ${AFTER_CUTOVER_DAYS}일 동안은 자동 가져오기가 ${every} 예전 인트라넷에 입력이 들어왔는지만 살핍니다(새 인트라넷 자료는 바꾸지 않습니다).`
+            : `${every} 예전 인트라넷에서 추가·수정·삭제된 것만 가져옵니다. 새 인트라넷에서 입력한 자료와 cafe24 인트라넷(2025·2026) 자료는 지우지 않습니다.`}
         </p>
+        {pace.stopped && !cut?.closed_at && <p><span className="chip bad">돌지 않음</span> {pace.stopped}</p>}
         {silent && (
           <p>
             <span className="chip bad">멈춘 것 같음</span> {silent}
@@ -85,12 +90,12 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             {watch.compare === "failed" && health.failed && (
               <p>
                 <span className="chip bad">비교 실패</span> {showStamp(health.failed.run_at)} <span className="prewrap">{health.failed.detail}</span>
-                <br /><small className="muted">실패한 뒤로 예전 인트라넷에 들어온 입력은 아직 알 수 없습니다. 다음 회차에 저절로 다시 비교합니다. 계속되면 시스템 담당에게 이 글자를 그대로 알려 주세요.</small>
+                <br /><small className="muted">실패한 뒤로 예전 인트라넷에 들어온 입력은 아직 알 수 없습니다. {pace.next} 때 저절로 다시 비교합니다. 계속되면 시스템 담당에게 이 글자를 그대로 알려 주세요.</small>
               </p>
             )}
             {watch.compare === "pending" && (
               <p>
-                <span className="chip warn">확인 중</span> {state?.pending_ref ? `예전 인트라넷에서 온 새 자료(${dumpWhen(state.pending_ref)})를 아직 비교하지 못했습니다.` : "전환 뒤 아직 한 번도 비교하지 않았습니다."} 다음 자동 가져오기(매시 5·20·35·50분) 뒤에 화면을 새로 고쳐 확인하세요.
+                <span className="chip warn">확인 중</span> {state?.pending_ref ? `예전 인트라넷에서 온 새 자료(${dumpWhen(state.pending_ref)})를 아직 비교하지 못했습니다.` : "전환 뒤 아직 한 번도 비교하지 않았습니다."} {pace.next} 뒤에 화면을 새로 고쳐 확인하세요.
               </p>
             )}
             {state?.old_input_ref ? (
@@ -136,7 +141,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               <>
                 {health.checked && <br />}
                 <span className="chip bad">실패</span> {showStamp(health.failed.run_at)} <span className="prewrap">{health.failed.detail}</span>
-                <br /><small className="muted">실패한 뒤로는 예전 인트라넷 자료가 넘어오지 않고 있습니다. 다음 회차에 저절로 다시 시도합니다. 계속되면 시스템 담당에게 이 글자를 그대로 알려 주세요.</small>
+                <br /><small className="muted">실패한 뒤로는 예전 인트라넷 자료가 넘어오지 않고 있습니다. {pace.next} 때 저절로 다시 시도합니다. 계속되면 시스템 담당에게 이 글자를 그대로 알려 주세요.</small>
               </>
             )}
           </p>
@@ -224,7 +229,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             <p className="muted">
               {cut?.status === "running"
                 ? "자료를 바꾸는 중입니다. 보통 20분 안에 끝납니다. 이 화면을 새로 고쳐 「완료」가 되면 입력을 시작하세요. 그동안은 저장이 막혀 있습니다."
-                : <><b>{cut?.dump_ref ? dumpWhen(cut.dump_ref) : "-"}</b> 예전 인트라넷 자료로 다음 자동 가져오기(매시 5·20·35·50분) 때 바꿉니다. 그 사이 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「실패」로 끝납니다. 시작됐는지는 이 화면을 새로 고쳐야 보입니다. 시작되기 전에는 취소할 수 있습니다. 예약한 뒤로는 저장이 막혀 있습니다.</>}
+                : <><b>{cut?.dump_ref ? dumpWhen(cut.dump_ref) : "-"}</b> 예전 인트라넷 자료로 {pace.next} 때 바꿉니다. 그 사이 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「실패」로 끝납니다. 시작됐는지는 이 화면을 새로 고쳐야 보입니다. 시작되기 전에는 취소할 수 있습니다. 예약한 뒤로는 저장이 막혀 있습니다.</>}
             </p>
             {cut?.status === "requested" && <ConfirmButton className="btn" message="전환 예약을 취소할까요?">예약 취소</ConfirmButton>}
           </ActionForm>
@@ -242,7 +247,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                 앞이면 아직 넘어오지 않은 것이니 15분 뒤 화면을 새로 고쳐 다시 봅니다.
                 <br /><small className="muted">예) 마지막 입력 14:02 → 「2026.12.20 14:15」면 들어 있음, 「2026.12.20 13:45」면 아직 안 넘어옴</small>
               </li>
-              <li>아래 표를 확인하고, 확인 칸에 「전환」이라고 적은 뒤 단추를 누릅니다. 다음 자동 가져오기(매시 5·20·35·50분) 때 <b>이 화면에 보인 그 자료로</b> 바꿉니다. 예약 뒤 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「실패」로 끝납니다. 이 화면에서 상태가 「완료」가 되면 입력을 시작합니다. 예약한 때부터 끝날 때까지 새 인트라넷은 저장을 받지 않습니다(로그인과 조회는 됩니다).</li>
+              <li>아래 표를 확인하고, 확인 칸에 「전환」이라고 적은 뒤 단추를 누릅니다. {pace.next} 때 <b>이 화면에 보인 그 자료로</b> 바꿉니다. 예약 뒤 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「실패」로 끝납니다. 이 화면에서 상태가 「완료」가 되면 입력을 시작합니다. 예약한 때부터 끝날 때까지 새 인트라넷은 저장을 받지 않습니다(로그인과 조회는 됩니다).</li>
             </ol>
             <div className="tbl-wrap"><table>
               <thead><tr><th className="w150">전환하면</th><th>무엇이</th></tr></thead>

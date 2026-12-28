@@ -40,7 +40,7 @@ import { newOnceToken } from "@/lib/onceToken";
 import type { Member } from "@/lib/roles";
 import { holdReserveSwitch, inReserveLock, lockTaxRules, readSettingsNow, settingsVer } from "@/lib/settings";
 import { SECTION_KEYS } from "@/lib/settingsRules";
-import { verOf } from "@/lib/ver";
+import { STALE_SAVE, verOf } from "@/lib/ver";
 import { isFreeCate2 } from "@/lib/cateRules";
 import { CARD_VER, getCardUse, insertCardUses, returnCardUse, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
 import { CLIENT_VER, getClient, getPartner, PARTNER_VER, pickableCates, updateClient, updatePartner } from "@/lib/repo/masters";
@@ -319,7 +319,6 @@ describe("법인카드 등록자 이름은 저장하는 순간의 이름", () =>
 });
 
 describe("클라이언트 이름·코드 바꾸기와 그 클라이언트의 프로젝트 저장이 겹칠 때", () => {
-  const LATE = /다른 사람이 같은 내용을 고쳤습니다/;
   const told = (p: Promise<unknown>) => p.then(() => "저장", (e: Error) => e.message);
   for (const [what, name, code] of [["이름", `${T}새이름`, CO], ["코드", `${T}고객`, `${CO}2`]] as const) {
     const start = async () => {
@@ -345,7 +344,7 @@ describe("클라이언트 이름·코드 바꾸기와 그 클라이언트의 프
     /** 이름은 저장이 늘 지금 이름을 적으므로 둘 다 저장된다. 코드는 프로젝트의 칸이라, 늦은 프로젝트 저장은 다시 확인하라고 알린다. 어느 쪽이든 옛 이름·코드로 되돌아가지 않는다 */
     const renamedFirst = async (r: string) => {
       if (what === "이름") expect(r).toBe("저장");
-      else expect(r).toMatch(LATE);
+      else expect(r).toBe(STALE_SAVE);
       expect(await now()).toEqual({ client: code, client_kor: name, project_place: what === "이름" ? "새 장소" : null });
     };
     it(`${what}: 프로젝트 저장이 먼저면 바꾸기가 기다렸다가 그 프로젝트도 바꾼다`, async (ctx) => {

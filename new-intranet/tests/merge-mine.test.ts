@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { clashText, mergeMine, savedNow } from "@/lib/mergeMine";
 import { BLANK, isAdjust, mergeRow, newLineTouched, openClash, takeOther } from "@/lib/lineMerge";
 import { readFileSync } from "node:fs";
-import { bulkProblem } from "@/lib/ver";
+import { bulkProblem, offWhyText } from "@/lib/ver";
 
 describe("칸 하나 합치기", () => {
   it("내가 안 고친 칸은 다른 사람이 저장한 새 값을 둔다(예전엔 옛 값으로 되돌렸다)", () => {
@@ -133,8 +133,8 @@ describe("일괄 저장을 받지 못한 까닭(bulkProblem)", () => {
   });
   it("프로젝트 승인으로 막힌 것과 페이먼트 결재로 막힌 것을 가려 적고, 다시 채운 것이 없으면 「나머지」를 말하지 않는다(5차 검토 66)", () => {
     const m = bulkProblem({ ...none, locked: ["「가」"], stuck: ["「나」"] })!;
-    expect(m).toMatch(/「가」 항목은 그사이 관리팀 승인이 끝난 프로젝트가 되어 고칠 수 없습니다/);
-    expect(m).toMatch(/「나」 항목은 그사이 페이먼트 결재가 진행되어/);
+    expect(m).toContain(`「가」 항목은 ${offWhyText("locked", none.p)}`);
+    expect(m).toContain(`「나」 항목은 ${offWhyText("stuck", none.p)}`);
     expect(m).toContain("나머지 항목은");
     expect(bulkProblem({ ...none, gone: ["「가」"], rest: false })).not.toContain("나머지");
   });

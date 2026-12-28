@@ -33,6 +33,22 @@ describe("좁은 PC의 입력 표", () => {
     expect(px(val(".lines-tbl td.few input.cell.n.in", "min-width", PHONE))).toBeGreaterThanOrEqual(54);
     expect(px(val(".lines-tbl td.few input.cell.n.in", "min-width"))).toBeGreaterThanOrEqual(46);
   });
+  /** 1280px(메뉴 접힘)·1440px(메뉴 펼침)에서 표가 쓸 수 있는 폭. 브라우저에서 잰 값(2026-12-29) */
+  const ROOM = 1188;
+  /** 칸 폭으로 정해지지 않는 다섯 칸: 선택 53, 견적가 85·매출이익 90(「-123,123,123」까지), 수정 120, 페이먼트 79. 브라우저에서 잰 값 */
+  const REST = 53 + 85 + 90 + 120 + 79;
+  const GAP = 7; // td 안쪽 여백 3px 둘과 줄 1px
+  it("실행가 표의 업체 칸은 여덟 자가 들어가고, 모자란 폭은 분류 칸에서 빼 1280px·1440px 에서 옆으로 밀리지 않는다", () => {
+    const co = '.lines-tbl input.cell.in[name$="company"]', pick = ".lines-tbl td.pick :is(select, input).cell.in";
+    expect(px(val(co, "min-width"))).toBeGreaterThanOrEqual(96);
+    expect(px(val(co, "min-width", PHONE))).toBeGreaterThanOrEqual(124);
+    const cols = [px(val(pick, "min-width")) * 2, px(val(".lines-tbl input.cell.n.in", "min-width")) * 2, px(val(".lines-tbl td.few input.cell.n.in", "min-width")) * 2, px(val(co, "min-width"))];
+    for (const c of cols) expect(c).toBeGreaterThan(0);
+    // 비고는 「조정」 표시와 적는 칸이 나란할 때 138px 까지 넓어진다
+    expect(cols.reduce((a, b) => a + b, 0) + 7 * GAP + 138 + REST).toBeLessThanOrEqual(ROOM);
+    // 이 표의 글자는 12px 밑으로 줄이지 않는다
+    for (const r of rules.filter((x) => x.sel.some((s) => s.startsWith(".lines-tbl"))).flatMap((x) => x.decls)) if (r.p === "font-size") expect(px(r.v)).toBeGreaterThanOrEqual(12);
+  });
   it("가장 좁은 PC 폭에서는 업체 칸을 줄여 페이먼트 목록이 옆으로 밀리지 않는다", () => {
     const w = px(val(":root", "--co-w", `@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px) and (max-width: ${BREAKPOINTS.tightPcMax}px)`));
     expect(w).toBeGreaterThan(100);
