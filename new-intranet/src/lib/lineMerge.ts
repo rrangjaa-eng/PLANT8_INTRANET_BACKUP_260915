@@ -61,3 +61,11 @@ export const openClash = (clash: Clash, mine: Vals, now: Vals): Clash => clash.f
 
 /** 줄의 모든 칸이 같은가 (칸 묶음 비교를 그대로 모아 쓴다 — 고친 칸 판단과 합치기가 다른 기준을 쓰지 않게) */
 export const sameVals = (a: Vals, b: Vals) => KEYS.every((x) => x.same(a, b));
+
+/** 빈 새 줄 (수량·일수의 1은 적은 것으로 치지 않는다) */
+export const BLANK: Vals = { c1: 0, t1: "", t2: "", price: "", qty: "1", days: "1", exe: "", company: "", remark: "", adj: false };
+/** 줄에 적던 것을 사람이 읽는 글로: 다시 넣지 못할 때 남긴다(components/leftOver). 연 때와 달라진 칸만. 없으면 빈 글 */
+export function tellRow(name: string, orig: Vals, mine: Vals, cateName: (n: number) => string): string {
+  const parts = KEYS.filter((x) => !x.same(orig, mine)).map((x) => `${x.label} ${x.show(mine, cateName) || "(빈칸)"}`);
+  return parts.length ? `「${name}」 항목: ${parts.join(", ")}` : "";
+}

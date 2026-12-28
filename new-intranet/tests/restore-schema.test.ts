@@ -32,11 +32,12 @@ exit 0
 `, { mode: 0o755 });
   fakeReady(dir, log, ready);
   const id = /^PROJECT_ID=(\S+)$/m.exec(fs.readFileSync("deploy/config.env", "utf8"))![1];
-  const r = spawnSync("bash", ["deploy/restore-db.sh", id, ...args], { input, encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_ID: "", READY_WAIT_SEC: Number.isFinite(ready.oldAnswers ?? 0) ? "60" : "1" } });
+  const r = spawnSync("bash", ["deploy/restore-db.sh", id, ...args], { input, encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_ID: "", READY_WAIT_SEC: Number.isFinite(ready.oldAnswers ?? 0) && !ready.slow ? "60" : "1" } });
   const calls = fs.readFileSync(log, "utf8").split("\n");
   const at = (p: RegExp) => calls.findIndex((c) => p.test(c));
   const asked = calls.filter((c) => c.startsWith("curl ")).length;
-  return { r, asked, lastAsk: calls.map((c) => c.startsWith("curl ")).lastIndexOf(true), imported: at(/^sql import sql/), refreshed: at(/^run services update plant8-intranet .*SCHEMA_REFRESHED_AT=\d+/), resumed: at(/scheduler jobs resume/), released: at(/^sql databases delete \S+_restoring/) };
+  const maxTimes = calls.flatMap((c) => /^curl .*--max-time (\d+)/.exec(c)?.[1] ?? []).map(Number);
+  return { r, asked, maxTimes, lastAsk: calls.map((c) => c.startsWith("curl ")).lastIndexOf(true), imported: at(/^sql import sql/), refreshed: at(/^run services update plant8-intranet .*SCHEMA_REFRESHED_AT=\d+/), resumed: at(/scheduler jobs resume/), released: at(/^sql databases delete \S+_restoring/) };
 }
 
 describe("되살린 뒤 표 맞추기", () => {
@@ -71,6 +72,13 @@ describe("되살린 뒤 표 맞추기", () => {
       expect(x.lastAsk).toBeGreaterThan(x.refreshed);
       expect(x.released).toBeGreaterThan(x.lastAsk);
     }
+  });
+  it("기다리는 시간이 끝난 뒤 온 답은 받지 않고, 한 번 묻는 시간도 남은 시간을 넘지 않는다", () => {
+    const x = run(["--release"], "풀기\n", false, { slow: 3 });
+    expect(x.r.status).not.toBe(0);
+    expect(x.released).toBe(-1);
+    expect(x.maxTimes.length).toBeGreaterThan(0);
+    expect(Math.max(...x.maxTimes)).toBeLessThanOrEqual(1);
   });
   it("끝까지 그 답이 없으면 막은 채로 멈추고 다시 하는 법을 알린다", () => {
     for (const [args, input] of [[["--release"], "풀기\n"], [["2026-12-20 15:00"], "되살리기\n"]] as const)

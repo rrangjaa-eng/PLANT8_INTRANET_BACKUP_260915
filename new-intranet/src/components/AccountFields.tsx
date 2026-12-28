@@ -5,8 +5,9 @@ import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
 import { sameAccount } from "@/lib/sameSaved";
 
-/** 은행·계좌번호·예금주를 한 덩어리로 쥔다. now: 지금 저장된 계좌 */
-export const useKeptAccount = (now: Account) => useKeptValue<Account>("account", now, sameAccount, (v) => v);
+/** 은행·계좌번호·예금주를 한 덩어리로 쥔다. now: 지금 저장된 계좌, of: 어느 업체의 계좌인가 */
+export const useKeptAccount = (now: Account, of = "") =>
+  useKeptValue<Account>({ key: "account", now, same: sameAccount, of, tell: (v) => `${of ? `「${of}」 ` : ""}입금 계좌: ${joinAccount(v) || "(빈칸)"}` });
 
 /**
  * 은행·계좌번호·예금주 칸 (업체등록·지급요청서가 함께 쓴다). 셋은 늘 한 덩어리다: 두 사람이 고친 것을 칸마다 따로 합치면

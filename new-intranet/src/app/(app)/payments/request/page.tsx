@@ -257,7 +257,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         <fieldset disabled={!editable} className="wide fields">
           <TaxMoney supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} />
           {existing && editable && !accountComplete(acc) && <p className="wide error">은행·계좌번호·예금주 가운데 비어 있는 칸이 있습니다. 예전 계좌 칸 「{existing.pay_account}」을 보고 채워 주세요. 세 칸이 다 있어야 저장됩니다.</p>}
-          <PayeeFields name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} choices={distinct > 1 ? payees : []} />
+          <PayeeFields of={payeeOf.trim()} name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} choices={distinct > 1 ? payees : []} />
           <PayDateReason date={v.pay_date} reason={dateReason} options={payDateReasons} lenient={!!existing && !dateReason && !!v.pay_date}
             oddNote={oddDate ? `저장된 값 「${existing?.pay_date}」${josa(String(existing?.pay_date), "을를")} 날짜로 읽을 수 없습니다. 다시 골라 주세요.` : undefined} />
           <span className="gap" />

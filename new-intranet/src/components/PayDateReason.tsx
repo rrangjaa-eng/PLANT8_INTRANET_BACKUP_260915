@@ -15,7 +15,10 @@ import { samePayAsk, type PayAsk } from "@/lib/sameSaved";
  * 날짜와 사유는 한 덩어리로 합친다: 따로 합치면 한 사람의 날짜에 다른 사람이 적은 사유가 붙는다(2차 검토 3).
  */
 export function PayDateReason(props: { date: string; reason: string; options: readonly string[]; lenient: boolean; oddNote?: string }) {
-  const { box, val, setVal, clash, take } = useKeptValue<PayAsk>("pay-date", { date: props.date, ...reasonOf(props.reason, props.options) }, samePayAsk, (v) => v);
+  const { box, val, setVal, clash, take } = useKeptValue<PayAsk>({
+    key: "pay-date", now: { date: props.date, ...reasonOf(props.reason, props.options) }, same: samePayAsk,
+    tell: (v) => `지급희망일·사유: ${v.date ? [showDate(v.date), reasonShown(v)].filter(Boolean).join(" · ") : "(빈칸)"}`,
+  });
   const must = !(props.lenient && val.date === props.date);
   return (
     <span className="keep-own" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as Ref<HTMLSpanElement>}>

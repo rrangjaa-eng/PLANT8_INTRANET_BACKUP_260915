@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, useTransition } from "react";
 import { ClashNote } from "./ClashNote";
-import { useKeepGroup, useSettled } from "./keepGroup";
+import { useKeepGroup, useSettled, useVanished } from "./keepGroup";
 import { useRouter } from "next/navigation";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { fmtAmount } from "@/lib/money";
@@ -9,7 +9,7 @@ import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
-import { KEYS, mergeRow, openClash, sameVals, takeOther, type Clash, type Key, type Vals } from "@/lib/lineMerge";
+import { KEYS, mergeRow, openClash, sameVals, takeOther, tellRow, type Clash, type Key, type Vals } from "@/lib/lineMerge";
 
 
 type C1 = { cate_num: number; cate_title: string };
@@ -171,6 +171,13 @@ export function LineCells(props: Props) {
     merge(base.vals, v, now, openClash(clash, v, base.vals));
   }
 
+  // 적던 줄이 지워지거나 잠겨 화면에서 빠지면 적던 것을 남긴다(내가 지운 줄은 빼고: 삭제 폼의 data-drops)
+  const cateName = (c: number) => cates.c1.find((x) => x.cate_num === c)?.cate_title ?? props.cate1Name;
+  const tell = () => tellRow([props.cate1Name, props.cate2Name].filter(Boolean).join(" · ") || "이름 없는", base.vals, v, cateName);
+  useVanished(`line:${props.num}`, tell);
+  // 빠진 줄은 저장하지 않은 줄이 아니다: 「떠날까요?」 물음을 다시 센다
+  useEffect(() => () => { window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: props.form })); }, [props.form]);
+
   // 「일괄 저장」이 거절되거나 로그인이 풀렸다 돌아왔을 때: 줄 번호로 찾아 이 줄에 적던 것만 돌려받는다(차례로 찾으면 줄이 지워졌을 때 옆 줄에 들어간다)
   useKeepGroup({
     key: `line:${props.num}`,
@@ -180,6 +187,7 @@ export function LineCells(props: Props) {
       merge(orig as Vals, mine as Vals, base.vals, (before as Clash) ?? []);
       return true;
     },
+    tell,
   });
 
   // 다른 사람 값과 같게 적은 칸은 정한 것이다
@@ -238,7 +246,6 @@ export function LineCells(props: Props) {
 
   // 겹친 칸: 노랗게 칠하고 칸 아래에 다른 사람 값과 「그 값으로」. 안내 글(note)을 닫거나 화면을 다시 불러와도 정할 때까지 남는다
   const open = openClash(clash, v, base.vals);
-  const cateName = (c: number) => cates.c1.find((x) => x.cate_num === c)?.cate_title ?? props.cate1Name;
   const mark = (k: Key) => (open.includes(k) ? { "data-clash": "1" } : {});
   const clashNote = (k: Key) => {
     if (!open.includes(k)) return null;

@@ -75,7 +75,7 @@ export async function savePartner(fd: FormData) {
     checkPhone(v.contact_hphone, "휴대폰");
     await checkSameName(v.company, acc, 0);
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
-    await insertPartner(v, acc, (c, made) => audit(me, { kind: "partner", action: "추가", num: made, title: v.company, after: v }, c));
+    await insertPartner(v, acc, async (c, made) => audit(me, { kind: "partner", action: "추가", num: made, title: v.company, after: await getPartner(made, c) }, c));
     redirect(withMsg(back, "등록했습니다." + long));
   }, "/partners");
 }

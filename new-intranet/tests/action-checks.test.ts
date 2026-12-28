@@ -222,7 +222,7 @@ describe("조정 줄 서버 검사", () => {
 });
 
 describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
-  const NEW = ["cate1", "cate1_text", "cate2_text", "price", "qty", "days", "execute", "company", "remark", "adjust", "once"] as const;
+  const NEW = ["cate1", "cate1_text", "cate2_text", "price", "qty", "days", "execute", "company", "remark", "adjust", "once", "odd"] as const;
   const bulk = async (add: { l?: Record<string, string>[]; n?: Record<string, string>[] }) => {
     const { saveLinesBulk } = await import("@/app/(app)/projects/lineActions");
     const fd = new FormData();
@@ -248,6 +248,33 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     expect(await count("__한번만")).toBe(1);
     expect((await bulk({ n: [row as unknown as Record<string, string>] })).msg).toMatch(/두 번 넣지 않았습니다/);
     expect(await count("__한번만")).toBe(1);
+  });
+  it("응답이 끊긴 뒤 고쳐서 다시 보낸 새 줄(odd): 버리지도 두 번 넣지도 않고 이미 등록됐다고 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { addLineRow } = await import("@/app/(app)/projects/lineActions");
+    const row = rowIn({ remark: "__끊긴뒤", execute: "100" });
+    expect((await addLineRow(row)).ok).toBe(true);
+    const again = { ...row, execute: "200", odd: "Y" };
+    expect(await addLineRow(again)).toMatchObject({ ok: false, stale: true, msg: expect.stringMatching(/이미 등록되어/) });
+    const other = rowIn({ remark: "__함께온줄", execute: "100" });
+    expect((await bulk({ n: [other, again] as unknown as Record<string, string>[] })).error).toMatch(/이미 등록되어/);
+    // 함께 온 다른 줄도 넣지 않았으므로, 알려 준 대로 그 줄을 빼고 다시 누르면 들어간다
+    expect([await count("__끊긴뒤"), await count("__함께온줄")]).toEqual([1, 0]);
+    expect((await bulk({ n: [other] as unknown as Record<string, string>[] })).error).toBeFalsy();
+    expect(await count("__함께온줄")).toBe(1);
+  });
+  it("결재가 진행된 항목은 적은 값이 잘못돼도 「고칠 수 없다」를 알린다(값을 고치라고 하지 않는다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { saveLineRow } = await import("@/app/(app)/projects/lineActions");
+    const a = await line("__진행됨");
+    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_money, pay_wirteid, REQ_MANAGER) VALUES (?, '1,000', ?, 'Y')", [proNum, staff.neo_id])).insertId;
+    await setPaymentLines(pay, [a.l.num], pool());
+    await exec("UPDATE QUOTATION_LINE SET pay_status = ? WHERE num = ?", [LINE_STATUS.requested, a.l.num]);
+    const bad = a.row({ execute: "글자" });
+    const b = await bulk({ l: [bad] });
+    expect(b.error).toMatch(/결재가 진행되어/);
+    expect(b.error).not.toMatch(/실행가/);
+    expect(await saveLineRow({ ...bad, pro_num: proNum, num: a.l.num } as never)).toMatchObject({ ok: false, msg: expect.stringMatching(/결재가 진행되어/) });
   });
   it("모르는 모양의 표로 온 새 줄은 등록하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();

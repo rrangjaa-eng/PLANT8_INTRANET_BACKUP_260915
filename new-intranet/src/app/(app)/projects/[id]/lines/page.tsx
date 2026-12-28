@@ -255,7 +255,7 @@ export default async function LinesPage(props: {
 
 
       {all.filter((l) => lineEditable(l, p, null) && !payOf.has(l.num)).map((l) => (
-        <ActionForm key={l.num} id={`del-${l.num}`} action={removeLine} hidden data-nokeep>
+        <ActionForm key={l.num} id={`del-${l.num}`} action={removeLine} hidden data-nokeep data-drops={`line:${l.num}`}>
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="num" value={l.num} />
           <input type="hidden" name="back" value={back} />

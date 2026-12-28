@@ -83,8 +83,8 @@ export async function addCate2(fd: FormData) {
     if (await cate2NameTaken(c1.cate_num, title)) throw new FormError(`「${c1.cate_title}」에 소분류 「${title}」${josa(String(title), "이가")} 이미 있습니다.`);
     const align = orderOf(fd);
     if (!(await firstTime(fd))) redirect(withMsg(at(c1.cate_num), "이미 추가되었습니다."));
-    const made = await insertCate2(c1, title, align);
-    await audit(me, { kind: "category", action: "추가", num: made.insertId, title: `소분류 ${c1.cate_title} > ${title}`, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align } });
+    await insertCate2(c1, title, align, (c, r) =>
+      audit(me, { kind: "category", action: "추가", num: r.id, title: `소분류 ${r.parent} > ${title}`, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align } }, c));
     redirect(withMsg(at(c1.cate_num), `소분류 「${title}」${josa(String(title), "을를")} 추가했습니다.`));
   }, BASE);
 }
@@ -136,8 +136,9 @@ export async function toggleCate(fd: FormData) {
     const name = String(c1 ? c1.cate_title : c2!.SUBCATE_TIT);
     const back = c1 ? BASE : at(Number(c2!.CATE_NUM));
     const on = fd.get("stop") === "1";
-    if (!(await setCateOff(level, n, on, me.neo_id))) redirect(withMsg(back, on ? `「${name}」${josa(name, "은는")} 이미 사용 중지되어 있습니다.` : `「${name}」${josa(name, "은는")} 이미 사용 중입니다.`));
-    await audit(me, { kind: "category", action: on ? "사용 중지" : "다시 사용", num: n, title: `${level === 1 ? "대분류" : "소분류"} ${name}`, note: on ? "새로 고르는 칸에서 제외(이미 적은 항목은 그대로)" : "새로 고르는 칸에 다시 넣음" });
+    const done = await setCateOff(level, n, on, me.neo_id, (c, title) =>
+      audit(me, { kind: "category", action: on ? "사용 중지" : "다시 사용", num: n, title: `${level === 1 ? "대분류" : "소분류"} ${title}`, note: on ? "새로 고르는 칸에서 제외(이미 적은 항목은 그대로)" : "새로 고르는 칸에 다시 넣음" }, c));
+    if (!done) redirect(withMsg(back, on ? `「${name}」${josa(name, "은는")} 이미 사용 중지되어 있습니다.` : `「${name}」${josa(name, "은는")} 이미 사용 중입니다.`));
     const sub = level === 1 ? " 그 아래 소분류도 함께 고를 수 없습니다." : "";
     redirect(withMsg(back, on ? `「${name}」${josa(name, "을를")} 사용 중지했습니다.${sub} ${KEPT}` : `「${name}」${josa(name, "을를")} 다시 사용할 수 있게 했습니다.`));
   }, BASE);

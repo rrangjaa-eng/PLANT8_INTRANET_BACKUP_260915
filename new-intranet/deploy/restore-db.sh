@@ -49,7 +49,7 @@ release_hold() {
 # 끝내 그 답이 없으면 실패로 끝나고 저장 막기를 풀지 않는다
 READY_WAIT_SEC="${READY_WAIT_SEC:-300}"
 refresh_schema() {
-  local token url end
+  local token url end left
   token="$(date +%s)-$RANDOM$RANDOM"
   gcloud run services update "$SERVICE" --region="$REGION" --update-env-vars="SCHEMA_REFRESHED_AT=$token" --quiet >/dev/null \
     || { echo "웹을 새로 켜지 못했습니다(되살린 자료의 표를 지금 코드에 맞추지 못함). 콘솔 Cloud Run 기록의 [schema] 줄을 보세요. 저장 막기는 풀지 않았습니다."; return 1; }
@@ -58,12 +58,14 @@ refresh_schema() {
   # 횟수가 아니라 시간으로 센다: 답이 늦으면 한 번 묻는 데 10초가 걸려, 60번이면 안내한 5분이 아니라 15분이 됐다(3차 검토 11)
   echo "새로 켠 웹이 표를 다 맞추기를 기다립니다(${READY_WAIT_SEC}초까지)."
   end=$((SECONDS + READY_WAIT_SEC))
-  while [ "$SECONDS" -lt "$end" ]; do
-    if [ "$(curl -fsS --max-time 10 "$url/api/ready" 2>/dev/null || true)" = "$token" ]; then
+  # 묻기·쉬기도 남은 시간 안에서만 하고, 끝난 뒤 온 답은 받지 않는다: 예전엔 마지막 1초에 물으면 10초를 더 기다려 안내한 시간을 넘겼다(4차 검토 15)
+  while left=$((end - SECONDS)); [ "$left" -gt 0 ]; do
+    if [ "$(curl -fsS --max-time $((left < 10 ? left : 10)) "$url/api/ready" 2>/dev/null || true)" = "$token" ] && [ "$SECONDS" -le "$end" ]; then
       echo "웹을 새로 켜서 표를 지금 코드에 맞췄습니다."
       return 0
     fi
-    sleep 5
+    left=$((end - SECONDS))
+    if [ "$left" -gt 0 ]; then sleep $((left < 5 ? left : 5)); fi
   done
   echo "새로 켠 웹이 표를 다 맞췄다는 답을 주지 않습니다. 저장 막기는 풀지 않았습니다(인트라넷은 보기만 됩니다)."
   echo "콘솔 Cloud Run 기록의 [schema]·[ready] 줄을 보고 고친 뒤 다시: bash deploy/restore-db.sh $PROJECT_ID --release"

@@ -5,6 +5,7 @@ import { findRule, payOf, taxAmountOf, taxCalcBy, type TaxRule } from "@/lib/tax
 import { amountInput, fmtAmount as fmt, isAmountText, tidyAmount, typedAmount } from "@/lib/money";
 import { AmountInput } from "./AmountInput";
 import { ClashNote } from "./ClashNote";
+import { GoneOption } from "./GoneOption";
 import { useKeptValue } from "./keepGroup";
 import { sameMoney, type Money } from "@/lib/sameSaved";
 
@@ -13,6 +14,7 @@ import { sameMoney, type Money } from "@/lib/sameSaved";
 const num = (s: string) => typedAmount(s, false);
 const tidy = (raw: string) => tidyAmount(raw, false);
 const PLAIN = amountInput(false);
+const say = (v: Money) => `공급가 ${v.supply || 0} · ${v.tax} · 세액 ${v.amount || 0}`;
 
 /**
  * 지급요청서 금액 칸: 공급가 · 세금 구분 · 세액 · 지급 금액.
@@ -28,7 +30,10 @@ export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있�
   const savedPay = props.pay;
   // 세액을 따로 저장하지 않은 옛 요청서는 저장된 지급 금액에서 세액을 거꾸로 낸다 (그래야 처음 화면의 지급 금액이 저장값과 같다)
   const firstAmount = props.amount ?? (savedPay !== null && first.kind !== "none" ? taxAmountOf(first.kind, props.supply, savedPay) : first.amount);
-  const { box, val, setVal, clash, take } = useKeptValue<Money>("money", { supply: blank0(props.supply), tax: props.tax, amount: blank0(firstAmount) }, (a, b) => sameMoney(a, b, (t) => taxCalcBy(props.rules, t, 0).kind !== "none"), (v) => v);
+  const { box, val, setVal, clash, take } = useKeptValue<Money>({
+    key: "money", now: { supply: blank0(props.supply), tax: props.tax, amount: blank0(firstAmount) },
+    same: (a, b) => sameMoney(a, b, (t) => taxCalcBy(props.rules, t, 0).kind !== "none"), tell: say,
+  });
   const { supply, tax, amount } = val;
   const rule = findRule(props.rules, tax);
   const kind = taxCalcBy(props.rules, tax, 0).kind;
@@ -53,6 +58,7 @@ export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있�
       </label>
       <label {...own}>세금
         <select name="tax" value={tax} onChange={(e) => recalc(supply, e.target.value)}>
+          <GoneOption value={tax} list={props.options} name={tax} />
           {props.options.map((t) => <option key={t}>{t}</option>)}
         </select>
       </label>
@@ -66,7 +72,7 @@ export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있�
         <small className="muted">{kind === "none" ? "공급가 그대로" : <span title={rule.formula}>공급가 {kind === "vat" ? "+" : "−"} {tax} 세액</span>} · 자동 계산{kind === "none" ? "" : " (세액을 고치면 따라 바뀜)"}</small>
         {savedPay !== null && payNow !== null && payNow !== savedPay && <small className="error">저장된 지급 금액은 {fmt(savedPay)}원입니다. 저장하면 위 금액으로 바뀝니다.</small>}
       </label>
-      {clash && <div className="wide"><ClashNote label="공급가·세금·세액" other={`공급가 ${clash.supply || 0} · ${clash.tax} · 세액 ${clash.amount || 0}`} onTake={take} /></div>}
+      {clash && <div className="wide"><ClashNote label="공급가·세금·세액" other={say(clash)} onTake={take} /></div>}
     </>
   );
 }

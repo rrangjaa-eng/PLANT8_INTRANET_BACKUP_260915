@@ -12,7 +12,7 @@ import { useKeptValue } from "./keepGroup";
  * 예전엔 새 값이 오면 칸을 새로 그려, 같은 화면에서 다른 건을 저장하는 사이 적던 날짜가 말없이 사라졌다.
  */
 export function PayDueField({ saved, shown, form, label }: { saved: string; shown: string; form?: string; label?: string }) {
-  const { box, val, setVal, clash, take } = useKeptValue<string>("due", saved, Object.is, (v) => v, shown);
+  const { box, val, setVal, clash, take } = useKeptValue<string>({ key: "due", now: saved, same: Object.is, start: shown, tell: (v) => `${label ?? "지급예정일"}: ${showDate(v) || "(빈칸)"}` });
   return (
     <span className="keep-own" data-keep-own="">
       <input type="hidden" name="_due_seen" value={saved} form={form} ref={box as React.Ref<HTMLInputElement>} />

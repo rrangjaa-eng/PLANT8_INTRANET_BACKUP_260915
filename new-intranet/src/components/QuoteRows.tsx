@@ -27,6 +27,8 @@ export function QuoteRows({ cate1, cate2 }: { cate1: C1[]; cate2: C2[] }) {
       setN((x) => Math.min(NEW_LINE_MAX, Math.max(x, Number(mine) || 0)));
       return false;
     },
+    // 줄 수만 맡는다. 줄에 적은 것은 칸마다 따로 남긴다
+    tell: () => "",
   });
   return (
     <>

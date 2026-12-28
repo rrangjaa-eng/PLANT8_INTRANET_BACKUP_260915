@@ -1,5 +1,5 @@
 /** 되돌아온 화면에서 적던 폼을 찾는 규칙과 칸 기준값을 새로 적는 때(lib/keepForm, 결정 2026-12-28 동시-12) */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { baseAfter, dueKeep, findForm, identOf, ordOf, type FormMark } from "@/lib/keepForm";
 
@@ -55,5 +55,19 @@ describe("다시 채우기 — 코드 검사", () => {
   });
   it("새 줄을 등록하는 동안 그 줄의 칸을 잠근다: 등록 중에 고친 것이 말없이 사라지지 않게", () => {
     expect(src("src/components/NewLineRows.tsx")).toMatch(/inert=\{busy/);
+  });
+  it("잠긴 칸(fieldset disabled 안까지)에는 채우지 않고, 채우지 못한 내용은 화면에 남긴다", () => {
+    const k = src("src/components/FormKeeper.tsx");
+    expect(k).toMatch(/matches\(":disabled"\)/);
+    expect(k).not.toMatch(/\bel\.disabled\b/);
+    expect(k).toMatch(/<LeftOver \/>/);
+  });
+  it("덩어리를 쥔 부품은 모두 채우지 못할 때 보일 글(tell)을 준다", () => {
+    const users = readdirSync("src/components").filter((f) => /\.tsx$/.test(f) && /useKeptValue[<(]/.test(src(`src/components/${f}`)));
+    expect(users.length).toBeGreaterThan(5);
+    expect(users.filter((f) => !/\btell\b/.test(src(`src/components/${f}`)))).toEqual([]);
+  });
+  it("쥔 값을 고르는 칸은 목록에서 빠진 값도 선택지로 둔다(GoneOption): 첫 선택지가 말없이 저장되지 않게", () => {
+    for (const f of ["CategoryPicker", "ReasonPick", "TaxMoney", "ProjectPairs"]) expect(src(`src/components/${f}.tsx`), f).toMatch(/<GoneOption /);
   });
 });

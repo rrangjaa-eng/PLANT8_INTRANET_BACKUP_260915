@@ -59,7 +59,8 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
             <label>담당자<input name="contact_name" defaultValue={edit?.contact_name ?? ""} maxLength={100} /></label>
             <label>전화<input name="contact_phone" defaultValue={edit?.contact_phone ?? ""} maxLength={100} /></label>
             <label>휴대폰<input name="contact_hphone" defaultValue={edit?.contact_hphone ?? ""} maxLength={100} /></label>
-            <PartnerAccount bank={ea?.bank ?? ""} account={ea?.account ?? ""} holder={ea?.holder ?? ""} />
+            {/* 지문(PARTNER_VER)과 같은 때 읽은 값을 보여 준다 */}
+            <PartnerAccount bank={edit?.bank ?? ""} account={edit?.account_no ?? ""} holder={edit?.holder ?? ""} />
             {edit && ea && !ea.sure && ea.raw && <small className="error wide">예전 계좌 칸 「{ea.raw}」을 자동으로 나눴습니다. 맞는지 확인해 주세요. ({ea.note})</small>}
           </fieldset>
           <div className="actions">
