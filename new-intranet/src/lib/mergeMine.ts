@@ -1,0 +1,18 @@
+/**
+ * 남이 먼저 고쳐 저장이 거절됐을 때 칸 하나를 어떻게 다시 채울지 (사용자 결정 2026-12-28, 동시-12: 「내가 고친 칸만 채우기」).
+ * 세 값을 견준다: 화면을 열 때의 값(orig), 내가 적은 값(mine), 지금 저장된 값(now, 다른 사람이 고쳤을 수 있다).
+ *  - 내가 고치지 않은 칸(mine = orig): 지금 값을 둔다. 예전엔 화면의 모든 칸을 내 화면 값으로 되돌려, 그대로 저장하면 남이 고친 칸이 옛 값으로 돌아갔다.
+ *  - 나만 고친 칸(now = orig) · 둘이 같게 고친 칸(now = mine): 내 값을 채운다.
+ *  - 둘이 다르게 고친 칸: 내 값을 채우고 clash 에 다른 사람이 저장한 값을 돌려준다(화면이 노랗게 칠하고 그 값을 함께 보인다).
+ * 폼 되채우기(components/FormKeeper)와 표의 줄 바로 저장(components/LineCells)이 이 함수 하나를 쓴다. 시험: tests/merge-mine.test.ts
+ */
+export type Merged<T> = { value: T; clash?: T };
+
+export function mergeMine<T>(orig: T, mine: T, now: T, same: (a: T, b: T) => boolean = Object.is): Merged<T> {
+  if (same(mine, orig)) return { value: now };
+  if (same(now, orig) || same(now, mine)) return { value: mine };
+  return { value: mine, clash: now };
+}
+
+/** 두 사람이 같은 칸을 고쳤을 때 칸 옆에 보이는 말 (폼·표 줄 공통) */
+export const clashText = (other: string) => `다른 사람이 저장한 값: ${other === "" ? "(빈칸)" : other}`;

@@ -1,0 +1,47 @@
+/**
+ * 예전 인트라넷 수정이 버려진 건을 그 건 화면 띠로 알린다 (결정 2026-12-28 동시-17): 최근 7일의 「양쪽수정」만, 그 건 것만.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dbUp } from "./dbUp";
+import { exec, pool } from "@/lib/db";
+import { syncDropsFor } from "@/lib/cutover";
+import { dropField, dropLine } from "@/lib/syncDrop";
+
+describe("띠 글", () => {
+  it("DB 칸 이름은 화면 이름으로, 묶음 이름은 그대로, 모르는 칸 이름은 내보내지 않는다", () => {
+    expect(dropField("금액 칸: 양쪽에서 다르게 고쳐 새 인트라넷 값을 둠 (…)")).toBe("금액 칸");
+    expect(dropField("quo_company: 양쪽에서 다르게 고쳐 새 인트라넷 값을 둠")).not.toMatch(/quo_company/);
+    expect(dropField("zz_unknown_col: …")).toBe("한 칸");
+    expect(dropLine("2026-12-28 14:15", "이 프로젝트", "행사일 칸: …")).toBe(
+      "2026.12.28 14:15 예전 인트라넷에서 이 프로젝트의 「행사일 칸」을 고쳤지만, 새 인트라넷에서도 고친 칸이라 새 인트라넷 값을 두었습니다.",
+    );
+  });
+});
+
+let up = false;
+const T = "__t_drop";
+beforeAll(async () => {
+  up = await dbUp();
+  if (up) await exec("DELETE FROM app_sync_log WHERE tbl = ?", [T]);
+});
+afterAll(async () => {
+  if (up) await exec("DELETE FROM app_sync_log WHERE tbl = ?", [T]);
+  await pool().end();
+});
+
+describe("기록 찾기 (로컬 DB)", () => {
+  it("이 건의 최근 7일 「양쪽수정」만 새것부터", async (ctx) => {
+    if (!up) return ctx.skip();
+    const add = (ago: number, kind: string, pk: string, detail: string) =>
+      exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (DATE_SUB(NOW(), INTERVAL ? DAY), ?, ?, ?, ?)", [ago, kind, T, pk, detail]);
+    // 가져오기 기록은 시간 순서로 쌓인다(오래된 것부터 넣음).
+    await add(10, "양쪽수정", "7", "c: 오래됨");
+    await add(3, "양쪽수정", "7", "b: 조금 전");
+    await add(1, "양쪽수정", "7", "a: 최근");
+    await add(1, "중복의심", "7", "d: 다른 종류");
+    await add(1, "양쪽수정", "8", "e: 다른 건");
+    const got = await syncDropsFor([{ tbl: T, pk: 7 }]);
+    expect(got.map((d) => d.detail)).toEqual(["a: 최근", "b: 조금 전"]);
+    expect(await syncDropsFor([])).toEqual([]);
+  });
+});

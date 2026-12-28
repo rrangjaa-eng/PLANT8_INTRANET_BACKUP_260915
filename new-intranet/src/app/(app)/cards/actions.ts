@@ -105,29 +105,33 @@ export async function saveCardUse(fd: FormData) {
       const old = c.event_num ? await getProject(c.event_num) : undefined;
       if (!canEditCardUse(me, c, old ?? null)) throw new FormError("등록자는 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 고칠 수 있습니다.");
       if (p && c.event_num !== p.pro_num && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트로는 옮길 수 없습니다.");
-      const before = await updateCardUse(c.num, str(fd, "_ver", 40), v, items[0], me);
-      await audit(me, { kind: "card", action: "수정", num: c.num, pro: p?.pro_num, title: `${v.card_gbn} · ${items[0].reason}`, before, after: await getCardUse(c.num) });
+      // 변경 기록은 저장과 같은 트랜잭션에서, 저장한 바로 그 모습으로(동시-16: 예전엔 트랜잭션 밖에서 다시 읽어 그사이 남이 고친 값이 적힐 수 있었다)
+      await updateCardUse(c.num, str(fd, "_ver", 40), v, items[0], me, async (conn, before) =>
+        audit(me, { kind: "card", action: "수정", num: c.num, pro: p?.pro_num, title: `${v.card_gbn} · ${items[0].reason}`, before, after: await getCardUse(c.num, conn) }, conn));
       redirect(withMsg(safePath(str(fd, "back", 1000), "/cards"), p ? "수정했습니다. 프로젝트 실행가에도 반영됐습니다." : "수정했습니다."));
     }
     if (!p) {
       if (items.length > 5) throw new FormError("한 번에 다섯 건까지 등록할 수 있습니다.");
       const glist = `/cards?kind=${encodeURIComponent(gubun)}`;
       if (!(await firstTime(fd))) redirect(withMsg(glist, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-      for (const id of await insertCardUses(v, items, me.neo_id)) {
-        const neo = await getCardUse(id);
-        await audit(me, { kind: "card", action: "추가", num: id, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo, note: gubun });
-      }
+      await insertCardUses(v, items, me.neo_id, async (conn, ids) => {
+        for (const id of ids) {
+          const neo = await getCardUse(id, conn);
+          await audit(me, { kind: "card", action: "추가", num: id, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo, note: gubun }, conn);
+        }
+      });
       redirect(withMsg(glist, `${gubun} ${items.length}건 등록했습니다. (이 구분만 보는 중)`));
     }
     if (projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트에는 법인카드 사용을 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.");
     if (items.length > 5) throw new FormError("한 번에 다섯 건까지 등록할 수 있습니다.");
     const list = `/cards?event_num=${p.pro_num}`;
     if (!(await firstTime(fd))) redirect(withMsg(list, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    const ids = await insertCardUses(v, items, me.neo_id);
-    for (const id of ids) {
-      const neo = await getCardUse(id);
-      await audit(me, { kind: "card", action: "추가", num: id, pro: p.pro_num, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo });
-    }
+    await insertCardUses(v, items, me.neo_id, async (conn, ids) => {
+      for (const id of ids) {
+        const neo = await getCardUse(id, conn);
+        await audit(me, { kind: "card", action: "추가", num: id, pro: p.pro_num, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo }, conn);
+      }
+    });
     redirect(withMsg(list, `${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다. (이 프로젝트에 등록된 내역만 보는 중)`));
   }, "/cards");
 }

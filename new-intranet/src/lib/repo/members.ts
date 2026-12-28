@@ -150,24 +150,65 @@ async function assertAdminLeft(c: PoolConnection) {
  */
 export async function passwordMatches(id: string, password: string): Promise<boolean> {
   const auth = await one<{ pass_hash: string }>("SELECT pass_hash FROM app_member_auth WHERE neo_id = ?", [id]);
-  if (!auth) return false;
+  return !!auth && (await hashMatches(password, auth.pass_hash));
+}
+async function hashMatches(password: string, hash: string): Promise<boolean> {
   const swap = [...password].map((c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase())).join("");
   for (const cand of [...new Set([password, password.toLowerCase(), password.toUpperCase(), swap])])
-    if (await bcrypt.compare(cand, auth.pass_hash)) return true;
+    if (await bcrypt.compare(cand, hash)) return true;
   return false;
 }
 
-export async function verifyLogin(id: string, password: string): Promise<Member | null> {
+/**
+ * 로그인 실패 잠금 (결정 2026-12-28 동시-22). 같은 아이디로 비밀번호를 연달아 이만큼 틀리면 잠그고,
+ * 관리팀이 직원현황에서 「잠금 풀기」(unlockLogin)로 푼다. 새 비밀번호를 정해도(setPassword) 풀린다.
+ * 셈은 등록된 아이디에 비밀번호가 틀린 것만 한다(없는 아이디는 셀 곳이 없고, 막힌 계정은 비밀번호가 맞아도 로그인하지 못한다).
+ */
+export const LOGIN_LOCK_AT = 5;
+export type LoginResult = { ok: true; member: Member } | { ok: false; locked: boolean };
+
+export async function verifyLogin(id: string, password: string): Promise<LoginResult> {
   const m = await getMemberById(id);
-  if (!m) {
+  const auth = m ? await one<{ pass_hash: string; locked_at: string | null }>("SELECT pass_hash, locked_at FROM app_member_auth WHERE neo_id = ?", [m.neo_id]) : null;
+  if (!m || !auth) {
     await bcrypt.compare(password, DUMMY_HASH); // 없는 ID도 응답 시간을 맞춘다
-    return null;
+    return { ok: false, locked: false };
   }
-  if (!(await passwordMatches(m.neo_id, password))) return null;
-  if (Number(m.neo_auth) === 0) return null;
+  // 잠긴 계정은 비밀번호를 맞혀 보지 않는다(잠긴 뒤에도 계속 맞혀 보는 것을 막는 것이 잠금의 뜻)
+  if (auth.locked_at) return { ok: false, locked: true };
+  if (!(await hashMatches(password, auth.pass_hash))) {
+    // 셈과 잠금을 한 문장으로: 여러 기기에서 동시에 틀려도 횟수가 빠지지 않고, 다섯 번째에 꼭 잠긴다.
+    // locked_at 을 먼저 적어 두 칸 모두 고치기 전 fail_count 를 본다(MySQL 은 SET 을 왼쪽부터 적용한다)
+    await exec(
+      `UPDATE app_member_auth SET locked_at = IF(locked_at IS NULL AND fail_count + 1 >= ?, ?, locked_at), fail_count = fail_count + 1 WHERE neo_id = ?`,
+      [LOGIN_LOCK_AT, nowKst(), m.neo_id],
+    );
+    const now = await one<{ locked_at: string | null }>("SELECT locked_at FROM app_member_auth WHERE neo_id = ?", [m.neo_id]);
+    return { ok: false, locked: !!now?.locked_at };
+  }
+  // 맞혔으면 셈을 0으로. 그 사이 다른 기기의 실패로 잠겼으면 이 로그인도 들이지 않는다(잠금이 늘 이긴다)
+  const reset = await exec("UPDATE app_member_auth SET fail_count = 0 WHERE neo_id = ? AND locked_at IS NULL", [m.neo_id]);
+  if (!reset.affectedRows) return { ok: false, locked: true };
+  if (Number(m.neo_auth) === 0) return { ok: false, locked: false };
   // 옛 시스템처럼 마지막 로그인 시각을 enter_date에 남긴다
   await exec("UPDATE fone_member SET enter_date = ? WHERE neo_no = ?", [nowKst(), m.neo_no]);
-  return m;
+  return { ok: true, member: m };
+}
+
+/** 잠긴 아이디 → 잠긴 때 (직원현황 「잠김」 표시용) */
+export async function lockedLogins(): Promise<Map<string, string>> {
+  const r = await rows<{ neo_id: string; locked_at: string }>("SELECT neo_id, DATE_FORMAT(locked_at, '%Y-%m-%d %H:%i') locked_at FROM app_member_auth WHERE locked_at IS NOT NULL");
+  return new Map(r.map((x) => [x.neo_id, x.locked_at]));
+}
+
+/** 로그인 잠금을 푼다(관리팀). 풀린 게 있었으면 true. 변경 기록은 alsoDo 로 같은 트랜잭션에 */
+export async function unlockLogin(neoId: string, alsoDo?: (c: PoolConnection) => Promise<unknown>): Promise<boolean> {
+  return tx(async (c) => {
+    const r = await exec("UPDATE app_member_auth SET fail_count = 0, locked_at = NULL WHERE neo_id = ? AND locked_at IS NOT NULL", [neoId], c);
+    if (!r.affectedRows) return false;
+    if (alsoDo) await alsoDo(c);
+    return true;
+  });
 }
 
 /** 이 직원이 지금까지 받은 로그인을 모두 끊는다 (비밀번호 변경·로그인 차단 때). 그 뒤 새로 로그인한 것만 통한다 */
@@ -184,12 +225,12 @@ export async function sessionAlive(neoId: string, iat: number): Promise<boolean>
   return !r || iat >= Number(r.cut_at);
 }
 
-/** 비밀번호를 정한다. 그 직원이 이미 로그인해 둔 기기는 모두 다시 로그인해야 한다 */
+/** 비밀번호를 정한다. 그 직원이 이미 로그인해 둔 기기는 모두 다시 로그인해야 하고, 로그인 잠금(동시-22)도 풀린다 */
 export async function setPassword(neoId: string, password: string, db: Db = pool()) {
   const hash = await bcrypt.hash(password, 10);
   await exec(
     `INSERT INTO app_member_auth (neo_id, pass_hash, updated_at) VALUES (?, ?, ?)
-     ON DUPLICATE KEY UPDATE pass_hash = VALUES(pass_hash), updated_at = VALUES(updated_at)`,
+     ON DUPLICATE KEY UPDATE pass_hash = VALUES(pass_hash), updated_at = VALUES(updated_at), fail_count = 0, locked_at = NULL`,
     [neoId, hash, nowKst()],
     db,
   );

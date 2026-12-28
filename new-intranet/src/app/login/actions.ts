@@ -1,12 +1,15 @@
 "use server";
 import { audit, pruneAudit } from "@/lib/audit";
 import { redirect } from "next/navigation";
-import { getMemberById, verifyLogin } from "@/lib/repo/members";
-import { endSession, startSession } from "@/lib/session";
+import { cutSessions, getMemberById, LOGIN_LOCK_AT, verifyLogin } from "@/lib/repo/members";
+import { endSession, requireUser, startSession } from "@/lib/session";
 import { qs, safePath, str } from "@/lib/form";
 import { run } from "@/lib/action";
 import { homePath } from "@/lib/device";
 import { logError } from "@/lib/log";
+
+const WRONG_MSG = `아이디 또는 비밀번호가 맞지 않습니다. 같은 아이디로 ${LOGIN_LOCK_AT}번 연달아 틀리면 계정이 잠깁니다.`;
+const LOCKED_MSG = `비밀번호를 ${LOGIN_LOCK_AT}번 연달아 틀려 이 계정이 잠겼습니다. 관리팀에 잠금 풀기를 부탁해 주세요.`;
 
 export async function loginAction(fd: FormData) {
   return run(fd, async () => {
@@ -16,15 +19,21 @@ export async function loginAction(fd: FormData) {
     const back = (error: string) => "/login" + qs({ next, error });
     if (!id || !pass) redirect(back("아이디와 비밀번호를 입력해 주세요."));
     const known = await getMemberById(id);
-    const m = await verifyLogin(id, pass);
-    if (!m) {
+    const r = await verifyLogin(id, pass);
+    if (!r.ok) {
       // 아이디 칸에 비밀번호를 잘못 적는 일이 있어, 등록된 아이디일 때만 아이디를 남긴다
       await audit(
         known ? known : { neo_id: "-" },
-        { kind: "login", action: "로그인 실패", num: known?.neo_no, title: known ? `${known.neo_name} (${known.neo_id})` : "등록되지 않은 아이디", note: known ? "비밀번호가 맞지 않거나 로그인이 막힌 계정" : "없는 아이디로 로그인 시도" },
+        {
+          kind: "login", action: r.locked ? "로그인 잠김" : "로그인 실패", num: known?.neo_no,
+          title: known ? `${known.neo_name} (${known.neo_id})` : "등록되지 않은 아이디",
+          note: r.locked ? `비밀번호를 ${LOGIN_LOCK_AT}번 연달아 틀려 잠긴 계정` : known ? "비밀번호가 맞지 않거나 로그인이 막힌 계정" : "없는 아이디로 로그인 시도",
+        },
       );
-      redirect(back("아이디 또는 비밀번호가 맞지 않습니다."));
+      // 잠기지 않은 실패는 아이디가 있는지 없는지 드러내지 않는 같은 글로 답한다
+      redirect(back(r.locked ? LOCKED_MSG : WRONG_MSG));
     }
+    const m = r.member;
     await startSession(m.neo_no);
     await audit(m, { kind: "login", action: "로그인", num: m.neo_no, title: `${m.neo_name} (${m.neo_id})` });
     // 보관 기간이 지난 변경 기록을 지운다(열람 1년·나머지 5년, lib/audit KEEP). 못 지워도 로그인은 그대로
@@ -36,6 +45,18 @@ export async function loginAction(fd: FormData) {
 }
 
 export async function logoutAction() {
+  await endSession();
+  redirect("/login");
+}
+
+/**
+ * 모든 기기에서 로그아웃 (결정 2026-12-28 동시-20). 이 직원이 받은 로그인을 모두 끊는다(비밀번호를 바꿀 때와 같은 cutSessions).
+ * 다른 PC·휴대폰에 로그인을 켜 둔 채 왔을 때 쓴다. 동시 로그인 자체는 그대로 허용한다.
+ */
+export async function logoutAllAction() {
+  const me = await requireUser();
+  await cutSessions(me.neo_id);
+  await audit(me, { kind: "login", action: "모든 기기 로그아웃", num: me.neo_no, title: `${me.neo_name} (${me.neo_id})` });
   await endSession();
   redirect("/login");
 }

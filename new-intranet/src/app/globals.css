@@ -292,6 +292,11 @@ input[disabled], input[readonly] { background: #eee; color: #555; } /* 잠긴 �
 form.quote-entry { display: flex; flex-direction: column; gap: 8px; }
 /* 숫자 칸에 소수점·글자가 섞였을 때 */
 input.bad, input[pattern]:user-invalid { border-color: var(--bad-text); background: #fff3f5; }
+/* 남이 먼저 고쳐 저장이 거절된 뒤, 두 사람이 같은 칸을 고친 곳(FormKeeper·LineCells, 동시-12): 노랗게 칠하고 아래에 다른 사람 값 */
+[data-clash] { background: var(--warn-soft); border-color: var(--warn); }
+.clash-note { display: block; color: var(--warn); font-size: 12px; margin: 2px 0 0; }
+.clash-note .btn { margin-left: 4px; }
+.row-toast .clash-list { margin: 4px 0 0; padding-left: 16px; }
 
 /* 프로젝트 목록의 승인 단추: 낱말 단위로 줄을 바꿔 좁게 (승인 단추가 보이는 사람에게만 표가 1366px 밖으로 밀리던 것) */
 
@@ -519,6 +524,8 @@ td.wrap.name { overflow-wrap: anywhere; }
 /* ───── 이월·지급예정일·회계 원장 대조표. 새 색은 쓰지 않고 위의 색 값만 쓴다 ───── */
 /* 이월된 프로젝트를 열었을 때의 안내 한 줄 */
 .flash.carry-note { background: var(--warn-soft); color: var(--fg); }
+.sync-drop ul { margin: 4px 0; padding-left: 18px; }
+.sync-drop small { display: block; color: var(--muted); }
 /* 프로젝트 수정 > 계산서 발행 칸 아래: 합계·미발행·이월 단추 */
 .carry-line { gap: 6px 16px; padding-top: 6px; border-top: 1px solid var(--line); flex-basis: 100%; }
 .form-grid fieldset .inline .chip.info { font-weight: 700; }

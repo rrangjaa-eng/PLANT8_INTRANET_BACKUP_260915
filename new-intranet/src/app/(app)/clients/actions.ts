@@ -21,15 +21,15 @@ export async function saveClient(fd: FormData) {
     if (id) {
       const cur = await getClient(id);
       if (!cur) redirect(withMsg(back, "이미 삭제된 클라이언트입니다.", "error"));
-      const { moved, before } = await updateClient(id, str(fd, "_ver", 40), code);
-      await audit(me, { kind: "client", action: "수정", num: id, title: cur.partner_name ?? "", before, after: await getClient(id), note: moved ? `프로젝트 ${moved}건의 클라이언트 코드도 함께 바꿈` : undefined });
+      // 변경 기록은 저장과 같은 트랜잭션에서(동시-16)
+      const { moved } = await updateClient(id, str(fd, "_ver", 40), code, async (c, r) =>
+        audit(me, { kind: "client", action: "수정", num: id, title: cur.partner_name ?? "", before: r.before, after: await getClient(id, c), note: r.moved ? `프로젝트 ${r.moved}건의 클라이언트 코드도 함께 바꿈` : undefined }, c));
       redirect(withMsg(back, moved ? `저장했습니다. 이 클라이언트의 프로젝트 ${moved}건도 새 코드로 바꿨습니다.` : "저장했습니다."));
     }
     const sameName = await clientByName(name);
     if (sameName) throw new FormError(`「${name}」${josa(name, "은는")} 이미 등록된 클라이언트입니다 (코드 ${sameName.partner_id ?? "없음"}). 목록에서 찾아 써 주세요.`);
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
-    const made = await insertClient(name, code);
-    await audit(me, { kind: "client", action: "추가", num: made.insertId, title: name, after: { partner_name: name, partner_id: code } });
+    await insertClient(name, code, (c, id) => audit(me, { kind: "client", action: "추가", num: id, title: name, after: { partner_name: name, partner_id: code } }, c));
     redirect(withMsg(back, "등록했습니다."));
   }, "/clients");
 }

@@ -7,6 +7,8 @@ import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
+import { clashText } from "@/lib/mergeMine";
+import { KEYS, mergeRow, sameVals, type Key, type Vals } from "@/lib/lineMerge";
 
 
 type C1 = { cate_num: number; cate_title: string };
@@ -27,7 +29,6 @@ export function LineCates({ cate1, cate2, children }: { cate1: C1[]; cate2: C2[]
   );
 }
 
-type Vals = { c1: number; t1: string; t2: string; price: string; qty: string; days: string; exe: string; company: string; remark: string; adj: boolean };
 
 /**
  * 비고 칸과 「조정」 고르기 (조정 줄: 지급 없이 합계만 바로잡는 줄). 기존 줄 표(LineCells)와 새 줄(NewLineRows)이 함께 쓴다.
@@ -89,11 +90,6 @@ const valsOf = (p: Props): Vals => ({
   c1: Number(p.cate1 ?? 0), t1: p.cate1 === ETC1 ? p.cate1Name : "", t2: p.cate2Name,
   price: fmtAmount(p.price), qty: fmtAmount(p.qty), days: fmtAmount(p.days), exe: fmtAmount(p.execute), company: p.company, remark: p.remark, adj: p.adjust,
 });
-const numEq = (a: string, b: string, neg = false) => typedAmount(a, neg) === typedAmount(b, neg); // 읽을 수 없는 글자(NaN)는 늘 다르다
-const sameVals = (a: Vals, b: Vals) =>
-  a.c1 === b.c1 && (a.c1 !== ETC1 || a.t1.trim() === b.t1.trim()) && a.t2.trim() === b.t2.trim() &&
-  numEq(a.price, b.price, true) && numEq(a.qty, b.qty) && numEq(a.days, b.days) && numEq(a.exe, b.exe, true) &&
-  a.company.trim() === b.company.trim() && a.remark.trim() === b.remark.trim() && a.adj === b.adj;
 
 /**
  * 페이먼트 표에서 줄을 바로 고치는 칸들 (옛 화면처럼 표 안에서 분류·금액·업체명·비고를 고친다).
@@ -112,13 +108,23 @@ export function LineCells(props: Props) {
   const [busy, start] = useTransition();
   const dirty = !sameVals(v, base.vals);
 
-  // 화면을 다시 불러와 줄 내용이 바뀌어 왔을 때: 적던 것이 없으면 새 내용을 받고, 적던 것이 있으면 그대로 둔다(저장할 때 겹침을 알려 준다)
+  // 두 사람이 같은 칸을 다르게 고친 곳: 칸 → 다른 사람이 저장한 값 (노란 칸·안내 글)
+  const [clash, setClash] = useState<Partial<Record<Key, string>>>({});
+
+  // 화면을 다시 불러와 줄 내용이 바뀌어 왔을 때(남이 저장함·「수정」이 지문 때문에 거절된 뒤 새로 받음):
+  // 적던 것이 없으면 새 내용을 받고, 적던 것이 있으면 내가 고친 칸만 남기고 나머지는 새 값으로 바꾼다(동시-12)
   if (props.ver !== seen) {
     setSeen(props.ver);
+    const now = valsOf(props);
+    const next = { ver: props.ver, vals: now };
     if (!dirty) {
-      const next = { ver: props.ver, vals: valsOf(props) };
       setBase(next);
-      setV(next.vals);
+      setV(now);
+    } else {
+      const m = mergeRow(base.vals, v, now);
+      setBase(next);
+      setV(m.vals);
+      setClash(m.clash);
     }
   }
 
@@ -157,14 +163,19 @@ export function LineCells(props: Props) {
         // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
         window.dispatchEvent(new Event("p8:saved"));
         setBase({ ver: r.ver ?? base.ver, vals: sent });
+        setClash({});
         router.refresh(); // 합계·수익률을 다시 계산해 보여 준다. 다른 항목에 적던 내용은 남는다
-      } else if (r.ver) {
-        const ver = r.ver;
-        setBase((b) => ({ ...b, ver })); // 다른 사람이 고친 항목: 한 번 더 누르면 내 내용으로 저장
+      } else if (r.ver && r.ver !== base.ver) {
+        // 다른 사람이 고친 항목: 새 내용을 받아 와 내가 고친 칸만 남긴다(위 props.ver 바뀜). 예전처럼 한 번 더 누르면 남의 것을 덮던 길은 없다
+        router.refresh();
       }
     });
   };
 
+  /** 겹친 칸 표시: 노란 칸(data-clash)과 칸 이름표에 다른 사람 값 */
+  const shownClash = (k: Key) => (k === "cate1" && /^\d+$/.test(clash[k] ?? "") ? cates.c1.find((c) => c.cate_num === Number(clash[k]))?.cate_title ?? props.cate1Name : clash[k]!);
+  const clashProps = (k: Key) => (clash[k] === undefined ? {} : { "data-clash": "1", title: clashText(shownClash(k)) });
+  const clashList = KEYS.filter((x) => clash[x.k] !== undefined).map((x) => `${x.label} — ${clashText(shownClash(x.k))}`);
   const { expect, benefit } = previewAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.exe });
   const f = props.form;
   const etc1 = v.c1 === ETC1;
@@ -185,6 +196,7 @@ export function LineCells(props: Props) {
           value={v.c1}
           title={name1}
           aria-label={rowLabel(L, "대분류")}
+          {...clashProps("cate1")}
           // 대분류를 바꾸면 소분류는 그 대분류의 목록에서 다시 고른다
           onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), t1: "", t2: "" }))}
         >
@@ -211,15 +223,16 @@ export function LineCells(props: Props) {
           title={v.t2 || "목록에서 고르거나 이름을 직접 적습니다"}
           placeholder="소분류"
           aria-label={rowLabel(L, "소분류")}
+          {...clashProps("t2")}
         />
       </td>
-      <td><AmountInput className="cell n in" form={f} name="l_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(L, "단가")} /></td>
-      <td className="few"><AmountInput className="cell n in" form={f} name="l_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(L, "수량")} /></td>
-      <td className="few"><AmountInput className="cell n in" form={f} name="l_days" value={v.days} onValue={set("days")} aria-label={rowLabel(L, "일수")} /></td>
+      <td><AmountInput className="cell n in" form={f} name="l_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(L, "단가")} {...clashProps("price")} /></td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="l_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(L, "수량")} {...clashProps("qty")} /></td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="l_days" value={v.days} onValue={set("days")} aria-label={rowLabel(L, "일수")} {...clashProps("days")} /></td>
       <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
-      <td><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(L, "실행가")} /></td>
+      <td><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(L, "실행가")} {...clashProps("exe")} /></td>
       <td><span className="cell n calc">{fmtAmount(benefit)}</span></td>
-      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label={rowLabel(L, "업체명")} /></td>
+      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label={rowLabel(L, "업체명")} {...clashProps("company")} /></td>
       <td>
         <AdjustRemark form={f} prefix="l" label={L} remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
           negative={n(v.exe, true) < 0} can={props.canAdjust} />
@@ -240,6 +253,7 @@ export function LineCells(props: Props) {
         {note && (
           <span className={`row-toast flash ${note.ok ? "msg" : "error"}`} role={note.ok ? "status" : "alert"}>
             {note.msg}
+            {!note.ok && clashList.length > 0 && <ul className="clash-list">{clashList.map((t) => <li key={t}>{t}</li>)}</ul>}
             {!note.ok && <button type="button" className="row-toast-x" onClick={() => setNote(null)} aria-label="안내 닫기">×</button>}
           </span>
         )}

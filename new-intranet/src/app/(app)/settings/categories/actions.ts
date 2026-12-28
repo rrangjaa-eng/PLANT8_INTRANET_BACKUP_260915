@@ -6,7 +6,7 @@ import { firstTime, run } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { josa } from "@/lib/josa";
 import {
-  cate1ByTitle, cate2CountOf, cate2NameTaken, deleteCate1, deleteCate2, getCate1, getCate2, insertCate1, insertCate2,
+  cate1Taken, cate2CountOf, cate2NameTaken, deleteCate1, deleteCate2, getCate1, getCate2, insertCate1, insertCate2,
   listCate2, renameCate1, setCateOff, updateCate2, usageOfCate,
 } from "@/lib/repo/masters";
 import { isFixedCate1, isFixedCate2 } from "@/lib/cateRules";
@@ -30,10 +30,10 @@ export async function addCate1(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
     const title = nameOf(fd, "대분류 이름");
-    if (await cate1ByTitle(title)) throw new FormError(`대분류 「${title}」${josa(String(title), "은는")} 이미 있습니다.`);
+    if (await cate1Taken(title)) throw new FormError(`대분류 「${title}」${josa(String(title), "은는")} 이미 있습니다.`);
     if (!(await firstTime(fd))) redirect(withMsg(BASE, "이미 추가되었습니다."));
-    const made = await insertCate1(title);
-    await audit(me, { kind: "category", action: "추가", num: made.insertId, title: `대분류 ${title}`, after: { cate_title: title } });
+    // 이름 겹침은 저장 트랜잭션 안에서 대분류 잠금을 잡고 한 번 더 본다. 변경 기록도 같은 트랜잭션
+    const made = await insertCate1(title, (c, id) => audit(me, { kind: "category", action: "추가", num: id, title: `대분류 ${title}`, after: { cate_title: title } }, c));
     redirect(withMsg(at(made.insertId), `대분류 「${title}」${josa(String(title), "을를")} 추가했습니다. 아래에서 소분류를 추가해 주세요.`));
   }, BASE);
 }
@@ -45,11 +45,12 @@ export async function renameCate1Action(fd: FormData) {
     if (!cur) redirect(withMsg(BASE, "이미 삭제된 대분류입니다.", "error"));
     if (isFixedCate1(cur.cate_num)) throw new FormError(FIXED);
     const title = nameOf(fd, "대분류 이름");
-    if (title === cur.cate_title) redirect(withMsg(at(cur.cate_num), "바뀐 내용이 없습니다."));
-    const dup = await cate1ByTitle(title);
-    if (dup && dup.cate_num !== cur.cate_num) throw new FormError(`대분류 「${title}」${josa(String(title), "은는")} 이미 있습니다.`);
-    const moved = await renameCate1(cur.cate_num, cur.cate_title, title);
-    await audit(me, { kind: "category", action: "수정", num: cur.cate_num, title: `대분류 ${title}`, before: cur, after: { ...cur, cate_title: title }, note: moved ? `견적 항목·법인카드 내역 ${moved}건의 이름도 함께 바꿈` : undefined });
+    const dup = await cate1Taken(title, cur.cate_num);
+    if (dup) throw new FormError(`대분류 「${title}」${josa(String(title), "은는")} 이미 있습니다.`);
+    // 잠근 뒤 화면 지문을 견주고, 바꾸기 전 이름도 잠근 뒤 읽는다(동시-13). 변경 기록은 같은 트랜잭션(동시-16)
+    const { moved, same } = await renameCate1(cur.cate_num, str(fd, "_ver", 40), title, (c, r) =>
+      audit(me, { kind: "category", action: "수정", num: cur.cate_num, title: `대분류 ${title}`, before: r.before, after: { ...r.before, cate_title: title }, note: r.moved ? `견적 항목·법인카드 내역 ${r.moved}건의 이름도 함께 바꿈` : undefined }, c));
+    if (same) redirect(withMsg(at(cur.cate_num), "바뀐 내용이 없습니다."));
     redirect(withMsg(at(cur.cate_num), `대분류 이름을 바꿨습니다. ${RENAMED(moved)}`));
   }, BASE);
 }
@@ -99,10 +100,11 @@ export async function saveCate2(fd: FormData) {
     const title = nameOf(fd, "소분류 이름");
     const align = orderOf(fd);
     if (title !== cur.SUBCATE_TIT && (await cate2NameTaken(c1, title, cur.NUM))) throw new FormError(`같은 대분류에 소분류 「${title}」${josa(String(title), "이가")} 이미 있습니다.`);
-    if (title === cur.SUBCATE_TIT && align === Number(cur.SUBCATE_ALIGN ?? 0)) redirect(withMsg(at(c1), "바뀐 내용이 없습니다."));
-    const moved = await updateCate2(cur.NUM, c1, cur.SUBCATE_TIT, title, align);
-    await audit(me, { kind: "category", action: "수정", num: cur.NUM, title: `소분류 ${title}`, before: { SUBCATE_TIT: cur.SUBCATE_TIT, SUBCATE_ALIGN: cur.SUBCATE_ALIGN }, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align }, note: moved ? `견적 항목·법인카드 내역 ${moved}건의 이름도 함께 바꿈` : undefined });
-    redirect(withMsg(at(c1), `소분류 「${title}」${josa(String(title), "을를")} 저장했습니다.${title === cur.SUBCATE_TIT ? "" : ` ${RENAMED(moved)}`}`));
+    // 잠근 뒤 화면 지문(이름·순서)을 견주고 바꾸기 전 이름도 잠근 뒤 읽는다(동시-13). 변경 기록은 같은 트랜잭션(동시-16)
+    const { moved, same, before } = await updateCate2(cur.NUM, c1, str(fd, "_ver", 40), title, align, (c, r) =>
+      audit(me, { kind: "category", action: "수정", num: cur.NUM, title: `소분류 ${title}`, before: { SUBCATE_TIT: r.before.SUBCATE_TIT, SUBCATE_ALIGN: r.before.SUBCATE_ALIGN }, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align }, note: r.moved ? `견적 항목·법인카드 내역 ${r.moved}건의 이름도 함께 바꿈` : undefined }, c));
+    if (same) redirect(withMsg(at(c1), "바뀐 내용이 없습니다."));
+    redirect(withMsg(at(c1), `소분류 「${title}」${josa(String(title), "을를")} 저장했습니다.${title === before.SUBCATE_TIT ? "" : ` ${RENAMED(moved)}`}`));
   }, BASE);
 }
 

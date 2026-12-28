@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, sp } from "@/lib/form";
-import { categoryUsage, listCate1, listCate2 } from "@/lib/repo/masters";
+import { CATE1_VER, CATE2_VER, categoryUsage, listCate1, listCate2 } from "@/lib/repo/masters";
+import { verOf } from "@/lib/action";
 import { isFixedCate1, isFixedCate2 } from "@/lib/cateRules";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
@@ -89,7 +90,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
             <p className="muted">「기타」는 견적 항목에서 분류 이름을 직접 적게 하는 고정 분류라 바꿀 수 없습니다.</p>
           ) : (
             <>
-              <ActionForm action={renameCate1Action} className="filters">
+              <ActionForm ver={verOf(sel, CATE1_VER)} action={renameCate1Action} className="filters">
                 <input type="hidden" name="num" value={sel.cate_num} />
                 <label>대분류 이름<input name="title" defaultValue={sel.cate_title} required maxLength={45} className="minw260" /></label>
                 <button className="btn" type="submit">이름 바꾸기</button>
@@ -125,7 +126,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                       <td className="row-actions">
                         {lock ? <span className="muted">고정</span> : (
                           <>
-                            <ActionForm id={fid} action={saveCate2}>
+                            <ActionForm id={fid} ver={verOf(x, CATE2_VER)} action={saveCate2}>
                               <input type="hidden" name="num" value={x.NUM} />
                               <button className="btn small" type="submit" aria-label={`소분류 ${x.SUBCATE_TIT} 저장`}>저장</button>
                             </ActionForm>

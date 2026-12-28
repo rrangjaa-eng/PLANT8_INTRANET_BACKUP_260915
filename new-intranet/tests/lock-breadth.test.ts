@@ -13,7 +13,7 @@ import { applySchema } from "@/lib/schema";
 import { verOf } from "@/lib/ver";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { getPayment, lockPaymentWithLines, PAYMENT_LOCK_TX } from "@/lib/repo/payments";
-import { CLIENT_VER, getClient, holdCard, holdClient, insertCard, insertCate1, renameCate1, updateCard, updateClient } from "@/lib/repo/masters";
+import { CARD_MASTER_VER, CATE1_VER, CLIENT_VER, getCard, getCate1, getClient, holdCard, holdClient, insertCard, insertCate1, renameCate1, updateCard, updateClient } from "@/lib/repo/masters";
 
 const T = "__t_breadth";
 const PRO = 990917;
@@ -89,10 +89,10 @@ describe("저장이 고른 카드·클라이언트만 잡는다", () => {
     if (!up) return ctx.skip();
     const save = holdOpen((c) => holdCard(`${T}-A`, c));
     await save.started;
-    const r = await within(updateCard(cardB, `${T}B`, `${T}-B2`), 3000);
+    const r = await within(updateCard(cardB, verOf(await getCard(cardB), CARD_MASTER_VER), `${T}B`, `${T}-B2`), 3000);
     save.release();
     await save.done;
-    expect(r).toEqual({ moved: 0, locked: 0 });
+    expect(r).toMatchObject({ moved: 0, locked: 0 });
   });
   it("앞뒤 빈칸이 붙은 옛 카드번호도 찾아 잡는다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -120,9 +120,9 @@ describe("이름 바꾸기는 상관없는 줄·프로젝트를 기다리지 않
       await one("SELECT num FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [l1], c);
     });
     await save.started;
-    const r = await within(renameCate1(cate, `${T}분류`, `${T}분류2`), 3000);
+    const r = await within(renameCate1(cate, verOf(await getCate1(cate), CATE1_VER), `${T}분류2`), 3000);
     save.release();
     await save.done;
-    expect(r).toBe(0);
+    expect(r).toMatchObject({ moved: 0 });
   });
 });

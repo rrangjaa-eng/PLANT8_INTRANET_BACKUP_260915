@@ -16,7 +16,7 @@ import { findRule, mergeTaxRules, rulesOf, taxCalcBy, taxCalcChanged, taxInputsO
 import type { Member } from "@/lib/roles";
 import { cardYearOptions, listCardUses } from "@/lib/repo/cards";
 import { listCarry } from "@/lib/repo/carry";
-import { getCate1, insertCate1, insertCate2, renameCate1, updateCate2 } from "@/lib/repo/masters";
+import { CATE1_VER, CATE2_VER, getCate1, getCate2, insertCate1, insertCate2, renameCate1, updateCate2 } from "@/lib/repo/masters";
 import { getMemberByNo, MEMBER_VER, renameSubteam, teamLeaders, updateMember } from "@/lib/repo/members";
 import { verOf } from "@/lib/ver";
 /** 직원 수정 화면이 보내는 지문(_ver) */
@@ -344,9 +344,9 @@ describe("분류 이름 바꾸기 (로컬 DB)", () => {
     const l3 = await newLine(open, 100, cols, [made.cate1, c2, "손으로 적음", "손으로 적음"]);
     const name = async (id: number) => one<{ a: string; b: string }>("SELECT cate1_name a, cate2_name b FROM QUOTATION_LINE WHERE num = ?", [id]);
 
-    expect(await renameCate1(made.cate1, `${TAG}대`, `${TAG}대2`)).toBe(1);
-    expect(await updateCate2(c2, made.cate1, `${TAG}소`, `${TAG}소2`, 1)).toBe(1);
-    expect(await updateCate2(c2, made.cate1, `${TAG}소2`, `${TAG}소2`, 2)).toBe(0); // 순서만 바꾸면 줄은 건드리지 않는다
+    expect((await renameCate1(made.cate1, verOf(await getCate1(made.cate1), CATE1_VER), `${TAG}대2`)).moved).toBe(1);
+    expect((await updateCate2(c2, made.cate1, verOf(await getCate2(c2), CATE2_VER), `${TAG}소2`, 1)).moved).toBe(1);
+    expect((await updateCate2(c2, made.cate1, verOf(await getCate2(c2), CATE2_VER), `${TAG}소2`, 2)).moved).toBe(0); // 순서만 바꾸면 줄은 건드리지 않는다
     expect(await name(l1)).toEqual({ a: `${TAG}대2`, b: `${TAG}소2` });
     expect(await name(l2)).toEqual({ a: `${TAG}대`, b: `${TAG}소` });
     expect(await name(l3)).toEqual({ a: "손으로 적음", b: "손으로 적음" });

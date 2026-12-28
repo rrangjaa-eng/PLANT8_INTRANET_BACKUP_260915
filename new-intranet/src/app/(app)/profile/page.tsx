@@ -21,8 +21,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
       <div className="head"><h1>내정보수정</h1></div>
       <Flash q={q} />
       <div className="panel">
-        <ActionForm action={saveProfile} className="form">
-          <input type="hidden" name="_ver" value={verOf(me, PROFILE_VER)} />
+        <ActionForm ver={verOf(me, PROFILE_VER)} action={saveProfile} className="form">
           <span className="label">아이디</span><span>{me.neo_id}</span>
           <span className="label">소속</span><span>{teamOfSubteam(me.neo_subteam)} · {me.neo_subteam} · {roleOf(me).leader ? managerLabel(me.neo_manager) : "팀장아님"}</span>
           <span className="label">메일</span><span>{me.neo_mail || <span className="muted">없음 (<a href="/members">직원현황</a>에서 내 계정을 고쳐 등록해 주세요)</span>}</span>
