@@ -46,7 +46,7 @@ export const fakeLockCurl = (dir: string, swapTo = "") => fakeCurl(dir, `fs.exis
 /** 끝난 가져오기 회차 하나가 든 목록. 도는 회차가 없다는 답은 빈 목록이 아니라 이것이다(실제로는 끝난 회차가 늘 있다) */
 export const DONE_RUNS = JSON.stringify([{ metadata: { name: "exec-1" }, status: { completionTime: "2026-12-28T01:02:03Z" } }]);
 /** state: 되살리기 기록(버킷 state/restore.txt)의 앞선 내용, sqlBusy: 도는 Cloud SQL 작업이 있음, sched: 자동 가져오기의 처음 상태(멈추기·켜기 명령대로 바뀐다), saves: 진행 중 저장 건수를 물을 때마다의 답, steal: 그 글자가 든 명령 때 다른 창이 잠금을 이어받음, who: 「사라진 입력」 목록 파일(null 이면 못 받음), resumeLies: 자동 가져오기가 켜졌는데도 켜기 명령은 실패로 답함 */
-export type RestoreStart = { hold?: boolean; noLive?: boolean; lock?: string; state?: string; sqlBusy?: boolean; sched?: string; saves?: string[]; steal?: string; who?: string | null; resumeLies?: boolean };
+export type RestoreStart = { hold?: boolean; noLive?: boolean; lock?: string; state?: string; sqlBusy?: boolean; sched?: string; saves?: string[]; steal?: string; who?: string | null; resumeLies?: boolean; /** 비우기 전 운영 DB 의 한 달 뒤 정리를 마친 때(null 이면 받아 둔 파일이 없음) */ closed?: string | null };
 const WHO = '"사람","홍길동","3","2026-12-19"\n"사람","김","1","2026-12-20"\n"계정","이, 신입","수정","2026-12-21"\n"끝","","",""\n';
 /** 앞선 되살리기가 남긴 기록 한 벌 */
 export const restoreState = (stage: string, o: Record<string, string> = {}) =>
@@ -79,12 +79,13 @@ export function restoreFakes(failOn = "", start: RestoreStart = {}) {
   const fail = failOn ? `case "$*" in *"${failOn}"*) echo 실패 >&2; exit 1;; esac\n` : "";
   fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
 echo "$*" >> "${log}"
-[ "$1 $2 $3" != "storage cp -" ] || cat > "${dir}/in"
+[ "$1 $2 $3" != "storage cp -" ] || { cat > "${dir}/in"; [[ "$4" != *-closed.sql ]] || cat "${dir}/in" >> "${log}"; }
 ${steal}${fail}${fakeLock(dir)}case "$*" in
   "storage cp - "*/state/restore.txt) cp "${dir}/in" "${state}"; cat "${dir}/in" >> "${dir}/states"; exit 0;;
   "storage cat "*/state/restore.txt) [ -e "${state}" ] && { cat "${state}"; exit 0; }; echo "ERROR: The following URLs matched no objects or files" >&2; exit 1;;
   "storage rm "*/state/restore.txt) rm -f "${state}"; exit 0;;
   "storage cat "*-saves-*) head -1 "${saves}"; sed -i 1d "${saves}"; exit 0;;
+  "storage cat "*-closed.csv) ${start.closed === null ? "exit 1" : `printf '%s\\n' ${start.closed ? `'"${start.closed}"' ` : ""}'"끝"'; exit 0`};;
   "storage cat "*-lost-who.csv) ${start.who === null ? "exit 1" : `cat "${dir}/who"; exit 0`};;
   "scheduler jobs resume"*) echo ENABLED > "${sched}"; ${start.resumeLies ? "echo FAILED_PRECONDITION >&2; exit 1" : "exit 0"};;
   "scheduler jobs pause"*) echo PAUSED > "${sched}"; exit 0;;

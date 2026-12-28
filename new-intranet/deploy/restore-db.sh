@@ -18,7 +18,7 @@
 #   stage: before = 운영 DB 를 아직 비우지 않음, wiped = 비웠고 자료가 다 들어오지 않음, data-in = 자료가 다 들어옴, ready = 뒷일도 끝나 풀기만 남음
 #   sched: 되살리기 전 자동 가져오기 상태(ENABLED·PAUSED·none)  stopped: 1 = 스크립트가 멈추며 적음(0 이면 아직 도는 중이거나 창이 닫힘)
 #   todo: 되살린 뒤 사람이 할 일(줄마다 하나). 창이 닫혀 못 봤어도 --release 가 다시 보인다
-#   files: 비우기 전에 받아 둔 변경 기록·메일 보내는 곳 파일의 앞 이름  backup: 비우기 전 백업 번호
+#   files: 비우기 전에 받아 둔 변경 기록·메일 보내는 곳·전환 뒤 정리를 마친 때 파일의 앞 이름  backup: 비우기 전 백업 번호
 # 비운 뒤 멈춘 것은 같은 명령을 다시 돌리면 된다. 그때의 운영 DB 는 반쯤 바뀐 것이라 백업·변경 기록을 새로 받지 않고 처음 받아 둔 것을 쓴다.
 # 운영 DB 이름·주소가 그대로라 웹·가져오기 설정을 바꿀 일이 없다. 그 시각 뒤에 들어온 입력은 사라진다(백업에는 남는다).
 # 무엇이 사라졌는지는 변경 기록(app_audit_log)에 제목 앞 「[되살리기로 사라짐]」을 붙여 다시 넣는다(common.sh lost_sql).
@@ -179,6 +179,16 @@ export_csv() { sqlop gcloud sql export csv "$INSTANCE" "$1" --database="$DB" "${
 import_csv() { sqlop gcloud sql import csv "$INSTANCE" "$1" --database="$DB" --table="$2" --columns="$3" "${CSV_OPTS[@]}"; }
 
 put_keep() { keep_table_sql | run_sql mail-table && import_csv "$S_files-mail.csv" "$KEEP_TABLE" "$KEEP_COLS" && keep_sql | run_sql mail; }
+# 한 달 뒤 정리를 마친 뒤였으면 그 결과를 되살린 DB 에도 적는다(까닭은 common.sh closed_query). 받아 둔 파일을 읽지 못하면 실패
+put_closed() {
+  local got at
+  got="$(gcloud storage cat "$S_files-closed.csv" | tr -d '"')" || return 1
+  [ "$got" != 끝 ] || return 0
+  at="${got%%$'\n'*}"
+  [ "$got" = "$at"$'\n끝' ] && [[ "$at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9:]{8}$ ]] || return 1
+  closed_sql "$at" | run_sql closed || return 1
+  echo "전환 뒤 한 달 정리를 마친 상태(${at})를 되살린 자료에도 적고, 함께 돌아온 예전 비밀번호 지문과 떠 둔 업체 계좌를 비웠습니다."
+}
 put_lost() { lost_table_sql | run_sql lost-table && import_csv "$S_files-lost.csv" "$LOST_TABLE" "$LOST_COLS" && lost_sql "$1" | run_sql lost; }
 
 # 자료가 다 들어온 뒤의 일. 처음 되살리기와 --release 가 같은 이 함수를 쓴다. 여러 번 돌려도 된다
@@ -191,8 +201,10 @@ finish() {
   echo "지금까지의 로그인을 모두 끊었습니다(모두 다시 로그인). 그때 예약돼 있던 전환이 있었으면 취소했습니다. 가져오기의 견줄 기준도 비워 다음 회차가 다시 만듭니다."
   echo "전환이 자료를 바꾸던 도중의 시각으로 되살렸으면 저장이 계속 막히고, 화면 맨 위에 까닭이 보입니다. 다른 시각으로 다시 되살리세요."
 
-  step "6 메일 보내는 곳은 지금 것 그대로"
   # 여기부터 실패해도 자료는 이미 되살렸다: 할 일을 적어 두고 계속한다
+  put_closed || TODO+=("전환 뒤 한 달 정리(stop-sync.sh)를 이미 마쳤었는지 확인하지 못했거나 그 결과를 되살린 자료에 적지 못했습니다. 정리를 마친 적이 있으면 예전 비밀번호 지문이 되살아났을 수 있으니 시스템 담당에게 알려 주세요.")
+
+  step "6 메일 보내는 곳은 지금 것 그대로"
   if put_keep; then echo "시스템 설정의 메일 서버·계정·비밀번호·보내는 주소를 되살리기 전 것 그대로 두었습니다."
   else
     kept=0
@@ -416,16 +428,18 @@ if [ "$AGAIN" = 0 ]; then
   [ -n "$S_backup" ] || { echo "방금 만든 백업의 번호를 확인하지 못해 되살리지 않습니다."; exit 1; }
   echo "되살리기 전 백업 번호: $S_backup"
 
-  step "3-2 변경 기록·메일 보내는 곳 따로 받기"
+  step "3-2 변경 기록·메일 보내는 곳·전환 뒤 정리를 마친 때 따로 받기"
   # 운영 DB 를 비우면 그 시각 뒤의 입력과 함께 그 입력의 변경 기록도 사라진다. 비우기 전에 파일로 받아 두고, 되살린 뒤 없는 것만 다시 넣는다.
   # 기간을 자르지 않고 모두 받는다: 되살리기가 멈춘 뒤 더 앞 시각으로 다시 할 때도 이 파일을 쓴다. 넣을 것은 되살린 DB 와 번호로 견주어 정한다
   S_files="$BUCKET/restore/${CLONE}"
   export_csv "$S_files-lost.csv" "$(lost_query)"
   # 메일 보내는 곳(서버·계정·비밀번호)도 지금 것을 받아 둔다(비밀번호는 잠긴 글자 그대로, 비워 둔 것은 빈 채로). 까닭은 common.sh KEEP_SETTINGS
   export_csv "$S_files-mail.csv" "$(keep_query)"
+  export_csv "$S_files-closed.csv" "$(closed_query)"
   # 운영 DB 를 지우기 전에 파일이 정말 있는지 본다. 없거나 볼 수 없으면 여기서 멈춘다(운영 DB 는 아직 그대로)
   gcloud storage objects describe "$S_files-lost.csv" >/dev/null || { echo "변경 기록 파일을 확인하지 못해 되살리지 않습니다: $S_files-lost.csv"; exit 1; }
   gcloud storage objects describe "$S_files-mail.csv" >/dev/null || { echo "메일 보내는 곳 파일을 확인하지 못해 되살리지 않습니다: $S_files-mail.csv"; exit 1; }
+  gcloud storage objects describe "$S_files-closed.csv" >/dev/null || { echo "전환 뒤 정리를 마친 때 파일을 확인하지 못해 되살리지 않습니다: $S_files-closed.csv"; exit 1; }
 fi
 
 step "4 운영 DB를 비운 뒤 들여오기"

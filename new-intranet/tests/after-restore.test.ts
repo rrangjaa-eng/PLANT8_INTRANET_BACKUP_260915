@@ -85,6 +85,52 @@ describe("되살린 뒤 하던 일 끊기 (로컬 DB)", () => {
     }
   }, 120_000);
 
+  it("정리를 마친 뒤 그 전 시각으로 되살리면 예전 비밀번호 지문·떠 둔 계좌가 비고 정리를 마친 때가 되돌아온다. 전환이 끝나지 않은 자료면 그대로 둔다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const sh = (fn: string) => spawnSync("bash", ["-c", `. deploy/common.sh; ${fn}`], { env: { ...process.env, PROJECT_ID: "" }, encoding: "utf8" }).stdout;
+    const TABLES = ["app_cutover_pass", "app_partner_account_keep"];
+    // 원래 든 것이 있으면 건드리지 않는다
+    for (const t of TABLES) if (await one(`SELECT 1 FROM ${t} LIMIT 1`)) return ctx.skip();
+    if (await one("SELECT 1 FROM app_partner_info WHERE com_name IS NOT NULL OR has_base = 1 LIMIT 1")) return ctx.skip();
+    const st = await one<{ old_input_sig: string | null }>("SELECT old_input_sig FROM app_sync_state WHERE id = 1");
+    const c = await pool().getConnection();
+    const closed = async () => (await rows<Record<string, string>>(sh("closed_query"))).map((r) => Object.values(r)[0]);
+    const T = "2027-02-01 10:00:00";
+    const put1 = async (status: string) => {
+      await put(status);
+      await exec("UPDATE app_cutover SET closed_at = NULL WHERE id = 1");
+      await exec("INSERT IGNORE INTO app_cutover_pass (neo_id, pass_sha) VALUES ('__t_closed', REPEAT('a', 64))");
+      await exec("INSERT IGNORE INTO app_partner_account_keep (partner_num, com_name, updated_at) VALUES (-77, '시험', '2026-12-29 00:00:00')");
+      await exec("INSERT INTO app_partner_info (partner_num, com_name, has_base, updated_at) VALUES (-77, '시험', 1, '2026-12-29 00:00:00') ON DUPLICATE KEY UPDATE com_name = '시험', has_base = 1");
+      await exec("UPDATE app_sync_state SET old_input_sig = 'sig' WHERE id = 1");
+    };
+    const left = async () => [
+      ...(await Promise.all(TABLES.map(async (t) => (await rows(`SELECT 1 FROM ${t}`)).length))),
+      (await one<{ com_name: string | null }>("SELECT com_name FROM app_partner_info WHERE partner_num = -77"))!.com_name,
+      (await one<{ old_input_sig: string | null }>("SELECT old_input_sig FROM app_sync_state WHERE id = 1"))?.old_input_sig ?? null,
+      await closed(),
+    ];
+    const run = async () => { for (const q of sh(`closed_sql '${T}'`).split(";\n").map((x) => x.trim()).filter(Boolean)) await c.query(q); };
+    try {
+      await put1("done");
+      expect(await closed()).toEqual(["끝"]);
+      for (let i = 0; i < 2; i++) {
+        await run();
+        expect(await left()).toEqual([0, 0, null, null, [T, "끝"]]);
+      }
+      // 끝나지 않은 전환은 다시 할 때 지문·떠 둔 계좌를 쓴다
+      await put1("broken");
+      await run();
+      expect(await left()).toEqual([1, 1, "시험", st ? "sig" : null, ["끝"]]);
+    } finally {
+      c.release();
+      await exec("DELETE FROM app_cutover_pass WHERE neo_id = '__t_closed'");
+      await exec("DELETE FROM app_partner_account_keep WHERE partner_num = -77");
+      await exec("DELETE FROM app_partner_info WHERE partner_num = -77");
+      if (st) await exec("UPDATE app_sync_state SET old_input_sig = ? WHERE id = 1", [st.old_input_sig]);
+    }
+  });
+
   it("가져오기의 견줄 기준과 전환에 쓴 자료를 지워 다음 회차가 다시 만들게 한다", async (ctx) => {
     if (!up || had.length) return ctx.skip();
     // 표를 옮기다 끊긴 임시 DB 도 지운다(예전 비밀번호·계좌가 들어 있을 수 있다). 전환 직후 사진과 예전 쪽 새 자료는 남긴다

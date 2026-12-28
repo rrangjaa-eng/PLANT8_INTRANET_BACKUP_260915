@@ -324,6 +324,25 @@ describe("DB 되살리기 스크립트", () => {
     expect([still.status, still.holdLeft]).toEqual([1, true]);
     expect(runRestore(["--release"], "풀기\n", "", { hold: true, lock: still.lock, state: still.state }).holdLeft).toBe(false);
   });
+  it("한 달 뒤 정리를 마친 뒤였으면 비우기 전에 그 때를 받아 두었다가 되살린 자료에 다시 적는다. 정리 전이면 아무것도 적지 않고, 읽지 못하면 할 일로 알린다", () => {
+    const go = (closed?: string | null, o = {}) => runRestore(["2026-12-20 15:00"], "되살리기\n", "", { closed, ...o });
+    const r = go("2027-02-01 10:00:00"), c = r.calls;
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(c.search(/sql export csv \S+ \S+-closed\.csv .*closed_at/)).toBeGreaterThan(-1);
+    expect(c.search(/sql export csv \S+ \S+-closed\.csv/)).toBeLessThan(c.indexOf(`sql databases delete ${DB} `));
+    expect(c.search(/sql import sql \S+ \S+-closed\.sql/)).toBeGreaterThan(c.indexOf("--after-restore "));
+    expect(c).toContain("closed_at = '2027-02-01 10:00:00'");
+    expect(r.stdout).toContain("한 달 정리를 마친 상태");
+    const no = go();
+    expect(no.calls).not.toContain("-closed.sql");
+    expect(no.stdout).not.toMatch(/한 달 정리를 마친 상태|할 일: 전환 뒤 한 달 정리/);
+    // 멈춘 것을 이어받아도 처음 받아 둔 것을 쓴다. 그 파일이 없던 때의 기록이면 넘겨짚지 않고 알린다
+    expect(go("2027-02-01 10:00:00", { hold: true, lock: "restore-1-1", state: restoreState("wiped") }).calls).toContain("gs://b/restore/first-closed.sql");
+    for (const x of [go(null), go("2027-02-01")]) {
+      expect([x.status, x.calls.includes("-closed.sql")]).toEqual([0, false]);
+      expect(x.stdout).toMatch(/할 일: 전환 뒤 한 달 정리/);
+    }
+  });
   it("확인 글자를 안 적으면 아무것도 바꾸지 않는다", () => {
     const r = runRestore(["2026-12-20 15:00"], "아니\n");
     expect(r.status).toBe(1);
