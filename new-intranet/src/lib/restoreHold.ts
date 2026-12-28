@@ -8,6 +8,12 @@
 import { one, pool, type Db } from "./db";
 
 export const HOLD_SUFFIX = "_restoring";
+/**
+ * 되살리기로 사라진 입력의 변경 기록 제목 앞 표시. restore-db.sh 가 비우기 전에 그 시각 뒤 변경 기록을 받아 두었다가,
+ * 되살린 DB 의 변경 기록에 이 표시를 붙여 다시 넣는다(관리팀이 변경 기록 화면에서 누가 무엇을 다시 넣어야 하는지 본다).
+ * deploy/common.sh LOST_MARK 와 같아야 한다(tests/restore-hold.test.ts)
+ */
+export const RESTORE_LOST_MARK = "[되살리기로 사라짐] ";
 /** 직원 화면에 보이는 안내 */
 export const RESTORE_HOLD_MSG = "자료를 예전 시각으로 되살리는 중이라 지금은 보기만 되고 저장할 수 없습니다. 끝나면 저절로 풀립니다. 잠시 뒤 다시 저장해 주세요.";
 /** 지금 접속한 DB(DATABASE())의 되살리기 표시가 있는지 묻는 식. savesBlocked 가 전환 상태와 한 번에 묻는다 */

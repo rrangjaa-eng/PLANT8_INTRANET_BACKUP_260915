@@ -7,6 +7,7 @@ import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
+import { STALE_ROW_MSG, isStaleVersion } from "@/lib/staleVersion";
 
 
 type C1 = { cate_num: number; cate_title: string };
@@ -148,8 +149,8 @@ export function LineCells(props: Props) {
           price: sent.price, qty: sent.qty, days: sent.days, execute: sent.exe, company: sent.company, remark: sent.remark,
           adjust: props.canAdjust && (sent.adj || n(sent.exe, true) < 0) ? "Y" : "",
         });
-      } catch {
-        r = { ok: false, msg: "저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
+      } catch (e) {
+        r = { ok: false, msg: isStaleVersion(e) ? STALE_ROW_MSG : "저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
       }
       if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
       setNote({ ok: r.ok, msg: r.msg });

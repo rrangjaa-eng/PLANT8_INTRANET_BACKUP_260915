@@ -9,6 +9,7 @@ import { AdjustRemark, Cates } from "./LineCells";
 import { NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 import { rowLabel, rowName } from "@/lib/form";
+import { STALE_ROW_MSG, isStaleVersion } from "@/lib/staleVersion";
 
 const KEEP = "p8newrows";
 const ADD = "p8:addrow";
@@ -150,9 +151,10 @@ function NewRow({ row, form: f, pro, adjustOnly, trRef, onGone, children }: { ro
           price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
           adjust: adjustOnly || v.adj || n(v.exe, true) < 0 ? "Y" : "",
         });
-      } catch {
-        // 응답만 끊겼을 수 있다(서버는 이미 등록). 같은 표를 그대로 두어 다시 눌러도 두 번 등록되지 않게 한다
-        setNote("응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 등록됐으면 한 번만 들어갑니다.");
+      } catch (e) {
+        // 응답만 끊겼을 수 있다(서버는 이미 등록). 같은 표를 그대로 두어 다시 눌러도 두 번 등록되지 않게 한다.
+        // 새 버전이 나와 옛 화면의 등록 함수를 서버가 모르면 등록되지 않았다(lib/staleVersion.ts)
+        setNote(isStaleVersion(e) ? STALE_ROW_MSG : "응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 등록됐으면 한 번만 들어갑니다.");
         return;
       }
       if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중

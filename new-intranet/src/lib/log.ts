@@ -57,3 +57,13 @@ export function logWarn(tag: string, msg: string, ctx?: Record<string, string | 
   if (typeof process === "undefined" || !process.stderr) console.warn(line.message);
   else process.stderr.write(JSON.stringify(line) + "\n");
 }
+
+/**
+ * 직원이 기다린 일(실패는 아니지만 느림). 기록 글자는 늘 「[tag] 느림: …」이고 severity 는 ERROR 다:
+ * 새 경보를 만들지 않고 이미 켜진 「서버 오류 기록」 경보(deploy/alerts/server-errors.json)가 알리게 하려고(한도는 src/lib/slow.ts).
+ */
+export function logSlow(tag: string, msg: string, ctx?: Record<string, string | number | undefined>) {
+  const line = { severity: "ERROR", message: `[${tag}] 느림: ${msg}`, ...(ctx ?? {}) };
+  if (typeof process === "undefined" || !process.stderr) console.error(line.message);
+  else process.stderr.write(JSON.stringify(line) + "\n");
+}

@@ -14,13 +14,72 @@ on:
     paths: ["new-intranet/**", ".github/workflows/deploy-intranet.yml"]
   # 합쳤는데 GitHub가 배포를 시작하지 않았을 때(PR 32 때처럼) 손으로 돌린다: Actions > 이 워크플로 > Run workflow > main
   workflow_dispatch:
+  # 평일 근무 시간에 합친 것을 근무가 끝난 뒤 올리는 정해진 배포: 평일 19:00(한국) = 10:00 UTC(2026-12-28 사용자 결정).
+  # 시각은 new-intranet/deploy/config.env WORK_HOURS 끝 시각과 같다(tests/deploy-window.test.ts). GitHub 가 몇십 분 늦게 시작하기도 한다
+  schedule:
+    - cron: "0 10 * * 1-5"
 
 permissions:
   contents: read
 
 jobs:
+  # 지금 배포할지 정한다(new-intranet/deploy/common.sh deploy_window, 규칙은 src/lib/deployWindow.ts).
+  # 평일 근무 시간(공휴일도)에 합친 것은 미루고(검사·배포 모두 건너뜀) 19시 정해진 배포가 올린다. PR 에 「급함」 표시가 있거나 Run workflow 면 곧바로.
+  # 정해진 배포는 지금 운영 버전에 배포 대상 변경이 다 들어 있으면 건너뛴다(날마다 같은 것을 다시 올려 열어 둔 화면을 깨지 않게)
+  gate:
+    name: 배포 시각 확인(근무 시간엔 저녁으로)
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    outputs:
+      go: ${{ steps.decide.outputs.go }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 배포 설정 읽기
+        run: grep -E '^[A-Z0-9_]+=[^[:space:]]+$' new-intranet/deploy/config.env >> "$GITHUB_ENV"
+      - name: Google Cloud 로그인(정해진 배포만, 운영 버전 확인용)
+        if: github.event_name == 'schedule'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/${{ env.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/${{ env.WIF_POOL }}/providers/${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_SA_NAME }}@${{ env.PROJECT_ID }}.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+        if: github.event_name == 'schedule'
+      - name: 정하기
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . new-intranet/deploy/common.sh
+          LABELS=""
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            LABELS="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" --jq '.[].labels[].name')" \
+              || echo "이 커밋의 PR 표시를 읽지 못했습니다. 표시가 없는 것으로 봅니다(급하면 Run workflow)."
+          fi
+          mapfile -t R < <(deploy_window "$GITHUB_EVENT_NAME" "$(date +%s)" "$LABELS")
+          GO="${R[0]}"; WHY="${R[1]}"
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            RUN="$(serving_commit)"
+            if [ -n "$RUN" ] && git cat-file -e "${RUN}^{commit}" 2>/dev/null \
+              && git diff --quiet "$RUN" "$GITHUB_SHA" -- new-intranet .github/workflows/deploy-intranet.yml; then
+              GO=wait; WHY="운영 버전(${RUN:0:7})에 배포 대상 변경이 이미 다 들어 있어 건너뜁니다."
+            fi
+          fi
+          echo "$WHY"
+          printf '### 배포 시각 확인\n%s\n' "$WHY" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$GO" = go ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "go=false" >> "$GITHUB_OUTPUT"; fi
+
   check:
     name: 검사(형식·자동 시험·빌드)
+    # PR 은 늘 검사한다. 합침·정해진 배포는 위에서 지금 배포하기로 했을 때만(미룬 것은 19시에 검사부터 다시)
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.gate.outputs.go == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -97,9 +156,9 @@ jobs:
 
   deploy:
     name: 운영 배포
-    needs: check
-    # 합쳐졌을 때(push)와 손으로 돌렸을 때(Run workflow). 배포 권한은 main에서 돈 작업에만 있다
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [gate, check]
+    # 합쳐졌을 때(push)·손으로 돌렸을 때(Run workflow)·정해진 배포(schedule) 가운데 위에서 지금 배포하기로 한 것. 배포 권한은 main에서 돈 작업에만 있다
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # 배포는 한 번에 하나만. 도는 중에 또 합쳐지면 끝난 뒤 가장 마지막 것만 이어서 배포한다

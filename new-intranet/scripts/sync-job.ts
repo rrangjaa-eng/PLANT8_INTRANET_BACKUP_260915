@@ -41,6 +41,7 @@ import { errorSummary, logError, logWarn } from "../src/lib/log";
 import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import { dropCutoverConstraints, ensureCutoverConstraints } from "../src/lib/constraints";
 import { restoreHeld } from "../src/lib/restoreHold";
+import { SLOW } from "../src/lib/slow";
 import bucketFolders from "../deploy/bucket-folders.json";
 import { deployLag, type Compare } from "../src/lib/deployLag";
 
@@ -844,6 +845,9 @@ export async function work(project: string, bucket: string, instance: string, da
         (r.tidied ? `, 딸린 기록 정리 ${r.tidied}` : "") + (r.codeDup ? `, 번호 겹침·없음 ${r.codeDup}` : "") +
         (r.differing || r.missing ? ` · 새 인트라넷에서 고쳐 예전과 다른 줄 ${r.differing}, 지운 줄 ${r.missing}` : " · 예전 인트라넷과 같은 내용"),
     );
+    // 합치기가 직원 저장과 겹치는 표를 오래 잠갔으면 경고(가져오기 경고 경보가 온다). 한도는 src/lib/slow.ts 한 곳
+    if (r.lockedSec > SLOW.syncLockSec)
+      logWarn("sync", `합치기가 표를 ${r.lockedSec}초 잠가 그동안 직원 저장이 기다렸습니다(한도 ${SLOW.syncLockSec}초). 계속되면 근무 시간 화면이 느려집니다`);
     log(
       `반영: 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}, 비밀번호 ${r.passwordChanged.length}명, 잠근 시간 ${r.lockedSec}초` +
         (r.conflicts ? `, 확인 필요 ${r.conflicts}건(app_sync_log)` : "") +

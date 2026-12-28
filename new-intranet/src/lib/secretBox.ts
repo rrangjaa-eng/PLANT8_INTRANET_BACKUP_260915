@@ -2,18 +2,38 @@
  * DB에 두는 비밀 값(메일 비밀번호)을 암호로 바꿔 저장한다 (2026-12-17 사용자 결정).
  *   - 열쇠는 웹 서버의 SESSION_SECRET(비밀 보관함)에서 만든다. DB 백업이나 DB 비밀번호만 가진 가져오기 작업은 값을 읽지 못한다.
  *   - AES-256-GCM. 저장 모양 「enc1:」+base64(iv 12 · tag 16 · 암호문). 같은 값도 저장할 때마다 다르게 보인다.
- *   - SESSION_SECRET 을 바꾸면 예전 값은 풀리지 않는다: 「없음」으로 보고 서버 로그에 남긴다(설정 화면에서 다시 입력).
+ *   - SESSION_SECRET 을 바꿀 때는 deploy/rotate-secret.sh 가 한동안 예전 값을 SESSION_SECRET_PREV 로 함께 넣는다. 그동안 예전 열쇠로 잠근 값도
+ *     풀고, 웹 서버가 켤 때 새 열쇠로 다시 잠근다(settings.sealStoredSecrets). 그래서 열쇠를 바꿔도 반려 메일 비밀번호를 다시 넣지 않아도 된다.
+ *     두 열쇠로도 풀리지 않으면 「없음」으로 보고 서버 로그에 남긴다(설정 화면에서 다시 입력).
  *   - 「enc1:」이 아닌 값은 규칙 전 평문: 그대로 읽고, 웹 서버가 켤 때 암호로 바꿔 둔다(settings.sealStoredSecrets).
  */
 import crypto from "node:crypto";
 
 const PREFIX = "enc1:";
 
+// 로그인 서명과 같은 값을 그대로 쓰지 않고, 쓰임새 이름을 붙여 따로 만든 열쇠
+const derive = (s: string) => Buffer.from(crypto.hkdfSync("sha256", s, "plant8", "app_setting secret v1", 32));
+
 function key(): Buffer {
   const s = process.env.SESSION_SECRET;
   if (!s || s.length < 32) throw new Error("SESSION_SECRET 환경변수(32자 이상)가 필요합니다.");
-  // 로그인 서명과 같은 값을 그대로 쓰지 않고, 쓰임새 이름을 붙여 따로 만든 열쇠
-  return Buffer.from(crypto.hkdfSync("sha256", s, "plant8", "app_setting secret v1", 32));
+  return derive(s);
+}
+/** 열쇠를 바꾸는 동안만 있는 예전 열쇠(deploy/rotate-secret.sh). 없으면 null */
+function oldKey(): Buffer | null {
+  const s = process.env.SESSION_SECRET_PREV;
+  return s && s.length >= 32 && s !== process.env.SESSION_SECRET ? derive(s) : null;
+}
+
+function open(stored: string, k: Buffer): string | null {
+  try {
+    const raw = Buffer.from(stored.slice(PREFIX.length), "base64");
+    const d = crypto.createDecipheriv("aes-256-gcm", k, raw.subarray(0, 12));
+    d.setAuthTag(raw.subarray(12, 28));
+    return Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
 }
 
 export const isSealed = (v: string) => v.startsWith(PREFIX);
@@ -26,15 +46,18 @@ export function seal(plain: string): string {
   return PREFIX + Buffer.concat([iv, c.getAuthTag(), body]).toString("base64");
 }
 
-/** 풀지 못하면 null (열쇠가 바뀜·값이 상함) */
+/** 풀지 못하면 null (열쇠가 바뀜·값이 상함). 지금 열쇠로 안 풀리면 예전 열쇠(있을 때)로 */
 export function unseal(stored: string): string | null {
   if (!isSealed(stored)) return stored;
-  try {
-    const raw = Buffer.from(stored.slice(PREFIX.length), "base64");
-    const d = crypto.createDecipheriv("aes-256-gcm", key(), raw.subarray(0, 12));
-    d.setAuthTag(raw.subarray(12, 28));
-    return Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString("utf8");
-  } catch {
-    return null;
-  }
+  const k = key();
+  const old = oldKey();
+  return open(stored, k) ?? (old ? open(stored, old) : null);
+}
+
+/** 새 열쇠로 다시 잠가야 하는 값인가: 규칙 전 평문이거나, 지금 열쇠로는 안 풀리고 예전 열쇠로만 풀리는 값 */
+export function needsReseal(stored: string): boolean {
+  if (!stored) return false;
+  if (!isSealed(stored)) return true;
+  const old = oldKey();
+  return !!old && open(stored, key()) === null && open(stored, old) !== null;
 }

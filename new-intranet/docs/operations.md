@@ -41,6 +41,7 @@ bash deploy/setup-safety.sh "$PROJECT_ID" 경보받을메일@예시.com
 기록에는 계좌번호·비밀번호 같은 값이 남지 않는다(DB 오류는 오류 이름·칸 이름만, `src/lib/log.ts`). 기록의 `path`가 직원이 저장하던 화면이다.
 - `[mail] 반려 메일을 보내지 못함` → 시스템 설정 → 반려 메일에서 시험 발송.
 - `[audit] 변경 기록을 남기지 못함` → 작업은 처리됐고 기록만 빠졌다. 변경 기록 화면에 「기록 실패」로 보인다.
+- `[action] 느림: 저장 …초` → 저장 한 번이 5초(`src/lib/slow.ts`)를 넘었다. 실패는 아니고 직원이 기다렸다는 뜻이다. 같은 때 「[sync] 경고: 합치기가 표를 …초 잠가」가 있으면 15분 가져오기와 겹친 것이다. 하루에 여러 번이면 개발 담당에게 넘긴다(전환 뒤 가져오기가 끝나면 사라지는지 본다, 2026-12-28 결정).
 - 한 번뿐이고 직원 연락이 없으면 지켜본다. 같은 오류가 이어지면 그 줄을 복사해 개발 담당(Claude 포함)에게 넘긴다.
 
 ## 가져오기가 계속 실패할 때
@@ -67,9 +68,18 @@ bash deploy/setup-safety.sh "$PROJECT_ID" 경보받을메일@예시.com
 2. 바꾼 적이 없는데 계속 나오면 누가 토큰을 짐작해 올리려는 것일 수 있다. `ROTATE_TOKEN=1 bash deploy/setup-sync.sh "$PROJECT_ID"` 로 토큰을 바꾸고 EC2 명령을 다시 붙여 넣는다.
 토큰 없이 온 낯선 요청은 오류로 남기지 않는다(경보가 잦아지지 않게).
 
+## 언제 배포되나(근무 시간엔 저녁으로)
+
+새 버전이 뜨면 직원이 열어 둔 화면의 저장이 「새 버전이 나왔습니다. 새로고침 뒤 다시 저장해 주세요」로 실패한다(적던 내용은 새로고침 뒤 다시 채워짐). 그래서(2026-12-28 사용자 결정)
+- 평일(공휴일도 평일처럼) 9~19시(한국)에 main 에 합친 것은 **19시 정해진 배포**가 올린다. Actions 「새 인트라넷 검사·운영 배포」의 그 실행은 「배포 시각 확인」만 돌고 검사·배포는 건너뛴다(요약에 까닭이 적힌다).
+- 그 밖의 시간·주말에 합친 것은 곧바로 배포한다.
+- 급하면 PR 에 **「급함」 표시**를 붙이고 합친다. 이미 합쳤으면 Actions → 이 워크플로 → 「Run workflow」 → main. 둘 다 main 의 최신 코드 전부(그때까지 미뤄 둔 것 포함)를 올린다.
+- 19시 정해진 배포는 지금 직원 접속을 받는 운영 버전에 배포 대상 변경이 다 들어 있으면 건너뛴다. GitHub 가 정해진 실행을 몇십 분 늦게 시작하기도 한다.
+- 시각·표시 이름은 `deploy/config.env`(`WORK_HOURS`·`URGENT_LABEL`)와 `src/lib/deployWindow.ts`·워크플로 `cron` 이 함께 바뀌어야 한다(시험이 본다).
+
 ## 운영 버전이 main보다 뒤처졌을 때
 
-가져오기 작업이 한 시간에 한 번 GitHub에 「운영에 올라간 커밋 뒤로 main에 들어온 것」을 묻고, 배포 대상(`new-intranet/`·배포 워크플로)이 바뀐 지 90분이 지나도 운영이 옛 버전이면
+가져오기 작업이 한 시간에 한 번 GitHub에 「운영에 올라간 커밋 뒤로 main에 들어온 것」을 묻고, 배포 대상(`new-intranet/`·배포 워크플로)이 바뀐 뒤 배포될 때(근무 시간에 합친 것은 그날 19시)부터 90분이 지나도 운영이 옛 버전이면
 「[sync] 경고: 운영 버전 … main 보다 뒤처짐」을 남긴다(가져오기 경고 경보로 온다, `src/lib/deployLag.ts`).
 1. GitHub → Actions → 「새 인트라넷 검사·운영 배포」에서 마지막 실행을 본다.
    - 실행이 없거나 「시작 못 함」: GitHub 결제(Actions 사용 한도)가 막힌 것이다. 이때는 「Run workflow」를 눌러도 돌지 않는다. GitHub → Settings → Billing 에서 결제를 고친 뒤 「Run workflow」 → main.
@@ -102,6 +112,7 @@ bash deploy/restore-db.sh "$PROJECT_ID" "2026-12-20 15:00"              # 실제
 ```
 
 - 직원에게 따로 알리지 않아도 된다(2026-12-24 사용자 결정 「되살리는 동안 보기만」). 스크립트가 맨 먼저 저장 막기 표시(빈 DB `<DB>_restoring`)를 만들어, 끝날 때까지 인트라넷은 보기만 되고 저장 단추를 누르면 「자료를 예전 시각으로 되살리는 중」 안내가 뜬다. 끝나면 저절로 풀린다. 그 시각 뒤에 들어온 입력은 사라진다(스크립트가 바꾸기 전 백업을 만들어 되돌릴 길은 남긴다).
+- 그 시각 뒤에 들어온 입력은 사라진다. 스크립트가 비우기 전에 그 사이 변경 기록을 따로 받아 두었다가, 되살린 뒤 변경 기록에 제목 앞 「[되살리기로 사라짐]」을 붙여 다시 넣는다. 끝나면 스크립트가 「누가 몇 건」을 보인다. 시스템 설정 → 변경 기록에서 그 표시가 붙은 줄을 보고 그 직원에게 다시 입력해 달라고 알린다. 다시 넣기가 실패해도 되살리기는 끝난다(받아 둔 파일은 버킷 `restore/` 에 남는다).
 - 같은 때 15분 자동 가져오기를 멈추고, 돌고 있는 회차가 끝나기를 기다린다. 가져오기 작업도 표시를 보면 아무것도 하지 않는다.
 - 스크립트는 운영 DB를 통째로 비운 뒤 그 시각 자료를 들여온다(그 시각 뒤에 생긴 표가 섞여 남지 않게). 들여오는 몇 분 동안 화면이 오류를 낼 수 있다.
 - 되살린 뒤 첫 가져오기 회차는 그 시각에 반영돼 있던 예전 인트라넷 자료로 견줄 기준을 다시 만들고, 그 뒤 예전 인트라넷 변경을 다시 가져온다. 「어디까지 반영했나」는 운영 DB 안(`app_sync_state`)에만 적어 DB와 함께 그 시각으로 돌아가고, 그때 반영한 덤프는 버킷 `keep/`에 `PITR_DAYS`+1일 남긴다.
@@ -121,19 +132,17 @@ bash deploy/restore-db.sh "$PROJECT_ID" "2026-12-20 15:00"              # 실제
 
 ## DB 비밀번호·로그인 서명 키 바꾸기
 
-비밀이 새어 나갔다고 의심될 때만. 밤 시간에 한다(바꾸는 1~2분 동안 저장이 실패할 수 있다).
+비밀이 새어 나갔다고 의심될 때만. 밤 시간에 한다. 손으로 `gcloud secrets versions add` 하지 않고 이 스크립트 한 곳으로 한다.
 
 ```bash
-# DB 비밀번호
-NEW="$(openssl rand -base64 24 | tr -d '\n')"
-printf '%s' "$NEW" | gcloud secrets versions add "$SECRET_DB_PASS" --data-file=-
-gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --password="$NEW"
-gcloud run services update "$SERVICE" --region="$REGION" --update-labels=rotated="$(date +%Y%m%d%H%M)"
-gcloud run jobs update "$JOB" --region="$REGION" --update-labels=rotated="$(date +%Y%m%d%H%M)"
-# 로그인 서명 키(바꾸면 모두 다시 로그인하고, 반려 메일 비밀번호도 이 키로 잠겨 있어 「시스템 설정 → 반려 메일」에서 다시 입력해야 한다)
-openssl rand -base64 48 | tr -d '\n' | gcloud secrets versions add "$SECRET_SESSION" --data-file=-
-gcloud run services update "$SERVICE" --region="$REGION" --update-labels=rotated="$(date +%Y%m%d%H%M)"
+bash deploy/rotate-secret.sh "$PROJECT_ID" session   # 로그인 서명 키: 모두 다시 로그인. 반려 메일 비밀번호는 다시 넣지 않아도 된다
+bash deploy/rotate-secret.sh "$PROJECT_ID" db        # DB 비밀번호: 바꾸는 1~2분 동안 저장·가져오기가 실패할 수 있다
+bash deploy/rotate-secret.sh "$PROJECT_ID" pin       # 값은 그대로 두고 지금 판 번호로 고정만
 ```
+
+- 웹·가져오기는 비밀을 「판 번호」로 고정해 읽는다(`deploy/common.sh` `secret_ver`). 예전처럼 「최신 판」으로 두면 새 판을 넣은 뒤 새로 켜진 서버와 이미 켜진 서버가 다른 값을 써, 로그인 서명 키라면 요청이 어느 서버로 가느냐에 따라 무작위로 로그아웃됐다.
+  자동 배포는 운영 웹이 지금 쓰는 판을 그대로 이어 쓴다. 자동 배포 계정은 판 번호를 읽을 권한이 없어, 아직 고정 전이면 「latest 로 둡니다」 알림과 함께 예전처럼 둔다. 새 판은 이 스크립트만 넣고 그때 고정하므로 따로 할 일은 없다(바로 고정하려면 `pin`).
+- 로그인 서명 키는 시스템 설정의 반려 메일 비밀번호를 잠그는 데도 쓴다. `session` 은 새 키를 쓰는 동안 예전 키를 `SESSION_SECRET_PREV` 로 함께 넣어, 서버가 켤 때 예전 키로 잠긴 값을 새 키로 다시 잠그게 한다(`src/lib/settings.ts` `sealStoredSecrets`). 다시 잠그기 오류가 기록에 없을 때만 예전 키를 뺀다. 오류가 있으면 예전 키를 남긴 채 멈춘다(그동안 메일은 그대로 나간다).
 
 ## 관리팀 계정을 잃었을 때
 

@@ -190,7 +190,7 @@ describe("DB 되살리기 스크립트", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n");
     expect(r.status, r.stderr).toBe(0);
     const waits = r.calls.split("\n").filter((l) => l.startsWith("sql operations wait")).length;
-    expect(waits).toBe(6); // 저장 막기 표시·복제·내보내기·백업·DB 만들기·들여오기
+    expect(waits).toBe(9); // 저장 막기 표시·복제·내보내기·백업·사라질 변경 기록 내보내기 둘·DB 만들기·들여오기·변경 기록 다시 넣기
   });
   it("맨 먼저 저장을 막고 가져오기를 멈춘 뒤 도는 회차를 기다리고, 끝나면 둘 다 푼다(사용자 결정 「되살리는 동안 보기만」)", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n");
@@ -260,5 +260,57 @@ describe("DB 되살리기 스크립트", () => {
     const r = runRestore(["2026-12-20 15:00"], "아니\n");
     expect(r.status).toBe(1);
     expect(r.calls).not.toMatch(/clone|import|databases delete|databases create/);
+  });
+});
+
+// 비밀 판 고정: 배포가 「:latest」로 두면 서버마다 켜질 때 다른 판을 읽을 수 있다(로그인 서명 키면 무작위 로그아웃)
+function secretVer(svcEnv: unknown[] | null, latest: string | null, env = "SESSION_SECRET") {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "secver-"));
+  const svc = svcEnv ? JSON.stringify({ spec: { template: { spec: { containers: [{ env: svcEnv }] } } } }) : "";
+  fs.writeFileSync(path.join(dir, "svc"), svc);
+  fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
+case "$*" in
+  "run services describe"*) [ -s "${dir}/svc" ] && cat "${dir}/svc" || { echo "NOT_FOUND" >&2; exit 1; } ;;
+  "secrets versions describe latest"*) ${latest ? `echo "projects/1/secrets/s/versions/${latest}"` : `echo "PERMISSION_DENIED" >&2; exit 1`} ;;
+  *) exit 9 ;;
+esac
+`, { mode: 0o755 });
+  return spawnSync("bash", ["-c", `. "${common}"; secret_ver ${env} intranet-session-secret`], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_ID: "" }, encoding: "utf8" });
+}
+const ref = (name: string, key: string) => ({ name, valueFrom: { secretKeyRef: { name: "s", key } } });
+
+describe("비밀 판 고정", () => {
+  it("배포 명령에 :latest 가 없다(웹·가져오기 모두 secret_ver 로 판을 정한다)", () => {
+    const sh = read("deploy/common.sh");
+    for (const name of ["deploy_service", "deploy_job"]) {
+      const fn = sh.match(new RegExp(`${name}\\(\\) \\{[\\s\\S]*?\\n\\}`))![0];
+      expect(fn).not.toMatch(/:latest/);
+      expect(fn).toMatch(/\$\(secret_ver DB_PASSWORD "\$SECRET_DB_PASS"\)/);
+    }
+  });
+  it("운영 웹이 쓰는 판을 그대로 이어 쓴다", () => {
+    const r = secretVer([ref("DB_PASSWORD", "2"), ref("SESSION_SECRET", "7")], "9");
+    expect(r.stdout).toBe("7");
+  });
+  it("운영 웹이 latest 면 지금 최신 판 번호로 고정한다", () => {
+    expect(secretVer([ref("SESSION_SECRET", "latest")], "9").stdout).toBe("9");
+    expect(secretVer(null, "4").stdout).toBe("4");
+  });
+  it("번호를 읽을 권한이 없으면 latest 로 두고 알린다(배포는 멈추지 않음)", () => {
+    const r = secretVer([ref("SESSION_SECRET", "latest")], null);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("latest");
+    expect(r.stderr).toContain("rotate-secret.sh");
+  });
+  it("판 바꾸기 스크립트는 예전 키를 SESSION_SECRET_PREV 로 함께 넣었다가 확인 뒤 뺀다(이름은 secretBox 와 같음)", () => {
+    const sh = read("deploy/rotate-secret.sh");
+    expect(read("src/lib/secretBox.ts")).toContain("SESSION_SECRET_PREV");
+    const add = sh.indexOf("SESSION_SECRET_PREV=${SECRET_SESSION}:${OLD}");
+    const check = sh.indexOf('jsonPayload.message:\\"[settings]\\"');
+    const remove = sh.indexOf("--remove-secrets=SESSION_SECRET_PREV");
+    expect(add).toBeGreaterThan(0);
+    expect(check).toBeGreaterThan(add);
+    expect(remove).toBeGreaterThan(check);
+    expect(spawnSync("bash", ["-n", "deploy/rotate-secret.sh"]).status).toBe(0);
   });
 });

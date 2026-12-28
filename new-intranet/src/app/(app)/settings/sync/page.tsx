@@ -3,7 +3,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { showStamp } from "@/lib/dates";
 import { RENUMBER_FROM_YY } from "@/lib/projectCode";
-import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, cutoverRef, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputOpen, recentSyncLog, syncHealth } from "@/lib/cutover";
+import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_QUIET_MIN, cutoverRef, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputOpen, recentSyncLog, syncHealth } from "@/lib/cutover";
 import { dumpWhen, sourceSilent } from "@/lib/syncDump";
 import { legacyLabel } from "@/lib/legacyTables";
 import type { CutoverReport, Totals } from "@/lib/afterCutover";
@@ -11,6 +11,7 @@ import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
 import { ackOldInputAction, cancelCutoverAction, requestCutoverAction } from "./actions";
 import { ActionForm } from "@/components/ActionForm";
+import { recentEditors } from "@/lib/audit";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "자료 가져오기·전환" };
@@ -41,6 +42,8 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
   const pending = cut?.status === "requested" || cut?.status === "running";
   const done = cut?.status === "done";
   const wipes = done || pending ? [] : await cutoverWipeCounts();
+  // 예약하는 순간 모두의 저장이 막힌다: 방금까지 저장하던 사람이 있으면 예약 전에 보여 준다(근무 시간 중 예약으로 여러 사람이 막히지 않게)
+  const editors = done || pending ? [] : await recentEditors(CUTOVER_QUIET_MIN);
   // 전환은 이 화면에 보인 자료 그대로 한다. 보통은 반영된 자료(새 자료가 반영 전이면 예약을 받지 않음),
   // 멈춤에서 다시 예약할 때는 버킷의 가장 새 자료다(cutoverRef 한 곳에서 정한다)
   const shown = state?.imported_ref ?? null;
@@ -215,7 +218,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               예전 인트라넷의 마지막 자료와 cafe24 인트라넷(2025·2026) 자료만 남습니다. 그 뒤로는 예전 인트라넷 자료를 가져오지 않고, {AFTER_CUTOVER_DAYS}일 동안 예전 인트라넷에 입력이 들어오는지만 살핍니다. <b>시험 자료는 되돌릴 수 없습니다</b>(실행 직전에 백업은 만들어 둡니다). 전환 직후 모습은 {AFTER_CUTOVER_DAYS}일 동안 남겨 「전환 뒤 바뀐 것」을 엑셀로 받을 수 있습니다.
             </p>
             <ol>
-              <li>먼저 예전 인트라넷 입력과 새 인트라넷 입력을 모두 멈추고 <b>20분 이상</b> 기다립니다. (마지막 입력까지 자동으로 넘어오는 시간)</li>
+              <li>먼저 예전 인트라넷 입력과 새 인트라넷 입력을 모두 멈추고 <b>{CUTOVER_QUIET_MIN}분 이상</b> 기다립니다. (마지막 입력까지 자동으로 넘어오는 시간)</li>
               <li>
                 아래 <b>반영된 예전 인트라넷 자료</b> 시각이 예전 인트라넷에서 <b>마지막으로 입력한 시각보다 뒤</b>인지 봅니다. 뒤면 마지막 입력까지 들어 있습니다.
                 앞이면 아직 넘어오지 않은 것이니 15분 뒤 화면을 새로 고쳐 다시 봅니다.
@@ -249,11 +252,17 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                 {!shown && <><br /><small className="muted">자동 가져오기가 한 번 성공한 뒤에 예약할 수 있습니다.</small></>}
               </p>
             )}
+            {pick && editors.length > 0 && (
+              <p className="flash error" role="alert">
+                최근 {CUTOVER_QUIET_MIN}분 안에 새 인트라넷에서 저장한 사람이 있습니다: <b>{editors.join(", ")}</b> ({editors.length}명).
+                지금 예약하면 이 사람들도 전환이 끝날 때까지(최대 15분 기다린 뒤 20분쯤) 저장하지 못합니다. 입력을 멈추게 한 뒤 예약하세요.
+              </p>
+            )}
             {pick && (
               <p className="inline">
                 <input type="hidden" name="dump_ref" value={pick} />
                 <label>확인: <input name="confirm" placeholder="전환" autoComplete="off" className="w80" /></label>
-                <ConfirmButton className="btn danger" message={`예전 인트라넷 자료(${dumpWhen(pick)})로 바꿉니다. 시험으로 입력한 자료가 모두 사라지고, 되돌릴 수 없습니다. 전환을 예약할까요?`}>전환 예약</ConfirmButton>
+                <ConfirmButton className="btn danger" message={`예전 인트라넷 자료(${dumpWhen(pick)})로 바꿉니다. 시험으로 입력한 자료가 모두 사라지고, 되돌릴 수 없습니다.${editors.length ? ` 최근 ${CUTOVER_QUIET_MIN}분 안에 저장한 ${editors.length}명도 저장이 막힙니다.` : ""} 전환을 예약할까요?`}>전환 예약</ConfirmButton>
               </p>
             )}
           </ActionForm>

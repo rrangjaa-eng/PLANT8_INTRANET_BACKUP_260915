@@ -3,13 +3,14 @@
  *   - 표에는 「enc1:」 암호로만 남고, 화면·메일은 푼 값을 쓴다
  *   - 규칙 전 평문은 sealStoredSecrets 가 암호로 바꾼다
  *   - SESSION_SECRET 이 바뀌면 예전 값은 「없음」(다시 입력)
+ *   - 열쇠를 바꾸는 동안(SESSION_SECRET_PREV) 예전 열쇠로 잠근 값도 풀고, 켤 때 새 열쇠로 다시 잠근다(deploy/rotate-secret.sh)
  * 끝에 원래 값으로 되돌린다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, one } from "@/lib/db";
 import { nowKst } from "@/lib/dates";
-import { isSealed, seal, unseal } from "@/lib/secretBox";
+import { isSealed, needsReseal, seal, unseal } from "@/lib/secretBox";
 import { forgetSettings, readSettingsNow, saveSettings, sealStoredSecrets } from "@/lib/settings";
 
 const KEY_A = "a".repeat(40);
@@ -26,6 +27,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   process.env.SESSION_SECRET = KEY_A;
+  delete process.env.SESSION_SECRET_PREV;
   if (!up) return;
   await exec("DELETE FROM app_setting WHERE k = 'smtpPass'");
   if (saved) await exec("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES ('smtpPass', ?, ?, ?)", [saved.v, saved.updated_at, saved.updated_by]);
@@ -55,6 +57,24 @@ describe("암호 상자", () => {
   });
 });
 
+describe("열쇠 바꾸기(예전 열쇠 함께)", () => {
+  it("예전 열쇠가 있으면 예전 값을 풀고 다시 잠글 값으로 본다. 없으면 못 푼다", () => {
+    process.env.SESSION_SECRET = KEY_A;
+    const a = seal("메일");
+    process.env.SESSION_SECRET = KEY_B;
+    expect(unseal(a)).toBeNull();
+    process.env.SESSION_SECRET_PREV = KEY_A;
+    expect(unseal(a)).toBe("메일");
+    expect(needsReseal(a)).toBe(true);
+    // 새 열쇠로 잠근 값·빈 값은 다시 잠글 일이 없다
+    expect(needsReseal(seal("새"))).toBe(false);
+    expect(needsReseal("")).toBe(false);
+    delete process.env.SESSION_SECRET_PREV;
+    expect(needsReseal(a)).toBe(false);
+    process.env.SESSION_SECRET = KEY_A;
+  });
+});
+
 describe("설정 저장·읽기", () => {
   it("설정 저장은 표에 암호로 남기고, 읽으면 푼 값이다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -80,6 +100,22 @@ describe("설정 저장·읽기", () => {
     expect(isSealed((await rawPass())!)).toBe(true);
     expect((await readSettingsNow()).smtpPass).toBe("old-plain");
     expect(await sealStoredSecrets()).toBe(0);
+  });
+
+  it("열쇠를 바꾸는 동안 켜면 예전 열쇠 값을 새 열쇠로 다시 잠가, 예전 열쇠를 뺀 뒤에도 읽힌다", async (ctx) => {
+    if (!up) return ctx.skip();
+    process.env.SESSION_SECRET = KEY_A;
+    await exec("DELETE FROM app_setting WHERE k = 'smtpPass'");
+    await exec("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES ('smtpPass', ?, ?, NULL)", [seal("돌려쓰기"), nowKst()]);
+    process.env.SESSION_SECRET = KEY_B;
+    process.env.SESSION_SECRET_PREV = KEY_A;
+    expect(await sealStoredSecrets()).toBe(1);
+    expect(await sealStoredSecrets()).toBe(0);
+    delete process.env.SESSION_SECRET_PREV;
+    expect((await readSettingsNow()).smtpPass).toBe("돌려쓰기");
+    // 다음 시험을 위해 원래 열쇠(KEY_A)로 잠근 값으로 되돌린다
+    process.env.SESSION_SECRET = KEY_A;
+    await exec("UPDATE app_setting SET v = ? WHERE k = 'smtpPass'", [seal("돌려쓰기")]);
   });
 
   it("세션 비밀값이 바뀌면 메일 비밀번호는 「없음」으로 보인다(다시 입력)", async (ctx) => {

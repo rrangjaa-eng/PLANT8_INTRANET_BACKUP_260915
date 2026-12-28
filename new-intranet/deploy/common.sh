@@ -2,7 +2,7 @@
 # 값은 deploy/config.env 한 곳에 있다. 스크립트에 넘긴 PROJECT_ID가 설정과 다르면 멈춘다(다른 프로젝트에 반쯤 배포되지 않게).
 _COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _cfg() { sed -n "s/^$1=\\([^[:space:]]*\\)\$/\\1/p" "$_COMMON_DIR/config.env"; }
-for _k in REGION INSTANCE SERVICE JOB UPLOAD_SVC AR_REPO DB DB_USER DB_VERSION DEPLOY_SA_NAME WIF_POOL WIF_PROVIDER JOB_SA_NAME JOB_ROLE EC2_SA_NAME SIGN_SA_NAME SECRET_DB_PASS SECRET_SESSION SECRET_UPLOAD_TOKEN WEB_SA_NAME BACKUP_DAYS PITR_DAYS CODE_REPO; do
+for _k in REGION INSTANCE SERVICE JOB UPLOAD_SVC AR_REPO DB DB_USER DB_VERSION DEPLOY_SA_NAME WIF_POOL WIF_PROVIDER JOB_SA_NAME JOB_ROLE EC2_SA_NAME SIGN_SA_NAME SECRET_DB_PASS SECRET_SESSION SECRET_UPLOAD_TOKEN WEB_SA_NAME BACKUP_DAYS PITR_DAYS CODE_REPO WORK_HOURS URGENT_LABEL; do
   _v="$(_cfg "$_k")"; [ -n "$_v" ] || { echo "deploy/config.env에 $_k 값이 없습니다." >&2; exit 1; }
   printf -v "$_k" '%s' "$_v"
 done
@@ -19,9 +19,39 @@ WEB_SA="$(sa_email "$WEB_SA_NAME")"
 # 되살리는 동안 직원 화면을 '보기만'으로 막는 표시: 운영 DB 와 같은 인스턴스의 빈 DB 하나(운영 DB 를 지우고 다시 만들어도 남는다).
 # 웹(src/lib/cutover.ts savesBlocked)과 가져오기 작업이 이 DB 가 있으면 저장·가져오기를 하지 않는다. 이름 규칙은 src/lib/restoreHold.ts 와 같다
 HOLD_DB="${DB}_restoring"
+# 되살리기로 사라진 입력의 변경 기록을 되살린 DB 에 다시 넣을 때 제목 앞에 붙이는 표시(restore-db.sh). 글자는 src/lib/restoreHold.ts RESTORE_LOST_MARK 와 같다
+LOST_MARK="[되살리기로 사라짐] "
 # 올리는 코드의 커밋. 웹·가져오기 작업·받는 곳에 APP_COMMIT 으로 넣어 화면과 「운영이 main 보다 뒤처졌나」 확인이 쓴다.
 # 자동 배포는 GitHub 가 받은 커밋, Cloud Shell 손 배포는 받아 둔 코드의 커밋이다
 APP_COMMIT="${APP_COMMIT:-$(git -C "$_COMMON_DIR" rev-parse HEAD 2>/dev/null || echo unknown)}"
+
+# 근무 시간 배포 미루기(2026-12-28 사용자 결정, src/lib/deployWindow.ts 와 같은 규칙). GitHub 자동 배포의 「배포 시각 확인」이 부른다.
+# 새 버전이 뜨면 직원이 열어 둔 화면의 저장이 실패하므로, 평일(공휴일도 평일처럼) 근무 시간에 합친 것은 근무가 끝난 뒤 정해진 배포가 올린다.
+#   deploy_window <이벤트> <지금 유닉스 초> <그 커밋 PR 의 표시들, 줄마다 하나>  → 첫 줄 go 또는 wait, 둘째 줄 까닭
+deploy_window() {
+  local ev="$1" now="$2" labels="$3" from="${WORK_HOURS%-*}" to="${WORK_HOURS#*-}" dow h
+  case "$ev" in
+    workflow_dispatch) printf 'go\n손으로 돌림(Run workflow): 곧바로 배포합니다.\n'; return ;;
+    schedule) printf 'go\n근무가 끝난 뒤 정해진 배포입니다.\n'; return ;;
+  esac
+  if printf '%s\n' "$labels" | grep -qxF "$URGENT_LABEL"; then printf 'go\nPR 에 「%s」 표시가 있어 곧바로 배포합니다.\n' "$URGENT_LABEL"; return; fi
+  dow="$(TZ=Asia/Seoul date -d "@$now" +%u)"; h="$(TZ=Asia/Seoul date -d "@$now" +%H)"
+  if [ "$dow" -le 5 ] && [ "$((10#$h))" -ge "$((10#$from))" ] && [ "$((10#$h))" -lt "$((10#$to))" ]; then
+    printf 'wait\n평일 근무 시간(%s~%s시)이라 %s시 뒤 정해진 배포가 올립니다. 급하면 Actions 「Run workflow」로 곧바로 배포하세요.\n' "$((10#$from))" "$((10#$to))" "$((10#$to))"
+  else
+    printf 'go\n근무 시간이 아니라 곧바로 배포합니다.\n'
+  fi
+}
+# 지금 직원 접속을 받는 운영 버전의 커밋(APP_COMMIT). 정해진 배포가 「이미 다 올라가 있나」를 볼 때 쓴다.
+# 못 읽으면 빈 값: 그때는 배포한다(올릴 것이 있는데 건너뛰는 쪽보다 같은 것을 한 번 더 올리는 쪽이 안전)
+serving_commit() {
+  local rev
+  rev="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json \
+    | jq -r '[.status.traffic[]? | select((.percent // 0) > 0) | .revisionName][0] // empty')" || return 0
+  [ -n "$rev" ] || return 0
+  gcloud run revisions describe "$rev" --project="$PROJECT_ID" --region="$REGION" --format=json \
+    | jq -r '[.spec.containers[].env[]? | select(.name == "APP_COMMIT") | .value][0] // empty' || return 0
+}
 
 # 버킷 보관 기간. 옛 비밀번호·계좌가 든 파일이 기한 없이 남지 않게 한다. 그 폴더에 파일을 만드는 스크립트(setup-sync.sh·restore-db.sh)가 만들기 전에 부른다. 폴더마다 날수는 deploy/bucket-folders.json 한 곳에서 읽는다.
 # 지우는 대상은 폴더(접두어)로만 정한다: 이름 끝(.sql.gz 등)으로 정하면 같은 끝을 가진 다른 파일까지 지워진다
@@ -53,6 +83,26 @@ web_account() {
   retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$WEB_SA" --role=roles/cloudsql.client --condition=None >/dev/null
 }
 
+# 비밀 판(버전) 고정. 「:latest」는 서버 한 대가 켜질 때마다 그때의 최신 판을 읽는다. 그래서 비밀에 새 판을 넣은 뒤로는
+# 새로 켜진 서버와 이미 켜져 있던 서버가 서로 다른 값을 쓸 수 있다(로그인 서명 키면 요청이 어느 서버로 가느냐에 따라 로그아웃).
+# 배포는 지금 운영 웹이 쓰는 판을 그대로 이어 쓰고, 판을 바꾸는 일은 deploy/rotate-secret.sh 한 곳에서만 한다.
+# 운영 웹이 아직 없거나 「latest」로 돌고 있으면 지금 최신 판 번호로 정한다. 그 번호를 읽을 권한이 없으면(자동 배포 계정) 예전처럼 latest 로 두고 알린다
+#   secret_ver <웹 환경 변수 이름> <비밀 이름>  → 판 번호(또는 latest)
+secret_ver() {
+  local v="" json
+  if json="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json 2>/dev/null)"; then
+    v="$(printf '%s' "$json" | jq -r --arg n "$1" '[.spec.template.spec.containers[].env[]? | select(.name == $n) | .valueFrom.secretKeyRef.key // empty][0] // empty')"
+  fi
+  if [ -z "$v" ] || [ "$v" = latest ]; then
+    v="$(gcloud secrets versions describe latest --secret="$2" --project="$PROJECT_ID" --format='value(name)' 2>/dev/null | sed 's#.*/##')"
+  fi
+  if [ -z "$v" ]; then
+    echo "  $2 비밀의 판 번호를 읽지 못해 latest 로 둡니다(판 고정은 Cloud Shell 에서 bash deploy/rotate-secret.sh <PROJECT_ID> pin)." >&2
+    v=latest
+  fi
+  printf '%s' "$v"
+}
+
 # 웹 서비스 배포. 뒤에 붙인 인자로 소스·이미지와 그때만 다른 것(--no-traffic 등)을 준다.
 # --update-* 를 쓴다: 나중에 따로 넣은 설정(메일 SMTP_* 등)이 재배포 때 지워지지 않게
 # 실행 계정은 웹 전용 계정 하나. 프로젝트 기본 계정으로 돌면 프로젝트의 모든 비밀(업로드 열쇠 포함)을 읽을 수 있었다
@@ -61,16 +111,17 @@ deploy_service() {
     --service-account="$WEB_SA" \
     --add-cloudsql-instances="$CONN" \
     --update-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB},APP_COMMIT=${APP_COMMIT}" \
-    --update-secrets="SESSION_SECRET=${SECRET_SESSION}:latest,DB_PASSWORD=${SECRET_DB_PASS}:latest" \
+    --update-secrets="SESSION_SECRET=${SECRET_SESSION}:$(secret_ver SESSION_SECRET "$SECRET_SESSION"),DB_PASSWORD=${SECRET_DB_PASS}:$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" \
     --min-instances=0 --max-instances=2 --memory=512Mi --quiet "$@"
 }
 # 15분 자동 가져오기 작업 배포. 뒤에 --source 또는 --image
+# DB 비밀번호 판은 웹과 같은 판(secret_ver 가 운영 웹에서 읽음): 웹과 가져오기가 서로 다른 비밀번호를 쓰지 않게
 deploy_job() {
   gcloud run jobs deploy "$JOB" --project="$PROJECT_ID" --region="$REGION" \
     --command=node --args=dist/sync-job.cjs \
     --set-cloudsql-instances="$CONN" \
     --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${BUCKET_NAME},INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB},PITR_DAYS=${PITR_DAYS},CODE_REPO=${CODE_REPO},APP_COMMIT=${APP_COMMIT}" \
-    --set-secrets="DB_PASSWORD=${SECRET_DB_PASS}:latest" \
+    --set-secrets="DB_PASSWORD=${SECRET_DB_PASS}:$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" \
     --service-account="$JOB_SA" --max-retries=0 --task-timeout=60m --memory=512Mi --quiet "$@"
 }
 

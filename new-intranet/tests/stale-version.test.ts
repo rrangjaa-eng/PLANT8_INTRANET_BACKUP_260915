@@ -1,0 +1,43 @@
+/**
+ * 배포 뒤 옛 화면에서 누른 저장 알아보기(src/lib/staleVersion.ts, 2026-12-28 사용자 결정).
+ * 설치된 Next.js 가 실제로 그 글을 쓰는지 본다: Next.js 를 올려 글이 바뀌면 여기서 실패해 안내가 조용히 사라지지 않는다.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { NEXT_ACTION_NOT_FOUND, NEXT_UNRECOGNIZED_ACTION, STALE_MSG, STALE_ROW_MSG, isStaleVersion } from "@/lib/staleVersion";
+
+const next = (f: string) => fs.readFileSync(path.join(process.cwd(), "node_modules/next/dist", f), "utf8");
+
+describe("옛 화면 저장 알아보기", () => {
+  it("설치된 Next.js 가 모르는 저장 함수에 이 글로 답하고, 화면은 그 글을 오류로 던진다", () => {
+    expect(next("server/app-render/action-handler.js")).toContain(`fromStatic('${NEXT_ACTION_NOT_FOUND}', 'text/plain')`);
+    const reducer = next("client/components/router-reducer/reducers/server-action-reducer.js");
+    expect(reducer).toMatch(/unrecognizedActionHeader === '1'\) \{\s*throw [^\n]*new _unrecognizedactionerror\.UnrecognizedActionError/);
+    expect(next("client/components/unrecognized-action-error.js")).toContain(`this.name = '${NEXT_UNRECOGNIZED_ACTION}'`);
+    expect(reducer).toMatch(/contentType === 'text\/plain' \? await res\.text\(\)/);
+  });
+  it("모르는 저장 함수·화면 조각 못 받음만 새 버전으로 본다", () => {
+    const un = new Error('Server Action "40ab" was not found on the server.');
+    un.name = NEXT_UNRECOGNIZED_ACTION;
+    expect(isStaleVersion(un)).toBe(true);
+    expect(isStaleVersion(new Error(NEXT_ACTION_NOT_FOUND))).toBe(true);
+    const chunk = new Error("Loading chunk 123 failed.");
+    expect(isStaleVersion(chunk)).toBe(true);
+    const named = new Error("x");
+    named.name = "ChunkLoadError";
+    expect(isStaleVersion(named)).toBe(true);
+    expect(isStaleVersion(new Error("Failed to fetch"))).toBe(false);
+    expect(isStaleVersion(new Error("An unexpected response was received from the server."))).toBe(false);
+    expect(isStaleVersion("Server action not found.")).toBe(false);
+  });
+  it("안내는 사용자가 정한 글, 오류 화면·줄 저장·줄 추가가 함께 쓴다", () => {
+    expect(STALE_MSG).toBe("새 버전이 나왔습니다. 새로고침 뒤 다시 저장해 주세요.");
+    expect(STALE_ROW_MSG.startsWith(STALE_MSG)).toBe(true);
+    const src = (f: string) => fs.readFileSync(path.join(process.cwd(), f), "utf8");
+    for (const f of ["src/app/error.tsx", "src/app/global-error.tsx"]) expect(src(f)).toMatch(/isStaleVersion\(error\)/);
+    for (const f of ["src/components/LineCells.tsx", "src/components/NewLineRows.tsx"]) expect(src(f)).toMatch(/isStaleVersion\(e\) \? STALE_ROW_MSG/);
+    // 오류 화면은 적던 내용 다시 채우기 표시를 그대로 남긴다(FormKeeper)
+    expect(src("src/app/error.tsx")).toContain("useEffect(markRetry, [])");
+  });
+});

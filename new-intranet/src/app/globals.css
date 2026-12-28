@@ -518,7 +518,9 @@ td.wrap.name { overflow-wrap: anywhere; }
 
 /* ───── 이월·지급예정일·회계 원장 대조표. 새 색은 쓰지 않고 위의 색 값만 쓴다 ───── */
 /* 이월된 프로젝트를 열었을 때의 안내 한 줄 */
-.flash.carry-note { background: var(--warn-soft); color: var(--fg); }
+/* 노란 안내 띠: 이월 안내, 화면 맨 위 「지금은 저장할 수 없음」(전환·되살리기, app layout) */
+.flash.carry-note, .flash.block-note { background: var(--warn-soft); color: var(--fg); }
+.flash.block-note { margin-bottom: 8px; font-weight: 600; }
 /* 프로젝트 수정 > 계산서 발행 칸 아래: 합계·미발행·이월 단추 */
 .carry-line { gap: 6px 16px; padding-top: 6px; border-top: 1px solid var(--line); flex-basis: 100%; }
 .form-grid fieldset .inline .chip.info { font-weight: 700; }

@@ -37,7 +37,7 @@ describe("점검 번호는 결정 기록 한 곳에만 적는다", () => {
   it("시험 이름·코드 설명글·sql·배포 스크립트에는 점검 번호를 적지 않는다", () => {
     const found: string[] = [];
     for (const dir of ["src", "scripts", "tests", "sql", "deploy"]) {
-      for (const file of filesUnder(path.join(ROOT, dir), /\.(ts|tsx|sql|sh|css|mjs)$/)) {
+      for (const file of filesUnder(path.join(ROOT, dir), /\.(ts|tsx|sql|sh|css|mjs|env|json)$/)) {
         if (file === __filename) continue; // 이 파일의 보기 글자는 빼고 본다
         for (const n of numbersIn(fs.readFileSync(file, "utf8"))) found.push(`${path.relative(ROOT, file)}: ${n}`);
       }

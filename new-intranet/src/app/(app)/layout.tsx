@@ -8,6 +8,7 @@ import { RailToggle } from "@/components/RailToggle";
 import { TabBar } from "@/components/TabBar";
 import { logoutAction } from "../login/actions";
 import { ActionForm } from "@/components/ActionForm";
+import { savesBlocked } from "@/lib/cutover";
 
 function Avatar({ size }: { size: number }) {
   return (
@@ -23,7 +24,9 @@ function Avatar({ size }: { size: number }) {
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const me = await requireUser();
   const mgmt = isMgmt(me);
-  const { siteName, siteShort, reserveOn } = await getSettings();
+  // 저장이 막힌 때(전환 예약·진행·멈춤, DB 되살리기)는 모든 화면 맨 위에 그 까닭을 띄운다. 긴 양식을 다 채운 뒤 저장을 눌러야 알지 않게.
+  // 문구는 저장을 거절할 때와 같은 한 곳(savesBlocked)이다
+  const [{ siteName, siteShort, reserveOn }, blocked] = await Promise.all([getSettings(), savesBlocked()]);
   const railCookie = (await cookies()).get("rail")?.value;
   const rail = railCookie === "mini" ? "mini" : "wide";
   const items = [
@@ -76,6 +79,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <NavLinks items={items} />
       </nav>
       <main className="main" id="main" tabIndex={-1}>
+        {blocked && <div className="flash block-note" role="status" data-save-block>{blocked}</div>}
         <div className="box">{children}</div>
       </main>
       <TabBar tabs={tabs} more={more} />

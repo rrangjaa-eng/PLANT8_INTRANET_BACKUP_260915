@@ -11,7 +11,7 @@ import { checkSeen } from "./fresh";
 import { verOf } from "./ver";
 import { FormError } from "./form";
 import { TAX_MODE_LABEL } from "./taxFormula";
-import { isSealed, seal, unseal } from "./secretBox";
+import { needsReseal, seal, unseal } from "./secretBox";
 import { logError } from "./log";
 
 const TTL_MS = 5000;
@@ -29,7 +29,7 @@ async function readRaw(db: Db = pool()): Promise<Record<string, string>> {
       if (!SECRET_KEYS.has(r.k)) return [r.k, r.v];
       const v = unseal(r.v);
       // 열쇠가 없는 곳(가져오기 작업)은 원래 못 읽는 것이라 알리지 않는다
-      if (v === null && process.env.SESSION_SECRET) logError("settings", `${r.k} 암호를 풀지 못함(SESSION_SECRET 이 바뀌었으면 설정 화면에서 다시 입력)`);
+      if (v === null && process.env.SESSION_SECRET) logError("settings", `${r.k} 암호를 풀지 못함(SESSION_SECRET 을 deploy/rotate-secret.sh 없이 바꿨으면 설정 화면에서 다시 입력)`);
       return [r.k, v ?? ""];
     }),
   );
@@ -39,7 +39,7 @@ async function readRaw(db: Db = pool()): Promise<Record<string, string>> {
 const stored = (k: string, v: string) => (SECRET_KEYS.has(k) ? seal(v) : v);
 
 /**
- * 규칙 전 평문으로 남은 비밀 칸을 암호로 바꾼다. 돌려주는 값 = 바꾼 칸 수.
+ * 규칙 전 평문으로 남은 비밀 칸, 그리고 열쇠를 바꾸는 중(SESSION_SECRET_PREV 있음)이면 예전 열쇠로 잠긴 칸을 지금 열쇠로 다시 잠근다. 돌려주는 값 = 바꾼 칸 수.
  * 웹 서버가 켤 때 부른다(instrumentation-node). 가져오기 작업에는 SESSION_SECRET 이 없어 부르지 않는다.
  */
 export async function sealStoredSecrets(db: Db = pool()): Promise<number> {
@@ -47,7 +47,10 @@ export async function sealStoredSecrets(db: Db = pool()): Promise<number> {
   const list = await rows<{ k: string; v: string }>(`SELECT k, v FROM app_setting WHERE k IN (${keys.map(() => "?").join(",")})`, keys, db);
   let n = 0;
   for (const r of list)
-    if (r.v && !isSealed(r.v)) (await exec("UPDATE app_setting SET v = ? WHERE k = ? AND v = ?", [seal(r.v), r.k, r.v], db), n++);
+    if (needsReseal(r.v)) {
+      const plain = unseal(r.v);
+      if (plain !== null) (await exec("UPDATE app_setting SET v = ? WHERE k = ? AND v = ?", [seal(plain), r.k, r.v], db), n++);
+    }
   if (n) forgetSettings();
   return n;
 }

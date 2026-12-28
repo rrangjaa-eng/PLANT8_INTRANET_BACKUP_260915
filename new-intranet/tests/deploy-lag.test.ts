@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEPLOY_LAG_MIN, DEPLOY_PATHS, deployLag, type Compare } from "@/lib/deployLag";
 import { checkDeployLag, keepToDelete } from "../scripts/sync-job";
 
-const now = new Date("2026-12-24T03:05:00Z");
+// 목요일 22:05(한국): 근무 시간 밖이라 합친 때부터 잰다. 근무 시간 미루기는 아래 따로
+const now = new Date("2026-12-24T13:05:00Z");
 const ago = (min: number) => new Date(now.getTime() - min * 60_000).toISOString();
 const cmp = (over: Partial<Compare> = {}): Compare => ({
   status: "ahead", ahead_by: 2,
@@ -30,6 +31,16 @@ describe("배포 뒤처짐 판정", () => {
     expect(deployLag(cmp({ status: "identical" }), "x", now)).toBeNull();
     expect(deployLag(cmp({ status: "behind" }), "x", now)).toBeNull();
     expect(deployLag(cmp({ commits: [] }), "x", now)).toBeNull();
+  });
+  it("평일 근무 시간에 합친 것은 그날 19시(한국)부터 잰다(근무 시간엔 저녁으로 미룸)", () => {
+    // 목요일 10:00(한국)에 합침
+    const day = (d: string) => cmp({ commits: [{ sha: "a", commit: { committer: { date: d } } }] });
+    const merged = "2026-12-24T01:00:00Z";
+    expect(deployLag(day(merged), "x", new Date("2026-12-24T09:59:00Z"))).toBeNull(); // 18:59 아직 배포 전
+    expect(deployLag(day(merged), "x", new Date(Date.parse("2026-12-24T10:00:00Z") + (DEPLOY_LAG_MIN - 1) * 60_000))).toBeNull();
+    expect(deployLag(day(merged), "x", new Date(Date.parse("2026-12-24T10:00:00Z") + (DEPLOY_LAG_MIN + 1) * 60_000))).toContain(`${DEPLOY_LAG_MIN + 1}분`);
+    // 토요일 10:00(한국)은 근무 시간이 아니라 곧바로 배포돼야 한다
+    expect(deployLag(day("2026-12-26T01:00:00Z"), "x", new Date(Date.parse("2026-12-26T01:00:00Z") + (DEPLOY_LAG_MIN + 1) * 60_000))).not.toBeNull();
   });
   it("워크플로 파일 자체가 바뀐 것도 배포 대상으로 본다", () => {
     expect(deployLag(cmp({ files: [{ filename: ".github/workflows/deploy-intranet.yml" }] }), "x", now)).not.toBeNull();
@@ -58,7 +69,7 @@ describe("가져오기 작업의 배포 뒤처짐 확인", () => {
 
   it("한 시간에 한 번(매시 15분 전)만 묻고, 운영 커밋...main 을 견준다", async () => {
     const get = vi.fn(res(200, cmp()));
-    await checkDeployLag(new Date("2026-12-24T03:20:00Z"), get as unknown as typeof fetch);
+    await checkDeployLag(new Date("2026-12-24T13:20:00Z"), get as unknown as typeof fetch);
     expect(get).not.toHaveBeenCalled();
     await checkDeployLag(now, get as unknown as typeof fetch);
     expect((get.mock.calls[0] as unknown[])[0]).toBe("https://api.github.com/repos/owner/repo/compare/0123456789abcdef...main");
