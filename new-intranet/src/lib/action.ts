@@ -1,6 +1,7 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 import { savesBlocked } from "./cutover";
+import { RESTORE_HOLD_MSG, restoreHeld } from "./restoreHold";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { DB_LIMITS, exec, nowKst, one, type Db } from "./db";
@@ -81,14 +82,13 @@ const SKIP = new Set(["pass", "neo_pass", "current", "next", "next2"]);
  * 저장 동작 감싸개. 입력 오류(FormError)·DB 오류가 나도 영어 오류 화면 대신
  * 폼이 있던 화면으로 돌아가 한글 안내를 보여 준다. (입력값은 FormKeeper가 다시 채운다)
  */
-export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects", opts: { duringCutover?: boolean } = {}): Promise<T> {
+export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects", opts: { duringCutover?: boolean; duringRestore?: boolean } = {}): Promise<T> {
   return withOnceSlot("run", async () => {
     try {
-      // 전환이 예약됐거나 진행 중이면 저장을 받지 않는다(저장해도 전환 때 사라진다). 로그인·예약 취소만 예외
-      if (!opts.duringCutover) {
-        const blocked = await savesBlocked();
-        if (blocked) throw new FormError(blocked);
-      }
+      // 전환이 예약됐거나 진행 중이면 저장을 받지 않는다(저장해도 전환 때 사라진다). 로그인·예약 취소만 예외(duringCutover)
+      // DB 되살리기는 따로 본다: 전환 중에 되는 일도 되살리는 동안 저장하면 사라진다(5차 검토 60). 예외는 DB 에 쓰지 않는 것뿐(duringRestore, 로그인)
+      const blocked = !opts.duringCutover ? await savesBlocked() : !opts.duringRestore && (await restoreHeld()) ? RESTORE_HOLD_MSG : null;
+      if (blocked) throw new FormError(blocked);
       if (fd)
         for (const [k, v] of fd.entries())
           if (typeof v === "string" && !SKIP.has(k) && !k.startsWith("$") && ASTRAL.test(v))

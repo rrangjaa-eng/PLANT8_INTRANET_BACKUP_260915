@@ -3,7 +3,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { showStamp } from "@/lib/dates";
 import { RENUMBER_FROM_YY } from "@/lib/projectCode";
-import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, cutoverRef, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputOpen, recentSyncLog, syncHealth } from "@/lib/cutover";
+import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, cutoverRef, cutoverSeen, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputOpen, recentSyncLog, syncHealth } from "@/lib/cutover";
 import { dumpWhen, sourceSilent } from "@/lib/syncDump";
 import { legacyLabel } from "@/lib/legacyTables";
 import type { CutoverReport, Totals } from "@/lib/afterCutover";
@@ -85,6 +85,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                 <br /><small className="muted">입력한 직원에게 새 인트라넷에 다시 입력하게 하고, 예전 인트라넷은 쓰지 않도록 알려 주세요.</small>
                 {oldInputOpen(state) ? (
                   <ActionForm action={ackOldInputAction}>
+                    <input type="hidden" name="ref" value={state.old_input_ref} />
                     <input type="hidden" name="note" value={state.old_input_note ?? ""} />
                     <button className="btn">확인함</button>{" "}
                     <small className="muted">다시 입력하게 했으면 누릅니다. 확인하지 않은 경고가 있으면 {AFTER_CUTOVER_DAYS}일 뒤 정리가 멈춥니다. 그 뒤 새 입력이 들어오면 경고가 다시 보입니다.</small>
@@ -201,6 +202,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
           </>
         ) : pending ? (
           <ActionForm action={cancelCutoverAction}>
+            <input type="hidden" name="seen" value={cutoverSeen(cut)} />
             <p className="muted">
               {cut?.status === "running"
                 ? "자료를 바꾸는 중입니다. 보통 20분 안에 끝납니다. 이 화면을 새로 고쳐 「완료」가 되면 입력을 시작하세요. 그동안은 저장이 막혀 있습니다."
@@ -252,6 +254,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             {pick && (
               <p className="inline">
                 <input type="hidden" name="dump_ref" value={pick} />
+                <input type="hidden" name="seen" value={cutoverSeen(cut)} />
                 <label>확인: <input name="confirm" placeholder="전환" autoComplete="off" className="w80" /></label>
                 <ConfirmButton className="btn danger" message={`예전 인트라넷 자료(${dumpWhen(pick)})로 바꿉니다. 시험으로 입력한 자료가 모두 사라지고, 되돌릴 수 없습니다. 전환을 예약할까요?`}>전환 예약</ConfirmButton>
               </p>
