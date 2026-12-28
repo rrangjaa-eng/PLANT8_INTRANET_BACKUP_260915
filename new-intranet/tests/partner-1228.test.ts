@@ -30,7 +30,7 @@ import { likeStart } from "./likeStart";
 
 const admin: Member = { neo_no: 0, neo_id: "__p28_admin", neo_name: "업체시험", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
 const T = "__p28";
-const PRO = 990928;
+let PRO = 0;
 const BIZ = "2208162517";
 
 async function send(act: (fd: FormData) => Promise<unknown>, v: Record<string, string>): Promise<{ msg: string; error: string }> {
@@ -75,7 +75,7 @@ beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
   await clean();
-  await exec("INSERT INTO fone_project (pro_num, project_name, confirm_admin, confirm_ceo) VALUES (?, ?, 'N', 'N')", [PRO, T]);
+  PRO = (await exec("INSERT INTO fone_project (project_name, confirm_admin, confirm_ceo) VALUES (?, 'N', 'N')", [T])).insertId;
 });
 afterAll(async () => {
   if (up) await clean();
