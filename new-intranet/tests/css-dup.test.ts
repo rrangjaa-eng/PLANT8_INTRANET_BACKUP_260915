@@ -103,4 +103,12 @@ describe("CSS 덮어쓰기", () => {
     const found = cssFiles(path.join(ROOT, "src")).flatMap((f) => deadDecls(fs.readFileSync(f, "utf8")).map((x) => `${path.relative(ROOT, f)} ${x}`));
     expect(found).toEqual([]);
   });
+
+  it("눈에만 숨기는 클래스는 하나(.sr)다: 두 벌이면 한쪽만 고쳐져 어긋난다", () => {
+    const hide = rulesOf(fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8"))
+      .filter((r) => r.ctx === "" && r.decls.some((d) => d.p === "width" && d.v === "1px") && r.decls.some((d) => d.p === "position" && d.v === "absolute"))
+      .flatMap((r) => r.sel)
+      .filter((s) => /^\.[\w-]+$/.test(s));
+    expect(hide).toEqual([".sr"]);
+  });
 });

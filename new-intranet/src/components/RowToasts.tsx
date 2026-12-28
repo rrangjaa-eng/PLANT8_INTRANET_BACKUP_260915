@@ -119,7 +119,7 @@ export function RowToasts({ reopen, children }: { reopen: string; children?: Rea
   const line = toast.quiet ? "" : toast.msg;
   return (
     <div className="line-dock" ref={dock}>
-      <span className="sr-only" role="status">{toast.quiet ? toast.msg : ""}</span>
+      <span className="sr" role="status">{toast.quiet ? toast.msg : ""}</span>
       <div aria-live="polite">
         {(line || toast.notes.length > 0) && (
           <div className={`row-toast flash ${toast.ok || !line ? "msg" : "error"}`} role={toast.ok || !line ? undefined : "alert"}>
