@@ -177,27 +177,38 @@ export async function verifyLogin(id: string, password: string): Promise<Member 
 export async function cutSessions(neoId: string, db: Db = pool()) {
   await exec(
     "INSERT INTO app_session_cut (neo_id, cut_at) VALUES (?, ?) ON DUPLICATE KEY UPDATE cut_at = GREATEST(VALUES(cut_at), cut_at + 1)",
-    [neoId, Math.floor(Date.now() / 1000)],
+    // 「모든 직원」 값보다도 커야 판이 달라진다(되살린 바로 뒤이거나 DB 와 웹의 시계가 조금 다를 때)
+    [neoId, Math.max(Math.floor(Date.now() / 1000), (await sessionCut(neoId, db)) + 1)],
     db,
   );
 }
 /** 「모든 직원」을 뜻하는 줄. 직원마다 적지 않는 까닭: 되살린 뒤 새로 만든 직원이 사라진 직원의 번호를 다시 받으면, 그 번호로 받아 둔 예전 로그인이 새 직원으로 통한다 */
 const EVERYONE = "*";
-/** 지금까지 받은 로그인을 모두 끊는다(DB 를 되살린 뒤, scripts/afterRestore.ts) */
-export const cutAllSessions = () => cutSessions(EVERYONE);
+/** 지금까지 받은 로그인을 모두 끊는다(DB 를 되살린 뒤, scripts/afterRestore.ts). 되살릴 자료에는 deploy/common.sh cut_all_sql 이 같은 값을 미리 적는다 */
+export const cutAllSessions = () =>
+  exec(
+    `INSERT INTO app_session_cut (neo_id, cut_at)
+       SELECT * FROM (SELECT '${EVERYONE}' neo_id, GREATEST(UNIX_TIMESTAMP(), COALESCE(MAX(cut_at), 0) + 1) cut_at FROM app_session_cut) n
+     ON DUPLICATE KEY UPDATE cut_at = n.cut_at`,
+  );
 /**
- * 지금 세션 판(끊은 적이 없으면 0). 로그인은 비밀번호를 확인하기 **전에** 읽는다: 그 뒤에 비밀번호가 바뀌거나 로그인이 막히면 판이 달라져 그 로그인은 통하지 않는다.
+ * 세션 판을 읽는 식은 여기 하나다: 그 직원의 값과 「모든 직원」 값 가운데 큰 것(끊은 적이 없으면 0). 쿠키를 줄 때(sessionCut)와
+ * 확인할 때(getSessionMember)가 다르게 읽으면 새로 로그인해도 통하지 않는다. app_session_cut 을 다른 곳에서 직접 읽지 않는다(tests/session-cut.test.ts)
+ */
+const cutSql = (id: string) => `(SELECT COALESCE(MAX(c.cut_at), 0) FROM app_session_cut c WHERE c.neo_id IN (${id}, '${EVERYONE}'))`;
+/**
+ * 지금 세션 판. 로그인은 비밀번호를 확인하기 **전에** 읽는다: 그 뒤에 비밀번호가 바뀌거나 로그인이 막히면 판이 달라져 그 로그인은 통하지 않는다.
  * 비밀번호를 스스로 바꾼 사람에게 새 로그인을 줄 때는 바꾼 트랜잭션 안에서 읽는다(그 뒤 다른 사람이 끊은 것까지 넘겨받지 않게)
  */
 export const sessionCut = async (neoId: string, db: Db = pool()) =>
-  Number((await one<{ cut_at: number }>("SELECT cut_at FROM app_session_cut WHERE neo_id = ?", [neoId], db))?.cut_at ?? 0);
+  Number((await one<{ cut_at: number }>(`SELECT ${cutSql("?")} cut_at`, [neoId], db))!.cut_at);
 /**
  * 로그인 확인용: 직원과 그 직원의 세션 판(로그인을 끊은 시각)을 질의 한 번에 읽는다(session.currentUser).
- * 화면마다 도는 질의라 둘로 나누지 않는다. 무효 시각이 없으면 cut_at 은 null.
+ * 화면마다 도는 질의라 둘로 나누지 않는다.
  */
 export const getSessionMember = (no: number) =>
-  one<Member & { cut_at: number | null }>(
-    `SELECT ${COLS}, (SELECT MAX(c.cut_at) FROM app_session_cut c WHERE c.neo_id = fone_member.neo_id OR c.neo_id = '${EVERYONE}') cut_at FROM fone_member WHERE neo_no = ?`,
+  one<Member & { cut_at: number }>(
+    `SELECT ${COLS}, ${cutSql("fone_member.neo_id")} cut_at FROM fone_member WHERE neo_no = ?`,
     [no],
   );
 

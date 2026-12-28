@@ -32,11 +32,13 @@ LOST_COLS="id,created_at,actor_id,actor_name,kind,action,target_num,pro_num,titl
 # 맨 끝의 표시 줄(action = 표시)은 기록이 하나도 없어도 파일이 늘 생기게 하고, 파일이 끝까지 왔는지도 알려 준다
 lost_query() { printf "SELECT %s FROM app_audit_log UNION ALL SELECT 9000000000000000000,'2000-01-01 00:00:00','system',NULL,'login','표시',NULL,NULL,'',NULL" "$LOST_COLS"; }
 # lost = 이번 되살리기로 사라진 입력, here = 1 이미 있음 · 2 그 번호를 다른 기록이 씀, gone = 딸린 프로젝트가 되살린 자료에 없음
+# oid = 처음 적힌 번호. 그 번호를 다른 기록이 쓰고 있어 새 번호로 넣을 때 detail 의 restoreId 에 적어 둔다. 몇 번을 되살리고 되돌려도
+# 같은 기록인지는 늘 이 번호로 견준다(새 번호로 견주면 원래 기록이 살아 돌아와도 「사라짐」 줄이 하나 더 생긴다)
 lost_table_sql() {
   cat <<SQL
 DROP TABLE IF EXISTS ${LOST_TABLE};
 CREATE TABLE ${LOST_TABLE} LIKE app_audit_log;
-ALTER TABLE ${LOST_TABLE} ADD COLUMN lost TINYINT NOT NULL DEFAULT 0, ADD COLUMN here TINYINT NOT NULL DEFAULT 0, ADD COLUMN gone TINYINT NOT NULL DEFAULT 0;
+ALTER TABLE ${LOST_TABLE} ADD COLUMN lost TINYINT NOT NULL DEFAULT 0, ADD COLUMN here TINYINT NOT NULL DEFAULT 0, ADD COLUMN gone TINYINT NOT NULL DEFAULT 0, ADD COLUMN oid BIGINT NULL;
 SQL
 }
 #   lost_sql <1 = 메일 보내는 곳을 지금 것으로 두었음, 0 = 못 두었음>
@@ -44,10 +46,12 @@ SQL
 # 사라진 프로젝트의 번호는 되살린 뒤 새 프로젝트가 다시 받는다. 그대로 두면 그 기록이 새 프로젝트의 것으로 보이므로 연결을 끊고 번호는 글로 남긴다
 lost_sql() {
   local same="a.created_at = t.created_at AND a.actor_id = t.actor_id AND a.kind = t.kind AND a.action = t.action"
+  # 되살린 DB 의 기록 a 가 받아 둔 기록 t 와 같은 기록인가. 새 번호로 들어간 것은 때(created_at 색인)로 찾는다
+  local twin="(a.id = t.oid OR CASE WHEN JSON_VALID(a.detail) THEN JSON_EXTRACT(a.detail, '\$.restoreId') END = t.oid) AND ${same}"
   local cols="actor_id, actor_name, kind, action, target_num, pro_num, title, detail"
   local put="t.actor_id, t.actor_name, t.kind, t.action, IF(t.gone = 1 AND t.kind = 'project', NULL, t.target_num), IF(t.gone = 1, NULL, t.pro_num),
-       IF(t.lost = 1, LEFT(CONCAT('${LOST_MARK}', t.title), 255), t.title),
-       CASE WHEN t.gone = 0 THEN t.detail
+       IF(t.lost = 1, LEFT(CONCAT('${LOST_MARK}', t.title), 255), t.title)"
+  local detail="CASE WHEN t.gone = 0 THEN t.detail
             WHEN t.detail IS NULL THEN JSON_OBJECT('note', CONCAT('되살린 자료에 없는 프로젝트입니다(원래 번호 ', t.pro_num, ').'))
             WHEN JSON_VALID(t.detail) THEN JSON_SET(t.detail, '\$.note', CONCAT_WS(' ', JSON_UNQUOTE(JSON_EXTRACT(t.detail, '\$.note')), CONCAT('되살린 자료에 없는 프로젝트입니다(원래 번호 ', t.pro_num, ').')))
             ELSE t.detail END"
@@ -55,23 +59,34 @@ lost_sql() {
 START TRANSACTION;
 INSERT INTO ${LOST_TABLE} (created_at, actor_id, kind, action, title) SELECT NULL, '', '', '', '' FROM (SELECT 1 one) o WHERE NOT EXISTS (SELECT 1 FROM ${LOST_TABLE} x WHERE x.action = '표시');
 DELETE FROM ${LOST_TABLE} WHERE action = '표시';
+UPDATE ${LOST_TABLE} t SET t.oid = COALESCE(CASE WHEN JSON_VALID(t.detail) THEN JSON_EXTRACT(t.detail, '\$.restoreId') END, t.id);
 UPDATE ${LOST_TABLE} t SET
   t.lost = t.kind <> 'login' AND t.action <> '열람' AND t.title NOT LIKE '${LOST_MARK}%'
     AND NOT ($1 = 1 AND t.kind = 'setting' AND CASE WHEN JSON_VALID(t.detail) THEN COALESCE(JSON_CONTAINS('["${KEEP_SETTINGS// /\",\"}"]', JSON_KEYS(t.detail, '\$.changes')), 0) ELSE 0 END)
-    AND NOT EXISTS (SELECT 1 FROM app_audit_log a WHERE a.id = t.id AND ${same} AND a.title NOT LIKE '${LOST_MARK}%'),
+    AND NOT EXISTS (SELECT 1 FROM app_audit_log a WHERE ${twin} AND a.title NOT LIKE '${LOST_MARK}%'),
   t.gone = t.pro_num IS NOT NULL AND NOT EXISTS (SELECT 1 FROM fone_project p WHERE p.pro_num = t.pro_num);
 UPDATE ${LOST_TABLE} t SET t.here = CASE
-  WHEN EXISTS (SELECT 1 FROM app_audit_log a WHERE a.id = t.id AND ${same}) THEN 1
+  WHEN EXISTS (SELECT 1 FROM app_audit_log a WHERE ${twin}) THEN 1
   WHEN NOT EXISTS (SELECT 1 FROM app_audit_log a WHERE a.id = t.id) THEN 0
-  WHEN EXISTS (SELECT 1 FROM app_audit_log a WHERE ${same} AND a.title = IF(t.lost = 1, LEFT(CONCAT('${LOST_MARK}', t.title), 255), t.title)) THEN 1
   ELSE 2 END;
+UPDATE ${LOST_TABLE} t SET t.detail = JSON_SET(CASE WHEN t.detail IS NULL THEN '{}' WHEN JSON_VALID(t.detail) THEN t.detail ELSE JSON_OBJECT('note', t.detail) END, '\$.restoreId', t.oid) WHERE t.here = 2;
 INSERT INTO app_audit_log (id, created_at, ${cols})
-SELECT t.id, t.created_at, ${put}
+SELECT t.id, t.created_at, ${put}, ${detail}
   FROM ${LOST_TABLE} t WHERE t.here = 0 ORDER BY t.id;
 INSERT INTO app_audit_log (created_at, ${cols})
-SELECT t.created_at, ${put}
+SELECT t.created_at, ${put}, ${detail}
   FROM ${LOST_TABLE} t WHERE t.here = 2 ORDER BY t.id;
 COMMIT;
+SQL
+}
+# 되살릴 자료(복제본)에 「지금까지의 로그인을 모두 끊음」을 적는 SQL. 복제본을 내보내기 전에 돌려, 운영 DB 에 들어오는 자료가 처음부터 이것을 담고 있게 한다:
+# 들어온 뒤에 끊으면 그사이(표 맞추기가 실패하면 고칠 때까지) 그 시각 뒤에 막은 직원의 옛 로그인이 다시 통한다.
+# 적는 값은 src/lib/repo/members.ts cutAllSessions 와 같다(tests/after-restore.test.ts 가 둘 다 실제로 돌린다). 표는 sql/ 파일로 만든다(그 표가 생기기 전 시각일 때)
+cut_all_sql() {
+  cat "$_COMMON_DIR/../sql/010_session_cut.sql"
+  cat <<'SQL'
+INSERT INTO app_session_cut (neo_id, cut_at)
+  SELECT * FROM (SELECT '*' neo_id, GREATEST(UNIX_TIMESTAMP(), COALESCE(MAX(cut_at), 0) + 1) cut_at FROM app_session_cut) n ON DUPLICATE KEY UPDATE cut_at = n.cut_at;
 SQL
 }
 # 이번에 사라진 입력만: 사람마다 건수와 가장 이른 날짜, 그리고 직원 계정에 한 일(비밀번호·차단·권한: 되돌아가면 막은 계정이 다시 열린다)

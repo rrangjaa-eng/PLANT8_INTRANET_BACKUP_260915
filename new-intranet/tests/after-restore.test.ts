@@ -1,10 +1,12 @@
 /** DB 를 되살린 뒤 하는 일(scripts/afterRestore.ts): 돌아온 로그인·전환 예약·가져오기 기준이 그대로 이어지지 않는다 */
+import { spawnSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, one, pool, rows } from "@/lib/db";
 import { getCutover, type Cutover } from "@/lib/cutover";
 import { liveDb, syncDbs } from "@/lib/afterCutover";
 import { cutSessions, getSessionMember } from "@/lib/repo/members";
+import { oldTablesWhole, pendingSchema } from "@/lib/schema";
 import { afterRestore, RESTORED_BROKEN, RESTORED_CANCEL } from "../scripts/afterRestore";
 
 describe("되살린 뒤 하던 일 끊기 (로컬 DB)", () => {
@@ -53,6 +55,35 @@ describe("되살린 뒤 하던 일 끊기 (로컬 DB)", () => {
       expect([from, half, (await getCutover())!.status, (await getCutover())!.message]).toEqual([from, half, to, msg]);
     }
   });
+
+  it("전환이 자료를 바꾸던 도중으로 되살렸는데 새 표가 더 있어도: 새 표를 맞추고 전환을 「멈춤」으로 두며, 반쯤 들어온 옛 표로는 아무것도 만들지 않는다", async (ctx) => {
+    if (!up || had.length) return ctx.skip();
+    const FILE = "074_save_running.sql"; // 있어도 다시 돌 수 있는 파일(CREATE TABLE IF NOT EXISTS)
+    const migrate = (...args: string[]) => spawnSync("npx", ["tsx", "scripts/migrate.ts", ...args], { env: process.env, encoding: "utf8" });
+    const no = Number((await exec("INSERT INTO fone_member (neo_id, neo_name, neo_pass, neo_auth) VALUES ('__t_half', '시험', 'plain-pass', 1)")).insertId);
+    try {
+      for (const [st, half] of [["running", 0], ["requested", 1], ["broken", 0]] as const) {
+        await exec("DELETE FROM app_migration WHERE file = ?", [FILE]);
+        await put(st, half);
+        // 두 번 돌려도(--release 되풀이) 같다
+        for (let i = 0; i < 2; i++) {
+          const r = migrate("--after-restore");
+          expect([st, r.status], r.stdout + r.stderr).toEqual([st, 0]);
+          expect(r.stdout).not.toContain("비밀번호 해시 생성");
+          expect([st, (await getCutover())!.status, await oldTablesWhole(pool()), await pendingSchema(pool())]).toEqual([st, "broken", false, []]);
+        }
+        expect(await one("SELECT 1 FROM app_member_auth WHERE neo_id = '__t_half'")).toBeUndefined();
+      }
+      // 되살린 것이 아니면 도는 전환을 「멈춤」으로 바꾸지 않고, 갈아 끼우는 중인 옛 표도 건드리지 않는다
+      await put("running");
+      const plain = migrate();
+      expect([plain.status, (await getCutover())!.status], plain.stderr).toEqual([0, "running"]);
+      expect(await one("SELECT 1 FROM app_member_auth WHERE neo_id = '__t_half'")).toBeUndefined();
+    } finally {
+      await exec("DELETE FROM fone_member WHERE neo_no = ?", [no]);
+      await exec("INSERT IGNORE INTO app_migration (file, applied_at) VALUES (?, NOW())", [FILE]);
+    }
+  }, 120_000);
 
   it("가져오기의 견줄 기준과 전환에 쓴 자료를 지워 다음 회차가 다시 만들게 한다", async (ctx) => {
     if (!up || had.length) return ctx.skip();

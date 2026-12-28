@@ -181,21 +181,20 @@ const VIEW_SAME_MIN = 10;
  * 남기지 못해도 화면은 그대로 보인다(audit 와 같음). 같은 사람·종류·번호·메모가 10분 안에 또 오면 남기지 않는다.
  */
 export async function auditView(actor: Actor, e: { kind: AuditKind; num?: number | null; pro?: number | null; title: string; note?: string }, db: Db = pool()): Promise<boolean> {
-  try {
-    const now = nowKst();
-    const note = (e.note ?? "").slice(0, 1000);
-    const dup = await one(
-      `SELECT 1 FROM app_audit_log WHERE actor_id = ? AND action = ? AND kind = ? AND target_num <=> ? AND created_at >= DATE_SUB(?, INTERVAL ${VIEW_SAME_MIN} MINUTE)
-         AND detail <=> ? LIMIT 1`,
-      [actor.neo_id || "-", VIEW_ACTION, e.kind, e.num || null, now, note ? JSON.stringify({ note }) : null],
-      db,
-    );
-    if (dup) return false;
-    return await audit(actor, { kind: e.kind, action: VIEW_ACTION, num: e.num, pro: e.pro, title: e.title, note: note || undefined }, db);
-  } catch (err) {
-    logError("audit", "열람 기록 실패", err);
-    return false;
-  }
+  const now = nowKst();
+  const note = (e.note ?? "").slice(0, 1000);
+  // 앞서 남겼는지 확인하지 못해도(되살리는 동안 DB 가 잠깐 없음 등) 기록은 해 본다: 겹쳐 남는 것이 빠지는 것보다 낫고, audit 가 서버 기록에도 남긴다
+  const dup = await one(
+    `SELECT 1 FROM app_audit_log WHERE actor_id = ? AND action = ? AND kind = ? AND target_num <=> ? AND created_at >= DATE_SUB(?, INTERVAL ${VIEW_SAME_MIN} MINUTE)
+       AND detail <=> ? LIMIT 1`,
+    [actor.neo_id || "-", VIEW_ACTION, e.kind, e.num || null, now, note ? JSON.stringify({ note }) : null],
+    db,
+  ).catch((err) => {
+    logError("audit", "앞선 열람 기록을 확인하지 못함", err);
+    return undefined;
+  });
+  if (dup) return false;
+  return audit(actor, { kind: e.kind, action: VIEW_ACTION, num: e.num, pro: e.pro, title: e.title, note: note || undefined }, db);
 }
 
 /**

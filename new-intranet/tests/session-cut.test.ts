@@ -25,7 +25,7 @@ import { exec, pool, one } from "@/lib/db";
 import { dbUp } from "./dbUp";
 import { currentUser } from "@/lib/session";
 import { loginAction } from "@/app/login/actions";
-import { cutSessions, getMemberById, insertMember, sessionCut, setPassword } from "@/lib/repo/members";
+import { cutAllSessions, cutSessions, getMemberById, insertMember, sessionCut, setPassword } from "@/lib/repo/members";
 import { recoverInGate } from "../scripts/recover-admin";
 
 const ID = "__t_cut";
@@ -34,6 +34,7 @@ let up = false;
 let no = 0;
 const wipe = async () => {
   for (const t of ["fone_member", "app_member_auth", "app_session_cut"]) await exec(`DELETE FROM ${t} WHERE neo_id = ?`, [ID]);
+  await exec("DELETE FROM app_session_cut WHERE neo_id = '*'");
   await exec("DELETE FROM app_audit_log WHERE actor_id = ? OR title LIKE ?", [ID, `%(${ID})%`]);
 };
 const login = async (pass: string) => {
@@ -81,6 +82,55 @@ describe("로그인 끊기", () => {
     expect(await currentUser()).toBeNull();
     await oldCookie(cut + 1);
     expect((await currentUser())?.neo_id).toBe(ID);
+  });
+});
+
+describe("모든 직원의 로그인 끊기(DB 를 되살릴 때)", () => {
+  /** 복제본에서 돌리는 SQL(deploy/common.sh)을 그대로 돌린다 */
+  const cutBySql = async () => {
+    const sql = spawnSync("bash", ["-c", ". deploy/common.sh; cut_all_sql"], { env: { ...process.env, PROJECT_ID: "" }, encoding: "utf8" }).stdout;
+    for (const q of sql.split(/;\s*$/m).map((x) => x.trim()).filter(Boolean)) await exec(q);
+  };
+  const ways = { "되살릴 자료에 미리 적기": cutBySql, "되살린 뒤(afterRestore)": async () => void (await cutAllSessions()) };
+  for (const [name, cutAll] of Object.entries(ways))
+    it(`${name}: 끊기 전 로그인은 통하지 않고, 다시 로그인하면 화면이 열린다. 거듭 끊어도 같다`, async () => {
+      for (const own of [false, true]) {
+        if (own) await cutSessions(ID);
+        for (let i = 0; i < 2; i++) {
+          await login("first-pass-1");
+          expect((await currentUser())?.neo_id).toBe(ID);
+          await cutAll();
+          expect(await currentUser()).toBeNull();
+        }
+        await login("first-pass-1");
+        expect((await currentUser())?.neo_id).toBe(ID);
+      }
+    });
+  it("되살릴 자료에 미리 적은 뒤 한 번 더 끊으면, 그사이 받은 로그인도 끊긴다", async () => {
+    await cutBySql();
+    await login("first-pass-1");
+    await cutAllSessions();
+    expect(await currentUser()).toBeNull();
+  });
+  it("모두 끊은 값이 웹의 시계보다 앞서 있어도 그 뒤의 비밀번호 변경·로그인 막기가 그 직원의 로그인을 끊는다", async () => {
+    await exec("INSERT INTO app_session_cut (neo_id, cut_at) VALUES ('*', ?)", [Math.floor(Date.now() / 1000) + 60]);
+    await login("first-pass-1");
+    expect((await currentUser())?.neo_id).toBe(ID);
+    await setPassword(ID, "second-pass-2");
+    expect(await currentUser()).toBeNull();
+    await login("second-pass-2");
+    expect((await currentUser())?.neo_id).toBe(ID);
+    await cutSessions(ID);
+    expect(await currentUser()).toBeNull();
+    await cutAllSessions();
+    await login("second-pass-2");
+    expect((await currentUser())?.neo_id).toBe(ID);
+  });
+  it("끊은 시각을 읽는 곳은 members.ts 의 cutSql 한 곳이다", () => {
+    const files = ["src", "scripts"].flatMap((d) => (fs.readdirSync(d, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f)).map((f) => `${d}/${f}`));
+    const reads = files.flatMap((f) => [...fs.readFileSync(f, "utf8").matchAll(/FROM app_session_cut\b[^\n]*/g)].map((m) => `${f}: ${m[0]}`)).sort();
+    // 나머지 하나는 모두 끊기가 새 값을 정하려고 읽는 것(cutAllSessions)
+    expect(reads).toEqual([expect.stringMatching(/members\.ts: FROM app_session_cut c WHERE/), expect.stringMatching(/members\.ts: FROM app_session_cut\) n/)]);
   });
 });
 

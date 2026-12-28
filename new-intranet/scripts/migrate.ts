@@ -9,13 +9,18 @@
  * 비밀번호 값 자체는 바뀌지 않는다(같은 비밀번호로 로그인).
  */
 import { pool } from "../src/lib/db";
+import { oldTablesWhole } from "../src/lib/schema";
 import { applyAppTables, rehash } from "./dbSetup";
 import { syncPartnerAccounts } from "../src/lib/repo/accounts";
 import { afterRestore } from "./afterRestore";
 import { decodeOldEntities, zeroDatesToNull } from "./syncMerge";
 
 async function main() {
-  await applyAppTables();
+  // 되살린 DB: 새 표부터 맞춘다(그때의 전환 표에는 지금 쓰는 칸이 없을 수 있다). 「진행 중」으로 돌아온 전환은 끊긴 것이므로 기다리거나 멈추지 않고
+  // 옛 표 맞추기만 건너뛴다. 그다음 끊긴 전환을 「멈춤」으로 적고, 나머지는 옛 표가 온전할 때만 한다
+  const restored = process.argv.includes("--after-restore");
+  await applyAppTables(console.log, { job: restored });
+  if (restored) await afterRestore();
   if (process.argv.includes("--after-import")) {
     const c = await pool().getConnection();
     try {
@@ -26,12 +31,16 @@ async function main() {
       c.release();
     }
   }
+  // 반쯤 들어온 옛 표로 비밀번호·업체 계좌를 만들지 않는다. 다시 하는 전환이나 되살리기가 온전한 표로 만든다
+  if (!(await oldTablesWhole(pool()))) {
+    console.log("전환이 자료를 바꾸는 중이거나 바꾸다 멈춘 DB라 비밀번호 해시·업체 계좌 나누기는 건너뜁니다");
+    return void (await pool().end());
+  }
   // 옛 DB를 새로 가져오면 그사이 바뀐 비밀번호가 평문 칸에 들어오므로 --rehash-all로 다시 만든다
   const r = await rehash(process.argv.includes("--rehash-all") ? "all" : "missing");
   console.log(`비밀번호 해시 생성: ${r.made}명 (대상 ${r.total}명 중)`);
   // 옛 업체 계좌 칸을 은행·계좌번호·예금주로 나눠 둔다(그 뒤로는 자동 가져오기 회차 끝에서 바뀐 것만)
   console.log(`업체 계좌 나눔: ${await syncPartnerAccounts()}곳`);
-  if (process.argv.includes("--after-restore")) await afterRestore();
   await pool().end();
 }
 

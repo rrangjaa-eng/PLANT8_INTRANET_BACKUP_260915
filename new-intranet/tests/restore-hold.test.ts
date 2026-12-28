@@ -145,6 +145,31 @@ describe("되살리기 변경 기록 내보내기·들여오기 (로컬 DB)", ()
     expect(got[2]).toMatch(new RegExp(`^[5-9]\\d* \\${mark}사라진 것$`));
   });
 
+  it("새 번호로 들어간 기록은 원래 번호를 기억한다: 되살리기 전으로 되돌리면 살아 있는 원래 기록 옆에 「사라짐」 줄이 더 생기지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const login = rec(3, "로그인", { kind: "login", action: "로그인", at: "2026-12-21 09:00:00" });
+    const first = [rec(2, "그대로"), rec(3, "사라진 것", { detail: JSON.stringify({ note: "메모" }) }), rec(4, "내용 없음"), rec(5, "깨진 내용", { detail: "{" }), rec(6, "같은 것"), rec(7, "같은 것"), rec(8, "로그인", { kind: "login", action: "로그인" })];
+    const taken = [login, ...[4, 5, 6, 7, 8].map((id) => rec(id, `새 로그인${id}`, { kind: "login", action: "로그인", at: `2026-12-21 09:0${id}:00` }))];
+    const all = async () => (await rows<Record<string, unknown>>(`SELECT ${cols.replace("created_at", "DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') created_at")} FROM ${BACK} ORDER BY id`)).map((r) => Object.values(r) as Rec);
+    // 1) 되살리는 동안 로그인이 번호를 차지 → 사라진 입력은 새 번호로
+    const one1 = await roundTrip(first, [first[0], ...taken], 1, 2);
+    expect(one1.back).toHaveLength(1 + 6 + 6);
+    const after1 = await all();
+    expect(after1.filter((r) => r[9]?.includes("restoreId")).map((r) => JSON.parse(r[9]!).restoreId)).toEqual([3, 4, 5, 6, 7, 8]);
+    expect(JSON.parse(after1.find((r) => r[8] === `${mark}사라진 것`)![9]!)).toEqual({ note: "메모", restoreId: 3 });
+    // 2) 되살리기 전 백업으로 되돌림 → 원래 기록이 모두 살아 있으므로 표시 줄은 하나도 없고, 그사이 로그인만 새 번호로 더해진다
+    const back2 = await roundTrip(after1, first, 1, 2);
+    expect(back2.back.filter((r) => String(r.title).startsWith(mark))).toEqual([]);
+    expect(back2.back).toHaveLength(first.length + 6);
+    expect(back2.who).toEqual([]);
+    // 3) 다시 1)의 끝 상태로 되돌려도(두 번 옮긴 기록) 늘지 않는다
+    const after2 = await all();
+    expect((await roundTrip(after2, after1, 1, 2)).back).toHaveLength(after1.length);
+    // 4) 원래 기록이 없던 때로 또 되살리면 앞선 표시와 원래 번호가 그대로 남는다
+    await roundTrip(after1, [first[0], rec(20, "또 다른 로그인", { kind: "login", action: "로그인", at: "2026-12-22 09:00:00" })]);
+    expect((await all()).filter((r) => r[8].startsWith(mark)).map((r) => JSON.parse(r[9]!).restoreId)).toEqual([3, 4, 5, 6, 7]);
+  });
+
   it("앞선 되살리기의 손실은 이번 건수에 넣지 않는다. 되살린 DB 에 표시 없는 원래 기록이 있으면(그 입력이 살아 있음) 그대로 둔다", async (ctx) => {
     if (!up) return ctx.skip();
     const old = await roundTrip([rec(1, `${mark}지난번 손실`), rec(2, "이번 손실", { at: "2026-12-19 23:59:59", actor: "u2" }), rec(3, "새 직원", { kind: "member", action: "추가" })], []);

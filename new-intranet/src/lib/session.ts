@@ -63,7 +63,7 @@ export const currentUser = cache(async (): Promise<Member | null> => {
   if (!r || Number(r.neo_auth) === 0) return null;
   // 비밀번호를 바꿨거나 로그인이 막혔던 계정: 그보다 먼저 비밀번호를 확인한 로그인은 통하지 않는다.
   // 판을 넣기 전 버전에서 받은 로그인(cut 없음)은 받은 시각으로 본다. 로그인 유지 시간이 지나면 저절로 없어진다
-  if (cut === null ? r.cut_at != null && iat <= Number(r.cut_at) : cut !== Number(r.cut_at ?? 0)) return null;
+  if (cut === null ? iat <= Number(r.cut_at) : cut !== Number(r.cut_at)) return null;
   const { cut_at: _cut, ...m } = r;
   return m as Member;
 });
