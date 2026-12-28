@@ -295,7 +295,8 @@ input.bad, input[pattern]:user-invalid { border-color: var(--bad-text); backgrou
 /* 두 사람이 같은 칸을 고친 곳(LineCells): 노랗게 칠하고 아래에 다른 사람 값 */
 /* 표 안 칸(.lines-tbl input.cell.in)이 자기 바탕을 따로 정해, 표 안 칸은 같은 깊이로 한 번 더 적는다 */
 [data-clash], .lines-tbl .cell.in[data-clash], .lines-tbl input.cell.in[data-clash]:focus { background: var(--warn-soft); border-color: var(--warn); }
-.clash-note { display: block; color: var(--warn); font-size: 12px; margin: 2px 0 0; }
+/* 긴 값이 표를 넓히지 않게: 폭은 0 으로 셈하고 칸 폭만큼만 쓰며(min-width), 안에서 줄을 바꾼다 */
+.clash-note { display: block; box-sizing: border-box; width: 0; min-width: max(100%, 11em); color: var(--warn); font-size: 12px; margin: 2px 0 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .clash-note .btn { margin-left: 4px; }
 
 /* 프로젝트 목록의 승인 단추: 낱말 단위로 줄을 바꿔 좁게 (승인 단추가 보이는 사람에게만 표가 1366px 밖으로 밀리던 것) */
@@ -847,7 +848,12 @@ td.row-actions > .row-toast { display: block; margin: 0; }
 [data-table-lock][inert] { opacity: .6; transition: opacity .2s .4s; }
 .table-lock { animation: table-lock-in .2s .4s both; }
 @keyframes table-lock-in { from { opacity: 0; } }
-@media print { .row-toast { display: none; } }
+/* 인쇄에는 저장 중 흐림과 겹친 값 안내(고르는 단추가 없는 종이에는 뜻이 없다)를 남기지 않는다 */
+@media print {
+  .row-toast, .clash-note, .table-lock { display: none; }
+  [data-table-lock][inert] { opacity: 1; transition: none; }
+  [data-clash], .lines-tbl .cell.in[data-clash] { background: none; border-color: transparent; }
+}
 /* 휴대폰 폭: 아래쪽 메뉴에 가리지 않게 그 위에, 화면 폭에 맞춰 띄운다 */
 @media (max-width: 760px) {
   .row-toast { left: 16px; right: 16px; transform: none; max-width: none; bottom: calc(var(--tab-h) + 12px + env(safe-area-inset-bottom)); }
@@ -977,7 +983,9 @@ td small, th small { font-size: 11px; }
 .anchor { scroll-margin-top: 8px; }
 tr.picked { background: #fffbe6; }
 /* 조정 줄: 비고 칸 앞의 「조정」 고르기, 페이먼트 칸의 「조정」 표시 */
-.lines-tbl .adjust-remark { display: flex; align-items: center; gap: 3px; }
+.lines-tbl .adjust-remark { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.lines-tbl .adjust-remark > input.cell.in { flex: 1 1 0; }
+.lines-tbl .adjust-remark > .clash-note { flex: 1 0 100%; order: 1; }
 .lines-tbl .adjust-pick { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; font-size: 12px; }
 .lines-tbl input.cell.in.need { border-color: #c0392b; background: #fff5f5; }
 .adjust-tag { display: inline-block; padding: 1px 8px; border: 1px solid #b08900; background: #fff8e1; color: #6b5200; font-size: 12px; white-space: nowrap; }

@@ -170,10 +170,13 @@ export async function verifyLogin(id: string, password: string): Promise<Member 
   return m;
 }
 
-/** 이 직원이 지금까지 받은 로그인을 모두 끊는다 (비밀번호 변경·로그인 차단 때). 그 뒤 새로 로그인한 것만 통한다 */
+/**
+ * 이 직원이 지금까지 받은 로그인을 모두 끊는다 (비밀번호 변경·로그인 차단 때). 그 뒤 새로 로그인한 것만 통한다.
+ * 끊은 시각(초)이 곧 세션 판이다: 로그인할 때의 값을 쿠키에 넣고 요청마다 같은지 본다(session.ts). 같은 초에 두 번 끊어도 값이 늘 커지게 한다
+ */
 export async function cutSessions(neoId: string, db: Db = pool()) {
   await exec(
-    "INSERT INTO app_session_cut (neo_id, cut_at) VALUES (?, ?) ON DUPLICATE KEY UPDATE cut_at = VALUES(cut_at)",
+    "INSERT INTO app_session_cut (neo_id, cut_at) VALUES (?, ?) ON DUPLICATE KEY UPDATE cut_at = GREATEST(VALUES(cut_at), cut_at + 1)",
     [neoId, Math.floor(Date.now() / 1000)],
     db,
   );
@@ -183,7 +186,13 @@ const EVERYONE = "*";
 /** 지금까지 받은 로그인을 모두 끊는다(DB 를 되살린 뒤, scripts/afterRestore.ts) */
 export const cutAllSessions = () => cutSessions(EVERYONE);
 /**
- * 로그인 확인용: 직원과 그 직원의 「이보다 먼저 받은 로그인은 무효」 시각을 질의 한 번에 읽는다(session.currentUser).
+ * 지금 세션 판(끊은 적이 없으면 0). 로그인은 비밀번호를 확인하기 **전에** 읽는다: 그 뒤에 비밀번호가 바뀌거나 로그인이 막히면 판이 달라져 그 로그인은 통하지 않는다.
+ * 비밀번호를 스스로 바꾼 사람에게 새 로그인을 줄 때는 바꾼 트랜잭션 안에서 읽는다(그 뒤 다른 사람이 끊은 것까지 넘겨받지 않게)
+ */
+export const sessionCut = async (neoId: string, db: Db = pool()) =>
+  Number((await one<{ cut_at: number }>("SELECT cut_at FROM app_session_cut WHERE neo_id = ?", [neoId], db))?.cut_at ?? 0);
+/**
+ * 로그인 확인용: 직원과 그 직원의 세션 판(로그인을 끊은 시각)을 질의 한 번에 읽는다(session.currentUser).
  * 화면마다 도는 질의라 둘로 나누지 않는다. 무효 시각이 없으면 cut_at 은 null.
  */
 export const getSessionMember = (no: number) =>

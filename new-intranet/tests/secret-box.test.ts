@@ -11,7 +11,7 @@ import { dbUp } from "./dbUp";
 import { exec, one } from "@/lib/db";
 import { nowKst } from "@/lib/dates";
 import { isSealed, needsReseal, opensNow, seal, unseal } from "@/lib/secretBox";
-import { forgetSettings, lockedOutSecrets, readSettingsNow, saveSettings, sealStoredSecrets } from "@/lib/settings";
+import { forgetSettings, readSettingsNow, saveSettings, sealStoredSecrets } from "@/lib/settings";
 
 const KEY_A = "a".repeat(40);
 const KEY_B = "b".repeat(40);
@@ -23,13 +23,14 @@ const rawPass = async () => (await one<{ v: string }>("SELECT v FROM app_setting
 beforeAll(async () => {
   process.env.SESSION_SECRET = KEY_A;
   up = await dbUp();
+  if (up) await exec("DELETE FROM app_setting WHERE k = '_retiredKeys'"); // 앞 시험이 도중에 멈춰 남긴 것
   if (up) saved = await one("SELECT v, updated_at, updated_by FROM app_setting WHERE k = 'smtpPass'");
 });
 afterAll(async () => {
   process.env.SESSION_SECRET = KEY_A;
   delete process.env.SESSION_SECRET_PREV;
   if (!up) return;
-  await exec("DELETE FROM app_setting WHERE k = 'smtpPass'");
+  await exec("DELETE FROM app_setting WHERE k IN ('smtpPass', '_retiredKeys')");
   if (saved) await exec("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES ('smtpPass', ?, ?, ?)", [saved.v, saved.updated_at, saved.updated_by]);
   await exec("DELETE FROM app_audit_log WHERE actor_id = ?", [ME.neo_id]);
   forgetSettings();
@@ -90,12 +91,41 @@ describe("열쇠 바꾸기(예전 열쇠 함께)", () => {
       if (!up) return ctx.skip();
       await exec("DELETE FROM app_setting WHERE k = 'smtpPass'");
       await exec("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES ('smtpPass', ?, ?, NULL)", [a, nowKst()]);
-      expect(await lockedOutSecrets()).toEqual(["smtpPass"]);
-      await sealStoredSecrets();
-      expect(await lockedOutSecrets()).toEqual([]);
+      expect(await sealStoredSecrets()).toEqual({ resealed: 1, locked: [] });
+      // 두 열쇠로도 안 풀리면 풀리지 않는 칸으로 알린다
+      await exec("UPDATE app_setting SET v = 'enc1:AAAA' WHERE k = 'smtpPass'");
+      expect(await sealStoredSecrets()).toEqual({ resealed: 0, locked: ["smtpPass"] });
     } finally {
       delete process.env.SESSION_SECRET_PREV;
       process.env.SESSION_SECRET = KEY_A;
+      if (up) await exec("DELETE FROM app_setting WHERE k = '_retiredKeys'");
+    }
+  });
+
+  it("새 서버가 다시 잠근 뒤에는 옛 서버(버린 열쇠)의 늦은 저장을 받지 않는다. 앞서 저장한 것은 새 열쇠로 다시 잠긴다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const old = () => { process.env.SESSION_SECRET = KEY_A; delete process.env.SESSION_SECRET_PREV; forgetSettings(); };
+    const fresh = () => { process.env.SESSION_SECRET = KEY_B; process.env.SESSION_SECRET_PREV = KEY_A; forgetSettings(); };
+    try {
+      await exec("DELETE FROM app_setting WHERE k IN ('smtpPass', '_retiredKeys')");
+      old();
+      await saveSettings({ smtpPass: "앞선 저장" }, ME, undefined, null);
+      fresh();
+      expect(await sealStoredSecrets()).toEqual({ resealed: 1, locked: [] });
+      old();
+      await expect(saveSettings({ smtpPass: "늦은 저장" }, ME, undefined, null)).rejects.toThrow(/메일 비밀번호를 저장하지 못했습니다/);
+      // 옛 서버가 뒤늦게 켜져도 새 열쇠로 잠긴 값을 건드리지 않고, 다른 설정은 그대로 저장된다
+      expect(await sealStoredSecrets()).toEqual({ resealed: 0, locked: ["smtpPass"] });
+      await saveSettings({ passMin: 9 }, ME, undefined, null);
+      fresh();
+      delete process.env.SESSION_SECRET_PREV;
+      expect((await readSettingsNow()).smtpPass).toBe("앞선 저장");
+      await saveSettings({ smtpPass: "새 저장" }, ME, undefined, null);
+      expect((await readSettingsNow()).smtpPass).toBe("새 저장");
+    } finally {
+      old();
+      await exec("DELETE FROM app_setting WHERE k IN ('smtpPass', '_retiredKeys', 'passMin')");
+      forgetSettings();
     }
   });
 
@@ -137,10 +167,10 @@ describe("설정 저장·읽기", () => {
     await exec("DELETE FROM app_setting WHERE k = 'smtpPass'");
     await exec("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES ('smtpPass', 'old-plain', ?, NULL)", [nowKst()]);
     expect((await readSettingsNow()).smtpPass).toBe("old-plain");
-    expect(await sealStoredSecrets()).toBe(1);
+    expect((await sealStoredSecrets()).resealed).toBe(1);
     expect(isSealed((await rawPass())!)).toBe(true);
     expect((await readSettingsNow()).smtpPass).toBe("old-plain");
-    expect(await sealStoredSecrets()).toBe(0);
+    expect((await sealStoredSecrets()).resealed).toBe(0);
   });
 
   it("열쇠를 바꾸는 동안 켜면 예전 열쇠 값을 새 열쇠로 다시 잠가, 예전 열쇠를 뺀 뒤에도 읽힌다", async (ctx) => {
@@ -150,12 +180,13 @@ describe("설정 저장·읽기", () => {
     await exec("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES ('smtpPass', ?, ?, NULL)", [seal("돌려쓰기"), nowKst()]);
     process.env.SESSION_SECRET = KEY_B;
     process.env.SESSION_SECRET_PREV = KEY_A;
-    expect(await sealStoredSecrets()).toBe(1);
-    expect(await sealStoredSecrets()).toBe(0);
+    expect((await sealStoredSecrets()).resealed).toBe(1);
+    expect((await sealStoredSecrets()).resealed).toBe(0);
     delete process.env.SESSION_SECRET_PREV;
     expect((await readSettingsNow()).smtpPass).toBe("돌려쓰기");
     // 다음 시험을 위해 원래 열쇠(KEY_A)로 잠근 값으로 되돌린다
     process.env.SESSION_SECRET = KEY_A;
+    await exec("DELETE FROM app_setting WHERE k = '_retiredKeys'");
     await exec("UPDATE app_setting SET v = ? WHERE k = 'smtpPass'", [seal("돌려쓰기")]);
   });
 

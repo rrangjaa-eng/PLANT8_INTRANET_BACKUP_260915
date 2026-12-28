@@ -1,7 +1,7 @@
 "use server";
 import { audit, pruneAudit } from "@/lib/audit";
 import { redirect } from "next/navigation";
-import { getMemberById, verifyLogin } from "@/lib/repo/members";
+import { getMemberById, sessionCut, verifyLogin } from "@/lib/repo/members";
 import { endSession, startSession } from "@/lib/session";
 import { qs, safePath, str } from "@/lib/form";
 import { run } from "@/lib/action";
@@ -16,6 +16,7 @@ export async function loginAction(fd: FormData) {
     const back = (error: string) => "/login" + qs({ next, error });
     if (!id || !pass) redirect(back("아이디와 비밀번호를 입력해 주세요."));
     const known = await getMemberById(id);
+    const cut = known ? await sessionCut(known.neo_id) : 0; // 비밀번호를 확인하기 전에 읽어야 한다(sessionCut 설명)
     const m = await verifyLogin(id, pass);
     if (!m) {
       // 아이디 칸에 비밀번호를 잘못 적는 일이 있어, 등록된 아이디일 때만 아이디를 남긴다
@@ -25,7 +26,7 @@ export async function loginAction(fd: FormData) {
       );
       redirect(back("아이디 또는 비밀번호가 맞지 않습니다."));
     }
-    await startSession(m.neo_no);
+    await startSession(m.neo_no, cut);
     await audit(m, { kind: "login", action: "로그인", num: m.neo_no, title: `${m.neo_name} (${m.neo_id})` });
     // 보관 기간이 지난 변경 기록을 지운다(열람 1년·나머지 5년, lib/audit KEEP). 못 지워도 로그인은 그대로
     await pruneAudit().catch((e) => logError("audit", "지난 변경 기록을 지우지 못함", e));

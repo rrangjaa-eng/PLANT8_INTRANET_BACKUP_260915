@@ -20,6 +20,8 @@ export function SaveBlock({ initial }: { initial: string | null }) {
     setBlocked(initial);
   }
   const turn = useRef(0);
+  // 서버가 새 값을 준 뒤에 도착한 앞 물음의 답은 버린다: 예약 전에 물은 답이 막 뜬 안내를 지우지 않게
+  useEffect(() => void turn.current++, [initial]);
   const firstPath = useRef(true);
 
   useEffect(() => {

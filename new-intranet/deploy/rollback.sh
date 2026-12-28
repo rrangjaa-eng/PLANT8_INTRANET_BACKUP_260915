@@ -33,12 +33,8 @@ NEXT="$(gcloud run revisions describe "$TO" --project="$PROJECT_ID" --region="$R
 [ "$(jq -r '.metadata.labels["serving.knative.dev/service"] // empty' <<<"$NEXT")" = "$SERVICE" ] || { echo "$TO 는 웹($SERVICE)의 버전이 아닙니다. $NOTHING"; exit 1; }
 [ "$(jq -r .metadata.name <<<"$NOW")" != "$TO" ] || { echo "이미 $TO 가 직원 접속을 받고 있습니다. $NOTHING"; exit 1; }
 [ "$(jq -r '[.status.conditions[]? | select(.type == "Ready") | .status][0] // empty' <<<"$NEXT")" != False ] || { echo "$TO 는 뜨지 못한 버전입니다. 다른 버전을 고르세요. $NOTHING"; exit 1; }
-# 비밀이나 실행 계정을 바꾸기 전의 버전은 막힌 비밀번호·권한 없는 계정으로 떠 화면이 열리지 않는다. latest 로 적힌 것은 켜질 때 지금 판을 읽는다
-ver() { jq -r --arg n "$2" '[.spec.containers[].env[]? | select(.name == $n) | .valueFrom.secretKeyRef.key // empty][0] // empty' <<<"$1"; }
-for n in SESSION_SECRET DB_PASSWORD; do
-  a="$(ver "$NOW" "$n")"; b="$(ver "$NEXT" "$n")"
-  [ "$b" = latest ] || [ "$a" = "$b" ] || { echo "$TO 는 비밀($n)을 바꾸기 전의 버전이라 되돌리면 화면이 열리지 않거나 모두 로그아웃됩니다. 고친 코드를 합쳐 배포하세요. $NOTHING"; exit 1; }
-done
+# 비밀이나 실행 계정을 바꾸기 전의 버전은 막힌 비밀번호·권한 없는 계정으로 떠 화면이 열리지 않는다
+rev_secrets_ok "$TO" || { echo "$NOTHING"; exit 1; }
 [ "$(jq -r '.spec.serviceAccountName // empty' <<<"$NEXT")" = "$(jq -r '.spec.serviceAccountName // empty' <<<"$NOW")" ] \
   || { echo "$TO 는 다른 실행 계정을 쓰던 버전이라 DB·비밀을 읽지 못할 수 있습니다. 고친 코드를 합쳐 배포하세요. $NOTHING"; exit 1; }
 

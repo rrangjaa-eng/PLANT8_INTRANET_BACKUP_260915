@@ -456,9 +456,9 @@ describe("표의 칸을 되살리는 곳은 rowKeep 하나다", () => {
   });
   it("어떤 폼이든 보낼 때마다 보낸 표와 함께 적고, 오류 화면이 저장됐는지 확인한다", () => {
     expect(src("components/InputGuard.tsx")).toMatch(/if \(!isGet\(form\)\) \{[^}]*rememberSent\(\{ id: [^\n]*token: /);
-    const e = src("app/error.tsx");
+    const e = src("components/OopsBody.tsx");
     expect(e).toMatch(/sentFailed\(notRun\)/);
-    expect(e).toMatch(/notRun \? "저장은 되지 않았으니/); // 확실할 때만 「저장은 되지 않았다」고 한다
+    expect(e).toMatch(/notRun \? <p[^>]*>\{STALE_DO\} 방금 누른 저장은 되지 않았습니다/); // 확실할 때만 「저장은 되지 않았다」고 한다
   });
   it("수량·일·조정만 바꾼 새 항목도 적어 두고, 자리를 못 찾은 것은 표 뒤에서 알린다", () => {
     expect(src("components/NewLineRows.tsx")).toMatch(/useRowKeep\(f, \(\) => \(changedOf\(v\) \?/);

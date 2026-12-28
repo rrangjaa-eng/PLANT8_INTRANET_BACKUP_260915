@@ -14,7 +14,8 @@ import { pool } from "../src/lib/db";
 import { getMemberById, insertMember, MEMBER_VER, updateMember } from "../src/lib/repo/members";
 import { verOf } from "../src/lib/ver";
 import { ADMIN_SUBTEAM, leaderKeyForSubteam, teamOfSubteam } from "../src/lib/roles";
-import { applyAppTables } from "./dbSetup";
+import { savesBlocked } from "../src/lib/cutover";
+import { enterSave } from "../src/lib/saveGate";
 
 // 팀·국·결재 역할 값은 roles.ts 규칙에서 만든다(글자를 따로 적으면 규칙이 바뀔 때 복구 계정만 옛 값이 된다)
 const ADMIN = { neo_team: teamOfSubteam(ADMIN_SUBTEAM), neo_subteam: ADMIN_SUBTEAM, neo_manager: leaderKeyForSubteam(ADMIN_SUBTEAM), neo_auth: 1 };
@@ -45,10 +46,27 @@ export async function recoverAdmin(id: string, pass: string): Promise<{ created:
   return { created: true };
 }
 
+/**
+ * 직원 저장과 같은 저장 관문을 지나 복구한다: 전환이 예약·진행 중이거나 DB 를 되살리는 중이면 하지 않고, 복구하는 동안에는 전환이 시작되지 않고 기다린다.
+ * 표는 맞추지 않는다: 운영 DB 의 표는 배포된 웹이 맞춰 두었고, 여기서 맞추면 아직 배포하지 않은 표 바꾸기가 운영에 먼저 들어간다.
+ */
+export async function recoverInGate(id: string, pass: string) {
+  const leave = await enterSave().catch((e) => {
+    if ((e as { errno?: number }).errno === 1146) throw new Error("이 코드에 필요한 표가 운영 DB 에 아직 없습니다. 먼저 배포한 뒤 다시 돌리세요. 바뀐 것은 없습니다.");
+    throw e;
+  });
+  if (!leave)
+    throw new Error(`${(await savesBlocked()) ?? "방금까지 저장이 막혀 있었습니다. 다시 돌리세요."}\n바뀐 것은 없습니다. 끝난 뒤 이 명령을 다시 돌리세요. 전환이 멈췄는데 로그인할 관리팀 계정이 없으면 bash deploy/cutover.sh 로 전환을 끝낸 뒤 복구합니다.`);
+  try {
+    return await recoverAdmin(id, pass);
+  } finally {
+    await leave();
+  }
+}
+
 async function main() {
   const id = (process.argv[2] ?? "").trim();
-  await applyAppTables();
-  const r = await recoverAdmin(id, process.env.RECOVER_PASS ?? "");
+  const r = await recoverInGate(id, process.env.RECOVER_PASS ?? "");
   if (r.created) console.log(`완료: ${id} 아이디가 없어 관리팀 계정을 새로 만들었습니다. 로그인한 뒤 직원현황에서 이름·메일을 고쳐 주세요.`);
   else {
     console.log(`완료: ${r.before?.neo_name} (${id}) 계정을 관리팀으로 되돌리고 비밀번호를 새로 정했습니다.`);
