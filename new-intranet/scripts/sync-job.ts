@@ -605,7 +605,7 @@ async function fullReplace(
   await keepPartnerAccounts(a.names.base, a.resuming);
   // 바꾸기 전 비밀번호 칸의 지문을 적어 둔다: 바꾼 뒤 달라진 직원은 예전 인트라넷에서 마지막으로 비밀번호를 바꾼 사람이다(notePasswordsBefore 머리말)
   await notePasswordsBefore(a.resuming);
-  // 다시 하는 전환이면 앞 전환 끝에 건 중복·연결 장치를 먼저 뺀다. 덤프가 옛 표를 지우고 다시 만들 때 막히거나 어긋나지 않게
+  // 멈춘 전환을 다시 하는 것이면 앞 시도가 끝에 건 중복·연결 장치를 먼저 뺀다. 덤프가 옛 표를 지우고 다시 만들 때 막히거나 어긋나지 않게
   const dropped = await dropCutoverConstraints(pool());
   if (dropped.length) log(`전환 뒤 장치 뺌(다시 전환): ${dropped.join(", ")}`);
   log(`통째로 바꾸기: gs://${a.bucket}/${a.files.dump}`);
@@ -862,9 +862,9 @@ export async function work(project: string, bucket: string, instance: string, da
     await watchAfterCutover(project, bucket, instance, database, cut);
     return;
   }
-  // 이미 전환한 뒤에 명령줄로 또 실행하면 전환 뒤 입력한 자료가 통째로 사라진다
-  if (cut?.status === "done" && forced && process.env.REDO_CUTOVER !== "1")
-    throw new Error("이미 전환이 끝났습니다. 다시 실행하면 전환 뒤에 입력한 자료가 모두 사라지므로 멈춥니다. (정말 다시 하려면 REDO_CUTOVER=1)");
+  // 끝난 전환은 다시 하지 않는다: 전환 뒤 입력한 자료가 통째로 사라진다. 되돌리는 길은 DB 되살리기(deploy/restore-db.sh) 하나다
+  if (cut?.status === "done")
+    throw new Error("이미 전환이 끝났습니다. 다시 실행하면 전환 뒤에 입력한 자료가 모두 사라지므로 멈춥니다. 전환 전으로 되돌리려면 DB를 되살립니다(deploy/restore-db.sh).");
   // 잠금을 쥐었는데 '진행 중'으로 남아 있으면 지난 전환이 중간에 끊긴 것이다
   // 자료가 일부만 바뀌었을 수 있으므로 「멈춤」으로 적어 저장을 계속 막는다(다시 예약해 끝낼 때까지)
   if (cut?.status === "running")

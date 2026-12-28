@@ -185,3 +185,18 @@ describe("처음 설치가 넘겨준 기준", () => {
     expect(await imported()).toBe(ref(A));
   }, 60_000);
 });
+
+describe("끝난 전환은 다시 하지 않는다", () => {
+  it("명령줄 전환은 어떤 값을 주어도 멈추고 자료와 상태를 그대로 둔다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await run(`INSERT INTO ${T(LIVE, "app_cutover")} (id, status) VALUES (1, 'done') ON DUPLICATE KEY UPDATE status = 'done'`);
+    await setTitle(LIVE, P0, "하나 직원");
+    process.env.FULL_REPLACE = process.env.REDO_CUTOVER = "1";
+    try {
+      await expect(work()).rejects.toThrow("이미 전환이 끝났습니다");
+    } finally {
+      delete process.env.FULL_REPLACE; delete process.env.REDO_CUTOVER;
+    }
+    expect([await title(P0), (await all<{ s: string }>(`SELECT status s FROM ${T(LIVE, "app_cutover")}`))[0].s]).toEqual(["하나 직원", "done"]);
+  }, 60_000);
+});
