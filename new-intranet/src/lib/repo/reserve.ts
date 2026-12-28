@@ -1,13 +1,13 @@
 /**
  * 리저브 장부 읽기·쓰기. 규칙은 lib/reserveRules.ts, 표는 sql/080_reserve.sql.
- * 쓰기는 모두 설정 잠금 안에서 한다(settings.inSettingsLock): 메뉴 닫기가 잔액을 세는 동안 새 기록이 끼어들지 않고,
+ * 쓰기는 모두 리저브 잠금 안에서 한다(settings.inReserveLock): 메뉴 닫기가 잔액을 세는 동안 새 기록이 끼어들지 않고,
  * 같은 PO별 리저브를 두 사람이 동시에 지정해도 차례로 돌아 잔액을 넘지 않는다. 잠근 뒤 지금 값으로 다시 검사한다.
  */
 import type { PoolConnection } from "mysql2/promise";
 import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import type { Member } from "../roles";
 import { FormError } from "../form";
-import { inSettingsLock } from "../settings";
+import { inReserveLock } from "../settings";
 import { nativeSql, originOf } from "../origin";
 import { invoiceItems } from "../invoices";
 import { leadingAmount } from "../money";
@@ -204,10 +204,10 @@ export async function reserveBillsOfClient(clientNum: number, db: Db): Promise<n
 /* ───── 쓰기 (관리팀) ───── */
 
 type Who = Pick<Member, "neo_id" | "neo_name">;
-/** 쓰기 틀: 설정 잠금 + 메뉴 열림 확인 */
+/** 쓰기 틀: 리저브 잠금 + 메뉴 열림 확인 */
 const write = <T>(fn: (c: PoolConnection) => Promise<T>) =>
-  inSettingsLock(async (c, cur) => {
-    if (!cur.reserveOn) throw new FormError(RESERVE_CLOSED);
+  inReserveLock(async (c, open) => {
+    if (!open) throw new FormError(RESERVE_CLOSED);
     return fn(c);
   });
 

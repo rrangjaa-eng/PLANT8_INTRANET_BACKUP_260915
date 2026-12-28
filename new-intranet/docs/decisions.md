@@ -18,6 +18,7 @@
 - **판정 N-xx**: 2026-12-23 AI 슬롭 전 분야 판정(N-01~08).
 - **다시 찾기 N·G-xx**: 2026-12-24 증상만 가린 코드 다시 찾기(12-17 G 70건 재판정 + 새 N-01~15). 12-23 「판정 N-xx」와 다른 번호이므로 늘 「다시 찾기」를 붙인다.
 - 시험 이름과 코드 주석에 적는 번호는 이 표에 있는 번호만 쓴다(tests/decision-numbers.test.ts가 본다). 바뀐 결정은 옛 줄을 지우지 않고 ~~취소선~~과 새 번호를 단다.
+- **동시-xx**: 2026-12-28 직원 10명 동시 이용 점검(동시-01~26).
 - 2026-11-26에 있었던 권한 전수조사와 검색 전수조사는 시험 머리 주석에만 이름이 남아 있었다. 번호는 없었다.
 - **K1~K8-xx**: 2026-12-17 공통 코드로 모은 뒤 빠진 곳 전수조사.
 
@@ -423,3 +424,13 @@
 | 2026-12-24 | 다시 찾기 G7-04 | 화면 폭 기준(휴대폰 760·칸 두 줄 900·좁은 PC 1300·1100·결재 차례 한 칸 1280·메뉴 접기 1440)은 src/lib/breakpoints.ts 한 곳. CSS @media 는 변수를 못 써 숫자로 적되 시험이 그 값과 같은지 보고, 화면 코드의 matchMedia 는 breakpoints.ts 조건을 쓴다. 여러 규칙이 같이 맞춰야 하는 길이(위 바 높이·메뉴 폭·업체 칸 폭·손가락 높이·아래쪽 메뉴 높이)는 :root 변수 하나로 | src/lib/breakpoints.ts, src/app/globals.css, tests/breakpoints.test.ts |
 | 2026-12-24 | 다시 찾기 N-07 | 가져오기 작업(sync-job)의 흐름은 코드 글자를 찾는 시험으로 확인하지 않는다. 시험은 가짜 버킷·Cloud SQL(tests/fakeGcp.ts)을 띄우고 시험 DB에서 한 회차를 실제로 돌려, 갈래마다(덤프 없음·같은 덤프·오래된 덤프·지문 불일치·Cloud SQL 바쁨·새 덤프·기준 없음·전환 뒤 감시·한 달 뒤 정리·회차 겹침·되살리기 중) 운영 DB·기준·기록·버킷이 어떻게 남는지 본다. 작업 주소는 STORAGE_BASE·SQLADMIN_BASE·METADATA_BASE 로 바꿀 수 있고, 한 회차는 work·runOnce 로 부른다 | scripts/sync-job.ts, tests/fakeGcp.ts, tests/sync-job-flow.test.ts, tests/cutover-close.test.ts |
 | 2026-12-24 | 요청, 결정 | 화면 문구(단추·칸 이름·안내·오류·출력물)는 지어내거나 풀어 쓴 말이 아니라 업무 용어로 쓴다(사용자 지시 「업무 용어를 사용해야 할 거 아냐!!」). 쓸 말·쓰지 않을 말은 src/lib/glossary.ts 한 곳, 표는 docs/glossary.md, 시험이 src·scripts 화면 글자에서 쓰지 않을 말을 찾는다. 사용자 결정(23:17~18 KST): 화면은 「관리팀」으로 통일(「경영관리」는 직원현황 국 칸 값만), 「견적 줄」→「견적 항목」(조정 항목·지급 항목·「항목 추가」), 점검 낮음 15묶음은 예전 이름이라 그대로. 저장 실패 안내의 칸 이름은 DB 칸 이름 대신 auditLabels 화면 이름(anyFieldLabel) | src/lib/glossary.ts, docs/glossary.md, tests/glossary.test.ts, src/lib/action.ts, src/lib/auditLabels.ts |
+| 2026-12-28 | 동시-01, 요청 | DB 연결은 서버 한 대당 10개(db.POOL_SIZE, 예전 5개). 20명 기준: 배포 중 옛·새 서버 4대 × 10 + 가져오기 10 = 50개로 db-g1-small 연결 한도보다 훨씬 작고, 작은 DB라 더 늘려도 빨라지지 않는다. 연결은 10초(DB_LIMITS.acquireMs)까지만 기다리고 「서버에 일이 몰려」로 멈춘다(db.takeConn). 2초 넘게 기다리면 기록한다 | src/lib/db.ts, src/lib/action.ts, tests/concurrency.test.ts |
+| 2026-12-28 | 동시-01 | 이름 잠금(tx 의 lock)을 기다리는 저장은 같은 서버 안에서는 연결 없이 메모리에서 차례를 기다리고, 차례가 오면 GET_LOCK 으로 다른 서버와 차례를 지킨다(합쳐 10초). 기다리는 저장이 연결을 쥐어 다른 사람 화면까지 멈추던 것을 없앤다 | src/lib/db.ts |
+| 2026-12-28 | 동시-04 | 교착(1213)으로 되돌려진 트랜잭션은 tx 가 한 번 다시 한다. 그래서 tx 안에서는 DB 일만 한다. 안내는 까닭별: 잠금 15초 기다림(1205), 두 번 해도 교착(1213), 연결 기다림 한도 | src/lib/db.ts, src/lib/action.ts |
+| 2026-12-28 | 동시-21 | 로그인 확인은 한 요청에 한 번, 질의 하나(session.currentUser 를 cache, repo/members.getSessionMember) | src/lib/session.ts, src/lib/repo/members.ts |
+| 2026-12-28 | 동시-03 | 법인카드 수정·삭제는 READ COMMITTED 로 열고, 줄 표에 card_num 색인(ix_line_card)을 건다. 색인만으로는 REPEATABLE READ 의 빈자리 잠금이 다른 프로젝트의 줄 추가를 막았다(로컬 MySQL 8.0 시험) | src/lib/repo/cards.ts, src/lib/schema.ts |
+| 2026-12-28 | 동시-05 | 여러 줄을 한 트랜잭션에서 잠글 때는 줄 번호 순(lineLock.lockLinesForEdit). 화면 순서로 잠가 페이먼트 저장(번호 순)과 교착했다 | src/lib/repo/lineLock.ts, (app)/projects/lineActions.ts |
+| 2026-12-28 | 동시-06 | 설정 저장(팀 이름 바꾸기·세금 구분 식 포함)은 READ COMMITTED. 리저브 쓰기는 설정 잠금 대신 리저브 잠금과 메뉴 열림 설정 줄(FOR SHARE)을 쓰고, 메뉴 닫기는 그 줄을 FOR UPDATE 로 잡은 뒤 잔액을 센다(settings.inReserveLock·holdReserveSwitch) | src/lib/settings.ts, src/lib/repo/reserve.ts, (app)/settings/actions.ts |
+| 2026-12-28 | 동시-07 | 회계 원장 대조표 줄은 프로젝트 행을 먼저 잠근다(없는 줄만 잠그면 둘 다 빈자리를 잡고 교착). 여러 줄 저장은 프로젝트 번호 순 | src/lib/repo/ledger.ts, (app)/ledger/actions.ts |
+| 2026-12-28 | 동시-02·11 | 페이먼트 줄 표 맞추기(rebuildPaymentLines)는 잠그지 않고 어긋난 페이먼트를 고른 뒤 그 페이먼트와 줄만 잠가 고친다(두 표 전체를 잠그던 것 없앰, 15분 가져오기 중 페이먼트 저장이 15초 뒤 실패하던 원인). 트랜잭션 밖(서버 시작)에서는 페이먼트마다 한 트랜잭션 | src/lib/repo/paymentLines.ts, src/lib/schema.ts |
+| 2026-12-28 | 동시-15 | 이미 지워진 법인카드 내역을 지우면 「그사이 다른 사람이 이미 삭제한 내역입니다」(변경 기록 남기지 않음) | src/lib/repo/cards.ts, (app)/cards/actions.ts |

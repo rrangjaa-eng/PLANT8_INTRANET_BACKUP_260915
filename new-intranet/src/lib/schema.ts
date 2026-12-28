@@ -166,6 +166,8 @@ export const OLD_INDEXES = [
   { table: "QUOTATION_LINE", name: "ix_line_pro", cols: ["pro_num"] },
   { table: "QUOTATION_PAYMENT", name: "ix_pay_pro", cols: ["pro_num"] },
   { table: "CARD_USED", name: "ix_card_event", cols: ["event_num"] },
+  // 법인카드 수정·삭제가 그 카드의 줄을 card_num 으로 찾는다. 색인이 없으면 줄 표를 통째로 훑어 잠갔다
+  { table: "QUOTATION_LINE", name: "ix_line_card", cols: ["card_num"] },
 ] as const;
 export async function ensureOldIndexes(db: Queryable, log: (m: string) => void = () => {}) {
   for (const ix of OLD_INDEXES) {
@@ -209,7 +211,8 @@ async function afterTables(conn: Queryable, log: (m: string) => void) {
   const has = async (t: string) =>
     rowsOf(await q(conn, "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?", [t])).length > 0;
   if (!(await has("QUOTATION_PAYMENT")) || !(await has("QUOTATION_LINE"))) return;
-  const fixed = await rebuildPaymentLines(conn);
+  // 서버 시작 때는 트랜잭션 밖이라 페이먼트마다 묶어 고친다(지우고 다시 넣는 사이에 줄이 빈 페이먼트가 보이지 않게)
+  const fixed = await rebuildPaymentLines(conn, undefined, { ownTx: true });
   if (fixed) log(`페이먼트에 묶은 견적 항목 맞춤: ${fixed}건`);
   const done = (await has("app_cutover")) && rowsOf(await q(conn, "SELECT 1 FROM app_cutover WHERE status = 'done'")).length > 0;
   if (!done) return;

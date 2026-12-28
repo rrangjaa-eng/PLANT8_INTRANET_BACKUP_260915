@@ -93,7 +93,7 @@ export async function saveLedgerAll(fd: FormData) {
     if (!mine.length) redirect(withMsg(back, "바뀐 내용이 없습니다."));
     const changed = await tx(async (c) => {
       let n = 0;
-      for (const x of mine) if (await saveOne(me, year, x.n, x.v, x.label, c, wasOf(x.n))) n++;
+      for (const x of [...mine].sort((a, b) => a.n - b.n)) if (await saveOne(me, year, x.n, x.v, x.label, c, wasOf(x.n))) n++;
       return n;
     });
     redirect(withMsg(back, changed ? `저장했습니다. (바뀐 프로젝트 ${changed}건)` : "바뀐 내용이 없습니다."));

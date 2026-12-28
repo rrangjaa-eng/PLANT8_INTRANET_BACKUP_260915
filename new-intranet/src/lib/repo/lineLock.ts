@@ -37,6 +37,17 @@ export async function lockLineForEdit(line: LineRow, c: Db, opts: { forDelete?: 
 }
 
 /**
+ * 여러 줄을 한 트랜잭션에서 잠글 때는 이것만 쓴다: 줄 번호 순으로 잠근다(decisions.md 「잠그는 차례」의 「같은 종류는 번호 순」).
+ * 화면에 보이는 순서로 잠그면, 같은 줄을 번호 순으로 잠그는 페이먼트 저장(payments.lockLines)과 서로 상대가 쥔 줄을 기다리다
+ * 교착이 났다. 돌려주는 값은 줄 번호 → 잠가 읽은 줄.
+ */
+export async function lockLinesForEdit(lines: LineRow[], c: Db): Promise<Map<number, LockedLine>> {
+  const held = new Map<number, LockedLine>();
+  for (const line of [...lines].sort((a, b) => Number(a.num) - Number(b.num))) held.set(Number(line.num), await lockLineForEdit(line, c));
+  return held;
+}
+
+/**
  * 승인이 끝난 프로젝트의 줄에서 경영관리가 업체명만 고친다. 프로젝트·줄을 잠근 한 트랜잭션에서
  * 승인 상태·줄 상태·페이먼트 여부·화면에서 본 업체명(was)을 다시 보고 고친다.
  * 결과: "ok" 고침, "changed" 그사이 다른 사람이 업체명을 고침. 고칠 수 없는 줄이면 FormError.

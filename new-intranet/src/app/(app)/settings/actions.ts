@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
-import { getSettings, saveSettings } from "@/lib/settings";
+import { getSettings, holdReserveSwitch, saveSettings } from "@/lib/settings";
 import { allSubteamsOf, checkTeams, isMailPort, linesOf, MAIL_PORTS, SECTION_KEYS, TEAM_RENAME_WAIT, type Settings, type SettingsPatch, type SettingsSection } from "@/lib/settingsRules";
 import { checkTaxRules, mergeTaxRules, taxCalcChanged, taxInputsOf } from "@/lib/taxFormula";
 import { checkReasons } from "@/lib/reasons";
@@ -210,7 +210,7 @@ export async function renameTeamAction(fd: FormData) {
 
 /**
  * 리저브 메뉴 열기·닫기(12-24 사용자 결정). 일반 설정 묶음과 따로 저장한다: 닫기는 잔액이 0원이고 사용 예정이 없을 때만이라,
- * 설정 잠금을 잡은 뒤 장부를 다시 세서 막는다(리저브 쓰기도 같은 잠금이라 세는 사이에 새 기록이 끼어들지 않는다).
+ * 메뉴 열림 줄을 잡은 뒤 장부를 다시 세서 막는다(settings.holdReserveSwitch: 리저브 쓰기도 같은 줄을 잡아 세는 사이에 새 기록이 끼어들지 않는다).
  */
 export async function reserveMenuAction(fd: FormData) {
   return run(fd, async () => {
@@ -218,6 +218,7 @@ export async function reserveMenuAction(fd: FormData) {
     await inSection("reserve", async () => {
       const on = fd.get("on") === "Y";
       const changed = await saveSettings({ reserveOn: on }, me, on ? undefined : async (c) => {
+        await holdReserveSwitch(c);
         const why = closeBlock(await ledgerTotals(c));
         if (why) throw new FormError(why);
       }, null);

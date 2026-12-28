@@ -23,8 +23,8 @@ beforeAll(async () => {
   const admin = await mysql.createConnection(connectionOptions({ database: undefined }));
   await admin.query(`DROP DATABASE IF EXISTS \`${SCRATCH}\``);
   await admin.query(`CREATE DATABASE \`${SCRATCH}\``);
+  for (const t of new Set(OLD_INDEXES.map((ix) => ix.table))) await admin.query(`CREATE TABLE \`${SCRATCH}\`.\`${t}\` LIKE \`${live}\`.\`${t}\``);
   for (const ix of OLD_INDEXES) {
-    await admin.query(`CREATE TABLE \`${SCRATCH}\`.\`${ix.table}\` LIKE \`${live}\`.\`${ix.table}\``);
     // 덤프로 다시 들인 옛 모양: 새 인트라넷이 건 색인이 없다
     const [has] = (await admin.query(
       "SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME = ?",
