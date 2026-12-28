@@ -45,6 +45,10 @@ describe("DB 되살리기 스크립트", () => {
     expect(r.holdLeft).toBe(false);
     expect(r.calls).toContain("sql instances delete");
     expect(r.stdout).toContain("자동 가져오기를 다시 켜지 못했습니다");
+    // 남은 일이 있다고 끝나고(2), --release 가 이어서 켤 기록이 남고, 배포를 막는 잠금은 풀린다
+    expect([r.status, r.lock], r.stdout + r.stderr).toEqual([2, ""]);
+    expect(r.state).toMatch(/^stage=ready$/m);
+    expect(r.state).toMatch(/^sched=ENABLED$/m);
     expect(r.stdout).toContain("--release");
   });
   it("켜기 명령이 실패로 답해도 이미 켜져 있으면 켠 것으로 본다. 정말 꺼져 있으면 --release 를 안내한다", () => {
@@ -313,6 +317,9 @@ describe("DB 되살리기 스크립트", () => {
     expect(bad.status).not.toBe(0);
     expect(bad.holdLeft).toBe(true);
     expect(bad.lock).toMatch(/^restore-/);
+    // 자료는 다 들어왔으므로 이어서 끝내는 길과 되돌리는 길을 화면에 함께 적는다
+    expect(bad.stdout).toMatch(/이어서 끝내려면: \S.* --release/);
+    expect(bad.stdout).toMatch(/되돌리려면: \S.* --backup 777/);
     const still = runRestore(["--release"], "풀기\n", "--after-restore ", { hold: true, lock: bad.lock, state: bad.state });
     expect([still.status, still.holdLeft]).toEqual([1, true]);
     expect(runRestore(["--release"], "풀기\n", "", { hold: true, lock: still.lock, state: still.state }).holdLeft).toBe(false);
