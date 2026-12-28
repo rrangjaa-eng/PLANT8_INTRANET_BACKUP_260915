@@ -53,6 +53,8 @@ export type CardFilter = {
   text?: string;
   /** 사용자 이름 */
   user?: string;
+  /** 등록자 이름 */
+  writer?: string;
   card?: string;
 };
 
@@ -99,6 +101,7 @@ function where(f: CardFilter, me: Member) {
   // 업체·사용 내용: 행사 없는 사용(일반관리비·접대비)도 글자로 찾을 수 있게
   if (f.text) (w.push(`(${looseSql("A.used_reason")} OR ${looseSql("A.used_remark")})`), p.push(looseOf(f.text), looseOf(f.text)));
   if (f.user) (w.push(`${teamNameSql("A.used_name")} = ?`), p.push(f.user.trim()));
+  if (f.writer) (w.push(`${teamNameSql("A.writer")} = ?`), p.push(f.writer.trim()));
   if (f.card) (w.push("A.card_gbn = ?"), p.push(f.card));
   if (f.kind === "event") w.push(`${kindSql("A.gubun")} = ''`);
   else if (f.kind && (CARD_GENERAL as readonly string[]).includes(f.kind)) (w.push(`${kindSql("A.gubun")} = ?`), p.push(f.kind));
@@ -333,10 +336,12 @@ export async function cardYearOptions(me: Member, thisYear: number, picked?: str
   return [...new Set([...list.map((r) => String(r.y ?? "")), String(thisYear), picked ?? ""].filter(ok))].sort();
 }
 
-/** 검색 칸의 「사용자」 목록: 내가 볼 수 있는 사용 내역에 적힌 이름만 */
-export async function cardUserOptions(me: Member): Promise<string[]> {
+/** 검색 칸의 「사용자」·「등록자」 목록: 내가 볼 수 있는 사용 내역에 적힌 이름만 */
+export const cardUserOptions = (me: Member) => cardNameOptions(me, "A.used_name");
+export const cardWriterOptions = (me: Member) => cardNameOptions(me, "A.writer");
+async function cardNameOptions(me: Member, col: "A.used_name" | "A.writer"): Promise<string[]> {
   const w = where({}, me);
   const list = await rows<{ t: string | null }>(
-    `SELECT DISTINCT ${teamNameSql("A.used_name")} t FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`, w.params);
+    `SELECT DISTINCT ${teamNameSql(col)} t FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`, w.params);
   return list.map((r) => r.t ?? "").filter(Boolean).sort((a, b) => a.localeCompare(b, "ko"));
 }

@@ -204,6 +204,9 @@ details.reject form { display: flex; gap: 4px; margin-top: 4px; }
 .form-grid input, .form-grid select, .form-grid textarea { font-family: inherit; font-weight: 400; color: var(--fg); }
 .form-grid textarea { width: 100%; }
 .actions { display: flex; gap: 8px; }
+/* 긴 입력 표의 저장 단추: 표가 화면보다 길면 화면 아래에 늘 붙어 보이고, 표 끝까지 내려가면 제자리에 선다 */
+.actions.stick { position: sticky; bottom: 0; z-index: 15; padding: 8px 0; background: #fff; border-top: 1px solid var(--line); }
+@media print { .actions.stick { position: static; } }
 .error { color: var(--bad-text); }
 .log { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
 .report { display: flex; flex-direction: column; gap: 12px; }
@@ -712,20 +715,23 @@ td.n.plus { color: #1e7a12; }
 
   /* ── 표를 카드 목록으로: .tbl-wrap.m-cards(목록)와 table.m-lines(문서 안의 줄 표) ── */
   .m-cards { overflow: visible; background: none; }
-  .m-cards table, .m-cards tbody, table.m-lines, table.m-lines tbody, table.m-lines tfoot { display: block; }
+  .m-cards table, .m-cards tbody, .m-cards tfoot, table.m-lines, table.m-lines tbody, table.m-lines tfoot { display: block; }
   .m-cards table, table.m-lines { font-size: 14px; line-height: 20px; }
   table.m-lines thead { display: none; }
   /* 표 머리는 정렬 단추 줄로 쓴다(옆으로 밀어 본다) */
-  .m-cards thead { display: block; }
-  .m-cards thead tr { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 0 0 8px; scrollbar-width: none; }
-  .m-cards thead tr::before { content: "정렬"; flex: none; font-size: 12px; color: var(--muted); }
-  .m-cards thead tr + tr, .m-cards thead th { display: none; }
+  .m-cards thead:has(.sortable) { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 0 0 8px; scrollbar-width: none; }
+  .m-cards thead::before { content: "정렬"; flex: none; font-size: 12px; color: var(--muted); }
+  .m-cards thead:not(:has(.sortable)) { display: none; }
+  .m-cards thead tr { display: contents; } /* 머리글이 두 줄인 표(이월 후보·대조표)도 정렬 단추는 한 줄로 */
+  .m-cards thead th { display: none; }
+  /* 두 줄 머리글의 위 줄 이름(「매출」·「비용」): 카드에서는 위 줄이 없으므로 정렬 단추에 함께 적는다 */
+  .m-cards thead .grp-of { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; clip: auto; }
   .m-cards thead th.sortable { display: block; flex: none; padding: 7px 12px; border: 1px solid #bbb; border-radius: 999px; background: #fff; color: #333; font-size: 13px; line-height: 18px; font-weight: 400; white-space: nowrap; }
   .m-cards thead th.sortable br, .m-cards thead th.sortable .sub { display: none; }
   .m-cards thead th.sortable .arr { position: static; display: none; margin-left: 4px; font-size: 10px; }
   .m-cards thead th.sortable.sorted { background: var(--top); border-color: var(--top); color: #fff; font-weight: 600; }
   .m-cards thead th.sortable.sorted .arr { display: inline; }
-  :is(.m-cards, .m-lines) tbody tr, .m-lines tfoot tr { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 10px; align-items: start; margin: 0 0 10px; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+  :is(.m-cards, .m-lines) :is(tbody, tfoot) tr { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 10px; align-items: start; margin: 0 0 10px; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
   :is(.m-cards, .m-lines) tbody tr.done { background: #ececec; }
   :is(.m-cards, .m-lines) tr.total { background: #e3f3f7; }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td { display: block; grid-column: span 6; width: auto; min-width: 0; padding: 0; border: 0; background: none; text-align: left; white-space: normal; overflow-wrap: anywhere; }
@@ -776,9 +782,20 @@ td.n.plus { color: #1e7a12; }
   .m-cards td.row-actions.go .go-grid > .wide { grid-column: 1 / -1; order: 9; }  /* 휴대폰도 PC처럼 위 줄 셋, 아래 줄 「실행가·페이먼트 등록」 전체 폭 */
   .m-cards td.row-actions.go .btn, .m-cards td.row-actions.go .btn.mini { flex: 1; padding: 8px 2px; font-size: 13px; }
   .m-cards tbody tr > td.m-del { order: 3; grid-column: 1 / -1; text-align: right; }
+  /* 업체·직원처럼 단추가 여럿인 「관리」 칸: 카드 맨 아래 한 줄, 폭을 나눠 쓴다 */
+  .m-cards tbody tr > td.m-acts { order: 3; grid-column: 1 / -1; width: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .m-cards td.m-acts > form { flex: 1 1 130px; display: flex; margin: 0; }
+  .m-cards td.m-acts > .btn, .m-cards td.m-acts > form > .btn { flex: 1 1 130px; }
+  .m-cards td.m-acts > form:has(> .del) { flex: none; margin-left: auto; }
   .m-cards td.m-del .row-actions.tight { justify-content: flex-end; }
   .m-cards td.m-del .del { min-height: 36px; padding: 0 6px; gap: 4px; font-size: 13px; color: #777; }
   .m-cards td.m-del .del .sr { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
+
+  /* 대조표 카드: 적는 칸은 카드 폭에 맞추고, 저장 단추는 아래쪽 메뉴 바로 위에 붙는다 */
+  .m-cards :is(.ledger-tbl, .ledger-find) td input:not([type=hidden]) { width: 100%; height: var(--touch); font-size: 16px; padding: 6px 10px; }
+  .m-cards :is(.ledger-tbl, .ledger-find) td:has(input.num) .sub { display: none; }
+  .m-cards .ledger-tbl .memo-row { gap: 8px; margin-top: 6px; }
+  .m-page .actions.stick { bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); }
 
   /* 결재 대기 화면: 정렬 단추가 없으니 머리줄을 숨기고, 결재 단추는 카드 폭 그대로 나란히 */
   .inbox .m-cards thead { display: none; }
@@ -854,12 +871,12 @@ td.row-actions > .row-toast { display: block; margin: 0; }
 .lines-tbl select.cell.in:focus { background: #fffbe6; }
 
 /* ───────── 프로젝트·페이먼트·법인카드 목록: 검색 조건과 건수를 한 줄에 ─────────
-   PC 폭에서만. 칸은 창 폭에 맞춰 줄어들고 다음 줄로 넘어가지 않는다. 휴대폰 폭(760px 이하)은 예전처럼 접는 검색 조건 + 아래 줄 건수. */
+   PC 폭에서만. 글자 칸이 창 폭에 맞춰 줄어들어 1,280px 까지 한 줄에 들어간다. 휴대폰 폭(760px 이하)은 예전처럼 접는 검색 조건 + 아래 줄 건수. */
 @media (min-width: 761px) {
-  form.filters.one { flex-wrap: nowrap; gap: 6px; }
-  /* 좁아지면 글자 칸부터 줄이고(60px까지), 고르는 칸·날짜 칸은 글자가 잘리지 않게 마지막에 줄인다 */
+  form.filters.one { flex-wrap: wrap; gap: 6px; }
+  /* 좁아지면 글자 칸부터 줄이고(60px까지), 그래도 모자라면(칸이 11개인 법인카드를 1,100px 안팎에서 볼 때) 칸을 잘라 겹치지 않고 다음 줄로 넘긴다 */
   form.filters.one > label { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
-  form.filters.one > label:has(> input:not([type=date])) { flex-shrink: 1000; min-width: 60px; }
+  form.filters.one > label:has(> input:not([type=date])) { flex: 1 1 60px; max-width: 160px; }
   form.filters.one > label > input, form.filters.one > label > select { width: 100%; }
   form.filters.one > label > select { padding-left: 3px; padding-right: 0; }
   form.filters.one > label > .date-in > input[type=date] { width: 108px; padding: 2px 3px; }

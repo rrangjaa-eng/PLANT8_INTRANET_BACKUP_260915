@@ -39,6 +39,25 @@ export function orderSql(sort: Sort | undefined, cols: Record<string, string>, f
     .join(", ");
 }
 
+/** 머리글 정렬 칸 하나의 값. 여러 값이면 앞의 것부터 견준다 */
+export type SortValue = string | number | null | undefined;
+
+/**
+ * orderSql 의 JS 짝: 화면이 계산해 만든 목록(이월 후보·회계 원장 대조표)을 같은 규칙으로 정렬한다.
+ * 빈 값(null·빈 글자)은 오름차순·내림차순 모두 맨 뒤, 같은 값은 원래 순서. 정렬이 없으면 받은 순서 그대로.
+ */
+export function sortList<T>(list: T[], sort: Sort | undefined, cols: Record<string, (x: T) => SortValue>): T[] {
+  const get = sort && Object.prototype.hasOwnProperty.call(cols, sort.key) ? cols[sort.key] : undefined;
+  if (!sort || !get) return list;
+  const sign = sort.dir === "desc" ? -1 : 1;
+  const blank = (v: SortValue) => v === null || v === undefined || v === "";
+  return [...list].sort((a, b) => {
+    const [x, y] = [get(a), get(b)];
+    if (blank(x) || blank(y)) return Number(blank(x)) - Number(blank(y));
+    return sign * (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "ko"));
+  });
+}
+
 /**
  * 「일부만 적어도 찾기」(LIKE)에 넣을 값. 검색어 안의 % 와 _ 는 글자 그대로 찾는다
  * (예전에는 "_" 나 "%" 만 적으면 조건이 없는 것처럼 전부 나왔다).
@@ -51,6 +70,12 @@ export const likeOf = (v: string) => `%${v.trim().replace(/[\\%_]/g, "\\$&")}%`;
  */
 export const looseSql = (col: string) => `REPLACE(COALESCE(${col}, ''), ' ', '') LIKE ?`;
 export const looseOf = (v: string) => `%${v.replace(/\s+/g, "").replace(/[\\%_]/g, "\\$&")}%`;
+
+/** looseSql·looseOf 의 JS 짝: 띄어쓰기·대소문자를 무시하고 text 안에 q 가 있는가. q 가 비면 늘 맞다 */
+export const looseHas = (text: string | null | undefined, q: string) => {
+  const flat = (v: string) => v.replace(/\s+/g, "").toLowerCase();
+  return flat(text ?? "").includes(flat(q));
+};
 
 /** 시작일·종료일을 거꾸로 넣었으면 바꿔서 돌려준다 (한 건도 안 나오는 대신 그 기간을 찾는다) */
 export function orderRange<T>(from: T | null, to: T | null, cmp: (a: T, b: T) => number): [T | null, T | null] {

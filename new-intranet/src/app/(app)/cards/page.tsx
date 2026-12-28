@@ -8,7 +8,7 @@ import { idOf, qs, sp, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
 import { CARD_EVENT_LABEL } from "@/lib/cardKinds";
-import { CARD_GENERAL, CARD_SORT, cardTeamOptions, cardUserOptions, cardYearOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
+import { CARD_GENERAL, CARD_SORT, cardTeamOptions, cardUserOptions, cardWriterOptions, cardYearOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
 import { getProject } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
@@ -43,16 +43,18 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
     search: q.search,
     text: q.text,
     user: q.user,
+    writer: q.writer,
     card: q.card,
     kind: q.kind === "event" || (CARD_GENERAL as readonly string[]).includes(q.kind ?? "") ? q.kind : undefined,
   };
   const sort = parseSort(q, CARD_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
-  const [{ list, total, money }, cards, teams, users, years, eventRaw] = await Promise.all([
+  const [{ list, total, money }, cards, teams, users, writers, years, eventRaw] = await Promise.all([
     listCardUses(f, me, (page - 1) * PER, PER, sort),
     listCards(),
     cardTeamOptions(me),
     cardUserOptions(me),
+    cardWriterOptions(me),
     cardYearOptions(me, thisYear, f.year === "all" ? undefined : f.year),
     f.event_num ? getProject(Number(f.event_num)) : undefined,
   ]);
@@ -90,6 +92,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <label>행사명<input name="search" defaultValue={f.search ?? ""} size={14} maxLength={100} /></label>
         <label>업체·사용 내용<input name="text" defaultValue={f.text ?? ""} size={14} maxLength={100} /></label>
         <label>사용자<select name="user" defaultValue={f.user ?? ""}><option value="">전체</option>{[...new Set([...users, f.user ?? ""].filter(Boolean))].map((u) => <option key={u}>{u}</option>)}</select></label>
+        <label>등록자<select name="writer" defaultValue={f.writer ?? ""}><option value="">전체</option>{[...new Set([...writers, f.writer ?? ""].filter(Boolean))].map((u) => <option key={u}>{u}</option>)}</select></label>
         <label>카드<select name="card" defaultValue={f.card ?? ""}><option value="">전체</option>{cards.map((c) => <option key={c.num} value={c.card_num ?? ""}>{c.card_name}{c.stopped ? " (사용 중지)" : ""}</option>)}</select></label>
         {f.event_num && <input type="hidden" name="event_num" value={f.event_num} />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}

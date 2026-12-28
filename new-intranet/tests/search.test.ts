@@ -11,7 +11,7 @@ import { sp } from "@/lib/form";
 import { cmpYmd, parseYmd } from "@/lib/dates";
 import { likeOf, looseOf, orderRange } from "@/lib/sort";
 import { listProjects } from "@/lib/repo/projects";
-import { listCardUses } from "@/lib/repo/cards";
+import { cardWriterOptions, listCardUses } from "@/lib/repo/cards";
 import { countPartners, listPartners } from "@/lib/repo/masters";
 import { findForLedger, LEDGER_FIND_MAX } from "@/lib/repo/ledger";
 
@@ -93,6 +93,21 @@ describe("실제 목록에서", () => {
     const { list, total } = await listCardUses({ search: r.name, event_num: String(r.pro_num) }, admin, 0, 1);
     expect(total).toBe(all);
     expect(list[0]?.project_name).toBe(r.name);
+  });
+  it("법인카드: 등록자로 거르면 그 사람이 등록한 내역만, 빠짐없이 나온다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const names = await cardWriterOptions(admin);
+    expect(names.length).toBeGreaterThan(1);
+    const all = (await listCardUses({}, admin, 0, 1)).total;
+    let sum = 0;
+    for (const w of names) {
+      const { list, total } = await listCardUses({ writer: w }, admin, 0, 5);
+      expect(total, w).toBeGreaterThan(0);
+      expect(list.every((c) => (c.writer ?? "").trim() === w), w).toBe(true);
+      sum += total;
+    }
+    const blank = await n("SELECT COUNT(*) n FROM CARD_USED WHERE TRIM(COALESCE(writer, '')) = ''", []);
+    expect(sum + blank).toBe(all);
   });
   it("프로젝트: 행사일이 없으면 프로젝트 번호 앞 두 자리의 해 목록에 나온다", async (ctx) => {
     if (!up) return ctx.skip();

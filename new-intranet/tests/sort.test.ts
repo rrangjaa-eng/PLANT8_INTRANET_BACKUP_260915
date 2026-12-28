@@ -7,7 +7,7 @@ import { dbUp } from "./dbUp";
 
 import { exec, one, rows } from "@/lib/db";
 import type { Member } from "@/lib/roles";
-import { nextSort, orderSql, parseSort, sortParams, type Sort } from "@/lib/sort";
+import { looseHas, nextSort, orderSql, parseSort, sortList, sortParams, type Sort } from "@/lib/sort";
 import { listProjects, PROJECT_SORT } from "@/lib/repo/projects";
 import { listPayments, PAYMENT_SORT } from "@/lib/repo/payments";
 import { CARD_SORT, listCardUses } from "@/lib/repo/cards";
@@ -49,6 +49,25 @@ describe("정렬 규칙", () => {
     expect(orderSql({ key: "nope", dir: "asc" }, cols, "t.num DESC")).toBe("t.num DESC");
     expect(orderSql({ key: "name", dir: "desc" }, cols, "t.num DESC")).toBe("(t.name) IS NULL, (t.name) DESC, t.num DESC");
     expect(orderSql({ key: "two", dir: "asc" }, cols, "t.num DESC")).toBe("(t.a) IS NULL, (t.a) ASC, (t.b) IS NULL, (t.b) ASC, t.num DESC");
+  });
+  it("화면이 계산한 목록(이월 후보·회계 원장 대조표)도 같은 규칙: 빈 값은 늘 뒤, 같은 값은 원래 순서", () => {
+    const l = [{ k: 1, m: 5 }, { k: 2, m: null }, { k: 3, m: 20 }, { k: 4, m: 5 }, { k: 5, m: -3 }];
+    const cols = { m: (x: (typeof l)[number]) => x.m, t: (x: (typeof l)[number]) => (x.k === 3 ? "" : ["다", "나", "", "가", "라"][x.k - 1]) };
+    const ks = (s: Sort | undefined) => sortList(l, s, cols).map((x) => x.k);
+    expect(ks(undefined)).toEqual([1, 2, 3, 4, 5]);
+    expect(ks({ key: "m", dir: "asc" })).toEqual([5, 1, 4, 3, 2]);
+    expect(ks({ key: "m", dir: "desc" })).toEqual([3, 1, 4, 5, 2]);
+    expect(ks({ key: "t", dir: "asc" })).toEqual([4, 2, 1, 5, 3]);
+    expect(ks({ key: "t", dir: "desc" })).toEqual([5, 1, 2, 4, 3]);
+    expect(ks({ key: "없는칸", dir: "asc" })).toEqual([1, 2, 3, 4, 5]);
+    expect(l.map((x) => x.k)).toEqual([1, 2, 3, 4, 5]); // 받은 목록은 건드리지 않는다
+  });
+  it("화면에서 거르는 이름 찾기도 띄어쓰기·대소문자를 무시한다", () => {
+    expect(looseHas("[26073] Google Cloud CORP", "googlecloud")).toBe(true);
+    expect(looseHas("LGCNS 행사", "lg cns")).toBe(true);
+    expect(looseHas("가나 행사", "%")).toBe(false);
+    expect(looseHas(null, "가")).toBe(false);
+    expect(looseHas("가나", " ")).toBe(true);
   });
   it("주소에는 정렬이 있을 때만 싣는다", () => {
     expect(sortParams(undefined)).toEqual({});
