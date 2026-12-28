@@ -122,6 +122,19 @@ describe("전환 예약·취소는 화면이 본 그 예약에만 (로컬 DB)", 
     expect(await requestCutover(BY, TEST_REF, old)).toContain("상태가 바뀌었습니다");
     expect((await getCutover())?.status).toBe("canceled");
   });
+  it("예약·취소의 변경 기록을 못 적으면 예약·취소도 되돌아간다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await noteSyncState(TEST_REF, null);
+    const fail = async () => { throw new Error("기록 실패"); };
+    const at = cutoverSeen(await getCutover());
+    await expect(requestCutover(BY, TEST_REF, at, fail)).rejects.toThrow("기록 실패");
+    expect(cutoverSeen(await getCutover())).toBe(at);
+    expect(await reqCut(BY)).toBeNull();
+    const seen = cutoverSeen(await getCutover());
+    await expect(cancelCutover(seen, fail)).rejects.toThrow("기록 실패");
+    expect((await getCutover())?.status).toBe("requested");
+    expect(await cancelCutover(seen)).toBeNull();
+  });
 });
 
 describe("되살리는 동안 서버 동작 (로컬 DB)", () => {

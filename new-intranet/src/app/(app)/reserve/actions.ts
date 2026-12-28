@@ -12,7 +12,7 @@ import { audit } from "@/lib/audit";
 import { parseYmd, isoOf } from "@/lib/dates";
 import { removalEffect, RESERVE_MAX, USE_KINDS, USE_STATES, type UseKind, type UseState } from "@/lib/reserveRules";
 import {
-  addReserve, addUse, deleteBill, deleteReserve, deleteUse, getReserve, insertBill, setUseState, updateBill, updateReserve,
+  addReserve, addUse, deleteBill, deleteReserve, deleteUse, getReserve, insertBill, needBill, needReserve, setUseState, updateBill, updateReserve,
   type BillInput, type ReserveInput,
 } from "@/lib/repo/reserve";
 
@@ -58,6 +58,7 @@ export async function editBill(fd: FormData) {
     const me = await requireAdminTeam();
     const id = num(fd, "id");
     const back = backTo(fd, `/reserve/bill/${id}`);
+    await needBill(id);
     const b = billOf(fd);
     await updateBill(id, str(fd, "_ver", 40), b, async (c, before) => {
       await audit(me, { kind: "reserve", action: "수정", num: id, title: "리저브 계산서", before: { client_num: before.client_num, issue_date: before.issue_date, total: before.total, memo: before.memo, moved_from: before.moved.pro_num }, after: b }, c);
@@ -84,6 +85,7 @@ export async function saveReserve(fd: FormData) {
     const id = num(fd, "id");
     const back = backTo(fd, id ? `/reserve/${id}` : `/reserve/bill/${billId}`);
     if (!id && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
+    await (id ? needReserve(id) : needBill(billId));
     const r = reserveOf(fd);
     if (id) {
       await updateReserve(id, str(fd, "_ver", 40), r, async (c, before) => {
@@ -117,6 +119,7 @@ export async function saveUse(fd: FormData) {
     const reserveId = num(fd, "reserve_id");
     const back = backTo(fd, `/reserve/${reserveId}`);
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록했습니다."));
+    await needReserve(reserveId);
     const kind = str(fd, "kind", 10) as UseKind;
     if (!(USE_KINDS as readonly string[]).includes(kind)) throw new FormError("종류를 다시 골라 주세요.");
     const state = (str(fd, "state", 4) || "예정") as UseState;

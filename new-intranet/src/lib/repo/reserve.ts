@@ -37,6 +37,13 @@ const day = (col: string) => `DATE_FORMAT(${col}, '%Y-%m-%d')`;
 /** 지워진 리저브 자료의 화면은 목록으로 보낸다(reserve/[id]·reserve/bill/[id] 화면과 같은 곳) */
 const billGone = (id: number) => new GoneForm(BILL_GONE, `/reserve/bill/${id}`, "/reserve?tab=each");
 const reserveGone = (id: number) => new GoneForm(RESERVE_GONE, `/reserve/${id}`, "/reserve?tab=each");
+/** 고치기 전에 아직 있는지 먼저 본다: 적은 값을 먼저 검사하면, 이미 지워진 자료인데 「금액을 적어 주세요」처럼 고쳐도 소용없는 안내가 나온다. 저장할 때는 잠근 뒤 다시 본다 */
+export async function needBill(id: number) {
+  if (!(await getBill(id))) throw billGone(id);
+}
+export async function needReserve(id: number) {
+  if (!(await getReserve(id))) throw reserveGone(id);
+}
 
 /** 고치기 화면의 지문 칸(fresh.lockFresh). 잠그고 읽는 칸(…_FRESH_COLS)과 화면이 지문을 만드는 값(billVer·reserveVer)이 같은 모양이어야 한다 */
 export const BILL_VER = ["client_num", "issue_date", "total", "memo", "moved_from"] as const;

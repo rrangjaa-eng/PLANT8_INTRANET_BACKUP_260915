@@ -13,6 +13,7 @@ import { exec, nowKst, one, rows, txGone, type Db, pool } from "./db";
 import { likeOf, orderSql, sqlText, type Sort } from "./sort";
 import { errorSummary, logError } from "./log";
 import { maskAccountNo } from "./bankAccount";
+import { restoreHeld } from "./restoreHold";
 
 export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "reserve" | "login";
 type Actor = { neo_id: string; neo_name?: string | null };
@@ -175,6 +176,11 @@ const VIEW_SAME_MIN = 10;
  */
 export async function auditView(actor: Actor, e: { kind: AuditKind; num?: number | null; pro?: number | null; title: string; note?: string }, db: Db = pool()): Promise<boolean> {
   try {
+    // DB 를 되살리는 동안 DB 에 적은 것은 곧 사라진다: 로그인과 같이 서버 로그에만 남긴다
+    if (await restoreHeld(undefined, db)) {
+      console.log(`[audit] 되살리는 중 열람 ${actor.neo_id || "-"} ${e.kind} ${e.num ?? ""}`.trim());
+      return false;
+    }
     const now = nowKst();
     const note = (e.note ?? "").slice(0, 1000);
     const dup = await one(
