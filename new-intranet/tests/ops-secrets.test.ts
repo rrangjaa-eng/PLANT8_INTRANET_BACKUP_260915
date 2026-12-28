@@ -116,6 +116,26 @@ describe("비밀 바꾸기 스크립트(rotate-secret.sh)를 가짜 gcloud 로 �
           expect(again.now.secrets[D], at).toBe(6);
         }
   }, 300_000);
+  it("명령이 실패로 답해도 안 바뀌었다고 단정하지 않는다: 웹·가져오기는 실제로 쓰는 판을 다시 읽어 알리고, 볼 수 없는 것은 이미 됐을 수 있다고 한다", () => {
+    const cases: ["session" | "db", string, done: RegExp, not: RegExp, from?: Web][] = [
+      ["session", "SESSION_SECRET_PREV=", /웹은 이미 새 판\(4판\)을 씁니다/, /웹은 아직 예전 판\(3판\)을 씁니다/],
+      ["db", "services update ", /웹은 이미 새 판\(6판\)을 씁니다/, /웹은 아직 예전 판\(5판\)을 씁니다/],
+      ["db", "--update-secrets", /자동 가져오기는 이미 새 판\(6판\)을 씁니다/, /자동 가져오기는 아직 예전 판\(5판\)을 씁니다/,
+        base({ env: { SESSION_SECRET: "3", DB_PASSWORD: "6" }, secrets: { [S]: 3, [D]: 6 }, job: "5", db: ["pw6", "pw5"], marks: { "p8-db": "5-6-move" } })], // 웹까지 옮긴 뒤
+      ["db", "--retain-password", /이미 들어갔을 수 있습니다/, /이미 들어갔을 수 있습니다/],
+      ["db", "--discard-dual-password", /이미 막혔을 수 있습니다/, /이미 막혔을 수 있습니다/],
+      ["db", "versions add", /이미 만들어졌으면/, /이미 만들어졌으면/],
+    ];
+    // 지금 판으로 고정돼 있어 준비 단계는 바꿀 것이 없다
+    for (const [what, step, done, not, from] of cases)
+      for (const [how, re] of [["failAfter", done], ["failOn", not]] as const) {
+        const r = rotate(what, from ?? base(), { [how]: step });
+        expect(r.status, `${how} ${step}`).toBe(1);
+        expect(r.stdout, `${how} ${step}`).toMatch(re);
+        expect(r.stdout).toContain("같은 명령을 다시 돌리");
+        expect(r.stdout, `${how} ${step}`).not.toMatch(/바꾸지 못했습니다|옮기지 못했습니다|막지 못했습니다|넣지 못했습니다|만들지 못했습니다/);
+      }
+  }, 120_000);
   it("session: 어느 단계에서 멈춰도 새 키는 하나만 만들고, 끝까지 확인한 뒤에만 기록을 지운다", () => {
     for (const how of ["failOn", "failAfter"] as const)
       for (const step of ["-add", "-move", "--remove-labels", "versions add", "SESSION_SECRET_PREV=", "--remove-secrets", "logging read"]) {
