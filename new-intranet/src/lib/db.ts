@@ -257,7 +257,13 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
       throw e;
     }
   } finally {
-    if (locked && !broken) await conn.query("SELECT RELEASE_LOCK(?)", [lock!.name]).catch(() => undefined);
+    // 잠금 풀기가 실패한 연결을 묶음에 돌려보내면 그 연결이 이름 잠금을 쥔 채 남아 같은 잠금의 저장이 모두 막힌다 → 버려서 함께 푼다
+    if (locked && !broken) {
+      await conn.query("SELECT RELEASE_LOCK(?)", [lock!.name]).catch(() => {
+        broken = true;
+        conn.destroy();
+      });
+    }
     if (!broken) conn.release();
   }
 }

@@ -109,9 +109,11 @@ describe("DB 연결 묶음", () => {
 
   it("교착으로 되돌려진 저장은 한 번 다시 해서 둘 다 끝난다", async (ctx) => {
     if (!up) return ctx.skip();
+    let triesA = 0;
     let triesB = 0;
     // A: 1번 → 2번, B: 2번 → 1번 차례로 잠가 일부러 엇갈리게 한다
     const a = tx(async (c) => {
+      triesA++;
       await one(`SELECT id FROM ${T} WHERE id = 1 FOR UPDATE`, [], c);
       await sleep(300);
       await exec(`UPDATE ${T} SET v = v + 1 WHERE id = 2`, [], c);
@@ -124,8 +126,32 @@ describe("DB 연결 묶음", () => {
     });
     const got = await Promise.allSettled([a, b]);
     expect(got.map((g) => g.status)).toEqual(["fulfilled", "fulfilled"]);
-    // 둘 중 하나는 교착으로 되돌려졌다가 다시 했다(어느 쪽인지는 DB가 고른다)
-    expect(triesB).toBeGreaterThanOrEqual(1);
+    // 둘 중 하나는 교착으로 되돌려졌다가 다시 했다(어느 쪽인지는 DB가 고른다): 모두 세 번 돌았다
+    expect(triesA + triesB).toBe(3);
+  });
+  it("이름 잠금 풀기가 실패한 연결은 묶음에 돌려보내지 않고 버려서 잠금도 함께 푼다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const lock = { name: "plant8_test_release_fail", busy: () => new Error("잠금 기다림") };
+    await tx(async (c) => {
+      // 잠금 풀기 질의만 실패하게 만든다(연결이 반쯤 끊긴 경우)
+      const real = c.query.bind(c) as (...a: unknown[]) => unknown;
+      (c as unknown as { query: (...a: unknown[]) => unknown }).query = (...a: unknown[]) =>
+        String(a[0]).includes("RELEASE_LOCK") ? Promise.reject(new Error("끊김")) : real(...a);
+    }, lock);
+    // 버린 연결이 DB 에서 정리되면 다른 연결이 같은 잠금을 바로 얻는다
+    const other = await mysql.createConnection(connectionOptions());
+    try {
+      let got = 0;
+      for (let i = 0; i < 20 && got !== 1; i++) {
+        const [r] = await other.query("SELECT GET_LOCK(?, 0) g", [lock.name]);
+        got = Number((r as { g: number }[])[0].g);
+        if (got !== 1) await sleep(100);
+      }
+      expect(got).toBe(1);
+    } finally {
+      await other.query("SELECT RELEASE_LOCK(?)", [lock.name]).catch(() => undefined);
+      await other.end();
+    }
   });
 });
 
