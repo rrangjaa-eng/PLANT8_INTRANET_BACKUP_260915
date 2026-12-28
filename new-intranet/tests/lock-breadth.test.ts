@@ -11,12 +11,14 @@ import { dbUp } from "./dbUp";
 import { exec, one, pool, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { verOf } from "@/lib/ver";
+import type { Member } from "@/lib/roles";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { getPayment, lockPaymentWithLines, PAYMENT_LOCK_TX } from "@/lib/repo/payments";
 import { CLIENT_VER, getClient, holdCard, holdClient, insertCard, insertCate1, renameCate1, updateCard, updateClient } from "@/lib/repo/masters";
 
 const T = "__t_breadth";
 const PRO = 990917;
+const admin = { neo_id: `${T}_a`, neo_name: "관리", neo_team: "경영관리", neo_subteam: "경영관리", neo_manager: "팀장아님" } as Member;
 let up = false;
 let pay = 0, l1 = 0, l2 = 0, cardA = 0, cardB = 0, clientB = 0, cate = 0;
 
@@ -40,6 +42,7 @@ beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
   await applySchema(pool());
+  await exec("INSERT INTO fone_project (pro_num, project_name) VALUES (?, ?) ON DUPLICATE KEY UPDATE project_name = VALUES(project_name)", [PRO, T]);
   const line = async () =>
     (await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_remark, quo_company, cate1_name, app_date) VALUES (?, ?, '업체', '다른 분류', '2026-12-17 00:00:00')", [PRO, T])).insertId;
   l1 = await line();
@@ -58,6 +61,7 @@ afterAll(async () => {
   await exec("DELETE FROM app_payment_line WHERE pay_num = ?", [pay]);
   await exec("DELETE FROM QUOTATION_PAYMENT WHERE remark = ?", [T]);
   await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
+  await exec("DELETE FROM fone_project WHERE pro_num = ? AND project_name = ?", [PRO, T]);
   await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [`${T}%`]);
   await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [`${T}%`]);
   await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_num = ?", [cate]);
@@ -71,7 +75,7 @@ describe("페이먼트를 잠가 읽은 줄 목록", () => {
     return tx(async (c) => {
       await getPayment(pay, c); // 결재 화면처럼 잠그기 전에 읽는다
       await tx((o) => setPaymentLines(pay, [l2], o));
-      return (await lockPaymentWithLines(pay, c))?.line_nums;
+      return (await lockPaymentWithLines(pay, admin, c))?.line_nums;
     }, undefined, opt);
   }
   it("결재·삭제가 쓰는 격리 수준(PAYMENT_LOCK_TX)에서는 그사이 바뀐 지금 줄을 잠그고 돌려준다", async (ctx) => {

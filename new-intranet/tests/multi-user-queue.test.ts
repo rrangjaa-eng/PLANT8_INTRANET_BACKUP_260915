@@ -32,7 +32,7 @@ import type { Member } from "@/lib/roles";
 import {
   canCancelRequest, isProjectReject, paymentActions, paymentStage, paymentStepNow, payoutPassed, projectActions, projectReturned, requestTransition, type PaymentAction, type PaymentFlags,
 } from "@/lib/rules";
-import { applyPaymentAction, countPayments, getPayment, listPayments, nextAwaiting, PAYMENT_BODY, paymentUnfinished, QUEUE_ORDER, saveDueChecked, savePayment } from "@/lib/repo/payments";
+import { applyPaymentAction, deletePayment, countPayments, getPayment, listPayments, nextAwaiting, PAYMENT_BODY, paymentUnfinished, QUEUE_ORDER, saveDueChecked, savePayment } from "@/lib/repo/payments";
 import { accountEdited, auditDue, dueChanges, sameMoneyOf } from "@/lib/repo/paymentSigns";
 import { changedSinceReject } from "@/lib/repo/paymentReject";
 import { awaitingCount } from "@/lib/repo/awaiting";
@@ -121,7 +121,8 @@ beforeAll(async () => {
   if (!up) return;
   await dropMembers();
   // 앞서 중간에 멈춘 시험이 남긴 프로젝트
-  for (const x of await rows<{ pro_num: number }>("SELECT pro_num FROM fone_project WHERE project_name = '__큐행사'")) {
+  const left = "SELECT pro_num FROM fone_project WHERE project_name = '__큐행사' UNION SELECT pro_num FROM QUOTATION_PAYMENT WHERE pay_wirteid LIKE '\\_\\_q\\_%'";
+  for (const x of await rows<{ pro_num: number }>(left)) {
     await cleanPays(x.pro_num);
     await deleteProject(x.pro_num);
   }
@@ -288,6 +289,22 @@ describe("결재 흐름 (로컬 DB)", () => {
     expect(e?.after).toMatch(/7777$/);
     expect(e?.after).not.toContain("999");
     expect(await accountEdited(CO, addDaysIso(kstTodayIso(), 40))).toBeNull();
+  });
+  it("화면을 연 뒤 담당 팀이 바뀌면 저장·결재·요청 취소·삭제를 모두 막는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await pay(staff, "555,000"), draft = await pay(staff, "556,000", false);
+    await exec("UPDATE fone_project SET subteam = '__q다른팀' WHERE pro_num = ?", [pro]);
+    try {
+      const gone = /담당 팀이나 공통 여부가 바뀌어/;
+      await expect(pay(staff, "557,000")).rejects.toThrow(gone);
+      await expect(act(n, "leaderApprove", lead)).rejects.toThrow(gone);
+      await expect(act(n, "requestCancel", staff)).rejects.toThrow(gone);
+      await expect(deletePayment(draft, staff)).rejects.toThrow(gone);
+      expect(await getPayment(draft)).toBeTruthy();
+      expect(await act(n, "adminApprove", admin)).toBeTruthy(); // 관리팀은 팀과 상관없이 볼 수 있다
+    } finally {
+      await exec("UPDATE fone_project SET subteam = ? WHERE pro_num = ?", [T, pro]);
+    }
   });
   it("프로젝트 반려: 승인 칸이 모두 풀리고 사유가 목록에 남으며, 차례가 바뀌었으면 하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();

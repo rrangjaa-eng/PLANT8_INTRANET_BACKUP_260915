@@ -195,7 +195,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       <div className="head noprint">
         <h1>페이먼트 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">새로 쓰기</small>}</h1>
         <div className="row-actions">
-          {next && <Link className={canDecide ? "btn" : "btn primary"} href={`/payments/request?num=${next.num}`}>다음 결재 건 ({next.left}건 남음)</Link>}
+          {next && <Link className={canDecide ? "btn" : "btn primary"} href={`/payments/request?num=${next.num}`}>다음 결재 건 ({next.left}건)</Link>}
           {/* 인쇄 문서는 저장된 요청서로 만든다. 새로 쓰는 중에는 저장된 것이 없어 단추를 두지 않는다.
               칸을 고쳤거나 항목 실행가·업체가 바뀌어 다시 채운 화면은 「저장 뒤 인쇄」로 막힌다(→  lib/unsaved) */}
           {existing && <PrintButton />}

@@ -120,7 +120,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         <label>연도
           <select name="gyear" defaultValue={f.gyear}>
             <option value="all">전체</option>
-            <option value={firstYear}>{thisYear} + 안 끝난 건</option>
+            <option value={firstYear}>{thisYear} + 미완료 건</option>
             {years.map((y) => <option key={y}>{y}</option>)}
           </select>
         </label>
@@ -166,7 +166,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="back" value={back} />
           <PickAll form={DUES} name="pick" />
           <label>지급예정일 <DateInput name="due_date" required {...DATE_RANGE} /></label>
-          <button className="btn small" type="submit">고른 건 한 번에 저장</button>
+          <button className="btn small" type="submit">선택 건 일괄 저장</button>
         </ActionForm>
       )}
       <div className="tbl-wrap m-cards m-payments">

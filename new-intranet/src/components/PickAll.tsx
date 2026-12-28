@@ -20,7 +20,7 @@ export function PickAll({ form, name }: { form: string; name: string }) {
   return (
     <label className="inline">
       <input ref={ref} type="checkbox" checked={n.on > 0 && n.on === n.all} onChange={(e) => { const v = e.target.checked; boxes().forEach((b) => (b.checked = v)); count(); }} />
-      이 쪽 모두 고르기 <b>{n.on}건</b>
+      이 페이지 모두 선택 <b>{n.on}건</b>
     </label>
   );
 }

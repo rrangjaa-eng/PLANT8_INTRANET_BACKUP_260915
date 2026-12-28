@@ -2,7 +2,7 @@ import { addDaysIso, cmpYmd, isoOf, kstTodayIso, parseYmd } from "../dates";
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { amountMatchSql, PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderRange, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
-import { isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, teamName, type Member } from "../roles";
+import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, teamName, type Member } from "../roles";
 import { deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { AUTO_PASS_ACTION, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, ownPaymentRule, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStage, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
@@ -106,7 +106,7 @@ export const getPayments = async (nums: number[], db: Db = pool()) =>
 const lockPayment = (num: number, db: Db) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ? FOR UPDATE`, [num], db);
 
 /**
- * 결재·삭제처럼 페이먼트와 그 줄을 함께 바꿀 때 잠그는 차례: 줄 → 페이먼트.
+ * 결재·삭제처럼 페이먼트와 그 줄을 함께 바꿀 때 잠그는 차례: 프로젝트 → 줄 → 페이먼트.
  * 잠금 차례는 어디서나 프로젝트 → 견적 줄 → 페이먼트 → 법인카드 사용이다(decisions.md 「잠그는 차례」).
  * 저장(savePayment)은 줄부터 잠그는데 결재는 페이먼트부터 잠가, 같은 페이먼트를 동시에 저장·승인하면 드물게 서로 기다리다 「다시 시도」로 끝났다.
  * 줄 목록을 먼저 (잠그지 않고) 읽어 그 줄을 잠근 뒤 페이먼트를 잠그고, 그사이 묶인 줄이 바뀌었으면 다시 한다.
@@ -118,11 +118,22 @@ const lockPayment = (num: number, db: Db) => one<Payment>(`${PAYMENT_SELECT} WHE
  */
 export const PAYMENT_LOCK_TX = { readCommitted: true };
 
-export async function lockPaymentWithLines(num: number, c: Db): Promise<Payment | undefined> {
+/**
+ * 페이먼트를 저장·결재·삭제하기 전에 프로젝트를 먼저 잠그고, 지금도 볼 수 있는 프로젝트인지 잠근 값으로 다시 본다.
+ * 화면·동작이 처음 확인한 뒤 담당 팀이 바뀌거나 공통이 풀리면, 잠근 줄·페이먼트만 봐서는 권한이 없어진 것을 모른다.
+ */
+async function lockSeenProject(proNum: number, me: Member, c: Db) {
+  const p = await one<{ subteam: string | null; common_project: string | null }>("SELECT subteam, common_project FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
+  if (!p) throw new FormError("그사이 삭제된 프로젝트입니다.");
+  if (!canSeeProject(me, p)) throw new FormError("그사이 프로젝트의 담당 팀이나 공통 여부가 바뀌어 이 프로젝트의 페이먼트를 다룰 수 없습니다.");
+}
+
+export async function lockPaymentWithLines(num: number, me: Member, c: Db): Promise<Payment | undefined> {
   // 다음 회차의 기준은 잠가 읽은 행(p)이다
   let peek = await getPayment(num, c);
   for (let i = 0; i < 3; i++) {
     if (!peek) return undefined;
+    await lockSeenProject(peek.pro_num, me, c);
     if (peek.line_nums.length) await lockLines(peek.pro_num, peek.line_nums, c);
     const p = await lockPayment(num, c);
     if (!p || (p.pro_num === peek.pro_num && p.line_nums.join(",") === peek.line_nums.join(","))) return p;
@@ -515,6 +526,7 @@ export async function savePayment(opts: {
 }): Promise<number> {
   const { existing, proNum, lineNums, input, writer, leaderId, actor } = opts;
   return tx(async (c) => {
+    await lockSeenProject(proNum, actor, c);
     const lines = await lockLines(proNum, lineNums, c);
     if (!lines.length || lines.length !== lineNums.length)
       throw new FormError("페이먼트로 올릴 항목을 찾을 수 없습니다. 그사이 항목이 지워졌을 수 있습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.");
@@ -630,7 +642,7 @@ export async function applyPaymentAction(
   due?: string,
 ): Promise<(Payment & { dueBefore?: string; ceoPassed?: boolean }) | null> {
   return tx(async (c) => {
-    const p = await lockPaymentWithLines(num, c);
+    const p = await lockPaymentWithLines(num, actor, c);
     if (!p || !paymentActions(actor, p).includes(action)) return null;
     const t = paymentTransition(action, p);
     const undo = t.needsReason || action === "requestCancel";
@@ -677,7 +689,7 @@ async function ceoWriterOf(p: Payment, c: Db): Promise<Member | undefined> {
 
 export async function deletePayment(num: number, actor: Member): Promise<Payment | null> {
   return tx(async (c) => {
-    const p = await lockPaymentWithLines(num, c);
+    const p = await lockPaymentWithLines(num, actor, c);
     if (!p || !paymentActions(actor, p).includes("delete")) return null;
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [p.num], c);
     // 이 번호에 붙여 둔 기록도 함께 지운다 (남으면 나중에 같은 번호의 다른 건에 붙는다)

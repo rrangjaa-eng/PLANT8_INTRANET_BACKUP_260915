@@ -335,13 +335,13 @@ td.step { position: relative; white-space: nowrap; }
   td.step > * { display: inline-block; vertical-align: middle; }
   td.step .row-actions.tight { display: inline-flex; flex-wrap: nowrap; gap: 3px; margin: 0; }
   td.step > .chip + .row-actions.tight, td.step > .chip + .sub + .row-actions.tight { margin-left: 4px; }
-  td.step details.reject summary::-webkit-details-marker { display: none; }
+  td:is(.step, .m-step) details.reject summary::-webkit-details-marker { display: none; }
 }
 /* 반려 사유 칸: 좁은 칸을 밀어내지 않고 단추 아래에 작은 창으로 뜬다.
    화면 기준(fixed)으로 띄워 표 틀의 넘침 자르기에 잘리지 않는다. 자리(--pop-top·--pop-left)는 RejectBox 가 단추 위치로 정한다 */
-td.step details.reject[open] { display: inline-block; }
-td.step details.reject[open] > form { position: fixed; top: var(--pop-top, 0); left: var(--pop-left, 0); z-index: 20; width: 260px; margin: 0; padding: 8px; background: #fff; border: 1px solid #999; box-shadow: 0 2px 8px rgba(0,0,0,.25); flex-direction: column; text-align: left; white-space: normal; }
-td.step details.reject[open] > form label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+td:is(.step, .m-step) details.reject[open] { display: inline-block; }
+td:is(.step, .m-step) details.reject[open] > form { position: fixed; top: var(--pop-top, 0); left: var(--pop-left, 0); z-index: 20; width: 260px; margin: 0; padding: 8px; background: #fff; border: 1px solid #999; box-shadow: 0 2px 8px rgba(0,0,0,.25); flex-direction: column; text-align: left; white-space: normal; }
+td:is(.step, .m-step) details.reject[open] > form label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
 td.name a { font-weight: 400; }
 td.code { font-variant-numeric: tabular-nums; }
 /* 결재 단추가 있는 칸은 「대기」 글자를 숨겨 한 줄로 */
@@ -706,8 +706,8 @@ td.n.plus { color: #1e7a12; }
 
   /* 반려 사유: 화면 아래에서 올라오는 창. 어두운 바깥을 누르면 닫힌다 */
   .m-page details.reject[open] > summary::before { content: ""; position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.4); cursor: default; }
-  .m-page details.reject[open] > form, .m-page td.step details.reject[open] > form { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 61; width: auto; margin: 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; background: #fff; border: 0; border-radius: 14px 14px 0 0; box-shadow: 0 -4px 20px rgba(0,0,0,.25); text-align: left; white-space: normal; }
-  .m-page details.reject[open] > form label, .m-page td.step details.reject[open] > form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+  .m-page details.reject[open] > form, .m-page td:is(.step, .m-step) details.reject[open] > form { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 61; width: auto; margin: 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; background: #fff; border: 0; border-radius: 14px 14px 0 0; box-shadow: 0 -4px 20px rgba(0,0,0,.25); text-align: left; white-space: normal; }
+  .m-page details.reject[open] > form label, .m-page td:is(.step, .m-step) details.reject[open] > form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .m-page details.reject > form select, .m-page details.reject > form input { width: 100%; }
 
   /* ── 표를 카드 목록으로: .tbl-wrap.m-cards(목록)와 table.m-lines(문서 안의 줄 표) ── */
@@ -999,8 +999,21 @@ details.turn > summary { cursor: pointer; list-style: none; text-decoration: und
 details.turn > summary::-webkit-details-marker { display: none; }
 details.turn[open] > summary { font-weight: 600; }
 .reject-what { margin: 0 0 6px; font-weight: 700; }
-.due-moved { display: block; color: var(--bad-text); font-size: 12px; }
+.sub.due-moved { display: block; color: var(--bad-text); font-size: 12px; }
 .copy-state { margin-left: 6px; color: var(--muted); }
+/* 프로젝트 목록의 승인 칸은 좁다: 승인·반려 두 단추를 위아래로 */
+.m-projects td.m-step .row-actions.tight { flex-direction: column; align-items: stretch; }
+/* 고르기 칸이 있는 줄도 날짜와 저장이 한 줄에. 폼은 칸을 차지하지 않는다(단추는 form 으로 이어져 있다) */
+td.due .due-edit:has(input[name=pick]) { display: grid; grid-template-columns: repeat(3, auto); justify-content: center; align-items: center; gap: 2px 4px; }
+td.due input[name=pick] { width: 16px; height: 16px; margin: 0; }
+td.due .due-edit:has(input[name=pick]) form { grid-column: 1 / -1; order: 1; }
+td.due .due-edit:has(input[name=pick]) form:not(:has(.error)) { position: absolute; }
+td.due .due-edit:has(input[name=pick]) .due-unsaved { grid-column: 2 / -1; }
+@media (max-width: 760px) {
+  .m-cards td.due .due-edit:has(input[name=pick]) { grid-template-columns: auto minmax(0, 1fr) auto; justify-content: stretch; gap: 4px 10px; }
+  .m-cards td.due input[name=pick] { width: 22px; height: 22px; }
+  .m-cards td.due .due-edit:has(input[name=pick]) input[type=date] { width: 100%; min-width: 0; }
+}
 .due-many { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; }
 .due-many label { display: inline-flex; align-items: center; gap: 6px; }
 .pre { white-space: pre-wrap; }
