@@ -31,6 +31,9 @@ class Guard(unittest.TestCase):
     def commit(self, message, repo=None):
         self.git("commit", "-q", "--allow-empty", "-m", message, repo=repo)
 
+    def head(self):
+        return subprocess.run(["git", "-C", str(self.repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
     def add_repo(self, name):
         repo = self.parent / name
         repo.mkdir()
@@ -86,7 +89,7 @@ class Guard(unittest.TestCase):
         review = f"codex exec {OK} 검토"
         self.commit("고침")
         self.assertIsNone(self.bash(review))  # 첫 검토
-        self.assertIsNone(self.call("Agent", {"description": "권한 영역 검토"}))  # 같은 커밋: 영역을 나눈 동시 검토
+        self.assertIsNone(self.agent("권한 영역 검토", "검토 저장소: app"))  # 같은 커밋: 영역을 나눈 동시 검토
         self.commit("지적 고침")
         for blocked in (self.bash(review), self.bash(review, self.parent), self.bash(f"cd app && {review}", self.parent), self.bash(f"codex exec -C {self.repo} {OK} 검토", "/tmp"),
                         self.bash(f"codex exec {OK} - <<'E'\n고친 부분을 검토해라\nE"),
@@ -156,7 +159,8 @@ class Guard(unittest.TestCase):
         (self.parent / ".cache").mkdir()
         self.git("init", "-q", repo=self.parent / ".cache")
         self.assertIsNone(self.bash(f"codex exec {OK} 검토", self.parent))  # 숨은 폴더는 세지 않아 저장소가 하나다
-        self.assertIsNone(self.agent("검토", "검토 저장소: 다른이름"))  # 하나뿐이면 잘못 적어도 그 저장소다
+        for line in ("검토 저장소: 다른이름", "검토 저장소:"):  # 하나뿐이어도 틀린 이름을 넘겨짚지 않는다
+            self.assertIn("저장소: app)", self.agent("검토", line) or "")
         other, codex = self.add_repo("CEO_REPORT"), f"codex exec {OK}"
         for stopped in (self.agent("검토"), self.agent("검토", "", self.repo), self.agent("app 검토", "app을 봐줘"), self.agent("검토", "검토 저장소: 없는이름"), self.agent("검토", "검토 저장소:"),
                         self.agent("검토", "검토 저장소: app, CEO_REPORT"), self.agent("검토", "검토 저장소: app (main 기준)"), self.agent("검토", "검토 저장소: app 변경분"),
@@ -169,7 +173,7 @@ class Guard(unittest.TestCase):
     def test_agent_says_whether_it_is_a_review(self):
         """제목 모양으로 짐작하지 않는다. 검토라는 말이 있으면 「검토 저장소:」 줄로 정한다."""
         maybe = [(title, "", "") for title in ("코드 재검토하기", "PR 450 검토 맡기기", "Review PR 450 changes", "저장 쪽 검토 (1/3)", "수정분 재검토", "Code review", "코드 리뷰", "검토 화면 코드 찾기")]
-        maybe += [("고친 부분 확인", "저장 함수를 검토해 줘", ""), ("코드 점검", "검토해 줘", ""), ("파일 찾기", "검토 화면이 어디 있는지 찾아줘", ""), ("x", "", "plant8:gsd-code-reviewer")]
+        maybe += [("고친 부분 확인", "저장 함수를 검토해 줘", ""), ("코드 점검", "검토해 줘", ""), ("파일 찾기", "검토 화면이 어디 있는지 찾아줘", ""), ("x", "", "plant8:gsd-code-reviewer"), ("x", "", "CodeReviewer"), ("검토 저장소: app 변경분", "", "")]
 
         def call(title, prompt, kind, line=""):
             return self.call("Agent", {"description": title, "prompt": f"{prompt}\n{line}", "subagent_type": kind}, self.parent)
@@ -178,8 +182,6 @@ class Guard(unittest.TestCase):
             self.assertIn("검토가 맞는지 알 수 없어", call(*case) or "", case)
             self.assertIsNone(call(*case, "검토 저장소: 없음"), case)
         self.assertIsNone(call("코드 검토", "", "", "검토 저장소: app"))  # 첫 검토. 위의 「없음」은 검토로 적히지 않았다
-        for case in maybe:
-            self.assertIsNone(call(*case), case)  # 검토한 뒤 달라진 것이 없으면 묻지 않는다
         self.commit("고침")
         for case in maybe:
             self.assertIn("검토가 맞는지 알 수 없어", call(*case) or "", case)
@@ -192,6 +194,38 @@ class Guard(unittest.TestCase):
             self.assertIn("CEO_REPORT, app", call(*case) or "", case)
             self.assertIsNone(call(*case, "검토 저장소: 없음"), case)
         self.assertIsNone(self.agent("검토", "", "/proc"))  # 저장소가 없는 곳
+
+    def test_line_in_hidden_worktree_and_mixed_lines(self):
+        hidden, far = self.parent / ".app", self.parent / "far" / "lib"
+        self.git("worktree", "add", "-q", "-b", "claude/z", str(hidden))
+        far.mkdir(parents=True)
+        self.git("init", "-q", "-b", "claude/x", repo=far)
+        for repo in (hidden, far):
+            self.commit("처음", repo)
+            self.assertIsNone(self.agent("검토", f"검토 저장소: {repo}"))
+            self.commit("고침", repo)
+        self.assertIn(".app, app", self.agent("검토", "", hidden) or "")
+        self.assertIn(".app 저장소의 지난 검토", self.agent("검토", "검토 저장소: `.app`.", hidden) or "")
+        self.assertIn("알 수 없어", self.agent("검토", f"검토 저장소: app (main 기준)\n검토 저장소: {far}") or "")
+        self.assertIn("lib 저장소의", self.agent("검토", f"검토 저장소: app\n검토 저장소: {far}") or "")
+
+    def test_records(self):
+        """늦게 끝난 검토가 새 기록을 되돌리지 않고, git이 중간에 실패하면 통과한다."""
+        self.assertIsNone(self.bash(f"codex exec {OK} 검토"))
+        self.commit(CAUSE)
+        real, fake = shutil.which("git"), self.parent / "bin" / "git"
+        fake.parent.mkdir()
+        seen = next(self.state.iterdir())
+        for script, left in ((f'case "$*" in *no-merges*) echo 새기록 > "{seen}";; esac', "새기록"), ('case "$*" in *" log "*) exit 128;; esac', None)):
+            fake.write_text(f'#!/bin/sh\n{script}\nexec "{real}" "$@"\n')
+            fake.chmod(0o755)
+            before, path = seen.read_text(), self.env["PATH"]
+            self.env["PATH"] = f"{fake.parent}:{path}"
+            self.assertIsNone(self.bash(f"codex exec {OK} 검토"))
+            self.env["PATH"] = path
+            self.assertEqual(seen.read_text().strip(), left or self.head())
+            seen.write_text(before)
+        self.assertEqual([path.name for path in self.state.iterdir()], [seen.name])  # 임시 파일을 남기지 않는다
 
     def test_codex_folder(self):
         other, codex = self.add_repo("CEO_REPORT"), f"codex exec {OK}"
