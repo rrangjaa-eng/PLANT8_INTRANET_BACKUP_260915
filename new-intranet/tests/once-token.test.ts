@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import { claimRow, firstTime, noteRow, newOnce, reply, run } from "@/lib/action";
 import { isOnceToken as isToken, newOnceToken as newToken } from "@/lib/onceToken";
-import { FormError } from "@/lib/form";
+import { autoField, FormError } from "@/lib/form";
 import { DuplicateSubmit, keepResult } from "@/lib/once";
 import { movedAway } from "@/components/FormKeeper";
 import { sendDone, sendToken, sentValues } from "@/components/sendOnce";
@@ -395,6 +395,28 @@ describe("두 번 눌림 방지 표", () => {
     expect([await hits(t), await hits(other)]).toEqual([1, 1]);
     // 하나 더 만들 수 없는 저장(이미 페이먼트로 묶인 항목 등)은 묻지 않고 처음 것의 화면으로 보낸다
     expect(decodeURIComponent(await urlOf(save(t, "나", true)))).toMatch(/;\/things\/8\?error=(?!.*again=)/);
+  });
+
+  it("사람이 고치지 않은 것(돌아갈 주소, 화면이 세어 넣은 순서)만 달라졌으면 묻지 않는다. 사람이 고친 순서는 다른 내용이다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const save = (t: string, v: Record<string, string>) => {
+      const fd = form(t);
+      for (const [k, x] of Object.entries(v)) fd.set(k, x);
+      return run(fd, async () => {
+        if (!(await firstTime(fd))) redirect("/form?msg=x");
+        await tx((c) => exec(`INSERT INTO ${HIT} (token) VALUES (?)`, [t], c));
+        redirect("/things/8?msg=ok");
+      });
+    };
+    const auto = fresh(), typed = fresh(), A = autoField("align");
+    await urlOf(save(auto, { title: "가", back: "/cards?year=2026", align: "5", [A]: "5" }));
+    expect(decodeURIComponent(await urlOf(save(auto, { title: "가", back: "/cards", align: "6", [A]: "6" })))).toContain("/things/8?msg=이미 저장되었습니다");
+    for (const v of [{ align: "9" }, { align: "" }, { title: "나" }]) expect(await urlOf(save(auto, { title: "가", align: "6", [A]: "6", ...v })), JSON.stringify(v)).toContain("again=1");
+    await urlOf(save(typed, { title: "가", align: "9", [A]: "5" }));
+    expect(await urlOf(save(typed, { title: "가", align: "9", [A]: "10" }))).not.toContain("again=1");
+    expect(await urlOf(save(typed, { title: "가", align: "10", [A]: "10" }))).toContain("again=1");
+    expect([await hits(auto), await hits(typed)]).toEqual([1, 1]);
+    expect(fs.readFileSync(path.resolve(__dirname, "../src/app/(app)/settings/categories/page.tsx"), "utf8")).toMatch(/name=\{autoField\("align"\)\} value=\{nextAlign\}/);
   });
 
   it("표를 맡기고 트랜잭션 없이 저장하면 시험에서 멈춘다(표가 적히지 않아 두 번 저장을 못 막는 실수)", async (ctx) => {

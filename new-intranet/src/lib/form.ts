@@ -139,3 +139,6 @@ export function backTo(fd: FormData, base: string): string {
 export const rowBack = (base: string, keep: Parameters<typeof qs>[0], editing: number | undefined, open: boolean) =>
   (id: number, gone = false) =>
     base + qs({ ...keep, ...(!open || (gone && id === editing) ? {} : editing === undefined ? { new: 1 } : { edit: editing }) });
+
+/** 화면이 세어 미리 넣은 값(다음 순서 등)을 함께 보내는 숨은 칸의 이름. 등록이 다시 왔을 때 사람이 고친 값인지 가린다(action.firstTime) */
+export const autoField = (name: string) => `_auto_${name}`;
