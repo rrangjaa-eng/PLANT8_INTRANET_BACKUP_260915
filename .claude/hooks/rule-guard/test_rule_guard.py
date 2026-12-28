@@ -194,6 +194,10 @@ class Guard(unittest.TestCase):
             self.assertIn("CEO_REPORT, app", call(*case) or "", case)
             self.assertIsNone(call(*case, "검토 저장소: 없음"), case)
         self.assertIsNone(self.agent("검토", "", "/proc"))  # 저장소가 없는 곳
+        (self.parent / "notes").mkdir()  # 저장소 밖에서는 바로 아래만 본다. 옆 저장소는 절대 경로로 적는다
+        self.assertIsNone(self.agent("검토", "", self.parent / "notes"))
+        self.assertIn("절대 경로로", self.agent("검토", "검토 저장소: app", self.parent / "notes") or "")
+        self.assertIn("app 저장소의", self.agent("검토", f"검토 저장소: {self.repo}", self.parent / "notes") or "")
         self.assertIn("가까이에 없음", self.agent("검토", f"검토 저장소: {self.repo}\n검토 저장소: 틀린이름", "/proc") or "")
 
     def test_line_in_hidden_worktree_and_mixed_lines(self):
