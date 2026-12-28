@@ -1,45 +1,16 @@
 "use client";
-import { useEffect, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { copyLine, moveLine } from "@/app/(app)/projects/lineActions";
-import type { Reply } from "@/lib/action";
-import { newOnceToken } from "@/lib/onceToken";
+import { lineAnchor } from "@/lib/lineAnchor";
+import { useRowAct } from "./RowToasts";
+import { sendDone, sendToken } from "./sendOnce";
 
-
-/** 항목 하나에 바로 하는 일(옮기기·복사). 화면을 옮기지 않으므로 다른 항목에 적던 내용이 남는다 */
-function useRowAct() {
-  const router = useRouter();
-  const [note, setNote] = useState<Reply | null>(null);
-  const [busy, start] = useTransition();
-  const run = (act: () => Promise<Reply>, after?: (r: Reply) => void) => {
-    if (busy) return;
-    setNote(null);
-    start(async () => {
-      let r: Reply | undefined;
-      try {
-        r = await act();
-      } catch {
-        return setNote({ ok: false, msg: "응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." });
-      }
-      if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
-      after?.(r);
-      if (r.msg) setNote(r);
-      if (r.ok) window.dispatchEvent(new Event("p8:saved"));
-      router.refresh();
-    });
-  };
-  const toast = note && (
-    <span className={`row-toast flash ${note.ok ? "msg" : "error"}`} role={note.ok ? "status" : "alert"}>
-      {note.msg}
-      <button type="button" className="row-toast-x" onClick={() => setNote(null)} aria-label="안내 닫기">×</button>
-    </span>
-  );
-  return { busy, run, toast };
-}
-
-/** 항목을 한 칸 위·아래로. 바꾼 순서는 견적서·완료보고서 화면과 인쇄에도 그대로 쓰인다 */
-export function LineMove({ pro, num, label, first, last }: { pro: number; num: number; label: string; first: boolean; last: boolean }) {
-  const { busy, run, toast } = useRowAct();
+/**
+ * 항목을 한 칸 위·아래로. 바꾼 순서는 견적서·완료보고서 화면과 인쇄에도 그대로 쓰인다.
+ * above·below: 화면에서 바로 위·아래에 보이는 항목 번호(맨 끝이면 없음). 함께 보내므로 응답이 끊겨 다시 눌러도 한 칸만 옮긴다
+ */
+export function LineMove({ pro, num, label, pos, above, below }: { pro: number; num: number; label: string; pos: number; above?: number; below?: number }) {
+  const { busy, run } = useRowAct();
   const up = useRef<HTMLButtonElement>(null), down = useRef<HTMLButtonElement>(null);
   const back = useRef<-1 | 1 | 0>(0);
   // 줄이 옮겨지면 초점이 풀린다: 누른 단추로 되돌려 이어서 누를 수 있게 한다(맨 끝에 닿았으면 반대쪽 단추)
@@ -51,31 +22,41 @@ export function LineMove({ pro, num, label, first, last }: { pro: number; num: n
     if (document.activeElement && document.activeElement !== document.body) return;
     (a?.disabled ? b : a)?.focus({ preventScroll: true });
   }, [busy]);
-  const go = (by: -1 | 1) => () => {
+  // 옮겨진 줄이 화면 밖으로 나갔으면 다시 보이게 한다(보이는 줄이면 화면을 움직이지 않는다)
+  const was = useRef(pos);
+  useEffect(() => {
+    if (was.current === pos) return;
+    was.current = pos;
+    if (up.current?.parentElement?.contains(document.activeElement)) up.current.closest("tr")?.scrollIntoView({ block: "nearest" });
+  }, [pos]);
+  const go = (by: -1 | 1, beside?: number) => () => {
+    if (beside === undefined) return;
     back.current = by;
-    run(() => moveLine({ pro_num: pro, num, by }));
+    run(() => moveLine({ pro_num: pro, num, by, beside }), {
+      say: (r) => (r.ok && !r.msg ? { ok: true, msg: `${label} 항목을 ${pos + by}번째로 옮겼습니다.`, quiet: true } : r),
+    });
   };
   return (
     <span className="line-move">
-      <button ref={up} type="button" onClick={go(-1)} disabled={first || busy} aria-label={`${label} 항목 위로`} title="위로">▲</button>
-      <button ref={down} type="button" onClick={go(1)} disabled={last || busy} aria-label={`${label} 항목 아래로`} title="아래로">▼</button>
-      {toast}
+      <button ref={up} type="button" onClick={go(-1, above)} disabled={above === undefined || busy} aria-label={`${label} 항목 위로`} title="위로">▲</button>
+      <button ref={down} type="button" onClick={go(1, below)} disabled={below === undefined || busy} aria-label={`${label} 항목 아래로`} title="아래로">▼</button>
     </span>
   );
 }
 
-/** 저장된 내용 그대로 바로 아래에 복사 */
-export function LineCopy({ pro, num, label }: { pro: number; num: number; label: string }) {
-  const { busy, run, toast } = useRowAct();
-  // 응답이 끊기면 같은 표로 다시 보내 두 번 복사되지 않게 하고, 답을 받으면 새 표로 바꾼다
-  const once = useRef("");
+/** 저장된 내용 그대로 바로 아래에 복사. sorted: 표를 정렬해 보는 중(복사본이 바로 아래에 보이지 않을 수 있다) */
+export function LineCopy({ pro, num, label, sorted }: { pro: number; num: number; label: string; sorted: boolean }) {
+  const { busy, run } = useRowAct();
+  // 성공이 확인될 때까지 같은 표로 보낸다: 저장됐는데 응답만 끊긴 뒤 다시 누르거나, 화면을 떠났다 와서 눌러도 두 번 복사되지 않는다
+  const kind = `line-copy:${pro}:${num}`;
   return (
-    <>
-      <button type="button" className="btn small" disabled={busy} aria-label={`${label} 항목 복사`} title="저장된 내용 그대로 바로 아래에 복사합니다"
-        onClick={() => { once.current ||= newOnceToken(); run(() => copyLine({ pro_num: pro, num, once: once.current }), () => { once.current = ""; }); }}>
-        {busy ? "복사 중" : "복사"}
-      </button>
-      {toast}
-    </>
+    <button type="button" className="btn small" disabled={busy} aria-label={`${label} 항목 복사`}
+      title={sorted ? "저장된 내용 그대로 복사합니다. 기본 순서에서는 원본 바로 아래에 놓입니다" : "저장된 내용 그대로 바로 아래에 복사합니다"}
+      onClick={() => run(() => copyLine({ pro_num: pro, num, once: sendToken(kind, ""), sorted }), {
+        done: (r) => { if (r.ok) sendDone(kind); },
+        say: (r) => (r.ok && r.num ? { ...r, href: `#${lineAnchor(r.num)}` } : { ok: r.ok, msg: r.msg }),
+      })}>
+      {busy ? "복사 중" : "복사"}
+    </button>
   );
 }

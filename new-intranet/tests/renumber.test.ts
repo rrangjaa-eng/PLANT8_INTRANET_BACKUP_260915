@@ -3,17 +3,25 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, nowKst, pool, tx, type Db } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
-import { readRenumber, renumberDetail, RENUMBER_KIND } from "@/lib/renumber";
+import { oldCodeText, readRenumber, renumberDetail, RENUMBER_KIND } from "@/lib/renumber";
 import { recentRenumbered } from "@/lib/repo/renumber";
 import { COMMON, type Member } from "@/lib/roles";
 
 describe("번호부여 기록 글", () => {
   it("쓴 글에서 예전·새 번호를 그대로 읽는다", () => {
-    expect(readRenumber(renumberDetail({ oldCode: "27003", newCode: "27015", holder: 12, name: "가 행사" }))).toEqual({ oldCode: "27003", newCode: "27015" });
-    expect(readRenumber(renumberDetail({ oldCode: "", newCode: "27016", holder: null, name: "나 → 새 번호 1" }))).toEqual({ oldCode: "", newCode: "27016" });
+    expect(readRenumber(renumberDetail({ oldCode: "27003", newCode: "27015", holder: 12, name: "가 행사" }))).toEqual({ oldCode: "27003", oldKnown: true, newCode: "27015" });
+    expect(readRenumber(renumberDetail({ oldCode: "", newCode: "27016", holder: null, name: "나 → 새 번호 1" }))).toEqual({ oldCode: "", oldKnown: true, newCode: "27016" });
     // 여섯 자리로 적힌 옛 번호: 겹친 상대는 없지만 번호는 있었다
-    expect(readRenumber(renumberDetail({ oldCode: "270002", newCode: "27017", holder: null, name: "다" }))).toEqual({ oldCode: "270002", newCode: "27017" });
+    expect(readRenumber(renumberDetail({ oldCode: "270002", newCode: "27017", holder: null, name: "다" }))).toEqual({ oldCode: "270002", oldKnown: true, newCode: "27017" });
     expect(readRenumber("다른 글")).toBeNull();
+    expect(renumberDetail({ oldCode: "", newCode: "27018", holder: null, name: "긴 이름", cut: "끝말" })).toContain("「끝말」");
+  });
+  it("전에 적은 「번호 없음」 기록은 정말 번호가 없었다고 단정하지 않는다", () => {
+    const old = readRenumber("번호 없음 → 새 번호 27017: 다")!;
+    expect(old).toEqual({ oldCode: "", oldKnown: false, newCode: "27017" });
+    expect(oldCodeText(old)).toBe("예전 번호 기록 없음");
+    expect(oldCodeText(readRenumber(renumberDetail({ oldCode: "", newCode: "27016", holder: null, name: "나" }))!)).toBe("번호 없음");
+    expect(oldCodeText({ oldCode: "27003", oldKnown: true })).toBe("[27003]");
   });
 });
 

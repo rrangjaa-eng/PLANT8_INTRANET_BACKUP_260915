@@ -14,6 +14,7 @@ import { orDash } from "@/components/Dash";
 import { ReportPrint } from "@/components/ReportPrint";
 import { getSettings } from "@/lib/settings";
 import { listCode } from "@/lib/projectCode";
+import { personName } from "@/lib/personName";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "완료보고서" };
@@ -32,7 +33,7 @@ export default async function PreviewPage(props: { params: Promise<{ id: string 
     <div className="report has-print m-page">
       <PrintUnsaved />
       <ReportPrint
-        site={st.siteName} printed={{ at: Date.now(), by: me.neo_name ?? me.neo_id }} code={listCode(p.project_name).code} info={info}
+        site={st.siteName} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }} code={listCode(p.project_name).code} info={info}
         lines={lines.map((l) => ({
           num: l.num, cate1: l.cate1_name ?? "", cate2: l.cate2_name ?? "", price: won(l.quo_price), qty: won(l.quo_soo), day: won(l.quo_day),
           expect: won(l.quo_expect), execute: won(l.quo_execute), benefit: won(lineBenefit(l)), company: l.company_text, remark: l.remark_text,

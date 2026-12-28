@@ -1,6 +1,7 @@
 /** 되돌아온 화면에서 적던 폼을 찾는 규칙과 칸 기준값을 새로 적는 때(lib/keepForm, 결정 2026-12-28 동시-12) */
 import { describe, expect, it } from "vitest";
-import { baseAfter, findForm, identOf, ordOf, type FormMark } from "@/lib/keepForm";
+import { baseAfter, contentOf, findForm, fromFields, identOf, isEdited, ordOf, type Field, type FormMark } from "@/lib/keepForm";
+import { poOf } from "@/lib/po";
 
 const F = (ident: string, ...names: string[]): FormMark => ({ ident, names });
 
@@ -38,5 +39,31 @@ describe("기준값을 새로 적는 때", () => {
     expect(baseAfter(at("a=1"), at("a=2"))).toBe("moved");
     expect(baseAfter(at("a=1"), at("a=1", "/q"))).toBe("moved");
     expect(baseAfter(null, at(""))).toBe("moved");
+  });
+});
+
+describe("덩어리로 묶기 전 화면이 적어 둔 칸", () => {
+  const po = { names: ["po_gbn", "po_number"], make: (v: Record<string, string>) => poOf(v.po_gbn, v.po_number) };
+  it("두 칸을 한 덩어리로 읽는다(번호가 있으면 「있음」)", () => {
+    const f: Field[] = [["projectname", 0, "행사", null, ""], ["po_gbn", 0, "N", null, "N"], ["po_number", 0, " KA-1 ", null, ""]];
+    expect(fromFields(po, f)).toEqual({ orig: { po_gbn: "N", po_number: "" }, mine: { po_gbn: "Y", po_number: "KA-1" }, open: false });
+  });
+  it("칸이 하나라도 없으면 읽지 않는다", () => {
+    expect(fromFields(po, [["po_gbn", 0, "Y", null, "N"]])).toBeNull();
+  });
+});
+
+describe("보관할 칸과 보낸 내용", () => {
+  it("연 때와 다르거나 겹친 것을 정하지 않은 칸만 고친 칸이다", () => {
+    expect(isEdited(["a", 0, "1", null, "1"])).toBe(false);
+    expect(isEdited(["a", 0, "2", null, "1"])).toBe(true);
+    expect(isEdited(["a", 0, "1", null, "1", true])).toBe(true);
+    expect(isEdited(["a", 0, "on", true, true])).toBe(false);
+    expect(isEdited(["a", 0, "on", false, true])).toBe(true);
+    expect(isEdited(["a", 0, "1", null])).toBe(false);
+  });
+  it("화면이 붙이는 칸은 견주지 않는다", () => {
+    expect(contentOf([["_once", "a"], ["$ACTION", "1"], ["name", "가"]])).toBe(contentOf([["_once", "b"], ["name", "가"], ["_ver", "z"]]));
+    expect(contentOf([["name", "가"]])).not.toBe(contentOf([["name", "나"]]));
   });
 });

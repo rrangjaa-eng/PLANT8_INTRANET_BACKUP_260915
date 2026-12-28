@@ -8,7 +8,7 @@ import { teamName } from "../roles";
 import { teamNameSql } from "../roleSql";
 import { CATE1_ETC, isFreeCate2 } from "../cateRules";
 import { lockFresh } from "../fresh";
-import { savePartnerAccount } from "./accounts";
+import { companyInSql, savePartnerAccount, unregisteredCompanies } from "./accounts";
 import type { Account } from "../bankAccount";
 import type { PoolConnection } from "mysql2/promise";
 
@@ -206,24 +206,20 @@ export const listPartners = (q = "", offset = 0, limit = 30, sort?: Sort) =>
 export const countPartners = async (q = "") =>
   (await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_partners P WHERE ${PARTNER_FIND}`, partnerFind(q)))?.n ?? 0;
 export const getPartner = (num: number, db: Db = pool()) => one<Partner>("SELECT * FROM fone_partners WHERE num = ?", [num], db);
-/** 지급요청서의 예금주·계좌 자동 채움: 업체명이 정확히 같은 등록 업체 모두 (같은 이름이 여럿이면 화면에서 고르게 한다) */
+/** 지급요청서의 예금주·계좌 자동 채움: 업체명이 같은(앞뒤 빈칸은 보지 않는다) 등록 업체 모두 (같은 이름이 여럿이면 화면에서 고르게 한다) */
 export const partnersByCompany = (company: string) =>
-  rows<Partner>("SELECT * FROM fone_partners WHERE company = ? ORDER BY num ASC", [company]);
+  rows<Partner>(`SELECT * FROM fone_partners WHERE ${companyInSql(1)} ORDER BY num ASC`, [company.trim()]);
 /** 적은 글자가 든 업체명 (업체명 칸의 고르기 목록). 짧은 이름부터 */
 export const partnerNames = async (q: string, limit = 30) =>
   q.trim()
-    ? (await rows<{ company: string }>(
+    ? [...new Set((await rows<{ company: string }>(
         `SELECT company FROM fone_partners WHERE company <> '' AND ${looseSql("company")} GROUP BY company ORDER BY CHAR_LENGTH(company), company LIMIT ?`,
         [looseOf(q), limit],
-      )).map((r) => r.company)
+        // 옛 이름의 앞뒤 빈칸은 떼고 준다: 업체를 찾을 때도 보지 않는다
+      )).map((r) => r.company.trim()))]
     : [];
-/** 업체등록에 없는 이름만 골라 준다. 페이먼트를 올릴 때 업체를 찾는 것(partnersByCompany)과 같은 견주기 */
-export async function unknownPartners(names: string[]): Promise<string[]> {
-  const list = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
-  if (!list.length) return [];
-  const r = await one<Record<string, number>>(`SELECT ${list.map((_, i) => `EXISTS (SELECT 1 FROM fone_partners WHERE company = ?) AS k${i}`).join(", ")}`, list);
-  return list.filter((_, i) => !Number(r?.[`k${i}`]));
-}
+/** 업체등록에 없는 이름만 (accounts.unregisteredCompanies: 입금 계좌를 찾는 것과 같은 견주기) */
+export const unknownPartners = unregisteredCompanies;
 /**
  * 업체 지문에 쓰는 칸. 계좌 세 칸(app_partner_account)은 저장할 때마다 한 줄 칸(account_number)에도 함께 적히고
  * 가져오기도 그 칸을 바꾸므로, account_number 하나로 계좌가 바뀐 것까지 본다

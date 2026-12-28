@@ -260,6 +260,13 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], writerI
 const cardLineBenefit = (money: number) => lineAmounts({ price: 0, qty: 0, days: 0, execute: money }).benefit;
 
 /**
+ * 이 카드 사용의 견적 항목에 정해 둔 순서를 지운다. keepPro 프로젝트의 순서는 남긴다(0이면 모두 지움).
+ * 전환 전에는 순서 표에 연결 장치가 없고, 프로젝트를 옮긴 항목은 번호가 그대로라 연결 장치로도 지워지지 않는다: 남기면 원래 프로젝트로 돌아올 때 옛 자리가 되살아난다.
+ */
+const dropCardOrder = (num: number, keepPro: number, conn: Db) =>
+  exec("DELETE o FROM app_line_order o JOIN QUOTATION_LINE l ON l.num = o.num WHERE l.card_num = ? AND o.pro_num <> ?", [num, keepPro], conn);
+
+/**
  * seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.lockFresh)
  * alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). before 는 잠근 뒤 읽은 저장 전 모습
  */
@@ -287,6 +294,7 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
       ],
       conn,
     );
+    if (!general) await dropCardOrder(num, Number(v.event_num), conn);
     if (!general) await exec(
       `UPDATE QUOTATION_LINE SET pro_num=?, cate1_num=?, cate2_num=?, cate1_name=?, cate2_name=?, quo_price=0, quo_soo=0, quo_day=0,
          quo_expect=0, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark='카드사용', pay_status=? WHERE card_num = ?`,
@@ -312,6 +320,7 @@ export async function deleteCardUse(num: number, me?: Member): Promise<boolean> 
       return r;
     };
     await lockCardProjects([peek], conn, { owner: { me, lockCard } });
+    await dropCardOrder(num, 0, conn);
     await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [num], conn);
     return (await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn)).affectedRows > 0;
   }, undefined, { readCommitted: true });

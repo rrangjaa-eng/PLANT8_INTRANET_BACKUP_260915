@@ -18,6 +18,7 @@ import { PrintButton, PrintUnsaved } from "@/components/PrintButton";
 import { DelButton } from "@/components/DelButton";
 import { addLedger, removeLedger, saveLedgerAll } from "./actions";
 import { josa } from "@/lib/josa";
+import { personName } from "@/lib/personName";
 import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
@@ -91,7 +92,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
   const lines: Line[] = rows.map((r) => ({ r, c: calcOf(r, year), ...listCode(r.project_name) }));
   const total = ledgerTotals(lines.map((l) => ({ c: l.c, sales: l.r.sales, cost: l.r.cost })));
   const back = "/ledger" + qs({ year, search });
-  const printed = { at: Date.now(), by: me.neo_name ?? me.neo_id };
+  const printed = { at: Date.now(), by: personName(me.neo_name, me.neo_id) };
   const head = (
     <thead>
       <tr>
@@ -125,7 +126,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           </tbody>
           {lines.length > 0 && <TotalRow t={total} print />}
         </table>
-        <PrintFoot site={st.siteName} printed={printed} note="인트라넷 금액은 인트라넷에 기록된 계산서 합계와 실행가, 회계 원장 금액은 관리팀이 입력한 값입니다." />
+        <PrintFoot site={st.siteName} printed={printed} note="인트라넷 금액은 인트라넷에 기록된 계산서 합계와 실행금액, 회계 원장 금액은 관리팀이 입력한 값입니다." />
       </section>
       <PrintUnsaved />
 

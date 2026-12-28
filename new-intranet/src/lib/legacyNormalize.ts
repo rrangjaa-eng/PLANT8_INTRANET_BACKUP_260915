@@ -3,6 +3,7 @@
  * 같은 날 결정으로 범위를 「옛 값 모양이 여러 벌인 칸 전부」로 넓힘).
  * - 승인 칸(fone_project.confirm_*·po_gbn, QUOTATION_PAYMENT.REQ_*): N·NULL·빈 글자·공백·소문자 → 'Y' 또는 'N' 두 값만.
  *   판단은 flags.yesSql 과 같다(읽는 규칙과 정리 규칙이 어긋나지 않게).
+ * - PO 두 칸(fone_project.po_gbn·po_number): 번호가 있으면 「있음」(po.poOf 와 같은 답), 번호는 앞뒤 빈칸을 지운다.
  * - PAY_STATUS: Y·R 같은 상태 글자라 Y/N 으로 바꾸지 않는다. 앞뒤 빈칸과 소문자만 맞춘다(NULL 은 그대로).
  * - CARD_USED.gubun: 옛 이름(cardKinds.KIND_ALIAS)을 지금 이름으로, 앞뒤 빈칸을 지운다.
  * - 견적 줄 상태(QUOTATION_LINE.pay_status): 빈 값·「페이먼트」 → 「페이먼트등록」(rules.lineStatusOf 와 같은 답). 법카 줄(card_num 있음)은 두고,
@@ -27,6 +28,7 @@
 import { exec, pool, rows, type Db } from "./db";
 import { yesSql } from "./flags";
 import { KIND_ALIAS } from "./cardKinds";
+import { poYesSql } from "./po";
 import { teamNameSql } from "./roleSql";
 import { COMMON, ROLE_ADMIN, ROLE_CEO, roleTeam, sameName, teamName, teamOfSubteam, TEAM_ONLY } from "./roles";
 import { LINE_STATUS, parseQuoNums } from "./rules";
@@ -112,7 +114,9 @@ async function remap(table: string, col: string, to: (v: string) => string, db: 
 }
 
 export async function normalizeLegacyValues(db: Db = pool(), teams: readonly string[] = []): Promise<NormalizeResult> {
-  let yn = 0;
+  // PO: 번호가 있는데 「없음」인 옛 값은 「있음」으로. 그대로 두면 화면은 「있음」으로 열려, 다른 칸만 고쳐 저장해도 PO 가 바뀐 것으로 보고 팀장 승인을 푼다
+  let yn = (await exec(`UPDATE fone_project SET po_gbn = 'Y' WHERE NOT ${yesSql("po_gbn")} AND ${poYesSql("po_gbn", "po_number")}`, [], db)).affectedRows;
+  yn += await remap("fone_project", "po_number", (v) => teamName(v), db);
   for (const [table, cols] of Object.entries(YN_COLUMNS))
     for (const col of cols) yn += (await exec(ynSql(table, col), [], db)).affectedRows;
 

@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { whyPlace } from "@/components/Why";
 
 const ROOT = path.resolve(__dirname, "../src");
 const ALLOW: [RegExp, string][] = [
@@ -23,6 +24,12 @@ describe("까닭이 딸린 표시", () => {
       for (const m of fs.readFileSync(f, "utf8").matchAll(/<(?:span|small|b|i|em|strong|td)\b(?:[^>"{]|"[^"]*"|\{(?:[^{}]|\{[^{}]*\})*\})*?\stitle=(?:"[^"]*"|\{(?:[^{}]|\{[^{}]*\})*\})/g))
         if (!ALLOW.some(([re]) => re.test(m[0]))) bad.push(`${path.relative(ROOT, f)}: ${m[0].slice(0, 160)}`);
     expect(bad).toEqual([]);
+  });
+  it("까닭 상자는 화면 안에 놓인다: 아래, 안 되면 위, 둘 다 모자라면 넓은 쪽에 줄여서", () => {
+    expect(whyPlace({ top: 100, bottom: 120 }, 80, 600)).toEqual({ top: 124, max: 468 });
+    expect(whyPlace({ top: 540, bottom: 560 }, 80, 600)).toEqual({ top: 456, max: 528 });
+    expect(whyPlace({ top: 100, bottom: 120 }, 900, 300)).toEqual({ top: 124, max: 168 });
+    expect(whyPlace({ top: 200, bottom: 220 }, 900, 300)).toEqual({ top: 8, max: 188 });
   });
   it("인쇄에서 단추를 감출 때 까닭 표시는 남긴다(「이월」·「팀장 없음」이 목록 인쇄에서 사라지지 않게)", () => {
     const css = fs.readFileSync(path.join(ROOT, "app/globals.css"), "utf8");

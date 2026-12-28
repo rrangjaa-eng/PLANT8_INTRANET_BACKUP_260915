@@ -1,5 +1,6 @@
 "use client";
 import { useLayoutEffect, useRef, useState } from "react";
+import type { Flat } from "@/lib/keepForm";
 import { mergeMine } from "@/lib/mergeMine";
 
 /**
@@ -16,6 +17,11 @@ export type KeepGroup = {
   get: () => { orig: unknown; mine: unknown; open?: unknown } | null;
   /** 보관했던 것을 되돌려 받는다. 바꾼 것이 있으면 true */
   put: (orig: unknown, mine: unknown, open?: unknown) => boolean;
+  /**
+   * 예전에 칸마다 따로 보관하던 입력을 덩어리로 묶었으면 그 칸 이름들과, 칸 값에서 덩어리를 만드는 법.
+   * 묶기 전 화면이 적어 둔 것도 되살리고, 묶기 전 판으로 되돌려도 읽을 수 있게 칸으로도 함께 적는다.
+   */
+  flat?: Flat;
 };
 
 const live = new Set<{ readonly now: KeepGroup }>();
@@ -36,7 +42,7 @@ export function useKeepGroup(g: KeepGroup) {
  * now: 지금 저장된 값(서버가 그려 준 것). load: 화면에 넣을 때 꼴을 바꿔야 하면(빈 줄 채우기 등).
  * 지문이 바뀌면 ActionForm 이 폼을 새로 그리므로 저장 뒤에는 now 로 다시 시작한다.
  */
-export function useKeptValue<T, S extends T = T>(key: string, now: T, same: (a: T, b: T) => boolean, load: (v: T) => S) {
+export function useKeptValue<T, S extends T = T>(key: string, now: T, same: (a: T, b: T) => boolean, load: (v: T) => S, flat?: Flat) {
   const box = useRef<HTMLElement>(null);
   const [orig, setOrig] = useState(now);
   const [val, setVal] = useState<S>(() => load(now));
@@ -44,6 +50,7 @@ export function useKeptValue<T, S extends T = T>(key: string, now: T, same: (a: 
   const clash = other && !same(val, other.v) ? other.v : null;
   useKeepGroup({
     key,
+    flat,
     form: () => box.current?.closest("form") ?? null,
     get: () => (same(val, orig) && !clash ? null : { orig, mine: val, open: !!clash }),
     put: (o, m, open) => {
@@ -61,3 +68,6 @@ export const groupsOf = (form: HTMLFormElement): KeepGroup[] => [...live].map((x
 
 /** 폼 저장이 끝나 돌아왔다는 알림(폼을 함께 보낸다). FormKeeper 가 보낸다 */
 export const FORM_SAVED = "p8:formsaved";
+
+/** 되살려 채웠고 아직 저장하지 않은 폼. 화면이 바뀌어 떠날까요 보호(InputGuard)가 새로 시작할 때도 적던 폼으로 센다 */
+export const refilled = new Set<HTMLFormElement>();

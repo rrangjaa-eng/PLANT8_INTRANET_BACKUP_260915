@@ -1,14 +1,15 @@
 "use client";
-import { createContext, useContext, useEffect, useState, useTransition } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ClashNote } from "./ClashNote";
 import { useKeepGroup } from "./keepGroup";
-import { useRouter } from "next/navigation";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { fmtAmount } from "@/lib/money";
 import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { PARTNER_LIST } from "./PartnerNames";
 import { AmountInput } from "./AmountInput";
+import { lostRow, useRowAct } from "./RowToasts";
+import { typedText } from "@/lib/lineNotes";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
 import { KEYS, mergeRow, openClash, sameVals, takeOther, type Clash, type Key, type Vals } from "@/lib/lineMerge";
 
@@ -50,7 +51,7 @@ export function AdjustRemark(props: {
       <input type="hidden" form={props.form} name={`${props.prefix}_adjust`} value={can && on ? "Y" : ""} />
       {can && (
         <label className="adjust-pick" {...props.mark?.("adj")} title={props.negative ? "실행가가 마이너스인 항목은 조정 항목입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 항목만 더할 수 있습니다" : "지급 없이 합계만 바로잡는 항목 (페이먼트로 올리지 않습니다)"}>
-          <input type="checkbox" checked={on} disabled={props.negative || props.fixed} onChange={(e) => props.onAdj(e.target.checked)} aria-label={rowLabel(props.label, "조정 항목으로")} />
+          <input type="checkbox" form={props.form} checked={on} disabled={props.negative || props.fixed} onChange={(e) => props.onAdj(e.target.checked)} aria-label={rowLabel(props.label, "조정 항목으로")} />
           조정
         </label>
       )}
@@ -75,6 +76,8 @@ type Props = {
   form: string;
   pro: number;
   num: number;
+  /** 표에서 몇 번째 줄인가("3번째"). 같은 분류의 줄이 여럿이어도 칸 이름으로 구분된다 */
+  row: string;
   ver: string;
   cate1: number | null;
   cate1Name: string;
@@ -105,15 +108,16 @@ const valsOf = (p: Props): Vals => ({
  * 소분류는 한 칸: 목록에서 고르거나 이름을 직접 적는다(서버가 목록의 이름과 같으면 그 소분류로 읽는다).
  */
 export function LineCells(props: Props) {
-  const router = useRouter();
   const cates = useContext(Cates);
   // base: 마지막으로 저장된(화면이 알고 있는) 내용과 그 지문. 적은 값이 base 와 다르면 아직 저장하지 않은 줄이다.
   const [base, setBase] = useState(() => ({ ver: props.ver, vals: valsOf(props) }));
   const [seen, setSeen] = useState(props.ver);
   const [v, setV] = useState<Vals>(base.vals);
-  const [note, setNote] = useState<{ ok: boolean; msg: string } | null>(null);
-  const [busy, start] = useTransition();
+  const { busy, run } = useRowAct();
   const dirty = !sameVals(v, base.vals);
+  const cateName = (c: number) => cates.c1.find((x) => x.cate_num === c)?.cate_title ?? props.cate1Name;
+  const etc1 = v.c1 === ETC1;
+  const name1 = etc1 ? v.t1 : cateName(v.c1);
 
   // 두 사람이 다르게 고쳐 아직 정하지 않은 칸들. 다른 사람 값은 base.vals(지금 저장된 내용)다
   const [clash, setClash] = useState<Clash>([]);
@@ -144,11 +148,12 @@ export function LineCells(props: Props) {
     },
   });
 
-  useEffect(() => {
-    if (!note?.ok) return;
-    const t = setTimeout(() => setNote(null), note.msg.length > 20 ? 12000 : 2500);
-    return () => clearTimeout(t);
-  }, [note]);
+  // 화면을 새로 받으면서 이 줄이 빠지거나 잠기면(남이 페이먼트를 올림·승인·삭제) 적던 내용을 아래 자리에 남긴다
+  const typing = useRef<Parameters<typeof lostRow>[2] | null>(null);
+  useLayoutEffect(() => {
+    typing.current = dirty ? { key: String(props.num), label: `${props.row} ${name1} ${base.vals.t2}`.trim(), text: typedText(base.vals, v, cateName) } : null;
+  });
+  useLayoutEffect(() => () => { if (typing.current) lostRow(props.pro, props.form, typing.current); }, [props.pro, props.form]);
 
   // 저장하지 않은 줄이 없어지면 「떠날까요?」 물음(InputGuard)을 푼다
   useEffect(() => {
@@ -159,38 +164,25 @@ export function LineCells(props: Props) {
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
 
   const save = () => {
-    if (busy) return;
     const sent = v;
-    start(async () => {
-      let r;
-      try {
-        r = await saveLineRow({
-          pro_num: props.pro, num: props.num, ver: base.ver,
-          cate1: String(sent.c1), cate1_text: sent.t1, cate2_text: sent.t2,
-          price: sent.price, qty: sent.qty, days: sent.days, execute: sent.exe, company: sent.company, remark: sent.remark,
-          adjust: props.canAdjust && (sent.adj || n(sent.exe, true) < 0) ? "Y" : "",
-        });
-      } catch {
-        r = { ok: false, msg: "저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
-      }
-      if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
-      setNote({ ok: r.ok, msg: r.msg });
-      if (r.ok) {
-        // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
-        window.dispatchEvent(new Event("p8:saved"));
+    run(() => saveLineRow({
+      pro_num: props.pro, num: props.num, ver: base.ver,
+      cate1: String(sent.c1), cate1_text: sent.t1, cate2_text: sent.t2,
+      price: sent.price, qty: sent.qty, days: sent.days, execute: sent.exe, company: sent.company, remark: sent.remark,
+      adjust: props.canAdjust && (sent.adj || n(sent.exe, true) < 0) ? "Y" : "",
+    }), {
+      rest: true,
+      // 거절이 stale(다른 사람이 고친 항목)이면 화면을 새로 받아 내가 고친 칸만 남긴다(위 props.ver 바뀜). 예전처럼 한 번 더 누르면 남의 것을 덮던 길은 없다
+      done: (r) => {
+        if (!r.ok) return;
         setBase({ ver: r.ver ?? base.ver, vals: sent });
         setClash([]);
-        router.refresh(); // 합계·수익률을 다시 계산해 보여 준다. 다른 항목에 적던 내용은 남는다
-      } else if (r.stale) {
-        // 다른 사람이 고친 항목(저장 앞에서 알았든 잠근 뒤에 알았든 서버가 stale 로 알린다): 새 내용을 받아 와 내가 고친 칸만 남긴다(위 props.ver 바뀜). 예전처럼 한 번 더 누르면 남의 것을 덮던 길은 없다
-        router.refresh();
-      }
+      },
     });
   };
 
   // 겹친 칸: 노랗게 칠하고 칸 아래에 다른 사람 값과 「그 값으로」. 안내 글(note)을 닫거나 화면을 다시 불러와도 정할 때까지 남는다
   const open = openClash(clash, v, base.vals);
-  const cateName = (c: number) => cates.c1.find((x) => x.cate_num === c)?.cate_title ?? props.cate1Name;
   const mark = (k: Key) => (open.includes(k) ? { "data-clash": "1" } : {});
   const clashNote = (k: Key) => {
     if (!open.includes(k)) return null;
@@ -199,12 +191,10 @@ export function LineCells(props: Props) {
   };
   const { expect, benefit } = previewAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.exe });
   const f = props.form;
-  const etc1 = v.c1 === ETC1;
   const known = cates.c1.some((c) => c.cate_num === v.c1);
   const kept1 = Number(props.cate1 ?? 0);
   const keptGone = kept1 > 0 && !cates.c1.some((c) => c.cate_num === kept1);
-  const name1 = etc1 ? v.t1 : cates.c1.find((c) => c.cate_num === v.c1)?.cate_title ?? props.cate1Name;
-  const L = `${name1} ${v.t2}`.trim() || "이";
+  const L = `${props.row} ${name1} ${v.t2}`.trim();
   return (
     <>
       <td className="pick">
@@ -272,12 +262,6 @@ export function LineCells(props: Props) {
           {busy ? "저장 중" : "수정"}
         </button>
         {props.children}
-        {note && (
-          <span className={`row-toast flash ${note.ok ? "msg" : "error"}`} role={note.ok ? "status" : "alert"}>
-            {note.msg}
-            {!note.ok && <button type="button" className="row-toast-x" onClick={() => setNote(null)} aria-label="안내 닫기">×</button>}
-          </span>
-        )}
       </td>
     </>
   );

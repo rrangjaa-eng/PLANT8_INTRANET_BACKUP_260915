@@ -127,6 +127,13 @@ export type Payee = Account & { num: number; name: string; phone: string };
 export const usableAccount = (a: Pick<PartnerAccount, "bank" | "account" | "holder" | "sure"> | undefined): boolean =>
   !!a && Number(a.sure) === 1 && accountComplete(a);
 
+/**
+ * 업체 이름이 이 이름들 가운데 하나인가 (fone_partners.company). 업체 이름을 견주는 곳은 모두 이 식을 쓴다: 입금 계좌 찾기, 미등록 업체 안내, 같은 이름 등록 막기.
+ * 앞뒤 빈칸은 JS trim 과 같은 글자로 지우고 견준다(업체명 바꾸기·쓰인 줄 세기의 copyIsSql 과 같은 규칙). 넘기는 이름은 trim 한 것이어야 한다.
+ * 예전엔 미등록 안내와 같은 이름 막기가 원문 그대로 견줘, 앞에 전각 빈칸이 붙은 등록 업체를 미등록이라 하고 또 등록하게 했다.
+ */
+export const companyInSql = (n: number) => `${teamNameSql("company")} IN (${Array(n).fill("?").join(",")})`;
+
 /** 업체 이름은 SQL 처럼 대소문자·앞뒤 빈칸을 가리지 않는 열쇠로 묶는다 */
 const companyKey = (c: string | null | undefined) => (c ?? "").trim().toLowerCase();
 
@@ -138,8 +145,7 @@ async function partnersByCompany(companies: string[], db: Db = pool()): Promise<
   const out = new Map<string, RegisteredPartner[]>();
   if (!names.length) return out;
   const partners = await rows<{ num: number; company: string; contact_name: string | null; contact_phone: string | null; contact_hphone: string | null }>(
-    // 앞뒤 빈칸은 JS trim 과 같은 글자로 지우고 견준다(업체명 바꾸기·쓰인 줄 세기의 copyIsSql 과 같은 규칙). 예전엔 원문 그대로 견줘 탭이 붙은 업체는 계좌를 못 찾았다
-    `SELECT num, company, contact_name, contact_phone, contact_hphone FROM fone_partners WHERE ${teamNameSql("company")} IN (${names.map(() => "?").join(",")}) ORDER BY num ASC`,
+    `SELECT num, company, contact_name, contact_phone, contact_hphone FROM fone_partners WHERE ${companyInSql(names.length)} ORDER BY num ASC`,
     names,
     db,
   );
@@ -150,6 +156,13 @@ async function partnersByCompany(companies: string[], db: Db = pool()): Promise<
     out.get(k)!.push({ num: Number(x.num), company: x.company, name: x.contact_name ?? "", phone: x.contact_phone || x.contact_hphone || "", acc: accs.get(Number(x.num)) });
   }
   return out;
+}
+
+/** 업체등록에 없는 이름만 골라 준다. 페이먼트를 올릴 때 업체를 찾는 것(payeesOf)과 같은 읽기라 답이 어긋나지 않는다 */
+export async function unregisteredCompanies(names: string[]): Promise<string[]> {
+  const list = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
+  const known = await partnersByCompany(list);
+  return list.filter((n) => !known.has(companyKey(n)));
 }
 
 /** 업체들(이름)의 등록 계좌(usableAccount 인 것만) */

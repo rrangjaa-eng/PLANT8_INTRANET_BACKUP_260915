@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { withoutFlash } from "@/lib/flashParams";
 import { REFILLED, SENT } from "./ActionForm";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
+import { refilled } from "./keepGroup";
 import { pageHeld, UNSAVED_ATTR, UNSAVED_EVENT, UNSAVED_RECHECK } from "@/lib/unsaved";
 
 /**
@@ -68,6 +69,9 @@ export function InputGuard() {
 
   useEffect(() => {
     const dirty = new DirtyForms();
+    // 되살린 폼은 이 도우미가 듣기 전에 채워졌을 수 있다(다시 로그인해 돌아온 화면): 알림만 믿지 않고 적어 둔 것도 센다
+    for (const f of refilled) if (!f.isConnected) refilled.delete(f);
+      else if (guarded(f) && f.dataset.nodirty === undefined) dirty.add(f);
     dirty.sync();
     // 뒤로 가기로 새로 읽힌 화면은 브라우저가 옛 글자를 되살려 놓으므로 검색 칸을 주소에 맞춘다
     const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
@@ -113,6 +117,7 @@ export function InputGuard() {
     const leaveOk = () => {
       if (!isDirty()) return true;
       if (!window.confirm(LEAVE)) return false;
+      refilled.clear();
       dirty.clear();
       return true;
     };
@@ -132,7 +137,10 @@ export function InputGuard() {
     // 저장 폼의 전송이 끝남: 오류 안내가 떠 있으면 저장되지 않은 것이니 그대로 두고, 아니면 저장된 것이니 지운다
     const onSent = (e: Event) => {
       const form = (e as CustomEvent<HTMLFormElement>).detail;
-      if (!document.querySelector('[data-flash="error"]:not([hidden])')) dirty.delete(form);
+      if (!document.querySelector('[data-flash="error"]:not([hidden])')) {
+        refilled.delete(form);
+        dirty.delete(form);
+      }
     };
     const onRefilled = (e: Event) => {
       const form = (e as CustomEvent<HTMLFormElement>).detail;
@@ -142,7 +150,10 @@ export function InputGuard() {
     const onRowClean = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
       const form = id ? document.getElementById(id) : null;
-      if (form instanceof HTMLFormElement && !document.querySelector(`[data-unsaved="${id}"]`)) dirty.delete(form);
+      if (form instanceof HTMLFormElement && !document.querySelector(`[data-unsaved="${id}"]`)) {
+        refilled.delete(form);
+        dirty.delete(form);
+      }
     };
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -170,8 +181,10 @@ export function InputGuard() {
     const onTraverse = (e: NavEvent) => {
       if (e.navigationType !== "traverse" || !e.destination.sameDocument) return; // 다른 문서로 가는 경우는 beforeunload 가 묻는다
       if (!isDirty()) return;
-      if (window.confirm(LEAVE)) dirty.clear();
-      else if (e.cancelable) e.preventDefault();
+      if (window.confirm(LEAVE)) {
+        refilled.clear();
+        dirty.clear();
+      } else if (e.cancelable) e.preventDefault();
     };
     const nv = (window as unknown as { navigation?: EventTarget }).navigation;
     const onShow = (e: PageTransitionEvent) => {

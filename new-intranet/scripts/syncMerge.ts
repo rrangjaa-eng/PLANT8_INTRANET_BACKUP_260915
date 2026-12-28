@@ -30,6 +30,7 @@ import { carryReleasedSql } from "../src/lib/carryRules";
 import { RESERVE_CLIENT_REFS, RESERVE_PROJECT_REFS } from "../src/lib/reserveRules";
 import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql, projectChildBlockSql, quoNumHasSql } from "../src/lib/rules";
 import { yesSql } from "../src/lib/flags";
+import { samePoSql } from "../src/lib/po";
 import { cardEventOf } from "../src/lib/cardKinds";
 import { teamNameSql } from "../src/lib/roleSql";
 import { ENTITY_TABLES, isHiddenCol, isLegacyTable, isLocalOnlyCol, OLD_ENTITIES } from "../src/lib/legacyTables";
@@ -40,7 +41,11 @@ export { NATIVE_ID_START };
 /**
  * 함께 움직여야 하는 칸 묶음. 묶음의 한 칸이라도 새 인트라넷에서 고쳤으면, 예전 인트라넷에서 고친 그 묶음은 통째로 받지 않는다.
  */
-type Unit = { name: string; cols: string[] };
+type Unit = {
+  name: string; cols: string[];
+  /** 두 줄(별칭 a·b)의 묶음이 글자는 달라도 같은 뜻인가. 있으면 글자만 다른 값을 「고친 것」으로 보지 않고, 받을 때는 묶음을 통째로 받는다 */
+  same?: (a: string, b: string) => string;
+};
 const UNITS: Record<string, Unit[]> = {
   QUOTATION_LINE: [{ name: "금액 칸", cols: ["quo_price", "quo_soo", "quo_day", "quo_expect", "quo_execute", "quo_benefit"] }],
   QUOTATION_PAYMENT: [{
@@ -60,6 +65,9 @@ const UNITS: Record<string, Unit[]> = {
     // 행사일 글자(project_date "시작-종료")와 시작일(project_edate)은 저장 때 함께 만든다(repo/projects.projectDates). 칸마다 따로 받으면
     // 화면(글자)은 2026년 행사인데 검색·이월·번호의 해(시작일)는 2027년으로 갈라질 수 있다
     { name: "행사일 칸", cols: ["project_date", "project_edate"] },
+    // PO 여부와 번호는 한 규칙(po.poOf: 번호가 있으면 「있음」)이다. 칸마다 따로 받으면 한쪽의 「없음」과 다른 쪽의 번호가 섞인다.
+    // 새 인트라넷은 저장할 때 이 규칙으로 고쳐 적으므로(「없음·KA-1」 → 「있음·KA-1」) 뜻으로 견준다
+    { name: "PO 칸", cols: ["po_gbn", "po_number"], same: samePoSql },
   ],
 };
 /**
@@ -228,18 +236,22 @@ const unitsOf = (p: PlanRow): Unit[] => {
 };
 /** 칸 k 가 예전 인트라넷에서 바뀌었는가 (b = 지난 기준, n = 이번 덤프) */
 const changedSql = (k: string, b = "b", n = "n") => `NOT ${same(`${b}.${q(k)}`, `${n}.${q(k)}`)}`;
+/** 묶음에 뜻으로 견주는 규칙(Unit.same)이 있으면 그 답(SQL), 없으면 "0" */
+const sameUnit = (table: string, u: string[], a: string, b: string) => (UNITS[table] ?? []).find((x) => x.cols.join() === u.join())?.same?.(a, b) ?? "0";
 /** 묶음을 새 인트라넷에서 손대지 않았는가: 칸마다 「예전 값 그대로이거나, 이미 AWS 값과 같거나, 양쪽 다 빈 값」 (l = 새 DB) */
 function untouchedSql(table: string, u: string[], b = "b", n = "n", l = "l") {
   const emptyBoth = (k: string) => {
     const e = EMPTYISH[table]?.[k];
     return e ? ` OR (${e(`${l}.${q(k)}`)} AND ${e(`${b}.${q(k)}`)})` : "";
   };
-  return u.map((k) => `(${same(`${l}.${q(k)}`, `${b}.${q(k)}`)} OR ${same(`${l}.${q(k)}`, `${n}.${q(k)}`)}${emptyBoth(k)})`).join(" AND ");
+  const cols = u.map((k) => `(${same(`${l}.${q(k)}`, `${b}.${q(k)}`)} OR ${same(`${l}.${q(k)}`, `${n}.${q(k)}`)}${emptyBoth(k)})`).join(" AND ");
+  return `((${cols}) OR ${sameUnit(table, u, l, b)})`;
 }
-const alreadyNewSql = (u: string[], n = "n", l = "l") => u.map((k) => same(`${l}.${q(k)}`, `${n}.${q(k)}`)).join(" AND ");
+const alreadyNewSql = (table: string, u: string[], n = "n", l = "l") =>
+  `((${u.map((k) => same(`${l}.${q(k)}`, `${n}.${q(k)}`)).join(" AND ")}) OR ${sameUnit(table, u, l, n)})`;
 /** 묶음을 양쪽에서 다르게 고쳤는가(새 인트라넷 값을 둔다) */
 const bothSql = (table: string, u: string[], b = "b", n = "n", l = "l") =>
-  `((${u.map((k) => changedSql(k, b, n)).join(" OR ")}) AND NOT (${untouchedSql(table, u, b, n, l)}) AND NOT (${alreadyNewSql(u, n, l)}))`;
+  `((${u.map((k) => changedSql(k, b, n)).join(" OR ")}) AND NOT ${sameUnit(table, u, b, n)} AND NOT (${untouchedSql(table, u, b, n, l)}) AND NOT (${alreadyNewSql(table, u, n, l)}))`;
 /** 쉼표로 이은 번호 목록(페이먼트의 quo_num)에 그 번호가 있는가 */
 const inList = (num: string, list: string) => quoNumHasSql(num, list); // 화면과 같은 읽기 규칙(rules.parseQuoNums 의 SQL 짝)
 
@@ -432,7 +444,12 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
         const clash = `${isNew} AND NOT (${rowSame("l", "x")})`;
         const n = await note("번호겹침", clash, "같은 번호의 새 인트라넷 자료를 예전 인트라넷 자료로 바꿈", `${N} x JOIN ${L} l ON ${on("l", "x")}`);
         if (n) {
+          // 이 번호는 이제 다른 견적 항목이다. 정해 둔 순서(app_line_order)는 앞 항목의 것이라 물려받지 않게 지운다(프로젝트 번호까지 같으면 뒤의 정리로는 못 가른다)
+          const reused = p.table === "QUOTATION_LINE" && p.pk.join() === "num" && liveTables.has("app_line_order")
+            ? (await rowsOf<{ num: number }>(c, `SELECT x.num FROM ${N} x JOIN ${L} l ON ${on("l", "x")} JOIN ${t(live, "app_line_order")} o ON o.num = x.num WHERE ${clash}`)).map((r) => r.num)
+            : [];
           await c.query(`UPDATE ${L} l JOIN ${N} x ON ${on("l", "x")} SET ${cmp.map((k) => `l.${q(k)} = x.${q(k)}`).join(", ")} WHERE ${isNew}`);
+          if (reused.length) await c.query(`DELETE FROM ${t(live, "app_line_order")} WHERE num IN (?)`, [reused]);
           res.conflicts += n;
           res.updated += n;
         }
@@ -531,7 +548,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
           const TK = t(live, "app_sync_take");
           await c.query(`DELETE FROM ${TK}`);
           for (const [i, u] of us.entries()) {
-            const takeable = `(${u.cols.map((k) => changedSql(k)).join(" OR ")}) AND ${untouchedSql(p.table, u.cols)} AND NOT (${alreadyNewSql(u.cols)})`;
+            const takeable = `(${u.cols.map((k) => changedSql(k)).join(" OR ")}) AND ${untouchedSql(p.table, u.cols)} AND NOT (${alreadyNewSql(p.table, u.cols)})`;
             const h = hold(p.table, u.cols);
             if (h !== "0")
               res.conflicts += await affected(
@@ -548,7 +565,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
             for (const [i, u] of us.entries())
               await c.query(
                 `UPDATE ${L} l JOIN ${B} b ON ${on("l", "b")} JOIN ${N} n ON ${on("n", "b")} JOIN ${TK} d ON d.u = ? AND d.pk = ${pkText("b")}
-                 SET ${u.cols.map((k) => `l.${q(k)} = IF(${changedSql(k)}, n.${q(k)}, l.${q(k)})`).join(", ")}`,
+                 SET ${u.cols.map((k) => u.same ? `l.${q(k)} = n.${q(k)}` : `l.${q(k)} = IF(${changedSql(k)}, n.${q(k)}, l.${q(k)})`).join(", ")}`,
                 [i],
   );
             await c.query(`DELETE FROM ${TK}`);
@@ -652,9 +669,15 @@ async function noteCodeDup(c: PoolConnection, live: string, stage: string, runAt
   let n = 0;
   for (const p of planImportedCodes(rows)) {
     const rest = withoutAnyCode(p.name);
-    const detail = (p.holder === null
-      ? `번호가 없음. 전환 때 새 번호를 붙임: ${rest}`
+    // 예전 번호가 있었는지는 전환 때 기록(renumber.renumberDetail)과 같이 oldCode 로만 본다
+    const none = "번호가 없음. ";
+    const detail = (!p.oldCode
+      ? `${none}전환 때 새 번호를 붙임: ${rest}`
+      : p.holder === null
+      ? `[${p.oldCode}] 번호가 다섯 자리가 아님. 전환 때 새 번호를 붙임: ${rest}`
       : `[${p.oldCode}] 번호를 다른 프로젝트(안에서 쓰는 번호 ${p.holder})와 같이 씀. 전환 때 새 번호를 붙임: ${rest}`).slice(0, 500);
+    // 전에 번호가 있는데도 「번호가 없음」으로 적은 안내는 치운다
+    if (p.oldCode) await c.query(`DELETE FROM ${t(live, "app_sync_log")} WHERE kind = '번호중복' AND tbl = 'fone_project' AND pk = ? AND detail LIKE ?`, [String(p.pro_num), `${none}%`]);
     n += await affected(
       c,
       `INSERT INTO ${t(live, "app_sync_log")} (run_at, kind, tbl, pk, detail) SELECT ?, '번호중복', 'fone_project', ?, ? FROM DUAL
@@ -739,14 +762,19 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
       if (code) { droppedNames.push(g.project_name ?? ""); await seq(code); }
       out.dropped++;
     }
+    // 번호를 붙여 행사명 칸 폭을 넘으면 끝을 잘라 넣고 뺀 글자를 기록에 남긴다. 그대로 넣으면 DB 가 거절해 전환이 통째로 멈춘다
+    const [{ width }] = await rowsOf<{ width: number }>(
+      c, "SELECT CHARACTER_MAXIMUM_LENGTH width FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'fone_project' AND COLUMN_NAME = 'project_name'", [db]);
     for (const p of planImportedCodes(await importedRows(c, P), droppedNames)) {
+      const chars = [...p.name], cut = chars.slice(Number(width)).join("");
+      p.name = chars.slice(0, Number(width)).join("");
       await c.query(`UPDATE ${P} SET project_name = ? WHERE pro_num = ?`, [p.name, p.pro_num]);
       if (have.has("CARD_USED")) await c.query(`UPDATE ${t(db, "CARD_USED")} SET event_tit = ? WHERE event_num = ?`, [cardEventOf({ project_name: p.name, project_date: null }).event_tit, p.pro_num]);
       await seq(p.newCode);
       const rest = withoutAnyCode(p.name);
       await note(
         RENUMBER_KIND, p.pro_num,
-        renumberDetail({ oldCode: p.oldCode, newCode: p.newCode, holder: p.holder, name: rest }),
+        renumberDetail({ oldCode: p.oldCode, newCode: p.newCode, holder: p.holder, name: rest, cut }),
   );
       out.renumbered++;
     }

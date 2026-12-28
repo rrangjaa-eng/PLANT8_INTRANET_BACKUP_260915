@@ -9,12 +9,28 @@
  *     (예: 페이먼트 줄 실행가·업체가 바뀌어 금액·입금 계좌를 다시 채움)
  * InputGuard 가 둘을 합쳐 <html> 에 UNSAVED_ATTR 를 달고 UNSAVED_EVENT 를 알린다. 인쇄 단추(PrintButton)는 「저장 뒤 인쇄」로 막히고,
  * 브라우저 인쇄(Ctrl+P)도 globals.css 가 인쇄 문서 대신 PRINT_BLOCKED 안내(PrintUnsaved)를 찍는다.
+ *
+ * 인쇄를 막는 까닭은 하나 더 있다: 뒤로·앞으로 가서 옛 모습 그대로 되살아난 화면(예: 견적서에서 「수정」으로 가 단가를 고치고 뒤로 오면 옛 견적서가 보인다).
+ * PrintUnsaved 가 그 화면을 새로 받고, 다 받을 때까지 <html> 에 STALE_ATTR 를 단다. 막혔는지와 그 까닭은 printBlock 한 곳에서 읽는다.
  */
 export const UNSAVED_ATTR = "data-unsaved";
 export const UNSAVED_EVENT = "p8:unsaved";
 /** 「다시 채운 화면」 수가 바뀜 → InputGuard 가 표시를 다시 맞춘다 */
 export const UNSAVED_RECHECK = "p8:unsaved-recheck";
 export const PRINT_BLOCKED = "저장하지 않은 고침이 있습니다. 저장한 뒤 인쇄해 주세요.";
+export const STALE_ATTR = "data-stale";
+export const PRINT_STALE = "화면을 새로 받는 중입니다. 잠시 뒤 다시 인쇄해 주세요.";
+
+/** 옛 모습으로 되살아난 화면을 새로 받는 중이라는 표시 */
+export function markStale(on: boolean): void {
+  document.documentElement.toggleAttribute(STALE_ATTR, on);
+  window.dispatchEvent(new Event(UNSAVED_EVENT));
+}
+
+/** 지금 인쇄를 막는 까닭. 막지 않으면 빈 글자 */
+export function printBlock(html: Pick<Element, "hasAttribute"> = document.documentElement): string {
+  return html.hasAttribute(STALE_ATTR) ? PRINT_STALE : html.hasAttribute(UNSAVED_ATTR) ? PRINT_BLOCKED : "";
+}
 
 let held = 0;
 /** 서버가 다시 채워 보낸 화면이 떠 있는 동안 잡는다. 돌려준 함수로 놓는다 */

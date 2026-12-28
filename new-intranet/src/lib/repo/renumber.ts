@@ -3,7 +3,7 @@ import { RENUMBER_DAYS, RENUMBER_KIND, readRenumber } from "../renumber";
 import { seeProjectWhere } from "../roleSql";
 import type { Member } from "../roles";
 
-export type Renumbered = { pro_num: number; oldCode: string; newCode: string; project_name: string | null; run_at: string };
+export type Renumbered = { pro_num: number; oldCode: string; oldKnown: boolean; newCode: string; project_name: string | null; run_at: string };
 
 /** 전환 때 번호가 바뀐 프로젝트 가운데 내가 볼 수 있는 것 (최근 RENUMBER_DAYS 일, 새 번호 순). 지워진 프로젝트는 빠진다 */
 export async function recentRenumbered(me: Member, now: Date = new Date(), db: Db = pool()): Promise<Renumbered[]> {

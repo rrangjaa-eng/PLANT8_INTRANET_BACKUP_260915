@@ -25,10 +25,12 @@ describe("한 번용 표", () => {
   });
 });
 
-describe("등록 결과 안내", () => {
-  it("새 항목 줄은 등록되면 사라지므로, 결과 안내(팀장 승인이 풀림 등)를 표에 넘겨 보여 준다", () => {
-    const s = fs.readFileSync(path.join(__dirname, "../src/components/NewLineRows.tsx"), "utf8");
-    expect(s).toMatch(/onGone\(r\.msg\)/);
-    expect(s).toMatch(/onGone=\{\(msg\) => \{ if \(msg\) setSaid\(msg\)/);
+describe("실행가 화면의 결과 안내", () => {
+  it("줄에서 하는 저장은 모두 한 안내 자리를 쓴다. 줄마다 따로 띄우거나 화면을 새로 받는 곳이 없다", () => {
+    for (const f of ["LineCells", "LineOrder", "NewLineRows"]) {
+      const s = fs.readFileSync(path.join(__dirname, `../src/components/${f}.tsx`), "utf8");
+      expect(s, f).toMatch(/useRowAct\(\)/);
+      expect(s, f).not.toMatch(/row-toast|router\.refresh|newOnceToken/);
+    }
   });
 });

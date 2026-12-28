@@ -3,11 +3,12 @@ import { reserveBillsOfClient } from "@/lib/repo/reserve";
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { clientProjectCount, deleteClient, getClient, insertClient, updateClient } from "@/lib/repo/masters";
+import { clientByCode, clientProjectCount, deleteClient, getClient, insertClient, listClients, updateClient } from "@/lib/repo/masters";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, reply, run, type Reply } from "@/lib/action";
 import type { Member } from "@/lib/roles";
 import { josa } from "@/lib/josa";
+import { tightOf } from "@/lib/sort";
 
 /** 빈칸 검사. 이미 쓰는 이름·코드인지는 저장과 같은 트랜잭션에서 본다(masters.checkClientTaken) */
 function needClient(id: number, name: string, code: string) {
@@ -17,17 +18,37 @@ function needClient(id: number, name: string, code: string) {
 const addClient = (me: Member, name: string, code: string) =>
   insertClient(name, code, (c, id) => audit(me, { kind: "client", action: "추가", num: id, title: name, after: { partner_name: name, partner_id: code } }, c));
 
+export type ClientReply = Reply & {
+  /** 고를 클라이언트: 방금 등록한 것, 또는 이름·코드가 모두 같아 이미 있던 것 */ pick?: ClientItem;
+  /** 이름이나 코드가 겹쳐 거절됐을 때 그 클라이언트들. 연 뒤에 등록된 것이면 화면 목록에 없으므로 더해 준다(고르지는 않는다) */ taken?: ClientItem[];
+};
+export type ClientItem = { code: string; name: string };
+
 /** 프로젝트 등록 화면의 「새로 등록」 창: 화면을 옮기지 않고 등록만 한다(ClientPick) */
-export async function registerClient(fd: FormData): Promise<Reply> {
-  return reply([...fd.values()], async () => {
+export async function registerClient(fd: FormData): Promise<ClientReply> {
+  let name = "", code = "";
+  const r = await reply([...fd.values()], async () => {
     const me = await requireUser();
-    const name = text(fd, "partner_name", 45, "클라이언트명");
-    const code = text(fd, "partner_id", 45, "코드");
+    name = text(fd, "partner_name", 45, "클라이언트명");
+    code = text(fd, "partner_id", 45, "코드");
     if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
     needClient(0, name, code);
     await addClient(me, name, code);
     return { ok: true, msg: "등록했습니다." };
   });
+  if (!name || !code) return r;
+  if (r.ok) return { ...r, pick: { code, name } };
+  // 다른 사람이 막 등록했거나, 앞서 등록되고 답만 끊긴 것일 수 있다
+  const taken = await clientsLike(name, code).catch(() => []);
+  const pick = taken.find((c) => c.name === name && c.code === code);
+  return pick ? { ok: true, msg: "이미 등록된 클라이언트입니다.", pick } : { ...r, taken };
+}
+/** 이름이나 코드가 같은 클라이언트(겹침 검사와 같은 기준). 프로젝트의 클라이언트는 코드로 고르므로 코드가 있는 것만 */
+async function clientsLike(name: string, code: string): Promise<ClientItem[]> {
+  const byCode = await clientByCode(code);
+  const byName = (await listClients()).filter((c) => tightOf(c.partner_name ?? "") === tightOf(name));
+  return [...(byCode ? [byCode] : []), ...byName.filter((c) => c.num !== byCode?.num)]
+    .flatMap((c) => (c.partner_id ? [{ code: c.partner_id, name: c.partner_name ?? "" }] : []));
 }
 
 export async function saveClient(fd: FormData) {

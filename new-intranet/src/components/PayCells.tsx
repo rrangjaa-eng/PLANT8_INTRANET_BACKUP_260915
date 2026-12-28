@@ -6,6 +6,7 @@ import { projectDateLines, showDate, showDates, toIso } from "@/lib/dates";
 import type { AccountMatch } from "@/lib/bankAccount";
 import { rejectLabel, rejectedStepOf } from "@/lib/rules";
 import { shownName } from "@/lib/projectCode";
+import { personName } from "@/lib/personName";
 import type { PaymentRow } from "@/lib/repo/payments";
 import { PopLink } from "./Pop";
 import { AccountDiff } from "./AccountDiff";
@@ -82,7 +83,7 @@ export function PayDueCell({ p, editable, approveForm, back }: { p: PaymentRow; 
 
 /** 등록자 칸 */
 export function PayWriterCell({ p }: { p: PaymentRow }) {
-  return <td className="nowrap" data-l="등록자">{p.writer_name ?? p.pay_wirteid}</td>;
+  return <td className="nowrap" data-l="등록자">{personName(p.writer_name, p.pay_wirteid)}</td>;
 }
 
 /** 반려 표시: 반려한 단계는 결재 기록(옛 자료는 묶인 줄 상태)으로 안다(rules.rejectedStepOf). 이름표는 rules.rejectLabel 한 곳 */

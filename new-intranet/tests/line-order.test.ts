@@ -7,7 +7,8 @@ import { exec, one, pool, rows, tx } from "@/lib/db";
 import { copyLines, getLine, getLines, listLines } from "@/lib/repo/lines";
 import { placeAfter, shiftLine } from "@/lib/repo/lineOrder";
 import { copyProject, getProject, listProjects, projectTotals, withCompanyMatch } from "@/lib/repo/projects";
-import { partnerNames, unknownPartners } from "@/lib/repo/masters";
+import { partnerNames, partnersByCompany, unknownPartners } from "@/lib/repo/masters";
+import { payeesOf } from "@/lib/repo/accounts";
 import { dbUp } from "./dbUp";
 import { tidyAfterMerge } from "../scripts/syncMerge";
 
@@ -155,5 +156,17 @@ describe("프로젝트·업체 찾기", () => {
     if (!up) return ctx.skip();
     expect(await unknownPartners([`${T}2`, "", `${T}없음`, `${T}없음 `])).toEqual([`${T}없음`]);
     expect(await unknownPartners([])).toEqual([]);
+  });
+  it("앞뒤에 전각 빈칸·탭이 붙은 등록 업체도 같은 업체다: 미등록 안내·같은 이름 막기·입금 계좌 찾기가 같은 답", async (ctx) => {
+    if (!up) return ctx.skip();
+    await exec("INSERT INTO fone_partners (company) VALUES (?)", [`\u3000${T}빈칸\t`]);
+    try {
+      expect(await unknownPartners([`${T}빈칸`])).toEqual([]);
+      expect(await partnersByCompany(`${T}빈칸`)).toHaveLength(1);
+      expect((await payeesOf(`${T}빈칸`)).problem).not.toMatch(/없는 업체/);
+      expect(await partnerNames(`${T}빈칸`)).toEqual([`${T}빈칸`]);
+    } finally {
+      await exec("DELETE FROM fone_partners WHERE company LIKE ?", [`%${T}빈칸%`]);
+    }
   });
 });

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { PopForm, PopLink } from "@/components/Pop";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { idOf, qs, sp } from "@/lib/form";
+import { idOf, qs, rowName, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
 import { adjustOnlyAdd, adjustPicked, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, PAY_COMPANY_MAX, projectLocked, rateText } from "@/lib/rules";
@@ -27,7 +27,9 @@ import { Why } from "@/components/Why";
 import { HashRow } from "@/components/HashRow";
 import { PickSum } from "@/components/PickSum";
 import { LineCopy, LineMove } from "@/components/LineOrder";
-import { PARTNER_LIST, PartnerNames } from "@/components/PartnerNames";
+import { BulkSave, RowToasts } from "@/components/RowToasts";
+import { REOPEN_NOTE } from "@/lib/repo/projects";
+import { PARTNER_LIST, PartnerNames, UnknownPartners } from "@/components/PartnerNames";
 import { lineAnchor } from "@/lib/lineAnchor";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
@@ -60,12 +62,15 @@ export default async function LinesPage(props: {
   const payFor = (l: { num: number }) => payOf.get(l.num) ?? null;
   const isTodo = (l: (typeof found)[number]) => !isCardLine(l) && lineStateOf(l, payFor(l)) === LINE_STATUS.registered;
   const lines = todo ? found.filter(isTodo) : found;
+  /** 표에서 몇 번째 줄인가: 같은 분류의 줄이 여럿이어도 단추·칸 이름으로 구분된다 */
+  const rowNo = (num: number) => rowName(lines.findIndex((l) => l.num === num));
   // 그룹페이먼트로 고를 수 있는 항목(선택 칸이 있는 항목). 잠긴 프로젝트에서는 항목을 고칠 수 없으므로, 업체명이 빈 항목은 고를 수 없다(눌러도 올릴 수 없다)
   const canPick = (l: (typeof found)[number]) => isTodo(l) && (!projectLocked(p) || !!(l.quo_company ?? "").trim());
   // 업체등록에 없는 업체명이 적힌 안 올린 항목: 페이먼트를 올릴 때에야 막히지 않게 미리 알린다
   // 페이먼트 업체명 칸보다 긴 이름은 업체등록을 해도 올릴 수 없다: 등록을 권하지 않고 이름을 줄이게 한다(groupPickProblem 과 같은 한도)
   const todoNames = [...new Set(found.filter(isTodo).map((l) => (l.quo_company ?? "").trim()))];
-  const tooLong = todoNames.filter((n) => n.length > PAY_COMPANY_MAX);
+  const tooLong = todoNames.filter((n) => n.length > PAY_COMPANY_MAX)
+    .map((name) => ({ name, at: found.filter((l) => isTodo(l) && (l.quo_company ?? "").trim() === name) }));
   const unknown = await unknownPartners(todoNames.filter((n) => n.length <= PAY_COMPANY_MAX));
   const canOpenPay = await visiblePaymentNums(me, payments);
   // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
@@ -121,16 +126,19 @@ export default async function LinesPage(props: {
       </p>
 
       {tooLong.length > 0 && (
-        <div className="flash warn" role="note">
-          업체명이 {PAY_COMPANY_MAX}자를 넘는 항목은 페이먼트를 올릴 수 없습니다. 항목의 업체명을 줄여 주세요: {tooLong.map((n) => `「${n.length > 60 ? `${n.slice(0, 60)}…` : n}」(${n.length}자)`).join(", ")}
+        <div className="flash warn long-names" role="note">
+          업체명이 {PAY_COMPANY_MAX}자를 넘는 항목은 페이먼트를 올릴 수 없습니다. 항목의 업체명을 줄여 주세요.
+          <ul>
+            {tooLong.map(({ name, at }) => (
+              <li key={name}>
+                {at.map((l) => <a key={l.num} href={`#${lineAnchor(l.num)}`}>{rowNo(l.num)} {l.cate2_name || l.cate1_name || "이름 없는"} 항목</a>)}
+                <details><summary>{name.slice(0, 30)}… ({name.length}자, 전체 보기)</summary>{name}</details>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
-      {unknown.length > 0 && (
-        <div className="flash warn" role="note">
-          업체등록에 없는 업체명이 있습니다. 등록해야 페이먼트를 올릴 수 있습니다(은행·계좌번호·예금주를 업체등록에서 가져옵니다). 이미 등록한 업체면 이름을 똑같이 고쳐 주세요.{" "}
-          {unknown.map((n) => <a key={n} className="btn small" href={"/partners" + qs({ new: n })} target="_blank" rel="noopener">「{n}」 업체 등록</a>)}
-        </div>
-      )}
+      <UnknownPartners names={unknown} />
       <PopForm formId="group" kind="pay" />
       <form method="get" action="/payments/request" id="group">
         <input type="hidden" name="pro_num" value={p.pro_num} />
@@ -158,28 +166,29 @@ export default async function LinesPage(props: {
                 const fill = !payNum && canFixCompany(me, l, p);
                 // 표에서 바로 고치는 줄: 분류부터 비고까지의 흰 칸과 줄 「저장」 단추를 LineCells 가 그린다
                 const inline = editable;
-                const label = l.cate2_name || l.cate1_name || "이름 없는";
+                const label = [rowName(i), l.cate2_name || l.cate1_name || "이름 없는", (l.quo_company ?? "").trim()].filter(Boolean).join(" ");
                 const rowBtns = (
                   <>
-                    {!card && !locked && <LineCopy pro={p.pro_num} num={l.num} label={label} />}
-                    {card && cardDel && <DelButton message="이 법인카드 사용 항목을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 지워집니다." form={`delc-${l.num}`} what={`${l.cate2_name ?? l.cate1_name ?? ""} 항목`} />}
+                    {!card && !locked && <LineCopy pro={p.pro_num} num={l.num} label={label} sorted={!!sort} />}
+                    {card && cardDel && <DelButton message="이 법인카드 사용 항목을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 지워집니다." form={`delc-${l.num}`} what={`${label} 항목`} />}
                     {editable && (
                       <>
                         {/* 지급요청서에 묶인 줄은 지급요청서를 먼저 지워야 하므로 삭제 버튼을 보이지 않는다 */}
-                        {!payNum && <DelButton message="이 항목을 삭제하시겠습니까?" form={`del-${l.num}`} what={`${l.cate2_name ?? l.cate1_name ?? ""} 항목`} />}
+                        {!payNum && <DelButton message="이 항목을 삭제하시겠습니까?" form={`del-${l.num}`} what={`${label} 항목`} />}
                       </>
                     )}
                   </>
                 );
                 return (
                   <tr key={l.num} id={lineAnchor(l.num)} className={done ? "done" : undefined} data-keep-own={inline ? "" : undefined}>
-                    <td className="c pick-cell">{canOrder && <LineMove pro={p.pro_num} num={l.num} label={label} first={i === 0} last={i === lines.length - 1} />}{free && <input type="checkbox" name="line" value={l.num} data-co={(l.quo_company ?? "").trim()} data-exe={Number(l.quo_execute ?? 0)} aria-label={`${l.cate2_name ?? ""} 항목 선택`} />}</td>
+                    <td className="c pick-cell">{canOrder && <LineMove pro={p.pro_num} num={l.num} label={label} pos={i + 1} above={lines[i - 1]?.num} below={lines[i + 1]?.num} />}{free && <input type="checkbox" name="line" value={l.num} data-co={(l.quo_company ?? "").trim()} data-exe={Number(l.quo_execute ?? 0)} aria-label={`${label} 항목 선택`} />}</td>
                     {inline ? (
                       <LineCells
                         key={l.num}
                         form="bulk"
                         pro={p.pro_num}
                         num={l.num}
+                        row={rowName(i)}
                         ver={verOf(l, LINE_VER)}
                         cate1={l.cate1_num}
                         cate1Name={l.cate1_name ?? ""}
@@ -208,8 +217,8 @@ export default async function LinesPage(props: {
                         <td>
                           {fill ? (
                             <span className="inline">
-                              <input className="cell in" form={`co-${l.num}`} name="company" defaultValue={l.quo_company ?? ""} list={PARTNER_LIST} maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다" aria-label={`${l.cate2_name ?? ""} 항목 업체명`} />
-                              <button className="btn small" type="submit" form={`co-${l.num}`} aria-label={`${l.cate2_name ?? ""} 항목 업체명 저장`}>저장</button>
+                              <input className="cell in" form={`co-${l.num}`} name="company" defaultValue={l.quo_company ?? ""} list={PARTNER_LIST} maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다" aria-label={`${label} 항목 업체명`} />
+                              <button className="btn small" type="submit" form={`co-${l.num}`} aria-label={`${label} 항목 업체명 저장`}>저장</button>
                             </span>
                           ) : (
                             <span className="cell ro co" title={l.company_text || undefined}>{l.company_text}</span>
@@ -266,11 +275,13 @@ export default async function LinesPage(props: {
 
       {/* 아래 버튼 줄(균형-12): 왼쪽은 이 화면에서 하는 일(저장·줄 추가·묶기, 주 버튼), 오른쪽은 다른 화면으로 가는 버튼.
           예전엔 8개가 회색·남색 섞여 한 줄로 뒤섞여 있었다 */}
-      <div className="btnbar">
-        {(anyEditable || canAdd) && <button className="btn primary" type="submit" form="bulk" title="표에서 고친 항목과 새로 적은 항목을 모두 저장합니다">일괄 저장</button>}
-        {canAdd && <AddRowButton>{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
-        <button className="btn primary" type="submit" form="group" title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
+      <RowToasts pro={p.pro_num} reopen={REOPEN_NOTE} bulk="bulk" table="group">
         <PickSum formId="group" rev={lines.filter(canPick).map((l) => `${l.num}:${l.quo_execute}:${l.quo_company}`).join()} />
+      </RowToasts>
+      <div className="btnbar lines-bar">
+        {(anyEditable || canAdd) && <BulkSave form="bulk" />}
+        {canAdd && <AddRowButton>{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
+        <button className="btn primary group-go" type="submit" form="group" title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
         <span className="sp" />
         <ListLink className="btn" base="/projects">프로젝트 목록보기</ListLink>
         <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>

@@ -438,6 +438,85 @@ describe("새 인트라넷에서 지운 프로젝트와 번호 겹침 (사용자
     // 다시 돌려도 더 바뀌지 않는다
     expect((await settleImportedProjects(c!, lv)).renumbered).toBe(0);
   });
+
+  it("전환 때: 번호를 붙여 행사명 칸 폭을 넘으면 끝을 잘라 넣고 뺀 글자를 기록한다(전환이 멈추지 않는다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const long = "가".repeat(95) + "나다라마바"; // 칸 폭(100자)을 꽉 채운 이름
+    await run(`UPDATE ${T(names.live)} SET project_name = ? WHERE pro_num = 32`, [long]);
+    await run("SET SESSION sql_mode = 'STRICT_TRANS_TABLES'");
+    try {
+      await settleImportedProjects(c!, names.live);
+    } finally {
+      await run("SET SESSION sql_mode = ''");
+    }
+    const [{ project_name }] = await all<{ project_name: string }>(`SELECT project_name FROM ${T(names.live)} WHERE pro_num = 32`);
+    expect([...project_name]).toHaveLength(100);
+    expect(project_name).toMatch(/^\[27\d{3}\] 가/);
+    const [{ detail }] = await all<{ detail: string }>(`SELECT detail FROM ${T(names.live, "app_sync_log")} WHERE kind = '번호부여' AND pk = '32'`);
+    const cut = detail.match(/끝의 「(.+)」/)![1];
+    expect(project_name.replace(/^\[\d+\] /, "") + cut).toBe(long);
+  });
+
+  it("전환 전 안내도 여섯 자리 번호를 「번호가 없음」으로 적지 않고, 전에 그렇게 적은 안내는 치운다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    for (const d of Object.values(names)) await run(`UPDATE ${T(d)} SET project_name = '[270002] 여섯 자리' WHERE pro_num = 32`);
+    await run(`INSERT INTO ${T(names.live, "app_sync_log")} (run_at, kind, tbl, pk, detail) VALUES (NOW(), '번호중복', 'fone_project', '32', '번호가 없음. 전환 때 새 번호를 붙임: 여섯 자리')`);
+    await mergeAws(c!, names, { originKnown: true });
+    expect(await all(`SELECT detail FROM ${T(names.live, "app_sync_log")} WHERE kind = '번호중복' AND pk = '32'`)).toEqual([
+      { detail: "[270002] 번호가 다섯 자리가 아님. 전환 때 새 번호를 붙임: 여섯 자리" },
+    ]);
+  });
+});
+
+describe("PO 두 칸과 항목 순서", () => {
+  const T = (d: string, x: string) => `\`${d}\`.${x}`;
+  const setup = async (table: string, ddl: string) => {
+    for (const d of Object.values(names)) {
+      await run(`DROP DATABASE IF EXISTS \`${d}\``);
+      await run(`CREATE DATABASE \`${d}\` DEFAULT CHARACTER SET utf8mb4`);
+      await run(`CREATE TABLE ${T(d, table)} ${ddl}`);
+    }
+    await appTables(names.live);
+  };
+
+  it("PO 여부와 번호는 한 묶음: 양쪽에서 다르게 고치면 섞이지 않고, 뜻이 같은 값은 고친 것으로 보지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup("fone_project", "(pro_num INT PRIMARY KEY, po_gbn VARCHAR(45), po_number VARCHAR(45), description VARCHAR(45), confirm_manager CHAR(1), confirm_kuckjang CHAR(1), confirm_admin CHAR(1), confirm_ceo CHAR(1))");
+    // [번호, 지난 기준, 예전 인트라넷의 지금, 새 인트라넷의 지금, 가져온 뒤]
+    type Po = [string | null, string | null];
+    const cases: [number, Po, Po, Po, Po][] = [
+      [1, ["Y", "A"], ["Y", "B"], ["N", ""], ["N", ""]], // 새 쪽은 없앰, 옛 쪽은 번호를 바꿈 → 새 쪽 그대로
+      [2, ["N", "A"], ["N", "B"], ["Y", "A"], ["N", "B"]], // 새 쪽은 저장하며 모양만 고침 → 옛 쪽 수정을 받음
+      [3, ["N", "A"], ["N", ""], ["Y", "A"], ["N", ""]], // 옛 쪽이 번호를 지움 → 「있음·번호 없음」으로 남지 않는다
+      [4, [null, null], ["Y", "C"], ["N", ""], ["Y", "C"]], // 빈 값끼리는 같다
+      [5, ["N", ""], ["N", "D"], ["Y", "D"], ["Y", "D"]], // 양쪽에서 같은 번호를 적음
+      [6, ["Y", "E"], ["Y", "E"], ["Y", "F"], ["Y", "F"]], // 새 쪽만 고침
+    ];
+    for (const [i, base, stage, live] of cases)
+      for (const [d, v] of [[names.base, base], [names.stage, stage], [names.live, live]] as const)
+        await run(`INSERT INTO ${T(d, "fone_project")} (pro_num, po_gbn, po_number) VALUES (?, ?, ?)`, [i, ...v]);
+    await mergeAws(c!, names, { originKnown: true });
+    const got = await all<{ pro_num: number; po_gbn: string; po_number: string }>(`SELECT pro_num, po_gbn, po_number FROM ${T(names.live, "fone_project")} ORDER BY pro_num`);
+    expect(got.map((r) => [r.pro_num, [r.po_gbn, r.po_number]])).toEqual(cases.map((x) => [x[0], x[4]]));
+    expect(await all(`SELECT pk FROM ${T(names.live, "app_sync_log")} WHERE kind = '양쪽수정'`)).toEqual([{ pk: "1" }]);
+  });
+
+  it("같은 번호의 다른 항목으로 바뀐 줄은 앞 항목의 순서를 물려받지 않고, 고쳐지기만 한 줄의 순서는 남는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup("QUOTATION_LINE", "(num INT PRIMARY KEY, pro_num INT, quo_remark VARCHAR(50))");
+    await run(createTableSql("app_line_order", names.live));
+    for (const d of Object.values(names)) await run(`INSERT INTO ${T(d, "QUOTATION_LINE")} VALUES (1, 5, '가'), (2, 5, '나')`);
+    await run(`UPDATE ${T(names.stage, "QUOTATION_LINE")} SET quo_remark = '나!' WHERE num = 2`);
+    await run(`INSERT INTO ${T(names.stage, "QUOTATION_LINE")} VALUES (3, 5, '옛 항목')`);
+    await run(`INSERT INTO ${T(names.live, "QUOTATION_LINE")} VALUES (3, 5, '새 항목')`);
+    await run(`INSERT INTO ${T(names.live, "app_line_order")} (num, pro_num, pos) VALUES (3, 5, 1), (2, 5, 2), (1, 5, 3)`);
+    await mergeAws(c!, names, { originKnown: true });
+    expect(await all(`SELECT num, quo_remark FROM ${T(names.live, "QUOTATION_LINE")} ORDER BY num`)).toEqual([
+      { num: 1, quo_remark: "가" }, { num: 2, quo_remark: "나!" }, { num: 3, quo_remark: "옛 항목" }]);
+    expect(await all(`SELECT num FROM ${T(names.live, "app_line_order")} ORDER BY num`)).toEqual([{ num: 1 }, { num: 2 }]);
+  });
 });
 
 describe("출처·중복 의심·묶음 (사용자 결정 12-17)", () => {

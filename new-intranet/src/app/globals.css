@@ -142,7 +142,7 @@ tfoot td.g { background: var(--total-gold); }
 .chip.bad, .chip.danger { color: var(--bad-text); font-weight: 700; }
 .chip.info { color: #1f6f8b; }
 
-.flash { padding: 8px 12px; }
+.flash { padding: 8px 12px; overflow-wrap: anywhere; } /* 띄어쓰기 없는 긴 행사명·업체명이 띠 밖으로 나가지 않게 */
 .flash.msg { background: var(--ok-soft); color: #2e6b1a; }
 .flash.error { background: var(--bad-soft); color: var(--bad-text); }
 
@@ -456,11 +456,13 @@ html[data-pop] .main { padding: 10px; }
   .pr-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16pt; padding-bottom: 8pt; margin-bottom: 12pt; border-bottom: 2pt solid #000; }
   .pr-title { flex: 1 1 auto; min-width: 0; }
   .pr-title h1 { font-size: 20pt; font-weight: 700; letter-spacing: 0.2em; margin: 0 0 4pt; line-height: 1.2; white-space: nowrap; }
-  .pr-title p { margin: 0; font-size: 9.5pt; color: #333; white-space: nowrap; }
-  .pr-meta { margin: 0; flex: 0 0 auto; text-align: right; font-size: 8.5pt; line-height: 1.5; color: #333; }
+  .pr-title p { margin: 0; font-size: 9.5pt; color: #333; }
+  /* 회사명·직원 이름·검색어가 길면 제 몫(머리 45%, 꼬리 60%) 안에서 줄을 바꾼다: 한 줄로 두면 제목·설명을 밀거나 종이 밖으로 나갔다 */
+  .print-doc :is(.pr-title p, .pr-meta, .pr-foot > span) { word-break: keep-all; overflow-wrap: anywhere; }
+  .pr-meta { margin: 0; flex: 0 0 auto; max-width: 45%; text-align: right; font-size: 8.5pt; line-height: 1.5; color: #333; }
   /* 꼬리: 왼쪽 설명, 오른쪽 회사명·출력일 */
   .pr-foot { display: flex; justify-content: space-between; gap: 16pt; margin-top: 8pt; padding-top: 4pt; border-top: 1px solid #999; font-size: 8.5pt; color: #333; break-inside: avoid; }
-  .pr-foot > span:last-child { white-space: nowrap; }
+  .pr-foot > span:last-child { flex: 0 0 auto; max-width: 60%; text-align: right; }
   .print-doc table.pd-sign { flex: 0 0 auto; width: 248pt; font-size: 9pt; }
   .pd-sign th, .pd-sign td { text-align: center; padding: 2pt 3pt; }
   .pd-sign tr.who td { height: 28pt; border-bottom: 0; font-weight: 600; vertical-align: bottom; }
@@ -470,12 +472,12 @@ html[data-pop] .main { padding: 10px; }
   .pd-notes { list-style: none; margin: 0 0 8pt; padding: 5pt 7pt; border: 1.5pt solid #000; font-size: 9.5pt; }
   .pd-notes li + li { margin-top: 2pt; }
   .pd-notes b { margin-right: 4pt; padding: 0 3pt; border: 1pt solid #000; }
-  /* 저장 전 고침이 있으면(lib/unsaved) 인쇄 문서 대신 안내 한 줄만 찍는다: 저장된 값의 종이가 화면과 다르게 나가지 않게 */
+  /* 저장 전 고침이 있거나 옛 모습으로 되살아난 화면을 새로 받는 중이면(lib/unsaved) 인쇄 문서 대신 안내 한 줄만 찍는다: 저장된 값의 종이가 화면과 다르게 나가지 않게 */
   .print-doc.print-unsaved { display: none; }
-  html[data-unsaved] .print-doc:not(.print-unsaved) { display: none !important; }
+  html:is([data-unsaved], [data-stale]) .print-doc:not(.print-unsaved) { display: none !important; }
   /* 화면을 그대로 찍는 견적서도 같다: 안내와 나란히 있는 것은 모두 뺀다 */
-  html[data-unsaved] :has(> .print-doc.print-unsaved) > *:not(.print-doc) { display: none !important; }
-  html[data-unsaved] .print-doc.print-unsaved { display: block; font-size: 12pt; font-weight: 700; }
+  html:is([data-unsaved], [data-stale]) :has(> .print-doc.print-unsaved) > *:not(.print-doc) { display: none !important; }
+  html:is([data-unsaved], [data-stale]) .print-doc.print-unsaved { display: block; font-size: 12pt; font-weight: 700; }
   .pd-info tr.pay td:first-of-type { font-size: 14pt; font-weight: 700; }
   .pd-info tr.pay th:first-of-type { font-weight: 700; }
   .pd-info small { font-size: 9pt; color: #333; }
@@ -844,13 +846,27 @@ td.n.plus { color: #1e7a12; }
 .lines-tbl td.row-actions { white-space: nowrap; }
 .lines-tbl .row-save[disabled] { opacity: .55; cursor: default; }
 /* 줄 저장 결과 안내: 표를 밀지 않게 화면 아래 가운데에 잠깐 띄운다 */
-.row-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; max-width: min(640px, calc(100vw - 32px)); white-space: normal; border: 1px solid currentColor; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-size: 13px; line-height: 19px; }
-td.row-actions > .row-toast { display: block; margin: 0; }
+/* 실행가 화면의 아래 자리(RowToasts): 결과 안내·적던 내용·선택 합계를 한 자리에 세로로 쌓는다. 화면에서는 아래에 붙어 다니고(sticky) 문서 안에 자리를 차지하므로,
+   끝까지 내리면 그 아래 단추 줄이 가려지지 않는다. 예전엔 저마다 화면 아래에 고정해 서로 가리고 마지막 단추를 덮었다 */
+.line-dock { position: sticky; bottom: 0; z-index: 20; display: flex; flex-direction: column; gap: 6px; }
+.line-dock:has(> .pick-sum, > .lost-rows, .row-toast) { padding: 6px 0; }
+.row-toast { display: flex; align-items: flex-start; width: fit-content; max-width: min(640px, 100%); margin: 0 auto; border: 1px solid currentColor; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-size: 13px; line-height: 19px; }
+.row-toast > span { min-width: 0; }
+.row-toast-note { display: block; font-weight: 700; }
+.lost-rows { border: 1px solid #aaa; max-height: 40vh; overflow-y: auto; font-size: 13px; line-height: 19px; }
+.lost-rows ul { margin: 4px 0 0; padding-left: 18px; user-select: text; }
+/* 아래 자리 높이만큼, 키보드로 옮겨 간 칸이 그 뒤에 숨지 않게 */
+html { scroll-padding-bottom: var(--dock-h, 0px); }
+.new-row[inert], #group[inert] { opacity: .6; }
+/* 눈에는 보이지 않고 화면 읽기만 읽는 글 */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .row-toast-x { margin-left: 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; padding: 0 2px; }
-@media print { .row-toast { display: none; } }
-/* 휴대폰 폭: 아래쪽 메뉴에 가리지 않게 그 위에, 화면 폭에 맞춰 띄운다 */
+/* 실행가 화면을 찍을 때: 아래 자리·순서 단추·선택 칸·단추 줄은 화면 조작용이라 뺀다 */
+@media print { .line-dock, .line-move, .lines-bar, .lines-tbl .pick-cell > *, .lines-tbl .new-row, .adjust-pick:not(:has(:checked)) { display: none !important; } }
+/* 휴대폰 폭: 아래쪽 메뉴에 가리지 않게 그 위에 */
 @media (max-width: 760px) {
-  .row-toast { left: 16px; right: 16px; transform: none; max-width: none; bottom: calc(var(--tab-h) + 12px + env(safe-area-inset-bottom)); }
+  .line-dock { bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); }
+  html { scroll-padding-bottom: calc(var(--dock-h, 0px) + var(--tab-h) + env(safe-area-inset-bottom)); }
   /* 페이먼트 화면 위 거르기의 업체명 칸이 화면보다 5px 넓어 쪽이 가로로 밀리던 것 */
   .lines-filter label.inline { max-width: 100%; flex-wrap: nowrap; }
   .lines-filter label.inline input { min-width: 0; flex: 1 1 auto; }
@@ -868,9 +884,12 @@ td.row-actions > .row-toast { display: block; margin: 0; }
    PC 폭에서만. 칸은 창 폭에 맞춰 줄어들고 다음 줄로 넘어가지 않는다. 휴대폰 폭(760px 이하)은 예전처럼 접는 검색 조건 + 아래 줄 건수. */
 @media (min-width: 761px) {
   form.filters.one { flex-wrap: nowrap; gap: 6px; }
-  /* 좁아지면 글자 칸부터 줄이고(60px까지), 고르는 칸·날짜 칸은 글자가 잘리지 않게 마지막에 줄인다 */
-  form.filters.one > label { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
-  form.filters.one > label:has(> input:not([type=date])) { flex-shrink: 1000; min-width: 60px; }
+  /* 좁아지면 글자 칸부터 줄이고(적어도 60px), 고르는 칸·날짜 칸은 글자가 잘리지 않게 마지막에 줄인다.
+     어느 칸도 이름표 글자보다 좁아지지 않는다(min-content): 「행사명·장소·업체명」이 옆 칸 이름 위로 넘어갔다 */
+  form.filters.one > label { flex: 0 1 auto; min-width: min-content; white-space: nowrap; }
+  form.filters.one > label:has(> .date-in) { min-width: 4.6em; }
+  form.filters.one > label:has(> input:not([type=date])) { flex-shrink: 1000; }
+  form.filters.one > label > input:not([type=date]) { min-width: 60px; }
   form.filters.one > label > input, form.filters.one > label > select { width: 100%; }
   form.filters.one > label > select { padding-left: 3px; padding-right: 0; }
   form.filters.one > label > .date-in > input[type=date] { width: 108px; padding: 2px 3px; }
@@ -1006,19 +1025,28 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .ask-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
 .ask-fields label { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
 .ask-fields input { width: 100%; height: 29px; font-weight: 400; }
+.ask-lock { border: 0; margin: 0; padding: 0; min-width: 0; }
+@media (max-width: 760px) { .ask-fields { grid-template-columns: minmax(0, 1fr); } }
 .ask-body .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 /* 고르는 칸 + 「새로 등록」 */
-.pick-add { display: flex; gap: 6px; align-items: center; }
-.pick-add select { flex: 1; min-width: 0; }
+.pick-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } /* 칸이 좁으면 단추가 아래로 내려가 이름이 가려지지 않는다 */
+.pick-add select { flex: 1 1 180px; min-width: 0; }
 .pick-add .btn { flex: none; white-space: nowrap; }
-.inv-view { width: auto; min-width: min(320px, 100%); }
+.inv-view { width: auto; min-width: min(320px, 100%); max-width: 100%; }
+.inv-view td { overflow-wrap: anywhere; }
+.inv-view :is(th, td):first-child { min-width: 92px; } /* 온전한 날짜는 한 줄, 말이 붙은 옛 값만 줄을 바꾼다 */
+.inv-view td > small { display: block; white-space: normal; }
+/* 고칠 수 없는 화면에서 칸 대신 글로 보이는 값 */
+.field-view { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #333; font-weight: 700; min-width: 0; }
+.field-view b { font-size: 13px; line-height: 20px; padding: 4px 0; color: var(--fg); overflow-wrap: anywhere; }
 .renum-note ul { margin: 6px 0 0; padding-left: 18px; }
 
 /* 까닭이 딸린 표시(Why): 누르면 바로 아래에 까닭이 펼쳐진다. 겉모습은 원래 표시(.chip·.sub.gap·.btn) 그대로, 점선 밑줄로 누를 수 있음을 알린다 */
 button.why:not(.btn) { font-family: inherit; line-height: inherit; text-align: inherit; cursor: pointer; }
 button.why:not(.btn, .adjust-tag) { border: 0; padding: 0; background: none; font-size: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
 button.why.sub { font-size: 12px; }
-.why-box { position: fixed; z-index: 70; max-width: min(320px, calc(100vw - 16px)); padding: 8px 10px; background: #fff; border: 1px solid #888; border-radius: 4px; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-size: 13px; line-height: 19px; font-weight: 400; color: var(--fg); white-space: normal; word-break: keep-all; }
+.why-box { position: fixed; z-index: 70; max-width: min(320px, calc(100vw - 16px)); padding: 8px 10px; background: #fff; border: 1px solid #888; border-radius: 4px; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-size: 13px; line-height: 19px; font-weight: 400; color: var(--fg); white-space: normal; word-break: keep-all; overflow-wrap: anywhere; overflow-y: auto; overscroll-behavior: contain; }
+.print-act { display: contents; }
 @media print { button.why { text-decoration: none; } }
 /* 실행가 표: 항목 순서 단추, 고른 항목 합계, 견적서에서 온 줄 */
 td.pick-cell { white-space: nowrap; }
@@ -1027,13 +1055,18 @@ td.pick-cell { white-space: nowrap; }
 .line-move > button + button { border-top: 0; }
 .line-move > button[disabled] { color: #ccc; cursor: default; }
 .line-move ~ input[type="checkbox"] { vertical-align: middle; }
-.pick-sum { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; }
-/* 항목을 고르는 동안에는 합계와 「그룹페이먼트」가 화면 아래에 붙어 따라온다(표가 길면 맨 아래까지 내려가야 보였다) */
-.btnbar:has(> .pick-sum) { position: sticky; bottom: 0; z-index: 20; background: #fff; padding: 8px 0; border-top: 1px solid var(--line); }
+/* 항목을 고르는 동안에는 합계와 「그룹페이먼트」가 화면 아래에 붙어 따라온다(표가 길면 맨 아래까지 내려가야 보였다). 그동안 단추 줄의 같은 단추는 숨긴다 */
+.pick-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px; font-size: 13px; background: #fff; border: 1px solid #aaa; border-radius: 4px; }
+.line-dock:has(> .pick-sum) + .lines-bar .group-go { display: none; }
+/* 업체명 안내: 긴 이름도 띠 안에서 줄을 바꾼다 */
+.long-names ul { margin: 4px 0 0; padding-left: 18px; }
+.long-names li > a { margin-right: 8px; }
+.long-names .btn { max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.long-names details { display: inline; }
+.long-names summary { display: inline; cursor: pointer; }
 .warn-text { color: var(--warn); }
 tr.arrived > td { background: #fffbe6; }
 @media (max-width: 760px) {
   .line-move > button { width: 40px; height: 28px; font-size: 12px; }
-  .btnbar:has(> .pick-sum) { position: static; border-top: 0; }
-  .pick-sum { position: fixed; left: 10px; right: 10px; bottom: calc(var(--tab-h) + 8px + env(safe-area-inset-bottom)); z-index: 30; justify-content: center; padding: 8px; background: #fff; border: 1px solid #aaa; border-radius: 6px; }
+  .pick-sum { justify-content: center; }
 }

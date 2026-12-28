@@ -19,6 +19,7 @@ import { childrenOf, listProjects, PROJECT_SORT, projectSeen, projectFilterOptio
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { RenumberNote } from "@/components/RenumberNote";
+import { personName } from "@/lib/personName";
 import { Pager } from "@/components/Pager";
 import { ProjectFigureCells } from "@/components/ProjectFigures";
 import { ConfirmButton } from "@/components/Confirm";
@@ -236,7 +237,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     {p.po_number ? <span className="sub">PO {p.po_number}</span> : null}
                   </td>
                   <td className="nowrap" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
-                  <td className="nowrap" data-l="등록자" title={p.writeid ?? undefined}>{writerName.get(p.writeid ?? "") ?? p.writeid}</td>
+                  <td className="nowrap" data-l="등록자" title={p.writeid ?? undefined}>{personName(writerName.get(p.writeid ?? ""), p.writeid)}</td>
                   <ProjectFigureCells f={{ invoice: invoiceTotalOf(p), quotation: Number(p.project_quotation ?? 0), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
                   <td className="c m-step m-first step-all" data-l="담당자">{step.manager ?? <Flag v={p.confirm_manager} />}</td>
                   <td className="c m-step step-all" data-l="팀장">{step.leader ?? <Flag v={p.confirm_kuckjang} />}</td>

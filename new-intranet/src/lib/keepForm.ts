@@ -48,3 +48,26 @@ export function baseAfter(prev: { path: string; query: string } | null, now: { p
   if (prev && prev.path === now.path && withoutFlash(prev.query) === withoutFlash(now.query)) return "keep";
   return "moved";
 }
+
+/**
+ * 보관한 칸 하나. orig: 화면을 열 때(또는 마지막으로 서버가 그려 준) 값. 체크 칸은 체크 여부, 하나만 고르는 칸(라디오)은 고른 값. 모르면 없음(그냥 채운다).
+ * open: 겹친 표시가 붙어 있고 아직 정하지 않았다
+ */
+export type Field = [name: string, index: number, value: string, checked: boolean | null, orig?: string | boolean, open?: boolean];
+
+/** 내가 고쳤고 아직 저장하지 않은 칸인가 */
+export const isEdited = ([, , value, checked, orig, open]: Field) => !!open || (orig !== undefined && !Object.is(checked ?? value, orig));
+
+/** 칸 여럿을 한 덩어리로 묶은 입력: 칸 이름들과, 칸 값에서 덩어리를 만드는 법 */
+export type Flat = { names: readonly string[]; make: (v: Record<string, string>) => unknown };
+
+/** 묶기 전 화면이 칸마다 적어 둔 것을 덩어리로. 칸이 모두 있어야 한다 */
+export function fromFields(flat: Flat, fields: Field[]): { orig: unknown; mine: unknown; open: boolean } | null {
+  const own = flat.names.map((n) => fields.find((f) => f[0] === n && f[1] === 0));
+  if (own.some((f) => !f)) return null;
+  const pick = (get: (f: Field) => string) => flat.make(Object.fromEntries(own.map((f) => [f![0], get(f!)])));
+  return { orig: pick((f) => String(f[4] ?? "")), mine: pick((f) => f[2]), open: own.some((f) => !!f![5]) };
+}
+
+/** 폼으로 보내는 내용을 한 글자로(같은 내용인지 견줄 때). 한 번용 표·지문처럼 화면이 붙이는 칸($·_ 로 시작)은 뺀다 */
+export const contentOf = (entries: [string, string][]) => JSON.stringify(entries.filter(([k]) => !k.startsWith("$") && !k.startsWith("_")));

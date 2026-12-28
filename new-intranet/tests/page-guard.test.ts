@@ -51,6 +51,7 @@ const PAGES: Record<string, Level> = {
 const ROUTES: Record<string, Level> = {
   "settings/sync/after-cutover/csv GET": "AdminTeam",
   "partners/names GET": "User", // 업체명 칸의 고르기 목록(이름만)
+  "partners/names POST": "User", // 보낸 이름 가운데 업체등록에 없는 것
 };
 
 const ACTIONS: Record<string, Level> = {

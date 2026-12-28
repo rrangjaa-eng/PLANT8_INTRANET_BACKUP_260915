@@ -1,8 +1,6 @@
 "use client";
-import { useContext, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fmtAmount } from "@/lib/money";
-import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
 import { FORM_SAVED, useKeepGroup } from "./keepGroup";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
 import { previewAmounts, typed as n } from "./AmountFields";
@@ -13,7 +11,9 @@ import type { Vals } from "@/lib/lineMerge";
 import { NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 import { rowLabel, rowName } from "@/lib/form";
-import { newOnceToken } from "@/lib/onceToken";
+import { typedText } from "@/lib/lineNotes";
+import { hush, lostRow, tell, useRowAct } from "./RowToasts";
+import { sendDone, sendToken } from "./sendOnce";
 
 const ADD = "p8:addrow";
 const FULL = `새 항목은 한 번에 ${MAX}개까지 추가할 수 있습니다. 「일괄 저장」으로 등록한 뒤 다시 추가해 주세요.`;
@@ -37,10 +37,7 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
   const [rows, setRows] = useState<{ id: number; init?: Vals }[]>([]);
   /** 줄마다 지금 적힌 값 (NewRow 가 적는다) */
   const typed = useRef(new Map<number, Vals>());
-  // 30줄이 찬 뒤 「줄 추가」를 누른 횟수: 0 이면 안내가 없다. 다시 누르면 숫자가 바뀌어 안내 시간이 새로 시작된다
-  const [full, setFull] = useState(0);
-  /** 등록한 결과 안내. 등록된 새 줄은 사라지므로 줄 안이 아니라 여기서 보인다(「팀장 승인이 풀렸습니다」 등을 놓치지 않게) */
-  const [said, setSaid] = useState("");
+  const cates = useContext(Cates);
   const count = useRef(0);
   count.current = rows.length;
   const next = useRef(0);
@@ -49,7 +46,7 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
 
   useEffect(() => {
     const add = () => {
-      if (count.current >= MAX) return setFull((k) => k + 1);
+      if (count.current >= MAX) return tell({ ok: false, msg: FULL });
       focus.current = true;
       const id = next.current++;
       setRows((r) => (r.length >= MAX ? r : [...r, { id }]));
@@ -79,14 +76,23 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
     },
   });
 
-  // 한도 안내는 12초 뒤, 또는 줄이 빠지거나 등록되어 30줄 아래로 내려가면 치운다
+  // 줄이 빠지거나 등록되어 한도 아래로 내려가면 한도 안내를 치운다
   const room = rows.length < MAX;
-  useEffect(() => {
-    if (!full) return;
-    if (room) return setFull(0);
-    const t = setTimeout(() => setFull(0), 12000);
-    return () => clearTimeout(t);
-  }, [full, room]);
+  useEffect(() => { if (room) hush(FULL); }, [room]);
+
+  // 적던 새 줄이 있는데 화면을 새로 받아 더할 수 없게 되면(그사이 승인됨) 적던 내용을 아래 자리에 남긴다
+  const typing = useRef<Parameters<typeof lostRow>[2][]>([]);
+  useLayoutEffect(() => () => {
+    for (const x of typing.current) lostRow(pro, form, x);
+  }, [pro, form]);
+  const listen = (id: number) => (x: Vals | null) => {
+    if (x) typed.current.set(id, x);
+    else typed.current.delete(id);
+    typing.current = rows.flatMap((r, k) => {
+      const v = typed.current.get(r.id);
+      return v && touchedOf(v) ? [{ key: `new-${r.id}`, label: `${rowName(k, "새 ")} 항목`, text: typedText(BLANK, v, (c) => cates.c1.find((y) => y.cate_num === c)?.cate_title ?? "") }] : [];
+    });
+  };
 
   useEffect(() => {
     if (focus.current) {
@@ -98,91 +104,55 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
     window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: form }));
   }, [rows, form]);
 
-  // 다음 단추를 누르면 치운다: 다른 항목의 저장 안내·오류가 같은 자리에 떠서, 남겨 두면 그것을 가린다
-  useEffect(() => {
-    if (!said) return;
-    const off = (e: Event) => (e.target as Element).closest?.("button") && setSaid("");
-    document.addEventListener("click", off);
-    return () => document.removeEventListener("click", off);
-  }, [said]);
-
-  return (
-    <>
-      {rows.map(({ id, init }, i) => (
-        <NewRow key={id} init={init} onVals={(x) => (x ? typed.current.set(id, x) : typed.current.delete(id))} row={rowName(i, "새 ")} form={form} pro={pro} adjustOnly={adjustOnly} trRef={i === rows.length - 1 ? last : undefined} onGone={(msg) => { if (msg) setSaid(msg); setRows((r) => r.filter((x) => x.id !== id)); }}>
-          {/* 줄 저장 안내와 같은 자리(화면 아래 가운데)에 띄운다. 30줄이 찼을 때만 나오므로 마지막 새 줄은 언제나 있다 */}
-          {full > 0 && i === rows.length - 1 && (
-            <span className="row-toast flash error" role="alert">
-              {FULL}
-              <button type="button" className="row-toast-x" onClick={() => setFull(0)} aria-label="안내 닫기">×</button>
-            </span>
-          )}
-        </NewRow>
-      ))}
-      {said && createPortal(
-        <span className="row-toast flash msg" role="status">
-          {said}
-          <button type="button" className="row-toast-x" onClick={() => setSaid("")} aria-label="안내 닫기">×</button>
-        </span>, document.body)}
-    </>
-  );
+  return rows.map(({ id, init }, i) => (
+    <NewRow key={id} init={init} onVals={listen(id)} row={rowName(i, "새 ")} kind={`line-new:${pro}:${id}`} form={form} pro={pro} adjustOnly={adjustOnly}
+      trRef={i === rows.length - 1 ? last : undefined} onGone={() => setRows((r) => r.filter((x) => x.id !== id))} />
+  ));
 }
 
-function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, children }: { row: string; init?: Vals; onVals: (v: Vals | null) => void; form: string; pro: number; adjustOnly: boolean; trRef?: React.Ref<HTMLTableRowElement>; onGone: (msg?: string) => void; children?: React.ReactNode }) {
-  const router = useRouter();
+/** kind: 이 줄의 한 번용 표 이름(sendOnce) */
+function NewRow({ row, kind, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: { row: string; kind: string; init?: Vals; onVals: (v: Vals | null) => void; form: string; pro: number; adjustOnly: boolean; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void }) {
   const cates = useContext(Cates);
   const [v, setV] = useState<Vals>(init ?? BLANK);
   const tell = useRef(onVals);
   useLayoutEffect(() => { tell.current(v); }, [v]);
   useLayoutEffect(() => () => tell.current(null), []);
-  const [once, setOnce] = useState(newOnceToken);
-  /** 이 표(once)로 마지막에 보낸 값. 응답이 끊긴 뒤 값을 고쳐 다시 보내면 새 표를 쓴다(같은 표면 고친 값이 「이미 등록」으로 버려진다) */
-  const [sent, setSent] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const [busy, start] = useTransition();
+  const { busy, run } = useRowAct();
+  // 잠갔던 줄이 거절로 풀리면 초점을 누른 단추로 되돌린다(다른 칸으로 옮겨 가 있으면 그대로)
+  const btn = useRef<HTMLButtonElement>(null), sent = useRef(false);
+  useEffect(() => {
+    if (busy) sent.current = true;
+    else if (sent.current) {
+      sent.current = false;
+      if (document.activeElement === document.body) btn.current?.focus({ preventScroll: true });
+    }
+  }, [busy]);
   const touched = touchedOf(v);
 
   const set = (k: Exclude<keyof Vals, "c1">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
 
   const save = () => {
-    if (busy) return;
-    const key = JSON.stringify(v);
-    const tok = sent !== null && sent !== key ? newOnceToken() : once;
-    if (tok !== once) setOnce(tok);
-    setSent(key);
-    start(async () => {
-      let r;
-      try {
-        r = await addLineRow({
-          pro_num: pro, once: tok,
-          cate1: String(v.c1), cate1_text: v.t1, cate2_text: v.t2,
-          price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
-          adjust: adjustOnly || v.adj || n(v.exe, true) < 0 ? "Y" : "",
-        });
-      } catch {
-        // 응답만 끊겼을 수 있다(서버는 이미 등록). 같은 표를 그대로 두어 다시 눌러도 두 번 등록되지 않게 한다
-        setNote("응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 등록됐으면 한 번만 들어갑니다.");
-        return;
-      }
-      if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
-      if (r.ok) {
-        // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
-        window.dispatchEvent(new Event("p8:saved"));
-        onGone(r.msg); // 등록된 항목은 화면을 다시 불러오면 위 줄들 사이에 나타난다. 다른 항목에 적던 내용은 남는다
-        router.refresh();
-      } else {
-        setNote(r.msg);
-        setOnce(newOnceToken());
-        setSent(null);
-      }
+    // 응답이 끊긴 뒤 같은 내용으로 다시 누르면 같은 표라 두 번 등록되지 않고, 고쳐서 누르면 새 표라 고친 값이 등록된다(sendOnce)
+    run(() => addLineRow({
+      pro_num: pro, once: sendToken(kind, JSON.stringify(v)),
+      cate1: String(v.c1), cate1_text: v.t1, cate2_text: v.t2,
+      price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
+      adjust: adjustOnly || v.adj || n(v.exe, true) < 0 ? "Y" : "",
+    }), {
+      done: (r) => {
+        if (!r.ok) return;
+        sendDone(kind);
+        onGone(); // 등록된 항목은 화면을 다시 불러오면 위 줄들 사이에 나타난다. 다른 항목에 적던 내용은 남는다
+      },
     });
   };
 
   const { expect, benefit } = previewAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.exe });
   const etc1 = v.c1 === ETC1;
   return (
-    <tr ref={trRef} className="new-row" data-keep-own="">
+    <tr ref={trRef} className="new-row" data-keep-own="" inert={busy}>
+      {/* inert: 등록을 기다리는 동안 이 줄을 잠근다. 그사이 더 적은 값은 등록되지 않은 채 줄과 함께 사라진다 */}
       <td className="c" />
       <td className="pick">
         <select className="cell in" form={f} name="n_cate1" value={v.c1} aria-label={rowLabel(row, "대분류")} onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), t1: "", t2: "" }))}>
@@ -210,17 +180,10 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, ch
           negative={n(v.exe, true) < 0} fixed={adjustOnly} />
       </td>
       <td className="row-actions">
-        <button type="button" className={`btn small row-save${touched ? " primary" : ""}`} onClick={save} disabled={busy} data-unsaved={touched ? f : undefined} title="이 항목만 바로 등록합니다" aria-label={rowLabel(row, "등록")}>
+        <button ref={btn} type="button" className={`btn small row-save${touched ? " primary" : ""}`} onClick={save} disabled={busy} data-unsaved={touched ? f : undefined} title="이 항목만 바로 등록합니다" aria-label={rowLabel(row, "등록")}>
           {busy ? "등록 중" : "등록"}
         </button>
         <button type="button" className="btn small" onClick={() => onGone()} disabled={busy} aria-label={rowLabel(row, "빼기")}>빼기</button>
-        {note && (
-          <span className="row-toast flash error" role="alert">
-            {note}
-            <button type="button" className="row-toast-x" onClick={() => setNote(null)} aria-label="안내 닫기">×</button>
-          </span>
-        )}
-        {children}
       </td>
       <td />
     </tr>

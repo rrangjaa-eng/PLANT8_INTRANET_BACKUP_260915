@@ -7,7 +7,7 @@ import { canEditProject } from "@/lib/rules";
 import { PROJECT_VER, type Project } from "@/lib/repo/projects";
 import { activeSubteams } from "@/lib/repo/members";
 import { listCode } from "@/lib/projectCode";
-import { DATE_RANGE, showDate, splitProjectDate, toIso } from "@/lib/dates";
+import { DATE_RANGE, splitProjectDate, toIso } from "@/lib/dates";
 import { verOf } from "@/lib/action";
 import { listClients } from "@/lib/repo/masters";
 import { MoneyInput } from "@/components/AmountInput";
@@ -23,6 +23,7 @@ import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/money";
 import { ConfirmButton } from "@/components/Confirm";
 import { invoiceTotalOf, readInvoices } from "@/lib/invoices";
+import { invoiceView } from "@/lib/invoiceView";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
 
@@ -69,7 +70,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
       {!p && <Once />}
       {!can && <p className="wide flash error">관리팀·대표 승인이 끝난 프로젝트입니다. 내용은 관리팀·대표만 고칠 수 있습니다.</p>}
       <fieldset disabled={!can} className="wide fields">
-        <ClientPick clients={clients.map((c) => ({ code: c.partner_id ?? "", name: c.partner_name ?? "" }))} value={clientGone ? "" : p?.client ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined} />
+        <ClientPick clients={clients.map((c) => ({ code: c.partner_id ?? "", name: c.partner_name ?? "" }))} value={clientGone ? "" : p?.client ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined} locked={!can} />
         <label>클라이언트 담당자<input name="client_name" defaultValue={p?.client_name ?? ""} maxLength={45} /></label>
         {mgmt ? (
           <label>담당 팀 *
@@ -129,15 +130,18 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         )}
         {!mgmt && p && inv && seesInvoices(me, p) && (
           <fieldset className="wide">
-            <legend>계산서 발행 (보기만 · 입력은 관리팀)</legend>
+            <legend>계산서 발행 (보기만 · 입력은 관리팀·대표)</legend>
             {inv.broken ? <p className="muted">저장된 계산서 값을 읽을 수 없습니다. 관리팀에 문의해 주세요.</p>
               : !inv.items.length ? <p className="muted">발행한 계산서가 없습니다.</p>
               : (
+                <>
+                {inv.fromTotal && <p className="muted">예전 인트라넷에 합계만 저장된 계산서입니다. 금액은 전체 합계이고, 항목별 금액은 알 수 없습니다.</p>}
                 <table className="inv-view">
                   <thead><tr><th>발행일</th><th className="n">금액</th></tr></thead>
-                  <tbody>{inv.items.map((r, i) => <tr key={i}><td>{showDate(r.date) || r.date || "발행일 없음"}</td><td className="n">{r.money || "-"}</td></tr>)}</tbody>
+                  <tbody>{inv.items.map(invoiceView).map((r, i) => <tr key={i}><td>{r.date}</td><td className="n">{r.amount}{r.memo && <small className="muted">{r.memo}</small>}</td></tr>)}</tbody>
                   <tfoot><tr><td>합계</td><td className="n">{won(invoiceTotal)}</td></tr></tfoot>
                 </table>
+                </>
               )}
           </fieldset>
         )}
