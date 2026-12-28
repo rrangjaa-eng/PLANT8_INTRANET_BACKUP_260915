@@ -1,0 +1,28 @@
+# 사용설명서 만들기
+
+`../staff.pdf`(기획팀용) · `../ceo.pdf`(대표용) · `../admin.pdf`(관리팀용)의 원본이다. 배포 이미지에는 들어가지 않는다(`.dockerignore`, `.gcloudignore`).
+
+| 파일 | 하는 일 |
+| --- | --- |
+| `gen.py`, `style.css` | 세 권의 글과 모양. 직원·팀장 글은 대표용도 함께 쓴다 |
+| `seed-fake.ts` | 빈 로컬 DB에 가짜 직원·업체·프로젝트를 넣는다 |
+| `cap/run.sh` | 가짜 자료로 처음부터 화면을 다시 찍는다(`build1~3.js` 자료 만들기 → `shots.js` 찍기). 그림은 `cap/shots/`에 생기고 저장소에는 두지 않는다 |
+| `pdf.js`, `sheets.py` | HTML → PDF, PDF 쪽마다 그림(`out/rv/`) |
+
+## 차례
+
+1. 로컬 MySQL 8.0에 표를 만든다(`npm run db:migrate`). **운영 DB로는 하지 않는다.** 자료를 모두 지우고 가짜 자료를 넣는다.
+2. `npm run build && PORT=4109 npm start`
+3. `MANUAL_URL=http://localhost:4109 bash manuals/src/cap/run.sh` (약 7분. Playwright 가 전역으로 깔려 있어야 한다)
+   - 일부만 다시 찍기: `node manuals/src/cap/shots.js staff lead` 처럼 묶음 이름을 적는다. 이름은 `shots.js` 아래쪽에 있다.
+4. `gen.py`의 `DATE`를 새 판 날짜로 바꾸고 글을 고친다.
+5. `python3 manuals/src/gen.py manuals/src/out && node manuals/src/pdf.js "$PWD/manuals/src/out" && python3 manuals/src/sheets.py manuals/src/out`
+6. `out/rv/` 그림으로 모든 쪽을 직접 본다: 잘린 그림, 빈 쪽, 깨진 글자, 실제 직원·업체·계좌가 없는지.
+7. `manual-plan.pdf` → `../staff.pdf`, `manual-ceo.pdf` → `../ceo.pdf`, `manual-mgmt.pdf` → `../admin.pdf`
+8. `npx vitest run tests/manual-src.test.ts`
+
+## 알아 둘 것
+
+- `tests/manual-src.test.ts`는 「 」·단추·표시 이름이 화면에 있는지, 쓰지 않을 말이 없는지만 본다. **동작 설명이 맞는지는 모른다.** 규칙이 바뀌면 사람이 글을 고친다.
+- 리저브 현황 장은 관리팀용에만 둔다(사용자 결정 2026-12-25). 직원·대표용에는 관리팀만 쓰는 화면을 넣지 않는다.
+- 가짜 자료의 날짜는 `build1~3.js`에 적힌 날이고 화면은 오늘 날짜로 판단한다. 다른 해에 찍으면 날짜를 그해에 맞게 고친다(지급예정일 당일 반려 막기, 행사 다음 날부터 요청, 올해 목록).

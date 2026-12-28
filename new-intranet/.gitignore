@@ -11,3 +11,7 @@ dist/
 __pycache__/
 # 구버전(cafe24) 자료 파일은 업체 계좌가 들어 있어 저장소에 두지 않는다(버킷 cafe24/import.sql.keep, deploy/upload-cafe24.sh)
 deploy/cafe24/
+# 사용설명서를 만들 때 나오는 것(그림·기록·판). 원본만 저장소에 둔다
+/manuals/src/cap/shots/
+/manuals/src/cap/log_*.txt
+/manuals/src/out/
