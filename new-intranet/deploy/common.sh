@@ -788,6 +788,21 @@ db_exists() {
   echo "확인하지 못했습니다: DB 목록  (권한·네트워크 문제일 수 있습니다. 아무것도 새로 만들지 않고 멈춥니다)" >&2
   exit 1
 }
+# 15분 자동 실행이 지금 저절로 돌지 않으면 그 까닭과 할 일 한 줄, 켜져 있으면 빈 값. 「다음 회차가 살핀다」고 알리기 전에 실제 상태를 본다.
+# 꺼져 있는 것은 켜지 않는다: 누군가 일부러 껐거나(까닭은 스크립트가 알 수 없다) DB 되살리기가 도중에 멈춰 꺼 둔 것이다
+sched_off() {
+  local st rc=0
+  if ! st="$(gcloud scheduler jobs describe "$JOB" --location="$REGION" --format='value(state)')" || [ -z "$st" ]; then
+    echo "15분 자동 실행이 켜져 있는지 확인하지 못했습니다. 콘솔 → Cloud Scheduler 에서 $JOB 의 상태를 보세요."; return 0
+  fi
+  [ "$st" != ENABLED ] || return 0
+  db_has "$HOLD_DB" || rc=$?
+  case "$rc" in
+    0) echo "DB 되살리기가 끝나지 않아(${HOLD_DB}) 15분 실행을 켜지 않습니다. docs/operations.md 「DB 되살리기가 도중에 멈췄을 때」를 보세요." ;;
+    2) echo "15분 자동 실행은 꺼져 있던 그대로 두었습니다. 끈 까닭이 끝났으면 켜세요: gcloud scheduler jobs resume $JOB --location=$REGION" ;;
+    *) echo "15분 자동 실행은 꺼져 있던 그대로 두었습니다. DB 되살리기가 끝나지 않아 꺼 둔 것인지는 확인하지 못했습니다. 잠시 뒤 다시 확인하세요." ;;
+  esac
+}
 # 잠금이 내 것일 때 DB 지우기. 지웠으면 0, 처음부터 없으면 2, 못 지웠으면 1. 지운 답만 끊긴 것은 목록을 다시 보고 가린다
 db_delete() {
   local rc=0

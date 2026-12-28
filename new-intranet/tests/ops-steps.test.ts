@@ -152,6 +152,28 @@ describe("전환 스크립트(cutover.sh)가 기다리다 끊겼을 때", () => 
     expect(r.out).toContain("자료 가져오기·전환");
     expect(r.out).not.toMatch(/실패했습니다|끝났습니다/);
   });
+  it("끝난 뒤 안내는 자동 실행의 실제 상태를 따른다: 켜져 있을 때만 15분마다 살핀다고 하고, 꺼져 있거나 되살리기가 안 끝났거나 볼 수 없으면 그대로 알린다", () => {
+    const make = (sched: string) => fakes({ gcloud: `${LOCKS}case "$*" in "scheduler jobs describe"*) ${sched};; esac` });
+    const done = (sched: string) => {
+      const f = make(sched);
+      const r = sh(f, ["deploy/cutover.sh", PROJECT], "전환\n");
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toContain("이제 새 인트라넷에 입력을 시작해도 됩니다");
+      return r.out;
+    };
+    expect(done("echo ENABLED")).toMatch(/30일 동안 [^\n]*15분마다 살핍니다/);
+    const off = done("echo PAUSED");
+    expect(off).toMatch(/꺼져 있[^\n]*scheduler jobs resume/);
+    expect(off).not.toContain("15분마다 살핍니다");
+    const f = make("echo PAUSED");
+    fs.writeFileSync(path.join(f.dir, "hold"), "");
+    const held = sh(f, ["-c", ". deploy/common.sh; sched_off"]).out;
+    expect(held).toContain("DB 되살리기가 끝나지 않아");
+    expect(held).not.toContain("scheduler jobs resume");
+    const blind = done("echo UNAVAILABLE >&2; exit 1");
+    expect(blind).toContain("켜져 있는지 확인하지 못했습니다");
+    expect(blind).not.toContain("15분마다 살핍니다");
+  });
   it("남는 것 안내에 리저브 장부가 있고, 모두 사라진다고 하지 않는다", () => {
     const sh = read("deploy/cutover.sh");
     expect(sh).toMatch(/리저브 장부[^\n]*그대로 남고/);
@@ -255,6 +277,16 @@ describe("다시 설치(setup-sync.sh)할 때 꺼져 있던 15분 자동 실행"
     const r = s.go();
     expect(r.status, r.out).toBe(0);
     expect([s.get("sched"), s.get("lock")]).toEqual(["PAUSED", ""]);
+    // 일부만 하는 실행도 다음 회차가 저절로 돈다고 하지 않는다
+    for (const only of ["--role-only", "--job-only"]) {
+      const x = sh(s, ["deploy/setup-sync.sh", PROJECT, only]);
+      expect(x.status, x.out).toBe(0);
+      expect(x.out).toMatch(/완료[^\n]*\n?[^\n]*꺼져 있[^\n]*scheduler jobs resume/);
+      expect(x.out).not.toContain("매시 5·20·35·50분");
+      s.put("sched", "ENABLED");
+      expect(sh(s, ["deploy/setup-sync.sh", PROJECT, only]).out).toMatch(/완료[^\n]*매시 5·20·35·50분/);
+      s.put("sched", "PAUSED");
+    }
     expect(s.calls()).not.toContain("scheduler jobs resume");
     expect(r.out).toContain("15분 자동 실행은 꺼져 있던 그대로 두었습니다");
     expect(r.out.slice(r.out.indexOf("■ 6/6"))).toMatch(JOB_ON);
