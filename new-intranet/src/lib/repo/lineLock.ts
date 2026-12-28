@@ -9,9 +9,9 @@ import { paymentForLine } from "./payments";
 type ProjectState = Parameters<typeof lineEditable>[1];
 
 /** 고칠 수 없는 항목(lineEditable 이 거짓)의 까닭 */
-export const offWhy = (p: ProjectState): OffWhy => (projectLocked(p) ? "locked" : "stuck");
+export const offWhy = (p: ProjectState, line: Parameters<typeof isCardLine>[0]): OffWhy => (projectLocked(p) ? "locked" : isCardLine(line) ? "card" : "stuck");
 /** 항목 하나를 고치거나 지울 수 없다는 안내 */
-export const offMsg = (p: ProjectState, verb: "고칠" | "지울") => `그사이 ${OFF_WHY[offWhy(p)]} ${verb} 수 없습니다. 화면을 새로 불러와 확인해 주세요.`;
+export const offMsg = (p: ProjectState, line: Parameters<typeof isCardLine>[0], verb: "고칠" | "지울") => `${OFF_WHY[offWhy(p, line)]} ${verb} 수 없습니다. 화면을 새로 불러와 확인해 주세요.`;
 
 /**
  * 견적 줄을 고치거나 지우기 직전의 잠금·재확인. 줄을 바꾸는 쓰기(lines.updateLine·updateLineCells·deleteLine)는
@@ -43,7 +43,7 @@ async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: L
     !!opts.mayDropOrphanCard &&
     isCardLine(now) &&
     !(now.card_num && (await one("SELECT num FROM CARD_USED WHERE num = ? FOR SHARE", [now.card_num], c)));
-  if (orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) return { why: offWhy(p), msg: offMsg(p, opts.forDelete ? "지울" : "고칠") };
+  if (orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) return { why: offWhy(p, now), msg: offMsg(p, now, opts.forDelete ? "지울" : "고칠") };
   if (opts.forDelete && pay) return { why: "stuck", msg: `그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.` };
   // 고칠 수 있는 줄인지 먼저 본 뒤에 지문을 본다: 승인요청도 지문(상태)을 바꾸므로, 지문을 먼저 보면 더는 고칠 수 없는 줄에 「다시 채웠으니 한 번 더 저장」이라고 알렸다(3차 검토 4)
   if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) return { why: "stale", msg: opts.forDelete ? STALE_DELETE : STALE_SAVE };
@@ -59,7 +59,7 @@ async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: L
  */
 export async function lockLinesForEdit(lines: LineRow[], c: Db, more = false): Promise<Map<number, LockedLine>> {
   const held = new Map<number, LockedLine>();
-  const off = { gone: [] as string[], locked: [] as string[], stuck: [] as string[], stale: [] as string[] };
+  const off = { gone: [] as string[], locked: [] as string[], card: [] as string[], stuck: [] as string[], stale: [] as string[] };
   for (const line of [...lines].sort((a, b) => Number(a.num) - Number(b.num))) {
     const r = await holdLine(line, c, {});
     if ("held" in r) held.set(Number(line.num), r.held);

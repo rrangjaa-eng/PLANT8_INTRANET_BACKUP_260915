@@ -309,7 +309,7 @@ export async function saveLinesBulk(fd: FormData) {
     const changes: Change[] = [];
     const payOf = await linePayments(p.pro_num);
     // 그사이 달라진 항목은 하나만 찾고 멈추지 않고 모두 모아 알린다: 지워진 항목은 돌아온 표에서 사라지므로, 다른 항목 이야기만 하면 거기 적은 내용이 말없이 없어진다
-    const gone: string[] = [], sealed: string[] = [], stuck: string[] = [], stale: string[] = [], bad: string[] = [];
+    const gone: string[] = [], sealed: string[] = [], card: string[] = [], stuck: string[] = [], stale: string[] = [], bad: string[] = [];
     let fine = 0;
     for (let i = 0; i < nums.length; i++) {
       if (untouched(i)) continue;
@@ -319,7 +319,7 @@ export async function saveLinesBulk(fd: FormData) {
         continue;
       }
       // 고칠 수 있는 항목인지, 남이 고쳤는지는 적은 값이 맞는지와 따로 본다. 적은 값부터 보면 이미 결재가 진행된 항목에 「금액을 확인해 주세요」라고만 알렸다(4차 검토 7)
-      const off = !lineEditable(line, p, payOf.get(line.num) ?? null) ? { locked: sealed, stuck }[offWhy(p)] : !sameVer(ver[i] ?? "", verOf(line, LINE_VER)) ? stale : null;
+      const off = !lineEditable(line, p, payOf.get(line.num) ?? null) ? { locked: sealed, card, stuck }[offWhy(p, line)] : !sameVer(ver[i] ?? "", verOf(line, LINE_VER)) ? stale : null;
       let ch: Change | null = null;
       try {
         ch = await readRow(line, {
@@ -340,7 +340,7 @@ export async function saveLinesBulk(fd: FormData) {
     }
     // 화면에 다시 채워지는 것: 고칠 수 있는 항목과, 더할 수 있는 새 항목
     const more = canAddLine(me, p, true) && news.some(newTouched);
-    const problem = bulkProblem({ gone, locked: sealed, stuck, stale, bad, rest: more || fine > 0 });
+    const problem = bulkProblem({ gone, locked: sealed, card, stuck, stale, bad, rest: more || fine > 0 });
     if (problem) throw new FormError(problem);
     // 표 안에서 「줄 추가」로 적은 새 줄: 아무것도 적지 않은 줄은 건너뛴다. 한 줄이라도 잘못되면 하나도 저장·등록하지 않는다
     const fresh: { v: LineInput; once: string; where: string }[] = [];
@@ -405,7 +405,7 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
     const now = verOf(line, LINE_VER);
     const pay = (await paymentForLine(p.pro_num, line.num)) ?? null;
     // 고칠 수 있는 항목인지 먼저 보고, 그다음 적은 값을 본다(4차 검토 7)
-    if (!lineEditable(line, p, pay)) throw new FormError(offMsg(p, "고칠"));
+    if (!lineEditable(line, p, pay)) throw new FormError(offMsg(p, line, "고칠"));
     const sent = String(input?.ver ?? "");
     const old = !sameVer(sent, now);
     let ch: Change | null;
@@ -467,7 +467,7 @@ export async function removeLine(fd: FormData) {
     const orphanCard = isCardLine(line) && isMgmt(me) && !projectLocked(p) && !(line.card_num && (await getCardUse(line.card_num)));
     // 반려된 지급요청에 묶인 줄을 지우면 지급요청이 없는 줄을 가리키게 된다
     const pay = (await paymentForLine(p.pro_num, line.num)) ?? null;
-    if (!orphanCard && !lineEditable(line, p, pay)) throw new FormError(offMsg(p, "지울"));
+    if (!orphanCard && !lineEditable(line, p, pay)) throw new FormError(offMsg(p, line, "지울"));
     if (pay) throw new FormError(`페이먼트(P.NO ${pay.num})에 묶인 항목입니다. 페이먼트를 먼저 지워 주세요.`);
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);

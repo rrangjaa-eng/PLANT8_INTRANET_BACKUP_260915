@@ -118,7 +118,7 @@ describe("새 줄에 적은 것이 있는가(newLineTouched)", () => {
 });
 
 describe("일괄 저장을 받지 못한 까닭(bulkProblem)", () => {
-  const none = { gone: [], locked: [], stuck: [], stale: [], bad: [], rest: true };
+  const none = { gone: [], locked: [], card: [], stuck: [], stale: [], bad: [], rest: true };
   it("남이 고친 항목과 지운 항목이 함께 있으면 둘 다 알린다", () => {
     const m = bulkProblem({ ...none, gone: ["「가」"], stale: ["「나」"] })!;
     expect(m).toContain("「가」 항목은 그사이 다른 사람이 지웠습니다");
