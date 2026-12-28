@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, type ComponentProps, type RefObject } from "react";
 import { useFormStatus } from "react-dom";
+import { isEl } from "./formDom";
 
 /** 저장 폼의 전송이 끝났다는 알림(폼을 함께 보낸다) */
 export const SENT = "p8:sent";
@@ -13,6 +14,7 @@ export const REFILLED = "p8:refilled";
  *   - 누르는 순간: FormKeeper 가 폼에 data-busy 를 달아 두 번째 누름을 막는다(React 가 상태를 바꾸기 전의 빠른 두 번 누름까지).
  *   - 전송이 끝나면(저장 뒤 화면 이동·오류 안내로 돌아옴): 여기서 data-busy 를 뗀다. 10초 넘게 걸리는 저장도 끝날 때까지 막힌다.
  * 보내는 동안은 폼 안을 만지지 못하게 한다(inert): 그때 적은 것은 보낸 자료에 들지 않았는데, 저장이 끝나면 저장된 것으로 정리되어 사라졌다(견적 등록 표).
+ * 표 안의 칸처럼 폼 밖에 두고 form 속성으로 이은 칸도 함께 잠근다. disabled 로 잠그면 보낼 자료에서 빠지므로 쓰지 않는다.
  * 전송이 끝나면 「p8:sent」를 알린다: 떠날까요 보호(InputGuard)가 저장이 됐는지 보고 적던 내용 표시를 지울지 정한다.
  * 화면에 아무것도 더 그리지 않는다(폼 안 칸 배치가 그대로다).
  *
@@ -41,8 +43,13 @@ function Busy({ form }: { form: RefObject<HTMLFormElement | null> }) {
     if (pending) {
       f.dataset.busy = "1";
       const at = document.activeElement;
-      from.current = at instanceof HTMLElement && f.contains(at) ? at : null;
+      const fields = Array.from(f.elements);
+      from.current = at instanceof HTMLElement && (f.contains(at) || fields.includes(at)) ? at : null;
       f.inert = true; // 보낼 자료는 이미 모았다
+      const out = fields.filter((el) => isEl(el) && !f.contains(el) && !el.inert) as HTMLElement[];
+      for (const el of out) el.inert = true;
+      was.current = true;
+      return () => { for (const el of out) el.inert = false; }; // 전송이 끝나거나 폼이 화면에서 빠질 때
     } else if (was.current) {
       delete f.dataset.busy;
       f.inert = false;

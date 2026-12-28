@@ -726,3 +726,4 @@
 | 2026-12-29 | 작업 모으기(배포·되살리기) | 한 달 뒤 정리가 자료를 지운 뒤 스케줄러를 지우지 못하면 다시 켜지 않고 꺼 둔 채 멈춘다. 정리는 이미 마쳐 다시 켤 까닭이 없다. 같은 명령을 다시 돌리면 이어서 끝낸다 | deploy/stop-sync.sh, tests/ops-cleanup.test.ts |
 | 2026-12-29 | 검토 반영 | 등록 폼의 한 번용 표는 화면이 쥔다. 새 표는 그 폼의 저장이 끝났을 때만 받고, 서버가 화면을 다시 그리며 보낸 새 표는 쓰지 않는다. 답이 끊긴 뒤 팝업을 닫거나 정렬만 해도 적던 내용은 그대로인데 표만 새것이 되어, 다시 누르면 둘이 등록됐다 | src/components/OnceField.tsx, src/components/Once.tsx, src/components/FormKeeper.tsx, tests/once-field.test.ts |
 | 2026-12-29 | 검토 반영 | 적던 지급예정일은 그때 본 승인요청에 딸린 것이다. 요청이 거둬졌다가 다시 올라왔으면 되채우지 않고 글로 남긴다. 예전엔 결재 저장은 거절되는데 화면은 옛 요청에 맞춰 적은 날짜를 새 요청의 칸에 넣어, 다시 누르면 그대로 저장됐다 | src/components/PayDueField.tsx, tests/pay-due.test.ts |
+| 2026-12-29 | 검토 반영 | 저장하는 동안에는 폼 밖에 두고 form 속성으로 이은 칸(표 안의 칸)도 잠근다. 잠그는 곳은 ActionForm 하나이고, 보낼 자료에서 빠지는 disabled 는 쓰지 않는다. 예전엔 폼 안만 잠가, 보내는 사이 표 칸에 적은 것이 저장된 것으로 정리되어 사라졌다 | src/components/ActionForm.tsx, tests/send-lock.test.ts |
