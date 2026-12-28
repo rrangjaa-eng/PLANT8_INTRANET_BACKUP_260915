@@ -47,7 +47,7 @@ import { changedSinceReject } from "@/lib/repo/paymentReject";
 import { awaitingCount } from "@/lib/repo/awaiting";
 import { countProjects, deleteProject, getProject, insertProject, listProjects, projectSeen, rejectProject, setProjectFlag } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
-import { savePartnerAccount, savePaymentAccount } from "@/lib/repo/accounts";
+import { payeesOf, payeesVer, savePartnerAccount, savePaymentAccount } from "@/lib/repo/accounts";
 import { lastEdit } from "@/lib/repo/lastEdit";
 import { RESTORE_LOST_MARK } from "@/lib/restoreHold";
 import { ACTOR_CHANGED, ACTOR_GONE, audit } from "@/lib/audit";
@@ -540,7 +540,7 @@ describe("결재 흐름 (로컬 DB)", () => {
       await conn.query("SELECT 1 FROM fone_project WHERE pro_num = ? FOR UPDATE", [pro]);
       const going = call(savePaymentAction, lead, {
         pro_num: String(pro), line: String(l), pay_money: "100,000", supply: "100,000", tax_amount: "0", tax: TAX_NONE, pay_remark: "시험", bank: "KB국민은행", account_no: "111-22-444", holder: "큐업체",
-        _line_sum: "100000", _payee_company: CO, intent: "request", _once: newOnceToken(),
+        _line_sum: "100000", _payee_company: CO, _payee_seen: payeesVer((await payeesOf(CO)).payees), intent: "request", _once: newOnceToken(),
       });
       await new Promise((r) => setTimeout(r, 700)); // 저장이 프로젝트 잠금을 기다리는 동안
       await setRole(staff.neo_id, T); // 결재가 가는 팀장(번호가 빠른 사람)이 바뀐다

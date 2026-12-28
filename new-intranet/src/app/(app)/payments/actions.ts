@@ -162,6 +162,7 @@ export async function savePaymentAction(fd: FormData) {
       lineSum,
       // 입금 계좌를 고른 업체·화면을 열 때의 지문: 줄을 잠근 뒤 확인한다(업체가 바뀌었으면 화면을 다시 열어 새 업체 것으로 채운다)
       payeeCompany: str(fd, "_payee_company", 200),
+      payeeSeen: str(fd, "_payee_seen", 40),
       ver: existing ? str(fd, "_ver", 40) : undefined,
       // 계좌·확정 금액·사유는 페이먼트 저장·승인요청과 한 번에 저장한다(하나라도 실패하면 모두 저장하지 않음)
       alsoSave: async (id, c) => {

@@ -19,7 +19,7 @@ import { decideDue, type DueAsk } from "../payDue";
 import { taxCalcBy, taxCalcChanged, type TaxRule } from "../taxFormula";
 import { checkSeen } from "../fresh";
 import { sameVer, STALE_DELETE, STALE_SAVE, verOf } from "../ver";
-import { payeesOf } from "./accounts";
+import { payeesOf, payeesVer } from "./accounts";
 import { auditDue, auditPayment, DUE_WITH_APPROVAL } from "./paymentAudit";
 import { dropRejected, keepRejected } from "./paymentReject";
 import { checkRound, isRequestSql, ROUND_MOVED, roundSql, splitDueSeen } from "../round";
@@ -580,6 +580,7 @@ export async function nextAwaiting(num: number, m: Member): Promise<{ num: numbe
 export class LinesChanged extends FormError {}
 export const LINES_CHANGED = "이 화면을 연 뒤에 항목의 실행가가 바뀌었습니다. 새 실행가로 금액을 다시 채웠으니 확인하고 다시 저장해 주세요.";
 export const PAYEE_CHANGED = "이 화면을 연 뒤에 항목의 업체가 바뀌었습니다. 저장하지 않았으니 업체 담당자·입금 계좌(은행·계좌번호·예금주)가 새 업체 것인지 확인하고 다시 저장해 주세요.";
+export const ACCOUNT_CHANGED = "이 화면을 연 뒤에 업체의 등록 계좌가 바뀌었습니다. 저장하지 않았으니 입금 계좌(은행·계좌번호·예금주)를 확인하고 다시 저장해 주세요.";
 export const TAX_CHANGED = "그사이 시스템 설정에서 세금 구분의 계산이 바뀌었습니다. 새 계산으로 금액을 다시 확인하고 저장해 주세요.";
 
 export type PaymentInput = {
@@ -625,6 +626,8 @@ export async function savePayment(opts: {
    * 새 페이먼트와 업체가 바뀐 페이먼트는 그 업체에 입금 계좌(확인된 등록 계좌)가 있어야 한다(accounts.payeesOf, 화면과 같은 규칙).
    */
   payeeCompany: string;
+  /** 새로 정할 때 화면이 본 그 업체의 등록 계좌 지문(accounts.payeesVer). 주면 지금 것과 같을 때만 저장한다: 오래 열어 둔 화면이 옛 계좌를 말없이 저장하지 않게 */
+  payeeSeen?: string;
   /** 고칠 때: 화면을 열 때의 지문(verOf(p, PAYMENT_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 */
   ver?: string;
   /** 공급가·세액을 확인한 세금 구분 설정. 그사이 이 구분의 계산이 바뀌었으면 저장하지 않는다(LinesChanged) */
@@ -656,8 +659,9 @@ export async function savePayment(opts: {
     if (cur && !sameVer(opts.ver ?? "", verOf(cur, PAYMENT_VER))) throw new FormError(STALE_SAVE);
     // 입금 계좌를 새로 정하는 때(새 페이먼트, 업체가 바뀐 페이먼트)에는 그 업체에 확인된 등록 계좌가 있어야 한다
     if (!cur || company !== (cur.com_name ?? "").trim()) {
-      const { problem } = await payeesOf(company, c);
+      const { payees, problem } = await payeesOf(company, c);
       if (problem) throw new FormError(problem);
+      if (opts.payeeSeen !== undefined && !sameVer(opts.payeeSeen, payeesVer(payees))) throw new LinesChanged(ACCOUNT_CHANGED);
     }
     let id: number;
     if (existing && cur) {
