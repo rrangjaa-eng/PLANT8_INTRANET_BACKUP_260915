@@ -847,7 +847,7 @@ td.row-actions > .row-toast { display: block; margin: 0; }
 /* 다시 채우지 못한 내용 (components/leftOver): 옮겨 적을 때까지 닫지 않으므로 길면 안에서 넘겨 본다 */
 .left-over { max-height: 45vh; overflow: auto; user-select: text; }
 .left-over ul { margin: 6px 0; padding-left: 18px; }
-.left-over li { overflow-wrap: anywhere; }
+.left-over li { overflow-wrap: break-word; }
 .row-toast-x { margin-left: 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; padding: 0 2px; }
 @media print { .row-toast { display: none; } }
 /* 휴대폰 폭: 아래쪽 메뉴에 가리지 않게 그 위에, 화면 폭에 맞춰 띄운다 */

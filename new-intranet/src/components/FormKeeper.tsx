@@ -139,7 +139,7 @@ function formOf(rec: Rec): HTMLFormElement | null {
 /** 사람이 읽는 칸 이름 */
 const labelOf = (el: El) =>
   (el.getAttribute("aria-label") ?? Array.from(el.closest("label")?.childNodes ?? []).filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join(" ")).replace(/\*/g, "").trim() || "이름 없는 칸";
-/** 지금 채울 수 없는 칸인가. 묶음(fieldset)째 잠긴 것까지 본다(el.disabled 는 그 칸에 직접 단 것만 안다) */
+/** 지금 채울 수 없는 칸인가. 묶음(fieldset)째 잠긴 것까지 본다(disabled 속성은 그 칸에 직접 단 것만 안다) */
 const locked = (el: El) => el.matches(":disabled");
 
 function snapshot(form: HTMLFormElement): Rec {
