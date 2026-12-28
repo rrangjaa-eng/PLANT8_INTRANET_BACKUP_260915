@@ -16,7 +16,7 @@ const ORIGIN = "__t_flow_src"; // 예전 인트라넷 쪽 DB(덤프를 뜨는 �
 process.env.DB_NAME = LIVE;
 
 import { connectionOptions, pool } from "@/lib/db";
-import { syncDbs } from "@/lib/afterCutover";
+import { afterCutoverDiff, dumpRefOf, syncDbs } from "@/lib/afterCutover";
 import { isLegacyTable } from "@/lib/legacyTables";
 import { HOLD_SUFFIX } from "@/lib/restoreHold";
 import { ackOldInput, getCutover, getSyncState, oldInputOpen, syncHealth } from "@/lib/cutover";
@@ -28,7 +28,7 @@ let fake: FakeGcp;
 let admin: mysql.Connection | undefined;
 let up = false;
 const names = syncDbs(LIVE);
-const ALL = [names.live, names.base, names.stage, names.snapshot, names.oldInput, ORIGIN, `${LIVE}${HOLD_SUFFIX}`];
+const ALL = [names.live, names.base, names.stage, names.snapshot, names.oldInput, names.recv, ORIGIN, `${LIVE}${HOLD_SUFFIX}`];
 const ENV = { PROJECT_ID: "p", BUCKET: "b", INSTANCE: "i", PITR_DAYS: "7", GCP_TOKEN: "t", POLL_MS: "1" };
 const q = async <T = Record<string, unknown>>(sql: string, p: unknown[] = []) => (await pool().query(sql, p))[0] as T[];
 const work = () => job.work(ENV.PROJECT_ID, ENV.BUCKET, ENV.INSTANCE, LIVE);
@@ -163,6 +163,21 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
     expect(keys("keep/")).toContain(`keep/${B}.sql.gz`);
   });
 
+  it("전환도 마지막으로 반영한 덤프로 비교 기준을 갖춘 뒤에만 한다: 없거나 반쪽이면 다시 만들고, 못 만들면 멈춘다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const x = () => ({ project: ENV.PROJECT_ID, instance: ENV.INSTANCE, bucket: ENV.BUCKET, database: LIVE, dumps: job.dumpsFrom(keys("sync/"), keys("keep/")) });
+    const go = () => job.cutoverSources(x(), ref(B), ref(B));
+    for (const broke of [`DROP DATABASE \`${names.base}\``, `DROP TABLE \`${names.base}\`.app_dump_ref`]) {
+      await admin!.query(broke);
+      fake.busy = true;
+      await expect(go().finally(() => (fake.busy = false))).rejects.toThrow("다른 작업이 진행 중");
+      expect(await dumpRefOf(names.base)).toBeNull();
+      await go();
+      expect([await dumpRefOf(names.base), await dumpRefOf(names.stage)]).toEqual([ref(B), ref(B)]);
+    }
+    await expect(job.cutoverSources(x(), ref(B), ref("20261201T000000Z"))).rejects.toThrow("견줄 기준");
+  });
+
   it("견줄 기준이 없고 지난번 덤프도 버킷에 없으면 덮어쓰지 않고 멈춘다", async (ctx) => {
     if (!up) return ctx.skip();
     await admin!.query(`DROP DATABASE \`${names.base}\``);
@@ -193,6 +208,58 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
     expect(oldInputOpen(st)).toBe(true);
   });
 
+  it("견준 뒤 비교 기준이 없어지거나 표시가 없으면 같은 덤프라도 다시 만들고, 확인 상태는 그대로 둔다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const was = (await getSyncState())!;
+    const detail = async () => { const r = await afterCutoverDiff("old", null); return "diff" in r ? r.diff.map((x) => [x.table, x.added, x.changed, x.deleted]) : r.why; };
+    const want = [["fone_client", 0, 1, 0]];
+    expect(await detail()).toEqual(want);
+    for (const n of [names.stage, names.oldInput])
+      for (const how of [`DROP DATABASE \`${n}\``, `DROP TABLE \`${n}\`.app_dump_ref`]) {
+        await admin!.query(how);
+        expect(await detail()).toContain("다시 준비");
+        // 바쁘면 앞의 것을 건드리지 않고 받던 DB 도 남기지 않는다. 온전하지 않은 채로는 보이지 않는다
+        fake.busy = true;
+        await work().finally(() => (fake.busy = false));
+        expect(await detail()).toContain("다시 준비");
+        expect(await q("SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?", [names.recv])).toEqual([]);
+        await work();
+        expect(await detail()).toEqual(want);
+        expect(await getSyncState()).toMatchObject({ old_input_ref: was.old_input_ref, old_input_sig: was.old_input_sig, old_input_ack_at: null });
+      }
+    expect(await dumpRefOf(names.stage)).toBe(ref(D));
+    // 이미 온전하면 다시 받지 않는다
+    fake.calls.length = 0;
+    await work();
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("지문 없는 옛 경고: 원본이 있으면 지문을 채워 이미 확인한 것을 열지 않고, 원본이 없어도 확인할 수 있다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const sig = (await getSyncState())!.old_input_sig;
+    await q("UPDATE app_sync_state SET old_input_sig = NULL");
+    expect(await ackOldInput(ref(E), "시험")).toBe(true);
+    await work();
+    expect((await getSyncState())!.old_input_sig).toBe(sig);
+    expect(oldInputOpen(await getSyncState())).toBe(false);
+    await q("UPDATE app_sync_state SET old_input_ack_at = NULL, old_input_ack_note = NULL");
+  });
+
+  it("다시 알림은 새 덤프가 같은 내용이어도, Cloud SQL 이 바빠도 한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const old = "2026-12-01 09:05:00", told = async () => (await getSyncState())!.old_input_told_at;
+    const { nowKst } = await import("@/lib/db");
+    const nine = nowKst().slice(11, 13) >= "09"; // 오전 9시 전에 돌리면 알리지 않는 것이 맞다
+    await upload("20261224T013000Z"); // 내용이 같은 새 덤프
+    for (const busy of [true, false]) {
+      await q("UPDATE app_sync_state SET old_input_told_at = ?", [old]);
+      fake.busy = busy;
+      await work().finally(() => (fake.busy = false));
+      expect((await told()) !== old).toBe(nine);
+    }
+    expect((await getSyncState())!).toMatchObject({ old_input_ref: ref(E), old_watched_ref: ref("20261224T013000Z") });
+  });
+
   describe("한 달 뒤 정리(CLOSE_ROLLBACK)", () => {
     const close = async () => {
       process.env.CLOSE_ROLLBACK = "1";
@@ -208,7 +275,7 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
       await q("UPDATE app_cutover SET finished_at = NOW() - INTERVAL 31 DAY WHERE id = 1");
       await expect(close()).rejects.toThrow("확인하지 않았습니다");
       // 확인한 뒤 같은 건을 또 고친 자료가 아직 견주지 않은 채 올라와 있으면, 정리가 먼저 살펴보고(건수는 같아도) 다시 멈춘다
-      expect(await ackOldInput((await getSyncState())!.old_input_sig!, "시험")).toBe(true);
+      expect(await ackOldInput((await getSyncState())!.old_input_ref!, "시험")).toBe(true);
       await q(`UPDATE \`${ORIGIN}\`.fone_client SET partner_name = CONCAT(partner_name, ' 또 고침') ORDER BY num LIMIT 1`);
       await upload(F);
       const note = (await getSyncState())!.old_input_note;
@@ -217,7 +284,12 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
       await expect(close()).rejects.toThrow("확인하지 않았습니다");
       expect((await getSyncState())!.old_input_note).toBe(note);
       await q("INSERT INTO app_cutover_pass (neo_id, pass_sha) VALUES ('__flow', SHA2('x', 256))");
-      expect(await ackOldInput((await getSyncState())!.old_input_sig!, "시험")).toBe(true);
+      expect(await ackOldInput((await getSyncState())!.old_input_ref!, "시험")).toBe(true);
+      // 살펴본 뒤 지우기 전에 올라온 것(지문 없이 덤프만 올라온 것 포함)이 있으면 지우지 않는다
+      fake.objects.set("sync/20261224T030000Z.sql.gz", Buffer.from("x"));
+      await expect(close()).rejects.toThrow("더 들어와");
+      expect(keys("sync/")).toContain(`sync/${F}.sql.gz`);
+      fake.objects.delete("sync/20261224T030000Z.sql.gz");
       await close();
       const [dbs] = await admin!.query("SELECT SCHEMA_NAME n FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN (?)", [[names.snapshot, names.stage, names.oldInput, names.base]]);
       expect(dbs).toEqual([]);
@@ -229,14 +301,6 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
       await upload(E);
       await expect(work()).resolves.toBeUndefined();
     });
-  });
-
-  it("확인하지 않은 입력 경고는 한국 시간 오전 9시 첫 회차에 한 번 다시 알린다", async (ctx) => {
-    if (!up) return ctx.skip();
-    const st = { ...(await getSyncState())!, old_input_ref: ref(E), old_input_note: "페이먼트 수정 1", old_input_sig: "a", old_input_ack_sig: null };
-    const at = (hm: string) => new Date(`2026-12-28T${hm}:00Z`);
-    expect(job.remindOldInput(st, at("00:05"))).toContain("페이먼트 수정 1");
-    expect([job.remindOldInput(st, at("00:20")), job.remindOldInput(st, at("09:05")), job.remindOldInput({ ...st, old_input_ack_sig: "a" }, at("00:05"))]).toEqual([null, null, null]);
   });
 
   describe("한 번에 한 회차(runOnce)", () => {

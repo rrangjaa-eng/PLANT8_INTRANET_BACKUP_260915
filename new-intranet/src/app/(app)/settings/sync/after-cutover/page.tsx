@@ -97,7 +97,7 @@ export default async function AfterCutoverPage() {
       {cut?.snapshot_at && (
         <p className="muted">
           전환 직후({showStamp(cut.snapshot_at)}) 모습과 지금을 견줍니다. 예전 인트라넷으로 되돌아가야 하면 첫째 표를 엑셀로 받아 예전 인트라넷에 다시 입력합니다.
-          {state?.old_input_ref && <> 예전 인트라넷 쪽은 {dumpWhen(state.old_input_ref)} 자료까지 봤습니다.</>}
+          {state?.old_input_ref && <> 예전 인트라넷 쪽은 {dumpWhen(state.old_watched_ref ?? state.old_input_ref)} 자료까지 봤습니다.</>}
         </p>
       )}
       <Part part="live" id="live" />

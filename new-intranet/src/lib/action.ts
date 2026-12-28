@@ -281,8 +281,9 @@ export async function holdOnce(token: unknown) {
  * run 안에서는 false 대신 첫 전송이 만든 화면으로 바로 보낸다(그 주소를 아직 모르면 false).
  * 화면에는 <Once />를 넣고, 만드는 저장 바로 앞에서 부른다. 표는 그 요청의 첫 db.tx 가 저장과 함께 적는다(once.ts):
  * 저장이 실패하면 표도 되돌아가고, 동시에 두 번 오면 늦은 쪽이 멈춘다.
+ * kept: 전환 때 비우지 않는 자료(리저브 장부)를 만드는 저장이면 준다. 전환이 그 표도 남겨, 전환 전에 연 화면을 다시 보내도 두 번 등록되지 않는다.
  */
-export async function firstTime(fd: FormData): Promise<boolean> {
+export async function firstTime(fd: FormData, opt: { kept?: boolean } = {}): Promise<boolean> {
   const t = String(fd.get("_once") ?? "");
   if (!isOnce(t)) return true;
   const hit = await tokenRow(t);
@@ -292,7 +293,7 @@ export async function firstTime(fd: FormData): Promise<boolean> {
     return false;
   }
   await pruneOnceTokens();
-  holdToken(t);
+  holdToken(t, opt.kept);
   return true;
 }
 

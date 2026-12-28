@@ -148,9 +148,10 @@ describe("전환 때 비우는 두 번 눌림 방지 표", () => {
     if (!up) return ctx.skip();
     await admin!.query(`CREATE TABLE IF NOT EXISTS \`${DB}\`.app_submit_token LIKE \`${SRC}\`.app_submit_token`);
     await exec("INSERT INTO app_submit_token (token, created_at, made_url) VALUES ('a', NOW(), '/reserve/bill/3'), ('b', NOW(), '/projects/7'), ('c', NOW(), NULL)");
+    await exec("INSERT INTO app_submit_token (token, created_at, kept) VALUES ('d', NOW(), 1)"); // 저장은 됐는데 주소를 못 적은 리저브 등록
     const w = CUTOVER_WIPE.find((x) => x.table === "app_submit_token")!;
     await exec(`DELETE FROM app_submit_token WHERE ${w.where}`);
-    expect(await rows("SELECT token FROM app_submit_token")).toEqual([{ token: "a" }]);
+    expect(await rows("SELECT token FROM app_submit_token ORDER BY token")).toEqual([{ token: "a" }, { token: "d" }]);
   });
 });
 

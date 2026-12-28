@@ -265,11 +265,18 @@ else if (cmd.startsWith("run jobs update")) { s.job = s.web = flag("update-env-v
 });
 
 describe("전환 30일 뒤 정리(stop-sync.sh)의 15분 실행", () => {
+  process.env.UPLOAD_DRAIN_SEC = "0";
+  it("마지막 자료를 살펴보기 전에 올리기를 막고, 정리가 멈추면 다시 연다. 정리를 마친 뒤에는 열지 않는다", () => {
+    const bad = script("stop-sync.sh", [], "아니\n", fake, { sched: "ENABLED", noClose: true });
+    expect(bad.now).toMatchObject({ ingressAtClose: "internal", ingress: "all" });
+    for (const o of [{}, { noDelete: true }]) expect(script("stop-sync.sh", [], "", fake, { sched: "ENABLED", ...o }).now).toMatchObject({ ingressAtClose: "internal", ingress: "internal" });
+  });
   const fake = `if (cmd.startsWith("scheduler jobs describe")) { if (s.gone) none(); say(s.sched); }
 else if (cmd.startsWith("scheduler jobs pause")) { s.sched = "PAUSED"; save(); }
 else if (cmd.startsWith("scheduler jobs resume")) { s.sched = "ENABLED"; s.lockAtResume = fs.existsSync(__dirname + "/lock"); save(); }
 else if (cmd.startsWith("scheduler jobs delete")) { if (s.noDelete) no(); s.gone = true; save(); }
-else if (cmd.startsWith("run jobs execute") && s.noClose) no();`;
+else if (cmd.startsWith("run services update") && cmd.includes("--ingress=")) { s.ingress = cmd.match(/--ingress=(\\w+)/)[1]; save(); }
+else if (cmd.startsWith("run jobs execute")) { s.ingressAtClose = s.ingress; save(); if (s.noClose) no(); }`;
   it("정리가 멈추거나 스케줄러를 못 지우면 다시 켠 뒤에 잠금을 풀고, 작업은 지우지 않는다. 처음부터 꺼져 있던 것은 켜지 않는다", () => {
     for (const bad of [{ noClose: true }, { noDelete: true }]) {
       const r = script("stop-sync.sh", [], "아니\n", fake, { sched: "ENABLED", ...bad });

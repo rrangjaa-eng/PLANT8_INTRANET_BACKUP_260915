@@ -1,6 +1,6 @@
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { nowKst } from "./dates";
-import { DuplicateSubmit, gate, giveBack, takeToken, tokenWritten } from "./once";
+import { DuplicateSubmit, gate, giveBack, takeToken, tokenKept, tokenWritten } from "./once";
 import { errorSummary, logSlow, logWarn } from "./log";
 import { SLOW, secText } from "./slow";
 
@@ -264,7 +264,7 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
       // 두 번 눌림 방지 표는 만드는 저장과 같은 트랜잭션에 적는다(once.ts). 같은 표가 먼저 커밋됐으면 멈춘다
       if (once) {
         try {
-          await conn.query("INSERT INTO app_submit_token (token, created_at) VALUES (?, ?)", [once, nowKst()]);
+          await conn.query("INSERT INTO app_submit_token (token, created_at, kept) VALUES (?, ?, ?)", [once, nowKst(), tokenKept() ? 1 : 0]);
         } catch (e) {
           if ((e as { errno?: number }).errno === 1062) throw new DuplicateSubmit(once);
           throw e;

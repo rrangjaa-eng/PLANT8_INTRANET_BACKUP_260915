@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # 전환 30일 뒤 정리. 전환이 끝난 뒤에만 쓴다.
 #   bash deploy/stop-sync.sh <PROJECT_ID>
-# 1) 15분 자동 실행을 멈추고, 돌고 있는 회차가 없을 때 가져오기 작업을 정리 모드(CLOSE_ROLLBACK=1)로 한 번 돌려
+# 1) 15분 자동 실행을 멈추고 돌고 있는 회차가 없는지 본 뒤, 예전 서버의 올리기를 막고(받는 곳의 바깥 접속을 닫는다) 받던 것이 끝나기를 기다린다.
+#    그래야 마지막 자료를 살펴본 뒤 지우기 전까지 새 자료가 끼어들어 아무도 못 본 채 지워지지 않는다. 그다음 가져오기 작업을 정리 모드(CLOSE_ROLLBACK=1)로 한 번 돌려
 #    전환 직후 사진·예전 인트라넷 자료 사본 DB·예전 비밀번호 지문과 버킷의 예전 인트라넷 덤프(평문 비밀번호가 들어 있다)를 지운다.
 #    정리 회차가 다른 회차와 겹치면 건너뛰지 않고 실패로 끝난다. 30일이 안 됐거나 확인하지 않은 예전 쪽 입력 경고가 있으면 작업이 멈추고,
-#    그래도 정리하려면 확인 글자를 적어야 한다. 중간에 멈추면 자동 실행을 다시 켠다.
+#    그래도 정리하려면 확인 글자를 적어야 한다. 중간에 멈추면 올리기와 자동 실행을 다시 켠다.
 # 2) 스케줄러·작업·받는 곳·토큰·계정을 지운다. 3) 옛 EC2 의 cron 을 지우는 한 줄을 보인다.
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
@@ -36,9 +37,15 @@ ERR_FILE="$(mktemp)"
 # 스케줄러를 멈춰 둔 채 그만두면 15분 감시가 끊기므로, 끝까지 가지 못하고 멈출 때(오류 포함)는 다시 켠다. 처음부터 멈춰 있던 것은 켜지 않는다.
 # 다시 켠 뒤에 잠금을 푼다: 먼저 풀면 되살리기가 「스케줄러는 이미 멈춰 있다」고 본 뒤에 켜질 수 있다
 PAUSED=0
+# 올리기를 막은 채 그만두면 예전 인트라넷 입력을 놓치므로 같은 까닭으로 다시 연다. 정리를 마친 뒤에는 열지 않는다(더 받을 까닭이 없다)
+BLOCKED=0
 on_exit() {
   local rc=$?
   rm -f "$ERR_FILE"
+  if [ "$rc" != 0 ] && [ "$BLOCKED" = 1 ]; then
+    locked gcloud run services update "$UPLOAD_SVC" --region="$REGION" --ingress=all --quiet >/dev/null && echo "  예전 서버의 올리기를 다시 받습니다." \
+      || echo "  예전 서버의 올리기를 다시 열지 못했습니다. 다시 여세요: gcloud run services update $UPLOAD_SVC --region=$REGION --ingress=all"
+  fi
   if [ "$rc" != 0 ] && [ "$PAUSED" = 1 ]; then
     gcloud scheduler jobs resume "$JOB" --location="$REGION" >/dev/null && echo "  15분 자동 실행(스케줄러)을 다시 켰습니다." \
       || echo "  15분 자동 실행(스케줄러)을 다시 켜지 못했습니다. Cloud Scheduler 화면에서 $JOB 을 「재개」하세요."
@@ -73,6 +80,13 @@ if gexists gcloud scheduler jobs describe "$JOB" --location="$REGION" \
 fi
 if gexists gcloud run jobs describe "$JOB" --region="$REGION"; then
   running_now
+  if gexists gcloud run services describe "$UPLOAD_SVC" --region="$REGION"; then
+    BLOCKED=1
+    locked gcloud run services update "$UPLOAD_SVC" --region="$REGION" --ingress=internal --quiet >/dev/null
+    # 막기 전에 시작한 올리기는 끝까지 들어온다. Cloud Run 요청 한도(기본 5분)만큼 기다리면 더 들어올 것이 없다
+    echo "  예전 서버의 올리기를 막았습니다. 받던 것이 끝나도록 5분 기다립니다."
+    sleep "${UPLOAD_DRAIN_SEC:-300}"
+  fi
   if ! gcloud run jobs execute "$JOB" --region="$REGION" --wait --update-env-vars="CLOSE_ROLLBACK=1"; then
     echo
     echo "  정리 작업이 멈췄습니다. 작업 기록(Cloud Run > 작업 > $JOB > 로그)의 마지막 「[sync] 실패:」 줄이 까닭입니다."
@@ -83,6 +97,7 @@ if gexists gcloud run jobs describe "$JOB" --region="$REGION"; then
     gcloud run jobs execute "$JOB" --region="$REGION" --wait --update-env-vars="CLOSE_ROLLBACK=1,CLOSE_FORCE=1" \
       || { echo "정리하지 못했습니다(전환이 끝나지 않았으면 정리할 수 없습니다). 아무것도 지우지 않고 멈춥니다."; stop_here; }
   fi
+  BLOCKED=0
 else
   echo "  동기화 작업이 없어 건너뜁니다(이미 정리했거나 처음부터 없음)."
 fi

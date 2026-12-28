@@ -425,7 +425,7 @@ type Key = (string | number)[];
  *  - 순서는 직원 저장과 같다: 프로젝트 → 견적 줄 → 페이먼트 → 법인카드 사용 → 나머지, 같은 표 안에서는 번호 순.
  * 돌려주는 값: 표마다 잠근 줄의 번호와 실제로 잠긴 줄 수.
  */
-async function lockCandidates(c: PoolConnection, names: MergeNames, plan: PlanRow[]): Promise<{ keys: Map<string, Key[]>; rows: number }> {
+async function lockCandidates(c: PoolConnection, names: MergeNames, plan: PlanRow[], got: { rows: number }): Promise<Map<string, Key[]>> {
   const [LN, PY] = PAIRED_ORDER;
   const want = new Map<string, Key[]>();
   for (const p of plan) {
@@ -460,7 +460,6 @@ async function lockCandidates(c: PoolConnection, names: MergeNames, plan: PlanRo
   const rank = (x: string) => (LOCK_ORDER.includes(x) ? LOCK_ORDER.indexOf(x) : LOCK_ORDER.length);
   const order = [...plan].sort((a, b) => rank(a.table) - rank(b.table) || (a.table < b.table ? -1 : 1));
   const done = new Map(plan.map((p) => [p.table, new Set<string>()]));
-  let rows = 0;
   for (;;) {
     await widen();
     let more = false;
@@ -473,12 +472,12 @@ async function lockCandidates(c: PoolConnection, names: MergeNames, plan: PlanRo
         const part = left.slice(i, i + 1000);
         const one = `(${p.pk.map(() => "?").join(", ")})`;
         // 기본 키로만 찾게 한다: 표를 훑으면 후보가 아닌 줄의 직원 잠금까지 기다린다
-        rows += (await rowsOf(c, `SELECT 1 FROM ${t(names.live, p.table)} FORCE INDEX (PRIMARY) WHERE (${pk}) IN (${part.map(() => one).join(", ")}) ORDER BY ${pk} FOR UPDATE`, part.flat())).length;
+        got.rows += (await rowsOf(c, `SELECT 1 FROM ${t(names.live, p.table)} FORCE INDEX (PRIMARY) WHERE (${pk}) IN (${part.map(() => one).join(", ")}) ORDER BY ${pk} FOR UPDATE`, part.flat())).length;
       }
       for (const k of left) have.add(k.join("\u0000"));
       if (left.length && (p.table === LN || p.table === PY)) more = true;
     }
-    if (!more) return { keys: want, rows };
+    if (!more) return want;
   }
 }
 
@@ -490,11 +489,10 @@ async function applyMerge(c: PoolConnection, names: MergeNames, opts: MergeOpts,
   await c.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
   await c.beginTransaction();
   const lockedFrom = Date.now();
-  let lockedRows = 0;
+  const got = { rows: 0 }; // 잠글 때마다 늘린다: 뒤쪽 자료의 잠금을 기다리다 실패해도 앞에서 잠근 것이 경고에 남게
   try {
-    const locked = await lockCandidates(c, names, plan);
-    lockedRows = locked.rows;
-    const approvals = await snapshotApprovals(c, live, plan, liveTables, locked.keys);
+    const locked = await lockCandidates(c, names, plan, got);
+    const approvals = await snapshotApprovals(c, live, plan, liveTables, locked);
     for (const p of plan) {
       const L = t(live, p.table), B = t(base, p.table), N = t(stage, p.table);
       const on = (a: string, b: string) => p.pk.map((k) => `${a}.${q(k)} = ${b}.${q(k)}`).join(" AND ");
@@ -668,8 +666,8 @@ async function applyMerge(c: PoolConnection, names: MergeNames, opts: MergeOpts,
     // 직원 자료를 잠근 채 반영이 오래 걸렸으면 경고(가져오기 경고 경보가 온다). 한도는 src/lib/slow.ts 한 곳.
     // 되돌린 때도 남긴다: 실패해도 그동안 같은 자료의 저장은 똑같이 기다렸을 수 있다
     out.lockedMs = Date.now() - lockedFrom;
-    out.lockedRows = lockedRows;
-    const slow = lockWarning(out.lockedMs, lockedRows);
+    out.lockedRows = got.rows;
+    const slow = lockWarning(out.lockedMs, got.rows);
     if (slow) logWarn("sync", slow);
   }
   return out;
@@ -1022,20 +1020,23 @@ export const cateOffOrphanSql = (db: string) =>
    WHERE a.cate_num IS NULL AND b.NUM IS NULL`;
 
 /**
- * 반영이 끝난 stage를 base로 올린다(다음 회차의 견줄 기준).
- * 표 옮기기를 RENAME TABLE 한 문장으로 해서 한꺼번에 바뀐다: 도중에 끊겨도 기준은 옛 것 그대로이거나 새 것 전부다
+ * DB 하나의 표를 모두 다른 DB 이름으로 옮긴다(to 에 있던 표는 버린다). 반영이 끝난 stage 를 base 로 올릴 때와 다 받은 덤프를 제자리에 둘 때 쓴다.
+ * 표 옮기기를 RENAME TABLE 한 문장으로 해서 한꺼번에 바뀐다: 도중에 끊겨도 옛 것 그대로이거나 새 것 전부다
  * (기준이 반쯤 빈 채 남으면 다음 회차가 빠진 줄을 「추가」로 보고 새 인트라넷에서 고친 줄을 덮는다).
+ * 온전히 받았다는 표시(afterCutover.markDump)도 표라서 함께 옮겨진다.
  */
-export async function promoteStage(c: PoolConnection, names: MergeNames) {
-  const old = `${names.base}_old`;
-  await c.query(`CREATE DATABASE IF NOT EXISTS ${q(names.base)} DEFAULT CHARACTER SET utf8mb4`);
+export async function moveDb(c: PoolConnection, from: string, to: string) {
+  const old = `${to}_old`;
+  await c.query(`CREATE DATABASE IF NOT EXISTS ${q(to)} DEFAULT CHARACTER SET utf8mb4`);
   await c.query(`DROP DATABASE IF EXISTS ${q(old)}`);
   await c.query(`CREATE DATABASE ${q(old)} DEFAULT CHARACTER SET utf8mb4`);
   const moves = [
-    ...(await tablesOf(c, names.base)).map((x) => `${t(names.base, x)} TO ${t(old, x)}`),
-    ...(await tablesOf(c, names.stage)).map((x) => `${t(names.stage, x)} TO ${t(names.base, x)}`),
+    ...(await tablesOf(c, to)).map((x) => `${t(to, x)} TO ${t(old, x)}`),
+    ...(await tablesOf(c, from)).map((x) => `${t(from, x)} TO ${t(to, x)}`),
   ];
   if (moves.length) await c.query(`RENAME TABLE ${moves.join(", ")}`);
   await c.query(`DROP DATABASE IF EXISTS ${q(old)}`);
-  await c.query(`DROP DATABASE IF EXISTS ${q(names.stage)}`);
+  await c.query(`DROP DATABASE IF EXISTS ${q(from)}`);
 }
+/** 반영이 끝난 stage 를 다음 회차의 견줄 기준(base)으로 올린다 */
+export const promoteStage = (c: PoolConnection, names: MergeNames) => moveDb(c, names.stage, names.base);

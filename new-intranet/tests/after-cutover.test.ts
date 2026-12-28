@@ -9,7 +9,7 @@ import { pool } from "@/lib/db";
 import { createTableSql } from "@/lib/schema";
 import { sourceSilent, weekdayHoursBetween } from "@/lib/syncDump";
 import { daysSinceCutover } from "@/lib/cutover";
-import { csvCell, cutoverReport, diffCsv, diffSig, diffSummary, diffTables, HIDDEN, snapshotLegacy, syncDbs } from "@/lib/afterCutover";
+import { csvCell, cutoverReport, diffCsv, diffSummary, diffTables, HIDDEN, snapshotLegacy, syncDbs, watchDiff } from "@/lib/afterCutover";
 import { isAppTable, isLegacyTable, legacyColLabel } from "@/lib/legacyTables";
 
 const kst = (s: string) => new Date(`${s}+09:00`);
@@ -116,12 +116,19 @@ describe("전환 직후 사진과 「전환 뒤 바뀐 것」", () => {
     expect([m.cols, m.before?.neo_pass, m.after?.neo_pass]).toEqual([["neo_pass"], HIDDEN, HIDDEN]);
     expect(diffSummary(d)).toBe("페이먼트 삭제 1, 직원 수정 1, 프로젝트 추가 1·수정 1");
     // 내용 지문: 같은 건을 다른 값으로 또 고치면 건수는 같아도 달라지고, 로그인만 한 것은 달라지지 않는다
-    expect(diffSig([])).toBe("");
+    const look = () => watchDiff(dbs.snapshot, live);
+    expect(await watchDiff(live, live)).toBeNull();
+    const first = (await look())!;
     await run(`UPDATE \`${live}\`.fone_member SET enter_date='2026-12-21 09:00:00' WHERE neo_no IN (1,3)`);
-    expect(diffSig(await diffTables(dbs.snapshot, live, null))).toBe(diffSig(d));
+    expect(await look()).toEqual(first);
     await run(`UPDATE \`${live}\`.fone_project SET project_name='가 행사(또 수정)' WHERE pro_num=1`);
-    const again = await diffTables(dbs.snapshot, live, null);
-    expect([diffSummary(again) === diffSummary(d), diffSig(again) === diffSig(d)]).toEqual([true, false]);
+    const again = (await look())!;
+    expect([again.note === first.note, again.sig === first.sig]).toEqual([true, false]);
+    // 가리는 칸(비밀번호)을 또 바꿔도 지문이 달라진다
+    await run(`UPDATE \`${live}\`.fone_member SET neo_pass='newpass2' WHERE neo_no=1`);
+    expect((await look())!.sig).not.toBe(again.sig);
+    await run(`UPDATE \`${live}\`.fone_member SET neo_pass='newpass' WHERE neo_no=1`);
+    expect(await look()).toEqual(again);
     await run(`UPDATE \`${live}\`.fone_project SET project_name='가 행사(수정)' WHERE pro_num=1`);
     // 줄 수 0 이면 건수만
     expect((await diffTables(dbs.snapshot, live, 0)).every((x) => x.rows.length === 0)).toBe(true);
