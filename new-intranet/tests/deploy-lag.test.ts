@@ -30,8 +30,8 @@ const detailOf = (list: C[]) => {
   const files = (c: C) => c.files ?? [APP];
   return {
     until: vi.fn(async (sha: string) => list.slice(0, list.findIndex((c) => c.sha === sha) + 1).flatMap(files)),
-    files: vi.fn(async (sha: string) => files(list.find((c) => c.sha === sha)!)),
-    urgent: vi.fn(async () => new Set(list.filter((c) => c.urgent).map((c) => c.sha))),
+    files: vi.fn(async (pr: number) => files(list[pr - 1])),
+    urgent: vi.fn(async () => new Map(list.flatMap((c, i) => (c.urgent ? [[c.sha, i + 1] as const] : [])))),
   };
 };
 const lag = (list: C[], t = now, over: Partial<Compare> = {}, app = "0123456789abcdef") => deployLag(cmpOf(list, over), app, t, detailOf(list));
@@ -87,6 +87,13 @@ describe("배포 뒤처짐 판정", () => {
   it("GitHub 가 파일을 300개까지만 알려 준 때는 배포 대상이 있다고 본다", async () => {
     expect(await lag([{ sha: "a", at: ago(300), files: Array.from({ length: 300 }, (_, i) => `docs/${i}.md`) }])).not.toBeNull();
   });
+  it("「급함」 PR 의 파일은 합친 커밋이 아니라 PR 로 묻고, 100개로 꽉 찼으면 배포 대상이 있다고 본다", async () => {
+    const t = new Date("2026-12-24T05:00:00Z");
+    const docs = (n: number) => Array.from({ length: n }, (_, i) => `docs/${i}.md`);
+    const u = (files: string[]) => [{ sha: "u", at: "2026-12-24T01:00:00Z", urgent: true, files }, { sha: "p", at: "2026-12-24T02:00:00Z" }];
+    expect(await lag(u(docs(100)), t)).not.toBeNull();
+    expect(await lag(u(docs(99)), t)).toBeNull();
+  });
   it("워크플로 파일 자체가 바뀐 것도 배포 대상으로 본다", async () => {
     expect(await lag([{ sha: "a", at: ago(300), files: [".github/workflows/deploy-intranet.yml"] }])).not.toBeNull();
   });
@@ -108,6 +115,7 @@ describe("가져오기 작업의 배포 뒤처짐 확인", () => {
     vi.spyOn(process.stderr, "write").mockImplementation((m) => (out.push(`warn ${JSON.parse(String(m)).message}`), true));
     process.env.CODE_REPO = "owner/repo";
     process.env.APP_COMMIT = "0123456789abcdef";
+    delete process.env.WEB_COMMIT;
   });
   afterEach(() => { vi.restoreAllMocks(); process.env = { ...env }; });
   const res = (status: number, body: unknown = {}) => async () => new Response(JSON.stringify(body), { status });
@@ -123,15 +131,21 @@ describe("가져오기 작업의 배포 뒤처짐 확인", () => {
   });
   it("근무 시간에 합친 것이 아직 저녁 전이면 그 PR 의 「급함」 표시를 묻는다. 묻지 못하면 경고하지 않고 오류로 올린다(부른 쪽이 기록만 남김)", async () => {
     const list = [{ sha: "a", at: "2026-12-24T01:00:00Z" }];
-    const get = (pulls: Response) => (async (url: string) => (url.includes("/compare/") ? new Response(JSON.stringify(cmpOf(list))) : url.includes("/pulls?state=closed&base=main") ? pulls : new Response(JSON.stringify({ files: [{ filename: APP }] })))) as unknown as typeof fetch;
+    const get = (pulls: Response) => (async (url: string) => (url.includes("/compare/") ? new Response(JSON.stringify(cmpOf(list))) : url.includes("/pulls?state=closed&base=main") ? pulls : new Response(JSON.stringify(url.endsWith("/pulls/89/files?per_page=100") ? [{ filename: APP }] : { message: "모르는 주소" })))) as unknown as typeof fetch;
     const t = new Date("2026-12-24T05:05:00Z");
-    await checkDeployLag(t, get(new Response(JSON.stringify([{ merged_at: "2026-12-24T01:00:00Z", merge_commit_sha: "a", labels: [{ name: URGENT_LABEL }] }]))));
+    await checkDeployLag(t, get(new Response(JSON.stringify([{ number: 89, merged_at: "2026-12-24T01:00:00Z", merge_commit_sha: "a", labels: [{ name: URGENT_LABEL }] }]))));
     expect(out.at(-1)).toMatch(/^warn .*뒤처짐/);
     out = [];
     await checkDeployLag(t, get(new Response("[]")));
     expect(out).toEqual([]);
     await expect(checkDeployLag(t, get(new Response("", { status: 403 })))).rejects.toThrow(/403/);
     expect(out).toEqual([]);
+  });
+  it("작업 자신의 커밋이 아니라 직원 접속을 받는 웹의 커밋(WEB_COMMIT)으로 견준다", async () => {
+    process.env.WEB_COMMIT = "fedcba9876543210";
+    const get = vi.fn(res(200, { status: "identical" }));
+    await checkDeployLag(now, get as unknown as typeof fetch);
+    expect((get.mock.calls[0] as unknown[])[0]).toContain("/compare/fedcba9876543210...main");
   });
   it("저장소·커밋이 GitHub 에 없으면 설정 문제로 경고, 다른 실패는 기록만", async () => {
     await checkDeployLag(now, res(404) as unknown as typeof fetch);
@@ -146,7 +160,7 @@ describe("가져오기 작업의 배포 뒤처짐 확인", () => {
     const get = vi.fn(res(200, cmpOf(late)));
     await checkDeployLag(now, get as unknown as typeof fetch);
     expect(get).not.toHaveBeenCalled();
-    expect(out.at(-1)).toMatch(/^log .*APP_COMMIT/);
+    expect(out.at(-1)).toMatch(/^log .*WEB_COMMIT/);
   });
 });
 

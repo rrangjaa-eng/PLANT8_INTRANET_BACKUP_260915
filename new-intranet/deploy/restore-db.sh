@@ -74,6 +74,11 @@ if [ "$PRACTICE" = 0 ]; then
     echo "앞선 되살리기가 끝나지 않았습니다($HOLD_DB 있음). docs/operations.md 「DB 되살리기가 도중에 멈췄을 때」대로 정리한 뒤 다시 실행하세요. 아무것도 바꾸지 않았습니다."
     exit 1
   fi
+  # 비밀을 바꾸는 중이면 되살리지 않는다: 옮기는 도중의 비밀번호·메일 비밀번호가 엇갈린다
+  if gexists gcloud sql databases describe "$ROTATE_DB" --instance="$INSTANCE"; then
+    echo "비밀 바꾸기가 끝나지 않았습니다($ROTATE_DB 있음). 하던 rotate-secret.sh 명령을 다시 돌려 끝낸 뒤 다시 실행하세요. 아무것도 바꾸지 않았습니다."
+    exit 1
+  fi
 fi
 
 # 오래 걸리는 Cloud SQL 작업은 gcloud가 기다리다 먼저 그만둬도 작업은 계속 돈다 → 작업 번호를 받아 끝까지 기다린다
@@ -182,12 +187,12 @@ gcloud storage objects describe "$LOST" >/dev/null || { echo "변경 기록 파�
 LOST_TABLE_SQL="$BUCKET/restore/${CLONE}-lost-table.sql"; LOST_SQL="$BUCKET/restore/${CLONE}-lost.sql"
 lost_table_sql | gcloud storage cp - "$LOST_TABLE_SQL" >/dev/null
 lost_sql | gcloud storage cp - "$LOST_SQL" >/dev/null
-# 메일 비밀번호도 지금 것을 받아 둔다(잠긴 글자 그대로). 되살릴 시각 뒤에 로그인 서명 키를 바꿨으면 그때 것은 풀 수 없다(common.sh SECRET_SETTINGS)
-SEC="$BUCKET/restore/${CLONE}-secret.csv"; SEC_TABLE_SQL="$BUCKET/restore/${CLONE}-secret-table.sql"; SEC_SQL="$BUCKET/restore/${CLONE}-secret.sql"
-sqlop gcloud sql export csv "$INSTANCE" "$SEC" --database="$DB" "${CSV_OPTS[@]}" --query="$(secret_query)"
-gcloud storage objects describe "$SEC" >/dev/null || { echo "메일 비밀번호 파일을 확인하지 못해 되살리지 않습니다: $SEC"; exit 1; }
-secret_table_sql | gcloud storage cp - "$SEC_TABLE_SQL" >/dev/null
-secret_sql | gcloud storage cp - "$SEC_SQL" >/dev/null
+# 메일 보내는 곳(서버·계정·비밀번호)도 지금 것을 받아 둔다(비밀번호는 잠긴 글자 그대로, 비워 둔 것은 빈 채로). 까닭은 common.sh KEEP_SETTINGS
+KEEP="$BUCKET/restore/${CLONE}-mail.csv"; KEEP_TABLE_SQL="$BUCKET/restore/${CLONE}-mail-table.sql"; KEEP_SQL="$BUCKET/restore/${CLONE}-mail.sql"
+sqlop gcloud sql export csv "$INSTANCE" "$KEEP" --database="$DB" "${CSV_OPTS[@]}" --query="$(keep_query)"
+gcloud storage objects describe "$KEEP" >/dev/null || { echo "메일 보내는 곳 파일을 확인하지 못해 되살리지 않습니다: $KEEP"; exit 1; }
+keep_table_sql | gcloud storage cp - "$KEEP_TABLE_SQL" >/dev/null
+keep_sql | gcloud storage cp - "$KEEP_SQL" >/dev/null
 
 step "4 운영 DB를 비운 뒤 들여오기"
 # 여기부터 실패하면 저장 막기·가져오기 멈춤을 풀지 않는다(cleanup)
@@ -198,15 +203,15 @@ gcloud sql databases delete "$DB" --instance="$INSTANCE" --quiet   # 짧은 작�
 sqlop gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --collation=utf8mb4_0900_ai_ci
 sqlop gcloud sql import sql "$INSTANCE" "$OBJ" --database="$DB"
 
-step "4-2 메일 비밀번호는 지금 것 그대로"
+step "4-2 메일 보내는 곳은 지금 것 그대로"
 # 여기서 실패해도 자료는 이미 되살렸다: 다시 적을 곳을 알리고 계속한다
-if sqlop gcloud sql import sql "$INSTANCE" "$SEC_TABLE_SQL" --database="$DB" &&
-  sqlop gcloud sql import csv "$INSTANCE" "$SEC" --database="$DB" --table="$SECRET_TABLE" --columns="$SECRET_COLS" "${CSV_OPTS[@]}" &&
-  sqlop gcloud sql import sql "$INSTANCE" "$SEC_SQL" --database="$DB"; then
-  echo "시스템 설정의 메일 비밀번호를 되살리기 전 것 그대로 두었습니다."
+if sqlop gcloud sql import sql "$INSTANCE" "$KEEP_TABLE_SQL" --database="$DB" &&
+  sqlop gcloud sql import csv "$INSTANCE" "$KEEP" --database="$DB" --table="$KEEP_TABLE" --columns="$KEEP_COLS" "${CSV_OPTS[@]}" &&
+  sqlop gcloud sql import sql "$INSTANCE" "$KEEP_SQL" --database="$DB"; then
+  echo "시스템 설정의 메일 서버·계정·비밀번호·보내는 주소를 되살리기 전 것 그대로 두었습니다."
 else
-  SEC_NOTE="반려 메일 비밀번호를 지금 것으로 되돌리지 못했습니다. 인트라넷 → 시스템 설정 → 반려 메일에서 비밀번호를 다시 저장하고 시험 발송으로 확인하세요."
-  echo "$SEC_NOTE"
+  KEEP_NOTE="반려 메일 보내는 곳을 지금 것으로 되돌리지 못했습니다. 인트라넷 → 시스템 설정 → 반려 메일에서 서버·계정·비밀번호를 다시 저장하고 시험 발송으로 확인하세요."
+  echo "$KEEP_NOTE"
 fi
 
 step "5 사라진 입력의 변경 기록 다시 넣기"
@@ -233,5 +238,5 @@ fi
 
 echo
 echo "완료: 운영 DB 자료를 $WHEN_KST 시점으로 되살렸습니다. 그 시각 뒤 입력은 위 5단계 안내대로 변경 기록에서 찾아 다시 넣습니다. 저장 막기는 곧 풀립니다. 인트라넷에 로그인해 그 시각 자료가 보이는지 확인하세요."
-[ -z "${SEC_NOTE:-}" ] || echo "할 일: $SEC_NOTE"
+[ -z "${KEEP_NOTE:-}" ] || echo "할 일: $KEEP_NOTE"
 echo "다음 가져오기 회차가 그때 반영한 예전 인트라넷 자료로 기준을 다시 만들고 그 뒤 변경을 다시 가져옵니다(시스템 설정 > 자료 가져오기·전환에서 확인)."

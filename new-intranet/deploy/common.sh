@@ -19,6 +19,9 @@ WEB_SA="$(sa_email "$WEB_SA_NAME")"
 # 되살리는 동안 직원 화면을 '보기만'으로 막는 표시: 운영 DB 와 같은 인스턴스의 빈 DB 하나(운영 DB 를 지우고 다시 만들어도 남는다).
 # 웹(src/lib/cutover.ts savesBlocked)과 가져오기 작업이 이 DB 가 있으면 저장·가져오기를 하지 않는다. 이름 규칙은 src/lib/restoreHold.ts 와 같다
 HOLD_DB="${DB}_restoring"
+# 비밀을 바꾸는 중(rotate-secret.sh)이라는 표시: 같은 방식의 빈 DB. 배포와 비밀 바꾸기가 겹치면 새 버전이나 가져오기가 곧 막힐 비밀번호로 뜰 수 있어,
+# 배포는 이 표시가 있으면 멈추고(not_rotating) 비밀 바꾸기는 배포가 도는 중이면 멈춘다. 자동 배포 계정도 DB 목록은 볼 수 있다
+ROTATE_DB="${DB}_rotating"
 # 되살리기로 사라진 입력의 변경 기록을 되살린 DB 에 다시 넣을 때 제목 앞에 붙이는 표시(restore-db.sh). 글자는 src/lib/restoreHold.ts RESTORE_LOST_MARK 와 같다
 LOST_MARK="[되살리기로 사라짐] "
 # 그 기록을 받아 두는 임시 표와 다시 넣는 SQL(restore-db.sh 5단계가 되살린 DB 에서 돌린다). 두 번 돌려도 같은 기록이 두 번 들어가지 않는다
@@ -45,24 +48,28 @@ SELECT t.created_at, t.actor_id, t.actor_name, t.kind, t.action, t.target_num, t
 DROP TABLE ${LOST_TABLE};
 SQL
 }
-# 되살려도 지금 것을 그대로 두는 비밀 칸(시스템 설정의 메일 비밀번호). 로그인 서명 키로 잠겨 있어, 되살릴 시각 뒤에 키를 바꿨으면
-# 그때의 값은 아무도 풀 수 없다. 메일 서버의 비밀번호이므로 지난 값보다 지금 값이 맞기도 하다. 이름은 src/lib/settingsRules.ts SECRET_KEYS 와 같다
-SECRET_SETTINGS="smtpPass"
-SECRET_TABLE=app_setting_restore_tmp
-SECRET_COLS="k,v,updated_at,updated_by"
-# 맨 끝 표시 줄(_none)은 저장된 비밀이 없어도 파일이 늘 생기게 한다
-secret_query() { printf "SELECT %s FROM app_setting WHERE k IN ('%s') AND v <> '' UNION ALL SELECT '_none','','2000-01-01 00:00:00',NULL" "$SECRET_COLS" "${SECRET_SETTINGS// /\',\'}"; }
-secret_table_sql() {
+# 되살려도 지금 것을 그대로 두는 설정: 시스템 설정의 메일 보내는 곳(서버·포트·계정·비밀번호·보내는 주소) 한 벌.
+# 비밀번호는 로그인 서명 키로 잠겨 있어, 되살릴 시각 뒤에 키를 바꿨으면 그때의 값은 아무도 풀 수 없다. 비밀번호만 지금 것으로 두면
+# 그때의 서버·계정과 짝이 맞지 않으므로 한 벌을 함께 둔다. 이름은 src/lib/settingsRules.ts MAIL_LINK_KEYS 와 같다
+KEEP_SETTINGS="smtpHost smtpPort smtpUser smtpPass mailFrom"
+KEEP_TABLE=app_setting_restore_tmp
+KEEP_COLS="k,v,updated_at,updated_by"
+_keep_in() { printf "'%s'" "${KEEP_SETTINGS// /\',\'}"; }
+# 맨 끝 표시 줄(_none)은 저장된 것이 하나도 없어도 파일이 늘 생기게 하고, 들여온 표가 끝까지 온 것인지도 알려 준다
+keep_query() { printf "SELECT %s FROM app_setting WHERE k IN (%s) UNION ALL SELECT '_none','','2000-01-01 00:00:00',NULL" "$KEEP_COLS" "$(_keep_in)"; }
+keep_table_sql() {
   cat <<SQL
-DROP TABLE IF EXISTS ${SECRET_TABLE};
-CREATE TABLE ${SECRET_TABLE} LIKE app_setting;
+DROP TABLE IF EXISTS ${KEEP_TABLE};
+CREATE TABLE ${KEEP_TABLE} LIKE app_setting;
 SQL
 }
-secret_sql() {
+# 지금 비워 둔 것·없던 것도 그대로여야 하므로 되살린 한 벌을 먼저 지우고 넣는다. 표시 줄이 오지 않았으면 지우지 않는다
+keep_sql() {
   cat <<SQL
-INSERT INTO app_setting (${SECRET_COLS}) SELECT ${SECRET_COLS} FROM ${SECRET_TABLE} t WHERE t.k <> '_none'
+DELETE FROM app_setting WHERE k IN ($(_keep_in)) AND EXISTS (SELECT 1 FROM ${KEEP_TABLE} t WHERE t.k = '_none');
+INSERT INTO app_setting (${KEEP_COLS}) SELECT ${KEEP_COLS} FROM ${KEEP_TABLE} t WHERE t.k <> '_none'
   ON DUPLICATE KEY UPDATE v = t.v, updated_at = t.updated_at, updated_by = t.updated_by;
-DROP TABLE ${SECRET_TABLE};
+DROP TABLE ${KEEP_TABLE};
 SQL
 }
 # 올리는 코드의 커밋. 웹·가져오기 작업·받는 곳에 APP_COMMIT 으로 넣어 화면과 「운영이 main 보다 뒤처졌나」 확인이 쓴다.
@@ -111,13 +118,36 @@ rev_commit() {
   json="$(gcloud run revisions describe "$1" --project="$PROJECT_ID" --region="$REGION" --format=json)" || return 1
   jq -r '[.spec.containers[].env[]? | select(.name == "APP_COMMIT") | .value][0] // empty' <<<"$json"
 }
+# 지금 직원 접속을 받는 버전 이름(운영 웹 JSON 에서)
+_serving_rev() { jq -r '[.status.traffic[]? | select((.percent // 0) > 0) | .revisionName][0] // empty' <<<"$1"; }
 # 지금 직원 접속을 받는 운영 버전의 커밋
 serving_commit() {
   local json rev
   json="$(web_json)" || return 1
   [ -n "$json" ] || return 0
-  rev="$(jq -r '[.status.traffic[]? | select((.percent // 0) > 0) | .revisionName][0] // empty' <<<"$json")" || return 1
+  rev="$(_serving_rev "$json")" || return 1
   rev_commit "$rev"
+}
+# 가져오기 작업에 지금 직원 접속을 받는 웹의 커밋을 적는다(WEB_COMMIT). 작업이 「운영이 main 보다 뒤처졌나」를 볼 때 쓴다:
+# 작업 자신의 커밋으로 보면, 작업만 새것이고 웹 접속은 못 넘긴 배포를 다 된 것으로 본다. 접속을 넘기거나 되돌린 뒤마다 부른다
+note_web_commit() {
+  local c
+  if ! gexists gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION"; then echo "자동 가져오기 작업($JOB)이 없어 건너뜁니다."; return 0; fi
+  c="$(tryread serving_commit)" || { echo "직원 접속을 받는 버전을 확인하지 못했습니다." >&2; return 1; }
+  gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --update-env-vars="WEB_COMMIT=${c:-unknown}" >/dev/null
+}
+# 비밀을 바꾸는 중이 아니면 0. 바꾸는 중이거나 확인하지 못하면 까닭을 적고 1(배포를 멈춘다)
+not_rotating() {
+  local i rc
+  for i in 1 2 3; do
+    rc=0; gtry gcloud sql databases describe "$ROTATE_DB" --instance="$INSTANCE" --project="$PROJECT_ID" || rc=$?
+    case "$rc" in
+      2) return 0 ;;
+      0) echo "비밀 바꾸기(rotate-secret.sh)가 도는 중이라 배포하지 않습니다. 끝난 뒤 다시 돌리세요. 도는 창이 없으면(도중에 닫힘) Cloud Shell 에서 하던 명령을 다시 돌려 끝내거나, 바꾸던 것이 없으면 bash deploy/rotate-secret.sh $PROJECT_ID pin 을 돌리세요." >&2; return 1 ;;
+    esac
+    [ "$i" = 3 ] || sleep "${READ_WAIT_SEC:-10}"
+  done
+  echo "비밀을 바꾸는 중인지 확인하지 못해 배포하지 않습니다." >&2; return 1
 }
 # 가장 새로 만든 버전의 커밋(직원 접속을 받는지는 상관없음)
 latest_commit() {
@@ -189,10 +219,13 @@ web_account() {
 # 운영 웹이 아직 없거나 「latest」로 돌고 있으면 지금 최신 판 번호로 정한다. 그 번호를 읽을 권한이 없으면(자동 배포 계정) 예전처럼 latest 로 두고 알린다
 #   secret_ver <웹 환경 변수 이름> <비밀 이름>  → 판 번호(또는 latest)
 secret_ver() {
-  local v="" json
-  if gexists gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION"; then
-    json="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json)" || return 1
-    v="$(printf '%s' "$json" | jq -r --arg n "$1" '[.spec.template.spec.containers[].env[]? | select(.name == $n) | .valueFrom.secretKeyRef.key // empty][0] // empty')"
+  local v="" json rev
+  json="$(web_json)" || return 1
+  if [ -n "$json" ]; then
+    # 가장 새 설정이 아니라 지금 직원 접속을 받는 버전에서 읽는다: 접속을 못 넘긴 새 버전이 다른 판을 적어 두었을 수 있다
+    rev="$(_serving_rev "$json")" || return 1
+    [ -z "$rev" ] || json="$(gcloud run revisions describe "$rev" --project="$PROJECT_ID" --region="$REGION" --format=json)" || return 1
+    v="$(jq -r --arg n "$1" '[(.spec.template.spec.containers // .spec.containers)[].env[]? | select(.name == $n) | .valueFrom.secretKeyRef.key // empty][0] // empty' <<<"$json")" || return 1
   fi
   if [ -z "$v" ] || [ "$v" = latest ]; then
     v="$(gcloud secrets versions describe latest --secret="$2" --project="$PROJECT_ID" --format='value(name)' 2>/dev/null | sed 's#.*/##')"
@@ -208,26 +241,35 @@ secret_ver() {
 # --update-* 를 쓴다: 나중에 따로 넣은 설정(메일 SMTP_* 등)이 재배포 때 지워지지 않게
 # 실행 계정은 웹 전용 계정 하나. 프로젝트 기본 계정으로 돌면 프로젝트의 모든 비밀(업로드 열쇠 포함)을 읽을 수 있었다
 deploy_service() {
-  local s d
+  local s d s2 d2
+  not_rotating || return 1
   s="$(secret_ver SESSION_SECRET "$SECRET_SESSION")" && d="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" || return 1
   gcloud run deploy "$SERVICE" --project="$PROJECT_ID" --region="$REGION" \
     --service-account="$WEB_SA" \
     --add-cloudsql-instances="$CONN" \
     --update-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB},APP_COMMIT=${APP_COMMIT}" \
     --update-secrets="SESSION_SECRET=${SECRET_SESSION}:${s},DB_PASSWORD=${SECRET_DB_PASS}:${d}" \
-    --min-instances=0 --max-instances=2 --memory=512Mi --quiet "$@"
+    --min-instances=0 --max-instances=2 --memory=512Mi --quiet "$@" || return 1
+  # 올리는 사이 비밀 바꾸기가 시작됐거나 끝났으면 이 버전은 곧 막힐 비밀을 쥐고 있을 수 있다. 접속을 넘기기 전에 멈춘다
+  not_rotating || return 1
+  s2="$(secret_ver SESSION_SECRET "$SECRET_SESSION")" && d2="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" || return 1
+  [ "$s2/$d2" = "$s/$d" ] || { echo "올리는 사이 비밀이 바뀌어 멈춥니다(직원 접속은 그대로). 다시 배포하세요." >&2; return 1; }
 }
 # 15분 자동 가져오기 작업 배포. 뒤에 --source 또는 --image
 # DB 비밀번호 판은 웹과 같은 판(secret_ver 가 운영 웹에서 읽음): 웹과 가져오기가 서로 다른 비밀번호를 쓰지 않게
 deploy_job() {
-  local d
-  d="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" || return 1
+  local d d2 web
+  not_rotating || return 1
+  d="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" && web="$(serving_commit)" || return 1
   gcloud run jobs deploy "$JOB" --project="$PROJECT_ID" --region="$REGION" \
     --command=node --args=dist/sync-job.cjs \
     --set-cloudsql-instances="$CONN" \
-    --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${BUCKET_NAME},INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB},PITR_DAYS=${PITR_DAYS},CODE_REPO=${CODE_REPO},APP_COMMIT=${APP_COMMIT}" \
+    --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${BUCKET_NAME},INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB},PITR_DAYS=${PITR_DAYS},CODE_REPO=${CODE_REPO},APP_COMMIT=${APP_COMMIT},WEB_COMMIT=${web:-unknown}" \
     --set-secrets="DB_PASSWORD=${SECRET_DB_PASS}:${d}" \
-    --service-account="$JOB_SA" --max-retries=0 --task-timeout=60m --memory=512Mi --quiet "$@"
+    --service-account="$JOB_SA" --max-retries=0 --task-timeout=60m --memory=512Mi --quiet "$@" || return 1
+  # 빌드가 오래 걸리는 사이(--source) 비밀이 바뀌었으면 이 작업은 막힌 비밀번호를 쥐고 있다
+  not_rotating && d2="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" || return 1
+  [ "$d2" = "$d" ] || { echo "올리는 사이 DB 비밀번호가 바뀌었습니다. 같은 명령을 다시 돌리세요." >&2; return 1; }
 }
 
 # 예전 서버 덤프 받는 곳(업로드 통로) 배포. 처음 만들 때·토큰을 바꿀 때는 setup-sync.sh 가 뒤에 --set-env-vars·--set-secrets 등을 더해 부르고,

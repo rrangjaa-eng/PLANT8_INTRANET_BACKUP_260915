@@ -15,6 +15,7 @@ import { listPartners, pickableCates } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { CarryNote } from "@/components/CarryNote";
 import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
+import { KeptRowsNote } from "@/components/KeptRowsNote";
 import { LineCates, LineCells } from "@/components/LineCells";
 import { Once } from "@/components/Once";
 import { fixCompany, removeLine, saveLinesBulk } from "../../lineActions";
@@ -222,6 +223,7 @@ export default async function LinesPage(props: {
         </div>
         </LineCates>
       </form>
+      <KeptRowsNote filtered={filtered} />
 
       {/* 표 안의 흰 칸은 이 폼에 속한다 (form 속성) */}
       <ActionForm id="bulk" action={saveLinesBulk}>

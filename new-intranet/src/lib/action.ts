@@ -201,6 +201,10 @@ async function againTo(token: string, back: string) {
   return withMsg(r?.made_url || back, AGAIN);
 }
 
+const TOKEN = /^[0-9a-f-]{36}$/;
+/** 이 표로 보낸 저장이 끝났나(표는 저장과 같은 트랜잭션에 적힌다) */
+export const onceSaved = async (token: string) => TOKEN.test(token) && !!(await one("SELECT 1 FROM app_submit_token WHERE token = ?", [token]));
+
 /**
  * 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 저장에 쓰였으면 false(두 번째 전송).
  * run 안에서는 false 대신 첫 전송이 만든 화면으로 바로 보낸다(그 주소를 아직 모르면 false).
@@ -209,7 +213,7 @@ async function againTo(token: string, back: string) {
  */
 export async function firstTime(fd: FormData): Promise<boolean> {
   const t = String(fd.get("_once") ?? "");
-  if (!/^[0-9a-f-]{36}$/.test(t)) return true;
+  if (!TOKEN.test(t)) return true;
   const hit = await one<{ made_url: string | null }>("SELECT made_url FROM app_submit_token WHERE token = ?", [t]);
   if (hit) {
     if (hit.made_url && onceMode() === "run") redirect(withMsg(hit.made_url, AGAIN));

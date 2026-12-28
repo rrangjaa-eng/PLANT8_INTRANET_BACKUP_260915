@@ -27,6 +27,7 @@ STEP_SEC="${ROTATE_STEP_SEC:-10}"   # 기록·회차를 다시 볼 때까지 기
 latest_ver() { gcloud secrets versions describe latest --secret="$1" --project="$PROJECT_ID" --format='value(name)' | sed 's#.*/##'; }
 add_ver() { gcloud secrets versions add "$1" --project="$PROJECT_ID" --data-file=- --format='value(name)' | sed 's#.*/##'; }
 job_exists() { gexists gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION"; }
+job_ver() { gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION" --format=json | jq -r '[.. | objects | select(.name? == "DB_PASSWORD") | .valueFrom.secretKeyRef.key // empty][0] // empty'; }
 job_db_ver() { gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --update-secrets="DB_PASSWORD=${SECRET_DB_PASS}:$1" >/dev/null; }
 confirm() { local ok; read -r -p "계속하려면 yes 를 적고 Enter: " ok; [ "$ok" = yes ] || { echo "그만둡니다. 바뀐 것은 없습니다."; exit 1; }; }
 
@@ -51,11 +52,14 @@ running_ver() {
 # 웹을 고친 뒤 새 버전이 실제로 직원 접속을 받는지, 로그인 화면이 열리는지까지 본다
 # (서버는 켤 때 DB 접속·표 맞추기·비밀 다시 잠그기를 마친 뒤에야 화면을 내준다)
 web_update() {
-  local before="$REV" url
+  local before="$REV"
   gcloud run services update "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --quiet "$@" >/dev/null || return 1
   read_web || return 1
   [ "$REV" != "$before" ] || { echo "새 버전이 만들어지지 않았습니다."; return 1; }
-  url="$(jq -r '.status.url' <<<"$WEB")"
+  web_opens
+}
+web_opens() {
+  local url; url="$(jq -r '.status.url' <<<"$WEB")"
   curl -fsS --retry 5 --retry-delay 5 --retry-all-errors --max-time 60 -o /dev/null "$url/login" || { echo "로그인 화면이 열리지 않습니다."; return 1; }
 }
 # 지금 버전(REV)의 서버가 켜지며 「모두 지금 열쇠로 풀림」을 남겼는지. 글은 src/lib/settings.ts SECRETS_OK 와 같다(tests/ops-safety.test.ts)
@@ -96,9 +100,32 @@ prepare() {
   drop_tags || { echo "시험 주소를 없애지 못해 멈춥니다. 비밀은 바꾸지 않았습니다."; exit 1; }
 }
 
+# 바꾸는 동안 배포가 끼어들지 못하게 표시(빈 DB, common.sh ROTATE_DB)를 세우고 끝날 때 지운다. 표시를 세운 뒤에 웹 상태를 읽는다:
+# 그 앞에 시작한 배포는 접속을 새 버전으로 넘기기 전이라 read_web 이 멈추고, 그 뒤의 배포는 표시를 보고 스스로 멈춘다
+HELD=0
+release() {
+  [ "$HELD" = 1 ] || return 0
+  local rc=0; gtry gcloud sql databases delete "$ROTATE_DB" --instance="$INSTANCE" --project="$PROJECT_ID" --quiet || rc=$?
+  [ "$rc" != 1 ] || echo "비밀 바꾸는 중 표시($ROTATE_DB)를 지우지 못했습니다. 지울 때까지 배포가 멈춥니다: gcloud sql databases delete $ROTATE_DB --instance=$INSTANCE"
+}
+hold() {
+  if gexists gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE" --project="$PROJECT_ID"; then
+    echo "DB 되살리기가 끝나지 않았습니다($HOLD_DB 있음). 끝난 뒤 다시 돌리세요. 바뀐 것은 없습니다."; exit 1
+  fi
+  if gexists gcloud sql databases describe "$ROTATE_DB" --instance="$INSTANCE" --project="$PROJECT_ID"; then
+    echo "비밀 바꾸는 중 표시가 이미 있습니다. 다른 창에서 이 명령이 도는 중이면 그만두세요. 도는 창이 없으면(도중에 닫힘) 이어서 합니다."
+    confirm
+  else
+    gcloud sql databases create "$ROTATE_DB" --instance="$INSTANCE" --project="$PROJECT_ID" --quiet >/dev/null || { echo "비밀 바꾸는 중 표시를 만들지 못했습니다. 바뀐 것은 없습니다."; exit 1; }
+  fi
+  HELD=1
+}
+trap release EXIT
+
 gexists gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" \
   || { echo "운영 웹($SERVICE)이 없습니다. 먼저 배포하세요. 바뀐 것은 없습니다."; exit 1; }
-read_web || { echo "바뀐 것은 없습니다. 먼저 main 을 다시 배포해(Actions 「Run workflow」) 새 버전이 접속을 받게 한 뒤 다시 돌리세요."; exit 1; }
+hold
+read_web || { echo "바뀐 것은 없습니다. 배포가 도는 중이면 끝난 뒤 다시 돌리세요. 아니면 먼저 main 을 다시 배포해(Actions 「Run workflow」) 새 버전이 접속을 받게 한 뒤 다시 돌리세요."; exit 1; }
 RUN_S="$(running_ver SESSION_SECRET "$SECRET_SESSION")"
 RUN_D="$(running_ver DB_PASSWORD "$SECRET_DB_PASS")"
 PREV="$(web_ver SESSION_SECRET_PREV)"
@@ -109,7 +136,8 @@ pin)
   echo "끝."
   ;;
 session)
-  if [ -n "$PREV" ]; then
+  # 새 키로 뜨지 못한 채 다시 배포되면 두 키가 같은 판으로 남는다. 그때는 하던 것이 아니라 처음부터다
+  if [ -n "$PREV" ] && [ "$PREV" != "$RUN_S" ]; then
     NEW="$RUN_S"; OLD="$PREV"
     echo "앞서 하던 바꾸기를 이어서 합니다: 새 키 ${NEW}판, 예전 키 ${OLD}판(새 키를 또 만들지 않습니다)."
     confirm
@@ -169,7 +197,8 @@ db)
   echo "1/3 DB 에 새 비밀번호(${NEW}판)를 넣습니다(예전 것도 함께 통함)."
   set_pass "$PASS"
   echo "2/3 웹과 자동 가져오기를 새 판으로 옮깁니다."
-  web_update --update-secrets="DB_PASSWORD=${SECRET_DB_PASS}:${NEW}" \
+  # 앞서 웹까지 옮기고 멈췄으면 바꿀 것이 없어 새 버전이 생기지 않는다. 그때는 열리는지만 본다
+  { if [ "$(web_ver DB_PASSWORD)" = "$NEW" ]; then web_opens; else web_update --update-secrets="DB_PASSWORD=${SECRET_DB_PASS}:${NEW}"; fi; } \
     || { echo "웹을 새 비밀번호로 옮기지 못했습니다. 예전 비밀번호가 아직 통하므로 원인을 본 뒤 같은 명령을 다시 돌리세요."; exit 1; }
   if job_exists; then
     job_db_ver "$NEW" || { echo "자동 가져오기를 새 판으로 옮기지 못했습니다(예전 비밀번호가 아직 통해 가져오기는 계속됨). 원인을 본 뒤 같은 명령을 다시 돌리세요."; exit 1; }
@@ -182,6 +211,10 @@ db)
     [ -z "$RUNNING" ] || { echo "가져오기 회차가 끝나지 않아 예전 비밀번호를 막지 않았습니다. 끝난 뒤 같은 명령을 다시 돌리세요."; exit 1; }
   fi
   echo "3/3 예전 비밀번호를 막습니다."
+  # 막기 바로 앞에 웹과 가져오기가 정말 새 판인지 다시 읽는다(기다리는 사이 손 배포가 예전 판으로 되돌렸을 수 있다)
+  JOB_NOW="$NEW"; if job_exists; then JOB_NOW="$(job_ver)"; fi
+  read_web && [ "$(web_ver DB_PASSWORD)" = "$NEW" ] && [ "$JOB_NOW" = "$NEW" ] \
+    || { echo "웹이나 자동 가져오기가 새 판을 쓰고 있지 않아 예전 비밀번호를 막지 않았습니다. 같은 명령을 다시 돌리세요."; exit 1; }
   gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --project="$PROJECT_ID" --discard-dual-password >/dev/null \
     && gcloud secrets update "$SECRET_DB_PASS" --project="$PROJECT_ID" --remove-labels=db-rotate >/dev/null \
     || { echo "예전 비밀번호를 막고 끝났다고 적지 못했습니다. 같은 명령을 다시 돌리세요."; exit 1; }

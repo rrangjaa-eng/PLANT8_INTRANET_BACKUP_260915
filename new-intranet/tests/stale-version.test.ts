@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { NEXT_ACTION_NOT_FOUND, NEXT_UNRECOGNIZED_ACTION, STALE_MSG, isStaleVersion } from "@/lib/staleVersion";
+import { NEXT_ACTION_NOT_FOUND, NEXT_UNRECOGNIZED_ACTION, STALE_MSG, isNotRun, isStaleVersion } from "@/lib/staleVersion";
 
 const next = (f: string) => fs.readFileSync(path.join(process.cwd(), "node_modules/next/dist", f), "utf8");
 
@@ -24,6 +24,8 @@ describe("옛 화면 저장 알아보기", () => {
     expect(isStaleVersion(new Error(NEXT_ACTION_NOT_FOUND))).toBe(true);
     const chunk = new Error("Loading chunk 123 failed.");
     expect(isStaleVersion(chunk)).toBe(true);
+    // 저장되지 않은 것이 확실한 것은 앞의 둘뿐이다: 화면 조각은 저장이 끝난 뒤 새 화면을 그리다 못 받기도 한다
+    expect([un, new Error(NEXT_ACTION_NOT_FOUND), chunk].map(isNotRun)).toEqual([true, true, false]);
     const named = new Error("x");
     named.name = "ChunkLoadError";
     expect(isStaleVersion(named)).toBe(true);

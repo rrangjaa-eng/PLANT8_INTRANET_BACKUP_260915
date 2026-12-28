@@ -8,9 +8,17 @@ import { exec } from "@/lib/db";
 import { nowKst } from "@/lib/dates";
 import { recentEditors, VIEW_ACTION } from "@/lib/audit";
 import { timed } from "@/lib/action";
-import { SLOW } from "@/lib/slow";
+import { lockWarning, SLOW } from "@/lib/slow";
 
 vi.mock("server-only", () => ({}));
+
+describe("합치기가 표를 오래 잠그면 경고한다", () => {
+  it("반올림하지 않은 시간으로 견준다: 5.04초도 한도 5초를 넘은 것이다", () => {
+    const max = SLOW.syncLockSec * 1000;
+    expect(lockWarning(max)).toBeNull();
+    expect(lockWarning(max + 40)).toMatch(/5\.04초 잠가.*한도 5초/);
+  });
+});
 
 describe("저장이 느리면 오류 경보에 실린다", () => {
   afterEach(() => vi.restoreAllMocks());

@@ -92,8 +92,8 @@ export type MergeNames = { live: string; base: string; stage: string };
 export type TableResult = { table: string; inserted: number; updated: number; deleted: number; conflicts: number };
 export type MergeResult = {
   tables: TableResult[];
-  /** 반영 트랜잭션이 새 DB를 잠그고 있던 시간(초). 가져오기 기록에 남겨 길어지는지 본다 */
-  lockedSec: number;
+  /** 반영 트랜잭션이 새 DB를 잠그고 있던 시간(밀리초, 반올림하지 않음). 가져오기 기록에 남겨 길어지는지 본다 */
+  lockedMs: number;
   inserted: number;
   updated: number;
   deleted: number;
@@ -338,7 +338,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   const baseTables = new Set(await tablesOf(c, base));
   const liveTables = new Set(await tablesOf(c, live));
   const runAt = nowKst();
-  const out: MergeResult = { tables: [], lockedSec: 0, inserted: 0, updated: 0, deleted: 0, conflicts: 0, passwordChanged: [], differing: 0, missing: 0, duplicates: 0, tidied: 0, codeDup: 0 };
+  const out: MergeResult = { tables: [], lockedMs: 0, inserted: 0, updated: 0, deleted: 0, conflicts: 0, passwordChanged: [], differing: 0, missing: 0, duplicates: 0, tidied: 0, codeDup: 0 };
 
   // 표·칸 구성이 다르면 손대지 않고 멈춘다 (DDL은 트랜잭션 밖에서 먼저)
   const plan: PlanRow[] = [];
@@ -578,7 +578,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
     await c.rollback();
     throw e;
   }
-  out.lockedSec = Math.round((Date.now() - lockedFrom) / 100) / 10;
+  out.lockedMs = Date.now() - lockedFrom;
   return out;
 }
 

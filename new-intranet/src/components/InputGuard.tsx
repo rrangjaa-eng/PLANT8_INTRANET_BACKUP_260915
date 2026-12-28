@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { withoutFlash } from "@/lib/flashParams";
 import { REFILLED, SENT } from "./ActionForm";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
-import { dropRows, keepOnLeave, rememberSent, rowsKept } from "@/lib/rowKeep";
+import { forgetSent, keepOnLeave, leaveRows, rememberSent, rowsKept } from "@/lib/rowKeep";
 import { pageHeld, UNSAVED_ATTR, UNSAVED_EVENT, UNSAVED_RECHECK } from "@/lib/unsaved";
 
 /**
@@ -119,7 +119,7 @@ export function InputGuard() {
     const leaveOk = () => {
       if (!isDirty()) return true;
       if (!window.confirm(LEAVE)) return false;
-      dropRows();
+      leaveRows();
       dirty.clear();
       return true;
     };
@@ -139,6 +139,7 @@ export function InputGuard() {
     const onSaved = () => clearFlash("[data-flash]");
     // 저장 폼의 전송이 끝남: 오류 안내가 떠 있으면 저장되지 않은 것이니 그대로 두고, 아니면 저장된 것이니 지운다
     const onSent = (e: Event) => {
+      forgetSent();
       const form = (e as CustomEvent<HTMLFormElement>).detail;
       if (!document.querySelector('[data-flash="error"]:not([hidden])')) dirty.delete(form);
     };
@@ -179,7 +180,7 @@ export function InputGuard() {
       if (e.navigationType !== "traverse" || !e.destination.sameDocument) return; // 다른 문서로 가는 경우는 beforeunload 가 묻는다
       if (!isDirty()) return;
       if (window.confirm(LEAVE)) {
-        dropRows();
+        leaveRows();
         dirty.clear();
       } else if (e.cancelable) e.preventDefault();
     };

@@ -41,10 +41,10 @@ import { errorSummary, logError, logWarn } from "../src/lib/log";
 import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import { dropCutoverConstraints, ensureCutoverConstraints } from "../src/lib/constraints";
 import { restoreHeld } from "../src/lib/restoreHold";
-import { SLOW } from "../src/lib/slow";
+import { lockWarning } from "../src/lib/slow";
 import bucketFolders from "../deploy/bucket-folders.json";
 import { URGENT_LABEL } from "../src/lib/deployWindow";
-import { deployLag, type Compare } from "../src/lib/deployLag";
+import { deployLag, PR_FILES, type Compare } from "../src/lib/deployLag";
 
 const env = (k: string) => {
   const v = process.env[k];
@@ -668,8 +668,9 @@ export async function runOnce() {
 export async function checkDeployLag(now = new Date(), get: typeof fetch = fetch) {
   if (now.getUTCMinutes() >= 15) return;
   const repo = process.env.CODE_REPO;
-  const commit = process.env.APP_COMMIT;
-  if (!repo || !commit || commit === "unknown") return log("운영 커밋(APP_COMMIT)·저장소(CODE_REPO)를 몰라 배포 뒤처짐을 보지 않았습니다");
+  // 직원 접속을 받는 웹의 커밋(deploy/common.sh note_web_commit). 이 작업 자신의 커밋(APP_COMMIT)은 접속을 못 넘긴 배포에서도 새것이다
+  const commit = process.env.WEB_COMMIT || process.env.APP_COMMIT;
+  if (!repo || !commit || commit === "unknown") return log("운영 커밋(WEB_COMMIT)·저장소(CODE_REPO)를 몰라 배포 뒤처짐을 보지 않았습니다");
   const base = `${process.env.GITHUB_API_BASE || "https://api.github.com"}/repos/${repo}`;
   const headers = { Accept: "application/vnd.github+json", "User-Agent": "intranet-sync" };
   let r: Response;
@@ -689,9 +690,9 @@ export async function checkDeployLag(now = new Date(), get: typeof fetch = fetch
   const names = (x: { files?: { filename: string }[] }) => (x.files ?? []).map((f) => f.filename);
   const lag = await deployLag((await r.json()) as Compare, commit, now, {
     until: async (sha) => names(await more(`${base}/compare/${commit}...${sha}`)),
-    files: async (sha) => names(await more(`${base}/commits/${sha}`)),
-    urgent: async () => new Set((await more<{ merge_commit_sha?: string | null; merged_at?: string | null; labels?: { name: string }[] }[]>(`${base}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100`))
-      .flatMap((p) => (p.merged_at && p.merge_commit_sha && p.labels?.some((l) => l.name === URGENT_LABEL) ? [p.merge_commit_sha] : []))),
+    files: async (pr) => (await more<{ filename: string }[]>(`${base}/pulls/${pr}/files?per_page=${PR_FILES}`)).map((f) => f.filename),
+    urgent: async () => new Map((await more<{ number: number; merge_commit_sha?: string | null; merged_at?: string | null; labels?: { name: string }[] }[]>(`${base}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100`))
+      .flatMap((p) => (p.merged_at && p.merge_commit_sha && p.labels?.some((l) => l.name === URGENT_LABEL) ? [[p.merge_commit_sha, p.number] as const] : []))),
   });
   if (lag) warn(lag);
 }
@@ -847,6 +848,10 @@ export async function work(project: string, bucket: string, instance: string, da
     await ensureIdBands(conn, names.live, log);
     // 구버전 자료 기록을 갖추지 못했으면(파일 없음) 출처를 보는 일은 건너뛴다. 기록이 비면 구버전 자료를 모두 새 입력으로 본다
     const r = await mergeAws(conn, names, { originKnown: c24.state === "ok" && (await cafe24Recorded()) }, log);
+    // 합치기가 직원 저장과 겹치는 표를 오래 잠갔으면 경고(가져오기 경고 경보가 온다). 한도는 src/lib/slow.ts 한 곳.
+    // 합치기 바로 뒤에 남긴다: 뒤의 일(비밀번호 옮기기 등)이 실패해도 이 경고는 남아야 한다
+    const locked = lockWarning(r.lockedMs);
+    if (locked) logWarn("sync", locked);
     for (const id of r.passwordChanged) {
       const [m] = await conn.query("SELECT neo_pass FROM fone_member WHERE neo_id = ? LIMIT 1", [id]);
       const pass = (m as { neo_pass: string | null }[])[0]?.neo_pass;
@@ -859,11 +864,8 @@ export async function work(project: string, bucket: string, instance: string, da
         (r.tidied ? `, 딸린 기록 정리 ${r.tidied}` : "") + (r.codeDup ? `, 번호 겹침·없음 ${r.codeDup}` : "") +
         (r.differing || r.missing ? ` · 새 인트라넷에서 고쳐 예전과 다른 줄 ${r.differing}, 지운 줄 ${r.missing}` : " · 예전 인트라넷과 같은 내용"),
     );
-    // 합치기가 직원 저장과 겹치는 표를 오래 잠갔으면 경고(가져오기 경고 경보가 온다). 한도는 src/lib/slow.ts 한 곳
-    if (r.lockedSec > SLOW.syncLockSec)
-      logWarn("sync", `합치기가 표를 ${r.lockedSec}초 잠가 그동안 직원 저장이 기다렸습니다(한도 ${SLOW.syncLockSec}초). 계속되면 근무 시간 화면이 느려집니다`);
     log(
-      `반영: 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}, 비밀번호 ${r.passwordChanged.length}명, 잠근 시간 ${r.lockedSec}초` +
+      `반영: 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}, 비밀번호 ${r.passwordChanged.length}명, 잠근 시간 ${(r.lockedMs / 1000).toFixed(1)}초` +
         (r.conflicts ? `, 확인 필요 ${r.conflicts}건(app_sync_log)` : "") +
         (r.duplicates ? `, 양쪽 입력 의심 ${r.duplicates}건` : ""),
     );

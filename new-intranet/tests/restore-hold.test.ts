@@ -13,7 +13,7 @@ import { exec, one, pool, rows } from "@/lib/db";
 import { savesBlocked } from "@/lib/cutover";
 import { HOLD_SUFFIX, RESTORE_HOLD_MSG, RESTORE_LOST_MARK, restoreHeld } from "@/lib/restoreHold";
 import { VIEW_ACTION } from "@/lib/audit";
-import { SECRET_KEYS } from "@/lib/settingsRules";
+import { MAIL_LINK_KEYS, SECRET_KEYS, SECTION_KEYS } from "@/lib/settingsRules";
 
 const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), "utf8");
 
@@ -129,7 +129,7 @@ describe("되살리기 변경 기록 내보내기·들여오기 (로컬 DB)", ()
   });
 });
 
-describe("되살릴 때 메일 비밀번호는 지금 것 그대로 (로컬 DB)", () => {
+describe("되살릴 때 메일 보내는 곳은 지금 것 그대로 (로컬 DB)", () => {
   const LIVE = "__t_restore_set_live", BACK = "__t_restore_set_back", TMP = "__t_restore_set_tmp";
   const shell = (fn: string) => spawnSync("bash", ["-c", `. deploy/common.sh; ${fn}`], { env: { ...process.env, PROJECT_ID: "" }, encoding: "utf8" }).stdout;
   const run = async (fn: string) => {
@@ -140,28 +140,33 @@ describe("되살릴 때 메일 비밀번호는 지금 것 그대로 (로컬 DB)"
   beforeAll(async () => { up = await dbUp(); });
   afterAll(async () => { if (up) await drop(); });
 
-  it("비밀 칸 이름이 settingsRules.SECRET_KEYS 와 같다", () => {
-    expect(/SECRET_SETTINGS="([^"]+)"/.exec(read("deploy/common.sh"))![1].split(" ").sort()).toEqual([...SECRET_KEYS].sort());
+  it("그대로 두는 칸이 settingsRules.MAIL_LINK_KEYS 와 같고, 비밀 칸과 메일 서버 칸이 모두 들어 있다", () => {
+    expect(/KEEP_SETTINGS="([^"]+)"/.exec(read("deploy/common.sh"))![1].split(" ")).toEqual([...MAIL_LINK_KEYS]);
+    for (const k of [...SECRET_KEYS, ...SECTION_KEYS.mail.filter((x) => x.startsWith("smtp"))]) expect(MAIL_LINK_KEYS as readonly string[]).toContain(k);
   });
-  it("되살린 값(예전 열쇠로 잠김·없음)을 지금 값으로 바꾸고 다른 설정은 되살린 그대로 둔다. 지금 값이 없으면 되살린 값을 남긴다", async (ctx) => {
+  it("서버·계정·비밀번호를 한 벌로 지금 것으로 바꾼다. 지금 비웠거나 없는 칸은 그대로 비고, 다른 설정은 되살린 그대로 둔다", async (ctx) => {
     if (!up) return ctx.skip();
-    const trip = async (live: string | null, restored: string | null) => {
+    type Set = Record<string, string>;
+    const trip = async (live: Set, restored: Set, cut = false) => {
       await drop();
-      for (const [t, v, mail] of [[LIVE, live, "지금"], [BACK, restored, "그때"]] as const) {
+      for (const [t, set] of [[LIVE, live], [BACK, restored]] as const) {
         await exec(`CREATE TABLE ${t} LIKE app_setting`);
-        await exec(`INSERT INTO ${t} VALUES ('smtpHost', ?, NOW(), 'u')`, [mail]);
-        if (v !== null) await exec(`INSERT INTO ${t} VALUES ('smtpPass', ?, NOW(), NULL)`, [v]);
+        for (const [k, v] of Object.entries(set)) await exec(`INSERT INTO ${t} VALUES (?, ?, NOW(), NULL)`, [k, v]);
       }
-      await run("secret_table_sql");
-      await exec(`INSERT INTO ${TMP} (k, v, updated_at, updated_by) ${shell("secret_query").replace("app_setting", LIVE)}`);
-      await run("secret_sql");
+      await run("keep_table_sql");
+      await exec(`INSERT INTO ${TMP} (k, v, updated_at, updated_by) ${shell("keep_query").replace("app_setting", LIVE)}`);
+      if (cut) await exec(`DELETE FROM ${TMP} WHERE k = '_none'`);
+      await run("keep_sql");
       expect(await rows(`SHOW TABLES LIKE '${TMP.replaceAll("_", "\\_")}'`)).toEqual([]);
       return Object.fromEntries((await rows<{ k: string; v: string }>(`SELECT k, v FROM ${BACK}`)).map((r) => [r.k, r.v]));
     };
-    expect(await trip("enc1:지금", "enc1:그때")).toEqual({ smtpHost: "그때", smtpPass: "enc1:지금" });
-    expect(await trip("enc1:지금", null)).toEqual({ smtpHost: "그때", smtpPass: "enc1:지금" });
-    expect(await trip(null, "enc1:그때")).toEqual({ smtpHost: "그때", smtpPass: "enc1:그때" });
-    expect(await trip("", null)).toEqual({ smtpHost: "그때" });
+    const old = { smtpHost: "그때서버", smtpUser: "그때계정", smtpPass: "enc1:그때", mailPrefix: "그때" };
+    expect(await trip({ smtpHost: "지금서버", smtpPort: "465", smtpUser: "지금계정", smtpPass: "enc1:지금", mailPrefix: "지금" }, old))
+      .toEqual({ smtpHost: "지금서버", smtpPort: "465", smtpUser: "지금계정", smtpPass: "enc1:지금", mailPrefix: "그때" });
+    expect(await trip({ smtpHost: "지금서버", smtpPass: "" }, old)).toEqual({ smtpHost: "지금서버", smtpPass: "", mailPrefix: "그때" });
+    expect(await trip({}, old)).toEqual({ mailPrefix: "그때" });
+    // 파일이 끝까지 들어오지 않았으면(표시 줄 없음) 되살린 것을 지우지 않는다
+    expect(await trip({}, old, true)).toEqual(old);
   });
 });
 

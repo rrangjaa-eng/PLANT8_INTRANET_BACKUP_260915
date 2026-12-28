@@ -23,6 +23,8 @@ type Rec = {
    * 첫 전송이 실패했으면 그 표는 저장과 함께 되돌아가 다시 쓸 수 있다(lib/once.ts).
    */
   once?: string;
+  /** 보낼 때의 겹침 확인 숨은 칸(이 화면을 열 때의 자료 지문) */ marks?: [name: string, index: number, value: string][];
+  /** 새 버전 탓에 끊겼다: 되살릴 때 지문까지 되돌린다. 새로고침한 화면의 새 지문이면 그사이 다른 사람이 고친 것을 모르고 덮는다 */ stale?: boolean;
 };
 
 const KEY = "p8keep";
@@ -57,6 +59,16 @@ function each(form: HTMLFormElement, fn: (el: El, index: number, type: string) =
     fn(el, i, el instanceof HTMLInputElement ? el.type : "");
   }
 }
+/** 겹침 확인 숨은 칸 이름(tests/row-keep.test.ts 가 화면의 숨은 칸과 견준다) */
+export const MARK = /^(_ver|_seen|_line_sum|_payee_company|was(_\d+)?)$/;
+function marks(form: HTMLFormElement) {
+  const count: Record<string, number> = {};
+  return Array.from(form.elements).flatMap((el) => {
+    if (!(el instanceof HTMLInputElement) || el.type !== "hidden" || !MARK.test(el.name)) return [];
+    const index = (count[el.name] = (count[el.name] ?? -1) + 1);
+    return [{ el, index }];
+  });
+}
 const posts = () => Array.from(document.forms).filter((f) => !isGet(f));
 /** form.id 로 읽지 않는다: 이름이 id 인 칸(로그인 아이디)이 있으면 그 칸이 나온다 */
 const idOf = (form: HTMLFormElement) => form.getAttribute("id") || undefined;
@@ -74,7 +86,7 @@ function snapshot(form: HTMLFormElement): Rec {
     else fields.push([el.name, i, el.value, null]);
   });
   const once = onceInput(form)?.value || undefined;
-  return { path: location.pathname, id: idOf(form), idx: posts().indexOf(form), sig: sigOf(form), fields, at: Date.now(), once };
+  return { path: location.pathname, id: idOf(form), idx: posts().indexOf(form), sig: sigOf(form), fields, at: Date.now(), once, marks: marks(form).map(({ el, index }) => [el.name, index, el.value]) };
 }
 
 const onceInput = (form: HTMLFormElement) => {
@@ -100,6 +112,11 @@ function restoreOnce(rec: Rec): { changed: boolean; missing: number } {
   if (!form) return { changed: false, missing: rec.fields.length };
   const once = onceInput(form);
   if (once && rec.once) once.value = rec.once;
+  if (rec.stale)
+    for (const { el, index } of marks(form)) {
+      const m = rec.marks?.find((x) => x[0] === el.name && x[1] === index);
+      if (m) el.value = m[2];
+    }
   let changed = false;
   const saved = new Map(rec.fields.map((f) => [`${f[0]}#${f[1]}`, f]));
   const seen = new Set<string>();
@@ -164,13 +181,29 @@ export function markRetry() {
 }
 
 /**
+ * 오류 화면이 부른다: 새 버전 탓에 끊긴 저장이다. 채울 때 겹침 확인 지문도 보낸 때의 것으로 되돌린다.
+ * 저장이 실은 끝났으면 다시 저장할 때 겹침 안내가 나올 뿐이지만, 되돌리지 않으면 남이 고친 것을 말없이 덮는다
+ */
+export function markStale() {
+  const rec = load(KEY);
+  if (rec && rec.path === location.pathname) store(KEY, { ...rec, retry: true, stale: true });
+}
+
+const isRows = (rec: Rec) => rec.fields.some(([name]) => /^[ln]_/.test(name));
+/** 방금 보낸 것이 페이먼트 표의 「일괄 저장」이면 그 한 번용 표(Once). 저장됐는지 서버에 물을 때 쓴다 */
+export function rowsToken(): string | undefined {
+  const rec = load(KEY);
+  return rec?.path === location.pathname && isRows(rec) ? rec.once : undefined;
+}
+
+/**
  * 오류 화면이 부른다: 페이먼트 표의 줄은 rowKeep 이 고치던 것만, 고치기 전 지문과 함께 되살리기로 했다. 여기서도 채우면
  * 고치지 않은 줄까지 옛 값으로 바뀌어 그사이 다른 사람이 고친 것을 덮는다. 표의 줄 칸(l_…·n_…)을 가진 폼(「일괄 저장」)의 것만 버린다:
  * 같은 화면의 다른 폼(승인 끝난 항목의 업체명 「저장」)에 적던 것은 여기서 채워야 한다
  */
 export function dropKept() {
   const rec = load(KEY);
-  if (rec?.path === location.pathname && rec.fields.some(([name]) => /^[ln]_/.test(name))) store(KEY, null);
+  if (rec?.path === location.pathname && isRows(rec)) store(KEY, null);
 }
 
 export function FormKeeper() {

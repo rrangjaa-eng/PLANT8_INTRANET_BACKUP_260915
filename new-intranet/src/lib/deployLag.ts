@@ -1,7 +1,7 @@
 /**
  * 운영 버전이 main 보다 뒤처졌는지(배포가 돌지 않은 것을 알아채기).
  * main 에 합치면 GitHub Actions 가 운영에 배포한다(.github/workflows/deploy-intranet.yml). Actions 가 결제 문제·지연으로 시작하지 않거나
- * 도중에 멈추면 운영은 옛 버전 그대로인데 화면으로는 알 수 없다. 가져오기 작업이 한 시간에 한 번 GitHub 에 「운영 커밋(APP_COMMIT) 뒤로
+ * 도중에 멈추면 운영은 옛 버전 그대로인데 화면으로는 알 수 없다. 가져오기 작업이 한 시간에 한 번 GitHub 에 「직원 접속을 받는 웹의 커밋(WEB_COMMIT) 뒤로
  * main 에 들어온 것」을 묻고, 배포 대상 파일이 바뀐 채 오래 지났으면 경고로 남긴다(「[sync] 경고:」 → deploy/alerts/sync-warning.json).
  * 배포 대상 파일 목록은 워크플로의 paths 와 같아야 한다(tests/deploy-lag.test.ts 가 본다).
  * 평일 근무 시간에 합친 것은 그날 근무가 끝난 뒤에 배포하기로 했으므로(src/lib/deployWindow.ts) 그 배포 예정 시각부터 잰다.
@@ -22,13 +22,14 @@ export type Compare = {
 const deployable = (f: string) => DEPLOY_PATHS.some((p) => (p.endsWith("/") ? f.startsWith(p) : f === p));
 
 /** 바뀐 파일에 배포 대상이 있나. GitHub 는 파일을 300개까지만 알려 주므로 꽉 찼으면 있다고 본다 */
-const touches = (files: string[]) => files.some(deployable) || files.length >= 300;
+const touches = (files: string[], full = 300) => files.some(deployable) || files.length >= full;
 
 /**
- * GitHub 에 더 묻는 길. until: 운영 커밋부터 그 커밋까지 바뀐 파일(견주기 한 번), files: 그 커밋 하나가 바꾼 파일,
- * urgent: 「급함」 표시를 붙여 합친 커밋들(최근 PR 목록 한 번)
+ * GitHub 에 더 묻는 길. until: 운영 커밋부터 그 커밋까지 바뀐 파일(견주기 한 번), urgent: 「급함」 표시를 붙여 합친 커밋 → PR 번호(최근 PR 목록 한 번),
+ * files: 그 PR 이 바꾼 파일(PR_FILES 개까지). 합친 커밋 하나만 물으면 커밋을 그대로 옮겨 합친 때(rebase) 마지막 커밋의 파일만 나온다
  */
-export type Detail = { until: (sha: string) => Promise<string[]>; files: (sha: string) => Promise<string[]>; urgent: () => Promise<Set<string>> };
+export const PR_FILES = 100;
+export type Detail = { until: (sha: string) => Promise<string[]>; urgent: () => Promise<Map<string, number>>; files: (pr: number) => Promise<string[]> };
 
 /** main 에 차례로 들어온 것(합침·바로 올린 커밋), 오래된 것부터. 합쳐진 가지 안의 커밋은 main 에 들어온 때가 아니라 만든 때를 달고 있어 뺀다 */
 function mainline(cmp: Compare) {
@@ -63,9 +64,9 @@ export async function deployLag(cmp: Compare, appCommit: string, now: Date, deta
   if (last && touches(last === list.at(-1) ? all : await detail.until(last.sha))) min = late(last.due);
   if (!min) {
     const waiting = list.filter((c) => c.due !== c.at && late(c.at) >= DEPLOY_LAG_MIN && !(late(c.due) >= DEPLOY_LAG_MIN));
-    const urgent = waiting.length ? await detail.urgent() : new Set<string>();
+    const urgent = waiting.length ? await detail.urgent() : new Map<string, number>();
     for (const c of waiting.filter((w) => urgent.has(w.sha)))
-      if (touches(await detail.files(c.sha))) {
+      if (touches(await detail.files(urgent.get(c.sha)!), PR_FILES)) {
         min = late(c.at);
         break;
       }

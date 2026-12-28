@@ -14,7 +14,10 @@ export const STALE_TITLE = "새 버전이 나왔습니다";
 export const STALE_DO = "새로고침 뒤 다시 저장해 주세요.";
 export const STALE_MSG = `${STALE_TITLE}. ${STALE_DO}`;
 
+/** 서버가 저장 함수를 몰라 아예 돌리지 않았다: 저장되지 않은 것이 확실하다 */
+export const isNotRun = (e: unknown): boolean => e instanceof Error && (e.name === NEXT_UNRECOGNIZED_ACTION || e.message === NEXT_ACTION_NOT_FOUND);
+
+/** 옛 화면이라 새로고침해야 한다. 화면 조각을 못 받은 것(ChunkLoadError)은 저장이 끝난 뒤 새 화면을 그리다 나기도 하므로 저장됐는지는 알 수 없다 */
 export function isStaleVersion(e: unknown): boolean {
-  if (!(e instanceof Error)) return false;
-  return e.name === NEXT_UNRECOGNIZED_ACTION || e.message === NEXT_ACTION_NOT_FOUND || e.name === "ChunkLoadError" || /^Loading (CSS )?chunk \S+ failed/.test(e.message);
+  return isNotRun(e) || (e instanceof Error && (e.name === "ChunkLoadError" || /^Loading (CSS )?chunk \S+ failed/.test(e.message)));
 }

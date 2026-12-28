@@ -24,6 +24,8 @@ export function AddRowButton({ children = "항목 추가" }: { children?: React.
 
 const BLANK: Vals = { c1: 0, t1: "", t2: "", price: "", qty: "1", days: "1", exe: "", company: "", remark: "", adj: false };
 const touchedOf = (v: Vals) => !!(v.c1 || v.t1.trim() || v.t2.trim() || v.price.trim() || v.exe.trim() || v.company.trim() || v.remark.trim());
+/** 처음 빈 줄에서 무엇이든 바꿨나. 되살리기는 이것으로 본다: 수량·일·조정만 먼저 고쳐 둔 줄은 등록할 것은 아니어도 적던 것이다 */
+const changedOf = (v: Vals) => (Object.keys(BLANK) as (keyof Vals)[]).some((k) => v[k] !== BLANK[k]);
 
 /**
  * 페이먼트 표 안에서 새 줄을 적는다 (아래 따로 둔 등록 칸이 아니라 등록된 줄들이 있는 표에 줄을 더한다).
@@ -74,7 +76,7 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
   // 새 버전이 나와 새로고침했으면 적던 새 줄을 내용까지 다시 만든다(lib/rowKeep.ts). 위 효과보다 뒤에 있어야 주소에 남은 안내(msg)가 지우지 않는다
   const refill = useRef(new Map<number, KeptNew>());
   useEffect(() => {
-    const news = takeNews().slice(0, MAX);
+    const news = takeNews(MAX);
     if (!news.length) return;
     try {
       sessionStorage.removeItem(KEEP);
@@ -146,11 +148,11 @@ function NewRow({ init, row, form: f, pro, adjustOnly, trRef, onGone, children }
   const [v, setV] = useState<Vals>(init?.vals ?? BLANK);
   const [once, setOnce] = useState(() => init?.once ?? uuid());
   /** 이 표(once)로 마지막에 보낸 값. 응답이 끊긴 뒤 값을 고쳐 다시 보내면 새 표를 쓴다(같은 표면 고친 값이 「이미 등록」으로 버려진다) */
-  const [sent, setSent] = useState<string | null>(null);
+  const [sent, setSent] = useState<string | null>(init?.sent ?? null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const touched = touchedOf(v);
-  useRowKeep(f, () => (touched ? { fresh: { vals: v, once } } : null), () => !!init);
+  useRowKeep(f, () => (changedOf(v) ? { fresh: { vals: v, once, sent: sent ?? undefined } } : null), () => !!init);
 
   const set = (k: Exclude<keyof Vals, "c1">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);

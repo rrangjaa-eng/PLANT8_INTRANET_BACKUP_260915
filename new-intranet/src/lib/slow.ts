@@ -17,3 +17,9 @@ export const SLOW = {
 
 /** 걸린 시간을 사람이 읽는 글자로 (예: 6.2초) */
 export const secText = (ms: number) => `${Math.round(ms / 100) / 10}초`;
+
+/** 합치기가 표를 한도보다 오래 잠갔으면 경고할 글. 반올림하지 않은 시간으로 견준다(5.04초가 「5초」로 줄어 지나가지 않게) */
+export const lockWarning = (ms: number) =>
+  ms > SLOW.syncLockSec * 1000
+    ? `합치기가 표를 ${(ms / 1000).toFixed(2)}초 잠가 그동안 직원 저장이 기다렸습니다(한도 ${SLOW.syncLockSec}초). 계속되면 근무 시간 화면이 느려집니다`
+    : null;
