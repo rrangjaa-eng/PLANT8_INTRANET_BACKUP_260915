@@ -325,6 +325,8 @@ export const adjustStatusOf = (picked: boolean, execute: number) => (picked || e
 /** 조정 줄의 사유(비고) 검사 (사용자 지시: 조정 줄은 사유를 꼭 적는다). "" = 문제없음 */
 export const adjustReasonProblem = (adjust: boolean, remark: string, where = "") =>
   adjust && !remark.trim() ? `${where}조정 항목은 비고에 사유를 적어 주세요 (예: 환불 받음, 실행가를 적게 넣었는데 출금은 맞게 나감).` : "";
+/** 그대로 복사하면 사유 없는 조정 항목이 새로 생기는 항목(그 규칙 전에 적힌 옛 항목). 복사하는 곳(lines.copyLines)이 빼고 센다 */
+export const adjustNoReasonSql = (a = "") => `((${adjustPickedSql(a)} OR COALESCE(${a}quo_execute, 0) < 0) AND ${teamNameSql(`${a}quo_remark`)} = '')`;
 /** isCardLine 의 SQL 짝 */
 export const cardLineSql = (a = "") => `(${a}card_num IS NOT NULL OR ${lineStatusRawSql(a)} = '${LINE_STATUS.card}')`;
 /**

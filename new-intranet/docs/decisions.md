@@ -467,5 +467,8 @@
 | 2026-12-28 | 합본-87 | 모든 팀이 보는 공통 프로젝트는 목록의 행사명 옆에 「공통」을 붙인다 | (app)/projects/page.tsx |
 | 2026-12-28 | 검토 반영 | 두 번 눌림 방지 표의 모양은 onceToken 하나다. 화면 부품 세 곳이 저마다 만들던 대체값을 서버가 알아보지 못해 두 번 저장을 막지 못했다. 모양이 틀린 표는 없는 것으로 치지 않고 저장을 거절한다. 같은 표가 또 오면 그 자리 저장(reply)도 첫 전송이 만든 화면의 주소를 돌려준다 | src/lib/onceToken.ts, src/lib/action.ts, tests/once-shape.test.ts |
 | 2026-12-28 | 검토 반영 | 견적 항목을 바꾸는 저장은 프로젝트를 잠근 뒤 권한도 다시 본다(lockOpenProject 가 누가 하는지를 꼭 받는다). 화면을 연 뒤 담당 팀이 바뀌면 저장하지 않는다. 프로젝트 복사도 원본을 잠근 뒤 다시 읽어 복사한다 | src/lib/repo/projects.ts, tests/db-flow.test.ts |
-| 2026-12-28 | 검토 반영 | 클라이언트의 겹침 검사는 이름 잠금을 잡은 저장 트랜잭션 안에서 한다. 따로 보면 두 사람이 동시에 등록할 때 둘 다 들어갔다. 띄어쓰기를 지우는 글자 목록은 sort.ts 하나를 화면 값과 저장된 값에 함께 쓴다(전각 빈칸) | src/lib/repo/masters.ts, tests/action-checks.test.ts |
+| 2026-12-28 | 검토 반영 | 클라이언트의 겹침 검사는 이름 잠금을 잡은 저장 트랜잭션 안에서 한다. 따로 보면 두 사람이 동시에 등록할 때 둘 다 들어갔다. 띄어쓰기로 보는 글자는 이름 앞뒤를 떼는 것과 같은 모음(roles.EDGE_SPACE = JS 의 \s, 전각·얇은 빈칸 등 모두) 하나를 화면 값과 저장된 값에 함께 쓴다 | src/lib/roleSql.ts, src/lib/sort.ts, src/lib/repo/masters.ts, tests/role-sql.test.ts, tests/action-checks.test.ts |
 | 2026-12-28 | 검토 반영 | 인쇄 단추가 있는 화면은 모두 「저장 전」 안내(PrintUnsaved)를 둔다. 견적서처럼 화면을 그대로 찍는 곳은 안내만 찍고 나머지는 뺀다 | src/components/PrintButton.tsx, src/app/globals.css, tests/print-unsaved.test.ts |
+| 2026-12-28 | 검토 반영 | 사유(비고) 없는 옛 조정 항목은 복사하지 않는다: 복사도 새 항목을 만드는 일이라 사유를 꼭 적는 규칙이 같다. 항목 복사는 먼저 사유를 적으라고 막고, 프로젝트 복사는 그 항목만 빼고 몇 건을 뺐는지 알린다(잠긴 원본은 담당자가 고칠 수 없어 막으면 복사할 길이 없다) | src/lib/rules.ts, src/lib/repo/lines.ts, (app)/projects/actions.ts, (app)/projects/lineActions.ts, tests/line-order.test.ts |
+| 2026-12-28 | 검토 반영 | 프로젝트 번호의 해가 0으로 시작하면(2000~2009·2100년) 숫자로 적힌 최댓값에 앞자리 0이 없다. 다음 번호는 해에서도 그 0을 떼고 견준다. 예전엔 못 알아보고 001을 다시 냈다 | src/lib/projectCode.ts, tests/rules.test.ts |
+| 2026-12-28 | 검토 반영 | 만드는 저장은 이미 저장한 전송인지(firstTime)를 권한·잠금 검사보다 먼저 본다. 첫 저장 뒤 원본이 지워지거나 잠기면 저장됐는데도 안 된 것처럼 알렸다. 새 저장의 권한 검사는 그대로 한다 | (app)/projects/actions.ts, (app)/projects/lineActions.ts, tests/action-checks.test.ts |

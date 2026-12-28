@@ -39,7 +39,7 @@ import { exec, one, pool } from "@/lib/db";
 import { dbUp } from "./dbUp";
 import { dropClient, makeClient } from "./clientFixture";
 import type { Member } from "@/lib/roles";
-import { deleteProject, insertProject } from "@/lib/repo/projects";
+import { deleteProject, getProject, insertProject } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
 import { editLineCells } from "./lineEdit";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
@@ -260,10 +260,74 @@ describe("프로젝트 화면에서 클라이언트 등록", () => {
       for (const c of ["__d1", "__d2"]) await dropClient(c);
     }
   });
+  it("얇은 빈칸처럼 드문 공백이 든 이름도 같은 이름으로 알아본다", async (ctx) => {
+    if (!up) return ctx.skip();
+    try {
+      expect(await send("얇은고객", "__e1", crypto.randomUUID())).toMatchObject({ ok: true });
+      for (const sp of ["\u2009", "\u202f", "\v"]) expect(await send(`얇은${sp}고객`, "__e2", crypto.randomUUID())).toMatchObject({ ok: false });
+    } finally {
+      for (const c of ["__e1", "__e2"]) await dropClient(c);
+    }
+  });
   it("모양이 틀린 표는 저장하지 않고 알린다(없는 것으로 치면 두 번 저장이 뚫린다)", async (ctx) => {
     if (!up) return ctx.skip();
     const r = await send("표고객", "__c1", `${Date.now()}-0.123456789`);
     expect(r).toMatchObject({ ok: false });
     expect(await one("SELECT COUNT(*) n FROM fone_client WHERE partner_id = '__c1'")).toEqual({ n: 0 });
+  });
+});
+
+describe("같은 전송이 다시 왔을 때", () => {
+  const COPY = { start_date: "2032.03.02", end_date: "" };
+  it("프로젝트 복사: 첫 복사 뒤 원본이 다른 팀 것이 돼도 만들어 둔 복사본의 주소를 돌려준다. 새 복사는 막는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { copyProjectAction } = await import("@/app/(app)/projects/actions");
+    const send = (once: string) => {
+      const fd = new FormData();
+      for (const [k, v] of Object.entries({ pro_num: String(proNum), _once: once, ...COPY })) fd.set(k, v);
+      return copyProjectAction(fd);
+    };
+    const seq = await one<{ last_no: number }>("SELECT last_no FROM app_project_code_seq WHERE prefix = '32'");
+    const once = crypto.randomUUID();
+    const first = await send(once);
+    const id = Number(first.href?.match(/projects\/(\d+)\/edit/)?.[1]);
+    try {
+      expect(first).toMatchObject({ ok: true });
+      const log = await one<{ detail: unknown }>("SELECT detail FROM app_audit_log WHERE kind = 'project' AND action = '복사' AND target_num = ?", [id]);
+      expect(JSON.stringify(log?.detail)).toContain((await getProject(proNum))!.project_name!);
+      await exec("UPDATE fone_project SET subteam = '__a남의팀' WHERE pro_num = ?", [proNum]);
+      const again = await send(once);
+      expect(again).toMatchObject({ ok: true });
+      expect(again.href).toContain(`/projects/${id}/edit`);
+      expect((await moved(send(crypto.randomUUID()))).error).toMatch(/권한이 없습니다/);
+    } finally {
+      await exec("UPDATE fone_project SET subteam = '__a검사팀' WHERE pro_num = ?", [proNum]);
+      if (id) {
+        await exec("DELETE FROM app_audit_log WHERE pro_num = ?", [id]);
+        await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [id]);
+        await exec("DELETE FROM fone_project WHERE pro_num = ?", [id]);
+      }
+      if (seq) await exec("UPDATE app_project_code_seq SET last_no = ? WHERE prefix = '32'", [seq.last_no]);
+      else await exec("DELETE FROM app_project_code_seq WHERE prefix = '32'");
+    }
+  });
+  it("견적 항목 등록·복사: 첫 저장 뒤 프로젝트가 잠겨도 「이미 등록」으로 답한다. 사유 없는 조정 항목은 복사하지 않고 사유를 적으라고 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { addLineRow, copyLine } = await import("@/app/(app)/projects/lineActions");
+    const row = { ...rowIn({ execute: "100", remark: "__다시옴" }), once: crypto.randomUUID() };
+    expect(await addLineRow(row)).toMatchObject({ ok: true });
+    const l = (await one<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__다시옴'", [proNum]))!.num;
+    const cp = { pro_num: proNum, num: l, once: crypto.randomUUID() };
+    expect(await copyLine(cp)).toMatchObject({ ok: true });
+    await exec("UPDATE fone_project SET confirm_admin = 'Y' WHERE pro_num = ?", [proNum]);
+    try {
+      expect(await addLineRow(row)).toMatchObject({ ok: true, msg: "이미 등록되었습니다." });
+      expect(await copyLine(cp)).toMatchObject({ ok: true, msg: "이미 복사되었습니다." });
+    } finally {
+      await exec("UPDATE fone_project SET confirm_admin = 'N' WHERE pro_num = ?", [proNum]);
+    }
+    expect(await one("SELECT COUNT(*) n FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__다시옴'", [proNum])).toEqual({ n: 2 });
+    await exec("UPDATE QUOTATION_LINE SET quo_execute = -100, quo_remark = '' WHERE num = ?", [l]);
+    expect(await copyLine({ ...cp, once: crypto.randomUUID() })).toMatchObject({ ok: false, msg: expect.stringMatching(/사유를 적어/) });
   });
 });

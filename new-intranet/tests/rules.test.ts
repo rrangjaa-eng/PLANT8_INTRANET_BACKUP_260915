@@ -385,6 +385,17 @@ describe("프로젝트 번호", () => {
     expect(nextCode("27", null)).toBe("27001");
     expect(nextCode("26", 26999)).toBe("261000");
     expect(nextCode("26", 261000)).toBe("261001");
+    // 해가 0으로 시작하면(2000~2009·2100년) 숫자로 적힌 최댓값에 앞자리 0이 없다
+    for (const yy of ["00", "05", "09", "10"]) {
+      let last = 0;
+      for (const want of ["001", "002"]) {
+        const code = nextCode(yy, last || null);
+        expect(code).toBe(yy + want);
+        last = Number(code);
+      }
+      expect(nextCode(yy, Number(`${yy}999`))).toBe(`${yy}1000`);
+      expect(nextCode(yy, Number(`${yy}1000`))).toBe(`${yy}1001`);
+    }
   });
 });
 

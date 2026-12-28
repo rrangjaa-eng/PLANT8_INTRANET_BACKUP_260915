@@ -4,7 +4,7 @@
  * 정렬은 주소(sort·dir)에 담아 서버 쿼리에서 한다. 쪽이 나뉜 목록도 전체 자료를 기준으로 정렬되고,
  * 검색·쪽 이동·저장 뒤에도 유지된다.
  */
-import { teamNameSql } from "./roleSql";
+import { noSpaceSql, teamNameSql } from "./roleSql";
 export type SortDir = "asc" | "desc";
 export type Sort = { key: string; dir: SortDir };
 
@@ -49,10 +49,9 @@ export const likeOf = (v: string) => `%${v.trim().replace(/[\\%_]/g, "\\$&")}%`;
  * 띄어쓰기를 무시하고 찾기: "LGCNS" 로 "LG CNS" 를, "LG CNS" 로 "LGCNS" 를 찾는다.
  * 조건은 looseSql(칸), 값은 looseOf(검색어)로 짝지어 쓴다.
  */
-/** 띄어쓰기로 보는 글자: 보통 빈칸·전각 빈칸·줄바꿈 없는 빈칸·탭·줄바꿈. JS(tightOf)와 SQL(tightSql)이 이 목록 하나를 쓴다(한쪽만 전각 빈칸을 지우면 같은 이름을 못 알아본다) */
-const SPACES = [" ", "\u3000", "\u00a0", "\t", "\n", "\r"];
-export const tightOf = (v: string) => SPACES.reduce((s, x) => s.replaceAll(x, ""), v);
-export const tightSql = (col: string) => SPACES.reduce((s, x) => `REPLACE(${s}, '${x}', '')`, `COALESCE(${col}, '')`);
+/** 띄어쓰기를 모두 지운 값. JS 의 \s 와 SQL 의 noSpaceSql(roles.EDGE_SPACE)은 같은 글자 모음이다(얇은 빈칸·전각 빈칸까지). 한쪽 모음만 좁으면 같은 이름을 못 알아본다 */
+export const tightOf = (v: string) => v.replace(/\s+/g, "");
+export const tightSql = noSpaceSql;
 export const looseSql = (col: string) => `${tightSql(col)} LIKE ?`;
 export const looseOf = (v: string) => `%${tightOf(v).replace(/[\\%_]/g, "\\$&")}%`;
 

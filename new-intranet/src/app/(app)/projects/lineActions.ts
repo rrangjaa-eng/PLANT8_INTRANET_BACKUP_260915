@@ -69,8 +69,10 @@ const picked = (v: unknown) => String(v ?? "").trim() === "Y";
 export async function addQuoteLines(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
+    // 이미 저장한 전송인지부터 본다: 첫 저장 뒤 프로젝트가 잠기거나 분류가 바뀌었다고 저장 안 된 것처럼 알리지 않게
+    const back = `/projects/${num(fd, "pro_num")}/quotation`;
+    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const p = await projectFor(me, num(fd, "pro_num"));
-    const back = `/projects/${p.pro_num}/quotation`;
     if (projectLocked(p)) throw new FormError("관리팀·대표 승인이 끝난 프로젝트는 견적을 바꿀 수 없습니다.");
     const c1 = all(fd, "cate1"), c2 = all(fd, "cate2"), t1 = all(fd, "cate1_text"), t2 = all(fd, "cate2_text");
     const price = all(fd, "price"), qty = all(fd, "qty"), days = all(fd, "days"), remark = all(fd, "remark");
@@ -90,7 +92,6 @@ export async function addQuoteLines(fd: FormData) {
       const note = await cateChoiceNote(v.cate1, v.cate2);
       if (note) throw new FormError(`${list.length > 1 ? `${rowName(i)} 항목: ` : ""}${note}`);
     }
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const { reopened } = await tx(async (c) => {
       await lockOpenProject(p.pro_num, me, c);
       const out: number[] = [];
@@ -161,13 +162,13 @@ export async function addLineRow(input: { pro_num: number; once: string } & Reco
   const raw = { cate1: s("cate1"), cate1_text: s("cate1_text"), cate2_text: s("cate2_text"), price: s("price"), qty: s("qty"), days: s("days"), execute: s("execute"), company: s("company"), remark: s("remark"), adjust: s("adjust") };
   return reply(Object.values(raw), async () => {
     const me = await requireUser();
+    const fd = new FormData();
+    fd.set("_once", String(input?.once ?? ""));
+    if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
     const p = await projectFor(me, idOf(input?.pro_num));
     const v = await readNew(raw, "");
     const locked = projectLocked(p);
     if (!canAddLine(me, p, isAdjustInput(v))) throw new FormError(LOCKED_ADD);
-    const fd = new FormData();
-    fd.set("_once", String(input?.once ?? ""));
-    if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
     const { reopened } = await tx(async (c) => {
       await lockOpenProject(p.pro_num, me, c, locked);
       const id = await insertLine(p.pro_num, v, me.neo_id, c);
@@ -403,17 +404,19 @@ export async function moveLine(input: { pro_num: number; num: number; by: number
 export async function copyLine(input: { pro_num: number; num: number; once: string }): Promise<Reply> {
   return reply([], async () => {
     const me = await requireUser();
+    const fd = new FormData();
+    fd.set("_once", String(input?.once ?? ""));
+    if (!(await firstTime(fd))) return { ok: true, msg: "이미 복사되었습니다." };
     const p = await projectFor(me, idOf(input?.pro_num));
     if (projectLocked(p)) throw new FormError(LOCKED_ORDER);
     const line = await getLine(idOf(input?.num));
     if (!line || line.pro_num !== p.pro_num) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
     if (isCardLine(line)) throw new FormError("법인카드 항목은 복사할 수 없습니다. 법인카드 사용 내역에서 등록해 주세요.");
-    const fd = new FormData();
-    fd.set("_once", String(input?.once ?? ""));
-    if (!(await firstTime(fd))) return { ok: true, msg: "이미 복사되었습니다." };
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, me, c);
       const made = await copyLines({ pro: p.pro_num, num: line.num }, p.pro_num, me.neo_id, nowKst(), c);
+      const why = adjustReasonProblem(made.noReason > 0, "");
+      if (why) throw new FormError(`${why} 사유를 저장한 뒤 복사해 주세요.`);
       if (!made.count) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
       await placeAfter(p.pro_num, line.num, made.firstId, c);
       const neo = await getLine(made.firstId, c);

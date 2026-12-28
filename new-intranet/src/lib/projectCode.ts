@@ -27,9 +27,17 @@ export const composeName = (code: string, rest: string) => (code ? `[${code}] ${
 /** 등록 시각(KST 'YYYY-MM-DD ...')의 연도 두 자리 */
 export const yearPrefix = (kst: string) => kst.slice(2, 4);
 
+/**
+ * 숫자로 적힌 번호(발번 기록 last_no 26234)에서 그해 일련번호만(234). 그해 번호가 아니면 0.
+ * 2000~2009년·2100년은 해가 「05」·「00」이라 숫자로 적으면 앞자리 0이 없다([05001] → 5001, [00001] → 1). 해에서도 그 0을 떼고 견준다.
+ */
+function serialOf(prefix: string, used: number): number {
+  const yy = prefix.replace(/^0+/, ""), s = String(used);
+  return s.startsWith(yy) && (!yy || s.length >= yy.length + 3) ? Number(s.slice(yy.length)) : 0;
+}
+
 export function nextCode(prefix: string, usedMax: number | null): string {
-  const used = usedMax ? String(usedMax) : "";
-  const n = used.length >= prefix.length + 3 && used.startsWith(prefix) ? Number(used.slice(prefix.length)) + 1 : 1;
+  const n = (usedMax ? serialOf(prefix, usedMax) : 0) + 1;
   return `${prefix}${String(n).padStart(3, "0")}`;
 }
 

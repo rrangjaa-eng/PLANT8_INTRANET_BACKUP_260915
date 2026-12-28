@@ -240,12 +240,13 @@ export async function removeProject(fd: FormData) {
 export async function copyProjectAction(fd: FormData): Promise<Reply> {
   return reply([...fd.values()], async () => {
     const me = await requireUser();
-    const p = await projectFor(me, num(fd, "pro_num"));
-    const dates = readDates(fd);
+    // 이미 복사한 전송인지부터 본다: 그사이 원본이 지워지거나 볼 수 없게 됐어도 만들어 둔 복사본으로 간다(그 화면이 권한을 다시 본다)
     if (!(await firstTime(fd))) return { ok: true, msg: "이미 복사했습니다." };
-    const made = await copyProject(p.pro_num, me, dates, undefined, (c, r) =>
-      audit(me, { kind: "project", action: "복사", num: r.id, pro: r.id, title: r.name, note: `원본: ${p.project_name ?? ""} (번호 ${p.pro_num}), 견적 항목 ${r.lines}건 복사` }, c));
-    const msg = `복사했습니다. 새 번호 [${made.code}], 견적 항목 ${made.lines}건(금액·실행가·업체명 포함). 행사명을 확인하고, 고쳤으면 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`;
+    const p = await projectFor(me, num(fd, "pro_num"));
+    const made = await copyProject(p.pro_num, me, readDates(fd), undefined, (c, r) =>
+      audit(me, { kind: "project", action: "복사", num: r.id, pro: r.id, title: r.name, note: `원본: ${r.from} (번호 ${p.pro_num}), 견적 항목 ${r.lines}건 복사` + (r.noReason ? `, 사유 없는 조정 항목 ${r.noReason}건은 뺌` : "") }, c));
+    const left = made.noReason ? ` 비고에 사유가 없는 조정 항목 ${made.noReason}건은 복사하지 않았습니다.` : "";
+    const msg = `복사했습니다. 새 번호 [${made.code}], 견적 항목 ${made.lines}건(금액·실행가·업체명 포함).${left} 행사명을 확인하고, 고쳤으면 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`;
     return { ok: true, msg, href: withMsg(`/projects/${made.id}/edit`, msg) };
   });
 }

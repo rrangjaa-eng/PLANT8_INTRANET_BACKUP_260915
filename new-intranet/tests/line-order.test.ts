@@ -79,6 +79,19 @@ describe("항목 순서", () => {
     expect((await tx((c) => copyLines({ pro, num: card }, pro, "__t", "2026-12-28 00:00:00", c))).count).toBe(0);
     await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [card]);
   });
+  it("사유 없는 조정 항목은 복사하지 않고 그 수를 알린다. 사유가 있으면 복사한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const bad = [await add("사유없음", { pay_status: "조정" }), await add("마이너스", { quo_execute: -100, quo_remark: " \u3000" })];
+    const good = await add("사유있음", { quo_execute: -100, quo_remark: "환불" });
+    const copy = (num: number) => tx((c) => copyLines({ pro, num }, pro, "__t", "2026-12-28 00:00:00", c));
+    for (const n of bad) expect(await copy(n)).toMatchObject({ count: 0, noReason: 1 });
+    const r = await copy(good);
+    expect(r).toMatchObject({ count: 1, noReason: 0 });
+    await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?)", [[good, r.firstId]]);
+    const all = await tx((c) => copyLines({ pro }, pro, "__copy", "2026-12-28 00:00:00", c));
+    expect(all).toMatchObject({ count: 4, noReason: 2 });
+    await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?) OR (pro_num = ? AND writeID = '__copy')", [bad, pro]);
+  });
   it("프로젝트를 복사하면 바꾼 순서대로, 새 행사일의 해로 번호가 붙고 PO는 빈다", async (ctx) => {
     if (!up) return ctx.skip();
     await exec("UPDATE fone_project SET po_gbn = 'Y', po_number = 'KA-1' WHERE pro_num = ?", [pro]);

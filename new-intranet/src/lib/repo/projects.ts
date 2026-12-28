@@ -446,6 +446,9 @@ export async function updateProject(
 /** 바뀌면 팀장 승인을 푸는 내용 칸: 저장 칸에서 계산서(경영관리가 승인 뒤에도 고침)와 다시 적히는 칸을 뺀 것 */
 const CONTENT_COLS = [...UPDATE_COLS, ...DATE_COLS].filter((k) => !DERIVED_COLS.includes(k)) as (keyof Project)[];
 
+/** 복사한 결과. from: 잠근 뒤 읽은 원본 행사명(복사한 바로 그 내용), noReason: 사유가 없어 복사하지 않은 조정 항목 수 */
+export type CopiedProject = { id: number; code: string; lines: number; noReason: number; name: string; from: string };
+
 /**
  * 프로젝트 복사 (옛 get_project_copy): 내용과 견적 줄을 새 프로젝트로 복사한다.
  * 행사일은 새로 받고(번호의 해가 시작일로 정해진다), PO 번호는 새 행사의 것이 아니므로 비운다.
@@ -459,8 +462,8 @@ export async function copyProject(
   dates: { start_date: string; end_date: string },
   at: string = nowKst(),
   /** 같은 트랜잭션에서 할 일(변경 기록, 동시-16) */
-  alsoDo?: (c: Db, r: { id: number; code: string; lines: number; name: string }) => Promise<unknown>,
-): Promise<{ id: number; code: string; lines: number }> {
+  alsoDo?: (c: Db, r: CopiedProject) => Promise<unknown>,
+): Promise<CopiedProject> {
   const d = projectDates(dates.start_date, dates.end_date);
   if (!d) throw new FormError("행사 시작일을 골라 주세요.");
   return withCodeLock(async (conn) => {
@@ -482,8 +485,8 @@ export async function copyProject(
       conn,
     );
     const c = await copyLines({ pro: src.pro_num }, r.insertId, writer, at, conn);
-    const out = { id: r.insertId, code, lines: c.count };
-    if (alsoDo) await alsoDo(conn, { ...out, name: composeName(code, listCode(src.project_name).rest) });
+    const out = { id: r.insertId, code, lines: c.count, noReason: c.noReason, name: composeName(code, listCode(src.project_name).rest), from: src.project_name ?? "" };
+    if (alsoDo) await alsoDo(conn, out);
     return out;
   });
 }

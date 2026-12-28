@@ -1,6 +1,6 @@
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
 import { lineOrderSql } from "./lineOrder";
-import { adjustPickedSql, adjustStatusOf, cardLineSql, LINE_STATUS, lineExpectSql, lineAmounts, lineCompanySql, lineFreeSql, lineRemarkSql, lineStatusSql, lineSumSql } from "../rules";
+import { adjustNoReasonSql, adjustPickedSql, adjustStatusOf, cardLineSql, LINE_STATUS, lineExpectSql, lineAmounts, lineCompanySql, lineFreeSql, lineRemarkSql, lineStatusSql, lineSumSql } from "../rules";
 import { resolveCategory } from "./masters";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
@@ -137,19 +137,23 @@ export async function insertLine(proNum: number, v: LineInput, writer: string, d
  * 저장된 항목을 그대로 베껴 새 항목으로 넣는다(프로젝트 복사 = 법인카드 항목을 뺀 전부, 항목 복사 = 한 항목). 넣은 수와 첫 번호를 돌려준다.
  * 결재·페이먼트는 베끼지 않는다: 「조정」으로 저장된 것만 조정, 나머지는 페이먼트등록 상태로 시작한다. 견적가·매출이익은 다시 계산한다.
  * 넣는 차례가 새 항목의 등록 차례가 되므로, 바꿔 둔 순서대로 넣는다.
+ * 조정 항목은 비고에 사유가 있어야 새로 만들 수 있다(rules.adjustReasonProblem). 사유 없는 옛 조정 항목은 복사하지 않고 그 수를 noReason 으로 알린다: 부른 곳이 사용자에게 알린다.
  */
-export async function copyLines(from: { pro: number; num?: number }, toPro: number, writer: string, at: string, db: Db): Promise<{ count: number; firstId: number }> {
+export async function copyLines(from: { pro: number; num?: number }, toPro: number, writer: string, at: string, db: Db): Promise<{ count: number; firstId: number; noReason: number }> {
+  const pick = `l.pro_num = ? AND NOT ${cardLineSql("l.")}${from.num ? " AND l.num = ?" : ""}`;
+  const srcArgs = [from.pro, ...(from.num ? [from.num] : [])];
+  const noReason = Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM QUOTATION_LINE l WHERE ${pick} AND ${adjustNoReasonSql("l.")}`, srcArgs, db))?.n ?? 0);
   const r = await exec(
     `INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
        quo_expect, quo_execute, quo_benefit, quo_company, quo_remark, writeID, app_date, pay_status)
      SELECT ?, l.cate1_num, l.cate1_name, l.cate1_align, l.cate2_num, l.cate2_name, l.cate2_align, l.quo_price, l.quo_soo, l.quo_day,
        ${lineExpectSql("l.")}, l.quo_execute, ${lineExpectSql("l.")} - COALESCE(l.quo_execute, 0), l.quo_company, l.quo_remark, ?, ?,
        CASE WHEN ${adjustPickedSql("l.")} THEN '${LINE_STATUS.adjust}' ELSE ? END
-     FROM QUOTATION_LINE l WHERE l.pro_num = ? AND NOT ${cardLineSql("l.")}${from.num ? " AND l.num = ?" : ""} ORDER BY ${lineOrderSql("l.")}`,
-    [toPro, writer, at, LINE_STATUS.registered, from.pro, ...(from.num ? [from.num] : [])],
+     FROM QUOTATION_LINE l WHERE ${pick} AND NOT ${adjustNoReasonSql("l.")} ORDER BY ${lineOrderSql("l.")}`,
+    [toPro, writer, at, LINE_STATUS.registered, ...srcArgs],
     db,
   );
-  return { count: r.affectedRows, firstId: r.insertId };
+  return { count: r.affectedRows, firstId: r.insertId, noReason };
 }
 
 declare const LOCKED: unique symbol;
