@@ -14,6 +14,7 @@ import { FormError } from "./form";
 import { TAX_MODE_LABEL } from "./taxFormula";
 import { keyMarks, needsReseal, opensNow, seal, secretMark, unseal } from "./secretBox";
 import { logError } from "./log";
+import { holdSettingGate } from "./settingGate";
 
 const TTL_MS = 5000;
 
@@ -175,30 +176,29 @@ export async function saveSettings(
 }
 
 /**
- * 세금 구분 설정 줄을 잡고 지금 값을 읽는다(트랜잭션 안에서). 페이먼트 저장은 SHARE, 계산을 바꾸는 설정 저장은 UPDATE 로 잡아 서로 끝나기를 기다린다:
+ * 세금 구분의 문(settingGate)을 잡고 지금 값을 읽는다(트랜잭션 안에서). 페이먼트 저장은 SHARE, 계산을 바꾸는 설정 저장은 UPDATE 로 잡아 서로 끝나기를 기다린다:
  * 바꾸기 전 식으로 확인한 페이먼트가 바뀐 뒤에 저장되지 않고, 바꾸기 전 금액 적기(freezePayCalcs)가 저장 중인 페이먼트를 빠뜨리지 않는다.
  */
 export async function lockTaxRules(c: Db, how: "SHARE" | "UPDATE"): Promise<Settings["taxRules"]> {
-  await one(`SELECT k FROM app_setting WHERE k = 'taxRules' FOR ${how}`, [], c);
+  await holdSettingGate(c, "taxGate", how === "SHARE" ? "함께" : "혼자");
   return parseSettings(await readRaw(c)).taxRules;
 }
 
 /** 리저브 쓰기끼리 차례로 돌게 하는 잠금(같은 PO별 리저브를 두 사람이 동시에 지정해도 잔액을 넘지 않게) */
 const RESERVE_LOCK = { name: "plant8_reserve", busy: () => new FormError("다른 사람이 리저브를 저장하는 중입니다. 잠시 뒤 다시 저장해 주세요.") };
-const RESERVE_SWITCH = "SELECT v FROM app_setting WHERE k = 'reserveOn'";
 
 /**
- * 리저브 쓰기 틀: 리저브 잠금 안에서, 메뉴 열림 설정 줄을 FOR SHARE 로 잡고 지금 열려 있는지 알려 준다.
- * 메뉴 닫기(holdReserveSwitch)는 같은 줄을 FOR UPDATE 로 잡은 뒤 잔액을 세므로, 쓰기와 닫기는 서로 끝나기를 기다린다.
+ * 리저브 쓰기 틀: 리저브 잠금 안에서, 메뉴 열림의 문(settingGate)을 함께 잡고 지금 열려 있는지 알려 준다.
+ * 메뉴 닫기(holdReserveSwitch)는 같은 문을 혼자 잡은 뒤 잔액을 세므로, 쓰기와 닫기는 서로 끝나기를 기다린다.
  * 예전에는 설정 잠금을 함께 써서, 리저브 저장이 다른 설정 저장을 기다리다 「다른 사람이 설정을 저장하는 중」으로 막혔다.
  */
 export async function inReserveLock<T>(fn: (c: PoolConnection, open: boolean) => Promise<T>): Promise<T> {
   return tx(async (c) => {
-    const r = await one<{ v: string }>(`${RESERVE_SWITCH} FOR SHARE`, [], c);
+    await holdSettingGate(c, "reserveGate", "함께");
+    await holdActing(c);
+    const r = await one<{ v: string }>("SELECT v FROM app_setting WHERE k = 'reserveOn'", [], c);
     return fn(c, parseSettings(r ? { reserveOn: r.v } : {}).reserveOn);
-  }, RESERVE_LOCK, { readCommitted: true });
+  }, RESERVE_LOCK, { readCommitted: true, actorLater: true });
 }
 /** 메뉴 닫기가 잔액을 세기 전에 부른다(설정 저장 트랜잭션 안): 진행 중인 리저브 쓰기가 끝나기를 기다리고, 새 쓰기는 닫기가 끝날 때까지 기다리게 */
-export const holdReserveSwitch = async (c: Db) => {
-  await one(`${RESERVE_SWITCH} FOR UPDATE`, [], c);
-};
+export const holdReserveSwitch = (c: Db) => holdSettingGate(c, "reserveGate", "혼자");
