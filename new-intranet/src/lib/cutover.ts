@@ -400,6 +400,13 @@ export function oldInputWatch(st: Pick<SyncState, "pending_ref" | "old_watched_r
   const waiting = !h.checked || !st || (!!st.pending_ref && st.pending_ref !== st.old_watched_ref);
   return { compare: syncFailing(h) ? "failed" : waiting ? "pending" : "done", open: oldInputOpen(st) };
 }
+/** 「전환 뒤 바뀐 것」의 예전 인트라넷 쪽 비교를 마치지 못했으면 그 까닭(화면과 엑셀이 같이 쓴다). 마쳤거나 한 달 정리를 마쳤으면 null */
+export function oldCompareUnsure(cut: Pick<Cutover, "status" | "closed_at"> | null, st: SyncState | null, h: SyncHealth): string | null {
+  if (cut?.status !== "done" || cut.closed_at) return null;
+  return { failed: "비교 실패", pending: "확인 중", done: null }[oldInputWatch(st, h).compare];
+}
+/** 그 까닭 옆에 적는 글 */
+export const OLD_UNSURE_NOTE = "이 내용은 마지막으로 비교를 마친 자료의 것이라, 그 뒤 예전 인트라넷에 들어온 입력은 빠져 있습니다. 「자료 가져오기·전환」 화면에서 비교를 마친 때를 확인하세요.";
 export type OldInputSeen = { ref: string; note: string; sig: string };
 /** 덤프 watched 를 견준 결과(seen, 입력이 없으면 null)를 지난 상태에 적용한다. alert = 새 경고라 알려야 함 */
 export function nextOldInput(st: Pick<SyncState, "old_watched_ref" | "old_input_ref" | "old_input_sig"> | null, watched: string, seen: Omit<OldInputSeen, "ref"> | null): { set: Record<string, string | null>; alert: boolean } {

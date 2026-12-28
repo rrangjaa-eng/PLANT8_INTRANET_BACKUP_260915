@@ -731,3 +731,4 @@
 | 2026-12-29 | 모은 검토-37 | 자동 작업이 남기는 변경 기록의 아이디는 audit.SYSTEM_ACTOR(system) 하나다. 이름은 「예전 인트라넷」 그대로. 이미 「-」로 적힌 가져오기 기록도 바꾼다. 예전엔 「최근 저장한 사람」에 한 명으로 셌다 | scripts/syncMerge.ts, sql/105_audit_sync_actor.sql, tests/sync-merge.test.ts |
 | 2026-12-29 | 모은 검토-38 | 빈 날짜·바꿔 적은 기호 맞추기는 고칠 줄을 잠그지 않고 찾은 뒤 번호로만 고친다. 예전엔 고칠 것이 없어도 회차마다 표 전체를 훑어 직원의 저장을 기다렸다 | scripts/syncMerge.ts fixCells, tests/sync-merge.test.ts |
 | 2026-12-29 | 모은 검토-42 | 가져온 뒤 정리에서 이월·지급예정일을 치울지는 지우는 문장 하나가 정하고, 실제로 지웠을 때만 변경 기록을 남긴다 | scripts/syncMerge.ts tidyAfterMerge, tests/sync-merge.test.ts |
+| 2026-12-29 | 모은 검토-39 | 전환 뒤 예전 인트라넷 비교를 마치지 못한 때(「확인 중」·「비교 실패」)에 받은 엑셀에는 파일 이름과 첫 줄에 그 사실을 적는다. 화면과 같은 판단(cutover.oldCompareUnsure) 한 벌 | src/lib/cutover.ts, src/app/(app)/settings/sync/after-cutover, tests/after-cutover-csv.test.ts |

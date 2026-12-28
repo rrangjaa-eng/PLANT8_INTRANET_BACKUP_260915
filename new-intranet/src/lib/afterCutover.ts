@@ -240,10 +240,10 @@ export function csvCell(table: string, col: string, v: Cell): string {
  * 자료(표)마다 한 덩어리: 제목 줄 → 머리 줄(구분·번호·바뀐 칸·칸 한글 이름들) → 한 건에 한 줄(수정은 전환 직후·지금 두 줄).
  * 예전에는 칸 하나가 한 줄이라 한 건이 20~30줄로 흩어졌고, 칸 이름이 DB 이름이었다. 예전 인트라넷에 다시 입력할 때 화면처럼 읽힌다.
  */
-export function diffCsv(d: TableDiff[]): string {
+export function diffCsv(d: TableDiff[], note?: string): string {
   const line = (cells: string[]) => cells.join(",");
   const plain = (v: string) => csvCell("", "", v);
-  const out: string[] = [];
+  const out: string[] = note ? [plain(note)] : [];
   for (const x of d) {
     if (out.length) out.push("");
     const counts = [["추가", x.added], ["수정", x.changed], ["삭제", x.deleted]].filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(" ·");
