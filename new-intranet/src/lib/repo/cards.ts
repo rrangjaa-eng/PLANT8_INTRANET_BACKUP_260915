@@ -248,13 +248,28 @@ async function reopenForCard(nums: (number | null | undefined)[], me: Member, wh
   return reopened;
 }
 /**
+ * 카드 사용에 딸린 견적 항목: 카드 번호와 함께, 카드가 붙은(그래서 잠근) 프로젝트 안의 것만. 카드의 항목을 읽고·고치고·지우는 곳은 모두 이것으로 고른다.
+ * 카드 번호만으로 고르면, 옛 자료가 어긋나 다른 프로젝트에 같은 번호의 항목이 있을 때 잠그지도 승인을 보지도 않은 그 프로젝트의 실행가가 바뀐다.
+ * 다른 프로젝트에 남은 항목은 그대로 두고, 그 견적 화면에서 관리팀이 지운다(lineLock.isOrphanCardLine).
+ */
+const cardLineAt = (num: number, pros: (number | null | undefined)[]) => {
+  const at = [...new Set(pros.map(Number).filter((n) => n > 0))];
+  return { sql: `card_num = ? AND pro_num IN (${at.length ? at.map(() => "?").join(", ") : "NULL"})`, params: [num, ...at] };
+};
+/**
  * 카드 사용에 딸린 견적 항목의 지금 모습. 저장 앞뒤가 같으면(사용일·메모만 고침) 프로젝트 내용은 바뀌지 않았다.
  * 카드 내역의 칸끼리 견주지 않는다: 항목이 없던 내역은 메모만 고쳐도 항목이 다시 생겨 실행가가 늘고, 옛 자료엔 항목과 카드 금액이 다른 것도 있다
  */
-const cardLineState = async (num: number, conn: Db) =>
+const cardLineState = async (at: ReturnType<typeof cardLineAt>, conn: Db) =>
   JSON.stringify(await rows(
     `SELECT pro_num, COALESCE(cate1_num, 0) c1, COALESCE(cate2_num, 0) c2, COALESCE(cate1_name, '') n1, COALESCE(cate2_name, '') n2,
-            COALESCE(quo_expect, 0) + 0 e, COALESCE(quo_execute, 0) + 0 x, COALESCE(quo_company, '') co FROM QUOTATION_LINE WHERE card_num = ? ORDER BY num`, [num], conn));
+            COALESCE(quo_expect, 0) + 0 e, COALESCE(quo_execute, 0) + 0 x, COALESCE(quo_company, '') co FROM QUOTATION_LINE WHERE ${at.sql} ORDER BY num`, at.params, conn));
+
+/** 카드 사용에 딸린 견적 항목 지우기. 돌려주는 값: 지운 것이 있는지. 없으면 실행가가 그대로라 팀장 승인을 풀지 않는다 */
+const dropCardLines = async (num: number, proNum: number | null, conn: Db) => {
+  const at = cardLineAt(num, [proNum]);
+  return (await exec(`DELETE FROM QUOTATION_LINE WHERE ${at.sql}`, at.params, conn)).affectedRows > 0;
+};
 
 /** alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). 받는 것은 새 내역 번호들과 팀장 승인을 풀었는지 */
 export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Member, alsoDo?: (c: PoolConnection, ids: number[], reopened: boolean) => Promise<unknown>) {
@@ -332,18 +347,22 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
     );
     let reopened = false;
     if (!general) {
-      const was = await cardLineState(num, conn);
+      const at = cardLineAt(num, [old.event_num, v.event_num]);
+      const was = await cardLineState(at, conn);
       // 행사에 붙은 카드 사용은 늘 견적 항목 하나와 짝이다. 「내 행사 아님」으로 떼면서 지운 항목은 새 프로젝트에 다시 만든다
-      if (await one("SELECT num FROM QUOTATION_LINE WHERE card_num = ? LIMIT 1", [num], conn))
+      const line = await one<{ num: number }>(`SELECT num FROM QUOTATION_LINE WHERE ${at.sql} ORDER BY num LIMIT 1`, at.params, conn);
+      if (line) {
         await exec(
           `UPDATE QUOTATION_LINE SET pro_num=?, cate1_num=?, cate2_num=?, cate1_name=?, cate2_name=?, quo_price=0, quo_soo=0, quo_day=0,
-             quo_expect=0, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark='카드사용', pay_status=? WHERE card_num = ?`,
-          [v.event_num, v.cate1, v.cate2, c.cate1_name, c.cate2_name, it.money, cardLineBenefit(it.money), v.card_gbn, LINE_STATUS.card, num],
+             quo_expect=0, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark='카드사용', pay_status=? WHERE num = ?`,
+          [v.event_num, v.cate1, v.cate2, c.cate1_name, c.cate2_name, it.money, cardLineBenefit(it.money), v.card_gbn, LINE_STATUS.card, line.num],
           conn,
         );
-      else await insertCardLine(num, old.writeID, v, c, it.money, conn);
+        // 짝은 하나뿐이다: 두 프로젝트에 하나씩 있던 옛 자료면 옮긴 뒤 같은 사용이 두 번 더해지지 않게 나머지를 지운다
+        await exec(`DELETE FROM QUOTATION_LINE WHERE ${at.sql} AND num <> ?`, [...at.params, line.num], conn);
+      } else await insertCardLine(num, old.writeID, v, c, it.money, conn);
       await exec("DELETE FROM app_card_return WHERE card_use_num = ?", [num], conn);
-      if (me && was !== (await cardLineState(num, conn))) reopened = await reopenForCard([old.event_num, v.event_num], me, "사용 수정", conn);
+      if (me && was !== (await cardLineState(at, conn))) reopened = await reopenForCard([old.event_num, v.event_num], me, "사용 수정", conn);
     }
     if (alsoDo) await alsoDo(conn, old, reopened);
     return old;
@@ -364,10 +383,10 @@ export async function deleteCardUse(num: number, me?: Member, alsoDo?: (c: PoolC
       return r;
     };
     const before = (await lockCardProjects([peek], conn, { owner: { me, lockCard } }))!;
-    await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [num], conn);
+    const cut = await dropCardLines(num, before.event_num, conn);
     await exec("DELETE FROM app_card_return WHERE card_use_num = ?", [num], conn);
     await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn);
-    const reopened = !!me && (await reopenForCard([before.event_num], me, "사용 삭제", conn));
+    const reopened = !!me && cut && (await reopenForCard([before.event_num], me, "사용 삭제", conn));
     if (alsoDo) await alsoDo(conn, before, reopened);
     return true;
   }, undefined, { readCommitted: true });
@@ -394,11 +413,11 @@ export async function returnCardUse(num: number, proNum: number, me: Member, als
     } } });
     const p = await one<CardProject>(`SELECT ${CARD_PROJECT_COLS} FROM fone_project WHERE pro_num = ?`, [proNum], conn);
     if (!canReturnCardUse(me, before!, p ?? null)) throw new FormError("프로젝트 등록자만 관리팀·대표 승인 전까지 「내 행사 아님」으로 돌려보낼 수 있습니다.");
-    await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [num], conn);
+    const cut = await dropCardLines(num, proNum, conn);
     await exec("UPDATE CARD_USED SET event_num = NULL WHERE num = ?", [num], conn);
     await exec("REPLACE INTO app_card_return (card_use_num, pro_num, returned_at, returned_by) VALUES (?, ?, ?, ?)",
       [num, proNum, nowKst(), me.neo_name], conn);
-    const reopened = await reopenForCard([proNum], me, `사용 ${CARD_RETURN}`, conn);
+    const reopened = cut && (await reopenForCard([proNum], me, `사용 ${CARD_RETURN}`, conn));
     if (alsoDo) await alsoDo(conn, before!, reopened);
     return before!;
   }, undefined, { readCommitted: true });

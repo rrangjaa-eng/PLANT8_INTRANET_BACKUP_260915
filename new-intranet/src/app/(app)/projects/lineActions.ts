@@ -8,10 +8,9 @@ import { bulkProblem } from "@/lib/ver";
 import { tx, type Db } from "@/lib/db";
 import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
 import { isMgmt } from "@/lib/roles";
-import { getCardUse } from "@/lib/repo/cards";
 import { deleteLine, getLine, insertLine, LINE_VER, lineTitle, updateLine, updateLineCells, type Line, type LineInput, type LockedLine } from "@/lib/repo/lines";
 import { linePayments, paymentForLine } from "@/lib/repo/payments";
-import { fixLineCompany, lockLineForEdit, lockLinesForEdit } from "@/lib/repo/lineLock";
+import { fixLineCompany, isOrphanCardLine, lockLineForEdit, lockLinesForEdit } from "@/lib/repo/lineLock";
 import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/projects";
 import { CATE1_ETC, CATE2_NONE, isFreeCate2 } from "@/lib/cateRules";
 import { cateChoiceNote, findCate2ByName, stoppedPartnerNote } from "@/lib/repo/masters";
@@ -407,8 +406,8 @@ export async function removeLine(fd: FormData) {
     const back = safePath(str(fd, "back", 1000), `/projects/${p.pro_num}/lines`);
     const line = await getLine(num(fd, "num"));
     if (!line || line.pro_num !== p.pro_num) redirect(withMsg(back, "이미 삭제된 항목입니다."));
-    // 법카사용 줄은 법인카드 사용 내역과 함께 지운다(removeCardUse). 여기서는 사용 내역이 없어진 옛 줄만 경영관리가 지운다.
-    const orphanCard = isCardLine(line) && isMgmt(me) && !projectLocked(p) && !(line.card_num && (await getCardUse(line.card_num)));
+    // 법카사용 줄은 법인카드 사용 내역과 함께 지운다(removeCardUse). 여기서는 사용 내역과 짝이 끊긴 옛 줄만 경영관리가 지운다.
+    const orphanCard = isMgmt(me) && !projectLocked(p) && (await isOrphanCardLine(line));
     // 반려된 지급요청에 묶인 줄을 지우면 지급요청이 없는 줄을 가리키게 된다
     const pay = (await paymentForLine(p.pro_num, line.num)) ?? null;
     if (!orphanCard && !lineEditable(line, p, pay)) throw new FormError("페이먼트 결재가 진행 중이거나 승인된 항목은 지울 수 없습니다.");

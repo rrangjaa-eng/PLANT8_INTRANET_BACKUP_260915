@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/session";
 import { countPartners, getPartner, listPartners, PARTNER_SORT, PARTNER_VER, partnerNames, partnerRenamePreview, type PartnerFilter } from "@/lib/repo/masters";
 import { verOf } from "@/lib/action";
 import { redirect } from "next/navigation";
-import { idOf, qs, sp } from "@/lib/form";
+import { idOf, qs, rowBack, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
@@ -24,6 +24,14 @@ import { auditView } from "@/lib/audit";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "업체등록" };
+
+/** 업체명을 바꾸면 함께 바뀌는 것 안내 (저장 전, masters.partnerRenamePreview) */
+const renameNote = (r: { twins: number; accounts: number[]; moved: number; locked: number }) => [
+  r.accounts.length ? `업체명을 바꾸면 같은 사업자등록번호의 다른 계좌 등록 ${r.accounts.length}건의 업체명도 함께 바뀝니다.` : "",
+  r.twins ? `같은 업체명의 다른 등록이 ${r.twins}곳 더 있어, 업체명을 바꿔도 견적 항목의 업체명은 바뀌지 않습니다.` : "",
+  !r.twins && (r.moved || r.locked) ? `업체명을 바꾸면 페이먼트를 올리기 전인 견적 항목 ${r.moved}건의 업체명도 함께 바뀝니다.` : "",
+  !r.twins && r.locked ? `승인이 끝난 프로젝트의 항목 ${r.locked}건은 예전 업체명 그대로 둡니다.` : "",
+].filter(Boolean).join(" ");
 
 export default async function PartnersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   // 화면 틀(layout)의 로그인 확인만 믿으면 안 된다: 틀과 화면이 따로 그려져, 로그인하지 않은 요청에도 목록(계좌번호 포함)이 응답에 실려 나간다
@@ -55,6 +63,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   // 저장·삭제 뒤에도 보던 검색·쪽으로 돌아온다
   const keep = { q: q.q, noacc, ...sp2, page: page > 1 ? page : undefined };
   const back = "/partners" + qs(keep);
+  const backOf = rowBack("/partners", keep, edit?.num, showForm);
   return (
     <div className="m-page">
       <div className="head">
@@ -72,12 +81,8 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
           {!edit && <Once />}
           <fieldset className="fields">
             <SimilarNameInput label="업체명" name="company" defaultValue={edit?.company ?? ""} maxLength={100} what="업체" bizNo={edit?.biz_no ?? ""}
-              others={names.filter((n) => n.num !== edit?.num).map((n) => ({ num: n.num, name: n.company, note: Number(n.stopped) ? "사용 중지" : undefined, along: rename?.accounts.includes(n.num) || undefined }))} />
-            {rename && (rename.twins || rename.moved || rename.locked || rename.accounts.length) ? (
-              <small className="muted wide">{rename.accounts.length ? `업체명을 바꾸면 같은 사업자등록번호의 다른 계좌 등록 ${rename.accounts.length}건의 업체명도 함께 바뀝니다. ` : ""}{rename.twins
-                ? `같은 업체명의 다른 등록이 ${rename.twins}곳 더 있어, 업체명을 바꿔도 견적 항목의 업체명은 바뀌지 않습니다.`
-                : !rename.moved && !rename.locked ? "" : `업체명을 바꾸면 페이먼트를 올리기 전인 견적 항목 ${rename.moved}건의 업체명도 함께 바뀝니다.${rename.locked ? ` 승인이 끝난 프로젝트의 항목 ${rename.locked}건은 예전 업체명 그대로 둡니다.` : ""}`}</small>
-            ) : null}
+              others={names.filter((n) => n.num !== edit?.num).map((n) => ({ num: n.num, name: n.company, note: Number(n.stopped) ? "사용 중지" : undefined, along: rename?.accounts.includes(n.num) || undefined }))}
+              note={rename && renameNote(rename)} noteApart={rename && renameNote(rename.apart)} />
             <label>사업자등록번호<input name="biz_no" defaultValue={showBizNo(edit?.biz_no)} maxLength={20} inputMode="numeric" placeholder="예: 123-45-67891" /></label>
             <label className="inline"><input type="checkbox" name="no_biz" value="1" defaultChecked={!!Number(edit?.no_biz)} /> 사업자 아님 (프리랜서 등)</label>
             <label>담당자<input name="contact_name" defaultValue={edit?.contact_name ?? ""} maxLength={100} /></label>
@@ -133,7 +138,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                   <a className="btn mini" href={"/partners" + qs({ ...keep, edit: p.num })} aria-label={`${p.company ?? ""} 수정`}>수정</a>
                   <ActionForm action={togglePartner}>
                     <input type="hidden" name="num" value={p.num} />
-                    <input type="hidden" name="back" value={back} />
+                    <input type="hidden" name="back" value={backOf(p.num)} />
                     <input type="hidden" name="stop" value={Number(p.stopped) ? "0" : "1"} />
                     {Number(p.stopped)
                       ? <button className="btn mini" type="submit">다시 사용</button>
@@ -141,7 +146,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                   </ActionForm>
                   <ActionForm action={removePartner}>
                     <input type="hidden" name="num" value={p.num} />
-                    <input type="hidden" name="back" value={back} />
+                    <input type="hidden" name="back" value={backOf(p.num, true)} />
                     <DelButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} what={p.company ?? "업체"} />
                   </ActionForm>
                 </td>

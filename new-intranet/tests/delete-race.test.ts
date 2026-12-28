@@ -139,6 +139,20 @@ describe("카드·클라이언트 지우기와 저장이 겹칠 때", () => {
   });
 });
 
+describe("지우기의 세기와 기록", () => {
+  it("잠근 뒤 읽은 지금 모습으로 세고 적으며, 기록이 실패하면 지우지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const id = (await exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [`${T}지금이름`, `${T}Z`])).insertId;
+    const seen: (string | null)[] = [];
+    const why = async (_c: unknown, now: { partner_name: string | null }) => (seen.push(now.partner_name), "");
+    await expect(deleteClient(id, why, async () => { throw new Error("기록 실패"); })).rejects.toThrow("기록 실패");
+    expect(await one("SELECT num FROM fone_client WHERE num = ?", [id])).toBeTruthy();
+    expect(await deleteClient(id, why, async (_c, before) => seen.push(before.partner_name))).toBe(true);
+    expect(seen).toEqual([`${T}지금이름`, `${T}지금이름`, `${T}지금이름`]);
+    expect(await deleteClient(id, why)).toBe(false);
+  });
+});
+
 describe("사용 중지와 저장이 겹칠 때", () => {
   type C = import("mysql2/promise").PoolConnection;
   /** off: 사용 중지(alsoDo 를 넘겨 열린 채로 둔다), hold: 저장이 그것을 새로 고름, keep: 이미 적혀 있던 것을 그대로 둠 */

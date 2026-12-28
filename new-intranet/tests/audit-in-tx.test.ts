@@ -41,6 +41,18 @@ describe("변경 기록은 저장과 같은 트랜잭션에서 (동시-16)", () 
     }
     expect(bad).toEqual([]);
   });
+  it("기준 자료(업체·클라이언트·카드·분류)의 등록·수정·삭제 기록은 모두 트랜잭션 안에서 남긴다", () => {
+    // 지운 뒤 따로 적으면 기록만 빠지거나, 지우기 직전이 아닌 화면에서 읽어 둔 옛 모습이 남는다 (masters.deleteUnused)
+    const bad: string[] = [];
+    let seen = 0;
+    for (const f of files) for (const a of auditCalls(fs.readFileSync(f, "utf8"))) {
+      if (!/kind: "(partner|client|cardMaster|category)"/.test(a)) continue;
+      seen++;
+      if (!/,\s*(c|conn)\s*$/.test(a)) bad.push(`${path.relative(ROOT, f)}: audit(${a.slice(0, 80)}…`);
+    }
+    expect(seen).toBeGreaterThan(10);
+    expect(bad).toEqual([]);
+  });
   it("트랜잭션 밖에서 방금 저장한 줄을 다시 읽어 기록하지 않는다", () => {
     const bad = files.filter((f) => /const neo = await get\w+\(\w+(\.\w+)?\)/.test(fs.readFileSync(f, "utf8"))).map((f) => path.relative(ROOT, f));
     expect(bad).toEqual([]);

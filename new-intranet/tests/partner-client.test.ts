@@ -21,7 +21,7 @@ import { exec, one, pool, rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
 import type { Member } from "@/lib/roles";
 import { verOf } from "@/lib/ver";
-import { CLIENT_VER, clientRenamePreview, countPartners, deletePartner, getClient, getPartner, listClients, listPartners, PARTNER_VER, pickablePartnerNames, stoppedPartnerNote } from "@/lib/repo/masters";
+import { CLIENT_VER, clientRenamePreview, countPartners, deletePartner, getClient, getPartner, listClients, listPartners, PARTNER_VER, partnerRenamePreview, pickablePartnerNames, stoppedPartnerNote } from "@/lib/repo/masters";
 import { payeesOf, savePartnerAccount } from "@/lib/repo/accounts";
 import { listPayments, paymentCounts } from "@/lib/repo/payments";
 import { deleteProject, insertProject, listProjects, projectScope } from "@/lib/repo/projects";
@@ -99,6 +99,8 @@ describe("업체 등록", () => {
     expect((await send(savePartner, { company: ko, biz_no: no, ...acc("110-777-000001") })).msg).toContain("등록했습니다");
     expect((await send(savePartner, { company: ko, biz_no: no, ...acc("110-777-000002") })).msg).toContain("등록했습니다");
     const n = await numOf(ko);
+    // 미리 안내: 번호를 그대로 두면 다른 계좌 등록이 따라 바뀌고, 번호도 바꾸면 따라 바뀌지 않는 같은 이름의 다른 등록이 된다
+    expect(await partnerRenamePreview((await getPartner(n))!)).toMatchObject({ twins: 0, accounts: [expect.any(Number)], apart: { twins: 1, accounts: [], moved: 0, locked: 0 } });
     const r = await send(savePartner, { num: String(n), company: neo, biz_no: no, ...acc("110-777-000002"), _ver: verOf((await getPartner(n))!, PARTNER_VER) });
     expect(r.msg).toContain("다른 계좌 등록 1건의 업체명도 함께");
     const left = await rows<{ num: number; company: string }>("SELECT P.num, P.company FROM fone_partners P JOIN app_partner_info I ON I.partner_num = P.num WHERE I.biz_no = ?", [no]);

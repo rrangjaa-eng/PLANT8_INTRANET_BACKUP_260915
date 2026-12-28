@@ -63,14 +63,13 @@ export async function removeCate1(fd: FormData) {
     if (!cur) redirect(withMsg(BASE, "이미 삭제된 대분류입니다."));
     if (isFixedCate1(cur.cate_num)) throw new FormError(FIXED);
     // 남은 소분류·쓰는 곳은 지우는 트랜잭션 안에서 대분류를 잠근 뒤 센다 (masters.deleteUnused)
-    const gone = !(await deleteCate1(cur.cate_num, async (c) => {
+    const gone = !(await deleteCate1(cur.cate_num, async (c, cur) => {
       const subs = await cate2CountOf(cur.cate_num, c);
       if (subs) return `「${cur.cate_title}」에 소분류 ${subs}개가 남아 있어 지울 수 없습니다. 소분류를 먼저 지워 주세요.`;
       const used = await usageOfCate(1, cur.cate_num, c);
       return used ? `「${cur.cate_title}」${josa(String(cur.cate_title), "은는")} 견적 항목·법인카드 내역 ${used}건에 쓰이고 있어 지울 수 없습니다.${cur.stopped ? " 이미 사용 중지한 분류라 새로 고르는 칸에는 나오지 않습니다." : ` 더 쓰지 않는 분류면 「사용 중지」를 눌러 주세요. ${KEPT}`}` : "";
-    }));
+    }, (c, before) => audit(me, { kind: "category", action: "삭제", num: before.cate_num, title: `대분류 ${before.cate_title}`, before }, c)));
     if (gone) redirect(withMsg(BASE, "이미 삭제된 대분류입니다."));
-    await audit(me, { kind: "category", action: "삭제", num: cur.cate_num, title: `대분류 ${cur.cate_title}`, before: cur });
     redirect(withMsg(BASE, `대분류 「${cur.cate_title}」${josa(String(cur.cate_title), "을를")} 지웠습니다.`));
   }, BASE);
 }
@@ -85,8 +84,8 @@ export async function addCate2(fd: FormData) {
     const align = orderOf(fd);
     if (!(await firstTime(fd))) redirect(withMsg(at(c1.cate_num), "이미 추가되었습니다."));
     if (await cate2NameTaken(c1.cate_num, title)) throw new FormError(`「${c1.cate_title}」에 소분류 「${title}」${josa(String(title), "이가")} 이미 있습니다.`);
-    const made = await insertCate2(c1, title, align);
-    await audit(me, { kind: "category", action: "추가", num: made.insertId, title: `소분류 ${c1.cate_title} > ${title}`, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align } });
+    await insertCate2(c1, title, align, (c, id, cate1) =>
+      audit(me, { kind: "category", action: "추가", num: id, title: `소분류 ${cate1} > ${title}`, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align } }, c));
     redirect(withMsg(at(c1.cate_num), `소분류 「${title}」${josa(String(title), "을를")} 추가했습니다.`));
   }, BASE);
 }
@@ -116,12 +115,11 @@ export async function removeCate2(fd: FormData) {
     if (!cur) redirect(withMsg(BASE, "이미 삭제된 소분류입니다."));
     const c1 = Number(cur.CATE_NUM);
     if (isFixedCate2(cur.NUM)) throw new FormError(FIXED);
-    const gone = !(await deleteCate2(cur.NUM, async (c) => {
+    const gone = !(await deleteCate2(cur.NUM, async (c, cur) => {
       const used = await usageOfCate(2, cur.NUM, c);
       return used ? `「${cur.SUBCATE_TIT}」${josa(String(cur.SUBCATE_TIT), "은는")} 견적 항목·법인카드 내역 ${used}건에 쓰이고 있어 지울 수 없습니다.${cur.stopped ? " 이미 사용 중지한 분류라 새로 고르는 칸에는 나오지 않습니다." : ` 더 쓰지 않는 분류면 「사용 중지」를 눌러 주세요. ${KEPT}`}` : "";
-    }));
+    }, (c, before) => audit(me, { kind: "category", action: "삭제", num: before.NUM, title: `소분류 ${before.SUBCATE_TIT}`, before }, c)));
     if (gone) redirect(withMsg(at(c1), "이미 삭제된 소분류입니다."));
-    await audit(me, { kind: "category", action: "삭제", num: cur.NUM, title: `소분류 ${cur.SUBCATE_TIT}`, before: cur });
     redirect(withMsg(at(c1), `소분류 「${cur.SUBCATE_TIT}」${josa(String(cur.SUBCATE_TIT), "을를")} 지웠습니다.`));
   }, BASE);
 }

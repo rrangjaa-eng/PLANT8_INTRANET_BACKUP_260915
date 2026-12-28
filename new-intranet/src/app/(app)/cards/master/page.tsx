@@ -4,7 +4,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { requireMgmt } from "@/lib/session";
-import { idOf, qs, sp } from "@/lib/form";
+import { idOf, qs, rowBack, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
 import { Flash } from "@/components/Flash";
 import { removeCard, saveCard, toggleCard } from "./actions";
@@ -25,6 +25,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
   const sc: SortCtx = { base: "/cards/master", params: {}, sort };
   const edit = idOf(q.edit) ? await getCard(idOf(q.edit)) : undefined;
   const showForm = !!edit || q.new === "1";
+  const backOf = rowBack("/cards/master", keep, edit?.num, showForm);
   return (
     <div className="m-page">
       <div className="head">
@@ -63,7 +64,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
                   <a className="btn mini" href={"/cards/master" + qs({ ...keep, edit: c.num })} aria-label={`${c.card_name ?? ""} 수정`}>수정</a>
                   <ActionForm action={toggleCard}>
                     <input type="hidden" name="num" value={c.num} />
-                    <input type="hidden" name="back" value={back} />
+                    <input type="hidden" name="back" value={backOf(c.num)} />
                     <input type="hidden" name="stop" value={c.stopped ? "0" : "1"} />
                     {c.stopped
                       ? <button className="btn mini" type="submit">다시 사용</button>
@@ -71,7 +72,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
                   </ActionForm>
                   <ActionForm action={removeCard}>
                     <input type="hidden" name="num" value={c.num} />
-                    <input type="hidden" name="back" value={back} />
+                    <input type="hidden" name="back" value={backOf(c.num, true)} />
                     <DelButton message={`「${c.card_name ?? ""}」 카드를 삭제하시겠습니까?`} what={c.card_name ?? "카드"} />
                   </ActionForm>
                 </td>

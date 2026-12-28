@@ -1,4 +1,4 @@
-import { exec, one, tx, type Db } from "../db";
+import { exec, one, pool, tx, type Db } from "../db";
 import { FormError } from "../form";
 import { STALE_SAVE, verOf } from "../ver";
 import { canFixCompany, isCardLine, lineEditable, projectLocked } from "../rules";
@@ -6,6 +6,13 @@ import type { Member } from "../roles";
 import { LINE_VER, type LineRow, type LockedLine } from "./lines";
 import { holdPartner } from "./masters";
 import { paymentForLine } from "./payments";
+
+/**
+ * 카드 사용 내역과 짝이 끊긴 옛 카드 줄: 내역이 지워졌거나, 그 내역이 지금 다른 프로젝트에 붙어 있다(또는 아무 프로젝트에도 없다).
+ * 법인카드 화면에서 고치고 지우는 것은 내역이 붙은 프로젝트의 줄뿐이라(cards.cardLineAt), 이런 줄은 견적 화면에서 경영관리가 지운다.
+ */
+export const isOrphanCardLine = async (line: Pick<LineRow, "card_num" | "pro_num" | "pay_status" | "quo_execute">, db: Db = pool(), hold = false): Promise<boolean> =>
+  isCardLine(line) && !(line.card_num && (await one(`SELECT num FROM CARD_USED WHERE num = ? AND event_num = ?${hold ? " FOR SHARE" : ""}`, [line.card_num, line.pro_num], db)));
 
 type ProjectState = Parameters<typeof lineEditable>[1];
 
@@ -17,7 +24,7 @@ type ProjectState = Parameters<typeof lineEditable>[1];
  * 잠그는 차례는 프로젝트 → 줄(lockOpenProject 와 같다). 페이먼트 등록도 같은 줄을 FOR UPDATE로 잠그므로 둘 중 하나만 먼저 끝난다.
  */
 /**
- * opts.mayDropOrphanCard: 부른 사람이 「사용 내역이 없어진 옛 카드 줄」을 지울 권한이 있음(경영관리). 그 줄이 정말 그런 줄인지는
+ * opts.mayDropOrphanCard: 부른 사람이 「사용 내역과 짝이 끊긴 옛 카드 줄」(isOrphanCardLine)을 지울 권한이 있음(경영관리). 그 줄이 정말 그런 줄인지는
  * 여기서 잠근 줄의 카드 번호와 카드 사용 내역으로 다시 본다(예전엔 부른 쪽이 잠그기 전에 판단한 값을 믿었다).
  */
 export async function lockLineForEdit(line: LineRow, c: Db, opts: { forDelete?: boolean; mayDropOrphanCard?: boolean } = {}): Promise<LockedLine> {
@@ -27,11 +34,10 @@ export async function lockLineForEdit(line: LineRow, c: Db, opts: { forDelete?: 
   if (!now || now.pro_num !== line.pro_num) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
   if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) throw new FormError(STALE_SAVE);
   const pay = (await paymentForLine(line.pro_num, line.num, c)) ?? null;
-  // 카드 사용 내역이 없어진 옛 카드 줄은 경영관리가 지운다(lineEditable 은 카드 줄을 늘 막는다). 그래도 잠긴 프로젝트는 안 된다
+  // 카드 사용 내역과 짝이 끊긴 옛 카드 줄은 경영관리가 지운다(lineEditable 은 카드 줄을 늘 막는다). 그래도 잠긴 프로젝트는 안 된다
   const orphanCard =
     !!opts.mayDropOrphanCard &&
-    isCardLine(now) &&
-    !(now.card_num && (await one("SELECT num FROM CARD_USED WHERE num = ? FOR SHARE", [now.card_num], c)));
+    (await isOrphanCardLine(now, c, true));
   if (orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) throw new FormError("그사이 페이먼트 결재가 진행되었거나 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
   if (opts.forDelete && pay) throw new FormError(`그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.`);
   return now as LockedLine;

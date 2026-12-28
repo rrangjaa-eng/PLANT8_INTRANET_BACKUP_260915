@@ -5,7 +5,7 @@ import { verOf } from "@/lib/action";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
-import { idOf, qs, sp } from "@/lib/form";
+import { idOf, qs, rowBack, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
 import { Flash } from "@/components/Flash";
 import { removeClient, saveClient } from "./actions";
@@ -28,6 +28,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
   const sc: SortCtx = { base: "/clients", params: { q: q.q }, sort };
   const edit = idOf(q.edit) ? await getClient(idOf(q.edit)) : undefined;
   const showForm = !!edit || q.new === "1";
+  const backOf = rowBack("/clients", keep, edit?.num, showForm);
   const [names, rename] = await Promise.all([showForm ? clientNames() : [], edit ? clientRenamePreview(edit) : undefined]);
   return (
     <div className="m-page">
@@ -81,7 +82,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                   <a className="btn mini" href={"/clients" + qs({ ...keep, edit: c.num })} aria-label={`${c.partner_name ?? ""} 수정`}>수정</a>
                   <ActionForm action={removeClient}>
                     <input type="hidden" name="num" value={c.num} />
-                    <input type="hidden" name="back" value={back} />
+                    <input type="hidden" name="back" value={backOf(c.num, true)} />
                     <DelButton message={`「${c.partner_name ?? ""}」 클라이언트를 삭제하시겠습니까?`} what={c.partner_name ?? "클라이언트"} />
                   </ActionForm>
                 </td>

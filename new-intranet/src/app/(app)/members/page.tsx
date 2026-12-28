@@ -6,7 +6,7 @@ import { parseSort, sortParams } from "@/lib/sort";
 
 import { showStamp } from "@/lib/dates";
 import { requireAdminTeam } from "@/lib/session";
-import { idOf, qs, sp } from "@/lib/form";
+import { idOf, qs, rowBack, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
 import { choiceOf, deptLabel, managerLabel, MGMT_SUBTEAMS, roleOf, teamChoices } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
@@ -29,6 +29,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const sc: SortCtx = { base: "/members", params: {}, sort };
   const edit = idOf(q.edit) ? await getMemberByNo(idOf(q.edit)) : undefined;
   const showForm = !!edit || q.new === "1";
+  const backOf = rowBack("/members", keep, edit?.neo_no, showForm);
   const st = await getSettings();
   // 팀 목록에서 뺀 팀인 직원을 고칠 때는 지금 값도 고를 수 있게 둔다
   const ALL_SUBTEAMS = teamChoices(allSubteamsOf(st), [...allSubteamsOf(st), edit?.neo_subteam]);
@@ -116,14 +117,14 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                   {locked.has(m.neo_id) && (
                     <ActionForm action={unlockLoginAction}>
                       <input type="hidden" name="neo_no" value={m.neo_no} />
-                      <input type="hidden" name="back" value={back} />
+                      <input type="hidden" name="back" value={backOf(m.neo_no)} />
                       <button className="btn mini" aria-label={`${m.neo_name} 로그인 잠금 풀기`}>잠금 풀기</button>
                     </ActionForm>
                   )}
                   <a className="btn mini" href={"/members" + qs({ ...keep, edit: m.neo_no })} aria-label={`${m.neo_name} 수정`}>수정</a>
                   <ActionForm action={removeMember}>
                     <input type="hidden" name="neo_no" value={m.neo_no} />
-                    <input type="hidden" name="back" value={back} />
+                    <input type="hidden" name="back" value={backOf(m.neo_no, true)} />
                     <DelButton message={delMessage(m)} what={m.neo_name ?? m.neo_id} />
                   </ActionForm>
                 </td>

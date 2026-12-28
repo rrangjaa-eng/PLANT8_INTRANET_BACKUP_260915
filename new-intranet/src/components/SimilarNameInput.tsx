@@ -8,7 +8,7 @@ import { readBizNo, SIMILAR_OK, similarName } from "@/lib/partnerRules";
  * 표시 칸의 값에 본 곳의 번호를 담아 보내므로, 그사이 남이 비슷한 이름을 새로 등록했으면 서버가 다시 묻는다(partnerRules.similarLeft).
  * 이름이 똑같은 곳은 여기서 묻지 않는다: 저장이 따로 막거나(클라이언트) 다른 계좌의 등록으로 받는다(업체).
  */
-export function SimilarNameInput({ label, name, defaultValue, maxLength, what, others, bizNo }: {
+export function SimilarNameInput({ label, name, defaultValue, maxLength, what, others, bizNo, note, noteApart }: {
   label: string; name: string; defaultValue: string; maxLength: number;
   /** 「업체」·「클라이언트」 */
   what: string;
@@ -19,6 +19,8 @@ export function SimilarNameInput({ label, name, defaultValue, maxLength, what, o
    * 같은 양식의 biz_no 칸에서 번호를 바꾸면 따라 바뀌지 않는 남의 등록이 되어 함께 묻는다 (저장 검사 masters.renamedWith 와 같은 규칙)
    */
   bizNo?: string;
+  /** 이름을 바꾸면 무엇이 함께 바뀌는지 안내. noteApart 는 사업자등록번호도 바꿀 때의 안내(다른 계좌 등록이 따라 바뀌지 않는다) */
+  note?: string; noteApart?: string;
 }) {
   const box = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState(defaultValue);
@@ -43,6 +45,7 @@ export function SimilarNameInput({ label, name, defaultValue, maxLength, what, o
   const hits = now && now !== defaultValue.trim() ? others.filter((o) => !(o.along && sameBiz) && o.name.trim() !== now && similarName(o.name, now)) : [];
   const ids = [...new Set(hits.map((h) => h.num))].join(",");
   const names = [...new Map(hits.map((h) => [h.name.trim(), h])).values()];
+  const tell = sameBiz ? note : noteApart ?? note;
   return (
     <>
       <label className="span2">{label}<input ref={box} name={name} defaultValue={defaultValue} required maxLength={maxLength} /></label>
@@ -53,6 +56,7 @@ export function SimilarNameInput({ label, name, defaultValue, maxLength, what, o
           <label className="inline"><input key={ids} type="checkbox" name={SIMILAR_OK} value={ids} required /> 위와 다른 {what}입니다</label>
         </div>
       )}
+      {tell && <small className="muted wide">{tell}</small>}
     </>
   );
 }
