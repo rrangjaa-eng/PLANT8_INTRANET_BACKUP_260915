@@ -146,9 +146,10 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
         {canAdd && <AddRowButton form="bulk">{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
       </div>
       <Flash q={q} />
-      <SyncDropNote refs={[{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트", ...projectDropFix({ can: canEditProject(me, p), here: false, invoice: isMgmt(me) }) }, ...[...lineTitles(all)].map(([pk, t]) => ({ tbl: "QUOTATION_LINE", pk, what: `견적 항목 [${t}]${match && !match.has(pk) ? "(검색 조건 밖)" : ""}`, fix: fixOf.get(pk) ?? "" }))]} />
-      <CarryNote p={p} />
-      <LastEdit of="lines" num={p.pro_num} />
+      {/* 스스로 DB 를 읽는 부품은 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다, 삼-04) */}
+      {await SyncDropNote({ refs: [{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트", ...projectDropFix({ can: canEditProject(me, p), here: false, invoice: isMgmt(me) }) }, ...[...lineTitles(all)].map(([pk, t]) => ({ tbl: "QUOTATION_LINE", pk, what: `견적 항목 [${t}]${match && !match.has(pk) ? "(검색 조건 밖)" : ""}`, fix: fixOf.get(pk) ?? "" }))] })}
+      {await CarryNote({ p })}
+      {await LastEdit({ of: "lines", num: p.pro_num })}
       <p className="note">
         {locked
           ? `*${lockedProject(p)}라 항목을 더하거나 고칠 수 없습니다. 이미 등록된 항목의 페이먼트는 올릴 수 있습니다. 업체명은 관리팀·대표만 고칠 수 있습니다(페이먼트를 올리기 전인 항목).${adjustOnly ? " 관리팀은 「조정 항목 추가」로 바로잡을 수 있습니다(지급 없음, 비고에 사유)." : ""}`

@@ -113,7 +113,7 @@ export const RESERVE_CLOSED = "리저브 메뉴가 닫혀 있습니다. 관리�
  */
 export const clientKeptOnCutover = (num: number) => num > 0 && num < NATIVE_ID_START;
 export const CLIENT_NATIVE_WAIT =
-  "새 인트라넷에서만 만든 클라이언트는 전환 때 없어지므로, 전환 전에는 리저브에 고를 수 없습니다. 예전 인트라넷에 같은 클라이언트를 등록해 15분 뒤 넘어오면 그것을 골라 주세요.";
+  "새 인트라넷에서만 만든 클라이언트는 전환 때 없어지므로, 전환 전에는 리저브에 고를 수 없습니다. 예전 인트라넷에 같은 클라이언트를 등록하고 그 자료가 넘어오면 그것을 골라 주세요.";
 export const PROJECT_NATIVE_WAIT =
   "새 인트라넷에서만 만든 프로젝트는 전환 때 없어지므로, 전환 전에는 리저브에 고를 수 없습니다. 예전 인트라넷의 프로젝트를 골라 주세요.";
 

@@ -4,7 +4,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const user = vi.hoisted(() => ({ now: null as object | null }));
-const state = vi.hoisted(() => ({ blocked: null as string | null, done: false, syncFails: false, sync: null as object | null, settings: { notice: "", noticeUntil: "" } }));
+const state = vi.hoisted(() => ({ blocked: null as string | null, done: false, syncFails: false, sync: null as object | null, cut: null as object | null, settings: { notice: "", noticeUntil: "" } }));
 vi.mock("@/lib/session", () => ({ currentUser: async () => user.now }));
 vi.mock("server-only", () => ({}));
 const old = vi.hoisted(() => ({ is: false }));
@@ -13,13 +13,14 @@ vi.mock("@/lib/settings", () => ({ getSettings: async () => state.settings }));
 vi.mock("@/lib/cutover", () => ({
   savesBlocked: async () => state.blocked,
   cutoverDone: async () => state.done,
+  getCutover: async () => state.cut,
   getSyncState: async () => { if (state.syncFails) throw new Error("표 읽기 실패"); return state.sync; },
   syncHealth: async () => ({ checked: null, failed: null }),
   syncFailing: () => false,
 }));
 import { GET } from "@/app/(app)/site-notes/route";
 import { forgetSiteNotes } from "@/lib/siteNotes";
-import { noticeText, sourceNote, SYNC_LATE_MIN, syncPace, TRIAL_NOTE } from "@/lib/siteNotesText";
+import { noticeText, sourceNote, SYNC_JOB_MAX_MIN, SYNC_LATE_MIN, SYNC_NEXT, syncPace, TRIAL_NOTE } from "@/lib/siteNotesText";
 import { deviceName } from "@/lib/deviceName";
 import { whoLabel } from "@/lib/roles";
 
@@ -29,7 +30,7 @@ describe("모든 화면의 안내", () => {
   beforeEach(() => {
     user.now = { neo_num: 1 };
     old.is = false;
-    Object.assign(state, { blocked: null, done: false, syncFails: false, sync: null, settings: { notice: "", noticeUntil: "" } });
+    Object.assign(state, { blocked: null, done: false, syncFails: false, sync: null, cut: null, settings: { notice: "", noticeUntil: "" } });
     forgetSiteNotes();
   });
   it("로그인한 사람에게 지금 막힌 까닭을 그대로 주고, 풀리면 null(남겨 두지 않는다). 브라우저에도 남기지 않는다", async () => {
@@ -123,12 +124,37 @@ describe("예전 인트라넷 자료 시각(불편-47)", () => {
 describe("자동 실행을 말하는 글(자료 가져오기·전환 화면)", () => {
   const now = new Date("2026-12-28T15:00:00+09:00");
   it("돌고 있을 때만 다음 회차 시각을 말하고, 멎었거나 돈 적이 없으면 돌지 않는다고 한다", () => {
-    expect(syncPace("2026-12-28 14:50:00", now)).toEqual({ stopped: null, next: expect.stringContaining("매시 5·20·35·50분") });
+    expect(syncPace({ checkedAt: "2026-12-28 14:50:00" }, now)).toEqual({ state: "ok", stopped: null, every: "15분마다", next: expect.stringContaining("매시 5·20·35·50분") });
     for (const [at, say] of [["2026-12-28 13:50:00", "2026.12.28 13:50"], [null, "한 번도"]] as const) {
-      const p = syncPace(at, now);
+      const p = syncPace({ checkedAt: at }, now);
+      expect(p.state).toBe("stopped");
       expect(p.stopped).toContain(say);
       expect(p.next).not.toContain("매시");
     }
+  });
+  it("돌면서 계속 실패하는 것(버킷을 못 봄)은 돌지 않는 것이 아니다. 실패도 끊긴 지 오래면 돌지 않는 것이다", () => {
+    const old = "2026-12-28 11:00:00";
+    expect(syncPace({ checkedAt: old, failedAt: "2026-12-28 14:50:00", failing: true }, now)).toEqual({ state: "failing", stopped: null, every: "15분마다", next: SYNC_NEXT });
+    const off = syncPace({ checkedAt: old, failedAt: "2026-12-28 13:35:00", failing: true }, now);
+    expect(off.state).toBe("stopped");
+    expect(off.stopped).toContain("마지막으로 돈 때 2026.12.28 13:35");
+  });
+  it("전환이 50분을 넘겨도 도는 중이다. 작업 한도를 넘겨도 「진행 중」이면 그 회차는 끊긴 것이다", () => {
+    const at = (started_at: string) => syncPace({ checkedAt: started_at, cut: { status: "running", started_at } }, now);
+    expect(at("2026-12-28 14:05:00")).toMatchObject({ state: "running", stopped: null });
+    expect(at("2026-12-28 14:05:00").next).not.toContain("매시");
+    expect(at("2026-12-28 13:30:00").state).toBe("stopped");
+    expect(src("deploy/common.sh")).toContain(`--task-timeout=${SYNC_JOB_MAX_MIN}m`);
+    const s = { imported_ref: "sync/20261228T040000Z.fp.txt", pending_ref: null, checked_at: "2026-12-28 14:05:00" };
+    expect(sourceNote(s, false, now)?.text).toContain("멈췄습니다");
+    expect(sourceNote(s, false, now, null, { status: "running", started_at: s.checked_at })).toMatchObject({ bad: false, text: expect.stringContaining("전환이 진행 중") });
+  });
+  it("도는 주기를 화면 글에 손으로 적지 않는다(syncPace·SYNC_NEXT 하나)", () => {
+    const root = path.join(process.cwd(), "src");
+    const hits = (fs.readdirSync(root, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && f !== path.join("lib", "siteNotesText.ts")).flatMap((f) =>
+      fs.readFileSync(path.join(root, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*/g, "$1").split("\n").filter((l) => /15분|매시 ?\d/.test(l)).map((l) => `${f} ${l.trim()}`));
+    // 예전 서버가 자료를 떠서 보내는 주기(예전 서버의 cron)는 우리 자동 실행과 상관없다
+    expect(hits.filter((x) => !x.includes("예전 인트라넷 서버는 자료가 바뀌었을 때만 15분마다"))).toEqual([]);
   });
 });
 

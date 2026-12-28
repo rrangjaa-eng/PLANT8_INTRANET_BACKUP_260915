@@ -7,6 +7,7 @@ import { audit, recentEditors } from "@/lib/audit";
 import { ackOldInput, cancelCutover, CUTOVER_KEEP, CUTOVER_QUIET_MIN, requestCutover } from "@/lib/cutover";
 import type { Db } from "@/lib/db";
 import { dumpWhen } from "@/lib/syncDump";
+import { SYNC_NEXT } from "@/lib/siteNotesText";
 
 const PAGE = "/settings/sync";
 
@@ -26,7 +27,7 @@ export async function requestCutoverAction(fd: FormData) {
     const bad = await requestCutover(me, shown, str(fd, "seen"), check, (c) =>
       audit(me, { kind: "setting", action: "수정", title: "전환 예약", note: `${dumpWhen(shown)} 예전 인트라넷 자료로. 남기는 것: ${CUTOVER_KEEP}. 시험 자료는 비움` }, c));
     if (bad) redirect(withMsg(PAGE, bad, "error"));
-    redirect(withMsg(PAGE, `전환을 예약했습니다. ${dumpWhen(shown)} 예전 인트라넷 자료로 다음 자동 가져오기 때(보통 15분 안) 시작합니다. 앞 가져오기가 길어지거나 실패하면 늦어질 수 있고, 그동안 저장은 막혀 있습니다. 많이 늦으면 예약을 취소할 수 있습니다. 이 화면을 새로 고치면 진행 상태가 보입니다.`));
+    redirect(withMsg(PAGE, `전환을 예약했습니다. ${dumpWhen(shown)} 예전 인트라넷 자료로 ${SYNC_NEXT} 때 시작합니다. 앞 가져오기가 길어지거나 실패하면 늦어질 수 있고, 그동안 저장은 막혀 있습니다. 많이 늦으면 예약을 취소할 수 있습니다. 이 화면을 새로 고치면 진행 상태가 보입니다.`));
     // 「멈춤」일 때도 다시 예약할 수 있어야 한다(그동안 다른 저장은 막혀 있다). 예약·진행 중 겹침은 requestCutover가 거른다
   }, PAGE, { duringCutover: true });
 }

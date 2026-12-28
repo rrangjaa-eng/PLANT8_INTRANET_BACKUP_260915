@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
-import { canSeeProject, isAdminTeam } from "@/lib/roles";
+import { canSeeProject, isAdminTeam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
+import { snapshot } from "@/lib/db";
 import { qs, sp, idOf } from "@/lib/form";
 import { won } from "@/lib/money";
 import { showDate } from "@/lib/dates";
@@ -26,6 +27,10 @@ export default async function ReservePage({ searchParams }: { searchParams: Prom
   const admin = isAdminTeam(me);
   if (!(await getSettings()).reserveOn) return <ReserveClosed admin={admin} />;
   const q = sp(await searchParams);
+  return snapshot(() => listView(me, admin, q)); // 위 합계와 아래 표를 한 시점으로(삼-04)
+}
+
+async function listView(me: Member, admin: boolean, q: Record<string, string>) {
   const tab: Tab = q.tab === "each" || q.tab === "project" || (q.tab === "manual" && admin) ? (q.tab as Tab) : "client";
   const client = idOf(q.client);
   const [t, gone] = await Promise.all([ledgerTotals(), admin ? orphanCounts() : Promise.resolve(null)]);
@@ -55,10 +60,10 @@ export default async function ReservePage({ searchParams }: { searchParams: Prom
           예전 인트라넷에서 지워진 클라이언트·프로젝트를 가리키는 기록이 있습니다: 계산서 {gone.bills}장 · 발생 프로젝트 {gone.fromGone}건 · 사용 {gone.usesGone}건. 「PO별」에서 빨간 글자를 찾아 수정해 주세요.
         </p>
       )}
-      {tab === "client" && <ClientTab />}
-      {tab === "each" && <EachTab client={client} me={me} />}
-      {tab === "project" && <ProjectTab me={me} />}
-      {tab === "manual" && <ManualTab />}
+      {tab === "client" && (await ClientTab())}
+      {tab === "each" && (await EachTab({ client, me }))}
+      {tab === "project" && (await ProjectTab({ me }))}
+      {tab === "manual" && (await ManualTab())}
     </>
   );
 }

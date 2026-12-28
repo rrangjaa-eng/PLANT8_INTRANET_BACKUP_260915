@@ -19,7 +19,7 @@ import { nativeSql } from "./origin";
 import { KEEP_OLD_ON_CUTOVER, PAYMENT_TABLES } from "./paymentTables";
 import { dumpWhen } from "./syncDump";
 import { showStamp } from "./dates";
-import { SYNC_LATE_MIN, syncLate } from "./siteNotesText";
+import { SYNC_LATE_MIN, SYNC_NEXT, syncLate, type SyncPace, syncPace } from "./siteNotesText";
 
 /**
  * 전환 때 그대로 남는 것. 리저브 장부는 전환 전부터 실제로 쓰는 장부라 비우지 않는다(12-24 사용자 결정 「장부·현황은 지금부터」).
@@ -159,14 +159,14 @@ const ensureRow = () => exec("INSERT IGNORE INTO app_cutover (id, status) VALUES
  */
 export function cutoverRef(status: CutoverStatus | undefined, st: Pick<SyncState, "imported_ref" | "pending_ref" | "checked_at"> | null, now: Date = new Date()): { ref: string } | { why: string } {
   if (st && syncLate(st.checked_at, now))
-    return { why: `자동 가져오기가 ${showStamp(st.checked_at)} 뒤로 돌지 않아(${SYNC_LATE_MIN}분 넘음) 예약할 수 없습니다. 지금 예약하면 저장만 막히고 전환은 시작되지 않습니다. 시스템 담당에게 알려 자동 가져오기가 다시 돈 뒤 예약하세요.` };
+    return { why: `자동 가져오기가 ${showStamp(st.checked_at)} 뒤로 예전 인트라넷 자료를 살펴보지 못해(${SYNC_LATE_MIN}분 넘음) 예약할 수 없습니다. 지금 예약하면 저장만 막히고 전환은 시작되지 않습니다. 시스템 담당에게 알려 자동 가져오기가 다시 된 뒤 예약하세요.` };
   if (status === "broken") {
     const ref = st?.pending_ref ?? st?.imported_ref;
     return ref ? { ref } : { why: "아직 넘어온 예전 인트라넷 자료가 없어 예약할 수 없습니다." };
   }
   if (!st?.imported_ref) return { why: "아직 넘어온 예전 인트라넷 자료가 없어 예약할 수 없습니다. 자동 가져오기가 한 번 성공한 뒤 예약하세요." };
   if (st.pending_ref)
-    return { why: `예전 인트라넷 새 자료(${dumpWhen(st.pending_ref)})가 올라와 아직 반영 전입니다. 다음 자동 가져오기(매시 5·20·35·50분) 뒤에 화면의 시각을 확인하고 다시 예약하세요.` };
+    return { why: `예전 인트라넷 새 자료(${dumpWhen(st.pending_ref)})가 올라와 아직 반영 전입니다. ${SYNC_NEXT} 뒤에 화면의 시각을 확인하고 다시 예약하세요.` };
   return { ref: st.imported_ref };
 }
 
@@ -343,6 +343,10 @@ export async function syncHealth(db: Db = pool()): Promise<SyncHealth> {
 /** 마지막 가져오기가 실패했고 그 뒤 성공한 적이 없나(「자료 가져오기·전환」 화면과 모든 화면 아래 안내가 같이 쓴다) */
 export const syncFailing = ({ checked: c, failed: f }: SyncHealth): boolean =>
   !!f && (!c || f.run_at > c.run_at || (f.run_at === c.run_at && f.id > c.id)); // 같은 초면 나중에 적은 줄
+
+/** 지금 자동 실행이 도는지와 그 글(siteNotesText.syncPace)을 DB 의 기록으로 */
+export const syncPaceOf = (cut: Pick<Cutover, "status" | "started_at"> | null, st: Pick<SyncState, "checked_at"> | null, h: SyncHealth): SyncPace =>
+  syncPace({ checkedAt: st?.checked_at, failedAt: h.failed?.run_at, failing: syncFailing(h), cut });
 
 /* ───── 지금 반영된 예전 인트라넷 자료 (app_sync_state, sql/050) ───── */
 

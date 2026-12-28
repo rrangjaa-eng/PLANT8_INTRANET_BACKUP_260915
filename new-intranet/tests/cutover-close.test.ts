@@ -191,7 +191,7 @@ describe("확인함·예약·취소 저장", () => {
     await exec("UPDATE app_sync_state SET imported_ref = 'sync/a.fp.txt', pending_ref = NULL, checked_at = '2026-12-23 10:00:00' WHERE id = 1");
     const me = { neo_id: "__t", neo_name: "시험" };
     // 자동 가져오기가 멈춰 있으면 받지 않는다: 저장만 막히고 전환을 시작할 회차가 없다
-    expect(await requestCutover(me, "sync/a.fp.txt", cutoverSeen(null))).toMatch(/돌지 않아/);
+    expect(await requestCutover(me, "sync/a.fp.txt", cutoverSeen(null))).toMatch(/살펴보지 못해/);
     expect((await getCutover())?.status).toBe("canceled");
     await exec("UPDATE app_sync_state SET checked_at = ? WHERE id = 1", [nowKst()]);
     const at = cutoverSeen(await getCutover());

@@ -1,5 +1,5 @@
 import "server-only";
-import { cutoverDone, getSyncState, savesBlocked, syncFailing, syncHealth } from "./cutover";
+import { cutoverDone, getCutover, getSyncState, savesBlocked, syncFailing, syncHealth } from "./cutover";
 import { kstTodayIso } from "./dates";
 import { logError } from "./log";
 import { getSettings } from "./settings";
@@ -11,8 +11,8 @@ const KEEP_MS = 30_000;
 let kept: { at: number; value: Promise<SourceNote | null> } | null = null;
 
 async function readSource(): Promise<SourceNote | null> {
-  const [state, health] = await Promise.all([getSyncState(), syncHealth()]);
-  return sourceNote(state, syncFailing(health), new Date(), health.checked?.run_at ?? null);
+  const [state, health, cut] = await Promise.all([getSyncState(), syncHealth(), getCutover()]);
+  return sourceNote(state, syncFailing(health), new Date(), health.checked?.run_at ?? null, cut);
 }
 /** 시험이 값을 바꾼 뒤 바로 다시 읽게 */
 export const forgetSiteNotes = () => { kept = null; };

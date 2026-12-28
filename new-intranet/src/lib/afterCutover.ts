@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { one, pool, type Db } from "./db";
 import { isHiddenCol, isLegacyTable, isLocalOnlyCol, isMoneyCol, LEGACY_MONEY, legacyColLabel, legacyLabel } from "./legacyTables";
-import { getCutover, getSyncState } from "./cutover";
+import { getCutover, getSyncState, syncHealth, syncPaceOf } from "./cutover";
 import { sqlMoney, won } from "./money";
 import { showStamp } from "./dates";
 import { awsSql, cafe24Sql, type OriginTable } from "./origin";
@@ -340,7 +340,7 @@ export async function cutoverReport(before: string, live: string, ref: string, a
 export type AfterPart = "live" | "old";
 export const AFTER_PART_LABEL: Record<AfterPart, string> = { live: "전환 뒤 새 인트라넷에서 바뀐 것", old: "전환 뒤 예전 인트라넷에 들어온 것" };
 /** 견줄 두 자료가 온전하지 않거나 화면에 적힌 비교 결과와 다른 덤프일 때(비교를 마무리하는 중이거나 운영 DB 만 되살린 때) */
-export const OLD_APART = "견줄 자료를 다시 준비하고 있습니다. 다음 자동 가져오기(보통 15분 안) 뒤에 새로 고쳐 주세요. 계속 이러면 예전 인트라넷 자료 파일이 이미 지워진 것이니 시스템 담당에게 알려 주세요.";
+export const oldApart = (next: string) => `견줄 자료를 다시 준비하고 있습니다. ${next} 뒤에 새로 고쳐 주세요. 계속 이러면 예전 인트라넷 자료 파일이 이미 지워진 것이니 시스템 담당에게 알려 주세요.`;
 export async function afterCutoverDiff(part: AfterPart, rowLimit: number | null): Promise<{ diff: TableDiff[] } | { why: string }> {
   const names = syncDbs(await liveDb());
   if (part === "live") {
@@ -354,7 +354,8 @@ export async function afterCutoverDiff(part: AfterPart, rowLimit: number | null)
   // 읽는 사이 바뀌었으면 두 자료가 섞였을 수 있어 이것도 보이지 않는다
   const whole = async () =>
     !!cut.dump_ref && (await dumpRefOf(names.stage)) === cut.dump_ref && (await dumpRefOf(names.oldInput)) === st.old_watched_ref && (await getSyncState())?.old_watched_ref === st.old_watched_ref;
-  if (!(await whole())) return { why: OLD_APART };
+  const apart = async () => ({ why: oldApart(syncPaceOf(cut, st, await syncHealth()).next) });
+  if (!(await whole())) return apart();
   const diff = await diffTables(names.stage, names.oldInput, rowLimit);
-  return (await whole()) ? { diff } : { why: OLD_APART };
+  return (await whole()) ? { diff } : apart();
 }

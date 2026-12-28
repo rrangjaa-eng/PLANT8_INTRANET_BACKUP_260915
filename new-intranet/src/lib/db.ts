@@ -201,6 +201,11 @@ export async function exec(sql: string, params: unknown[] = [], db: Db = pool())
 }
 /** 무엇인가 적은 연결. tx 가 커밋한 뒤 업무 자료를 저장했는지 가른다(once.noteSaved) */
 const wrote = new WeakSet<Db>();
+/**
+ * 이 트랜잭션이 처음에 찾아 잡은 업체(이름 → 번호, masters.holdRefs). 뒤에서 이름으로 다시 찾으면 그사이 등록된 업체가 더해져,
+ * 클라이언트까지 잡은 뒤 업체를 또 잡아 차례가 뒤집힌다. 연결은 다시 쓰이므로 트랜잭션을 열 때 비운다
+ */
+export const heldPartners = new WeakMap<Db, Map<string, number[]>>();
 /** 잠그려고만 적는 문장(값은 바꾸지 않음, 예: repo/teamGate.ts). exec 로 적으면 아무것도 바꾸지 않은 저장도 저장된 것으로 센다 */
 export async function execLock(sql: string, params: unknown[], c: Db): Promise<void> {
   await onDb(c, (x) => x.query({ sql, timeout: DB_LIMITS.queryMs }, params));
@@ -318,6 +323,7 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
     const once = takeToken();
     const attempt = newOnceToken();
     wrote.delete(conn);
+    heldPartners.delete(conn);
     try {
       if (opt.readCommitted) await conn.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
       await conn.beginTransaction();
