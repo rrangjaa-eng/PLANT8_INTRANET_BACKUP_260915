@@ -11,7 +11,7 @@ from pathlib import Path
 
 STATE = Path(os.environ.get("RULE_GUARD_HOME") or Path.home() / ".claude" / "rule-guard")
 MIN_CONTEXT = 80  # 카드 설명의 최소 글자 수(빈칸 빼고)
-REVIEW = r"검토|(?<!프)리뷰|(?<!p)review"  # 프리뷰·preview 는 뺀다
+REVIEW = r"검토|(?<!프)리뷰|(?<!(?<![a-z])p)review"  # 프리뷰와 낱말 preview만 뺀다. 애매하면 묻는 쪽이다
 REPO_LINE = re.compile(r"^[ \t>*-]*검토 저장소:(.*)", re.M)
 NOT_REVIEW = "코드 검토가 아니거나 저장소와 상관없는 일이면 「검토 저장소: 없음」이라고 적으면 지나갑니다."
 SAME_CAUSE = re.compile(r"^[ \t]*같은 원인:[ \t]*(?!<근원>)\S.{4,}", re.M)
@@ -176,7 +176,7 @@ def find_repos(folder, text, agent):
     line, repos = REPO_LINE.search(text), written_repos(text, near)
     if line and all(repos):
         return repos, None
-    if not line and not near:
+    if not line and not near:  # 검토할 커밋이 가까이에 없다
         return [], None
     if not line and not agent:  # 코덱스는 줄이 없으면 도는 저장소를 검토하는 것으로 본다. 변수·파일로 넘긴 글은 읽을 수 없다
         if here or len(near) < 2 or re.search(r"\$[A-Za-z_{(]|<< ", text):

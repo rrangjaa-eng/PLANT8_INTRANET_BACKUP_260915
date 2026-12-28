@@ -173,7 +173,7 @@ class Guard(unittest.TestCase):
     def test_agent_says_whether_it_is_a_review(self):
         """제목 모양으로 짐작하지 않는다. 검토라는 말이 있으면 「검토 저장소:」 줄로 정한다."""
         maybe = [(title, "", "") for title in ("코드 재검토하기", "PR 450 검토 맡기기", "Review PR 450 changes", "저장 쪽 검토 (1/3)", "수정분 재검토", "Code review", "코드 리뷰", "검토 화면 코드 찾기")]
-        maybe += [("고친 부분 확인", "저장 함수를 검토해 줘", ""), ("코드 점검", "검토해 줘", ""), ("파일 찾기", "검토 화면이 어디 있는지 찾아줘", ""), ("x", "", "plant8:gsd-code-reviewer"), ("x", "", "CodeReviewer"), ("CodeReview 요청", "", ""), ("x", "", "codereview"), ("Re-review", "", ""), ("검토 저장소: app 변경분", "", "")]
+        maybe += [("고친 부분 확인", "저장 함수를 검토해 줘", ""), ("코드 점검", "검토해 줘", ""), ("파일 찾기", "검토 화면이 어디 있는지 찾아줘", ""), ("x", "", "plant8:gsd-code-reviewer"), ("x", "", "CodeReviewer"), ("x", "", "AppReviewer"), ("App review", "", ""), ("CodeReview 요청", "", ""), ("x", "", "codereview"), ("Re-review", "", ""), ("검토 저장소: app 변경분", "", "")]
 
         def call(title, prompt, kind, line=""):
             return self.call("Agent", {"description": title, "prompt": f"{prompt}\n{line}", "subagent_type": kind}, self.parent)
