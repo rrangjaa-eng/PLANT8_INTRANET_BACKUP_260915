@@ -85,6 +85,8 @@ h2 { font-size: 14px; margin: 0 0 8px; }
 .panel { background: var(--surface); border: 1px solid var(--line); padding: 8px 10px; }
 .filters { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; border: 0; padding: 0; }
 .filters label { display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: #444; }
+/* 체크 칸은 글자 앞에 한 줄로 */
+.filters label.inline { flex-direction: row; align-items: center; gap: 5px; min-height: 26px; }
 
 input, select, textarea { font: inherit; font-size: 12px; color: #222; background: var(--surface); border: 1px solid #aaa; border-radius: 0; padding: 2px 5px; min-width: 0; height: 26px; }
 select { background: #efefef; }
@@ -714,7 +716,8 @@ td.n.plus { color: #1e7a12; }
   .m-page .ff-body:not([data-open]) { display: none; }
   .m-page form.filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
   .m-page form.filters label { font-size: 12px; gap: 3px; min-width: 0; }
-  .m-page form.filters label input, .m-page form.filters label select { width: 100%; }
+  .m-page form.filters label input:not([type=checkbox]), .m-page form.filters label select { width: 100%; }
+  .m-page form.filters label.wide, .m-page form.filters label.inline { grid-column: 1 / -1; }
 
   /* 반려 사유: 화면 아래에서 올라오는 창. 어두운 바깥을 누르면 닫힌다 */
   .m-page details.reject[open] > summary::before { content: ""; position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.4); cursor: default; }
@@ -886,7 +889,9 @@ td.row-actions > .row-toast { display: block; margin: 0; }
   /* 좁아지면 글자 칸부터 줄이고(60px까지), 그래도 모자라면(칸이 11개인 법인카드를 1,100px 안팎에서 볼 때) 칸을 잘라 겹치지 않고 다음 줄로 넘긴다 */
   form.filters.one > label { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
   form.filters.one > label:has(> input:not([type=date])) { flex: 1 1 60px; max-width: 160px; }
-  form.filters.one > label > input, form.filters.one > label > select { width: 100%; }
+  form.filters.one > label.wide:has(> input) { max-width: 260px; }
+  form.filters.one > label > input:not([type=checkbox]), form.filters.one > label > select { width: 100%; }
+  form.filters.one > label.inline:has(> input) { flex: none; max-width: none; }
   form.filters.one > label > select { padding-left: 3px; padding-right: 0; }
   form.filters.one > label > .date-in > input[type=date] { width: 108px; padding: 2px 3px; }
   form.filters.one > .btn { flex: none; min-width: 0; padding-left: 10px; padding-right: 10px; }

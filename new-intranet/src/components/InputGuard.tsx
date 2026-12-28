@@ -42,6 +42,13 @@ function resetFilters() {
   document.querySelectorAll<HTMLFormElement>("form.filters").forEach((f) => isFilter(f) && f.reset());
 }
 
+/** 주소에서 목록 조건만(쪽·정렬·안내를 뺀 것) */
+const condOf = (query: string) => {
+  const q = new URLSearchParams(withoutFlash(query));
+  for (const k of ["page", "sort", "dir"]) q.delete(k);
+  return q.toString();
+};
+
 type NavEvent = Event & { navigationType: string; destination: { sameDocument: boolean } };
 
 let first = true;
@@ -160,15 +167,19 @@ export function InputGuard() {
       // 정렬 머리글과 「초기화」도 검색과 같이 기록에 남기지 않는다
       const sortLink = !!a.closest("th.sortable");
       const resetLink = !sortLink && isFilter(a.closest("form")) && url.pathname === location.pathname;
+      // 검색 칸 밖에서 같은 목록의 조건을 바꾸는 링크(「전체 보기」·「돌아온 내역 보기」)
+      const condLink = !sortLink && !resetLink && url.pathname === location.pathname && condOf(url.search) !== condOf(location.search) && [...document.forms].some(isFilter);
       if (!leaveOk()) {
         e.preventDefault();
         e.stopImmediatePropagation();
         return;
       }
-      if (url.origin !== location.origin || !(sortLink || resetLink)) return;
+      if (url.origin !== location.origin || !(sortLink || resetLink || condLink)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (sortLink) router.replace(url.pathname + url.search, { scroll: false });
+      // 조건이 바뀌면 화면을 새로 연다: 화면만 갈아 끼우면 검색 칸(특히 고르는 칸)에 앞 조건이 남아 목록과 어긋난다
+      if (condLink) location.assign(url.pathname + url.search);
+      else if (sortLink) router.replace(url.pathname + url.search, { scroll: false });
       else location.replace(url.pathname + url.search);
     };
     // 뒤로·앞으로 가기: 화면이 바뀌기 전에 브라우저가 먼저 알려 주는 navigate 에서 묻는다.

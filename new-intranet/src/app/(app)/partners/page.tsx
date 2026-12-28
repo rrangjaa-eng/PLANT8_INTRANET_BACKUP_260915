@@ -96,7 +96,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
         </ActionForm>
       </div>}
       <form className="filters one" method="get">
-        <label>찾기<input name="q" defaultValue={q.q ?? ""} placeholder="업체명·담당자·예금주·계좌·전화·사업자번호" size={34} maxLength={100} /></label>
+        <label className="wide">찾기<input name="q" defaultValue={q.q ?? ""} placeholder="업체명·담당자·예금주·계좌·전화·사업자번호" size={34} maxLength={100} /></label>
         <label className="inline"><input type="checkbox" name="noacc" value="1" defaultChecked={!!noacc} /> 입금 계좌 없는 업체만</label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>

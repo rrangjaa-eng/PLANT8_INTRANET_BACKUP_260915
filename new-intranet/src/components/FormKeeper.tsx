@@ -85,6 +85,28 @@ const clashes = new Map<El, () => void>();
 const clearClash = (form?: HTMLFormElement) => clashes.forEach((off, el) => (!form || el.form === form || !el.isConnected) && off());
 /** 사람이 손댔고 아직 저장되지 않은 폼. 다른 폼을 저장하고 돌아와도 이 폼의 기준값은 그대로 둔다 */
 const touched = new WeakSet<HTMLFormElement>();
+/**
+ * 서버가 그려 보낸 값(HTML 에 적힌 값). 첫 화면에서만 쓴다: 화면이 다 켜지기 전에(느린 휴대폰) 적은 글자가 있으면
+ * 지금 값은 이미 내 값이라, 그것을 기준값으로 적으면 저장이 거절돼 돌아왔을 때 「내가 안 고친 칸」으로 보여 적은 내용이 사라진다.
+ * 이때는 아직 React 가 칸을 고치기 전이라 defaultValue 를 믿을 수 있다.
+ */
+const servedOf = (el: El, type: string): string | boolean => {
+  if (isBox(type)) return (el as HTMLInputElement).defaultChecked;
+  if (type === "radio") return radios(el).find((r) => r.defaultChecked)?.value ?? "";
+  if (el instanceof HTMLSelectElement) return (Array.from(el.options).find((o) => o.defaultSelected) ?? el.options[0])?.value ?? "";
+  return el.defaultValue;
+};
+/** 첫 화면에서 한 번: 기준값을 서버가 보낸 값으로 적고, 이미 적기 시작한 폼은 적던 중으로 센다 */
+function markServed() {
+  for (const form of posts()) {
+    each(form, (el, _i, type) => {
+      if (SKIP.has(type) || base.has(el)) return;
+      const served = servedOf(el, type);
+      base.set(el, served);
+      if (!Object.is(served, valueOf(el, type))) touched.add(form);
+    });
+  }
+}
 /** fresh: 이미 적은 칸도 지금 값으로 새로 적는다(손댄 폼은 빼고) */
 function markBase(fresh = false) {
   for (const form of posts()) {
@@ -331,7 +353,7 @@ export function FormKeeper() {
     // 늦게 생기는 칸(줄 추가·고르면 열리는 칸)도 처음 보일 때 기준값을 적는다. 되채우기의 감시보다 먼저 만들어 먼저 불린다
     const seenObs = new MutationObserver(() => markBase());
     seenObs.observe(document.body, { childList: true, subtree: true });
-    markBase();
+    markServed();
     const off = listen([
       [window, "submit", onSubmit, true],
       [window, "input", onTouch, true],
