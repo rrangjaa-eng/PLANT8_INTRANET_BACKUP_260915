@@ -82,9 +82,9 @@ def codex_runs(command):
             words = []
             for mark in token:  # 괄호 안에서 옮긴 폴더는 밖에 남지 않는다
                 if mark == "(":
-                    outer.append(folder)
+                    outer.append((folder, last, [*pushed]))
                 elif mark == ")" and outer:
-                    folder = outer.pop()
+                    folder, last, pushed = outer.pop()
     return runs
 
 
@@ -161,12 +161,14 @@ def named_repo(text, near, folder, default):
     글을 낱말·경로 단위로 끊어 하나마다 저장소 하나만 찾는다(경로 속 하위 폴더 이름을 저장소로 보지 않게).
     """
     names, found = {repo.name.lower(): repo for repo in near}, []
-    for word in dict.fromkeys(re.findall(r"[\w.@+/~${}-]+", text, re.A)):
+    for word in dict.fromkeys(re.findall(r"[\w.+/~${}-]+", text, re.A)):
         path = full(word)
         if path.startswith(("../", "./")) or path.startswith("/") and not path.startswith("//"):
             repo = root_of(os.path.join(folder, path))
-        else:  # 이름, 이름으로 시작하는 경로, 주인/이름, 주소
-            repo = next((names[part] for part in re.split(r"/+", word.lower().rstrip(".").removesuffix(".git")) if part in names), None)
+        else:  # 이름, 이름으로 시작하는 경로, 주소(//github.com/주인/이름), 주인/이름. src/app 처럼 저장소 속 폴더면 이름이 아니다
+            parts = re.split(r"/+", word.lower().rstrip(".").removesuffix(".git"))
+            owned = len(parts) == 2 and parts[1] in names and not any(os.path.exists(known / word) for known in near)
+            repo = next((names[part] for part in (parts if word.startswith("//") or owned else parts[:1]) if part in names), None)
         found += [repo] if repo else []
     return default if default in found else next(iter(found), None)
 
@@ -189,7 +191,7 @@ def find_repo(folder, texts):
         return here, None
     names = (near, [here] if here else near)
     repo = next(filter(None, (named_repo(part, known, folder, default) for part, known in zip(texts, names))), None) or default
-    outside = any(os.path.exists(top) for top in re.findall(r"(?<![\w/:.])/\w[\w.-]*", text))  # /tmp/… 는 맞고 GET /orders 는 아니다
+    outside = any(os.path.exists(top) for top in re.findall(r"(?<![\w/:.])/\w[\w.-]*(?=/\w)", text))  # /tmp/글.md 는 맞고 GET /orders, /home 은 아니다
     if repo or len(near) < 2 or outside or re.search(r"\$[A-Za-z_{(]|<< ", text):
         return repo, None  # 변수·파일로 넘긴 글이나 저장소 밖 경로면 알 수 없으니 통과
     return None, (

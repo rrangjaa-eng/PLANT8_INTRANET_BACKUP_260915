@@ -142,6 +142,7 @@ class Guard(unittest.TestCase):
             self.agent("app 재검토", f"{other} 를 참고해"),  # 설명에 적힌 것이 먼저
             self.agent("재검토", f"{self.repo}", other), self.agent("app 재검토", "", other), self.agent("재검토", f"{self.repo}", "/usr"),
             self.agent("재검토", f"{other} 를 참고해 {self.repo} 를 봐줘", self.repo),
+            self.agent("app@claude/x 재검토", "src/CEO_REPORT/index.ts 확인"), self.agent("app@HEAD 재검토", "GET /home 응답 확인"),
             self.agent("검토", "../app 변경 검토", other), self.agent("검토", f"{self.repo}/src/CEO_REPORT/a.ts 검토", other), self.agent("me/app PR 3 재검토"),
             self.agent("재검토", "https://github.com/me/app/pull/3 을 봐줘"), self.agent("재검토", "app 을 봐줘. 로그: GET /" + "x" * 5000),
             self.bash(f"pushd ../CEO_REPORT && git status && popd && {codex} 검토"), self.bash(f"cd ../CEO_REPORT; cd -; {codex} 검토"),
@@ -155,6 +156,7 @@ class Guard(unittest.TestCase):
     def test_many_repos_never_blames_the_wrong_one(self):
         """app에 기록 없는 커밋이 있어도 다른 저장소의 검토는 막지 않는다."""
         other = self.add_repo("CEO_REPORT")
+        (other / "src" / "app").mkdir(parents=True)
         self.assertIsNone(self.agent("app 검토"))
         self.commit("고침")
         codex = f"codex exec {OK}"
@@ -163,6 +165,8 @@ class Guard(unittest.TestCase):
             self.agent("CEO_REPORT 검토", "", self.repo), self.agent("CEO_REPORT 검토", f"{self.repo} 를 참고해"), self.agent("검토", "app을 참고해", other),
             self.agent("검토", "web-app, app.py, my_app 을 봐줘", other), self.bash(f"cd CEO_REPORT && {codex} 검토", self.parent), self.bash(f"{codex} -C {other} 검토", self.repo),
             self.bash(f"{codex} '{self.repo} 를 참고해 검토'", other),
+            self.agent("CEO_REPORT@main 검토", "src/app/page.tsx 확인"), self.agent("검토", "src/app 폴더와 CEO_REPORT 를 봐줘"),
+            self.bash(f"cd ../CEO_REPORT; (cd ../app && cd src && git status); cd -; {codex} 검토", other),
             self.agent("검토", "../CEO_REPORT 변경 검토", self.repo), self.agent("검토", f"{other}/src/app/a.ts 검토", self.repo),
             self.agent("검토", "CEO_REPORT/src/app/a.ts 를 봐줘"), self.bash(f"pushd ../app && git status && popd && {codex} 검토", other),
             self.agent("검토", "/tmp/files/문서.md 를 봐줘"), self.agent("문구 검토", "저장소 없음. app 제품 이름을 봐줘"),
@@ -180,7 +184,7 @@ class Guard(unittest.TestCase):
         self.git("init", "-q", repo=self.parent / ".cache")
         self.assertIsNone(self.agent("검토"))  # 숨은 폴더는 세지 않아 저장소가 하나다
         self.add_repo("CEO_REPORT")
-        for stopped in (self.agent("검토", "바뀐 곳을 봐줘"), self.agent("검토", "GET /orders 응답을 봐줘"), self.bash(f"codex exec {OK} 검토", self.parent)):
+        for stopped in (self.agent("검토", "바뀐 곳을 봐줘"), self.agent("검토", "GET /orders 응답을 봐줘"), self.agent("검토", "GET /home 응답을 봐줘"), self.bash(f"codex exec {OK} 검토", self.parent)):
             self.assertIn("CEO_REPORT, app", stopped or "")
         self.assertIsNone(self.agent("문서 정리", "바뀐 곳을 봐줘"))
 
