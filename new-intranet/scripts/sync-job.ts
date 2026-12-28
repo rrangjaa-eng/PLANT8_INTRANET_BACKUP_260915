@@ -42,8 +42,7 @@ import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import { dropCutoverConstraints, ensureCutoverConstraints } from "../src/lib/constraints";
 import { restoreHeld } from "../src/lib/restoreHold";
 import bucketFolders from "../deploy/bucket-folders.json";
-import { URGENT_LABEL } from "../src/lib/deployWindow";
-import { deployLag, PR_FILES, type ChangedFile, type Compare } from "../src/lib/deployLag";
+import { deployLag, urgentAtMerge, type ChangedFile, type Compare, type LabelEvent, type MergedPull } from "../src/lib/deployLag";
 
 const env = (k: string) => {
   const v = process.env[k];
@@ -667,14 +666,14 @@ export async function runOnce() {
 export async function checkDeployLag(now = new Date(), get: typeof fetch = fetch) {
   if (now.getUTCMinutes() >= 15) return;
   const repo = process.env.CODE_REPO;
-  // 직원 접속을 받는 웹의 커밋(deploy/common.sh note_web_commit). 이 작업 자신의 커밋(APP_COMMIT)은 접속을 못 넘긴 배포에서도 새것이다
+  // 직원 접속을 받는 웹의 커밋(deploy/common.sh follow_web). 이 작업 자신의 커밋(APP_COMMIT)은 접속을 못 넘긴 배포에서도 새것이다
   const commit = process.env.WEB_COMMIT || process.env.APP_COMMIT;
   if (!repo || !commit || commit === "unknown") return log("운영 커밋(WEB_COMMIT)·저장소(CODE_REPO)를 몰라 배포 뒤처짐을 보지 않았습니다");
   const base = `${process.env.GITHUB_API_BASE || "https://api.github.com"}/repos/${repo}`;
   const headers = { Accept: "application/vnd.github+json", "User-Agent": "intranet-sync" };
   let r: Response;
   try {
-    r = await get(`${base}/compare/${commit}...main`, { headers, signal: AbortSignal.timeout(15_000) });
+    r = await get(`${base}/compare/${commit}...main?per_page=100`, { headers, signal: AbortSignal.timeout(15_000) });
   } catch (e) {
     return log(`배포 뒤처짐을 보지 못했습니다(GitHub 접속 실패: ${e instanceof Error ? e.message : e})`);
   }
@@ -686,11 +685,32 @@ export async function checkDeployLag(now = new Date(), get: typeof fetch = fetch
     if (!x.ok) throw new Error(`GitHub 답 ${x.status}`);
     return (await x.json()) as T;
   };
-  const lag = await deployLag((await r.json()) as Compare, commit, now, {
-    until: async (sha) => (await more<Compare>(`${base}/compare/${commit}...${sha}`)).files ?? [],
-    files: (pr) => more<ChangedFile[]>(`${base}/pulls/${pr}/files?per_page=${PR_FILES}`),
-    urgent: async () => new Map((await more<{ number: number; merge_commit_sha?: string | null; merged_at?: string | null; labels?: { name: string }[] }[]>(`${base}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100`))
-      .flatMap((p) => (p.merged_at && p.merge_commit_sha && p.labels?.some((l) => l.name === URGENT_LABEL) ? [[p.merge_commit_sha, p.number] as const] : []))),
+  /** 100개씩 끝까지(또는 done 이 그만이라고 할 때까지) 읽는다. 다 읽지 못하면 모자란 채로 판정하지 않고 오류로 끝낸다 */
+  const pages = async <T>(p: string, done: (page: T[]) => boolean = () => false) => {
+    const out: T[] = [];
+    for (let n = 1; n <= 30; n++) {
+      const x = await more<T[]>(`${p}${p.includes("?") ? "&" : "?"}per_page=100&page=${n}`);
+      out.push(...x);
+      if (x.length < 100 || done(x)) return out;
+    }
+    throw new Error("GitHub 목록이 너무 길어 끝까지 읽지 못함");
+  };
+  // 커밋은 100개씩, 바뀐 파일은 첫 쪽에만 온다. 커밋을 끝까지 모아야 오래 밀린 것이 빠지지 않는다
+  const cmp = (await r.json()) as Compare;
+  for (let n = 2; (cmp.commits?.length ?? 0) < (cmp.total_commits ?? 0); n++) {
+    const next = (await more<Compare>(`${base}/compare/${commit}...main?per_page=100&page=${n}`)).commits ?? [];
+    if (!next.length) throw new Error("GitHub 커밋 목록을 끝까지 읽지 못함");
+    cmp.commits!.push(...next);
+  }
+  const lag = await deployLag(cmp, commit, now, {
+    until: async (sha) => (await more<Compare>(`${base}/compare/${commit}...${sha}?per_page=1`)).files ?? [],
+    files: (pr) => pages<ChangedFile>(`${base}/pulls/${pr}/files`),
+    // 합친 뒤에 고쳐진 PR 도 고친 때가 합친 때보다 뒤라, 고친 때 차례로 since 까지 읽으면 그 뒤에 합친 PR 이 모두 들어 있다
+    urgent: async (since) => {
+      const pulls = await pages<MergedPull>(`${base}/pulls?state=closed&base=main&sort=updated&direction=desc`, (p) => Date.parse(p.at(-1)!.updated_at ?? "") < since);
+      const events = await pages<LabelEvent>(`${base}/issues/events`, (e) => Date.parse(e.at(-1)!.created_at) < since);
+      return urgentAtMerge(pulls, events);
+    },
   });
   if (lag) warn(lag);
 }
