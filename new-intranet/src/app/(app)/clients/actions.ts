@@ -3,9 +3,10 @@ import { reserveBillsOfClient } from "@/lib/repo/reserve";
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { clientByCode, clientByName, clientProjectCount, deleteClient, getClient, insertClient, similarClients, updateClient } from "@/lib/repo/masters";
+import { CLIENT_VER, clientByCode, clientByName, clientProjectCount, deleteClient, getClient, insertClient, similarClients, updateClient } from "@/lib/repo/masters";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
+import { checkSeen } from "@/lib/fresh";
 import type { Db } from "@/lib/db";
 import { josa } from "@/lib/josa";
 import { similarLeft, similarNote, similarOk } from "@/lib/partnerRules";
@@ -22,11 +23,14 @@ export async function saveClient(fd: FormData) {
     const back = backTo(fd, "/clients");
     const me = await requireUser();
     const id = num(fd, "num");
+    // 두 번째 전송인지, 그사이 지워졌거나 남이 고쳤는지를 적은 값보다 먼저 본다(5차 검토 54·80). 지문은 저장할 때 잠근 뒤 다시 본다
+    if (!id && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
+    const cur = id ? await getClient(id) : undefined;
+    if (id && !cur) redirect(withMsg(back, "이미 삭제된 클라이언트입니다.", "error"));
+    if (cur) checkSeen(str(fd, "_ver", 40), cur, CLIENT_VER);
     const name = text(fd, "partner_name", 45, "클라이언트명");
     const code = text(fd, "partner_id", 45, "코드");
     if (!code || !name) throw new FormError("클라이언트명과 코드를 입력해 주세요.");
-    const cur = id ? await getClient(id) : undefined;
-    if (id && !cur) redirect(withMsg(back, "이미 삭제된 클라이언트입니다.", "error"));
     /** 겹치는 코드·이름은 클라이언트 저장 차례를 잡은 뒤에 본다: 두 사람이 동시에 등록해도 뒤 사람이 앞 사람 것을 본다 */
     const check = async (c: Db) => {
       const dup = await clientByCode(code, id, c);
@@ -46,7 +50,6 @@ export async function saveClient(fd: FormData) {
       const did = [named ? `새 이름으로 ${named}건` : "", moved ? `새 코드로 ${moved}건` : ""].filter(Boolean).join(", ");
       redirect(withMsg(back, "저장했습니다." + (did ? ` 이 클라이언트의 프로젝트도 ${did} 바꿨습니다.` : "") + (locked ? ` 관리팀·대표 승인이 끝난 프로젝트 ${locked}건은 예전 이름 그대로 두었습니다.` : "")));
     }
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
     await insertClient(name, code, (c, id) => audit(me, { kind: "client", action: "추가", num: id, title: name, after: { partner_name: name, partner_id: code } }, c), check);
     redirect(withMsg(back, "등록했습니다."));
   }, "/clients");
