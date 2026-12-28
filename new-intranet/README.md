@@ -196,7 +196,7 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
 | --- | --- |
 | 그대로 남음 | 시스템 설정(`app_setting`), 새 인트라넷에서 바꾼 비밀번호(`app_member_auth`), 변경 기록(`app_audit_log`), 새 인트라넷에서 고친 업체 은행·계좌번호·예금주(`app_partner_account`), 비용 분류 사용 중지 표시(`app_cate_off`, 전환으로 없어진 분류의 것은 치움) |
 | 예전 인트라넷 것으로 바뀜 | 옛 표 전부: 프로젝트·견적 항목·페이먼트·법인카드 사용·직원·업체·클라이언트·법인카드·비용 분류. 새 인트라넷에서 시험으로 만들거나 고친 것은 사라진다(새로 만든 비용 분류 포함). 그 뒤 cafe24 인트라넷 자료를 다시 넣는다 |
-| 모두 지워짐 | 이월(`app_project_carry`), 회계 원장 대조표(`app_ledger`), 지급예정일(`app_payment_due`), 페이먼트에 나눠 둔 계좌(`app_payment_account`), 지급희망일 사유(`app_payment_note`), 확정 금액(`app_payment_amount`, 저장할 때의 지급 금액·세금 구분을 같이 적어 두고 예전 인트라넷에서 그 둘이 바뀌어 들어오면 보이지 않고 가져온 뒤 정리에서 지움), 세금 식 바꾸기 전 금액(`app_payment_calc`, 새 인트라넷에서 만든 페이먼트 것만. 예전 인트라넷·구버전(cafe24) 페이먼트 것은 전환 뒤에도 같은 건이라 남김. cafe24 페이먼트는 다시 넣을 때 번호가 바뀌므로 새 번호로 옮겨 붙임), 결재·반려 메일·가져오기 기록, 번호 발급 기록, 두 번 눌림 방지 표. 시험 자료의 번호에 붙은 값이라 남기면 다른 자료에 잘못 붙는다(목록은 `src/lib/cutover.ts`의 `CUTOVER_WIPE`, 페이먼트에 붙는 표는 `src/lib/paymentTables.ts`) |
+| 모두 지워짐 | 이월(`app_project_carry`), 회계 원장 대조표(`app_ledger`), 지급예정일(`app_payment_due`), 페이먼트에 나눠 둔 계좌(`app_payment_account`), 지급희망일 사유(`app_payment_note`), 확정 금액(`app_payment_amount`, 저장할 때의 지급 금액·세금 구분을 같이 적어 두고 예전 인트라넷에서 그 둘이 바뀌어 들어오면 보이지 않고 가져온 뒤 정리에서 지움), 세금 식 바꾸기 전 금액(`app_payment_calc`, 새 인트라넷에서 만든 페이먼트 것만. 예전 인트라넷·구버전(cafe24) 페이먼트 것은 전환 뒤에도 같은 건이라 남김. cafe24 페이먼트는 다시 넣을 때 번호가 바뀌므로 새 번호로 옮겨 붙임), 결재·반려 메일·가져오기 기록, 번호 발급 기록, 두 번 눌림 방지 표(남는 리저브 장부를 만든 것은 남김). 시험 자료의 번호에 붙은 값이라 남기면 다른 자료에 잘못 붙는다(목록은 `src/lib/cutover.ts`의 `CUTOVER_WIPE`, 페이먼트에 붙는 표는 `src/lib/paymentTables.ts`) |
 
 순서:
 

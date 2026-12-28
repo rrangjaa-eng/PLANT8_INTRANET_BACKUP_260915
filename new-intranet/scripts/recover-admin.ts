@@ -10,9 +10,7 @@
  * 다른 직원·자료는 건드리지 않는다. 한 일은 변경 기록에 남긴다. 비밀번호는 명령줄에 남지 않게 환경 변수로만 받는다.
  */
 import { audit } from "../src/lib/audit";
-import { getCutover, savesBlocked } from "../src/lib/cutover";
 import { pool } from "../src/lib/db";
-import { enterSave } from "../src/lib/saveGate";
 import { getMemberById, insertMember, MEMBER_VER, updateMember } from "../src/lib/repo/members";
 import { verOf } from "../src/lib/ver";
 import { ADMIN_SUBTEAM, leaderKeyForSubteam, teamOfSubteam } from "../src/lib/roles";
@@ -50,12 +48,7 @@ export async function recoverAdmin(id: string, pass: string): Promise<{ created:
 async function main() {
   const id = (process.argv[2] ?? "").trim();
   await applyAppTables();
-  // 직원 저장과 같은 관문을 지난다: 전환·되살리기가 자료를 바꾸는 동안 고친 계정은 사라진다.
-  // 전환이 「멈춤」이면 지금 도는 것이 없고, 관리팀 계정이 있어야 다시 예약할 수 있으므로 받는다
-  const leave = await enterSave();
-  const why = leave ? null : await savesBlocked();
-  if (why && (await getCutover())?.status !== "broken") throw new Error(why);
-  const r = await recoverAdmin(id, process.env.RECOVER_PASS ?? "").finally(() => leave?.());
+  const r = await recoverAdmin(id, process.env.RECOVER_PASS ?? "");
   if (r.created) console.log(`완료: ${id} 아이디가 없어 관리팀 계정을 새로 만들었습니다. 로그인한 뒤 직원현황에서 이름·메일을 고쳐 주세요.`);
   else {
     console.log(`완료: ${r.before?.neo_name} (${id}) 계정을 관리팀으로 되돌리고 비밀번호를 새로 정했습니다.`);

@@ -255,7 +255,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             {pick && editors.length > 0 && (
               <p className="flash error" role="alert">
                 최근 {CUTOVER_QUIET_MIN}분 안에 새 인트라넷에서 저장한 사람이 있습니다: <b>{editors.map((e) => e.name).join(", ")}</b> ({editors.length}명).
-                지금 예약하면 이 사람들도 전환이 끝날 때까지(최대 15분 기다린 뒤 20분쯤) 저장하지 못합니다. 입력을 멈추게 한 뒤 예약하세요.
+                지금 예약하면 이 사람들도 전환이 끝날 때까지 저장하지 못합니다(보통 15분 안에 시작해 20분쯤. 앞 가져오기가 길어지거나 실패하면 더 늦어질 수 있음). 입력을 멈추게 한 뒤 예약하세요.
               </p>
             )}
             {pick && (
