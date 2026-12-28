@@ -302,7 +302,7 @@ describe("견적 항목", () => {
     const [a, b] = [await add(), await add()];
     const vers = await Promise.all([a, b].map(async (n) => verOf(await getLine(n), LINE_VER)));
     const one2 = ["1", "1"];
-    expect(await say(saveLinesBulk, owner, { pro_num: pro, l_num: [String(a), String(b)], l_ver: vers, l_price: ["5"], l_qty: one2, l_days: one2, l_execute: one2, l_company: ["", ""], l_remark: ["", ""] })).toContain("칸이 어긋났습니다");
+    expect(await say(saveLinesBulk, owner, { pro_num: pro, _once: newOnceToken(), l_num: [String(a), String(b)], l_ver: vers, l_price: ["5"], l_qty: one2, l_days: one2, l_execute: one2, l_company: ["", ""], l_remark: ["", ""] })).toContain("칸이 어긋났습니다");
     expect((await listLines(pro)).map((l) => l.quo_price)).toEqual([100, 100]);
   });
 });
