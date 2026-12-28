@@ -447,6 +447,6 @@
 | 2026-12-28 | 검토 | 떠나면 잃는 일이 있는 부품은 holdLeave 로 등록하고, 떠날지 묻는 곳은 InputGuard 한 곳이다. 내려받기는 먼저 받을 수 있는지 묻고(check=1) 안 되면 단추 곁에 알린다 | src/lib/unsaved.ts, src/components/InputGuard.tsx, src/components/Download.tsx |
 | 2026-12-29 | 결정 | 페이먼트의 변경 기록(증빙을 추가·제외한 기록 포함)은 증빙 파일과 같이 7년 보관한다. 나머지 변경 기록은 5년, 「열람」은 1년 그대로 | src/lib/audit.ts KEEP·pruneAudit, sql/095_audit_kind_date.sql |
 | 2026-12-29 | 결정 | 증빙은 「증빙 모두 받기」만 「열람」으로 남기고, 하나씩 여는 것은 남기지 않는다 | src/app/(app)/projects/[id]/files/route.ts |
-| 2026-12-29 | 검토 | 저장된 페이먼트 한 건은 화면·인쇄본·증빙 바로 보기가 모두 readPayment 하나로, 한 시점의 값으로 읽는다(db.snapshot). 합계와 내역을 함께 보이는 리저브 화면 3곳도 같다 | src/lib/repo/paymentRead.ts, src/lib/db.ts |
+| 2026-12-29 | 검토 | 저장된 페이먼트 한 건은 화면·인쇄본·증빙 바로 보기가 모두 readPayment 하나로, 한 시점의 값으로 읽는다(db.snapshot). 견적서·실행가·결재 대기·페이먼트 목록과 리저브 화면 3곳도 같다: 함께 바뀌는 값을 보이는 곳은 읽는 곳을 snapshot 으로 감싼다 | src/lib/repo/paymentRead.ts, src/lib/db.ts |
 | 2026-12-29 | 검토 | 답이 끊긴 것은 실패가 아니라 모름으로 다룬다: 증빙 올리기, 자료 가져오기·백업이 끝났는지 묻기, 반려 메일 | src/lib/fileClient.ts, scripts/sync-job.ts waitOperation, src/lib/mail.ts mailUnsure |
 | 2026-12-29 | 검토 | 오래된 휴대폰에 없는 브라우저 기능은 lib/browser.ts·lib/uuid.ts 에서만 부른다. 화면 코드가 바로 부르면 시험이 막는다 | src/lib/browser.ts, tests/old-browser.test.ts |

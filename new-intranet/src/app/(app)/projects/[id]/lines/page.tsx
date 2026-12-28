@@ -1,3 +1,4 @@
+import { snapshot } from "@/lib/db";
 import Link from "next/link";
 import { PopForm, PopLink } from "@/components/Pop";
 import { requireUser } from "@/lib/session";
@@ -37,24 +38,26 @@ export default async function LinesPage(props: {
   const me = await requireUser();
   const { id } = await props.params;
   const q = sp(await props.searchParams);
-  const p = await projectFor(me, idOf(id));
   const f = { cate1: q.cate1, cate2: q.cate2, company: q.company };
   const sort = parseSort(q, LINE_SORT);
-  const [lines, used, payments, { c1, c2 }, partners] = await Promise.all([
-    listLines(p.pro_num, f, sort),
-    usedCategories(p.pro_num),
-    paymentsForProject(p.pro_num),
-    // 사용 중지한 분류는 고르는 칸에서 뺀다. 이미 그 분류가 적힌 줄은 저장된 이름 그대로 보인다(LineCells)
-    pickableCates(),
-    listPartners("", 0, 5000),
-  ]);
+  // 항목·페이먼트·법인카드 사용은 저장 한 번에 함께 바뀌므로 한 시점의 값으로 읽는다
+  const { p, lines, used, payments, c1, c2, partners, canOpenPay, cardNums } = await snapshot(async () => {
+    const p = await projectFor(me, idOf(id));
+    const [lines, used, payments, { c1, c2 }, partners] = await Promise.all([
+      listLines(p.pro_num, f, sort),
+      usedCategories(p.pro_num),
+      paymentsForProject(p.pro_num),
+      // 사용 중지한 분류는 고르는 칸에서 뺀다. 이미 그 분류가 적힌 줄은 저장된 이름 그대로 보인다(LineCells)
+      pickableCates(),
+      listPartners("", 0, 5000),
+    ]);
+    return { p, lines, used, payments, c1, c2, partners, canOpenPay: await visiblePaymentNums(me, payments), cardNums: await cardNumsForProject(p.pro_num) };
+  });
   // 줄을 담은 페이먼트. 묶였는지는 줄 상태 칸이 아니라 이것으로 본다(lineStateOf)
   const payOf = payByLine(payments);
   const payFor = (l: { num: number }) => payOf.get(l.num) ?? null;
-  const canOpenPay = await visiblePaymentNums(me, payments);
   const hasFiles = payments.some((x) => canOpenPay.has(x.num) && !!x.body_files && !x.body_files.startsWith("0:"));
   // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
-  const cardNums = await cardNumsForProject(p.pro_num);
   const cardDel = isMgmt(me) && !projectLocked(p);
   const locked = projectLocked(p);
   // 잠긴 프로젝트에도 관리팀은 조정 줄을 더할 수 있다. 「줄 추가」로 나오는 새 줄은 「조정」이 켜진 채 고정된다

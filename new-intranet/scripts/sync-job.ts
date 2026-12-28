@@ -110,14 +110,18 @@ async function deleteObject(bucket: string, name: string) {
 /**
  * Cloud SQL 이 시킨 일을 마칠 때까지 기다린다. 물어본 답이 끊기거나 5xx 로 오면 모르는 것이지 실패가 아니다:
  * 일은 계속 돌고 있으므로 다시 묻는다(실패로 보고 멈추면 전환이 「실패」로 적힌 채 뒤에서 자료가 바뀐다). 실패는 끝났다는 답에 오류가 있을 때뿐이다.
+ * 횟수가 아니라 시간으로 끊고, 한 번 묻는 것도 30초까지만 기다린다(답이 늦기만 해도 정한 시간을 넘겨 작업이 통째로 꺼지지 않게).
  */
 async function waitOperation(project: string, op: string, what: string, minutes: number) {
   let unsure = "";
-  for (let i = 0; i < minutes * 12; i++) {
+  const until = Date.now() + minutes * 60_000;
+  for (;;) {
     await new Promise((res) => setTimeout(res, Number(process.env.POLL_MS || 5000)));
+    const left = until - Date.now();
+    if (left <= 0) break;
     let j: { status: string; error?: { errors?: { message: string }[] } };
     try {
-      const s = await gcpFetch(`${SQLADMIN}/v1/projects/${project}/operations/${op}`);
+      const s = await gcpFetch(`${SQLADMIN}/v1/projects/${project}/operations/${op}`, { signal: AbortSignal.timeout(Math.min(left, Number(process.env.POLL_LIMIT_MS || 30_000))) });
       if (!s.ok) throw new Error(`${s.status} ${(await s.text()).slice(0, 200)}`);
       j = (await s.json()) as typeof j;
       unsure = "";

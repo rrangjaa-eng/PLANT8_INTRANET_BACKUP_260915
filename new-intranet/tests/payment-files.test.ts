@@ -164,6 +164,7 @@ describe("페이먼트에 붙이고 빼기", () => {
   afterAll(async () => {
     if (up) {
       await exec("DELETE FROM app_payment_file WHERE pay_num IN (SELECT num FROM QUOTATION_PAYMENT WHERE pro_num = ?)", [pro]);
+      await exec("DELETE FROM app_payment_account WHERE pay_num IN (SELECT num FROM QUOTATION_PAYMENT WHERE pro_num = ?)", [pro]);
       await exec("DELETE FROM app_payment_line WHERE pay_num IN (SELECT num FROM QUOTATION_PAYMENT WHERE pro_num = ?)", [pro]);
       for (const t of ["QUOTATION_PAYMENT", "QUOTATION_LINE", "fone_project", "app_audit_log"]) await exec(`DELETE FROM ${t} WHERE pro_num = ?`, [pro]);
       await exec("DELETE FROM app_file WHERE by_id LIKE '\\_\\_tf%'");
@@ -230,6 +231,8 @@ describe("페이먼트에 붙이고 빼기", () => {
     const page = fs.readFileSync(path.join(__dirname, "../src/app/(app)/payments/request/page.tsx"), "utf8");
     expect(page).toContain("await readPayment(");
     expect(page).not.toMatch(/\b(getPayment|paymentAccount|paymentAmount|frozenCalcs|dueOf|dateReasonOf|filesOfPayment|signers|approvalLog)\(/);
+    // 행사명·클라이언트도 따로 다시 읽지 않는다
+    expect(page).toContain("got ? projectOk(me, got.project)");
   });
 
   it("저장이 되돌아가면 저장 전 파일로 그대로 남는다", async (ctx) => {

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { nowKst } from "./dates";
 import { DuplicateSubmit, giveBack, takeToken, tokenWritten } from "./once";
@@ -136,9 +137,14 @@ export async function takeConn(p: Pool = pool(), limitMs: number = DB_LIMITS.acq
   }
 }
 
+/** 지금 열려 있는 한 시점 읽기(snapshot). 끝난 뒤 늦게 온 질의는 묶음에서 새 연결을 받는다 */
+const snaps = new AsyncLocalStorage<{ conn: PoolConnection; open: boolean }>();
+
 /** 연결 묶음(pool)으로 부른 질의도 연결 받기 한도를 지킨다. 트랜잭션 연결을 넘기면 그 연결로 바로 */
 async function onDb<T>(db: Db, run: (c: Db) => Promise<T>): Promise<T> {
   if (!("getConnection" in db)) return run(db);
+  const snap = snaps.getStore();
+  if (snap?.open) return run(snap.conn);
   const c = await takeConn(db);
   try {
     return await run(c);
@@ -221,16 +227,19 @@ export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { n
 
 /**
  * 여러 표를 한 시점의 값으로 읽는다(읽기만). 표마다 따로 읽으면 그사이 끝난 저장이 끼어 옛 값과 새 값이 한 화면에 섞인다.
- * 저장이 아니므로 두 번 눌림 방지 표(once.ts)를 가져가지 않는다. 안에서는 받은 연결만 쓴다.
+ * 안에서 부른 rows·one 은 연결을 넘기지 않아도 이 시점으로 읽으므로, 화면은 읽는 곳을 이것으로 감싸기만 하면 된다.
+ * 저장이 아니므로 두 번 눌림 방지 표(once.ts)를 가져가지 않는다. 읽기만 열려 있어 안에서 exec 로 쓰면 DB 가 거절한다.
  */
 export async function snapshot<T>(fn: (conn: PoolConnection) => Promise<T>): Promise<T> {
   const conn = await takeConn();
+  const at = { conn, open: true };
   let broken = false;
   try {
     await conn.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
     await conn.query("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY");
-    return await fn(conn);
+    return await snaps.run(at, () => fn(conn));
   } finally {
+    at.open = false;
     // 읽기뿐이라 되돌릴 것은 없다. 트랜잭션을 못 닫은 연결은 옛 사진을 쥔 채 남으므로 버린다
     await conn.rollback().catch(() => {
       broken = true;

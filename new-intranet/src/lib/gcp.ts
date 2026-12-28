@@ -7,18 +7,20 @@ export const storageBase = () => process.env.STORAGE_BASE || "https://storage.go
 const metadataBase = () => process.env.METADATA_BASE || "http://metadata.google.internal";
 
 let cached: { v: string; exp: number } | undefined;
-export async function gcpToken(): Promise<string> {
+/** 토큰 서버는 같은 기계 안이라 금방 답한다. 10초 안에 답이 없으면 끊는다 */
+export async function gcpToken(signal?: AbortSignal | null): Promise<string> {
   if (process.env.GCP_TOKEN) return process.env.GCP_TOKEN;
   if (cached && cached.exp > Date.now() + 60_000) return cached.v;
-  const r = await fetch(`${metadataBase()}/computeMetadata/v1/instance/service-accounts/default/token`, { headers: { "Metadata-Flavor": "Google" } });
+  const r = await fetch(`${metadataBase()}/computeMetadata/v1/instance/service-accounts/default/token`, { headers: { "Metadata-Flavor": "Google" }, signal: AbortSignal.any([AbortSignal.timeout(10_000), ...(signal ? [signal] : [])]) });
   if (!r.ok) throw new Error(`토큰 실패 ${r.status}`);
   const j = (await r.json()) as { access_token: string; expires_in: number };
   cached = { v: j.access_token, exp: Date.now() + (j.expires_in || 0) * 1000 };
   return j.access_token;
 }
 
+/** init.signal 로 준 제한은 토큰을 받는 시간까지 함께 잰다 */
 export async function gcpFetch(url: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${await gcpToken()}` } });
+  return fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${await gcpToken(init.signal)}` } });
 }
 
 export const objectUrl = (bucket: string, name: string) => `${storageBase()}/storage/v1/b/${bucket}/o/${encodeURIComponent(name)}`;

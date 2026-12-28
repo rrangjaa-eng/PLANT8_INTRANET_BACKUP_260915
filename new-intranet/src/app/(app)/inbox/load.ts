@@ -1,3 +1,4 @@
+import { snapshot } from "@/lib/db";
 import { isAdminTeam, type Member } from "@/lib/roles";
 import { paymentActions, paymentStuckNoLeader, projectActions, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
@@ -21,7 +22,9 @@ export type ProItem = { p: ProjectRow; action: ProjectAction; label: string; see
  * 결재 대기에 보일 것을 모은다. 누가 무엇을 결재할 수 있는지는 목록 화면과 같은 규칙(rules.ts paymentActions·projectActions)으로 정한다.
  * 여기서 새로 정하는 권한은 없다.
  */
-export async function loadInbox(me: Member) {
+export const loadInbox = (me: Member) => snapshot(() => readInbox(me));
+/** 목록·건수·사유·계좌 표시를 모두 한 시점의 값으로 읽는다(loadInbox) */
+async function readInbox(me: Member) {
   const adminTeam = isAdminTeam(me);
   const none = { list: [] as ProjectRow[], total: 0 };
 

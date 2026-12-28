@@ -1,3 +1,4 @@
+import { snapshot } from "@/lib/db";
 import { kstYear } from "@/lib/dates";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -60,8 +61,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   };
   const sort = parseSort(q, PAYMENT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
-  const [{ list, total }, opt, years, onlyRaw] = await Promise.all([
-    listPayments(f, me, (page - 1) * PER, PER, sort),
+  // 목록과 그 건들의 사유·계좌 표시는 한 시점의 값으로 읽는다
+  const { list, total, why, accDiff } = await snapshot(async () => {
+    const { list, total } = await listPayments(f, me, (page - 1) * PER, PER, sort);
+    // 등록 계좌와 다름: 이 목록에서 바로 결재할 수 있는 건만 견준다 (끝난 옛 건까지 표시하면 경고가 묻힌다)
+    const accDiff = await accountMismatch(list.filter((p) => paymentActions(me, p).some((a) => a.endsWith("Approve"))));
+    return { list, total, why: await dateReasons(list.map((p) => p.num)), accDiff };
+  });
+  const [opt, years, onlyRaw] = await Promise.all([
     paymentFilterOptions(me),
     projectYears(Number(thisYear), f.gyear),
     f.pro_num ? getProject(Number(f.pro_num)) : undefined,
@@ -77,11 +84,6 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/payments" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/payments" + qs({ ...params, page });
-  // 등록 계좌와 다름: 이 목록에서 바로 결재할 수 있는 건만 견준다 (끝난 옛 건까지 표시하면 경고가 묻힌다)
-  const [why, accDiff] = await Promise.all([
-    dateReasons(list.map((p) => p.num)),
-    accountMismatch(list.filter((p) => paymentActions(me, p).some((a) => a.endsWith("Approve")))),
-  ]);
   // 지울 수 있는 줄이 하나도 없으면 「삭제」 칸째 그리지 않는다(균형-06: 직원은 빈 칸만 남아 다른 칸이 좁아졌다)
   const delCol = list.some((p) => paymentActions(me, p).includes("delete"));
   const filtered = Object.entries(f).some(([k, v]) => v && !(k === "gyear" && v === "all"));

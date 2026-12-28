@@ -14,7 +14,7 @@ import mysql, { type PoolConnection } from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { dbUp } from "./dbUp";
 vi.mock("server-only", () => ({}));
-import { connectionOptions, exec, one, pool, POOL_SIZE, PoolBusy, rows, takeConn, tx } from "@/lib/db";
+import { connectionOptions, exec, one, pool, POOL_SIZE, PoolBusy, rows, snapshot, takeConn, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { rebuildPaymentLines, setPaymentLines } from "@/lib/repo/paymentLines";
 import { deleteCardUse } from "@/lib/repo/cards";
@@ -66,6 +66,8 @@ afterAll(async () => {
   await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
   await exec(`DROP TABLE IF EXISTS ${T}`);
 });
+
+const read = (f: string) => fs.readFileSync(path.join(process.cwd(), f), "utf8");
 
 describe("DB 연결 묶음", () => {
   it("연결이 다 쓰이고 있으면 한도까지만 기다리고 PoolBusy 로 멈춘다(늦게 온 연결은 돌려준다)", async (ctx) => {
@@ -155,6 +157,34 @@ describe("DB 연결 묶음", () => {
   });
 });
 
+describe("한 시점 읽기(snapshot)", () => {
+  it("연결을 넘기지 않은 읽기도 같은 시점으로 읽고, 안에서는 쓸 수 없고, 끝나면 새 값을 읽는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const read = async () => (await one<{ m: string }>("SELECT pay_money m FROM QUOTATION_PAYMENT WHERE num = ?", [payA]))!.m;
+    const was = await read();
+    let late!: Promise<string>;
+    await snapshot(async () => {
+      expect(await read()).toBe(was);
+      const c = await pool().getConnection();
+      try {
+        await c.query("UPDATE QUOTATION_PAYMENT SET pay_money = '777' WHERE num = ?", [payA]);
+      } finally {
+        c.release();
+      }
+      expect(await Promise.all([read(), read()])).toEqual([was, was]);
+      await expect(exec("UPDATE QUOTATION_PAYMENT SET pay_money = '1' WHERE num = ?", [payA])).rejects.toThrow();
+      late = new Promise((r) => setTimeout(r, 100)).then(read);
+    });
+    expect(await read()).toBe("777");
+    expect(await late).toBe("777"); // 끝난 뒤 늦게 온 읽기는 돌려준 연결을 쓰지 않는다
+    await exec("UPDATE QUOTATION_PAYMENT SET pay_money = ? WHERE num = ?", [was, payA]);
+  });
+  it("함께 바뀌는 값을 보이는 화면은 한 시점으로 읽는다", () => {
+    for (const f of ["inbox/load.ts", "payments/page.tsx", "projects/[id]/lines/page.tsx", "projects/[id]/quotation/page.tsx", "reserve/page.tsx", "reserve/[id]/page.tsx", "reserve/bill/[id]/page.tsx"])
+      expect(read(`src/app/(app)/${f}`), f).toMatch(/\bsnapshot\(/);
+  });
+});
+
 describe("넓게 훑는 저장", () => {
   it("법인카드 줄을 card_num 으로 고치는 동안 다른 프로젝트의 줄 추가는 기다리지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -228,7 +258,6 @@ describe("막혔을 때 안내", () => {
 });
 
 describe("잠그는 차례(코드)", () => {
-  const read = (f: string) => fs.readFileSync(path.join(process.cwd(), f), "utf8");
   it("여러 줄을 한 번에 잠그는 곳은 줄 번호 순 도우미(lockLinesForEdit)를 쓴다", () => {
     const s = read("src/app/(app)/projects/lineActions.ts");
     expect(s).not.toMatch(/for \([^)]*\)\s*[^\n]*lockLineForEdit\(/);

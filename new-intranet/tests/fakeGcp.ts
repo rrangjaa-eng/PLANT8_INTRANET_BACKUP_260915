@@ -18,13 +18,15 @@ export type FakeGcp = {
   busy: boolean;
   /** 이만큼은 작업 상태를 물어도 503 으로 답한다(일은 돌고 있음) */
   flaky: number;
+  /** 이만큼은 작업 상태를 물어도 아무 답도 하지 않는다 */
+  silent: number;
   /** 받은 Cloud SQL 요청(가져오기 대상 DB·백업) */
   calls: string[];
   close: () => Promise<void>;
 };
 
 export async function startFakeGcp(): Promise<FakeGcp> {
-  const fake: FakeGcp = { url: "", objects: new Map(), busy: false, flaky: 0, calls: [], close: async () => {} };
+  const fake: FakeGcp = { url: "", objects: new Map(), busy: false, flaky: 0, silent: 0, calls: [], close: async () => {} };
   const run = async (sql: string) => {
     const c = await mysql.createConnection(connectionOptions({ database: undefined, multipleStatements: true }));
     try {
@@ -78,6 +80,7 @@ export async function startFakeGcp(): Promise<FakeGcp> {
           fake.calls.push("backup");
           return send(200, JSON.stringify({ name: "op-backup" }));
         }
+        if (u.pathname.includes("/operations/") && fake.silent > 0) return void fake.silent--;
         // 일은 돌고 있는데 물어본 답만 실패하는 때(flaky 번)
         if (u.pathname.includes("/operations/") && fake.flaky > 0) return fake.flaky--, send(503, "<html>");
         if (u.pathname.includes("/operations/")) return send(200, JSON.stringify({ status: "DONE" }));

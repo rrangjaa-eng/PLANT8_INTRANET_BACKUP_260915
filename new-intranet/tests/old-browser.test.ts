@@ -30,7 +30,7 @@ describe("오래된 휴대폰", () => {
     };
     for (const [f, s] of all) if (/^"use client"/m.test(s)) add(f);
     expect(client.size).toBeGreaterThan(20);
-    const bad = [...client].map((f) => path.relative(ROOT, f)).filter((f) => !ALLOWED.has(f) && NEW.test(all.get(path.join(ROOT, f))!.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")));
+    const bad = [...client].filter((f) => !ALLOWED.has(path.relative(ROOT, f).split(path.sep).join("/")) && NEW.test(all.get(f)!.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")));
     expect(bad).toEqual([]);
   });
 

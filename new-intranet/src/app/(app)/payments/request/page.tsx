@@ -3,7 +3,7 @@ import { QUO_NUM_LEN } from "@/lib/schema";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { projectFor } from "@/lib/guards";
+import { projectFor, projectOk } from "@/lib/guards";
 import { idOf, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
@@ -60,7 +60,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
   if (first(raw.num) && !existing) redirect(withMsg("/payments", "페이먼트를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.", "error"));
   if (got && !got.visible) redirect(withMsg("/payments", "볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.", "error"));
   const proNum = existing?.pro_num ?? idOf(first(raw.pro_num));
-  const p = await projectFor(me, proNum);
+  const p = got ? projectOk(me, got.project) : await projectFor(me, proNum);
   const linesPage = `/projects/${proNum}/lines`;
   const lineNums = existing
     ? existing.line_nums

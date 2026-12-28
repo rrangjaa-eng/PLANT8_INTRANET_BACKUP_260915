@@ -1,3 +1,4 @@
+import { snapshot } from "@/lib/db";
 import Link from "next/link";
 import { QuoteCols } from "@/components/QuoteCols";
 import { PopLink } from "@/components/Pop";
@@ -31,12 +32,15 @@ export default async function QuotationPage(props: {
   const me = await requireUser();
   const { id } = await props.params;
   const q = sp(await props.searchParams);
-  const p = await projectFor(me, idOf(id));
   const sort = parseSort(q, LINE_SORT);
-  const sc: SortCtx = { base: `/projects/${p.pro_num}/quotation`, params: {}, sort };
   // 사용 중지한 분류는 새 줄에 고를 수 없다
   // 줄 상태는 묶인 페이먼트까지 본다(lineStateOf: 상태 칸이 '페이먼트등록'으로 남은 옛 묶인 줄)
-  const [lines, { c1, c2 }, payOf] = await Promise.all([listLines(p.pro_num, {}, sort), pickableCates(), linePayments(p.pro_num)]);
+  const { p, lines, c1, c2, payOf } = await snapshot(async () => {
+    const p = await projectFor(me, idOf(id));
+    const [lines, { c1, c2 }, payOf] = await Promise.all([listLines(p.pro_num, {}, sort), pickableCates(), linePayments(p.pro_num)]);
+    return { p, lines, c1, c2, payOf };
+  });
+  const sc: SortCtx = { base: `/projects/${p.pro_num}/quotation`, params: {}, sort };
   const locked = projectLocked(p);
   const sum = lineTotals(lines).expect;
   return (
