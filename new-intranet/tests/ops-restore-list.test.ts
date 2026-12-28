@@ -22,21 +22,18 @@ describe("되살리기 끝의 안내", () => {
     expect(list).toBeGreaterThan(c.indexOf("-lost.sql --database"));
     expect(c.indexOf("-lost-drop.sql --database")).toBeGreaterThan(list);
   });
-  it("바뀐 직원 계정이 없으면 할 일로 적지 않고, 목록을 못 받으면 없다고 하지 않는다", () => {
+  it("바뀐 직원 계정이 없으면 할 일로 적지 않고, 목록을 못 받으면 없다고 하지 않고 풀지 않은 채 멈춘다", () => {
     const none = restore('"끝","","",""\n').stdout;
     expect(none).toContain("이번에 사라진 입력은 없습니다");
     expect(none).not.toContain("할 일:");
     const lost = restore(null);
-    expect(lost.status, lost.stderr).toBe(0);
+    expect([lost.status, lost.holdLeft], lost.stderr).toEqual([1, true]);
     expect(lost.stdout).not.toContain("사라진 입력은 없습니다");
-    expect(lost.stdout).toMatch(/할 일: 사라진 입력은 변경 기록에 넣었지만 사람별 건수를 보이지 못했습니다[^\n]*직원 계정\(로그인 막기·비밀번호\)을 바꾼 줄부터/);
+    expect(lost.stdout).toMatch(/이어서 끝내려면: \S.* --release/);
   });
-  it("버킷 보관 규칙을 맞추지 못했으면 받을 파일이 저절로 지워진다고 하지 않는다", () => {
+  it("버킷 보관 규칙을 맞추지 못했으면 되살리기 파일(평문 비밀번호·계좌)을 손으로 지우라고 끝의 할 일로 알린다", () => {
     const run = (more: string) => runRestore(["--release"], "풀기\n", more, { hold: true, lock: "restore-1-1", state: restoreState("data-in") }).stdout;
-    expect(run("-lost-table.sql --database")).toContain("일주일 뒤 저절로 지워짐");
-    // 두 명령이 함께 실패한 때: 버킷 이름이 든 명령은 모두 막는다
-    const both = run("-lost-table.sql --database=x\"*|*\"-lost-table.sql --database\"*|*\"buckets update");
-    expect(both).toContain("손으로 지우세요");
-    expect(both).not.toContain("저절로 지워짐");
+    expect(run("")).not.toContain("손으로 지우세요");
+    expect(run("buckets update")).toMatch(/할 일: [^\n]*저절로 지워지지 않을 수[^\n]*손으로 지우세요/);
   });
 });
