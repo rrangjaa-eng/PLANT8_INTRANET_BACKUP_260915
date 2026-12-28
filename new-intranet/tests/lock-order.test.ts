@@ -247,3 +247,69 @@ describe("법인카드 등록자 이름은 저장하는 순간의 이름", () =>
   });
 });
 
+describe("클라이언트 이름·코드 바꾸기와 그 클라이언트의 프로젝트 저장이 겹칠 때", () => {
+  const LATE = /다른 사람이 같은 내용을 고쳤습니다/;
+  const told = (p: Promise<unknown>) => p.then(() => "저장", (e: Error) => e.message);
+  for (const [what, name, code] of [["이름", `${T}새이름`, CO], ["코드", `${T}고객`, `${CO}2`]] as const) {
+    const start = async () => {
+      const [seen, p] = [verOf(await getClient(client), CLIENT_VER), (await getProject(pro))!];
+      return {
+        save: (also?: () => Promise<void>) => told(updateProject(pro, verOf(p, PROJECT_VER), { ...p, project_place: "새 장소" } as never, null, admin, also)),
+        rename: (also?: () => Promise<void>) => told(updateClient(client, seen, { name, code }, also)),
+      };
+    };
+    const now = () => one<{ client: string; client_kor: string; project_place: string | null }>("SELECT client, client_kor, project_place FROM fone_project WHERE pro_num = ?", [pro]);
+    /** 앞 저장을 확정 직전에 세워 두고 뒤 저장을 시작한다. 뒤 저장이 기다리는지 보고 놓아 준다 */
+    const inTurn = async (first: (also: () => Promise<void>) => Promise<string>, second: () => Promise<string>) => {
+      let go!: () => void, ready!: () => void;
+      const gate = new Promise<void>((r) => (go = r)), at = new Promise<void>((r) => (ready = r));
+      const a = first(async () => { ready(); await gate; });
+      await at;
+      const b = second();
+      const waited = await Promise.race([b, wait(400).then(() => "기다림")]);
+      go();
+      expect(waited).toBe("기다림");
+      return [await a, await b];
+    };
+    /** 이름은 저장이 늘 지금 이름을 적으므로 둘 다 저장된다. 코드는 프로젝트의 칸이라, 늦은 프로젝트 저장은 다시 확인하라고 알린다. 어느 쪽이든 옛 이름·코드로 되돌아가지 않는다 */
+    const renamedFirst = async (r: string) => {
+      if (what === "이름") expect(r).toBe("저장");
+      else expect(r).toMatch(LATE);
+      expect(await now()).toEqual({ client: code, client_kor: name, project_place: what === "이름" ? "새 장소" : null });
+    };
+    it(`${what}: 프로젝트 저장이 먼저면 바꾸기가 기다렸다가 그 프로젝트도 바꾼다`, async (ctx) => {
+      if (!up) return ctx.skip();
+      const { save, rename } = await start();
+      expect(await inTurn(save, () => rename())).toEqual(["저장", "저장"]);
+      expect(await now()).toEqual({ client: code, client_kor: name, project_place: "새 장소" });
+    });
+    it(`${what}: 바꾸기가 먼저면 프로젝트 저장이 기다렸다가 새 것을 본다`, async (ctx) => {
+      if (!up) return ctx.skip();
+      const { save, rename } = await start();
+      const [m, r] = await inTurn(rename, () => save());
+      expect(m).toBe("저장");
+      await renamedFirst(r);
+    });
+    it(`${what}: 프로젝트를 쥔 저장과 클라이언트를 쥔 바꾸기가 정확히 엇갈려도 옛 것이 남지 않는다`, async (ctx) => {
+      if (!up) return ctx.skip();
+      const { save, rename } = await start();
+      const card = (await exec("INSERT INTO CARD_USED (event_num, writeID) VALUES (?, ?)", [pro, staff.neo_id])).insertId;
+      let r!: Promise<string>, m!: Promise<string>;
+      await tx(async (c) => {
+        await lockNow("CARD_USED", "num", card)(c); // 프로젝트 저장을 프로젝트 → (법인카드) → 클라이언트 사이에 세운다
+        r = save();
+        await wait(300);
+        m = rename();
+        await wait(300);
+      }, undefined, RC);
+      expect(await m).toBe("저장");
+      // 어느 쪽을 되돌릴지는 DB 가 고른다: 바꾸기가 되돌려졌으면 프로젝트 저장이 먼저 된 것이다
+      const got = await r;
+      if (got !== "저장") await renamedFirst(got);
+      else expect(await now()).toEqual({ client: code, client_kor: name, project_place: "새 장소" });
+      // 원본 줄을 먼저 잡는 이름 바꾸기만 차례의 예외다(db.ts 의 tx 주석): 이때는 교착을 한 번 다시 한다
+      expect(h.warned.filter((w) => w.includes("교착"))).toHaveLength(1);
+      h.warned = [];
+    });
+  }
+});
