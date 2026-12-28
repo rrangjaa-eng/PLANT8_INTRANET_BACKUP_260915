@@ -16,3 +16,5 @@ export const filesHold = {
     return () => void subs.delete(f);
   },
 };
+/** 막는 칸의 이름: 까닭의 첫 문장(화면 읽기가 읽는다) */
+export const holdLabel = (m: string) => m.split(".")[0];

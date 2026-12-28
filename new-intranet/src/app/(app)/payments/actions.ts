@@ -12,7 +12,7 @@ import {
 } from "@/lib/rules";
 import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, deletePayment, dropFrozenCalc, execSum, getPayment, LINES_CHANGED, LinesChanged, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
+  applyPaymentAction, deletePayment, dropFrozenCalc, execSum, fileNames, getPayment, LINES_CHANGED, LinesChanged, paymentForLine, paymentVisible, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
@@ -30,7 +30,7 @@ import { yes } from "@/lib/flags";
 import { sameVer } from "@/lib/ver";
 import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
 import { logError } from "@/lib/log";
-import { attachDrafts, canWritePayment } from "@/lib/repo/paymentFiles";
+import { attachDrafts, canWritePayment, checkFilesSeen } from "@/lib/repo/paymentFiles";
 
 
 /**
@@ -130,7 +130,7 @@ export async function savePaymentAction(fd: FormData) {
       const made = await paymentForLine(proNum, lineNums[0]);
       redirect(withMsg(made ? `/payments/request?num=${made.num}` : linesPage, "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다."));
     }
-    let attached = 0;
+    let file_names = "", others = "";
     const id = await savePayment({
       existing,
       proNum,
@@ -152,7 +152,10 @@ export async function savePaymentAction(fd: FormData) {
         await dropFrozenCalc(id, c);
         if (dateReason !== prevReason) await saveDateReason(id, dateReason, c);
         // 저장하기 전에 올려 둔 증빙을 이 페이먼트에 붙인다
-        if (!existing) attached = await attachDrafts(me, proNum, lineNums, id, c);
+        if (!existing) others = (await attachDrafts(me, proNum, lineNums, id, c)).others;
+        // 저장하는 사람이 본 증빙 그대로일 때만: 다른 기기에서 더하거나 제외한 것을 모르고 승인요청하지 않게
+        await checkFilesSeen(id, str(fd, "_files", 1000), c);
+        if (!existing) file_names = await fileNames(id, c);
       },
     }).catch(async (e) => {
       if (e instanceof LinesChanged) await reopen(e.message);
@@ -162,11 +165,12 @@ export async function savePaymentAction(fd: FormData) {
     await audit(me, {
       kind: "payment", action: existing ? "수정" : "추가", num: id, pro: proNum,
       title: `P.NO ${id} · ${saved?.com_name ?? ""} · ${p.project_name ?? ""}`,
-      ...(existing ? { before: existing, after: saved } : { after: saved }),
-      note: [dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : "", attached ? `증빙 ${attached}개` : ""].filter(Boolean).join(" · ") || undefined,
+      ...(existing ? { before: existing, after: saved } : { after: { ...saved, file_names } }),
+      note: dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : undefined,
     });
     const waiting = !!existing && yes(existing.PAY_STATUS);
-    redirect(withMsg(`/payments/request?num=${id}`, wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 페이먼트라 결재자는 고친 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다."));
+    const left = others ? ` 같은 항목에 ${others}는 붙지 않았습니다. 필요하면 다시 첨부해 주세요.` : "";
+    redirect(withMsg(`/payments/request?num=${id}`, (wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 페이먼트라 결재자는 고친 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다.") + left));
   }, "/payments");
 }
 

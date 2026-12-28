@@ -11,10 +11,10 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { crc32 } from "node:zlib";
 import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
-import { FormError } from "../form";
+import { BusyError, FormError } from "../form";
 import { canSeeProject, isMgmt, sameId, type Member } from "../roles";
 import { linkedExecSum, paymentEditable } from "../rules";
-import { audit } from "../audit";
+import { audit, SYSTEM } from "../audit";
 import { logError } from "../log";
 import { kstYear } from "../dates";
 import { storedAmount, won } from "../money";
@@ -22,9 +22,10 @@ import { getSettings } from "../settings";
 import { savesBlocked } from "../cutover";
 import { taxNameOf } from "../taxFormula";
 import { savedAmounts } from "../payAmount";
+import { sameVer } from "../ver";
 import { putFile, removeFile } from "../fileStore";
 import {
-  BAD_TYPE, cleanFileName, FILE_KEEP_YEARS, HEIC_TYPE, isHeic, MAX_FILE_BYTES, MAX_DRAFT_FILES, MAX_FILES, maxFiles, sniffMime, TOO_BIG, tooMany, UNLINKED_KEEP_DAYS,
+  BAD_TYPE, cleanFileName, FILE_KEEP_YEARS, filesSeen, HEIC_TYPE, isHeic, MAX_FILE_BYTES, MAX_DRAFT_FILES, MAX_FILES, maxFiles, RESTORE_DAYS, sniffMime, TOO_BIG, tooMany, UNLINKED_KEEP_DAYS,
   type FileKind, type FileView, type PayFacts,
 } from "../fileKinds";
 import {
@@ -35,7 +36,7 @@ import { getLines } from "./lines";
 import { getProject, type Project } from "./projects";
 
 type FileRow = {
-  id: number; /** 비었으면 내용을 지운 것 */ obj_key: string | null; name: string; mime: string; bytes: number; crc32: number; kind: string; draft_key: string | null;
+  id: number; obj_key: string; name: string; mime: string; bytes: number; crc32: number; kind: string; draft_key: string | null;
   by_id: string; by_name: string; uploaded_at: string; purged_at: string | null; pay_num: number | null; late: number | null;
 };
 const SELECT = "SELECT F.*, L.pay_num, L.late FROM app_file F LEFT JOIN app_payment_file L ON L.file_id = F.id";
@@ -91,7 +92,7 @@ export async function viewPayment(me: Member, num: number): Promise<{ files: Fil
 }
 
 /** 이 프로젝트에서 내가 볼 수 있는 페이먼트의 증빙 전부(한 번에 받기) */
-export async function projectFiles(me: Member, project: Project): Promise<{ pay: number; company: string; key: string | null; name: string; bytes: number; crc32: number; kind: string; gone: boolean }[]> {
+export async function projectFiles(me: Member, project: Project): Promise<{ pay: number; company: string; key: string; name: string; bytes: number; crc32: number; kind: string; gone: boolean }[]> {
   if (!canSeeProject(me, project)) return [];
   const pays = await paymentsForProject(project.pro_num);
   const seen = await visiblePaymentNums(me, pays);
@@ -124,9 +125,33 @@ export async function checkTarget(me: Member, t: Target): Promise<{ proNum: numb
 
 const listOf = (me: Member, t: Target, db?: Db) => ("pay" in t ? filesOfPayment(t.pay, db) : filesOfDraft(me, t.pro, t.lines, db));
 
-/** 파일 하나를 올린다. 돌려주는 값 = 지금 붙어 있는 파일 전부 */
-export async function addFile(me: Member, t: Target, raw: { name: string; kind: FileKind; data: Uint8Array }): Promise<FileView[]> {
+/** 지금 붙어 있는 증빙. 저장 전 것은 내가 올린 것뿐이라 권한을 따로 보지 않는다 */
+export const filesAt = async (me: Member, t: Target): Promise<{ files: FileView[]; facts?: PayFacts }> =>
+  "pay" in t ? viewPayment(me, t.pay) : { files: await filesOfDraft(me, t.pro, t.lines) };
+
+/** 같은 번호로 먼저 온 올리기를 기다려 주는 시간. 보관함이 답하지 않아도 이 안에는 끝난다(fileStore 의 한도 + DB 잠금 대기) */
+const TOKEN_WAIT_SEC = 90;
+const TOKEN_BUSY = "먼저 보낸 같은 파일을 아직 처리하고 있습니다. 잠시 뒤 다시 눌러 주세요.";
+/**
+ * 올리기 번호가 이미 왔던 것인가(답이 끊겨 다시 올린 때). 붙어 있으면 true: 또 붙이지 않는다.
+ * 처리 중이면 기다리라고 하고, 처리하다 멈춘 것이면 닫고 새로 받는다(닫힌 것은 뒤늦게 깨어나도 붙지 않는다).
+ */
+async function landed(me: Member, t: Target, token: string): Promise<boolean> {
+  const f = await one<{ id: number; draft_key: string | null; pay_num: number | null; old: number }>(
+    `SELECT F.id, F.draft_key, L.pay_num, F.uploaded_at < DATE_SUB(?, INTERVAL ${TOKEN_WAIT_SEC} SECOND) old FROM app_file F LEFT JOIN app_payment_file L ON L.file_id = F.id WHERE F.by_id = ? AND F.token = ?`,
+    [nowKst(), me.neo_id, token]);
+  if (!f) return false;
+  if ("pay" in t ? Number(f.pay_num) === t.pay : !f.pay_num && f.draft_key === draftKey(t.pro, t.lines)) return true;
+  if (f.pay_num || f.draft_key) throw new FormError("이미 다른 페이먼트에 첨부한 파일입니다. 화면을 새로 불러와 확인해 주세요.");
+  if (!Number(f.old)) throw new BusyError(TOKEN_BUSY);
+  await closeLoose(Number(f.id));
+  return false;
+}
+
+/** 파일 하나를 올린다. 돌려주는 값 = 지금 붙어 있는 파일 전부. token: 올리기 번호(fileKinds.FILE_TOKEN) */
+export async function addFile(me: Member, t: Target, raw: { name: string; kind: FileKind; data: Uint8Array; token?: string }): Promise<FileView[]> {
   const { proNum, title } = await checkTarget(me, t);
+  if (raw.token && (await landed(me, t, raw.token))) return listOf(me, t);
   const { data } = raw;
   if (!data.length) throw new FormError("빈 파일은 첨부할 수 없습니다.");
   if (data.length > MAX_FILE_BYTES) throw new FormError(TOO_BIG);
@@ -138,21 +163,30 @@ export async function addFile(me: Member, t: Target, raw: { name: string; kind: 
   const key = `pay/${kstYear()}/${randomUUID()}`;
   // 줄을 먼저 적고 내용을 둔다: 중간에 끊겨도 줄이 남아 정리(pruneFiles)가 내용까지 지운다. 붙이기는 내용이 다 저장된 뒤에만 한다
   const id = (await exec(
-    `INSERT INTO app_file (obj_key, name, mime, bytes, crc32, kind, by_id, by_name, uploaded_at, unlinked_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-    [key, name, mime, data.length, crc32(data), raw.kind, me.neo_id, me.neo_name ?? "", now, now],
-  )).insertId;
-  let late = false;
+    `INSERT INTO app_file (obj_key, name, mime, bytes, crc32, kind, token, by_id, by_name, uploaded_at, unlinked_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    [key, name, mime, data.length, crc32(data), raw.kind, raw.token ?? null, me.neo_id, me.neo_name ?? "", now, now],
+  ).catch((e) => {
+    // 같은 번호 둘이 거의 함께 왔다
+    if (raw.token && (e as { errno?: number }).errno === 1062) throw new BusyError(TOKEN_BUSY);
+    throw e;
+  })).insertId;
+  let late = false, put = false;
+  /** 기다리는 사이 닫힌 파일(landed·정리)은 붙이지 않는다 */
+  const link = async (sql: string, args: unknown[], c: Db) => {
+    if (!(await exec(`UPDATE app_file SET ${sql} WHERE id = ? AND purged_at IS NULL`, [...args, id], c)).affectedRows) throw new BusyError(TOKEN_BUSY);
+  };
   const list = await (async () => {
     await putFile(key, data, mime);
+    put = true;
     // 큰 파일은 올리는 데 오래 걸린다. 그사이 전환·되살리기가 시작됐으면 붙이지 않는다
     const blocked = await savesBlocked();
-    if (blocked) throw new FormError(blocked);
+    if (blocked) throw new BusyError(blocked);
     if (!("pay" in t))
       return tx(async (c) => {
         // 페이먼트 저장(savePayment)과 같은 항목을 같은 차례로 잠근다: 저장이 먼저면 여기서 알리고, 여기가 먼저면 저장이 이 파일까지 붙인다.
         // 여러 기기에서 함께 올릴 때 개수도 차례로 센다
         await linesOpen(t, await lockLines(t.pro, t.lines, c), c);
-        await exec("UPDATE app_file SET draft_key = ? WHERE id = ?", [draftKey(t.pro, t.lines), id], c);
+        await link("draft_key = ?", [draftKey(t.pro, t.lines)], c);
         const mine = await filesOfDraft(me, t.pro, t.lines, c);
         if (mine.length > MAX_DRAFT_FILES) throw new FormError(tooMany(false));
         return mine;
@@ -163,13 +197,14 @@ export async function addFile(me: Member, t: Target, raw: { name: string; kind: 
       if (!canWritePayment(me, p)) throw new FormError(NOT_YOURS);
       late = !paymentEditable(p);
       if ((await filesOfPayment(t.pay, c)).length >= MAX_FILES) throw new FormError(tooMany(true));
+      await link("unlinked_at = NULL, last_pay = ?", [t.pay], c);
       await exec("INSERT INTO app_payment_file (pay_num, file_id, late) VALUES (?,?,?)", [t.pay, id, late ? 1 : 0], c);
-      await exec("UPDATE app_file SET unlinked_at = NULL WHERE id = ?", [id], c);
       return filesOfPayment(t.pay, c);
     }, undefined, PAYMENT_LOCK_TX);
   })().catch(async (e) => {
-    // 붙지 못한 파일은 바로 치운다. 이것도 실패하면 정리(pruneFiles)가 나중에 지운다
-    await closeLoose(id).then(() => wipe(id)).catch((x) => logError("files", "붙지 못한 첨부를 치우지 못함", x));
+    // 붙지 못한 파일은 바로 치운다. 이것도 실패하면 정리(pruneFiles)가 나중에 지운다.
+    // 보관함에 두다 실패했으면 닫기만 한다: 답만 늦은 것이면 지금 지워도 뒤늦게 저장되어 남는다. 내용은 정리가 한참 뒤에 지운다
+    await closeLoose(id).then(() => (put ? wipe(id) : false)).catch((x) => logError("files", "붙지 못한 첨부를 치우지 못함", x));
     throw e;
   });
   if ("pay" in t) await audit(me, { kind: "payment", action: "수정", num: t.pay, pro: proNum, title, note: `증빙 추가${late ? "(승인 뒤)" : ""}: ${raw.kind} ${name}` });
@@ -177,132 +212,190 @@ export async function addFile(me: Member, t: Target, raw: { name: string; kind: 
 }
 
 const fileRow = (id: number, db?: Db, lock = false) => one<FileRow>(`${SELECT} WHERE F.id = ?${lock ? " FOR UPDATE" : ""}`, [id], db);
+const GONE = `보관 기간(${FILE_KEEP_YEARS}년)이 지나 내용을 지운 파일입니다.`;
 
 /** 파일을 열 수 있는가. 내용은 fileStore 로 따로 연다 */
-export async function visibleFile(me: Member, id: number): Promise<FileRow & { obj_key: string }> {
+export async function visibleFile(me: Member, id: number): Promise<FileRow> {
   const f = id > 0 ? await fileRow(id) : undefined;
   if (!f) throw new FormError(NO_FILE);
-  if (f.pay_num) await visiblePayment(me, Number(f.pay_num));
+  // 볼 수 없는 파일과 없는 파일을 같은 말로 답한다
+  if (f.pay_num)
+    await visiblePayment(me, Number(f.pay_num)).catch((e) => {
+      throw e instanceof FormError ? new FormError(NO_FILE) : e;
+    });
   else if (!f.draft_key || !sameId(f.by_id, me.neo_id)) throw new FormError(NO_FILE);
-  if (f.purged_at || !f.obj_key) throw new FormError(`보관 기간(${FILE_KEEP_YEARS}년)이 지나 내용을 지운 파일입니다.`);
-  return { ...f, obj_key: f.obj_key };
+  if (f.purged_at) throw new FormError(GONE);
+  return f;
 }
 
-/** 제외하거나 종류를 바꾼다. 승인이 나지 않은 페이먼트와 저장 전 파일만 */
-async function change(me: Member, id: number, note: (f: FileRow) => string, fn: (f: FileRow, c: Db) => Promise<void>): Promise<FileView[]> {
-  const seen = await visibleFile(me, id);
-  if (!seen.pay_num) {
+/**
+ * 제외하거나 종류를 바꾼다. 승인이 나지 않은 페이먼트와 저장 전 파일만.
+ * t: 화면이 그 파일을 보고 있는 곳. 그사이 다른 곳으로 옮겨 갔으면(저장 전 → 페이먼트) 하지 않고 알린다.
+ * away: 파일이 여기 없을 때. 제외는 이미 된 것이라 지금 목록을 돌려주고, 종류 바꾸기는 알린다.
+ * fn: 잠근 뒤의 파일로 바꾸고 변경 기록에 적을 말을 돌려준다(바꾼 것이 없으면 "").
+ */
+async function change(me: Member, t: Target, id: number, away: "ok" | "fail", fn: (f: FileRow, c: Db) => Promise<string>): Promise<FileView[]> {
+  const missing = async (c: Db) => {
+    if (away === "fail") throw new FormError(NO_FILE);
+    return listOf(me, t, c);
+  };
+  if (!("pay" in t))
     return tx(async (c) => {
       const f = await fileRow(id, c, true);
-      if (!f || f.pay_num || f.draft_key !== seen.draft_key) throw new FormError("그사이 페이먼트가 저장되었습니다. 화면을 새로 불러와 주세요.");
+      const mine = !!f && sameId(f.by_id, me.neo_id);
+      if (mine && f.pay_num) throw new FormError("그사이 페이먼트가 저장되었습니다. 화면을 새로 불러와 주세요.");
+      if (!mine || f.draft_key !== draftKey(t.pro, t.lines)) return missing(c);
       await fn(f, c);
-      return (await rows<FileRow>(`${SELECT} WHERE F.draft_key = ? AND F.by_id = ? AND L.file_id IS NULL ORDER BY F.id`, [seen.draft_key, me.neo_id], c)).map(viewOf);
+      return listOf(me, t, c);
     }, undefined, PAYMENT_LOCK_TX);
-  }
-  const pay = Number(seen.pay_num);
-  const { proNum, title } = await checkTarget(me, { pay });
+  const { proNum, title } = await checkTarget(me, t);
+  let note = "";
   const list = await tx(async (c) => {
-    const p = await lockPayment(pay, c);
+    note = "";
+    const p = await lockPayment(t.pay, c);
     if (!p) throw new FormError(NO_PAY);
     if (!canWritePayment(me, p)) throw new FormError(NOT_YOURS);
-    if (!paymentEditable(p)) throw new FormError(LOCKED);
     const f = await fileRow(id, c, true);
-    if (!f || Number(f.pay_num) !== pay) throw new FormError(NO_FILE);
-    await fn(f, c);
-    return filesOfPayment(pay, c);
+    if (!f || Number(f.pay_num) !== t.pay) return missing(c);
+    if (!paymentEditable(p)) throw new FormError(LOCKED);
+    note = await fn(f, c);
+    return listOf(me, t, c);
   }, undefined, PAYMENT_LOCK_TX);
-  await audit(me, { kind: "payment", action: "수정", num: pay, pro: proNum, title, note: note(seen) });
+  if (note) await audit(me, { kind: "payment", action: "수정", num: t.pay, pro: proNum, title, note });
   return list;
 }
-export const takeOffFile = (me: Member, id: number) =>
-  change(me, id, (f) => `증빙 제외: ${f.kind} ${f.name}`, async (f, c) => {
+export const takeOffFile = (me: Member, t: Target, id: number) =>
+  change(me, t, id, "ok", async (f, c) => {
     await exec("DELETE FROM app_payment_file WHERE file_id = ?", [f.id], c);
-    await exec("UPDATE app_file SET unlinked_at = ?, draft_key = NULL WHERE id = ?", [nowKst(), f.id], c);
+    await exec("UPDATE app_file SET unlinked_at = ?, draft_key = NULL, token = NULL WHERE id = ?", [nowKst(), f.id], c);
+    return `증빙 제외: ${f.kind} ${f.name}`;
   });
-export const setFileKind = (me: Member, id: number, kind: FileKind) =>
-  change(me, id, (f) => `증빙 종류: ${f.name} ${f.kind} → ${kind}`, async (f, c) => {
+export const setFileKind = (me: Member, t: Target, id: number, kind: FileKind) =>
+  change(me, t, id, "fail", async (f, c) => {
+    if (f.kind === kind) return "";
+    if (f.purged_at) throw new FormError(GONE);
     await exec("UPDATE app_file SET kind = ? WHERE id = ?", [kind, f.id], c);
+    return `증빙 종류: ${f.name} ${f.kind} → ${kind}`;
   });
 
-/** 새 페이먼트를 저장할 때(savePayment 의 alsoSave) 내가 올려 둔 파일을 붙인다 */
-export async function attachDrafts(me: Member, pro: number, lines: number[], payNum: number, c: Db): Promise<number> {
-  const list = await rows<{ id: number }>("SELECT id FROM app_file WHERE draft_key = ? AND by_id = ? AND purged_at IS NULL ORDER BY id FOR UPDATE", [draftKey(pro, lines), me.neo_id], c);
-  if (!list.length) return 0;
-  const ids = list.map((x) => x.id);
-  await exec(`INSERT INTO app_payment_file (pay_num, file_id) VALUES ${ids.map(() => "(?,?)").join(",")}`, ids.flatMap((id) => [payNum, id]), c);
-  await exec(`UPDATE app_file SET draft_key = NULL, unlinked_at = NULL WHERE id IN (${inList(ids)})`, ids, c);
-  return ids.length;
+/**
+ * 새 페이먼트를 저장할 때(savePayment 의 alsoSave) 내가 올려 둔 파일을 붙인다.
+ * others: 같은 항목에 다른 사람이 올려 둔 것(그 사람 것이라 붙이지 않고 저장한 사람에게 알린다). 「이름 n개」
+ */
+export async function attachDrafts(me: Member, pro: number, lines: number[], payNum: number, c: Db): Promise<{ n: number; others: string }> {
+  const key = draftKey(pro, lines);
+  const list = await rows<{ id: number; by_id: string; by_name: string }>("SELECT id, by_id, by_name FROM app_file WHERE draft_key = ? AND purged_at IS NULL ORDER BY id FOR UPDATE", [key], c);
+  const ids = list.filter((x) => sameId(x.by_id, me.neo_id)).map((x) => x.id);
+  if (ids.length) {
+    await exec(`INSERT INTO app_payment_file (pay_num, file_id) VALUES ${ids.map(() => "(?,?)").join(",")}`, ids.flatMap((id) => [payNum, id]), c);
+    await exec(`UPDATE app_file SET draft_key = NULL, unlinked_at = NULL, last_pay = ? WHERE id IN (${inList(ids)})`, [payNum, ...ids], c);
+  }
+  const by = new Map<string, number>();
+  for (const x of list) if (!sameId(x.by_id, me.neo_id)) by.set(x.by_name || x.by_id, (by.get(x.by_name || x.by_id) ?? 0) + 1);
+  return { n: ids.length, others: [...by].map(([name, n]) => `${name} 님이 올려 둔 증빙 ${n}개`).join(", ") };
+}
+
+export const FILES_CHANGED = "이 화면을 연 뒤에 증빙이 바뀌었습니다. 저장되지 않았으니 첨부한 증빙을 확인하고 다시 저장해 주세요.";
+/** 저장하는 사람이 본 증빙(화면의 _files, fileKinds.filesSeen)과 지금 붙은 증빙이 같은가. 페이먼트를 잠근 뒤 부른다 */
+export async function checkFilesSeen(payNum: number, seen: string, c: Db) {
+  if (!sameVer(seen, filesSeen(await filesOfPayment(payNum, c)))) throw new FormError(FILES_CHANGED);
 }
 
 /* ───── 지우기 ───── */
 
 /**
- * 지우는 차례는 늘 둘이다: ① 줄에 「열 수 없음」(purged_at)을 적는다 ② DB 연결을 놓은 뒤 내용을 지운다.
+ * 지우는 차례는 늘 셋이다: ① 줄에 「열 수 없음」(purged_at)을 적는다 ② DB 연결을 놓은 뒤 내용을 지우고 그때(wiped_at)를 적는다
+ * ③ 붙어 있지 않은 파일은 RESTORE_DAYS 일 뒤 줄도 지운다. 그때까지는 버킷이 지운 내용을 갖고 있어 줄(obj_key)로 되살릴 수 있다(docs/operations.md).
  * ①이 먼저라 지워진 증빙을 있는 것으로 보고 승인하는 틈이 없고(결재 지문에 purged_at 이 들어간다), 보관 공간이 느려도 연결을 붙잡지 않는다.
  * ②가 실패하면 purged_at 을 지금으로 미뤄 맨 뒤에 다시 세운다: 못 지우는 파일 하나가 다른 파일을 막지 않는다.
  */
 const LOOSE = "NOT EXISTS (SELECT 1 FROM app_payment_file L WHERE L.file_id = F.id)";
+type Closed = { name: string; kind: string; by_name: string; draft_key: string | null; last_pay: number | null };
+/** 앱이 스스로 지운 증빙도 변경 기록에 남긴다. 어디에도 붙은 적 없는 것(올리다 만 것)은 남기지 않는다 */
+const noteGone = async (f: Closed, why: string) => {
+  if (!f.last_pay && !f.draft_key) return;
+  const pro = f.last_pay ? (await one<{ pro_num: number }>("SELECT pro_num FROM QUOTATION_PAYMENT WHERE num = ?", [f.last_pay]))?.pro_num : undefined;
+  await audit(SYSTEM, { kind: "payment", action: "삭제", num: f.last_pay, pro, title: f.last_pay ? `P.NO ${f.last_pay}` : "저장하지 않은 페이먼트", note: `${why}: ${f.kind} ${f.name} (올린 사람 ${f.by_name})` });
+};
 
-/** ① 붙어 있지 않은 파일. before 를 주면 그때보다 먼저 떨어진 것만 */
+/** ① 붙어 있지 않은 파일. before 를 주면 그때보다 먼저 떨어진 것만. 돌려주는 값 = 이번에 닫은 파일 */
 const closeLoose = (id: number, before?: string) =>
   tx(async (c) => {
-    const f = await one(`SELECT id FROM app_file WHERE id = ?${before ? " AND unlinked_at <= ?" : ""} FOR UPDATE`, before ? [id, before] : [id], c);
-    if (!f || (await one("SELECT 1 FROM app_payment_file WHERE file_id = ?", [id], c))) return;
-    await exec("UPDATE app_file SET purged_at = COALESCE(purged_at, ?), draft_key = NULL WHERE id = ?", [nowKst(), id], c);
+    const f = await one<Closed>(`SELECT name, kind, by_name, draft_key, last_pay FROM app_file WHERE id = ? AND purged_at IS NULL${before ? " AND unlinked_at <= ?" : ""} FOR UPDATE`, before ? [id, before] : [id], c);
+    if (!f || (await one("SELECT 1 FROM app_payment_file WHERE file_id = ?", [id], c))) return undefined;
+    await exec("UPDATE app_file SET purged_at = ?, draft_key = NULL, token = NULL WHERE id = ?", [nowKst(), id], c);
+    return f;
   }, undefined, PAYMENT_LOCK_TX);
 
 /** ① 보관 기간이 지난 파일. 승인과 겹치지 않게 그 페이먼트를 먼저 잠근다 */
 const closeOld = (id: number, pay: number | null) =>
   tx(async (c) => {
     if (pay) await lockPayment(pay, c);
-    await exec("UPDATE app_file SET purged_at = ? WHERE id = ? AND purged_at IS NULL", [nowKst(), id], c);
+    const f = await one<Closed>("SELECT name, kind, by_name, draft_key, last_pay FROM app_file WHERE id = ? AND purged_at IS NULL FOR UPDATE", [id], c);
+    if (f) await exec("UPDATE app_file SET purged_at = ? WHERE id = ?", [nowKst(), id], c);
+    return f;
   }, undefined, PAYMENT_LOCK_TX);
 
-/** ② 내용을 지운다. 붙어 있지 않으면 줄도 지우고, 붙어 있으면 이름은 남긴다. 돌려주는 값 = 지웠는가 */
+/** ② 내용을 지운다. 돌려주는 값 = 지웠는가 */
 async function wipe(id: number): Promise<boolean> {
-  const f = await one<{ obj_key: string | null }>("SELECT obj_key FROM app_file WHERE id = ? AND purged_at IS NOT NULL", [id]);
+  const f = await one<{ obj_key: string }>("SELECT obj_key FROM app_file WHERE id = ? AND purged_at IS NOT NULL AND wiped_at IS NULL", [id]);
   if (!f) return false;
   try {
-    if (f.obj_key) await removeFile(f.obj_key);
+    await removeFile(f.obj_key);
   } catch (e) {
     await exec("UPDATE app_file SET purged_at = ? WHERE id = ?", [nowKst(), id]);
     logError("files", "첨부 파일 내용을 지우지 못함(다음에 다시 함)", e);
     return false;
   }
-  await exec(`DELETE F FROM app_file F WHERE F.id = ? AND ${LOOSE}`, [id]);
-  await exec("UPDATE app_file SET obj_key = NULL WHERE id = ?", [id]);
+  await exec("UPDATE app_file SET wiped_at = ? WHERE id = ?", [nowKst(), id]);
   return true;
 }
 
 /** 한 번에 지우는 수 */
 const PRUNE_AT_ONCE = 5;
+/** 닫은 뒤 바로 지우지 못한 것은 이만큼 지나서 다시 한다. 보관함에 뒤늦게 저장되는 것(putFile 시간 초과)까지 기다린다 */
+const WIPE_AFTER_MIN = 10;
 /**
- * 지난 파일을 치운다(로그인 응답을 보낸 뒤 pruneSoon 으로 부른다). 돌려주는 값 = 지운 수.
- *   - 페이먼트가 지워져(직접 삭제·예전 인트라넷 자료 가져오기·전환) 떨어진 파일은 떨어진 때를 적어 두고, 그때부터 UNLINKED_KEEP_DAYS 일 뒤에 지운다.
+ * 지난 파일을 치운다(로그인 응답을 보낸 뒤 pruneSoon 으로 부른다). 돌려주는 값 = 내용을 지운 수.
+ *   - 예전 인트라넷 자료 가져오기·전환으로 페이먼트가 없어져 떨어진 파일은 떨어진 때와 변경 기록을 적는다(직접 삭제는 deletePayment 가 적는다).
+ *   - 떨어진 지 UNLINKED_KEEP_DAYS 일이 지난 파일을 지운다.
  *   - 올린 지 FILE_KEEP_YEARS 년이 지난 파일은 내용만 지운다. 이름은 페이먼트에 남아 「무엇이 있었는지」는 알 수 있다.
  */
 export async function pruneFiles(): Promise<number> {
   if (await savesBlocked()) return 0; // 전환·DB 되살리기 중에는 연결이 잠시 비어 보인다
   const now = nowKst();
-  const lost = (await rows<{ id: number }>(`SELECT F.id FROM app_file F WHERE F.unlinked_at IS NULL AND ${LOOSE} LIMIT 500`)).map((r) => r.id);
-  if (lost.length) await exec(`UPDATE app_file SET unlinked_at = ? WHERE unlinked_at IS NULL AND id IN (${inList(lost)})`, [now, ...lost]);
-  const before = (await one<{ d: string }>(`SELECT DATE_FORMAT(DATE_SUB(?, INTERVAL ${UNLINKED_KEEP_DAYS} DAY), '%Y-%m-%d %H:%i:%s') d`, [now]))!.d;
+  const ago = async (n: number, unit: "DAY" | "MINUTE" | "YEAR") => (await one<{ d: string }>(`SELECT DATE_FORMAT(DATE_SUB(?, INTERVAL ${n} ${unit}), '%Y-%m-%d %H:%i:%s') d`, [now]))!.d;
+  const lost = await rows<{ id: number; name: string; kind: string; last_pay: number | null }>(`SELECT F.id, F.name, F.kind, F.last_pay FROM app_file F WHERE F.unlinked_at IS NULL AND ${LOOSE} LIMIT 500`);
+  const byPay = new Map<number, string[]>();
+  for (const f of lost) {
+    // 두 서버가 함께 돌아도 기록은 한 번만
+    if (!(await exec("UPDATE app_file SET unlinked_at = ? WHERE id = ? AND unlinked_at IS NULL", [now, f.id])).affectedRows) continue;
+    if (f.last_pay) byPay.set(f.last_pay, [...(byPay.get(f.last_pay) ?? []), `${f.kind} ${f.name}`]);
+  }
+  for (const [num, names] of byPay)
+    await audit(SYSTEM, { kind: "payment", action: "삭제", num, title: `P.NO ${num}`, before: { file_names: names.join(", ") }, note: `예전 인트라넷 자료 가져오기나 전환으로 페이먼트가 없어져 증빙 ${names.length}개가 떨어졌습니다. ${UNLINKED_KEEP_DAYS}일 뒤 지웁니다.` });
+  const before = await ago(UNLINKED_KEEP_DAYS, "DAY");
   const go = new Set<number>();
   // 앞서 내용까지 지우지 못한 것, 오래 미룬 것부터
-  for (const { id } of await rows<{ id: number }>(`SELECT id FROM app_file WHERE purged_at IS NOT NULL AND obj_key IS NOT NULL ORDER BY purged_at LIMIT ${PRUNE_AT_ONCE}`)) go.add(id);
+  for (const { id } of await rows<{ id: number }>(`SELECT id FROM app_file WHERE wiped_at IS NULL AND purged_at <= ? ORDER BY purged_at LIMIT ${PRUNE_AT_ONCE}`, [await ago(WIPE_AFTER_MIN, "MINUTE")])) go.add(id);
   for (const { id } of await rows<{ id: number }>(
-    `SELECT F.id FROM app_file F WHERE F.unlinked_at <= ? AND (F.purged_at IS NULL OR F.obj_key IS NULL) AND ${LOOSE} ORDER BY F.unlinked_at LIMIT ${PRUNE_AT_ONCE}`, [before])) {
-    await closeLoose(id, before);
+    `SELECT F.id FROM app_file F WHERE F.unlinked_at <= ? AND F.purged_at IS NULL AND ${LOOSE} ORDER BY F.unlinked_at LIMIT ${PRUNE_AT_ONCE}`, [before])) {
+    const f = await closeLoose(id, before);
+    if (!f) continue;
+    await noteGone(f, `떨어진 지 ${UNLINKED_KEEP_DAYS}일이 지난 증빙을 지움`);
     go.add(id);
   }
   for (const f of await rows<{ id: number; pay_num: number | null }>(
     `SELECT F.id, L.pay_num FROM app_file F LEFT JOIN app_payment_file L ON L.file_id = F.id
-     WHERE F.purged_at IS NULL AND F.uploaded_at <= DATE_SUB(?, INTERVAL ${FILE_KEEP_YEARS} YEAR) ORDER BY F.uploaded_at LIMIT ${PRUNE_AT_ONCE}`, [now])) {
-    await closeOld(f.id, f.pay_num);
+     WHERE F.purged_at IS NULL AND F.uploaded_at <= ? ORDER BY F.uploaded_at LIMIT ${PRUNE_AT_ONCE}`, [await ago(FILE_KEEP_YEARS, "YEAR")])) {
+    const old = await closeOld(f.id, f.pay_num);
+    if (!old) continue;
+    await noteGone(old, `보관 기간(${FILE_KEEP_YEARS}년)이 지난 증빙의 내용을 지움`);
     go.add(f.id);
   }
   let n = 0;
   for (const id of go) if (await wipe(id)) n++;
+  await exec(`DELETE F FROM app_file F WHERE F.wiped_at <= ? AND ${LOOSE}`, [await ago(RESTORE_DAYS, "DAY")]);
   return n;
 }
 

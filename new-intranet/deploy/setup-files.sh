@@ -4,7 +4,9 @@
 # 여러 번 돌려도 된다(이미 있으면 같은 값으로 맞춘다. 올려 둔 파일은 그대로다).
 #
 #   1. 버킷: 인터넷 공개 차단, 지운 파일을 되살릴 수 있는 기간, 오래된 파일 자동 삭제. 이름·날수는 deploy/config.env FILE_*
-#   2. 권한: 웹 전용 계정은 이 버킷의 파일만 읽기·쓰기·지우기, 자동 배포 계정은 버킷 설정 보기만(파일 내용은 못 봄)
+#   2. 권한: 웹 전용 계정에는 이 버킷 권한만 준다(파일 읽기·쓰기·지우기). 자동 배포 계정에는 버킷 설정·파일 이름 보기만 준다.
+#      자동 배포 계정은 웹을 웹 전용 계정으로 띄울 수 있어 파일 내용에도 간접으로 닿는다. 프로젝트 소유자·편집자도 볼 수 있다
+#   3. 확인: 설정과 웹 전용 계정 권한이 들어갔는지 보고, 그 밖에 이 버킷의 파일에 닿는 사람·계정을 보여 준다(빼지는 않는다)
 # 무엇이 언제 지워지는지·되살리는 법은 docs/operations.md 「첨부 파일 보관」.
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
@@ -38,10 +40,26 @@ has_role() { jq -e --arg m "serviceAccount:$1" --arg r "$2" 'any(.bindings[]?; .
 has_role "$WEB_SA" roles/storage.objectUser || { echo "웹 전용 계정에 파일 권한이 들어가지 않았습니다."; exit 1; }
 echo "웹 전용 계정: 이 버킷의 파일 읽기·쓰기·지우기 가능"
 if has_role "$DEPLOY_SA" roles/storage.legacyBucketReader; then
-  echo "자동 배포 계정: 버킷 설정 보기만 가능(파일 내용은 못 봄)"
+  echo "자동 배포 계정: 버킷 설정·파일 이름 보기만 줌(웹을 배포할 수 있어 파일 내용에는 간접으로 닿음)"
 else
   echo "자동 배포 계정이 아직 없어 권한을 건너뛰었습니다. bash deploy/setup-github-deploy.sh $PROJECT_ID 를 돌리면 함께 들어갑니다."
 fi
+# 버킷 설정·파일 이름 보기(legacyBucketReader)만 있는 계정은 뺀다. 보여 주기만 하고 권한은 건드리지 않는다
+OTHERS="$(jq -r --arg web "serviceAccount:$WEB_SA" '
+  [.bindings[]? | select(.role != "roles/storage.legacyBucketReader") | .members[] | select(. != $web)] | unique | .[]
+  | if startswith("projectOwner:") then "프로젝트 소유자 모두"
+    elif startswith("projectEditor:") then "프로젝트 편집자 모두"
+    elif startswith("projectViewer:") then "프로젝트 뷰어(보기 권한) 모두"
+    elif . == "allUsers" or . == "allAuthenticatedUsers" then "인터넷의 누구나(" + . + ")"
+    else . end' <<<"$POLICY")"
+if [ -n "$OTHERS" ]; then
+  echo "그 밖에 이 버킷의 파일에 닿을 수 있는 사람·계정(권한은 그대로 두었습니다):"
+  while read -r who; do echo "  - $who"; done <<<"$OTHERS"
+  echo "  「프로젝트 소유자·편집자·뷰어」는 Google Cloud가 버킷을 만들 때 넣는 기본값입니다. 모르는 사람이나 계정이 있으면 개발 담당에게 알려 주세요."
+else
+  echo "이 버킷에 따로 파일 권한을 받은 다른 사람·계정은 없습니다."
+fi
+echo "프로젝트 전체 권한을 받은 사람·계정은 여기에 나오지 않을 수 있습니다: 콘솔 > IAM 및 관리자 > IAM"
 echo
 echo "완료: 첨부 파일을 둘 준비가 끝났습니다. 이제 새 버전을 배포해도 됩니다."
 echo "배포가 「첨부 파일 버킷 확인」에서 멈춰 있었다면: GitHub 저장소 > Actions > 「새 인트라넷 검사·운영 배포」 > Run workflow > main"

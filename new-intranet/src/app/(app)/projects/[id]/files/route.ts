@@ -1,12 +1,12 @@
-/** 프로젝트 증빙 한 번에 받기: 내가 볼 수 있는 페이먼트의 파일을 「P.NO 업체/종류_이름」으로 묶어 zip 하나로 준다. 받은 것은 「열람」으로 남긴다 */
+/** 프로젝트 증빙 모두 받기(?check=1 이면 받을 수 있는지만 답한다): 내가 볼 수 있는 페이먼트의 파일을 「P.NO 업체/종류_이름」으로 묶어 zip 하나로 준다. 받은 것은 「열람」으로 남긴다 */
 import { crc32 } from "node:zlib";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { idOf } from "@/lib/form";
+import { FormError, idOf } from "@/lib/form";
 import { auditView } from "@/lib/audit";
 import { logError } from "@/lib/log";
 import { kstTodayDot } from "@/lib/dates";
-import { disposition, plain } from "@/lib/fileHttp";
+import { disposition, plain, read } from "@/lib/fileHttp";
 import { FILE_KEEP_YEARS } from "@/lib/fileKinds";
 import { openFile } from "@/lib/fileStore";
 import { projectFiles } from "@/lib/repo/paymentFiles";
@@ -16,18 +16,23 @@ export const dynamic = "force-dynamic";
 /** 폴더·파일 이름에 쓸 수 없는 글자를 뺀다(끝의 점·빈칸도 윈도우가 받지 않는다) */
 const safe = (s: string) => s.replace(/[\u0000-\u001f\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60).replace(/[. ]+$/, "");
 
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const me = await requireUser();
   const p = await projectFor(me, idOf((await params).id));
   const files = await projectFiles(me, p);
-  if (!files.length) return plain("받을 증빙이 없습니다.", 404);
   const names = uniqueNames(files.map((f) => `P.NO ${f.pay} ${safe(f.company)}`.trim() + `/${f.kind}_${f.name}`));
   const entries: ZipEntry[] = files.map((f, i) => ({
     name: names[i], bytes: f.gone ? 0 : f.bytes, crc32: f.crc32,
-    open: async () => (f.gone || !f.key ? null : ((await openFile(f.key)) as unknown as AsyncIterable<Uint8Array> | null)),
+    open: async () => (f.gone ? null : ((await openFile(f.key)) as unknown as AsyncIterable<Uint8Array> | null)),
   }));
   // 받기 시작한 뒤에는 안내할 수 없으므로 먼저 크기를 본다
-  if (!zipFits(entries)) return plain("증빙이 너무 많아 한 번에 받을 수 없습니다(압축 파일 한 개는 4GB까지). 페이먼트 화면에서 나눠 받아 주세요.", 400);
+  const problem = !files.length ? "받을 증빙이 없습니다." : !zipFits(entries) ? "증빙이 너무 많아 한 번에 받을 수 없습니다(압축 파일 한 개는 4GB까지). 페이먼트 화면에서 나눠 받아 주세요." : "";
+  if (new URL(req.url).searchParams.get("check"))
+    return read(async () => {
+      if (problem) throw new FormError(problem);
+      return {};
+    });
+  if (problem) return plain(problem, 400);
   const missing = (list: string[]): ZipEntry | null => {
     if (!list.length) return null;
     // 메모장이 한글을 바로 읽게 BOM 을 붙인다
@@ -48,7 +53,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     },
     cancel: async () => void (await it.return(undefined)),
   });
-  await auditView(me, { kind: "payment", pro: p.pro_num, title: p.project_name ?? "", note: `증빙 한 번에 받기 ${files.length}개` });
+  await auditView(me, { kind: "payment", pro: p.pro_num, title: p.project_name ?? "", note: `증빙 모두 받기 ${files.length}개` });
   return new Response(body, {
     headers: {
       "Content-Type": "application/zip",

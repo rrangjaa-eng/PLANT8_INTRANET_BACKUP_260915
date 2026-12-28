@@ -7,7 +7,7 @@ import { DB_LIMITS, exec, nowKst, one } from "./db";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, OnceMisuse, holdToken, onceMode, unusedToken, withOnceSlot, writtenToken } from "./once";
-import { FormError, stripMsg, withMsg } from "./form";
+import { BusyError, FormError, stripMsg, withMsg } from "./form";
 import { logError } from "./log";
 import { anyFieldLabel } from "./auditLabels";
 
@@ -117,12 +117,12 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
  * 화면을 옮기지 않고 그 자리에서 답을 돌려주는 저장 동작 감싸개 (표의 줄 「저장」 단추).
  * run 과 같은 검사를 하되, 실패해도 다른 줄에 적던 내용이 남도록 화면을 다시 불러오지 않는다.
  */
-export type Reply = { ok: boolean; msg: string; ver?: string };
+export type Reply = { ok: boolean; msg: string; ver?: string; /** 그대로 다시 해 볼 만한 실패(BusyError·DB가 바쁘거나 끊김) */ busy?: boolean };
 export async function reply<T extends Reply = Reply>(values: unknown[], fn: () => Promise<T>): Promise<T | Reply> {
   return withOnceSlot("reply", async () => {
     try {
       const blocked = await savesBlocked();
-      if (blocked) throw new FormError(blocked);
+      if (blocked) throw new BusyError(blocked);
       if (values.some((v) => typeof v === "string" && ASTRAL.test(v)))
         throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
       const out = await fn();
@@ -132,9 +132,9 @@ export async function reply<T extends Reply = Reply>(values: unknown[], fn: () =
       unstable_rethrow(e);
       if (e instanceof OnceMisuse) throw e;
       if (e instanceof DuplicateSubmit) return { ok: true, msg: AGAIN };
-      if (e instanceof FormError) return { ok: false, msg: e.message };
+      if (e instanceof FormError) return { ok: false, msg: e.message, ...(e instanceof BusyError ? { busy: true } : {}) };
       logError("action", "항목 저장 실패", e);
-      return { ok: false, msg: dbMessage(e, false) };
+      return { ok: false, msg: dbMessage(e, false), busy: true };
     }
   });
 }

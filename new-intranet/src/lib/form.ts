@@ -22,6 +22,8 @@ export function idOf(v: unknown): number {
 
 /** 사용자가 고칠 수 있는 입력 오류. 저장 동작이 이 오류를 던지면 원래 화면으로 돌아가 문구를 보여 준다. */
 export class FormError extends Error {}
+/** 적은 내용 탓이 아니라 지금 잠깐 안 되는 것(전환·되살리기 중, 앞선 요청 처리 중): 그대로 다시 해 볼 만하다 */
+export class BusyError extends FormError {}
 
 /** 글자 칸: DB 칸 길이를 넘으면 잘라 버리지 않고 알려 준다. */
 export function text(fd: FormData, k: string, max: number, label: string): string {

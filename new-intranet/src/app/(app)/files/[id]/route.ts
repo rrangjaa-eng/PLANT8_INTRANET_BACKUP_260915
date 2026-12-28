@@ -1,9 +1,9 @@
-/** 증빙 파일 하나: 열기·내려받기(GET), 종류 바꾸기(PATCH ?kind=), 제외(DELETE). 규칙은 lib/repo/paymentFiles */
+/** 증빙 파일 하나: 열기·내려받기(GET. ?check=1 이면 받을 수 있는지만 답한다), 종류 바꾸기(PATCH ?kind=), 제외(DELETE). 바꾸는 요청은 화면이 보던 곳(?pay= 또는 ?pro=&line=)을 함께 보낸다. 규칙은 lib/repo/paymentFiles */
 import { requireUser } from "@/lib/session";
 import { FormError, idOf } from "@/lib/form";
-import { change, disposition, plain } from "@/lib/fileHttp";
+import { change, disposition, plain, read, targetOf } from "@/lib/fileHttp";
 import { isFileKind } from "@/lib/fileKinds";
-import { openFile } from "@/lib/fileStore";
+import { hasFile, openFile } from "@/lib/fileStore";
 import { setFileKind, takeOffFile, visibleFile } from "@/lib/repo/paymentFiles";
 import { logError } from "@/lib/log";
 
@@ -12,17 +12,25 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(req: Request, { params }: Ctx) {
   const me = await requireUser();
+  const q = new URL(req.url).searchParams, id = idOf((await params).id);
+  if (q.get("check"))
+    return read(async () => {
+      if (!(await hasFile((await visibleFile(me, id)).obj_key))) throw new Error("보관함에 첨부 파일 내용이 없습니다");
+      return {};
+    });
   try {
-    const f = await visibleFile(me, idOf((await params).id));
+    // 권한은 열 때마다 새로 본다. 그 뒤 브라우저가 이미 받은 것이면 내용은 다시 보내지 않는다(내용은 바뀌지 않는다)
+    const f = await visibleFile(me, id), etag = `"${f.id}-${f.crc32}"`, keep = { ETag: etag, "Cache-Control": "private, no-cache" };
+    if (req.headers.get("if-none-match")?.includes(etag)) return new Response(null, { status: 304, headers: keep });
     const body = await openFile(f.obj_key);
     if (!body) throw new Error("보관함에 첨부 파일 내용이 없습니다");
     return new Response(body, {
       headers: {
         "Content-Type": f.mime,
         "Content-Length": String(f.bytes),
-        "Content-Disposition": disposition(new URL(req.url).searchParams.get("dl") ? "attachment" : "inline", f.name),
+        "Content-Disposition": disposition(q.get("dl") ? "attachment" : "inline", f.name),
         "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "private, no-store",
+        ...keep,
       },
     });
   } catch (e) {
@@ -35,13 +43,13 @@ export async function GET(req: Request, { params }: Ctx) {
 export async function PATCH(req: Request, { params }: Ctx) {
   const me = await requireUser();
   return change(req, async () => {
-    const kind = new URL(req.url).searchParams.get("kind");
+    const q = new URL(req.url).searchParams, kind = q.get("kind");
     if (!isFileKind(kind)) throw new FormError("증빙 종류를 다시 골라 주세요.");
-    return { ok: true, msg: "", files: await setFileKind(me, idOf((await params).id), kind) };
+    return { ok: true, msg: "", files: await setFileKind(me, targetOf(q), idOf((await params).id), kind) };
   });
 }
 
 export async function DELETE(req: Request, { params }: Ctx) {
   const me = await requireUser();
-  return change(req, async () => ({ ok: true, msg: "", files: await takeOffFile(me, idOf((await params).id)) }));
+  return change(req, async () => ({ ok: true, msg: "", files: await takeOffFile(me, targetOf(new URL(req.url).searchParams), idOf((await params).id)) }));
 }

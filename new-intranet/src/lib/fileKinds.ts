@@ -4,6 +4,8 @@
 export const FILE_KEEP_YEARS = 7;
 /** 페이먼트에서 떨어진 파일(제외·페이먼트 삭제·저장하지 않은 것)을 지우기까지의 날수. DB 자동 백업(30일)보다 길어야 되살린 DB의 첨부가 열린다 */
 export const UNLINKED_KEEP_DAYS = 35;
+/** 내용을 지운 뒤 버킷에서 되살릴 수 있는 날수(deploy/config.env FILE_SOFT_DELETE_DAYS 와 같다, tests/file-bucket.test.ts). 그동안은 떨어진 파일의 이름과 버킷 안 위치를 남긴다 */
+export const RESTORE_DAYS = 30;
 /**
  * 한 개 크기 한도(12-28 사용자 지시로 알맞게 정함). 휴대폰 사진은 줄인 뒤 1MB 안팎, 못 줄인 원본도 보통 10MB 아래, 컬러 스캔 PDF는 한 장 1MB 안팎이라 10장쯤까지 들어간다.
  * 웹 서버 메모리가 512MB라 여러 명이 함께 올려도 버티는 크기이기도 하다(받는 동안 파일의 두 배쯤 쓴다).
@@ -67,6 +69,12 @@ export const showBytes = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024)
 export type FileView = { id: number; name: string; mime: string; bytes: number; kind: string; by: string; at: string; late: boolean; gone: boolean };
 /** 바로 보기에서 증빙 옆에 두는 지급 내용 */
 export type PayFacts = { num: number; company: string; project: string; supply: string; tax: string; taxAmount: string; pay: string; bank: string; account: string; holder: string; remark: string };
-export type FilesReply = { ok: boolean; msg?: string; files?: FileView[]; facts?: PayFacts };
+export type FilesReply = { ok: boolean; msg?: string; files?: FileView[]; facts?: PayFacts; /** 답을 받지 못해 됐는지 알 수 없다(브라우저가 적는다). 같은 요청을 다시 보내도 두 번 되지 않는다(FILE_TOKEN) */ unknown?: boolean };
+/** 화면에 보이는 증빙의 지문. 승인요청 때 함께 보내, 화면에서 본 것과 지금 붙은 것이 같은지 서버가 확인한다 */
+export const filesSeen = (list: Pick<FileView, "id" | "kind" | "gone">[]) => list.length + ":" + [...list].sort((a, b) => a.id - b.id).map((f) => `${f.id}-${(FILE_KINDS as readonly string[]).indexOf(f.kind)}${f.gone ? "x" : ""}`).join(",");
+/** 올리는 파일의 이름(encodeURIComponent). 주소에 실으면 접속 기록에 이름이 남는다 */
+export const FILE_NAME_HEADER = "x-p8-name";
+/** 파일을 고를 때마다 한 번 만드는 번호(crypto.randomUUID). 답을 못 받아 다시 올려도 서버가 같은 파일로 안다 */
+export const FILE_TOKEN = "x-p8-token";
 /** 다른 사이트가 로그인된 브라우저로 몰래 올리거나 지우지 못하게: 우리 화면만 붙이는 머리글(다른 사이트는 허락 없이 못 붙인다) */
 export const FILE_HEADER = "x-p8-file";

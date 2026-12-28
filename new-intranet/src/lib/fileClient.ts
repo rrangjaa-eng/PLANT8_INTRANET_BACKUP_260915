@@ -1,5 +1,6 @@
-/** 첨부 파일: 브라우저가 하는 일(사진 줄이기·주소 부르기) */
-import { FILE_HEADER, FILE_MIMES, type FilesReply } from "./fileKinds";
+/** 첨부 파일: 브라우저가 하는 일(사진 줄이기·주소 부르기·올리기) */
+import { BAD_TYPE, FILE_HEADER, FILE_MIMES, FILE_NAME_HEADER, FILE_TOKEN, HEIC_TYPE, isHeic, MAX_FILE_BYTES, sniffMime, TOO_BIG, tooMany, type FilesReply } from "./fileKinds";
+import { josa } from "./josa";
 
 /** 짧은 변을 이만큼까지 줄인다(긴 캡처 화면도 글자가 읽히게 긴 변이 아니라 짧은 변으로 잰다) */
 const SHORT_SIDE = 1800;
@@ -39,15 +40,80 @@ export async function shrinkImage(file: File): Promise<Blob> {
   }
 }
 
-const OFFLINE = "연결이 끊겨 처리하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.";
-export async function callFiles(url: string, init?: RequestInit): Promise<FilesReply> {
+/** again: 파일을 고치지 않고 그대로 다시 해 볼 만한 실패(끊김·늦음·로그인·서버 바쁨). 형식·크기·개수 문제는 다시 해도 같다 */
+export type CallReply = FilesReply & { again?: boolean };
+/** 답을 기다리는 시간. 올리기는 느린 휴대폰 회선에서 10MB가 올라갈 만큼 */
+const CALL_MS = 20_000;
+export const UPLOAD_MS = 180_000;
+const OFFLINE = "연결이 끊겨 처리되었는지 확인하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.";
+const LATE = "서버의 답이 너무 늦어 멈췄습니다. 잠시 뒤 다시 눌러 주세요.";
+export const CANCELLED = "올리기를 취소했습니다.";
+export const UNREADABLE = "폴더이거나 읽을 수 없는 파일입니다. 파일을 다시 골라 첨부해 주세요.";
+
+/** 우리 서버가 보낸 답인가를 보고 정한다. 믿을 답이 없으면(끊김·시간 넘김·취소·서버 앞단의 오류 화면) unknown: 됐을 수도 있다 */
+export async function callFiles(url: string, init?: RequestInit, ms = CALL_MS): Promise<CallReply> {
+  const ctl = new AbortController();
+  const stop = () => ctl.abort();
+  const timer = setTimeout(stop, ms);
+  if (init?.signal?.aborted) stop();
+  init?.signal?.addEventListener("abort", stop);
   try {
-    const r = await fetch(url, { ...init, headers: { ...(init?.headers ?? {}), [FILE_HEADER]: "1" }, cache: "no-store" });
-    // 로그인이 끊기면 로그인 화면(HTML)이 온다
-    if (r.redirected || !r.headers.get("content-type")?.includes("application/json"))
-      return { ok: false, msg: r.redirected ? "로그인 시간이 지났습니다. 새 창에서 로그인한 뒤 다시 눌러 주세요." : "서버가 응답하지 않습니다. 잠시 뒤 다시 눌러 주세요." };
-    return (await r.json()) as FilesReply;
+    const r = await fetch(url, { ...init, signal: ctl.signal, headers: { ...(init?.headers ?? {}), [FILE_HEADER]: "1" }, cache: "no-store" });
+    // 로그인이 끊기면 로그인 화면(HTML)이 온다. 그때는 아무것도 하지 않은 것이 확실하다
+    if (r.redirected)
+      return new URL(r.url).pathname.startsWith("/login")
+        ? { ok: false, msg: "로그인 시간이 지났습니다. 새 창에서 로그인한 뒤 다시 눌러 주세요.", again: true }
+        : { ok: false, msg: "볼 수 없거나 삭제된 자료입니다. 화면을 새로 불러와 확인해 주세요." };
+    const busy = r.status >= 500 || r.status === 408 || r.status === 429;
+    if (!r.headers.get("content-type")?.includes("application/json"))
+      return busy || r.ok
+        ? { ok: false, msg: "서버가 응답하지 않습니다. 잠시 뒤 다시 눌러 주세요.", unknown: true, again: true }
+        : { ok: false, msg: "서버가 요청을 받지 않았습니다. 화면을 새로 불러와 다시 해 주세요." };
+    const got = (await r.json()) as FilesReply;
+    return got.ok || !busy ? got : { ...got, again: true };
   } catch {
-    return { ok: false, msg: OFFLINE };
+    return { ok: false, msg: init?.signal?.aborted ? CANCELLED : ctl.signal.aborted ? LATE : OFFLINE, unknown: true, again: true };
+  } finally {
+    clearTimeout(timer);
+    init?.signal?.removeEventListener("abort", stop);
   }
+}
+
+/** 한도를 넘은 파일의 안내. 머리 바이트로 가른다: HEIC·받지 않는 형식에 「큰 PDF는 나누거나」라고 하지 않게 */
+export const bigMsg = (head: Uint8Array) => (isHeic(head) ? HEIC_TYPE : sniffMime(head) ? TOO_BIG : BAD_TYPE);
+
+/** 파일 읽기가 멈춰도(클라우드에만 있는 파일 등) 취소하면 바로 놓는다 */
+const until = <T>(p: Promise<T>, signal: AbortSignal) =>
+  new Promise<T>((ok, no) => {
+    if (signal.aborted) return no(signal.reason);
+    signal.addEventListener("abort", () => no(signal.reason), { once: true });
+    p.then(ok, no);
+  });
+
+/** 파일 하나를 올린다. 보내기 전에 끝까지 읽어, 읽지 못한 것과 연결이 끊긴 것을 가른다. token 은 다시 올려도 같은 것 */
+export async function sendFile(target: string, f: { file: File; name: string; token: string }, signal: AbortSignal): Promise<CallReply> {
+  let body: ArrayBuffer;
+  try {
+    const head = new Uint8Array(await until(f.file.slice(0, 12).arrayBuffer(), signal));
+    const blob = await until(shrinkImage(f.file).catch(() => f.file), signal);
+    if (blob.size > MAX_FILE_BYTES) return { ok: false, msg: bigMsg(head) };
+    body = await until(blob.arrayBuffer(), signal);
+  } catch {
+    return signal.aborted ? { ok: false, msg: CANCELLED, again: true } : { ok: false, msg: UNREADABLE };
+  }
+  return callFiles(`/files?${target}`, {
+    method: "POST", body, signal,
+    headers: { "Content-Type": "application/octet-stream", [FILE_NAME_HEADER]: encodeURIComponent(f.name), [FILE_TOKEN]: f.token },
+  }, UPLOAD_MS);
+}
+
+/** 자리가 없을 때. 제외할 수 없는 화면(승인 뒤)에서는 제외하라고 하지 않는다 */
+export const fullMsg = (canEdit: boolean) => `더 첨부할 수 없습니다.${canEdit ? " 필요 없는 증빙을 제외한 뒤 첨부해 주세요." : ""}`;
+/** 고른 n개 가운데 다 넣지 못할 때의 안내. 다 들어가면 "" */
+export const roomMsg = (saved: boolean, canEdit: boolean, room: number, n: number) =>
+  n <= room ? "" : room <= 0 ? fullMsg(canEdit) : `${tooMany(saved)} ${n}개 가운데 ${room}개만 올립니다.`;
+/** 승인 뒤 끌어다 놓기·붙여넣기의 물음: 잘못 놓아도 되돌릴 수 없어 파일 이름을 보이고 묻는다 */
+export function askAdd(names: string[]): string {
+  const some = names.slice(0, 5), more = names.length - some.length;
+  return `${some.map((n) => `「${n}」`).join(", ")}${more ? ` 외 ${more}개를` : josa(some[some.length - 1] ?? "", "을를")} 증빙으로 첨부하시겠습니까?\n승인이 난 페이먼트라 첨부한 뒤에는 제외할 수 없습니다.`;
 }

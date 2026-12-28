@@ -28,7 +28,7 @@ import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
 import { RESERVE_CLIENT_REFS, RESERVE_PROJECT_REFS } from "../src/lib/reserveRules";
 import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql, projectChildBlockSql, quoNumHasSql } from "../src/lib/rules";
-import { yesSql } from "../src/lib/flags";
+import { notYesSql, yesSql } from "../src/lib/flags";
 import { cardEventOf } from "../src/lib/cardKinds";
 import { teamNameSql } from "../src/lib/roleSql";
 import { ENTITY_TABLES, isHiddenCol, isLegacyTable, isLocalOnlyCol, OLD_ENTITIES } from "../src/lib/legacyTables";
@@ -889,6 +889,12 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
   await run(
     "app_payment_due", "반려되었거나 승인요청 전인 요청의 지급예정일",
     `DELETE x FROM ${t(live, "app_payment_due")} x JOIN ${Q} q ON q.num = x.pay_num WHERE NOT ${paymentDueKeptSql("q.")}`,
+  );
+  // 예전 인트라넷에서 반려해 승인이 모두 풀렸으면, 새 인트라넷에서 반려한 것(applyPaymentAction)처럼 「승인 뒤 추가」 표시를 푼다
+  await run(
+    "app_payment_file", "승인이 풀린 요청의 「승인 뒤 추가」 표시",
+    `UPDATE ${t(live, "app_payment_file")} x JOIN ${Q} q ON q.num = x.pay_num SET x.late = 0
+     WHERE x.late = 1 AND ${["REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"].map((k) => notYesSql(`q.${k}`)).join(" AND ")}`,
   );
   await run(
     "app_payment_account", "예전 인트라넷에서 계좌를 정정한 요청의 나눠 둔 계좌",

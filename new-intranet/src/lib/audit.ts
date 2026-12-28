@@ -15,6 +15,8 @@ import { errorSummary, logError } from "./log";
 import { maskAccountNo } from "./bankAccount";
 
 export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "reserve" | "login";
+/** 사람이 아니라 앱이 스스로 한 일(보관 기간이 지난 파일 정리 등) */
+export const SYSTEM = { neo_id: "system", neo_name: "시스템" };
 type Actor = { neo_id: string; neo_name?: string | null };
 type RowLike = object | null | undefined;
 
@@ -167,16 +169,16 @@ const VIEW_SAME_MIN = 10;
 
 /**
  * 계좌가 보이는 화면을 열거나 인쇄한 기록(「열람」). 1년 보관.
- * 남기지 못해도 화면은 그대로 보인다(audit 와 같음). 같은 사람·종류·번호·메모가 10분 안에 또 오면 남기지 않는다.
+ * 남기지 못해도 화면은 그대로 보인다(audit 와 같음). 같은 사람·종류·번호·프로젝트·메모가 10분 안에 또 오면 남기지 않는다.
  */
 export async function auditView(actor: Actor, e: { kind: AuditKind; num?: number | null; pro?: number | null; title: string; note?: string }, db: Db = pool()): Promise<boolean> {
   try {
     const now = nowKst();
     const note = (e.note ?? "").slice(0, 1000);
     const dup = await one(
-      `SELECT 1 FROM app_audit_log WHERE actor_id = ? AND action = ? AND kind = ? AND target_num <=> ? AND created_at >= DATE_SUB(?, INTERVAL ${VIEW_SAME_MIN} MINUTE)
+      `SELECT 1 FROM app_audit_log WHERE actor_id = ? AND action = ? AND kind = ? AND target_num <=> ? AND pro_num <=> ? AND created_at >= DATE_SUB(?, INTERVAL ${VIEW_SAME_MIN} MINUTE)
          AND detail <=> ? LIMIT 1`,
-      [actor.neo_id || "-", VIEW_ACTION, e.kind, e.num || null, now, note ? JSON.stringify({ note }) : null],
+      [actor.neo_id || "-", VIEW_ACTION, e.kind, e.num || null, e.pro || null, now, note ? JSON.stringify({ note }) : null],
       db,
     );
     if (dup) return false;

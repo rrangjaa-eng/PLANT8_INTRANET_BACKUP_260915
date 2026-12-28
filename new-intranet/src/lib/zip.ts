@@ -76,13 +76,26 @@ export async function* zipStream(list: ZipEntry[], last: (missing: string[]) => 
   yield end;
 }
 
-/** 이름이 겹치면 (2), (3)을 붙인다. 대소문자만 다른 이름도 윈도우에서는 겹친다 */
+/** 파일 이름 하나의 길이(UTF-8 바이트). 리눅스·맥은 255바이트, 윈도우는 폴더까지 260자라 둘 다 넉넉히 들어가게 한글 50자쯤에서 자른다 */
+const NAME_BYTES = 160;
+const clip = (s: string, max: number) => {
+  let out = "", n = 0;
+  for (const ch of s) {
+    n += Buffer.byteLength(ch);
+    if (n > max) break;
+    out += ch;
+  }
+  return out.trimEnd();
+};
+/** 긴 이름은 자르고(확장자는 남긴다), 이름이 겹치면 (2), (3)을 붙인다. 대소문자만 다른 이름도 윈도우에서는 겹친다 */
 export function uniqueNames(names: string[]): string[] {
   const used = new Set<string>();
   return names.map((n) => {
-    const dot = n.lastIndexOf("."), stem = dot > n.lastIndexOf("/") ? n.slice(0, dot) : n, ext = n.slice(stem.length);
-    let out = n;
-    for (let i = 2; used.has(out.toLowerCase()); i++) out = `${stem} (${i})${ext}`;
+    const cut = n.lastIndexOf("/") + 1, dir = n.slice(0, cut), dot = n.lastIndexOf(".");
+    const stem = n.slice(cut, dot > cut ? dot : undefined), ext = n.slice(cut + stem.length);
+    const at = (tail: string) => dir + clip(stem, NAME_BYTES - Buffer.byteLength(tail + ext)) + tail + ext;
+    let out = at("");
+    for (let i = 2; used.has(out.toLowerCase()); i++) out = at(` (${i})`);
     used.add(out.toLowerCase());
     return out;
   });

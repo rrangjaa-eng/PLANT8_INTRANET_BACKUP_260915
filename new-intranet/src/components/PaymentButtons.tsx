@@ -33,6 +33,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
   const full = (a: PaymentAction) => LABEL[a];
   const name = (a: PaymentAction) => (compact ? SHORT(a) : full(a));
   const size = compact ? "btn mini" : "btn small";
+  const files = parseInt(p.body_files ?? "", 10) || 0; // 「개수:지문」
   return (
     <div className={compact ? "row-actions tight" : "row-actions"}>
       {acts.map((a) =>
@@ -40,7 +41,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
           <ActionForm key={a} action={removePayment}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="back" value={back} />
-            <DelButton message="페이먼트를 삭제하시겠습니까?" label={!compact} what={compact ? `P.NO ${p.num} 페이먼트` : undefined} />
+            <DelButton message={`페이먼트를 삭제하시겠습니까?${files ? ` 첨부한 증빙 ${files}개도 함께 제외됩니다.` : ""}`} label={!compact} what={compact ? `P.NO ${p.num} 페이먼트` : undefined} />
           </ActionForm>
         ) : isRejectAction(a) ? (
           <RejectBox key={a}>

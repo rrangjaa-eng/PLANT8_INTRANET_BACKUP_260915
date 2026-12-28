@@ -402,7 +402,7 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
  */
 export class LinesChanged extends FormError {}
 export const LINES_CHANGED = "이 화면을 연 뒤에 항목의 실행가가 바뀌었습니다. 새 실행가로 금액을 다시 채웠으니 확인하고 다시 저장해 주세요.";
-export const PAYEE_CHANGED = "이 화면을 연 뒤에 항목의 업체가 바뀌었습니다. 담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 다시 채웠으니 확인하고 다시 저장해 주세요.";
+export const PAYEE_CHANGED = "이 화면을 연 뒤에 항목의 업체가 바뀌었습니다. 담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 다시 채웠으니 확인하고 다시 저장해 주세요. 첨부한 증빙이 있으면 새 업체 것인지도 확인해 주세요.";
 
 export type PaymentInput = {
   pay_money: string;
@@ -585,7 +585,11 @@ export async function applyPaymentAction(
       await exec("UPDATE QUOTATION_PAYMENT SET REQ_MANAGER_NAME = ?, REQ_MANAGER_ID = ? WHERE num = ?", [actor.neo_name, actor.neo_id, p.num], c);
     await setLineStatus(p.pro_num, p.line_nums, t.lineStatus, c);
     // 반려되면 결재가 처음부터 다시 시작되므로 관리팀이 적어 둔 지급예정일도 지운다
-    if (t.needsReason) await exec("DELETE FROM app_payment_due WHERE pay_num = ?", [p.num], c);
+    if (t.needsReason) {
+      await exec("DELETE FROM app_payment_due WHERE pay_num = ?", [p.num], c);
+      // 다음 결재는 모든 증빙을 처음부터 보므로 「승인 뒤 추가」 표시도 푼다
+      await exec("UPDATE app_payment_file SET late = 0 WHERE pay_num = ?", [p.num], c);
+    }
     await logApproval("payment", p.num, p.pro_num, action, actor, reason, c);
     if (action === "adminApprove" && due !== undefined) {
       const dueBefore = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [p.num], c))?.d ?? "";
@@ -596,17 +600,24 @@ export async function applyPaymentAction(
   }, undefined, PAYMENT_LOCK_TX);
 }
 
-export async function deletePayment(num: number, actor: Member): Promise<Payment | null> {
+/** 붙어 있는 증빙의 종류와 이름(변경 기록용) */
+export const fileNames = async (num: number, db: Db = pool()): Promise<string> =>
+  (await rows<{ kind: string; name: string }>("SELECT F.kind, F.name FROM app_file F JOIN app_payment_file L ON L.file_id = F.id WHERE L.pay_num = ? ORDER BY F.id", [num], db)).map((f) => `${f.kind} ${f.name}`).join(", ");
+
+/** file_names: 함께 떨어진 증빙(변경 기록에 남긴다) */
+export async function deletePayment(num: number, actor: Member): Promise<(Payment & { file_names: string }) | null> {
   return tx(async (c) => {
     const p = await lockPaymentWithLines(num, c);
     if (!p || !paymentActions(actor, p).includes("delete")) return null;
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [p.num], c);
+    const file_names = await fileNames(p.num, c);
+    await exec("UPDATE app_file F JOIN app_payment_file L ON L.file_id = F.id SET F.unlinked_at = ? WHERE L.pay_num = ?", [nowKst(), p.num], c);
     // 이 번호에 붙여 둔 기록도 함께 지운다 (남으면 나중에 같은 번호의 다른 건에 붙는다)
     for (const { table } of PAYMENT_TABLES) await exec(`DELETE FROM ${table} WHERE pay_num = ?`, [p.num], c);
     // 묶였던 줄을 다시 「페이먼트등록」으로 (법인카드 줄은 setLineStatus 가 늘 뺀다)
     await setLineStatus(p.pro_num, p.line_nums, LINE_STATUS.registered, c);
     await logApproval("payment", p.num, p.pro_num, "delete", actor, "", c);
-    return p;
+    return { ...p, file_names };
   }, undefined, PAYMENT_LOCK_TX);
 }
 

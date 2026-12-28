@@ -145,7 +145,7 @@ fi
 
 step "7/8 Cloud Run 권한·DB 보호·첨부 파일 버킷"
 # 소스 빌드(--source)는 프로젝트 기본 계정으로 돌아서 빌드 권한(소스 버킷 읽기·이미지 올리기·로그)만 준다.
-# 웹은 기본 계정이 아니라 웹 전용 계정으로 돈다(비밀 둘·DB 접속만. deploy/common.sh web_account)
+# 웹은 기본 계정이 아니라 웹 전용 계정으로 돈다(비밀 둘·DB 접속·첨부 파일 버킷만. deploy/common.sh web_account·file_bucket_protect)
 gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$(run_default_sa)" --role=roles/cloudbuild.builds.builder --condition=None >/dev/null
 web_account
 # 삭제 보호·백업 보관을 켜고 확인한다. 꺼져 있으면 배포하지 않는다

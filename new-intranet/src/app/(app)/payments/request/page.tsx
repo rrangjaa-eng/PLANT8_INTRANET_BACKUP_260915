@@ -238,7 +238,9 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {notes.map((n) => (
         <p key={n.label} className="pay-gap noprint" role="note"><span className="chip danger">{n.label}</span> {n.text}</p>
       ))}
-      <ActionForm action={savePaymentAction} className="panel form-grid">
+      {/* key: 저장된 내용(또는 묶은 항목의 실행가·업체)이 바뀌면 칸을 새로 그린다. 그러지 않으면 화면이 다시 그려질 때 결재 지문만 새것이 되고
+          금액·계좌 칸에는 옛 값이 남아, 결재자가 보지 못한 내용을 승인하게 된다 */}
+      <ActionForm key={`${existing ? verOf(existing, PAYMENT_VER) : "new"}:${sumExec}:${payeeOf}`} action={savePaymentAction} className="panel form-grid">
         <input type="hidden" name="num" value={existing?.num ?? ""} />
         <input type="hidden" name="pro_num" value={p.pro_num} />
         {existing ? <input type="hidden" name="_ver" value={verOf(existing, PAYMENT_VER)} /> : <Once />}

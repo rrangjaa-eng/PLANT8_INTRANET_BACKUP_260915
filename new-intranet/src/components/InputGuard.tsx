@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { withoutFlash } from "@/lib/flashParams";
 import { REFILLED, SENT } from "./ActionForm";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
-import { pageHeld, UNSAVED_ATTR, UNSAVED_EVENT, UNSAVED_RECHECK } from "@/lib/unsaved";
+import { leaveAsk, leaveHeld, pageHeld, passLeave, UNSAVED_ATTR, UNSAVED_EVENT, UNSAVED_RECHECK } from "@/lib/unsaved";
 
 /**
  * 입력 화면 보호.
@@ -18,8 +18,8 @@ import { pageHeld, UNSAVED_ATTR, UNSAVED_EVENT, UNSAVED_RECHECK } from "@/lib/un
  * 저장을 눌렀다고 적던 내용 표시를 바로 지우지 않는다. 저장이 끝나 오류 안내 없이 돌아왔을 때(SENT) 지운다.
  * 오류로 돌아오면 적은 내용은 아직 저장되지 않았으므로 계속 묻고, FormKeeper 가 되살려 채운 폼(REFILLED)도 적던 중으로 센다.
  *  6) 적던 폼이 있거나 서버가 다시 채워 보낸 화면(UnsavedPage)이면 <html> 에 「저장 전」 표시를 달아 인쇄를 막는다 (lib/unsaved).
+ *  7) 떠나면 잃는 일을 등록한 부품(증빙 올리는 중 등, lib/unsaved 의 holdLeave)이 있으면 2)·3)과 같은 자리에서 함께 묻는다. 인쇄는 막지 않는다.
  */
-const LEAVE = "저장하지 않은 입력이 있습니다. 이 화면을 떠나면 적은 내용이 사라집니다. 떠날까요?";
 const TEXT_SKIP = new Set(["hidden", "submit", "button", "reset", "checkbox", "radio", "file", "image"]);
 
 const guarded = (form: HTMLFormElement | null): form is HTMLFormElement =>
@@ -75,9 +75,10 @@ export function InputGuard() {
     first = false;
     // 이전 작업의 안내를 치운다
     const clearFlash = (sel: string) => document.querySelectorAll<HTMLElement>(sel).forEach((el) => (el.hidden = true));
-    const isDirty = () => {
+    /** 떠나기 전에 물을 말. 없으면 "" */
+    const ask = () => {
       dirty.sync();
-      return dirty.size > 0;
+      return leaveAsk(dirty.size > 0, leaveHeld());
     };
 
     const onKey = (e: KeyboardEvent) => {
@@ -111,9 +112,11 @@ export function InputGuard() {
       if (guarded(el.form) && el.form.dataset.nodirty === undefined) dirty.add(el.form);
     };
     const leaveOk = () => {
-      if (!isDirty()) return true;
-      if (!window.confirm(LEAVE)) return false;
+      const why = ask();
+      if (!why) return true;
+      if (!window.confirm(why)) return false;
       dirty.clear();
+      passLeave();
       return true;
     };
     const onSubmit = (e: SubmitEvent) => {
@@ -169,9 +172,7 @@ export function InputGuard() {
     // (popstate 는 Next 가 화면을 바꾼 뒤에 오므로 쓸 수 없다. navigation 이 없는 옛 브라우저는 묻지 못한다.)
     const onTraverse = (e: NavEvent) => {
       if (e.navigationType !== "traverse" || !e.destination.sameDocument) return; // 다른 문서로 가는 경우는 beforeunload 가 묻는다
-      if (!isDirty()) return;
-      if (window.confirm(LEAVE)) dirty.clear();
-      else if (e.cancelable) e.preventDefault();
+      if (!leaveOk() && e.cancelable) e.preventDefault();
     };
     const nv = (window as unknown as { navigation?: EventTarget }).navigation;
     const onShow = (e: PageTransitionEvent) => {
@@ -179,7 +180,7 @@ export function InputGuard() {
     };
 
     const onUnload = (e: BeforeUnloadEvent) => {
-      if (!isDirty()) return;
+      if (!ask()) return;
       e.preventDefault();
       e.returnValue = "";
     };

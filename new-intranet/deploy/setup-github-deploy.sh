@@ -8,7 +8,7 @@
 #
 # 만드는 것
 #   - 배포 전용 계정(config.env DEPLOY_SA_NAME): Cloud Run 올리기·이미지 올리기·DB 설정과 첨부 파일 버킷 설정 보기. 자료·권한 변경은 불가.
-#     웹을 웹 전용 계정으로 띄울 수 있으므로 그 계정이 읽는 비밀 둘(DB 비밀번호·로그인 서명 키)까지는 간접으로 닿는다(업로드 열쇠 등 나머지는 못 읽음)
+#     웹을 웹 전용 계정으로 띄울 수 있으므로 그 계정이 닿는 비밀 둘(DB 비밀번호·로그인 서명 키)과 첨부 파일까지는 간접으로 닿는다(업로드 열쇠 등 나머지 비밀은 못 읽음)
 #   - GitHub 신원 확인(pool github / provider intranet-repo): 이 저장소의 배포 브랜치에서 돈 작업만 위 계정을 쓸 수 있다
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
@@ -44,8 +44,8 @@ retry gcloud artifacts repositories add-iam-policy-binding "$AR_REPO" --location
   --member="serviceAccount:$SA" --role=roles/artifactregistry.writer >/dev/null
 # 배포 전에 운영 DB 보호 설정을 확인한다(deploy/common.sh check_db_protection). 설정을 읽기만 하고 자료는 못 본다
 retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$SA" --role=roles/cloudsql.viewer --condition=None >/dev/null
-# 첨부 파일 버킷 설정도 배포 전에 확인한다(check_file_bucket). 파일 내용은 못 본다
-if gexists gcloud storage buckets describe "gs://$FILE_BUCKET"; then
+# 첨부 파일 버킷 설정도 배포 전에 확인한다(check_file_bucket). 이 권한은 설정·파일 이름 보기뿐이다
+if file_bucket_exists; then
   file_bucket_deploy_read
 else
   echo "  첨부 파일 버킷이 아직 없습니다. bash deploy/setup-files.sh $PROJECT_ID 를 돌리면 이 권한도 함께 줍니다."

@@ -46,6 +46,15 @@ export async function openFile(key: string): Promise<ReadableStream<Uint8Array> 
   return r.body;
 }
 
+/** 내용이 있는가(받지 않고 묻기만) */
+export async function hasFile(key: string): Promise<boolean> {
+  if (!bucket()) return fs.existsSync(localPath(key));
+  const r = await gcpFetch(objectUrl(bucket(), key), { signal: AbortSignal.timeout(TIMEOUT) });
+  await r.body?.cancel();
+  if (!r.ok && r.status !== 404) throw new Error(`첨부 파일 확인 실패 ${r.status}`);
+  return r.ok;
+}
+
 /** 지운다. 이미 없으면 지운 것으로 본다 */
 export async function removeFile(key: string): Promise<void> {
   if (!bucket()) return fs.promises.rm(localPath(key), { force: true });

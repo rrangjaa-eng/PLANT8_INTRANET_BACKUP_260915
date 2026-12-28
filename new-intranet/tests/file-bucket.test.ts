@@ -3,6 +3,7 @@
  *  - DB 덤프가 있는 가져오기 버킷과 다른 버킷이고, 웹이 그 이름을 FILE_BUCKET 으로 받는다
  *  - 설치가 공개 차단·보관 기간·버킷 단위 권한을 넣고, 배포는 새 버전을 올리기 전에 그 설정을 확인한다
  *  - 버킷이 지우는 날수는 앱이 스스로 지우는 7년보다 뒤다
+ *  - 첨부 파일·업체 계좌가 든 로컬 폴더는 저장소·이미지·소스 올리기에 들어가지 않는다
  * 가짜 gcloud·curl 을 PATH 앞에 두고 돌린다(실제 Google Cloud 에 닿지 않는다).
  */
 import { spawnSync } from "node:child_process";
@@ -10,7 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { FILE_KEEP_YEARS } from "@/lib/fileKinds";
+import { FILE_KEEP_YEARS, RESTORE_DAYS } from "@/lib/fileKinds";
 
 const root = process.cwd();
 const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
@@ -21,6 +22,7 @@ const DAYS = Number(cfg("FILE_DELETE_DAYS"));
 const SOFT = Number(cfg("FILE_SOFT_DELETE_DAYS"));
 const sa = (k: string) => `serviceAccount:${cfg(k)}@${PROJECT}.iam.gserviceaccount.com`;
 
+const granted = [{ role: "roles/storage.objectUser", members: [sa("WEB_SA_NAME")] }, { role: "roles/storage.legacyBucketReader", members: [sa("DEPLOY_SA_NAME")] }];
 const good = {
   projectNumber: cfg("PROJECT_NUMBER"),
   iamConfiguration: { publicAccessPrevention: "enforced", uniformBucketLevelAccess: { enabled: true } },
@@ -28,21 +30,20 @@ const good = {
   softDeletePolicy: { retentionDurationSeconds: String(SOFT * 86400) },
 };
 
-/** 버킷이 이미 있는지(exists)·없는 계정(noAccount)을 정해 스크립트를 돌린다. 부른 gcloud 인자와 보관 규칙 파일 내용은 calls 에 */
-function run(script: string, opt: { json?: unknown; exists?: boolean; noAccount?: string; owner?: string } = {}) {
+/** 버킷이 이미 있는지(exists)·남이 그 이름을 쓰는지(taken)·없는 계정(noAccount)·버킷 권한(policy)을 정해 스크립트를 돌린다. 부른 gcloud 인자와 보관 규칙 파일 내용은 calls 에 */
+function run(script: string, opt: { json?: unknown; exists?: boolean; noAccount?: string; taken?: boolean; listFails?: boolean; policy?: { role: string; members: string[] }[] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "filebucket-"));
   const f = (n: string) => path.join(dir, n);
   if (opt.exists) fs.writeFileSync(f("made"), "");
   fs.writeFileSync(f("json"), opt.json === undefined ? "" : JSON.stringify(opt.json));
-  const policy = { bindings: [{ role: "roles/storage.objectUser", members: [sa("WEB_SA_NAME")] }, { role: "roles/storage.legacyBucketReader", members: [sa("DEPLOY_SA_NAME")] }] };
-  fs.writeFileSync(f("policy"), JSON.stringify(policy));
+  fs.writeFileSync(f("policy"), JSON.stringify({ bindings: opt.policy ?? granted }));
   fs.writeFileSync(f("gcloud"), `#!/usr/bin/env bash
 echo "$*" >> "${f("log")}"
 for a in "$@"; do case "$a" in --lifecycle-file=*) cat "\${a#*=}" >> "${f("log")}";; esac; done
 case "$*" in
   *"service-accounts describe ${opt.noAccount ?? "-"}@"*) echo "NOT_FOUND: Unknown service account" >&2; exit 1;;
-  *"buckets describe"*"value(projectNumber)"*) echo "${opt.owner ?? cfg("PROJECT_NUMBER")}";;
-  *"buckets describe"*) [ -e "${f("made")}" ] || { echo "ERROR: (gcloud.storage.buckets.describe) gs://${BUCKET} not found: 404." >&2; exit 1; };;
+  *"buckets list"*) ${opt.listFails ? 'echo "ERROR: network" >&2; exit 1' : `echo "${PROJECT}-other"; [ ! -e "${f("made")}" ] || echo "${BUCKET}"`};;
+  *"buckets describe"*) ${opt.taken ? `echo "ERROR: (gcloud.storage.buckets.describe) HTTPError 403: caller does not have storage.buckets.get access to the Google Cloud Storage bucket. Permission 'storage.buckets.get' denied on resource (or it may not exist)." >&2; exit 1;` : ""} [ -e "${f("made")}" ] || { echo "ERROR: (gcloud.storage.buckets.describe) gs://${BUCKET} not found: 404." >&2; exit 1; };;
   *"buckets create"*) touch "${f("made")}";;
   *"get-iam-policy"*) cat "${f("policy")}";;
   *"print-access-token"*) echo t;;
@@ -67,6 +68,9 @@ describe("첨부 파일 버킷 이름·날수", () => {
   it("버킷은 앱의 보관 연수(윤일 포함)가 지난 뒤에만 지운다", () => {
     expect(DAYS).toBeGreaterThanOrEqual(FILE_KEEP_YEARS * 365 + Math.ceil(FILE_KEEP_YEARS / 4));
   });
+  it("앱이 지운 증빙의 기록을 남겨 두는 날수(RESTORE_DAYS)와 버킷에서 되살릴 수 있는 날수가 같다", () => {
+    expect(RESTORE_DAYS).toBe(SOFT);
+  });
 });
 
 describe("setup-files.sh", () => {
@@ -90,11 +94,33 @@ describe("setup-files.sh", () => {
     expect(r.calls).not.toContain("buckets create");
     expect(r.calls).toContain("buckets update");
   });
-  it("같은 이름의 버킷이 남의 것이면 설정도 권한도 건드리지 않고 멈춘다", () => {
-    const r = run(setup, { json: good, exists: true, owner: "1" });
+  it("같은 이름의 버킷이 남의 것이면(우리 목록에 없고 조회는 403) 아무것도 건드리지 않고 이름이 겹쳤다고 알린다", () => {
+    const r = run(setup, { json: good, taken: true });
     expect(r.status).toBe(1);
-    expect(r.calls).not.toMatch(/buckets update|add-iam-policy-binding/);
+    expect(r.calls).not.toMatch(/buckets (create|update)|add-iam-policy-binding/);
     expect(r.stderr).toContain("다른 프로젝트가 쓰고 있습니다");
+    expect(r.stderr).toContain("FILE_BUCKET_SUFFIX");
+  });
+  it("버킷 목록을 읽지 못하면 없다고 보지 않고 멈춘다", () => {
+    const r = run(setup, { json: good, listFails: true });
+    expect(r.status).toBe(1);
+    expect(r.calls).not.toMatch(/buckets (create|update)|add-iam-policy-binding/);
+    expect(r.stderr).toContain("목록을 읽지 못했습니다");
+  });
+  it("웹 전용 계정 권한이 들어가지 않았으면 완료라고 하지 않는다", () => {
+    const r = run(setup, { json: good, policy: granted.slice(1) });
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain("웹 전용 계정에 파일 권한이 들어가지 않았습니다");
+    expect(r.stdout).not.toContain("완료:");
+  });
+  it("그 밖에 파일에 닿는 사람·계정을 쉬운 말로 보여 주기만 하고 빼지 않는다", () => {
+    const more = [...granted, { role: "roles/storage.legacyObjectReader", members: [`projectViewer:${PROJECT}`] }, { role: "roles/storage.legacyBucketOwner", members: [`projectOwner:${PROJECT}`, `projectEditor:${PROJECT}`] }, { role: "roles/storage.objectViewer", members: ["group:someone"] }];
+    const r = run(setup, { json: good, policy: more });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    const shown = r.stdout.split("\n").filter((l) => l.startsWith("  - ")).map((l) => l.slice(4)).sort();
+    expect(shown).toEqual(["group:someone", "프로젝트 뷰어(보기 권한) 모두", "프로젝트 소유자 모두", "프로젝트 편집자 모두"].sort());
+    expect(r.calls).not.toContain("remove-iam-policy-binding");
+    expect(run(setup, { json: good }).stdout).toContain("다른 사람·계정은 없습니다");
   });
   it("웹 전용 계정이 없으면 만들지 않고 무엇을 할지 한국어로 말한다", () => {
     const r = run(setup, { json: good, noAccount: cfg("WEB_SA_NAME") });
@@ -115,7 +141,8 @@ describe("배포 전 첨부 파일 버킷 확인", () => {
     ["버킷이 없거나 볼 수 없음", undefined, "없거나 설정을 볼 권한이 없음"],
     ["빈 답", {}, "공개 차단이 꺼져 있음"],
     ["남의 버킷", { ...good, projectNumber: "1" }, "우리 프로젝트 것이 아님"],
-    ["공개 차단 꺼짐", { ...good, iamConfiguration: { publicAccessPrevention: "inherited" } }, "공개 차단이 꺼져 있음"],
+    ["공개 차단 꺼짐", { ...good, iamConfiguration: { ...good.iamConfiguration, publicAccessPrevention: "inherited" } }, "공개 차단이 꺼져 있음"],
+    ["버킷 단위 권한 꺼짐", { ...good, iamConfiguration: { ...good.iamConfiguration, uniformBucketLevelAccess: { enabled: false } } }, "버킷 단위로만 주는 설정"],
     ["보관 규칙 없음", { ...good, lifecycle: undefined }, "보관 기간 규칙"],
     ["더 일찍 지우는 규칙이 섞임", { ...good, lifecycle: { rule: [...good.lifecycle.rule, { action: { type: "Delete" }, condition: { age: 30 } }] } }, "보관 기간 규칙"],
     ["소프트 삭제가 짧음", { ...good, softDeletePolicy: { retentionDurationSeconds: "604800" } }, "되살릴 수 있는 기간"],
@@ -134,5 +161,13 @@ describe("배포 전 첨부 파일 버킷 확인", () => {
   });
   it("자동 배포 계정을 나중에 만들어도 버킷 설정 보기 권한을 받는다", () => {
     expect(read("deploy/setup-github-deploy.sh")).toMatch(/^\s*file_bucket_deploy_read$/m);
+  });
+});
+
+describe("저장소·이미지·소스 올리기에서 빼는 폴더", () => {
+  // 손 배포(--source)는 .gcloudignore, 이미지는 .dockerignore, 저장소는 .gitignore 를 본다. 한 곳만 빠져도 새어 나간다
+  it.each([".gitignore", ".dockerignore", ".gcloudignore"])("%s 에 첨부 파일·업체 계좌 자료·비밀 파일이 있다", (f) => {
+    const list = read(f).split("\n").map((l) => l.trim().replace(/^\/|\/$/g, ""));
+    expect([".files", "deploy/cafe24", ".env", ".env.local"].filter((x) => !list.includes(x))).toEqual([]);
   });
 });

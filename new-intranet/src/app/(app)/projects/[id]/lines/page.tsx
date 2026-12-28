@@ -19,6 +19,7 @@ import { LineCates, LineCells } from "@/components/LineCells";
 import { Once } from "@/components/Once";
 import { fixCompany, removeLine, saveLinesBulk } from "../../lineActions";
 import { DelButton } from "@/components/DelButton";
+import { Download } from "@/components/Download";
 import { isMgmt } from "@/lib/roles";
 import { cardNumsForProject } from "@/lib/repo/cards";
 import { removeCardUse } from "../../../cards/actions";
@@ -89,7 +90,7 @@ export default async function LinesPage(props: {
         <span>
           <ListLink base="/projects">홈으로</ListLink> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 실행가·페이먼트 등록
         </span>
-        {hasFiles && <a className="btn" href={`/projects/${p.pro_num}/files`}>증빙 모두 받기</a>}
+        {hasFiles && <Download className="btn" href={`/projects/${p.pro_num}/files`}>증빙 모두 받기</Download>}
         {canAdd && <AddRowButton>{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
       </div>
       <Flash q={q} />

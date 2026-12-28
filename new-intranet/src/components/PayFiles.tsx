@@ -3,111 +3,173 @@
  * 페이먼트의 증빙 칸. 올리기·제외·종류 바꾸기는 그 자리에서 바로 저장된다(페이먼트 「저장」과 따로).
  *   - 파일 칸·종류 칸은 form="" 로 페이먼트 양식에서 떼어 둔다: 저장 때 파일이 함께 실려 가지 않고(저장 요청은 1MB 까지),
  *     「저장하지 않은 내용」 경고에도 걸리지 않는다.
- *   - 고칠 수 있는 화면에서는 화면을 새로 부르지 않는다(router.refresh 금지). 저장 충돌을 가리는 숨은 값(_ver)만 새로워져 남이 고친 것을 덮게 된다.
- *     승인이 난 뒤 추가할 때만 새로 부른다(결재 단추가 지금 증빙을 본 것으로 맞춰지게).
+ *   - 화면을 새로 부르지 않는다(router.refresh 금지). 숨은 값(_ver·결재 지문)만 새로워지고 금액·계좌 칸은 옛 값 그대로라,
+ *     남이 고친 것을 덮거나 보지 못한 값을 승인하게 된다. 승인하려면 「새로 불러오기」로 화면을 통째로 다시 연다.
+ *   - 목록은 늘 서버가 답한 것만 쓴다. 답을 못 받았으면 다시 읽는다(됐는데 안 됐다고 보이지 않게).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { callFiles, shrinkImage } from "@/lib/fileClient";
-import { FILE_ACCEPT, FILE_KEEP_YEARS, FILE_KINDS, MAX_FILE_BYTES, MAX_FILE_MB, maxFiles, showBytes, TOO_BIG, tooMany, type FileView, type FilesReply } from "@/lib/fileKinds";
-import { filesHold } from "@/lib/filesHold";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { askAdd, callFiles, fullMsg, roomMsg, sendFile, type CallReply } from "@/lib/fileClient";
+import { FILE_ACCEPT, FILE_KEEP_YEARS, FILE_KINDS, filesSeen, MAX_FILE_MB, maxFiles, showBytes, type FileView } from "@/lib/fileKinds";
+import { filesHold, holdLabel } from "@/lib/filesHold";
+import { josa } from "@/lib/josa";
+import { holdLeave } from "@/lib/unsaved";
 import { FileViewer } from "./FileViewer";
 
 const STALE = "증빙이 바뀌었습니다. 승인하려면 화면을 새로 불러와 내용을 확인해 주세요.";
-type Job = { key: number; file: File; name: string; error?: string };
+type Job = {
+  key: number; file: File; name: string;
+  /** 다시 올려도 같은 번호: 답만 못 받은 것이면 서버가 알아보고 두 번 붙이지 않는다 */ token: string;
+  error?: string; /** 그대로 다시 올려 볼 만한 실패 */ again?: boolean; /** 됐을 수도 있다 */ unknown?: boolean;
+  /** 지우기 전에 목록을 다시 읽는 중 */ checking?: boolean;
+};
+type Props = { /** 올릴 곳: "pay=12" 또는 "pro=3&line=4&line=5" */ target: string; pay?: number; files: FileView[]; canAdd: boolean; /** 제외·종류 바꾸기 */ canEdit: boolean; /** 이 화면에 승인 단추가 있는가 */ approving?: boolean };
 const pasted = (i: number) => {
   const d = new Date(), z = (n: number) => String(n).padStart(2, "0");
   return `붙여넣은 그림 ${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}${i ? `-${i + 1}` : ""}.png`;
 };
 
-export function PayFiles({ target, pay, files, canAdd, canEdit, approving }: { /** 올릴 곳: "pay=12" 또는 "pro=3&line=4&line=5" */ target: string; pay?: number; files: FileView[]; canAdd: boolean; /** 제외·종류 바꾸기 */ canEdit: boolean; /** 이 화면에 승인 단추가 있는가 */ approving?: boolean }) {
-  const router = useRouter();
+/** 올릴 곳이 바뀌면(다른 페이먼트로 옮김, 새로 쓴 것을 저장) 새 칸으로 시작한다. Next 는 주소의 물음표 뒤만 바뀌면 같은 부품을 이어 쓴다 */
+export function PayFiles(p: Props) {
+  return <Box key={p.target} {...p} />;
+}
+
+function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
   const [list, setList] = useState(files);
   const [jobs, setJobs] = useState<Job[]>([]);
+  /** 지금 올리는 파일. 나머지는 차례를 기다린다 */
+  const [now, setNow] = useState<number>();
   const [err, setErr] = useState("");
   const [say, setSay] = useState("");
   const [view, setView] = useState<number>();
   const [over, setOver] = useState(false);
-  const [saving, setSaving] = useState(false);
-  /** 화면을 연 뒤 여기서 증빙을 바꿨는가. 승인 단추의 결재 지문은 화면을 새로 불러와야 맞는다 */
-  const [touched, setTouched] = useState(false);
-  const max = maxFiles(!!pay);
+  const [saving, setSaving] = useState<{ id: number; kind?: string }>();
+  const alive = useRef(true);
   const running = useRef(false);
-  // 올리기·제외·종류 바꾸기는 하나씩 차례로 한다: 답(목록 전체)이 뒤바뀐 차례로 와서 옛 목록이 새 목록을 덮지 않게
+  const ctl = useRef<AbortController>(null);
+  // 올리기·제외·종류 바꾸기·다시 읽기는 하나씩 차례로 한다: 답(목록 전체)이 뒤바뀐 차례로 와서 옛 목록이 새 목록을 덮지 않게
   const turn = useRef<Promise<unknown>>(Promise.resolve());
-  const inTurn = useCallback((fn: () => Promise<FilesReply>) => {
-    const p = turn.current.then(fn);
+  const inTurn = useCallback((fn: () => Promise<CallReply>) => {
+    const p = turn.current.then(async (): Promise<CallReply> => {
+      if (!alive.current) return { ok: false }; // 화면을 떠났으면 남은 차례는 하지 않는다
+      const r = await fn();
+      if (r.ok && r.files && alive.current) setList(r.files);
+      return r;
+    });
     turn.current = p.catch(() => {});
     return p;
   }, []);
+  const read = useCallback(() => inTurn(() => callFiles(`/files?${target}`)), [inTurn, target]);
   const seq = useRef(0);
-  const hold = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLElement>(null);
+  const addBtn = useRef<HTMLButtonElement>(null);
   const picks = useRef<HTMLInputElement>(null);
   const shot = useRef<HTMLInputElement>(null);
 
-  // 서버가 화면을 다시 그리면 그 목록을 따른다
-  const from = JSON.stringify(files);
+  // 떠나면 올리던 것을 멈춘다
   useEffect(() => {
-    setList(JSON.parse(from) as FileView[]);
-    setTouched(false);
-  }, [from]);
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      ctl.current?.abort();
+    };
+  }, []);
+  // 화면이 처음 떴을 때(뒤로 가기는 옛 화면을 보인다)와 서버가 다시 그렸을 때. 서버가 그린 목록은 그사이 올린 것보다 옛것일 수 있어,
+  // 바꿀 수 있는 화면에서는 그대로 쓰지 않고 차례를 기다려 지금 목록을 읽는다
+  useEffect(() => {
+    setErr("");
+    if (canAdd) void read();
+    else setList(files);
+  }, [files, canAdd, read]);
 
+  /** 화면을 그릴 때의 증빙과 지금 증빙이 다른가. 다르면 승인 단추의 결재 지문이 옛것이다 */
+  const touched = filesSeen(list) !== filesSeen(files);
+  const max = maxFiles(!!pay);
   const busy = jobs.some((j) => !j.error);
-  const wait = busy || saving;
+  const wait = busy || !!saving;
   const failed = jobs.some((j) => j.error);
+  const room = max - list.length - jobs.filter((j) => !j.error).length;
+  const full = room <= 0;
+  const FULL = fullMsg(canEdit);
 
   // 올리거나 제외·종류를 바꾸는 중이거나 못 올린 파일이 있으면 페이먼트를 저장하지 않는다(증빙이 빠진 채 올라가지 않게). 브라우저가 이 말을 단추 곁에 띄운다
-  useEffect(() => {
-    const why = busy ? "증빙을 올리는 중입니다. 다 올라간 뒤 다시 눌러 주세요." : saving ? "증빙을 바꾸는 중입니다. 잠시 뒤 다시 눌러 주세요." : failed ? "올리지 못한 증빙이 있습니다. 다시 올리거나 지운 뒤 눌러 주세요." : "";
-    hold.current?.setCustomValidity(why);
-    filesHold.set(why || (touched ? STALE : ""));
-  }, [busy, saving, failed, touched]);
+  const why = busy ? "증빙을 올리는 중입니다. 다 올라간 뒤 다시 눌러 주세요." : saving ? "증빙을 바꾸는 중입니다. 잠시 뒤 다시 눌러 주세요." : failed ? "올리지 못한 증빙이 있습니다. 다시 올리거나 지운 뒤 눌러 주세요." : "";
+  const lose = busy ? "증빙을 올리는 중입니다. 이 화면을 떠나면 올리던 파일이 첨부되지 않습니다." : saving ? "증빙을 바꾸는 중입니다. 이 화면을 떠나면 바뀌지 않을 수 있습니다." : failed ? "올리지 못한 증빙이 있습니다. 이 화면을 떠나면 그 파일은 첨부되지 않습니다." : "";
+  useLayoutEffect(() => filesHold.set(why || (touched ? STALE : "")), [why, touched]);
   useEffect(() => () => filesHold.set(""), []);
-  useEffect(() => {
-    if (!wait) return;
-    const stay = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", stay);
-    return () => window.removeEventListener("beforeunload", stay);
-  }, [wait]);
+  useEffect(() => (lose ? holdLeave(lose) : undefined), [lose]);
 
   // 하나씩 차례로 올린다
+  const done = useRef("");
   useEffect(() => {
+    if (running.current) return;
     const job = jobs.find((j) => !j.error);
-    if (!job || running.current) return;
+    const before = done.current;
+    done.current = "";
+    if (!job) return;
     running.current = true;
-    inTurn(async () => {
-      const blob = await shrinkImage(job.file);
-      if (blob.size > MAX_FILE_BYTES) return { ok: false, msg: TOO_BIG };
-      return callFiles(`/files?${target}&name=${encodeURIComponent(job.name)}`, { method: "POST", body: blob, headers: { "Content-Type": "application/octet-stream" } });
-    }).catch(() => ({ ok: false, msg: "사진을 읽지 못했습니다. 다시 골라 주세요." }) as FilesReply).then((r) => {
+    const c = (ctl.current = new AbortController());
+    setNow(job.key);
+    // 앞 파일의 「첨부했습니다」가 읽히기 전에 지워지지 않게 이어 말한다
+    setSay(`${before} ${job.name} 올리는 중입니다.`.trim());
+    inTurn(() => sendFile(target, job, c.signal)).catch((): CallReply => ({ ok: false, unknown: true, again: true })).then((r) => {
       running.current = false;
+      ctl.current = null;
+      if (!alive.current) return;
+      setNow(undefined);
       if (r.ok && r.files) {
-        setList(r.files);
-        setSay(`${job.name} 첨부했습니다.`);
+        done.current = `${job.name}${josa(job.name, "을를")} 첨부했습니다.`;
+        setSay(done.current);
         setJobs((x) => x.filter((j) => j.key !== job.key));
-        if (canEdit) setTouched(true);
-        else router.refresh();
-      } else setJobs((x) => x.map((j) => (j.key === job.key ? { ...j, error: r.msg || "첨부하지 못했습니다." } : j)));
+      } else {
+        setJobs((x) => x.map((j) => (j.key === job.key ? { ...j, error: r.msg || "첨부하지 못했습니다.", again: r.again, unknown: r.unknown } : j)));
+        void read(); // 답만 못 받고 올라갔을 수 있다. 개수 한도에 걸렸으면 다른 창에서 올린 것이 보인다
+      }
     });
-  }, [jobs, target, canEdit, router, inTurn]);
+  }, [jobs, target, inTurn, read]);
 
-  const add = (all: File[], paste = false) => {
+  const retry = (j: Job) => {
+    if (j.checking) return;
+    // 이미 올라간 파일일 수 있으면 자리가 없어도 보낸다(서버가 같은 번호를 알아본다)
+    if (full && !j.unknown) return setErr(FULL);
     setErr("");
-    const room = max - list.length - jobs.length;
-    if (all.length > room) setErr(`${tooMany(!!pay)} ${all.length}개 가운데 ${Math.max(0, room)}개만 올립니다.`);
-    setJobs((x) => [...x, ...all.slice(0, Math.max(0, room)).map((file, i) => ({ key: ++seq.current, file, name: paste && /^image\.\w+$/.test(file.name) ? pasted(i) : file.name }))]);
+    setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, error: undefined, again: undefined, unknown: undefined } : y)));
+  };
+  /** 올리지 못한 파일을 지운다. 됐는지 모르는 것은 목록부터 다시 읽어, 실제로 올라간 파일이 보이게 한다 */
+  const forget = async (j: Job) => {
+    if (j.checking) return;
+    if (j.unknown) {
+      setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, checking: true } : y)));
+      const r = await read();
+      if (!alive.current) return;
+      if (!r.ok && r.again) return setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, checking: false, error: `첨부되었는지 확인하지 못해 지우지 않았습니다. ${r.msg}` } : y)));
+      setSay("증빙 목록을 다시 읽었습니다.");
+    }
+    setJobs((x) => x.filter((y) => y.key !== j.key));
+  };
+
+  /** how: 고르기는 바로, 끌어다 놓기·붙여넣기는 제외할 수 없는 화면이면 물어보고 넣는다 */
+  const add = (all: File[], how: "pick" | "drop" | "paste") => {
+    if (!all.length) return;
+    setErr(roomMsg(!!pay, canEdit, room, all.length));
+    const put = all.slice(0, Math.max(0, room)).map((file, i) => ({ file, name: how === "paste" && /^image\.\w+$/.test(file.name) ? pasted(i) : file.name }));
+    if (!put.length || (how !== "pick" && !canEdit && !window.confirm(askAdd(put.map((f) => f.name))))) return;
+    setJobs((x) => [...x, ...put.map((f) => ({ ...f, key: ++seq.current, token: crypto.randomUUID() }))]);
   };
   const addRef = useRef(add);
   addRef.current = add;
 
   // 화면 어디에 놓아도 첨부된다. 막지 않으면 브라우저가 그 파일을 열어 적던 내용이 사라진다. 붙여넣기는 글자 칸에 글자를 붙이는 중이면 건드리지 않는다
   useEffect(() => {
+    // 화면 안의 사진·링크를 끌면 브라우저가 그것도 파일이라고 한다: 이미 있는 증빙이 한 번 더 붙지 않게 가른다
+    let inner = false;
+    const start = () => void (inner = true);
+    const end = () => void (inner = false);
     const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
     const drag = (e: DragEvent) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = canAdd ? "copy" : "none";
-      setOver(canAdd);
+      if (e.dataTransfer) e.dataTransfer.dropEffect = canAdd && !inner ? "copy" : "none";
+      setOver(canAdd && !inner);
     };
     const leave = (e: DragEvent) => {
       if (!e.relatedTarget) setOver(false);
@@ -116,7 +178,7 @@ export function PayFiles({ target, pay, files, canAdd, canEdit, approving }: { /
       if (!hasFiles(e)) return;
       e.preventDefault();
       setOver(false);
-      if (canAdd) addRef.current([...(e.dataTransfer?.files ?? [])]);
+      if (canAdd && !inner) addRef.current([...(e.dataTransfer?.files ?? [])], "drop");
     };
     const paste = (e: ClipboardEvent) => {
       const got = [...(e.clipboardData?.files ?? [])];
@@ -124,13 +186,19 @@ export function PayFiles({ target, pay, files, canAdd, canEdit, approving }: { /
       const typing = (e.target as Element | null)?.closest?.("input, textarea, [contenteditable]");
       if (typing && e.clipboardData?.types.includes("text/plain")) return; // 엑셀은 글자와 그림을 함께 복사한다
       e.preventDefault();
-      addRef.current(got, true);
+      addRef.current(got, "paste");
     };
+    window.addEventListener("dragstart", start, true);
+    window.addEventListener("dragend", end, true);
+    window.addEventListener("pointerdown", end, true); // 끌던 것이 화면에서 사라지면 dragend 가 오지 않는다
     window.addEventListener("dragover", drag);
     window.addEventListener("dragleave", leave);
     window.addEventListener("drop", drop);
     document.addEventListener("paste", paste);
     return () => {
+      window.removeEventListener("dragstart", start, true);
+      window.removeEventListener("dragend", end, true);
+      window.removeEventListener("pointerdown", end, true);
       window.removeEventListener("dragover", drag);
       window.removeEventListener("dragleave", leave);
       window.removeEventListener("drop", drop);
@@ -138,36 +206,58 @@ export function PayFiles({ target, pay, files, canAdd, canEdit, approving }: { /
     };
   }, [canAdd]);
 
-  const edit = async (id: number, method: "PATCH" | "DELETE", q: string, done: string) => {
+  // 제외한 파일의 단추는 사라진다: 초점을 다음 파일의 「제외」로, 없으면 「파일 첨부」로 옮긴다(그사이 다른 곳을 눌렀으면 두지 않는다)
+  const off = useRef<{ id: number; next?: number }>(null);
+  useEffect(() => {
+    const o = off.current;
+    if (!o || list.some((f) => f.id === o.id)) return;
+    off.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    (box.current?.querySelector<HTMLElement>(`[data-off="${o.next}"]`) ?? addBtn.current)?.focus();
+  }, [list]);
+
+  /** kind 가 있으면 종류 바꾸기, 없으면 제외 */
+  const edit = async (f: FileView, kind?: string) => {
+    if (saving || kind === f.kind) return;
+    if (!kind && !window.confirm(`「${f.name}」${josa(f.name, "을를")} 증빙에서 제외하시겠습니까?`)) return;
     setErr("");
-    setSaving(true);
-    const r = await inTurn(() => callFiles(`/files/${id}${q}`, { method }));
-    setSaving(false);
-    if (r.ok && r.files) (setList(r.files), setSay(done), setTouched(true));
+    setSaving({ id: f.id, kind });
+    off.current = kind ? null : { id: f.id, next: list[list.findIndex((x) => x.id === f.id) + 1]?.id };
+    const r = await inTurn(() => callFiles(`/files/${f.id}?${target}${kind ? `&kind=${encodeURIComponent(kind)}` : ""}`, { method: kind ? "PATCH" : "DELETE" }));
+    // 실패했으면 지금 목록을 다시 읽어, 답만 못 받고 바뀐 것인지 본다
+    const at = r.ok ? r.files : alive.current ? (await read()).files : undefined;
+    if (!alive.current) return;
+    setSaving(undefined);
+    const x = at?.find((y) => y.id === f.id);
+    if (at && (kind ? x?.kind === kind : !x)) setSay(kind ? `${f.name}의 증빙 종류를 ${kind}${josa(kind, "으로")} 바꿨습니다.` : `${f.name}${josa(f.name, "을를")} 증빙에서 제외했습니다.`);
     else setErr(r.msg || "저장하지 못했습니다. 다시 눌러 주세요.");
   };
   const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
-    add([...(e.target.files ?? [])]);
+    add([...(e.target.files ?? [])], "pick");
     e.target.value = ""; // 같은 파일을 다시 골라도 올라가게
   };
 
   if (!canAdd && !list.length) return null;
   return (
-    <section className={over ? "wide pf noprint over" : "wide pf noprint"} aria-label="증빙">
+    <section ref={box} className={over ? "wide pf noprint over" : "wide pf noprint"} aria-label="증빙">
       <div className="pf-head">
         <b>증빙{list.length ? ` ${list.length}개` : ""}</b>
         {canAdd && (
           <>
-            <button type="button" className="btn small" onClick={() => picks.current?.click()}>파일 첨부</button>
-            <button type="button" className="btn small pf-shot" onClick={() => shot.current?.click()}>사진 찍기</button>
+            <button ref={addBtn} type="button" className="btn small" aria-disabled={full || undefined} onClick={() => !full && picks.current?.click()}>파일 첨부</button>
+            <button type="button" className="btn small pf-shot" aria-disabled={full || undefined} onClick={() => !full && shot.current?.click()}>사진 찍기</button>
             <input ref={picks} form="" type="file" hidden multiple accept={FILE_ACCEPT} onChange={pick} aria-label="증빙 파일" />
             <input ref={shot} form="" type="file" hidden accept="image/*" capture="environment" onChange={pick} aria-label="증빙 사진 찍기" />
-            <input ref={hold} type="checkbox" className="pf-hold" tabIndex={-1} aria-label="증빙 올리기 확인" checked={false} onChange={() => {}} />
+            {/* 화면에 보이는 증빙의 지문: 저장할 때 서버가 지금 붙은 것과 견준다 */}
+            <input type="hidden" name="_files" value={filesSeen(list)} />
+            {why && <input ref={(el) => el?.setCustomValidity(why)} type="checkbox" className="pf-hold" tabIndex={-1} aria-label={holdLabel(why)} checked={false} onChange={() => {}} />}
           </>
         )}
-        {canAdd && <small className="muted pf-tip"><span className="pf-drop">파일을 화면에 끌어다 놓거나 캡처를 붙여넣기(Ctrl+V) 해도 됩니다. </span>PDF·사진, 한 개 {MAX_FILE_MB}MB·{max}개까지, {FILE_KEEP_YEARS}년 보관</small>}
+        {canAdd && <small className="muted pf-tip"><span className="pf-drop">파일을 화면에 끌어다 놓거나 캡처를 붙여넣기(Ctrl+V) 해도 됩니다. </span>PDF·사진, 한 개 {MAX_FILE_MB}MB·{max}개까지, {FILE_KEEP_YEARS}년 보관{pay ? "" : ". 저장하기 전에는 같은 항목을 다시 골랐을 때만 남아 있습니다."}</small>}
       </div>
       {canAdd && !canEdit && <small className="muted">승인이 난 페이먼트라 증빙을 추가만 할 수 있고, 추가한 파일에는 「승인 뒤 추가」로 표시됩니다.</small>}
+      {canAdd && full && err !== FULL && <small className="muted">{FULL}</small>}
+      {over && <div className="pf-drophint" aria-hidden="true">{full ? FULL : "여기에 놓으면 증빙으로 첨부합니다"}</div>}
       {err && <p className="error" role="alert">{err}</p>}
       {approving && touched && !wait && (
         <p className="pay-gap" role="status">{STALE} <button type="button" className="btn small" onClick={() => window.location.reload()}>새로 불러오기</button></p>
@@ -185,13 +275,12 @@ export function PayFiles({ target, pay, files, canAdd, canEdit, approving }: { /
                 <small className="muted">{showBytes(f.bytes)} · {f.by} {f.at.replace(/-/g, ".")}{f.late ? <span className="chip warn"> · 승인 뒤 추가</span> : null}</small>
                 <span className="pf-tools">
                   {canEdit ? (
-                    <select form="" value={f.kind} disabled={saving} aria-label={`${f.name} 증빙 종류`} onChange={(e) => edit(f.id, "PATCH", `?kind=${encodeURIComponent(e.target.value)}`, "증빙 종류를 바꿨습니다.")}>
+                    <select form="" value={(saving?.id === f.id && saving.kind) || f.kind} aria-disabled={!!saving || undefined} aria-label={`${f.name} 증빙 종류`} onChange={(e) => edit(f, e.target.value)}>
                       {FILE_KINDS.map((k) => <option key={k}>{k}</option>)}
                     </select>
                   ) : <span>{f.kind}</span>}
                   {canEdit && (
-                    <button type="button" className="btn mini" disabled={saving} aria-label={`${f.name} 제외`}
-                      onClick={() => window.confirm(`「${f.name}」을(를) 증빙에서 제외하시겠습니까?`) && edit(f.id, "DELETE", "", "증빙에서 제외했습니다.")}>제외</button>
+                    <button type="button" className="btn mini" data-off={f.id} aria-disabled={!!saving || undefined} aria-label={`${f.name} 제외`} onClick={() => edit(f)}>제외</button>
                   )}
                 </span>
               </div>
@@ -199,16 +288,20 @@ export function PayFiles({ target, pay, files, canAdd, canEdit, approving }: { /
           ))}
           {jobs.map((j) => (
             <li key={`j${j.key}`} className={j.error ? "bad" : "up"}>
-              <span className="pf-thumb"><span>{j.error ? "실패" : "올리는 중"}</span></span>
+              <span className="pf-thumb"><span>{j.error ? "실패" : j.key === now ? "올리는 중" : "대기 중"}</span></span>
               <div className="pf-info">
                 <span>{j.name}</span>
                 {j.error && <small className="error" role="alert">{j.error}</small>}
-                {j.error && (
-                  <span className="pf-tools">
-                    <button type="button" className="btn mini" onClick={() => setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, error: undefined } : y)))}>다시 올리기</button>
-                    <button type="button" className="btn mini" onClick={() => setJobs((x) => x.filter((y) => y.key !== j.key))}>지우기</button>
-                  </span>
-                )}
+                <span className="pf-tools">
+                  {j.error ? (
+                    <>
+                      {j.again && <button type="button" className="btn mini" aria-disabled={j.checking || undefined} aria-label={`${j.name} 다시 올리기`} onClick={() => retry(j)}>다시 올리기</button>}
+                      <button type="button" className="btn mini" aria-disabled={j.checking || undefined} aria-label={`${j.name} 지우기`} onClick={() => forget(j)}>{j.checking ? "확인 중" : "지우기"}</button>
+                    </>
+                  ) : (
+                    <button type="button" className="btn mini" aria-label={`${j.name} 올리기 취소`} onClick={() => (j.key === now ? ctl.current?.abort() : setJobs((x) => x.filter((y) => y.key !== j.key)))}>취소</button>
+                  )}
+                </span>
               </div>
             </li>
           ))}

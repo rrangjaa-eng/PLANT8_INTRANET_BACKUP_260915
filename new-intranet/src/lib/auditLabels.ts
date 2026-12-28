@@ -40,7 +40,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
   payment: {
     pay_wirteid: "등록자 아이디", paywrite_name: "등록자", quo_num: "견적 항목 번호", com_num: "업체 번호", com_name: "업체",
     pay_money: "지급 금액", pay_name: "업체 담당자", pay_phone: "연락처", pay_date: "지급희망일", pay_account: "계좌", remark: "세부사항",
-    attach_file: "첨부", tax: "세금", pay_success: "지급 완료", pay_low_title: "지급 내용",
+    attach_file: "첨부", file_names: "증빙", tax: "세금", pay_success: "지급 완료", pay_low_title: "지급 내용",
     REQ_MANAGER: "팀장 결재", REQ_MANAGER_ID: "팀장 아이디", REQ_MANAGER_NAME: "팀장 이름", REQ_KUKJANG: "국장 결재", REQ_KUKJANG_ID: "국장 아이디",
     REQ_BONBU: "본부 결재", REQ_ADMIN: "관리팀 결재", REQ_CEO: "대표 결재", pro_team: "국", pro_team_mem: "팀", PAY_STATUS: "진행 상태",
     pay_due: "지급예정일", payment_gbn: "지급 구분", REQ_CEO_DATE: "대표 결재일", REQ_ADMIN_DATE: "관리팀 결재일",

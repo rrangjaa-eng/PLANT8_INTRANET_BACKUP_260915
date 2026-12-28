@@ -63,6 +63,8 @@ npm run db:migrate           # 새 표(app_*) + 비밀번호 해시 생성
 npm run dev                  # http://localhost:3000
 ```
 
+운영 DB를 복사해 쓰는 로컬·시험 환경에서는 `FILE_BUCKET`을 비워 둡니다(파일은 `.files` 폴더에 둠). 시험용 서버라면 시험 전용 버킷을 적습니다. **운영 버킷 이름은 절대 적지 않습니다.** 로그인할 때 도는 지난 파일 정리가 복사한 DB를 보고 운영 증빙을 지웁니다. 운영 증빙은 복사본에서 열리지 않는 것이 맞습니다.
+
 ## 검증
 
 ```bash
@@ -171,7 +173,7 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
 4. 접속을 새 버전으로 넘긴다.
 5. 예전 서버 덤프 받는 곳(`plant8-intranet-sync-upload`)도 같은 이미지로 갱신한다(토큰·버킷 설정은 그대로. 받는 곳이 없으면 건너뜀). 이 단계가 실패해도 웹·작업은 이미 새 버전이다.
 
-- 처음 한 번(Cloud Shell): `bash deploy/setup-github-deploy.sh <PROJECT_ID>`. 배포 브랜치를 바꾸면 다시 돌린다(`BRANCH=<브랜치>`를 앞에 붙임, 기본 main). 키 파일 없이(Workload Identity Federation) 이 저장소의 배포 브랜치에서 돈 작업만 배포 전용 계정(`deploy/config.env`의 `DEPLOY_SA_NAME`)을 쓸 수 있게 한다. GitHub에 넣을 값·비밀은 없다. 이 계정은 Cloud Run 올리기·이미지 올리기·DB 설정 보기만 할 수 있다. 다만 웹을 웹 전용 계정(`WEB_SA_NAME`)으로 띄울 수 있어 그 계정이 읽는 비밀 둘(DB 비밀번호·로그인 서명 키)에는 간접으로 닿는다. 업로드 열쇠 같은 나머지 비밀은 못 읽는다(다른 분야 S-02). 받는 곳을 갱신하려고 예전 서버 업로드 계정(`EC2_SA_NAME`)으로 실행할 권한도 받는다(그 계정은 버킷 `sync/`에 새 파일 만들기만 할 수 있다). 이 스크립트는 웹 전용 계정이 있어야 돌므로 먼저 `bash deploy/setup-safety.sh <PROJECT_ID> <경보 받을 메일>` 을 한 번 돌린다.
+- 처음 한 번(Cloud Shell): `bash deploy/setup-github-deploy.sh <PROJECT_ID>`. 배포 브랜치를 바꾸면 다시 돌린다(`BRANCH=<브랜치>`를 앞에 붙임, 기본 main). 키 파일 없이(Workload Identity Federation) 이 저장소의 배포 브랜치에서 돈 작업만 배포 전용 계정(`deploy/config.env`의 `DEPLOY_SA_NAME`)을 쓸 수 있게 한다. GitHub에 넣을 값·비밀은 없다. 이 계정은 Cloud Run 올리기·이미지 올리기·DB 설정 보기만 할 수 있다. 다만 웹을 웹 전용 계정(`WEB_SA_NAME`)으로 띄울 수 있어 그 계정이 닿는 비밀 둘(DB 비밀번호·로그인 서명 키)과 페이먼트 증빙 파일에는 간접으로 닿는다. 업로드 열쇠 같은 나머지 비밀은 못 읽는다(다른 분야 S-02). 받는 곳을 갱신하려고 예전 서버 업로드 계정(`EC2_SA_NAME`)으로 실행할 권한도 받는다(그 계정은 버킷 `sync/`에 새 파일 만들기만 할 수 있다). 이 스크립트는 웹 전용 계정이 있어야 돌므로 먼저 `bash deploy/setup-safety.sh <PROJECT_ID> <경보 받을 메일>` 을 한 번 돌린다.
 - 검사는 운영 부품에 「높음」 이상 알려진 보안 문제가 있으면 멈춘다(`npm audit`, 다른 분야 S-03). 부품 갱신 PR은 GitHub가 연다(`.github/dependabot.yml`).
 - 진행·실패는 GitHub 저장소의 Actions 탭에서 본다. 실패하면 GitHub가 메일로 알린다. 실패한 실행은 그 화면의 「Re-run jobs」로 다시 돌린다.
 - 합쳤는데 배포가 시작되지 않으면(GitHub 처리 지연): Actions > 「새 인트라넷 검사·운영 배포」 > 오른쪽 「Run workflow」 > 브랜치 `main` > Run workflow. main의 지금 코드로 검사부터 다시 한다. GitHub 결제 문제로 Actions가 멈춘 때는 이것도 돌지 않는다(`docs/operations.md` 「운영 버전이 main보다 뒤처졌을 때」). 배포가 90분 넘게 밀리면 가져오기 작업이 경고를 남긴다.
@@ -181,8 +183,8 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
   gcloud run revisions list --service="$SERVICE" --project="$PROJECT_ID" --region="$REGION" --limit=5   # 맨 위가 지금 버전, 그 아래가 이전 버전
   gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --to-revisions=<이전 리비전 이름>=100
   ```
-  되돌리기 전에 이번 배포에 `sql/` 새 파일이 있었는지 본다(표는 되돌아가지 않는다, `docs/operations.md` 「이전 버전으로 되돌리기」).
-  되돌린 뒤에는 고친 코드를 main에 합치면 자동 배포가 다시 최신으로 넘긴다. 가져오기 작업도 되돌리려면 같은 창에서 `gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --image=<이전 리비전의 이미지>`(이미지는 `gcloud run revisions describe <이전 리비전 이름> --project="$PROJECT_ID" --region="$REGION" --format='value(spec.containers[0].image)'`). DB 자료는 되돌리지 않는다.
+  되돌리기 전에 이번 배포에 `sql/` 새 파일이 있었는지 본다(표는 되돌아가지 않는다, `docs/operations.md` 「이전 버전으로 되돌리기」). 증빙 첨부를 쓰기 시작했으면 증빙 기능이 없던 버전으로는 되도록 되돌리지 않는다(결재자가 증빙을 못 봄. 같은 절).
+  되돌린 뒤에는 고친 코드를 main에 합치면 자동 배포가 다시 최신으로 넘긴다. 가져오기 작업도 되돌리려면(증빙 기능이 없던 버전으로는 전환 전에 되돌리지 않는다. 전환 때 증빙 연결이 끊기지 않는다) 같은 창에서 `gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --image=<이전 리비전의 이미지>`(이미지는 `gcloud run revisions describe <이전 리비전 이름> --project="$PROJECT_ID" --region="$REGION" --format='value(spec.containers[0].image)'`). DB 자료는 되돌리지 않는다.
 - 손으로 하던 `setup-gcp.sh --deploy-only`와 `setup-sync.sh --job-only`는 비상용으로 그대로 쓸 수 있다. 프로젝트·지역·이름·계정·비밀 이름은 `deploy/config.env`, 웹·작업 배포 옵션은 `deploy/common.sh`(`deploy_service`·`deploy_job`) 한 곳에 있고 Cloud Shell 스크립트(`upload-cafe24.sh` 포함)와 워크플로가 함께 읽는다(G4-15·K4-01·K4-02). 바꿀 때는 그 두 파일만 고친다. `tests/deploy-config.test.ts`가 다른 곳에 값을 글자로 적었는지 본다.
 - 자동 배포가 하지 않는 것: DB·권한·비밀 값 만들기, 첨부 파일 버킷 만들기(`deploy/setup-files.sh`, 준비가 안 됐으면 새 버전을 올리지 않고 멈춤), 버킷 보관 기간, EC2 설치, 받는 곳(`plant8-intranet-sync-upload`)을 처음 만들기·토큰 바꾸기. 이것들은 지금처럼 스크립트로 한다.
 - 끄기: GitHub 저장소 > Actions > 「새 인트라넷 검사·운영 배포」 > 오른쪽 위 … > Disable workflow.
@@ -217,7 +219,7 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
 
 전환 직후 옛 표 모습을 `PLANT8_INTRANET_cutover`에 떠 둔다(모든 정리가 끝난 뒤, 다른 분야 C-01). **시스템 설정 > 자료 가져오기·전환 > 전환 뒤 바뀐 것**이 이 사진과 지금을 기본 키로 견주어 표마다 추가·수정·삭제를 보이고(수정은 칸마다 전환 직후 값 → 지금 값), 「엑셀로 받기」가 전부를 CSV로 준다(표마다 묶음, 한글 칸 이름, 한 건 한 줄, 수정은 전환 직후·지금 두 줄, 금액·날짜는 화면 표기). 비밀번호 칸은 값을 가린다(`legacyTables.HIDDEN_COLS`). 같은 화면 아래에는 전환 뒤 예전 인트라넷에 들어온 것도 같은 모양으로 보인다.
 
-새 인트라넷을 접고 예전 인트라넷으로 돌아가야 하면: ① 새 인트라넷 입력을 멈춘다 ② 「전환 뒤 이 시스템에서 바뀐 것」 엑셀을 받아 예전 인트라넷에 다시 입력한다(예전 인트라넷은 30일 동안 그대로 돌고 있다) ③ 「전환 뒤 예전 인트라넷에 들어온 것」은 이미 예전 쪽에 있다. 예전 서버와 그 DB는 바꾸지 않으므로(사용자 결정 2026-12-17) 자료를 예전 쪽으로 자동으로 되돌려 넣지는 않는다.
+새 인트라넷을 접고 예전 인트라넷으로 돌아가야 하면: ① 새 인트라넷 입력을 멈춘다 ② 「전환 뒤 이 시스템에서 바뀐 것」 엑셀을 받아 예전 인트라넷에 다시 입력한다(예전 인트라넷은 30일 동안 그대로 돌고 있다) ③ 전환 뒤 올린 증빙 파일은 이 엑셀에 들어 있지 않으므로 프로젝트마다 「증빙 모두 받기」로 따로 내려받는다 ④ 「전환 뒤 예전 인트라넷에 들어온 것」은 이미 예전 쪽에 있다. 예전 서버와 그 DB는 바꾸지 않으므로(사용자 결정 2026-12-17) 자료를 예전 쪽으로 자동으로 되돌려 넣지는 않는다.
 
 화면을 쓸 수 없을 때만 Cloud Shell에서 `bash deploy/cutover.sh <PROJECT_ID>`를 쓴다(1·2번을 한 뒤 실행. 4번을 바로 하고, 자동 가져오기 작업은 끄지 않는다). 이미 「끝남」인 뒤에 다시 실행하면 멈춘다(전환 뒤 입력한 자료를 덮지 않게).
 
@@ -238,9 +240,11 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
 
 ## 기록 보관·파기 규칙 (2026-12-17 사용자 결정)
 
-- 변경 기록(「시스템 설정 → 변경 기록」)은 5년 보관하고, 계좌가 보이는 화면(업체 목록·업체 수정)을 열거나 페이먼트를 인쇄한 「열람」 기록은 1년 보관한다. 지난 기록은 누가 로그인할 때 자동으로 지운다(`src/lib/audit.ts`의 `KEEP`·`pruneAudit`).
+- 변경 기록(「시스템 설정 → 변경 기록」)은 5년 보관하고, 계좌가 보이는 화면(업체 목록·업체 수정)을 열거나 페이먼트를 인쇄하거나 「증빙 모두 받기」로 받은 「열람」 기록은 1년 보관한다. 지난 기록은 누가 로그인할 때 자동으로 지운다(`src/lib/audit.ts`의 `KEEP`·`pruneAudit`).
 - 변경 기록에는 계좌번호 끝 4자리만 남긴다(규칙 전 기록도 첫 배포 때 가림). 비밀번호는 값을 남기지 않는다.
 - 지운 자료(프로젝트·업체·직원 등)는 변경 기록의 「지운 내용」에 잘리지 않고 통째로 남아, 5년 동안 그 기록으로 되살릴 수 있다. 5년이 지나면 기록과 함께 사라진다.
 - 퇴사자는 직원 자료를 지우지 않고 「로그인 차단」으로 막아 둔다(예전 결재·작성 기록이 그 이름을 가리킨다). 퇴사자 계정을 자동으로 지우는 장치는 없다.
-- 페이먼트 증빙 파일은 올린 날부터 7년 보관한다(2026-12-28 사용자 결정). 페이먼트에서 제외했거나 페이먼트가 삭제된 파일은 35일 뒤 지운다(`src/lib/fileKinds.ts`).
+- 페이먼트 증빙 파일은 올린 날부터 7년 보관한다(2026-12-28 사용자 결정). 7년이 지나면 내용만 지우고 이름은 페이먼트에 남긴다. 페이먼트에서 제외했거나, 페이먼트가 삭제됐거나, 올려 두고 저장하지 않은 파일은 35일 뒤 내용을 지운다(`src/lib/fileKinds.ts`). 로그인 뒤에 몇 개씩 지우므로 조금 늦을 수 있다.
+- 지운 증빙은 내용을 지운 뒤 30일까지만 되살릴 수 있다(`docs/operations.md` 「지운 파일 되살리기」). 그 뒤에는 변경 기록에 이름만 남는다.
+- 증빙 파일은 7년, 변경 기록은 5년이다. 그래서 5년이 지난 증빙은 파일은 있어도 누가 추가·제외했는지의 변경 기록은 없다.
 - 보관 기간을 바꾸려면 `KEEP` 값(증빙은 `FILE_KEEP_YEARS`와 `deploy/config.env` `FILE_DELETE_DAYS`)과 이 절을 함께 고친다.

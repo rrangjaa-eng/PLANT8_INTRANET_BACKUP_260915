@@ -9,3 +9,5 @@ tests
 *.sql.gz
 *.fingerprint.txt
 dist
+deploy/cafe24
+.files
