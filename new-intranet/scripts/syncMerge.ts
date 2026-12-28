@@ -34,7 +34,7 @@ import { carryReleasedSql } from "../src/lib/carryRules";
 import { RESERVE_CLIENT_REFS, RESERVE_PROJECT_REFS } from "../src/lib/reserveRules";
 import { CEO_OWN_REQUEST, LINE_STATUS, lineStatusSql, OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKind, payStatusKindSql, projectChildBlockSql, quoNumHasSql, REQUEST_AGAIN } from "../src/lib/rules";
 import { yes, yesSql } from "../src/lib/flags";
-import { showBizNo } from "../src/lib/partnerRules";
+import { flatName, nameKey as companyKey, showBizNo } from "../src/lib/partnerRules";
 import { samePoSql } from "../src/lib/po";
 import { cardEventOf } from "../src/lib/cardKinds";
 import { teamNameSql } from "../src/lib/roleSql";
@@ -860,7 +860,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
       if (opts.originKnown) await noteGone(c, live, stage);
       out.codeDup = await noteCodeDup(c, live, stage, runAt);
     }
-    if (opts.originKnown) out.duplicates = (await markDuplicates(c, live, stage, runAt)) + (await markSameLine(c, live, runAt));
+    if (opts.originKnown) out.duplicates = (await markDuplicates(c, live, stage, runAt)) + (await markSameLine(c, live, runAt)) + (await markSameNames(c, names, runAt));
     else log("cafe24 인트라넷 자료 기록을 확인하지 못해 이번 회차는 중복 의심 찾기와 지운 cafe24 인트라넷 프로젝트 기억 정리를 건너뜀");
     out.conflicts += await noteBizNames(c, live, liveTables, runAt);
     const audited = liveTables.has("app_audit_log") ? runAt : null;
@@ -1288,6 +1288,51 @@ async function markSameLine(c: PoolConnection, live: string, runAt: string): Pro
        WHERE NOT EXISTS (SELECT 1 FROM ${t(live, "app_sync_log")} g WHERE g.kind = '중복의심' AND g.tbl = 'QUOTATION_PAYMENT' AND g.pk = ?)`,
       [runAt, String(m.num), `예전 인트라넷 페이먼트 ${hit}번과 같은 견적 항목을 가리킴: ${m.com_name ?? ""}`.slice(0, 500), String(m.num)],
   );
+  }
+  return n;
+}
+
+/**
+ * 화면이 등록할 때 막거나 묻는 「같은 이름」(견주는 규칙도 화면과 같다). 가져오기는 막을 수 없으므로 알리기만 한다.
+ * 카드·분류는 전환 때 DB 장치(constraints.ts)가 한 번 더 본다
+ */
+const text = (v: unknown) => String(v ?? "").trim();
+const SAME_NAMES: { table: string; pk: string; cols: string[]; what: string; key: (v: unknown[]) => string; show: (v: unknown[]) => string }[] = [
+  { table: "fone_partners", pk: "num", cols: ["company"], what: "업체명이", key: ([v]) => companyKey(text(v)), show: ([v]) => text(v) },
+  { table: "fone_client", pk: "num", cols: ["partner_name"], what: "클라이언트 이름이", key: ([v]) => flatName(text(v)), show: ([v]) => text(v) },
+  { table: "fone_card", pk: "num", cols: ["card_num"], what: "카드번호가", key: ([v]) => text(v), show: ([v]) => text(v) },
+  { table: "REPORT_CATEGORY1", pk: "cate_num", cols: ["cate_title"], what: "대분류 이름이", key: ([v]) => text(v), show: ([v]) => text(v) },
+  { table: "REPORT_CATEGORY2", pk: "NUM", cols: ["CATE_NUM", "SUBCATE_TIT"], what: "대분류와 소분류 이름이", key: ([c, v]) => (text(v) ? `${Number(c)}|${text(v)}` : ""), show: ([, v]) => text(v) },
+];
+/**
+ * 예전 인트라넷이 이번에 새로 보내거나 이름을 바꾼 것이 새 인트라넷에서 등록한 것과 같은 이름이면 「중복의심」으로 적는다.
+ * 전부터 있던 것과는 견주지 않는다: 새 인트라넷이 있는 업체의 다른 계좌를 같은 이름으로 더 등록하는 것은 화면이 허용한다.
+ */
+async function markSameNames(c: PoolConnection, { live, base, stage }: MergeNames, runAt: string): Promise<number> {
+  const LOG = t(live, "app_sync_log");
+  let n = 0;
+  for (const x of SAME_NAMES) {
+    const need = [x.pk, ...x.cols];
+    const has = await Promise.all([base, stage, live].map(async (d) => { const k = new Set((await columnsOf(c, d, x.table)).map((v) => v.name)); return need.every((v) => k.has(v)); }));
+    if (has.includes(false)) continue;
+    type Row = Record<string, string | number | null>;
+    const vals = (r: Row) => x.cols.map((k) => r[k]);
+    const cols = need.map((k) => `l.${q(k)}`).join(", ");
+    const came = await rowsOf<Row>(c, `SELECT ${cols} FROM ${t(stage, x.table)} n LEFT JOIN ${t(base, x.table)} b ON b.${q(x.pk)} = n.${q(x.pk)} JOIN ${t(live, x.table)} l ON l.${q(x.pk)} = n.${q(x.pk)}
+      WHERE b.${q(x.pk)} IS NULL OR ${x.cols.map((k) => `NOT ${same(`b.${q(k)}`, `n.${q(k)}`)}`).join(" OR ")} ORDER BY n.${q(x.pk)}`);
+    if (!came.length) continue;
+    const byKey = new Map<string, Row>();
+    for (const r of came) { const k = x.key(vals(r)); if (k && !byKey.has(k)) byKey.set(k, r); }
+    for (const m of await rowsOf<Row>(c, `SELECT ${cols} FROM ${t(live, x.table)} l WHERE l.${q(x.pk)} >= ${NATIVE_ID_START} ORDER BY l.${q(x.pk)}`)) {
+      const hit = byKey.get(x.key(vals(m)));
+      if (!hit) continue;
+      n += await affected(
+        c,
+        `INSERT INTO ${LOG} (run_at, kind, tbl, pk, detail) SELECT ?, '중복의심', ?, ?, ? FROM DUAL
+         WHERE NOT EXISTS (SELECT 1 FROM ${LOG} g WHERE g.kind = '중복의심' AND g.tbl = ? AND g.pk = ?)`,
+        [runAt, x.table, String(m[x.pk]), `예전 인트라넷 ${hit[x.pk]}번(「${x.show(vals(hit))}」)과 ${x.what} 같음: ${x.show(vals(m))}`.slice(0, 500), x.table, String(m[x.pk])],
+      );
+    }
   }
   return n;
 }

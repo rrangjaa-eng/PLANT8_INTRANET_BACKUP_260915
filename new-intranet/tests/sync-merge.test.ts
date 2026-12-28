@@ -581,6 +581,41 @@ describe("출처·중복 의심·묶음 (사용자 결정 12-17)", () => {
     expect(await all(`SELECT pro_num FROM ${T(lv, "app_project_gone")}`)).toEqual([{ pro_num: 777 }]);
   });
 
+  it("예전 인트라넷이 새 인트라넷에 이미 있는 이름의 업체·클라이언트·카드·분류를 새로 보내면 중복 의심으로 한 번 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup();
+    const { live: lv, stage: st } = names;
+    for (const d of Object.values(names)) {
+      await run(`CREATE TABLE ${T(d, "fone_partners")} (num INT PRIMARY KEY, company VARCHAR(100))`);
+      await run(`CREATE TABLE ${T(d, "fone_client")} (num INT PRIMARY KEY, partner_name VARCHAR(100), partner_id VARCHAR(45))`);
+      await run(`CREATE TABLE ${T(d, "fone_card")} (num INT PRIMARY KEY, card_num VARCHAR(45), card_name VARCHAR(45))`);
+      await run(`CREATE TABLE ${T(d, "REPORT_CATEGORY2")} (NUM INT PRIMARY KEY, CATE_NUM VARCHAR(45), SUBCATE_TIT VARCHAR(100))`);
+      await run(`INSERT INTO ${T(d, "fone_partners")} VALUES (1, '전부터'), (2, '바뀔 이름')`);
+      await run(`INSERT INTO ${T(d, "REPORT_CATEGORY2")} VALUES (1, '7', '무대')`);
+    }
+    // 새 인트라넷에서 등록. N+2 는 전부터 있던 업체의 다른 계좌 등록(화면이 허용한다)이라 알리지 않는다
+    await run(`INSERT INTO ${T(lv, "fone_partners")} VALUES (${N + 1}, '(주)가나 기획'), (${N + 2}, '전부터'), (${N + 3}, '새이름'), (${N + 4}, '겹치지 않음')`);
+    await run(`INSERT INTO ${T(lv, "fone_client")} VALUES (${N + 1}, 'ABC 상사', 'C01'), (${N + 2}, '다른 클라이언트', 'C02')`);
+    await run(`INSERT INTO ${T(lv, "fone_card")} VALUES (${N + 1}, '7564', 'x')`);
+    await run(`INSERT INTO ${T(lv, "REPORT_CATEGORY2")} VALUES (${N + 1}, '7', '조명'), (${N + 2}, '8', '음향')`);
+    // 예전 인트라넷이 새로 등록하거나 이름을 바꿈
+    await run(`INSERT INTO ${T(st, "fone_partners")} VALUES (3, '가나기획')`);
+    await run(`UPDATE ${T(st, "fone_partners")} SET company = '새이름' WHERE num = 2`);
+    await run(`INSERT INTO ${T(st, "fone_client")} VALUES (3, 'abc상사', 'C09')`);
+    await run(`INSERT INTO ${T(st, "fone_card")} VALUES (3, '7564 ', 'y')`);
+    await run(`INSERT INTO ${T(st, "REPORT_CATEGORY2")} VALUES (3, '7', '조명'), (4, '7', '음향')`);
+    const r = await mergeAws(c!, names, { originKnown: true });
+    const want = [
+      { tbl: "fone_card", pk: String(N + 1) }, { tbl: "fone_client", pk: String(N + 1) },
+      { tbl: "fone_partners", pk: String(N + 1) }, { tbl: "fone_partners", pk: String(N + 3) }, { tbl: "REPORT_CATEGORY2", pk: String(N + 1) },
+    ];
+    expect(await logs()).toEqual(want);
+    expect(r.duplicates).toBe(5);
+    expect((await all<{ d: string }>(`SELECT detail d FROM ${T(lv, "app_sync_log")} WHERE kind = '중복의심' AND tbl = 'fone_partners' AND pk = '${N + 1}'`))[0].d).toBe("예전 인트라넷 3번(「가나기획」)과 업체명이 같음: (주)가나 기획");
+    await mergeAws(c!, names, { originKnown: true });
+    expect(await logs()).toEqual(want);
+  });
+
   it("날짜가 둘 다 비면 같은 프로젝트(페이먼트)·같은 클라이언트(프로젝트)일 때만 중복 의심", async (ctx) => {
     if (!up) return ctx.skip();
     await setup();
