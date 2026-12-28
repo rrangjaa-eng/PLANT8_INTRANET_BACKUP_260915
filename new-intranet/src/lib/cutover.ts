@@ -87,13 +87,29 @@ export async function cutoverDone(db: Db = pool()): Promise<boolean> {
  * 상태 옮기기: 읽은 상태(from)일 때만 바꾼다. 그 사이 다른 곳이 상태를 바꿨으면 0을 돌려준다.
  * 다음 상태를 정하는 판단은 모두 읽은 값으로 코드에서 한다(UPDATE 안에서 다른 칸을 읽어 정하지 않는다).
  */
-async function moveCutover(from: CutoverStatus, set: Record<string, unknown>): Promise<number> {
+async function moveCutover(from: CutoverStatus | Pick<Cutover, "status" | "requested_at">, set: Record<string, unknown>): Promise<number> {
   const keys = Object.keys(set);
-  const r = await exec(`UPDATE app_cutover SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = 1 AND status = ?`, [
+  // 읽은 줄을 주면 예약까지 같을 때만: 취소하고 새로 잡은 예약은 상태가 같아도 다른 예약이다
+  const row = typeof from === "string" ? null : from;
+  const r = await exec(`UPDATE app_cutover SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = 1 AND status = ?${row ? " AND requested_at <=> ?" : ""}`, [
     ...keys.map((k) => set[k] as never),
-    from,
+    row ? row.status : from,
+    ...(row ? [row.requested_at] : []),
   ]);
   return r.affectedRows;
+}
+/**
+ * 화면이 본 전환 상태 한 줄: 상태와 예약 시각, 끝난 시각. 예약·취소 폼이 이것을 함께 보내고, 지금 것과 다르면 받지 않는다.
+ * 예전엔 상태만 보아 옛 화면의 「예약 취소」가 그 뒤 새로 잡은 예약까지 취소했다(5차 검토 47). 예약 시각은 앞 예약보다 늘 늦어(nextRequestedAt) 예약 번호 노릇을 한다.
+ */
+export const cutoverSeen = (c: Pick<Cutover, "status" | "requested_at" | "finished_at"> | null): string =>
+  [c?.status ?? "canceled", c?.requested_at ?? "", c?.finished_at ?? ""].join("|");
+const CHANGED_CUTOVER = "화면을 연 뒤 전환 상태가 바뀌었습니다. 아무것도 바꾸지 않았습니다. 지금 상태를 확인하고 다시 눌러 주세요.";
+/** 새 예약의 시각. 같은 초에 취소하고 다시 예약해도 앞 예약과 같지 않게 적어도 1초 뒤로 한다 */
+function nextRequestedAt(prev: string | null): string {
+  const t = now();
+  if (!prev || t > prev) return t;
+  return nowKst(new Date(new Date(`${prev.replace(" ", "T")}+09:00`).getTime() + 1000));
 }
 const ensureRow = () => exec("INSERT IGNORE INTO app_cutover (id, status) VALUES (1, 'canceled')");
 
@@ -117,33 +133,36 @@ export function cutoverRef(status: CutoverStatus | undefined, st: Pick<SyncState
 /**
  * 예약. 이미 예약·진행 중이거나 끝났으면 거절한다. 두 사람이 동시에 눌러도 한 사람만 예약된다.
  * shownRef: 예약 화면에 보여 준 덤프(cutoverRef). 전환은 이 덤프로만 한다. 화면을 연 뒤 그 값이 바뀌었으면 예약하지 않는다.
+ * seen: 예약 화면이 본 전환 상태(cutoverSeen). 그 사이 다른 사람이 예약했다 취소했거나 전환이 실패했으면 예약하지 않는다.
  */
-export async function requestCutover(by: { neo_id: string; neo_name?: string | null }, shownRef: string): Promise<string | null> {
+export async function requestCutover(by: { neo_id: string; neo_name?: string | null }, shownRef: string, seen: string): Promise<string | null> {
   await ensureRow();
   const cur = (await getCutover())!;
   if (cur.status === "done") return "이미 전환이 끝났습니다.";
   if (cur.status === "requested" || cur.status === "running")
     return `이미 전환이 예약되어 있습니다${cur.requested_name ? ` (${cur.requested_name})` : ""}.`;
+  if (seen !== cutoverSeen(cur)) return CHANGED_CUTOVER;
   const target = cutoverRef(cur.status, await getSyncState());
   if ("why" in target) return target.why;
   if (shownRef !== target.ref)
     return `화면을 연 뒤 예전 인트라넷 자료가 바뀌었습니다(${dumpWhen(target.ref)}). 화면을 새로 고쳐 시각을 확인하고 다시 예약하세요.`;
   // 멈춤(broken)에서 다시 예약하면 from_broken 칸에 적는다: 취소하거나 바꾸기 전에 실패해도 다시 멈춤으로 돌아가 저장을 계속 막는다
   const fromBroken = cur.status === "broken";
-  const n = await moveCutover(cur.status, {
+  const n = await moveCutover(cur, {
     status: "requested",
     from_broken: fromBroken ? 1 : 0,
     dump_ref: target.ref,
     message: fromBroken ? cur.message : null, // 왜 멈췄는지는 그대로 보여 준다
     requested_by: by.neo_id,
     requested_name: by.neo_name ?? null,
-    requested_at: now(),
+    requested_at: nextRequestedAt(cur.requested_at),
     started_at: null,
     finished_at: null,
   });
   if (n > 0) return null;
   const again = await getCutover();
   if (again?.status === "done") return "이미 전환이 끝났습니다.";
+  if (again?.status !== "requested" && again?.status !== "running") return CHANGED_CUTOVER;
   return `이미 전환이 예약되어 있습니다${again?.requested_name ? ` (${again.requested_name})` : ""}.`;
 }
 
@@ -162,11 +181,15 @@ export async function savesBlocked(): Promise<string | null> {
   return null;
 }
 
-/** 아직 시작하지 않은 예약만 취소할 수 있다. 멈춘 전환을 다시 예약했던 것이면 멈춤으로 돌아간다 */
-export async function cancelCutover(): Promise<boolean> {
+/**
+ * 아직 시작하지 않은 예약만, 화면이 본 그 예약(seen = cutoverSeen)일 때만 취소한다. 멈춘 전환을 다시 예약했던 것이면 멈춤으로 돌아간다.
+ * 취소했으면 null, 아니면 까닭
+ */
+export async function cancelCutover(seen: string): Promise<string | null> {
   const cur = await getCutover();
-  if (cur?.status !== "requested") return false;
-  return (await moveCutover("requested", { status: cur.from_broken ? "broken" : "canceled", finished_at: now() })) > 0;
+  if (cur?.status === "requested" && seen === cutoverSeen(cur) && (await moveCutover(cur, { status: cur.from_broken ? "broken" : "canceled", finished_at: now() })) > 0) return null;
+  const at = (await getCutover())?.status;
+  return at === "running" || at === "done" ? "이미 시작되어 취소할 수 없습니다." : CHANGED_CUTOVER;
 }
 
 /* ───── 가져오기 작업 쪽 ───── */
@@ -196,7 +219,7 @@ export async function markCutoverRunning() {
     // 멈춘 상태(또는 멈춘 뒤 화면에서 다시 예약한 상태)에서 명령줄로 다시 하다 실패해도 '멈춤'이 풀리지 않게 적어 둔다
     const fromBroken = cur.status === "broken" || (cur.status === "requested" && !!cur.from_broken);
     const t = now();
-    const n = await moveCutover(cur.status, {
+    const n = await moveCutover(cur, {
       status: "running",
       from_broken: fromBroken ? 1 : 0,
       dump_ref: null, // 명령줄 전환은 그때 버킷의 최신 덤프로 한다
@@ -278,11 +301,11 @@ export async function getSyncState(db: Db = pool()): Promise<SyncState | null> {
 export function oldInputOpen(st: Pick<SyncState, "old_input_ref" | "old_input_note" | "old_input_ack_note"> | null): boolean {
   return !!st?.old_input_ref && (st.old_input_note ?? "") !== (st.old_input_ack_note ?? "");
 }
-/** 관리팀이 지금 보이는 경고 한 줄을 확인했다고 적는다. 화면이 보인 한 줄과 지금 한 줄이 다르면(그사이 새 입력) 적지 않고 false */
-export async function ackOldInput(shownNote: string, by: string): Promise<boolean> {
+/** 관리팀이 지금 보이는 경고 한 줄을 확인했다고 적는다. 화면이 보인 자료(덤프)·한 줄과 지금 것이 다르면(그사이 새 입력. 건수가 같아도 다른 입력일 수 있다) 적지 않고 false */
+export async function ackOldInput(shown: { ref: string; note: string }, by: string): Promise<boolean> {
   const r = await exec(
-    "UPDATE app_sync_state SET old_input_ack_note = old_input_note, old_input_ack_at = ?, old_input_ack_by = ? WHERE id = 1 AND old_input_ref IS NOT NULL AND old_input_note = ?",
-    [now(), by, shownNote],
+    "UPDATE app_sync_state SET old_input_ack_note = old_input_note, old_input_ack_at = ?, old_input_ack_by = ? WHERE id = 1 AND old_input_ref = ? AND old_input_note = ?",
+    [now(), by, shown.ref, shown.note],
   );
   return r.affectedRows === 1;
 }

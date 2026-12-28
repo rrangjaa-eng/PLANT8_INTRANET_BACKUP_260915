@@ -14,6 +14,7 @@ import { pool } from "../src/lib/db";
 import { getMemberById, insertMember, MEMBER_VER, updateMember } from "../src/lib/repo/members";
 import { verOf } from "../src/lib/ver";
 import { ADMIN_SUBTEAM, leaderKeyForSubteam, teamOfSubteam } from "../src/lib/roles";
+import { restoreLoading } from "../src/lib/restoreHold";
 import { applyAppTables } from "./dbSetup";
 
 // 팀·국·결재 역할 값은 roles.ts 규칙에서 만든다(글자를 따로 적으면 규칙이 바뀔 때 복구 계정만 옛 값이 된다)
@@ -47,6 +48,8 @@ export async function recoverAdmin(id: string, pass: string): Promise<{ created:
 
 async function main() {
   const id = (process.argv[2] ?? "").trim();
+  // 반쯤 들어온 자료의 표를 맞추거나 곧 사라질 DB 에 계정을 만들지 않게
+  if (await restoreLoading()) throw new Error("DB 를 되살리는 중입니다. 되살리기가 끝난 뒤 다시 하세요");
   await applyAppTables();
   const r = await recoverAdmin(id, process.env.RECOVER_PASS ?? "");
   if (r.created) console.log(`완료: ${id} 아이디가 없어 관리팀 계정을 새로 만들었습니다. 로그인한 뒤 직원현황에서 이름·메일을 고쳐 주세요.`);
