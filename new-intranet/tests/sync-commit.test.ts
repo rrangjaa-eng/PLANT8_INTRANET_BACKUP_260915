@@ -4,6 +4,7 @@
  * 시험용 DB 를 새로 만들어 쓰고 끝에 지운다. DB 에 닿지 않으면 건너뛴다.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { spawnSync } from "node:child_process";
 import bcrypt from "bcryptjs";
 import mysql from "mysql2/promise";
 import { dbUp } from "./dbUp";
@@ -156,5 +157,31 @@ describe("반쯤 바뀐 DB 에는 회차의 다른 일도 손대지 않는다", 
     await run(`DELETE FROM ${T(LIVE, "app_cutover")}`);
     await job.runOnce();
     expect(await left()).toBe(0);
+  }, 60_000);
+});
+
+describe("처음 설치가 넘겨준 기준", () => {
+  const migrate = (o: string) => spawnSync("npx", ["tsx", "scripts/migrate.ts", o], { encoding: "utf8", env: { ...process.env, DB_NAME: LIVE } });
+  it("설치에 쓴 덤프를 기준으로 첫 회차가 돌아, 설치 뒤 직원이 고친 것은 두고 예전 쪽 변경만 받는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    // 설치 직후: 버킷에는 keep/ 의 설치 덤프뿐이고, 기록은 설치가 적은 것뿐이다
+    await run(`DELETE FROM ${T(LIVE, "app_sync_state")}`);
+    for (const x of ["sql.gz", "fp.txt"]) {
+      fake.objects.set(`keep/${A}.${x}`, fake.objects.get(`sync/${A}.${x}`)!);
+      fake.objects.delete(`sync/${A}.${x}`);
+    }
+    const m = migrate(`--imported-dump=${ref(A)}`);
+    expect(m.status, m.stderr).toBe(0);
+    expect(await imported()).toBe(ref(A));
+    await setTitle(LIVE, P0, "하나 직원");
+    await setTitle(ORIGIN, P0 + 1, "두울 예전");
+    await upload(B);
+    await work();
+    expect([await title(P0), await title(P0 + 1), await imported()]).toEqual(["하나 직원", "두울 예전", ref(B)]);
+  }, 60_000);
+  it("덤프 이름 꼴이 아니면 적지 않고 멈춘다", async (ctx) => {
+    if (!up) return ctx.skip();
+    expect(migrate("--imported-dump=intranet.sql.gz").status).not.toBe(0);
+    expect(await imported()).toBe(ref(A));
   }, 60_000);
 });

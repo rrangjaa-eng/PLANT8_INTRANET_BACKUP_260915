@@ -733,3 +733,4 @@
 | 2026-12-29 | 모은 검토-42 | 가져온 뒤 정리에서 이월·지급예정일을 치울지는 지우는 문장 하나가 정하고, 실제로 지웠을 때만 변경 기록을 남긴다 | scripts/syncMerge.ts tidyAfterMerge, tests/sync-merge.test.ts |
 | 2026-12-29 | 모은 검토-39 | 전환 뒤 예전 인트라넷 비교를 마치지 못한 때(「확인 중」·「비교 실패」)에 받은 엑셀에는 파일 이름과 첫 줄에 그 사실을 적는다. 화면과 같은 판단(cutover.oldCompareUnsure) 한 벌 | src/lib/cutover.ts, src/app/(app)/settings/sync/after-cutover, tests/after-cutover-csv.test.ts |
 | 2026-12-29 | 모은 검토-40 | 예전 인트라넷이 새로 등록하거나 이름을 바꾼 업체·클라이언트·카드·비용 분류가 새 인트라넷에서 등록한 것과 같은 이름이면 「중복의심」으로 한 번 알린다(막거나 합치지 않음). 같은 이름인지는 화면 등록과 같은 규칙. 전부터 있던 것과는 견주지 않는다: 같은 업체의 다른 계좌 등록은 화면이 허용한다 | scripts/syncMerge.ts markSameNames, tests/sync-merge.test.ts |
+| 2026-12-29 | 모은 검토-34 | 처음 설치가 원본과 같다고 확인한 덤프를 자동 가져오기의 기준으로 넘긴다: 버킷 `keep/`에 복사하고 `app_sync_state.imported_ref`에 적는다. 남기지 못하면 배포하지 않는다. 기준 없는 덤프를 반영하지 않는 규칙은 그대로 | deploy/setup-gcp.sh, scripts/migrate.ts --imported-dump |
