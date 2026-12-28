@@ -117,7 +117,11 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
  * 화면을 옮기지 않고 그 자리에서 답을 돌려주는 저장 동작 감싸개 (표의 줄 「저장」 단추).
  * run 과 같은 검사를 하되, 실패해도 다른 줄에 적던 내용이 남도록 화면을 다시 불러오지 않는다.
  */
-export type Reply = { ok: boolean; msg: string; ver?: string };
+export type Reply = {
+  ok: boolean; msg: string; ver?: string;
+  /** 다른 사람이 먼저 고쳐 받지 않았다: 화면이 새 내용을 받아 와야 한다. 저장 앞에서 알았든 잠근 뒤에 알았든 늘 단다 */
+  stale?: boolean;
+};
 export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
   return withOnceSlot("reply", async () => {
     try {

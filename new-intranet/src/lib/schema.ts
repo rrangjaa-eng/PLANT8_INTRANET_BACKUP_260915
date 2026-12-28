@@ -79,6 +79,27 @@ export function createTableSql(table: string, db: string, dir = sqlDir()): strin
   throw new Error(`sql/ 에 ${table} 표 정의가 없습니다`);
 }
 
+/** 칸 더하기만 하는 문장(ALTER TABLE x ADD COLUMN a …, ADD COLUMN b …)이면 표와 칸 이름. 다른 일이 섞였으면 null */
+export function addedColumns(stmt: string): { table: string; cols: string[] } | null {
+  const s = stmt.replace(/^\s*--.*$/gm, "").replace(/'(?:[^']|'')*'/g, "''").replace(/\s+/g, " ").trim();
+  const m = /^ALTER TABLE `?(\w+)`? (.+)$/i.exec(s);
+  if (!m) return null;
+  // 괄호 안(DECIMAL(10,2) 등) 쉼표는 나누지 않는다
+  const parts = m[2].split(/,(?![^(]*\))/).map((x) => /^ADD COLUMN `?(\w+)`? /i.exec(`${x.trim()} `)?.[1]);
+  return parts.every(Boolean) ? { table: m[1], cols: parts as string[] } : null;
+}
+/**
+ * 표 바꾸기는 문장마다 바로 굳고(되돌릴 수 없음) 실행 기록은 그 뒤에 적는다. 그 사이에 서버가 끊기면 다음에 켤 때 같은 문장이 다시 돌아
+ * 「이미 있는 칸」(1060)으로 매번 멈춘다(1차 검토 16). 칸 더하기만 하는 문장이고 그 칸이 모두 있으면 끝난 문장으로 본다. 하나라도 없으면 그대로 멈춘다.
+ */
+async function alreadyAdded(run: (sql: string, params?: unknown[]) => Promise<unknown>, stmt: string, e: unknown): Promise<boolean> {
+  if ((e as { errno?: number })?.errno !== 1060) return false;
+  const add = addedColumns(stmt);
+  if (!add) return false;
+  const have = new Set(rowsOf(await run("SELECT COLUMN_NAME c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?", [add.table])).map((r) => String(r.c).toLowerCase()));
+  return add.cols.every((x) => have.has(x.toLowerCase()));
+}
+
 type Queryable = Pool | PoolConnection | Connection;
 const rowsOf = (out: unknown) => ((out as [unknown[]])?.[0] ?? []) as Record<string, unknown>[];
 const q = (c: Queryable, sql: string, params?: unknown[]) => (params ? c.query(sql, params) : c.query(sql));
@@ -112,7 +133,14 @@ export async function applySchema(db: Queryable, log: (m: string) => void = () =
       const ran: string[] = [];
       for (const f of files) {
         if (f.file === LEDGER_FILE || done.has(f.file)) continue;
-        for (const stmt of f.statements) await run(stmt);
+        for (const stmt of f.statements) {
+          try {
+            await run(stmt);
+          } catch (e) {
+            if (!(await alreadyAdded(run, stmt, e))) throw e;
+            log(`이미 더한 칸(앞서 기록 전에 끊김): ${f.file}`);
+          }
+        }
         await run("INSERT INTO app_migration (file, applied_at) VALUES (?, ?)", [f.file, nowKst()]);
         ran.push(f.file);
         log(`적용: ${f.file}`);

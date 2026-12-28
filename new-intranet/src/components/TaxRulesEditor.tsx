@@ -1,5 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useRef } from "react";
+import { ClashNote } from "./ClashNote";
+import { useKeptValue } from "./keepGroup";
 import { fmtAmount } from "@/lib/money";
 import { rowLabel, rowName } from "@/lib/form";
 import { checkFormula, FORMULA_MAX, ruleCalc, TAX_MODE_LABEL, type TaxMode, type TaxRule } from "@/lib/taxFormula";
@@ -8,15 +10,21 @@ const won = (n: number) => `${fmtAmount(n)}원`;
 const SAMPLES = [1_000_000, 123_456];
 const MODES = Object.keys(TAX_MODE_LABEL) as TaxMode[];
 
+type Row = TaxRule & { key: number };
+const cleanOf = (rows: TaxRule[]) => rows.map((r) => ({ id: r.id ?? "", name: r.name.trim(), mode: r.mode, formula: r.mode === "none" ? "" : r.formula.trim() }));
+const same = (a: TaxRule[], b: TaxRule[]) => JSON.stringify(cleanOf(a)) === JSON.stringify(cleanOf(b));
+
 /**
  * 시스템 설정의 세금 구분 표: 구분 이름 · 계산 방식 · 계산식 · 미리 보기.
  * 식을 적는 대로 예시 금액의 결과를 보여 주어 저장 전에 확인한다. 저장 값은 숨은 칸 taxRules(JSON) 하나.
  * 줄마다 구분 번호(id)를 함께 보낸다: 이름을 바꾸거나 지운 것은 서버가 번호로 알아내 「예전 이름」·지운 구분으로 남긴다.
+ * 저장이 거절되면 표 전체를 한 덩어리로 되돌려 받는다(keepGroup): 보이는 칸에 이름이 없어 예전엔 적던 것이 말없이 사라졌다.
  * props.rules 에는 지운 구분(off)을 넣지 않는다.
  */
 export function TaxRulesEditor(props: { rules: TaxRule[] }) {
-  const [rows, setRows] = useState(() => props.rules.map((r, i) => ({ ...r, key: i })));
-  const [nextKey, setNextKey] = useState(props.rules.length);
+  const next = useRef(0);
+  const keyed = (list: TaxRule[]): Row[] => list.map((r) => ({ ...r, key: next.current++ }));
+  const { box, val: rows, setVal: setRows, clash, take } = useKeptValue<TaxRule[], Row[]>("taxRules", props.rules, same, keyed);
   const set = (key: number, patch: Partial<TaxRule>) => setRows((list) => list.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const move = (i: number, d: number) =>
     setRows((list) => {
@@ -26,10 +34,10 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
       [out[i], out[j]] = [out[j], out[i]];
       return out;
     });
-  const clean = rows.map((r) => ({ id: r.id ?? "", name: r.name.trim(), mode: r.mode, formula: r.mode === "none" ? "" : r.formula.trim() }));
+  const clean = cleanOf(rows);
 
   return (
-    <div className="taxrules">
+    <div className="taxrules" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as React.Ref<HTMLDivElement>}>
       <input type="hidden" name="taxRules" value={JSON.stringify(clean)} />
       <table className="tbl-cyan">
         <thead>
@@ -68,8 +76,9 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
           })}
         </tbody>
       </table>
+      {clash && <ClashNote label="세금 구분" other={clash.map((r) => `${r.name} — ${TAX_MODE_LABEL[r.mode]}${r.mode === "none" ? "" : ` ${r.formula}`}`).join(", ")} onTake={take} />}
       <button type="button" className="btn small" disabled={rows.length >= 20}
-        onClick={() => { setRows((list) => [...list, { name: "", mode: "none", formula: "", key: nextKey }]); setNextKey(nextKey + 1); }}>
+        onClick={() => { const key = next.current++; setRows((list) => [...list, { name: "", mode: "none", formula: "", key }]); }}>
         구분 더하기
       </button>
     </div>

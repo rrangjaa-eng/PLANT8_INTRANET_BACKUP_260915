@@ -27,8 +27,9 @@ import { PaymentButtons } from "@/components/PaymentButtons";
 import { PrintButton, PrintUnsaved, UnsavedPage } from "@/components/PrintButton";
 import { PrintSeen } from "@/components/PrintSeen";
 import { PaymentPrint } from "@/components/PaymentPrint";
-import { PopClose } from "@/components/Pop";
+import { PopClose, PopIdentity } from "@/components/Pop";
 import { ConfirmButton } from "@/components/Confirm";
+import { PayDueField } from "@/components/PayDueField";
 import { PayeeFields } from "@/components/PayeeFields";
 import { Once } from "@/components/Once";
 import { getSettings } from "@/lib/settings";
@@ -197,6 +198,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
         </div>
       </div>
       <h1 className="printonly c">페이먼트{existing ? ` (P.NO ${existing.num})` : ""}</h1>
+      {existing && <PopIdentity kind="pay" href={`/payments/request?num=${existing.num}`} />}
       <Flash q={q} />
       {existing && <SyncDropNote refs={[{ tbl: "QUOTATION_PAYMENT", pk: existing.num, what: `이 페이먼트(P.NO ${existing.num})` }]} />}
       {rejected && lastReject && (
@@ -284,12 +286,12 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
             </tr></tbody>
           </table>
           <div className="row-actions noprint">
-            <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueDefault={adminTeam ? due || toIso(existing.pay_date) : undefined} dueSaved={!!due} />
+            <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueDefault={adminTeam ? due || toIso(existing.pay_date) : undefined} dueSaved={due} />
             {paymentDueEditable(me, existing) && !paymentActions(me, existing).includes("adminApprove") && (
               <ActionForm action={savePayDue} className="due-edit">
                 <input type="hidden" name="num" value={existing.num} />
                 <input type="hidden" name="back" value={back} />
-                <label>지급예정일 <DateInput name="due_date" defaultValue={due} {...DATE_RANGE} /></label>
+                <label>지급예정일 <PayDueField saved={due} shown={due} /></label>
                 <button className="btn small" type="submit">지급예정일 저장</button>
               </ActionForm>
             )}

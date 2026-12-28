@@ -44,4 +44,11 @@ describe("기록 찾기 (로컬 DB)", () => {
     expect(got.map((d) => d.detail)).toEqual(["a: 최근", "b: 조금 전"]);
     expect(await syncDropsFor([])).toEqual([]);
   });
+  it("한 칸이 회차마다 되풀이돼도 다른 칸의 알림이 밀려나지 않는다(칸마다 가장 최근 것)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const add = (detail: string) => exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (NOW(), '양쪽수정', ?, '9', ?)", [T, detail]);
+    await add("place: 먼저 버려진 칸");
+    for (let i = 1; i <= 60; i++) await add(`memo: ${i}번째`);
+    expect((await syncDropsFor([{ tbl: T, pk: 9 }])).map((d) => d.detail)).toEqual(["memo: 60번째", "place: 먼저 버려진 칸"]);
+  });
 });
