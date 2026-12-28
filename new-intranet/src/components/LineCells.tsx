@@ -1,7 +1,8 @@
 "use client";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, useTransition } from "react";
 import { ClashNote } from "./ClashNote";
-import { useKeepGroup, useSettled, useVanished } from "./keepGroup";
+import { useKeepGroup, useSettled } from "./keepGroup";
+import { reloadIfOld } from "./FormKeeper";
 import { useRouter } from "next/navigation";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { fmtAmount } from "@/lib/money";
@@ -171,10 +172,9 @@ export function LineCells(props: Props) {
     merge(base.vals, v, now, openClash(clash, v, base.vals));
   }
 
-  // 적던 줄이 지워지거나 잠겨 화면에서 빠지면 적던 것을 남긴다(내가 지운 줄은 빼고: 삭제 폼의 data-drops)
+  // 적던 줄이 지워지거나 잠겨 화면에서 빠지면 FormKeeper 가 이 글을 남긴다(내가 지운 줄은 빼고: 삭제 폼의 data-drops)
   const cateName = (c: number) => cates.c1.find((x) => x.cate_num === c)?.cate_title ?? props.cate1Name;
   const tell = () => tellRow([props.cate1Name, props.cate2Name].filter(Boolean).join(" · ") || "이름 없는", base.vals, v, cateName);
-  useVanished(`line:${props.num}`, tell);
   // 빠진 줄은 저장하지 않은 줄이 아니다: 「떠날까요?」 물음을 다시 센다
   useEffect(() => () => { window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: props.form })); }, [props.form]);
 
@@ -226,7 +226,8 @@ export function LineCells(props: Props) {
           price: sent.price, qty: sent.qty, days: sent.days, execute: sent.exe, company: sent.company, remark: sent.remark,
           adjust: props.canAdjust && (sent.adj || n(sent.exe, true) < 0) ? "Y" : "",
         });
-      } catch {
+      } catch (e) {
+        if (reloadIfOld(e)) return;
         r = { ok: false, msg: "저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
       }
       if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중

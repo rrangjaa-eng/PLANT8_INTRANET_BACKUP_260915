@@ -5,13 +5,34 @@
  */
 import { normalizeAccountNo, normalizeBank, type Account } from "./bankAccount";
 import { splitInvoiceAmount, typedAmount } from "./money";
+import { listCode } from "./projectCode";
 import { reasonShown, type Reason } from "./reasons";
+import { linesOf } from "./textLines";
 
 export const sameText = (a: string, b: string) => a.trim() === b.trim();
 /** 금액: 쉼표·빈칸(0) 차이는 같은 값. 숫자로 읽을 수 없는 글은 글자가 같을 때만 같다 */
 export const sameAmount = (a: string, b: string, neg = false) => sameText(a, b) || typedAmount(a, neg) === typedAmount(b, neg);
-/** 폼의 보통 칸(FormKeeper): 글은 앞뒤 빈칸을 떼고, 체크는 그대로 */
-export const sameField = (a: string | boolean, b: string | boolean) => (typeof a === "string" && typeof b === "string" ? sameText(a, b) : a === b);
+/** 숫자 칸: 「07」과 「7」은 같다. 빈칸은 0 과 다르다(연도의 빈칸은 「자동」) */
+const sameNumber = (a: string, b: string) => sameText(a, b) || (a.trim() !== "" && b.trim() !== "" && Number(a) === Number(b));
+const sameLines = (a: string, b: string) => linesOf(a).join("\n") === linesOf(b).join("\n");
+/** 행사명: 앞에 적은 「[26001]」은 저장할 때 번호 칸으로 떼어 낸다 */
+const sameTitle = (a: string, b: string) => sameText(listCode(a.trim()).rest, listCode(b.trim()).rest);
+/**
+ * 저장할 때 글자를 다듬는 보통 칸(칸 이름마다). 저장하는 곳(settings/actions·projects/actions·categories/actions)의 다듬기를 바꾸면 여기도 맞춘다.
+ * 예전엔 앞뒤 빈칸만 떼고 견줘, 사전견적 빈칸과 0 · 목록의 빈 줄처럼 저장 결과가 같은 것을 「내가 고친 것」으로 보고 다른 사람 값을 되돌렸다(5차 검토 22).
+ * 회계 원장의 금액은 빈칸(아직 없음)과 0 이 달라 넣지 않는다.
+ */
+const SAVED_AS: Record<string, (a: string, b: string) => boolean> = {
+  quotation: (a, b) => sameAmount(a, b),
+  projectname: sameTitle,
+  align: (a, b) => sameNumber(a.trim() || "0", b.trim() || "0"),
+  yearFrom: sameNumber, yearTo: sameNumber, sessionHours: sameNumber, passMin: sameNumber,
+  teams: sameLines, payDateReasons: sameLines, rejectReasons: sameLines,
+  siteUrl: (a, b) => a.trim().replace(/\/+$/, "") === b.trim().replace(/\/+$/, ""),
+};
+/** 폼의 보통 칸(FormKeeper): 글은 앞뒤 빈칸을 떼고, 체크는 그대로. name: 칸 이름 */
+export const sameField = (a: string | boolean, b: string | boolean, name = "") =>
+  typeof a === "string" && typeof b === "string" ? (SAVED_AS[name] ?? sameText)(a, b) : a === b;
 
 export const sameAccount = (a: Account, b: Account) =>
   normalizeBank(a.bank) === normalizeBank(b.bank) && normalizeAccountNo(a.account) === normalizeAccountNo(b.account) && sameText(a.holder, b.holder);

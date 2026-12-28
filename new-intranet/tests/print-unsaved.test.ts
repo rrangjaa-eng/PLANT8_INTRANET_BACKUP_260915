@@ -39,11 +39,11 @@ describe("막는 장치 한 벌", () => {
   it("인쇄 단추는 <html> 표시를 읽는다", () => {
     expect(read("components/PrintButton.tsx")).toMatch(/hasAttribute\(UNSAVED_ATTR\)/);
   });
-  it("적던 폼·다시 채운 화면을 InputGuard 한 곳에서 합친다", () => {
-    const g = read("components/InputGuard.tsx");
+  it("적던 폼·다시 채운 화면을 한 곳(dirtyForms)에서 합치고, InputGuard 가 바뀐 때 다시 맞춘다", () => {
+    expect(read("components/InputGuard.tsx")).toMatch(/UNSAVED_RECHECK, syncDirty/);
+    const g = read("components/dirtyForms.ts");
     expect(g).toMatch(/toggleAttribute\(UNSAVED_ATTR/);
     expect(g).toMatch(/pageHeld\(\)/);
-    expect(g).toContain("UNSAVED_RECHECK");
   });
   it("인쇄 CSS: 저장 전이면 인쇄 문서 대신 안내", () => {
     const css = read("app/globals.css");

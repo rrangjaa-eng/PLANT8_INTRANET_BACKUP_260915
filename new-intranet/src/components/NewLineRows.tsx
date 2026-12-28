@@ -1,8 +1,9 @@
 "use client";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { fmtAmount } from "@/lib/money";
+import { reloadIfOld } from "./FormKeeper";
 import { useRouter } from "next/navigation";
-import { FORM_SAVED, useKeepGroup, useVanished } from "./keepGroup";
+import { FORM_SAVED, useKeepGroup } from "./keepGroup";
 import { listen } from "./formDom";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
 import { previewAmounts, typed as n } from "./AmountFields";
@@ -95,8 +96,6 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
   /** 지금 적혀 있는 새 줄들 */
   const listed = () => rows.flatMap((r) => typed.current.get(r.id) ?? []).filter((k) => !registered.has(k.once));
   const tellAll = () => listed().filter((k) => touchedOf(k.v)).map((k) => tellRow("새로 적던", BLANK, k.v, cateName)).join(" / ");
-  // 프로젝트가 잠겨 새 줄을 더할 수 없게 되면 이 부품째 빠진다: 적던 것을 남긴다
-  useVanished("new-lines", tellAll);
 
   // 저장이 거절되거나 로그인이 풀렸다 돌아오면 적던 새 줄을 통째로 다시 만든다(줄 수·「조정」까지)
   useKeepGroup({
@@ -185,7 +184,8 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, ch
           price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
           adjust: adjustOnly || v.adj || n(v.exe, true) < 0 ? "Y" : "",
         });
-      } catch {
+      } catch (e) {
+        if (reloadIfOld(e)) return;
         // 응답만 끊겼을 수 있다(서버는 이미 등록). 같은 표를 그대로 두어 다시 눌러도 두 번 등록되지 않게 한다
         setNote("응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 등록됐으면 한 번만 들어갑니다.");
         return;

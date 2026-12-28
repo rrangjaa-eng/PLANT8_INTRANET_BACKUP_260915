@@ -26,5 +26,8 @@ export function mergeMine<T>(orig: T, mine: T, now: T, same: (a: T, b: T) => boo
  */
 export const savedNow = <T>(shown: T, mine: T, known: T | undefined): T => (known !== undefined && Object.is(shown, mine) ? known : shown);
 
+/** 읽어 주는 프로그램용 이름(폼·표 줄 공통, 5차 검토 88). 단추 이름에는 화면에 보이는 「그 값으로」를 그대로 넣는다: 말로 누르는 사람이 보이는 글자로 부른다 */
+export const takeName = (label: string) => `${label} 그 값으로`;
+export const clashNoteName = (label: string) => `${label} 겹침`;
 /** 두 사람이 같은 칸을 고쳤을 때 칸 옆에 보이는 말 (폼·표 줄 공통) */
 export const clashText = (other: string) => `다른 사람이 저장한 값: ${other === "" ? "(빈칸)" : other}`;

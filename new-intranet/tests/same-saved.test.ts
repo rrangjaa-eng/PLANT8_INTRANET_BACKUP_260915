@@ -16,6 +16,15 @@ describe("저장되는 모습이 같은가", () => {
     expect(sameField(" 가 ", "가")).toBe(true);
     expect(sameField(true, false)).toBe(false);
   });
+  it("저장할 때 글자를 다듬는 칸은 다듬은 값으로 견준다(5차 검토 22): 사전견적 빈칸과 0, 목록의 빈 줄, 행사명 앞 번호, 주소 끝 빗금", () => {
+    const same: [string, string, string][] = [["quotation", "0", ""], ["quotation", "1000", "1,000"], ["teams", "가\n\n나 \n가", "가\n나"], ["payDateReasons", "가\r\n", "가"], ["rejectReasons", " 가", "가"],
+      ["projectname", "[26001] 봄 행사", "봄 행사"], ["siteUrl", "https://a.kr/", "https://a.kr"], ["align", "", "0"], ["passMin", "08", "8"]];
+    for (const [n, a, b] of same) expect(sameField(a, b, n), n).toBe(true);
+    const diff: [string, string, string][] = [["quotation", "0", "1"], ["teams", "가\n나", "나\n가"], ["yearFrom", "", "0"], ["projectname", "[26001] 봄", "가을"], ["cost_12", "", "0"], ["memo", "0", ""]];
+    for (const [n, a, b] of diff) expect(sameField(a, b, n), n).toBe(false);
+    // 내가 0 만 지웠고 남이 12,000 으로 바꿨으면 남의 값을 둔다
+    expect(mergeMine("0", "", "12,000", (a, b) => sameField(a, b, "quotation"))).toEqual({ value: "12,000" });
+  });
   it("세금 구분 표: 세액을 저장하지 않는 구분이면 세액 칸을 견주지 않는다", () => {
     const m = { supply: "100,000", tax: "없음", amount: "" }, taxed = (t: string) => t !== "없음";
     expect(sameMoney(m, { ...m, supply: "100000", amount: "10,000" }, taxed)).toBe(true);
@@ -64,6 +73,7 @@ describe("화면에서 빠진 줄에 적던 것을 글로 남긴다(tellRow)", (
   it("고친 칸만 이름과 함께 적고, 고친 것이 없으면 빈 글", () => {
     expect(tellRow("음향", v, { ...v, price: "2,000", company: "" }, () => "대")).toBe("「음향」 항목: 단가 2,000, 업체명 (빈칸)");
     expect(tellRow("음향", v, { ...v, price: "1000" }, () => "대")).toBe("");
+    expect(tellRow("새로 적던", BLANK, { ...BLANK, company: "가", price: "0" }, () => "대")).toBe("「새로 적던」 항목: 단가 0, 업체명 가");
   });
 });
 
