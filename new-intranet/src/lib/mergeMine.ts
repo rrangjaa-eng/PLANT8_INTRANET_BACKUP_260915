@@ -8,13 +8,16 @@
  * startMine·startNow: 저장된 값이 비어 있을 때 화면이 다른 값을 미리 넣어 주는 칸(지급예정일 칸의 지급희망일)에서, 연 때와 지금 칸에 넣어 준 값.
  *   「내가 고쳤나」는 넣어 준 값과, 「남이 고쳤나」는 저장된 값과 견준다. 예전엔 둘 다 넣어 준 값으로 견줘 남이 날짜를 지우거나
  *   희망일과 같은 날짜로 저장한 것을 놓치고 그 위에 덮었다(3차 검토 2). 주지 않으면 저장된 값 그대로 보인다는 뜻이다.
+ * sent: 답을 못 받은 등록이다(저장됐는지 모른다). 내가 고치지 않은 칸도 보낸 값을 둔다: 그대로 다시 누르면 같은 내용이어야 서버가 알아본다.
+ *   화면이 넣어 주는 값(업체 계좌·잔액·오늘 날짜·다음 순서)이 그사이 달라졌으면 말없이 옛 값을 넣지 않고 겹친 것으로 알린다.
  * 폼 되채우기(components/FormKeeper)와 표의 줄 바로 저장(components/LineCells)이 이 함수 하나를 쓴다. 시험: tests/merge-mine.test.ts
  */
 export type Merged<T> = { value: T; clash?: T };
 
-export function mergeMine<T>(orig: T, mine: T, now: T, same: (a: T, b: T) => boolean = Object.is, open = false, startMine: T = orig, startNow: T = now): Merged<T> {
+export function mergeMine<T>(orig: T, mine: T, now: T, same: (a: T, b: T) => boolean = Object.is, open = false, startMine: T = orig, startNow: T = now, sent = false): Merged<T> {
+  if (sent) [orig, now] = [startMine, startNow];
   if (open) return same(mine, now) ? { value: mine } : { value: mine, clash: now };
-  if (same(mine, startMine)) return { value: startNow };
+  if (!sent && same(mine, startMine)) return { value: startNow };
   if (same(now, orig) || same(now, mine)) return { value: mine };
   return { value: mine, clash: now };
 }
@@ -29,5 +32,5 @@ export const savedNow = <T>(shown: T, mine: T, known: T | undefined): T => (know
 /** 읽어 주는 프로그램용 이름(폼·표 줄 공통, 5차 검토 88). 단추 이름에는 화면에 보이는 「그 값으로」를 그대로 넣는다: 말로 누르는 사람이 보이는 글자로 부른다 */
 export const takeName = (label: string) => `${label} 그 값으로`;
 export const clashNoteName = (label: string) => `${label} 겹침`;
-/** 내가 고친 칸이 그사이 다르게 바뀌었을 때 칸 옆에 보이는 말 (폼·표 줄 공통) */
-export const clashText = (other: string) => `지금 저장된 값: ${other === "" ? "(빈칸)" : other}`;
+/** 칸의 값과 새로 불러온 값(저장된 값, 등록 양식이면 화면이 넣어 주는 값)이 다를 때 칸 옆에 보이는 말 (폼·표 줄 공통) */
+export const clashText = (other: string) => `새로 불러온 값: ${other === "" ? "(빈칸)" : other}`;

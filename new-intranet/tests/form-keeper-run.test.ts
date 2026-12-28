@@ -24,7 +24,20 @@ class Node_ extends EventTarget {
   hasAttribute(k: string) { return k in this.attr; }
   closest(_: string): unknown { return null; }
   getClientRects() { return [1]; }
+  setAttribute(k: string, v: string) { this.attr[k] = v; }
+  removeAttribute(k: string) { delete this.attr[k]; }
+  /** 칸 아래에 붙은 말(겹침 표시) */
+  under: Note[] = [];
+  insertAdjacentElement(_: string, n: Note) { this.under.push(n); n.at = this; }
   matches() { return false; }
+}
+class Note extends Node_ {
+  at?: Node_;
+  className = "";
+  id = "";
+  textContent = "";
+  append(...x: (string | Note)[]) { for (const t of x) if (typeof t === "string") this.textContent += t; }
+  remove() { if (this.at) this.at.under = this.at.under.filter((n) => n !== this); }
 }
 class Input extends Node_ {
   form: Form | null = null;
@@ -46,6 +59,13 @@ class Form extends Node_ {
     for (const e of els) e.form = this;
   }
   get(n: string) { return this.elements.namedItem(n)!.value; }
+  /** 그 칸의 겹침 표시 */
+  clash(n: string) { return this.elements.namedItem(n)!.under.map((x) => x.textContent.trim()).join(); }
+}
+
+/** node 의 EventTarget 은 removeEventListener(…, true) 를 capture 로 읽지 않아, 떠난 화면의 듣기가 남는다. 브라우저처럼 떼게 한다 */
+class Target extends EventTarget {
+  removeEventListener(type: string, f: EventListenerOrEventListenerObject | null, o?: boolean | EventListenerOptions) { super.removeEventListener(type, f, typeof o === "boolean" ? { capture: o } : o); }
 }
 
 let forms: Form[], box: Record<string, string>, frames: Map<number, () => void>, watch: Set<() => void>, stands: boolean, doc: EventTarget;
@@ -54,10 +74,10 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   [forms, box, frames, watch, stands] = [[], {}, new Map(), new Set(), true];
   let n = 0;
-  vi.stubGlobal("window", Object.assign(new EventTarget(), { name: "" }));
+  vi.stubGlobal("window", Object.assign(new Target(), { name: "" }));
   vi.stubGlobal("location", { get pathname() { return at.path; }, get search() { return at.query && `?${at.query}`; } });
-  doc = Object.assign(new EventTarget(), {
-    title: "시험 화면", body: {}, documentElement: { hasAttribute: () => false, toggleAttribute: () => {} }, getElementById: () => null,
+  doc = Object.assign(new Target(), {
+    title: "시험 화면", body: {}, documentElement: { hasAttribute: () => false, toggleAttribute: () => {} }, getElementById: () => null, createElement: () => new Note(),
     querySelector: (s: string) => (s.includes("data-oops") ? null : s.includes("#main") ? (stands ? {} : null) : { dataset: { who: "10" } }),
     querySelectorAll: () => forms.filter((f) => f.dataset.busy),
   });
@@ -146,7 +166,7 @@ describe("주소가 먼저 바뀌고 폼이 늦게 서는 화면 (삼-01)", () =
 
 describe("답을 못 받은 등록 (삼-03)", () => {
   const T = "a".repeat(36);
-  const bill = (date: string, once: string, memo = "") => new Form("bill-new:", new Input("_once", once, "hidden"), new Input("issue_date", date), new Input("memo", memo));
+  const bill = (date: string, once: string, memo = "") => new Form("bill-new:", new Input("_once", once, "hidden"), new Input("issue_date", date, "date"), new Input("memo", memo));
   /** 12월 28일에 손대지 않은 날짜로 보낸 뒤, 29일에 다시 연 화면 */
   async function retry(query: string) {
     const f = bill("2026-12-28", T), a = await start("/reserve/new", "", f);
@@ -164,6 +184,8 @@ describe("답을 못 받은 등록 (삼-03)", () => {
       vi.stubGlobal("window", Object.assign(window, { confirm: () => false }));
       const { a, next } = await retry(q);
       expect([next.get("issue_date"), next.get("memo"), next.get("_once")], q).toEqual(["2026-12-28", "메모", T]);
+      // 옛 값이 들어간 것을 말없이 두지 않는다. 사람이 적은 칸과 달라지지 않은 칸에는 붙지 않는다(사-03)
+      expect([next.clash("issue_date"), next.clash("memo")], q).toEqual(["새로 불러온 값: 2026.12.29", ""]);
       a.leave();
       vi.resetModules();
       box = {};
@@ -172,6 +194,27 @@ describe("답을 못 받은 등록 (삼-03)", () => {
   it("저장된 것이 없다고 확인되면(free) 손대지 않은 칸은 새 기본값을 받는다", async () => {
     const { a, next } = await retry("error=거절&free=1");
     expect([next.get("issue_date"), next.get("memo")]).toEqual(["2026-12-29", "메모"]);
+    a.leave();
+  });
+  it("되채운 것을 다시 보내 저장된 것이 없다고 확인되면, 손대지 않은 칸은 새 기본값을 받고 사람이 고친 칸은 남는다(사-12)", async () => {
+    for (const typed of [false, true]) for (const same of [false, true]) {
+      const { a, next } = await retry("");
+      if (typed) await a.type(next, "issue_date", "2026-12-20");
+      await a.send(next);
+      const last = same ? next : bill("2026-12-29", "또 새 표"); // 폼이 그대로 남은 화면과 새로 선 화면
+      await show(last);
+      await a.go("/reserve/new", "error=거절&free=1");
+      expect([last.get("issue_date"), last.get("memo"), last.clash("issue_date")], `${typed} ${same}`).toEqual([typed ? "2026-12-20" : "2026-12-29", "메모", typed ? "새로 불러온 값: 2026.12.29" : ""]);
+      a.leave();
+      vi.resetModules();
+      box = {};
+    }
+  });
+  it("되채운 것을 다시 보내도 확인되지 않으면(free 없음) 보낸 값과 겹침 표시가 그대로다(사-04)", async () => {
+    const { a, next } = await retry("");
+    await a.send(next);
+    await a.go("/reserve/new", "error=끊김");
+    expect([next.get("issue_date"), next.clash("issue_date"), next.get("_once")]).toEqual(["2026-12-28", "새로 불러온 값: 2026.12.29", T]);
     a.leave();
   });
   it("다시 채운 뒤 다른 화면에 두고 왔다 와도 보낸 값이다", async () => {

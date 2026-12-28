@@ -50,7 +50,7 @@ type Field = [key: string, value: string, checked: boolean | null, orig?: string
  * 적어 두는 꼴의 판 번호. Rec·Field 나 부품이 맡기는 값(keepGroup 의 orig·mine·open)의 꼴을 바꾸면 하나 올린다.
  * 배포 전 화면이 적어 둔 것을 새 화면이 읽으면 꼴이 달라 되채우기 전체가 멈췄다(3차 검토 8). 판이 다르면 채우지 않고, 적던 글(Pack.texts)만 알린다(5차 검토 12).
  */
-const FMT = 7;
+const FMT = 8;
 /** 폼 하나에 적던 것 */
 type Rec = {
   path: string; fields: Field[];
@@ -66,8 +66,13 @@ type Rec = {
    */
   once?: string;
   /**
-   * 그 표로 이미 보냈는데 저장됐는지 모른다. 이때는 손대지 않은 칸까지 보낸 값 그대로 채운다: 화면이 넣은 기본값(오늘 날짜·남은 잔액·다음 순서 등)이 그사이 달라지면
-   * 고치지 않고 다시 눌러도 서버가 다른 내용으로 보고 하나 더 등록할지 물었다. 저장되지 않은 것이 확인되면(주소의 free, action.freeNote) 푼다
+   * 그 표로 이미 보냈는데 저장됐는지 모른다(답이 끊김, free 없는 거절). 저장된 것이 없음을 서버가 확인하면(주소의 free, action.freeNote) 푼다.
+   *                    | 모름·저장됨(고쳐서 다시 보냄)            | 저장된 것 없음 확인(free)·보통 거절
+   *   손댄 칸          | 내 값. 새로 불러온 값이 바뀌었으면 겹침  | 같음
+   *   손대지 않은 칸   | 보낸 값. 새 기본값이 다르면 겹침         | 새 기본값(말없이)
+   *   숨은 확인값(_…)  | 새 화면의 것(지금 화면이 본 것). 표(_once)만 보낸 것 | 같음
+   *   저장된 자료에서 온 기본값(계좌·잔액)은 손대지 않은 칸과 같다. 딸린 것(업체·실행가)이 바뀌었으면 넣지 않고 글로 남긴다(keepGroup 의 of).
+   * 규칙은 lib/mergeMine 하나이고 보통 칸(restoreOnce)과 덩어리(keepGroup)가 함께 쓴다
    */ sent?: boolean;
   /** 다른 화면에 두고 떠난 때(KEY_AWAY 에 둔 것만). 기한을 폼마다 센다 */ left?: number;
   /** 누른 저장 단추의 이름·값·글자: 하나 더 등록하겠다고 하면 같은 단추로 다시 보낸다 */ by?: [name: string, value: string, text: string];
@@ -104,6 +109,8 @@ const valueOf = (el: El, type: string): string | boolean =>
  * 브라우저의 defaultValue 는 쓰지 않는다: React 가 값을 쥔 칸(금액 칸 등)은 적는 대로 defaultValue 도 따라 바뀐다.
  */
 const base = new WeakMap<El, string | boolean>();
+/** 답을 못 받은 등록에서 되돌린, 사람이 고치지 않은 값. 다시 보내도 고친 것으로 세지 않게 기준값과 따로 적는다 */
+const asSent = new WeakMap<El, string | boolean>();
 /** 겹친 표시(노란 칸·다른 사람 값)가 붙어 있는 칸 */
 const clashes = new Map<El, () => void>();
 /** 겹친 표시를 뗀다(form 을 주면 그 폼 것만) */
@@ -135,7 +142,9 @@ function markBase(fresh = false) {
   for (const form of posts()) {
     const again = fresh && !held.has(form);
     each(form, (el, _i, type) => {
-      if (!SKIP.has(type) && (again || !base.has(el))) base.set(el, valueOf(el, type));
+      if (SKIP.has(type) || (!again && base.has(el))) return;
+      base.set(el, valueOf(el, type));
+      asSent.delete(el);
     });
   }
 }
@@ -198,7 +207,8 @@ function snapshot(form: HTMLFormElement): Rec {
     const v = valueOf(el, type);
     const orig = base.get(el);
     const text = locked(el) || (orig !== undefined && sameField(orig, v, el.name)) ? undefined : `${labelOf(el)}: ${shown(el, type, v) || "(빈칸)"}`;
-    fields.push([key, typeof v === "string" ? v : el.value, typeof v === "boolean" ? v : null, orig, clashes.has(el), text]);
+    const kept = asSent.get(el), asIs = kept !== undefined && sameField(kept, v, el.name);
+    fields.push([key, typeof v === "string" ? v : el.value, typeof v === "boolean" ? v : null, kept ?? orig, clashes.has(el) && !asIs, text]);
   });
   const once = onceInput(form)?.value || undefined;
   const sent = !!once && sentOnce.has(once);
@@ -383,7 +393,7 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
   const seen = new Set<string>();
   /** 무엇을 보고 고른 것인지(data-of)를 뺀 이름표: 건은 있는데 그사이 요청이 다시 올라왔거나 날짜가 바뀌었다 */
   const rows = new Set<string>();
-  const both = rec.sent ? new Set<string>() : togetherClash(form, saved);
+  const both = togetherClash(form, saved);
   each(form, (el, key, type) => {
     if (type === "password" && !el.value && !other?.own.has(el) && rec.pass.some(([n]) => n === el.name)) {
       if (!decided.has(key)) notePass(el);
@@ -406,10 +416,13 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
     if (!d) {
       const server = savedNow(now, mine, base.get(el));
       const whole = both.has(el.dataset.together ?? ""); // 함께 정하는 칸이 겹쳤다: 내가 안 고친 칸도 내 것으로 둔다
-      const m = whole ? { value: mine, clash: sameField(mine, server, el.name) ? undefined : server } : rec.sent || f[3] === undefined ? { value: mine } : mergeMine<string | boolean>(f[3], mine, server, (a, b) => sameField(a, b, el.name), f[4]);
+      const m = whole ? { value: mine, clash: sameField(mine, server, el.name) ? undefined : server } : f[3] === undefined ? { value: mine } : mergeMine<string | boolean>(f[3], mine, server, (a, b) => sameField(a, b, el.name), f[4], f[3], server, rec.sent);
       d = { fill: Object.is(m.value, now) && m.clash === undefined ? null : m.value };
       decided.set(key, d);
       base.set(el, server); // 다음 저장의 기준값
+      if (rec.sent && f[3] !== undefined && sameField(f[3], mine, el.name)) asSent.set(el, mine);
+      else asSent.delete(el);
+      if (rec.sent && Object.is(mine, now)) put(el, type, now); // 적어 넣은 값으로 둔다: 뒤에 화면이 새 기본값을 보내도 바뀌지 않는다
       if (m.clash !== undefined) {
         markClash(el, type, m.clash);
         unfold(el);

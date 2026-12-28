@@ -16,7 +16,7 @@ export type KeepGroup = {
   form: () => HTMLFormElement | null;
   /** 지금 화면의 연 때의 값(orig)·내 값(mine)·아직 정하지 않은 겹침(open). 보관할 것이 없으면 null. JSON 으로 적을 수 있는 값만. all: 손대지 않은 값도 준다(보낸 등록 폼, keptOf) */
   get: (all?: boolean) => { orig: unknown; mine: unknown; open?: unknown } | null;
-  /** 보관했던 것을 되돌려 받는다. 바꾼 것이 있으면 true, 이제 다른 자료라 넣을 수 없으면 null. sent: 답을 못 받은 등록이다. 지금 화면의 기본값과 합치지 않고 보낸 값 그대로 넣는다 */
+  /** 보관했던 것을 되돌려 받는다. 바꾼 것이 있으면 true, 이제 다른 자료라 넣을 수 없으면 null. sent: 답을 못 받은 등록이다. 보낸 값을 넣고, 지금 기본값과 다르면 겹침으로 알린다(lib/mergeMine) */
   put: (orig: unknown, mine: unknown, open?: unknown, sent?: boolean) => boolean | null;
   /** 지금 고칠 수 없게 잠겨 있는가(승인된 자료 등). 잠긴 칸에 채우면 저장도 못 하는 값이 저장된 값처럼 보인다(4차 검토 8) */
   locked?: () => boolean;
@@ -104,8 +104,8 @@ type Kept<T, S extends T> = {
  * 지문이 없는 폼(지급예정일 칸)은 새로 서지 않으므로, 그 폼의 저장이 끝났다는 알림(FORM_SAVED)에 보낸 값을 저장된 것으로 친다.
  */
 export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = (v) => v as S, start = now, of = "", also }: Kept<T, S>) {
-  /** sent: 답을 못 받은 등록에서 보낸 값이다. 화면이 새 기본값(start)을 보내도 바꾸지 않는다 */
-  type Seen = { saved: T; start: T; of: string; sent?: boolean };
+  /** kept: 답을 못 받은 등록에서 되돌린, 사람이 고치지 않은 값. 화면이 새 기본값(start)을 보내도 두고, 저장된 것이 없음이 확인되면 새 기본값을 받는다 */
+  type Seen = { saved: T; start: T; of: string; kept?: T };
   const box = useRef<HTMLElement>(null);
   const [seen, setSeen] = useState<Seen>({ saved: now, start, of });
   const [val, setVal] = useState<S>(() => load(start));
@@ -117,17 +117,19 @@ export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = 
     setVal(load(start));
     setOther(null);
   };
-  const merge = (o: Seen, m: T, open: boolean) => {
-    const r = o.sent ? { value: m } : mergeMine(o.saved, m, now, same, open, o.start, start);
-    setSeen({ saved: now, start, of, sent: o.sent });
+  const merge = (o: Seen, m: T, open: boolean, sent = false) => {
+    const begun = o.kept ?? o.start;
+    const r = mergeMine(o.saved, m, now, same, open, begun, start, sent);
+    setSeen({ saved: now, start, of, ...(sent && same(m, begun) && { kept: m }) });
     setVal(load(r.value));
     setOther(r.clash === undefined ? null : { v: r.clash });
   };
-  const mine = !!seen.sent || !same(val, seen.start) || clash !== null;
+  const asSent = seen.kept !== undefined && same(val, seen.kept);
+  const mine = asSent || !same(val, seen.start) || clash !== null;
   if (of !== seen.of) {
     if (mine) setLost(tell(val));
     fresh();
-  } else if (!same(now, seen.saved) || !same(start, seen.start)) merge(seen, val, clash !== null);
+  } else if (!same(now, seen.saved) || !same(start, seen.start)) merge(seen, val, clash !== null && !asSent, asSent);
   useEffect(() => {
     if (!lost) return;
     leave({}, because("base", [lost]));
@@ -156,10 +158,10 @@ export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = 
   useKeepGroup({
     key,
     form,
-    get: (all) => (mine || all ? { orig: seen, mine: val, open: clash !== null } : null),
+    get: (all) => (mine || all ? { orig: seen, mine: val, open: clash !== null && !asSent } : null),
     put: (o, m, open, sent = false) => {
       if ((o as Seen).of !== of) return null;
-      merge({ ...(o as Seen), sent }, m as T, !!open);
+      merge(o as Seen, m as T, !!open, sent);
       return true;
     },
     locked: () => inLocked(box.current),
