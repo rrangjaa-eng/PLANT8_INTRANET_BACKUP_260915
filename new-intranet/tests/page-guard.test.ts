@@ -40,6 +40,7 @@ const PAGES: Record<string, Level> = {
   "reserve/new": "AdminTeam",
   "reserve/bill/[id]": "User",
   "reserve/[id]": "User",
+  search: "User", // 전체 찾기: 볼 수 있는 자료만(목록 함수의 열람 범위)
   "settings/audit": "AdminTeam",
   "settings/categories": "AdminTeam",
   settings: "AdminTeam",

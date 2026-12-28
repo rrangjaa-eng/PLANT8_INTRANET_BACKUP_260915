@@ -9,7 +9,7 @@ import { canEditCardUse, LINE_STATUS, projectLocked, lineAmounts, type CardProje
 import { holdCard, resolveCategory } from "./masters";
 import { amountIs } from "../money";
 import { cmpYmd, dotOf, isoOf, parseYmd, yearInRange, yearOfDateSql } from "../dates";
-import { looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
+import { anyOf, looseIs, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 
 export type CardUse = {
   num: number;
@@ -60,6 +60,8 @@ export type CardFilter = {
   money?: string;
   /** 내 것: 내가 등록했거나 사용자가 나인 내역 */
   mine?: boolean;
+  /** 찾는 말 하나로: 사용자·업체·사용 내용·금액 가운데 하나라도 맞는 내역 (전체 찾기 /search) */
+  any?: string;
 };
 
 export type CardRow = CardUse & {
@@ -75,6 +77,10 @@ export type CardRow = CardUse & {
   project_name: string | null;
   project_date: string | null;
 };
+
+/** 사용 내역에 묶인 프로젝트의 승인 상태(고치기·지우기 권한을 가른다). 행사 없는 사용이면 null */
+export const cardProjectOf = (c: CardRow): CardProject | null =>
+  c.project_num != null ? { writeid: null, subteam: c.project_subteam, common_project: c.project_common, confirm_manager: c.confirm_manager, confirm_kuckjang: c.confirm_kuckjang, confirm_admin: c.confirm_admin, confirm_ceo: c.confirm_ceo } : null;
 
 /**
  * 사용일은 옛 자료가 "2026.09.01"(점), 한동안의 새 자료가 "2026-09-01"(줄표)로 섞여 있어
@@ -103,11 +109,13 @@ function where(f: CardFilter, me: Member) {
   // 행사명: 사용 내역에 복사해 둔 이름과 프로젝트의 지금 이름을 모두 본다 (등록 뒤 프로젝트 이름·번호가 바뀐 옛 자료가 있다)
   if (f.search) (w.push(`(${looseSql("A.event_tit")} OR ${looseSql("B.project_name")})`), p.push(looseOf(f.search), looseOf(f.search)));
   // 업체·사용 내용: 행사 없는 사용(일반관리비·접대비)도 글자로 찾을 수 있게
-  if (f.text) (w.push(`(${looseSql("A.used_reason")} OR ${looseSql("A.used_remark")})`), p.push(looseOf(f.text), looseOf(f.text)));
+  const textIs = (v: string) => anyOf([looseIs("A.used_reason", v), looseIs("A.used_remark", v)]);
+  const moneyIs = (v: string | undefined) => amountIs("A.used_money", v);
+  // 찾는 말(any)의 사용자는 이름 일부만 적어도 찾는다(「사용자」 칸은 목록에서 고르므로 똑같은 이름만)
+  for (const x of [f.text ? textIs(f.text) : null, moneyIs(f.money), f.any ? anyOf([looseIs("A.used_name", f.any), textIs(f.any), moneyIs(f.any)]) : null])
+    if (x) (w.push(x.sql), p.push(...x.params));
   if (f.user) (w.push(`${teamNameSql("A.used_name")} = ?`), p.push(f.user.trim()));
   if (f.card) (w.push("A.card_gbn = ?"), p.push(f.card));
-  const amount = amountIs("A.used_money", f.money);
-  if (amount) (w.push(amount.sql), p.push(...amount.params));
   if (f.mine) {
     const own = idIsSql("A.writeID", me.neo_id);
     (w.push(`(${own.sql} OR ${teamNameSql("A.used_name")} = ?)`), p.push(...own.params, me.neo_name.trim()));

@@ -19,6 +19,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { ListTabs } from "@/components/ListTabs";
 import { FilterFold } from "@/components/FilterFold";
+import { AnyNote } from "@/components/AnyNote";
 import { yes } from "@/lib/flags";
 import { PayDueCell, PayLeadCells, PayMoneyCell, PayWishCell, PayWriterCell } from "@/components/PayCells";
 
@@ -63,6 +64,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     confirm: q.confirm,
     money: q.money,
     myTurn: turn || undefined,
+    any: q.any,
   };
   const sort = parseSort(q, PAYMENT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
@@ -135,12 +137,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         </label>
         {turn && <input type="hidden" name="view" value="turn" />}
         {f.pro_num && <input type="hidden" name="pro_num" value={f.pro_num} />}
+        {f.any && <input type="hidden" name="any" value={f.any} />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/payments">초기화</Link>
         <span className="f-count"><b>{total.toLocaleString()}건</b></span>
       </form>
       </FilterFold>
+      <AnyNote base="/payments" params={params} />
       {/* 건수는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 줄에 보인다 */}
       <p className={f.pro_num ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건{f.pro_num ? " · " : null}</span>{f.pro_num ? <>{onlyName ? <>「{onlyName}」 프로젝트</> : "한 프로젝트"}만 보는 중 <Link href="/payments">전체 보기</Link></> : null}</p>
       <div className="tbl-wrap m-cards m-payments">

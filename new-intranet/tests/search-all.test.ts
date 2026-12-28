@@ -1,0 +1,106 @@
+/**
+ * 전체 찾기(불편-82, repo/search.ts): 찾는 칸·총 건수·「모두 보기」 주소와 열람 범위.
+ * 시험 자료는 이름에 MARK 를 넣고 끝에 지운다. 로컬 DB에 닿지 않으면 건너뛴다.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dbUp } from "./dbUp";
+import { exec, pool } from "@/lib/db";
+import type { Member } from "@/lib/roles";
+import { anyOf } from "@/lib/sort";
+import { listCardUses } from "@/lib/repo/cards";
+import { listPayments } from "@/lib/repo/payments";
+import { listProjects } from "@/lib/repo/projects";
+import { SEARCH_EACH, searchable, searchAll } from "@/lib/repo/search";
+
+const MARK = "__t찾기82";
+const MONEY = 918273645;
+const m = (o: Partial<Member>): Member => ({ neo_no: 0, neo_id: "__t82x", neo_name: "시험", neo_team: "기획실", neo_subteam: "__t팀A", neo_manager: "", neo_auth: 1, neo_mail: null, ...o });
+const admin = m({ neo_id: "__t82adm", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin" });
+const mine = m({ neo_id: "__t82a" });
+const other = m({ neo_id: "__t82b", neo_subteam: "__t팀B" });
+
+let up = false;
+let pro = 0, pay = 0;
+const clear = async () => {
+  await exec("DELETE FROM QUOTATION_PAYMENT WHERE pay_wirteid LIKE '\\_\\_t82%'");
+  await exec("DELETE FROM CARD_USED WHERE writeID LIKE '\\_\\_t82%'");
+  await exec("DELETE FROM fone_project WHERE writeid LIKE '\\_\\_t82%'");
+  await exec("DELETE FROM fone_partners WHERE company LIKE '\\_\\_t찾기82%'");
+};
+beforeAll(async () => {
+  up = await dbUp();
+  if (!up) return;
+  await clear();
+  const addPro = async (name: string, client = "") =>
+    (await exec("INSERT INTO fone_project (project_name, client_kor, writeid, subteam, common_project, project_date) VALUES (?, ?, '__t82a', '__t팀A', 'team', '2019.01.01')", [name, client])).insertId;
+  pro = await addPro(`[98765] ${MARK} 행사`);
+  await addPro("[98766] 다른 이름", `${MARK}클라이언트`);
+  pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid) VALUES (?, '', ?, '918,273,645', '__t82a')", [pro, `${MARK} 업체`])).insertId;
+  for (let i = 0; i < SEARCH_EACH + 2; i++)
+    await exec("INSERT INTO CARD_USED (neo_subteam, writeID, gubun, used_name, used_reason, used_remark, used_money, used_date) VALUES ('__t팀A', '__t82a', '접대비', '홍길동82', ?, '', ?, '2019.01.01')", [`${MARK} 식당`, i ? 1000 : MONEY]);
+  await exec("INSERT INTO fone_partners (company, contact_name, account_number) VALUES (?, '담당', '신한 110-000-000000 예금주')", [`${MARK} 업체`]);
+});
+afterAll(async () => {
+  if (up) await clear();
+  await pool().end();
+});
+const find = async (q: string, me: Member) => (await searchAll(q, me))!;
+
+describe("찾는 말", () => {
+  it("빈칸을 빼고 두 글자 미만이면 찾지 않는다", async () => {
+    expect([searchable(""), searchable(" 가 "), searchable("가 나"), searchable("26")]).toEqual([false, false, true, true]);
+    expect(await searchAll("가", admin)).toBeNull();
+  });
+  it("찾을 칸이 하나도 없으면 전부가 아니라 한 건도 나오지 않는 조건", () => {
+    expect(anyOf([null])).toEqual({ sql: "1=0", params: [] });
+  });
+});
+
+describe("찾기 결과 (로컬 DB)", () => {
+  it("이름으로: 네 묶음에서 찾고, 10건까지만 보이고 총 건수는 전체", async (ctx) => {
+    if (!up) return ctx.skip();
+    const r = await find("__T 찾기82", mine); // 띄어쓰기·대소문자 무시
+    expect(r.projects.total).toBe(2); // 행사명 하나, 클라이언트 하나
+    expect(r.payments.list.map((p) => Number(p.num))).toEqual([pay]);
+    expect(r.partners.total).toBe(1);
+    expect(r.cards.total).toBe(SEARCH_EACH + 2);
+    expect(r.cards.list.length).toBe(SEARCH_EACH);
+    expect(JSON.stringify(r.partners.list)).not.toContain("110-000"); // 업체 결과에 계좌를 싣지 않는다
+  });
+  it("프로젝트 번호·금액·P.NO·사용자로", async (ctx) => {
+    if (!up) return ctx.skip();
+    expect((await find("98765", mine)).projects.list.map((p) => p.pro_num)).toEqual([pro]);
+    for (const q of [String(MONEY), "918,273,645", "918,273,645원"]) {
+      const r = await find(q, mine);
+      expect([r.payments.total, r.cards.total], q).toEqual([1, 1]);
+    }
+    for (const q of [`P.NO ${pay}`, `#${pay}`]) expect((await find(q, mine)).payments.list.map((p) => Number(p.num)), q).toEqual([pay]);
+    // 숫자가 섞인 말은 P.NO 로 읽지 않는다
+    expect((await find(`${pay} 없는말`, mine)).payments.total).toBe(0);
+    expect((await find("길동82", mine)).cards.total).toBe(SEARCH_EACH + 2);
+  });
+  it("다른 팀 직원에게는 남의 팀 프로젝트·페이먼트·법인카드가 나오지 않고 건수에도 들지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    for (const q of [MARK, "98765", String(MONEY), `P.NO ${pay}`, "홍길동82"]) {
+      const r = await find(q, other);
+      expect([r.projects.total, r.payments.total, r.cards.total], q).toEqual([0, 0, 0]);
+      expect([...r.projects.list, ...r.payments.list, ...r.cards.list], q).toEqual([]);
+    }
+    // 같은 팀 다른 직원: 프로젝트는 보이고, 남이 올린 페이먼트는 보이지 않는다(목록과 같은 규칙)
+    const mate = await find(MARK, m({ neo_id: "__t82c" }));
+    expect([mate.projects.total, mate.payments.total]).toEqual([2, 0]);
+    const all = await find(MARK, admin);
+    expect([all.projects.total, all.payments.total, all.cards.total]).toEqual([2, 1, SEARCH_EACH + 2]);
+  });
+  it("「모두 보기」 주소의 조건으로 연 목록과 건수가 같고, 다른 검색 조건과 함께 걸린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const r = await find(MARK, admin);
+    const q = (href: string) => Object.fromEntries(new URL(href, "http://x").searchParams);
+    expect(q(r.projects.href)).toEqual({ gyear: "all", any: MARK });
+    expect((await listProjects(q(r.projects.href), admin, 0, 1)).total).toBe(r.projects.total);
+    expect((await listPayments(q(r.payments.href), admin, 0, 1)).total).toBe(r.payments.total);
+    expect((await listCardUses(q(r.cards.href), admin, 0, 1)).total).toBe(r.cards.total);
+    expect((await listCardUses({ any: MARK, money: String(MONEY) }, admin, 0, 1)).total).toBe(1);
+    expect((await listProjects({ gyear: "all", any: MARK, client: MARK }, admin, 0, 1)).total).toBe(1);
+  });
+});

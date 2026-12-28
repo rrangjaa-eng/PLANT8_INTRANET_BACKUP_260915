@@ -8,7 +8,7 @@ import { idOf, qs, sp, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
 import { CARD_EVENT_LABEL } from "@/lib/cardKinds";
-import { CARD_GENERAL, CARD_SORT, cardTeamOptions, cardUserOptions, cardYearOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
+import { CARD_GENERAL, CARD_SORT, cardProjectOf, cardTeamOptions, cardUserOptions, cardYearOptions, kindOf, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
 import { getProject } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
@@ -20,6 +20,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { ListTabs } from "@/components/ListTabs";
 import { FilterFold } from "@/components/FilterFold";
+import { AnyNote } from "@/components/AnyNote";
 import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
@@ -47,6 +48,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
     card: q.card,
     money: q.money,
     mine: q.view === "mine" || undefined,
+    any: q.any,
     kind: q.kind === "event" || (CARD_GENERAL as readonly string[]).includes(q.kind ?? "") ? q.kind : undefined,
   };
   const sort = parseSort(q, CARD_SORT);
@@ -71,10 +73,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const filtered = Object.entries(f).some(([k, v]) => (k === "mine" ? false : k === "year" ? v !== String(thisYear) : v && v !== "used_date"));
   const teamOptions = teamChoices([], [...teams, f.team]); // 같은 팀(대소문자·빈칸만 다름)은 한 번만
   const eventLocked = !!event && projectLocked(event);
-  /** 사용 내역에 묶인 프로젝트의 승인 상태(고치기·지우기 권한을 가른다) */
-  const flagsOf = (c: (typeof list)[number]) => (c.project_num != null ? { writeid: null, subteam: c.project_subteam, common_project: c.project_common, confirm_manager: c.confirm_manager, confirm_kuckjang: c.confirm_kuckjang, confirm_admin: c.confirm_admin, confirm_ceo: c.confirm_ceo } : null);
   // 지울 수 있는 줄이 하나도 없으면 「삭제」 칸째 그리지 않는다(균형-06)
-  const delCol = list.some((c) => canDeleteCardUse(me, c, flagsOf(c)));
+  const delCol = list.some((c) => canDeleteCardUse(me, c, cardProjectOf(c)));
   return (
     <div className="m-page">
       <div className="head">
@@ -98,12 +98,14 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <label>카드<select name="card" defaultValue={f.card ?? ""}><option value="">전체</option>{cards.map((c) => <option key={c.num} value={c.card_num ?? ""}>{c.card_name}{c.stopped ? " (사용 중지)" : ""}</option>)}</select></label>
         {f.mine && <input type="hidden" name="view" value="mine" />}
         {f.event_num && <input type="hidden" name="event_num" value={f.event_num} />}
+        {f.any && <input type="hidden" name="any" value={f.any} />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/cards">초기화</Link>
         <span className="f-count"><b>{total.toLocaleString()}건</b><span>합계 <b>{won(money)}</b></span></span>
       </form>
       </FilterFold>
+      <AnyNote base="/cards" params={params} />
       {/* 건수·합계는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 칸에 보인다 */}
       <div className={f.event_num ? "stats" : "stats f-count-m"}>
         <div className="stat f-count-m"><span>건수</span><b>{total.toLocaleString()}건</b></div>
@@ -136,7 +138,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
           </thead>
           <tbody>
             {list.map((c, i) => {
-              const flags = flagsOf(c);
+              const flags = cardProjectOf(c);
               const canEdit = canEditCardUse(me, c, flags);
               return (
                 <tr key={c.num}>

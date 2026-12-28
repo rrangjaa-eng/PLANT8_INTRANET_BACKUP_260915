@@ -23,6 +23,7 @@
 | 직원현황·내 정보 수정(관리팀 계정만, 대표 불가) | `/members`, `/profile` | member |
 | 클라이언트·업체(전 직원) | `/clients`, `/partners` | client, partner |
 | 결재 대기(내가 지금 승인·반려할 것) | `/inbox` | 없음 (새로 만듦) |
+| 전체 찾기(프로젝트·페이먼트·업체·법인카드를 한 번에, 볼 수 있는 자료만) | `/search` | 없음 (새로 만듦) |
 | 시스템 설정·비용 분류 관리·변경 기록(관리팀만) | `/settings`, `/settings/categories`, `/settings/audit` | 없음 (새로 만듦) |
 
 ## 옛 시스템과 일부러 다르게 한 것

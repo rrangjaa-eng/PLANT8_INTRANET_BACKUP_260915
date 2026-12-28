@@ -1,7 +1,7 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { amountMatchSql, PAYMENT_TABLES } from "../paymentTables";
 import { amountIs } from "../money";
-import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
+import { anyOf, looseIs, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, type Member } from "../roles";
 import { deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { AUTO_PASS_ACTION, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
@@ -179,7 +179,12 @@ export type PaymentFilter = {
   noLeader?: boolean;
   /** 결재 대기: 어느 단계든 지금 내가 승인을 누를 수 있는 건 (confirm K·A·Y 에 mine 을 붙인 셋의 합집합, 한 건은 한 번) */
   awaitsMe?: boolean;
+  /** 찾는 말 하나로: 업체·행사명·P.NO·금액 가운데 하나라도 맞는 건 (전체 찾기 /search) */
+  any?: string;
 };
+
+/** 찾는 말이 P.NO 꼴인가: 「2160」「P.NO 2160」「#2160」. 숫자가 섞인 이름(「2026 컨퍼런스」)을 P.NO 2026 으로 읽지 않는다 */
+const PNO_LIKE = /^(?:p\.?\s*no\.?|#)?\s*\d{1,9}$/i;
 
 function where(f: PaymentFilter, m: Member) {
   const w = ["1=1"];
@@ -188,20 +193,29 @@ function where(f: PaymentFilter, m: Member) {
   // 국·팀: 권한과 같은 식으로 견준다(국은 팀에서 계산, 옛 「경영관리」·앞 빈칸 붙은 팀도 같은 팀)
   for (const x of [f.team ? deptIsSql("B.subteam", f.team) : null, f.subteam ? subteamIsSql("B.subteam", f.subteam) : null])
     if (x) (w.push(x.sql), p.push(...x.params));
-  if (f.partner) (w.push(looseSql("A.com_name")), p.push(looseOf(f.partner)));
+  // 칸마다 찾는 조건. 검색 칸과 「찾는 말」(any)이 같은 것을 쓴다
+  const partnerIs = (v: string) => looseIs("A.com_name", v);
+  const projectIs = (v: string) => looseIs("B.project_name", v);
+  const moneyIs = (v: string | undefined) => amountIs(sqlMoney("A.pay_money"), v);
+  // P.NO 칸에 "P.NO 2160"·"#2160"처럼 적어도 숫자만 뽑아 찾는다
+  const numberIs = (v: string) => {
+    const no = v.replace(/\D/g, "");
+    return no ? { sql: "A.num = ?", params: [Number(no.slice(0, 9))] } : { sql: "1=0", params: [] };
+  };
+  for (const x of [
+    f.partner ? partnerIs(f.partner) : null,
+    f.search ? numberIs(f.search) : null,
+    f.project ? projectIs(f.project) : null,
+    moneyIs(f.money),
+    f.any ? anyOf([partnerIs(f.any), projectIs(f.any), PNO_LIKE.test(f.any.trim()) ? numberIs(f.any) : null, moneyIs(f.any)]) : null,
+  ])
+    if (x) (w.push(x.sql), p.push(...x.params));
   // 등록자: 지급요청서를 쓴 사람(목록의 「등록자」 칸과 같은 사람). 프로젝트를 등록자는 보지 않는다
   if (f.writer) {
     const x = idIsSql("A.pay_wirteid", f.writer);
     (w.push(x.sql), p.push(...x.params));
   }
-  // P.NO 칸에 "P.NO 2160"·"#2160"처럼 적어도 숫자만 뽑아 찾는다
-  const no = (f.search ?? "").replace(/\D/g, "");
-  if (f.search && no) (w.push("A.num = ?"), p.push(Number(no.slice(0, 9))));
-  else if (f.search) w.push("1=0");
-  if (f.project) (w.push(looseSql("B.project_name")), p.push(looseOf(f.project)));
   if (f.pro_num && /^\d{1,9}$/.test(f.pro_num)) (w.push("A.pro_num = ?"), p.push(Number(f.pro_num)));
-  const amount = amountIs(sqlMoney("A.pay_money"), f.money);
-  if (amount) (w.push(amount.sql), p.push(...amount.params));
   // 결재 구분: 지금 그 단계에서 기다리는 건만 (요청 전·반려 건이 섞이지 않게). 단추와 같은 규칙(rules.ts paymentWaits)
   const waits = paymentWaitsSql("A.");
   const stage = paymentStageSql("A.");
