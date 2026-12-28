@@ -18,7 +18,7 @@ import { originOf } from "../origin";
 import { sameVer, verJoin, verOf } from "../ver";
 import { lockFresh } from "../fresh";
 import { LINE_BODY, LINE_VER } from "./lines";
-import { holdClient } from "./masters";
+import { copyIsSql, heldPartnerStopped, holdClient } from "./masters";
 
 
 export type Project = {
@@ -435,17 +435,21 @@ export async function updateProject(
 /** 바뀌면 팀장 승인을 푸는 내용 칸: 저장 칸에서 계산서(경영관리가 승인 뒤에도 고침)와 다시 적히는 칸을 뺀 것 */
 const CONTENT_COLS = [...UPDATE_COLS, ...DATE_COLS].filter((k) => !DERIVED_COLS.includes(k)) as (keyof Project)[];
 
+/** stoppedPartners: 사용 중지라 비운 업체명, stoppedCates: 사용 중지됐지만 그대로 복사한 분류 */
+export type ProjectCopy = { id: number; code: string; lines: number; stoppedPartners: string[]; stoppedCates: string[] };
 /**
  * 프로젝트 복사 (옛 get_project_copy): 내용과 견적 줄을 새 프로젝트로 복사한다.
  * 새 번호를 받고, 승인·계산서는 비우며, 줄은 모두 '페이먼트등록' 상태로 시작한다. 법인카드 줄은 복사하지 않는다.
+ * 복사한 줄도 새 항목이다: 사용 중지한 업체는 업체명을 비워 다시 고르게 하고(stoppedPartners), 사용 중지한 분류는 비우면 항목이 무엇인지
+ * 알 수 없으므로 그대로 두고 이름을 돌려준다(stoppedCates). 화면이 둘 다 알린다.
  */
 export async function copyProject(
   src: Project,
   writer: string,
   at: string = nowKst(),
   /** 같은 트랜잭션에서 할 일(변경 기록, 동시-16) */
-  alsoDo?: (c: Db, r: { id: number; code: string; lines: number; name: string }) => Promise<unknown>,
-): Promise<{ id: number; code: string; lines: number }> {
+  alsoDo?: (c: Db, r: ProjectCopy & { name: string }) => Promise<unknown>,
+): Promise<ProjectCopy> {
   return withCodeLock(async (conn) => {
     const edate = parseYmd((src.project_edate ?? "").slice(0, 10));
     const prefix = codePrefixFor(edate ? isoOf(edate) : null, at);
@@ -471,7 +475,18 @@ export async function copyProject(
       [r.insertId, writer, at, LINE_STATUS.registered, src.pro_num],
       conn,
     );
-    const out = { id: r.insertId, code, lines: c.affectedRows };
+    const stoppedCates = (await rows<{ t: string }>(
+      `SELECT DISTINCT CONCAT_WS(' > ', NULLIF(L.cate1_name, ''), NULLIF(L.cate2_name, '')) t FROM QUOTATION_LINE L
+       WHERE L.pro_num = ? AND EXISTS (SELECT 1 FROM app_cate_off O WHERE (O.level = 1 AND O.cate_id = L.cate1_num) OR (O.level = 2 AND O.cate_id = L.cate2_num)) ORDER BY t`,
+      [r.insertId], conn)).map((x) => x.t);
+    const stoppedPartners: string[] = [];
+    const names = await rows<{ t: string }>(`SELECT DISTINCT ${teamNameSql("quo_company")} t FROM QUOTATION_LINE WHERE pro_num = ? ORDER BY t`, [r.insertId], conn);
+    for (const { t } of names)
+      if (await heldPartnerStopped(t ?? "", conn)) {
+        await exec(`UPDATE QUOTATION_LINE SET quo_company = '' WHERE pro_num = ? AND ${copyIsSql("quo_company")}`, [r.insertId, teamName(t)], conn);
+        stoppedPartners.push(t);
+      }
+    const out = { id: r.insertId, code, lines: c.affectedRows, stoppedPartners, stoppedCates };
     if (alsoDo) await alsoDo(conn, { ...out, name: composeName(code, listCode(src.project_name).rest) });
     return out;
   });

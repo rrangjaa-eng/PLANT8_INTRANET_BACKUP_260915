@@ -137,6 +137,11 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     expect([await leader(), told]).toEqual(["YY", false]);
     await updateCardUse(n, await ver(n), v, { ...item, money: 31000 }, admin, note);
     expect([await leader(), told]).toEqual(["NY", true]);
+    // 항목이 지워져 있던 내역은 메모만 고쳐도 항목이 다시 생겨 실행가가 는다
+    await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [n]);
+    await approve();
+    await updateCardUse(n, await ver(n), v, { ...item, money: 31000, remark: "메모2" }, admin, note);
+    expect([(await lines(n)).length, await leader(), told]).toEqual([1, "NY", true]);
     await approve();
     await updateCardUse(n, await ver(n), { ...v, event_num: pros[1] }, { ...item, money: 31000 }, admin, note);
     expect([await leader(), told]).toEqual(["NN", true]);

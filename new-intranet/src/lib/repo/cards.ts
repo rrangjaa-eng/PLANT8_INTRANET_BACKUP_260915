@@ -247,8 +247,14 @@ async function reopenForCard(nums: (number | null | undefined)[], me: Member, wh
     if (await reopenLeaderReview(n, me, `법인카드 ${what}`, conn)) reopened = true;
   return reopened;
 }
-/** 카드 사용에 딸린 견적 항목에 적히는 칸. 이것이 그대로면(사용일·메모만 고침) 프로젝트 내용은 바뀌지 않았다 */
-const CARD_LINE_KEYS = ["event_num", "cate1_num", "cate2_num", "cate1_name", "cate2_name", "card_gbn", "used_money"] as const;
+/**
+ * 카드 사용에 딸린 견적 항목의 지금 모습. 저장 앞뒤가 같으면(사용일·메모만 고침) 프로젝트 내용은 바뀌지 않았다.
+ * 카드 내역의 칸끼리 견주지 않는다: 항목이 없던 내역은 메모만 고쳐도 항목이 다시 생겨 실행가가 늘고, 옛 자료엔 항목과 카드 금액이 다른 것도 있다
+ */
+const cardLineState = async (num: number, conn: Db) =>
+  JSON.stringify(await rows(
+    `SELECT pro_num, COALESCE(cate1_num, 0) c1, COALESCE(cate2_num, 0) c2, COALESCE(cate1_name, '') n1, COALESCE(cate2_name, '') n2,
+            COALESCE(quo_expect, 0) + 0 e, COALESCE(quo_execute, 0) + 0 x, COALESCE(quo_company, '') co FROM QUOTATION_LINE WHERE card_num = ? ORDER BY num`, [num], conn));
 
 /** alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). 받는 것은 새 내역 번호들과 팀장 승인을 풀었는지 */
 export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Member, alsoDo?: (c: PoolConnection, ids: number[], reopened: boolean) => Promise<unknown>) {
@@ -324,7 +330,9 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
       ],
       conn,
     );
+    let reopened = false;
     if (!general) {
+      const was = await cardLineState(num, conn);
       // 행사에 붙은 카드 사용은 늘 견적 항목 하나와 짝이다. 「내 행사 아님」으로 떼면서 지운 항목은 새 프로젝트에 다시 만든다
       if (await one("SELECT num FROM QUOTATION_LINE WHERE card_num = ? LIMIT 1", [num], conn))
         await exec(
@@ -335,11 +343,7 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
         );
       else await insertCardLine(num, old.writeID, v, c, it.money, conn);
       await exec("DELETE FROM app_card_return WHERE card_use_num = ?", [num], conn);
-    }
-    let reopened = false;
-    if (me && !general) {
-      const now = (await getCardUse(num, conn))!;
-      if (CARD_LINE_KEYS.some((k) => String(now[k] ?? "") !== String(old[k] ?? ""))) reopened = await reopenForCard([old.event_num, now.event_num], me, "사용 수정", conn);
+      if (me && was !== (await cardLineState(num, conn))) reopened = await reopenForCard([old.event_num, v.event_num], me, "사용 수정", conn);
     }
     if (alsoDo) await alsoDo(conn, old, reopened);
     return old;

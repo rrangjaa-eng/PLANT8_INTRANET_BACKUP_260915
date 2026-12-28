@@ -239,7 +239,9 @@ export async function copyProjectAction(fd: FormData) {
     const p = await projectFor(me, num(fd, "pro_num"));
     if (!(await firstTime(fd))) redirect(withMsg(back, "이미 복사했습니다. 목록에서 새 프로젝트를 확인해 주세요."));
     const made = await copyProject(p, me.neo_id, undefined, (c, r) =>
-      audit(me, { kind: "project", action: "복사", num: r.id, pro: r.id, title: r.name, note: `원본: ${p.project_name ?? ""} (번호 ${p.pro_num}), 견적 항목 ${r.lines}건 복사` }, c));
-    redirect(withMsg(`/projects/${made.id}/edit`, `복사했습니다. 새 번호 [${made.code}], 견적 항목 ${made.lines}건(금액·실행가·업체명 포함). 행사명·행사일을 고쳐 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`));
+      audit(me, { kind: "project", action: "복사", num: r.id, pro: r.id, title: r.name, note: `원본: ${p.project_name ?? ""} (번호 ${p.pro_num}), 견적 항목 ${r.lines}건 복사` + (r.stoppedPartners.length ? `, 사용 중지한 업체 ${r.stoppedPartners.join(", ")}의 업체명은 비움` : "") }, c));
+    const stopNote = (made.stoppedPartners.length ? ` 사용 중지한 업체(${made.stoppedPartners.join(", ")})의 항목은 업체명을 비웠으니 다시 적어 주세요.` : "") +
+      (made.stoppedCates.length ? ` 사용 중지한 분류(${made.stoppedCates.join(", ")})의 항목은 분류를 다시 골라 주세요.` : "");
+    redirect(withMsg(`/projects/${made.id}/edit`, `복사했습니다. 새 번호 [${made.code}], 견적 항목 ${made.lines}건(금액·실행가·업체명 포함). 행사명·행사일을 고쳐 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.${stopNote}`));
   }, "/projects");
 }

@@ -51,7 +51,7 @@ type CopyAt = { table: string; col: string; pro: string; where?: string; params?
  * 돌려주는 값: moved = 바꾼 건수, locked = 잠긴 프로젝트라 그대로 둔 건수
  */
 /** 복사된 이름 칸(col)이 이 이름인가: renameCopies 와 건수 세기(cardUseCount)가 같은 비교를 쓴다. 앞뒤 빈칸·탭은 무시 */
-const copyIsSql = (col: string) => `${teamNameSql(col)} = ?`;
+export const copyIsSql = (col: string) => `${teamNameSql(col)} = ?`;
 
 /**
  * 원본 이름·코드를 바꾸며 복사본도 바꾸는 트랜잭션(updateClient·updatePartner·updateCard·renameCate1·updateCate2)의 격리 수준.
@@ -335,11 +335,15 @@ const partnerStopNote = (name: string) => `「${name}」${josa(name, "은는")} 
  * keep: 고치는 항목에 이미 적혀 있던 업체명
  */
 export async function holdPartner(company: string, c: Db, keep?: string | null): Promise<void> {
+  if (await heldPartnerStopped(company, c, keep)) throw new FormError(partnerStopNote(teamName(company)));
+}
+/** 업체명의 등록을 잡고, 그 등록이 모두 사용 중지면 true. 프로젝트 복사처럼 멈추지 않고 비워야 하는 저장이 직접 부른다 */
+export async function heldPartnerStopped(company: string, c: Db, keep?: string | null): Promise<boolean> {
   const name = teamName(company);
-  if (!name || name === teamName(keep)) return;
+  if (!name || name === teamName(keep)) return false;
   const r = await holdNamed(c, "fone_partners", copyIsSql("company"), [name], "SELECT partner_num FROM app_partner_info WHERE partner_num = ? AND off_at IS NOT NULL");
   if (r.found && !r.held) throw new FormError(`업체 「${name}」의 이름이 그사이 바뀌었거나 삭제되었습니다. 화면을 새로 불러와 다시 골라 주세요.`);
-  if (r.stopped) throw new FormError(partnerStopNote(name));
+  return r.stopped;
 }
 /**
  * 한 업체의 다른 계좌로 등록된 것: 업체명과 사업자등록번호가 모두 같은 다른 등록. 번호가 없으면 같은 업체인지 알 수 없어 빈 목록.
@@ -347,6 +351,9 @@ export async function holdPartner(company: string, c: Db, keep?: string | null):
  */
 export const sameBizPartners = async (p: Pick<Partner, "num" | "company" | "biz_no">, db: Db = pool()) =>
   p.biz_no ? (await partnersByCompany(p.company ?? "", db)).filter((x) => x.num !== p.num && x.biz_no === p.biz_no) : [];
+/** 이렇게 저장하면 업체명이 함께 바뀌는 등록들. 사업자등록번호를 함께 바꾸면 다른 업체가 된 것이라 없다. 저장(updatePartner)과 저장 전 검사(checkSameName·checkSimilar)가 같이 쓴다 */
+export const renamedWith = async (cur: Partner, v: Pick<PartnerInput, "company" | "biz_no">, db: Db = pool()) =>
+  (cur.company ?? "").trim() !== (v.company ?? "").trim() && (v.biz_no === undefined || v.biz_no === cur.biz_no) ? sameBizPartners(cur, db) : [];
 /** 이 이름과 비슷한 이름으로 등록된 업체 (똑같은 이름은 빼고: 똑같은 이름은 계좌를 더하는 등록이라 따로 본다) */
 export const similarPartners = async (company: string, exceptNum = 0, db: Db = pool()) =>
   (await partnerNames(db)).filter((p) => p.num !== exceptNum && teamName(p.company) !== teamName(company) && similarName(p.company, company));
@@ -459,8 +466,8 @@ export async function updatePartner(
     await savePartnerAccount(num, acc, c);
     const old = (cur.company ?? "").trim();
     const neo = (v.company ?? "").trim();
-    // 같은 사업자의 다른 계좌 등록도 같은 이름으로(사업자등록번호를 함께 바꿨으면 다른 업체가 된 것이라 두고 간다)
-    const accounts = old !== neo && (v.biz_no === undefined || v.biz_no === cur.biz_no) ? await sameBizPartners(cur, c) : [];
+    // 같은 사업자의 다른 계좌 등록도 같은 이름으로
+    const accounts = await renamedWith(cur, v, c);
     for (const x of accounts) await exec("UPDATE fone_partners SET company = ? WHERE num = ?", [v.company, x.num], c);
     await savePartnerBiz(num, v, cur, c);
     let out = { moved: 0, locked: 0 };

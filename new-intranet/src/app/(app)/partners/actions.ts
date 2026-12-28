@@ -2,7 +2,7 @@
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { deletePartner, getPartner, insertPartner, partnersByCompany, sameBizPartners, setPartnerOff, similarPartners, updatePartner } from "@/lib/repo/masters";
+import { deletePartner, getPartner, insertPartner, partnersByCompany, renamedWith, setPartnerOff, similarPartners, updatePartner, type Partner } from "@/lib/repo/masters";
 import { FormError, num, safePath, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
@@ -22,25 +22,38 @@ function checkPhone(v: string, label: string, was?: string | null) {
  * 같은 이름의 업체가 이미 있으면 막는다. 업체명은 지급요청서가 계좌를 찾는 기준이라,
  * 계좌 없이 같은 이름을 또 등록하면 어느 쪽을 써야 할지 알 수 없다.
  * 한 업체가 계좌를 여러 개 쓰는 경우만 허용한다: 은행·계좌번호·예금주를 모두 적었고, 같은 이름의 다른 등록과 계좌번호가 다를 때.
+ * 저장한 뒤의 모습으로 본다: 이름이 함께 바뀌는 같은 사업자의 다른 계좌 등록(along)도 그 이름으로 옮겨 가는 등록이라 같은 검사를 거친다.
+ * 이름을 그대로 두고 계좌만 바꿀 때도 같은 이름의 다른 등록과 계좌번호가 겹치는지 본다(예전부터 겹치던 것은 계좌를 고치지 않으면 그대로 둔다).
  */
-async function checkSameName(company: string, acc: { bank: string; account: string; holder: string }, selfNum: number, db: Db) {
-  const same = (await partnersByCompany(company, db)).filter((p) => p.num !== selfNum);
-  if (!same.length) return;
-  const full = !!(acc.bank && acc.account && acc.holder);
-  if (!full)
-    throw new FormError(`「${company}」${josa(company, "은는")} 이미 등록된 업체입니다. 업체 목록에서 그 업체를 찾아 고쳐 주세요. 같은 업체의 다른 계좌를 더 등록하려면 은행·계좌번호·예금주를 모두 적어 주세요.`);
-  const accs = await partnerAccounts(same.map((p) => p.num), db);
+async function checkSameName(company: string, acc: { bank: string; account: string; holder: string }, self: Partner | undefined, along: Partner[], db: Db) {
+  const mine = new Set([self?.num, ...along.map((p) => p.num)]);
+  const there = (await partnersByCompany(company, db)).filter((p) => !mine.has(p.num));
+  const accs = await partnerAccounts([...(self ? [self] : []), ...along, ...there].map((p) => p.num), db);
   const digits = (x: string | null | undefined) => (x ?? "").replace(/\D/g, "");
-  const mine = digits(acc.account);
-  if (same.some((p) => digits(accs.get(p.num)?.account ?? p.account_number).includes(mine)))
+  const noOf = (p: Partner) => digits(accs.get(p.num)?.account ?? p.account_number);
+  const taken = (no: string, list: Partner[]) => !!no && list.some((p) => noOf(p).includes(no));
+  const renamed = !self || company !== (self.company ?? "").trim();
+  const no = digits(acc.account);
+  const full = !!(acc.bank && acc.account && acc.holder);
+  if (renamed && there.length && !full)
+    throw new FormError(`「${company}」${josa(company, "은는")} 이미 등록된 업체입니다. 업체 목록에서 그 업체를 찾아 고쳐 주세요. 같은 업체의 다른 계좌를 더 등록하려면 은행·계좌번호·예금주를 모두 적어 주세요.`);
+  if ((renamed && taken(no, there)) || ((!self || no !== noOf(self)) && taken(no, [...there, ...along])))
     throw new FormError(`「${company}」${josa(company, "은는")} 같은 계좌번호로 이미 등록되어 있습니다. 업체 목록에서 그 업체를 찾아 고쳐 주세요.`);
+  if (!there.length) return;
+  for (const p of along) {
+    const a = accs.get(p.num);
+    const which = `이름이 함께 바뀌는 「${p.company}」의 다른 계좌 등록(${p.account_number || "계좌 없음"})`;
+    if (!(a?.bank && a.account && a.holder))
+      throw new FormError(`${which}에 은행·계좌번호·예금주가 모두 적혀 있지 않아 이미 등록된 「${company}」${josa(company, "으로")} 바꿀 수 없습니다. 그 등록의 계좌를 먼저 채우거나, 쓰지 않으면 삭제해 주세요.`);
+    if (taken(noOf(p), there))
+      throw new FormError(`${which}${josa("등록", "이가")} 이미 등록된 「${company}」의 계좌번호와 같아 업체명을 바꿀 수 없습니다. 둘 가운데 하나를 먼저 삭제해 주세요.`);
+  }
 }
 
 /** 이름이 비슷한 업체가 있는데 저장하는 사람이 아직 보지 않았으면 멈추고 알린다 */
-async function checkSimilar(company: string, selfNum: number, ok: string, db: Db) {
+async function checkSimilar(company: string, selfNum: number, along: Partner[], ok: string, db: Db) {
   // 같은 사업자의 다른 계좌 등록은 이름이 함께 바뀌므로 묻지 않는다
-  const self = selfNum ? await getPartner(selfNum, db) : undefined;
-  const own = new Set(self ? (await sameBizPartners(self, db)).map((p) => p.num) : []);
+  const own = new Set(along.map((p) => p.num));
   const left = similarLeft((await similarPartners(company, selfNum, db)).filter((p) => !own.has(p.num)), ok);
   if (left.length) throw new FormError(similarNote(left.map((p) => p.company), "업체"));
 }
@@ -83,9 +96,12 @@ export async function savePartner(fd: FormData) {
     if (!v.company) throw new FormError("업체명을 입력해 주세요.");
     const similarOk = str(fd, SIMILAR_OK, 4000);
     /** 이름 검사는 업체 저장 차례를 잡은 뒤에 한다: 두 사람이 같은 업체를 동시에 등록해도 뒤 사람이 앞 사람 것을 본다 */
-    const checkName = (self: number) => async (c: Db) => {
-      await checkSameName(v.company, acc, self, c);
-      await checkSimilar(v.company, self, similarOk, c);
+    const checkName = (id: number, biz_no?: string) => async (c: Db) => {
+      const self = id ? await getPartner(id, c) : undefined;
+      const along = self ? await renamedWith(self, { company: v.company, biz_no }, c) : [];
+      await checkSameName(v.company, acc, self, along, c);
+      // 이름을 그대로 두면 비슷한 이름은 묻지 않는다 (예전부터 있던 업체는 그대로 고칠 수 있게)
+      if (!self || v.company !== (self.company ?? "").trim()) await checkSimilar(v.company, id, along, similarOk, c);
     };
     const missing = [!acc.bank && "은행", !acc.account && "계좌번호", !acc.holder && "예금주"].filter(Boolean);
     const long = missing.length ? ` ${missing.join("·")}${josa(String(missing[missing.length - 1]), "이가")} 비어 있어 이 업체로는 페이먼트를 만들 수 없습니다.` : "";
@@ -94,14 +110,12 @@ export async function savePartner(fd: FormData) {
       if (!cur) redirect(withMsg(back, "이미 삭제된 업체입니다.", "error"));
       checkPhone(v.contact_phone, "전화", cur.contact_phone);
       checkPhone(v.contact_hphone, "휴대폰", cur.contact_hphone);
-      // 이름을 바꿔 다른 등록 업체와 같아질 때만 본다 (예전부터 이름이 같던 업체는 그대로 고칠 수 있게)
-      const check = v.company !== (cur.company ?? "").trim() ? checkName(id) : undefined;
       const biz = readBiz(fd, cur);
       // 업체·계좌·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다
       const { moved, locked, accounts } = await updatePartner(id, str(fd, "_ver", 40), { ...v, ...biz }, acc, async (c, r) => {
         for (const x of r.accounts) await audit(me, { kind: "partner", action: "수정", num: x.num, title: v.company, before: x, after: await getPartner(x.num, c), note: "같은 사업자등록번호의 다른 계좌 등록이라 업체명을 함께 바꿈" }, c);
         await audit(me, { kind: "partner", action: "수정", num: id, title: v.company, before: r.before, after: await getPartner(id, c), note: r.moved || r.locked ? `견적 항목 ${r.moved}건의 업체명도 함께 바꿈` + (r.locked ? `, 승인이 끝난 프로젝트의 항목 ${r.locked}건은 그대로 둠` : "") : undefined }, c);
-      }, check);
+      }, checkName(id, biz.biz_no));
       const accNote = accounts.length ? ` 같은 사업자등록번호의 다른 계좌 등록 ${accounts.length}건의 업체명도 함께 바꿨습니다.` : "";
       const lockedNote = locked ? ` 승인이 끝난 프로젝트의 항목 ${locked}건은 예전 업체명 그대로 두었습니다. 그 항목의 페이먼트를 올리려면 관리팀·대표가 실행가·페이먼트 등록 화면에서 업체명을 고쳐야 합니다.` : "";
       redirect(withMsg(back, (moved ? `저장했습니다. 페이먼트를 올리기 전인 견적 항목 ${moved}건의 업체명도 새 이름으로 바꿨습니다.` : "저장했습니다.") + accNote + lockedNote + long));

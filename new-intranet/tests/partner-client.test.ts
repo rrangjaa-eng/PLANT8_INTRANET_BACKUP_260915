@@ -22,7 +22,7 @@ import { dbUp } from "./dbUp";
 import type { Member } from "@/lib/roles";
 import { verOf } from "@/lib/ver";
 import { CLIENT_VER, clientRenamePreview, countPartners, deletePartner, getClient, getPartner, listClients, listPartners, PARTNER_VER, pickablePartnerNames, stoppedPartnerNote } from "@/lib/repo/masters";
-import { payeesOf } from "@/lib/repo/accounts";
+import { payeesOf, savePartnerAccount } from "@/lib/repo/accounts";
 import { listPayments, paymentCounts } from "@/lib/repo/payments";
 import { deleteProject, insertProject, listProjects, projectScope } from "@/lib/repo/projects";
 import { removePartner, savePartner, togglePartner } from "@/app/(app)/partners/actions";
@@ -104,6 +104,25 @@ describe("업체 등록", () => {
     const left = await rows<{ num: number; company: string }>("SELECT P.num, P.company FROM fone_partners P JOIN app_partner_info I ON I.partner_num = P.num WHERE I.biz_no = ?", [no]);
     expect(left.map((x) => x.company)).toEqual([neo, neo]);
     for (const x of left) await deletePartner(x.num);
+  });
+  it("함께 이름이 바뀌는 다른 계좌 등록도 그 이름에 이미 있는 계좌와 겹치면 막고, 계좌만 바꿔 겹치는 것도 막는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const ko = "__pc가람상사", neo = "__pc누리기획", bare = "__pc다온";
+    for (const [company, no] of [[ko, "110-666-000001"], [ko, "110-666-000002"]])
+      expect((await send(savePartner, { company, biz_no: BIZ2, ...acc(no) })).msg).toContain("등록했습니다");
+    expect((await send(savePartner, { company: neo, no_biz: "1", ...acc("110-666-000001") })).msg).toContain("등록했습니다");
+    const n = await numOf(ko);
+    const save = async (v: Record<string, string>) => send(savePartner, { num: String(n), company: ko, biz_no: BIZ2, ...acc("110-666-000002"), _ver: verOf((await getPartner(n))!, PARTNER_VER), ...v });
+    expect((await save({ company: neo })).error).toContain("계좌번호와 같아");
+    expect((await save(acc("110-666-000001"))).error).toContain("같은 계좌번호로 이미");
+    expect((await save({ company: bare, ...acc("110-666-000001") })).error).toContain("같은 계좌번호로 이미");
+    expect((await rows("SELECT num FROM fone_partners WHERE company = ?", [ko])).length).toBe(2);
+    // 계좌를 비운 등록도 이미 있는 이름으로 따라가지 못한다
+    const first = Number((await one<{ num: number }>("SELECT MIN(num) num FROM fone_partners WHERE company = ?", [ko]))!.num);
+    await savePartnerAccount(first, { bank: "", account: "", holder: "" });
+    expect((await save({ company: neo })).error).toContain("모두 적혀 있지 않아");
+    expect((await save({ contact_name: "담당" })).msg).toContain("저장했습니다");
+    for (const x of await rows<{ num: number }>("SELECT num FROM fone_partners WHERE company IN (?, ?)", [ko, neo])) await deletePartner(x.num);
   });
   it("비슷한 이름이 있으면 멈추고, 그 업체를 보고 확인했을 때만 등록한다", async (ctx) => {
     if (!up) return ctx.skip();
