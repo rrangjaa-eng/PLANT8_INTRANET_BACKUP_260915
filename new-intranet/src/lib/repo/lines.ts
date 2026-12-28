@@ -4,7 +4,7 @@ import { dropOrder, lineOrderSql, lockProjectLines } from "./lineOrder";
 import { adjustNoReasonSql, adjustPickedSql, adjustStatusOf, cardLineSql, LINE_STATUS, lineExpectSql, lineAmounts, lineCompanySql, lineFreeSql, lineRemarkSql, lineStatusSql, lineSumSql } from "../rules";
 import { isFreeCate2 } from "../cateRules";
 import { teamNameSql } from "../roleSql";
-import { heldPartnerStopped, holdPartner, resolveCategory } from "./masters";
+import { heldPartnerStopped, holdPartner, holdRefs, resolveCategory } from "./masters";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
 
 /** 줄 표에 저장된 칸 그대로 (잠그고 다시 읽는 곳·쓰기가 쓴다) */
@@ -199,6 +199,7 @@ export async function copyLines(from: { pro: number; num?: number }, toPro: numb
          FROM QUOTATION_LINE L WHERE L.pro_num = ? AND L.num >= ?`,
         [toPro, r.insertId], db)
     : [];
+  await holdRefs(db, { companies: made.map((x) => x.company) });
   const stoppedPartners: string[] = [];
   for (const name of [...new Set(made.map((x) => x.company ?? ""))].sort())
     if (await heldPartnerStopped(name, db)) {

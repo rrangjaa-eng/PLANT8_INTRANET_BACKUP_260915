@@ -1,7 +1,7 @@
 import { exec, nowKst, one, rows, snapshot, tx, type Db, pool } from "../db";
 import { canSeeProject, commonValue, isAdminTeam, isCeo, isMgmt, nameKey, sameId, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS } from "../reserveRules";
-import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, lineStatusSql, lockedProject, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
+import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, isCardLine, lineStatusSql, lockedProject, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -25,7 +25,7 @@ import { lockFresh } from "../fresh";
 import { copyLines, type CopiedLines, LINE_BODY, LINE_DELETE_VER, linesOf, type Line } from "./lines";
 import { lockProjectLines } from "./lineOrder";
 import type { Carry } from "./carry";
-import { holdClient } from "./masters";
+import { holdClient, holdRefs } from "./masters";
 import { leaderIdForSubteam, personNames } from "./members";
 import { keepTeams, teamGate } from "./teamGate";
 
@@ -547,9 +547,10 @@ export async function copyProject(
     const prefix = codePrefixFor(d.project_edate, at);
     const code = nextCode(prefix, await issuedMax(prefix, conn));
     await markIssued(code, conn);
-    // 아래에서 복사하며 읽을 원본 항목을 클라이언트보다 먼저 번호 순으로 잡는다(차례는 db.ts 의 tx 주석)
-    // (num 만 읽으면 프로젝트 번호 색인만 잡고 항목 줄은 잡지 않는다)
-    await rows("SELECT num, app_date FROM QUOTATION_LINE WHERE pro_num = ? ORDER BY num FOR SHARE", [src.pro_num], conn);
+    // 원본 항목을 먼저 잡고(copyLines 와 같은 잠금), 복사할 항목의 업체와 클라이언트를 함께 잡는다(차례는 db.ts 의 tx 주석)
+    await lockProjectLines(src.pro_num, conn);
+    const companies = (await linesOf([src.pro_num], conn)).filter((l) => !isCardLine(l)).map((l) => l.quo_company);
+    await holdRefs(conn, { companies, client: src.client });
     const clientKor = await holdClient(src.client ?? "", conn, { code: src.client, name: src.client_kor });
     const r = await exec(
       INSERT_SQL,

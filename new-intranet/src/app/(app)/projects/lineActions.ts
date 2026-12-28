@@ -9,14 +9,14 @@ import { logError } from "@/lib/log";
 import { bulkProblem } from "@/lib/ver";
 import { nowKst, pool, tx, type Db } from "@/lib/db";
 import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, lockedProject, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
-import { isMgmt } from "@/lib/roles";
+import { isMgmt, teamName } from "@/lib/roles";
 import { copyLines, copyStopNote, deleteLine, getLine, insertLine, LINE_VER, lineTitle, updateLine, updateLineCells, type Line, type LineInput, type LockedLine } from "@/lib/repo/lines";
 import { linePayments, paymentForLine } from "@/lib/repo/payments";
 import { linePos, moveBeside, placeAfter } from "@/lib/repo/lineOrder";
 import { fixLineCompany, GONE_LINE, isOrphanCardLine, lockLineForEdit, lockLinesForEdit, offMsg, offWhy } from "@/lib/repo/lineLock";
 import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/projects";
 import { CATE1_ETC, CATE2_NONE, isFreeCate2 } from "@/lib/cateRules";
-import { cateChoiceNote, findCate2ByName, stoppedPartnerNote } from "@/lib/repo/masters";
+import { cateChoiceNote, findCate2ByName, holdRefs, stoppedPartnerNote } from "@/lib/repo/masters";
 import { audit } from "@/lib/audit";
 import { MAX_LINE } from "@/lib/money";
 import { newLineTouched } from "@/lib/lineMerge";
@@ -98,6 +98,7 @@ export async function addQuoteLines(fd: FormData) {
     }
     const msg = await tx(async (c) => {
       await lockOpenProject(p.pro_num, me, c);
+      await holdRefs(c, { cates: list.map(({ v }) => v), companies: list.map(({ v }) => v.company) });
       const out: number[] = [];
       // 위에서 본 뒤 그사이 분류가 중지·삭제됐으면 insertLine 이 멈춘다: 몇 번째 항목인지 붙여 알린다
       for (const { v, where } of list)
@@ -418,6 +419,10 @@ export async function saveLinesBulk(fd: FormData) {
       // 잠긴 프로젝트는 고칠 줄이 없고(lineEditable) 관리팀의 조정 줄만 들어온다(canAddLine)
       const still = await lockOpenProject(p.pro_num, me, c, locked && !changes.length);
       const held = await lockLinesForEdit(changes.map((ch) => ch.line), c, fresh.length > 0);
+      await holdRefs(c, {
+        cates: [...changes.flatMap((ch) => ch.cat ?? []), ...fresh.map(({ v }) => v)],
+        companies: [...changes.filter((ch) => teamName(ch.v.company) !== teamName(held.get(Number(ch.line.num))!.quo_company)).map((ch) => ch.v.company), ...fresh.map(({ v }) => v.company)],
+      });
       for (const ch of changes) await writeRow(ch, held.get(Number(ch.line.num))!, me.neo_id, c);
       const out: { id: number; once: string }[] = [], again = [...known];
       for (const { v, once, sig, where } of fresh) {

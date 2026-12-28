@@ -151,6 +151,27 @@ async function holdNamed(c: Db, table: "fone_partners" | "fone_card", where: str
   return { found: found.length, held, stopped: held > 0 && off === held };
 }
 
+/**
+ * 여러 항목을 한 트랜잭션에서 적는 저장이, 적을 분류·업체·클라이언트를 처음에 모아 한 번에 FOR SHARE 로 잡는다. 차례는 db.ts 의 tx 주석, 같은 표에서는 번호 순.
+ * 항목마다 잡으면(분류 → 업체 → 다음 항목의 분류 …) 차례가 섞여 가져오기나 다른 저장과 서로 기다렸다. 고쳐도 되는 값인지는 전처럼 항목을 적을 때
+ * resolveCategory·holdPartner·holdClient 가 본다(이미 잡은 행이라 새로 기다리지 않는다). 고칠 항목을 모두 잠근 뒤에 부른다.
+ * companies: 새로 적는 업체명만(그대로 두는 업체명은 잡지 않는다)
+ */
+export async function holdRefs(c: Db, v: { cates?: { cate1: number; cate2: number }[]; companies?: (string | null | undefined)[]; client?: string | null }) {
+  const hold = async (table: string, key: string, nums: number[]) => {
+    for (const n of [...new Set(nums.map(Number))].filter(Boolean).sort((a, b) => a - b)) await one(`SELECT ${key} FROM ${table} WHERE ${key} = ? FOR SHARE`, [n], c);
+  };
+  const find = async (table: "fone_partners" | "fone_client", col: string, names: (string | null | undefined)[]) => {
+    const nums: number[] = [];
+    for (const name of new Set(names.map(teamName))) if (name) nums.push(...(await rows<{ num: number }>(`SELECT num FROM ${table} WHERE ${copyIsSql(col)}`, [name], c)).map((r) => r.num));
+    return nums;
+  };
+  await hold("REPORT_CATEGORY1", "cate_num", (v.cates ?? []).map((x) => x.cate1));
+  await hold("REPORT_CATEGORY2", "NUM", (v.cates ?? []).map((x) => x.cate2));
+  await hold("fone_partners", "num", await find("fone_partners", "company", v.companies ?? []));
+  await hold("fone_client", "num", await find("fone_client", "partner_id", [v.client]));
+}
+
 /* ───── 클라이언트 fone_client ───── */
 export type Client = { num: number; partner_name: string | null; partner_id: string | null };
 
@@ -571,6 +592,9 @@ export async function updatePartner(
   check?: (c: Db) => Promise<unknown>,
 ): Promise<{ moved: number; locked: number; accounts: PartnerFull[] }> {
   return tx(async (c) => {
+    // 이름이 함께 바뀔 등록까지 번호 순으로 먼저 잡는다: 이 등록부터 잡으면 같은 이름의 등록을 번호 순으로 잡는 저장(holdNamed)·가져오기와 서로 기다린다
+    const was = await getPartner(num, c);
+    for (const n of [num, ...(was ? await renamedWith(was, v, c) : []).map((x) => x.num)].sort((a, b) => a - b)) await one("SELECT num FROM fone_partners WHERE num = ? FOR UPDATE", [n], c);
     const cur = await lockFresh<PartnerFull>(c, { table: "fone_partners", key: "num", id: num, seen, keys: PARTNER_VER, gone: "그사이 삭제된 업체입니다.", cols: partnerCols("fone_partners"), more: () => accountCols(num, c) });
     if (check) await check(c);
     // 자동으로 나누지 못한 옛 계좌(빈 칸이 있음)를 그대로 둔 채 다른 칸만 고쳤으면 계좌는 건드리지 않는다:

@@ -4,6 +4,7 @@
  *   - 리저브·세금 구분 저장: 설정 문 → 직원 → 페이먼트
  *   - 법인카드 수정·「내 행사 아님」: 견적 항목 → 법인카드 사용
  *   - 화면의 고른 값과 가져오기: 분류 → 업체 → 클라이언트 → 보유 카드
+ *   - 여러 항목을 한 번에 적는 저장(프로젝트·항목 복사, 견적 등록, 일괄 저장): 고른 값을 처음에 모아 같은 차례와 번호 순으로
  * 교착은 db.tx 가 한 번 다시 해서 가려지므로, 시험마다 다시 하기가 한 번도 없었는지 본다. 로컬 DB 에 닿지 않으면 건너뛴다.
  */
 import fs from "node:fs";
@@ -42,8 +43,10 @@ import { SECTION_KEYS } from "@/lib/settingsRules";
 import { verOf } from "@/lib/ver";
 import { isFreeCate2 } from "@/lib/cateRules";
 import { CARD_VER, getCardUse, insertCardUses, returnCardUse, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
-import { CLIENT_VER, getClient, pickableCates, updateClient } from "@/lib/repo/masters";
-import { getProject, PROJECT_VER, updateProject } from "@/lib/repo/projects";
+import { CLIENT_VER, getClient, getPartner, PARTNER_VER, pickableCates, updateClient, updatePartner } from "@/lib/repo/masters";
+import { getLine, LINE_VER } from "@/lib/repo/lines";
+import { copyProject, getProject, PROJECT_VER, updateProject } from "@/lib/repo/projects";
+import { addQuoteLines, saveLinesBulk } from "@/app/(app)/projects/lineActions";
 import { saveCardUse } from "@/app/(app)/cards/actions";
 import { saveSettingsAction } from "@/app/(app)/settings/actions";
 import { LOCK_ORDER } from "../scripts/syncMerge";
@@ -70,6 +73,9 @@ const clean = async () => {
   await exec("DELETE R FROM app_card_return R JOIN CARD_USED C ON C.num = R.card_use_num WHERE LEFT(C.writeID, ?) = ?", [T.length, T]);
   await exec("DELETE FROM CARD_USED WHERE LEFT(writeID, ?) = ?", [T.length, T]);
   await exec("DELETE FROM fone_card WHERE card_num = ?", [T]);
+  await exec("DELETE I FROM app_partner_info I JOIN fone_partners P ON P.num = I.partner_num WHERE LEFT(P.company, ?) = ?", [T.length, T]);
+  await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE LEFT(P.company, ?) = ?", [T.length, T]);
+  await exec("DELETE FROM fone_partners WHERE LEFT(company, ?) = ?", [T.length, T]);
   await exec("DELETE FROM fone_client WHERE LEFT(partner_id, ?) = ?", [CO.length, CO]);
   await exec("DELETE FROM fone_member WHERE LEFT(neo_id, ?) = ?", [T.length, T]);
   await exec("DELETE FROM app_audit_log WHERE LEFT(actor_id, ?) = ?", [T.length, T]);
@@ -226,6 +232,71 @@ describe("견적 항목 → 법인카드 사용 차례", () => {
     if (!up) return ctx.skip();
     const card = (await one<{ num: number }>("SELECT num FROM fone_card WHERE card_num = ?", [T]))!.num;
     await waitsBefore(lockNow("REPORT_CATEGORY1", "cate_num", v.cate1), lockNow("fone_card", "num", card), () => insertCardUses(v, [item], staff));
+  });
+});
+
+describe("여러 항목을 한 번에 적는 저장은 고른 값을 처음에 모아 차례와 번호 순으로 잠근다", () => {
+  const partner = async (name: string, biz = "") => {
+    const n = (await exec("INSERT INTO fone_partners (company, contact_name) VALUES (?, '담당')", [name])).insertId;
+    await exec("INSERT INTO app_partner_info (partner_num, biz_no, updated_at) VALUES (?, ?, '2026-12-28 00:00:00')", [n, biz]);
+    return n;
+  };
+  const line = async (company = "") =>
+    (await exec("INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate2_num, cate2_name, quo_price, quo_soo, quo_day, quo_execute, quo_company, quo_remark, app_date, pay_status) VALUES (?, ?, '대', ?, '소', 1000, 1, 1, 1000, ?, ?, '2026-12-28 00:00:00', '페이먼트등록')", [pro, v.cate1, v.cate2, company, T])).insertId;
+  /** 화면의 저장을 누르고 돌아온 안내를 읽는다 */
+  const press = (fn: (fd: FormData) => Promise<unknown>, cells: Record<string, (string | number)[]>) => async () => {
+    h.me = owner;
+    const fd = new FormData();
+    for (const [k, list] of Object.entries({ pro_num: [pro], _once: [newOnceToken()], ...cells })) for (const x of list) fd.append(k, String(x));
+    const e = await fn(fd).catch((x: unknown) => x);
+    if (!(e instanceof Moved)) throw e;
+    return decodeURIComponent(e.url);
+  };
+  const copy = () => as(owner, () => copyProject(pro, owner, { start_date: "2031.03.02", end_date: "" }));
+  /** 대분류가 다른 분류 두 짝(대분류 번호 순) */
+  const twoCates = async () => {
+    const { c1, c2 } = await pickableCates();
+    return c1.map((k) => Number(k.cate_num)).sort((a, b) => a - b).map((k) => ({ cate1: k, cate2: c2.find((x) => Number(x.CATE_NUM) === k && !isFreeCate2(x.NUM))?.NUM ?? 0 })).filter((x) => x.cate2).slice(0, 2);
+  };
+
+  it("프로젝트 복사: 업체를 기다리는 동안 클라이언트를 쥐고 있지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const p = await partner(`${T}업체`);
+    await line(`${T}업체`);
+    const r = await waitsBefore(lockNow("fone_partners", "num", p), lockNow("fone_client", "num", client), copy);
+    expect(r.lines).toBe(1);
+  });
+  it("프로젝트 복사: 업체 여럿은 이름 순이 아니라 번호 순으로", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [a, b] = [await partner(`${T}나`), await partner(`${T}가`)];
+    await line(`${T}나`);
+    await line(`${T}가`);
+    expect((await waitsBefore(lockNow("fone_partners", "num", a), lockNow("fone_partners", "num", b), copy)).lines).toBe(2);
+  });
+  it("일괄 저장: 새 항목의 분류를 기다리는 동안 고친 항목의 업체를 쥐고 있지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const p = await partner(`${T}업체`), l = await line();
+    const cells = {
+      l_num: [l], l_ver: [verOf(await getLine(l), LINE_VER)], l_price: [1000], l_qty: [1], l_days: [1], l_execute: [1000], l_company: [`${T}업체`], l_remark: [T], l_dirty: ["Y"],
+      n_cate1: [v.cate1], n_cate1_text: [""], n_cate2_text: ["직접 적은 소분류"], n_price: [1000], n_qty: [1], n_days: [1], n_execute: [1000], n_company: [""], n_remark: [T], n_adjust: [""], n_once: [newOnceToken()],
+    };
+    const url = await waitsBefore(lockNow("REPORT_CATEGORY1", "cate_num", v.cate1), lockNow("fone_partners", "num", p), press(saveLinesBulk, cells));
+    expect(url).toMatch(/1건을 저장했습니다.*1건을 등록했습니다/s);
+  });
+  it("견적 등록: 화면에 적은 차례가 아니라 분류 번호 순으로", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [a, b] = await twoCates(), two = ["", ""];
+    const cells = { cate1: [b.cate1, a.cate1], cate2: [b.cate2, a.cate2], cate1_text: two, cate2_text: two, price: [1000, 1000], qty: [1, 1], days: [1, 1], remark: two };
+    const url = await waitsBefore(lockNow("REPORT_CATEGORY1", "cate_num", a.cate1), lockNow("REPORT_CATEGORY1", "cate_num", b.cate1), press(addQuoteLines, cells));
+    expect(url).toMatch(/2건을 등록했습니다/);
+  });
+  it("업체 이름 바꾸기: 함께 바뀌는 같은 사업자의 등록까지 번호 순으로", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [a, b] = [await partner(`${T}업체`, "1234567890"), await partner(`${T}업체`, "1234567890")];
+    const seen = (await getPartner(b))!;
+    const save = () => updatePartner(b, verOf(seen, PARTNER_VER), { company: `${T}새이름`, contact_name: "담당", contact_phone: "", contact_hphone: "", account_number: "", biz_no: "1234567890" }, { bank: "", account: "", holder: "" });
+    const r = await waitsBefore(lockNow("fone_partners", "num", a), lockNow("fone_partners", "num", b), save);
+    expect(r.accounts.map((x) => x.num)).toEqual([a]);
   });
 });
 
