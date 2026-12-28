@@ -3,9 +3,8 @@ import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { showStamp } from "@/lib/dates";
 import { RENUMBER_FROM_YY } from "@/lib/projectCode";
-import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_QUIET_MIN, cutoverRef, cutoverSeen, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputWatch, recentSyncLog, syncFailing, syncHealth } from "@/lib/cutover";
+import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_QUIET_MIN, cutoverRef, cutoverSeen, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputWatch, recentSyncLog, syncFailing, syncHealth, syncPaceOf } from "@/lib/cutover";
 import { dumpWhen, sourceSilent } from "@/lib/syncDump";
-import { syncPace } from "@/lib/siteNotesText";
 import { legacyLabel } from "@/lib/legacyTables";
 import { josa } from "@/lib/josa";
 import type { CutoverReport, Totals } from "@/lib/afterCutover";
@@ -32,7 +31,7 @@ function readReport(raw: string | null): CutoverReport | null {
     return null;
   }
 }
-const STATUS: Record<string, string> = { requested: "예약됨 (보통 15분 안, 다음 자동 가져오기 때 시작. 앞 가져오기가 길어지거나 실패하면 늦어질 수 있음)", running: "진행 중 (자료를 바꾸는 중이니 입력하지 마세요)", done: "완료", failed: "실패 (아무것도 바뀌지 않음)", broken: "멈춤 (자료가 일부만 바뀌었을 수 있어 저장을 막아 둠. 다시 예약하세요)", canceled: "취소됨" };
+const STATUS: Record<string, string> = { requested: "예약됨", running: "진행 중 (자료를 바꾸는 중이니 입력하지 마세요)", done: "완료", failed: "실패 (아무것도 바뀌지 않음)", broken: "멈춤 (자료가 일부만 바뀌었을 수 있어 저장을 막아 둠. 다시 예약하세요)", canceled: "취소됨" };
 
 export default async function SyncPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdminTeam();
@@ -58,8 +57,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
   const silent = done ? null : sourceSilent(state?.pending_ref ?? state?.imported_ref);
   const days = daysSinceCutover(cut);
   // 한 달 뒤 정리를 마치면 자동 실행이 없는 것이 정상이다
-  const pace = syncPace(state?.checked_at);
-  const every = pace.stopped ? "켜져 있으면 15분마다" : "15분마다";
+  const pace = syncPaceOf(cut, state, health);
   const report = done ? readReport(cut?.report ?? null) : null;
   return (
     <>
@@ -75,8 +73,8 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
           {done
             ? cut?.closed_at
               ? `전환 뒤 ${AFTER_CUTOVER_DAYS}일 정리를 마쳤습니다(${showStamp(cut.closed_at)}). 예전 인트라넷 자료는 더 받지 않습니다.`
-              : `전환이 끝나 예전 인트라넷 자료는 더는 가져오지 않습니다. 전환 뒤 ${AFTER_CUTOVER_DAYS}일 동안은 자동 가져오기가 ${every} 예전 인트라넷에 입력이 들어왔는지만 살핍니다(새 인트라넷 자료는 바꾸지 않습니다).`
-            : `${every} 예전 인트라넷에서 추가·수정·삭제된 것만 가져옵니다. 새 인트라넷에서 입력한 자료와 cafe24 인트라넷(2025·2026) 자료는 지우지 않습니다.`}
+              : `전환이 끝나 예전 인트라넷 자료는 더는 가져오지 않습니다. 전환 뒤 ${AFTER_CUTOVER_DAYS}일 동안은 자동 가져오기가 ${pace.every} 예전 인트라넷에 입력이 들어왔는지만 살핍니다(새 인트라넷 자료는 바꾸지 않습니다).`
+            : `${pace.every} 예전 인트라넷에서 추가·수정·삭제된 것만 가져옵니다. 새 인트라넷에서 입력한 자료와 cafe24 인트라넷(2025·2026) 자료는 지우지 않습니다.`}
         </p>
         {pace.stopped && !cut?.closed_at && <p><span className="chip bad">돌지 않음</span> {pace.stopped}</p>}
         {silent && (
@@ -185,7 +183,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
         <h2>전환 (넘어가는 날 한 번)</h2>
         {cut && (
           <p>
-            상태: <b>{STATUS[cut.status] ?? cut.status}</b>
+            상태: <b>{STATUS[cut.status] ?? cut.status}{cut.status === "requested" && ` (${pace.next} 때 시작. 앞 가져오기가 길어지거나 실패하면 늦어질 수 있음)`}</b>
             {cut.requested_at && <> · 예약 {showStamp(cut.requested_at)}{cut.requested_name ? ` (${cut.requested_name})` : ""}</>}
             {cut.started_at && <> · 시작 {showStamp(cut.started_at)}</>}
             {cut.finished_at && <> · 끝 {showStamp(cut.finished_at)}</>}
@@ -244,7 +242,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               <li>먼저 예전 인트라넷 입력과 새 인트라넷 입력을 모두 멈추고 <b>{CUTOVER_QUIET_MIN}분 이상</b> 기다립니다. (마지막 입력까지 자동으로 넘어오는 시간)</li>
               <li>
                 아래 <b>반영된 예전 인트라넷 자료</b> 시각이 예전 인트라넷에서 <b>마지막으로 입력한 시각보다 뒤</b>인지 봅니다. 뒤면 마지막 입력까지 들어 있습니다.
-                앞이면 아직 넘어오지 않은 것이니 15분 뒤 화면을 새로 고쳐 다시 봅니다.
+                앞이면 아직 넘어오지 않은 것이니 {pace.next} 뒤에 화면을 새로 고쳐 다시 봅니다.
                 <br /><small className="muted">예) 마지막 입력 14:02 → 「2026.12.20 14:15」면 들어 있음, 「2026.12.20 13:45」면 아직 안 넘어옴</small>
               </li>
               <li>아래 표를 확인하고, 확인 칸에 「전환」이라고 적은 뒤 단추를 누릅니다. {pace.next} 때 <b>이 화면에 보인 그 자료로</b> 바꿉니다. 예약 뒤 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「실패」로 끝납니다. 이 화면에서 상태가 「완료」가 되면 입력을 시작합니다. 예약한 때부터 끝날 때까지 새 인트라넷은 저장을 받지 않습니다(로그인과 조회는 됩니다).</li>
@@ -277,7 +275,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             {pick && editors.length > 0 && (
               <p className="flash error" role="alert">
                 최근 {CUTOVER_QUIET_MIN}분 안에 새 인트라넷에서 저장했거나 저장을 시도한 사람이 있습니다: <b>{editors.map((e) => e.name).join(", ")}</b> ({editors.length}명).
-                지금 예약하면 이 사람들도 전환이 끝날 때까지 저장하지 못합니다(보통 15분 안에 시작해 20분쯤. 앞 가져오기가 길어지거나 실패하면 더 늦어질 수 있음). 입력을 멈추게 한 뒤 예약하세요.
+                지금 예약하면 이 사람들도 전환이 끝날 때까지 저장하지 못합니다({pace.next} 때 시작해 20분쯤. 앞 가져오기가 길어지거나 실패하면 더 늦어질 수 있음). 입력을 멈추게 한 뒤 예약하세요.
               </p>
             )}
             {pick && (

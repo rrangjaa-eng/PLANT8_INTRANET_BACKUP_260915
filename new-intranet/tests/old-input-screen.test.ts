@@ -100,7 +100,7 @@ describe("전환 뒤 예전 인트라넷 비교 표시", () => {
 });
 
 describe("자동 실행이 꺼져 있으면 화면이 15분마다 돈다고 하지 않는다", () => {
-  const RUNS = /매시 5·20|(?<!켜져 있으면 )15분마다 (예전 인트라넷에서 추가|예전 인트라넷에 입력)/, OFF = "자동 가져오기가 지금 돌지 않습니다(마지막으로 돈 때 2026.12.28 11:50)";
+  const RUNS = /매시 5·20|15분 (안|뒤)|(?<!켜져 있으면 )15분마다 (예전 인트라넷에서 추가|예전 인트라넷에 입력)/, OFF = "자동 가져오기가 지금 돌지 않습니다(마지막으로 돈 때 2026.12.28 11:50)";
   const cuts = { "전환 전": null, "전환 예약": { status: "requested", dump_ref: "sync/20261228T020000Z.fp.txt" }, "전환 뒤": DONE, "정리 뒤": { ...DONE, closed_at: "2026-12-27 10:00:00" } };
   beforeEach(() => {
     s.state = { imported_ref: "sync/20261228T020000Z.fp.txt", pending_ref: "sync/20261228T024000Z.fp.txt", checked_at: "2026-12-28 11:50:00", old_input_ref: null, old_watched_ref: null };
@@ -121,4 +121,20 @@ describe("자동 실행이 꺼져 있으면 화면이 15분마다 돈다고 하�
         expect(off).toContain(OFF);
       }
     });
+  it("켜져 있는데 버킷을 보기 전에 계속 실패하면 「실패」이고 돌지 않는다고 하지 않는다", async () => {
+    s.cut = null as never;
+    clock("14:00");
+    s.health.failed = log(6, "2026-12-28 13:50:00", "버킷 권한 없음");
+    const h = await html();
+    expect(h).toContain("버킷 권한 없음");
+    expect(h).not.toContain("돌지 않");
+    expect(h).toContain("매시 5·20·35·50분) 때 저절로 다시 시도합니다");
+  });
+  it("전환이 50분을 넘겨 도는 중에는 돌지 않는다고 하지 않는다", async () => {
+    s.cut = { status: "running", started_at: "2026-12-28 11:50:00" };
+    clock("12:45");
+    const h = await html();
+    expect(h).toContain("진행 중");
+    expect(h).not.toContain("돌지 않");
+  });
 });

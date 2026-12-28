@@ -56,7 +56,7 @@ export function dbMessage(e: unknown, refilled = true): string {
         : `저장할 수 없는 글자나 값이 들어 있습니다${at}. 이모지 같은 그림 글자를 지우고 다시 저장해 주세요.`;
     // 1205: 앞선 저장이 끝나기를 15초(db.DB_LIMITS.lockWaitSec) 기다렸지만 끝나지 않음. 1213: 교착을 한 번 다시 했는데도 또 교착(db.tx)
     case 1205:
-      return `같은 자료를 바꾸는 다른 저장이나 15분마다 도는 예전 인트라넷 자료 가져오기를 ${DB_LIMITS.lockWaitSec}초 기다렸지만 끝나지 않았습니다. 저장되지 않았으니 잠시 뒤 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
+      return `같은 자료를 바꾸는 다른 저장이나 예전 인트라넷 자료 가져오기를 ${DB_LIMITS.lockWaitSec}초 기다렸지만 끝나지 않았습니다. 저장되지 않았으니 잠시 뒤 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
     case 1213:
       return `같은 자료를 바꾸는 다른 저장이나 가져오기와 겹쳐 두 번 시도했지만 저장하지 못했습니다. 저장되지 않았으니 잠시 뒤 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
     case 1062:

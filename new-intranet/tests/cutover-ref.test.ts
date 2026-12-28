@@ -20,7 +20,7 @@ describe("전환 예약 자료", () => {
     for (const s of ["canceled", "failed", "broken", undefined] as const) {
       const r = cutoverRef(s, st, at("2026-12-17 12:10:01"));
       expect(r).toHaveProperty("why");
-      if ("why" in r) expect(r.why).toMatch(/자동 가져오기가 2026.*11:20 뒤로 돌지 않아\(50분 넘음\) 예약할 수 없습니다/);
+      if ("why" in r) expect(r.why).toMatch(/자동 가져오기가 2026.*11:20 뒤로 예전 인트라넷 자료를 살펴보지 못해\(50분 넘음\) 예약할 수 없습니다/);
     }
   });
   it("멈춤에서 다시 예약: 가져오기가 멈춰 반영 전으로 남은 가장 새 자료로 (다시 예약할 길이 막히지 않게)", () => {

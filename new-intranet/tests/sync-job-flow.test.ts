@@ -16,7 +16,8 @@ const ORIGIN = "__t_flow_src"; // 예전 인트라넷 쪽 DB(덤프를 뜨는 �
 process.env.DB_NAME = LIVE;
 
 import { connectionOptions, pool } from "@/lib/db";
-import { afterCutoverDiff, copyDbs, dumpRefOf, moveTemp, OLD_APART, syncDbs } from "@/lib/afterCutover";
+import { afterCutoverDiff, copyDbs, dumpRefOf, moveTemp, oldApart, syncDbs } from "@/lib/afterCutover";
+import { SYNC_NEXT } from "@/lib/siteNotesText";
 import { isLegacyTable } from "@/lib/legacyTables";
 import { HOLD_SUFFIX, RESTORE_HOLD_MSG } from "@/lib/restoreHold";
 import { ackOldInput, cancelCutover, getCutover, getSyncState, oldInputOpen, oldInputWatch, requestCutover, syncHealth } from "@/lib/cutover";
@@ -302,7 +303,7 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
     if (!up) return ctx.skip();
     const a = (await getSyncState())!;
     await q("UPDATE app_sync_state SET pending_ref = ?, old_watched_ref = ?, old_input_ref = NULL, old_input_note = NULL, old_input_sig = NULL WHERE id = 1", [ref(E), ref(E)]);
-    expect(await afterCutoverDiff("old", null)).toEqual({ why: OLD_APART });
+    expect(await afterCutoverDiff("old", null)).toEqual({ why: oldApart(SYNC_NEXT) });
     const kept = keys(`sync/${E3}`).map((k) => [k, fake.objects.get(k)!] as const);
     for (const [k] of kept) fake.objects.delete(k); // 버킷에서 지워졌어도
     const calls = fake.calls.length;
