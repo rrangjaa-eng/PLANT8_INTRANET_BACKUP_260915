@@ -1,3 +1,4 @@
+import { Why } from "@/components/Why";
 import { PayDueField } from "./PayDueField";
 import Link from "next/link";
 import { signedAmount, won } from "@/lib/money";
@@ -41,7 +42,7 @@ export function PayMoneyCell({ p, gap = 0, acc }: { p: PaymentRow; gap?: number;
   return (
     <td className="n m-money">
       <span className="amt">{money}</span>
-      {gap ? <span className="sub gap" title="지급 금액이 묶인 항목의 실행가(세금 포함)와 다릅니다">실행가와 다름 {signedAmount(gap)}</span> : null}
+      {gap ? <Why className="sub gap" text="지급 금액이 묶인 항목의 실행가(세금 포함)와 다릅니다">실행가와 다름 {signedAmount(gap)}</Why> : null}
       <AccountDiff kind={acc} />
     </td>
   );

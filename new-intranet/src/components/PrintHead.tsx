@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { PrintedAt, type Printed } from "./PrintedAt";
 
 /**
  * 인쇄 문서(.print-doc)의 공통 머리·꼬리.
@@ -9,8 +10,8 @@ import type { ReactNode } from "react";
 export type PrintStamp = {
   /** 회사명(시스템 설정 「화면 이름」) */
   site: string;
-  /** 출력일 「2026.12.24」(dates.kstTodayDot) */
-  printed: string;
+  /** 출력한 때와 사람: 「출력일 2026.12.24 15:30 · 홍길동」(PrintedAt) */
+  printed: Printed;
 };
 
 export function PrintHead(props: PrintStamp & { title: string; sub: ReactNode; unit?: string; children?: ReactNode }) {
@@ -24,7 +25,7 @@ export function PrintHead(props: PrintStamp & { title: string; sub: ReactNode; u
         <p className="pr-meta">
           {props.site}
           <br />
-          출력일 {props.printed}
+          <PrintedAt {...props.printed} />
           {props.unit ? (
             <>
               <br />
@@ -43,7 +44,7 @@ export function PrintFoot(props: PrintStamp & { note?: ReactNode }) {
     <footer className="pr-foot">
       {props.note ? <span>{props.note}</span> : <span />}
       <span>
-        {props.site} · 출력일 {props.printed}
+        {props.site} · <PrintedAt {...props.printed} />
       </span>
     </footer>
   );

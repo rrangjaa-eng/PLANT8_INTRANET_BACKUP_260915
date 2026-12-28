@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import { requireUser } from "@/lib/session";
-import { showDate, kstTodayDot } from "@/lib/dates";
+import { showDate } from "@/lib/dates";
 import { projectFor } from "@/lib/guards";
 import { idOf } from "@/lib/form";
 import { won } from "@/lib/money";
@@ -32,7 +32,7 @@ export default async function PreviewPage(props: { params: Promise<{ id: string 
     <div className="report has-print m-page">
       <PrintUnsaved />
       <ReportPrint
-        site={st.siteName} printed={kstTodayDot()} code={listCode(p.project_name).code} info={info}
+        site={st.siteName} printed={{ at: Date.now(), by: me.neo_name ?? me.neo_id }} code={listCode(p.project_name).code} info={info}
         lines={lines.map((l) => ({
           num: l.num, cate1: l.cate1_name ?? "", cate2: l.cate2_name ?? "", price: won(l.quo_price), qty: won(l.quo_soo), day: won(l.quo_day),
           expect: won(l.quo_expect), execute: won(l.quo_execute), benefit: won(lineBenefit(l)), company: l.company_text, remark: l.remark_text,

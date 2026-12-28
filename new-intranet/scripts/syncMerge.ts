@@ -862,6 +862,7 @@ async function markSameLine(c: PoolConnection, live: string, runAt: string): Pro
  *   - 행사 종료일이 이월한 해 이후로 바뀐 프로젝트의 이월을 푼다
  *   - 예전 인트라넷에서 계좌를 정정한 요청서는 나눠 둔 계좌를 치운다(인쇄본에 이전 계좌가 찍히지 않게).
  *     옛 칸은 45자에서 잘리므로 빈칸을 빼고 앞부분이 같은지로 본다
+ *   - 없어진 견적 항목의 순서를 치운다
  *   - 없어진 비용 분류의 「사용 중지」 표시를 치운다(같은 번호로 새로 만든 분류가 처음부터 중지된 채 나오지 않게)
  *   - 페이먼트에 묶은 견적 줄 표(app_payment_line)를 옛 칸에 맞춘다(paymentLines.rebuildPaymentLines)
  * 회계 원장 대조표는 지우지 않는다.
@@ -908,6 +909,9 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
   }
   if (have.has("app_member_auth") && have.has("fone_member")) {
     await run("app_member_auth", "없어진 직원의 비밀번호", `DELETE x FROM ${t(live, "app_member_auth")} x LEFT JOIN ${t(live, "fone_member")} m ON m.neo_id = x.neo_id WHERE m.neo_id IS NULL`);
+  }
+  if (have.has("QUOTATION_LINE")) {
+    await run("app_line_order", "없어진 견적 항목의 순서", `DELETE x FROM ${t(live, "app_line_order")} x LEFT JOIN ${t(live, "QUOTATION_LINE")} l ON l.num = x.num AND l.pro_num = x.pro_num WHERE l.num IS NULL`);
   }
   // 페이먼트에 묶은 견적 줄 표를 방금 들어온 옛 칸(quo_num)에 맞춘다. 같은 트랜잭션이라 화면이 어긋난 표를 보는 틈이 없다
   if (have.has("app_payment_line") && have.has("QUOTATION_LINE")) {

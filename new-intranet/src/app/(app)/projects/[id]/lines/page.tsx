@@ -11,7 +11,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { payByLine, paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
-import { listPartners, pickableCates } from "@/lib/repo/masters";
+import { pickableCates, unknownPartners } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
 import { CarryNote } from "@/components/CarryNote";
@@ -23,6 +23,12 @@ import { DelButton } from "@/components/DelButton";
 import { isMgmt } from "@/lib/roles";
 import { cardNumsForProject } from "@/lib/repo/cards";
 import { removeCardUse } from "../../../cards/actions";
+import { Why } from "@/components/Why";
+import { HashRow } from "@/components/HashRow";
+import { PickSum } from "@/components/PickSum";
+import { LineCopy, LineMove } from "@/components/LineOrder";
+import { PARTNER_LIST, PartnerNames } from "@/components/PartnerNames";
+import { lineAnchor } from "@/lib/lineAnchor";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
 
@@ -39,18 +45,23 @@ export default async function LinesPage(props: {
   const q = sp(await props.searchParams);
   const p = await projectFor(me, idOf(id));
   const f = { cate1: q.cate1, cate2: q.cate2, company: q.company };
+  // 「안 올린 것만」: 아직 페이먼트로 올리지 않은 항목(상태 「페이먼트등록」). 조정·법인카드 항목은 올리는 항목이 아니라 빠진다
+  const todo = q.todo === "1";
   const sort = parseSort(q, LINE_SORT);
-  const [lines, used, payments, { c1, c2 }, partners] = await Promise.all([
+  const [found, used, payments, { c1, c2 }] = await Promise.all([
     listLines(p.pro_num, f, sort),
     usedCategories(p.pro_num),
     paymentsForProject(p.pro_num),
     // 사용 중지한 분류는 고르는 칸에서 뺀다. 이미 그 분류가 적힌 줄은 저장된 이름 그대로 보인다(LineCells)
     pickableCates(),
-    listPartners("", 0, 5000),
   ]);
   // 줄을 담은 페이먼트. 묶였는지는 줄 상태 칸이 아니라 이것으로 본다(lineStateOf)
   const payOf = payByLine(payments);
   const payFor = (l: { num: number }) => payOf.get(l.num) ?? null;
+  const isTodo = (l: (typeof found)[number]) => !isCardLine(l) && lineStateOf(l, payFor(l)) === LINE_STATUS.registered;
+  const lines = todo ? found.filter(isTodo) : found;
+  // 업체등록에 없는 업체명이 적힌 안 올린 항목: 페이먼트를 올릴 때에야 막히지 않게 미리 알린다
+  const unknown = await unknownPartners(found.filter(isTodo).map((l) => l.quo_company ?? ""));
   const canOpenPay = await visiblePaymentNums(me, payments);
   // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
   const cardNums = await cardNumsForProject(p.pro_num);
@@ -60,26 +71,30 @@ export default async function LinesPage(props: {
   const adjustOnly = adjustOnlyAdd(me, p);
   const canAdd = !locked || adjustOnly;
   const base = `/projects/${p.pro_num}/lines`;
-  const keep = { ...f, ...sortParams(sort) };
+  const filter = { ...f, todo: todo ? "1" : undefined };
+  const keep = { ...filter, ...sortParams(sort) };
   const back = base + qs(keep);
-  const sc: SortCtx = { base, params: f, sort };
-  const filtered = !!(f.cate1 || f.cate2 || f.company);
+  const sc: SortCtx = { base, params: filter, sort };
+  const filtered = !!(f.cate1 || f.cate2 || f.company || todo);
+  // 순서 바꾸기는 모든 항목이 제 차례로 보일 때만(골라 보거나 정렬한 표에서는 「한 칸 위」가 무엇인지 알 수 없다)
+  const canOrder = !locked && !sort && !filtered;
   const t = lineTotals(lines);
   const sum = { e: t.expect, x: t.execute };
   const cate1Names = [...new Set(used.map((u) => u.cate1_name).filter(Boolean))];
   const cate2Names = [...new Set(used.map((u) => u.cate2_name).filter(Boolean))];
-  const partnerNames = [...new Set(partners.map((x) => x.company ?? "").filter(Boolean))];
   const anyEditable = lines.some((l) => lineEditable(l, p, payFor(l)));
 
   return (
     <>
-      <datalist id="partner-names">{partnerNames.map((n) => <option key={n} value={n} />)}</datalist>
+      <PartnerNames />
+      <HashRow />
       {/* 제목이 맨 위, 그 아래 거르개(균형-12: 예전엔 「:::: 대분류 ::::」 거르개가 제목 위에 있었다) */}
       <h1 className="lines-title">실행가·페이먼트 등록</h1>
       <form className="panel filters lines-filter" method="get">
         <select name="cate1" defaultValue={f.cate1 ?? ""} aria-label="대분류"><option value="">:::::::::: 대분류 ::::::::::</option>{cate1Names.map((n) => <option key={n}>{n}</option>)}</select>
         <select name="cate2" defaultValue={f.cate2 ?? ""} aria-label="소분류"><option value="">:::::::::: 소분류 ::::::::::</option>{cate2Names.map((n) => <option key={n}>{n}</option>)}</select>
         <label className="inline"><b>업체명:</b><input name="company" defaultValue={f.company ?? ""} size={24} /></label>
+        <label className="inline"><input type="checkbox" name="todo" value="1" defaultChecked={todo} />안 올린 것만</label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>
         {filtered && <Link className="btn" href={base + qs(sortParams(sort))}>초기화</Link>}
@@ -87,7 +102,7 @@ export default async function LinesPage(props: {
 
       <div className="panel crumbbar">
         <span>
-          <ListLink base="/projects">홈으로</ListLink> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 실행가·페이먼트 등록
+          <ListLink base="/projects">프로젝트 목록</ListLink> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 실행가·페이먼트 등록
         </span>
         {canAdd && <AddRowButton>{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
       </div>
@@ -100,6 +115,12 @@ export default async function LinesPage(props: {
           : "*흰 칸(분류·금액·업체명·비고)을 고친 뒤 그 항목의 「수정」을 누르면 그 항목만 바로 저장됩니다. 여러 항목은 아래 「일괄 저장」. 새 항목은 「항목 추가」. 「조정」 항목(실행가 마이너스 포함)은 지급 없이 합계만 바로잡는 항목이라 페이먼트로 올리지 않고, 비고에 사유를 적습니다."}
       </p>
 
+      {unknown.length > 0 && (
+        <div className="flash warn" role="note">
+          업체등록에 없는 업체명이 있습니다. 등록해야 페이먼트를 올릴 수 있습니다(은행·계좌번호·예금주를 업체등록에서 가져옵니다). 이미 등록한 업체면 이름을 똑같이 고쳐 주세요.{" "}
+          {unknown.map((n) => <a key={n} className="btn small" href={"/partners" + qs({ new: n })} target="_blank" rel="noopener">「{n}」 업체 등록</a>)}
+        </div>
+      )}
       <PopForm formId="group" kind="pay" />
       <form method="get" action="/payments/request" id="group">
         <input type="hidden" name="pro_num" value={p.pro_num} />
@@ -113,7 +134,7 @@ export default async function LinesPage(props: {
               </tr>
             </thead>
             <tbody>
-              {lines.map((l) => {
+              {lines.map((l, i) => {
                 const pay = payFor(l);
                 const st = lineStateOf(l, pay);
                 const payNum = pay?.num;
@@ -128,8 +149,10 @@ export default async function LinesPage(props: {
                 const fill = !payNum && canFixCompany(me, l, p);
                 // 표에서 바로 고치는 줄: 분류부터 비고까지의 흰 칸과 줄 「저장」 단추를 LineCells 가 그린다
                 const inline = editable;
+                const label = l.cate2_name || l.cate1_name || "이름 없는";
                 const rowBtns = (
                   <>
+                    {!card && !locked && <LineCopy pro={p.pro_num} num={l.num} label={label} />}
                     {card && cardDel && <DelButton message="이 법인카드 사용 항목을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 지워집니다." form={`delc-${l.num}`} what={`${l.cate2_name ?? l.cate1_name ?? ""} 항목`} />}
                     {editable && (
                       <>
@@ -140,8 +163,8 @@ export default async function LinesPage(props: {
                   </>
                 );
                 return (
-                  <tr key={l.num} className={done ? "done" : undefined} data-keep-own={inline ? "" : undefined}>
-                    <td className="c">{free && <input type="checkbox" name="line" value={l.num} data-co={(l.quo_company ?? "").trim()} aria-label={`${l.cate2_name ?? ""} 항목 선택`} />}</td>
+                  <tr key={l.num} id={lineAnchor(l.num)} className={done ? "done" : undefined} data-keep-own={inline ? "" : undefined}>
+                    <td className="c pick-cell">{canOrder && <LineMove pro={p.pro_num} num={l.num} label={label} first={i === 0} last={i === lines.length - 1} />}{free && <input type="checkbox" name="line" value={l.num} data-co={(l.quo_company ?? "").trim()} data-exe={Number(l.quo_execute ?? 0)} aria-label={`${l.cate2_name ?? ""} 항목 선택`} />}</td>
                     {inline ? (
                       <LineCells
                         key={l.num}
@@ -176,7 +199,7 @@ export default async function LinesPage(props: {
                         <td>
                           {fill ? (
                             <span className="inline">
-                              <input className="cell in" form={`co-${l.num}`} name="company" defaultValue={l.quo_company ?? ""} list="partner-names" maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다" aria-label={`${l.cate2_name ?? ""} 항목 업체명`} />
+                              <input className="cell in" form={`co-${l.num}`} name="company" defaultValue={l.quo_company ?? ""} list={PARTNER_LIST} maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다" aria-label={`${l.cate2_name ?? ""} 항목 업체명`} />
                               <button className="btn small" type="submit" form={`co-${l.num}`} aria-label={`${l.cate2_name ?? ""} 항목 업체명 저장`}>저장</button>
                             </span>
                           ) : (
@@ -189,19 +212,19 @@ export default async function LinesPage(props: {
                     {!inline && <td className="row-actions">{rowBtns}</td>}
                     <td>
                       {adjust ? (
-                        <span className="adjust-tag" title="조정 항목: 지급 없이 합계만 바로잡는 항목이라 페이먼트로 올리지 않습니다">{LINE_STATUS.adjust}</span>
+                        <Why className="adjust-tag" text="조정 항목: 지급 없이 합계만 바로잡는 항목이라 페이먼트로 올리지 않습니다">{LINE_STATUS.adjust}</Why>
                       ) : card ? (
                         <Link className="btn small primary pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link>
                       ) : payNum && !canOpenPay.has(payNum) ? (
-                        <span className="btn small primary pay" title={`페이먼트 P.NO ${payNum} (다른 사람이 올린 것)`}>{st}</span>
+                        <Why className="btn small primary pay" text={`페이먼트 P.NO ${payNum}. 다른 사람이 올린 것이라 열 수 없습니다.`}>{st}</Why>
                       ) : payNum ? (
                         <PopLink kind="pay" className="btn small primary pay" href={`/payments/request?num=${payNum}`} title={`페이먼트 P.NO ${payNum}`}>{st}</PopLink>
                       ) : free ? (
                         <PopLink kind="pay" className="btn small pay" href={`/payments/request?pro_num=${p.pro_num}&line=${l.num}`}>페이먼트등록</PopLink>
                       ) : open ? (
-                        <span className="muted" title={fill ? "업체명을 적고 저장하면 페이먼트를 올릴 수 있습니다." : "업체명이 비어 있어 페이먼트를 올릴 수 없습니다. 승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다."}>업체명 없음</span>
+                        <Why className="muted" text={fill ? "업체명을 적고 저장하면 페이먼트를 올릴 수 있습니다." : "업체명이 비어 있어 페이먼트를 올릴 수 없습니다. 승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다."}>업체명 없음</Why>
                       ) : (
-                        <span className="btn small primary pay" title="이 항목의 페이먼트를 찾을 수 없습니다. 관리팀에 문의해 주세요.">{st}</span>
+                        <Why className="btn small primary pay" text="이 항목의 페이먼트를 찾을 수 없습니다. 관리팀에 문의해 주세요.">{st}</Why>
                       )}
                     </td>
                   </tr>
@@ -238,6 +261,7 @@ export default async function LinesPage(props: {
         {(anyEditable || canAdd) && <button className="btn primary" type="submit" form="bulk" title="표에서 고친 항목과 새로 적은 항목을 모두 저장합니다">일괄 저장</button>}
         {canAdd && <AddRowButton>{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
         <button className="btn primary" type="submit" form="group" title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
+        <PickSum formId="group" rev={lines.map((l) => `${l.num}:${l.quo_execute}:${l.quo_company}`).join()} />
         <span className="sp" />
         <ListLink className="btn" base="/projects">프로젝트 목록보기</ListLink>
         <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>

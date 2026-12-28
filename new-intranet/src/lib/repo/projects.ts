@@ -1,7 +1,7 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { commonValue, isAdminTeam, isCeo, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS } from "../reserveRules";
-import { adjustPickedSql, AUTO_PASS_LABEL, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectRequestWait, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
+import { AUTO_PASS_LABEL, lineCompanySql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectRequestWait, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -17,7 +17,7 @@ import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
 import { sameVer, verJoin, verOf } from "../ver";
 import { lockFresh } from "../fresh";
-import { LINE_BODY, LINE_VER } from "./lines";
+import { copyLines, LINE_BODY, LINE_VER } from "./lines";
 import { holdClient } from "./masters";
 
 
@@ -89,7 +89,12 @@ function where(f: ProjectFilter, m: Member, alias = "") {
     const x = idIsSql(`${a}writeid`, f.writer);
     (w.push(x.sql), p.push(...x.params));
   }
-  if (f.search) (w.push(looseSql(`${a}project_name`)), p.push(looseOf(f.search)));
+  // 행사명 칸 하나로 장소와 견적 항목의 업체명도 함께 찾는다(「코엑스에서 한 행사」·「○○기획이 했던 행사」). 업체 글자는 화면에 보이는 것과 같은 식(lineCompanySql)
+  if (f.search) {
+    const s = looseOf(f.search);
+    w.push(`(${looseSql(`${a}project_name`)} OR ${looseSql(`${a}project_place`)} OR ${a}pro_num IN (SELECT fl.pro_num FROM QUOTATION_LINE fl WHERE ${looseSql(lineCompanySql("fl."))}))`);
+    p.push(s, s, s);
+  }
   // PO번호도 일부만 적어도 찾는다 ("22481695" 로 "KA-22481695" 를 찾는다)
   if (f.po_number) (w.push(`${a}po_number LIKE ?`), p.push(likeOf(f.po_number)));
   // 계산서 합계는 줄 금액의 합 (invoices.invoiceTotalSql — 화면에 보이는 숫자와 같은 규칙)
@@ -459,17 +464,8 @@ export async function copyProject(
       ],
       conn,
     );
-    const c = await exec(
-      `INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
-         quo_expect, quo_execute, quo_benefit, quo_company, quo_remark, writeID, app_date, pay_status)
-       SELECT ?, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
-         ${lineExpectSql()}, quo_execute, ${lineExpectSql()} - COALESCE(quo_execute, 0), quo_company, quo_remark, ?, ?,
-         CASE WHEN ${adjustPickedSql()} THEN '${LINE_STATUS.adjust}' ELSE ? END
-       FROM QUOTATION_LINE WHERE pro_num = ? AND NOT ${cardLineSql()} ORDER BY num ASC`,
-      [r.insertId, writer, at, LINE_STATUS.registered, src.pro_num],
-      conn,
-    );
-    const out = { id: r.insertId, code, lines: c.affectedRows };
+    const c = await copyLines({ pro: src.pro_num }, r.insertId, writer, at, conn);
+    const out = { id: r.insertId, code, lines: c.count };
     if (alsoDo) await alsoDo(conn, { ...out, name: composeName(code, listCode(src.project_name).rest) });
     return out;
   });
@@ -511,6 +507,7 @@ export const deleteProject = async (proNum: number, guard?: (p: Project, n: Proj
       if (why) throw new FormError(`그사이 바뀌어 삭제하지 않았습니다. ${why}`);
     }
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum], c);
+    await exec("DELETE FROM app_line_order WHERE pro_num = ?", [proNum], c);
     // 자동 번호 꼴(YY+3자리, 999를 넘긴 해의 그 뒤 번호)만 발번 기록에 남긴다. 손으로 적은 6자리 번호를 남기면
     // 다음 자동 번호가 그 번호 뒤로 뛴다
     const { code } = splitCode(cur?.project_name);

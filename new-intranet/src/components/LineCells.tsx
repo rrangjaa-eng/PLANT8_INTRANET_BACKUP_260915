@@ -7,6 +7,7 @@ import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { fmtAmount } from "@/lib/money";
 import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
+import { PARTNER_LIST } from "./PartnerNames";
 import { AmountInput } from "./AmountInput";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
 import { KEYS, mergeRow, openClash, sameVals, takeOther, type Clash, type Key, type Vals } from "@/lib/lineMerge";
@@ -253,7 +254,7 @@ export function LineCells(props: Props) {
       <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
       <td><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(L, "실행가")} {...mark("exe")} />{clashNote("exe")}</td>
       <td><span className="cell n calc">{fmtAmount(benefit)}</span></td>
-      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label={rowLabel(L, "업체명")} {...mark("company")} />{clashNote("company")}</td>
+      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list={PARTNER_LIST} maxLength={500} aria-label={rowLabel(L, "업체명")} {...mark("company")} />{clashNote("company")}</td>
       <td>
         <AdjustRemark form={f} prefix="l" label={L} remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
           negative={n(v.exe, true) < 0} can={props.canAdjust} mark={mark} note={clashNote} />

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FORM_SAVED, useKeepGroup } from "./keepGroup";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
 import { previewAmounts, typed as n } from "./AmountFields";
+import { PARTNER_LIST } from "./PartnerNames";
 import { AmountInput } from "./AmountInput";
 import { AdjustRemark, Cates } from "./LineCells";
 import type { Vals } from "@/lib/lineMerge";
@@ -187,7 +188,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, ch
       <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
       <td><AmountInput className="cell n in" form={f} name="n_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(row, "실행가")} /></td>
       <td><span className="cell n calc">{fmtAmount(benefit)}</span></td>
-      <td><input className="cell in" form={f} name="n_company" value={v.company} onChange={text("company")} list="partner-names" maxLength={500} aria-label={rowLabel(row, "업체명")} /></td>
+      <td><input className="cell in" form={f} name="n_company" value={v.company} onChange={text("company")} list={PARTNER_LIST} maxLength={500} aria-label={rowLabel(row, "업체명")} /></td>
       <td>
         <AdjustRemark form={f} prefix="n" label={row} remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
           negative={n(v.exe, true) < 0} fixed={adjustOnly} />

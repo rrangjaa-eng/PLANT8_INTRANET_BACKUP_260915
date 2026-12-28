@@ -50,6 +50,7 @@ const PAGES: Record<string, Level> = {
 /** 내려받기 등 화면 밖 주소(route.ts)의 동작(GET·POST …)도 화면과 같이 스스로 막아야 한다 */
 const ROUTES: Record<string, Level> = {
   "settings/sync/after-cutover/csv GET": "AdminTeam",
+  "partners/names GET": "User", // 업체명 칸의 고르기 목록(이름만)
 };
 
 const ACTIONS: Record<string, Level> = {
@@ -84,6 +85,8 @@ const ACTIONS: Record<string, Level> = {
   "projects/lineActions addLineRow": "User",
   "projects/lineActions saveLinesBulk": "User",
   "projects/lineActions saveLineRow": "User",
+  "projects/lineActions moveLine": "User",
+  "projects/lineActions copyLine": "User",
   "projects/lineActions fixCompany": "User",
   "projects/lineActions removeLine": "User",
   "reserve/actions saveBill": "AdminTeam",

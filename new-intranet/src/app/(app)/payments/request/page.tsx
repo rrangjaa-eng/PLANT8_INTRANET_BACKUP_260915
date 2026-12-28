@@ -7,7 +7,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { DATE_RANGE, showDate, showDates, showStamp, toIso, kstTodayDot } from "@/lib/dates";
+import { DATE_RANGE, showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { isAdminTeam, isMgmt, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
 import { AUTO_PASS_LABEL, groupPickProblem, isOpenLine, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, projectLocked, toInt } from "@/lib/rules";
@@ -179,7 +179,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           bank={savedAcc.bank} account={savedAcc.account || (existing.pay_account ?? "")} holder={savedAcc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
           lines={lines.map((l) => ({ num: l.num, name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), expect: won(l.quo_expect ?? 0), execute: won(l.quo_execute ?? 0) }))}
           sumExpect={won(sumExpect)} sumExecute={won(sumExec)} remark={existing.remark ?? ""}
-          signs={signs} notes={notes} site={st.siteName} printed={kstTodayDot()}
+          signs={signs} notes={notes} site={st.siteName} printed={{ at: Date.now(), by: me.neo_name ?? me.neo_id }}
         />
       )}
       {existing && <PrintUnsaved />}

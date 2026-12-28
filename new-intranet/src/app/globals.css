@@ -525,7 +525,7 @@ td.wrap.name { overflow-wrap: anywhere; }
 
 /* ───── 이월·지급예정일·회계 원장 대조표. 새 색은 쓰지 않고 위의 색 값만 쓴다 ───── */
 /* 이월된 프로젝트를 열었을 때의 안내 한 줄 */
-.flash.carry-note { background: var(--warn-soft); color: var(--fg); }
+.flash.carry-note, .flash.warn { background: var(--warn-soft); color: var(--fg); }
 .sync-drop ul { margin: 4px 0; padding-left: 18px; }
 .sync-drop small { display: block; color: var(--muted); }
 /* 프로젝트 수정 > 계산서 발행 칸 아래: 합계·미발행·이월 단추 */
@@ -669,7 +669,7 @@ td.n.plus { color: #1e7a12; }
   /* 옆으로 미는 표 안의 단추는 줄 높이를 지나치게 키우지 않게 한 단계 작게 */
   :is(.tbl-wrap:not(.m-cards), .taxrules) td .btn:is(*, .small, .mini) { min-height: 36px; padding: 4px 10px; font-size: 14px; white-space: nowrap; }
   html:not([data-pop]) .m-page .btn.pop-only { display: none; }
-  /* 경로 줄(홈으로 > 행사명 > …) 옆 단추(「항목 추가」·「조정 항목 추가」)는 줄어들며 두 줄로 꺾이지 않는다. 좁으면 경로 글자가 꺾인다 */
+  /* 경로 줄(프로젝트 목록 > 행사명 > …) 옆 단추(「항목 추가」·「조정 항목 추가」)는 줄어들며 두 줄로 꺾이지 않는다. 좁으면 경로 글자가 꺾인다 */
   .crumbbar > .btn { flex: none; white-space: nowrap; }
   .main .head { gap: 8px; }
   /* 양식(직원·내정보·설정): 이름표 칸 96px + 입력 칸을 나란히 두면 휴대폰에선 입력 칸이 좁아져 이름표 위·입력 칸 아래 한 줄씩 */
@@ -929,7 +929,7 @@ td small, th small { font-size: 11px; }
 }
 /* 목록 화면을 그대로 인쇄할 때: 검색 칸·단추·메뉴를 빼고 표가 종이 폭에 들어오게 */
 @media print {
-  .btn, button, .del, .pager, form.filters, .tabbar, .skip, .inbox-jump, .scroll-cue, .flash { display: none !important; }
+  .btn, button:not(.why), .del, .pager, form.filters, .tabbar, .skip, .inbox-jump, .scroll-cue, .flash { display: none !important; }
   .tbl-wrap { overflow: visible; }
   .box:not(:has(.report)) .tbl-wrap table { font-size: 8pt; line-height: 1.3; width: calc(100% - 2pt); }
   /* 낱말은 띄어쓰기에서만 줄을 바꾼다(break-word). anywhere 는 칸의 최소 폭을 한 글자로 만들어, 표가 칸을 한 글자 폭까지 줄이며
@@ -1011,3 +1011,20 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .pick-add .btn { flex: none; white-space: nowrap; }
 .inv-view { width: auto; min-width: min(320px, 100%); }
 .renum-note ul { margin: 6px 0 0; padding-left: 18px; }
+
+/* 까닭이 딸린 표시(Why): 누르면 바로 아래에 까닭이 펼쳐진다. 겉모습은 원래 표시(.chip·.sub.gap·.btn) 그대로, 점선 밑줄로 누를 수 있음을 알린다 */
+button.why:not(.btn) { font-family: inherit; line-height: inherit; text-align: inherit; cursor: pointer; }
+button.why:not(.btn, .adjust-tag) { border: 0; padding: 0; background: none; font-size: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+button.why.sub { font-size: 12px; }
+.why-box { position: fixed; z-index: 70; max-width: min(320px, calc(100vw - 16px)); padding: 8px 10px; background: #fff; border: 1px solid #888; border-radius: 4px; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-size: 13px; line-height: 19px; font-weight: 400; color: var(--fg); white-space: normal; word-break: keep-all; }
+@media print { button.why { text-decoration: none; } }
+/* 실행가 표: 항목 순서 단추, 고른 항목 합계, 견적서에서 온 줄 */
+td.pick-cell { white-space: nowrap; }
+.line-move { display: inline-flex; flex-direction: column; vertical-align: middle; margin-right: 4px; }
+.line-move > button { width: 22px; height: 14px; padding: 0; border: 1px solid #aaa; background: #fff; color: #444; font-size: 9px; line-height: 1; cursor: pointer; }
+.line-move > button + button { border-top: 0; }
+.line-move > button[disabled] { color: #ccc; cursor: default; }
+.pick-sum { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; }
+.warn-text { color: var(--warn); }
+tr.arrived > td { background: #fffbe6; }
+@media (max-width: 760px) { .line-move > button { width: 40px; height: 28px; font-size: 12px; } }

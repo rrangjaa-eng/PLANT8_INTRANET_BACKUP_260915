@@ -4,7 +4,7 @@ import { Once } from "@/components/Once";
 import { requireMgmt } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
-import { kstTodayDot, kstYear, showDates } from "@/lib/dates";
+import { kstYear, showDates } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { PrintFoot, PrintHead } from "@/components/PrintHead";
@@ -91,7 +91,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
   const lines: Line[] = rows.map((r) => ({ r, c: calcOf(r, year), ...listCode(r.project_name) }));
   const total = ledgerTotals(lines.map((l) => ({ c: l.c, sales: l.r.sales, cost: l.r.cost })));
   const back = "/ledger" + qs({ year, search });
-  const today = kstTodayDot();
+  const printed = { at: Date.now(), by: me.neo_name ?? me.neo_id };
   const head = (
     <thead>
       <tr>
@@ -108,7 +108,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
       <style>{LEDGER_PAGE}</style>
       {/* 출력 양식 (A4 가로): 화면에서는 보이지 않고 인쇄할 때만 나온다 */}
       <section className="print-doc ledger-print" aria-hidden="true">
-        <PrintHead title="회계 원장 대조표" sub={`${year}년 · ${lines.length}건${search ? ` · 행사명 「${search}」` : ""}`} site={st.siteName} printed={today} unit="원" />
+        <PrintHead title="회계 원장 대조표" sub={`${year}년 · ${lines.length}건${search ? ` · 행사명 「${search}」` : ""}`} site={st.siteName} printed={printed} unit="원" />
         <table>
           <colgroup><col className="c-code" /><col className="c-name" /><col className="c-date" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col /></colgroup>
           {head}
@@ -125,7 +125,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           </tbody>
           {lines.length > 0 && <TotalRow t={total} print />}
         </table>
-        <PrintFoot site={st.siteName} printed={today} note="인트라넷 금액은 인트라넷에 기록된 계산서 합계와 실행가, 회계 원장 금액은 관리팀이 입력한 값입니다." />
+        <PrintFoot site={st.siteName} printed={printed} note="인트라넷 금액은 인트라넷에 기록된 계산서 합계와 실행가, 회계 원장 금액은 관리팀이 입력한 값입니다." />
       </section>
       <PrintUnsaved />
 

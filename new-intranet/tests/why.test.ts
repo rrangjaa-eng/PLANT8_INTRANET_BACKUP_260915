@@ -1,0 +1,32 @@
+/**
+ * 까닭은 누르면 보이는 표시(components/Why)로만 낸다. 표시(span·small·b·td)에 붙인 풍선 글(title)은 마우스가 있어야 보여 휴대폰에서는 볼 수 없다.
+ * 풍선 글로 두어도 되는 것(잘린 글자의 전체 보기, 같은 내용이 옆에 이미 보이는 것)만 아래에 까닭과 함께 적는다.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const ROOT = path.resolve(__dirname, "../src");
+const ALLOW: [RegExp, string][] = [
+  [/title=\{l\.company(_text)? \|\| undefined\}/, "말줄임된 업체명 전체"],
+  [/title=\{\(p\.com_name \?\? ""\)\.trim\(\) \|\| undefined\}/, "말줄임된 업체명 전체"],
+  [/title=\{p\.writeid \?\? undefined\}/, "등록자 아이디(이름이 보인다)"],
+  [/title=\{rule\.formula\}/, "세액 계산식(금액이 보인다)"],
+  [/title="지급희망일 사유"/, "무슨 칸인지 이름(사유 글자가 보인다)"],
+];
+const files = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : e.name.endsWith(".tsx") ? [path.join(d, e.name)] : []));
+
+describe("까닭이 딸린 표시", () => {
+  it("표시에 풍선 글로만 까닭을 달지 않는다", () => {
+    const bad: string[] = [];
+    for (const f of files(ROOT))
+      for (const m of fs.readFileSync(f, "utf8").matchAll(/<(?:span|small|b|i|em|strong|td)\b(?:[^>"{]|"[^"]*"|\{(?:[^{}]|\{[^{}]*\})*\})*?\stitle=(?:"[^"]*"|\{(?:[^{}]|\{[^{}]*\})*\})/g))
+        if (!ALLOW.some(([re]) => re.test(m[0]))) bad.push(`${path.relative(ROOT, f)}: ${m[0].slice(0, 160)}`);
+    expect(bad).toEqual([]);
+  });
+  it("인쇄에서 단추를 감출 때 까닭 표시는 남긴다(「이월」·「팀장 없음」이 목록 인쇄에서 사라지지 않게)", () => {
+    const css = fs.readFileSync(path.join(ROOT, "app/globals.css"), "utf8");
+    expect(css).toContain("button:not(.why)");
+    expect(css).not.toMatch(/(^|,)\s*button\s*,[^{]*\{ display: none/m);
+  });
+});

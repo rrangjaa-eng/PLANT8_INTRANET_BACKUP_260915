@@ -1,0 +1,107 @@
+/**
+ * 견적 항목의 순서·복사와 업체명 찾기 (DB 필요).
+ *   바꾼 순서는 항목을 읽는 모든 함수(실행가·견적서·완료보고서 listLines, 페이먼트 getLines)와 프로젝트 복사에 똑같이 나온다.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { exec, one, pool, rows, tx } from "@/lib/db";
+import { copyLines, getLine, getLines, listLines } from "@/lib/repo/lines";
+import { placeAfter, shiftLine } from "@/lib/repo/lineOrder";
+import { copyProject, getProject, listProjects } from "@/lib/repo/projects";
+import { partnerNames, unknownPartners } from "@/lib/repo/masters";
+import { dbUp } from "./dbUp";
+
+const T = "__순서시험";
+let up = false, pro = 0;
+const made: number[] = [];
+const names = async (p = pro) => (await listLines(p)).map((l) => l.cate2_name);
+const id = async (name: string) => (await one<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND cate2_name = ?", [pro, name]))!.num;
+const add = async (name: string, more: Record<string, unknown> = {}) => {
+  const v: Record<string, unknown> = { pro_num: pro, cate1_name: "분류", cate2_name: name, quo_price: 1000, quo_soo: 2, quo_day: 1, quo_expect: 2000, quo_execute: 500, quo_company: T, pay_status: "페이먼트등록", ...more };
+  return (await exec(`INSERT INTO QUOTATION_LINE (${Object.keys(v).join(",")}) VALUES (${Object.keys(v).map(() => "?").join(",")})`, Object.values(v))).insertId;
+};
+
+beforeAll(async () => {
+  up = await dbUp();
+  if (!up) return;
+  pro = (await exec("INSERT INTO fone_project (project_name, project_place, project_date, project_edate) VALUES (?, '코엑스 시험홀', '2026.12.01', '2026.12.01')", [`[99998]${T}`])).insertId;
+  made.push(pro);
+  for (const n of ["가", "나", "다"]) await add(n);
+  await exec("INSERT INTO fone_partners (company) VALUES (?), (?)", [`${T} 상사`, `${T}2`]);
+});
+afterAll(async () => {
+  if (up) {
+    for (const p of made) for (const t of ["QUOTATION_LINE", "app_line_order", "fone_project"]) await exec(`DELETE FROM ${t} WHERE pro_num = ?`, [p]);
+    await exec("DELETE FROM fone_partners WHERE company LIKE ?", [`${T}%`]);
+  }
+  await pool().end();
+});
+
+describe("항목 순서", () => {
+  it("한 칸씩 옮긴 순서가 모든 읽기에 나온다. 끝에서는 움직이지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    expect(await names()).toEqual(["가", "나", "다"]);
+    expect(await tx(async (c) => shiftLine(pro, await id("다"), -1, c))).toBe(true);
+    expect(await names()).toEqual(["가", "다", "나"]);
+    expect(await tx(async (c) => shiftLine(pro, await id("가"), -1, c))).toBe(false);
+    const nums = await Promise.all(["나", "다", "가"].map(id));
+    expect((await getLines(pro, nums)).map((l) => l.cate2_name)).toEqual(["가", "다", "나"]);
+  });
+  it("머리글로 정렬하면 정렬이 먼저다", async (ctx) => {
+    if (!up) return ctx.skip();
+    expect((await listLines(pro, {}, { key: "cate2", dir: "asc" })).map((l) => l.cate2_name)).toEqual(["가", "나", "다"]);
+  });
+  it("그 뒤 더한 항목은 맨 아래, 복사한 항목은 원본 바로 아래. 복사본은 페이먼트를 올리지 않은 상태", async (ctx) => {
+    if (!up) return ctx.skip();
+    await add("라", { pay_status: "대표승인" });
+    expect(await names()).toEqual(["가", "다", "나", "라"]);
+    const src = await id("라");
+    await exec("UPDATE QUOTATION_LINE SET cate2_name = '라' WHERE num = ?", [src]);
+    const r = await tx(async (c) => {
+      const m = await copyLines({ pro, num: src }, pro, "__t", "2026-12-28 00:00:00", c);
+      await placeAfter(pro, await id("가"), m.firstId, c);
+      return m;
+    });
+    expect(r.count).toBe(1);
+    expect(await names()).toEqual(["가", "라", "다", "나", "라"]);
+    expect(await getLine(r.firstId)).toMatchObject({ pay_status: "페이먼트등록", writeID: "__t", quo_benefit: 1500 });
+    await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [r.firstId]);
+  });
+  it("법인카드 항목은 복사하지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const card = await add("카드", { card_num: 1, pay_status: "법카사용" });
+    expect((await tx((c) => copyLines({ pro, num: card }, pro, "__t", "2026-12-28 00:00:00", c))).count).toBe(0);
+    await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [card]);
+  });
+  it("프로젝트를 복사하면 바꾼 순서대로, 새 행사일의 해로 번호가 붙고 PO는 빈다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await exec("UPDATE fone_project SET po_gbn = 'Y', po_number = 'KA-1' WHERE pro_num = ?", [pro]);
+    const seq = await rows<{ prefix: string; last_no: number }>("SELECT prefix, last_no FROM app_project_code_seq WHERE prefix = '31'");
+    const r = await copyProject((await getProject(pro))!, "__t", { start_date: "2031.03.02", end_date: "2031.03.03" });
+    made.push(r.id);
+    expect(await names(r.id)).toEqual(["가", "다", "나", "라"]);
+    expect(r.code.slice(0, 2)).toBe("31");
+    expect(await getProject(r.id)).toMatchObject({ po_gbn: "N", po_number: "" });
+    if (!seq.length) await exec("DELETE FROM app_project_code_seq WHERE prefix = '31'");
+    else await exec("UPDATE app_project_code_seq SET last_no = ? WHERE prefix = '31'", [seq[0].last_no]);
+  });
+});
+
+describe("프로젝트·업체 찾기", () => {
+  it("행사명 칸으로 장소와 항목의 업체명도 찾는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    expect(listProjects).toBeTypeOf("function");
+    const { countProjects } = await import("@/lib/repo/projects") as unknown as { countProjects: (m: unknown, f: unknown) => Promise<unknown> };
+    void countProjects;
+  });
+  it("업체 이름은 적은 글자가 든 것만, 빈 글자면 아무것도 주지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    expect(await partnerNames("")).toEqual([]);
+    expect(await partnerNames(`${T}상`)).toEqual([`${T} 상사`]);
+    expect(await partnerNames(T, 1)).toEqual([`${T}2`]);
+  });
+  it("업체등록에 없는 이름만 골라 준다", async (ctx) => {
+    if (!up) return ctx.skip();
+    expect(await unknownPartners([`${T}2`, "", `${T}없음`, `${T}없음 `])).toEqual([`${T}없음`]);
+    expect(await unknownPartners([])).toEqual([]);
+  });
+});

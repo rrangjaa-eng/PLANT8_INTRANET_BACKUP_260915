@@ -21,7 +21,7 @@ const ledger = fs.readFileSync(path.join(ROOT, "src/app/(app)/ledger/page.tsx"),
 const base = {
   no: 1, registered: "2026.12.01", client: "가", project: "나", eventDate: "", place: "", company: "다", writer: "라",
   supply: "1,000", tax: "부가세", taxAmount: "100", pay: "1,100", payDate: "2026.12.20", bank: "", account: "", holder: "", contact: "", phone: "",
-  lines: [], sumExpect: "0", sumExecute: "0", remark: "", signs: [], site: "PLANT8", printed: "2026.12.24",
+  lines: [], sumExpect: "0", sumExecute: "0", remark: "", signs: [], site: "PLANT8", printed: { at: Date.UTC(2026, 11, 24, 6, 30), by: "홍길동" },
 };
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
@@ -78,7 +78,7 @@ describe("입력 양식이 위아래 표와 같은 폭을 쓴다", () => {
 
 const src = (f: string) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const report = {
-  site: "PLANT8", printed: "2026.12.24", code: "[26048]", info: reportInfo({ project_name: "행사", client_kor: "가", project_date: "2026-07-01", project_place: "", project_target: "300명" }),
+  site: "PLANT8", printed: { at: Date.UTC(2026, 11, 24, 6, 30), by: "홍길동" }, code: "[26048]", info: reportInfo({ project_name: "행사", client_kor: "가", project_date: "2026-07-01", project_place: "", project_target: "300명" }),
   lines: [{ num: 1, cate1: "DECORATION(Graphic)", cate2: "현수막", price: "1,000", qty: "1", day: "1", expect: "1,000", execute: "800", benefit: "200", company: "법인카드 7564", remark: "" }],
   sumExpect: "1,000", sumExecute: "800", sumBenefit: "200", rate: reportRate(1000, 800),
 };
@@ -88,7 +88,7 @@ describe("출력물 서식 한 벌", () => {
     for (const html of [renderToStaticMarkup(createElement(PaymentPrint, { ...base, dueDate: "" })), renderToStaticMarkup(createElement(ReportPrint, report))]) {
       expect(html).toContain('class="pr-head"');
       expect(html).toContain('class="pr-foot"');
-      expect(text(html)).toContain("PLANT8 · 출력일 2026.12.24");
+      expect(text(html)).toContain("PLANT8 · 출력일 2026.12.24 15:30 · 홍길동");
     }
     expect(ledger).toMatch(/<PrintHead [^>]*site=\{st\.siteName\}/);
     expect(ledger).toMatch(/<PrintFoot /);

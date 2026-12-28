@@ -1,3 +1,4 @@
+import { Why } from "@/components/Why";
 import { orDash } from "@/components/Dash";
 import { requireUser } from "@/lib/session";
 import { countPartners, getPartner, listPartners, PARTNER_SORT, PARTNER_VER } from "@/lib/repo/masters";
@@ -54,7 +55,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
           <fieldset className="fields">
-            <label className="span2">업체명<input name="company" defaultValue={edit?.company ?? ""} required maxLength={100} /></label>
+            <label className="span2">업체명<input name="company" defaultValue={edit?.company ?? (q.new ?? "").slice(0, 100)} required maxLength={100} /></label>
             <label>담당자<input name="contact_name" defaultValue={edit?.contact_name ?? ""} maxLength={100} /></label>
             <label>전화<input name="contact_phone" defaultValue={edit?.contact_phone ?? ""} maxLength={100} /></label>
             <label>휴대폰<input name="contact_hphone" defaultValue={edit?.contact_hphone ?? ""} maxLength={100} /></label>
@@ -96,7 +97,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                     <>
                       <td className="nowrap">{miss(a?.bank)}</td>
                       <td className="nowrap">{miss(a?.account)}</td>
-                      <td className="wrap" title={a && !a.sure && a.raw ? `예전 계좌 칸: ${a.raw} (${a.note})` : undefined}>{miss(a?.holder)}{a && !a.sure && a.raw && a.bank && a.account && a.holder ? <span className="sub error">확인 필요</span> : null}</td>
+                      <td className="wrap">{miss(a?.holder)}{a && !a.sure && a.raw && a.bank && a.account && a.holder ? <Why className="sub error" text={`예전 계좌 칸: ${a.raw} (${a.note})`}>확인 필요</Why> : null}</td>
                     </>
                   );
                 })()}

@@ -1,3 +1,4 @@
+import { Why } from "@/components/Why";
 import { DateInput } from "@/components/DateInput";
 import { projectTone } from "@/components/btnTone";
 import Link from "next/link";
@@ -158,7 +159,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             {writerOpts.map((w) => <option key={w.neo_id} value={w.neo_id}>{w.neo_name}</option>)}
           </select>
         </label>
-        <label>행사명<input name="search" defaultValue={f.search ?? ""} size={16} maxLength={100} /></label>
+        <label>행사명·장소·업체명<input name="search" defaultValue={f.search ?? ""} size={16} maxLength={100} /></label>
         <label>PO번호<input name="po_number" defaultValue={f.po_number ?? ""} size={10} maxLength={100} /></label>
         <label>계산서<select name="invoice" defaultValue={f.invoice ?? ""}><option value="">전체</option><option>발행</option><option>미발행</option></select></label>
         <label>승인 구분
@@ -216,8 +217,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                 ) : null;
               /* 승인 칸마다 승인·미승인 대신 보일 것(내 단추, 또는 막힌 까닭). 없으면 null → 승인 표시. 4칸과 「결재 차례」 한 칸이 같이 쓴다 */
               const step: Record<ProjectStep, ReactNode | null> = {
-                manager: btn("manager") ?? (reqWait ? <span className="chip warn" title={reqWait.text}>{waitLines(reqWait.chip)}</span> : null),
-                leader: btn("leader") ?? (stuckNoLeader(p, leaderOf(leaders, p.subteam)) ? <span className="chip danger" title={noLeaderText(p.subteam, "stuck")}>팀장 없음</span> : null),
+                manager: btn("manager") ?? (reqWait ? <Why className="chip warn" text={reqWait.text}>{waitLines(reqWait.chip)}</Why> : null),
+                leader: btn("leader") ?? (stuckNoLeader(p, leaderOf(leaders, p.subteam)) ? <Why className="chip danger" text={noLeaderText(p.subteam, "stuck")}>팀장 없음</Why> : null),
                 admin: btn("admin"),
                 ceo: btn("ceo") ?? btn("ceoCancel"),
               };
@@ -229,8 +230,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="dates m-date">{projectDateLines(p.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
                   <td className="wrap name m-title">
                     <Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link>
-                    {p.carry_year ? <> <span className="chip info" title={`${p.carry_year}년으로 이월된 프로젝트`}>이월</span></> : null}
-                    {commonValue(p.common_project) === COMMON ? <> <span className="chip info" title="모든 팀이 보는 공통 프로젝트">공통</span></> : null}
+                    {p.carry_year ? <> <Why className="chip info" text={`${p.carry_year}년으로 이월된 프로젝트`}>이월</Why></> : null}
+                    {commonValue(p.common_project) === COMMON ? <> <Why className="chip info" text="모든 팀이 보는 공통 프로젝트">공통</Why></> : null}
                     {p.po_number ? <span className="sub">PO {p.po_number}</span> : null}
                   </td>
                   <td className="nowrap" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>

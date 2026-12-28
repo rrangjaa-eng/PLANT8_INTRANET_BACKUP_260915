@@ -5,12 +5,13 @@ import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, rowName, safePath, str, withMsg } from "@/lib/form";
 import { firstTime, reply, run, sameVer, STALE_ROW, STALE_SAVE, verOf, type Reply } from "@/lib/action";
 import { bulkProblem } from "@/lib/ver";
-import { tx, type Db } from "@/lib/db";
+import { nowKst, tx, type Db } from "@/lib/db";
 import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
 import { isMgmt } from "@/lib/roles";
 import { getCardUse } from "@/lib/repo/cards";
-import { deleteLine, getLine, insertLine, LINE_VER, lineTitle, updateLine, updateLineCells, type Line, type LineInput, type LockedLine } from "@/lib/repo/lines";
+import { copyLines, deleteLine, getLine, insertLine, LINE_VER, lineTitle, updateLine, updateLineCells, type Line, type LineInput, type LockedLine } from "@/lib/repo/lines";
 import { linePayments, paymentForLine } from "@/lib/repo/payments";
+import { placeAfter, shiftLine } from "@/lib/repo/lineOrder";
 import { fixLineCompany, lockLineForEdit, lockLinesForEdit } from "@/lib/repo/lineLock";
 import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/projects";
 import { CATE1_ETC, CATE2_NONE, isFreeCate2 } from "@/lib/cateRules";
@@ -371,6 +372,56 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
     if (done === null) return staleRow;
     const { reopened, after } = done;
     return { ok: true, msg: "저장했습니다." + (reopened ? REOPEN_NOTE : "") + (await boundNote(p.pro_num, [line.num])), ver: verOf(after, LINE_VER) };
+  });
+}
+
+const LOCKED_ORDER = "관리팀·대표 승인이 끝난 프로젝트는 항목의 순서를 바꾸거나 복사할 수 없습니다.";
+
+/**
+ * 항목을 한 칸 위나 아래로 옮긴다. 바꾼 순서는 실행가·견적서·완료보고서 화면과 인쇄에 똑같이 쓰인다(lineOrder.ts).
+ * 금액·내용은 바뀌지 않으므로 팀장 승인은 풀지 않는다. 화면을 옮기지 않아 다른 항목에 적던 내용이 남는다.
+ */
+export async function moveLine(input: { pro_num: number; num: number; by: number }): Promise<Reply> {
+  return reply([], async () => {
+    const me = await requireUser();
+    const p = await projectFor(me, idOf(input?.pro_num));
+    if (projectLocked(p)) throw new FormError(LOCKED_ORDER);
+    const line = await getLine(idOf(input?.num));
+    if (!line || line.pro_num !== p.pro_num) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
+    const by = Number(input?.by) < 0 ? -1 : 1;
+    const moved = await tx(async (c) => {
+      await lockOpenProject(p.pro_num, c);
+      const ok = await shiftLine(p.pro_num, line.num, by, c);
+      if (ok) await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), note: `항목 순서를 한 칸 ${by < 0 ? "위로" : "아래로"} 옮김` }, c);
+      return ok;
+    });
+    return { ok: true, msg: moved ? "" : `이미 맨 ${by < 0 ? "위" : "아래"} 항목입니다.` };
+  });
+}
+
+/** 항목 하나를 저장된 내용 그대로 바로 아래에 복사한다. 복사한 항목은 페이먼트를 올리지 않은 상태로 시작한다 */
+export async function copyLine(input: { pro_num: number; num: number; once: string }): Promise<Reply> {
+  return reply([], async () => {
+    const me = await requireUser();
+    const p = await projectFor(me, idOf(input?.pro_num));
+    if (projectLocked(p)) throw new FormError(LOCKED_ORDER);
+    const line = await getLine(idOf(input?.num));
+    if (!line || line.pro_num !== p.pro_num) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
+    if (isCardLine(line)) throw new FormError("법인카드 항목은 복사할 수 없습니다. 법인카드 사용 내역에서 등록해 주세요.");
+    const fd = new FormData();
+    fd.set("_once", String(input?.once ?? ""));
+    if (!(await firstTime(fd))) return { ok: true, msg: "이미 복사되었습니다." };
+    const reopened = await tx(async (c) => {
+      await lockOpenProject(p.pro_num, c);
+      const made = await copyLines({ pro: p.pro_num, num: line.num }, p.pro_num, me.neo_id, nowKst(), c);
+      if (!made.count) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
+      await placeAfter(p.pro_num, line.num, made.firstId, c);
+      const neo = await getLine(made.firstId, c);
+      const re = await reopenLeaderReview(p.pro_num, me, "견적 항목 복사", c);
+      await audit(me, { kind: "line", action: "추가", num: made.firstId, pro: p.pro_num, title: lineTitle(neo), after: neo, note: "같은 프로젝트의 항목을 복사함" }, c);
+      return re;
+    });
+    return { ok: true, msg: "바로 아래에 복사했습니다." + (reopened ? REOPEN_NOTE : "") };
   });
 }
 

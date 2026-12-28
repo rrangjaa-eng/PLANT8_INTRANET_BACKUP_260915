@@ -1,3 +1,4 @@
+import { Why } from "@/components/Why";
 import Link from "next/link";
 import { projectTone } from "@/components/btnTone";
 import { invoiceTotalOf } from "@/lib/invoices";
@@ -144,7 +145,7 @@ export function StuckSection({ box }: { box: Inbox }) {
                 <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link></td>
                 <td className="nowrap" data-l="국 · 팀">{teamName(p.subteam) || "팀 없음"}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                 <td className="nowrap" data-l="등록자">{writerOf(box, p)}</td>
-                <td className="c" data-l="팀장"><span className="chip danger" title={noLeaderText(p.subteam, "stuck")}>팀장 없음</span></td>
+                <td className="c" data-l="팀장"><Why className="chip danger" text={noLeaderText(p.subteam, "stuck")}>팀장 없음</Why></td>
               </tr>
             ))}
           </tbody>
@@ -172,7 +173,7 @@ export function StuckPaySection({ box }: { box: Inbox }) {
                 <PayMoneyCell p={p} />
                 <PayWriterCell p={p} />
                 <td className="nowrap" data-l="결재할 팀">{p.approver_team?.trim() || "팀 없음"}</td>
-                <td className="c" data-l="팀장"><span className="chip danger" title={noLeaderText(p.approver_team, "stuck")}>팀장 없음</span></td>
+                <td className="c" data-l="팀장"><Why className="chip danger" text={noLeaderText(p.approver_team, "stuck")}>팀장 없음</Why></td>
               </tr>
             ))}
           </tbody>

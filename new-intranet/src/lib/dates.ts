@@ -133,3 +133,9 @@ export function kstTodayDot(d: Date = new Date()): string {
   const k = kstShift(d);
   return dotOf({ y: k.getUTCFullYear(), m: k.getUTCMonth() + 1, d: k.getUTCDate() });
 }
+
+/** 「2026.12.28 22:30」 (한국 시간, 인쇄 문서의 출력일) */
+export function kstStampDot(d: Date = new Date()): string {
+  const k = kstShift(d);
+  return `${kstTodayDot(d)} ${String(k.getUTCHours()).padStart(2, "0")}:${String(k.getUTCMinutes()).padStart(2, "0")}`;
+}
