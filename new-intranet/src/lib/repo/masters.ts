@@ -606,7 +606,7 @@ export async function holdCard(cardNum: string, c: Db, keep?: string | null) {
   const n = cardNum.trim();
   const kept = n === (keep ?? "").trim();
   const r = await holdNamed(c, "fone_card", copyIsSql("card_num"), [n], "SELECT card_id FROM app_card_off WHERE card_id = ?");
-  if (r.stopped && !kept) throw new FormError((await stoppedCardNote(n)) || cardStopNote(n));
+  if (r.stopped && !kept) throw new FormError(cardStopNote((await one<{ card_name: string | null }>(`SELECT card_name FROM fone_card WHERE ${copyIsSql("card_num")} LIMIT 1`, [n], c))?.card_name || n));
   if (!r.held && !kept) throw new FormError("고른 카드가 그사이 삭제되었습니다. 화면을 새로 불러와 다른 카드를 골라 주세요.");
 }
 export const cardUseCount = async (cardNum: string, db: Db = pool()) =>

@@ -30,8 +30,12 @@ async function checkSameName(company: string, acc: { bank: string; account: stri
   const there = (await partnersByCompany(company, db)).filter((p) => !mine.has(p.num));
   const accs = await partnerAccounts([...(self ? [self] : []), ...along, ...there].map((p) => p.num), db);
   const digits = (x: string | null | undefined) => (x ?? "").replace(/\D/g, "");
-  const noOf = (p: Partner) => digits(accs.get(p.num)?.account ?? p.account_number);
-  const taken = (no: string, list: Partner[]) => !!no && list.some((p) => noOf(p).includes(no));
+  const noOf = (p: Partner) => digits(accs.get(p.num)?.account || p.account_number);
+  // 계좌번호 칸이 확실한 등록은 번호가 똑같을 때만 같은 계좌다. 한 칸에 섞여 있던 예전 글자를 나눈 것(sure 아님)만 그 글자 안에 번호가 있는지 본다
+  const taken = (no: string, list: Partner[]) => !!no && list.some((p) => {
+    const a = accs.get(p.num);
+    return a?.sure && a.account ? digits(a.account) === no : digits(p.account_number).includes(no);
+  });
   const renamed = !self || company !== (self.company ?? "").trim();
   const no = digits(acc.account);
   const full = !!(acc.bank && acc.account && acc.holder);

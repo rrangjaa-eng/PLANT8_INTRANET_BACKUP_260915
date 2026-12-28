@@ -116,6 +116,9 @@ describe("업체 등록", () => {
     expect((await save({ company: neo })).error).toContain("계좌번호와 같아");
     expect((await save(acc("110-666-000001"))).error).toContain("같은 계좌번호로 이미");
     expect((await save({ company: bare, ...acc("110-666-000001") })).error).toContain("같은 계좌번호로 이미");
+    // 번호가 다른 번호 안에 들어 있을 뿐이면 다른 계좌다. 한 칸에 섞여 있던 예전 글자는 그 안에 있는지 본다
+    expect((await save(acc("666-000001"))).msg).toContain("저장했습니다");
+    expect((await save(acc("110-666-000002"))).msg).toContain("저장했습니다");
     expect((await rows("SELECT num FROM fone_partners WHERE company = ?", [ko])).length).toBe(2);
     // 계좌를 비운 등록도 이미 있는 이름으로 따라가지 못한다
     const first = Number((await one<{ num: number }>("SELECT MIN(num) num FROM fone_partners WHERE company = ?", [ko]))!.num);

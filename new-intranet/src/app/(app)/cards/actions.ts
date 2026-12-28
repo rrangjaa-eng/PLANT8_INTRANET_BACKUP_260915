@@ -34,6 +34,10 @@ export async function saveCardUse(fd: FormData) {
     const eventNum = general ? 0 : num(fd, "event_num");
     if (!general && !eventNum) throw new FormError("프로젝트를 골라 주세요.");
     const p = general ? null : await projectFor(me, eventNum);
+    // 저장한 뒤에는 보던 목록(검색 조건·쪽)으로 그대로 돌아간다
+    const back = safePath(str(fd, "back", 1000), "/cards");
+    // 두 번째 전송인지 먼저 본다: 첫 전송 뒤 카드·분류가 사용 중지되거나 승인이 끝났어도 등록된 것은 등록됐다고 알린다
+    if (!c && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
 
     // 팀: 경영관리만 고를 수 있고, 다른 사람은 자기 팀으로 고정
     let subteam: string;
@@ -99,8 +103,6 @@ export async function saveCardUse(fd: FormData) {
       items.push({ used_date: dotOf(used), used_name: usedName, reason: checkLen(r, 200, `${where}업체`), money, remark: checkLen(k, 1000, `${where}사용 내용`) });
     });
     if (!items.length) throw new FormError("사용 내역을 한 건 이상 적어 주세요.");
-    // 저장한 뒤에는 보던 목록(검색 조건·쪽)으로 그대로 돌아간다
-    const back = safePath(str(fd, "back", 1000), "/cards");
     let note = "";
 
     if (c) {
@@ -116,7 +118,6 @@ export async function saveCardUse(fd: FormData) {
     }
     if (p && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트에는 법인카드 사용을 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.");
     if (items.length > CARD_ITEM_MAX) throw new FormError(`한 번에 ${CARD_ITEM_MAX}건까지 등록할 수 있습니다.`);
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     await insertCardUses(v, items, me, async (conn, ids, reopened) => {
       note = reopened ? REOPEN_NOTE : "";
       for (const id of ids) {

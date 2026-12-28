@@ -18,6 +18,8 @@ export async function saveCard(fd: FormData) {
     // 카드번호는 뒤 4자리 숫자. 예전부터 다른 모양으로 등록된 카드는 번호를 고치지 않으면 그대로 저장된다
     const was = id ? ((await getCard(id))?.card_num ?? "").trim() : "";
     if (cardNum !== was && !/^\d{4}$/.test(cardNum)) throw new FormError("카드번호는 뒤 4자리 숫자만 적어 주세요. (예: 5860)");
+    // 두 번째 전송인지 먼저 본다: 겹침 검사를 먼저 하면 방금 등록한 내 카드와 겹친다고 잘못 알린다
+    if (!id && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
     // 겹침 검사는 repo 의 한 함수 (저장할 때 잠금 안에서 한 번 더 본다)
     const taken = await cardNumberTaken(cardNum, id);
     if (taken) throw new FormError(taken);
@@ -30,7 +32,6 @@ export async function saveCard(fd: FormData) {
       const kept = locked ? ` 관리팀·대표 승인이 끝난 프로젝트의 사용 내역·견적 법인카드 항목 ${locked}건은 예전 번호 그대로 두었습니다.` : "";
       redirect(withMsg(back, (moved ? `저장했습니다. 이 카드의 사용 내역·견적 법인카드 항목 ${moved}건도 새 번호로 바꿨습니다.` : "저장했습니다.") + kept));
     }
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
     await insertCard(name, cardNum, (c, id) => audit(me, { kind: "cardMaster", action: "추가", num: id, title: name, after: { card_name: name, card_num: cardNum } }, c));
     redirect(withMsg(back, "등록했습니다."));
   }, "/cards/master");

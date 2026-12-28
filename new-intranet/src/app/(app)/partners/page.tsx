@@ -71,8 +71,8 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
           <fieldset className="fields">
-            <SimilarNameInput label="업체명" name="company" defaultValue={edit?.company ?? ""} maxLength={100} what="업체"
-              others={names.filter((n) => n.num !== edit?.num && !rename?.accounts.includes(n.num)).map((n) => ({ num: n.num, name: n.company, note: Number(n.stopped) ? "사용 중지" : undefined }))} />
+            <SimilarNameInput label="업체명" name="company" defaultValue={edit?.company ?? ""} maxLength={100} what="업체" bizNo={edit?.biz_no ?? ""}
+              others={names.filter((n) => n.num !== edit?.num).map((n) => ({ num: n.num, name: n.company, note: Number(n.stopped) ? "사용 중지" : undefined, along: rename?.accounts.includes(n.num) || undefined }))} />
             {rename && (rename.twins || rename.moved || rename.locked || rename.accounts.length) ? (
               <small className="muted wide">{rename.accounts.length ? `업체명을 바꾸면 같은 사업자등록번호의 다른 계좌 등록 ${rename.accounts.length}건의 업체명도 함께 바뀝니다. ` : ""}{rename.twins
                 ? `같은 업체명의 다른 등록이 ${rename.twins}곳 더 있어, 업체명을 바꿔도 견적 항목의 업체명은 바뀌지 않습니다.`

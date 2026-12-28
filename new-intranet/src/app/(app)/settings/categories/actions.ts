@@ -30,8 +30,9 @@ export async function addCate1(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
     const title = nameOf(fd, "대분류 이름");
-    if (await cate1Taken(title)) throw new FormError(`대분류 「${title}」${josa(String(title), "은는")} 이미 있습니다.`);
+    // 두 번째 전송인지 먼저 본다: 겹침 검사를 먼저 하면 방금 추가한 것과 겹친다고 잘못 알린다(소분류도 같다)
     if (!(await firstTime(fd))) redirect(withMsg(BASE, "이미 추가되었습니다."));
+    if (await cate1Taken(title)) throw new FormError(`대분류 「${title}」${josa(String(title), "은는")} 이미 있습니다.`);
     // 이름 겹침은 저장 트랜잭션 안에서 대분류 잠금을 잡고 한 번 더 본다. 변경 기록도 같은 트랜잭션
     const made = await insertCate1(title, (c, id) => audit(me, { kind: "category", action: "추가", num: id, title: `대분류 ${title}`, after: { cate_title: title } }, c));
     redirect(withMsg(at(made.insertId), `대분류 「${title}」${josa(String(title), "을를")} 추가했습니다. 아래에서 소분류를 추가해 주세요.`));
@@ -81,9 +82,9 @@ export async function addCate2(fd: FormData) {
     if (!c1) redirect(withMsg(BASE, "이미 삭제된 대분류입니다.", "error"));
     if (isFixedCate1(c1.cate_num)) throw new FormError(FIXED);
     const title = nameOf(fd, "소분류 이름");
-    if (await cate2NameTaken(c1.cate_num, title)) throw new FormError(`「${c1.cate_title}」에 소분류 「${title}」${josa(String(title), "이가")} 이미 있습니다.`);
     const align = orderOf(fd);
     if (!(await firstTime(fd))) redirect(withMsg(at(c1.cate_num), "이미 추가되었습니다."));
+    if (await cate2NameTaken(c1.cate_num, title)) throw new FormError(`「${c1.cate_title}」에 소분류 「${title}」${josa(String(title), "이가")} 이미 있습니다.`);
     const made = await insertCate2(c1, title, align);
     await audit(me, { kind: "category", action: "추가", num: made.insertId, title: `소분류 ${c1.cate_title} > ${title}`, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align } });
     redirect(withMsg(at(c1.cate_num), `소분류 「${title}」${josa(String(title), "을를")} 추가했습니다.`));

@@ -4,6 +4,8 @@
  * - 표는 만드는 저장과 같은 트랜잭션에 적힌다: 저장이 실패하면 표도 되돌아가 같은 표로 다시 저장할 수 있고,
  *   같은 표가 동시에 두 번 와도 한 번만 저장된다. 만든 화면 주소를 적어 두었다가 다시 오면 그 화면으로 보낸다.
  */
+import fs from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { dbUp } from "./dbUp";
 vi.mock("server-only", () => ({}));
@@ -118,4 +120,18 @@ describe("두 번 눌림 방지 표", () => {
     }).catch((e: Error) => ({ ok: false, msg: e.message }));
     expect(r.msg).toMatch(/db\.tx 를 쓰지 않아/);
   });
+});
+
+describe("새로 등록하는 저장은 겹침·사용 중지 검사보다 먼저 두 번째 전송인지 본다", () => {
+  // 순서가 거꾸로면, 저장된 뒤 같은 전송이 다시 왔을 때 방금 내가 등록한 것과 겹친다는 오류가 뜬다
+  const APP = path.resolve(__dirname, "../src/app/(app)");
+  for (const f of ["partners", "clients", "cards", "cards/master", "settings/categories", "ledger", "members"])
+    it(f, () => {
+      const fns = fs.readFileSync(path.join(APP, f, "actions.ts"), "utf8").split(/^export async function /m).filter((x) => x.includes("firstTime(fd)"));
+      expect(fns.length).toBeGreaterThan(0);
+      for (const x of fns) {
+        const before = x.slice(0, x.indexOf("firstTime(fd)"));
+        expect([x.slice(0, 20), before.match(/await (\w+Taken|stoppedCardNote|cateChoiceNote|stoppedPartnerNote|getMemberById)\(/)?.[1]]).toEqual([x.slice(0, 20), undefined]);
+      }
+    });
 });
