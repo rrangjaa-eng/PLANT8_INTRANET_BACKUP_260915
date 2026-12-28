@@ -33,16 +33,17 @@ remove() { # remove <이름> <있는지 확인 명령...> -- <삭제 명령...>
 
 # 지금 실행 중인 동기화가 있는가. 확인할 수 없으면(권한·네트워크 오류) 멈춘다. 작업이 이미 없으면 「없음」
 ERR_FILE="$(mktemp)"
-# 스케줄러를 멈춰 둔 채 그만두면 15분 감시가 끊기므로, 끝까지 가지 못하고 멈출 때(오류 포함)는 다시 켠다
+# 스케줄러를 멈춰 둔 채 그만두면 15분 감시가 끊기므로, 끝까지 가지 못하고 멈출 때(오류 포함)는 다시 켠다. 처음부터 멈춰 있던 것은 켜지 않는다.
+# 다시 켠 뒤에 잠금을 푼다: 먼저 풀면 되살리기가 「스케줄러는 이미 멈춰 있다」고 본 뒤에 켜질 수 있다
 PAUSED=0
 on_exit() {
   local rc=$?
   rm -f "$ERR_FILE"
-  lock_drop
   if [ "$rc" != 0 ] && [ "$PAUSED" = 1 ]; then
     gcloud scheduler jobs resume "$JOB" --location="$REGION" >/dev/null && echo "  15분 자동 실행(스케줄러)을 다시 켰습니다." \
       || echo "  15분 자동 실행(스케줄러)을 다시 켜지 못했습니다. Cloud Scheduler 화면에서 $JOB 을 「재개」하세요."
   fi
+  lock_drop
 }
 trap on_exit EXIT
 # 작업·스케줄러를 지우는 동안 배포가 작업을 다시 만들거나 되살리기가 스케줄러를 다시 켜지 않게 운영 잠금을 쥔다
@@ -64,9 +65,10 @@ running_now() {
 
 echo "■ 0/3 전환 뒤 30일 정리(사진·예전 자료 사본·비밀번호 지문·버킷 덤프 지우기)"
 # 정리 회차가 15분 정기 회차와 겹치면 정리가 돌지 못한다. 정기 회차부터 멈추고, 돌고 있는 회차가 끝났는지 본 뒤 정리한다
-if gexists gcloud scheduler jobs describe "$JOB" --location="$REGION"; then
-  gcloud scheduler jobs pause "$JOB" --location="$REGION" >/dev/null
+if gexists gcloud scheduler jobs describe "$JOB" --location="$REGION" \
+  && [ "$(gcloud scheduler jobs describe "$JOB" --location="$REGION" --format='value(state)')" != PAUSED ]; then
   PAUSED=1
+  gcloud scheduler jobs pause "$JOB" --location="$REGION" >/dev/null
   echo "  15분 자동 실행(스케줄러)을 잠시 멈췄습니다."
 fi
 if gexists gcloud run jobs describe "$JOB" --region="$REGION"; then
@@ -87,6 +89,8 @@ fi
 
 echo "■ 1/3 스케줄러·동기화 작업 삭제"
 remove "스케줄러" gcloud scheduler jobs describe "$JOB" --location="$REGION" -- gcloud scheduler jobs delete "$JOB" --location="$REGION" --quiet
+# 스케줄러가 남았으면 작업도 지우지 않고 멈춘다(부를 작업이 없는 스케줄러만 남지 않게). 끝날 때 정리가 다시 켠다
+[ "$FAIL" = 0 ] || { echo "스케줄러를 지우지 못해 여기서 멈춥니다. 위 내용을 확인하고 다시 실행하세요."; stop_here; }
 # 스케줄러를 지웠으니 다시 켤 것이 없다. 그 사이 손으로 돌린 회차가 있으면 끝난 뒤 다시 실행하게 한다
 PAUSED=0
 running_now

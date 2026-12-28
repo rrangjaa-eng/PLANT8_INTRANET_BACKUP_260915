@@ -52,6 +52,10 @@ job_role() {
     echo "예전 관리자 권한(roles/cloudsql.admin)을 떼지 못했습니다. 프로젝트 소유자 계정으로 다시 실행해 주세요."; exit 1
   fi
 }
+# 첫 변경 전부터 끝까지 운영 잠금을 쥔다: 작업 권한·작업이 읽는 비밀 판·15분 실행 상태를 비밀 바꾸기·되살리기·자동 배포가 동시에 바꾸지 않게
+trap lock_drop EXIT
+lock_take setup || exit 1
+
 if [ "${2:-}" = "--role-only" ]; then
   gexists gcloud iam service-accounts describe "$JOB_SA" || { echo "작업 계정이 아직 없습니다. --role-only 없이 먼저 실행하세요."; exit 1; }
   step "가져오기 작업 계정 권한 좁히기"
@@ -59,10 +63,6 @@ if [ "${2:-}" = "--role-only" ]; then
   echo; echo "완료: 다음 회차(매시 5·20·35·50분) 기록이 「확인」으로 남는지 화면(시스템 설정 > 자료 가져오기·전환)에서 확인하세요."
   exit 0
 fi
-
-# 여기부터 끝까지 운영 잠금을 쥔다: 작업이 읽는 비밀 판·15분 실행 상태를 비밀 바꾸기·되살리기·자동 배포가 동시에 바꾸지 않게
-trap lock_drop EXIT
-lock_take setup || exit 1
 
 # 작업 코드만 다시 올리기(화면 「전환」 같은 새 기능 반영). 토큰·EC2 설치는 건드리지 않아 EC2에 다시 붙여 넣을 것이 없다
 if [ "${2:-}" = "--job-only" ]; then
@@ -113,6 +113,10 @@ retry gcloud secrets add-iam-policy-binding "$SECRET_DB_PASS" --member="serviceA
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$JOB_SA" --role=roles/storage.objectAdmin --condition=None >/dev/null
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
+
+# 자동 배포를 먼저 설정해 두었으면 그 계정이 이 작업과 받는 곳을 갱신할 수 있게 한다(없으면 setup-github-deploy.sh 가 준다)
+deploy_acts_as "$JOB_SA"
+deploy_acts_as "$EC2_SA"
 
 step "4/6 동기화 작업·받는 곳 배포(빌드 5~10분)"
 deploy_job --source "$APP_DIR"

@@ -144,6 +144,9 @@ fi
 fi
 
 step "7/8 Cloud Run 권한·DB 보호"
+# 운영에 닿는 첫 변경 전부터 접속을 넘길 때까지 운영 잠금을 쥔다(DB 설정·권한을 바꾸거나 5~10분 빌드하는 사이 비밀 바꾸기·되살리기·자동 배포가 끼어들지 않게)
+web_account_new
+lock_take deploy || exit 1
 # 소스 빌드(--source)는 프로젝트 기본 계정으로 돌아서 빌드 권한(소스 버킷 읽기·이미지 올리기·로그)만 준다.
 # 웹은 기본 계정이 아니라 웹 전용 계정으로 돈다(비밀 둘·DB 접속만. deploy/common.sh web_account)
 gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$(run_default_sa)" --role=roles/cloudbuild.builds.builder --condition=None >/dev/null
@@ -153,8 +156,6 @@ db_protect >/dev/null
 check_db_protection
 
 step "8/8 Cloud Run 배포"
-# 비밀 판을 읽기 전부터 접속을 넘길 때까지 운영 잠금을 쥔다(빌드하는 5~10분 사이 비밀 바꾸기·되살리기·자동 배포가 끼어들지 않게)
-lock_take deploy || exit 1
 # 배포 옵션은 deploy/common.sh의 deploy_service 한 곳(자동 배포와 같음). 손으로 처음 만들 때만 공개 접속을 연다
 deploy() { deploy_service --source "$APP_DIR" --allow-unauthenticated; }
 if ! deploy; then
@@ -164,7 +165,8 @@ if ! deploy; then
 fi
 # 자동 배포(.github/workflows/deploy-intranet.yml)가 시험 접속에서 멈추면 접속이 이전 버전에 묶여 있다. 손으로 배포할 때는 바로 새 버전으로 넘긴다
 shift_traffic >/dev/null
-note_web_commit
+# 자동 가져오기·예전 서버 덤프 받는 곳도 방금 올린 웹과 같은 버전으로(처음 설치면 아직 없어 건너뜀)
+follow_web
 URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
 echo; echo "완료: $URL"
 echo "옛 인트라넷과 같은 아이디·비밀번호로 로그인됩니다."

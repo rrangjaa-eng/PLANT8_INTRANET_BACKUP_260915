@@ -14,6 +14,7 @@ export const DB = /^DB=(.+)$/m.exec(read("deploy/config.env"))![1].trim();
 export const HOLD = `${DB}_restoring`;
 /** 운영 잠금(common.sh lock_take): 이름이 같은 Cloud Run 작업. 이미 있으면 만들기가 실패한다 */
 export const LOCK = `${/^SERVICE=(.+)$/m.exec(read("deploy/config.env"))![1].trim()}-lock`;
+export const UPLOAD = /^UPLOAD_SVC=(.+)$/m.exec(read("deploy/config.env"))![1].trim();
 /** 가짜 gcloud(bash)에 넣는 잠금 흉내: 폴더의 lock 파일이 잠금이고 내용이 이름표다 */
 export const fakeLock = (dir: string) => `case "$*" in
   "run jobs create ${LOCK} "*) [ ! -e "${dir}/lock" ] || { echo "Job [${LOCK}] already exists." >&2; exit 1; }; v="$*"; v="\${v#*p8-lock=}"; echo "\${v%% *}" > "${dir}/lock"; exit 0 ;;
@@ -23,20 +24,23 @@ esac
 `;
 /**
  * 잠금 지우기(Cloud Run 주소를 바로 부름)를 흉내 내는 curl: 상태 표시(etag)가 지금 것과 같을 때만 지운다. 읽는 법과 지우는 법은 lock(자바스크립트 식)·drop(문장)
- * swap 을 주면 읽은 직후 다른 작업이 새로 얻은 것처럼 그 이름표로 바꾼다
+ * swap 을 주면 읽은 직후 다른 작업이 새로 얻은 것처럼 그 이름표로 바꾼다. put 은 이름표를 id 로 바꾸는 문장(PATCH).
+ * 폴더에 conflict 파일이 있으면 그 줄 수만큼 바꾸기를 409 로 거절한다(주인은 그대로인데 Cloud Run 이 상태만 고친 때)
  */
-export const fakeCurl = (dir: string, lock: string, drop: string, swap = "") => fs.writeFileSync(path.join(dir, "curl"), `#!/usr/bin/env node
+export const fakeCurl = (dir: string, lock: string, drop: string, swap = "", put = "") => fs.writeFileSync(path.join(dir, "curl"), `#!/usr/bin/env node
 const fs = require("fs"); const a = process.argv.slice(2); const url = a.find((x) => x.startsWith("https://run.googleapis.com/v2/"));
 if (!url) process.exit(0);
 if (!/Authorization: Bearer tok/.test(fs.readFileSync(0, "utf8")) || a.join(" ").includes("tok")) { console.log("{}\\n401"); process.exit(0); }
 const now = ${lock}; const say = (o, c) => process.stdout.write(JSON.stringify(o) + "\\n" + c);
 if (!now) say({}, 404);
-else if (!a.includes("DELETE")) { say({ etag: '"' + now + '"', labels: { "p8-lock": now } }, 200); ${swap} }
+else if (!a.includes("DELETE") && !a.includes("PATCH")) { say({ template: {}, etag: '"' + now + '"', labels: { "p8-lock": now } }, 200); ${swap} }
+else if (fs.existsSync(${JSON.stringify(path.join(dir, "conflict"))})) { const f = ${JSON.stringify(path.join(dir, "conflict"))}; const n = Number(fs.readFileSync(f, "utf8")) - 1; if (n > 0) fs.writeFileSync(f, String(n)); else fs.rmSync(f); say({}, 409); }
+else if (a.includes("PATCH")) { const b = JSON.parse(a[a.indexOf("--data") + 1]); if (b.etag !== '"' + now + '"' || !b.template) say({}, 409); else { const id = b.labels["p8-lock"]; fs.appendFileSync(${JSON.stringify(path.join(dir, "log"))}, "PATCH " + now + " " + id + "\\n"); ${put}; say({}, 200); } }
 else if (new URL(url).searchParams.get("etag") !== '"' + now + '"') say({}, 409);
 else { ${drop}; say({}, 200); }
 `, { mode: 0o755 });
 export const lockFile = (dir: string) => JSON.stringify(path.join(dir, "lock"));
-export const fakeLockCurl = (dir: string, swapTo = "") => fakeCurl(dir, `fs.existsSync(${lockFile(dir)}) ? fs.readFileSync(${lockFile(dir)}, "utf8").trim() : ""`, `fs.rmSync(${lockFile(dir)})`, swapTo && `fs.writeFileSync(${lockFile(dir)}, ${JSON.stringify(swapTo)});`);
+export const fakeLockCurl = (dir: string, swapTo = "") => fakeCurl(dir, `fs.existsSync(${lockFile(dir)}) ? fs.readFileSync(${lockFile(dir)}, "utf8").trim() : ""`, `fs.rmSync(${lockFile(dir)})`, swapTo && `fs.writeFileSync(${lockFile(dir)}, ${JSON.stringify(swapTo)});`, `fs.writeFileSync(${lockFile(dir)}, id)`);
 /**
  * 가짜 gcloud(부른 인자를 log 에 적는다)로 되살리기 스크립트를 돌린다. Cloud SQL DB 는 dbs 폴더의 파일로 흉내 낸다:
  * databases create/delete/describe 가 그 파일을 만들고·지우고·본다(없으면 NOT_FOUND). failOn 글자가 든 명령은 실패한다
@@ -141,7 +145,8 @@ else if (cmd.startsWith("sql users set-password")) {
 }
 else if (cmd.startsWith("logging read")) { if (!${!!opt.noLog}) console.log("ok"); }
 `, { mode: 0o755 });
-  fakeCurl(dir, `JSON.parse(fs.readFileSync(${JSON.stringify(st)}, "utf8")).lock`, `const s = JSON.parse(fs.readFileSync(${JSON.stringify(st)}, "utf8")); s.lock = ""; fs.writeFileSync(${JSON.stringify(st)}, JSON.stringify(s))`);
+  fakeCurl(dir, `JSON.parse(fs.readFileSync(${JSON.stringify(st)}, "utf8")).lock`, `const s = JSON.parse(fs.readFileSync(${JSON.stringify(st)}, "utf8")); s.lock = ""; fs.writeFileSync(${JSON.stringify(st)}, JSON.stringify(s))`, "",
+    `const s = JSON.parse(fs.readFileSync(${JSON.stringify(st)}, "utf8")); s.lock = id; fs.writeFileSync(${JSON.stringify(st)}, JSON.stringify(s))`);
   const r = spawnSync("bash", [path.join(root, "deploy/rotate-secret.sh"), PROJECT, what], {
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ROTATE_STEP_SEC: "0", READ_WAIT_SEC: "0" }, input: opt.input ?? "yes\n", encoding: "utf8",
   });
@@ -149,22 +154,32 @@ else if (cmd.startsWith("logging read")) { if (!${!!opt.noLog}) console.log("ok"
   return { ...r, now, calls: fs.readFileSync(path.join(dir, "log"), "utf8") };
 }
 
-/** 배포 함수(common.sh)를 가짜 gcloud 로 돌림. lock: 이미 있는 잠금, stolen: 올리는 사이 누가 잠금을 풀고 다른 일이 얻음 */
-export function deployFn(cmd: string, o: { lock?: string; stolen?: boolean; readFail?: boolean; job?: boolean; swapTo?: string } = {}) {
+/**
+ * 배포 함수(common.sh)를 가짜 gcloud 로 돌림. lock: 이미 있는 잠금, stolen: 올리는 사이 누가 잠금을 풀고 다른 일이 얻음, conflict: 잠금 바꾸기를 거절할 번수,
+ * hold: 되살리는 중 표시 DB("fail" 이면 확인 실패), job·upload: 그 작업·받는 곳이 지금 올라가 있는 커밋(false 면 없음), web: 웹 상태를 통째로 바꿈
+ */
+export function deployFn(cmd: string, o: { lock?: string; stolen?: boolean; readFail?: boolean; job?: false | { app: string; web: string }; upload?: false | string; swapTo?: string; conflict?: number; hold?: boolean | "fail"; web?: unknown } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "deployfn-"));
-  const rev = JSON.stringify({ spec: { containers: [{ env: [ref("SESSION_SECRET", "3"), ref("DB_PASSWORD", "5"), { name: "APP_COMMIT", value: "웹커밋" }] }] } });
+  const rev = JSON.stringify({ spec: { containers: [{ image: "웹이미지", env: [ref("SESSION_SECRET", "3"), ref("DB_PASSWORD", "5"), { name: "APP_COMMIT", value: "웹커밋" }] }] } });
   if (o.lock) fs.writeFileSync(path.join(dir, "lock"), o.lock);
+  if (o.conflict) fs.writeFileSync(path.join(dir, "conflict"), String(o.conflict));
+  const envs = (e: Record<string, string>) => [{ env: Object.entries(e).map(([name, value]) => ({ name, value })) }];
+  const job = o.job === false ? "" : JSON.stringify({ spec: { template: { spec: { template: { spec: { containers: envs({ APP_COMMIT: o.job?.app ?? "웹커밋", WEB_COMMIT: o.job?.web ?? "웹커밋" }) } } } } } });
+  const upload = o.upload === false ? "" : JSON.stringify({ spec: { template: { spec: { containers: envs({ APP_COMMIT: o.upload ?? "웹커밋" }) } } } });
+  const orNone = (json: string) => (json ? `echo '${json}'` : "echo NOT_FOUND >&2; exit 1");
   fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
 echo "$*" >> "${dir}/log"
 ${o.readFail ? `case "$*" in "run jobs"*"${LOCK} "*) echo UNAVAILABLE >&2; exit 1 ;; esac` : ""}
 ${fakeLock(dir)}case "$*" in
-  "run services describe"*) echo '{"status":{"traffic":[{"revisionName":"r-1","percent":100}]}}' ;;
+  "sql databases describe ${HOLD} "*) ${o.hold === "fail" ? "echo UNAVAILABLE >&2; exit 1" : o.hold ? ":" : "echo NOT_FOUND >&2; exit 1"} ;;
+  "run services describe ${UPLOAD} "*) ${orNone(upload)} ;;
+  "run services describe"*) echo '${JSON.stringify(o.web ?? { status: { traffic: [{ revisionName: "r-1", percent: 100 }] } })}' ;;
   "run revisions describe"*) echo '${rev}' ;;
-  "run jobs describe"*) ${o.job === false ? "echo NOT_FOUND >&2; exit 1" : ":"} ;;
+  "run jobs describe"*) ${orNone(job)} ;;
   "run deploy"*|"run jobs deploy"*) ${o.stolen ? `echo rotate-9-9 > "${dir}/lock"` : ":"} ;;
 esac
 `, { mode: 0o755 });
   fakeLockCurl(dir, o.swapTo);
-  const r = spawnSync("bash", ["-c", `. "${common}"; ${cmd}`], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_ID: "", READ_WAIT_SEC: "0" }, encoding: "utf8" });
+  const r = spawnSync("bash", ["-c", `. "${common}"; ${cmd}`], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_ID: "", READ_WAIT_SEC: "0", LOCK_WAIT_SEC: "0" }, encoding: "utf8" });
   return { ...r, dir, lock: fs.existsSync(path.join(dir, "lock")) ? fs.readFileSync(path.join(dir, "lock"), "utf8").trim() : "", calls: fs.existsSync(path.join(dir, "log")) ? fs.readFileSync(path.join(dir, "log"), "utf8") : "" };
 }

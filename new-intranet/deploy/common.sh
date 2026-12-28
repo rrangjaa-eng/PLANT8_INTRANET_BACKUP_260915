@@ -120,38 +120,95 @@ rev_commit() {
   json="$(gcloud run revisions describe "$1" --project="$PROJECT_ID" --region="$REGION" --format=json)" || return 1
   jq -r '[.spec.containers[].env[]? | select(.name == "APP_COMMIT") | .value][0] // empty' <<<"$json"
 }
-# 지금 직원 접속을 받는 버전 이름(운영 웹 JSON 에서)
-_serving_rev() { jq -r '[.status.traffic[]? | select((.percent // 0) > 0) | .revisionName][0] // empty' <<<"$1"; }
-# 지금 직원 접속을 받는 운영 버전의 커밋
-serving_commit() {
+# 지금 직원 접속을 받는 버전 이름 하나(운영 웹 JSON 에서). 한 번도 접속을 받은 적이 없으면(첫 배포가 뜨지 못함) 빈 값.
+# 접속이 여러 버전으로 나뉘었거나 어디로 가는지 적혀 있지 않으면 하나를 짐작하지 않고 실패한다: 엉뚱한 버전의 비밀·표·커밋을 따르게 된다
+_serving_rev() {
+  jq -r '([.status.traffic[]? | select((.percent // 0) > 0) | .revisionName] | unique) as $r
+    | if ($r | length) == 1 and $r[0] != null then $r[0]
+      elif ($r | length) == 0 and (.status.latestReadyRevisionName // "") == "" then ""
+      else error("직원 접속을 받는 버전이 하나로 정해져 있지 않습니다: " + ($r | tostring)) end' <<<"$1"
+}
+# 지금 직원 접속을 받는 버전 전체(JSON). 운영 웹이 없거나 접속을 받는 버전이 없으면 빈 값
+serving_json() {
   local json rev
   json="$(web_json)" || return 1
   [ -n "$json" ] || return 0
   rev="$(_serving_rev "$json")" || return 1
-  rev_commit "$rev"
+  [ -n "$rev" ] || return 0
+  gcloud run revisions describe "$rev" --project="$PROJECT_ID" --region="$REGION" --format=json
 }
-# 가져오기 작업에 지금 직원 접속을 받는 웹의 커밋을 적는다(WEB_COMMIT). 작업이 「운영이 main 보다 뒤처졌나」를 볼 때 쓴다:
-# 작업 자신의 커밋으로 보면, 작업만 새것이고 웹 접속은 못 넘긴 배포를 다 된 것으로 본다. 접속을 넘기거나 되돌린 뒤마다 부른다
-note_web_commit() {
-  local c
-  if ! gexists gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION"; then echo "자동 가져오기 작업($JOB)이 없어 건너뜁니다."; return 0; fi
-  c="$(tryread serving_commit)" || { echo "직원 접속을 받는 버전을 확인하지 못했습니다." >&2; return 1; }
-  locked gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --update-env-vars="WEB_COMMIT=${c:-unknown}" >/dev/null
+# 버전·작업·서비스 JSON(표준 입력)에서 환경 변수 값 하나
+_env_of() { jq -r --arg n "$1" '[.. | objects | select(.name? == $n) | .value? // empty][0] // empty'; }
+# 지금 직원 접속을 받는 운영 버전의 커밋
+serving_commit() { local json; json="$(serving_json)" || return 1; [ -z "$json" ] || _env_of APP_COMMIT <<<"$json"; }
+# 자동 가져오기 작업과 예전 서버 덤프 받는 곳을 지금 직원 접속을 받는 웹에 맞춘다(같은 이미지·커밋). 셋은 한 이미지로 만든 한 벌이다.
+# 배포가 어디서 끝나든(성공·실패·취소), 이전 버전으로 되돌린 뒤에도, 정해진 배포가 건너뛸 때도 이것 하나로 맞춘다. 이미 맞으면 아무것도 하지 않는다.
+# 작업의 WEB_COMMIT 은 「운영이 main 보다 뒤처졌나」를 볼 때 쓰는 직원 접속을 받는 웹의 커밋이다(scripts/sync-job.ts).
+#   follow_web        → 다른 것만 고친다(운영 잠금 필요)
+#   follow_web check  → 고치지 않고 다른 것의 이름만 적는다. 다 맞으면 빈 값
+follow_web() {
+  local web c img json bad=0 at
+  web="$(tryread serving_json)" || { echo "직원 접속을 받는 버전을 확인하지 못했습니다." >&2; return 1; }
+  [ -n "$web" ] || return 0
+  c="$(_env_of APP_COMMIT <<<"$web")"; img="$(jq -er '.spec.containers[0].image' <<<"$web")" || return 1
+  if gexists gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION"; then
+    json="$(gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION" --format=json)" || return 1
+    at="$(_env_of APP_COMMIT <<<"$json")"
+    # 웹의 커밋을 모르면(git 없이 손 배포) 이미지는 그대로 두고 모른다고만 적는다
+    if [ -z "$c" ] || [ "$c" = unknown ] || [ "$at" = "$c" ]; then
+      if [ "$(_env_of WEB_COMMIT <<<"$json")" != "${c:-unknown}" ]; then
+        if [ "${1:-}" = check ]; then echo "자동 가져오기 작업"
+        else locked gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --update-env-vars="WEB_COMMIT=${c:-unknown}" >/dev/null || bad=1; fi
+      fi
+    elif [ "${1:-}" = check ]; then echo "자동 가져오기 작업"
+    else
+      locked gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --image="$img" --update-env-vars="APP_COMMIT=${c},WEB_COMMIT=${c}" >/dev/null \
+        && echo "자동 가져오기 작업을 웹과 같은 버전(${c:0:7})으로 맞췄습니다." || bad=1
+    fi
+  fi
+  if [ -n "$c" ] && [ "$c" != unknown ] && gexists gcloud run services describe "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION"; then
+    json="$(gcloud run services describe "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION" --format=json)" || return 1
+    if [ "$(jq '.spec' <<<"$json" | _env_of APP_COMMIT)" != "$c" ]; then
+      if [ "${1:-}" = check ]; then echo "예전 서버 덤프 받는 곳"
+      else APP_COMMIT="$c" update_upload --image="$img" >/dev/null && echo "예전 서버 덤프 받는 곳을 웹과 같은 버전(${c:0:7})으로 맞췄습니다." || bad=1; fi
+    fi
+  fi
+  [ "$bad" = 0 ] || echo "웹과 함께 도는 것(자동 가져오기·예전 서버 덤프 받는 곳)을 같은 버전으로 맞추지 못했습니다. 권한 오류면 Cloud Shell 에서 bash deploy/setup-github-deploy.sh $PROJECT_ID 를 다시 돌리세요. 다음 정해진 배포(평일 저녁)가 다시 맞춥니다." >&2
+  return "$bad"
+}
+# 이전 버전으로 되돌린 때(유닉스 초). 되돌린 적이 없으면 빈 값, 읽지 못하면 실패.
+# 자동 배포가 그 전에 합쳐진 코드를 저절로 다시 올리지 않게 한다(deploy_skip). 잠금처럼 실행하지 않는 빈 작업의 꼬리표에 적는다:
+# 자동 배포 계정이 이미 읽을 수 있고, 웹에 새 버전을 만들지 않는다. 그 뒤 합친 코드는 시각으로 가려지므로 지울 일이 없다
+ROLLBACK_JOB="${SERVICE}-rollback"
+rollback_at() {
+  local rc=0
+  gtry gcloud run jobs describe "$ROLLBACK_JOB" --project="$PROJECT_ID" --region="$REGION" || rc=$?
+  [ "$rc" != 2 ] || return 0
+  [ "$rc" = 0 ] || return 1
+  gcloud run jobs describe "$ROLLBACK_JOB" --project="$PROJECT_ID" --region="$REGION" --format=json | jq -er '.metadata.labels["p8-at"]'
+}
+rollback_note() {
+  locked gcloud run jobs deploy "$ROLLBACK_JOB" --project="$PROJECT_ID" --region="$REGION" --image=us-docker.pkg.dev/cloudrun/container/job:latest \
+    --service-account="$WEB_SA" --labels="p8-at=$1" --quiet >/dev/null
 }
 # ── 운영 잠금 ──
 # 배포·비밀 바꾸기·되살리기는 서로의 도중 상태를 읽으면 안 된다(예: 빌드가 도는 사이 비밀이 바뀌면 막힌 비밀번호로 새 버전이 뜬다).
 # 일마다 따로 표시를 두고 「상대 표시가 없나」를 보면 둘이 같은 순간에 시작했을 때 둘 다 지나가므로, 잠금은 하나만 둔다:
 # 이름이 같은 Cloud Run 작업($LOCK_JOB, 실행하지 않는 빈 작업)은 둘이 동시에 만들어도 하나만 만들어진다. 만든 쪽이 잠금을 얻는다.
 # 자동 배포 계정도 이미 가진 권한(run.developer)으로 만들고 지울 수 있다. 실행하지 않으므로 요금은 없다.
-# 누가 언제 잡았는지는 작업의 꼬리표(p8-lock)와 만든 시각에 있다. 창이 닫혀 잠금만 남았으면 deploy/unlock.sh 로 푼다.
-#   lock_take <deploy|github|rotate|restore|setup>  → 0 이면 얻음(LOCK_ID 에 내 이름표). 못 얻으면 누가 잡았는지 적고 1
+# 누가 언제 잡았는지는 작업의 꼬리표(p8-lock = 종류-잡은 때-무작위)에 있다. 창이 닫혀 잠금만 남았으면 deploy/unlock.sh 로 푼다.
+#   lock_take <deploy|github|rotate|restore|rollback|setup>  → 0 이면 얻음(LOCK_ID 에 내 이름표). 못 얻으면 누가 잡았는지 적고 1
+#     되살리기가 끝나지 않았으면(표시 DB $HOLD_DB 있음) 되살리기 말고는 얻지 못한다.
+#     부른 스크립트가 LOCK_ID 를 넘겨주었으면 그 잠금을 함께 쓴다(푸는 것은 부른 쪽)
 #   lock_mine  → 아직 내가 잡고 있으면 0    locked <명령>  → 아직 내가 잡고 있을 때만 그 명령을 돌린다(운영을 바꾸는 gcloud 는 모두 이것으로 부른다)
-#   lock_swap <이름표> <종류>  → 끝난 작업이 남긴 그 잠금을 지우고 새 이름표로 다시 얻는다
+#   lock_swap <이름표> <종류>  → 끝난 작업이 남긴 그 잠금을 넘겨받는다. 지우고 다시 만들지 않고 이름표만 바꿔 빈틈이 없다
 #   lock_drop  → 내가 잡은 것만 푼다(여러 번 불러도 됨. 끝날 때 정리에서 부른다)
 _lock_name() {
-  case "$1" in deploy-*) echo "손 배포" ;; github-*) echo "GitHub 자동 배포" ;; rotate-*) echo "비밀 바꾸기(rotate-secret.sh)" ;; restore-*) echo "DB 되살리기(restore-db.sh)" ;; setup-*) echo "운영 설정 스크립트" ;; *) echo "알 수 없는 작업($1)" ;; esac
+  case "$1" in deploy-*) echo "손 배포" ;; github-*) echo "GitHub 자동 배포" ;; rotate-*) echo "비밀 바꾸기(rotate-secret.sh)" ;; restore-*) echo "DB 되살리기(restore-db.sh)" ;; rollback-*) echo "이전 버전으로 되돌리기(rollback.sh)" ;; setup-*) echo "운영 설정 스크립트" ;; *) echo "알 수 없는 작업($1)" ;; esac
 }
-# 「이름표 만든시각」 한 줄. 잠금이 없으면 빈 값, 읽지 못하면 실패
+# 같은 종류 둘이 같은 순간에 시작해도 다른 이름표가 되게 무작위 12바이트를 붙인다(이름표가 같으면 못 얻은 쪽도 제 것으로 안다)
+_lock_id() { printf '%s-%s-%s' "$1" "$(date +%s)" "$(openssl rand -hex 12)"; }
+# 「이름표 잡은시각」 한 줄. 넘겨받은 잠금은 작업을 만든 때가 아니라 넘겨받은 때를 보인다(이름표 가운데 숫자). 잠금이 없으면 빈 값, 읽지 못하면 실패
 lock_read() {
   local i rc
   for i in 1 2 3; do
@@ -159,58 +216,97 @@ lock_read() {
     [ "$rc" != 2 ] || return 0
     if [ "$rc" = 0 ]; then
       gcloud run jobs describe "$LOCK_JOB" --project="$PROJECT_ID" --region="$REGION" --format=json \
-        | jq -er '"\(.metadata.labels["p8-lock"] // "unknown") \(.metadata.creationTimestamp // "")"' && return 0
+        | jq -er '(.metadata.labels["p8-lock"] // "unknown") as $id | "\($id) \((($id | capture("^[a-z]+-(?<t>[0-9]{10})-").t | tonumber | todate)? ) // .metadata.creationTimestamp // "")"' && return 0
     fi
     [ "$i" = 3 ] || sleep "${READ_WAIT_SEC:-10}"
   done
   return 1
 }
-# 그 이름표의 잠금일 때만 지운다. 읽은 뒤 지우기 전에 다른 작업이 새로 얻었으면(상태 표시 etag 가 달라짐) Cloud Run 이 거절한다.
-# gcloud 명령에는 이 조건이 없어 Cloud Run 주소를 바로 부른다.  0 = 지움, 2 = 그 이름표의 잠금이 없음(이미 풀렸거나 남의 것), 1 = 실패
-_lock_delete() {
-  local want="$1" url="https://run.googleapis.com/v2/projects/${PROJECT_ID}/locations/${REGION}/jobs/${LOCK_JOB}" tok body code etag
+# 그 이름표의 잠금일 때만 지우거나(새 이름표 없음) 이름표를 바꾼다(새 이름표를 줌). 읽은 뒤 바꾸기 전에 달라졌으면(상태 표시 etag 가 다름) Cloud Run 이 거절한다.
+# 거절은 남이 가져갔다는 뜻만은 아니다(만든 직후 Cloud Run 이 상태를 고쳐도 달라짐): 다시 읽어 여전히 그 이름표면 새 상태 표시로 다시 한다.
+# gcloud 명령에는 이 조건이 없어 Cloud Run 주소를 바로 부른다.  0 = 됨, 2 = 그 이름표의 잠금이 없음(이미 풀렸거나 남의 것), 1 = 실패
+_lock_change() {
+  local want="$1" new="${2:-}" url="https://run.googleapis.com/v2/projects/${PROJECT_ID}/locations/${REGION}/jobs/${LOCK_JOB}" tok body code now i sent=0
   [ -n "$want" ] || return 2
   tok="$(gcloud auth print-access-token)" || return 1
   # 접속 표는 명령줄(다른 사람이 볼 수 있음)이 아니라 입력으로 준다
   _run_api() { printf 'header = "Authorization: Bearer %s"\n' "$tok" | curl -sS --max-time 60 -K - -w '\n%{http_code}' "$@"; }
-  body="$(_run_api "$url")" || return 1
-  code="${body##*$'\n'}"; body="${body%$'\n'*}"
-  [ "$code" != 404 ] || return 2
-  [ "$code" = 200 ] || { echo "운영 잠금을 읽지 못했습니다(응답 $code)." >&2; return 1; }
-  [ "$(jq -r '.labels["p8-lock"] // "unknown"' <<<"$body")" = "$want" ] || return 2
-  etag="$(jq -er '.etag | @uri' <<<"$body")" || return 1
-  body="$(_run_api -X DELETE "${url}?etag=${etag}")" || return 1
-  code="${body##*$'\n'}"
-  case "$code" in 200) ;; 404|409|412) return 2 ;; *) echo "운영 잠금을 지우지 못했습니다(응답 $code)." >&2; return 1 ;; esac
-  # 지우기는 접수된 뒤 몇 초 걸린다. 곧바로 새로 얻을 수 있게 없어질 때까지 본다
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-    body="$(lock_read)" || return 1
-    [ "${body%% *}" = "$want" ] || return 0
-    sleep "${LOCK_WAIT_SEC:-5}"
+  for i in 1 2 3 4 5 6; do
+    [ "$i" = 1 ] || sleep "${LOCK_WAIT_SEC:-5}"
+    body="$(_run_api "$url")" || continue
+    code="${body##*$'\n'}"; body="${body%$'\n'*}"
+    # 지운 답만 끊긴 것이면 내가 지운 것이다
+    [ "$code" != 404 ] || { [ "$sent" = 1 ] && return 0; return 2; }
+    [ "$code" = 200 ] || { echo "운영 잠금을 읽지 못했습니다(응답 $code)." >&2; continue; }
+    now="$(jq -r '.labels["p8-lock"] // "unknown"' <<<"$body")" || continue
+    # 앞서 바뀌었는데 답만 끊겼으면 이미 새 이름표다
+    [ -z "$new" ] || [ "$now" != "$new" ] || return 0
+    [ "$now" = "$want" ] || return 2
+    # 지우는 중이면 없어지기를 기다린다
+    [ "$(jq -r '.deleteTime // empty' <<<"$body")" = "" ] || continue
+    if [ -n "$new" ]; then
+      body="$(_run_api -X PATCH -H 'Content-Type: application/json' --data "$(jq -c --arg id "$new" '.labels["p8-lock"] = $id' <<<"$body")" "$url")" || continue
+    else
+      sent=1
+      body="$(_run_api -X DELETE "${url}?etag=$(jq -r '.etag | @uri' <<<"$body")")" || continue
+    fi
+    code="${body##*$'\n'}"
+    case "$code" in 200) ;; 404|409|412) sent=0 ;; *) echo "운영 잠금을 바꾸지 못했습니다(응답 $code)." >&2 ;; esac
+    [ "$code" = 200 ] || continue
+    # 접수된 뒤 몇 초 걸리고, 접수된 뒤 실패할 수도 있다. 답이 아니라 정말 바뀌었는지를 본다
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+      body="$(lock_read)" || return 1
+      now="${body%% *}"
+      if [ -n "$new" ]; then [ "$now" != "$new" ] || return 0; else [ "$now" = "$want" ] || return 0; fi
+      sleep "${LOCK_WAIT_SEC:-5}"
+    done
+    return 1
   done
   return 1
 }
+_lock_delete() { _lock_change "$1"; }
+# 되살리기가 끝나지 않은 DB 로 다른 운영 작업을 하지 않는다. 잠금을 얻은 바로 뒤에 보고, 표시가 있거나 확인하지 못하면 잠금을 도로 푼다
+_lock_checked() {
+  local rc=1 i
+  [ "$1" != restore ] || return 0
+  for i in 1 2 3; do
+    rc=0; gtry gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE" --project="$PROJECT_ID" || rc=$?
+    [ "$rc" != 2 ] || return 0
+    [ "$rc" != 0 ] || break
+    [ "$i" = 3 ] || sleep "${READ_WAIT_SEC:-10}"
+  done
+  if [ "$rc" = 0 ]; then echo "DB 되살리기가 끝나지 않았습니다($HOLD_DB 있음). 아무것도 바꾸지 않았습니다. docs/operations.md 「DB 되살리기가 도중에 멈췄을 때」대로 끝낸 뒤 다시 돌리세요." >&2
+  else echo "DB 를 되살리는 중인지 확인하지 못해 시작하지 않습니다. 아무것도 바꾸지 않았습니다. 잠시 뒤 다시 돌리세요." >&2; fi
+  lock_drop
+  return 1
+}
 lock_swap() {
-  local rc=0
-  _lock_delete "$1" || rc=$?
-  [ "$rc" != 1 ] || { echo "남아 있던 운영 잠금을 지우지 못해 멈춥니다. 아무것도 바꾸지 않았습니다." >&2; return 1; }
-  lock_take "$2" new
+  local rc=0 id
+  id="$(_lock_id "$2")"
+  _lock_change "$1" "$id" || rc=$?
+  case "$rc" in
+    0) LOCK_ID="$id"; _lock_checked "$2" ;;
+    2) lock_take "$2" new ;;
+    *) echo "남아 있던 운영 잠금을 넘겨받지 못해 멈춥니다. 아무것도 바꾸지 않았습니다." >&2; return 1 ;;
+  esac
 }
 locked() { lock_mine && "$@"; }
+LOCK_SHARED=0
 lock_take() {
   local who="$1" id now holder at
-  id="${who}-$(date +%s)-${RANDOM}"
+  if [ -n "$LOCK_ID" ]; then LOCK_SHARED=1; lock_mine; return; fi
+  id="$(_lock_id "$who")"
   if gcloud run jobs create "$LOCK_JOB" --project="$PROJECT_ID" --region="$REGION" --image=us-docker.pkg.dev/cloudrun/container/job:latest \
     --service-account="$WEB_SA" --labels="p8-lock=${id}" --async --quiet >/dev/null 2>/tmp/p8-lock.err; then
-    LOCK_ID="$id"; return 0
+    LOCK_ID="$id"; _lock_checked "$who"; return
   fi
   now="$(lock_read)" || now=""
   [ -n "$now" ] || { echo "운영 잠금을 얻지 못했습니다. 아무것도 바꾸지 않고 멈춥니다. 잠시 뒤 다시 돌리세요." >&2; cat /tmp/p8-lock.err >&2; return 1; }
   holder="${now%% *}"; at="${now#* }"
   # 만들어졌는데 답만 끊겼으면 내 이름표가 붙어 있다
-  if [ "$holder" = "$id" ]; then LOCK_ID="$id"; return 0; fi
+  if [ "$holder" = "$id" ]; then LOCK_ID="$id"; _lock_checked "$who"; return; fi
   # 자동 배포는 GitHub 가 한 번에 하나만 돌리므로(concurrency) 남아 있는 자동 배포 잠금은 끝난 실행의 것이다. 이름표를 그대로 물려받지 않고
-  # 새로 얻는다: 그대로면 unlock.sh 가 「남은 잠금」으로 읽어 둔 것과 구별되지 않아, 지금 도는 배포의 잠금을 풀어 버린다
+  # 새 이름표로 바꾼다: 그대로면 unlock.sh 가 「남은 잠금」으로 읽어 둔 것과 구별되지 않아, 지금 도는 배포의 잠금을 풀어 버린다
   if [ "$who/${holder%%-*}" = github/github ] && [ "${2:-}" != new ]; then lock_swap "$holder" github; return; fi
   echo "$(_lock_name "$holder")가 도는 중이라 시작하지 않습니다($(TZ=Asia/Seoul date -d "$at" '+%m월 %d일 %H:%M' 2>/dev/null || echo "$at")부터). 아무것도 바꾸지 않았습니다. 끝난 뒤 다시 돌리세요." >&2
   echo "도는 창이나 실행이 없으면(도중에 닫힘) Cloud Shell 에서 bash deploy/unlock.sh $PROJECT_ID 로 잠금을 푼 뒤 다시 돌리세요." >&2
@@ -224,10 +320,13 @@ lock_mine() {
 }
 lock_drop() {
   local rc=0
-  [ -n "$LOCK_ID" ] || return 0
+  [ -n "$LOCK_ID" ] && [ "$LOCK_SHARED" = 0 ] || return 0
   _lock_delete "$LOCK_ID" || rc=$?
   LOCK_ID=""
-  [ "$rc" != 1 ] || echo "운영 잠금을 풀지 못했습니다. 풀 때까지 배포·비밀 바꾸기·되살리기가 멈춥니다: bash deploy/unlock.sh $PROJECT_ID"
+  case "$rc" in
+    1) echo "운영 잠금을 풀지 못했습니다. 풀 때까지 배포·비밀 바꾸기·되살리기가 멈춥니다: bash deploy/unlock.sh $PROJECT_ID" ;;
+    2) echo "운영 잠금이 끝나기 전에 이미 풀렸거나 다른 작업으로 넘어가 있었습니다(남의 잠금은 건드리지 않음)." ;;
+  esac
   return 0
 }
 # 가장 새로 만든 버전의 커밋(직원 접속을 받는지는 상관없음)
@@ -244,22 +343,39 @@ latest_commit() {
 # 운영 버전이나 main 을 끝내 읽지 못하면 실패한다(배포를 멈춤): 모르는 채 올리면 더 새 버전을 옛 코드로 덮을 수 있다
 #   deploy_skip <이벤트> <올리려는 커밋>   (저장소 커밋 기록이 있는 폴더에서)
 deploy_skip() {
-  local ev="$1" sha="$2" run new root paths=(new-intranet .github/workflows/deploy-intranet.yml)
+  local ev="$1" sha="$2" run new main at root paths=(new-intranet .github/workflows/deploy-intranet.yml)
   root="$(git -C "$_COMMON_DIR" rev-parse --show-toplevel)"
-  tryread git -C "$root" fetch --quiet origin main && run="$(tryread serving_commit)" || {
+  tryread git -C "$root" fetch --quiet origin main && main="$(git -C "$root" rev-parse FETCH_HEAD)" && run="$(tryread serving_commit)" || {
     echo "운영에 올라가 있는 버전을 확인하지 못해 배포하지 않습니다(운영은 그대로). 잠시 뒤 Run workflow 로 다시 돌리세요." >&2; return 1; }
   _known() { [ -n "$1" ] && git -C "$root" cat-file -e "$1^{commit}" 2>/dev/null; }
-  if _known "$run" && [ "$run" != "$sha" ] && git -C "$root" merge-base --is-ancestor "$sha" "$run"; then
+  _in() { git -C "$root" merge-base --is-ancestor "$1" "$2"; }
+  _same() { git -C "$root" diff --quiet "$1" "$2" -- "${paths[@]}"; }
+  if ! _in "$sha" "$main"; then
+    printf '이 커밋(%s)은 지금 main 에 없어 건너뜁니다. main 의 최신 코드를 올리려면 Run workflow.' "${sha:0:7}"; return
+  fi
+  if _known "$run" && [ "$run" != "$sha" ] && _in "$sha" "$run"; then
     printf '운영에 이미 더 새 버전(%s)이 있어 건너뜁니다.' "${run:0:7}"; return
   fi
-  [ "$ev" = schedule ] || return 0
-  if _known "$run" && git -C "$root" diff --quiet "$run" "$sha" -- "${paths[@]}"; then
+  # 운영이 main 에 없는 코드(손 배포)면 앞뒤를 견줄 수 없다. 옛 실행을 다시 돌린 것이 운영을 옛 코드로 덮지 않게 main 의 최신 코드만 올린다
+  if { ! _known "$run" || ! _in "$run" "$sha"; } && ! _same "$sha" "$main"; then
+    printf '운영 버전(%s)과 앞뒤를 견줄 수 없고 이 커밋이 main 의 최신 코드가 아니라 건너뜁니다. main 의 최신 코드를 올리려면 Run workflow.' "${run:0:7}"; return
+  fi
+  # 같은 코드를 또 올리면 직원이 열어 둔 화면만 다시 낡는다. 일부러 다시 올리는 것은 Run workflow 뿐이다
+  [ "$ev" != workflow_dispatch ] || return 0
+  if _known "$run" && _same "$run" "$sha"; then
     printf '운영 버전(%s)에 배포 대상 변경이 이미 다 들어 있어 건너뜁니다.' "${run:0:7}"; return
   fi
-  # 이미 올려 본 코드인데 접속을 받지 않는다 = 시험 접속에서 멈췄거나 손으로 이전 버전으로 되돌렸다. 정해진 배포가 문제 있는 버전을 저절로 다시 올리지 않는다
+  # 합쳐진 때는 배포 대상을 마지막으로 바꾼 합침의 시각이다(되돌린 뒤 저장소의 다른 문서만 바뀐 것은 고친 것이 아니다).
+  # 이전 버전으로 되돌리기(rollback.sh) 전에 합쳐진 것에는 되돌린 까닭이 된 코드가 들어 있다. 기다리던 배포·정해진 배포가 저절로 다시 올리지 않는다
+  at="$(tryread rollback_at)" || { echo "이전 버전으로 되돌린 적이 있는지 확인하지 못해 배포하지 않습니다(운영은 그대로). 잠시 뒤 Run workflow 로 다시 돌리세요." >&2; return 1; }
+  if [ -n "$at" ] && [ "$(git -C "$root" log -1 --first-parent --format=%ct "$sha" -- "${paths[@]}")" -le "$at" ]; then
+    printf '이전 버전으로 되돌리기(%s) 전에 합쳐진 코드라 저절로 올리지 않습니다. 고친 코드를 합치면 자동으로 올라가고, 그대로 올리려면 Run workflow.' "$(TZ=Asia/Seoul date -d "@$at" '+%m월 %d일 %H:%M')"; return
+  fi
+  [ "$ev" = schedule ] || return 0
+  # 이미 올려 본 코드인데 접속을 받지 않는다 = 시험 접속에서 멈췄거나 배포가 도중에 끊겼다. 정해진 배포가 문제 있는 버전을 날마다 저절로 다시 올리지 않는다
   new="$(tryread latest_commit)" || { echo "가장 새로 만든 버전을 확인하지 못해 배포하지 않습니다(운영은 그대로). 잠시 뒤 Run workflow 로 다시 돌리세요." >&2; return 1; }
-  if _known "$new" && [ "$new" != "$run" ] && git -C "$root" diff --quiet "$new" "$sha" -- "${paths[@]}"; then
-    printf '이미 올려 본 버전(%s)인데 직원 접속을 받고 있지 않습니다(시험 접속 실패 또는 이전 버전으로 되돌림). 저절로 다시 올리지 않습니다. 다시 올리려면 Run workflow.' "${new:0:7}"
+  if _known "$new" && [ "$new" != "$run" ] && _same "$new" "$sha"; then
+    printf '이미 올려 본 버전(%s)인데 직원 접속을 받고 있지 않습니다(시험 접속 실패 또는 배포가 도중에 멈춤). 저절로 다시 올리지 않습니다. 앞선 실행의 기록을 본 뒤 다시 올리려면 Run workflow.' "${new:0:7}"
   fi
 }
 
@@ -279,9 +395,13 @@ run_default_sa() { printf '%s-compute@developer.gserviceaccount.com' "$(gcloud p
 
 # 웹 전용 계정 만들기·권한: 웹이 읽는 비밀과 DB 접속만 준다. 여러 번 돌려도 된다.
 # 이미 돌고 있는 서비스가 따로 더 읽는 비밀(손으로 넣은 메일 비밀번호 등)이 있으면 그것도 준다(바꾸자마자 그 비밀을 못 읽어 멈추지 않게)
-web_account() {
+# 계정만 만드는 것(web_account_new)은 잠금을 얻기 전에 부른다: 잠금 작업이 이 계정으로 만들어진다. 아직 쓰는 곳이 없어 운영에 닿지 않는다
+web_account_new() {
   gexists gcloud iam service-accounts describe "$WEB_SA" --project="$PROJECT_ID" \
     || gcloud iam service-accounts create "$WEB_SA_NAME" --project="$PROJECT_ID" --display-name="새 인트라넷 웹 서버(비밀 둘·DB 접속만)" >/dev/null
+}
+web_account() {
+  web_account_new
   local s list=("$SECRET_DB_PASS" "$SECRET_SESSION")
   if gexists gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION"; then
     while read -r s; do [ -n "$s" ] && list+=("$s"); done < <(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json \
@@ -291,6 +411,13 @@ web_account() {
     retry gcloud secrets add-iam-policy-binding "$s" --project="$PROJECT_ID" --member="serviceAccount:$WEB_SA" --role=roles/secretmanager.secretAccessor >/dev/null
   done
   retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$WEB_SA" --role=roles/cloudsql.client --condition=None >/dev/null
+}
+
+# 자동 배포 계정이 그 계정으로 도는 작업·서비스를 올릴 수 있게 한다. 자동 배포 설정(setup-github-deploy.sh)과 가져오기 설치(setup-sync.sh)
+# 어느 것을 나중에 돌려도 권한이 빠지지 않게 둘 다 부른다. 자동 배포 계정이나 그 계정이 아직 없으면 건너뛴다(없는 쪽을 만드는 스크립트가 다시 부른다)
+deploy_acts_as() {
+  gexists gcloud iam service-accounts describe "$DEPLOY_SA" --project="$PROJECT_ID" && gexists gcloud iam service-accounts describe "$1" --project="$PROJECT_ID" || return 0
+  retry gcloud iam service-accounts add-iam-policy-binding "$1" --project="$PROJECT_ID" --member="serviceAccount:$DEPLOY_SA" --role=roles/iam.serviceAccountUser >/dev/null
 }
 
 # 비밀 판(버전) 고정. 「:latest」는 서버 한 대가 켜질 때마다 그때의 최신 판을 읽는다. 그래서 비밀에 새 판을 넣은 뒤로는
@@ -304,6 +431,7 @@ secret_ver() {
   json="$(web_json)" || return 1
   if [ -n "$json" ]; then
     # 가장 새 설정이 아니라 지금 직원 접속을 받는 버전에서 읽는다: 접속을 못 넘긴 새 버전이 다른 판을 적어 두었을 수 있다
+    # 접속을 받는 버전이 하나로 정해지지 않으면 실패한다. 한 번도 뜬 적이 없을 때만 설정에서 읽는다
     rev="$(_serving_rev "$json")" || return 1
     [ -z "$rev" ] || json="$(gcloud run revisions describe "$rev" --project="$PROJECT_ID" --region="$REGION" --format=json)" || return 1
     v="$(jq -r --arg n "$1" '[(.spec.template.spec.containers // .spec.containers)[].env[]? | select(.name == $n) | .valueFrom.secretKeyRef.key // empty][0] // empty' <<<"$json")" || return 1
@@ -354,7 +482,10 @@ deploy_job() {
 }
 
 # 직원 접속을 가장 새 버전으로 넘긴다. 넘기기 바로 앞에 잠금을 다시 본다(시험 접속·빌드 사이 잠금이 풀렸으면 넘기지 않는다)
-shift_traffic() { locked gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --to-latest --quiet; }
+# 잠깐의 오류로 다 올린 배포가 멈추지 않게 세 번까지 다시 한다(여러 번 해도 같은 결과)
+shift_traffic() { tryread locked gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --to-latest --quiet; }
+# 배포 때 붙인 시험 주소를 뗀다. 잠금을 잃었으면 건드리지 않는다(지금 도는 다른 배포의 시험 주소일 수 있다)
+drop_candidate() { locked gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --remove-tags=candidate --quiet; }
 
 # 운영 DB 의 표를 지금 직원 접속을 받는 버전에 맞춘다(scripts/migrate.ts). 되살린 자료는 그 시각의 표 모양이라, 그 뒤 배포가 더한 표·칸이 없다.
 # 이미 켜져 있는 웹 서버는 표를 다시 맞추지 않으므로 저장 막기를 풀기 전에 여기서 맞춘다. 웹과 같은 이미지로 한 번 도는 작업을 만들어 돌리고 지운다

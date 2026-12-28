@@ -124,10 +124,15 @@ describe("경보 정의", () => {
 describe("예전 서버 업로드 통로·15분 실행", () => {
   it("자동 배포가 웹 트래픽을 옮긴 뒤 업로드 통로도 같은 이미지로 갱신한다(배포 계정이 그 계정으로 실행할 권한을 받는다)", () => {
     const traffic = workflow.indexOf("shift_traffic");
-    const upload = workflow.indexOf("update_upload --image=");
+    const upload = workflow.indexOf("follow_web\n");
     expect(traffic).toBeGreaterThan(0);
     expect(upload).toBeGreaterThan(traffic);
-    expect(read("deploy/setup-github-deploy.sh")).toMatch(/add-iam-policy-binding "\$EC2_SA" --member="serviceAccount:\$SA" --role=roles\/iam\.serviceAccountUser/);
+    // 자동 배포 설정과 가져오기 설치 가운데 어느 것을 나중에 돌려도 권한이 빠지지 않는다
+    for (const f of ["setup-github-deploy.sh", "setup-sync.sh"])
+      for (const sa of ["JOB_SA", "EC2_SA"]) expect(read(`deploy/${f}`), f).toContain(`deploy_acts_as "$${sa}"`);
+    const sync = read("deploy/setup-sync.sh");
+    expect(sync.indexOf('deploy_acts_as "$JOB_SA"')).toBeGreaterThan(sync.indexOf('service-accounts create "$JOB_SA_NAME"'));
+    expect(read("deploy/common.sh")).toMatch(/deploy_acts_as\(\) \{[\s\S]*?--role=roles\/iam\.serviceAccountUser/);
     expect(read("deploy/common.sh")).toMatch(/update_upload\(\) \{[\s\S]*?--update-env-vars="APP_COMMIT=/);
   });
   it("setup-sync.sh 는 되살리기가 안 끝났으면 15분 실행을 켜지 않고, 켜기 실패를 숨기지 않는다", () => {
