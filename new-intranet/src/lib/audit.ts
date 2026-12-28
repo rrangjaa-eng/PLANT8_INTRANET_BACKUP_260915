@@ -9,7 +9,7 @@
  *   - 계좌가 보이는 화면(업체 목록·업체 수정)을 열거나 페이먼트를 인쇄하면 「열람」으로 남긴다(auditView).
  *   - 보관: 열람은 1년, 그 밖의 기록은 5년. 지난 것은 로그인할 때 지운다(pruneAudit, KEEP).
  */
-import { exec, nowKst, one, rows, txGone, type Db, pool } from "./db";
+import { exec, nowKst, one, rows, snapshot, txGone, type Db, pool } from "./db";
 import type { Member } from "./roles";
 import { holdMemberRow, holdRole } from "./actorRole";
 import { likeOf, orderSql, sqlText, type Sort } from "./sort";
@@ -345,9 +345,12 @@ export async function listAudit(f: AuditFilter, offset: number, limit: number, s
   const w = where(f);
   const kinds = kindOrder.filter((k) => /^[a-z0-9_]+$/i.test(k));
   const cols = kinds.length ? { ...AUDIT_SORT, kind: `NULLIF(FIELD(kind, ${kinds.map((k) => `'${k}'`).join(", ")}), 0) ;; kind` } : AUDIT_SORT;
-  const list = await rows<AuditRow>(`SELECT a.*, (SELECT p.project_name FROM fone_project p WHERE p.pro_num = a.pro_num) project_name FROM app_audit_log a WHERE ${w.sql} ORDER BY ${orderSql(sort, cols, "id DESC")} LIMIT ?, ?`, [...w.params, offset, limit]);
-  const total = Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM app_audit_log WHERE ${w.sql}`, w.params))?.n ?? 0);
-  return { list, total };
+  // 줄과 건수는 같은 시점에서(db.snapshot)
+  return snapshot(async (c) => {
+    const list = await rows<AuditRow>(`SELECT a.*, (SELECT p.project_name FROM fone_project p WHERE p.pro_num = a.pro_num) project_name FROM app_audit_log a WHERE ${w.sql} ORDER BY ${orderSql(sort, cols, "id DESC")} LIMIT ?, ?`, [...w.params, offset, limit], c);
+    const total = Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM app_audit_log WHERE ${w.sql}`, w.params, c))?.n ?? 0);
+    return { list, total };
+  });
 }
 
 /**

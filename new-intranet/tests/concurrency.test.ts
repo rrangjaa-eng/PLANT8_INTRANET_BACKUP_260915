@@ -17,7 +17,9 @@ vi.mock("server-only", () => ({}));
 import { connectionOptions, exec, one, pool, POOL_SIZE, PoolBusy, rows, snapshot, takeConn, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { rebuildPaymentLines, setPaymentLines } from "@/lib/repo/paymentLines";
-import { CARD_VER, cardDeleteSeen, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
+import { CARD_VER, cardDeleteSeen, deleteCardUse, getCardUse, insertCardUses, listCardUses, updateCardUse } from "@/lib/repo/cards";
+import { partnerPage } from "@/lib/repo/masters";
+import { listAudit } from "@/lib/audit";
 import { dbMessage } from "@/lib/action";
 import { FormError } from "@/lib/form";
 import type { Member } from "@/lib/roles";
@@ -179,11 +181,55 @@ describe("한 시점 읽기(snapshot)", () => {
     expect(await late).toBe("777"); // 끝난 뒤 늦게 온 읽기는 돌려준 연결을 쓰지 않는다
     await exec("UPDATE QUOTATION_PAYMENT SET pay_money = ? WHERE num = ?", [was, payA]);
   });
+  it("업체·법인카드·변경 기록 목록: 줄을 읽은 뒤 늘어난 건이 건수에만 들어가지 않는다(점검 20)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const made: [string, number][] = [];
+    /** read 의 첫 목록 질의가 끝난 바로 뒤에, 다른 연결로 한 줄을 더한다 */
+    const between = async <R>(sql: string, table: string, read: () => Promise<R>): Promise<R> => {
+      let added = false;
+      const get = pool().getConnection.bind(pool()), undo: (() => void)[] = [];
+      const spy = vi.spyOn(pool(), "getConnection").mockImplementation(async () => {
+        const c = await get(), query = vi.spyOn(c, "query"), real = Object.getPrototypeOf(c).query.bind(c);
+        undo.push(() => query.mockRestore());
+        return query.mockImplementation((async (...a: unknown[]) => {
+          const r = await real(...a);
+          if (!added && /LIMIT \?, \?/.test(JSON.stringify(a[0]))) {
+            added = true;
+            const o = await mysql.createConnection(connectionOptions());
+            made.push([table, ((await o.query(sql))[0] as { insertId: number }).insertId]);
+            await o.end();
+          }
+          return r;
+        }) as never), c;
+      });
+      try {
+        const r = await read();
+        expect(added).toBe(true);
+        return r;
+      } finally {
+        spy.mockRestore();
+        undo.forEach((f) => f());
+      }
+    };
+    try {
+      const a = await between("INSERT INTO fone_partners (company) VALUES ('__한때업체')", "fone_partners", () => partnerPage({ q: "__한때업체" }, 0, 10));
+      expect([a.list.length, a.total]).toEqual([0, 0]);
+      const boss = { neo_id: "__한때", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin" } as never;
+      const b = await between("INSERT INTO CARD_USED (used_reason, used_money, app_date) VALUES ('__한때카드', 1000, '2026-12-28 00:00:00')", "CARD_USED", () => listCardUses({ year: "all", any: "__한때카드" }, boss, 0, 10));
+      expect([b.list.length, b.total, b.money]).toEqual([0, 0, 0]);
+      const d = await between("INSERT INTO app_audit_log (created_at, actor_id, kind, action, title) VALUES ('2026-12-28 00:00:00', '__한때', 'card', '추가', '시험')", "app_audit_log", () => listAudit({ actor: "__한때" } as never, 0, 10));
+      expect([d.list.length, d.total]).toEqual([0, 0]);
+    } finally {
+      for (const [t, n] of made) await exec(`DELETE FROM ${t} WHERE ${t === "app_audit_log" ? "id" : "num"} = ?`, [n]);
+    }
+  });
   it("목록·건수·합계만 읽는 화면은 저장용 tx(직원 줄을 잠근다)가 아니라 한 시점 읽기를 쓴다", () => {
+    // 업체의 줄과 건수는 한 시점으로 묶은 partnerPage 로만 읽는다(점검 20)
+    for (const f of ["src/app/(app)/partners/page.tsx", "src/lib/repo/search.ts"]) expect(fs.readFileSync(f, "utf8"), f).not.toMatch(/\b(listPartners|countPartners)\b/);
     const page = fs.readFileSync("src/app/(app)/projects/page.tsx", "utf8");
     expect(page).toMatch(/\bsnapshot\(/);
     expect(page).not.toMatch(/\btx\(/);
-    for (const [f, name] of [["payments", "listPayments"], ["projects", "listProjects"], ["projects", "projectTotals"]]) {
+    for (const [f, name] of [["payments", "listPayments"], ["projects", "listProjects"], ["projects", "projectTotals"], ["masters", "partnerPage"], ["cards", "listCardUses"]]) {
       const s = fs.readFileSync(`src/lib/repo/${f}.ts`, "utf8");
       const body = s.slice(s.indexOf(`function ${name}(`)).split("\n}\n")[0];
       expect(body, name).toMatch(/\bsnapshot\(/);

@@ -1,4 +1,4 @@
-import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
+import { exec, nowKst, one, pool, rows, snapshot, tx, type Db } from "../db";
 import type { PoolConnection } from "mysql2/promise";
 import { holdActing } from "../actorRole";
 import { FormError } from "../form";
@@ -193,7 +193,11 @@ export const CARD_SORT: Record<string, string> = {
   money: "A.used_money",
 };
 
+/** 목록·건수·합계는 같은 시점에서 읽는다(db.snapshot, 페이먼트 목록과 같다) */
 export async function listCardUses(f: CardFilter, me: Member, offset: number, limit: number, sort?: Sort) {
+  return snapshot((c) => readCardUses(c, f, me, offset, limit, sort));
+}
+async function readCardUses(c: Db, f: CardFilter, me: Member, offset: number, limit: number, sort?: Sort) {
   const w = where(f, me);
   const list = await rows<CardRow>(
     `SELECT A.*, B.pro_num project_num, B.subteam project_subteam, B.common_project project_common,
@@ -202,10 +206,12 @@ export async function listCardUses(f: CardFilter, me: Member, offset: number, li
      FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num LEFT JOIN app_card_return T ON T.card_use_num = A.num
      WHERE ${w.sql} ORDER BY ${orderSql(sort, CARD_SORT, "A.app_date DESC, A.num DESC")} LIMIT ?, ?`,
     [...w.params, offset, limit],
+    c,
   );
   const agg = await one<{ n: number; total: number }>(
     `SELECT COUNT(*) n, COALESCE(SUM(A.used_money),0) total FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num WHERE ${w.sql}`,
     w.params,
+    c,
   );
   return { list, total: Number(agg?.n ?? 0), money: Number(agg?.total ?? 0) };
 }

@@ -1,7 +1,7 @@
 import { Why } from "@/components/Why";
 import { orDash } from "@/components/Dash";
 import { requireUser } from "@/lib/session";
-import { countPartners, listPartners, PARTNER_SORT, PARTNER_VER, partnerList, partnerRenamePreview, partnerWithAcc, type PartnerFilter } from "@/lib/repo/masters";
+import { PARTNER_SORT, PARTNER_VER, partnerList, partnerPage, partnerRenamePreview, partnerWithAcc, type PartnerFilter } from "@/lib/repo/masters";
 import { verOf } from "@/lib/action";
 import { redirect } from "next/navigation";
 import { idOf, qs, rowBack, sp } from "@/lib/form";
@@ -47,7 +47,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   const sort = parseSort(q, PARTNER_SORT);
   const sp2 = sortParams(sort);
   const sc: SortCtx = { base: "/partners", params: { q: q.q, any: q.any, noacc }, sort };
-  const [list, total] = await Promise.all([listPartners(f, (page - 1) * PER, PER, sort), countPartners(f)]);
+  const { list, total } = await partnerPage(f, (page - 1) * PER, PER, sort);
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/partners" + qs({ q: q.q, any: q.any, noacc, ...sp2, page: lastPage, new: q.new, edit: q.edit, msg: q.msg, error: q.error }));
   const edit = idOf(q.edit) ? await partnerWithAcc(idOf(q.edit)) : undefined;

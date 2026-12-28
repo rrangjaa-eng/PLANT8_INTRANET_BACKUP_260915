@@ -1,4 +1,4 @@
-import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
+import { exec, nowKst, one, pool, rows, snapshot, tx, type Db } from "../db";
 import { josa } from "../josa";
 import { FormError } from "../form";
 import { yesSql } from "../flags";
@@ -377,6 +377,10 @@ export const countPartners = async (f: PartnerFilter = {}) => {
   const w = await partnerWhere(f);
   return (await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_partners P WHERE ${w.sql}`, w.params))?.n ?? 0;
 };
+/** 목록 한 쪽과 전체 건수를 같은 시점에서(db.snapshot): 따로 읽으면 그사이 등록·삭제된 업체 때문에 줄과 건수가 어긋난다 */
+export async function partnerPage(f: PartnerFilter, offset: number, limit: number, sort?: Sort) {
+  return snapshot(async () => ({ list: await listPartners(f, offset, limit, sort), total: Number(await countPartners(f)) }));
+}
 /** 잠근 업체 행에 붙일 나눈 계좌 세 칸 (fresh.lockFresh 의 more) */
 async function accountCols(num: number, db: Db) {
   const a = (await partnerAccounts([num], db)).get(num);
