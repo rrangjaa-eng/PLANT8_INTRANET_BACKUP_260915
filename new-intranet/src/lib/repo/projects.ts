@@ -696,9 +696,14 @@ export const deleteProject = async (
  * 화면·동작이 처음 확인한 뒤 담당 팀이 바뀌거나 공통이 풀리면, 승인 칸이나 잠근 줄·페이먼트만 봐서는 권한이 없어진 것을 모른다.
  */
 export async function lockSeenProject(proNum: number, me: Member, c: Db): Promise<Project> {
+  const p = await lockProject(proNum, c);
+  if (!canSeeProject(me, p)) throw new StaleForm(NOT_SEEN);
+  return p;
+}
+/** 볼 수 있는지는 부른 쪽이 정한다: 이미 올린 페이먼트는 등록자까지 봐야 해서 페이먼트를 잠근 뒤에 본다(payments.canHandlePayment) */
+export async function lockProject(proNum: number, c: Db): Promise<Project> {
   const p = await one<Project>("SELECT * FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
   if (!p) throw new StaleForm("그사이 삭제된 프로젝트입니다.");
-  if (!canSeeProject(me, p)) throw new StaleForm(NOT_SEEN);
   return p;
 }
 export const NOT_SEEN = "그사이 프로젝트의 담당 팀이나 공통 여부가 바뀌어 권한이 없습니다. 목록을 새로 불러와 확인해 주세요.";

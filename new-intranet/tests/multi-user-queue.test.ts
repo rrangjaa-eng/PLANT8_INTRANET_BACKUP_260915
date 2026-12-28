@@ -119,10 +119,10 @@ async function pay(writer: Member, money = "100,000", request = true) {
   } as never);
 }
 /** 직원이 고치지 않고 다시 승인요청한다 */
-async function applyRequestAgain(n: number) {
+async function applyRequestAgain(n: number, by = staff) {
   const p = (await getPayment(n))!;
   await savePayment({
-    existing: p, proNum: pro, lineNums: p.line_nums, writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: CO, ver: verOf(p, PAYMENT_VER), request: () => requestTransition(staff, lead.neo_id),
+    existing: p, proNum: pro, lineNums: p.line_nums, writer: by, leaderId: lead.neo_id, actor: by, payeeCompany: CO, ver: verOf(p, PAYMENT_VER), request: () => requestTransition(by, lead.neo_id),
     input: { pay_money: p.pay_money!, tax: p.tax!, pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: p.remark! },
   });
 }
@@ -687,7 +687,7 @@ describe("결재 흐름 (로컬 DB)", () => {
       await exec("UPDATE fone_project SET subteam = ?, confirm_manager = 'N' WHERE pro_num = ?", [T, pro]);
     }
   });
-  it("화면을 연 뒤 담당 팀이 바뀌면 저장·결재·요청 취소·삭제를 모두 막는다", async (ctx) => {
+  it("화면을 연 뒤 담당 팀이 바뀌면 새 페이먼트와 결재를 막고, 본인이 올린 페이먼트는 본인이 고치고 요청·요청 취소·삭제한다", async (ctx) => {
     if (!up) return ctx.skip();
     const n = await pay(staff, "555,000"), draft = await pay(staff, "556,000", false);
     await exec("UPDATE fone_project SET subteam = '__q다른팀' WHERE pro_num = ?", [pro]);
@@ -695,12 +695,34 @@ describe("결재 흐름 (로컬 DB)", () => {
       const gone = /담당 팀이나 공통 여부가 바뀌어/;
       await expect(pay(staff, "557,000")).rejects.toThrow(gone);
       await expect(act(n, "leaderApprove", lead)).rejects.toThrow(gone);
-      await expect(act(n, "requestCancel", staff)).rejects.toThrow(gone);
-      await expect(delPayment(draft, staff)).rejects.toThrow(gone);
+      await expect(delPayment(draft, lead)).rejects.toThrow(gone); // 등록자가 아니면 막는다
       expect(await getPayment(draft)).toBeTruthy();
+      // 본인 것은 열리는 만큼 다룰 수도 있다 (guards.projectOfPayment 와 같은 판단, repo/payments.canHandlePayment)
+      expect(await act(n, "requestCancel", staff)).toBeTruthy();
+      await applyRequestAgain(n);
+      expect(await getPayment(n)).toMatchObject({ PAY_STATUS: "Y", REQ_MANAGER: "N" });
+      await delPayment(draft, staff);
+      expect(await getPayment(draft)).toBeUndefined();
       expect(await act(n, "adminApprove", admin)).toBeTruthy(); // 관리팀은 팀과 상관없이 볼 수 있다
     } finally {
       await exec("UPDATE fone_project SET subteam = ? WHERE pro_num = ?", [T, pro]);
+    }
+  });
+  it("팀을 옮긴 직원도 본인이 올린 페이먼트를 고치고 요청·요청 취소·삭제한다. 새 페이먼트는 막는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await pay(staff, "558,000"), movedStaff = { ...staff, neo_subteam: "__q다른팀" };
+    const no = (await one<{ n: number }>("SELECT neo_no n FROM fone_member WHERE neo_id = ?", [staff.neo_id]))!.n;
+    await exec("UPDATE fone_member SET neo_subteam = '__q다른팀' WHERE neo_no = ?", [no]);
+    try {
+      expect(await act(n, "requestCancel", movedStaff)).toBeTruthy();
+      await applyRequestAgain(n, movedStaff);
+      expect((await getPayment(n))!.PAY_STATUS).toBe("Y");
+      await act(n, "requestCancel", movedStaff);
+      await delPayment(n, movedStaff);
+      expect(await getPayment(n)).toBeUndefined();
+      await expect(pay(movedStaff, "559,000")).rejects.toThrow(/담당 팀이나 공통 여부가 바뀌어/);
+    } finally {
+      await exec("UPDATE fone_member SET neo_subteam = ? WHERE neo_no = ?", [T, no]);
     }
   });
   it("프로젝트 반려: 승인 칸이 모두 풀리고 사유가 목록에 남으며, 차례가 바뀌었으면 하지 않는다", async (ctx) => {

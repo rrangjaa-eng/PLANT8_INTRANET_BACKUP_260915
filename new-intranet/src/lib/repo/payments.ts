@@ -6,13 +6,13 @@ import { anyOf, looseIs, orderRange, orderSql, sqlDate, sqlMoney, sqlText, type 
 import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, teamName, type Member } from "../roles";
 import { activeSql, deptIsSql, deptSql, idIsSql, isLeaderSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { AUTO_PASS_ACTION, CEO_OWN_REQUEST, finishesPayment, PAYMENT_ACTION_LABEL, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, ownPaymentRule, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStage, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
-import { FormError } from "../form";
+import { FormError, StaleForm } from "../form";
 import { holdActorRole } from "../audit";
 import { yes, yesSql } from "../flags";
 import { LINE_BODY, rowSetSig, setLineStatus, type LineRow } from "./lines";
 import { PAYMENT_LINES_SQL, payHasLineSql, setPaymentLines } from "./paymentLines";
 import { getMemberById, holdMembersInOrder, personNames } from "./members";
-import { lockSeenProject, logApproval, toFilterOptions, type FilterOptions, type Project } from "./projects";
+import { lockProject, lockSeenProject, logApproval, NOT_SEEN, toFilterOptions, type FilterOptions, type Project } from "./projects";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
 import { decideDue, type DueAsk } from "../payDue";
@@ -152,12 +152,23 @@ export const PAYMENT_LOCK_TX = { readCommitted: true };
 export async function lockPaymentWithLines(num: number, me: Member, c: Db): Promise<Payment | undefined> {
   const peek = await getPayment(num, c);
   if (!peek) return undefined;
-  await lockSeenProject(peek.pro_num, me, c);
+  const project = await lockProject(peek.pro_num, c);
   if (peek.line_nums.length) await lockLines(peek.pro_num, peek.line_nums, c);
   const p = await lockPayment(num, c);
   // 페이먼트를 잡은 채 다른 프로젝트·줄을 새로 잠그면 차례가 거꾸로 되어 서로 기다린다: 트랜잭션째 다시 한다
   if (p && (p.pro_num !== peek.pro_num || p.line_nums.join(",") !== peek.line_nums.join(","))) throw new LinesMoved();
+  if (p) mustHandle(me, p, project);
   return p;
+}
+/**
+ * 이미 올린 페이먼트를 다룰 수 있는가(열기·저장·다시 요청·요청 취소·결재·삭제의 첫 관문. 무엇을 할 수 있는지는 canWritePayment·paymentActions 가 따로 정한다).
+ * 본인이 올린 것은 팀을 옮겼거나 프로젝트의 담당 팀이 바뀌어도 다룬다. 화면(guards.projectOfPayment)과 저장이 같이 쓴다: 저장만 프로젝트로 막아, 열리는 화면에서 아무것도 되지 않았다.
+ */
+export const canHandlePayment = (me: Member, pay: Pick<Payment, "pay_wirteid">, project: Pick<Project, "subteam" | "common_project">) =>
+  sameId(pay.pay_wirteid, me.neo_id) || canSeeProject(me, project);
+/** 잠근 페이먼트의 등록자와 잠근 프로젝트로 다시 본다 */
+function mustHandle(me: Member, pay: Payment, project: Project) {
+  if (!canHandlePayment(me, pay, project)) throw new StaleForm(NOT_SEEN);
 }
 /** 잠그는 사이 묶인 줄이 바뀌었다: 트랜잭션을 되돌리고 처음부터 다시 할 때 */
 export class LinesMoved extends FormError {
@@ -629,7 +640,7 @@ export async function savePayment(opts: {
     const writerId = existing ? existing.pay_wirteid : writer.neo_id;
     await holdMembersInOrder([actor.neo_id, opts.request ? writerId : null], c);
     await holdActorRole(actor, c);
-    const project = await lockSeenProject(proNum, actor, c);
+    const project = existing ? await lockProject(proNum, c) : await lockSeenProject(proNum, actor, c);
     const lines = await lockLines(proNum, lineNums, c);
     if (!lines.length || lines.length !== lineNums.length)
       throw new FormError("페이먼트로 올릴 항목을 찾을 수 없습니다. 그사이 항목이 지워졌을 수 있습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.");
@@ -640,6 +651,7 @@ export async function savePayment(opts: {
     if (company !== opts.payeeCompany.trim()) throw new LinesChanged(PAYEE_CHANGED);
     const cur = existing ? await lockPayment(existing.num, c) : undefined;
     if (existing && !cur) throw new FormError("페이먼트가 그사이 삭제되었습니다.");
+    if (cur) mustHandle(actor, cur, project);
     if (cur && !canWritePayment(actor, cur)) throw new FormError(CANNOT_WRITE);
     if (cur && !paymentEditable(cur)) throw new FormError("그사이 승인이 나서 페이먼트를 고칠 수 없습니다.");
     if (cur && !sameVer(opts.ver ?? "", verOf(cur, PAYMENT_VER))) throw new FormError(STALE_SAVE);
