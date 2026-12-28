@@ -24,7 +24,7 @@
 - 2026-11-26에 있었던 권한 전수조사와 검색 전수조사는 시험 머리 주석에만 이름이 남아 있었다. 번호는 없었다.
 - **K1~K8-xx**: 2026-12-17 공통 코드로 모은 뒤 빠진 곳 전수조사.
 
-사용설명서 맞추기 (2026-12-17 K7-01): 화면에 보이는 글자·단추·표시가 바뀌는 결정은, 그 PR을 낼 때 사용설명서 원본(프로젝트 파일 `new-intranet/docs/manual-*-src/manual/gen.py`)도 같이 고치고 PR 본문에 「설명서: 반영(판 이름) / 해당 없음」을 적는다. 설명서는 저장소 밖에 있어 시험으로 막을 수 없으므로 PR 본문 확인으로 대신한다.
+사용설명서 맞추기 (2026-12-17 K7-01): 화면에 보이는 글자·단추·표시가 바뀌는 결정은, 그 PR을 낼 때 사용설명서 원본(`manuals/src/gen.py`)도 같이 고치고 PR 본문에 「설명서: 반영(판 이름) / 해당 없음」을 적는다. 메뉴·단추·표시 이름이 어긋나면 `tests/manual-src.test.ts`가 막는다. 동작 설명은 시험으로 알 수 없어 PR 본문 확인을 함께 한다(2026-12-29 기록-1: 원본이 저장소 밖에 있던 것을 옮김).
 
 경로는 `new-intranet/` 기준이다. `(app)/`는 `src/app/(app)/`를 줄인 것이다.
 
@@ -724,3 +724,4 @@
 | 2026-12-29 | 작업 모으기(배포·되살리기) | DB 되살리기는 한 벌로 둔다: 한 번에 하나는 운영 잠금(`<SERVICE>-lock`), 어디까지 했나는 버킷 state/restore.txt, 표 맞추기는 잠깐 도는 작업(migrate_db)이 한다. 잠금 파일 state/restore-lock.txt 와 새로 켠 웹의 답(/api/ready)을 기다리던 방식은 없앴다. 끝에 보이는 직원 계정 목록에는 누구의 무엇이 언제 바뀌었는지(차단·비밀번호·팀·결재 역할)를 적는다 | deploy/restore-db.sh, deploy/common.sh, tests/ops-restore.test.ts, tests/ops-restore-list.test.ts, tests/restore-hold.test.ts |
 | 2026-12-29 | 작업 모으기(배포·되살리기) | 꺼져 있던 15분 자동 실행은 끈 쪽이 켤 때까지 그대로 둔다. 가져오기 설치(setup-sync.sh)를 다시 돌려도 켜지 않고, 끝 안내에 꺼져 있다는 것과 켜는 명령을 보인다. 예전에는 되살리는 중이 아니면 무조건 켜서, 사람이 일부러 끈 것까지 켰다. 되살리기·한 달 뒤 정리와 같은 원칙이다 | deploy/setup-sync.sh, deploy/restore-db.sh, deploy/stop-sync.sh, tests/ops-steps.test.ts, tests/ops-safety.test.ts |
 | 2026-12-29 | 작업 모으기(배포·되살리기) | 한 달 뒤 정리가 자료를 지운 뒤 스케줄러를 지우지 못하면 다시 켜지 않고 꺼 둔 채 멈춘다. 정리는 이미 마쳐 다시 켤 까닭이 없다. 같은 명령을 다시 돌리면 이어서 끝낸다 | deploy/stop-sync.sh, tests/ops-cleanup.test.ts |
+| 2026-12-29 | 기록-1 | 사용설명서의 글 원본과 화면 찍는 도구를 저장소 `manuals/src/`에 둔다(그림은 빼고, 배포 이미지에도 넣지 않음). 원본의 「 」·단추·표시 이름이 화면에 있는지, 쓰지 않을 말과 직원·대표용의 관리팀 전용 화면이 없는지 시험이 본다. 근원: 원본이 저장소 밖에 있어 화면과 규칙이 바뀌어도 아무것도 어긋남을 알리지 않았다 | manuals/src/, tests/manual-src.test.ts, .dockerignore, .gcloudignore |

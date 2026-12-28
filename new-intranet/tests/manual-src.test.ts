@@ -1,0 +1,80 @@
+/**
+ * 사용설명서 원본(manuals/src/gen.py)이 지금 화면과 맞는지 본다(기록-1).
+ * 근원: 원본이 저장소 밖에 있어, 화면이 바뀌어도 설명서가 옛 이름·없어진 규칙을 그대로 알려 주는 것을 아무것도 알리지 않았다.
+ * 견주는 것은 이름과 말뿐이다. 동작 설명이 맞는지와 그림은 사람이 본다(manuals/src/README.md).
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { GLOSSARY } from "@/lib/glossary";
+import { PAYMENT_ACTION_LABEL } from "@/lib/rules";
+
+const ROOT = path.resolve(__dirname, "..");
+const read = (f: string) => fs.readFileSync(path.join(ROOT, f), "utf8");
+const files = (dir: string): string[] =>
+  fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? files(path.join(dir, d.name)) : /\.tsx?$/.test(d.name) ? [path.join(dir, d.name)] : []));
+
+/** 주석을 뺀 화면 코드(한 칸 띄어쓰기로). 용어집은 쓰지 않을 말을 담고 있어 뺀다 */
+const CODE = files(path.join(ROOT, "src"))
+  .filter((f) => !f.endsWith("glossary.ts"))
+  .map((f) => fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1"))
+  .join("\n")
+  .replace(/\s+/g, " ");
+const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+/** 설명서의 숫자·○ 자리는 화면이 값을 끼우는 자리(${…}·{…})로도 본다: 「2027년으로 이월」·「페이먼트 ○건」 */
+const loose = (x: string) => x.split(/\d[\d.]*|○+/).map(esc).join("(?:\\$?\\{[^{}]*\\}|\\d[\\d.]*|○+)");
+/** 글자열·JSX 글자 하나로 통째로 있는가: 「등록」이 「업체 등록」의 한 조각으로만 있으면 단추 이름이 아니다 */
+const whole = (x: string) => new RegExp(`["'\`>}]\\s*${loose(x)}\\s*["'\`<{(]`).test(CODE) || (Object.values(PAYMENT_ACTION_LABEL) as string[]).includes(x);
+
+const SRC = read("manuals/src/gen.py").replace(/^\s*#.*$/gm, "");
+const uniq = (xs: string[]) => [...new Set(xs)];
+/** 「 」 인용 */
+const quotes = (s: string) => uniq([...s.matchAll(/「([^」]+)」/g)].map((m) => m[1]));
+/** 단추 B('…')와 표시 TAG·OKT·NOT_·WARN('…') */
+const names = (s: string, fn: string) => uniq([...s.matchAll(new RegExp(`\\b(?:${fn})\\('([^']+)'\\)`, "g"))].map((m) => m[1]));
+
+/** 화면 글자가 아니라 가짜 자료·관리팀이 정하는 값이거나, 화면이 그때그때 만드는 글자. 여기에 메뉴·단추 이름을 더해 넘어가지 않는다 */
+const MADE: RegExp[] = [
+  /^공급가 [+−±] 세액$/, // 셈하는 식
+  /^(개인카드정산|세금계산서, 현금영수증)$/, // 관리팀이 정하는 세금 구분
+  /^위와 다른 업체입니다$/, // 「위와 다른 {업체·클라이언트}입니다」
+  /^(대표 차례|기획1팀 팀장)$/, // 단계·팀 이름을 붙여 만드는 말
+  /^카드명 \(사용 중지\)$/,
+  /^칸: 전 → 후$/,
+];
+
+const made = (x: string) => MADE.some((r) => r.test(x));
+const shown = (x: string) => new RegExp(loose(x)).test(CODE) || made(x);
+const sectionTitles = [...SRC.matchAll(/SEC\('[^']+', '([^']+)'|<h3>([^<']+)<\/h3>|^\s+\('([^']+)', '(?:메뉴|결재|프로젝트|실행가|리저브|PO)/gm)].map((m) => m[1] ?? m[2] ?? m[3]);
+
+describe("사용설명서 원본과 화면", () => {
+  it("단추 이름이 화면의 단추 글자 그대로다", () => {
+    const b = names(SRC, "B");
+    expect(b.length).toBeGreaterThan(40);
+    expect(b.filter((x) => !whole(x) && !made(x))).toEqual([]);
+  });
+  it("표시 이름이 화면에 있다", () => {
+    expect(names(SRC, "TAG|OKT|NOT_|WARN").filter((x) => !shown(x))).toEqual([]);
+  });
+  it("「 」로 적은 메뉴·칸·안내 이름이 화면에 있다", () => {
+    const q = quotes(SRC);
+    expect(q.length).toBeGreaterThan(100);
+    expect(q.filter((x) => !shown(x) && !sectionTitles.includes(x))).toEqual([]);
+  });
+  it("직원·대표용에 관리팀만 쓰는 화면을 알리지 않는다", () => {
+    // 관리팀 책(book_mgmt) 앞이 모두 직원·대표도 읽는 글이다. 관리팀에게만 붙는 글은 aud == 'mgmt'·if admin 으로 가린다
+    const common = SRC.slice(0, SRC.indexOf("def book_mgmt("))
+      .replace(/if aud == 'mgmt':\n(?: {8}.*\n)+/g, "")
+      .split("\n");
+    const only = /이 묶음 저장|자료 가져오기·전환|변경 기록|이월 후보|선택 건 일괄 저장|지급예정일 저장|팀 이름 바꾸기|비용 분류 관리/;
+    expect(common.filter((l) => only.test(l)).map((l) => l.trim().slice(0, 80))).toEqual([]);
+  });
+  it("용어집에서 쓰지 않기로 한 말이 없다", () => {
+    const text = SRC.split("\n");
+    expect(GLOSSARY.flatMap((t) => text.filter((l) => t.avoid.test(l)).map((l) => `${t.avoidText}: ${l.trim().slice(0, 60)}`))).toEqual([]);
+  });
+  it("그림과 만든 것은 저장소에, 원본은 배포 이미지에 들어가지 않는다", () => {
+    expect(read(".gitignore")).toMatch(/^\/manuals\/src\/cap\/shots\/?$/m);
+    for (const f of [".dockerignore", ".gcloudignore"]) expect(read(f), f).toMatch(/^\/manuals\/src$/m);
+  });
+});
