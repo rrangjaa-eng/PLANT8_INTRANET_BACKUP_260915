@@ -19,7 +19,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { auditView } from "@/lib/audit";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
-export const metadata = { title: "업체등록" };
+export const metadata = { title: "업체 등록" };
 
 export default async function PartnersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   // 화면 틀(layout)의 로그인 확인만 믿으면 안 된다: 틀과 화면이 따로 그려져, 로그인하지 않은 요청에도 목록(계좌번호 포함)이 응답에 실려 나간다
@@ -43,12 +43,12 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   const back = "/partners" + qs({ q: q.q, ...sp2, page: page > 1 ? page : undefined });
   return (
     <>
-      <div className="head"><h1>업체등록</h1></div>
+      <div className="head"><h1>업체 등록</h1></div>
       <Flash q={q} />
       <div className="panel">
         <h2>{edit ? "업체 수정" : "새 업체"}</h2>
         <p className="muted mt0 mb8">페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 업체로는 페이먼트를 만들 수 없습니다. 업체명은 견적 항목과 똑같이 적어 주세요.</p>
-        {/* 등록 양식(균형-05): 다른 등록 화면과 같은 4칸 격자, 버튼은 맨 아래 줄에 따로(예전엔 검정 「저장」이 입력칸 사이에 끼어 있었다) */}
+        {/* 등록 양식(균형-05): 다른 등록 화면과 같은 4칸 격자, 버튼은 맨 아래 줄에 따로(예전엔 검정 저장 단추가 입력칸 사이에 끼어 있었다) */}
         <ActionForm ver={edit ? verOf(edit, PARTNER_VER) : undefined} action={savePartner} className="form-grid">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
@@ -65,7 +65,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
           </fieldset>
           <datalist id="bank-names">{BANK_NAMES.map((b) => <option key={b} value={b} />)}</datalist>
           <div className="actions">
-            <button className="btn primary" type="submit">저장</button>
+            <button className="btn primary" type="submit">{edit ? "저장" : "등록"}</button>
             {edit && <a className="btn" href={back}>취소</a>}
           </div>
         </ActionForm>

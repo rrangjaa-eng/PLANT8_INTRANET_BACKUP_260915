@@ -35,7 +35,7 @@ export async function loadInbox(me: Member) {
     leaderMap(),
     // 관리팀에게만: 결재할 지금 팀장이 없어 팀장 결재에서 멈춘 페이먼트(팀장이 내려갔거나 팀을 옮김). 프로젝트의 「팀장 없음」과 같다
     adminTeam ? listPayments({ noLeader: true, gyear: "all" }, me, 0, MAX) : Promise.resolve({ list: [] as PaymentRow[], total: 0 }),
-    // 관리팀에게만: 담당 팀에 팀장이 없어 팀장 승인에서 멈춘 프로젝트. 직원현황에서 팀장을 지정해야 이어진다
+    // 관리팀에게만: 담당 팀에 팀장이 없어 팀장 승인에서 멈춘 프로젝트. 직원 현황에서 팀장을 지정해야 이어진다
     adminTeam ? listProjects({ noLeader: true, gyear: "all" }, me, 0, MAX) : Promise.resolve(none),
   ]);
   const stuckPays = stuckPayList.list.filter(paymentStuckNoLeader);

@@ -185,7 +185,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     // 확인된 등록 계좌가 없는 업체로는 새 페이먼트를 만들 수 없다 (예전엔 화면만 막고 서버는 받았다)
     const l3 = await insertLine(proNum, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: "__t미등록업체" }, staff.neo_id, pool());
     await expect(savePayment({ existing: undefined, proNum, lineNums: [l3], writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: "__t미등록업체",
-      input: { pay_money: "1,000", tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: "x" } })).rejects.toThrow(/업체등록/);
+      input: { pay_money: "1,000", tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: "x" } })).rejects.toThrow(/업체 등록/);
     await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [l3]);
     // 조정 줄: 마이너스 실행가는 고르지 않아도, 플러스는 「조정」을 고르면 조정 줄로 저장된다. 페이먼트로 올리지 못하고 합계에는 들어간다
     const lineSt = async (n: number) => (await one<{ s: string }>("SELECT pay_status s FROM QUOTATION_LINE WHERE num = ?", [n]))?.s;

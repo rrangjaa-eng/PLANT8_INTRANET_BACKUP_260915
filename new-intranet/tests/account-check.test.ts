@@ -83,7 +83,7 @@ describe("등록 계좌 대조 (로컬 DB)", () => {
     const r2 = await payeesOf(CO);
     expect(r2.problem).toBeNull();
     expect(r2.payees).toMatchObject([{ bank: "KB국민은행", account: "111-22-333", holder: "홍길동" }]);
-    expect((await payeesOf("__t없는업체")).problem).toMatch(/업체등록」에 없는/);
+    expect((await payeesOf("__t없는업체")).problem).toMatch(/업체 등록」에 없는/);
     expect((await payeesOf("")).problem).toMatch(/업체명이 없어/);
   });
 

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { leaderKeyForSubteam, nameKey, sameName } from "@/lib/roles";
 
 /**
- * 직원현황의 「저장」 단추. 팀장으로 지정하려는 팀에 이미 다른 팀장이 있으면 바꿀지 먼저 묻는다.
+ * 직원 현황의 「저장」 단추. 팀장으로 지정하려는 팀에 이미 다른 팀장이 있으면 바꿀지 먼저 묻는다.
  * 한 팀에 팀장이 둘이면 결재가 한 명에게만 가므로, 저장하면 서버가 먼저 있던 팀장을 「팀장아님」으로 바꾼다.
  * leaders: 팀장 값(nameKey) → 그 값이 적힌 직원(repo/members.teamLeaders: 저장 때 「팀장아님」으로 바뀌는 사람과 같은 목록, 관리팀·대표 제외).
  * selfNo: 고치고 있는 직원 번호(새 직원이면 0).

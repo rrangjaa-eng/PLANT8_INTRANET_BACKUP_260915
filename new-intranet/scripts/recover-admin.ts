@@ -1,12 +1,12 @@
 /**
- * 관리팀 계정 복구. 직원현황·시스템 설정·변경 기록은 관리팀 계정만 쓰므로(대표 계정도 못 씀),
+ * 관리팀 계정 복구. 직원 현황·시스템 설정·변경 기록은 관리팀 계정만 쓰므로(대표 계정도 못 씀),
  * 관리팀 계정이 하나도 없거나 비밀번호를 모두 잊으면 화면에서는 되살릴 길이 없다. 그때 쓰는 명령이다.
  * 평소에는 쓰지 않는다. Cloud Shell에서는 deploy/recover-admin.sh 로 실행한다.
  *
  *   RECOVER_PASS=<새 비밀번호> tsx scripts/recover-admin.ts <아이디>
  *
  * 그 아이디가 있으면: 관리팀으로 되돌리고(국 경영관리·팀 관리팀·결재 역할 관리팀·로그인 허용) 비밀번호를 새로 정한다.
- * 그 아이디가 없으면: 관리팀 계정을 새로 만든다(이름은 「관리팀」. 로그인 뒤 직원현황에서 고친다).
+ * 그 아이디가 없으면: 관리팀 계정을 새로 만든다(이름은 「관리팀」. 로그인 뒤 직원 현황에서 고친다).
  * 다른 직원·자료는 건드리지 않는다. 한 일은 변경 기록에 남긴다. 비밀번호는 명령줄에 남지 않게 환경 변수로만 받는다.
  */
 import { audit } from "../src/lib/audit";
@@ -49,7 +49,7 @@ async function main() {
   const id = (process.argv[2] ?? "").trim();
   await applyAppTables();
   const r = await recoverAdmin(id, process.env.RECOVER_PASS ?? "");
-  if (r.created) console.log(`완료: ${id} 아이디가 없어 관리팀 계정을 새로 만들었습니다. 로그인한 뒤 직원현황에서 이름·메일을 고쳐 주세요.`);
+  if (r.created) console.log(`완료: ${id} 아이디가 없어 관리팀 계정을 새로 만들었습니다. 로그인한 뒤 직원 현황에서 이름·메일을 고쳐 주세요.`);
   else {
     console.log(`완료: ${r.before?.neo_name} (${id}) 계정을 관리팀으로 되돌리고 비밀번호를 새로 정했습니다.`);
     console.log(`  전: 팀 ${r.before?.neo_subteam ?? ""} / 결재 역할 ${r.before?.neo_manager ?? ""} / 로그인 ${r.before?.neo_auth === 0 ? "막힘" : "허용"}`);

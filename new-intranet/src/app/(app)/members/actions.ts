@@ -63,7 +63,7 @@ export async function saveMember(fd: FormData) {
     if (pass) checkPass(pass, st.passMin);
     if (no) {
       if (!cur) redirect(withMsg(back, "이미 삭제된 직원입니다.", "error"));
-      // 직원현황은 관리팀 계정만 쓴다 (대표 계정도 쓰지 않는다)
+      // 직원 현황은 관리팀 계정만 쓴다 (대표 계정도 쓰지 않는다)
       const stays = isAdminTeam({ ...cur, neo_subteam: v.neo_subteam }) && v.neo_auth !== 0;
       // 자기 계정을 막거나 관리팀에서 빼면 저장하자마자 이 화면에서 쫓겨난다 (자기 계정 삭제를 막는 것과 같은 까닭)
       if (!stays && no === me.neo_no)

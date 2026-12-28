@@ -105,7 +105,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
         </table>
         <small className="wide muted">취소·환불은 금액 앞에 - 를 붙여 적습니다(예: -50,000).{c ? "" : " 비워 둔 항목은 등록하지 않습니다."}</small>
         <div className="wide actions">
-          <button className="btn primary" type="submit">{c ? "수정" : "등록"}</button>
+          <button className="btn primary" type="submit">{c ? "저장" : "등록"}</button>
           <Link className="btn" href={listHref}>목록</Link>
         </div>
       </ActionForm>

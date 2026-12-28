@@ -55,7 +55,7 @@ describe("잠그고 다시 확인 — 코드 검사", () => {
     { file: "src/lib/repo/masters.ts", fn: "updatePartner", table: "fone_partners", ver: PARTNER_VER, derived: [] },
     { file: "src/lib/repo/masters.ts", fn: "updateClient", table: "fone_client", ver: CLIENT_VER, derived: [] },
     { file: "src/lib/repo/members.ts", fn: "updateMember", table: "fone_member", ver: MEMBER_VER, derived: [] },
-    // 내정보수정(에서 찾음: 이 화면만 지문·트랜잭션이 빠져 있었다)
+    // 내 정보(에서 찾음: 이 화면만 지문·트랜잭션이 빠져 있었다)
     { file: "src/lib/repo/members.ts", fn: "saveOwnProfile", table: "fone_member", ver: PROFILE_VER, derived: [] },
     // 보유 법인카드·비용 분류(동시-13·14: 지문이 없거나 바꾸기 전 이름을 잠그기 전에 읽었다)
     { file: "src/lib/repo/masters.ts", fn: "updateCard", table: "fone_card", ver: CARD_MASTER_VER, derived: [] },

@@ -89,6 +89,6 @@ export async function removePartner(fd: FormData) {
       audit(me, { kind: "partner", action: "삭제", num: p.num, title: p.company ?? "", before: p }, c));
     if (!r) redirect(withMsg(back, "이미 삭제된 업체입니다."));
     const used = r.used;
-    redirect(withMsg(back, used ? `삭제했습니다. 이 업체명을 쓰는 견적 항목 ${used}건은 그대로 남지만, 이 업체명으로는 새 페이먼트를 만들 수 없습니다(은행·계좌번호·예금주가 있는 업체등록이 필요합니다).` : "삭제했습니다."));
+    redirect(withMsg(back, used ? `삭제했습니다. 이 업체명을 쓰는 견적 항목 ${used}건은 그대로 남지만, 이 업체명으로는 새 페이먼트를 만들 수 없습니다(은행·계좌번호·예금주가 있는 업체 등록이 필요합니다).` : "삭제했습니다."));
   }, "/partners");
 }

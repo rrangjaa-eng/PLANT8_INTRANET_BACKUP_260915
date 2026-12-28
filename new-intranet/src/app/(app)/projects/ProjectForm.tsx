@@ -55,7 +55,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const clientGone = !!p?.client && !clients.some((c) => c.partner_id === p.client);
   return (
     <>
-    {/* 이월 단추는 따로 둔 폼으로 보낸다: 수정 폼 안의 제출 단추가 되면 Enter 키가 「수정」 대신 이월을 누르게 된다 */}
+    {/* 이월 단추는 따로 둔 폼으로 보낸다: 수정 폼 안의 제출 단추가 되면 Enter 키가 「저장」 대신 이월을 누르게 된다 */}
     {p && isAdminTeam(me) && (
       <ActionForm id="carry-form" action={carryDecide} hidden>
         <input type="hidden" name="pro_num" value={p.pro_num} />
@@ -139,7 +139,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         )}
       </fieldset>
       <div className="wide actions">
-        {can && <button className="btn primary" type="submit">{p ? "수정" : "등록"}</button>}
+        {can && <button className="btn primary" type="submit">{p ? "저장" : "등록"}</button>}
         <ListLink className="btn" base="/projects">목록</ListLink>
       </div>
     </ActionForm>

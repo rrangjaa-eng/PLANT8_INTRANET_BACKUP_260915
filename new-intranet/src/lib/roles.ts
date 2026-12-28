@@ -125,7 +125,7 @@ export function roleOf(m: Pick<Member, "neo_subteam" | "neo_manager">): Role {
   return { team, dept: teamOfSubteam(team), leader, level };
 }
 
-/** 경영관리 국(대표·관리팀): 모든 프로젝트·페이먼트 조회, 계산서 입력, 법인카드 관리. 직원현황은 관리팀만(isAdminTeam, 2026-11-26 결정) */
+/** 경영관리 국(대표·관리팀): 모든 프로젝트·페이먼트 조회, 계산서 입력, 법인카드 관리. 직원 현황은 관리팀만(isAdminTeam, 2026-11-26 결정) */
 export const isMgmt = (m: Pick<Member, "neo_subteam" | "neo_manager">) => roleOf(m).dept === MGMT_TEAM;
 /** 관리팀: 프로젝트·지급요청의 관리팀 승인 */
 export const isAdminTeam = (m: Pick<Member, "neo_subteam" | "neo_manager">) => sameName(roleOf(m).team, ADMIN_SUBTEAM);

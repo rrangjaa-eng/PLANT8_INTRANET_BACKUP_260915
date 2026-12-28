@@ -19,7 +19,7 @@ import { DelButton } from "@/components/DelButton";
 import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
-export const metadata = { title: "직원현황" };
+export const metadata = { title: "직원 현황" };
 
 export default async function MembersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdminTeam(); // 관리팀 계정만 (대표 계정이 팀·비밀번호를 바꿔 관리팀 전용 화면에 들어갈 수 있었다)
@@ -52,7 +52,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <div className="head">
-        <h1>직원현황</h1>
+        <h1>직원 현황</h1>
         {!showForm && <a className="btn primary" href={"/members" + qs({ ...keep, new: 1 })}>직원 등록</a>}
       </div>
       <Flash q={q} />

@@ -208,7 +208,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
       {existing && editable && (form.refill || companyDiffers) && (
         <div className="flash error noprint" role="alert">
           {form.refill && <>항목의 실행가가 바뀌어 금액 칸을 새 실행가 합계({won(sumExec)})로 다시 계산해 채웠습니다. 지급 금액 {won(toInt(existing.pay_money))} → {won(expectedPay)}. 아직 저장 전입니다. 금액을 확인하고 {requestable ? "「저장하고 승인요청」(또는 「저장만」)" : "「저장」"}을 눌러야 바뀐 금액으로 올라갑니다.<br /></>}
-          {companyDiffers && <>항목의 업체명({lineCompany.join(", ") || "없음"})이 이 페이먼트의 업체({existing.com_name})와 다릅니다. 저장하면 항목의 업체명으로 맞춰집니다.{companyChanged ? (payees.length ? " 담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : " 새 업체가 「업체등록」에 없거나 계좌가 비어 있어 입금 계좌를 비워 두었습니다. 업체등록을 먼저 채워 주세요.") + " 인쇄는 저장한 뒤에 할 수 있습니다." : ""}</>}
+          {companyDiffers && <>항목의 업체명({lineCompany.join(", ") || "없음"})이 이 페이먼트의 업체({existing.com_name})와 다릅니다. 저장하면 항목의 업체명으로 맞춰집니다.{companyChanged ? (payees.length ? " 담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : " 새 업체가 「업체 등록」에 없거나 계좌가 비어 있어 입금 계좌를 비워 두었습니다. 업체 등록을 먼저 채워 주세요.") + " 인쇄는 저장한 뒤에 할 수 있습니다." : ""}</>}
         </div>
       )}
       <dl className="meta">

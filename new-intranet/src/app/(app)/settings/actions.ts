@@ -62,7 +62,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
       const counts = await memberCountBySubteam();
       const gone = cur.teams.filter((t) => !teams.some((x) => sameName(x, t)) && (counts.get(nameKey(t)) ?? 0) > 0);
       if (gone.length)
-        throw new FormError(`「${gone.join("」, 「")}」에는 아직 직원(또는 그 팀 팀장 역할인 직원)이 있어 뺄 수 없습니다. 「직원현황」에서 먼저 다른 팀으로 옮겨 주세요.`);
+        throw new FormError(`「${gone.join("」, 「")}」에는 아직 직원(또는 그 팀 팀장 역할인 직원)이 있어 뺄 수 없습니다. 「직원 현황」에서 먼저 다른 팀으로 옮겨 주세요.`);
       return { teams };
     }
     case "payment": {
@@ -194,7 +194,7 @@ export async function renameTeamAction(fd: FormData) {
         if (!cur.teams.includes(from)) throw new FormError("이름을 바꿀 팀을 골라 주세요. (그사이 팀 목록이 바뀌었으면 화면을 새로 불러와 주세요)");
         // 대소문자만 다른 이름도 같은 팀으로 본다(DB가 가리지 않음). 바꾼 뒤의 전체 목록으로 확인한다
         if (allSubteamsOf(cur).some((t) => t !== from && sameName(t, next)))
-          throw new FormError(`「${next}」 팀이 이미 있습니다. 두 팀을 합치려면 「직원현황」에서 직원을 옮겨 주세요.`);
+          throw new FormError(`「${next}」 팀이 이미 있습니다. 두 팀을 합치려면 「직원 현황」에서 직원을 옮겨 주세요.`);
         const teams = cur.teams.map((t) => (t === from ? next : t));
         const bad = checkTeams(teams);
         if (bad) throw new FormError(bad);

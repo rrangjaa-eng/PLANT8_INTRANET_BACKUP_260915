@@ -1,6 +1,6 @@
 /**
  * 시험이 없던 핵심 흐름을 서버 동작 그대로 로컬 DB 에서 돌린다.
- *   비밀번호 바꾸기(내정보수정) · 반려 메일 · 직원 추가·수정·삭제(자기 계정·마지막 관리팀 보호) · 관리팀 복구.
+ *   비밀번호 바꾸기(내 정보) · 반려 메일 · 직원 추가·수정·삭제(자기 계정·마지막 관리팀 보호) · 관리팀 복구.
  *   전환 본체는 tests/cutover-body.test.ts. 로그인 정책은 12-16 결정대로라 여기서 보지 않는다.
  * 로그인은 시험 직원으로 바꿔 끼우고(session), 화면 이동(redirect)은 주소를 담은 오류로 받는다. DB 에 닿지 않으면 건너뛴다.
  */
@@ -129,7 +129,7 @@ const form = (v: Record<string, string>) => {
   return fd;
 };
 
-describe("비밀번호 바꾸기 (내정보수정)", () => {
+describe("비밀번호 바꾸기 (내 정보)", () => {
   const profile = async (v: Record<string, string>) => {
     const { saveProfile } = await import("@/app/(app)/profile/actions");
     return moved(saveProfile(form({ neo_name: "시험관리", _ver: verOf(await memberOf(me.neo_id), PROFILE_VER), ...v })));
@@ -162,7 +162,7 @@ describe("비밀번호 바꾸기 (내정보수정)", () => {
     expect(log.detail).toMatch(/비밀번호를 바꿨습니다/);
     expect(log.detail).not.toMatch(/new-pass-12/);
   });
-  it("화면을 연 뒤 직원현황에서 이름이 바뀌었으면 덮지 않고, 비밀번호도 바꾸지 않는다", async (ctx) => {
+  it("화면을 연 뒤 직원 현황에서 이름이 바뀌었으면 덮지 않고, 비밀번호도 바꾸지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const { saveProfile } = await import("@/app/(app)/profile/actions");
     const seen = verOf(await memberOf(me.neo_id), PROFILE_VER);
