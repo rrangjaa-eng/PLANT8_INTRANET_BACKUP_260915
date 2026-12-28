@@ -521,7 +521,7 @@ export async function moveLine(input: { pro_num: number; num: number; by: number
 }
 
 /**
- * 항목 하나를 저장된 내용 그대로 바로 아래에 복사한다. 복사한 항목은 페이먼트를 올리지 않은 상태로 시작한다.
+ * 항목 하나를 저장된 내용으로 바로 아래에 복사한다(사용 중지한 업체는 업체명을 비운다). 복사한 항목은 페이먼트를 올리지 않은 상태로 시작한다.
  * sorted: 표를 정렬해 보는 중이라 복사본이 바로 아래에 보이지 않을 수 있다(안내 글만 달라진다)
  */
 export async function copyLine(input: { pro_num: number; num: number; once: string; sorted?: boolean }): Promise<Reply> {

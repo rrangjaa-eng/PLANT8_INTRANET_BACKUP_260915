@@ -5,6 +5,7 @@ import { useKeepGroup, useKeptValue, useSettled } from "./keepGroup";
 import { GoneOption } from "./GoneOption";
 import { because, leave } from "./leftOver";
 import { useRowAct } from "./RowToasts";
+import { rowsChanged } from "./rowArrival";
 import { PARTNER_LIST } from "./PartnerNames";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { fmtAmount } from "@/lib/money";
@@ -83,6 +84,7 @@ const Hidden = createContext(false);
 export function LineRow({ id, out, className, children }: { id?: string; out: boolean; className?: string; children: React.ReactNode }) {
   const [held, hold] = useState(false);
   const off = out && !held;
+  useEffect(() => { if (!off) rowsChanged(); }, [off]);
   return <Hold.Provider value={hold}><Hidden.Provider value={off}><tr id={id} className={className} hidden={off} data-keep-own="">{children}</tr></Hidden.Provider></Hold.Provider>;
 }
 /**
