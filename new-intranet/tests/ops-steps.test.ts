@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { syncDbs } from "@/lib/afterCutover";
+import { copyDbs, moveTemp, syncDbs } from "@/lib/afterCutover";
 import { describe, expect, it } from "vitest";
 import { HOLD, ROTATE, UPLOAD, fakeLock, fakeLockCurl } from "./opsFakes";
 
@@ -21,7 +21,7 @@ const run = (name: string, over: object = {}) => ({ metadata: { name, creationTi
 /** 가짜 gcloud 앞에 넣는 것: 운영 잠금(lock 파일)과, 비밀 바꾸기·되살리기가 도는 중이 아니라는 답(hold 파일이 있으면 되살리기가 안 끝남) */
 const LOCKS = `${fakeLock("$D")}case "$*" in
   "run jobs describe ${ROTATE} "*) echo NOT_FOUND >&2; exit 1;;
-  "sql databases describe ${HOLD} "*) [ -e "$D/hold" ] && exit 0; echo NOT_FOUND >&2; exit 1;;
+  "sql databases list"*) echo mysql; [ ! -e "$D/hold" ] || echo ${HOLD}; for x in "$D"/db-*; do [ ! -e "$x" ] || echo "\${x##*/db-}"; done; exit 0;;
 esac
 `;
 /** 지금 직원 접속을 받는 웹 한 벌(이미지 지문·커밋·비밀 판). 가져오기 작업·받는 곳도 같은 것을 쓴다 */
@@ -152,6 +152,28 @@ describe("전환 스크립트(cutover.sh)가 기다리다 끊겼을 때", () => 
     expect(r.out).toContain("자료 가져오기·전환");
     expect(r.out).not.toMatch(/실패했습니다|끝났습니다/);
   });
+  it("끝난 뒤 안내는 자동 실행의 실제 상태를 따른다: 켜져 있을 때만 15분마다 살핀다고 하고, 꺼져 있거나 되살리기가 안 끝났거나 볼 수 없으면 그대로 알린다", () => {
+    const make = (sched: string) => fakes({ gcloud: `${LOCKS}case "$*" in "scheduler jobs describe"*) ${sched};; esac` });
+    const done = (sched: string) => {
+      const f = make(sched);
+      const r = sh(f, ["deploy/cutover.sh", PROJECT], "전환\n");
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toContain("이제 새 인트라넷에 입력을 시작해도 됩니다");
+      return r.out;
+    };
+    expect(done("echo ENABLED")).toMatch(/30일 동안 [^\n]*15분마다 살핍니다/);
+    const off = done("echo PAUSED");
+    expect(off).toMatch(/꺼져 있[^\n]*scheduler jobs resume/);
+    expect(off).not.toContain("15분마다 살핍니다");
+    const f = make("echo PAUSED");
+    fs.writeFileSync(path.join(f.dir, "hold"), "");
+    const held = sh(f, ["-c", ". deploy/common.sh; sched_off"]).out;
+    expect(held).toContain("DB 되살리기가 끝나지 않아");
+    expect(held).not.toContain("scheduler jobs resume");
+    const blind = done("echo UNAVAILABLE >&2; exit 1");
+    expect(blind).toContain("켜져 있는지 확인하지 못했습니다");
+    expect(blind).not.toContain("15분마다 살핍니다");
+  });
   it("남는 것 안내에 리저브 장부가 있고, 모두 사라진다고 하지 않는다", () => {
     const sh = read("deploy/cutover.sh");
     expect(sh).toMatch(/리저브 장부[^\n]*그대로 남고/);
@@ -255,6 +277,16 @@ describe("다시 설치(setup-sync.sh)할 때 꺼져 있던 15분 자동 실행"
     const r = s.go();
     expect(r.status, r.out).toBe(0);
     expect([s.get("sched"), s.get("lock")]).toEqual(["PAUSED", ""]);
+    // 일부만 하는 실행도 다음 회차가 저절로 돈다고 하지 않는다
+    for (const only of ["--role-only", "--job-only"]) {
+      const x = sh(s, ["deploy/setup-sync.sh", PROJECT, only]);
+      expect(x.status, x.out).toBe(0);
+      expect(x.out).toMatch(/완료[^\n]*\n?[^\n]*꺼져 있[^\n]*scheduler jobs resume/);
+      expect(x.out).not.toContain("매시 5·20·35·50분");
+      s.put("sched", "ENABLED");
+      expect(sh(s, ["deploy/setup-sync.sh", PROJECT, only]).out).toMatch(/완료[^\n]*매시 5·20·35·50분/);
+      s.put("sched", "PAUSED");
+    }
     expect(s.calls()).not.toContain("scheduler jobs resume");
     expect(r.out).toContain("15분 자동 실행은 꺼져 있던 그대로 두었습니다");
     expect(r.out.slice(r.out.indexOf("■ 6/6"))).toMatch(JOB_ON);
@@ -327,7 +359,6 @@ ${LOCKS}case "$1 $2 $3" in
   "run deploy "*) touch "$D/web";;
   "sql databases create") touch "$D/db-$4";;
   "sql databases delete") rm -f "$D/db-$4";;
-  "sql databases describe") [ -e "$D/db-$4" ] || { echo "NOT_FOUND" >&2; exit 1; };;
   "storage objects describe") [ -e "$D/cafe24" ] || { echo "gs://b/x not found: 404." >&2; exit 1; };;
   "sql instances describe") case "$*" in *json*) echo '{"settings":{"deletionProtectionEnabled":true,"backupConfiguration":{"enabled":true,"binaryLogEnabled":true,"transactionLogRetentionDays":99,"backupRetentionSettings":{"retainedBackups":999}}}}';; *) echo x;; esac;;
   *) case "$*" in *billingEnabled*) echo True;; *value*) echo x;; esac;;
@@ -442,11 +473,16 @@ describe("권한을 뗐는지(setup-safety.sh·setup-github-deploy.sh)", () => {
 });
 
 describe("한 달 뒤 정리가 보는 사본 DB 이름", () => {
-  it("작업이 지우는 DB(src/lib/afterCutover.ts syncDbs)를 stop-sync.sh 도 모두 안다", () => {
+  it("작업이 지우는 DB(src/lib/afterCutover.ts copyDbs)를 stop-sync.sh 도 모두 안다", () => {
     const m = /CLOSE_DBS="([^"]+)"/.exec(read("deploy/stop-sync.sh"));
     const { live, ...copies } = syncDbs("X");
     expect(live).toBe("X");
-    expect(m?.[1].split(" ").map((s) => `X${s}`).sort()).toEqual(Object.values(copies).sort());
+    const all = copyDbs("X");
+    expect(m?.[1].split(" ").map((s) => `X${s}`).sort()).toEqual([...all].sort());
+    // 표를 옮기는 동안의 임시 이름(syncMerge.moveDb)과 옛 버전이 쓰던 이름까지
+    for (const n of Object.values(copies)) expect(all).toEqual(expect.arrayContaining([n, moveTemp(n)]));
+    expect(all).toContain("X_old_input_new");
+    expect(all).not.toContain("X");
   });
 });
 

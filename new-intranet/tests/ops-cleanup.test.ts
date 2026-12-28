@@ -16,11 +16,13 @@ const DB = /^DB=(.+)$/m.exec(fs.readFileSync("deploy/config.env", "utf8"))![1].t
 const NONE = "아무것도 지우지 않았습니다";
 
 type Opt = {
-  /** 정리 작업이 돌 때마다의 결과: ok | refuse(지우기 전 거절) | half(지우다 멈춤) | lost(기다리다 끊김, 작업은 계속 돎) */
+  /** 정리 작업이 돌 때마다의 결과: ok | cut(다 마쳤는데 응답만 끊김) | refuse(지우기 전 거절) | early(정리를 시작도 못 하고 실패. 결과를 안 적음) | half(지우다 멈춤) | lost(기다리다 끊김, 작업은 계속 돎) */
   runs: string[];
   answer?: string;
   /** 시작할 때 이미: 지우다 멈춘 표시 / 스케줄러 멈춤 / 올리는 통로 막힘 */
   marked?: boolean; paused?: boolean; blocked?: boolean;
+  /** 앞선 정리가 적은 결과(버킷 closed/result.txt) */
+  result?: string;
   /** 이 글자가 든 gcloud 명령은 권한 오류 */
   deny?: string;
   /** 공개 권한을 빼도 통로가 안 막힘 */
@@ -35,6 +37,7 @@ function stop(o: Opt) {
   const f = (n: string) => path.join(dir, n);
   fs.writeFileSync(f("runs"), o.runs.join("\n") + "\n");
   if (o.marked) fs.writeFileSync(f("mark"), "");
+  if (o.result) fs.writeFileSync(f("result"), o.result);
   if (o.paused) fs.writeFileSync(f("paused"), "");
   if (!o.blocked) fs.writeFileSync(f("open"), "");
   fs.writeFileSync(f("sleep"), `#!/bin/sh\necho "sleep $*" >> "${f("log")}"\n`, { mode: 0o755 });
@@ -46,7 +49,6 @@ function stop(o: Opt) {
 echo "$*" >> "${f("log")}"
 ${o.deny ? `case "$*" in *"${o.deny}"*) echo "PERMISSION_DENIED: or it may not exist (not found)" >&2; exit 1;; esac` : ""}
 ${fakeLock(dir)}case "$*" in
-  "sql databases describe ${DB}_restoring"*) echo NOT_FOUND >&2; exit 1;;
   "scheduler jobs describe"*"value(state)"*) [ -e "${f("paused")}" ] && echo PAUSED || echo ENABLED;;
   "scheduler jobs pause"*) [ ! -e "${f("paused")}" ] || { echo "FAILED_PRECONDITION" >&2; exit 1; }; touch "${f("paused")}";;
   "scheduler jobs resume"*) [ ! -e "${f("lock")}" ] || touch "${f("held")}"; rm -f "${f("paused")}";;
@@ -54,6 +56,8 @@ ${fakeLock(dir)}case "$*" in
   "run services remove-iam-policy-binding"*) [ -e "${f("open")}" ] || { echo "binding not found" >&2; exit 1; }; ${o.stuckOpen ? ":" : `rm -f "${f("open")}"`};;
   "run services add-iam-policy-binding"*) touch "${f("open")}";;
   "storage objects describe"*state/close-started.txt*) [ -e "${f("mark")}" ] || { echo "gs://b/state/close-started.txt not found: 404." >&2; exit 1; };;
+  "storage objects describe"*closed/result.txt*) [ -e "${f("result")}" ] || { echo "gs://b/closed/result.txt not found: 404." >&2; exit 1; };;
+  "storage cat "*closed/result.txt*) cat "${f("result")}";;
   "run jobs executions list"*) [ -e "${f("running")}" ] && s='{}' || s='{"completionTime":"2026-12-28T01:02:03Z"}'; echo "[{\\"metadata\\":{\\"name\\":\\"exec-1\\"},\\"status\\":$s}]";;
   "run jobs describe"*) ${o.noJob ? `echo "Cannot find job" >&2; exit 1` : ":"};;
   "storage ls"*) ${o.files ? `case "$*" in *"/${o.files}"*) echo gs://b/${o.files}x; exit 0;; esac;` : ""} echo "One or more URLs matched no objects." >&2; exit 1;;
@@ -61,7 +65,8 @@ ${fakeLock(dir)}case "$*" in
   "monitoring policies list"*) echo projects/p/alertPolicies/1;;
   "run jobs execute"*)
     r="$(head -n1 "${f("runs")}")"; sed -i 1d "${f("runs")}"
-    case "$r" in ok) rm -f "${f("mark")}";; half) touch "${f("mark")}"; exit 1;; lost) touch "${f("running")}"; exit 1;; *) exit 1;; esac;;
+    id="$*"; id="\${id#*CLOSE_RUN=}"; id="\${id%% *}"; say() { echo "$id $*" > "${f("result")}"; }
+    case "$r" in ok) rm -f "${f("mark")}"; say done;; cut) rm -f "${f("mark")}"; say done; exit 1;; refuse) say refused 새 덤프가 있습니다; exit 1;; half) touch "${f("mark")}"; say half DB 오류; exit 1;; lost) touch "${f("running")}"; exit 1;; *) exit 1;; esac;;
 esac
 exit 0
 `, { mode: 0o755 });
@@ -118,7 +123,9 @@ describe("전환 30일 뒤 정리 스크립트", () => {
     ["지우다 멈춤", { runs: ["half"] }],
     ["억지로 정리하다 멈춤", { runs: ["refuse", "half"], answer: "정리\n" }],
     ["기다리다 끊겼고 작업은 아직 돎", { runs: ["lost"] }],
-    ["앞선 정리가 지우다 멈췄고 이번엔 거절됨", { runs: ["refuse"], marked: true, paused: true, blocked: true }],
+    ["앞선 정리가 지우다 멈췄고 이번엔 거절됨(「정리」를 적지 않음)", { runs: ["refuse"], marked: true, paused: true, blocked: true }],
+    ["앞선 정리가 지우다 멈췄고 이번에도 지우다 멈춤", { runs: ["half", "ok"], answer: "정리\n", marked: true, paused: true, blocked: true }],
+    ["앞선 정리는 끝났고 이번엔 시작도 못 함", { runs: ["early"], result: "setup-1-1 done", paused: true, blocked: true }],
   ] as [string, Opt][])("%s: 둘 다 멈춘 채 두고 다시 실행하게 하며, 안 지웠다고 하지 않는다", (_n, o) => {
     const x = stop(o);
     expect(x.r.status).toBe(1);
@@ -132,6 +139,28 @@ describe("전환 30일 뒤 정리 스크립트", () => {
     expect(x.r.status, x.out).toBe(0);
     expect(x.out).toContain("이어서 정리합니다");
     expect(x.calls).toContain("run services delete");
+  });
+  it("다 지웠는데 기다리던 응답만 끊겼으면 되살리지 않고 이어서 끝낸다", () => {
+    for (const o of [{ runs: ["cut"] }, { runs: ["refuse", "cut"], answer: "정리\n" }, { runs: ["cut"], marked: true, paused: true, blocked: true }]) {
+      const x = stop(o);
+      expect([x.r.status, x.open], x.out).toEqual([0, false]);
+      expect(x.calls).not.toMatch(/scheduler jobs resume|services add-iam-policy-binding/);
+      expect(x.calls).toContain("run services delete");
+      expect(x.out).toContain("정리는 끝까지 됐습니다");
+      expect(x.out).not.toContain(NONE);
+    }
+  });
+  it("지우다 멈춘 뒤 거절되면 까닭을 보이고, 「정리」를 적으면 남은 것을 마저 지운다", () => {
+    const x = stop({ runs: ["refuse", "ok"], answer: "정리\n", marked: true, paused: true, blocked: true });
+    expect(x.r.status, x.out).toBe(0);
+    expect(x.out).toContain("까닭: 새 덤프가 있습니다");
+    expect(x.calls).toContain("CLOSE_ROLLBACK=1,CLOSE_FORCE=1");
+    expect(x.calls).toContain("run services delete");
+  });
+  it("다른 실행이 적은 「끝남」을 이번 정리가 끝난 것으로 보지 않는다(전환을 다시 한 뒤의 정리)", () => {
+    const x = stop({ runs: ["refuse"], result: "setup-1-1 done" });
+    expect([x.r.status, x.open, x.paused], x.out).toEqual([1, true, false]);
+    expect(x.calls).not.toMatch(/ delete /);
   });
   it("표시 파일을 볼 수 없으면(권한) 시작하지 않는다", () => {
     const x = stop({ runs: ["ok"], deny: "storage objects describe" });

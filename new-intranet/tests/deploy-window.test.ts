@@ -124,6 +124,39 @@ describe("워크플로의 「정하기」 단계", () => {
   });
 });
 
+describe("빌드하는 사이 취소된 배포는 접속을 넘기지 않는다", () => {
+  const deploy = workflow.slice(workflow.indexOf("\n  deploy:"));
+  const steps = deploy.split(/\n {6}- /).slice(1);
+  const step = (name: string) => steps.find((s) => s.startsWith(`name: ${name}`))!;
+  /** skips: 다시 볼 때마다의 판정(빈 글 = 올림, FAIL = 읽지 못함) */
+  const go = (name: string, skip: string, ev = "push") => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "off-"));
+    const body = /run: \|\n([\s\S]*?)(\n\n|$)/.exec(step(name))![1].replace(/^ {10}/gm, "").replace(". new-intranet/deploy/common.sh", `. deploy/common.sh; deploy_skip() { echo "skip $*" >> "${dir}/log"; ${skip === "FAIL" ? "return 1" : `printf '${skip}'`}; }; gexists() { :; }; deploy_job() { echo job >> "${dir}/log"; }; shift_traffic() { echo shift >> "${dir}/log"; }`);
+    const r = spawnSync("bash", ["-e", "-c", body], { env: { ...process.env, PROJECT_ID: "", IMAGE: "x", GITHUB_EVENT_NAME: ev, GITHUB_SHA: "abc", GITHUB_ENV: path.join(dir, "env"), GITHUB_STEP_SUMMARY: path.join(dir, "sum") }, encoding: "utf8" });
+    const opt = (f: string) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : "");
+    return { status: r.status, out: r.stdout + r.stderr, log: opt("log"), env: opt("env"), sum: opt("sum") };
+  };
+  it.each([["자동 가져오기 작업 갱신", "job"], ["직원 접속을 새 버전으로 넘기기", "shift"]])("%s: 바꾸기 바로 앞에 차례가 왔을 때와 같은 판단을 한 번 더 한다", (name, act) => {
+    for (const ev of ["push", "schedule", "workflow_dispatch"]) {
+      const ok = go(name, "", ev);
+      expect([ok.status, ok.log, ok.env], ok.out).toEqual([0, `skip ${ev} abc again\n${act}\n`, ""]);
+    }
+    const off = go(name, "뒤에 합친 것이 되돌림");
+    expect([off.status, off.log], off.out).toEqual([0, "skip push abc again\n"]);
+    expect(off.env).toBe("CALLED_OFF=1\n");
+    expect(off.sum).toContain("뒤에 합친 것이 되돌림");
+    expect(off.sum).toContain("넘기지 않았습니다");
+    // 판단에 쓸 것을 읽지 못하면 넘기지 않고 실패로 끝난다
+    const blind = go(name, "FAIL");
+    expect(blind.status).not.toBe(0);
+    expect(blind.log).not.toContain(act);
+  });
+  it("취소됐으면 접속 넘기기와 「운영 배포 완료」를 하지 않고, 작업은 지금 웹에 맞춰 되돌린다", () => {
+    for (const n of ["직원 접속을 새 버전으로 넘기기", "결과"]) expect(step(n)).toMatch(/\n {8}if: steps\.turn\.outputs\.go == 'true' && env\.CALLED_OFF != '1'\n/);
+    expect(step("가져오기 작업·받는 곳을")).toMatch(/if: always\(\) && env\.LOCK_ID != ''/);
+  });
+});
+
 describe("이미 올라간 것·되돌린 것을 다시 올리지 않기(deploy_skip)", () => {
   // 커밋 넷: 처음 → 앱1 → 문서(앱 안 바뀜) → 앱2
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), "skip-"));
@@ -159,7 +192,7 @@ describe("이미 올라간 것·되돌린 것을 다시 올리지 않기(deploy_
     return r.stdout.trim();
   }
   /** fail: 그 글자가 든 gcloud 명령은 실패(권한·일시 오류) */
-  function run(ev: string, sha: string, serving: string, latest: string, fail: string, rollbackAt = "") {
+  function run(ev: string, sha: string, serving: string, latest: string, fail: string, rollbackAt = "", again = "") {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skipbin-"));
     const rev = (c: string) => JSON.stringify({ spec: { containers: [{ env: [{ name: "APP_COMMIT", value: c }] }] } });
     fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
@@ -171,7 +204,7 @@ case "$*" in
   "run revisions describe r-latest"*) echo '${rev(latest)}' ;;
 esac
 `, { mode: 0o755 });
-    return spawnSync("bash", ["-c", `. "${repo}/new-intranet/deploy/common.sh"; deploy_skip "$1" "$2"`, "_", ev, sha], {
+    return spawnSync("bash", ["-c", `. "${repo}/new-intranet/deploy/common.sh"; deploy_skip "$1" "$2" "$3"`, "_", ev, sha, again], {
       env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_ID: "", READ_WAIT_SEC: "0" }, encoding: "utf8",
     });
   }
@@ -215,6 +248,16 @@ esac
     // 급한 것 뒤에 일반 합침(저녁까지 미룸)이 들어와도 급한 것은 올라간다
     expect(skip("push", app2, doc)).toContain("되돌려");
     expect(skip("push", app1, base)).toBe("");
+    git("reset", "-q", "--hard", app2);
+  });
+  it("새 버전을 이미 올려 둔 뒤 다시 볼 때(again)는 그 버전을 「올려 봤는데 접속을 못 받는 것」으로 보지 않고, 취소된 것은 똑같이 거른다", () => {
+    const again = (ev: string, sha: string, serving: string, latest: string) => run(ev, sha, serving, latest, "", "", "again").stdout.trim();
+    for (const ev of ["push", "schedule", "workflow_dispatch"]) expect(again(ev, app2, app1, app2), ev).toBe("");
+    expect(skip("schedule", app2, app1, app2)).toContain("이미 올려 본 버전");
+    git("checkout", "-q", "main");
+    put("new-intranet/a.ts", "1");
+    delete process.env.GIT_COMMITTER_DATE;
+    for (const ev of ["push", "schedule", "workflow_dispatch"]) expect(again(ev, app2, app1, app2), ev).toContain("되돌려 건너뜁니다");
     git("reset", "-q", "--hard", app2);
   });
   it("main 에 없는 커밋은 올리지 않고, 운영과 앞뒤를 견줄 수 없으면 main 의 최신 코드만 올린다", () => {

@@ -1,5 +1,5 @@
 "use server";
-import { audit } from "@/lib/audit";
+import { audit, PASS_CHANGED_NOTE } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireAdminTeam, resumeSession } from "@/lib/session";
 import { deleteMember, insertMember, unlockLogin, updateMember, getMemberByNo, NEXT_LATER, type Demoted, type ShownLeaders } from "@/lib/repo/members";
@@ -94,7 +94,7 @@ export async function saveMember(fd: FormData) {
         shown: shownLeaders(fd),
         gapSeen: fd.get("_gap") === "Y",
         alsoDo: async (c, r) => {
-          await audit(me, { kind: "member", action: "수정", num: no, title: `${v.neo_name} (${cur.neo_id})`, before: r.before, after: await getMemberByNo(no, c), note: pass ? "비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined }, c);
+          await audit(me, { kind: "member", action: "수정", num: no, title: `${v.neo_name} (${cur.neo_id})`, before: r.before, after: await getMemberByNo(no, c), note: pass ? PASS_CHANGED_NOTE : undefined }, c);
           await auditDemoted(me, r.demoted, c);
           if (r.next) await audit(me, { kind: "member", action: "수정", num: r.next.neo_no, title: `${r.next.neo_name} (${r.next.neo_id})`, before: { neo_manager: "" }, after: { neo_manager: r.next.key }, note: `${v.neo_name} 님이 맡던 ${r.next.key} 팀장을 이어받음` }, c);
         },

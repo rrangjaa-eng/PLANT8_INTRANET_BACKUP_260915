@@ -32,6 +32,16 @@ export function syncDbs(live: string) {
     recv: `${live}_recv`,
   };
 }
+/** 표를 한꺼번에 옮기는 동안 앞 자료를 잠깐 두는 DB(scripts/syncMerge.ts moveDb). 도중에 끊기면 남는다 */
+export const moveTemp = (to: string) => `${to}_old`;
+/**
+ * 운영 DB 곁에 생길 수 있는 예전 자료 사본 DB 이름 전부(한 곳): 위 이름들, 옮기는 동안의 임시 이름, 옛 버전이 덤프를 받던 _old_input_new.
+ * 한 달 뒤 정리(sync-job.ts)와 deploy/stop-sync.sh CLOSE_DBS(시험이 같은지 봄), DB 를 되살린 뒤(afterRestore.ts)가 이것을 지운다. keep: 남길 것
+ */
+export function copyDbs(live: string, keep: string[] = []): string[] {
+  const { live: _, ...copies } = syncDbs(live);
+  return [...Object.values(copies).flatMap((n) => [n, moveTemp(n)]), `${live}_old_input_new`].filter((n) => !keep.includes(n));
+}
 /** 지금 연결의 DB 이름(운영 DB). 이름을 환경 변수에서 따로 읽지 않는다 */
 export async function liveDb(db: Db = pool()): Promise<string> {
   return String((await one<{ d: string }>("SELECT DATABASE() d", [], db))?.d ?? "");

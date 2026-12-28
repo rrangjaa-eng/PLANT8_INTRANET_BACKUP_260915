@@ -60,7 +60,9 @@ if [ "${2:-}" = "--role-only" ]; then
   gexists gcloud iam service-accounts describe "$JOB_SA" || { echo "작업 계정이 아직 없습니다. --role-only 없이 먼저 실행하세요."; exit 1; }
   step "가져오기 작업 계정 권한 좁히기"
   job_role
-  echo; echo "완료: 다음 회차(매시 5·20·35·50분) 기록이 「확인」으로 남는지 화면(시스템 설정 > 자료 가져오기·전환)에서 확인하세요."
+  SCHED_OFF="$(sched_off)"
+  if [ -z "$SCHED_OFF" ]; then echo; echo "완료: 다음 회차(매시 5·20·35·50분) 기록이 「확인」으로 남는지 화면(시스템 설정 > 자료 가져오기·전환)에서 확인하세요."
+  else echo; echo "완료: 권한을 좁혔습니다. $SCHED_OFF"; echo "다시 돌기 시작하면 첫 회차 기록이 「확인」으로 남는지 화면(시스템 설정 > 자료 가져오기·전환)에서 확인하세요."; fi
   exit 0
 fi
 
@@ -72,7 +74,9 @@ if [ "${2:-}" = "--job-only" ]; then
   set_lifecycle || echo "  (버킷 보관 기간은 바꾸지 못했습니다. 작업 배포는 계속합니다)"
   deploy_job --image="$WEB_IMAGE"
   follow_web
-  echo; echo "완료: 다음 회차(매시 5·20·35·50분)부터 지금 웹과 같은 코드로 돕니다."
+  SCHED_OFF="$(sched_off)"
+  if [ -z "$SCHED_OFF" ]; then echo; echo "완료: 다음 회차(매시 5·20·35·50분)부터 지금 웹과 같은 코드로 돕니다."
+  else echo; echo "완료: 작업은 지금 웹과 같은 코드입니다. $SCHED_OFF"; fi
   exit 0
 fi
 
@@ -154,17 +158,9 @@ SCHED_ARGS=(--location="$REGION" --schedule="5-59/15 * * * *" --time-zone=Asia/S
   --http-method=POST --oauth-service-account-email="$JOB_SA")
 if gexists gcloud scheduler jobs describe "$JOB" --location="$REGION"; then
   gcloud scheduler jobs update http "$JOB" "${SCHED_ARGS[@]}" >/dev/null
-  # 꺼져 있던 것은 켜지 않는다: 누군가 일부러 껐거나(까닭은 이 스크립트가 알 수 없다) DB 되살리기가 도중에 멈춰 꺼 둔 것이다(표시 DB 는 deploy/restore-db.sh 가 만든다).
-  # 끈 사람이 켤 때까지 그대로 두고, 가져오기가 멈춘 줄 모르고 넘어가지 않게 여기와 맨 끝 안내에 적는다
-  SCHED_STATE="$(gcloud scheduler jobs describe "$JOB" --location="$REGION" --format='value(state)')"
-  if [ "$SCHED_STATE" = PAUSED ]; then
-    if gexists gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE"; then
-      SCHED_OFF="DB 되살리기가 끝나지 않아(${HOLD_DB}) 15분 실행을 켜지 않습니다. docs/operations.md 「DB 되살리기가 도중에 멈췄을 때」를 보세요."
-    else
-      SCHED_OFF="15분 자동 실행은 꺼져 있던 그대로 두었습니다. 끈 까닭이 끝났으면 켜세요: gcloud scheduler jobs resume $JOB --location=$REGION"
-    fi
-    echo "  $SCHED_OFF"
-  fi
+  # 꺼져 있던 것은 켜지 않는다(common.sh sched_off). 가져오기가 멈춘 줄 모르고 넘어가지 않게 여기와 맨 끝 안내에 적는다
+  SCHED_OFF="$(sched_off)"
+  [ -z "$SCHED_OFF" ] || echo "  $SCHED_OFF"
 else
   gcloud scheduler jobs create http "$JOB" "${SCHED_ARGS[@]}" >/dev/null
 fi

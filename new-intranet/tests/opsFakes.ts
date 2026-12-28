@@ -46,14 +46,14 @@ export const fakeLockCurl = (dir: string, swapTo = "") => fakeCurl(dir, `fs.exis
 /** 끝난 가져오기 회차 하나가 든 목록. 도는 회차가 없다는 답은 빈 목록이 아니라 이것이다(실제로는 끝난 회차가 늘 있다) */
 export const DONE_RUNS = JSON.stringify([{ metadata: { name: "exec-1" }, status: { completionTime: "2026-12-28T01:02:03Z" } }]);
 /** state: 되살리기 기록(버킷 state/restore.txt)의 앞선 내용, sqlBusy: 도는 Cloud SQL 작업이 있음, sched: 자동 가져오기의 처음 상태(멈추기·켜기 명령대로 바뀐다), saves: 진행 중 저장 건수를 물을 때마다의 답, steal: 그 글자가 든 명령 때 다른 창이 잠금을 이어받음, who: 「사라진 입력」 목록 파일(null 이면 못 받음), resumeLies: 자동 가져오기가 켜졌는데도 켜기 명령은 실패로 답함 */
-export type RestoreStart = { hold?: boolean; noLive?: boolean; lock?: string; state?: string; sqlBusy?: boolean; sched?: string; saves?: string[]; steal?: string; who?: string | null; resumeLies?: boolean };
+export type RestoreStart = { hold?: boolean; noLive?: boolean; lock?: string; state?: string; sqlBusy?: boolean; sched?: string; saves?: string[]; steal?: string; who?: string | null; resumeLies?: boolean; /** 비우기 전 운영 DB 의 한 달 뒤 정리를 마친 때(null 이면 받아 둔 파일이 없음) */ closed?: string | null };
 const WHO = '"사람","홍길동","3","2026-12-19"\n"사람","김","1","2026-12-20"\n"계정","이, 신입","수정","2026-12-21"\n"끝","","",""\n';
 /** 앞선 되살리기가 남긴 기록 한 벌 */
 export const restoreState = (stage: string, o: Record<string, string> = {}) =>
   Object.entries({ stage, sched: "ENABLED", stopped: "1", run: "restore-1-1", files: "gs://b/restore/first", backup: "777", what: '"2026-12-20 15:00"', ...o }).map(([k, v]) => `${k}=${v}\n`).join("");
 /**
  * 가짜 gcloud(부른 인자를 log 에 적는다)로 되살리기 스크립트를 돌린다. Cloud SQL DB 는 dbs 폴더의 파일로 흉내 낸다:
- * databases create/delete/describe 가 그 파일을 만들고·지우고·본다(없으면 NOT_FOUND). failOn 글자가 든 명령은 실패한다
+ * databases create/delete/list 가 그 파일을 만들고·지우고·늘어놓는다. failOn 글자가 든 명령은 실패한다
  */
 export function runRestore(args: string[], answer = "", failOn = "", start: RestoreStart = {}) {
   const f = restoreFakes(failOn, start);
@@ -79,12 +79,13 @@ export function restoreFakes(failOn = "", start: RestoreStart = {}) {
   const fail = failOn ? `case "$*" in *"${failOn}"*) echo 실패 >&2; exit 1;; esac\n` : "";
   fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
 echo "$*" >> "${log}"
-[ "$1 $2 $3" != "storage cp -" ] || cat > "${dir}/in"
+[ "$1 $2 $3" != "storage cp -" ] || { cat > "${dir}/in"; [[ "$4" != *-closed.sql ]] || cat "${dir}/in" >> "${log}"; }
 ${steal}${fail}${fakeLock(dir)}case "$*" in
   "storage cp - "*/state/restore.txt) cp "${dir}/in" "${state}"; cat "${dir}/in" >> "${dir}/states"; exit 0;;
   "storage cat "*/state/restore.txt) [ -e "${state}" ] && { cat "${state}"; exit 0; }; echo "ERROR: The following URLs matched no objects or files" >&2; exit 1;;
   "storage rm "*/state/restore.txt) rm -f "${state}"; exit 0;;
   "storage cat "*-saves-*) head -1 "${saves}"; sed -i 1d "${saves}"; exit 0;;
+  "storage cat "*-closed.csv) ${start.closed === null ? "exit 1" : `printf '%s\\n' ${start.closed ? `'"${start.closed}"' ` : ""}'"끝"'; exit 0`};;
   "storage cat "*-lost-who.csv) ${start.who === null ? "exit 1" : `cat "${dir}/who"; exit 0`};;
   "scheduler jobs resume"*) echo ENABLED > "${sched}"; ${start.resumeLies ? "echo FAILED_PRECONDITION >&2; exit 1" : "exit 0"};;
   "scheduler jobs pause"*) echo PAUSED > "${sched}"; exit 0;;
@@ -94,8 +95,8 @@ ${steal}${fail}${fakeLock(dir)}case "$*" in
 esac
 case "$1 $2 $3" in
   "sql databases create") touch "${dbs}/$4"; echo op-1; exit 0;;
-  "sql databases delete") [ -e "${dbs}/$4" ] && { rm -f "${dbs}/$4"; exit 0; }; echo "NOT_FOUND: database does not exist" >&2; exit 1;;
-  "sql databases describe") [ -e "${dbs}/$4" ] && exit 0; echo "NOT_FOUND: database does not exist" >&2; exit 1;;
+  "sql databases delete") [ -e "${dbs}/$4" ] && { rm -f "${dbs}/$4"; exit 0; }; echo "HTTPError 404: Not Found" >&2; exit 1;;
+  "sql databases list") ls "${dbs}"; exit 0;;
 esac
 case "$*" in
   *"executions list"*) echo '${DONE_RUNS}'; exit 0;;
@@ -173,7 +174,7 @@ else if (cmd.startsWith("run services describe")) {
 } else if (cmd.startsWith("secrets versions describe latest")) console.log("projects/1/secrets/x/versions/" + s.secrets[flag("secret")]);
 else if (cmd.startsWith("secrets versions add")) { fs.readFileSync(0); s.secrets[a[3]]++; save(); console.log("projects/1/secrets/x/versions/" + s.secrets[a[3]]); }
 else if (cmd.startsWith("secrets versions access")) console.log("pw" + a[3]);
-else if (cmd.startsWith("sql databases describe")) { if (!s.dbs.includes(a[3])) { console.error("NOT_FOUND"); process.exit(1); } }
+else if (cmd.startsWith("sql databases list")) console.log(["mysql", ...s.dbs].join("\\n"));
 else if (cmd.startsWith("sql databases create")) { s.dbs.push(a[3]); save(); }
 else if (cmd.startsWith("sql databases delete")) { s.dbs = s.dbs.filter((d) => d !== a[3]); save(); }
 else if (cmd.startsWith("run jobs executions list")) { const back = ${JSON.stringify(opt.jobBack ?? "")}; if (back) { s.job = back; save(); } const env = ${JSON.stringify(opt.onRuns ?? null)}; if (env) { Object.assign(s.env, env); s.rev++; save(); } console.log(${JSON.stringify(DONE_RUNS)}); }
@@ -217,7 +218,7 @@ export function deployFn(cmd: string, o: { lock?: string; stolen?: boolean; mark
 echo "$*" >> "${dir}/log"
 ${o.readFail ? `case "$*" in "run jobs"*"${LOCK} "*) echo UNAVAILABLE >&2; exit 1 ;; esac` : ""}
 ${fakeLock(dir)}case "$*" in
-  "sql databases describe ${HOLD} "*) ${o.hold === "fail" ? "echo UNAVAILABLE >&2; exit 1" : o.hold ? ":" : "echo NOT_FOUND >&2; exit 1"} ;;
+  "sql databases list"*) ${o.hold === "fail" ? "echo UNAVAILABLE >&2; exit 1" : `printf '%s\\n' mysql ${DB} ${o.hold ? HOLD : `${HOLD}_x`}`} ;;
   "run services describe ${UPLOAD} "*) ${orNone(upload)} ;;
   "run services update ${UPLOAD} "*) ${o.stuck ? "echo 뜨지못함 >&2; exit 1" : `touch "${dir}/up"`} ;;
   "run revisions describe u-1 "*) [ -e "${dir}/up" ] && echo '${rev}' || echo '${up}' ;;

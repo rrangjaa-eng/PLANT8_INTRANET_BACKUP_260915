@@ -6,7 +6,8 @@
 #    정리 회차가 다른 회차와 겹치면 건너뛰지 않고 실패로 끝난다. 30일이 안 됐거나, 확인하지 않은 예전 쪽 입력 경고가 있거나, 예전 쪽 자료 비교를 마치지 못했으면(확인 중·비교 실패) 작업이 멈추고,
 #    그래도 정리하려면 확인 글자를 적어야 한다. 아무것도 지우기 전에 멈춘 것이 확인되면 이 스크립트가 끈 자동 실행과 올리는 통로를 함께 되살리고(처음부터 꺼져 있던 자동 실행은 그대로 둔다),
 #    지우다 멈췄거나 알 수 없으면 둘 다 멈춘 채 둔다(반쯤 정리된 자료에 새 회차·새 덤프가 들어오지 않게). 그때는 이 스크립트를 다시 돌린다.
-#    지우기 시작했는지는 작업이 첫 삭제 바로 앞에 쓰고 다 마치면 지우는 버킷 파일 state/close-started.txt 로 안다(scripts/sync-job.ts).
+#    어디까지 됐는지는 기다리던 응답이 아니라 작업이 버킷에 남긴 두 파일로 안다(scripts/sync-job.ts closeAfterCutover): state/close-started.txt 가 있으면 지우다 멈춘 것,
+#    없고 closed/result.txt 가 이번 실행의 「done」이면 끝난 것, 둘 다 아니면 지우기 전이다. 지우다 멈춘 뒤 거절되면(새 덤프가 있는 때 등) 까닭을 보이고, 확인 글자를 적으면 남은 것을 마저 지운다.
 # 2) 스케줄러·작업·받는 곳·토큰·계정을 지운다. 3) 예전 서버(EC2)는 바꾸지 않는다(사용자 결정 2026-12-17). 받는 곳과 토큰이 없으면 서버의 보내기는 닿지 않는다.
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
@@ -36,11 +37,22 @@ remove() { # remove <이름> <있는지 확인 명령...> -- <삭제 명령...>
 # 지금 실행 중인 동기화가 있는가. 확인할 수 없으면(권한·네트워크 오류) 멈춘다. 작업이 이미 없으면 「없음」
 ERR_FILE="$(mktemp)"
 CLOSE_MARK="$BUCKET/state/close-started.txt"
-# 정리가 지우기를 시작했는가: yes(지우다 멈춤) · no(아직 안 지움) · unknown(확인 못 함)
-close_state() {
-  local out
-  if out="$(gcloud storage objects describe "$CLOSE_MARK" --format='value(name)' 2>&1)"; then echo yes; return 0; fi   # 숫자를 꼭 적는다: 끝날 때(trap) 부르면 빈 return 은 스크립트의 실패 값을 돌려준다
-  if ! grep -qiE "permission|forbidden|unauthenticated|403" <<<"$out" && grep -qiE "NOT_FOUND|not found|no such object|does not exist|matched no objects" <<<"$out"; then echo no; else echo unknown; fi
+CLOSE_RESULT="$BUCKET/closed/result.txt"
+CLOSE_RUN=""   # 이번 실행의 이름. 작업이 결과에 함께 적어, 앞선 실행이 남긴 결과와 가른다
+# 정리가 어디까지 됐는지 읽는다. CLOSE_STATE = no(아직 안 지움) · half(지우다 멈춤) · done(이번에 끝남) · before(앞선 실행이 끝냄) · unknown(확인 못 함),
+# CLOSE_HOW·CLOSE_WHY = 이번 회차가 적은 결과(done·refused·half)와 까닭. 시작 표시를 먼저 본다: 작업은 「done」을 적은 뒤에 표시를 지우므로 둘 다 없으면 시작하지 않은 것이다
+read_close() {
+  local rc=0 got run how why
+  CLOSE_STATE=unknown; CLOSE_HOW=""; CLOSE_WHY=""
+  gtry gcloud storage objects describe "$CLOSE_MARK" || rc=$?
+  case "$rc" in 0) CLOSE_STATE=half ;; 2) ;; *) return 0 ;; esac   # 숫자를 꼭 적는다: 끝날 때(trap) 부르면 빈 return 은 스크립트의 실패 값을 돌려준다
+  rc=0; gtry gcloud storage objects describe "$CLOSE_RESULT" || rc=$?
+  if [ "$rc" = 2 ]; then [ "$CLOSE_STATE" = half ] || CLOSE_STATE=no; return 0; fi
+  [ "$rc" = 0 ] && got="$(gcloud storage cat "$CLOSE_RESULT")" || return 0
+  read -r run how why <<<"$got" || true
+  if [ -n "$CLOSE_RUN" ] && [ "$run" = "$CLOSE_RUN" ]; then CLOSE_HOW="$how"; CLOSE_WHY="$why"; fi
+  [ "$CLOSE_STATE" != half ] || return 0
+  if [ "$how" != done ]; then CLOSE_STATE=no; elif [ -n "$CLOSE_HOW" ]; then CLOSE_STATE=done; else CLOSE_STATE=before; fi
 }
 # 아직 돌고 있는(또는 확인할 수 없는) 회차가 있는가. 기다리다 끊겨도 정리 작업은 계속 돌 수 있다
 maybe_running() { local r; r="$(running_execs 2>/dev/null)" || return 0; [ -n "$r" ]; }
@@ -51,11 +63,11 @@ PAUSED=0; CLOSED=0; STARTED=0; KEEP=0; WAS_PAUSED=0
 undo() {
   local state=no
   [ "$PAUSED$CLOSED$KEEP$WAS_PAUSED" != 0000 ] || return 0
-  if [ "$KEEP" = 1 ]; then state=yes
-  elif [ "$STARTED" = 1 ]; then if maybe_running; then state=unknown; else state="$(close_state)"; fi; fi
+  if [ "$KEEP" = 1 ]; then state=half
+  elif [ "$STARTED" = 1 ]; then if maybe_running; then state=unknown; else read_close; state="$CLOSE_STATE"; fi; fi
   if [ "$state" != no ]; then
     echo
-    if [ "$state" = yes ]; then echo "  정리를 하다 멈췄습니다. 일부는 이미 지워졌습니다."
+    if [ "$state" != unknown ]; then echo "  정리를 하다 멈췄습니다. 일부는 이미 지워졌습니다."
     else echo "  어디까지 지웠는지 확인하지 못했습니다(정리 작업이 아직 돌고 있거나 권한·네트워크 문제). 일부가 지워졌을 수 있습니다."; fi
     echo "  15분 자동 실행과 예전 서버의 올리는 통로는 멈춘 채 둡니다. 원인을 본 뒤 이 스크립트를 다시 실행하면 이어서 정리합니다: bash deploy/stop-sync.sh $PROJECT_ID"
     return 0
@@ -98,8 +110,11 @@ running_now() {
 }
 
 echo "■ 0/3 전환 뒤 30일 정리(사진·예전 자료 사본·비밀번호 지문·버킷 덤프 지우기)"
-case "$(close_state)" in
-  yes) KEEP=1; echo "  앞선 정리가 지우다 멈춘 상태입니다. 이어서 정리합니다." ;;
+read_close
+CLOSE_RUN="$LOCK_ID"
+case "$CLOSE_STATE" in
+  half) KEEP=1; echo "  앞선 정리가 지우다 멈춘 상태입니다. 이어서 정리합니다." ;;
+  before) KEEP=1; echo "  앞선 정리가 자료는 다 지웠습니다. 남은 것이 없는지 다시 보고 이어서 끝냅니다." ;;
   unknown) echo "  앞선 정리가 도중에 멈췄는지 확인하지 못했습니다($CLOSE_MARK, 권한·네트워크 문제일 수 있습니다). 아무것도 바꾸지 않고 멈춥니다."; stop_here ;;
 esac
 # 정리 회차가 15분 정기 회차와 겹치면 정리가 돌지 못한다. 정기 회차부터 멈추고, 돌고 있는 회차가 끝났는지 본 뒤 정리한다
@@ -133,11 +148,11 @@ close_upload() {
   echo "  예전 서버의 올리는 통로를 막았습니다. 올라오던 것이 끝나도록 5분 기다립니다."
   sleep 300   # 받는 곳 한 요청의 시간 제한(Cloud Run 기본값 300초, common.sh deploy_upload 는 따로 정하지 않음)
 }
-# 정리 작업이 지우는 것(예전 자료 사본 DB·버킷 폴더) 가운데 남은 것을 줄마다 하나씩. 보지 못하면 실패. DB 이름 끝은 src/lib/afterCutover.ts syncDbs 와 같다
-CLOSE_DBS="_aws _aws_new _cutover _old_input _recv"
+# 정리 작업이 지우는 것(예전 자료 사본 DB·버킷 폴더) 가운데 남은 것을 줄마다 하나씩. 보지 못하면 실패. DB 이름 끝은 src/lib/afterCutover.ts copyDbs 와 같다
+CLOSE_DBS="_aws _aws_old _aws_new _aws_new_old _cutover _cutover_old _old_input _old_input_old _recv _recv_old _old_input_new"
 close_left() {
   local dbs s p rc
-  dbs="$(gcloud sql databases list --instance="$INSTANCE" --format='value(name)')" || return 1
+  dbs="$(db_names)" || return 1
   for s in $CLOSE_DBS; do if grep -qx "$DB$s" <<<"$dbs"; then echo "DB $DB$s"; fi; done
   while read -r p; do
     rc=0; gtry gcloud storage ls "$BUCKET/$p" || rc=$?
@@ -145,20 +160,36 @@ close_left() {
   done < <(jq -r '.folders[] | select(.close) | .prefix' "$(dirname "$0")/bucket-folders.json")
 }
 CLEANED="올리는 통로를 막은 뒤 0단계에서 지웠습니다"
-run_close() { STARTED=1; locked gcloud run jobs execute "$JOB" --region="$REGION" --wait --update-env-vars="$1"; }
+# 정리 회차를 한 번 돌린다. 끝났으면 0. 실패로 답하면 실제로 어떻게 됐는지 다시 읽는다(CLOSE_STATE): 다 마친 뒤 응답만 끊긴 것도 끝난 것이다
+run_close() {
+  STARTED=1
+  ! locked gcloud run jobs execute "$JOB" --region="$REGION" --wait --update-env-vars="$1,CLOSE_RUN=$CLOSE_RUN" || return 0
+  echo
+  CLOSE_STATE=unknown
+  ! maybe_running || return 1
+  read_close
+  if [ "$CLOSE_STATE" = done ]; then echo "  기다리던 응답이 실패로 왔지만 정리는 끝까지 됐습니다."; return 0; fi
+  # 아무것도 지우지 않은 것이 확실하면 되살려도 된다(「앞선 실행이 끝냄」이 전환을 다시 하기 전의 것이었던 때)
+  [ "$CLOSE_STATE" != no ] || KEEP=0
+  return 1
+}
 if gexists gcloud run jobs describe "$JOB" --region="$REGION"; then
   running_now
   close_upload
   if ! run_close "CLOSE_ROLLBACK=1"; then
-    echo
-    echo "  정리 작업이 멈췄습니다. 작업 기록(Cloud Run > 작업 > $JOB > 로그)의 마지막 「[sync] 실패:」 줄이 까닭입니다."
-    # 이미 지우기 시작했거나 알 수 없으면 묻지 않고 멈춘다(on_exit 가 사정을 알린다)
-    if maybe_running || [ "$(close_state)" != no ]; then stop_here; fi
+    if [ -n "$CLOSE_WHY" ]; then echo "  정리 작업이 멈췄습니다. 까닭: $CLOSE_WHY"
+    else echo "  정리 작업이 멈췄습니다. 작업 기록(Cloud Run > 작업 > $JOB > 로그)의 마지막 「[sync] 실패:」 줄이 까닭입니다."; fi
+    # 물어서 이어 갈 수 있는 것은 지우기 전에 거절된 때뿐이다. 이번에 지우다 멈췄거나 알 수 없으면 묻지 않고 멈춘다(on_exit 가 사정을 알린다)
+    case "$CLOSE_STATE/$CLOSE_HOW" in
+      no/*) ;;
+      half/refused) echo "  앞선 정리가 이미 일부를 지워, 이 까닭은 기다려도 풀리지 않을 수 있습니다(지워진 자료와는 비교할 수 없음). '정리'라고 입력하면 비교하지 않고 남은 것을 마저 지웁니다." ;;
+      *) stop_here ;;
+    esac
     echo "  (전환이 끝나지 않았거나, 30일이 안 됐거나, 전환 뒤 예전 인트라넷 입력 경고를 설정 화면에서 「확인함」으로 적지 않았거나, 예전 인트라넷 자료 비교를 마치지 못했거나, DB를 되살리는 중인 때)"
-    echo "  전환은 끝났고 까닭을 확인했는데도 지금 정리하려면 '정리'라고 입력하세요. 다른 것을 입력하면 아무것도 지우지 않고 멈춥니다."
+    echo "  전환은 끝났고 까닭을 확인했는데도 지금 정리하려면 '정리'라고 입력하세요. 다른 것을 입력하면 더 지우지 않고 멈춥니다."
     read -r -p "> " ANSWER || ANSWER=""
     [ "$ANSWER" = "정리" ] || { echo "멈췄습니다."; stop_here; }
-    run_close "CLOSE_ROLLBACK=1,CLOSE_FORCE=1" || { echo "정리하지 못했습니다(전환이 끝나지 않았으면 정리할 수 없습니다)."; stop_here; }
+    run_close "CLOSE_ROLLBACK=1,CLOSE_FORCE=1" || { echo "정리하지 못했습니다(전환이 끝나지 않았으면 정리할 수 없습니다).${CLOSE_WHY:+ 까닭: $CLOSE_WHY}"; stop_here; }
   fi
   KEEP=1   # 다 지웠다. 이 뒤에 멈추면 자동 실행·통로를 되살리지 않고 다시 실행하게 한다
 else

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { DB, LOCK, PROJECT, UPLOAD, common, deployFn, fakeLock, fakeLockCurl, read, rotate, workflow } from "./opsFakes";
+import { DB, HOLD, LOCK, PROJECT, UPLOAD, common, deployFn, fakeLock, fakeLockCurl, read, rotate, workflow } from "./opsFakes";
 
 describe("배포·비밀 바꾸기·되살리기가 겹치지 않게(운영 잠금 하나)", () => {
   const WEB = "deploy_service --image=x --no-traffic --tag=candidate", JOB = "deploy_job --image=x";
@@ -67,7 +67,7 @@ describe("배포·비밀 바꾸기·되살리기가 겹치지 않게(운영 잠�
         bad.push(`${f}:${i + 1}`);
       });
     expect(bad).toEqual([]);
-    expect(workflow).toMatch(/common\.sh\n\s+shift_traffic\n/);
+    expect(workflow).toMatch(/common\.sh\n\s+if deploy_called_off; then exit 0; fi\n\s+shift_traffic\n/);
     expect(workflow).not.toMatch(/--to-latest/);
   });
   it("관리팀 계정 복구는 잠금을 쥐고, 가장 새 판이 아니라 운영 웹이 쓰는 판의 DB 비밀번호를 읽는다. 처음 설치 말고는 어디서도 가장 새 판을 읽지 않는다", () => {
@@ -87,7 +87,7 @@ describe("배포·비밀 바꾸기·되살리기가 겹치지 않게(운영 잠�
   it("운영 웹·가져오기 작업·비밀번호를 바꾸는 스크립트는 모두 잠금을 얻고, 끝날 때 푼다", () => {
     for (const f of fs.readdirSync("deploy").filter((x) => x.endsWith(".sh") && x !== "common.sh")) {
       const sh = read(`deploy/${f}`).split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
-      if (!/deploy_service|deploy_job|run services (update|delete)|run jobs (update|delete|execute)|sql databases delete|retain-password|db_pass/.test(sh)) continue;
+      if (!/deploy_service|deploy_job|run services (update|delete)|run jobs (update|delete|execute)|sql databases delete|db_delete|retain-password|db_pass/.test(sh)) continue;
       expect(sh, f).toMatch(/lock_take \w+ \|\| exit 1/);
       expect(sh, f).toMatch(/lock_drop/);
     }
@@ -97,7 +97,7 @@ describe("배포·비밀 바꾸기·되살리기가 겹치지 않게(운영 잠�
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "unlock-"));
       fs.writeFileSync(path.join(dir, "lock"), "deploy-1-1");
       fakeLockCurl(dir, swapTo);
-      fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash\n${fakeLock(dir)}case "$*" in "sql databases describe"*) ${hold ? "exit 0" : "echo NOT_FOUND >&2; exit 1"} ;; esac\n`, { mode: 0o755 });
+      fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash\n${fakeLock(dir)}case "$*" in "sql databases list"*) echo ${hold ? HOLD : "mysql"} ;; esac\n`, { mode: 0o755 });
       const r = spawnSync("bash", ["deploy/unlock.sh", PROJECT], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, READ_WAIT_SEC: "0" }, input, encoding: "utf8" });
       return { ...r, left: fs.existsSync(path.join(dir, "lock")) };
     };
@@ -238,7 +238,7 @@ const s = JSON.parse(fs.readFileSync(${JSON.stringify(st)})); const save = () =>
 const say = (o) => console.log(typeof o === "string" ? o : JSON.stringify(o)); const none = () => { console.error("NOT_FOUND"); process.exit(1); };
 const no = () => { console.error("실패"); process.exit(1); };
 ${fake}`);
-  fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash\necho "$*" >> "${log}"\n${fakeLock(dir)}case "$*" in "sql databases describe"*) echo NOT_FOUND >&2; exit 1 ;; esac\nexec node "${dir}/fake.js" "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash\necho "$*" >> "${log}"\n${fakeLock(dir)}case "$*" in "sql databases list"*) echo mysql; exit 0 ;; esac\nexec node "${dir}/fake.js" "$@"\n`, { mode: 0o755 });
   fakeLockCurl(dir);
   const r = spawnSync("bash", [`deploy/${file}`, PROJECT, ...args], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, READ_WAIT_SEC: "0", LOCK_WAIT_SEC: "0" }, input, encoding: "utf8" });
   return { ...r, dir, calls: fs.readFileSync(log, "utf8"), left: fs.existsSync(path.join(dir, "lock")), now: JSON.parse(fs.readFileSync(st, "utf8")) };

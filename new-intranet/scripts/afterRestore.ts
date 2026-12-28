@@ -7,11 +7,12 @@
  *      자료를 바꾸던 도중(또는 멈춘 것을 다시 예약한 때)이면 자료가 일부만 바뀐 것이라 「멈춤」으로 두어 저장을 계속 막는다.
  *   3. 가져오기의 견줄 기준 DB: 운영 DB 만 돌아가고 기준은 최신이라, 그 사이 예전 인트라넷에서 바뀐 것을 이미 반영한 것으로 본다.
  *      지워 두면 다음 회차가 그때 반영한 덤프로 다시 만든다(sync-job.ts work). 전환 뒤 감시가 견주는 자료도 같은 까닭으로 지운다.
+ * 한 달 뒤 정리를 마친 뒤였으면 그 사실은 되살린 자료에 없으므로 restore-db.sh 가 비우기 전에 받아 두었다가 다시 적는다(common.sh closed_query·closed_sql).
  * 여러 번 돌려도 된다(도중에 멈춰 다시 돌림).
  */
 import { exec, nowKst, pool } from "../src/lib/db";
 import { getCutover } from "../src/lib/cutover";
-import { liveDb, syncDbs } from "../src/lib/afterCutover";
+import { copyDbs, liveDb, syncDbs } from "../src/lib/afterCutover";
 import { cutAllSessions } from "../src/lib/repo/members";
 
 export const RESTORED_CANCEL = "DB를 되살려 그때의 전환 예약이 돌아왔기에 취소했습니다. 전환하려면 다시 예약하세요.";
@@ -26,7 +27,8 @@ export async function afterRestore(log: (m: string) => void = console.log) {
     await exec("UPDATE app_cutover SET status = ?, finished_at = ?, message = ? WHERE id = 1", [half ? "broken" : "canceled", nowKst(), half ? RESTORED_BROKEN : RESTORED_CANCEL]);
     log(`되살린 뒤: ${half ? RESTORED_BROKEN : RESTORED_CANCEL}`);
   }
-  const names = syncDbs(await liveDb());
-  for (const n of [names.base, names.stage]) await pool().query(`DROP DATABASE IF EXISTS \`${n}\``);
+  // 전환 직후 사진과 비교를 마친 예전 쪽 자료는 남긴다: 되살린 뒤에도 화면이 보고, 감시가 다시 견줄 때 쓴다(sync-job.ts seeOldDumps)
+  const live = await liveDb(), { snapshot, oldInput } = syncDbs(live);
+  for (const n of copyDbs(live, [snapshot, oldInput])) await pool().query(`DROP DATABASE IF EXISTS \`${n}\``);
   log("되살린 뒤: 가져오기의 견줄 기준을 비움(다음 회차가 그때 반영한 자료로 다시 만듦)");
 }

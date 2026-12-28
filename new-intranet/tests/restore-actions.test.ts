@@ -47,6 +47,7 @@ import { loginAction, logoutAllAction } from "@/app/login/actions";
 import { ackOldInputAction, cancelCutoverAction, requestCutoverAction } from "@/app/(app)/settings/sync/actions";
 import { applySchemaOnStart } from "@/instrumentation-node";
 import { schemaFiles } from "@/lib/schema";
+import { SECRETS_OK } from "@/lib/settings";
 import { reqCut, TEST_REF } from "./cutover-req";
 
 const ID = "__t_hold", PASS = "right-pass-1", BY = { neo_id: "__t", neo_name: "시험" };
@@ -88,7 +89,6 @@ beforeEach(async () => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  globalThis.__plant8SchemaReady = undefined;
 });
 afterAll(async () => {
   if (up) {
@@ -197,23 +197,38 @@ describe("되살리는 동안 서버 동작 (로컬 DB)", () => {
 });
 
 describe("되살리는 도중 새로 켜진 서버 (로컬 DB)", () => {
-  it("되살리는 동안에는 표를 맞추지 않고 준비 안 됨으로 둔다. 풀린 뒤에는 맞춘다", async (ctx) => {
+  it("되살리는 동안에는 표를 맞추지 않고 건너뛰었다고 남긴다. 풀린 뒤에는 맞춘다", async (ctx) => {
     if (!up) return ctx.skip();
-    vi.spyOn(console, "log").mockReturnValue(undefined);
-    await applySchemaOnStart();
-    globalThis.__plant8SchemaReady = undefined;
+    const log = vi.spyOn(console, "log").mockReturnValue(undefined);
+    /** 이번에 켜며 남긴 글: 표 맞추기를 건너뛰었나, 끝까지 갔나(비밀 칸 확인은 맨 끝에 한다) */
+    const start = async () => {
+      log.mockClear();
+      await applySchemaOnStart();
+      const said = log.mock.calls.map((c) => String(c[0]));
+      return { skipped: said.some((m) => m.includes("표 맞추기를 건너뜁니다")), end: said.includes(SECRETS_OK) };
+    };
+    await start();
     // 표 맞추기가 돌았는지: 지문을 비워 두면 표 맞추기가 다시 채운다
     const file = schemaFiles().find((f) => f.file !== "000_app_migration.sql")!.file;
     const sha = async () => (await one<{ sha: string | null }>("SELECT sha FROM app_migration WHERE file = ?", [file]))!.sha;
     await exec("UPDATE app_migration SET sha = NULL WHERE file = ?", [file]);
     await mark(HOLD_SUFFIX, true);
-    await applySchemaOnStart();
-    expect([await sha(), globalThis.__plant8SchemaReady]).toEqual([null, undefined]);
+    expect(await start()).toEqual({ skipped: true, end: false });
+    expect(await sha()).toBeNull();
     // 표는 되살리기 스크립트가 따로 맞춘다(deploy/common.sh migrate_db). 풀린 뒤 켜진 서버는 여느 때처럼 스스로 맞춘다
     await mark(HOLD_SUFFIX, false);
-    await applySchemaOnStart();
-    expect(globalThis.__plant8SchemaReady).toBe(true);
+    expect(await start()).toEqual({ skipped: false, end: true });
     expect(await sha()).toBeTruthy();
+  });
+  it("표 맞추기가 실패하면 서버를 멈춘다(덜 맞춘 채 켜지지 않는다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const log = vi.spyOn(console, "log").mockReturnValue(undefined);
+    vi.stubEnv("SQL_DIR", path.join(os.tmpdir(), "__없는_sql_폴더"));
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => { throw new Error("exit"); });
+    await expect(applySchemaOnStart()).rejects.toThrow("exit");
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(log.mock.calls.flat()).not.toContain(SECRETS_OK);
   });
   it("더할 표가 있는 새 버전은 켜지지 않는다", async (ctx) => {
     if (!up) return ctx.skip();

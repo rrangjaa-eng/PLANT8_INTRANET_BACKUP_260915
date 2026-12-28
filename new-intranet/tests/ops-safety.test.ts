@@ -137,7 +137,9 @@ describe("예전 서버 업로드 통로·15분 실행", () => {
   });
   it("setup-sync.sh 는 꺼져 있던 15분 실행을 켜지 않는다(돌려 보는 시험은 ops-steps)", () => {
     const sh = read("deploy/setup-sync.sh");
-    expect(sh).toMatch(/gexists gcloud sql databases describe "\$HOLD_DB"/);
+    // 되살리기가 안 끝나 꺼 둔 것인지까지 보는 한 곳(common.sh sched_off)을 쓴다
+    expect(sh).toMatch(/SCHED_OFF="\$\(sched_off\)"/);
+    expect(read("deploy/common.sh")).toMatch(/\nsched_off\(\) \{[\s\S]*?db_has "\$HOLD_DB"/);
     expect(sh.split("\n").filter((l) => /^\s*(locked |gtry |retry )?gcloud scheduler jobs resume/.test(l))).toEqual([]);
   });
 });

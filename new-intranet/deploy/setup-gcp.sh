@@ -33,7 +33,7 @@ half() {
 }
 if [ "$DEPLOY_ONLY" = 1 ]; then
   gcloud config set project "$PROJECT_ID" >/dev/null
-  if gexists gcloud sql databases describe "$INSTALL_DB" --instance="$INSTANCE"; then half; fi
+  if db_exists "$INSTALL_DB"; then half; fi
   echo "DB는 건드리지 않고 7~8단계(권한·배포)만 실행합니다."
 else
 if [ -z "$DUMP" ]; then
@@ -85,11 +85,11 @@ if ! gexists gcloud sql instances describe "$INSTANCE"; then
     --database-flags=character_set_server=utf8mb4,default_time_zone=+09:00
 fi
 # DB가 이미 있으면 처음 설치가 아니다(앱 서비스만 지워진 경우 등). 덮기 전에 멈춘다
-if gexists gcloud sql databases describe "$DB" --instance="$INSTANCE"; then
-  if gexists gcloud sql databases describe "$INSTALL_DB" --instance="$INSTANCE"; then half; fi
+if db_exists "$DB"; then
+  if db_exists "$INSTALL_DB"; then half; fi
   already "DB($DB)가 이미 있어 처음 설치로 덮지 않고 멈춥니다."
 fi
-gexists gcloud sql databases describe "$INSTALL_DB" --instance="$INSTANCE" || gcloud sql databases create "$INSTALL_DB" --instance="$INSTANCE"
+db_exists "$INSTALL_DB" || gcloud sql databases create "$INSTALL_DB" --instance="$INSTANCE"
 gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --collation=utf8mb4_0900_ai_ci
 if ! gexists gcloud secrets describe "$SECRET_DB_PASS"; then
   openssl rand -base64 24 | tr -d '\n' | gcloud secrets create "$SECRET_DB_PASS" --data-file=- --replication-policy=automatic

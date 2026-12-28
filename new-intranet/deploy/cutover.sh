@@ -43,5 +43,7 @@ gcloud run jobs execute "$JOB" --region="$REGION" --wait \
   esac; }
 echo
 echo "끝났습니다. 이제 새 인트라넷에 입력을 시작해도 됩니다."
-echo "자동 가져오기 작업은 그대로 두었습니다. 30일 동안 예전 인트라넷에 입력이 들어오는지 15분마다 살핍니다(시스템 설정 > 자료 가져오기·전환)."
+SCHED_OFF="$(sched_off)"
+if [ -z "$SCHED_OFF" ]; then echo "자동 가져오기 작업은 그대로 두었습니다. 30일 동안 예전 인트라넷에 입력이 들어오는지 15분마다 살핍니다(시스템 설정 > 자료 가져오기·전환)."
+else echo "전환 뒤 30일 동안 예전 인트라넷에 입력이 들어오는지 살펴야 하는데, 자동 실행이 돌아야 살핍니다. $SCHED_OFF"; fi
 echo "$(date -d '+30 days' '+%Y-%m-%d' 2>/dev/null || echo '30일') 이후에 정리합니다: bash deploy/stop-sync.sh $PROJECT_ID"

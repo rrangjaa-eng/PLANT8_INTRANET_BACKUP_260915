@@ -11,11 +11,6 @@ import { applySchema, pendingSchema } from "./lib/schema";
 import { logError } from "./lib/log";
 import { SECRETS_OK, sealStoredSecrets } from "./lib/settings";
 
-declare global {
-  // eslint-disable-next-line no-var
-  var __plant8SchemaReady: boolean | undefined;
-}
-
 export async function applySchemaOnStart() {
   try {
     // 되살리는 동안에는 운영 DB 가 잠깐 없어 잠금·상태를 물을 수 없다. 전환 중인지는 applySchema 가 잠금을 쥔 뒤에 본다
@@ -28,7 +23,7 @@ export async function applySchemaOnStart() {
       });
       if (pending.length) throw new Error("DB 를 되살리는 중이라 표를 바꿀 수 없습니다. 되살리기가 끝난 뒤 다시 켜거나 배포하세요");
       console.log("[schema] DB 되살리는 중이라 표 맞추기를 건너뜁니다");
-      return; // /api/ready 는 준비 안 됨(503)으로 답한다
+      return;
     }
     await applySchema(pool(), (m) => console.log(`[schema] ${m}`));
   } catch (e) {
@@ -45,6 +40,4 @@ export async function applySchemaOnStart() {
   } catch (e) {
     logError("settings", "비밀 칸을 암호로 바꾸지 못함", e);
   }
-  // 여기까지 와야 준비된 서버다. /api/ready 가 이 표시를 본다(묶음이 나뉘어도 같은 값을 보게 globalThis 에 둔다)
-  globalThis.__plant8SchemaReady = true;
 }

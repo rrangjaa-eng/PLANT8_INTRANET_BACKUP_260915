@@ -26,6 +26,8 @@ LOCK_JOB="${SERVICE}-lock"
 LOCK_ID="${LOCK_ID:-}"
 # 되살리기로 사라진 입력의 변경 기록을 되살린 DB 에 다시 넣을 때 제목 앞에 붙이는 표시(restore-db.sh). 글자는 src/lib/restoreHold.ts RESTORE_LOST_MARK 와 같다
 LOST_MARK="[되살리기로 사라짐] "
+# 비밀번호를 바꾼 변경 기록의 메모(lost_who_query). 글자는 src/lib/audit.ts PASS_CHANGED_NOTE 와 같다
+PASS_NOTE="비밀번호를 바꿨습니다(값은 남기지 않음)."
 # 그 기록을 받아 두는 임시 표와 다시 넣는 SQL(restore-db.sh finish 가 되살린 DB 에서 돌린다).
 # 기록은 번호(id)까지 그대로 받아 그 번호로 다시 넣는다. 번호가 같은 기록인지로 견주므로 같은 초·같은 내용의 기록이 여럿이어도 건수가 맞고,
 # 여러 번 되살리거나 도중에 멈춰 다시 돌려도 같은 기록이 두 번 들어가지 않는다
@@ -111,7 +113,7 @@ SELECT '계정', w.title, w.what, w.at FROM (
          CASE $(printf "$after" neo_auth neo_auth) WHEN '1' THEN '로그인 허용' WHEN '0' THEN '로그인 차단' END,
          CONCAT('팀 ', $(printf "$after" neo_subteam neo_subteam)),
          CONCAT('결재 역할 ', $(printf "$after" neo_manager neo_manager)),
-         CASE WHEN JSON_EXTRACT(m.d, '\$.note') LIKE '%비밀번호를 바꿨습니다%' THEN '비밀번호 바꿈' END), ',', ' ') what
+         CASE WHEN JSON_EXTRACT(m.d, '\$.note') LIKE '%${PASS_NOTE}%' THEN '비밀번호 바꿈' END), ',', ' ') what
     FROM (SELECT t.title, t.action, DATE_FORMAT(t.created_at, '%Y-%m-%d %H:%i') at, CASE WHEN JSON_VALID(t.detail) THEN t.detail END d
             FROM ${LOST_TABLE} t WHERE t.lost = 1 AND t.kind = 'member') m) w
  WHERE w.what <> ''
@@ -145,6 +147,24 @@ DELETE FROM app_setting WHERE k IN ($(_keep_in));
 INSERT INTO app_setting (${KEEP_COLS}) SELECT ${KEEP_COLS} FROM ${KEEP_TABLE} t WHERE t.k <> '_none';
 COMMIT;
 DROP TABLE ${KEEP_TABLE};
+SQL
+}
+# 한 달 뒤 정리(sync-job.ts closeAfterCutover)를 마친 때. 이 사실은 되살아나는 운영 DB 안에만 있어, 정리 전 시각으로 되살리면 정리로 지운 예전 비밀번호 지문·떠 둔 업체 계좌가
+# 돌아오고 정리는 안 한 것이 된다. 정리는 다시 돌릴 수 없다(가져오기 작업을 지웠다). 그래서 비우기 전에 받아 두었다가 되살린 DB 에 그 결과를 다시 적는다. 마친 적이 없으면 표시 줄(끝)만 있다
+closed_query() { echo "SELECT DATE_FORMAT(closed_at, '%Y-%m-%d %H:%i:%s') FROM app_cutover WHERE id = 1 AND status = 'done' AND closed_at IS NOT NULL UNION ALL SELECT '끝'"; }
+#   closed_sql <정리를 마친 때>
+# 지우는 것은 scripts/sync-job.ts clearPasswordNotes·clearPartnerKeep, src/lib/cutover.ts noteCutoverClosed 와 같다(tests/after-restore.test.ts 가 실제로 돌린다).
+# 전환이 끝나지 않은 때로 되살렸으면 아무것도 하지 않는다: 멈춘 전환을 다시 할 때 그 지문과 떠 둔 계좌를 쓴다
+closed_sql() {
+  local done="EXISTS (SELECT 1 FROM app_cutover c WHERE c.id = 1 AND c.status = 'done')"
+  cat <<SQL
+START TRANSACTION;
+DELETE FROM app_cutover_pass WHERE ${done};
+DELETE FROM app_partner_account_keep WHERE ${done};
+UPDATE app_partner_info SET com_name = NULL, base_name = NULL, has_base = 0 WHERE ${done};
+UPDATE app_sync_state SET old_input_sig = NULL WHERE id = 1 AND ${done};
+UPDATE app_cutover SET closed_at = '$1' WHERE id = 1 AND status = 'done' AND closed_at IS NULL;
+COMMIT;
 SQL
 }
 # 올리는 코드의 커밋. 웹·가져오기 작업·받는 곳에 APP_COMMIT 으로 넣어 화면과 「운영이 main 보다 뒤처졌나」 확인이 쓴다.
@@ -381,7 +401,7 @@ _lock_checked() {
   local rc=1 i
   [ "$1" != restore ] || return 0
   for i in 1 2 3; do
-    rc=0; gtry gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE" --project="$PROJECT_ID" || rc=$?
+    rc=0; db_has "$HOLD_DB" || rc=$?
     [ "$rc" != 2 ] || return 0
     [ "$rc" != 0 ] || break
     [ "$i" = 3 ] || sleep "${READ_WAIT_SEC:-10}"
@@ -449,10 +469,10 @@ latest_commit() {
   rev_commit "$rev"
 }
 
-# 이 커밋을 운영에 올리지 않아도 되는 까닭(한 줄). 올려야 하면 빈 값. 관문(배포 시각 확인)과 배포 작업이 차례를 얻은 바로 뒤, 두 번 부른다:
+# 이 커밋을 운영에 올리지 않아도 되는 까닭(한 줄). 올려야 하면 빈 값. 관문(배포 시각 확인), 배포 작업이 차례를 얻은 바로 뒤, 새 버전을 다 만든 뒤(deploy_called_off)에 부른다:
 # 배포는 한 번에 하나씩 돌지만 먼저 시작한 쪽이 먼저 끝난다는 보장이 없어, 기다리는 사이 더 새 커밋이 올라갔을 수 있다.
 # 운영 버전이나 main 을 끝내 읽지 못하면 실패한다(배포를 멈춤): 모르는 채 올리면 더 새 버전을 옛 코드로 덮을 수 있다
-#   deploy_skip <이벤트> <올리려는 커밋>   (저장소 커밋 기록이 있는 폴더에서)
+#   deploy_skip <이벤트> <올리려는 커밋> [again]   (저장소 커밋 기록이 있는 폴더에서)   again = 이 배포가 새 버전을 이미 올려 둔 뒤 다시 봄
 deploy_skip() {
   local ev="$1" sha="$2" run new main at root c paths=(new-intranet .github/workflows/deploy-intranet.yml)
   root="$(git -C "$_COMMON_DIR" rev-parse --show-toplevel)"
@@ -489,12 +509,23 @@ deploy_skip() {
   if [ -n "$at" ] && [ "$(git -C "$root" log -1 --first-parent --format=%ct "$sha" -- "${paths[@]}")" -le "$at" ]; then
     printf '이전 버전으로 되돌리기(%s) 전에 합쳐진 코드라 저절로 올리지 않습니다. 고친 코드를 합치면 자동으로 올라가고, 그대로 올리려면 Run workflow.' "$(TZ=Asia/Seoul date -d "@$at" '+%m월 %d일 %H:%M')"; return
   fi
-  [ "$ev" = schedule ] || return 0
+  [ "$ev" = schedule ] && [ "${3:-}" != again ] || return 0
   # 이미 올려 본 코드인데 접속을 받지 않는다 = 시험 접속에서 멈췄거나 배포가 도중에 끊겼다. 정해진 배포가 문제 있는 버전을 날마다 저절로 다시 올리지 않는다
   new="$(tryread latest_commit)" || { echo "가장 새로 만든 버전을 확인하지 못해 배포하지 않습니다(운영은 그대로). 잠시 뒤 Run workflow 로 다시 돌리세요." >&2; return 1; }
   if _known "$new" && [ "$new" != "$run" ] && _same "$new" "$sha"; then
     printf '이미 올려 본 버전(%s)인데 직원 접속을 받고 있지 않습니다(시험 접속 실패 또는 배포가 도중에 멈춤). 저절로 다시 올리지 않습니다. 앞선 실행의 기록을 본 뒤 다시 올리려면 Run workflow.' "${new:0:7}"
   fi
+}
+
+# 자동 배포가 가져오기 작업이나 직원 접속을 바꾸기 바로 앞에 부른다: 빌드하고 시험하는 몇 분 사이 main 에서 이 커밋이 취소됐으면 0(바꾸지 않고 알림), 그대로면 1.
+# 취소한 커밋은 운영과 같은 코드라 배포를 건너뛰므로, 여기서 넘기면 취소한 코드가 운영에 남는다. 읽지 못하면 멈춘다(운영은 기존 버전 그대로)
+deploy_called_off() {
+  local why
+  why="$(deploy_skip "$GITHUB_EVENT_NAME" "$GITHUB_SHA" again)" || exit 1
+  [ -n "$why" ] || return 1
+  echo "$why"
+  printf '### 배포를 멈춤\n새 버전을 만들었지만 직원 접속을 넘기지 않았습니다(운영은 기존 버전 그대로). %s\n' "$why" >> "$GITHUB_STEP_SUMMARY"
+  echo "CALLED_OFF=1" >> "$GITHUB_ENV"
 }
 
 # 버킷 보관 기간. 옛 비밀번호·계좌가 든 파일이 기한 없이 남지 않게 한다. 그 폴더에 파일을 만드는 스크립트(setup-sync.sh·restore-db.sh)가 만들기 전에 부른다. 폴더마다 날수는 deploy/bucket-folders.json 한 곳에서 읽는다.
@@ -738,6 +769,48 @@ gtry() {
   fi
   printf '%s\n' "$out" >&2
   return 1
+}
+
+# 운영 인스턴스에 그 이름의 DB 가 있나. 있으면 0, 없으면 2, 목록을 읽지 못하면 1(gtry 와 같은 뜻).
+# describe 로 하나를 물어 오류 글로 「없음」을 가리지 않는다: 그 글(HTTPError 404 등)은 gcloud 판마다 다르다. 목록에서 똑같은 이름을 찾는다
+db_names() { gcloud sql databases list --instance="$INSTANCE" --project="$PROJECT_ID" --format='value(name)'; }
+db_has() {
+  local all
+  all="$(db_names)" || return 1
+  grep -qxF -- "${1:--}" <<<"$all" || return 2
+}
+# if 로 묻는 곳이 쓴다: 읽지 못하면 「없음」으로 넘겨짚지 않고 멈춘다(gexists 와 같음)
+db_exists() {
+  local rc=0
+  db_has "$1" || rc=$?
+  [ "$rc" != 0 ] || return 0
+  [ "$rc" != 2 ] || return 1
+  echo "확인하지 못했습니다: DB 목록  (권한·네트워크 문제일 수 있습니다. 아무것도 새로 만들지 않고 멈춥니다)" >&2
+  exit 1
+}
+# 15분 자동 실행이 지금 저절로 돌지 않으면 그 까닭과 할 일 한 줄, 켜져 있으면 빈 값. 「다음 회차가 살핀다」고 알리기 전에 실제 상태를 본다.
+# 꺼져 있는 것은 켜지 않는다: 누군가 일부러 껐거나(까닭은 스크립트가 알 수 없다) DB 되살리기가 도중에 멈춰 꺼 둔 것이다
+sched_off() {
+  local st rc=0
+  if ! st="$(gcloud scheduler jobs describe "$JOB" --location="$REGION" --format='value(state)')" || [ -z "$st" ]; then
+    echo "15분 자동 실행이 켜져 있는지 확인하지 못했습니다. 콘솔 → Cloud Scheduler 에서 $JOB 의 상태를 보세요."; return 0
+  fi
+  [ "$st" != ENABLED ] || return 0
+  db_has "$HOLD_DB" || rc=$?
+  case "$rc" in
+    0) echo "DB 되살리기가 끝나지 않아(${HOLD_DB}) 15분 실행을 켜지 않습니다. docs/operations.md 「DB 되살리기가 도중에 멈췄을 때」를 보세요." ;;
+    2) echo "15분 자동 실행은 꺼져 있던 그대로 두었습니다. 끈 까닭이 끝났으면 켜세요: gcloud scheduler jobs resume $JOB --location=$REGION" ;;
+    *) echo "15분 자동 실행은 꺼져 있던 그대로 두었습니다. DB 되살리기가 끝나지 않아 꺼 둔 것인지는 확인하지 못했습니다. 잠시 뒤 다시 확인하세요." ;;
+  esac
+}
+# 잠금이 내 것일 때 DB 지우기. 지웠으면 0, 처음부터 없으면 2, 못 지웠으면 1. 지운 답만 끊긴 것은 목록을 다시 보고 가린다
+db_delete() {
+  local rc=0
+  db_has "$1" || rc=$?
+  [ "$rc" = 0 ] || return "$rc"
+  locked gcloud sql databases delete "$1" --instance="$INSTANCE" --project="$PROJECT_ID" --quiet >/dev/null && return 0
+  rc=0; db_has "$1" || rc=$?
+  [ "$rc" = 2 ] || return 1
 }
 
 # 운영 DB 보호 설정 확인. 자동 배포와 손 배포가 새 버전을 올리기 전에 부른다.

@@ -9,7 +9,7 @@
  * 그 아이디가 없으면: 관리팀 계정을 새로 만든다(이름은 「관리팀」. 로그인 뒤 직원 현황에서 고친다).
  * 다른 직원·자료는 건드리지 않는다. 한 일은 변경 기록에 남긴다. 비밀번호는 명령줄에 남지 않게 환경 변수로만 받는다.
  */
-import { audit } from "../src/lib/audit";
+import { audit, PASS_CHANGED_NOTE } from "../src/lib/audit";
 import { pool } from "../src/lib/db";
 import { getMemberById, insertMember, MEMBER_VER, NEXT_LATER, updateMember } from "../src/lib/repo/members";
 import { verOf } from "../src/lib/ver";
@@ -40,7 +40,7 @@ export async function recoverAdmin(id: string, pass: string): Promise<{ created:
     const { vacant } = await updateMember(cur.neo_no, verOf(cur, MEMBER_VER), { neo_name: cur.neo_name ?? "", neo_mail: cur.neo_mail ?? "", ...ADMIN }, {
       pass,
       next: NEXT_LATER,
-      alsoDo: (c, r) => audit(ACTOR, { kind: "member", action: "수정", num: cur.neo_no, title: `${cur.neo_name} (${cur.neo_id})`, before: shown(r.before), after: ADMIN, note: "복구 명령으로 관리팀 계정으로 되돌리고 비밀번호를 새로 정함(값은 남기지 않음)." }, c),
+      alsoDo: (c, r) => audit(ACTOR, { kind: "member", action: "수정", num: cur.neo_no, title: `${cur.neo_name} (${cur.neo_id})`, before: shown(r.before), after: ADMIN, note: `복구 명령으로 관리팀 계정으로 되돌리고 ${PASS_CHANGED_NOTE}` }, c),
     });
     return { created: false, before: { neo_name: cur.neo_name, neo_subteam: cur.neo_subteam, neo_manager: cur.neo_manager, neo_auth: cur.neo_auth }, vacant };
   }

@@ -32,6 +32,11 @@ const MAX_VALUE = 500;
 export const isAccountKey = (k: string) => /account/i.test(k);
 /** 열람 기록 이름 */
 export const VIEW_ACTION = "열람";
+/**
+ * 있는 직원의 비밀번호를 바꾼 기록의 메모. 값은 남기지 않으므로 이 글이 바꿨다는 유일한 흔적이다.
+ * DB 되살리기가 이 글로 「되돌아간 비밀번호」를 찾는다(deploy/common.sh PASS_NOTE. 둘이 같은지와 바꾸는 곳이 모두 쓰는지는 tests/restore-hold.test.ts)
+ */
+export const PASS_CHANGED_NOTE = "비밀번호를 바꿨습니다(값은 남기지 않음).";
 /** 로그인하지 못한 기록의 작업 이름: 비밀번호를 틀림 / 잠긴 계정. 그 아이디를 쓴 적이 있다는 뜻이 아니다(members.idWasUsed) */
 export const LOGIN_FAIL = "로그인 실패";
 export const LOGIN_LOCKED = "로그인 잠김";
