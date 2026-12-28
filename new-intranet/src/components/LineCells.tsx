@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ClashNote } from "./ClashNote";
 import { useKeepGroup, useKeptValue, useSettled } from "./keepGroup";
 import { GoneOption } from "./GoneOption";
@@ -78,17 +78,27 @@ export function LineBody({ form, show = 0, children }: { form: string; show?: nu
 /** 종이에 찍는 칸의 값. 적는 칸은 브라우저가 정한 폭을 차지하고 넘친 글자를 자르므로, 인쇄에서는 칸을 빼고(globals.css) 이 글자를 찍는다 */
 const Printed = ({ n, children }: { n?: boolean; children: string }) => <span className={n ? "printonly n" : "printonly"}>{children}</span>;
 
-const Hold = createContext<(on: boolean) => void>(() => {});
+/** 줄 안의 부품(LineCells)이 줄에 알리는 것. hold: 검색 조건에 맞지 않아도 보인다. lock: 줄을 저장하는 중이다 */
+const Row = createContext<{ hold: (on: boolean) => void; lock: (on: boolean) => void }>({ hold: () => {}, lock: () => {} });
 const Hidden = createContext(false);
 /**
  * 표에서 바로 고치는 줄. out: 지금 검색 조건에 맞지 않는 줄이다. 화면에서 숨기되, 적던 내용이 있거나 저장하는 동안이면 보인다.
+ * 줄 하나를 저장하는 동안은 그 줄만 만지지 못하게 한다(LineBody 와 같은 까닭): 그때 고친 값과 「그 값으로」는 보낸 저장에 들지 않아 화면과 저장된 값이 달라졌다.
  * 예전엔 서버가 조건에 맞는 줄만 그려, 고치던 줄의 업체명·분류를 다른 사람이 바꾸면 줄째로 없어지며 적던 내용이 말없이 사라졌다(2차 검토 5).
  */
 export function LineRow({ id, out, className, children }: { id?: string; out: boolean; className?: string; children: React.ReactNode }) {
   const [held, hold] = useState(false);
+  const [busy, lock] = useState(false);
+  const row = useMemo(() => ({ hold, lock }), []);
+  // 잠갔던 줄이 풀리면 초점을 누른 단추로 되돌린다(다른 칸으로 옮겨 가 있으면 그대로). 잠금이 정말 풀린 뒤라야 옮겨지므로 줄 안이 아니라 여기서 한다
+  const tr = useRef<HTMLTableRowElement>(null), sent = useRef(false);
+  useEffect(() => {
+    if (!busy && sent.current && document.activeElement === document.body) tr.current?.querySelector<HTMLButtonElement>(".row-save")?.focus({ preventScroll: true });
+    sent.current = busy;
+  }, [busy]);
   const off = out && !held;
   useEffect(() => { if (!off) rowsChanged(); }, [off]);
-  return <Hold.Provider value={hold}><Hidden.Provider value={off}><tr id={id} className={className} hidden={off} data-keep-own="">{children}</tr></Hidden.Provider></Hold.Provider>;
+  return <Row.Provider value={row}><Hidden.Provider value={off}><tr ref={tr} id={id} className={className} hidden={off} data-keep-own="" aria-busy={busy || undefined} inert={busy}>{children}</tr></Hidden.Provider></Row.Provider>;
 }
 /**
  * LineRow 안에서 고르거나 누르는 것은 이 안에 둔다: 줄이 숨으면 함께 없앤다.
@@ -242,8 +252,9 @@ export function LineCells(props: Props) {
   }, [dirty, props.form]);
 
   const held = dirty || busy || shown.has(props.num);
-  const hold = useContext(Hold);
+  const { hold, lock } = useContext(Row);
   useLayoutEffect(() => hold(held), [hold, held]);
+  useLayoutEffect(() => { lock(busy); return () => lock(false); }, [lock, busy]);
 
   const set = (k: Exclude<keyof Vals, "c1" | "n1" | "adj">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);

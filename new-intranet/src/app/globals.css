@@ -920,7 +920,7 @@ td.n.plus { color: #1e7a12; }
 html { scroll-padding-bottom: calc(var(--dock-h, 0px) + var(--toast-h, 0px)); }
 /* 화면 아래에 떠 있는 안내(Toast)가 있는 동안 그 높이만큼 쪽 끝을 비운다: 끝까지 내려도 겹쳐 표시한 노란 칸이 안내에 가려 있지 않게 */
 @media screen { body { padding-bottom: var(--toast-h, 0px); } }
-.new-row[inert], .lines-tbl tbody[inert] { opacity: .6; }
+.lines-tbl tr[inert], .lines-tbl tbody[inert] { opacity: .6; }
 .row-toast-x { margin-left: 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; padding: 0 2px; }
 /* 실행가 화면을 찍을 때: 아래 자리·순서 단추·선택 칸·단추 줄은 화면 조작용이라 뺀다 */
 @media print { .toasts, .line-dock, .line-move, .lines-bar, .lines-tbl .pick-cell > *, .lines-tbl .new-row, .adjust-pick:not(:has(:checked)) { display: none !important; } }

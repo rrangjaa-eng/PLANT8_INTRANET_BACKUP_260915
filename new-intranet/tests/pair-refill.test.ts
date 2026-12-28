@@ -12,6 +12,8 @@ import { DateInput } from "@/components/DateInput";
 import { EDITED, FORM_SAVED, groupsOf, keptOf } from "@/components/keepGroup";
 import { EventDates, PoFields } from "@/components/ProjectPairs";
 import { TaxRulesEditor } from "@/components/TaxRulesEditor";
+import { AmountInput } from "@/components/AmountInput";
+import { StartMoney } from "@/components/StartMoney";
 import type { TaxRule } from "@/lib/taxFormula";
 import type { Po } from "@/lib/po";
 import { mount } from "./runHooks";
@@ -136,6 +138,30 @@ describe("행사 시작·종료일 다시 채우기", () => {
     a.update({ start: "2027-04-01", end: "2027-04-02" });
     expect(datesNow(a)).toEqual(["2027-04-01", "2027-04-02"]);
     expect(a.clash()).toBeUndefined();
+  });
+});
+
+describe("화면이 미리 넣은 금액 (삼-03)", () => {
+  const at = (start: number) => ({ name: "price", label: "금액", start });
+  const now = (x: { all: () => { type: unknown; props: Record<string, any> }[] }) => x.all().find((e) => e.type === AmountInput)!.props.value;
+  /** 답을 못 받은 등록에서 보낸 것(FormKeeper 가 담는 꼴) */
+  const sent = (x: { form: HTMLFormElement }) => JSON.parse(JSON.stringify(keptOf(groupsOf(x.form)[0].it, true)));
+  it("답을 못 받은 등록은 손대지 않은 금액도 보낸 값 그대로 되돌리고, 화면이 새 잔액을 보내도 바꾸지 않는다. 적던 글로는 남기지 않는다", () => {
+    const a = open(StartMoney, at(500));
+    expect(a.kept()).toBeNull();
+    const k = sent(a);
+    expect(k.text).toBe("");
+    const b = open(StartMoney, at(200));
+    expect(groupsOf(b.form)[0].g.put(k.orig, k.mine, k.open, true)).toBe(true);
+    expect(now(b)).toBe("500");
+    b.update(at(100));
+    expect(now(b)).toBe("500");
+  });
+  it("저장된 것이 없다고 확인된 뒤(보낸 등록이 아님)에는 손대지 않은 금액이 새 잔액을 따른다", () => {
+    const k = sent(open(StartMoney, at(500)));
+    const b = open(StartMoney, at(200));
+    b.refill(k);
+    expect(now(b)).toBe("200");
   });
 });
 

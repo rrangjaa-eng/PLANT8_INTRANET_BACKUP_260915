@@ -65,6 +65,10 @@ type Rec = {
    * 첫 전송이 실패했으면 그 표는 저장과 함께 되돌아가 다시 쓸 수 있다(lib/once.ts).
    */
   once?: string;
+  /**
+   * 그 표로 이미 보냈는데 저장됐는지 모른다. 이때는 손대지 않은 칸까지 보낸 값 그대로 채운다: 화면이 넣은 기본값(오늘 날짜·남은 잔액·다음 순서 등)이 그사이 달라지면
+   * 고치지 않고 다시 눌러도 서버가 다른 내용으로 보고 하나 더 등록할지 물었다. 저장되지 않은 것이 확인되면(주소의 free, action.freeNote) 푼다
+   */ sent?: boolean;
   /** 다른 화면에 두고 떠난 때(KEY_AWAY 에 둔 것만). 기한을 폼마다 센다 */ left?: number;
   /** 누른 저장 단추의 이름·값·글자: 하나 더 등록하겠다고 하면 같은 단추로 다시 보낸다 */ by?: [name: string, value: string, text: string];
 };
@@ -179,6 +183,8 @@ const labelOf = (el: El) => {
   const tags = Array.from(el.labels ?? []).map((l) => (words(l).trim() ? words(l) : l.contains(el) ? "" : l.textContent)).join(" ");
   return [by, el.getAttribute("aria-label"), tags, el.title, el.getAttribute("placeholder")].map((t) => (t ?? "").replace(/\*/g, "").replace(/\s+/g, " ").trim()).find(Boolean) ?? "이름 없는 칸";
 };
+/** 보냈는데 저장됐는지 모르는 등록의 표 (Rec.sent) */
+const sentOnce = new Set<string>();
 /** 지금 채울 수 없는 칸인가. 묶음(fieldset)째 잠긴 것까지 본다(disabled 속성은 그 칸에 직접 단 것만 안다) */
 const locked = (el: El) => el.matches(":disabled");
 
@@ -194,14 +200,15 @@ function snapshot(form: HTMLFormElement): Rec {
     const text = locked(el) || (orig !== undefined && sameField(orig, v, el.name)) ? undefined : `${labelOf(el)}: ${shown(el, type, v) || "(빈칸)"}`;
     fields.push([key, typeof v === "string" ? v : el.value, typeof v === "boolean" ? v : null, orig, clashes.has(el), text]);
   });
-  const groups = nokeep ? [] : groupsOf(form).flatMap(({ it }) => keptOf(it) ?? []);
+  const once = onceInput(form)?.value || undefined;
+  const sent = !!once && sentOnce.has(once);
+  const groups = nokeep ? [] : groupsOf(form).flatMap(({ it }) => keptOf(it, sent) ?? []);
   const forms = posts();
   const marks = forms.map(markOf);
   const at = forms.indexOf(form);
   const { ident, names } = marks[at];
-  const once = onceInput(form)?.value || undefined;
   const who = whoNow() || undefined;
-  return { path: location.pathname, query: withoutFlash(location.search.slice(1)), title: document.title.split(" · ")[0], mark: { ident, names, ord: ordOf(marks, at) }, fields, groups, pass, once, who };
+  return { path: location.pathname, query: withoutFlash(location.search.slice(1)), title: document.title.split(" · ")[0], mark: { ident, names, ord: ordOf(marks, at) }, fields, groups, pass, once, sent, who };
 }
 
 const onceInput = (form: HTMLFormElement) => {
@@ -368,6 +375,7 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
   const miss = (why: Why, text?: string) => left.push(...because(why, [text ?? ""]));
   const once = onceInput(form);
   if (once && rec.once && form !== other?.form) giveOnce(form, rec.once);
+  if (rec.once && rec.sent) sentOnce.add(rec.once); // 화면을 새로 읽었으면 이 창의 기억에는 없다
   let changed = false;
   let missing = 0;
   const saved = new Map(rec.fields.map((f) => [f[0], f]));
@@ -375,7 +383,7 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
   const seen = new Set<string>();
   /** 무엇을 보고 고른 것인지(data-of)를 뺀 이름표: 건은 있는데 그사이 요청이 다시 올라왔거나 날짜가 바뀌었다 */
   const rows = new Set<string>();
-  const both = togetherClash(form, saved);
+  const both = rec.sent ? new Set<string>() : togetherClash(form, saved);
   each(form, (el, key, type) => {
     if (type === "password" && !el.value && !other?.own.has(el) && rec.pass.some(([n]) => n === el.name)) {
       if (!decided.has(key)) notePass(el);
@@ -398,7 +406,7 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
     if (!d) {
       const server = savedNow(now, mine, base.get(el));
       const whole = both.has(el.dataset.together ?? ""); // 함께 정하는 칸이 겹쳤다: 내가 안 고친 칸도 내 것으로 둔다
-      const m = whole ? { value: mine, clash: sameField(mine, server, el.name) ? undefined : server } : f[3] === undefined ? { value: mine } : mergeMine<string | boolean>(f[3], mine, server, (a, b) => sameField(a, b, el.name), f[4]);
+      const m = whole ? { value: mine, clash: sameField(mine, server, el.name) ? undefined : server } : rec.sent || f[3] === undefined ? { value: mine } : mergeMine<string | boolean>(f[3], mine, server, (a, b) => sameField(a, b, el.name), f[4]);
       d = { fill: Object.is(m.value, now) && m.clash === undefined ? null : m.value };
       decided.set(key, d);
       base.set(el, server); // 다음 저장의 기준값
@@ -409,7 +417,7 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
     }
     if (d.fill === null || now === d.fill) return;
     if (!canHold(el, type, d.fill)) {
-      if (el instanceof HTMLSelectElement && f[5]) addGone(el, d.fill as string, valueText(el, f[5]));
+      if (el instanceof HTMLSelectElement && (f[5] || rec.sent)) addGone(el, d.fill as string, f[5] ? valueText(el, f[5]) : String(d.fill));
       else {
         miss("option", f[5]);
         missing++;
@@ -440,7 +448,7 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
       decided.set(key, d);
       if (other?.own.has(hit.it)) continue;
       try {
-        const r = hit.g.put(x.orig, x.mine, x.open);
+        const r = hit.g.put(x.orig, x.mine, x.open, rec.sent);
         if (r) {
           changed = true;
           unfold(form);
@@ -480,23 +488,41 @@ function leaveOf(rec: Rec, why: "form" | "away") {
   const now = Date.now();
   const others = [...awayOf(rec.who).filter((r) => slotOf(r) !== slot), { ...rec, left: now }];
   store(KEY_AWAY, { fmt: FMT, at: now, path: rec.path, who: rec.who, texts: [], main: null, others });
+  watchAway();
 }
 /** 이 사람이 다른 화면에 두고 온 것 가운데 아직 채워도 되는 것 */
 function awayOf(who?: string): Rec[] {
   const p = load(KEY_AWAY);
   return p && !stale(p) && p.who === who ? inTime(p.others, Date.now()) : [];
 }
-/** 적던 화면이 아닌가. 업체·리저브처럼 고치는 대상이나 새 양식을 주소 조건(edit=번호·new=1)으로 여는 화면은 경로가 같아도 다른 화면일 수 있다 */
-const elsewhere = (r: Rec) => r.path !== location.pathname || (r.query !== undefined && r.query !== withoutFlash(location.search.slice(1)) && !formOf(r));
+let expiring: ReturnType<typeof setTimeout> | undefined;
+/** 두고 온 것의 기한이 지나는 때마다 「다시 열면 채웁니다」를 거둔다: 예전엔 화면을 옮길 때만 봐, 화면을 그대로 두면 지난 약속이 남았다 */
+function watchAway() {
+  clearTimeout(expiring);
+  const who = whoNow();
+  if (!who) return; // 로그인 화면: 누구의 것인지 모른다
+  const all = awayOf(who);
+  expireLeft(all.map(slotOf));
+  if (all.length) expiring = setTimeout(watchAway, Math.min(...all.map((r) => r.left ?? 0)) + MAX_AGE - Date.now() + 1000);
+}
+/**
+ * 적던 화면과 주소 조건이 다른가. 업체·리저브처럼 고치는 대상이나 새 양식을 주소 조건(edit=번호·new=1)으로 여는 화면은 경로가 같아도 다른 화면일 수 있다.
+ * 다른 화면인지는 화면이 다 선 뒤에도 그 폼이 없을 때 정한다(restore): 주소가 먼저 바뀌고 폼은 조금 뒤에 선다. 예전엔 그 사이에 정해, 폼이 그대로 있는데 고칠 수 없다고 하고 채우지 않았다
+ */
+const otherQuery = (r: Rec) => r.query !== undefined && r.query !== withoutFlash(location.search.slice(1));
+/** 두고 온 폼 가운데 이 경로의 것이 남아 있다: 폼이 늦게 서면 그때 채운다(settle) */
+let awayHere = false;
 /** 두고 왔던 폼이 있는 화면으로 돌아왔다: 채울 것을 꺼내고 그 안내를 지운다. 안내를 닫았거나 다른 사람이 적던 것, 오래된 것은 버린다 */
 function takeAway(who: string): Rec[] {
   const p = load(KEY_AWAY);
   const all = awayOf(who).filter((r) => hasLeft(slotOf(r)));
   expireLeft(all.map(slotOf)); // 기한이 지난 것은 「다시 열면 채웁니다」라고 하지 않는다
+  awayHere = false;
   if (!p) return [];
   const here = all.filter((r) => r.path === location.pathname && formOf(r));
   const rest = all.filter((r) => !here.includes(r));
-  store(KEY_AWAY, rest.length ? { ...p, others: rest } : null);
+  if (here.length || rest.length < p.others.length) store(KEY_AWAY, rest.length ? { ...p, others: rest } : null);
+  awayHere = rest.some((r) => r.path === location.pathname);
   here.forEach((r) => dropLeft(slotOf(r)));
   return here;
 }
@@ -576,7 +602,7 @@ function hold(form: HTMLFormElement) {
   // 저장이 끝나기를 기다리며 더 적은 것까지, 로그인·오류 화면을 거쳐 올 때를 위해 보관한 것에 더한다
   if (waiting && form !== lastSent) keep();
 }
-const recOf = (h: Held): Rec => ({ ...h.rec, groups: h.items.flatMap((it) => keptOf(it) ?? []) });
+const recOf = (h: Held): Rec => ({ ...h.rec, groups: h.items.flatMap((it) => keptOf(it, h.rec.sent) ?? []) });
 /** 이 폼을 사람이 고쳤거나 되채웠다 */
 function edited(form: HTMLFormElement, dirty = true) {
   if (isGet(form)) return;
@@ -619,16 +645,14 @@ const lost = (form: HTMLFormElement, h: Held) => !form.isConnected || h.els.some
 function settle() {
   if (waiting || !standing()) return;
   const who = whoNow();
+  if (awayHere) bringBack(who);
   for (const [form, h] of [...held]) {
     if (h.rec.path !== location.pathname) continue;
     keepPicks(form, h);
     if (!lost(form, h)) continue;
     held.delete(form);
     const rec = recOf(h);
-    if ((!rec.who || !who || rec.who === who) && textsOf(rec).length) {
-      if (!form.isConnected && elsewhere(rec)) leaveOf(rec, "away");
-      else restore(rec, { form, own: h.own });
-    }
+    if ((!rec.who || !who || rec.who === who) && textsOf(rec).length) restore(rec, { form, own: h.own }, undefined, "away");
     hold(form);
   }
 }
@@ -643,13 +667,16 @@ type Other = { form: HTMLFormElement; own: WeakSet<object> };
 const targetOf = (rec: Rec, other?: Other) => (other?.form.isConnected ? other.form : formOf(rec));
 
 const stops = new Set<() => void>();
+/** 채울 폼이 아직 서지 않아 다른 화면인지 정하지 못한 것(restore). 그사이 화면이 또 바뀌면 거기서 이어서 정한다 */
+const looking = new Map<Rec, "form" | "away">();
 /**
  * 적던 내용을 다시 채운다. 대분류를 고르면 소분류·직접 입력 칸이 뒤따라 생기고, 줄 수를 되살리는 표는 칸이 늦게 생기므로
  * 화면이 바뀔 때마다(MutationObserver) 다시 채운다. 시간 간격으로 짐작하지 않는다(느린 기기에서 늦게 생긴 줄이 빠졌다).
  * 멈추는 때: 저장해 둔 칸이 모두 생겼다 · 사용자가 직접 누르거나 쓰기 시작했다 · 다른 화면으로 옮겼다.
  * full: 적던 것이 빠짐없이 채워져 화면에 보인 뒤 한 번 부른다
+ * gone: 화면이 다 선 뒤에도 그 폼이 없을 때. form 이면 고칠 수 없게 된 것(저장이 거절되며 돌아왔다), away 면 주소 조건이 다를 때 옮겨 온 것으로 남긴다
  */
-function restore(rec: Rec, other?: Other, full?: () => void) {
+function restore(rec: Rec, other?: Other, full?: () => void, gone: "form" | "away" = "form") {
   const decided: Decided = new Map();
   let off = () => {};
   const observer = new MutationObserver(() => run());
@@ -668,11 +695,19 @@ function restore(rec: Rec, other?: Other, full?: () => void) {
       cleared = true;
       clearClash(form);
     }
+    if (targetOf(rec, other)) looking.delete(rec);
+    else looking.set(rec, gone);
     const { missing, left } = restoreOnce(rec, decided, other);
     // 이어서 생기는 칸이 다 선 뒤에 알린다(생기는 동안 깜빡이지 않게 두 번 그린 다음)
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
       if (location.pathname !== rec.path || !standing()) return;
+      looking.delete(rec);
+      if (gone === "away" && otherQuery(rec) && !targetOf(rec, other)) {
+        stop();
+        awayHere = true; // 그 뒤에라도 폼이 서면 settle 이 채운다
+        return leaveOf(rec, "away");
+      }
       leave(decided, left);
       if (left.length || !full) return;
       const then = full;
@@ -691,6 +726,15 @@ function restore(rec: Rec, other?: Other, full?: () => void) {
   stops.add(stop);
   observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
   run();
+}
+
+/** 두고 왔던 폼이 있으면 채운다 */
+function bringBack(who: string): boolean {
+  const came = takeAway(who);
+  if (!came.length) return false;
+  markBase();
+  came.forEach((r) => restore(r));
+  return true;
 }
 
 /** 처음 것은 이미 등록됐고 고친 내용이 다시 채워졌다: 물어보고 「확인」이면 새 표로 바꿔 누른 단추로 다시 보낸다. 「취소」면 옛 표 그대로라, 다시 눌러도 또 묻는다 */
@@ -720,6 +764,7 @@ export function keptForm(): boolean {
  */
 export function forgetKept() {
   [...stops].forEach((stop) => stop());
+  looking.clear();
   held.clear();
   sentRec = null;
   store(KEY, null);
@@ -774,6 +819,8 @@ export function FormKeeper() {
       lastSent = form;
       waiting = true;
       // data-nokeep(줄 삭제 등)은 「이 폼의 칸은 되채우지 않는다」는 뜻이다. 함께 적던 다른 폼은 똑같이 지킨다
+      const once = onceInput(form)?.value;
+      if (once) sentOnce.add(once);
       sentRec = snapshot(form);
       const by = (e as SubmitEvent).submitter;
       if (by instanceof HTMLButtonElement) sentRec.by = [by.name, by.value, by.textContent];
@@ -800,7 +847,7 @@ export function FormKeeper() {
     const seenObs = new MutationObserver(() => {
       freeWaiting(posts()); // 저장 중이던 폼이 화면에서 떨어졌다(화면 이동·오류 화면)
       markBase();
-      if (held.size) settleSoon();
+      if (held.size || awayHere) settleSoon();
     });
     seenObs.observe(document.body, { childList: true, subtree: true });
     markServed();
@@ -824,6 +871,8 @@ export function FormKeeper() {
       [window, DROPPED, () => held.clear()],
       // beforeunload 를 주지 않는 휴대폰 브라우저도 있다
       [window, "pagehide", keptForReload],
+      // 잠들었던 기기에서는 시계(watchAway)가 늦는다
+      [document, "visibilitychange", watchAway],
       [window, "change", onChange],
       // 기준값을 아직 못 적은 칸을 사용자가 처음 건드리기 직전에 적는다(감시가 놓친 칸 대비)
       [window, "focusin", () => markBase(), true],
@@ -831,6 +880,7 @@ export function FormKeeper() {
     return () => {
       seenObs.disconnect();
       off();
+      clearTimeout(expiring);
     };
   }, []);
 
@@ -854,6 +904,9 @@ export function FormKeeper() {
       [...stops].forEach((stop) => stop());
       lastSent = sentRec = null;
       waiting = false;
+      const left = [...looking];
+      looking.clear();
+      if (pathname !== "/login") for (const [rec, why] of left) if (rec.path === pathname) restore(rec, undefined, undefined, why); else leaveOf(rec, why);
     }
     if (moved) cuts.clear();
     if (sent) {
@@ -894,6 +947,11 @@ export function FormKeeper() {
     // 저장하는 순간 연결이 끊기면 폼 대신 오류 화면이 뜬다. 그때는 적던 내용을 버리지 않고 두었다가 「다시 시도」로 화면이 돌아오면 채운다
     if (p?.retry && document.querySelector("[data-oops]")) return;
     store(KEY, null);
+    // 이 표로 저장된 것이 없다: 처음 보내는 것과 같으므로 손대지 않은 칸은 새 기본값을 받는다
+    if (p?.main?.sent && q.has("free")) {
+      sentOnce.delete(p.main.once ?? "");
+      p.main.sent = false;
+    }
     const who = whoNow();
     // 로그인·오류 화면을 거쳤으면 이 창의 기억(held)이 없을 수 있어 보관한 것으로 채운다. 바로 돌아왔으면 함께 적던 폼은 settle 이 채운다
     const back = !!(p?.viaLogin || p?.retry);
@@ -904,21 +962,17 @@ export function FormKeeper() {
       else {
         const recs = [p.main, ...(back ? p.others : [])].filter((r) => r !== null);
         for (const r of recs) {
-          if (elsewhere(r)) leaveOf(r, hasErr ? "form" : "away");
+          if (r.path !== pathname) leaveOf(r, hasErr ? "form" : "away");
           else {
             restoring = true;
             markBase();
-            restore(r, undefined, r === p.main && q.has("again") ? () => oneMore(r) : undefined);
+            restore(r, undefined, r === p.main && q.has("again") ? () => oneMore(r) : undefined, hasErr ? "form" : "away");
           }
         }
       }
     }
-    const came = takeAway(who);
-    if (came.length) {
-      restoring = true;
-      markBase();
-      came.forEach((r) => restore(r));
-    }
+    if (bringBack(who)) restoring = true;
+    watchAway();
     // 저장이 끝났거나 다른 화면이면 지금 값을 새 기준값으로 적는다. 안내만 주소에서 뗀 것이면 두고, 새로 생긴 칸만 적는다(lib/keepForm)
     if (!restoring) markBase(how !== "keep");
     settleSoon();

@@ -111,6 +111,12 @@ export async function timed<T>(what: string, fn: (done: (o: Outcome) => void) =>
 /** 화면을 옮기며 끝난 동작의 결과: 오류 안내를 달고 돌아가거나 로그인·권한 안내로 보냈으면 거절 */
 const outcomeOf = (url: string): Outcome => (/[?&]error=/.test(url) || /^\/(login|denied)\b/.test(url) ? "거절" : "됨");
 
+/**
+ * 거절하며 폼으로 돌려보낼 때: 보낸 표로 저장된 것이 없음을 확인했으면 주소에 알린다(free). 답이 끊긴 앞 전송도 없었다는 뜻이라, 화면은 손대지 않은 칸을 새 기본값으로 바꿔도 된다(FormKeeper).
+ * 알리지 않는 때: 표를 확인하기 전에 멈췄거나(저장 막힘), 저장하는 순간 끊겨 저장됐는지 모른다
+ */
+const freeNote = (e: unknown) => (unusedToken() && (e instanceof FormError || isUndone(e) || (!connLost(e) && (e as DbErr | null)?.code !== "COMMIT_UNKNOWN")) ? "&free=1" : "");
+
 /** 저장하는 직원. 로그인하지 않았으면 null(그 저장은 뒤에서 requireUser 가 돌려보낸다). DB 오류는 올린다: 누가 저장하는지 모른 채 저장하지 않는다 */
 async function saver() {
   try {
@@ -217,9 +223,9 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       // 비밀번호는 브라우저에 보관하지 않아 다시 채워지지 않는다. 적었던 사람에게만 알린다(빈칸으로 다시 저장하면 바꾸지 않고 끝난다)
       const pass = fd && !back.startsWith("/login") && [...SKIP].some((k) => fd.get(k)) ? " 비밀번호는 다시 채워지지 않으니 한 번 더 적어 주세요." : "";
       // 그 자료가 없어져 다른 화면으로 돌아가면 비밀번호를 다시 적을 칸도 없다
-      if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e instanceof GoneForm ? e.message : e.message + pass, "error"));
+      if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e instanceof GoneForm ? e.message : e.message + pass, "error") + freeNote(e));
       logError("action", "저장 실패", e, { path: back });
-      redirect(withMsg(back, dbMessage(e) + pass, "error"));
+      redirect(withMsg(back, dbMessage(e) + pass, "error") + freeNote(e));
     } finally {
       await leave?.();
     }

@@ -14,10 +14,10 @@ export type KeepGroup = {
   /** 폼 안에서 이 덩어리의 이름. 표의 줄은 줄 번호를 넣는다(차례로 찾지 않게) */
   key: string;
   form: () => HTMLFormElement | null;
-  /** 지금 화면의 연 때의 값(orig)·내 값(mine)·아직 정하지 않은 겹침(open). 보관할 것이 없으면 null. JSON 으로 적을 수 있는 값만 */
-  get: () => { orig: unknown; mine: unknown; open?: unknown } | null;
-  /** 보관했던 것을 되돌려 받는다. 바꾼 것이 있으면 true, 이제 다른 자료라 넣을 수 없으면 null */
-  put: (orig: unknown, mine: unknown, open?: unknown) => boolean | null;
+  /** 지금 화면의 연 때의 값(orig)·내 값(mine)·아직 정하지 않은 겹침(open). 보관할 것이 없으면 null. JSON 으로 적을 수 있는 값만. all: 손대지 않은 값도 준다(보낸 등록 폼, keptOf) */
+  get: (all?: boolean) => { orig: unknown; mine: unknown; open?: unknown } | null;
+  /** 보관했던 것을 되돌려 받는다. 바꾼 것이 있으면 true, 이제 다른 자료라 넣을 수 없으면 null. sent: 답을 못 받은 등록이다. 지금 화면의 기본값과 합치지 않고 보낸 값 그대로 넣는다 */
+  put: (orig: unknown, mine: unknown, open?: unknown, sent?: boolean) => boolean | null;
   /** 지금 고칠 수 없게 잠겨 있는가(승인된 자료 등). 잠긴 칸에 채우면 저장도 못 하는 값이 저장된 값처럼 보인다(4차 검토 8) */
   locked?: () => boolean;
   /** 적던 것을 사람이 읽는 글로: 다시 넣지 못하면 이 글을 남긴다(leftOver) */
@@ -46,11 +46,11 @@ export type KeepItem = { readonly now: KeepGroup; last?: KeptGroup | null };
 const live = new Set<KeepItem>();
 /** 이 덩어리가 아직 화면에 있는가 */
 export const isLive = (it: KeepItem) => live.has(it);
-/** 덩어리에 적던 것. 화면에서 빠졌으면 빠질 때의 것 */
-export function keptOf(it: KeepItem): KeptGroup | null {
+/** 덩어리에 적던 것. 화면에서 빠졌으면 빠질 때의 것. all: 손대지 않은 기본값도 담는다(보낸 등록 폼). 적던 것은 아니므로 글(text)은 비운다 */
+export function keptOf(it: KeepItem, all = false): KeptGroup | null {
   if (!live.has(it)) return it.last ?? null;
-  const x = it.now.get();
-  return x && { key: it.now.key, ...x, text: it.now.tell() };
+  const mine = it.now.get(), x = mine ?? (all ? it.now.get(true) : null);
+  return x && { key: it.now.key, ...x, text: mine ? it.now.tell() : "" };
 }
 
 /** 덩어리를 등록한다. 그릴 때마다 최신 값을 보게 한다 */
@@ -104,7 +104,8 @@ type Kept<T, S extends T> = {
  * 지문이 없는 폼(지급예정일 칸)은 새로 서지 않으므로, 그 폼의 저장이 끝났다는 알림(FORM_SAVED)에 보낸 값을 저장된 것으로 친다.
  */
 export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = (v) => v as S, start = now, of = "", also }: Kept<T, S>) {
-  type Seen = { saved: T; start: T; of: string };
+  /** sent: 답을 못 받은 등록에서 보낸 값이다. 화면이 새 기본값(start)을 보내도 바꾸지 않는다 */
+  type Seen = { saved: T; start: T; of: string; sent?: boolean };
   const box = useRef<HTMLElement>(null);
   const [seen, setSeen] = useState<Seen>({ saved: now, start, of });
   const [val, setVal] = useState<S>(() => load(start));
@@ -117,12 +118,12 @@ export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = 
     setOther(null);
   };
   const merge = (o: Seen, m: T, open: boolean) => {
-    const r = mergeMine(o.saved, m, now, same, open, o.start, start);
-    setSeen({ saved: now, start, of });
+    const r = o.sent ? { value: m } : mergeMine(o.saved, m, now, same, open, o.start, start);
+    setSeen({ saved: now, start, of, sent: o.sent });
     setVal(load(r.value));
     setOther(r.clash === undefined ? null : { v: r.clash });
   };
-  const mine = !same(val, seen.start) || clash !== null;
+  const mine = !!seen.sent || !same(val, seen.start) || clash !== null;
   if (of !== seen.of) {
     if (mine) setLost(tell(val));
     fresh();
@@ -155,10 +156,10 @@ export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = 
   useKeepGroup({
     key,
     form,
-    get: () => (mine ? { orig: seen, mine: val, open: clash !== null } : null),
-    put: (o, m, open) => {
+    get: (all) => (mine || all ? { orig: seen, mine: val, open: clash !== null } : null),
+    put: (o, m, open, sent = false) => {
       if ((o as Seen).of !== of) return null;
-      merge(o as Seen, m as T, !!open);
+      merge({ ...(o as Seen), sent }, m as T, !!open);
       return true;
     },
     locked: () => inLocked(box.current),

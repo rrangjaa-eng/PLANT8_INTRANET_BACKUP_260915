@@ -377,6 +377,30 @@ describe("두 번 눌림 방지 표", () => {
     expect(await hits(t)).toBe(1);
   });
 
+  it("거절하며 돌려보낼 때 이 표로 저장된 것이 없음을 확인했으면 주소로 알린다(free). 표를 보기 전이거나 저장됐는지 모르면 알리지 않는다(삼-03)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const t = fresh();
+    const stop = (e: Error, look = true) => urlOf(run(form(t), async () => { if (look) await firstTime(form(t)); throw e; }));
+    const err = (code: string) => Object.assign(new Error(code), { code });
+    for (const e of [new FormError("사유를 적어 주세요"), err("ER_DATA_TOO_LONG")]) expect(await stop(e), e.message).toMatch(/error=.*&free=1;/);
+    for (const e of [err("COMMIT_UNKNOWN"), err("ECONNRESET")]) expect(await stop(e), e.message).toMatch(/error=(?!.*free=)/);
+    expect(await stop(new FormError("막힘"), false)).not.toContain("free=1");
+    // 이미 저장된 표는 거절이 아니라 첫 저장의 결과로 답한다. 처음 보낸 날짜 그대로면 묻지 않고, 사람이 날짜를 고쳤으면 묻는다
+    const save = (date: string) => {
+      const fd = form(t);
+      fd.set("issue_date", date);
+      return urlOf(run(fd, async () => {
+        if (!(await firstTime(fd))) redirect("/form?msg=x");
+        await tx((c) => exec(`INSERT INTO ${HIT} (token) VALUES (?)`, [t], c));
+        redirect("/things/8?msg=ok");
+      }));
+    };
+    await save("2026-12-28");
+    expect(decodeURIComponent(await save("2026-12-28"))).toContain("/things/8?msg=이미 저장되었습니다");
+    expect(await save("2026-12-29")).toMatch(/&again=1;/);
+    expect(await hits(t)).toBe(1);
+  });
+
   it("고쳐서 다시 보낸 것은 묻고 「예」면 새 표로 하나 더 등록된다. 묻지 않고는 몇 번을 눌러도 등록되지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const t = fresh(), other = fresh();

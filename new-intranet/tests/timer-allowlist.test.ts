@@ -11,6 +11,7 @@ const ROOT = path.resolve(__dirname, "..");
 const ALLOW: Record<string, { count: number; why: string }> = {
   "src/components/RowToasts.tsx": { count: 1, why: "실행가 화면의 결과 안내를 몇 초 보이고 숨긴다(줄 저장·등록·복사·이동이 함께 쓴다)" },
   "src/components/PrintButton.tsx": { count: 1, why: "되살아난 인쇄 화면은 Next 가 옛 화면을 놓은 다음 차례에 새로 받는다(시간을 재지 않는 0초)" },
+  "src/components/FormKeeper.tsx": { count: 1, why: "다른 화면에 두고 온 입력은 두 시간 동안만 다시 채운다. 화면을 그대로 두어도 그때 「다시 열면 채웁니다」를 거둔다" },
   "src/components/CopyButton.tsx": { count: 1, why: "「복사했습니다」를 2.5초 보이고 숨긴다" },
   "src/components/SiteNotes.tsx": { count: 1, why: "저장 막힘·공지·예전 인트라넷 자료 시각이 바뀐 것을 서버가 열어 둔 화면에 알려 주는 길이 없어, 보고 있는 동안 1분마다 묻는다" },
 };
